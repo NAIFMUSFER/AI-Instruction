@@ -43,7 +43,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import acs_report_facts as RF  # noqa: E402  (beside this file: the sandbox mounts both)
 
-VERSION = 1
+VERSION = 2
 OUTPUTS = "/mnt/session/outputs"
 STAMP_AR = "تصميم مبدئي للدراسة - ليس للتنفيذ أو الترخيص؛ يلزم اعتماده من مكتب هندسي مرخّص"
 # The stamp's English line stays as the smaller line under the Arabic one: the designer's
@@ -677,6 +677,28 @@ def stair_layout(design, room, rise, risers=None):
     steps = [(begin + sign * i * tread, begin + sign * (i + 1) * tread, (i + 1) * each) for i in range(risers - 1)]
     return {"along": along, "risers": risers, "each": each, "flights": [{"v0": v0, "v1": v1, "steps": steps, "from": 0.0}],
             "landing": None, "up": (begin, begin + sign * (risers - 1) * tread, (v0 + v1) / 2), "room": (u0, u1, v0, v1)}
+
+
+def stair_openings(layout):
+    """The openings a stair needs in the slab of the storey it climbs to, as
+    (u0, u1, v0, v1): over each flight, over its landing and over the well between
+    two flights. The slab beyond the last tread stays: the floor the stair arrives
+    on (owner 2026-12-10, his tour: «ما اقدر ادخل الدور الاول مافيه مسار»; the whole
+    stair room was open, 1.26 m below the top tread). ACS's approved 3D opens its
+    plate over the flights and the half landing too (acs_plan_ifc_elements.stair_void)."""
+    boxes, spans = [], []
+    for flight in layout["flights"]:
+        ends = [u for u0, u1, _ in flight["steps"] for u in (u0, u1)]
+        if ends:
+            boxes.append((min(ends), max(ends), flight["v0"], flight["v1"]))
+            spans += ends
+    if layout["landing"]:
+        u0, u1, _ = layout["landing"]
+        boxes.append((u0, u1, layout["room"][2], layout["room"][3]))
+    flights = layout["flights"]
+    if len(flights) == 2 and spans and flights[1]["v0"] - flights[0]["v1"] > 1e-6:
+        boxes.append((min(spans), max(spans), flights[0]["v1"], flights[1]["v0"]))
+    return boxes or [layout["room"]]
 
 
 def plan_point(layout, u, v):
@@ -1704,8 +1726,8 @@ def build_model(design, camera_rooms=()):
         lower = max(below, key=lambda l: l["index"]) if below else None
         voids = []
         for _, layout in (d.stairs(lower) if lower else []):
-            u0, u1, v0, v1 = layout["room"]
-            voids.append((v0, u0, v1, u1) if layout["along"] == "z" else (u0, v0, u1, v1))
+            for u0, u1, v0, v1 in stair_openings(layout):
+                voids.append((v0, u0, v1, u1) if layout["along"] == "z" else (u0, v0, u1, v1))
         # A terrace or balcony above the ground has a floor; a court or light well
         # («منور») is open to the sky on every storey (acs_compiler._plated).
         floored = [r for r in floor.rooms if not _court(r)] if level["index"] > 0 else floor.inside

@@ -1936,11 +1936,90 @@ export function designerCeilings(floors,levels,bounds,stairs=[]){
   }
   return out;
 }
+// A stair's treads and landings in plan: its upward faces, each height's faces joined
+// where they touch ([{y,rect:[x0,z0,x1,z1]}]).
+function treadPieces(stairs){
+  const pieces=[];
+  for(const group of upwardFaces(stairs,20000)){
+    const rects=group.tris.map(t=>[Math.min(t[0],t[2],t[4]),Math.min(t[1],t[3],t[5]),Math.max(t[0],t[2],t[4]),Math.max(t[1],t[3],t[5])]);
+    for(let joined=true;joined;){joined=false;
+      for(let i=0;i<rects.length&&!joined;i++)for(let j=i+1;j<rects.length;j++){const a=rects[i],b=rects[j];
+        if(a[0]<=b[2]+.01&&b[0]<=a[2]+.01&&a[1]<=b[3]+.01&&b[1]<=a[3]+.01){rects[i]=[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[2],b[2]),Math.max(a[3],b[3])];rects.splice(j,1);joined=true;break;}}}
+    for(const rect of rects)pieces.push({y:group.y,rect});
+  }
+  return pieces;
+}
+// Owner 2026-12-10, touring a designer's villa (IMG_7902): «في الدرج طلعت بالتجول ما اقدر
+// ادخل الدور الاول مافيه مسار». The drawing kit (acs_designer_draw before its version 2)
+// opened the whole stair room in the slab above, so the top tread stood 1.26 m short of the
+// slab's edge and the walk stopped there. For a model saved so, the floor the stair arrives
+// on (presentation only): where, past a top tread (no tread a riser above it), the floor one
+// riser up begins further than a stride away, a plate at that floor's height from the tread
+// to it, and across the stairwell to its walls (or that floor), never over a flight still
+// high. pieces: treadPieces; floorAt(x,z,from): the first floor below `from` ({y}, or null);
+// wallAt(x0,z0,x1,z1,y): a wall between two points at height y. The plates: [{y,rect,floor}].
+export function stairArrivals(pieces,floorAt,wallAt,{step=.02,reach=3,stride=.45}={}){
+  const touch=(p,q)=>Math.max(p.rect[0]-q.rect[2],q.rect[0]-p.rect[2],p.rect[1]-q.rect[3],q.rect[1]-p.rect[3])<.05;
+  const riser=(p,q)=>q.y-p.y>.05&&q.y-p.y<STAIR_STEP,plates=[];
+  for(const top of pieces){
+    if(pieces.some(q=>riser(top,q)&&touch(top,q)))continue;
+    const below=pieces.find(q=>riser(q,top)&&touch(q,top));if(!below)continue;
+    const [x0,z0,x1,z1]=top.rect,c=[(x0+x1)/2,(z0+z1)/2],b=[(below.rect[0]+below.rect[2])/2,(below.rect[1]+below.rect[3])/2];
+    // u runs along the climb, v across it.
+    const alongX=Math.abs(c[0]-b[0])>=Math.abs(c[1]-b[1]),sign=Math.sign(alongX?c[0]-b[0]:c[1]-b[1])||1,xz=(u,v)=>alongX?[u,v]:[v,u];
+    const edge=alongX?(sign>0?x1:x0):(sign>0?z1:z0),[v0,v1]=alongX?[z0,z1]:[x0,x1],v=(v0+v1)/2,from=top.y+1;
+    const level=f=>Boolean(f)&&f.y>top.y+.05&&f.y<top.y+STAIR_STEP;
+    let floor=null,length=0;
+    for(let s=step;s<=reach+1e-9;s+=step){
+      const f=floorAt(...xz(edge+sign*s,v),from);
+      if(level(f)){floor=f;length=s-step;break;}
+      if(wallAt(...xz(edge+sign*(s-step),v),...xz(edge+sign*s,v),from))break;
+    }
+    if(!floor||length<stride)continue;      // it arrives on a floor (a narrow gap is stepped over: footing)
+    const mid=edge+sign*length/2,high=(x,z)=>pieces.some(q=>q.y>top.y-1.2&&x>=q.rect[0]&&x<=q.rect[2]&&z>=q.rect[1]&&z<=q.rect[3]);
+    const side=(start,dir)=>{
+      for(let s=step;s<=reach+1e-9;s+=step){
+        const at=xz(mid,start+dir*s);
+        if(level(floorAt(...at,from))||high(...at)||wallAt(...xz(mid,start+dir*(s-step)),...at,from))return start+dir*(s-step);
+      }
+      return start;
+    };
+    const [ax,az]=xz(Math.min(edge,edge+sign*length),side(v0,-1)),[bx,bz]=xz(Math.max(edge,edge+sign*length),side(v1,1));
+    plates.push({y:floor.y,rect:[Math.min(ax,bx),Math.min(az,bz),Math.max(ax,bx),Math.max(az,bz)],floor});
+  }
+  return plates;
+}
+// stairArrivals' plates as meshes of the floor they meet (its delivered material and finish,
+// beside it in its storey's node, so a storey shown or hidden takes them along).
+function layStairArrivals(root,stairs,floors,solid,looks,surfaces){
+  if(!stairs.length||!floors.length)return [];
+  const ray=new THREE.Raycaster(),from=new THREE.Vector3(),dir=new THREE.Vector3(),down=new THREE.Vector3(0,-1,0),normal=new THREE.Vector3();
+  const floorAt=(x,z,y)=>{from.set(x,y,z);ray.set(from,down);ray.far=80;
+    for(const hit of ray.intersectObjects(floors,false))if(hit.face&&normal.copy(hit.face.normal).transformDirection(hit.object.matrixWorld).y>.5)return {y:hit.point.y,object:hit.object};
+    return null;};
+  const wallAt=(x0,z0,x1,z1,y)=>{const d=Math.hypot(x1-x0,z1-z0);if(!solid.length||d<1e-9)return false;
+    from.set(x0,y,z0);dir.set((x1-x0)/d,0,(z1-z0)/d);ray.set(from,dir);ray.far=d;return ray.intersectObjects(solid,false).length>0;};
+  const out=[];
+  for(const plate of stairArrivals(treadPieces(stairs),floorAt,wallAt)){
+    const slab=plate.floor.object,look=looks.get(slab),[x0,z0,x1,z1]=plate.rect;
+    let parent=slab.parent||root;parent.updateWorldMatrix(true,false);
+    const e=parent.matrixWorld.elements;
+    if([e[0]-1,e[1],e[2],e[4],e[5]-1,e[6],e[8],e[9],e[10]-1].some(value=>Math.abs(value)>1e-6))parent=root;
+    const mesh=new THREE.Mesh(new THREE.BoxGeometry(x1-x0,.15,z1-z0),look?.source||slab.material);
+    mesh.position.copy(parent.worldToLocal(new THREE.Vector3((x0+x1)/2,plate.y-.075,(z0+z1)/2)));
+    mesh.name=(slab.name||'floor')+'_arrival';mesh.castShadow=slab.castShadow;mesh.receiveShadow=slab.receiveShadow;
+    mesh.userData.presentationOnly=true;mesh.userData.acsStairArrival=true;
+    parent.add(mesh);mesh.updateMatrixWorld(true);
+    if(look)surfaces.assign(mesh,look.kind,{keepColor:look.keepColor,group:'model'});
+    out.push(mesh);
+  }
+  return out;
+}
 function dressDesignerModel(root,surfaces,presentation,bounds,clippingPlanes=null){
   const meshes=[];root.traverse(object=>{if(object.isMesh)meshes.push(object);});
   const names=object=>{const out=[];if(object.material&&!Array.isArray(object.material))out.push(object.material.name);for(let node=object;node&&node!==root;node=node.parent)out.push(node.name);return out;};
   const industrial=meshes.some(mesh=>names(mesh).some(name=>INDUSTRIAL.test(name||'')));
-  const pools=[],grounds=[],solid=[],lawns=[],plain=new Set(),stairs=[],walkable=[];
+  const pools=[],grounds=[],solid=[],lawns=[],plain=new Set(),stairs=[],walkable=[],floorLook=new Map();
   for(const mesh of meshes){
     if(Array.isArray(mesh.material)||!mesh.material)continue;
     const box=new THREE.Box3().setFromObject(mesh),d=box.getSize(new THREE.Vector3());
@@ -1949,14 +2028,17 @@ function dressDesignerModel(root,surfaces,presentation,bounds,clippingPlanes=nul
     if(names(mesh).some(name=>DESIGNER_STAIR.test(name||''))&&!names(mesh).some(name=>DESIGNER_RAIL.test(name||''))){stairs.push(mesh);walkable.push(mesh);if(kind)surfaces.assign(mesh,kind,{keepColor,group:'model'});continue;}
     // A flat, wide part with no telling name (a slab the designer left unnamed) is a floor too.
     if(!kind&&reason==='unknown'&&flat)walkable.push(mesh);
+    const source=mesh.material;
     if(!kind||!surfaces.assign(mesh,kind,{keepColor,group:'model'}))continue;
-    if(DESIGNER_FLOOR.has(kind))walkable.push(mesh);
+    if(DESIGNER_FLOOR.has(kind)){walkable.push(mesh);floorLook.set(mesh,{source,kind,keepColor});}
     if(kind==='water'&&d.x>1&&d.z>1&&d.x<80&&d.z<80)pools.push(box);
     if(['sand','asphalt','paving','grass'].includes(kind)&&d.y<.6)grounds.push(box.min.y);
     if(DESIGNER_SOLID.has(kind))solid.push(mesh);
     if(kind==='grass'&&d.y<.6)lawns.push(mesh);
     if(['sand','desert'].includes(kind))plain.add(mesh);
   }
+  const arrivals=layStairArrivals(root,stairs,walkable.filter(mesh=>!stairs.includes(mesh)),solid,floorLook,surfaces);
+  walkable.push(...arrivals);
   const coping=new THREE.MeshStandardMaterial({color:0xece5d6});
   for(const box of pools){
     const w=.3,y0=box.max.y-.02,y1=box.max.y+.1;
@@ -1986,7 +2068,7 @@ function dressDesignerModel(root,surfaces,presentation,bounds,clippingPlanes=nul
   for(const key of Object.keys(plants))plants[key].length=Math.min(plants[key].length,PLANTING_LIMITS[key]);
   const landscape=createLandscape({plants,look:surfaces,group:'context',clippingPlanes});
   presentation.add(landscape.group);
-  return {industrial,pools:pools.length,solid,stairs,walkable,landscape,gardens:gardens.length,plants};
+  return {industrial,pools:pools.length,solid,stairs,walkable,landscape,gardens:gardens.length,plants,arrivals};
 }
 
 // The designer's building.json over its model.glb (launch round 3, L3-2 and L3-8): the
@@ -2844,7 +2926,7 @@ export async function showDesignerModel(container, bytes, options={}) {
       pieces:furniture.map(c=>({kind:c.kind,floor:c.floor,box:[c.minX,c.minY,c.minZ,c.maxX,c.maxY,c.maxZ].map(v=>Math.round(v*1000)/1000)}))}:null,
     refine:refiner.inspect(),ceiling:ceilings.some(ceiling=>ceiling.visible),ceilings:ceilings.length,camera:camera.position.toArray(),floor:walk?walk.inspect().floor:floor,storeyFloor:floor,eyeHeight,
     target:controls.target.toArray(),fov:camera.fov,near:camera.near,aspect:camera.aspect,viewFrom:viewFrom?{position:viewFrom.position.toArray(),direction:viewFrom.direction.toArray(),moved:viewFrom.moved}:null,lastFrame,previewFrames,settledMs,
-    landscape:{...dressing.landscape.counts,gardens:dressing.gardens,solid:dressing.solid.length,stairs:dressing.stairs.length,collision:Boolean(collideDesigner),shown:dressing.landscape.group.visible},
+    landscape:{...dressing.landscape.counts,gardens:dressing.gardens,solid:dressing.solid.length,stairs:dressing.stairs.length,arrivals:dressing.arrivals.map(mesh=>{const b=new THREE.Box3().setFromObject(mesh);return [b.min.x,b.min.z,b.max.x,b.max.z,b.max.y].map(v=>Math.round(v*1000)/1000);}),collision:Boolean(collideDesigner),shown:dressing.landscape.group.visible},
     roofs:roofs.length,roofShown:roofs.every(roof=>roof.visible),cameras:(gltf.cameras||[]).length,
     floors:levels.map(level=>({key:level.key,label:level.label,floor:level.floor})),cut:cutAt,shadows:renderer.shadowMap.enabled,
     buttons:[...bar.querySelectorAll('button')].map(b=>b.textContent),xr:!!renderer.xr.isPresenting,
