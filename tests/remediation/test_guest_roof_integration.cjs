@@ -78,7 +78,7 @@ const view={lastBuilding:previous,model:null,floorSel:'F9',matCache:{},registry:
   sun:{shadow:{camera:{updateProjectionMatrix(){}}},target:{position:{copy(){}}}},ensureGround(){},buildFloors(){},buildLayers(){},updateVis(){},disposeGuestStreet(){},
   localModelCounts:()=>({occupied_rooms:1,occupied_levels:1,roof_levels:0}),acsCompileSummary:()=>({degraded:false}),statusEl:{},
   document:{getElementById:()=>null,querySelectorAll:()=>[]},window:{ACS:{}},showTab(){}};
-vm.createContext(view);vm.runInContext(fn('setModel')+';globalThis.applyActual=setModel;',view);
+vm.createContext(view);vm.runInContext(fn('arCount')+'\n'+fn('setModel')+';globalThis.applyActual=setModel;',view);
 view.applyActual(replacement);assert.equal(view.floorSel,'all','explicit replacement clears an old selected roof');assert.equal(view.lastBuilding,replacement);
 view.floorSel='F0';view.applyActual(null);assert.equal(view.floorSel,'F0','presentation-only rebuild preserves selected floor');
 view.floorSel='F7';const oldView=view.model;view.compile=()=>{throw new Error('compile refused');};assert.throws(()=>view.applyActual(previous),/compile refused/);assert.equal(view.floorSel,'F7');assert.equal(view.lastBuilding,replacement);assert.equal(view.model,oldView);

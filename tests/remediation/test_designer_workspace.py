@@ -1227,14 +1227,24 @@ class Http(unittest.IsolatedAsyncioTestCase):
         import acs_report_facts as FACTS
         report = D.STAMP_AR + "\n\n" + FACTS.facts_markdown(D.normalise_building(json.loads(VILLA)))
         self.deliver(sid, report, "shaped.pdf")
+        checks = json.dumps({"checks": [{"module": "acs_validate", "function": "validate",
+                                         "blocking": [], "advisory": []}]}).encode("utf-8")
+        self.api.files[sid].append({"id": "file_chk0000009", "filename": "checks.json", "size_bytes": len(checks)})
+        self.api.contents["file_chk0000009"] = checks
         status, body = await self.poll()
         self.assertEqual((body["job"]["state"], body["job"]["notices"]), ("SUCCEEDED", []))
         review = self.table.rows[JOB]["checkpoint"]["review"]
         self.assertEqual((review["report"], review["drawings"]["problems"], review["section"], review["unconfirmed"]),
                          ({"present": True, "mismatches": []}, 0, True, None))
+        self.assertEqual(review["checks"]["checks"], [{"module": "acs_validate", "blocking": 0, "advisory": 0,
+                                                       "open": [], "other": 0}])
         status, body = await call(self.middleware, {"action": "designer_file", "job_id": JOB,
                                                     "file_id": "file_rep0000001"})
-        self.assertEqual(base64.b64decode(body["data_base64"]).decode("utf-8"), report, "served as written")
+        # No notice; only the «الفحوص» section ACS writes from checks.json (audit ENG-08).
+        served = base64.b64decode(body["data_base64"]).decode("utf-8")
+        self.assertEqual(served, FACTS.checks_markdown(review["checks"]) + "\n---\n\n" + report,
+                         "the designer's report follows, as written")
+        self.assertNotIn(DW.REPORT_NOTICE, served)
 
     async def test_a_design_without_a_section_or_a_report_says_which(self):
         await self.design()
@@ -1287,7 +1297,10 @@ class Http(unittest.IsolatedAsyncioTestCase):
             status, body = await self.design()
         self.assertEqual(body["job"]["state"] if "job" in body else body["error"]["code"], "DESIGNER_DAILY_CAP_REACHED")
         self.assertEqual(self.api.posted("/v1/sessions"), [])
-        self.assertEqual(self.table.rows[JOB]["state"], "FAILED")
+        # Audit V-04: refused before the account's generation is counted and before a
+        # job is written (it left a FAILED row and used a unit of the hour and day).
+        self.assertNotIn(JOB, self.table.rows)
+        self.assertEqual(self.limiter.calls, [])
         with patch.dict("os.environ", {"ACS_DESIGNER_DAILY_CAP_CENTS": "500", "ACS_DESIGNER_USER_IDS": "*," + ACTOR}):
             status, body = await self.design(job_id="88888888-8888-4888-8888-888888888888")
         self.assertEqual(body["job"]["state"], "RUNNING", "the owner's account is not held to the day's cap")
@@ -1496,20 +1509,20 @@ class Http(unittest.IsolatedAsyncioTestCase):
 
     def test_the_limit_is_worded_in_arabic_with_its_number(self):
         self.assertEqual([DW.designs_text(n) for n in (1, 2, 3, 10, 11, 99, 100, 102, 105, 1000)],
-                         ["تصميم كامل واحد", "تصميمان كاملان", "٣ تصاميم كاملة", "١٠ تصاميم كاملة",
-                          "١١ تصميمًا كاملًا", "٩٩ تصميمًا كاملًا", "١٠٠ تصميم كامل", "١٠٢ تصميم كامل",
-                          "١٠٥ تصاميم كاملة", "١٠٠٠ تصميم كامل"])
+                         ["تصميم كامل واحد", "تصميمان كاملان", "3 تصاميم كاملة", "10 تصاميم كاملة",
+                          "11 تصميمًا كاملًا", "99 تصميمًا كاملًا", "100 تصميم كامل", "102 تصميم كامل",
+                          "105 تصاميم كاملة", "1000 تصميم كامل"])
         self.assertEqual(DW.account_limit_message(2), "لكل حساب تصميمان كاملان مجانًا في الفترة التجريبية، واستخدمتهما. "
                                                       "بعد انتهاء الفترة التجريبية يصبح كل تصميم مدفوعًا؛ وصفك محفوظ.")
-        self.assertIn("لكل حساب ٥ تصاميم كاملة مجانًا في الفترة التجريبية، واستخدمتها.", DW.account_limit_message(5))
+        self.assertIn("لكل حساب 5 تصاميم كاملة مجانًا في الفترة التجريبية، واستخدمتها.", DW.account_limit_message(5))
         self.assertEqual(DW.account_limit_message(2, "day"), "لكل حساب تصميمان كاملان يوميًا في الفترة التجريبية المجانية. "
-                                                             "يمكنك التصميم من جديد بعد ٢٤ ساعة من أقدم تصميميك.")
-        self.assertIn("لكل حساب ٥ تصاميم كاملة يوميًا", DW.account_limit_message(5, "day"))
+                                                             "يمكنك التصميم من جديد بعد 24 ساعة من أقدم تصميميك.")
+        self.assertIn("لكل حساب 5 تصاميم كاملة يوميًا", DW.account_limit_message(5, "day"))
         self.assertIn("من أقدم تصاميمك.", DW.account_limit_message(5, "day"))
         with patch.dict("os.environ", {"ACS_DESIGNER_LIMIT_SINCE": "24h"}):
             self.assertIn("لكل حساب تصميمان كاملان يوميًا", DW.account_limit_message(2), "the rolling day says «يوميًا»")
         with patch.dict("os.environ", {"ACS_DESIGNER_PER_ACCOUNT_DAILY": "1000"}):
-            self.assertIn("لكل حساب ١٠٠٠ تصميم كامل مجانًا", DW.message("DESIGNER_ACCOUNT_DAILY_LIMIT"),
+            self.assertIn("لكل حساب 1000 تصميم كامل مجانًا", DW.message("DESIGNER_ACCOUNT_DAILY_LIMIT"),
                           "a refusal at the configured number says that number")
             self.assertEqual(DW.failure_message("DESIGNER_ACCOUNT_DAILY_LIMIT"), DW.message("DESIGNER_ACCOUNT_DAILY_LIMIT"))
             self.assertEqual(str(DW._refuse("DESIGNER_ACCOUNT_DAILY_LIMIT")), DW.message("DESIGNER_ACCOUNT_DAILY_LIMIT"))

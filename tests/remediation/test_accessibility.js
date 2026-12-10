@@ -948,9 +948,10 @@ chk('the error panel renders the declared class with role=alert',
 chk('the error panel shows Arabic AND English and the request id',
     /[؀-ۿ]/.test(wired.err.text) && /[A-Za-z]{6,}/.test(wired.err.text)
     && wired.err.text.indexOf('req_test')>=0, wired.err.text.slice(0,400));
-chk('the error panel states the class, retryability and retry safety',
-    /class/.test(wired.err.meta) && /retryable/.test(wired.err.meta)
-    && /retry-safe/.test(wired.err.meta), wired.err.meta);
+chk('the error panel states the class, retryability and retry safety, in Arabic',
+    /رمز الحالة/.test(wired.err.meta) && wired.err.meta.indexOf('STORAGE_QUOTA')>=0
+    && /إعادة المحاولة لن تفيد/.test(wired.err.meta) && /تكرار الطلب/.test(wired.err.meta)
+    && !/retry|class|request id/i.test(wired.err.meta), wired.err.meta);
 chk('no Retry button is offered for a storage-quota failure (retry cannot help)',
     wired.err.hasRetry===false);
 chk('the accessible alternative rendered a tree, a table and an SVG plan from the model',

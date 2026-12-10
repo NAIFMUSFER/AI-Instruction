@@ -496,11 +496,14 @@ def main():
 
         h = client.get('/health')
         hb = json.loads(h.text)
-        chk('/health answers 200 with ok/service/version/model_configured/'
-            'api_key_configured',
+        chk('/health answers 200 with ok/service/version/api_key_configured',
             h.status_code == 200 and hb.get('ok') is True
             and hb.get('service') and hb.get('version')
-            and 'model_configured' in hb and isinstance(hb.get('api_key_configured'), bool))
+            and isinstance(hb.get('api_key_configured'), bool))
+        chk('/health names no model, limit store or pool (audit SSC-06: the owner reads them '
+            'at /admin/health)',
+            not {'model_configured', 'model', 'allowed_models', 'llm', 'rate_limit', 'uploads',
+                 'cpu_pool', 'auth_upstream', 'generation_jobs', 'logging'} & set(hb), str(sorted(hb)))
         chk('/health never returns the key itself',
             'sk-ant' not in h.text)
 

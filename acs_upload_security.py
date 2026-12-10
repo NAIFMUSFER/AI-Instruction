@@ -146,6 +146,7 @@ ISSUE_CODES = (
     "PDF_TOO_MANY_PAGES",
     "PDF_DECOMPRESSION_BOMB",
     "PDF_UNREADABLE",
+    "PDF_ACTIVE_CONTENT",
     "JSON_TOO_LARGE",
     "JSON_MALFORMED",
     "JSON_TOO_DEEP",
@@ -863,6 +864,138 @@ def _extract_page_text(page, room):
     return whole, False
 
 
+def _pdf_header_first(data):
+    """Audit SEC-06: «%PDF-» anywhere in the first 1024 bytes let a file that is
+    something else first (a web page, an archive) through as a PDF. The signature
+    must open the file; only a byte-order mark or blank bytes may come before it,
+    as some exporters write them."""
+    at = data.find(b"%PDF-", 0, 1024)
+    if at < 0:
+        return False
+    lead = data[:at]
+    if lead.startswith(b"\xef\xbb\xbf"):
+        lead = lead[3:]
+    return not lead.strip(b" \t\r\n\x0c\x00")
+
+
+# Audit SEC-06: what a PDF viewer runs or unpacks by itself. An ordinary drawing has
+# none of it. The opening view (/OpenAction as a page and zoom) and links stay
+# allowed: only an action that runs a script or a program, or a file inside the PDF,
+# refuses the upload.
+_RUNS = frozenset({"/JavaScript", "/Launch"})
+_ACTIVE_BUDGET = 20000          # dictionaries looked at, so the check stays bounded
+
+
+def _active_content(reader):
+    """The first active part found ('/JavaScript action', 'embedded file', ...),
+    or None. Read through pypdf, so names written with #xx escapes and objects
+    inside object streams are seen as a viewer sees them. A part pypdf cannot
+    read is skipped, as a viewer would."""
+    seen, budget = set(), [_ACTIVE_BUDGET]
+
+    def obj(value):
+        try:
+            return value.get_object() if value is not None else None
+        except Exception:
+            return None
+
+    def action(value, depth=0):
+        """An action dictionary, its /Next chain, and nothing else."""
+        value = obj(value)
+        if depth > 32 or budget[0] <= 0:
+            return None
+        if isinstance(value, list):
+            for item in value[:64]:
+                found = action(item, depth + 1)
+                if found:
+                    return found
+            return None
+        if not isinstance(value, dict) or id(value) in seen:
+            return None
+        seen.add(id(value))
+        budget[0] -= 1
+        kind = value.get("/S")
+        if kind in _RUNS or "/JS" in value:
+            return "%s action" % (kind if kind in _RUNS else "/JavaScript")
+        if kind in ("/GoToE", "/EmbeddedFile"):
+            return "embedded file action"
+        return action(value.get("/Next"), depth + 1)
+
+    def triggers(value):
+        """An /AA dictionary: each of its events is an action."""
+        value = obj(value)
+        if not isinstance(value, dict):
+            return None
+        for key in list(value.keys())[:32]:
+            found = action(value.get(key))
+            if found:
+                return found
+        return None
+
+    def annotation(value):
+        value = obj(value)
+        if not isinstance(value, dict):
+            return None
+        if value.get("/Subtype") == "/FileAttachment":
+            return "embedded file annotation"
+        return action(value.get("/A")) or triggers(value.get("/AA"))
+
+    def fields(value, depth=0):
+        value = obj(value)
+        if depth > 16 or not isinstance(value, list):
+            return None
+        for item in value[:2000]:
+            item = obj(item)
+            if not isinstance(item, dict) or budget[0] <= 0:
+                continue
+            budget[0] -= 1
+            found = (action(item.get("/A")) or triggers(item.get("/AA"))
+                     or fields(item.get("/Kids"), depth + 1))
+            if found:
+                return found
+        return None
+
+    try:
+        root = obj(reader.trailer.get("/Root"))
+    except Exception:
+        root = None
+    if not isinstance(root, dict):
+        return None
+    names = obj(root.get("/Names"))
+    if isinstance(names, dict):
+        if names.get("/JavaScript") is not None:
+            return "document /JavaScript"
+        if names.get("/EmbeddedFiles") is not None:
+            return "embedded files"
+    found = action(root.get("/OpenAction")) or triggers(root.get("/AA"))
+    if found:
+        return found
+    form = obj(root.get("/AcroForm"))
+    if isinstance(form, dict):
+        found = fields(form.get("/Fields"))
+        if found:
+            return found
+    try:
+        pages = list(reader.pages)
+    except Exception:
+        pages = []
+    for page in pages:
+        if budget[0] <= 0:
+            break
+        try:
+            found = triggers(page.get("/AA"))
+            annots = obj(page.get("/Annots"))
+        except Exception:
+            continue
+        if found:
+            return found
+        for item in (annots if isinstance(annots, list) else [])[:2000]:
+            found = annotation(item)
+            if found:
+                return found
+    return None
+
+
 def validate_pdf(data):
     """يتحقّق من PDF في الذاكرة ويستخرج نصّه بحدود صريحة.
 
@@ -885,11 +1018,11 @@ def validate_pdf(data):
                 "حجم الملف %.1f م.ب — الحدّ %.1f م.ب. قسّم المستند أو صدّره "
                 "بجودة أقل ثم أعد الرفع." % (_mb(size), _mb(limit)),
                 "pdf bytes %d exceed limit %d" % (size, limit))
-    if b"%PDF-" not in data[:1024]:
+    if not _pdf_header_first(data):
         _reject("PDF_BAD_SIGNATURE",
                 "الملف ليس PDF فعلياً (توقيع الملف غير صحيح) — تأكّد أنك اخترت "
                 "ملف PDF ثم أعد الرفع.",
-                "missing %PDF- signature within the first 1024 bytes")
+                "the file does not start with the %PDF- signature")
 
     try:
         reader = pypdf.PdfReader(io.BytesIO(data), strict=False)
@@ -936,6 +1069,14 @@ def validate_pdf(data):
                 "عدد صفحات الملف %d والحدّ %d — أرسل الصفحات المطلوبة فقط "
                 "(أو قسّم الملف) ثم أعد الرفع." % (page_count, max_pages),
                 "page count %d exceeds limit %d" % (page_count, max_pages))
+
+    active = _active_content(reader)
+    if active:
+        _reject("PDF_ACTIVE_CONTENT",
+                "الملف يحتوي على برنامج يعمل عند فتحه أو على ملف مرفق داخله، ولا "
+                "نقبل ذلك حفاظًا على أمان من يفتحه. اطبع المخطط إلى ملف PDF جديد "
+                "ثم ارفعه.",
+                "pdf carries %s" % active)
 
     # F-23: قنبلة الانضغاط تُرفض **قبل** أي استخراج. pypdf يفكّ مجرى الصفحة
     # كاملاً ويحلّله إلى قائمة عمليات قبل أن يبدأ الاستخراج، فلا يوقفه سقف

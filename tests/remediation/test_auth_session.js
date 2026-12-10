@@ -158,6 +158,21 @@ async function test(name,fn){await fn();passed++;console.log('PASS '+name);}
     assert.ok(!h.el('acsAuthStatus').textContent.includes('تخزين'));
     assert.equal(h.tab.has(GOOGLE),false);assert.equal(h.navigations.length,0);
   });
+  await test('a request stopped on the way while the device is online says so, not «check your internet» (audit SEC-08)',async()=>{
+    const h=harness(()=>{throw new TypeError('Failed to fetch');});
+    h.ctx.navigator={onLine:true};
+    const lost=await h.auth.acsFetchJSON('/v1/projects/p1/workspace',{}).catch(e=>e);
+    assert.equal(h.calls.length,1,'the request was tried');
+    assert.equal(lost.code,'AUTH_NETWORK');assert.equal(lost.blocked,true);
+    assert.match(lost.message,/^تعذّر الوصول إلى الخادم: ربما حُجب الطلب في الطريق/);
+    assert.ok(lost.message.includes('لم تُحذف جلستك')&&!lost.message.includes('تحقق من الإنترنت'),lost.message);
+    h.ctx.navigator={onLine:false};
+    const offline=await h.auth.acsFetchJSON('/v1/projects/p1/workspace',{}).catch(e=>e);
+    assert.equal(offline.blocked,undefined);assert.match(offline.message,/تحقق من الإنترنت/,'offline: the connection is the cause');
+    const signin=harness(()=>{throw new TypeError('Failed to fetch');});signin.ctx.navigator={onLine:true};
+    signin.init();await signin.el('acsAuthGoogle').emit('click');
+    assert.match(signin.el('acsAuthStatus').textContent,/^تعذّر الوصول إلى خدمة الدخول: ربما حُجب الطلب/);
+  });
   await test('a stored session on the default public URL retains authenticated entry',async()=>{
     const h=harness(()=>response({project:{id:'project-a'},user:{id:'user-a'}}),session(),'acs.example.test','',{search:''});
     h.init();await settle();assert.equal(h.entered[0].mode,'supabase');assert.equal(h.calls.length,1);

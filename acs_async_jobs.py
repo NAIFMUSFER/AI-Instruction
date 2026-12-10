@@ -176,10 +176,22 @@ class JobStore:
 STORE = JobStore(capacity=min(8, _positive('ACS_ASYNC_JOB_CAPACITY', 8)))
 
 
+#: Where the old unscoped paid routes still start work: local development and the
+#: tests. Unset ACS_ENV reads as development, as everywhere in the server.
+LEGACY_SUBMISSION_ENVS = frozenset({'development', 'test'})
+
+
+def legacy_submission_enabled():
+    """Audit BE-11: the fence was open unless ACS_ENV said exactly «production», so
+    a mistyped or new value («prod», «staging») opened the paid routes. It is
+    closed now unless the environment is one where they belong."""
+    return (os.environ.get('ACS_ENV', '').strip().lower() or 'development') in LEGACY_SUBMISSION_ENVS
+
+
 def health_status():
     out = STORE.health()
     out['authentication'] = AUTH.health_status()
-    out['legacy_submission_enabled'] = os.environ.get('ACS_ENV','').strip().lower() != 'production'
+    out['legacy_submission_enabled'] = legacy_submission_enabled()
     out['production_submission_route'] = '/v1/projects/{project_id}/workspace'
     out['automatic_resubmission'] = False
     return out
@@ -255,7 +267,7 @@ class AsyncGenerationMiddleware:
         # jobs. Old unscoped paid submission URLs remain explicit compatibility
         # errors; result retrieval remains available and never resubmits work.
         if path in AUTH.DIRECT_PROTECTED_PATHS or path in SUBMIT_PATHS:
-            if os.environ.get('ACS_ENV', '').strip().lower() == 'production':
+            if not legacy_submission_enabled():
                 if path in RETIRED_PLAN_READS:
                     # Reading an uploaded plan has one path: the project's saved
                     # sources, the owner's answers and a confirmed read (U15).

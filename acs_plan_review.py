@@ -1246,6 +1246,8 @@ class PlanWorkspace:
         with self._mutex:
             return [dict({"revision_id": r.id, "version": r.number, "parent_id": r.parent_id,
                           "state": "APPROVED" if r.id in self._approvals else "DRAFT",
-                          "baseline": r.id == self._baseline, "note": r.note},
+                          "baseline": r.id == self._baseline, "note": r.note,
+                          # Audit UXAD-12: the version list says when each version was saved.
+                          "created_at": r.created_at},
                          **({"approved_at": self._approvals[r.id].approved_at} if r.id in self._approvals else {}))
                     for r in self._revisions.values()]

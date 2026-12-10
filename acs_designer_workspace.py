@@ -196,10 +196,6 @@ def account_limit(actor_id):
     return limit if limit < NO_PRACTICAL_LIMIT else None
 
 
-def arabic_digits(n):
-    return "".join("٠١٢٣٤٥٦٧٨٩"[int(d)] for d in str(int(n)))
-
-
 def arabic_count(n, one, two, few, many):
     """«n things» in Arabic: one and two are whole phrases (they carry no number),
     few follows 3-10 (and 103-110, ...), many 11-99, and the singular of one
@@ -210,11 +206,11 @@ def arabic_count(n, one, two, few, many):
         return two
     rest = n % 100
     noun = few if 3 <= rest <= 10 else many if rest >= 11 else one.rsplit(" ", 1)[0]
-    return arabic_digits(n) + " " + noun
+    return str(int(n)) + " " + noun   # Western digits, as the page writes numbers (audit AR-07)
 
 
 def designs_text(n):
-    """«تصميم كامل واحد» / «تصميمان كاملان» / «٥ تصاميم كاملة» / «١٢ تصميمًا كاملًا»."""
+    """«تصميم كامل واحد» / «تصميمان كاملان» / «5 تصاميم كاملة» / «12 تصميمًا كاملًا»."""
     return arabic_count(n, "تصميم كامل واحد", "تصميمان كاملان", "تصاميم كاملة", "تصميمًا كاملًا")
 
 
@@ -230,7 +226,7 @@ def account_limit_message(limit=None, scope=None):
                 "بعد انتهاء الفترة التجريبية يصبح كل تصميم مدفوعًا؛ وصفك محفوظ.")
     oldest = "تصميمك" if limit == 1 else "أقدم تصميميك" if limit == 2 else "أقدم تصاميمك"
     return ("لكل حساب " + designs_text(limit) + " يوميًا في الفترة التجريبية المجانية. "
-            "يمكنك التصميم من جديد بعد ٢٤ ساعة من " + oldest + ".")
+            "يمكنك التصميم من جديد بعد 24 ساعة من " + oldest + ".")
 
 
 def _provider_stopped(row):
@@ -292,6 +288,24 @@ def daily_cap_cents():
 
 def _refuse(code, status_hint=None):
     return PlanError(code, message(code) or "تعذّر التصميم.")
+
+
+def cap_precheck(actor_id, client=None):
+    """Audit V-04: the day's cap the accounts share, read before a start spends one
+    of the account's generations (acs_rate_limit) or writes its job row: a start
+    the cap refuses was counted against the account's hour and day and left a
+    FAILED job. The check under the start lock in D.start still decides; when the
+    sessions cannot be read here, it is left to that check, as before."""
+    if unlimited(actor_id):
+        return
+    since = (datetime.now(timezone.utc) - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%S")
+    try:
+        committed = D.committed_cents(client or D.Client(), D.PRODUCT_TAG, since, _listed() - {"*"})
+    except Exception:
+        return
+    if committed + session_budget_cents() > daily_cap_cents():
+        D._cap_alert("DESIGNER_DAILY_CAP_REACHED")   # the owner hears of it, as from D.start
+        raise _refuse("DESIGNER_DAILY_CAP_REACHED")
 
 
 # With a saved plan (start mode «عندي مخطط جاهز أرفعه»), an empty brief means
@@ -893,7 +907,12 @@ def _building(session_id, project_id, client):
     found = [f for f in files if f.get("filename") == "building.json"]
     if not found:
         raise _refuse("DESIGNER_OUTPUT_MISSING")
-    _, raw = D.download(session_id, found[-1]["file_id"], client, tag=D.PRODUCT_TAG, project_id=project_id)
+    # The newest, as D.outputs lists oldest first (audit DP-11); refused on its listed
+    # size before it is downloaded into memory (audit DP-07).
+    newest = found[-1]
+    if type(newest.get("size_bytes")) is int and newest["size_bytes"] > BUILDING_RAW_MAX_BYTES:
+        raise _refuse(TOO_LARGE)
+    _, raw = D.download(session_id, newest["file_id"], client, tag=D.PRODUCT_TAG, project_id=project_id)
     return parsed_building(raw)
 
 
@@ -1001,6 +1020,7 @@ def _life_safety_notes(building):
 REPORT_MAX_BYTES = 512 * 1024
 PDF_REVIEW_MAX_BYTES = 25 * 1024 * 1024
 REVIEW_MISMATCHES = 12
+CHECKS_MAX_BYTES = 512 * 1024
 
 
 def _basename(name):
@@ -1058,6 +1078,12 @@ def review_deliverables(session_id, project_id, building, client):
         out["pdf_unread"] = True
         section = section or None     # the PDF may hold the section: not known, not absent
     out["section"] = section
+    # The «الفحوص» section of the report the owner downloads (audit ENG-08).
+    try:
+        out["checks"] = FACTS.checks_summary(read("checks.json", CHECKS_MAX_BYTES))
+    except Exception as exc:
+        _log("designer_checks_review_failed", exc, request_id=session_id)
+        out["checks"] = {"present": True, "unread": True}
     return out
 
 
@@ -1120,17 +1146,27 @@ REPORT_NOTICE = "تنبيه من ACS قبل قراءة هذا التقرير"
 
 def annotate_report(row, data):
     """report.md as the owner downloads it: ACS's notes first, then each
-    difference from the saved design, then the designer's report unchanged."""
+    difference from the saved design, then the «الفحوص» section ACS writes from
+    checks.json (audit ENG-08), then the designer's report unchanged. A design
+    reviewed before ACS read checks.json gets no such section."""
     import acs_report_facts as FACTS
     notes = notices(row)
-    if not notes:
+    checkpoint = row.get("checkpoint") if isinstance(row, dict) else None
+    review = checkpoint.get("review") if isinstance(checkpoint, dict) else None
+    saved = is_designer(row) and row.get("state") == "SUCCEEDED" and isinstance(review, dict)
+    checks = review.get("checks") if saved else None
+    if not notes and not isinstance(checks, dict):
         return data
-    review = row["checkpoint"]["review"]
-    found = ((review.get("report") or {}).get("mismatches") or []) if isinstance(review, dict) else []
-    lines = ["## " + REPORT_NOTICE, ""] + ["- " + n for n in notes]
-    if found:
-        lines += ["", "ما يخالف فيه هذا التقرير التصميمَ المحفوظ:", ""] + ["- " + FACTS.describe(m) for m in found]
-    lines += ["", "المرجع هو التصميم المحفوظ في ACS كما يظهر في صفحة المراجعة.", "", "---", "", ""]
+    lines = []
+    if notes:
+        found = ((review.get("report") or {}).get("mismatches") or []) if isinstance(review, dict) else []
+        lines = ["## " + REPORT_NOTICE, ""] + ["- " + n for n in notes]
+        if found:
+            lines += ["", "ما يخالف فيه هذا التقرير التصميمَ المحفوظ:", ""] + ["- " + FACTS.describe(m) for m in found]
+        lines += ["", "المرجع هو التصميم المحفوظ في ACS كما يظهر في صفحة المراجعة.", ""]
+    if isinstance(checks, dict):
+        lines += [FACTS.checks_markdown(checks)]
+    lines += ["---", "", ""]
     return "\n".join(lines).encode("utf-8") + data
 
 
@@ -1671,11 +1707,16 @@ def _file(project_id, row, file_id, client=None, store=None):
         data = _stored_file(store, project_id, row, entry)
         if data is not None:
             return entry["filename"], data
-    allowed = {f["file_id"] for f in _provider_files(project_id, row, client)}
+    allowed = {f["file_id"]: f for f in _provider_files(project_id, row, client)}
     if stored is None and store is not None:
         mirror_later(store, project_id, row, client)
     if file_id not in allowed:
         raise PlanError("REVISION_NOT_FOUND", "الملف غير متاح لهذا التصميم.")
+    # Audit DP-07: refused on the size the listing gives before the file is read
+    # into memory; the length is checked again once it is.
+    listed = allowed[file_id].get("size_bytes")
+    if type(listed) is int and listed > FILE_MAX_BYTES:
+        raise PlanError("ARTIFACT_TOO_LARGE", "الملف أكبر من الحد المسموح للتنزيل.")
     try:
         name, data = D.download(row["checkpoint"]["session_id"], file_id, client, tag=D.PRODUCT_TAG,
                                 project_id=project_id)

@@ -117,7 +117,7 @@
     var unavailable=failure.code==="AUTH_UPSTREAM_UNAVAILABLE"||failure.code==="AUTH_NETWORK"||failure.code==="AUTH_NOT_CONFIGURED";
     var message=unavailable?"خدمة الحسابات غير متاحة مؤقتًا. حاول مجددًا بعد قليل.":failure.message||fallback;
     if(unavailable&&retryGoogle)message="تعذّر الاتصال بخدمة الحسابات لإكمال الدخول باستخدام Google. أعد المحاولة بعد قليل.";
-    if(failure.code==="AUTH_NETWORK")message="تعذّر الاتصال بخدمة الحسابات. تحقّق من اتصالك ثم أعد المحاولة.";
+    if(failure.code==="AUTH_NETWORK")message=failure.blocked?failure.message:"تعذّر الاتصال بخدمة الحسابات. تحقّق من اتصالك ثم أعد المحاولة.";
     setStatus(message,true,unavailable,retryGoogle);
   }
   function setBusy(value){
@@ -183,7 +183,14 @@
       return data;
     }catch(e){
       if(e&&typeof e.code==="string"&&typeof e.status==="number")throw e;
-      throw error("تعذّر الاتصال. تحقق من الإنترنت وحاول مجددًا؛ لم تُحذف جلستك.","AUTH_NETWORK",0);
+      // Audit SEC-08: a request the browser could not send while the device says it is online
+      // was stopped on the way (a work network's filter, a firewall) or the service is down;
+      // «تحقق من الإنترنت» sent the member to a connection that works.
+      var blocked=!!e&&e.name==="TypeError"&&!(typeof navigator==="object"&&navigator&&navigator.onLine===false);
+      var lost=error(blocked?"تعذّر الوصول إلى "+service+": ربما حُجب الطلب في الطريق (مرشّح شبكة العمل أو جدار حماية) أو "+service+" غير متاح الآن. أعد المحاولة بعد قليل أو جرّب شبكة أخرى مثل بيانات الجوال؛ لم تُحذف جلستك."
+        :"تعذّر الاتصال. تحقق من الإنترنت وحاول مجددًا؛ لم تُحذف جلستك.","AUTH_NETWORK",0);
+      if(blocked)lost.blocked=true;
+      throw lost;
     }finally{clearTimeout(timer);}
   }
   function loadSession(){
@@ -303,7 +310,7 @@
       if(epoch!==sessionEpoch){forgetGoogle();return;}
       var callback=new URL(out.redirect_to), dest=new URL(out.url);
       if(callback.protocol!=="https:"||callback.origin!==location.origin||callback.search||callback.hash){
-        throw error("افتح الموقع الرسمي لـ acsAI لإكمال الدخول باستخدام Google.","GOOGLE_CALLBACK_ORIGIN");
+        throw error("افتح الموقع الرسمي لـ ACS لإكمال الدخول باستخدام Google.","GOOGLE_CALLBACK_ORIGIN");
       }
       if(dest.protocol!=="https:"||dest.username||dest.password||dest.pathname!=="/auth/v1/authorize"||dest.hash||
         dest.searchParams.get("provider")!=="google"||dest.searchParams.get("code_challenge")!==challenge||
@@ -609,17 +616,17 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
     var panel=document.createElement('section');panel.id='acsGuestFallback';panel.setAttribute('aria-label','تجربة محلية ثنائية الأبعاد');panel.setAttribute('data-engine-state','waiting');
     panel.innerHTML='<div class="guest-fallback-card"><div class="guest-fallback-controls"><h1 id="guestFallbackTitle">مخطط المبنى</h1>'
       +'<p id="acsGuestFallbackStatus" role="status">جارٍ تجهيز العرض ثلاثي الأبعاد. يمكنك استعراض المثال التوضيحي أدناه الآن.</p>'
-      +'<div class="guest-fallback-actions" aria-label="أمثلة محلية"><button type="button" data-plan="apartment">عمارة 20 × 25 م</button><button type="button" data-plan="villa">فيلا</button><button type="button" data-plan="warehouse">مستودع</button><label for="guestFallbackFloor">الطابق</label><select id="guestFallbackFloor"></select></div></div>'
-      +'<section id="guestApartmentSheet"><p>٣ أدوار · شقتان في كل دور</p>'
+      +'<div class="guest-fallback-actions" aria-label="أمثلة محلية"><button type="button" data-plan="apartment">عمارة 20 × 25 م</button><button type="button" data-plan="villa">فيلا</button><button type="button" data-plan="warehouse">مستودع</button><label for="guestFallbackFloor">الدور</label><select id="guestFallbackFloor"></select></div></div>'
+      +'<section id="guestApartmentSheet"><p>3 أدوار · شقتان في كل دور</p>'
       +'<div id="guestInlinePlan" tabindex="0" role="region" aria-label="معاينة مخطط الدور"><img id="guestApartmentDrawing" decoding="async" alt=""></div>'
       // Review 2026-12-08 (FM-16): Apple's AR Quick Look only, so only on an iPhone or iPad.
-      +(appleQuickLook()?'<a id="guestFallbackNative" class="guest-native-sample" rel="ar" href="/guest-plans/apartment-20x25.usdz" aria-label="فتح مجسّم المثال على الآيفون"><img src="/guest-plans/apartment-20x25-preview.jpg" width="62" height="44" alt=""></a>':'')
+      +(appleQuickLook()?'<a id="guestFallbackNative" class="guest-native-sample" rel="ar" href="/guest-plans/apartment-20x25.usdz" aria-label="فتح مجسّم المثال على الآيفون"><img src="/guest-plans/apartment-20x25-thumb.jpg" width="62" height="44" loading="lazy" decoding="async" alt=""></a>':'')
       +'<div class="guest-fallback-actions"><button type="button" id="guestSheetZoom" aria-pressed="false" aria-controls="guestInlinePlan">تكبير المخطط</button><a id="guestFullSheet" target="_blank" rel="noopener" aria-label="فتح المخطط الكامل وجدول الغرف في علامة تبويب جديدة">المخطط وجدول الغرف</a><a id="guestSheetDownload" download>تنزيل المخطط</a></div></section>'
       +'<div id="guestReferenceSheet">'
       +'<svg id="acsGuestFallbackPlan" xmlns="http://www.w3.org/2000/svg" role="img"></svg>'
       +'<div id="guestFallbackRooms" class="guest-fallback-actions" aria-label="تفاصيل الفراغات"></div>'
       +'<p id="acsGuestFallbackRoom" role="status"></p>'
-      +'<button id="guestPlanDownload" type="button">تنزيل مخطط هذا الطابق (SVG)</button></div>'
+      +'<button id="guestPlanDownload" type="button">تنزيل مخطط هذا الدور (SVG)</button></div>'
       // Round 4, E: the two ways to a design of one's own, each with what it needs. A local
       // draft can still be drawn from here (a new project opens the simplified studio when this
       // browser cannot run the 3D), so nothing here says that generation is unavailable.
@@ -700,7 +707,7 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
       var levels = key === 'apartment' ? [{index:0,name:'الأرضي'},{index:1,name:'الأول'},{index:2,name:'الثاني'}] : guestPlans[key].levels;
       levels.forEach(function(level){
         var option=document.createElement('option'); option.value=level.index;
-        option.textContent=level.name || (level.index===0?'الأرضي':'الطابق '+level.index);
+        option.textContent=level.name || (level.index===0?'الأرضي':'الدور '+level.index);
         floor.append(option);
       });
       panel.querySelectorAll('[data-plan]').forEach(function(button){button.setAttribute('aria-pressed',String(button.dataset.plan===key));});

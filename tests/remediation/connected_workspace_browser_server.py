@@ -241,9 +241,10 @@ def designer_stand_in():
                                                                        {'result':'running','iteration':1}],
                                                   usage={'active_seconds':1500})
                 elif op=='long':
-                    # Past the usual 15 to 30 minutes (live 2026-11-29: a hospital ran 40).
+                    # Past the usual 20 to 37 minutes (acs_agent_designer.USUAL_MINUTES;
+                    # live 2026-11-29: a hospital ran 40).
                     for sid in self.running():
-                        self.sessions[sid]['usage']={'active_seconds':2100}
+                        self.sessions[sid]['usage']={'active_seconds':2400}
                 elif op=='oversize':
                     # Live 2026-11-29: a hospital the designer finished was too large
                     # to save. Its building.json is past the review's limit; its

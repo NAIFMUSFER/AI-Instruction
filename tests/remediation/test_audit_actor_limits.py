@@ -64,7 +64,7 @@ class HourlyWindow(unittest.TestCase):
         error = refused.exception
         self.assertEqual((error.code, error.status), (E.ACS_RATE_LIMITED, 429))
         self.assertIn(words, error.message)
-        self.assertIn("أعِد المحاولة بعد 60 دقيقة", error.message)
+        self.assertIn("أعِد المحاولة بعد ساعة واحدة", error.message)
         self.assertEqual(error.retry_after, 3600)
 
     def test_another_account_or_another_kind_is_not_held_by_it(self):
@@ -82,7 +82,7 @@ class HourlyWindow(unittest.TestCase):
             H._actor_hour(ACTOR, "edit", now=1000.0)
         with self.assertRaises(E.AcsApiError) as refused:
             H._actor_hour(ACTOR, "edit", now=1000.0 + 3000)
-        self.assertIn("بعد 10 دقيقة", refused.exception.message)
+        self.assertIn("بعد 10 دقائق", refused.exception.message)   # audit AR-06: not «10 دقيقة»
         H._actor_hour(ACTOR, "edit", now=1000.0 + 3601)
 
     def test_the_limits_are_far_above_a_members_own_use(self):
@@ -133,7 +133,7 @@ class ThroughTheRoute(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((status, body["error"]["code"]), (429, E.ACS_RATE_LIMITED))
             self.assertIn("بلغت حد تنزيل ملفات التصميم في هذه الساعة", body["error"]["message"])
             self.assertTrue(body["error"]["retryable"])
-            self.assertIn("أعِد المحاولة بعد 60 دقيقة", body["error"]["message"])
+            self.assertIn("أعِد المحاولة بعد ساعة واحدة", body["error"]["message"])
             status, body, _ = await call(self.middleware, ask, actor=OTHER_ACTOR)
             self.assertEqual(status, 200, "another account keeps its own hour")
 

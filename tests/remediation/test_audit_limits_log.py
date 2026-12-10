@@ -67,7 +67,7 @@ class EditDayCount(unittest.TestCase):
         # 60 in the last 24 h, the oldest 20 h ago: free again in 4 h.
         wait = H._edit_day_wait(EditRows([20 * 3600] + [60 * n for n in range(1, 60)]), ACTOR, now=NOW)
         self.assertEqual(wait, 4 * 3600)
-        self.assertIn("بلغت حد اليوم للتعديل بالكتابة وقراءة الوصف (60 في ٢٤ ساعة)", H.edit_day_message(wait))
+        self.assertIn("بلغت حد اليوم للتعديل بالكتابة وقراءة الوصف (60 في 24 ساعة)", H.edit_day_message(wait))
         self.assertIn("بعد نحو 4 ساعات", H.edit_day_message(wait))
         self.assertIn("بعد نحو ساعة", H.edit_day_message(300))
 

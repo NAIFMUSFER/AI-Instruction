@@ -176,7 +176,7 @@ export function plotPreflight({brief='', requirements=[], plot={}, program=null}
     setbacks, coverage:num(plot.max_coverage) ? plot.max_coverage : null, placement, count:count0, stall, building});
   // ``reason`` alone is what step ١ shows before the option cards; ``message`` adds
   // what a refusal at the paid step also has to say.
-  const refuse = (code, reason) => ({code, reason, message:reason+' لم يُرسل أي طلب إلى الذكاء الاصطناعي؛ عدّل «الأرض والارتدادات والمواقف» في الخطوة ١.'});
+  const refuse = (code, reason) => ({code, reason, message:reason+' لم يُرسل أي طلب إلى الذكاء الاصطناعي؛ عدّل «الأرض والارتدادات والمواقف» في الخطوة 1.'});
   if (p.required == null && placement !== 'none') return refuse('PLOT_PARKING_COUNT_REQUIRED', 'حدّد عدد الشقق أو عدد المواقف المطلوبة حتى تُحجز المواقف.');
   if (!p.ready) return refuse('PLOT_ENVELOPE_EMPTY', p.warnings.join(' '));
   if (building && (building[0] > p.envelope[2] + 0.01 || building[1] > p.envelope[3] + 0.01))

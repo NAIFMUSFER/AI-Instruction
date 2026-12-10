@@ -119,7 +119,7 @@ const stillPixels=page=>page.evaluate(async()=>{
   assert.equal(await bar.locator('[data-lighting=day]').getAttribute('aria-checked'),'true','نهار is chosen first');
   assert.equal(await bar.locator('.pr-go').textContent(),'صورة واقعية بالذكاء الاصطناعي');
   const note=await bar.locator('.pr-note').textContent();
-  assert.ok(note.includes('fal.ai')&&note.includes('متبقٍّ لك اليوم: ٥ من ٥'),note);
+  assert.ok(note.includes('fal.ai')&&note.includes('متبقٍّ لك اليوم: 5 من 5'),note);
   const fits=()=>page.evaluate(()=>({page:document.querySelector('#designWorkspace').scrollWidth<=innerWidth&&document.documentElement.scrollWidth<=innerWidth,
     controls:[...document.querySelectorAll('.pr-bar button, .pr-bar .pr-note')].every(n=>{const r=n.getBoundingClientRect();return r.left>=-1&&r.right<=innerWidth+1&&r.width>0;}),
     tappable:[...document.querySelectorAll('.pr-bar button')].every(n=>n.getBoundingClientRect().height>=44)}));
@@ -135,7 +135,7 @@ const stillPixels=page=>page.evaluate(async()=>{
   await bar.locator('.pr-go').click();
   const sure=page.locator('dialog.pr-confirm[open]');await sure.waitFor();
   const sureText=await sure.textContent();
-  for(const words of ['التكلفة التقريبية: نحو ٠٫٠٨ دولار للصورة، مجانًا في الفترة التجريبية.','الإضاءة: غروب','متبقٍّ لك اليوم: ٥ من ٥ صورة.'])
+  for(const words of ['التكلفة التقريبية: نحو 0.08 دولار للصورة، مجانًا في الفترة التجريبية.','الإضاءة: غروب','متبقٍّ لك اليوم: 5 من 5 صورة.'])
     assert.ok(sureText.includes(words),words+' in: '+sureText);
   await sure.locator('button',{hasText:'إلغاء'}).click();
   await page.waitForFunction(()=>!document.querySelector('dialog.pr-confirm'));
@@ -196,11 +196,11 @@ const stillPixels=page=>page.evaluate(async()=>{
 
   // A refusal is said in Arabic where the owner is.
   await page.evaluate(()=>{window.fake.refuse={code:'PHOTOREAL_ACCOUNT_DAILY_LIMIT',status:409,
-    message:'لكل حساب ٥ صور واقعية يوميًا. يمكنك طلب صورة جديدة بعد ٢٤ ساعة من أقدم صورك اليوم.'};});
+    message:'لكل حساب 5 صور واقعية يوميًا. يمكنك طلب صورة جديدة بعد 24 ساعة من أقدم صورك اليوم.'};});
   await bar.locator('.pr-go').click();
   await page.locator('dialog.pr-confirm[open] button',{hasText:'ابدأ الصورة'}).click();
   await page.waitForFunction(()=>document.querySelector('.pr-bar .pr-note').classList.contains('bad'));
-  assert.ok((await bar.locator('.pr-note').textContent()).startsWith('لكل حساب ٥ صور واقعية يوميًا'));
+  assert.ok((await bar.locator('.pr-note').textContent()).startsWith('لكل حساب 5 صور واقعية يوميًا'));
   assert.equal(await bar.locator('.pr-go').isDisabled(),true,'no sixth press today');
   await page.evaluate(()=>{window.fake.refuse={code:'PHOTOREAL_PROVIDER_BUSY',status:503,message:'Upstream 503 Traceback'};window.fake.remaining=3;});
   await page.evaluate(()=>window.dispose());
@@ -250,10 +250,10 @@ const stillPixels=page=>page.evaluate(async()=>{
     return {note:await bar.locator('.pr-note').textContent(),disabled:await bar.locator('.pr-go').isDisabled()};
   };
   const open=await noted(1000,null);
-  assert.ok(open.note.includes('fal.ai')&&!open.note.includes('متبقٍّ')&&!open.note.includes('من ٥')&&!open.disabled,JSON.stringify(open));
-  assert.ok((await noted(3,2)).note.endsWith(' متبقٍّ لك اليوم: ٢ من ٣.'),'a limit in force is said with its own number');
+  assert.ok(open.note.includes('fal.ai')&&!open.note.includes('متبقٍّ')&&!open.note.includes('من ٥')&&!open.note.includes('من 5')&&!open.disabled,JSON.stringify(open));
+  assert.ok((await noted(3,2)).note.endsWith(' متبقٍّ لك اليوم: 2 من 3.'),'a limit in force is said with its own number');
   const spent=await noted(3,0);
-  assert.ok(spent.note.endsWith(' استخدمت صور اليوم كلها (٣)؛ تتاح صورة جديدة بعد ٢٤ ساعة من أقدمها.')&&spent.disabled,JSON.stringify(spent));
+  assert.ok(spent.note.endsWith(' استخدمت صور اليوم كلها (3)؛ تتاح صورة جديدة بعد 24 ساعة من أقدمها.')&&spent.disabled,JSON.stringify(spent));
   console.log('PASS: the renders left today use the server\'s number, and with no practical limit nothing is counted');
 
   // Without FAL_KEY the button says the service is not on yet.

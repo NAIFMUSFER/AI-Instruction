@@ -2387,6 +2387,95 @@ nearest outside wall as the travel to an exit. Now, in `warehouse_planning.py`:
 All three are advisory notes with their source, as before.
 `tests/remediation/test_audit_warehouse_eng05.py` covers them, including a
 60 × 100 m hall with one corner exit and a 240 × 160 m hall timed under 3 s.
+
+## KI-34 · Third-round audit fixes: backend surface, supply chain, 3D viewers (**CLOSED** — audit P3, 2026-12-10)
+
+The third round of the re-verified first audit, in three batches:
+
+- **Backend (P3a).**
+  - Public `/health` now carries only what its public readers use: `ok`, the
+    service and version, the key's presence, the hourly limit the page states,
+    `alerts` for `uptime-alert.yml`, and the build identity. Everything else moved
+    to `GET /admin/health`, behind the admin sign-in.
+  - Production serves no `/docs`, `/redoc` or `/openapi.json`.
+  - Every backend answer carries `nosniff`, HSTS and `Cross-Origin-Resource-Policy:
+    same-site`. Netlify adds `same-origin`.
+  - Failures keep the full error envelope. A `ValueError` inside a plan command is
+    a 400.
+  - The legacy unscoped paid routes start work only where `ACS_ENV` is development
+    or test.
+  - PDFs that carry scripts, launch actions or embedded files are refused with
+    `PDF_ACTIVE_CONTENT`.
+  - Rate-limit refusals count in Arabic and say how long to wait.
+  - Designer files:
+    - they are listed oldest first, so a repeated name means the newest file;
+    - a file is refused on its listed size before it is downloaded;
+    - the owner gets only the named deliverables;
+    - the day's cap is read before a start is counted.
+  - Designer admin calls are logged, and wrong tokens are slowed down.
+  - Site coverage measures the ground floor against the cited ratio. Applying the
+    same ratio to another storey is stated as an assumption.
+  - ACS writes the report's «الفحوص» section from `checks.json`.
+- **CI and supply chain (P3c).**
+  - The base image is pinned to its digest.
+  - The code stays root's. The service owns only `acs_raw_dumps`, and bytecode is
+    compiled at build time.
+  - Three workflows got `permissions: contents: read`.
+  - `pip-audit` is pinned.
+  - The scene benchmark takes the median of three runs.
+  - AR/VR offers are tested against stubbed browser answers.
+- **3D viewers (P3d).**
+  - Before the first AR or VR start of a visit, the designer viewer says to mind
+    the room around and that the model's dimensions are approximate. The visitor's
+    headset panel says the same.
+  - three's VR and AR buttons now say their words in Arabic.
+  - The phone stage is 60% of the screen, so the page still scrolls.
+  - Camera hints are in Arabic. RoofHidden and Interior cameras hide the roof.
+  - Closing the viewer gives its WebGL context back.
+
+Declined with reasons in the round's report:
+- needing a migration: DB-09, DB-10, SEC-AUTHZ-09, BE-09;
+- owner decisions: a refresh-token cookie with the domain, the Render region, a
+  separate designer-tag token, and `alerts` behind a token;
+- large refactors: FA-07, FA-09, FA-14, UXF-12, VB-10, DB-11, A11Y-03.
+
+## KI-35 · Third-round audit fixes: words, digits, privacy facts, accessibility (**CLOSED** — audit P3b and P3e, 2026-12-10)
+
+- **One digit style.** The workspace and the backend write numbers and dates in
+  Western digits («27 نوفمبر 2026»), where some places wrote Arabic-Indic digits.
+- **Plain words.** «النسخة 2» instead of «V2»; «قفل الغرفة»; «سطح» for the roof;
+  «الدور» for a storey. A WebGL loss in either viewer says what to press.
+- **Times.** A design is said to take 20 to 37 minutes, as measured.
+- **Privacy page.** It states the sign-in scopes (openid, email, profile) and that
+  deleting a project removes the designer's stored files.
+- **Accessibility.** The plan's room hit areas have labels. The skip link and each
+  step heading take focus. Motion follows the reduced-motion setting.
+- **Error and recovery panels** say their support line in Arabic: the state's code
+  and request id stay as they are, the rest says whether trying again helps.
+- **Report.** The «الفحوص» section names its source once: «ملف الفحوص».
+- **Backend.** The request line is the outermost layer again; the security headers
+  layer sits just inside it.
+
+## KI-36 · Third-round audit fixes: the signed-in workspace (**CLOSED** — audit P3f, 2026-12-10)
+
+- **Polling (SC-08).** A running quick job is checked every 4 seconds; a full design
+  every 4 seconds in its first minute, then every 15 seconds; a hidden tab every
+  minute. Each call waits as long as its kind needs: 90 seconds for a file, 60 for
+  starting a design, 20 for the rest.
+- **Approval wording (SLC-10).** An approved version reads «معتمدة تخطيطيًا», and a
+  version without notes says «لا ملاحظات في فحوص ACS التخطيطية»: the approval is of
+  ACS's planning checks, not an engineering or permit approval.
+- **A lost start answer (UXD-13).** The server saves the design job before it opens
+  the designer's session, so when the answer to «ابدأ» does not arrive the page
+  follows that job by itself and asks the user not to start another. A browser test
+  loses the answer on purpose and checks that only one design starts.
+- **Shared job id (FA-10).** A refused start, or a refused resume, removes the stored
+  job id only when it is this tab's own job, so another tab's running job stays
+  followed.
+- **Designer model view (FA-12).** The designer's 3D view stops when another view is
+  put up or the user leaves step 4, as the approved model already did. A download
+  keeps its file for a minute before it is released.
+
 ---
 
 <!-- ACS:CURRENT-STATE:BEGIN — مولَّدة بـtools/check_doc_claims.py، لا تُحرَّر يدوياً -->
@@ -2402,15 +2491,15 @@ and is not expected to track the present.
 
 | | |
 |---|---|
-| index shell (`public/index.html`) | **63,829 B** |
-| first-party JavaScript, all modules | **3,961,626 B in 83 modules** |
-| account/sign-in entry (static modules + boot) | **928,960 B** |
-|   of which core modules | **835,935 B in 27 modules** |
-| additional when the local guest studio is entered | **2,203,644 B in 38 modules** |
-| 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **519,062 B in 11 modules** |
+| index shell (`public/index.html`) | **63,883 B** |
+| first-party JavaScript, all modules | **3,973,984 B in 83 modules** |
+| account/sign-in entry (static modules + boot) | **934,848 B** |
+|   of which core modules | **840,976 B in 27 modules** |
+| additional when the local guest studio is entered | **2,206,616 B in 38 modules** |
+| 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **522,560 B in 11 modules** |
 | optional panels, after local studio entry | **482,439 B in 6 modules** |
-| share of first-party JS deferred from account entry | **76.6 %** |
-| largest single module | **301,781 B of a 307,200 B cap** |
+| share of first-party JS deferred from account entry | **76.5 %** |
+| largest single module | **303,188 B of a 307,200 B cap** |
 
 Local guest studio modules, in load order:
 

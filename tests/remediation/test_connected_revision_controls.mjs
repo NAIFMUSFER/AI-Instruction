@@ -71,9 +71,9 @@ function setup(){
   const test=setup(),history=test.context.state.history;history[0].version=1;history[1].version=2;
   test.$('cwRevision').value='R1';test.context.state.revision_id='R1';test.context.setBusy(false);
   assert.equal(test.$('cwApproveTitle').textContent,'نسخة معتمدة سابقة');
-  assert.equal(test.$('cwApprovalNote').textContent,'هذه النسخة معتمدة، وبعدها مسودة أحدث (V2) لم تُعتمد. هذه نسخة سابقة للقراءة فقط؛ استعدها كمسودة جديدة إن أردت العمل عليها.');
+  assert.equal(test.$('cwApprovalNote').textContent,'هذه النسخة معتمدة، وبعدها مسودة أحدث (النسخة 2) لم تُعتمد. هذه نسخة سابقة للقراءة فقط؛ استعدها كمسودة جديدة إن أردت العمل عليها.');
   history.push({revision_id:'R3',state:'APPROVED',version:3});test.context.state.head='R3';test.context.setBusy(false);
-  assert.equal(test.$('cwApprovalNote').textContent,'هذه النسخة معتمدة، لكنها ليست أحدث نسخة معتمدة (أحدثها V3). هذه نسخة سابقة للقراءة فقط؛ استعدها كمسودة جديدة إن أردت العمل عليها.');
+  assert.equal(test.$('cwApprovalNote').textContent,'هذه النسخة معتمدة، لكنها ليست أحدث نسخة معتمدة (أحدثها النسخة 3). هذه نسخة سابقة للقراءة فقط؛ استعدها كمسودة جديدة إن أردت العمل عليها.');
   for(const row of history)delete row.version;test.context.setBusy(false);
   assert.equal(test.$('cwApprovalNote').textContent,'هذه النسخة معتمدة، لكنها ليست أحدث نسخة معتمدة. هذه نسخة سابقة للقراءة فقط؛ استعدها كمسودة جديدة إن أردت العمل عليها.','without numbers, by place in the history');
   test.$('cwRevision').value='R3';test.context.state.revision_id='R3';test.context.setBusy(false);
@@ -89,19 +89,19 @@ function setup(){
   const test=setup(),history=test.context.state.history,offer=test.$('cwOpenApproved');history[0].version=1;history[1].version=2;
   test.context.state.baseline='R1';test.context.setBusy(false);
   assert.equal(offer.hidden,false,'a draft with an approved version offers it');
-  assert.equal(offer.textContent,'افتح النسخة المعتمدة V1');
+  assert.equal(offer.textContent,'افتح النسخة 1 المعتمدة');
   assert.equal(offer.dataset.revision,'R1');
   assert.equal(offer.disabled,false);
-  assert.equal(test.$('cwExportNote').textContent,'النسخة المعروضة V2 مسودة لم تُعتمد بعد، فمجسّمها وملفاتها مقفلة. النسخة المعتمدة V1 محفوظة وجاهزة: افتحها لعرض مجسّمها وتنزيل ملفاتها، أو اعتمد المسودة أولًا.');
+  assert.equal(test.$('cwExportNote').textContent,'النسخة 2 المعروضة مسودة لم تُعتمد بعد، فمجسّمها وملفاتها مقفلة. النسخة 1 المعتمدة محفوظة وجاهزة: افتحها لعرض مجسّمها وتنزيل ملفاتها، أو اعتمد المسودة أولًا.');
   assert.equal(test.$('cwShow3D').disabled,true,'the draft itself stays locked');
   test.context.setBusy(true);assert.equal(offer.disabled,true,'not while work runs');
   // Several approved versions: the latest approved (the workspace baseline) is offered.
   history.splice(1,0,{revision_id:'R1b',state:'APPROVED',version:2});history[2].version=3;test.context.state.baseline='R1b';test.context.setBusy(false);
-  assert.equal(offer.textContent,'افتح النسخة المعتمدة V2');assert.equal(offer.dataset.revision,'R1b');
+  assert.equal(offer.textContent,'افتح النسخة 2 المعتمدة');assert.equal(offer.dataset.revision,'R1b');
   // The approved version on screen: no offer, and it says the newer draft exists.
   test.$('cwRevision').value='R1b';test.context.state.revision_id='R1b';test.context.setBusy(false);
   assert.equal(offer.hidden,true);
-  assert.equal(test.$('cwExportNote').textContent,'النسخة V2 معتمدة تخطيطيًا. اعرض مجسّمها، أو افتح أدواته، أو نزّل ملفاتها. بعدها مسودة أحدث V3 لم تُعتمد بعد؛ ملفاتها ومجسّمها يتاحان بعد اعتمادها.');
+  assert.equal(test.$('cwExportNote').textContent,'النسخة 2 معتمدة تخطيطيًا. اعرض مجسّمها، أو افتح أدواته، أو نزّل ملفاتها. بعدها مسودة أحدث (النسخة 3) لم تُعتمد بعد؛ ملفاتها ومجسّمها يتاحان بعد اعتمادها.');
   assert.equal(test.$('cwShow3D').disabled,false);
   // An older draft on screen offers the approved version but not «اعتمد المسودة».
   history.splice(0,0,{revision_id:'R0',state:'DRAFT',version:0});

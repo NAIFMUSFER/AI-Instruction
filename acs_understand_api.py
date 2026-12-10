@@ -49,7 +49,16 @@ LOG = LOGGING.StructuredLogger(service="ACS Understanding Engine",
 SERVICE_NAME = "ACS Understanding Engine"
 SERVICE_VERSION = "1.3"
 
-app = FastAPI(title="ACS Understanding API", version=SERVICE_VERSION)
+def _production():
+    """ACS_ENV as the rest of the server reads it (unset = development)."""
+    return os.environ.get("ACS_ENV", "development").strip().lower() == "production"
+
+
+# Audit BE-12/SEC-04: the interactive docs and the OpenAPI schema listed every
+# route of the live server. Production serves neither; development and the
+# tests keep them.
+_DOCS_OFF = {"docs_url": None, "redoc_url": None, "openapi_url": None} if _production() else {}
+app = FastAPI(title="ACS Understanding API", version=SERVICE_VERSION, **_DOCS_OFF)
 
 # ---------------------------------------------------------------------------
 # عقد الرد: كل رد — نجاحاً كان أو فشلاً — كائن JSON واحد صالح. لا traceback،
@@ -112,9 +121,8 @@ async def acs_envelope_middleware(request: Request, call_next):
         LOG.exception("unhandled_request_error", exc,
                       request_id=rid, endpoint=request.url.path,
                       method=request.method)
-        return _error_response(request, E.AcsApiError(
-            E.ACS_INTERNAL, "%s (%s)" % (E.MESSAGE_AR[E.ACS_INTERNAL],
-                                         type(exc).__name__)))
+        # Audit BE-10: the class name is the log line's, never the page's.
+        return _error_response(request, E.AcsApiError(E.ACS_INTERNAL))
     response.headers[REQUEST_ID_HEADER] = rid
     return response
 
@@ -137,7 +145,38 @@ app.add_middleware(
     CORSMiddleware, allow_origins=_origins, allow_methods=["*"], allow_headers=["*"],
     expose_headers=[REQUEST_ID_HEADER, "Retry-After"],
 )
-app.add_middleware(LOGGING.RequestLine)   # outermost: one line per request (audit PDPL-09)
+
+
+class SecurityHeaders:
+    """Audit SEC-05/BE-12: nosniff was set by two sub-apps only and HSTS nowhere.
+    Every response of this server, whichever layer answered it, carries the three
+    headers below; a header a layer set itself is kept as it is. CORP same-site
+    leaves the page's own requests alone: they are CORS requests, which the policy
+    does not govern."""
+
+    HEADERS = ((b"x-content-type-options", b"nosniff"),
+               (b"strict-transport-security", b"max-age=31536000"),
+               (b"cross-origin-resource-policy", b"same-site"))
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http":
+            return await self.app(scope, receive, send)
+
+        async def stamped(message):
+            if message.get("type") == "http.response.start":
+                headers = list(message.get("headers") or [])
+                have = {bytes(k).lower() for k, _ in headers}
+                headers += [(k, v) for k, v in self.HEADERS if k not in have]
+                message = dict(message, headers=headers)
+            await send(message)
+        return await self.app(scope, receive, stamped)
+
+
+app.add_middleware(SecurityHeaders)       # on every response: only the request line is outside it, and it sends none of its own
+app.add_middleware(LOGGING.RequestLine)   # one line per request (audit PDPL-09); added last, so outermost
 
 
 # ── معالجات الاستثناءات: لا مسار فشل واحد يخرج بغير JSON ────────────────────
@@ -581,13 +620,38 @@ def root():
             "error_contract": E.ERROR_CONTRACT_VERSION,
             "endpoints": ["/v1/understand", "/v1/edit",
                           "/v1/understand/image", "/v1/understand/pdf"],
-            "docs": "/docs"}
+            **({"docs": app.docs_url} if app.docs_url else {})}
 
 
 @app.get("/health")
 def health():
-    """حياة العملية + كفاية الضبط. `key` و`model` مُبقيان لتوافق واجهات قديمة.
-    لا يظهر هنا أي سرّ: `api_key_configured` منطقيّ لا قيمة."""
+    """حياة العملية، وما تحتاجه الصفحة ومراقبة التشغيل فقط.
+
+    Audit SSC-06/BE-12: this answer was public and listed the limits, the models,
+    the rate-limit store, the upload limits, the worker pool and the sign-in
+    state. It now holds what its public readers use: Render's health check and
+    the uptime workflow (`ok`, and `alerts`: the operator codes of the last day,
+    codes and minutes only, which uptime-alert.yml turns into an issue without
+    any credential), the legacy page (`api_key_configured`/`key` as booleans and
+    the hourly generation limit it states), and the build CI compares with
+    /version (public too). The rest is the owner's: GET /admin/health."""
+    return {"ok": True,
+            "service": SERVICE_NAME,
+            "version": SERVICE_VERSION,
+            "error_contract": E.ERROR_CONTRACT_VERSION,
+            "api_key_configured": _api_key_configured(),
+            "key": _api_key_configured(),          # توافق خلفي
+            "limits": {"gen_hour": RL_GEN_HOUR},   # what the page says to the visitor
+            "alerts": LOGGING.recent_alerts(),
+            "build": {k: v for k, v in BUILD.build_info().items()
+                      if k in ("version", "git_sha_short", "built_at",
+                               "provenance_verified")}}
+
+
+def health_detail():
+    """حياة العملية + كفاية الضبط، كاملةً للمالك (GET /admin/health). `key`
+    و`model` مُبقيان لتوافق واجهات قديمة. لا يظهر هنا أي سرّ:
+    `api_key_configured` منطقيّ لا قيمة."""
     return {"ok": True,
             "service": SERVICE_NAME,
             "version": SERVICE_VERSION,
@@ -1027,12 +1091,42 @@ class DesignerStart(BaseModel):
     draw_kit: bool = False
 
 
+# Audit SEC-AUTHZ-08: the guard answered 404 and kept no trace, and reads of
+# customers' sessions (tag=designer) were not recorded. Every call is now logged
+# (designer_admin_call: route, tag, outcome, and the caller's address as a keyed
+# hash, never the token or the address), and an address that presented a wrong
+# token DESIGNER_GUARD_FAILURES times within DESIGNER_GUARD_WINDOW_S is answered
+# 404 without the token being compared until the window passes. The key of the
+# hash is made per process: the hash ties one process's lines together and
+# cannot be turned back into the address.
+DESIGNER_GUARD_FAILURES = 10
+DESIGNER_GUARD_WINDOW_S = 900
+_DESIGNER_FAILED = RL.MemoryBackend(max_keys=5000)
+_DESIGNER_CALLER_KEY = os.urandom(32)
+
+
+def _designer_caller(request: Request) -> str:
+    import hashlib
+    import hmac
+    return hmac.new(_DESIGNER_CALLER_KEY, _client_ip(request).encode("utf-8"), hashlib.sha256).hexdigest()[:16]
+
+
 def _designer_guard(request: Request):
     import hmac
+    caller, now = _designer_caller(request), time.time()
+    seen = {"route": getattr(request.scope.get("route"), "path", None) or request.url.path[:120],
+            "tag": (request.query_params.get("tag") or "designer-pilot")[:40], "caller": caller,
+            "request_id": request_id_of(request)}
+    if not _DESIGNER_FAILED.hit(caller, DESIGNER_GUARD_FAILURES, DESIGNER_GUARD_WINDOW_S, now, consume=False)[0]:
+        LOG.warn("designer_admin_call", outcome="throttled", **seen)
+        raise HTTPException(status_code=404)
     token = os.environ.get("ACS_DESIGNER_ADMIN_TOKEN", "")
     given = request.headers.get(DESIGNER_TOKEN_HEADER) or ""
     if len(token) < 32 or not hmac.compare_digest(token.encode("utf-8"), given.encode("utf-8")):
+        _DESIGNER_FAILED.hit(caller, DESIGNER_GUARD_FAILURES, DESIGNER_GUARD_WINDOW_S, now)
+        LOG.warn("designer_admin_call", outcome="refused", **seen)
         raise HTTPException(status_code=404)
+    LOG.info("designer_admin_call", outcome="allowed", **seen)
 
 
 def _designer(request: Request, work):
@@ -1052,37 +1146,34 @@ def _designer_tag(tag):
     return tag
 
 
-@app.post("/admin/designer/sessions")
+@app.post("/admin/designer/sessions", include_in_schema=False)
 def designer_start(request: Request, body: DesignerStart):
     return _designer(request, lambda D: D.start(body.brief, body.title, body.budget_cents,
                                                 draw_kit=True if body.draw_kit else None))
 
 
-@app.get("/admin/designer/sessions/{session_id}")
+@app.get("/admin/designer/sessions/{session_id}", include_in_schema=False)
 def designer_status(request: Request, session_id: str, tag: str = "designer-pilot"):
-    _designer_guard(request)
     return _designer(request, lambda D: D.status(session_id, tag=_designer_tag(tag)))
 
 
-@app.get("/admin/designer/sessions/{session_id}/timeline")
+@app.get("/admin/designer/sessions/{session_id}/timeline", include_in_schema=False)
 def designer_timeline(request: Request, session_id: str, tag: str = "designer-pilot", steps: bool = True):
     """Where a run's time went, from the session's own events (no model is called)."""
-    _designer_guard(request)
     return _designer(request, lambda D: D.timeline(session_id, tag=_designer_tag(tag), steps=steps))
 
 
-@app.post("/admin/designer/sessions/{session_id}/resume")
+@app.post("/admin/designer/sessions/{session_id}/resume", include_in_schema=False)
 def designer_resume(request: Request, session_id: str):
     return _designer(request, lambda D: D.resume(session_id))
 
 
-@app.get("/admin/designer/sessions/{session_id}/files")
+@app.get("/admin/designer/sessions/{session_id}/files", include_in_schema=False)
 def designer_files(request: Request, session_id: str, tag: str = "designer-pilot"):
-    _designer_guard(request)
     return _designer(request, lambda D: {"files": D.outputs(session_id, tag=_designer_tag(tag))})
 
 
-@app.get("/admin/designer/sessions/{session_id}/files/{file_id}")
+@app.get("/admin/designer/sessions/{session_id}/files/{file_id}", include_in_schema=False)
 def designer_file(request: Request, session_id: str, file_id: str, tag: str = "designer-pilot"):
     import mimetypes
     from fastapi.responses import Response
@@ -1140,6 +1231,14 @@ async def admin_overview(request: Request):
     body = await asyncio.to_thread(ADMIN.overview, request.scope, actor,
                                    fresh=request.query_params.get("fresh") == "1")
     return JSONResponse(content=body, headers=_NO_STORE)
+
+
+@app.api_route("/admin/health", methods=_ADMIN_METHODS, include_in_schema=False)
+async def admin_health(request: Request):
+    """Everything /health said before audit SSC-06: the limits, the models, the
+    stores, the worker pools and the sign-in state, for the owner only."""
+    await _admin(request, "GET")
+    return JSONResponse(content=health_detail(), headers=_NO_STORE)
 
 
 @app.api_route("/admin/balance", methods=_ADMIN_METHODS, include_in_schema=False)

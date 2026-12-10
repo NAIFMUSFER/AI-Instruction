@@ -43,12 +43,12 @@ export function decodeBase64(text){
 
 function glbFromDocument(document, revisionId, receipt) {
   const marker=document.extras?.acs_plan_baseline;
-  if(marker?.revision_id!==revisionId || (receipt && ['revision_id','model_hash','content_hash','source_map_hash','provenance_hash'].some(key=>marker[key]!==receipt[key])))throw new Error('ملف 3D لا يطابق النسخة المختارة.');
-  if(document.buffers?.length!==1||document.images?.length||document.extensionsRequired?.length)throw new Error('تركيب ملف 3D غير مدعوم في العارض.');
+  if(marker?.revision_id!==revisionId || (receipt && ['revision_id','model_hash','content_hash','source_map_hash','provenance_hash'].some(key=>marker[key]!==receipt[key])))throw new Error('ملف المجسّم لا يطابق النسخة المختارة.');
+  if(document.buffers?.length!==1||document.images?.length||document.extensionsRequired?.length)throw new Error('تركيب ملف المجسّم غير مدعوم في العارض.');
   const buffer=document.buffers[0], prefix='data:application/octet-stream;base64,';
-  if(typeof buffer.uri!=='string'||!buffer.uri.startsWith(prefix))throw new Error('ملف 3D يجب أن يحتوي بياناته كاملة.');
+  if(typeof buffer.uri!=='string'||!buffer.uri.startsWith(prefix))throw new Error('ملف المجسّم يجب أن يحتوي بياناته كاملة.');
   const raw=decodeBase64(buffer.uri.slice(prefix.length));
-  if(raw.length!==buffer.byteLength||raw.length>24*1024*1024)throw new Error('حجم بيانات 3D غير صالح.');
+  if(raw.length!==buffer.byteLength||raw.length>24*1024*1024)throw new Error('حجم بيانات المجسّم غير صالح.');
   delete buffer.uri;
   const json=new TextEncoder().encode(JSON.stringify(document)), jsonSize=(json.length+3)&~3, binSize=(raw.length+3)&~3;
   const out=new Uint8Array(12+8+jsonSize+8+binSize), view=new DataView(out.buffer);
@@ -70,6 +70,30 @@ export const USDZ_MAX_TRIANGLES=1500000,USDZ_MAX_BYTES=64*1024*1024;
 // Audit UX3D-09: what a failed start of AR or VR says (the button's words do not read as a noun).
 export const XR_FAILURE={'immersive-ar':'تعذّر بدء الواقع المعزز على هذا الجهاز. يمكنك مشاهدة المجسّم هنا أو تنزيله من ملفات التصميم.',
   'immersive-vr':'تعذّر بدء الواقع الافتراضي على هذا الجهاز. يمكنك مشاهدة المجسّم هنا أو تنزيله من ملفات التصميم.'};
+// Audit SLC-11: said before an AR or VR session starts: the room around the viewer, and the
+// model's scale. The visitor's headset panel (workspace-ui-wiring.js) says the same words.
+export const XR_CARE='انتبه لمحيطك أثناء التجوّل؛ المجسّم للعرض فقط وأبعاده تقريبية.';
+let xrCareRead=false,xrCareCount=0;
+// Before the first AR or VR start of a visit, XR_CARE over the view with «ابدأ» and «إلغاء».
+// «ابدأ» starts the session (its tap is the gesture the browser asks for) and later starts go
+// straight in; «إلغاء» or Esc leaves the view as it was and the button asks again. It is page
+// content shown once before the session, never drawn into the session's frames.
+export function xrCare(host,start){
+  host.querySelector(':scope>.cw-xr-care')?.remove();
+  if(xrCareRead){start();return null;}
+  const box=element('div',null,host,'cw-xr-care'),id='cw-xr-care-'+(++xrCareCount);
+  box.setAttribute('role','alertdialog');box.setAttribute('aria-label','قبل البدء');box.setAttribute('aria-describedby',id);
+  box.style.cssText='position:absolute;inset-inline:12px;inset-block-end:12px;z-index:6;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 12px;border-radius:12px;background:Canvas;color:CanvasText;font-size:15px;line-height:1.6;box-shadow:0 6px 20px rgba(0,0,0,.3)';
+  const text=element('p',XR_CARE,box);text.id=id;text.style.cssText='flex:1 1 100%;margin:0';
+  const go=element('button','ابدأ',box),no=element('button','إلغاء',box);
+  for(const b of [go,no]){b.type='button';b.style.cssText='min-height:44px;padding:0 18px;border-radius:22px;font:inherit';}
+  go.style.fontWeight='700';
+  go.addEventListener('click',()=>{xrCareRead=true;box.remove();start();});
+  no.addEventListener('click',()=>box.remove());
+  box.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();box.remove();}});
+  go.focus({preventScroll:true});
+  return box;
+}
 const VIEW_LABELS={exterior:'منظور خارجي',aerial:'من الأعلى',street:'مستوى الشارع',interior:'داخل الفراغ',cutaway:'قص الدور',detail:'تفصيل قريب'};
 const KIND_LABELS={WALL:'جدار',FLOOR:'أرضية',ROOF:'سقف',DOOR:'باب',WINDOW:'نافذة',FURN:'عنصر',MEP:'خدمة',SITE:'موقع'};
 // A pool, garden, deck or path on the plot (compiler extras acs_site_feature) is
@@ -750,7 +774,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   // The loader is the same on every device, so the message names the file, not the device.
   let gltf;
   try{gltf=await glbReader().parseAsync(buffer,'');}
-  catch(cause){throw Object.assign(new Error('تعذّرت قراءة ملف 3D لهذه النسخة.'),{code:'MODEL_UNREADABLE',cause});}
+  catch(cause){throw Object.assign(new Error('تعذّرت قراءة ملف المجسّم لهذه النسخة.'),{code:'MODEL_UNREADABLE',cause});}
   if(!current()){releaseObject(gltf.scene);return()=>{};}
   const scene=new THREE.Scene();scene.background=new THREE.Color('#dce5e9');scene.add(gltf.scene);
   const bounds=new THREE.Box3().setFromObject(gltf.scene);
@@ -992,7 +1016,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   }
   let renderer;
   try{renderer=new THREE.WebGLRenderer({antialias:true,alpha:false,preserveDrawingBuffer:false});}
-  catch(error){releaseObject(scene);throw new Error('العرض ثلاثي الأبعاد غير متاح في هذا المتصفح. يمكنك متابعة المخطط ثنائي الأبعاد والحفظ والتصدير.');}
+  catch(error){releaseObject(scene);throw new Error('عرض المجسّم غير متاح في هذا المتصفح. يمكنك متابعة المخطط ثنائي الأبعاد والحفظ والتصدير.');}
   const gl=renderer.getContext(),debug=gl.getExtension('WEBGL_debug_renderer_info');
   const rendererName=String(debug?gl.getParameter(debug.UNMASKED_RENDERER_WEBGL):'unavailable'),software=/swiftshader|llvmpipe|software|microsoft basic render/i.test(rendererName);
   // Device tier (render/realism.mjs): resolution, shadow map, AO and water motion.
@@ -1149,7 +1173,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   // Presets are one row of chips (it scrolls sideways on a phone) so the model keeps the screen.
   const presets=element('div',null,toolbar,'av-presets');presets.setAttribute('role','group');presets.setAttribute('aria-label','زاوية العرض');
   const buttons={};for(const [name,label]of Object.entries(VIEW_LABELS)){const button=element('button',label,presets);button.type='button';button.dataset.view=name;buttons[name]=button;}
-  const floorLabel=element('label','الدور المعروض',toolbar);const floors=element('select',null,floorLabel);floors.setAttribute('aria-label','الدور المعروض في 3D');
+  const floorLabel=element('label','الدور المعروض',toolbar);const floors=element('select',null,floorLabel);floors.setAttribute('aria-label','الدور المعروض في المجسّم');
   const all=element('option','جميع الأدوار',floors);all.value='all';
   // Launch test 2026-12-06 (L3-16): a warehouse roofed at three heights listed «السطح»
   // three times. Several roofs are each named by what they cover (roofName).
@@ -1184,11 +1208,11 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   const phone=globalThis.matchMedia?.('(max-width: 600px)')?.matches===true;
   const labelButton=element('button','أسماء الفراغات',moreBody);labelButton.type='button';labelButton.setAttribute('aria-pressed',String(!phone));
   const detailButton=element('button','تفاصيل الفتحات',moreBody);detailButton.type='button';detailButton.setAttribute('aria-pressed','true');
-  const roofButton=element('button',roofLevels.size?'السطح':'سقف افتراضي',moreBody);roofButton.type='button';roofButton.setAttribute('aria-pressed',String(roofLevels.size>0));roofButton.disabled=!roofPieces&&!roofLevels.size;
+  const roofButton=element('button',roofLevels.size?'السطح':'سطح افتراضي',moreBody);roofButton.type='button';roofButton.setAttribute('aria-pressed',String(roofLevels.size>0));roofButton.disabled=!roofPieces&&!roofLevels.size;
   const sunLabel=element('label','الشمس',moreBody),sunRange=element('input',null,sunLabel);sunRange.type='range';sunRange.min='6';sunRange.max='18';sunRange.step='0.5';sunRange.value=String(sunHour);sunRange.setAttribute('aria-label','موضع الشمس للعرض، من الصباح إلى المساء');
   const badge=element('div',null,stage,'av-badge');element('strong','النسخة المعتمدة',badge);
   const finishNote=element('span',walls.available?'تشطيب جدران افتراضي':'ألوان الملف المصدر',badge);
-  const roofNote=element('span','السقف غير موجود في الملف المعتمد',badge,'av-roof-note');
+  const roofNote=element('span','السطح غير موجود في الملف المعتمد',badge,'av-roof-note');
   roofNote.hidden=Boolean(roofLevels.size||kinds.has('ROOF'));
   const inspector=element('div',null,stage,'av-inspector');inspector.setAttribute('role','status');inspector.setAttribute('aria-live','polite');inspector.hidden=true;
   // Launch round 4 (room tap): a tap on a room opens its card (createRoomCard), over the element's
@@ -1223,7 +1247,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   refineText();
   if(walls.available)element('p','«تشطيب معماري افتراضي» يُطبَّق على الجدران التي لم تُحدَّد خامتها؛ اختر «ألوان الملف المصدر» لرؤية الألوان الأصلية.',disclosure);
   if(roofLevels.size)element('p','السطح جزء من النسخة المعتمدة وغير مشغول؛ الحواجز الظاهرة هي الموجودة في الملف فقط.',disclosure);
-  else if(!kinds.has('ROOF'))element('p','هذا الملف لا يحتوي سقفًا علويًا. «سقف افتراضي» بلاطة للعرض فقط ولا تدخل في النسخة أو التصدير.',disclosure);
+  else if(!kinds.has('ROOF'))element('p','هذا الملف لا يحتوي سطحًا علويًا. «سطح افتراضي» بلاطة للعرض فقط ولا تدخل في النسخة أو التصدير.',disclosure);
   const evidence=element('output','',disclosure);evidence.dir='ltr';evidence.hidden=globalThis.document?.getElementById('cwEngineerIds')?.checked!==true; // engineer view only
   // Short room names anchored to the approved rooms. Names come from the review
   // packet when supplied, otherwise from the artifact's own room identifiers.
@@ -1397,7 +1421,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     p.assumedRoofShown=detailObjects.some(item=>item.group==='roof'&&item.object.visible);
     p.visibleRoofMeshCount=meshes.filter(mesh=>mesh.visible&&roofLevels.has(mesh.userData.acsViewerIdentity.level)).length;
     p.roofShown=p.assumedRoofShown||p.visibleRoofMeshCount>0;
-    if(!roofNote.hidden)roofNote.textContent=p.assumedRoofShown?'سقف افتراضي للعرض فقط':'السقف غير موجود في الملف المعتمد';
+    if(!roofNote.hidden)roofNote.textContent=p.assumedRoofShown?'سطح افتراضي للعرض فقط':'السطح غير موجود في الملف المعتمد';
     stageShown();renderer.shadowMap.needsUpdate=true;
   }
   // The way in (wayIn above): of the entrance storey's door meshes, the outside door
@@ -1592,7 +1616,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     telemetry.presentation.assumedRoofShown=detailObjects.some(item=>item.group==='roof'&&item.object.visible);
     telemetry.presentation.visibleRoofMeshCount=meshes.filter(mesh=>mesh.visible&&roofLevels.has(mesh.userData.acsViewerIdentity.level)).length;
     telemetry.presentation.roofShown=telemetry.presentation.assumedRoofShown||telemetry.presentation.visibleRoofMeshCount>0;
-    if(!roofNote.hidden)roofNote.textContent=telemetry.presentation.assumedRoofShown?'سقف افتراضي للعرض فقط':'السقف غير موجود في الملف المعتمد';
+    if(!roofNote.hidden)roofNote.textContent=telemetry.presentation.assumedRoofShown?'سطح افتراضي للعرض فقط':'السطح غير موجود في الملف المعتمد';
     if(selectionBox)selectionBox.visible=selected?.visible!==false;
   }
   function preset(name,smooth=true){
@@ -1790,7 +1814,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     canvas.removeEventListener('pointerdown',pointerDown);taps.destroy();roomCard.dispose();canvas.removeEventListener('keydown',keydown);canvas.removeEventListener('webglcontextlost',contextLost);canvas.removeEventListener('webglcontextrestored',contextRestored);
     still?.dispose();ao?.dispose();ao=null;surfaces.dispose();releaseObject(scene);Object.values(detailMaterials).forEach(material=>material.dispose());unitBox.dispose();sky.dispose();scene.background=null;scene.environment=null;sun.shadow.map?.dispose();renderer.renderLists.dispose();renderer.dispose();renderer.forceContextLoss();shell.remove();if(container.acsViewer===telemetry){delete container.acsViewer;delete container.acsStill;}
   }
-  const contextLost=event=>{event.preventDefault();lost=true;stopMotion();dispose();options.onFailure?.('فُقد سياق الرسوم. المخطط ثنائي الأبعاد متاح؛ استخدم إعادة محاولة 3D لاستعادة العرض.');};
+  const contextLost=event=>{event.preventDefault();lost=true;stopMotion();dispose();options.onFailure?.('توقف عرض المجسّم على هذا الجهاز. المخطط ثنائي الأبعاد متاح؛ اضغط «إعادة محاولة عرض المجسّم» لاستعادة العرض.');};
   const contextRestored=()=>{lost=false;resize();};canvas.addEventListener('webglcontextlost',contextLost);canvas.addEventListener('webglcontextrestored',contextRestored);
   if(!current()){dispose();return()=>{};}
   container.replaceChildren(shell);observer.observe(stage);resize();preset('exterior',false);useAO(tier.ao);
@@ -2126,7 +2150,7 @@ export async function showDesignerModel(container, bytes, options={}) {
   let renderer;
   // alpha: an AR session shows the camera behind the model.
   try{renderer=new THREE.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:false});}
-  catch(error){releaseObject(gltf.scene);throw new Error('العرض ثلاثي الأبعاد غير متاح في هذا المتصفح. يمكنك تنزيل ملف المجسّم من ملفات التصميم.');}
+  catch(error){releaseObject(gltf.scene);throw new Error('عرض المجسّم غير متاح في هذا المتصفح. يمكنك تنزيل ملف المجسّم من ملفات التصميم.');}
   // Realism (presentation only, see render/realism.mjs): a device tier, a sky and
   // its image-based light, the Riyadh afternoon sun, and PBR surfaces by part name.
   const software=softwareRenderer(renderer);
@@ -2163,7 +2187,10 @@ export async function showDesignerModel(container, bytes, options={}) {
   const camera=new THREE.PerspectiveCamera(45,1,Math.max(.05,extent/4000),extent*30);
   const shell=element('div',null,null,'cw-designer-viewer');
   const bar=element('div',null,shell,'cw-designer-viewer-bar');bar.style.cssText='display:flex;gap:6px;margin:0 0 8px';   // wrap or scroll: connected-workspace.css (FU-05)
-  const stage=element('div',null,shell,'cw-designer-viewer-stage');stage.style.cssText='position:relative;width:100%;height:min(70vh,640px);border-radius:12px;overflow:hidden';
+  // Audit V-03, UX3D-10: on a phone the stage is shorter (connected-workspace.css sets the
+  // height, about 60% of the screen), so a swipe beside the model scrolls the page while a
+  // drag on it still orbits, up and down too.
+  const stage=element('div',null,shell,'cw-designer-viewer-stage');stage.style.cssText='position:relative;width:100%;height:var(--cw-designer-stage-height,min(70vh,640px));border-radius:12px;overflow:hidden';
   // Round 5: «من أعلى» and the floors seen from above show the north of the designer's own
   // sheets («ش», turned as building.json's plan north says), turned with the camera.
   const northMarker=createNorthMarker(stage,{northDeg:planNorthDeg(options.building?.meta)});
@@ -2289,7 +2316,8 @@ export async function showDesignerModel(container, bytes, options={}) {
   // camera inside a storey, its button, placed in its room); «تجوّل بالداخل» then starts there.
   // Any other view or an orbit clears it.
   let viewFrom=null;
-  const button=(label,action,pressed,host=bar)=>{const b=element('button',label,host);b.type='button';if(pressed!==undefined)b.setAttribute('aria-pressed',String(pressed));b.addEventListener('click',event=>{const from=viewFrom;viewFrom=null;roomCard.hide();action(event,from);});return b;};
+  // Any view, floor or walk closes an open AR or VR notice (xrCare) before it acts.
+  const button=(label,action,pressed,host=bar)=>{const b=element('button',label,host);b.type='button';if(pressed!==undefined)b.setAttribute('aria-pressed',String(pressed));b.addEventListener('click',event=>{const from=viewFrom;viewFrom=null;roomCard.hide();stage.querySelector(':scope>.cw-xr-care')?.remove();action(event,from);});return b;};
   const insideStorey=source=>{const at=source.getWorldPosition(new THREE.Vector3());return levels.some(({box})=>at.x>box.min.x&&at.x<box.max.x&&at.z>box.min.z&&at.z<box.max.z&&at.y>box.min.y&&at.y<box.min.y+3.2);};
   controls.addEventListener('start',()=>{viewFrom=null;});
   const cutHeight=1.4;     // a plan cut: walls, doors and furniture below it, nothing above
@@ -2303,13 +2331,17 @@ export async function showDesignerModel(container, bytes, options={}) {
   button('المنظر العام',()=>{setCut(null);setRoof(true);markFloor(null);resetLabels();home();});
   // «إخفاء السطح» always shows the inside: a separate roof is hidden; without one,
   // the top floor is cut at plan height.
+  const hideRoof=()=>{
+    if(!roofButton||roofButton.getAttribute('aria-pressed')==='true')return;
+    if(roofs.length)setRoof(false);else if(cutAt==null){setCut(roofCutFloor(levels)+cutHeight);roofCut=true;}
+    roofButton.textContent='إظهار السطح';roofButton.setAttribute('aria-pressed','true');
+  };
   if(roofs.length||levels.length){
     // Audit UX3D-05: on a floor view it hides or shows the roof alone and the floor stays;
     // only the cut it made itself (no separate roof) is undone when the roof is shown again.
     roofButton=button('إخفاء السطح',()=>{
       if(roofButton.getAttribute('aria-pressed')==='true'){setRoof(true);if(roofCut){setCut(null);markFloor(null);}resetLabels();render();return;}
-      if(roofs.length)setRoof(false);else if(cutAt==null){setCut(roofCutFloor(levels)+cutHeight);roofCut=true;}
-      roofButton.textContent='إظهار السطح';roofButton.setAttribute('aria-pressed','true');render();
+      hideRoof();render();
     },false);
   }
   // The designer's own cameras (top, a forklift driver in an aisle, a dock...);
@@ -2322,7 +2354,12 @@ export async function showDesignerModel(container, bytes, options={}) {
     const target=position.clone().addScaledVector(direction,reach);
     const name=String(source.name||'').replace(/[_-]+/g,' ').trim();
     const above=direction.clone().negate();if(Math.hypot(above.x,above.z)<.02)above.z+=.02;
-    const b=button(designerCameraLabel(name,index),()=>{
+    // Audit UX3D-14: a camera the designer names «RoofHidden» (its top view) or «Interior» looks
+    // without the roof, as «إخفاء السطح» hides it; an interior view never cuts a model that has no
+    // separate roof (its walls would be cut below the eye). The hint is the Arabic label, not the file's name.
+    const label=designerCameraLabel(name,index),roofless=/roof\s*hidden/i.test(name)||(/interior/i.test(name)&&roofs.length>0);
+    const b=button(label,()=>{
+      if(roofless)hideRoof();
       if(direction.y<-.8){fit(bounds,above);return;}
       // Inside a storey: in its room, clear of the walls and the pieces, the lens of eye height (L4-4).
       if(insideStorey(source)){
@@ -2330,7 +2367,7 @@ export async function showDesignerModel(container, bytes, options={}) {
         look(view.eye,view.eye.clone().addScaledVector(view.look,reach));viewFrom={position:view.eye.clone(),direction:view.look.clone(),moved:view.moved};return;
       }
       lens(false);const eye=eyeAt(position,direction);look(eye,eye.equals(position)?target:eye.clone().addScaledVector(direction,reach));
-    });if(name)b.title=name;
+    });b.title=roofless&&roofButton?label+'، دون السطح':label;
   });
   if(!(gltf.cameras||[]).length){
     button('من أعلى',()=>fit(bounds,new THREE.Vector3(0,1,.02)));
@@ -2698,14 +2735,15 @@ export async function showDesignerModel(container, bytes, options={}) {
   // table-top size; pinch to scale it. Made in the browser on the first tap.
   const probe=document.createElement('a');
   if(probe.relList?.supports?.('ar')){
-    const arButton=button('شاهده في مكانك (AR)',async()=>{
+    // Audit SLC-11: XR_CARE first (xrCare), then the file is made and opened.
+    const arButton=button('شاهده في مكانك (AR)',()=>xrCare(stage,async()=>{
       arButton.disabled=true;const label=arButton.textContent;arButton.textContent='جارٍ تجهيز الواقع المعزز…';
       try{
         const url=await designerUSDZ();
         const link=document.createElement('a');link.rel='ar';link.href=url+'#allowsContentScaling=1';link.append(document.createElement('img'));link.click();
       }catch(error){options.onFailure?.(error?.tooLarge?'المجسّم أكبر من أن يُفتح في الواقع المعزز على هذا الجهاز. يمكنك تنزيله من ملفات التصميم.':'تعذّر تجهيز الواقع المعزز على هذا الجهاز. يمكنك تنزيل المجسّم من ملفات التصميم.');}
       finally{arButton.disabled=false;arButton.textContent=label;}
-    });
+    }));
   }
   let usdzUrl=null;
   async function designerUSDZ(){
@@ -2757,7 +2795,7 @@ export async function showDesignerModel(container, bytes, options={}) {
   }
   if(navigator.xr?.isSessionSupported){
     const offer=(mode,label)=>navigator.xr.isSessionSupported(mode).then(ok=>{
-      if(ok&&!disposed)button(label,()=>enterXR(mode).catch(()=>options.onFailure?.(XR_FAILURE[mode])));
+      if(ok&&!disposed)button(label,()=>xrCare(stage,()=>enterXR(mode).catch(()=>options.onFailure?.(XR_FAILURE[mode]))));
     }).catch(()=>{});
     offer('immersive-ar','ضعه أمامك (AR)');offer('immersive-vr','نظارة الواقع الافتراضي (VR)');
   }
@@ -2768,10 +2806,13 @@ export async function showDesignerModel(container, bytes, options={}) {
     if(usdzUrl)URL.revokeObjectURL(usdzUrl);delete container.acsDesignerViewer;delete container.acsStill;
     observer.disconnect();controls.removeEventListener('change',render);controls.dispose();canvas.removeEventListener('keydown',keydown);
     canvas.removeEventListener('webglcontextlost',contextLost);
-    surfaces.dispose();releaseObject(scene);sky.dispose();scene.environment=null;scene.background=null;renderer.renderLists.dispose();renderer.dispose();
+    // Audit UX3D-13, FA-12: the GPU context is given back at once, as the approved viewer's is,
+    // so opening and closing models does not run a phone out of WebGL contexts (one already lost is left).
+    const gl=renderer.getContext();
+    surfaces.dispose();releaseObject(scene);sky.dispose();scene.environment=null;scene.background=null;renderer.renderLists.dispose();renderer.dispose();if(!gl.isContextLost())renderer.forceContextLoss();
     if(container.contains(shell))shell.remove();
   }
-  const contextLost=event=>{event.preventDefault();dispose();options.onFailure?.('فُقد سياق الرسوم على هذا الجهاز. أعد فتح المجسّم أو نزّل الملف من ملفات التصميم.');};
+  const contextLost=event=>{event.preventDefault();dispose();options.onFailure?.('توقف عرض المجسّم على هذا الجهاز. أعد فتحه أو نزّل الملف من ملفات التصميم.');};
   canvas.addEventListener('webglcontextlost',contextLost);
   if(!current()){dispose();return()=>{};}
   // The water and AO only run while the viewer is on screen.

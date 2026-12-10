@@ -31,7 +31,7 @@ assert.deepEqual(options.map(o=>o.dataset.name),rows.map(r=>r.name));
 assert.deepEqual(options.map(o=>o.value),['a','b','c','d','e']);
 assert.equal(select.value,'b','the open project stays chosen');
 const day=iso=>new Date(iso).toLocaleString('ar',{day:'numeric',month:'long'});
-assert.equal(options[0].label,'قياس-العدة-فيلا-3 · نسخة معتمدة · '+day('2026-12-06T09:30:00Z'),'name, state and the day it last changed');
+assert.equal(options[0].label,'قياس-العدة-فيلا-3 · نسخة معتمدة تخطيطيًا · '+day('2026-12-06T09:30:00Z'),'name, state (approved for planning, audit SLC-10) and the day it last changed');
 assert.equal(options[3].label,'إطلاق3-شقق · بلا مخطط بعد · '+day('2026-12-06T09:00:00Z'));
 assert.ok(options[1].label.startsWith('QA عمارة الزاوية · مسودة · '));
 assert.notEqual(options[1].label,options[2].label,'two projects of one name are told apart');
@@ -52,8 +52,8 @@ console.log('PASS: the project list gives each project its state and the day it 
   assert.equal(open().label,'إطلاق3-شقق · مسودة · '+today,'V1 saved: a draft, changed today: '+open().label);
   assert.equal(open().textContent,'إطلاق3-شقق','the option text stays the name');
   context.state={head:'plan_v1',baseline:'plan_v1'};context.syncProjectOption();
-  assert.ok(open().label.startsWith('إطلاق3-شقق · نسخة معتمدة · '),'approved: '+open().label);
+  assert.ok(open().label.startsWith('إطلاق3-شقق · نسخة معتمدة تخطيطيًا · '),'approved for planning (audit SLC-10): '+open().label);
   context.projectId='a';context.state={head:'plan_a',baseline:'plan_a'};context.syncProjectOption();
-  assert.equal(options[0].label,'قياس-العدة-فيلا-3 · نسخة معتمدة · '+day('2026-12-06T09:30:00Z'),'a project opened as listed keeps its day');
+  assert.equal(options[0].label,'قياس-العدة-فيلا-3 · نسخة معتمدة تخطيطيًا · '+day('2026-12-06T09:30:00Z'),'a project opened as listed keeps its day');
   console.log('PASS: round 4 (L4-8): the open project\'s entry says «مسودة» once V1 is saved, without a reload');
 }

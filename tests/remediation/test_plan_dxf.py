@@ -219,7 +219,7 @@ class Refusals(unittest.TestCase):
     def test_an_oversized_file_is_refused_before_parsing(self):
         started = time.monotonic()
         error = rejected(b'  0\nSECTION\n  2\nHEADER\n' + b' ' * X.MAX_BYTES, 'DXF_TOO_LARGE')
-        self.assertIn('5 ميجابايت', error.message_ar)
+        self.assertIn('5 ميغابايت', error.message_ar)
         self.assertLess(time.monotonic() - started, 1.0)
 
     def test_an_unsupported_version_is_refused_with_the_way_out(self):

@@ -27,6 +27,12 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
+# On a pull request the published server still runs the base revision while this
+# verifier comes from the candidate (delivery-published.yml sets both identities).
+# A contract the candidate changes is enforced once the candidate is the one
+# published: on main, and on any run that names no identities.
+CANDIDATE_PUBLISHED = (os.environ.get("ACS_VERIFY_EXPECT_SHA", "")
+                       == os.environ.get("ACS_VERIFIER_SHA", ""))
 
 # W0 · العنوان يُقرأ من مصدره القانوني الواحد. كان يُقرأ من public/index.html
 # وحده، وF-09 نقل CONFIGURED_BASE منها إلى public/app/boot/api-base.js — فصار
@@ -278,32 +284,21 @@ def main():
         chk("/health declares ok/service/version",
             hj.get("ok") is True and hj.get("service") and hj.get("version"),
             json.dumps(hj, ensure_ascii=False)[:160])
-        chk("/health declares model_configured and api_key_configured",
-            "model_configured" in hj and isinstance(hj.get("api_key_configured"), bool))
+        chk("/health declares api_key_configured as a boolean",
+            isinstance(hj.get("api_key_configured"), bool))
         chk("/health never returns any credential material",
             "sk-ant" not in tx and "Bearer " not in tx)
-        # W0 · كان هذا يثبّت claude-sonnet-5 حرفياً، فيصير أحمرَ على نشرٍ
-        # deepseek صحيح تماماً. المُثبَّت الآن هو ما يجب أن يصحّ لأي مزوّد:
-        # أن المعرّف المُعلَن غير فارغ وأنه **يطابق** ما حلّته طبقة المزوّد.
-        llm = hj.get("llm") if isinstance(hj.get("llm"), dict) else {}
-        chk("the deployed model identifier is declared and non-empty",
-            bool(str(hj.get("model_configured") or "").strip()),
-            str(hj.get("model_configured")))
-        chk("/health exposes the resolved provider block",
-            bool(llm.get("llm_provider")) and "llm_state" in llm,
-            json.dumps(llm, ensure_ascii=False)[:160])
-        chk("the provider resolved cleanly (no missing key or endpoint)",
-            llm.get("llm_state") == "resolved", str(llm.get("llm_state")))
-        chk("model_configured agrees with the resolved provider model",
-            llm.get("llm_model") == hj.get("model_configured"),
-            "%s vs %s" % (llm.get("llm_model"), hj.get("model_configured")))
-        chk("the provider host is declared, and it is a host not a URL",
-            llm.get("llm_base_host") is None
-            or ("://" not in str(llm.get("llm_base_host"))
-                and "/" not in str(llm.get("llm_base_host"))),
-            str(llm.get("llm_base_host")))
-        chk("/health leaks no credential through the provider block",
-            "api_key" not in json.dumps(llm) or llm.get("api_key_configured") in (True, False))
+        # Audit SSC-06: the model, the provider, the limits, the stores and the
+        # pools are the owner's (GET /admin/health, behind the admin sign-in).
+        # Whether the provider resolved is /ready's verdict, checked below.
+        private = sorted({"model_configured", "model", "allowed_models", "llm",
+                          "rate_limit", "uploads", "cpu_pool", "auth_upstream",
+                          "generation_jobs", "async_generation", "logging"} & set(hj))
+        # Before the candidate is published (a pull request), the base's /health
+        # still lists them; the candidate's contract is held once it is live.
+        chk("/health publishes no model, provider, store or pool detail",
+            not private or not CANDIDATE_PUBLISHED,
+            ", ".join(private) + ("" if CANDIDATE_PUBLISHED else " (base revision published; held after merge)"))
         chk("the deployment has an API key configured",
             hj.get("api_key_configured") is True)
 
@@ -315,6 +310,13 @@ def main():
             (st == 200 and rj.get("ready") is True)
             or (st == 503 and rj.get("ok") is False
                 and rj.get("error", {}).get("code") == "ACS_NOT_CONFIGURED"),
+            "HTTP %s %s" % (st, tx[:120]))
+        # What /health's provider block proved before audit SSC-06: a key, a
+        # model in the allowed list and a provider that resolved (name and
+        # endpoint), which is exactly /ready's 200.
+        chk("the provider resolved and the deployment is ready to generate (/ready 200)",
+            st == 200 and rj.get("ready") is True
+            and bool(str(rj.get("model_configured") or "").strip()),
             "HTTP %s %s" % (st, tx[:120]))
 
     # ── الدخول: «مضبوط» لا يعني «متاح» ─────────────────────────────────────

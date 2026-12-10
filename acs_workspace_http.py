@@ -99,8 +99,8 @@ def _actor_hour(actor_id, kind, now=None):
     allowed, wait, _ = _ACTOR_WINDOWS.hit(kind + ":" + str(actor_id), limit, 3600,
                                           time.time() if now is None else now)
     if not allowed:
-        raise E.AcsApiError(E.ACS_RATE_LIMITED, "بلغت حد %s في هذه الساعة. أعِد المحاولة بعد %d دقيقة."
-                            % (words, max(1, -(-int(wait) // 60))), retryable=True, retry_after=int(wait))
+        raise E.AcsApiError(E.ACS_RATE_LIMITED, "بلغت حد %s في هذه الساعة. أعِد المحاولة بعد %s."
+                            % (words, RL.wait_text(wait)), retryable=True, retry_after=int(wait))
 
 
 # An export runs in one of the generation runner's workers (acs_generation_job,
@@ -820,7 +820,7 @@ def _edit_day_wait(store, actor_id, now=None):
 
 def edit_day_message(wait):
     hours = max(1, math.ceil(wait / 3600))
-    return ("بلغت حد اليوم للتعديل بالكتابة وقراءة الوصف (%d في ٢٤ ساعة). يمكنك المتابعة بعد نحو %s."
+    return ("بلغت حد اليوم للتعديل بالكتابة وقراءة الوصف (%d في 24 ساعة). يمكنك المتابعة بعد نحو %s."
             % (edit_day_limit(), "ساعة" if hours == 1 else "ساعتين" if hours == 2 else "%d ساعات" % hours if hours <= 10 else "%d ساعة" % hours))
 
 
@@ -986,6 +986,9 @@ class WorkspaceMiddleware:
             # Upload mode: the owner's saved drawing goes to the designer with the
             # brief (owner 2026-11-29: it was left behind and a generic villa came out).
             plan = await asyncio.to_thread(DESIGNER.read_plan, store, project_id, options) if options else None
+            # The day's cap, before the generation is counted and the job written
+            # (audit V-04); DESIGNER.begin checks it again under the start lock.
+            await asyncio.to_thread(DESIGNER.cap_precheck, actor_id)
             # Counted in this process first, then in the shared counters every
             # instance reads (acs_rate_limit.SharedWindows, the member's own token).
             decision = await asyncio.to_thread(RL.default_limiter().check, "actor:" + actor_id, "gen",
@@ -993,7 +996,7 @@ class WorkspaceMiddleware:
             if decision.get("degraded"):
                 raise PlanError("STORE_UNAVAILABLE", "تعذّر التحقق من حصة التوليد. حاول لاحقًا.")
             if not decision.get("allowed"):
-                raise E.AcsApiError(E.ACS_RATE_LIMITED, "تجاوزت حد التوليد. حاول لاحقًا.", retryable=True,
+                raise E.AcsApiError(E.ACS_RATE_LIMITED, RL.refusal_message(decision), retryable=True,
                                     retry_after=decision.get("retry_after", 60))
             row = {"id": job_id, "project_id": project_id, "created_by": actor_id, "input_hash": fingerprint,
                    "expected_head": command.get("expected_head"), "worker_id": WORKER_ID, "state": "RUNNING",
@@ -1054,7 +1057,10 @@ class WorkspaceMiddleware:
         if decision.get("degraded"):
             raise PlanError("STORE_UNAVAILABLE", "تعذّر التحقق من حصة التوليد. حاول لاحقًا.")
         if not decision.get("allowed"):
-            raise E.AcsApiError(E.ACS_RATE_LIMITED, "تجاوزت حد التوليد. حاول لاحقًا.", retryable=True, retry_after=decision.get("retry_after", 60))
+            # Audit AR-10: the limiter's words name the limit that refused (an hour of
+            # generations, of edits, or the service's day) and the wait.
+            raise E.AcsApiError(E.ACS_RATE_LIMITED, RL.refusal_message(decision), retryable=True,
+                                retry_after=decision.get("retry_after", 60))
         row = {"id": job_id, "project_id": project_id, "created_by": actor_id,
                "input_hash": fingerprint, "expected_head": command.get("expected_head"),
                "worker_id": WORKER_ID, "state": "RUNNING",
@@ -1249,7 +1255,7 @@ class WorkspaceMiddleware:
                 # count against the same cap, so the resumed job may use them all.
                 extra = command.get("max_provider_calls")
                 if type(extra) is not int or not 1 <= extra <= MAX_PROVIDER_CALLS:
-                    raise PlanError("INVALID_BUDGET", "اختر سقف استدعاءات من 1 إلى 12.")
+                    raise PlanError("INVALID_BUDGET", "اختر حدًّا من 1 إلى 12.")
                 if _beyond_quick(old):
                     raise PlanError("INVALID_RESUME", BEYOND_QUICK_MESSAGE)
                 used = old.get("provider_calls") if type(old.get("provider_calls")) is int else 0
@@ -1395,6 +1401,9 @@ class WorkspaceMiddleware:
         except Exception as exc:
             LOG.exception("workspace_failed", exc, request_id=HTTP._request_id(scope),
                           action=_action_of(locals()), project=str(locals().get("project_id") or "")[:8] or None)
+            # Audit BE-10: the same envelope as every other failure (its five fields
+            # and the contract), with the code the page knows.
             return await HTTP._send_json(scope, send, 503, {"ok": False, "error": {"code": "WORKSPACE_UNAVAILABLE", "message": "تعذّر فتح مساحة المشروع. حاول مجددًا؛ نسخك المحفوظة لم تُحذف.",
-                                                                     "request_id": HTTP._request_id(scope)}})
+                                                                     "request_id": HTTP._request_id(scope), "retryable": True, "upstream": None},
+                                                         "contract": E.ERROR_CONTRACT_VERSION})
         return await HTTP._send_json(scope, send, 202 if action in {"generate", "chat_edit", "resume", "read_brief", "design"} else 200, result)

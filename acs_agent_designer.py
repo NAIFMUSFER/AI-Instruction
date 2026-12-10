@@ -1205,10 +1205,17 @@ def total_cap_cents():
 
 
 # ── data plane ───────────────────────────────────────────────────────────────
+# Audit DP-10: the brief sits between fixed <brief> tags in the task (_task). A brief
+# that wrote its own «</brief>» ended the data early, and what followed read as the
+# task's own words. A tag of that name inside a brief is written with «‹» for «<».
+_BRIEF_TAG = re.compile(r"<(?=\s*/?\s*brief)", re.IGNORECASE)
+
+
 def clean_brief(text):
     if not isinstance(text, str):
         raise DesignerError("DESIGNER_BRIEF_REQUIRED")
     text = re.sub(r"[\u0000-\u0008\u000b-\u001f\u007f]", " ", text).strip()
+    text = _BRIEF_TAG.sub("\u2039", text)
     if not text:
         raise DesignerError("DESIGNER_BRIEF_REQUIRED")
     if len(text) > BRIEF_MAX_CHARS:
@@ -1324,7 +1331,8 @@ def status(session_id, client=None, *, tag=PILOT_TAG, project_id=None):
 
 # ── where a run's time went (owner 2026-12-04: «حل لسرعة البناء») ───────────
 # A design takes 20 to 37 minutes of the session's own work even when the grader
-# accepts it at its first look. Before anything is changed, the session's events
+# accepts it at its first look (USUAL_MINUTES: the time the workspace promises,
+# audit V-03; test_designer_progress_words.mjs holds the page to it). Before anything is changed, the session's events
 # say where that time goes: each model request with its tokens, each tool call
 # with what it wrote or ran, each grader round. Reading events calls no model
 # and costs nothing (Managed Agents events: every persisted event carries
@@ -1332,6 +1340,7 @@ def status(session_id, client=None, *, tag=PILOT_TAG, project_id=None):
 # ``model_request_start_id``; span.outcome_evaluation_end carries ``iteration``,
 # ``result`` and ``outcome_evaluation_start_id``; agent.tool_use carries ``name``
 # and ``input``).
+USUAL_MINUTES = (20, 37)
 TIMELINE_PAGES = 30            # the list's own page size (1000 by default): a longer run is refused, not cut
 TIMELINE_STEPS = 4000
 _WHAT_MAX = 120
@@ -1489,6 +1498,20 @@ def resume(session_id, client=None):
 
 
 DELIVERABLE_SUFFIXES = (".pdf", ".dxf", ".glb", ".png", ".md", ".json")
+# Audit DP-10: the files the owner gets are the ones the task names (and the
+# renders, any .png): another .json, .md or .pdf the agent wrote stays with it.
+DELIVERABLE_NAMES = frozenset({"plans.pdf", "plans.dxf", "model.glb", "report.md", "plan_reading.md",
+                               "program.json", "building.json", "checks.json"})
+
+
+def _deliverable(name):
+    base = name.rsplit("/", 1)[-1].lower()
+    return base in DELIVERABLE_NAMES or base.endswith(".png")
+
+
+def _written_at(listed):
+    """A listed file's created_at as seconds, for ordering; 0 when it has none."""
+    return _instant(listed.get("created_at")) or 0.0
 
 
 def outputs(session_id, client=None, *, tag=PILOT_TAG, project_id=None, deliverables=False):
@@ -1497,13 +1520,16 @@ def outputs(session_id, client=None, *, tag=PILOT_TAG, project_id=None, delivera
     or the agent's working scripts."""
     client = client or Client()
     status(session_id, client, tag=tag, project_id=project_id)   # refuses a foreign session
+    # Audit DP-11: oldest first, by when each was written (created_at; the listing
+    # has no set order), so the last file of a name is the newest wherever a name
+    # repeats. The list keeps its shape: id, name and size.
     files = [{"file_id": f["id"], "filename": f.get("filename"), "size_bytes": f.get("size_bytes")}
-             for f in client.pages("/v1/files", params={"scope_id": session_id})]
+             for f in sorted(client.pages("/v1/files", params={"scope_id": session_id}), key=_written_at)]
     if deliverables:
         mounted = {"README.md", DRAW_KIT_FILE, *CHECK_FILES}
         files = [f for f in files if isinstance(f["filename"], str) and f["filename"] not in mounted
                  and not f["filename"].startswith(PLAN_PREFIX)
-                 and f["filename"].lower().endswith(DELIVERABLE_SUFFIXES)]
+                 and f["filename"].lower().endswith(DELIVERABLE_SUFFIXES) and _deliverable(f["filename"])]
     return files
 
 

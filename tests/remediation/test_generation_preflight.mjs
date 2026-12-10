@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 // Audit TC-06: the refusal test is imported from its module, as the page imports it.
-import {refusedByServer} from '../../public/app/ui/design-status.mjs';
+import {forgetJob, refusedByServer} from '../../public/app/ui/design-status.mjs';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -84,7 +84,7 @@ await check('the live refusal says what is short and the one choice to make, in 
   assert.equal(reason, 'المواقف المطلوبة 9 (1.5 لكل شقة × 6 شقق) ولا يتسع الارتداد الأمامي إلا لـ6. قلّل «عدد المواقف» إلى 6، أو اختر في «مكان المواقف» «تحت المبنى» أو «في قبو».');
   assert.equal(reason.split(/[.؟!]\s/).length, 2, 'two sentences');
   assert.ok(reason.split(/\s+/).length <= 30, reason.split(/\s+/).length + ' words');
-  for (const part of [reason, 'لم يُرسل أي طلب إلى الذكاء الاصطناعي', 'الخطوة ١'])
+  for (const part of [reason, 'لم يُرسل أي طلب إلى الذكاء الاصطناعي', 'الخطوة 1'])
     assert.ok(message.includes(part), part + ' in ' + message);
   assert.ok(!message.includes('01') && !/[A-Z]{3,}/.test(message), 'no «01», no raw code');
   // Step 01 shows the requirement against the capacity whether it fits or not.
@@ -121,8 +121,11 @@ function setup({request = LIVE, answer, budget = '8', reading = {}, running = nu
   const $ = id => { if (!nodes.has(id)) nodes.set(id, {id, hidden: true, checked: true, value: id === 'cwBudget' ? budget : id === 'cwType' ? 'residential' : ''}); return nodes.get(id); };
   const context = vm.createContext({
     $, root: {querySelector: () => null}, state: {head: 'R1'}, pendingJob: null, pollTimer: null, refusedByServer,
-    crypto: {randomUUID: () => 'J1'}, jobKey: () => 'job',
-    localStorage: {setItem: (k, v) => storage.set(k, v), removeItem: k => storage.delete(k)},
+    crypto: {randomUUID: () => 'J1'}, jobKey: () => 'job', forgetJob,
+    // Audit FA-10: the page removes the stored job only when it is this tab's own, so the
+    // fake reads it back as the page writes it ({jobId,…}); the map keeps the bare id.
+    localStorage: {getItem: k => storage.has(k) ? JSON.stringify({jobId: storage.get(k)}) : null,
+      setItem: (k, v) => storage.set(k, v), removeItem: k => storage.delete(k)},
     planUpload: {command: () => ({}), calls: () => null, confirm: () => null},
     plotRules: {command: () => ({plot: request.plot}), preflight: plotPreflight, show: () => { t.shown++; }},
     residentialOptions: {program: base => base}, briefProgram: () => ({brief: request.brief, requirements: request.requirements}),
@@ -238,7 +241,7 @@ await check('a refusal carries the reference the server logged it under (audit B
     await other.context.generation('A');
     assert.ok(!other.t.statuses.at(-1)[1].includes('رقم المرجع'), 'no reference for ' + JSON.stringify(odd));
   }
-  assert.ok(source.includes("status(withReference(friendly[e?.code]||ownerMessage(e?.code,e?.message,'تعذّر إكمال العملية. حاول مجددًا.'),e),true);"), 'every other error the page shows carries it too');
+  assert.ok(source.includes("status(withReference(friendly[e?.code]||modelRefusal(e?.code,e?.format)||ownerMessage(e?.code,e?.message,'تعذّر إكمال العملية. حاول مجددًا.'),e),true);"), 'every other error the page shows carries it too');
 });
 
 await check('a loss after sending (no answer, or a 5xx) keeps the recovery flow on the same job', async () => {

@@ -498,9 +498,8 @@ function setModel(data){
   // 4 دور مشغول · 1 سطح غير مشغول»: counts of meshes and layers nobody building a home has a
   // use for, with nouns that did not agree with their numbers. It says what was built, in the
   // building's own words: «جاهز: 4 أدوار و8 شقق». Agreement: one and two have their own forms
-  // (دور واحد، دوران), 3–10 the plural, 11–99 the singular (دورًا), 100 and more the singular.
-  const arCount=(k,[one,two,few,many,manyAcc=many])=>{const r=k%100;
-    return k===1?one:k===2?two:r>=3&&r<=10?k+' '+few:r>=11?k+' '+manyAcc:k+' '+many;};
+  // (دور واحد، دوران), 3–10 the plural, 11–99 the singular (دورًا), 100 and more the singular
+  // (arCount, at the module's top so the other counts in this file use it: audit AR-06).
   const apartmentMeta=data?.meta?.acs_apartment,warehouseMeta=String(data?.meta?.type||'').toLowerCase()==='warehouse';
   const builtWhat=arCount(localCounts.occupied_levels,['دور واحد','دوران','أدوار','دور','دورًا'])+' و'
     +(apartmentMeta?.units_total>0?arCount(apartmentMeta.units_total,['شقة واحدة','شقتان','شقق','شقة'])
@@ -756,7 +755,9 @@ function buildLayers(){const wrap=document.getElementById('layers');wrap.innerHT
     col.oninput=()=>{r.color=col.value;r.meshes.forEach(m=>{m.material.color.set(col.value);if(l==='DOOR'){surfaceTextures?.release(m.material);m.material.map=null;}m.material.needsUpdate=true;});};
     const nm=document.createElement('span');nm.className='nm';nm.textContent=layerName(l);
     cb.setAttribute('aria-label','إظهار طبقة '+nm.textContent);col.setAttribute('aria-label','لون طبقة '+nm.textContent);
-    row.append(cb,col,nm);
+    // Audit A11Y-10: the 15 px switch answers a press anywhere in a 24×24 area (app.css .lay-hit).
+    const hit=document.createElement('label');hit.className='lay-hit';hit.append(cb);
+    row.append(hit,col,nm);
     // A member's model tools run on the guest workspace too (window.ACS.guest with memberStudio).
     if(!window.ACS?.guest||window.ACS?.memberStudio){const ct=document.createElement('span');ct.className='ct';ct.textContent=r.meshes.length;row.append(ct);}
     wrap.appendChild(row);});}
@@ -1999,6 +2000,15 @@ renderer.xr.addEventListener('sessionend',vrExit);
 vrSetup();
 
 /* زر الدخول للنظارة داخل لوحة العرض + كشف التوفّر */
+// Three's VRButton and ARButton write their own English words (ENTER VR, START AR...) on each
+// change of state; each is written again in Arabic the moment it appears (plain-Arabic rule).
+const XR_BUTTON_WORDS={'ENTER VR':'ادخل بالنظارة','EXIT VR':'اخرج من النظارة','VR NOT SUPPORTED':'النظارة غير مدعومة على هذا الجهاز','VR NOT ALLOWED':'لم يسمح المتصفّح بتشغيل النظارة',
+  'START AR':'🏠 ماكيت في غرفتك','STOP AR':'أنهِ الماكيت','AR NOT SUPPORTED':'الماكيت غير مدعوم على هذا الجهاز','AR NOT ALLOWED':'لم يسمح المتصفّح بتشغيل الماكيت'};
+function arabicXRButton(button){
+  const say=()=>{const words=XR_BUTTON_WORDS[button.textContent.trim()];if(words)button.textContent=words;};
+  say();new MutationObserver(say).observe(button,{childList:true,characterData:true,subtree:true});
+  return button;
+}
 (function initVR(){
   const box=document.getElementById('vrbox'); if(!box) return;
   const st=document.getElementById('vrState');
@@ -2016,14 +2026,18 @@ vrSetup();
   navigator.xr.isSessionSupported('immersive-vr').then(ok=>{
     if(!ok){ st.innerHTML='لم تُكتشف نظارة على هذا الجهاز. افتح الرابط نفسه من '
       +'<b>متصفّح نظّارة ميتا كويست</b> داخل النظارة، وسيظهر الزر.'; return; }
-    const b=VRButton.createButton(renderer);
+    // Audit SLC-11: above the buttons that start the headset (VR) and the room model (AR), a
+    // word on the room around and the model's scale; the same words as approved-viewer.mjs XR_CARE.
+    const care=document.createElement('p');care.id='vrCare';care.className='note';
+    care.textContent='انتبه لمحيطك أثناء التجوّل؛ المجسّم للعرض فقط وأبعاده تقريبية.';
+    box.appendChild(care);
+    const b=arabicXRButton(VRButton.createButton(renderer));
     box.appendChild(b);
     st.innerHTML='✓ النظارة جاهزة: الزر أدناه يدخلك المبنى بمقياسه الحقيقي.';
     // Quest 3: وضع الماكيت بتمرير الكاميرا (Passthrough)
     navigator.xr.isSessionSupported('immersive-ar').then(ar=>{
       if(!ar) return;
-      const a=ARButton.createButton(renderer,{optionalFeatures:['local-floor','bounded-floor']});
-      a.textContent='🏠 ماكيت في غرفتك';
+      const a=arabicXRButton(ARButton.createButton(renderer,{optionalFeatures:['local-floor','bounded-floor']}));
       box.appendChild(a);
     }).catch(()=>{});
   }).catch(()=>{ st.textContent='تعذّر فحص دعم النظارة.'; });
@@ -2696,11 +2710,14 @@ const ACS_CODE_HINT={
   ACS_UPSTREAM_RATE_LIMIT:'المحرّك مشغول — انتظر قليلاً ثم أعِد المحاولة.',
   ACS_UPSTREAM_NOT_CONFIGURED:'الخادم يعمل لكن بلا مفتاح محرّك — راجع إعدادات النشر.'
 };
+const ROOMS_AR=['غرفة واحدة','غرفتان','غرف','غرفة'];
+function arCount(k,[one,two,few,many,manyAcc=many]){const r=k%100;
+  return k===1?one:k===2?two:r>=3&&r<=10?k+' '+few:r>=11?k+' '+manyAcc:k+' '+many;}
 __ACS_SHARED.acsErrorPanel = function acsErrorPanel(res, onRetry, onLocal){
   const box=document.getElementById('reportBox'); if(!box) return;
   const rid=res.request_id||'';
   const code=res.code||res.status||'';
-  const wait=res.retry_after?(' — أعِد المحاولة بعد '+res.retry_after+' ثانية'):'';
+  const wait=res.retry_after?(' — أعِد المحاولة بعد '+arCount(Math.ceil(res.retry_after/60),['دقيقة واحدة','دقيقتين','دقائق','دقيقة'])):'';
   box.className='report open';
   box.innerHTML=
     '<div class="acs-errbox">'
@@ -3675,7 +3692,7 @@ async function handleImport(f){
       const b=parseDescription(txt, meta.W||W, meta.D||D, meta.nF||nF);
       const nR=b.floors.typical.rooms.length;
       if(nR>=3){ setModel(b);
-        info.textContent='✓ تولّد من نص الـPDF — '+nR+' غرفة · أرض '+(meta.W||W)+'×'+(meta.D||D)+' · '+(meta.nF||nF)+' أدوار'; }
+        info.textContent='✓ تولّد من نص الـPDF — '+arCount(nR,ROOMS_AR)+' · أرض '+(meta.W||W)+'×'+(meta.D||D)+' · '+arCount(meta.nF||nF,['دور واحد','دوران','أدوار','دور']); }
       else {
         // مخطط مصوّر بلا نص: اقرأه بالرؤية دائماً — لا نطلب من العميل رسمه يدوياً
         if(llm){
@@ -3737,7 +3754,7 @@ trCanvas.addEventListener('mousemove',e=>{ if(!trStart)return; const [x,y]=trPos
 addEventListener('mouseup',e=>{ if(!trStart)return; const [x,y]=trPos(e);
   const rx=Math.min(trStart[0],x),ry=Math.min(trStart[1],y),rw=Math.abs(x-trStart[0]),rh=Math.abs(y-trStart[1]);
   trStart=null; if(rw>8&&rh>8){trRooms.push({x:rx,y:ry,w:rw,h:rh}); drawTracer(); updTrCount();} });
-function updTrCount(){document.getElementById('trCount').textContent=trRooms.length+' غرفة';}
+function updTrCount(){document.getElementById('trCount').textContent=arCount(trRooms.length,ROOMS_AR);}
 document.getElementById('trUndo').onclick=()=>{trRooms.pop();drawTracer();updTrCount();};
 document.getElementById('trClear').onclick=()=>{trRooms=[];drawTracer();updTrCount();};
 document.getElementById('trClose').onclick=()=>{document.getElementById('tracer').style.display='none';};

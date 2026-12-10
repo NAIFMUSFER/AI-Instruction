@@ -175,7 +175,7 @@ function dockOpenings(rooms, walls) {
 
 export function renderGuestFloorSVG(packet, model, {schedule = true, landscape = false, selected = ''} = {}) {
   const {level,spaces,hasUnits,courtyards} = floorData(packet,model);
-  if (!spaces.length) throw new Error('لا توجد فراغات مستطيلة قابلة للرسم في هذا الطابق.');
+  if (!spaces.length) throw new Error('لا توجد فراغات مستطيلة قابلة للرسم في هذا الدور.');
   const walls = packet.walls.filter(segmentIsFinite);
   const grid = axisBounds(spaces);
   const onWallAxes = model.meta?.acs_apartment?.wall_reference === 'room_wall_centrelines';

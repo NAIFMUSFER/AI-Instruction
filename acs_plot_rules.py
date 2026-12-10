@@ -1335,11 +1335,25 @@ def check(building, rules):
                              + _fmt(env[1] + env[3]) + ') — داخل الارتدادات: ' + '، '.join(str(r.get('id')) for r in out[:6])
                              + ('…' if len(out) > 6 else '') + '.' + _where(indices)})
     land = rules['land']['w'] * rules['land']['d']
-    footprint = max([sum(r['rect'][2] * r['rect'][3] for r in _rooms(building, l['template'])) for l in levels] or [0])
-    if footprint > rules['max_coverage'] * land + 1e-6:
+    # Audit ENG-09: the cited clause (DEFAULTS coverage_ref) limits the ground floor,
+    # and neither it nor the plot's data gives another storey a limit of its own. The
+    # ground floor is measured against the ratio; another storey is held to the same
+    # ratio as before, and its finding names it and says that this is an assumption.
+    cap = rules['max_coverage'] * land + 1e-6
+    sized = [(sum(r['rect'][2] * r['rect'][3] for r in _rooms(building, l['template'])), l) for l in levels]
+    ground = next((s for s in sized if s[1].get('index') == 0), sized[0] if sized else None)
+    over = [s for s in sized if s[0] > cap]
+    if over:
+        ground_over = any(s is ground for s in over)
+        footprint, level = ground if ground_over else max(over, key=lambda s: s[0])
+        message = ('مساحة الدور ' + _fmt(footprint) + ' م² = ' + _fmt(footprint / land * 100)
+                   + '٪ من الأرض، أكثر من نسبة البناء ' + _fmt(rules['max_coverage'] * 100) + '٪.')
+        if not ground_over:
+            message += (' لا تذكر بيانات الأرض حدًّا مختلفًا لغير الدور الأرضي، فطُبّقت النسبة نفسها على هذا'
+                        ' الدور احتياطًا؛ راجع ذلك مع أمانة منطقتك.')
+        index = level.get('index')
         blocking.append({'code': 'PLOT_COVERAGE_EXCEEDED', 'severity': 'error',
-                         'message': 'مساحة الدور ' + _fmt(footprint) + ' م² = ' + _fmt(footprint / land * 100)
-                         + '٪ من الأرض، أكثر من نسبة البناء ' + _fmt(rules['max_coverage'] * 100) + '٪.'})
+                         'message': message + (_where([index]) if type(index) is int else '')})
     _openings(building, rules, blocking, advisory)
     park = rules['parking']
     if park.get('placement') == 'none':

@@ -9,6 +9,9 @@ ROOT = Path(__file__).resolve().parents[2]
 PUBLIC = ROOT / "public"
 MODEL = "/guest-plans/apartment-20x25.usdz"
 THUMB = "/guest-plans/apartment-20x25-preview.jpg"
+# Audit PERF-08: the studio and the fallback carry the link hidden on every other device;
+# its 62×44 picture is a 124×88 thumbnail, fetched lazily, not the 1280×854 preview.
+SMALL = "/guest-plans/apartment-20x25-thumb.jpg"
 
 
 class Links(HTMLParser):
@@ -35,7 +38,7 @@ class Links(HTMLParser):
 
 
 class QuickLook(unittest.TestCase):
-    def check_launch(self, markup):
+    def check_launch(self, markup, thumb=THUMB):
         parser = Links()
         parser.feed(markup)
         native, = [item for item in parser.links if item[0].get("rel") == "ar"]
@@ -44,7 +47,9 @@ class QuickLook(unittest.TestCase):
         self.assertNotIn("download", anchor)
         self.assertIn("الآيفون", anchor["aria-label"])
         self.assertEqual([tag for tag, _ in children], ["img"])
-        self.assertEqual(children[0][1]["src"], THUMB)
+        self.assertEqual(children[0][1]["src"], thumb)
+        if thumb == SMALL:
+            self.assertEqual((children[0][1].get("loading"), children[0][1].get("decoding")), ("lazy", "async"))
         self.assertEqual(text, [], "iOS Quick Look requires the image as the sole child")
         return {item[0]["href"] for item in parser.links}
 
@@ -64,7 +69,12 @@ class QuickLook(unittest.TestCase):
                                ("boot/engine-guard.js", "guestFallbackNative")]:
             source = (PUBLIC / "app" / relative).read_text()
             fragment = re.search(r'<a id="' + link + r'".*?</a>', source).group()
-            self.check_launch(fragment)
+            self.check_launch(fragment, SMALL)
+        raw = (PUBLIC / SMALL[1:]).read_bytes()
+        self.assertTrue(raw.startswith(b"\xff\xd8\xff"))
+        self.assertLess(len(raw), 8000, "a thumbnail, not the 100 KB preview")
+        sof = raw.find(b"\xff\xc0")
+        self.assertEqual((int.from_bytes(raw[sof + 7:sof + 9], "big"), int.from_bytes(raw[sof + 5:sof + 7], "big")), (124, 88))
 
     def test_shown_only_where_quick_look_opens(self):
         # Review 2026-12-08 (FM-16): Android showed «فتح مجسّم المثال على الآيفون», which
