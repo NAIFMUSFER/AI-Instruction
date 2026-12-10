@@ -42,7 +42,10 @@ GEOMETRY_MESSAGES = {
     "INVALID_RECT": "أبعاد أحد الفراغات في المخطط الناتج غير صالحة.",
     "OUTSIDE_SITE": "يوجد فراغ خارج حدود الأرض في المخطط الناتج.",
     "UNRESOLVED_SPACE": "لم يكتمل تخطيط بعض الفراغات؛ لم تُعتمد الأبعاد البديلة.",
-    "UNSUPPORTED_NON_RECTANGULAR_SPACE": "يحتوي المخطط فراغًا غير مستطيل لا يدعمه مسار العرض الحالي.",
+    # The job keeps this code only, never the room's name (the review's own finding names it).
+    "UNSUPPORTED_NON_RECTANGULAR_SPACE": "في المخطط غرفة مرسومة بشكل غير مستطيل، ويرسم ACS الغرف حاليًا مستطيلات فقط، "
+                                         "فلم تُحفظ النسخة. ارسم تلك الغرفة مستطيلًا أو قسّمها إلى مستطيلات، "
+                                         "ثم ارفع المخطط من جديد أو أعد الطلب.",
     "ROOM_OVERLAP": "توجد غرف أو فراغات متداخلة في المخطط الناتج.",
     "NON_FINITE_MEASUREMENT": "تعذّر حساب قياسات صالحة للمخطط الناتج.",
     "EMPTY_MODEL": "المخطط الناتج لا يحتوي مخططات أدوار.",
@@ -719,6 +722,7 @@ def stated_sizes_text(requirements):
 
 
 ENTRANCE_METRIC = "stated_entrance_side"
+SHAPE_METRIC = "stated_shape"
 
 
 def stated_rows(command):
@@ -727,20 +731,29 @@ def stated_rows(command):
     الشرق»), the review holding the plan to it and the generators turning to it. The page
     sends it (brief-program.mjs entranceSides); a row it already sends for an entrance is
     kept as it is. A confirmed floor program places its rooms but states no entrance, so
-    it gets the row too; a plan read from a file is drawn as it is. Deterministic."""
+    it gets the row too; a plan read from a file is drawn as it is. Deterministic.
+
+    Every curved or angled shape the brief states («مجلس بواجهة نصف دائرية»، «أرض مثلثة»)
+    is a row too (acs_brief_check._shapes), for every building type and a plan read from
+    a file alike: ACS draws it with straight walls, and the review says so in a note that
+    does not block approval. A row the page sends for the same words is kept as it is."""
     requirements = stated_size_rows(command)
     brief = command.get("brief")
-    if command.get("source_id") or not isinstance(brief, str):
+    if not isinstance(brief, str):
         return requirements
     import acs_understand as U
-    if not U._is_residential(U.detect_type(brief)):
-        return requirements
     import acs_brief_check as BC
+    entrances = not command.get("source_id") and U._is_residential(U.detect_type(brief))
     have = {r.get("role") or "main" for r in requirements if isinstance(r, dict) and r.get("metric") == ENTRANCE_METRIC}
+    shapes = {BC.plain(str(r.get("label") or "")) for r in requirements
+              if isinstance(r, dict) and r.get("metric") == SHAPE_METRIC}
     ids = {r.get("id") for r in requirements if isinstance(r, dict)}
     added = []
     for row in BC.extract(brief, requirements):
-        if row.get("metric") != ENTRANCE_METRIC or row.get("role") in have:
+        if row.get("metric") == ENTRANCE_METRIC:
+            if not entrances or row.get("role") in have:
+                continue
+        elif row.get("metric") != SHAPE_METRIC or BC.plain(row["label"]) in shapes:
             continue
         rid = row["id"]
         while rid in ids:
