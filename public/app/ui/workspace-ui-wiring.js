@@ -1999,6 +1999,15 @@ renderer.xr.addEventListener('sessionend',vrExit);
 vrSetup();
 
 /* زر الدخول للنظارة داخل لوحة العرض + كشف التوفّر */
+// Three's VRButton and ARButton write their own English words (ENTER VR, START AR...) on each
+// change of state; each is written again in Arabic the moment it appears (plain-Arabic rule).
+const XR_BUTTON_WORDS={'ENTER VR':'ادخل بالنظارة','EXIT VR':'اخرج من النظارة','VR NOT SUPPORTED':'النظارة غير مدعومة على هذا الجهاز','VR NOT ALLOWED':'لم يسمح المتصفّح بتشغيل النظارة',
+  'START AR':'🏠 ماكيت في غرفتك','STOP AR':'أنهِ الماكيت','AR NOT SUPPORTED':'الماكيت غير مدعوم على هذا الجهاز','AR NOT ALLOWED':'لم يسمح المتصفّح بتشغيل الماكيت'};
+function arabicXRButton(button){
+  const say=()=>{const words=XR_BUTTON_WORDS[button.textContent.trim()];if(words)button.textContent=words;};
+  say();new MutationObserver(say).observe(button,{childList:true,characterData:true,subtree:true});
+  return button;
+}
 (function initVR(){
   const box=document.getElementById('vrbox'); if(!box) return;
   const st=document.getElementById('vrState');
@@ -2021,14 +2030,13 @@ vrSetup();
     const care=document.createElement('p');care.id='vrCare';care.className='note';
     care.textContent='انتبه لمحيطك أثناء التجوّل؛ المجسّم للعرض فقط وأبعاده تقريبية.';
     box.appendChild(care);
-    const b=VRButton.createButton(renderer);
+    const b=arabicXRButton(VRButton.createButton(renderer));
     box.appendChild(b);
     st.innerHTML='✓ النظارة جاهزة: الزر أدناه يدخلك المبنى بمقياسه الحقيقي.';
     // Quest 3: وضع الماكيت بتمرير الكاميرا (Passthrough)
     navigator.xr.isSessionSupported('immersive-ar').then(ar=>{
       if(!ar) return;
-      const a=ARButton.createButton(renderer,{optionalFeatures:['local-floor','bounded-floor']});
-      a.textContent='🏠 ماكيت في غرفتك';
+      const a=arabicXRButton(ARButton.createButton(renderer,{optionalFeatures:['local-floor','bounded-floor']}));
       box.appendChild(a);
     }).catch(()=>{});
   }).catch(()=>{ st.textContent='تعذّر فحص دعم النظارة.'; });

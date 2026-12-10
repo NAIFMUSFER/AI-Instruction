@@ -90,6 +90,12 @@ async function run(){
     assert.ok(buttons.every(i=>i>care),'the notice comes before both buttons');
     assert.equal(box.filter(node=>node.id==='vrCare').length,1,'said once');
    });
+   // Three's XR buttons write ENTER VR / START AR when the browser answers; the page says them in Arabic.
+   await xrPage.waitForFunction(()=>[...document.querySelectorAll('#vrbox button')].every(b=>!/[A-Z]{2}/.test(b.textContent)),null,{timeout:5000}).catch(()=>{});
+   const words=await xrPage.evaluate(()=>[...document.querySelectorAll('#vrbox button')].map(b=>b.textContent));
+   await check('the headset and room-model buttons speak Arabic, not three\'s English words',async()=>{
+    assert.deepEqual(words,['ادخل بالنظارة','🏠 ماكيت في غرفتك'],JSON.stringify(words));
+   });
    await check('SLC-11: the page with a headset raised no error',async()=>{assert.deepEqual(xrErrors,[]);});
    await xrContext.close();
   }
