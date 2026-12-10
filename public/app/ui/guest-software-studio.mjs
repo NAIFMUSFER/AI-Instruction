@@ -89,7 +89,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
   description.disabled=false;
   description.required=true;
   description.rows=4;
-  description.placeholder='أبغى عمارة سكنية، عرض المبنى ٢٠ متر وعمقه ٢٥ متر، ثلاثة أدوار شاملة الأرضي، وفي كل دور شقتين';
+  description.placeholder='أبغى عمارة سكنية، عرض المبنى 20 متر وعمقه 25 متر، ثلاثة أدوار شاملة الأرضي، وفي كل دور شقتين';
   studio.querySelector('#guestSoftwareInput').append(description);
   document.body.append(studio);
   $('acsGuestFallback')?.remove();

@@ -415,7 +415,7 @@ async function openGuestWorkspace() {
   // The field is named for what the visitor describes, a building, whichever kind (round 4, D).
   const descriptionLabel = document.querySelector('label[for="descText"]');
   if (descriptionLabel) descriptionLabel.textContent = 'وصف المبنى';
-  $('descText').placeholder = 'عمارة سكنية بعرض ٢٠ م وعمق ٢٥ م، أرضي وأول وثانٍ. شقتان في كل دور، وفي كل شقة ثلاث غرف نوم وصالة ومطبخ وحمام عائلي وحمام خاص ودورة مياه للضيوف.';
+  $('descText').placeholder = 'عمارة سكنية بعرض 20 م وعمق 25 م، أرضي وأول وثانٍ. شقتان في كل دور، وفي كل شقة ثلاث غرف نوم وصالة ومطبخ وحمام عائلي وحمام خاص ودورة مياه للضيوف.';
   // Building size is its own pair of fields, separate from the land (owner decision 3).
   // No field is prefilled: an empty field is a question, never a value (owner decision 1).
   const siteRow = $('siteW').closest('.fld');

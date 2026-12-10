@@ -1196,7 +1196,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   if(walls.available){const choice=element('option','تشطيب معماري افتراضي',wallMode);choice.value='assumed';wallMode.value='assumed';}
   else wallLabel.hidden=true;
   const realButton=element('button','خامات واقعية',moreBody);realButton.type='button';realButton.setAttribute('aria-pressed','true');
-  const finishButton=element('button','تشطيب أرضية افتراضي · بلاط ٦٠ سم',moreBody);
+  const finishButton=element('button','تشطيب أرضية افتراضي · بلاط 60 سم',moreBody);
   finishButton.type='button';finishButton.hidden=!finish.available;finishButton.setAttribute('aria-pressed','false');
   const gridButton=element('button','شبكة القياس',moreBody);gridButton.type='button';gridButton.setAttribute('aria-pressed','false');
   const landscapeButton=element('button',plotWall.length?'نباتات وسور (للعرض)':'نباتات (للعرض)',moreBody);landscapeButton.type='button';landscapeButton.setAttribute('aria-pressed','true');landscapeButton.hidden=!dressed;

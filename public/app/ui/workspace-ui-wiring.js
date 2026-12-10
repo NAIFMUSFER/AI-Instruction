@@ -1182,7 +1182,7 @@ function addMeasurePoint(p){
         per+=Math.hypot(P[i].x-q.x, P[i].z-q.z); }
       setMeasureHUD('<b>'+A.toFixed(2)+' م²</b><span>'+n+' نقاط · محيط '+fmt(per)+
                     ' — انقر «مسح» للبدء من جديد</span>');
-    }else setMeasureHUD('<b>—</b><span>انقر ٣ نقاط على الأقل لحساب المساحة</span>');
+    }else setMeasureHUD('<b>—</b><span>انقر 3 نقاط على الأقل لحساب المساحة</span>');
   }
 }
 function setTool(t){

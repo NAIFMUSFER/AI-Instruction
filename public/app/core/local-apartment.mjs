@@ -496,14 +496,14 @@ function dimensions(text) {
   if(!pair && !new RegExp('(?:عرض|واجهه|عمق|طول)(?:ها|ه)?(?:\\s+'+owner+')?\\s*[:=]?\\s*\\d').test(scope) &&
     (new RegExp(dimensionWord+'\\s*(?:مترا?\\s*)?(?:في|[×x*])\\s*'+dimensionWord).test(scope) ||
      new RegExp('(?:ابعاد|مقاس|مسطح|بصمه|عرض|عمق|طول|واجهه)(?:ها|ه)?(?:\\s+'+owner+')?\\s+'+dimensionWord).test(scope)))
-    unsupported('اكتب عرض المبنى وعمقه بالأرقام وبالمتر، مثل عرض المبنى ٢٤ م وعمقه ٢٨ م.');
+    unsupported('اكتب عرض المبنى وعمقه بالأرقام وبالمتر، مثل عرض المبنى 24 م وعمقه 28 م.');
   function namedDimension(label,postfix,explicit){
     const before=new RegExp(label+'(?:ها|ه)?(?:\\s+'+owner+')?\\s*[:=]?\\s*'+decimal);
     const after=new RegExp(decimal+'\\s*'+metres+'\\s*(?:على\\s+)?(?:'+postfix+')');
     const values=[...scope.matchAll(new RegExp(before,'g')),...scope.matchAll(new RegExp(after,'g'))].map(m=>Number(m[1]));
     if(new Set(values).size>1) unsupported('وردت أبعاد متعارضة للمبنى. حدّد عرضاً وعمقاً واحدين بالمتر.');
     if(!values.length&&explicit.test(scope))
-      unsupported('اكتب عرض المبنى وعمقه بالأرقام وبالمتر، مثل عرض المبنى ٢٤ م وعمقه ٢٨ م.');
+      unsupported('اكتب عرض المبنى وعمقه بالأرقام وبالمتر، مثل عرض المبنى 24 م وعمقه 28 م.');
     return values[0];
   }
   const w=namedDimension('(?:عرض|واجهه)','عرضا?|واجهه',/عرض\s+(?:المبنى|العماره)|(?:عرضه|عرضها)\s/);
@@ -651,7 +651,7 @@ function courtyardChoice(text,previous=null) {
     unsupported('وردت أبعاد متعارضة للفناء. حدّد عرضاً وعمقاً صافيين بالمتر.');
   const sizeClaim=new RegExp('(?:ب?(?:ابعاد|مقاس)|(?:ب?(?:عرض|عمق|طول))(?:ه|\\s+الفناء)?|مساح(?:ته|ه))\\s+(?:صافيه\\s+)?(?:\\d|'+Object.keys(numberWord).join('|')+')');
   if(sizeClaim.test(scope) && !pair && !namedWidth && !namedDepth)
-    unsupported('اكتب أبعاد الفناء الصافية بالأرقام وبالمتر، مثل فناء ٤ × ٥ م.');
+    unsupported('اكتب أبعاد الفناء الصافية بالأرقام وبالمتر، مثل فناء 4 × 5 م.');
   if(/\d\s*(?:قدم|اقدام|سم|سنتيمتر|مم|ملم|ft|cm|mm)/.test(scope))
     unsupported('أدخل أبعاد الفناء الصافية بالمتر.');
   const old=previous?.rect_m;
@@ -1199,7 +1199,7 @@ function buildRequestedApartment(t,form,options) {
     // The example is never the land itself.
     const left=allowance&&(allowance.envelope??allowance.free);
     const example=!sizeAsked?'':allowance?' تبقى على الأرض بعد '+setbackWords(allowance,{coverage:allowance.capped})+' مساحة نحو '+sizeAr(left.w,left.d)+'.':
-      plot?' اكتب مقاس المبنى بعد الارتدادات؛ يرسم المولّد على جهازك من 18 × 22 م إلى 32 × 36 م.':' مثل: عرض المبنى ٢٠ م وعمقه ٢٥ م.';
+      plot?' اكتب مقاس المبنى بعد الارتدادات؛ يرسم المولّد على جهازك من 18 × 22 م إلى 32 × 36 م.':' مثل: عرض المبنى 20 م وعمقه 25 م.';
     const unitsHint=levels===undefined&&totalsStated.length?' ذكرت '+totalsStated[0]+' شقق، والمخطط المحلي يضع شقتين في كل دور.':'';
     const write=options.fields===false?' اكتب ذلك في الوصف.':'';
     ask(((plot||size.plotMentioned)&&sizeAsked?'ذكرت الأرض فقط. '+sizeAsked+floorsAsked+'؟'+example+unitsHint:sizeAsked+floorsAsked+'؟'+example+unitsHint)+write,missing);

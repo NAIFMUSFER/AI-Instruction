@@ -97,7 +97,7 @@ async function reimport(page){
  assert.equal(await page.locator('#cwPaidConfirmTitle').textContent(),'إعادة استيراد التصميم؟');
  const text=await page.locator('#cwPaidConfirmText').textContent();
  for(const part of ['للنسخة 1','بالمستورد الحالي','لا يُستدعى الذكاء الاصطناعي، فهو بلا تكلفة',
-   'ستُفقد هذه التعديلات اللاحقة من النسخة الجديدة: V2 «'+TOILETS+'».','تبقى في سجل النسخ'])
+   'ستُفقد هذه التعديلات اللاحقة من النسخة الجديدة: النسخة 2 «'+TOILETS+'».','تبقى في سجل النسخ'])
   assert.ok(text.includes(part),'the confirmation says «'+part+'»: '+text);
  assert.equal(await page.locator('#cwConfirmGenerate').textContent(),'أعد الاستيراد دون هذه التعديلات');
  if(SHOTS)await page.screenshot({path:path.join(SHOTS,'reimport-confirm-393.png')});
@@ -110,7 +110,7 @@ async function reimport(page){
  await page.locator('#cwConfirmGenerate').click();
  const sent=(await saved).request().postDataJSON();
  assert.deepEqual([sent.job_id,sent.expected_head,sent.later_edits],[job.id,v2,[v2]],'confirmed against the head and the edit it listed');
- await statusHas(page,'أُعيد استيراد التصميم وحُفظ نسخة جديدة؛ راجعها قبل الاعتماد. لم تُنقل إليها تعديلاتك اللاحقة (V2 «'+TOILETS+'»)');
+ await statusHas(page,'أُعيد استيراد التصميم وحُفظ نسخة جديدة؛ راجعها قبل الاعتماد. لم تُنقل إليها تعديلاتك اللاحقة (النسخة 2 «'+TOILETS+'»)');
  const view=await workspace(page,{action:'state'});
  assert.equal(view.history.length,3);
  assert.equal(view.history.at(-1).note,'تصميم ACS Designer · إعادة استيراد · reimport:'+job.id);
@@ -119,7 +119,7 @@ async function reimport(page){
  assert.equal(await page.locator('[data-step="3"]').getAttribute('aria-current'),'step','it opens in the review');
  assert.equal(await page.locator('#cwRevision').inputValue(),view.head);
  assert.ok((await page.locator('#cwRevision option:checked').textContent()).includes('تصميم المصمّم الذكي · إعادة استيراد'),'the version list names it in Arabic, without its marker');
- assert.ok((await page.locator('#cwAssumptions li').first().textContent()).startsWith('أُعيد استيراد التصميم من ملف المصمم المحفوظ، ولم تُنقل إليه تعديلاتك اللاحقة: V2 «'+TOILETS+'»'));
+ assert.ok((await page.locator('#cwAssumptions li').first().textContent()).startsWith('أُعيد استيراد التصميم من ملف المصمم المحفوظ، ولم تُنقل إليه تعديلاتك اللاحقة: النسخة 2 «'+TOILETS+'»'));
  const codes=(view.review_findings||[]).map(f=>f.code);
  assert.ok(!codes.includes('WAREHOUSE_NO_LOADING_DOORS')&&!codes.includes('WAREHOUSE_DOCKS_FEWER_THAN_STATED'),'its docks are there: '+codes);
  // The review's own gates apply to it: the grader stopped at the budget, so approval waits for its acknowledgement.

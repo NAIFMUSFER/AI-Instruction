@@ -161,11 +161,11 @@ class Baiti(Base):
         # The preview: the import it starts from and the owner's later edit, nothing saved.
         plan = self.reimport(preview=True)["reimport"]
         self.assertEqual((plan["job_id"], plan["version"], plan["head"]), (JOB, 1, v2))
-        self.assertEqual(plan["later_edits"], [{"revision_id": v2, "version": 2, "label": "V2 «" + TOILET_EDIT + "»"}])
+        self.assertEqual(plan["later_edits"], [{"revision_id": v2, "version": 2, "label": "النسخة 2 «" + TOILET_EDIT + "»"}])
         self.assertEqual(len(self.ws().history()), 2)
         # Confirmed without the later edit: refused, the edit named.
         said = self.refused("LATER_EDITS_CONFIRMATION_REQUIRED", confirmed=True, expected_head=v2)
-        self.assertTrue(said.startswith("ستُفقد هذه التعديلات اللاحقة: V2 «" + TOILET_EDIT + "»."), said)
+        self.assertTrue(said.startswith("ستُفقد هذه التعديلات اللاحقة: النسخة 2 «" + TOILET_EDIT + "»."), said)
         self.refused("LATER_EDITS_CONFIRMATION_REQUIRED", confirmed=True, expected_head=v2, later_edits=[v1])
         # Confirmed with it: a new version on the head, the docks given by position on their walls.
         view = self.reimport(confirmed=True, expected_head=v2, later_edits=[v2])
@@ -183,7 +183,7 @@ class Baiti(Base):
         self.assertNotIn("WAREHOUSE_DOCKS_FEWER_THAN_STATED", issues)
         # The owner's edit is named first in the new version, so he can redo it by a written edit.
         notes = view["planning_assumptions"]
-        self.assertEqual(notes[0], DW.LATER_EDITS_LEAD + "V2 «" + TOILET_EDIT + "». أعد ما تريده منها بالتعديل "
+        self.assertEqual(notes[0], DW.LATER_EDITS_LEAD + "النسخة 2 «" + TOILET_EDIT + "». أعد ما تريده منها بالتعديل "
                                    "بالكتابة؛ النسخ السابقة باقية في سجل النسخ.")
         self.assertEqual(view["later_edits"], plan["later_edits"])
         toilet = next(r for r in model["floors"]["level_0"]["rooms"] if r["id"] == "level_0_toilet_1")
@@ -221,10 +221,10 @@ class Baiti(Base):
                           expected_head=v3, note="إعادة تسمية المكتب")
         self.store.save_revision(PROJECT, actor_id=ACTOR, revision=edit, expected_head=v3)
         later = self.reimport(preview=True)["reimport"]["later_edits"]
-        self.assertEqual([e["label"] for e in later], ["V4 «إعادة تسمية المكتب»"])
+        self.assertEqual([e["label"] for e in later], ["النسخة 4 «إعادة تسمية المكتب»"])
         v5 = self.reimport(confirmed=True, expected_head=edit.id, later_edits=[edit.id])["head"]
-        self.assertEqual(self.ws().get(v5).model["meta"]["assumptions"][0].count("V4"), 1)
-        self.assertNotIn("V2", self.ws().get(v5).model["meta"]["assumptions"][0], "only the edits since the last import")
+        self.assertEqual(self.ws().get(v5).model["meta"]["assumptions"][0].count("النسخة 4 «"), 1)
+        self.assertNotIn("النسخة 2 «", self.ws().get(v5).model["meta"]["assumptions"][0], "only the edits since the last import")
 
     def test_the_latest_design_is_found_when_the_page_names_none(self):
         _, v2 = self.baiti()
@@ -405,11 +405,11 @@ class RefusedSave(Base):
         self.store.save_revision(PROJECT, actor_id=ACTOR, revision=edit, expected_head=v1)
         plan = self.reimport(preview=True)["reimport"]
         self.assertEqual((plan["head"], [e["label"] for e in plan["later_edits"]], plan["recover"]),
-                         (edit.id, ["V2 «إعادة تسمية الممر»"], True))
+                         (edit.id, ["النسخة 2 «إعادة تسمية الممر»"], True))
         self.refused("LATER_EDITS_CONFIRMATION_REQUIRED", confirmed=True, expected_head=edit.id)
         view = self.reimport(confirmed=True, expected_head=edit.id, later_edits=[edit.id])
         self.assertEqual([h["revision_id"] for h in self.ws().history()], [v1, edit.id, view["head"]])
-        self.assertTrue(view["planning_assumptions"][0].startswith(DW.LATER_EDITS_LEAD + "V2 «إعادة تسمية الممر»"))
+        self.assertTrue(view["planning_assumptions"][0].startswith(DW.LATER_EDITS_LEAD + "النسخة 2 «إعادة تسمية الممر»"))
         # A design that began from a version the project no longer lists has nowhere to stand.
         self.store.jobs.rows[JOB]["expected_head"] = "plan_" + "0" * 32
         self.store.jobs.rows[JOB]["id"] = other = "44444444-4444-4444-8444-444444444444"

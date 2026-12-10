@@ -514,7 +514,7 @@ class SigninGuardTests(unittest.TestCase):
         self.assertEqual([status for status, _ in results], [400] * 8 + [429])
         self.assertEqual(sent, 8, 'the ninth guess never reaches Supabase')
         self.assertEqual(results[-1][1]['error']['code'], 'ACS_SIGNIN_LOCKED')
-        self.assertIn('١٥ دقيقة', results[-1][1]['error']['message'])
+        self.assertIn('15 دقيقة', results[-1][1]['error']['message'])
         self.assertNotIn('private', json.dumps(results, ensure_ascii=False))
         # The same email in other letters is the same account.
         clock.now += 61

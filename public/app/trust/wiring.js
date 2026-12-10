@@ -226,7 +226,7 @@ function pBanner(pick, decoded){
       +'<span lang="en" dir="ltr">Work saved locally on this device was found</span></div>'
       +'<div class="acs-rec-meta" lang="ar">النسخة <code dir="ltr">'+escT(decoded.revision_id||'—')+'</code>'
       +' · البصمة <code dir="ltr">'+escT(String(decoded.model_hash||'').slice(0,10))+'</code>'
-      +' · '+escT(new Date(decoded.saved_at_ms||0).toLocaleString('ar'))
+      +' · '+escT(new Date(decoded.saved_at_ms||0).toLocaleString('ar-u-nu-latn'))
       +(decoded.migrated?' · حُوِّل من صيغة حفظ أقدم':'')+'</div>'
       +'<div class="acs-rec-act">'
       +'<button type="button" id="acsRecRestore" class="ghost">استعادة هذا العمل / Restore</button>'
@@ -335,7 +335,7 @@ async function vRender(){
   box.innerHTML='<b>نسخ التصميم المحفوظة</b><br>'+rows.map(r=>
     '<div class="acs-rec-act" data-version="'+escT(r.record_id)+'">'
     +'<b>'+escT(r.version_label||'نسخة')+(r.accepted?' ⭐':'')+'</b> · '
-    +escT(new Date(r.saved_at_ms||0).toLocaleString('ar'))+'<br>'
+    +escT(new Date(r.saved_at_ms||0).toLocaleString('ar-u-nu-latn'))+'<br>'
     +'<button type="button" class="ghost" data-vrestore="'+escT(r.record_id)+'">فتح</button> '
     +'<button type="button" class="ghost" data-vaccept="'+escT(r.record_id)+'">اعتماد ⭐</button> '
     +'<button type="button" class="ghost" data-vdelete="'+escT(r.record_id)+'">حذف</button></div>').join('');
