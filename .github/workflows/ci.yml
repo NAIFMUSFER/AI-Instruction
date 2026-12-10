@@ -111,6 +111,7 @@ jobs:
                    tests/remediation/test_room_shape.py \
                    tests/remediation/test_room_shape_validate.py \
                    tests/remediation/test_room_shape_consumers.py \
+                   tests/remediation/test_room_shape_drawings.py \
                    tests/remediation/test_agent_designer.py \
                    tests/remediation/test_designer_workspace.py \
                    tests/remediation/test_ready_examples.py \

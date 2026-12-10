@@ -514,6 +514,64 @@ export function hasFeatureDoor(room) {
   return hasShape(room) && FEATURE_KEYS.some(key => items(room, key).some(f => items(f, 'doors').length > 0));
 }
 
+// ── drawing: the outline as a path, the features' walls (acs_room_shape) ──
+// A path is a list of [x, z, bulge]: the bulge of the piece from that point to the next.
+const CORNER_POINT = {NW: [0, 0], NE: [1, 0], SE: [1, 1], SW: [0, 1]};
+
+/** The room's outline as one closed path [[x, z, bulge]] (arcs as arcs), or null. */
+export function outlineLoop(room) {
+  const segs = boundary(room);
+  return segs === null ? null : segs.map(s => [s.a[0], s.a[1], s.bulge]);
+}
+
+/** A number in a path: to the millimetre, half up, shortest form (as acs_room_shape._svg_num). */
+const svgNum = v => String(Math.round(v * 1000) / 1000);
+
+/** An SVG path of a path drawn at (ox + x * k, oy + z * k), its arcs as SVG arcs. */
+export function svgPath(loop, k = 1, ox = 0, oy = 0, closed = true) {
+  if (!Array.isArray(loop) || !loop.length) return '';
+  const pts = loop.map(p => [ox + p[0] * k, oy + p[1] * k, num(p[2]) ? p[2] : 0]);
+  let out = 'M' + svgNum(pts[0][0]) + ' ' + svgNum(pts[0][1]);
+  for (let i = 0; i < pts.length; i++) {
+    if (!closed && i === pts.length - 1) return out;
+    const [x, y, bulge] = pts[i], [nx, ny] = pts[(i + 1) % pts.length];
+    if (bulge) {
+      const half = 2 * Math.atan(Math.abs(bulge));
+      const r = Math.sin(half) > EPS ? Math.hypot(nx - x, ny - y) / (2 * Math.sin(half)) : 0;
+      out += 'A' + svgNum(r) + ' ' + svgNum(r) + ' 0 ' + (Math.abs(bulge) > 1 ? 1 : 0) + ' ' + (bulge > 0 ? 1 : 0)
+        + ' ' + svgNum(nx) + ' ' + svgNum(ny);
+    } else if (i < pts.length - 1) out += 'L' + svgNum(nx) + ' ' + svgNum(ny);
+  }
+  return out + 'Z';
+}
+
+/** Each bay's and chamfer's wall as an open path on its centreline, from half a wall t
+ * inside the host wall at one end to half a wall inside it at the other. */
+export function featureWallPaths(room, t) {
+  const rect = rectOf(room);
+  if (rect === null || !hasShape(room)) return [];
+  const half = num(t) && t > 0 ? t / 2 : 0, out = [];
+  for (const [, frame, geom] of goodBays(room, rect)) {
+    const [, along, outward] = frame, det = along[0] * outward[1] - along[1] * outward[0];
+    const arc = geom.kind === 'semicircle' ? -det * geom.h / ((geom.b - geom.a) / 2) : 0;
+    const pts = geom.points.map(([u, v]) => world(frame, u, v));
+    out.push([[pts[0][0] - along[0] * half, pts[0][1] - along[1] * half, 0],
+      ...pts.map((p, i) => [p[0], p[1], i < pts.length - 1 ? arc : 0]),
+      [pts[pts.length - 1][0] + along[0] * half, pts[pts.length - 1][1] + along[1] * half, 0]]);
+  }
+  const sizes = chamferSizes(room);
+  for (const ch of items(room, 'chamfers')) {
+    const corner = ch.corner;
+    if (!(corner in sizes) || sizes[corner] !== ch.size) continue;
+    const [start, end] = chamferFacet(rect, corner, sizes[corner]), size = sizes[corner];
+    const at = [rect[0] + CORNER_POINT[corner][0] * rect[2], rect[1] + CORNER_POINT[corner][1] * rect[3]];
+    out.push([[start[0] + (start[0] - at[0]) / size * half, start[1] + (start[1] - at[1]) / size * half, 0],
+      [start[0], start[1], 0], [end[0], end[1], 0],
+      [end[0] + (end[0] - at[0]) / size * half, end[1] + (end[1] - at[1]) / size * half, 0]]);
+  }
+  return out;
+}
+
 const issue = (code, feature, message) => ({code, feature: feature === undefined ? null : feature, message});
 function nameOf(feature, word, n) {
   const fid = isObj(feature) ? feature.id : null;

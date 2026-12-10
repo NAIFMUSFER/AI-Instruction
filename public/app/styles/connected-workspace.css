@@ -597,7 +597,7 @@ body.acs-connected > :not(#designWorkspace):not(#login):not(script):not(link):no
 /* A tapped room showed a large black focus box over its name: the room keeps no
    box, and keyboard focus is a thin accent line on the room's own outline. */
 #designWorkspace #cwPlan .cw-room:focus,#designWorkspace #cwPlan .cw-room:focus-visible{outline:none}
-#designWorkspace #cwPlan .cw-room:focus-visible rect{stroke:var(--cw-accent);stroke-width:.12;stroke-dasharray:.3 .15}
+#designWorkspace #cwPlan .cw-room:focus-visible :is(rect,path){stroke:var(--cw-accent);stroke-width:.12;stroke-dasharray:.3 .15}
 /* The designer's report, read on the page. */
 #designWorkspace .cw-report{margin-top:14px;padding:14px;border:1px solid var(--cw-line);border-radius:12px;background:var(--cw-surface-2)}
 #designWorkspace .cw-report-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}

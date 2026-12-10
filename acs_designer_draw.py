@@ -123,6 +123,16 @@ def _rect(item):
     return None
 
 
+def _shape(room):
+    """acs_room_shape for a room with bays or chamfers, else None: a rectangular
+    building imports nothing more (the module sits beside this file in the sandbox,
+    acs_agent_designer.CHECK_FILES)."""
+    if not (isinstance(room, dict) and RF._has_features(room)):
+        return None
+    import acs_room_shape as RS
+    return RS if RS.has_shape(room) else None
+
+
 def _merge(spans):
     out = []
     for a, b in sorted(spans):
@@ -328,6 +338,7 @@ class Floor:
         self.clear = RF.clear_sizes(design.b, self.rooms)
         self._walls()
         self._openings()
+        self._features()
 
     def room_at(self, x, z):
         hit = None
@@ -347,16 +358,25 @@ class Floor:
                 lines.setdefault((axis, round(fixed, 3)), []).append((a, b))
 
         for r in self.rooms:
+            RS = _shape(r)
             for edge in RF._wall_edges(r, d.industrial):
-                add(*RF._line(edge, r["rect"]))
+                if RS is None:
+                    add(*RF._line(edge, r["rect"]))
+                    continue
+                axis, fixed, a, _ = RF._line(edge, r["rect"])   # a bay's mouth and a chamfer's legs stay open
+                for s0, s1 in RS.edge_spans(r, edge):
+                    add(axis, fixed, a + s0, a + s1)
         for r in self.inside:                 # the outline of an open plan is a wall (acs_report_facts)
             if isinstance(r.get("walls"), list):
                 continue
+            RS = _shape(r)
             for edge in EDGES:
                 axis, fixed, a, b = RF._line(edge, r["rect"])
                 blocks = [span for o in self.inside if o is not r
                           for span in [RF._outside(edge, fixed, o["rect"])]
                           if span is not None and span[1] > a + TOL and span[0] < b - TOL]
+                if RS is not None:
+                    blocks += [(a + s0, a + s1) for s0, s1 in RS.feature_spans(r, edge)]
                 for u0, u1 in RF._subtract(a, b, blocks):
                     add(axis, fixed, u0, u1)
         self.lines = {key: _merge(spans) for key, spans in lines.items()}
@@ -421,6 +441,20 @@ class Floor:
                                 "style": door_style(o, width, d.industrial) if kind == "door" else kind})
         self.openings = out
 
+    def _features(self):
+        """Each bay's and chamfer's wall (acs_room_shape.wall_bands at the kit's wall
+        thickness): its band loops (arcs as bulges), the corner a chamfer leaves solid
+        (acs_room_shape.solid_corners) and its doors and windows."""
+        self.features = []
+        for r in self.rooms:
+            RS = _shape(r)
+            if RS is None:
+                continue
+            solid = RS.solid_corners(r, [o for o in self.inside if o is not r])
+            for band in RS.wall_bands(r, self.d.t, solid):
+                feature = next((f for key in RS.FEATURE_KEYS for f in RS._items(r, key) if f.get("id") == band["id"]), {})
+                self.features.append({"room": r, "band": band, "item": feature, "low": id(r) in self.open_air})
+
     def holes(self, axis, fixed):
         return [(o["a"], o["b"]) for o in self.openings if o["axis"] == axis and abs(o["fixed"] - fixed) < 0.01]
 
@@ -446,6 +480,8 @@ class Floor:
         rects = self.footprint(0.0, self.rooms)
         if not rects:
             return None
+        # A bay stands out of its room's rectangle: the floor reaches its outer side.
+        rects += [tuple(RS.bounds(r)) for r in self.rooms for RS in [_shape(r)] if RS is not None]
         return (min(r[0] for r in rects), min(r[1] for r in rects), max(r[2] for r in rects), max(r[3] for r in rects))
 
 
@@ -1052,6 +1088,15 @@ def swing_boxes(floor):
     return out
 
 
+def net_area(floor, room):
+    """A room's net area: its clear rectangle, with what its bays add and its
+    chamfers take away (acs_room_shape.area_parts at the exterior wall)."""
+    clear_w, clear_d = floor.clear[id(room)]
+    RS = _shape(room)
+    parts = RS.area_parts(room, RS.wall_t_of(floor.d.b, room), clear_w * clear_d) if RS else None
+    return parts["total"] if parts else clear_w * clear_d
+
+
 def label_room(sheet, floor, room, short=False, swings=()):
     """A room's name, clear size and net area inside it, as large as fits; a
     number and a row of the sheet's key where nothing readable fits. The label
@@ -1060,7 +1105,7 @@ def label_room(sheet, floor, room, short=False, swings=()):
     x, z, w, d = room["rect"]
     clear_w, clear_d = floor.clear[id(room)]
     name = room_name(room)
-    size, area = "%s × %s" % (_m(clear_w), _m(clear_d)), "%.1f م²" % (clear_w * clear_d)
+    size, area = "%s × %s" % (_m(clear_w), _m(clear_d)), "%.1f م²" % net_area(floor, room)
     inset_w, inset_d = max(0.0, (w - clear_w) / 2), max(0.0, (d - clear_d) / 2)
     full = (x + inset_w, z + inset_d, x + w - inset_w, z + d - inset_d)
     blocked = [b for b in swings if b[0] < full[2] - TOL and b[2] > full[0] + TOL and b[1] < full[3] - TOL
@@ -1167,6 +1212,122 @@ def opening_symbol(sheet, o):
         sheet.line([at(hinge + along * radius * math.sin(i * math.pi / 24),
                        into * (t / 2 + radius * math.cos(i * math.pi / 24))) for i in range(13)],
                    lw=0.13, color=GREY, z=5)
+
+
+# ── bays and chamfers (acs_room_shape) ───────────────────────────────────────
+def feature_leaves(floor, f, gap):
+    """A hinged door of a bay or a chamfer: [(hinge, open, closed, radius)] in plan
+    metres, the leaf into the room from the jamb at the facet's start (two leaves
+    for a double door, as door_style says); none for any other opening."""
+    door = _items_at(f["item"], gap["key"], gap["index"])
+    if gap["key"] != "doors" or open_passage(door, floor.d.industrial):
+        return []
+    style = door_style(door, gap["width"], floor.d.industrial)
+    if style in ("roller", "sliding"):
+        return []
+    (hx, hz), (lx, lz) = gap["inner"][0][:2], gap["inner"][-1][:2]
+    chord = math.hypot(lx - hx, lz - hz)
+    if chord <= TOL:
+        return []
+    px, pz = -(lz - hz) / chord, (lx - hx) / chord
+    if px * gap["normal"][0] + pz * gap["normal"][1] > 0:
+        px, pz = -px, -pz                                   # into the room
+    if style == "double":
+        mid, r = ((hx + lx) / 2, (hz + lz) / 2), chord / 2
+        return [((ax, az), (ax + px * r, az + pz * r), mid, r) for ax, az in ((hx, hz), (lx, lz))]
+    return [((hx, hz), (hx + px * chord, hz + pz * chord), (lx, lz), chord)]
+
+
+def _items_at(feature, key, index):
+    rows = [o for o in feature.get(key) or [] if isinstance(o, dict)] if isinstance(feature, dict) else []
+    return rows[index] if 0 <= index < len(rows) else {}
+
+
+def _swing_points(hinge, start, end, radius, n=12):
+    a0 = math.atan2(start[1] - hinge[1], start[0] - hinge[0])
+    a1 = math.atan2(end[1] - hinge[1], end[0] - hinge[0])
+    turn = (a1 - a0 + math.pi) % (2 * math.pi) - math.pi
+    return [(hinge[0] + radius * math.cos(a0 + turn * i / n), hinge[1] + radius * math.sin(a0 + turn * i / n))
+            for i in range(n + 1)]
+
+
+def feature_symbols(sheet, floor):
+    """Each bay's and chamfer's wall as the plan cuts it (arcs as fine chords), the
+    corner a chamfer leaves solid, and their doors, windows and open passages."""
+    if not floor.features:
+        return
+    import acs_room_shape as RS
+    P = sheet.P
+    for f in floor.features:
+        band = f["band"]
+        fill, edge = ("white", INK) if f["low"] else (POCHE, POCHE)
+        for loop in band["loops"] + ([[list(p) + [0.0] for p in band["solid"]]] if band["solid"] else []):
+            sheet.poly([P(*p) for p in RS.path_points(loop)], fill=fill, edge=edge, lw=0.18, z=4)
+        for gap in band["openings"]:
+            if gap["key"] == "windows":
+                face = RS.path_points(gap["inner"], False) + RS.path_points(gap["outer"], False)[::-1]
+                sheet.poly([P(*p) for p in face], fill="white", lw=0.13, z=5)
+                sheet.line([P(*p) for p in RS.path_points(gap["centre"], False)], lw=0.3, color=BLUE, z=5)
+                continue
+            leaves = feature_leaves(floor, f, gap)
+            if not leaves:
+                for face in (gap["inner"], gap["outer"]):
+                    sheet.line([P(*p) for p in RS.path_points(face, False)], lw=0.13, color=GREY, ls=(0, (2, 2)), z=5)
+                continue
+            for hinge, opened, closed, radius in leaves:
+                sheet.line([P(*hinge), P(*opened)], lw=0.3, z=5)
+                sheet.line([P(*p) for p in _swing_points(hinge, opened, closed, radius)], lw=0.13, color=GREY, z=5)
+
+
+def feature_words(floor):
+    """[(room, lines, anchor, into, gap)]: each bay's and chamfer's clear sizes in
+    plain Arabic, written from the middle of its mouth or facet on the room's inner
+    face, into the room, beyond its door's swing."""
+    out = []
+    if not floor.features:
+        return out
+    import acs_room_shape as RS
+    t = floor.d.t
+    for f in floor.features:
+        room, band = f["room"], f["band"]
+        ext = RS.wall_t_of(floor.d.b, room)
+        shape = RS.shape_of(room, ext) or {"bays": [], "chamfers": []}
+        size = next((b for b in shape[band["kind"] + "s"] if b["id"] == band["id"]), None)
+        if size is None:
+            continue
+        rect = room["rect"]
+        if band["kind"] == "bay":
+            frame = RS._frame(rect, band["edge"])
+            geom = RS._bay_local(f["item"]) or {}
+            if size["kind"] == "semicircle":
+                lines = ["وتر %s × عمق %s" % (_m(size["clear_width"]), _m(size["clear_depth"])),
+                         "نق داخلي %s" % _m(geom.get("R", 0.0) - ext / 2)]
+            else:
+                lines = ["بروز %s × %s" % (_m(size["clear_width"]), _m(size["clear_depth"]))]
+            at, out_dir = RS._world(frame, float(f["item"]["offset"]), -t / 2), frame[2]
+        else:
+            lines = ["شطف %s" % _m(size["clear_size"])]
+            start, end, out_dir = RS._chamfer_facet(rect, band["corner"], size["size"])
+            at = ((start[0] + end[0]) / 2 - out_dir[0] * t / 2, (start[1] + end[1]) / 2 - out_dir[1] * t / 2)
+        swing = max([0.0] + [leaf[3] for gap in band["openings"] for leaf in feature_leaves(floor, f, gap)])
+        out.append((room, lines, at, (-out_dir[0], -out_dir[1]), swing + 0.25))
+    return out
+
+
+def feature_labels(sheet, floor, cap=1.6):
+    """feature_words on the sheet, on a white ground; their boxes (plan metres), so
+    the rooms' own labels keep clear of them."""
+    boxes = []
+    for room, lines, (ax, az), (dx, dz), gap in feature_words(floor):
+        half_w = max(text_width(line, cap) for line in lines) / 2 / sheet.k
+        half_h = len(lines) * cap * 1.75 / 2 / sheet.k
+        reach = gap + abs(dx) * half_w + abs(dz) * half_h
+        cx, cz = ax + dx * reach, az + dz * reach
+        for i, line in enumerate(lines):
+            x, y = sheet.P(cx, cz)
+            sheet.text(x, y - (i - (len(lines) - 1) / 2) * cap * 1.75, line, cap=cap, color=GREY, back=True)
+        boxes.append((cx - half_w, cz - half_h, cx + half_w, cz + half_h))
+    return boxes
 
 
 def stair_symbol(sheet, layout, word):
@@ -1318,8 +1479,13 @@ def plan_sheet(design, level, cuts, number):
     for r in floor.rooms:
         x, z, w, dd = r["rect"]
         open_zone = not RF._wall_edges(r, d.industrial)
-        sheet.box(x, z, x + w, z + dd, fill=room_fill(floor, r), edge=LIGHT if open_zone else "none", lw=0.13, z=1,
-                  ls=DASH if open_zone else "-")
+        style = {"fill": room_fill(floor, r), "edge": LIGHT if open_zone else "none", "lw": 0.13, "z": 1,
+                 "ls": DASH if open_zone else "-"}
+        RS = _shape(r)
+        if RS is not None:                       # its own outline: the bays out, the chamfers off
+            sheet.poly([P(*p) for p in RS.footprint(r)], **style)
+        else:
+            sheet.box(x, z, x + w, z + dd, **style)
     nested_items(sheet, floor)
     low = Region(floor.wall_rects(low=True))
     if low:
@@ -1327,6 +1493,7 @@ def plan_sheet(design, level, cuts, number):
     sheet.loops([[P(*p) for p in loop] for loop in Region(floor.wall_rects(low=False)).loops()], fill=POCHE, z=4)
     for o in floor.openings:
         opening_symbol(sheet, o)
+    feature_symbols(sheet, floor)
     marked = stair_words(d, level, floor)
     for r in floor.rooms:
         role = RF._role(r)
@@ -1338,7 +1505,7 @@ def plan_sheet(design, level, cuts, number):
                 x + t / 2, z + dd - t / 2)
             sheet.line([a, b], lw=0.13, color=GREY, z=3)
             sheet.line([c, e], lw=0.13, color=GREY, z=3)
-    swings = swing_boxes(floor)
+    swings = swing_boxes(floor) + feature_labels(sheet, floor)
     for r in sorted(floor.rooms, key=lambda r: -r["rect"][2] * r["rect"][3]):
         role = RF._role(r)
         label_room(sheet, floor, r, short=role in RF.STAIR_ROLES or role in RF.LIFT_ROLES, swings=swings)
@@ -1351,6 +1518,9 @@ def plan_sheet(design, level, cuts, number):
     section_marks(sheet, cuts, box, reach=(14.5, 14.5, 8.0, 8.0))   # out beyond both dimension lines
     sheet.notes += ["الأبعاد بالمتر. مقاس كل فراغ صافٍ بين الأوجه الداخلية لجدرانه، ومساحته صافية.",
                     OUTER_DIMS_NOTE]
+    if floor.features:
+        sheet.notes.append("الفراغ ذو البروز أو الشطف: مقاسه لمستطيله الصافي، ومساحته تشمل البروز وتُنقص الشطف، "
+                           "ومقاس كل بروز وشطف صافٍ مكتوب عنده.")
     if any(chained):
         sheet.notes.append("سلسلة الأبعاد بجانبهما: المقاس الصافي لكل فراغ على ذلك الوجه، وبين الفراغات "
                            "سماكة الجدار (%s م) بلا رقم." % _m(t))
@@ -2119,6 +2289,45 @@ DXF_LAYERS = (("A-WALL", 7), ("A-DOOR", 30), ("A-GLAZ", 5), ("A-STAIR", 8), ("A-
 DXF_GAP_M = 6.0            # between two floors' blocks on the drawing
 
 
+def feature_dxf(block, floor, text):
+    """A floor's bays and chamfers in its DXF block: each wall band as a closed
+    polyline with its arcs as bulges (y north, so each bulge turns the other way),
+    a solid corner, the doors' leaves and swings, the windows' three lines, and each
+    feature's clear sizes."""
+    if not floor.features:
+        return
+    def poly(points, layer, closed=True):
+        block.add_lwpolyline([(p[0], -p[1], -(p[2] if len(p) > 2 else 0.0)) for p in points], format="xyb",
+                             close=closed, dxfattribs={"layer": layer})
+    for f in floor.features:
+        band = f["band"]
+        for loop in band["loops"]:
+            poly(loop, "A-WALL")
+        if band["solid"]:
+            poly(band["solid"], "A-WALL")
+        for gap in band["openings"]:
+            if gap["key"] == "windows":
+                for face in (gap["inner"], gap["centre"], gap["outer"]):
+                    poly(face, "A-GLAZ", closed=False)
+                continue
+            for end in (0, -1):                                   # the jambs
+                block.add_line((gap["inner"][end][0], -gap["inner"][end][1]), (gap["outer"][end][0], -gap["outer"][end][1]),
+                               dxfattribs={"layer": "A-DOOR"})
+            for hinge, opened, closed, radius in feature_leaves(floor, f, gap):
+                block.add_line((hinge[0], -hinge[1]), (opened[0], -opened[1]), dxfattribs={"layer": "A-DOOR"})
+                a0 = math.degrees(math.atan2(-(opened[1] - hinge[1]), opened[0] - hinge[0]))
+                a1 = math.degrees(math.atan2(-(closed[1] - hinge[1]), closed[0] - hinge[0]))
+                start, end = (a0, a1) if (a1 - a0) % 360 <= 180 else (a1, a0)
+                block.add_arc((hinge[0], -hinge[1]), radius, start, end, dxfattribs={"layer": "A-DOOR"})
+    for room, lines, (ax, az), (dx, dz), gap in feature_words(floor):
+        high = 0.2
+        half_w, half_h = max(len(line) for line in lines) * high * 0.3, len(lines) * high * 0.75
+        reach = gap + abs(dx) * half_w + abs(dz) * half_h
+        for i, line in enumerate(lines):
+            text(block, line, ax + dx * reach, az + dz * reach + (i - (len(lines) - 1) / 2) * high * 1.5, high,
+                 "A-ANNO-DIMS")
+
+
 def write_dxf(design, path):
     """plans.dxf (R2018, metres): one block a floor, laid side by side from west
     to east, and the site as its own block. In a block x runs east and y north,
@@ -2199,6 +2408,7 @@ def write_dxf(design, path):
         block = doc.blocks.new(name)
         for x0, z0, x1, z1 in floor.wall_rects():
             loop(block, x0, z0, x1, z1, "A-WALL")
+        feature_dxf(block, floor, text)
         for o in floor.openings:
             along_x = o["axis"] == "x"
             a, b, f = o["a"], o["b"], o["fixed"]
@@ -2246,7 +2456,7 @@ def write_dxf(design, path):
             clear_w, clear_d = floor.clear[id(room)]
             high = max(0.14, min(0.3, w / 9, dd / 5))
             text(block, room_name(room), x + w / 2, z + dd / 2 - high * 0.9, high, "A-AREA-IDEN")
-            text(block, "%.1f م²" % (clear_w * clear_d), x + w / 2, z + dd / 2 + high * 0.7, high * 0.8, "A-AREA-IDEN")
+            text(block, "%.1f م²" % net_area(floor, room), x + w / 2, z + dd / 2 + high * 0.7, high * 0.8, "A-AREA-IDEN")
             text(block, "%s × %s" % (_m(clear_w), _m(clear_d)), x + w / 2, z + dd / 2 + high * 2.1, high * 0.75, "A-ANNO-DIMS")
         bounds = floor.bounds()
         outer = (bounds[0] - t / 2, bounds[1] - t / 2, bounds[2] + t / 2, bounds[3] + t / 2)   # as plan_sheet

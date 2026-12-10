@@ -24,6 +24,7 @@ import io
 import json
 import math
 import xml.etree.ElementTree as ET
+import acs_room_shape as RS
 from acs_plan_review import Revision, PlanError, _geometry, canonical, digest
 
 SCOPE = 'SPACE_BOUNDARIES_ONLY'
@@ -224,6 +225,10 @@ def project(revision: Revision, level_index: int) -> dict:
             'cad_polygon_xy_m': [[x, -z], [x + w, -z], [x + w, -(z + d)], [x, -(z + d)]],
             'label': _text(room.get('name') or room['id']),
             'space_rect_area_m2': w * d})
+        if RS.has_shape(room):
+            # Its outline with its bays and chamfers, as CAD (x, y, bulge): y = -z turns
+            # every arc the other way, so its bulge changes sign (acs_room_shape.outline_loop).
+            primitives[-1]['cad_path_xyb_m'] = [[px, -pz, -b] for px, pz, b in RS.outline_loop(room)]
     from acs_roof import roof_disclosure
     return {'scope': SCOPE, 'units': 'm', 'revision_id': revision.id,
             'model_hash': revision.model_hash, 'level_index': level_index,
@@ -275,6 +280,29 @@ def _mm(value: float) -> str:
     return '0' if out in ('-0', '') else out
 
 
+def _svg_d(loops, place, closed=True) -> str:
+    """Path data of paths [[x, z, bulge]] placed on paper by ``place``: an arc
+    as an SVG arc. Paper keeps the plan's turn (y grows as z), so the bulge's sign
+    gives the sweep."""
+    out = []
+    for loop in loops:
+        pts = [tuple(place(pt)) + ((pt[2] if len(pt) > 2 else 0.0),) for pt in loop]
+        parts = ['M%s %s' % (_mm(pts[0][0]), _mm(pts[0][1]))]
+        for i, (x1, y1, bulge) in enumerate(pts):
+            if not closed and i == len(pts) - 1:
+                break
+            x2, y2, _ = pts[(i + 1) % len(pts)]
+            if bulge:
+                half = 2.0 * math.atan(abs(bulge))
+                r = math.hypot(x2 - x1, y2 - y1) / (2.0 * math.sin(half))
+                parts.append('A%s %s 0 %d %d %s %s' % (_mm(r), _mm(r), 1 if abs(bulge) > 1 else 0, 1 if bulge > 0 else 0,
+                                                     _mm(x2), _mm(y2)))
+            elif i < len(pts) - 1:
+                parts.append('L%s %s' % (_mm(x2), _mm(y2)))
+        out.append(''.join(parts) + ('Z' if closed else ''))
+    return ''.join(out)
+
+
 class _SvgPen:
     """Batches line work per layer into one path per layer (compact, CAD-like SVG)."""
 
@@ -292,6 +320,9 @@ class _SvgPen:
         for loop in loops:
             pts = [self.place(pt) for pt in loop]
             self._d(layer).append('M' + 'L'.join('%s %s' % (_mm(x), _mm(y)) for x, y in pts) + 'Z')
+
+    def path(self, layer, loops, closed=True):
+        self._d(layer).append(_svg_d(loops, self.place, closed))
 
     def arc(self, layer, c, r, start, end, k):
         (cx, cy), (x1, y1), (x2, y2) = self.place(c), self.place(start), self.place(end)
@@ -410,8 +441,11 @@ def _svg_sheet(root, revision: Revision, p: dict, D, sheet: dict, paper, draft: 
         pen.line(op['layer'], op['a'], op['b'])
     pen.flush()
     for op in ops['fills']:
-        path = ''.join('M' + 'L'.join('%s %s' % tuple(_mm(v) for v in place_model(pt)) for pt in loop) + 'Z'
-                       for loop in op['loops'])
+        if op['op'] == 'path':          # a bay's or chamfer's walls: arcs as arcs
+            path = _svg_d(op['loops'], place_model)
+        else:
+            path = ''.join('M' + 'L'.join('%s %s' % tuple(_mm(v) for v in place_model(pt)) for pt in loop) + 'Z'
+                           for loop in op['loops'])
         ET.SubElement(root, 'path', {'class': op['layer'], 'd': path, 'fill-rule': 'evenodd'})
     for op in ops['lines']:
         if op['op'] == 'line':
@@ -420,6 +454,8 @@ def _svg_sheet(root, revision: Revision, p: dict, D, sheet: dict, paper, draft: 
             pen.loops(op['layer'], op['loops'])
         elif op['op'] == 'arc':
             pen.arc(op['layer'], op['c'], op['r'], op['from'], op['to'], k)
+        elif op['op'] == 'path':
+            pen.path(op['layer'], op['loops'], op.get('closed', True))
     pen.flush()
     dim_texts = []
     for op in ops['dims']:
@@ -438,7 +474,11 @@ def _svg_sheet(root, revision: Revision, p: dict, D, sheet: dict, paper, draft: 
         g = ET.SubElement(root, 'g', {'data-source-id': op['source_id'], 'data-room-number': op['number']})
         ET.SubElement(g, 'title').text = op['label']
         ET.SubElement(g, 'desc').text = _text(op['desc'])
-        ET.SubElement(g, 'rect', {'class': 'room-hit', 'x': _mm(rx), 'y': _mm(ry), 'width': _mm(w * k), 'height': _mm(d * k)})
+        if op.get('path'):              # a room with bays or chamfers: its outline
+            ET.SubElement(g, 'path', {'class': 'room-hit', 'd': _svg_d([op['path']], place_model)})
+        else:
+            ET.SubElement(g, 'rect', {'class': 'room-hit', 'x': _mm(rx), 'y': _mm(ry), 'width': _mm(w * k),
+                                      'height': _mm(d * k)})
         for text in op['texts']:
             _svg_text(g, text, place_model)
     sheet_ops = D.sheet_ops(draft, sheet, paper, model=revision.model, page_number=page[0], page_count=page[1],
@@ -592,6 +632,19 @@ def _dxf_entities(space, ops, to_cad, scale, prefix=''):
             hatch.set_solid_fill(color=256)
             for loop in op['loops']:
                 hatch.paths.add_polyline_path([to_cad(pt) for pt in loop], is_closed=True)
+        elif kind == 'path':
+            # A bay's or chamfer's walls: polylines with bulges (an arc stays an arc). CAD's
+            # y = -z turns every arc the other way, so each bulge changes sign.
+            loops = [[tuple(to_cad(pt)) + (-(pt[2] if len(pt) > 2 else 0.0),) for pt in loop] for loop in op['loops']]
+            if op.get('fill'):
+                hatch = space.add_hatch(dxfattribs=attribs)
+                hatch.set_solid_fill(color=256)
+                for loop in loops:
+                    hatch.paths.add_polyline_path(loop, is_closed=True)
+            else:
+                for loop in loops:
+                    made.append(space.add_lwpolyline(loop, format='xyb', close=op.get('closed', True),
+                                                     dxfattribs=attribs))
         elif kind == 'arc':
             c, a, b = to_cad(op['c']), to_cad(op['from']), to_cad(op['to'])
             start = math.degrees(math.atan2(a[1] - c[1], a[0] - c[0]))
@@ -642,8 +695,12 @@ def _dxf_sheet(space, revision: Revision, p: dict, D, sheet: dict, paper, draft:
 
     # Canonical space boundaries first, in projection order, with provenance XDATA.
     for item in p['primitives']:
-        entity = space.add_lwpolyline([(x + dx, y) for x, y in item['cad_polygon_xy_m']], close=True,
-                                      dxfattribs={'layer': prefix + 'A-AREA'})
+        if item.get('cad_path_xyb_m'):          # a room with bays or chamfers: its outline, arcs as bulges
+            entity = space.add_lwpolyline([(x + dx, y, b) for x, y, b in item['cad_path_xyb_m']], format='xyb',
+                                          close=True, dxfattribs={'layer': prefix + 'A-AREA'})
+        else:
+            entity = space.add_lwpolyline([(x + dx, y) for x, y in item['cad_polygon_xy_m']], close=True,
+                                          dxfattribs={'layer': prefix + 'A-AREA'})
         entity.set_xdata('ACS_PLAN', [(1000, item['source_id']), (1000, p['revision_id']),
                                      (1000, p['model_hash']), (1000, p['requirements_hash'])])
     site = p['site']

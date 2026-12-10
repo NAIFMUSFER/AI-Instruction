@@ -9,6 +9,7 @@ import {designerFileName,exportFileName,fileWord,projectName,savedFileName} from
 import {EXIT_WORDS,PLAN_MIN_VIEW_M,STAIR_ROW,STAIR_WALK_DRAWN,arabicDigits,clearLabelSpot,exitLabelAt,findingPlace,floorLabel,paintOrder,panView,planFitView,placedTitles,planRoomName,roleName,roofName,roomLabelLayout,stairLinks,stairText,stairWalkReason,stairsDrawn,storeyFacts,wholePlotView,zoomView} from '../core/plan-labels.mjs';
 import {requirementLabel,statedText} from '../core/brief-program.mjs';
 import {sizeLabel} from '../core/room-dimensions.mjs';
+import {svgPath} from '../core/room-shape.mjs';
 import {ambiguousTarget} from '../core/chat-target.mjs';
 import {journey} from '../core/journey.mjs';
 import {attachVoiceInput} from './voice-input.mjs';
@@ -1199,7 +1200,9 @@ function draw({keep=false}={}) {
     const g=svg('g',{class:'cw-room',role:'button',tabindex:0,'aria-label':label,'aria-pressed':false,'data-room':item.source_id},$('cwPlan'));
     const piece=deck.get(item.label);
     // A piece of the roof deck has no outline of its own: the deck's is drawn once below.
-    svg('rect',{x,y:z,width:w,height:d,...(piece?{stroke:'none','data-roof-piece':'true'}:{})},g);
+    // A room with bays or chamfers is drawn on its own outline (the sheets' A-AREA path, y up).
+    const outline=item.cad_path_xyb_m,shape=state?.room_sizes?.shape?.[item.source.template+'/'+item.source.room_id];
+    svg(outline?'path':'rect',{...(outline?{d:svgPath(outline.map(([a,b,c])=>[a,-b,-c]))}:{x,y:z,width:w,height:d}),...(piece?{stroke:'none','data-roof-piece':'true'}:{})},g);
     const clear=clearOf(item);
     let layout=piece&&piece.head!==item?null:roomLabelLayout(label,w,d,{min:extent*.009,max:extent*.026,size:clear?clear.slice(0,2):null}),cx=x+w/2,cy=z+d/2;
     // A name cut short («دورة…») while the plan can still zoom in is not shown: zoomed in, it fits whole (W-5).
@@ -1212,7 +1215,7 @@ function draw({keep=false}={}) {
     }
     g.addEventListener('click',()=>selectRoom(item));g.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();selectRoom(item);}});
     if(piece&&piece.head!==item)continue;          // the roof deck is listed once
-    const b=el('button',piece?label+' · '+areaText(piece.area)+' م²':label+' · '+(clear?sizeLabel(clear[0],clear[1])+' م · '+areaText(clear[2])+' م² صافية':areaText(item.space_rect_area_m2)+' م²'),$('cwSpaces'));b.type='button';b.addEventListener('click',()=>selectRoom(item));
+    const b=el('button',piece?label+' · '+areaText(piece.area)+' م²':label+' · '+(clear?sizeLabel(clear[0],clear[1])+' م · '+areaText(shape?shape.total:clear[2])+' م² صافية':areaText(item.space_rect_area_m2)+' م²'),$('cwSpaces'));b.type='button';b.addEventListener('click',()=>selectRoom(item));
   }
   // Launch test 2026-12-06 (L3-16): the villa's roof showed the first floor's rooms,
   // unnamed, because the deck is drawn in pieces over them (acs_roof). The deck is one
