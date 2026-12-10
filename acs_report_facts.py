@@ -1016,15 +1016,15 @@ def checks_markdown(summary):
     unverified = "، ولا يعتمد ACS ما يذكره التقرير عنها."
     checks = summary.get("checks") if isinstance(summary.get("checks"), list) else None
     if not summary.get("present"):
-        return "\n".join(["## الفحوص", "", "لم يسلّم المصمم ملف نتائج الفحوص (checks.json)، فلا يُعرف "
+        return "\n".join(["## الفحوص", "", "لم يسلّم المصمم ملف الفحوص (checks.json)، فلا يُعرف "
                           "أي الفحوص أجرى المصمم ولا نتائجها" + unverified, ""])
     if summary.get("unread") or checks is None:
-        return "\n".join(["## الفحوص", "", "تعذّر على ACS قراءة ملف نتائج الفحوص (checks.json)، فلا يُعرف "
+        return "\n".join(["## الفحوص", "", "تعذّر على ACS قراءة ملف الفحوص (checks.json)، فلا يُعرف "
                           "منه أي الفحوص أجرى المصمم ولا نتائجها" + unverified, ""])
     if not checks:
-        return "\n".join(["## الفحوص", "", "ملف نتائج الفحوص (checks.json) لا يذكر أي فحص" + unverified, ""])
+        return "\n".join(["## الفحوص", "", "ملف الفحوص (checks.json) لا يذكر أي فحص" + unverified, ""])
     lines = ["## الفحوص", "",
-             "كتب ACS هذا القسم من ملف نتائج الفحوص الذي سلّمه المصمم (checks.json)، لا من كلام التقرير. "
+             "كتب ACS هذا القسم من ملف الفحوص (checks.json) الذي سلّمه المصمم، لا من كلام التقرير. "
              "هذه الفحوص لا تشمل الإنشاء ولا الأعمال الكهربائية والميكانيكية ولا موافقة البلدية، "
              "ولا تعني مطابقة كود البناء.", ""]
     opened, other = [], 0
@@ -1048,7 +1048,7 @@ def checks_markdown(summary):
                   for kind, words, name in opened]
         if other:
             lines.append("- ملاحظات أخرى (%d) لم تُعرض هنا لأنها مكتوبة بغير العربية أو تزيد على هذه القائمة، "
-                         "وهي في ملف نتائج الفحوص." % other)
+                         "وهي في ملف الفحوص." % other)
     return "\n".join(lines + [""])
 
 

@@ -667,7 +667,10 @@ chk('وسطر الحالة يقول ما بُني بكلمات المبنى، ل
     WIRING_SRC.includes("'جاهز: ')+builtWhat") && !/arCount\(n,'عنصر'/.test(WIRING_SRC)
     && !WIRING_SRC.includes("'منطقة/غرفة'"));
 {
-  const def = WIRING_SRC.match(/const arCount=\(k,\[one,two,few,many,manyAcc=many\]\)=>\{[\s\S]*?\};/);
+  // Audit AR-06 moved arCount to the module's top as a function, so every count in the
+  // file uses it; either form is read.
+  const def = WIRING_SRC.match(/function arCount\(k,\[one,two,few,many,manyAcc=many\]\)\{[\s\S]*?\}\n/)
+    || WIRING_SRC.match(/const arCount=\(k,\[one,two,few,many,manyAcc=many\]\)=>\{[\s\S]*?\};/);
   const arCount = def ? new Function(def[0] + ';return arCount;')() : null;
   const LV = ['دور واحد','دوران','أدوار','دور','دورًا'], UN = ['شقة واحدة','شقتان','شقق','شقة'];
   const got = arCount ? [1,2,3,4,10,11,12,100].map(k => arCount(k, LV) + '/' + arCount(k, UN)) : [];
