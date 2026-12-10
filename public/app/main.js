@@ -11,6 +11,7 @@ import './core/journey.mjs';
 import './core/plan-review-packet.mjs';
 import './core/plan-labels.mjs';
 /* Room sizes are clear between the wall faces unless said centreline (owner 2026-12-01). */
+import './core/room-shape.mjs';
 import './core/room-dimensions.mjs';
 /* Which room a written edit means, asked on the page before the paid request (launch round 4). */
 import './core/chat-target.mjs';

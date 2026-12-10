@@ -35,7 +35,9 @@ the grader saw the last one. This module keeps the two in step:
                              open (audit ENG-08).
 
 ACS runs mismatches() itself when it imports a design and says what it found at
-the top of the report and in the workspace. Standard library only.
+the top of the report and in the workspace. Standard library only; a room with
+bays or chamfers is measured by acs_room_shape, imported then (beside this file
+in the designer's sandbox), so on any other plan this module runs alone.
 """
 from __future__ import annotations
 
@@ -143,8 +145,17 @@ def _line(edge, rect):
             "W": ("z", x, z, z + d), "E": ("z", x + w, z, z + d)}[edge]
 
 
+def _has_features(room):
+    """acs_room_shape.has_shape: bays or chamfers stated (anything but absent, null or [])."""
+    return any(room.get(key) is not None and room.get(key) != [] for key in ("bays", "chamfers"))
+
+
 def clear_sizes(building, rooms):
-    """{id(room): (clear w, clear d)} for the rooms of one floor."""
+    """{id(room): (clear w, clear d)} for the rooms of one floor.
+
+    Nominal: each declared wall covers its whole edge, so a bay's mouth or a
+    chamfer's legs do not change the clear size (acs_room_dimensions.floor_walls
+    counts them as walled for the same reason)."""
     wall_t = _number(building.get("wall_t"))
     t = float(wall_t) if wall_t and wall_t > 0 else 0.15
     meta = building.get("meta") if isinstance(building.get("meta"), dict) else {}
@@ -213,7 +224,10 @@ def facts(building):
     """{"levels": [{"name", "template", "rooms": [{"name", "role", "w", "d", "area",
     "axis_w", "axis_d", "axis_area"}]}], "stairs", "lifts", "corridor_widths",
     "dimensions", "aisles"} from building.json. w × d and area are clear, between
-    the wall faces; axis_* the room's rectangle on the wall centrelines."""
+    the wall faces; axis_* the room's rectangle on the wall centrelines. A room
+    with bays or chamfers (acs_room_shape) also has "shape" (its features in
+    words, clear sizes), "area_words" and "area_total": the clear rectangle, what
+    the bays add and the chamfers take away."""
     if not isinstance(building, dict):
         building = {}
     out_levels, corridors, dimensions, aisles = [], set(), set(), set()
@@ -229,6 +243,12 @@ def facts(building):
                            "w": round(w, 3) if size else None, "d": round(d, 3) if size else None,
                            "area": round(w * d, 2) if size else None,
                            "axis_w": aw, "axis_d": ad, "axis_area": round(aw * ad, 2) if size else None})
+            if size and _has_features(room):
+                import acs_room_shape as RS     # only for a room with bays or chamfers
+                parts = RS.area_parts(room, RS.wall_t_of(building, room), w * d)
+                if parts is not None:
+                    listed[-1].update({"shape": RS.shape_words(room, RS.wall_t_of(building, room)),
+                                       "area_words": RS.area_words(parts), "area_total": round(parts["total"], 2)})
             if size:
                 dimensions.update((round(w, 2), round(d, 2), round(aw, 2), round(ad, 2)))
                 if _role(room) in CORRIDOR_ROLES:
@@ -479,6 +499,11 @@ def facts_markdown(building):
             name = room["name"].replace("|", "/")
             if room["area"] is None:
                 lines.append("| %s | - | - |" % name)
+                continue
+            if "area_total" in room:         # bays and chamfers, told beside the rectangle
+                total += room["area_total"]
+                lines.append("| %s | %s × %s؛ %s | %s |" % (name, _m(room["w"]), _m(room["d"]),
+                                                          room["shape"].replace("|", "/"), room["area_words"]))
                 continue
             total += room["area"]
             lines.append("| %s | %s × %s | %s |" % (name, _m(room["w"]), _m(room["d"]), _m(room["area"])))
@@ -779,7 +804,8 @@ def mismatches(report, building):
             continue
         area = values["area"]
         if area and not any(abs(area - a) <= max(AREA_TOLERANCE[0], AREA_TOLERANCE[1] * a)
-                            for r in same for a in (r["area"], r["axis_area"])):
+                            for r in same for a in (r["area"], r["axis_area"]) + (
+                                (r["area_total"],) if "area_total" in r else ())):
             near = min(same, key=lambda r: abs(area - r["area"]))
             add({"kind": "room_area", "stated": _m(area), "actual": _m(near["area"]), "room": called(near)})
 
