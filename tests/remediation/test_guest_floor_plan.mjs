@@ -8,6 +8,8 @@ import {apartmentFromBrief,apartmentFromRevision,apartmentSample} from '../../pu
 import {resolveStairGeometry,stairConnections} from '../../public/app/core/stairs.mjs';
 import {renderGuestFloorSVG} from '../../public/app/ui/guest-floor-plan.mjs';
 import {withDefaultRoof} from '../../public/app/core/roof.mjs';
+import {areaParts} from '../../public/app/core/room-shape.mjs';
+import {clearRoomSize,thicknesses} from '../../public/app/core/room-dimensions.mjs';
 
 const level={index:2,template:'same',name:'الدور الثاني'};
 const model={levels:[level],meta:{north:'-Z',acs_apartment:{street_edge:'N'}}, floors:{same:{rooms:[
@@ -220,3 +222,50 @@ try {
   assert.ok(!renderGuestFloorSVG(api.visFloorPlan(api.compileArchitecture(withDefaultRoof(initial)[0],'bld_0',null,0),4,'TECHNICAL','bld_0'),withDefaultRoof(initial)[0]).includes('data-courtyard-id='),'no opening on a roof without a courtyard');
 } finally { rmSync(work,{recursive:true,force:true}); }
 console.log('PASS apartment JSON and every-floor courtyard plans preserve source, authored IDs, measured clear openings and actual orientation');
+
+// Bays and chamfers (core/room-shape.mjs, PR2): the visitor's plan draws a room's own
+// outline, cuts its wall across the bay's mouth where nothing lies beyond, draws the
+// bay's wall on its centreline with an arc as an arc, shows the bay's window, measures
+// the plan to the bay's outer face and gives the room's area with the bay in it.
+{
+  const kitchen={id:'k',name:'مطبخ',role:'kitchen',rect:[0,0,5,4],windows:[],doors:[],
+    bays:[{id:'kb',edge:'N',kind:'semicircle',offset:2.5,width:2.4,depth:0.8,
+      windows:[{id:'kbw',facet:0,offset:1.529,width:1.0,height:1.4,sill:0.9}]}]};
+  const hall={id:'h',name:'صالة',role:'living',rect:[5,0,4,4],windows:[],doors:[]};
+  const shaped={wall_t:0.2,levels:[{index:0,template:'g',name:'الأرضي'}],
+    meta:{acs_apartment:{wall_reference:'room_wall_centrelines'}},floors:{g:{rooms:[kitchen,hall]}}};
+  const wall=(id,x1,z1,x2,z2)=>({id,x1,z1,x2,z2,thickness_m:0.2});
+  const plan={level_index:0,openings:[],spaces:[
+    {id:'k@0',space_id:'k',name:'k',x:0,z:0,w:5,d:4,area_m2:20,boundary_basis:'rectangle_edges'},
+    {id:'h@0',space_id:'h',name:'h',x:5,z:0,w:4,d:4,area_m2:16,boundary_basis:'rectangle_edges'}],
+    walls:[wall('kn',0,0,5,0),wall('ks',0,4,5,4),wall('kw',0,0,0,4),wall('mid',5,0,5,4),
+      wall('hn',5,0,9,0),wall('hs',5,4,9,4),wall('he',9,0,9,4)]};
+  const before=JSON.stringify([plan,shaped]);
+  const drawn=renderGuestFloorSVG(plan,shaped);
+  assert.equal(JSON.stringify([plan,shaped]),before,'drawing a bay changes neither the packet nor the model');
+  const room=drawn.match(/<g data-room-key="k@0"[^]*?<\/g>/)[0];
+  assert.match(room,/<path d="M[^"]*A[^"]*Z"/,'the room is filled to its outline, the bay\'s arc included');
+  assert.ok(!/<rect /.test(room),'not to its rectangle');
+  assert.ok(/<g data-room-key="h@0"[^>]*><title>[^<]*<\/title><rect /.test(drawn),'a rectangle keeps its rect');
+  const walls=[...drawn.matchAll(/<path d="([^"]*)"[^>]*data-feature-wall="k@0"/g)].map(m=>m[1]);
+  assert.equal(walls.length,1,'the bay\'s wall');
+  const scale=Number(drawn.match(/<g data-room-key="h@0"[^>]*><title>[^<]*<\/title><rect [^>]*width="([\d.]+)"/)[1])/4;
+  const outline=Number(room.match(/A([\d.]+) /)[1]), radius=Number(walls[0].match(/A([\d.]+) /)[1]);
+  assert.ok(Math.abs(outline/scale-1.3)<1e-3,'the outline\'s arc: 1.3 m, on the centreline');
+  assert.ok(Math.abs(radius-outline)<1e-3,'the bay\'s wall is drawn on that centreline');
+  assert.equal((drawn.match(/data-wall-id="kn"/g)||[]).length,2,'the north wall is cut across the bay\'s mouth');
+  assert.equal((drawn.match(/data-wall-id="hn"/g)||[]).length,1,'a wall without a bay is whole');
+  assert.ok(drawn.includes('data-opening-id="k@0:kb:windows:0" data-opening-type="WINDOW"'),'the bay\'s window');
+  assert.ok(drawn.includes('data-width-m="9.2" data-depth-m="5"'),'measured to the bay\'s outer face: 4 + 0.8 + two half walls');
+  const clear=clearRoomSize(kitchen,shaped.floors.g.rooms,shaped);
+  const area=areaParts(kitchen,thicknesses(shaped,kitchen).exterior,clear[0]*clear[1]).total;
+  assert.ok(area>clear[0]*clear[1]+1);
+  assert.ok(drawn.includes(`${clear[0].toFixed(1)} × ${clear[1].toFixed(1)} م  ·  ${area.toFixed(2)} م²`),'the schedule gives the area with the bay');
+  const flat=structuredClone(shaped);
+  delete flat.floors.g.rooms[0].bays;
+  const plain=renderGuestFloorSVG(plan,flat);
+  assert.ok(!plain.includes('data-feature-wall') && !plain.includes(':kb:'),'without the bay, none of it');
+  assert.equal((plain.match(/data-wall-id="kn"/g)||[]).length,1);
+  assert.ok(plain.includes('data-width-m="9.2" data-depth-m="4.2"'));
+}
+console.log('PASS a bay on the visitor plan: outline, cut wall, arc on its centreline, window, overall size and area');

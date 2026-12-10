@@ -1078,6 +1078,27 @@ def checks_markdown(summary):
     return "\n".join(lines + [""])
 
 
+def type_scope_markdown(scope):
+    """«ما لم نفحصه لهذا النوع» as a report section (plan B1): the review's
+    "type_scope" (acs_plan_review, from acs_type_scopes.json) with its one line
+    naming the building type, then every row the review did not check, in the
+    words the review page shows. "" when there is no such row."""
+    if not isinstance(scope, dict):
+        return ""
+    rows = [r for r in scope.get("rows") or [] if isinstance(r, dict) and r.get("status") == "NOT_CHECKED"
+            and isinstance(r.get("label_ar"), str) and r["label_ar"].strip()]
+    title = scope.get("title_ar")
+    if not rows or not isinstance(title, str) or not title.strip():
+        return ""
+    lines = ["## " + title.strip(), ""]
+    if isinstance(scope.get("line_ar"), str) and scope["line_ar"].strip():
+        lines += [scope["line_ar"].strip(), ""]
+    for r in rows:
+        status = r.get("status_ar") if isinstance(r.get("status_ar"), str) else ""
+        lines.append("- " + r["label_ar"].strip() + (" — " + status if status else ""))
+    return "\n".join(lines + [""])
+
+
 if __name__ == "__main__":
     args = sys.argv[1:]
     if args[:1] == ["--markdown"]:

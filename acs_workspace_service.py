@@ -269,6 +269,7 @@ def plan_openings(model):
     emergency exit carries ``exit`` and the side it opens to (C-3), so the page
     labels it «مخرج طوارئ» as the sheets do."""
     from acs_plan_drafting import _adjacent, is_emergency_exit
+    import acs_room_shape as RS
     def finite(v):
         return type(v) in (int, float) and math.isfinite(v)
     openings = []
@@ -297,6 +298,15 @@ def plan_openings(model):
                         if len(sides) == 1:
                             row.update({"exit": True, "outward": -next(iter(sides))})
                     openings.append(row)
+            # A bay's or a chamfer's door or window: a line across its facet at its centre
+            # (acs_room_shape.feature_openings), a chord where the facet is an arc.
+            for f in RS.feature_openings(room) if RS.has_shape(room) else ():
+                width = f.get("width")
+                if finite(width) and width > 0:
+                    (px, pz), (nx, nz) = f["point"], f["normal"]
+                    tx, tz = -nz * width / 2, nx * width / 2
+                    openings.append({"level_index": level["index"], "template": level["template"], "room_id": room["id"],
+                                     "kind": f["kind"], "line": [px - tx, pz - tz, px + tx, pz + tz]})
             for dock in room.get("docks") or []:
                 if not isinstance(dock, dict) or dock.get("edge") not in {"N", "S", "E", "W"}:
                     continue
@@ -419,7 +429,9 @@ def view(store, project_id, actor_id, revision_id=None):
                    "openings":openings,
                    "planning_assumptions":assumptions,
                    "requirements": rows,
-                   "review_findings": findings})
+                   "review_findings": findings,
+                   # What the review did not check for this building type (B1).
+                   "type_scope": report.get("type_scope")})
     plot = meta.get("acs_plot_rules") if isinstance(meta, dict) else None
     if plot is not None:
         from acs_plot_rules import summary

@@ -155,20 +155,34 @@ const stairOf=model=>JSON.stringify(Object.values(model.floors).flatMap(f=>f.roo
   const plain=read(reviewer),asked=read(reviewer+' مطبخ ٥٫٧٥ × ٥٫٥٠ م صافيًا.');
   const drawn=kitchenOf(asked.model);
   assert.deepEqual(drawn,kitchenOf(plain.model),'the free draft still draws its own kitchen');
+  // The drawing keeps the whole sentence; «فهمنا» shows one line and a table (UI review 2026-12-10).
+  const sizesText=r=>r.model.meta.acs_apartment.understanding.not_drawn.find(item=>item.key==='room_sizes')?.text;
   assert.deepEqual(plain.card.notDrawn,[],'no size asked, nothing listed');
-  assert.deepEqual(asked.card.notDrawn,['مقاسات الغرف: طلبت المطبخ 5.75 × 5.50 م صافيًا ويُرسم '+fmt(drawn.clear[0])+' × '+fmt(drawn.clear[1])+
-    ' م صافيًا. تثبّت المسودة المجانية مقاسات الغرف في كل شقة؛ لتغييرها صمّم مع المصمم بالذكاء الاصطناعي'],JSON.stringify(asked.card.notDrawn));
-  assert.ok(asked.card.notDrawn[0].includes('5.61 × 4.78 م صافيًا'),'the size drawn is the clear one');
+  assert.deepEqual(plain.card.sizes,[],'no size asked, no table');
+  assert.equal(sizesText(asked),'مقاسات الغرف: طلبت المطبخ 5.75 × 5.50 م صافيًا ويُرسم '+fmt(drawn.clear[0])+' × '+fmt(drawn.clear[1])+
+    ' م صافيًا. تثبّت المسودة المجانية مقاسات الغرف في كل شقة؛ لتغييرها صمّم مع المصمم بالذكاء الاصطناعي');
+  assert.deepEqual(asked.card.notDrawn,[local.SIZES_LINE],JSON.stringify(asked.card.notDrawn));
+  assert.deepEqual(asked.card.sizes,[{label:'المطبخ',asked:'5.75 × 5.50 م صافيًا',drawn:[fmt(drawn.clear[0])+' × '+fmt(drawn.clear[1])+' م صافيًا']}]);
+  assert.deepEqual(asked.card.sizes[0].drawn,['5.61 × 4.78 م صافيًا'],'the size drawn is the clear one');
   assert.ok(asked.model.meta.acs_apartment.assumptions.some(line=>line.includes('طلبت المطبخ 5.75 × 5.50 م صافيًا')),'kept with the drawing');
+  // A draft saved before the table keeps its sentence on «فهمنا».
+  const older=structuredClone(asked.model);
+  for(const item of older.meta.acs_apartment.understanding.not_drawn) delete item.sizes;
+  assert.deepEqual(local.apartmentConfirmation(older).notDrawn,[sizesText(asked)]);
+  assert.deepEqual(local.apartmentConfirmation(older).sizes,[]);
   // On the centrelines when the visitor says so, and every room asked for, the longer side first as written.
   const axis=read(reviewer+' مطبخ 5.75 × 5.50 م محوري.');
-  assert.match(axis.card.notDrawn[0],new RegExp('^مقاسات الغرف: طلبت المطبخ محوري 5.75 × 5.50 م ويُرسم محوري '+fmt(drawn.rect[2])+' × '+fmt(drawn.rect[3])+' م\\.'));
+  assert.match(sizesText(axis),new RegExp('^مقاسات الغرف: طلبت المطبخ محوري 5.75 × 5.50 م ويُرسم محوري '+fmt(drawn.rect[2])+' × '+fmt(drawn.rect[3])+' م\\.'));
+  assert.deepEqual(axis.card.sizes,[{label:'المطبخ',asked:'محوري 5.75 × 5.50 م',drawn:['محوري '+fmt(drawn.rect[2])+' × '+fmt(drawn.rect[3])+' م']}]);
   const two=read(reviewer+' المطبخ 2.75 × 3.50 م وغرفة النوم الرئيسية 5 × 4.5 م.');
-  assert.match(two.card.notDrawn[0],/^مقاسات الغرف: طلبت المطبخ 2\.75 × 3\.50 م صافيًا ويُرسم 4\.78 × 5\.61 م صافيًا، وطلبت غرفة النوم الرئيسية 5\.00 × 4\.50 م صافيًا وتُرسم [\d.]+ × [\d.]+ م صافيًا\./);
+  assert.match(sizesText(two),/^مقاسات الغرف: طلبت المطبخ 2\.75 × 3\.50 م صافيًا ويُرسم 4\.78 × 5\.61 م صافيًا، وطلبت غرفة النوم الرئيسية 5\.00 × 4\.50 م صافيًا وتُرسم [\d.]+ × [\d.]+ م صافيًا\./);
+  assert.deepEqual(two.card.sizes.map(size=>[size.label,size.asked]),[['المطبخ','2.75 × 3.50 م صافيًا'],['غرفة النوم الرئيسية','5.00 × 4.50 م صافيًا']]);
+  assert.deepEqual(two.card.sizes[0].drawn,['4.78 × 5.61 م صافيًا']);
   // A living room or bedrooms sized in the brief are rooms, not the building («أبعاد متعارضة للمبنى» before).
   const living=read(BASE+'الصالة 5 × 5 م، ثلاث غرف نوم 4 × 4 م');
   assert.deepEqual(living.model.site,{w:20,d:25});
-  assert.match(living.card.notDrawn[0],/^مقاسات الغرف: طلبت الصالة 5\.00 × 5\.00 م صافيًا وتُرسم [\d.]+ × [\d.]+ م صافيًا و[\d.]+ × [\d.]+ م صافيًا، وطلبت غرف النوم 4\.00 × 4\.00 م صافيًا وتُرسم /);
+  assert.match(sizesText(living),/^مقاسات الغرف: طلبت الصالة 5\.00 × 5\.00 م صافيًا وتُرسم [\d.]+ × [\d.]+ م صافيًا و[\d.]+ × [\d.]+ م صافيًا، وطلبت غرف النوم 4\.00 × 4\.00 م صافيًا وتُرسم /);
+  assert.equal(living.card.sizes[0].label,'الصالة');assert.equal(living.card.sizes[0].drawn.length,2,'one line per size drawn');
   // The building's, the land's and the courtyard's sizes are never read as a room's.
   for(const text of ['عمارة سكنية فيها صالة ومطبخ والمبنى ٢٠ × ٢٥ م، 3 أدوار',BASE+'على قطعة أرض 28 × 34 م، بدرج مركزي',BASE+'بفناء مركزي 4 × 5 م'])
     assert.ok(!read(text).card.notDrawn.some(n=>n.startsWith('مقاسات الغرف')),text);
