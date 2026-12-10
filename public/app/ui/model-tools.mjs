@@ -5,6 +5,8 @@
 //
 // The tools, in a row of tabs with one section open (a phone shows them under the model):
 //   الطبقات  the model's parts by kind, with their counts, each shown or hidden;
+//   الألوان  a colour for the walls, the floors, the roof and ceilings or the doors, as the
+//            visitor's studio offered («الألوان والتشطيبات»), shown only, never saved;
 //   المقطع   a cut along the width, the height or the depth, in metres;
 //   القياس   the distance between two tapped points, or the area inside tapped points;
 //   الشمس    the sun for a day and an hour at a city, on the plan's north; the place and the
@@ -70,6 +72,9 @@ export function planArea(points){
   let sum=0;for(let i=0;i<points.length;i++){const a=points[i],b=points[(i+1)%points.length];sum+=a.x*b.z-b.x*a.z;}
   return Math.abs(sum)/2;
 }
+// The visitor's ten colours (workspace-ui-wiring.js COLOR_SWATCH, shown by app.css .acs-sw-01…10).
+const SWATCHES=[['أخضر',0x22c55e],['أزرق',0x2563eb],['رمادي',0x8b8f96],['بيج',0xe3d5b8],['أبيض',0xf5f5f2],
+  ['أصفر',0xfacc15],['أحمر',0xe11d48],['بني',0x6b4423],['بنفسجي',0x8b5cf6],['كحلي',0x1e293b]];
 const NOTE_HEAD='نفّذ ملاحظات المهندس التالية على التصميم، مع الحفاظ على المتطلبات المؤكدة والأقفال وعدم حذف الغرف:\n';
 const kept=new Map();   // the notes of a version while this page is open (a.key)
 let serial=0;
@@ -126,6 +131,45 @@ export function attachModelTools(a){
   }
   button('أظهر كل الطبقات',make('div',null,layers,'mt-row'),()=>{for(const key of [...hidden])setLayer(key,true);});
   make('p','الرقم بجانب كل طبقة عدد أجزائها في المجسّم. الإخفاء للعرض فقط.',layers,'mt-muted');
+
+  // الألوان: the colour of a kind of surface, on copies of its parts' materials (a colour
+  // multiplies a finish's picture); «الألوان الأصلية» puts the model's own back. The copies keep
+  // the materials' shared clipping planes, so a section still cuts them.
+  const colours=section('colours','الألوان'),SURFACES=[['WALL','الجدران'],['FLOOR','الأرضيات'],['ROOF','السطح والأسقف'],['DOOR','الأبواب']].filter(([key])=>counts.has(key));
+  const own=new Map(),painted=new Map();   // mesh → [its material, the copy shown]; kind → colour name
+  const tinted=(material,hex)=>{const copy=material.clone();copy.clippingPlanes=material.clippingPlanes;copy.color?.setHex(hex);return copy;};
+  function paint(key,hex){
+    for(const mesh of a.parts){
+      if(layerKey(a.kindOf(mesh))!==key)continue;
+      const was=own.get(mesh);
+      if(was&&mesh.material!==was[1]){own.delete(mesh);continue;}   // the viewer gave it another material meanwhile
+      if(hex===null){if(was){mesh.material=was[0];[].concat(was[1]).forEach(m=>m.dispose());own.delete(mesh);}continue;}
+      if(was){[].concat(was[1]).forEach(m=>m.color?.setHex(hex));continue;}
+      const copy=Array.isArray(mesh.material)?mesh.material.map(m=>tinted(m,hex)):tinted(mesh.material,hex);
+      own.set(mesh,[mesh.material,copy]);mesh.material=copy;
+    }
+  }
+  let surface=SURFACES[0]?.[0]||null,swatches=[],colourOut=null;
+  if(!surface)make('p','لا توجد في هذا المجسّم جدران أو أرضيات معروفة النوع لتلوينها.',colours,'mt-muted');
+  else{
+    const field=make('label','السطح',colours,'mt-field'),pick=make('select',null,field);
+    for(const [key,label] of SURFACES){const option=make('option',label,pick);option.value=key;}
+    pick.addEventListener('change',()=>{surface=pick.value;markColours();});
+    const row=make('div',null,colours,'mt-swatches');row.setAttribute('role','group');row.setAttribute('aria-label','الألوان المتاحة');
+    swatches=SWATCHES.map(([name,hex],i)=>{
+      const b=button('',row,()=>{paint(surface,hex);painted.set(surface,name);markColours();changed();},false);
+      b.setAttribute('aria-label',name);b.title=name;b.dataset.colour=name;make('i',null,b,'acs-sw-'+String(i+1).padStart(2,'0')).setAttribute('aria-hidden','true');
+      return b;
+    });
+    colourOut=make('p','',colours,'mt-out');colourOut.setAttribute('aria-live','polite');
+    button('الألوان الأصلية',make('div',null,colours,'mt-row'),()=>{for(const [key] of SURFACES)paint(key,null);painted.clear();markColours();changed();});
+    make('p','الألوان للعرض فقط ولا تدخل في ملفات التصميم. لتغيير لون في التصميم اكتبه في «ملاحظات».',colours,'mt-muted');
+    markColours();
+  }
+  function markColours(){
+    for(const b of swatches)b.setAttribute('aria-pressed',String(painted.get(surface)===b.dataset.colour));
+    if(colourOut)colourOut.textContent=painted.size?SURFACES.filter(([key])=>painted.has(key)).map(([key,label])=>label+': '+painted.get(key)).join(' · '):'ألوان المجسّم الأصلية.';
+  }
 
   // المقطع: one cut a direction, in metres from the building's edge. The planes join the
   // materials' own clipping planes the first time a cut is asked for.
@@ -284,6 +328,10 @@ export function attachModelTools(a){
   const inspect=()=>({tab:open,size:size.toArray(),
     layers:order.map(key=>({key,label:LAYER_LABELS[key],count:counts.get(key),shown:!hidden.has(key),
       drawn:a.parts.filter(mesh=>layerKey(a.kindOf(mesh))===key&&mesh.layers.test(a.camera.layers)&&seen(mesh)).length})),
+    colours:{surfaces:SURFACES.map(([key])=>key),surface,painted:Object.fromEntries(painted),
+      tinted:SURFACES.map(([key])=>[key,a.parts.filter(mesh=>layerKey(a.kindOf(mesh))===key&&own.get(mesh)?.[1]===mesh.material).length]),
+      sample:Object.fromEntries(SURFACES.map(([key])=>{const mesh=a.parts.find(m=>layerKey(a.kindOf(m))===key);const m=[].concat(mesh?.material)[0];return [key,m?.color?m.color.getHex():null];})),
+      sharedPlanes:[...own.values()].every(([,copy])=>[].concat(copy).every(m=>m.clippingPlanes===a.clipPlanes))},
     section:{joined,planes:a.clipPlanes.length,cuts:planes.map(plane=>plane.constant<far?plane.constant:null)},
     measure:{mode,points:points.map(point=>point.toArray()),distance,area},
     sun:{study:Boolean(study),day,hour,city:CITIES[city][0],latitude:CITIES[city][1],assumedPlace:!chosen&&found<0,direction:study?study.toArray():null,light:lightWay(),
@@ -297,6 +345,7 @@ export function attachModelTools(a){
     // The presentation sun took over («الشمس» in «خيارات العرض»): the study is off.
     endStudy(){if(study){study=null;sunText();}},
     dispose(){
+      for(const [key] of SURFACES)paint(key,null);
       for(const child of [...marks.children])if(child.isLine)child.geometry.dispose();
       a.scene.remove(marks);dot.dispose();ink.dispose();lineInk.dispose();panel.remove();
       if(describedBy)a.canvas.setAttribute('aria-describedby',describedBy);else a.canvas.removeAttribute('aria-describedby');

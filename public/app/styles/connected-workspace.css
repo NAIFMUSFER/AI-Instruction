@@ -501,6 +501,10 @@ body.acs-connected > :not(#designWorkspace):not(#login):not(script):not(link):no
 #designWorkspace .mt-row button{min-height:44px;padding:6px 12px;font-size:14px}
 #designWorkspace .mt-row button[aria-pressed=true]{background:var(--cw-accent-soft);border-color:var(--cw-accent)}
 #designWorkspace .mt-out{margin:0;font-weight:600}
+#designWorkspace .mt-swatches{display:flex;flex-wrap:wrap;gap:8px}
+#designWorkspace .mt-swatches button{width:48px;min-width:48px;min-height:48px;padding:5px;border-radius:50%}
+#designWorkspace .mt-swatches button[aria-pressed=true]{border:3px solid var(--cw-accent);padding:3px}
+#designWorkspace .mt-swatches i{display:block;width:100%;height:100%;min-height:34px;border-radius:50%;border:1px solid var(--cw-line)}
 #designWorkspace .mt-section textarea{width:100%;min-height:76px}
 #designWorkspace .mt-section h4{margin:4px 0 0;font-size:14.5px}
 #designWorkspace .mt-list{margin:0;padding-inline-start:20px}

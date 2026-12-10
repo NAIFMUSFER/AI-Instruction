@@ -28,7 +28,7 @@ const delay=ms=>new Promise(r=>setTimeout(r,ms));
 const VILLA_BRIEF='فيلا سكنية من دورين وملحق علوي على أرض ٢٠×٣٠ م، مجلس رجال قرب المدخل، أربع غرف نوم ومصعد.';
 const PHONE={width:393,height:852},SHORT_PHONE={width:390,height:664},DESKTOP={width:1440,height:900};
 const NOTE_HEAD='نفّذ ملاحظات المهندس التالية على التصميم، مع الحفاظ على المتطلبات المؤكدة والأقفال وعدم حذف الغرف:\n';
-const TABS=['الطبقات','المقطع','القياس','الشمس','ملاحظات','وصف','تنزيل'];
+const TABS=['الطبقات','الألوان','المقطع','القياس','الشمس','ملاحظات','وصف','تنزيل'];
 // What step ٤ may ask the server while the tools are used: reads only.
 const READS=new Set(['state','artifact','designer_files','designer_file','review_packet','jobs','projects']);
 
@@ -214,6 +214,31 @@ async function modelWithTools(page,press,{kind,phone,width,backend,workspaceActi
  assert.ok(!whole.equals(await picture(page)),'hiding '+first.label+' changes the picture');
  await page.locator('#cwViewer .mt-check input[data-layer="'+first.key+'"]').setChecked(true);
  assert.equal((await tools(page)).layers.find(l=>l.key===first.key).drawn,first.drawn,first.label+' is drawn again');
+ // 4b. الألوان: a colour for a kind of surface is drawn on its parts, said in words, and
+ // «الألوان الأصلية» puts the model's own back; a section still cuts the coloured parts.
+ await tab('الألوان');
+ const tint=(await tools(page)).colours;
+ if(kind==='quick')assert.deepEqual(tint.surfaces.slice(0,2),['WALL','FLOOR'],'walls and floors can take a colour: '+JSON.stringify(tint));
+ if(!tint.surfaces.length)assert.match(await page.locator('#cwViewer [data-tool="colours"]').innerText(),/لا توجد في هذا المجسّم جدران أو أرضيات/);
+ else{
+  assert.equal(await page.locator('#cwViewer [data-tool="colours"] .mt-out').textContent(),'ألوان المجسّم الأصلية.');
+  const before=await picture(page),key=tint.surfaces[0],label=await page.locator('#cwViewer [data-tool="colours"] select option[value="'+key+'"]').textContent();
+  await press('#cwViewer [data-tool="colours"] button[data-colour="أزرق"]');
+  let painted=(await tools(page)).colours;
+  assert.equal(painted.painted[key],'أزرق');assert.equal(painted.sample[key],0x2563eb,'the parts are drawn blue');
+  assert.equal(painted.tinted.find(([k])=>k===key)[1],state.layers.find(l=>l.key===key).count,'every part of '+label+' takes the colour');
+  assert.equal(painted.sharedPlanes,true,'a section still cuts the coloured parts');
+  assert.equal(await page.locator('#cwViewer [data-tool="colours"] .mt-out').textContent(),label+': أزرق');
+  assert.equal(await page.locator('#cwViewer [data-tool="colours"] button[data-colour="أزرق"]').getAttribute('aria-pressed'),'true');
+  const blue=await picture(page);assert.ok(!blue.equals(before),'the colour shows on the model');
+  await press('#cwViewer [data-tool="colours"] button[data-colour="بيج"]');
+  assert.equal((await tools(page)).colours.sample[key],0xe3d5b8,'a second colour replaces the first');
+  await press('#cwViewer [data-tool="colours"] button >> text="الألوان الأصلية"');
+  painted=(await tools(page)).colours;
+  assert.deepEqual(painted.painted,{});assert.equal(painted.sample[key],tint.sample[key],'the model\'s own colour is back');
+  assert.ok(painted.tinted.every(([,n])=>n===0),JSON.stringify(painted.tinted));
+  assert.equal(await page.locator('#cwViewer [data-tool="colours"] .mt-out').textContent(),'ألوان المجسّم الأصلية.');
+ }
  // 5. المقطع: a cut at half the height changes what is drawn, and says where in metres.
  await tab('المقطع');
  const [, height]=(await tools(page)).size;
