@@ -2362,6 +2362,33 @@ modes», beside the others; `ci-required` and the log upload wait for it.
 
 ---
 
+## KI-33 · Warehouse aisles, sprinklers and exit travel measured against one fixed case (**CLOSED** — audit ENG-05, 2026-12-10)
+
+The warehouse review used one rack aisle bound for every truck (2.4 m, a reach
+truck), always 0.46 m below the sprinklers, and the straight-line distance to the
+nearest outside wall as the travel to an exit. Now, in `warehouse_planning.py`:
+
+- **Aisles follow the truck the brief names.** VNA (turret) trucks 1.6 m, reach
+  trucks 2.4 m, counterbalanced forklifts 3.4 m. A forklift named without its kind
+  is taken as counterbalanced, and the note says so. With no truck named, the
+  2.4 m bound and its note stay as they were, and the note asks the user to name
+  the truck. Arabic words count only beside a truck word, because «موازنة» alone
+  is also a budget.
+- **ESFR named in the brief needs 0.91 m** above the rack tops; otherwise 0.46 m.
+  A tall clear height alone does not switch it: the brief has to say ESFR, since
+  in-rack sprinklers are the other common choice and ACS does not guess.
+- **Exit travel is walked** from every ground-floor point to the nearest placed
+  personnel exit, on a grid of about a metre. A person moves freely inside a room
+  and passes to the next room only through an open edge or a door. Racks are not
+  obstacles, so the figure is still a lower bound of the real walk. A floor with no
+  placed exit keeps the straight-line lower bound. `exit_travel()` gives up and
+  falls back on floors larger than its cell budget.
+
+All three are advisory notes with their source, as before.
+`tests/remediation/test_audit_warehouse_eng05.py` covers them, including a
+60 × 100 m hall with one corner exit and a 240 × 160 m hall timed under 3 s.
+---
+
 <!-- ACS:CURRENT-STATE:BEGIN — مولَّدة بـtools/check_doc_claims.py، لا تُحرَّر يدوياً -->
 
 ### Current measured source state
