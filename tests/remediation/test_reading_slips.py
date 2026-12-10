@@ -9,6 +9,12 @@ cases keep the reading in plain view:
   its own (stated_other_area_m2), told back as not checked yet and never compared
   with a room that happens to share a word with it; a plot's area stays the plot's
   and a room's area in the list stays the room's.
+- the floor count is read where the brief says it in other words: «برج سكني 46 دور»
+  (eleven and up take the singular), «أرضي و7 أدوار» (eight), «أرضي ودور ثانٍ» (two),
+  «دورين عيادات ودور مكاتب» (three), «المبنى 14.4 × 13.4 م ودورين», a decimal before
+  «دور واحد»; a double-height room («بارتفاع دورين»), a step («كل ثلاث أدوار») and
+  floors added above others («ودورين علويين») are not the building's floors.
+  brief-program.mjs reads them alike (test_saudi_words_parity.mjs).
 """
 from pathlib import Path
 import sys
@@ -84,6 +90,45 @@ class OtherAreas(unittest.TestCase):
         notes = [a["message"] for a in advisory if a["code"] == "BRIEF_NOT_COMPARED"]
         self.assertEqual(notes, ["المساحة الإجمالية: ذكرتَ 48640 م²، ولم يحدد الوصف أهي مساحة الأرض أم مسطح البناء، "
                                  "ولا يقارنها ACS بالتصميم بعد؛ راجعها مع المصمم. هذه ملاحظة لا تمنع الاعتماد."])
+
+
+def levels(brief):
+    return [(r["expected"], r["evidence"]) for r in rows(brief, "level_count")]
+
+
+class LevelCounts(unittest.TestCase):
+    def test_the_floor_count_said_in_other_words(self):
+        for brief, want in (("برج سكني 46 دور", [(46, "46 دور")]),
+                            ("عمارة 18 دور فيها 4 شقق في كل دور", [(18, "18 دور")]),
+                            ("مبنى من 12 طابق", [(12, "12 طابق")]),
+                            ("عمارة سكنية أرضي و7 أدوار", [(8, "أرضي و7 أدوار")]),
+                            ("فيلا أرضي ودور ثاني", [(2, "أرضي ودور ثاني")]),
+                            ("مجمع طبي دورين عيادات ودور مكاتب", [(3, "دورين عيادات ودور مكاتب")]),
+                            ("المبنى 14.4 × 13.4 م ودورين", [(2, "ودورين")]),
+                            ("مكتب 7.3 × 7.3 م، دور واحد. فيه غرفة", [(1, "دور واحد")]),
+                            ("مبنى 3 أدوار غير الأرضي", [(4, "3 أدوار غير الأرضي")]),
+                            ("مكتبة حي 233 م²، أرضي وأول: المكتبة في الأرضي", [(2, "أرضي وأول")])):
+            self.assertEqual(levels(brief), want, brief)
+
+    def test_the_opening_names_the_buildings_floors(self):
+        self.assertEqual(levels("برج سكني 46 دور، وفيلا معلقة من 3 أدوار في الأعلى"), [(46, "46 دور")])
+        self.assertEqual(levels("عمارة 4 أدوار فيها شقة تمتد على دورين"), [(4, "4 أدوار")])
+
+    def test_what_is_not_the_buildings_floors(self):
+        self.assertEqual(levels("فيلا دورين فيها صالة بارتفاع دورين"), [(2, "دورين")])
+        for brief in ("برج مكاتب فيه حديقة معلقة كل ثلاث أدوار",
+                      "مركز تجاري أرضي ودورين علويين",
+                      "فندق 3.5 دور",
+                      "مدرسة: الفصول من الثاني إلى الرابع، والإدارة في الأرضي"):
+            self.assertEqual(levels(brief), [], brief)
+
+    def test_the_row_holds_to_its_own_words(self):
+        # A saved row is read again from its own words (evidence) before it is checked.
+        for brief, n in (("برج سكني 46 دور", 46), ("عمارة سكنية أرضي و7 أدوار", 8),
+                         ("مجمع طبي دورين عيادات ودور مكاتب", 3), ("فيلا أرضي ودور ثاني", 2)):
+            row = rows(brief, "level_count")[0]
+            self.assertEqual(B.evidence_values(row), {n}, brief)
+            self.assertEqual(B.held_to_its_words(row), row, brief)
 
 
 if __name__ == "__main__":

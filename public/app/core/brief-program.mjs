@@ -136,7 +136,9 @@ const patterns=[
   ['site_width_m',`(?:عرض\\s+${site}|${site}\\s+(?:ب?عرض(?:ها)?|width))\\s*[:=]?\\s*(?<n>${N})\\s*(?<u>${U})(?![\\p{L}\\p{N}²])`],
   ['site_depth_m',`(?:عمق\\s+${site}|${site}\\s+(?:ب?عمق(?:ها)?|depth)|(?<=${site}\\s+عرضها[^،.\\n]{0,25})و?عمقها)\\s*[:=]?\\s*(?<n>${N})\\s*(?<u>${U})(?![\\p{L}\\p{N}²])`],
   ['level_count',`عدد\\s+(?:الادوار|الطوابق)\\s*[:=]?\\s*(?<n>${N})(?![0-9.])`],
-  ['level_count',`(?<![\\p{L}\\p{N}.])(?<n>${N})\\s*(?:ادوار|طوابق|floors?|storeys?|stories)(?![\\p{L}\\p{N}])`],
+  ['level_count',`(?<![\\p{L}\\p{N}.])(?:و)?(?<n>${N})\\s*(?:ادوار|طوابق|floors?|storeys?|stories)(?![\\p{L}\\p{N}])`],
+  // «برج سكني 46 دور»: a count from eleven up takes the singular (acs_brief_check._LEVELS_SAID).
+  ['level_count',`(?<![\\p{L}\\p{N}.])(?:و)?(?<n>1[1-9]|[2-9][0-9])\\s+(?:دور|طابق)(?![\\p{L}\\p{N}])`],
   ['room_count',`(?<![\\p{L}\\p{N}.])(?:و\\s*)?(?<n>${N})\\s+(?:غرف(?:ة|ه)?\\s+نوم|bedrooms?)(?![\\p{L}\\p{N}])`,'bedroom'],
   ['room_count',`(?<![\\p{L}\\p{N}.])(?<n>${N})\\s+(?:مكاتب|offices?)(?![\\p{L}\\p{N}])`,'office'],
   ['room_count',`(?<![\\p{L}\\p{N}.])(?<n>${N})\\s+(?:مطابخ|kitchens?)(?![\\p{L}\\p{N}])`,'kitchen'],
@@ -186,7 +188,14 @@ const floorList=new RegExp(`(?<![\\p{L}])${storey}ارضي(?:\\s*(?:[،,+]\\s*)?
 // A sentence that names one floor («الدور الأول — أربع غرف نوم») counts that floor's rooms, not the building's.
 const floorNamed=new RegExp(`(?<![\\p{L}])(?:و)?(?:ال)?(?:دور|طابق)\\s+(?:ال)?(?:ارضي|${ordinals.join('|')})(?:ي|[\\u064B-\\u0652])*(?![\\p{L}])`,'u');
 // The highest floor the brief names anywhere: «الدور الثاني» means a third floor exists.
-const namedFloor=new RegExp(`(?<![\\p{L}])(?:و)?(?:ال)?(?:دور|طابق)\\s+(?:ال)?(?<o>${ordinals.join('|')})(?:ي|[\\u064B-\\u0652])*(?![\\p{L}])`,'gu');
+// …or «المكاتب من الثاني إلى الرابع» (acs_brief_check._NAMED_FLOOR).
+const namedFloor=new RegExp(`(?<![\\p{L}])(?:(?:و)?(?:ال)?(?:دور|طابق)\\s+|(?:من|الى|الي|حتى|حتي)\\s+)(?:ال)?(?<o>${ordinals.join('|')})(?:ي|[\\u064B-\\u0652])*(?![\\p{L}])`,'gu');
+// «أرضي ودور ثانٍ»: the ground floor and one more (indefinite, not «الدور الثاني»).
+const groundAndOne=/(?<![\p{L}])(?:ال)?ارضي\s+و\s*(?:دور|طابق)\s+ثان(?:ي|[\u064B-\u0652])*(?![\p{L}])(?!\s*و)/gu;
+// «صالة بارتفاع دورين» (double height) and «كل ثلاث أدوار» (a step) are not the floor count;
+// «دورين عيادات ودور مكاتب» is one floor more (acs_brief_check._NOT_THE_FLOORS, _ONE_MORE).
+const notTheFloors=/(?:ارتفاع|كل)\s*$/u;
+const oneMore=/^\s+[^\s،,.:؛\d]+\s+و\s*(?:دور|طابق)\s+(?!(?:ال)?(?:واحد|ارضي|اول|ثان|ثالث|رابع|خامس)|ب|ل)[^\s،,.:؛\d]+/u;
 const groundPlus=/(?<![\p{L}])(?:ال)?ارضي\s*(?:\+|زائد)\s*(?<n>[0-9]+)(?![0-9]|\.[0-9]|\s*(?:ادوار|طوابق|دور|طابق))/gu;
 const listGuard=/(?:^|\s)و?(?:لا|ليس|بدون|اذا|او)(?:\s|$)|تقريب|حوالي|(?:في|على|عن|الى)\s*$/u;
 // Review 95: «شقة على دورين», «يمتد على دورين»، «يمتد على الدورين الأرضي والأول»: the floors one
@@ -1048,7 +1057,7 @@ const approxAll=/(?:تقريب[\u064B-\u0652ا]*(?![\p{L}])|حوالي|تقار�
 const plotWord=new RegExp(`(?<![\\p{L}])(?:على\\s+)?${site}(?![\\p{L}])`,'iu');
 export function analyzeBrief(brief) {
   if(typeof brief!=='string'||cp(brief)>60000)throw new Error('الوصف يتجاوز الحد المسموح.');
-  const candidates=[],questions=[],seen=new Set(),areas=[],listed=new Set(),docks=[],flats=flatSpans(brief);
+  const candidates=[],questions=[],seen=new Set(),areas=[],listed=new Set(),docks=[],flats=flatSpans(brief),levelsAt=[];
   const chunks=brief.matchAll(/[^\n؛;!?؟]+/gu);
   let approxPlot=false;
   const add=(metric,n,unit,match,base,source='requested',role)=>{
@@ -1058,6 +1067,7 @@ export function analyzeBrief(brief) {
     if(!Number.isFinite(expected)||expected<0||(['level_count','room_count','dock_count','min_dock_count','min_rack_group_count'].includes(metric)&&!Number.isInteger(expected))){
       questions.push('ورد عدد غير صحيح: «'+match[0]+'». حدّد عددًا صحيحًا.');return;
     }
+    if(metric==='level_count')levelsAt.push({expected,start:cp(brief.slice(0,base+match.index))});
     const key=JSON.stringify([metric,role||'',expected]);if(seen.has(key))return;seen.add(key);
     const start=base+match.index,end=start+match[0].length;
     candidates.push({id:'text-'+cp(brief.slice(0,start))+'-'+metric,metric,expected,source,source_id:'brief:text',
@@ -1077,6 +1087,7 @@ export function analyzeBrief(brief) {
       if(candidates.length>before)listed.add(candidates[candidates.length-1]);
     }
     for(const match of text.matchAll(groundPlus))if(!near(match))add('level_count',Number(match.groups.n)+1,null,match,chunk.index);
+    for(const match of text.matchAll(groundAndOne))if(!near(match))add('level_count',2,null,match,chunk.index);
   };
   // «في كل دور شقتان»: the flats on each floor (unit_count_per_level), read only when
   // nothing else in the clause qualifies it and its sentence has no condition,
@@ -1157,8 +1168,12 @@ export function analyzeBrief(brief) {
     const groundAfter=/^\s+(?:غير|عدا|ماعدا|بخلاف|فوق)\s+(?:(?:ال)?(?:دور|طابق)\s+)?(?:ال)?ارضي(?![\p{L}\p{N}])/u;
     const groundBefore=/(?:^|[\s،.,])(?:ال)?ارضي\s*(?:\+|و|زائد)\s*$/u;
     const levelCount=(n,match)=>{
+      if(notTheFloors.test(text.slice(Math.max(0,match.index-12),match.index)))return;
       const after=text.slice(match.index+match[0].length).match(groundAfter);
-      const before=text.slice(0,match.index).match(groundBefore);
+      // «أرضي و7 أدوار»: the «و» may be read with the count.
+      const before=text.slice(0,match.index).match(match[0].startsWith('و')?/(?:^|[\s،.,])و?(?:ال)?ارضي\s*$/u:groundBefore);
+      const more=!after&&!before&&text.slice(match.index+match[0].length).match(oneMore);
+      if(more)return add('level_count',Number(n)+1,null,{index:match.index,0:text.slice(match.index,match.index+match[0].length+more[0].length)},chunk.index);
       if(!after&&!before)return add('level_count',n,null,match,chunk.index);
       const start=before?match.index-before[0].trimStart().length:match.index;
       const end=match.index+match[0].length+(after?after[0].length:0);
@@ -1205,7 +1220,7 @@ export function analyzeBrief(brief) {
       if(ambiguous.test(text)||bounded.test(text)||compoundWordCount(text,match)){
         questions.push('راجع العدد المركّب أو الشرط في: «'+chunk[0].trim().slice(0,200)+'». أضف العدد الإجمالي المؤكد في الحقول.');continue;
       }
-      if(word&&metric==='level_count'){levelCount(n,match);continue;}
+      if(metric==='level_count'){levelCount(n,match);continue;}
       add(metric,n,null,match,chunk.index,'requested',role);
     }
     // Standalone project-dimension lines, never a room's dimensions or a
@@ -1222,7 +1237,7 @@ export function analyzeBrief(brief) {
         add('site_width_m',match.groups.n,match.groups.u,match,chunk.index,'inferred');
         add('site_depth_m',match.groups.d,match.groups.du,match,chunk.index,'inferred');
       }
-      for(const match of text.matchAll(/(?<![\p{L}])(?:دورين|دوران|طابقين|طابقان)(?![\p{L}])/gu))
+      for(const match of text.matchAll(/(?<![\p{L}])و?(?:دورين|دوران|طابقين|طابقان)(?![\p{L}])(?!\s*(?:ال)?(?:مياه|مياة)|\s+(?:علوي|اضافي))/gu))
         if(!spansWord.test(text.slice(Math.max(0,match.index-30),match.index+match[0].length)))levelCount(2,match);
     }
     for(const match of text.matchAll(new RegExp(sitePair,'giu'))){
@@ -1289,6 +1304,18 @@ export function analyzeBrief(brief) {
   // one dwelling, not the building: a list below a floor named elsewhere is no count.
   const highest=Math.max(-1,...Array.from(normal(brief).matchAll(namedFloor),m=>ordinals.indexOf(m.groups.o)));
   for(const c of listed)if(c.expected<highest+2)candidates.splice(candidates.indexOf(c),1);
+  // The brief's opening names the building («برج سكني 46 دور … وفيلا معلقة من 3 أدوار»): a
+  // floor count said there is the building's, over any other in its first sentence (_levels).
+  const endOf=re=>{const m=re.exec(brief);return cp(brief.slice(0,m?m.index:brief.length));};
+  const leadEnd=endOf(/[،,:؛;\n]|(?<![0-9٠-٩])\.|\.(?![0-9٠-٩])/u),firstEnd=endOf(/[\n؟!?]|(?<![0-9٠-٩])\.|\.(?![0-9٠-٩])/u);
+  // A count the opening states but leaves as a question is not replaced by a later one.
+  const leadLevels=new Set(levelsAt.filter(c=>c.start<leadEnd).map(c=>c.expected));
+  const leadSays=/(?<!(?:ارتفاع|كل)\s*)(?<![\p{L}\p{N}.])(?:[0-9]+\s*(?:ادوار|طوابق|دور|طابق)|و?(?:دورين|طابقين)|(?:دور|طابق)\s+واحد)(?![\p{L}])/u
+    .test(normal(Array.from(brief).slice(0,leadEnd).join('')));
+  if(leadLevels.size===1||(!leadLevels.size&&leadSays))for(let i=candidates.length-1;i>=0;i--){
+    const c=candidates[i];
+    if(c.metric==='level_count'&&!leadLevels.has(c.expected)&&c.source_span.start<firstEnd)candidates.splice(i,1);
+  }
   // The plot's stated area checks width × depth, or supplies the one side not written.
   const stated=[...new Set(areas.map(a=>a.value))];
   let siteArea=null;

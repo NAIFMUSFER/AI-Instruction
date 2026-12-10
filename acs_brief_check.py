@@ -384,17 +384,29 @@ class _Reader:
 
 
 def _first_sentence(text):
-    match = re.search(r"[.\n؟!]", text)
+    # A full stop between two digits is a decimal point («7.3 × 7.3 م، دور واحد»).
+    match = re.search(r"(?<!\d)\.|\.(?!\d)|[\n؟!]", text)
     return (0, match.start()) if match else (0, len(text))
 
 
+# Study corpus 2026-12-10: «برج سكني 46 دور» and «عمارة 18 دور» (a count from eleven up
+# takes the singular), «المبنى 14.4 × 13.4 م ودورين», «دورين عيادات ودور مكاتب» (three).
 _LEVELS_SAID = (
-    (re.compile(_B + r"(?:من\s+)?(?:دورين|دوران|طابقين|طابقان)" + _E), 2),
-    (re.compile(_B + r"(?:دور|طابق)\s+واحد" + _E), 1),
+    (re.compile(_B + r"و?(?:من\s+)?(?:دورين|دوران|طابقين|طابقان)" + _E + r"(?!\s*(?:ال)?مياه|\s+(?:علوي|اضافي)\S*)"), 2),
+    (re.compile(_B + r"و?(?:دور|طابق)\s+واحد" + _E), 1),
     (re.compile(_B + r"(?:دور|طابق)\s+ارضي\s+(?:فقط|واحد)" + _E), 1),
     (re.compile(_B + r"عدد\s+(?:ال)?(?:ادوار|طوابق)\s*[:：]?\s*(?P<n>\d{1,2})" + _E), None),
-    (re.compile(_B + COUNT + r"\s+(?:ادوار|طوابق)" + _E), None),
+    (re.compile(_B + r"و?" + COUNT + r"\s+(?:ادوار|طوابق)" + _E), None),
+    (re.compile(_B + r"و?(?P<n>1[1-9]|[2-9]\d)\s+(?:دور|طابق)" + _E), None),
 )
+# «صالة بارتفاع دورين» is a double-height room and «ممر كل ثلاث أدوار» a step, not the
+# building's floors; «ودورين علويين» are floors added above others, not all of them.
+_NOT_THE_FLOORS = re.compile(r"(?:ارتفاع|كل)\s*$")
+# «دورين عيادات ودور مكاتب»: one more floor named for its use.
+_ONE_MORE = re.compile(r"\s+[^\s،,.:؛\d]+\s+و\s*(?:دور|طابق)\s+(?!(?:ال)?(?:واحد|ارضي|اول|ثان|ثالث|رابع|خامس)|ب|ل)"
+                       r"[^\s،,.:؛\d]+")
+# «أرضي ودور ثانٍ»: the ground floor and a second one (indefinite, not «الدور الثاني»).
+_GROUND_AND_ONE = re.compile(r"(?<!\w)(?:ال)?ارضي\s+و\s*(?:دور|طابق)\s+ثان(?:ي)?(?![\w])(?!\s*و)")
 
 
 # «دورين وملحق علوي», «ثلاثة أدوار وقبو»: an annex, a roof room, a basement or a
@@ -451,27 +463,79 @@ def extra_level(low):
 _SPANS = re.compile(r"(?:شقه|يمتد|تمتد)\s+(?:من|علي)\s+(?:ال)?(?:دورين|دوران|طابقين|طابقان)$")
 
 
+_LIST_GUARD = re.compile(r"(?:^|\s)و?(?:لا|ليس|بدون|اذا|او)(?:\s|$)|تقريب|حوالي|(?:في|علي|عن|الي)\s*$")
+_LIST_SPANS = re.compile(r"(?:شقه|يمتد|تمتد)\s+(?:من|علي)\s+(?:ال)?(?:(?:دورين|طابقين)\s+)?$")
+_ORDINAL_STEMS = ("اول", "ثان", "ثالث", "رابع", "خامس", "سادس", "سابع", "ثامن", "تاسع", "عاشر")
+# A floor named anywhere: «الدور الثاني», or «من الثاني إلى الرابع» (education-07).
+_NAMED_FLOOR = re.compile(r"(?<!\w)(?:و?(?:ال)?(?:دور|طابق)\s+|(?:من|الي|حتي)\s+)(?:ال)?(?P<o>" + "|".join(_ORDINAL_STEMS)
+                          + r")(?:ي|يه)?(?![\w])")
+
+
+def _floor_lists(low, sentence, start=0):
+    """«أرضي وأول وثانٍ» in ``sentence`` (at ``start`` of ``low``): (start, end, floors) for
+    each list of floors in order from the ground, as brief-program.mjs (floorLists) reads it."""
+    out = []
+    named = [_ORDINAL_STEMS.index(m.group("o")) for m in _NAMED_FLOOR.finditer(low)]
+    highest = max(named, default=-1)
+    for m in _FLOOR_LIST.finditer(sentence):
+        stems = [next(o for o in _ORDINAL_STEMS if w.startswith(o)) for w in re.findall(_ORDINALS, m.group(1))]
+        if stems != list(_ORDINAL_STEMS[:len(stems)]):
+            continue
+        before, after = sentence[max(0, m.start() - 25):m.start()], sentence[m.end():m.end() + 25] + " "
+        if _LIST_GUARD.search(before) or _LIST_GUARD.search(after) or _LIST_SPANS.search(sentence[max(0, m.start() - 30):m.start()]):
+            continue
+        if 1 + len(stems) < highest + 2:      # a list below a floor named elsewhere is one dwelling's
+            continue
+        said = m.group(0).rstrip("،,.:؛!؟")      # «أرضي وأول:» is said «أرضي وأول»
+        out.append((m.start(), m.start() + len(said), 1 + len(stems)))
+    return out
+
+
 def _levels(reader, stated):
     if "level_count" in stated:
         return
     start, end = _first_sentence(reader.low)
-    sentence = reader.low[start:end]
     if extra_level(reader.low):
         return
-    found = []
+    found = _found_levels(reader.low, reader.low[start:end])
+    if found and len({n for _, _, n in found}) == 1:
+        s, e, n = min(found)
+        reader.add("level_count", start + s, start + e, "عدد الأدوار", str(n), n)
+
+
+def _found_levels(low, sentence):
+    """(start, end, floors) of each floor count ``sentence`` (of the brief ``low``) states."""
+    found = _floor_lists(low, sentence, 0)
+    listed = [(s, e) for s, e, _ in found]
+    for m in _GROUND_AND_ONE.finditer(sentence):
+        if not any(s <= m.start() < e for s, e in listed):
+            found.append((m.start(), m.end(), 2))
     for pattern, value in _LEVELS_SAID:
         for m in pattern.finditer(sentence):
-            if _SPANS.search(sentence[max(0, m.start() - 30):m.end()]):
+            if _SPANS.search(sentence[max(0, m.start() - 30):m.end()]) or _NOT_THE_FLOORS.search(sentence[max(0, m.start() - 12):m.start()]):
+                continue
+            if any(s <= m.start() < e for s, e, _ in found):
                 continue
             n = value if value is not None else _count(m.group("n"))
-            if n:
+            more = _ONE_MORE.match(sentence, m.end())
+            # «أرضي و7 أدوار»، «3 أدوار غير الأرضي»: the ground floor and the floors above it.
+            ground = re.search(r"(?<!\w)و?(?:ال)?ارضي\s*" + ("" if m.group(0).startswith("و") else r"(?:\+|زائد|و)\s*") + "$",
+                               sentence[:m.start()])
+            above = re.match(r"\s+(?:غير|عدا|ماعدا|بخلاف|فوق)\s+" + _STOREY + r"ارضي(?![\w])", sentence[m.end():])
+            if n and (ground or above):
+                found.append((ground.start() if ground else m.start(), m.end() + (above.end() if above else 0), n + 1))
+            elif n and more:
+                found.append((m.start(), more.end(), n + 1))
+            elif n:
                 found.append((m.start(), m.end(), n))
     lone = re.search(_B + r"(?:دور|طابق)\s+ارضي" + _E, sentence)
     if lone and not found and not re.search(r"اول|ثاني|علوي|ادوار|طوابق|ملحق|\+", sentence):
         found.append((lone.start(), lone.end(), 1))
-    if found and len({n for _, _, n in found}) == 1:
-        s, e, n = min(found)
-        reader.add("level_count", start + s, start + e, "عدد الأدوار", str(n), n)
+    # The brief's opening names the building («برج سكني 46 دور … وفيلا معلقة من 3 أدوار»):
+    # a count said there is the building's, whatever a part of it spans further on.
+    lead_end = re.search(r"[،,:؛]|$", sentence).start()
+    lead = [f for f in found if f[0] < lead_end]
+    return lead if lead and len({n for _, _, n in lead}) == 1 else found
 
 
 _PLOT = re.compile(_B + r"[وب]?(?:ال)?(?:ارض|قطعه\s+(?:ال)?ارض)" + _E
@@ -2330,8 +2394,7 @@ def _levels_said(low):
     plus = _GROUND_AFTER.search(low) or _GROUND_BEFORE.search(low)
     if plus and _count(plus.group("n")):
         return {_count(plus.group("n")) + 1}
-    return {value if value is not None else _count(m.group("n"))
-            for pattern, value in _LEVELS_SAID for m in pattern.finditer(low)} - {None}
+    return {n for _, _, n in _found_levels(low, low)}
 
 
 def _numbers_said(low):
