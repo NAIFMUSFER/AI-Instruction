@@ -4,6 +4,9 @@ on:
     branches: [acs-v2/warehouse-soft-area-fit-20260916]
   pull_request:
     paths: [warehouse_soft_area_fit.py, acs_workspace_service.py, Dockerfile, tests/remediation/test_warehouse_soft_area_fit.py]
+# Audit SSC-08: the token reads the repository and nothing else.
+permissions:
+  contents: read
 jobs:
   regression:
     runs-on: ubuntu-24.04

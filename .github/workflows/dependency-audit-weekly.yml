@@ -45,7 +45,7 @@ jobs:
         run: |
           set -uo pipefail
           mkdir -p logs
-          python -m pip install --upgrade pip pip-audit >/dev/null
+          python -m pip install --upgrade pip pip-audit==2.10.1 >/dev/null
           pip-audit -r requirements.txt 2>&1 | tee logs/dependency-audit.log
           rc_pip=${PIPESTATUS[0]}
           npm audit --package-lock-only 2>&1 | tee -a logs/dependency-audit.log

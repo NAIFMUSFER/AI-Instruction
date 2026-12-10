@@ -1,5 +1,8 @@
 # خادم محرّك الفهم — جاهز للنشر (Render / Railway / Fly.io / أي مزوّد يدعم Docker)
-FROM python:3.11-slim
+# Audit SSC-07: the base image is pinned to its digest, so a rebuild of the same commit
+# uses the same base. python:3.11-slim resolved to this index on 2026-12-10 (3.11.18-slim-trixie).
+# To update: read the tag's current digest from the registry and change this line in a pull request.
+FROM python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir --require-hashes -r requirements.txt
@@ -149,7 +152,12 @@ ENV ACS_LLM_MODEL=claude-sonnet-5
 ENV ACS_ENV=production
 # F-26: بلا USER كانت كل عملية داخل الحاوية تعمل بـuid 0 — python:3.11-slim
 # لا يحدّد مستخدماً. لا شيء هنا يحتاج الجذر بعد انتهاء pip install.
-RUN useradd --create-home --uid 10001 acs && chown -R acs:acs /app
+# Audit SSC-07: the code stays root's, so the service cannot rewrite it. It writes only to
+# /tmp (exports), its home (font caches) and, when ACS_RAW_DUMP_ENABLED is set, to
+# acs_raw_dumps under /app (acs_understand.RAW_DUMP_DIR_DEFAULT): that one folder is its.
+# The bytecode is compiled here, since the service can no longer write __pycache__.
+# On one line: the checks that read this file line by line (shlex) do not join continued lines.
+RUN useradd --create-home --uid 10001 acs && python -m compileall -q /app && install -d -o acs -g acs -m 0700 /app/acs_raw_dumps
 USER acs
 EXPOSE 8000
 # --no-access-log: acs_logging.RequestLine writes the request line without the

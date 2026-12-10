@@ -722,7 +722,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python -m pip install --upgrade pip pip-audit
+          python -m pip install --upgrade pip pip-audit==2.10.1
           pip-audit -r requirements.txt 2>&1 | tee -a logs/dependency-audit.log
           npm audit --package-lock-only 2>&1 | tee -a logs/dependency-audit.log
       - uses: actions/upload-artifact@v4
@@ -932,6 +932,23 @@ jobs:
                and detailed['meta']['acs_context_details']['source'] == 'system_default'
                and len(acs_context_details.list_context_details(detailed)) == len(detail_objects)),
           ]
+          # Audit SSC-07: this exec runs as the image's user. It cannot change the code, and
+          # still writes where the service writes: temporary files, and the opt-in raw dumps.
+          import tempfile
+          import acs_understand
+          os.environ['ACS_RAW_DUMP_ENABLED'] = '1'
+          dump = acs_understand._save_raw('synthetic text, no visitor data')
+          checks += [
+              ('the runtime user is not root', os.geteuid() != 0),
+              ('the runtime user cannot change the code',
+               not os.access('/app', os.W_OK) and not os.access('/app/acs_understand_api.py', os.W_OK)
+               and not os.access('/app/tools', os.W_OK)),
+              ('the runtime user writes temporary files', os.access(tempfile.gettempdir(), os.W_OK)),
+              ('the opt-in raw dump is still written under /app',
+               bool(dump) and Path('/app', dump).resolve().parent == Path('/app/acs_raw_dumps')),
+          ]
+          if dump:
+              Path('/app', dump).unlink()
           for name, ok in checks:
               print(('PASS ' if ok else 'FAIL ') + name)
           failures = sum(not ok for _, ok in checks)
