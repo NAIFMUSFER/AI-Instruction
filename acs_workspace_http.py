@@ -10,6 +10,7 @@ import time
 import uuid
 
 import acs_api_errors as E
+from acs_generation_job import CAPACITY as JOB_CAPACITY
 import acs_auth as AUTH
 import acs_plan_http as HTTP
 import acs_plan_session as SESSION
@@ -104,10 +105,11 @@ def _actor_hour(actor_id, kind, now=None):
 
 
 # An export runs in one of the generation runner's workers (acs_generation_job,
-# ACS_JOB_CAPACITY, 8 by default): exports may hold at most half of them, so a burst of
-# downloads cannot refuse the quick generations their worker. An export waits up to 30 s
-# for one; an account has at most three exports in preparation at a time.
-EXPORT_SLOTS = 4
+# ACS_JOB_CAPACITY: 8 by default, 3 on Render's starter plan, audit RO-09): exports may
+# hold at most half of them, at least one, so a burst of downloads cannot refuse the
+# quick generations their worker. An export waits up to 30 s for one; an account has
+# at most three exports in preparation at a time.
+EXPORT_SLOTS = max(1, JOB_CAPACITY // 2)
 EXPORT_WAIT_S = 30.0
 EXPORT_PER_ACTOR = 3
 EXPORT_BUSY = "تجهيز الملفات مشغول الآن. حاول بعد دقيقة؛ النسخة وملفاتها كما هي."

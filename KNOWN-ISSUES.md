@@ -2494,6 +2494,21 @@ Declined with reasons in the round's report:
   a tab shown again re-reads the project («تم تحديث المشروع»), and on a phone the
   designer viewer's buttons keep one row that scrolls sideways (FU-05).
 
+
+## KI-38 · Three generations at once on Render's starter plan (**CLOSED** — audit RO-09, 2026-12-10)
+
+- **Why.** The starter plan has 512 MB. Render's metrics for 2026-12-03..10 show the
+  server at about 125 MB at rest and 244 MB in its busiest hour. Each running
+  generation, chat edit, brief reading or export is a process of its own, and the
+  code allowed eight at once (`ACS_JOB_CAPACITY` defaults to `ACS_WORKER_THREADS`, 8),
+  enough to pass the limit and restart the server with every job in it.
+- **Now.** `render.yaml` sets `ACS_JOB_CAPACITY` to 3. A fourth request at the same
+  moment is told «كل مسارات التوليد مشغولة حاليًا. حاول بعد قليل» before anything is
+  spent. Exports take at most half the slots, at least one (`EXPORT_SLOTS` follows the
+  capacity), so with three slots one export runs while two generations do; a second
+  download waits up to 30 s for its turn. The AI designer runs outside these slots.
+- **Later.** A larger plan can raise the capacity; it is the owner's to buy.
+
 ---
 
 <!-- ACS:CURRENT-STATE:BEGIN — مولَّدة بـtools/check_doc_claims.py، لا تُحرَّر يدوياً -->

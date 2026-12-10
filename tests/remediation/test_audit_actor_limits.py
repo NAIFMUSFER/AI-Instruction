@@ -88,7 +88,22 @@ class HourlyWindow(unittest.TestCase):
     def test_the_limits_are_far_above_a_members_own_use(self):
         self.assertEqual({k: v[0] for k, v in H.ACTOR_HOURLY.items()},
                          {"file": 120, "export": 150, "upload": 30, "edit": 300})
-        self.assertEqual((H.EXPORT_SLOTS, H.EXPORT_PER_ACTOR), (4, 3))
+        self.assertEqual(H.EXPORT_PER_ACTOR, 3)
+
+    def test_exports_take_half_the_generation_slots_the_server_has(self):
+        # Audit RO-09: the export slots follow ACS_JOB_CAPACITY, so the three slots
+        # Render's starter plan has leave two for generations, not none.
+        from acs_generation_job import CAPACITY
+        self.assertEqual(H.EXPORT_SLOTS, max(1, CAPACITY // 2))
+
+    def test_render_runs_three_generations_at_once(self):
+        # Audit RO-09: each generation is a process of its own; eight at once (the
+        # code's default) could pass the starter plan's 512 MB.
+        text = (Path(__file__).resolve().parents[2] / "render.yaml").read_text(encoding="utf-8")
+        lines = [line.strip() for line in text.splitlines()]
+        at = lines.index("- key: ACS_JOB_CAPACITY")
+        self.assertEqual(lines[at + 1], 'value: "3"')
+        self.assertIn("plan: starter", lines)
 
 
 class ThroughTheRoute(unittest.IsolatedAsyncioTestCase):
@@ -114,7 +129,10 @@ class ThroughTheRoute(unittest.IsolatedAsyncioTestCase):
                   patch.object(H.SERVICE, "edit_geometry", lambda *a: {"ok": True}),
                   patch.object(H, "_read_job", lambda store, project_id, job_id: {"id": job_id, "state": "SUCCEEDED"}),
                   patch.object(H.DESIGNER, "file", lambda *a: ("model.glb", b"glTF")),
-                  patch.object(H, "_export_gates", {}), patch.object(H, "_export_actors", {})):
+                  patch.object(H, "_export_gates", {}), patch.object(H, "_export_actors", {}),
+                  # The account's own limit is under test, not the server's slots (3 on
+                  # Render leaves one export slot): every slot an account may hold, and one more.
+                  patch.object(H, "EXPORT_SLOTS", H.EXPORT_PER_ACTOR + 1)):
             p.start()
             self.addCleanup(p.stop)
         self.addCleanup(self.release.set)

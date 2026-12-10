@@ -143,3 +143,11 @@ services:
         value: "5"
       - key: ACS_WORKERS
         value: "4"
+      # Audit RO-09: plan: starter has 512 MB. The server holds about 125 MB at rest and
+      # reached 244 MB in its busiest hour of 2026-12-03..10; each running generation is
+      # a process of its own, so eight at once (the code's default) could pass the limit
+      # and restart the server with every job in it. Three fit; a fourth is told «كل
+      # مسارات التوليد مشغولة حاليًا. حاول بعد قليل» before anything is spent. A larger
+      # plan can raise it.
+      - key: ACS_JOB_CAPACITY
+        value: "3"
