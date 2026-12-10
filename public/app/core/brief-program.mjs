@@ -311,19 +311,42 @@ const sizeNegated = (before, toNew) => {
   const said = SIZE_NEGATED.exec(before), verb = said && BARE_GHAYR.exec(before);
   return !!said && !(verb && verb.index === said.index && (toNew || MEASURE_WORD.test(verb.groups.what || '')));
 };
+// acs_brief_check._deducted: «قبل خصم الجدران والدرج والمصعد والمناور» lists what an area
+// leaves out, not spaces asked for. The list runs on «و», each item at most three words, to
+// a mark, a newline or a word that starts a new request («وفيه», «ونبي», «مع»...).
+const DEDUCT = /(?:^|\s)(?:[وب]?(?:ال)?(?:خصم|طرح|استثناء)|(?:(?:في)?ما\s+)?عدا|لا\s+[تي]شمل|(?:ب|من\s+)?دون\s+(?:احتساب|حساب)|غير\s+شامل(?:ه|ين)?)(?=\s|$)/gu;
+const CLAUSE_END = /[.؛!؟:\n،,;?]/gu;
+const NEW_ASK = /^و?(?:فيه|فيها|نبي|نبغي|ابي|ابغي|نريد|اريد|نحتاج|احتاج|يكون|يوجد|مع|ثم|كذلك|ايضا)$/u;
+/** Whether the item at ``start`` of plain text ``low`` follows a deduction word in its clause. */
+function deducted(low, start) {
+  let clause = 0;
+  for (const m of low.slice(0, start).matchAll(CLAUSE_END)) clause = m.index + 1;
+  const said = [...low.slice(clause, start).matchAll(DEDUCT)].pop();
+  if (!said) return false;
+  const after = clause + said.index + said[0].length;
+  let word = start, run = 0;
+  while (word > after && !/\s/u.test(low[word - 1])) word--;
+  for (const token of [...low.slice(after, word).split(/\s+/u).filter(Boolean), /^\S*/u.exec(low.slice(word))[0]]) {
+    if (NEW_ASK.test(token)) return false;
+    run = token.startsWith('و') ? 1 : run + 1;
+    if (run > 3) return false;
+  }
+  return true;
+}
 const FLOOR_HEADER = /^\s*[-•*]?\s*(?:ال)?(?:دور|طابق)\s+(?:ال)?(ارضي|اول|ثاني|ثالث|رابع|خامس)\S*\s*:/u;
 const HEADER_LEVEL = {ارضي:0, اول:1, ثاني:2, ثالث:3, رابع:4, خامس:5};
 /** Every room size the brief states, as candidate rows (metric stated_room_size_m). */
 export function roomSizes(brief) {
-  const text = normal(String(brief ?? '')), out = [];
+  const text = normal(String(brief ?? '')), out = [], plainText = plainMap(String(brief ?? ''));
   const lineAt = i => { const a = text.lastIndexOf('\n', i - 1) + 1, b = text.indexOf('\n', i); return text.slice(a, b < 0 ? text.length : b); };
   const declared = declaredBasis(brief);
+  const listedOut = start => { let k = 0; while (k < plainText.where.length && plainText.where[k] < start) k++; return deducted(plainText.low, k); };
   const sizes = new RegExp(ROOM_SIZE.source, ROOM_SIZE.flags);
   for (let m; (m = sizes.exec(text));) {
     const name = m.groups.name.trim(), start = m.index;
     let end = start + m[0].length;
     let role = SIZE_NAMES.find(([, p]) => new RegExp('^(?:' + p + ')$', 'u').test(name))?.[0];
-    if (!role || sizeNegated(text.slice(Math.max(0, start - 18), start), TO_NEW.test(m.groups.gap))) continue;
+    if (!role || sizeNegated(text.slice(Math.max(0, start - 18), start), TO_NEW.test(m.groups.gap)) || listedOut(start)) continue;
     // A block of storeys («مكتب إداري من دورين 10 × 7») or the building («مستودع مواد غذائية
     // 50 × 36») is no room's size; a room may still follow its first word («مستودع فيه مطبخ
     // 3 × 2 م»), so the search goes on from there (acs_brief_check._sizes).
@@ -428,7 +451,7 @@ function plainMap(brief) {
 export function entranceSides(brief) {
   const text = String(brief ?? ''), {low, where} = plainMap(text), chars = Array.from(text), out = [];
   const negated = (start, end) => ENTRY_NEGATED.test(low.slice(Math.max(0, start - 18), start))
-    || ENTRY_LATER.test(low.slice(end, end + 30)) || ENTRY_NOT_NEEDED.test(low.slice(end, end + 30));
+    || ENTRY_LATER.test(low.slice(end, end + 30)) || ENTRY_NOT_NEEDED.test(low.slice(end, end + 30)) || deducted(low, start);
   const add = (role, start, end, side) => {
     const a = where[start], b = where[end - 1] + 1, evidence = chars.slice(a, b).join('');
     if (!evidence.trim()) return;
@@ -670,10 +693,10 @@ function totalsReader(low, original = () => '', flat = false) {
   const negated = start => {
     const from = Math.max(0, start - 18), before = low.slice(from, start), said = SIZE_NEGATED.exec(before);
     const verb = said && BARE_GHAYR.exec(before);
-    if (!said) return false;
+    if (!said) return deducted(low, start);
     if (!verb || verb.index !== said.index) return true;
     const at = from + before.indexOf('غير', verb.index);
-    return !(original(at, at + 3).includes('\u0651') || MEASURE_WORD.test(verb.groups.what || ''));
+    return !(original(at, at + 3).includes('\u0651') || MEASURE_WORD.test(verb.groups.what || '')) || deducted(low, start);
   };
   const sentenceOf = pos => {
     let start = 0;
@@ -953,7 +976,7 @@ export function statedRooms(brief) {
       const g = at + before.indexOf('غير', verb.index);
       if (chars.slice(where[g], where[g + 2] + 1).join('').includes('ّ') || MEASURE_WORD.test(verb.groups.what || '')) said = null;
     }
-    return Boolean(said) || ENTRY_NOT_NEEDED.test(after);
+    return Boolean(said) || ENTRY_NOT_NEEDED.test(after) || deducted(low, start);
   };
   const when = end => { const after = low.slice(end, end + 30); return RESERVED.test(after) ? 'reserved' : OPTIONAL.test(after) ? 'optional' : null; };
   const ids = new Set();

@@ -17,6 +17,10 @@ lift fitted now and «مصعد مستقبلي» dropped; «ملاحق أرضية
 held; «خمسة ونص في أربعة» was not read; a fountain or a tank on the site was drawn as a
 garden.
 
+Two false readings (review, 2026-12-10): the list after a deduction word («مسطحات البناء
+380 م² قبل خصم الجدران والدرج والمصعد والمناور») is what the area leaves out, not a light
+well and a lift asked for; «الأرض قريبة من النادي الرياضي» places the plot, it asks for no gym.
+
 The page reads the same rows (tests/remediation/test_saudi_words_parity.mjs).
 Offline: no network, no paid calls.
 Run: ACS_ENV=test PYTHONPATH=.:tests/remediation python3 tests/remediation/test_audit_saudi_words_counts.py
@@ -103,8 +107,32 @@ class EverydayRooms(unittest.TestCase):
                          [("stated_room_size_m", "مجلس رجال 5 × 6"), ("stated_room_size_m", "ومجلس نساء 4 × 5")])
 
     def test_a_negation_or_a_place_nearby_is_no_room(self):
-        for brief in ("فيلا بدون مشب", "لا نريد سينما", "بيت قرب النادي", "فيلا بلا منور"):
+        for brief in ("فيلا بدون مشب", "لا نريد سينما", "بيت قرب النادي", "فيلا بلا منور",
+                      "الأرض قريبة من النادي الرياضي، فيلا 5 غرف", "قريب من النادي", "الأرض بجنب الجيم",
+                      "الأرض مقابل السينما", "المدخل قرب مظلة السيارات"):
             self.assertFalse(rows(brief, "stated_space_present"), brief)
+        # A place word guards the whole gym word, the cinema and the carport; «يتكون من» still asks.
+        for brief, keys in (("فيها نادي رياضي", ["gym"]), ("الملحق يتكون من جيم وسينما", ["gym", "cinema"])):
+            self.assertEqual([r["key"] for r in rows(brief, "stated_space_present")], keys, brief)
+
+    def test_what_an_area_leaves_out_is_no_room(self):
+        # «قبل خصم الجدران والدرج والمصعد والمناور» lists what the area leaves out, not spaces
+        # asked for: no light well and no lift row (2026-12-10).
+        for brief in ("فيلا دورين، مسطحات البناء 380 م² قبل خصم الجدران والدرج والمصعد والمناور",
+                      "بعد خصم المناور والمصاعد", "المساحة لا تشمل الجدران والمنور",
+                      "بدون احتساب مساحة بيت الدرج والمصعد والمنور"):
+            self.assertFalse(rows(brief, "stated_space_present"), brief)
+        # The list ends at its clause: a mark, or a word that starts a new request.
+        for brief, keys in (("قبل خصم الجدران، ونبي منور في الوسط", ["light_well"]),
+                            ("المساحة بعد خصم الجدران وفيها منور ومصعد", ["elevator", "light_well"]),
+                            ("قبل خصم الجدران مع مصعد", ["elevator"]),
+                            ("قبل خصم الجدران الدور الأرضي مجلس رجال", ["majlis_men"])):
+            self.assertEqual([r["key"] for r in rows(brief, "stated_space_present")], keys, brief)
+        # The owner brief's lift is still read, from its lobby and from its core.
+        import test_floor_program as T
+        self.assertNotIn("light_well", [r.get("key") for r in rows(T.BRIEF, "stated_space_present")])
+        for brief in (T.BRIEF, "بهو مشترك فيه درج ومصعد", "الدرج والمصعد في نواة مشتركة"):
+            self.assertIn("elevator", [r.get("key") for r in rows(brief, "stated_space_present")], brief[:40])
 
     def test_the_review_holds_them(self):
         self.assertEqual(findings("فيلا فيها مشب", []), [(

@@ -72,8 +72,6 @@ def rows():
 # the program tolerance but draws five of them with other sides (the majlis 4.2 × 4.3 m
 # clear for 4 × 4.5 m, the kitchen 2.9 × 4.4 m for 3.4 × 4 m, …), so a saved plan offers
 # each as «مقاس مقترح» and approval waits for the owner's decision.
-MISSING_LIGHT_WELL = ('ذكرتَ في وصفك «منور»، ولا يوجد في التصميم فراغ أو عنصر بهذا الاسم. '
-                      'صحّح التصميم أو غيّر طلبك قبل الاعتماد.')
 DRAWN_OFF = ['program-size-l0-bedroom', 'program-size-l0-dining', 'program-size-l0-kitchen',
              'program-size-l0-majlis', 'program-size-l1-bedroom']
 
@@ -365,14 +363,6 @@ class Generation(unittest.TestCase):
         blocking = [f for f in view['review_findings'] if f.get('severity') != 'advisory']
         windows = [f for f in blocking if f['code'] == 'ROOM_NO_EXTERIOR_WINDOW']
         sizes = [f for f in blocking if f['code'] != 'ROOM_NO_EXTERIOR_WINDOW']
-        # The Saudi room words (G-33, 2026-12-10) are held on every path: «مع مغاسل» is kept by the
-        # plan's own washroom, and «والمناور», which the brief deducts from the block's area, is
-        # named in the review because this plan draws no light well, instead of being dropped.
-        self.assertEqual([(r['id'], r['key']) for r in view['requirements'] if r['metric'] == 'stated_space_present'],
-                         [('brief-space-present-4', 'basin_room'), ('brief-space-present-5', 'light_well')])
-        self.assertEqual([(f['code'], f['message']) for f in sizes if f['requirement_id'] == 'brief-space-present-5'],
-                         [('REQUIREMENT_MISMATCH', MISSING_LIGHT_WELL)])
-        sizes = [f for f in sizes if f['requirement_id'] != 'brief-space-present-5']
         # The sizes the plan does not keep exactly (DRAWN_OFF) wait for the owner as «مقاس مقترح».
         self.assertEqual(sorted(f['requirement_id'] for f in sizes), DRAWN_OFF)
         self.assertEqual({(f['code'], f['room_size'], f['accept_design_value']) for f in sizes},
@@ -1011,11 +1001,7 @@ class ProposedSizes(unittest.TestCase):
                          {'program-size-l0-majlis': ([3.0, 4.2], False, 'review:owner'),
                           'program-size-l0-living': ([4.2, 6.1], False, 'review:owner')})
         blocking = [f for f in after['review_findings'] if f.get('severity') != 'advisory']
-        # Besides the windowless rooms, only the light well the brief names («والمناور») and this
-        # plan does not draw still waits: accepting the sizes does not drop it (G-33, 2026-12-10).
-        self.assertEqual([(f['code'], f['message']) for f in blocking if f['code'] != 'ROOM_NO_EXTERIOR_WINDOW'],
-                         [('REQUIREMENT_MISMATCH', MISSING_LIGHT_WELL)])
-        self.assertEqual({f['code'] for f in blocking}, {'ROOM_NO_EXTERIOR_WINDOW', 'REQUIREMENT_MISMATCH'})
+        self.assertEqual({f['code'] for f in blocking}, {'ROOM_NO_EXTERIOR_WINDOW'})
         self.assertFalse([f for f in after['review_findings'] if f['code'].startswith('PROGRAM_ROOM_SIZE')])
 
 

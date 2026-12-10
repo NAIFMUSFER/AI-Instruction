@@ -108,6 +108,39 @@ _MEASURE_WORD = re.compile(r"(?:ال)?(?:مقاس|ابعاد|حجم|مساح)\S*
 _TO_NEW = re.compile(r"\s*(?:ال[يى]|ل)\s")
 _NOT_NEEDED = re.compile(r"^\W{0,3}(?:\S+\s+){0,1}" + NOT_NEEDED + r"(?!\w)")
 _LATER = re.compile(r"^\W{0,3}(?:\S+\s+){0,2}(?:مستقبل|لاحق|اختياري|ان\s+امكن)")
+# «مسطحات البناء 380 م² قبل خصم الجدران والدرج والمصعد والمناور»: what follows a word that
+# takes an area apart («خصم», «طرح», «باستثناء», «عدا», «لا تشمل», «بدون احتساب», «غير
+# شاملة») lists what the area leaves out, not spaces asked for. The list runs on «و», each
+# item at most three words, to the end of its clause: a mark, a newline, or a word that
+# starts a new request («وفيه», «ونبي», «مع», «ثم»...). public/app/core/brief-program.mjs
+# deducted() mirrors it.
+_DEDUCT = re.compile(r"(?:^|\s)(?:[وب]?(?:ال)?(?:خصم|طرح|استثناء)|(?:(?:في)?ما\s+)?عدا|لا\s+[تي]شمل"
+                     r"|(?:ب|من\s+)?دون\s+(?:احتساب|حساب)|غير\s+شامل(?:ه|ين)?)(?=\s|$)")
+_CLAUSE_END = re.compile(r"[.؛!؟:\n،,;?]")
+_NEW_ASK = re.compile(r"و?(?:فيه|فيها|نبي|نبغي|ابي|ابغي|نريد|اريد|نحتاج|احتاج|يكون|يوجد|مع|ثم|كذلك|ايضا)")
+
+
+def _deducted(low, start):
+    """True where the item at ``start`` is in a list that follows a deduction word in its
+    clause («قبل خصم الجدران والمصعد»): the brief leaves it out of an area, not asks for it."""
+    ends = [m.end() for m in _CLAUSE_END.finditer(low, 0, start)]
+    clause = ends[-1] if ends else 0
+    said = [m.end() for m in _DEDUCT.finditer(low[clause:start])]
+    if not said:
+        return False
+    after = clause + said[-1]
+    word = start
+    while word > after and not low[word - 1].isspace():
+        word -= 1
+    tail = re.match(r"\S*", low[word:]).group(0)
+    run = 0
+    for token in low[after:word].split() + [tail]:
+        if _NEW_ASK.fullmatch(token):
+            return False
+        run = 1 if token.startswith("و") else run + 1
+        if run > 3:
+            return False
+    return True
 
 
 def _count(value):
@@ -319,7 +352,8 @@ class _Reader:
             at = max(0, start - 18) + before.index("غير", verb.start())
             if "\u0651" in self.original(at, at + 3) or to_new or _MEASURE_WORD.fullmatch(verb.group("what") or ""):
                 said = None
-        return bool(said) or (later and bool(_LATER.match(after))) or bool(_NOT_NEEDED.match(after))
+        return bool(said) or (later and bool(_LATER.match(after))) or bool(_NOT_NEEDED.match(after)) \
+            or _deducted(self.low, start)
 
     def through_marks(self, b):
         """``b`` moved over the marks that end the word before it («دائريّ»)."""
