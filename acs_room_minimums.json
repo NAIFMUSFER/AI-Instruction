@@ -1,0 +1,25 @@
+{
+  "schema": "acs.room-minimums/1",
+  "_note": "The least size of a room by its use, clear between the finished inside faces of its walls (acs_room_dimensions measures it), as the plan review reads it (acs_residential_access) on every path: the designer's own check, the AI designer, the quick generator, an import and an edit. Rows with source momah_2024 are the Saudi Ministry of Municipal and Rural Affairs and Housing's «اشتراطات إنشاء المباني السكنية» (2024), clause 4-1-5 «مساحات الغرف والفراغات السكنية», checked against the official text on 2026-12-10; the domestic worker's, driver's and guard's rooms are without their own bathroom, and an internal corridor has a width only. Rows with source acs are ACS's own practical floors kept from before (IRC R304.3 habitable 2.13 m, R311.6 hallway 0.914 m), not a regulation, and are said as «الحد الأدنى العملي». A room of a blocking role (acs_residential_access.HABITABLE_WIDTH) below its row waits for the owner's acceptance; any other room below its row is a note. wc_name reads a room drawn as a bathroom but named a WC («دورة مياه»، «مرحاض»، «تواليت») and not «حمام», over the name with ة as ه and every alef plain, as the WC the clause names «دورة المياه (المرحاض)». before_width_m is the clear short side each role was held to before this table (review 2026-12-01): on a version the owner approved under it, what only this table finds is a note, so an approved design never turns failing when it is opened again.",
+  "citation_ar": "اشتراطات المباني السكنية، البند 4-1-5",
+  "rooms": [
+    {"key": "majlis", "for_ar": "للمجلس", "roles": ["majlis"], "min_area_m2": 11.2, "min_width_m": 2.8, "source": "momah_2024"},
+    {"key": "dining", "for_ar": "لغرفة الطعام", "roles": ["dining"], "min_area_m2": 11.2, "min_width_m": 2.8, "source": "momah_2024"},
+    {"key": "living", "for_ar": "للصالة", "roles": ["living"], "min_area_m2": 11.2, "min_width_m": 2.8, "source": "momah_2024"},
+    {"key": "bedroom", "for_ar": "لغرفة النوم", "roles": ["bedroom"], "min_area_m2": 6.5, "min_width_m": 2.1, "source": "momah_2024"},
+    {"key": "kitchen", "for_ar": "للمطبخ", "roles": ["kitchen"], "min_area_m2": 5, "min_width_m": 1.8, "source": "momah_2024"},
+    {"key": "bathroom", "for_ar": "للحمام", "roles": ["bathroom"], "min_area_m2": 2.8, "min_width_m": 1.4, "source": "momah_2024"},
+    {"key": "wc", "for_ar": "لدورة المياه", "roles": ["wc", "toilet", "guest_wc", "guest_toilet", "powder_room"], "min_area_m2": 1.5, "min_width_m": 1.0, "source": "momah_2024"},
+    {"key": "maid_room", "for_ar": "لغرفة العاملة المنزلية", "roles": ["maid_room"], "min_area_m2": 6.5, "min_width_m": 2.1, "source": "momah_2024"},
+    {"key": "driver_room", "for_ar": "لغرفة السائق", "roles": ["driver_room"], "min_area_m2": 6.5, "min_width_m": 2.1, "source": "momah_2024"},
+    {"key": "guard_room", "for_ar": "لغرفة الحارس", "roles": ["guard_room"], "min_area_m2": 6.5, "min_width_m": 2.1, "source": "momah_2024"},
+    {"key": "corridor", "for_ar": "للممر الداخلي", "roles": ["corridor"], "min_area_m2": null, "min_width_m": 0.9, "source": "momah_2024"},
+    {"key": "office", "roles": ["office"], "min_area_m2": null, "min_width_m": 2.1, "source": "acs"},
+    {"key": "entrance", "roles": ["entrance"], "min_area_m2": null, "min_width_m": 0.9, "source": "acs"},
+    {"key": "lobby", "roles": ["lobby"], "min_area_m2": null, "min_width_m": 0.9, "source": "acs"}
+  ],
+  "wc_name": "دور(?:ه|ات)\\s+(?:ال)?مياه|مرحاض|مراحيض|تواليت|(?<![a-z])(?:wc|toilet|powder)(?![a-z])",
+  "bath_name": "حمام|(?<![a-z])bath",
+  "before_width_m": {"bedroom": 2.1, "maid_room": 2.1, "driver_room": 2.1, "living": 2.1, "majlis": 2.1, "dining": 2.1,
+                     "office": 2.1, "kitchen": 1.6, "bathroom": 0.9, "corridor": 0.9, "entrance": 0.9, "lobby": 0.9}
+}

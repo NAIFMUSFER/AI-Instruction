@@ -8,6 +8,7 @@ import { apartmentDoorPairs } from './apartment-door-pairs.mjs';
 import { preview as plotPreview } from './plot-rules.mjs';
 import { NEGATION, NOT_NEEDED, flatRooms, roomSizes, statedShapes } from './brief-program.mjs';
 import { CENTRELINE, clearRoomSize, fmt } from './room-dimensions.mjs';
+import { roomMinimums } from '../generated/requirement-metrics.mjs';
 export { apartmentDoorPairs };
 
 const round = value => Math.round(value * 1000) / 1000;
@@ -194,7 +195,11 @@ function courtyardPlan(width,depth,index,storeyHeight,courtyard) {
   const gallery=1.5, hallWidth=1.6, coreDepth=4.2, stairWidth=2.4;
   const galleryX=round(vx-gallery), galleryZ=round(vz-gallery), galleryBack=round(farZ+gallery);
   const hallX=round(galleryX-hallWidth), coreBack=round(galleryBack+coreDepth);
-  const foyerEnd=round(galleryZ-2.2), foyerStart=round(foyerEnd-2.2);
+  // B13: the majlis keeps its minimum clear area (roomMinimums, «اشتراطات المباني السكنية،
+  // البند 4-1-5»); the foyer gives it the depth it lacks, down to 1.6 m.
+  const majlisDepth=roomMinimums.majlis.min_area_m2/(gallery+hallWidth-wallThickness)+wallThickness;
+  const foyerEnd=round(galleryZ-2.2);
+  const foyerStart=round(Math.max(foyerEnd-2.2,Math.min(Math.ceil((top+majlisDepth)*100)/100,foyerEnd-1.6)));
   const masterDepth=round(bottom-coreBack), rearBathSplit=round((coreBack+bottom)/2);
   if(hallX-left<3.5 || voidW-stairWidth<1.3 || foyerStart-top<2.8 || masterDepth<3.2)
     unsupported('لا تتسع الأبعاد المحددة للفناء وممره المشترك وغرف الشقتين. زِد عرض المبنى أو عمقه، أو صغّر الفناء.');

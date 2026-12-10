@@ -110,8 +110,8 @@ class TrimHoldsTheClearMinimum(unittest.TestCase):
         kept = room(trimmed, 'level_0', 'bed_a')
         self.assertEqual(kept['rect'], [0, 0, 2.3, 4])
         import acs_residential_access as A
-        self.assertFalse(A.too_narrow(trimmed, kept, A.MIN_SHORT_SIDE_M['bedroom']),
-                         'the trimmed bedroom passes the clear minimum the review holds it to')
+        self.assertIsNone(A.below_minimum(trimmed, kept),
+                          'the trimmed bedroom passes the clear minimum the review holds it to')
 
 
 if __name__ == '__main__':

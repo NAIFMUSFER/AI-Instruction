@@ -76,8 +76,9 @@ CHECK_FILES = (
     "acs_brief_check.py", "acs_site_features.py",
 )
 # Data a check module reads beside it, mounted with the modules: acs_brief_check reads
-# the everyday room words, counts and capacity words from acs_room_words.json (G-33).
-CHECK_DATA = ("acs_room_words.json",)
+# the everyday room words, counts and capacity words from acs_room_words.json (G-33);
+# acs_residential_access reads the minimum room sizes from acs_room_minimums.json (B13).
+CHECK_DATA = ("acs_room_words.json", "acs_room_minimums.json")
 # What the sandbox installs before the agent starts (environment packages), so
 # drawings do not depend on what the agent remembers to install. Pinned like
 # requirements.in, at the server's own versions where it pins the package

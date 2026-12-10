@@ -194,7 +194,10 @@ class Rooms(unittest.TestCase):
         self.assertEqual([i["room_ref"] for i in narrow], [["g", "maid"]])
         # Launch QA round 2 (P-101): «أقصر أضلاعه 2 م» of a room the plan and its PDF state
         # 3.35 × 1.80. The note states the side between the walls' faces, as they do.
-        self.assertIn("أقصر أضلاعه الصافية 1.75 م، أقل من الحد الأدنى العملي 2.1 م", narrow[0]["message"])
+        # B13: and the area, against the Saudi minimum it is below, with its source.
+        self.assertIn("أقصر أضلاعه الصافية 1.75 م ومساحته الصافية 6.04 م²، أقل من الحد الأدنى لغرفة العاملة"
+                      " المنزلية (عرض 2.1 م ومساحة 6.5 م²) في اشتراطات المباني السكنية، البند 4-1-5",
+                      narrow[0]["message"])
         self.assertNotIn("1.95", narrow[0]["message"], "never the wall-centreline side, unnamed")
         self.assertEqual(narrow[0]["accept"], "أقبل غرفة ضيقة")
         # A room whose walls cannot be measured: its centreline side, named so.
@@ -217,15 +220,17 @@ class Rooms(unittest.TestCase):
             found = [i for i in blocking if i["code"] == "ROOM_TOO_NARROW"]
             self.assertEqual(bool(found), narrow, width)
             if narrow:
-                self.assertIn("أقصر أضلاعه الصافية %g م، أقل من الحد الأدنى العملي 2.1 م" % round(width - 0.2, 2),
+                self.assertIn("أقصر أضلاعه الصافية %g م، أقل من الحد الأدنى لغرفة العاملة المنزلية (عرض 2.1 م)"
+                              " في اشتراطات المباني السكنية، البند 4-1-5" % round(width - 0.2, 2),
                               found[0]["message"])
         # A service room's note (narrow_rooms) is measured the same way: a kitchen 1.75 m
-        # on its centrelines is 1.55 m clear, under its 1.6 m.
+        # on its centrelines is 1.55 m clear, under its 1.8 m (B13; 1.6 m before).
         kitchen = with_maid(1.75, "kitchen")
         notes = [i for i in A.narrow_rooms(kitchen) if i["room_ref"] == ["g", "maid"]]
         self.assertEqual(len(notes), 1)
-        self.assertIn("أقصر أضلاعه الصافية 1.55 م، أقل من الحد الأدنى العملي 1.6 م", notes[0]["message"])
-        self.assertEqual(A.narrow_rooms(with_maid(1.85, "kitchen")), [])
+        self.assertIn("أقصر أضلاعه الصافية 1.55 م، أقل من الحد الأدنى للمطبخ (عرض 1.8 م) في اشتراطات المباني"
+                      " السكنية، البند 4-1-5", notes[0]["message"])
+        self.assertEqual(A.narrow_rooms(with_maid(2.0, "kitchen")), [])
         # Walls that cannot be read: the centreline side, as before.
         with patch("acs_room_dimensions.clear_room_size", side_effect=ValueError("walls")):
             self.assertFalse([i for i in A.room_quality(with_maid(2.29))[0] if i["code"] == "ROOM_TOO_NARROW"])

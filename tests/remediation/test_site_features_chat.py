@@ -141,6 +141,15 @@ class Lifecycle(unittest.TestCase):
         generated = L.propose(REVIEW_BRIEF, REVIEW_REQUIREMENTS, rules)
         head = S.generate_and_save(self.store, PROJECT, ACTOR, plot_command(plot=REAR_YARD_PLOT),
                                    runner=Runner(generated))
+        # B13 (2026-12-10): this floor cannot hold both flats' majlis at the Saudi minimum
+        # (11.2 m² clear) beside their living rooms and bedrooms; the owner accepts them.
+        small = [f for f in S.view(self.store, PROJECT, ACTOR)['review_findings']
+                 if f['code'] == 'ROOM_TOO_NARROW' and f.get('accept_room')]
+        self.assertTrue(small and all('مجلس' in f['message'] for f in small), small)
+        for finding in small:
+            head = S.accept_room_finding(self.store, PROJECT, ACTOR, {
+                'action': 'accept_room_finding', 'expected_head': head, 'room_ref': finding['room_ref'],
+                'code': 'ROOM_TOO_NARROW', 'confirmed': True})['head']
         self.assertTrue(S.view(self.store, PROJECT, ACTOR)['authority']['can_approve_concept'])
         before = S.workspace(self.store, PROJECT, ACTOR).get(head).model
         candidate = copy.deepcopy(before)

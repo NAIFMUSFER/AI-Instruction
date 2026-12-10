@@ -328,8 +328,11 @@ def _review_key(ws, revision_id):
         bound = ws.get(revision_id)
         parent_id = bound.parent_id
         parent = ws.get(parent_id).model_hash if parent_id else None
+        # A version the owner approved is reviewed under the room minimums it was
+        # approved under (acs_residential_access.approved_context, B13).
+        approved = ws.approved(revision_id)
         # The verifier the workspace was built with (workspace() reads this name).
-        return (revision_id, bound.bound_content_hash, parent_id, parent, existing_geometry_verifier)
+        return (revision_id, bound.bound_content_hash, parent_id, parent, approved, existing_geometry_verifier)
     except Exception:
         return None  # reviewed as before, and nothing is kept
 

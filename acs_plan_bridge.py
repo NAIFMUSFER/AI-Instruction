@@ -1232,9 +1232,11 @@ def existing_geometry_verifier(building: dict) -> dict:
     """
     import acs_validate as V
     findings, _, notes = V.review_building(building)
-    from acs_residential_access import narrow_rooms, scoped
-    if scoped(building):
-        notes = notes + narrow_rooms(building)  # advisory: a width floor by role, never blocking
+    # A kitchen, bathroom, WC or corridor below its minimum size (acs_room_minimums.json)
+    # is a note in every lived-in building, a villa as an apartment (B13); never blocking.
+    from acs_residential_access import narrow_rooms, residential
+    if residential(building):
+        notes = notes + narrow_rooms(building)
     # A plan transcribed from the owner's file draws only the doors visible in
     # it: missing doors and paths there are disclosed notes, not errors.
     transcription = V.transcribed(building)
