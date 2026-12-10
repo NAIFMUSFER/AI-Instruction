@@ -20,6 +20,8 @@
 # NOT_EVALUATED، ولا تُصنَّع هنا كأخطاء إصلاح.
 # =============================================================================
 
+import acs_room_shape as RS   # bays and chamfers; standard library only, like this file
+
 MIN_ROOM_AREA = 1.0        # م² — أصغر من ذلك غالباً خطأ
 SPLIT_AREA = 30.0          # م² — حيّز أكبر من هذا يجب تفتيته لغرف (سكني فقط)
 MIN_CORRIDOR_W = 1.2       # م — أقل عرض ممر
@@ -130,8 +132,38 @@ def _core_key(rid):
     return low
 
 
-def _shared_edge(a, b):
-    """هل يتلامس المستطيلان على جدار مشترك بطول كافٍ؟ يعيد الطول أو 0."""
+def _legs_span(lo, hi, rect, edge, room):
+    """[lo, hi] (absolute, along the edge) less the room's chamfer legs on ``edge``."""
+    if not RS.has_shape(room):
+        return lo, hi
+    first, last, _ = RS.legs(room, edge, list(rect))
+    origin = rect[0] if edge in ("N", "S") else rect[1]
+    return max(lo, origin + first), min(hi, origin + last)
+
+
+def _shared_edge_shaped(a, b, ra, rb):
+    """_shared_edge for rooms with chamfers: a wall the corner cut removed is not shared."""
+    ax, az, aw, ad = a
+    bx, bz, bw, bd = b
+    for ea, eb, touch in (("E", "W", abs(ax + aw - bx) <= GEOM_TOL), ("W", "E", abs(bx + bw - ax) <= GEOM_TOL)):
+        if touch:
+            lo, hi = _legs_span(max(az, bz), min(az + ad, bz + bd), a, ea, ra)
+            lo, hi = _legs_span(lo, hi, b, eb, rb)
+            return hi - lo if hi > lo else 0.0
+    for ea, eb, touch in (("S", "N", abs(az + ad - bz) <= GEOM_TOL), ("N", "S", abs(bz + bd - az) <= GEOM_TOL)):
+        if touch:
+            lo, hi = _legs_span(max(ax, bx), min(ax + aw, bx + bw), a, ea, ra)
+            lo, hi = _legs_span(lo, hi, b, eb, rb)
+            return hi - lo if hi > lo else 0.0
+    return 0.0
+
+
+def _shared_edge(a, b, ra=None, rb=None):
+    """هل يتلامس المستطيلان على جدار مشترك بطول كافٍ؟ يعيد الطول أو 0.
+
+    ra / rb: the rooms, when known; a chamfer's legs are left out of the shared wall."""
+    if RS.has_shape(ra) or RS.has_shape(rb):
+        return _shared_edge_shaped(a, b, ra, rb)
     ax, az, aw, ad = a
     bx, bz, bw, bd = b
     # جدار رأسي (يتشاركان قيمة x)
@@ -188,7 +220,7 @@ def _opening_vertical_overlap(a, b, same_kind):
     return a[0] < b[1] - GEOM_TOL and b[0] < a[1] - GEOM_TOL
 
 
-def _edge_neighbours(rect, edge, others, opening_span=None):
+def _edge_neighbours(rect, edge, others, opening_span=None, room=None, rooms=None):
     """الغرف التي تلامس هذه الحافّة تحديداً — الحافّة المقصودة لا مقابلها.
 
     الاصطلاح ليس تخميناً: acs_bim.py سطر ٣٣٠ يعرّفه صراحةً
@@ -196,11 +228,32 @@ def _edge_neighbours(rect, edge, others, opening_span=None):
     وهو المصدر الوحيد المعتمد في النظام. نسخةٌ أولى من هذه الدالة قبلت
     الجانبين احتياطاً لاصطلاح ظُنّ غير معلن، فأبلغت عن نوافذ على واجهات
     خارجية لمجرّد أن غرفةً تلامس الجدار **المقابل**. تصحيحه أسقط الإنذارات
-    الكاذبة، ولم يُسقط بلاغاً حقيقياً واحداً."""
+    الكاذبة، ولم يُسقط بلاغاً حقيقياً واحداً.
+
+    room / rooms ({id: room}), when known: a chamfer's legs, of this room or of
+    the neighbour, are no shared wall."""
     x, z, w, d = rect
     hits = []
+    opposite = {"N": "S", "S": "N", "W": "E", "E": "W"}
     for rid, o in others:
         ox, oz, ow, od = o
+        other = (rooms or {}).get(rid)
+        if RS.has_shape(room) or RS.has_shape(other):
+            if edge in ("N", "S"):
+                touch = abs((oz + od - z) if edge == "N" else (z + d - oz)) <= GEOM_TOL
+                lo, hi = max(x, ox), min(x + w, ox + ow)
+            else:
+                touch = abs((ox + ow - x) if edge == "W" else (x + w - ox)) <= GEOM_TOL
+                lo, hi = max(z, oz), min(z + d, oz + od)
+            lo, hi = _legs_span(lo, hi, rect, edge, room)
+            lo, hi = _legs_span(lo, hi, o, opposite[edge], other)
+            if touch and hi - lo > GEOM_TOL:
+                if opening_span is not None:
+                    origin = x if edge in ("N", "S") else z
+                    if min(origin + opening_span[1], hi) - max(origin + opening_span[0], lo) <= GEOM_TOL:
+                        continue
+                hits.append(rid)
+            continue
         if edge == "N":
             touch = abs(oz + od - z) <= GEOM_TOL
             ov = min(x + w, ox + ow) - max(x, ox)
@@ -225,6 +278,36 @@ def _edge_neighbours(rect, edge, others, opening_span=None):
                     continue
             hits.append(rid)
     return hits
+
+
+def _has_door(r):
+    """A door of the room's own, or one on its bays or chamfers."""
+    return bool(r.get("doors")) or RS.has_feature_door(r)
+
+
+def _feature_entrance(r):
+    """A door on a bay, or on an open chamfer («residual» not solid), opens outside the
+    building: a bay stands out of an exterior wall (one into a neighbour is an overlap,
+    reported above) and an open chamfer's cut corner is open air."""
+    for bay in (r.get("bays") if isinstance(r.get("bays"), list) else []):
+        if isinstance(bay, dict) and bay.get("doors"):
+            return True
+    for ch in (r.get("chamfers") if isinstance(r.get("chamfers"), list) else []):
+        if isinstance(ch, dict) and ch.get("doors") and ch.get("residual") != "solid":
+            return True
+    return False
+
+
+def room_feature_issues(tmpl, rid, r, b):
+    """Arabic findings on a room's bays and chamfers ("[tmpl/rid] ..."), shared with
+    acs_plan_review._geometry. A core or envelope space takes no features: a stair or
+    lift shaft runs straight through the slabs, and the envelope is the outer line."""
+    if not RS.has_shape(r):
+        return []
+    if _is_core(rid, r) or _is_envelope(rid):
+        return ["[%s/%s] حيّز نواة أو غلاف لا يأخذ بروزًا ولا شطفًا — احذف البروز والشطف منه."
+                % (tmpl, rid)]
+    return ["[%s/%s] %s" % (tmpl, rid, f["message"]) for f in RS.check_room(r, RS.wall_t_of(b, r))]
 
 
 def building_type(b):
@@ -357,7 +440,7 @@ def review_building(b):
             issues.append("القالب '%s' بلا غرف — أضِف غرفه." % tmpl)
             continue
 
-        rects = []
+        rects, rect_rooms = [], []
         for r in rooms:
             rid = r.get("id", "?")
             rect = r.get("rect")
@@ -383,6 +466,14 @@ def review_building(b):
             if x < -0.01 or z < -0.01 or x + w > W + 0.01 or z + d > D + 0.01:
                 issues.append("[%s/%s] خارج مسطح البناء (%.1f×%.1f): rect=%s — أعِد وضعها بالداخل."
                               % (tmpl, rid, W, D, [round(v, 2) for v in (x, z, w, d)]))
+            elif RS.has_shape(r):
+                box = RS.bounds(r)
+                if box and (box[0] < -0.01 or box[1] < -0.01 or box[2] > W + 0.01 or box[3] > D + 0.01):
+                    issues.append("[%s/%s] بروزها يخرج عن مسطح البناء (%.1f×%.1f): حدود الغرفة مع بروزها "
+                                  "من (%.2f، %.2f) إلى (%.2f، %.2f) — قلّل عمق البروز أو أزِح الغرفة."
+                                  % (tmpl, rid, W, D, box[0], box[1], box[2], box[3]))
+            if RS.has_shape(r):
+                issues.extend(room_feature_issues(tmpl, rid, r, b))
             if area < MIN_ROOM_AREA:
                 issues.append("[%s/%s] مساحتها %.1f م² صغيرة جداً." % (tmpl, rid, area))
 
@@ -417,7 +508,7 @@ def review_building(b):
                 or str(r.get("role") or "").lower() in COURT_ROLES
 
             # باب لكل غرفة داخلية (عدا الأسوار والمواقف والمناطق المفتوحة)
-            if not strict and not r.get("doors") and not outdoor and not openz \
+            if not strict and not _has_door(r) and not outdoor and not openz \
                     and "parking" not in low and not r.get("docks"):
                 if transcription:
                     advisories.append({"code": "DOOR_NOT_VISIBLE", "room_ref": [tmpl, rid],
@@ -481,16 +572,26 @@ def review_building(b):
                                       % (tmpl, rid, vertical[1], float(wall_h)))
 
             rects.append((rid, (x, z, w, d)))
+            rect_rooms.append(r)
             tmpl_rects[tmpl].append((rid, (x, z, w, d)))
 
         # التداخل — (الغلاف الخارجي يحتوي بقية الأحياز فنستثنيه)
-        rects = [rc for rc in rects if not _is_envelope(rc[0])]
+        kept = [k for k, rc in enumerate(rects) if not _is_envelope(rc[0])]
+        rects, rect_rooms = [rects[k] for k in kept], [rect_rooms[k] for k in kept]
         seen = 0
         for i in range(len(rects)):
             for j in range(i + 1, len(rects)):
                 if _overlap(rects[i][1], rects[j][1]):
                     issues.append("[%s] تداخل بين '%s' و'%s' — أزِح إحداهما."
                                   % (tmpl, rects[i][0], rects[j][0]))
+                    seen += 1
+                    if seen >= 12:
+                        break
+                elif (RS.has_shape(rect_rooms[i]) or RS.has_shape(rect_rooms[j])) \
+                        and RS.bay_overlap(rect_rooms[i], rect_rooms[j], GEOM_TOL) > 0:
+                    issues.append("[%s] بروز يتداخل بين '%s' و'%s' (%.2f م²) — قلّل البروز أو أزِح إحدى الغرفتين."
+                                  % (tmpl, rects[i][0], rects[j][0],
+                                     RS.bay_overlap(rect_rooms[i], rect_rooms[j], GEOM_TOL)))
                     seen += 1
                     if seen >= 12:
                         break
@@ -608,7 +709,7 @@ def review_building(b):
                     # outdoor space, so a window facing it is on a facade.
                     # So is an open-air terrace or balcony: it is roofless,
                     # and a window onto it is how a room opens to it.
-                    nbrs = [n for n in _edge_neighbours(rect, e, others, (lo, hi))
+                    nbrs = [n for n in _edge_neighbours(rect, e, others, (lo, hi), r, rooms_of)
                             if _enclosed(rooms_of.get(n) or {}) and not _open_air(rooms_of.get(n) or {})]
                     # لا فحص «باب لا يفتح على شيء» هنا. كُتب ثم أُسقط بالقياس:
                     # على ١٦٥ نموذجاً حقيقياً أطلق ٣٣ بلاغاً، كلّها كاذبة. السبب
@@ -645,6 +746,9 @@ def review_building(b):
                 if o.get("edge") in boundary:
                     entrances.append(rid)
                     break
+            else:
+                if RS.has_shape(r) and _feature_entrance(r):
+                    entrances.append(rid)
         # بلا مدخل معروف لا يُدّعى انعزال: الغياب ليس دليلاً.
         if entrances and internal:
             adj = {rid: [] for rid, _ in entries}
@@ -652,7 +756,7 @@ def review_building(b):
                 for j in range(i + 1, len(entries)):
                     a_id, a = entries[i]
                     b_id, bb = entries[j]
-                    if _shared_edge(a, bb) >= SHARED_EDGE_MIN:
+                    if _shared_edge(a, bb, rooms_of.get(a_id), rooms_of.get(b_id)) >= SHARED_EDGE_MIN:
                         adj[a_id].append(b_id)
                         adj[b_id].append(a_id)
             reach, stack = set(entrances), list(entrances)
@@ -663,12 +767,12 @@ def review_building(b):
                         continue
                     # يُعبَر إلى حيّز إن كان له باب أصلاً — حيّز بلا باب
                     # مرصود سلفاً بفحص «بلا باب» أعلاه.
-                    if (rooms_of.get(nxt) or {}).get("doors") \
+                    if _has_door(rooms_of.get(nxt) or {}) \
                             or _is_open_zone(rooms_of.get(nxt) or {}):
                         reach.add(nxt)
                         stack.append(nxt)
             unreachable = [rid for rid in internal
-                           if rid not in reach and (rooms_of.get(rid) or {}).get("doors")]
+                           if rid not in reach and _has_door(rooms_of.get(rid) or {})]
             for rid in unreachable[:PER_CHECK_CAP]:
                 text = ("[%s/%s] لا يوصل إليه: أبوابه لا تتّصل بأي مسار يبدأ من مدخل — "
                         "أضِف باباً على حافّة مشتركة مع ممرّ أو حيّز موصول." % (tname, rid))

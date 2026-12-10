@@ -56,6 +56,12 @@ def _shape_supported(room):
     return not (room.get("polygon") or room.get("shape") or room.get("vertices"))
 
 
+def _has_features(room):
+    """Bays or chamfers (acs_room_shape.has_shape): supported, the layer drawing the
+    room's rectangle and saying so (SPACE_SHAPE_APPROXIMATED)."""
+    return any(room.get(key) is not None and room.get(key) != [] for key in ("bays", "chamfers"))
+
+
 def _space_id(bid, tmpl, room, i):
     return room.get("space_id") or "%s.%s.%s" % (bid, tmpl, room.get("id") or ("sp_%d" % i))
 
@@ -415,6 +421,10 @@ def compile_architecture(building, building_id="bld_0", position=None, rotation_
                                               "detail": "a non-rectangular outline is present; "
                                                         "it was NOT approximated as a rectangle"})
                 out["issues"].append({"code": "SPACE_SHAPE_UNSUPPORTED", "subject": sid})
+            if supported and _has_features(room):
+                out["approximations"].append({"space_id": sid, "reason": "SPACE_SHAPE_APPROXIMATED",
+                                              "detail": "bays and chamfers are not in this layer; "
+                                                        "the space is its rectangle here"})
         bbox = _bbox(all_rects)
 
         segs = _wall_segments(rooms, wall_h_default, thickness, str((building.get("meta") or {}).get("type", "")).lower() in ("warehouse", "industrial", "factory", "logistics"))

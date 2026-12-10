@@ -2,6 +2,7 @@
 import json
 import math
 from acs_plan_review import _structure, _geometry, canonical, _number, PlanError
+import acs_room_shape as RS
 
 # The paid position repair needs only this policy. Without it the call took the
 # generic generation system prompt (about 9,300 characters for a warehouse),
@@ -18,12 +19,16 @@ def place_nonoverlapping(building):
     """Bounded greedy placement; failure is not proof that no packing exists.
 
     Single-level, detail-free drafts only. No rotation, resize, room deletion,
-    or changes to site dimensions. Canonical admission remains mandatory.
+    or changes to site dimensions. Canonical admission remains mandatory. A room
+    with bays or chamfers (acs_room_shape) is a detail this placement cannot carry:
+    such a draft is not placed.
     """
     if len(building['levels']) != 1 or len(building['floors']) != 1:
         return None
     template, floor = next(iter(building['floors'].items()))
     rooms = floor['rooms']
+    if any(RS.has_shape(r) for r in rooms):
+        return None
     w, d = building['site']['w'], building['site']['d']
     if math.fsum(r['rect'][2] * r['rect'][3] for r in rooms) > w*d + 1e-8*max(1, w*d):
         raise PlanError('PLAN_GEOMETRY_AREA_EXCEEDS_SITE',
