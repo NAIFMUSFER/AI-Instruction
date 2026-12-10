@@ -65,7 +65,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
     </form>
     <section id="guestConfirm" class="guest-confirm" dir="rtl" role="region" aria-labelledby="guestConfirmTitle" aria-live="polite" hidden>
       <h3 id="guestConfirmTitle">فهمنا:</h3><ul id="guestConfirmRows"></ul>
-      <div id="guestConfirmUnsupported" class="guest-confirm-unsupported" hidden><p>غير مدعوم في المولّد المحلي بعد، ولن يُرسم:</p><ul></ul></div>
+      <div id="guestConfirmUnsupported" class="guest-confirm-unsupported" hidden><p>لن ترسمه المسودة المجانية:</p><ul></ul></div>
       <div class="guest-confirm-actions"><button id="guestConfirmDraw" type="button">ارسم</button><button id="guestConfirmEdit" type="button">عدّل</button></div>
     </section></section>
     <section id="guestSoftwareResult" hidden>
@@ -151,6 +151,19 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
     }));
     const unsupported=$('guestConfirmUnsupported');
     unsupported.querySelector('ul').replaceChildren(...(summary.notDrawn||[]).map(text=>{const item=document.createElement('li');item.textContent=text;return item;}));
+    // Room sizes asked beside the sizes drawn, as a table (UI review 2026-12-10).
+    unsupported.querySelector('.guest-confirm-sizes')?.remove();
+    if((summary.sizes||[]).length){
+      const table=document.createElement('table');table.className='guest-confirm-sizes';
+      const head=table.createTHead().insertRow();
+      for(const text of ['الغرفة','طلبت','سيُرسم']){const cell=document.createElement('th');cell.scope='col';cell.textContent=text;head.append(cell);}
+      const body=table.createTBody();
+      for(const size of summary.sizes){
+        const row=body.insertRow();row.insertCell().textContent=size.label;row.insertCell().textContent=size.asked;
+        const drawn=row.insertCell();for(const text of [].concat(size.drawn))drawn.append(Object.assign(document.createElement('span'),{textContent:text}));
+      }
+      unsupported.append(table);
+    }
     unsupported.hidden=!(summary.notDrawn||[]).length;
     pendingDraw=draw;card.hidden=false;
     $('guestConfirmDraw').scrollIntoView({block:'nearest'});$('guestConfirmDraw').focus({preventScroll:true});

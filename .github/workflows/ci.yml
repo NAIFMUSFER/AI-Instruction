@@ -111,6 +111,7 @@ jobs:
                    tests/remediation/test_room_shape.py \
                    tests/remediation/test_room_shape_validate.py \
                    tests/remediation/test_room_shape_consumers.py \
+                   tests/remediation/test_room_shape_drawings.py \
                    tests/remediation/test_agent_designer.py \
                    tests/remediation/test_designer_workspace.py \
                    tests/remediation/test_ready_examples.py \
@@ -213,7 +214,8 @@ jobs:
                    tests/phase8/test_parity.js \
                    tests/phase9/test_parity.js \
                    tests/phase9_1/test_parity.js \
-                   tests/phase9_2/test_parity.js
+                   tests/phase9_2/test_parity.js \
+                   tests/remediation/test_saudi_words_parity.mjs
       - name: The JS mirrors themselves (run against the shipped page bundle)
         shell: bash
         run: |
@@ -1203,6 +1205,7 @@ jobs:
             tests/remediation/test_stacked_openings.mjs \
             tests/remediation/test_designer_model_view.mjs \
             tests/remediation/test_design_status.mjs \
+            tests/remediation/test_type_scope_ui.mjs \
             tests/remediation/test_designer_entrance.mjs \
             tests/remediation/test_photoreal_ui.mjs \
             tests/remediation/test_photoreal_album_ui.mjs \

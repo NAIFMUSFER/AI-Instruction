@@ -1,0 +1,292 @@
+"""Plan B1 (gap G-01): what the review did not check for this building type.
+
+A hospital's review showed only generic rows, green where they ran, and nothing
+said that its exits, bed corridors and access for disabled people were never
+checked. acs_type_scopes.json names, for every building type, the checks that
+matter for it; acs_plan_review.review() returns them as "type_scope", each row
+CHECKED only when one of its check codes ran on that revision ("checks_run").
+
+These tests hold that:
+- the JSON covers every program id and names only checks the review records;
+- a hospital, a school and an office list their rows, none checked;
+- a villa and a warehouse whose checks ran show those rows checked, and the same
+  type whose checks did not run (broken geometry, a type the model does not
+  carry) shows them NOT_CHECKED: the type alone never turns a row green;
+- every path agrees: the review the generators, uploads and chat edits all go
+  through, the workspace state, a child revision, a plan read from a file, and a
+  design whose model names no type;
+- report.md (the designer's) carries the same section, and the sheets name the type.
+
+Run: ACS_ENV=test PYTHONPATH=.:tests/remediation python3 tests/remediation/test_audit_type_scopes.py
+"""
+from __future__ import annotations
+
+import copy
+import json
+import re
+import tempfile
+import unittest
+from pathlib import Path
+
+import acs_designer_workspace as DW
+import acs_plan_drafting as D
+import acs_programs as P
+import acs_report_facts as FACTS
+import acs_type_scopes as TS
+import acs_workspace_service as S
+from acs_plan_bridge import existing_geometry_verifier
+from acs_plan_lock_binding import PlanLockWorkspace
+from acs_plan_projection import project
+from acs_plan_review import PlanWorkspace
+from acs_plan_store import SQLitePlanStore
+from acs_plan_store_port import SQLitePlanStoreAdapter
+from acs_plan_store_reload import load_workspace
+
+ROOT = Path(__file__).resolve().parents[2]
+FIXTURES = Path(__file__).resolve().parent / "fixtures" / "villa_program"
+PROJECT = "11111111-1111-4111-8111-111111111111"
+ACTOR = "22222222-2222-4222-8222-222222222222"
+ARABIC = re.compile("[؀-ۿ]")
+LATIN_OR_DIGIT = re.compile("[A-Za-z0-9٠-٩۰-۹]")
+
+
+def building(kind=None, rooms=None):
+    """One storey, a ward-like room and a corridor with a door out: valid geometry."""
+    meta = {} if kind is None else {"type": kind}
+    return {"site": {"w": 30, "d": 30}, "floor_height": 3.6, "wall_h": 3.4, "wall_t": 0.2, "meta": meta,
+            "levels": [{"index": 0, "template": "g"}],
+            "floors": {"g": {"rooms": rooms or [
+                {"id": "room_a", "role": "office", "name": "غرفة", "rect": [0, 0, 6, 5],
+                 "doors": [{"id": "d1", "edge": "E", "offset": 1, "w": 1.2}]},
+                {"id": "hall", "role": "corridor", "name": "ممر", "rect": [6, 0, 2.4, 5],
+                 "doors": [{"id": "d2", "edge": "S", "offset": 0.5, "w": 1.2}]}]}}}
+
+
+def warehouse(kind="warehouse"):
+    """A U-flow warehouse (test_warehouse_planning.model), on its site."""
+    rows = [("receiving", [0, 40, 40, 18]), ("shipping", [40, 40, 40, 18]), ("storage", [0, 58, 80, 40]),
+            ("office", [0, 98, 20, 10]), ("packing", [20, 98, 60, 10])]
+    model = {"meta": {"type": kind} if kind else {}, "site": {"w": 80, "d": 120},
+             "floor_height": 12.0, "wall_h": 11.0, "wall_t": 0.3,
+             "levels": [{"id": "L0", "index": 0, "template": "ground"}],
+             "floors": {"ground": {"rooms": [
+                 {"id": rid, "name": rid, "role": rid, "rect": list(rect), "walls": "full" if rid == "office" else "none"}
+                 for rid, rect in rows]}}}
+    return model
+
+
+def review(model, brief, requirements=(), lock=True):
+    ws = PlanLockWorkspace(existing_geometry_verifier) if lock else PlanWorkspace(existing_geometry_verifier)
+    rev = ws.propose(copy.deepcopy(model), brief=brief, requirements=list(requirements), expected_head=None,
+                     note="type scope")
+    return ws.review(rev.id)
+
+
+def statuses(scope):
+    return {row["id"]: row["status"] for row in scope["rows"]}
+
+
+def labels(scope, status="NOT_CHECKED"):
+    return [row["label_ar"] for row in scope["rows"] if row["status"] == status]
+
+
+class TheSpec(unittest.TestCase):
+    def test_every_program_has_rows_and_every_row_names_known_checks(self):
+        self.assertEqual(set(P.PROGRAMS) - set(TS.SPEC["types"]), set(), "a building type with no rows")
+        self.assertIn(TS.UNKNOWN, TS.SPEC["types"])
+        for type_id, ids in TS.SPEC["types"].items():
+            self.assertTrue(ids, type_id)
+            self.assertEqual(len(ids), len(set(ids)), type_id)
+            for rid in ids:
+                self.assertIn(rid, TS.SPEC["rows"], (type_id, rid))
+        used = {rid for ids in TS.SPEC["types"].values() for rid in ids}
+        self.assertEqual(set(TS.SPEC["rows"]) - used, set(), "a row no type lists")
+        for rid, row in TS.SPEC["rows"].items():
+            self.assertLessEqual(set(row["check_codes"]), TS.CHECK_CODES, rid)
+
+    def test_every_word_is_plain_arabic_with_no_number_or_rule(self):
+        words = [TS.SPEC["title_ar"], TS.SPEC["line_ar"] % "", TS.SPEC["line_unknown_ar"],
+                 TS.SPEC["stamp_ar"] % "", TS.SPEC["stamp_unknown_ar"], *TS.SPEC["status_ar"].values()]
+        words += [row["label_ar"] for row in TS.SPEC["rows"].values()]
+        for text in words:
+            self.assertRegex(text, ARABIC)
+            self.assertNotRegex(text, LATIN_OR_DIGIT, text)
+
+    def test_the_rows_the_plan_names_for_a_hospital(self):
+        hospital = [row["label_ar"] for row in TS.rows("hospital")]
+        for label in ("عرض ممرات نقل الأسرّة", "مخارج الطوارئ ومسافة الهروب", "الوصول لذوي الإعاقة"):
+            self.assertIn(label, hospital)
+
+    def test_a_row_is_checked_only_when_one_of_its_checks_ran(self):
+        model = warehouse()
+        nothing = TS.scope(model, "", [])
+        self.assertEqual(nothing["type"], "warehouse")
+        self.assertEqual(set(statuses(nothing).values()), {"NOT_CHECKED"}, "the type alone turns nothing green")
+        ran = TS.scope(model, "", ["warehouse_planning"])
+        self.assertEqual({k for k, v in statuses(ran).items() if v == "CHECKED"},
+                         {"docks", "rack_aisles", "warehouse_egress", "clear_height"})
+        self.assertEqual(statuses(TS.scope(model, "", ["villa_program", "plot_rules"])), statuses(nothing),
+                         "a check of another type turns none of these rows green")
+        for type_id in TS.SPEC["types"]:
+            for row in TS.scope({"meta": {"type": type_id}}, "", [])["rows"]:
+                self.assertEqual((row["status"], row["status_ar"]), ("NOT_CHECKED", "غير مفحوص"), type_id)
+
+    def test_the_type_comes_from_the_model_then_the_brief(self):
+        self.assertEqual(TS.building_type({"meta": {"type": "hospital"}}, "فيلا"), "hospital")
+        self.assertEqual(TS.building_type({"meta": {}}, "مستشفى من دورين"), "hospital")
+        self.assertEqual(TS.building_type({"meta": {"type": "مدرسة ابتدائية"}}, ""), "school")
+        self.assertIsNone(TS.building_type({"meta": {}}, DW.PLAN_BRIEF), "an upload's brief names no type")
+        unknown = TS.scope({"meta": {}}, DW.PLAN_BRIEF, [])
+        self.assertEqual((unknown["type"], unknown["type_ar"], unknown["line_ar"]),
+                         (None, "", TS.SPEC["line_unknown_ar"]))
+        self.assertEqual([r["id"] for r in unknown["rows"]], TS.SPEC["types"][TS.UNKNOWN])
+
+
+class ThroughTheReview(unittest.TestCase):
+    """review() is what every path calls (generators, uploads, the designer, chat edits)."""
+
+    def check_type(self, kind, brief, name_ar):
+        result = review(building(kind), brief)
+        scope = result["type_scope"]
+        self.assertLessEqual(set(result["checks_run"]), TS.CHECK_CODES)
+        self.assertEqual((scope["type"], scope["type_ar"], scope["title_ar"]), (kind, name_ar, "ما لم نفحصه لهذا النوع"))
+        self.assertEqual(scope["line_ar"], TS.SPEC["line_ar"] % name_ar)
+        self.assertEqual([r["id"] for r in scope["rows"]], TS.SPEC["types"][kind])
+        self.assertEqual(labels(scope, "CHECKED"), [], "no check of this type exists yet")
+        return scope
+
+    def test_a_hospital_lists_what_was_not_checked(self):
+        scope = self.check_type("hospital", "مستشفى من دور واحد", "مستشفى")
+        for label in ("عرض ممرات نقل الأسرّة", "مخارج الطوارئ ومسافة الهروب", "الوصول لذوي الإعاقة"):
+            self.assertIn(label, labels(scope))
+
+    def test_a_school_lists_what_was_not_checked(self):
+        scope = self.check_type("school", "مدرسة من دور واحد", "مدرسة")
+        self.assertIn("مساحة الفصول لعدد الطلاب", labels(scope))
+
+    def test_an_office_lists_what_was_not_checked(self):
+        scope = self.check_type("office", "مبنى مكاتب من دور واحد", "مبنى مكاتب")
+        self.assertIn("عدد الموظفين لمساحة المكاتب", labels(scope))
+
+    def test_a_villa_whose_checks_ran_shows_them_checked(self):
+        case = json.loads((FIXTURES / "villa_livable.json").read_text(encoding="utf-8"))
+        model = copy.deepcopy(case["model"])
+        model.setdefault("meta", {})["type"] = "villa"
+        result = review(model, case["brief"], case["requirements"])
+        self.assertIn("villa_program", result["checks_run"])
+        self.assertEqual(statuses(result["type_scope"]),
+                         {"villa_program": "CHECKED", "plot": "CHECKED", "structure": "NOT_CHECKED",
+                          "fire_rating": "NOT_CHECKED", "mep": "NOT_CHECKED"})
+        # The same villa with broken geometry: the villa check never runs, so its row is not checked.
+        broken = copy.deepcopy(model)
+        first = broken["levels"][0]["template"]
+        rooms = broken["floors"][first]["rooms"]
+        rooms.append(dict(copy.deepcopy(rooms[0]), id="overlap_copy"))
+        result = review(broken, case["brief"], case["requirements"])
+        self.assertEqual(result["scopes"]["rectangular_geometry"], "FAIL")
+        self.assertNotIn("villa_program", result["checks_run"])
+        self.assertEqual(statuses(result["type_scope"])["villa_program"], "NOT_CHECKED")
+
+    def test_a_warehouse_whose_checks_ran_shows_them_checked(self):
+        result = review(warehouse(), "مستودع على أرض ٨٠ في ١٢٠ متر")
+        self.assertIn("warehouse_planning", result["checks_run"])
+        self.assertEqual(statuses(result["type_scope"]),
+                         {"docks": "CHECKED", "rack_aisles": "CHECKED", "warehouse_egress": "CHECKED",
+                          "clear_height": "CHECKED", "structure": "NOT_CHECKED", "fire_rating": "NOT_CHECKED",
+                          "mep": "NOT_CHECKED"})
+
+    def test_a_warehouse_only_the_brief_names_is_not_checked_as_one(self):
+        # The brief says «مستودع» but the model carries no type: the warehouse checks do not
+        # run on it, so its rows stay NOT_CHECKED although the type is read from the brief.
+        result = review(warehouse(kind=None), "مستودع على أرض ٨٠ في ١٢٠ متر")
+        self.assertNotIn("warehouse_planning", result["checks_run"])
+        self.assertEqual(result["type_scope"]["type"], "warehouse")
+        self.assertEqual(set(statuses(result["type_scope"]).values()), {"NOT_CHECKED"})
+
+
+class EveryPathAgrees(unittest.TestCase):
+    BRIEF = "مستشفى من دور واحد"
+
+    def test_the_workspace_state_child_revision_and_both_workspaces_agree(self):
+        direct = review(building("hospital"), self.BRIEF, lock=False)["type_scope"]
+        self.assertEqual(review(building("hospital"), self.BRIEF)["type_scope"], direct)
+        with tempfile.TemporaryDirectory() as tmp:
+            db = SQLitePlanStore(Path(tmp) / "plans.sqlite3")
+            db.create_project(PROJECT, owner_id=ACTOR)
+            store = SQLitePlanStoreAdapter(db)
+            ws = load_workspace(store, PROJECT, actor_id=ACTOR, verifier=S.existing_geometry_verifier)
+            first = ws.propose(building("hospital"), brief=self.BRIEF, requirements=[], expected_head=None,
+                               note="generated")
+            store.save_revision(PROJECT, actor_id=ACTOR, revision=ws.get(ws.head), expected_head=None)
+            view = S.view(store, PROJECT, ACTOR)
+            self.assertEqual(view["type_scope"], direct, "the review page reads the review's rows")
+            # A chat edit is a child revision with the same brief: the same rows.
+            edited = building("hospital")
+            edited["floors"]["g"]["rooms"][0]["name"] = "غرفة كشف"
+            ws = load_workspace(store, PROJECT, actor_id=ACTOR, verifier=S.existing_geometry_verifier)
+            child = ws.propose(edited, brief=self.BRIEF, requirements=[], expected_head=first.id, note="edit")
+            store.save_revision(PROJECT, actor_id=ACTOR, revision=ws.get(child.id), expected_head=first.id)
+            self.assertEqual(S.view(store, PROJECT, ACTOR, child.id)["type_scope"], direct)
+
+    def test_a_design_whose_model_names_no_type_reads_it_from_its_brief(self):
+        # The designer's schema does not require meta.type: the brief names the type.
+        self.assertEqual(review(building(), self.BRIEF)["type_scope"]["type"], "hospital")
+
+    def test_a_plan_read_from_the_owners_file_names_no_type_it_was_not_told(self):
+        model = building()
+        model["meta"]["acs_plan_source"] = {"mode": "preserve"}
+        result = review(model, DW.PLAN_BRIEF)
+        self.assertTrue(result.get("transcription"))
+        scope = result["type_scope"]
+        self.assertEqual((scope["type"], scope["line_ar"]), (None, TS.SPEC["line_unknown_ar"]))
+        self.assertEqual(set(statuses(scope).values()), {"NOT_CHECKED"})
+
+
+class ReportAndSheets(unittest.TestCase):
+    def test_report_md_carries_the_section_after_the_checks(self):
+        scope = review(building("hospital"), "مستشفى")["type_scope"]
+        text = FACTS.type_scope_markdown(scope)
+        self.assertTrue(text.startswith("## ما لم نفحصه لهذا النوع\n\nنوع المبنى: مستشفى."))
+        self.assertIn("- عرض ممرات نقل الأسرّة — غير مفحوص\n", text)
+        self.assertEqual(text.count("\n- "), len(labels(scope)))
+        self.assertEqual(FACTS.type_scope_markdown(None), "")
+        self.assertEqual(FACTS.type_scope_markdown(TS.scope(warehouse(), "", ["warehouse_planning"]))
+                         .count("\n- "), 3, "only the rows not checked are listed")
+        checks = FACTS.checks_summary(json.dumps({"checks": [{"module": "acs_validate", "blocking": [], "advisory": []}]}))
+        row = {"state": "SUCCEEDED",
+               "checkpoint": {"kind": DW.KIND, "session_id": "s", "review": {"checks": checks, "type_scope": scope}}}
+        self.assertTrue(DW.is_designer(row))
+        served = DW.annotate_report(row, b"# report\n").decode("utf-8")
+        self.assertEqual(served, FACTS.checks_markdown(checks) + "\n" + text + "\n---\n\n# report\n")
+        # A design saved before B1 has no section, and reads as before.
+        del row["checkpoint"]["review"]["type_scope"]
+        self.assertEqual(DW.annotate_report(row, b"# report\n").decode("utf-8"),
+                         FACTS.checks_markdown(checks) + "\n---\n\n# report\n")
+
+    def test_the_sheet_names_the_building_type_on_its_last_line(self):
+        model = building("hospital")
+        ws = PlanWorkspace()
+        rev = ws.propose(model, brief="مستشفى", requirements=[], expected_head=None, note="sheet")
+        p = project(rev, 0)
+        draft = D.level_drafting(rev.model, 0, p["primitives"], p["source_map"])
+        sheet = D.sheet_for(rev.model)
+        ops = D.sheet_ops(draft, sheet, D.Paper(sheet), model=rev.model, page_number=1, page_count=1,
+                          revision_id=rev.id, model_hash=rev.model_hash, provenance_hash="p" * 64, schedule=True,
+                          brief=rev.brief)
+        texts = [op["text"] for op in ops if op["op"] == "text"]
+        self.assertEqual(texts[-2:], [D.CONCEPT_STAMP_AR, "نوع المبنى: مستشفى"])
+        unnamed = D.sheet_ops(draft, sheet, D.Paper(sheet), model=dict(rev.model, meta={}), page_number=1,
+                              page_count=1, revision_id=rev.id, model_hash=rev.model_hash, provenance_hash="p" * 64,
+                              schedule=True)
+        self.assertEqual(unnamed[-1]["text"], "نوع المبنى: غير مذكور")
+        self.assertEqual(unnamed[:-1], ops[:-1], "only the last line differs")
+
+
+class Deployed(unittest.TestCase):
+    def test_the_image_copies_the_module_and_its_words(self):
+        docker = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+        self.assertRegex(docker, r"(?m)^COPY [^\n]*\bacs_type_scopes\.py\b[^\n]*\bacs_type_scopes\.json\b")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

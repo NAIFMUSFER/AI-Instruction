@@ -269,6 +269,7 @@ def plan_openings(model):
     emergency exit carries ``exit`` and the side it opens to (C-3), so the page
     labels it «مخرج طوارئ» as the sheets do."""
     from acs_plan_drafting import _adjacent, is_emergency_exit
+    import acs_room_shape as RS
     def finite(v):
         return type(v) in (int, float) and math.isfinite(v)
     openings = []
@@ -297,6 +298,15 @@ def plan_openings(model):
                         if len(sides) == 1:
                             row.update({"exit": True, "outward": -next(iter(sides))})
                     openings.append(row)
+            # A bay's or a chamfer's door or window: a line across its facet at its centre
+            # (acs_room_shape.feature_openings), a chord where the facet is an arc.
+            for f in RS.feature_openings(room) if RS.has_shape(room) else ():
+                width = f.get("width")
+                if finite(width) and width > 0:
+                    (px, pz), (nx, nz) = f["point"], f["normal"]
+                    tx, tz = -nz * width / 2, nx * width / 2
+                    openings.append({"level_index": level["index"], "template": level["template"], "room_id": room["id"],
+                                     "kind": f["kind"], "line": [px - tx, pz - tz, px + tx, pz + tz]})
             for dock in room.get("docks") or []:
                 if not isinstance(dock, dict) or dock.get("edge") not in {"N", "S", "E", "W"}:
                     continue
@@ -419,7 +429,9 @@ def view(store, project_id, actor_id, revision_id=None):
                    "openings":openings,
                    "planning_assumptions":assumptions,
                    "requirements": rows,
-                   "review_findings": findings})
+                   "review_findings": findings,
+                   # What the review did not check for this building type (B1).
+                   "type_scope": report.get("type_scope")})
     plot = meta.get("acs_plot_rules") if isinstance(meta, dict) else None
     if plot is not None:
         from acs_plot_rules import summary
@@ -739,7 +751,12 @@ def stated_rows(command):
     Every curved or angled shape the brief states («مجلس بواجهة نصف دائرية»، «أرض مثلثة»)
     is a row too (acs_brief_check._shapes), for every building type and a plan read from
     a file alike: ACS draws it with straight walls, and the review says so in a note that
-    does not block approval. A row the page sends for the same words is kept as it is."""
+    does not block approval. A row the page sends for the same words is kept as it is.
+
+    The everyday rooms («مشب»، «مجلس نساء»، «تأسيس مصعد»), counted kinds («مقلطين»، «15
+    فصلاً»، «170 سريرًا») and capacity («يتسع 500 مصلٍ») the brief states are rows here as on
+    the designer's path (acs_brief_check.every_path; the page sends the same rows,
+    brief-program.mjs statedRooms); a plan read from a file is drawn as it is."""
     requirements = stated_size_rows(command)
     brief = command.get("brief")
     if not isinstance(brief, str):
@@ -751,10 +768,16 @@ def stated_rows(command):
     shapes = {BC.plain(str(r.get("label") or "")) for r in requirements
               if isinstance(r, dict) and r.get("metric") == SHAPE_METRIC}
     ids = {r.get("id") for r in requirements if isinstance(r, dict)}
+    span = lambda r: tuple((r.get("source_span") or {}).get(k) for k in ("start", "end")) \
+        if isinstance(r.get("source_span"), dict) else None
+    sent = {(r.get("metric"), r.get("key") or r.get("family"), span(r)) for r in requirements if BC.every_path(r)}
     added = []
     for row in BC.extract(brief, requirements):
         if row.get("metric") == ENTRANCE_METRIC:
             if not entrances or row.get("role") in have:
+                continue
+        elif BC.every_path(row):
+            if command.get("source_id") or (row["metric"], row.get("key") or row.get("family"), span(row)) in sent:
                 continue
         elif row.get("metric") != SHAPE_METRIC or BC.plain(row["label"]) in shapes:
             continue

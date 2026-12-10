@@ -13,6 +13,29 @@ import { OTHER_BUILDING } from '../generated/building-words.mjs';
 
 const A = window.ACS;
 const $ = id => document.getElementById(id);
+// «فهمنا»: each room size the visitor asked for beside the size the free draft will draw
+// (UI review 2026-12-10: one run-on sentence hid them).
+function roomSizesTable(sizes) {
+  const table = document.createElement('table');
+  table.className = 'guest-confirm-sizes';
+  const head = table.createTHead().insertRow();
+  for (const text of ['الغرفة', 'طلبت', 'سيُرسم']) {
+    const cell = document.createElement('th');
+    cell.scope = 'col';
+    cell.textContent = text;
+    head.append(cell);
+  }
+  const body = table.createTBody();
+  for (const size of sizes) {
+    const row = body.insertRow();
+    row.insertCell().textContent = size.label;
+    row.insertCell().textContent = size.asked;
+    // A room drawn in two sizes (a living room in each flat's half) shows one size per line.
+    const drawn = row.insertCell();
+    for (const text of [].concat(size.drawn)) drawn.append(Object.assign(document.createElement('span'), { textContent: text }));
+  }
+  return table;
+}
 
 async function openGuestWorkspace() {
   if (!A?.guest || $('acsGuestBanner')) return;
@@ -452,7 +475,7 @@ async function openGuestWorkspace() {
   confirmCard.setAttribute('aria-live', 'polite');
   confirmCard.innerHTML = '<h3 id="guestConfirmTitle">فهمنا:</h3><p id="guestConfirmQuestion" hidden></p><ul id="guestConfirmRows"></ul>'
     + '<ul id="guestConfirmChoices" class="guest-confirm-choices" hidden></ul>'
-    + '<div id="guestConfirmUnsupported" class="guest-confirm-unsupported" hidden><p>غير مدعوم في المولّد المحلي بعد، ولن يُرسم:</p><ul></ul></div>'
+    + '<div id="guestConfirmUnsupported" class="guest-confirm-unsupported" hidden><p>لن ترسمه المسودة المجانية:</p><ul></ul></div>'
     + '<div class="guest-confirm-actions"><button id="guestConfirmDraw" type="button">ارسم</button><button id="guestConfirmEdit" type="button">عدّل</button></div>';
   local.after(confirmCard);
   let pendingDraw = null, askedFields = [];
@@ -506,6 +529,8 @@ async function openGuestWorkspace() {
       item.textContent = text;
       return item;
     }));
+    unsupported.querySelector('.guest-confirm-sizes')?.remove();
+    if ((summary.sizes || []).length) unsupported.append(roomSizesTable(summary.sizes));
     unsupported.hidden = !(summary.notDrawn || []).length;
     $('guestConfirmDraw').hidden = false;
     confirmCard.dataset.mode = 'confirm';
@@ -784,7 +809,7 @@ async function openGuestWorkspace() {
     hideConfirm();
     journey('plan_drawn', { surface: 'visitor', kind: 'quick' });
     if (A.guestRecoveryReadable) feedbackMessage('');
-    notice('تصميم محلي أولي');
+    notice('مسودة مجانية على جهازك');
     facts(); syncViewButton();
     if (innerWidth <= 820) {
       A.setProjectPanelOpen?.(false);

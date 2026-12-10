@@ -5,10 +5,13 @@
 export const PROGRAM_SOURCE = 'brief:program';
 export const LEVEL_METRIC = 'room_count_by_level', ENSUITE_METRIC = 'ensuite_bedroom_count_by_level';
 export const COUNTED_ROLES = ['bedroom', 'bathroom', 'living', 'majlis', 'dining', 'kitchen', 'pantry', 'laundry', 'storage',
-  'office', 'dressing', 'maid_room', 'driver_room', 'terrace', 'balcony'];
+  'office', 'dressing', 'maid_room', 'driver_room', 'terrace', 'balcony',
+  'fire_pit', 'basin_room', 'outdoor_kitchen', 'gym', 'cinema', 'coffee_pantry', 'light_well', 'carport'];
 export const ROLE_LABEL = {bedroom:'غرف النوم', bathroom:'الحمامات ودورات المياه', living:'الصالات', majlis:'المجالس',
   dining:'غرف الطعام', kitchen:'المطابخ', pantry:'مستودعات المؤن', laundry:'غرف الغسيل', storage:'المخازن', office:'المكاتب',
-  dressing:'غرف الملابس', maid_room:'غرف الخادمة', driver_room:'غرف السائق', terrace:'التراسات', balcony:'الشرفات'};
+  dressing:'غرف الملابس', maid_room:'غرف الخادمة', driver_room:'غرف السائق', terrace:'التراسات', balcony:'الشرفات',
+  fire_pit:'المشبات', basin_room:'غرف المغاسل', outdoor_kitchen:'المطابخ الخارجية', gym:'الأندية الرياضية',
+  cinema:'غرف السينما', coffee_pantry:'أركان القهوة', light_well:'المناور', carport:'مظلات السيارات'};
 export const ENSUITE_LABEL = 'غرف النوم بحمام خاص';
 const FLOOR_NAMES = ['الدور الأرضي', 'الدور الأول', 'الدور الثاني', 'الدور الثالث', 'الدور الرابع', 'الدور الخامس',
   'الدور السادس', 'الدور السابع', 'الدور الثامن', 'الدور التاسع'];

@@ -11,7 +11,7 @@ COPY acs_understand.py acs_understand_api.py acs_validate.py acs_room_shape.py a
 # وacs_plan_chunks عقد الخطّة المحدود (KI-24): يستورده acs_understand مباشرةً.
 COPY acs_api_errors.py acs_auth.py acs_auth_gateway.py acs_generation.py acs_plan_chunks.py acs_provider.py ./
 COPY acs_opening_identity.py ./
-COPY acs_request_admission.py acs_ingress.py acs_geometry_contract.py acs_requirement_metrics.py acs_requirement_metrics.json ./
+COPY acs_request_admission.py acs_ingress.py acs_geometry_contract.py acs_requirement_metrics.py acs_requirement_metrics.json acs_room_words.json ./
 # Plan-first backend companions are packaged with an explicit authenticated HTTP
 # command boundary. Importing these modules needs no CAD/provider client.
 # The connected workspace derives artifacts from approved canonical revisions;
@@ -106,6 +106,8 @@ COPY tools/acs_plan_handoff.py tools/acs_plan_cad_export.py tools/acs_plan_pdf_e
 RUN python -S -c "import sys, acs_plan_commands, acs_plan_persisted_commands, acs_supabase_plan_store, acs_plan_session, acs_plan_http, acs_plan_chat_job, acs_plan_chat_orchestration; assert 'acs_understand' not in sys.modules; assert 'acs_compiler' not in sys.modules; assert 'acs_bim' not in sys.modules"
 # سجل البرامج (المصدر الوحيد للحقيقة) وطبقة المشروع — لازمة للتشغيل
 COPY acs_project.py acs_relations.py acs_navigation.py acs_egress.py acs_distance.py ./
+# What the review did not check for each building type (plan B1).
+COPY acs_type_scopes.py acs_type_scopes.json ./
 # سجلّ محرّك القواعد (بلا محتوى تنظيمي) — بيانات لا شيفرة
 COPY acs_rules.py acs_rules.json ./
 # خط استيراد المصادر والتحقّق من الحزم (تجهيزات اصطناعية فقط)

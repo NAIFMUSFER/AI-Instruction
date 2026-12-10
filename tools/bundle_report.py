@@ -272,6 +272,8 @@ def build():
         ('public/app/ui/building-type.mjs', 'initial-module'),
         ('public/app/core/building-type.mjs', 'initial-module'),
         ('public/app/generated/building-words.mjs', 'initial-module'),
+        # «ما لم نفحصه لهذا النوع» in the review (plan B1).
+        ('public/app/ui/type-scope.mjs', 'initial-module'),
         # The owner's consent to a reference design (owner 2026-12-10), split out under the cap.
         ('public/app/ui/reference-consent.mjs', 'initial-module'),
         ('public/app/core/plan-review-packet.mjs', 'initial-module'),

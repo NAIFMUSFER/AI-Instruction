@@ -198,11 +198,37 @@ YARD_SERVICE_ROLES={'storage','equipment','utility','pump_room','service','bathr
 YARD_SERVICE_MAX_M2=6.0
 
 def opens_outside(room,rooms):
-    """A door on a side no enclosed room touches: it opens to the exterior."""
+    """A door on a side no enclosed room touches: it opens to the exterior. A door
+    of a bay or a chamfer that faces outside does too (feature_outside)."""
     return any(not any(abs(edge(room,side)[0]-edge(other,OPPOSITE[side])[0])<=EPS
                        and min(hi,edge(other,OPPOSITE[side])[2])-max(lo,edge(other,OPPOSITE[side])[1])>EPS
                        for other in rooms if other['id']!=room['id'] and enclosed(other))
-               for side in OPPOSITE for lo,hi in portals(room,side))
+               for side in OPPOSITE for lo,hi in portals(room,side)) or bool(feature_outside(room,rooms,'doors'))
+
+# A bay's or a chamfer's door or window (acs_room_shape, beside this file in the
+# designer's sandbox) faces outside when, just beyond its facet, no enclosed indoor
+# room stands and, on a chamfer, the corner it cuts off is not solid
+# (acs_room_shape.solid_corners).
+FEATURE_PROBE_M=0.25   # past the facet's centreline: beyond the outer face of a wall up to 0.4 m
+
+def feature_outside(room,rooms,key):
+    """The doors (``key`` "doors") or windows of the room's bays and chamfers that
+    face outside (acs_room_shape.feature_openings rows); none for a rectangle."""
+    if not any(room.get(k) not in (None,[]) for k in ('bays','chamfers')):return []
+    import acs_room_shape as RS
+    if not RS.has_shape(room):return []
+    out=[]
+    for f in RS.feature_openings(room):
+        if f['kind']!=key or not f.get('width'):continue
+        if f['feature_kind']=='chamfer' and f['corner'] in RS.solid_corners(
+                room,[o for o in rooms if o is not room and o.get('id')!=room.get('id') and enclosed(o)]):continue
+        px,pz=f['point'][0]+f['normal'][0]*FEATURE_PROBE_M,f['point'][1]+f['normal'][1]*FEATURE_PROBE_M
+        if any(other is not room and other.get('id')!=room.get('id') and isinstance(other.get('rect'),list) and enclosed(other)
+               and str(other.get('role') or '').lower() not in OPEN_AIR_ROLES
+               and other['rect'][0]<px<other['rect'][0]+other['rect'][2] and other['rect'][1]<pz<other['rect'][1]+other['rect'][3]
+               for other in rooms):continue
+        out.append(f)
+    return out
 
 def exterior_runs(room,rooms,side):
     """Free (lo, hi) runs of a room's side, along its edge, that no enclosed room touches."""
@@ -443,7 +469,7 @@ def room_quality(building,accepted=frozenset(),transcription=False):
             if (role in WINDOW_REQUIRED or role in WINDOW_ADVISED) and enclosed(room):
                 windows=[w for w in room.get('windows') or [] if isinstance(w,dict) and w.get('edge') in OPPOSITE
                          and wall(room,w['edge'])]
-                if not any(_looks_out(room,w['edge'],w,rooms) for w in windows):
+                if not any(_looks_out(room,w['edge'],w,rooms) for w in windows) and not feature_outside(room,rooms,'windows'):
                     put('ROOM_NO_EXTERIOR_WINDOW','بلا نافذة على جدار خارجي أو فناء مكشوف',
                         '؛ أضف نافذة.' if role in WINDOW_REQUIRED else ' (ملاحظة: المطبخ والطعام يُفضَّل لهما ضوء وتهوية طبيعيان).',
                         role in WINDOW_REQUIRED)

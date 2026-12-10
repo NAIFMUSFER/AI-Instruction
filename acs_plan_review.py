@@ -1068,6 +1068,10 @@ class PlanWorkspace:
         rev = self.get(revision_id)
         model = rev.model
         geometry_issues, metrics = _geometry(model)
+        # The checks that ran on this revision (acs_type_scopes.json "check_codes"):
+        # a row of «ما لم نفحصه لهذا النوع» is CHECKED only when one of its checks
+        # is listed here, never because of the building type or a setting (B1).
+        ran = ["geometry", "program"]
         # The rows as the review holds them (acs_brief_check.current_rows): a brief row
         # whose number is not what its own words say is held to its words. Shown and
         # checked only; the stored rows, and so the version's hashes, do not change.
@@ -1080,6 +1084,7 @@ class PlanWorkspace:
             from acs_brief_check import check as brief_check
             brief_blocking, brief_notes = brief_check(model, json.loads(rev.requirements_json), rev.brief)
             program_issues = program_issues + brief_blocking
+            ran.append("brief")
         issues = geometry_issues + program_issues
         # A room read from the owner's drawing whose drawn shape is not its saved
         # rectangle (an L, or a box cut back over its neighbour) waits for him:
@@ -1124,6 +1129,7 @@ class PlanWorkspace:
                 if not isinstance(notes, list) or any(
                         not isinstance(item, dict) or not _id(item.get("code")) for item in notes):
                     raise PlanError("INVALID_VERIFICATION", "Malformed advisory")
+                ran.append("topology")
             except Exception:
                 notes = []
                 scopes["topology"] = scopes["vertical_circulation"] = "NOT_VERIFIED"
@@ -1135,6 +1141,7 @@ class PlanWorkspace:
             from acs_plan_integrity import review_findings
             parent = self._revisions.get(rev.parent_id) if rev.parent_id else None
             integrity = review_findings(rev.model_json, parent.model_json if parent is not None else None)
+            ran.append("integrity")
             if integrity and transcription:
                 # The owner's own drawing is read as drawn: shown, never blocking.
                 notes = list(notes) + [dict(item, severity="advisory") for item in integrity]
@@ -1153,12 +1160,15 @@ class PlanWorkspace:
                 from acs_plot_rules import check as plot_check
                 blocking, advisories = plot_check(model, plot)
                 issues.extend(blocking)
+                if not any(item.get("code") == "PLOT_RULES_INVALID" for item in blocking):
+                    ran.append("plot_rules")
                 scopes["plot_rules"] = "FAIL" if blocking else "PASS"
         elif not geometry_issues:
             # Review 2026-12-01 #8: every residential revision is measured, against
             # the defaults when nothing was stated (told, not blocking).
             from acs_plot_rules import default_check
-            blocking, advisories = default_check(model, rev.brief, json.loads(rev.requirements_json), transcription)
+            blocking, advisories = default_check(model, rev.brief, json.loads(rev.requirements_json), transcription,
+                                                 ran=ran)
             issues.extend(blocking)
         # Review 2026-12-01 #9: a ground floor with no exterior door, and a room of
         # a plan read from the owner's file that no drawn door reaches, block.
@@ -1173,12 +1183,13 @@ class PlanWorkspace:
             from acs_residential_access import entry_findings
             from acs_life_safety import stair_review
             from acs_plot_rules import back_yard_note
-            from acs_site_features import slope_notes
+            from acs_site_features import slope_notes, undrawn_notes
             issues.extend(entry_findings(model, transcription))
             stair_blocking, stair_notes = stair_review(model, transcription)
             issues.extend(stair_blocking)
+            ran.append("stair_review")
             advisories = (advisories + stair_notes + back_yard_note(model, rev.brief)
-                          + slope_notes(model.get("site")))
+                          + slope_notes(model.get("site")) + undrawn_notes(model.get("site")))
         # One villa or house: separate bedrooms, bathrooms per storey, guest WC,
         # kitchen and majlis (acs_villa_program). Apartment revisions are unchanged.
         # Malformed geometry already blocks; the dwelling is then not read.
@@ -1198,15 +1209,18 @@ class PlanWorkspace:
             issues.extend(blocking)
             advisories = advisories + advice
             scopes["dwelling_program"] = "FAIL" if blocking else "PASS"
+            ran.append("villa_program")
         # Livable flats in an apartment building (acs_apartment_quality): the
         # living room against the bedrooms, room proportions, flats balanced on
         # a floor and a lift from four storeys. Advisory notes; the owner's own
         # drawing (a transcription) is read, not judged here.
         apartment_notes = []
         if not geometry_issues and not single and not transcription:
-            from acs_apartment_quality import check as apartment_check
+            from acs_apartment_quality import applies as apartment_applies, check as apartment_check
             apartment_notes = apartment_check(model, rev.brief, requirements)
             advisories = advisories + apartment_notes
+            if apartment_applies(model, rev.brief, requirements):
+                ran.append("apartment_quality")
         # A confirmed step-01 program (acs_brief_reader) is checked floor by
         # floor: rooms, floors drawn alike, target sizes and wet stacks
         # (acs_floor_program). Revisions without one review as before.
@@ -1226,6 +1240,7 @@ class PlanWorkspace:
                 issues.extend(blocking)
                 advisories = advisories + advice
                 scopes["brief_program"] = "FAIL" if blocking else "PASS"
+                ran.append("floor_program")
         # Warehouse planning dimensions (dock frontage and spacing, staging, truck
         # court for the brief's trucks, clear height, an egress-travel lower bound,
         # rack aisles, a building on its plot line with no stated setback): review
@@ -1240,6 +1255,9 @@ class PlanWorkspace:
             issues.extend(f for f in found if f["severity"] == "error")
             warehouse_notes = warehouse_notes + [f for f in found if f["severity"] != "error"]
             advisories = advisories + warehouse_notes
+            from warehouse_planning import measured as warehouse_measured
+            if warehouse_measured(model):
+                ran.append("warehouse_planning")
         ready = not issues and all(
             scopes[k] == "PASS" or (transcription and k in ("topology", "vertical_circulation")
                                     and scopes[k] == "NOT_VERIFIED")
@@ -1257,6 +1275,10 @@ class PlanWorkspace:
             result["advisories"] = notes + advisories  # never block approval
         if transcription:
             result["transcription"] = True
+        # What this review did not check for the revision's building type, named (B1).
+        import acs_type_scopes
+        result["checks_run"] = ran
+        result["type_scope"] = acs_type_scopes.scope(model, rev.brief, ran)
         return result
 
     def approve(self, revision_id: str, *, expected_head: str, actor_label: str,

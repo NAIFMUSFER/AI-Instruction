@@ -78,6 +78,9 @@ CHECK_FILES = (
     # and measure them through it.
     "acs_room_shape.py",
 )
+# Data a check module reads beside it, mounted with the modules: acs_brief_check reads
+# the everyday room words, counts and capacity words from acs_room_words.json (G-33).
+CHECK_DATA = ("acs_room_words.json",)
 # What the sandbox installs before the agent starts (environment packages), so
 # drawings do not depend on what the agent remembers to install. Pinned like
 # requirements.in, at the server's own versions where it pins the package
@@ -1136,7 +1139,7 @@ def check_bundle(kit=False):
     """(mount name, bytes) of the README and every ACS check module; with
     ``kit`` the drawing kit too, and the README that names it."""
     files = [("README.md", checks_readme(kit).encode("utf-8"))]
-    for name in CHECK_FILES + ((DRAW_KIT_FILE,) if kit else ()):
+    for name in CHECK_FILES + CHECK_DATA + ((DRAW_KIT_FILE,) if kit else ()):
         files.append((name, (ROOT / name).read_bytes()))
     return files
 
@@ -1536,7 +1539,7 @@ def outputs(session_id, client=None, *, tag=PILOT_TAG, project_id=None, delivera
     files = [{"file_id": f["id"], "filename": f.get("filename"), "size_bytes": f.get("size_bytes")}
              for f in sorted(client.pages("/v1/files", params={"scope_id": session_id}), key=_written_at)]
     if deliverables:
-        mounted = {"README.md", DRAW_KIT_FILE, *CHECK_FILES}
+        mounted = {"README.md", DRAW_KIT_FILE, *CHECK_FILES, *CHECK_DATA}
         files = [f for f in files if isinstance(f["filename"], str) and f["filename"] not in mounted
                  and not f["filename"].startswith(PLAN_PREFIX)
                  and f["filename"].lower().endswith(DELIVERABLE_SUFFIXES) and _deliverable(f["filename"])]
