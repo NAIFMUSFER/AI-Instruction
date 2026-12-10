@@ -23,6 +23,10 @@ cases keep the reading in plain view:
 - a town house («تاون هاوس») is one dwelling, «4 تاون هاوس» and «دوبلكس وحدتين» several,
   and a resort («منتجع») holds no dwelling, as a hotel does not; plot-rules.mjs (briefSays)
   reads the house words alike (test_villa_program_ui.mjs).
+- a count the brief says is read: «و6 دورات مياه بالمجموع» (6, not 7 with the guests' WC
+  added), «الأرضي … و3 غرف نوم، والأول 3 غرف نوم» (6), «بأربع غرف نوم» (4), and «وصالتين»
+  or «و3 غرف نوم» is no longer taken for the count of a size said for the next room. The
+  page's totals are held alike by test_brief_counts.py.
 """
 from pathlib import Path
 import sys
@@ -196,6 +200,30 @@ class Dwellings(unittest.TestCase):
         # A villa or an apartment building stays as it was.
         self.assertEqual(dwelling("فيلا دورين على أرض 20 × 30 م"), SINGLE_DWELLING)
         self.assertEqual(dwelling("عمارة سكنية 4 أدوار في كل دور شقتين"), APARTMENTS)
+
+
+def counts(brief):
+    return [(r["family"], r["expected"], r.get("bound")) for r in rows(brief, "stated_room_count")]
+
+
+class RoomCounts(unittest.TestCase):
+    def test_a_count_said_whole(self):
+        self.assertEqual(counts("فيلا: ودورة مياه ضيوف 1.8 × 1.8 م و3 غرف نوم وصالة عائلية ودرج 4.1 × 3.4 م، "
+                                "و6 دورات مياه بالمجموع، وتأسيس مصعد"),
+                         [("bedroom", 3, None), ("bathroom", 6, None)])
+        self.assertEqual(counts("فيلا: غرفة خادمة بحمام وغرفة سائق بحمام وغسيل، و5 حمامات بالمجموع، وحديقة"),
+                         [("bathroom", 5, None)])
+
+    def test_bedrooms_of_each_floor_add_up(self):
+        brief = ("فيلا عظم دورين. الأرضي مجلسين رجال ومطبخين و3 غرف نوم ودورتين مياه، "
+                 "والأول 3 غرف نوم ودورتين مياه.")
+        [row] = [r for r in rows(brief, "stated_room_count") if r["family"] == "bedroom"]
+        self.assertEqual((row["expected"], row["evidence"]), (6, "و3 غرف نوم ودورتين مياه، والأول 3 غرف نوم"))
+
+    def test_a_count_beside_a_size_of_another_room(self):
+        self.assertIn(("living", 2, None), counts("فيلا: ومجلس ثاني وصالة طعام وصالتين ومطبخ وطاولة خدمة وغسيل 2.2 × 1.8 م"))
+        # The size said with the count is still its rooms' (unchanged).
+        self.assertEqual(counts("فيلا: و3 غرف نوم 4 × 4 م"), [])
 
 
 if __name__ == "__main__":

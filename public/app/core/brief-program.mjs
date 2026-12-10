@@ -659,6 +659,12 @@ export const STAFF_WORDS = `سائق|سواق|خادم|(?<!${W})(?:ال|لل)?خ
 const STAFF = re(STAFF_WORDS);
 const SENTENCE = /(?<![0-9])\.|\.(?![0-9])|[\n؛؟!]/gu;
 const TOTAL_SAID = re(`(?:مجموع|اجمالي|الاجمالي|بالمجموع|بالاجمال|total)\\S*(?:\\s+(?:عدد\\s+)?(?:ال)?(?:حمامات|دورات\\s+(?:ال)?مياه))?\\s*[:=]?\\s*(?:عدد\\s+)?$`);
+// «و6 دورات مياه بالمجموع»، «والمجموع 4 غرف نوم و5 حمامات»; «الأرضي … و3 غرف نوم، والأول 3 غرف نوم»
+// (acs_brief_check._TOTAL_AFTER, _TOTAL_HEADS, _INLINE_FLOOR, _MASTER_AFTER).
+const TOTAL_AFTER = re(`^\\s*(?:بالمجموع|بالاجمال|اجمالا|في\\s+المجموع|in\\s+total|total)(?!${W})`);
+const TOTAL_HEADS = re(`(?:مجموع|اجمالي|الاجمالي|total)\\S*\\s*[:=]?\\s*(?:[0-9]{1,3}|${COUNT_WORD})\\s+غرف\\s+(?:ال)?نوم\\s*[،,]?\\s*و?\\s*$`);
+const INLINE_FLOOR = re(`(?:^|[.،,:؛\\n]\\s*)و?(?:ال)?(?:(?:دور|طابق)\\s+(?:ال)?)?(?<o>ارضي|اول|ثاني|ثالث|رابع|خامس|علوي)(?!${W})`, 'gu');
+const MASTER_AFTER = /^(?:[ \t]+(?:ال)?(?:ماستر|رئيسي\S*|master))?/u;
 const AT_LEAST_BEFORE = re(`(?:علي\\s+(?:ال)?اقل|لا\\s+(?:يقل|تقل)\\s+(?:عن\\s+)?|(?:ك)?(?:ال)?حد\\s+(?:ال)?ادني|at\\s+least|minimum(?:\\s+of)?)\\s*[:=]?\\s*$`);
 const AT_LEAST_AFTER = re(`^\\s*(?:علي\\s+(?:ال)?اقل|كحد\\s+(?:ال)?ادني|(?:ف|او\\s+|و)(?:ما\\s+)?(?:اكثر|فوق)(?!${W})|at\\s+least|or\\s+more|minimum)`);
 const ABOUT_BEFORE = /(?:حوالي|تقريبا|نحو|قرابه|تقارب|approximately|about|around)\s*$/u;
@@ -671,7 +677,7 @@ const OTHER_QUAL = re(`^\\s*(?:[^\\sو]\\S*\\s+)?(?:ال)?(?:اخر|اخري|ا�
 const PER_FLAT = /(?:ل|في\s+)?كل\s+شق|للشق|per\s+(?:unit|flat)/u;
 const FLAT_FLOOR = /(?:(?:في|ل|ب)\s*)?كل\s+(?:دور|طابق)|[بل]الدور|[بل]الطابق|في\s+(?:الدور|الطابق)/gu;
 const EACH_ROOM = re(`(?<!${W})(?:ل?كل|جميع)\\s+(?:ال)?غرف|كل\\s+(?:واحده|منها|منهم)`);
-const BED_GROUP = re(`${TB}(?<p>[وف])?${TCOUNT}[ \\t]+غرف(?:ه)?\\s+(?:ال)?نوم${TE}`, 'gu');
+const BED_GROUP = re(`${TB}(?<p>[وفب])?${TCOUNT}[ \\t]+غرف(?:ه)?\\s+(?:ال)?نوم${TE}`, 'gu');
 const BED_PAIR = re(`${TB}(?<p>[وف])?(?:غرفتا|غرفتي|غرفتان|غرفتين)\\s+(?:ال)?نوم${TE}`, 'gu');
 const BED_BARE = re(`${TB}(?<p>[وف])?(?:${TCOUNT}[ \\t]+غرف|(?<two>غرفتين|غرفتان|غرفتا|غرفتي))(?!\\s+(?:ال)?نوم)${TE}`, 'gu');
 const BARE_AFTER = re(`^(?:\\s*بحمام\\S*(?:\\s+(?:خاص|ملحق|داخلي)\\S*)?)?(?:\\s*(?:\\+|،|,|و|مع|زائد))*\\s*$`);
@@ -734,7 +740,7 @@ function totalsReader(low, original = () => '', flat = false) {
     return !floor;
   };
   const notTheBuildings = (start, end, sized = true) => negated(start) || inAFlat(start, end)
-    || (sized && re(`^[^0-9\\n.،؛]{0,26}${TNUM}${TBY}${TNUM}`).test(low.slice(end, end + 60)));
+    || (sized && COUNT_SIZE_AFTER.test(low.slice(end, end + 60)));
   const qual = end => {
     const words = (/^(?:[ \t]+[^\s0-9،.؛:()]+){0,3}/u.exec(low.slice(end))[0]).split(/\s+/u).filter(Boolean), out = [];
     for (const word of words) { if (QUAL_STOP.has(word) || word.startsWith('و')) break; out.push(word); }
@@ -746,7 +752,15 @@ function totalsReader(low, original = () => '', flat = false) {
     if (ABOUT_BEFORE.test(before) || ABOUT_AFTER.test(after)) return 'about';
     return null;
   };
-  return {low, levelAt, negated, sentenceOf, sentenceEnd, notTheBuildings, qual, bound};
+  // The floor named at the head of the clause ``pos`` is in («الأرضي …، والأول …»), in its sentence.
+  const inlineFloor = pos => {
+    const from = Math.max(0, Number(sentenceOf(pos).split(':')[0]) - 1);
+    return [...low.slice(from, pos).matchAll(INLINE_FLOOR)].pop()?.groups.o ?? null;
+  };
+  // A bathroom count said as the whole: «المجموع 6 حمامات»، «و6 دورات مياه بالمجموع»، «والمجموع 4 غرف نوم و5 حمامات».
+  const totalSaid = g => TOTAL_SAID.test(low.slice(Math.max(0, g.start - 24), g.start))
+    || TOTAL_AFTER.test(low.slice(g.end, g.end + 20)) || TOTAL_HEADS.test(low.slice(Math.max(0, g.start - 48), g.start));
+  return {low, levelAt, negated, sentenceOf, sentenceEnd, notTheBuildings, qual, bound, inlineFloor, totalSaid};
 }
 
 const span = m => ({start: m.index, end: m.index + m[0].length});
@@ -805,10 +819,16 @@ function bedroomTotal(r, level, groups) {
   const low = r.low;
   const more = groups.filter(g => OTHER_QUAL.test(low.slice(g.end, g.end + 30)));
   const counts = groups.filter(g => !more.includes(g));
-  const ones = named(r, level, BED_ONE, m => bedroomNamed(r, m) && !groups.some(g => g.start < m.index + m[0].length && m.index < g.end)).map(oneOf);
+  // A bedroom named inside a numbered group, even one set aside as a stated size's
+  // («و4 غرف نوم ماستر … كل غرفة 5 × 6 م»: four masters), is one of that group.
+  const spans = groups.map(g => [g.start, g.end]).concat([BED_GROUP, BED_PAIR].flatMap(p => [...low.matchAll(p)]
+    .map(m => [m.index, m.index + m[0].length + MASTER_AFTER.exec(low.slice(m.index + m[0].length))[0].length])));
+  const ones = named(r, level, BED_ONE, m => bedroomNamed(r, m) && !spans.some(([a, b]) => a < m.index + m[0].length && m.index < b)).map(oneOf);
+  const floors = counts.map(g => r.inlineFloor(g.start));
+  const apart = counts.length > 1 && !floors.includes(null) && new Set(floors).size === counts.length;
   let group, relations;
   if (counts.length) {
-    if (new Set(counts.map(g => g.n)).size > 1) return null;
+    if (!apart && new Set(counts.map(g => g.n)).size > 1) return null;
     group = counts[0];
     relations = ones.map(one => [one, relation(r, group, one, 'bedroom')]);
   } else if (more.length) {
@@ -818,12 +838,13 @@ function bedroomTotal(r, level, groups) {
   } else return null;
   let total = group.n, start = group.start, end = group.end, open = false;
   const said = r.bound(group.start, group.end);
+  for (const g of apart ? counts.slice(1) : []) { total += g.n; start = Math.min(start, g.start); end = Math.max(end, g.end); }
   for (const g of more) if (g !== group) { total += g.n; start = Math.min(start, g.start); end = Math.max(end, g.end); }
   for (const [one, how] of relations) {
     if (how === 'added') { total += 1; start = Math.min(start, one.start); end = Math.max(end, one.end); }
     open ||= how === 'open';
   }
-  const plain = !more.length && !group.bare && !relations.some(([, how]) => how === 'added');
+  const plain = !more.length && !apart && !group.bare && !relations.some(([, how]) => how === 'added');
   open ||= named(r, level, BED_PLURAL, m => !within(groups, m.index)
     && !re(`(?:[0-9]|${COUNT_WORD})\\s*$`).test(low.slice(Math.max(0, m.index - 12), m.index))
     && !STAFF.test(low.slice(m.index + m[0].length, m.index + m[0].length + 16))
@@ -835,7 +856,7 @@ function bathroomTotal(r, level, groups) {
   const low = r.low;
   const counts = groups.filter(g => !(QUALIFIED_BATH.test(g.qual) || OTHER_QUAL.test(low.slice(g.end, g.end + 30))));
   if (!counts.length) return null;
-  const saidTotal = counts.filter(g => TOTAL_SAID.test(low.slice(Math.max(0, g.start - 24), g.start)));
+  const saidTotal = counts.filter(g => r.totalSaid(g));
   if (saidTotal.length) {
     if (new Set(saidTotal.map(g => g.n)).size > 1) return null;
     const g = saidTotal[0], said = r.bound(g.start, g.end);
@@ -963,7 +984,9 @@ export const ASSUMED = 'افتراض — عدّله', NOT_CHECKED = 'غير مف
 const RESERVED = wordsRe(roomWords.later.reserved, 'u'), OPTIONAL = wordsRe(roomWords.later.optional, 'u');
 const TAASIS_BEFORE = /تاسيس\s+(?:لل|ل|ال)?$/u;
 const COMPOUND_BEFORE = re(`(?:^|\\s)(?:${COUNT_WORD}|[0-9]+)\\s+(?:و\\s*)?$`);
-const COUNT_SIZE_AFTER = re(`^[^0-9\\n.،؛]{0,26}${TNUM}${TBY}${TNUM}`);
+// The count of a stated size only when the size is said with it, not across another room
+// («و3 غرف نوم وصالة عائلية ودرج 4.1 × 3.4 م»; acs_brief_check._SIZED_AFTER).
+const COUNT_SIZE_AFTER = re(`^(?:(?!${GAP_JOINS_ROOM})[^0-9\\n.،؛]){0,26}${TNUM}${TBY}${TNUM}`);
 const COUNT_OTHER = /^\s*(?:\S+\s+)?(?:ال)?(?:اخر|اخري|اخريان|اخريين|اخرتان|اخرتين|اضافي)/u;
 const pair = s => sideText(s[0]) + ' × ' + sideText(s[1]) + ' م';
 export const assumedShown = sides => pair(sides) + ' (' + ASSUMED + ')';

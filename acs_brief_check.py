@@ -275,6 +275,10 @@ _BUILDING_SAID = re.compile(r"(?<![\w])(?:ال)?(?:استراحه|فيلا|مب�
 _SIZE = re.compile(_B + r"[وف]?(?P<name>" + "|".join("(?:%s)" % p for _, p, _ in _SIZE_NAMES) + r")"
                    + r"(?P<gap>(?:(?!" + _GAP_JOINS_ROOM + r")(?:" + _SEATS + r"|[^\d\n.،؛:])){0,24}?)(?P<a>" + SIDE + r")" + _BY
                    + r"(?P<b>" + SIDE + r")(?![\d.])")
+# A count is the count of a stated size (its size row holds it) only when the size is said
+# with it: «و3 غرف نوم وصالة عائلية ودرج 4.1 × 3.4 م» and «وصالتين ومطبخ … وغسيل 2.2 × 1.8 م»
+# are counts of their own (study corpus 2026-12-10).
+_SIZED_AFTER = re.compile(r"(?:(?!" + _GAP_JOINS_ROOM + r")[^\d\n.،؛]){0,26}" + NUM + _BY + NUM)
 # «غرفة نوم غير الماستر 4 × 4» is a bedroom other than the master.
 _NOT_MASTER = re.compile(r"(?:غير|عدا|سوي|بخلاف|باستثنا\S*|ليست?)\s+(?:ال)?(?:ماستر|رئيسي|جناح)")
 # Counted rooms: (family, plural words, dual words); clinics are named, not a family.
@@ -668,7 +672,7 @@ def _counted(reader):
                 n = 2 if is_dual else _count(m.group("n"))
                 around = reader.low[max(0, m.start() - 30):m.end() + 30]
                 if not n or reader.negated(m.start()) or re.search(r"(?:ل|في\s+)?كل\s+شق|للشق|per\s+(?:unit|flat)", around) \
-                        or re.match(r"[^\d\n.،؛]{0,26}" + NUM + _BY + NUM, reader.low[m.end():m.end() + 60]):
+                        or _SIZED_AFTER.match(reader.low[m.end():m.end() + 60]):
                     continue      # per flat, or the count of a stated size (its size row holds it)
                 qual = []
                 for word in m.group("qual").split():
@@ -723,6 +727,12 @@ _STAFF = re.compile(STAFF_WORDS)
 _SENTENCE = re.compile(r"(?<!\d)\.|\.(?!\d)|[\n؛؟!]")
 _TOTAL_SAID = re.compile(r"(?:مجموع|اجمالي|الاجمالي|بالمجموع|بالاجمال|total)\S*(?:\s+(?:عدد\s+)?(?:ال)?(?:حمامات|دورات\s+(?:ال)?مياه))?"
                          r"\s*[:=]?\s*(?:عدد\s+)?$")
+# «و6 دورات مياه بالمجموع»، «والمجموع 4 غرف نوم و5 حمامات» (study corpus 2026-12-10).
+_TOTAL_AFTER = re.compile(r"^\s*(?:بالمجموع|بالاجمال|اجمالا|في\s+المجموع|in\s+total|total)(?![\w])")
+# «الأرضي … و3 غرف نوم، والأول 3 غرف نوم»: a clause headed by its floor (villas-06).
+_INLINE_FLOOR = re.compile(r"(?:^|[.،,:؛\n]\s*)و?(?:ال)?(?:(?:دور|طابق)\s+(?:ال)?)?(?P<o>ارضي|اول|ثاني|ثالث|رابع|خامس|علوي)(?![\w])")
+_TOTAL_HEADS = re.compile(r"(?:مجموع|اجمالي|الاجمالي|total)\S*\s*[:=]?\s*(?:\d{1,3}|" + _WORD + r")\s+غرف\s+(?:ال)?نوم"
+                          r"\s*[،,]?\s*و?\s*$")
 _AT_LEAST_BEFORE = re.compile(r"(?:علي\s+(?:ال)?اقل|لا\s+(?:يقل|تقل)\s+(?:عن\s+)?|(?:ك)?(?:ال)?حد\s+(?:ال)?ادني"
                               r"|at\s+least|minimum(?:\s+of)?)\s*[:=]?\s*$")
 _AT_LEAST_AFTER = re.compile(r"^\s*(?:علي\s+(?:ال)?اقل|كحد\s+(?:ال)?ادني|(?:ف|او\s+|و)(?:ما\s+)?(?:اكثر|فوق)(?![\w])"
@@ -740,13 +750,14 @@ _PER_FLAT = re.compile(r"(?:ل|في\s+)?كل\s+شق|للشق|per\s+(?:unit|flat)
 # flatSpans); its counts are the flat's, however far from «كل شقة» they are said.
 _FLAT_FLOOR = re.compile(r"(?:(?:في|ل|ب)\s*)?كل\s+(?:دور|طابق)|[بل]الدور|[بل]الطابق|في\s+(?:الدور|الطابق)")
 _EACH_ROOM = re.compile(r"(?<![\w])(?:ل?كل|جميع)\s+(?:ال)?غرف|كل\s+(?:واحده|منها|منهم)")
-_BED_GROUP = re.compile(_B + r"(?P<p>[وف])?" + COUNT + r"[ \t]+غرف(?:ه)?\s+(?:ال)?نوم" + _E)
+_BED_GROUP = re.compile(_B + r"(?P<p>[وفب])?" + COUNT + r"[ \t]+غرف(?:ه)?\s+(?:ال)?نوم" + _E)      # «بأربع غرف نوم»
 _BED_PAIR = re.compile(_B + r"(?P<p>[وف])?(?:غرفتا|غرفتي|غرفتان|غرفتين)\s+(?:ال)?نوم" + _E)
 # «ماستر + ٣ غرف», «غرفة نوم رئيسية وغرفتين»: rooms counted right after a bedroom named.
 _BED_BARE = re.compile(_B + r"(?P<p>[وف])?(?:" + COUNT + r"[ \t]+غرف|(?P<two>غرفتين|غرفتان|غرفتا|غرفتي))(?!\s+(?:ال)?نوم)" + _E)
 _BARE_AFTER = re.compile(r"(?:\s*بحمام\S*(?:\s+(?:خاص|ملحق|داخلي)\S*)?)?(?:\s*(?:\+|،|,|و|مع|زائد))*\s*")
 _BARE_TAIL = re.compile(r"(?:\s*$|\s*[.،,؛:)+]|\s+و|\s+ب|\s+(?:لل|ال)?(?:اولاد|ابناء|بنات|اطفال|ضيوف|عاديه|ثانويه"
                         r"|اخري|اضافيه|نوم)(?![\w]))")
+_MASTER_AFTER = re.compile(r"(?:[ \t]+(?:ال)?(?:ماستر|رئيسي\S*|master))?")
 _BED_ONE = re.compile(
     r"(?<![\w])(?P<p>[وب])?(?P<w>(?:ال)?غرفه\s+(?:ال)?نوم(?:\s+(?:ال)?(?:ماستر|رئيسي\S*))?"
     r"|(?:ال)?غرفه\s+(?:ال)?(?:ماستر|رئيسي\S*)|(?:ال)?جناح\s+(?:ال)?(?:رئيسي\S*|ماستر|نوم\S*)"
@@ -793,7 +804,7 @@ def _not_the_buildings(reader, start, end, sized=True):
     (its size row holds it): none is a count of the building."""
     low = reader.low
     return reader.negated(start) or _in_a_flat(low, start, end) or (
-        sized and bool(re.match(r"[^\d\n.،؛]{0,26}" + NUM + _BY + NUM, low[end:end + 60])))
+        sized and bool(_SIZED_AFTER.match(low[end:end + 60])))
 
 
 def _in_a_flat(low, start, end):
@@ -892,15 +903,35 @@ def _named(reader, level, pattern, keep):
     return [m for m in pattern.finditer(reader.low) if reader.level_at(m.start()) == level and keep(m)]
 
 
+def _inline_floor(low, pos):
+    """The floor named at the head of the clause ``pos`` is in («الأرضي …، والأول …»), in its
+    sentence, else None."""
+    start = _sentence_of(low, pos)[0]
+    return next((m.group("o") for m in reversed(list(_INLINE_FLOOR.finditer(low, max(0, start - 1), pos)))), None)
+
+
+def _total_said(low, g):
+    """True when the brief says the bathroom group ``g`` is the whole count: «المجموع 6
+    حمامات»، «و6 دورات مياه بالمجموع»، «والمجموع 4 غرف نوم و5 حمامات»."""
+    return bool(_TOTAL_SAID.search(low[max(0, g.start - 24):g.start]) or _TOTAL_AFTER.match(low[g.end:g.end + 20])
+                or _TOTAL_HEADS.search(low[max(0, g.start - 48):g.start]))
+
+
 def _bedrooms(reader, level, groups):
     low = reader.low
     more = [g for g in groups if _OTHER_QUAL.match(low[g.end:g.end + 30])]          # «… أخرى»
     counts = [g for g in groups if g not in more]
+    # A bedroom named inside a numbered group, even one set aside as a stated size's
+    # («و4 غرف نوم ماستر … كل غرفة 5 × 6 م»: four masters), is one of that group.
+    spans = [(g.start, g.end) for g in groups] + [
+        (m.start(), m.end() + len(_MASTER_AFTER.match(low, m.end()).group(0))) for p in (_BED_GROUP, _BED_PAIR) for m in p.finditer(low)]
     ones = [_One(m, _definite(m.group("w"))) for m in _named(
         reader, level, _BED_ONE, lambda m: _bedroom_named(reader, m)
-        and not any(g.start < m.end() and m.start() < g.end for g in groups))]
+        and not any(a < m.end() and m.start() < b for a, b in spans))]
+    floors = [_inline_floor(low, g.start) for g in counts]
+    apart = len(counts) > 1 and None not in floors and len(set(floors)) == len(counts)
     if counts:
-        if len({g.n for g in counts}) > 1:
+        if not apart and len({g.n for g in counts}) > 1:
             return None                  # two numbers for the same rooms: neither is read
         group = counts[0]
         relations = [(one, _relation(low, group, one, "bedroom")) for one in ones]
@@ -913,6 +944,8 @@ def _bedrooms(reader, level, groups):
         return None
     total, start, end, bound = group.n, group.start, group.end, _bound(low, group.start, group.end)
     open_ = False
+    for g in counts[1:] if counts and apart else ():      # each floor's own, added up
+        total, start, end = total + g.n, min(start, g.start), max(end, g.end)
     for g in more:
         if g is not group:
             total, start, end = total + g.n, min(start, g.start), max(end, g.end)
@@ -932,8 +965,8 @@ def _bathrooms(reader, level, groups):
     counts = [g for g in groups if not (_QUALIFIED_BATH.search(g.qual) or _OTHER_QUAL.match(low[g.end:g.end + 30]))]
     if not counts:
         return None                      # «حمامين للضيوف» alone: not the building's total
-    said_total = [g for g in counts if _TOTAL_SAID.search(low[max(0, g.start - 24):g.start])]
-    if said_total:                       # «إجمالي الحمامات: 6»، «المجموع 6 حمامات»
+    said_total = [g for g in counts if _total_said(low, g)]
+    if said_total:                       # «إجمالي الحمامات: 6»، «المجموع 6 حمامات»، «و6 دورات مياه بالمجموع»
         if len({g.n for g in said_total}) > 1:
             return None
         g = said_total[0]
