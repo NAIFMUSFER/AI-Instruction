@@ -67,6 +67,32 @@ async function run(){
 
   await check('the page raised no error',async()=>{assert.deepEqual(errors,[]);});
   await context.close();
+
+  // Audit SLC-11: where the browser offers a headset (VR) and the room model (AR), a word on the
+  // room around and the model's scale stands above the buttons that start them.
+  {
+   const {context:xrContext}=await guestContext(browser,size,ORIGIN);
+   await xrContext.addInitScript(()=>{
+    const fake={isSessionSupported:async()=>true,requestSession:async()=>{throw new DOMException('No device in this test','NotSupportedError');}};
+    if(navigator.xr)Object.assign(navigator.xr,fake);
+    else Object.defineProperty(Navigator.prototype,'xr',{configurable:true,get:()=>({...fake,addEventListener(){},removeEventListener(){}})});
+   });
+   const {page:xrPage,errors:xrErrors}=await openGuest(xrContext,ORIGIN);
+   await xrPage.locator('#acsTabShow').click();
+   await xrPage.locator('#vrbox button').nth(1).waitFor({state:'attached'});
+   const box=await xrPage.evaluate(()=>[...document.getElementById('vrbox').children].map(node=>({tag:node.tagName,id:node.id,text:node.textContent})));
+   await check('SLC-11: the headset panel says to mind the room and that the model is for viewing, before its buttons',async()=>{
+    const care=box.findIndex(node=>node.id==='vrCare');
+    assert.ok(care>0,'the notice is in the headset panel: '+JSON.stringify(box));
+    assert.equal(box[care].text,'انتبه لمحيطك أثناء التجوّل؛ المجسّم للعرض فقط وأبعاده تقريبية.');
+    const buttons=box.map((node,i)=>node.tag==='BUTTON'?i:-1).filter(i=>i>=0);
+    assert.equal(buttons.length,2,'the VR and AR buttons: '+JSON.stringify(box));
+    assert.ok(buttons.every(i=>i>care),'the notice comes before both buttons');
+    assert.equal(box.filter(node=>node.id==='vrCare').length,1,'said once');
+   });
+   await check('SLC-11: the page with a headset raised no error',async()=>{assert.deepEqual(xrErrors,[]);});
+   await xrContext.close();
+  }
  }finally{await browser.close();}
  console.log('VISITOR PANEL WORDS: '+passed+' passed, '+failed.length+' failed');
  if(failed.length){console.log('FAILED: '+failed.join(' | '));process.exitCode=1;}

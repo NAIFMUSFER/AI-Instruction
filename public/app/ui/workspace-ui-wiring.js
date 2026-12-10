@@ -2016,6 +2016,11 @@ vrSetup();
   navigator.xr.isSessionSupported('immersive-vr').then(ok=>{
     if(!ok){ st.innerHTML='لم تُكتشف نظارة على هذا الجهاز. افتح الرابط نفسه من '
       +'<b>متصفّح نظّارة ميتا كويست</b> داخل النظارة، وسيظهر الزر.'; return; }
+    // Audit SLC-11: above the buttons that start the headset (VR) and the room model (AR), a
+    // word on the room around and the model's scale; the same words as approved-viewer.mjs XR_CARE.
+    const care=document.createElement('p');care.id='vrCare';care.className='note';
+    care.textContent='انتبه لمحيطك أثناء التجوّل؛ المجسّم للعرض فقط وأبعاده تقريبية.';
+    box.appendChild(care);
     const b=VRButton.createButton(renderer);
     box.appendChild(b);
     st.innerHTML='✓ النظارة جاهزة: الزر أدناه يدخلك المبنى بمقياسه الحقيقي.';

@@ -70,6 +70,30 @@ export const USDZ_MAX_TRIANGLES=1500000,USDZ_MAX_BYTES=64*1024*1024;
 // Audit UX3D-09: what a failed start of AR or VR says (the button's words do not read as a noun).
 export const XR_FAILURE={'immersive-ar':'تعذّر بدء الواقع المعزز على هذا الجهاز. يمكنك مشاهدة المجسّم هنا أو تنزيله من ملفات التصميم.',
   'immersive-vr':'تعذّر بدء الواقع الافتراضي على هذا الجهاز. يمكنك مشاهدة المجسّم هنا أو تنزيله من ملفات التصميم.'};
+// Audit SLC-11: said before an AR or VR session starts: the room around the viewer, and the
+// model's scale. The visitor's headset panel (workspace-ui-wiring.js) says the same words.
+export const XR_CARE='انتبه لمحيطك أثناء التجوّل؛ المجسّم للعرض فقط وأبعاده تقريبية.';
+let xrCareRead=false,xrCareCount=0;
+// Before the first AR or VR start of a visit, XR_CARE over the view with «ابدأ» and «إلغاء».
+// «ابدأ» starts the session (its tap is the gesture the browser asks for) and later starts go
+// straight in; «إلغاء» or Esc leaves the view as it was and the button asks again. It is page
+// content shown once before the session, never drawn into the session's frames.
+export function xrCare(host,start){
+  host.querySelector(':scope>.cw-xr-care')?.remove();
+  if(xrCareRead){start();return null;}
+  const box=element('div',null,host,'cw-xr-care'),id='cw-xr-care-'+(++xrCareCount);
+  box.setAttribute('role','alertdialog');box.setAttribute('aria-label','قبل البدء');box.setAttribute('aria-describedby',id);
+  box.style.cssText='position:absolute;inset-inline:12px;inset-block-end:12px;z-index:6;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 12px;border-radius:12px;background:Canvas;color:CanvasText;font-size:15px;line-height:1.6;box-shadow:0 6px 20px rgba(0,0,0,.3)';
+  const text=element('p',XR_CARE,box);text.id=id;text.style.cssText='flex:1 1 100%;margin:0';
+  const go=element('button','ابدأ',box),no=element('button','إلغاء',box);
+  for(const b of [go,no]){b.type='button';b.style.cssText='min-height:44px;padding:0 18px;border-radius:22px;font:inherit';}
+  go.style.fontWeight='700';
+  go.addEventListener('click',()=>{xrCareRead=true;box.remove();start();});
+  no.addEventListener('click',()=>box.remove());
+  box.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();box.remove();}});
+  go.focus({preventScroll:true});
+  return box;
+}
 const VIEW_LABELS={exterior:'منظور خارجي',aerial:'من الأعلى',street:'مستوى الشارع',interior:'داخل الفراغ',cutaway:'قص الدور',detail:'تفصيل قريب'};
 const KIND_LABELS={WALL:'جدار',FLOOR:'أرضية',ROOF:'سقف',DOOR:'باب',WINDOW:'نافذة',FURN:'عنصر',MEP:'خدمة',SITE:'موقع'};
 // A pool, garden, deck or path on the plot (compiler extras acs_site_feature) is
@@ -2163,7 +2187,10 @@ export async function showDesignerModel(container, bytes, options={}) {
   const camera=new THREE.PerspectiveCamera(45,1,Math.max(.05,extent/4000),extent*30);
   const shell=element('div',null,null,'cw-designer-viewer');
   const bar=element('div',null,shell,'cw-designer-viewer-bar');bar.style.cssText='display:flex;gap:6px;margin:0 0 8px';   // wrap or scroll: connected-workspace.css (FU-05)
-  const stage=element('div',null,shell,'cw-designer-viewer-stage');stage.style.cssText='position:relative;width:100%;height:min(70vh,640px);border-radius:12px;overflow:hidden';
+  // Audit V-03, UX3D-10: on a phone the stage is shorter (connected-workspace.css sets the
+  // height, about 60% of the screen), so a swipe beside the model scrolls the page while a
+  // drag on it still orbits, up and down too.
+  const stage=element('div',null,shell,'cw-designer-viewer-stage');stage.style.cssText='position:relative;width:100%;height:var(--cw-designer-stage-height,min(70vh,640px));border-radius:12px;overflow:hidden';
   // Round 5: «من أعلى» and the floors seen from above show the north of the designer's own
   // sheets («ش», turned as building.json's plan north says), turned with the camera.
   const northMarker=createNorthMarker(stage,{northDeg:planNorthDeg(options.building?.meta)});
@@ -2289,7 +2316,8 @@ export async function showDesignerModel(container, bytes, options={}) {
   // camera inside a storey, its button, placed in its room); «تجوّل بالداخل» then starts there.
   // Any other view or an orbit clears it.
   let viewFrom=null;
-  const button=(label,action,pressed,host=bar)=>{const b=element('button',label,host);b.type='button';if(pressed!==undefined)b.setAttribute('aria-pressed',String(pressed));b.addEventListener('click',event=>{const from=viewFrom;viewFrom=null;roomCard.hide();action(event,from);});return b;};
+  // Any view, floor or walk closes an open AR or VR notice (xrCare) before it acts.
+  const button=(label,action,pressed,host=bar)=>{const b=element('button',label,host);b.type='button';if(pressed!==undefined)b.setAttribute('aria-pressed',String(pressed));b.addEventListener('click',event=>{const from=viewFrom;viewFrom=null;roomCard.hide();stage.querySelector(':scope>.cw-xr-care')?.remove();action(event,from);});return b;};
   const insideStorey=source=>{const at=source.getWorldPosition(new THREE.Vector3());return levels.some(({box})=>at.x>box.min.x&&at.x<box.max.x&&at.z>box.min.z&&at.z<box.max.z&&at.y>box.min.y&&at.y<box.min.y+3.2);};
   controls.addEventListener('start',()=>{viewFrom=null;});
   const cutHeight=1.4;     // a plan cut: walls, doors and furniture below it, nothing above
@@ -2303,13 +2331,17 @@ export async function showDesignerModel(container, bytes, options={}) {
   button('المنظر العام',()=>{setCut(null);setRoof(true);markFloor(null);resetLabels();home();});
   // «إخفاء السطح» always shows the inside: a separate roof is hidden; without one,
   // the top floor is cut at plan height.
+  const hideRoof=()=>{
+    if(!roofButton||roofButton.getAttribute('aria-pressed')==='true')return;
+    if(roofs.length)setRoof(false);else if(cutAt==null){setCut(roofCutFloor(levels)+cutHeight);roofCut=true;}
+    roofButton.textContent='إظهار السطح';roofButton.setAttribute('aria-pressed','true');
+  };
   if(roofs.length||levels.length){
     // Audit UX3D-05: on a floor view it hides or shows the roof alone and the floor stays;
     // only the cut it made itself (no separate roof) is undone when the roof is shown again.
     roofButton=button('إخفاء السطح',()=>{
       if(roofButton.getAttribute('aria-pressed')==='true'){setRoof(true);if(roofCut){setCut(null);markFloor(null);}resetLabels();render();return;}
-      if(roofs.length)setRoof(false);else if(cutAt==null){setCut(roofCutFloor(levels)+cutHeight);roofCut=true;}
-      roofButton.textContent='إظهار السطح';roofButton.setAttribute('aria-pressed','true');render();
+      hideRoof();render();
     },false);
   }
   // The designer's own cameras (top, a forklift driver in an aisle, a dock...);
@@ -2322,7 +2354,12 @@ export async function showDesignerModel(container, bytes, options={}) {
     const target=position.clone().addScaledVector(direction,reach);
     const name=String(source.name||'').replace(/[_-]+/g,' ').trim();
     const above=direction.clone().negate();if(Math.hypot(above.x,above.z)<.02)above.z+=.02;
-    const b=button(designerCameraLabel(name,index),()=>{
+    // Audit UX3D-14: a camera the designer names «RoofHidden» (its top view) or «Interior» looks
+    // without the roof, as «إخفاء السطح» hides it; an interior view never cuts a model that has no
+    // separate roof (its walls would be cut below the eye). The hint is the Arabic label, not the file's name.
+    const label=designerCameraLabel(name,index),roofless=/roof\s*hidden/i.test(name)||(/interior/i.test(name)&&roofs.length>0);
+    const b=button(label,()=>{
+      if(roofless)hideRoof();
       if(direction.y<-.8){fit(bounds,above);return;}
       // Inside a storey: in its room, clear of the walls and the pieces, the lens of eye height (L4-4).
       if(insideStorey(source)){
@@ -2330,7 +2367,7 @@ export async function showDesignerModel(container, bytes, options={}) {
         look(view.eye,view.eye.clone().addScaledVector(view.look,reach));viewFrom={position:view.eye.clone(),direction:view.look.clone(),moved:view.moved};return;
       }
       lens(false);const eye=eyeAt(position,direction);look(eye,eye.equals(position)?target:eye.clone().addScaledVector(direction,reach));
-    });if(name)b.title=name;
+    });b.title=roofless&&roofButton?label+'، دون السطح':label;
   });
   if(!(gltf.cameras||[]).length){
     button('من أعلى',()=>fit(bounds,new THREE.Vector3(0,1,.02)));
@@ -2698,14 +2735,15 @@ export async function showDesignerModel(container, bytes, options={}) {
   // table-top size; pinch to scale it. Made in the browser on the first tap.
   const probe=document.createElement('a');
   if(probe.relList?.supports?.('ar')){
-    const arButton=button('شاهده في مكانك (AR)',async()=>{
+    // Audit SLC-11: XR_CARE first (xrCare), then the file is made and opened.
+    const arButton=button('شاهده في مكانك (AR)',()=>xrCare(stage,async()=>{
       arButton.disabled=true;const label=arButton.textContent;arButton.textContent='جارٍ تجهيز الواقع المعزز…';
       try{
         const url=await designerUSDZ();
         const link=document.createElement('a');link.rel='ar';link.href=url+'#allowsContentScaling=1';link.append(document.createElement('img'));link.click();
       }catch(error){options.onFailure?.(error?.tooLarge?'المجسّم أكبر من أن يُفتح في الواقع المعزز على هذا الجهاز. يمكنك تنزيله من ملفات التصميم.':'تعذّر تجهيز الواقع المعزز على هذا الجهاز. يمكنك تنزيل المجسّم من ملفات التصميم.');}
       finally{arButton.disabled=false;arButton.textContent=label;}
-    });
+    }));
   }
   let usdzUrl=null;
   async function designerUSDZ(){
@@ -2757,7 +2795,7 @@ export async function showDesignerModel(container, bytes, options={}) {
   }
   if(navigator.xr?.isSessionSupported){
     const offer=(mode,label)=>navigator.xr.isSessionSupported(mode).then(ok=>{
-      if(ok&&!disposed)button(label,()=>enterXR(mode).catch(()=>options.onFailure?.(XR_FAILURE[mode])));
+      if(ok&&!disposed)button(label,()=>xrCare(stage,()=>enterXR(mode).catch(()=>options.onFailure?.(XR_FAILURE[mode]))));
     }).catch(()=>{});
     offer('immersive-ar','ضعه أمامك (AR)');offer('immersive-vr','نظارة الواقع الافتراضي (VR)');
   }
@@ -2768,7 +2806,10 @@ export async function showDesignerModel(container, bytes, options={}) {
     if(usdzUrl)URL.revokeObjectURL(usdzUrl);delete container.acsDesignerViewer;delete container.acsStill;
     observer.disconnect();controls.removeEventListener('change',render);controls.dispose();canvas.removeEventListener('keydown',keydown);
     canvas.removeEventListener('webglcontextlost',contextLost);
-    surfaces.dispose();releaseObject(scene);sky.dispose();scene.environment=null;scene.background=null;renderer.renderLists.dispose();renderer.dispose();
+    // Audit UX3D-13, FA-12: the GPU context is given back at once, as the approved viewer's is,
+    // so opening and closing models does not run a phone out of WebGL contexts (one already lost is left).
+    const gl=renderer.getContext();
+    surfaces.dispose();releaseObject(scene);sky.dispose();scene.environment=null;scene.background=null;renderer.renderLists.dispose();renderer.dispose();if(!gl.isContextLost())renderer.forceContextLoss();
     if(container.contains(shell))shell.remove();
   }
   const contextLost=event=>{event.preventDefault();dispose();options.onFailure?.('فُقد سياق الرسوم على هذا الجهاز. أعد فتح المجسّم أو نزّل الملف من ملفات التصميم.');};
