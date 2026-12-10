@@ -244,9 +244,11 @@ def main():
         mod.configured_base() == base)
     chk("the stale hard-coded model assertion is gone",
         'model_configured") == "claude-sonnet-5"' not in src)
-    chk("and the provider block is asserted instead",
-        "llm_provider" in src and "llm_state" in src
-        and "resolved" in src)
+    # Audit SSC-06: /health no longer publishes the provider block; whether the
+    # provider resolved is /ready's 200, which the verifier requires instead.
+    chk("and the provider's resolution is asserted instead (/ready 200)",
+        "the provider resolved and the deployment is ready to generate" in src
+        and 'rj.get("ready") is True' in src)
 
     # ═══ و · run_all.sh يُجمِّع فعلاً ═════════════════════════════════════════
     print("\n== و · run_all.sh لم يعد يموت قبل مُجمِّعه ==")

@@ -14,6 +14,9 @@
   for = "/*"
   [headers.values]
     Cross-Origin-Opener-Policy = "same-origin"
+    # Audit SEC-05: no other site may embed these files (images, scripts, models).
+    # The page's own calls to the API are CORS requests, which this does not govern.
+    Cross-Origin-Resource-Policy = "same-origin"
     Referrer-Policy = "strict-origin-when-cross-origin"
     X-Content-Type-Options = "nosniff"
     # حماية من التأطير (clickjacking)

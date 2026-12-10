@@ -41,10 +41,8 @@ class LiveGenerationVerdict(unittest.TestCase):
         response_text = json.dumps(SUCCESS if payload is None else payload) \
             if text is None else text
         origin = 'https://frontend.example'
-        health = {'ok': True, 'service': 'test', 'version': 'test',
-                  'model_configured': 'test-model', 'api_key_configured': True,
-                  'llm': {'llm_provider': 'test-provider', 'llm_model': 'test-model',
-                          'llm_state': 'resolved', 'llm_base_host': 'model.example'}}
+        # The public /health of audit SSC-06; the model is /ready's.
+        health = {'ok': True, 'service': 'test', 'version': 'test', 'api_key_configured': True}
 
         def transport(base, path, method='GET', body=None, headers=None, timeout=60):
             headers = headers or {}
@@ -61,7 +59,7 @@ class LiveGenerationVerdict(unittest.TestCase):
             if path == '/health' and method == 'GET':
                 result, code = health, 200
             elif path == '/ready':
-                result, code = {'ok': True, 'ready': True}, 200
+                result, code = {'ok': True, 'ready': True, 'model_configured': 'test-model'}, 200
             elif path == '/ready/auth':
                 code, failure = auth_ready
                 result = {'ok': True, 'ready': True} if failure is None else envelope(failure)

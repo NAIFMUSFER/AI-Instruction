@@ -424,12 +424,14 @@ def group_a(R, frontend, backend, timeout, state):
 
     hr = http(backend + "/health", timeout=timeout)
     hj, ok = hr.json()
+    # Audit SSC-06: the model and the rest of the configuration are the owner's
+    # (GET /admin/health); the public answer keeps the key's presence only.
     R.ok("A", "A3", "GET /health answers 200 and declares configuration",
          hr.status == 200 and ok and isinstance(hj, dict)
          and hj.get("ok") is True and bool(hj.get("service"))
          and bool(hj.get("version"))
          and hj.get("error_contract") == ERROR_CONTRACT
-         and "model_configured" in hj
+         and "model_configured" not in hj
          and isinstance(hj.get("api_key_configured"), bool),
          "HTTP %d body=%s" % (hr.status, hr.text[:200]))
     # فحص التسرّب لا معنى له على صفحة خطأ: لو لم يردّ /health بجسد JSON فعليّ

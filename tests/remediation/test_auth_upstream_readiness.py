@@ -51,6 +51,13 @@ class AuthUpstreamReadinessHttpTests(unittest.TestCase):
         G._PROBE.update(fingerprint=None, at=None, checked_at=None,
                         value=None, latency_ms=None, worker=None)
 
+    def detail(self):
+        """The full health view, which only the owner reads (audit SSC-06)."""
+        async def owner(scope):
+            return "00000000-0000-4000-8000-000000000001"
+        with patch.object(API.ADMIN, "admin_actor", owner):
+            return self.client.get("/admin/health")
+
     def assert_no_secret(self, text):
         for secret in (FIXTURE_URL, "fixture-auth-project", FIXTURE_KEY):
             self.assertNotIn(secret, text)
@@ -59,16 +66,20 @@ class AuthUpstreamReadinessHttpTests(unittest.TestCase):
         with patch.dict(G.os.environ, CONFIGURED), \
              patch.object(G, "_probe_settings", side_effect=AssertionError("liveness probed")):
             response = self.client.get("/health")
+            detail = self.detail()
         self.assertEqual(response.status_code, 200, response.text)
-        block = response.json()["auth_upstream"]
+        self.assertNotIn("auth_upstream", response.json(), "the sign-in state is the owner's (audit SSC-06)")
+        self.assertEqual(detail.status_code, 200, detail.text)
+        block = detail.json()["auth_upstream"]
         self.assertEqual((block["configured"], block["state"]), (True, "unchecked"))
-        self.assert_no_secret(response.text)
+        self.assert_no_secret(response.text + detail.text)
 
     def test_ready_auth_fails_with_the_standard_envelope_on_the_production_outage(self):
         with patch.dict(G.os.environ, CONFIGURED), \
              patch.object(G, "_probe_settings", return_value=("unreachable", None, None)):
             response = self.client.get("/ready/auth")
             health = self.client.get("/health")
+            detail = self.detail()
             generation = self.client.get("/ready")
         self.assertEqual(response.status_code, 503, response.text)
         body = response.json()
@@ -82,8 +93,8 @@ class AuthUpstreamReadinessHttpTests(unittest.TestCase):
         self.assert_no_secret(response.text)
         # Liveness is unchanged and now reports the cached verdict.
         self.assertEqual(health.status_code, 200)
-        self.assertEqual(health.json()["auth_upstream"]["state"], "unreachable")
-        self.assert_no_secret(health.text)
+        self.assertEqual(detail.json()["auth_upstream"]["state"], "unreachable")
+        self.assert_no_secret(health.text + detail.text)
         # Generation readiness keeps its own contract: guests are still served.
         self.assertIn(generation.status_code, (200, 503))
         if generation.status_code == 503:
