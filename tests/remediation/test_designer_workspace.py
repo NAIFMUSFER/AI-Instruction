@@ -1227,14 +1227,24 @@ class Http(unittest.IsolatedAsyncioTestCase):
         import acs_report_facts as FACTS
         report = D.STAMP_AR + "\n\n" + FACTS.facts_markdown(D.normalise_building(json.loads(VILLA)))
         self.deliver(sid, report, "shaped.pdf")
+        checks = json.dumps({"checks": [{"module": "acs_validate", "function": "validate",
+                                         "blocking": [], "advisory": []}]}).encode("utf-8")
+        self.api.files[sid].append({"id": "file_chk0000009", "filename": "checks.json", "size_bytes": len(checks)})
+        self.api.contents["file_chk0000009"] = checks
         status, body = await self.poll()
         self.assertEqual((body["job"]["state"], body["job"]["notices"]), ("SUCCEEDED", []))
         review = self.table.rows[JOB]["checkpoint"]["review"]
         self.assertEqual((review["report"], review["drawings"]["problems"], review["section"], review["unconfirmed"]),
                          ({"present": True, "mismatches": []}, 0, True, None))
+        self.assertEqual(review["checks"]["checks"], [{"module": "acs_validate", "blocking": 0, "advisory": 0,
+                                                       "open": [], "other": 0}])
         status, body = await call(self.middleware, {"action": "designer_file", "job_id": JOB,
                                                     "file_id": "file_rep0000001"})
-        self.assertEqual(base64.b64decode(body["data_base64"]).decode("utf-8"), report, "served as written")
+        # No notice; only the «الفحوص» section ACS writes from checks.json (audit ENG-08).
+        served = base64.b64decode(body["data_base64"]).decode("utf-8")
+        self.assertEqual(served, FACTS.checks_markdown(review["checks"]) + "\n---\n\n" + report,
+                         "the designer's report follows, as written")
+        self.assertNotIn(DW.REPORT_NOTICE, served)
 
     async def test_a_design_without_a_section_or_a_report_says_which(self):
         await self.design()

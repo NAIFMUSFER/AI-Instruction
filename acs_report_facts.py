@@ -28,6 +28,11 @@ the grader saw the last one. This module keeps the two in step:
   check(outputs_dir)         the designer's check (one entry of checks.json):
                              the mismatches, and report.md or a drawing older
                              than building.json.
+  checks_summary(raw)        checks.json as delivered, kept short for the review.
+  checks_markdown(summary)   the «الفحوص» section ACS puts at the top of the
+                             report: per check, fixed words on what it looks at
+                             and what it does not verify, and every finding left
+                             open (audit ENG-08).
 
 ACS runs mismatches() itself when it imports a design and says what it found at
 the top of the report and in the workspace. Standard library only.
@@ -909,6 +914,140 @@ def check(outputs="/mnt/session/outputs"):
             blocking.append("%s is older than the last change of building.json: draw or write it again from "
                             "the final building.json" % name)
     return {"module": "acs_report_facts", "function": "check", "blocking": blocking, "advisory": []}
+
+
+# ── «الفحوص»: written by ACS from checks.json (audit ENG-08) ──────────────────
+# The designer wrote the checks part of its report in its own words, and could
+# explain a zoning advisory away in the assumptions. ACS writes this section from
+# checks.json as delivered: per check, fixed words on what it looks at and what
+# it does not verify, then every finding it left as an open item. Each entry:
+# (name, what it looks at, what it does not verify).
+CHECK_SCOPE = {
+    "acs_validate": ("هندسة المخطط", "تداخل الفراغات، والأبواب والنوافذ، وتطابق الأدوار فوق بعضها",
+                     "أي اشتراط نظامي أو كود بناء"),
+    "acs_life_safety": ("المخارج والأدراج", "عدد الأدراج في كل دور وتباعدها، وتسع غرفة الدرج لدرج بارتفاع "
+                        "الدور، وأبواب القاعات المزدحمة", "متطلبات الحماية من الحريق كاملةً؛ يراجعها مهندس معتمد"),
+    "acs_plan_integrity": ("المساحات غير المغطاة", "مساحات داخل المبنى لا يغطيها أي فراغ",
+                           "الإنشاء أو الاشتراطات"),
+    "acs_dwelling_zoning": ("توزيع المسكن", "قرب المجلس ودورة مياه الضيوف من المدخل، وخصوصية غرف العائلة",
+                            "مساحات الغرف أو الاشتراطات"),
+    "acs_plot_rules": ("حدود الأرض", "الارتدادات ونسبة التغطية والمواقف حسب بيانات الأرض المذكورة "
+                       "أو الافتراضات المعلنة، وبعض قواعد التخطيط الأساسية", "اشتراطات أمانة منطقتك لهذه الأرض؛ راجعها معها"),
+    "acs_residential_access": ("الوصول داخل المساكن", "الوصول من مدخل كل مسكن إلى فراغاته عبر الأبواب",
+                               "الوصول من الشارع أو عروض الهروب أو وصول ذوي الإعاقة"),
+    "acs_drawing_text": ("الكتابة العربية في الرسومات", "اتصال الحروف العربية واتجاهها في ملف المخططات "
+                         "PDF والصور", "صحة الرسم نفسه"),
+    "acs_report_facts": ("التقرير والملفات", "مطابقة التقرير للتصميم المحفوظ، ورسم كل ملف بعد آخر تعديل",
+                         "التصميم نفسه"),
+    "warehouse_planning": ("تخطيط المستودع", "أبعاد الأرصفة وساحة الشاحنات والممرات حسب إرشادات التخطيط المنشورة",
+                           "الاشتراطات أو منظومة الحريق"),
+}
+GUIDANCE_SCOPE = ("إرشادات نوع المبنى", "ما توصي به الإرشادات المهنية لهذا النوع من المباني",
+                  "أي اشتراط نظامي")
+UNKNOWN_SCOPE = ("لا يعرّفه ACS", "", "")
+CHECKS_LISTED = 30
+OPEN_ITEMS = 40                 # findings kept, all checks together
+ITEM_CHARS = 240
+
+
+def _scope(module):
+    key = re.split(r"[./:]", (module or "").strip().lower().rsplit("/", 1)[-1].replace(".py", ""))[0]
+    if key in CHECK_SCOPE:
+        return CHECK_SCOPE[key]
+    if key.startswith("acs_typology_") or key == "acs_healthcare_program":
+        return GUIDANCE_SCOPE
+    return UNKNOWN_SCOPE
+
+
+def _finding(item):
+    """A finding's words, whatever form the designer wrote it in."""
+    if isinstance(item, dict):
+        item = next((item[k] for k in ("ar", "message", "text", "note")
+                     if isinstance(item.get(k), str) and item[k].strip()), "")
+    text = " ".join(str(item).split()) if isinstance(item, (str, int, float)) else ""
+    return text if len(text) <= ITEM_CHARS else text[:ITEM_CHARS - 1] + "…"
+
+
+def checks_summary(raw):
+    """checks.json (bytes, or None when not delivered) as the review keeps it:
+    {"present": False} | {"present": True, "unread": True} |
+    {"present": True, "checks": [{"module", "blocking", "advisory", "open",
+    "other"}], "skipped"}. "open" holds the Arabic words of the blocking findings
+    then the advisories, OPEN_ITEMS in all; "other" counts those written in
+    another language and those over the bound."""
+    if raw is None:
+        return {"present": False}
+    try:
+        data = json.loads(raw.decode("utf-8") if isinstance(raw, (bytes, bytearray)) else raw)
+    except (ValueError, TypeError):
+        return {"present": True, "unread": True}
+    entries = data.get("checks") if isinstance(data, dict) else data
+    if not isinstance(entries, list):
+        return {"present": True, "unread": True}
+    room, out = OPEN_ITEMS, []
+    for entry in entries[:CHECKS_LISTED]:
+        if not isinstance(entry, dict):
+            continue
+        lists = [entry.get(k) if isinstance(entry.get(k), list) else ([entry[k]] if entry.get(k) else [])
+                 for k in ("blocking", "advisory")]
+        words = [("blocking" if i == 0 else "advisory", _finding(f)) for i, group in enumerate(lists) for f in group]
+        arabic = [(kind, w) for kind, w in words if re.search("[%s]" % _AR, w)][:room]
+        room -= len(arabic)
+        out.append({"module": str(entry.get("module") or "")[:60], "blocking": len(lists[0]),
+                    "advisory": len(lists[1]), "open": [[kind, w] for kind, w in arabic],
+                    "other": len(words) - len(arabic)})
+    return {"present": True, "checks": out, "skipped": max(0, len(entries) - CHECKS_LISTED)}
+
+
+def _notes(n):
+    if n == 1:
+        return "ملاحظة واحدة"
+    if n == 2:
+        return "ملاحظتان"
+    return ("%d ملاحظات" if 3 <= n <= 10 else "%d ملاحظة") % n
+
+
+def checks_markdown(summary):
+    """The «الفحوص» section ACS puts at the top of the report (Arabic markdown)."""
+    if not isinstance(summary, dict):
+        return ""
+    unverified = "، ولا يعتمد ACS ما يذكره التقرير عنها."
+    checks = summary.get("checks") if isinstance(summary.get("checks"), list) else None
+    if not summary.get("present"):
+        return "\n".join(["## الفحوص", "", "لم يسلّم المصمم ملف نتائج الفحوص (checks.json)، فلا يُعرف "
+                          "أي الفحوص أجرى المصمم ولا نتائجها" + unverified, ""])
+    if summary.get("unread") or checks is None:
+        return "\n".join(["## الفحوص", "", "تعذّر على ACS قراءة ملف نتائج الفحوص (checks.json)، فلا يُعرف "
+                          "منه أي الفحوص أجرى المصمم ولا نتائجها" + unverified, ""])
+    if not checks:
+        return "\n".join(["## الفحوص", "", "ملف نتائج الفحوص (checks.json) لا يذكر أي فحص" + unverified, ""])
+    lines = ["## الفحوص", "",
+             "كتب ACS هذا القسم من ملف نتائج الفحوص الذي سلّمه المصمم (checks.json)، لا من كلام التقرير. "
+             "هذه الفحوص لا تشمل الإنشاء ولا الأعمال الكهربائية والميكانيكية ولا موافقة البلدية، "
+             "ولا تعني مطابقة كود البناء.", ""]
+    opened, other = [], 0
+    for c in checks:
+        scope = _scope(c.get("module"))
+        blocking, advisory = int(c.get("blocking") or 0), int(c.get("advisory") or 0)
+        result = "بلا ملاحظات" if not blocking and not advisory else " و".join(
+            ([_notes(blocking) + " مانعة لم تُحل"] if blocking else []) +
+            ([_notes(advisory) + " للمراجعة"] if advisory else []))
+        if scope is UNKNOWN_SCOPE:
+            lines.append("- **فحص لا يعرّفه ACS**: لا يُعرف ما ينظر فيه وما لا يتحقق منه. النتيجة: %s." % result)
+        else:
+            lines.append("- **فحص %s**: ينظر في %s، ولا يتحقق من %s. النتيجة: %s." % (scope + (result,)))
+        opened += [(kind, words, scope[0]) for kind, words in c.get("open") or []]
+        other += int(c.get("other") or 0)
+    if summary.get("skipped"):
+        lines.append("- وفي الملف فحوص أخرى لم تُعرض هنا (%d)." % summary["skipped"])
+    if opened or other:
+        lines += ["", "### بنود مفتوحة", ""]
+        lines += ["- فحص %s%s: %s" % (name, " (مانع لم يُحل)" if kind == "blocking" else "", words)
+                  for kind, words, name in opened]
+        if other:
+            lines.append("- ملاحظات أخرى (%d) لم تُعرض هنا لأنها مكتوبة بغير العربية أو تزيد على هذه القائمة، "
+                         "وهي في ملف نتائج الفحوص." % other)
+    return "\n".join(lines + [""])
 
 
 if __name__ == "__main__":

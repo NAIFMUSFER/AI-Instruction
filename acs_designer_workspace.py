@@ -1024,6 +1024,7 @@ def _life_safety_notes(building):
 REPORT_MAX_BYTES = 512 * 1024
 PDF_REVIEW_MAX_BYTES = 25 * 1024 * 1024
 REVIEW_MISMATCHES = 12
+CHECKS_MAX_BYTES = 512 * 1024
 
 
 def _basename(name):
@@ -1081,6 +1082,12 @@ def review_deliverables(session_id, project_id, building, client):
         out["pdf_unread"] = True
         section = section or None     # the PDF may hold the section: not known, not absent
     out["section"] = section
+    # The «الفحوص» section of the report the owner downloads (audit ENG-08).
+    try:
+        out["checks"] = FACTS.checks_summary(read("checks.json", CHECKS_MAX_BYTES))
+    except Exception as exc:
+        _log("designer_checks_review_failed", exc, request_id=session_id)
+        out["checks"] = {"present": True, "unread": True}
     return out
 
 
@@ -1143,17 +1150,27 @@ REPORT_NOTICE = "تنبيه من ACS قبل قراءة هذا التقرير"
 
 def annotate_report(row, data):
     """report.md as the owner downloads it: ACS's notes first, then each
-    difference from the saved design, then the designer's report unchanged."""
+    difference from the saved design, then the «الفحوص» section ACS writes from
+    checks.json (audit ENG-08), then the designer's report unchanged. A design
+    reviewed before ACS read checks.json gets no such section."""
     import acs_report_facts as FACTS
     notes = notices(row)
-    if not notes:
+    checkpoint = row.get("checkpoint") if isinstance(row, dict) else None
+    review = checkpoint.get("review") if isinstance(checkpoint, dict) else None
+    saved = is_designer(row) and row.get("state") == "SUCCEEDED" and isinstance(review, dict)
+    checks = review.get("checks") if saved else None
+    if not notes and not isinstance(checks, dict):
         return data
-    review = row["checkpoint"]["review"]
-    found = ((review.get("report") or {}).get("mismatches") or []) if isinstance(review, dict) else []
-    lines = ["## " + REPORT_NOTICE, ""] + ["- " + n for n in notes]
-    if found:
-        lines += ["", "ما يخالف فيه هذا التقرير التصميمَ المحفوظ:", ""] + ["- " + FACTS.describe(m) for m in found]
-    lines += ["", "المرجع هو التصميم المحفوظ في ACS كما يظهر في صفحة المراجعة.", "", "---", "", ""]
+    lines = []
+    if notes:
+        found = ((review.get("report") or {}).get("mismatches") or []) if isinstance(review, dict) else []
+        lines = ["## " + REPORT_NOTICE, ""] + ["- " + n for n in notes]
+        if found:
+            lines += ["", "ما يخالف فيه هذا التقرير التصميمَ المحفوظ:", ""] + ["- " + FACTS.describe(m) for m in found]
+        lines += ["", "المرجع هو التصميم المحفوظ في ACS كما يظهر في صفحة المراجعة.", ""]
+    if isinstance(checks, dict):
+        lines += [FACTS.checks_markdown(checks)]
+    lines += ["---", "", ""]
     return "\n".join(lines).encode("utf-8") + data
 
 
