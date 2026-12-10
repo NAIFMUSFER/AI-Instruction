@@ -2509,6 +2509,35 @@ Declined with reasons in the round's report:
   download waits up to 30 s for its turn. The AI designer runs outside these slots.
 - **Later.** A larger plan can raise the capacity; it is the owner's to buy.
 
+## KI-39 · Database hardening before launch, and what waits for after it (audits DB-04, DB-06, DB-09, DB-10, SEC-AUTHZ-02, SEC-AUTHZ-09, BE-09, PC-10; 2026-12-10)
+
+- **Applied to the live database on 2026-12-10.** The daily caps of
+  `20261209200000_acs_daily_caps.sql` (30 new projects and 100 uploaded plan files per
+  account in 24 hours, audit SEC-02) had not reached the database; they now have. Then
+  `20261210150000_acs_db_hardening.sql`: an index on `acs_projects(owner_id)`, no
+  member writes to `acs_plan_handoffs` (no code writes it), and schema `public` no
+  longer opens a new table, sequence or function that a migration creates (role
+  `postgres`) to `anon` or `authenticated` by default (SEC-AUTHZ-09), so a later
+  migration grants what members need by name. Supabase's own role keeps its
+  defaults; ACS creates nothing as that role. A
+  new function still gets PostgreSQL's own EXECUTE for PUBLIC, which this does not
+  change; every ACS migration revokes it by hand, and a new one must too.
+  `test_audit_db_hardening_postgres.py` checks all three on real PostgreSQL with
+  Supabase's default grants.
+- **After launch: server-signed writes (SEC-AUTHZ-02, DB-04).** A member's own token can
+  still call `acs_save_plan_revision` and `acs_save_plan_approval`, and update their own
+  job rows, without the server's checks. Membership is checked, so a member reaches only
+  their own projects; the quick-generation counters live in `acs_private` and the
+  designer's trial count at the provider, so no limit or cost can be raised this way.
+  Closing it needs a server-signed capability (a secret shared by Render and the
+  database) or a server key: an architecture change, left for after launch.
+- **After launch: the rest.** The policies' `(select auth.uid())` rewrite and
+  `acs_release_stale_job`'s move to `acs_private` (DB-10); jsonb size checks and
+  storage quotas beyond the daily caps (DB-09); a database ledger for the designer cap
+  (BE-09); migration file names that match the live history, which records versions by
+  the time each was applied (DB-06); visit, sign-up and download events with a source
+  (PC-10).
+
 ---
 
 <!-- ACS:CURRENT-STATE:BEGIN — مولَّدة بـtools/check_doc_claims.py، لا تُحرَّر يدوياً -->
