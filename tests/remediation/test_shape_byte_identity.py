@@ -43,7 +43,14 @@ Offline: no provider call, no network. Needs ezdxf (requirements.txt); the
 drawing kit's sheets need matplotlib (CI job 1 installs it and sets
 ACS_REQUIRE_MATPLOTLIB, which turns its absence into a failure).
 
-Record again (only for an intended change of output, never to absorb drift):
+Python 3.12 made ``sum()`` of floats exact (compensated), so a few areas and
+lengths differ in their last bit between 3.11 (CI) and 3.12 or later: 238.0 is
+237.99999999999997 on 3.11. Each kind of interpreter has its own record
+(``outputs`` for 3.12 and later, ``outputs_before_3_12`` for 3.11), and a run is
+held to the record of its own kind. Both records were made on the same commit.
+
+Record again (only for an intended change of output, never to absorb drift), with
+each kind of interpreter; a recording writes its own kind's record only:
     ACS_ENV=test PYTHONPATH=.:tests/remediation python3 tests/remediation/test_shape_byte_identity.py --record
 """
 from __future__ import annotations
@@ -78,6 +85,8 @@ from acs_plan_review import PlanError, canonical  # noqa: E402
 
 FIXTURES = ROOT / "tests" / "remediation" / "fixtures"
 GOLDEN = FIXTURES / "shape_identity" / "hashes.json"
+# Which record this interpreter is held to (see the module docstring: sum() of floats).
+OUTPUTS = "outputs" if sys.version_info >= (3, 12) else "outputs_before_3_12"
 FIXED_NOW = "2026-01-01T00:00:00+00:00"
 DXF_VOLATILE = ("$TDCREATE", "$TDUCREATE", "$TDUPDATE", "$TDUUPDATE", "$TDINDWG", "$TDUSRTIMER",
                 "$FINGERPRINTGUID", "$VERSIONGUID")
@@ -350,23 +359,28 @@ class ByteIdentity(unittest.TestCase):
         cls.now = all_outputs()
 
     def test_the_golden_record_covers_every_fixture_and_output(self):
-        self.assertEqual(sorted(self.golden["outputs"]), sorted(CASES))
+        self.assertEqual(sorted(self.golden[OUTPUTS]), sorted(CASES))
         for name in CASES:
             for key in ("review", "review_packet", "svg", "dxf", "pdf", "ifc", "gltf",
                         "clear_sizes", "report_facts", "report_markdown"):
-                self.assertIn(key, self.golden["outputs"][name], (name, key))
+                self.assertIn(key, self.golden[OUTPUTS][name], (name, key))
         for name in KIT_FIXTURES:
             for key in ("kit_dxf", "kit_glb", "kit_sheets"):
-                self.assertIn(key, self.golden["outputs"][name], (name, key))
+                self.assertIn(key, self.golden[OUTPUTS][name], (name, key))
+
+    def test_both_records_cover_the_same_outputs(self):
+        """The 3.11 record and the 3.12+ record hold the same fixtures and outputs."""
+        both = [self.golden.get(k, {}) for k in ("outputs", "outputs_before_3_12")]
+        self.assertEqual({n: sorted(r) for n, r in both[0].items()}, {n: sorted(r) for n, r in both[1].items()})
 
     def test_most_fixtures_reach_every_approved_export(self):
-        exported = [name for name, row in self.golden["outputs"].items()
+        exported = [name for name, row in self.golden[OUTPUTS].items()
                     if not any(str(v).startswith(("ERROR:", "APPROVAL_ERROR:")) for v in row.values())]
         self.assertGreaterEqual(len(exported), 10, exported)
 
     def test_every_output_is_byte_identical(self):
         drift = []
-        for name, row in sorted(self.golden["outputs"].items()):
+        for name, row in sorted(self.golden[OUTPUTS].items()):
             for key, want in sorted(row.items()):
                 if key == "kit_sheets" and ABSENT and not REQUIRED:
                     continue
@@ -390,12 +404,13 @@ def record():
     if ABSENT:
         raise SystemExit("record needs matplotlib and numpy: " + ", ".join(ABSENT))
     GOLDEN.parent.mkdir(parents=True, exist_ok=True)
-    data = {"schema": "acs.shape-byte-identity/1",
-            "note": "sha256 of every output of plans without room features; "
-                    "tests/remediation/test_shape_byte_identity.py says how each is normalised.",
-            "outputs": all_outputs()}
+    data = json.loads(GOLDEN.read_text(encoding="utf-8")) if GOLDEN.exists() else {}
+    data.update({"schema": "acs.shape-byte-identity/1",
+                 "note": "sha256 of every output of plans without room features; "
+                         "tests/remediation/test_shape_byte_identity.py says how each is normalised.",
+                 OUTPUTS: all_outputs()})
     GOLDEN.write_text(json.dumps(data, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8")
-    print("recorded %d fixtures in %s" % (len(data["outputs"]), GOLDEN.relative_to(ROOT)))
+    print("recorded %d fixtures in %s (%s)" % (len(data[OUTPUTS]), GOLDEN.relative_to(ROOT), OUTPUTS))
 
 
 if __name__ == "__main__":
