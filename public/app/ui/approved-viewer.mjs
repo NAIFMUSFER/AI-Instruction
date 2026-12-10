@@ -14,6 +14,9 @@ import {createStreetBand,sidewalkEye,statedStreets,streetBandLayout,streetNote} 
 // Launch round 4: the walks' one pace and one Esc (L4-5), the visitor's tap rule for a room's
 // card (room tap), and the clear size the card shows, as the visitor's card shows it.
 import {createTapTracker} from './tap-gesture.mjs';
+// Owner 2026-12-10: the model's tools under the model itself (layers, section, measure, sun,
+// notes, text, the model file), not on a second page with a second copy of the model.
+import {attachModelTools,designerLayer} from './model-tools.mjs';
 import {WALK_SPEED,walkEscape,walkHeading,walkEndHeading,WALK_END_VIEW,viewLight,interiorTop} from './walk-rules.mjs';
 import {clearRoomSize,roomCardLines} from '../core/room-dimensions.mjs';
 // Round 5: the sheets' north («ش» and its arrow) in the corner of every view from above.
@@ -1035,11 +1038,13 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   scene.environment=sky.environment;scene.background=sky.texture;scene.fog=new THREE.Fog(sky.fog,extent*4,extent*17);
   const hemisphere=new THREE.HemisphereLight(0xcfe2ff,0x8a7a62,.3);scene.add(hemisphere);
   const sun=new THREE.DirectionalLight(0xffffff,3);
-  let sunHour=15.5;
+  // study: the sun of «الشمس» in the model's tools (options.tools, model-tools.mjs), on the
+  // plan's north, until it is put back or the presentation sun below is moved.
+  let sunHour=15.5,study=null,tools=null;
   // A presentation sun, not a solar study: the artifact declares no north.
   function applySun(hour,skyToo=true){
     sunHour=THREE.MathUtils.clamp(Number(hour)||15.5,6,18);
-    const direction=sunDirection(solarPosition({hour:sunHour}),north);
+    const direction=study||sunDirection(solarPosition({hour:sunHour}),north);
     sunLight(sun,direction);fitShadow(sun,lightBounds,direction,quality.shadow);
     if(skyToo){sky.update(direction);light();}
   }
@@ -1730,9 +1735,9 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   // on a room of a storey, that room's card; on an object the owner can change, the site or a
   // roof, its own card as before; on nothing, nothing chosen.
   function tapAt(event){
-    if(walker||disposed||lost)return;
+    if(walker||disposed||lost||tools?.tap(event))return;   // a measure in the model's tools takes the tap
     const rect=canvas.getBoundingClientRect();pointer.set((event.clientX-rect.left)/rect.width*2-1,-(event.clientY-rect.top)/rect.height*2+1);ray.setFromCamera(pointer,camera);
-    const hit=ray.intersectObjects(meshes.filter(mesh=>mesh.visible),false).find(item=>clipPlane.distanceToPoint(item.point)>=0);
+    const hit=ray.intersectObjects(meshes.filter(mesh=>mesh.visible),false).find(item=>clipPlanes.every(plane=>plane.distanceToPoint(item.point)>=0));
     if(!hit){select(null);return;}
     const object=hit.object,identity=object.userData.acsViewerIdentity;
     if(!object.userData.acsApprovedObjectSource&&identity.kind!=='SITE'&&identity.level!==null&&!roofLevels.has(identity.level)){
@@ -1780,8 +1785,27 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   detailButton.addEventListener('click',()=>{detailOn=!detailOn;detailButton.setAttribute('aria-pressed',String(detailOn));setVisibility();dress();render();});
   roofButton.addEventListener('click',()=>{roofOn=!roofOn;roofButton.setAttribute('aria-pressed',String(roofOn));setVisibility();dress();render();});
   // Dragging moves the sun and its shadows; the sky's glow follows on release.
-  sunRange.addEventListener('input',()=>{applySun(sunRange.value,false);telemetry.presentation.sunHour=sunHour;renderer.shadowMap.needsUpdate=true;render();});
+  sunRange.addEventListener('input',()=>{study=null;tools?.endStudy();applySun(sunRange.value,false);telemetry.presentation.sunHour=sunHour;renderer.shadowMap.needsUpdate=true;render();});
   sunRange.addEventListener('change',()=>{applySun(sunRange.value,true);render();});
+  // «أدوات المجسّم» (model-tools.mjs), under the view's buttons, when the workspace asks for them.
+  // A hidden layer moves its edges, its openings' details and its furniture shadows with it.
+  if(options.tools){
+    tools=attachModelTools({...options.tools,host:container,scene,camera,canvas,parts:meshes,kindOf:mesh=>mesh.userData.acsViewerIdentity.kind,bounds:built,clipPlanes,
+      pick:caster=>caster.intersectObjects(meshes.filter(mesh=>mesh.visible),false).find(item=>clipPlanes.every(plane=>plane.distanceToPoint(item.point)>=0))||null,
+      linked:hidden=>{
+        for(const line of edgeLines.values())line.layers.set(hidden.size?31:0);
+        for(const item of detailObjects)item.object.layers.set((item.group==='contact'?hidden.has('FURN'):item.group==='roof'?hidden.has('ROOF'):hidden.has('DOOR')||hidden.has('WINDOW'))?31:0);
+      },
+      changed:()=>{renderer.shadowMap.needsUpdate=true;render();},light:sun,northDeg:Number.isFinite(options.planNorthDeg)?options.planNorthDeg:0,
+      sun:(direction,skyToo)=>{study=direction;applySun(sunHour,skyToo);renderer.shadowMap.needsUpdate=true;render();},
+      selection:()=>{
+        if(roomCard.shown)return {floor:roomCard.shown.floor,room:roomCard.shown.name};
+        const identity=selected?.userData?.acsViewerIdentity,site=selected?.userData?.acsSiteFeature;if(!identity)return null;
+        return {what:KIND_LABELS[identity.kind]||'عنصر',floor:site?null:levelTitle(identity.level),room:site?siteFeatureTitle(site):roomTitle(identity.level,identity.room)};
+      },
+      storeys:()=>storeyLevels.filter(level=>level!==null).sort((x,y)=>x-y).map(level=>({title:levelTitle(level),rooms:packetRooms(level).map(row=>roomFacts(level,row))}))});
+    toolbar.after(tools.element);
+  }
   floors.addEventListener('change',()=>{select(null,false);preset(currentPreset);});
   landscapeButton.addEventListener('click',()=>{landscapeOn=!landscapeOn;landscapeButton.setAttribute('aria-pressed',String(landscapeOn));dress();renderer.shadowMap.needsUpdate=true;render();});
   walkButton.addEventListener('click',()=>{if(walker)stopWalk();else startWalk();});reset.addEventListener('click',()=>{stopTour();floors.value='all';select(null,false);preset('exterior');});qualityButton.addEventListener('click',()=>applyQuality(TIER_ORDER[(TIER_ORDER.indexOf(tier.name)+1)%TIER_ORDER.length]));
@@ -1809,7 +1833,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   labelButton.addEventListener('click',()=>{labelsOn=!labelsOn;labelButton.setAttribute('aria-pressed',String(labelsOn));render();});
   furnitureButton.addEventListener('click',()=>{stagingOn=!stagingOn;furnitureButton.setAttribute('aria-pressed',String(stagingOn));stageShown();render();});
   function dispose(){
-    if(disposed)return;disposed=true;clearTimeout(cardTimer);stopWalk(null);stopTour();stopMotion();motion.cancel();refiner.dispose();unbindRefine();landscape.dispose();street?.dispose();staging?.dispose();staging=null;contactLayers.forEach(layer=>layer.userData.dispose());ceilingLayers[0]?.material.dispose();preview.dispose();observer.disconnect();controls.dispose();document.removeEventListener('visibilitychange',visibility);
+    if(disposed)return;disposed=true;tools?.dispose();clearTimeout(cardTimer);stopWalk(null);stopTour();stopMotion();motion.cancel();refiner.dispose();unbindRefine();landscape.dispose();street?.dispose();staging?.dispose();staging=null;contactLayers.forEach(layer=>layer.userData.dispose());ceilingLayers[0]?.material.dispose();preview.dispose();observer.disconnect();controls.dispose();document.removeEventListener('visibilitychange',visibility);
     if(current())options.onSelectObject?.(null);
     canvas.removeEventListener('pointerdown',pointerDown);taps.destroy();roomCard.dispose();canvas.removeEventListener('keydown',keydown);canvas.removeEventListener('webglcontextlost',contextLost);canvas.removeEventListener('webglcontextrestored',contextRestored);
     still?.dispose();ao?.dispose();ao=null;surfaces.dispose();releaseObject(scene);Object.values(detailMaterials).forEach(material=>material.dispose());unitBox.dispose();sky.dispose();scene.background=null;scene.environment=null;sun.shadow.map?.dispose();renderer.renderLists.dispose();renderer.dispose();renderer.forceContextLoss();shell.remove();if(container.acsViewer===telemetry){delete container.acsViewer;delete container.acsStill;}
@@ -2102,6 +2126,21 @@ export function roofCutFloor(levels){
   const area=({box})=>(box.max.x-box.min.x)*(box.max.z-box.min.z),top=levels.at(-1),under=levels.at(-2);
   return under&&area(top)<.5*area(under)?under.floor:top.floor;
 }
+// The designer's storeys and their rooms in words («وصف» of the model's tools), from its
+// building.json: each room's clear size where the rooms beside it give one, as its card does.
+function designerStoreys(building){
+  const list=Array.isArray(building?.levels)?building.levels:[];
+  return list.map((level,i)=>({level,n:Number.isInteger(level?.index)?level.index:i}))
+    .filter(({level})=>level&&level.kind!=='roof'&&Array.isArray(building.floors?.[level.template]?.rooms)).sort((a,b)=>a.n-b.n)
+    .map(({level,n})=>{
+      const rooms=building.floors[level.template].rooms.filter(room=>Array.isArray(room?.rect)&&room.rect.length===4&&room.rect.every(Number.isFinite)&&room.rect[2]>0&&room.rect[3]>0);
+      return {title:storeyName(n),rooms:rooms.map(room=>{
+        let clear=null;try{clear=clearRoomSize(room,rooms,building);}catch{clear=null;}
+        const known=Array.isArray(clear)&&clear.length>=2&&[clear[0],clear[1]].every(v=>Number.isFinite(v)&&v>0);
+        return {name:String(room.name||'').trim()||roomNameFromId(String(room.id||'')),...roomCardLines(room.rect[2],room.rect[3],known?[clear[0],clear[1]]:null)};
+      })};
+    });
+}
 function designerParts(root){
   const roofs=[],boxes=new Map();
   root.traverse(object=>{if(object!==root&&!object.isCamera&&ROOF_PART.test(object.name||'')&&!roofs.some(r=>{let o=object.parent;while(o){if(o===r)return true;o=o.parent;}return false;}))roofs.push(object);});
@@ -2160,7 +2199,8 @@ export async function showDesignerModel(container, bytes, options={}) {
   renderer.setPixelRatio(fullRatio);
   renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.85;
   renderer.localClippingEnabled=true;
-  const sunDir=sunDirection(solarPosition());
+  // sunDir: the Riyadh afternoon (homeSun), or the sun «الشمس» of the model's tools sets (model-tools.mjs).
+  const homeSun=sunDirection(solarPosition());let sunDir=homeSun;
   const sky=createSky(renderer,{sun:sunDir,size:tier.name==='high'?384:256});
   scene.environment=sky.environment;scene.background=sky.texture;scene.fog=new THREE.Fog(sky.fog,extent*3,extent*16);
   const hemisphere=new THREE.HemisphereLight(0xcfe2ff,0x8a7a62,.35);scene.add(hemisphere);
@@ -2174,11 +2214,12 @@ export async function showDesignerModel(container, bytes, options={}) {
   }
   // One horizontal cut for every material: a floor's rooms seen from above, or
   // the top floor without its roof. Off until a floor is chosen.
-  const cut=new THREE.Plane(new THREE.Vector3(0,-1,0),1e9);
-  gltf.scene.traverse(object=>{if(!object.isMesh)return;for(const material of Array.isArray(object.material)?object.material:[object.material])material.clippingPlanes=[cut];});
+  // cuts: one array every material shares, so the section of the model's tools joins it.
+  const cut=new THREE.Plane(new THREE.Vector3(0,-1,0),1e9),cuts=[cut];
+  gltf.scene.traverse(object=>{if(!object.isMesh)return;for(const material of Array.isArray(object.material)?object.material:[object.material])material.clippingPlanes=cuts;});
   const surfaces=createLook({tier,maxAnisotropy:renderer.capabilities.getMaxAnisotropy()});
   const presentation=new THREE.Group();presentation.userData.presentationOnly=true;scene.add(presentation);
-  const dressing=dressDesignerModel(gltf.scene,surfaces,presentation,bounds,[cut]);
+  const dressing=dressDesignerModel(gltf.scene,surfaces,presentation,bounds,cuts);
   dressing.landscape.group.visible=false;   // shown after the first view (below)
   // The sun's shadow covers the planting too.
   const lightBounds=bounds.clone();presentation.updateMatrixWorld(true);
@@ -2271,7 +2312,7 @@ export async function showDesignerModel(container, bytes, options={}) {
     else{tier.water=false;surfaces.setWaveScale(.6);}
     degraded=true;
   }
-  if(tier.ao)createAmbientOcclusion(renderer,scene,camera,{clippingPlanes:[cut],transparent:mesh=>mesh.material?.transparent===true,focus:()=>walk?0:camera.position.distanceTo(controls.target)})
+  if(tier.ao)createAmbientOcclusion(renderer,scene,camera,{clippingPlanes:cuts,transparent:mesh=>mesh.material?.transparent===true,focus:()=>walk?0:camera.position.distanceTo(controls.target)})
     .then(pass=>{if(disposed){pass.dispose();return;}ao=pass;draw(true);}).catch(()=>{});
   const look=(position,target)=>{camera.position.copy(position);controls.target.copy(target);camera.updateProjectionMatrix();controls.update();render();};
   // The lens: the overview's 45°, or at eye height in a room as wide as the walk's (L4-4: on a
@@ -2305,7 +2346,7 @@ export async function showDesignerModel(container, bytes, options={}) {
   // floors. Presentation only; shown only while the camera is under it.
   {
     const floorMeshes=[];gltf.scene.traverse(object=>{if(object.isMesh&&['concrete_polished','ceramic_tile'].includes(surfaces.kindOf(object)))floorMeshes.push(object);});
-    const material=ceilingMaterial();material.side=THREE.DoubleSide;material.clippingPlanes=[cut];
+    const material=ceilingMaterial();material.side=THREE.DoubleSide;material.clippingPlanes=cuts;
     for(const storey of designerCeilings(floorMeshes,levels,bounds,dressing.stairs.map(mesh=>new THREE.Box3().setFromObject(mesh)))){
       const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(storey.positions,3));geometry.computeVertexNormals();
       const ceiling=new THREE.Mesh(geometry,material);ceiling.visible=false;ceiling.castShadow=ceiling.receiveShadow=true;
@@ -2418,11 +2459,12 @@ export async function showDesignerModel(container, bytes, options={}) {
     const rooms=(level&&options.building.floors?.[level.template]?.rooms||[]).filter(room=>Array.isArray(room?.rect)&&room.rect.length===4&&room.rect.every(Number.isFinite)&&room.rect[2]>0&&room.rect[3]>0);
     return rooms.map(room=>({x:room.rect[0],z:room.rect[1],w:room.rect[2],d:room.rect[3],room,rooms}));
   };
+  let tools=null;   // «أدوات المجسّم» (below): a measure takes the tap
   function tapRoom(event){
-    if(!plan||walk||still?.active||renderer.xr.isPresenting||disposed)return;
+    if(walk||still?.active||renderer.xr.isPresenting||disposed||tools?.tap(event)||!plan)return;
     const rect=canvas.getBoundingClientRect(),pointer=new THREE.Vector2((event.clientX-rect.left)/rect.width*2-1,-(event.clientY-rect.top)/rect.height*2+1);
     const probe=new THREE.Raycaster();probe.setFromCamera(pointer,camera);
-    const hit=probe.intersectObjects([gltf.scene,presentation],true).find(row=>shownInView(row.object)&&!row.object.userData.acsCeiling&&row.object!==roomMark&&(cutAt==null||row.point.y<=cutAt));
+    const hit=probe.intersectObjects([gltf.scene,presentation],true).find(row=>shownInView(row.object)&&!row.object.userData.acsCeiling&&row.object!==roomMark&&cuts.every(plane=>plane.distanceToPoint(row.point)>=0));
     const storey=hit?storeyAt(hit.point.y):null,n=storey?storey.n:plan.storey;
     const dir=probe.ray.direction,flat=Math.hypot(dir.x,dir.z);
     const row=hit?roomAtTap(planRooms(n),hit.point,flat>1e-6?[-dir.x/flat,-dir.z/flat]:[0,0]):null;
@@ -2436,6 +2478,14 @@ export async function showDesignerModel(container, bytes, options={}) {
     render();
   }
   const taps=createTapTracker(canvas,{onTap:tapRoom});
+  // «أدوات المجسّم» (model-tools.mjs) under the model, as on the approved model, when the workspace asks for them.
+  if(options.tools){
+    tools=attachModelTools({...options.tools,host:container,scene,camera,canvas,parts,kindOf:designerLayer,bounds:built,clipPlanes:cuts,changed:render,light:sun,northDeg:planNorthDeg(options.building?.meta),
+      pick:caster=>caster.intersectObjects([gltf.scene,presentation],true).find(row=>shownInView(row.object)&&!row.object.userData.acsCeiling&&row.object!==roomMark&&cuts.every(plane=>plane.distanceToPoint(row.point)>=0))||null,
+      sun:(direction,skyToo)=>{sunDir=direction||homeSun;sunLight(sun,sunDir);fitShadow(sun,lightBounds,sunDir,tier.shadow);if(skyToo){scene.environment=sky.update(sunDir).environment;scene.fog.color.copy(sky.fog);}render();},
+      selection:()=>roomCard.shown?{floor:roomCard.shown.floor,room:roomCard.shown.name}:null,storeys:()=>designerStoreys(options.building)});
+    shell.append(tools.element);
+  }
   // L4-4: the view from a designer's camera inside a storey, moved into its room where it
   // stands in a wall, a piece or a step from one (roomViewpoint); as the designer put it
   // otherwise, and wherever building.json does not lie over the model.
@@ -2588,7 +2638,7 @@ export async function showDesignerModel(container, bytes, options={}) {
       if(!set.rooms.length)return;
       // A house-sized set is built in full on every device, as on the tour; a larger one lighter.
       const count=set.rooms.reduce((n,r)=>n+r.items.length,0);detail=count<=320?1:.5;
-      made=createStaging(set,{seed:seedOf(options.building?.meta?.name||''),detail,clippingPlanes:[cut],name:'PQ_DESIGNER_STAGING',models});
+      made=createStaging(set,{seed:seedOf(options.building?.meta?.name||''),detail,clippingPlanes:cuts,name:'PQ_DESIGNER_STAGING',models});
       made.illustrative=set.illustrative;
       if(models&&!made.stats.pieces){made.dispose();return;}
     }catch(error){made?.dispose();console.warn('ACS staging skipped:',error?.message||error);return;}
@@ -2801,7 +2851,7 @@ export async function showDesignerModel(container, bytes, options={}) {
   }
 
   function dispose(){
-    if(disposed)return;still?.dispose();disposed=true;stopWalk();taps.destroy();roomCard.dispose();unmarkRoom();refiner.dispose();unbindRefine();dressing.landscape.dispose();staging?.dispose();preview.dispose();renderer.xr.getSession?.()?.end?.().catch?.(()=>{});
+    if(disposed)return;still?.dispose();disposed=true;tools?.dispose();stopWalk();taps.destroy();roomCard.dispose();unmarkRoom();refiner.dispose();unbindRefine();dressing.landscape.dispose();staging?.dispose();preview.dispose();renderer.xr.getSession?.()?.end?.().catch?.(()=>{});
     if(water)cancelAnimationFrame(water);water=null;clearTimeout(settleTimer);seen?.disconnect();ao?.dispose();ao=null;
     if(usdzUrl)URL.revokeObjectURL(usdzUrl);delete container.acsDesignerViewer;delete container.acsStill;
     observer.disconnect();controls.removeEventListener('change',render);controls.dispose();canvas.removeEventListener('keydown',keydown);

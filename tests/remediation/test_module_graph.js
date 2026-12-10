@@ -176,9 +176,10 @@ const viewerImports=[...mods['ui/connected-workspace.mjs'].matchAll(/import\('(\
 // eight since round 4: the tap rule and the walk rules, before the viewer too; nine since round 5:
 // the sheets' north marker for the views from above (render/north-marker.mjs), before the viewer;
 // eleven since 2026-12-08: the real furniture the staging imports (render/furniture-models.mjs),
-// before the staging, and the street beside the plot (render/street-band.mjs), before the viewer.
+// before the staging, and the street beside the plot (render/street-band.mjs), before the viewer;
+// twelve since 2026-12-10: the model's tools under the model (ui/model-tools.mjs), before the viewer.
 chk('3D viewer route declaration matches the workspace import() calls in order',
-    viewer.length===11&&viewer.indexOf('render/furniture-models.mjs')>=0&&viewer.indexOf('render/furniture-models.mjs')<viewer.indexOf('render/staging.mjs')&&viewer.indexOf('render/north-marker.mjs')>=0&&viewer.indexOf('render/north-marker.mjs')<viewer.indexOf('ui/approved-viewer.mjs')&&['render/staging.mjs','render/street-band.mjs','ui/tap-gesture.mjs','ui/walk-rules.mjs'].every(f=>viewer.indexOf(f)>=0&&viewer.indexOf(f)<viewer.indexOf('ui/approved-viewer.mjs'))&&JSON.stringify(viewerImports)===JSON.stringify(viewer),JSON.stringify(viewerImports));
+    viewer.length===12&&viewer.indexOf('ui/model-tools.mjs')>=0&&viewer.indexOf('ui/model-tools.mjs')<viewer.indexOf('ui/approved-viewer.mjs')&&viewer.indexOf('render/furniture-models.mjs')>=0&&viewer.indexOf('render/furniture-models.mjs')<viewer.indexOf('render/staging.mjs')&&viewer.indexOf('render/north-marker.mjs')>=0&&viewer.indexOf('render/north-marker.mjs')<viewer.indexOf('ui/approved-viewer.mjs')&&['render/staging.mjs','render/street-band.mjs','ui/tap-gesture.mjs','ui/walk-rules.mjs'].every(f=>viewer.indexOf(f)>=0&&viewer.indexOf(f)<viewer.indexOf('ui/approved-viewer.mjs'))&&JSON.stringify(viewerImports)===JSON.stringify(viewer),JSON.stringify(viewerImports));
 const viewerLeaks=edges.filter(([a,b])=>VIEWER.has(b)&&(EAGER.has(a)||a===ENTRY));
 chk('no account module, main.js included, statically imports the 3D viewer route',viewerLeaks.length===0,JSON.stringify(viewerLeaks));
 const threeImporters=Object.keys(astOf).filter(f=>astOf[f].program.body.some(st=>

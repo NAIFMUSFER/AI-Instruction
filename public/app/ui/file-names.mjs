@@ -146,7 +146,7 @@ export function buildingFileName(meta,arabic=keepsArabicNames()){
 // any other file («snapshot», «notes», «project», «model-data»; fileWord).
 export function exportFileName({format,version,level=null,ext,project='',roof=false,what=null,arabic=keepsArabicNames()}){
   const v=Number.isInteger(version)?'V'+version:'';
-  const kind=what??{pdf:'plan-all-floors',gltf:'model',glb:'model',review:'review',png:'snapshot',ifc:''}[format];
+  const kind=what??{pdf:'plan-all-floors',gltf:'model',glb:'model',model:'model-data',review:'review',png:'snapshot',ifc:''}[format];
   const tail=['svg','dxf'].includes(format)&&!what?floorWords(level,{roof,arabic}):kind?fileWord(kind,arabic):'';
   const parts=['ACS',project,v,tail].filter(Boolean);
   return savedFileName(parts.join('-')+(ext||'.'+format),'ACS',arabic);

@@ -61,7 +61,6 @@ tests/remediation/test_launch_deliverables_browser.cjs
 tests/remediation/test_launch_plan_view.mjs
 tests/remediation/test_launch_review_blockers.py
 tests/remediation/test_local_render_quality.mjs
-tests/remediation/test_member_model_tools_browser.cjs
 tests/remediation/test_navigable_realism_browser.cjs
 tests/remediation/test_north_marker.mjs
 tests/remediation/test_panel_entry.js

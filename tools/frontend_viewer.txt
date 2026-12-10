@@ -20,6 +20,8 @@
 # 2026-12-08: the street beside the plot (render/street-band.mjs), presentation only, drawn on
 # the sides the design states. Both routes declare it, like the staging: the visitor's tour and
 # the approved viewer show the same street; no account module imports it.
+# 2026-12-10: the model's tools under the model (ui/model-tools.mjs: layers, section, measure,
+# sun, notes, text, the model file), imported by the viewer, before it; the account's only.
 render/frame-bounds.mjs
 render/north-marker.mjs
 render/realism.mjs
@@ -30,4 +32,5 @@ render/street-band.mjs
 ui/tap-gesture.mjs
 ui/walk-rules.mjs
 ui/album-views.mjs
+ui/model-tools.mjs
 ui/approved-viewer.mjs
