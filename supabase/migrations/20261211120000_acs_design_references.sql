@@ -335,7 +335,7 @@ immutable
 set search_path = ''
 as $$
 declare
-  c_programs constant jsonb := '{"apartment": "residential", "clinic": "healthcare", "commercial": "retail", "factory": "industrial", "government": "workplace", "hospital": "healthcare", "hotel": "hospitality", "industrial": "industrial", "logistics": "industrial", "mixed_use": "mixed", "office": "workplace", "parking": "parking", "residential": "residential", "resort": "hospitality", "restaurant": "hospitality", "retail": "retail", "school": "education", "university": "education", "villa": "residential", "warehouse": "industrial"}';
+  c_programs constant jsonb := '{"apartment": "residential", "auto_showroom": "retail", "auto_workshop": "industrial", "bank_branch": "workplace", "clinic": "healthcare", "cold_store": "industrial", "commercial": "retail", "event_hall": "hospitality", "factory": "industrial", "government": "workplace", "hospital": "healthcare", "hotel": "hospitality", "industrial": "industrial", "istiraha": "hospitality", "logistics": "industrial", "mixed_use": "mixed", "mosque": "worship", "office": "workplace", "parking": "parking", "residential": "residential", "resort": "hospitality", "restaurant": "hospitality", "retail": "retail", "school": "education", "university": "education", "villa": "residential", "warehouse": "industrial"}';
   c_aliases constant jsonb := '{"apartments": "apartment", "flat": "apartment", "flats": "apartment", "home": "villa", "house": "villa", "villas": "villa", "warehouses": "warehouse"}';
   v_word text;
   v_pid text;
