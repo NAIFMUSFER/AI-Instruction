@@ -52,9 +52,15 @@ class Validator(unittest.TestCase):
         self.assertEqual([c['code'] for c in p['checks']], ['UNIT_BATHROOMS'])
         self.assertIn('الدور الأول', p['checks'][0]['message'])
         # Phase 2 plans and checks per-floor programs, target sizes and the stated stall size.
+        # B6: the U stair he asks for is the one ACS draws, so nothing is said about it.
         self.assertEqual([c['code'] for c in p['cannot_do']],
-                         ['OUTDOOR', 'STAIR_TYPE', 'FACADE',
+                         ['OUTDOOR', 'FACADE',
                           'OUTPUT_FURNISHED_PLANS', 'OUTPUT_OUTDOOR_PLAN', 'OUTPUT_SECTION', 'OUTPUT_SITE_PLAN'])
+        # B6: pools and gardens are drawn in the site (acs_site_features); the card no longer says otherwise.
+        outdoor = p['cannot_do'][0]['message']
+        self.assertEqual(outdoor, 'المسبح والحديقة والممرات والبلاط والبوابات تُرسم في الموقع مستطيلاتٍ؛ '
+                                  'الأشكال الحرة وأثاث الجلسات والطعام الخارجي لا تُرسم بعد.')
+        self.assertNotIn('وصفًا فقط', outdoor)
         self.assertEqual(B.validate_program(p), p, 'a validated program is a fixed point (incoming checks are recomputed)')
 
     def test_out_of_range_numbers_and_unknown_shapes_are_refused(self):
@@ -113,6 +119,31 @@ class Validator(unittest.TestCase):
         self.assertEqual((fitted['site']['street_sides'], fitted['site']['street_widths_m']), (['N', 'E', 'S', 'W'], {'E': 14}))
         self.assertTrue({'site.street_sides', 'site.street_widths_m'} <= set(changes))
         self.assertEqual(B.validate_program(fitted)['site']['street_widths_m'], {'E': 14})
+
+    def test_a_deeds_four_sides_are_kept_and_an_odd_plot_is_said(self):
+        # B11: the deed's boundary lengths by side; opposite sides that differ are the
+        # rectangle inside, said with the right angles it assumes.
+        p = owner_program()
+        p['site'].update(width_m=20, depth_m=30, area_m2=None, sides_m={'N': 20, 'S': 20.5, 'E': 30, 'W': 31})
+        out = B.validate_program(p)
+        self.assertEqual(out['site']['sides_m'], {'N': 20, 'E': 30, 'S': 20.5, 'W': 31})
+        self.assertEqual(B.validate_program(out), out, 'still a fixed point')
+        [note] = [c for c in out['checks'] if c['code'] == 'PLOT_NOT_RECTANGLE']
+        self.assertEqual(note['message'], 'الأرض ليست مستطيلة؛ سنستخدم مستطيلًا داخلها بمساحة 600 م² '
+                                          'من نحو 617.63 م². افترضنا الزوايا قائمة.')   # 20.25 × 30.5, a half up as the page
+        self.assertNotIn('sides_m', B.validate_program(owner_program())['site'])
+        p['site']['sides_m'] = {'N': 20, 'S': 20.03, 'E': 30, 'W': 30}   # within 5 cm: the rectangle itself
+        self.assertNotIn('PLOT_NOT_RECTANGLE', [c['code'] for c in B.validate_program(p)['checks']])
+        for bad in ({'N': 1}, {'N': 'long'}, {'N': 20, 'X': 3}, [20, 30]):
+            with self.subTest(bad=bad):
+                p = owner_program(); p['site']['sides_m'] = bad
+                with self.assertRaises(PlanError) as caught:
+                    B.validate_program(p)
+                self.assertEqual(caught.exception.code, 'BRIEF_PROGRAM_INVALID')
+        raw = owner_program(); raw['site']['sides_m'] = {'N': 25, 'S': 900, 'E': 35, 'W': 35}
+        fitted, changes = B.normalize_reply(raw)
+        self.assertEqual((fitted['site']['sides_m'], 'site.sides_m' in changes),
+                         ({'N': 25, 'E': 35, 'S': None, 'W': 35}, True))
 
     def test_impossible_geometry_is_inconsistent(self):
         def broken(change):
@@ -536,7 +567,11 @@ class GenerationHandOff(unittest.TestCase):
         # Owner 2026-12-01: the stated 4 x 4.5 m is clear; the planner gets its rectangle on the
         # wall centre lines, one 0.2 m wall wider each way ([4,4.5] before).
         self.assertIn('"target_m":[4.2,4.7]', prompt)
-        self.assertIn('"outdoor_not_drawn"', prompt)
+        # B6: the outdoor items go to the planner as site elements to draw, not as «not drawn».
+        self.assertIn('"outdoor":[', prompt)
+        self.assertNotIn('outdoor_not_drawn', prompt)
+        self.assertNotIn('العناصر الخارجية لا تُرسم', prompt)
+        self.assertIn('site.garden / site.paths / site.gates', prompt)
         with patch.object(acs_plan_bridge, 'generate_candidate', capture), self.assertRaises(Stop):
             S.generate_plan_candidate(residential_command()['brief'], residential_command()['requirements'], 'A', 3)
         self.assertNotIn('برنامج المالك المؤكد', captured[1], 'no program, no summary')

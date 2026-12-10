@@ -76,7 +76,7 @@ print(json.dumps(sorted(set(re.findall(r"'code':'([A-Z_]+)'", src)))))`, null);
   assert.ok(access.includes('ROOM_TOO_NARROW'), access);
   const pageNames = /const issueNames = (\{[^;]*\});/.exec(source)[1];
   for (const code of access) assert.ok(APARTMENT_ISSUE_NAMES[code] || pageNames.includes(code + ':'), 'a title for ' + code);
-  assert.equal(APARTMENT_ISSUE_NAMES.ROOM_TOO_NARROW, 'غرفة أضيق من الحد العملي لاستخدامها');
+  assert.equal(APARTMENT_ISSUE_NAMES.ROOM_TOO_NARROW, 'غرفة أصغر أو أضيق من الحد الأدنى لاستخدامها');
 });
 
 // ── minimal DOM: the step-١ plot module and the step-٢ residential cards ───

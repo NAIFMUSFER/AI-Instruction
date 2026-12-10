@@ -11,7 +11,7 @@ COPY acs_understand.py acs_understand_api.py acs_validate.py acs_room_shape.py a
 # وacs_plan_chunks عقد الخطّة المحدود (KI-24): يستورده acs_understand مباشرةً.
 COPY acs_api_errors.py acs_auth.py acs_auth_gateway.py acs_generation.py acs_plan_chunks.py acs_provider.py ./
 COPY acs_opening_identity.py ./
-COPY acs_request_admission.py acs_ingress.py acs_geometry_contract.py acs_requirement_metrics.py acs_requirement_metrics.json acs_room_words.json ./
+COPY acs_request_admission.py acs_ingress.py acs_geometry_contract.py acs_requirement_metrics.py acs_requirement_metrics.json acs_room_words.json acs_room_minimums.json ./
 # Plan-first backend companions are packaged with an explicit authenticated HTTP
 # command boundary. Importing these modules needs no CAD/provider client.
 # The connected workspace derives artifacts from approved canonical revisions;
@@ -41,6 +41,9 @@ COPY acs_plan_integrity.py ./
 COPY acs_storey_names.py acs_flat_names.py acs_plan_voids.py acs_ensuite_repair.py ./
 # Room sizes are clear between wall faces unless the owner says centreline (owner 2026-12-01).
 COPY acs_room_dimensions.py ./
+# The scorecard reads the program registry to measure a registered industrial type
+# (a cold store) as a warehouse, so the registry is copied before the plan modules.
+COPY acs_programs.py acs_programs.json ./
 COPY acs_plan_review.py acs_brief_check.py acs_plan_bridge.py acs_plan_commands.py acs_plan_persisted_commands.py acs_plan_projection.py acs_plan_drafting.py acs_drafting_standards.py acs_site_features.py acs_plan_scorecard.py acs_plan_options.py acs_plan_semantic_locks.py acs_plan_semantic_diff.py acs_plan_lock_binding.py acs_plan_store.py acs_plan_store_port.py acs_plan_store_reload.py acs_supabase_plan_store.py acs_plan_session.py acs_plan_http.py acs_plan_chat_job.py acs_plan_chat_orchestration.py ./
 # The command companion returns the same privacy-limited read-only review packet
 # used by the browser reviewer and connected project workspace.
@@ -102,7 +105,7 @@ COPY acs_compiler.py acs_object_library.py acs_pbr.py acs_pbr.json acs_bim.py ac
 COPY tools/acs_plan_handoff.py tools/acs_plan_cad_export.py tools/acs_plan_pdf_export.py tools/acs_plan_ifc_export.py tools/
 RUN python -S -c "import sys, acs_plan_commands, acs_plan_persisted_commands, acs_supabase_plan_store, acs_plan_session, acs_plan_http, acs_plan_chat_job, acs_plan_chat_orchestration; assert 'acs_understand' not in sys.modules; assert 'acs_compiler' not in sys.modules; assert 'acs_bim' not in sys.modules"
 # سجل البرامج (المصدر الوحيد للحقيقة) وطبقة المشروع — لازمة للتشغيل
-COPY acs_programs.py acs_programs.json acs_project.py acs_relations.py acs_navigation.py acs_egress.py acs_distance.py ./
+COPY acs_project.py acs_relations.py acs_navigation.py acs_egress.py acs_distance.py ./
 # What the review did not check for each building type (plan B1).
 COPY acs_type_scopes.py acs_type_scopes.json ./
 # The building type's own rules in every review, the same on every path (plan B7).

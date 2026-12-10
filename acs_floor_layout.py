@@ -33,14 +33,23 @@ Every dimension below is an editable planning assumption, not a regulation.
 from __future__ import annotations
 
 import copy
+from contextvars import ContextVar
 
 from acs_plan_review import PlanError, _geometry, _program
+from acs_residential_access import min_area, min_width
 import acs_floor_program as F
 
 CORRIDOR_W = 1.2
 CORE_W = F.STAIR_W + F.LIFT_W            # stairs + landing/lift column
 MIN_HABITABLE = 2.7                       # assumption: shortest side of a room people live in
 MIN_SERVICE = 1.5                         # assumption: shortest side of a bathroom or store
+# B13: a room is planned at least at its minimum clear width and area by use
+# (acs_room_minimums.json, «اشتراطات المباني السكنية، البند 4-1-5»), which the review
+# reads (acs_residential_access): _least_side and _area_depth raise the two floors
+# above to them. A size the owner stated is his and is drawn as stated. A floor that
+# cannot hold every room at its minimum is laid out on the two floors alone, as
+# before (_best_width), and the review holds the rooms below it for the owner.
+_MINIMUMS_HELD = ContextVar('acs_floor_layout_minimums_held', default=True)
 HABITABLE = {'bedroom', 'living', 'majlis', 'dining', 'office', 'maid_room', 'driver_room', 'kitchen'}
 DEFAULT_M2 = {'bedroom': 12.0, 'majlis': 16.0, 'living': 18.0, 'dining': 10.0, 'office': 9.0, 'kitchen': 10.0,
               'bathroom': 4.5, 'laundry': 4.0, 'pantry': 2.5, 'storage': 3.0, 'dressing': 4.0, 'maid_room': 8.0,
@@ -119,13 +128,32 @@ def _rect_depth(room, width):
     return _area(room) / width
 
 
+def _least_side(room):
+    """A room's least side on its wall centrelines: the planning floor of its kind,
+    raised to its minimum clear width (acs_room_minimums.json) plus a wall."""
+    floor = MIN_HABITABLE if room['role'] in HABITABLE else MIN_SERVICE
+    need = min_width(room) if _MINIMUMS_HELD.get() else None
+    return floor if need is None else max(floor, need + F.WALL_T)
+
+
+def _area_depth(room, width):
+    """The centreline depth across ``width`` that gives a room its minimum clear
+    area (acs_room_minimums.json), or 0.0 when its use has none."""
+    least = min_area(room) if _MINIMUMS_HELD.get() else None
+    return 0.0 if least is None else least / max(width - F.WALL_T, EPS) + F.WALL_T
+
+
 def _dep_width(dep):
-    width = F.rect_target(dep['target'][0], dep['target'][1], dep.get('basis', 'clear'))[0] if dep['target'] else 1.8
+    if not dep['target']:
+        return max(1.8, _least_side(dep))
+    width = F.rect_target(dep['target'][0], dep['target'][1], dep.get('basis', 'clear'))[0]
     return min(max(width, 1.2), 3.6)
 
 
 def _dep_depth(dep):
-    return max(_rect_depth(dep, _dep_width(dep)), MIN_SERVICE) if dep['target'] else MIN_SERVICE
+    width = _dep_width(dep)
+    own = _rect_depth(dep, width) if dep['target'] else _area_depth(dep, width)
+    return max(own, _least_side(dep))
 
 
 def _row_depth(room, width, stated=True):
@@ -135,11 +163,13 @@ def _row_depth(room, width, stated=True):
     ``stated=False``: the least depth, without the room's own stated size."""
     dep_w = max([_dep_width(dep) for dep in room['deps']] or [0.0])
     host_w = width - dep_w
-    minimum = MIN_HABITABLE if room['role'] in HABITABLE else MIN_SERVICE
+    minimum = _least_side(room)
     if host_w < minimum - EPS:
         raise _NotFitted()
     own = _rect_depth(room, host_w) if stated or not room['target'] else 0.0
-    depth = max(own, minimum, sum(_dep_depth(dep) for dep in room['deps']))
+    # An unsized room, and a sized one shrunk to fit, keep their minimum clear area.
+    least = 0.0 if stated and room['target'] else _area_depth(room, host_w)
+    depth = max(own, minimum, least, sum(_dep_depth(dep) for dep in room['deps']))
     return depth, dep_w
 
 
@@ -156,7 +186,8 @@ def _pack(rows, width, depth, shrink=False):
     if used > depth + EPS:
         if not shrink:
             raise _NotFitted()
-        give = [d - _row_depth(room, width, stated=False)[0] if room['target'] else 0.0 for room, d, _ in sized]
+        give = [max(0.0, d - _row_depth(room, width, stated=False)[0]) if room['target'] else 0.0
+                for room, d, _ in sized]
         short = used - depth
         if sum(give) < short - EPS:
             raise _NotFitted()
@@ -249,7 +280,7 @@ def _floor(level, frame, kind, left_w=CORE_W, shrink=False):
             for n, dep in enumerate(room['deps']):
                 # The last dependent takes what is left of the row's depth.
                 dd = z + depth - dz if n == len(room['deps']) - 1 and not dep['target'] else _dep_depth(dep)
-                if dd < MIN_SERVICE - EPS or dz + dd > z + depth + EPS:
+                if dd < _least_side(dep) - EPS or dz + dd > z + depth + EPS:
                     raise _NotFitted()
                 dx = x0 + width - dep_w if corridor_side == 'W' else x0
                 links.append((host, add(dep['role'], dep['name'], [dx, dz, dep_w, dd], unit=True, program=dep)))
@@ -286,9 +317,21 @@ def _widths(frame):
 
 def _best_width(floors, frame):
     """One service-column width for every floor (wet rooms and walls stack), the
-    one whose rooms come closest to their target sizes. Returns
-    (width, {index: (rooms, links)}) or (None, index of the first floor that
-    fits no width)."""
+    one whose rooms come closest to their target sizes, with every room at its
+    minimum size where the floors hold them (B13), else on the planning floors
+    alone. Returns (width, {index: (rooms, links)}) or (None, index of the first
+    floor that fits no width)."""
+    width, laid = _widest(floors, frame)
+    if width is None:
+        token = _MINIMUMS_HELD.set(False)
+        try:
+            width, laid = _widest(floors, frame)
+        finally:
+            _MINIMUMS_HELD.reset(token)
+    return width, laid
+
+
+def _widest(floors, frame):
     best, fits = None, {i: False for i, _, _ in floors}
     for width in _widths(frame):
         laid, score = {}, 0.0

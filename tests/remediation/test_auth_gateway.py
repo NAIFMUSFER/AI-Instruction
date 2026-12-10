@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import ast
 import sys
 import asyncio
 import json
@@ -114,10 +115,80 @@ class AuthGatewayTests(unittest.TestCase):
         self.assertEqual(request.call_count, 1)
         self.assertTrue(request.call_args.args[1].startswith('/auth/v1/signup?'))
 
+    def test_callbacks_return_to_the_official_address_the_page_was_opened_on(self):
+        # The owner's domain and the Netlify address serve one site; a sign-in
+        # begun on either returns there. Any other Origin gets the configured one.
+        own, other = 'https://own.example.test', 'https://acs.example.test'
+        env = {'ACS_AUTH_SUPABASE_URL': 'https://fixture.supabase.co', 'ACS_AUTH_SITE_URL': other + '/'}
+        saved = G.OFFICIAL_ORIGINS
+        try:
+            G.set_official_origins([other, own + '/', '*', 'http://plain.example.test',
+                                    'https://path.example.test/x', ' https://own.example.test '])
+            self.assertEqual(G.OFFICIAL_ORIGINS, (other, own))
+            with patch.dict(G.os.environ, env), patch.object(G, '_request', return_value=(200, {'external': {'google': True}})):
+                for origin, expected in [(own, own + '/'), (other, other + '/'), (None, other + '/'),
+                                         ('https://untrusted.invalid', other + '/')]:
+                    status, result = G._google_start({'code_challenge': 'a' * 43}, origin=origin)
+                    self.assertEqual(status, 200)
+                    self.assertEqual(result['redirect_to'], expected)
+                    query = G.urllib.parse.parse_qs(G.urllib.parse.urlsplit(result['url']).query)
+                    self.assertEqual(query['redirect_to'], [expected])
+            def scope(*origins):
+                return {'type': 'http', 'method': 'POST', 'path': '/v1/auth/recover',
+                        'headers': [(b'origin', o.encode()) for o in origins]}
+            self.assertEqual(G._request_origin(scope(own)), own)
+            self.assertEqual(G._request_origin(scope(own + '/')), own)
+            self.assertIsNone(G._request_origin(scope('https://untrusted.invalid')))
+            self.assertIsNone(G._request_origin(scope(own, other)), 'two Origin headers choose nothing')
+            self.assertIsNone(G._request_origin(scope()))
+            async def receive():
+                return {'type': 'http.request', 'body': json.dumps({'email': 'a@example.test'}).encode()}
+            async def send(message):
+                pass
+            for origins, expected in [((own,), own + '/'), (('https://untrusted.invalid',), other + '/'), ((), other + '/')]:
+                with patch.dict(G.os.environ, env), patch.object(G, '_request', return_value=(200, {})) as request:
+                    self.assertTrue(asyncio.run(G.maybe_handle(scope(*origins), receive, send)))
+                query = G.urllib.parse.parse_qs(G.urllib.parse.urlsplit(request.call_args.args[1]).query)
+                self.assertEqual(query, {'redirect_to': [expected]})
+        finally:
+            G.OFFICIAL_ORIGINS = saved
+
+    def test_the_api_names_every_allowed_origin_as_official_for_sign_in(self):
+        src = (Path(__file__).resolve().parents[2] / 'acs_understand_api.py').read_text(encoding='utf-8')
+        self.assertIn('AUTH_GATEWAY.set_official_origins(_origins)', src)
+        self.assertLess(src.index('_origins = [o.strip()'), src.index('AUTH_GATEWAY.set_official_origins(_origins)'))
+
     def test_default_email_callback_is_the_exact_production_root(self):
+        # The owner's domain is the site's primary address.
         with patch.dict(G.os.environ, {'ACS_AUTH_SITE_URL': ''}):
             query = G.urllib.parse.parse_qs(G._email_redirect()[1:])
-        self.assertEqual(query, {'redirect_to': ['https://sprightly-selkie-d906c3.netlify.app/']})
+        self.assertEqual(query, {'redirect_to': ['https://naifmusfer.com/']})
+
+    def test_the_owner_domain_is_primary_and_the_netlify_address_stays_official(self):
+        # The server's default allow-list, evaluated from acs_understand_api's own
+        # assignments (this suite runs without FastAPI): the owner's domain first,
+        # then www and the Netlify address, which keeps serving the same site.
+        src = (Path(__file__).resolve().parents[2] / 'acs_understand_api.py').read_text(encoding='utf-8')
+        wanted = {'_DEFAULT_ORIGIN', '_DEFAULT_ORIGINS'}
+        body = [node for node in ast.parse(src).body if isinstance(node, ast.Assign)
+                and any(isinstance(t, ast.Name) and t.id in wanted for t in node.targets)]
+        defaults = {}
+        exec(compile(ast.Module(body=body, type_ignores=[]), 'acs_understand_api.py', 'exec'), {'__builtins__': {}}, defaults)
+        primary, www, netlify = 'https://naifmusfer.com', 'https://www.naifmusfer.com', 'https://sprightly-selkie-d906c3.netlify.app'
+        self.assertEqual(defaults['_DEFAULT_ORIGIN'], primary)
+        self.assertEqual(defaults['_DEFAULT_ORIGINS'].split(','), [primary, www, netlify])
+        saved = G.OFFICIAL_ORIGINS
+        try:
+            G.set_official_origins(defaults['_DEFAULT_ORIGINS'].split(','))
+            env = {'ACS_AUTH_SUPABASE_URL': 'https://fixture.supabase.co', 'ACS_AUTH_SITE_URL': ''}
+            with patch.dict(G.os.environ, env), patch.object(G, '_request', return_value=(200, {'external': {'google': True}})):
+                for origin, expected in [(None, primary + '/'), (primary, primary + '/'), (www, www + '/'),
+                                         (netlify, netlify + '/'),
+                                         ('https://main--sprightly-selkie-d906c3.netlify.app', primary + '/')]:
+                    status, result = G._google_start({'code_challenge': 'a' * 43}, origin=origin)
+                    self.assertEqual((status, result['redirect_to']), (200, expected), origin)
+        finally:
+            G.OFFICIAL_ORIGINS = saved
 
     def test_recovery_and_confirmation_are_fixed_origin_and_email_only(self):
         for confirmation, path in [(False, '/auth/v1/recover?'), (True, '/auth/v1/resend?')]:

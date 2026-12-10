@@ -175,6 +175,33 @@ class _PdfSheet:
             angle += step
         return " ".join(parts)
 
+    def _bulged(self, loop, closed: bool) -> str:
+        """A path through paper points (x, y, bulge): a piece with a bulge is its arc."""
+        parts = ["%s m" % self.xy(loop[0])]
+        for i in range(len(loop) if closed else len(loop) - 1):
+            (x1, y1, bulge), (x2, y2) = loop[i], loop[(i + 1) % len(loop)][:2]
+            chord = math.hypot(x2 - x1, y2 - y1)
+            if bulge and chord > 1e-9:
+                theta = 4.0 * math.atan(bulge)
+                h = chord / 2.0 / math.tan(theta / 2.0)          # the centre, left of the chord for a positive bulge
+                c = ((x1 + x2) / 2.0 - (y2 - y1) / chord * h, (y1 + y2) / 2.0 + (x2 - x1) / chord * h)
+                parts.append(self._arc_path(c, chord / (2.0 * math.sin(abs(theta) / 2.0)),
+                                            math.atan2(y1 - c[1], x1 - c[0]), theta, move=False))
+            else:
+                parts.append("%s l" % self.xy((x2, y2)))
+        return " ".join(parts) + (" h" if closed else "")
+
+    def paths(self, layer: str, loops: list, closed: bool = True) -> None:
+        """Paths of a bay's or chamfer's walls (paper points with bulges), stroked."""
+        if loops:
+            self.stroke_style(layer)
+            self.out.append(" ".join(self._bulged(loop, closed) for loop in loops) + " S")
+
+    def fill_paths(self, color: str, loops: list) -> None:
+        r, g, b = _hex_rgb(color)
+        self.out.append("%s %s %s rg %s f*" % (_num(r), _num(g), _num(b), " ".join(self._bulged(loop, True)
+                                                                               for loop in loops)))
+
     def fill_loops(self, color: str, loops: list) -> None:
         r, g, b = _hex_rgb(color)
         path = " ".join(" ".join(("%s m" if i == 0 else "%s l") % self.xy(pt) for i, pt in enumerate(loop)) + " h"
@@ -288,7 +315,13 @@ def _page_stream(projection: dict, page_number: int, total_pages: int,
         elif op["op"] == "line":
             pdf.lines(op["layer"], [(to_paper(op["a"]), to_paper(op["b"]))])
     pdf.lines("A-AREA-BNDY", [(to_paper(op["a"]), to_paper(op["b"])) for op in ops["areas"]])
+    def bulged(loops):
+        return [[tuple(to_paper(pt)) + ((pt[2] if len(pt) > 2 else 0.0),) for pt in loop] for loop in loops]
+
     for op in ops["fills"]:
+        if op["op"] == "path":                  # a bay's or chamfer's walls: arcs as arcs
+            pdf.fill_paths(pdf.std.LAYERS[op["layer"]]["svg"], bulged(op["loops"]))
+            continue
         pdf.fill_loops(pdf.std.LAYERS[op["layer"]]["svg"], [[to_paper(pt) for pt in loop] for loop in op["loops"]])
     batches: dict = {}
     for op in ops["lines"]:
@@ -303,6 +336,8 @@ def _page_stream(projection: dict, page_number: int, total_pages: int,
     for op in ops["lines"]:
         if op["op"] == "arc":
             pdf.arc(op["layer"], to_paper(op["c"]), to_paper(op["from"]), to_paper(op["to"]))
+        elif op["op"] == "path":
+            pdf.paths(op["layer"], bulged(op["loops"]), op.get("closed", True))
     dim_lines, dim_texts = [], []
     for op in ops["dims"]:
         for part in D.expand_dim(op, paper):

@@ -6,8 +6,9 @@ import { withContextDetails } from './context-details.mjs';
 import { withDefaultRoof } from './roof.mjs';
 import { apartmentDoorPairs } from './apartment-door-pairs.mjs';
 import { preview as plotPreview } from './plot-rules.mjs';
-import { NEGATION, NOT_NEEDED, flatRooms, roomSizes, statedShapes } from './brief-program.mjs';
+import { NEGATION, NOT_NEEDED, flatRooms, roomSizes, statedShapes, statedFeatures } from './brief-program.mjs';
 import { CENTRELINE, clearRoomSize, fmt } from './room-dimensions.mjs';
+import { roomMinimums } from '../generated/requirement-metrics.mjs';
 export { apartmentDoorPairs };
 
 const round = value => Math.round(value * 1000) / 1000;
@@ -194,7 +195,11 @@ function courtyardPlan(width,depth,index,storeyHeight,courtyard) {
   const gallery=1.5, hallWidth=1.6, coreDepth=4.2, stairWidth=2.4;
   const galleryX=round(vx-gallery), galleryZ=round(vz-gallery), galleryBack=round(farZ+gallery);
   const hallX=round(galleryX-hallWidth), coreBack=round(galleryBack+coreDepth);
-  const foyerEnd=round(galleryZ-2.2), foyerStart=round(foyerEnd-2.2);
+  // B13: the majlis keeps its minimum clear area (roomMinimums, «اشتراطات المباني السكنية،
+  // البند 4-1-5»); the foyer gives it the depth it lacks, down to 1.6 m.
+  const majlisDepth=roomMinimums.majlis.min_area_m2/(gallery+hallWidth-wallThickness)+wallThickness;
+  const foyerEnd=round(galleryZ-2.2);
+  const foyerStart=round(Math.max(foyerEnd-2.2,Math.min(Math.ceil((top+majlisDepth)*100)/100,foyerEnd-1.6)));
   const masterDepth=round(bottom-coreBack), rearBathSplit=round((coreBack+bottom)/2);
   if(hallX-left<3.5 || voidW-stairWidth<1.3 || foyerStart-top<2.8 || masterDepth<3.2)
     unsupported('لا تتسع الأبعاد المحددة للفناء وممره المشترك وغرف الشقتين. زِد عرض المبنى أو عمقه، أو صغّر الفناء.');
@@ -1053,7 +1058,7 @@ export function apartmentFromBrief(text,form={},{fields=true}={}) {
   if(!/(?:عماره|عمار[هة]|مبنى\s+سكني|بنايه\s+سكنيه|apartment\s+building|residential\s+building)/.test(t.slice(0,260))) return null;
   if(/^(?:صمم\s+|انشئ\s+|ابن\s+)?(?:مستودع|مصنع|فيلا|مدرسه)/.test(t.trim())) return null;
   const understanding={}, entrance=entranceDirection(t), courtyard=courtyardChoice(t), yards=yardChoice(t);
-  const model=buildRequestedApartment(t,formValues(form),{entrance,courtyard,yards,understanding,fields,shapes:statedShapes(text)});
+  const model=buildRequestedApartment(t,formValues(form),{entrance,courtyard,yards,understanding,fields,shapes:statedShapes(text),features:statedFeatures(text)});
   const meta=model.meta.acs_apartment;
   understanding.entrance={value:meta.street_edge,source:entrance===undefined?'assumed':'text'};
   understanding.courtyard=courtyard?{value:{w:courtyard.width,d:courtyard.depth},source:courtyard.sized?'text':'assumed_size'}:
@@ -1071,6 +1076,8 @@ export const FIXED_DRAFT='درج ومصعد مشتركان في الوسط بي�
 const floorsAr=n=>n===1?'دور واحد':n===2?'دوران':n+(n<=10?' أدوار':' دوراً');
 const flatsAr=n=>n===2?'شقتان':n+(n<=10?' شقق':' شقة');
 const metresAr=n=>String(Number(n.toFixed(2)));
+// The line «فهمنا» shows above the table of room sizes asked and drawn.
+export const SIZES_LINE='مقاسات الغرف: تثبّت المسودة المجانية مقاسات الغرف في كل شقة، فتُرسم كما في الجدول أدناه؛ لتغييرها صمّم مع المصمم بالذكاء الاصطناعي';
 // The guest confirmation card «فهمنا: …», derived from the model that «ارسم» will draw.
 // Each row is plain Arabic; assumed rows are flagged for the visitor.
 export function apartmentConfirmation(model) {
@@ -1091,7 +1098,7 @@ export function apartmentConfirmation(model) {
   // The building against the land's default setbacks; a building that does not fit them is flagged.
   if(u.setbacks) rows.push({key:'setbacks',label:'الارتدادات',value:u.setbacks.value,note:u.setbacks.note,assumed:false,warn:u.setbacks.warn});
   rows.push({key:'units',label:'الشقق',value:'شقتان في كل دور، '+flatsAr(a.units_total)+' في المجموع',
-    note:u.units.source==='assumed'?'يرسم المخطط المحلي شقتين في كل دور':null,assumed:u.units.source==='assumed'});
+    note:u.units.source==='assumed'?'ترسم المسودة المجانية شقتين في كل دور':null,assumed:u.units.source==='assumed'});
   rows.push({key:'bedrooms',label:'غرف النوم',value:'3 في كل شقة',note:u.bedrooms.source==='assumed'?'لم تحدد عددها':null,assumed:u.bedrooms.source==='assumed'});
   rows.push({key:'entrance',label:'المدخل',value:'من '+sideAr[a.street_edge],
     note:u.entrance.source==='assumed'?'لم تحدد الجهة؛ يمكنك تغييرها بعد الرسم':null,assumed:u.entrance.source==='assumed'});
@@ -1105,9 +1112,12 @@ export function apartmentConfirmation(model) {
   for(const yard of u.yards||[]) rows.push({key:'yard_'+yard.kind,label:yard.label,value:yard.value,note:yard.note,assumed:false,warn:yard.warn});
   // What the free draft always draws, so that a request the reading misses is no surprise.
   rows.push({key:'fixed',label:'ثابت في المسودة المجانية',value:FIXED_DRAFT,note:null,assumed:false});
-  // Requests the local generator cannot honour yet: the visitor sees them before drawing.
-  const notDrawn=(u.not_drawn||[]).map(item=>item.text);
-  return {title:'فهمنا:',rows,notDrawn,assumed:rows.filter(row=>row.assumed).length,warned:rows.filter(row=>row.warn).length};
+  // Requests the free draft cannot honour yet: the visitor sees them before drawing. Room
+  // sizes asked and drawn come as a table (sizes); a draft saved before it keeps its sentence.
+  const items=u.not_drawn||[];
+  const sizes=items.find(item=>item.key==='room_sizes'&&Array.isArray(item.sizes))?.sizes||[];
+  const notDrawn=items.map(item=>item.key==='room_sizes'&&Array.isArray(item.sizes)?SIZES_LINE:item.text);
+  return {title:'فهمنا:',rows,notDrawn,sizes,assumed:rows.filter(row=>row.assumed).length,warned:rows.filter(row=>row.warn).length};
 }
 
 function buildRequestedApartment(t,form,options) {
@@ -1167,7 +1177,7 @@ function buildRequestedApartment(t,form,options) {
   const unitsStated=totalsStated.length>0||distributions.some(re=>[...t.matchAll(re)].length>0);
   const total=levels===undefined?undefined:totalsStated.find(n=>n!==2*levels);
   if(total!==undefined)
-    unsupported('ذكرت '+total+' شقق إجمالاً، ويضع هذا المخطط المحلي شقتين في كل دور ('+2*levels+' شقق في '+levels+' أدوار). حدّد عدد الأدوار أو العدد الإجمالي الصحيح، أو اطلب توزيعاً آخر.');
+    unsupported('ذكرت '+total+' شقق إجمالاً، وتضع هذه المسودة المجانية شقتين في كل دور ('+2*levels+' شقق في '+levels+' أدوار). حدّد عدد الأدوار أو العدد الإجمالي الصحيح، أو اطلب توزيعاً آخر.');
   // Any stated bedroom count («أربع غرف نوم», «كل شقة فيها ٤ غرف نوم») is compared with the plan's three.
   const bedroomCounts=[...t.matchAll(new RegExp('(?<![ء-ي\\d])و?'+count+'\\s*غرف(?:ه)?\\s*(?:ال)?نوم','g'))].map(m=>asCount(m[1]));
   const bedroomsStated=bedroomCounts.length>0;
@@ -1178,6 +1188,9 @@ function buildRequestedApartment(t,form,options) {
   // statedShapes, as acs_brief_check reads it): every wall here is straight, and it says so.
   for(const [i,shape] of (options.shapes||[]).entries())
     cannotDraw('shape_'+i,'«'+shape.label+'»: يرسم ACS حاليًا الجدران مستقيمة ومتعامدة فقط',shapeRefusal([shape]));
+  // An element ACS does not draw yet («قبة»، «سقف جملون»، statedFeatures), in his words too.
+  for(const [i,feature] of (options.features||[]).entries())
+    cannotDraw('feature_'+i,'«'+feature.label+'»: '+feature.shown,featureRefusal([feature]));
   // A position for the stair, lift or core, or for a room the plan fixes: shown as applied
   // when the plan already has it there, listed as not applied otherwise (round 4, A).
   const placesApplied=[], street=options.entrance??'N';
@@ -1201,26 +1214,26 @@ function buildRequestedApartment(t,form,options) {
   if(sizesAsked.length&&!brief) unsupported(sizeRefusal);
   const otherBedrooms=bedroomCounts.find(n=>n!==3);
   if(otherBedrooms!==undefined)
-    cannotDraw('bedrooms','غرف النوم: طلبت '+otherBedrooms+'، ويرسم المخطط المحلي 3 غرف نوم في كل شقة','يدعم هذا التوزيع ثلاث غرف نوم في كل شقة. يلزم توزيع آخر لعدد غرف النوم المطلوب.');
+    cannotDraw('bedrooms','غرف النوم: طلبت '+otherBedrooms+'، وترسم المسودة المجانية 3 غرف نوم في كل شقة','يدعم هذا التوزيع ثلاث غرف نوم في كل شقة. يلزم توزيع آخر لعدد غرف النوم المطلوب.');
   // Live QA 2026-12-10: «كل شقة فيها … و3 غرف نوم وحمامان» drew three (the guests' WC, the
   // shared bath and the master's own) and «فهمنا» said nothing. The flat's count the brief
   // review reads (flatRooms) is named before drawing when it is not the plan's three.
   const otherBaths=flatRooms(t).filter(row=>row.role==='bathroom').map(row=>row.expected).find(n=>n!==3);
   if(otherBaths!==undefined)
-    cannotDraw('bathrooms','دورات المياه: طلبت '+otherBaths+' في كل شقة، ويرسم المخطط المحلي 3: دورة مياه الضيوف وحمام مشترك وحمام الجناح',
+    cannotDraw('bathrooms','دورات المياه: طلبت '+otherBaths+' في كل شقة، وترسم المسودة المجانية 3: دورة مياه الضيوف وحمام مشترك وحمام الجناح',
       'يرسم هذا التوزيع ثلاث دورات مياه في كل شقة: دورة مياه الضيوف وحمام مشترك وحمام الجناح. يلزم توزيع آخر لعدد دورات المياه المطلوب.');
   // A restriction explicitly excluded in the brief should not prevent a supported plan.
   const positive=t.replace(/(?:لا\s+(?:يوجد|توجد|اريد|ابي|يتضمن|يشمل)(?:\s+(?:بها|فيها|به|فيه))?\s+|(?<![ء-ي])و?لا\s+|بلا\s*|(?:ب|من\s+)?دون\s+)(?:اي\s*)?(?:ال)?(?:قبو|بدروم|افنيه|فناء|حوش|دوبلكس|دوبليكس|منور|مناور|ملحق|محلات|مواقف|مجلس|مسبح|غرفه\s+(?:خادمه|سائق))/g,'');
   if(/قبو|بدروم/.test(positive)) unsupported('يتضمن وصفك قبواً. يدعم مخطط الشقق المحلي الأدوار فوق الأرض فقط.');
   // Requests the local plan cannot draw are never dropped silently: listed before drawing, or refused.
   if(/(?<![ء-ي])(?:و|ب|ل)?(?:ال)?(?:منور|مناور)(?![ء-ي])/.test(positive))
-    cannotDraw('lightwell','منور للتهوية: يرسم المخطط المحلي فناءً مركزياً مفتوحاً للسماء فقط (اكتب «فناء» بأبعاده إن كان هذا مقصودك)',
-      'يتضمن وصفك منوراً. يرسم المخطط المحلي فناءً مركزياً مفتوحاً للسماء فقط (بين 3.6 و5 م × بين 4 و6 م)؛ اكتب «فناء» بأبعاده إن كان هذا مقصودك، أو احذف المنور.');
+    cannotDraw('lightwell','منور للتهوية: ترسم المسودة المجانية فناءً مركزياً مفتوحاً للسماء فقط (اكتب «فناء» بأبعاده إن كان هذا مقصودك)',
+      'يتضمن وصفك منوراً. ترسم المسودة المجانية فناءً مركزياً مفتوحاً للسماء فقط (بين 3.6 و5 م × بين 4 و6 م)؛ اكتب «فناء» بأبعاده إن كان هذا مقصودك، أو احذف المنور.');
   if(/(?<![ء-ي])(?:و|ب|ل)?(?:ال)?ملحق(?![ء-ي])/.test(positive))
-    cannotDraw('annex','ملحق علوي: يضيف المخطط المحلي سطحاً بلا غرف فقط',
-      'يتضمن وصفك ملحقاً. يضيف المخطط المحلي سطحاً بلا غرف فقط؛ الملحق العلوي يحتاج إلى توزيع آخر.');
+    cannotDraw('annex','ملحق علوي: تضيف المسودة المجانية سطحاً بلا غرف فقط',
+      'يتضمن وصفك ملحقاً. تضيف المسودة المجانية سطحاً بلا غرف فقط؛ الملحق العلوي يحتاج إلى توزيع آخر.');
   if(/مجلس\s+(?:لل)?(?:حريم|نساء|السيدات|النساء)|مجلس(?:ين|ان)(?![ء-ي])/.test(positive))
-    cannotDraw('ladies_majlis','مجلس حريم منفصل: يرسم المخطط المحلي مجلس ضيوف واحداً في كل شقة','يرسم المخطط المحلي مجلس ضيوف واحداً في كل شقة؛ مجلس الحريم المنفصل يحتاج إلى توزيع آخر.');
+    cannotDraw('ladies_majlis','مجلس حريم منفصل: ترسم المسودة المجانية مجلس ضيوف واحداً في كل شقة','ترسم المسودة المجانية مجلس ضيوف واحداً في كل شقة؛ مجلس الحريم المنفصل يحتاج إلى توزيع آخر.');
   // Roof rooms and structures: the local plan adds an unoccupied roof with nothing on it.
   const roofWords={غسيل:'غرفة غسيل',سائق:'غرفة سائق',سواق:'غرفة سائق',خادمه:'غرفة خادمة',حارس:'غرفة حارس',تخزين:'غرفة تخزين'};
   const onRoof='(?:على|فوق|في|ب)\\s*(?:ال)?سطح';
@@ -1231,24 +1244,24 @@ function buildRequestedApartment(t,form,options) {
     roofItems.push('مظلة');offRoof=offRoof.replace(/مظل(?:ه|ات)/g,' ');
   }
   if(roofItems.length)
-    cannotDraw('roof_structures','على السطح: '+[...new Set(roofItems)].join('، ')+' — يضيف المخطط المحلي سطحاً غير مشغول بلا غرف أو منشآت',
-      'يضيف المخطط المحلي سطحاً غير مشغول بلا غرف أو منشآت؛ '+[...new Set(roofItems)].join('، ')+' تحتاج إلى توزيع آخر.');
+    cannotDraw('roof_structures','على السطح: '+[...new Set(roofItems)].join('، ')+' — تضيف المسودة المجانية سطحاً غير مشغول بلا غرف أو منشآت',
+      'تضيف المسودة المجانية سطحاً غير مشغول بلا غرف أو منشآت؛ '+[...new Set(roofItems)].join('، ')+' تحتاج إلى توزيع آخر.');
   if(/غرف(?:ه|ة)?\s+(?:لل)?(?:خادمه|خدامه|عامله|سائق|سواق)/.test(offRoof))
-    cannotDraw('staff_room','غرفة خادمة أو سائق: لا يرسمها المخطط المحلي','يرسم المخطط المحلي غرف الشقة المعتادة فقط؛ غرفة الخادمة أو السائق تحتاج إلى توزيع آخر.');
+    cannotDraw('staff_room','غرفة خادمة أو سائق: لا ترسمها المسودة المجانية','ترسم المسودة المجانية غرف الشقة المعتادة فقط؛ غرفة الخادمة أو السائق تحتاج إلى توزيع آخر.');
   if(/(?<![ء-ي])(?:و|ب)?(?:ال)?مسبح(?![ء-ي])/.test(positive))
-    cannotDraw('pool','مسبح: لا يرسمه المخطط المحلي','لا يرسم المخطط المحلي مسبحاً.');
+    cannotDraw('pool','مسبح: لا ترسمه المسودة المجانية','لا ترسم المسودة المجانية مسبحاً.');
   // The local plan always reserves one elevator shaft beside the shared stair.
   // «ما أبي مصعد», «مو لازم مصعد», «المصعد مو لازم» rule it out as «بدون مصعد» does (review 51).
   if(new RegExp('(?<![\\p{L}\\p{N}_])(?:'+NEGATION+'|دون|لا\\s+(?:ابي|نبي|اريد|نريد|يوجد|نحتاج|احتاج))\\s+(?:اي\\s+)?(?:ال)?مصعد'
     +'|(?<![ء-ي])(?:ال)?مصعد\\s+(?:\\S+\\s+)?'+NOT_NEEDED+'(?![ء-ي])','u').test(t))
-    cannotDraw('no_elevator','بدون مصعد: يحجز المخطط المحلي حيّزاً لمصعد واحد بجانب الدرج','يحجز المخطط المحلي حيّزاً لمصعد واحد بجانب الدرج.');
+    cannotDraw('no_elevator','بدون مصعد: تحجز المسودة المجانية حيّزاً لمصعد واحد بجانب الدرج','تحجز المسودة المجانية حيّزاً لمصعد واحد بجانب الدرج.');
   if(/(?<![ء-ي])(?:ال)?مصعد(?:ين|ان)(?![ء-ي])|(?:2|اثنين|اثنان)\s+مصاعد/.test(positive))
-    cannotDraw('two_elevators','مصعدان: يرسم المخطط المحلي حيّزاً لمصعد واحد','يرسم المخطط المحلي حيّزاً لمصعد واحد.');
+    cannotDraw('two_elevators','مصعدان: ترسم المسودة المجانية حيّزاً لمصعد واحد','ترسم المسودة المجانية حيّزاً لمصعد واحد.');
   if(/(?<![ء-ي])(?:ال)?سطح\s+(?:مستخدم|مستغل|للاستخدام|للجلسات|بجلس(?:ه|ات)|فيه\s+جلس(?:ه|ات))|رووف|روف\s*توب|roof\s*top/.test(positive))
-    cannotDraw('usable_roof','سطح مستخدم: يضيف المخطط المحلي سطحاً غير مشغول بلا جلسات أو غرف','يضيف المخطط المحلي سطحاً غير مشغول بلا جلسات أو غرف.');
+    cannotDraw('usable_roof','سطح مستخدم: تضيف المسودة المجانية سطحاً غير مشغول بلا جلسات أو غرف','تضيف المسودة المجانية سطحاً غير مشغول بلا جلسات أو غرف.');
   if(/مدخل\s+(?:منفصل|مستقل|خاص|خارجي)\s+(?:لكل|ل)\s*(?:شقه|الشقق|شقه)|(?:لكل|كل)\s+شقه\s+(?:لها\s+)?مدخل\s+(?:منفصل|مستقل|خارجي)|مداخل\s+(?:منفصله|مستقله)\s+للشقق/.test(positive))
-    cannotDraw('separate_entrances','مدخل منفصل لكل شقة: يدخل المخطط المحلي كل شقة من بابها على بهو ودرج مشتركين، لا من مدخل خارجي مستقل',
-      'يدخل المخطط المحلي كل شقة من بابها على بهو ودرج مشتركين؛ المدخل الخارجي المستقل لكل شقة يحتاج إلى توزيع آخر.');
+    cannotDraw('separate_entrances','مدخل منفصل لكل شقة: تجعل المسودة المجانية باب كل شقة على بهو ودرج مشتركين، لا على مدخل خارجي مستقل',
+      'تجعل المسودة المجانية باب كل شقة على بهو ودرج مشتركين؛ المدخل الخارجي المستقل لكل شقة يحتاج إلى توزيع آخر.');
   // Catch-all: a recognised requirement word that maps to no field of the local plan is reported, not dropped.
   const unmapped=[[/(?<![ء-ي])(?:و|ب|ل)?(?:ال)?(?:مواقف|باركنج|كراج|جراج)(?![ء-ي])/,'مواقف السيارات'],[setbacksStated.length?/(?!)/:/ارتداد/,'الارتدادات'],
     [/(?<![ء-ي])(?:و|ب|ل)?(?:ال)?حديق[هة](?![ء-ي])/,'الحديقة'],[/(?<![ء-ي])(?:و|ب|ل)?(?:ال)?مصلى(?![ء-ي])/,'المصلى'],
@@ -1259,13 +1272,13 @@ function buildRequestedApartment(t,form,options) {
     [/غرف(?:ه|ة)?\s+مكتب|(?<![ء-ي])(?:و|ب|ل)?(?:ال)?مكتب(?![ء-ي])/,'غرفة المكتب']]
     .filter(([pattern])=>pattern.test(offRoof)).map(([,label])=>label);
   if(unmapped.length)
-    cannotDraw('unmapped','لم يُطبَّق: '+unmapped.join('، ')+' (ذُكر في وصفك، ولا يمثله المخطط المحلي بعد)',
+    cannotDraw('unmapped','لم يُطبَّق: '+unmapped.join('، ')+' (ذُكر في وصفك، ولا تمثله المسودة المجانية بعد)',
       'تعديل المدخل والفناء لا يشمل: '+unmapped.join('، ')+'. افصل هذا الطلب في وصف جديد حتى لا نفقد جزءاً منه.');
   if(/(?:^|[\s،.,])و?(?:الدور\s+)?(?:ال)?ارضي\s*(?:[:=]|كله|كامل|يكون|عباره\s+عن|فيه|فيها)?\s*(?:محلات|محل\s+تجاري|تجاري|معارض|مواقف|مظلات\s+سيارات)|(?:محلات|مواقف)[^.\n]{0,12}(?:في|ب)\s*(?:الدور\s+)?(?:ال)?ارضي|عماره\s+(?:سكنيه\s+)?تجاريه|تجاريه\s+سكنيه/.test(positive))
-    unsupported('يتضمن وصفك أرضياً تجارياً أو مواقف. يضع المخطط المحلي شقتين في كل دور بما فيه الأرضي؛ الاستخدام المختلط يحتاج إلى توزيع آخر.');
+    unsupported('يتضمن وصفك أرضياً تجارياً أو مواقف. تضع المسودة المجانية شقتين في كل دور بما فيه الأرضي؛ الاستخدام المختلط يحتاج إلى توزيع آخر.');
   // «كل شقة غرفتين نوم» states two bedrooms per apartment («أضف غرفتي نوم» beside a master room does not).
   if(/(?:(?:في\s+|ل)?كل\s+شقه|لكل\s+شقه)\s*(?:فيها\s+|بها\s+|تتكون\s+من\s+)?(?:غرفتين|غرفتان|غرفتي)\s+نوم(?!\s+(?:اضافيه|اضافيتين|اخري|اخريين))|(?:غرفتين|غرفتان|غرفتي)\s+نوم\s+(?:في|ب|ل)\s*(?:كل\s+)?شقه/.test(positive))
-    cannotDraw('bedrooms','غرف النوم: طلبت 2، ويرسم المخطط المحلي 3 غرف نوم في كل شقة','يدعم هذا التوزيع ثلاث غرف نوم في كل شقة. يلزم توزيع آخر لعدد غرف النوم المطلوب.');
+    cannotDraw('bedrooms','غرف النوم: طلبت 2، وترسم المسودة المجانية 3 غرف نوم في كل شقة','يدعم هذا التوزيع ثلاث غرف نوم في كل شقة. يلزم توزيع آخر لعدد غرف النوم المطلوب.');
   if(/د[وي]بلي?كس|duplex|شقه\s+(?:من|على)\s+(?:طابقين|دورين)/.test(positive))
     unsupported('تتوزع كل شقة محلية على دور واحد. شقق الدوبلكس تحتاج إلى درج وتوزيع خاصين بكل وحدة.');
   const storey=t.match(new RegExp('ارتفاع\\s+(?:(?:كل|بين)\\s+)?(?:ال)?(?:دور|طابق)(?:\\s+الواحد)?\\s*[:=]?\\s*'+decimal));
@@ -1295,7 +1308,7 @@ function buildRequestedApartment(t,form,options) {
     const left=allowance&&(allowance.envelope??allowance.free);
     const example=!sizeAsked?'':allowance?' تبقى على الأرض بعد '+setbackWords(allowance,{coverage:allowance.capped})+' مساحة نحو '+sizeAr(left.w,left.d)+'.':
       plot?' اكتب مقاس المبنى بعد الارتدادات؛ يرسم المولّد على جهازك من 18 × 22 م إلى 32 × 36 م.':' مثل: عرض المبنى 20 م وعمقه 25 م.';
-    const unitsHint=levels===undefined&&totalsStated.length?' ذكرت '+totalsStated[0]+' شقق، والمخطط المحلي يضع شقتين في كل دور.':'';
+    const unitsHint=levels===undefined&&totalsStated.length?' ذكرت '+totalsStated[0]+' شقق، والمسودة المجانية تضع شقتين في كل دور.':'';
     const write=options.fields===false?' اكتب ذلك في الوصف.':'';
     ask(((plot||size.plotMentioned)&&sizeAsked?'ذكرت الأرض فقط. '+sizeAsked+floorsAsked+'؟'+example+unitsHint:sizeAsked+floorsAsked+'؟'+example+unitsHint)+write,missing);
   }
@@ -1342,11 +1355,17 @@ function buildRequestedApartment(t,form,options) {
   for(const size of sizesDrawn.filter(sizeKept))
     placesApplied.push({key:'size_'+size.role,label:'مقاس '+size.label,value:size.asked+'، كما طلبت'});
   const sizesChanged=sizesDrawn.filter(size=>!sizeKept(size));
-  if(sizesChanged.length)
+  if(sizesChanged.length) {
     cannotDraw('room_sizes','مقاسات الغرف: '+sizesChanged.map(size=>'طلبت '+size.label+' '+size.asked+' و'+
       (size.drawn.length?(size.he?'يُرسم ':'تُرسم ')+size.drawn.join(' و'):'لا ترسمها المسودة المجانية')).join('، و')+
       '. تثبّت المسودة المجانية مقاسات الغرف في كل شقة؛ لتغييرها صمّم مع المصمم بالذكاء الاصطناعي',sizeRefusal);
-  if(notDrawn.length) model.meta.acs_apartment.assumptions.push('لم يُرسم لأنه غير مدعوم في المولّد المحلي بعد: '+notDrawn.map(item=>item.text).join('؛ ')+'.');
+    // «فهمنا» shows these as a table, room by room, before «ارسم» (UI review 2026-12-10:
+    // one run-on sentence hid what was asked and what will be drawn).
+    const sizesItem=notDrawn.find(item=>item.key==='room_sizes');
+    if(sizesItem) sizesItem.sizes=sizesChanged.map(size=>({label:size.label,asked:size.asked,
+      drawn:size.drawn.length?size.drawn:['لا ترسمها المسودة المجانية']}));
+  }
+  if(notDrawn.length) model.meta.acs_apartment.assumptions.push('لم ترسمه المسودة المجانية بعد: '+notDrawn.map(item=>item.text).join('؛ ')+'.');
   // The building against what the land leaves after the stated setbacks, else the default
   // ones: said on «فهمنا», and kept with the drawing's assumptions when it does not fit them.
   const allowance=brief&&plot?.w>0&&plot?.d>0?plotAllowance(plot,options.entrance,levels,setbacksStated):null;
@@ -1370,11 +1389,15 @@ function buildRequestedApartment(t,form,options) {
 // «اجعل المجلس دائري»: the same notice as the server's review (acs_brief_check.shape_note).
 const shapeRefusal=shapes=>'طلبتَ '+shapes.map(shape=>'«'+shape.label+'»').join(' و')+
   '، ويرسم ACS حاليًا الجدران مستقيمة ومتعامدة فقط، فلا يُرسم هذا الشكل في المسودة المجانية.';
+const featureRefusal=features=>'طلبتَ '+features.map(feature=>'«'+feature.label+'»').join(' و')+
+  '، وهذا لا يرسمه ACS بعد، فلا يُرسم في المسودة المجانية.';
 export function apartmentFromRevision(text,currentModel) {
   const prior=currentModel?.meta?.acs_apartment;
   if(prior?.schema!=='acs.local-apartment/1') unsupported('أنشئ أولاً عمارة سكنية محلية حتى تتمكن من تعديل مخططها.');
   const shapes=statedShapes(text);
   if(shapes.length) unsupported(shapeRefusal(shapes)+' يمكنك في هذا التعديل تغيير الفناء الداخلي أو جهة المدخل.');
+  const features=statedFeatures(text);
+  if(features.length) unsupported(featureRefusal(features)+' يمكنك في هذا التعديل تغيير الفناء الداخلي أو جهة المدخل.');
   const t=normalize(text), courtyard=courtyardChoice(t,prior.courtyard), entrance=entranceDirection(t);
   // A yard is the land beside the building, never part of this drawing: said by name.
   const yard=yardChoice(t)[0];

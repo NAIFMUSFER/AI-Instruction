@@ -50,9 +50,10 @@ export function villaBrief(text, total = null) {
 const OWNER = '(?:ي|ه|ها|نا|كم|هم)';
 const feminine = (stem, dual = false) => stem + '(?:[ةه]|ت' + (dual ? '(?:ين|ان)|ت' : '') + OWNER + ')';
 const wholeWords = stems => new RegExp('(?<![\\p{L}\\p{N}_])(?:و|ف)?(?:لل|ب|ل|ك)?(?:ال)?(?:' + stems.join('|') + ')' + OWNER + '?(?![\\p{L}\\p{N}_])', 'iu');
-const HOUSE = wholeWords(['فيلا', feminine('فيل'), feminine('فل'), 'بيت', 'منزل', 'قصر', 'villa', 'house', 'townhouse']);
+const HOUSE = wholeWords(['فيلا', feminine('فيل'), feminine('فل'), 'بيت', 'منزل', 'قصر', 'دوبلكس', 'دبلكس', 'تاون\\s*هاوس', 'villa', 'house', 'townhouse']);
 const APARTMENT = wholeWords([feminine('شق', true), 'شقق', feminine('عمار', true), 'عمائر', 'apartments?', 'flats?', 'condo(?:minium)?s?']);
-const UNITS = /وحدات\s+سكني[ةه]|residential\s+units/i;
+// «تاون هاوس» is one dwelling; «دوبلكس وحدتين» two, «4 تاون هاوس» four (study corpus 2026-12-10).
+const UNITS = /وحدات\s+سكني[ةه]|residential\s+units|(?<![\p{L}\p{N}_])[وب]?وحدت(?:ين|ان)(?![\p{L}\p{N}_])|(?<![\p{L}\p{N}_.])(?:[2-9]|[0-9]{2,}|اثن|ثلاث|اربع|خمس|ست|سبع|ثمان|تسع|عشر)\S*\s+تاون\s*هاوس/iu;
 /** 'single_dwelling', 'apartments' or null, as the server reads a brief. */
 export function briefSays(text) {
   const t = String(text || '').replace(/^\s*نوع المشروع\s*:.*$/gm, ' ').replace(/[أإآ]/g, 'ا')

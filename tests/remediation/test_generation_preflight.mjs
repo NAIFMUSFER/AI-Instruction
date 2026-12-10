@@ -10,6 +10,7 @@ import {spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 // Audit TC-06: the refusal test is imported from its module, as the page imports it.
 import {forgetJob, refusedByServer} from '../../public/app/ui/design-status.mjs';
+import {notDoneRows} from '../../public/app/ui/not-done.mjs';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -116,7 +117,7 @@ assert.ok(reference, 'the reference helper is found');
 assert.match(source, /if\(!session\)throw Object\.assign\(new Error\('انتهت جلسة الدخول[^']*'\),\{code:'AUTH_REQUIRED',status:401\}\)/,
   'a missing session fails before sending, as a refusal');
 
-function setup({request = LIVE, answer, budget = '8', reading = {}, running = null} = {}) {
+function setup({request = LIVE, answer, budget = '8', reading = {}, running = null, chosen = null} = {}) {
   const nodes = new Map(), storage = new Map(), t = {confirms: [], requests: [], statuses: [], steps: [], shown: 0, handled: [], refreshed: 0, polls: []};
   const $ = id => { if (!nodes.has(id)) nodes.set(id, {id, hidden: true, checked: true, value: id === 'cwBudget' ? budget : id === 'cwType' ? 'residential' : ''}); return nodes.get(id); };
   const context = vm.createContext({
@@ -127,10 +128,12 @@ function setup({request = LIVE, answer, budget = '8', reading = {}, running = nu
     localStorage: {getItem: k => storage.has(k) ? JSON.stringify({jobId: storage.get(k)}) : null,
       setItem: (k, v) => storage.set(k, v), removeItem: k => storage.delete(k)},
     planUpload: {command: () => ({}), calls: () => null, confirm: () => null},
+    // Audit G-02: the type the owner chose above the brief (a chip or an answer) is sent with the request.
+    typePick: {chosen: () => chosen},
     plotRules: {command: () => ({plot: request.plot}), preflight: plotPreflight, show: () => { t.shown++; }},
     residentialOptions: {program: base => base}, briefProgram: () => ({brief: request.brief, requirements: request.requirements}),
     briefReader: {command: () => reading},
-    confirmPaid: async text => { t.confirms.push(text); return true; },
+    confirmPaid: async text => { t.confirms.push(text); return true; }, notDoneRows,
     beginJob: id => { context.pendingJob = id; storage.set('job', id); $('cwJobProgress').hidden = false; },
     stopProgress: () => { $('cwJobProgress').hidden = true; }, progressPhase() {}, setBusy() {}, clearTimeout() {},
     status: (text, bad) => t.statuses.push([!!bad, text]), step: n => t.steps.push(n),
@@ -179,6 +182,15 @@ await check('a server refusal (4xx with its code) shows its Arabic reason, keeps
     assert.equal($('cwRecoverJob').hidden, true); assert.equal($('cwJobProgress').hidden, true);
     assert.deepEqual(t.steps, plotStep ? [1] : [], answer.code);
     assert.equal(t.handled.length, 0);
+  }
+});
+
+await check('a type the owner chose is sent with the request, and none is sent when not chosen', async () => {
+  for (const chosen of ['mosque', null]) {
+    const {t, context} = setup({request: FITS, answer: {job: {id: 'J1', status: 'queued'}}, chosen});
+    await context.generation('A');
+    assert.equal(t.requests.length, 1);
+    assert.equal(t.requests[0].building_type, chosen || undefined, String(chosen));
   }
 });
 

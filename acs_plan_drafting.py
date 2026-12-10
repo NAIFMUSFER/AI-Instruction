@@ -28,6 +28,7 @@ import re
 
 import acs_drafting_standards as STD
 import acs_room_dimensions as RD
+import acs_room_shape as RS
 import acs_site_features as SITE
 from acs_geometry_contract import (INDOOR_COURT_ROLES, INDUSTRIAL_TYPES, OPEN_AIR_EXACT,  # noqa: F401 (re-exported)
                                    OPEN_AIR_WORDS, open_air, open_passage, parapet_spans, plan_north_deg, wall_edges)
@@ -216,7 +217,13 @@ def _wall_pieces(model: dict, rooms: list, snap: _Snap, offsets: dict | None = N
         # The height the 3D compiler builds for this wall mode (acs_compiler.build_room).
         built = {"low": 1.10, "rail": 1.10, "half": 1.80}.get(mode, height) if isinstance(mode, str) else height
         base = (offsets or {}).get(id(room), 0.0)
-        pieces = [(e,) + _edge_line(e, rect)[1:] for e in edges]
+        if RS.has_shape(room):
+            # A bay's mouth and a chamfer's legs are no wall: the edge's pieces between
+            # them (acs_room_shape.edge_spans); the features' own walls are drawn apart.
+            pieces = [(e, _edge_line(e, rect)[1], _edge_line(e, rect)[2] + s0, _edge_line(e, rect)[2] + s1)
+                      for e in edges for s0, s1 in RS.edge_spans(room, e)]
+        else:
+            pieces = [(e,) + _edge_line(e, rect)[1:] for e in edges]
         for edge, s0, s1 in spans:
             _, fixed, u0, _ = _edge_line(edge, rect)
             pieces.append((edge, fixed, u0 + s0, u0 + s1))
@@ -315,6 +322,8 @@ def _envelope_pieces(model: dict, level: dict, rooms: list, pieces: list, snap: 
                 span = _outside_covered(edge, fixed, other["rect"])
                 if span is not None and span[1] > u0 + TOL and span[0] < u1 - TOL:
                     blocks.append(span)
+            # Nor across its own bay's mouth or along a chamfer's legs: the feature walls them.
+            blocks += [(u0 + a, u0 + b) for a, b in RS.feature_spans(room, edge)]
             spans = _subtract(u0, u1, blocks)
             if not spans:
                 continue
@@ -1241,7 +1250,10 @@ def _dedupe(points: list) -> list:
     return out
 
 
-def _chains(bounds, runs: list, openings: list, t: float) -> list:
+def _chains(bounds, runs: list, openings: list, t: float, marks: list | None = None) -> list:
+    """Dimension chains on the four sides. ``marks`` (side, u, fixed | None) adds
+    points to a side's wall chain (_feature_marks): one with ``fixed`` only where
+    that line is the side's facade."""
     x0, z0, x1, z1 = bounds
     chains = []
     for side in ("N", "S", "W", "E"):
@@ -1255,13 +1267,18 @@ def _chains(bounds, runs: list, openings: list, t: float) -> list:
         reach = t + TOL
         touching = [f for _, a, f, u0, u1 in runs if a != along
                     and ((u0 <= facade + reach) if side in ("N", "W") else (u1 >= facade - reach))]
-        inner = [p for p in touching if lo + 0.75 * t + TOL < p < hi - 0.75 * t - TOL]
+        touching += [u for s, u, f in marks or () if s == side and (f is None or abs(f - facade) <= TOL)]
+        # A bay standing out past the facade moves the chain's end; the wall's outer face
+        # beside it then ends the walls as the chain's end did (no half-wall piece).
+        faces = [u for s, u, f in marks or () if s == side and f is None]
+        inner = [p for p in touching if lo + 0.75 * t + TOL < p < hi - 0.75 * t - TOL
+                 and not any(TOL < abs(p - q) < 0.75 * t + TOL for q in faces)]
         walls = _dedupe([lo, hi] + inner)
         jambs = []
         for o in openings:
             if o["axis"] == along and abs(o["fixed"] - facade) <= TOL:
                 jambs += [min(max(o["a"], lo), hi), min(max(o["b"], lo), hi)]
-        opening_chain = _dedupe([lo, hi] + jambs)
+        opening_chain = _dedupe([lo, hi] + jambs + [q for q in faces if lo < q < hi])
         result = []
         if len(opening_chain) > 2 and opening_chain != walls:
             result.append(("openings", opening_chain))
@@ -1271,6 +1288,171 @@ def _chains(bounds, runs: list, openings: list, t: float) -> list:
         for rank, (kind, points) in enumerate(result):
             chains.append({"side": side, "kind": kind, "rank": rank, "face": _q(face), "points": points})
     return chains
+
+
+# ---------------------------------------------------------------------------
+# Bays and chamfers (curved and angled rooms, PR2)
+# ---------------------------------------------------------------------------
+# A room with bays or chamfers (acs_room_shape) keeps its rectangle's walls less
+# the bay mouths and chamfer legs (_wall_pieces); each feature's own wall is a
+# band ``t`` thick along its facets, mitred where its faces meet and joined to
+# the host walls' ends, cut at its doors and windows (acs_room_shape.wall_bands).
+# The sheets draw a band as a path ("op": "path", its arcs as arcs). A room
+# without a feature adds nothing here: its sheets keep their exact bytes.
+def _wall_category(room: dict, default_h: float) -> str:
+    """"cut", "low" or "glazed", as _wall_pieces classes the room's walls."""
+    mode = room.get("walls")
+    if mode == "glass":
+        return "glazed"
+    if mode in ("low", "rail"):
+        return "low"
+    if mode == "half":
+        return "cut" if 1.8 >= STD.CUT_PLANE_HEIGHT_M else "low"
+    return "cut" if _room_height(room, default_h) >= STD.CUT_PLANE_HEIGHT_M else "low"
+
+
+def _legs_covered(room: dict, corner: str, others: list) -> bool:
+    """True when another room lies against either leg of a chamfer at ``corner``: the
+    corner is not an outside corner of the building (what it means for the walls is
+    acs_room_shape.solid_corners)."""
+    size = next((float(c["size"]) for c in RS._items(room, "chamfers") if c.get("corner") == corner
+                 and _num(c.get("size"))), 0.0)
+    for edge in corner:
+        _, fixed, u0, u1 = _edge_line(edge, room["rect"])
+        leg = (u0, u0 + size) if edge in ("N", "S") and corner[1] == "W" or edge in ("W", "E") and corner[0] == "N" \
+            else (u1 - size, u1)
+        for other in others:
+            span = _outside_covered(edge, fixed, other["rect"])
+            if span is not None and span[1] > leg[0] + TOL and span[0] < leg[1] - TOL:
+                return True
+    return False
+
+
+def _feature_walls(model: dict, rooms: list, t: float, element_ids: dict, industrial: bool) -> tuple[list, list]:
+    """(walls, openings) of the level's bays and chamfers: each feature's band loops,
+    its category, the solid corner a chamfer fills, and its doors and windows."""
+    default_h = model.get("wall_h") if _num(model.get("wall_h")) else 3.0
+    walls, openings = [], []
+    for room in rooms:
+        if not RS.has_shape(room):
+            continue
+        solid = RS.solid_corners(room, [r for r in rooms if r is not room and not open_air(r)])
+        category = _wall_category(room, default_h)
+        ext = RD.thicknesses(model, room=room)["exterior"]
+        shape = RS.shape_of(room, ext) or {"bays": [], "chamfers": []}
+        clear = {("bay", b["id"]): b for b in shape["bays"]}
+        clear.update({("chamfer", c["id"]): c for c in shape["chamfers"]})
+        for band in RS.wall_bands(room, t, solid):
+            label = []
+            size = clear.get((band["kind"], band["id"]))
+            if size and band["kind"] == "bay":
+                if size["kind"] == "semicircle":
+                    label = ["وتر %s × عمق %s" % (fmt_length(size["clear_width"]), fmt_length(size["clear_depth"])),
+                             "نق داخلي %s" % fmt_length(_bay_radius(room, band["id"]) - ext / 2)]
+                else:
+                    label = ["بروز %s × %s" % (fmt_length(size["clear_width"]), fmt_length(size["clear_depth"]))]
+            elif size:
+                label = ["شطف %s" % fmt_length(size["clear_size"])]
+            walls.append({"room": room.get("id"), "id": band["id"], "kind": band["kind"], "edge": band["edge"],
+                          "corner": band["corner"], "category": category, "loops": _q_loops(band["loops"]),
+                          "solid": _q_loops([band["solid"]])[0] if band["solid"] else None,
+                          "label": label, "outer_area_m2": band["outer_area"]})
+            walls[-1]["label_at"], walls[-1]["label_dir"] = _feature_label_at(room, band, t)
+            swing = 0.0
+            feature = next((f for key in ("bays", "chamfers") for f in RS._items(room, key)
+                            if f.get("id") == band["id"]), {})
+            for gap in band["openings"]:
+                item = RS._items(feature, gap["key"])[gap["index"]]
+                record = {"kind": "window" if gap["key"] == "windows" else "door", "room": room.get("id"),
+                          "feature": band["id"], "width": _q(gap["width"]), "normal": [_q(v) for v in gap["normal"]],
+                          "centre": _q_loops([gap["centre"]])[0], "inner": _q_loops([gap["inner"]])[0],
+                          "outer": _q_loops([gap["outer"]])[0], "wall_thickness": _q(t), "leaves": [],
+                          "source_ids": [s for s in [element_ids.get((room.get("id"), gap["key"], item.get("id")))] if s]}
+                if record["kind"] == "door":
+                    if open_passage(item, industrial):
+                        record["kind"] = "opening"
+                    else:
+                        record["leaves"] = _feature_leaves(record)
+                        swing = max([swing] + [leaf["radius"] for leaf in record["leaves"]])
+                openings.append(record)
+            walls[-1]["label_gap"] = _q(swing + 0.25)
+    return walls, openings
+
+
+def _bay_radius(room: dict, bay_id) -> float:
+    bay = next((b for b in RS._items(room, "bays") if b.get("id") == bay_id), None)
+    geom = RS._bay_local(bay) if bay else None
+    return geom["R"] if geom and "R" in geom else 0.0
+
+
+def _q_loops(loops: list) -> list:
+    return [[[_q(v) for v in p] for p in loop] for loop in loops]
+
+
+def _feature_label_at(room: dict, band: dict, t: float) -> tuple[list, list]:
+    """Where a feature's sizes are written from: the middle of its mouth or facet on
+    the room's inner face, and the way into the room (the band itself is too thin
+    to hold the words, and its windows sit there)."""
+    rect = room["rect"]
+    if band["kind"] == "bay":
+        bay = next((b for b in RS._items(room, "bays") if b.get("id") == band["id"]), None)
+        frame = RS._frame(rect, bay["edge"])
+        at, out = RS._world(frame, float(bay["offset"]), -t / 2), frame[2]
+    else:
+        ch = next(c for c in RS._items(room, "chamfers") if c.get("id") == band["id"])
+        start, end, out = RS._chamfer_facet(rect, ch["corner"], float(ch["size"]))
+        at = ((start[0] + end[0]) / 2 - out[0] * t / 2, (start[1] + end[1]) / 2 - out[1] * t / 2)
+    return [_q(at[0]), _q(at[1])], [_q(-out[0]), _q(-out[1])]
+
+
+def _feature_leaves(record: dict) -> list:
+    """A feature door's leaf or leaves (drafting default: into the room, hinged at the
+    jamb nearer the facet's start; double at DOUBLE_LEAF_MIN_WIDTH_M and above)."""
+    (hx, hz, _), (lx, lz, _) = record["inner"][0], record["inner"][-1]
+    chord = math.hypot(lx - hx, lz - hz)
+    if chord <= TOL:
+        return []
+    px, pz = -(lz - hz) / chord, (lx - hx) / chord
+    if px * record["normal"][0] + pz * record["normal"][1] > 0:
+        px, pz = -px, -pz                                   # into the room, away from the outer face
+    if record["width"] >= STD.DOUBLE_LEAF_MIN_WIDTH_M - 1e-9:
+        mx, mz = (hx + lx) / 2, (hz + lz) / 2
+        r = chord / 2
+        return [{"hinge": [_q(ax), _q(az)], "closed": [_q(mx), _q(mz)], "open": [_q(ax + px * r), _q(az + pz * r)],
+                 "radius": _q(r)} for ax, az in ((hx, hz), (lx, lz))]
+    return [{"hinge": [_q(hx), _q(hz)], "closed": [_q(lx), _q(lz)], "open": [_q(hx + px * chord), _q(hz + pz * chord)],
+             "radius": _q(chord)}]
+
+
+def _chamfer_gross(room: dict, corner: str, size: float, t: float, solid: bool) -> float:
+    """What a chamfer at an outside corner changes in the gross area at the outer
+    faces, against its rectangle's corner (with no wall around the corner)."""
+    half = t / 2
+    if solid:
+        return (size + half) ** 2 - size ** 2
+    legs = max(0.0, size + t - t / math.sqrt(2.0))
+    return (size + half) ** 2 - legs * legs / 2 - size ** 2
+
+
+def _feature_marks(rooms: list, t: float) -> list:
+    """(side, u, fixed | None) points for the dimension chains: a bay's mouth ends and
+    a chamfer's leg ends on their edge's side (when that edge is on the facade), and
+    the host wall's outer face across a bay on the two sides beside it."""
+    marks = []
+    for room in rooms:
+        if not RS.has_shape(room):
+            continue
+        for edge in EDGES:
+            _, fixed, u0, _ = _edge_line(edge, room["rect"])
+            for a, b in RS.feature_spans(room, edge):
+                marks += [(edge, u0 + a, fixed), (edge, u0 + b, fixed)]
+        for bay in RS._items(room, "bays"):
+            if RS._bay_local(bay) is None:
+                continue
+            _, fixed, _, _ = _edge_line(bay["edge"], room["rect"])
+            face = fixed + (t / 2 if bay["edge"] in ("S", "E") else -t / 2)
+            marks += [(side, face, None) for side in (("W", "E") if bay["edge"] in ("N", "S") else ("N", "S"))]
+    return marks
 
 
 # ---------------------------------------------------------------------------
@@ -1302,6 +1484,16 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
     pieces = _wall_pieces(model, rooms, snap, offsets)
     envelope = _envelope_pieces(model, level, rooms, pieces, snap, offsets)
     runs = _merge_runs(pieces + envelope)
+    industrial = str((model.get("meta") or {}).get("type", "residential")).lower() in INDUSTRIAL_TYPES
+    shaped = [r for r in rooms if RS.has_shape(r)]
+    # A bay's mouth and a chamfer's legs on a declared wall count as walled (as
+    # acs_room_dimensions.floor_walls counts them): a feature never opens its room's edge.
+    covered = list(runs)
+    for room in shaped:
+        for edge in wall_edges(room, industrial):
+            axis, fixed, u0, _ = _edge_line(edge, room["rect"])
+            covered += [("feature", axis, snap(_fixed_dim(axis), fixed), u0 + a, u0 + b)
+                        for a, b in RS.feature_spans(room, edge)]
     element_ids = {}
     for entry in source_map:
         source = entry.get("source") if isinstance(entry, dict) else None
@@ -1310,6 +1502,7 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
             element_ids[(source.get("room_id"), source.get("collection"), source.get("element_id"))] = entry["source_id"]
     opening_extras = {}
     doors, windows, docks = _openings(model, rooms, runs, snap, t, element_ids, level, opening_extras)
+    feature_walls, feature_openings = _feature_walls(model, rooms, t, element_ids, industrial) if shaped else ([], [])
     opening_rects = []
     for o in doors + windows + docks:
         opening_rects.append(_rect_of_run(o["axis"], o["fixed"], o["a"], o["b"], half))
@@ -1329,6 +1522,9 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
     boxes = [b for b in (_cells_bounds(xs, zs, cut_cells), _cells_bounds(lx, lz, low_cells),
                          _cells_bounds(gx, gz, glazed_cells)) if b]
     boxes += [(r["rect"][0], r["rect"][1], r["rect"][0] + r["rect"][2], r["rect"][1] + r["rect"][3]) for r in rooms]
+    for room in shaped:                  # a bay out to its wall's outer face
+        b = RS.bounds(room)
+        boxes.append((b[0] - half, b[1] - half, b[2] + half, b[3] + half))
     bounds = [_q(min(b[0] for b in boxes)), _q(min(b[1] for b in boxes)),
               _q(max(b[2] for b in boxes)), _q(max(b[3] for b in boxes))]
 
@@ -1336,7 +1532,7 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
         out = {}
         for edge in EDGES:
             axis, fixed, u0, u1 = _edge_line(edge, rect)
-            out[edge] = _coverage_fraction(runs, axis, snap(_fixed_dim(axis), fixed), u0, u1) >= 0.5
+            out[edge] = _coverage_fraction(covered, axis, snap(_fixed_dim(axis), fixed), u0, u1) >= 0.5
         return out
 
     generic = []
@@ -1385,10 +1581,18 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
         room = by_id.get(primitive["source"].get("room_id"))
         x, z, w, d = primitive["rect_xz_m"]
         present = present_edges((x, z, w, d))
+        shape = room is not None and RS.has_shape(room)
         for edge in EDGES:
             axis, fixed, u0, u1 = _edge_line(edge, (x, z, w, d))
             fixed = snap(_fixed_dim(axis), fixed)
-            for s0, s1 in _uncovered_spans(runs, all_openings, axis, fixed, u0, u1):
+            # A chamfer's legs bound no area of the room: no separation line along them
+            # (a bay's mouth keeps its dashed line, where the room's rectangle ends).
+            legs = []
+            if shape:
+                lo, hi, length = RS.legs(room, edge)
+                legs = [{"axis": axis, "fixed": fixed, "a": u0 + a, "b": u0 + b}
+                        for a, b in ((0.0, lo), (hi, length)) if b - a > TOL]
+            for s0, s1 in _uncovered_spans(runs, all_openings + legs, axis, fixed, u0, u1):
                 a, b = _point(axis, s0, fixed), _point(axis, s1, fixed)
                 mid = _point(axis, (s0 + s1) / 2, fixed)
                 if decks and all(on_deck(mid[0] + dx, mid[1] + dz) for dx, dz in
@@ -1400,14 +1604,21 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
         kinds = (wall_kinds.get((room or {}).get("id")) if room is not None else None) or \
             {e: "interior" if present[e] else None for e in EDGES}
         clear_w, clear_d = RD.clear_from_rect(w, d, kinds, RD.thicknesses(model, room=room))
+        net = clear_w * clear_d
+        if shape:                        # the clear rectangle, what each bay adds, each chamfer takes
+            parts = RD.area_parts(room, model, (clear_w, clear_d))
+            net = parts["total"]
         tags.append({
             "ordinal": ordinal, "number": "S%d" % ordinal, "source_id": primitive["source_id"],
             "label": primitive["label"], "rect": [_q(v) for v in (x, z, w, d)],
             "center": [_q(x + w / 2), _q(z + d / 2)],
-            "clear_w_m": _q(clear_w), "clear_d_m": _q(clear_d), "net_area_m2": _q(clear_w * clear_d),
+            "clear_w_m": _q(clear_w), "clear_d_m": _q(clear_d), "net_area_m2": _q(net),
             "axis_area_m2": _q(w * d), "walls_present": [e for e in EDGES if present[e]],
             "role": str((room or {}).get("role") or ""),
         })
+        if shape:
+            tags[-1]["shape"] = {"words": RD.shape_label(room, model), "area_parts": RS.area_words(parts),
+                                 "outline": _q_loops([RS.outline_loop(room)])[0]}
         if room is not None and offsets.get(id(room)):
             # A split-level room states its own finished floor (the +1.20 dock level).
             tags[-1]["floor_level_m"] = _q(elevation + offsets[id(room)])
@@ -1431,7 +1642,7 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
             for edge in EDGES:
                 axis, fixed, u0, u1 = _edge_line(edge, room["rect"])
                 chain_runs.append(("zone", axis, snap(_fixed_dim(axis), fixed), u0, u1))
-    chains = _chains(bounds, chain_runs, all_openings, chain_t)
+    chains = _chains(bounds, chain_runs, all_openings, chain_t, _feature_marks(shaped, t) if shaped else None)
 
     # Inside an envelope every room that is not open to the air is enclosed, even
     # an open-plan zone with no wall of its own.
@@ -1439,6 +1650,18 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
     area_rects = [(r["rect"][0], r["rect"][1], r["rect"][0] + r["rect"][2], r["rect"][1] + r["rect"][3]) for r in enclosed]
     ax, az, area_cells = _grid(area_rects + cut_rects + low_rects + glazed_rects, [])
     gross = _cells_area(ax, az, area_cells) if area_cells and level.get("kind") != "roof" else None
+    if gross is not None:                # a bay out to its outer face; a chamfered outside corner
+        for wall in feature_walls:
+            room = by_id.get(wall["room"])
+            if room is None or not any(r is room for r in enclosed):
+                continue
+            if wall["kind"] == "bay":
+                gross += wall["outer_area_m2"]
+                continue
+            others = [r for r in rooms if r is not room and not open_air(r)]
+            size = next(float(c["size"]) for c in RS._items(room, "chamfers") if c.get("id") == wall["id"])
+            if not _legs_covered(room, wall["corner"], others):
+                gross += _chamfer_gross(room, wall["corner"], size, t, wall["solid"] is not None)
     drafting_defaults = list(DRAFTING_DEFAULTS)
     if envelope:
         drafting_defaults.append("envelope_wall_on_open_plan_outline")
@@ -1458,6 +1681,10 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
         "drafting_defaults": drafting_defaults, "not_drawn": list(NOT_DRAWN),
         "skipped": skipped,
     }
+    if shaped:                           # a plan without bays or chamfers keeps its exact content
+        geometry["walls"]["features"] = [{k: v for k, v in wall.items() if k != "outer_area_m2"}
+                                         for wall in feature_walls]
+        geometry["feature_openings"] = feature_openings
     site, site_skipped = _site(model, level)
     if site is not None:  # a sheet without site features keeps its exact content and hash
         geometry["site"] = site
@@ -1702,6 +1929,9 @@ def model_extents(model: dict) -> list:
             if isinstance(rect, list) and len(rect) == 4 and all(_num(v) for v in rect):
                 x, z, w, d = rect
                 boxes.append((x - t / 2, z - t / 2, x + w + t / 2, z + d + t / 2))
+                if RS.has_shape(room) and RS.bounds(room):         # a bay out to its outer face
+                    b = RS.bounds(room)
+                    boxes.append((b[0] - t / 2, b[1] - t / 2, b[2] + t / 2, b[3] + t / 2))
     if not boxes:
         raise PlanError("INVALID_GEOMETRY", "Plan has no measurable extent")
     return [_q(min(b[0] for b in boxes)), _q(min(b[1] for b in boxes)),
@@ -1829,6 +2059,8 @@ def _tag_ops(tag: dict, paper: Paper) -> list:
                   sizes["room_area"], "A-AREA-IDEN", "area")]
     if "floor_level_m" in tag:  # a split-level room: its own finished floor
         extra.insert(1, ("منسوب %+.2f م" % (tag["floor_level_m"] + 0.0), sizes["note"], "A-AREA-IDEN", "level"))
+    if "shape" in tag:          # a room with bays or chamfers: how its area adds up (clear)
+        extra.append((tag["shape"]["area_parts"], sizes["note"], "A-AREA-IDEN", "area_parts"))
     gap = TAG_GAP_MM
     for text, size, layer, role in extra:
         width = text_width_mm(text, size)
@@ -1846,6 +2078,8 @@ def _tag_ops(tag: dict, paper: Paper) -> list:
     for text, size, layer, role in lines:
         y += 1.15 * size  # room for Arabic ascenders above the cap height
         ops.append(_text(layer, text, paper.to_model((cx, y)), round(size, 3), halo=True, role=role))
+        if role == "area_parts":
+            ops[-1]["optional"] = True   # a lettering a font lacks leaves this line out, not the sheet
         y += 0.3 * size + gap
     return ops
 
@@ -2157,9 +2391,12 @@ def room_description(tag: dict) -> str:
     (round 5: it read «S1 · axis rectangle 4 × 4 m (16.00 m2) · clear 3.85 × 3.85 m · net
     area 14.82 m2»): its number, its rectangle on the wall axes and that area, its clear size
     between the wall faces and its net area."""
-    return "%s · مستطيل على محاور الجدران %s × %s م (%s) · المقاس الصافي %s × %s م · المساحة الصافية %s" % (
+    text = "%s · مستطيل على محاور الجدران %s × %s م (%s) · المقاس الصافي %s × %s م · المساحة الصافية %s" % (
         tag["number"], "%g" % tag["rect"][2], "%g" % tag["rect"][3], fmt_area(tag["axis_area_m2"]),
         fmt_length(tag["clear_w_m"]), fmt_length(tag["clear_d_m"]), fmt_area(tag["net_area_m2"]))
+    if "shape" in tag:          # its bays and chamfers, and how its net area adds up
+        text += " · %s · %s" % (tag["shape"]["words"], tag["shape"]["area_parts"])
+    return text
 
 
 def plan_ops(draft: dict, paper: Paper) -> dict:
@@ -2174,6 +2411,9 @@ def plan_ops(draft: dict, paper: Paper) -> dict:
                  "label": tag["label"], "rect": tag["rect"], "number": tag["number"],
                  "desc": room_description(tag),
                  "texts": _tag_ops(tag, paper)} for tag in draft["tags"]]
+    for op, tag in zip(room_ops, draft["tags"]):
+        if "shape" in tag:
+            op["path"] = tag["shape"]["outline"]
     taken = [_text_box(t, paper) for op in room_ops for t in op["texts"]] + _stair_obstacles(draft, paper)
     _site_ops(draft.get("site"), paper, ops, tuple(_text_box(t, paper) for op in room_ops for t in op["texts"]))
     for a, b in draft["separations"]:
@@ -2187,6 +2427,8 @@ def plan_ops(draft: dict, paper: Paper) -> dict:
         ops["lines"].append({"op": "loops", "layer": "A-GLAZ", "loops": draft["walls"]["glazed"], "space": "model"})
     for a, b in draft["walls"]["glazed_centrelines"]:
         ops["lines"].append(_line("A-GLAZ", a, b))
+    if draft["walls"].get("features"):
+        _feature_ops(draft, paper, ops, taken)
     for window in draft["windows"]:
         axis, f, a, b, t = window["axis"], window["fixed"], window["a"], window["b"], window["wall_thickness"]
         # Sill lines on both wall faces and a double glazing line on the wall axis.
@@ -2247,6 +2489,98 @@ def plan_ops(draft: dict, paper: Paper) -> dict:
     _parking_labels(draft, paper, ops, taken)
     ops["rooms"] = room_ops
     return ops
+
+
+FEATURE_LAYERS = {"cut": "A-WALL", "low": "A-WALL-PRHT", "glazed": "A-GLAZ"}
+
+
+def _path(layer, loops, closed=True, **extra):
+    return dict({"op": "path", "layer": layer, "loops": loops, "closed": closed, "space": "model"}, **extra)
+
+
+def _shifted(opening, k):
+    """An opening's centre path moved ``k`` of the way to its outer face (-1: its inner
+    face). An arc keeps its angle, so its bulge: the faces are concentric."""
+    return [[_q(c[0] + (o[0] - c[0]) * k), _q(c[1] + (o[1] - c[1]) * k), c[2]]
+            for c, o in zip(opening["centre"], opening["outer"])]
+
+
+def _fit_block(lines: list, size: float, step: float, preferred, room: tuple | None, taken: list,
+               paper: Paper) -> tuple:
+    """The model point to centre a block of ``lines`` on: ``preferred`` when its box is
+    clear of ``taken``, else the nearest clear place inside the paper box ``room``
+    (the stair labels' search, A4-1); ``preferred`` when no place is left."""
+    w = max(text_width_mm(text, size) for text in lines)
+    h = (len(lines) - 1) * step * paper.k + 1.45 * size
+    px, py = paper.to_paper(preferred)
+    # A line's box centre sits 0.425 × size above its baseline (1.15 up, 0.3 down).
+    py -= 0.425 * size
+    spots = [(px, py)]
+    if room is not None and room[2] - room[0] >= w and room[3] - room[1] >= h:
+        lo_x, hi_x, lo_y, hi_y = room[0] + w / 2, room[2] - w / 2, room[1] + h / 2, room[3] - h / 2
+        nx, ny = max(1, int(math.ceil((hi_x - lo_x) / 0.25))), max(1, int(math.ceil((hi_y - lo_y) / 0.25)))
+        spots += sorted(((lo_x + (hi_x - lo_x) * i / nx, lo_y + (hi_y - lo_y) * j / ny)
+                         for i in range(nx + 1) for j in range(ny + 1)),
+                        key=lambda c: (math.hypot(c[0] - px, c[1] - py), c[1], c[0]))
+    for cx, cy in spots:
+        box = (cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
+        if not any(_overlaps(box, other, STAIR_LABEL_GAP_MM) for other in taken):
+            return paper.to_model((cx, cy + 0.425 * size))
+    return preferred
+
+
+def _feature_ops(draft: dict, paper: Paper, ops: dict, taken: list) -> None:
+    """A level's bays and chamfers: each band filled and outlined as a path (arcs as
+    arcs), a solid chamfer's corner filled to the outer faces, their doors and
+    windows, and each feature's clear sizes written in it."""
+    sizes = STD.TEXT_HEIGHT_MM
+    for o in draft.get("feature_openings") or []:
+        for leaf in o["leaves"]:
+            pts = [paper.to_paper(leaf[k]) for k in ("hinge", "open", "closed")]
+            taken.append((min(p[0] for p in pts), min(p[1] for p in pts), max(p[0] for p in pts), max(p[1] for p in pts)))
+    for wall in draft["walls"]["features"]:
+        loops = list(wall["loops"])
+        if wall["solid"]:
+            loops.append([p + [0.0] for p in wall["solid"]])
+        if wall["category"] == "cut":
+            ops["fills"].append(_path("A-WALL-PATT", loops, fill=True))
+        ops["lines"].append(_path(FEATURE_LAYERS[wall["category"]], wall["loops"]))
+        if wall["solid"]:
+            corner, a, b = wall["solid"]
+            ops["lines"] += [_line("A-WALL", corner, a), _line("A-WALL", corner, b)]
+        lines = wall["label"]
+        size = sizes["note"]
+        step = paper.m(1.45 * size + TAG_GAP_MM)
+        if not lines:
+            continue
+        # The block of lines stands clear of the inner face and any door swing, inside
+        # the room and off every room's lettering, as near the feature as fits.
+        (ax, az), (dx, dz) = wall["label_at"], wall["label_dir"]
+        half_w = paper.m(max(text_width_mm(text, size) for text in lines)) / 2
+        reach = wall["label_gap"] + abs(dx) * half_w + abs(dz) * len(lines) * step / 2
+        centre = _fit_block(lines, size, step, (ax + dx * reach, az + dz * reach),
+                            _stair_room_box(draft, (ax + dx * 0.05, az + dz * 0.05), paper), taken, paper)
+        for i, text in enumerate(lines):
+            at = [_q(centre[0]), _q(centre[1] + (i - (len(lines) - 1) / 2) * step)]
+            ops["texts"].append(_text("A-AREA-IDEN", text, at, size, halo=True, role="feature"))
+            taken.append(_text_box(ops["texts"][-1], paper))
+    glass = paper.m(0.35)
+    for o in draft.get("feature_openings") or []:
+        ids = {"source_ids": o["source_ids"]}
+        if o["kind"] == "window":
+            # Sill lines on both faces and a double glazing line about the centreline.
+            half = o["wall_thickness"] / 2 or 1.0
+            for k in (-1.0, 1.0, -glass / half, glass / half):
+                ops["lines"].append(_path("A-GLAZ", [_shifted(o, k)], closed=False, **ids))
+            continue
+        if o["kind"] == "opening":
+            for face in (o["inner"], o["outer"]):
+                ops["lines"].append(_path("A-FLOR-OVHD", [face], closed=False, **ids))
+            continue
+        for leaf in o["leaves"]:
+            ops["lines"].append(dict(_line("A-DOOR", leaf["hinge"], leaf["open"]), **ids))
+            ops["lines"].append({"op": "arc", "layer": "A-DOOR-SWNG", "c": leaf["hinge"], "r": leaf["radius"],
+                                 "from": leaf["open"], "to": leaf["closed"], "space": "model", **ids})
 
 
 def _exit_label(door: dict, paper: Paper) -> dict:

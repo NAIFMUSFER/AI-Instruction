@@ -2828,16 +2828,19 @@ function coordSummary(snapshot){
 const ACS_INDUSTRIAL = ['warehouse','industrial','factory','logistics'];
 const ACS_PROGRAMS = [
  {id:'residential',domain:'generic',categories:'residential',
-  strong:['سكني','residential'],
-  weak:['مجلس','غرفة نوم','غرف نوم','مطبخ','حمام','صالة','دورة مياه','بلكونة','خادمة','bedroom','kitchen','living room']},
+  strong:['سكني','residential','منزل','بيت'],
+  weak:['مجلس','غرفة نوم','غرف نوم','مطبخ','حمام','صالة','دورة مياه','بلكونة','خادمة','bedroom','kitchen','living room'],
+  guards:{"منزل":{not_followed_by:["ق"]},"بيت":{not_followed_by:[" الدرج"," درج"," السلم"," سلم"," المصعد"," مصعد"," الشعر"," شعر"," الخلاء"," لبيت"],not_preceded_by:["كل ","بيت ل"]}}},
  {id:'villa',domain:'generic',categories:'residential',
-  strong:['فيلا','villa','قصر'], weak:['دورين','ملحق','مسبح','حوش','مجلس رجال','مجلس نساء']},
+  strong:['فيلا','villa','قصر'], weak:['دورين','ملحق','مسبح','حوش','مجلس رجال','مجلس نساء'],
+  guards:{"قصر":{not_followed_by:[" أفراح"," افراح"," الأفراح"," الافراح"," للأفراح"," للافراح"," مناسبات"," المناسبات"," للمناسبات"]}}},
  {id:'apartment',domain:'generic',categories:'residential',
   strong:['عمارة','عمارة سكنية','شقق','apartment','شقة','مبنى سكني'],
   weak:['دور متكرر','أدوار متكررة','وحدات سكنية','unit']},
  {id:'hotel',domain:'generic',categories:'hospitality',
   strong:['فندق','hotel','نزل','شقق فندقية'],
-  weak:['لوبي','غرفة نزلاء','غرف نزلاء','أجنحة','جناح','استقبال','housekeeping','guest room','suite']},
+  weak:['لوبي','غرفة نزلاء','غرف نزلاء','أجنحة','جناح','استقبال','housekeeping','guest room','suite'],
+  guards:{"نزل":{not_preceded_by:["م","ي","ت","أ","ا"]}}},
  {id:'resort',domain:'generic',categories:'hospitality',
   strong:['منتجع','resort','قرية سياحية'], weak:['شاليه','شاليهات','نادي','مسبح','spa','سبا']},
  {id:'office',domain:'generic',categories:'workplace',
@@ -2883,7 +2886,31 @@ const ACS_PROGRAMS = [
  {id:'industrial',domain:'industrial',categories:'industrial',
   strong:['منشأة صناعية','industrial facility'], weak:['صناعي']},
  {id:'logistics',domain:'industrial',categories:'industrial',
-  strong:['منشأة لوجستية','logistics facility'], weak:['لوجستي']}
+  strong:['منشأة لوجستية','logistics facility'], weak:['لوجستي']},
+ {id:'mosque',domain:'generic',categories:'worship',
+  strong:["مسجد","مساجد","جامع","mosque","مصلى عيد","مصلى العيد","مصلى الأعياد","مصلى الاعياد"],
+  weak:["مصلى","مصلين","ميضأة","ميضاة","مواضئ","وضوء","مئذنة","منارة","محراب","منبر","سكن الإمام","سكن الامام","سكن المؤذن"],
+  guards:{"جامع":{not_followed_by:["ة","ه","ات","ي","ت"],not_preceded_by:["م"]}}},
+ {id:'event_hall',domain:'generic',categories:'hospitality',
+  strong:["قصر أفراح","قصر افراح","قصر الأفراح","قصر الافراح","قصر للأفراح","قصور أفراح","قصر مناسبات","قصر المناسبات","قصر للمناسبات","قاعة أفراح","قاعة افراح","قاعة الأفراح","قاعة الافراح","قاعة للأفراح","قاعات أفراح","قاعة مناسبات","قاعة المناسبات","قاعة للمناسبات","قاعات مناسبات","قاعة احتفالات","قاعة الاحتفالات","قاعة حفلات","قاعة الحفلات","wedding hall","event hall","banquet hall"],
+  weak:["أفراح","افراح","مناسبات","كوشة","قسم رجال","قسم الرجال","قسم نساء","قسم النساء","بوفيه","ضيافة"]},
+ {id:'istiraha',domain:'generic',categories:'hospitality',
+  strong:["استراحة","استراحه","استراحات","istiraha","شاليه"],
+  weak:["جلسات خارجية","جلسة خارجية","شواء","ملعب","مشب","بيت شعر"],
+  guards:{"استراحة":{not_preceded_by:["غرفة ","غرفه ","غرف ","غرفة ال","غرفه ال","غرف ال","صالة ","صالة ال","منطقة ","منطقة ال","ركن ","ركن ال","مكان ","مع ","و"],not_followed_by:[" للعملاء"," العملاء"," للموظفين"," الموظفين"," للعمال"," العمال"," للسائقين"," السائقين"," للفنيين"," الفنيين"," للزوار"," الزوار"," للمرضى"," المرضى"," للطلاب"," الطلاب"," للمعلمين"," المعلمين"," للطاقم"," الطاقم"," للحراس"," الحراس"," العاملين"," للعاملين"," وطعام"]},"استراحه":{not_preceded_by:["غرفة ","غرفه ","غرف ","غرفة ال","غرفه ال","غرف ال","صالة ","صالة ال","منطقة ","منطقة ال","ركن ","ركن ال","مكان ","مع ","و"],not_followed_by:[" للعملاء"," العملاء"," للموظفين"," الموظفين"," للعمال"," العمال"," للسائقين"," السائقين"," للفنيين"," الفنيين"," للزوار"," الزوار"," للمرضى"," المرضى"," العاملين"," للعاملين"]},"شاليه":{not_followed_by:["ات"]}}},
+ {id:'bank_branch',domain:'generic',categories:'workplace',
+  strong:["بنك","مصرف","bank"],
+  weak:["فرع","صراف","كبار العملاء","خزنة","خزينة","atm","كاونتر","شبابيك"],
+  guards:{"بنك":{not_followed_by:["ه"]},"مصرف":{not_followed_by:[" مياه"," المياه"," أمطار"," الأمطار"," امطار"," الامطار"," أرضي"," ارضي"," صحي"," للمياه"," للأمطار"]},"bank":{not_preceded_by:["em"]}}},
+ {id:'auto_showroom',domain:'generic',categories:'retail',
+  strong:["معرض سيارات","معرض للسيارات","معرض السيارات","معارض سيارات","معارض السيارات","صالة عرض سيارات","صالة عرض السيارات","وكالة سيارات","وكالة السيارات","car showroom","auto showroom"],
+  weak:["سيارات","تسليم السيارات","صالة عرض"]},
+ {id:'auto_workshop',domain:'generic',categories:'industrial',treated_as:'factory',
+  strong:["ورشة سيارات","ورشة صيانة سيارات","ورشة صيانة السيارات","ورشة إصلاح سيارات","ورشة اصلاح سيارات","ورشة السيارات","ورش سيارات","مركز صيانة سيارات","مركز صيانة السيارات","مركز خدمة سيارات","صيانة سيارات","صيانة السيارات","car workshop","auto workshop","auto repair"],
+  weak:["ورشة","رافعات","تغيير زيوت","تغيير الزيوت","قطع غيار","قطع الغيار","مواقع صيانة","ميكانيكا","سمكرة"]},
+ {id:'cold_store',domain:'industrial',categories:'industrial',treated_as:'warehouse',
+  strong:["مستودع تبريد","مستودع مبرد","مستودع مبرّد","مستودع التبريد","مستودعات تبريد","مخزن تبريد","مخزن مبرد","مخازن تبريد","ثلاجة مركزية","ثلاجات مركزية","cold store","cold storage"],
+  weak:["غرفة تبريد","غرف تبريد","غرفتي تبريد","غرفة تجميد","تجميد","تبريد","ضواغط","مبرّد","مبرد"]}
 ];
 const ACS_SPACE_CATEGORIES = {
   residential:['living','sleeping','service','circulation','outdoor'],
@@ -2894,31 +2921,40 @@ const ACS_SPACE_CATEGORIES = {
   education:['teaching','labs','public','administration','support','circulation'],
   industrial:['receiving','storage','process','shipping','support','circulation'],
   parking:['parking','circulation','support'],
-  mixed:['mixed','circulation','support']
+  mixed:['mixed','circulation','support'],
+  worship:['prayer','ablution','public','support','circulation']
 };
 function isIndustrialProgram(id){ return ACS_INDUSTRIAL.indexOf(String(id||'').toLowerCase())>=0; }
 function programOf(id){ return ACS_PROGRAMS.find(p=>p.id===String(id||'').toLowerCase())||null; }
 function spaceCategories(id){ const p=programOf(id); return p?(ACS_SPACE_CATEGORIES[p.categories]||[]).slice():[]; }
-/* كشف نوع المبنى من نص المستخدم (نفس منطق الخادم acs_programs.detect_type) */
+/* كشف نوع المبنى من نص المستخدم (نفس منطق الخادم acs_programs.detect_type):
+   الحارس (guards) يُسقط «قصر» في «قصر أفراح» و«جامع» في «جامعة»، والصناعي لا يُحسب
+   إلا بنقاط >= 3 وتفوّق على المؤشّرات السكنية، والنوع يُرجَع كما تعامله المولّدات
+   (treated_as): مستودع التبريد مستودع. */
+function _typeFound(t,k,g){
+  const after=(g&&g.not_followed_by)||[], before=(g&&g.not_preceded_by)||[];
+  for(let i=t.indexOf(k);i>=0;i=t.indexOf(k,i+1)){
+    const end=i+k.length;
+    if(!after.some(a=>t.startsWith(a,end))&&!before.some(b=>t.slice(0,i).endsWith(b))) return i;
+  }
+  return -1;
+}
 function detectTypeJS(t){
   t=(t||'').toLowerCase();
   const SW=3, WW=1, IND_MIN=3;
   const sc={};
   for(const p of ACS_PROGRAMS){
-    let s=0, first=null;
-    for(const k of p.strong){ const i=t.indexOf(k); if(i>=0){ s+=SW; first=(first===null)?i:Math.min(first,i); } }
-    for(const k of p.weak){ if(t.indexOf(k)>=0) s+=WW; }
+    let s=0, first=null; const g=p.guards||{};
+    for(const k of p.strong){ const i=_typeFound(t,k,g[k]); if(i>=0){ s+=SW; first=(first===null)?i:Math.min(first,i); } }
+    for(const k of p.weak){ if(_typeFound(t,k,g[k])>=0) s+=WW; }
     sc[p.id]={s:s, pos:(first===null?1e6:first)};
   }
-  const resScore=Math.max(sc.residential.s, sc.villa.s, sc.apartment.s);
-  const pick=list=>{ let b=null;
-    for(const id of list){ const c=sc[id]; if(!c.s) continue;
-      if(!b||c.s>b.s||(c.s===b.s&&c.pos<b.pos)) b={id:id,s:c.s,pos:c.pos}; }
-    return b; };
-  const bi=pick(ACS_PROGRAMS.filter(p=>p.domain==='industrial').map(p=>p.id));
-  if(bi && bi.s>=IND_MIN && bi.s>resScore) return bi.id;   // حارس: "رفوف تخزين" في بيت ليست مستودعاً
-  const bg=pick(ACS_PROGRAMS.filter(p=>p.domain!=='industrial').map(p=>p.id));
-  if(bg && bg.s>=SW) return bg.id;
+  const resScore=Math.max(...ACS_PROGRAMS.filter(p=>p.categories==='residential').map(p=>sc[p.id].s));
+  let b=null;
+  for(const p of ACS_PROGRAMS){ const c=sc[p.id]; if(!c.s) continue;
+    if(p.domain==='industrial'&&!(c.s>=IND_MIN&&c.s>resScore)) continue;   // حارس: "رفوف تخزين" في بيت ليست مستودعاً
+    if(!b||c.s>b.s||(c.s===b.s&&(c.pos<b.pos||(c.pos===b.pos&&p.id>b.p.id)))) b={p:p,s:c.s,pos:c.pos}; }
+  if(b && b.s>=SW) return b.p.treated_as||b.p.id;
   return 'residential';
 }
 function quickModel(W,D,nF,nRooms){

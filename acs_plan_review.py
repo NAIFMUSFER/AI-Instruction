@@ -983,6 +983,11 @@ class PlanWorkspace:
         except KeyError as exc:
             raise PlanError("REVISION_NOT_FOUND", "Unknown plan revision") from exc
 
+    def approved(self, revision_id: str) -> bool:
+        """True when the owner approved this revision (its review keeps the rules it
+        was approved under, acs_residential_access.approved_context)."""
+        return revision_id in self._approvals
+
     def propose(self, model: dict, *, brief: str, requirements: list[dict],
                 expected_head: str | None, note: str) -> Revision:
         with self._mutex:
@@ -1108,9 +1113,12 @@ class PlanWorkspace:
         notes = []
         if self._verifier is not None and not geometry_issues:
             try:
-                # The revision's own brief tells a villa from an apartment building.
-                from acs_residential_access import dwelling_context
-                with dwelling_context(rev.brief, json.loads(rev.requirements_json)):
+                # The revision's own brief tells a villa from an apartment building. A
+                # version the owner approved keeps the room minimums it was approved
+                # under: what only the newer table finds is a note there (B13).
+                from acs_residential_access import approved_context, dwelling_context
+                with dwelling_context(rev.brief, json.loads(rev.requirements_json)), \
+                        approved_context(self.approved(revision_id)):
                     evidence = self._verifier(model)
                 if digest(model) != rev.model_hash:
                     raise PlanError("MUTATING_VERIFIER", "Verifier must not rewrite the plan")

@@ -785,6 +785,28 @@ def _rooms(building, template):
             and len(r['rect']) == 4 and all(_num(v) for v in r['rect'])]
 
 
+def _extent(room):
+    """The room's rect [x, z, w, d], or, with bays (acs_room_shape), the rect that
+    holds them too: a bay keeps the setbacks as any wall does, with no allowance for
+    a projection (the plot rules give none)."""
+    if room.get('bays') in (None, []):
+        return room['rect']
+    import acs_room_shape as RS
+    box = RS.bounds(room) if RS.has_shape(room) else None
+    return [box[0], box[1], box[2] - box[0], box[3] - box[1]] if box else room['rect']
+
+
+def _covered(room, rooms):
+    """The plot area the room covers on its walls' centrelines: its rect, with its
+    bays added and each chamfer that leaves its corner outside taken away
+    (acs_room_shape.footprint_area)."""
+    if room.get('bays') in (None, []) and room.get('chamfers') in (None, []):
+        return room['rect'][2] * room['rect'][3]
+    import acs_room_shape as RS
+    from acs_residential_access import wall_less
+    return RS.footprint_area(room, [o for o in rooms if o is not room and not wall_less(o)])
+
+
 def _inside(rect, env):
     x, z, w, d = rect
     ex, ez, ew, ed = env
@@ -848,7 +870,7 @@ def centre_envelope(building, rules):
 def _faces_inside(building, room, faces, sides=SIDES):
     """True when the room keeps inside ``faces``: the outer faces of its walls on
     ``sides``, its rect (the walls' centreline) on the others."""
-    return _inside(_grow(room['rect'], wall_half(building, room), sides), faces)
+    return _inside(_grow(_extent(room), wall_half(building, room), sides), faces)
 
 
 def _door_width(o):
@@ -891,16 +913,17 @@ def _across(rooms, room, opening, step=0.05):
     return _at(rooms, (c[0] + dx * step, c[1] + dz * step), skip=room), c
 
 
-def _plot_distance(rules, room, side):
+def _plot_distance(rules, room, side, whole=False):
     W, D = rules['land']['w'], rules['land']['d']
-    x, z, w, d = room['rect']
+    x, z, w, d = _extent(room) if whole else room['rect']
     return {'N': z, 'S': D - (z + d), 'W': x, 'E': W - (x + w)}[side]
 
 
-def _face_distance(building, rules, room, side):
+def _face_distance(building, rules, room, side, whole=False):
     """The open strip from the plot line to the outer face of the room's wall on
-    ``side`` (to the rect, the wall's centreline, on a side not measured to the face)."""
-    return _plot_distance(rules, room, side) - (wall_half(building, room) if side in face_sides(rules) else 0.0)
+    ``side`` (to the rect, the wall's centreline, on a side not measured to the face);
+    ``whole``: to the room's bays where they stand out (_extent)."""
+    return _plot_distance(rules, room, side, whole) - (wall_half(building, room) if side in face_sides(rules) else 0.0)
 
 
 def _label(template, room):
@@ -1004,7 +1027,7 @@ def fit_to_envelope(building, rules):
     openings are unchanged; anything else is left to the repair step."""
     levels = _occupied(building)
     templates = list(dict.fromkeys(l['template'] for l in levels))
-    rects = [r['rect'] for t in templates for r in _rooms(building, t)]
+    rects = [_extent(r) for t in templates for r in _rooms(building, t)]
     if not rects:
         return building, False
     bx0 = min(r[0] for r in rects); bz0 = min(r[1] for r in rects)
@@ -1172,7 +1195,7 @@ def _front_row(building, rules):
     primary = rules['streets'][0]
     rooms = _rooms(building, levels[0]['template'])
     stall_w, stall_d = _stall(rules)
-    depth = min([_face_distance(building, rules, r, primary) for r in rooms] or [0.0])
+    depth = min([_face_distance(building, rules, r, primary, True) for r in rooms] or [0.0])
     if depth < stall_d - EPS:
         return [], None
     along = W if primary in ('N', 'S') else D
@@ -1386,10 +1409,10 @@ def _unit_areas(building, rules, advisory):
         return
     tol = rules.get('unit_area_tolerance', UNIT_AREA_TOLERANCE)
     for template, indices in _groups(building):
-        areas = {}
-        for room in _rooms(building, template):
+        areas, rooms = {}, _rooms(building, template)
+        for room in rooms:
             if isinstance(room.get('unit_id'), str) and room['unit_id']:
-                areas[room['unit_id']] = areas.get(room['unit_id'], 0.0) + room['rect'][2] * room['rect'][3]
+                areas[room['unit_id']] = areas.get(room['unit_id'], 0.0) + _covered(room, rooms)
         off = {u: a for u, a in areas.items() if abs(a - target) > target * tol + EPS}
         if off:
             first = next(r for r in _rooms(building, template) if r.get('unit_id') == next(iter(off)))
@@ -1430,7 +1453,7 @@ def check(building, rules):
     # ground floor is measured against the ratio; another storey is held to the same
     # ratio as before, and its finding names it and says that this is an assumption.
     cap = rules['max_coverage'] * land + 1e-6
-    sized = [(sum(r['rect'][2] * r['rect'][3] for r in _rooms(building, l['template'])), l) for l in levels]
+    sized = [(sum(_covered(r, rooms) for rooms in [_rooms(building, l['template'])] for r in rooms), l) for l in levels]
     ground = next((s for s in sized if s[1].get('index') == 0), sized[0] if sized else None)
     over = [s for s in sized if s[0] > cap]
     if over:
@@ -1749,10 +1772,10 @@ def default_check(building, brief, requirements, transcription=False, ran=None):
         for template, indices in _groups(building):
             for side in stated:
                 inside = [r for r in _rooms(building, template)
-                          if _face_distance(building, rules, r, side) < rules['setbacks_m'][side] - EPS]
+                          if _face_distance(building, rules, r, side, True) < rules['setbacks_m'][side] - EPS]
                 if inside:
                     crossing.setdefault(template, set()).update(id(r) for r in inside)
-                    gap = min(_face_distance(building, rules, r, side) for r in inside)
+                    gap = min(_face_distance(building, rules, r, side, True) for r in inside)
                     where = 'في وصفك' if side in in_brief else 'في بيانات الأرض لهذه النسخة'
                     hard.append({'code': 'PLOT_SETBACK_VIOLATED', 'room_ref': [template, inside[0].get('id')],
                                  'severity': 'error', 'message': _label(template, inside[0]) + 'الارتداد من جهة '

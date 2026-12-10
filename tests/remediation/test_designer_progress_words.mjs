@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {spawnSync} from 'node:child_process';
+// The trial's words moved beside the type chips that say them (public/app/ui/building-type.mjs).
+import {designsText, trialNote} from '../../public/app/ui/building-type.mjs';
 
 // Live 2026-11-29 (QA): a hospital design ran 35-40 minutes while its card still
 // said «والمعتاد ١٥ إلى ٣٠ دقيقة», and «مضت 2 دقيقة» broke Arabic number
@@ -13,8 +15,8 @@ const end = source.indexOf('function progressTick(');
 assert.ok(start > 0 && end > start, 'the progress words are found before progressTick');
 const context = vm.createContext({});
 vm.runInContext(source.slice(start, end).replace(/export (function|const) /g, '$1 ')
-  + ';globalThis.minutesText=minutesText;globalThis.designerNote=designerNote;globalThis.USUAL=DESIGN_USUAL_MINUTES;globalThis.designsText=designsText;', context);
-const {minutesText, designerNote, USUAL, designsText} = context;
+  + ';globalThis.minutesText=minutesText;globalThis.designerNote=designerNote;globalThis.USUAL=DESIGN_USUAL_MINUTES;', context);
+const {minutesText, designerNote, USUAL} = context;
 
 // 1 دقيقة واحدة · 2 دقيقتان · 3-10 دقائق · 11 فأكثر دقيقة.
 const words = {0: 'أقل من دقيقة', 1: 'دقيقة واحدة', 2: 'دقيقتان', 3: '3 دقائق', 7: '7 دقائق', 10: '10 دقائق',
@@ -40,8 +42,10 @@ assert.equal(designerNote(2), ' مضت دقيقتان من عمل المصمم،
 assert.equal(designerNote(15, 15 * 60), ' مضت 15 دقيقة من عمل المصمم، والمعتاد ' + usual + '.');
 assert.equal(designerNote(37, 37 * 60), ' مضت 37 دقيقة من عمل المصمم، والمعتاد ' + usual + '.', 'at 37 it is still the usual');
 // Every other line of the page that says the usual time says the same range.
-const promised = source.match(/عادةً من \d+ إلى \d+ دقيقة/g) || [];
-assert.ok(promised.length >= 5, 'the waiting card, the review note, both confirmations and the designer card');
+// The trial note above the brief (it was on the designer card) says it too, for every account.
+const promised = [...(source.match(/عادةً من \d+ إلى \d+ دقيقة/g) || []),
+  ...[{}, {designer_daily_limit: 2}, {designer_unlimited: true}].flatMap(state => trialNote(state).match(/عادةً من \d+ إلى \d+ دقيقة/g) || [])];
+assert.ok(promised.length >= 5, 'the waiting card, the review note, both confirmations and the trial note');
 assert.deepEqual([...new Set(promised)], ['عادةً من ' + usual], 'one range, the measured one');
 assert.ok(!source.includes('15 إلى 30'), 'no line keeps the old promise');
 // Owner journey 2026-11-30: «مضت 13 دقيقة… ١٥ إلى ٣٠» mixed two digit styles in one line.

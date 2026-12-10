@@ -20,6 +20,11 @@ import './core/chat-target.mjs';
    loads it with import() when 3D is opened, so a failed load of three cannot stop
    sign-in, 2D review, approval or file export (tools/frontend_viewer.txt). */
 import './generated/requirement-metrics.mjs';
+/* What ACS does not draw yet, as the server reads it (B6, acs_brief_check.UNSUPPORTED_WORDS). */
+import './generated/unsupported-words.mjs';
+/* The building type, read as the server reads it from the one registry (acs_programs.json). */
+import './generated/building-words.mjs';
+import './core/building-type.mjs';
 import './core/brief-program.mjs';
 import './core/residential-program.mjs';
 import './core/plot-rules.mjs';
@@ -29,6 +34,7 @@ import './ui/residential-options.mjs';
 import './ui/review-words.mjs';
 import './ui/plot-rules.mjs';
 import './ui/brief-review.mjs';
+import './ui/building-type.mjs';
 import './core/brief-reader.mjs';
 import './ui/brief-reader.mjs';
 import './ui/file-names.mjs';
@@ -38,6 +44,7 @@ import './ui/voice-input.mjs';
 import './ui/design-status.mjs';
 import './ui/type-scope.mjs';
 import './ui/reference-consent.mjs';
+import './ui/not-done.mjs';
 import './ui/connected-workspace.mjs';
 /* Expose server-held stable nested locks (racks/docks/lanes/cores/etc.) through
    the same single entry; lock authority remains in the canonical command path. */

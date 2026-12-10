@@ -333,10 +333,12 @@ class RoomWidths(unittest.TestCase):
         for phrase in ('bedroom 2.7', 'maid/driver\n2.1', 'living/majlis/dining 3.0', 'kitchen 2.1', 'bathroom 1.5',
                        'corridor 1.2', 'entrance 1.5'):
             self.assertIn(phrase, text)
+        # B13: the floors are the minimum clear widths of acs_room_minimums.json (a WC's
+        # its own row, «(WC 1.2)» in the text).
         pairs = {'bedroom': 2.7, 'maid_room': 2.1, 'driver_room': 2.1, 'living': 3.0, 'majlis': 3.0, 'dining': 3.0,
-                 'kitchen': 2.1, 'bathroom': 1.2, 'corridor': 1.2, 'entrance': 1.5}
+                 'kitchen': 2.1, 'bathroom': 1.5, 'wc': 1.2, 'corridor': 1.2, 'entrance': 1.5}
         for role, target in pairs.items():
-            self.assertGreaterEqual(target, A.MIN_SHORT_SIDE_M[role], role)
+            self.assertGreaterEqual(target, A.min_width({'role': role}), role)
 
 
 class InstructionBudget(unittest.TestCase):

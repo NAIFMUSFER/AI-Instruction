@@ -93,7 +93,9 @@ function jsAll() {
       taken: Object.fromEntries(RS.EDGES.map(e => [e, RS.featureSpans(r, e)])),
       shape: RS.shapeOf(r, T), words: RS.shapeWords(r, T), words0: RS.shapeWords(r),
       openings: RS.featureOpenings(r), door: RS.hasFeatureDoor(r),
-      area_words: RS.areaParts(r, T, 20.0) ? RS.areaWords(RS.areaParts(r, T, 20.0)) : null})),
+      area_words: RS.areaParts(r, T, 20.0) ? RS.areaWords(RS.areaParts(r, T, 20.0)) : null,
+      loop: RS.outlineLoop(r), path: RS.svgPath(RS.outlineLoop(r)), page_path: RS.svgPath(RS.outlineLoop(r), 37.5, -12.25, 3.5),
+      walls: RS.featureWallPaths(r, T), wall_paths: RS.featureWallPaths(r, T).map(p => RS.svgPath(p, 20, 1, 2, false))})),
     pairs: rooms.slice(0, -1).map((r, i) => [RS.overlapArea(r, rooms[i + 1]), RS.bayOverlap(r, rooms[i + 1]),
       RS.bayOverlap(r, rooms[i + 1], 1e-7)]),
     clear: clears.map(([k, w, d, t, a]) => RS.bayForClear(k, w, d, t, a)),
@@ -121,7 +123,11 @@ out = {
              "taken": {e: RS.feature_spans(r, e) for e in RS.EDGES},
              "shape": RS.shape_of(r, T), "words": RS.shape_words(r, T), "words0": RS.shape_words(r),
              "openings": RS.feature_openings(r), "door": RS.has_feature_door(r),
-             "area_words": RS.area_words(parts(r, T, 20.0)) if parts(r, T, 20.0) else None} for r in rooms],
+             "area_words": RS.area_words(parts(r, T, 20.0)) if parts(r, T, 20.0) else None,
+             "loop": RS.outline_loop(r), "path": RS.svg_path(RS.outline_loop(r)),
+             "page_path": RS.svg_path(RS.outline_loop(r), 37.5, -12.25, 3.5),
+             "walls": RS.feature_wall_paths(r, T),
+             "wall_paths": [RS.svg_path(p, 20, 1, 2, False) for p in RS.feature_wall_paths(r, T)]} for r in rooms],
   "pairs": [[RS.overlap_area(r, rooms[i + 1]), RS.bay_overlap(r, rooms[i + 1]), RS.bay_overlap(r, rooms[i + 1], 1e-7)]
             for i, r in enumerate(rooms[:-1])],
   "clear": [RS.bay_for_clear(k, w, d, t, a) for k, w, d, t, a in data["clears"]],
@@ -176,6 +182,12 @@ for (const code of ['BAY_OUTSIDE_EDGE', 'BAYS_OVERLAP', 'BAY_TOO_DEEP', 'BAY_FRO
   assert.ok(found.has(code), 'the random rooms reach ' + code);
 assert.ok(py.pairs.some(p => p[0] > 0) && py.pairs.some(p => p[1] > 0), 'some neighbours overlap, some through a bay');
 assert.ok(py.rooms.some(r => r.openings.length), 'feature openings are placed');
+// The page draws a room's outline and its features' walls as SVG paths (PR2): arcs as arcs.
+assert.ok(py.rooms.some(r => r.path.includes('A')) && py.rooms.some(r => r.wall_paths.some(p => p.includes('A'))),
+  'paths hold arcs');
+assert.ok(py.rooms.filter(r => r.has).every(r => r.walls.length > 0 || !r.shape || !(r.shape.bays.length + r.shape.chamfers.length)),
+  'every drawn feature has its wall');
+assert.equal(RS.svgPath([[0, 0, 0], [2, 0, 1], [2, 1, 0]]), 'M0 0L2 0A0.5 0.5 0 0 1 2 1Z');
 assert.deepEqual(py.fmt.slice(0, 4), ['0.12', '0.38', '0.62', '0.88'], 'Python writes a tie to the even digit');
 // The architecture layer (acs_arch and its twin in core/disciplines.js) keeps a room with
 // features as its rectangle and says so, alike on both sides.

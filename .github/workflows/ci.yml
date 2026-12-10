@@ -112,6 +112,7 @@ jobs:
                    tests/remediation/test_room_shape.py \
                    tests/remediation/test_room_shape_validate.py \
                    tests/remediation/test_room_shape_consumers.py \
+                   tests/remediation/test_room_shape_drawings.py \
                    tests/remediation/test_agent_designer.py \
                    tests/remediation/test_designer_workspace.py \
                    tests/remediation/test_ready_examples.py \
@@ -125,6 +126,7 @@ jobs:
                    tests/remediation/test_requirement_mismatch_words.py \
                    tests/remediation/test_review_plain_words.py \
                    tests/remediation/test_review_gates.py \
+                   tests/remediation/test_room_minimums.py \
                    tests/remediation/test_launch_review_blockers.py \
                    tests/remediation/test_stated_sizes_every_type.py \
                    tests/remediation/test_stair_behind_lift.py \
@@ -134,6 +136,7 @@ jobs:
                    tests/remediation/test_entrance_faces_street.py \
                    tests/remediation/test_entrance_side.py \
                    tests/remediation/test_brief_shape_words.py \
+                   tests/remediation/test_brief_not_done.py \
                    tests/remediation/test_landing_off_core.py \
                    tests/remediation/test_openings_half_on_cap.py \
                    tests/remediation/test_openings_free_repairs.py \
@@ -163,7 +166,8 @@ jobs:
                    tests/remediation/test_autofix_propose_boundary.py \
                    tests/remediation/test_doc_claims.py \
                    tests/remediation/test_ci_apt_mirror.py \
-                   tests/remediation/test_study_corpus.py
+                   tests/remediation/test_study_corpus.py \
+                   tests/remediation/test_reading_slips.py
           # TC-03 (2026-12-10): twelve suites no workflow ran. Each passes run plainly from
           # the repository root; test_audit_every_test_runs keeps the list whole.
           bash tools/ci_run.sh --log logs/python-contracts.log \
@@ -1164,6 +1168,8 @@ jobs:
           python tools/build_pbr_browser.py
           python tools/build_surface_textures.py --check
           python tools/build_furniture_models.py --check
+          python tools/build_unsupported_words.py --check
+          python tools/build_building_words.py --check
           python tools/build_docs_browser.py
           git diff --exit-code -- public/app/generated/requirement-metrics.mjs public/app/generated/bim.js public/app/generated/runtime.js public/app/generated/pbr.js public/app/generated/pbr-bridge.js public/app/generated/docs.js public/app/styles/app.css public/index.html
       - name: Revision races and Arabic frontend contracts
@@ -1232,8 +1238,10 @@ jobs:
             tests/remediation/test_site_features.mjs \
             tests/remediation/test_launch_plan_view.mjs \
             tests/remediation/test_guest_invite.mjs \
+            tests/remediation/test_building_words.mjs \
             tests/remediation/test_free_draft_honesty.mjs \
             tests/remediation/test_brief_shape_words.mjs \
+            tests/remediation/test_brief_not_done.mjs \
             tests/remediation/test_journey_client.mjs \
             tests/remediation/test_review_only_build.cjs \
             tests/remediation/test_auth_fixture_waits.cjs \

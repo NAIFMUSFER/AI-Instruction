@@ -77,10 +77,15 @@ CHECK_FILES = (
     # Rooms' bays and chamfers: acs_validate, acs_plan_integrity and acs_report_facts check
     # and measure them through it.
     "acs_room_shape.py",
+    # acs_residential_access reads the house words and the building types from the
+    # program registry (plan A1), so the registry is mounted with it.
+    "acs_programs.py",
 )
 # Data a check module reads beside it, mounted with the modules: acs_brief_check reads
-# the everyday room words, counts and capacity words from acs_room_words.json (G-33).
-CHECK_DATA = ("acs_room_words.json",)
+# the everyday room words, counts and capacity words from acs_room_words.json (G-33);
+# acs_residential_access reads the minimum room sizes from acs_room_minimums.json (B13);
+# acs_programs reads acs_programs.json.
+CHECK_DATA = ("acs_room_words.json", "acs_room_minimums.json", "acs_programs.json")
 # What the sandbox installs before the agent starts (environment packages), so
 # drawings do not depend on what the agent remembers to install. Pinned like
 # requirements.in, at the server's own versions where it pins the package
@@ -320,6 +325,7 @@ Add this folder to sys.path, then import the module that fits the building:
 | Arabic text in drawings | acs_drawing_text | module docstring | install() before any figure; `python3 acs_drawing_text.py <outputs>` -> check_outputs |
 | report.md facts | acs_report_facts | module docstring | `python3 acs_report_facts.py --markdown <building.json>`; `python3 acs_report_facts.py <outputs>` -> check |
 | (shared) | acs_room_shape | module docstring (bays and chamfers: their fields and clear sizes) | check_room(room, wall_t), bounds(room), area_parts(room, t): acs_validate's helper |
+| (shared) | acs_programs | module docstring (building types and their words, read from acs_programs.json beside it) | program(type_id): acs_residential_access's helper |
 
 Read a module's docstrings before using it: signatures and options vary. A
 blocking finding is a defect to fix in building.json, not to explain away.

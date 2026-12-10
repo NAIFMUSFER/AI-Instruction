@@ -3,6 +3,7 @@
 // The owner's file is saved under an ASCII name (live 2026-11-30, ui/file-names.mjs).
 import {savedFileName} from './file-names.mjs';
 import {journey} from '../core/journey.mjs';
+import {namesBasement} from '../core/brief-program.mjs';
 export const TRANSCRIPTION={
   concept:'راجعت هذه النسخة وأعتمدها تخطيطيًا فقط. هذا لا يُعد اعتمادًا إنشائيًا أو تصريحًا للتنفيذ.',
   confirm:'أعتمد هذه النسخة كمخطط مقروء من ملفي (نقل مبدئي): الأبواب والنوافذ المرئية فقط مرسومة، ولم يُتحقق من الإنارة أو مسارات الوصول. هذا لا يُعد اعتمادًا إنشائيًا أو تصريحًا للتنفيذ.',
@@ -109,6 +110,7 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
   <div id="cwDxfUnitPick" hidden><label for="cwDxfUnit">وحدة الرسم في ملف DXF</label><select id="cwDxfUnit" data-mutate><option value="mm">مليمتر</option><option value="cm">سنتيمتر</option><option value="m">متر</option><option value="in">بوصة</option><option value="ft">قدم</option></select></div><div id="cwNotPlan" class="cw-warning" role="alert" hidden><p>لا يبدو هذا الملف مخططًا: ألوانه كثيرة وخطوطه قليلة الاستقامة. قراءة المخطط تستخدم طلبات للذكاء الاصطناعي، فتأكد أنه مخطط قبل المتابعة.</p><label class="cw-check"><input id="cwNotPlanConfirm" type="checkbox" data-mutate>تأكدت أن الملف مخطط وأريد حفظه وقراءته</label></div><p id="cwSourceStatus" role="status" aria-live="polite"></p>
   <button id="cwSaveSource" type="button" class="cw-primary" data-mutate disabled>حفظ المخطط في المشروع</button>
   <label for="cwSavedSource">مخطط محفوظ في هذا المشروع</label><select id="cwSavedSource" data-mutate><option value="">اختر مخططًا</option></select><button id="cwDownloadSource" type="button" disabled>تنزيل الملف الأصلي</button><button id="cwDeleteSource" type="button" data-mutate disabled>حذف الملف من المشروع</button>
+  <div id="cwUploadLimits" class="cw-warning" role="status" hidden></div>
   <div id="cwFloorMap" class="cw-floor-map" hidden><h3>أي مخطط لكل دور؟</h3><p class="cw-muted">أكدت أكثر من دور: اختر لكل دور صفحة أو صورة أو جزءًا محفوظًا من رسم DXF، بدءًا من الدور الأرضي. يُقرأ كل دور مرة واحدة ضمن الطلب نفسه.</p><div id="cwFloorRows"></div><button id="cwSaveAllPages" type="button" data-mutate hidden>حفظ صفحات الملف وربطها بالأدوار بالترتيب</button></div>
   <fieldset id="cwSourceAxes" class="cw-source-axes"><legend>المقياس والاتجاه في الرسم</legend>
   <label for="cwSourceScale">كيف نضبط المقياس؟</label><select id="cwSourceScale" data-mutate><option value="">اختر طريقة</option><option value="file" hidden>من ملف DXF نفسه (وحدته ومقاسه)</option><option value="extent">حدود الرسم هي حدود الأرض (العرض × العمق أعلاه)</option><option value="known">أعرف طول عنصر واحد في الرسم</option><option value="written">الأبعاد مكتوبة على الرسم</option></select>
@@ -280,6 +282,7 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
   function sync(){plotWords();const blocked=uploading||opening||root.getAttribute('aria-busy')==='true'||!$('cwRecoverJob').hidden;$('cwSaveSource').disabled=blocked||!ready||(!$('cwNotPlan').hidden&&!$('cwNotPlanConfirm').checked);for(const id of ['cwStartMode','cwPlanFile','cwPdfPage','cwSavedSource','cwSourceMode','cwSourceScale','cwSourceNorth','cwScaleLabel','cwScaleMeters','cwDxfUnit','cwPlanReread'])$(id).disabled=blocked;$('cwDeleteSource').disabled=blocked||!selected;}
   $('cwStartMode').addEventListener('change',()=>{$('cwUploadPanel').hidden=$('cwStartMode').value!=='upload';renderFloors();persist();});
   $('cwLevels')?.addEventListener('input',renderFloors);
+  $('cwBrief')?.addEventListener('input',()=>limits());
   $('cwSourceMode').addEventListener('change',persist);
   $('cwNotPlanConfirm').addEventListener('change',sync);
   $('cwSourceScale').addEventListener('change',()=>{$('cwScaleKnown').hidden=$('cwSourceScale').value!=='known';persist();});
@@ -298,7 +301,19 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
   // Floors (U4): one saved source per floor, ground first; one read per floor.
   const FLOORS=['الدور الأرضي','الدور الأول','الدور الثاني','الدور الثالث','الدور الرابع','الدور الخامس'];
   function levels(){const n=parseInt(String($('cwLevels')?.value||'').replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)),10);return Number.isFinite(n)?Math.max(1,Math.min(FLOORS.length,n)):1;}
+  // B6: what a read of his file cannot take is said before anything is read: more storeys
+  // than it reads (acs_plan_sources.MAX_FLOORS refused them only at the start), and a
+  // basement his brief names (floors are read from the ground floor up).
+  function limits(){
+    const asked=parseInt(String($('cwLevels')?.value||'').replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)),10),box=$('cwUploadLimits');
+    const lines=[];
+    if(Number.isFinite(asked)&&asked>FLOORS.length)lines.push('نقرأ من مخططك حتى '+FLOORS.length+' أدوار (من الأرضي إلى الخامس)، وعدد الأدوار عندك '+asked+'؛ لن تبدأ القراءة بهذا العدد. اجعل عدد الأدوار '+FLOORS.length+' أو أقل، أو اختر «أصف مشروعي».');
+    if(namesBasement($('cwBrief')?.value))lines.push('ذكرتَ قبوًا في وصفك؛ قراءة المخطط تبدأ من الدور الأرضي فما فوق، ومخطط القبو لا يُقرأ بعد، فلن يظهر القبو في المسودة.');
+    box.replaceChildren();for(const line of lines)node('p',line,box);
+    box.hidden=$('cwStartMode').value!=='upload'||!lines.length;
+  }
   function renderFloors(){
+    limits();
     const n=levels(),map=$('cwFloorMap');map.hidden=$('cwStartMode').value!=='upload'||n<2;
     floorMap=floorMap.slice(0,n).map(id=>rows.some(r=>r.id===id)?id:null);
     $('cwFloorRows').replaceChildren();

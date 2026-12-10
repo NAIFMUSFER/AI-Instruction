@@ -20,9 +20,10 @@ The Tadawee project is separate and must not be used for ACS authentication.
 
 | Setting | Value |
 | --- | --- |
-| Authorized JavaScript origin | `https://sprightly-selkie-d906c3.netlify.app` |
+| Authorized JavaScript origins | `https://naifmusfer.com` (the primary address), `https://www.naifmusfer.com`, `https://sprightly-selkie-d906c3.netlify.app` |
 | Authorized redirect URI in Google | `https://hbahakzhrnpmgwkoyyhm.supabase.co/auth/v1/callback` |
-| Supabase Site URL / allowed app redirect | `https://sprightly-selkie-d906c3.netlify.app/` |
+| Supabase Site URL | `https://naifmusfer.com/` |
+| Supabase allowed app redirects | `https://naifmusfer.com/`, `https://www.naifmusfer.com/`, `https://sprightly-selkie-d906c3.netlify.app/` |
 
 4. Enable Google under **Authentication → Sign In / Providers** in the
    [ACS Supabase dashboard](https://supabase.com/dashboard/project/hbahakzhrnpmgwkoyyhm/auth/providers).
@@ -33,7 +34,10 @@ The Tadawee project is separate and must not be used for ACS authentication.
 
 The gateway uses its existing `ACS_AUTH_SUPABASE_URL` and
 `ACS_AUTH_SUPABASE_PUBLISHABLE_KEY`. `ACS_AUTH_SITE_URL` selects a server-owned
-HTTPS app callback (default: the production root above). The frontend requires
+HTTPS app callback (default: the Site URL above, `https://naifmusfer.com/`). A
+sign-in begun on another of the site's official addresses (`ACS_ALLOWED_ORIGINS`)
+returns to that address on the same path, so each official address is an allowed
+app redirect in Supabase. The frontend requires
 that callback to have the same origin as the initiating tab, so a production
 callback cannot strand a preview tab's proof. To test a separate preview,
 configure an isolated backend's callback and CORS origin and allow that exact

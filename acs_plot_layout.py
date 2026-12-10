@@ -12,8 +12,8 @@ import math
 import re
 
 from acs_plan_review import _geometry, _program
-from acs_residential_access import EPS, OPPOSITE, detail_issues, edge
-from acs_residential_manifest import manifest
+from acs_residential_access import EPS, OPPOSITE, detail_issues, edge, row_ends
+from acs_residential_manifest import WALL_T, manifest
 
 NAMES = {'bedroom': 'غرفة نوم', 'living': 'صالة', 'majlis': 'مجلس', 'kitchen': 'مطبخ', 'bathroom': 'دورة مياه',
          'corridor': 'ممر', 'entrance': 'مدخل', 'stairs': 'درج', 'elevator': 'مصعد', 'lobby': 'بسطة الدرج',
@@ -104,11 +104,17 @@ def _floor(template, zones, rules, kind, front=None, building=None):
                 return None
             inner = [entrance] + [z for z in own if z['role'] in {'kitchen', 'bathroom'}]
             for column, x, w in ((outer, 0, outer_width), (inner, outer_width + PRIVATE_W, inner_width)):
-                total = sum(WEIGHTS[z['role']] for z in column)
+                # B13: a row below its minimum clear width and area (acs_room_minimums.json),
+                # read as the review reads it by the name it is given, takes the depth it
+                # needs from the others where the column holds every row's (row_ends).
+                named = [{'role': z['role'], 'name': NAMES[z['role']]} for z in column]
+                floors = [2.7 if z['role'] in {'bedroom', 'living', 'majlis'} else 1.5 for z in column]
+                ends = row_ends(named, [WEIGHTS[z['role']] for z in column], w, core_depth, depth, floors,
+                                WALL_T, digits=2)
                 cursor = core_depth
                 for i, zone in enumerate(column):
-                    end = depth if i == len(column) - 1 else round(cursor + unit_depth * WEIGHTS[zone['role']] / total, 2)
-                    if min(w, end - cursor) < (2.7 if zone['role'] in {'bedroom', 'living', 'majlis'} else 1.5):
+                    end = ends[i]
+                    if min(w, end - cursor) < floors[i]:
                         return None
                     room = unit_add(zone, [x, cursor, w, end - cursor])
                     connections.append((corridor, room))
@@ -177,7 +183,7 @@ def propose(brief, requirements, rules):
         return None
     allowed = {'site_width_m', 'site_depth_m', 'building_width_m', 'building_depth_m', 'level_count', 'unit_count',
                'unit_count_per_level', 'room_count', 'room_count_per_unit', 'stated_entrance_side',
-               'stated_shape'}
+               'stated_shape', 'stated_unsupported'}
     if any(r.get('metric') not in allowed for r in requirements):
         return None
     cp = manifest(brief, requirements, rules)
