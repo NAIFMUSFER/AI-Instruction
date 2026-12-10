@@ -1091,12 +1091,42 @@ class DesignerStart(BaseModel):
     draw_kit: bool = False
 
 
+# Audit SEC-AUTHZ-08: the guard answered 404 and kept no trace, and reads of
+# customers' sessions (tag=designer) were not recorded. Every call is now logged
+# (designer_admin_call: route, tag, outcome, and the caller's address as a keyed
+# hash, never the token or the address), and an address that presented a wrong
+# token DESIGNER_GUARD_FAILURES times within DESIGNER_GUARD_WINDOW_S is answered
+# 404 without the token being compared until the window passes. The key of the
+# hash is made per process: the hash ties one process's lines together and
+# cannot be turned back into the address.
+DESIGNER_GUARD_FAILURES = 10
+DESIGNER_GUARD_WINDOW_S = 900
+_DESIGNER_FAILED = RL.MemoryBackend(max_keys=5000)
+_DESIGNER_CALLER_KEY = os.urandom(32)
+
+
+def _designer_caller(request: Request) -> str:
+    import hashlib
+    import hmac
+    return hmac.new(_DESIGNER_CALLER_KEY, _client_ip(request).encode("utf-8"), hashlib.sha256).hexdigest()[:16]
+
+
 def _designer_guard(request: Request):
     import hmac
+    caller, now = _designer_caller(request), time.time()
+    seen = {"route": getattr(request.scope.get("route"), "path", None) or request.url.path[:120],
+            "tag": (request.query_params.get("tag") or "designer-pilot")[:40], "caller": caller,
+            "request_id": request_id_of(request)}
+    if not _DESIGNER_FAILED.hit(caller, DESIGNER_GUARD_FAILURES, DESIGNER_GUARD_WINDOW_S, now, consume=False)[0]:
+        LOG.warn("designer_admin_call", outcome="throttled", **seen)
+        raise HTTPException(status_code=404)
     token = os.environ.get("ACS_DESIGNER_ADMIN_TOKEN", "")
     given = request.headers.get(DESIGNER_TOKEN_HEADER) or ""
     if len(token) < 32 or not hmac.compare_digest(token.encode("utf-8"), given.encode("utf-8")):
+        _DESIGNER_FAILED.hit(caller, DESIGNER_GUARD_FAILURES, DESIGNER_GUARD_WINDOW_S, now)
+        LOG.warn("designer_admin_call", outcome="refused", **seen)
         raise HTTPException(status_code=404)
+    LOG.info("designer_admin_call", outcome="allowed", **seen)
 
 
 def _designer(request: Request, work):
@@ -1124,14 +1154,12 @@ def designer_start(request: Request, body: DesignerStart):
 
 @app.get("/admin/designer/sessions/{session_id}", include_in_schema=False)
 def designer_status(request: Request, session_id: str, tag: str = "designer-pilot"):
-    _designer_guard(request)
     return _designer(request, lambda D: D.status(session_id, tag=_designer_tag(tag)))
 
 
 @app.get("/admin/designer/sessions/{session_id}/timeline", include_in_schema=False)
 def designer_timeline(request: Request, session_id: str, tag: str = "designer-pilot", steps: bool = True):
     """Where a run's time went, from the session's own events (no model is called)."""
-    _designer_guard(request)
     return _designer(request, lambda D: D.timeline(session_id, tag=_designer_tag(tag), steps=steps))
 
 
@@ -1142,7 +1170,6 @@ def designer_resume(request: Request, session_id: str):
 
 @app.get("/admin/designer/sessions/{session_id}/files", include_in_schema=False)
 def designer_files(request: Request, session_id: str, tag: str = "designer-pilot"):
-    _designer_guard(request)
     return _designer(request, lambda D: {"files": D.outputs(session_id, tag=_designer_tag(tag))})
 
 
