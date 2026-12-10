@@ -49,7 +49,7 @@
       },
       {
         "bytes": 60013,
-        "gzip_bytes": 13440,
+        "gzip_bytes": 13433,
         "loaded": "initial-css",
         "path": "public/app/styles/connected-workspace.css"
       }
@@ -59,10 +59,10 @@
     "note": "Additional to the historical javascript/css sections; dependencies already counted in vendor are not counted again."
   },
   "css": {
-    "gzip_bytes": 21979,
+    "gzip_bytes": 21909,
     "note": "this file is the former inline <style> block plus the generated .acs-u-NN utility classes that replaced every style=\"…\" attribute in the markup.",
     "path": "public/app/styles/app.css",
-    "raw_bytes": 88637
+    "raw_bytes": 88579
   },
   "determinism_note": "No timestamp and no absolute path is written. gzip uses mtime=0. Two consecutive runs produce byte-identical output; tests/remediation/test_bundle_report.py asserts exactly that.",
   "deterministic": true,

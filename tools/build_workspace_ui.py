@@ -54,7 +54,7 @@ CSS = r""":root{
   background:var(--ws-panel);border-bottom:1px solid var(--ws-line);min-width:0;overflow-x:auto}
 .ws-brand{font-weight:800;letter-spacing:.3px;white-space:nowrap}
 .ws-proj{font-weight:600;max-width:26vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ws-rev{font:11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ws-dim);
+.ws-rev{font:12px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ws-dim);
   background:var(--ws-panel2);border:1px solid var(--ws-line);border-radius:6px;padding:4px 7px;white-space:nowrap}
 .ws-sp{flex:1 1 auto;min-width:4px}
 .ws-btn{min-height:34px;min-width:34px;padding:6px 10px;border-radius:8px;border:1px solid var(--ws-line);
@@ -68,13 +68,13 @@ CSS = r""":root{
 .ws-pane{background:var(--ws-panel);border-inline-end:1px solid var(--ws-line);
   display:flex;flex-direction:column;min-height:0;min-width:0;overflow:hidden}
 .ws-pane.right{border-inline-end:0;border-inline-start:1px solid var(--ws-line)}
-.ws-pane h3{margin:0;padding:9px 12px;font-size:11px;letter-spacing:.10em;text-transform:uppercase;
+.ws-pane h3{margin:0;padding:9px 12px;font-size:12px;letter-spacing:.10em;text-transform:uppercase;
   color:var(--ws-dim);border-bottom:1px solid var(--ws-line);display:flex;align-items:center;gap:8px}
 .ws-scroll{overflow:auto;flex:1;min-height:0;-webkit-overflow-scrolling:touch}
 .ws-view{position:relative;background:#0a0d12;min-width:0;min-height:0;overflow:hidden}
 .ws-view-host{position:absolute;inset:0}
 .ws-filters{display:flex;flex-wrap:wrap;gap:4px;padding:6px 8px;border-bottom:1px solid var(--ws-line)}
-.ws-chip{font-size:11px;padding:4px 8px;border-radius:999px;border:1px solid var(--ws-line);
+.ws-chip{font-size:12px;padding:4px 8px;border-radius:999px;border:1px solid var(--ws-line);
   background:var(--ws-panel2);cursor:pointer;min-height:26px}
 .ws-chip.on{background:var(--ws-accent);border-color:var(--ws-accent);color:#04121f;font-weight:700}
 .ws-row{display:flex;align-items:center;gap:6px;padding:5px 8px;cursor:pointer;
@@ -83,16 +83,16 @@ CSS = r""":root{
 .ws-row.sel{background:#12314f;border-inline-start-color:var(--ws-accent)}
 .ws-row .tw{width:14px;text-align:center;color:var(--ws-dim);flex:0 0 14px}
 .ws-row .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
-.ws-row .kd{font-size:10px;color:var(--ws-dim);flex:0 0 auto}
+.ws-row .kd{font-size:12px;color:var(--ws-dim);flex:0 0 auto}
 .ws-sec{padding:8px 12px;border-bottom:1px solid var(--ws-line)}
-.ws-sec h4{margin:0 0 6px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--ws-dim)}
+.ws-sec h4{margin:0 0 6px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--ws-dim)}
 .ws-f{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:6px;align-items:center;padding:3px 0}
 .ws-f .k{color:var(--ws-dim);font-size:12px;overflow:hidden;text-overflow:ellipsis}
 .ws-f .v{display:flex;align-items:center;gap:6px;min-width:0}
 .ws-f .v span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ws-f input{width:100%;min-height:30px;background:var(--ws-panel2);border:1px solid var(--ws-line);
   border-radius:6px;color:var(--ws-txt);padding:3px 7px;font:inherit}
-.ws-tag{font-size:9px;padding:2px 5px;border-radius:4px;border:1px solid var(--ws-line);
+.ws-tag{font-size:12px;padding:2px 5px;border-radius:4px;border:1px solid var(--ws-line);
   color:var(--ws-dim);flex:0 0 auto;white-space:nowrap}
 .ws-tag.derived{border-color:#3b3f7a;color:#a5b4fc}
 .ws-tag.unknown{border-color:#5b4a1f;color:#fcd34d}
@@ -101,7 +101,7 @@ CSS = r""":root{
 .ws-tag.editable{border-color:#1f4a5b;color:#7dd3fc}
 .ws-unknown{color:#fcd34d;font-style:italic}
 .ws-status{grid-row:3;display:flex;align-items:center;gap:10px;padding:0 10px;background:var(--ws-panel);
-  border-top:1px solid var(--ws-line);font-size:11px;color:var(--ws-dim);overflow-x:auto;white-space:nowrap}
+  border-top:1px solid var(--ws-line);font-size:12px;color:var(--ws-dim);overflow-x:auto;white-space:nowrap}
 .ws-status b{color:var(--ws-txt);font-weight:600}
 .ws-status i{font-style:normal}
 .ws-pill{padding:2px 7px;border-radius:999px;border:1px solid var(--ws-line);background:var(--ws-panel2)}
@@ -116,7 +116,7 @@ CSS = r""":root{
   max-width:min(620px,96vw);width:100%;max-height:88vh;overflow:auto;padding:16px}
 .ws-card h2{margin:0 0 4px;font-size:16px}
 .ws-card .sub{color:var(--ws-dim);font-size:12px;margin-bottom:12px}
-.ws-card label{display:block;font-size:11px;color:var(--ws-dim);margin:8px 0 3px}
+.ws-card label{display:block;font-size:12px;color:var(--ws-dim);margin:8px 0 3px}
 .ws-card input,.ws-card textarea,.ws-card select{width:100%;background:var(--ws-panel2);
   border:1px solid var(--ws-line);border-radius:8px;color:var(--ws-txt);padding:8px 10px;font:inherit;min-height:38px}
 .ws-card textarea{min-height:120px;resize:vertical}
@@ -139,7 +139,7 @@ CSS = r""":root{
 .ws-toast.ok{border-color:#1f5b34}.ws-toast.err{border-color:#5b2126}
 .ws-issue{padding:7px 10px;border-bottom:1px solid var(--ws-line);cursor:pointer;min-height:34px}
 .ws-issue:hover{background:var(--ws-panel2)}
-.ws-issue .c{font-size:10px;color:var(--ws-dim);letter-spacing:.05em}
+.ws-issue .c{font-size:12px;color:var(--ws-dim);letter-spacing:.05em}
 .ws-issue .d{font-size:12px}
 .ws-empty{padding:22px 14px;text-align:center;color:var(--ws-dim);font-size:12px}
 .ws-degraded{position:absolute;inset:0;display:none;align-items:center;justify-content:center;
@@ -150,14 +150,14 @@ CSS = r""":root{
 .ws-loading.on{display:flex}
 .ws-tabs{display:flex;gap:2px;padding:6px 8px 0;border-bottom:1px solid var(--ws-line);overflow-x:auto}
 .ws-tab{padding:6px 10px;border-radius:8px 8px 0 0;border:1px solid transparent;cursor:pointer;
-  font-size:11px;color:var(--ws-dim);background:transparent;min-height:32px;white-space:nowrap}
+  font-size:12px;color:var(--ws-dim);background:transparent;min-height:32px;white-space:nowrap}
 .ws-tab.on{background:var(--ws-panel2);border-color:var(--ws-line);border-bottom-color:var(--ws-panel2);color:var(--ws-txt)}
 .ws-ref{display:flex;gap:8px;align-items:center;padding:7px 10px;border-bottom:1px solid var(--ws-line)}
 .ws-ref img{width:46px;height:46px;object-fit:cover;border-radius:6px;background:var(--ws-panel2)}
-.ws-diff{font:11px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;padding:7px 10px}
+.ws-diff{font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;padding:7px 10px}
 .ws-diff .a{color:#fca5a5}.ws-diff .b{color:#86efac}
 .ws-preview-badge{position:absolute;inset-block-start:10px;inset-inline-start:10px;background:var(--ws-edit);
-  color:#1a1206;font-weight:800;font-size:11px;padding:4px 9px;border-radius:999px;z-index:6;display:none}
+  color:#1a1206;font-weight:800;font-size:12px;padding:4px 9px;border-radius:999px;z-index:6;display:none}
 .ws-preview-badge.on{display:block}
 @media (max-width:1023px){
   .ws-main{grid-template-columns:minmax(0,1fr)}
@@ -187,7 +187,7 @@ CSS = r""":root{
    ما كان ثابتاً صار صنفاً معلناً هنا، وما كان ديناميكياً (إزاحة الشجرة) صار
    خاصيّة CSS مخصّصة يعيّنها ACS_STYLE عبر CSSOM بعد الإدراج. */
 .ws-dim{color:var(--ws-dim)}
-.ws-note-dim{color:var(--ws-dim);font-size:11px}
+.ws-note-dim{color:var(--ws-dim);font-size:12px}
 .ws-btn-block{width:100%;margin:3px 0}
 .ws-btn-wide{width:100%;margin-top:8px}
 /* عمق الشجرة غير محدود مسبقاً، فلا يمثّله عدد منتهٍ من الأصناف. القيمة

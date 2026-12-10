@@ -68,13 +68,13 @@ CSS = r""".pq-panel{position:fixed;inset-block-end:0;inset-inline-end:0;width:mi
   border-radius:9px;padding:0 14px;min-height:var(--ws-hit);cursor:pointer;font-size:13px}
 .pq-btn.pri{background:var(--ws-accent);border-color:var(--ws-accent);color:#06101d}
 .pq-field{display:flex;gap:8px;align-items:center;padding:4px 0}
-.pq-field label{color:var(--ws-dim);font-size:11px;flex:0 0 108px}
+.pq-field label{color:var(--ws-dim);font-size:12px;flex:0 0 108px}
 .pq-field select,.pq-field input[type=range]{flex:1;min-height:var(--ws-hit);
   background:var(--ws-panel2);color:var(--ws-txt);border:1px solid var(--ws-line);
   border-radius:7px;padding:0 8px;font-size:12px}
 .pq-field input[type=checkbox]{width:20px;height:20px}
-.pq-note{color:var(--ws-dim);font-size:11px;margin-top:6px}
-.pq-status{font-size:11px;padding:4px 8px;border:1px solid var(--ws-line);
+.pq-note{color:var(--ws-dim);font-size:12px;margin-top:6px}
+.pq-status{font-size:12px;padding:4px 8px;border:1px solid var(--ws-line);
   border-radius:7px;margin-top:8px;overflow-wrap:anywhere}
 @media (max-width:520px){.pq-panel{width:100vw}.pq-field label{flex:0 0 84px}}
 """

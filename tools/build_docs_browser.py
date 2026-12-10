@@ -52,11 +52,11 @@ CSS = r""".dc-panel{position:fixed;inset-block:0;inset-inline-end:0;width:min(96
 .dc-btn.pri{background:var(--ws-accent);border-color:var(--ws-accent);color:#06101d}
 .dc-btn[disabled]{opacity:.45;cursor:not-allowed}
 .dc-sec{margin:0 0 14px}
-.dc-sec h4{margin:0 0 6px;font-size:11px;letter-spacing:.5px;text-transform:uppercase;
+.dc-sec h4{margin:0 0 6px;font-size:12px;letter-spacing:.5px;text-transform:uppercase;
   color:var(--ws-dim)}
 .dc-tree{list-style:none;margin:0;padding:0}
 .dc-tree li{padding:2px 0}
-.dc-tree .grp{color:var(--ws-dim);font-size:11px;letter-spacing:.4px;
+.dc-tree .grp{color:var(--ws-dim);font-size:12px;letter-spacing:.4px;
   text-transform:uppercase}
 .dc-tree ul{list-style:none;margin:0;padding-inline-start:12px}
 .dc-node{display:flex;justify-content:space-between;gap:8px;cursor:pointer;
@@ -65,7 +65,7 @@ CSS = r""".dc-panel{position:fixed;inset-block:0;inset-inline-end:0;width:min(96
 .dc-node:hover,.dc-node.sel{border-color:var(--ws-line);background:var(--ws-panel2)}
 .dc-node .n{overflow-wrap:anywhere;word-break:break-word;font-size:12px}
 .dc-badge{display:inline-block;border:1px solid var(--ws-line);border-radius:999px;
-  padding:0 8px;font-size:10px;flex:0 0 auto}
+  padding:0 8px;font-size:12px;flex:0 0 auto}
 .dc-badge.CURRENT{border-color:var(--ws-ok);color:var(--ws-ok)}
 .dc-badge.STALE_MODEL_CHANGED{border-color:var(--ws-warn);color:var(--ws-warn)}
 .dc-badge.UNKNOWN{border-color:var(--ws-err);color:var(--ws-err)}
@@ -75,12 +75,12 @@ CSS = r""".dc-panel{position:fixed;inset-block:0;inset-inline-end:0;width:min(96
 .dc-row{display:flex;justify-content:space-between;gap:10px;padding:3px 0;font-size:12px}
 .dc-row .k{color:var(--ws-dim);flex:0 0 auto}
 .dc-row .v{text-align:end;overflow-wrap:anywhere;word-break:break-word}
-.dc-table{width:100%;border-collapse:collapse;font-size:11px}
+.dc-table{width:100%;border-collapse:collapse;font-size:12px}
 .dc-table th,.dc-table td{border:1px solid var(--ws-line);padding:3px 5px;
   text-align:start;overflow-wrap:anywhere;word-break:break-word}
-.dc-table th{color:var(--ws-dim);font-weight:600;text-transform:uppercase;font-size:10px}
+.dc-table th{color:var(--ws-dim);font-weight:600;text-transform:uppercase;font-size:12px}
 .dc-table td.unk{color:var(--ws-dim);font-style:italic}
-.dc-note{color:var(--ws-dim);font-size:11px;margin-top:6px}
+.dc-note{color:var(--ws-dim);font-size:12px;margin-top:6px}
 /* F-30 · KI-13 — هندسة اللوحة والعروض تصل عبر خصائص CSS مخصّصة يعيّنها
    ACS_STYLE عبر CSSOM، لا عبر سمة style التي يحجبها `style-src 'self'`.
    القيم الاحتياطية ليست تجميلاً: لو تعذّر تعيين خاصيّة تبقى اللوحة بنسبة A4
@@ -88,12 +88,12 @@ CSS = r""".dc-panel{position:fixed;inset-block:0;inset-inline-end:0;width:min(96
    وهو بالضبط ما كان يحدث حين تُحجَب السمة. */
 .dc-sheet{position:relative;border:1px solid var(--ws-line);background:#fff;
   border-radius:6px;aspect-ratio:var(--dc-sheet-ar, 297/210)}
-.dc-vp{position:absolute;border:1px dashed var(--ws-accent);font-size:9px;
+.dc-vp{position:absolute;border:1px dashed var(--ws-accent);font-size:12px;
   color:#333;overflow:hidden;
   left:var(--dc-vp-x, 0%);top:var(--dc-vp-y, 0%);
   width:var(--dc-vp-w, 10%);height:var(--dc-vp-h, 10%)}
 .dc-field{display:flex;gap:8px;align-items:center;padding:3px 0}
-.dc-field label{color:var(--ws-dim);font-size:11px;flex:0 0 92px}
+.dc-field label{color:var(--ws-dim);font-size:12px;flex:0 0 92px}
 .dc-field select,.dc-field input{flex:1;min-height:var(--ws-hit);background:var(--ws-panel2);
   color:var(--ws-txt);border:1px solid var(--ws-line);border-radius:7px;padding:0 8px;
   font-size:12px}

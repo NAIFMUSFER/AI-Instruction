@@ -843,13 +843,13 @@ CSS = r"""
 #adPanel label{display:block;margin:6px 0 2px;color:#9fb0c8}
 #adPanel select{width:100%;background:#1a2230;color:#dfe5ee;
   border:1px solid #2a3242;border-radius:6px;padding:4px}
-#adPanel .ad-note{color:#7d8aa0;margin-top:8px;font-size:11px}
+#adPanel .ad-note{color:#7d8aa0;margin-top:8px;font-size:12px}
 #adPanel .ad-row{display:flex;gap:6px;margin-top:8px}
 #adPanel button{background:#233047;color:#dfe5ee;border:0;
   border-radius:6px;padding:5px 10px;cursor:pointer;flex:1}
 #adPanel #adStatus{margin-inline-start:6px;color:#8fd18f}
 #adPanel #adDiagOut{white-space:pre-wrap;color:#b9c6da;margin-top:6px;
-  font-size:11px}
+  font-size:12px}
 """
 
 DOM = r"""
