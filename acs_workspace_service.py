@@ -886,11 +886,14 @@ def chat_and_save(store, project_id, actor_id, command, *, on_progress=None):
     return result["revision_id"]
 
 
-def generate_plan_candidate(brief, requirements, option, max_provider_calls, resume=None, used_calls=0, plot=None, program=None):
+def generate_plan_candidate(brief, requirements, option, max_provider_calls, resume=None, used_calls=0, plot=None,
+                            program=None, reference=None):
     """Isolated worker: has no actor, bearer, project, store or approval input.
 
     ``plot`` is the client's plot block; it is resolved here exactly as the
-    parent resolves it before stamping the revision."""
+    parent resolves it before stamping the revision. ``reference`` is one reference
+    design of the library (acs_design_library.quick_block), given only while
+    ACS_DESIGN_REFERENCES is "1"; without it the layout request is unchanged."""
     from acs_plan_bridge import generate_candidate, _reject_provider_authority_changes
     from acs_provider_budget import limited
     from acs_workspace_progress import resuming, emit, planning_policy
@@ -1004,6 +1007,8 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
             names = list(dict.fromkeys(l['template'] for l in levels or []))
             typical = names[1] if len(names) > 1 and per_floor is None else None
             prompt += "\n" + P.prompt_text(rules, names[0] if names else None, typical)
+    if isinstance(reference, str) and reference:
+        prompt += "\n\n" + reference
     policy = PLANNING_SYSTEM if residential else WAREHOUSE_PLANNING_SYSTEM if warehouse else None
     if villa:
         policy += SINGLE_DWELLING_PLANNING
@@ -1197,6 +1202,14 @@ def generate_and_save(store, project_id, actor_id, command, *, runner=None, on_p
         from acs_plan_sources import read_inputs
         kwargs["plan_source"], source_receipt = read_inputs(store, project_id, command)
         target = "acs_plan_sources:candidate"
+    else:
+        # The library's nearest reference design, only while ACS_DESIGN_REFERENCES is
+        # "1" (owner 2026-12-10, option «أ»); at "0" nothing is read and kwargs stay as they were.
+        import acs_design_library as LIB
+        if LIB.enabled():
+            found = LIB.pick(store, command["brief"], kwargs["requirements"], 1)
+            if found:
+                kwargs["reference"] = LIB.quick_block(found[0])
     if command.get("resume_job_id"):
         from acs_workspace_http import _read_job, _id
         prior = _read_job(store, project_id, _id(command["resume_job_id"]))

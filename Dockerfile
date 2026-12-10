@@ -81,6 +81,8 @@ COPY acs_designer_draw.py ./
 COPY acs_photoreal.py ./
 # Owner 2026-12-09: an example's ready design opens free in an empty project (no provider call, no job).
 COPY acs_ready_examples.py ./
+# Owner 2026-12-10: the library of reference designs (ACS_DESIGN_REFERENCES, off by default).
+COPY acs_design_library.py ./
 # The owner's private admin page (/admin/overview, /admin/balance): the Anthropic
 # balance estimate (ACS_ANTHROPIC_ADMIN_KEY in Render's environment) and usage.
 COPY acs_admin.py ./

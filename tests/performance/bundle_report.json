@@ -6,8 +6,8 @@
     "headroom_bytes": 140917,
     "index_shell_budget_bytes": 204800,
     "index_shell_preferred_bytes": 153600,
-    "largest_module_bytes": 303819,
-    "largest_module_headroom_bytes": 3381,
+    "largest_module_bytes": 305265,
+    "largest_module_headroom_bytes": 1935,
     "max_single_module_budget_bytes": 307200,
     "preferred_headroom_bytes": 89717,
     "preferred_met": true,
@@ -18,8 +18,8 @@
     "additional_css_bytes": 61100,
     "assets": [
       {
-        "bytes": 303819,
-        "gzip_bytes": 98121,
+        "bytes": 305265,
+        "gzip_bytes": 98573,
         "loaded": "initial-module",
         "path": "public/app/ui/connected-workspace.mjs"
       },
@@ -34,6 +34,12 @@
         "gzip_bytes": 3244,
         "loaded": "initial-module",
         "path": "public/app/ui/design-status.mjs"
+      },
+      {
+        "bytes": 3585,
+        "gzip_bytes": 1603,
+        "loaded": "initial-module",
+        "path": "public/app/ui/reference-consent.mjs"
       },
       {
         "bytes": 6002,
@@ -60,7 +66,7 @@
         "path": "public/app/styles/connected-workspace.css"
       }
     ],
-    "initial_javascript_bytes": 323591,
+    "initial_javascript_bytes": 328622,
     "lazy_javascript_bytes": 336028,
     "note": "Additional to the historical javascript/css sections; dependencies already counted in vendor are not counted again."
   },
@@ -116,8 +122,8 @@
         "path": "public/app/boot/style-bridge.js"
       }
     ],
-    "core_initial_bytes": 844667,
-    "core_initial_module_count": 27,
+    "core_initial_bytes": 849735,
+    "core_initial_module_count": 28,
     "core_initial_note": "core = public/app/main.js plus everything it reaches through static imports; all of it is parsed and evaluated on first load. The declared boot scripts are loaded on first paint too, but they are classic <script src> elements outside the module graph, so they are counted separately.",
     "dynamic_import_count": 69,
     "dynamic_imports": [
@@ -468,8 +474,8 @@
       }
     ],
     "first_party_dynamic_import_count": 55,
-    "first_party_module_count": 83,
-    "first_party_total_bytes": 3991410,
+    "first_party_module_count": 84,
+    "first_party_total_bytes": 3996478,
     "guest_route_additional_bytes": 2213925,
     "guest_route_modules": [
       "public/app/core/stairs.mjs",
@@ -511,16 +517,16 @@
       "public/app/render/guest-software-view.mjs",
       "public/app/ui/guest-software-studio.mjs"
     ],
-    "initial_javascript_bytes": 938999,
+    "initial_javascript_bytes": 944067,
     "largest_module": {
-      "bytes": 303819,
+      "bytes": 305265,
       "group": "ui",
-      "gzip_bytes": 98121,
+      "gzip_bytes": 98573,
       "loaded": "eager",
       "path": "public/app/ui/connected-workspace.mjs",
-      "pct_of_first_party_js": 7.61
+      "pct_of_first_party_js": 7.64
     },
-    "largest_module_pct_of_first_party_js": 7.61,
+    "largest_module_pct_of_first_party_js": 7.64,
     "lazy_bytes": 3052411,
     "lazy_declaration_matches_graph": true,
     "lazy_declared": [
@@ -629,12 +635,12 @@
     "lazy_note": "Guest-route, 3D-viewer-route and panel-level lazy loading of first-party code is IMPLEMENTED. 49 module(s) totalling 3052411 B are reached by no static import from main.js; declared in tools/frontend_local.txt, frontend_viewer.txt or frontend_lazy.txt and fetched by one dynamic import() in the local route entry (guest/test only), the account workspace when 3D is opened (ui/connected-workspace.mjs), or the panel entry; the staging both the guest and the 3D viewer routes carry, by one in each. The measured set and the declared set agree. 69 dynamic import() call(s) exist in total, 55 of them first-party; the rest target vendored library specifiers (three/addons/*, /vendor/pdfjs@*).",
     "modules": [
       {
-        "bytes": 303819,
+        "bytes": 305265,
         "group": "ui",
-        "gzip_bytes": 98121,
+        "gzip_bytes": 98573,
         "loaded": "eager",
         "path": "public/app/ui/connected-workspace.mjs",
-        "pct_of_first_party_js": 7.61
+        "pct_of_first_party_js": 7.64
       },
       {
         "bytes": 286529,
@@ -642,7 +648,7 @@
         "gzip_bytes": 92054,
         "loaded": "local-route",
         "path": "public/app/ui/workspace-ui-wiring.js",
-        "pct_of_first_party_js": 7.18
+        "pct_of_first_party_js": 7.17
       },
       {
         "bytes": 279170,
@@ -658,7 +664,7 @@
         "gzip_bytes": 84992,
         "loaded": "viewer-route",
         "path": "public/app/ui/approved-viewer.mjs",
-        "pct_of_first_party_js": 6.26
+        "pct_of_first_party_js": 6.25
       },
       {
         "bytes": 230828,
@@ -674,7 +680,7 @@
         "gzip_bytes": 59643,
         "loaded": "local-route",
         "path": "public/app/core/disciplines.js",
-        "pct_of_first_party_js": 5.37
+        "pct_of_first_party_js": 5.36
       },
       {
         "bytes": 164822,
@@ -682,7 +688,7 @@
         "gzip_bytes": 50159,
         "loaded": "local-route",
         "path": "public/app/render/scene.js",
-        "pct_of_first_party_js": 4.13
+        "pct_of_first_party_js": 4.12
       },
       {
         "bytes": 122705,
@@ -722,7 +728,7 @@
         "gzip_bytes": 32302,
         "loaded": "eager",
         "path": "public/app/core/brief-program.mjs",
-        "pct_of_first_party_js": 2.55
+        "pct_of_first_party_js": 2.54
       },
       {
         "bytes": 101403,
@@ -770,7 +776,7 @@
         "gzip_bytes": 24303,
         "loaded": "local-and-viewer-route",
         "path": "public/app/render/staging-plan.mjs",
-        "pct_of_first_party_js": 1.78
+        "pct_of_first_party_js": 1.77
       },
       {
         "bytes": 64915,
@@ -778,7 +784,7 @@
         "gzip_bytes": 20562,
         "loaded": "lazy",
         "path": "public/app/generated/bim.js",
-        "pct_of_first_party_js": 1.63
+        "pct_of_first_party_js": 1.62
       },
       {
         "bytes": 63831,
@@ -818,7 +824,7 @@
         "gzip_bytes": 15467,
         "loaded": "local-route",
         "path": "public/app/generated/pbr-bridge.js",
-        "pct_of_first_party_js": 1.26
+        "pct_of_first_party_js": 1.25
       },
       {
         "bytes": 46497,
@@ -890,7 +896,7 @@
         "gzip_bytes": 9157,
         "loaded": "eager",
         "path": "public/app/ui/residential-options.mjs",
-        "pct_of_first_party_js": 0.72
+        "pct_of_first_party_js": 0.71
       },
       {
         "bytes": 27186,
@@ -1162,7 +1168,7 @@
         "gzip_bytes": 3244,
         "loaded": "eager",
         "path": "public/app/ui/design-status.mjs",
-        "pct_of_first_party_js": 0.17
+        "pct_of_first_party_js": 0.16
       },
       {
         "bytes": 6337,
@@ -1221,6 +1227,14 @@
         "pct_of_first_party_js": 0.1
       },
       {
+        "bytes": 3585,
+        "group": "ui",
+        "gzip_bytes": 1603,
+        "loaded": "eager",
+        "path": "public/app/ui/reference-consent.mjs",
+        "pct_of_first_party_js": 0.09
+      },
+      {
         "bytes": 3309,
         "group": "ui",
         "gzip_bytes": 1383,
@@ -1253,9 +1267,9 @@
         "pct_of_first_party_js": 0.06
       },
       {
-        "bytes": 2220,
+        "bytes": 2257,
         "group": "(root)",
-        "gzip_bytes": 990,
+        "gzip_bytes": 1003,
         "loaded": "eager",
         "path": "public/app/main.js",
         "pct_of_first_party_js": 0.06
@@ -1410,7 +1424,7 @@
     "sha256": "0814bdb627b0b5ba686b670f3fef57f50e5e6702c6be728cddc74ad14027e4fd",
     "style_element_count": 0
   },
-  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 63883 byte shell and the application JavaScript (3991410 bytes) lives in 83 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
+  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 63883 byte shell and the application JavaScript (3996478 bytes) lives in 84 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
   "vendor": {
     "files": null,
     "present": false,
