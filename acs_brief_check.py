@@ -551,7 +551,8 @@ def _found_levels(low, sentence):
     return lead if lead and len({n for _, _, n in lead}) == 1 else found
 
 
-_PLOT = re.compile(_B + r"[وب]?(?:ال)?(?:ارض|قطعه\s+(?:ال)?ارض)" + _E
+# «على أرضين مدموجة مقاسها 20 × 42 م»: two plots joined are read as the one they make.
+_PLOT = re.compile(_B + r"[وب]?(?:ال)?(?:ارض(?:ين|ان)?|قطعه\s+(?:ال)?ارض|قطعتين|قطعتي\s+(?:ال)?ارض)" + _E
                    + r"[^\n.؛]{0,60}?(?P<a>" + NUM + r")\s*(?:م(?:تر)?)?\s*(?:[^\d\n×xX*،.]{0,22})?[×xX*]\s*(?P<b>"
                    + NUM + r")(?![\d.])")
 
@@ -1211,11 +1212,18 @@ def _setbacks(reader):
         reader.add("stated_setback_m", start, end, "الارتداد " + SIDE_AR[side], _f(value) + " م على الأقل", value, side=side)
 
 
+# Study corpus, 2026-12-10: «ومواقف لـ120 سيارة» and «لـ3,500 سيارة» (a count of ten or
+# more takes the singular «سيارة», and a big one its thousands comma), and the bare dual
+# «وموقفين» at the end of a house's list: two car places, unless trucks, buses or
+# loading are named with it.
+_CARS_N = r"(?P<n>\d{1,3}(?:,\d{3})+|\d{1,4}|" + _WORD + r")"
+_NOT_CARS = r"(?!\s+(?:لل|ل|ال)?(?:شحن|شاحن|حافل|باص|دراج|انتظار|رافع|تحميل))"
 _PARKING = (
     (re.compile(_B + r"[وب]?" + COUNT + r"\s+مواقف" + r"(?!\s+(?:ال)?(?:شحن|شاحنات|للشاحنات|انتظار|للرافعات|رافعات))"), None),
-    (re.compile(_B + r"[وب]?مواقف\s+(?:ل|لعدد\s+)?" + COUNT + r"\s+سيارات"), None),
+    (re.compile(_B + r"[وب]?مواقف\s+(?:ل|لعدد\s+)?" + _CARS_N + r"\s+سيار" + _TAIL), None),
     (re.compile(_B + r"[وب]?موقف(?:ان|ين)\s+(?:لل|ل)?سيار" + _TAIL), 2),
     (re.compile(_B + r"[وب]?(?:موقف\S*|مواقف)(?:\s+[^\d\s،.]+){0,2}\s+لسيارتين" + _E), 2),
+    (re.compile(_B + r"[وب]?موقف(?:ان|ين)" + _E + _NOT_CARS), 2),
 )
 
 
@@ -1223,7 +1231,7 @@ def _parking(reader):
     for pattern, value in _PARKING:
         m = pattern.search(reader.low)
         if m and not reader.negated(m.start()):
-            n = value or _count(m.group("n"))
+            n = value or _count(m.group("n").replace(",", ""))
             if n:
                 reader.add("stated_parking_count", m.start(), m.end(), "عدد المواقف", str(n), n)
                 return
@@ -1283,11 +1291,20 @@ def _clear_height(reader):
             reader.add("stated_clear_height_m", m.start(), m.end(), "الارتفاع الصافي", _f(value) + " م", value)
 
 
+# «شقتين في كل دور», and the floor first, as the page reads it (brief-program.mjs
+# flatsPerFloor): «في كل دور شقتين متماثلتين», «لكل طابق 4 شقق», «كل دور فيه شقة واحدة».
+# A range («شقتين إلى ثلاث») is not one count (study corpus, 2026-12-10).
+_UNITS_FLOOR_FIRST = re.compile(
+    r"(?<![\w])(?:و\s*)?(?:(?:في|ب)\s*كل|لكل|كل)\s+(?:دور|طابق)(?:\s+(?:فيه|فيها|به|بها))?\s+"
+    r"(?:(?P<two>شقتين|شقتان)|(?P<one>شقه\s+واحده)|" + COUNT + r"\s*(?:شقق|شقه))" + _E
+    + r"(?!\s*(?:[-–—/−]|(?:الي|الى|حتي|او)" + _E + r"))")
+
+
 def _units(reader):
     m = re.search(_B + r"[وب]?(?:(?P<two>شقتين|شقتان)|" + COUNT + r"\s+شقق)\s+(?:في|ب|ل)?\s*كل\s+(?:دور|طابق)" + _E,
-                  reader.low)
+                  reader.low) or _UNITS_FLOOR_FIRST.search(reader.low)
     if m:
-        n = 2 if m.group("two") else _count(m.group("n"))
+        n = 2 if m.group("two") else 1 if m.groupdict().get("one") else _count(m.group("n"))
         if n:
             reader.add("stated_units_per_level", m.start(), m.end(), "الشقق في كل دور", str(n), n)
 
@@ -1297,9 +1314,11 @@ def _units(reader):
 PRESENCE = (
     ("tank", r"(?<![\w])[وبل]?(?:ال)?خزان(?:ات)?(?![\w])", r"(?<![\w])[وبل]?(?:ال)?خزان(?:ات)?(?![\w])",
      {"tank", "water_tank", "fire_tank", "water_storage", "cistern"}, "خزان"),
-    # «يتسع 500 مصلي» counts worshippers (stated_capacity), not a prayer room.
-    ("prayer", r"(?<!\d )(?<!\d)مصل[يى](?![\w])", r"مصل[يى](?![\w])", {"prayer_room", "prayer", "musalla", "mosque"}, "مصلى"),
-    ("elevator", r"مصعد", r"مصعد", {"elevator", "lift"}, "مصعد"),
+    # «يتسع 500 مصلي» counts worshippers (stated_capacity), not a prayer room. The plurals
+    # «ومصليات» and «ودرج ومصاعد» name the same rooms (study corpus, 2026-12-10).
+    ("prayer", r"(?<!\d )(?<!\d)مصل[يى](?![\w])|مصليات(?![\w])", r"مصل[يى](?![\w])|مصليات(?![\w])",
+     {"prayer_room", "prayer", "musalla", "mosque"}, "مصلى"),
+    ("elevator", r"مصعد|مصاعد", r"مصعد|مصاعد", {"elevator", "lift"}, "مصعد"),
     ("maid_room", r"غرف\S*\s+(?:ال)?خادم" + _TAIL, r"خادم", {"maid_room"}, "غرفة الخادمة"),
     ("driver_room", r"غرف\S*\s+(?:ال)?سائق" + _TAIL, r"سائق", {"driver_room"}, "غرفة السائق"),
     ("laundry", r"(?<![\w])(?:و)?(?:غرفه\s+)?(?:ال)?غسيل(?!\s+(?:ال)?(?:سيار|ادوات|اواني|ايدي))(?![\w])", r"غسيل",
@@ -1343,10 +1362,19 @@ def assumed_shown(sides):
     return "%s (%s)" % (_pair(*sides), ASSUMED)
 
 
+# The letters a facility's word may carry in front («والمصعد»، «للمصلى»): a ruling-out word
+# before them is read («بدون المصعد» is no lift), and «بدل الدرج والمصاعد» (instead of
+# them) asks for none (study corpus, 2026-12-10).
+_WORD_PREFIX = re.compile(r"(?<![\w])(?:[وبف]?لل|[وبلف]?(?:ال)?)\Z")
+_INSTEAD = re.compile(r"(?:^|\s)(?:بدل|بدلا\s+(?:من|عن)|عوضا\s+عن|عوض\s+عن)\s+(?:\S+\s+){0,1}\Z")
+
+
 def _presence(reader):
     for key, words, _, _, label in PRESENCE:
         for m in re.finditer(words, reader.low):
-            if reader.negated(m.start(), m.end(), later=False):
+            head = _WORD_PREFIX.search(reader.low, max(0, m.start() - 4), m.start())
+            word = m.start() - len(head.group(0)) if head else m.start()
+            if reader.negated(word, m.end(), later=False) or _INSTEAD.search(reader.low, max(0, word - 30), word):
                 continue
             when = _when(reader, m.end())
             if key == "elevator" and (when == "reserved" or _TAASIS_BEFORE.search(reader.low[max(0, m.start() - 12):m.start()])):
@@ -1451,7 +1479,7 @@ _MAIN_ENTRANCE = re.compile(
     r"(?:\s+(?:لل|ل)?(?:ال)?(?:عائله|اسره|اهل|بيت|منزل|فيلا|فله|عماره|مبني|بنايه|سكن|دار))?(?:\s+(?:ال)?رئيسي(?:ه)?)?"
     r"|(?:ال)?باب\s+(?:ال)?(?:رئيسي|بيت|منزل|فيلا|فله|عماره|مبني|بنايه|سكن|دار)(?:\s+(?:ال)?رئيسي)?"
     r"|[تي]دخل\s+(?:ال)?(?:عائله|اسره|اهل)"
-    r")(?:\s+(?:يكون|تكون|يطل|تطل|مطل|يفتح|مفتوح|يقع))?" + _AT_SIDE)
+    r")(?:\s+(?:ال)?واحد(?:ه)?)?(?:\s+(?:يكون|تكون|يطل|تطل|مطل|يفتح|مفتوح|يقع))?" + _AT_SIDE)   # «ومدخل رئيسي واحد من الجنوب»
 # The guests' side is read as the guest door's is (acs_plot_rules.guest_side_reading, here over
 # plain() text): from the guests' entry words first, then the first guest word, over its own
 # clause («بمجلس رجال، يدخل ضيف المجلس من الشرق» is read from «ضيف»; «مجلس يطل من الشمال،

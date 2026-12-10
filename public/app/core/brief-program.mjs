@@ -414,7 +414,7 @@ const MAIN_ENTRANCE = new RegExp(`(?<!${WORD})[وف]?(?<entry>`
   + '(?:\\s+(?:لل|ل)?(?:ال)?(?:عائله|اسره|اهل|بيت|منزل|فيلا|فله|عماره|مبني|بنايه|سكن|دار))?(?:\\s+(?:ال)?رئيسي(?:ه)?)?'
   + '|(?:ال)?باب\\s+(?:ال)?(?:رئيسي|بيت|منزل|فيلا|فله|عماره|مبني|بنايه|سكن|دار)(?:\\s+(?:ال)?رئيسي)?'
   + '|[تي]دخل\\s+(?:ال)?(?:عائله|اسره|اهل)'
-  + ')(?:\\s+(?:يكون|تكون|يطل|تطل|مطل|يفتح|مفتوح|يقع))?' + AT_SIDE, 'gud');
+  + ')(?:\\s+(?:ال)?واحد(?:ه)?)?(?:\\s+(?:يكون|تكون|يطل|تطل|مطل|يفتح|مفتوح|يقع))?' + AT_SIDE, 'gud');
 // acs_plot_rules.guest_side_reading: a guest word, then its side over words of its own clause.
 const GUEST_WORD = /ضيف|ضيوف|مجلس/gu;
 const GUEST_SIDE_ROW = /(?:ضيف|ضيوف|مجلس)(?<gap>[^\n.]{0,25}?)من\s+(?:ال)?(?<side>شمال|شرق|جنوب|غرب)/uy;
@@ -1066,7 +1066,7 @@ export function statedRooms(brief) {
   }
   const lift = roomWords.lift_shaft;
   let found = [...low.matchAll(wordsRe(lift.brief))].find(m => !negated(m.index, m.index + m[0].length));
-  found ??= [...low.matchAll(/مصعد/gu)].find(m => !negated(m.index, m.index + m[0].length) && when(m.index + m[0].length) === 'reserved');
+  found ??= [...low.matchAll(/مصعد|مصاعد/gu)].find(m => !negated(m.index, m.index + m[0].length) && when(m.index + m[0].length) === 'reserved');
   if (found) add('stated_space_present', found.index, found.index + found[0].length, lift.label, WHEN_SHOWN.reserved, 1, {key: lift.key, when: 'reserved'});
   // Capacity (acs_brief_check._capacity): no area per person is assumed.
   for (const m of low.matchAll(wordsRe(roomWords.capacity.pattern, 'gud'))) {

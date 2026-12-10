@@ -27,6 +27,11 @@ cases keep the reading in plain view:
   added), «الأرضي … و3 غرف نوم، والأول 3 غرف نوم» (6), «بأربع غرف نوم» (4), and «وصالتين»
   or «و3 غرف نوم» is no longer taken for the count of a size said for the next room. The
   page's totals are held alike by test_brief_counts.py.
+- the other facts said in other words: «وموقفين» (two car places), «ومواقف لـ120 سيارة» and
+  «لـ3,500 سيارة»; «ومصليات» a prayer room and «درج ومصاعد» a lift, while «بدون المصعد» and
+  «بدل الدرج والمصاعد» ask for none; «في كل دور شقتين متماثلتين» (two flats a floor, as the
+  page reads it); «على أرضين مدموجة مقاسها 20 × 42 م» (the plot); «ومدخل رئيسي واحد من
+  الجنوب» (the page reads it alike, test_entrance_side.py).
 """
 from pathlib import Path
 import sys
@@ -224,6 +229,48 @@ class RoomCounts(unittest.TestCase):
         self.assertIn(("living", 2, None), counts("فيلا: ومجلس ثاني وصالة طعام وصالتين ومطبخ وطاولة خدمة وغسيل 2.2 × 1.8 م"))
         # The size said with the count is still its rooms' (unchanged).
         self.assertEqual(counts("فيلا: و3 غرف نوم 4 × 4 م"), [])
+
+
+def facts(brief, metric):
+    return [(r["expected"], r["evidence"]) if metric != "stated_space_present" else r["key"]
+            for r in rows(brief, metric)]
+
+
+class OtherFacts(unittest.TestCase):
+    def test_parking(self):
+        self.assertEqual(facts("تاون هاوس: 3 غرف نوم و3 حمامات وحديقة خلفية وموقفين.", "stated_parking_count"),
+                         [(2, "وموقفين")])
+        self.assertEqual(facts("مبنى إداري: ودرج ومصاعد، ومواقف لـ120 سيارة، وأرصفة", "stated_parking_count"),
+                         [(120, "ومواقف لـ120 سيارة")])
+        self.assertEqual(facts("مول: و7,000 م² مركز ترفيه، ومواقف لـ3,500 سيارة.", "stated_parking_count"),
+                         [(3500, "ومواقف لـ3,500 سيارة")])
+        for brief in ("مستودع: وموقفين للشاحنات", "فيلا بدون موقفين", "مبنى: ودورين مواقف"):
+            self.assertEqual(facts(brief, "stated_parking_count"), [], brief)
+
+    def test_prayer_rooms_and_lifts_said_in_the_plural(self):
+        self.assertEqual(facts("مكاتب: ونادي رياضي ومصليات ودورات مياه", "stated_space_present"), ["prayer", "gym"])
+        self.assertIn("elevator", facts("مكاتب: ولكل برج نواة فيها الدرج والمصاعد", "stated_space_present"))
+        # «500 مصلي» is still who it holds, not a room.
+        self.assertNotIn("prayer", facts("جامع يتسع 500 مصلي", "stated_space_present"))
+
+    def test_a_lift_ruled_out_with_its_article_or_instead_of(self):
+        for brief in ("فيلا دورين بدون المصعد", "مستشفى: منحدر يوصل لكل الأدوار بدل الدرج والمصاعد",
+                      "فيلا بدون درج ومصعد", "عيادة بدلا من المصعد"):
+            self.assertNotIn("elevator", facts(brief, "stated_space_present"), brief)
+        self.assertIn("elevator", facts("فيلا دورين مع المصعد", "stated_space_present"))
+
+    def test_flats_per_floor_said_floor_first(self):
+        self.assertEqual(facts("عمارة شقق، في كل دور شقتين متماثلتين حول الدرج", "stated_units_per_level"),
+                         [(2, "في كل دور شقتين")])
+        self.assertEqual(facts("عمارة: كل دور فيه شقة واحدة", "stated_units_per_level"), [(1, "كل دور فيه شقة واحدة")])
+        for brief in ("عمارة: في كل دور شقتين الى ثلاث", "عمارة: في كل دور علوي شقتين"):
+            self.assertEqual(facts(brief, "stated_units_per_level"), [], brief)
+
+    def test_two_plots_joined(self):
+        [row] = rows("فيلا دور واحد على أرضين مدموجة مقاسها 20 × 42 م، زاوية على شارعين", "stated_plot_m")
+        self.assertEqual(row["sides"], [20.0, 42.0])
+        # «الأرضي» (the ground floor) is no plot.
+        self.assertEqual(rows("فيلا: الأرضي مجلس 5 × 6 م", "stated_plot_m"), [])
 
 
 if __name__ == "__main__":
