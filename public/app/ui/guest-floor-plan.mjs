@@ -350,7 +350,7 @@ export function openGuestFloorPlan(acs, initialLevel=0, initialRoom='') {
   // The rooms too small to carry their name on a phone are named here, by number:
   // one line until opened, so the plan keeps its height on a phone.
   const key=element('details',null,'guestPlanKey'),keySummary=element('summary'),keyText=element('p');key.append(keySummary,keyText);
-  const footer=element('footer'),zoom=element('button','تكبير المخطط','guestPlanZoom'),download=element('button','تنزيل مخطط SVG','guestPlanDownload');
+  const footer=element('footer'),zoom=element('button','تكبير المخطط','guestPlanZoom'),download=element('button','تنزيل المخطط (ملف SVG)','guestPlanDownload');
   for(const btn of [zoom,download])btn.type='button';
   zoom.setAttribute('aria-pressed','false');footer.append(zoom,download);
   dialog.append(header,controls,viewport,key,details,footer);document.body.append(dialog);
