@@ -823,8 +823,8 @@ function graderVerdict(){
   return {verdict:g.verdict,reasons:(Array.isArray(g.reasons)?g.reasons:[]).filter(r=>typeof r==='string'&&r.length<=600).slice(0,6)};
 }
 // The owner's consent to an approved version helping design for others (owner 2026-12-10, «أ»).
-const consent=createReferenceConsent({$,read:body=>fetchApi(body),write:body=>api(body),view:()=>{const rid=state?.revision_id;
-  return {rid,approved:loadedRevisionSelected()&&!!state?.history?.some(v=>v.revision_id===rid&&v.state==='APPROVED'),head:headRevisionSelected(),busy:busy||!!pendingJob};}});
+// Made when the page mounts, like the plan upload and the plot rules.
+let consent=null;
 function syncApproval() {
   if(!root)return;
   const loaded=loadedRevisionSelected(),head=headRevisionSelected();
@@ -864,7 +864,7 @@ function syncApproval() {
   $('cwLock').disabled=busy||!!pendingJob||!selected||!head;
   if($('cwRoof'))$('cwRoof').disabled=busy||!!pendingJob||!head||!packet||$('cwRoof').dataset.userAuthored==='true';
   syncObjectSelection();
-  if(root)consent.sync();
+  consent?.sync();
   planUpload?.sync();
 }
 // QA 2026-12-08 (FE-7): a command's answer (a resize, a lock, an approval, a restore)
@@ -1022,7 +1022,7 @@ async function renderState(data, {keepStep=false}={}) {
   }
   syncAssumptions();
   syncApproval();if(!keepStep)step(packet?3:1);else syncStepsDone();
-  consent.load(data.revision_id);
+  consent?.load(data.revision_id);
 }
 // Review 2026-11-30 (#1): the owner explicitly changes one stated plot size or floor
 // count to the design's; a new version of the same design records his decision.
@@ -2835,6 +2835,8 @@ function mount(){
   }));
   planUpload=createPlanUpload(root,{storageKey:()=> 'acs_plan_source:'+window.ACS_AUTH.storageScope(),onError:safeError,onOk:()=>{if($('cwStatus').classList.contains('bad'))status('');},ownerText});
   plotRules=createPlotRules(root,{storageKey:()=>draftKey()+':plot',issueNames,scopeNames});
+  consent=createReferenceConsent({$,read:body=>fetchApi(body),write:body=>api(body),view:()=>{const rid=state?.revision_id;
+    return {rid,approved:loadedRevisionSelected()&&!!state?.history?.some(v=>v.revision_id===rid&&v.state==='APPROVED'),head:headRevisionSelected(),busy:busy||!!pendingJob};}});
   briefReader=createBriefReader(root,{api,confirmPaid,briefEditor,onError:safeError,storageKey:()=>draftKey()+':program',
     jobKey:()=>'acs_brief_read_job:'+window.ACS_AUTH.storageScope(),localDraftKeys:()=>[draftKey(),draftKey()+':residential',draftKey()+':plot']});
   // Optional sizes (building block, setbacks, parking, extra requirements) sit
