@@ -2071,6 +2071,13 @@ export function storeyLabel(kind,n){
   if(String(kind).toUpperCase()==='B')return n<=1?'القبو':'القبو '+n;
   return n<STOREY_NAMES.length?STOREY_NAMES[n]:'الدور '+n;
 }
+// Audit UX3D-02: the storey «إخفاء السطح» cuts at plan height when the model has no separate
+// roof. A top storey under half the floor of the one below (a stair head, a roof annex) is
+// the roof's: the storey under it is cut, so its rooms show, not the annex's floor slab.
+export function roofCutFloor(levels){
+  const area=({box})=>(box.max.x-box.min.x)*(box.max.z-box.min.z),top=levels.at(-1),under=levels.at(-2);
+  return under&&area(top)<.5*area(under)?under.floor:top.floor;
+}
 function designerParts(root){
   const roofs=[],boxes=new Map();
   root.traverse(object=>{if(object!==root&&!object.isCamera&&ROOF_PART.test(object.name||'')&&!roofs.some(r=>{let o=object.parent;while(o){if(o===r)return true;o=o.parent;}return false;}))roofs.push(object);});
@@ -2301,7 +2308,7 @@ export async function showDesignerModel(container, bytes, options={}) {
     // only the cut it made itself (no separate roof) is undone when the roof is shown again.
     roofButton=button('إخفاء السطح',()=>{
       if(roofButton.getAttribute('aria-pressed')==='true'){setRoof(true);if(roofCut){setCut(null);markFloor(null);}resetLabels();render();return;}
-      if(roofs.length)setRoof(false);else if(cutAt==null){setCut(levels[levels.length-1].floor+cutHeight);roofCut=true;}
+      if(roofs.length)setRoof(false);else if(cutAt==null){setCut(roofCutFloor(levels)+cutHeight);roofCut=true;}
       roofButton.textContent='إظهار السطح';roofButton.setAttribute('aria-pressed','true');render();
     },false);
   }
