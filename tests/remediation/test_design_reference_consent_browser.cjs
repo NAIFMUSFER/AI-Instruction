@@ -20,7 +20,7 @@ const MIME={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript'
 const PORT=Number(process.env.ACS_REFERENCE_CONSENT_PORT||8903),BACKEND='http://127.0.0.1:'+PORT;
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 const PHONE={viewport:{width:393,height:852},isMobile:true,hasTouch:true};
-const BOX='أسمح لـ ACS باستخدام هذا التصميم المعتمد مرجعًا لتحسين تصاميم المستخدمين الآخرين، بلا اسمي ولا اسم المشروع ولا موقعه.';
+const BOX='أسمح لـ ACS باستخدام هذا التصميم المعتمد مرجعًا لتحسين تصاميم المستخدمين الآخرين، بلا اسمي ولا اسم المشروع ولا موقعه؛ تُحفظ هندسته وبرنامج غرفه فقط، ويمكن لحسابات ACS المسجّلة قراءتها.';
 
 async function device(browser,options){
  const context=await browser.newContext(options),page=await context.newPage(),errors=[],actions=[];
