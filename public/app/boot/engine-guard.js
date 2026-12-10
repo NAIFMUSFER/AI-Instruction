@@ -203,7 +203,7 @@
   function saveSession(s){
     if(!s||typeof s.access_token!=="string"||!s.access_token||typeof s.refresh_token!=="string"||!s.refresh_token||!s.user||typeof s.user.id!=="string"||!s.user.id)return null;
     var old=loadSession();
-    if(!old||old.user.id!==s.user.id){try{localStorage.removeItem(PROJECT_KEY);}catch(e){}}
+    if(!old||old.user.id!==s.user.id)forgetProject();
     var expires=Number(s.expires_at||0);
     if(!expires&&Number(s.expires_in)>0)expires=Math.floor(Date.now()/1000)+Number(s.expires_in);
     var slim={access_token:s.access_token,refresh_token:s.refresh_token,expires_at:Number.isFinite(expires)?expires:0,
@@ -227,7 +227,7 @@
     sessionEpoch++;memorySession=null;
     forgetGoogle();
     closePrivateProject();
-    try{localStorage.removeItem(SESSION_KEY);localStorage.removeItem(PROJECT_KEY);localStorage.removeItem(RECOVERY_KEY);localStorage.removeItem("acs_user");}catch(e){}
+    forgetProject();try{localStorage.removeItem(SESSION_KEY);localStorage.removeItem(RECOVERY_KEY);localStorage.removeItem("acs_user");}catch(e){}
   }
   // minSeconds: how long the token must still last (at least a minute). A
   // workspace job runs with the token it starts with, so a start asks for one
@@ -263,14 +263,19 @@
     })();
     return refreshFlight;
   }
+  // Live QA 2026-12-10: a refreshed tab reopened the project last opened in another tab. This
+  // tab's project (sessionStorage) comes first; the last one opened anywhere opens a new tab.
+  function tabProject(){try{return sessionStorage.getItem(PROJECT_KEY);}catch(e){return null;}}
+  function keepProject(project){var text=JSON.stringify(project);try{localStorage.setItem(PROJECT_KEY,text);}catch(e){}try{sessionStorage.setItem(PROJECT_KEY,text);}catch(e){}}
+  function forgetProject(){try{localStorage.removeItem(PROJECT_KEY);}catch(e){}try{sessionStorage.removeItem(PROJECT_KEY);}catch(e){}}
   async function bootstrapProject(session,name){
     var body={name:String(name||"").trim()};
-    if(!name){try{var remembered=JSON.parse(localStorage.getItem(PROJECT_KEY)||"null");if(remembered&&remembered.id)body.project_id=remembered.id;}catch(e){}}
+    if(!name){try{var remembered=JSON.parse(tabProject()||localStorage.getItem(PROJECT_KEY)||"null");if(remembered&&remembered.id)body.project_id=remembered.id;}catch(e){}}
     var out;
     try{out=await acsFetchJSON("/v1/auth/bootstrap-project",body,session.access_token);}
-    catch(e){if(e.code!=="PROJECT_NOT_AVAILABLE")throw e;try{localStorage.removeItem(PROJECT_KEY);}catch(ignore){}out=await acsFetchJSON("/v1/auth/bootstrap-project",{},session.access_token);}
+    catch(e){if(e.code!=="PROJECT_NOT_AVAILABLE")throw e;forgetProject();out=await acsFetchJSON("/v1/auth/bootstrap-project",{},session.access_token);}
     if(!out.project||typeof out.project.id!=="string"||!out.project.id)throw error("لم يتم فتح المشروع. حاول مجددًا.","AUTH_INVALID_RESPONSE",502);
-    try{localStorage.setItem(PROJECT_KEY,JSON.stringify(out.project));}catch(e){}
+    keepProject(out.project);
     return out;
   }
   function values(){return {name:byId("lgName").value.trim(),email:byId("lgEmail").value.trim(),password:byId("lgPassword").value,project:byId("lgProject").value.trim()};}

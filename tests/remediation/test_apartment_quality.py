@@ -168,6 +168,10 @@ class Measures(unittest.TestCase):
         self.assertEqual(Q.check(layout(), BRIEF, ROWS), [])
 
 
+# QA 2026-12-10 (H1): the example's setbacks are measured to the walls' outer faces, so its
+# flats' rectangles (on the wall centre lines) start half a wall inside them: flat 1's room
+# column is x 2.1 .. 5.87 (3.77 m) and z 7.1 .. 22.9 (it was x 2.0 .. 5.83 and z 7.0 .. 23.0).
+# The edits below keep the same rooms in that column.
 class PrepareLayout(unittest.TestCase):
     def run_prepare(self, building, budget, provider=None):
         calls = []
@@ -186,8 +190,11 @@ class PrepareLayout(unittest.TestCase):
 
     def test_a_moved_wall_gives_the_living_room_its_size_for_free(self):
         bad = layout()
-        room(bad, A1('living_1'))['rect'] = [2.0, 7.0, 3.83, 4.0]      # 15.3 m2
-        room(bad, A1('bedroom_1'))['rect'] = [2.0, 11.0, 3.83, 7.15]   # 27.4 m2
+        room(bad, A1('living_1'))['rect'] = [2.1, 7.1, 3.77, 4.0]      # 15.1 m2
+        room(bad, A1('bedroom_1'))['rect'] = [2.1, 11.1, 3.77, 7.0]    # 26.4 m2
+        # The two rooms share 11 m on the 0.05 m grid the free re-cut uses (bedroom 2 drawn
+        # from 18.1 m, not the layout's 18.11 m), as the old frame's 11.15 m did.
+        room(bad, A1('bedroom_2'))['rect'] = [2.1, 18.1, 3.77, 4.8]
         self.assertEqual(codes(Q.check(bad, BRIEF, ROWS)), ['APT_LIVING_SMALLER_THAN_BEDROOM', 'APT_OPTION_LIVING_SMALL'])
         out, calls = self.run_prepare(bad, {'used': 2, 'limit': 8})
         self.assertEqual(calls, [], 'no paid call')
@@ -197,22 +204,41 @@ class PrepareLayout(unittest.TestCase):
         self.assertEqual(hall['rect'][1] + hall['rect'][3], bed['rect'][1], 'the shared wall moved; nothing else')
         note = [a for a in out['meta']['assumptions'] if a.startswith('عُدّلت مقاسات غرف في الشقق')]
         self.assertEqual(len(note), 1)
-        # Clear sizes between the wall faces (A-9), not the 3.83 x 4 m rectangle unlabelled.
-        self.assertIn('«صالة 1 — الشقة 1» من 3.63 × 3.80 م صافيًا إلى 3.63 × 5.40 م صافيًا', note[0])
+        # Clear sizes between the wall faces (A-9), not the 3.77 x 4 m rectangle unlabelled.
+        self.assertIn('«صالة 1 — الشقة 1» من 3.57 × 3.80 م صافيًا إلى 3.57 × 5.30 م صافيًا', note[0])
+
+    def test_the_moved_wall_leaves_the_living_room_no_smaller_than_the_bedroom(self):
+        # Live QA 2026-12-10: bedroom 2 from the layout's 18.11 m leaves 11.01 m to share. The
+        # smallest move (5.50 / 5.51 m) cleared the finding within its 0.05 m2 slack, and the
+        # note said the living room was at least the largest bedroom beside 3.57 x 5.30 and
+        # 3.57 x 5.31 m. The next cut keeps the note true.
+        bad = layout()
+        room(bad, A1('living_1'))['rect'] = [2.1, 7.1, 3.77, 4.0]
+        room(bad, A1('bedroom_1'))['rect'] = [2.1, 11.1, 3.77, 7.01]
+        room(bad, A1('bedroom_2'))['rect'] = [2.1, 18.11, 3.77, 4.79]
+        out, calls = self.run_prepare(bad, {'used': 2, 'limit': 8})
+        self.assertEqual(calls, [], 'no paid call')
+        self.assertEqual(Q.check(out, BRIEF, ROWS), [])
+        hall, bed = room(out, A1('living_1')), room(out, A1('bedroom_1'))
+        self.assertGreaterEqual(hall['rect'][3], bed['rect'][3])
+        self.assertEqual(round(hall['rect'][1] + hall['rect'][3], 4), round(bed['rect'][1], 4), 'the shared wall moved')
+        note = [a for a in out['meta']['assumptions'] if a.startswith('عُدّلت مقاسات غرف في الشقق')]
+        self.assertEqual(len(note), 1)
+        self.assertIn('«صالة 1 — الشقة 1» من 3.57 × 3.80 م صافيًا إلى 3.57 × 5.35 م صافيًا', note[0])
 
     def test_a_strip_bedroom_is_recut_with_its_neighbour(self):
-        # R-6's strip: a bedroom 3.83 x 8.2 m (1:2.14) behind a 1.5 m sliver of a bedroom.
+        # R-6's strip: a bedroom 3.77 x 8.08 m (1:2.14) behind a 1.5 m sliver of a bedroom.
         bad = layout()
-        room(bad, A1('bedroom_1'))['rect'] = [2.0, 13.3, 3.83, 1.5]
-        room(bad, A1('bedroom_2'))['rect'] = [2.0, 14.8, 3.83, 8.2]
-        # The strip and the 3.83 x 1.5 m sliver (1:2.55) both break the 1:2 rule.
+        room(bad, A1('bedroom_1'))['rect'] = [2.1, 13.32, 3.77, 1.5]
+        room(bad, A1('bedroom_2'))['rect'] = [2.1, 14.82, 3.77, 8.08]
+        # The strip and the 3.77 x 1.5 m sliver (1:2.51) both break the 1:2 rule.
         self.assertEqual(codes(Q.check(bad, BRIEF, ROWS)), ['APT_LIVING_SMALLER_THAN_BEDROOM', 'APT_ROOM_PROPORTION', 'APT_ROOM_PROPORTION'])
         out, calls = self.run_prepare(bad, {'used': 2, 'limit': 8})
         self.assertEqual(calls, [])
         self.assertEqual(Q.check(out, BRIEF, ROWS), [])
         one, two = room(out, A1('bedroom_1'))['rect'], room(out, A1('bedroom_2'))['rect']
         self.assertEqual(round(one[1] + one[3], 2), two[1], 'the two bedrooms still share their wall')
-        self.assertEqual(round(one[3] + two[3], 2), 9.7, 'and fill the same rectangle')
+        self.assertEqual(round(one[3] + two[3], 2), 9.58, 'and fill the same rectangle')
         self.assertGreaterEqual(min(one[2:]), 2.7)
         self.assertLessEqual(max(two[2:]) / min(two[2:]), 2.1)
 
@@ -221,13 +247,13 @@ class PrepareLayout(unittest.TestCase):
         # strip is re-cut for free; swapping the living room to the back would put a
         # bedroom 2.8 m from the flat's door, so it is left to the repair call.
         bad = layout()
-        room(bad, A1('living_1'))['rect'] = [2.0, 7.0, 3.83, 3.0]
-        room(bad, A1('bedroom_1'))['rect'] = [2.0, 10.0, 3.83, 4.0]
-        room(bad, A1('bedroom_2'))['rect'] = [2.0, 14.0, 3.83, 9.0]
+        room(bad, A1('living_1'))['rect'] = [2.1, 7.1, 3.77, 3.0]
+        room(bad, A1('bedroom_1'))['rect'] = [2.1, 10.1, 3.77, 4.0]
+        room(bad, A1('bedroom_2'))['rect'] = [2.1, 14.1, 3.77, 8.8]
         out, calls = self.run_prepare(bad, {'used': 8, 'limit': 8})
         self.assertEqual(calls, [])
         self.assertEqual(codes(Q.check(out, BRIEF, ROWS)), ['APT_LIVING_SMALLER_THAN_BEDROOM', 'APT_OPTION_LIVING_SMALL'])
-        self.assertEqual(room(out, A1('living_1'))['rect'], [2.0, 7.0, 3.83, 3.0], 'no bedroom moved to the door')
+        self.assertEqual(room(out, A1('living_1'))['rect'], [2.1, 7.1, 3.77, 3.0], 'no bedroom moved to the door')
         self.assertLessEqual(max(room(out, A1('bedroom_2'))['rect'][2:]) / min(room(out, A1('bedroom_2'))['rect'][2:]), 2.1)
 
     def test_a_swap_away_from_the_door_is_free(self):
@@ -243,9 +269,9 @@ class PrepareLayout(unittest.TestCase):
 
     def test_findings_left_ride_on_the_repair_call_and_a_better_repair_is_kept(self):
         bad = layout()
-        room(bad, A1('living_1'))['rect'] = [2.0, 7.0, 3.83, 3.0]
-        room(bad, A1('bedroom_1'))['rect'] = [2.0, 10.0, 3.83, 4.0]
-        room(bad, A1('bedroom_2'))['rect'] = [2.0, 14.0, 3.83, 9.0]
+        room(bad, A1('living_1'))['rect'] = [2.1, 7.1, 3.77, 3.0]
+        room(bad, A1('bedroom_1'))['rect'] = [2.1, 10.1, 3.77, 4.0]
+        room(bad, A1('bedroom_2'))['rect'] = [2.1, 14.1, 3.77, 8.8]
         good = layout()
         seen = []
 
@@ -265,9 +291,9 @@ class PrepareLayout(unittest.TestCase):
 
     def test_no_repair_call_when_the_openings_would_lose_their_calls(self):
         bad = layout()
-        room(bad, A1('living_1'))['rect'] = [2.0, 7.0, 3.83, 3.0]
-        room(bad, A1('bedroom_1'))['rect'] = [2.0, 10.0, 3.83, 4.0]
-        room(bad, A1('bedroom_2'))['rect'] = [2.0, 14.0, 3.83, 9.0]
+        room(bad, A1('living_1'))['rect'] = [2.1, 7.1, 3.77, 3.0]
+        room(bad, A1('bedroom_1'))['rect'] = [2.1, 10.1, 3.77, 4.0]
+        room(bad, A1('bedroom_2'))['rect'] = [2.1, 14.1, 3.77, 8.8]
         out, calls = self.run_prepare(bad, {'used': 6, 'limit': 8})
         self.assertEqual(calls, [])
         self.assertIn('APT_LIVING_SMALLER_THAN_BEDROOM', codes(Q.check(out, BRIEF, ROWS)), 'kept and stated, not failed')
@@ -281,9 +307,9 @@ class Review(unittest.TestCase):
     def test_the_review_states_what_is_left_as_advisory_notes(self):
         from test_connected_workspace import WorkspaceLifecycle, Runner, PROJECT, ACTOR
         bad = L.propose(BRIEF, ROWS, RULES)
-        room(bad, A1('living_1'))['rect'] = [2.0, 7.0, 3.83, 3.0]
-        room(bad, A1('bedroom_1'))['rect'] = [2.0, 10.0, 3.83, 4.0]
-        room(bad, A1('bedroom_2'))['rect'] = [2.0, 14.0, 3.83, 9.0]
+        room(bad, A1('living_1'))['rect'] = [2.1, 7.1, 3.77, 3.0]
+        room(bad, A1('bedroom_1'))['rect'] = [2.1, 10.1, 3.77, 4.0]
+        room(bad, A1('bedroom_2'))['rect'] = [2.1, 14.1, 3.77, 8.8]
         for item in room(bad, A1('living_1')), room(bad, A1('bedroom_1')), room(bad, A1('bedroom_2')):
             item['doors'], item['windows'] = [], []
         fixture = WorkspaceLifecycle()

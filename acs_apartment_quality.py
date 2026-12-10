@@ -420,8 +420,22 @@ def _toward_entry(room, rect, points):
     return near < ENTRY_BEDROOM_MIN_M - EPS and near < min(_gap(room['rect'], p) for p in points) - EPS
 
 
+def _short(own):
+    """1 when the flat's living room is smaller than its largest bedroom, else 0.
+
+    Live QA 2026-12-10: the living-room rule allows 0.05 m2 of slack, so of two cuts that
+    clear it the smaller move could leave the living room 3.57 x 5.30 m beside a 3.57 x 5.31 m
+    bedroom, under a note saying «لتكون الصالة بمساحة أكبر غرفة نوم على الأقل». Between cuts
+    that clear the same findings, one that keeps the note true is taken first."""
+    living = [r for r in own if _role(r) == 'living']
+    beds = [r for r in own if _role(r) == 'bedroom']
+    if not (living and beds):
+        return 0
+    return int(_area(max(living, key=_area)) + EPS < _area(max(beds, key=_area)))
+
+
 def _recuts(own, option, common=()):
-    """Candidate re-cuts of one flat: (score, change, {room id: new rect})."""
+    """Candidate re-cuts of one flat: (score, change, {room id: new rect}), best first."""
     base = _score(own, option)
     entries = _entry_points(own, common)
     movable = [r for r in own if _role(r) in MOVABLE_ROLES]
@@ -450,11 +464,11 @@ def _recuts(own, option, common=()):
                     continue
                 trial = [dict(r, rect=r1) if r is first else dict(r, rect=r2) if r is second else r for r in own]
                 score = _score(trial, option)
-                key = (score, abs(cut - now))
+                key = (score, _short(trial), abs(cut - now))
                 if score < base and (best is None or key < best[0]):
                     best = (key, {first.get('id'): r1, second.get('id'): r2})
             if best is not None:
-                out.append((best[0][0], best[0][1], best[1]))
+                out.append((best[0], best[1]))
     # Swap the living room and a larger bedroom whole (the doors come later).
     living = [r for r in own if _role(r) == 'living']
     beds = [r for r in own if _role(r) == 'bedroom']
@@ -474,9 +488,9 @@ def _recuts(own, option, common=()):
             trial = [dict(r, rect=list(bed['rect'])) if r is hall else moved if r is bed else r for r in own]
             score = _score(trial, option)
             if score < base:
-                out.append((score, 0.0, {hall.get('id'): list(bed['rect']), bed.get('id'): list(hall['rect'])}))
-    out.sort(key=lambda c: (c[0], c[1]))
-    return out
+                out.append(((score, _short(trial), 0.0), {hall.get('id'): list(bed['rect']), bed.get('id'): list(hall['rect'])}))
+    out.sort(key=lambda c: c[0])
+    return [(key[0], key[2], rects) for key, rects in out]
 
 
 def repair(building, brief, requirements, accept, rounds=6):

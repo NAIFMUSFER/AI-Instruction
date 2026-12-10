@@ -14,12 +14,12 @@ export {metricLabels};
 export const SIZE_METRIC = 'stated_room_size_m';
 export const SIZE_LABELS = Object.freeze({bedroom:'غرفة النوم', master_bedroom:'غرفة النوم الرئيسية', living:'الصالة', kitchen:'المطبخ',
   majlis:'المجلس', dining:'غرفة الطعام', maid_room:'غرفة الخادمة', driver_room:'غرفة السائق', laundry:'غرفة الغسيل', dressing:'غرفة الملابس',
-  office:'المكتب', bathroom:'دورة المياه'});
+  office:'المكتب', bathroom:'دورة المياه', rest_room:'غرفة الاستراحة', guest_room:'غرفة الضيوف', store:'المستودع'});
 // FE-5 (2026-12-08): a warehouse's office typed as «6 × 5» stopped «التالي» with
 // «اختر نوع الغرفة لمقاسها (غرفة نوم، صالة، مطبخ…)»: only a dwelling's rooms could
 // carry a size. A size row names the rooms its building type has; every kind here is
 // one acs_brief_check.FAMILIES holds the design to (acs_workspace_service._size_row_valid).
-const SIZE_KINDS = Object.freeze({warehouse: Object.freeze(['office', 'bathroom', 'kitchen'])});
+const SIZE_KINDS = Object.freeze({warehouse: Object.freeze(['office', 'bathroom', 'kitchen', 'rest_room'])});
 const SIZE_HINT = Object.freeze({warehouse: 'مكتب، دورة مياه، مطبخ', residential: 'غرفة نوم، صالة، مطبخ…'});
 /** The room kinds a stated size may name in a building of ``type``. */
 export const sizeKinds = type => SIZE_KINDS[type] || Object.keys(SIZE_LABELS);
@@ -250,10 +250,24 @@ const SIZE_NAMES = [
   ['kitchen', `(?:ال)?مطبخ`],
   ['laundry', `(?:غرف${TA}\\s+)?(?:ال)?غسيل`],
   ['dressing', `(?:غرف${TA}\\s+)?(?:ال)?ملابس`],
+  // Live QA 2026-12-10 (H2): «مكتب استقبال 6 × 5»، «غرفة استراحة 5 × 4»، «دورتا مياه كل واحدة 3 × 2»،
+  // «غرفة ضيف 4 × 4»، «مستودع 2 × 2» (acs_brief_check._SIZE_NAMES).
+  ['office', `(?:غرف${TA}\\s+)?(?:ال)?مكتب(?:\\s+(?:ال)?(?:استقبال|مشرف|مدير|ادار${TA}|اداري|موظفين|محاسب|مبيعات))?`],
+  ['rest_room', `غرف${TA}\\s+(?:ال)?استراح${TA}(?:\\s+(?:ال)?(?:موظفين|عمال|سائقين))?|(?:ال)?استراح${TA}\\s+(?:ال)?(?:موظفين|عمال|سائقين)`],
+  ['bathroom', `دور(?:${TA}|تا|تي|تان|تين|ات)\\s+(?:ال)?مياه`],
+  ['guest_room', `غرف${TA}\\s+(?:ال)?ضي(?:ف|وف)`],
+  ['store', `(?:غرف${TA}\\s+)?(?:ال)?(?:مستودع|مخزن)`],
 ];
 // «غرفة نوم ماستر وثلاث غرف نوم أخرى 4 × 4»: a gap that joins another room with «و» hands the
 // size to that room (acs_brief_check._GAP_JOINS_ROOM); «غير الماستر» is not the master (_NOT_MASTER).
-const GAP_JOINS_ROOM = '\\sو\\s*(?:[^\\s0-9]+\\s+)?(?:غرف|مجلس|مجالس|صال|مطبخ|مقلط|جناح|ماستر)';
+const GAP_JOINS_ROOM = '\\sو\\s*(?:[^\\s0-9]+\\s+)?(?:غرف|مجلس|مجالس|صال|مطبخ|مقلط|جناح|ماستر|مكتب|مستودع|مخزن'
+  + '|دور(?:' + TA + '|تا|تي|تان|تين|ات)\\s+(?:ال)?مياه)';
+// «مكتب إداري من دورين 10 × 7 م» is a block of storeys, not a room (acs_brief_check._STOREYS);
+// «مستودع مواد غذائية 50 × 36 م» opening a brief is the building, a store room only in a list (_LISTED).
+const STOREY_COUNT = `واحد${TA}?|اثن(?:ان|ين|تان|تين)|ثلاث${TA}?|اربع${TA}?|خمس${TA}?|ست${TA}?|سبع${TA}?|ثمان(?:ي${TA}|ي)?|تسع${TA}?|عشر${TA}?`;
+const STOREYS = new RegExp(`(?:^|\\s)(?:من|ب)\\s*(?:${STOREY_COUNT}|[0-9]{1,2})?\\s*(?:دور|طابق)(?:ين|ان)?(?:\\s|$)`
+  + `|(?:^|\\s)(?:من|ب)\\s*(?:${STOREY_COUNT}|[0-9]{1,2})\\s+(?:ادوار|طوابق)(?:\\s|$)`, 'u');
+const LISTED = /[،,:؛;\n]\s*$/u;
 const NOT_MASTER = /(?:غير|عدا|سو[يى]|بخلاف|باستثنا\S*|ليست?)\s+(?:ال)?(?:ماستر|رئيسي|جناح)/u;
 const ROOM_SIZE = new RegExp(`(?<![\\p{L}\\p{N}_.])[وف]?(?<name>${SIZE_NAMES.map(([, p]) => '(?:' + p + ')').join('|')})`
   + `(?<gap>(?:(?!${GAP_JOINS_ROOM})[^0-9\\n.،؛:]){0,24}?)(?<a>${N})(?:\\s*(?:م(?:تر)?\\s*)?[×xX*]\\s*|\\s+(?:م(?:تر)?\\s+)?في\\s+)(?<b>${N})(?![0-9.])`, 'gu');
@@ -283,18 +297,27 @@ export function roomSizes(brief) {
   const text = normal(String(brief ?? '')), out = [];
   const lineAt = i => { const a = text.lastIndexOf('\n', i - 1) + 1, b = text.indexOf('\n', i); return text.slice(a, b < 0 ? text.length : b); };
   const declared = declaredBasis(brief);
-  for (const m of text.matchAll(ROOM_SIZE)) {
+  const sizes = new RegExp(ROOM_SIZE.source, ROOM_SIZE.flags);
+  for (let m; (m = sizes.exec(text));) {
     const name = m.groups.name.trim(), start = m.index, end = start + m[0].length;
     let role = SIZE_NAMES.find(([, p]) => new RegExp('^(?:' + p + ')$', 'u').test(name))?.[0];
     if (!role || sizeNegated(text.slice(Math.max(0, start - 18), start), TO_NEW.test(m.groups.gap))) continue;
+    // A block of storeys («مكتب إداري من دورين 10 × 7») or the building («مستودع مواد غذائية
+    // 50 × 36») is no room's size; a room may still follow its first word («مستودع فيه مطبخ
+    // 3 × 2 م»), so the search goes on from there (acs_brief_check._sizes).
+    if (STOREYS.test(m.groups.gap) || (role === 'store' && !/^غرف/u.test(name) && m[0].startsWith(m.groups.name)
+      && !LISTED.test(text.slice(Math.max(0, start - 6), start)))) {
+      sizes.lastIndex = start + m[0].indexOf(m.groups.name) + m.groups.name.length;
+      continue;
+    }
     const sides = [Number(m.groups.a), Number(m.groups.b)];
     if (!sides.every(v => v >= 0.5 && v <= 60)) continue;
     // «ثلاث غرف نوم منها رئيسية 4.5 × 4 م»: the size is the master bedroom's, one room.
     const master = role === 'master_bedroom' || (role === 'bedroom' && /رئيسي|ماستر/u.test(m.groups.gap) && !NOT_MASTER.test(m.groups.gap));
     if (master) role = 'master_bedroom';
-    let count = /^(?:غرفتا|غرفتي|غرفتان|غرفتين)\s/u.test(name + ' ') ? 2 : 1;
+    let count = /^(?:غرفتا|غرفتي|غرفتان|غرفتين|دورتا|دورتي|دورتان|دورتين)\s/u.test(name + ' ') ? 2 : 1;
     const said = SIZE_COUNT_BEFORE.exec(text.slice(Math.max(0, start - 12), start));
-    if (!master && said && /^غرف\s/u.test(name)) count = Number(said[1]) || SIZE_COUNT_WORDS[said[1]] || count;
+    if (!master && said && /^(?:غرف|دورات)\s/u.test(name)) count = Number(said[1]) || SIZE_COUNT_WORDS[said[1]] || count;
     const line = lineAt(start), header = FLOOR_HEADER.exec(line);
     const basis = saysCentreline(line) || declared === 'centreline' ? 'centreline' : 'clear';
     const family = role === 'master_bedroom' ? 'bedroom' : role;
@@ -859,6 +882,8 @@ export function analyzeBrief(brief) {
           questions.push('راجع الحد الأدنى أو الأعلى في: «'+chunk[0].trim().slice(0,200)+'». حدّد نوع المتطلب وقيمته قبل التوليد.');continue;
         }
         if(metric==='level_count'){levelCount(match.groups.n,match);continue;}
+        // Live QA 2026-12-10: «الشارع جنوب الأرض بعرض 15 متر» is the street's width, not the land's.
+        if(/^site_(?:width|depth)_m$/.test(metric)&&/شارع(?:\s+[^\s،,.\d]+){0,3}\s+$/u.test(text.slice(Math.max(0,match.index-30),match.index)))continue;
         if(metric==='room_count'&&floorNamed.test(text)){questions.push(qualifiedQuestion('في الدور',chunk[0]));continue;}
         if(metric==='dock_count'&&!minimum)docks.push({n:Number(match.groups.n),side:dockSide(text,match),start:chunk.index+match.index,end:chunk.index+match.index+match[0].length});
         add(minimum?'min_dock_count':metric,match.groups.n,match.groups.u,match,chunk.index,'requested',role);

@@ -213,6 +213,32 @@ async function test(name,fn){await fn();passed++;console.log('PASS '+name);}
     assert.equal(h.entered[0].name,'Fixture Name');assert.ok(!h.map.get(KEY).includes('do-not-store'));
     assert.equal(h.calls.length,2);
   });
+  await test('a refreshed tab reopens its own project, not the one another tab opened last',async()=>{
+    // Live QA 2026-12-10: tab A refreshed onto the project tab B had opened. This tab's
+    // project (sessionStorage) is asked for first; both stores keep the one that opened.
+    let h;h=harness((path,opts)=>{
+      if(path.endsWith('google/exchange'))return response(session());
+      assert.equal(path,'/v1/auth/bootstrap-project');
+      assert.equal(JSON.parse(opts.body).project_id,'tab-project');
+      return response({project:{id:'tab-project',name:'This tab'},user:{id:'user-a'}});
+    },session(),'acs.example.test','',{search:'?code='+CODE,tab:pending({user_id:'user-a'})});
+    h.tab.set(PROJECT,JSON.stringify({id:'tab-project'}));
+    h.map.set(PROJECT,JSON.stringify({id:'other-tab-project'}));h.init();await settle();
+    assert.equal(h.entered.length,1);assert.equal(h.entered[0].project.id,'tab-project');
+    assert.equal(JSON.parse(h.tab.get(PROJECT)).id,'tab-project');
+    assert.equal(JSON.parse(h.map.get(PROJECT)).id,'tab-project');
+    h.auth.clearSession();
+    assert.equal(h.tab.has(PROJECT),false);assert.equal(h.map.has(PROJECT),false);
+  });
+  await test('a new tab opens the project opened last in any tab',async()=>{
+    let h;h=harness((path,opts)=>{
+      if(path.endsWith('google/exchange'))return response(session());
+      assert.equal(JSON.parse(opts.body).project_id,'last-project');
+      return response({project:{id:'last-project'},user:{id:'user-a'}});
+    },session(),'acs.example.test','',{search:'?code='+CODE,tab:pending({user_id:'user-a'})});
+    h.map.set(PROJECT,JSON.stringify({id:'last-project'}));h.init();await settle();
+    assert.equal(h.entered[0].project.id,'last-project');assert.equal(JSON.parse(h.tab.get(PROJECT)).id,'last-project');
+  });
   await test('new Google user names a project without sending a password',async()=>{
     const h=harness((path,opts)=>{
       if(path.endsWith('google/exchange'))return response(session());

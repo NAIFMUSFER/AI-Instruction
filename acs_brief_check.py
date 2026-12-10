@@ -128,9 +128,17 @@ FAMILIES = {
     "driver_room": ({"driver_room"}, r"سائق", "غرفة السائق"),
     "bathroom": ({"bathroom", "toilet", "wc", "toilet_male", "toilet_female", "public_toilet",
                   "accessible_toilet", "toilet_accessible", "ensuite"}, r"حمام|دور\S*\s+(?:ال)?مياه", "الحمامات"),
-    "office": ({"office"}, r"مكتب", "المكتب"),
+    "office": ({"office", "study"}, r"مكتب", "المكتب"),
     "laundry": ({"laundry"}, r"غسيل", "غرفة الغسيل"),
     "dressing": ({"dressing", "closet"}, r"ملابس", "غرفة الملابس"),
+    # Live QA 2026-12-10 (H2): the warehouse's «غرفة استراحة 5 × 4» and the villa's «غرفة
+    # ضيف 4 × 4» and «مستودع 2 × 2» were read as no size at all, so a room drawn 20 cm
+    # short of each passed. A generated warehouse rest room is role 'staff' named
+    # «استراحة الموظفين» (_STAFF_WC_ROLES); a guest room drawn as a bedroom named «غرفة
+    # الضيوف» is the guest room (in_family).
+    "rest_room": ({"rest_room", "break_room", "staff_room"}, r"استراح", "غرفة الاستراحة"),
+    "guest_room": ({"guest_room", "guest_bedroom"}, r"غرف\S*\s+(?:نوم\s+)?(?:ال)?ضي(?:ف|وف)", "غرفة الضيوف"),
+    "store": ({"store", "storeroom", "store_room", "storage", "storage_room"}, r"مستودع|مخزن|تخزين", "المستودع"),
 }
 _UNNAMED_ROLES = {"", "room", "other", "space", "none", "unknown", "generic"}
 # FE-2 (2026-12-08): the industrial room vocabulary has no WC role (acs_understand.
@@ -151,13 +159,30 @@ _SIZE_NAMES = (
     ("kitchen", r"(?:ال)?مطبخ", False),
     ("laundry", r"(?:غرفه\s+)?(?:ال)?غسيل", False),
     ("dressing", r"(?:غرفه\s+)?(?:ال)?ملابس", False),
+    # Live QA 2026-12-10 (H2): «مكتب استقبال 6 × 5»، «مكتب مشرف 4 × 4»، «غرفة استراحة 5 × 4»،
+    # «دورتا مياه كل واحدة 3 × 2»، «غرفة ضيف 4 × 4»، «مستودع 2 × 2».
+    ("office", r"(?:غرفه\s+)?(?:ال)?مكتب(?:\s+(?:ال)?(?:استقبال|مشرف|مدير|اداره|اداري|موظفين|محاسب|مبيعات))?", False),
+    ("rest_room", r"غرفه\s+(?:ال)?استراحه(?:\s+(?:ال)?(?:موظفين|عمال|سائقين))?|(?:ال)?استراحه\s+(?:ال)?(?:موظفين|عمال|سائقين)", False),
+    ("bathroom", r"دور(?:ه|تا|تي|تان|تين|ات)\s+(?:ال)?مياه", False),
+    ("guest_room", r"غرفه\s+(?:ال)?ضي(?:ف|وف)", False),
+    ("store", r"(?:غرفه\s+)?(?:ال)?(?:مستودع|مخزن)", False),
     ("pool", r"(?:ال)?مسبح", False),
 )
-_DUAL = re.compile(r"^(?:غرفتا|غرفتي|غرفتان|غرفتين)\s")
+_DUAL = re.compile(r"^(?:غرفتا|غرفتي|غرفتان|غرفتين|دورتا|دورتي|دورتان|دورتين)\s")
+# A size said for several rooms named in the plural: «ثلاث غرف نوم 4 × 4»، «ثلاث دورات مياه 2 × 1.5».
+_PLURAL_NAME = re.compile(r"^(?:غرف|دورات)\s")
+# «مكتب إداري من دورين 10 × 7 م» is the office block's footprint, not one room's size: a
+# size said with its storeys is a building part's (the food store example).
+_STOREYS = re.compile(r"(?:^|\s)(?:من|ب)\s*(?:" + _WORD + r"|\d{1,2})?\s*(?:دور|طابق)(?:ين|ان)?(?:\s|$)"
+                      r"|(?:^|\s)(?:من|ب)\s*(?:" + _WORD + r"|\d{1,2})\s+(?:ادوار|طوابق)(?:\s|$)")
+# «مستودع 2 × 2» is a store room only as one room of a list («، مستودع 2 × 2»، «ومخزن 2 × 2»):
+# «مستودع مواد غذائية 50 × 36 م» opening a brief is the building.
+_LISTED = re.compile(r"[،,:؛;\n]\s*$")
 # The size after «غرفة نوم ماستر وثلاث غرف نوم أخرى 4 × 4» is the three bedrooms', not the
 # master's: a gap that joins another room with «و» hands the size to that room (final audit
 # FV-1 follow-up, 2026-12-09).
-_GAP_JOINS_ROOM = r"\sو\s*(?:[^\s\d]+\s+)?(?:غرف|مجلس|مجالس|صال|مطبخ|مقلط|جناح|ماستر)"
+_GAP_JOINS_ROOM = (r"\sو\s*(?:[^\s\d]+\s+)?(?:غرف|مجلس|مجالس|صال|مطبخ|مقلط|جناح|ماستر|مكتب|مستودع|مخزن"
+                   r"|دور(?:ه|تا|تي|تان|تين|ات)\s+(?:ال)?مياه)")
 _SIZE = re.compile(_B + r"[وف]?(?P<name>" + "|".join("(?:%s)" % p for _, p, _ in _SIZE_NAMES) + r")"
                    + r"(?P<gap>(?:(?!" + _GAP_JOINS_ROOM + r")[^\d\n.،؛:]){0,24}?)(?P<a>" + NUM + r")" + _BY
                    + r"(?P<b>" + NUM + r")(?![\d.])")
@@ -385,10 +410,23 @@ def _basis(reader, pos, gross=False):
 
 
 def _sizes(reader):
-    for m in _SIZE.finditer(reader.low):
+    pos = 0
+    while True:
+        m = _SIZE.search(reader.low, pos)
+        if m is None:
+            break
+        pos = m.end()
         name = m.group("name").strip()
         family, master = next(((f, mst) for f, p, mst in _SIZE_NAMES if re.fullmatch(p, name)), (None, False))
         if family is None or reader.negated(m.start(), to_new=bool(_TO_NEW.match(m.group("gap")))):
+            continue
+        # «مكتب إداري من دورين 10 × 7»: a block of storeys, not a room. «مستودع مواد غذائية
+        # 50 × 36 م»: the building, not a store room. A room may still follow its first word
+        # («مستودع فيه مطبخ 3 × 2 م» is the kitchen's size): the search goes on from there.
+        if _STOREYS.search(m.group("gap")) or (
+                family == "store" and not name.startswith("غرف") and m.start("name") == m.start()
+                and not _LISTED.search(reader.low[max(0, m.start() - 6):m.start()])):
+            pos = m.end("name")
             continue
         a, b = float(m.group("a")), float(m.group("b"))
         if not (0.5 <= a <= 60 and 0.5 <= b <= 60):
@@ -401,14 +439,15 @@ def _sizes(reader):
         count = 2 if _DUAL.match(name + " ") else 1
         before = reader.low[max(0, m.start() - 12):m.start()]
         said = re.search(COUNT + r"\s*$", before)
-        if said and name.startswith("غرف ") and _count(said.group("n")) and not master:
+        if said and _PLURAL_NAME.match(name) and _count(said.group("n")) and not master:
             count = _count(said.group("n"))
         level = reader.level_at(m.start())
         if family == "pool":
             reader.add("stated_pool_size_m", m.start(), m.end(), "المسبح", _pair(a, b), round(a * b, 2), sides=[a, b])
             continue
-        label = ("غرفة النوم الرئيسية" if master else "غرفة النوم" if family == "bedroom" else FAMILIES[family][2])
-        if family in ("majlis", "living") and len(name.split()) > 1:
+        label = ("غرفة النوم الرئيسية" if master else "غرفة النوم" if family == "bedroom"
+                 else "دورة المياه" if family == "bathroom" else FAMILIES[family][2])
+        if family in ("majlis", "living", "office", "store") and len(name.split()) > 1:
             # «مجلس رجال» and «مجلس نساء» are two rows: each keeps its own name (launch QA C-6).
             label = reader.original(m.start("name"), m.end("name")).strip()
         basis = _basis(reader, m.start())
@@ -1105,8 +1144,10 @@ def in_family(room, family, master=False):
     role, name = _role(room), plain(_name(room))
     # A room's own role decides; its name only when it has no role of its own
     # («ممر النوم» is a corridor, not a bedroom).
-    unnamed = role in _UNNAMED_ROLES or (family == "bathroom" and role in _STAFF_WC_ROLES)
+    unnamed = role in _UNNAMED_ROLES or (family in ("bathroom", "rest_room") and role in _STAFF_WC_ROLES)
     member = role in roles or (unnamed and bool(re.search(words, name)))
+    if family == "guest_room" and role in FAMILIES["bedroom"][0] and re.search(words, name):
+        member = True                     # «غرفة الضيوف» drawn as a bedroom
     if family == "living" and re.search(_DINING, name) and role != "living":
         member = False
     staff = staff_role(room)
@@ -1244,13 +1285,18 @@ def entrance_sides(model, role, brief=""):
 
 
 def setbacks(model):
-    """{side: open strip between the plot edge and the building}, or None."""
+    """{side: open strip between the plot edge and the building}, or None. The strip
+    ends at the outer face of the exterior wall, half a wall outside the room rects
+    on its centreline (live QA 2026-12-10, H1: a 2 m side setback measured 1.90 m to
+    the wall and passed): acs_plot_rules.wall_half reads the thickness."""
     site = model.get("site") if isinstance(model.get("site"), dict) else {}
     box = footprint(model)
     if box is None or not (_num(site.get("w")) and _num(site.get("d"))):
         return None
+    from acs_plot_rules import wall_half
+    h = wall_half(model)
     x0, z0, x1, z1 = box
-    return {"W": x0, "N": z0, "E": site["w"] - x1, "S": site["d"] - z1}
+    return {"W": x0 - h, "N": z0 - h, "E": site["w"] - x1 - h, "S": site["d"] - z1 - h}
 
 
 def _site_items(model):

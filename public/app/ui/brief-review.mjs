@@ -2,11 +2,11 @@ import {analyzeBrief,asciiNumberText,buildBriefProgram,buildStatedProgram,ENTRAN
 import {requirementMetrics} from '../generated/requirement-metrics.mjs';
 
 // What a requirement row may name, by building type (launch test round 4, L4-6).
-const USES={bedroom:'غرفة نوم',master_bedroom:'غرفة نوم رئيسية',living:'صالة',kitchen:'مطبخ',bathroom:'دورة مياه',majlis:'مجلس',dining:'غرفة طعام',corridor:'ممر',stairs:'درج',elevator:'مصعد',maid_room:'غرفة خادمة',driver_room:'غرفة سائق',laundry:'غرفة غسيل',dressing:'غرفة ملابس',office:'مكتب',storage:'تخزين',staging:'تجهيز',receiving:'استلام',shipping:'شحن'};
+const USES={bedroom:'غرفة نوم',master_bedroom:'غرفة نوم رئيسية',living:'صالة',kitchen:'مطبخ',bathroom:'دورة مياه',majlis:'مجلس',dining:'غرفة طعام',corridor:'ممر',stairs:'درج',elevator:'مصعد',maid_room:'غرفة خادمة',driver_room:'غرفة سائق',laundry:'غرفة غسيل',dressing:'غرفة ملابس',office:'مكتب',rest_room:'غرفة استراحة',guest_room:'غرفة ضيوف',store:'مستودع',storage:'تخزين',staging:'تجهيز',receiving:'استلام',shipping:'شحن'};
 const ONLY={
   warehouse:{metrics:new Set(['dock_count','min_dock_count','min_rack_group_count']),uses:new Set(['staging','receiving','shipping'])},
   residential:{metrics:new Set(['ensuite_bedroom_count','room_count_per_unit','unit_count','unit_count_per_level']),
-    uses:new Set(['bedroom','master_bedroom','living','majlis','dining','maid_room','driver_room','laundry','dressing'])}};
+    uses:new Set(['bedroom','master_bedroom','living','majlis','dining','maid_room','driver_room','laundry','dressing','guest_room'])}};
 export const fitsType=(metric,type)=>!Object.entries(ONLY).some(([kind,only])=>kind!==type&&only.metrics.has(metric));
 export const fitsUse=(use,type)=>!Object.entries(ONLY).some(([kind,only])=>kind!==type&&only.uses.has(use));
 // The uses a row offers: a room size names only a room the type has (FE-5: a warehouse's

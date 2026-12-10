@@ -6,7 +6,7 @@ import { withContextDetails } from './context-details.mjs';
 import { withDefaultRoof } from './roof.mjs';
 import { apartmentDoorPairs } from './apartment-door-pairs.mjs';
 import { preview as plotPreview } from './plot-rules.mjs';
-import { NEGATION, NOT_NEEDED, roomSizes } from './brief-program.mjs';
+import { NEGATION, NOT_NEEDED, flatRooms, roomSizes } from './brief-program.mjs';
 import { CENTRELINE, clearRoomSize, fmt } from './room-dimensions.mjs';
 export { apartmentDoorPairs };
 
@@ -448,7 +448,12 @@ function singleRequestedValue(values,label) {
 }
 
 // A street's width («شارع عرضه ١٥ م») is neither the building's width nor part of its side.
-const withoutStreetWidth=text=>text.replace(/(شوارع|شارعين|شارع)\s+(?:(?:عرضه|عرضها|بعرض|عرض)\s*[:=]?\s*)?\d+(?:\.\d+)?\s*(?:مترا?|امتار|م(?![ء-ي]))?/g,'$1');
+// Live QA 2026-12-10: «الشارع جنوب الأرض بعرض 15 متر» beside «عرض المبنى 20 م» was refused as
+// two building widths: a few words of where the street runs may come before its width.
+const streetWhere='(?:\\s+(?!(?:ال)?(?:مبنى|عماره|بناء|بنايه)(?![ء-ي])|(?:ب|و)?عرض)[ء-ي]+){0,4}';
+const withoutStreetWidth=text=>text
+  .replace(new RegExp('(شوارع|شارعين|شارع)('+streetWhere+')\\s+(?:عرضه|عرضها|بعرض|عرض)\\s*[:=]?\\s*\\d+(?:\\.\\d+)?\\s*(?:مترا?|امتار|م(?![ء-ي]))?','g'),'$1$2')
+  .replace(/(شوارع|شارعين|شارع)\s+(?:(?:عرضه|عرضها|بعرض|عرض)\s*[:=]?\s*)?\d+(?:\.\d+)?\s*(?:مترا?|امتار|م(?![ء-ي]))?/g,'$1');
 
 function dimensions(text) {
   // Only the building introduction supplies exterior dimensions. Room goals
@@ -1114,6 +1119,13 @@ function buildRequestedApartment(t,form,options) {
   const otherBedrooms=bedroomCounts.find(n=>n!==3);
   if(otherBedrooms!==undefined)
     cannotDraw('bedrooms','غرف النوم: طلبت '+otherBedrooms+'، ويرسم المخطط المحلي 3 غرف نوم في كل شقة','يدعم هذا التوزيع ثلاث غرف نوم في كل شقة. يلزم توزيع آخر لعدد غرف النوم المطلوب.');
+  // Live QA 2026-12-10: «كل شقة فيها … و3 غرف نوم وحمامان» drew three (the guests' WC, the
+  // shared bath and the master's own) and «فهمنا» said nothing. The flat's count the brief
+  // review reads (flatRooms) is named before drawing when it is not the plan's three.
+  const otherBaths=flatRooms(t).filter(row=>row.role==='bathroom').map(row=>row.expected).find(n=>n!==3);
+  if(otherBaths!==undefined)
+    cannotDraw('bathrooms','دورات المياه: طلبت '+otherBaths+' في كل شقة، ويرسم المخطط المحلي 3: دورة مياه الضيوف وحمام مشترك وحمام الجناح',
+      'يرسم هذا التوزيع ثلاث دورات مياه في كل شقة: دورة مياه الضيوف وحمام مشترك وحمام الجناح. يلزم توزيع آخر لعدد دورات المياه المطلوب.');
   // A restriction explicitly excluded in the brief should not prevent a supported plan.
   const positive=t.replace(/(?:لا\s+(?:يوجد|توجد|اريد|ابي|يتضمن|يشمل)(?:\s+(?:بها|فيها|به|فيه))?\s+|(?<![ء-ي])و?لا\s+|بلا\s*|(?:ب|من\s+)?دون\s+)(?:اي\s*)?(?:ال)?(?:قبو|بدروم|افنيه|فناء|حوش|دوبلكس|دوبليكس|منور|مناور|ملحق|محلات|مواقف|مجلس|مسبح|غرفه\s+(?:خادمه|سائق))/g,'');
   if(/قبو|بدروم/.test(positive)) unsupported('يتضمن وصفك قبواً. يدعم مخطط الشقق المحلي الأدوار فوق الأرض فقط.');

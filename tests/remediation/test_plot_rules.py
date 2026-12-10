@@ -63,12 +63,27 @@ def codes(findings):
     return {f['code'] for f in findings}
 
 
+def inset(faces, h=0.1):
+    """QA 2026-12-10 (H1): the setback ends at the exterior wall's outer face, so the
+    planners fill the faces box less half the 0.2 m exterior wall on every side."""
+    x, z, w, d = faces
+    return [round(x + h, 4), round(z + h, 4), round(w - 2 * h, 4), round(d - 2 * h, 4)]
+
+
+def faces_line(old):
+    """The old assumption line of the buildable area, as it now reads (measured to the face)."""
+    return (old.replace('المساحة القابلة للبناء:', 'المساحة القابلة للبناء حتى الوجه الخارجي للجدران:', 1)
+            + ' الارتداد يُقاس إلى الوجه الخارجي للجدار.')
+
+
 class Envelope(unittest.TestCase):
     def test_defaults_are_labelled_assumptions_with_the_cited_clause(self):
         rules = P.resolve(NO_PARKING, 'عمارة سكنية', program(), 'C')
         self.assertEqual(rules['setbacks_m'], {'N': 3.0, 'E': 2.0, 'S': 2.0, 'W': 2.0})
         self.assertEqual(rules['setback_sources'], {s: 'default' for s in P.SIDES})
-        self.assertEqual(rules['envelope'], [2.0, 3.0, 16.0, 20.0])
+        self.assertEqual(rules['envelope_faces'], [2.0, 3.0, 16.0, 20.0])
+        self.assertEqual(rules['envelope'], [2.1, 3.1, 15.8, 19.8])
+        self.assertEqual(rules['envelope_wall_t'], 0.2)
         self.assertEqual(rules['max_coverage'], 0.65)
         self.assertEqual(rules['source']['url'], P.MOMAH_URL)
         text = '\n'.join(rules['assumptions'])
@@ -100,20 +115,23 @@ class Envelope(unittest.TestCase):
                            'parking': {'placement': 'none'}}, 'عمارة', program(), 'C')
         self.assertEqual(rules['setbacks_m'], {'N': 3.0, 'E': 3.0, 'S': 1.5, 'W': 0.0})
         self.assertEqual(rules['setback_sources']['W'], 'user')
-        self.assertEqual(rules['envelope'], [0.0, 3.0, 17.0, 20.5])
+        self.assertEqual(rules['envelope_faces'], [0.0, 3.0, 17.0, 20.5])
+        self.assertEqual(rules['envelope'], [0.1, 3.1, 16.8, 20.3])
         self.assertEqual(rules['coverage_source'], 'user')
 
     def test_coverage_trims_the_rear_of_a_large_plot(self):
         rules = P.resolve(NO_PARKING, 'عمارة', program(width=30, depth=40), 'C')
-        x, z, w, d = rules['envelope']
+        x, z, w, d = rules['envelope_faces']
         self.assertEqual((x, z, w), (2.0, 3.0, 26.0))
-        self.assertLessEqual(w * d, 0.65 * 30 * 40 + 1e-6)
+        self.assertLessEqual(w * d, 0.65 * 30 * 40 + 1e-6)            # the footprint to the outer faces
+        self.assertEqual(rules['envelope'], inset(rules['envelope_faces']))
         self.assertTrue(any('قُصّت' in a for a in rules['assumptions']))
 
     def test_front_setback_parking_deepens_the_front_and_must_fit(self):
         rules = P.resolve({'streets': ['N'], 'parking': {'placement': 'front_setback'}}, 'عمارة',
                           program(levels=2, units=4, per_level=2), 'C')
-        self.assertEqual(rules['envelope'][1], 5.5)
+        self.assertEqual(rules['envelope_faces'][1], 5.5)                 # the stall row ends at the wall face
+        self.assertEqual(rules['envelope'][1], 5.6)
         self.assertEqual(rules['parking']['required'], 6)                      # ceil(1.5 × 4)
         with self.assertRaises(PlanError) as caught:
             P.resolve({'streets': ['N'], 'parking': {'placement': 'front_setback'}}, 'عمارة', program(), 'C')
@@ -151,10 +169,13 @@ class Envelope(unittest.TestCase):
 
     def test_confirmed_building_size_is_anchored_on_the_street_inside_the_envelope(self):
         rows = program() + [requirement('bw', 'building_width_m', 12), requirement('bd', 'building_depth_m', 15)]
+        # A stated building size is its outside size: the walls' outer faces (QA 2026-12-10).
         rules = P.resolve({'streets': ['N'], 'parking': {'placement': 'none'}}, 'عمارة', rows, 'C')
-        self.assertEqual(rules['envelope'], [4.0, 3.0, 12.0, 15.0])
+        self.assertEqual(rules['envelope_faces'], [4.0, 3.0, 12.0, 15.0])
+        self.assertEqual(rules['envelope'], [4.1, 3.1, 11.8, 14.8])
         rules = P.resolve({'streets': ['E'], 'parking': {'placement': 'none'}}, 'عمارة', rows, 'C')
-        self.assertEqual(rules['envelope'], [5.0, 5.0, 12.0, 15.0])
+        self.assertEqual(rules['envelope_faces'], [5.0, 5.0, 12.0, 15.0])
+        self.assertEqual(rules['envelope'], [5.1, 5.1, 11.8, 14.8])
 
     def test_client_plot_blocks_are_strict(self):
         # Three streets were refused here until a plot could front up to four (owner,
@@ -183,9 +204,28 @@ class SeveralStreets(unittest.TestCase):
             with self.subTest(plot=case['plot']):
                 rules = P.resolve(case['plot'], case['brief'], program(**case['kw']), 'C')
                 # Every key the block had then is unchanged; the per-side widths are new keys.
-                self.assertEqual({k: rules[k] for k in case['rules']}, case['rules'])
-                self.assertEqual(set(rules) - set(case['rules']), {'street_widths_m', 'street_width_sources'})
-                self.assertEqual(P.prompt_text(rules), case['prompt'])
+                # QA 2026-12-10 (H1): the old envelope is now the faces box, the planners'
+                # envelope is that box less half the exterior wall, and the buildable-area
+                # line says the setback is measured to the wall's outer face.
+                old = case['rules']
+                same = [k for k in old if k not in ('envelope', 'assumptions')]
+                self.assertEqual({k: rules[k] for k in same}, {k: old[k] for k in same})
+                self.assertEqual(rules['envelope_faces'], old['envelope'])
+                self.assertEqual(rules['envelope'], inset(old['envelope']))
+                self.assertEqual(rules['assumptions'], old['assumptions'][:-1] + [faces_line(old['assumptions'][-1])])
+                self.assertEqual(set(rules) - set(old),
+                                 {'street_widths_m', 'street_width_sources', 'envelope_faces', 'envelope_wall_t'})
+                fx, fz, fw, fd = old['envelope']
+                ex, ez, ew, ed = rules['envelope']
+                f = P._fmt
+                was = ('- المساحة القابلة للبناء: x من ' + f(fx) + ' إلى ' + f(fx + fw) + ' وz من ' + f(fz) + ' إلى '
+                       + f(fz + fd) + ' (' + f(fw) + ' × ' + f(fd) + ' م). ضع كل غرف كل الأدوار داخلها، ')
+                now = ('- المساحة القابلة للبناء حتى الوجه الخارجي للجدران: x من ' + f(fx) + ' إلى ' + f(fx + fw)
+                       + ' وz من ' + f(fz) + ' إلى ' + f(fz + fd) + '. مستطيلات الغرف على محاور الجدران، فضع كل غرف '
+                       'كل الأدوار داخل x من ' + f(ex) + ' إلى ' + f(ex + ew) + ' وz من ' + f(ez) + ' إلى '
+                       + f(ez + ed) + ' (' + f(ew) + ' × ' + f(ed) + ' م، نصف سماكة الجدار الخارجي داخل خط الارتداد)، ')
+                self.assertEqual(case['prompt'].count(was), 1)
+                self.assertEqual(P.prompt_text(rules), case['prompt'].replace(was, now))
                 self.assertEqual(rules['street_widths_m'][rules['streets'][0]], rules['street_width_m'])
 
     def test_four_streets_each_set_back_by_its_own_width(self):
@@ -381,8 +421,14 @@ class PassingLayouts(unittest.TestCase):
         self.assertTrue(review['can_approve'])
         self.assertEqual(review['scopes']['plot_rules'], 'PASS')
         # Review 2026-12-01 (#7): a kitchen without a window is a note (a bedroom, living room or majlis blocks).
-        self.assertEqual(codes(review['advisories']), {'PLOT_PARKING_NOT_PROVIDED', 'PLOT_UNIT_AREA_OFF_TARGET',
-                                                       'ROOM_NO_EXTERIOR_WINDOW'})
+        # QA 2026-12-10 (H1): inside the faces box less half the wall each flat is 124.82 m²,
+        # within the option's 102 m² ± 25 % (it was 128 m², just over), so no area note now.
+        self.assertEqual(codes(review['advisories']), {'PLOT_PARKING_NOT_PROVIDED', 'ROOM_NO_EXTERIOR_WINDOW'})
+        flats = {}
+        for room in b['floors']['residential_2']['rooms']:
+            if room.get('unit_id'):
+                flats[room['unit_id']] = flats.get(room['unit_id'], 0) + room['rect'][2] * room['rect'][3]
+        self.assertTrue(all(abs(a - 102) <= 102 * P.UNIT_AREA_TOLERANCE for a in flats.values()), flats)
         rooms = {(t, r['id']): r for t, f in b['floors'].items() for r in f['rooms']}
         self.assertEqual({rooms[tuple(a['room_ref'])]['role'] for a in review['advisories']
                           if a['code'] == 'ROOM_NO_EXTERIOR_WINDOW'}, {'kitchen'})
@@ -400,7 +446,8 @@ class PassingLayouts(unittest.TestCase):
         summary = P.summary(b, rules)
         self.assertEqual(summary['parking']['stalls'], stalls)
         self.assertEqual((summary['parking']['required'], summary['parking']['capacity']), (6, 6))
-        self.assertEqual(summary['envelope'], rules['envelope'])
+        # The dashed line drawn is the setback line, where the walls' outer faces stop.
+        self.assertEqual(summary['envelope'], rules['envelope_faces'])
 
     def test_the_plan_draws_the_requested_stalls_not_the_capacity(self):
         rows = program(levels=2, units=4, per_level=2)
@@ -475,8 +522,10 @@ class PassingLayouts(unittest.TestCase):
         blocking, advisory = P.check(b, rules)
         self.assertEqual(blocking, [])                          # no window was put on the party wall
         self.assertIn('PLOT_WINDOW_BELOW_DEFAULT', codes(advisory))
+        # The rear wall stands on the boundary: its outer face, not its centreline, is at 25.
         rear = next(r for r in b['floors']['residential_2']['rooms']
-                    if abs(r['rect'][1] + r['rect'][3] - 25) < 1e-6 and r['role'] == 'bedroom')
+                    if abs(r['rect'][1] + r['rect'][3] + P.wall_half(b, r) - 25) < 1e-6 and r['role'] == 'bedroom')
+        self.assertFalse(any(w['edge'] == 'S' for w in rear['windows']), 'the fallback put no window on the party wall')
         rear['windows'].append({'id': 'w_party', 'edge': 'S', 'offset': 1, 'width': 1, 'height': 1, 'sill': .9})
         self.assertIn('PLOT_OPENING_ON_BOUNDARY', codes(P.check(b, rules)[0]))
         moved = copy.deepcopy(b)
@@ -784,6 +833,74 @@ def command(**extra):
     return out
 
 
+class WallFaceSetbacks(unittest.TestCase):
+    """Live QA 2026-12-10 (H1): on a 24 m plot with 2 m side setbacks the villa's walls
+    stood centred on the setback lines (x 1.90 … 22.10 m to their outer faces) and every
+    check passed. A setback ends at the exterior wall's outer face."""
+
+    @staticmethod
+    def villa(x0):
+        w = (24 - 2 * x0) / 2
+        room = lambda rid, role, x: {'id': rid, 'role': role, 'name': rid, 'rect': [x, 6, w, 8],
+                                     'walls': ['N', 'S', 'E', 'W'], 'doors': [], 'windows': []}
+        return {'wall_t': 0.2, 'site': {'w': 24, 'd': 30}, 'meta': {'type': 'villa'},
+                'levels': [{'index': 0, 'template': 'g'}],
+                'floors': {'g': {'rooms': [room('living', 'living', x0), room('bed', 'bedroom', round(x0 + w, 4))]}}}
+
+    def rules(self):
+        return P.resolve({'streets': ['N'], 'setbacks_m': {'E': 2, 'W': 2}, 'parking': {'placement': 'none'}},
+                         'فيلا', program(width=24, depth=30, levels=1, units=1), None)
+
+    def outside(self, building, rules):
+        return [f for f in P.check(building, rules)[0] if f['code'] == 'PLOT_OUTSIDE_ENVELOPE']
+
+    def test_walls_centred_on_the_setback_line_cross_it(self):
+        rules = self.rules()
+        self.assertEqual(rules['envelope_faces'][0::2], [2.0, 20.0])
+        self.assertEqual(rules['envelope'][0::2], [2.1, 19.8])
+        found = self.outside(self.villa(2.0), rules)
+        self.assertEqual(len(found), 1)
+        self.assertIn('تتجاوز جدرانها الخارجية المساحة القابلة للبناء', found[0]['message'])
+        self.assertIn('حتى الوجه الخارجي للجدار', found[0]['message'])
+        self.assertEqual(self.outside(self.villa(2.1), rules), [], 'outer faces on the 2 m lines pass')
+        # The repair is told the rectangle the room rects must keep to.
+        self.assertIn('x >= 2.1', P.repair_instruction(P.envelope_findings(self.villa(2.0), rules)))
+
+    def test_a_version_saved_with_the_old_rules_keeps_its_measure(self):
+        rules = self.rules()
+        saved = {k: v for k, v in rules.items() if k not in ('envelope_faces', 'envelope_wall_t')}
+        saved['envelope'] = list(rules['envelope_faces'])
+        self.assertEqual(self.outside(self.villa(2.0), saved), [])
+
+    def test_the_brief_match_measures_to_the_outer_face(self):
+        from acs_brief_check import setbacks as open_strips
+        self.assertAlmostEqual(open_strips(self.villa(2.0))['W'], 1.9)
+        self.assertAlmostEqual(open_strips(self.villa(2.1))['W'], 2.0)
+        self.assertAlmostEqual(open_strips(self.villa(2.1))['E'], 2.0)
+
+    def test_a_setback_stated_in_the_brief_blocks_with_the_face_distance(self):
+        import acs_brief_reader as BRIEF
+        stated = {'site': {'setbacks_m': {'N': None, 'E': 2, 'S': None, 'W': 2}}}
+        with patch.object(BRIEF, 'usable', return_value=stated):
+            at_line = self.villa(2.0)
+            at_line['meta']['acs_brief_program'] = stated
+            hard, _ = P.default_check(at_line, 'فيلا', [])
+            self.assertEqual(codes(hard), {'PLOT_SETBACK_VIOLATED'})
+            self.assertTrue(any('الغرب 1.9 م حتى الوجه الخارجي للجدار، والمذكور في وصفك 2 م' in f['message']
+                                for f in hard), hard)
+            inside = self.villa(2.1)
+            inside['meta']['acs_brief_program'] = stated
+            self.assertEqual(P.default_check(inside, 'فيلا', [])[0], [])
+
+    def test_setbacks_only_recorded_on_the_version_keep_the_centreline(self):
+        # The ready examples record their planners' setbacks; their walls stand on the lines.
+        recorded = self.villa(2.0)
+        recorded['site']['setbacks_m'] = {'E': 2, 'W': 2}
+        hard, soft = P.default_check(recorded, 'فيلا', [])
+        self.assertEqual(hard, [])
+        self.assertNotIn('PLOT_OUTSIDE_ENVELOPE', codes(soft))
+
+
 class Contract(unittest.TestCase):
     def test_generation_command_accepts_a_plot_block_and_preflights_it(self):
         self.assertEqual(S.generation_command(command(plot=NO_PARKING))['plot'], NO_PARKING)
@@ -813,7 +930,7 @@ class Contract(unittest.TestCase):
             self.assertEqual(fixture.store.workspace_snapshot(PROJECT, actor_id=ACTOR) and
                              S.workspace(fixture.store, PROJECT, ACTOR).get(rid).model['meta'][P.META_KEY], rules)
             self.assertTrue(view['authority']['can_approve_concept'])
-            self.assertEqual(view['plot_rules']['envelope'], rules['envelope'])
+            self.assertEqual(view['plot_rules']['envelope'], rules['envelope_faces'])
             advisories = [f for f in view['review_findings'] if f.get('severity') == 'advisory']
             self.assertTrue(advisories and all(f['message'].startswith('ملاحظة استشارية') for f in advisories))
             for text in rules['assumptions']:
@@ -875,7 +992,8 @@ class GenerationPipeline(unittest.TestCase):
         chunks = [c for c in self.calls if c['stage'] == 'plan_chunk']
         self.assertTrue(chunks)
         for call in chunks:
-            self.assertIn('المساحة القابلة للبناء: x من 2 إلى 18 وz من 3 إلى 23', call['text'])
+            self.assertIn('المساحة القابلة للبناء حتى الوجه الخارجي للجدران: x من 2 إلى 18 وz من 3 إلى 23', call['text'])
+            self.assertIn('داخل x من 2.1 إلى 17.9 وz من 3.1 إلى 22.9', call['text'])
             self.assertIn('قالب الدور الأرضي (residential_2_ground) مستقل عن قالب الدور المتكرر (residential_2)', call['text'])
             self.assertIn('اشتراطات الأرض', call['text'])
             self.assertNotIn('لا تضف مصعداً أو ارتدادات أو موقفاً', call['text'])
@@ -902,14 +1020,14 @@ class GenerationPipeline(unittest.TestCase):
         bad = copy.deepcopy(self.reference)
         for floor in bad['floors'].values():
             for room in floor['rooms']:
-                if abs(room['rect'][0] + room['rect'][2] - 18) < 1e-6:
+                if abs(room['rect'][0] + room['rect'][2] - 17.9) < 1e-6:   # east wall face on the 18 m line
                     room['rect'][2] += 0.5                            # east rooms cross the side setback
         calls = []
         def provider(text, **kw):
             consume()
             calls.append(kw.get('stage'))
             if kw.get('stage') == 'repair':
-                self.assertIn('BUILDABLE ENVELOPE: every room rect must satisfy x >= 2, z >= 3, x + w <= 18, z + d <= 23',
+                self.assertIn('BUILDABLE ENVELOPE: every room rect must satisfy x >= 2.1, z >= 3.1, x + w <= 17.9, z + d <= 22.9',
                               kw['system_override'])
                 self.assertIn('PLOT_OUTSIDE_ENVELOPE', text)
                 return json.dumps({'floors': {t: {'rooms': [{k: r[k] for k in ('id', 'name', 'role', 'unit_id', 'core_id', 'rect', 'walls') if k in r}

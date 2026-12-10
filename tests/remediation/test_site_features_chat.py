@@ -45,8 +45,11 @@ from test_plot_rules import REVIEW_BRIEF, REVIEW_REQUIREMENTS, command as plot_c
 
 POOL_REQUEST = 'أضف مسبحًا بمقاس ٦ × ٣ م وعمق ١.٤ م، وحديقة خضراء، في الفناء الخلفي'
 DESIGNER_REQUEST = 'أضف مسبح في الحديقة الخلفية، تقريبًا ٤ × ٨ م، مع ممشى حوله.'
-# A 6 m rear setback leaves a strip behind the envelope, like the QA villa's back yard.
-REAR_YARD_PLOT = {'streets': ['N'], 'parking': {'placement': 'none'}, 'setbacks_m': {'S': 6}}
+# A deep rear setback leaves a strip behind the envelope, like the QA villa's back yard.
+# 5.8 m: with the 3 m front setback the walls' outer faces have 16.2 m, and the envelope
+# their centrelines fill 16 m, the depth the plot fallback's two flats need (live QA
+# 2026-12-10, H1: a setback is measured to the outer face of the wall).
+REAR_YARD_PLOT = {'streets': ['N'], 'parking': {'placement': 'none'}, 'setbacks_m': {'S': 5.8}}
 GROUND = 'residential_2_ground'
 YARD_NOTE = ('حُوِّل «الفناء الخلفي» (17 × 5.5 م)، وهو فراغ خارجي رُسم غرفةً، إلى حديقة ضمن عناصر الموقع '
              'ليظهر في المخطط والمجسّم ولا يُعامل غرفةً. وأُزيلت النباتات المرسومة داخله لأن الحديقة تُرسم مسطحًا أخضر.')

@@ -44,6 +44,9 @@ export const PLAN_TO_PROVIDER='تُرسل الصفحة المختارة لكل �
 export const BRIEF_TO_PROVIDER='يُرسل وصفك إلى Anthropic (مزوّد الذكاء الاصطناعي) ليصمّم منه، وتبقى جلسة التصميم (وصفك وما يكتبه المصمم) عند Anthropic.';
 
 const $ = id => document.getElementById(id);
+// Live QA 2026-12-10: the project a tab opens stays that tab's on refresh (sessionStorage),
+// and is the one a new tab opens (localStorage), as engine-guard.js bootstrapProject reads them.
+const keepProject=project=>{for(const store of ['localStorage','sessionStorage']){try{project?globalThis[store].setItem('acs_project_v1',JSON.stringify(project)):globalThis[store].removeItem('acs_project_v1');}catch(e){}}};
 const scopeNames = {rectangular_geometry:'الأبعاد والتداخلات',program:'المتطلبات المقاسة',topology:'الترابط والفتحات',vertical_circulation:'محاذاة النوى بين الأدوار',warehouse_expansion_reserve:'حماية مساحة التوسّع المعلنة',regulatory_compliance:'الامتثال التنظيمي',structural_safety:'السلامة الإنشائية'};
 const ROOM_SIZE_ACCEPT={proposed:'أوافق على المقاس المقترح',short:'أوافق على المقاس المنفّذ'};
 // Owner 2026-12-01: a room's size is clear between the wall faces (the server measures it, acs_room_dimensions).
@@ -2983,7 +2986,7 @@ function mount(){
     const s=await window.ACS_AUTH.freshSession();if(!s)throw new Error('انتهت جلسة الدخول. سجّل الدخول ثم أعد المحاولة؛ بقي الاسم كما هو.');
     await window.ACS_AUTH.acsFetchJSON('/v1/auth/projects',{action:'rename',project_id:projectId,name},s.access_token);
     await projectList();$('cwDeleteProjectName').textContent='«'+name+'»';
-    try{localStorage.setItem('acs_project_v1',JSON.stringify({id:projectId,name}));}catch(e){}
+    keepProject({id:projectId,name});
     status('تغيّر اسم المشروع إلى «'+name+'».');}));
   $('cwDeleteAccountWord').addEventListener('input',e=>{$('cwDeleteAccount').disabled=e.target.value.trim()!=='حذف';});
   const leaveWorkspace=()=>{stopProgress();clearTimeout(pollTimer);revisionEpoch++;clearViewer();state=null;packet=null;root.hidden=true;};
@@ -2994,7 +2997,7 @@ function mount(){
     const name=$('cwProject').selectedOptions[0]?.textContent||'';
     const data=await window.ACS_AUTH.acsFetchJSON('/v1/auth/projects',{action:'delete',project_id:projectId},s.access_token);
     leaveWorkspace();
-    try{const next=data.projects?.[0];if(next)localStorage.setItem('acs_project_v1',JSON.stringify(next));else localStorage.removeItem('acs_project_v1');sessionStorage.setItem('acs_project_deleted',name||'1');}catch(e){}
+    {const next=data.projects?.[0];keepProject(next||null);try{sessionStorage.setItem('acs_project_deleted',name||'1');}catch(e){}}
     location.reload();}));
   $('cwDeleteAccount').addEventListener('click',()=>run(async()=>{
     if($('cwDeleteAccountWord').value.trim()!=='حذف')return;
@@ -3018,8 +3021,8 @@ function mount(){
     }
     download(JSON.stringify(copy,null,1),'ACS-نسخة-بياناتي-'+copy.exported_at.slice(0,10)+'.json','application/json');
     status('نُزّلت نسخة بياناتك: '+copy.projects.length+' مشروع.');}));
-  $('cwProject').addEventListener('change',()=>{revisionEpoch++;clearViewer();state=null;packet=null;root.hidden=true;try{localStorage.setItem('acs_project_v1',JSON.stringify({id:$('cwProject').value}));}catch(e){}location.reload();});
-  $('cwNewProjectForm').addEventListener('submit',e=>{e.preventDefault();run(async()=>{const s=await window.ACS_AUTH.freshSession();const data=await window.ACS_AUTH.acsFetchJSON('/v1/auth/projects',{action:'create',name:$('cwProjectName').value},s.access_token);localStorage.setItem('acs_project_v1',JSON.stringify(data.projects[0]));location.reload();});});
+  $('cwProject').addEventListener('change',()=>{revisionEpoch++;clearViewer();state=null;packet=null;root.hidden=true;keepProject({id:$('cwProject').value});location.reload();});
+  $('cwNewProjectForm').addEventListener('submit',e=>{e.preventDefault();run(async()=>{const s=await window.ACS_AUTH.freshSession();const data=await window.ACS_AUTH.acsFetchJSON('/v1/auth/projects',{action:'create',name:$('cwProjectName').value},s.access_token);keepProject(data.projects[0]);location.reload();});});
 }
 // Owner 2026-12-09: «ابدأ بمثال» examples with a ready design (acs_ready_examples) open it
 // free: no AI request, no job, not counted in the trial's designs. An empty project takes
@@ -3053,7 +3056,7 @@ function openReadyExample(starter){
     status('جارٍ إنشاء مشروع جديد للمثال «'+starter.label+'»؛ مشروعك الحالي لا يتغيّر…');
     const s=await window.ACS_AUTH.freshSession();
     const data=await window.ACS_AUTH.acsFetchJSON('/v1/auth/projects',{action:'create',name:('مثال: '+starter.label).slice(0,200)},s.access_token);
-    localStorage.setItem('acs_project_v1',JSON.stringify(data.projects[0]));
+    keepProject(data.projects[0]);
     try{sessionStorage.setItem(READY_KEY,JSON.stringify({id:starter.id,label:starter.label,project:data.projects[0]?.id}));}catch(e){}
     location.reload();
   });

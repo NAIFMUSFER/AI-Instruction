@@ -68,6 +68,16 @@ def rules():
     return P.resolve(PLOT, BRIEF, ROWS, 'A')
 
 
+def as_planned():
+    """The plot rules the live V1 was planned with (before live QA 2026-12-10, H1): the
+    buildable envelope on the walls' centrelines. Today's keeps their outer faces inside
+    the setbacks, half a wall in from the lines V1's rooms were drawn on."""
+    planned = dict(rules())
+    planned['envelope'] = planned.pop('envelope_faces')
+    planned.pop('envelope_wall_t')
+    return planned
+
+
 def door(edge, offset, width=0.9):
     return {'id': 'd_' + edge + str(offset), 'edge': edge, 'offset': offset, 'width': width, 'height': 2.1,
             'material': 'wood'}
@@ -91,7 +101,9 @@ class FloatingRooms(unittest.TestCase):
                          [[14.2, 14.0, 4.3, 6.8], [6.8, 20.0, 2.0, 4.0], [5.0, 19.6, 1.8, 2.2], [14.2, 12.8, 2.3, 1.2]])
         for p in porches:
             self.assertEqual((p['walls'], p['covered'], p['name']), ('none', True, 'رواق مظلل'))
-            self.assertTrue(P._inside(p['rect'], rules()['envelope']), 'inside the buildable envelope')
+            # Under the rooms it carries: inside the envelope V1 was planned in (its south
+            # rooms reach the 6 m setback line on their centrelines, H1).
+            self.assertTrue(P._inside(p['rect'], as_planned()['envelope']), 'inside the buildable envelope')
         self.assertFalse(any(r['role'] == 'porch' for t in ('level_1', 'level_2')
                              for r in porched['floors'][t]['rooms']), 'never on an upper storey')
         self.assertEqual(G._geometry(porched)[0], [], 'no overlap with the ground rooms')

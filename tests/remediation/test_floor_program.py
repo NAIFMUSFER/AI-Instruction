@@ -167,7 +167,9 @@ class Manifest(unittest.TestCase):
         cores = {chunk['template']: {r['role']: r['rect'] for r in rooms} for chunk, rooms, _ in m['results']}
         self.assertEqual(set(cores), {'level_0', 'level_1', 'level_2'})
         self.assertEqual(len({json.dumps(c, sort_keys=True) for c in cores.values()}), 1, 'same rectangles on every floor')
-        self.assertEqual(cores['level_0'], {'stairs': [1.5, 5.5, 2.6, 5.0], 'elevator': [4.1, 8.3, 2.0, 2.2]})
+        # QA 2026-12-10 (H1): the stated corner is the block's outer face at (1.5, 5.5); the
+        # rectangles are on the wall centre lines, half the 0.2 m wall inside it.
+        self.assertEqual(cores['level_0'], {'stairs': [1.6, 5.6, 2.6, 5.0], 'elevator': [4.2, 8.4, 2.0, 2.2]})
         planned = {r['id'] for _, rooms, _ in m['results'] for r in rooms}
         self.assertFalse(planned & {z['id'] for z in m['pending']}, 'pre-placed zones are not asked again')
         self.assertEqual(len(m['pending']) + len(planned), len(m['zones']))
@@ -289,14 +291,17 @@ class Generation(unittest.TestCase):
             self.assertNotIn('برنامج المالك المؤكد', text, 'the per-floor rooms travel with their zones only')
             self.assertNotIn('room_count_by_level', text, 'per-floor rows stay out of the prompt')
             self.assertIn('CONFIRMED FLOOR PROGRAM', system)
-            self.assertIn('المساحة القابلة للبناء: x من 1.5 إلى 14.5 وz من 5.5 إلى 21.5 (13 × 16 م)', text)
+            # QA 2026-12-10 (H1): the 13 x 16 m block is to the walls' outer faces; the rooms'
+            # centreline rectangles go half a wall inside it.
+            self.assertIn('المساحة القابلة للبناء حتى الوجه الخارجي للجدران: x من 1.5 إلى 14.5 وz من 5.5 إلى 21.5', text)
+            self.assertIn('داخل x من 1.6 إلى 14.4 وz من 5.6 إلى 21.4 (12.8 × 15.8 م', text)
 
     def test_the_core_is_fixed_and_aligned_on_every_floor(self):
         for _, text, _ in self.provider.stage('plan_chunk'):
             context = json.loads(text.split('سياق التخطيط المشترك:\n', 1)[1].split('\n\n', 1)[0])
             fixed = {r['id']: r['rect'] for r in context['planned_rooms'] if r['role'] in ('stairs', 'elevator')}
             self.assertEqual(len(fixed), 6, 'stairs and lift of all three floors are planned before any chunk')
-            self.assertEqual({json.dumps(v) for k, v in fixed.items() if k.endswith('stairs')}, {'[1.5, 5.5, 2.6, 5.0]'})
+            self.assertEqual({json.dumps(v) for k, v in fixed.items() if k.endswith('stairs')}, {'[1.6, 5.6, 2.6, 5.0]'})
         building = self.out['building']
         cores = [{r['role']: r['rect'] for r in building['floors'][t]['rooms'] if r['role'] in ('stairs', 'elevator')}
                  for t in ('level_0', 'level_1', 'level_2')]

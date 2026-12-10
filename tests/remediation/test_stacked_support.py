@@ -57,8 +57,17 @@ PLOT = {'streets': ['N', 'E'], 'setbacks_m': {'N': 6, 'S': 6, 'W': 2.5, 'E': 5.5
 FLOATING = ['level_2_kitchen_1', 'level_2_laundry_1', 'level_2_pantry_1']
 
 
-def rules():
+def today():
     return P.resolve(PLOT, BRIEF, ROWS, 'A')
+
+
+def rules():
+    """The plot rules the live job ran with (before live QA 2026-12-10, H1): the
+    buildable envelope on the walls' centrelines, the land less its setbacks."""
+    planned = dict(today())
+    planned['envelope'] = planned.pop('envelope_faces')
+    planned.pop('envelope_wall_t')
+    return planned
 
 
 def room(building, level, rid):
@@ -87,6 +96,12 @@ class LiveBefore(unittest.TestCase):
         held = sum(max(0, G._span(corridor, b, 0)) * max(0, G._span(corridor, b, 1)) for b in below)
         self.assertAlmostEqual(held / (corridor[2] * corridor[3]), 0.5, places=9, msg='8.0 of 16.0 m')
         self.assertFalse([i for i in V.validate_building(LIVE)[0] if 'level_2_corridor' in i and 'معلّق' in i])
+
+    def test_drawn_on_the_setback_lines_under_the_rules_it_ran_with(self):
+        # H1: today the walls' outer faces keep the setbacks, so its outer rooms stand
+        # 0.10 m past today's envelope; the rules the job ran with had none of that.
+        self.assertEqual({i['code'] for i in P.check(LIVE, today())[0]}, {'PLOT_OUTSIDE_ENVELOPE'})
+        self.assertEqual(P.check(LIVE, rules())[0], [])
 
     def test_just_under_half_still_floats(self):
         value = copy.deepcopy(LIVE)

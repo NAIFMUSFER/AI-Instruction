@@ -587,18 +587,22 @@ STRETCH_STEPS = (1.0, 0.75, 0.5, 0.25)
 
 
 def _envelope(model):
-    """(x0, z0, x1, z1) the building may occupy: the plot rules' envelope, else
-    the plot less its stated setbacks, else the building's own outline."""
+    """(x0, z0, x1, z1) the room rects may occupy: the plot rules' land less its
+    setbacks, else the plot less its stated setbacks, inset by half the exterior
+    wall so that the wall's outer face keeps the setback (live QA 2026-12-10, H1)."""
     meta = model.get("meta") if isinstance(model.get("meta"), dict) else {}
     rules = meta.get("acs_plot_rules")
-    env = rules.get("envelope") if isinstance(rules, dict) else None
-    if isinstance(env, list) and len(env) == 4 and all(_num(v) for v in env):
-        return env[0], env[1], env[0] + env[2], env[1] + env[3]
+    h = thicknesses(model)["exterior"] / 2.0
+    if isinstance(rules, dict) and isinstance(rules.get("envelope"), list):
+        import acs_plot_rules as P
+        env = P.face_envelope(rules)
+        if isinstance(env, list) and len(env) == 4 and all(_num(v) for v in env):
+            return env[0] + h, env[1] + h, env[0] + env[2] - h, env[1] + env[3] - h
     site = model.get("site") if isinstance(model.get("site"), dict) else {}
     sb = site.get("setbacks_m")
     if _num(site.get("w")) and _num(site.get("d")) and isinstance(sb, dict) and \
             all(_num(sb.get(k)) and sb[k] >= 0 for k in ("N", "E", "S", "W")):
-        return sb["W"], sb["N"], site["w"] - sb["E"], site["d"] - sb["S"]
+        return sb["W"] + h, sb["N"] + h, site["w"] - sb["E"] - h, site["d"] - sb["S"] - h
     return None
 
 
