@@ -156,9 +156,8 @@ ENV ACS_ENV=production
 # /tmp (exports), its home (font caches) and, when ACS_RAW_DUMP_ENABLED is set, to
 # acs_raw_dumps under /app (acs_understand.RAW_DUMP_DIR_DEFAULT): that one folder is its.
 # The bytecode is compiled here, since the service can no longer write __pycache__.
-RUN useradd --create-home --uid 10001 acs \
- && python -m compileall -q /app \
- && install -d -o acs -g acs -m 0700 /app/acs_raw_dumps
+# On one line: the checks that read this file line by line (shlex) do not join continued lines.
+RUN useradd --create-home --uid 10001 acs && python -m compileall -q /app && install -d -o acs -g acs -m 0700 /app/acs_raw_dumps
 USER acs
 EXPOSE 8000
 # --no-access-log: acs_logging.RequestLine writes the request line without the
