@@ -14,7 +14,7 @@ const root = path.resolve(__dirname, '../..');
 const pub = path.join(root, 'public');
 const out = path.resolve(process.env.ACS_APARTMENT_EVIDENCE || 'logs/public-apartment');
 const live = process.env.ACS_APARTMENT_LIVE === '1';
-const origin = live ? 'https://sprightly-selkie-d906c3.netlify.app' : 'https://acs-guest.test';
+const origin = live ? 'https://naifmusfer.com' : 'https://acs-guest.test';
 const CASES = Object.freeze([
   {id:'riyadh-20x25',fixture:'riyadh-apartment-ar.txt',width:20,depth:25,levels:3,units:6,entrance:'N',courtyard:false,baseline:true},
   {id:'riyadh-24x28',fixture:'riyadh-apartment-24x28-ar.txt',width:24,depth:28,levels:4,units:8,entrance:'N',courtyard:false},

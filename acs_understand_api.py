@@ -128,13 +128,18 @@ async def acs_envelope_middleware(request: Request, call_next):
 
 
 # يسمح لموقع العميل (static HTML) بالنداء من المتصفح.
-# الافتراضي الآمن هو نطاق الواجهة على Netlify — لا "*" — حتى لا ينفتح
+# الافتراضي الآمن هو عناوين الواجهة الرسمية — لا "*" — حتى لا ينفتح
 # الخادم للجميع إذا نُشر بلا ضبط. اضبط ACS_ALLOWED_ORIGINS لتجاوزه
 # (نطاقات مفصولة بفواصل)؛ "*" مسموح صراحةً للتطوير المحلي فقط.
-_DEFAULT_ORIGIN = "https://sprightly-selkie-d906c3.netlify.app"
-_origins = [o.strip() for o in os.environ.get("ACS_ALLOWED_ORIGINS", _DEFAULT_ORIGIN).split(",") if o.strip()]
+# نطاق المالك هو عنوان الموقع الأساسي (public/app/boot/api-base.js OFFICIAL_ORIGIN).
+_DEFAULT_ORIGIN = "https://naifmusfer.com"
+# www وعنوان Netlify الأصلي يقدّمان الموقع نفسه (api-base.js OTHER_OFFICIAL_ORIGINS).
+_DEFAULT_ORIGINS = _DEFAULT_ORIGIN + ",https://www.naifmusfer.com,https://sprightly-selkie-d906c3.netlify.app"
+_origins = [o.strip() for o in os.environ.get("ACS_ALLOWED_ORIGINS", _DEFAULT_ORIGINS).split(",") if o.strip()]
 if not _origins:
     _origins = [_DEFAULT_ORIGIN]
+# Sign-in and email links return to the official address the page was opened on.
+AUTH_GATEWAY.set_official_origins(_origins)
 app.add_middleware(PLAN_HTTP.PlanCommandMiddleware)
 import acs_workspace_http as WORKSPACE_HTTP
 app.add_middleware(WORKSPACE_HTTP.WorkspaceMiddleware)

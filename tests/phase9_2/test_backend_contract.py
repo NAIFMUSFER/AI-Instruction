@@ -537,12 +537,14 @@ def main():
             big.status_code == 413
             and json.loads(big.text)['error']['code'] == E.ACS_PAYLOAD_TOO_LARGE)
 
-        origin = sorted(API._origins)[0]
-        pre = client.options('/v1/understand', headers={
-            'Origin': origin, 'Access-Control-Request-Method': 'POST'})
-        chk('the deployed frontend origin passes CORS preflight',
-            pre.headers.get('access-control-allow-origin') == origin,
-            str(dict(pre.headers)))
+        # Every official address passes: the owner's domain (the primary one),
+        # www and the Netlify address, which keeps serving the same site.
+        for origin in API._origins:
+            pre = client.options('/v1/understand', headers={
+                'Origin': origin, 'Access-Control-Request-Method': 'POST'})
+            chk('the deployed frontend origin %s passes CORS preflight' % origin,
+                pre.headers.get('access-control-allow-origin') == origin,
+                str(dict(pre.headers)))
         bad = client.options('/v1/understand', headers={
             'Origin': 'https://evil.example', 'Access-Control-Request-Method': 'POST'})
         chk('an unlisted origin is NOT granted CORS',
