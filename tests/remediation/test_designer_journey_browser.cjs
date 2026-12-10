@@ -801,13 +801,23 @@ async function deletion(page){
  assert.equal(await page.locator('#cwDeleteProject').isDisabled(),true,'project deletion waits for its checkbox');
  assert.equal(await page.locator('#cwDeleteAccount').isDisabled(),true,'account deletion waits for its word');
  assert.equal(await fits(page),true,'the settings card fits');
+ // Audit UXAD-09: the owner renames the open project from the same card.
+ assert.equal(await page.locator('#cwRenameName').inputValue(),name.split(' · ')[0],'the name field starts with the project name');
+ await page.locator('#cwRenameName').fill('فيلا العائلة');
+ await page.locator('#cwRenameProject').click();
+ await statusHas(page,'تغيّر اسم المشروع إلى «فيلا العائلة».');
+ const renamed=await page.locator('#cwProject option:checked').textContent();
+ assert.ok(renamed.startsWith('فيلا العائلة'),'the picker shows the new name: '+renamed);
+ assert.equal(await page.locator('#cwDeleteProjectName').textContent(),'«فيلا العائلة»','the deletion names the project as it is now called');
+ assert.equal(await fits(page),true,'the settings card still fits');
+ console.log('PASS a project renamed at 393px from its settings: the picker and the deletion card take the new name');
  await page.locator('#cwDeleteProjectConfirm').check();
  await Promise.all([page.waitForEvent('framenavigated',frame=>frame===page.mainFrame()),page.locator('#cwDeleteProject').click()]);
  // QA 2026-11-29: the next project opened with no word of the deletion.
- await statusHas(page,'حُذف المشروع «'+name+'» نهائيًا');
+ await statusHas(page,'حُذف المشروع «'+renamed+'» نهائيًا');
  await page.waitForFunction(()=>{const box=document.querySelector('#cwToast');return !box.hidden&&box.textContent.includes('أنت الآن في مشروع «');});
  const left=await page.locator('#cwProject option').allTextContents();
- assert.equal(left.length,before-1);assert.ok(!left.includes(name),'the deleted project is gone from the list');
+ assert.equal(left.length,before-1);assert.ok(!left.includes(renamed),'the deleted project is gone from the list');
  await page.locator('#cwSettingsToggle').click();
  await page.locator('#cwDeleteAccountWord').fill('احذف');
  assert.equal(await page.locator('#cwDeleteAccount').isDisabled(),true,'only the exact word arms it');

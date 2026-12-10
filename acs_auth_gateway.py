@@ -853,6 +853,27 @@ def _projects(token: str, body: dict) -> tuple[int, dict]:
             # (projects others shared with this account are not its own to open first).
             status, rows = _request("POST", "/rest/v1/acs_projects", token=token,
                                     payload={"owner_id": user["id"], "name": DEFAULT_PROJECT_NAME}, prefer="return=representation")
+    elif action == "rename":
+        # Audit UXAD-09: the owner renames a project. The database lets an owner change the
+        # name column only (grant update (name), policy acs_projects_update_owner); the filter
+        # on owner_id makes a project shared with this account refuse plainly here.
+        project_id, name = body.get("project_id"), body.get("name")
+        if not isinstance(project_id, str) or str(uuid.UUID(project_id)) != project_id:
+            raise ValueError("invalid project id")
+        if not isinstance(name, str) or not 1 <= len(name.strip()) <= 200:
+            return 400, {"ok": False, "error": {"code": "PROJECT_NAME_REQUIRED",
+                                                "message": "اكتب اسمًا للمشروع لا يزيد على 200 حرف."}}
+        status, renamed = _request("PATCH", "/rest/v1/acs_projects?id=eq." + project_id + "&owner_id=eq." + user["id"],
+                                   token=token, payload={"name": name.strip()}, prefer="return=representation")
+        if status >= 400:
+            if status == 401:
+                return _safe_project_error(status)
+            return (status if status in (403, 429) else 503), {"ok": False, "error": {
+                "code": "PROJECT_RENAME_FAILED", "message": "تعذّر تغيير الاسم الآن؛ بقي الاسم كما هو. حاول بعد قليل."}}
+        if not isinstance(renamed, list) or len(renamed) != 1:
+            return 404, {"ok": False, "error": {"code": "PROJECT_RENAME_NOT_OWNER",
+                                                "message": "يغيّر اسمَ المشروع مالكُه فقط."}}
+        status, rows = _request("GET", PROJECT_LIST, token=token)
     elif action == "export":
         # Audit PDPL-04: a copy of the member's own data (_export_account, _export_project).
         return _export_project(token, user["id"], body) if "project_id" in body else _export_account(token, user)
@@ -889,7 +910,7 @@ def _projects(token: str, body: dict) -> tuple[int, dict]:
         return _safe_auth_error(502, {})
     if action == "create" and len(rows) != 1:
         return _safe_auth_error(502, {})
-    if action in ("list", "delete"):
+    if action in ("list", "delete", "rename"):
         roles = _shared_roles(token, user["id"], rows)
         rows = [_listed(row, user["id"]) for row in rows if _can_open(row, user["id"], roles)]
     return 200, {"ok": True, "projects": rows}

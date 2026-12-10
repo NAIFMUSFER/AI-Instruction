@@ -105,3 +105,31 @@ assert.deepEqual(readCarry({local:JSON.stringify({brief:'قديم',at:Date.now()
 assert.deepEqual(readCarry({local:'{not json'}),{brief:'',left:0},'a damaged copy is dropped');
 assert.deepEqual(readCarry({}),{brief:'',left:0});
 console.log('PASS: the carried brief fills an empty description once, in this tab or the one a confirmation e-mail opens');
+
+// Audit UXF-08: a visitor who wrote a brief and signed up from the top «دخول» or the ways
+// list lost it; only the designer's invitation carried it. Any sign-in link now does, unless
+// it opens an example; an empty box carries nothing, and other links are left alone.
+{
+  const from=guest.indexOf('  // Audit UXF-08'),to=guest.indexOf("  const upload = $('impFile');",from);
+  assert.ok(from>0&&to>from,'the sign-in carry is found');
+  const run=(brief,href)=>{
+    const store=new Map(),kept=new Map();let listener=null;
+    const link={getAttribute:()=>href};
+    const context=vm.createContext({Date,JSON,
+      $:id=>id==='descText'?{value:brief}:null,
+      sessionStorage:{setItem:(k,v)=>store.set(k,v)},localStorage:{setItem:(k,v)=>kept.set(k,v)},
+      document:{addEventListener:(type,fn,capture)=>{assert.equal(type,'click');assert.equal(capture,true,'it runs before the link leaves');listener=fn;}}});
+    vm.runInContext(guest.slice(from,to),context);
+    listener({target:{closest:selector=>href&&href.startsWith('/?signin=1')&&selector==='a[href^="/?signin=1"]'?link:null}});
+    return {store,kept};
+  };
+  const top=run('  فيلا دورين: مجلس رجال ومطبخ مفتوح  ','/?signin=1');
+  assert.equal(top.store.get('acs_carry_brief'),'فيلا دورين: مجلس رجال ومطبخ مفتوح');
+  assert.equal(JSON.parse(top.kept.get('acs_carry_brief')).brief,'فيلا دورين: مجلس رجال ومطبخ مفتوح','a dated copy for the confirmation e-mail tab');
+  assert.equal(run('عمارة سكنية','/?signin=1&signup=1').store.get('acs_carry_brief'),'عمارة سكنية','«ابدأ مجانًا» carries it too');
+  assert.equal(run('عمارة سكنية','/?signin=1&example=apartment-20x25').store.size,0,'a link that opens an example carries none');
+  assert.equal(run('   ','/?signin=1').store.size,0,'an empty box carries nothing');
+  assert.equal(run('عمارة سكنية','/privacy/').store.size,0,'other links are left alone');
+  assert.equal(run('x'.repeat(9000),'/?signin=1').store.get('acs_carry_brief').length,8000,'held to the designer brief size');
+  console.log('PASS: a brief written before any sign-in link reaches the designer (audit UXF-08)');
+}

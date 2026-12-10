@@ -458,6 +458,13 @@ def application(database,designer=False):
         if path=='/rest/v1/acs_projects' and method=='POST':
             project={'id':str(uuid.uuid4()),'name':kwargs['payload']['name'],'owner_id':ACTOR}
             db.create_project(project['id'],owner_id=ACTOR);projects.append(project);return 201,[project]
+        if path.startswith('/rest/v1/acs_projects?') and method=='PATCH':
+            # Audit UXAD-09: an owner renames a project; the name is the only column written.
+            query=urllib.parse.parse_qs(urllib.parse.urlsplit(path).query)
+            if set(kwargs['payload'])!={'name'}:return 403,{'message':'permission denied for table acs_projects'}
+            rows=[p for p in projects if query.get('id')==['eq.'+p['id']] and query.get('owner_id')==['eq.'+p['owner_id']]]
+            for p in rows:p['name']=kwargs['payload']['name']
+            return 200,rows
         if path.startswith('/rest/v1/acs_projects?'):
             query=urllib.parse.parse_qs(urllib.parse.urlsplit(path).query)
             selected=query.get('id',[None])[0]
