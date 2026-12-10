@@ -114,6 +114,31 @@ class Validator(unittest.TestCase):
         self.assertTrue({'site.street_sides', 'site.street_widths_m'} <= set(changes))
         self.assertEqual(B.validate_program(fitted)['site']['street_widths_m'], {'E': 14})
 
+    def test_a_deeds_four_sides_are_kept_and_an_odd_plot_is_said(self):
+        # B11: the deed's boundary lengths by side; opposite sides that differ are the
+        # rectangle inside, said with the right angles it assumes.
+        p = owner_program()
+        p['site'].update(width_m=20, depth_m=30, area_m2=None, sides_m={'N': 20, 'S': 20.5, 'E': 30, 'W': 31})
+        out = B.validate_program(p)
+        self.assertEqual(out['site']['sides_m'], {'N': 20, 'E': 30, 'S': 20.5, 'W': 31})
+        self.assertEqual(B.validate_program(out), out, 'still a fixed point')
+        [note] = [c for c in out['checks'] if c['code'] == 'PLOT_NOT_RECTANGLE']
+        self.assertEqual(note['message'], 'الأرض ليست مستطيلة؛ سنستخدم مستطيلًا داخلها بمساحة 600 م² '
+                                          'من نحو 617.63 م². افترضنا الزوايا قائمة.')   # 20.25 × 30.5, a half up as the page
+        self.assertNotIn('sides_m', B.validate_program(owner_program())['site'])
+        p['site']['sides_m'] = {'N': 20, 'S': 20.03, 'E': 30, 'W': 30}   # within 5 cm: the rectangle itself
+        self.assertNotIn('PLOT_NOT_RECTANGLE', [c['code'] for c in B.validate_program(p)['checks']])
+        for bad in ({'N': 1}, {'N': 'long'}, {'N': 20, 'X': 3}, [20, 30]):
+            with self.subTest(bad=bad):
+                p = owner_program(); p['site']['sides_m'] = bad
+                with self.assertRaises(PlanError) as caught:
+                    B.validate_program(p)
+                self.assertEqual(caught.exception.code, 'BRIEF_PROGRAM_INVALID')
+        raw = owner_program(); raw['site']['sides_m'] = {'N': 25, 'S': 900, 'E': 35, 'W': 35}
+        fitted, changes = B.normalize_reply(raw)
+        self.assertEqual((fitted['site']['sides_m'], 'site.sides_m' in changes),
+                         ({'N': 25, 'E': 35, 'S': None, 'W': 35}, True))
+
     def test_impossible_geometry_is_inconsistent(self):
         def broken(change):
             p = owner_program(); change(p)

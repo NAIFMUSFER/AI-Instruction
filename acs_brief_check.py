@@ -557,8 +557,91 @@ _PLOT = re.compile(_B + r"[وب]?(?:ال)?(?:ارض(?:ين|ان)?|قطعه\s+(?:
                    + NUM + r")(?![\d.])")
 
 
+# ── B11: the deed's side lengths (G-12 part A) ───────────────────────────────
+# A Saudi deed gives a plot by its four boundaries: «شمالاً ٢٥ م، جنوباً ٢٤٫٥ م، شرقاً
+# ٣٥ م، غرباً ٣٥ م», or «الشمال والجنوب 35 م، الشرق 11.12 م، الغرب 12.5 م». Opposite
+# sides equal within LENGTH_TOL make the rectangle that is the plot. Otherwise ACS uses
+# the rectangle of the shorter north/south side (the plot's west-east width) by the
+# shorter east/west side (its depth), which lies inside the plot only when its corners
+# are right angles: the row says so, with its area against the plot's (the deed's area
+# when the brief types it, else «نحو» the product of the mean sides), and the owner
+# confirms it where he confirms what ACS read (the designer's confirmation, the form's
+# inferred plot). «أرض شبه منحرف» says the same of a plot given as a pair. A street
+# («على شارع شرقي 20 م») or a setback is no boundary. brief-program.mjs deedSides
+# reads the same words (test_reading_slips).
+_DEED_KEY = {"شمال": "N", "جنوب": "S", "شرق": "E", "غرب": "W"}
+_DEED_WORD = r"(?:ال)?(?:(?:حد|ضلع)\s+(?:ال)?)?(?:شمال|جنوب|شرق|غرب)(?:ا|ي|يه)?"
+_DEED_ITEM = re.compile(r"(?<![\w])(?P<sides>" + _DEED_WORD + r"(?:\s*(?:و|،|,)\s*" + _DEED_WORD + r")*)"
+                        r"\s*[:：]?\s*(?:(?:بطول|طوله|طولها)\s*)?(?P<n>" + NUM + r")\s*(?:م|متر|مترا|امتار)(?![\w²2])")
+_DEED_SIDE = re.compile(r"(?:شمال|جنوب|شرق|غرب)")
+_DEED_NOT = re.compile(r"(?:شارع|ارتداد\S*|بارتداد\S*|واجهه|مدخل|باب|عرض|بعرض|عمق|جهه|من|الي|علي|نحو)\s*$")
+_DEED_AREA = re.compile(r"(?:مساحه\s+(?:ال)?(?:ارض|قطعه|صك)|(?<![\w])[وب]?(?:ال)?(?:ارض|قطعه|صك)\S*[^.\n؛]{0,40}?مساحت(?:ها|ه))"
+                        r"\s*[:=]?\s*(?P<a>\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*(?:م\s*(?:2|²)|م²|متر\s*مربع)")
+# «… غربًا 35 م ومساحتها 875 م²»، «، بمساحة 875 م²»: the area said with the sides is the plot's.
+_DEED_AREA_AFTER = re.compile(r"\s*[،,]?\s*(?:و|ب)?(?:ال)?مساح(?:ه|تها|ته)(?:\s+(?:ال)?(?:ارض|صك|اجماليه))?\s*[:=]?\s*"
+                              r"(?P<a>\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*(?:م\s*(?:2|²)|م²|متر\s*مربع)")
+_TRAPEZOID = re.compile(r"(?<![\w])[وبفل]?(?:ال|ل)?(?:ارض|قطعه)\s+(?:[^\s.،؛:]+\s+){0,2}?شبه\s+منحرف(?:ه)?(?![\w])")
+NOT_RECTANGLE = "الأرض ليست مستطيلة؛ سنستخدم مستطيلًا داخلها بمساحة %s م²%s. افترضنا الزوايا قائمة."
+
+
+def round2(value):
+    """``value`` to the hundredth as the page rounds it (Math.round(v * 100) / 100: a half
+    goes up), so a deed's estimate such as 20.25 × 30.5 = 617.625 m² reads 617.63 on both."""
+    n = float(value) * 100
+    whole = math.floor(n)
+    return (whole + (1 if n - whole >= 0.5 else 0)) / 100
+
+
+def plot_notice(inner, whole=None, said=False):
+    """«الأرض ليست مستطيلة؛ سنستخدم مستطيلًا داخلها بمساحة 389.2 م² من نحو 413.35 م². افترضنا
+    الزوايا قائمة.»: ``whole`` the plot's area, the deed's when ``said``, else an estimate."""
+    of = "" if whole is None else " من %s%s م²" % ("" if said else "نحو ", _f(whole))
+    return NOT_RECTANGLE % (_f(inner), of)
+
+
+def deed_sides(brief):
+    """The four boundary lengths ``brief`` states, read as a deed gives them, or None:
+    {"sides": {"N", "S", "E", "W"}, "rectangle", "plot": [width, depth], "inner_m2",
+    "area_m2", "area_said", "span": (start, end) over plain(brief), "evidence"}. Each
+    side is said once (two lengths for one side, or a side left out, is no reading)."""
+    text, where = normal(brief)
+    low = text.lower()
+    found, first, last = {}, None, None
+    for m in _DEED_ITEM.finditer(low):
+        clause = low[max(low.rfind(c, 0, m.start()) for c in ".\n؛") + 1:m.start()]
+        if "ارتداد" in clause or _DEED_NOT.search(clause):
+            continue
+        value = float(m.group("n"))
+        for word in _DEED_SIDE.findall(m.group("sides")):
+            found.setdefault(_DEED_KEY[word], set()).add(value)
+        first = m.start() if first is None else first
+        last = m.end()
+    if set(found) != set(_DEED_KEY.values()) or any(len(v) != 1 for v in found.values()):
+        return None
+    sides = {k: next(iter(found[k])) for k in ("N", "S", "E", "W")}
+    if not all(2 <= v <= 1000 for v in sides.values()):
+        return None
+    rectangle = abs(sides["N"] - sides["S"]) <= LENGTH_TOL and abs(sides["E"] - sides["W"]) <= LENGTH_TOL
+    width, depth = min(sides["N"], sides["S"]), min(sides["E"], sides["W"])
+    area = _DEED_AREA_AFTER.match(low, last) or _DEED_AREA.search(low)
+    said = float(area.group("a").replace(",", "")) if area else None
+    whole = said if said is not None else (sides["N"] + sides["S"]) / 2 * (sides["E"] + sides["W"]) / 2
+    return {"sides": sides, "rectangle": rectangle, "plot": [width, depth], "inner_m2": round2(width * depth),
+            "area_m2": round2(whole), "area_said": said is not None, "span": (first, last),
+            "evidence": brief[where[first]:where[last - 1] + 1]}
+
+
 def _plot(reader, stated):
     if {"site_width_m", "site_depth_m"} & stated:
+        return
+    trapezoid = next((t for t in _TRAPEZOID.finditer(reader.low) if not reader.negated(t.start())), None)
+    deed = deed_sides(reader.brief)
+    if deed:
+        (start, end), (a, b) = deed["span"], deed["plot"]
+        plain_rect = deed["rectangle"] and not trapezoid
+        shown = _pair(a, b) if plain_rect else plot_notice(deed["inner_m2"], deed["area_m2"], deed["area_said"])
+        reader.add("stated_plot_m", start, end, "أبعاد الأرض", shown, deed["inner_m2"], sides=[a, b],
+                   deed_m=dict(deed["sides"]), **({} if plain_rect else {"not_rectangle": True}))
         return
     m = _PLOT.search(reader.low)
     if m:
@@ -568,6 +651,12 @@ def _plot(reader, stated):
             said = "%s × %s قدم = " % (_f(a), _f(b))
             a, b, end = round(a * FOOT_M, 2), round(b * FOOT_M, 2), feet.end()
         if 2 <= a <= 1000 and 2 <= b <= 1000:
+            if trapezoid:     # «أرض شبه منحرف 20 × 30 م»: the pair is the rectangle ACS uses
+                area = _DEED_AREA.search(reader.low)
+                whole = float(area.group("a").replace(",", "")) if area else None
+                reader.add("stated_plot_m", m.start(), end, "أبعاد الأرض", said + plot_notice(a * b, whole, True),
+                           round(a * b, 2), sides=[a, b], not_rectangle=True)
+                return
             reader.add("stated_plot_m", m.start(), end, "أبعاد الأرض", said + _pair(a, b), round(a * b, 2),
                        sides=[a, b])
 
@@ -1542,11 +1631,11 @@ MAX_SHAPES = 8
 _SHAPE_KINDS = (
     ("curved", r"نصف\s+(?:ال)?دائر(?:ي|يه|ه)|دائري(?:ه)?|دائره|مدور(?:ه)?|مقوس(?:ه)?|منحني(?:ه|ات)?|بيضاوي(?:ه)?"
                r"|حلزوني(?:ه)?|semi[\s-]?circular|curved|round(?:ed)?|circular|oval|spiral"),
-    ("polygon", r"مثمن(?:ه)?|مسدس(?:ه)?|مثلث(?:ه|ي|يه)?|octagonal|hexagonal|triangular"),
+    ("polygon", r"مثمن(?:ه)?|مسدس(?:ه)?|مثلث(?:ه|ي|يه)?|شبه\s+منحرف(?:ه)?|octagonal|hexagonal|triangular"),
     ("angled", r"ما[ئي]ل(?:ه)?|مشطوف(?:ه)?|بارز(?:ه)?|angled|slanted|diagonal|chamfered|bay"),
 )
 _SHAPE_AR = (r"نصف\s+(?:ال)?دائر(?:ي|يه|ه)|دائري(?:ه)?|مدور(?:ه)?|مقوس(?:ه)?|منحني(?:ه|ات)?|بيضاوي(?:ه)?|حلزوني(?:ه)?"
-             r"|مثمن(?:ه)?|مسدس(?:ه)?|مثلث(?:ه|ي|يه)?|ما[ئي]ل(?:ه)?|مشطوف(?:ه)?|بارز(?:ه)?")
+             r"|مثمن(?:ه)?|مسدس(?:ه)?|مثلث(?:ه|ي|يه)?|شبه\s+منحرف(?:ه)?|ما[ئي]ل(?:ه)?|مشطوف(?:ه)?|بارز(?:ه)?")
 # «على شكل دائرة»: the noun «دائرة» is a shape after «شكل» only («غرفة الدائرة الكهربائية» is not).
 _SHAPE_WORD = re.compile(r"(?<![\w])(?:و?(?:ال)?(?:" + _SHAPE_AR + r")|(?<=شكل\s)(?:ال)?دائره)(?![\w])")
 _SHAPE_TOKEN = re.compile(r"و?(?:ال)?(?:" + _SHAPE_AR + r"|دائره)")

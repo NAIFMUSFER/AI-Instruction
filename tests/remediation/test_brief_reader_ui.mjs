@@ -100,10 +100,20 @@ await check('program checks match the server for the same programs', () => {
   const a = copy(RAW); a.site.area_m2 = 600; a.site.setbacks_m.E = 4; variants.push(a);
   const b = copy(RAW); b.levels[0].units[0].rooms[0].width_m = 12; b.levels[0].units[0].rooms[0].depth_m = 12; b.levels[2].units[0].bedrooms = 5; variants.push(b);
   const c = copy(RAW); c.site.footprint = {width_m: null, depth_m: null, position: null}; c.site.setbacks_m.S = 10; variants.push(c);
+  // B11: a deed's four sides, opposite sides differing (with and without its area), and equal.
+  const deed = sides => { const v = copy(RAW); v.site.sides_m = sides; v.site.width_m = Math.min(sides.N, sides.S); v.site.depth_m = Math.min(sides.E, sides.W); return v; };
+  const e = deed({N: 18, E: 28, S: 17.5, W: 28.4}); e.site.area_m2 = null; variants.push(e);
+  const f = deed({N: 18, E: 28, S: 17.5, W: 28.4}); f.site.area_m2 = 495; variants.push(f);
+  variants.push(deed({N: 18, E: 28, S: 18.02, W: 28}));
+  const h = deed({N: 20, E: 30, S: 20.5, W: 31}); h.site.area_m2 = null; variants.push(h);   // 20.25 × 30.5 = 617.625: a half
   const server = python('import acs_brief_reader as B\nprint(json.dumps([B.validate_program(p)["checks"] for p in json.load(sys.stdin)],ensure_ascii=False))', variants);
   variants.forEach((v, i) => assert.deepEqual(programChecks(v), server[i], 'variant ' + i));
   assert.equal(server[0].length, 1);
   assert.ok(server[2].some(n => n.code === 'LEVEL_AREA'));
+  assert.ok(server[4].some(n => n.code === 'PLOT_NOT_RECTANGLE' && n.message.includes('بمساحة 490 م² من نحو 500.55 م²')), JSON.stringify(server[4]));
+  assert.ok(server[5].some(n => n.code === 'PLOT_NOT_RECTANGLE' && n.message.includes('من 495 م²') && n.message.includes('افترضنا الزوايا قائمة')));
+  assert.ok(!server[6].some(n => n.code === 'PLOT_NOT_RECTANGLE'), 'opposite sides within 0.05 m are a rectangle');
+  assert.ok(server[7].some(n => n.message.includes('من نحو 617.63 م²')), 'a half goes up on both');
 });
 
 await check('the reading is held to the brief\'s own sizes as the server holds it (G2)', () => {

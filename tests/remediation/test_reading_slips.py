@@ -32,8 +32,20 @@ cases keep the reading in plain view:
   «بدل الدرج والمصاعد» ask for none; «في كل دور شقتين متماثلتين» (two flats a floor, as the
   page reads it); «على أرضين مدموجة مقاسها 20 × 42 م» (the plot); «ومدخل رئيسي واحد من
   الجنوب» (the page reads it alike, test_entrance_side.py).
+- B11, a deed's four sides: «شمالاً ٢٥ م، جنوباً ٢٤٫٥ م، شرقاً ٣٥ م، غرباً ٣٥ م» and «الشمال
+  والجنوب 35 م، الشرق 11.12 م، الغرب 12.5 م» are read, all four lengths kept. Opposite sides
+  equal within 0.05 m are the plot; otherwise the plot row is the shorter north/south side by
+  the shorter east/west side and says «الأرض ليست مستطيلة؛ سنستخدم مستطيلًا داخلها بمساحة … م²
+  من … م². افترضنا الزوايا قائمة.» (the deed's area when typed), and so does «أرض شبه منحرف».
+  The owner confirms it where he confirms what ACS read: the designer's confirmation lists it,
+  and the page's form offers the plot as an inference to confirm with the same words
+  (deedSides reads alike). The brief reader's site keeps the four lengths (sides_m) and its
+  card says the same (test_brief_reader_ui.mjs holds the page's card checks equal).
 """
+import json
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 import unittest
 
@@ -271,6 +283,97 @@ class OtherFacts(unittest.TestCase):
         self.assertEqual(row["sides"], [20.0, 42.0])
         # «الأرضي» (the ground floor) is no plot.
         self.assertEqual(rows("فيلا: الأرضي مجلس 5 × 6 م", "stated_plot_m"), [])
+
+
+NOTICE = "الأرض ليست مستطيلة؛ سنستخدم مستطيلًا داخلها بمساحة %s م² من %s م². افترضنا الزوايا قائمة."
+DEEDS = [
+    "فيلا على أرض شمالاً ٢٥ م، جنوباً ٢٤٫٥ م، شرقاً ٣٥ م، غرباً ٣٥ م",
+    "فيلا عظم دورين على أرض شبه منحرف: الشمال والجنوب 35 م، الشرق 11.12 م، الغرب 12.5 م، على شارع شرقي 20 م.",
+    "أرض شمالا 25 متر، جنوبا 25.03 متر، شرقا 35 متر، غربا 35 متر ومساحتها 875 م²",
+    "استراحة على أرض بمساحة الصك 860 م²: حد شمالي 25 م، حد جنوبي 24 م، حد شرقي 35 م، حد غربي 36 م",
+    "ارتدادات: شمالا 2 م، جنوبا 2 م، شرقا 1.5 م، غربا 1.5 م",
+    "فيلا، الشارع الشمالي 20 م، والجنوب 15 م",
+    "أرض حدودها: شمالاً 20 م، جنوباً 20.5 م، شرقاً 30 م، غرباً 31 م",   # 20.25 × 30.5 = 617.625: a half up on both
+]
+
+
+def node(script, payload):
+    path = shutil.which("node")
+    assert path is not None, "node runs the page's own reader"
+    out = subprocess.run([path, "--input-type=module", "-e", script], input=json.dumps(payload).encode(),
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=HERE.parents[1], timeout=120)
+    assert out.returncode == 0, out.stderr.decode()
+    return json.loads(out.stdout)
+
+
+def plot_row(brief):
+    [row] = rows(brief, "stated_plot_m")
+    return row
+
+
+class DeedSides(unittest.TestCase):
+    def test_sides_that_differ_are_the_rectangle_inside_said_as_assumed(self):
+        row = plot_row(DEEDS[0])
+        self.assertEqual((row["sides"], row["deed_m"], row["expected"]),
+                         ([24.5, 35.0], {"N": 25.0, "S": 24.5, "E": 35.0, "W": 35.0}, 857.5))
+        self.assertEqual(row["shown"], NOTICE % ("857.5", "نحو 866.25"))
+        self.assertEqual(row["evidence"], "شمالاً ٢٥ م، جنوباً ٢٤٫٥ م، شرقاً ٣٥ م، غرباً ٣٥ م")
+        self.assertTrue(row["not_rectangle"])
+        # «شبه منحرف» and the street's width beside the sides («على شارع شرقي 20 م»).
+        row = plot_row(DEEDS[1])
+        self.assertEqual((row["sides"], row["deed_m"]), ([35.0, 11.12], {"N": 35.0, "S": 35.0, "E": 11.12, "W": 12.5}))
+        self.assertEqual(row["shown"], NOTICE % ("389.2", "نحو 413.35"))
+        self.assertIn(("polygon", "plot"), [(r["expected"], r.get("kind")) for r in rows(DEEDS[1], B.SHAPE_METRIC)])
+        # The deed's area, typed, is the plot's in the notice.
+        self.assertEqual(plot_row(DEEDS[3])["shown"], NOTICE % ("840", "860"))
+
+    def test_opposite_sides_within_5_cm_are_the_plot(self):
+        row = plot_row(DEEDS[2])
+        self.assertEqual((row["sides"], row["shown"], row.get("not_rectangle")), ([25.0, 35.0], "25 × 35 م", None))
+        self.assertEqual(row["deed_m"], {"N": 25.0, "S": 25.03, "E": 35.0, "W": 35.0})
+
+    def test_setbacks_and_streets_are_no_deed(self):
+        self.assertEqual(rows(DEEDS[4], "stated_plot_m"), [])
+        self.assertEqual([r["expected"] for r in rows(DEEDS[4], "stated_setback_m")], [2.0, 2.0, 1.5, 1.5])
+        self.assertIsNone(B.deed_sides(DEEDS[5]))
+
+    def test_a_trapezoid_given_as_a_pair(self):
+        row = plot_row("فيلا على أرض شبه منحرف 20 × 30 م")
+        self.assertEqual((row["sides"], row["shown"]),
+                         ([20.0, 30.0], "الأرض ليست مستطيلة؛ سنستخدم مستطيلًا داخلها بمساحة 600 م². افترضنا الزوايا قائمة."))
+
+    def test_the_page_reads_the_deed_alike_and_asks_to_confirm_it(self):
+        server = []
+        for brief in DEEDS:
+            found = B.deed_sides(brief)
+            if found:
+                found.pop("span")
+            server.append(found)
+        page = node("import fs from 'node:fs';import {deedSides,analyzeBrief} from './public/app/core/brief-program.mjs';"
+                    "const b=JSON.parse(fs.readFileSync(0,'utf8'));process.stdout.write(JSON.stringify(b.map(x=>{"
+                    "const a=analyzeBrief(x);return {deed:deedSides(x),site:a.candidates.filter(c=>/^site_/.test(c.metric))"
+                    ".map(c=>[c.metric,c.expected,c.source,c.evidence]),questions:a.questions};})));", DEEDS)
+        self.assertEqual([p["deed"] for p in page], json.loads(json.dumps(server)))
+        first = page[0]
+        self.assertEqual([c[:3] for c in first["site"]], [["site_width_m", 24.5, "inferred"], ["site_depth_m", 35, "inferred"]])
+        self.assertIn(NOTICE % ("857.5", "نحو 866.25") + " أكّد عرض الأرض وعمقها قبل المتابعة.", first["questions"])
+        self.assertEqual([c[:3] for c in page[2]["site"]], [["site_width_m", 25, "requested"], ["site_depth_m", 35, "requested"]])
+        self.assertEqual(page[2]["questions"], [])
+        # «شبه منحرف» asks even with equal opposite sides (a parallelogram is no rectangle).
+        self.assertTrue(all(c[2] == "inferred" for c in page[1]["site"]))
+        self.assertEqual((server[6]["area_m2"], page[6]["deed"]["area_m2"]), (617.63, 617.63))
+
+    def test_the_designer_confirmation_lists_it(self):
+        import acs_designer_workspace as DW
+        shown = [r for r in DW.held_rows({"action": "design_rows", "brief": DEEDS[0]}) if r["label"] == "أبعاد الأرض"]
+        self.assertEqual(shown, [{"label": "أبعاد الأرض", "shown": NOTICE % ("857.5", "نحو 866.25")}])
+
+    def test_the_brief_reader_keeps_the_four_sides(self):
+        import acs_brief_reader as BR
+        self.assertIn('"sides_m"', BR.SYSTEM)
+        fitted, changes = BR.normalize_reply({"schema": BR.SCHEMA, "site": {"width_m": 24.5, "depth_m": 35,
+                                              "sides_m": {"N": 25, "E": 35, "S": 24.5, "W": 35}}, "levels": []})
+        self.assertEqual((fitted["site"]["sides_m"], changes), ({"N": 25, "E": 35, "S": 24.5, "W": 35}, []))
 
 
 if __name__ == "__main__":

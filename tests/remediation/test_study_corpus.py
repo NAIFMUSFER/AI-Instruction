@@ -86,11 +86,14 @@ def dwelling_of(brief):
 def unsupported_of(brief):
     """What ACS says, from the brief text alone, that it cannot draw yet.
 
-    Nothing does this today: acs_brief_reader.cannot_do lists only what the AI
-    reader returned (a network call), so every ``unsupported`` expectation is marked
-    B4 (curved and angled shapes), B6 (anything else not drawn) or B11 (a plot that
-    is not a rectangle). Those items add the shared word list; wire it here then."""
-    return []
+    B11 (a plot that is not a rectangle) is wired: a plot whose shape the brief names
+    («أرض شبه منحرف»، «أرض مثلثة») and a plot read as the rectangle inside it say so in
+    the owner's words. acs_brief_reader.cannot_do lists only what the AI reader returned
+    (a network call), so the other ``unsupported`` expectations stay marked B4 (curved
+    and angled shapes) or B6 (anything else not drawn); wire them here with those items."""
+    return [r["evidence"] for r in BC.extract(brief)
+            if (r["metric"] == BC.SHAPE_METRIC and r.get("kind") == "plot")
+            or (r["metric"] == "stated_plot_m" and r.get("not_rectangle"))]
 
 
 # ── matching ──────────────────────────────────────────────────────────────────

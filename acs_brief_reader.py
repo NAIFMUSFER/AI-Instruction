@@ -83,6 +83,11 @@ entrance street first. site.street_width_m is that first street's width;
 site.street_widths_m holds a stated width for any street by its side
 ({"N": 20, "E": 12}), and {} when none is stated.
 
+site.sides_m holds the plot's boundary lengths as a deed states them by side
+(«شمالاً ٢٥ م، جنوباً ٢٤٫٥ م، شرقاً ٣٥ م، غرباً ٣٥ م» is {"N": 25, "E": 35, "S": 24.5,
+"W": 35}), null for a side not stated; leave it out when the brief states none. With
+all four, site.width_m is the shorter of N and S and site.depth_m the shorter of E and W.
+
 site.setbacks_m holds the open strip the brief keeps between each plot edge and
 the building (a front yard 5.5 m deep on the north is "N": 5.5; a 1.5 m side
 passage on the west is "W": 1.5). site.footprint is the building block's own
@@ -132,6 +137,7 @@ outdoor_dining, equipment, other.
  "site":{"width_m":number|null,"depth_m":number|null,"area_m2":number|null,
    "street_sides":[side],"street_width_m":number|null,"street_widths_m":{side:number},
    "setbacks_m":{"N":number|null,"E":number|null,"S":number|null,"W":number|null},
+   "sides_m":{"N":number|null,"E":number|null,"S":number|null,"W":number|null} (only when the deed states a side),
    "footprint":{"width_m":number|null,"depth_m":number|null,"position":position|null}},
  "levels":[{"name":string,"use":"residential"|"parking"|"services"|"other",
    "units":[{"name":string|null,"bedrooms":integer|null,"bathrooms":integer|null,
@@ -267,7 +273,7 @@ def validate_program(raw):
            "city": _text(top.get("city"), 40, "city")}
 
     s = _obj(top.get("site"), ("width_m", "depth_m", "area_m2", "street_sides", "street_width_m", "street_widths_m",
-                               "setbacks_m", "footprint"), "site", required=True)
+                               "setbacks_m", "sides_m", "footprint"), "site", required=True)
     # One to four streets (owner 2026-12-08), the entrance street first.
     streets = _list(s.get("street_sides"), MAX_STREETS, "site.street_sides")
     if len(set(streets)) != len(streets) or any(side not in SIDES for side in streets):
@@ -298,6 +304,12 @@ def validate_program(raw):
         del side_widths[front]
     if side_widths:
         site["street_widths_m"] = side_widths
+    # B11: the deed's four boundary lengths, kept as stated (ready for L14); a program
+    # that states none keeps the shape it always had (no new key).
+    deed = _obj(s.get("sides_m"), SIDES, "site.sides_m")
+    lengths = {side: _num(deed.get(side), 2, 200, "site.sides_m." + side) for side in SIDES}
+    if any(v is not None for v in lengths.values()):
+        site["sides_m"] = lengths
     out["site"] = site
 
     levels = _list(top.get("levels"), 30, "levels")
@@ -448,7 +460,16 @@ def checks(program):
     """Server-built Arabic notes on arithmetic the owner should look at (non-blocking)."""
     site, sb, notes = program["site"], program["site"]["setbacks_m"], []
     w, d, area, fp = site["width_m"], site["depth_m"], site["area_m2"], site["footprint"]
-    if w is not None and d is not None and area is not None and abs(w * d - area) > max(0.5, area * 0.01):
+    # B11: four deed sides whose opposite sides differ: the rectangle inside, said with what
+    # it assumes (acs_brief_check.plot_notice); the deed's area is then not the rectangle's.
+    from acs_brief_check import LENGTH_TOL, plot_notice, round2
+    deed = site.get("sides_m") or {}
+    if all(deed.get(k) is not None for k in SIDES) and (abs(deed["N"] - deed["S"]) > LENGTH_TOL
+                                                       or abs(deed["E"] - deed["W"]) > LENGTH_TOL):
+        whole = area if area is not None else (deed["N"] + deed["S"]) / 2 * (deed["E"] + deed["W"]) / 2
+        notes.append({"code": "PLOT_NOT_RECTANGLE", "message": plot_notice(
+            round2(min(deed["N"], deed["S"]) * min(deed["E"], deed["W"])), round2(whole), area is not None)})
+    elif w is not None and d is not None and area is not None and abs(w * d - area) > max(0.5, area * 0.01):
         notes.append({"code": "SITE_AREA", "message": "مساحة الأرض المذكورة (" + _fmt(area) + " م²) لا تساوي العرض × العمق ("
                       + _fmt(w) + " × " + _fmt(d) + " = " + _fmt(w * d) + " م²)."})
     for across, size, (a, b), label in ((w, fp["width_m"], ("W", "E"), "العرض"), (d, fp["depth_m"], ("N", "S"), "العمق")):
@@ -644,7 +665,7 @@ def normalize_reply(raw):
         top["city"] = None
 
     site = _keep(top.get("site"), ("width_m", "depth_m", "area_m2", "street_sides", "street_width_m",
-                                   "street_widths_m", "setbacks_m", "footprint"))
+                                   "street_widths_m", "setbacks_m", "sides_m", "footprint"))
     for key, lo, hi in (("width_m", 2, 200), ("depth_m", 2, 200), ("area_m2", 4, 40000), ("street_width_m", 4, 120)):
         value = _num_or_none(site.get(key), lo, hi)
         if value is None and site.get(key) is not None:
@@ -666,6 +687,12 @@ def normalize_reply(raw):
         site["street_widths_m"] = kept_widths
     setbacks = site.get("setbacks_m") if isinstance(site.get("setbacks_m"), dict) else {}
     site["setbacks_m"] = {side: _num_or_none(setbacks.get(side), 0, 30) for side in SIDES}
+    deed = site.pop("sides_m", None)
+    lengths = {side: _num_or_none(deed.get(side), 2, 200) for side in SIDES} if isinstance(deed, dict) else {}
+    if deed is not None and (not isinstance(deed, dict) or any(lengths[k] is None and deed.get(k) is not None for k in SIDES)):
+        changes.append("site.sides_m")
+    if any(v is not None for v in lengths.values()):
+        site["sides_m"] = lengths
     footprint = _keep(site.get("footprint"), ("width_m", "depth_m", "position"))
     _lone_size(footprint, 2, 200, changes)
     footprint.pop("note", None)

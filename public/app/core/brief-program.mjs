@@ -483,6 +483,48 @@ export function entranceSides(brief) {
   return out;
 }
 
+// ── B11: the deed's side lengths (acs_brief_check.deed_sides, test_reading_slips) ──
+// «شمالاً ٢٥ م، جنوباً ٢٤٫٥ م، شرقاً ٣٥ م، غرباً ٣٥ م»، «الشمال والجنوب 35 م، الشرق 11.12 م،
+// الغرب 12.5 م»: opposite sides equal within 0.05 m are the plot; otherwise ACS uses the
+// shorter north/south side (the width) by the shorter east/west side (the depth), said as
+// the assumption it is for the owner to confirm. A street or a setback is no boundary.
+const DEED_KEY = {شمال: 'N', جنوب: 'S', شرق: 'E', غرب: 'W'};
+const DEED_WORD = String.raw`(?:ال)?(?:(?:حد|ضلع)\s+(?:ال)?)?(?:شمال|جنوب|شرق|غرب)(?:ا|ي|يه)?`;
+const DEED_ITEM = new RegExp(`(?<!${WORD})(?<sides>${DEED_WORD}(?:\\s*(?:و|،|,)\\s*${DEED_WORD})*)`
+  + String.raw`\s*[:：]?\s*(?:(?:بطول|طوله|طولها)\s*)?(?<n>[0-9]+(?:\.[0-9]+)?)\s*(?:م|متر|مترا|امتار)(?![\p{L}\p{N}_²2])`, 'gu');
+const DEED_NOT = /(?:شارع|ارتداد\S*|بارتداد\S*|واجهه|مدخل|باب|عرض|بعرض|عمق|جهه|من|الي|علي|نحو)\s*$/u;
+const AREA_N = String.raw`(?<a>[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+(?:\.[0-9]+)?)\s*(?:م\s*(?:2|²)|م²|متر\s*مربع)`;
+const DEED_AREA = new RegExp(String.raw`(?:مساحه\s+(?:ال)?(?:ارض|قطعه|صك)|(?<!${WORD})[وب]?(?:ال)?(?:ارض|قطعه|صك)\S*[^.\n؛]{0,40}?مساحت(?:ها|ه))\s*[:=]?\s*` + AREA_N, 'u');
+const DEED_AREA_AFTER = new RegExp(String.raw`^\s*[،,]?\s*(?:و|ب)?(?:ال)?مساح(?:ه|تها|ته)(?:\s+(?:ال)?(?:ارض|صك|اجماليه))?\s*[:=]?\s*` + AREA_N, 'u');
+export const TRAPEZOID = new RegExp(`(?<!${WORD})[وبفل]?(?:ال|ل)?(?:ارض|قطعه)\\s+(?:[^\\s.،؛:]+\\s+){0,2}?شبه\\s+منحرف(?:ه)?(?!${WORD})`, 'u');
+/** «الأرض ليست مستطيلة؛ سنستخدم مستطيلًا داخلها بمساحة … م² من … م². افترضنا الزوايا قائمة.» (acs_brief_check.plot_notice) */
+export const plotNotice = (inner, whole = null, said = false) => 'الأرض ليست مستطيلة؛ سنستخدم مستطيلًا داخلها بمساحة ' + sideText(inner) + ' م²'
+  + (whole == null ? '' : ' من ' + (said ? '' : 'نحو ') + sideText(whole) + ' م²') + '. افترضنا الزوايا قائمة.';
+/** The four boundary lengths ``brief`` states as a deed gives them, or null:
+ *  {sides:{N,S,E,W}, rectangle, plot:[width, depth], inner_m2, area_m2, area_said, evidence}. */
+export function deedSides(brief) {
+  const text = String(brief ?? ''), {low, where} = plainMap(text), chars = Array.from(text), found = {};
+  let first = null, last = null;
+  for (const m of low.matchAll(DEED_ITEM)) {
+    const clause = low.slice(Math.max(...['.', '\n', '؛'].map(c => low.lastIndexOf(c, m.index - 1))) + 1, m.index);
+    if (clause.includes('ارتداد') || DEED_NOT.test(clause)) continue;
+    for (const w of m.groups.sides.match(/شمال|جنوب|شرق|غرب/gu)) (found[DEED_KEY[w]] ??= new Set()).add(Number(m.groups.n));
+    first ??= m.index; last = m.index + m[0].length;
+  }
+  const keys = ['N', 'S', 'E', 'W'];
+  if (!keys.every(k => found[k]?.size === 1) || Object.keys(found).length !== 4) return null;
+  const sides = Object.fromEntries(keys.map(k => [k, [...found[k]][0]]));
+  if (!keys.every(k => sides[k] >= 2 && sides[k] <= 1000)) return null;
+  const rectangle = Math.abs(sides.N - sides.S) <= 0.05 && Math.abs(sides.E - sides.W) <= 0.05;
+  const width = Math.min(sides.N, sides.S), depth = Math.min(sides.E, sides.W);
+  const area = low.slice(last).match(DEED_AREA_AFTER) || low.match(DEED_AREA);
+  const said = area ? Number(area.groups.a.replace(/,/g, '')) : null;
+  const whole = said ?? (sides.N + sides.S) / 2 * (sides.E + sides.W) / 2;
+  const round = v => Math.round(v * 100) / 100;
+  return {sides, rectangle, plot: [width, depth], inner_m2: round(width * depth), area_m2: round(whole), area_said: said != null,
+    evidence: chars.slice(where[first], where[last - 1] + 1).join('')};
+}
+
 // ── a curved or angled shape the owner states (stage 1: said, not drawn) ─────
 // «مجلس بواجهة نصف دائرية»، «جدار مائل»، «درج حلزوني»، «أرض مثلثة»: ACS draws every room
 // and wall as a right-angled rectangle, so each such shape is a row in the owner's own
@@ -497,11 +539,11 @@ const MAX_SHAPES = 8;
 const SHAPE_KINDS = [
   ['curved', String.raw`نصف\s+(?:ال)?دائر(?:ي|يه|ه)|دائري(?:ه)?|دائره|مدور(?:ه)?|مقوس(?:ه)?|منحني(?:ه|ات)?|بيضاوي(?:ه)?`
     + String.raw`|حلزوني(?:ه)?|semi[\s-]?circular|curved|round(?:ed)?|circular|oval|spiral`],
-  ['polygon', String.raw`مثمن(?:ه)?|مسدس(?:ه)?|مثلث(?:ه|ي|يه)?|octagonal|hexagonal|triangular`],
+  ['polygon', String.raw`مثمن(?:ه)?|مسدس(?:ه)?|مثلث(?:ه|ي|يه)?|شبه\s+منحرف(?:ه)?|octagonal|hexagonal|triangular`],
   ['angled', String.raw`ما[ئي]ل(?:ه)?|مشطوف(?:ه)?|بارز(?:ه)?|angled|slanted|diagonal|chamfered|bay`],
 ].map(([kind, words]) => [kind, new RegExp(String.raw`^و?(?:ال)?(?:` + words + ')$', 'u')]);
 const SHAPE_AR = String.raw`نصف\s+(?:ال)?دائر(?:ي|يه|ه)|دائري(?:ه)?|مدور(?:ه)?|مقوس(?:ه)?|منحني(?:ه|ات)?|بيضاوي(?:ه)?|حلزوني(?:ه)?`
-  + String.raw`|مثمن(?:ه)?|مسدس(?:ه)?|مثلث(?:ه|ي|يه)?|ما[ئي]ل(?:ه)?|مشطوف(?:ه)?|بارز(?:ه)?`;
+  + String.raw`|مثمن(?:ه)?|مسدس(?:ه)?|مثلث(?:ه|ي|يه)?|شبه\s+منحرف(?:ه)?|ما[ئي]ل(?:ه)?|مشطوف(?:ه)?|بارز(?:ه)?`;
 const SHAPE_WORD = new RegExp(`(?<!${WORD})(?:و?(?:ال)?(?:${SHAPE_AR})|(?<=شكل\\s)(?:ال)?دائره)(?!${WORD})`, 'gu');
 const SHAPE_TOKEN = new RegExp(`^و?(?:ال)?(?:${SHAPE_AR}|دائره)$`, 'u');
 const SHAPE_EN_WORDS = String.raw`semi[\s-]?circular|curved|round(?:ed)?|circular|oval|octagonal|hexagonal|triangular|angled|slanted|diagonal|chamfered|spiral|bay`;
@@ -1344,6 +1386,17 @@ export function analyzeBrief(brief) {
   if(leadLevels.size===1||(!leadLevels.size&&leadSays))for(let i=candidates.length-1;i>=0;i--){
     const c=candidates[i];
     if(c.metric==='level_count'&&!leadLevels.has(c.expected)&&c.source_span.start<firstEnd)candidates.splice(i,1);
+  }
+  // B11: a deed's four sides (deedSides) make the plot when its opposite sides are equal;
+  // otherwise the rectangle inside it is read for the owner to confirm, its assumption said.
+  const deed=deedSides(brief);
+  if(deed&&!candidates.some(c=>c.metric==='site_width_m'||c.metric==='site_depth_m')){
+    const at=brief.indexOf(deed.evidence),span={start:cp(brief.slice(0,at)),end:cp(brief.slice(0,at+deed.evidence.length))};
+    const exact=deed.rectangle&&!TRAPEZOID.test(plainMap(brief).low);
+    for(const [metric,expected] of [['site_width_m',deed.plot[0]],['site_depth_m',deed.plot[1]]])
+      candidates.push({id:'text-'+span.start+'-'+metric,metric,expected,source:exact?'requested':'inferred',source_id:'brief:text',
+        evidence:deed.evidence,source_span:{...span},confirmed:false});
+    if(!exact)questions.push(plotNotice(deed.inner_m2,deed.area_m2,deed.area_said)+' أكّد عرض الأرض وعمقها قبل المتابعة.');
   }
   // The plot's stated area checks width × depth, or supplies the one side not written.
   const stated=[...new Set(areas.map(a=>a.value))];

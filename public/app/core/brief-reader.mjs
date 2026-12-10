@@ -3,7 +3,7 @@
 // owner-side preflight and the mapping onto the step-01 fields. The server
 // validates the same program again before any generation uses it.
 import {dwellings, dwellingFloors} from './floor-program.mjs';
-import {roomSizes} from './brief-program.mjs';
+import {roomSizes, plotNotice} from './brief-program.mjs';
 export const SCHEMA = 'acs.brief-program/1';
 export const SIDE_AR = {N:'الشمال',E:'الشرق',S:'الجنوب',W:'الغرب'};
 export const POSITION_AR = {N:'الشمال',NE:'الشمال الشرقي',E:'الشرق',SE:'الجنوب الشرقي',S:'الجنوب',SW:'الجنوب الغربي',W:'الغرب',NW:'الشمال الغربي',center:'الوسط'};
@@ -34,7 +34,12 @@ export function envelope(site) {
 export function programChecks(program) {
   const site = program.site, sb = site.setbacks_m, notes = [];
   const {width_m:w, depth_m:d, area_m2:area, footprint:fp} = site;
-  if (num(w) && num(d) && num(area) && Math.abs(w * d - area) > Math.max(0.5, area * 0.01))
+  // B11: four deed sides whose opposite sides differ: the rectangle inside, its assumption said.
+  const deed = site.sides_m || {};
+  if (['N','E','S','W'].every(k => num(deed[k])) && (Math.abs(deed.N - deed.S) > 0.05 || Math.abs(deed.E - deed.W) > 0.05)) {
+    const whole = num(area) ? area : (deed.N + deed.S) / 2 * (deed.E + deed.W) / 2, round = v => Math.round(v * 100) / 100;
+    notes.push({code:'PLOT_NOT_RECTANGLE', message:plotNotice(round(Math.min(deed.N, deed.S) * Math.min(deed.E, deed.W)), round(whole), num(area))});
+  } else if (num(w) && num(d) && num(area) && Math.abs(w * d - area) > Math.max(0.5, area * 0.01))
     notes.push({code:'SITE_AREA', message:'مساحة الأرض المذكورة ('+fmt(area)+' م²) لا تساوي العرض × العمق ('+fmt(w)+' × '+fmt(d)+' = '+fmt(w * d)+' م²).'});
   for (const [across, size, [a, b], label] of [[w, fp.width_m, ['W','E'], 'العرض'], [d, fp.depth_m, ['N','S'], 'العمق']]) {
     if ([across, size, sb[a], sb[b]].every(num) && Math.abs(sb[a] + size + sb[b] - across) > 0.05)
@@ -95,6 +100,7 @@ export function checkProgram(program) {
   const site = program.site;
   range(site.width_m, LIMITS.side, 'عرض الأرض'); range(site.depth_m, LIMITS.side, 'عمق الأرض');
   for (const s of ['N','E','S','W']) range(site.setbacks_m[s], LIMITS.setback, 'ارتداد ' + SIDE_AR[s]);
+  for (const s of ['N','E','S','W']) range(site.sides_m?.[s], LIMITS.side, 'طول حد ' + SIDE_AR[s]);
   range(site.footprint.width_m, LIMITS.side, 'عرض كتلة المبنى'); range(site.footprint.depth_m, LIMITS.side, 'عمق كتلة المبنى');
   if ((site.footprint.width_m == null) !== (site.footprint.depth_m == null)) throw new Error('أدخل عرض كتلة المبنى وعمقها معًا، أو اتركهما فارغين.');
   if (num(site.footprint.width_m) && ((num(site.width_m) && site.footprint.width_m > site.width_m + 0.01) || (num(site.depth_m) && site.footprint.depth_m > site.depth_m + 0.01)))
