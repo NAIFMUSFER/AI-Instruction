@@ -50,6 +50,16 @@ const BUDGET_MS = Object.freeze({
 });
 const MAX_MAIN_THREAD_STALL_MS = 1000;
 
+/* Audit TC-08: a shared CI runner can pause for a second or more at any moment, and
+   one pause in one measurement failed the suite. Each fixture is now measured RUNS
+   times on each viewport, and the budgets above are held against the median of each
+   timing: one paused run cannot move the median, while a real slowdown moves every
+   run. The budgets are unchanged. Every run's timings are printed in the log and kept
+   in outputs/scene_benchmark.json, and the runs must build the same scene. */
+const RUNS = 3;
+const TIMINGS = ['t_compile', 't_bounds', 't_camera', 't_frame', 't_frame2', 't_first_visible'];
+const median = xs => { const s = xs.slice().sort((a, b) => a - b); return s[(s.length - 1) >> 1]; };
+
 const VIEWPORTS = [
   ['desktop', 1440, 900],
   ['mobile', 390, 844],
@@ -238,22 +248,43 @@ async function main() {
     console.log('     ' + padL('fixture', 13) + pad('compile', 8)
       + pad('bounds', 8) + pad('camera', 8) + pad('frame1', 8)
       + pad('frame2', 8) + pad('visible', 9) + pad('meshes', 8)
-      + pad('draws', 9) + pad('px%', 8) + '  degraded');
+      + pad('draws', 9) + pad('px%', 8) + '  degraded · visible per run');
     for (const name of names) {
       const model = fixture(name);
-      const r = await page.evaluate(
-        ([m, ww, hh]) => window.__BENCH(m, ww, hh), [model, w, h]);
-      if (r.error) { chk(vpName + ' ' + name + ' → بُني بلا خطأ', false, r.error); continue; }
+      const runs = [];
+      let error = null;
+      for (let k = 0; k < RUNS && !error; k++) {
+        const one = await page.evaluate(
+          ([m, ww, hh]) => window.__BENCH(m, ww, hh), [model, w, h]);
+        if (one.error) error = one.error; else runs.push(one);
+      }
+      if (error) { chk(vpName + ' ' + name + ' → بُني بلا خطأ', false, error); continue; }
+      // The first run's scene, with each timing the median of the runs.
+      const r = Object.assign({}, runs[0]);
+      for (const key of TIMINGS) r[key] = median(runs.map(x => x[key]));
+      r.runs = runs.map(x => Object.fromEntries(TIMINGS.map(key => [key, x[key]])));
+      r.same_scene = runs.every(x => x.meshes === runs[0].meshes && x.draw_calls === runs[0].draw_calls
+        && x.triangles === runs[0].triangles);
       table.push(Object.assign({ viewport: vpName, fixture: name }, r));
       console.log('     ' + padL(name, 13) + pad(r.t_compile, 8)
         + pad(r.t_bounds, 8) + pad(r.t_camera, 8) + pad(r.t_frame, 8)
         + pad(r.t_frame2, 8) + pad(r.t_first_visible, 9) + pad(r.meshes, 8)
         + pad(r.draw_calls, 9) + pad(r.pixels.non_bg_pct, 8) + '  '
-        + (r.degraded ? JSON.stringify(r.degradation) : 'no'));
+        + (r.degraded ? JSON.stringify(r.degradation) : 'no') + ' · '
+        + r.runs.map(x => x.t_first_visible).join('/'));
     }
   }
 
-  console.log('\n== ج · الميزانيات المعلنة ==');
+  console.log('\n== ج · الميزانيات المعلنة (وسيط %d تشغيلات) ==', RUNS);
+  chk('one paused run does not fail a budget the other runs meet',
+      median([180, BUDGET_MS.SMALL + 3000, 190]) <= BUDGET_MS.SMALL);
+  chk('a slowdown in every run still fails it',
+      median([BUDGET_MS.SMALL + 10, BUDGET_MS.SMALL + 900, BUDGET_MS.SMALL + 40]) > BUDGET_MS.SMALL);
+  for (const row of table) {
+    chk(('%s · %s → التشغيلات تبني المشهد نفسه')
+        .replace('%s', row.viewport).replace('%s', row.fixture),
+        row.runs.length === RUNS && row.same_scene, row.runs.length + ' runs');
+  }
   for (const row of table) {
     const budget = BUDGET_MS[row.fixture];
     const inBudget = row.t_first_visible <= budget;
@@ -311,7 +342,7 @@ async function main() {
 
   fs.mkdirSync(path.join(HERE, 'outputs'), { recursive: true });
   fs.writeFileSync(path.join(HERE, 'outputs', 'scene_benchmark.json'),
-    JSON.stringify({ budgets: BUDGET_MS, limits: LIM,
+    JSON.stringify({ budgets: BUDGET_MS, runs_per_row: RUNS, statistic: 'median', limits: LIM,
       three_js_real: scope.three_js_real, renderer_adapter:scope.adapter, rows: table }, null, 1));
 
   console.log('\n' + '─'.repeat(62));
