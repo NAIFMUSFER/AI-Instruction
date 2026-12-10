@@ -566,6 +566,14 @@ w.write(sys.argv[1])`,pdfFixture]);
    if(width===1280)assert.equal(regeneratedBare.requirements.find(row=>row.metric==='unit_count')?.expected,2,'desktop regeneration must retain the selected two-apartment program');
    assertConceptApproval(regeneratedBare,'Regenerated residential/warehouse fixture');
    await openReviewTools(page);
+   // Plan B1: the review names, in grey, what it did not check for this building type,
+   // in the state's own words (no row text in the page's code).
+   const unchecked=(regeneratedBare.type_scope?.rows||[]).filter(r=>r.status==='NOT_CHECKED');
+   assert.ok(unchecked.length>0&&regeneratedBare.type_scope.rows.every(r=>['CHECKED','NOT_CHECKED'].includes(r.status)),JSON.stringify(regeneratedBare.type_scope));
+   assert.equal(await page.locator('#cwTypeScope').getAttribute('hidden'),null);
+   assert.equal(await page.locator('#cwTypeScope h3').textContent(),'ما لم نفحصه لهذا النوع');
+   assert.equal(await page.locator('#cwTypeScope p').textContent(),regeneratedBare.type_scope.line_ar);
+   assert.deepEqual(await page.locator('#cwTypeScope li').allTextContents(),unchecked.map(r=>r.label_ar+' — غير مفحوص'));
    assert.equal((await (await fetch('http://127.0.0.1:'+port+'/test-stats')).json()).generation,roofProviderBefore+1,'the explicit regeneration invokes the controlled provider exactly once');
    await page.locator('#cwRoof').click();await page.waitForFunction(()=>document.querySelector('#cwRoof').dataset.enabled==='true');
    const restoredRoof=await workspaceState(page);assert.equal(roofRows(restoredRoof).length,1);assert.equal(roofRows(restoredRoof)[0].level_auto,true);assert.notEqual(restoredRoof.head,regeneratedBare.head);assert.equal(restoredRoof.history.length,regeneratedBare.history.length+1);assert.notEqual(revisionState(restoredRoof),'APPROVED');
@@ -592,6 +600,9 @@ w.write(sys.argv[1])`,pdfFixture]);
    await page.locator('#cwShow3D').waitFor({state:'visible'});assert.equal(await page.locator('#cwShow3D').isEnabled(),true);
    // Launch test 2026-12-06 (L3-15): the approved files say they are the reference (no designer files here to compare).
    assert.equal(await page.locator('#cwDownloadsRef').textContent(),'هذه ملفات المرجع: تُرسم من النسخة المعتمدة نفسها، بالمقاسات التي راجعتها.');
+   // Plan B1 (G-15, G-21): the approved files are the checked drawings, and what they do not hold is said.
+   assert.equal(await page.locator('.cw-final .cw-downloads-title').textContent(),'مخططات مفحوصة');
+   assert.equal(await page.locator('.cw-final .cw-downloads-ref + p').innerText(),'المقاطع والواجهات: غير متاحة بعد\nالأثاث والرفوف تظهر في المجسّم فقط');
    // Live 2026-11-30: every approved export was saved as «download», no extension (an
    // Arabic name on a blob link, a Chromium without a UTF-8 locale). ASCII names with the
    // floor, the version and the right extension (ui/file-names.mjs), and (launch test
