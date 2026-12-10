@@ -534,7 +534,10 @@ class CallSites(unittest.TestCase):
         main = (ROOT / "public/app/main.js").read_text(encoding="utf-8")
         self.assertIn("import './core/journey.mjs';", main)
         client = (ROOT / "public/app/core/journey.mjs").read_text(encoding="utf-8")
-        self.assertIn("location.origin!==api.officialOrigin||api.source?.()!=='configured'", client)
+        self.assertIn("const official=Array.isArray(api?.officialOrigins)?api.officialOrigins:[api?.officialOrigin];", client)
+        self.assertIn("!official.includes(location.origin)||api.source?.()!=='configured'", client)
+        base = (ROOT / "public/app/boot/api-base.js").read_text(encoding="utf-8")
+        self.assertIn("officialOrigins: [OFFICIAL_ORIGIN].concat(OWNER_ORIGINS).map(norm)", base)
         self.assertIn("api.url('/v1/events')", client)
         self.assertNotRegex(client, r"https?://", "no other host is named")
 

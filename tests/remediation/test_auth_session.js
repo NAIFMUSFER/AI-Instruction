@@ -35,7 +35,8 @@ function harness(handler, initial=null, hostname='acs.example.test', hash='', op
     localStorage:{get length(){return map.size;},key:i=>Array.from(map.keys())[i]??null,getItem:k=>map.get(k)||null,setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k)},
     fetch:async(url,opts)=>{calls.push({url,opts});return handler(new URL(url).pathname,opts,calls);},
     // Production api-base.js names the official site; acs.example.test plays it here.
-    window:{ACS_API:{configured:'https://api.example.test',officialOrigin:options.officialOrigin===undefined?OFFICIAL:options.officialOrigin,url:p=>'https://override.example.test'+p},
+    window:{ACS_API:{configured:'https://api.example.test',officialOrigin:options.officialOrigin===undefined?OFFICIAL:options.officialOrigin,
+      ...(options.officialOrigins?{officialOrigins:options.officialOrigins}:{}),url:p=>'https://override.example.test'+p},
       addEventListener:(k,fn)=>{listeners[k]=fn;}}};
   const h={ctx,calls,map,tab,navigations,nodes,entered,reloads:0,el:element,listeners};
   vm.runInNewContext(source,ctx);
@@ -480,6 +481,26 @@ async function test(name,fn){await fn();passed++;console.log('PASS '+name);}
       const u=new URL(url);assert.equal(u.origin,OFFICIAL);assert.equal(u.hash,'');
       assert.ok(!/leak|code|token|error|password|a%40example/.test(url),url);
     }
+  });
+  // The owner's own domain is a second official address (boot/api-base.js
+  // officialOrigins): sign-in there talks to the account service itself and never
+  // shows the "official site" notice, while a preview copy still does.
+  await test('the owner domain is official too: sign-in stays there, a preview copy still leaves',async()=>{
+    const OWN='own.example.test';
+    const h=harness(path=>path==='/v1/auth/signin'?response(session()):problem('NOPE',404),null,OWN,'',
+      {officialOrigins:[OFFICIAL,'https://'+OWN]});
+    h.init();await settle();
+    assert.equal(h.el('acsAuthOfficialLink').getAttribute('href'),undefined,'no official-site notice on the owner domain');
+    h.el('lgEmail').value='a@example.test';h.el('lgPassword').value='typed-password';
+    h.el('acsAuthForm').emit('submit');await settle();
+    assert.ok(h.calls.some(c=>new URL(c.url).pathname==='/v1/auth/signin'),'the account service is called from the owner domain');
+    assert.equal(h.navigations.length,0,'nothing leaves the owner domain');
+    const p=harness(()=>{throw Error('a preview copy must not call account services');},null,PREVIEW,'',
+      {officialOrigins:[OFFICIAL,'https://'+OWN]});
+    p.init();await settle();
+    assert.equal(p.el('acsAuthOfficial').hidden,false);
+    assert.equal(p.el('acsAuthOfficialLink').getAttribute('href'),OFFICIAL+'/?signin=1');
+    assert.equal(p.calls.length,0);
   });
   await test('a preview copy uses no Google return, pending proof or stored session',async()=>{
     const h=harness(()=>{throw Error('no account request from a preview copy');},session({expires_at:1}),PREVIEW,'',

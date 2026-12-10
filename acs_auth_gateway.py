@@ -342,11 +342,11 @@ def _safe_auth_error(status: int, payload: Any) -> tuple[int, dict]:
     return status, {"ok": False, "error": {"code": code, "message": message}}
 
 
-def _signup(body: dict) -> tuple[int, dict]:
+def _signup(body: dict, *, origin: str | None = None) -> tuple[int, dict]:
     email, password = _email_password(body, signup=True)
     name = body.get("name")
     data = {"name": name.strip()[:160]} if isinstance(name, str) and name.strip() else {}
-    status, payload = _request("POST", "/auth/v1/signup" + _email_redirect(), payload={
+    status, payload = _request("POST", "/auth/v1/signup" + _email_redirect(origin), payload={
         "email": email,
         "password": password,
         "data": data,
@@ -361,26 +361,63 @@ def _signup(body: dict) -> tuple[int, dict]:
     return _safe_auth_error(status, payload)
 
 
-def _auth_site_url() -> str:
+# The official site's own addresses, as the server allows them (acs_understand_api
+# sets them from ACS_ALLOWED_ORIGINS when it starts): the Netlify address and the
+# owner's domain serve the same site. Empty, every callback is ACS_AUTH_SITE_URL.
+OFFICIAL_ORIGINS: tuple[str, ...] = ()
+
+
+def set_official_origins(origins) -> None:
+    global OFFICIAL_ORIGINS
+    kept = []
+    for origin in origins or ():
+        o = str(origin).strip().rstrip("/")
+        parsed = urllib.parse.urlsplit(o)
+        if (parsed.scheme == "https" and parsed.netloc and parsed.username is None and parsed.password is None
+                and not parsed.path and not parsed.query and not parsed.fragment and o not in kept):
+            kept.append(o)
+    OFFICIAL_ORIGINS = tuple(kept)
+
+
+def _request_origin(scope: dict) -> str | None:
+    """The page's own Origin when it is one of the official addresses, else None."""
+    raw_headers = scope.get("headers", [])
+    if not isinstance(raw_headers, (list, tuple)):
+        return None
+    found = [value for item in raw_headers if isinstance(item, (list, tuple)) and len(item) == 2
+             for name, value in [item] if isinstance(name, bytes) and name.lower() == b"origin"]
+    if len(found) != 1 or not isinstance(found[0], bytes):
+        return None
+    origin = found[0].decode("latin-1").strip().rstrip("/")
+    return origin if origin in OFFICIAL_ORIGINS else None
+
+
+def _auth_site_url(origin: str | None = None) -> str:
     # Server configuration only: never accept a browser-selected email redirect.
+    # A sign-in begun on another of the server's own official addresses returns
+    # there (same path), so moving the site to the owner's domain keeps Google
+    # sign-in and email links on the address the person is using.
     url = _env("ACS_AUTH_SITE_URL") or "https://sprightly-selkie-d906c3.netlify.app/"
     parsed = urllib.parse.urlsplit(url)
     if parsed.scheme != "https" or not parsed.netloc or parsed.username is not None or parsed.fragment:
         raise ValueError("invalid configured auth callback")
-    return urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, parsed.path or "/", parsed.query, ""))
+    netloc = parsed.netloc
+    if origin is not None and origin in OFFICIAL_ORIGINS:
+        netloc = urllib.parse.urlsplit(origin).netloc
+    return urllib.parse.urlunsplit((parsed.scheme, netloc, parsed.path or "/", parsed.query, ""))
 
 
-def _email_redirect() -> str:
-    return "?" + urllib.parse.urlencode({"redirect_to": _auth_site_url()})
+def _email_redirect(origin: str | None = None) -> str:
+    return "?" + urllib.parse.urlencode({"redirect_to": _auth_site_url(origin)})
 
 
-def _google_start(body: dict) -> tuple[int, dict]:
+def _google_start(body: dict, *, origin: str | None = None) -> tuple[int, dict]:
     # Only a PKCE challenge crosses this boundary. The verifier remains in the
     # initiating browser tab until the one-time code exchange.
     challenge = body.get("code_challenge")
     if not isinstance(challenge, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", challenge):
         raise ValueError("invalid PKCE challenge")
-    base, callback = _base(), _auth_site_url()
+    base, callback = _base(), _auth_site_url(origin)
     parsed = urllib.parse.urlsplit(base)
     if (not parsed.hostname or parsed.scheme != "https" or parsed.username is not None
             or parsed.path or parsed.query or parsed.fragment
@@ -425,7 +462,7 @@ def _google_exchange(body: dict) -> tuple[int, dict]:
                     if k in payload}
 
 
-def _email_action(body: dict, *, confirmation: bool = False) -> tuple[int, dict]:
+def _email_action(body: dict, *, confirmation: bool = False, origin: str | None = None) -> tuple[int, dict]:
     email = body.get("email")
     if not isinstance(email, str) or "@" not in email.strip() or len(email) > 320:
         raise ValueError("invalid email")
@@ -433,7 +470,7 @@ def _email_action(body: dict, *, confirmation: bool = False) -> tuple[int, dict]
     if confirmation:
         payload["type"] = "signup"
     path = "/auth/v1/resend" if confirmation else "/auth/v1/recover"
-    status, result = _request("POST", path + _email_redirect(), payload=payload)
+    status, result = _request("POST", path + _email_redirect(origin), payload=payload)
     if status >= 400:
         return _safe_auth_error(status, result)
     # Keep the same receipt whether an address exists or needs confirmation.
@@ -1105,8 +1142,9 @@ async def maybe_handle(scope, receive, send) -> bool:
         body = await _read_json(receive, scope)
         path = scope.get("path")
         token = _bearer(scope)
+        origin = _request_origin(scope)
         if path == "/v1/auth/signup":
-            status, payload = await ADMISSION.run(scope, _signup, body)
+            status, payload = await ADMISSION.run(scope, _signup, body, origin=origin)
         elif path == "/v1/auth/signin":
             status, payload = await _guarded_signin(scope, body)
         elif path == "/v1/auth/refresh":
@@ -1114,15 +1152,15 @@ async def maybe_handle(scope, receive, send) -> bool:
         elif path == "/v1/auth/signout":
             status, payload = await ADMISSION.run(scope, _signout, token)
         elif path == "/v1/auth/recover":
-            status, payload = await ADMISSION.run(scope, _email_action, body)
+            status, payload = await ADMISSION.run(scope, _email_action, body, origin=origin)
         elif path == "/v1/auth/resend-confirmation":
-            status, payload = await ADMISSION.run(scope, _email_action, body, confirmation=True)
+            status, payload = await ADMISSION.run(scope, _email_action, body, confirmation=True, origin=origin)
         elif path == "/v1/auth/update-password":
             status, payload = await ADMISSION.run(scope, _update_password, token, body)
         elif path == "/v1/auth/projects":
             status, payload = await ADMISSION.run(scope, _projects, token, body)
         elif path == "/v1/auth/google/start":
-            status, payload = await ADMISSION.run(scope, _google_start, body)
+            status, payload = await ADMISSION.run(scope, _google_start, body, origin=origin)
         elif path == "/v1/auth/google/exchange":
             status, payload = await ADMISSION.run(scope, _google_exchange, body)
         else:

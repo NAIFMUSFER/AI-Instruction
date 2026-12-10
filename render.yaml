@@ -120,7 +120,7 @@ services:
       # ── الأمان: نطاق الواجهة المسموح فقط (لا تستخدم * في الإنتاج) ──
       # أضِف نطاقات أخرى مفصولة بفواصل عند الحاجة.
       - key: ACS_ALLOWED_ORIGINS
-        value: "https://sprightly-selkie-d906c3.netlify.app"
+        value: "https://sprightly-selkie-d906c3.netlify.app,https://naifmusfer.com,https://www.naifmusfer.com"
 
       # ── حماية الرصيد: حدود الطلبات لكل زائر وللخادم كله ──
       - key: ACS_RL_GEN_HOUR      # عمليات توليد لكل زائر في الساعة
