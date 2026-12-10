@@ -40,6 +40,11 @@ convention, here, for all of ACS:
   approval waits on until the owner accepts or edits; and :func:`enlarge`, a new
   version grown to the stated clear sizes where they fit, offered for a version
   that does not keep them (stored versions are never changed).
+* Bays and chamfers (acs_room_shape) do not change a room's clear size: it is
+  the rectangle's, between the faces of its walls, as if the bay's mouth and the
+  chamfer's legs were walled (nominal coverage in :func:`floor_walls`). Their
+  own clear sizes and areas are told beside it: :func:`shape_label`,
+  :func:`area_label`.
 
 Deterministic, no provider call, no I/O.
 """
@@ -48,6 +53,8 @@ from __future__ import annotations
 import copy
 import math
 import re
+
+import acs_room_shape as RS
 
 CLEAR = "clear"
 CENTRELINE = "centreline"
@@ -238,6 +245,22 @@ def floor_walls(model, template, level=None):
     by_line = {}
     for run in DRAFT._merge_runs(pieces + DRAFT._envelope_pieces(model, level, rooms, pieces, snap)):
         by_line.setdefault((run[1], round(run[2], 3)), []).append(run)
+    # Nominal coverage: a bay's mouth and a chamfer's legs on a declared wall count as
+    # walled, so a feature never changes the room's clear size (a bay wider than half
+    # its edge would otherwise leave the edge "open" and the room larger).
+    if any(RS.has_shape(room) for room in rooms):
+        from acs_geometry_contract import INDUSTRIAL_TYPES, wall_edges
+        meta = model.get("meta") if isinstance(model.get("meta"), dict) else {}
+        industrial = str(meta.get("type", "residential")).lower() in INDUSTRIAL_TYPES
+        for room in rooms:
+            if not RS.has_shape(room):
+                continue
+            for edge in wall_edges(room, industrial):
+                axis, fixed, u0, _ = DRAFT._edge_line(edge, room["rect"])
+                fixed = snap(DRAFT._fixed_dim(axis), fixed)
+                for lo, hi in RS.feature_spans(room, edge):
+                    by_line.setdefault((axis, round(fixed, 3)), []).append(
+                        ("feature", axis, fixed, u0 + lo, u0 + hi))
     lines = {}
     for room in rooms:
         for edge in EDGES:
@@ -575,10 +598,50 @@ def drawn_row(building, item, taken=()):
     return {k: v for k, v in row.items() if v is not None}
 
 
+def shape_label(room, model, thickness=None):
+    """A room's bays and chamfers in plain Arabic, at their clear sizes (the exterior
+    wall's thickness): «بروز خماسي الأضلاع 3.00 × 1.20 على الجدار الشمالي، شطف 1.50
+    في الزاوية الشمالية الغربية». "" for a rectangle."""
+    if not RS.has_shape(room):
+        return ""
+    return RS.shape_words(room, thicknesses(model, thickness, room)["exterior"])
+
+
+def area_parts(room, model, clear=None, thickness=None):
+    """acs_room_shape.area_parts at clear sizes: the clear rectangle (``clear``, the
+    room's (clear w, clear d) when the caller has it), what each bay adds and each
+    chamfer takes away. None for a rectangle."""
+    if not RS.has_shape(room):
+        return None
+    w, d = clear if clear is not None else clear_room_size(room, model, thickness=thickness)
+    return RS.area_parts(room, thicknesses(model, thickness, room)["exterior"], w * d)
+
+
+def area_label(room, model, clear=None, thickness=None):
+    """«38.50 م² + بروز 2.95 م² − شطف 2.20 م² = 39.25 م²», or "" for a rectangle."""
+    parts = area_parts(room, model, clear, thickness)
+    return RS.area_words(parts) if parts else ""
+
+
 def view(model):
-    """The page's room sizes: {"clear": {"template/room": [w, d, net area]}}."""
-    return {"clear": {"%s/%s" % key: [round(w, 3), round(d, 3), round(w * d, 3)]
-                      for key, (w, d) in clear_sizes(model).items()}}
+    """The page's room sizes: {"clear": {"template/room": [w, d, net area]}}; with a
+    room that has bays or chamfers, also {"shape": {"template/room": {"words", "area",
+    "total"}}} (the clear rectangle stays in "clear")."""
+    sizes = clear_sizes(model)
+    out = {"clear": {"%s/%s" % key: [round(w, 3), round(d, 3), round(w * d, 3)]
+                     for key, (w, d) in sizes.items()}}
+    if RS.features_present(model):
+        shapes = {}
+        for (template, rid), size in sizes.items():
+            room = next((r for r in model["floors"][template].get("rooms") or []
+                         if isinstance(r, dict) and r.get("id") == rid), None)
+            if room is not None and RS.has_shape(room):
+                parts = area_parts(room, model, size)
+                shapes["%s/%s" % (template, rid)] = {"words": shape_label(room, model),
+                                                     "area": RS.area_words(parts),
+                                                     "total": round(parts["total"], 3)}
+        out["shape"] = shapes
+    return out
 
 
 # ── a new version at the stated clear sizes (no provider call) ────────────────

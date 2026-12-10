@@ -22,8 +22,9 @@ stayed PASS. This module finds those defects:
 * ``room_edit``        the room-size editor's preflight: an opening the new
                        size would leave outside its wall (a window slides back
                        inside when the wall still holds it, stated in the
-                       version note), an overlap, a room outside the site, or a
-                       gap is refused with the sizes that work.
+                       version note), an overlap, a room outside the site, a
+                       bay or chamfer the new size breaks, or a gap is refused
+                       with the sizes that work.
 
 No provider call, no network, stdlib only: the ``python -S`` review gate imports
 it through acs_plan_review. Owner-facing messages are plain Arabic.
@@ -35,6 +36,8 @@ import itertools
 import json
 import math
 from functools import lru_cache
+
+import acs_room_shape as RS
 
 VOID_MIN_M2 = 1.0         # stated tolerance: a smaller uncovered piece is drawing slack
 VOID_MIN_WIDTH_M = 0.5    # a strip narrower than this is a wall, a chase or drawing slack, not floor
@@ -708,7 +711,36 @@ def _problems(model, template, room, rect):
         return r[0] < -0.01 or r[1] < -0.01 or r[0] + r[2] > W + 0.01 or r[1] + r[3] > D + 0.01
     if _num(W) and _num(D) and outside(rect) and not outside(old):
         problems.append('يخرج عن حدود الأرض (' + _fmt(W) + ' × ' + _fmt(D) + ' م)')
+    if RS.has_shape(room):
+        problems += _feature_problems(model, room, rect, others, W, D, slide)
     return problems, slide
+
+
+def _feature_problems(model, room, rect, others, W, D, slide=()):
+    """Why the room's bays and chamfers cannot go with it to ``rect`` (Arabic clauses).
+
+    They keep their offsets from the room's corner, as its openings do; only what
+    the new size breaks is told: a feature that no longer fits its wall (a window
+    slid back inside its wall into a bay's mouth included), a bay that comes to
+    overlap a neighbour, or one that comes to leave the site."""
+    moved = dict(room, rect=[float(v) for v in rect])
+    slid = {id(o): offset for o, offset in slide}
+    for kind in ('doors', 'windows'):
+        if slid and isinstance(room.get(kind), list):
+            moved[kind] = [dict(o, offset=round(slid[id(o)], 4)) if id(o) in slid else o for o in room[kind]]
+    t = RS.wall_t_of(model, room)
+    before = {(f['code'], f['feature']) for f in RS.check_room(room, t)}
+    found = [f['message'].rstrip('.') for f in RS.check_room(moved, t) if (f['code'], f['feature']) not in before]
+    out = ['لا يبقى البروز أو الشطف صالحًا: ' + '؛ '.join(found[:2])] if found else []
+    hit = [r for r in others if RS.bay_overlap(moved, r) > RS.bay_overlap(room, r) + 1e-4]
+    if hit:
+        out.append('يتداخل بروزها مع ' + '، '.join('«' + _name(r) + '»' for r in hit[:3]))
+    if _num(W) and _num(D):
+        def outside(box):
+            return box is not None and (box[0] < -0.01 or box[1] < -0.01 or box[2] > W + 0.01 or box[3] > D + 0.01)
+        if outside(RS.bounds(moved)) and not outside(RS.bounds(room)):
+            out.append('يخرج بروزها عن حدود الأرض (' + _fmt(W) + ' × ' + _fmt(D) + ' م)')
+    return out
 
 
 def _gap_after(model, template, room, rect):

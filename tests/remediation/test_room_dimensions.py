@@ -186,6 +186,54 @@ class ClearSize(unittest.TestCase):
             self.assertEqual(BC.clear_room_size(r, model),
                              tuple(round(v, 4) for v in RD.clear_sizes(model)[("level_0", r["id"])]), r["id"])
 
+    def test_a_bay_wider_than_half_its_wall_keeps_the_clear_size(self):
+        # A bay's mouth is no wall (the sheets will leave it open, nor fill it as the
+        # building's envelope): on the majlis's 7.6 m south wall a 5 m mouth leaves
+        # 2.6 m drawn, under half the edge, which would make the edge "open" and the
+        # room 0.1 m deeper. Its clear size stays the rectangle's (owner rule: clear
+        # sizes): the mouth counts as walled. The drawing is patched here as it will be.
+        from unittest import mock
+
+        import acs_plan_drafting as DRAFT
+        import acs_room_shape as RS
+        model = villa()
+        majlis = room(model, "level_0_majlis_1")                  # [2.0, 19.7, 7.6, 5.5], south wall at z 25.2
+        majlis["windows"] = []
+        majlis["bays"] = [{"id": "majlis_bay", "edge": "S", "kind": "polygon3", "offset": 3.8, "width": 5.0,
+                           "depth": 0.8}]
+        self.assertEqual(RS.check_room(majlis, 0.2), [])
+        real = DRAFT._wall_pieces
+
+        def without_mouth(model_, rooms, snap, offsets=None):
+            out = []
+            for piece in real(model_, rooms, snap, offsets):
+                if piece["axis"] == "x" and abs(piece["fixed"] - 25.2) < 1e-6 and piece["room"] == majlis["id"]:
+                    out += [dict(piece, u0=a, u1=b) for a, b in ((piece["u0"], 3.3), (8.3, piece["u1"])) if b > a]
+                else:
+                    out.append(piece)
+            return out
+
+        real_envelope = DRAFT._envelope_pieces
+
+        def envelope_without_mouth(*args, **kwargs):
+            return [piece for piece in real_envelope(*args, **kwargs)
+                    if not (piece["axis"] == "x" and abs(piece["fixed"] - 25.2) < 1e-6
+                            and piece["u0"] < 8.3 and piece["u1"] > 3.3)]
+
+        with mock.patch.object(DRAFT, "_wall_pieces", without_mouth), \
+                mock.patch.object(DRAFT, "_envelope_pieces", envelope_without_mouth):
+            rooms, snap = model["floors"]["level_0"]["rooms"], DRAFT._Snap()
+            pieces = without_mouth(model, rooms, snap)
+            runs = DRAFT._merge_runs(pieces + envelope_without_mouth(model, {"template": "level_0"}, rooms, pieces, snap))
+            self.assertLess(DRAFT._coverage_fraction(runs, "x", 25.2, 2.0, 9.6), 0.5)
+            self.assertEqual(tuple(round(v, 3) for v in RD.clear_room_size(majlis, model)), (7.4, 5.3))
+            self.assertEqual(tuple(round(v, 3) for v in RD.clear_sizes(model)[("level_0", majlis["id"])]), (7.4, 5.3))
+            bare = copy.deepcopy(model)
+            room(bare, majlis["id"])["bays"] = []
+            self.assertEqual(tuple(round(v, 3) for v in RD.clear_room_size(room(bare, majlis["id"]), bare)), (7.4, 5.4),
+                             "without the bay's nominal wall the same drawn wall would leave the edge open")
+        self.assertEqual(tuple(round(v, 3) for v in RD.clear_room_size(majlis, model)), (7.4, 5.3))
+
     def test_a_room_in_no_floor_is_measured_by_its_own_walls(self):
         self.assertEqual(RD.clear_room_size({"id": "x", "rect": [0, 0, 4, 3]}, {"wall_t": 0.2, "floors": {}}),
                          (3.8, 2.8))

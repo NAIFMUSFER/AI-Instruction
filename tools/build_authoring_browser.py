@@ -204,6 +204,23 @@ function _auAllRooms(model){
     _auRoomsOf(model,t).forEach(r=>out.push([t,r])); });
   return out; }
 function _auSpaceKey(bid,t,rid){ return bid+'.'+t+'.'+rid; }
+// [key,i,op,feature] of each door and window of a room: its own first, then each bay's
+// and chamfer's (acs_opening_identity._room_openings): feature is [collection,index,name].
+function _auRoomOpenings(room){
+  const out=[];
+  ['doors','windows'].forEach(key=>(room[key]||[]).forEach((op,i)=>out.push([key,i,op,null])));
+  ['bays','chamfers'].forEach(coll=>{
+    const features=room[coll];
+    if(!Array.isArray(features)) return;
+    features.forEach((f,j)=>{
+      if(!f||typeof f!=='object'||Array.isArray(f)) return;
+      const name=typeof f.id==='string'&&f.id?f.id:coll.slice(0,-1)+'_'+j;
+      ['doors','windows'].forEach(key=>(Array.isArray(f[key])?f[key]:[]).forEach((op,i)=>
+        out.push([key,i,op,[coll,j,name]])));
+    }); });
+  return out; }
+function _auLegacyOpeningId(sid,key,i,feature){
+  return sid+'.'+(feature?feature[2]+'.':'')+key.slice(0,-1)+'_'+i; }
 
 const AU_OPENING_IDENTITY_SCHEMA='acs.opening-identity/1';
 function auOpeningIdentityIssues(model,buildingId){
@@ -222,8 +239,8 @@ function auOpeningIdentityIssues(model,buildingId){
       'unsupported opening identity version or allocator'));
   _auAllRooms(model).forEach(([t,room])=>{
     const sid=room.space_id||_auSpaceKey(bid,t,room.id);
-    ['doors','windows'].forEach(key=>(room[key]||[]).forEach((op,i)=>{
-      const legacy=sid+'.'+key.slice(0,-1)+'_'+i;
+    _auRoomOpenings(room).forEach(([key,i,op,feature])=>{
+      const legacy=_auLegacyOpeningId(sid,key,i,feature);
       if(!op||typeof op!=='object'||Array.isArray(op)){
         issues.push(_auIssue('MODEL_INTEGRITY_FAILURE',legacy,'an opening record is not an object'));return;}
       const oid=Object.prototype.hasOwnProperty.call(op,'id')?op.id:
@@ -233,7 +250,7 @@ function auOpeningIdentityIssues(model,buildingId){
         issues.push(_auIssue('MODEL_INTEGRITY_FAILURE',legacy,'opening identity is missing or invalid'));return;}
       if(seen.has(oid)||reserved.has(oid)) issues.push(_auIssue('ID_COLLISION',oid,'duplicate opening identity'));
       seen.add(oid);
-    }));
+    });
   });
   return issues;
 }
@@ -244,12 +261,12 @@ function auStabiliseOpeningIds(model,buildingId){
   const changed=[];
   _auAllRooms(model).forEach(([t,room])=>{
     const sid=room.space_id||_auSpaceKey(bid,t,room.id);
-    ['doors','windows'].forEach(key=>(room[key]||[]).forEach((op,i)=>{
+    _auRoomOpenings(room).forEach(([key,i,op,feature])=>{
       if(!Object.prototype.hasOwnProperty.call(op,'id')){
-        op.id=sid+'.'+key.slice(0,-1)+'_'+i;
-        changed.push('floors.'+t+'.rooms.'+room.id+'.'+key+'['+i+'].id');
+        op.id=_auLegacyOpeningId(sid,key,i,feature);
+        changed.push('floors.'+t+'.rooms.'+room.id+'.'+(feature?feature[0]+'['+feature[1]+'].':'')+key+'['+i+'].id');
       }
-    }));
+    });
   });
   model._opening_identity={schema:AU_OPENING_IDENTITY_SCHEMA,next:0};
   return changed.concat(['_opening_identity']);

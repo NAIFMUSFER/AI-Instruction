@@ -7,9 +7,11 @@ const ROOT=path.resolve(__dirname,'../..'),PUB=path.join(ROOT,'public');
 const CSP=/Content-Security-Policy\s*=\s*"([^"]+)"/.exec(fs.readFileSync(path.join(ROOT,'netlify.toml'),'utf8'))[1];
 // The page sends sign-in on any other origin to the official site, which is
 // also the only origin the backend's CORS accepts. A Netlify branch deploy of
-// the same site is the copy the owner's iPhone was refused from.
-const OFFICIAL=/OFFICIAL_ORIGIN\s*=\s*"([^"]+)"/.exec(fs.readFileSync(path.join(PUB,'app','boot','api-base.js'),'utf8'))[1];
-const PREVIEW='https://main--'+new URL(OFFICIAL).host;
+// the same site is the copy the owner's iPhone was refused from: its address is
+// the Netlify site's own, with a branch prefix.
+const API_BASE=fs.readFileSync(path.join(PUB,'app','boot','api-base.js'),'utf8');
+const OFFICIAL=/OFFICIAL_ORIGIN\s*=\s*"([^"]+)"/.exec(API_BASE)[1];
+const PREVIEW='https://main--'+new URL(/"(https:\/\/[a-z0-9-]+\.netlify\.app)"/.exec(API_BASE)[1]).host;
 const MIME={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json'};
 const session=()=>({access_token:'fixture-access',refresh_token:'fixture-refresh',expires_at:Math.floor(Date.now()/1000)+3600,user:{id:'fixture-user',email:'fixture@example.test'}});
 const sourcePath='/v1/projects/fixture-project/workspace/plan-source';
