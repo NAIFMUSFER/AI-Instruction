@@ -11,6 +11,9 @@
      في Netlify (*--…netlify.app) تُحجب عن خدمة الحسابات، فتحيل
      boot/engine-guard.js تسجيل الدخول منها إلى هذا الأصل. */
   var OFFICIAL_ORIGIN = "https://sprightly-selkie-d906c3.netlify.app";
+  /* نطاق المالك يقدّمه موقع Netlify نفسه، فهو أصل رسمي أيضاً
+     (ACS_ALLOWED_ORIGINS في الخادم يسمح بالثلاثة). */
+  var OWNER_ORIGINS = ["https://naifmusfer.com", "https://www.naifmusfer.com"];
 
   function norm(u){ return String(u||"").trim().replace(/\/+$/,""); }
 
@@ -18,6 +21,7 @@
     contract: "acs-api-base/1.0.0",
     configured: norm(CONFIGURED_BASE),
     officialOrigin: norm(OFFICIAL_ORIGIN),
+    officialOrigins: [OFFICIAL_ORIGIN].concat(OWNER_ORIGINS).map(norm),
     override: "",                     // من حقل الإعدادات المتقدّمة، إن مُلئ
     /* المصدر الفعّال: التجاوز اليدوي إن وُجد، وإلا الإعداد. لا قيمة ثالثة. */
     base: function(){ return norm(this.override) || this.configured; },
