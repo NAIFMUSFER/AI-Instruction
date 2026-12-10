@@ -7,6 +7,9 @@ import { apartmentConfirmation } from '../core/local-apartment.mjs';
 import { installGuestRoomCard } from './guest-room-card.mjs';
 import { installGuestTour } from './guest-tour.mjs';
 import { openGuestProjectsDialog, listGuestProjects } from './guest-projects.mjs';
+// A house, or a building of another use the device does not draw: the server's own word
+// list (acs_programs.json building_words), whole words, written by tools/build_building_words.py.
+import { OTHER_BUILDING } from '../generated/building-words.mjs';
 
 const A = window.ACS;
 const $ = id => document.getElementById(id);
@@ -722,7 +725,6 @@ async function openGuestWorkspace() {
       try { card.click(); } finally { replacing = false; }
     });
   }, true);
-  const OTHER_BUILDING = /فيلا|فلة|فله|بيت|منزل|دوبلكس|دبلكس|قصر|استراحة|شاليه|مكتب|مدرسة|عيادة|مستشفى|مسجد|فندق|مطعم|محل|معرض/;
   const designerInvite = brief => {
     feedbackMessage('يرسم المولّد على جهازك العمائر السكنية والمستودعات فقط. لتصميم هذا المبنى سجّل مجانًا، ويقرأ المصمم بالذكاء الاصطناعي وصفك كما كتبته ويرسم المخططات والمجسّم.');
     // The brief stays in this browser only: this tab, and for one day the tab a sign-up

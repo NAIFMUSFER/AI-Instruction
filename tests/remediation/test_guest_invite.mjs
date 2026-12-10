@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { OTHER_BUILDING } from '../../public/app/generated/building-words.mjs';
 
 // Audit 2026-11-29 (UXF-02): on the guest page a villa brief, even the product's
 // own «فيلا عائلية» example, ended in a roof-engine error ('أضف غرفاً أو مناطق…').
@@ -8,12 +9,12 @@ import vm from 'node:vm';
 // building is now invited to the AI designer, free with an account, and the brief
 // the visitor wrote is carried into the signed-in description.
 const guest=fs.readFileSync('public/app/ui/guest-workspace.js','utf8');
-const line=guest.split('\n').find(l=>l.includes('const OTHER_BUILDING ='));
-assert.ok(line,'the building test is found');
-const OTHER_BUILDING=vm.runInNewContext(line.replace('const OTHER_BUILDING =','').trim().replace(/;$/,''));
-for(const brief of ['فيلا دورين على أرض ٢٠×٣٠','فيلا عائلية: مجلس رجال ومطبخ','بيت شعبي','منزل صغير','دوبلكس','استراحة ومسبح','مدرسة ابتدائية','عيادة أسنان'])
+// The words are the server's list (acs_programs.json building_words), imported as the page imports them.
+assert.ok(guest.includes("import { OTHER_BUILDING } from '../generated/building-words.mjs';"),'the visitor page reads the shared list');
+for(const brief of ['فيلا دورين على أرض ٢٠×٣٠','فيلا عائلية: مجلس رجال ومطبخ','بيت شعبي','منزل صغير','دوبلكس','استراحة ومسبح','مدرسة ابتدائية','عيادة أسنان',
+  'مسجد جامع لـ500 مصلٍ','قصر أفراح بقسم رجال وقسم نساء','فرع بنك مع قسم كبار العملاء','معرض سيارات مع ورشة','مبنى مكاتب أربعة أدوار'])
   assert.ok(OTHER_BUILDING.test(brief),brief);
-for(const brief of ['عمارة سكنية ٣ أدوار، شقتان بكل دور','مستودع ٤٠×٦٠ ارتفاع ١٢ م'])
+for(const brief of ['عمارة سكنية ٣ أدوار، شقتان بكل دور','مستودع ٤٠×٦٠ ارتفاع ١٢ م','مستودع تبريد ٣٠×٤٠','مكتبة في الدور الأرضي','جامعة'])
   assert.ok(!OTHER_BUILDING.test(brief),'the device still draws: '+brief);
 console.log('PASS: villas, houses and other buildings are told apart from what the device draws');
 
@@ -75,7 +76,7 @@ assert.ok(once.includes("innerWidth <= 820 && reason && !inviteLink"),'on a phon
 assert.ok(once.includes("if (refusalShown && event.target?.closest?.('#genText')) { refusalShown = false; feedbackMessage(''); }")&&once.includes('}, true);'),
   'a new request clears it before the generator answers (capture phase)');
 assert.ok(guest.includes('refusal(() => { designerInvite(brief); feedback.textContent = result.message; });'),'a size this layout cannot draw, the same way');
-for(const brief of ['مجلس 5×4، غرفة نوم 4×4، مطبخ 3×4، حمام 2×3','مبنى مكاتب أربعة أدوار'])
+for(const brief of ['مجلس 5×4، غرفة نوم 4×4، مطبخ 3×4، حمام 2×3','مبنى من أربعة أدوار على أرض ٢٠×٣٠'])
   assert.ok(!OTHER_BUILDING.test(brief),'invited by the refusal, not by its name: '+brief);
 console.log('PASS: a list of rooms is refused by name and invited, never drawn as a row of boxes');
 

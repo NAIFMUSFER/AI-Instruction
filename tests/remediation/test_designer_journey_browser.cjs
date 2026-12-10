@@ -189,6 +189,53 @@ async function examples(page,width){
  await chip('custom').click();
  assert.equal(await note.isVisible(),false);
  assert.equal((await sessions()).length,before,'choosing examples opens no design');
+ // Audit G-02: «ما نوع مبناك؟» above the brief says the way each type takes and the
+ // designer's trial before the owner writes; words that do not settle the type are asked
+ // about («هل تقصد … أم …؟»), never read as a house, and nothing is sent until answered.
+ const types=page.locator('#cwTypeChips'),typeChip=id=>page.locator('#cwTypeChips [data-type="'+id+'"]'),ask=page.locator('#cwTypeAsk'),route=page.locator('#cwTypeRoute');
+ assert.equal(await types.locator('legend').textContent(),'ما نوع مبناك؟');
+ assert.deepEqual(await page.locator('#cwTypeChips > .cw-starter-buttons button').evaluateAll(b=>b.filter(n=>n.getBoundingClientRect().height>0).map(n=>n.textContent)),
+  ['عمارة سكنية','فيلا','مستودع','مسجد','قاعة مناسبات','استراحة','أنواع أخرى (9)']);
+ assert.equal(await page.evaluate(()=>document.querySelector('#cwTypeChips').getBoundingClientRect().bottom<=document.querySelector('#cwBrief').getBoundingClientRect().top),true,'the types are above the description');
+ const trialAbove=await types.locator('.cw-designer-time').textContent();
+ assert.ok(trialAbove.startsWith('مجاني في الفترة التجريبية')&&trialAbove.endsWith('يستغرق عادةً من 20 إلى 37 دقيقة، ويمكنك مغادرة الصفحة والعودة.'),'the trial is said before the owner writes: '+trialAbove);
+ assert.equal(await typeChip('mosque').getAttribute('title'),'«مسجد» يصمّمه «صمّم بالذكاء الاصطناعي» أدناه؛ التوليد السريع للسكني والمستودعات فقط.');
+ await page.locator('#cwBrief').fill('مبنى متعدد الاستخدامات: محلات تجارية ومكاتب وشقق');
+ await page.locator('#cwDesignFull').click();
+ await statusHas(page,'هل تقصد «متعدد الاستخدامات» أم «عمارة سكنية»؟');
+ assert.equal(await page.locator('#cwTypeAskText').textContent(),'هل تقصد «متعدد الاستخدامات» أم «عمارة سكنية»؟');
+ assert.deepEqual(await ask.locator('button').allTextContents(),['متعدد الاستخدامات','عمارة سكنية']);
+ assert.equal(await ask.locator('button').first().evaluate(n=>n===document.activeElement),true,'the first answer takes the focus');
+ assert.equal(await page.locator('#cwPaidConfirm').isVisible(),false,'nothing is confirmed before the type is known');
+ assert.equal((await sessions()).length,before,'nothing is sent');
+ if(width===393&&SHOTS)await types.screenshot({path:path.join(SHOTS,'type-ask-393.png')});
+ await ask.locator('[data-answer="apartment"]').click();
+ assert.equal(await ask.isVisible(),false,'answered, the question goes');
+ assert.equal(await typeChip('apartment').getAttribute('aria-pressed'),'true','the answer is the chosen type');
+ assert.equal(await page.locator('#cwType').inputValue(),'residential','the quick generator follows it');
+ assert.equal(await route.textContent(),'«عمارة سكنية»: يصمّمه «صمّم بالذكاء الاصطناعي» أدناه، أو التوليد السريع في «متقدم».');
+ await typeChip('apartment').click();
+ assert.equal(await typeChip('apartment').getAttribute('aria-pressed'),'false','pressed again, the choice is undone');
+ // A type the quick generator does not draw: its chip fills an empty description and says
+ // first that the designer draws it; «التالي» takes it there and nothing is sent.
+ await page.locator('#cwBrief').fill('');
+ await typeChip('mosque').click();
+ assert.equal(await page.locator('#cwBrief').inputValue(),'أبغى مسجدًا جامعًا لـ 500 مصلٍّ على أرض 30 × 40 م، مع مصلى للنساء وميضأة ودورات مياه.');
+ assert.equal(await typeChip('mosque').getAttribute('aria-pressed'),'true');
+ assert.equal(await route.textContent(),'«مسجد» يصمّمه «صمّم بالذكاء الاصطناعي» أدناه؛ التوليد السريع للسكني والمستودعات فقط.');
+ assert.equal(await route.isVisible(),true);
+ await page.locator('#cwMoreTypes').click();
+ assert.equal(await page.locator('#cwMoreTypes').textContent(),'أنواع أقل');
+ assert.equal(await typeChip('cold_store').isVisible(),true,'the other types open in place');
+ await page.locator('#cwMoreTypes').click();
+ await page.locator('#cwQuickToggle').click();await page.locator('#cwConfirmed').check();
+ await page.locator('#cwBriefForm button[type=submit]').click();
+ await statusHas(page,'«مسجد» يصمّمه «صمّم بالذكاء الاصطناعي»؛ التوليد السريع للسكني والمستودعات فقط.');
+ assert.equal(await page.locator('#cwDesignFull').evaluate(n=>n===document.activeElement),true,'«صمّم المشروع بالكامل» takes the focus');
+ assert.equal(await page.locator('[data-step-panel="2"]').isVisible(),false,'no quick alternatives are drawn for a mosque');
+ assert.equal((await sessions()).length,before,'nothing is sent');
+ await typeChip('mosque').click();await page.locator('#cwBrief').fill('');
+ assert.equal(await fits(page),true);
  // Owner 2026-11-30: a long description was refused with no numbers. Its length is
  // under it, red from 90% of the designer's limit; over it, nothing is sent and the
  // numbers are said (the quick generator, opened, has its own limit).
@@ -217,7 +264,7 @@ async function examples(page,width){
  await page.locator('#cwBrief').fill('');
  assert.equal((await countState()).hidden,true,'nothing to count, nothing said');
  assert.equal(await fits(page),true);
- console.log('PASS designer examples at '+width+'px: the range in six chips and «المزيد», a warehouse sets its type, a clinic goes to the designer');
+ console.log('PASS designer examples at '+width+'px: the range in six chips and «المزيد», a warehouse sets its type, a clinic goes to the designer, the types above the brief and «هل تقصد … أم …؟»');
 }
 
 async function journey(page,width,actions){
@@ -585,14 +632,14 @@ async function refusals(page){
  // Open to every account: two designs each in the trial (owner 2026-12-09; two a
  // day before it), and this account had more.
  await designer('access',{value:'everyone'});
- // An account held to the limit is told it, on the card.
+ // An account held to the limit is told it, above the brief (audit G-02: it was on the card).
  await page.locator('#cwReload').click();await statusHas(page,'فتحنا آخر نسخة محفوظة');
- assert.ok((await page.locator('#cwDesigner .cw-designer-time').textContent()).includes('مجاني في الفترة التجريبية: تصميمان كاملان لكل حساب. بعد انتهاء الفترة التجريبية يصبح كل تصميم مدفوعًا بسعر نعلنه قبلها.'),'a limited account is told its two designs in the trial and that designs are paid after it (owner 2026-12-09)');
+ assert.ok((await page.locator('#cwTypeChips .cw-designer-time').textContent()).includes('مجاني في الفترة التجريبية: تصميمان كاملان لكل حساب. بعد انتهاء الفترة التجريبية يصبح كل تصميم مدفوعًا بسعر نعلنه قبلها.'),'a limited account is told its two designs in the trial and that designs are paid after it (owner 2026-12-09)');
  await refused('per-account limit','DESIGNER_ACCOUNT_DAILY_LIMIT','لكل حساب تصميمان كاملان مجانًا في الفترة التجريبية، واستخدمتهما. بعد انتهاء الفترة التجريبية يصبح كل تصميم مدفوعًا؛ وصفك محفوظ.');
  // Owner 2026-11-30: the site opened to everyone at 1000 designs a day. A limit of
  // 100 or more holds nobody in practice, so neither the card nor the confirmation
  // states a number; any other limit is said with its own number, refusal included.
- const time=()=>page.locator('#cwDesigner .cw-designer-time').textContent();
+ const time=()=>page.locator('#cwTypeChips .cw-designer-time').textContent();
  await designer('per_account',{value:1000});
  await page.locator('#cwReload').click();await statusHas(page,'فتحنا آخر نسخة محفوظة');
  assert.equal(await time(),'مجاني في الفترة التجريبية. بعد انتهاء الفترة التجريبية يصبح كل تصميم مدفوعًا بسعر نعلنه قبلها. يستغرق عادةً من 20 إلى 37 دقيقة، ويمكنك مغادرة الصفحة والعودة.','no practical limit: no number; paid after the trial (owner 2026-12-09)');

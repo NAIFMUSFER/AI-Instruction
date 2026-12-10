@@ -678,7 +678,7 @@ def stated_size_rows(command):
     have = [r for r in requirements if isinstance(r, dict) and r.get("metric") == SIZE_METRIC]
     ids = {r.get("id") for r in requirements if isinstance(r, dict)}
     units = _confirmed(requirements, "unit_count")
-    flats = (U._is_residential(U.detect_type(brief)) and dwelling(brief, requirements) != VILLA
+    flats = (U._is_residential(brief_type(command)) and dwelling(brief, requirements) != VILLA
              and type(units) is int and units > 1)
     added = []
     for row in BC.extract(brief, requirements):
@@ -743,7 +743,7 @@ def stated_rows(command):
         return requirements
     import acs_understand as U
     import acs_brief_check as BC
-    entrances = not command.get("source_id") and U._is_residential(U.detect_type(brief))
+    entrances = not command.get("source_id") and U._is_residential(brief_type(command))
     have = {r.get("role") or "main" for r in requirements if isinstance(r, dict) and r.get("metric") == ENTRANCE_METRIC}
     shapes = {BC.plain(str(r.get("label") or "")) for r in requirements
               if isinstance(r, dict) and r.get("metric") == SHAPE_METRIC}
@@ -763,8 +763,37 @@ def stated_rows(command):
     return requirements + added
 
 
-def generation_command(command):
-    out = checked_command(command, {"job_id", "brief", "requirements", "expected_head", "option", "confirmed", "max_provider_calls", "source_id", "source_mode", "source_read", "resume_job_id", "plot", "program", "reread"})
+def brief_type(command):
+    """The type the quick generator and its checks use: the owner's own choice
+    (building_type: a type chip, an answer to «هل تقصد … أم …؟», or the form's
+    «نوع المبنى»), else the type the brief names (acs_programs.detect_type)."""
+    import acs_understand as U
+    brief = command.get("brief")
+    return U.detect_type(brief if isinstance(brief, str) else "", command.get("building_type"))
+
+
+def _building_type(out, ask=True):
+    """A building_type is a known type id. Without one, the owner's own words (the
+    brief before the form's «نوع المشروع:» line) that name two types of different
+    families equally are asked about, before any paid call, never decided alone. A
+    request already accepted (a resumed job, a kept version adopted) is not asked again."""
+    import acs_programs as PROGRAMS
+    chosen = out.get("building_type")
+    if chosen is not None:
+        if not isinstance(chosen, str) or PROGRAMS.program(chosen) is None:
+            raise PlanError("INVALID_BUILDING_TYPE", "اختر نوع المبنى من القائمة.")
+        out["building_type"] = chosen.lower()
+        return
+    if not ask or "source_id" in out or "resume_job_id" in out:
+        return
+    reading = PROGRAMS.read_type(PROGRAMS.owner_words(out["brief"]))
+    if reading["score"] >= PROGRAMS._SURE and reading["runner_up_score"] == reading["score"]:
+        raise PlanError("TYPE_CHOICE_NEEDED", PROGRAMS.type_question(reading)
+                        + " اختر نوع المبنى فوق الوصف ثم أعد الطلب.")
+
+
+def generation_command(command, *, kept=False):
+    out = checked_command(command, {"job_id", "brief", "requirements", "expected_head", "option", "confirmed", "max_provider_calls", "source_id", "source_mode", "source_read", "resume_job_id", "plot", "program", "reread", "building_type"})
     if "reread" in out and (out["reread"] is not True or "source_id" not in out):
         raise PlanError("INVALID_PLAN_SOURCE", "«اقرأ الملف من جديد» يكون مع مخطط محفوظ.")
     if "source_id" in out:
@@ -786,6 +815,7 @@ def generation_command(command):
                         + str(QUICK_BRIEF_MAX_CHARS) + " حرف للتوليد السريع. اختصره ثم أرسله.")
     if not isinstance(requirements, list) or not requirements or len(requirements) > 100:
         raise PlanError("INVALID_PROGRAM", "أضف متطلبات مؤكدة للمشروع.")
+    _building_type(out, ask=not kept)
     if out.get("option") not in OPTIONS:
         raise PlanError("INVALID_OPTION", "اختر البديل A أو B أو C.")
     if type(out.get("max_provider_calls")) is not int or not 1 <= out["max_provider_calls"] <= 12:
@@ -809,7 +839,7 @@ def generation_command(command):
         if "source_id" in out:
             raise PlanError("INVALID_BRIEF_PROGRAM", "برنامج الوصف يُستخدم مع توليد مخطط من الوصف، لا مع قراءة ملف مخطط.")
         from acs_brief_reader import confirmed_program
-        out["program"] = confirmed_program(out["program"], requirements, brief)
+        out["program"] = confirmed_program(out["program"], requirements, brief, building_type=out.get("building_type"))
     return out
 
 
@@ -841,7 +871,7 @@ def plot_rules(command):
     if command.get("source_id"):
         raise PlanError("INVALID_PLOT_RULES", "بيانات الأرض تُستخدم مع توليد مخطط من الوصف، لا مع قراءة ملف مخطط.")
     import acs_understand as U
-    if not U._is_residential(U.detect_type(command["brief"])):
+    if not U._is_residential(brief_type(command)):
         raise PlanError("INVALID_PLOT_RULES", "بيانات الأرض والمواقف مدعومة حاليًا للمشاريع السكنية فقط.")
     program = None
     if command.get("program") is not None:
@@ -899,7 +929,8 @@ def chat_and_save(store, project_id, actor_id, command, *, on_progress=None):
     return result["revision_id"]
 
 
-def generate_plan_candidate(brief, requirements, option, max_provider_calls, resume=None, used_calls=0, plot=None, program=None):
+def generate_plan_candidate(brief, requirements, option, max_provider_calls, resume=None, used_calls=0, plot=None, program=None,
+                            building_type=None):
     """Isolated worker: has no actor, bearer, project, store or approval input.
 
     ``plot`` is the client's plot block; it is resolved here exactly as the
@@ -908,7 +939,7 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
     from acs_provider_budget import limited
     from acs_workspace_progress import resuming, emit, planning_policy
     import acs_understand as U
-    detected = U.detect_type(brief)
+    detected = U.detect_type(brief, building_type)   # the owner's chosen type wins
     residential = U._is_residential(detected)
     warehouse = detected == 'warehouse'
     if warehouse:
@@ -934,7 +965,7 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
     rules = None
     if plot is not None and residential:
         rules = plot_rules({"plot": plot, "brief": brief, "requirements": requirements, "option": option,
-                            "program": floor_program})
+                            "program": floor_program, "building_type": building_type})
     # A confirmed apartment program is planned floor by floor from a manifest
     # (acs_floor_program): its rooms reach each planning call with their own
     # zones, so the prompt keeps a short building summary and leaves out the
@@ -1027,7 +1058,8 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
     with limited(max_provider_calls, used_calls) as budget, resuming(resume), planning_policy(policy):
         detailed = isinstance(resume,dict) and resume.get("kind") == "details"
         saved_layout = isinstance(resume,dict) and resume.get("kind") in {"details","layout"}
-        result = {"building":resume["building"]} if saved_layout else generate_candidate(prompt)
+        result = ({"building":resume["building"]} if saved_layout
+                  else generate_candidate(prompt, btype=detected) if building_type else generate_candidate(prompt))
         _reject_provider_authority_changes({}, result["building"])
         if residential:
             try:
@@ -1114,11 +1146,12 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
         if not isinstance(candidate.get('meta'), dict):
             candidate['meta'] = {}
         candidate['meta']['acs_plot'] = {'w': land[0], 'd': land[1]}
-    if residential:
+    if residential or building_type:
         # Server-derived like the warehouse type above (detect_type of the brief),
         # never left to the provider. Without it a residential revision had no
         # typology, so the revision comparison the page asks for after every job
         # was refused (OPTION_TYPOLOGY_UNKNOWN: a 400 on /plan/commands, R-20).
+        # A type the owner chose is kept on the saved revision whatever its family.
         if not isinstance(candidate.get('meta'), dict):
             candidate['meta'] = {}
         candidate['meta'].setdefault('type', detected)
@@ -1190,6 +1223,8 @@ def generate_and_save(store, project_id, actor_id, command, *, runner=None, on_p
         kwargs["plot"] = command["plot"]
     if "program" in command:
         kwargs["program"] = command["program"]
+    if "building_type" in command:
+        kwargs["building_type"] = command["building_type"]
     source_receipt = None
     target = "acs_workspace_service:generate_plan_candidate"
     if command.get("source_id") and command.get("reread") is not True and not command.get("resume_job_id"):
@@ -1214,7 +1249,8 @@ def generate_and_save(store, project_id, actor_id, command, *, runner=None, on_p
         from acs_workspace_http import _read_job, _id
         prior = _read_job(store, project_id, _id(command["resume_job_id"]))
         original = prior.get("resume_command") if prior else None
-        bound_keys = ("brief", "requirements", "option", "expected_head", "source_id", "source_mode", "source_read", "plot", "program")
+        bound_keys = ("brief", "requirements", "option", "expected_head", "source_id", "source_mode", "source_read", "plot", "program",
+                      "building_type")
         if not original or any(canonical(original.get(k)) != canonical(command.get(k)) for k in bound_keys):
             raise PlanError("INVALID_RESUME", "تغيّر وصف المهمة أو مرجعها. ابدأ طلبًا جديدًا.")
         kwargs.update(resume=prior.get("checkpoint"), used_calls=prior.get("provider_calls",0))
@@ -1402,7 +1438,7 @@ def adopt_generated_version(store, project_id, actor_id, row, expected_head):
     original = row.get("resume_command") if isinstance(row.get("resume_command"), dict) else None
     if kept is None or original is None or original.get("action") != "generate":
         raise PlanError("GENERATED_VERSION_NOT_FOUND", "لا توجد نسخة مولّدة محفوظة لهذه المهمة.")
-    command = generation_command(dict(original, expected_head=expected_head))
+    command = generation_command(dict(original, expected_head=expected_head), kept=True)
     ws = workspace(store, project_id, actor_id)
     marker = adoption_marker(row["id"])
     for revision in ws.history():

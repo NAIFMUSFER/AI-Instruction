@@ -268,6 +268,10 @@ def build():
         ('public/app/ui/review-words.mjs', 'initial-module'),
         # Its pure design-status helpers, imported and unit-tested (audit TC-06).
         ('public/app/ui/design-status.mjs', 'initial-module'),
+        # The type chips, the question «هل تقصد … أم …؟» and the trial words, out of the workspace.
+        ('public/app/ui/building-type.mjs', 'initial-module'),
+        ('public/app/core/building-type.mjs', 'initial-module'),
+        ('public/app/generated/building-words.mjs', 'initial-module'),
         ('public/app/core/plan-review-packet.mjs', 'initial-module'),
         ('public/app/ui/approved-viewer.mjs', 'viewer-route'),
         ('public/app/render/realism.mjs', 'viewer-route'),
