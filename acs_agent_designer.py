@@ -377,7 +377,9 @@ script that builds building.json, report.md, program.json, checks.json alike).
    footprint the owner gave, give that room the largest clear size that fits
    and record it in meta.room_sizes with the reason. ACS shows it to the owner
    as a proposed size («مقاس مقترح») and his approval waits for his yes; never
-   reduce a stated size silently.
+   reduce a stated size silently. A curved or angled shape the brief asks for
+   («مجلس بواجهة نصف دائرية», «جدار مائل») is drawn as a rectangle at its stated
+   size: invent no other shape, and ACS tells the owner.
    Size the footprint the same way every time. When neither the brief nor the
    owner's drawing states the building's size, it is the whole buildable
    width and the whole depth from the front setback line back to the rear
