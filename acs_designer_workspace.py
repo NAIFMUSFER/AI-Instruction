@@ -1821,9 +1821,10 @@ def reimport_ready(store, project_id, row):
 
 
 def edit_label(revision):
-    """«V2 «…»»: a version in the owner's words, its note without the job marker."""
+    """«النسخة 2 «…»»: a version in the owner's words, its note without the job marker
+    (plain words for a version, as the workspace says it: audit AR-07)."""
     note = " ".join(_NOTE_TAIL.sub("", str(revision.get("note") or "")).split())[:120]
-    return "V%s «%s»" % (revision.get("version"), note if _ARABIC.search(note) else "تعديل محفوظ")
+    return "النسخة %s «%s»" % (revision.get("version"), note if _ARABIC.search(note) else "تعديل محفوظ")
 
 
 def later_edits(history, row):

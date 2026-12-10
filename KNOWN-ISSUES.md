@@ -2476,6 +2476,24 @@ Declined with reasons in the round's report:
   put up or the user leaves step 4, as the approved model already did. A download
   keeps its file for a minute before it is released.
 
+## KI-37 · Third-round audit fixes: numbers and version names a user reads (**CLOSED** — audit P3g, 2026-12-10)
+
+- **Western digits in messages (AR-07).** The workspace already writes its dates and
+  counts with Western digits. The rest now does too: the sign-in lock («انتظر 15
+  دقيقة»), the cost alert («آخر 24 ساعة»), the owner's page (its dates, counts,
+  percentages and notes), the life-safety note («دور يتجاوز 49 شخصًا (… م² ÷ 9.3)»),
+  the apartment messages and examples, the viewer's floor finish («بلاط 60 سم»),
+  the area tool («انقر 3 نقاط»), the brief placeholders, the saved-work dates and
+  the phone preview page.
+- **Version names (AR-07).** A later edit listed before a re-import reads «النسخة 2
+  «…»», not «V2 «…»».
+- **Kept on purpose.** Room numbers on drawings and in room names («غرفة نوم ١»)
+  keep the drawings' own digit style; changing them touches every drawing test and
+  is left for after launch. Briefs typed with either digit style are still read.
+- **Phone viewer (UXAD-15).** Already closed: the status line clears on a step change,
+  a tab shown again re-reads the project («تم تحديث المشروع»), and on a phone the
+  designer viewer's buttons keep one row that scrolls sideways (FU-05).
+
 ---
 
 <!-- ACS:CURRENT-STATE:BEGIN — مولَّدة بـtools/check_doc_claims.py، لا تُحرَّر يدوياً -->
@@ -2492,11 +2510,11 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **63,883 B** |
-| first-party JavaScript, all modules | **3,973,984 B in 83 modules** |
+| first-party JavaScript, all modules | **3,973,979 B in 83 modules** |
 | account/sign-in entry (static modules + boot) | **934,848 B** |
 |   of which core modules | **840,976 B in 27 modules** |
-| additional when the local guest studio is entered | **2,206,616 B in 38 modules** |
-| 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **522,560 B in 11 modules** |
+| additional when the local guest studio is entered | **2,206,613 B in 38 modules** |
+| 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **522,558 B in 11 modules** |
 | optional panels, after local studio entry | **482,439 B in 6 modules** |
 | share of first-party JS deferred from account entry | **76.5 %** |
 | largest single module | **303,188 B of a 307,200 B cap** |

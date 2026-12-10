@@ -171,7 +171,7 @@ def check(building, sprinklered=True):
                 why = "دور سكني فوق الثالث"
             else:
                 need = 2 if area / 9.3 > 49 else 1
-                why = "دور يتجاوز ٤٩ شخصًا (%.0f م² ÷ ٩٫٣)" % area
+                why = "دور يتجاوز 49 شخصًا (%.0f م² ÷ 9.3)" % area
             if len(stairs) < need:
                 add("EXIT_COUNT", level_id, None, True,
                     "%s يحتاج مخرجين (درجين منفصلين) وفيه %d فقط." % (why, len(stairs)))

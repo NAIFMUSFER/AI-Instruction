@@ -99,12 +99,12 @@ console.log('PASS: a design too large to save, under any of its codes, offers a 
   assert.equal(t.statuses.at(-1)[1],'حُفظ التصميم نسخة من ملف المصمم المحفوظ؛ راجعها قبل الاعتماد. لم يُستدعَ مزود ذكاء اصطناعي.');
   // Declined: nothing is asked of the server after the preview, and it says so.
   const no=setup({head:'R1',answer:body=>body.action==='designer_files'?kept:{reimport:{job_id:'J9',version:null,head:'R2',recover:true,
-    later_edits:[{revision_id:'R2',version:2,label:'V2 «إعادة تسمية الممر»'}]}},agree:false});
+    later_edits:[{revision_id:'R2',version:2,label:'النسخة 2 «إعادة تسمية الممر»'}]}},agree:false});
   no.card.renderLastFailure({id:'J9',kind:'design',error_code:'STALE_REVISION',error_message:'تغيّرت النسخة الحالية أثناء التصميم؛ لم تُحفظ نسخة فوقها.',files:true});
   await new Promise(resolve=>setTimeout(resolve,0));
   await no.node('cwLastFailureFiles').children[0].children[1].listeners.click();
   assert.equal(no.requests.length,2,'the files and the preview only');
-  assert.ok(no.asked[0].text.includes('نسخة جديدة فوق النسخة الحالية')&&no.asked[0].text.includes('فلا تحمل هذه التعديلات: V2 «إعادة تسمية الممر»'),no.asked[0].text);
+  assert.ok(no.asked[0].text.includes('نسخة جديدة فوق النسخة الحالية')&&no.asked[0].text.includes('فلا تحمل هذه التعديلات: النسخة 2 «إعادة تسمية الممر»'),no.asked[0].text);
   assert.equal(no.statuses.at(-1)[1],'لم يُحفظ التصميم، ولم يتغيّر شيء.');
   // A failed design whose building file is not kept is offered nothing more than before.
   const none=setup({head:null});

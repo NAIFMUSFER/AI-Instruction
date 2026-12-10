@@ -113,17 +113,17 @@ function when(iso) {
   if (typeof iso !== "string" || !iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleString("ar", { dateStyle: "medium", timeStyle: "short" });
+  return d.toLocaleString("ar-u-nu-latn", { dateStyle: "medium", timeStyle: "short" });
 }
 
 function whenUtc(iso) {
   const d = new Date(typeof iso === "string" ? iso : NaN);
   if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleString("ar", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }) + " UTC";
+  return d.toLocaleString("ar-u-nu-latn", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }) + " UTC";
 }
 
 function count(n) {
-  return typeof n === "number" && Number.isFinite(n) ? n.toLocaleString("ar") : "—";
+  return typeof n === "number" && Number.isFinite(n) ? n.toLocaleString("ar-u-nu-latn") : "—";
 }
 
 function ago(minutes) {
@@ -232,7 +232,7 @@ function outLink(text, url) {
 
 function renderAnthropic(a) {
   const nodes = [];
-  const LATE = a.daily ? "يصل تقرير Anthropic اليومي بعد نهاية اليوم بتوقيت UTC" : "يتأخر تقرير Anthropic من ٤ إلى ٢٤ ساعة";
+  const LATE = a.daily ? "يصل تقرير Anthropic اليومي بعد نهاية اليوم بتوقيت UTC" : "يتأخر تقرير Anthropic من 4 إلى 24 ساعة";
   const refreshed = a.refreshed_at ? when(a.refreshed_at) : "لم تصل بيانات بعد";
   const estimate = "تقديري — آخر تحديث من Anthropic: " + refreshed;
   if (a.balance) {
@@ -270,18 +270,18 @@ function renderDesigner(d) {
   const nodes = [];
   if (d.error) nodes.push(notice(d.error.message));
   if (typeof d.committed_24h_cents === "number") {
-    nodes.push(stats([["آخر ٢٤ ساعة على السقف اليومي", usd(d.committed_24h_cents) + " / " + usd(d.daily_cap_cents),
+    nodes.push(stats([["آخر 24 ساعة على السقف اليومي", usd(d.committed_24h_cents) + " / " + usd(d.daily_cap_cents),
       "الجلسات الجارية تُحسب بحدها الأعلى؛ تصاميم الحسابات المستثناة لا تُحسب"]]));
     nodes.push(meter(d.committed_24h_cents, d.daily_cap_cents, "الصرف على السقف اليومي"));
   }
   const day = d.day, month = d.month;
   if (day && month) {
     nodes.push(stats([
-      ["تصاميم آخر ٢٤ ساعة", count(day.designs), "صرفت " + usd(day.spent_cents) + " لكل الحسابات"],
+      ["تصاميم آخر 24 ساعة", count(day.designs), "صرفت " + usd(day.spent_cents) + " لكل الحسابات"],
       ["تصاميم هذا الشهر", count(month.designs), "صرفت " + usd(month.spent_cents)],
       ["متوسط تكلفة التصميم", month.average_cents === null ? "—" : usd(month.average_cents), "للتصاميم المنتهية هذا الشهر"],
       ["تعمل الآن", count(day.running)],
-      ["لم تكتمل", count(day.failed) + " / " + count(month.failed), "آخر ٢٤ ساعة / هذا الشهر"],
+      ["لم تكتمل", count(day.failed) + " / " + count(month.failed), "آخر 24 ساعة / هذا الشهر"],
     ]));
   }
   nodes.push(designCosts(d.designs));
@@ -311,7 +311,7 @@ function designCosts(x) {
   box.append(el("h3", null, "الحسابات حسب تكلفة تصاميمها هذا الشهر"));
   box.append(table(["الحساب", "التصاميم", "التكلفة"], (x.accounts || []).map((a) => [who(a), count(a.designs), usd(a.spent_cents)])));
   if (x.accounts_total > (x.accounts || []).length) box.append(el("p", "subtle", "يظهر أعلى " + count(x.accounts.length) + " من " + count(x.accounts_total) + " حسابًا."));
-  box.append(el("p", "subtle", "الحساب والمشروع بأول ٨ أحرف من معرّفهما. «مستثنى»: حساب المالك أو الاختبار، لا يُحسب على السقف اليومي. التكلفة ما سجّلته Anthropic للجلسة حتى الآن."));
+  box.append(el("p", "subtle", "الحساب والمشروع بأول 8 أحرف من معرّفهما. «مستثنى»: حساب المالك أو الاختبار، لا يُحسب على السقف اليومي. التكلفة ما سجّلته Anthropic للجلسة حتى الآن."));
   return box;
 }
 
@@ -319,11 +319,11 @@ function renderPhotoreal(p) {
   const nodes = [];
   const l = p.ledger;
   if (l) {
-    nodes.push(stats([["آخر ٢٤ ساعة على السقف اليومي", dollars(l.counted_24h_usd) + " / " + dollars(p.daily_cap_usd),
+    nodes.push(stats([["آخر 24 ساعة على السقف اليومي", dollars(l.counted_24h_usd) + " / " + dollars(p.daily_cap_usd),
       "كما يحسبه السقف: الحسابات المستثناة لا تُحسب"]]));
     nodes.push(meter(Number(l.counted_24h_usd), Number(p.daily_cap_usd), "الصرف على السقف اليومي"));
     nodes.push(stats([
-      ["كل الصور المرسلة آخر ٢٤ ساعة", dollars(l.spend_24h_usd)],
+      ["كل الصور المرسلة آخر 24 ساعة", dollars(l.spend_24h_usd)],
       ["اليوم (UTC)", dollars(l.spend_today_usd)],
       ["هذا الشهر", dollars(l.spend_month_usd)],
       ["صور هذا الشهر", count(l.images_month)],
@@ -333,7 +333,7 @@ function renderPhotoreal(p) {
   } else {
     nodes.push(notice("سجلّ الصور في قاعدة البيانات غير متاح الآن (انظر قسم الاستخدام).", "info"));
   }
-  nodes.push(stats([["أرسلها هذا الخادم آخر ٢٤ ساعة", dollars(p.process_24h_usd), "منذ آخر تشغيل للخادم"]]));
+  nodes.push(stats([["أرسلها هذا الخادم آخر 24 ساعة", dollars(p.process_24h_usd), "منذ آخر تشغيل للخادم"]]));
   fill("photoreal", ...nodes);
 }
 
@@ -357,15 +357,15 @@ function renderUsage(u, dbError) {
   if (u) {
     const a = u.accounts || {}, pr = u.projects || {}, d = u.designs || {}, q = u.quick || {};
     nodes.push(stats([
-      ["الحسابات", count(a.total), "نشطة آخر ٧ أيام: " + count(a.active_7d)],
-      ["المشاريع", count(pr.total), "جديدة آخر ٧ أيام: " + count(pr.new_7d)],
+      ["الحسابات", count(a.total), "نشطة آخر 7 أيام: " + count(a.active_7d)],
+      ["المشاريع", count(pr.total), "جديدة آخر 7 أيام: " + count(pr.new_7d)],
       ["تصاميم مكتملة", count(d.finished), "هذا الشهر " + count(d.finished_month) + " · اليوم " + count(d.finished_today)],
       ["تصاميم تعمل الآن", count(d.running)],
       ["توليد سريع مكتمل", count(q.finished), "هذا الشهر " + count(q.finished_month) + " · اليوم " + count(q.finished_today)],
     ]));
     const rows = (u.failures_7d || []).map((f) => [KINDS[f.kind] || f.kind, String(f.code), count(f.count)]);
-    nodes.push(el("h3", null, "الإخفاقات آخر ٧ أيام حسب الرمز"));
-    nodes.push(rows.length ? table(["النوع", "الرمز", "العدد"], rows) : el("p", "subtle", "لا إخفاقات في آخر ٧ أيام."));
+    nodes.push(el("h3", null, "الإخفاقات آخر 7 أيام حسب الرمز"));
+    nodes.push(rows.length ? table(["النوع", "الرمز", "العدد"], rows) : el("p", "subtle", "لا إخفاقات في آخر 7 أيام."));
   }
   fill("usage", ...nodes);
 }
@@ -379,7 +379,7 @@ const JOURNEY_SIDES = { visitor: "الزوار دون حساب", workspace: "م�
 
 function percent(value) {
   return typeof value === "number" && Number.isFinite(value)
-    ? value.toLocaleString("ar", { maximumFractionDigits: 1 }) + "٪" : "—";
+    ? value.toLocaleString("ar-u-nu-latn", { maximumFractionDigits: 1 }) + "%" : "—";
 }
 
 function sqlBlock(sql) {
@@ -421,7 +421,7 @@ function renderJourney(j, dbError) {
         : el("p", "subtle", "لا إخفاقات في هذه المدة."));
     }
   }
-  nodes.push(el("p", "subtle", "معرّفات عشوائية يحفظها المتصفح ٣٠ يومًا، لا أسماء ولا أوصاف؛ تُحذف الخطوات بعد ١٨٠ يومًا، ولا تُرسل من متصفح يطلب عدم التتبع."));
+  nodes.push(el("p", "subtle", "معرّفات عشوائية يحفظها المتصفح 30 يومًا، لا أسماء ولا أوصاف؛ تُحذف الخطوات بعد 180 يومًا، ولا تُرسل من متصفح يطلب عدم التتبع."));
   fill("journey", ...nodes);
 }
 
@@ -432,7 +432,7 @@ function renderSettings(s) {
     stats([
       [d.limit_scope === "day" ? "حد التصاميم لكل حساب يوميًا" : "حد التصاميم لكل حساب في الفترة التجريبية",
        count(d.per_account ?? d.per_account_daily)],
-      ["يُحسب الحد منذ", d.limit_since ? String(d.limit_since).slice(0, 10) : "آخر ٢٤ ساعة"],
+      ["يُحسب الحد منذ", d.limit_since ? String(d.limit_since).slice(0, 10) : "آخر 24 ساعة"],
       ["السقف اليومي (كل الحسابات)", usd(d.daily_cap_cents)],
       ["ميزانية التصميم الواحد", usd(d.session_budget_cents)],
       ["مفتوح لكل الحسابات («*»)", yes(d.open_to_all)],
@@ -455,7 +455,7 @@ function renderSettings(s) {
 
 function renderAlerts(list) {
   if (!list || !list.length) {
-    fill("alerts", el("p", "subtle", "لا تنبيه منذ آخر تشغيل للخادم (آخر ٣٠ يومًا)."));
+    fill("alerts", el("p", "subtle", "لا تنبيه منذ آخر تشغيل للخادم (آخر 30 يومًا)."));
     return;
   }
   const [last, ...rest] = list;
@@ -477,7 +477,7 @@ function renderNotice(n) {
   if (n.state === "failed") rows.push(["آخر محاولة لم تصل", when(n.at), n.error || ""]);
   const nodes = [stats(rows)];
   if (!n.configured) {
-    nodes.push(el("p", "subtle", "لتفعيله: أنشئ في GitHub مفتاحًا من نوع Fine-grained token لهذا المستودع فقط بصلاحية Issues: Read and write، وضعه بنفسك في Render باسم ACS_ALERT_GITHUB_TOKEN. بدونه يصل التنبيه عبر الفحص الآلي، وقد يتأخر حتى ١٢ ساعة."));
+    nodes.push(el("p", "subtle", "لتفعيله: أنشئ في GitHub مفتاحًا من نوع Fine-grained token لهذا المستودع فقط بصلاحية Issues: Read and write، وضعه بنفسك في Render باسم ACS_ALERT_GITHUB_TOKEN. بدونه يصل التنبيه عبر الفحص الآلي، وقد يتأخر حتى 12 ساعة."));
   } else {
     nodes.push(el("p", "subtle", "يفتح الخادم بلاغًا في GitHub فور نفاد رصيد أو بلوغ السقف اليومي، فيصلك إيميل وإشعار في تطبيق GitHub."));
   }

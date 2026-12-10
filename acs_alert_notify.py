@@ -49,7 +49,7 @@ EXPLAIN = {
     "ACS_PROVIDER_LIMIT": "بلغ حساب مزوّد الذكاء الاصطناعي حد الإنفاق الذي ضبطته: التوليد متوقف. ارفع الحد من صفحة Limits في Claude Console.",
     "PHOTOREAL_PROVIDER_CREDIT": "نفد رصيد fal.ai: الصور الواقعية متوقفة. اشحن الرصيد من صفحة Billing في fal.ai.",
     "PHOTOREAL_PROVIDER_KEY": "مفتاح fal.ai (FAL_KEY) مرفوض: الصور الواقعية متوقفة.",
-    "DESIGNER_DAILY_CAP_REACHED": "بلغت تكلفة تصاميم آخر ٢٤ ساعة السقف اليومي الذي حددته: التصاميم الجديدة مرفوضة حتى تنخفض. لرفعه غيّر ACS_DESIGNER_DAILY_CAP_CENTS في Render (بالسنت).",
+    "DESIGNER_DAILY_CAP_REACHED": "بلغت تكلفة تصاميم آخر 24 ساعة السقف اليومي الذي حددته: التصاميم الجديدة مرفوضة حتى تنخفض. لرفعه غيّر ACS_DESIGNER_DAILY_CAP_CENTS في Render (بالسنت).",
     "DESIGNER_LIST_INCOMPLETE": "تعذّر على الخادم قراءة قائمة تصاميم اليوم من Anthropic، فأوقف التصاميم الجديدة احتياطًا حتى يعرف ما أُنفق.",
     TEST_CODE: "تنبيه تجربة أرسلته من صفحة الإدارة: وصولك هذا الإيميل يعني أن التنبيه الفوري يعمل. أغلق هذا البلاغ.",
 }

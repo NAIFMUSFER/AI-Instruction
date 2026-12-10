@@ -99,7 +99,7 @@ const overlapping=rows=>rows.filter((a,i)=>rows.some((b,j)=>j>i&&a.left<b.right&
   if(viewport.width>=600){const top=String(Math.max(...(await page.evaluate(()=>[...document.querySelectorAll('#cwViewer .av-label')].map(node=>Number(node.dataset.level)))))),off=(await visibleLabels(page)).filter(row=>!row.selected);assert.equal(off.length===0,!canonicalRoof,'names follow the roof: '+off.length);if(canonicalRoof)assert.ok(off.every(row=>row.level===top),'the top storey is named with the roof off: '+JSON.stringify([top,off.map(row=>row.level)]));}
   await roofToggle.click();
   if(viewport.width>=600&&canonicalRoof)assert.equal((await visibleLabels(page)).filter(row=>!row.selected).length,0,'the roof back on: no names over it');
-  const finish=page.getByRole('button',{name:'تشطيب أرضية افتراضي · بلاط ٦٠ سم'});
+  const finish=page.getByRole('button',{name:'تشطيب أرضية افتراضي · بلاط 60 سم'});
   for(const on of [true,false]){
    await finish.click();const after=await page.evaluate(()=>document.querySelector('#cwViewer').acsViewer.inspect());
    assert.equal(after.presentation.floorFinishShown,on);assert.equal(after.meshCount,baseline.meshCount);assert.equal(after.triangleCount,baseline.triangleCount);assert.equal(after.modelHash,fixture.model_hash);
