@@ -6,7 +6,7 @@ import { withContextDetails } from './context-details.mjs';
 import { withDefaultRoof } from './roof.mjs';
 import { apartmentDoorPairs } from './apartment-door-pairs.mjs';
 import { preview as plotPreview } from './plot-rules.mjs';
-import { NEGATION, NOT_NEEDED, flatRooms, roomSizes } from './brief-program.mjs';
+import { NEGATION, NOT_NEEDED, flatRooms, roomSizes, statedShapes } from './brief-program.mjs';
 import { CENTRELINE, clearRoomSize, fmt } from './room-dimensions.mjs';
 export { apartmentDoorPairs };
 
@@ -1053,7 +1053,7 @@ export function apartmentFromBrief(text,form={},{fields=true}={}) {
   if(!/(?:عماره|عمار[هة]|مبنى\s+سكني|بنايه\s+سكنيه|apartment\s+building|residential\s+building)/.test(t.slice(0,260))) return null;
   if(/^(?:صمم\s+|انشئ\s+|ابن\s+)?(?:مستودع|مصنع|فيلا|مدرسه)/.test(t.trim())) return null;
   const understanding={}, entrance=entranceDirection(t), courtyard=courtyardChoice(t), yards=yardChoice(t);
-  const model=buildRequestedApartment(t,formValues(form),{entrance,courtyard,yards,understanding,fields});
+  const model=buildRequestedApartment(t,formValues(form),{entrance,courtyard,yards,understanding,fields,shapes:statedShapes(text)});
   const meta=model.meta.acs_apartment;
   understanding.entrance={value:meta.street_edge,source:entrance===undefined?'assumed':'text'};
   understanding.courtyard=courtyard?{value:{w:courtyard.width,d:courtyard.depth},source:courtyard.sized?'text':'assumed_size'}:
@@ -1174,6 +1174,10 @@ function buildRequestedApartment(t,form,options) {
   const notDrawn=[];
   // In a brief the visitor sees these in «فهمنا» before drawing; a revision has no card, so it still refuses.
   const cannotDraw=(key,text,refusal)=>{ if(brief) { if(!notDrawn.some(item=>item.key===key)) notDrawn.push({key,text}); } else unsupported(refusal); };
+  // A curved or angled shape the brief states, in the visitor's own words (brief-program
+  // statedShapes, as acs_brief_check reads it): every wall here is straight, and it says so.
+  for(const [i,shape] of (options.shapes||[]).entries())
+    cannotDraw('shape_'+i,'«'+shape.label+'»: يرسم ACS حاليًا الجدران مستقيمة ومتعامدة فقط',shapeRefusal([shape]));
   // A position for the stair, lift or core, or for a room the plan fixes: shown as applied
   // when the plan already has it there, listed as not applied otherwise (round 4, A).
   const placesApplied=[], street=options.entrance??'N';
@@ -1363,9 +1367,14 @@ function buildRequestedApartment(t,form,options) {
   return model;
 }
 
+// «اجعل المجلس دائري»: the same notice as the server's review (acs_brief_check.shape_note).
+const shapeRefusal=shapes=>'طلبتَ '+shapes.map(shape=>'«'+shape.label+'»').join(' و')+
+  '، ويرسم ACS حاليًا الجدران مستقيمة ومتعامدة فقط، فلا يُرسم هذا الشكل في المسودة المجانية.';
 export function apartmentFromRevision(text,currentModel) {
   const prior=currentModel?.meta?.acs_apartment;
   if(prior?.schema!=='acs.local-apartment/1') unsupported('أنشئ أولاً عمارة سكنية محلية حتى تتمكن من تعديل مخططها.');
+  const shapes=statedShapes(text);
+  if(shapes.length) unsupported(shapeRefusal(shapes)+' يمكنك في هذا التعديل تغيير الفناء الداخلي أو جهة المدخل.');
   const t=normalize(text), courtyard=courtyardChoice(t,prior.courtyard), entrance=entranceDirection(t);
   // A yard is the land beside the building, never part of this drawing: said by name.
   const yard=yardChoice(t)[0];

@@ -34,7 +34,7 @@ NONE_STATED = "stated_none"
 METRICS = ("stated_plot_m", "stated_room_size_m", "stated_room_count", "stated_room_area_m2",
            "stated_setback_m", "stated_parking_count", "stated_pool_size_m", "stated_dock_count",
            "stated_clear_height_m", "stated_units_per_level", "stated_space_present", "stated_entrance_side",
-           NONE_STATED)
+           "stated_shape", NONE_STATED)
 # A mismatch on these may be settled by the owner taking the design's value. A
 # room size he stated and the design does not keep is a «مقاس مقترح» he approves
 # that way, or the room is edited (owner 2026-12-01, acs_room_dimensions).
@@ -264,10 +264,18 @@ class _Reader:
                 said = None
         return bool(said) or bool(_LATER.match(after)) or bool(_NOT_NEEDED.match(after))
 
-    def add(self, metric, start, end, label, shown, expected, **extra):
+    def through_marks(self, b):
+        """``b`` moved over the marks that end the word before it («دائريّ»)."""
+        while b < len(self.brief) and (_MARKS.match(self.brief[b]) or self.brief[b] == "\u0640"):
+            b += 1
+        return b
+
+    def add(self, metric, start, end, label, shown, expected, marks=False, **extra):
         if len(self.rows) >= MAX_ROWS:
             return
         a, b = self.where[start], self.where[end - 1] + 1
+        if marks:
+            b = self.through_marks(b)
         evidence = self.brief[a:b]
         if not evidence.strip():
             return
@@ -1056,6 +1064,201 @@ def stated_side(requirements, brief=None, role="main"):
     return sides.pop() if len(sides) == 1 else None
 
 
+# ── a curved or angled shape the owner states (stage 1: said, not drawn) ─────
+# ACS draws every room and wall as a right-angled rectangle, so «مجلس بواجهة نصف
+# دائرية»، «جدار مائل»، «درج حلزوني» or «أرض مثلثة» came out rectangular and nobody was
+# told (owner rule: never drop a stated requirement silently). Each such shape is a row
+# in the owner's own words (stated_shape): before a design it says the part is drawn
+# with straight walls; after one the review says so in an advisory note (SHAPE_CODE)
+# that never blocks approval. A shape word counts only after a building noun of its
+# own clause, at most two other words between them («مسبح كبير دائري»), so «قريب من
+# الدائري الشمالي» (a ring road), «مدخل بقوس» (an arch), «أرض زاوية» (a corner plot)
+# and a shape ruled out («بدون جدران مائلة»، «بلا أقواس أو جدران مائلة») make no row.
+# English puts the shape word before its noun («curved facade»، «bay window»). Over
+# plain() text; brief-program.mjs (statedShapes) reads the same words alike
+# (test_brief_shape_words).
+SHAPE_METRIC = "stated_shape"
+SHAPE_CODE = "STATED_SHAPE_DRAWN_STRAIGHT"
+SHAPE_SHOWN = "يُرسم بجدران مستقيمة — الشكل المنحني أو المائل غير مدعوم بعد"
+PLOT_SHAPE_SHOWN = "تُرسم الأرض مستطيلة — الأرض غير المستطيلة غير مدعومة بعد"
+MAX_SHAPES = 8
+# (kind, words): the kind is the row's expected value.
+_SHAPE_KINDS = (
+    ("curved", r"نصف\s+(?:ال)?دائر(?:ي|يه|ه)|دائري(?:ه)?|دائره|مدور(?:ه)?|مقوس(?:ه)?|منحني(?:ه|ات)?|بيضاوي(?:ه)?"
+               r"|حلزوني(?:ه)?|semi[\s-]?circular|curved|round(?:ed)?|circular|oval|spiral"),
+    ("polygon", r"مثمن(?:ه)?|مسدس(?:ه)?|مثلث(?:ه|ي|يه)?|octagonal|hexagonal|triangular"),
+    ("angled", r"ما[ئي]ل(?:ه)?|مشطوف(?:ه)?|angled|slanted|diagonal|chamfered|bay"),
+)
+_SHAPE_AR = (r"نصف\s+(?:ال)?دائر(?:ي|يه|ه)|دائري(?:ه)?|مدور(?:ه)?|مقوس(?:ه)?|منحني(?:ه|ات)?|بيضاوي(?:ه)?|حلزوني(?:ه)?"
+             r"|مثمن(?:ه)?|مسدس(?:ه)?|مثلث(?:ه|ي|يه)?|ما[ئي]ل(?:ه)?|مشطوف(?:ه)?")
+# «على شكل دائرة»: the noun «دائرة» is a shape after «شكل» only («غرفة الدائرة الكهربائية» is not).
+_SHAPE_WORD = re.compile(r"(?<![\w])(?:و?(?:ال)?(?:" + _SHAPE_AR + r")|(?<=شكل\s)(?:ال)?دائره)(?![\w])")
+_SHAPE_TOKEN = re.compile(r"و?(?:ال)?(?:" + _SHAPE_AR + r"|دائره)")
+_SHAPE_EN = re.compile(r"(?<![\w-])(?:semi[\s-]?circular|curved|round(?:ed)?|circular|oval|octagonal|hexagonal"
+                       r"|triangular|angled|slanted|diagonal|chamfered|spiral|bay)(?![\w-])")
+_SHAPE_NOUN = re.compile(
+    r"[وبفل]?(?:ال|ل)?(?:واجه(?:ه|ات|ت(?:ه|ها))|جدار(?:ه|ها)?|جدران(?:ه|ها)?|جدر|حائط|حوائط|مجلس|مجالس"
+    r"|صال(?:ه|ات|ون|ونات)|بهو|رده(?:ه|ات)|غرف(?:ه|ات|تين|تان)?|مدخل|مداخل|درج|سلم|سلالم"
+    r"|شرف(?:ه|ات)|بلكون(?:ه|ات)?|تراس(?:ات)?|شباك|شبابيك|نافذه|نوافذ|بروز(?:ات)?|سقف|اسقف|سقوف"
+    r"|زاوي(?:ه|تين|تان)|زوايا(?:ه|ها)?|مبني|مباني|فيلا|فله|فلل|عماره|بيت|منزل|مستودع|مصنع|مسبح|حوض|ارض|قطعه)")
+_PLOT_NOUN = re.compile(r"[وبفل]?(?:ال|ل)?(?:ارض|قطعه)|plots?|land|site|lot")
+# The whole building: «فيلا بدرج حلزوني» and «مستودع بسقف مائل» give the stair and the roof
+# their shape, not the villa or the warehouse.
+_SHAPE_WHOLE = re.compile(r"[وبفل]?(?:ال|ل)?(?:مبني|مباني|فيلا|فله|فلل|عماره|بيت|منزل|مستودع|مصنع)")
+_SHAPE_NOUN_EN = re.compile(r"facades?|façades?|fronts?|walls?|majlis|halls?|salons?|lobby|lobbies|foyers?|rooms?"
+                            r"|bedrooms?|entrances?|entry|entries|stairs?|staircases?|stairways?|balcony|balconies"
+                            r"|terraces?|windows?|projections?|roofs?|ceilings?|corners?|buildings?|villas?|houses?|warehouses?"
+                            r"|pools?|plots?|land|site|lot")
+# Words a shape is read across (a list of shapes, «على شكل»), and words that end the reading:
+# a place said from it (a ring road, a street), a word that rules it out, or an arch.
+_SHAPE_JOIN = frozenset(("او", "و", "شكل", "بشكل", "الشكل", "هيئه", "بهيئه", "ذو", "ذات", "ذا", "نصف",
+                         "and", "or", "&"))
+_SHAPE_STOP = frozenset((
+    "من", "علي", "الي", "في", "عن", "عند", "حول", "قرب", "بقرب", "قريب", "قريبه", "بجوار", "بجانب", "جنب",
+    "مع", "مقابل", "امام", "خلف", "وراء", "طريق", "الطريق", "طريقه", "شارع", "الشارع", "حي", "الحي", "مثل",
+    "غير", "مو", "مب", "ليس", "ليست", "لا", "ولا", "بدون", "بلا", "دون",
+    "قوس", "بقوس", "القوس", "اقواس", "باقواس", "الاقواس", "عقد", "بعقد", "عقود",
+    "the", "a", "an", "to", "of", "in", "on", "at", "by", "for", "from", "with", "near", "around", "into",
+    "onto", "road", "roads", "street", "not", "no", "is", "are", "was", "be", "arch", "arches", "arched", "archway"))
+_SHAPE_CLAUSE = re.compile(r"[،,؛;:\n!؟?()]|\.(?!\d)")
+_SHAPE_LIST_NEGATED = re.compile(r"(?:^|\s)(?:" + NEGATION + r"|دون)\s+(?:\S+\s+){1,3}(?:او|ولا|or|nor)\s+$")
+# «اجعل الواجهة الدائرية مستقيمة»: the shape is the one to undo.
+_MADE_STRAIGHT = re.compile(r"^\W{0,3}(?:\S+\s+){0,2}(?:مستقيم|مستطيل|متعامد|straight|rectangular)")
+_SHAPE_EN_NEGATED = re.compile(r"(?:^|[^\w'])(?:no|not|without|never|avoid|nor|don't|dont|doesn't|do\s+not)"
+                               r"(?:\W+[\w']+){0,3}\W*$")
+
+
+def _shape_stop(word):
+    return word in _SHAPE_STOP or (word[:1] == "و" and word[1:] in _SHAPE_STOP)
+
+
+def _shape_noun_before(tokens, shape):
+    """(start, head word, said as a change) of the building noun the shape word ``shape``
+    after ``tokens`` describes, the nouns said before it joined («مجلس بواجهة»، «جدار
+    المجلس»), or None. «على شكل دائرة» and «حوّله إلى دائري» are read across; «على
+    الدائري» and «إلى الدائري» name a road."""
+    gap, i, to_new = 0, len(tokens) - 1, False
+    while i >= 0:
+        word = tokens[i][2]
+        after = tokens[i + 1][2] if i + 1 < len(tokens) else shape
+        if word == "الي" and (after in ("شكل", "هيئه", "نصف") or (i + 1 == len(tokens) and not re.match(r"و?ال", shape))):
+            to_new = True
+            i -= 1
+            continue
+        if _SHAPE_TOKEN.fullmatch(word) or word in _SHAPE_JOIN or (word == "علي" and after in ("شكل", "هيئه")):
+            i -= 1
+            continue
+        if _shape_stop(word):
+            return None
+        if _SHAPE_NOUN.fullmatch(word):
+            head = word
+            # «مجلس بواجهة»: the nouns said just before it are its own; «مجلس وجدران» is two things.
+            # A noun joined by «ب» or «ل» belongs to one a word before it («مجلس كبير بواجهة»،
+            # «الجدار الخارجي للمجلس»), never across a number («الأرض 60×40 بسقف مائل»).
+            while i > 0:
+                first = tokens[i][2]
+                if first[:1] == "و" and _SHAPE_NOUN.fullmatch(first[1:]):
+                    break
+                if _SHAPE_NOUN.fullmatch(tokens[i - 1][2]) and not _SHAPE_WHOLE.fullmatch(tokens[i - 1][2]):
+                    i -= 1
+                elif first[:1] in "بل" and _SHAPE_NOUN.fullmatch(first[1:]) and i > 1 \
+                        and re.fullmatch(r"[^\W\d_]+", tokens[i - 1][2]) and not _shape_stop(tokens[i - 1][2]) \
+                        and _SHAPE_NOUN.fullmatch(tokens[i - 2][2]) and not _SHAPE_WHOLE.fullmatch(tokens[i - 2][2]):
+                    i -= 2
+                else:
+                    break
+            start, first = tokens[i][0], tokens[i][2]
+            if first[:1] in "وبف" and _SHAPE_NOUN.fullmatch(first[1:]):
+                start += 1                    # «بواجهة»، «وجدران»: the noun without its joining letter
+            return start, head, to_new
+        gap += 1
+        if gap > 2:
+            return None
+        i -= 1
+    return None
+
+
+def _shape_noun_after(tokens, bay):
+    """(end, head word) of the noun an English shape word comes before, or None."""
+    gap = 0
+    for start, end, word in tokens:
+        if _SHAPE_EN.fullmatch(word) or word in _SHAPE_JOIN:
+            continue
+        if _shape_stop(word):
+            return None
+        if _SHAPE_NOUN_EN.fullmatch(word) and (not bay or word in ("window", "windows")):
+            return end, word
+        if bay:
+            return None                       # «bay» is a shape only as «bay window»
+        gap += 1
+        if gap > 2:
+            return None
+    return None
+
+
+def _shape_ruled_out(reader, cs, start, end, to_new):
+    """Whether the shape row [start, end) of the clause from ``cs`` is ruled out, as
+    _Reader.negated reads it but over its own clause only («بدون قبو، مجلس دائري»
+    asks for the round majlis), or in a list after the words that rule it out («بلا
+    أقواس أو جدران مائلة»), or in English («no curved walls»), or asked straight
+    («اجعل الواجهة الدائرية مستقيمة»)."""
+    low = reader.low
+    at = max(cs, start - 18)
+    before, after, clause = low[at:start], low[end:end + 30], low[cs:start]
+    said = _NEGATED.search(before)
+    verb = _BARE_GHAYR.search(before)
+    if said and verb and verb.start() == said.start():
+        ghayr = at + before.index("غير", verb.start())
+        if "\u0651" in reader.original(ghayr, ghayr + 3) or to_new:
+            said = None                       # «غيّر المجلس إلى دائري»: the verb «غيّر»
+    return bool(said or _LATER.match(after) or _NOT_NEEDED.match(after) or _MADE_STRAIGHT.match(after)
+                or _SHAPE_LIST_NEGATED.search(clause) or _SHAPE_EN_NEGATED.search(clause))
+
+
+def _shapes(reader):
+    """One row per building part (or the plot) the brief gives a shape ACS cannot draw yet."""
+    low = reader.low
+    cuts = list(_SHAPE_CLAUSE.finditer(low))
+    after_cut = [m.end() for m in cuts]
+    clause_start = lambda at: next((p for p in reversed(after_cut) if p <= at), 0)
+    clause_end = lambda at: next((m.start() for m in cuts if m.start() >= at), len(low))
+    words = lambda a, b: [(a + m.start(), a + m.end(), m.group()) for m in re.finditer(r"[^\s/]+", low[a:b])]
+    found = {}
+    for m in _SHAPE_WORD.finditer(low):
+        cs = clause_start(m.start())
+        noun = _shape_noun_before(words(cs, m.start()), m.group())
+        if noun:
+            row = found.setdefault(noun[0], [noun[0], m.end(), [], noun[1], cs, noun[2]])
+            row[1], row[2] = max(row[1], m.end()), row[2] + [m.group()]
+    for m in _SHAPE_EN.finditer(low):
+        cs = clause_start(m.start())
+        noun = _shape_noun_after(words(m.end(), clause_end(m.end())), m.group() == "bay")
+        if noun:
+            key = ("en", noun[0])
+            row = found.setdefault(key, [m.start(), noun[0], [], noun[1], cs, False])
+            row[0], row[2] = min(row[0], m.start()), row[2] + [m.group()]
+    seen = set()
+    for start, end, shapes, head, cs, to_new in sorted(found.values()):
+        if _shape_ruled_out(reader, cs, start, end, to_new):
+            continue
+        label = reader.brief[reader.where[start]:reader.through_marks(reader.where[end - 1] + 1)].strip()
+        if not label or plain(label) in seen or len(seen) >= MAX_SHAPES:
+            continue
+        seen.add(plain(label))
+        kind = next(k for k, words_ in _SHAPE_KINDS if re.fullmatch(r"و?(?:ال)?(?:%s)" % words_, shapes[0]))
+        plot = bool(_PLOT_NOUN.fullmatch(head))
+        reader.add(SHAPE_METRIC, start, end, label, PLOT_SHAPE_SHOWN if plot else SHAPE_SHOWN, kind, marks=True,
+                   kind="plot" if plot else None)
+
+
+def shape_note(row):
+    """The review's plain Arabic note on a shape the design drew straight (advisory)."""
+    words = "«%s»" % (str(row.get("label") or "").strip() or "الشكل الذي طلبته")
+    if row.get("kind") == "plot":
+        return "ذكرتَ %s، ويرسم ACS الأرض حاليًا مستطيلة فقط، فرُسمت الأرض مستطيلة." % words
+    return "طلبتَ %s، ويرسم ACS حاليًا الجدران مستقيمة ومتعامدة فقط، فرُسم هذا الجزء بجدران مستقيمة." % words
+
+
 def extract(brief, stated=()):
     """Requested rows for every number of ``brief`` this reader measures.
 
@@ -1079,6 +1282,7 @@ def extract(brief, stated=()):
     _units(reader)
     _presence(reader)
     _entrances(reader)
+    _shapes(reader)
     return reader.rows
 
 
@@ -1458,8 +1662,8 @@ def _mismatch(row, message):
 
 
 def _note(row, message):
-    return {"code": "BRIEF_NOT_COMPARED", "requirement_id": row.get("id"), "severity": "advisory",
-            "message": message[:1000]}
+    code = SHAPE_CODE if row.get("metric") == SHAPE_METRIC else "BRIEF_NOT_COMPARED"
+    return {"code": code, "requirement_id": row.get("id"), "severity": "advisory", "message": message[:1000]}
 
 
 def _quote(row):
@@ -1528,6 +1732,8 @@ def _measure(model, row, used, brief):
     level = row.get("level") if type(row.get("level")) is int else None
     if metric == NONE_STATED:
         return "ok", "", None
+    if metric == SHAPE_METRIC:        # stage 1: every room and wall is drawn as a rectangle
+        return "note", shape_note(row), None
     if metric == "stated_plot_m":
         site = model.get("site") if isinstance(model.get("site"), dict) else {}
         if not (_num(site.get("w")) and _num(site.get("d"))):
@@ -2092,7 +2298,8 @@ def follow_chat_request(before, candidate, brief, requirements, text):
     # («زد غرف النوم إلى 4») stays his whole count.
     stepped = {}
     asked = []
-    for r in request_rows(said):
+    read = request_rows(said)
+    for r in read:
         if r.get("metric") not in _FOLLOWED or adding and r.get("metric") == "stated_dock_count":
             continue
         if adding and r.get("metric") == "stated_room_count" and not r.get("total"):
@@ -2157,4 +2364,21 @@ def follow_chat_request(before, candidate, brief, requirements, text):
             new_row["expected"] = value
         rows[index] = new_row
         changes.append((label, was_shown, shown_now))
+    # «اجعل المجلس دائري»: a shape the request states is a row of its own, in his words, so
+    # the new version's review says it is drawn with straight walls (stage 1, _shapes).
+    have = {plain(str(r.get("label") or "")) for r in rows if isinstance(r, dict) and r.get("metric") == SHAPE_METRIC}
+    ids = {r.get("id") for r in rows if isinstance(r, dict)}
+    for shape in (r for r in read if r.get("metric") == SHAPE_METRIC):
+        if plain(shape["label"]) in have:
+            continue
+        have.add(plain(shape["label"]))
+        evidence = shape["label"]
+        brief = brief + "\n" + "%s: %s" % (CHAT_LEAD, evidence)
+        rid, n = "chat-shape", 1
+        while rid in ids:
+            n += 1
+            rid = "chat-shape-%d" % n
+        ids.add(rid)
+        rows.append(dict(shape, id=rid, source_id=CHAT_SOURCE, evidence=evidence,
+                         source_span={"start": len(brief) - len(evidence), "end": len(brief)}))
     return brief, rows, changes

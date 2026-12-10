@@ -16,6 +16,7 @@ import { createStreetBand, sidewalkEye, statedStreets, streetBandLayout } from '
 import { furnitureFor } from '../render/furniture-models.mjs';
 import { hasUStairs, stairConnections, validateStairReport, withDefaultStairs } from '../core/stairs.mjs';
 import { apartmentFromBrief, apartmentFromRevision, apartmentSample } from '../core/local-apartment.mjs';
+import { statedShapes } from '../core/brief-program.mjs';
 import { listContextDetails, withContextDetails } from '../core/context-details.mjs';
 import { autoRoofLevels, carryAutoRoof, isRoofLevel, removeAutoRoof, restoreDefaultRoof, roofDisclosure, roofRemovedByUser, withDefaultRoof } from '../core/roof.mjs';
 import { createTapTracker } from './tap-gesture.mjs';
@@ -2202,7 +2203,7 @@ function buildLocal(txt,W,D,nF,form=localFormValues()){
     const clear=warehouseClearHeight(T);       // «الارتفاع الصافي 11 متر» ارتفاعٌ لا عدد مستويات
     const strict=!!(document.getElementById('strictMode')||{}).checked;
     /* الأولوية المطلقة لوصف العميل: نبني ما ذكره هو فقط، بأعداده ومقاساته */
-    const ft=warehouseFromText(txt,w,d,{clear:clear,strict:strict,form});
+    const ft=warehouseFromText(txt,w,d,{clear:clear,strict:strict,form,shapes:statedShapes(txt)});
     if(ft){
       attachObjects(ft.building, oi.objects);
       const reqs=ft.coverage.concat(objCoverage(oi.objects)),
@@ -3692,7 +3693,10 @@ async function handleImport(f){
       const b=parseDescription(txt, meta.W||W, meta.D||D, meta.nF||nF);
       const nR=b.floors.typical.rooms.length;
       if(nR>=3){ setModel(b);
-        info.textContent='✓ تولّد من نص الـPDF — '+arCount(nR,ROOMS_AR)+' · أرض '+(meta.W||W)+'×'+(meta.D||D)+' · '+arCount(meta.nF||nF,['دور واحد','دوران','أدوار','دور']); }
+        // A curved or angled shape its text states is drawn straight, and said in its own words.
+        const shapes=statedShapes(txt).map(s=>'«'+s.label+'»: '+s.shown).join('؛ ');
+        info.textContent='✓ تولّد من نص الـPDF — '+arCount(nR,ROOMS_AR)+' · أرض '+(meta.W||W)+'×'+(meta.D||D)+' · '+arCount(meta.nF||nF,['دور واحد','دوران','أدوار','دور'])
+          +(shapes?' · '+shapes:''); }
       else {
         // مخطط مصوّر بلا نص: اقرأه بالرؤية دائماً — لا نطلب من العميل رسمه يدوياً
         if(llm){

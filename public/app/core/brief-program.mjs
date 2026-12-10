@@ -72,6 +72,7 @@ const floorName = i => floorNames[i] ?? 'الدور ' + i;
 const floorLabel = r => r.metric === 'ensuite_bedroom_count_by_level' ? 'غرف النوم بحمام خاص' : (floorRoles[r.role] || roles[r.role] || r.role);
 export const requirementLabel = r => (r.metric===SIZE_METRIC ? 'مقاس '+(SIZE_LABELS[r.role]||SIZE_LABELS[r.family]||'غرفة')
   : r.metric==='stated_entrance_side' ? r.label||(r.role==='guest'?'مدخل الضيوف':'المدخل الرئيسي')
+  : r.metric==='stated_shape' ? r.label||requirementMetrics.stated_shape.label_ar
   : r.metric==='room_count_per_unit' ? (roles[r.role]||r.role)+' في كل شقة'
   : ['room_count_by_level','ensuite_bedroom_count_by_level'].includes(r.metric) && Number.isInteger(r.level) ? floorLabel(r)+' في '+floorName(r.level)
   : r.metric==='room_count' && roles[r.role]) || metricLabels[r.metric] || r.metric;
@@ -415,6 +416,154 @@ export function entranceSides(brief) {
   // Read as the guest door's side is (acs_brief_check._entrances).
   const side = guestEntranceSide(text), found = side ? guestSideReading(low) : null;
   if (found && found[2] === side && !negated(found[0], found[1])) add('guest', found[0], found[1], side);
+  return out;
+}
+
+// ── a curved or angled shape the owner states (stage 1: said, not drawn) ─────
+// «مجلس بواجهة نصف دائرية»، «جدار مائل»، «درج حلزوني»، «أرض مثلثة»: ACS draws every room
+// and wall as a right-angled rectangle, so each such shape is a row in the owner's own
+// words (stated_shape) that says it is drawn with straight walls, never dropped silently.
+// The same words as acs_brief_check._shapes, over the same plain() text (a parity test,
+// test_brief_shape_words): a shape word after a building noun of its own clause, at most
+// two words between; a ring road, an arch, a corner plot or a shape ruled out make no row.
+export const SHAPE_METRIC = 'stated_shape';
+export const SHAPE_SHOWN = 'يُرسم بجدران مستقيمة — الشكل المنحني أو المائل غير مدعوم بعد';
+export const PLOT_SHAPE_SHOWN = 'تُرسم الأرض مستطيلة — الأرض غير المستطيلة غير مدعومة بعد';
+const MAX_SHAPES = 8;
+const SHAPE_KINDS = [
+  ['curved', String.raw`نصف\s+(?:ال)?دائر(?:ي|يه|ه)|دائري(?:ه)?|دائره|مدور(?:ه)?|مقوس(?:ه)?|منحني(?:ه|ات)?|بيضاوي(?:ه)?`
+    + String.raw`|حلزوني(?:ه)?|semi[\s-]?circular|curved|round(?:ed)?|circular|oval|spiral`],
+  ['polygon', String.raw`مثمن(?:ه)?|مسدس(?:ه)?|مثلث(?:ه|ي|يه)?|octagonal|hexagonal|triangular`],
+  ['angled', String.raw`ما[ئي]ل(?:ه)?|مشطوف(?:ه)?|angled|slanted|diagonal|chamfered|bay`],
+].map(([kind, words]) => [kind, new RegExp(String.raw`^و?(?:ال)?(?:` + words + ')$', 'u')]);
+const SHAPE_AR = String.raw`نصف\s+(?:ال)?دائر(?:ي|يه|ه)|دائري(?:ه)?|مدور(?:ه)?|مقوس(?:ه)?|منحني(?:ه|ات)?|بيضاوي(?:ه)?|حلزوني(?:ه)?`
+  + String.raw`|مثمن(?:ه)?|مسدس(?:ه)?|مثلث(?:ه|ي|يه)?|ما[ئي]ل(?:ه)?|مشطوف(?:ه)?`;
+const SHAPE_WORD = new RegExp(`(?<!${WORD})(?:و?(?:ال)?(?:${SHAPE_AR})|(?<=شكل\\s)(?:ال)?دائره)(?!${WORD})`, 'gu');
+const SHAPE_TOKEN = new RegExp(`^و?(?:ال)?(?:${SHAPE_AR}|دائره)$`, 'u');
+const SHAPE_EN_WORDS = String.raw`semi[\s-]?circular|curved|round(?:ed)?|circular|oval|octagonal|hexagonal|triangular|angled|slanted|diagonal|chamfered|spiral|bay`;
+const SHAPE_EN = new RegExp(`(?<![\\p{L}\\p{N}_-])(?:${SHAPE_EN_WORDS})(?![\\p{L}\\p{N}_-])`, 'gu');
+const SHAPE_EN_TOKEN = new RegExp(`^(?:${SHAPE_EN_WORDS})$`, 'u');
+const SHAPE_NOUN = new RegExp(String.raw`^[وبفل]?(?:ال|ل)?(?:واجه(?:ه|ات|ت(?:ه|ها))|جدار(?:ه|ها)?|جدران(?:ه|ها)?|جدر|حائط|حوائط|مجلس|مجالس`
+  + String.raw`|صال(?:ه|ات|ون|ونات)|بهو|رده(?:ه|ات)|غرف(?:ه|ات|تين|تان)?|مدخل|مداخل|درج|سلم|سلالم`
+  + String.raw`|شرف(?:ه|ات)|بلكون(?:ه|ات)?|تراس(?:ات)?|شباك|شبابيك|نافذه|نوافذ|بروز(?:ات)?|سقف|اسقف|سقوف`
+  + String.raw`|زاوي(?:ه|تين|تان)|زوايا(?:ه|ها)?|مبني|مباني|فيلا|فله|فلل|عماره|بيت|منزل|مستودع|مصنع|مسبح|حوض|ارض|قطعه)$`, 'u');
+const PLOT_NOUN = /^(?:[وبفل]?(?:ال|ل)?(?:ارض|قطعه)|plots?|land|site|lot)$/u;
+// acs_brief_check._SHAPE_WHOLE: «فيلا بدرج حلزوني» gives the stair its shape, not the villa.
+const SHAPE_WHOLE = /^[وبفل]?(?:ال|ل)?(?:مبني|مباني|فيلا|فله|فلل|عماره|بيت|منزل|مستودع|مصنع)$/u;
+const SHAPE_NOUN_EN = new RegExp(String.raw`^(?:facades?|façades?|fronts?|walls?|majlis|halls?|salons?|lobby|lobbies|foyers?|rooms?`
+  + String.raw`|bedrooms?|entrances?|entry|entries|stairs?|staircases?|stairways?|balcony|balconies`
+  + String.raw`|terraces?|windows?|projections?|roofs?|ceilings?|corners?|buildings?|villas?|houses?|warehouses?`
+  + String.raw`|pools?|plots?|land|site|lot)$`, 'u');
+const SHAPE_JOIN = new Set(['او', 'و', 'شكل', 'بشكل', 'الشكل', 'هيئه', 'بهيئه', 'ذو', 'ذات', 'ذا', 'نصف', 'and', 'or', '&']);
+const SHAPE_STOP = new Set([
+  'من', 'علي', 'الي', 'في', 'عن', 'عند', 'حول', 'قرب', 'بقرب', 'قريب', 'قريبه', 'بجوار', 'بجانب', 'جنب',
+  'مع', 'مقابل', 'امام', 'خلف', 'وراء', 'طريق', 'الطريق', 'طريقه', 'شارع', 'الشارع', 'حي', 'الحي', 'مثل',
+  'غير', 'مو', 'مب', 'ليس', 'ليست', 'لا', 'ولا', 'بدون', 'بلا', 'دون',
+  'قوس', 'بقوس', 'القوس', 'اقواس', 'باقواس', 'الاقواس', 'عقد', 'بعقد', 'عقود',
+  'the', 'a', 'an', 'to', 'of', 'in', 'on', 'at', 'by', 'for', 'from', 'with', 'near', 'around', 'into',
+  'onto', 'road', 'roads', 'street', 'not', 'no', 'is', 'are', 'was', 'be', 'arch', 'arches', 'arched', 'archway']);
+const SHAPE_CLAUSE = /[،,؛;:\n!؟?()]|\.(?![0-9])/gu;
+const SHAPE_LIST_NEGATED = new RegExp(String.raw`(?:^|\s)(?:` + NEGATION + String.raw`|دون)\s+(?:\S+\s+){1,3}(?:او|ولا|or|nor)\s+$`, 'u');
+const SHAPE_EN_NEGATED = /(?:^|[^\p{L}\p{N}_'])(?:no|not|without|never|avoid|nor|don't|dont|doesn't|do\s+not)(?:[^\p{L}\p{N}_]+[\p{L}\p{N}_']+){0,3}[^\p{L}\p{N}_]*$/u;
+const MADE_STRAIGHT = /^[^\p{L}\p{N}_]{0,3}(?:\S+\s+){0,2}(?:مستقيم|مستطيل|متعامد|straight|rectangular)/u;
+const SHAPE_BARE_GHAYR = /(?:^|\s)غير\s+(?:\S+\s+)?$/u;
+const shapeStop = word => SHAPE_STOP.has(word) || (word[0] === 'و' && SHAPE_STOP.has(word.slice(1)));
+// acs_brief_check._shape_noun_before: [start, head, said as a change] of the noun before a shape word.
+function shapeNounBefore(tokens, shape) {
+  let gap = 0, i = tokens.length - 1, toNew = false;
+  while (i >= 0) {
+    const word = tokens[i][2], after = i + 1 < tokens.length ? tokens[i + 1][2] : shape;
+    if (word === 'الي' && (['شكل', 'هيئه', 'نصف'].includes(after) || (i + 1 === tokens.length && !/^و?ال/u.test(shape)))) {
+      toNew = true; i--; continue;
+    }
+    if (SHAPE_TOKEN.test(word) || SHAPE_JOIN.has(word) || (word === 'علي' && ['شكل', 'هيئه'].includes(after))) { i--; continue; }
+    if (shapeStop(word)) return null;
+    if (SHAPE_NOUN.test(word)) {
+      const head = word;
+      while (i > 0) {
+        const first = tokens[i][2];
+        if (first[0] === 'و' && SHAPE_NOUN.test(first.slice(1))) break;
+        if (SHAPE_NOUN.test(tokens[i - 1][2]) && !SHAPE_WHOLE.test(tokens[i - 1][2])) i -= 1;
+        else if ('بل'.includes(first[0]) && SHAPE_NOUN.test(first.slice(1)) && i > 1
+          && /^\p{L}+$/u.test(tokens[i - 1][2]) && !shapeStop(tokens[i - 1][2]) && SHAPE_NOUN.test(tokens[i - 2][2])
+          && !SHAPE_WHOLE.test(tokens[i - 2][2])) i -= 2;
+        else break;
+      }
+      let start = tokens[i][0];
+      const first = tokens[i][2];
+      if ('وبف'.includes(first[0]) && SHAPE_NOUN.test(first.slice(1))) start += 1;
+      return [start, head, toNew];
+    }
+    if (++gap > 2) return null;
+    i--;
+  }
+  return null;
+}
+// acs_brief_check._shape_noun_after: [end, head] of the noun an English shape word comes before.
+function shapeNounAfter(tokens, bay) {
+  let gap = 0;
+  for (const [, end, word] of tokens) {
+    if (SHAPE_EN_TOKEN.test(word) || SHAPE_JOIN.has(word)) continue;
+    if (shapeStop(word)) return null;
+    if (SHAPE_NOUN_EN.test(word) && (!bay || word === 'window' || word === 'windows')) return [end, word];
+    if (bay) return null;
+    if (++gap > 2) return null;
+  }
+  return null;
+}
+/** Rows for the curved or angled shapes the brief states (metric stated_shape), as
+ *  acs_brief_check.extract makes them: each in the owner's own words, drawn straight. */
+export function statedShapes(brief) {
+  const text = String(brief ?? ''), {low, where} = plainMap(text), chars = Array.from(text), out = [];
+  const cuts = [...low.matchAll(SHAPE_CLAUSE)];
+  const clauseStart = at => { let p = 0; for (const c of cuts) if (c.index + c[0].length <= at) p = c.index + c[0].length; return p; };
+  const clauseEnd = at => { const c = cuts.find(c => c.index >= at); return c ? c.index : low.length; };
+  const words = (a, b) => [...low.slice(a, b).matchAll(/[^\s/]+/gu)].map(m => [a + m.index, a + m.index + m[0].length, m[0]]);
+  const original = (start, end) => end > start ? chars.slice(where[start], where[end - 1] + 1).join('') : '';
+  // acs_brief_check._Reader.through_marks: the marks that end the last word («دائريّ») are its own.
+  const throughMarks = b => { while (b < chars.length && /[ً-ْٰـ]/u.test(chars[b])) b++; return b; };
+  const found = new Map();
+  for (const m of low.matchAll(SHAPE_WORD)) {
+    const cs = clauseStart(m.index), noun = shapeNounBefore(words(cs, m.index), m[0]);
+    if (!noun) continue;
+    const end = m.index + m[0].length;
+    if (!found.has(noun[0])) found.set(noun[0], {start: noun[0], end, shapes: [], head: noun[1], cs, toNew: noun[2]});
+    const row = found.get(noun[0]);
+    row.end = Math.max(row.end, end); row.shapes.push(m[0]);
+  }
+  for (const m of low.matchAll(SHAPE_EN)) {
+    const cs = clauseStart(m.index), end = m.index + m[0].length;
+    const noun = shapeNounAfter(words(end, clauseEnd(end)), m[0] === 'bay');
+    if (!noun) continue;
+    const key = 'en:' + noun[0];
+    if (!found.has(key)) found.set(key, {start: m.index, end: noun[0], shapes: [], head: noun[1], cs, toNew: false});
+    const row = found.get(key);
+    row.start = Math.min(row.start, m.index); row.shapes.push(m[0]);
+  }
+  // acs_brief_check._shape_ruled_out: the words that rule it out, over its own clause.
+  const ruledOut = ({start, end, cs, toNew}) => {
+    const at = Math.max(cs, start - 18), before = low.slice(at, start), after = low.slice(end, end + 30), clause = low.slice(cs, start);
+    let said = ENTRY_NEGATED.exec(before);
+    const verb = SHAPE_BARE_GHAYR.exec(before);
+    if (said && verb && verb.index === said.index) {
+      const ghayr = at + before.indexOf('غير', verb.index);
+      if (original(ghayr, ghayr + 3).includes('ّ') || toNew) said = null;
+    }
+    return Boolean(said || ENTRY_LATER.test(after) || ENTRY_NOT_NEEDED.test(after) || MADE_STRAIGHT.test(after)
+      || SHAPE_LIST_NEGATED.test(clause) || SHAPE_EN_NEGATED.test(clause));
+  };
+  const seen = new Set();
+  for (const row of [...found.values()].sort((a, b) => a.start - b.start || a.end - b.end)) {
+    if (ruledOut(row)) continue;
+    const a = where[row.start], b = throughMarks(where[row.end - 1] + 1), evidence = chars.slice(a, b).join('');
+    const label = evidence.trim(), key = plainMap(label).low;
+    if (!label || seen.has(key) || seen.size >= MAX_SHAPES) continue;
+    seen.add(key);
+    const kind = SHAPE_KINDS.find(([, p]) => p.test(row.shapes[0]))[0], plot = PLOT_NOUN.test(row.head);
+    out.push({id: 'brief-shape' + (out.length ? '-' + (out.length + 1) : ''), metric: SHAPE_METRIC,
+      source: 'requested', source_id: 'brief:text', confirmed: true, evidence, source_span: {start: a, end: b},
+      expected: kind, label, shown: plot ? PLOT_SHAPE_SHOWN : SHAPE_SHOWN, ...(plot ? {kind: 'plot'} : {})});
+  }
   return out;
 }
 
@@ -1150,6 +1299,12 @@ export function buildBriefProgram(input) {
   // The entrance side the brief states (GM decision 07) is the owner's row as he wrote it;
   // the server reads the same row (acs_workspace_service.stated_rows) and keeps this one.
   if(input.type==='residential')for(const row of entranceSides(text)){
+    let id=row.id;while(usedIds.has(id))id='read-'+id;
+    usedIds.add(id);requirements.push({...row,id});
+  }
+  // A curved or angled shape the brief states is a row in the owner's words, for every
+  // building type: ACS draws it with straight walls and says so (acs_brief_check._shapes).
+  for(const row of statedShapes(text)){
     let id=row.id;while(usedIds.has(id))id='read-'+id;
     usedIds.add(id);requirements.push({...row,id});
   }
