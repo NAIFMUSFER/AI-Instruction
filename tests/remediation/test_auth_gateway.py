@@ -114,6 +114,49 @@ class AuthGatewayTests(unittest.TestCase):
         self.assertEqual(request.call_count, 1)
         self.assertTrue(request.call_args.args[1].startswith('/auth/v1/signup?'))
 
+    def test_callbacks_return_to_the_official_address_the_page_was_opened_on(self):
+        # The owner's domain and the Netlify address serve one site; a sign-in
+        # begun on either returns there. Any other Origin gets the configured one.
+        own, other = 'https://own.example.test', 'https://acs.example.test'
+        env = {'ACS_AUTH_SUPABASE_URL': 'https://fixture.supabase.co', 'ACS_AUTH_SITE_URL': other + '/'}
+        saved = G.OFFICIAL_ORIGINS
+        try:
+            G.set_official_origins([other, own + '/', '*', 'http://plain.example.test',
+                                    'https://path.example.test/x', ' https://own.example.test '])
+            self.assertEqual(G.OFFICIAL_ORIGINS, (other, own))
+            with patch.dict(G.os.environ, env), patch.object(G, '_request', return_value=(200, {'external': {'google': True}})):
+                for origin, expected in [(own, own + '/'), (other, other + '/'), (None, other + '/'),
+                                         ('https://untrusted.invalid', other + '/')]:
+                    status, result = G._google_start({'code_challenge': 'a' * 43}, origin=origin)
+                    self.assertEqual(status, 200)
+                    self.assertEqual(result['redirect_to'], expected)
+                    query = G.urllib.parse.parse_qs(G.urllib.parse.urlsplit(result['url']).query)
+                    self.assertEqual(query['redirect_to'], [expected])
+            def scope(*origins):
+                return {'type': 'http', 'method': 'POST', 'path': '/v1/auth/recover',
+                        'headers': [(b'origin', o.encode()) for o in origins]}
+            self.assertEqual(G._request_origin(scope(own)), own)
+            self.assertEqual(G._request_origin(scope(own + '/')), own)
+            self.assertIsNone(G._request_origin(scope('https://untrusted.invalid')))
+            self.assertIsNone(G._request_origin(scope(own, other)), 'two Origin headers choose nothing')
+            self.assertIsNone(G._request_origin(scope()))
+            async def receive():
+                return {'type': 'http.request', 'body': json.dumps({'email': 'a@example.test'}).encode()}
+            async def send(message):
+                pass
+            for origins, expected in [((own,), own + '/'), (('https://untrusted.invalid',), other + '/'), ((), other + '/')]:
+                with patch.dict(G.os.environ, env), patch.object(G, '_request', return_value=(200, {})) as request:
+                    self.assertTrue(asyncio.run(G.maybe_handle(scope(*origins), receive, send)))
+                query = G.urllib.parse.parse_qs(G.urllib.parse.urlsplit(request.call_args.args[1]).query)
+                self.assertEqual(query, {'redirect_to': [expected]})
+        finally:
+            G.OFFICIAL_ORIGINS = saved
+
+    def test_the_api_names_every_allowed_origin_as_official_for_sign_in(self):
+        src = (Path(__file__).resolve().parents[2] / 'acs_understand_api.py').read_text(encoding='utf-8')
+        self.assertIn('AUTH_GATEWAY.set_official_origins(_origins)', src)
+        self.assertLess(src.index('_origins = [o.strip()'), src.index('AUTH_GATEWAY.set_official_origins(_origins)'))
+
     def test_default_email_callback_is_the_exact_production_root(self):
         with patch.dict(G.os.environ, {'ACS_AUTH_SITE_URL': ''}):
             query = G.urllib.parse.parse_qs(G._email_redirect()[1:])
