@@ -7,7 +7,11 @@
 -- 3. A table, sequence or function created later in schema public is no
 --    longer open to anon or authenticated by default. Every ACS migration
 --    already revokes and grants by hand; this stops a future one that forgets
---    from opening a table to every visitor.
+--    from opening a table to every visitor. A function still gets PostgreSQL's
+--    own EXECUTE for PUBLIC, which is not schema-specific: every ACS migration
+--    revokes it by hand ("revoke all on function ... from public"), and a new
+--    one must too. Changing that global default would also strip it from
+--    functions of extensions enabled later.
 --
 -- Left for after launch (KNOWN-ISSUES KI-39): writes to jobs, revisions and
 -- approvals through server-signed functions (SEC-AUTHZ-02, DB-04), the

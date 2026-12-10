@@ -2517,7 +2517,9 @@ Declined with reasons in the round's report:
   `20261210150000_acs_db_hardening.sql`: an index on `acs_projects(owner_id)`, no
   member writes to `acs_plan_handoffs` (no code writes it), and schema `public` no
   longer opens a new table, sequence or function to `anon` or `authenticated` by
-  default (SEC-AUTHZ-09), so a later migration grants what members need by name.
+  default (SEC-AUTHZ-09), so a later migration grants what members need by name. A
+  new function still gets PostgreSQL's own EXECUTE for PUBLIC, which this does not
+  change; every ACS migration revokes it by hand, and a new one must too.
   `test_audit_db_hardening_postgres.py` checks all three on real PostgreSQL with
   Supabase's default grants.
 - **After launch: server-signed writes (SEC-AUTHZ-02, DB-04).** A member's own token can
