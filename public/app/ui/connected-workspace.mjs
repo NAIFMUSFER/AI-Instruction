@@ -1382,14 +1382,16 @@ export function siteFeatures(site){
     if(/path|paving|walk|ممر|park|موقف/.test(tag))return 'paving';
     if(/ramp|منحدر/.test(tag))return 'ramp';
     if(/step|stair|درج/.test(tag))return 'steps';
+    // A fountain or tank is not drawn yet, never planted (acs_site_features.undrawn_notes).
+    if(/fountain|tank|cistern|نافور|نوافير|خزان/.test(tag)&&!/garden|green|lawn|grass|planting|حديق|عشب|زرع/.test(own))return 'undrawn';
     return fallback;};
-  for(const f of Array.isArray(site?.garden)?site.garden:[])if(f&&typeof f==='object'&&rect(f.rect))out.push({kind:kindOf(f,'green'),name:text(f.name),rect:f.rect});
+  for(const f of Array.isArray(site?.garden)?site.garden:[]){const kind=f&&typeof f==='object'&&rect(f.rect)?kindOf(f,'green'):'undrawn';if(kind!=='undrawn')out.push({kind,name:text(f.name),rect:f.rect});}
   for(const f of Array.isArray(site?.paths)?site.paths:[])if(f&&typeof f==='object'&&rect(f.rect))out.push({kind:'paving',name:'',rect:f.rect});
   for(const f of Array.isArray(site?.features)?site.features:[]){
     if(!f||typeof f!=='object')continue;
     const kind=kindOf(f,'green');
     if(kind==='gate'||(!f.rect&&f.edge))out.push({kind:'gate',name:text(f.name),edge:f.edge,x:f.x,width:f.width});
-    else if(rect(f.rect))out.push({kind,name:text(f.name),rect:f.rect});
+    else if(rect(f.rect)&&kind!=='undrawn')out.push({kind,name:text(f.name),rect:f.rect});
   }
   for(const g of Array.isArray(site?.gates)?site.gates:[])if(g&&typeof g==='object')out.push({kind:'gate',name:text(g.name),edge:g.edge,x:g.x,width:g.width});
   return out;

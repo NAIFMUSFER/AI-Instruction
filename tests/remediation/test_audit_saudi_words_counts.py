@@ -14,7 +14,8 @@ are counted (the roles in acs_room_words.json). Capacity is said, never computed
 
 B9 (G-59, G-65, G-19, G-55, site words): «12x14 ft» was read as metres; «تأسيس مصعد» as a
 lift fitted now and «مصعد مستقبلي» dropped; «ملاحق أرضية» stopped the floor count being
-held; «خمسة ونص في أربعة» was not read.
+held; «خمسة ونص في أربعة» was not read; a fountain or a tank on the site was drawn as a
+garden.
 
 The page reads the same rows (tests/remediation/test_saudi_words_parity.mjs).
 Offline: no network, no paid calls.
@@ -34,6 +35,7 @@ sys.path.insert(0, str(HERE))
 import acs_brief_check as BC  # noqa: E402
 import acs_brief_reader as BR  # noqa: E402
 import acs_floor_program as FP  # noqa: E402
+import acs_site_features as SF  # noqa: E402
 import acs_understand as U  # noqa: E402
 import acs_workspace_service as S  # noqa: E402
 
@@ -255,6 +257,21 @@ class ReadingSlips(unittest.TestCase):
             return {"levels": [{"units": [{"rooms": [{"role": "bedroom", "name": "غرفة نوم", "width_m": w, "depth_m": d}]}]}]}
         self.assertEqual(BR.text_checks(program(3.66, 4.27), "غرفة نوم 12x14 ft"), [])
         self.assertEqual(BR.text_checks(program(5.5, 4), "غرفة نوم خمسة ونص في أربعة"), [])
+
+    def test_a_fountain_or_a_tank_is_not_planted(self):
+        site = {"w": 30, "d": 30, "garden": [{"name": "نافورة", "rect": [1, 1, 2, 2]},
+                                            {"name": "حديقة", "rect": [5, 5, 4, 4]}],
+                "features": [{"kind": "water_tank", "name": "خزان مياه", "rect": [10, 10, 2, 2]},
+                             {"kind": "garden", "name": "نافورة الحديقة", "rect": [14, 14, 3, 3]}]}
+        self.assertEqual([(f["kind"], f["name"]) for f in SF.site_features(site)],
+                         [("green", "حديقة"), ("green", "نافورة الحديقة")])
+        _, _, not_drawn = SF.survey(site)
+        self.assertEqual([(n["name"], n["reason"]) for n in not_drawn if n["kind"] == SF.UNDRAWN],
+                         [("نافورة", "NOT_DRAWN_YET"), ("خزان مياه", "NOT_DRAWN_YET")])
+        self.assertEqual([(n["code"], n["severity"], n["message"]) for n in SF.undrawn_notes(site)][0], (
+            "SITE_ITEM_NOT_DRAWN", "advisory", "«نافورة» في الموقع لم يُرسم بعد: يرسم ACS حاليًا في الموقع المسابح "
+            "والمساحات الخضراء والأسطح والممرات والمنحدرات والدرج والبوابات فقط. لا يمنع ذلك الاعتماد."))
+        self.assertEqual(len(SF.undrawn_notes(site)), 2)
 
 
 if __name__ == "__main__":
