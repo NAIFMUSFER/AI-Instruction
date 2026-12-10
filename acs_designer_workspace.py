@@ -371,7 +371,10 @@ def held_rows(command):
         else:
             label, shown = str(row.get("label") or "").strip(), str(row.get("shown") or "").strip()
         if label and shown:
-            rows.append({"label": label[:120], "shown": shown[:120]})
+            # A curved or angled shape is drawn straight and never holds the design back
+            # (acs_brief_check._shapes): the confirmation lists it apart from what is held.
+            rows.append({"label": label[:120], "shown": shown[:120],
+                         **({"advisory": True} if metric == "stated_shape" else {})})
     return rows[:40]
 
 

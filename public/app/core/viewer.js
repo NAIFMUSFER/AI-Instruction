@@ -2745,6 +2745,9 @@ function warehouseFromText(txt, W, D, opt){
     cov.push({req:'ممر الرافعات '+LW+' م',where:'',how:'كل ممرات الرافعات، ممرات الأرصفة منها، بعرض صافٍ '+LW+' م بين الوجوه المشطّبة'
       +(route.connected?'، والمسار من الاستلام إلى الشحن متصل':'، والمسار منقطع (انظر التنبيه)')});
   }
+  // شكل منحنٍ أو مائل ذكره الوصف («مستودع بسقف مائل»): يُرسم بجدران مستقيمة، ويُقال بكلمات العميل.
+  // يقرؤه المستدعي بـ statedShapes من brief-program.mjs (كما يقرؤه acs_brief_check._shapes) ويمرّره في opt.shapes.
+  for(const shape of Array.isArray(opt.shapes)?opt.shapes:[]) assume('«'+shape.label+'»: '+shape.shown+'.');
   added.unshift(sizeNote);
   for(const a of assumptions) added.push(a);
   const meta={name:'منشأة حسب وصف العميل', north:'-Z', type:'warehouse',
