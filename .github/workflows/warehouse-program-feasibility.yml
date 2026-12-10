@@ -16,6 +16,9 @@ on:
       - warehouse_planning.py
       - acs_warehouse_generation.py
       - tests/remediation/test_warehouse_planning.py
+# Audit SSC-08: the token reads the repository and nothing else.
+permissions:
+  contents: read
 jobs:
   regression:
     runs-on: ubuntu-24.04
