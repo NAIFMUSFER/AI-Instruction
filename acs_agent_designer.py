@@ -74,6 +74,9 @@ CHECK_FILES = (
     # sandbox counted none: live re-test 2026-12-08 («بدون-قبو-2») reported a shortfall
     # of 9 stalls for a plan that draws 6, with a note on the missing module.
     "acs_brief_check.py", "acs_site_features.py",
+    # Rooms' bays and chamfers: acs_validate, acs_plan_integrity and acs_report_facts check
+    # and measure them through it.
+    "acs_room_shape.py",
 )
 # What the sandbox installs before the agent starts (environment packages), so
 # drawings do not depend on what the agent remembers to install. Pinned like
@@ -313,6 +316,7 @@ Add this folder to sys.path, then import the module that fits the building:
 | Plot (setbacks, coverage, parking) | acs_plot_rules | DEFAULTS and the module docstring (MOMAH 2024) | use its values, never an assumed "common practice"; it counts the stalls the plan draws (parking rooms and the site's parking surfaces) through its helpers acs_brief_check and acs_site_features |
 | Arabic text in drawings | acs_drawing_text | module docstring | install() before any figure; `python3 acs_drawing_text.py <outputs>` -> check_outputs |
 | report.md facts | acs_report_facts | module docstring | `python3 acs_report_facts.py --markdown <building.json>`; `python3 acs_report_facts.py <outputs>` -> check |
+| (shared) | acs_room_shape | module docstring (bays and chamfers: their fields and clear sizes) | check_room(room, wall_t), bounds(room), area_parts(room, t): acs_validate's helper |
 
 Read a module's docstrings before using it: signatures and options vary. A
 blocking finding is a defect to fix in building.json, not to explain away.
