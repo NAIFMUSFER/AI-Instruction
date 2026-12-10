@@ -434,10 +434,10 @@ const SHAPE_KINDS = [
   ['curved', String.raw`نصف\s+(?:ال)?دائر(?:ي|يه|ه)|دائري(?:ه)?|دائره|مدور(?:ه)?|مقوس(?:ه)?|منحني(?:ه|ات)?|بيضاوي(?:ه)?`
     + String.raw`|حلزوني(?:ه)?|semi[\s-]?circular|curved|round(?:ed)?|circular|oval|spiral`],
   ['polygon', String.raw`مثمن(?:ه)?|مسدس(?:ه)?|مثلث(?:ه|ي|يه)?|octagonal|hexagonal|triangular`],
-  ['angled', String.raw`ما[ئي]ل(?:ه)?|مشطوف(?:ه)?|angled|slanted|diagonal|chamfered|bay`],
+  ['angled', String.raw`ما[ئي]ل(?:ه)?|مشطوف(?:ه)?|بارز(?:ه)?|angled|slanted|diagonal|chamfered|bay`],
 ].map(([kind, words]) => [kind, new RegExp(String.raw`^و?(?:ال)?(?:` + words + ')$', 'u')]);
 const SHAPE_AR = String.raw`نصف\s+(?:ال)?دائر(?:ي|يه|ه)|دائري(?:ه)?|مدور(?:ه)?|مقوس(?:ه)?|منحني(?:ه|ات)?|بيضاوي(?:ه)?|حلزوني(?:ه)?`
-  + String.raw`|مثمن(?:ه)?|مسدس(?:ه)?|مثلث(?:ه|ي|يه)?|ما[ئي]ل(?:ه)?|مشطوف(?:ه)?`;
+  + String.raw`|مثمن(?:ه)?|مسدس(?:ه)?|مثلث(?:ه|ي|يه)?|ما[ئي]ل(?:ه)?|مشطوف(?:ه)?|بارز(?:ه)?`;
 const SHAPE_WORD = new RegExp(`(?<!${WORD})(?:و?(?:ال)?(?:${SHAPE_AR})|(?<=شكل\\s)(?:ال)?دائره)(?!${WORD})`, 'gu');
 const SHAPE_TOKEN = new RegExp(`^و?(?:ال)?(?:${SHAPE_AR}|دائره)$`, 'u');
 const SHAPE_EN_WORDS = String.raw`semi[\s-]?circular|curved|round(?:ed)?|circular|oval|octagonal|hexagonal|triangular|angled|slanted|diagonal|chamfered|spiral|bay`;
@@ -464,6 +464,13 @@ const SHAPE_STOP = new Set([
   'onto', 'road', 'roads', 'street', 'not', 'no', 'is', 'are', 'was', 'be', 'arch', 'arches', 'arched', 'archway']);
 const SHAPE_CLAUSE = /[،,؛;:\n!؟?()]|\.(?![0-9])/gu;
 const SHAPE_LIST_NEGATED = new RegExp(String.raw`(?:^|\s)(?:` + NEGATION + String.raw`|دون)\s+(?:\S+\s+){1,3}(?:او|ولا|or|nor)\s+$`, 'u');
+// acs_brief_check._SHAPE_WISH_NEGATED: «لا أريد أن تكون الواجهة دائرية» rules the shape out.
+const WISH = String.raw`(?:اريد|نريد|ابي|نبي|ابغ[يىا]|نبغ[يىا]|احب|نحب|ودي|ودنا|بغيت|بغينا|ابا|نبا)`;
+const SHAPE_WISH_NEGATED = new RegExp(String.raw`(?:^|\s)(?:لا|ما)\s*` + WISH + String.raw`\s+(?:(?!(?:و|ف)?(?:` + WISH
+  + String.raw`|لكن|بل|بس)\s)\S+\s+){0,5}$`, 'u');
+// acs_brief_check._BAY_WORD: «شباك بارز» is a bay window; «مدخل بارز» only stands out.
+const BAY_WORD = /^و?(?:ال)?بارز(?:ه)?$/u;
+const WINDOW_NOUN = /^[وبفل]?(?:ال|ل)?(?:شباك|شبابيك|نافذه|نوافذ)$/u;
 const SHAPE_EN_NEGATED = /(?:^|[^\p{L}\p{N}_'])(?:no|not|without|never|avoid|nor|don't|dont|doesn't|do\s+not)(?:[^\p{L}\p{N}_]+[\p{L}\p{N}_']+){0,3}[^\p{L}\p{N}_]*$/u;
 const MADE_STRAIGHT = /^[^\p{L}\p{N}_]{0,3}(?:\S+\s+){0,2}(?:مستقيم|مستطيل|متعامد|straight|rectangular)/u;
 const SHAPE_BARE_GHAYR = /(?:^|\s)غير\s+(?:\S+\s+)?$/u;
@@ -525,7 +532,7 @@ export function statedShapes(brief) {
   const found = new Map();
   for (const m of low.matchAll(SHAPE_WORD)) {
     const cs = clauseStart(m.index), noun = shapeNounBefore(words(cs, m.index), m[0]);
-    if (!noun) continue;
+    if (!noun || (BAY_WORD.test(m[0]) && !WINDOW_NOUN.test(noun[1]))) continue;
     const end = m.index + m[0].length;
     if (!found.has(noun[0])) found.set(noun[0], {start: noun[0], end, shapes: [], head: noun[1], cs, toNew: noun[2]});
     const row = found.get(noun[0]);
@@ -550,7 +557,7 @@ export function statedShapes(brief) {
       if (original(ghayr, ghayr + 3).includes('ّ') || toNew) said = null;
     }
     return Boolean(said || ENTRY_LATER.test(after) || ENTRY_NOT_NEEDED.test(after) || MADE_STRAIGHT.test(after)
-      || SHAPE_LIST_NEGATED.test(clause) || SHAPE_EN_NEGATED.test(clause));
+      || SHAPE_LIST_NEGATED.test(clause) || SHAPE_EN_NEGATED.test(clause) || SHAPE_WISH_NEGATED.test(clause));
   };
   const seen = new Set();
   for (const row of [...found.values()].sort((a, b) => a.start - b.start || a.end - b.end)) {

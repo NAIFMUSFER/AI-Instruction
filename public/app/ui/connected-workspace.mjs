@@ -1640,15 +1640,21 @@ const ENGINEER_FILES={'program.json':'برنامج الطلب','building.json':'
 const HELD_LEAD='سنراجع التصميم على ما قرأناه في وصفك، فإن خالفه لن يُعتمد حتى يُصحَّح أو تغيّر طلبك:';
 const HELD_REST='وبقية ما في وصفك يصل إلى المصمم كما كتبته، ولا يُراجَع التصميم عليه آليًا.';
 const HELD_NONE='لم نقرأ في وصفك رقمًا أو عنصرًا نراجع التصميم عليه آليًا؛ يصل وصفك كله إلى المصمم كما كتبته.';
+// A curved or angled shape (stated_shape) is drawn with straight walls and never holds the
+// design back, so it is named apart from the rows the lead says must be met.
+const heldShapes=shapes=>shapes.length?' وما طلبته بشكل منحنٍ أو مائل ('+shapes.map(s=>'«'+s+'»').join('، ')+') يُرسم حاليًا بجدران مستقيمة، ولا يمنع ذلك الاعتماد.':'';
 async function designHeld(brief,requirements,source){
-  let items=null;
+  let items=null,shapes=[];
   try{
     const read=await api({action:'design_rows',brief,...(source.source_id?{source_id:source.source_id}:{}),...(requirements.length?{requirements}:{})});
-    if(Array.isArray(read?.rows))items=read.rows.filter(r=>typeof r?.label==='string'&&typeof r?.shown==='string'&&r.label&&r.shown)
-      .slice(0,40).map(r=>r.label+': '+r.shown);
-  }catch(e){items=null;}
+    if(Array.isArray(read?.rows)){
+      const rows=read.rows.filter(r=>typeof r?.label==='string'&&typeof r?.shown==='string'&&r.label&&r.shown).slice(0,40);
+      items=rows.filter(r=>r.advisory!==true).map(r=>r.label+': '+r.shown);
+      shapes=rows.filter(r=>r.advisory===true).map(r=>r.label).slice(0,8);
+    }
+  }catch(e){items=null;shapes=[];}
   if(!items)items=statedText(requirements).split('، ').filter(Boolean);
-  return items.length?{lead:HELD_LEAD,items,more:HELD_REST}:{lead:'',items:[],more:HELD_NONE};
+  return items.length?{lead:HELD_LEAD,items,more:HELD_REST+heldShapes(shapes)}:{lead:'',items:[],more:HELD_NONE+heldShapes(shapes)};
 }
 // ACS's own notes on a saved design (acs_designer_workspace.notices): plain Arabic, bounded.
 const designNotices=v=>Array.isArray(v)?v.filter(n=>typeof n==='string'&&n.length<=600&&/[\u0600-\u06FF]/.test(n)).slice(0,8):[];

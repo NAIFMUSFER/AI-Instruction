@@ -1087,10 +1087,10 @@ _SHAPE_KINDS = (
     ("curved", r"نصف\s+(?:ال)?دائر(?:ي|يه|ه)|دائري(?:ه)?|دائره|مدور(?:ه)?|مقوس(?:ه)?|منحني(?:ه|ات)?|بيضاوي(?:ه)?"
                r"|حلزوني(?:ه)?|semi[\s-]?circular|curved|round(?:ed)?|circular|oval|spiral"),
     ("polygon", r"مثمن(?:ه)?|مسدس(?:ه)?|مثلث(?:ه|ي|يه)?|octagonal|hexagonal|triangular"),
-    ("angled", r"ما[ئي]ل(?:ه)?|مشطوف(?:ه)?|angled|slanted|diagonal|chamfered|bay"),
+    ("angled", r"ما[ئي]ل(?:ه)?|مشطوف(?:ه)?|بارز(?:ه)?|angled|slanted|diagonal|chamfered|bay"),
 )
 _SHAPE_AR = (r"نصف\s+(?:ال)?دائر(?:ي|يه|ه)|دائري(?:ه)?|مدور(?:ه)?|مقوس(?:ه)?|منحني(?:ه|ات)?|بيضاوي(?:ه)?|حلزوني(?:ه)?"
-             r"|مثمن(?:ه)?|مسدس(?:ه)?|مثلث(?:ه|ي|يه)?|ما[ئي]ل(?:ه)?|مشطوف(?:ه)?")
+             r"|مثمن(?:ه)?|مسدس(?:ه)?|مثلث(?:ه|ي|يه)?|ما[ئي]ل(?:ه)?|مشطوف(?:ه)?|بارز(?:ه)?")
 # «على شكل دائرة»: the noun «دائرة» is a shape after «شكل» only («غرفة الدائرة الكهربائية» is not).
 _SHAPE_WORD = re.compile(r"(?<![\w])(?:و?(?:ال)?(?:" + _SHAPE_AR + r")|(?<=شكل\s)(?:ال)?دائره)(?![\w])")
 _SHAPE_TOKEN = re.compile(r"و?(?:ال)?(?:" + _SHAPE_AR + r"|دائره)")
@@ -1124,6 +1124,14 @@ _SHAPE_CLAUSE = re.compile(r"[،,؛;:\n!؟?()]|\.(?!\d)")
 _SHAPE_LIST_NEGATED = re.compile(r"(?:^|\s)(?:" + NEGATION + r"|دون)\s+(?:\S+\s+){1,3}(?:او|ولا|or|nor)\s+$")
 # «اجعل الواجهة الدائرية مستقيمة»: the shape is the one to undo.
 _MADE_STRAIGHT = re.compile(r"^\W{0,3}(?:\S+\s+){0,2}(?:مستقيم|مستطيل|متعامد|straight|rectangular)")
+# «لا أريد أن تكون الواجهة دائرية»، «ما نبي المجلس يطلع دائري»: a wish ruled out earlier in the
+# clause, the words after it up to the noun (none of them a new wish: «لا أريد قبو وأريد …»).
+_WISH = r"(?:اريد|نريد|ابي|نبي|ابغ[يىا]|نبغ[يىا]|احب|نحب|ودي|ودنا|بغيت|بغينا|ابا|نبا)"
+_SHAPE_WISH_NEGATED = re.compile(r"(?:^|\s)(?:لا|ما)\s*" + _WISH + r"\s+(?:(?!(?:و|ف)?(?:" + _WISH
+                                 + r"|لكن|بل|بس)\s)\S+\s+){0,5}$")
+# «شباك بارز» is a bay window; «مدخل بارز» or «واجهة بارزة» says it stands out, not its shape.
+_BAY_WORD = re.compile(r"و?(?:ال)?بارز(?:ه)?")
+_WINDOW_NOUN = re.compile(r"[وبفل]?(?:ال|ل)?(?:شباك|شبابيك|نافذه|نوافذ)")
 _SHAPE_EN_NEGATED = re.compile(r"(?:^|[^\w'])(?:no|not|without|never|avoid|nor|don't|dont|doesn't|do\s+not)"
                                r"(?:\W+[\w']+){0,3}\W*$")
 
@@ -1212,7 +1220,8 @@ def _shape_ruled_out(reader, cs, start, end, to_new):
         if "\u0651" in reader.original(ghayr, ghayr + 3) or to_new:
             said = None                       # «غيّر المجلس إلى دائري»: the verb «غيّر»
     return bool(said or _LATER.match(after) or _NOT_NEEDED.match(after) or _MADE_STRAIGHT.match(after)
-                or _SHAPE_LIST_NEGATED.search(clause) or _SHAPE_EN_NEGATED.search(clause))
+                or _SHAPE_LIST_NEGATED.search(clause) or _SHAPE_EN_NEGATED.search(clause)
+                or _SHAPE_WISH_NEGATED.search(clause))
 
 
 def _shapes(reader):
@@ -1227,6 +1236,8 @@ def _shapes(reader):
     for m in _SHAPE_WORD.finditer(low):
         cs = clause_start(m.start())
         noun = _shape_noun_before(words(cs, m.start()), m.group())
+        if noun and _BAY_WORD.fullmatch(m.group()) and not _WINDOW_NOUN.fullmatch(noun[1]):
+            noun = None
         if noun:
             row = found.setdefault(noun[0], [noun[0], m.end(), [], noun[1], cs, noun[2]])
             row[1], row[2] = max(row[1], m.end()), row[2] + [m.group()]

@@ -68,6 +68,11 @@ SHAPED = [
     ("a triangular plot of 600 m2", [("triangular plot", "polygon", "plot")]),
     ("slanted roof over the garage", [("slanted roof", "angled", None)]),
     ("chamfered corner at the entrance", [("chamfered corner", "angled", None)]),
+    # Owner's photo 2026-12-10 (a three-sided bay on the majlis): «شباك بارز» is a bay window.
+    ("مجلس رجال بشباك بارز ثلاثي", [("مجلس رجال بشباك بارز", "angled", None)]),
+    ("صالة بنافذة بارزة ومجلس بواجهة نصف دائرية",
+     [("صالة بنافذة بارزة", "angled", None), ("مجلس بواجهة نصف دائرية", "curved", None)]),
+    ("لا أريد قبو وأريد واجهة دائرية", [("واجهة دائرية", "curved", None)]),   # a new wish after the ruled-out one
 ]
 NOT_SHAPES = [
     "فيلا قريب من الدائري الشمالي",          # a ring road
@@ -90,6 +95,10 @@ NOT_SHAPES = [
     "a corner plot of 20 by 30",
     "غرفة الدائرة الكهربائية",                 # the electrical circuit's room
     "فيلا دورين، مجلس بواجهة مستطيلة",
+    "لا أريد أن تكون الواجهة دائرية",         # a wish ruled out, words between it and the noun
+    "ما نبي المجلس يطلع دائري",
+    "مدخل بارز",                              # stands out: not a bay unless it is a window
+    "واجهة بارزة بحجر",
 ]
 
 
@@ -316,8 +325,11 @@ class TheReviewSaysItInANote(unittest.TestCase):
 
     def test_the_designer_holds_it_and_its_review_says_it(self):
         held = DW.held_rows({"action": "design_rows", "brief": SHAPED_VILLA})
-        self.assertIn({"label": "مجلس بواجهة نصف دائرية", "shown": BC.SHAPE_SHOWN}, held, "said before he starts")
-        self.assertIn({"label": "جدار مائل", "shown": BC.SHAPE_SHOWN}, held)
+        # Listed apart from what must be met: the shape never holds the design back.
+        self.assertIn({"label": "مجلس بواجهة نصف دائرية", "shown": BC.SHAPE_SHOWN, "advisory": True}, held,
+                      "said before he starts")
+        self.assertIn({"label": "جدار مائل", "shown": BC.SHAPE_SHOWN, "advisory": True}, held)
+        self.assertTrue(all("advisory" not in r for r in held if r["shown"] != BC.SHAPE_SHOWN))
         self.assertEqual([r["label"] for r in shape_rows(D.requirements_for(None, [], SHAPED_VILLA))],
                          ["مجلس بواجهة نصف دائرية", "جدار مائل"])
         self.assertIn("invent no other shape", D.SYSTEM, "the designer keeps the room a rectangle at its size")
