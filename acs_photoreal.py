@@ -182,10 +182,10 @@ _ERRORS = {
     "PHOTOREAL_NOT_CONFIGURED": "الخدمة غير مفعّلة بعد.",
     "PHOTOREAL_INVALID": "طلب الصورة الواقعية غير صالح. أعد فتح المجسّم ثم حاول مرة أخرى.",
     "PHOTOREAL_CAPTURE_INVALID": "تعذّر قراءة لقطة العرض. أعد فتح المجسّم ثم حاول مرة أخرى.",
-    "PHOTOREAL_CAPTURE_TOO_LARGE": "لقطة العرض أكبر من الحد المسموح (٤ ميغابايت). صغّر نافذة العرض ثم حاول مرة أخرى.",
+    "PHOTOREAL_CAPTURE_TOO_LARGE": "لقطة العرض أكبر من الحد المسموح (4 ميغابايت). صغّر نافذة العرض ثم حاول مرة أخرى.",
     "PHOTOREAL_IN_PROGRESS": "توجد صور واقعية قيد الإعداد لهذا المشروع. انتظر حتى تكتمل ثم اطلب غيرها.",
-    "PHOTOREAL_ACCOUNT_DAILY_LIMIT": "لكل حساب ٥ صور واقعية يوميًا. يمكنك طلب صورة جديدة بعد ٢٤ ساعة من أقدم صورك اليوم.",
-    "PHOTOREAL_ALBUM_DAILY_LIMIT": "لكل حساب ألبومان يوميًا. يمكنك طلب ألبوم جديد بعد ٢٤ ساعة من أقدم ألبوماتك اليوم.",
+    "PHOTOREAL_ACCOUNT_DAILY_LIMIT": "لكل حساب 5 صور واقعية يوميًا. يمكنك طلب صورة جديدة بعد 24 ساعة من أقدم صورك اليوم.",
+    "PHOTOREAL_ALBUM_DAILY_LIMIT": "لكل حساب ألبومان يوميًا. يمكنك طلب ألبوم جديد بعد 24 ساعة من أقدم ألبوماتك اليوم.",
     "PHOTOREAL_DAILY_CAP_REACHED": "اكتملت الصور الواقعية المتاحة اليوم في المنصة. حاول غدًا؛ مجسّمك ومخططاتك كما هي.",
     "PHOTOREAL_ALBUM_CLOSED": "انتهى وقت إضافة صور هذا الألبوم. ابدأ ألبومًا جديدًا.",
     "PHOTOREAL_ALBUM_UNVERIFIED": "تعذّر إرسال هذه الصورة من الألبوم لأن بدايته لم تُسجَّل لدينا. ابدأ ألبومًا جديدًا؛ "
@@ -320,7 +320,7 @@ def account_limit_message(kind="image"):
     if limit < 1:
         return things + " غير متاحة لحسابك حاليًا."
     return ("لكل حساب " + DESIGNER.arabic_count(limit, *forms) + " يوميًا. يمكنك طلب " + asked
-            + " بعد ٢٤ ساعة من " + (oldest[0] if limit == 1 else oldest[1]) + ".")
+            + " بعد 24 ساعة من " + (oldest[0] if limit == 1 else oldest[1]) + ".")
 
 
 # ── the capture and the requests to fal ─────────────────────────────────────

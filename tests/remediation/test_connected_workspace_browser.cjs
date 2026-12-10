@@ -96,14 +96,14 @@ async function verifyPromptStarters(page,port,width){
  // six at a time; «المزيد من الأمثلة» opens the rest in place (owner 2026-11-30).
  const offered=()=>page.locator('#cwBriefStarters [data-brief-starter]').evaluateAll(b=>b.filter(n=>!n.hidden).map(n=>n.dataset.briefStarter));
  assert.deepEqual(await offered(),['apartments','poolvilla','foodstore','villa','courtyard','coldstore','custom']);
- assert.equal(await page.locator('#cwMoreStarters').textContent(),'المزيد من الأمثلة (٢)');
+ assert.equal(await page.locator('#cwMoreStarters').textContent(),'المزيد من الأمثلة (2)');
  for(const id of ['clinic','offices','showroom','istiraha','workshop'])assert.equal(await start(id).count(),0,id+' is the designer\'s alone');
  await start('apartments').click();
  assert.equal(await page.locator('#cwWidth').inputValue(),'20');
  assert.equal(await page.locator('#cwLevels').inputValue(),'3');
  assert.equal(await page.locator('#cwUnits').inputValue(),'2');
  assert.equal(await page.locator('#cwUnitsScope').inputValue(),'per_level');
- const apartmentEdit=(await brief.inputValue()).replace('عرض الأرض ٢٠ متر','عرض الأرض ٢٢ متر')+'\nأبغى مجلسًا قريبًا من المدخل.';
+ const apartmentEdit=(await brief.inputValue()).replace('عرض الأرض 20 متر','عرض الأرض 22 متر')+'\nأبغى مجلسًا قريبًا من المدخل.';
  await brief.fill(apartmentEdit);
  assert.equal(await page.locator('#cwWidth').inputValue(),'22','edited template dimensions should follow my words');
  await start('courtyard').click();
@@ -117,7 +117,7 @@ async function verifyPromptStarters(page,port,width){
  assert.notEqual(await brief.inputValue(),apartmentEdit);
  assert.equal(await page.locator('#cwDepth').inputValue(),'28');
  await page.locator('#cwDepth').fill('30');
- await brief.fill((await brief.inputValue()).replace('عمق الأرض ٢٨ متر','عمق الأرض ٣١ متر'));
+ await brief.fill((await brief.inputValue()).replace('عمق الأرض 28 متر','عمق الأرض 31 متر'));
  assert.equal(await page.locator('#cwDepth').inputValue(),'30','manually entered values must not be overwritten by later edits');
  await page.locator('#cwDepth').fill('');
  assert.equal(await page.locator('#cwType').inputValue(),'residential');
@@ -513,11 +513,21 @@ w.write(sys.argv[1])`,pdfFixture]);
    await page.locator('#cwApproveConfirm').check();await page.locator('#cwApprove').click();await page.locator('#cwShow3D').waitFor({state:'visible'});
    const approvedRoof=await workspaceState(page);assert.equal(revisionState(approvedRoof),'APPROVED');
    await page.locator('[data-step="3"]').click();
+   // Audit A11Y-08/A11Y-09: a step chosen in the stepper takes the focus to its heading; the
+   // workspace is the page's one <main>, and its first link skips to the current step.
+   const stepFocus=()=>page.evaluate(()=>{const a=document.activeElement;return [a?.tagName,a?.closest('[data-step-panel]')?.dataset.stepPanel||null];});
+   assert.deepEqual(await stepFocus(),['H2','3'],'the chosen step\'s heading has the focus');
+   const landmark=await page.evaluate(()=>{const main=document.getElementById('designWorkspace');
+    return [main?.tagName,document.querySelectorAll('main,[role=main]').length,main?.querySelector('a[href],button,input,select,textarea')?.id||null];});
+   assert.deepEqual(landmark,['MAIN',1,'cwSkip'],'one <main>, the skip link first in it');
+   await page.locator('#cwStatus').evaluate(n=>{n.tabIndex=-1;n.focus();});
+   await page.locator('#cwSkip').focus();await page.keyboard.press('Enter');
+   assert.deepEqual(await stepFocus(),['H2','3'],'the skip link takes the focus to the current step');
    // Owner journey J3-2: the approved version on screen says so, with its date, and
    // offers neither the unticked box nor a second «اعتماد المخطط».
    const approvedAt=approvedRoof.history.find(row=>row.revision_id===approvedRoof.head).approved_at;
    assert.ok(approvedAt&&!Number.isNaN(Date.parse(approvedAt)),'an approved row states when');
-   const approvedDate=await page.evaluate(at=>new Date(at).toLocaleDateString('ar',{day:'numeric',month:'long',year:'numeric'}),approvedAt);
+   const approvedDate=await page.evaluate(at=>new Date(at).toLocaleDateString('ar-u-nu-latn',{day:'numeric',month:'long',year:'numeric'}),approvedAt);
    assert.equal(await page.locator('#cwApproveTitle').textContent(),'النسخة المعتمدة');
    assert.equal(await page.locator('#cwApprovalNote').textContent(),'هذه النسخة معتمدة بتاريخ '+approvedDate+'، اعتمادًا تخطيطيًا فقط. أي تعديل عليها يُنشئ مسودة جديدة تُعتمد وحدها.');
    assert.equal(await page.locator('#cwApprove').isVisible(),false,'no second approval of the same version');
@@ -538,15 +548,15 @@ w.write(sys.argv[1])`,pdfFixture]);
    // opens it in one press, on a 393 px phone too; the draft stays the latest version.
    await page.locator('[data-step="4"]').click();
    const openApproved=page.locator('#cwOpenApproved'),approvedVersion=approvedRoof.history.find(row=>row.revision_id===approvedRoof.head).version;
-   assert.equal(await openApproved.textContent(),'افتح النسخة المعتمدة V'+approvedVersion);
-   assert.match(await page.locator('#cwExportNote').textContent(),new RegExp('مسودة لم تُعتمد بعد.*النسخة المعتمدة V'+approvedVersion+' محفوظة'));
+   assert.equal(await openApproved.textContent(),'افتح النسخة '+approvedVersion+' المعتمدة');
+   assert.match(await page.locator('#cwExportNote').textContent(),new RegExp('مسودة لم تُعتمد بعد.*النسخة '+approvedVersion+' المعتمدة محفوظة'));
    const offerBox=await openApproved.boundingBox();
    assert.ok(offerBox&&offerBox.x>=0&&offerBox.x+offerBox.width<=width,'the approved-version button fits the '+width+'px screen: '+JSON.stringify(offerBox));
    await openApproved.click();
    await page.waitForFunction(id=>document.querySelector('#cwRevision').value===id&&!document.querySelector('#cwShow3D').disabled,approvedRoof.head);
    assert.equal(await page.locator('[data-step-panel="4"]').isVisible(),true,'the approved version opens on step ٤');
    assert.equal(await openApproved.isVisible(),false);
-   assert.match(await page.locator('#cwExportNote').textContent(),/بعدها مسودة أحدث V\d+ لم تُعتمد بعد/);
+   assert.match(await page.locator('#cwExportNote').textContent(),/بعدها مسودة أحدث \(النسخة \d+\) لم تُعتمد بعد/);
    assert.equal((await workspaceState(page)).head,removedRoof.head,'opening the approved version leaves the draft as the latest version');
    await page.reload();await page.waitForFunction(()=>document.querySelector('#cwStatus')?.textContent.includes('مشروعك جاهز'));
    assert.equal((await workspaceState(page)).head,removedRoof.head);assert.equal(await page.locator('#cwRoof').textContent(),'إضافة سطح افتراضي');
@@ -611,16 +621,16 @@ w.write(sys.argv[1])`,pdfFixture]);
    assert.deepEqual(threeRequests,[],'nothing asks for three.js before 3D is opened');
    // 1280 px: the compact file cannot be read once. 393 px: the compact file cannot be
    // read and the server refuses the legacy one; then neither layout can be read; then
-   // «إعادة محاولة 3D» gets a readable file. Each failure leaves the plan and the retry.
+   // «إعادة محاولة عرض المجسّم» gets a readable file. Each failure leaves the plan and the retry.
    watchModel=true;unreadable=limited?0:1;refuseLegacy=!limited&&width===393?1:0;
    await page.locator('#cwShow3D').click();
    if(!limited&&width===393){
     const unreadablePanel=async why=>{
-     await page.waitForFunction(()=>document.querySelector('#cwViewer .cw-viewer-fallback')&&document.querySelector('#cwStatus')?.textContent.includes('تعذّرت قراءة ملف 3D لهذه النسخة'));
+     await page.waitForFunction(()=>document.querySelector('#cwViewer .cw-viewer-fallback')&&document.querySelector('#cwStatus')?.textContent.includes('تعذّرت قراءة ملف المجسّم لهذه النسخة'));
      assert.deepEqual(modelRequests,['default','legacy'],why+': the legacy layout is asked for once, and only once');
      assert.equal(await page.locator('#cwViewer canvas').count(),0);
      assert.equal(await page.locator('#cwViewer').isVisible(),true,why+': the panel is on screen');
-     assert.ok((await page.locator('#cwViewer').textContent()).includes('تعذّرت قراءة ملف 3D لهذه النسخة'),why+': the viewer says why');
+     assert.ok((await page.locator('#cwViewer').textContent()).includes('تعذّرت قراءة ملف المجسّم لهذه النسخة'),why+': the viewer says why');
      assert.equal(await page.locator('#cwViewer button',{hasText:'متابعة المخطط ثنائي الأبعاد'}).count(),1,why+': the plan is one press away');
      assert.equal(await page.locator('[data-format=svg]:not([data-levels])').isEnabled(),true,why+': the plan is still there');
      modelRequests.length=0;
@@ -628,21 +638,21 @@ w.write(sys.argv[1])`,pdfFixture]);
     await unreadablePanel('the legacy file refused by the server');
     assert.equal(refuseLegacy,0,'the refusal was the server\'s');
     unreadable=2;
-    await page.locator('#cwViewer button',{hasText:'إعادة محاولة 3D'}).click();
+    await page.locator('#cwViewer button',{hasText:'إعادة محاولة عرض المجسّم'}).click();
     await page.waitForFunction(()=>!document.querySelector('#cwViewer .cw-viewer-fallback'));
     await unreadablePanel('neither layout readable');
-    await page.locator('#cwViewer button',{hasText:'إعادة محاولة 3D'}).click();
+    await page.locator('#cwViewer button',{hasText:'إعادة محاولة عرض المجسّم'}).click();
    }
    if(noThree){
-    await page.waitForFunction(()=>document.querySelector('#cwStatus')?.textContent.includes('تعذّر تحميل العرض ثلاثي الأبعاد الآن'));
+    await page.waitForFunction(()=>document.querySelector('#cwStatus')?.textContent.includes('تعذّر تحميل المجسّم الآن'));
     assert.ok(threeRequests.length>0,'opening 3D asked for three.js');
     assert.equal(await page.locator('#cwViewer canvas').count(),0);
-    assert.ok((await page.locator('#cwViewer').textContent()).includes('تعذّر تحميل العرض ثلاثي الأبعاد'),'the viewer says why');
+    assert.ok((await page.locator('#cwViewer').textContent()).includes('تعذّر تحميل المجسّم'),'the viewer says why');
     assert.equal(await page.locator('#cwShow3D').isEnabled(),true,'3D can be tried again');
     const svgAgain=page.waitForEvent('download');await page.locator('[data-format=svg]:not([data-levels])').click();
     assert.match((await svgAgain).suggestedFilename(),/\.svg$/,'file export still works after the failed 3D load');
    }else if(noWebGL){
-    await page.waitForFunction(()=>document.querySelector('#cwStatus')?.textContent.includes('العرض ثلاثي الأبعاد غير متاح'));
+    await page.waitForFunction(()=>document.querySelector('#cwStatus')?.textContent.includes('عرض المجسّم غير متاح'));
     assert.equal(await page.locator('#cwViewer canvas').count(),0);
     assert.equal(await page.locator('[data-format=svg]:not([data-levels])').isEnabled(),true);
    }else{

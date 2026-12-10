@@ -379,7 +379,7 @@ const rest=page=>page.waitForFunction(()=>{const w=document.getElementById('cwVi
     assert.equal(state.presentation.ceilingShown,true,'inside a room of a roofless file, a ceiling over it');assert.equal(state.presentation.roofShown,false,'and the roof is still not claimed');
     await seesCeiling(page,'the interior view of a roofless file');
     // One storey chosen: its rooms keep their ceiling.
-    await page.locator('select[aria-label="الدور المعروض في 3D"]').selectOption({index:1});await settle(page);
+    await page.locator('select[aria-label="الدور المعروض في المجسّم"]').selectOption({index:1});await settle(page);
     await page.locator('[data-view="interior"]').click();await settle(page);assert.equal((await approved(page)).presentation.ceilingShown,true,'a chosen storey keeps its ceiling');await seesCeiling(page,'the interior view of one storey');
     assert.equal(state.modelHash,roofless.model_hash);
     await page.locator('#cwViewer').screenshot({path:path.join(output,'approved-roofless-interior-ceiling.png')});

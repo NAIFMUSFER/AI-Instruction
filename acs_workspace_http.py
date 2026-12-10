@@ -820,7 +820,7 @@ def _edit_day_wait(store, actor_id, now=None):
 
 def edit_day_message(wait):
     hours = max(1, math.ceil(wait / 3600))
-    return ("بلغت حد اليوم للتعديل بالكتابة وقراءة الوصف (%d في ٢٤ ساعة). يمكنك المتابعة بعد نحو %s."
+    return ("بلغت حد اليوم للتعديل بالكتابة وقراءة الوصف (%d في 24 ساعة). يمكنك المتابعة بعد نحو %s."
             % (edit_day_limit(), "ساعة" if hours == 1 else "ساعتين" if hours == 2 else "%d ساعات" % hours if hours <= 10 else "%d ساعة" % hours))
 
 

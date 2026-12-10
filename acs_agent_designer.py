@@ -1331,7 +1331,8 @@ def status(session_id, client=None, *, tag=PILOT_TAG, project_id=None):
 
 # ── where a run's time went (owner 2026-12-04: «حل لسرعة البناء») ───────────
 # A design takes 20 to 37 minutes of the session's own work even when the grader
-# accepts it at its first look. Before anything is changed, the session's events
+# accepts it at its first look (USUAL_MINUTES: the time the workspace promises,
+# audit V-03; test_designer_progress_words.mjs holds the page to it). Before anything is changed, the session's events
 # say where that time goes: each model request with its tokens, each tool call
 # with what it wrote or ran, each grader round. Reading events calls no model
 # and costs nothing (Managed Agents events: every persisted event carries
@@ -1339,6 +1340,7 @@ def status(session_id, client=None, *, tag=PILOT_TAG, project_id=None):
 # ``model_request_start_id``; span.outcome_evaluation_end carries ``iteration``,
 # ``result`` and ``outcome_evaluation_start_id``; agent.tool_use carries ``name``
 # and ``input``).
+USUAL_MINUTES = (20, 37)
 TIMELINE_PAGES = 30            # the list's own page size (1000 by default): a longer run is refused, not cut
 TIMELINE_STEPS = 4000
 _WHAT_MAX = 120

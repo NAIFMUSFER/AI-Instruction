@@ -557,7 +557,7 @@ class Privacy(unittest.TestCase):
         arabic, english = page.split('<section class="card en"', 1)
         text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", arabic))
         for words in ("خطوات استخدام مجهولة", "بدء الوصف، ورؤية المعاينة، ورسم المخطط، والحفظ، والإخفاق",
-                      "لا عند أي طرف ثالث", "لا يُحفظ معها نصّ وصفك", "١٨٠ يومًا", "٣٠ يومًا",
+                      "لا عند أي طرف ثالث", "لا يُحفظ معها نصّ وصفك", "180 يومًا", "30 يومًا",
                       "Do Not Track", "Global Privacy Control"):
             self.assertIn(words, text)
         en = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", english))

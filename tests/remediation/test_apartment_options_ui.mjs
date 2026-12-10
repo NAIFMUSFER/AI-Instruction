@@ -430,7 +430,7 @@ await check('the examples show the range, set their type, and route the others t
   editor.setDesigner(true);
   assert.deepEqual(shown(), ['apartments', 'poolvilla', 'foodstore', 'clinic', 'offices', 'showroom', 'cwMoreStarters', 'custom']);
   const more = ids.get('cwMoreStarters');
-  assert.deepEqual([more.textContent, more.getAttribute('aria-expanded')], ['المزيد من الأمثلة (٧)', 'false']);
+  assert.deepEqual([more.textContent, more.getAttribute('aria-expanded')], ['المزيد من الأمثلة (7)', 'false']);
   more.click();
   assert.deepEqual(shown(), [...briefStarters.map(s => s.id), 'cwMoreStarters', 'custom'], 'all thirteen, in place');
   assert.deepEqual([more.textContent, more.getAttribute('aria-expanded'), focused], ['أمثلة أقل', 'true', chip('villa')]);

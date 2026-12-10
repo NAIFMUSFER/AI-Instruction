@@ -26,25 +26,39 @@ for (const odd of [-4, NaN, undefined, null, 'x']) assert.equal(minutesText(odd)
 assert.ok(!Object.values(words).some(text => /^(1|2) /.test(text)), 'never «1 دقيقة» or «2 دقيقة»');
 console.log('PASS minutes in Arabic counting: دقيقة واحدة، دقيقتان، 3-10 دقائق، 11 فأكثر دقيقة');
 
-// Up to the usual 30 minutes: the working minutes and the usual time.
-assert.equal(USUAL, 30);
-assert.equal(designerNote(2), ' مضت دقيقتان من عمل المصمم، والمعتاد 15 إلى 30 دقيقة.');
-assert.equal(designerNote(15, 15 * 60), ' مضت 15 دقيقة من عمل المصمم، والمعتاد 15 إلى 30 دقيقة.');
-assert.equal(designerNote(30, 30 * 60), ' مضت 30 دقيقة من عمل المصمم، والمعتاد 15 إلى 30 دقيقة.', 'at 30 it is still the usual');
+// Audit V-03: the page promised 15 to 30 minutes while a design takes 20 to 37 minutes of
+// the session's own work (acs_agent_designer.USUAL_MINUTES, measured). The page says the
+// server's range, and holds the line «usual» up to its upper end.
+const measured = spawnSync('python3', ['-c', 'import json;import acs_agent_designer as A;print(json.dumps(list(A.USUAL_MINUTES)))'],
+  {encoding: 'utf8', env: {...process.env, PYTHONPATH: '.'}});
+assert.equal(measured.status, 0, measured.stderr);
+const [low, high] = JSON.parse(measured.stdout);
+assert.deepEqual([low, high], [20, 37]);
+assert.equal(USUAL, high, 'the page\'s usual minutes are the server\'s');
+const usual = low + ' إلى ' + high + ' دقيقة';
+assert.equal(designerNote(2), ' مضت دقيقتان من عمل المصمم، والمعتاد ' + usual + '.');
+assert.equal(designerNote(15, 15 * 60), ' مضت 15 دقيقة من عمل المصمم، والمعتاد ' + usual + '.');
+assert.equal(designerNote(37, 37 * 60), ' مضت 37 دقيقة من عمل المصمم، والمعتاد ' + usual + '.', 'at 37 it is still the usual');
+// Every other line of the page that says the usual time says the same range.
+const promised = source.match(/عادةً من \d+ إلى \d+ دقيقة/g) || [];
+assert.ok(promised.length >= 5, 'the waiting card, the review note, both confirmations and the designer card');
+assert.deepEqual([...new Set(promised)], ['عادةً من ' + usual], 'one range, the measured one');
+assert.ok(!source.includes('15 إلى 30'), 'no line keeps the old promise');
 // Owner journey 2026-11-30: «مضت 13 دقيقة… ١٥ إلى ٣٠» mixed two digit styles in one line.
-for (const m of [0, 1, 2, 13, 29, 30, 35]) assert.doesNotMatch(designerNote(m), /[٠-٩]/, 'one digit style: ' + designerNote(m));
-// Past 30 minutes of work, or of waiting since it was sent: longer than usual, still working.
-const longer = ' مضت 35 دقيقة من عمل المصمم. يستغرق هذا التصميم أطول من المعتاد؛ ما زال يعمل ويمكنك المغادرة والعودة.';
-assert.equal(designerNote(35), longer);
-assert.equal(designerNote(28, 31 * 60), ' مضت 28 دقيقة من عمل المصمم. يستغرق هذا التصميم أطول من المعتاد؛ ما زال يعمل ويمكنك المغادرة والعودة.',
+for (const m of [0, 1, 2, 13, 29, 30, 35, 37]) assert.doesNotMatch(designerNote(m), /[٠-٩]/, 'one digit style: ' + designerNote(m));
+// Past 37 minutes of work, or of waiting since it was sent: longer than usual, still working.
+const longer = ' مضت 38 دقيقة من عمل المصمم. يستغرق هذا التصميم أطول من المعتاد؛ ما زال يعمل ويمكنك المغادرة والعودة.';
+assert.equal(designerNote(38), longer);
+assert.equal(designerNote(28, 38 * 60), ' مضت 28 دقيقة من عمل المصمم. يستغرق هذا التصميم أطول من المعتاد؛ ما زال يعمل ويمكنك المغادرة والعودة.',
   'the time since it was sent counts: the provider\'s working minutes can lag the owner\'s wait');
-assert.ok(!designerNote(40).includes('15 إلى 30'), 'no promise of the usual time once past it');
-console.log('PASS the designer\'s progress line says the usual 15 to 30 minutes until it is past them, then that it takes longer and is still working');
+assert.ok(!designerNote(40).includes(usual), 'no promise of the usual time once past it');
+console.log('PASS the designer\'s progress line says the usual 20 to 37 minutes (the server\'s measure) until it is past them, then that it takes longer and is still working');
 
 // Owner 2026-11-30: the free trial's designs a day are said with the server's own
 // number (designer_daily_limit), counted as the server's refusal counts them.
-const designs = {1: 'تصميم كامل واحد', 2: 'تصميمان كاملان', 3: '٣ تصاميم كاملة', 10: '١٠ تصاميم كاملة',
-  11: '١١ تصميمًا كاملًا', 99: '٩٩ تصميمًا كاملًا', 100: '١٠٠ تصميم كامل', 105: '١٠٥ تصاميم كاملة'};
+// Audit AR-07/VB-12: in Western digits, as the minutes beside them («15 دقيقة»).
+const designs = {1: 'تصميم كامل واحد', 2: 'تصميمان كاملان', 3: '3 تصاميم كاملة', 10: '10 تصاميم كاملة',
+  11: '11 تصميمًا كاملًا', 99: '99 تصميمًا كاملًا', 100: '100 تصميم كامل', 105: '105 تصاميم كاملة'};
 for (const [n, text] of Object.entries(designs)) assert.equal(designsText(Number(n)), text, n + ' designs');
 // The page and the server's refusal (acs_designer_workspace.designs_text) say it alike.
 const counts = [1, 2, 3, 5, 10, 11, 12, 99, 100, 101, 103, 111, 1000];

@@ -30,8 +30,9 @@ export function designDoneText(data){
   const origin=data?.head?designOrigin({history:data.history,revision_id:data.head}):null;
   if(!origin?.direct)return null;
   const head=(data.history||[]).find(r=>r.revision_id===data.head);
-  const version=Number.isInteger(head?.version)?' V'+head.version:'';
-  return (/ · reimport:/.test(head?.note||'')?'أُعيد استيراد التصميم الكامل وحُفظ كنسخة':'اكتمل التصميم الكامل بالذكاء الاصطناعي وحُفظ كنسخة')+version+'.'
+  // Audit AR-12: «النسخة 2», not «V2», in the owner's words.
+  const version=Number.isInteger(head?.version)?' في النسخة '+head.version:' كنسخة';
+  return (/ · reimport:/.test(head?.note||'')?'أُعيد استيراد التصميم الكامل وحُفظ':'اكتمل التصميم الكامل بالذكاء الاصطناعي وحُفظ')+version+'.'
     +(head?.state==='APPROVED'?' النسخة معتمدة.':' راجعها واعتمدها في «المراجعة».');
 }
 // A 4xx answer with the server's code is a refusal: the server created no job (it
@@ -42,3 +43,27 @@ export const refusedByServer=e=>Number.isInteger(e?.status)&&e.status>=400&&e.st
 // Live 2026-11-29: a passing failure of the job's status check (no answer, a
 // timeout, 429, a 5xx) is asked again by itself; a refusal (401, 404…) stops.
 export const transientPoll=e=>!Number.isInteger(e?.status)||e.status===0||e.status===408||e.status===429||e.status>=500;
+
+// Audit AR-07/VB-12: the workspace writes its numbers in Western digits, dates too
+// («27 نوفمبر 2026»), where the browser's plain «ar» gave «٢٧ نوفمبر ٢٠٢٦». '' for no date.
+export const WHEN={day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'};
+export function dayText(at,options={day:'numeric',month:'long'}){
+  const d=new Date(typeof at==='string'?at:NaN);
+  if(Number.isNaN(d.getTime()))return '';
+  try{return d.toLocaleString('ar-u-nu-latn',options);}catch(e){return d.toISOString().slice(0,10);}
+}
+
+// Audit V-05: a scroll the page asks for moves at once for a reader who asked for reduced motion.
+export const scrollMotion=()=>globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches?'auto':'smooth';
+
+// Audit UXAD-13: a PDF, DXF or floor picture refused for a value the model lacks was
+// worded for the 3D model («يحتاجها المجسّم», «للتحويل إلى 3D»). The refusal names the file asked for.
+const FILE_WORDS={pdf:'ملف PDF',svg:'صورة الدور',dxf:'ملف DXF',ifc:'ملف IFC'};
+export function modelRefusal(code,format){
+  const file=FILE_WORDS[format],what=file||'المجسّم';
+  return {
+    DOWNSTREAM_GEOMETRY_NOT_SPECIFIED:'تنقص بعض عناصر هذه النسخة قيمٌ لازمة لإعداد '+what+' (مادة الباب، جلسة النافذة، اسم قطعة الأثاث ومادتها، أو موضع العنصر وأبعاده). اضغط «إكمال قيم المجسّم» لنحفظ نسخة جديدة تُكمَل فيها القيم الناقصة للأبواب والنوافذ والأثاث والعناصر بقيم افتراضية معلنة، وتُزال العناصر الناقصة التي لا أبعاد لها، ثم اعتمدها '+(file?'ونزّل '+file:'واعرض المجسّم')+'.',
+    DOWNSTREAM_PROVENANCE_NOT_SPECIFIED:'بعض عناصر هذه النسخة بلا معرّف ثابت، فلا يمكن إعداد '+what+' منها. اطلب تصميمًا جديدًا أو تواصل مع الدعم لإصلاح النسخة.',
+    DOWNSTREAM_GEOMETRY_INVALID:'توجد أبعاد غير صالحة لإعداد '+what+'. راجع العناصر وعدّلها في نسخة جديدة.',
+  }[code]||null;
+}

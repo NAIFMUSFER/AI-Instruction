@@ -80,13 +80,13 @@ const inView=(page,selector)=>page.locator(selector).evaluate(n=>{const r=n.getB
   await signIn(page);
   await newProject(page,'انتظار التصميم');
   await page.locator('#cwDesigner').waitFor({state:'visible'});
-  assert.match(await page.locator('.cw-designer-time').textContent(),/15 إلى 30 دقيقة/,'the designer card says the usual time');
+  assert.match(await page.locator('.cw-designer-time').textContent(),/20 إلى 37 دقيقة/,'the designer card says the usual time');
   await page.locator('#cwBrief').fill(BRIEF);
   await page.locator('#cwDesignFull').scrollIntoViewIfNeeded();
   await page.locator('#cwDesignFull').click();
   await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
   const dialog=await page.locator('#cwPaidConfirmText').textContent();
-  assert.match(dialog,/15 إلى 30 دقيقة/,'the confirmation says the usual time as the card does: '+dialog);
+  assert.match(dialog,/20 إلى 37 دقيقة/,'the confirmation says the usual time as the card does: '+dialog);
   for(const text of [dialog,await page.locator('.cw-designer-time').textContent()])assert.doesNotMatch(text,/[٠-٩]/,'one digit style for the design\'s time: '+text);
   const started=page.waitForResponse(response=>isWorkspace(response.request(),'design'));
   await page.locator('#cwConfirmGenerate').click();

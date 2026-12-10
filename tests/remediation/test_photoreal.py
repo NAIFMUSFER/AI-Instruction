@@ -592,7 +592,7 @@ class Limits(Base):
         self.assertEqual(self.store.rows[RENDER]["state"], "RUNNING", "the fifth of the day")
         self.store.rows[RENDER]["state"] = "SUCCEEDED"
         message = self.refused("PHOTOREAL_ACCOUNT_DAILY_LIMIT", render_id=OTHER)
-        self.assertIn("٥ صور واقعية يوميًا", message)
+        self.assertIn("5 صور واقعية يوميًا", message)
         self.assertNotIn(OTHER, self.store.rows, "nothing is written for a refused start")
         self.assertEqual(len(self.fal.of("submit")), 1, "nothing is sent to fal")
 
@@ -605,7 +605,7 @@ class Limits(Base):
         with patch.dict("os.environ", {"ACS_PHOTOREAL_PER_ACCOUNT_DAILY": "1000"}):
             listed = P.handle(self.store, PROJECT, ACTOR, {"action": "list"})
             self.assertEqual((listed["unlimited"], listed["per_day"], listed["remaining"]), (False, 1000, None))
-            self.assertIn("١٠٠٠ صورة واقعية يوميًا", P.message("PHOTOREAL_ACCOUNT_DAILY_LIMIT"))
+            self.assertIn("1000 صورة واقعية يوميًا", P.message("PHOTOREAL_ACCOUNT_DAILY_LIMIT"))
         with patch.dict("os.environ", {"ACS_PHOTOREAL_PER_ACCOUNT_DAILY": "99"}):
             listed = P.handle(self.store, PROJECT, ACTOR, {"action": "list"})
             self.assertEqual((listed["per_day"], listed["remaining"]), (99, 97), "99 is still a limit")
@@ -615,17 +615,17 @@ class Limits(Base):
             self.start()
             self.store.rows[RENDER]["state"] = "SUCCEEDED"
             message = self.refused("PHOTOREAL_ACCOUNT_DAILY_LIMIT", render_id=OTHER)
-        self.assertEqual(message, "لكل حساب ٣ صور واقعية يوميًا. يمكنك طلب صورة جديدة بعد ٢٤ ساعة من أقدم صورك اليوم.")
+        self.assertEqual(message, "لكل حساب 3 صور واقعية يوميًا. يمكنك طلب صورة جديدة بعد 24 ساعة من أقدم صورك اليوم.")
         with patch.dict("os.environ", {"ACS_PHOTOREAL_PER_ACCOUNT_DAILY": "2"}):
             self.assertEqual(P.message("PHOTOREAL_ACCOUNT_DAILY_LIMIT"),
-                             "لكل حساب صورتان واقعيتان يوميًا. يمكنك طلب صورة جديدة بعد ٢٤ ساعة من أقدم صورك اليوم.")
+                             "لكل حساب صورتان واقعيتان يوميًا. يمكنك طلب صورة جديدة بعد 24 ساعة من أقدم صورك اليوم.")
         with patch.dict("os.environ", {"ACS_PHOTOREAL_PER_ACCOUNT_DAILY": "1"}):
             self.assertIn("صورة واقعية واحدة يوميًا", P.message("PHOTOREAL_ACCOUNT_DAILY_LIMIT"))
         # Albums alike: their own configured number, none told at 100 or more.
         self.assertEqual(P.message(P.LIMIT_CODES["album"]), P._ERRORS["PHOTOREAL_ALBUM_DAILY_LIMIT"], "the default reads as before")
         with patch.dict("os.environ", {"ACS_PHOTOREAL_ALBUMS_PER_ACCOUNT_DAILY": "3"}):
             self.assertEqual(P.message("PHOTOREAL_ALBUM_DAILY_LIMIT"),
-                             "لكل حساب ٣ ألبومات يوميًا. يمكنك طلب ألبوم جديد بعد ٢٤ ساعة من أقدم ألبوماتك اليوم.")
+                             "لكل حساب 3 ألبومات يوميًا. يمكنك طلب ألبوم جديد بعد 24 ساعة من أقدم ألبوماتك اليوم.")
             listed = P.handle(self.store, PROJECT, ACTOR, {"action": "list"})
             self.assertEqual(listed["albums_per_day"], 3)
             self.assertEqual(P.told_daily_limit("album"), 3)
@@ -809,7 +809,7 @@ class Configuration(Base):
             with self.subTest(code=code, size=len(value)):
                 message = self.refused(code, capture_base64=value)
                 if code.endswith("TOO_LARGE"):
-                    self.assertIn("٤ ميغابايت", message)
+                    self.assertIn("4 ميغابايت", message)
         self.refused("PHOTOREAL_INVALID", lighting="noon")
         self.refused("PHOTOREAL_INVALID", view_source="guest")
         self.refused("PHOTOREAL_INVALID", render_id="not-a-uuid")
@@ -880,7 +880,7 @@ class Route(Base):
         raw = json.dumps(command(capture_base64="A" * (P.MAX_BODY + 10))).encode()
         status, body = self.http(None, raw=raw)
         self.assertEqual((status, body["error"]["code"]), (413, "PHOTOREAL_CAPTURE_TOO_LARGE"))
-        self.assertIn("٤ ميغابايت", body["error"]["message"])
+        self.assertIn("4 ميغابايت", body["error"]["message"])
         self.assertEqual(self.store.rows, {})
 
     def test_a_non_member_is_refused_before_the_capture_is_read(self):

@@ -190,7 +190,7 @@ async function approved(browser,phone){
       window.dispose=await showApprovedGLTF(document.getElementById('cwViewer'),new Uint8Array(bytes),revision,options);
     },{bytes:gltf,revision:fixture.revision,options:{projections:fixture.projections,receipt:fixture.receipt,roomSizes:fixture.room_sizes.clear,quality:'low'}});
     const inspect=()=>page.evaluate(()=>document.getElementById('cwViewer').acsViewer.inspect());
-    await page.locator('select[aria-label="الدور المعروض في 3D"]').selectOption('0');await page.waitForTimeout(300);
+    await page.locator('select[aria-label="الدور المعروض في المجسّم"]').selectOption('0');await page.waitForTimeout(300);
     await page.locator('[data-view="aerial"]').click();await page.waitForTimeout(1200);
     const at=await onScreen(page,[MAJLIS.x,.05,MAJLIS.z],'acsViewer');
     await section('approved '+device+': room tap',async()=>{
@@ -218,7 +218,7 @@ async function approved(browser,phone){
       check((await inspect()).walk.active===false,'approved: Esc leaves the walk');
     });
     await section('approved '+device+': round 5 north from above',async()=>{
-      await page.locator('select[aria-label="الدور المعروض في 3D"]').selectOption('all');await page.waitForTimeout(300);
+      await page.locator('select[aria-label="الدور المعروض في المجسّم"]').selectOption('all');await page.waitForTimeout(300);
       await northFromAbove(page,phone,'acsViewer','approved',()=>page.locator('[data-view="aerial"]').click(),()=>page.locator('[data-view="exterior"]').click());
       const north=(await inspect()).presentation?.north;
       check(north&&north.shown===false&&north.northDeg===0,'approved '+device+': its telemetry says hidden, the plan\'s top as north',north);

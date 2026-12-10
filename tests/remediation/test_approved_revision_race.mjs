@@ -48,7 +48,7 @@ for(const [name,change,display]of[
 // is asked for once more in the legacy layout. Review 2026-12-05: that second request is
 // held to the same version and view as the first, its failure shows the plan panel, and a
 // download never names a layout.
-const unreadable=()=>Object.assign(new Error('تعذّرت قراءة ملف 3D لهذه النسخة.'),{code:'MODEL_UNREADABLE'});
+const unreadable=()=>Object.assign(new Error('تعذّرت قراءة ملف المجسّم لهذه النسخة.'),{code:'MODEL_UNREADABLE'});
 const until=async done=>{for(let turn=0;turn<200&&!done();turn++)await new Promise(resolve=>setImmediate(resolve));assert.ok(done(),'reached');};
 {
  const run=setup(),second=defer(),asked=[];let shows=0;
@@ -65,7 +65,7 @@ const until=async done=>{for(let turn=0;turn<200&&!done();turn++)await new Promi
  run.context.showApprovedGLTF=async()=>{shows++;throw unreadable();};
  run.context.ownerMessage=(code,message)=>message;run.context.showViewerFallback=(host,message)=>panels.push(message);
  await assert.rejects(run.context.invoke('gltf',true),error=>error.code==='MODEL_UNREADABLE','the reason is the file that could not be read, not the refused way back');
- assert.deepEqual(asked,['default','legacy']);assert.equal(shows,1);assert.deepEqual(panels,['تعذّرت قراءة ملف 3D لهذه النسخة.'],'the plan panel, once');
+ assert.deepEqual(asked,['default','legacy']);assert.equal(shows,1);assert.deepEqual(panels,['تعذّرت قراءة ملف المجسّم لهذه النسخة.'],'the plan panel, once');
  assert.equal(run.context.viewerDispose,null);console.log('PASS: a refused legacy file leaves the plan panel with the reason');
 }
 {

@@ -196,10 +196,6 @@ def account_limit(actor_id):
     return limit if limit < NO_PRACTICAL_LIMIT else None
 
 
-def arabic_digits(n):
-    return "".join("٠١٢٣٤٥٦٧٨٩"[int(d)] for d in str(int(n)))
-
-
 def arabic_count(n, one, two, few, many):
     """«n things» in Arabic: one and two are whole phrases (they carry no number),
     few follows 3-10 (and 103-110, ...), many 11-99, and the singular of one
@@ -210,11 +206,11 @@ def arabic_count(n, one, two, few, many):
         return two
     rest = n % 100
     noun = few if 3 <= rest <= 10 else many if rest >= 11 else one.rsplit(" ", 1)[0]
-    return arabic_digits(n) + " " + noun
+    return str(int(n)) + " " + noun   # Western digits, as the page writes numbers (audit AR-07)
 
 
 def designs_text(n):
-    """«تصميم كامل واحد» / «تصميمان كاملان» / «٥ تصاميم كاملة» / «١٢ تصميمًا كاملًا»."""
+    """«تصميم كامل واحد» / «تصميمان كاملان» / «5 تصاميم كاملة» / «12 تصميمًا كاملًا»."""
     return arabic_count(n, "تصميم كامل واحد", "تصميمان كاملان", "تصاميم كاملة", "تصميمًا كاملًا")
 
 
@@ -230,7 +226,7 @@ def account_limit_message(limit=None, scope=None):
                 "بعد انتهاء الفترة التجريبية يصبح كل تصميم مدفوعًا؛ وصفك محفوظ.")
     oldest = "تصميمك" if limit == 1 else "أقدم تصميميك" if limit == 2 else "أقدم تصاميمك"
     return ("لكل حساب " + designs_text(limit) + " يوميًا في الفترة التجريبية المجانية. "
-            "يمكنك التصميم من جديد بعد ٢٤ ساعة من " + oldest + ".")
+            "يمكنك التصميم من جديد بعد 24 ساعة من " + oldest + ".")
 
 
 def _provider_stopped(row):

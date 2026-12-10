@@ -151,7 +151,7 @@ const bandCheck=(page,file,imageHeight)=>page.evaluate(async({data,imageHeight})
   assert.equal(await bar.locator('.pr-video-go').count(),0,'no video tour button');
   assert.deepEqual(await bar.locator('button').allTextContents(),['نهار','غروب','ليل','صورة واقعية بالذكاء الاصطناعي','ألبوم صور واقعية (6 صور)'],'the times of day, the single image and the album: nothing else');
   assert.ok(!/فيديو|جولة/.test(await bar.textContent()),'no video wording in the bar: '+await bar.textContent());
-  assert.ok((await bar.locator('.pr-note').textContent()).includes('٠٫٠٨ دولار'),'the single image says its cost too');
+  assert.ok((await bar.locator('.pr-note').textContent()).includes('0.08 دولار'),'the single image says its cost too');
   const fits=()=>page.evaluate(()=>({page:document.querySelector('#designWorkspace').scrollWidth<=innerWidth&&document.documentElement.scrollWidth<=innerWidth,
     controls:[...document.querySelectorAll('.pr-bar button, .pr-bar .pr-note')].every(n=>{const r=n.getBoundingClientRect();return r.left>=-1&&r.right<=innerWidth+1&&r.width>0;}),
     tappable:[...document.querySelectorAll('.pr-bar button')].every(n=>n.getBoundingClientRect().height>=44)}));
@@ -168,7 +168,7 @@ const bandCheck=(page,file,imageHeight)=>page.evaluate(async({data,imageHeight})
   await bar.locator('.pr-album-go').click();
   const confirm=page.locator('dialog.pr-confirm[open]');await confirm.waitFor();
   const text=await confirm.textContent();
-  for(const words of ['التكلفة التقريبية: نحو ٠٫٤٨ دولار (٦ × ٠٫٠٨ دولار).','متبقٍّ لك اليوم: ٢ من ٢ ألبوم.','الإضاءة: غروب',
+  for(const words of ['التكلفة التقريبية: نحو 0.48 دولار (6 × 0.08 دولار).','متبقٍّ لك اليوم: 2 من 2 ألبوم.','الإضاءة: غروب',
     'الواجهة الأمامية','الجهة الخلفية والحديقة','الفناء الجانبي','منظر جوي','الصالة والمجلس','المدخل من الشارع','يعيد الكاميرا إلى حيث تركتها'])
     assert.ok(text.includes(words),words+' in: '+text);
   await shoot(page,'album-cost');
@@ -190,7 +190,7 @@ const bandCheck=(page,file,imageHeight)=>page.evaluate(async({data,imageHeight})
   }
   const order=await page.evaluate(()=>window.fake.calls.filter(c=>c.action==='album').map(c=>c.body.index));
   assert.deepEqual(order,[0,1,2,3,4,5]);
-  console.log('PASS: the album\'s cost before it starts (٠٫٤٨ دولار); six different 1536 px views sent as one album; the camera put back');
+  console.log('PASS: the album\'s cost before it starts (0.48 دولار); six different 1536 px views sent as one album; the camera put back');
 
   // ── the gallery: swipe, captions, a failed view, downloads ──────────────
   await page.waitForSelector('dialog.pr-album[open]',{timeout:60000});
@@ -199,9 +199,9 @@ const bandCheck=(page,file,imageHeight)=>page.evaluate(async({data,imageHeight})
   assert.equal(await album.locator('.pr-slide').count(),6);
   assert.deepEqual(await album.locator('.pr-slide figcaption').allTextContents(),Array(6).fill(CAPTION),'the caption on every image');
   assert.ok((await album.locator('.pr-slide[data-view=aerial]').textContent()).includes('رفضت خدمة الصور هذه اللقطة'),'the failed view says so in Arabic');
-  assert.equal(await album.locator('.pr-count').textContent(),'١ / ٦');
+  assert.equal(await album.locator('.pr-count').textContent(),'1 / 6');
   // Live 2026-11-30: a villa without a pool showed «المسبح والفناء»; this approved model has none.
-  assert.equal(await album.locator('.pr-slide[data-view=pool] .pr-slide-name').textContent(),'الفناء الجانبي · ٣ من ٦');
+  assert.equal(await album.locator('.pr-slide[data-view=pool] .pr-slide-name').textContent(),'الفناء الجانبي · 3 من 6');
   assert.equal(await album.locator('.pr-slide[data-view=pool] img').getAttribute('alt'),'صورة تخيلية واقعية للمبنى: الفناء الجانبي، غروب');
   assert.ok(!(await album.textContent()).includes('المسبح'),'no pool words for a model without a pool');
   const geometry=await album.evaluate(d=>{const strip=d.querySelector('.pr-strip'),r=d.getBoundingClientRect(),s=strip.getBoundingClientRect(),slide=d.querySelector('.pr-slide').getBoundingClientRect();
@@ -218,13 +218,13 @@ const bandCheck=(page,file,imageHeight)=>page.evaluate(async({data,imageHeight})
     for(let k=1;k<=12;k++){await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:Math.round(x0+(x1-x0)*k/12),y}]});await new Promise(r=>setTimeout(r,16));}
     await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});};
   await swipe(.18,.9);
-  await page.waitForFunction(()=>document.querySelector('dialog.pr-album .pr-count').textContent==='٢ / ٦',null,{timeout:5000});
+  await page.waitForFunction(()=>document.querySelector('dialog.pr-album .pr-count').textContent==='2 / 6',null,{timeout:5000});
   assert.equal(await album.evaluate(d=>d.acsAlbum.current()),1,'a swipe shows the next view');
   await shoot(page,'album-2-swiped');
   await album.locator('.pr-next').click();
-  await page.waitForFunction(()=>document.querySelector('dialog.pr-album .pr-count').textContent==='٣ / ٦');
+  await page.waitForFunction(()=>document.querySelector('dialog.pr-album .pr-count').textContent==='3 / 6');
   await album.locator('.pr-prev').click();
-  await page.waitForFunction(()=>document.querySelector('dialog.pr-album .pr-count').textContent==='٢ / ٦');
+  await page.waitForFunction(()=>document.querySelector('dialog.pr-album .pr-count').textContent==='2 / 6');
   const [one]=await Promise.all([page.waitForEvent('download'),album.locator('.pr-slide[data-view=rear] .pr-save').click()]);
   // Live 2026-11-30: the Arabic name came out as «download»; ASCII, with AI-render, one per view.
   assert.equal(one.suggestedFilename(),'ACS-11111111-AI-render-album-02-rear-sunset-2026-11-30-1200.png');
@@ -243,10 +243,10 @@ const bandCheck=(page,file,imageHeight)=>page.evaluate(async({data,imageHeight})
   await album.locator('.cw-actions button',{hasText:'إغلاق'}).click();
   await page.waitForFunction(()=>!document.querySelector('dialog.pr-album'));
   const note=await bar.locator('.pr-note').textContent();
-  assert.ok(note.includes('اكتمل الألبوم بـ٥ من ٦ صور'),note);
+  assert.ok(note.includes('اكتمل الألبوم بـ5 من 6 صور'),note);
   await page.waitForFunction(()=>[...document.querySelectorAll('#cwRenders .pr-list button')].some(b=>b.dataset.album));
   const listed=await page.locator('#cwRenders .pr-list button[data-album]').textContent();
-  assert.ok(listed.startsWith('ألبوم صور واقعية · غروب')&&listed.endsWith('(٥ صور)'),listed);
+  assert.ok(listed.startsWith('ألبوم صور واقعية · غروب')&&listed.endsWith('(5 صور)'),listed);
   console.log('PASS: the gallery swipes one image at a time, each with «'+CAPTION+'»; each and «تنزيل الكل» download with the band at the bottom; a failed view is said in Arabic');
 
   // ── «صور تخيلية»: a tour stored before is not shown; nothing asks for one ──
@@ -333,7 +333,7 @@ const bandCheck=(page,file,imageHeight)=>page.evaluate(async({data,imageHeight})
   const albumCalls=await page.evaluate(()=>window.fake.calls.filter(c=>c.action==='album').length);
   await bar.locator('.pr-album-go').click();
   const sure=page.locator('dialog.pr-confirm[open]');await sure.waitFor();
-  assert.ok((await sure.textContent()).includes('التكلفة التقريبية: نحو ٠٫٤٨ دولار (٦ × ٠٫٠٨ دولار).'),'the album\'s cost and confirmation as before');
+  assert.ok((await sure.textContent()).includes('التكلفة التقريبية: نحو 0.48 دولار (6 × 0.08 دولار).'),'the album\'s cost and confirmation as before');
   await sure.locator('button',{hasText:'ابدأ الألبوم'}).click();
   await page.waitForFunction(n=>window.fake.calls.filter(c=>c.action==='album').length===n+6,albumCalls,{timeout:60000});
   const moved=await page.evaluate(()=>({opened:window.opened,sources:window.fake.calls.filter(c=>c.action==='album').slice(-6).map(c=>c.body.view_source),

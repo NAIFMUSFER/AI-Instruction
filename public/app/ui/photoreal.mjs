@@ -57,13 +57,12 @@ const FALLBACK='تعذّر إعداد الصورة الواقعية الآن. ح
 const ALBUM_STOP=new Set(['PHOTOREAL_PAUSED','PHOTOREAL_PROVIDER_KEY','PHOTOREAL_PROVIDER_CREDIT','PHOTOREAL_ALBUM_CLOSED','PHOTOREAL_NOT_CONFIGURED','PHOTOREAL_IN_PROGRESS','AUTH_REQUIRED']);
 
 const hasArabic=text=>/[؀-ۿ]/.test(String(text||''));
-const arabicNumber=n=>String(n).replace(/\d/g,d=>'٠١٢٣٤٥٦٧٨٩'[d]);
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 function el(tag,text,parent,cls){const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;if(parent)parent.append(n);return n;}
 const newId=()=>{const id=globalThis.crypto?.randomUUID?.();if(!id)throw new Error('هذا المتصفح لا يدعم الميزة. حدّثه ثم حاول مرة أخرى.');return id;};
 
-// A price in US dollars, in Arabic digits: «٠٫٤٨ دولار».
-export function money(usd){const n=Number(usd);return Number.isFinite(n)?arabicNumber(n.toFixed(2)).replace('.','٫')+' دولار':'';}
+// A price in US dollars, in the page's Western digits (audit AR-07): «0.48 دولار».
+export function money(usd){const n=Number(usd);return Number.isFinite(n)?n.toFixed(2)+' دولار':'';}
 
 // The still's size: the canvas's shape, its long side LONG_SIDE (never larger),
 // and the pixel ratio to draw it at from the canvas's CSS size.
@@ -103,7 +102,7 @@ export async function captureStill(container,longSide=LONG_SIDE,view=null){
     if(!blob)throw new Error('تعذّر التقاط العرض على هذا الجهاز. أعد فتح المجسّم ثم حاول مرة أخرى.');
     if(blob.size<=MAX_BYTES)return {blob,width:size.width,height:size.height};
   }
-  throw new Error('لقطة العرض أكبر من الحد المسموح (٤ ميغابايت). صغّر نافذة العرض ثم حاول مرة أخرى.');
+  throw new Error('لقطة العرض أكبر من الحد المسموح (4 ميغابايت). صغّر نافذة العرض ثم حاول مرة أخرى.');
 }
 
 // /v1/projects/<id>/workspace/photoreal with the signed-in session.
@@ -118,16 +117,16 @@ function client(projectId){
 
 function renderDate(value){
   const at=new Date(value);if(Number.isNaN(at.getTime()))return '';
-  try{return at.toLocaleString('ar',{day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'});}catch(e){return at.toISOString().slice(0,16).replace('T',' ');}
+  try{return at.toLocaleString('ar-u-nu-latn',{day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'});}catch(e){return at.toISOString().slice(0,16).replace('T',' ');}
 }
 const when=render=>render?.created_at?' · '+renderDate(render.created_at):'';
 const renderLabel=render=>'صورة تخيلية · '+(LIGHT_NAMES[render?.lighting]||'')+when(render);
 const albumLabel=album=>'ألبوم صور واقعية · '+(LIGHT_NAMES[album?.lighting]||'')+when(album);
-// How many images, in Arabic: «١ صورة»، «صورتان»، «٣ صور» … «١٠ صور»، «١١ صورة»
+// How many images, in Arabic counting: «1 صورة»، «صورتان»، «3 صور» … «10 صور»، «11 صورة»
 // (live 2026-11-30: «(١ صور)»).
 export function photoCount(n){
   const count=Math.max(0,Math.trunc(Number(n)||0)),tail=count%100;
-  return count===2?'صورتان':arabicNumber(count)+(tail>=3&&tail<=10?' صور':' صورة');
+  return count===2?'صورتان':String(count)+(tail>=3&&tail<=10?' صور':' صورة');
 }
 
 // The saved file's name (live 2026-11-30: every image came out as «download», and
@@ -232,12 +231,12 @@ export async function showAlbum(request,album,{project='',pool=null}={}){
   const slides=items.map((item,index)=>{
     const figure=el('figure',null,strip,'pr-figure pr-slide');figure.dataset.index=String(index);figure.dataset.view=item.view_name||'';
     figure.setAttribute('role','group');figure.setAttribute('aria-roledescription','صورة');
-    figure.setAttribute('aria-label',viewLabel(item.view_name,pool)+'، '+arabicNumber(index+1)+' من '+arabicNumber(total));
+    figure.setAttribute('aria-label',viewLabel(item.view_name,pool)+'، '+String(index+1)+' من '+String(total));
     const frame=el('div',null,figure,'pr-frame');
     const wait=el('p',item.state==='SUCCEEDED'?'جارٍ تحميل الصورة…':item.state==='RUNNING'?'قيد الإعداد…':(hasArabic(item.error_message)?item.error_message:'تعذّرت هذه الزاوية.'),frame,'pr-wait');
     el('figcaption',CAPTION,figure,'pr-caption');
     const foot=el('div',null,figure,'pr-slide-foot');
-    el('span',viewLabel(item.view_name,pool)+' · '+arabicNumber(index+1)+' من '+arabicNumber(total),foot,'pr-slide-name');
+    el('span',viewLabel(item.view_name,pool)+' · '+String(index+1)+' من '+String(total),foot,'pr-slide-name');
     const save=el('button','تنزيل هذه الصورة',foot,'pr-save');save.type='button';save.disabled=true;
     const slide={item,figure,frame,wait,save,blob:null,url:null,name:renderFileName(item,project,pool)};
     save.addEventListener('click',async()=>{if(!slide.blob)return;save.disabled=true;try{const file=await withCaption(slide.blob);notSaved(failure,file?'':CAPTION_FAILED);if(file)saveBlob(file,slide.name,dialog);}finally{save.disabled=false;}});
@@ -253,7 +252,7 @@ export async function showAlbum(request,album,{project='',pool=null}={}){
   const all=el('button','تنزيل الكل',actions,'cw-primary pr-save-all');all.type='button';all.disabled=true;
   const close=el('button','إغلاق',actions);close.type='button';
   let current=0;
-  const sync=()=>{count.textContent=arabicNumber(current+1)+' / '+arabicNumber(total);prev.disabled=current<=0;next.disabled=current>=total-1;};
+  const sync=()=>{count.textContent=String(current+1)+' / '+String(total);prev.disabled=current<=0;next.disabled=current>=total-1;};
   // The slide nearest the strip's centre (right to left or not).
   const nearest=()=>{const box=strip.getBoundingClientRect(),middle=(box.left+box.right)/2;let best=0,gap=Infinity;
     slides.forEach((s,i)=>{const r=s.figure.getBoundingClientRect(),d=Math.abs((r.left+r.right)/2-middle);if(d<gap){gap=d;best=i;}});return best;};
@@ -267,7 +266,7 @@ export async function showAlbum(request,album,{project='',pool=null}={}){
     try{for(const slide of slides.filter(s=>s.blob)){const file=await withCaption(slide.blob);if(!file){failed++;continue;}saveBlob(file,slide.name,dialog);await sleep(450);}}
     finally{
       all.disabled=!slides.some(s=>s.blob);
-      notSaved(failure,failed?'لم تُنزَّل '+arabicNumber(failed)+' من الصور: تعذّر وضع عبارة «صورة تخيلية للعرض» عليها. حاول مرة أخرى.':'');
+      notSaved(failure,failed?'لم تُنزَّل '+String(failed)+' من الصور: تعذّر وضع عبارة «صورة تخيلية للعرض» عليها. حاول مرة أخرى.':'');
     }
   });
   close.addEventListener('click',()=>dialog.close());
@@ -541,7 +540,7 @@ export function attachPhotoreal(host,{projectId,revisionId=null,source='approved
       if(elsewhere)el('p','تراه الآن من '+MODEL_NAMES[source]+'، والالتقاط المختار من '+MODEL_NAMES[preferred]+'. ابدأ الصورة مما تراه الآن، أو افتح '+MODEL_NAMES[preferred]+' أولًا لتضع الكاميرا فيه (لا يُرسل شيء).',dialog,'pr-line');
       el('p','الإضاءة: '+(LIGHT_NAMES[lighting]||''),dialog,'pr-line');
       el('p','التكلفة التقريبية: نحو '+money(prices.image)+' للصورة، '+FREE+'.',dialog,'pr-line pr-cost');
-      if(!unlimited&&Number.isInteger(remaining))el('p','متبقٍّ لك اليوم: '+arabicNumber(remaining)+(perDay?' من '+arabicNumber(perDay):'')+' صورة.',dialog,'pr-line');
+      if(!unlimited&&Number.isInteger(remaining))el('p','متبقٍّ لك اليوم: '+String(remaining)+(perDay?' من '+String(perDay):'')+' صورة.',dialog,'pr-line');
       return ()=>'here';
     },'ابدأ الصورة',elsewhere?{label:'افتح '+MODEL_NAMES[preferred]+' أولًا',value:'move'}:null);
     if(!choice||working)return;
@@ -555,7 +554,7 @@ export function attachPhotoreal(host,{projectId,revisionId=null,source='approved
     working=true;sync();say('جارٍ إعداد صور الألبوم… تستغرق عادةً دقيقة إلى دقيقتين، ويمكنك متابعة العمل.');
     const album=await followAlbum(projectId(),request,albumId,current=>{
       const ready=(current.items||[]).filter(i=>i.state==='SUCCEEDED').length;
-      if(bar.isConnected&&current.state==='RUNNING')say('جارٍ إعداد صور الألبوم… جاهزة '+arabicNumber(ready)+' من '+arabicNumber(current.size||6)+'.');
+      if(bar.isConnected&&current.state==='RUNNING')say('جارٍ إعداد صور الألبوم… جاهزة '+String(ready)+' من '+String(current.size||6)+'.');
     });
     working=false;
     // The list re-reads now, before the gallery opens over it (live 2026-11-30: it was
@@ -564,7 +563,7 @@ export function attachPhotoreal(host,{projectId,revisionId=null,source='approved
     const ready=(album.items||[]).filter(i=>i.state==='SUCCEEDED').length,size=album.size||6;
     if(album.state==='SUCCEEDED'||ready>0){
       if(albumsLeft!=null&&!unlimited&&fresh)albumsLeft=Math.max(0,albumsLeft-1);
-      say(ready===size?'اكتمل الألبوم. تجده أيضًا في «صور تخيلية».':'اكتمل الألبوم بـ'+arabicNumber(ready)+' من '+arabicNumber(size)+' صور؛ لم تُحسب الزوايا التي تعذّرت. تجده في «صور تخيلية».',ready!==size);
+      say(ready===size?'اكتمل الألبوم. تجده أيضًا في «صور تخيلية».':'اكتمل الألبوم بـ'+String(ready)+' من '+String(size)+' صور؛ لم تُحسب الزوايا التي تعذّرت. تجده في «صور تخيلية».',ready!==size);
       if(bar.isConnected)try{await showAlbum(request,album,{project:project(),pool:poolOf(album.items?.[0]?.revision_id??revisionId)});}catch(e){say(ownerError(e),true);}
     }else if(album.state==='RUNNING')say('استغرق الألبوم وقتًا أطول من المعتاد. سيظهر في «صور تخيلية» إن اكتمل.',true);
     else{const failed=(album.items||[]).find(i=>hasArabic(i.error_message));say(failed?failed.error_message:'تعذّر إعداد الألبوم. لم يُحسب من ألبوماتك اليوم؛ حاول مرة أخرى.',true);}
@@ -578,7 +577,7 @@ export function attachPhotoreal(host,{projectId,revisionId=null,source='approved
     const shots=[];for(const view of views)shots.push({view:view.name,shot:await captureStill(host,LONG_SIDE,view.name)});
     const albumId=newId();let opened=false,lastError=null;
     for(let index=0;index<shots.length;index++){
-      say('جارٍ إرسال الزاوية '+arabicNumber(index+1)+' من '+arabicNumber(shots.length)+'…');
+      say('جارٍ إرسال الزاوية '+String(index+1)+' من '+String(shots.length)+'…');
       const capture=bytesToBase64(new Uint8Array(await shots[index].shot.blob.arrayBuffer()));
       try{
         await request({action:'album',album_id:albumId,render_id:newId(),index,view:shots[index].view,lighting,view_source:source,revision_id:revisionId||null,capture_base64:capture},START_TIMEOUT_MS);
@@ -599,9 +598,9 @@ export function attachPhotoreal(host,{projectId,revisionId=null,source='approved
     const ok=await confirmDialog(ALBUM_LABEL,dialog=>{
       el('p','يضبط العرض ست زوايا بنفسه ثم يعيد الكاميرا إلى حيث تركتها: '+names+'.',dialog);
       el('p','الإضاءة: '+(LIGHT_NAMES[lighting]||''),dialog,'pr-line');
-      el('p','التكلفة التقريبية: نحو '+money(prices.album)+' (٦ × '+money(prices.image)+').',dialog,'pr-line pr-cost');
+      el('p','التكلفة التقريبية: نحو '+money(prices.album)+' (6 × '+money(prices.image)+').',dialog,'pr-line pr-cost');
       el('p','وهي '+FREE+'؛ لا يُخصم منك شيء.',dialog,'pr-line');
-      if(!unlimited&&albumsLeft!=null)el('p','متبقٍّ لك اليوم: '+arabicNumber(albumsLeft)+(albumsPerDay?' من '+arabicNumber(albumsPerDay):'')+' ألبوم.',dialog,'pr-line');
+      if(!unlimited&&albumsLeft!=null)el('p','متبقٍّ لك اليوم: '+String(albumsLeft)+(albumsPerDay?' من '+String(albumsPerDay):'')+' ألبوم.',dialog,'pr-line');
       el('p','تُرسل اللقطات الست إلى خدمة fal.ai لتصير صورًا واقعية للعرض فقط.',dialog,'cw-muted');
       return ()=>true;
     },'ابدأ الألبوم');
@@ -637,8 +636,8 @@ export function attachPhotoreal(host,{projectId,revisionId=null,source='approved
 export function leftToday(remaining,perDay){
   if(!Number.isInteger(remaining)||remaining<0)return '';
   const of=Number.isInteger(perDay)&&perDay>0?perDay:null;
-  if(remaining>0)return ' متبقٍّ لك اليوم: '+arabicNumber(remaining)+(of?' من '+arabicNumber(of):'')+'.';
-  if(of===1)return ' استخدمت صورتك اليوم؛ تتاح صورة جديدة بعد ٢٤ ساعة منها.';
-  if(of===2)return ' استخدمت صورتيك اليوم؛ تتاح صورة جديدة بعد ٢٤ ساعة من أقدمهما.';
-  return ' استخدمت صور اليوم كلها'+(of?' ('+arabicNumber(of)+')':'')+'؛ تتاح صورة جديدة بعد ٢٤ ساعة من أقدمها.';
+  if(remaining>0)return ' متبقٍّ لك اليوم: '+String(remaining)+(of?' من '+String(of):'')+'.';
+  if(of===1)return ' استخدمت صورتك اليوم؛ تتاح صورة جديدة بعد 24 ساعة منها.';
+  if(of===2)return ' استخدمت صورتيك اليوم؛ تتاح صورة جديدة بعد 24 ساعة من أقدمهما.';
+  return ' استخدمت صور اليوم كلها'+(of?' ('+String(of)+')':'')+'؛ تتاح صورة جديدة بعد 24 ساعة من أقدمها.';
 }

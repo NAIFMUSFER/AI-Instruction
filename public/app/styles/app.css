@@ -177,7 +177,9 @@
   h2{font-size:12px;color:var(--muted);margin:14px 0 6px;border-top:1px solid var(--line);padding-top:10px}
   .lay{display:flex;align-items:center;gap:8px;padding:3px 2px;font-size:12px}
   .lay input[type=checkbox]{width:15px;height:15px;accent-color:var(--acc)}
-  .lay input[type=color]{width:22px;height:22px;border:none;background:none;padding:0;cursor:pointer;border-radius:5px}
+  .lay input[type=color]{width:24px;height:24px;border:none;background:none;padding:0;cursor:pointer;border-radius:5px}
+  /* Audit A11Y-10: a layer's switch keeps its look inside a 24×24 press area, for every pointer. */
+  .lay .lay-hit{display:inline-flex;align-items:center;justify-content:center;min-width:24px;min-height:24px;margin:0 -1px;cursor:pointer}
   .lay .nm{flex:1}.lay .ct{color:var(--muted);font-size:12px}
   .legend{display:grid;grid-template-columns:1fr 1fr;gap:3px 8px;font-size:12px;margin-top:6px}
   .legend span{display:flex;align-items:center;gap:5px}.dot{width:10px;height:10px;border-radius:3px}
@@ -681,7 +683,9 @@ a:focus,button:focus,input:focus,select:focus,textarea:focus{outline-color:var(-
 #camBar .cam-heading{color:var(--ui-text)}
 :is(#measHUD,#info){background:var(--ui-surface);color:var(--ui-text);border-color:var(--ui-border);box-shadow:var(--ui-shadow)}
 #measHUD b{color:var(--ui-primary)}
-:is(#measHUD span,#info .qcl,#tip){color:var(--ui-text-2)}
+:is(#measHUD span,#info .qcl){color:var(--ui-text-2)}
+/* Audit VB-11: the hint over the 3D sits on its own chip, readable over a light or dark scene. */
+#tip{background:color-mix(in srgb,var(--ui-surface) 90%,transparent);color:var(--ui-text);padding:4px 10px;border-radius:999px;font-size:13px}
 /* A calm notice, not a red alarm bar. */
 #engineWarn{background:var(--ui-warn-bg);color:var(--ui-warn-text);border-bottom:1px solid var(--ui-warn-border);font-size:14px}
 #engineWarn .acs-u-01{background:var(--ui-surface);color:var(--ui-text);border:1px solid var(--ui-border-strong)}

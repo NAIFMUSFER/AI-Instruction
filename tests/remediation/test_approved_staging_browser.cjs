@@ -145,9 +145,9 @@ async function main(browser){
       check(!s.staging.on&&!s.staging.shown&&!s.staging.pressed&&s.staging.note===null&&!await page.locator('.av-furniture-note').isVisible(),'pressed, the furniture and its note are gone',{on:s.staging.on,shown:s.staging.shown});
       await furniture();s=await inspect();
       check(s.staging.on&&s.staging.shown&&s.staging.pressed&&s.staging.note===NOTE,'pressed again, they are back');
-      await page.locator('select[aria-label="الدور المعروض في 3D"]').selectOption('0');await settle();s=await inspect();
+      await page.locator('select[aria-label="الدور المعروض في المجسّم"]').selectOption('0');await settle();s=await inspect();
       check(s.staging.storeys.find(r=>r.floor==='F0').shown&&!s.staging.storeys.find(r=>r.floor==='F1').shown,'the ground floor chosen: its pieces, not the upper floor\'s',s.staging.storeys);
-      await page.locator('select[aria-label="الدور المعروض في 3D"]').selectOption('all');await settle();s=await inspect();
+      await page.locator('select[aria-label="الدور المعروض في المجسّم"]').selectOption('all');await settle();s=await inspect();
       check(s.staging.storeys.every(r=>r.shown),'all floors: all their pieces',s.staging.storeys);
     });
     await section('A: a tap chooses the file\'s part behind a piece, never the piece',async()=>{
