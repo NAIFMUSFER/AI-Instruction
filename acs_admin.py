@@ -537,6 +537,39 @@ def _session_stats(sessions):
             "average_cents": round(ended_spent / len(ended), 2) if ended else None}
 
 
+# Audit BR-10: the page showed only totals. Each design of the month with what it
+# cost, and the accounts by what their designs cost (the sessions' own metadata:
+# no database read). Ids are cut to 8 characters; the owner's and QA's accounts
+# are marked, as the cap leaves them out.
+DESIGN_ROWS = 30
+ACCOUNT_ROWS = 20
+
+
+def _short(value):
+    return value[:8] if isinstance(value, str) and _UUID.match(value.lower()) else None
+
+
+def _design_costs(sessions, excluded):
+    rows, accounts = [], {}
+    for s in sessions:
+        meta = s.get("metadata") if isinstance(s.get("metadata"), dict) else {}
+        actor = meta.get("actor") if isinstance(meta.get("actor"), str) else ""
+        cost = D._cents((s.get("usage") or {}).get("list_cost"))
+        state = ("running" if s.get("status") in ("running", "rescheduling")
+                 else "unconfirmed" if W._ended_unconfirmed(s) else "ended")
+        rows.append({"created_at": str(s.get("created_at") or "")[:19], "account": _short(actor),
+                     "project": _short(meta.get("project")), "state": state, "cost_cents": cost,
+                     "excluded": actor in excluded})
+        one = accounts.setdefault(actor, {"account": _short(actor), "designs": 0, "spent_cents": 0,
+                                          "excluded": actor in excluded})
+        one["designs"] += 1
+        one["spent_cents"] += cost
+    rows.sort(key=lambda r: r["created_at"], reverse=True)
+    ranked = sorted(accounts.values(), key=lambda a: (-a["spent_cents"], -a["designs"]))
+    return {"rows": rows[:DESIGN_ROWS], "total": len(rows),
+            "accounts": ranked[:ACCOUNT_ROWS], "accounts_total": len(ranked)}
+
+
 def designer_section(now, *, client=None, fresh=False):
     """Spend of the last 24 hours against the daily cap, as the cap counts it
     (acs_agent_designer.committed_cents, the owner's and QA's designs left out),
@@ -549,14 +582,16 @@ def designer_section(now, *, client=None, fresh=False):
         if hit and hit[0] == key and hit[1] > time.monotonic() and not fresh:
             return hit[2]
         out = {"daily_cap_cents": W.daily_cap_cents(), "session_budget_cents": W.session_budget_cents(),
-               "committed_24h_cents": None, "day": None, "month": None, "error": None}
+               "committed_24h_cents": None, "day": None, "month": None, "designs": None, "error": None}
         try:
             client = client or D.Client()
             listed = W._listed() - {"*"}
             out["committed_24h_cents"] = D.committed_cents(client, D.PRODUCT_TAG, since24, exclude_actors=listed)
             sessions = D.pilot_sessions(client, D.PRODUCT_TAG, min(since24, _naive(month)))
             out["day"] = _session_stats([s for s in sessions if str(s.get("created_at") or "") >= since24])
-            out["month"] = _session_stats([s for s in sessions if str(s.get("created_at") or "") >= _naive(month)])
+            in_month = [s for s in sessions if str(s.get("created_at") or "") >= _naive(month)]
+            out["month"] = _session_stats(in_month)
+            out["designs"] = _design_costs(in_month, listed)
         except D.DesignerError as exc:
             out["error"] = {"code": exc.code, "message": DESIGNER_MESSAGES.get(exc.code, DESIGNER_MESSAGES[""])}
         except Exception:                          # a listing that is not what the API documents

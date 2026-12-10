@@ -284,7 +284,35 @@ function renderDesigner(d) {
       ["لم تكتمل", count(day.failed) + " / " + count(month.failed), "آخر ٢٤ ساعة / هذا الشهر"],
     ]));
   }
+  nodes.push(designCosts(d.designs));
   fill("designer", ...nodes);
+}
+
+/* Audit BR-10: each design of the month with its cost, and the accounts by spend. */
+const DESIGN_STATES = { running: "يعمل الآن", unconfirmed: "لم يكتمل", ended: "انتهى" };
+
+function who(row) {
+  const id = typeof row.account === "string" ? row.account : "—";
+  return row.excluded ? id + " (مستثنى)" : id;
+}
+
+function designCosts(x) {
+  if (!x || !Array.isArray(x.rows)) return null;
+  const box = el("div", "sub");
+  box.append(el("h3", null, "تكلفة كل تصميم هذا الشهر"));
+  if (!x.rows.length) {
+    box.append(el("p", "subtle", "لا تصاميم هذا الشهر."));
+    return box;
+  }
+  box.append(table(["الوقت", "الحساب", "المشروع", "الحالة", "التكلفة"], x.rows.map((r) => [
+    whenUtc(r.created_at + "Z"), who(r), typeof r.project === "string" ? r.project : "—",
+    DESIGN_STATES[r.state] || "—", usd(r.cost_cents)])));
+  if (x.total > x.rows.length) box.append(el("p", "subtle", "يظهر أحدث " + count(x.rows.length) + " من " + count(x.total) + " تصميمًا."));
+  box.append(el("h3", null, "الحسابات حسب تكلفة تصاميمها هذا الشهر"));
+  box.append(table(["الحساب", "التصاميم", "التكلفة"], (x.accounts || []).map((a) => [who(a), count(a.designs), usd(a.spent_cents)])));
+  if (x.accounts_total > (x.accounts || []).length) box.append(el("p", "subtle", "يظهر أعلى " + count(x.accounts.length) + " من " + count(x.accounts_total) + " حسابًا."));
+  box.append(el("p", "subtle", "الحساب والمشروع بأول ٨ أحرف من معرّفهما. «مستثنى»: حساب المالك أو الاختبار، لا يُحسب على السقف اليومي. التكلفة ما سجّلته Anthropic للجلسة حتى الآن."));
+  return box;
 }
 
 function renderPhotoreal(p) {

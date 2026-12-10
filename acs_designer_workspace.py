@@ -1184,6 +1184,9 @@ def advance(store, project_id, actor_id, row, client=None, now=None):
         # What the job record says of the files is what the files route lists.
         listed = _deliverables(session_id, project_id, client)
         extra = dict({} if listed is None else {"files": listed}, **({"provider_failure": provider} if provider else {}))
+        # Audit BR-10: what the run cost (its session's list cost, in cents) stays
+        # with the job, saved or failed; the page's listing never selects it.
+        extra["cost_cents"] = max(0, int(status.get("cost_cents") or 0))
         # The owner paid for the run: whenever it ended, a design the agent wrote is
         # saved for the owner's review, which ACS checks like any other version. Only
         # the grader's confirmation is missing, and the design itself says so.
