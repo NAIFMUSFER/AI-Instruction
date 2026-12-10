@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import ast
 import sys
 import asyncio
 import json
@@ -158,9 +159,36 @@ class AuthGatewayTests(unittest.TestCase):
         self.assertLess(src.index('_origins = [o.strip()'), src.index('AUTH_GATEWAY.set_official_origins(_origins)'))
 
     def test_default_email_callback_is_the_exact_production_root(self):
+        # The owner's domain is the site's primary address.
         with patch.dict(G.os.environ, {'ACS_AUTH_SITE_URL': ''}):
             query = G.urllib.parse.parse_qs(G._email_redirect()[1:])
-        self.assertEqual(query, {'redirect_to': ['https://sprightly-selkie-d906c3.netlify.app/']})
+        self.assertEqual(query, {'redirect_to': ['https://naifmusfer.com/']})
+
+    def test_the_owner_domain_is_primary_and_the_netlify_address_stays_official(self):
+        # The server's default allow-list, evaluated from acs_understand_api's own
+        # assignments (this suite runs without FastAPI): the owner's domain first,
+        # then www and the Netlify address, which keeps serving the same site.
+        src = (Path(__file__).resolve().parents[2] / 'acs_understand_api.py').read_text(encoding='utf-8')
+        wanted = {'_DEFAULT_ORIGIN', '_DEFAULT_ORIGINS'}
+        body = [node for node in ast.parse(src).body if isinstance(node, ast.Assign)
+                and any(isinstance(t, ast.Name) and t.id in wanted for t in node.targets)]
+        defaults = {}
+        exec(compile(ast.Module(body=body, type_ignores=[]), 'acs_understand_api.py', 'exec'), {'__builtins__': {}}, defaults)
+        primary, www, netlify = 'https://naifmusfer.com', 'https://www.naifmusfer.com', 'https://sprightly-selkie-d906c3.netlify.app'
+        self.assertEqual(defaults['_DEFAULT_ORIGIN'], primary)
+        self.assertEqual(defaults['_DEFAULT_ORIGINS'].split(','), [primary, www, netlify])
+        saved = G.OFFICIAL_ORIGINS
+        try:
+            G.set_official_origins(defaults['_DEFAULT_ORIGINS'].split(','))
+            env = {'ACS_AUTH_SUPABASE_URL': 'https://fixture.supabase.co', 'ACS_AUTH_SITE_URL': ''}
+            with patch.dict(G.os.environ, env), patch.object(G, '_request', return_value=(200, {'external': {'google': True}})):
+                for origin, expected in [(None, primary + '/'), (primary, primary + '/'), (www, www + '/'),
+                                         (netlify, netlify + '/'),
+                                         ('https://main--sprightly-selkie-d906c3.netlify.app', primary + '/')]:
+                    status, result = G._google_start({'code_challenge': 'a' * 43}, origin=origin)
+                    self.assertEqual((status, result['redirect_to']), (200, expected), origin)
+        finally:
+            G.OFFICIAL_ORIGINS = saved
 
     def test_recovery_and_confirmation_are_fixed_origin_and_email_only(self):
         for confirmation, path in [(False, '/auth/v1/recover?'), (True, '/auth/v1/resend?')]:

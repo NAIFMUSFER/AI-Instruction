@@ -362,8 +362,9 @@ def _signup(body: dict, *, origin: str | None = None) -> tuple[int, dict]:
 
 
 # The official site's own addresses, as the server allows them (acs_understand_api
-# sets them from ACS_ALLOWED_ORIGINS when it starts): the Netlify address and the
-# owner's domain serve the same site. Empty, every callback is ACS_AUTH_SITE_URL.
+# sets them from ACS_ALLOWED_ORIGINS when it starts): the owner's domain (the
+# primary address) and the Netlify address serve the same site. Empty, every
+# callback is ACS_AUTH_SITE_URL.
 OFFICIAL_ORIGINS: tuple[str, ...] = ()
 
 
@@ -394,10 +395,11 @@ def _request_origin(scope: dict) -> str | None:
 
 def _auth_site_url(origin: str | None = None) -> str:
     # Server configuration only: never accept a browser-selected email redirect.
-    # A sign-in begun on another of the server's own official addresses returns
-    # there (same path), so moving the site to the owner's domain keeps Google
-    # sign-in and email links on the address the person is using.
-    url = _env("ACS_AUTH_SITE_URL") or "https://sprightly-selkie-d906c3.netlify.app/"
+    # The default is the primary address, the owner's domain. A sign-in begun on
+    # another of the server's own official addresses, such as the Netlify address,
+    # returns there (same path), so Google sign-in and email links stay on the
+    # address the person is using.
+    url = _env("ACS_AUTH_SITE_URL") or "https://naifmusfer.com/"
     parsed = urllib.parse.urlsplit(url)
     if parsed.scheme != "https" or not parsed.netloc or parsed.username is not None or parsed.fragment:
         raise ValueError("invalid configured auth callback")
