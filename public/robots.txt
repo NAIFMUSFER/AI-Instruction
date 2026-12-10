@@ -24,4 +24,4 @@ Allow: /sitemap.xml
 Disallow: /vendor/
 Disallow: /assets/
 
-Sitemap: https://sprightly-selkie-d906c3.netlify.app/sitemap.xml
+Sitemap: https://naifmusfer.com/sitemap.xml
