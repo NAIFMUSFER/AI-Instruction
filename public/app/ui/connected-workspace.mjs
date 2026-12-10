@@ -2673,13 +2673,17 @@ async function returnFromStudio(){
   if(state?.revision_id!==held.revision_id||!packet)return false;
   const version=packet.revision.version,carried=typeof notes==='string'?notes.trim().slice(0,4000):'';
   if(carried){
+    // The form is brought to the middle of the screen; the banner speaks only if that moved the
+    // status line out of view (owner 2026-12-10: one message, said once).
     step(3);
     $('cwChat').value=carried;$('cwChatForm').scrollIntoView({block:'center'});$('cwChat').focus({preventScroll:true});
-    status(headRevisionSelected()?'عدت إلى مشروعك، والنسخة '+version+' كما هي. ملاحظاتك من أدوات المجسّم مكتوبة في «تعديل بالكتابة»: راجعها ثم أرسلها إن أردت؛ لم يُرسل شيء بعد.':'عدت إلى مشروعك، والنسخة '+version+' كما هي. ملاحظاتك مكتوبة في «تعديل بالكتابة»، والتعديل يكون على آخر نسخة: اخترها ثم أرسل.',false,{toast:true});
+    status(headRevisionSelected()?'عدت إلى مشروعك، والنسخة '+version+' كما هي. ملاحظاتك من أدوات المجسّم مكتوبة في «تعديل بالكتابة»: راجعها ثم أرسلها إن أردت؛ لم يُرسل شيء بعد.':'عدت إلى مشروعك، والنسخة '+version+' كما هي. ملاحظاتك مكتوبة في «تعديل بالكتابة»، والتعديل يكون على آخر نسخة: اخترها ثم أرسل.');
     return true;
   }
   step(4);
-  status('عدت إلى مشروعك. النسخة '+version+' كما هي: ما غيّرته في أدوات المجسّم كان للعرض هناك فقط.',false,{toast:true});
+  // Said once (owner 2026-12-10, live shots oi4/od4): the status line is in view at step ٤, so
+  // the banner no longer repeats it; it still speaks if the line is scrolled away.
+  status('عدت إلى مشروعك. النسخة '+version+' كما هي: ما غيّرته في أدوات المجسّم كان للعرض هناك فقط.');
   return true;
 }
 function showViewerFallback(host,message){

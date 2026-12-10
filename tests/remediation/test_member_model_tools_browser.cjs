@@ -300,6 +300,13 @@ async function modelTools(page,press,{kind,phone,name,backend,workspaceActions,e
 async function backInTheProject(page,{before,revisionId,version},message){
  await page.waitForURL(url=>url.pathname==='/'&&!url.searchParams.has('studio'),{timeout:60000});
  await statusHas(page,message,60000);
+ // Owner 2026-12-10 (live shots oi4/od4): the return was said twice, in the status line and again
+ // in the banner at the foot of the screen. Once is enough: the banner speaks only when the line
+ // is out of view, and the owner sees it one way or the other.
+ const said=await page.evaluate(()=>{const line=document.getElementById('cwStatus'),box=document.getElementById('cwToast'),r=line.getBoundingClientRect();
+  return {line:r.height>0&&r.bottom>0&&r.top<innerHeight,banner:!!box&&!box.hidden};});
+ assert.ok(!(said.line&&said.banner),'said once: the status line shows the return, so no banner repeats it');
+ assert.ok(said.line||said.banner,'the return is said where the owner is looking');
  assert.equal(await page.locator('#cwRevision').inputValue(),revisionId,'the same version is on screen');
  assert.equal(await page.locator('#cwVersionBadge').textContent(),'النسخة '+version+' · معتمدة تخطيطيًا');   // audit SLC-10: approval is a planning approval
  const after=await workspace(page,{action:'state'});
