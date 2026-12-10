@@ -304,7 +304,7 @@ jobs:
   # ---------------------------------------------------------------------------
   chromium-browser:
     name: 3 · Real Chromium (Playwright — this job MAY use the network)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # Previous PR188 full job took 8m13s; leave ample room for software GPU
     # fixtures while ensuring a hung browser fails instead of running for hours.
     timeout-minutes: 45
@@ -432,7 +432,7 @@ jobs:
   # comes near its limit on a slow runner and every mode still runs on every pull request.
   chromium-page-boot:
     name: 3c · Real Chromium page boot and render modes (Playwright — this job MAY use the network)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -470,7 +470,7 @@ jobs:
   # 27 to over 45 minutes on a software GPU and was cancelled at its limit twice in one day.
   chromium-walks:
     name: 3b · Real Chromium walks (Playwright — this job MAY use the network)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
