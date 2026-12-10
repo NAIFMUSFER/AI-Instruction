@@ -43,6 +43,10 @@ console.log(`PLAN REVIEW SCORECARD DISCLOSURES: ${requiredMetricKeys.length + 3}
 
 const connectedFile = path.resolve(__dirname, '../../public/app/ui/connected-workspace.mjs');
 const connected = fs.readFileSync(connectedFile, 'utf8');
+// The metric names and unavailable reasons live in ui/review-words.mjs, which the workspace imports.
+const wordsFile = path.resolve(__dirname, '../../public/app/ui/review-words.mjs');
+const words = fs.readFileSync(wordsFile, 'utf8');
+assert.match(connected, /import \{metricNames,unavailableReasons\} from '\.\/review-words\.mjs';/, 'the workspace must import its metric words');
 const connectedWarehouseMetricKeys = [
   'zone_area_ratio_by_role','dock_count_by_zone_role','dock_site_x_by_slot_m','dock_site_z_by_slot_m',
   'rack_declared_height_max_m','rack_geometric_bay_count','rack_geometric_bay_level_positions',
@@ -54,11 +58,11 @@ const connectedWarehouseMetricKeys = [
   'storage_capacity_positions','throughput_per_hour','travel_distance_m',
   'pedestrian_vehicle_separation_compliance','fire_life_safety_compliance',
 ];
-for (const key of connectedWarehouseMetricKeys) assert.match(connected, new RegExp(`(?:^|[,\\n])\\s*${key}:`), `connected workspace missing Arabic scorecard label for ${key}`);
+for (const key of connectedWarehouseMetricKeys) assert.match(words, new RegExp(`(?:^|[,\\n])\\s*${key}:`), `connected workspace missing Arabic scorecard label for ${key}`);
 assert.match(connected, /packet\?\.scorecard\?\.unavailable/, 'connected workspace must surface deterministic unavailable reasons');
 assert.match(connected, /metricValue\(k,v\)/, 'connected scorecard rendering must use unavailable-aware values');
-assert.doesNotMatch(connected, /rack_modeled_bay_count:/, 'obsolete rack_modeled_bay_count label must not remain');
-assert.doesNotMatch(connected, /rack_geometric_position_count:/, 'obsolete rack_geometric_position_count label must not remain');
-assert.doesNotMatch(connected, /configured_route_length_m:/, 'obsolete configured_route_length_m label must not remain');
-console.log(`CONNECTED SCORECARD DISCLOSURES: ${connectedWarehouseMetricKeys.length + 5} assertions passed.`);
+assert.doesNotMatch(connected + words, /rack_modeled_bay_count:/, 'obsolete rack_modeled_bay_count label must not remain');
+assert.doesNotMatch(connected + words, /rack_geometric_position_count:/, 'obsolete rack_geometric_position_count label must not remain');
+assert.doesNotMatch(connected + words, /configured_route_length_m:/, 'obsolete configured_route_length_m label must not remain');
+console.log(`CONNECTED SCORECARD DISCLOSURES: ${connectedWarehouseMetricKeys.length + 6} assertions passed.`);
 

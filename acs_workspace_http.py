@@ -646,6 +646,8 @@ def _job_view(row):
         checkpoint = row.get("checkpoint") or {}
         counted = checkpoint.get("files")
         view["job"]["files"] = counted > 0 if type(counted) is int else bool(checkpoint.get("session_id"))
+        # Audit UXD-09: the failure card says whether this run used one of the account's designs.
+        view["job"]["counted"] = DESIGNER.counts_as_design(row)
         if failed:
             # Never null (live 2026-11-29: a hospital failed with INPUT_LIMIT and no reason).
             view["job"]["error_message"] = DESIGNER.failure_message(row.get("error_code"))

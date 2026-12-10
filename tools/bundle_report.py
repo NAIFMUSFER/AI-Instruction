@@ -264,6 +264,8 @@ def build():
     # The standalone packet import re-exports the same shared validator.
     connected_assets = [
         ('public/app/ui/connected-workspace.mjs', 'initial-module'),
+        # Its word tables (metric names, unavailable reasons), split out under the 300 KB cap.
+        ('public/app/ui/review-words.mjs', 'initial-module'),
         ('public/app/core/plan-review-packet.mjs', 'initial-module'),
         ('public/app/ui/approved-viewer.mjs', 'viewer-route'),
         ('public/app/render/realism.mjs', 'viewer-route'),

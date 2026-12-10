@@ -644,7 +644,7 @@ async function creditMidRun(page){
  const reason=await page.locator('#cwLastFailureReason').textContent();
  assert.equal(reason,'التصميم الكامل متوقف مؤقتًا لسبب تشغيلي من جهتنا، وقد أُبلغ فريق ACS. حاول لاحقًا.');
  const next=await page.locator('#cwLastFailureNext').textContent();
- assert.ok(next.includes('لا يلزمك تغيير شيء')&&next.includes('لا تُحسب من تصاميمك اليومية'),next);
+ assert.ok(next.includes('لا يلزمك تغيير شيء')&&next.includes('لا تُحسب من تصاميم الفترة التجريبية'),next);
  assert.ok(!next.includes('راجع وصفك'),'never «راجع وصفك»: '+next);
  assert.equal(await page.locator('#cwLastFailureRetry').textContent(),'العودة إلى الوصف','never «صمّم مرة أخرى» for a stop on our side');
  const line=await page.locator('#cwStatus').textContent();

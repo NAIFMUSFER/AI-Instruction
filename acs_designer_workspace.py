@@ -244,6 +244,13 @@ def _provider_stopped(row):
     return row.get("error_code") in D.PROVIDER_FAILURES or stopped in D.PROVIDER_FAILURES
 
 
+def counts_as_design(row):
+    """Audit UXD-09: whether this design run is one of the account's designs, as
+    designs_counted counts it: a session was opened and the provider did not stop it."""
+    checkpoint = row.get("checkpoint") if isinstance(row, dict) and isinstance(row.get("checkpoint"), dict) else {}
+    return isinstance(checkpoint.get("session_id"), str) and bool(checkpoint["session_id"]) and not _provider_stopped(row)
+
+
 def designs_counted(store, actor_id, now=None):
     """Designs this account opened in its window (limit_window_start: the trial,
     or the last 24 h). A start the provider refused opened no session and is not

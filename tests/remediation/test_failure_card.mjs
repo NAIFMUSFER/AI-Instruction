@@ -15,14 +15,14 @@ const start=source.indexOf('const JOB_KINDS=');
 const cardSource=source.slice(start,source.indexOf('// The report on the page',start));
 assert.ok(start>0&&cardSource.includes('function renderLastFailure('),'failure card source found');
 
-function setup({head='R1',answer=null,agree=true}={}){
+function setup({head='R1',answer=null,agree=true,limit=null,scope}={}){
   const nodes=new Map(),statuses=[],steps=[],requests=[],asked=[],refreshed=[];
   const node=id=>{if(!nodes.has(id)){const classes=new Set();nodes.set(id,{id,hidden:id==='cwLastFailure',dataset:{},children:[],textContent:'',value:'',
     classList:{toggle:(name,on)=>{on?classes.add(name):classes.delete(name);},contains:name=>classes.has(name)},
     replaceChildren(){this.children=[];},append(child){this.children.push(child);},focus(){},scrollIntoView(){},dispatchEvent(){}});}
     return nodes.get(id);};
   const context=vm.createContext({
-    $:node,pendingJob:null,state:{head,revision_id:head},Event:class{constructor(name){this.type=name;}},ownerWords:ownerText,
+    $:node,pendingJob:null,state:{head,revision_id:head,designer_limit_scope:scope},dailyLimit:()=>limit,Event:class{constructor(name){this.type=name;}},ownerWords:ownerText,
     hasArabic:text=>/[؀-ۿ]/.test(text),
     el:(tag,text,parent,className)=>{const n={tag,textContent:text,className,dataset:{},childElementCount:0,children:[],listeners:{},setAttribute(){},
       addEventListener(type,fn){this.listeners[type]=fn;},append(child){this.children.push(child);this.childElementCount++;}};parent?.append?.(n);return n;},
@@ -144,7 +144,7 @@ for(const code of ['DESIGNER_PROVIDER_CREDIT','DESIGNER_PROVIDER_LIMIT','DESIGNE
   t.card.renderLastFailure({id:'J7',kind:'design',error_code:code,files:false,brief:'فيلا',
     error_message:'التصميم الكامل متوقف مؤقتًا لسبب تشغيلي من جهتنا، وقد أُبلغ فريق ACS. حاول لاحقًا.'});
   const next=text(t,'cwLastFailureNext');
-  assert.ok(next.startsWith('الخطوة التالية: حاول مرة أخرى بعد قليل بالوصف نفسه')&&next.includes('لا تُحسب من تصاميمك اليومية'),code+': '+next);
+  assert.ok(next.startsWith('الخطوة التالية: حاول مرة أخرى بعد قليل بالوصف نفسه')&&next.endsWith(' هذه المحاولة لا تُحسب من تصاميم الفترة التجريبية.'),code+': '+next);
   assert.ok(!next.includes('راجع وصفك'),code+': never «راجع وصفك»');
   assert.equal(text(t,'cwLastFailureRetry'),'العودة إلى الوصف',code+': never «صمّم مرة أخرى»');
   t.node('cwBrief').value='فيلا';
@@ -152,6 +152,29 @@ for(const code of ['DESIGNER_PROVIDER_CREDIT','DESIGNER_PROVIDER_LIMIT','DESIGNE
   assert.equal(t.statuses.at(-1)[1],'وصفك محفوظ في خانة الوصف. التوقف كان من جهتنا وأُبلغ فريق ACS؛ حاول بعد قليل بالوصف نفسه.',code);
 }
 console.log('PASS: a design the provider stopped mid-run is ours: no «راجع وصفك», no «صمّم مرة أخرى», not the day\'s design');
+
+// Audit UXD-09: the card never said whether a failed design used one of the trial's two
+// designs, and a stop on our side spoke of «تصاميمك اليومية» although the limit is the whole
+// trial's. The server says counted (a session opened, the provider did not stop it).
+{
+  const fail={id:'J10',kind:'design',error_code:'DESIGNER_FAILED',files:true,brief:'فيلا',error_message:'لم يكتمل التصميم.'};
+  let t=setup({head:null,limit:2});
+  t.card.renderLastFailure({...fail,counted:true});
+  assert.ok(text(t,'cwLastFailureNext').endsWith(' حُسبت هذه المحاولة من تصاميم الفترة التجريبية.'),text(t,'cwLastFailureNext'));
+  t=setup({head:null,limit:2,scope:'day'});
+  t.card.renderLastFailure({...fail,counted:true});
+  assert.ok(text(t,'cwLastFailureNext').endsWith(' حُسبت هذه المحاولة من تصاميمك اليومية.'),text(t,'cwLastFailureNext'));
+  t=setup({head:null,limit:2});
+  t.card.renderLastFailure({...fail,counted:false,files:false});
+  assert.ok(text(t,'cwLastFailureNext').endsWith(' هذه المحاولة لا تُحسب من تصاميم الفترة التجريبية.'),'a run that never started is not counted');
+  t=setup({head:null,limit:null});
+  t.card.renderLastFailure({...fail,counted:true});
+  assert.ok(!text(t,'cwLastFailureNext').includes('تُحسب'),'an account the limit does not hold is told nothing of it');
+  t=setup({head:null,limit:2});
+  t.card.renderLastFailure({...fail,kind:'chat_edit',counted:true});
+  assert.ok(!text(t,'cwLastFailureNext').includes('تُحسب'),'only a design counts');
+}
+console.log('PASS: a failed design says whether it used one of the trial\'s designs (UXD-09)');
 
 // Live QA 2026-11-30: the owner's plan read failed and the card said «راجع وصفك في
 // خانة الوصف»: the way on of a read is about the drawing, never the brief.
@@ -167,7 +190,7 @@ for(const [code,words] of [['PLAN_SOURCE_GEOMETRY_INCOMPLETE','ارفع صورة
   const t=setup();
   t.card.renderLastFailure({id:'J9',kind:'read_plan',error_code:'ACS_UPSTREAM_BILLING',error_message:'متوقف مؤقتًا.'});
   assert.ok(text(t,'cwLastFailureNext').startsWith('الخطوة التالية: حاول مرة أخرى بعد قليل'),'a stop on our side, whatever was asked');
-  assert.ok(!text(t,'cwLastFailureNext').includes('تصاميمك اليومية'),'only a design is counted in the day\'s designs');
+  assert.ok(!text(t,'cwLastFailureNext').includes('تُحسب'),'only a design is counted in the trial\'s designs');
 }
 console.log('PASS: a plan read that failed gives the drawing\'s way on, never «راجع وصفك»');
 

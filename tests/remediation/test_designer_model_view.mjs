@@ -168,6 +168,34 @@ async function press({error,origin}){
   console.log('PASS: an edited version\'s files card names the designer version the files came from');
 }
 
+// Audit V-02: when the files could not be fetched the card said «حاول لاحقًا» with nothing to
+// press. It offers «إعادة المحاولة», which asks again; the files then show.
+{
+  const fStart=source.indexOf('async function renderDesignFiles('),fEnd=source.indexOf('\n// Owner 2026-12-01',fStart);
+  const node=()=>({hidden:false,dataset:{},textContent:'',kids:[],replaceChildren(){this.kids.length=0;},append(n){this.kids.push(n);},querySelector:()=>null});
+  const nodes={cwDesignFiles:node(),cwDesignFileList:node(),cwDesignFilesTitle:node(),cwDesignFilesWhat:node(),cwDesignReimport:node()};
+  let asks=0;const shown=[];
+  const ctx=vm.createContext({$:id=>nodes[id]||null,designOrigin:()=>({job:'job-1',direct:true,version:1}),closeReport:()=>{},
+    api:async()=>{asks++;if(asks===1)throw new Error('503');return {files:[{filename:'plans.pdf'}]};},designNotices:()=>[],
+    fileButtons:(list,job,files)=>shown.push(...files.map(f=>f.filename)),reimportButton:()=>{},beforeEdits:()=>'',
+    el:(tag,text,parent,cls)=>{const n={tag,textContent:text,className:cls||'',dataset:{}};parent?.append(n);return n;}});
+  const render=vm.runInContext('('+source.slice(fStart,fEnd)+')',ctx);
+  await render({});
+  const list=nodes.cwDesignFileList.kids;
+  const retry=list.find(n=>n.tag==='button');
+  assert.ok(retry,'a retry button is offered: '+JSON.stringify(list.map(n=>n.textContent)));
+  assert.equal(retry.textContent,'إعادة المحاولة');
+  assert.equal(retry.type,'button');
+  assert.ok(list.some(n=>n.tag==='p'&&n.textContent.includes('ملفاتك محفوظة')),'the line says the files are kept');
+  retry.onclick();
+  assert.equal(retry.disabled,true,'one press asks once');
+  await new Promise(r=>setTimeout(r,0));await new Promise(r=>setTimeout(r,0));
+  assert.equal(asks,2,'the press asks again');
+  assert.deepEqual(shown,['plans.pdf'],'the files show after the retry');
+  assert.ok(!nodes.cwDesignFileList.kids.some(n=>n.tag==='button'&&n.textContent==='إعادة المحاولة'),'the retry button goes with the error');
+  console.log('PASS: the designer files card offers a retry when the files could not be fetched (V-02)');
+}
+
 // Audit 2026-11-29 (UXAD-01): any edit or restore of a designer version dropped
 // its paid files and model. The link follows parent_id to the nearest designer version.
 {
