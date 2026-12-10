@@ -42,7 +42,13 @@ CLEAR_HEIGHT_MIN = 6.0      # below it, about three pallet levels at most [heigh
 EGRESS_TRAVEL_M = 76.0      # S-1 sprinklered exit access travel, 250 ft  [egress]
 EGRESS_TRAVEL_ONE_STOREY_M = 122.0  # 400 ft: one storey, >= 7.3 m high, sprinklered
 SPRINKLER_CLEARANCE = 0.46  # 18 in below deflectors; ESFR needs 36 in    [sprinkler]
+ESFR_CLEARANCE = 0.91       # 36 in below ESFR deflectors, when the brief names ESFR [sprinkler]
 PALLET_AISLE_MIN = 2.4      # reach truck lower bound, 96 in              [aisle]
+# Audit ENG-05 (2026-12-10): the rack aisle follows the truck the brief names. These
+# are the lower ends of the usual right-angle stacking aisles; with no truck named
+# the reach truck's bound above stays, the narrowest a free-steering truck works in.
+VNA_AISLE_MIN = 1.6         # turret / VNA truck lower bound, about 5.5 ft [aisle]
+COUNTERBALANCE_AISLE_MIN = 3.4  # counterbalanced forklift lower bound, 11 ft [aisle]
 
 SOURCES = {
     'dock': 'Blue Giant / Rite-Hite dock planning guides: 9-10 ft doors, 12-14 ft centres',
@@ -403,6 +409,42 @@ def trucks(brief):
             'court': round(2 * length + COURT_MARGIN_M, 2),
             'name': 'شاحنة صلبة (لوري) بطول %s م' % _fmt(length) if rigid
             else 'شاحنة مفصلية (تريلا) بطول %s م' % _fmt(length)}
+
+
+# Audit ENG-05: the handling truck and the sprinkler system a brief names (folded text).
+# Arabic words are matched only beside a truck word: «موازنة» alone is also a budget.
+_VNA_WORDS = re.compile(r'\bvna\b|turret|very narrow aisle|رافع(?:ه|ات)? برجي|ممرات? ضيق(?:ه)? جدا')
+_REACH_WORDS = re.compile(r'reach[ -]?(?:truck|forklift)s?|ريتش')
+_COUNTERBALANCE_WORDS = re.compile(r'counter ?balance|كاونتر ?بالانس|رافع(?:ه|ات)?(?: شوكي(?:ه|ات)?)? موازن')
+_FORKLIFT_WORDS = re.compile(r'forklift|فورك ?لفت|رافع(?:ه|ات) شوكي')
+_ESFR_WORDS = re.compile(r'\besfr\b|الاستجابه السريعه المبكره|الاخماد المبكر')
+
+
+def rack_truck(brief):
+    """The truck that works the pallet rack aisles, as the brief names it:
+    {'kind', 'aisle', 'name', 'stated'}. The narrowest truck named serves the rack
+    aisles (a VNA, then a reach truck, then a counterbalanced forklift); a forklift
+    named with no kind is taken as a counterbalanced one and said so; with none
+    named, the reach truck's bound."""
+    text = _folded(brief)[0] if isinstance(brief, str) else ''
+    if _VNA_WORDS.search(text):
+        return {'kind': 'vna', 'aisle': VNA_AISLE_MIN, 'name': 'رافعات الممرات الضيقة جدًا (VNA) المذكورة في الوصف',
+                'stated': True}
+    if _REACH_WORDS.search(text):
+        return {'kind': 'reach', 'aisle': PALLET_AISLE_MIN, 'name': 'رافعات الريتش المذكورة في الوصف', 'stated': True}
+    if _COUNTERBALANCE_WORDS.search(text):
+        return {'kind': 'counterbalance', 'aisle': COUNTERBALANCE_AISLE_MIN,
+                'name': 'الرافعات الشوكية الموازنة المذكورة في الوصف', 'stated': True}
+    if _FORKLIFT_WORDS.search(text):
+        return {'kind': 'forklift', 'aisle': COUNTERBALANCE_AISLE_MIN,
+                'name': 'الرافعة الشوكية المذكورة في الوصف (عددناها موازنة عادية لأن نوعها لم يُذكر)', 'stated': True}
+    return {'kind': 'reach', 'aisle': PALLET_AISLE_MIN, 'name': 'رافعة ريتش', 'stated': False}
+
+
+def esfr(brief):
+    """True when the brief names ESFR sprinklers (they need 0.91 m above storage)."""
+    text = _folded(brief)[0] if isinstance(brief, str) else ''
+    return bool(_ESFR_WORDS.search(text))
 
 
 _STREET_SIDES = (('شمال', 'N'), ('جنوب', 'S'), ('شرق', 'E'), ('غرب', 'W'))
@@ -919,6 +961,130 @@ def farthest_from_exterior(rooms):
     return best
 
 
+# Audit ENG-05 (2026-12-10): exit access travel is measured along the path a person
+# walks (IBC 1017.3), not as a straight line to the nearest outside wall. The ground
+# floor is cut into cells of about a metre; a person moves within a room in any of
+# sixteen directions (a path at most 3 % longer than a straight line), and from one
+# room to the next only where their shared edge is open (no wall on either side) or
+# a door spans it. Racks and stations are not obstacles here, so the travel is still
+# a lower bound of the walk among them.
+_TRAVEL_MAX_CELLS = 16000
+_STEPS = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1),
+          (1, 2), (2, 1), (-1, 2), (-2, 1), (1, -2), (2, -1), (-1, -2), (-2, -1)]
+
+
+def _door_spans(room, side):
+    """Absolute (lo, hi) spans of a room's doors on one edge."""
+    x, z, w, d = _rect(room)
+    base = x if side in ('N', 'S') else z
+    out = []
+    for door in room.get('doors') or []:
+        if isinstance(door, dict) and door.get('edge') == side and _num(door.get('offset')):
+            width = door.get('width', door.get('w'))
+            half = (float(width) if _num(width) and width > 0 else 0.9) / 2
+            out.append((base + door['offset'] - half, base + door['offset'] + half))
+    return out
+
+
+def exit_travel(rooms):
+    """(metres, exits) of the longest walk from a ground-floor point to the nearest
+    personnel exit (personnel_exits_of), or None when the floor has no such exit or
+    is too large or too broken to measure."""
+    rooms = [r for r in rooms if _rect(r) and not _open_air_room(r) and _role(r) not in _NOT_A_ROOM]
+    exits = personnel_exits_of(rooms)
+    if not rooms or not exits or len(rooms) > _EGRESS_MAX_ROOMS:
+        return None
+    x0 = min(_rect(r)[0] for r in rooms)
+    z0 = min(_rect(r)[1] for r in rooms)
+    x1 = max(_rect(r)[0] + _rect(r)[2] for r in rooms)
+    z1 = max(_rect(r)[1] + _rect(r)[3] for r in rooms)
+    area = sum(_rect(r)[2] * _rect(r)[3] for r in rooms)
+    step = max(0.75, math.sqrt(area / _TRAVEL_MAX_CELLS))
+    nx, nz = int(math.ceil((x1 - x0) / step)), int(math.ceil((z1 - z0) / step))
+    if nx * nz > 4 * _TRAVEL_MAX_CELLS:
+        return None
+    owner = {}
+    for k, room in enumerate(rooms):
+        x, z, w, d = _rect(room)
+        for i in range(max(0, int((x - x0) / step)), min(nx, int(math.ceil((x + w - x0) / step)) + 1)):
+            cx = x0 + (i + 0.5) * step
+            if not x < cx < x + w:
+                continue
+            for j in range(max(0, int((z - z0) / step)), min(nz, int(math.ceil((z + d - z0) / step)) + 1)):
+                cz = z0 + (j + 0.5) * step
+                if z < cz < z + d:
+                    owner.setdefault((i, j), k)
+    if not owner:
+        return None
+    walls = [_walls(r) for r in rooms]
+    spans = {}
+
+    def doors(k, side):
+        if (k, side) not in spans:
+            spans[(k, side)] = _door_spans(rooms[k], side)
+        return spans[(k, side)]
+
+    def crossing(a, b, cell, di, dj):
+        """A move from cell (room a) to its neighbour (room b): through an open edge or a door."""
+        side = {(1, 0): 'E', (-1, 0): 'W', (0, 1): 'S', (0, -1): 'N'}[(di, dj)]
+        line, _, _ = _edge_line(_rect(rooms[a]), side)
+        line2, lo2, hi2 = _edge_line(_rect(rooms[b]), _OPPOSITE[side])
+        if abs(line - line2) > 1e-3:
+            return False
+        i, j = cell
+        u = (z0 + (j + 0.5) * step) if side in ('E', 'W') else (x0 + (i + 0.5) * step)
+        lo, hi = u - step / 2, u + step / 2
+        if side not in walls[a] and _OPPOSITE[side] not in walls[b]:
+            return True
+        return any(p < hi and q > lo for p, q in doors(a, side) + doors(b, _OPPOSITE[side]))
+
+    import heapq
+    dist, heap = {}, []
+    for room, door in exits:
+        k = rooms.index(room)
+        x, z, w, d = _rect(room)
+        side = door['edge']
+        width = door.get('width', door.get('w'))
+        half = (float(width) if _num(width) and width > 0 else 0.9) / 2
+        u0 = (x if side in ('N', 'S') else z) + door['offset']
+        px, pz = {'N': (u0, z), 'S': (u0, z + d), 'W': (x, u0), 'E': (x + w, u0)}[side]
+        for (i, j), owner_k in owner.items():
+            if owner_k != k:
+                continue
+            cx, cz = x0 + (i + 0.5) * step, z0 + (j + 0.5) * step
+            near = abs(cz - pz) if side in ('N', 'S') else abs(cx - px)
+            along = cx if side in ('N', 'S') else cz
+            if near <= step and u0 - half - step / 2 < along < u0 + half + step / 2:
+                start = math.hypot(cx - px, cz - pz)
+                if start < dist.get((i, j), float('inf')):
+                    dist[(i, j)] = start
+                    heapq.heappush(heap, (start, i, j))
+    if not heap:
+        return None
+    while heap:
+        here, i, j = heapq.heappop(heap)
+        if here > dist.get((i, j), float('inf')) + 1e-9:
+            continue
+        a = owner[(i, j)]
+        for di, dj in _STEPS:
+            nb = (i + di, j + dj)
+            b = owner.get(nb)
+            if b is None:
+                continue
+            if b != a:
+                if abs(di) + abs(dj) != 1 or not crossing(a, b, (i, j), di, dj):
+                    continue
+            elif abs(di) == 2 or abs(dj) == 2:
+                mid = owner.get((i + (di // 2 if abs(di) == 2 else 0), j + (dj // 2 if abs(dj) == 2 else 0)))
+                if mid != a:
+                    continue
+            cost = here + step * math.hypot(di, dj)
+            if cost < dist.get(nb, float('inf')) - 1e-9:
+                dist[nb] = cost
+                heapq.heappush(heap, (cost, nb[0], nb[1]))
+    return max(dist.values()), exits
+
+
 # ----------------------------------------------- the handling route ----
 # Review 06: the handling zones in order (inbound docks, inspection, storage,
 # picking and dispatch, outbound docks; those the plan has) must be reached by
@@ -1224,8 +1390,10 @@ def check(model, requirements=None, brief=None):
     """Cited, non-blocking warehouse planning notes for one revision.
 
     Measures only canonical geometry: dock frontage and spacing, staging depth,
-    truck court (for the trucks ``brief`` names), clear height, a lower bound of
-    egress travel, rack aisles, sprinkler clearance and, on a local layout, the
+    truck court (for the trucks ``brief`` names), clear height, egress travel
+    (walked to the placed personnel exits where there are any, else a straight-line
+    lower bound), rack aisles (for the truck ``brief`` names), sprinkler clearance
+    (0.91 m when ``brief`` names ESFR) and, on a local layout, the
     handling route; and a building on its plot line where the brief states no
     setback. It never claims compliance and never blocks approval: a court shorter
     than one truck is blocking_findings' (WAREHOUSE_TRUCKS_OUTSIDE_PLOT).
@@ -1300,12 +1468,25 @@ def check(model, requirements=None, brief=None):
         notes.append(_note('WAREHOUSE_CLEAR_HEIGHT_LOW',
                            'ارتفاع الجدار %s م أقل من %s م؛ يتسع لنحو ثلاثة مستويات بالتات على الأكثر. أكّد الارتفاع الصافي المطلوب.'
                            % (_fmt(wall_h), _fmt(CLEAR_HEIGHT_MIN)), 'height'))
-    far = farthest_from_exterior(rooms)
+    travel = exit_travel(rooms)
+    if travel is not None:
+        if travel[0] > EGRESS_TRAVEL_M:
+            notes.append(_note('WAREHOUSE_EGRESS_DISTANCE',
+                               'أبعد نقطة في الدور الأرضي تمشي نحو %s م إلى أقرب مخرج أفراد (%s)، داخل الغرف وعبر أبوابها، '
+                               'وهذا أطول من %s م (حد S-1 المرشوش)؛ وحد %s م مشروط بدور واحد وارتفاع ≥ 7.3 م ورشاشات كاملة. '
+                               'أضف مخرجًا أقرب إلى تلك المنطقة أو قسّم الكتلة.'
+                               % (_fmt(travel[0]), 'مخرج واحد' if len(travel[1]) == 1 else '%d مخارج' % len(travel[1]),
+                                  _fmt(EGRESS_TRAVEL_M), _fmt(EGRESS_TRAVEL_ONE_STOREY_M)), 'egress'))
+        far = None
+    else:
+        far = farthest_from_exterior(rooms)
     if far is not None and far > EGRESS_TRAVEL_M:
         notes.append(_note('WAREHOUSE_EGRESS_DISTANCE',
                            'أبعد نقطة في الدور الأرضي تبعد %s م في خط مستقيم عن أقرب جدار خارجي، فمسار الهروب إلى مخرج على المحيط أطول من %s م '
                            '(حد S-1 المرشوش)؛ وحد %s م مشروط بدور واحد وارتفاع ≥ 7.3 م ورشاشات كاملة. عند تطبيق الحد يلزم مخرج داخلي محمي أو تقسيم الكتلة.'
                            % (_fmt(far), _fmt(EGRESS_TRAVEL_M), _fmt(EGRESS_TRAVEL_ONE_STOREY_M)), 'egress'))
+    truck_in_aisles, sprinklers_esfr = rack_truck(brief), esfr(brief)
+    clearance = ESFR_CLEARANCE if sprinklers_esfr else SPRINKLER_CLEARANCE
     for t in (model.get('floors') or {}):
         for room in _rooms(model, t):
             own_h = room.get('wall_h') if _num(room.get('wall_h')) else wall_h
@@ -1314,14 +1495,23 @@ def check(model, requirements=None, brief=None):
                     continue
                 name = room.get('name') or room.get('id')
                 aisle = rack.get('aisle')
-                if str(rack.get('kind') or 'pallet') == 'pallet' and _num(aisle) and 0 < aisle < PALLET_AISLE_MIN:
-                    notes.append(_note('WAREHOUSE_RACK_AISLE_NARROW',
-                                       'ممر رفوف البالتات في «%s» بعرض %s م، أضيق من أقل ممر لرافعة ريتش (2.4 م)؛ يحتاج رافعات VNA موجّهة.'
-                                       % (name, _fmt(aisle)), 'aisle', [t, room.get('id')]))
-                if _num(rack.get('h')) and _num(own_h) and rack['h'] > own_h - SPRINKLER_CLEARANCE + 1e-6:
-                    notes.append(_note('WAREHOUSE_RACK_SPRINKLER_CLEARANCE',
-                                       'قمة رفوف «%s» (%s م) تترك أقل من 0.46 م تحت سقف ارتفاعه %s م؛ رشاشات ESFR تحتاج 0.91 م.'
-                                       % (name, _fmt(rack['h']), _fmt(own_h)), 'sprinkler', [t, room.get('id')]))
+                least = truck_in_aisles['aisle']
+                if str(rack.get('kind') or 'pallet') == 'pallet' and _num(aisle) and 0 < aisle < least - 1e-6:
+                    if truck_in_aisles['stated']:
+                        text = ('ممر رفوف البالتات في «%s» بعرض %s م، أضيق من أقل ممر تعمل فيه %s (%s م).'
+                                % (name, _fmt(aisle), truck_in_aisles['name'], _fmt(least)))
+                    else:
+                        text = ('ممر رفوف البالتات في «%s» بعرض %s م، أضيق من أقل ممر لرافعة ريتش (2.4 م)؛ يحتاج رافعات VNA '
+                                'موجّهة. اذكر نوع الرافعة في الوصف لتقاس الممرات عليها.' % (name, _fmt(aisle)))
+                    notes.append(_note('WAREHOUSE_RACK_AISLE_NARROW', text, 'aisle', [t, room.get('id')]))
+                if _num(rack.get('h')) and _num(own_h) and rack['h'] > own_h - clearance + 1e-6:
+                    if sprinklers_esfr:
+                        text = ('قمة رفوف «%s» (%s م) تترك أقل من 0.91 م تحت سقف ارتفاعه %s م، وهي المسافة التي تحتاجها '
+                                'رشاشات ESFR المذكورة في الوصف.' % (name, _fmt(rack['h']), _fmt(own_h)))
+                    else:
+                        text = ('قمة رفوف «%s» (%s م) تترك أقل من 0.46 م تحت سقف ارتفاعه %s م؛ رشاشات ESFR تحتاج 0.91 م.'
+                                % (name, _fmt(rack['h']), _fmt(own_h)))
+                    notes.append(_note('WAREHOUSE_RACK_SPRINKLER_CLEARANCE', text, 'sprinkler', [t, room.get('id')]))
     # Review 06: a broken or narrowed handling route is told, never left silent; it keeps
     # its place when the other notes fill the list.
     route = route_notes(model)[:MAX_ADVISORIES]
