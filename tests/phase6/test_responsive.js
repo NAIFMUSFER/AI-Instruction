@@ -6,7 +6,11 @@ const fs=require('fs'), os=require('os'), path=require('path');
 const {execFileSync}=require('child_process');
 const HERE=__dirname, ROOT=path.resolve(HERE,'..','..');
 const BUILD=path.join(ROOT,'tests','phase3','lib','build_browser_page.js');
-const SHOTS=path.join(HERE,'screenshots');
+/* TC-03 (2026-12-10): a run writes its screenshots where it is told
+   (ACS_RESPONSIVE_SHOTS, else a scratch folder), never over the seven committed
+   in tests/phase6/screenshots/, which stay as the recorded evidence. */
+const SHOTS=process.env.ACS_RESPONSIVE_SHOTS?path.resolve(process.env.ACS_RESPONSIVE_SHOTS)
+  :path.join(os.tmpdir(),'acs_phase6_screenshots');
 /* اكتساب المتصفّح يمرّ من مُحدِّد الثنائيّة الواحد (tools/pw_chromium.js):
    النداء المباشر chromium.launch() يطلب البناء الذي تتوقّعه نسخة
    Playwright بالرقم، فينجح حيث جرى `playwright install` ويفشل حيث

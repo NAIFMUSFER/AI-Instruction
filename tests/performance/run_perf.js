@@ -35,8 +35,11 @@ const fs = require('fs'), path = require('path'), http = require('http');
 
 const HERE = __dirname, ROOT = path.resolve(HERE, '..', '..');
 const PUB = path.join(ROOT, 'public');
-const OUTDIR = path.join(HERE, 'outputs');
-const OUTFILE = path.join(OUTDIR, 'perf.json');
+/* TC-03 (2026-12-10): a test run writes where it is told (ACS_PERF_OUT), never
+   over the committed record in outputs/perf.json. */
+const OUTFILE = process.env.ACS_PERF_OUT
+  ? path.resolve(process.env.ACS_PERF_OUT) : path.join(HERE, 'outputs', 'perf.json');
+const OUTDIR = path.dirname(OUTFILE);
 const PW = require(path.join(ROOT, 'tools', 'pw_chromium.js'));
 
 const ARGV = process.argv.slice(2);

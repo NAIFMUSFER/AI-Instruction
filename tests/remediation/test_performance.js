@@ -299,20 +299,53 @@ chk('the real fixtures are read from the repository, not re-typed',
     || SRC.indexOf("'base_fixtures.json'") >= 0);
 
 console.log('  (running the harness for real — this takes ~30 s)');
+/* TC-03 (2026-12-10): the run writes to a scratch file, never over the committed
+   tests/performance/outputs/perf.json; and it has two honest outcomes. Without
+   the vendored runtime or a browser it says NOT VERIFIED (exit 2); with them
+   (CI's Chromium job builds public/vendor) it measures the application (exit 0).
+   This test held only the first, so it failed wherever measuring was possible. */
+const PERFOUT = _np.join(require('os').tmpdir(), 'acs_perf_' + process.pid + '.json');
+try { fs.unlinkSync(PERFOUT); } catch (e) { /* none yet */ }
+const COMMITTED = _np.join(PERFDIR, 'outputs', 'perf.json');
+const committedBefore = fs.existsSync(COMMITTED) ? fs.readFileSync(COMMITTED, 'utf8') : null;
 const run = spawnSync(process.execPath, [RUNPERF], { cwd: ROOT,
-  encoding: 'utf8', timeout: 420000, maxBuffer: 1 << 26 });
+  encoding: 'utf8', timeout: 420000, maxBuffer: 1 << 26,
+  env: Object.assign({}, process.env, { ACS_PERF_OUT: PERFOUT }) });
 const out = String(run.stdout || '') + String(run.stderr || '');
-chk('the harness exits 2 (NOT VERIFIED), not 0 (pass) and not 1 (crash)',
-    run.status === 2, 'exit=' + run.status + ' :: ' + out.slice(-300));
-chk('it prints NOT VERIFIED — EXTERNAL ENVIRONMENT REQUIRED',
-    out.indexOf('NOT VERIFIED — EXTERNAL ENVIRONMENT REQUIRED') >= 0);
-chk('it says in words that exit 2 must not be counted as a pass',
-    /must never be counted as one|not a pass/i.test(out));
-const PERFOUT = _np.join(PERFDIR, 'outputs', 'perf.json');
-chk('it wrote tests/performance/outputs/perf.json', fs.existsSync(PERFOUT));
+const MEASURED = run.status === 0;
+chk('the harness exits 2 (NOT VERIFIED) or 0 (MEASURED), never 1 (crash)',
+    run.status === 2 || run.status === 0, 'exit=' + run.status + ' :: ' + out.slice(-300));
+chk('the committed tests/performance/outputs/perf.json is left as it was',
+    (fs.existsSync(COMMITTED) ? fs.readFileSync(COMMITTED, 'utf8') : null) === committedBefore);
+chk('it wrote its result where it was told', fs.existsSync(PERFOUT));
 let P = null;
-if (fs.existsSync(PERFOUT)) {
-  P = readJSON(PERFOUT);
+if (fs.existsSync(PERFOUT)) P = readJSON(PERFOUT);
+if (MEASURED && P) {
+  console.log('  (the application was measurable here: the MEASURED result is checked)');
+  chk('it prints PERFORMANCE: MEASURED', out.indexOf('PERFORMANCE: MEASURED') >= 0);
+  chk('the output says the application was measured, and where',
+      P.measured === true && P.application_measured === true && P.status === 'MEASURED'
+      && P.exit_code === 0 && typeof P.target === 'string' && /^https?:\/\//.test(P.target),
+      JSON.stringify({ m: P.measured, a: P.application_measured, s: P.status, t: P.target }));
+  const A = P.application || {};
+  chk('the application booted and every fixture has real frame numbers',
+      A.booted === true && Array.isArray(A.fixtures) && A.fixtures.length >= 9
+      && A.fixtures.every(f => f.frames && f.frames.measured === true
+        && typeof f.frames.fps_average === 'number' && f.frames.fps_average > 0
+        && f.gpu && typeof f.gpu.draw_calls === 'number'),
+      JSON.stringify((A.fixtures || []).map(f => [f.fixture, f.frames && f.frames.fps_average])));
+  chk('every fixture keeps its provenance, and the synthetic ones say so',
+      (A.fixtures || []).every(f => !!f.provenance)
+      && (A.fixtures || []).filter(f => /spaces_|apartment/.test(f.fixture))
+        .every(f => /generated|synthetic/i.test(f.provenance)));
+  chk('the leak scenarios ran', Array.isArray(A.leak_scenarios) && A.leak_scenarios.length === 5,
+      String((A.leak_scenarios || []).length));
+  chk('the budgets are referenced by file', P.budgets_source === 'tests/performance/budgets.json');
+} else if (P) {
+  chk('it prints NOT VERIFIED — EXTERNAL ENVIRONMENT REQUIRED',
+      out.indexOf('NOT VERIFIED — EXTERNAL ENVIRONMENT REQUIRED') >= 0);
+  chk('it says in words that exit 2 must not be counted as a pass',
+      /must never be counted as one|not a pass/i.test(out));
   chk('the output records that nothing about the application was measured',
       P.measured === false && P.application_measured === false
       && P.status === 'NOT VERIFIED — EXTERNAL ENVIRONMENT REQUIRED',
@@ -456,7 +489,11 @@ chk('no module is empty — an empty file is a shipped request that buys nothing
     Object.keys(MODS).every(k => MODS[k].length > 0),
     Object.keys(MODS).filter(k => !MODS[k].length).join(', '));
 
-console.log('\n  NOT VERIFIED — EXTERNAL ENVIRONMENT REQUIRED: no ACS frame was '
+try { fs.unlinkSync(PERFOUT); } catch (e) { /* already gone */ }
+if (MEASURED) console.log('\n  MEASURED: the application was rendered in Chromium on this '
+  + 'runner; the numbers are in the harness output above. F-14 budgets are still TARGETS '
+  + '(nothing here compares them).');
+else console.log('\n  NOT VERIFIED — EXTERNAL ENVIRONMENT REQUIRED: no ACS frame was '
   + 'rendered and no application performance number exists. F-14 budgets are '
   + 'TARGETS; the quality governor is a SPECIFICATION and is NOT implemented '
   + 'in the shipped frontend (public/index.html + public/app/). The §5 numbers '

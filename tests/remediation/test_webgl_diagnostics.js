@@ -740,6 +740,12 @@ try {
            القاعدة الخارجية .acs-hidden{display:none!important} تغلب أي
            نمط سطري، والسياسة الصارمة لا تسمح بنمط سطري أصلاً. لو بقيت،
            لقاس هذا الفحص زرّاً لم يُعرَض قطّ وأعلن ذلك فشلاً أبدياً. */
+        /* TC-03 (2026-12-10): since #384 the shell keeps every panel hidden
+           (visibility:hidden, so nothing in it can take focus) until the
+           visitor enters: body:not(.acs-entered) in styles/app.css. The app
+           enters by adding that class (boot/engine-guard.js); do the same,
+           or the focus check below measures a page nobody has entered. */
+        document.body.classList.add('acs-entered');
         let e = btn;
         while (e && e !== document.body) {
           e.classList.remove('acs-hidden');
@@ -842,6 +848,11 @@ if (CHROME && !CHROME.error) {
     + 'empty in this sandbox; Netlify populates it at build time)');
   console.log('  ── real Chromium reports module ready = '
     + CHROME.three_loaded + ' (false is expected without vendored Three.js)');
+} else if (process.env.ACS_REQUIRE_CHROMIUM === '1') {
+  /* TC-03: the job that installs Chromium sets this, so a browser that did
+     not start fails there instead of passing as NOT VERIFIED. */
+  chk('real Chromium: the browser started (ACS_REQUIRE_CHROMIUM=1)', false,
+    (CHROME || {}).error || 'chromium unavailable');
 } else {
   console.log('  REAL CHROMIUM: NOT VERIFIED — EXTERNAL ENVIRONMENT REQUIRED ('
     + ((CHROME || {}).error || 'chromium unavailable') + ')');
