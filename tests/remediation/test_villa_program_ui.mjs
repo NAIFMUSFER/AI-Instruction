@@ -65,9 +65,14 @@ await check('a villa brief is read as the server reads it (_brief_says)', () => 
   const texts = ['أبغى فيلا عائلية في جدة.', 'فيلتي في الرياض', 'بيت دورين', 'منزل العائلة', 'my house', 'Villa',
     'فلل للبيع', 'فيلتين متلاصقتين', 'بيت الدرج على السطح', 'عمارة سكنية', 'فيلا فيها شقة للإيجار', 'شقتين في كل دور',
     'وحدات سكنية', 'مبيت العمال', 'مبنى من دورين', STARTER, 'عمارة\n\nنوع المشروع: سكني / عمارة / فيلا', 'للبيت حديقة',
-    'apartments for rent', 'قصر', 'البيتزا'];
+    'apartments for rent', 'قصر', 'البيتزا',
+    // Study corpus 2026-12-10: a town house is one dwelling, four of them or a duplex of two units several.
+    'تاون هاوس على أرض 200 م²', 'تاونهاوس 3 أدوار', '4 تاون هاوس متلاصقة', 'أربعة تاون هاوس', 'دوبلكس وحدتين متعاكستين',
+    'فيلا من وحدتين'];
   const server = python('from acs_residential_access import _brief_says\nprint(json.dumps([_brief_says(t) for t in json.load(sys.stdin)]))', texts);
   assert.deepEqual(texts.map(briefSays), server);
+  assert.deepEqual(['تاون هاوس على أرض 200 م²', '4 تاون هاوس متلاصقة', 'دوبلكس وحدتين متعاكستين'].map(briefSays),
+    ['single_dwelling', 'apartments', 'apartments']);
   assert.equal(villaBrief(STARTER, null), true);
   assert.equal(villaBrief(STARTER, 2), false);
 });

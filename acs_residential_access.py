@@ -47,11 +47,14 @@ def _words(stems):
 def _feminine(stem, dual=False):
     return stem + '(?:[ةه]|ت' + ('(?:ين|ان)|ت' if dual else '') + _OWNER + ')'
 
-_HOUSE = _words(['فيلا', _feminine('فيل'), _feminine('فل'), 'بيت', 'منزل', 'قصر',
+# Study corpus 2026-12-10: «تاون هاوس» is one dwelling (a row house); «دوبلكس وحدتين» two.
+_HOUSE = _words(['فيلا', _feminine('فيل'), _feminine('فل'), 'بيت', 'منزل', 'قصر', r'تاون\s*هاوس',
                  'villa', 'house', 'townhouse'])
 _APARTMENT = _words([_feminine('شق', True), 'شقق', _feminine('عمار', True), 'عمائر',
                      'apartments?', 'flats?', 'condo(?:minium)?s?'])
-_UNITS = re.compile(r'وحدات\s+سكني[ةه]|residential\s+units', re.I)
+# «4 تاون هاوس متلاصقة» is four dwellings: the word has no plural.
+_UNITS = re.compile(r'وحدات\s+سكني[ةه]|residential\s+units|(?<!\w)[وب]?وحدت(?:ين|ان)(?!\w)'
+                    r'|(?<![\w.])(?:[2-9]|\d{2,}|اثن|ثلاث|اربع|خمس|ست|سبع|ثمان|تسع|عشر)\S*\s+تاون\s*هاوس', re.I)
 # Launch test 2026-12-02: a dental clinic, its rooms one unit, was read as a house
 # and its approval blocked by «المسكن بلا حمام». A building declared (meta.type) or
 # described for another use holds no dwelling. Whole words, as above; a villa's
@@ -61,11 +64,11 @@ _OTHER_USE_TYPES = frozenset({
     'storage', 'logistics', 'industrial', 'factory', 'workshop', 'office', 'offices', 'commercial',
     'retail', 'shop', 'shops', 'showroom', 'mall', 'restaurant', 'cafe', 'hotel', 'school', 'mosque',
     'gym', 'عيادة', 'مستشفى', 'مستودع', 'مخزن', 'مكتب', 'مكاتب', 'تجاري', 'مصنع', 'ورشة', 'فندق',
-    'مدرسة', 'مسجد', 'مطعم', 'معرض'})
+    'مدرسة', 'مسجد', 'مطعم', 'معرض', 'resort', 'resorts', 'منتجع'})
 _OTHER_USE = _words([_feminine('عياد', True), 'عيادات', 'مستوصف', 'مستشفى', 'مستشفيات', r'مجمع\s+طبي',
                      'مستودع', 'مستودعات', 'مخازن', 'مصنع', 'ورش' + '[ةه]', 'مكاتب', r'مبنى\s+إداري',
-                     'فندق', 'مدرس[ةه]', 'مسجد', 'مطعم', 'معرض', 'clinic', 'hospital', 'warehouse',
-                     'factory', r'office\s+building', 'hotel', 'school', 'mosque'])
+                     'فندق', 'منتجع', 'منتجعات', 'مدرس[ةه]', 'مسجد', 'مطعم', 'معرض', 'clinic', 'hospital', 'warehouse',
+                     'factory', r'office\s+building', 'hotel', 'resort', 'school', 'mosque'])
 
 
 def _other_use(building, said, text):

@@ -20,6 +20,9 @@ cases keep the reading in plain view:
   living room's, and «مطبخ وطاولة خدمة وغسيل 2.2 × 1.8 م» the laundry's; who a room seats
   («لـ8 أشخاص») is no size; «مسبح (استراحة صغيرة) مقاسها 10.4 × 8.3 م» is the building's.
   The page reads them alike (test_saudi_words_parity.mjs).
+- a town house («تاون هاوس») is one dwelling, «4 تاون هاوس» and «دوبلكس وحدتين» several,
+  and a resort («منتجع») holds no dwelling, as a hotel does not; plot-rules.mjs (briefSays)
+  reads the house words alike (test_villa_program_ui.mjs).
 """
 from pathlib import Path
 import sys
@@ -31,6 +34,8 @@ sys.path.insert(0, str(HERE))
 
 import acs_brief_check as B  # noqa: E402
 from acs_requirement_metrics import BRIEF_CHECKED, METRICS  # noqa: E402
+import acs_programs  # noqa: E402
+from acs_residential_access import APARTMENTS, NON_DWELLING, SINGLE_DWELLING, dwelling_kind  # noqa: E402
 
 
 def rows(brief, metric):
@@ -166,6 +171,31 @@ class RoomSizes(unittest.TestCase):
         brief = "مجلس بغرفة نوم ومسبح (استراحة صغيرة) مقاسها 10.4 × 8.3 م: ومسبح 5.55 × 2.7 م"
         self.assertEqual([r["sides"] for r in rows(brief, "stated_pool_size_m")], [[5.55, 2.7]])
         self.assertEqual(sizes(brief), [])
+
+
+def dwelling(brief):
+    """The server's reading before any room is drawn (as test_study_corpus.dwelling_of)."""
+    return dwelling_kind({"meta": {"type": acs_programs.detect_type(brief)}, "floors": {}, "levels": []}, brief, [])
+
+
+class Dwellings(unittest.TestCase):
+    def test_a_town_house_is_one_dwelling(self):
+        for brief in ("تاون هاوس على أرض 200 م² بمسطح 249 م²: مطبخ وصالة و3 غرف نوم",
+                      "تاون هاوس 3 أدوار وسطح على أرض 200 م²", "تاونهاوس 250 م² واجهته شمالية"):
+            self.assertEqual(dwelling(brief), SINGLE_DWELLING, brief)
+
+    def test_several_dwellings(self):
+        for brief in ("4 تاون هاوس متلاصقة، كل وحدة 7.6 × 9.4 م من 3 أدوار",
+                      "دوبلكس وحدتين متعاكستين على أرض ضيقة، عرض المبنى 11.6 م وعمقه 15.5 م، دورين: كل وحدة فيها "
+                      "مكتب منزلي قدام جنب المدخل ونص حمام، ومطبخ بجزيرة وصالة مفتوحة، و3 غرف نوم فوق"):
+            self.assertEqual(dwelling(brief), APARTMENTS, brief)
+
+    def test_a_resort_holds_no_dwelling(self):
+        for brief in ("منتجع خيام صحراوي في العلا فيه 47 جناح خيمة", "منتجع صحراوي في العلا فيه 96 جناح على شكل خيمة"):
+            self.assertEqual(dwelling(brief), NON_DWELLING, brief)
+        # A villa or an apartment building stays as it was.
+        self.assertEqual(dwelling("فيلا دورين على أرض 20 × 30 م"), SINGLE_DWELLING)
+        self.assertEqual(dwelling("عمارة سكنية 4 أدوار في كل دور شقتين"), APARTMENTS)
 
 
 if __name__ == "__main__":
