@@ -2516,8 +2516,10 @@ Declined with reasons in the round's report:
   account in 24 hours, audit SEC-02) had not reached the database; they now have. Then
   `20261210150000_acs_db_hardening.sql`: an index on `acs_projects(owner_id)`, no
   member writes to `acs_plan_handoffs` (no code writes it), and schema `public` no
-  longer opens a new table, sequence or function to `anon` or `authenticated` by
-  default (SEC-AUTHZ-09), so a later migration grants what members need by name. A
+  longer opens a new table, sequence or function that a migration creates (role
+  `postgres`) to `anon` or `authenticated` by default (SEC-AUTHZ-09), so a later
+  migration grants what members need by name. Supabase's own role keeps its
+  defaults; ACS creates nothing as that role. A
   new function still gets PostgreSQL's own EXECUTE for PUBLIC, which this does not
   change; every ACS migration revokes it by hand, and a new one must too.
   `test_audit_db_hardening_postgres.py` checks all three on real PostgreSQL with

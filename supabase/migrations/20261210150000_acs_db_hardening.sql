@@ -4,10 +4,12 @@
 --    daily project cap (20261209200000_acs_daily_caps.sql) filter by owner.
 -- 2. A member can no longer write acs_plan_handoffs. No page or server code
 --    writes that table; a member keeps reading it.
--- 3. A table, sequence or function created later in schema public is no
---    longer open to anon or authenticated by default. Every ACS migration
---    already revokes and grants by hand; this stops a future one that forgets
---    from opening a table to every visitor. A function still gets PostgreSQL's
+-- 3. A table, sequence or function that a later migration creates in schema
+--    public (as role postgres) is no longer open to anon or authenticated by
+--    default. Supabase's own role keeps its defaults; ACS creates nothing as
+--    that role. Every ACS migration already revokes and grants by hand; this
+--    stops a future one that forgets from opening a table to every visitor.
+--    A function still gets PostgreSQL's
 --    own EXECUTE for PUBLIC, which is not schema-specific: every ACS migration
 --    revokes it by hand ("revoke all on function ... from public"), and a new
 --    one must too. Changing that global default would also strip it from
