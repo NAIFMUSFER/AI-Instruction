@@ -1816,7 +1816,7 @@ async function showDesignerModel3D(job,origin=null){
   status('جارٍ تحميل مجسّم المصمم'+(glb.size_bytes>1048576?' ('+Math.round(glb.size_bytes/1048576)+' ميغابايت)':'')+'…');
   // Launch round 3 (L3-2, L3-8): the designer's building.json beside its model: the walk
   // starts at its entrance door and «المدخل» stands on its plot. Without it the model shows as before.
-  const [d,building]=await Promise.all([api({action:'designer_file',job_id:job,file_id:glb.file_id}),designerBuilding(job,files)]);
+  const [d,building]=await Promise.all([designerFile(job,glb.file_id),designerBuilding(job,files)]);
   if(!current())return;
   clearViewer();const host=$('cwViewer');host.hidden=false;
   // Round 5: its picture saved as «ACS-<project>-V1-المصمم-لقطة.png» (ui/file-names.mjs), not «acs-لقطة.png».
@@ -1842,7 +1842,7 @@ async function showDesignerModel3D(job,origin=null){
 async function designerBuilding(job,files){
   const file=files.filter(f=>/(?:^|\/)building\.json$/i.test(f.filename||'')).pop();
   if(!file)return null;
-  try{const d=await api({action:'designer_file',job_id:job,file_id:file.file_id});const value=JSON.parse(new TextDecoder('utf-8').decode(bytes64(d.data_base64)));return value&&typeof value==='object'?value:null;}
+  try{const d=await designerFile(job,file.file_id);const value=JSON.parse(new TextDecoder('utf-8').decode(bytes64(d.data_base64)));return value&&typeof value==='object'?value:null;}
   catch(error){return null;}
 }
 // QA 2026-11-29: the list showed «صورة plan_L0», «برنامج المشروع JSON». The renders
@@ -1932,7 +1932,7 @@ function fileButtons(list,job,files,origin=null){
   const named=files.filter(f=>DESIGN_FILES[f.filename]&&(engineer||!isEngineerFile(f.filename))).sort((a,b)=>Object.keys(DESIGN_FILES).indexOf(a.filename)-Object.keys(DESIGN_FILES).indexOf(b.filename));
   const images=files.filter(f=>/\.png$/i.test(f.filename||'')).sort((a,b)=>imageRank(a.filename)-imageRank(b.filename)||String(a.filename).localeCompare(String(b.filename)));
   let other=0;
-  const fetchFile=async f=>api({action:'designer_file',job_id:job,file_id:f.file_id});
+  const fetchFile=f=>designerFile(job,f.file_id);
   // Saved as «ACS-<project>-V1-designer-plans.pdf» (L3-15): the project, the designer's
   // version, and «designer», apart from the approved set of step ٤.
   const save=async f=>{if(!await conceptFiles(job)){status('لم يُنزَّل الملف.');return;}const d=await fetchFile(f);const type=/\.pdf$/i.test(d.name)?'application/pdf':/\.png$/i.test(d.name)?'image/png':/\.json$/i.test(d.name)?'application/json':'application/octet-stream';
@@ -2495,6 +2495,19 @@ function bytes64(str){
   for(let i=0;i<binary.length;i++)out[i]=binary.charCodeAt(i);
   return out;
 }
+// Audit FA-06/PERF-05: a delivered design file never changes, so the page keeps the ones it
+// fetched (by job and file, the same request shared) and the next open or download of the model
+// needs no new transfer. The latest only, up to 64 MB; forgotten on «خروج».
+const designerFiles=new Map(),DESIGNER_KEEP=64*1048576;
+function designerFile(job,fileId){
+  const key=job+'/'+fileId,kept=designerFiles.get(key)||{size:0};
+  designerFiles.delete(key);designerFiles.set(key,kept);
+  kept.p||=api({action:'designer_file',job_id:job,file_id:fileId}).then(d=>{
+    kept.size=String(d?.data_base64||'').length;let total=0;
+    for(const [k,v] of [...designerFiles].reverse())if(v.size&&total+v.size>DESIGNER_KEEP)designerFiles.delete(k);else total+=v.size;
+    return d;},e=>{if(designerFiles.get(key)===kept)designerFiles.delete(key);throw e;});
+  return kept.p;
+}
 // Launch audit (the approved model furnished): the approved version's own model (building JSON,
 // the «model» file: the version's canonical model, checked against its receipt as every file is),
 // which the 3D viewer furnishes its rooms from. Asked for by the viewer only after its first
@@ -2953,7 +2966,7 @@ function mount(){
   $('cwReviewToDesign').addEventListener('click',()=>{step(1,{record:true});$('cwBrief')?.focus?.();});
   $('cwQuickOptions').addEventListener('click',()=>{const b=$('cwQuickOptions');b.setAttribute('aria-expanded',String(b.getAttribute('aria-expanded')!=='true'));syncDesignDone($('cwStartMode').value==='upload');});
   $('cwCompare').addEventListener('click',()=>run(async()=>{const reference=$('cwCompareRevision').value;if(!reference||reference===state.revision_id)throw new Error('اختر نسخة مرجعية مختلفة للمقارنة.');const data=await api({action:'compare',reference_revision_id:reference,target_revision_id:state.revision_id},true);showComparison(data);status('المقارنة من النسختين المحفوظتين.');}));
-  $('cwLogout').addEventListener('click',()=>{forgetStudio();stopProgress();clearTimeout(pollTimer);revisionEpoch++;clearViewer();state=null;packet=null;root.hidden=true;document.body.classList.remove('acs-connected');$('acsLogout')?.click();});
+  $('cwLogout').addEventListener('click',()=>{forgetStudio();designerFiles.clear();stopProgress();clearTimeout(pollTimer);revisionEpoch++;clearViewer();state=null;packet=null;root.hidden=true;document.body.classList.remove('acs-connected');$('acsLogout')?.click();});
   $('cwNewProject').addEventListener('click',()=>{$('cwNewProjectForm').hidden=false;syncNewProjectWhy();$('cwProjectName').focus();});
   $('cwCancelProject').addEventListener('click',()=>{$('cwNewProjectForm').hidden=true;});
   // Audit 2026-11-29 (DB-01): a project, or the whole account, can be deleted.

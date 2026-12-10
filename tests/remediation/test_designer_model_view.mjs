@@ -82,7 +82,7 @@ async function press({error,origin}){
     const ctx=vm.createContext({state:{revision_id:'R5',history:[{revision_id:'R5',state:'APPROVED',version:5}]},revisionEpoch:0,viewerDispose:null,
       viewerRoute:async()=>{},designerBuilding:async()=>null,clearViewer:()=>host.replaceChildren(),$:id=>nodes[id]||null,
       api:async body=>body.action==='designer_files'?{files:[{filename:'model.glb',file_id:'f1',size_bytes:10}]}:{data_base64:''},
-      designerFileName:()=>'still.png',fileWord:()=>'لقطة',fileProject:()=>'p',bytes64:()=>new Uint8Array(0),
+      designerFile:async()=>({data_base64:''}),designerFileName:()=>'still.png',fileWord:()=>'لقطة',fileProject:()=>'p',bytes64:()=>new Uint8Array(0),
       showDesignerModel:async()=>()=>{},photoreal:()=>{},showViewerFallback:()=>{},status:text=>said.push(text),
       syncApproval:()=>synced.push(host.dataset.designerModel),
       el:(tag,text,parent,cls)=>{const n={tag,textContent:text,className:cls||'',dataset:{},attrs:{},setAttribute(k,v){this.attrs[k]=v;}};if(parent)parent.append(n);return n;},

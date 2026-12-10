@@ -82,6 +82,78 @@ class _designer_file_slot:
         return False
 
 
+# Audit BE-05/BE-06: the requests that cost this server memory or a worker but no
+# provider call (a designer file, an export, a plan upload, a direct edit) had no
+# per-account limit, so one account could hold the file slots or the export workers
+# for everyone. Each is counted per account per hour in this process (render.yaml runs
+# one instance); the paid limits stay in acs_rate_limit and its shared counters. The
+# numbers are far above what a member's own use reaches: opening the approved 3D is two
+# exports, a download one.
+ACTOR_HOURLY = {"file": (120, "تنزيل ملفات التصميم"), "export": (150, "تجهيز الملفات والمجسّمات"),
+                "upload": (30, "رفع المخططات"), "edit": (300, "التعديلات المباشرة")}
+_ACTOR_WINDOWS = RL.MemoryBackend(max_keys=20000)
+
+
+def _actor_hour(actor_id, kind, now=None):
+    limit, words = ACTOR_HOURLY[kind]
+    allowed, wait, _ = _ACTOR_WINDOWS.hit(kind + ":" + str(actor_id), limit, 3600,
+                                          time.time() if now is None else now)
+    if not allowed:
+        raise E.AcsApiError(E.ACS_RATE_LIMITED, "بلغت حد %s في هذه الساعة. أعِد المحاولة بعد %d دقيقة."
+                            % (words, max(1, -(-int(wait) // 60))), retryable=True, retry_after=int(wait))
+
+
+# An export runs in one of the generation runner's workers (acs_generation_job,
+# ACS_JOB_CAPACITY, 8 by default): exports may hold at most half of them, so a burst of
+# downloads cannot refuse the quick generations their worker. An export waits up to 30 s
+# for one; an account has at most three exports in preparation at a time.
+EXPORT_SLOTS = 4
+EXPORT_WAIT_S = 30.0
+EXPORT_PER_ACTOR = 3
+EXPORT_BUSY = "تجهيز الملفات مشغول الآن. حاول بعد دقيقة؛ النسخة وملفاتها كما هي."
+EXPORT_ACTOR_BUSY = "لديك ملفات قيد التجهيز الآن. انتظر انتهاءها ثم حاول مجددًا."
+_export_gates = {}
+_export_actors = {}
+
+
+class _export_slot:
+    """One gate per event loop, as _designer_file_slot."""
+
+    def __init__(self, actor_id):
+        self.actor = str(actor_id)
+
+    async def __aenter__(self):
+        if _export_actors.get(self.actor, 0) >= EXPORT_PER_ACTOR:
+            raise PlanError("STORE_UNAVAILABLE", EXPORT_ACTOR_BUSY)
+        loop = asyncio.get_running_loop()
+        self.gate = _export_gates.get(loop)
+        if self.gate is None:
+            _export_gates.clear()
+            self.gate = _export_gates[loop] = asyncio.Semaphore(EXPORT_SLOTS)
+        _export_actors[self.actor] = _export_actors.get(self.actor, 0) + 1
+        try:
+            await asyncio.wait_for(self.gate.acquire(), EXPORT_WAIT_S)
+        except asyncio.TimeoutError:
+            self._leave()
+            raise PlanError("STORE_UNAVAILABLE", EXPORT_BUSY) from None
+        except BaseException:
+            self._leave()
+            raise
+        return self
+
+    def _leave(self):
+        left = _export_actors.get(self.actor, 1) - 1
+        if left > 0:
+            _export_actors[self.actor] = left
+        else:
+            _export_actors.pop(self.actor, None)
+
+    async def __aexit__(self, *exc):
+        self.gate.release()
+        self._leave()
+        return False
+
+
 def _designer_file_base64(project_id, row, file_id, store):
     import base64
     name, data = DESIGNER.file(project_id, row, file_id, None, store)
@@ -1057,11 +1129,13 @@ class WorkspaceMiddleware:
             elif source_route:
                 if action == "upload":
                     import acs_cpu_pool as CPU
+                    _actor_hour(actor_id, "upload")
                     checked = await CPU.run("validate_plan_source", args=(command,))
                     result = {"ok": True, "source": await asyncio.to_thread(SOURCES.save_source, store, project_id, actor_id, checked)}
                 elif action == "inspect":
                     # A DXF's parts and one drawn, before saving: nothing stored, no paid call.
                     import acs_cpu_pool as CPU
+                    _actor_hour(actor_id, "upload")
                     checked = await CPU.run("inspect_plan_source", args=(command,))
                     if "error" in checked:
                         raise PlanError(checked["error"]["code"], checked["error"]["message"])
@@ -1072,6 +1146,7 @@ class WorkspaceMiddleware:
                 elif action == "download":
                     import base64
                     SERVICE.checked_command(command, {"source_id"})
+                    _actor_hour(actor_id, "file")
                     row, raw = await asyncio.to_thread(SOURCES.read_source, store, project_id, command.get("source_id"))
                     result = {"ok": True, "name": row["name"], "media_type": row["media_type"], "data_base64": base64.b64encode(raw).decode("ascii")}
                 elif action == "preview":
@@ -1121,6 +1196,7 @@ class WorkspaceMiddleware:
                               # «أعد استيراد التصميم» is offered for a saved design whose building.json we keep.
                               "reimport": await asyncio.to_thread(DESIGNER.reimport_ready, store, project_id, row)}
                 else:
+                    _actor_hour(actor_id, "file")
                     async with _designer_file_slot():
                         name, encoded = await asyncio.to_thread(_designer_file_base64, project_id, row,
                                                                 command.get("file_id"), store)
@@ -1279,6 +1355,7 @@ class WorkspaceMiddleware:
                                                     "adopted_revision_id": _adoption(ws, r.get("id") or "")}
                                                    for r in rows[:5] if isinstance(r, dict) and isinstance(r.get("id"), str)]}
             elif action == "edit_geometry":
+                _actor_hour(actor_id, "edit")
                 result = await asyncio.to_thread(SERVICE.edit_geometry, store, project_id, actor_id, command)
             elif action == "set_roof":
                 result = await asyncio.to_thread(SERVICE.set_roof, store, project_id, actor_id, command)
@@ -1297,7 +1374,14 @@ class WorkspaceMiddleware:
             elif action == "stair_door_version":
                 result = await asyncio.to_thread(SERVICE.stair_door_version, store, project_id, actor_id, command)
             elif action == "artifact":
-                result = await asyncio.to_thread(SERVICE.isolated_artifact, store, project_id, actor_id, command)
+                _actor_hour(actor_id, "export")
+                from acs_generation_job import JobRejected
+                async with _export_slot(actor_id):
+                    try:
+                        result = await asyncio.to_thread(SERVICE.isolated_artifact, store, project_id, actor_id, command)
+                    except JobRejected:
+                        # Every worker busy: said as such, not «تعذّر فتح مساحة المشروع».
+                        raise PlanError("STORE_UNAVAILABLE", EXPORT_BUSY) from None
                 if command.get("layout") == "legacy":
                     _log_legacy_layout(scope, locals())
             else:
