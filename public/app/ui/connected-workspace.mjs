@@ -25,7 +25,7 @@ import {DESIGN_NOTE,DOWNLOAD_KEEP_MS,WHEN,callTimeout,dayText,designDoneText,des
 export const VIEWER_UNAVAILABLE='تعذّر تحميل المجسّم الآن. تحقق من الاتصال ثم اضغط «عرض المجسّم» مرة أخرى؛ المراجعة ثنائية الأبعاد والاعتماد وتنزيل الملفات تعمل كما هي.';
 let viewerModule=null;
 async function viewerRoute(){
-  viewerModule=viewerModule||(async()=>{await import('../render/frame-bounds.mjs');await import('../render/north-marker.mjs');await import('../render/realism.mjs');await import('../render/staging-plan.mjs');await import('../render/furniture-models.mjs');await import('../render/staging.mjs');await import('../render/street-band.mjs');await import('./tap-gesture.mjs');await import('./walk-rules.mjs');await import('./album-views.mjs');return import('./approved-viewer.mjs');})();
+  viewerModule=viewerModule||(async()=>{await import('../render/frame-bounds.mjs');await import('../render/north-marker.mjs');await import('../render/realism.mjs');await import('../render/staging-plan.mjs');await import('../render/furniture-models.mjs');await import('../render/staging.mjs');await import('../render/street-band.mjs');await import('./tap-gesture.mjs');await import('./walk-rules.mjs');await import('./album-views.mjs');await import('./model-tools.mjs');return import('./approved-viewer.mjs');})();
   try{return await viewerModule;}
   catch(error){
     viewerModule=null;   // a later press tries again
@@ -644,7 +644,6 @@ function clearViewer() {
   const host=$('cwViewer');if(host){host.replaceChildren();host.hidden=true;delete host.dataset.revision;delete host.dataset.designerModel;}
   if($('cwShow3D'))$('cwShow3D').hidden=false;
   if($('cwShowApproved3D'))$('cwShowApproved3D').hidden=true;
-  if($('cwModelTools'))$('cwModelTools').hidden=true;
 }
 // Final UI/UX audit FU-08: a step is ticked when it is done, not because it comes before the
 // one on screen. ١ has a description sent (a design or a running job), ٢ has a design, ٣ the
@@ -845,11 +844,7 @@ function syncApproval() {
   }
   $('cwApprove').disabled=busy||!!pendingJob||!head||!!approvedRow||state?.authority?.can_approve_concept!==true||!$('cwApproveConfirm').checked||(!!grader&&!$('cwGraderAck').checked);
   const approved=!!approvedRow;
-  root.querySelectorAll('[data-format]:not([data-format=review]),#cwShow3D,#cwStudioTools').forEach(b=>{b.disabled=busy||!approved;});
-  // Owner 2026-12-10 (IMG_7900): one way into the 3D. «أدوات المجسّم» no longer stands beside
-  // «عرض المجسّم» as a second choice; it is one of the model's tools, under the model once it shows.
-  const tools=$('cwModelTools'),viewer=$('cwViewer');
-  if(tools)tools.hidden=!approved||!viewer||viewer.hidden||viewer.dataset.revision!==state?.revision_id;
+  root.querySelectorAll('[data-format]:not([data-format=review]),#cwShow3D').forEach(b=>{b.disabled=busy||!approved;});
   root.querySelector('[data-format=review]').disabled=busy||!loaded||!packet;
   $('cwChatSubmit').disabled=busy||!!pendingJob||!head;
   const chatHint=$('cwChatHint');
@@ -1827,7 +1822,10 @@ async function showDesignerModel3D(job,origin=null){
   clearViewer();viewEpoch=viewerEpoch;const host=$('cwViewer');host.hidden=false;
   // Round 5: its picture saved as «ACS-<project>-V1-المصمم-لقطة.png» (ui/file-names.mjs), not «acs-لقطة.png».
   const stillName=designerFileName({name:fileWord('snapshot')+'.png',version:origin?.version??null,project:fileProject()});
+  // The model's tools under it, as on the approved model (exportFile); its file once the version is approved.
+  const sealed=(state?.history||[]).some(r=>r.revision_id===revisionId&&r.state==='APPROVED');
   const dispose=await showDesignerModel(host,bytes64(d.data_base64),{isCurrent:current,building,stillName,
+    tools:{key:revisionId,city:state?.brief_program?.city,notes:text=>carryNotes(text),download:sealed?()=>run(()=>exportFile('model')):null},
     onFailure:message=>{if(current()){status(message,true);showViewerFallback(host,message);}}});
   if(!current()){dispose?.();return;}
   viewerDispose=dispose;host.dataset.revision=revisionId||'';$('cwShow3D').hidden=true;photoreal(host,'designer',revisionId);
@@ -2567,6 +2565,9 @@ async function exportFile(format, display=false, allLevels=false){
     const show=file=>showApprovedGLTF(host,file.bytes,revisionId,{isCurrent:current,projections:packet.projections,planNorthDeg:packet.plan_north_deg,stillName,receipt:file.data.receipt,assumptions:state?.planning_assumptions,streets:state?.plot_rules?.streets,roomSizes:state?.room_sizes?.clear,
       // the plot rules of this revision (current() holds it): the street is drawn only where they state one
       plotRules:state?.plot_rules,
+      // the model's tools under it (ui/model-tools.mjs, owner 2026-12-10), view only: notes go to
+      // «تعديل بالكتابة» unsent (carryNotes), and the version's model file downloads as any file
+      tools:{key:revisionId,city:state?.brief_program?.city,notes:text=>carryNotes(text),download:()=>run(()=>exportFile('model'))},
       // the version's own model, for its rooms' furniture (presentation only), when the viewer asks
       loadBuilding:()=>approvedBuilding(revisionId,revision,current),
       onSelectObject:selection=>{if(current())selectApprovedObject(selection);},
@@ -2628,44 +2629,18 @@ async function verifyArtifactDelivery(data, bytes, format, revision, levelIndex)
   const sha=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
   if(sha!==receipt.artifact_sha256)throw mismatch();
 }
-// Owner 2026-12-02 («وإذا سجل تختفي هذي المميزات»): the visitor's model tools (layers and
-// their counts, section, finishes, engineer notes, sun study, VR, exports, quality, the
-// text alternative) open on the member's own approved version. They live in the visitor's
-// studio page («/?studio=1», boot/engine-guard.js). This hands it the version's exact
-// model, checked against its receipt, in this tab only: the page saves nothing, calls no
-// server and cannot change the version. Leaving it returns here, to this version.
+// Owner 2026-12-02: the visitor's studio page («/?studio=1») once held the member's model tools;
+// since 2026-12-10 they are under the model itself (ui/model-tools.mjs). A tab that left for it
+// earlier still comes back here: what it was handed is forgotten.
 const STUDIO_KEY='acs_member_studio_v1',STUDIO_KEYS=[STUDIO_KEY,STUDIO_KEY+':model',STUDIO_KEY+':notes'];
 function forgetStudio(){for(const key of STUDIO_KEYS)try{sessionStorage.removeItem(key);}catch(e){}}
-async function openStudioTools(){
-  const revisionId=state?.revision_id,epoch=revisionEpoch;
-  if(!revisionId||!packet)return;
-  const current=()=>revisionEpoch===epoch&&state?.revision_id===revisionId;
-  // The tools are another page of this tab: the way back needs the sign-in this device keeps.
-  let kept=false;try{kept=!!localStorage.getItem('acs_supabase_session_v1');}catch(e){}
-  if(!kept)throw new Error('أدوات المجسّم تفتح في صفحة أخرى، وهذا المتصفح لا يحتفظ بتسجيل دخولك بين الصفحات (كما في التصفح الخاص). افتح الموقع في نافذة عادية ثم حاول مجددًا.');
-  status('جارٍ تجهيز مجسّم هذه النسخة لأدوات المجسّم…');
-  let data;
-  try{data=await api({action:'artifact',format:'model',revision_id:revisionId});}
-  catch(error){if(error?.code==='INVALID_FORMAT')throw new Error('أدوات المجسّم غير متاحة في هذه اللحظة. حدّث الصفحة بعد دقيقة ثم حاول مجددًا؛ مجسّم النسخة المعتمدة وملفاتها كما هي.');throw error;}
-  if(!current())return;
-  const bytes=bytes64(data.data_base64);
-  await verifyArtifactDelivery(data,bytes,'model',packet.revision,null);
-  if(!current())return;
-  const text=new TextDecoder().decode(bytes);
-  let building=null;try{building=JSON.parse(text);}catch(e){}
-  if(!building||typeof building!=='object'||!Array.isArray(building.levels)||!building.floors||typeof building.floors!=='object')
-    throw new Error('تعذّرت قراءة مجسّم هذه النسخة. حدّث المشروع ثم حاول مجددًا.');
-  try{
-    sessionStorage.setItem(STUDIO_KEY+':model',text);
-    sessionStorage.removeItem(STUDIO_KEY+':notes');
-    sessionStorage.setItem(STUDIO_KEY,JSON.stringify({v:1,user_id:window.ACS?.authSession?.user?.id||null,project_id:projectId,
-      project_name:$('cwProject').selectedOptions?.[0]?.textContent||'',revision_id:revisionId,version:packet.revision.version,model_hash:packet.revision.model_hash}));
-  }catch(error){
-    forgetStudio();
-    throw new Error('تعذّر فتح أدوات المجسّم: لم يسمح هذا المتصفح بحمل مجسّم هذه النسخة إلى صفحة الأدوات (المجسّم كبير جدًّا، أو التصفح خاص). مجسّم النسخة المعتمدة وملفاتها متاحة هنا كما هي.');
-  }
-  status('جارٍ فتح أدوات المجسّم…');
-  location.assign('/?studio=1');
+// Engineer notes arrive as text in «تعديل بالكتابة» (step ٣): nothing is sent until the owner
+// presses send and confirms its cost, as for any written edit.
+function carryNotes(text,back=''){
+  const version=packet?.revision?.version;
+  step(3);
+  $('cwChat').value=String(text).trim().slice(0,4000);$('cwChatForm').scrollIntoView({block:'center'});$('cwChat').focus({preventScroll:true});
+  status(headRevisionSelected()?back+'النسخة '+version+' كما هي. ملاحظاتك من أدوات المجسّم مكتوبة في «تعديل بالكتابة»: راجعها ثم أرسلها إن أردت؛ لم يُرسل شيء بعد.':back+'النسخة '+version+' كما هي. ملاحظاتك مكتوبة في «تعديل بالكتابة»، والتعديل يكون على آخر نسخة: اخترها ثم أرسل.',false,{toast:true});
 }
 // Back from the tools page: the same version at step ٤, and what was handed over is
 // forgotten. Engineer notes written there arrive as text in «تعديل بالكتابة»: nothing is
@@ -2678,12 +2653,7 @@ async function returnFromStudio(){
   if(state.revision_id!==held.revision_id)await refresh(held.revision_id,true);
   if(state?.revision_id!==held.revision_id||!packet)return false;
   const version=packet.revision.version,carried=typeof notes==='string'?notes.trim().slice(0,4000):'';
-  if(carried){
-    step(3);
-    $('cwChat').value=carried;$('cwChatForm').scrollIntoView({block:'center'});$('cwChat').focus({preventScroll:true});
-    status(headRevisionSelected()?'عدت إلى مشروعك، والنسخة '+version+' كما هي. ملاحظاتك من أدوات المجسّم مكتوبة في «تعديل بالكتابة»: راجعها ثم أرسلها إن أردت؛ لم يُرسل شيء بعد.':'عدت إلى مشروعك، والنسخة '+version+' كما هي. ملاحظاتك مكتوبة في «تعديل بالكتابة»، والتعديل يكون على آخر نسخة: اخترها ثم أرسل.',false,{toast:true});
-    return true;
-  }
+  if(carried){carryNotes(carried,'عدت إلى مشروعك، و');return true;}
   step(4);
   status('عدت إلى مشروعك. النسخة '+version+' كما هي: ما غيّرته في أدوات المجسّم كان للعرض هناك فقط.',false,{toast:true});
   return true;
@@ -2793,14 +2763,8 @@ function mount(){
   $('cwChatForm').closest('section').before(comparison);
   root.querySelectorAll('[data-option]').forEach(b=>b.addEventListener('click',()=>run(()=>generation(b.dataset.option))));
   root.querySelectorAll('[data-format]').forEach(b=>b.addEventListener('click',()=>run(()=>exportFile(b.dataset.format,false,b.dataset.levels==='all'))));
-  // «أدوات المجسّم» (owner 2026-12-02) is reached from the model itself: one button opens the
-  // model with its tools, and the full tools page is the last of them, right under the model
-  // (owner 2026-12-10, IMG_7900: two buttons for one thing were one step too many).
-  const modelTools=el('div',null,null,'cw-model-tools');modelTools.id='cwModelTools';modelTools.hidden=true;
-  const studioTools=el('button','كل أدوات المجسّم',modelTools);studioTools.id='cwStudioTools';studioTools.type='button';studioTools.disabled=true;
-  el('p','الطبقات، مقطع المبنى، الشمس والظل، نظّارة الواقع الافتراضي والتصدير. للعرض فقط: لا تتغيّر نسختك، ولا يُستدعى الذكاء الاصطناعي.',modelTools,'cw-muted');
-  $('cwViewer').after(modelTools);
-  studioTools.addEventListener('click',()=>run(openStudioTools));
+  // «أدوات المجسّم» (owner 2026-12-10, «يفتح دايركت بالأدوات»): one press on «عرض المجسّم» shows
+  // the model with its tools under it (ui/model-tools.mjs); no second page, no second model.
   // Final a11y audit FX-08: the pressed button hides once the model shows, and the focus fell to
   // the page's top; it goes on to the model (its canvas says which keys move it).
   const focusViewer=pressed=>{
