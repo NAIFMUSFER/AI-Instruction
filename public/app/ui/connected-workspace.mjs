@@ -7,7 +7,7 @@ import {createResidentialOptions} from './residential-options.mjs';
 import {createBriefReader} from './brief-reader.mjs';
 import {attachPhotoreal,createRenderGallery} from './photoreal.mjs';
 import {designerFileName,exportFileName,fileWord,projectName,savedFileName} from './file-names.mjs';
-import {EXIT_WORDS,PLAN_MIN_VIEW_M,STAIR_ROW,STAIR_WALK_DRAWN,arabicDigits,clearLabelSpot,exitLabelAt,findingPlace,floorLabel,paintOrder,panView,planFitView,placedTitles,planRoomName,roleName,roofName,roomLabelLayout,stairLinks,stairText,stairWalkReason,stairsDrawn,storeyFacts,wholePlotView,zoomView} from '../core/plan-labels.mjs';
+import {EXIT_WORDS,PLAN_MIN_VIEW_M,STAIR_ROW,STAIR_WALK_DRAWN,arabicDigits,clearLabelSpot,exitLabelAt,findingPlace,floorLabel,paintOrder,panView,planFitView,placedTitles,planRoomName,roleName,roofName,roomLabelLayout,stairLinks,stairText,requirementPlace,stairWalkReason,stairsDrawn,storeyFacts,wholePlotView,zoomView} from '../core/plan-labels.mjs';
 import {requirementLabel,statedText} from '../core/brief-program.mjs';
 import {sizeLabel} from '../core/room-dimensions.mjs';
 import {svgPath} from '../core/room-shape.mjs';
@@ -482,7 +482,7 @@ function progressTick(){
 }
 function progressPhase(phase,confirmed=false){
   if(!progressState)return;
-  const labels={SUBMITTING:'جارٍ إرسال الطلب…',CHECKING:'جارٍ التحقق من حالة المهمة…',QUEUED:'المهمة في قائمة الانتظار',RUNNING:'الخادم يعالج المخطط',UNDERSTANDING:progressState.kind==='chat_edit'?'الذكاء الاصطناعي يطبّق تعديلك على المخطط (عادةً من دقيقتين إلى خمس دقائق)':'فهم برنامج المشروع',LAYOUT:progressState.design?'المصمم يفهم وصفك ويصمم ويرسم ويفحص':progressState.read?'قراءة المخطط':'توزيع الغرف على الأدوار',ROOM_DETAILS:'تفصيل الأبواب والنوافذ',REVIEW:progressState.design?'مقيّم مستقل يراجع التصميم وقد يعيده للتحسين':'مراجعة المخطط',SAVING:'حفظ النسخة',START_UNCONFIRMED:'بدء غير مؤكد: لم يصل رد مزوّد الذكاء الاصطناعي على طلب بدء التصميم. نبحث عن جلسة التصميم لدى المزوّد، ولن يُفتح تصميم ثانٍ لهذه المهمة.',RECONNECTING:'جارٍ إعادة الاتصال بالخادم… مغادرة الصفحة لا توقف المهمة.',OFFLINE:'لا نصل إلى الخادم الآن. نعيد المحاولة تلقائيًا؛ مغادرة الصفحة لا توقف المهمة.',UNKNOWN:'تعذّر التحقق من الحالة. اضغط متابعة المهمة عند عودة الاتصال.'};
+  const labels={SUBMITTING:'جارٍ إرسال الطلب…',CHECKING:'جارٍ التحقق من حالة المهمة…',QUEUED:'المهمة في قائمة الانتظار',RUNNING:'الخادم يعالج المخطط',UNDERSTANDING:progressState.kind==='chat_edit'?'الذكاء الاصطناعي يطبّق تعديلك على المخطط (عادةً من دقيقتين إلى خمس دقائق)':'فهم برنامج المشروع',LAYOUT:progressState.design?'المصمم يفهم طلبك ويصمم ويرسم ويفحص':progressState.read?'قراءة المخطط':'توزيع الغرف على الأدوار',ROOM_DETAILS:'تفصيل الأبواب والنوافذ',REVIEW:progressState.design?'مقيّم مستقل يراجع التصميم وقد يعيده للتحسين':'مراجعة المخطط',SAVING:'حفظ النسخة',START_UNCONFIRMED:'بدء غير مؤكد: لم يصل رد مزوّد الذكاء الاصطناعي على طلب بدء التصميم. نبحث عن جلسة التصميم لدى المزوّد، ولن يُفتح تصميم ثانٍ لهذه المهمة.',RECONNECTING:'جارٍ إعادة الاتصال بالخادم… مغادرة الصفحة لا توقف المهمة.',OFFLINE:'لا نصل إلى الخادم الآن. نعيد المحاولة تلقائيًا؛ مغادرة الصفحة لا توقف المهمة.',UNKNOWN:'تعذّر التحقق من الحالة. اضغط متابعة المهمة عند عودة الاتصال.'};
   const text=labels[phase]||labels.CHECKING;
   if($('cwJobPhase').textContent!==text)$('cwJobPhase').textContent=text;
   $('cwJobProgress').dataset.phase=phase;
@@ -952,9 +952,11 @@ async function renderState(data, {keepStep=false}={}) {
     let fixCount=0,infoCount=0,offered=false,storesOffered=false,ensuiteOffered=false;
     // FM-7: a title several findings share names each one's room or storey (display only).
     const titleOf=issue=>issueNames[issue.code]||(engineerIds()?issue.code:'ملاحظة تحتاج المراجعة');
-    const placed=placedTitles(findings.map(issue=>({title:titleOf(issue),place:findingPlace(issue,roomName)})));
+    // A size written on an uploaded drawing names its room through its requirement (room_id).
+    const requirementOf=issue=>issue.requirement_id?data.requirements?.find(r=>r.id===issue.requirement_id):undefined;
+    const placed=placedTitles(findings.map(issue=>({title:titleOf(issue),place:findingPlace(issue,roomName)||requirementPlace(requirementOf(issue),roomName)})));
     $('cwIssues').replaceChildren();for(const [at,issue] of findings.entries()){
-      const requirement=data.requirements?.find(r=>r.id===issue.requirement_id);
+      const requirement=requirementOf(issue);
       const title=titleOf(issue);
       const evidence=issue.requirement_id?(requirement?.evidence||(engineerIds()?issue.requirement_id:'')):'';
       const detail=[evidence,issue.message?findingMessage(issue.message):''].filter(Boolean).join(' — ');

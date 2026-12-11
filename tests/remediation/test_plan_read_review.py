@@ -93,7 +93,7 @@ class PageWording(unittest.TestCase):
         read, design, described = {'read': True}, {'design': True}, {}
         self.assertEqual(phase_lines([[read, 'LAYOUT'], [design, 'LAYOUT'], [described, 'LAYOUT'],
                                       [read, 'REVIEW'], [design, 'REVIEW']]),
-                         ['قراءة المخطط', 'المصمم يفهم وصفك ويصمم ويرسم ويفحص', 'توزيع الغرف على الأدوار',
+                         ['قراءة المخطط', 'المصمم يفهم طلبك ويصمم ويرسم ويفحص', 'توزيع الغرف على الأدوار',
                           'مراجعة المخطط', 'مقيّم مستقل يراجع التصميم وقد يعيده للتحسين'])
 
     def test_step_two_dialog_progress_and_errors_speak_of_reading(self):
