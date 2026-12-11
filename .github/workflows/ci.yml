@@ -1144,6 +1144,7 @@ jobs:
             tests/remediation/test_geometry_delivery.py \
             tests/remediation/test_gltf_compact_layout.py \
             tests/remediation/test_geometry_independent_readers.py \
+            tests/remediation/test_obj_export.py \
             tests/remediation/test_courtyard_slab_pieces.py \
             tests/remediation/test_plan_rectless_room.py \
             tests/remediation/test_guest_apartment_approval.py \

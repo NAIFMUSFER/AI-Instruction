@@ -19,9 +19,9 @@ import {guestPlanFileName} from '../../public/app/ui/guest-floor-plan.mjs';
 const BAD_MARKS=/[\\/:*?"<>|\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/;
 
 // ── the approved exports: «ACS-V1-plan-all-floors.pdf» and the rest ─────────
-const exported=[['pdf',0,'.pdf'],['svg',0,'.svg'],['svg','all','.svg'],['dxf',0,'.dxf'],['dxf','all','.dxf'],['ifc',0,'.ifc'],['gltf',0,'.gltf'],['review',0,'.json']]
+const exported=[['pdf',0,'.pdf'],['svg',0,'.svg'],['svg','all','.svg'],['dxf',0,'.dxf'],['dxf','all','.dxf'],['ifc',0,'.ifc'],['gltf',0,'.gltf'],['obj',0,'.zip'],['review',0,'.json']]
   .map(([format,level,ext])=>exportFileName({format,version:1,level,ext}));
-assert.deepEqual(exported,['ACS-V1-plan-all-floors.pdf','ACS-V1-L0.svg','ACS-V1-all-floors.svg','ACS-V1-L0.dxf','ACS-V1-all-floors.dxf','ACS-V1.ifc','ACS-V1-model.gltf','ACS-V1-review.json']);
+assert.deepEqual(exported,['ACS-V1-plan-all-floors.pdf','ACS-V1-L0.svg','ACS-V1-all-floors.svg','ACS-V1-L0.dxf','ACS-V1-all-floors.dxf','ACS-V1.ifc','ACS-V1-model.gltf','ACS-V1-model.zip','ACS-V1-review.json']);
 assert.equal(new Set(exported).size,exported.length,'one name per export');
 assert.equal(exportFileName({format:'svg',version:12,level:2,ext:'.svg'}),'ACS-V12-L2.svg','the floor shown');
 assert.equal(exportFileName({format:'dxf',version:3,level:-1,ext:'.dxf'}),'ACS-V3-L-1.dxf','a basement too');

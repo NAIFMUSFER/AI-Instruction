@@ -135,8 +135,8 @@ export function buildingFileName(meta,arabic=keepsArabicNames()){
 }
 
 // «ACS-V7-L0.svg», «ACS-V7-all-floors.dxf», «ACS-V7-plan-all-floors.pdf»,
-// «ACS-V7-model.gltf», «ACS-V7.ifc», «ACS-V7-review.json» for an approved export.
-// format: svg|dxf|pdf|gltf|ifc|review; version: the revision's number; level:
+// «ACS-V7-model.gltf», «ACS-V7-model.zip» (OBJ), «ACS-V7.ifc», «ACS-V7-review.json» for an approved export.
+// format: svg|dxf|pdf|gltf|obj|ifc|review; version: the revision's number; level:
 // the floor's level_index, or 'all'; ext: the server's own (".svg"). project: the
 // project's projectName, after «ACS» («ACS-فيلا-العدة-3-V7-plan-all-floors.pdf», or
 // «ACS-qyas-alada-fila-3-V7-plan-all-floors.pdf» where Arabic may be dropped).
@@ -146,7 +146,7 @@ export function buildingFileName(meta,arabic=keepsArabicNames()){
 // any other file («snapshot», «notes», «project», «model-data»; fileWord).
 export function exportFileName({format,version,level=null,ext,project='',roof=false,what=null,arabic=keepsArabicNames()}){
   const v=Number.isInteger(version)?'V'+version:'';
-  const kind=what??{pdf:'plan-all-floors',gltf:'model',glb:'model',model:'model-data',review:'review',png:'snapshot',ifc:''}[format];
+  const kind=what??{pdf:'plan-all-floors',gltf:'model',glb:'model',obj:'model',model:'model-data',review:'review',png:'snapshot',ifc:''}[format];
   const tail=['svg','dxf'].includes(format)&&!what?floorWords(level,{roof,arabic}):kind?fileWord(kind,arabic):'';
   const parts=['ACS',project,v,tail].filter(Boolean);
   return savedFileName(parts.join('-')+(ext||'.'+format),'ACS',arabic);

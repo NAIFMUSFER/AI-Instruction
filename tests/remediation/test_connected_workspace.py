@@ -592,7 +592,7 @@ class WorkspaceLifecycle(unittest.TestCase):
                     S.edit_geometry(store, PROJECT, ACTOR, {'action':'edit_geometry','expected_head':head,'room_ref':['ground','a'],'rect':[0,0,7,8]})
                 approved = execute_persisted_plan_command(store, PROJECT, {'action':'approve','expected_head':head,'confirmed':True,'acknowledge_concept_only':True}, actor_id=ACTOR, verifier=S.existing_geometry_verifier)
                 self.assertEqual(approved['baseline'], head)
-                for fmt in ['svg', 'dxf', 'pdf', 'ifc', 'gltf']:
+                for fmt in ['svg', 'dxf', 'pdf', 'ifc', 'gltf', 'obj']:
                     result=S.artifact(store, PROJECT, ACTOR, {'action':'artifact','revision_id':head,'format':fmt,'level_index':0})
                     self.assertTrue(base64.b64decode(result['data_base64']))
                     self.assertEqual(result['receipt']['revision_id'],head)
