@@ -14,7 +14,8 @@ const MARKS = /[ً-ٰٟـ]/g;
 const CENTRE = new RegExp('محوري|محوريه|محوريا|محاور\\s+(?:ال)?جدر|محور\\s+(?:ال)?جدا?ر|من\\s+(?:ال)?محور|علي\\s+(?:ال)?محاور|'
   + 'منتصف\\s+(?:ال)?جدا?ر|من\\s+(?:ال)?منتصف|وسط\\s+(?:ال)?جدا?ر|'
   + 'cent(?:re|er)[\\s-]?lines?|\\baxis\\b|\\baxes\\b|\\baxial\\b|\\bc/c\\b|cent(?:re|er)\\s+to\\s+cent(?:re|er)', 'g');
-const NEGATION = /(?:ليس|ليست|غير|لا|بدل|بدلا\s+من|not|non|instead\s+of)\s*(?:\S+\s+)?$/;
+// The word between stays in the clause: «غير صافية. من محور الجدار» says centrelines (acs_room_dimensions).
+const NEGATION = /(?:ليس|ليست|غير|لا|بدل|بدلا\s+من|not|non|instead\s+of)[^\S\n]*(?:[^\s.،,؛;:!؟?]+[^\S\n]+)?$/;
 const SIZES_WORD = /مقاس|ابعاد|مساح|sizes?|dimensions?|measurements?/;
 
 /** Text compared as written: no marks or tatweel, Western digits, one alef, ي/ى and ه/ة alike. */

@@ -137,6 +137,7 @@ jobs:
                    tests/remediation/test_entrance_side.py \
                    tests/remediation/test_brief_shape_words.py \
                    tests/remediation/test_brief_not_done.py \
+                   tests/remediation/test_negation_clause.py \
                    tests/remediation/test_landing_off_core.py \
                    tests/remediation/test_openings_half_on_cap.py \
                    tests/remediation/test_openings_free_repairs.py \
@@ -1242,6 +1243,7 @@ jobs:
             tests/remediation/test_free_draft_honesty.mjs \
             tests/remediation/test_brief_shape_words.mjs \
             tests/remediation/test_brief_not_done.mjs \
+            tests/remediation/test_negation_clause.mjs \
             tests/remediation/test_journey_client.mjs \
             tests/remediation/test_review_only_build.cjs \
             tests/remediation/test_auth_fixture_waits.cjs \

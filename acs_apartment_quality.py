@@ -41,7 +41,7 @@ from collections import Counter
 import math
 import re
 
-from acs_brief_check import NEGATION, NOT_NEEDED
+from acs_brief_check import IN_CLAUSE, NEGATION, NOT_NEEDED
 
 EPS = 1e-6
 MAX_RATIO = 2.0
@@ -70,9 +70,11 @@ def _norm(text):
 _CHOSEN = re.compile(r'الخيار المختار:\s*(' + '|'.join(map(re.escape, OPTION_TITLES.values())) + ')')
 # The negation words are acs_brief_check's (review 51: «ما أبي مصعد», «مو لازم مصعد» read as
 # a lift asked for); a word that ends in «لا» («فيلا مع مصعد») is not «لا».
-_NO_LIFT = re.compile(r'(?<!\w)(?:' + NEGATION + r'|دون|غير)\s+(?:\S+\s+){0,2}(?:ال)?مصعد'
-                      r'|(?:ال)?مصعد\s+(?:\S+\s+)?(?:' + NOT_NEEDED
-                      + r'|(?:غير|مو|ما|ليس)\s+(?:\S+\s+)?(?:مطلوب|ضروري|لازم|يلزم|نحتاج|احتاج|نبي|ابي))'
+# Each word between stays in the clause: «بدون قبو. مصعد للدورين» and «مصعد للدورين. ما أبي
+# مسبح» ask for a lift (acs_brief_check.IN_CLAUSE).
+_NO_LIFT = re.compile(r'(?<!\w)(?:' + NEGATION + r'|دون|غير)[^\S\n]+(?:' + IN_CLAUSE + r'){0,2}(?:ال)?مصعد'
+                      r'|(?:ال)?مصعد[^\S\n]+(?:' + IN_CLAUSE + r')?(?:' + NOT_NEEDED
+                      + r'|(?:غير|مو|ما|ليس)[^\S\n]+(?:' + IN_CLAUSE + r')?(?:مطلوب|ضروري|لازم|يلزم|نحتاج|احتاج|نبي|ابي))'
                       r'|without\s+(?:an?\s+)?(?:elevator|lift)|no\s+(?:elevator|lift)'
                       r'|(?:elevator|lift)\s+(?:is\s+)?not\s+(?:needed|required)', re.I)
 _UNEQUAL = re.compile(r'(?:مختلف|متفاوت|غير\s+متساوي|غير\s+متماثل)\S*\s+(?:\S+\s+){0,2}(?:ال)?(?:مساح|حجم|احجام)'

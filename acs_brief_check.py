@@ -98,7 +98,14 @@ NEGATION = (r"[وف]?(?:بدون|بلا|من\s+غير|من\s+دون|ما\s*(?:ف
             r"|(?:مو|مب)\s+(?:لازم|ضروري|مطلوب)|لا|ليس|ليست|without|no)")
 # «المصعد مو لازم», «غرفة الخادمة غير مطلوبة»: the item, then the words that rule it out.
 NOT_NEEDED = r"(?:غير|مو|مب|ليس|ليست)\s+(?:مطلوب|ضروري|لازم)(?:ه|ين)?"
-_NEGATED = re.compile(r"(?:^|\s)(?:" + NEGATION + r"|دون|غير)\s+(?:\S+\s+){0,1}$")
+# The one word a negation reaches past stays in its clause and on its line: «بدون قبو.
+# مجلس رجال 5.75 × 5.50 م» and «بدون قبو، صالة 6 × 5» ask for the majlis and the living
+# room. Before, «قبو.» and «قبو،» were read as that word, the size after them as ruled out,
+# and the row was dropped without a word (final live check 2026-12-11). Every reader of a
+# ruled-out item uses it (acs_residential_access, acs_apartment_quality, acs_room_dimensions);
+# public/app/core/brief-program.mjs IN_CLAUSE mirrors it.
+IN_CLAUSE = r"[^\s.،,؛;:!؟?]+[^\S\n]+"
+_NEGATED = re.compile(r"(?:^|\s)(?:" + NEGATION + r"|دون|غير)[^\S\n]+(?:" + IN_CLAUSE + r"){0,1}$")
 # «غيّر مقاس المطبخ إلى 4 × 3.5» (phone QA FA-2): the verb «غيّر» (change) is written
 # «غير» once its shadda is dropped. It is that verb, not «other than», when the shadda is
 # there, when a measure word follows it («غير مقاس/أبعاد المطبخ»), or when the size is
@@ -1573,7 +1580,7 @@ def assumed_shown(sides):
 # before them is read («بدون المصعد» is no lift), and «بدل الدرج والمصاعد» (instead of
 # them) asks for none (study corpus, 2026-12-10).
 _WORD_PREFIX = re.compile(r"(?<![\w])(?:[وبف]?لل|[وبلف]?(?:ال)?)\Z")
-_INSTEAD = re.compile(r"(?:^|\s)(?:بدل|بدلا\s+(?:من|عن)|عوضا\s+عن|عوض\s+عن)\s+(?:\S+\s+){0,1}\Z")
+_INSTEAD = re.compile(r"(?:^|\s)(?:بدل|بدلا\s+(?:من|عن)|عوضا\s+عن|عوض\s+عن)[^\S\n]+(?:" + IN_CLAUSE + r"){0,1}\Z")
 
 
 def _presence(reader):
