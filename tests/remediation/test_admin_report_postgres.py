@@ -119,7 +119,8 @@ def main():
         fixtures += job(JOBS[5], PROJECT, MEMBER, "SUCCEEDED", command=g)
         fixtures += job(JOBS[6], PROJECT, MEMBER, "FAILED", command=g, error="ACS_UPSTREAM_BILLING")
         fixtures += job(JOBS[7], PROJECT, MEMBER, "FAILED", command=g, error="ACS_UPSTREAM_BILLING")
-        fixtures += job(JOBS[8], PROJECT, MEMBER, "FAILED", command=g, error="OLD_FAILURE", age="10 days")
+        # 40 days: outside this month whatever today's date is (10 days fell inside it from the 11th on).
+        fixtures += job(JOBS[8], PROJECT, MEMBER, "FAILED", command=g, error="OLD_FAILURE", age="40 days")
         fixtures += job(JOBS[9], PROJECT, MEMBER, "SUCCEEDED",
                         command='{"action":"generate","source_id":"src-1"}')
         fixtures += job(JOBS[10], PROJECT, MEMBER, "SUCCEEDED", command='{"action":"chat_edit"}')
