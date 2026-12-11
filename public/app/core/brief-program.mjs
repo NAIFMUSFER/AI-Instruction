@@ -867,7 +867,9 @@ function totalsReader(low, original = () => '', flat = false) {
   // A bathroom count said as the whole: «المجموع 6 حمامات»، «و6 دورات مياه بالمجموع»، «والمجموع 4 غرف نوم و5 حمامات».
   const totalSaid = g => TOTAL_SAID.test(low.slice(Math.max(0, g.start - 24), g.start))
     || TOTAL_AFTER.test(low.slice(g.end, g.end + 20)) || TOTAL_HEADS.test(low.slice(Math.max(0, g.start - 48), g.start));
-  return {low, levelAt, negated, sentenceOf, sentenceEnd, notTheBuildings, qual, bound, inlineFloor, totalSaid};
+  // The owner's own words end at the form's «نوع المشروع:» line (acs_brief_check._FORM_LINE).
+  const form = /^[ \t]*نوع المشروع[ \t]*:/mu.exec(low), ownerEnd = form ? form.index : low.length;
+  return {low, levelAt, negated, sentenceOf, sentenceEnd, notTheBuildings, qual, bound, inlineFloor, totalSaid, ownerEnd};
 }
 
 const span = m => ({start: m.index, end: m.index + m[0].length});
@@ -919,7 +921,8 @@ function relation(r, group, one, family) {
   return one.joined || JOINED.test(gap) ? 'added' : 'open';
 }
 
-const named = (r, level, pattern, keep) => [...r.low.matchAll(pattern)].filter(m => r.levelAt(m.index) === level && keep(m));
+const named = (r, level, pattern, keep) => [...r.low.matchAll(pattern)]
+  .filter(m => m.index < r.ownerEnd && r.levelAt(m.index) === level && keep(m));
 const within = (groups, pos) => groups.some(g => g.start <= pos && pos < g.end);
 
 function bedroomTotal(r, level, groups) {
@@ -1004,7 +1007,9 @@ export function roomTotals(brief, {flat = false} = {}) {
   const r = totalsReader(low, (a, b) => b > a ? chars.slice(where[a], where[b - 1] + 1).join('') : '', flat);
   for (const [family, read] of [['bedroom', bedroomTotal], ['bathroom', bathroomTotal]]) {
     const byLevel = new Map();
+    // In the owner's own words: the form's values are requirement rows of their own (acs_brief_check._totals).
     for (const g of countGroups(r, family)) {
+      if (g.start >= r.ownerEnd) continue;
       const level = r.levelAt(g.start);
       byLevel.set(level, [...(byLevel.get(level) || []), g]);
     }
