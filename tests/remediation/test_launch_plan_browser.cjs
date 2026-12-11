@@ -70,21 +70,31 @@ const plan=page=>page.evaluate(()=>{
  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'acs-launch-plan-'));
  const child=spawn(process.env.PYTHON||'python',['tests/remediation/connected_workspace_browser_server.py','--port',String(PORT),'--database',path.join(tmp,'plans.sqlite3')],{cwd:ROOT,stdio:['ignore','pipe','pipe']});
  let backendLog='';child.stdout.on('data',b=>{backendLog=(backendLog+b).slice(-8000);});child.stderr.on('data',b=>{backendLog=(backendLog+b).slice(-8000);});
+ // A crash must not leave the fixture holding its port for the next suite on it.
+ process.on('exit',()=>{try{child.kill();}catch(_){}});
  let browser;
  try{
   let ready=false;for(let i=0;i<80;i++){try{if((await fetch('http://127.0.0.1:'+PORT+'/health')).ok){ready=true;break;}}catch(e){}await delay(250);}
   assert.ok(ready,'fixture backend did not start: '+backendLog);
   browser=await PW.launch();
   for(const width of [1440,393]){
-   const context=await browser.newContext({viewport:{width,height:width>600?900:852}}),page=await context.newPage(),errors=[];
+   const context=await browser.newContext({viewport:{width,height:width>600?900:852}}),page=await context.newPage(),errors=[],routeErrors=[];
+   let closing=false;
    page.on('pageerror',e=>errors.push(e.message));
    await page.route('**/*',async route=>{
-    const req=route.request(),url=new URL(req.url());
-    if(url.hostname==='acs-engine.onrender.com')return route.fulfill({response:await route.fetch({url:'http://127.0.0.1:'+PORT+url.pathname+url.search})});
-    if(url.origin!==ORIGIN)return route.abort();
-    const f=path.resolve(PUB,'.'+(url.pathname==='/'?'/index.html':url.pathname));
-    if(!f.startsWith(PUB+path.sep)||!fs.existsSync(f)||!fs.statSync(f).isFile())return route.fulfill({status:404,body:''});
-    return route.fulfill({status:200,headers:{'content-type':MIME[path.extname(f)]||'application/octet-stream','content-security-policy':CSP},body:fs.readFileSync(f)});
+    try{
+     const req=route.request(),url=new URL(req.url());
+     if(url.hostname==='acs-engine.onrender.com')return await route.fulfill({response:await route.fetch({url:'http://127.0.0.1:'+PORT+url.pathname+url.search})});
+     if(url.origin!==ORIGIN)return await route.abort();
+     const f=path.resolve(PUB,'.'+(url.pathname==='/'?'/index.html':url.pathname));
+     if(!f.startsWith(PUB+path.sep)||!fs.existsSync(f)||!fs.statSync(f).isFile())return await route.fulfill({status:404,body:''});
+     return await route.fulfill({status:200,headers:{'content-type':MIME[path.extname(f)]||'application/octet-stream','content-security-policy':CSP},body:fs.readFileSync(f)});
+    }catch(error){
+     // A poll in flight when the context closes: teardown, not product behaviour.
+     if(closing||page.isClosed())return;
+     routeErrors.push(String(error?.message||error).slice(0,500));
+     try{await route.abort('failed');}catch(_){}
+    }
    });
    await page.goto(ORIGIN+'/?signin=1');
    await page.locator('#acsAuthEmailToggle').click();await page.locator('#lgEmail').fill('fixture@example.test');await page.locator('#lgPassword').fill('fixture-password');await page.locator('#lgGo').click();
@@ -165,7 +175,8 @@ const plan=page=>page.evaluate(()=>{
    assert.ok(seen.legend.includes('المنحدرات والدرجات'),'the legend explains them');
    assert.deepEqual(errors,[],'no page errors');
    console.log('PASS C-3, C-2 (plan) at '+width+'px: «مخرج طوارئ» beside the clinic\'s exit; its ramp and steps drawn as such with their way up');
-   await context.close();
+   assert.deepEqual(routeErrors,[],'request routing failed');
+   closing=true;await context.close();
   }
  }catch(error){console.error(error);console.error(backendLog.slice(-3000));process.exitCode=1;}
  finally{await browser?.close();child.kill();}
