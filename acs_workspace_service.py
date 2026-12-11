@@ -1831,7 +1831,7 @@ def artifact(store, project_id, actor_id, command):
     command = checked_command(command, {"revision_id", "format", "level_index", "layout"})
     ws = workspace(store, project_id, actor_id)
     rid, fmt = command.get("revision_id"), command.get("format")
-    if fmt not in {"svg", "dxf", "pdf", "ifc", "gltf", "review", "model"}:
+    if fmt not in {"svg", "dxf", "pdf", "ifc", "gltf", "obj", "review", "model"}:
         raise PlanError("INVALID_FORMAT", "صيغة التصدير غير مدعومة.")
     # The approved 3D file's layout (acs_compiler.GLTF_LAYOUTS): the page asks for
     # "legacy" once when its loader could not read the compact file. Same approved
@@ -1864,7 +1864,8 @@ def artifact(store, project_id, actor_id, command):
     # All other formats must first resolve the exact stored approval receipt.
     ws.handoff(rid)
     with tempfile.TemporaryDirectory(prefix="acs-approved-") as directory:
-        path = Path(directory) / ("acs-approved." + fmt)
+        # OBJ comes as one ZIP: the model, its colours and a note on units and axes.
+        path = Path(directory) / ("acs-approved-obj.zip" if fmt == "obj" else "acs-approved." + fmt)
         level = command.get("level_index")
         if fmt in {"svg", "dxf"}:
             from tools.acs_plan_cad_export import export_approved_cad
@@ -1875,6 +1876,10 @@ def artifact(store, project_id, actor_id, command):
         elif fmt == "ifc":
             from tools.acs_plan_ifc_export import export_approved_ifc
             receipt = export_approved_ifc(ws, rid, path)
+        elif fmt == "obj":
+            # Owner 2026-12-11: for 3ds Max and the other modelling programs that open OBJ.
+            from tools.acs_plan_obj_export import export_approved_obj
+            receipt = export_approved_obj(ws, rid, path)
         else:
             from tools.acs_plan_handoff import compile_approved_baseline
             receipt = compile_approved_baseline(ws, rid, path, gltf_layout=layout)
@@ -1882,7 +1887,8 @@ def artifact(store, project_id, actor_id, command):
             raise PlanError("INPUT_LIMIT", "ملف التصدير أكبر من حد التسليم المباشر.")
         raw = path.read_bytes()
     return {"ok": True, "revision_id": rid, "filename": path.name, "mime": {
-        "svg": "image/svg+xml", "dxf": "application/dxf", "pdf": "application/pdf", "ifc": "application/x-step", "gltf": "model/gltf+json"
+        "svg": "image/svg+xml", "dxf": "application/dxf", "pdf": "application/pdf", "ifc": "application/x-step", "gltf": "model/gltf+json",
+        "obj": "application/zip",
     }[fmt], "data_base64": base64.b64encode(raw).decode("ascii"), "receipt": receipt}
 
 

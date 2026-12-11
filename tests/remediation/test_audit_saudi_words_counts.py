@@ -86,7 +86,8 @@ class EverydayRooms(unittest.TestCase):
         self.assertIn("planning assumption", WORDS["_note"])
         self.assertIn("not a rule", WORDS["_note"])
         self.assertEqual(sorted(w["key"] for w in WORDS["rooms"]), sorted(
-            ["fire_pit", "basin_room", "outdoor_kitchen", "gym", "cinema", "coffee_pantry", "light_well", "carport"]))
+            ["fire_pit", "basin_room", "outdoor_kitchen", "gym", "cinema", "coffee_pantry", "light_well", "carport",
+             "dining"]))       # «ومقلط» said once (live job f5637e48, test_owner_words_counts.py)
         for spec in WORDS["rooms"]:
             self.assertEqual(len(spec["default_m"]), 2, spec["key"])
             row = next(r for r in rows("فيلا فيها " + spec["label"], "stated_space_present") if r["key"] == spec["key"])
