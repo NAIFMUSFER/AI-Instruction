@@ -909,6 +909,16 @@ im.save(sys.argv[1])`,plan]);
  await page.locator('#cwSourceScale').selectOption('written');
  await page.locator('#cwSourceNorth').selectOption('right');
  await page.locator('#cwSourceMode').selectOption('complete');
+ // Live QA 2026-12-11: one picture of both floors, with «عدد الأدوار» 2 (the smart reading fills it
+ // from «دورين»), went nowhere: «التالي» and this button both wanted a different page per floor.
+ // The designer reads every floor one drawing shows; «التالي» (one read per page) says so.
+ await page.evaluate(()=>{const f=document.querySelector('#cwLevels');f.value='2';f.dispatchEvent(new Event('input',{bubbles:true}));});
+ await page.locator('#cwFloorMap').waitFor({state:'visible'});
+ const button=await page.locator('#cwDesignFull').textContent(),whole='وإن كانت الأدوار كلها في صورة واحدة فاضغط «'+button+'»: يقرأ المصمم الأدوار كلها منها.';
+ assert.equal(await page.locator('#cwFloorWhole').textContent(),whole,'the floor map names the button that reads one picture whole');
+ assert.equal(await page.locator('#cwFloorWhole').isVisible(),true);
+ await page.evaluate(()=>document.querySelector('#cwBriefForm').requestSubmit());
+ await statusHas(page,'اختر مخطط الدور الأرضي في «أي مخطط لكل دور؟» قبل المتابعة. '+whole);
  const count=(await sessions()).length;
  await page.locator('#cwDesignFull').click();
  await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
@@ -922,7 +932,7 @@ im.save(sys.argv[1])`,plan]);
  const sent=started.request().postDataJSON();
  assert.equal(sent.brief,'','an empty description is allowed with a saved plan');
  assert.ok(sent.source_id,'the saved plan is sent with the start');
- assert.deepEqual([sent.source_mode,sent.source_read],['complete',{scale:{kind:'written'},north:'right'}]);
+ assert.deepEqual([sent.source_mode,sent.source_read],['complete',{scale:{kind:'written'},north:'right'}],'one picture for two floors goes whole, no page per floor');
  const opened=(await sessions()).slice(count);
  assert.equal(opened.length,1,'one session');
  assert.equal(opened[0].plans.length,1,'the drawing is mounted in the session');

@@ -931,6 +931,12 @@ def _dxf_block(plan):
 
 def _plan_block(plan, paths):
     floors = "\n".join(_floor_line(f, path, _owner_unit(plan)) for f, path in zip(plan["floors"], paths))
+    # Live QA 2026-12-11: one picture often holds every floor side by side; the owner's
+    # «عدد الأدوار» 2 then sends that one picture (plan-upload.mjs command({whole})).
+    if len(plan["floors"]) == 1:
+        floors += ("\nThis one drawing is the whole building: if it shows more than one floor (side by side or "
+                   "one above another on the page), read every floor it shows, ground floor first, each under "
+                   "the name written on it.")
     return ("\n\nThe owner uploaded their own plan drawing. It is the primary input: the brief only adds to it.\n"
             + floors + "\n"
             "Open each one with the read tool before anything else (a PDF at the page given). It may be an "
