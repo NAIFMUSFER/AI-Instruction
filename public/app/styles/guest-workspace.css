@@ -1,5 +1,9 @@
 /* Project bar: one primary action («مشروع جديد»), two views and «•••».
    Colours, radii and type come from the shared --ui-* tokens in app.css. */
+:root {
+  /* The guest's invite and «let the designer size it» green (VB-03: colours live in tokens). */
+  --guest-invite: #1f5f4a;
+}
 #acsGuestBanner {
   position: fixed;
   /* 26, not 25: it now comes before #walkHUD (25) in the page (FX-06) and still paints over it. */
@@ -85,7 +89,7 @@
 #acsGuestBanner .guest-menu > #guestSignin { margin-top: 4px; border-top: 1px solid var(--ui-border); border-radius: 0 0 10px 10px; color: var(--ui-link); font-weight: 600; }
 #acsGuestBanner .guest-warning, #acsGuestBanner #guestDownload { grid-column: 1/-1; }
 #acsGuestBanner .guest-warning { color: var(--ui-warn-text); font-size: 13px; }
-#acsGuestBanner .guest-invite { display: inline-flex; align-items: center; box-sizing: border-box; margin-top: 8px; padding: 10px 14px; border-radius: 10px; background: var(--ui-accent, #1f5f4a); color: #fff; font-weight: 700; text-decoration: none; min-height: 44px; }
+#acsGuestBanner .guest-invite { display: inline-flex; align-items: center; box-sizing: border-box; margin-top: 8px; padding: 10px 14px; border-radius: 10px; background: var(--ui-accent, var(--guest-invite)); color: #fff; font-weight: 700; text-decoration: none; min-height: 44px; }
 #acsGuestBanner #guestDownload { justify-self: start; background: var(--ui-warn-bg); border-color: var(--ui-warn-border); color: var(--ui-warn-text); }
 /* Shared light/dark dialog surface: start sheet, revision, projects, example over a design. */
 :is(#guestStartDialog,#guestRevisionDialog,#guestProjectsDialog,#guestReplaceDialog) { box-sizing:border-box; margin:auto; border:1px solid var(--ui-border); border-radius:20px; background:var(--ui-surface); color:var(--ui-text); font:16px/1.55 var(--ui-font); box-shadow:var(--ui-shadow); }
@@ -271,9 +275,9 @@ body.acs-guest-fallback-active::after{display:none!important}
 .guest-confirm li small { display: block; color: #4f585c; font-size: 12px; }
 .guest-confirm-assumed { font-style: normal; font-size: 12px; padding: 1px 7px; border-radius: 8px; background: #fbe3b0; color: #5c3b00; }
 .guest-confirm-warn { font-style: normal; font-size: 12px; padding: 1px 7px; border-radius: 8px; background: #fdecea; color: #5c1a14; }
-.guest-confirm-choices .guest-invite { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: 8px; background: #1f5f4a; color: #fff; font-weight: 700; text-decoration: none; }
+.guest-confirm-choices .guest-invite { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: 8px; background: var(--guest-invite); color: #fff; font-weight: 700; text-decoration: none; }
 .guest-confirm-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-#guestConfirmSizesDesigner { flex-basis: 100%; min-height: 44px; display: flex; align-items: center; justify-content: center; text-align: center; margin: 0; border: 1px solid #1f5f4a; border-radius: 8px; color: #1f5f4a; background: transparent; font-weight: 700; text-decoration: none; }
+#guestConfirmSizesDesigner { flex-basis: 100%; min-height: 44px; display: flex; align-items: center; justify-content: center; text-align: center; margin: 0; border: 1px solid var(--guest-invite); border-radius: 8px; color: var(--guest-invite); background: transparent; font-weight: 700; text-decoration: none; }
 .guest-confirm-actions button { flex: 1; min-height: 44px; font-size: 15px; font-weight: 650; border-radius: 8px; cursor: pointer; }
 #guestConfirmDraw { background: #1f6f5c; color: #fff; border: 0; }
 #guestConfirmEdit { background: #fff; color: #1f2a2e; border: 1px solid #7d8487; }
