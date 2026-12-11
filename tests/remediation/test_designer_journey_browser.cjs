@@ -403,7 +403,7 @@ async function journey(page,width,actions){
  assert.equal(opened.length,1,'one session for the job');assert.equal(opened[0].status,'running');
  // The phases advance as the session does.
  await phaseIs(page,'LAYOUT');
- assert.equal(await page.locator('#cwJobPhase').textContent(),'المصمم يفهم وصفك ويصمم ويرسم ويفحص');
+ assert.equal(await page.locator('#cwJobPhase').textContent(),'المصمم يفهم طلبك ويصمم ويرسم ويفحص');
  assert.equal(await page.locator('#cwRecoverJob').isVisible(),true);
  assert.equal(await page.locator('#cwDesignFull').isDisabled(),true,'no second design while one runs');
  await designer('review');

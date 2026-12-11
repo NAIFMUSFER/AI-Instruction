@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {arabicOrdinal, findingPlace, floorLabel, placedTitles, planRoomName, roomNameFromId, spaceName} from '../../public/app/core/plan-labels.mjs';
+import {arabicOrdinal, findingPlace, floorLabel, placedTitles, planRoomName, requirementPlace, roomNameFromId, spaceName} from '../../public/app/core/plan-labels.mjs';
 import {readFileSync} from 'node:fs';
 
 // Owner-facing names for saved rooms and floors (UX audit M5/m6): no internal ids,
@@ -160,7 +160,7 @@ console.log('PASS the forklift parking zone is named in Arabic');
   assert.equal(new Set(shown).size, shown.length, 'no two titles in the list read the same');
   // The review list shows these titles; each finding's message is left as it is.
   const workspace = readFileSync(new URL('../../public/app/ui/connected-workspace.mjs', import.meta.url), 'utf8');
-  assert.ok(workspace.includes("placedTitles(findings.map(issue=>({title:titleOf(issue),place:findingPlace(issue,roomName)})))"));
+  assert.ok(workspace.includes("placedTitles(findings.map(issue=>({title:titleOf(issue),place:findingPlace(issue,roomName)||requirementPlace(requirementOf(issue),roomName)})))"));
   assert.ok(workspace.includes("el('strong',placed[at],li,'cw-issue-title')"));
   console.log('PASS a review title several findings share names each one\'s room or storey');
   // Re-verify 2026-12-09 (N5): an advisory carries the server's lead before its storey.
@@ -169,4 +169,36 @@ console.log('PASS the forklift parking zone is named in Arabic');
   assert.deepEqual(advisory.map(issue => findingPlace(issue, name)),
     ['الدور الأول · غرف النوم', 'الدور الأول · الحمامات ودورات المياه']);
   console.log('PASS an advisory note names its storey too');
+}
+
+// Upload test 2026-12-11: a villa designed from an uploaded drawing with no description had
+// ten «المخطط لا يحقق متطلبًا مؤكدًا» notes, one per size written on the drawing, none naming
+// its room. The room is the requirement's room_id; two rows share the label «مقاس المغاسل».
+{
+  const drawn = [
+    {level_index: 0, primitives: [room('level_0', 'level_0_laundry_1', 'غسيل'), room('level_0', 'level_0_basin_men_1', 'مغاسل رجال'),
+      room('level_0', 'level_0_basin_women_1', 'مغاسل نساء'), room('level_0', 'lift_1', 'مصعد')]},
+    {level_index: 1, primitives: [room('level_1', 'lift_1', 'مصعد'), room('level_1', 'level_1_dressing_1', 'غرفة ملابس')]},
+  ];
+  const name = (template, roomId) => planRoomName(drawn, template, roomId);
+  const rows = [
+    {id: 'drawn-room-size-m', room_id: 'level_0_laundry_1', label: 'مقاس غرفة الغسيل'},
+    {id: 'drawn-room-size-m-2', room_id: 'lift_1', label: 'مقاس «مصعد»'},
+    {id: 'drawn-room-size-m-5', room_id: 'level_0_basin_men_1', label: 'مقاس المغاسل'},
+    {id: 'drawn-room-size-m-6', room_id: 'level_0_basin_women_1', label: 'مقاس المغاسل'},
+    {id: 'drawn-room-size-m-9', room_id: 'level_1_dressing_1', label: 'مقاس غرفة الملابس'},
+    {id: 'gone', room_id: 'level_0_store_9', label: 'مقاس «مخزن»'},
+    {id: 'said', label: 'مقاس المجلس'},
+  ];
+  assert.deepEqual(rows.map(row => requirementPlace(row, name)), [
+    'غسيل – الدور الأرضي', 'مصعد – الدور الأرضي', 'مغاسل رجال – الدور الأرضي', 'مغاسل نساء – الدور الأرضي',
+    'غرفة ملابس – الدور الأول', 'مخزن', 'المجلس']);
+  assert.equal(requirementPlace(undefined, name), '');
+  assert.equal(requirementPlace({room_id: 'level_0_laundry_1'}), '', 'no name in the plan and no label: no place, never «فراغ»');
+  const title = 'المخطط لا يحقق متطلبًا مؤكدًا';
+  const findings = rows.map(row => ({code: 'REQUIREMENT_MISMATCH', requirement_id: row.id, message: 'مقاس الغرفة الصافي أصغر من المطلوب'}));
+  const shown = placedTitles(findings.map((issue, at) => ({title, place: findingPlace(issue, name) || requirementPlace(rows[at], name)})));
+  assert.equal(new Set(shown).size, shown.length, 'no two size notes read the same');
+  assert.ok(shown.every(text => text.startsWith(title + ' · ')), 'each names its room');
+  console.log('PASS a size written on an uploaded drawing names its room in the review title');
 }
