@@ -386,6 +386,44 @@ async function widths(browser){
  console.log('PASS 320-430px: «دخول» shows where it fits ('+shown.join(', ')+' px) and never cuts a label');
 }
 
+// Final audit 2026-12-11 (A-1): at 820 px or less the card covers the page, so a Tab
+// past its last control reached buttons under it that nobody could see. Focus that
+// leaves the card there closes it, and the focus stands on a control in view. On a
+// computer the card is not the whole page, and Tab past it leaves it open.
+async function tabPastTheCard(browser){
+ const last=page=>page.locator('#guestIntro').evaluate(card=>{
+  const all=[...card.querySelectorAll('a[href],button:not([disabled]),input,select,textarea,[tabindex]:not([tabindex="-1"])')].filter(n=>n.offsetParent);
+  all.at(-1).focus();return all.at(-1).id||all.at(-1).className;
+ });
+ for(const width of [360,393,820]){
+  const size={name:'w'+width,viewport:{width,height:800},isMobile:true,hasTouch:true};
+  const {context}=await G.guestContext(browser,size,ORIGIN);
+  const {page,errors}=await G.openGuest(context,ORIGIN,'?guest=1&intro=1',{landing:true});
+  await page.locator('#guestIntro').waitFor({state:'visible'});
+  const from=await last(page);
+  await page.keyboard.press('Tab');
+  await page.locator('#guestIntro').waitFor({state:'detached',timeout:3000}).catch(()=>{});
+  assert.equal(await page.locator('#guestIntro').count(),0,width+'px: a Tab past «'+from+'» closes the card');
+  const at=await page.evaluate(()=>{const n=document.activeElement;if(!n||n===document.body)return null;
+   n.scrollIntoView({block:'nearest'});const r=n.getBoundingClientRect(),s=getComputedStyle(n);
+   return {id:n.id||n.className,shown:r.width>0&&r.height>0&&s.visibility!=='hidden'&&r.bottom>0&&r.top<innerHeight,
+    top:document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('*')===n||n.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))};});
+  assert.ok(at&&at.shown&&at.top,width+'px: the focus stands on a control in view '+JSON.stringify(at));
+  assert.deepEqual(errors,[]);
+  await context.close();
+ }
+ const size={name:'desktop',viewport:{width:1280,height:800}};
+ const {context}=await G.guestContext(browser,size,ORIGIN);
+ const {page}=await G.openGuest(context,ORIGIN,'?guest=1&intro=1',{landing:true});
+ await page.locator('#guestIntro').waitFor({state:'visible'});
+ await last(page);
+ await page.keyboard.press('Tab');
+ await page.waitForTimeout(300);
+ assert.equal(await page.locator('#guestIntro').count(),1,'1280px: Tab past the card leaves it open');
+ await context.close();
+ console.log('PASS 360-820px: a Tab past the card\'s last control closes it and the focus is on a control in view; a computer keeps it open');
+}
+
 async function shapes(browser){
  // A phone on its side has the figure beside the words, and both actions need no
  // scrolling; an upright tablet has the two figures across the top at a size
@@ -463,5 +501,6 @@ function files(){
   for(const size of G.SIZES){await run(browser,size);await tryWithoutAccount(browser,size);}
   await shapes(browser);
   await widths(browser);
+  await tabPastTheCard(browser);
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

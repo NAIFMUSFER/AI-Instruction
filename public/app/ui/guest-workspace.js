@@ -122,7 +122,7 @@ async function openGuestWorkspace() {
       <p id="guestReplaceText">يُحفظ المثال في مسودتك نفسها على هذا الجهاز، فيحلّ محلّ تصميمك ولا يبقى تصميمك محفوظًا هنا. نزّل ملف تصميمك أولًا إن أردت الاحتفاظ به.</p>
       <div><button id="guestReplaceKeep" type="button">الاحتفاظ بتصميمي</button>
       <button id="guestReplaceDownload" type="button">تنزيل ملف تصميمي</button>
-      <button id="guestReplaceGo" type="button">فتح المثال مكانه</button></div>
+      <button id="guestReplaceGo" type="button">فتح المثال وحذف تصميمي</button></div>
     </dialog>`;
   // Final a11y audit FX-06: appended last, the bar seen first was reached after 36 to 41
   // Tab presses. It is fixed in place, so where it sits in the page sets only the order:
@@ -853,7 +853,9 @@ async function openGuestWorkspace() {
     hideConfirm();
     journey('plan_drawn', { surface: 'visitor', kind: 'quick' });
     if (A.guestRecoveryReadable) feedbackMessage('');
-    notice('مسودة مجانية على جهازك');
+    // Final audit UX-6: a short title leaves room on a phone for the save line beside it,
+    // which already says where the draft is kept («محفوظ محلياً على هذا الجهاز»).
+    notice('مسودتك المجانية');
     facts(); syncViewButton();
     if (innerWidth <= 820) {
       A.setProjectPanelOpen?.(false);
@@ -1114,6 +1116,12 @@ function introCard() {
     if (writeBrief) writeBrief(); else $('descText')?.focus();
   });
   card.addEventListener('keydown', e => { if (e.key === 'Escape') close(true); });
+  // Final audit 2026-12-11 (A-1): at 820 px or less the card covers the page, so a Tab past
+  // its last control reached buttons under it that nobody could see. Focus that leaves the
+  // card there closes it, as a touch outside it does.
+  card.addEventListener('focusout', e => {
+    if (e.relatedTarget && !card.contains(e.relatedTarget) && matchMedia('(max-width: 820px)').matches) close();
+  });
   // On a phone one figure fills the top of the page and the other is a small
   // picture in its corner; pressing it swaps the two.
   const gallery = card.querySelector('.guest-intro-gallery'), swap = card.querySelector('#guestIntroSwap');

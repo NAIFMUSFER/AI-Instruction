@@ -62,6 +62,31 @@ check('the cars stand in the parking, side by side, facing the car gate', () => 
     assert.ok(c.z + c.len / 2 <= parking[1] + parking[3] + 1e-9 && c.z - c.len / 2 >= parking[1] - 1e-9);
   }
   assert.ok(Math.abs(layout.cars[0].x - layout.cars[1].x) >= 1.9, 'two stalls, not one on the other');
+  // Final audit 2026-12-11 (AE-13): two stalls of at least 2.5 × 5 m, under the car gate.
+  const stalls = villa.site.features.find(f => f.id === 'parking').stalls;
+  assert.ok(parking[2] >= 2.5 * stalls && parking[3] >= 5, 'two real stalls, not ' + parking[2] + ' × ' + parking[3] + ' m');
+  const gate = villa.site.features.find(f => f.id === 'gate_cars').rect;
+  assert.ok(parking[0] >= gate[0] && parking[0] + parking[2] <= gate[0] + gate[2], 'the stalls open onto the car gate');
+});
+
+check('a guest in the hall or the men\'s majlis sees no family room (final audit 2026-12-11, AE-3)', () => {
+  const rooms = villa.floors.level_0.rooms, byId = Object.fromEntries(rooms.map(r => [r.id.replace('level_0_', ''), r]));
+  const guest = new Set(['hall', 'majlis_s', 'sitting', 'wash_se', 'wc_se']);
+  // Every way out of the guest rooms to another room, other than the street, is a door that closes.
+  for (const g of guest) for (const d of byId[g].doors) {
+    const to = d.to.replace('level_0_', '');
+    if (to === 'outside' || guest.has(to)) continue;
+    assert.notEqual(d.type, 'opening', `${d.id} to ${to} closes with a door`);
+  }
+  // The men's majlis takes the court's light above eye height.
+  const court = byId.courtyard.rect, majlis = byId.majlis_s;
+  for (const w of majlis.windows.filter(w => w.edge === 'N')) {
+    assert.ok(Math.abs(majlis.rect[1] - (court[1] + court[3])) < 1e-6, 'this north window looks onto the court');
+    assert.ok(w.sill >= 1.8, `${w.id} is a high band: sill ${w.sill} m`);
+  }
+  // The women's majlis meets the family hall through a door, not a wall-wide opening.
+  const link = byId.majlis_nw.doors.find(d => d.to === 'level_0_family');
+  assert.ok(link && link.type !== 'opening' && link.width <= 2, JSON.stringify(link));
 });
 
 check('the pool lies in the open court: it sits on the court floor, not the ground', () => {

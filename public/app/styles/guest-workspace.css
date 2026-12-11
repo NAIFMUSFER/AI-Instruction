@@ -134,6 +134,10 @@
 #guestReplaceDialog p { margin:0 0 14px; }
 #guestReplaceDialog > div { display:flex; flex-wrap:wrap; gap:8px; }
 #acsGuestBanner #guestReplaceDialog button { min-height:44px; border-color:var(--ui-border-strong); }
+/* Final audit UX-11: keeping the design is the main answer; the choice that deletes it is marked. */
+#acsGuestBanner #guestReplaceDialog #guestReplaceKeep { background:var(--ui-primary); border-color:var(--ui-primary); color:var(--ui-on-primary); }
+#acsGuestBanner #guestReplaceDialog #guestReplaceKeep:hover { background:var(--ui-primary-hover); }
+#acsGuestBanner #guestReplaceDialog #guestReplaceGo { border-color:var(--ui-danger); color:var(--ui-danger); background:transparent; }
 body.acs-guest #camBar { top: 88px; }
 body.acs-guest #genLLM:disabled,body.acs-guest #bNotesApply:disabled { opacity:.55; cursor:not-allowed; }
 body.acs-guest #left [hidden] { display: none!important; }

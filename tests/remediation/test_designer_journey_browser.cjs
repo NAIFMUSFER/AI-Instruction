@@ -198,7 +198,7 @@ async function examples(page,width){
   ['عمارة سكنية','فيلا','مستودع','مسجد','قاعة مناسبات','استراحة','أنواع أخرى (9)']);
  assert.equal(await page.evaluate(()=>document.querySelector('#cwTypeChips').getBoundingClientRect().bottom<=document.querySelector('#cwBrief').getBoundingClientRect().top),true,'the types are above the description');
  const trialAbove=await types.locator('.cw-designer-time').textContent();
- assert.ok(trialAbove.startsWith('مجاني في الفترة التجريبية')&&trialAbove.endsWith('يستغرق عادةً من 20 إلى 37 دقيقة، ويمكنك مغادرة الصفحة والعودة.'),'the trial is said before the owner writes: '+trialAbove);
+ assert.ok(trialAbove.startsWith('مجاني في الفترة التجريبية')&&trialAbove.endsWith('يستغرق عادةً من 20 إلى 37 دقيقة ويستمر إن غادرت الصفحة: إن بقي التبويب مفتوحًا صار عنوانه «✓ اكتملت المهمة» عند الانتهاء، وإلا تجد التصميم في مشروعك عند عودتك.'),'the trial is said before the owner writes: '+trialAbove);
  assert.equal(await typeChip('mosque').getAttribute('title'),'«مسجد» يصمّمه «صمّم بالذكاء الاصطناعي» أدناه؛ التوليد السريع للسكني والمستودعات فقط.');
  await page.locator('#cwBrief').fill('مبنى متعدد الاستخدامات: محلات تجارية ومكاتب وشقق');
  await page.locator('#cwDesignFull').click();
@@ -461,6 +461,8 @@ async function journey(page,width,actions){
  // named by what they show (plans first), and the JSON is for the engineer view.
  assert.deepEqual(await page.locator('#cwDesignFileList > button').allTextContents(),
   ['المخططات PDF','المجسم GLB','عرض المجسّم هنا','تقرير التصميم','مخطط الدور الأرضي (صورة)','مقطع 1','منظور 1','بديل: مخطط الدور الأرضي (صورة)']);
+ // Final audit 2026-12-11 (P2-4): the start card promises a section; step 4 says where the designer's is.
+ assert.equal(await page.locator('#cwSectionsNote').textContent(),'المقاطع والواجهات: لا تشملها هذه الملفات بعد؛ مقاطع المصمم وواجهاته (غير مفحوصة) في «ملفات التصميم»');
  // Round 5 (2026-12-07): the report names «ملف المبنى», «برنامج الطلب» and «ملف الفحوص»; the
  // card offers the ones delivered under «ملفات للمهندس», by the same names, closed for the owner.
  const data=page.locator('#cwDesignFileList details.cw-design-data');
@@ -671,7 +673,7 @@ async function refusals(page){
  const time=()=>page.locator('#cwTypeChips .cw-designer-time').textContent();
  await designer('per_account',{value:1000});
  await page.locator('#cwReload').click();await statusHas(page,'فتحنا آخر نسخة محفوظة');
- assert.equal(await time(),'مجاني في الفترة التجريبية. بعد انتهاء الفترة التجريبية يصبح كل تصميم مدفوعًا بسعر نعلنه قبلها. يستغرق عادةً من 20 إلى 37 دقيقة، ويمكنك مغادرة الصفحة والعودة.','no practical limit: no number; paid after the trial (owner 2026-12-09)');
+ assert.equal(await time(),'مجاني في الفترة التجريبية. بعد انتهاء الفترة التجريبية يصبح كل تصميم مدفوعًا بسعر نعلنه قبلها. يستغرق عادةً من 20 إلى 37 دقيقة ويستمر إن غادرت الصفحة: إن بقي التبويب مفتوحًا صار عنوانه «✓ اكتملت المهمة» عند الانتهاء، وإلا تجد التصميم في مشروعك عند عودتك.','no practical limit: no number; paid after the trial (owner 2026-12-09)');
  await page.locator('#cwDesignFull').click();await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
  const open=await page.locator('#cwPaidConfirmText').textContent();
  assert.ok(open.includes('وهو مجاني في الفترة التجريبية. بعد انتهاء الفترة التجريبية يصبح كل تصميم مدفوعًا')&&!open.includes('لكل حساب'),'nor in the confirmation, which says the design is paid after the trial: '+open);

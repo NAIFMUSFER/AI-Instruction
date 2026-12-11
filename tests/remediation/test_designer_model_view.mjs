@@ -156,7 +156,7 @@ async function press({error,origin}){
     const node=()=>({hidden:false,dataset:{},textContent:'',kids:[],replaceChildren(){this.kids.length=0;},append(n){this.kids.push(n);},querySelector:()=>null});
     const nodes={cwDesignFiles:node(),cwDesignFileList:node(),cwDesignFilesTitle:node(),cwDesignFilesWhat:node(),cwDesignReimport:node()};
     const ctx=vm.createContext({$:id=>nodes[id]||null,designOrigin:()=>origin,closeReport:()=>{},
-      api:async()=>({files:[]}),designNotices:()=>[],fileButtons:()=>{},reimportButton:()=>{},
+      api:async()=>({files:[]}),designNotices:()=>[],fileButtons:()=>{},reimportButton:()=>{},sectionsNote:()=>{},designImageName:()=>null,
       beforeEdits:o=>'من النسخة '+o.version+'، قبل تعديلاتك.',
       el:(tag,text,parent,cls)=>{const n={tag,textContent:text,className:cls||''};parent?.append(n);return n;}});
     await vm.runInContext('('+source.slice(fStart,fEnd)+')',ctx)({});
@@ -182,10 +182,12 @@ async function press({error,origin}){
   const fStart=source.indexOf('async function renderDesignFiles('),fEnd=source.indexOf('\n// Owner 2026-12-01',fStart);
   const node=()=>({hidden:false,dataset:{},textContent:'',kids:[],replaceChildren(){this.kids.length=0;},append(n){this.kids.push(n);},querySelector:()=>null});
   const nodes={cwDesignFiles:node(),cwDesignFileList:node(),cwDesignFilesTitle:node(),cwDesignFilesWhat:node(),cwDesignReimport:node()};
-  let asks=0;const shown=[];
+  let asks=0;const shown=[],sections=[];
   const ctx=vm.createContext({$:id=>nodes[id]||null,designOrigin:()=>({job:'job-1',direct:true,version:1}),closeReport:()=>{},
     api:async()=>{asks++;if(asks===1)throw new Error('503');return {files:[{filename:'plans.pdf'}]};},designNotices:()=>[],
     fileButtons:(list,job,files)=>shown.push(...files.map(f=>f.filename)),reimportButton:()=>{},beforeEdits:()=>'',
+    // Final audit P2-4: step 4's sections line is reset first and set again from the files shown.
+    sectionsNote:designed=>sections.push(designed),designImageName:name=>/^section_/.test(name)?'مقطع A':null,
     el:(tag,text,parent,cls)=>{const n={tag,textContent:text,className:cls||'',dataset:{}};parent?.append(n);return n;}});
   const render=vm.runInContext('('+source.slice(fStart,fEnd)+')',ctx);
   await render({});
@@ -200,6 +202,7 @@ async function press({error,origin}){
   await new Promise(r=>setTimeout(r,0));await new Promise(r=>setTimeout(r,0));
   assert.equal(asks,2,'the press asks again');
   assert.deepEqual(shown,['plans.pdf'],'the files show after the retry');
+  assert.equal(sections.at(-1),false,'plans.pdf is no section: step 4 does not point to the designer files for one');
   assert.ok(!nodes.cwDesignFileList.kids.some(n=>n.tag==='button'&&n.textContent==='إعادة المحاولة'),'the retry button goes with the error');
   console.log('PASS: the designer files card offers a retry when the files could not be fetched (V-02)');
 }
