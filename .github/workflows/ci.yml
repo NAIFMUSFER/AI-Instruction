@@ -352,6 +352,8 @@ jobs:
           node-version: '22'
       - name: Verify a reachable Ubuntu-signed HTTPS package mirror
         run: python tools/ci_prepare_apt.py
+      - name: Leave out the runner's Microsoft package source
+        run: bash tools/ci_leave_out_microsoft_apt.sh
       - name: Install the locked Playwright and its browser binaries
         # `npm ci` installs package-lock.json exactly and fails on any drift
         # from package.json. The browser binaries are NOT in the repository —
@@ -478,6 +480,8 @@ jobs:
           node-version: '22'
       - name: Verify a reachable Ubuntu-signed HTTPS package mirror
         run: python tools/ci_prepare_apt.py
+      - name: Leave out the runner's Microsoft package source
+        run: bash tools/ci_leave_out_microsoft_apt.sh
       - name: Install the locked Playwright and its browser binaries
         run: |
           npm ci
@@ -516,6 +520,8 @@ jobs:
           node-version: '22'
       - name: Verify a reachable Ubuntu-signed HTTPS package mirror
         run: python tools/ci_prepare_apt.py
+      - name: Leave out the runner's Microsoft package source
+        run: bash tools/ci_leave_out_microsoft_apt.sh
       - name: Install the locked Playwright and its browser binaries
         run: |
           npm ci
@@ -1090,6 +1096,8 @@ jobs:
         run: pip install ifcopenshell==0.9.0.post1
       - name: Verify a reachable Ubuntu-signed HTTPS package mirror
         run: python tools/ci_prepare_apt.py
+      - name: Leave out the runner's Microsoft package source
+        run: bash tools/ci_leave_out_microsoft_apt.sh
       - name: Require independent PDF extraction with Poppler
         shell: bash
         run: |
@@ -1343,6 +1351,8 @@ jobs:
         run: pip install ifcopenshell==0.9.0.post1
       - name: Verify a reachable Ubuntu-signed HTTPS package mirror
         run: python tools/ci_prepare_apt.py
+      - name: Leave out the runner's Microsoft package source
+        run: bash tools/ci_leave_out_microsoft_apt.sh
       - name: Require independent PDF extraction with Poppler
         shell: bash
         run: |
@@ -1404,6 +1414,8 @@ jobs:
           python-version: '3.11'
       - name: Install the pinned backend dependencies
         run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Leave out the runner's Microsoft package source
+        run: bash tools/ci_leave_out_microsoft_apt.sh
       - name: Owner-scoped schema contract and every Postgres suite
         shell: bash
         run: |
