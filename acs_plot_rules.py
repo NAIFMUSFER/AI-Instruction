@@ -292,6 +292,8 @@ def villa_units_text(found):
     """«مسكن المالك وشقتان (منها الملحق)» / «الفيلا مقسومة 4 شقق»."""
     if found['split']:
         return 'الفيلا مقسومة ' + _flats_words(found['flats'])
+    if found['annex'] and found['flats'] == 1:
+        return 'مسكن المالك وشقة الملحق'
     return 'مسكن المالك و' + _flats_words(found['flats']) + ('، منها شقة الملحق' if found['annex'] else '')
 
 

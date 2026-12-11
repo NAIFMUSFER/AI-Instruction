@@ -112,6 +112,7 @@ export function villaWithUnits(text, total = null) {
 const flatsWords = n => n === 1 ? 'شقة واحدة' : n === 2 ? 'شقتان' : n <= 10 ? n+' شقق' : n+' شقة';
 /** «مسكن المالك وشقتان» / «الفيلا مقسومة 4 شقق» (acs_plot_rules.villa_units_text). */
 export const villaUnitsText = u => u.split ? 'الفيلا مقسومة '+flatsWords(u.flats)
+  : u.annex && u.flats === 1 ? 'مسكن المالك وشقة الملحق'
   : 'مسكن المالك و'+flatsWords(u.flats)+(u.annex ? '، منها شقة الملحق' : '');
 export const VILLA_UNITS_FRONTAGE = 12, VILLA_UNITS_FRONTAGE_ATTACHED = 10;
 /** The frontage told against §4-1-4 (11), or '' (acs_plot_rules.villa_units_frontage_note). */

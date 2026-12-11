@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
-import {parseNumber,plotCommand,plotPreflight,preview,overlay,summaryText,PLOT_ISSUE_NAMES,PLOT_SCOPE_NAMES,villaBrief,villaWithUnits} from '../../public/app/core/plot-rules.mjs';
+import {parseNumber,plotCommand,plotPreflight,preview,overlay,summaryText,PLOT_ISSUE_NAMES,PLOT_SCOPE_NAMES,villaBrief,villaWithUnits,villaUnitsText} from '../../public/app/core/plot-rules.mjs';
 import {residentialOptions} from '../../public/app/core/residential-program.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -67,6 +67,17 @@ print(json.dumps(out))`, cases);
   assert.equal(plotPreflight({brief: 'فيلا فيها شقة للإيجار', plot: {streets: ['N'], parking: {placement: 'none'}},
     requirements: [{metric: 'site_width_m', expected: 9}, {metric: 'site_depth_m', expected: 40}]}), null);
   assert.equal(PLOT_ISSUE_NAMES.PLOT_VILLA_UNITS_FRONTAGE.length > 0, true);
+});
+
+check('the units of a villa are named as the server names them (B10)', () => {
+  // An annex flat alone is «شقة الملحق», never «شقة واحدة، منها شقة الملحق» (live check, 2026-12-11).
+  const units = [{flats: 1, annex: true, split: false}, {flats: 2, annex: true, split: false},
+    {flats: 1, annex: false, split: false}, {flats: 2, annex: false, split: false}, {flats: 4, annex: false, split: true}];
+  const server = python(`import acs_plot_rules as P
+print(json.dumps([P.villa_units_text(u) for u in json.load(sys.stdin)], ensure_ascii=False))`, units);
+  assert.deepEqual(units.map(villaUnitsText), server);
+  assert.deepEqual(server, ['مسكن المالك وشقة الملحق', 'مسكن المالك وشقتان، منها شقة الملحق',
+    'مسكن المالك وشقة واحدة', 'مسكن المالك وشقتان', 'الفيلا مقسومة 4 شقق']);
 });
 
 check('command block from form text', () => {
