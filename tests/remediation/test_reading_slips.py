@@ -47,9 +47,10 @@ cases keep the reading in plain view:
   The page reads them alike, and asks for the unit of a pair without one.
 - the plot typed in the step ١ fields is the one the brief says (live 2026-12-11: «مكتب … على
   أرض 25 في 30» was confirmed and held as 20 × 25 m, the fields the project kept from its
-  last plan, and the brief's plot was dropped without a word): either order and both sides,
-  in the pair's own unit, or for a pair said with no unit in metres or in feet. Anything
-  else is refused on the designer's path (held_rows, design_command) and the quick one
+  last plan, and the brief's plot was dropped without a word): either order, in the pair's
+  own unit, or for a pair said with no unit in metres or in feet; one side alone must be a
+  side of the plot as it is read (a side in feet alone asks for both). Anything else is
+  refused on the designer's path (held_rows, design_command) and the quick one
   (generation_command), and the page refuses it the same way before either starts.
 """
 import json
@@ -449,12 +450,15 @@ CLASH = ("تعارض بين الوصف والحقول في أبعاد الأرض
 TYPED = [
     (OFFICE, 20, 25, True), (OFFICE, 25, 30, False), (OFFICE, 30, 25, False),
     (OFFICE, 7.62, 9.14, False),                                   # no unit: feet is an answer
-    (OFFICE, 25, None, True),                                      # one side alone is no answer
+    (OFFICE, 25, None, False), (OFFICE, 30, None, False),         # one side of the brief's leaves its plot read
+    (OFFICE, 20, None, True),                                      # a side the brief does not say
+    (OFFICE, 7.62, None, True),                                    # a side in feet alone: both are asked
     ("فيلا على أرض 60 في 80 قدم.", 18.29, 24.38, False), ("فيلا على أرض 60 في 80 قدم.", 60, 80, True),
     ("فيلا على أرض 20 × 30 م.", 20, 25, True), ("فيلا على أرض 20 × 30 م.", 30, 20, False),
     ("فيلا على أرض مقاسها 20 في 30 م.", 20, 30, False),
     ("فيلا دورين على أرض واسعة، مجلس رجال 5 في 7 م.", 20, 25, False),     # no plot said
     ("عمارة على أرض 600 م في 3 أدوار.", 20, 25, False),
+    ("مسبح محوره موازٍ لعمق الأرض، وسطح الماء ٣ × ٧ م.", 20, 25, False),      # the water, not the plot
 ]
 
 
@@ -489,14 +493,28 @@ class PlotTypedAgainstTheBrief(unittest.TestCase):
             said = B.plot_conflict(brief, site_rows(width, depth))
             self.assertEqual(said is not None, refused, (brief, width, depth, said))
         self.assertEqual(B.plot_conflict(OFFICE, site_rows(20, 25)), CLASH % "البدء")
-        self.assertEqual(B.plot_conflict(OFFICE, site_rows(25, None)),
-                         "الوصف يذكر أبعاد الأرض «أرض 25 في 30» وفي الحقول عرض الأرض 25 م وحده. "
+        self.assertEqual(B.plot_conflict(OFFICE, site_rows(7.62, None)),
+                         "الوصف يذكر أبعاد الأرض «أرض 25 في 30» وفي الحقول عرض الأرض 7.62 م وحده. "
                          "اكتب العرض والعمق كليهما بالمتر قبل البدء.")
         # A deed's sides are the plot too.
         deed = "فيلا على أرض حدودها: شمالاً 25 م، جنوباً 25 م، شرقاً 35 م، غرباً 35 م."
         self.assertIsNone(B.plot_conflict(deed, site_rows(35, 25)))
         self.assertIsNotNone(B.plot_conflict(deed, site_rows(20, 30)))
         self.assertIsNone(B.plot_conflict(OFFICE, []))
+
+    def test_the_plot_pair_stays_in_the_plots_clause(self):
+        # CI on #451: the owner's brief («… موازٍ لعمق الأرض، وسطح الماء ٣ × ٧ م») was read
+        # as a 3 × 7 plot and refused against its own 20 × 25 fields.
+        owner = (HERE / "fixtures" / "brief_reader" / "owner_brief.txt").read_text(encoding="utf-8")
+        self.assertIsNone(B.brief_plot(owner))
+        self.assertIsNone(B.plot_conflict(owner, site_rows(20, 25)))
+        self.assertIsNone(B.brief_plot("عرض الأرض 25 م وعمق الأرض 30 م، والمبنى 20×25 م."))
+        self.assertIsNone(B.brief_plot("فيلا على أرض مستطيلة والمبنى 18 × 25 م."))
+        # A size word after the comma keeps the pair the plot's.
+        corner = "فيلا على أرض زاوية مساحتها 720 م²، بأبعاد 24 × 30 م."
+        self.assertEqual(B.brief_plot(corner)["sides"], [24.0, 30.0])
+        self.assertIsNotNone(B.plot_conflict(corner, site_rows(20, 25)))
+        self.assertEqual(B.brief_plot("فيلا على أرضين مدموجة مقاسها 20 × 42 م.")["sides"], [20.0, 42.0])
 
     def test_one_side_of_the_briefs_own_words_leaves_its_plot_read(self):
         import acs_agent_designer as D

@@ -1500,7 +1500,7 @@ function sizeRow(r, analysis, type) {
 
 // Live 2026-12-11: «على أرض 25 في 30» while the step ١ fields still held 20 × 25 from the
 // project's last plan; the confirmation held 20 × 25 and said nothing of the brief's plot.
-// The fields must be the plot the brief says, either order and both of them: «أرض 20 × 30 م»
+// The fields must be the plot the brief says, in either order: «أرض 20 × 30 م»
 // in its own unit (the designer's path does not hold that pair, since its order is read,
 // not said), and a plot said with no unit, which analyzeBrief asks about and the fields
 // answer, in metres or in feet. Anything else is refused, naming the brief's words and the
@@ -1537,7 +1537,9 @@ export function plotConflict(brief,width,depth,before){
   for(const plot of briefPlots(brief)){
     if(!plot.readings.some(fits))
       return 'تعارض بين الوصف والحقول في أبعاد الأرض: الوصف يذكر «'+plot.quote+'» والحقول '+shown+'. صحّح أحدهما قبل '+before+'.';
-    if(values.length===1)
+    // One side alone leaves the brief's plot read (metres for a pair with no unit): only a
+    // side that fits the pair in feet alone asks for both (acs_brief_check.plot_conflict).
+    if(values.length===1&&!fits(plot.readings[0]))
       return 'الوصف يذكر أبعاد الأرض «'+plot.quote+'» وفي الحقول '+shown+' وحده. اكتب العرض والعمق كليهما بالمتر قبل '+before+'.';
   }
   return null;

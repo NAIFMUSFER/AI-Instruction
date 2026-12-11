@@ -553,8 +553,15 @@ def _found_levels(low, sentence):
 
 # «على أرضين مدموجة مقاسها 20 × 42 م»: two plots joined are read as the one they make.
 _PLOT_WORD = r"[وب]?(?:ال)?(?:ارض(?:ين|ان)?|قطعه\s+(?:ال)?ارض|قطعتين|قطعتي\s+(?:ال)?ارض)"
+# The words between the plot's word and its pair stay in the plot's clause. A comma ends it
+# unless a size word follows («أرض زاوية مساحتها 720 م²، بأبعاد 24 × 30»), and «والمبنى» begins
+# another thing: «… موازٍ لعمق الأرض، وسطح الماء ٣ × ٧ م» is the pool's water and «وعمق الأرض
+# 30 م، والمبنى 20×25» the building, not the plot (live 2026-12-11, the owner's brief).
+# brief-program.mjs sitePair reads a pair only right after the plot's word.
+_SIZE_WORD = r"(?:و|ب|ذات\s+)?(?:ال)?(?:مقاس|ابعاد|مساح)"
+_PLOT_GAP = (r"(?:(?![،,]|(?<![\w])وال(?!تي|ذي|مقاس|ابعاد|مساح))[^\n.؛]|[،,](?=\s*" + _SIZE_WORD + r"))")
 _PLOT = re.compile(_B + _PLOT_WORD + _E
-                   + r"[^\n.؛]{0,60}?(?P<a>" + NUM + r")\s*(?:م(?:تر)?)?\s*(?:[^\d\n×xX*،.]{0,22})?[×xX*]\s*(?P<b>"
+                   + _PLOT_GAP + r"{0,60}?(?P<a>" + NUM + r")\s*(?:م(?:تر)?)?\s*(?:[^\d\n×xX*،.]{0,22})?[×xX*]\s*(?P<b>"
                    + NUM + r")(?!\d|\.\d)")   # «… على أرض 20×30.»: a full stop ends the side
 # «على أرض 20 في 30»: the plot as it is said aloud (a room's «5 في 6» is _BY; the visitor's
 # reader, local-apartment.mjs, takes it too). Only right after the plot's word or its
@@ -679,9 +686,10 @@ def _plot(reader, stated):
 # Live 2026-12-11: «مبنى إداري … على أرض 25 في 30» started a design held to 20 × 25 m, the
 # step ١ fields the project kept from its last plan; _plot does not read a plot the stated
 # rows hold, so the brief's plot was dropped and nothing said so. The plot typed in the
-# fields must be the one the brief says, either order and both sides: in its own unit, or
-# for a pair said with no unit in metres or in feet (the page asks which, brief-program.mjs
-# plotConflict). Anything else is refused before a design or a generation starts.
+# fields must be the one the brief says, in either order: in its own unit, or for a pair said
+# with no unit in metres or in feet (the page asks which, brief-program.mjs plotConflict).
+# One side alone leaves the brief's plot read, so it must be a side of that reading. Anything
+# else is refused before a design or a generation starts.
 _METRE_AFTER = re.compile(r"\s*(?:م|متر|مترا|امتار|m)(?![\w²2])")
 _SITE_WORDS = {"site_width_m": "عرض الأرض", "site_depth_m": "عمق الأرض"}
 
@@ -698,12 +706,11 @@ def brief_plot(brief):
 def plot_conflict(brief, rows):
     """The plain Arabic refusal of a plot in ``rows`` (site_width_m, site_depth_m: the
     step ١ fields, or the brief's own words) unlike the plot ``brief`` states, or None."""
-    typed, form = {}, False
+    typed = {}
     for row in rows or ():
         if isinstance(row, dict) and row.get("metric") in _SITE_WORDS and type(row.get("expected")) in (int, float) \
                 and row["expected"] > 0:
             typed.setdefault(row["metric"], float(row["expected"]))
-            form = form or row.get("source_id") in (None, "brief:form")
     plot = brief_plot(brief) if typed else None
     sides = plot.get("sides") if plot else None
     if not sides:
@@ -726,7 +733,9 @@ def plot_conflict(brief, rows):
     said = str(plot.get("evidence") or "").strip()
     if not any(fits(pair) for pair in readings):
         return "تعارض بين الوصف والحقول في أبعاد الأرض: الوصف يذكر «%s» والحقول %s. صحّح أحدهما قبل البدء." % (said, shown)
-    if len(values) == 1 and form:     # a side of the brief's own words leaves its plot read (_plot)
+    # One side alone leaves the brief's plot read as _plot reads it (metres for a pair with no
+    # unit): a side that fits only the pair in feet would hold a plot in the other unit.
+    if len(values) == 1 and not fits(readings[0]):
         return "الوصف يذكر أبعاد الأرض «%s» وفي الحقول %s وحده. اكتب العرض والعمق كليهما بالمتر قبل البدء." % (said, shown)
     return None
 
