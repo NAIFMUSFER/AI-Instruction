@@ -2,16 +2,16 @@
   "budget": {
     "budget_met": true,
     "budget_note": "index_shell_budget_bytes is the same constant as MAX_BYTES in tools/check_index_guard.py, which fails the build above it. budget_met and preferred_met are COMPUTED from the measured size here, never asserted.",
-    "current_index_bytes": 63847,
-    "headroom_bytes": 140953,
+    "current_index_bytes": 63473,
+    "headroom_bytes": 141327,
     "index_shell_budget_bytes": 204800,
     "index_shell_preferred_bytes": 153600,
     "largest_module_bytes": 303919,
     "largest_module_headroom_bytes": 3281,
     "max_single_module_budget_bytes": 307200,
-    "preferred_headroom_bytes": 89753,
+    "preferred_headroom_bytes": 90127,
     "preferred_met": true,
-    "ratio_of_budget_used": 0.3118,
+    "ratio_of_budget_used": 0.3099,
     "target": "The deployed index.html is an index SHELL — markup, <link rel=stylesheet>, classic boot scripts and <script type=module src=/app/main.js> — and every line of application logic lives in cacheable files under public/app/."
   },
   "connected_workspace": {
@@ -101,10 +101,10 @@
     "note": "Additional to the historical javascript/css sections; dependencies already counted in vendor are not counted again."
   },
   "css": {
-    "gzip_bytes": 22217,
+    "gzip_bytes": 22309,
     "note": "this file is the former inline <style> block plus the generated .acs-u-NN utility classes that replaced every style=\"…\" attribute in the markup.",
     "path": "public/app/styles/app.css",
-    "raw_bytes": 89401
+    "raw_bytes": 89608
   },
   "determinism_note": "No timestamp and no absolute path is written. gzip uses mtime=0. Two consecutive runs produce byte-identical output; tests/remediation/test_bundle_report.py asserts exactly that.",
   "deterministic": true,
@@ -525,8 +525,8 @@
     ],
     "first_party_dynamic_import_count": 59,
     "first_party_module_count": 95,
-    "first_party_total_bytes": 4252370,
-    "guest_route_additional_bytes": 2276897,
+    "first_party_total_bytes": 4253210,
+    "guest_route_additional_bytes": 2277737,
     "guest_route_modules": [
       "public/app/core/stairs.mjs",
       "public/app/core/apartment-door-pairs.mjs",
@@ -580,7 +580,7 @@
       "pct_of_first_party_js": 7.15
     },
     "largest_module_pct_of_first_party_js": 7.15,
-    "lazy_bytes": 3149805,
+    "lazy_bytes": 3150645,
     "lazy_declaration_matches_graph": true,
     "lazy_declared": [
       "public/app/generated/workspace-ui.js",
@@ -693,7 +693,7 @@
       "public/app/ui/workspace-viewport-selection-runtime.js",
       "public/app/ui/workspace-viewport-selection.js"
     ],
-    "lazy_note": "Guest-route, 3D-viewer-route and panel-level lazy loading of first-party code is IMPLEMENTED. 53 module(s) totalling 3149805 B are reached by no static import from main.js; declared in tools/frontend_local.txt, frontend_viewer.txt or frontend_lazy.txt and fetched by one dynamic import() in the local route entry (guest/test only), the account workspace when 3D is opened (ui/connected-workspace.mjs), or the panel entry; the staging both the guest and the 3D viewer routes carry, by one in each. The measured set and the declared set agree. 73 dynamic import() call(s) exist in total, 59 of them first-party; the rest target vendored library specifiers (three/addons/*, /vendor/pdfjs@*).",
+    "lazy_note": "Guest-route, 3D-viewer-route and panel-level lazy loading of first-party code is IMPLEMENTED. 53 module(s) totalling 3150645 B are reached by no static import from main.js; declared in tools/frontend_local.txt, frontend_viewer.txt or frontend_lazy.txt and fetched by one dynamic import() in the local route entry (guest/test only), the account workspace when 3D is opened (ui/connected-workspace.mjs), or the panel entry; the staging both the guest and the 3D viewer routes carry, by one in each. The measured set and the declared set agree. 73 dynamic import() call(s) exist in total, 59 of them first-party; the rest target vendored library specifiers (three/addons/*, /vendor/pdfjs@*).",
     "modules": [
       {
         "bytes": 303919,
@@ -704,9 +704,9 @@
         "pct_of_first_party_js": 7.15
       },
       {
-        "bytes": 288786,
+        "bytes": 288854,
         "group": "ui",
-        "gzip_bytes": 92877,
+        "gzip_bytes": 92892,
         "loaded": "local-route",
         "path": "public/app/ui/workspace-ui-wiring.js",
         "pct_of_first_party_js": 6.79
@@ -813,7 +813,7 @@
         "gzip_bytes": 25311,
         "loaded": "local-route",
         "path": "public/app/generated/pbr.js",
-        "pct_of_first_party_js": 1.91
+        "pct_of_first_party_js": 1.9
       },
       {
         "bytes": 77394,
@@ -912,12 +912,12 @@
         "pct_of_first_party_js": 1.05
       },
       {
-        "bytes": 43254,
+        "bytes": 43865,
         "group": "ui",
-        "gzip_bytes": 15375,
+        "gzip_bytes": 15640,
         "loaded": "local-route",
         "path": "public/app/ui/guest-floor-plan.mjs",
-        "pct_of_first_party_js": 1.02
+        "pct_of_first_party_js": 1.03
       },
       {
         "bytes": 40657,
@@ -1160,9 +1160,9 @@
         "pct_of_first_party_js": 0.3
       },
       {
-        "bytes": 10667,
+        "bytes": 10828,
         "group": "core",
-        "gzip_bytes": 3892,
+        "gzip_bytes": 3964,
         "loaded": "local-route",
         "path": "public/app/core/villa-sample.mjs",
         "pct_of_first_party_js": 0.25
@@ -1485,9 +1485,9 @@
   "shell": {
     "brotli_bytes": null,
     "brotli_reason": "brotli is not importable in this environment (no `brotli` / `brotlicffi` module, and the standard library ships no brotli compressor); reported as null rather than estimated",
-    "characters": 54323,
+    "characters": 53927,
     "external_script_count": 8,
-    "gzip_bytes": 18026,
+    "gzip_bytes": 17976,
     "gzip_level": 9,
     "inline_executable_script_count": 0,
     "inline_importmap_bytes": 131,
@@ -1495,7 +1495,7 @@
     "lines": 799,
     "note": "inline_executable_script_count, style_element_count and inline_style_attribute_count are all 0 by design after F-11 — that is exactly what lets the CSP drop 'unsafe-inline' from script-src and style-src. The one remaining inline element is the import map, allowed by the sha256 pinned in netlify.toml.",
     "path": "public/index.html",
-    "raw_bytes": 63847,
+    "raw_bytes": 63473,
     "script_element_count": 9,
     "scripts": [
       {
@@ -1571,10 +1571,10 @@
         "src": "/app/boot/a11y-baseline.js"
       }
     ],
-    "sha256": "95d5366f711ac9bc7c5ddda4e6059a5d9cba1262f91b691ee23e9ab0b4ce1d50",
+    "sha256": "f86e78fc1d688f40011397e925fa3f5f31643690c47cb4bcce8da6293514732b",
     "style_element_count": 0
   },
-  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 63847 byte shell and the application JavaScript (4252370 bytes) lives in 95 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
+  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 63473 byte shell and the application JavaScript (4253210 bytes) lives in 95 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
   "vendor": {
     "files": null,
     "present": false,

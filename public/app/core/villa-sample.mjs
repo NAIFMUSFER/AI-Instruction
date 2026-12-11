@@ -89,6 +89,8 @@ const FEATURES = [
 ];
 export const VILLA_SAMPLE_ID = 'courtyard_villa_25x36_v1';
 export const VILLA_SAMPLE_NAME = 'فيلا سكنية بفناء داخلي ومسبح';
+// Said where the stair or the lift is picked in the plan (review 2026-12-11: a note nothing showed).
+const CORE_NOTE = 'الدرج والمصعد يخدمان دورًا علويًا لم يُرسم في هذا المثال.';
 
 export function villaSample() {
   return {
@@ -98,7 +100,8 @@ export function villaSample() {
         schema: 'acs.sample/1', id: VILLA_SAMPLE_ID, kind: 'villa', source: 'synthetic_sample',
         plot_m: [25, 36], storeys_drawn: 1,
         notes: ['مثال تجريبي ثابت: الدور الأرضي لفيلا بفناء داخلي ومسبح داخل سورها.',
-          'الدرج والمصعد يخدمان دورًا علويًا لم يُرسم في هذا المثال.'],
+          CORE_NOTE],
+        core_note: CORE_NOTE,
       },
     },
     site: {w: 25, d: 36, streets: ['S'], boundary_wall: true, features: FEATURES.map(f => ({...f, rect: f.rect.slice()}))},

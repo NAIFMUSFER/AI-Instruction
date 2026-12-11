@@ -348,7 +348,9 @@ export function renderGuestFloorSVG(packet, model, {schedule = true, landscape =
   spaces.forEach((room,index) => {
     const number=index+1, rw=room.w*scale, rh=room.d*scale;
     const cx=x(room.x+room.w/2), cy=y(room.z+room.d/2);
-    const display=room.displayName, showName=!room.container && rw>66 && rh>32 && display.length*5.6<rw;
+    // The name's width as drawn at 12 px: measured up to 6.9 px a letter in Arabic (review 2026-12-11:
+    // «مغاسل الضيوف», 78 px, crossed the walls of a room 75.7 px wide); a name that does not fit is numbered.
+    const display=room.displayName, showName=!room.container && rw>66 && rh>32 && display.length*6.5+4<rw;
     // The clear size under the name, where it fits (owner 2026-12-01: clear sizes by default).
     const size=Number.isFinite(room.clearW)?`${fmt(room.clearW)} × ${fmt(room.clearD)}`:'', showSize=showName && size && rh>58 && rw>74;
     const font=rw>90 && rh>44?14:12, lift=showSize?8:0;
@@ -402,7 +404,7 @@ export function renderGuestFloorSVG(packet, model, {schedule = true, landscape =
   measures+=line(left,scaleY,left+bar*scale,scaleY,'#294449',3)+line(left,scaleY-5,left,scaleY+3,'#294449',2)+line(left+bar*scale,scaleY-5,left+bar*scale,scaleY+3,'#294449',2)+label(left+bar*scale/2,scaleY+19,`${fmt(bar)} م`,13);
   // Round 5: the warehouse's note spoke of the spaces' «grid», which said nothing to an owner.
   // The overall size there is the drawn spaces' own extent, edge to edge, and the note says so.
-  const dimensionNote = site ? `القياس العام: حدود الأرض · المبنى ${fmt(b.width)} × ${fmt(b.depth)} م${hasExteriorDimensions?' بين الوجوه الخارجية':''}` :
+  const dimensionNote = site ? `القياس العام: حدود الأرض · امتداد البناء ${fmt(b.width)} × ${fmt(b.depth)} م${hasExteriorDimensions?' بين الوجوه الخارجية':''}` :
     hasExteriorDimensions ? 'القياس العام بين الوجوه الخارجية للجدران' : 'القياس العام: طول المساحات المرسومة وعرضها من حافة إلى حافة';
   const clearRooms = spaces.some(room => Number.isFinite(room.clearW));
   if (clearRooms) {
@@ -538,7 +540,10 @@ export function openGuestFloorPlan(acs, initialLevel=0, initialRoom='') {
     keySummary.textContent=`أسماء الفراغات المرقّمة (${unnamed.size}) ▾`;
     key.hidden=!unnamed.size;
     const gridLabel=Number.isFinite(r?.clearW)?' صافية بين أوجه الجدران':' بحسب حدودها المرسومة';
-    details.textContent=r?`${info.hasUnits?unitName(model,r.unit)+' · ':''}${r.displayName} · ${roomMeasure(r)} · ${fmt(roomArea(r))} م²${gridLabel}`
+    // A sample's stair and lift serve a storey it does not draw: picked, they say so.
+    const role=(model.floors?.[info.level?.template]?.rooms||[]).find(room=>String(room.id)===String(r?.name))?.role;
+    const coreNote=(role==='stairs'||role==='elevator')&&typeof model.meta?.acs_sample?.core_note==='string'?' · '+model.meta.acs_sample.core_note:'';
+    details.textContent=r?`${info.hasUnits?unitName(model,r.unit)+' · ':''}${r.displayName} · ${roomMeasure(r)} · ${fmt(roomArea(r))} م²${gridLabel}${coreNote}`
       :'اختر فراغًا لعرض أبعاده ومساحته. الخط الأزرق نافذة والمتقطع باب'+(viewport.querySelector('[data-opening-type="DOCK"]')?'، والخطان المتقطعان على وجهي الجدار باب رصيف تحميل':'')+
         (viewport.querySelector('[data-site-kind="gate"][data-side]')?'، والمتقطع البني في السور بوابة.':'.');
   }

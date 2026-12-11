@@ -1652,8 +1652,8 @@ function clearWalkHUD(){
 // phone whose primary pointer reads «fine» was shown the keys).
 function walkHintText(){
   return globalThis.matchMedia?.('(pointer: coarse), (any-pointer: coarse) and (hover: none)')?.matches===true
-    ?'الدائرة: ادفعها لتمشي · اسحب الشاشة لتنظر حولك · ✕ للخروج'
-    :'الأسهم أو WASD للمشي والالتفات · اسحب بالفأرة لتنظر حولك · ✕ للخروج';
+    ?'الدائرة: ادفعها لتمشي · اسحب الشاشة لتنظر حولك · ▲▼ ارتفاع ونزول · ✕ للخروج'
+    :'الأسهم أو WASD للمشي والالتفات · اسحب بالفأرة لتنظر حولك · ▲▼ ارتفاع ونزول · ✕ للخروج';
 }
 function startWalk(){
   globalThis.window?.ACS?.requestGuestRender?.();
