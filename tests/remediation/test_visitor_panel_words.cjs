@@ -7,7 +7,7 @@
 // a visitor first sees; every backend request is aborted.
 const assert=require('node:assert/strict');
 const PW=require('../../tools/pw_chromium.js');
-const {SIZES,guestContext,openGuest}=require('./lib_guest_browser.cjs');
+const {SIZES,guestContext,openGuest,showResidential}=require('./lib_guest_browser.cjs');
 const ORIGIN='https://acs-visitor-words.test';
 const LATIN=/[A-Za-z]/;
 
@@ -18,6 +18,8 @@ async function run(){
   const size=SIZES.find(s=>s.name==='desktop');
   const {context}=await guestContext(browser,size,ORIGIN);
   const {page,errors}=await openGuest(context,ORIGIN);
+  // The residential building: its light points, stair and roof notes are what the words are about.
+  await showResidential(page);
 
   await page.locator('#acsTabShow').click();
   await page.locator('#acsPanelShow').waitFor({state:'visible'});

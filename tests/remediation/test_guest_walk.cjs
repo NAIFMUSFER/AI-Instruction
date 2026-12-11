@@ -4,13 +4,13 @@
 // view, and walked through walls; on a phone ✕ and 🏃 sat under the bottom bar
 // and the sliders under the project bar; the hint mixed English («Speed»,
 // «Field of view», «الجويستيك», WASD on a phone); and «تجوّل في المثال» on the
-// first-visit card only closed the card (it reads «تجوّل في عمارة تجريبية» since 2026-12-05). Served like production (real CSP,
+// first-visit card only closed the card (it reads «تجوّل في الفيلا التجريبية» since 2026-12-11). Served like production (real CSP,
 // every backend request aborted), at 393×852, 390×664 (in an app) and desktop:
 //  - the walk starts on the street outside the entrance door, facing it;
 //  - walking in through the door reaches the lobby, and its walls stop a step;
 //  - no walk control lies under the top bar or the bottom bar, or off the screen;
 //  - the hint and the sliders are Arabic only; a phone hint names no key;
-//  - «تجوّل في عمارة تجريبية» starts the walk.
+//  - «تجوّل في الفيلا التجريبية» starts the walk at the main entrance.
 const assert=require('node:assert/strict');
 const PW=require('../../tools/pw_chromium.js');
 const G=require('./lib_guest_browser.cjs');
@@ -21,9 +21,11 @@ async function scene(page){
  return page.evaluate(async()=>{
   const W=await import('/app/ui/workspace-ui-wiring.js');
   const b=W.lastBuilding,level=b.levels.find(l=>l.index===0),rooms=b.floors[level.template].rooms;
-  const lobby=rooms.find(r=>r.id==='lobby').rect;
+  const lobby=rooms.find(r=>r.id==='lobby')?.rect||null;
+  // The villa's entrance hall: its double door opens on the front yard and the street (south).
+  const hall=rooms.find(r=>r.id==='level_0_hall')?.rect||null;
   return {camera:W.camera.position.toArray(),dir:W.camera.getWorldDirection(new (await import('three')).Vector3()).toArray(),
-   lobby,walking:document.getElementById('walkHUD').classList.contains('on'),
+   lobby,hall,walking:document.getElementById('walkHUD').classList.contains('on'),
    footprint:[Math.min(...rooms.map(r=>r.rect[1])),Math.max(...rooms.map(r=>r.rect[1]+r.rect[3]))]};
  });
 }
@@ -76,6 +78,7 @@ async function layout(page,size){
 async function run(browser,size){
  const {context,backend}=await G.guestContext(browser,size,ORIGIN);
  const {page,errors}=await G.openGuest(context,ORIGIN,'?guest=1');
+ await G.showResidential(page);   // the residential building: its lobby behind the entrance door
  await startWalk(page,size);
  const start=await scene(page);
  const [x,,z]=start.camera,[lx,lz,lw]=start.lobby;
@@ -127,15 +130,19 @@ async function introWalk(browser,size){
  const {context}=await G.guestContext(browser,size,ORIGIN);
  const {page,errors}=await G.openGuest(context,ORIGIN,'',{landing:true});
  await page.locator('#guestIntro').waitFor({state:'visible'});
- assert.equal((await page.locator('#guestIntroSample').textContent()).trim(),'تجوّل في عمارة تجريبية');
+ assert.equal((await page.locator('#guestIntroSample').textContent()).trim(),'تجوّل في الفيلا التجريبية');
  await G.press(page,size,'#guestIntroSample');
  await page.locator('#guestIntro').waitFor({state:'detached'});
  await page.waitForFunction(()=>document.getElementById('walkHUD').classList.contains('on'),null,{timeout:10000});
  const at=await scene(page);
- assert.ok(at.camera[2]<at.footprint[0],size.name+': «تجوّل في عمارة تجريبية» starts the walk at the entrance');
+ // The villa's street is south: the walk starts in the front yard before the entrance hall's
+ // double door, facing it (north), not at a side or service door.
+ const [hx,hz,hw,hd]=at.hall;
+ assert.ok(at.camera[2]>hz+hd&&at.camera[2]<hz+hd+4&&at.camera[0]>hx&&at.camera[0]<hx+hw,size.name+': «تجوّل في الفيلا التجريبية» starts the walk at the main entrance '+JSON.stringify(at));
+ assert.ok(at.dir[2]<-0.9,size.name+': facing the door '+JSON.stringify(at.dir));
  assert.deepEqual(errors,[]);
  await context.close();
- console.log('PASS '+size.name+': «تجوّل في عمارة تجريبية» starts the walk at the entrance');
+ console.log('PASS '+size.name+': «تجوّل في الفيلا التجريبية» starts the walk at the main entrance');
 }
 
 (async()=>{

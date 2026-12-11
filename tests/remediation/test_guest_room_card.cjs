@@ -12,6 +12,7 @@ async function run(){
   for(const size of L.SIZES){
    const {context,backend}=await L.guestContext(browser,size,ORIGIN);
    const {page,errors}=await L.openGuest(context,ORIGIN);
+   await L.showResidential(page);   // the residential building's rooms and storeys
    await L.press(page,size,'#guestViewToggle');
    await page.waitForFunction(()=>window.ACS.guestViewState().mode==='cutaway');
    const point=await L.roomPoint(page);assert.ok(point,size.name+': a room is under the pointer');

@@ -24,8 +24,9 @@ function assertDefaultRoof(model,stage){
  const occupied=model.levels.filter(level=>level.kind!=='roof');
  const elevation=level=>level.elevation??level.index*model.floor_height;
  const top=[...occupied].sort((a,b)=>elevation(b)-elevation(a)||b.index-a.index)[0];
- const sourceRooms=model.floors[top.template].rooms;
- assert.equal(rooms.length,sourceRooms.length,stage+': deck follows every top-floor rectangle');
+ // A court open to the sky (the villa's) has no roof over it: the deck follows every other rectangle.
+ const sourceRooms=model.floors[top.template].rooms.filter(room=>room.open_to_sky!==true);
+ assert.equal(rooms.length,sourceRooms.length,stage+': deck follows every top-floor rectangle under a roof');
  for(const room of rooms){
   assert.equal(room.auto,true);assert.equal(room.role,'roof_deck');assert.equal(room.wall_h,.9);
   assert.equal(room.roof_provenance?.source,'system_default');
@@ -245,7 +246,10 @@ async function runGuestWorkspaceTests(){
    assert.equal(await leaveLanding(page),true,'a fresh visit lands on the showcase');
    await assertGuestQuality(page,width,'fresh-entry');
    const freshSample=await page.evaluate(()=>window.ACS.exportModel());
-   assertDefaultRoof(freshSample,'fresh residential sample');await assertOccupiedCounts(page,freshSample);
+   // The first sample is the villa on its plot (owner IMG_1070), its court open to the sky.
+   assert.equal(freshSample.meta?.acs_sample?.kind,'villa','a fresh visit shows the villa');
+   assert.ok(freshSample.floors[freshSample.levels[0].template].rooms.some(room=>room.open_to_sky===true),'the villa has its open court');
+   assertDefaultRoof(freshSample,'fresh villa sample');await assertOccupiedCounts(page,freshSample);
    console.log('GUEST '+width+': initial recovery complete');
    assert.equal(await page.locator('#login').isVisible(),false);
    assert.equal(await page.locator('#acsGuestBanner').isVisible(),true);

@@ -28,6 +28,7 @@ async function run(){
   for(const size of L.SIZES){
    const {context,backend}=await L.guestContext(browser,size,ORIGIN);
    const {page,errors}=await L.openGuest(context,ORIGIN);
+   await L.showResidential(page);   // the residential building's ceilings and light points
    const model=await page.evaluate(()=>window.ACS.exportModel());
    assert.ok(model.levels.some(l=>l.kind==='roof'),'the sample has its default roof');
    await openModelTab(page,size);

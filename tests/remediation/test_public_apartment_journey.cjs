@@ -549,9 +549,15 @@ async function checkedViewport(browser,width,spec){
     const banner=await page.locator('#acsGuestBanner').boundingBox();
     if(width===393)assert.ok(banner.height<=92,'phone guest controls still dominate the model: '+banner.height);
     assert.ok(!(await page.locator('#guestSignin').isVisible()),'login CTA must not dominate the fresh entry');
-    const fresh=await capture(page,report,'fresh-entry','exterior');
+    // A fresh visitor meets the sample villa with its site (plot wall, pool, parking), seen from above.
+    await capture(page,report,'fresh-entry','aerial');
+    assert.equal(await page.evaluate(()=>window.ACS.exportModel()?.meta?.acs_sample?.kind),'villa','the fresh entry shows the sample villa');
     if(spec.baseline){
       await inspectOrbit(page,report);
+      // The apartment sample is one tap away; the room checks below run on it.
+      await page.evaluate(()=>window.ACS.guestWorkspace.sample('residential'));
+      await page.waitForFunction(()=>Boolean(window.ACS.exportModel()?.meta?.acs_apartment)&&document.getElementById('status')?.textContent==='عمارة تجريبية');
+      await capture(page,report,'apartment-sample','exterior');
       // Open a real mesh's palette before replacing its model. A stale palette
       // retains live color handlers even after its captured mesh is detached.
       const pickMesh=()=>page.evaluate(async()=>{

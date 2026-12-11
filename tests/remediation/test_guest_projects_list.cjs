@@ -11,13 +11,14 @@ async function run(){
  try{
   for(const size of L.SIZES){
    const {context,backend}=await L.guestContext(browser,size,ORIGIN);
-   // 1. The main link: the sample project, saved on this device.
+   // 1. The main link: the sample project (the villa on its plot), saved on this device.
    const root=await L.openGuest(context,ORIGIN,'?guest=1');
    assert.equal((await root.page.evaluate(()=>window.ACS.persistence.save('PROJECTS_ROOT'))).ok,true);
-   const sample=await root.page.evaluate(()=>window.ACS.exportModel());
-   // 2. A separate draft with its own URL, holding a 24 m building.
+   // 2. A separate draft with its own URL, holding a 24 m apartment building made from the residential sample.
    const draft=await L.openGuest(context,ORIGIN,'?guest=1&new=1');
    const draftUrl=draft.page.url();assert.match(draftUrl,/project=[0-9a-f-]{36}/);
+   await L.showResidential(draft.page);
+   const sample=await draft.page.evaluate(()=>window.ACS.exportModel());
    const model=JSON.parse(JSON.stringify(sample));model.meta.name='عمارة أبو فهد';model.meta.acs_apartment.source='local_brief';model.meta.acs_apartment.width_m=24;model.site.w=24;
    await draft.page.locator('#impFile').setInputFiles({name:'draft.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(model))});
    await draft.page.waitForFunction(()=>window.ACS.exportModel()?.meta?.name==='عمارة أبو فهد');
@@ -45,7 +46,7 @@ async function run(){
    await page.waitForFunction(()=>document.getElementById('guestProjectsList').getAttribute('aria-busy')==='false');
    const rows=await page.locator('#guestProjectsList > li').evaluateAll(items=>items.map(li=>({text:li.innerText,current:li.getAttribute('aria-current'),href:li.querySelector('a')?.getAttribute('href')||null})));
    assert.equal(rows.length,2,size.name+': both local projects are listed '+JSON.stringify(rows));
-   assert.equal(rows[0].current,'true');assert.match(rows[0].text,/المشروع المفتوح الآن/);assert.match(rows[0].text,/العمارة التجريبية/);
+   assert.equal(rows[0].current,'true');assert.match(rows[0].text,/المشروع المفتوح الآن/);assert.match(rows[0].text,/الفيلا التجريبية/);
    const other=rows[1];
    assert.match(other.text,/عمارة أبو فهد/);assert.match(other.text,/24 × 25 م/);assert.match(other.text,/آخر حفظ/);
    assert.equal(other.href,new URL(draftUrl).pathname+new URL(draftUrl).search,size.name+': the row links to the draft');
@@ -70,7 +71,7 @@ async function run(){
    assert.equal(back.length,2,size.name+': the draft lists both projects too');
    assert.match(back[0].text,/عمارة أبو فهد/);assert.equal(back[0].current,'true');
    assert.equal(back[1].href,'/?guest=1',size.name+': the draft links back to the main project');
-   assert.match(back[1].text,/3 أدوار · 6 شقق/,size.name+': counts read as Arabic');
+   assert.match(back[1].text,/25 × 36 م · دور واحد/,size.name+': counts read as Arabic');
    await L.press(page,size,'#guestProjectsClose');
    // A second device, before its first save, describes what is on screen.
    const fresh=await L.guestContext(browser,size,ORIGIN);const device2=await L.openGuest(fresh.context,ORIGIN,'?guest=1');
@@ -79,7 +80,7 @@ async function run(){
    await device2.page.waitForFunction(()=>document.getElementById('guestProjectsList').getAttribute('aria-busy')==='false');
    const only=await device2.page.locator('#guestProjectsList > li').allInnerTexts();
    assert.equal(only.length,1,size.name+': a new device lists only its own project');
-   assert.match(only[0],/العمارة التجريبية/);assert.match(only[0],/لم يُحفظ بعد|آخر حفظ/);assert.doesNotMatch(only[0],/مسودة فارغة/);
+   assert.match(only[0],/الفيلا التجريبية/);assert.match(only[0],/لم يُحفظ بعد|آخر حفظ/);assert.doesNotMatch(only[0],/مسودة فارغة/);
    await fresh.context.close();
    assert.deepEqual(root.errors,[]);assert.deepEqual(backend,[]);
    passed++;console.log('GUEST PROJECTS LIST '+size.name+': ok');

@@ -132,6 +132,8 @@ async function run(target,{expectSha=process.env.ACS_VERIFY_EXPECT_SHA||""}={}){
    for(const [kind,id] of [['residential','guestExample'],['warehouse','guestWarehouse']]){
     begin('select_'+kind);await openGuestStart(page);await page.locator('#'+id).click();
     if(kind==='warehouse')await page.waitForFunction(()=>window.ACS.exportModel()?.site.w===120);
+    // The fresh entry may already be a sample (the villa): wait for the apartment itself.
+    if(kind==='residential')await page.waitForFunction(()=>Boolean(window.ACS.exportModel()?.meta?.acs_apartment));
     await page.waitForFunction(()=>window.ACS?.renderDiagnosticsDetail?.().canonical_meshes>0);
     await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
     const diagnostics=await page.evaluate(()=>ACS.renderDiagnosticsDetail());

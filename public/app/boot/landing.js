@@ -13,7 +13,7 @@
        (#guestIntro) is drawn at once by app.css, and its picture is fetched first.
    Until the studio takes the landing over (guest-workspace.js introCard calls
    ACS_LANDING.adopt()), its buttons work from here: the card closes, and what was
-   asked («جرّب بدون حساب», «تجوّل في عمارة تجريبية») is done when the studio opens.
+   asked («جرّب بدون حساب», «تجوّل في الفيلا التجريبية») is done when the studio opens.
    ============================================================ */
 (function(){
   "use strict";

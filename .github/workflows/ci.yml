@@ -1232,6 +1232,7 @@ jobs:
             tests/remediation/test_walk_stairs.mjs \
             tests/remediation/test_staging.mjs \
             tests/remediation/test_street_band_layout.mjs \
+            tests/remediation/test_villa_sample_site.mjs \
             tests/remediation/test_furniture_models.mjs \
             tests/remediation/test_guest_views.mjs \
             tests/remediation/test_tap_gesture.mjs \
@@ -1276,6 +1277,7 @@ jobs:
             tests/remediation/test_guest_walk.cjs \
             tests/remediation/test_guest_staging_browser.cjs \
             tests/remediation/test_street_band.cjs \
+            tests/remediation/test_guest_villa_boot.cjs \
             tests/remediation/test_guest_tour_browser.cjs \
             tests/remediation/test_guest_warehouse_plan.cjs \
             tests/remediation/test_guest_landing_wait.cjs \

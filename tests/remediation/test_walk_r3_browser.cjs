@@ -41,6 +41,7 @@ const burnt=async(page,clip)=>page.evaluate(async bytes=>{
 async function visitorDesktop(browser){
   const size=L.SIZES[1],{context,backend}=await L.guestContext(browser,size,ORIGIN);
   const {page,errors}=await L.openGuest(context,ORIGIN);
+  await L.showResidential(page);   // the residential building's stair and storeys
   try{
   // The keys as the page got them: [type, code, the event's time, the time its handler ran].
   await page.evaluate(()=>{window.__keys=[];for(const type of ['keydown','keyup'])addEventListener(type,e=>window.__keys.push([type,e.code,e.timeStamp,performance.now()]),true);});
@@ -122,6 +123,7 @@ async function visitorDesktop(browser){
 async function visitorPhone(browser){
   const size=L.SIZES[0],{context}=await L.guestContext(browser,size,ORIGIN);
   const {page,errors}=await L.openGuest(context,ORIGIN);
+  await L.showResidential(page);   // the residential building's stair and storeys
   try{
   const read=()=>page.evaluate(async()=>{const live=await import('/app/ui/workspace-ui-wiring.js'),p=live.camera.position;return {x:p.x,z:p.z,speed:live.walkState.speed};});
   const plan=(a,b)=>Math.hypot(b.x-a.x,b.z-a.z);

@@ -75,6 +75,7 @@ async function run(browser,size){
  const {context,backend}=await G.guestContext(browser,size,ORIGIN);
  context.setDefaultTimeout(90000);
  const {page,errors}=await G.openGuest(context,ORIGIN,'?guest=1');
+ await G.showResidential(page);   // the residential building's storeys and rooms
  await page.waitForFunction(()=>window.ACS.guestTour&&window.ACS.exportModel?.());
  const model=await page.evaluate(()=>{
   const b=window.ACS.exportModel();

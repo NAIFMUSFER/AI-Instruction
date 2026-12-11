@@ -1,0 +1,132 @@
+// The visitor's first sample is a villa on its plot (owner 2026-12-11, IMG_1070: «ما يجذب المستخدم
+// جاي بدون مواقف وأحواش وسور خارجي او مسبح او غيره»). This suite holds the plain parts, with no
+// browser: the sample itself, the site reading the 3D and the plan share (core/site-plan.mjs), the
+// plan's drawing of it, and the staging that must never put furniture on the water.
+import assert from 'node:assert/strict';
+import {villaSample, VILLA_SAMPLE_ID, VILLA_SAMPLE_NAME, sampleKind} from '../../public/app/core/villa-sample.mjs';
+import {gradeTemplate, groundRooms, siteBandLayout, siteCounts, siteKind, siteNote} from '../../public/app/core/site-plan.mjs';
+import {renderGuestFloorSVG} from '../../public/app/ui/guest-floor-plan.mjs';
+import {stageSite} from '../../public/app/render/staging-plan.mjs';
+
+let passed = 0;
+const check = (name, fn) => { fn(); passed++; console.log('PASS', name); };
+const inside = ([x, z], [rx, rz, rw, rd], pad = 0) => x > rx - pad && x < rx + rw + pad && z > rz - pad && z < rz + rd + pad;
+
+const villa = villaSample();
+const again = villaSample();
+
+check('the sample is a one-storey villa on a 25 × 36 m plot, the same on every call', () => {
+  assert.equal(JSON.stringify(villa), JSON.stringify(again));
+  assert.notEqual(villa, again, 'each call returns its own copy');
+  assert.equal(villa.meta.acs_sample.id, VILLA_SAMPLE_ID);
+  assert.equal(villa.meta.acs_sample.source, 'synthetic_sample');
+  assert.equal(villa.meta.name, VILLA_SAMPLE_NAME);
+  assert.equal(sampleKind(villa), 'villa');
+  assert.deepEqual([villa.site.w, villa.site.d], [25, 36]);
+  assert.equal(villa.site.boundary_wall, true);
+  assert.equal(villa.levels.length, 1);
+  const rooms = villa.floors[villa.levels[0].template].rooms;
+  assert.ok(rooms.length >= 20, 'a full villa, not a block');
+  for (const r of rooms) {
+    const [x, z, w, d] = r.rect;
+    assert.ok(x >= 0 && z >= 0 && x + w <= 25 + 1e-9 && z + d <= 36 + 1e-9, `${r.id} lies on the plot`);
+  }
+});
+
+check('every site feature is read as a kind the band draws; nothing is skipped', () => {
+  for (const f of villa.site.features) assert.ok(siteKind(f), `${f.id} has a kind`);
+  const layout = siteBandLayout(villa.site, groundRooms(villa));
+  assert.deepEqual(layout.skipped, []);
+  assert.deepEqual(layout.drawn, {yard: 2, paving: 2, parking: 1, garden: 1, porch: 2, planter: 4, deck: 2, pool: 1, gate: 3});
+});
+
+check('the wall stands on the four edges, open exactly at the three gates on the street side', () => {
+  const layout = siteBandLayout(villa.site, groundRooms(villa));
+  assert.equal(layout.gates.length, 3);
+  for (const g of layout.gates) assert.equal(g.side, 'S', `${g.id} sits in the south wall`);
+  const south = layout.wall.filter(w => w.side === 'S').sort((a, b) => a.a - b.a);
+  for (const g of layout.gates) for (const w of south) assert.ok(w.b <= g.a + 1e-9 || w.a >= g.b - 1e-9, `${g.id} is an opening, not walled over`);
+  const covered = south.reduce((n, w) => n + (w.b - w.a), 0) + layout.gates.reduce((n, g) => n + (g.b - g.a), 0);
+  assert.ok(Math.abs(covered - 25) < 1e-6, 'wall pieces and gates close the south edge');
+  for (const side of ['N', 'W', 'E']) assert.equal(layout.wall.filter(w => w.side === side).length, 1, `${side} wall is whole`);
+  assert.ok(layout.piers.length >= 30);
+});
+
+check('the cars stand in the parking, side by side, facing the car gate', () => {
+  const layout = siteBandLayout(villa.site, groundRooms(villa));
+  const parking = villa.site.features.find(f => f.id === 'parking').rect;
+  assert.equal(layout.cars.length, 2);
+  for (const c of layout.cars) {
+    assert.equal(c.along, 'z', 'nose to the south wall, where the gate is');
+    assert.ok(inside([c.x, c.z], parking));
+    assert.ok(c.z + c.len / 2 <= parking[1] + parking[3] + 1e-9 && c.z - c.len / 2 >= parking[1] - 1e-9);
+  }
+  assert.ok(Math.abs(layout.cars[0].x - layout.cars[1].x) >= 1.9, 'two stalls, not one on the other');
+});
+
+check('the pool lies in the open court: it sits on the court floor, not the ground', () => {
+  const layout = siteBandLayout(villa.site, groundRooms(villa));
+  assert.equal(layout.pools.length, 1);
+  assert.equal(layout.pools[0].floor, true);
+  const counts = siteCounts(layout);
+  assert.equal(counts.wall, 6); assert.equal(counts.gates, 3); assert.equal(counts.pools, 1); assert.equal(counts.cars, 2);
+  assert.match(siteNote(counts), /للتوضيح فقط/);
+  assert.equal(siteNote(siteCounts(siteBandLayout({w: 20, d: 25}))), '', 'a bare plot draws nothing and says nothing');
+});
+
+check('the storey at grade is the level nearest 0 that is not a roof', () => {
+  assert.equal(gradeTemplate(villa), 'level_0');
+  assert.equal(gradeTemplate({levels: [{template: 'roof', kind: 'roof', elevation: 0}, {template: 'g', elevation: .3}, {template: 'up', elevation: 3.5}]}), 'g');
+  assert.equal(gradeTemplate({}), 'level_0');
+});
+
+check('staging never puts furniture on the water', () => {
+  const pool = villa.site.features.find(f => f.id === 'pool').rect;
+  const items = stageSite(villa.site.features);
+  assert.ok(items.some(i => i.kind === 'lounger'), 'the court deck has its loungers');
+  for (const item of items.filter(i => i.kind !== 'pool_ladder')) assert.ok(!inside([item.x, item.z], pool, .2), `${item.kind} at ${item.x},${item.z} stands off the water`);
+  const ladder = items.find(i => i.kind === 'pool_ladder');
+  assert.ok(ladder && inside([ladder.x, ladder.z], pool, .1), 'the steps go into the water at its edge');
+  const raised = items.filter(i => i.y === .45);
+  assert.ok(raised.length, 'the raised seating carries its pieces at its own height');
+});
+
+// The plan: a packet as the projection gives it, one rectangle per room, no walls needed here.
+const level = villa.levels[0];
+const rooms = villa.floors[level.template].rooms;
+const packet = {level_index: level.index, walls: [], openings: [], spaces: rooms.map(r => ({
+  id: `${r.id}@0`, space_id: r.id, name: r.id, x: r.rect[0], z: r.rect[1], w: r.rect[2], d: r.rect[3], area_m2: r.rect[2] * r.rect[3], boundary_basis: 'rectangle_edges'}))};
+
+check('the plan at grade takes in the plot, its wall, gates, pool, parking and gardens', () => {
+  const before = JSON.stringify(villa);
+  const svg = renderGuestFloorSVG(packet, villa);
+  assert.equal(JSON.stringify(villa), before, 'drawing changes nothing in the model');
+  for (const token of ['data-plot-width-m="25"', 'data-plot-depth-m="36"', 'data-layout="site"', 'data-layout="site-floor"',
+    'data-site-kind="pool" data-site-id="pool" data-width-m="9" data-depth-m="5.7"', 'الأرض 25 م', 'الأرض 36 م', 'موقفان',
+    'القياس العام: حدود الأرض', 'السيارات والأشجار في المخطط للتوضيح فقط.', 'والمتقطع البني في السور بوابة']) assert.ok(svg.includes(token), token);
+  const count = kind => (svg.match(new RegExp(`data-site-kind="${kind}"`, 'g')) || []).length;
+  assert.equal(count('boundary_wall'), 6); assert.equal(count('gate'), 3); assert.equal(count('car'), 2); assert.equal(count('pool'), 1);
+  assert.match(svg, /الأرض 25 × 36 م · سور و3 بوابات · مسبح 9 × 5\.7 م · موقفان/);
+  // the building keeps its own measure; the pool on the court floor is drawn over the court's fill
+  assert.match(svg, /data-width-m="23" data-depth-m="36"/);
+  assert.ok(svg.indexOf('data-layout="site-floor"') > svg.indexOf('data-room-key="courtyard@0"'), 'pool above the court');
+  assert.ok(svg.indexOf('data-layout="site"') < svg.indexOf('data-room-key='), 'yards under the rooms');
+});
+
+check('a roof, an upper storey, or a plot with nothing on it draws no site', () => {
+  const twoStorey = {...villa, levels: [...villa.levels, {id: 'L1', name: 'الأول', index: 1, template: 'level_1', elevation: 3.6}],
+    floors: {...villa.floors, level_1: {rooms: rooms.slice(0, 3)}}};
+  const upper = renderGuestFloorSVG({...packet, level_index: 1, spaces: packet.spaces.slice(0, 3)}, twoStorey);
+  assert.ok(!upper.includes('data-site-kind') && !upper.includes('data-plot-width-m'));
+  const roofed = {...villa, levels: [{...villa.levels[0], kind: 'roof', index: 5}, {...villa.levels[0]}]};
+  const roof = renderGuestFloorSVG({...packet, level_index: 5}, roofed);
+  assert.ok(!roof.includes('data-site-kind'));
+  const bare = {...villa, site: {w: 25, d: 36}};
+  const plain = renderGuestFloorSVG(packet, bare);
+  assert.ok(!plain.includes('data-site-kind') && !plain.includes('حدود الأرض'));
+  const open = {...villa, site: {...villa.site, boundary_wall: false}};
+  const noWall = renderGuestFloorSVG(packet, open);
+  assert.ok(noWall.includes('data-site-kind="plot_edge"') && !noWall.includes('data-site-kind="boundary_wall"'), 'no wall stated, the plot edge is dashed');
+});
+
+console.log(`VILLA SAMPLE SITE: ${passed} passed, 0 failed`);

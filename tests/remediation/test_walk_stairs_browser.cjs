@@ -234,7 +234,7 @@ function noWallCrossed(samples,boxes,what){
   // ---------------------------------------------------------------- C. visitor
   if(only.has('visitor')){
     const ORIGIN='https://acs-walk-stairs.test';
-    const {context}=await L.guestContext(browser,L.SIZES[1],ORIGIN);const {page,errors}=await L.openGuest(context,ORIGIN);
+    const {context}=await L.guestContext(browser,L.SIZES[1],ORIGIN);const {page,errors}=await L.openGuest(context,ORIGIN);await L.showResidential(page);
     page.on('console',message=>{if(message.type()==='error')errors.push(message.text());});
     const samples=[];
     try{

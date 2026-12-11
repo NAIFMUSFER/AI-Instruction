@@ -13,9 +13,11 @@ import { ACS_PROJECT_CODE_CONTEXT, RoomEnvironment, ARButton, SCENE_LIMITS, acsB
 import { givenKind, seedOf, stageBuilding } from '../render/staging-plan.mjs';
 import { createStaging } from '../render/staging.mjs';
 import { createStreetBand, sidewalkEye, statedStreets, streetBandLayout } from '../render/street-band.mjs';
+import { createSiteBand, groundRooms, siteBandLayout } from '../render/site-band.mjs';
 import { furnitureFor } from '../render/furniture-models.mjs';
 import { hasUStairs, stairConnections, validateStairReport, withDefaultStairs } from '../core/stairs.mjs';
 import { apartmentFromBrief, apartmentFromRevision, apartmentSample } from '../core/local-apartment.mjs';
+import { villaSample } from '../core/villa-sample.mjs';
 import { statedShapes, statedFeatures } from '../core/brief-program.mjs';
 import { listContextDetails, withContextDetails } from '../core/context-details.mjs';
 import { autoRoofLevels, carryAutoRoof, isRoofLevel, removeAutoRoof, restoreDefaultRoof, roofDisclosure, roofRemovedByUser, withDefaultRoof } from '../core/roof.mjs';
@@ -240,16 +242,24 @@ function scheduleStaging(){
    on the sides the design states (its plot rules, its site's streets, or the entrance side the
    visitor's own words named), never on an assumed one. It stands in the scene beside the model,
    never in it: never selected, counted or exported. */
-let guestStreet=null;
-function disposeGuestStreet(){guestStreet?.dispose();guestStreet=null;}
+let guestStreet=null,guestSite=null;
+function disposeGuestStreet(){guestStreet?.dispose();guestStreet=null;guestSite?.dispose();guestSite=null;}
 function buildGuestStreet(data){
   disposeGuestStreet();
+  // The plot inside its wall (render/site-band.mjs, owner 2026-12-11): the design's own site
+  // features, its wall and gates, presentation only like the street.
+  try{const layout=siteBandLayout(data?.site,groundRooms(data));
+    if(layout.plot&&(layout.surfaces.length||layout.pools.length||layout.wall.length)){guestSite=createSiteBand(layout,{ground:ground?.position.y??-.1,floor:0});scene.add(guestSite.group);}}
+  catch(error){console.warn('ACS site skipped:',error?.message||error);guestSite?.dispose();guestSite=null;}
   const w=Number(data?.site?.w)||0,d=Number(data?.site?.d)||0;
   const streets=statedStreets({site:data?.site,rules:data?.meta?.acs_plot_rules,apartment:data?.meta?.acs_apartment});
   if(!streets.length||!(w>0&&d>0))return;
   // a street must never cost the visitor the model: a fault leaves the view without it
   try{guestStreet=createStreetBand(streetBandLayout([0,0,w,d],streets),{level:ground?.position.y??0});scene.add(guestStreet.group);}
   catch(error){console.warn('ACS street skipped:',error?.message||error);disposeGuestStreet();}
+}
+function siteState(){
+  return guestSite?{shown:guestSite.group.visible&&!!guestSite.group.parent,...guestSite.group.userData.acs_site_band}:{shown:false};
 }
 function streetState(){
   if(!guestStreet)return {shown:false,sides:[],widths:{},sources:{},junctions:[],lamps:0,triangles:0};
@@ -482,7 +492,8 @@ function setModel(data){
     guestJoinery=guestIsWarehouse()?warehouseDockFinish(model,data):doorCasings(model,data,apartmentJoinery(model,data));scene.add(guestJoinery);
     buildGuestStreet(data);
     scheduleStaging();
-    guestView(guestIsWarehouse()?'cutaway':'exterior');
+    // a pool (in a court, behind a wall) is seen from above: the first view shows it
+    guestView(guestIsWarehouse()?'cutaway':guestSite?.counts.pools?'aerial':'exterior');
     // After this build's first frame: photographs in place of the generated surface patterns.
     surfaceTextures??=createSurfaceTextures({renderer,scene,requestRender:()=>window.ACS?.requestGuestRender?.()});
     window.ACS.surfaceTextures=surfaceTextures;
@@ -1601,7 +1612,8 @@ function walkSetup(){
     const room=rooms.find(r=>String(r?.id)===roomId),door=room?.doors?.[Number(index)]||{};
     doors.push({x:c.x,z:c.z,alongX:size.x>=size.z,label:[door.id,door.name,door.kind,roomId,room?.role,room?.name].filter(v=>typeof v==='string').join(' ')});
   }
-  const edge=lastBuilding?.meta?.acs_apartment?.street_edge||lastBuilding?.meta?.street_edge;
+  // The front is the drawn street's side where one is drawn (the villa's is south), as the first view takes it.
+  const edge=guestStreet?.layout.streets[0]?.side||lastBuilding?.meta?.acs_apartment?.street_edge||lastBuilding?.meta?.street_edge;
   const front=STREET_FRONT[edge]||STREET_FRONT.N;
   const door=guestEntrance(doors,enclosed,front);
   let start=door?guestWalkStart(door,blocked):null;
@@ -2911,6 +2923,16 @@ function showResidentialExample(){
   const example=window.ACS.guest?apartmentSample():EXAMPLE;
   return setModel(localGeneratedModel(example,{freshSample:true}));
 }
+// The visitor's first sample (owner 2026-12-11): the courtyard villa with its plot, wall,
+// parking and pool (core/villa-sample.mjs), drawn through the same boundary as any sample.
+function showVillaExample(){
+  return setModel(localGeneratedModel(villaSample(),{freshSample:true}));
+}
+// A fresh copy of a sample as it is drawn, without showing it: an untouched sample saved on
+// this device is told apart from the visitor's own design by being equal to it.
+function sampleCopy(kind){
+  return localGeneratedModel(kind==='villa'?villaSample():apartmentSample(),{freshSample:true});
+}
 document.getElementById('loadExample').onclick=showResidentialExample;
 document.getElementById('loadWarehouse').onclick=()=>{
   statusEl.textContent='بناء مستودع تجارة إلكترونية 120×80 م…';
@@ -3462,17 +3484,20 @@ document.getElementById('loadWarehouse').onclick=()=>{
 /* جسر مع سكربت الدخول العادي: المحرّك جاهز الآن */
 window.ACS = window.ACS || {};
 window.ACS.showExample = showResidentialExample;
+window.ACS.showVillaExample = showVillaExample;
+window.ACS.sampleCopy = sampleCopy;
 window.ACS.setModel = setModel;
 window.ACS.guestView=guestView;
 window.ACS.guestNorth=()=>guestNorth.state();
 window.ACS.stagingState=stagingState;
 window.ACS.streetState=streetState;
+window.ACS.siteState=siteState;
 window.ACS.setStaging=on=>{stagingOn=!!on;stagingChanged();return stagingState();};
 window.ACS.setStagingNight=level=>{guestStaging?.setNight(level);stagingChanged();return stagingState();};
 window.ACS.setGuestNight=setGuestNight;
 window.ACS.guestNight=()=>!!guestNight;
 window.ACS.guestViewState=guestViewState;
-// «تجوّل في عمارة تجريبية» on the first-visit card starts the walk (launch test 2026-12-02).
+// «تجوّل في الفيلا التجريبية» on the first-visit card starts the walk (launch test 2026-12-02).
 window.ACS.startWalk=()=>{if(!model)return false;setMode('walk');return true;};
 window.ACS.walking=()=>walkState.active;
 window.ACS.walkState=()=>({active:walkState.active,feet:walkState.feet,eye:walkState.eye,yaw:walkState.yaw,turned:walkState.turned||0,door:walkState.door,
