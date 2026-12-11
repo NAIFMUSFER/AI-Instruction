@@ -297,6 +297,9 @@ const GAP_JOINS_ROOM = '\\sو\\s*(?:[^\\s0-9]+\\s+)?(?:غرف|مجلس|مجال�
 // «صالة معيشة وطعام لـ8 أشخاص 8 × 5 م»: who a room seats is no size (_SEATS); «مسبح (استراحة
 // صغيرة) مقاسها 10.4 × 8.3 م» is the building's size, no room's (_BUILDING_SAID).
 const SEATS = 'ل[ـ]*\\s*[0-9]{1,3}\\s+(?:اشخاص|شخص|افراد|فرد)(?![\\p{L}\\p{N}_])';
+// «غرفتي نوم، كل واحدة نحو 3.5 × 4 م»: the size is each of those rooms' (final audit 2026-12-11,
+// M-1: it was read nowhere and the free draft drew them 4.18 × 6.27 m). acs_brief_check._EACH.
+const EACH = '[،,]\\s*كل\\s+(?:واحد[هة]?|منها|منهما)(?:\\s+(?:منها|منهما))?';
 const BUILDING_SAID = new RegExp(`(?<![\\p{L}\\p{N}_])(?:ال)?(?:استراح${TA}|فيلا|مبن[يى]|عمار${TA}|منزل|بيت|ارض|مشروع|بناء)(?![\\p{L}\\p{N}_])`, 'u');
 // «مكتب إداري من دورين 10 × 7 م» is a block of storeys, not a room (acs_brief_check._STOREYS);
 // «مستودع مواد غذائية 50 × 36 م» opening a brief is the building, a store room only in a list (_LISTED).
@@ -316,7 +319,7 @@ const sideOf = v => { const [head, ...rest] = v.trim().split(/\s+/u), tail = res
 // «12x14 ft»، «16 × 20 قدم» (G-59): feet, shown converted to metres (acs_brief_check._FEET).
 const FOOT_M = 0.3048, FEET = /^\s*(?:ft|feet|foot|قدم|اقدام)(?![\p{L}\p{N}_])/iu;
 const ROOM_SIZE = new RegExp(`(?<![\\p{L}\\p{N}_.])[وف]?(?<name>${SIZE_NAMES.map(([, p]) => '(?:' + p + ')').join('|')})`
-  + `(?<gap>(?:(?!${GAP_JOINS_ROOM})(?:${SEATS}|[^0-9\\n.،؛:])){0,24}?)(?<a>${SIDE})(?:\\s*(?:م(?:تر)?\\s*)?[×xX*]\\s*|\\s+(?:م(?:تر)?\\s+)?في\\s+)(?<b>${SIDE})(?![0-9.])`, 'gu');
+  + `(?<gap>(?:(?!${GAP_JOINS_ROOM})(?:${SEATS}|${EACH}|[^0-9\\n.،؛:])){0,24}?)(?<a>${SIDE})(?:\\s*(?:م(?:تر)?\\s*)?[×xX*]\\s*|\\s+(?:م(?:تر)?\\s+)?في\\s+)(?<b>${SIDE})(?![0-9.])`, 'gu');
 const SIZE_COUNT_BEFORE = new RegExp(`(?:^|[^\\p{L}\\p{N}])[وف]?([0-9]{1,3}|${Object.keys(SIZE_COUNT_WORDS).join('|')})\\s*$`, 'u');
 // Words that rule an item out, the Saudi forms too («ما أبي/أبغى/نحتاج»، «مافي»، «مو لازم»);
 // review 51. The same text as acs_brief_check.NEGATION and NOT_NEEDED (test_quickgen_brief.mjs

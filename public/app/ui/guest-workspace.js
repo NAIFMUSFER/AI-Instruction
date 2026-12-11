@@ -559,9 +559,23 @@ async function openGuestWorkspace() {
     unsupported.querySelector('.guest-confirm-sizes')?.remove();
     if ((summary.sizes || []).length) unsupported.append(roomSizesTable(summary.sizes));
     unsupported.hidden = !(summary.notDrawn || []).length;
+    // Final audit 2026-12-11 (UX-5, P3-1): sizes the draft replaces are the visitor's to
+    // accept; the button says so, and the way to the asked sizes is a button, not a sentence.
+    const resized = (summary.sizes || []).length > 0;
+    $('guestConfirmDraw').textContent = resized ? 'ارسم بالمقاسات المقترحة' : 'ارسم';
+    $('guestConfirmSizesDesigner')?.remove();
+    if (resized) {
+      const link = document.createElement('a');
+      link.id = 'guestConfirmSizesDesigner'; link.href = '/?signin=1'; link.className = 'guest-invite';
+      link.textContent = 'صمّم بمقاساتي (حساب مجاني)';
+      // The page's sign-in handler (audit UXF-08) carries the brief for this link too.
+      confirmCard.querySelector('.guest-confirm-actions').append(link);
+    }
     $('guestConfirmDraw').hidden = false;
     confirmCard.dataset.mode = 'confirm';
     confirmCard.hidden = false;
+    // A screen reader hears what it is asked to confirm with the button (A-4).
+    $('guestConfirmDraw').setAttribute('aria-describedby', 'guestConfirmTitle guestConfirmRows' + (unsupported.hidden ? '' : ' guestConfirmUnsupported'));
     $('guestConfirmDraw').scrollIntoView({ block: 'nearest' });
     $('guestConfirmDraw').focus({ preventScroll: true });
   }
@@ -615,6 +629,7 @@ async function openGuestWorkspace() {
     choices.hidden = !choices.children.length;
     $('guestConfirmUnsupported').hidden = true;
     $('guestConfirmDraw').hidden = true;
+    $('guestConfirmSizesDesigner')?.remove();
     confirmCard.dataset.mode = 'question';
     confirmCard.hidden = false;
     pointToCard();
@@ -634,6 +649,7 @@ async function openGuestWorkspace() {
     $('guestConfirmRows').hidden = true;
     $('guestConfirmUnsupported').hidden = true;
     $('guestConfirmDraw').hidden = true;
+    $('guestConfirmSizesDesigner')?.remove();
     const choices = $('guestConfirmChoices');
     choices.replaceChildren(...conflicts.map(conflict => {
       const item = document.createElement('li');

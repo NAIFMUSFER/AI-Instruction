@@ -500,9 +500,58 @@ class AnnotationTests(unittest.TestCase):
 
     def test_gross_area_is_measured_to_outer_faces(self):
         _, _, d = drafting(home())
-        # Walled footprint 10.2 x 6.7 plus the recessed porch inside its west wall.
-        self.assertGreater(d["gross_area_outer_faces_m2"], 10.2 * 6.7)
-        self.assertLess(d["gross_area_outer_faces_m2"], 10.2 * 8.0)
+        # Walled footprint 10.2 x 6.7. The porch only meets the corridor's south wall:
+        # it is open to the air outside the walls, so neither the footprint nor the
+        # rooms' net total counts it; it is given apart (final audit 2026-12-11, AE-1).
+        self.assertAlmostEqual(d["gross_area_outer_faces_m2"], 10.2 * 6.7, places=2)
+        porch = next(t for t in d["tags"] if t["role"] == "porch")
+        self.assertAlmostEqual(d["net_area_open_air_m2"], porch["net_area_m2"], places=2)
+        self.assertAlmostEqual(d["net_area_total_m2"], sum(t["net_area_m2"] for t in d["tags"] if t["role"] != "porch"),
+                               places=2)
+        self.assertLess(d["net_area_total_m2"], d["gross_area_outer_faces_m2"])
+
+    def test_a_pool_its_deck_and_an_outdoor_seat_stay_out_of_the_totals(self):
+        """Final audit 2026-12-11 (AE-1): the pool villa's sheet gave a net total of 367.18 m²
+        over a 346.50 m² footprint: the pool, its deck and the shaded seat were counted."""
+        model = home()
+        rooms = model["floors"]["g"]["rooms"]
+        del rooms[3]                                    # no porch: the house is 10.2 x 6.7
+        rooms += [
+            {"id": "seat", "name": "جلسة خارجية مظللة", "role": "terrace", "walls": "none",
+             "rect": [0.1, 6.6, 3.0, 3.0], "doors": [], "windows": []},
+            {"id": "deck", "name": "سطح المسبح", "role": "deck", "walls": "none",
+             "rect": [3.1, 6.6, 7.0, 1.0], "doors": [], "windows": []},
+            {"id": "pool", "name": "المسبح", "role": "pool", "walls": "none",
+             "rect": [3.1, 7.6, 7.0, 2.0], "doors": [], "windows": []},
+        ]
+        rev, _, d = drafting(model)
+        self.assertAlmostEqual(d["gross_area_outer_faces_m2"], 10.2 * 6.7, places=2)
+        inside = sum(t["net_area_m2"] for t in d["tags"] if t["role"] not in ("terrace", "deck", "pool"))
+        outside = sum(t["net_area_m2"] for t in d["tags"] if t["role"] in ("terrace", "deck", "pool"))
+        self.assertAlmostEqual(d["net_area_total_m2"], inside, places=2)
+        self.assertAlmostEqual(d["net_area_open_air_m2"], outside, places=2)
+        self.assertLess(d["net_area_total_m2"], d["gross_area_outer_faces_m2"])
+        sheet = D.sheet_for(rev.model)
+        texts = [op["text"] for op in D.sheet_ops(d, sheet, D.Paper(sheet), model=rev.model, page_number=1,
+                                                   page_count=1, title_en="Level 0", revision_id="r",
+                                                   model_hash="m", provenance_hash="p", schedule=True)
+                 if op["op"] == "text"]
+        self.assertIn("مجموع المساحات الصافية الداخلية", texts)
+        self.assertIn("مساحات مكشوفة (مسبح، سطح، جلسة خارجية)", texts)
+        self.assertIn(D.fmt_area(d["net_area_open_air_m2"]), texts)
+        self.assertNotIn("مجموع المساحات الصافية", texts, "the single total is replaced, not repeated")
+
+    def test_recessed_porch_stays_in_the_footprint(self):
+        model = home()
+        rooms = model["floors"]["g"]["rooms"]
+        # A store beside the porch: the porch now has walls on two sides (the corridor's
+        # south wall and the store's west wall), so it lies in a notch of the outline.
+        rooms[2]["doors"].append(door("hall_store", "S", 4.5))
+        rooms.append({"id": "store", "name": "مخزن", "role": "storage", "rect": [3.1, 6.6, 3.0, 1.4],
+                      "doors": [door("store_hall", "N", 1.5)], "windows": []})
+        _, _, d = drafting(model)
+        self.assertGreater(d["gross_area_outer_faces_m2"], 10.2 * 6.7 + 3.0)
+        self.assertIn("net_area_open_air_m2", d)
 
 
 class SheetTests(unittest.TestCase):

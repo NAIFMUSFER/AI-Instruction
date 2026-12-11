@@ -277,10 +277,12 @@ _GAP_JOINS_ROOM = (r"\sو\s*(?:[^\s\d]+\s+)?(?:غرف|مجلس|مجالس|صال
                    r"|دور(?:ه|تا|تي|تان|تين|ات)\s+(?:ال)?مياه|حمام|درج|ممر|غسيل)")
 # «صالة معيشة وطعام لـ8 أشخاص 8 × 5 م»: who a room seats is no size (study corpus 2026-12-10).
 _SEATS = r"ل\s*\d{1,3}\s+(?:اشخاص|شخص|افراد|فرد)(?![\w])"
+# «غرفتي نوم، كل واحدة نحو 3.5 × 4 م»: the size is each of those rooms' (final audit 2026-12-11, M-1).
+_EACH = r"[،,]\s*كل\s+(?:واحد[هة]?|منها|منهما)(?:\s+(?:منها|منهما))?"
 # «مسبح (استراحة صغيرة) مقاسها 10.4 × 8.3 م» is the building's size, not the pool's.
 _BUILDING_SAID = re.compile(r"(?<![\w])(?:ال)?(?:استراحه|فيلا|مبني|عماره|منزل|بيت|ارض|مشروع|بناء)(?![\w])")
 _SIZE = re.compile(_B + r"[وف]?(?P<name>" + "|".join("(?:%s)" % p for _, p, _ in _SIZE_NAMES) + r")"
-                   + r"(?P<gap>(?:(?!" + _GAP_JOINS_ROOM + r")(?:" + _SEATS + r"|[^\d\n.،؛:])){0,24}?)(?P<a>" + SIDE + r")" + _BY
+                   + r"(?P<gap>(?:(?!" + _GAP_JOINS_ROOM + r")(?:" + _SEATS + r"|" + _EACH + r"|[^\d\n.،؛:])){0,24}?)(?P<a>" + SIDE + r")" + _BY
                    + r"(?P<b>" + SIDE + r")(?![\d.])")
 # A count is the count of a stated size (its size row holds it) only when the size is said
 # with it: «و3 غرف نوم وصالة عائلية ودرج 4.1 × 3.4 م» and «وصالتين ومطبخ … وغسيل 2.2 × 1.8 م»

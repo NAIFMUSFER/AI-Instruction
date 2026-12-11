@@ -181,7 +181,8 @@ const stairOf=model=>JSON.stringify(Object.values(model.floors).flatMap(f=>f.roo
   // A living room or bedrooms sized in the brief are rooms, not the building («أبعاد متعارضة للمبنى» before).
   const living=read(BASE+'الصالة 5 × 5 م، ثلاث غرف نوم 4 × 4 م');
   assert.deepEqual(living.model.site,{w:20,d:25});
-  assert.match(sizesText(living),/^مقاسات الغرف: طلبت الصالة 5\.00 × 5\.00 م صافيًا وتُرسم [\d.]+ × [\d.]+ م صافيًا و[\d.]+ × [\d.]+ م صافيًا، وطلبت غرف النوم 4\.00 × 4\.00 م صافيًا وتُرسم /);
+  // Final audit 2026-12-11 (M-1): each drawn size names the storey or the room it is drawn for.
+  assert.match(sizesText(living),/^مقاسات الغرف: طلبت الصالة 5\.00 × 5\.00 م صافيًا وتُرسم [\d.]+ × [\d.]+ م صافيًا \(الأرضي\) و[\d.]+ × [\d.]+ م صافيًا \(الأول والثاني\)، وطلبت غرف النوم 4\.00 × 4\.00 م صافيًا وتُرسم [\d.]+ × [\d.]+ م صافيًا \(غرفة نوم ١\) و[\d.]+ × [\d.]+ م صافيًا \(غرفة نوم ٢\) و[\d.]+ × [\d.]+ م صافيًا \(غرفة النوم الرئيسية\)\./);
   assert.equal(living.card.sizes[0].label,'الصالة');assert.equal(living.card.sizes[0].drawn.length,2,'one line per size drawn');
   // The building's, the land's and the courtyard's sizes are never read as a room's.
   for(const text of ['عمارة سكنية فيها صالة ومطبخ والمبنى ٢٠ × ٢٥ م، 3 أدوار',BASE+'على قطعة أرض 28 × 34 م، بدرج مركزي',BASE+'بفناء مركزي 4 × 5 م'])
@@ -195,4 +196,21 @@ const stairOf=model=>JSON.stringify(Object.values(model.floors).flatMap(f=>f.roo
   assert.equal(caught(()=>local.apartmentFromRevision('خل المدخل من الشرق والمطبخ 5 × 4 م',plain.model)).message,
     'تثبّت المسودة المجانية مقاسات الغرف في كل شقة؛ تحديد مقاس المطبخ (5.00 × 4.00 م صافيًا) يحتاج إلى المصمم بالذكاء الاصطناعي.');
   console.log('PASS I: a room size asked for is named beside the clear size drawn, never dropped; a revision refuses it');
+}
+
+// J · final audit 2026-12-11 (M-1, AE-4, AE-5, AE-6): the card states what the brief counted,
+// names what the draft does not draw, and does not list the entrance canopy it draws.
+{
+  const master=BASE+'كل شقة فيها غرفة نوم رئيسية وغرفتي نوم';
+  for(const words of ['غرفتي نوم','غرفتين نوم','غرفتان نوم']){
+    const bedrooms=row(read(master.replace('غرفتي نوم',words)).card,'bedrooms');
+    assert.deepEqual([bedrooms.value,bedrooms.assumed],['3 في كل شقة',false],words);
+  }
+  const listed=read(master+'، ومظلة فوق المدخل، واتجاه صعود الدرج واضح، ومجاري الخدمات مجمعة، وشاشات تظليل على الواجهة الغربية، ومظلات للسيارات في الموقع.').card.notDrawn;
+  assert.deepEqual(listed,['لم يُطبَّق: المظلات، اتجاه صعود الدرج، مجاري الخدمات، شاشات التظليل (ذُكر في وصفك، ولا تمثله المسودة المجانية بعد)']);
+  for(const canopy of ['ومظلة فوق المدخل.','ومظلة المدخل.','ومدخل رئيسي بمظلة.'])
+    assert.deepEqual(read(master+'، '+canopy).card.notDrawn,[],canopy);
+  const hidden=read(master+'، وباب الشقة لا يكشف الصالة: زاوية تحجب الرؤية.').card.notDrawn.join(' ');
+  assert.match(hidden,/باب الشقة الذي يحجب رؤية الصالة \(يقابل باب الشقة باب الصالة في المسودة المجانية\)/);
+  console.log('PASS J: the card counts the bedrooms said, names what it does not draw, and keeps the entrance canopy it draws off the list');
 }

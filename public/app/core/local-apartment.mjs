@@ -358,7 +358,7 @@ function orientFloor(floor,turns,width,depth) {
 
 const assumptions = [
   'مخطط محلي مفاهيمي بشقتين وثلاث غرف نوم لكل شقة. أبعاد الغرف الفعلية مشتقة من المخطط وقد تختلف عن الأهداف النصية.',
-  'الدرجات والبسطات وفتحات البلاطات ممثلة بين الأدوار السكنية. المصعد حيّز مقترح، والوصول إلى سطح الخدمات يحتاج إلى تصميم.',
+  'الدرجات والبسطات وفتحات البلاطات ممثلة بين الأدوار السكنية. المصعد حيّز مقترح يُحدَّد مقاسه مع مورّد المصعد قبل تثبيت جدران الشقق، والوصول إلى سطح الخدمات يحتاج إلى تصميم.',
   'الأثاث والتشطيبات اقتراحات للمقياس. مجاري الخدمات والمواقف والارتدادات والتحقق الإنشائي والتنظيمي تحتاج إلى مراجعة مستقلة.'
 ];
 
@@ -794,15 +794,30 @@ function statedRoomSizes(t) {
 }
 // The sizes the model draws for those rooms in every flat and floor, the longer side first
 // when the visitor wrote it first.
+// Two sizes say where each is drawn: the room's name («غرفة نوم ١»), else its storeys
+// («الأرضي» against «الأول والثاني», the living room a balcony shortens), else its flat
+// (final audit 2026-12-11: «الصالة 6.97 × 4.18 / 5.38 × 4.18» said neither).
 function drawnRoomSizes(model,size) {
-  const seen=new Set();
-  for(const floor of Object.values(model.floors)) for(const room of floor.rooms) {
+  const seen=new Map();
+  for(const [template,floor] of Object.entries(model.floors)) for(const room of floor.rooms) {
     if(!room.unit_id||!size.ids.some(id=>room.id===room.unit_id+'_'+id)) continue;
     const [w,d]=size.basis===CENTRELINE?room.rect.slice(2):clearRoomSize(room,floor.rooms,model);
     const [long,short]=[Math.max(w,d),Math.min(w,d)];
-    seen.add(size.sides[0]>=size.sides[1]?sizeSaid(long,short,size.basis):sizeSaid(short,long,size.basis));
+    const text=size.sides[0]>=size.sides[1]?sizeSaid(long,short,size.basis):sizeSaid(short,long,size.basis);
+    const where=seen.get(text)||{rooms:new Set(),levels:new Set(),units:new Set()};
+    where.rooms.add(room.name);where.units.add(room.unit_id.split('_').pop());
+    for(const level of model.levels||[]) if(level.template===template) where.levels.add(level.index);
+    seen.set(text,where);
   }
-  return [...seen];
+  const all=[...seen];
+  if(all.length<2) return all.map(([text])=>text);
+  const apart=key=>new Set(all.map(([,where])=>[...where[key]].sort().join('|'))).size===all.length&&all.every(([,where])=>where[key].size);
+  const by=apart('rooms')&&all.every(([,where])=>where.rooms.size===1)?'rooms':apart('levels')?'levels':apart('units')?'units':null;
+  const unitWord={east:'الشقة الشرقية',west:'الشقة الغربية'};
+  const say=where=>by==='rooms'?[...where.rooms][0]
+    :by==='levels'?[...where.levels].sort((a,b)=>a-b).map(i=>levelsAr[i]||String(i)).join(' و')
+    :[...where.units].map(u=>unitWord[u]||u).join(' و');
+  return all.map(([text,where])=>by?text+' ('+say(where)+')':text);
 }
 
 // Values the visitor typed in the form: a positive number, or nothing. Never a prefilled default.
@@ -1143,6 +1158,10 @@ function buildRequestedApartment(t,form,options) {
     unsupported('ذكرت '+total+' شقق إجمالاً، وتضع هذه المسودة المجانية شقتين في كل دور ('+2*levels+' شقق في '+levels+' أدوار). حدّد عدد الأدوار أو العدد الإجمالي الصحيح، أو اطلب توزيعاً آخر.');
   // Any stated bedroom count («أربع غرف نوم», «كل شقة فيها ٤ غرف نوم») is compared with the plan's three.
   const bedroomCounts=[...t.matchAll(new RegExp('(?<![ء-ي\\d])و?'+count+'\\s*غرف(?:ه)?\\s*(?:ال)?نوم','g'))].map(m=>asCount(m[1]));
+  // «غرفة نوم رئيسية … وأضف غرفتي نوم» states three bedrooms, as the plan draws them: «فهمنا» said
+  // «لم تحدد عددها» (final audit 2026-12-11, M-1).
+  if(!bedroomCounts.length&&/غرف[هة]\s+(?:ال)?نوم\s+(?:ال)?(?:رئيسي[هة]|ماستر)|(?<![ء-ي])(?:ال)?ماستر(?![ء-ي])/.test(t)
+    &&/(?<![ء-ي])[وف]?(?:غرفتي|غرفتين|غرفتان)\s+(?:ال)?نوم/.test(t)) bedroomCounts.push(3);
   const bedroomsStated=bedroomCounts.length>0;
   const notDrawn=[];
   // In a brief the visitor sees these in «فهمنا» before drawing; a revision has no card, so it still refuses.
@@ -1229,11 +1248,22 @@ function buildRequestedApartment(t,form,options) {
   const unmapped=[[/(?<![ء-ي])(?:و|ب|ل)?(?:ال)?(?:مواقف|باركنج|كراج|جراج)(?![ء-ي])/,'مواقف السيارات'],[setbacksStated.length?/(?!)/:/ارتداد/,'الارتدادات'],
     [/(?<![ء-ي])(?:و|ب|ل)?(?:ال)?حديق[هة](?![ء-ي])/,'الحديقة'],[/(?<![ء-ي])(?:و|ب|ل)?(?:ال)?مصلى(?![ء-ي])/,'المصلى'],
     [/(?<![ء-ي])(?:و|ب|ل)?(?:ال)?(?:حارس|غرفه\s+(?:ال)?حارس)(?![ء-ي])/,'غرفة الحارس'],[/(?<![ء-ي])(?:و|ب|ل)?(?:ال)?سور(?![ء-ي])/,'السور'],
-    [/تشطيب|رخام|بورسلان|جرانيت|حجر\s+(?:فاتح|طبيعي|رياض)/,'التشطيبات والمواد'],[/تكييف|مكيفات|سبليت/,'التكييف'],
+    [/تشطيب|رخام|بورسلان|جرانيت|حجر\s+(?:محلي\s+)?(?:فاتح|طبيعي|رياض|محلي)|كسو[هة]\s+حجري[هة]|برونزي/,'التشطيبات والمواد'],[/تكييف|مكيفات|سبليت/,'التكييف'],
     [/(?:الواح|طاقه)\s+شمسيه/,'الطاقة الشمسية'],[/(?<![ء-ي])(?:و|ب|ل)?(?:ال)?خزان(?:ات)?(?![ء-ي])/,'الخزانات'],
-    [/كاميرات|كاميرا/,'الكاميرات'],[/(?<![ء-ي])(?:و|ب|ل)?(?:ال)?مظل(?:ه|ات)(?![ء-ي])/,'المظلات'],
+    // The entrance canopy is drawn on the ground floor: only another canopy is not applied (AE-6).
+    [/كاميرات|كاميرا/,'الكاميرات'],[/(?<![ء-ي])(?:و|ب|ل)?(?:ال)?مظل(?:ه|ات)(?![ء-ي])/,'المظلات',
+      offRoof.replace(/مدخل[^،.\n]{0,60}?مظل(?:ه|ة)|مظل(?:ه|ة)\s+(?:(?:فوق|على|علي|عند|امام|أمام|ل)\s*)?(?:ال)?مدخل/g,' ')],
+    // Final audit 2026-12-11 (M-1): review items the free draft never draws, named, not dropped.
+    [/اتجاه\s+(?:فتح\s+)?(?:ال)?(?:ابواب|باب)/,'اتجاه فتح الأبواب'],
+    [/اتجاه\s+(?:ال)?(?:صعود|طلوع)|(?:صعود|طلوع)\s+(?:ال)?درج/,'اتجاه صعود الدرج'],
+    // The free draft centres the flat door and the living-room door on the foyer's two walls (AE-4).
+    [/(?:تحجب|يحجب|تمنع|يمنع|تستر|يستر)\s+(?:ال)?(?:رؤي[هة]|كشف|نظر)[^.\n]{0,30}صال|زاوي[هة][^.\n]{0,30}(?:تحجب|يحجب)/,'باب الشقة الذي يحجب رؤية الصالة (يقابل باب الشقة باب الصالة في المسودة المجانية)'],
+    [/(?<![ء-ي])(?:ال)?مسارات?\s+(?:فعلي|حرك|ال?حرك)|تتب[عّ]+\s[^.\n]{0,30}مسار/,'المسارات على المخطط'],
+    [/(?:صافي|اجمالي)\s+(?:ال)?(?:مساح[هة]|مسطح)[^.\n]{0,12}(?:شق[هة]|دور)|(?:ال)?مسطح\s+(?:ال)?مبني/,'جدول صافي مساحة كل شقة والمسطح المبني لكل دور'],
+    [/مجاري\s+(?:ال)?خدمات|(?<![ء-ي])(?:ال)?(?:شفتات|داكت)(?![ء-ي])/,'مجاري الخدمات'],
+    [/شاشات\s+(?:ال)?تظليل|(?<![ء-ي])(?:ال)?مشربي(?:ه|ات)(?![ء-ي])/,'شاشات التظليل'],
     [/غرف(?:ه|ة)?\s+مكتب|(?<![ء-ي])(?:و|ب|ل)?(?:ال)?مكتب(?![ء-ي])/,'غرفة المكتب']]
-    .filter(([pattern])=>pattern.test(offRoof)).map(([,label])=>label);
+    .filter(([pattern,,text])=>pattern.test(text??offRoof)).map(([,label])=>label);
   if(unmapped.length)
     cannotDraw('unmapped','لم يُطبَّق: '+unmapped.join('، ')+' (ذُكر في وصفك، ولا تمثله المسودة المجانية بعد)',
       'تعديل المدخل والفناء لا يشمل: '+unmapped.join('، ')+'. افصل هذا الطلب في وصف جديد حتى لا نفقد جزءاً منه.');

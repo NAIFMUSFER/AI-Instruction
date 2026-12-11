@@ -199,6 +199,11 @@ class RoomSizes(unittest.TestCase):
     def test_who_a_room_seats_is_no_size(self):
         self.assertEqual(sizes("استراحة: وصالة معيشة وطعام لـ8 أشخاص 8 × 5 م، ومطبخ"), [("living", [8.0, 5.0], 1)])
 
+    def test_each_of_them_names_every_room(self):
+        # Final audit 2026-12-11 (M-1): «غرفتي نوم، كل واحدة نحو 3.5 × 4» sized both bedrooms.
+        self.assertEqual(sizes("شقة فيها غرفتي نوم، كل واحدة نحو 3.5 × 4 م، ومطبخ"), [("bedroom", [3.5, 4.0], 2)])
+        self.assertEqual(sizes("وثلاث غرف نوم، كل منها 4 × 4 م"), [("bedroom", [4.0, 4.0], 3)])
+
     def test_the_buildings_size_is_no_rooms(self):
         brief = "مجلس بغرفة نوم ومسبح (استراحة صغيرة) مقاسها 10.4 × 8.3 م: ومسبح 5.55 × 2.7 م"
         self.assertEqual([r["sides"] for r in rows(brief, "stated_pool_size_m")], [[5.55, 2.7]])
