@@ -402,7 +402,7 @@ def stated_requirements(rows, brief):
     «٤ أدوار») is not his: it is read again from those words, or left out when
     they state several numbers, and the brief is then read for it
     (acs_brief_check.held_to_its_words; D.requirements_for reads the brief)."""
-    from acs_brief_check import held_to_its_words
+    from acs_brief_check import held_to_its_words, plot_conflict
     from acs_plan_projection import _requirements
     from acs_plan_review import canonical
     from types import SimpleNamespace
@@ -427,6 +427,11 @@ def stated_requirements(rows, brief):
             raise bad
         kept.append(row)
     _requirements(SimpleNamespace(requirements_json=canonical(kept), brief=brief))
+    # Live 2026-12-11: a plot the brief says and a different one in the fields held the
+    # fields' and dropped the brief's without a word (acs_brief_check.plot_conflict).
+    clash = plot_conflict(brief, kept)
+    if clash:
+        raise PlanError("BRIEF_FIELDS_CONFLICT", clash)
     return kept
 
 

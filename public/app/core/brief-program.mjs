@@ -134,6 +134,8 @@ const siteBy=`(?:\\s*[×x]\\s*|\\s*(?:م(?:ترا?)?)?\\s+في\\s+)`;
 // A number of floors, rooms or flats after «في» is no side: «أرض 600 في 3 أدوار».
 const notSide=`(?!\\s*(?:%|(?:ال)?(?:دور|ادوار|طابق|طوابق|غرف|غرفه|شقق|شقه|محلات|محل|مكاتب|فصول)(?![\\p{L}])))`;
 const sitePair=`${siteSaid}(?<n>${N})${siteBy}(?<d>${N})\\s*(?<u>${U})(?![\\p{L}\\p{N}²])`;
+// «أرض 25 في 30» with no unit: asked about (analyzeBrief), never read as metres here.
+const unitlessPair=`(?<![\\p{L}\\p{N}])${siteSaid}(?<n>${N})${siteBy}(?<d>${N})(?![\\p{L}\\p{N}]|\\.[0-9])${notSide}(?!\\s*${U}(?![\\p{L}\\p{N}²]))`;
 const buildingSides=[
   ['building_width_m',`عرض\\s+${building}\\s*[:=]?\\s*(?<n>${N})\\s*(?<u>${U})(?![\\p{L}\\p{N}²])`],
   ['building_depth_m',`(?:عمق\\s+${building}|(?<=عرض\\s+${building}[^،.\\n]{0,40})و?عمق(?:ه|ها))\\s*[:=]?\\s*(?<n>${N})\\s*(?<u>${U})(?![\\p{L}\\p{N}²])`],
@@ -1375,7 +1377,6 @@ export function analyzeBrief(brief) {
       add('site_depth_m',match.groups.d,match.groups.u,match,chunk.index,'inferred');
     }
     // لا نفترض المتر لزوج بلا وحدة. تبقى الإجابة المؤكدة إدخالًا مستقلًا من المستخدم.
-    const unitlessPair=`(?<![\\p{L}\\p{N}])${siteSaid}${N}${siteBy}${N}(?![\\p{L}\\p{N}]|\\.[0-9])${notSide}(?!\\s*${U}(?![\\p{L}\\p{N}²]))`;
     for(const match of text.matchAll(new RegExp(unitlessPair,'giu'))){
       const quote=chunk[0].slice(match.index,match.index+match[0].length);
       questions.push('أكّد وحدة أبعاد الموقع «'+quote+'» وترتيب العرض والعمق، ثم أدخل القيم بالمتر في الحقول.');
@@ -1497,6 +1498,51 @@ function sizeRow(r, analysis, type) {
   return r;
 }
 
+// Live 2026-12-11: «على أرض 25 في 30» while the step ١ fields still held 20 × 25 from the
+// project's last plan; the confirmation held 20 × 25 and said nothing of the brief's plot.
+// The fields must be the plot the brief says, either order and both of them: «أرض 20 × 30 م»
+// in its own unit (the designer's path does not hold that pair, since its order is read,
+// not said), and a plot said with no unit, which analyzeBrief asks about and the fields
+// answer, in metres or in feet. Anything else is refused, naming the brief's words and the
+// fields' numbers. acs_brief_check.plot_conflict refuses the same on the server.
+const PLOT_TOL=0.05;
+function briefPlots(brief){
+  const out=[];
+  for(const chunk of String(brief??'').matchAll(/[^\n؛;!?؟]+/gu)){
+    const text=normal(chunk[0]),quote=m=>chunk[0].slice(m.index,m.index+m[0].length).trim();
+    for(const m of text.matchAll(new RegExp(sitePair,'giu'))){
+      const sides=[Number(m.groups.n),Number(m.groups.d)].map(v=>Math.round(v*factor(m.groups.u)*100)/100);
+      if(sides.every(v=>v>=2&&v<=1000))out.push({readings:[sides],quote:quote(m)});
+    }
+    for(const m of text.matchAll(new RegExp(unitlessPair,'giu'))){
+      // «أرض 60 في 80 قدم»: in feet (acs_brief_check._plot reads it so); no unit: metres or feet.
+      const sides=[Number(m.groups.n),Number(m.groups.d)],inFeet=sides.map(v=>Math.round(v*FOOT_M*100)/100);
+      const feet=FEET.exec(text.slice(m.index+m[0].length));
+      if(sides.every(v=>v>=2&&v<=1000))out.push({readings:feet?[inFeet]:[sides,inFeet],
+        quote:feet?chunk[0].slice(m.index,m.index+m[0].length+feet[0].length).trim():quote(m)});
+    }
+  }
+  return out;
+}
+export function plotConflict(brief,width,depth,before){
+  const words={site_width_m:'عرض الأرض',site_depth_m:'عمق الأرض'};
+  const typed=[['site_width_m',width],['site_depth_m',depth]].filter(([,v])=>typeof v==='number'&&Number.isFinite(v)&&v>0);
+  if(!typed.length)return null;
+  const values=typed.map(([,v])=>v).sort((a,b)=>a-b);
+  const shown=typed.map(([m,v])=>words[m]+' '+v+' م').join(' و');
+  const fits=sides=>{
+    const s=[...sides].sort((a,b)=>a-b);
+    return values.length===2?values.every((v,i)=>Math.abs(v-s[i])<=PLOT_TOL):s.some(x=>Math.abs(x-values[0])<=PLOT_TOL);
+  };
+  for(const plot of briefPlots(brief)){
+    if(!plot.readings.some(fits))
+      return 'تعارض بين الوصف والحقول في أبعاد الأرض: الوصف يذكر «'+plot.quote+'» والحقول '+shown+'. صحّح أحدهما قبل '+before+'.';
+    if(values.length===1)
+      return 'الوصف يذكر أبعاد الأرض «'+plot.quote+'» وفي الحقول '+shown+' وحده. اكتب العرض والعمق كليهما بالمتر قبل '+before+'.';
+  }
+  return null;
+}
+
 export function buildBriefProgram(input) {
   const text=input.brief?.trim();
   if(!text)throw new Error('اكتب وصف المشروع أولًا.');
@@ -1573,6 +1619,9 @@ export function buildBriefProgram(input) {
     if(!r)throw new Error('ورد متطلب '+requirementLabel(c)+' في الوصف. أضفه إلى البرنامج قبل التأكيد.');
     if(Math.abs(r.expected-c.expected)>1e-8)throw new Error('تعارض بين الوصف والحقول في '+requirementLabel(c)+'. صحّح الوصف أو القيمة قبل التوليد.');
   }
+  const clash=plotConflict(text,known.get(requirementKey({metric:'site_width_m'}))?.expected,
+    known.get(requirementKey({metric:'site_depth_m'}))?.expected,'التوليد');
+  if(clash)throw new Error(clash);
 
   // Requirement ids are provenance identities, not row positions. Preserve an
   // unambiguous stored id when the same requirement/value and exact evidence
@@ -1746,6 +1795,9 @@ export function buildStatedProgram(input){
     }else continue;
     requirements.push({id:'stated-'+metric,metric,...row,source:'requested',confirmed:true});
   }
+  const typedSide=metric=>blank(fields[metric])?null:Number(normalizeNumberText(String(fields[metric])));
+  const clash=plotConflict(text,typedSide('site_width_m'),typedSide('site_depth_m'),'التصميم');
+  if(clash)throw new Error(clash);
   return {brief,requirements};
 }
 // «عرض الأرض 30 م، عمق الأرض 40 م، عدد الأدوار 5»: what a design will be held to, or ''.

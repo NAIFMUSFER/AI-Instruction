@@ -643,7 +643,9 @@ def deed_sides(brief):
 
 
 def _plot(reader, stated):
-    if {"site_width_m", "site_depth_m"} & stated:
+    # Both sides held (the step ١ fields, plot_conflict keeping them to the brief's plot):
+    # nothing to read. One side alone leaves the plot to be read, so its other side is held.
+    if {"site_width_m", "site_depth_m"} <= stated:
         return
     trapezoid = next((t for t in _TRAPEZOID.finditer(reader.low) if not reader.negated(t.start())), None)
     deed = deed_sides(reader.brief)
@@ -672,6 +674,61 @@ def _plot(reader, stated):
                 return
             reader.add("stated_plot_m", m.start(), end, "أبعاد الأرض", said + _pair(a, b), round(a * b, 2),
                        sides=[a, b])
+
+
+# Live 2026-12-11: «مبنى إداري … على أرض 25 في 30» started a design held to 20 × 25 m, the
+# step ١ fields the project kept from its last plan; _plot does not read a plot the stated
+# rows hold, so the brief's plot was dropped and nothing said so. The plot typed in the
+# fields must be the one the brief says, either order and both sides: in its own unit, or
+# for a pair said with no unit in metres or in feet (the page asks which, brief-program.mjs
+# plotConflict). Anything else is refused before a design or a generation starts.
+_METRE_AFTER = re.compile(r"\s*(?:م|متر|مترا|امتار|m)(?![\w²2])")
+_SITE_WORDS = {"site_width_m": "عرض الأرض", "site_depth_m": "عمق الأرض"}
+
+
+def brief_plot(brief):
+    """The plot ``brief`` states, read as _plot reads it with nothing held, or None."""
+    if not isinstance(brief, str) or not brief.strip():
+        return None
+    reader = _Reader(brief)
+    _plot(reader, set())
+    return next((r for r in reader.rows if r["metric"] == "stated_plot_m"), None)
+
+
+def plot_conflict(brief, rows):
+    """The plain Arabic refusal of a plot in ``rows`` (site_width_m, site_depth_m: the
+    step ١ fields, or the brief's own words) unlike the plot ``brief`` states, or None."""
+    typed, form = {}, False
+    for row in rows or ():
+        if isinstance(row, dict) and row.get("metric") in _SITE_WORDS and type(row.get("expected")) in (int, float) \
+                and row["expected"] > 0:
+            typed.setdefault(row["metric"], float(row["expected"]))
+            form = form or row.get("source_id") in (None, "brief:form")
+    plot = brief_plot(brief) if typed else None
+    sides = plot.get("sides") if plot else None
+    if not sides:
+        return None
+    readings = [list(sides)]
+    span = plot.get("source_span") or {}
+    unitless = "قدم" not in str(plot.get("shown")) and not plot.get("deed_m") \
+        and not re.search(r"\d\s*(?:م|متر|m)(?![\w²2])", plot.get("evidence") or "") \
+        and not _METRE_AFTER.match(brief[span.get("end", len(brief)):])
+    if unitless:
+        readings.append([round(v * FOOT_M, 2) for v in sides])
+    values = sorted(typed.values())
+    shown = " و".join("%s %s م" % (_SITE_WORDS[m], _f(typed[m])) for m in ("site_width_m", "site_depth_m") if m in typed)
+
+    def fits(pair):
+        pair = sorted(pair)
+        if len(values) == 2:
+            return all(abs(v - p) <= LENGTH_TOL for v, p in zip(values, pair))
+        return any(abs(values[0] - p) <= LENGTH_TOL for p in pair)
+    said = str(plot.get("evidence") or "").strip()
+    if not any(fits(pair) for pair in readings):
+        return "تعارض بين الوصف والحقول في أبعاد الأرض: الوصف يذكر «%s» والحقول %s. صحّح أحدهما قبل البدء." % (said, shown)
+    if len(values) == 1 and form:     # a side of the brief's own words leaves its plot read (_plot)
+        return "الوصف يذكر أبعاد الأرض «%s» وفي الحقول %s وحده. اكتب العرض والعمق كليهما بالمتر قبل البدء." % (said, shown)
+    return None
 
 
 # Owner 2026-12-01: a size the owner writes is CLEAR internal, between the finished

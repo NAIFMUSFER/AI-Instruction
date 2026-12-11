@@ -1657,7 +1657,12 @@ async function designHeld(brief,requirements,source){
       items=rows.filter(r=>r.advisory!==true).map(r=>r.label+': '+r.shown);
       notDone=rows.filter(r=>r.advisory===true).map(r=>({label:r.label,shown:r.shown})).slice(0,16);
     }
-  }catch(e){items=null;notDone=[];}
+  }catch(e){
+    // The plot in the fields is not the one the brief says (acs_brief_check.plot_conflict):
+    // said now, before the paid dialog, as the start itself would refuse it.
+    if(e?.code==='BRIEF_FIELDS_CONFLICT')throw e;
+    items=null;notDone=[];
+  }
   if(!items)items=statedText(requirements).split('، ').filter(Boolean);
   return items.length?{lead:HELD_LEAD,items,more:HELD_REST,notDone}:{lead:'',items:[],more:HELD_NONE,notDone};
 }
