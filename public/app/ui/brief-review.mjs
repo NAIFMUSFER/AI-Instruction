@@ -60,6 +60,10 @@ export const overLimitText = (length, limit) => 'الوصف \u200e' + length + '
 const DERIVED_SOURCES = new Set(['brief:program', 'brief:selected-option', 'brief:villa-program', 'review:owner']);
 // The owner's own words of a saved brief: buildBriefProgram appends «نوع المشروع: …», and the
 // form values, the chosen option and every review decision come after it.
+// acs_designer_workspace.PLAN_BRIEF: an uploaded plan with no description is «transcribe my plan».
+// Every way in sends it in place of the empty description (the designer, and the read of
+// the plan behind «التالي»); it is never put back in the description box.
+export const PLAN_BRIEF = 'صمّم المبنى كما في مخططي المرفوع.';
 export function ownerText(brief) {
   const text = String(brief ?? '');
   const at = text.search(/\n+نوع المشروع: (?:سكني \/ عمارة \/ فيلا|مستودع \/ صناعي)(?:\n|$)/u);
@@ -69,13 +73,15 @@ export function ownerText(brief) {
 // Owns the existing requirements form only. No network, model or approval access.
 // siteOptional(): true when the plot's width and depth may stay empty (an uploaded plan read
 // from its own dimensions, plan-upload.mjs plotOptional()).
+// planBrief(): what stands for an empty description: PLAN_BRIEF with a saved plan to read,
+// else '' (it throws when the chosen use of the plan needs the owner's words).
 // onDesignerExample(starter): an example the quick generator does not make was chosen
 // (the workspace folds the quick generator so «صمّم المشروع بالكامل» is the way on).
 // briefLimit(): the characters the description may have for the way on shown (the
 // designer's or the quick generator's), for the counter under it.
 // onReadyExample(starter): «افتح التصميم الجاهز» was pressed for an example whose
 // ready design ACS keeps (setReadyExamples); the workspace opens it free.
-export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>false,onDesignerExample=()=>{},briefLimit=()=>null,onReadyExample=()=>{}}) {
+export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>false,planBrief=()=>'',onDesignerExample=()=>{},briefLimit=()=>null,onReadyExample=()=>{}}) {
   const $=id=>root.querySelector('#'+id);
   // The land (site) and the building are separate sizes (owner decision 3).
   const fields={site_width_m:'cwWidth',site_depth_m:'cwDepth',level_count:'cwLevels',building_width_m:'cwBldWidth',building_depth_m:'cwBldDepth'};
@@ -407,7 +413,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
     draft();
   });
   return {
-    program(){try{return buildBriefProgram(input());}catch(e){showQuestions();throw e;}},
+    program(){try{const data=input();if(!data.brief.trim())data.brief=planBrief()||'';return buildBriefProgram(data);}catch(e){showQuestions();throw e;}},
     // The plot and floors the client stated, for a full design (review #1): the brief's
     // explicit numbers, and the step ١ fields when they are shown (``fields``).
     stated(brief,fields){return buildStatedProgram({brief,...(fields?{width:$('cwWidth').value,depth:$('cwDepth').value,levels:$('cwLevels').value}:{})});},
@@ -425,7 +431,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
         savedRequirements=Array.isArray(saved.savedRequirements)?saved.savedRequirements:[];
         for(const r of (Array.isArray(saved.rows)?saved.rows:[]).slice(0,97))if(r&&typeof r==='object'&&tableMetric(r.metric))add(r);
       }else if(data?.brief){
-        $('cwBrief').value=ownerText(data.brief);savedRequirements=data.requirements||[];
+        const own=ownerText(data.brief);$('cwBrief').value=own.trim()===PLAN_BRIEF?'':own;savedRequirements=data.requirements||[];
         $('cwBldWidth').value='';$('cwBldDepth').value='';
         // The table holds the owner's own rows. Per-floor rows come from the confirmed program card, the
         // flats and rooms of a chosen option and the villa program from step 02 (each adds them again),
