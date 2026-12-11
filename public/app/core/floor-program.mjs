@@ -86,11 +86,20 @@ export function programRows(program) {
   return rows;
 }
 
+// B10: the owner's own dwelling of a villa with rental flats is not one of its flats (acs_floor_program.flat_homes).
+const OWNER_HOME = /owner|villa|مالك|فيل|فله/i, FLAT_HOME = /flat|apart|rent|annex|شق|ايجار|إيجار|ملحق/i;
+export function flatHomes(program) {
+  return dwellings(program).filter(([[i, u]]) => {
+    const name = program.levels[i].units[u].name;
+    return !(typeof name === 'string' && OWNER_HOME.test(name) && !FLAT_HOME.test(name));
+  });
+}
+
 /** Rows a confirmed program contradicts, in Arabic (acs_floor_program.contradictions). */
 export function programConflicts(program, rows) {
   // A dwelling over several floors (a duplex, review 95) is one flat in the total
   // and per flat; per floor it is every unit on that floor.
-  const out = [], levels = program.levels, units = levels.map(l => l.units.length), homes = dwellings(program), totals = {};
+  const out = [], levels = program.levels, units = levels.map(l => l.units.length), homes = flatHomes(program), totals = {};
   for (const level of levels) for (const [role, n] of Object.entries(levelCounts(level))) totals[role] = (totals[role] || 0) + n;
   const expected = new Map(programRows(program).map(r => [r.metric + '|' + r.level + '|' + (r.role || ''), r.expected]));
   for (const r of rows) {

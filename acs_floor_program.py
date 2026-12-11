@@ -264,6 +264,21 @@ def _row(metric, level, role, expected, label):
     return row
 
 
+# B10: in a villa with rental flats «عدد الشقق» counts the flats; the owner's own
+# dwelling (a unit named «مسكن المالك» or «الفيلا», acs_brief_reader) is not one of them.
+_OWNER_HOME = re.compile(r'owner|villa|مالك|فيل|فله', re.I)
+_FLAT_HOME = re.compile(r'flat|apart|rent|annex|شق|ايجار|إيجار|ملحق', re.I)
+
+
+def flat_homes(program):
+    """``dwellings`` less the owner's own dwelling of a villa with rental flats."""
+    def owner(parts):
+        i, u = parts[0]
+        name = program['levels'][i]['units'][u].get('name')
+        return isinstance(name, str) and bool(_OWNER_HOME.search(name)) and not _FLAT_HOME.search(name)
+    return [parts for parts in dwellings(program) if not owner(parts)]
+
+
 def contradictions(program, requirements):
     """Arabic reasons why confirmed rows disagree with the program (empty when they agree).
 
@@ -274,7 +289,7 @@ def contradictions(program, requirements):
     levels = program['levels']
     out = []
     units = [len(lv['units']) for lv in levels]
-    homes = dwellings(program)
+    homes = flat_homes(program)
     totals = Counter()
     for lv in levels:
         totals.update(level_counts(lv))

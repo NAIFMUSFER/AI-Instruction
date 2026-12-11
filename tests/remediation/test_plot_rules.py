@@ -218,8 +218,10 @@ class SeveralStreets(unittest.TestCase):
                 self.assertEqual(rules['envelope_faces'], old['envelope'])
                 self.assertEqual(rules['envelope'], inset(old['envelope']))
                 self.assertEqual(rules['assumptions'], old['assumptions'][:-1] + [faces_line(old['assumptions'][-1])])
-                self.assertEqual(set(rules) - set(old),
-                                 {'street_widths_m', 'street_width_sources', 'envelope_faces', 'envelope_wall_t'})
+                # B10: «villa_units» holds a villa with rental flats' units, None for any other.
+                self.assertEqual(set(rules) - set(old), {'street_widths_m', 'street_width_sources', 'envelope_faces',
+                                                         'envelope_wall_t', 'villa_units'})
+                self.assertIsNone(rules['villa_units'])
                 fx, fz, fw, fd = old['envelope']
                 ex, ez, ew, ed = rules['envelope']
                 f = P._fmt

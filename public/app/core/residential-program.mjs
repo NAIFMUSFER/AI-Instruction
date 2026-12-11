@@ -238,5 +238,9 @@ export const VILLA_ISSUE_NAMES = Object.freeze({
   VILLA_MAJLIS_FAR: 'المجلس بعيد عن المدخل',
   VILLA_KITCHEN_INTERIOR: 'المطبخ بلا جدار خارجي',
   VILLA_ENSUITE_MISSING: 'غرفة النوم الرئيسية بلا حمام خاص',
+  VILLA_UNIT_INCOMPLETE: 'شقة بلا مطبخ أو دورة مياه',
+  VILLA_UNIT_ELEMENTS: 'شقة ينقصها غرفة نوم أو صالة',
+  VILLA_UNITS_FEWER: 'شقق الفيلا أقل من المطلوب',
+  VILLA_OWNER_UNIT_MISSING: 'لا يظهر مسكن المالك في المخطط',
 });
 export const VILLA_SCOPE_NAMES = Object.freeze({dwelling_program: 'برنامج الفيلا وصلاحية السكن'});

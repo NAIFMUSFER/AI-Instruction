@@ -10,6 +10,7 @@ regulatory compliance are outside this check.
 from collections import Counter, defaultdict
 from contextlib import contextmanager
 from contextvars import ContextVar
+from functools import lru_cache
 import json
 import math
 from pathlib import Path
@@ -24,6 +25,13 @@ APARTMENTS = 'apartments'
 # A building for another use (a clinic, a warehouse, an office…): no dwelling, so
 # neither the villa program nor the apartment rules apply to it.
 NON_DWELLING = 'non_dwelling'
+# B10 (plans study G-10, 2026-12-11): the Saudi investment villa, «فيلا دورين والدور
+# الأول شقتين للإيجار», «الملحق العلوي شقة للإيجار», «فيلا مقسومة 4 شقق», is one villa
+# with units: the owner's dwelling and flats, each flat a unit of its own. Its flats are
+# reviewed as units, as a building of flats is (every check that is not for one villa
+# still runs); the plot keeps the villa's rules (acs_plot_rules.dwelling) and the
+# owner's dwelling the villa program (acs_plan_review).
+VILLA_WITH_UNITS = 'villa_with_units'
 
 # A reviewer that only receives the model (the plan review verifier) reads the
 # revision's own brief and requirements from here. Unset, only the building's
@@ -117,15 +125,102 @@ _CORE_HOUSING = re.compile(r'بيت\s+(?:ال)?(?:درج|سلم|مصعد)')
 # residential brief. That category label names both kinds, so its «عمارة» must
 # not decide that a villa brief describes an apartment building.
 _FORM_TYPE_LINE = re.compile(r'(?m)^\s*نوع المشروع\s*:.*$')
+# A villa with units (VILLA_WITH_UNITS): one villa or house word, never a dual or plural
+# one (فيلتين، فلل: several dwellings), and one flat word. «عمارة» alone is not a flat:
+# «عمارة استثمارية: فيلا للمالك وشقتين للإيجار» is told by its flats. A tower with a
+# «فيلا معلقة» on top is a building of flats, and «مكتب منزلي» a home office, not a house.
+_VILLA_ONE = _words(['فيلا', _feminine('فيل'), _feminine('فل'), 'بيت', 'منزل', 'villa', 'house'])
+_FLAT = _words([_feminine('شق', True), 'شقق', 'apartments?', 'flats?'])
+_BLOCK = _words([_feminine('عمار', True), 'عمائر'])
+_HOME_ADJECTIVE = re.compile(r'(?<!\w)(?:ال)?منزلي[ةه]?(?!\w)')
+_TOWER = re.compile(r'(?<!\w)(?:و|ف)?(?:ال)?(?:برج|ابراج)(?!\w)|(?:فيلا|فيل[ةه]|فلل|فل[ةه])\s+(?:ال)?معلق')
+
+
+@lru_cache(maxsize=1)
+def _ruled_out():
+    """A negation just before a word: «فيلا بدون شقق», «ما نبي شقة للإيجار». A negation is
+    a requirement (CLAUDE.md), never the flat it rules out. acs_brief_check.NEGATION, the
+    same words every reader of a ruled-out item uses (plot-rules.mjs reads its mirror)."""
+    from acs_brief_check import NEGATION
+    return re.compile(r'(?:^|\s)(?:' + NEGATION + r'|دون)\s+(?:\S+\s+){0,1}$', re.I)
+
+
+def _kept(pattern, text):
+    """The matches of ``pattern`` not ruled out just before them."""
+    ruled = _ruled_out()
+    return [m for m in pattern.finditer(text) if not ruled.search(text[max(0, m.start() - 40):m.start()])]
+
+
+def _said(pattern, text):
+    """True when a word of ``pattern`` is written and not ruled out just before it."""
+    return bool(_kept(pattern, text))
+
+
+def _clean(text):
+    text = _FORM_TYPE_LINE.sub(' ', text)
+    text = _CORE_HOUSING.sub(' ', text.replace('أ', 'ا').replace('إ', 'ا').replace('آ', 'ا'))
+    return _OTHER_USE_NAMES.sub(' ', text)
 
 
 def _brief_says(text):
-    text = _FORM_TYPE_LINE.sub(' ', text)
-    text = _CORE_HOUSING.sub(' ', text.replace('أ', 'ا').replace('إ', 'ا').replace('آ', 'ا'))
-    text = _OTHER_USE_NAMES.sub(' ', text)
-    if _APARTMENT.search(text) or _UNITS.search(text):
+    text = _clean(text)
+    if (_said(_FLAT, text) and _VILLA_ONE.search(_HOME_ADJECTIVE.sub(' ', text))
+            and not _TOWER.search(text)):
+        return VILLA_WITH_UNITS
+    if _said(_APARTMENT, text) or _UNITS.search(text):
         return APARTMENTS
     return SINGLE_DWELLING if _HOUSE.search(text) else None
+
+
+def names_block(text):
+    """True when the brief calls the building an apartment building («عمارة»): a villa
+    with units described so is planned on the apartment building's plot rules."""
+    return isinstance(text, str) and _said(_BLOCK, _clean(text))
+
+
+# The flats of a villa with units, as its brief writes them (villa_units).
+_COUNT = (r'(\d{1,2}|اثن(?:ين|تين|ان|تان)|ثنتين|ثلاث[ةه]?|اربع[ةه]?|خمس[ةه]?|ست[ةه]?|سبع[ةه]?'
+          r'|ثمان(?:ي[ةه]?)?|تسع[ةه]?|عشر[ةه]?)')
+_COUNT_WORDS = (('اثن', 2), ('ثنت', 2), ('ثلاث', 3), ('اربع', 4), ('خمس', 5), ('ست', 6), ('سبع', 7),
+                ('ثمان', 8), ('تسع', 9), ('عشر', 10))
+_FLATS_N = re.compile(r'(?<![\w.])[وب]?' + _COUNT + r'\s+شقق(?!\w)')
+_FLATS_TWO = re.compile(r'(?<!\w)(?:و|ف)?(?:لل|ب|ل)?(?:ال)?شقت(?:ين|ان)(?!\w)')
+_FLAT_ONE = re.compile(r'(?<!\w)(?:و|ف)?(?:لل|ب|ل)?(?:ال)?شق[ةه](?!\w)')
+# «والملحق العلوي شقة كاملة», «الملحق شقة للإيجار»: the upper annex is a flat.
+_ANNEX_FLAT = re.compile(r'ملحق[^،.؛:\n]{0,30}?شق[ةه](?!\w)')
+# The whole villa divided into flats: a feminine participle agrees with «فيلا» («فيلا
+# مقسومة 4 شقق», «فيلا محولة إلى 6 شقق»); «الدور الأول مقسم إلى شقتين» is one floor of it.
+_SPLIT = re.compile(r'(?<!\w)(?:مقسوم|مقسم|محول)[ةه]\s+(?:(?:الى|ل)\s*)?(?:' + _COUNT
+                    + r'\s+(?:شقق|وحدات)|(?:ال)?شقت(?:ين|ان))(?!\w)')
+_DIGITS = str.maketrans('٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹', '01234567890123456789')
+
+
+def _count(word):
+    if word is None:
+        return 2   # «شقتين»
+    if word.isdigit():
+        return int(word)
+    return next((n for stem, n in _COUNT_WORDS if word.startswith(stem)), 1)
+
+
+def villa_units(text):
+    """The flats of a villa with units as its brief writes them, or None when the brief
+    is not one: {'flats': n, 'annex': bool, 'split': bool}. ``split``: the whole villa is
+    divided into flats and no owner's dwelling stands apart from them; ``annex``: the
+    upper annex is a flat. The count is the largest one written («4 شقق: شقتين … وشقتين»
+    is four), with an annex flat added, and one when no number is written. It is a
+    reading the owner can correct (the flats count of step ١ wins, acs_plot_rules)."""
+    if not isinstance(text, str) or _brief_says(text) != VILLA_WITH_UNITS:
+        return None
+    t = _clean(text).translate(_DIGITS)
+    split = _kept(_SPLIT, t)
+    if split:
+        return {'flats': max(_count(split[0].group(1)), 2), 'annex': False, 'split': True}
+    annex = bool(_kept(_ANNEX_FLAT, t))
+    rest = _ANNEX_FLAT.sub(' ', t)
+    counts = ([_count(m.group(1)) for m in _kept(_FLATS_N, rest)] + [2] * len(_kept(_FLATS_TWO, rest))
+              + [1] * len(_kept(_FLAT_ONE, rest)))
+    return {'flats': max(max(counts, default=0) + annex, 1), 'annex': annex, 'split': False}
 
 
 def _unit_ids(rooms):
@@ -134,14 +229,16 @@ def _unit_ids(rooms):
 
 
 def dwelling_kind(building, brief=None, requirements=None):
-    """Return SINGLE_DWELLING for one villa/house, NON_DWELLING for a building of
-    another use (a clinic, a warehouse…), otherwise APARTMENTS.
+    """Return SINGLE_DWELLING for one villa/house, VILLA_WITH_UNITS for a villa with
+    flats (its brief names one villa or house and a flat), NON_DWELLING for a
+    building of another use (a clinic, a warehouse…), otherwise APARTMENTS.
 
-    Apartment evidence always wins: two dwellings on one floor, a dwelling on a
-    template repeated over several storeys, an apartment brief, or a confirmed
-    unit count other than one. A single dwelling then needs positive evidence:
-    a villa/house brief, exactly one confirmed unit, or one unit_id spanning
-    every occupied room of the building.
+    A villa with units is told by its brief alone: its units share floors as a
+    building of flats does. Otherwise apartment evidence always wins: two
+    dwellings on one floor, a dwelling on a template repeated over several
+    storeys, an apartment brief, or a confirmed unit count other than one. A
+    single dwelling then needs positive evidence: a villa/house brief, exactly
+    one confirmed unit, or one unit_id spanning every occupied room of the building.
     """
     if brief is None and requirements is None and _dwelling_brief.get() is not None:
         brief, requirements = _dwelling_brief.get()
@@ -149,6 +246,9 @@ def dwelling_kind(building, brief=None, requirements=None):
     levels = building.get('levels') if isinstance(building, dict) else None
     if not isinstance(floors, dict) or not isinstance(levels, list):
         return APARTMENTS
+    said = _brief_says(brief) if isinstance(brief, str) else None
+    if said == VILLA_WITH_UNITS and not _other_use(building, said, brief):
+        return VILLA_WITH_UNITS
     occupied = Counter(l.get('template') for l in levels
                        if isinstance(l, dict) and l.get('kind') != 'roof')
     house_ids, rooms = set(), []
@@ -160,7 +260,6 @@ def dwelling_kind(building, brief=None, requirements=None):
             return APARTMENTS
         house_ids |= ids
         rooms += floor['rooms']
-    said = _brief_says(brief) if isinstance(brief, str) else None
     if _other_use(building, said, brief):
         return NON_DWELLING
     if said == APARTMENTS:

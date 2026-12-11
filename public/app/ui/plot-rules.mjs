@@ -1,7 +1,7 @@
 // Step ١ plot inputs: street side(s), setbacks, coverage and parking. Empty
 // fields use labelled default assumptions that the server resolves and writes
 // into the review; nothing here is a regulatory ruling.
-import {AUTO_PLACEMENT,PLACEMENT_CHOICES,PLOT_ISSUE_NAMES,PLOT_SCOPE_NAMES,SIDES,SIDE_AR,SOURCE_TITLE,SOURCE_URL,frontStreet,overlay,parseNumber,plotCommand,plotPreflight,preview,summaryText,villaBrief} from '../core/plot-rules.mjs';
+import {AUTO_PLACEMENT,PLACEMENT_CHOICES,PLOT_ISSUE_NAMES,PLOT_SCOPE_NAMES,SIDES,SIDE_AR,SOURCE_TITLE,SOURCE_URL,frontStreet,overlay,parseNumber,plotCommand,plotPreflight,preview,summaryText,villaBrief,villaWithUnits} from '../core/plot-rules.mjs';
 import {TYPE_ISSUE_NAMES,TYPE_SCOPE_NAMES} from './review-words.mjs';
 
 const sideOptions = first => first+SIDES.map(s => '<option value="'+s+'">'+SIDE_AR[s].replace('ال','')+'</option>').join('');
@@ -84,12 +84,14 @@ export function createPlotRules(root, {storageKey, issueNames, scopeNames}) {
     const levels = parseNumber(value('cwLevels')) || 1, units = parseNumber(value('cwUnits')) || null;
     const total = units && value('cwUnitsScope') === 'per_level' ? units * Math.max(1, levels - (pilotis ? 1 : 0)) : units;
     const villa = villaBrief(value('cwBrief'), total);
-    return {levels, units:total, villa};
+    // B10: a villa with rental flats keeps the villa's plot rules and parks every unit.
+    const villaUnits = villaWithUnits(value('cwBrief'), Number.isInteger(total) ? total : null);
+    return {levels, units:total, villa, villaUnits};
   }
   function current(placement = resolve().placement) {
-    const parsed = plotCommand(inputs(placement)), at = parsed.parking.placement, {levels, units, villa} = program(at === 'pilotis');
+    const parsed = plotCommand(inputs(placement)), at = parsed.parking.placement, {levels, units, villa, villaUnits} = program(at === 'pilotis');
     const bw = parseNumber(value('cwBldWidth')), bd = parseNumber(value('cwBldDepth'));
-    const p = preview({villa, levels, units, width:parseNumber(value('cwWidth')), depth:parseNumber(value('cwDepth')),
+    const p = preview({villa, villaUnits, levels, units, width:parseNumber(value('cwWidth')), depth:parseNumber(value('cwDepth')),
       streets:parsed.streets, streetWidth:parsed.street_width_m ?? null, streetWidths:parsed.street_widths_m || {}, setbacks:parsed.setbacks_m,
       coverage:parsed.max_coverage ?? null, placement:at, count:parsed.parking.count ?? null,
       building:bw > 0 && bd > 0 ? [bw, bd] : null});
@@ -106,7 +108,8 @@ export function createPlotRules(root, {storageKey, issueNames, scopeNames}) {
     if (pick !== AUTO_PLACEMENT) return {placement:pick, auto:false};
     const front = current('front_setback').p;
     if (fits(front)) return {placement:'front_setback', auto:true};
-    if (!program(false).villa && (parseNumber(value('cwLevels')) || 1) >= 2) {
+    // Pilotis is an apartment building's answer; a villa (with or without flats) is never moved there unasked.
+    if (!program(false).villa && !program(false).villaUnits && (parseNumber(value('cwLevels')) || 1) >= 2) {
       const under = current('pilotis').p;
       // The flats on every floor were stated: parking under the building would leave the ground
       // floor without them. That is the owner's choice, never «تلقائي»'s.

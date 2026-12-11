@@ -314,13 +314,31 @@ class DwellingDetection(unittest.TestCase):
         repeated = copy.deepcopy(villa)
         repeated['levels'].append({'id': 'L2', 'index': 2, 'template': 'villa_upper'})
         for building, brief, rows in [
-                (villa, 'فيلا فيها شقة للإيجار', []),
+                (villa, 'شقتين في كل دور', []),
                 (villa, BRIEF, [{'metric': 'unit_count', 'expected': 2}]),
                 (villa, BRIEF, [{'metric': 'unit_count_per_level', 'expected': 1}]),
                 (two_units, BRIEF, []), (repeated, BRIEF, []),
                 (villa, 'بيت الدرج على السطح', [])]:
             with self.subTest(brief=brief, rows=rows):
                 self.assertEqual(A.dwelling_kind(building, brief, rows), A.APARTMENTS)
+
+    def test_a_villa_with_flats_is_a_villa_with_units(self):
+        # B10 (plans study G-10): the owner's villa and its rental flats, each flat a unit.
+        villa = R._canonical_room_roles(saved())
+        for brief in ['فيلا فيها شقة للإيجار', 'فيلا دورين والدور الأول شقتين للإيجار', 'فيلا مقسومة 4 شقق',
+                      'فيلا دورين وملحق علوي شقة للإيجار', 'بيت شعبي فيه 3 شقق']:
+            with self.subTest(brief=brief):
+                self.assertEqual(A.dwelling_kind(villa, brief, []), A.VILLA_WITH_UNITS)
+        # A ruled-out flat is a requirement, not a flat; a tower, two villas or a building of flats stay as they were.
+        for brief, kind in [('فيلا بدون شقق', A.SINGLE_DWELLING), ('فيلا دورين ما نبي شقة للإيجار', A.SINGLE_DWELLING),
+                            ('برج فيه شقق وفيلا معلقة', A.APARTMENTS), ('فيلتين وشقتين', A.APARTMENTS),
+                            ('شقة فيها مكتب منزلي', A.APARTMENTS)]:
+            with self.subTest(brief=brief):
+                self.assertEqual(A.dwelling_kind(villa, brief, []), kind)
+        self.assertEqual([A.villa_units(t) for t in ['فيلا دورين والدور الأول شقتين للإيجار', 'فيلا مقسومة 4 شقق',
+                                                     'فيلا دورين وملحق علوي شقة للإيجار', 'فيلا بدون شقق']],
+                         [{'flats': 2, 'annex': False, 'split': False}, {'flats': 4, 'annex': False, 'split': True},
+                          {'flats': 1, 'annex': True, 'split': False}, None])
 
     def test_single_dwelling_evidence(self):
         villa = R._canonical_room_roles(saved())
