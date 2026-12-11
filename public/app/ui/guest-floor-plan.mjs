@@ -441,7 +441,13 @@ export function renderGuestFloorSVG(packet, model, {schedule = true, landscape =
       end+=20;index+=label(360,end,'السيارات والأشجار في المخطط للتوضيح فقط.',13,{color:'#4d6161'});
     }
     end+=22;index+=label(360,end,clearRooms?'أبعاد الغرف ومساحاتها صافية بين أوجه الجدران، بعد خصم سماكاتها.':onWallAxes?'أبعاد الغرف ومساحاتها محسوبة على محاور الجدران، قبل خصم سماكاتها.':'أبعاد الفراغات ومساحاتها محسوبة من حدودها في النموذج.',14);
+    // The clear sizes depend on a wall thickness the sheet now states (final audit 2026-12-11, AE-9).
+    const wallT=Number(model?.wall_t);
+    if(clearRooms&&wallT>0){end+=22;index+=label(360,end,`سماكة الجدران المفترضة ${fmt(wallT)} م، وتتغير المقاسات الصافية إن تغيرت.`,13,{color:'#4d6161'});}
     end+=20;index+=label(360,end,docks.length?'الخط المتقطع باب، والخط الأزرق نافذة، والخطان المتقطعان على وجهي الجدار باب رصيف تحميل.':site?.gates.some(g=>g.side)?'الخط المتقطع باب، والخط الأزرق نافذة، والمتقطع البني في السور بوابة.':'الخط المتقطع باب، والخط الأزرق نافذة.',14);end+=22;
+    // Final audit 2026-12-11 (P3-2): a downloaded sheet says what it is, as the member's PDF does.
+    end+=24;index+=label(360,end,'مسودة من ACS · تصميم مبدئي للدراسة، ليست للتنفيذ، ويعتمدها مكتب هندسي مرخّص',13,{weight:700,color:'#7a3412'});
+    end+=10;
   }
   const spread = landscape && schedule;
   const sheetWidth = spread ? 1410 : 720;
@@ -573,5 +579,13 @@ export function openGuestFloorPlan(acs, initialLevel=0, initialRoom='') {
   dialog.addEventListener('close',()=>{dialog.remove();if(previous?.isConnected)previous.focus();},{once:true});
   changeFloor();
   if(initialRoom&&[...roomChoice.options].some(option=>option.value===initialRoom)){roomChoice.value=initialRoom;draw();}
+  // A style still loading (a page without it in its head) keeps the dialog hidden until it
+  // applies, at most 3 s: it showed unstyled first on desktop (final audit 2026-12-11, UX-1).
+  const style=document.getElementById('guestPlanStyle');
+  if(style&&!style.sheet){
+    dialog.style.visibility='hidden';
+    const show=()=>{if(!dialog.style.visibility)return;dialog.style.visibility='';if(dialog.open)close.focus();};
+    style.addEventListener('load',show,{once:true});style.addEventListener('error',show,{once:true});setTimeout(show,3000);
+  }
   dialog.showModal();close.focus();return dialog;
 }
