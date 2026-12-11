@@ -2553,14 +2553,14 @@ and is not expected to track the present.
 
 | | |
 |---|---|
-| index shell (`public/index.html`) | **63,841 B** |
-| first-party JavaScript, all modules | **4,205,050 B in 92 modules** |
-| account/sign-in entry (static modules + boot) | **1,102,348 B** |
-|   of which core modules | **1,007,483 B in 35 modules** |
-| additional when the local guest studio is entered | **2,229,794 B in 38 modules** |
-| 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **562,948 B in 12 modules** |
+| index shell (`public/index.html`) | **63,847 B** |
+| first-party JavaScript, all modules | **4,252,370 B in 95 modules** |
+| account/sign-in entry (static modules + boot) | **1,102,565 B** |
+|   of which core modules | **1,007,694 B in 35 modules** |
+| additional when the local guest studio is entered | **2,276,897 B in 41 modules** |
+| 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **564,276 B in 12 modules** |
 | optional panels, after local studio entry | **482,439 B in 6 modules** |
-| share of first-party JS deferred from account entry | **73.8 %** |
+| share of first-party JS deferred from account entry | **74.1 %** |
 | largest single module | **303,919 B of a 307,200 B cap** |
 
 Local guest studio modules, in load order:
@@ -2572,6 +2572,8 @@ Local guest studio modules, in load order:
 * `public/app/core/standards.js`
 * `public/app/core/roof.mjs`
 * `public/app/core/local-apartment.mjs`
+* `public/app/core/villa-sample.mjs`
+* `public/app/core/site-plan.mjs`
 * `public/app/core/disciplines.js`
 * `public/app/generated/runtime.js`
 * `public/app/generated/authoring.js`
@@ -2584,6 +2586,7 @@ Local guest studio modules, in load order:
 * `public/app/render/furniture-models.mjs`
 * `public/app/render/staging.mjs`
 * `public/app/render/street-band.mjs`
+* `public/app/render/site-band.mjs`
 * `public/app/generated/pbr-bridge.js`
 * `public/app/ui/tap-gesture.mjs`
 * `public/app/ui/walk-rules.mjs`
