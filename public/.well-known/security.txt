@@ -1,0 +1,7 @@
+# ACS · استوديو البناء — how to report a security issue (RFC 9116).
+# Arabic or English. Please do not send passwords, keys or other people's data.
+Contact: mailto:whili9070@gmail.com
+Expires: 2027-12-01T00:00:00.000Z
+Preferred-Languages: ar, en
+Canonical: https://naifmusfer.com/.well-known/security.txt
+Policy: https://naifmusfer.com/privacy.html#contact
