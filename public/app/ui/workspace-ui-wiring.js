@@ -1393,7 +1393,9 @@ const fly={on:false,t0:0,ms:1100,p0:new THREE.Vector3(),p1:new THREE.Vector3(),
            t0v:new THREE.Vector3(),t1v:new THREE.Vector3()};
 function flyTo(pos,target,ms){
   globalThis.window?.ACS?.requestGuestRender?.();
-  if(renderer.xr.isPresenting||walkState.active){ camera.position.copy(pos);
+  // A visitor who asked for less motion gets the view at once, as the approved viewer does
+  // (final audit 2026-12-11, A-7).
+  if(renderer.xr.isPresenting||walkState.active||globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches){ camera.position.copy(pos);
     orbit.target.copy(target); orbit.update(); return; }
   fly.p0.copy(camera.position); fly.p1.copy(pos);
   fly.t0v.copy(orbit.target);   fly.t1v.copy(target);
@@ -1653,7 +1655,7 @@ function clearWalkHUD(){
 function walkHintText(){
   return globalThis.matchMedia?.('(pointer: coarse), (any-pointer: coarse) and (hover: none)')?.matches===true
     ?'الدائرة: ادفعها لتمشي · اسحب الشاشة لتنظر حولك · ▲▼ ارتفاع ونزول · ✕ للخروج'
-    :'الأسهم أو WASD للمشي والالتفات · اسحب بالفأرة لتنظر حولك · ▲▼ ارتفاع ونزول · ✕ للخروج';
+    :'الأسهم أو WASD للمشي والالتفات · اسحب بالفأرة لتنظر حولك · ▲▼ أو Q وE ارتفاع ونزول · ✕ للخروج';
 }
 function startWalk(){
   globalThis.window?.ACS?.requestGuestRender?.();
@@ -1736,7 +1738,14 @@ function stopWalk(){ walkState.active=false; walkState.solid=null; walkRest(); h
     const s=e=>{if(walkState.active)walkPress(id,e); on(); b.classList.add('active'); window.ACS?.requestGuestRender?.(); if(e.cancelable)e.preventDefault();};
     const t=e=>{if(walkState.active&&b.classList.contains('active'))walkRelease(id,e); off(); b.classList.remove('active');};
     b.addEventListener('mousedown',s); b.addEventListener('mouseup',t); b.addEventListener('mouseleave',t);
-    b.addEventListener('touchstart',s,{passive:false}); b.addEventListener('touchend',t);};
+    b.addEventListener('touchstart',s,{passive:false}); b.addEventListener('touchend',t);
+    // Final audit 2026-12-11 (A-5): a focused ▲ or ▼ did nothing on Enter, and Space on ▼ made
+    // the walker rise (the page reads Space as «up»). Enter and Space hold the button as a press
+    // does, and stay with it; leaving the button lets it go.
+    const key=e=>e.key==='Enter'||e.key===' ';
+    b.addEventListener('keydown',e=>{if(!key(e))return;e.stopPropagation();if(e.repeat){if(e.cancelable)e.preventDefault();return;}s(e);});
+    b.addEventListener('keyup',e=>{if(!key(e))return;e.stopPropagation();if(e.cancelable)e.preventDefault();if(b.classList.contains('active'))t(e);});
+    b.addEventListener('blur',e=>{if(b.classList.contains('active'))t(e);});};
   hold('wUp',  ()=>walkState.vy= 1, ()=>walkState.vy=0);
   hold('wDown',()=>walkState.vy=-1, ()=>walkState.vy=0);
   const run=document.getElementById('wRun');
