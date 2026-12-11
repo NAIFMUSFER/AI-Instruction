@@ -2,24 +2,24 @@
   "budget": {
     "budget_met": true,
     "budget_note": "index_shell_budget_bytes is the same constant as MAX_BYTES in tools/check_index_guard.py, which fails the build above it. budget_met and preferred_met are COMPUTED from the measured size here, never asserted.",
-    "current_index_bytes": 63473,
-    "headroom_bytes": 141327,
+    "current_index_bytes": 63563,
+    "headroom_bytes": 141237,
     "index_shell_budget_bytes": 204800,
     "index_shell_preferred_bytes": 153600,
-    "largest_module_bytes": 303919,
-    "largest_module_headroom_bytes": 3281,
+    "largest_module_bytes": 304009,
+    "largest_module_headroom_bytes": 3191,
     "max_single_module_budget_bytes": 307200,
-    "preferred_headroom_bytes": 90127,
+    "preferred_headroom_bytes": 90037,
     "preferred_met": true,
-    "ratio_of_budget_used": 0.3099,
+    "ratio_of_budget_used": 0.3104,
     "target": "The deployed index.html is an index SHELL — markup, <link rel=stylesheet>, classic boot scripts and <script type=module src=/app/main.js> — and every line of application logic lives in cacheable files under public/app/."
   },
   "connected_workspace": {
     "additional_css_bytes": 64653,
     "assets": [
       {
-        "bytes": 303919,
-        "gzip_bytes": 98754,
+        "bytes": 304009,
+        "gzip_bytes": 98781,
         "loaded": "initial-module",
         "path": "public/app/ui/connected-workspace.mjs"
       },
@@ -96,7 +96,7 @@
         "path": "public/app/styles/connected-workspace.css"
       }
     ],
-    "initial_javascript_bytes": 367459,
+    "initial_javascript_bytes": 367549,
     "lazy_javascript_bytes": 340923,
     "note": "Additional to the historical javascript/css sections; dependencies already counted in vendor are not counted again."
   },
@@ -152,7 +152,7 @@
         "path": "public/app/boot/style-bridge.js"
       }
     ],
-    "core_initial_bytes": 1007694,
+    "core_initial_bytes": 1007784,
     "core_initial_module_count": 35,
     "core_initial_note": "core = public/app/main.js plus everything it reaches through static imports; all of it is parsed and evaluated on first load. The declared boot scripts are loaded on first paint too, but they are classic <script src> elements outside the module graph, so they are counted separately.",
     "dynamic_import_count": 73,
@@ -525,7 +525,7 @@
     ],
     "first_party_dynamic_import_count": 59,
     "first_party_module_count": 95,
-    "first_party_total_bytes": 4253210,
+    "first_party_total_bytes": 4253300,
     "guest_route_additional_bytes": 2277737,
     "guest_route_modules": [
       "public/app/core/stairs.mjs",
@@ -570,11 +570,11 @@
       "public/app/render/guest-software-view.mjs",
       "public/app/ui/guest-software-studio.mjs"
     ],
-    "initial_javascript_bytes": 1102565,
+    "initial_javascript_bytes": 1102655,
     "largest_module": {
-      "bytes": 303919,
+      "bytes": 304009,
       "group": "ui",
-      "gzip_bytes": 98754,
+      "gzip_bytes": 98781,
       "loaded": "eager",
       "path": "public/app/ui/connected-workspace.mjs",
       "pct_of_first_party_js": 7.15
@@ -696,9 +696,9 @@
     "lazy_note": "Guest-route, 3D-viewer-route and panel-level lazy loading of first-party code is IMPLEMENTED. 53 module(s) totalling 3150645 B are reached by no static import from main.js; declared in tools/frontend_local.txt, frontend_viewer.txt or frontend_lazy.txt and fetched by one dynamic import() in the local route entry (guest/test only), the account workspace when 3D is opened (ui/connected-workspace.mjs), or the panel entry; the staging both the guest and the 3D viewer routes carry, by one in each. The measured set and the declared set agree. 73 dynamic import() call(s) exist in total, 59 of them first-party; the rest target vendored library specifiers (three/addons/*, /vendor/pdfjs@*).",
     "modules": [
       {
-        "bytes": 303919,
+        "bytes": 304009,
         "group": "ui",
-        "gzip_bytes": 98754,
+        "gzip_bytes": 98781,
         "loaded": "eager",
         "path": "public/app/ui/connected-workspace.mjs",
         "pct_of_first_party_js": 7.15
@@ -1485,9 +1485,9 @@
   "shell": {
     "brotli_bytes": null,
     "brotli_reason": "brotli is not importable in this environment (no `brotli` / `brotlicffi` module, and the standard library ships no brotli compressor); reported as null rather than estimated",
-    "characters": 53927,
+    "characters": 54007,
     "external_script_count": 8,
-    "gzip_bytes": 17976,
+    "gzip_bytes": 18000,
     "gzip_level": 9,
     "inline_executable_script_count": 0,
     "inline_importmap_bytes": 131,
@@ -1495,7 +1495,7 @@
     "lines": 799,
     "note": "inline_executable_script_count, style_element_count and inline_style_attribute_count are all 0 by design after F-11 — that is exactly what lets the CSP drop 'unsafe-inline' from script-src and style-src. The one remaining inline element is the import map, allowed by the sha256 pinned in netlify.toml.",
     "path": "public/index.html",
-    "raw_bytes": 63473,
+    "raw_bytes": 63563,
     "script_element_count": 9,
     "scripts": [
       {
@@ -1571,10 +1571,10 @@
         "src": "/app/boot/a11y-baseline.js"
       }
     ],
-    "sha256": "f86e78fc1d688f40011397e925fa3f5f31643690c47cb4bcce8da6293514732b",
+    "sha256": "026d3601fc72374d05b15e344ab71f8d40fb5c49eea45087d67b53b94b15dd0b",
     "style_element_count": 0
   },
-  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 63473 byte shell and the application JavaScript (4253210 bytes) lives in 95 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
+  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 63563 byte shell and the application JavaScript (4253300 bytes) lives in 95 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
   "vendor": {
     "files": null,
     "present": false,
