@@ -291,7 +291,9 @@ const rest=page=>page.waitForFunction(()=>{const w=document.getElementById('cwVi
     // Through the house to the courtyard pool: the water stops the walker at its edge.
     await page.getByRole('button',{name:'إنهاء التجول',exact:true}).click();await page.getByRole('button',{name:'تجوّل',exact:true}).click();
     await holdUntil(page,'KeyW',state=>state.walk.feet[2]>15.5,40000);await page.keyboard.down('KeyW');await page.waitForTimeout(2500);await page.keyboard.up('KeyW');await rest(page);
-    walk=(await approved(page)).walk;assert.ok(walk.feet[2]>=15.5&&walk.feet[2]<=16.2,'the walker reaches the courtyard and stops on the pool\'s edge, not in the water: '+walk.feet);
+    // The water starts at the model's own 16.2 m, stored as a 32-bit float (16.2000008); a point
+    // on that edge already counts as water (groundUnder), so the walker stays short of it.
+    walk=(await approved(page)).walk;assert.ok(walk.feet[2]>=15.5&&walk.feet[2]<Math.fround(16.2),'the walker reaches the courtyard and stops on the pool\'s edge, not in the water: '+walk.feet);
     assert.equal((await approved(page)).presentation.realism.light,'sky','in the open courtyard: the sky\'s light');
     sameModel(await approved(page));
     evidence.measurements.push({viewport,tier:'medium',first_view_ms:Math.round(firstMs)});

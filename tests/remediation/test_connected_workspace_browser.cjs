@@ -624,9 +624,9 @@ w.write(sys.argv[1])`,pdfFixture]);
    if(!limited){
     // Every export button, as the owner presses it: one file each, named in ASCII with its own extension.
     const named=tail=>new RegExp('^ACS-mshrua-qbul-'+width+'-V\\d+'+tail+'$');
-    const want={'pdf':named('-plan-all-floors\\.pdf'),'dxf':named('-L0\\.dxf'),'dxf-all':named('-all-floors\\.dxf'),'ifc':named('\\.ifc'),'gltf':named('-model\\.gltf'),'review':named('-review\\.json')};
+    const want={'pdf':named('-plan-all-floors\\.pdf'),'dxf':named('-L0\\.dxf'),'dxf-all':named('-all-floors\\.dxf'),'ifc':named('\\.ifc'),'gltf':named('-model\\.gltf'),'obj':named('-model\\.zip'),'review':named('-review\\.json')};
     const saved={svg:download.suggestedFilename(),'svg-all':allFloors.suggestedFilename()};
-    await page.evaluate(()=>{for(const more of document.querySelectorAll('[data-step-panel="4"] details.cw-more'))more.open=true;});   // «ملفات للمهندس»: DXF, IFC, glTF, the review file
+    await page.evaluate(()=>{for(const more of document.querySelectorAll('[data-step-panel="4"] details.cw-more'))more.open=true;});   // «ملفات للمهندس»: DXF, IFC, glTF, OBJ, the review file
     for(const key of Object.keys(want)){
      const [format,levels]=key.split('-'),button=page.locator('[data-format='+format+']'+(levels?'[data-levels=all]':':not([data-levels])'));
      const [file]=await Promise.all([page.waitForEvent('download',{timeout:120000}),button.click()]);
@@ -635,8 +635,8 @@ w.write(sys.argv[1])`,pdfFixture]);
      assert.equal(await file.failure(),null,key+' saved');
      await page.waitForFunction(()=>!document.getElementById('designWorkspace').getAttribute('aria-busy')||document.getElementById('designWorkspace').getAttribute('aria-busy')==='false');
     }
-    assert.ok(Object.values(saved).every(name=>/^[A-Za-z0-9._-]+\.(pdf|svg|dxf|ifc|gltf|json)$/.test(name)),JSON.stringify(saved));
-    assert.equal(new Set(Object.values(saved)).size,8,'eight different files: '+JSON.stringify(saved));
+    assert.ok(Object.values(saved).every(name=>/^[A-Za-z0-9._-]+\.(pdf|svg|dxf|ifc|gltf|zip|json)$/.test(name)),JSON.stringify(saved));
+    assert.equal(new Set(Object.values(saved)).size,9,'nine different files: '+JSON.stringify(saved));
     assert.deepEqual(gltfLayouts,['default'],'the downloaded 3D file names no layout: it is the server\'s default');
    }
    assert.deepEqual(threeRequests,[],'nothing asks for three.js before 3D is opened');
