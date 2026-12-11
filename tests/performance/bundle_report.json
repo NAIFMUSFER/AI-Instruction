@@ -525,7 +525,7 @@
     ],
     "first_party_dynamic_import_count": 59,
     "first_party_module_count": 95,
-    "first_party_total_bytes": 4259483,
+    "first_party_total_bytes": 4260668,
     "guest_route_additional_bytes": 2283679,
     "guest_route_modules": [
       "public/app/core/stairs.mjs",
@@ -577,10 +577,10 @@
       "gzip_bytes": 98754,
       "loaded": "eager",
       "path": "public/app/ui/connected-workspace.mjs",
-      "pct_of_first_party_js": 7.14
+      "pct_of_first_party_js": 7.13
     },
-    "largest_module_pct_of_first_party_js": 7.14,
-    "lazy_bytes": 3156587,
+    "largest_module_pct_of_first_party_js": 7.13,
+    "lazy_bytes": 3157772,
     "lazy_declaration_matches_graph": true,
     "lazy_declared": [
       "public/app/generated/workspace-ui.js",
@@ -693,7 +693,7 @@
       "public/app/ui/workspace-viewport-selection-runtime.js",
       "public/app/ui/workspace-viewport-selection.js"
     ],
-    "lazy_note": "Guest-route, 3D-viewer-route and panel-level lazy loading of first-party code is IMPLEMENTED. 53 module(s) totalling 3156587 B are reached by no static import from main.js; declared in tools/frontend_local.txt, frontend_viewer.txt or frontend_lazy.txt and fetched by one dynamic import() in the local route entry (guest/test only), the account workspace when 3D is opened (ui/connected-workspace.mjs), or the panel entry; the staging both the guest and the 3D viewer routes carry, by one in each. The measured set and the declared set agree. 73 dynamic import() call(s) exist in total, 59 of them first-party; the rest target vendored library specifiers (three/addons/*, /vendor/pdfjs@*).",
+    "lazy_note": "Guest-route, 3D-viewer-route and panel-level lazy loading of first-party code is IMPLEMENTED. 53 module(s) totalling 3157772 B are reached by no static import from main.js; declared in tools/frontend_local.txt, frontend_viewer.txt or frontend_lazy.txt and fetched by one dynamic import() in the local route entry (guest/test only), the account workspace when 3D is opened (ui/connected-workspace.mjs), or the panel entry; the staging both the guest and the 3D viewer routes carry, by one in each. The measured set and the declared set agree. 73 dynamic import() call(s) exist in total, 59 of them first-party; the rest target vendored library specifiers (three/addons/*, /vendor/pdfjs@*).",
     "modules": [
       {
         "bytes": 303919,
@@ -701,7 +701,7 @@
         "gzip_bytes": 98754,
         "loaded": "eager",
         "path": "public/app/ui/connected-workspace.mjs",
-        "pct_of_first_party_js": 7.14
+        "pct_of_first_party_js": 7.13
       },
       {
         "bytes": 288854,
@@ -749,7 +749,7 @@
         "gzip_bytes": 51780,
         "loaded": "local-route",
         "path": "public/app/render/scene.js",
-        "pct_of_first_party_js": 4.02
+        "pct_of_first_party_js": 4.01
       },
       {
         "bytes": 147955,
@@ -845,15 +845,15 @@
         "gzip_bytes": 20926,
         "loaded": "local-route",
         "path": "public/app/ui/guest-workspace.js",
-        "pct_of_first_party_js": 1.62
+        "pct_of_first_party_js": 1.61
       },
       {
-        "bytes": 64915,
+        "bytes": 66100,
         "group": "generated",
-        "gzip_bytes": 20562,
+        "gzip_bytes": 21009,
         "loaded": "lazy",
         "path": "public/app/generated/bim.js",
-        "pct_of_first_party_js": 1.52
+        "pct_of_first_party_js": 1.55
       },
       {
         "bytes": 63450,
@@ -1109,7 +1109,7 @@
         "gzip_bytes": 5102,
         "loaded": "eager",
         "path": "public/app/core/floor-program.mjs",
-        "pct_of_first_party_js": 0.33
+        "pct_of_first_party_js": 0.32
       },
       {
         "bytes": 13472,
@@ -1574,7 +1574,7 @@
     "sha256": "437acdb375eeee5a2e74dfe3ce941c24d3f384d7c7adc2c586a5c9aef3e7324c",
     "style_element_count": 0
   },
-  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 63692 byte shell and the application JavaScript (4259483 bytes) lives in 95 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
+  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 63692 byte shell and the application JavaScript (4260668 bytes) lives in 95 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
   "vendor": {
     "files": null,
     "present": false,
