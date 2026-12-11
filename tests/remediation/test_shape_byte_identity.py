@@ -55,11 +55,9 @@ each kind of interpreter; a recording writes its own kind's record only:
 """
 from __future__ import annotations
 
-import contextlib
 import copy
 import hashlib
 import importlib.util
-import itertools
 import json
 import os
 from pathlib import Path
@@ -67,7 +65,6 @@ import re
 import sys
 import tempfile
 import unittest
-from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 for _path in (ROOT, ROOT / "tools"):
@@ -75,19 +72,20 @@ for _path in (ROOT, ROOT / "tools"):
         sys.path.insert(0, str(_path))
 
 import acs_agent_designer as AD  # noqa: E402
-import acs_plan_review  # noqa: E402
 import acs_report_facts as RF  # noqa: E402
 import acs_roof  # noqa: E402
 import acs_room_dimensions as RD  # noqa: E402
 from acs_plan_bridge import existing_geometry_verifier  # noqa: E402
 from acs_plan_lock_binding import PlanLockWorkspace  # noqa: E402
 from acs_plan_review import PlanError, canonical  # noqa: E402
+# Fixed ids and dates, and the forced approval, live apart so a test that needs only
+# them does not pull in matplotlib (test_room_shape_ifc.py in the delivery job).
+from plan_determinism import FIXED_NOW, _force_approve, deterministic  # noqa: E402,F401
 
 FIXTURES = ROOT / "tests" / "remediation" / "fixtures"
 GOLDEN = FIXTURES / "shape_identity" / "hashes.json"
 # Which record this interpreter is held to (see the module docstring: sum() of floats).
 OUTPUTS = "outputs" if sys.version_info >= (3, 12) else "outputs_before_3_12"
-FIXED_NOW = "2026-01-01T00:00:00+00:00"
 DXF_VOLATILE = ("$TDCREATE", "$TDUCREATE", "$TDUPDATE", "$TDUUPDATE", "$TDINDWG", "$TDUSRTIMER",
                 "$FINGERPRINTGUID", "$VERSIONGUID")
 KIT_FIXTURES = ("designer_villa_pilot", "designer_baiti_warehouse")
@@ -149,30 +147,6 @@ CASES = {
 }
 
 
-class _Uuid:
-    """acs_plan_review's uuid, counting: plan_00000000000000000000000000000001, ..."""
-
-    def __init__(self):
-        self._n = itertools.count(1)
-
-    def uuid4(self):
-        return type("U", (), {"hex": "%032x" % next(self._n)})()
-
-
-class _Clock:
-    @staticmethod
-    def now(tz=None):
-        from datetime import datetime
-        return datetime.fromisoformat(FIXED_NOW)
-
-
-@contextlib.contextmanager
-def deterministic():
-    with mock.patch.object(acs_plan_review, "uuid", _Uuid()), \
-            mock.patch.object(acs_plan_review, "datetime", _Clock):
-        yield
-
-
 EZDXF_STAMP = re.compile(r"^(\S+ @ )\d{4}-\d\d-\d\dT[0-9:.]+\+00:00$")
 
 
@@ -213,19 +187,6 @@ def dxf_normal(text: str) -> str:
             lines[i + 2] = "<volatile>"
     lines = [EZDXF_STAMP.sub(r"\1<volatile>", line) for line in lines]
     return "\n".join(_sections_sorted(lines))
-
-
-def _force_approve(ws, rid):
-    """Approve ``rid`` whatever its review says: the exports, not the review, are measured here."""
-    ready = {"can_approve": True}
-    ws.review = lambda _rid: ready
-    ws._workspace.review = lambda _rid: ready
-    try:
-        ws.approve(rid, expected_head=rid, actor_label="byte-identity", confirmed=True,
-                   acknowledge_concept_only=True)
-    finally:
-        del ws.review
-        del ws._workspace.review
 
 
 def plan_outputs(model, brief, requirements) -> dict:

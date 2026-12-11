@@ -317,11 +317,6 @@ jobs:
           bash tools/ci_run.sh --log logs/js-parity.log \
                --label "room shapes: page byte identity" --runner "node" \
                    tests/remediation/test_shape_byte_identity.mjs || rc=1
-          # Bays and chamfers: core/room-shape.mjs and acs_room_shape.py, and the
-          # architecture layer's twins, give the same answers on the same rooms.
-          bash tools/ci_run.sh --log logs/js-parity.log \
-               --label "room shapes: page and server agree" --runner "node" \
-                   tests/remediation/test_room_shape_parity.mjs || rc=1
           # Bays and chamfers in 3D (stage 3): the page's walls, openings, corners and plates
           # from the same runs and plates the exported model is built from.
           bash tools/ci_run.sh --log logs/js-parity.log \
@@ -1250,6 +1245,7 @@ jobs:
             tests/remediation/test_approved_staging.mjs \
             tests/remediation/test_gltf_layout_loader.mjs \
             tests/remediation/test_room_shape_3d_exports.mjs \
+            tests/remediation/test_room_shape_parity.mjs \
             tests/remediation/test_state_shared.mjs \
             tests/remediation/test_site_features.mjs \
             tests/remediation/test_launch_plan_view.mjs \

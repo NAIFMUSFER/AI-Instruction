@@ -39,7 +39,7 @@ ROOT = HERE.parents[1]
 sys.path[:0] = [str(ROOT), str(HERE)]
 
 import acs_room_shape as RS  # noqa: E402
-import test_shape_byte_identity as BI  # noqa: E402
+import plan_determinism as BI  # noqa: E402
 from acs_plan_bridge import existing_geometry_verifier  # noqa: E402
 from acs_plan_lock_binding import PlanLockWorkspace  # noqa: E402
 from room_shape_fixture import T, plain, shaped_building  # noqa: E402

@@ -2,7 +2,9 @@
 // public/app/core/room-shape.mjs and acs_room_shape.py give the same outline, spans,
 // bounds, areas, clear sizes, overlaps, feature openings and Arabic findings on the
 // same random rooms. The rooms come from a fixed seed, so a failure is the same on
-// every run. No DOM, provider or npm dependency.
+// every run. No DOM or provider. The architecture layer's twin (core/disciplines.js)
+// loads core/viewer.js, which imports three.js, so CI runs this in the delivery job
+// that installs it.
 //
 //     node tests/remediation/test_room_shape_parity.mjs
 import assert from 'node:assert/strict';
