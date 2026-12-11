@@ -119,7 +119,8 @@ async function page3d(browser){
  assert.ok((await page.locator('#guestConfirmUnsupported li').allTextContents()).some(t=>t.startsWith('موقع الدرج: طلبت الطرف الشرقي، وتضع المسودة المجانية الدرج والمصعد في وسط المبنى دائماً')),'A: the east stair is not applied, and says so');
  assert.match(await page.locator('#guestConfirm').textContent(),/ثابت في المسودة المجانية/);
  await page.locator('#guestConfirmEdit').click();
- // F: an empty revision of the example.
+ // F: an empty revision of the example: the residential sample's (the villa shown first has none).
+ await G.showResidential(page);
  if(!await page.locator('#guestReviseExisting').isVisible())await page.locator('#guestTools').click();
  await page.locator('#guestReviseExisting').click();
  await page.locator('#guestApplyRevision').click();

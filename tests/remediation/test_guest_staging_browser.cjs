@@ -56,6 +56,7 @@ async function pieceMeshes(page){
    context.setDefaultTimeout(90000);
    const {page,errors}=await G.openGuest(context,ORIGIN,'?guest=1');
    await G.leaveLanding(page);
+   await G.showResidential(page);   // the residential building: three storeys, its own furniture
    await ready(page);
    const before=await state(page);
    await pieces(page);

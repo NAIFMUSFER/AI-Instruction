@@ -7,6 +7,8 @@ core/viewer.js
 core/standards.js
 core/roof.mjs
 core/local-apartment.mjs
+core/villa-sample.mjs
+core/site-plan.mjs
 core/disciplines.js
 generated/runtime.js
 generated/authoring.js
@@ -19,6 +21,7 @@ render/staging-plan.mjs
 render/furniture-models.mjs
 render/staging.mjs
 render/street-band.mjs
+render/site-band.mjs
 generated/pbr-bridge.js
 ui/tap-gesture.mjs
 ui/walk-rules.mjs

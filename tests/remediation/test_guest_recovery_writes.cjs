@@ -43,7 +43,14 @@ async function guest(recovery, interact, scope = 'acs_guest_project_v2', device 
   const ACS = {
     guest: true,
     exportModel: () => model,
-    showExample() { this.setModel({ meta: { acs_apartment: { source: 'synthetic_sample' } }, site: { w: 20, d: 25 } }); },
+    showExample() { this.setModel(this.sampleCopy('apartment')); },
+    // The first sample a visitor sees is the villa on its plot (owner IMG_1070).
+    showVillaExample() { this.setModel(this.sampleCopy('villa')); },
+    sampleCopy(kind) {
+      return kind === 'villa'
+        ? { meta: { acs_sample: { kind: 'villa', source: 'synthetic_sample', storeys_drawn: 1 } }, site: { w: 25, d: 36, boundary_wall: true, features: [{ kind: 'pool' }, { kind: 'parking', stalls: 2 }] } }
+        : { meta: { acs_apartment: { source: 'synthetic_sample' } }, site: { w: 20, d: 25 } };
+    },
     setModel(value) { model = value; this.guestWorkspace?.modelChanged(); },
     persistence: { recover: () => new Promise(resolve => { release = resolve; }) },
   };
@@ -110,6 +117,19 @@ function verifyWarehouseSelection() {
   const altered = structuredClone(studio.ACS.exportModel());
   altered.site.d = 28;
   studio.ACS.setModel(altered); options.dispatch('toggle'); assert.equal(preview.hidden, true);
+  // The page opens on the villa now; the native preview is still the apartment's, offered
+  // when the apartment sample is shown, untouched, and never over the villa.
+  {
+    const first = await guest({ ok: false, code: 'NO_RECORDS' }, false);
+    const menu = first.element('guestOptions'), link = first.element('guestNativeSample');
+    assert.equal(first.ACS.exportModel().meta.acs_sample.kind, 'villa');
+    menu.open = true; menu.dispatch('toggle');
+    assert.equal(link.hidden, true, 'no apartment preview over the villa');
+    first.ACS.guestWorkspace.sample('residential'); menu.dispatch('toggle');
+    assert.equal(link.hidden, false, 'the apartment sample offers its native preview');
+    first.ACS.exportModel().site.w = 22; menu.dispatch('toggle');
+    assert.equal(link.hidden, true, 'a changed apartment is not the preview');
+  }
   // Review 2026-12-08 (FM-16): Quick Look is Apple's. On Android (or a computer) the link
   // would download a .usdz nothing there opens, so the untouched example does not show it.
   {

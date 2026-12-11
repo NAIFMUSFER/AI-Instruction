@@ -13,6 +13,8 @@ const source = stripModuleSyntax(fs.readFileSync('public/app/ui/guest-workspace.
 const OWN = () => ({ meta: { name: 'بيتي' }, site: { w: 24, d: 30 }, floors: { ground: { rooms: [{ id: 'r1', rect: [0, 0, 5, 4] }] } } });
 const RESIDENTIAL = () => ({ meta: { acs_apartment: { source: 'synthetic_sample' } }, site: { w: 20, d: 25 } });
 const WAREHOUSE = () => ({ meta: { acs_warehouse: { sample: true } }, site: { w: 120, d: 80 } });
+// The first sample a visitor sees is the villa on its plot (owner IMG_1070).
+const VILLA = () => ({ meta: { acs_sample: { kind: 'villa', source: 'synthetic_sample', storeys_drawn: 1 } }, site: { w: 25, d: 36, boundary_wall: true, features: [] } });
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
 async function guest({ recovery, scope = 'acs_guest_project_v2', projectId = null }) {
@@ -68,6 +70,7 @@ async function guest({ recovery, scope = 'acs_guest_project_v2', projectId = nul
     guest: true,
     exportModel: () => model,
     showExample() { drawn.push('residential'); this.setModel(RESIDENTIAL()); },
+    showVillaExample() { drawn.push('villa'); this.setModel(VILLA()); },
     setModel(value) { model = value; this.guestWorkspace?.modelChanged(); },
     persistence: { recover: () => new Promise(resolve => { release = resolve; }) },
   };
@@ -104,6 +107,13 @@ async function guest({ recovery, scope = 'acs_guest_project_v2', projectId = nul
   assert.deepEqual(g.model(), OWN(), 'keeping the design keeps it');
   assert.deepEqual(g.drawn, []);
   assert.equal(g.focused(), 'guestStart', 'the focus returns to «مشروع جديد»');
+  // «فيلا بمسبح» is an example like the others: asked first, and kept by the default answer.
+  g.element('guestVilla').click();
+  assert.equal(dialog.open, true, 'the villa over his design is asked first');
+  g.element('guestReplaceKeep').click();
+  await settle();
+  assert.deepEqual(g.model(), OWN(), 'keeping the design keeps it');
+  assert.deepEqual(g.drawn, []);
 
   g.element('guestExample').click();
   dialog.close();   // Escape

@@ -10,7 +10,7 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path');
 const PW=require('../../tools/pw_chromium.js');
-const {leaveLanding}=require('./lib_guest_browser.cjs');
+const {leaveLanding,showResidential}=require('./lib_guest_browser.cjs');
 const ROOT=path.resolve(__dirname,'../..'),PUB=path.join(ROOT,'public');
 const CSP=/Content-Security-Policy\s*=\s*"([^"]+)"/.exec(fs.readFileSync(path.join(ROOT,'netlify.toml'),'utf8'))[1];
 const MIME={'.jpg':'image/jpeg','.svg':'image/svg+xml','.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json'};
@@ -110,7 +110,9 @@ async function run(){
    passed++;
    if(width<=820)await page.locator('#projectPanelClose').click();
 
-   // 4 · dialogs: centred revision dialog, readable titles.
+   // 4 · dialogs: centred revision dialog, readable titles. The free revision is the residential
+   // sample's (the villa shown first has none), so the visitor opens that sample first.
+   await showResidential(page);
    await page.locator('#guestTools').click();
    await page.locator('#guestReviseExisting').click();
    const revise=await page.locator('#guestRevisionDialog').evaluate(dialog=>{

@@ -44,6 +44,13 @@ async function openGuest(context,origin,query='',{landing=false}={}){
  if(!landing)await leaveLanding(page);
  return {page,errors};
 }
+// The visitor's first sample is the villa on its plot (owner 2026-12-11, IMG_1070). A suite about
+// the residential building (its storeys, stair, roof deck, apartments) opens it as a visitor does,
+// with «عمارة سكنية» on the start sheet: the same sample() the button calls.
+async function showResidential(page){
+ await page.evaluate(()=>window.ACS.guestWorkspace.sample('residential'));
+ await page.waitForFunction(()=>Boolean(window.ACS.exportModel()?.meta?.acs_apartment)&&document.getElementById('status')?.textContent==='عمارة تجريبية');
+}
 // A real finger: CDP touch events produce pointerType=touch pointer events.
 async function touchPath(page,points,{stepMs=16}={}){
  const cdp=await page.context().newCDPSession(page);
@@ -80,4 +87,4 @@ async function roomPoint(page){
 }
 async function press(page,size,selector){return size.hasTouch?page.locator(selector).tap():page.locator(selector).click();}
 async function tapAt(page,size,x,y){return size.hasTouch?page.touchscreen.tap(x,y):page.mouse.click(x,y);}
-module.exports={ROOT,PUB,SIZES,guestContext,openGuest,leaveLanding,touchPath,mousePath,outAndBack,gesture,roomPoint,press,tapAt};
+module.exports={ROOT,PUB,SIZES,guestContext,openGuest,showResidential,leaveLanding,touchPath,mousePath,outAndBack,gesture,roomPoint,press,tapAt};

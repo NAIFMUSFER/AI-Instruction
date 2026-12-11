@@ -1006,6 +1006,8 @@ export function stageSite(features=[]){
   const pools=features.filter(f=>/pool|مسبح/i.test(String(f.kind||'')+' '+String(f.name||''))&&rect(f));
   const decks=features.filter(f=>/deck|terrace|patio/i.test(String(f.kind||''))&&rect(f));
   const used=new Set();
+  // a raised deck (its own height, as a design gives one) carries its pieces on its top
+  const deckTop=deck=>Number.isFinite(deck?.h)&&deck.h>.06&&deck.h<=1.2?{y:deck.h}:{};
   for(const pool of pools){
     const[px,pz,pw,pd]=pool.rect;
     // steps into the water at the corner nearest the pool's first neighbouring deck
@@ -1018,21 +1020,33 @@ export function stageSite(features=[]){
         {ok:Math.abs(x+w-px)<gap,a:Math.max(z,pz),b:Math.min(z+d,pz+pd),line:px-1.25,axis:'z',rot:Math.PI/2,room:w},          // west
         {ok:Math.abs(x-(px+pw))<gap,a:Math.max(z,pz),b:Math.min(z+d,pz+pd),line:px+pw+1.25,axis:'z',rot:-Math.PI/2,room:w},   // east
       ].filter(s=>s.ok&&s.b-s.a>=1.6&&s.room>=2.3);
+      // a deck laid all round the pool (a pool in a court): its widest margin takes the loungers,
+      // end on to the water where the margin is deep enough, else along the edge
+      const around=x<=px&&z<=pz&&x+w>=px+pw&&z+d>=pz+pd;
+      if(!sides.length&&around){
+        const m=[{room:pz-z,a:px,b:px+pw,edge:pz,sign:-1,axis:'x',rot:0},{room:z+d-pz-pd,a:px,b:px+pw,edge:pz+pd,sign:1,axis:'x',rot:Math.PI},
+          {room:px-x,a:pz,b:pz+pd,edge:px,sign:-1,axis:'z',rot:Math.PI/2},{room:x+w-px-pw,a:pz,b:pz+pd,edge:px+pw,sign:1,axis:'z',rot:-Math.PI/2}]
+          .filter(m=>m.room>=1&&m.b-m.a>=2.3).sort((p,q)=>q.room-p.room)[0];
+        if(m)sides.push(m.room>=2.3?{...m,line:m.edge+m.sign*1.25}:{...m,line:m.edge+m.sign*m.room/2,rot:m.rot+Math.PI/2,edgeRot:m.rot,along:true});
+      }
       if(!sides.length)continue;
-      const s=sides.sort((m,n)=>(n.b-n.a)-(m.b-m.a))[0],n=Math.min(4,Math.floor((s.b-s.a)/1.5));used.add(deck);
-      for(let i=0;i<n;i++){const u=s.a+(s.b-s.a)*(i+.5)/n;items.push({kind:'lounger',x:s.axis==='x'?u:s.line,z:s.axis==='x'?s.line:u,w:.7,d:1.95,h:.4,rot:s.rot});
-        if(i%2===0&&i+1<n){const v=s.a+(s.b-s.a)*(i+1)/n;items.push({kind:'umbrella',x:s.axis==='x'?v:s.line,z:s.axis==='x'?s.line:v,w:2.2,d:2.2,h:2.4,rot:0});}}
-      ladder=s.axis==='x'?[s.a+.6,s.rot===0?pz+.02:pz+pd-.02,s.rot]:[s.rot>0?px+.02:px+pw-.02,s.a+.6,s.rot];
+      const s=sides.sort((m,n)=>(n.b-n.a)-(m.b-m.a))[0],y=deckTop(deck),n=s.along?Math.min(3,Math.floor((s.b-s.a)/2.3)):Math.min(4,Math.floor((s.b-s.a)/1.5));used.add(deck);
+      for(let i=0;i<n;i++){const u=s.a+(s.b-s.a)*(i+.5)/n;items.push({kind:'lounger',x:s.axis==='x'?u:s.line,z:s.axis==='x'?s.line:u,w:.7,d:1.95,h:.4,rot:s.rot,...y});
+        if(!s.along&&i%2===0&&i+1<n){const v=s.a+(s.b-s.a)*(i+1)/n;items.push({kind:'umbrella',x:s.axis==='x'?v:s.line,z:s.axis==='x'?s.line:v,w:2.2,d:2.2,h:2.4,rot:0,...y});}}
+      const r=s.edgeRot??s.rot;
+      ladder=s.axis==='x'?[s.a+.6,r===0?pz+.02:pz+pd-.02,r]:[r>0?px+.02:px+pw-.02,s.a+.6,r];
       break;
     }
     items.push({kind:'pool_ladder',x:ladder[0],z:ladder[1],w:.55,d:.5,h:.9,rot:ladder[2]});
   }
   for(const deck of decks){
     if(used.has(deck))continue;const[x,z,w,d]=deck.rect;if(Math.min(w,d)<3)continue;
-    const cx=x+w/2,cz=z+d/2;
-    items.push({kind:'outdoor_sofa',x:cx,z:cz-.8,w:2.1,d:.9,h:.75,rot:0},{kind:'outdoor_table',x:cx,z:cz+.35,w:.9,d:.9,h:.4,rot:0},
-      {kind:'outdoor_chair',x:cx-1.6,z:cz+.3,w:.75,d:.75,h:.75,rot:Math.PI/2},{kind:'outdoor_chair',x:cx+1.6,z:cz+.3,w:.75,d:.75,h:.75,rot:-Math.PI/2});
-    if(Math.min(w,d)>=4.2)items.push({kind:'umbrella',x:cx,z:cz+.35,w:2.6,d:2.6,h:2.5,rot:0});
+    const cx=x+w/2,cz=z+d/2,y=deckTop(deck);
+    // never on the water: a deck a pool stands on is dressed by the pool above, or not at all
+    if(pools.some(p=>cx>p.rect[0]-1.8&&cx<p.rect[0]+p.rect[2]+1.8&&cz>p.rect[1]-1.8&&cz<p.rect[1]+p.rect[3]+1.8))continue;
+    items.push({kind:'outdoor_sofa',x:cx,z:cz-.8,w:2.1,d:.9,h:.75,rot:0,...y},{kind:'outdoor_table',x:cx,z:cz+.35,w:.9,d:.9,h:.4,rot:0,...y},
+      {kind:'outdoor_chair',x:cx-1.6,z:cz+.3,w:.75,d:.75,h:.75,rot:Math.PI/2,...y},{kind:'outdoor_chair',x:cx+1.6,z:cz+.3,w:.75,d:.75,h:.75,rot:-Math.PI/2,...y});
+    if(Math.min(w,d)>=4.2)items.push({kind:'umbrella',x:cx,z:cz+.35,w:2.6,d:2.6,h:2.5,rot:0,...y});
   }
   return items;
 }

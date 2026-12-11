@@ -97,7 +97,7 @@ async function openGuestWorkspace() {
         <a id="guestUploadPlan" class="guest-way" href="/?signin=1"><b>ارفع مخطط بيتك</b><span>صورة أو PDF أو ملف أوتوكاد DXF · يحتاج تسجيل الدخول.</span></a>
         <div class="guest-way guest-way-examples" role="group" aria-labelledby="guestExamplesTitle">
           <b id="guestExamplesTitle">ابدأ من مثال</b>
-          <div class="guest-way-row"><button id="guestExample" type="button">عمارة سكنية</button><button id="guestWarehouse" type="button">مستودع</button><a id="guestExampleLink" href="/?guest=1&amp;example=apartment-20x25" hidden>افتح المثال</a></div>
+          <div class="guest-way-row"><button id="guestVilla" type="button">فيلا بمسبح</button><button id="guestExample" type="button">عمارة سكنية</button><button id="guestWarehouse" type="button">مستودع</button><a id="guestExampleLink" href="/?guest=1&amp;example=apartment-20x25" hidden>افتح المثال</a></div>
         </div>
       </div>
       <section id="guestRecent" class="guest-recent" aria-labelledby="guestRecentTitle" hidden>
@@ -239,11 +239,15 @@ async function openGuestWorkspace() {
   // Review 2026-12-08 (FM-16): the link opens the example in Apple's AR Quick Look, which only
   // an iPhone or iPad has; on Android or a computer it downloaded a .usdz nothing there opens.
   const quickLook = appleQuickLook();
-  let referenceSample = '';
+  let referenceSample = '', apartmentReference = '';
   function matchesNativeSample() {
     const model = A.exportModel?.();
-    return Boolean(referenceSample && model?.meta?.acs_apartment?.source === 'synthetic_sample'
-      && JSON.stringify(model) === referenceSample);
+    if (!referenceSample || model?.meta?.acs_apartment?.source !== 'synthetic_sample') return false;
+    const json = JSON.stringify(model);
+    if (json === referenceSample) return true;
+    // The native preview is the apartment's; the page may open on another sample (the villa).
+    try { apartmentReference ||= JSON.stringify(A.sampleCopy?.('apartment') ?? null); } catch { return false; }
+    return json === apartmentReference;
   }
   // Review 12: an example and the visitor's own design share this page's one draft, so an
   // example drawn over the design replaced it there for good, unasked. The examples drawn
@@ -252,8 +256,18 @@ async function openGuestWorkspace() {
   let replacing = false;
   const rememberExample = () => {
     const model = A.exportModel?.();
-    if (model?.meta?.acs_apartment?.source === 'synthetic_sample' || model?.meta?.acs_warehouse?.sample === true) exampleCopies.add(JSON.stringify(model));
+    if (model?.meta?.acs_apartment?.source === 'synthetic_sample' || model?.meta?.acs_sample?.source === 'synthetic_sample' || model?.meta?.acs_warehouse?.sample === true) exampleCopies.add(JSON.stringify(model));
   };
+  // A sample saved on this device as it was drawn (the apartment the page opened on before
+  // 2026-12-11, or the villa): not the visitor's project. Known by being equal to a fresh copy.
+  function untouchedSample(model) {
+    const json = JSON.stringify(model);
+    if (json === referenceSample || exampleCopies.has(json)) return true;
+    for (const kind of ['villa', 'apartment']) {
+      try { if (JSON.stringify(A.sampleCopy?.(kind)) === json) return true; } catch { /* no copy: not a sample */ }
+    }
+    return false;
+  }
   function ownDesignShown() {
     const model = A.exportModel?.();
     if (!model) return false;
@@ -282,24 +296,37 @@ async function openGuestWorkspace() {
   function facts() {
     const model = A.exportModel?.();
     const apartment = model?.meta?.acs_apartment;
+    const villa = model?.meta?.acs_sample?.kind === 'villa' ? model : null;
     const region = $('guestFacts');
-    region.hidden = !apartment;
+    region.hidden = !apartment && !villa;
     // Review 2026-12-08 (FM-17): «1 أدوار» and «12 شقق»; the numbers agree with their nouns.
     const count = (k, [one, two, few, many]) => k === 1 ? one : k === 2 ? two : k % 100 >= 3 && k % 100 <= 10 ? k + ' ' + few : k + ' ' + many;
     region.textContent = apartment
       ? `المبنى ${apartment.width_m} × ${apartment.depth_m} م · ${count(apartment.occupied_levels, ['دور واحد', 'دوران', 'أدوار', 'دورًا'])} · ${count(apartment.units_total, ['شقة واحدة', 'شقتان', 'شقق', 'شقة'])}`
-      : '';
+      : villa ? villaFacts(villa, count) : '';
     $('guestCreate').hidden = namedDraft && Boolean(apartment);
     $('guestNewDraft').hidden = !$('guestCreate').hidden;
     $('guestRevise').hidden = !namedDraft || !apartment;
     $('guestReviseExisting').hidden = namedDraft || !apartment;
     // A sample never replaces a named project: there the sheet links to the example instead.
-    for (const id of ['guestExample','guestWarehouse']) $(id).hidden = namedDraft;
+    for (const id of ['guestVilla','guestExample','guestWarehouse']) $(id).hidden = namedDraft;
     $('guestExampleLink').hidden = !namedDraft;
     for (const id of ['guestPlan','guestExport','guestInterior','guestDetail','guestFloors']) $(id).hidden = !model;
   }
+  // The villa's line: its plot and what stands on it, as its site gives them.
+  function villaFacts(model, count) {
+    const site = model.site || {}, features = Array.isArray(site.features) ? site.features : [];
+    const stalls = features.filter(f => f?.kind === 'parking').reduce((n, f) => n + (Number(f.stalls) || 0), 0);
+    return [`الأرض ${site.w} × ${site.d} م`, count(model.meta.acs_sample.storeys_drawn || 1, ['دور واحد', 'دوران', 'أدوار', 'دورًا']),
+      features.some(f => f?.kind === 'pool') ? 'مسبح' : '', stalls ? count(stalls, ['موقف واحد', 'موقفان', 'مواقف', 'موقفًا']) : '',
+      site.boundary_wall === true ? 'سور' : ''].filter(Boolean).join(' · ');
+  }
   // The member's studio has no storage of its own (its scope is null): not an example's draft.
   const exampleDraft = /^acs_guest_apartment_20x25_v[12]$/.test(A_AUTH_SCOPE() || '');
+  // The first sample a visitor sees (owner 2026-12-11, IMG_1070: «ما يجذب المستخدم جاي بدون
+  // مواقف وأحواش وسور خارجي او مسبح»): the villa on its plot. The apartment's own link keeps it.
+  const bootSample = exampleDraft ? 'residential' : 'villa';
+  const SAMPLE_NAMES = { villa: 'فيلا تجريبية', residential: 'عمارة تجريبية', warehouse: 'مستودع تجريبي' };
   $('guestStorageNote').hidden = !exampleDraft;
   if (exampleDraft) $('guestSignin').href = '/?signin=1&example=apartment-20x25';
   document.addEventListener('click', event => {
@@ -409,7 +436,7 @@ async function openGuestWorkspace() {
   function failedRecovery() {
     A.guestRecoveryReadable = false;
     A.guestAutosaveReady = false;
-    if (!changedModel) notice(namedDraft ? 'مشروع محلي' : 'عمارة تجريبية');
+    if (!changedModel) notice(namedDraft ? 'مشروع محلي' : SAMPLE_NAMES[bootSample]);
     saveStatus.textContent = 'غير محفوظ · تعذّرت قراءة التخزين المحلي';
     download.hidden = !A.exportModel?.();
     feedbackMessage(download.hidden ? 'تعذّرت قراءة التخزين. يمكنك التصميم وتنزيل النتيجة.' : 'تعذّرت استعادة المسودة. نزّل النموذج للاحتفاظ به.');
@@ -683,15 +710,16 @@ async function openGuestWorkspace() {
     if (kind === 'warehouse') {
       replacing = true;
       try { $('loadWarehouse').click(); } finally { replacing = false; }
-    } else A.showExample();
+    } else if (kind === 'villa') A.showVillaExample();
+    else A.showExample();
     rememberExample();
     if (A.setProjectPanelOpen && innerWidth <= 820) A.setProjectPanelOpen(false);
-    const text = kind === 'warehouse' ? 'مستودع تجريبي' : 'عمارة تجريبية';
+    const text = SAMPLE_NAMES[kind] || SAMPLE_NAMES.residential;
     notice(text); facts(); syncViewButton();
     $('status').textContent = text;
     if (A.residentialQuality) A.residentialQuality.apply(A.exportModel()).catch(() => {});
   }
-  for (const [id, kind] of [['guestExample','residential'],['guestWarehouse','warehouse']]) {
+  for (const [id, kind] of [['guestVilla','villa'],['guestExample','residential'],['guestWarehouse','warehouse']]) {
     $(id).addEventListener('click', async () => {
       closeStart();
       if (ownDesignShown() && !await askReplace()) { $('guestStart').focus(); return; }
@@ -850,10 +878,10 @@ async function openGuestWorkspace() {
       openPanel('acsTabMake');
     } else {
       restoring = true;
-      try { sample('residential', true); } finally { restoring = false; }
+      try { sample(bootSample, true); } finally { restoring = false; }
     }
     const freshExample = A.exportModel?.();
-    if (freshExample?.meta?.acs_apartment?.source === 'synthetic_sample') referenceSample = JSON.stringify(freshExample);
+    if (freshExample?.meta?.acs_apartment?.source === 'synthetic_sample' || freshExample?.meta?.acs_sample?.source === 'synthetic_sample') referenceSample = JSON.stringify(freshExample);
     saveStatus.textContent = 'جارٍ استعادة المسودة…';
     timer=setTimeout(()=>{
       banner.dataset.recoveryStatus='slow';
@@ -871,20 +899,25 @@ async function openGuestWorkspace() {
       markUnsaved();
       return;
     }
-    if (recoveredModel) {
+    if (recoveredModel && !namedDraft && untouchedSample(recoveredModel)) {
+      // An example saved untouched is not the visitor's project: today's first sample stays.
+      markUnsaved();
+      notice(SAMPLE_NAMES[bootSample]);
+      hasProject(false);
+    } else if (recoveredModel) {
       restoring = true;
       try { A.setModel(recoveredModel); } finally { restoring = false; }
       saveStatus.textContent = 'استُعيد من هذا الجهاز';
       // The untouched example is saved like any draft; it is not the visitor's project,
       // and the bar names it as the example it is.
       const example = matchesNativeSample();
-      notice(example ? 'عمارة تجريبية' : window.ACS_AUTH.savedBeforeLaunch ? 'مسودة من نسخة سابقة للموقع' : 'استُعيد المشروع المحلي'); facts(); syncViewButton();
+      notice(example ? SAMPLE_NAMES[bootSample] : window.ACS_AUTH.savedBeforeLaunch ? 'مسودة من نسخة سابقة للموقع' : 'استُعيد المشروع المحلي'); facts(); syncViewButton();
       hasProject(!example);
       if (!example) previewShown();
       if (A.setProjectPanelOpen && innerWidth <= 820) A.setProjectPanelOpen(false);
     } else {
       markUnsaved();
-      notice(namedDraft ? 'مشروع جديد' : 'عمارة تجريبية');
+      notice(namedDraft ? 'مشروع جديد' : SAMPLE_NAMES[bootSample]);
       if (!namedDraft) hasProject(false);
     }
     A.guestAutosaveReady = true;
@@ -999,7 +1032,7 @@ const stored = key => { try { return localStorage.getItem(key); } catch { return
 const store = (key, value) => { try { localStorage.setItem(key, value); } catch {} };
 const leftThisVisit = () => { try { return sessionStorage.getItem(INTRO_LEFT) === '1'; } catch { return false; } };
 const leave = () => { store(INTRO_KEY, '1'); try { sessionStorage.setItem(INTRO_LEFT, '1'); } catch {} };
-// The open card: {project()} turns «تجوّل في عمارة تجريبية» into «متابعة مشروعي» when the
+// The open card: {project()} turns «تجوّل في الفيلا التجريبية» into «متابعة مشروعي» when the
 // visitor's own project is restored behind it.
 let intro = null;
 // Opens the description to write in (set up with the page's own panels).

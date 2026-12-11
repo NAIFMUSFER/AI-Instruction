@@ -89,6 +89,7 @@ const eastOf=([x0],[,,px1])=>x0>=px1-eps;
    const {context}=await G.guestContext(browser,size,ORIGIN,size.name==='desktop'?{deviceScaleFactor:1}:{});
    context.setDefaultTimeout(90000);
    const {page,errors}=await G.openGuest(context,ORIGIN,'?guest=1');
+   await G.showResidential(page);   // the residential building, its assumed entrance
    page.on('console',m=>{if(m.type()==='error'&&!/Failed to load resource|net::ERR_FAILED/.test(m.text()))errors.push(m.text());});
 
    // 1. The example: its entrance is assumed, so no street is drawn.

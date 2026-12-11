@@ -22,8 +22,9 @@ function request(operation) {
   });
 }
 function describe(model) {
-  const sample = model?.meta?.acs_apartment?.source === 'synthetic_sample';
-  return {sample, name: sample ? 'العمارة التجريبية' : String(model?.meta?.name || 'مشروع محلي'), facts: facts(model)};
+  const apartment = model?.meta?.acs_apartment?.source === 'synthetic_sample';
+  const villa = model?.meta?.acs_sample?.source === 'synthetic_sample' && model.meta.acs_sample.kind === 'villa';
+  return {sample: apartment || villa, name: villa ? 'الفيلا التجريبية' : apartment ? 'العمارة التجريبية' : String(model?.meta?.name || 'مشروع محلي'), facts: facts(model)};
 }
 // Arabic number agreement: دور واحد، دوران، ٣ أدوار، ١١ دورًا.
 const count = (n, one, two, few, many) => n === 1 ? one : n === 2 ? two : n <= 10 ? `${n} ${few}` : `${n} ${many}`;

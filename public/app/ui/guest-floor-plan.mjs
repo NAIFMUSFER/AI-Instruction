@@ -4,6 +4,7 @@ import { hasUStairs, resolveStairGeometry, stairConnections } from '../core/stai
 import { clearRoomSize, roomCardLines, thicknesses } from '../core/room-dimensions.mjs';
 import { areaParts, bounds as shapeBounds, featureOpenings, featureSpans, featureWallPaths, hasShape, outlineLoop, svgPath } from '../core/room-shape.mjs';
 import { spaceName } from '../core/plan-labels.mjs';
+import { gradeTemplate, groundRooms, siteBandLayout } from '../core/site-plan.mjs';
 import { buildingFileName, exportFileName, keepsArabicNames } from './file-names.mjs';
 
 const units = {
@@ -215,6 +216,94 @@ function wallPieces(w, cuts) {
   return pieces.map(([a, b]) => axis === 'x' ? [a, w.z1, b, w.z2] : [w.x1, a, w.x2, b]);
 }
 
+// The plot round the storey at grade (owner 2026-12-11, IMG_1070: the first villa came «بدون مواقف
+// وأحواش وسور خارجي او مسبح»): the plan draws the same site reading as the 3D (core/site-plan.mjs),
+// the wall with its gates, the yards and paths, the parking spaces, the pool with its coping, the
+// gardens and planters. Only on the storey at grade, and only where the site places something.
+const SITE_FILL = {plot: '#f1ebdd', yard: '#e9e1ce', paving: '#e4dccb', porch: '#ece3d0', parking: '#dbd6cd', lawn: '#d4e5bf', planter: '#c3d8a6', wood: '#e6cba5'};
+const SITE_EDGE = {planter: '#8fa572', wood: '#b38a5c', lawn: '#aac48e', porch: '#c9bca2'};
+const SITE_WALL_T = .2;
+function siteFor(model, level) {
+  if (!level || level.kind === 'roof' || level.template !== gradeTemplate(model)) return null;
+  let layout;
+  try { layout = siteBandLayout(model.site, groundRooms(model)); } catch { return null; }
+  return layout.plot && (layout.wall.length || layout.pools.length || layout.surfaces.some(s => s.kind !== 'plot')) ? layout : null;
+}
+const siteName = (name, fallback) => typeof name === 'string' && arabic.test(name) && name.trim().length <= 24 ? name.trim() : fallback;
+function haloLabel(x, y, content, size, color = '#4f4636', weight = 400) {
+  return `<text x="${q(x)}" y="${q(y)}" font-size="${size}" direction="rtl" text-anchor="middle" fill="${color}" font-weight="${weight}" paint-order="stroke" stroke="#fffdf8" stroke-width="3" stroke-linejoin="round">${esc(content)}</text>`;
+}
+const stallWords = n => n === 1 ? 'موقف سيارة' : n === 2 ? 'موقفان' : n <= 10 ? `${fmt(n)} مواقف` : `${fmt(n)} موقفًا`;
+function siteDrawing(layout, x, y, scale) {
+  const under = [], plants = [], over = [], marks = [];
+  const inside = ([px, pz], [rx, rz, rw, rd]) => px >= rx && px <= rx + rw && pz >= rz && pz <= rz + rd;
+  const box = ([rx, rz, rw, rd], fill, edge = '', width = 1) =>
+    `<rect x="${q(x(rx))}" y="${q(y(rz))}" width="${q(rw * scale)}" height="${q(rd * scale)}" fill="${fill}"${edge ? ` stroke="${edge}" stroke-width="${width}"` : ''}/>`;
+  const tag = (kind, item, body) => `<g data-site-kind="${kind}"${item.id ? ` data-site-id="${esc(item.id)}"` : ''}>${item.name ? `<title>${esc(item.name)}</title>` : ''}${body}</g>`;
+  // the plot's edge, where no wall stands on it
+  if (!layout.wall.length) under.push(`<rect x="${q(x(0))}" y="${q(y(0))}" width="${q(layout.plot[2] * scale)}" height="${q(layout.plot[3] * scale)}" fill="none" stroke="#a89a80" stroke-width="1.2" stroke-dasharray="8 4" data-site-kind="plot_edge"/>`);
+  for (const s of layout.surfaces) (s.floor ? over : under).push(tag(s.kind, s, box(s.rect, SITE_FILL[s.kind] || SITE_FILL.yard, SITE_EDGE[s.kind] || '')));
+  const parkings = layout.surfaces.filter(s => s.kind === 'parking');
+  for (const [lx, lz, lw, ld] of layout.lines) {
+    const host = parkings.find(s => inside([lx + lw / 2, lz + ld / 2], s.rect));
+    (host?.floor ? over : under).push(box([lx, lz, lw, ld], '#fbfaf6'));
+  }
+  for (const c of layout.cars) {
+    const [cw, cd] = c.along === 'z' ? [c.wide, c.len] : [c.len, c.wide];
+    const cabin = c.along === 'z' ? [c.x - cw / 2 + .2, c.z - cd * .2, cw - .4, cd * .42] : [c.x - cw * .2, c.z - cd / 2 + .2, cw * .42, cd - .4];
+    const host = parkings.find(s => inside([c.x, c.z], s.rect));
+    (host?.floor ? over : under).push(`<g data-site-kind="car">${`<rect x="${q(x(c.x - cw / 2))}" y="${q(y(c.z - cd / 2))}" width="${q(cw * scale)}" height="${q(cd * scale)}" rx="${q(.35 * scale)}" fill="#f7f7f5" stroke="#6d757c" stroke-width="1"/>`}${box(cabin, 'none', '#9aa2a8', .8)}</g>`);
+  }
+  for (const pool of layout.pools) {
+    const [px, pz, pw, pd] = pool.rect, k = pool.coping || 0;
+    (pool.floor ? over : under).push(`<g data-site-kind="pool"${pool.id ? ` data-site-id="${esc(pool.id)}"` : ''} data-width-m="${q(pw)}" data-depth-m="${q(pd)}"><title>${esc(siteName(pool.name, 'مسبح'))} · ${esc(fmt(pw))} × ${esc(fmt(pd))} م</title>${box([px - k, pz - k, pw + 2 * k, pd + 2 * k], '#efe9dc', '#b9ad97')}${box(pool.rect, '#bfe3ee', '#3f8fae', 1.6)}</g>`);
+    marks.push(haloLabel(x(px + pw / 2), y(pz + pd + k) + 14, `${siteName(pool.name, 'مسبح')} ${fmt(pw)} × ${fmt(pd)} م`, 12, '#25607a', 700));
+  }
+  for (const t of layout.trees) {
+    const r = Math.max(4, Math.min(t.crown, 1.6) * .8 * scale), cx = x(t.x), cy = y(t.z);
+    const fronds = t.palm ? [0, 1, 2, 3, 4, 5].map(i => { const a = i * Math.PI / 3 + .3; return line(cx, cy, cx + Math.cos(a) * r * .95, cy + Math.sin(a) * r * .95, '#6d8f50', .9); }).join('') : '';
+    plants.push(`<g data-site-kind="${t.palm ? 'palm' : 'tree'}"><circle cx="${q(cx)}" cy="${q(cy)}" r="${q(r)}" fill="#9fc27f" fill-opacity=".78" stroke="#6d8f50" stroke-width="1"/>${fronds}</g>`);
+  }
+  for (const sh of layout.shrubs) plants.push(`<circle data-site-kind="shrub" cx="${q(x(sh.x))}" cy="${q(y(sh.z))}" r="${q(Math.max(2.5, sh.r * scale))}" fill="#b5d396" stroke="#7f9e62" stroke-width=".8"/>`);
+  // the boundary wall on the plot's edges, inside the plot, open at its gates
+  const shift = side => side === 'S' || side === 'E' ? -SITE_WALL_T / 2 : SITE_WALL_T / 2;
+  const walls = layout.wall.map(w => {
+    const f = w.fixed + shift(w.side);
+    const ends = w.axis === 'x' ? [x(w.a), y(f), x(w.b), y(f)] : [x(f), y(w.a), x(f), y(w.b)];
+    return line(...ends, '#7f705a', Math.max(2.5, SITE_WALL_T * scale), `stroke-linecap="square" data-site-kind="boundary_wall" data-side="${w.side}"`);
+  });
+  for (const p of layout.piers) {
+    const f = p.fixed + shift(p.side), [cx, cz] = p.axis === 'x' ? [p.at, f] : [f, p.at], h = .18;
+    walls.push(`<rect x="${q(x(cx - h))}" y="${q(y(cz - h))}" width="${q(2 * h * scale)}" height="${q(2 * h * scale)}" fill="#6f614d"/>`);
+  }
+  for (const g of layout.gates) {
+    const name = siteName(g.name, 'بوابة');
+    if (!g.side) { walls.push(`<g data-site-kind="gate"><title>${esc(name)}</title>${box(g.rect, 'none', '#93611c', 1.4).replace('/>', ' stroke-dasharray="5 3"/>')}</g>`); continue; }
+    const f = g.fixed + shift(g.side), ends = g.axis === 'x' ? [x(g.a), y(f), x(g.b), y(f)] : [x(f), y(g.a), x(f), y(g.b)];
+    walls.push(`<g data-site-kind="gate" data-side="${g.side}"><title>${esc(name)} · ${esc(fmt(g.b - g.a))} م</title>${line(...ends, '#93611c', 2, 'stroke-dasharray="6 3"')}</g>`);
+    const mid = (g.a + g.b) / 2, out = 13;
+    const at = g.side === 'S' ? [x(mid), y(g.fixed) + out] : g.side === 'N' ? [x(mid), y(g.fixed) - out + 9] : g.side === 'W' ? [x(g.fixed) - out, y(mid)] : [x(g.fixed) + out, y(mid)];
+    if (g.axis === 'x' && (g.b - g.a) * scale >= name.length * 5.2) marks.push(haloLabel(at[0], at[1], name, 11, '#7a5418'));
+  }
+  for (const s of parkings) {
+    const [px, pz, pw] = s.rect;
+    marks.push(haloLabel(x(px + pw / 2), y(pz) - 5, stallWords(s.stalls || 1), 12, '#4f4636', 700));
+  }
+  for (const s of layout.surfaces.filter(s => s.kind === 'lawn' && s.rect[2] * s.rect[3] >= 12)) {
+    const [px, pz, pw, pd] = s.rect;
+    marks.push(haloLabel(x(px + pw / 2), y(pz + pd / 2) + 4, siteName(s.name, 'حديقة'), 12, '#3f5f2c', 700));
+  }
+  return {under: under.join('') + plants.join(''), over: over.join(''), walls: walls.join(''), marks: marks.join('')};
+}
+function siteSummary(layout) {
+  const parts = [`الأرض ${fmt(layout.plot[2])} × ${fmt(layout.plot[3])} م`];
+  const gates = layout.gates.filter(g => g.side).length;
+  if (layout.wall.length) parts.push(gates === 0 ? 'سور خارجي' : gates === 1 ? 'سور ببوابة' : gates === 2 ? 'سور ببوابتين' : `سور و${fmt(gates)} بوابات`);
+  for (const pool of layout.pools) parts.push(`${siteName(pool.name, 'مسبح')} ${fmt(pool.rect[2])} × ${fmt(pool.rect[3])} م`);
+  const stalls = layout.surfaces.filter(s => s.kind === 'parking').reduce((n, s) => n + (s.stalls || 1), 0);
+  if (stalls) parts.push(stallWords(stalls));
+  return parts.join(' · ');
+}
 export function renderGuestFloorSVG(packet, model, {schedule = true, landscape = false, selected = ''} = {}) {
   const {level,spaces,hasUnits,courtyards} = floorData(packet,model);
   if (!spaces.length) throw new Error('لا توجد فراغات مستطيلة قابلة للرسم في هذا الدور.');
@@ -235,10 +324,18 @@ export function renderGuestFloorSVG(packet, model, {schedule = true, landscape =
     const hi = [Math.max(b.x0 + b.width, x1 + dx + half), Math.max(b.z0 + b.depth, z1 + dz + half)];
     b = {x0: lo[0], z0: lo[1], width: hi[0] - lo[0], depth: hi[1] - lo[1]};
   }
-  const scale = Math.min(590/b.width, 790/b.depth);
-  const dw = b.width*scale, dh = b.depth*scale;
+  // On the storey at grade the drawing takes in the whole plot with its site; the measures
+  // stay the building's own (data-width-m), and the plot's are given beside them.
+  const site = siteFor(model, level);
+  const view = site ? (() => {
+    const x0 = Math.min(b.x0, 0), z0 = Math.min(b.z0, 0);
+    return {x0, z0, width: Math.max(b.x0 + b.width, site.plot[2]) - x0, depth: Math.max(b.z0 + b.depth, site.plot[3]) - z0};
+  })() : b;
+  const scale = Math.min(590/view.width, 790/view.depth);
+  const dw = view.width*scale, dh = view.depth*scale;
   const left=(720-dw)/2, top=schedule?106:64, bottom=top+dh;
-  const x = value => left+(value-b.x0)*scale, y = value => top+(value-b.z0)*scale;
+  const x = value => left+(value-view.x0)*scale, y = value => top+(value-view.z0)*scale;
+  const siteLayers = site ? siteDrawing(site, x, y, scale) : null;
   const groups=[],labels=[];
   for(const court of courtyards) {
     const [cx,cz,cw,cd]=court.drawRect;
@@ -291,21 +388,22 @@ export function renderGuestFloorSVG(packet, model, {schedule = true, landscape =
   const stairs=stairDrawing(model,packet,spaces,x,y,scale);
   const dim='#637373';
   let measures=line(left,top-20,left+dw,top-20,dim,1)+line(left,top-25,left,top-12,dim,1)+line(left+dw,top-25,left+dw,top-12,dim,1);
-  measures+=label(left+dw/2,top-27,`${fmt(b.width)} م`,16);
+  measures+=label(left+dw/2,top-27,`${site?'الأرض ':''}${fmt(view.width)} م`,16);
   measures+=line(left-14,top,left-14,bottom,dim,1)+line(left-19,top,left-8,top,dim,1)+line(left-19,bottom,left-8,bottom,dim,1);
-  measures+=`<g transform="translate(${q(left-25)} ${q(top+dh/2)}) rotate(-90)">${label(0,0,`${fmt(b.depth)} م`,16)}</g>`;
+  measures+=`<g transform="translate(${q(left-25)} ${q(top+dh/2)}) rotate(-90)">${label(0,0,`${site?'الأرض ':''}${fmt(view.depth)} م`,16)}</g>`;
   // North is drawn only when explicitly declared for this local-coordinate plan.
   if(model.meta?.north==='-Z'){
     measures+=`<path d="M 682 ${top+24} v -32 l -5 8 m 5 -8 l 5 8" stroke="#264447" stroke-width="2" fill="none"/>`+label(682,top+44,'شمال',14);
   }
-  const barLimit=Math.min(b.width/3,b.depth/3);
+  const barLimit=Math.min(view.width/3,view.depth/3);
   const barPower=10**Math.floor(Math.log10(barLimit));
   const bar=(barLimit/barPower>=5?5:barLimit/barPower>=2?2:1)*barPower;
   const scaleY=bottom+29;
   measures+=line(left,scaleY,left+bar*scale,scaleY,'#294449',3)+line(left,scaleY-5,left,scaleY+3,'#294449',2)+line(left+bar*scale,scaleY-5,left+bar*scale,scaleY+3,'#294449',2)+label(left+bar*scale/2,scaleY+19,`${fmt(bar)} م`,13);
   // Round 5: the warehouse's note spoke of the spaces' «grid», which said nothing to an owner.
   // The overall size there is the drawn spaces' own extent, edge to edge, and the note says so.
-  const dimensionNote = hasExteriorDimensions ? 'القياس العام بين الوجوه الخارجية للجدران' : 'القياس العام: طول المساحات المرسومة وعرضها من حافة إلى حافة';
+  const dimensionNote = site ? `القياس العام: حدود الأرض · المبنى ${fmt(b.width)} × ${fmt(b.depth)} م${hasExteriorDimensions?' بين الوجوه الخارجية':''}` :
+    hasExteriorDimensions ? 'القياس العام بين الوجوه الخارجية للجدران' : 'القياس العام: طول المساحات المرسومة وعرضها من حافة إلى حافة';
   const clearRooms = spaces.some(room => Number.isFinite(room.clearW));
   if (clearRooms) {
     measures+=label(660,scaleY+6,dimensionNote,13,{anchor:'start',color:dim});
@@ -336,8 +434,12 @@ export function renderGuestFloorSVG(packet, model, {schedule = true, landscape =
       const [,,w,d]=court.drawRect;
       end+=22;index+=label(360,end,`${court.name || 'فناء مفتوح للسماء'} · ${fmt(w)} × ${fmt(d)} م ${court.clearDimensions?'بين وجوه الجدران':'على محاور الجدران'}`,14);
     }
+    if (site) {
+      end+=22;index+=label(360,end,siteSummary(site),14,{weight:700});
+      end+=20;index+=label(360,end,'السيارات والأشجار في المخطط للتوضيح فقط.',13,{color:'#4d6161'});
+    }
     end+=22;index+=label(360,end,clearRooms?'أبعاد الغرف ومساحاتها صافية بين أوجه الجدران، بعد خصم سماكاتها.':onWallAxes?'أبعاد الغرف ومساحاتها محسوبة على محاور الجدران، قبل خصم سماكاتها.':'أبعاد الفراغات ومساحاتها محسوبة من حدودها في النموذج.',14);
-    end+=20;index+=label(360,end,docks.length?'الخط المتقطع باب، والخط الأزرق نافذة، والخطان المتقطعان على وجهي الجدار باب رصيف تحميل.':'الخط المتقطع باب، والخط الأزرق نافذة.',14);end+=22;
+    end+=20;index+=label(360,end,docks.length?'الخط المتقطع باب، والخط الأزرق نافذة، والخطان المتقطعان على وجهي الجدار باب رصيف تحميل.':site?.gates.some(g=>g.side)?'الخط المتقطع باب، والخط الأزرق نافذة، والمتقطع البني في السور بوابة.':'الخط المتقطع باب، والخط الأزرق نافذة.',14);end+=22;
   }
   const spread = landscape && schedule;
   const sheetWidth = spread ? 1410 : 720;
@@ -347,7 +449,7 @@ export function renderGuestFloorSVG(packet, model, {schedule = true, landscape =
   const indexTransform = spread ? ` transform="translate(680 ${q(offsetY)})"` : '';
   const header = schedule ? label(spread?1345:665,40,title,24,{anchor:'start',weight:700}) : '';
   const caption = schedule ? label(spread?1345:665,64,'تصميم مفاهيمي • مخطط الفراغات',14,{anchor:'start',color:'#526a6c'}) : '';
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${sheetWidth} ${q(sheetHeight)}" width="${sheetWidth}" height="${q(sheetHeight)}" data-level-index="${esc(packet.level_index)}" data-width-m="${q(b.width)}" data-depth-m="${q(b.depth)}" data-grid-width-m="${q(grid.width)}" data-grid-depth-m="${q(grid.depth)}" data-dimension-basis="${hasExteriorDimensions?'outer_wall_faces':'room_grid'}" role="img" aria-labelledby="acsPlanTitle" font-family="Arial, 'DejaVu Sans', sans-serif"><title id="acsPlanTitle">${esc(title)} · مخطط الفراغات</title><rect width="${sheetWidth}" height="${q(sheetHeight)}" fill="#fffdf8"/>${header}${caption}<g data-layout="drawing">${groups.join('')}${stairs}${wallLines.join('')}${openingLines.join('')}${labels.join('')}${measures}</g><g data-layout="schedule"${indexTransform}>${index}</g></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${sheetWidth} ${q(sheetHeight)}" width="${sheetWidth}" height="${q(sheetHeight)}" data-level-index="${esc(packet.level_index)}" data-width-m="${q(b.width)}" data-depth-m="${q(b.depth)}" data-grid-width-m="${q(grid.width)}" data-grid-depth-m="${q(grid.depth)}" data-dimension-basis="${hasExteriorDimensions?'outer_wall_faces':'room_grid'}"${site?` data-plot-width-m="${q(site.plot[2])}" data-plot-depth-m="${q(site.plot[3])}"`:''} role="img" aria-labelledby="acsPlanTitle" font-family="Arial, 'DejaVu Sans', sans-serif"><title id="acsPlanTitle">${esc(title)} · مخطط الفراغات</title><rect width="${sheetWidth}" height="${q(sheetHeight)}" fill="#fffdf8"/>${header}${caption}<g data-layout="drawing">${siteLayers?`<g data-layout="site">${siteLayers.under}</g>`:''}${groups.join('')}${siteLayers?`<g data-layout="site-floor">${siteLayers.over}</g>`:''}${stairs}${wallLines.join('')}${siteLayers?.walls||''}${openingLines.join('')}${labels.join('')}${siteLayers?.marks||''}${measures}</g><g data-layout="schedule"${indexTransform}>${index}</g></svg>`;
 
 }
 
@@ -437,7 +539,8 @@ export function openGuestFloorPlan(acs, initialLevel=0, initialRoom='') {
     key.hidden=!unnamed.size;
     const gridLabel=Number.isFinite(r?.clearW)?' صافية بين أوجه الجدران':' بحسب حدودها المرسومة';
     details.textContent=r?`${info.hasUnits?unitName(model,r.unit)+' · ':''}${r.displayName} · ${roomMeasure(r)} · ${fmt(roomArea(r))} م²${gridLabel}`
-      :'اختر فراغًا لعرض أبعاده ومساحته. الخط الأزرق نافذة والمتقطع باب'+(viewport.querySelector('[data-opening-type="DOCK"]')?'، والخطان المتقطعان على وجهي الجدار باب رصيف تحميل.':'.');
+      :'اختر فراغًا لعرض أبعاده ومساحته. الخط الأزرق نافذة والمتقطع باب'+(viewport.querySelector('[data-opening-type="DOCK"]')?'، والخطان المتقطعان على وجهي الجدار باب رصيف تحميل':'')+
+        (viewport.querySelector('[data-site-kind="gate"][data-side]')?'، والمتقطع البني في السور بوابة.':'.');
   }
   function changeFloor(){
     if (!sameModel()) return;
