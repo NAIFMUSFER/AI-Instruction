@@ -36,6 +36,137 @@ export function parseNumber(text) {
 const round2 = v => Math.round(v * 100) / 100;
 const fmt = v => String(round2(v));
 
+// ── what the brief states of the land: its setbacks (the visitor's local generator reads them
+// too), and the street side and width (acs_plot_rules.brief_streets and _from_brief; live job
+// f5637e48: «من الشمال على شارع بعرض 15 م» was assumed). Shared cases:
+// tests/remediation/fixtures/brief_check/setback_words.json and plot_rules/brief_plot.json.
+const plainText = text => String(text ?? '').toLowerCase().replace(/[٠-٩۰-۹]/g, c => String(c.charCodeAt(0) % 16))
+  .replace(/[ً-ٰٟـ]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي')
+  .replace(/٫/g, '.').replace(/٬/g, ',');
+// «واجهتها/واجهته» keep the suffixed ت of واجهة; read them as واجهه + pronoun.
+const setbackText = text => plainText(text).replace(/واجهت(?=ها|ه(?![ء-ي]))/g, 'واجهه');
+const SETBACK_NUMBER='(\\d+(?:\\.\\d+)?)', SETBACK_METRE='\\s*م(?:تر)?(?![\\p{L}\\p{N}_²2])';
+const setbackSideWords=[['امام','front'],['واجهه','front'],['شارع','front'],['خلف','back'],['جانب','sides'],['جوانب','sides'],
+  ['شمال','N'],['جنوب','S'],['شرق','E'],['غرب','W']];
+const setbackSideFirst={امام:'front',واجه:'front',خلف:'back',جوانب:'sides',جانب:'sides',شمال:'N',جنوب:'S',شرق:'E',غرب:'W'};
+const setbackNumberFirst=new RegExp(SETBACK_NUMBER+'\\s*م(?:تر)?\\s+(?:من\\s+جهه|علي|من|في|عند|جهه|لل|ل)\\s*'+
+  '((?:(?:ال|و|وال|و\\s*ال|من\\s+ال)?(?:امام|خلف|جانبين|جانب|جوانب|شمال|جنوب|شرق|غرب|واجهه|شارع)\\S*\\s*(?:،|و)?\\s*)+)','g');
+// The side before its number: «الارتداد الأمامي 4 م والخلفي 2 م». The street is not a side
+// word here: «والشارع 15 م» is its width.
+const setbackSideBefore=new RegExp('(?:^|(?<=[\\s،,:؛]))(?:و?ال|و)?(امام|واجه|خلف|جوانب|جانب|شمال|جنوب|شرق|غرب)\\S*'+
+  '\\s*[:：]?\\s*'+SETBACK_NUMBER+SETBACK_METRE,'gu');
+export function statedSetbacks(text) {
+  const low=setbackText(text).replace(/ى/g,'ي').replace(/ٱ/g,'ا'), out=[];
+  // A sentence ends at a full stop, not at the point of «1.5».
+  for(const sentence of low.matchAll(/(?:[^.\n]|(?<=\d)\.(?=\d))*ارتداد(?:[^.\n]|(?<=\d)\.(?=\d))*/g)) {
+    const words=sentence[0], found=[];
+    for(const m of words.matchAll(setbackNumberFirst)) {
+      const sides=[];
+      for(const [word,side] of setbackSideWords) if(m[2].includes(word)&&!sides.includes(side)) sides.push(side);
+      for(const side of sides) found.push({start:m.index,end:m.index+m[0].length,side,metres:Number(m[1])});
+    }
+    // «الارتداد 2 م من كل الجهات و5 م من الشارع»: every side, beside the one named.
+    for(const m of words.matchAll(new RegExp(SETBACK_NUMBER+'\\s*م(?:تر)?\\s+(?:من\\s+|في\\s+|علي\\s+)?(?:كل|جميع)\\s+(?:ال)?(?:جهات|جهه|اتجاهات|جوانب)','g')))
+      found.push({start:m.index,end:m.index+m[0].length,side:'all',metres:Number(m[1])});
+    const taken=found.map(({start,end})=>[start,end]);
+    for(const m of words.matchAll(setbackSideBefore)) {
+      const start=m.index, end=start+m[0].length;
+      if(!taken.some(([a,b])=>start<b&&a<end)) found.push({start,end,side:setbackSideFirst[m[1]],metres:Number(m[2])});
+    }
+    if(found.length) {
+      found.sort((a,b)=>a.start-b.start||a.end-b.end||(a.side<b.side?-1:a.side>b.side?1:0)||a.metres-b.metres);
+      out.push(...found.map(({side,metres})=>({side,metres})));
+      continue;
+    }
+    // One number for the setback: every side, unless a side follows it.
+    const m=new RegExp('ارتداد\\S*\\s*[:：]?\\s*(?:(?<word>\\S+)\\s+){0,1}?'+SETBACK_NUMBER+SETBACK_METRE,'u').exec(words);
+    if(!m) continue;
+    // «ارتداد الشارع 6 م» is the front's setback, not every side's.
+    if(/^[وفبل]{0,2}(?:ال)?شارع$/.test(m.groups.word||'')) { out.push({side:'front',metres:Number(m[2])}); continue; }
+    const rest=words.slice(m.index+m[0].length);
+    if(/^\s*(?:من\s+)?(?:كل|جميع)\s+(?:ال)?(?:جهات|جهه|اتجاهات|جوانب)/.test(rest)||!/امام|خلف|جانب|شمال|جنوب|شرق|غرب|شارع/.test(rest.slice(0,30)))
+      out.push({side:'all',metres:Number(m[2])});
+  }
+  return out;
+}
+const SIDE_KEY = {شمال:'N', جنوب:'S', شرق:'E', غرب:'W'};
+const SIDE_WORD = '(?<side>شمال|جنوب|شرق|غرب)(?:يه|ي|ا)?(?![ء-ي])';
+const STREET_WORD = '(?<![ء-ي])[وفبل]{0,2}(?:ال)?شارع(?![ء-ي])';
+const STREET_UNIT = '(?:مترا?|امتار|م(?![ء-ي]))';
+const STREET_SAID = '(?:بعرض|عرضه|عرضها|عرض)\\s*[:=]?\\s*';
+const STREET_THEN_SIDE = new RegExp(STREET_WORD+'(?:\\s+(?:'+STREET_SAID+'\\d+(?:\\.\\d+)?\\s*'+STREET_UNIT+'?|\\d+(?:\\.\\d+)?\\s*'+STREET_UNIT
+  +'))?(?:\\s*[:：]\\s*|\\s+)(?:(?:من|في|علي|على|عند)\\s+)?(?:(?:ال)?(?:جهه|ناحيه)\\s+)?(?:ال)?'+SIDE_WORD, 'g');
+const SIDE_THEN_STREET = new RegExp('(?<![ء-ي])[وب]?(?:ال)?'+SIDE_WORD+'\\s+(?:(?:مطل\\S*|يطل|تطل)\\s+)?(?:علي|على)\\s+'+STREET_WORD, 'g');
+const STREET_WIDTH = new RegExp(STREET_WORD+'(?<where>(?:\\s+(?!(?:ال)?(?:مبني|عماره|بناء|بنايه)(?![ء-ي])|(?:ب|و)?عرض)[ء-ي]+){0,4})\\s+'
+  +STREET_SAID+'(?<n>\\d+(?:\\.\\d+)?)\\s*'+STREET_UNIT+'?', 'g');
+const STREET_BARE_WIDTH = new RegExp(STREET_WORD+'\\s+(?<n>\\d+(?:\\.\\d+)?)\\s*'+STREET_UNIT+'(?![\\d²])', 'g');
+const streetToken = (m, last = false) => m.index + (last ? m[0].lastIndexOf('شارع') : m[0].indexOf('شارع'));
+/** {sides, widths, loose} the brief states for the land's streets: the sides in the order
+ *  first named (the first is the entrance street), {side: metres} said with a side, and the
+ *  one width said with no side (or null). A side or width said twice differently is not read. */
+export function briefStreets(brief) {
+  const text = String(brief ?? '');
+  if (!text.trim()) return {sides:[], widths:{}, loose:null};
+  const low = plainText(text), named = [];
+  for (const [pattern, last] of [[STREET_THEN_SIDE, false], [SIDE_THEN_STREET, true]])
+    for (const m of low.matchAll(pattern)) named.push([m.index, streetToken(m, last), SIDE_KEY[m.groups.side]]);
+  named.sort((a, b) => a[0] - b[0] || a[1] - b[1] || (a[2] < b[2] ? -1 : a[2] > b[2] ? 1 : 0));
+  const sides = [], at = new Map(), said = new Map();
+  for (const [, token, side] of named) {
+    if (!sides.includes(side)) sides.push(side);
+    if (!at.has(token)) at.set(token, new Set());
+    at.get(token).add(side);
+  }
+  for (const pattern of [STREET_WIDTH, STREET_BARE_WIDTH]) for (const m of low.matchAll(pattern)) {
+    const token = streetToken(m);
+    if (said.has(token)) continue;
+    // «ارتداد الشارع 6 م» is a setback, not a width.
+    if (pattern === STREET_BARE_WIDTH && low.slice(Math.max(0, token - 25), token).split(/[.\n،؛]/).pop().includes('ارتداد')) continue;
+    const value = Number(m.groups.n);
+    if (!(value >= 4 && value <= 120)) continue;
+    const where = at.get(token) || new Set();
+    let side = null;
+    if (where.size === 1) side = [...where][0];
+    else if (!where.size && pattern === STREET_WIDTH) {
+      const words = new Set([...m.groups.where.matchAll(/(شمال|جنوب|شرق|غرب)/g)].map(w => SIDE_KEY[w[1]]));
+      side = words.size === 1 ? [...words][0] : null;
+    }
+    said.set(token, [side, value]);
+  }
+  const widths = {}, clash = new Set(), loose = new Set();
+  for (const [side, value] of said.values()) {
+    if (side === null) loose.add(value);
+    else if ((widths[side] ?? value) !== value) clash.add(side);
+    else widths[side] = value;
+  }
+  for (const side of clash) delete widths[side];
+  return {sides, widths, loose:loose.size === 1 ? [...loose][0] : null};
+}
+const AROUND = {N:['E','W'], S:['E','W'], E:['N','S'], W:['N','S']}, BACK = {N:'S', S:'N', E:'W', W:'E'};
+/** The plot inputs with what is still empty filled from the brief's words (acs_plot_rules._from_brief):
+ *  the streets it names, their widths, and the setbacks it states, front/back/sides read from the
+ *  entrance street or the north assumed when none is known. */
+export function briefPlot(brief, {streets=[], streetWidth=null, streetWidths={}, setbacks={}} = {}) {
+  const out = {streets:[...streets], streetWidth, streetWidths:{...streetWidths}, setbacks:{...setbacks}};
+  if (!String(brief ?? '').trim()) return out;
+  const {sides, widths, loose} = briefStreets(brief);
+  if (!out.streets.length && sides.length) out.streets = sides.slice(0, MAX_STREETS);
+  const front = out.streets[0] ?? null;
+  if (out.streetWidth == null) {
+    if (front != null && widths[front] != null) out.streetWidth = widths[front];
+    else if (loose != null && out.streets.length <= 1 && sides.length <= 1) out.streetWidth = loose;
+  }
+  for (const side of out.streets.slice(1)) if (out.streetWidths[side] == null && widths[side] != null) out.streetWidths[side] = widths[side];
+  const street = front || 'N', stated = {};
+  for (const {side, metres} of statedSetbacks(brief)) {
+    const edges = side === 'all' ? SIDES : side === 'front' ? [street] : side === 'back' ? [BACK[street]]
+      : side === 'sides' ? AROUND[street] : SIDES.includes(side) ? [side] : [];
+    for (const edge of edges) stated[edge] = Math.max(stated[edge] ?? 0, metres);   // a side said twice: the larger
+  }
+  for (const [edge, value] of Object.entries(stated)) if (out.setbacks[edge] == null && value >= 0 && value <= 30) out.setbacks[edge] = value;
+  return out;
+}
+
 // Mirrors acs_plot_rules.resolve for the numbers shown before generation.
 /** Is this brief one villa/house? Mirrors the server reading: the signed-in form
  *  appends «نوع المشروع: سكني / عمارة / فيلا» to every residential brief, so that
@@ -237,6 +368,8 @@ export function plotPreflight({brief='', requirements=[], plot={}, program=null}
     const given = plot.setbacks_m?.[side], stated = site.setbacks_m?.[side];
     if (num(given)) setbacks[side] = given; else if (num(stated)) setbacks[side] = stated;
   }
+  // What is still empty, from the brief's own words (acs_plot_rules.resolve(brief_words=True)).
+  const filled = briefPlot(brief, {streets, streetWidth:frontWidth, streetWidths, setbacks});
   let placement = plot.parking?.placement || 'front_setback';
   const ground = Array.isArray(card?.levels) && card.levels.length ? card.levels[0] : null;
   if (placement === 'front_setback' && ground && !ground.units?.length && (ground.use === 'parking' || parking.placement === 'pilotis')) placement = 'pilotis';
@@ -246,8 +379,8 @@ export function plotPreflight({brief='', requirements=[], plot={}, program=null}
   if (!(num(bw) && num(bd)) && num(site.footprint?.width_m) && num(site.footprint?.depth_m)) [bw, bd] = [site.footprint.width_m, site.footprint.depth_m];
   const building = num(bw) && num(bd) ? [bw, bd] : null;
   const count0 = Number.isInteger(plot.parking?.count) ? plot.parking.count : Number.isInteger(parking.count) ? parking.count : null;
-  const p = preview({villa, villaUnits, levels, units, width:W, depth:D, streets, streetWidth:frontWidth, streetWidths,
-    setbacks, coverage:num(plot.max_coverage) ? plot.max_coverage : null, placement, count:count0, stall, building});
+  const p = preview({villa, villaUnits, levels, units, width:W, depth:D, streets:filled.streets, streetWidth:filled.streetWidth,
+    streetWidths:filled.streetWidths, setbacks:filled.setbacks, coverage:num(plot.max_coverage) ? plot.max_coverage : null, placement, count:count0, stall, building});
   // ``reason`` alone is what step ١ shows before the option cards; ``message`` adds
   // what a refusal at the paid step also has to say.
   const refuse = (code, reason) => ({code, reason, message:reason+' لم يُرسل أي طلب إلى الذكاء الاصطناعي؛ عدّل «الأرض والارتدادات والمواقف» في الخطوة 1.'});

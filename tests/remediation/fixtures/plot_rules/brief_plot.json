@@ -1,0 +1,247 @@
+{
+  "_source": "Live job f5637e48 (2026-12-11): the street and setbacks a brief states never reached a quick generation's plot rules. acs_plot_rules.brief_streets/_from_brief and public/app/core/plot-rules.mjs briefStreets/briefPlot read these alike (test_brief_plot.py, test_brief_plot.mjs).",
+  "streets": [
+    {
+      "brief": "فيلا دورين على أرض 20 × 30 م، والمدخل من الشمال على شارع بعرض 15 م. الارتداد 6 م من الشارع و2 م من الجوانب والخلف. بدون قبو.",
+      "sides": [
+        "N"
+      ],
+      "widths": {
+        "N": 15
+      },
+      "loose": null
+    },
+    {
+      "brief": "الشارع من الشمال بعرض 20 م",
+      "sides": [
+        "N"
+      ],
+      "widths": {
+        "N": 20
+      },
+      "loose": null
+    },
+    {
+      "brief": "أرض زاوية: شارع شمالي بعرض 20 م وشارع شرقي بعرض 12 م",
+      "sides": [
+        "N",
+        "E"
+      ],
+      "widths": {
+        "N": 20,
+        "E": 12
+      },
+      "loose": null
+    },
+    {
+      "brief": "عمارة سكنية. الشارع جنوب الأرض بعرض 15 متر.",
+      "sides": [
+        "S"
+      ],
+      "widths": {
+        "S": 15
+      },
+      "loose": null
+    },
+    {
+      "brief": "المدينة: الرياض؛ جهة الشارع: جنوب.",
+      "sides": [
+        "S"
+      ],
+      "widths": {},
+      "loose": null
+    },
+    {
+      "brief": "المدينة: غير محددة؛ جهة الشارع: لا أعرف الآن.",
+      "sides": [],
+      "widths": {},
+      "loose": null
+    },
+    {
+      "brief": "الشارع بعرض 15 م من الجهة الشمالية",
+      "sides": [
+        "N"
+      ],
+      "widths": {
+        "N": 15
+      },
+      "loose": null
+    },
+    {
+      "brief": "الواجهة الغربية على الشارع، والشارع 18 م",
+      "sides": [
+        "W"
+      ],
+      "widths": {},
+      "loose": 18
+    },
+    {
+      "brief": "فيلا على شارع ٢٠ م",
+      "sides": [],
+      "widths": {},
+      "loose": 20
+    },
+    {
+      "brief": "ارتداد الشارع 6 م",
+      "sides": [],
+      "widths": {},
+      "loose": null
+    },
+    {
+      "brief": "أرض على شارعين",
+      "sides": [],
+      "widths": {},
+      "loose": null
+    },
+    {
+      "brief": "الشارع شرقاً بعرض 30 م",
+      "sides": [
+        "E"
+      ],
+      "widths": {
+        "E": 30
+      },
+      "loose": null
+    },
+    {
+      "brief": "شارع شمالي بعرض 20 م والشارع الشمالي عرضه 25 م",
+      "sides": [
+        "N"
+      ],
+      "widths": {},
+      "loose": null
+    },
+    {
+      "brief": "على شارع بعرض 200 م",
+      "sides": [],
+      "widths": {},
+      "loose": null
+    }
+  ],
+  "plots": [
+    {
+      "brief": "فيلا دورين على أرض 20 × 30 م، والمدخل من الشمال على شارع بعرض 15 م. الارتداد 6 م من الشارع و2 م من الجوانب والخلف. بدون قبو.",
+      "plot": {},
+      "expect": {
+        "streets": [
+          "N"
+        ],
+        "street_width_m": 15,
+        "street_widths_m": {},
+        "setbacks_m": {
+          "N": 6,
+          "E": 2,
+          "S": 2,
+          "W": 2
+        }
+      }
+    },
+    {
+      "brief": "فيلا دورين على أرض 20 × 30 م، والمدخل من الشمال على شارع بعرض 15 م. الارتداد 6 م من الشارع و2 م من الجوانب والخلف. بدون قبو.",
+      "plot": {
+        "streets": [
+          "S"
+        ],
+        "setbacks_m": {
+          "N": 4
+        }
+      },
+      "expect": {
+        "streets": [
+          "S"
+        ],
+        "street_width_m": null,
+        "street_widths_m": {},
+        "setbacks_m": {
+          "N": 4,
+          "E": 2,
+          "S": 6,
+          "W": 2
+        }
+      }
+    },
+    {
+      "brief": "فيلا دورين على أرض 20 × 30 م، والمدخل من الشمال على شارع بعرض 15 م. الارتداد 6 م من الشارع و2 م من الجوانب والخلف. بدون قبو.",
+      "plot": {
+        "streets": [
+          "N"
+        ],
+        "street_width_m": 30
+      },
+      "expect": {
+        "streets": [
+          "N"
+        ],
+        "street_width_m": 30,
+        "street_widths_m": {},
+        "setbacks_m": {
+          "N": 6,
+          "E": 2,
+          "S": 2,
+          "W": 2
+        }
+      }
+    },
+    {
+      "brief": "فيلا. الارتداد الأمامي 5 م والخلفي 3 م.",
+      "plot": {},
+      "expect": {
+        "streets": [],
+        "street_width_m": null,
+        "street_widths_m": {},
+        "setbacks_m": {
+          "N": 5,
+          "S": 3
+        }
+      }
+    },
+    {
+      "brief": "أرض زاوية: شارع شمالي بعرض 20 م وشارع شرقي بعرض 12 م. الارتداد 2 م من كل الجهات و5 م من الشارع.",
+      "plot": {},
+      "expect": {
+        "streets": [
+          "N",
+          "E"
+        ],
+        "street_width_m": 20,
+        "street_widths_m": {
+          "E": 12
+        },
+        "setbacks_m": {
+          "N": 5,
+          "E": 2,
+          "S": 2,
+          "W": 2
+        }
+      }
+    },
+    {
+      "brief": "فيلا على شارع بعرض 20 م",
+      "plot": {
+        "streets": [
+          "N",
+          "E"
+        ]
+      },
+      "expect": {
+        "streets": [
+          "N",
+          "E"
+        ],
+        "street_width_m": null,
+        "street_widths_m": {},
+        "setbacks_m": {}
+      }
+    },
+    {
+      "brief": "فيلا على أرض 20 × 30 م. الارتداد 40 م من الخلف.",
+      "plot": {},
+      "expect": {
+        "streets": [],
+        "street_width_m": null,
+        "street_widths_m": {},
+        "setbacks_m": {}
+      }
+    }
+  ]
+}

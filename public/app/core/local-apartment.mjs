@@ -5,11 +5,13 @@ import { withDefaultStairs } from './stairs.mjs';
 import { withContextDetails } from './context-details.mjs';
 import { withDefaultRoof } from './roof.mjs';
 import { apartmentDoorPairs } from './apartment-door-pairs.mjs';
-import { preview as plotPreview } from './plot-rules.mjs';
+import { preview as plotPreview, statedSetbacks } from './plot-rules.mjs';
 import { NEGATION, NOT_NEEDED, flatRooms, roomSizes, statedShapes, statedFeatures } from './brief-program.mjs';
 import { CENTRELINE, clearRoomSize, fmt } from './room-dimensions.mjs';
 import { roomMinimums } from '../generated/requirement-metrics.mjs';
 export { apartmentDoorPairs };
+// The setbacks a brief states: read in plot-rules.mjs, which the member page's plot rules share.
+export { statedSetbacks };
 
 const round = value => Math.round(value * 1000) / 1000;
 const wallThickness=0.18;
@@ -827,45 +829,6 @@ function ask(message,missing,extra={}) {
 // الأمامي 4 متر والخلفي 2 متر والجانبي 2 متر» on a stated land was answered with the default
 // setbacks for apartment buildings, as if the brief had said none.
 // [{side, metres}] in order; side: front, back, sides (read from the street), N, E, S, W or all.
-const SETBACK_NUMBER='(\\d+(?:\\.\\d+)?)', SETBACK_METRE='\\s*م(?:تر)?(?![\\p{L}\\p{N}_²2])';
-const setbackSideWords=[['امام','front'],['واجهه','front'],['شارع','front'],['خلف','back'],['جانب','sides'],['جوانب','sides'],
-  ['شمال','N'],['جنوب','S'],['شرق','E'],['غرب','W']];
-const setbackSideFirst={امام:'front',واجه:'front',خلف:'back',جوانب:'sides',جانب:'sides',شمال:'N',جنوب:'S',شرق:'E',غرب:'W'};
-const setbackNumberFirst=new RegExp(SETBACK_NUMBER+'\\s*م(?:تر)?\\s+(?:من\\s+جهه|علي|من|في|عند|جهه|لل|ل)\\s*'+
-  '((?:(?:ال|و|وال|و\\s*ال|من\\s+ال)?(?:امام|خلف|جانبين|جانب|جوانب|شمال|جنوب|شرق|غرب|واجهه|شارع)\\S*\\s*(?:،|و)?\\s*)+)','g');
-// The side before its number: «الارتداد الأمامي 4 م والخلفي 2 م». The street is not a side
-// word here: «والشارع 15 م» is its width.
-const setbackSideBefore=new RegExp('(?:^|(?<=[\\s،,:؛]))(?:و?ال|و)?(امام|واجه|خلف|جوانب|جانب|شمال|جنوب|شرق|غرب)\\S*'+
-  '\\s*[:：]?\\s*'+SETBACK_NUMBER+SETBACK_METRE,'gu');
-export function statedSetbacks(text) {
-  const low=normalize(text).replace(/ى/g,'ي').replace(/ٱ/g,'ا'), out=[];
-  // A sentence ends at a full stop, not at the point of «1.5».
-  for(const sentence of low.matchAll(/(?:[^.\n]|(?<=\d)\.(?=\d))*ارتداد(?:[^.\n]|(?<=\d)\.(?=\d))*/g)) {
-    const words=sentence[0], found=[];
-    for(const m of words.matchAll(setbackNumberFirst)) {
-      const sides=[];
-      for(const [word,side] of setbackSideWords) if(m[2].includes(word)&&!sides.includes(side)) sides.push(side);
-      for(const side of sides) found.push({start:m.index,end:m.index+m[0].length,side,metres:Number(m[1])});
-    }
-    const taken=found.map(({start,end})=>[start,end]);
-    for(const m of words.matchAll(setbackSideBefore)) {
-      const start=m.index, end=start+m[0].length;
-      if(!taken.some(([a,b])=>start<b&&a<end)) found.push({start,end,side:setbackSideFirst[m[1]],metres:Number(m[2])});
-    }
-    if(found.length) {
-      found.sort((a,b)=>a.start-b.start||a.end-b.end||(a.side<b.side?-1:a.side>b.side?1:0)||a.metres-b.metres);
-      out.push(...found.map(({side,metres})=>({side,metres})));
-      continue;
-    }
-    // One number for the setback: every side, unless a side follows it.
-    const m=new RegExp('ارتداد\\S*\\s*[:：]?\\s*(?:\\S+\\s+){0,1}?'+SETBACK_NUMBER+SETBACK_METRE,'u').exec(words);
-    if(!m) continue;
-    const rest=words.slice(m.index+m[0].length);
-    if(/^\s*(?:من\s+)?(?:كل|جميع)\s+(?:ال)?(?:جهات|جهه|اتجاهات|جوانب)/.test(rest)||!/امام|خلف|جانب|شمال|جنوب|شرق|غرب|شارع/.test(rest.slice(0,30)))
-      out.push({side:'all',metres:Number(m[1])});
-  }
-  return out;
-}
 const setbackAround={N:['E','W'],S:['E','W'],E:['N','S'],W:['N','S']};
 // {edge: metres} of stated setbacks, front / back / sides read from the street side; a side
 // stated twice keeps the larger (warehouse_planning.side_setbacks).
