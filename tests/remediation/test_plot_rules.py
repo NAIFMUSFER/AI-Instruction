@@ -63,6 +63,11 @@ def codes(findings):
     return {f['code'] for f in findings}
 
 
+def layout_notes(review):
+    """The review's advisories less the building type's own (scope type_rules, plan B7)."""
+    return [a for a in review['advisories'] if a.get('scope') != 'type_rules']
+
+
 def inset(faces, h=0.1):
     """QA 2026-12-10 (H1): the setback ends at the exterior wall's outer face, so the
     planners fill the faces box less half the 0.2 m exterior wall on every side."""
@@ -423,7 +428,9 @@ class PassingLayouts(unittest.TestCase):
         # Review 2026-12-01 (#7): a kitchen without a window is a note (a bedroom, living room or majlis blocks).
         # QA 2026-12-10 (H1): inside the faces box less half the wall each flat is 124.82 m²,
         # within the option's 102 m² ± 25 % (it was 128 m², just over), so no area note now.
-        self.assertEqual(codes(review['advisories']), {'PLOT_PARKING_NOT_PROVIDED', 'ROOM_NO_EXTERIOR_WINDOW'})
+        # B7: the dwelling's own planning notes (scope type_rules) are told too, never blocking.
+        self.assertEqual(codes(layout_notes(review)), {'PLOT_PARKING_NOT_PROVIDED', 'ROOM_NO_EXTERIOR_WINDOW'})
+        self.assertEqual({a['severity'] for a in review['advisories'] if a.get('scope') == 'type_rules'}, {'advisory'})
         flats = {}
         for room in b['floors']['residential_2']['rooms']:
             if room.get('unit_id'):
@@ -601,10 +608,11 @@ class Compatibility(unittest.TestCase):
         self.assertNotIn('plot_rules', review['scopes'])
         self.assertTrue(review['can_approve'])
         self.assertFalse(any(i['code'].startswith('PLOT_') for i in review['issues']))
-        told = codes(review['advisories'])
+        # B7: the building type's own notes (scope type_rules) are told apart from these.
+        told = codes(layout_notes(review))
         self.assertTrue({'PLOT_OUTSIDE_ENVELOPE', 'PLOT_COVERAGE_EXCEEDED'} <= told, told)
         self.assertEqual(told - P.DEFAULT_CODES, set(), 'only what the plot decides, not the layout notes')
-        self.assertTrue(all(a['message'].startswith(P.DEFAULT_NOTE) for a in review['advisories']))
+        self.assertTrue(all(a['message'].startswith(P.DEFAULT_NOTE) for a in layout_notes(review)))
 
     def test_default_plot_check_blocks_only_a_setback_the_owner_stated(self):
         import acs_brief_reader as BRIEF

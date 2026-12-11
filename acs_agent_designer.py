@@ -83,8 +83,9 @@ CHECK_FILES = (
 )
 # Data a check module reads beside it, mounted with the modules: acs_brief_check reads
 # the everyday room words, counts and capacity words from acs_room_words.json (G-33);
+# acs_residential_access reads the minimum room sizes from acs_room_minimums.json (B13);
 # acs_programs reads acs_programs.json.
-CHECK_DATA = ("acs_room_words.json", "acs_programs.json")
+CHECK_DATA = ("acs_room_words.json", "acs_room_minimums.json", "acs_programs.json")
 # What the sandbox installs before the agent starts (environment packages), so
 # drawings do not depend on what the agent remembers to install. Pinned like
 # requirements.in, at the server's own versions where it pins the package
@@ -433,6 +434,9 @@ script that builds building.json, report.md, program.json, checks.json alike).
    - The kitchen sits beside the family living or dining area, on an exterior
      wall. It is not placed between the guest zone and the bedrooms as a
      pass-through.
+   - A مقلط (the guests' dining room) sits beside the majlis, and the kitchen
+     serves it without passing through the majlis. A women's majlis beside
+     the men's has a WC of its own.
    - The master bedroom has an en-suite bathroom. There is at least one more
      bathroom for the other bedrooms.
    - The family living area is never smaller than the master bedroom (both

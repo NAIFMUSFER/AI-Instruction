@@ -2,6 +2,7 @@
 // fields use labelled default assumptions that the server resolves and writes
 // into the review; nothing here is a regulatory ruling.
 import {AUTO_PLACEMENT,PLACEMENT_CHOICES,PLOT_ISSUE_NAMES,PLOT_SCOPE_NAMES,SIDES,SIDE_AR,SOURCE_TITLE,SOURCE_URL,frontStreet,overlay,parseNumber,plotCommand,plotPreflight,preview,summaryText,villaBrief} from '../core/plot-rules.mjs';
+import {TYPE_ISSUE_NAMES,TYPE_SCOPE_NAMES} from './review-words.mjs';
 
 const sideOptions = first => first+SIDES.map(s => '<option value="'+s+'">'+SIDE_AR[s].replace('ال','')+'</option>').join('');
 // A land on one, two or more streets (owner 2026-12-08: «إذا أرض العميل على شارع أو شارعين أو
@@ -11,10 +12,11 @@ const streetRows = () => '<div class="cw-streets" id="cwPlotStreets">'+SIDES.map
   +'<label class="cw-street-width" id="cwPlotStreetWidthBox'+s+'" hidden>العرض (م)<input id="cwPlotStreetWidth'+s+'" inputmode="decimal" autocomplete="off" aria-label="عرض شارع '+SIDE_AR[s]+' بالمتر"></label>'
   +'</div>').join('')+'</div>';
 
-// issueNames/scopeNames: the review's label tables; the plot codes are added to them.
+// issueNames/scopeNames: the review's label tables; the plot codes are added to them, and the
+// building type's rules (review-words.mjs), which the workspace module has no room left for.
 export function createPlotRules(root, {storageKey, issueNames, scopeNames}) {
-  if (issueNames) Object.assign(issueNames, PLOT_ISSUE_NAMES);
-  if (scopeNames) Object.assign(scopeNames, PLOT_SCOPE_NAMES);
+  if (issueNames) Object.assign(issueNames, PLOT_ISSUE_NAMES, TYPE_ISSUE_NAMES);
+  if (scopeNames) Object.assign(scopeNames, PLOT_SCOPE_NAMES, TYPE_SCOPE_NAMES);
   const $ = id => root.querySelector('#'+id);
   const section = document.createElement('section');
   section.className = 'cw-brief-review'; section.id = 'cwPlot';

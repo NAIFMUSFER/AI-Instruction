@@ -110,15 +110,29 @@ INNER_ROOMS = {('level_0', 'level_0_living'), ('level_0', 'level_0_master'), ('l
                ('level_1', 'level_1_master'), ('level_2', 'level_2_living'), ('level_2', 'level_2_master')}
 
 
+# B13 (2026-12-10): its dining room, 2.4 x 4.0 m clear (the owner asked for 3 x 3.4 m),
+# is below the Saudi minimum for a dining room (11.2 m², 2.8 m wide, clause 4-1-5):
+# a habitable room below its minimum waits for the owner too.
+SMALL_ROOMS = {('level_0', 'level_0_dining')}
+HELD = {'ROOM_NO_EXTERIOR_WINDOW', 'ROOM_TOO_NARROW'}
+
+
 def windowless(result):
     return sorted(tuple(i['room_ref']) for i in result['issues'] if i['code'] == 'ROOM_NO_EXTERIOR_WINDOW')
 
 
+def small(result):
+    return sorted(tuple(i['room_ref']) for i in result['issues'] if i['code'] == 'ROOM_TOO_NARROW')
+
+
 def accepting_windowless(model, result, requirements=None):
-    """The review once the owner has accepted every room the first one found without a window."""
+    """The review once the owner has accepted every room the first one found without a
+    window, and every room it found below its minimum size."""
     brief, requirements = BRIEF, rows() if requirements is None else requirements
     for ref in windowless(result):
         brief, requirements, _ = A.accept(brief, requirements, model, 'ROOM_NO_EXTERIOR_WINDOW', list(ref))
+    for ref in small(result):
+        brief, requirements, _ = A.accept(brief, requirements, model, 'ROOM_TOO_NARROW', list(ref))
     return review(model, requirements, brief=brief)
 
 
@@ -333,8 +347,9 @@ class Generation(unittest.TestCase):
 
     def test_the_generated_building_follows_the_program_and_can_be_approved(self):
         held = review(self.out['building'])
-        self.assertEqual({i['code'] for i in held['issues']}, {'ROOM_NO_EXTERIOR_WINDOW'})
+        self.assertEqual({i['code'] for i in held['issues']}, HELD)
         self.assertTrue(windowless(held) and set(windowless(held)) <= INNER_ROOMS, windowless(held))
+        self.assertEqual(set(small(held)), SMALL_ROOMS)
         result = accepting_windowless(self.out['building'], held)
         self.assertTrue(result['can_approve'], result['issues'][:3])
         self.assertEqual(result['scopes']['brief_program'], 'PASS')
@@ -362,7 +377,10 @@ class Generation(unittest.TestCase):
         self.assertEqual([c[0] for c in provider.calls], ['plan_chunk'] * 3 + ['repair'] + ['detail'] * 3)
         blocking = [f for f in view['review_findings'] if f.get('severity') != 'advisory']
         windows = [f for f in blocking if f['code'] == 'ROOM_NO_EXTERIOR_WINDOW']
-        sizes = [f for f in blocking if f['code'] != 'ROOM_NO_EXTERIOR_WINDOW']
+        narrow = [f for f in blocking if f['code'] == 'ROOM_TOO_NARROW']
+        sizes = [f for f in blocking if f['code'] not in HELD]
+        self.assertEqual({tuple(f['room_ref']) for f in narrow}, SMALL_ROOMS)
+        self.assertTrue(all(f['accept_room'] == 'أقبل غرفة ضيقة' for f in narrow))
         # The sizes the plan does not keep exactly (DRAWN_OFF) wait for the owner as «مقاس مقترح».
         self.assertEqual(sorted(f['requirement_id'] for f in sizes), DRAWN_OFF)
         self.assertEqual({(f['code'], f['room_size'], f['accept_design_value']) for f in sizes},
@@ -454,12 +472,14 @@ class Review(unittest.TestCase):
     def test_the_owner_model_passes_every_check(self):
         held = review(owner_model())
         self.assertEqual(set(windowless(held)), INNER_ROOMS)
-        self.assertEqual({i['code'] for i in held['issues']}, {'ROOM_NO_EXTERIOR_WINDOW'})
+        self.assertEqual(set(small(held)), SMALL_ROOMS)
+        self.assertEqual({i['code'] for i in held['issues']}, HELD)
         result = accepting_windowless(owner_model(), held)
         self.assertTrue(result['can_approve'], result['issues'])
         self.assertEqual({k: v for k, v in result['scopes'].items() if v != 'NOT_VERIFIED'},
                          {'rectangular_geometry': 'PASS', 'program': 'PASS', 'topology': 'PASS',
-                          'vertical_circulation': 'PASS', 'plot_rules': 'PASS', 'brief_program': 'PASS'})
+                          'vertical_circulation': 'PASS', 'plot_rules': 'PASS', 'brief_program': 'PASS',
+                          'type_rules': 'PASS'})
         self.assertFalse([a for a in result['advisories'] if a['code'].startswith('PROGRAM_')])
 
     def test_per_floor_rows_are_measured(self):
@@ -1001,7 +1021,8 @@ class ProposedSizes(unittest.TestCase):
                          {'program-size-l0-majlis': ([3.0, 4.2], False, 'review:owner'),
                           'program-size-l0-living': ([4.2, 6.1], False, 'review:owner')})
         blocking = [f for f in after['review_findings'] if f.get('severity') != 'advisory']
-        self.assertEqual({f['code'] for f in blocking}, {'ROOM_NO_EXTERIOR_WINDOW'})
+        self.assertEqual({f['code'] for f in blocking}, HELD)
+        self.assertEqual({tuple(f['room_ref']) for f in blocking if f['code'] == 'ROOM_TOO_NARROW'}, SMALL_ROOMS)
         self.assertFalse([f for f in after['review_findings'] if f['code'].startswith('PROGRAM_ROOM_SIZE')])
 
 

@@ -4,7 +4,7 @@ import json
 import math
 import re
 from acs_plan_review import PlanError, canonical, _structure, _geometry, _program
-from acs_residential_access import MIN_SHORT_SIDE_M
+from acs_residential_access import min_area, min_width
 import acs_api_errors as E
 from acs_workspace_progress import emit
 import acs_room_shape as RS
@@ -206,6 +206,10 @@ _ROLE_ALIASES = {
     'صالة علوية': 'living', 'صالة معيشة': 'living', 'صالة جلوس': 'living',
     'مجلس': 'majlis', 'مجلس ضيوف': 'majlis', 'مجلس رجال': 'majlis', 'مجلس نساء': 'majlis',
     'مطبخ': 'kitchen', 'مطبخ رئيسي': 'kitchen', 'مطبخ تحضيري': 'kitchen',
+    # «مطبخ خدمة»، «مطبخ التحضير»، «مطبخ مفتوح/مغلق/داخلي» are kitchens each (B8); «مطبخ خارجي»
+    # is the outdoor kitchen the program and the brief count apart (acs_room_words.json).
+    'مطبخ خدمة': 'kitchen', 'مطبخ تحضير': 'kitchen', 'مطبخ مفتوح': 'kitchen', 'مطبخ مغلق': 'kitchen',
+    'مطبخ داخلي': 'kitchen', 'مطبخ خارجي': 'outdoor_kitchen',
     'ممر': 'corridor', 'ممر داخلي': 'corridor', 'ممر علوي': 'corridor', 'موزع': 'corridor',
     'مدخل': 'entrance', 'مدخل رئيسي': 'entrance', 'بهو': 'lobby', 'ردهة': 'lobby',
     'درج': 'stairs', 'درج داخلي': 'stairs', 'درج رئيسي': 'stairs', 'سلم': 'stairs',
@@ -797,10 +801,14 @@ def _trim_overlaps(building, pairs):
             size = room['rect'][2 + axis]
             if size - depth < TRIM_MIN_SIDE_M - 1e-6:
                 continue
-            need = MIN_SHORT_SIDE_M.get(room.get('role'))
-            # The minimum is a clear size (review 70): the walls' share of this side
-            # comes off too, or the trim would leave a room the review then blocks.
-            if need is not None and size - depth - _walls_take(value, room, axis) < need - 1e-6:
+            # The room's minimum width and area (acs_room_minimums.json, B13) are clear
+            # sizes (review 70): the walls' share of each side comes off too, or the
+            # trim would leave a room the review then blocks or notes.
+            need, least = min_width(room), min_area(room)
+            side = size - depth - _walls_take(value, room, axis)
+            if need is not None and side < need - 1e-6:
+                continue
+            if least is not None and side * (room['rect'][3 - axis] - _walls_take(value, room, 1 - axis)) < least - 1e-6:
                 continue
             options.append((depth / size, room, other))
         if not options:

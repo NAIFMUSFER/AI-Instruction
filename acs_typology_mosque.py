@@ -328,7 +328,7 @@ def _outside(room, rooms):
 
 
 def _capacity(rooms, roles):
-    return sum(int(C.area(r) / ROW_M2 + 1e-9) for r in rooms if C.role(r) in roles)
+    return sum(int(C.net_area(r) / ROW_M2 + 1e-9) for r in rooms if C.role(r) in roles)
 
 
 def _places(rooms, role_name):
@@ -341,7 +341,7 @@ def _places(rooms, role_name):
         if objects:
             total += sum(o['count'] if type(o.get('count')) is int and o['count'] > 0 else 1 for o in objects)
         else:
-            total += int(C.area(r) / WUDU_PLACE_M2 + 1e-9)
+            total += int(C.net_area(r) / WUDU_PLACE_M2 + 1e-9)
     return total
 
 

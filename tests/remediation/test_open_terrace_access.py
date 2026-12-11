@@ -44,6 +44,9 @@ def review(model, accepted=()):
 # inner room, the other has none on its outside wall. They block until the owner
 # accepts each («أقبل غرفة بلا نافذة»).
 WINDOWLESS = [['level_0', 'level_0_bedroom_2'], ['level_2', 'level_2_bedroom_2']]
+# B13 (2026-12-10): its dining room, 8.99 m² clear, is below the Saudi minimum for a
+# dining room (11.2 m², «اشتراطات المباني السكنية، البند 4-1-5»): it waits for the owner too.
+SMALL = [['level_0', 'level_0_dining_1']]
 
 
 def room(model, template, rid):
@@ -65,8 +68,10 @@ class LiveOwnerPlan(unittest.TestCase):
         held = review(model)
         stair = [('STAIR_DOOR_ON_FLIGHT', [t, t + '_stairs']) for t in ('level_1', 'level_2')]
         self.assertEqual([(i['code'], i['room_ref']) for i in held['issues']],
-                         [('ROOM_NO_EXTERIOR_WINDOW', ref) for ref in WINDOWLESS] + stair)
-        result = review(model, [('ROOM_NO_EXTERIOR_WINDOW', ref) for ref in WINDOWLESS])
+                         [('ROOM_TOO_NARROW', ref) for ref in SMALL]
+                         + [('ROOM_NO_EXTERIOR_WINDOW', ref) for ref in WINDOWLESS] + stair)
+        result = review(model, [('ROOM_NO_EXTERIOR_WINDOW', ref) for ref in WINDOWLESS]
+                        + [('ROOM_TOO_NARROW', ref) for ref in SMALL])
         self.assertEqual([(i['code'], i['room_ref']) for i in result['issues']], stair)
         self.assertFalse(result['can_approve'])
         self.assertEqual(result['scopes']['topology'], 'PASS')

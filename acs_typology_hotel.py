@@ -227,7 +227,7 @@ def check(building, options=None):
                     out.append(C.finding('HOTEL_ROOM_NO_BATHROOM', 'error', C.label(t, r) + 'غرفة النزلاء بلا حمام خاص '
                         + ('يُدخل إليه منها.' if doors else 'يلاصقها.'), 'code', 'IPC2015_T403.1', template=t, room=r,
                         fix='add an en-suite bathroom with unit_id ' + str(unit)))
-                total = C.area(r) + sum(C.area(rooms[b]) for b in own if len(served[b]) == 1)
+                total = C.net_area(r) + sum(C.net_area(rooms[b]) for b in own if len(served[b]) == 1)
                 need = SUITE_MIN_M2 if C.role(r) == 'suite' else minimum
                 if total < need - C.EPS:
                     out.append(C.finding('HOTEL_ROOM_SMALL', 'error', C.label(t, r) + 'مساحة الغرفة مع حمامها '

@@ -325,6 +325,9 @@ class PlanLockWorkspace:
             self._store_manifest(revision, rebound)
             return self._bound(revision)
 
+    def approved(self, revision_id: str) -> bool:
+        return self._workspace.approved(revision_id)
+
     def review(self, revision_id: str) -> dict:
         with self._mutex:
             result = dict(self._workspace.review(revision_id))

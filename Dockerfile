@@ -11,7 +11,7 @@ COPY acs_understand.py acs_understand_api.py acs_validate.py acs_room_shape.py a
 # وacs_plan_chunks عقد الخطّة المحدود (KI-24): يستورده acs_understand مباشرةً.
 COPY acs_api_errors.py acs_auth.py acs_auth_gateway.py acs_generation.py acs_plan_chunks.py acs_provider.py ./
 COPY acs_opening_identity.py ./
-COPY acs_request_admission.py acs_ingress.py acs_geometry_contract.py acs_requirement_metrics.py acs_requirement_metrics.json acs_room_words.json ./
+COPY acs_request_admission.py acs_ingress.py acs_geometry_contract.py acs_requirement_metrics.py acs_requirement_metrics.json acs_room_words.json acs_room_minimums.json ./
 # Plan-first backend companions are packaged with an explicit authenticated HTTP
 # command boundary. Importing these modules needs no CAD/provider client.
 # The connected workspace derives artifacts from approved canonical revisions;
@@ -108,6 +108,8 @@ RUN python -S -c "import sys, acs_plan_commands, acs_plan_persisted_commands, ac
 COPY acs_project.py acs_relations.py acs_navigation.py acs_egress.py acs_distance.py ./
 # What the review did not check for each building type (plan B1).
 COPY acs_type_scopes.py acs_type_scopes.json ./
+# The building type's own rules in every review, the same on every path (plan B7).
+COPY acs_type_review.py acs_type_review.json ./
 # سجلّ محرّك القواعد (بلا محتوى تنظيمي) — بيانات لا شيفرة
 COPY acs_rules.py acs_rules.json ./
 # خط استيراد المصادر والتحقّق من الحزم (تجهيزات اصطناعية فقط)

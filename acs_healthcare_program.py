@@ -1,8 +1,9 @@
 """Healthcare planning pack for ACS: clinics, polyclinics and small hospitals.
 
-NOT WIRED. Nothing in the generation path, the review or the UI imports this
-module yet; docs/research/healthcare_integration_plan.md lists the steps the
-owner approves first. It holds, for the healthcare typologies:
+Its checks run in the designer's sandbox and, held to clear sizes, in ACS's own
+review of every revision (acs_type_review, plan B7); the generation path does not
+import it, and docs/research/healthcare_integration_plan.md lists the steps the
+owner approves first for that. It holds, for the healthcare typologies:
 
 * the room program table ROOMS: role -> Arabic name, flow group, minimum clear
   area, minimum short side and the neighbours the role needs (shared wall);
@@ -728,6 +729,7 @@ def _program(typology, templates, instances, rooms, out):
 
 def _sizes(templates, rooms, out, building=None):
     import acs_room_dimensions as RD
+    import acs_typology_common as C
     noted = RD.noted_sizes(building if isinstance(building, dict) else {})
     for t in templates:
         for room in rooms[t]:
@@ -742,6 +744,8 @@ def _sizes(templates, rooms, out, building=None):
             # A note states the room as the plan does: between its walls' faces (launch QA
             # round 2, P-101); on the wall centrelines, named so, where they cannot be measured.
             cw, cd, clear = noted(t, room)
+            # ACS's review (acs_type_review) holds the minimums to the same clear sizes.
+            w, d = C.sides(room)
             if spec['area'] and w * d < spec['area'][0] - EPS:
                 out.append(_finding('HC_ROOM_UNDERSIZED', _severity(spec['area'][1]), _label(t, room)
                                     + ('مساحته الصافية ' if clear else 'مساحته على محاور الجدران ')
@@ -789,7 +793,8 @@ def _adjacency(typology, templates, rooms, out):
                                         + (' أو غيرها' if len(group) > 4 else '') + '.', t, room, needs=list(group)))
             if (typology == 'hospital' and name == 'corridor'
                     and any(role_of(o.get('role')) in BED_SPACES for o in _neighbours(room, floor))):
-                x, z, w, d = _rect(room)
+                import acs_typology_common as C
+                w, d = C.sides(room)
                 if min(w, d) < BED_CORRIDOR_M - EPS:
                     out.append(_finding('HC_BED_CORRIDOR_NARROW', 'error', _label(t, room) + 'تفتح عليه غرف أسرّة '
                                         'وعرضه ' + _fmt(min(w, d)) + ' م؛ ممر الأسرّة ' + _fmt(BED_CORRIDOR_M) + ' م على الأقل.',

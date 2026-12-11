@@ -15,6 +15,13 @@ WC and an en-suite are bathrooms, as the villa program's own total is).
   room it is, in the review, the plan check and the floor program.
 - The villa fields: readVilla and the AI reading's programFields fill the totals.
 
+Study corpus, 2026-12-10: a bathroom count said whole after it («و6 دورات مياه بالمجموع») or
+after the bedrooms («والمجموع 4 غرف نوم و5 حمامات») is the total; bedrooms counted in clauses
+each headed by its floor («الأرضي … و3 غرف نوم، والأول 3 غرف نوم») add up; «بأربع غرف نوم»
+is a count, and «و4 غرف نوم ماستر» four masters, not one more; a count is a stated size's
+only when the size is said with it, not across another room («و3 غرف نوم وصالة عائلية ودرج
+4.1 × 3.4 م»). The page reads them alike.
+
 FA-2: «غيّر مقاس المطبخ إلى 4 × 3.5 والصالة إلى 6 × 5» changed the living room only. The
 verb «غيّر» without its shadda is «غير» (other than), so the kitchen was read as ruled out.
 
@@ -64,6 +71,14 @@ READINGS = {
     "عمارة ثلاثة أدوار، شقتين في كل دور، كل شقة: غرفة نوم رئيسية بحمامها وثلاث غرف نوم وحمامين": {},
     "كل شقة فيها 3 غرف نوم، وفي الدور الأرضي مجلس و٣ دورات مياه": {"bathroom": (3, None)},
     "أربع غرف نوم؛ ٣ غرف نوم": {},
+    # Study corpus 2026-12-10. Bathrooms said per floor stay a lower bound: «كل واحد بدورة مياه»
+    # may hold more than one.
+    "فيلا: الأرضي مجلس و3 غرف نوم ودورتين مياه، والأول 3 غرف نوم ودورتين مياه.": {"bedroom": (6, None), "bathroom": (2, "min")},
+    "فيلا: الأرضي غرفتين نوم، والأول 4 غرف نوم.": {"bedroom": (6, None)},
+    "فيلا: وغرفة خادمة و3 غرف نوم وصالة عائلية ودرج 4.1 × 3.4 م، و6 دورات مياه بالمجموع": {"bedroom": (3, None), "bathroom": (6, None)},
+    "فيلا: غرفة نوم رئيسية بحمامها، وغرفة سائق بحمام، والمجموع 4 غرف نوم و5 حمامات": {"bedroom": (4, "min"), "bathroom": (5, None)},
+    "استراحة بأربع غرف نوم ومجلس: و4 غرف نوم ماستر كل غرفة 5 × 6 م": {"bedroom": (4, None)},
+    "فيلا: 3 غرف نوم ماستر": {"bedroom": (3, None)},
 }
 
 

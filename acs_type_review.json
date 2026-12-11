@@ -1,0 +1,584 @@
+{
+ "about": "acs_type_review.py: which building-type pack a revision takes, and what each of their finding codes becomes in ACS's review (plan B7). blocking: the code never fired falsely over the evidence models and passes a corpus case, and the quick generators, which do not run the packs, make no plan it would stop (blocking_withheld); a blocking code with no cited source is an owner's rule that names no limit (owner_rule_codes); advisory: it fired only correctly; any other code is a shadow finding, kept in the review result and never shown. The evidence is in the B7 commit message.",
+ "packs": {
+  "office": "office",
+  "retail": "retail",
+  "commercial": "retail",
+  "mixed_use": "retail",
+  "school": "school",
+  "hotel": "hotel",
+  "clinic": "healthcare",
+  "hospital": "healthcare"
+ },
+ "pack_modules": {
+  "office": "acs_typology_office",
+  "retail": "acs_typology_retail",
+  "school": "acs_typology_school",
+  "mosque": "acs_typology_mosque",
+  "hotel": "acs_typology_hotel"
+ },
+ "mosque_words": "مسجد|جامع(?!ة|ات|ي)|mosque",
+ "school_gender_words": {
+  "early_childhood": "روضة|رياض\\s+(?:ال)?أطفال|حضانة|طفولة\\s+مبكرة",
+  "girls": "بنات",
+  "boys": "بنين"
+ },
+ "cities_without_qibla": [
+  "مكة المكرمة",
+  "مكة"
+ ],
+ "city_words_not_in_briefs": [
+  "المدينة"
+ ],
+ "qibla_city_unknown_ar": "اتجاه القبلة لم يُحسب: المدينة «%s» لا يكفي اسمها لتحديده لأنه يختلف من موقع إلى آخر فيها. اذكر إحداثيات الموقع أو زاوية القبلة.",
+ "dwelling_types": [
+  "residential",
+  "villa",
+  "apartment",
+  "mixed_use"
+ ],
+ "life_safety_skip_types": [
+  "warehouse",
+  "factory",
+  "industrial",
+  "logistics"
+ ],
+ "life_safety_residential_types_note": "acs_life_safety reads the dwelling stair rule (a second stair from the fourth storey) only from meta.type; a plan the review knows as homes is read as residential: by its type from the brief (acs_type_scopes.building_type, one of these), or, with no type, by the rooms people live in (acs_residential_access.residential) in a building that reads as no other use. B7 (2026-12-10): the quick generator's three-storey blocks of flats have no meta.type, and were told they need two stairs as an assembly floor of more than 49 people.",
+ "life_safety_residential_types": [
+  "residential",
+  "villa",
+  "apartment"
+ ],
+ "life_safety_skip_codes": [
+  "STAIR_FIT",
+  "STAIR_FLIGHT_FITTED",
+  "STAIR_ROOM_SHORT",
+  "STAIR_DOOR_ON_FLIGHT"
+ ],
+ "life_safety_storey_exit_codes": [
+  "EXIT_COUNT",
+  "EXIT_SEPARATION"
+ ],
+ "packs_with_storey_exits": [
+  "office",
+  "retail",
+  "school",
+  "mosque",
+  "hotel"
+ ],
+ "assumption_codes": [
+  "BEDROOM_IN_GUEST_ZONE",
+  "BEDROOM_WALL_MAJLIS",
+  "GUEST_PATH_THROUGH_FAMILY",
+  "GUEST_WC_FAR",
+  "LIVING_SMALLER_THAN_MASTER",
+  "LONG_CORRIDOR",
+  "MASTER_NO_ENSUITE",
+  "MUQALLAT_NOT_BY_MAJLIS",
+  "SERVING_PATH_THROUGH_MAJLIS",
+  "SINGLE_BATHROOM",
+  "UNASKED_BASEMENT",
+  "UNASKED_STOREY",
+  "WOMEN_MAJLIS_NO_WC"
+ ],
+ "assumption_ar": "(حدّ تخطيطي مفترض، لا اشتراط نظامي)",
+ "words_ar": {
+  "residential_lobby": "بهو مدخل للسكن",
+  "waiting_room": "غرفة انتظار",
+  "unit_id": "رقم الوحدة"
+ },
+ "blocking": [
+  "EGRESS_EXITS_SHORT",
+  "GUEST_PATH_THROUGH_BEDROOM",
+  "ROOM_EXITS"
+ ],
+ "advisory": [
+  "BEDROOM_IN_GUEST_ZONE",
+  "BEDROOM_WALL_MAJLIS",
+  "EGRESS_CORRIDOR_NARROW",
+  "EGRESS_EXITS_TOO_CLOSE",
+  "EGRESS_STAIR_NARROW",
+  "EGRESS_TRAVEL_TOO_LONG",
+  "EXIT_COUNT",
+  "EXIT_SEPARATION",
+  "GUEST_PATH_THROUGH_FAMILY",
+  "GUEST_WC_FAR",
+  "HC_ADJACENCY_MISSING",
+  "HC_BED_CORRIDOR_NARROW",
+  "HC_BED_LIFT_MISSING",
+  "HC_BED_LIFT_SMALL",
+  "HC_COMPARTMENT_COUNT",
+  "HC_COMPARTMENT_NO_EXIT",
+  "HC_COMPARTMENT_TOO_LARGE",
+  "HC_COMPARTMENT_TRAVEL",
+  "HC_COMPARTMENT_UNASSIGNED",
+  "HC_CORRIDOR_TOO_NARROW",
+  "HC_DOOR_BELOW_RECOMMENDED",
+  "HC_DOOR_NOT_BED_CAPABLE",
+  "HC_DOOR_TOO_NARROW",
+  "HC_ENSUITE_DOOR",
+  "HC_ENTRANCE_NOT_GROUND",
+  "HC_FLOW_CLEAN_DIRTY",
+  "HC_FLOW_PUBLIC_RESTRICTED",
+  "HC_FLOW_STERILE_DIRTY_WALL",
+  "HC_ISOLATION_ENTRY",
+  "HC_LIFT_MISSING",
+  "HC_OR_SUITE_DOOR",
+  "HC_PATIENT_ROOM_INTERIOR",
+  "HC_RECOVERY_CAPACITY",
+  "HC_REFUGE_SMALL",
+  "HC_ROOM_TOO_NARROW",
+  "HC_ROOM_UNDERSIZED",
+  "HC_STOREY_SUPPORT_MISSING",
+  "HC_WINDOW_AREA",
+  "HOTEL_BATHROOM_SHARED",
+  "HOTEL_CORRIDOR_NARROW",
+  "HOTEL_NO_ELEVATOR",
+  "HOTEL_NO_LINEN_ROOM",
+  "HOTEL_ROOM_COUNT",
+  "HOTEL_ROOM_NO_BATHROOM",
+  "HOTEL_ROOM_NO_UNIT",
+  "HOTEL_ROOM_SMALL",
+  "LIVING_SMALLER_THAN_MASTER",
+  "LONG_CORRIDOR",
+  "MOSQUE_HALL_DEEP",
+  "MOSQUE_HALL_LOW",
+  "MOSQUE_HALL_SMALL",
+  "MOSQUE_MIHRAB_OFF_CENTRE",
+  "MOSQUE_NO_SHOE_AREA",
+  "MOSQUE_PLOT_NORTH_ASSUMED",
+  "MOSQUE_QIBLA_UNKNOWN",
+  "MOSQUE_QIBLA_WALL_SERVICE",
+  "MOSQUE_QIBLA_WALL_WRONG",
+  "MOSQUE_ROWS_ANGLED",
+  "MOSQUE_WC_SHORT",
+  "MOSQUE_WOMEN_HALL_SHARE",
+  "MOSQUE_WOMEN_HALL_SMALL",
+  "MOSQUE_WOMEN_ROUTE",
+  "MOSQUE_WOMEN_SERVICES",
+  "MOSQUE_WUDU_SHORT",
+  "MUQALLAT_NOT_BY_MAJLIS",
+  "OFFICE_DENSITY_HIGH",
+  "OFFICE_DENSITY_TOO_HIGH",
+  "OFFICE_NO_ELEVATOR",
+  "OFFICE_NO_PRAYER_ROOM",
+  "OFFICE_STOREY_WITHOUT_TOILETS",
+  "OFFICE_TOO_DEEP",
+  "RETAIL_ABOVE_RESIDENCE",
+  "RETAIL_APARTMENT_INCOMPLETE",
+  "RETAIL_CORE_THROUGH_SHOP",
+  "RETAIL_NO_FRONTAGE",
+  "RETAIL_NO_SEPARATE_ENTRANCE",
+  "SCHOOL_CORRIDOR_PRACTICE",
+  "SCHOOL_EARLY_GRADES_UPSTAIRS",
+  "SCHOOL_LAND_SMALL",
+  "SCHOOL_MIXED_GENDER",
+  "SCHOOL_NO_STAFF_TOILET",
+  "SCHOOL_NO_WAITING_ROOM",
+  "SCHOOL_PRIVACY_WINDOW",
+  "SCHOOL_YARD_SMALL",
+  "SERVING_PATH_THROUGH_MAJLIS",
+  "SINGLE_BATHROOM",
+  "UNASKED_BASEMENT",
+  "UNASKED_STOREY",
+  "WOMEN_MAJLIS_NO_WC"
+ ],
+ "blocking_withheld": {
+  "EXIT_COUNT": "Fires only correctly and passes corpus cases (villas-15, apartments-11), but the visitor page's own four-storey reference block of flats (riyadh-24x28, public/app/core/local-apartment.mjs) has one stair, so blocking would stop ACS's own generated plan from being approved. It is told as a note until the generators place a second stair from the fourth storey (audit ENG-01, 2026-11-29)."
+ },
+ "owner_rule_codes": {
+  "GUEST_PATH_THROUGH_BEDROOM": "Blocks by the owner's rule (plan B8, gap G-20): only guests walking through a bedroom blocks. It states what the doors drawn give, names no limit and claims no regulation, so it carries no assumption note. Over the evidence models it never fired. The corpus case with a guest entrance beside another way in passes it (villas-15), as do the designer's villas with one (villa_v3, designer_villa_pilot); ACS's quick generators draw flats with one door, which it never judges."
+ },
+ "shadow_reasons": {
+  "EGRESS_DEAD_END": "fired falsely (see the B7 evidence)",
+  "FIXTURES_NONE": "fired falsely (see the B7 evidence)",
+  "FIXTURES_NOT_SEPARATED": "fired falsely (see the B7 evidence)",
+  "FIXTURES_WC_SHORT": "fired falsely (see the B7 evidence)",
+  "HC_PROGRAM_MISSING": "fired falsely (see the B7 evidence)",
+  "HC_ROLE_UNKNOWN": "fired falsely (see the B7 evidence)",
+  "MASTER_NO_ENSUITE": "fired falsely (see the B7 evidence)",
+  "PROGRAM_ROLE_MISSING": "fired falsely (see the B7 evidence)",
+  "ROOM_NOT_CONNECTED": "fired falsely (see the B7 evidence)",
+  "ROOM_TOO_LARGE": "fired falsely (see the B7 evidence)",
+  "ROOM_TOO_NARROW": "fired falsely (see the B7 evidence)",
+  "ROOM_TOO_SMALL": "fired falsely (see the B7 evidence)",
+  "FIXTURES_TOO_FAR": "reads the same toilet roles as FIXTURES_NONE and FIXTURES_WC_SHORT, which fired falsely",
+  "ROOM_FORBIDDEN_NEIGHBOUR": "the same room table as ROOM_TOO_SMALL and ROOM_TOO_NARROW, which fired falsely",
+  "ROOM_NO_EXTERIOR_WALL": "the same room table as ROOM_TOO_SMALL and ROOM_TOO_NARROW; the review already tells a room without a window",
+  "CORE_MISALIGNED": "the review already checks the cores between storeys (vertical_circulation)",
+  "CORE_MISSING_ON_STOREY": "the review already checks the cores between storeys (vertical_circulation)",
+  "CORE_STAIRS_MISSING": "the review already checks the cores between storeys (vertical_circulation)",
+  "EGRESS_NO_PATH": "the review already checks that every room is reached (topology)",
+  "HC_ENSUITE_DOOR_NARROW": "no test or evidence shows it firing correctly",
+  "HC_ENTRANCES_NOT_SEPARATE": "no test or evidence shows it firing correctly",
+  "HC_FLOW_PUBLIC_DIRTY": "no test or evidence shows it firing correctly",
+  "HC_STAFF_CORRIDOR_LONG": "no test or evidence shows it firing correctly"
+ },
+ "rows_note": "A row reads checked when a pack that ran gives one of its shown codes; with needs, a pack that ran also gives each of those codes (the exits row names the escape distance, so storey exits alone do not check it); with roles or role_sets, the plan has a room of one of them (a flow check with no soiled or restricted room, or an entrance check with no flat, looks at nothing).",
+ "rows": {
+  "exits": {
+   "check": "type_exits",
+   "codes": [
+    "EXIT_COUNT",
+    "EXIT_SEPARATION",
+    "ROOM_EXITS",
+    "EGRESS_EXITS_SHORT",
+    "EGRESS_EXITS_TOO_CLOSE",
+    "EGRESS_TRAVEL_TOO_LONG",
+    "EGRESS_STAIR_NARROW",
+    "EGRESS_DEAD_END",
+    "EGRESS_NO_PATH",
+    "HC_COMPARTMENT_NO_EXIT",
+    "HC_COMPARTMENT_TRAVEL"
+   ],
+   "needs": [
+    "EGRESS_TRAVEL_TOO_LONG"
+   ]
+  },
+  "corridors": {
+   "check": "type_corridors",
+   "codes": [
+    "EGRESS_CORRIDOR_NARROW",
+    "HOTEL_CORRIDOR_NARROW",
+    "SCHOOL_CORRIDOR_PRACTICE",
+    "HC_CORRIDOR_TOO_NARROW",
+    "HC_BED_CORRIDOR_NARROW"
+   ]
+  },
+  "toilets": {
+   "check": "type_toilets",
+   "codes": [
+    "FIXTURES_NONE",
+    "FIXTURES_WC_SHORT",
+    "FIXTURES_NOT_SEPARATED",
+    "MOSQUE_WC_SHORT"
+   ]
+  },
+  "bed_corridors": {
+   "check": "type_bed_corridors",
+   "codes": [
+    "HC_BED_CORRIDOR_NARROW",
+    "HC_DOOR_NOT_BED_CAPABLE",
+    "HC_BED_LIFT_SMALL",
+    "HC_BED_LIFT_MISSING"
+   ],
+   "roles": [
+    "patient_room",
+    "isolation_room",
+    "icu_room",
+    "operating_room",
+    "recovery",
+    "bed_corridor"
+   ]
+  },
+  "patient_rooms": {
+   "check": "type_patient_rooms",
+   "codes": [
+    "HC_ROOM_UNDERSIZED",
+    "HC_ROOM_TOO_NARROW",
+    "HC_PATIENT_ROOM_INTERIOR",
+    "HC_ENSUITE_DOOR"
+   ],
+   "roles": [
+    "patient_room",
+    "isolation_room",
+    "icu_room"
+   ]
+  },
+  "clinical_flows": {
+   "check": "type_clinical_flows",
+   "codes": [
+    "HC_FLOW_CLEAN_DIRTY",
+    "HC_FLOW_PUBLIC_RESTRICTED",
+    "HC_FLOW_STERILE_DIRTY_WALL",
+    "HC_FLOW_PUBLIC_DIRTY",
+    "HC_ENTRANCES_NOT_SEPARATE",
+    "HC_ADJACENCY_MISSING",
+    "HC_ISOLATION_ENTRY",
+    "HC_OR_SUITE_DOOR"
+   ],
+   "role_sets": [
+    "acs_healthcare_program.DIRTY_ROLES",
+    "acs_healthcare_program.RESTRICTED_ROLES"
+   ]
+  },
+  "exam_rooms": {
+   "check": "type_exam_rooms",
+   "codes": [
+    "HC_ROOM_UNDERSIZED",
+    "HC_ROOM_TOO_NARROW"
+   ],
+   "roles": [
+    "exam_room"
+   ]
+  },
+  "classrooms": {
+   "check": "type_classrooms",
+   "codes": [
+    "ROOM_TOO_SMALL",
+    "ROOM_TOO_NARROW"
+   ],
+   "roles": [
+    "classroom"
+   ]
+  },
+  "guest_rooms": {
+   "check": "type_guest_rooms",
+   "codes": [
+    "HOTEL_ROOM_SMALL",
+    "HOTEL_ROOM_NO_BATHROOM",
+    "HOTEL_BATHROOM_SHARED",
+    "HOTEL_ROOM_NO_UNIT"
+   ],
+   "roles": [
+    "guest_room",
+    "suite"
+   ]
+  },
+  "shop_sizes": {
+   "check": "type_shop_sizes",
+   "codes": [
+    "ROOM_TOO_SMALL",
+    "ROOM_TOO_NARROW",
+    "RETAIL_NO_FRONTAGE"
+   ],
+   "roles": [
+    "shop"
+   ]
+  },
+  "mixed_entrances": {
+   "check": "type_mixed_entrances",
+   "codes": [
+    "RETAIL_NO_SEPARATE_ENTRANCE",
+    "RETAIL_CORE_THROUGH_SHOP",
+    "RETAIL_ABOVE_RESIDENCE"
+   ],
+   "role_sets": [
+    "acs_typology_retail.RESIDENTIAL_ROLES"
+   ]
+  }
+ },
+ "pack_codes": {
+  "office": [
+   "CORE_MISALIGNED",
+   "CORE_MISSING_ON_STOREY",
+   "CORE_STAIRS_MISSING",
+   "EGRESS_CORRIDOR_NARROW",
+   "EGRESS_DEAD_END",
+   "EGRESS_EXITS_SHORT",
+   "EGRESS_EXITS_TOO_CLOSE",
+   "EGRESS_NO_PATH",
+   "EGRESS_STAIR_NARROW",
+   "EGRESS_TRAVEL_TOO_LONG",
+   "FIXTURES_NONE",
+   "FIXTURES_NOT_SEPARATED",
+   "FIXTURES_TOO_FAR",
+   "FIXTURES_WC_SHORT",
+   "OFFICE_DENSITY_HIGH",
+   "OFFICE_DENSITY_TOO_HIGH",
+   "OFFICE_NO_ELEVATOR",
+   "OFFICE_NO_PRAYER_ROOM",
+   "OFFICE_STOREY_WITHOUT_TOILETS",
+   "OFFICE_TOO_DEEP",
+   "PROGRAM_ROLE_MISSING",
+   "ROOM_FORBIDDEN_NEIGHBOUR",
+   "ROOM_NOT_CONNECTED",
+   "ROOM_NO_EXTERIOR_WALL",
+   "ROOM_TOO_LARGE",
+   "ROOM_TOO_NARROW",
+   "ROOM_TOO_SMALL"
+  ],
+  "retail": [
+   "CORE_MISALIGNED",
+   "CORE_MISSING_ON_STOREY",
+   "CORE_STAIRS_MISSING",
+   "EGRESS_CORRIDOR_NARROW",
+   "EGRESS_DEAD_END",
+   "EGRESS_EXITS_SHORT",
+   "EGRESS_EXITS_TOO_CLOSE",
+   "EGRESS_NO_PATH",
+   "EGRESS_STAIR_NARROW",
+   "EGRESS_TRAVEL_TOO_LONG",
+   "FIXTURES_NONE",
+   "FIXTURES_NOT_SEPARATED",
+   "FIXTURES_TOO_FAR",
+   "FIXTURES_WC_SHORT",
+   "OFFICE_DENSITY_HIGH",
+   "OFFICE_DENSITY_TOO_HIGH",
+   "OFFICE_NO_ELEVATOR",
+   "OFFICE_NO_PRAYER_ROOM",
+   "OFFICE_STOREY_WITHOUT_TOILETS",
+   "OFFICE_TOO_DEEP",
+   "PROGRAM_ROLE_MISSING",
+   "RETAIL_ABOVE_RESIDENCE",
+   "RETAIL_APARTMENT_INCOMPLETE",
+   "RETAIL_CORE_THROUGH_SHOP",
+   "RETAIL_NO_FRONTAGE",
+   "RETAIL_NO_SEPARATE_ENTRANCE",
+   "ROOM_FORBIDDEN_NEIGHBOUR",
+   "ROOM_NOT_CONNECTED",
+   "ROOM_NO_EXTERIOR_WALL",
+   "ROOM_TOO_LARGE",
+   "ROOM_TOO_NARROW",
+   "ROOM_TOO_SMALL"
+  ],
+  "school": [
+   "CORE_MISALIGNED",
+   "CORE_MISSING_ON_STOREY",
+   "CORE_STAIRS_MISSING",
+   "EGRESS_CORRIDOR_NARROW",
+   "EGRESS_DEAD_END",
+   "EGRESS_EXITS_SHORT",
+   "EGRESS_EXITS_TOO_CLOSE",
+   "EGRESS_NO_PATH",
+   "EGRESS_STAIR_NARROW",
+   "EGRESS_TRAVEL_TOO_LONG",
+   "FIXTURES_NONE",
+   "FIXTURES_NOT_SEPARATED",
+   "FIXTURES_TOO_FAR",
+   "FIXTURES_WC_SHORT",
+   "PROGRAM_ROLE_MISSING",
+   "ROOM_FORBIDDEN_NEIGHBOUR",
+   "ROOM_NOT_CONNECTED",
+   "ROOM_NO_EXTERIOR_WALL",
+   "ROOM_TOO_LARGE",
+   "ROOM_TOO_NARROW",
+   "ROOM_TOO_SMALL",
+   "SCHOOL_CORRIDOR_PRACTICE",
+   "SCHOOL_EARLY_GRADES_UPSTAIRS",
+   "SCHOOL_LAND_SMALL",
+   "SCHOOL_MIXED_GENDER",
+   "SCHOOL_NO_STAFF_TOILET",
+   "SCHOOL_NO_WAITING_ROOM",
+   "SCHOOL_PRIVACY_WINDOW",
+   "SCHOOL_YARD_SMALL"
+  ],
+  "mosque": [
+   "CORE_MISALIGNED",
+   "CORE_MISSING_ON_STOREY",
+   "CORE_STAIRS_MISSING",
+   "EGRESS_CORRIDOR_NARROW",
+   "EGRESS_DEAD_END",
+   "EGRESS_EXITS_SHORT",
+   "EGRESS_EXITS_TOO_CLOSE",
+   "EGRESS_NO_PATH",
+   "EGRESS_STAIR_NARROW",
+   "EGRESS_TRAVEL_TOO_LONG",
+   "FIXTURES_NONE",
+   "FIXTURES_NOT_SEPARATED",
+   "FIXTURES_TOO_FAR",
+   "FIXTURES_WC_SHORT",
+   "MOSQUE_HALL_DEEP",
+   "MOSQUE_HALL_LOW",
+   "MOSQUE_HALL_SMALL",
+   "MOSQUE_MIHRAB_OFF_CENTRE",
+   "MOSQUE_NO_SHOE_AREA",
+   "MOSQUE_PLOT_NORTH_ASSUMED",
+   "MOSQUE_QIBLA_UNKNOWN",
+   "MOSQUE_QIBLA_WALL_SERVICE",
+   "MOSQUE_QIBLA_WALL_WRONG",
+   "MOSQUE_ROWS_ANGLED",
+   "MOSQUE_WC_SHORT",
+   "MOSQUE_WOMEN_HALL_SHARE",
+   "MOSQUE_WOMEN_HALL_SMALL",
+   "MOSQUE_WOMEN_ROUTE",
+   "MOSQUE_WOMEN_SERVICES",
+   "MOSQUE_WUDU_SHORT",
+   "PROGRAM_ROLE_MISSING",
+   "ROOM_FORBIDDEN_NEIGHBOUR",
+   "ROOM_NOT_CONNECTED",
+   "ROOM_NO_EXTERIOR_WALL",
+   "ROOM_TOO_LARGE",
+   "ROOM_TOO_NARROW",
+   "ROOM_TOO_SMALL"
+  ],
+  "hotel": [
+   "CORE_MISALIGNED",
+   "CORE_MISSING_ON_STOREY",
+   "CORE_STAIRS_MISSING",
+   "EGRESS_CORRIDOR_NARROW",
+   "EGRESS_DEAD_END",
+   "EGRESS_EXITS_SHORT",
+   "EGRESS_EXITS_TOO_CLOSE",
+   "EGRESS_NO_PATH",
+   "EGRESS_STAIR_NARROW",
+   "EGRESS_TRAVEL_TOO_LONG",
+   "FIXTURES_NONE",
+   "FIXTURES_NOT_SEPARATED",
+   "FIXTURES_TOO_FAR",
+   "FIXTURES_WC_SHORT",
+   "HOTEL_BATHROOM_SHARED",
+   "HOTEL_CORRIDOR_NARROW",
+   "HOTEL_NO_ELEVATOR",
+   "HOTEL_NO_LINEN_ROOM",
+   "HOTEL_ROOM_COUNT",
+   "HOTEL_ROOM_NO_BATHROOM",
+   "HOTEL_ROOM_NO_UNIT",
+   "HOTEL_ROOM_SMALL",
+   "PROGRAM_ROLE_MISSING",
+   "ROOM_FORBIDDEN_NEIGHBOUR",
+   "ROOM_NOT_CONNECTED",
+   "ROOM_NO_EXTERIOR_WALL",
+   "ROOM_TOO_LARGE",
+   "ROOM_TOO_NARROW",
+   "ROOM_TOO_SMALL"
+  ],
+  "healthcare": [
+   "HC_ADJACENCY_MISSING",
+   "HC_BED_CORRIDOR_NARROW",
+   "HC_BED_LIFT_MISSING",
+   "HC_BED_LIFT_SMALL",
+   "HC_COMPARTMENT_COUNT",
+   "HC_COMPARTMENT_NO_EXIT",
+   "HC_COMPARTMENT_TOO_LARGE",
+   "HC_COMPARTMENT_TRAVEL",
+   "HC_COMPARTMENT_UNASSIGNED",
+   "HC_CORRIDOR_TOO_NARROW",
+   "HC_DOOR_BELOW_RECOMMENDED",
+   "HC_DOOR_NOT_BED_CAPABLE",
+   "HC_DOOR_TOO_NARROW",
+   "HC_ENSUITE_DOOR",
+   "HC_ENSUITE_DOOR_NARROW",
+   "HC_ENTRANCES_NOT_SEPARATE",
+   "HC_ENTRANCE_NOT_GROUND",
+   "HC_FLOW_CLEAN_DIRTY",
+   "HC_FLOW_PUBLIC_DIRTY",
+   "HC_FLOW_PUBLIC_RESTRICTED",
+   "HC_FLOW_STERILE_DIRTY_WALL",
+   "HC_ISOLATION_ENTRY",
+   "HC_LIFT_MISSING",
+   "HC_OR_SUITE_DOOR",
+   "HC_PATIENT_ROOM_INTERIOR",
+   "HC_PROGRAM_MISSING",
+   "HC_RECOVERY_CAPACITY",
+   "HC_REFUGE_SMALL",
+   "HC_ROLE_UNKNOWN",
+   "HC_ROOM_TOO_NARROW",
+   "HC_ROOM_UNDERSIZED",
+   "HC_STAFF_CORRIDOR_LONG",
+   "HC_STOREY_SUPPORT_MISSING",
+   "HC_WINDOW_AREA"
+  ],
+  "life_safety": [
+   "EXIT_COUNT",
+   "EXIT_SEPARATION",
+   "ROOM_EXITS"
+  ],
+  "dwelling_zoning": [
+   "BEDROOM_IN_GUEST_ZONE",
+   "BEDROOM_WALL_MAJLIS",
+   "GUEST_PATH_THROUGH_BEDROOM",
+   "GUEST_PATH_THROUGH_FAMILY",
+   "GUEST_WC_FAR",
+   "LIVING_SMALLER_THAN_MASTER",
+   "LONG_CORRIDOR",
+   "MASTER_NO_ENSUITE",
+   "MUQALLAT_NOT_BY_MAJLIS",
+   "SERVING_PATH_THROUGH_MAJLIS",
+   "SINGLE_BATHROOM",
+   "UNASKED_BASEMENT",
+   "UNASKED_STOREY",
+   "WOMEN_MAJLIS_NO_WC"
+  ]
+ }
+}

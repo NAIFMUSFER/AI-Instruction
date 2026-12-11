@@ -983,6 +983,11 @@ class PlanWorkspace:
         except KeyError as exc:
             raise PlanError("REVISION_NOT_FOUND", "Unknown plan revision") from exc
 
+    def approved(self, revision_id: str) -> bool:
+        """True when the owner approved this revision (its review keeps the rules it
+        was approved under, acs_residential_access.approved_context)."""
+        return revision_id in self._approvals
+
     def propose(self, model: dict, *, brief: str, requirements: list[dict],
                 expected_head: str | None, note: str) -> Revision:
         with self._mutex:
@@ -1108,9 +1113,12 @@ class PlanWorkspace:
         notes = []
         if self._verifier is not None and not geometry_issues:
             try:
-                # The revision's own brief tells a villa from an apartment building.
-                from acs_residential_access import dwelling_context
-                with dwelling_context(rev.brief, json.loads(rev.requirements_json)):
+                # The revision's own brief tells a villa from an apartment building. A
+                # version the owner approved keeps the room minimums it was approved
+                # under: what only the newer table finds is a note there (B13).
+                from acs_residential_access import approved_context, dwelling_context
+                with dwelling_context(rev.brief, json.loads(rev.requirements_json)), \
+                        approved_context(self.approved(revision_id)):
                     evidence = self._verifier(model)
                 if digest(model) != rev.model_hash:
                     raise PlanError("MUTATING_VERIFIER", "Verifier must not rewrite the plan")
@@ -1258,6 +1266,26 @@ class PlanWorkspace:
             from warehouse_planning import measured as warehouse_measured
             if warehouse_measured(model):
                 ran.append("warehouse_planning")
+        # B7, «the same checks on every path»: the building type's own rules (the
+        # typology pack, the full life-safety check, the dwelling zoning) as the
+        # designer's sandbox runs them, held to clear sizes (acs_type_review). Its
+        # shadow codes are kept here and never shown; on the owner's own drawing and
+        # on a version already approved, nothing of it blocks.
+        type_notes, type_shadow = [], None
+        if not geometry_issues:
+            import acs_type_review
+            try:
+                typed = acs_type_review.review(model, rev.brief, transcription=bool(transcription),
+                                               approved=rev.id in self._approvals)
+            except Exception:
+                typed = None
+                scopes["type_rules"] = "NOT_VERIFIED"
+            if typed is not None and typed["packs"]:
+                issues.extend(typed["blocking"])
+                type_notes, type_shadow = typed["advisory"], typed["shadow"]
+                advisories = advisories + type_notes
+                scopes["type_rules"] = "FAIL" if typed["blocking"] else "PASS"
+                ran.extend(typed["checks"])
         ready = not issues and all(
             scopes[k] == "PASS" or (transcription and k in ("topology", "vertical_circulation")
                                     and scopes[k] == "NOT_VERIFIED")
@@ -1273,6 +1301,8 @@ class PlanWorkspace:
         if plot is not None or single or brief_program is not None or notes or warehouse_notes or apartment_notes \
                 or brief_notes or advisories:
             result["advisories"] = notes + advisories  # never block approval
+        if type_shadow is not None:
+            result["type_rules_shadow"] = type_shadow     # computed, never shown, never blocking (B7)
         if transcription:
             result["transcription"] = True
         # What this review did not check for the revision's building type, named (B1).

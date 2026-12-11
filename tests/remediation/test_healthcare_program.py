@@ -1,4 +1,5 @@
-"""The healthcare instruction pack (acs_healthcare_program), before it is wired.
+"""The healthcare instruction pack (acs_healthcare_program). Its checks also run in
+ACS's own review of every revision (acs_type_review, plan B7).
 
 ACS plans only residential and warehouse buildings today. The owner wants
 clinics and hospitals next, so this pack holds their room program, flow rules,

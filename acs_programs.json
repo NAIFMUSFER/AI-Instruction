@@ -169,7 +169,7 @@
   ],
   "building_words": {
     "_note": "كلمات تسمّي المبنى نفسه، كلمات كاملة مع حروف العطف والجر و«ال» والضمائر. house: مسكن واحد (فيلا، بيت). other_use: مبنى لاستعمال آخر، وبجانب كل كلمة البرنامج الذي تسمّيه. تقرأها مراجعة الخادم (acs_residential_access: مسكن أم مبنى آخر)، وتقرأها صفحة الزائر (OTHER_BUILDING في public/app/generated/building-words.mjs): ما يسمّي بيتًا أو مبنى لا يرسمه الجهاز يُدعى إلى المصمم. الكلمة المنتهية بالتاء المربوطة تُقرأ بالهاء والتاء المفتوحة مع الضمير (عيادتي)، ومثنّاها في other_use. كلمة «مكتب» ليست هنا: هي غرفة في الفيلا والمستودع.",
-    "house": ["فيلا", "فيلة", "فلة", "بيت", "منزل", "قصر", "دوبلكس", "دبلكس", "villa", "house", "townhouse"],
+    "house": ["فيلا", "فيلة", "فلة", "بيت", "منزل", "قصر", "دوبلكس", "دبلكس", "تاون هاوس", "تاونهاوس", "villa", "house", "townhouse"],
     "other_use": {
       "عيادة": "clinic", "عيادات": "clinic", "مستوصف": "clinic", "مجمع طبي": "clinic", "clinic": "clinic",
       "مستشفى": "hospital", "مستشفيات": "hospital", "hospital": "hospital",
@@ -179,6 +179,7 @@
       "ورشة سيارات": "auto_workshop",
       "مكاتب": "office", "مبنى إداري": "office", "office building": "office",
       "فندق": "hotel", "hotel": "hotel",
+      "منتجع": "resort", "منتجعات": "resort", "resort": "resort",
       "مدرسة": "school", "school": "school",
       "مسجد": "mosque", "جامع": "mosque", "مصلى عيد": "mosque", "mosque": "mosque",
       "مطعم": "restaurant",

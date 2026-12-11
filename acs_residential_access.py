@@ -10,7 +10,9 @@ regulatory compliance are outside this check.
 from collections import Counter, defaultdict
 from contextlib import contextmanager
 from contextvars import ContextVar
+import json
 import math
+from pathlib import Path
 import re
 
 import acs_programs as P
@@ -38,6 +40,22 @@ def dwelling_context(brief, requirements):
         _dwelling_brief.reset(token)
 
 
+# B13 (2026-12-10): the review of a version the owner approved reads the room
+# minimums it was approved under (acs_room_minimums.json before_width_m). What only
+# the newer table finds is told there, never blocking, so an approved design never
+# turns failing when it is opened again (acs_plan_review.PlanWorkspace.review sets it).
+_approved_review = ContextVar('acs_residential_approved_review', default=False)
+
+
+@contextmanager
+def approved_context(approved):
+    token = _approved_review.set(bool(approved))
+    try:
+        yield
+    finally:
+        _approved_review.reset(token)
+
+
 # Whole words with optional Arabic conjunction/preposition/article prefixes and
 # pronoun suffixes (acs_programs.words_pattern, the visitor page's builder too).
 # Dual and plural houses (فيلتين، فلل، بيوت) are several dwellings and never count
@@ -50,13 +68,16 @@ def _feminine(stem, dual=False):
     return stem + '(?:[ةه]|ت' + ('(?:ين|ان)|ت' if dual else '') + _OWNER + ')'
 
 # The house words and the other-use words are the shared list in acs_programs.json
-# (building_words), which the visitor page reads too.
+# (building_words), which the visitor page reads too. «تاون هاوس» is one dwelling
+# (a row house), so it is a house word there (study corpus 2026-12-10).
 _HOUSE = _words(P.building_word_stems('house'))
 _APARTMENT = _words([_feminine('شق', True), 'شقق', _feminine('عمار', True), 'عمائر',
                      'apartments?', 'flats?', 'condo(?:minium)?s?'])
-# «دوبلكس» alone is one dwelling (a house word); «دوبلكس من وحدتين» is a pair of
-# dwellings, as a dual house word (فيلتين) is.
-_UNITS = re.compile(r'وحدات\s+سكني[ةه]|residential\s+units|د(?:و)?بلكس\s+(?:من\s+)?وحد(?:تين|تان)', re.I)
+# «دوبلكس» alone is one dwelling (a house word); «دوبلكس من وحدتين», «فيلا من وحدتين» are a
+# pair of dwellings, as a dual house word (فيلتين) is. «4 تاون هاوس متلاصقة» is four
+# dwellings: the word has no plural.
+_UNITS = re.compile(r'وحدات\s+سكني[ةه]|residential\s+units|(?<!\w)[وب]?وحدت(?:ين|ان)(?!\w)'
+                    r'|(?<![\w.])(?:[2-9]|\d{2,}|اثن|ثلاث|اربع|خمس|ست|سبع|ثمان|تسع|عشر)\S*\s+تاون\s*هاوس', re.I)
 # Launch test 2026-12-02: a dental clinic, its rooms one unit, was read as a house
 # and its approval blocked by «المسكن بلا حمام». A building declared (meta.type) or
 # described for another use holds no dwelling. Whole words, as above; a villa's
@@ -66,9 +87,11 @@ _OTHER_USE_TYPES = frozenset({
     'storage', 'logistics', 'industrial', 'factory', 'workshop', 'office', 'offices', 'commercial',
     'retail', 'shop', 'shops', 'showroom', 'mall', 'restaurant', 'cafe', 'hotel', 'school', 'mosque',
     'gym', 'عيادة', 'مستشفى', 'مستودع', 'مخزن', 'مكتب', 'مكاتب', 'تجاري', 'مصنع', 'ورشة', 'فندق',
-    'مدرسة', 'مسجد', 'مطعم', 'معرض'})
+    'مدرسة', 'مسجد', 'مطعم', 'معرض', 'resort', 'resorts', 'منتجع'})
 # A type declared by its program id (event_hall, bank_branch, cold_store…).
 _OTHER_USE_IDS = P.other_use_ids()
+# A resort («منتجع») holds no dwelling, as a hotel does not: its words are other-use
+# words in acs_programs.json (study corpus 2026-12-10).
 _OTHER_USE = _words(P.building_word_stems('other_use'))
 # «قصر أفراح» names a wedding hall, not a palace: an other-use name of several words
 # is taken out before a house or apartment word is looked for.
@@ -285,35 +308,140 @@ def open_air(room,rooms):
         if hi-cursor>EPS:return True
     return False
 
-# Clear short side (m) below which a room does not work for its use, whatever
-# the brief. Absolute floors, not planning targets (PLANNING_SYSTEM states
-# those): IRC R304.3 (SBC 1101) habitable 2.13 m; Saudi 2024 domestic-worker
-# room 2.1 m; IRC R311.6 hallway 0.914 m; NKBA work aisle 1.07 m + 0.6 m
-# counter; IRC R307 water closet space 0.76 m. docs/research/residential_planning.md
-MIN_SHORT_SIDE_M={'bedroom':2.1,'maid_room':2.1,'driver_room':2.1,'living':2.1,'majlis':2.1,'dining':2.1,
-                  'office':2.1,'kitchen':1.6,'bathroom':0.9,'corridor':0.9,'entrance':0.9,'lobby':0.9}
+# B13 (2026-12-10): the least size of a room by its use, its clear area and its clear
+# short side, from acs_room_minimums.json (read beside this module, here and in the
+# designer's sandbox, acs_agent_designer.CHECK_DATA): the Saudi housing minimums
+# («اشتراطات المباني السكنية، البند 4-1-5») and ACS's own practical floors kept from
+# before (IRC R304.3 habitable 2.13 m, R311.6 hallway 0.914 m). Absolute floors, not
+# planning targets (PLANNING_SYSTEM states those). It replaces MIN_SHORT_SIDE_M, the
+# clear short sides alone, which it keeps as before_width_m for approved versions.
+_MINIMUM_TABLE=json.loads(Path(__file__).with_name('acs_room_minimums.json').read_text(encoding='utf-8'))
+MINIMUM_CITATION=_MINIMUM_TABLE['citation_ar']
+MINIMUM_SOURCE='momah_2024'
+MINIMUMS={role:row for row in _MINIMUM_TABLE['rooms'] for role in row['roles']}
+BEFORE_WIDTH_M=dict(_MINIMUM_TABLE['before_width_m'])
+_WC_NAME=re.compile(_MINIMUM_TABLE['wc_name'])
+_BATH_NAME=re.compile(_MINIMUM_TABLE['bath_name'])
 ROLE_AR={'bedroom':'غرفة نوم','maid_room':'غرفة خادمة','driver_room':'غرفة سائق','living':'صالة','majlis':'مجلس',
          'dining':'غرفة طعام','office':'مكتب','kitchen':'مطبخ','bathroom':'حمام أو دورة مياه','corridor':'ممر',
          'entrance':'مدخل','lobby':'بهو'}
 
-def short_side(building,room):
-    """(metres, True): a room's shortest side clear between the finished inside faces
-    of its walls (acs_room_dimensions), the size MIN_SHORT_SIDE_M is a floor for;
-    (metres, False) on its wall centrelines when its walls cannot be read. Review
-    70: the rule compared the centreline rectangle, so a bedroom 2.29 m on its
-    centrelines, 2.09 m clear, passed a 2.1 m clear minimum."""
-    short=min(room['rect'][2],room['rect'][3])
+
+def _plain_name(room):
+    name=room.get('name') if isinstance(room.get('name'),str) else ''
+    for a,b in (('ة','ه'),('أ','ا'),('إ','ا'),('آ','ا'),('ـ','')):
+        name=name.replace(a,b)
+    return name.lower()
+
+
+def minimum_of(room):
+    """The row of acs_room_minimums.json a room is held to, by its role, or None. A
+    room drawn as a bathroom but named a WC («دورة مياه الضيوف»، «مرحاض»), not «حمام»,
+    is the WC the clause names «دورة المياه (المرحاض)» and is held to its row."""
+    role=str(room.get('role') or '').strip().lower()
+    row=MINIMUMS.get(role)
+    if role=='bathroom':
+        name=_plain_name(room)
+        if _WC_NAME.search(name) and not _BATH_NAME.search(name):
+            row=MINIMUMS['wc']
+    return row
+
+
+def min_width(room):
+    """The clear short side (m) a room is held to (minimum_of), or None."""
+    row=minimum_of(room)
+    return row.get('min_width_m') if row else None
+
+
+def min_area(room):
+    """The clear area (m²) a room is held to (minimum_of), or None."""
+    row=minimum_of(room)
+    return row.get('min_area_m2') if row else None
+
+
+def fits_minimum(room,w,d,wall_t=0.2):
+    """True when a w × d wall-centreline rectangle walled on every side by ``wall_t``
+    walls meets the room's minimum clear width and area (minimum_of): what a
+    generator checks before it draws the room."""
+    need,least=min_width(room),min_area(room)
+    cw,cd=w-wall_t,d-wall_t
+    return not ((need is not None and min(cw,cd)<need-EPS) or (least is not None and cw*cd<least-EPS))
+
+
+def minimum_depth(room,width,wall_t=0.2):
+    """The least wall-centreline depth across a ``width`` centreline side that meets
+    the room's minimum clear width and area (minimum_of), 0.0 for a room with none."""
+    need,least=min_width(room),min_area(room)
+    out=0.0 if need is None else need+wall_t
+    if least is not None and width-wall_t>EPS:
+        out=max(out,least/(width-wall_t)+wall_t)
+    return out
+
+
+def row_ends(rows,weights,width,start,stop,floors,wall_t=0.2,digits=None):
+    """Where each row of a column ``width`` wide ends, from ``start`` to ``stop``, as the
+    two-flat fallbacks share a column: by ``weights`` (each end to ``digits`` decimals).
+    A row that would fall below its least side (``floors``) or its minimum clear size
+    (fits_minimum) takes the depth it needs from rows that can spare it; with no such
+    row, the ends are the shares by weight, as before. A column too short for every
+    row's need keeps the shares by weight: the review then holds the rooms below their
+    minimum for the owner, as for any plan, instead of the job failing."""
+    def ends_of(depths):
+        out,cursor=[],start
+        for i,depth in enumerate(depths):
+            cursor=stop if i==len(depths)-1 else cursor+depth if digits is None else round(cursor+depth,digits)
+            out.append(cursor)
+        return out
+    run,total=stop-start,sum(weights)
+    plain=ends_of([run*w/total for w in weights])
+    depths=[b-a for a,b in zip([start]+plain[:-1],plain)]
+    if all(d>=f-EPS and fits_minimum(r,width,d,wall_t) for r,d,f in zip(rows,depths,floors)):
+        return plain
+    need=[max(f,minimum_depth(r,width,wall_t)) for r,f in zip(rows,floors)]
+    if digits is not None:
+        need=[math.ceil(n*10**digits-1e-9)/10**digits for n in need]
+    if sum(need)>run+EPS:
+        return plain
+    fixed={}
+    while True:
+        free=[i for i in range(len(rows)) if i not in fixed]
+        rest=run-sum(fixed.values())
+        if not free or rest<=EPS:break
+        share=sum(weights[i] for i in free)
+        short=[i for i in free if rest*weights[i]/share<need[i]-EPS]
+        if not short:break
+        fixed.update((i,need[i]) for i in short)
+    rest=run-sum(fixed.values())
+    share=sum(weights[i] for i in range(len(rows)) if i not in fixed) or 1.0
+    return ends_of([fixed[i] if i in fixed else rest*weights[i]/share for i in range(len(rows))])
+
+
+def clear_size(building,room):
+    """(w, d, True): a room's sides clear between the finished inside faces of its
+    walls (acs_room_dimensions), the size acs_room_minimums.json is a floor for;
+    (w, d, False) its wall-centreline sides when its walls cannot be read."""
+    w,d=float(room['rect'][2]),float(room['rect'][3])
     try:
         try:
             import acs_room_dimensions as RD
         except ImportError:
-            mine=min(_clear_in_sandbox(building,room))
+            cw,cd=_clear_in_sandbox(building,room)
         else:
-            mine=min(RD.clear_room_size(room,building))
-        if not (math.isfinite(mine) and 0<mine<=short+EPS):raise ValueError('clear side')
-        return mine,True
+            cw,cd=RD.clear_room_size(room,building)
+        mine=min(cw,cd)
+        if not (math.isfinite(cw) and math.isfinite(cd) and 0<mine<=min(w,d)+EPS):raise ValueError('clear side')
+        return cw,cd,True
     except Exception:
-        return short,False
+        return w,d,False
+
+
+def short_side(building,room):
+    """(metres, True): a room's shortest side clear between the finished inside faces
+    of its walls (clear_size); (metres, False) on its wall centrelines when its walls
+    cannot be read. Review 70: the rule compared the centreline rectangle, so a
+    bedroom 2.29 m on its centrelines, 2.09 m clear, passed a 2.1 m clear minimum."""
+    w,d,clear=clear_size(building,room)
+    return min(w,d),clear
 
 
 def _clear_in_sandbox(building,room):
@@ -335,43 +463,102 @@ def too_narrow(building,room,minimum):
     return short_side(building,room)[0]<minimum-EPS
 
 
+def below_minimum(building,room,row=None):
+    """(narrow, small, clear w, clear d, clear?) of a room below its row of
+    acs_room_minimums.json (minimum_of): its clear short side under the row's width,
+    its clear area (to the centimetre² the note states) under the row's area; None
+    when it meets its row or has none. Walls take less than 2 m off a side, so a
+    room 2 m wider than the floor on both sides is not measured."""
+    row=row or minimum_of(room)
+    if row is None:return None
+    width,area=row.get('min_width_m'),row.get('min_area_m2')
+    floor=max(width or 0,math.sqrt(area) if area else 0)
+    if min(room['rect'][2],room['rect'][3])>=floor+2:return None
+    w,d,clear=clear_size(building,room)
+    narrow=width is not None and min(w,d)<width-EPS
+    small=area is not None and round(w*d,2)<area-EPS
+    return (narrow,small,w,d,clear) if narrow or small else None
+
+
+def _m(value):
+    return '%g'%round(value,2)
+
+
 def narrow_text(building,room,minimum):
     """«أقصر أضلاعه الصافية 1.8 م، أقل من الحد الأدنى العملي 2.1 م»: a narrow room's
     short side as the owner reads it on the plan, between the finished inside
     faces of the walls (launch QA round 2, P-101: the note said «2 م», on wall
     centrelines and unlabelled, of a room the plan and its PDF show 1.80 clear;
-    the owner's rule is clear sizes everywhere). MIN_SHORT_SIDE_M is a clear
-    floor too, and the side compared with it is this one (short_side). A room
-    whose walls cannot be read is said on its centrelines, labelled."""
+    the owner's rule is clear sizes everywhere). An ACS practical floor of
+    acs_room_minimums.json is a clear floor too, and the side compared with it is
+    this one (short_side). A room whose walls cannot be read is said on its
+    centrelines, labelled."""
     short,clear=short_side(building,room)
-    said=('أقصر أضلاعه الصافية ' if clear else 'أقصر أضلاعه على محاور الجدران ')+('%g'%round(short,2))
+    said=('أقصر أضلاعه الصافية ' if clear else 'أقصر أضلاعه على محاور الجدران ')+_m(short)
     return said+' م، أقل من الحد الأدنى العملي '+('%g'%minimum)+' م'
 
 
+def minimum_text(building,room,row,short):
+    """What a room below its row (below_minimum's ``short``) is short of, in the owner's
+    words, with its source: «مساحته الصافية 9.8 م²، أقل من الحد الأدنى للمجلس (مساحة
+    11.2 م²) في اشتراطات المباني السكنية، البند 4-1-5». An ACS practical floor is said
+    as before (narrow_text): it is no regulation."""
+    narrow,small,w,d,clear=short
+    if row.get('source')!=MINIMUM_SOURCE:
+        role=str(room.get('role') or '').strip().lower()
+        return narrow_text(building,room,row['min_width_m'])+' لـ'+ROLE_AR.get(role,role)
+    how='الصافية ' if clear else 'على محاور الجدران '
+    said,limits=[],[]
+    if narrow:
+        said.append('أقصر أضلاعه '+how+_m(min(w,d))+' م')
+        limits.append('عرض '+_m(row['min_width_m'])+' م')
+    if small:
+        said.append('مساحته '+how+_m(w*d)+' م²')
+        limits.append('مساحة '+_m(row['min_area_m2'])+' م²')
+    return ' و'.join(said)+'، أقل من الحد الأدنى '+row['for_ar']+' ('+' و'.join(limits)+') في '+MINIMUM_CITATION
+
+
+def held_before(building,room):
+    """True when the rules before acs_room_minimums.json (its before_width_m, the clear
+    short sides alone) find this room too narrow too: what an approved version was
+    approved under."""
+    before=BEFORE_WIDTH_M.get(str(room.get('role') or '').strip().lower())
+    return before is not None and too_narrow(building,room,before)
+
+
+# A version the owner approved before the room minimums of acs_room_minimums.json
+# applied: what only they find is told, never blocking (approved_context).
+APPROVED_BEFORE='؛ اعتُمدت هذه النسخة قبل العمل بهذا الحد، فيُطبَّق على نسخها الجديدة.'
+
+
 def narrow_rooms(building):
-    """Advisory notes for service rooms (kitchen, bathroom, corridor ...) narrower
-    than MIN_SHORT_SIDE_M; a habitable room is room_quality's (#7, it blocks)."""
+    """Advisory notes for rooms that are not habitable (a kitchen, a bathroom or WC, a
+    corridor ...) below their row of acs_room_minimums.json; a habitable room is
+    room_quality's (#7, it blocks)."""
     out=[]
     for template,floor in (building.get('floors') or {}).items():
         for room in (floor.get('rooms') or []) if isinstance(floor,dict) else []:
             if not isinstance(room,dict):continue
-            role,rect=room.get('role'),room.get('rect')
-            if role not in MIN_SHORT_SIDE_M or role in HABITABLE_WIDTH or not isinstance(rect,list) or len(rect)!=4 \
+            role,rect=str(room.get('role') or '').strip().lower(),room.get('rect')
+            row=minimum_of(room)
+            if row is None or role in HABITABLE_WIDTH or not isinstance(rect,list) or len(rect)!=4 \
                     or not all(isinstance(v,(int,float)) and math.isfinite(v) for v in rect):continue
-            if too_narrow(building,room,MIN_SHORT_SIDE_M[role]):
+            short=below_minimum(building,room,row)
+            if short:
                 name=room.get('name') if isinstance(room.get('name'),str) and room['name'].strip() else room.get('id')
                 out.append({'code':'ROOM_TOO_NARROW','room_ref':[template,room.get('id')],'severity':'advisory',
                             'message':'['+template+'/'+str(room.get('id'))+'] «'+str(name).strip()[:60]+'» '
-                            +narrow_text(building,room,MIN_SHORT_SIDE_M[role])+' لـ'+ROLE_AR[role]+'؛ وسّعه.'})
+                            +minimum_text(building,room,row,short)+'؛ وسّعه.'})
     return out[:64]
 
 # Review 2026-12-01 (#7): habitable rooms without an exterior window (five
 # projects) and a maid's room 1.95 m wide were approvable: the designer's rubric
 # asks for the window, the review did not, and narrow rooms were a note only. A
 # bedroom, living room or majlis with no window on an exterior wall, and a
-# habitable room narrower than its MIN_SHORT_SIDE_M (2.10 m), now block approval
-# until the owner accepts that room explicitly (accepted_room_finding, saved with
-# the revision); a kitchen or dining room without one stays a note.
+# habitable room below its row of acs_room_minimums.json (B13: the Saudi minimum
+# area and width; the 2.10 m clear short side before), now block approval until
+# the owner accepts that room explicitly (accepted_room_finding, saved with the
+# revision); a kitchen or dining room without one stays a note.
 WINDOW_REQUIRED={'bedroom','master_bedroom','maid_room','driver_room','living','majlis','family','family_living','living_room'}
 WINDOW_ADVISED={'kitchen','dining'}
 HABITABLE_WIDTH={'bedroom','maid_room','driver_room','living','majlis','dining','office'}
@@ -444,8 +631,10 @@ def _rooms_of(building,every=False):
 
 def room_quality(building,accepted=frozenset(),transcription=False):
     """(blocking, advisory) for habitable rooms of a lived-in building: no exterior
-    window, or narrower than MIN_SHORT_SIDE_M. A room the owner accepted, and the
-    owner's own drawing (a transcription), are notes."""
+    window, or below its row of acs_room_minimums.json (area or width). A room the
+    owner accepted, and the owner's own drawing (a transcription), are notes; so is,
+    on a version he approved before that table (approved_context), what only the
+    table finds."""
     blocking,advisory=[],[]
     if not residential(building):
         return blocking,advisory
@@ -473,9 +662,13 @@ def room_quality(building,accepted=frozenset(),transcription=False):
                     put('ROOM_NO_EXTERIOR_WINDOW','بلا نافذة على جدار خارجي أو فناء مكشوف',
                         '؛ أضف نافذة.' if role in WINDOW_REQUIRED else ' (ملاحظة: المطبخ والطعام يُفضَّل لهما ضوء وتهوية طبيعيان).',
                         role in WINDOW_REQUIRED)
-            if role in HABITABLE_WIDTH and role in MIN_SHORT_SIDE_M:
-                if too_narrow(building,room,MIN_SHORT_SIDE_M[role]):
-                    put('ROOM_TOO_NARROW',narrow_text(building,room,MIN_SHORT_SIDE_M[role])+' لـ'+ROLE_AR[role],'؛ وسّعه.',True)
+            row=minimum_of(room) if role in HABITABLE_WIDTH else None
+            short=below_minimum(building,room,row) if row else None
+            if short:
+                later=(_approved_review.get() and ('ROOM_TOO_NARROW',template,rid) not in accepted
+                       and not held_before(building,room))
+                put('ROOM_TOO_NARROW',minimum_text(building,room,row,short),
+                    APPROVED_BEFORE if later else '؛ وسّعه.',not later)
     return blocking[:64],advisory[:64]
 
 # Review 2026-12-01 (#10): a door the designer wrote on one room only (37 places
