@@ -46,7 +46,10 @@ export const ROLE_NAMES = {
   stairs: 'درج', stair: 'درج', elevator: 'مصعد', lift: 'مصعد', service_elevator: 'مصعد الخدمة', service: 'خدمات',
   annex: 'ملحق', roof_deck: 'السطح', terrace: 'تراس', balcony: 'شرفة', courtyard: 'فناء', yard: 'فناء',
   garden: 'حديقة', patio: 'جلسة خارجية', deck: 'سطح خشبي', pool: 'مسبح', yard_pool: 'مسبح', pool_bathroom: 'حمام المسبح',
-  parking: 'موقف', garage: 'موقف سيارات', gate: 'بوابة', mep: 'غرفة خدمات فنية', it: 'غرفة الخوادم',
+  parking: 'موقف', garage: 'موقف سيارات', gate: 'بوابة',
+  // everyday Saudi rooms (acs_room_words.json, G-33) and a lift shaft reserved for later (G-65)
+  fire_pit: 'مشب', basin_room: 'مغاسل', outdoor_kitchen: 'مطبخ خارجي', gym: 'نادي رياضي', cinema: 'سينما منزلية',
+  coffee_pantry: 'ركن قهوة', light_well: 'منور', carport: 'مظلة سيارات', lift_shaft: 'بئر مصعد', mep: 'غرفة خدمات فنية', it: 'غرفة الخوادم',
   equipment: 'غرفة معدات', refuse: 'غرفة النفايات', guard_room: 'غرفة الحارس', shop: 'محل تجاري', showroom: 'معرض',
   // warehouses
   receiving: 'الاستلام', shipping: 'الشحن', staging: 'التجهيز', packing: 'التعبئة', outbound: 'الصادر',

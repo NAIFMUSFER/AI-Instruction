@@ -42,6 +42,12 @@ MALFORMED = {"garden": [{"name": "x", "rect": [0, 0, -1, 2]}, None, "pool"], "fe
 # Edge cases for the differential check against the page's own reader.
 ODD_SITES = [
     None, [], "site", 5, {}, {"garden": "pool", "paths": {}, "gates": "N"},
+    # G-65 (2026-12-10): a fountain or a tank is not drawn yet, never planted; a garden
+    # named for its fountain stays a garden.
+    {"garden": [{"name": "نافورة", "rect": [1, 1, 2, 2]}, {"name": "حديقة", "rect": [5, 5, 4, 4]}],
+     "features": [{"kind": "water_tank", "name": "خزان مياه", "rect": [10, 10, 2, 2]},
+                  {"kind": "garden", "name": "نافورة الحديقة", "rect": [14, 14, 3, 3]},
+                  {"id": "fountain_1", "rect": [2, 2, 1, 1]}, {"role": "cistern", "rect": [3, 3, 1, 1]}]},
     {"features": [
         {"id": "g", "role": "gate", "edge": "N", "x": 3, "width": 1}, {"name": "بوابة", "edge": ""},
         {"name": "gate x", "rect": [1, 1, 2, 2], "edge": "S"}, {"edge": "W", "x": 2}, {"rect": [1, 1, 2, 2], "edge": 0},
