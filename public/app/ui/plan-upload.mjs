@@ -111,7 +111,7 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
   <button id="cwSaveSource" type="button" class="cw-primary" data-mutate disabled>حفظ المخطط في المشروع</button>
   <label for="cwSavedSource">مخطط محفوظ في هذا المشروع</label><select id="cwSavedSource" data-mutate><option value="">اختر مخططًا</option></select><button id="cwDownloadSource" type="button" disabled>تنزيل الملف الأصلي</button><button id="cwDeleteSource" type="button" data-mutate disabled>حذف الملف من المشروع</button>
   <div id="cwUploadLimits" class="cw-warning" role="status" hidden></div>
-  <div id="cwFloorMap" class="cw-floor-map" hidden><h3>أي مخطط لكل دور؟</h3><p class="cw-muted">أكدت أكثر من دور: اختر لكل دور صفحة أو صورة أو جزءًا محفوظًا من رسم DXF، بدءًا من الدور الأرضي. يُقرأ كل دور مرة واحدة ضمن الطلب نفسه.</p><div id="cwFloorRows"></div><button id="cwSaveAllPages" type="button" data-mutate hidden>حفظ صفحات الملف وربطها بالأدوار بالترتيب</button></div>
+  <div id="cwFloorMap" class="cw-floor-map" hidden><h3>أي مخطط لكل دور؟</h3><p class="cw-muted">أكدت أكثر من دور: اختر لكل دور صفحة أو صورة أو جزءًا محفوظًا من رسم DXF، بدءًا من الدور الأرضي. يُقرأ كل دور مرة واحدة ضمن الطلب نفسه.</p><p id="cwFloorWhole" class="cw-muted" hidden>وإن كانت الأدوار كلها في صورة واحدة فاضغط «صمّم المشروع من مخططي المرفوع»: يقرأ المصمم الأدوار كلها منها.</p><div id="cwFloorRows"></div><button id="cwSaveAllPages" type="button" data-mutate hidden>حفظ صفحات الملف وربطها بالأدوار بالترتيب</button></div>
   <fieldset id="cwSourceAxes" class="cw-source-axes"><legend>المقياس والاتجاه في الرسم</legend>
   <label for="cwSourceScale">كيف نضبط المقياس؟</label><select id="cwSourceScale" data-mutate><option value="">اختر طريقة</option><option value="file" hidden>من ملف DXF نفسه (وحدته ومقاسه)</option><option value="extent">حدود الرسم هي حدود الأرض (العرض × العمق أعلاه)</option><option value="known">أعرف طول عنصر واحد في الرسم</option><option value="written">الأبعاد مكتوبة على الرسم</option></select>
   <div id="cwScaleKnown" hidden><label for="cwScaleLabel">ما العنصر؟</label><input id="cwScaleLabel" maxlength="80" autocomplete="off" placeholder="مثال: عرض المجلس" data-mutate><label for="cwScaleMeters">طوله بالمتر</label><input id="cwScaleMeters" inputmode="decimal" autocomplete="off" placeholder="مثال: 5" data-mutate></div>
@@ -315,6 +315,7 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
   function renderFloors(){
     limits();
     const n=levels(),map=$('cwFloorMap');map.hidden=$('cwStartMode').value!=='upload'||n<2;
+    const designer=$('cwDesigner');$('cwFloorWhole').hidden=!designer||designer.hidden;   // one picture of every floor: the designer reads it
     floorMap=floorMap.slice(0,n).map(id=>rows.some(r=>r.id===id)?id:null);
     $('cwFloorRows').replaceChildren();
     for(let i=0;i<n;i++){
@@ -433,7 +434,12 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
   return {
     sync,step2,confirm,review,
     isRead(){return $('cwStartMode').value==='upload';},
-    command(){
+    // ``whole``: the designer's start. Live QA 2026-12-11: one picture holding every floor,
+    // with «عدد الأدوار» 2, could go nowhere: each floor needed its own page. The designer
+    // reads every floor one drawing shows (acs_agent_designer._plan_block), so with no
+    // second page chosen the one drawing goes as it is. The quick read takes one floor per
+    // page and still asks for each; its refusal says where one picture is read whole.
+    command({whole=false}={}){
       if($('cwStartMode').value!=='upload')return {};
       // The plan comes first (QA 2026-11-29: with nothing saved the owner was asked
       // about the scale); then the scale and north of the saved drawing.
@@ -442,9 +448,11 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
       const again=$('cwPlanReread').checked?{reread:true}:{};
       if(!rows.length||n<2&&!selected)throw new Error(ready&&file?'احفظ المخطط أولًا بزر «حفظ المخطط في المشروع»، ثم تابع.':'احفظ المخطط أو اختر ملفًا محفوظًا أولًا.');
       if(n<2)return {source_id:selected,source_mode:mode,source_read:axes(),...again};
-      const floors=[...Array(n).keys()].map(i=>floorMap[i]);
-      const missing=floors.findIndex(id=>!id);if(missing>=0)throw new Error('اختر مخطط '+FLOORS[missing]+' في «أي مخطط لكل دور؟» قبل المتابعة.');
-      if(new Set(floors).size!==n)throw new Error('اختر صفحة مختلفة لكل دور.');
+      const floors=[...Array(n).keys()].map(i=>floorMap[i]),chosen=[...new Set(floors.filter(Boolean))];
+      if(whole&&chosen.length<2&&(chosen[0]||selected))return {source_id:chosen[0]||selected,source_mode:mode,source_read:axes(),...again};
+      const designer=$('cwDesigner'),oneImage=designer&&!designer.hidden?' وإن كانت الأدوار كلها في صورة واحدة فاضغط «صمّم المشروع من مخططي المرفوع»: يقرأ المصمم الأدوار كلها منها.':'';
+      const missing=floors.findIndex(id=>!id);if(missing>=0)throw new Error('اختر مخطط '+FLOORS[missing]+' في «أي مخطط لكل دور؟» قبل المتابعة.'+oneImage);
+      if(new Set(floors).size!==n)throw new Error('اختر صفحة مختلفة لكل دور.'+oneImage);
       return {source_id:floors[0],source_mode:mode,source_read:{...axes(),floors:floors.map((source_id,level)=>({source_id,level}))},...again};
     },
     // Read with the drawing's own dimensions (or one known length), the plot's width

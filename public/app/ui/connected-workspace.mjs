@@ -1685,7 +1685,7 @@ async function designFull(){
   const brief=typePick.forDesigner($('cwBrief').value.trim());
   // «عندي مخطط جاهز أرفعه»: the saved drawing goes with the brief (owner 2026-11-29:
   // it was left behind, and a generic villa came out instead of his plan).
-  const source=planUpload.command(),uploaded=!!source.source_id;
+  const source=planUpload.command({whole:true}),uploaded=!!source.source_id;
   if(!brief&&!uploaded)throw new Error('اكتب وصف مشروعك أولًا.');
   // Over the designer's limit nothing is sent; the numbers are said (owner 2026-11-30).
   if(briefLength(brief)>designerBriefMax())throw new Error(overLimitText(briefLength(brief),designerBriefMax()));
