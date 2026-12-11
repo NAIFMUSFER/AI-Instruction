@@ -13,6 +13,8 @@ from contextvars import ContextVar
 import math
 import re
 
+import acs_programs as P
+
 EPS = 0.0001
 OPPOSITE = {'N':'S','S':'N','E':'W','W':'E'}
 SINGLE_DWELLING = 'single_dwelling'
@@ -37,21 +39,24 @@ def dwelling_context(brief, requirements):
 
 
 # Whole words with optional Arabic conjunction/preposition/article prefixes and
-# pronoun suffixes. Dual and plural houses (فيلتين، فلل، بيوت) are several
-# dwellings and never count as one; dual apartments (شقتين) are apartments.
-_OWNER = '(?:ي|ه|ها|نا|كم|هم)'
+# pronoun suffixes (acs_programs.words_pattern, the visitor page's builder too).
+# Dual and plural houses (فيلتين، فلل، بيوت) are several dwellings and never count
+# as one; dual apartments (شقتين) are apartments.
+_OWNER = P.OWNER
 def _words(stems):
-    return re.compile(r'(?<!\w)(?:و|ف)?(?:لل|ب|ل|ك)?(?:ال)?(?:' + '|'.join(stems)
-                      + r')' + _OWNER + r'?(?!\w)', re.I)
+    return re.compile(P.words_pattern(stems), re.I)
 
 def _feminine(stem, dual=False):
     return stem + '(?:[ةه]|ت' + ('(?:ين|ان)|ت' if dual else '') + _OWNER + ')'
 
-_HOUSE = _words(['فيلا', _feminine('فيل'), _feminine('فل'), 'بيت', 'منزل', 'قصر',
-                 'villa', 'house', 'townhouse'])
+# The house words and the other-use words are the shared list in acs_programs.json
+# (building_words), which the visitor page reads too.
+_HOUSE = _words(P.building_word_stems('house'))
 _APARTMENT = _words([_feminine('شق', True), 'شقق', _feminine('عمار', True), 'عمائر',
                      'apartments?', 'flats?', 'condo(?:minium)?s?'])
-_UNITS = re.compile(r'وحدات\s+سكني[ةه]|residential\s+units', re.I)
+# «دوبلكس» alone is one dwelling (a house word); «دوبلكس من وحدتين» is a pair of
+# dwellings, as a dual house word (فيلتين) is.
+_UNITS = re.compile(r'وحدات\s+سكني[ةه]|residential\s+units|د(?:و)?بلكس\s+(?:من\s+)?وحد(?:تين|تان)', re.I)
 # Launch test 2026-12-02: a dental clinic, its rooms one unit, was read as a house
 # and its approval blocked by «المسكن بلا حمام». A building declared (meta.type) or
 # described for another use holds no dwelling. Whole words, as above; a villa's
@@ -62,10 +67,12 @@ _OTHER_USE_TYPES = frozenset({
     'retail', 'shop', 'shops', 'showroom', 'mall', 'restaurant', 'cafe', 'hotel', 'school', 'mosque',
     'gym', 'عيادة', 'مستشفى', 'مستودع', 'مخزن', 'مكتب', 'مكاتب', 'تجاري', 'مصنع', 'ورشة', 'فندق',
     'مدرسة', 'مسجد', 'مطعم', 'معرض'})
-_OTHER_USE = _words([_feminine('عياد', True), 'عيادات', 'مستوصف', 'مستشفى', 'مستشفيات', r'مجمع\s+طبي',
-                     'مستودع', 'مستودعات', 'مخازن', 'مصنع', 'ورش' + '[ةه]', 'مكاتب', r'مبنى\s+إداري',
-                     'فندق', 'مدرس[ةه]', 'مسجد', 'مطعم', 'معرض', 'clinic', 'hospital', 'warehouse',
-                     'factory', r'office\s+building', 'hotel', 'school', 'mosque'])
+# A type declared by its program id (event_hall, bank_branch, cold_store…).
+_OTHER_USE_IDS = P.other_use_ids()
+_OTHER_USE = _words(P.building_word_stems('other_use'))
+# «قصر أفراح» names a wedding hall, not a palace: an other-use name of several words
+# is taken out before a house or apartment word is looked for.
+_OTHER_USE_NAMES = _words(P.building_word_stems('phrases'))
 
 
 def _other_use(building, said, text):
@@ -76,7 +83,7 @@ def _other_use(building, said, text):
     declared = meta.get('type')
     if isinstance(declared, str) and declared.strip():
         words = set(re.findall(r'[^\W\d_]+', declared.lower()))
-        if not residential_type(declared) and words & _OTHER_USE_TYPES:
+        if not residential_type(declared) and (words & _OTHER_USE_TYPES or declared.strip().lower() in _OTHER_USE_IDS):
             return True
         if residential_type(declared):
             return False
@@ -92,6 +99,7 @@ _FORM_TYPE_LINE = re.compile(r'(?m)^\s*نوع المشروع\s*:.*$')
 def _brief_says(text):
     text = _FORM_TYPE_LINE.sub(' ', text)
     text = _CORE_HOUSING.sub(' ', text.replace('أ', 'ا').replace('إ', 'ا').replace('آ', 'ا'))
+    text = _OTHER_USE_NAMES.sub(' ', text)
     if _APARTMENT.search(text) or _UNITS.search(text):
         return APARTMENTS
     return SINGLE_DWELLING if _HOUSE.search(text) else None

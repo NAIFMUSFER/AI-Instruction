@@ -1,14 +1,18 @@
 {
   "schema": "acs.programs/1",
-  "note": "سجل برامج أنواع المباني — المصدر الوحيد للحقيقة. يستهلكه الخادم (acs_programs.py) وتُطابقه نسخة مضمّنة في public/index.html (يفرض التطابقَ اختبارُ الانحراف). البرامج إرشادية فقط: لا تفرض متطلبات ولا تدّعي مطابقة أي كود.",
+  "note": "سجل برامج أنواع المباني — المصدر الوحيد للحقيقة. يستهلكه الخادم (acs_programs.py)، ويكتب منه tools/build_building_words.py الوحدة public/app/generated/building-words.mjs للصفحة، وتُطابقه نسخة في public/app/render/scene.js (يفرض التطابقَ اختبارُ الانحراف). البرامج كلها إرشادية فقط، ومنها الأنواع المضافة (مسجد، قاعة مناسبات، استراحة، فرع بنك، معرض سيارات، ورشة سيارات، مستودع تبريد): مفردات وتصنيفات فراغات، لا تفرض متطلبات ولا أرقامًا ولا تدّعي مطابقة أي كود.",
+  "fields_note": "guards: كلمة لا تُحسب إذا تبعها (not_followed_by) أو سبقها (not_preceded_by) نص من القائمة، مثل «قصر» في «قصر أفراح». treated_as: البرنامج الذي تعامل به مولّدات الخادم وفحوصه هذا النوع، فيبقى مستودع التبريد مستودعًا وورشة السيارات مصنعًا كما كانا. quick_generator: العائلات التي يرسمها التوليد السريع؛ عائلة النوع سكنية إن كانت تصنيفاته residential، وإلا treated_as أو معرّفه.",
   "industrial_domain": ["warehouse", "industrial", "factory", "logistics"],
   "default_program": "residential",
   "detection": {
     "strong_weight": 3,
     "weak_weight": 1,
     "industrial_min_score": 3,
-    "tiebreak": "earliest_keyword_position"
+    "tiebreak": "earliest_keyword_position",
+    "confident_score": 3,
+    "unsure": "score_below_confident_or_tie_with_another_family"
   },
+  "quick_generator": ["residential", "warehouse"],
   "space_categories": {
     "residential": ["living", "sleeping", "service", "circulation", "outdoor"],
     "hospitality": ["guest", "public", "back_of_house", "service", "circulation"],
@@ -18,16 +22,22 @@
     "education": ["teaching", "labs", "public", "administration", "support", "circulation"],
     "industrial": ["receiving", "storage", "process", "shipping", "support", "circulation"],
     "parking": ["parking", "circulation", "support"],
-    "mixed": ["mixed", "circulation", "support"]
+    "mixed": ["mixed", "circulation", "support"],
+    "worship": ["prayer", "ablution", "public", "support", "circulation"]
   },
   "programs": [
     { "id": "residential", "name_ar": "سكني", "domain": "generic", "categories": "residential",
-      "strong": ["سكني", "residential"],
-      "weak": ["مجلس", "غرفة نوم", "غرف نوم", "مطبخ", "حمام", "صالة", "دورة مياه", "بلكونة", "خادمة", "bedroom", "kitchen", "living room"] },
+      "strong": ["سكني", "residential", "منزل", "بيت"],
+      "weak": ["مجلس", "غرفة نوم", "غرف نوم", "مطبخ", "حمام", "صالة", "دورة مياه", "بلكونة", "خادمة", "bedroom", "kitchen", "living room"],
+      "guards": { "منزل": { "not_followed_by": ["ق"] },
+                  "بيت": { "not_followed_by": [" الدرج", " درج", " السلم", " سلم", " المصعد", " مصعد", " الشعر", " شعر", " الخلاء", " لبيت"],
+                           "not_preceded_by": ["كل ", "بيت ل"] } } },
 
     { "id": "villa", "name_ar": "فيلا", "domain": "generic", "categories": "residential",
       "strong": ["فيلا", "villa", "قصر"],
-      "weak": ["دورين", "ملحق", "مسبح", "حوش", "مجلس رجال", "مجلس نساء"] },
+      "weak": ["دورين", "ملحق", "مسبح", "حوش", "مجلس رجال", "مجلس نساء"],
+      "guards": { "قصر": { "not_followed_by": [" أفراح", " افراح", " الأفراح", " الافراح", " للأفراح", " للافراح",
+                                               " مناسبات", " المناسبات", " للمناسبات"] } } },
 
     { "id": "apartment", "name_ar": "عمارة سكنية", "domain": "generic", "categories": "residential",
       "strong": ["عمارة", "عمارة سكنية", "شقق", "apartment", "شقة", "مبنى سكني"],
@@ -35,7 +45,8 @@
 
     { "id": "hotel", "name_ar": "فندق", "domain": "generic", "categories": "hospitality",
       "strong": ["فندق", "hotel", "نزل", "شقق فندقية"],
-      "weak": ["لوبي", "غرفة نزلاء", "غرف نزلاء", "أجنحة", "جناح", "استقبال", "housekeeping", "guest room", "suite"] },
+      "weak": ["لوبي", "غرفة نزلاء", "غرف نزلاء", "أجنحة", "جناح", "استقبال", "housekeeping", "guest room", "suite"],
+      "guards": { "نزل": { "not_preceded_by": ["م", "ي", "ت", "أ", "ا"] } } },
 
     { "id": "resort", "name_ar": "منتجع", "domain": "generic", "categories": "hospitality",
       "strong": ["منتجع", "resort", "قرية سياحية"],
@@ -102,8 +113,85 @@
 
     { "id": "logistics", "name_ar": "منشأة لوجستية", "domain": "industrial", "categories": "industrial",
       "strong": ["منشأة لوجستية", "logistics facility"],
-      "weak": ["لوجستي"] }
+      "weak": ["لوجستي"] },
+
+    { "id": "mosque", "name_ar": "مسجد", "domain": "generic", "categories": "worship",
+      "strong": ["مسجد", "مساجد", "جامع", "mosque", "مصلى عيد", "مصلى العيد", "مصلى الأعياد", "مصلى الاعياد"],
+      "weak": ["مصلى", "مصلين", "ميضأة", "ميضاة", "مواضئ", "وضوء", "مئذنة", "منارة", "محراب", "منبر", "سكن الإمام", "سكن الامام", "سكن المؤذن"],
+      "guards": { "جامع": { "not_followed_by": ["ة", "ه", "ات", "ي", "ت"], "not_preceded_by": ["م"] } } },
+
+    { "id": "event_hall", "name_ar": "قاعة مناسبات", "domain": "generic", "categories": "hospitality",
+      "strong": ["قصر أفراح", "قصر افراح", "قصر الأفراح", "قصر الافراح", "قصر للأفراح", "قصور أفراح", "قصر مناسبات", "قصر المناسبات",
+                 "قصر للمناسبات", "قاعة أفراح", "قاعة افراح", "قاعة الأفراح", "قاعة الافراح", "قاعة للأفراح", "قاعات أفراح",
+                 "قاعة مناسبات", "قاعة المناسبات", "قاعة للمناسبات", "قاعات مناسبات", "قاعة احتفالات", "قاعة الاحتفالات",
+                 "قاعة حفلات", "قاعة الحفلات", "wedding hall", "event hall", "banquet hall"],
+      "weak": ["أفراح", "افراح", "مناسبات", "كوشة", "قسم رجال", "قسم الرجال", "قسم نساء", "قسم النساء", "بوفيه", "ضيافة"] },
+
+    { "id": "istiraha", "name_ar": "استراحة", "domain": "generic", "categories": "hospitality",
+      "strong": ["استراحة", "استراحه", "استراحات", "istiraha", "شاليه"],
+      "weak": ["جلسات خارجية", "جلسة خارجية", "شواء", "ملعب", "مشب", "بيت شعر"],
+      "guards": {
+        "استراحة": { "not_preceded_by": ["غرفة ", "غرفه ", "غرف ", "غرفة ال", "غرفه ال", "غرف ال", "صالة ", "صالة ال", "منطقة ", "منطقة ال",
+                                         "ركن ", "ركن ال", "مكان ", "مع ", "و"],
+                     "not_followed_by": [" للعملاء", " العملاء", " للموظفين", " الموظفين", " للعمال", " العمال", " للسائقين",
+                                         " السائقين", " للفنيين", " الفنيين", " للزوار", " الزوار", " للمرضى", " المرضى",
+                                         " للطلاب", " الطلاب", " للمعلمين", " المعلمين", " للطاقم", " الطاقم", " للحراس", " الحراس",
+                                         " العاملين", " للعاملين", " وطعام"] },
+        "استراحه": { "not_preceded_by": ["غرفة ", "غرفه ", "غرف ", "غرفة ال", "غرفه ال", "غرف ال", "صالة ", "صالة ال", "منطقة ", "منطقة ال",
+                                         "ركن ", "ركن ال", "مكان ", "مع ", "و"],
+                     "not_followed_by": [" للعملاء", " العملاء", " للموظفين", " الموظفين", " للعمال", " العمال", " للسائقين",
+                                         " السائقين", " للفنيين", " الفنيين", " للزوار", " الزوار", " للمرضى", " المرضى", " العاملين", " للعاملين"] },
+        "شاليه": { "not_followed_by": ["ات"] } } },
+
+    { "id": "bank_branch", "name_ar": "فرع بنك", "domain": "generic", "categories": "workplace",
+      "strong": ["بنك", "مصرف", "bank"],
+      "weak": ["فرع", "صراف", "كبار العملاء", "خزنة", "خزينة", "atm", "كاونتر", "شبابيك"],
+      "guards": { "بنك": { "not_followed_by": ["ه"] },
+                  "مصرف": { "not_followed_by": [" مياه", " المياه", " أمطار", " الأمطار", " امطار", " الامطار", " أرضي", " ارضي",
+                                                " صحي", " للمياه", " للأمطار"] },
+                  "bank": { "not_preceded_by": ["em"] } } },
+
+    { "id": "auto_showroom", "name_ar": "معرض سيارات", "domain": "generic", "categories": "retail",
+      "strong": ["معرض سيارات", "معرض للسيارات", "معرض السيارات", "معارض سيارات", "معارض السيارات", "صالة عرض سيارات",
+                 "صالة عرض السيارات", "وكالة سيارات", "وكالة السيارات", "car showroom", "auto showroom"],
+      "weak": ["سيارات", "تسليم السيارات", "صالة عرض"] },
+
+    { "id": "auto_workshop", "name_ar": "ورشة سيارات", "domain": "generic", "categories": "industrial", "treated_as": "factory",
+      "strong": ["ورشة سيارات", "ورشة صيانة سيارات", "ورشة صيانة السيارات", "ورشة إصلاح سيارات", "ورشة اصلاح سيارات",
+                 "ورشة السيارات", "ورش سيارات", "مركز صيانة سيارات", "مركز صيانة السيارات", "مركز خدمة سيارات",
+                 "صيانة سيارات", "صيانة السيارات", "car workshop", "auto workshop", "auto repair"],
+      "weak": ["ورشة", "رافعات", "تغيير زيوت", "تغيير الزيوت", "قطع غيار", "قطع الغيار", "مواقع صيانة", "ميكانيكا", "سمكرة"] },
+
+    { "id": "cold_store", "name_ar": "مستودع تبريد", "domain": "industrial", "categories": "industrial", "treated_as": "warehouse",
+      "strong": ["مستودع تبريد", "مستودع مبرد", "مستودع مبرّد", "مستودع التبريد", "مستودعات تبريد", "مخزن تبريد", "مخزن مبرد",
+                 "مخازن تبريد", "ثلاجة مركزية", "ثلاجات مركزية", "cold store", "cold storage"],
+      "weak": ["غرفة تبريد", "غرف تبريد", "غرفتي تبريد", "غرفة تجميد", "تجميد", "تبريد", "ضواغط", "مبرّد", "مبرد"] }
   ],
+  "building_words": {
+    "_note": "كلمات تسمّي المبنى نفسه، كلمات كاملة مع حروف العطف والجر و«ال» والضمائر. house: مسكن واحد (فيلا، بيت). other_use: مبنى لاستعمال آخر، وبجانب كل كلمة البرنامج الذي تسمّيه. تقرأها مراجعة الخادم (acs_residential_access: مسكن أم مبنى آخر)، وتقرأها صفحة الزائر (OTHER_BUILDING في public/app/generated/building-words.mjs): ما يسمّي بيتًا أو مبنى لا يرسمه الجهاز يُدعى إلى المصمم. الكلمة المنتهية بالتاء المربوطة تُقرأ بالهاء والتاء المفتوحة مع الضمير (عيادتي)، ومثنّاها في other_use. كلمة «مكتب» ليست هنا: هي غرفة في الفيلا والمستودع.",
+    "house": ["فيلا", "فيلة", "فلة", "بيت", "منزل", "قصر", "دوبلكس", "دبلكس", "villa", "house", "townhouse"],
+    "other_use": {
+      "عيادة": "clinic", "عيادات": "clinic", "مستوصف": "clinic", "مجمع طبي": "clinic", "clinic": "clinic",
+      "مستشفى": "hospital", "مستشفيات": "hospital", "hospital": "hospital",
+      "مستودع": "warehouse", "مستودعات": "warehouse", "مخازن": "warehouse", "warehouse": "warehouse",
+      "مستودع تبريد": "cold_store",
+      "مصنع": "factory", "ورشة": "factory", "factory": "factory",
+      "ورشة سيارات": "auto_workshop",
+      "مكاتب": "office", "مبنى إداري": "office", "office building": "office",
+      "فندق": "hotel", "hotel": "hotel",
+      "مدرسة": "school", "school": "school",
+      "مسجد": "mosque", "جامع": "mosque", "مصلى عيد": "mosque", "mosque": "mosque",
+      "مطعم": "restaurant",
+      "معرض": "retail", "محل": "retail", "محلات": "commercial",
+      "معرض سيارات": "auto_showroom",
+      "قصر أفراح": "event_hall", "قصر افراح": "event_hall", "قصر الأفراح": "event_hall", "قصر الافراح": "event_hall",
+      "قصر للأفراح": "event_hall", "قصر للافراح": "event_hall",
+      "قصر مناسبات": "event_hall", "قصر المناسبات": "event_hall", "قصر للمناسبات": "event_hall", "قاعة أفراح": "event_hall", "قاعة افراح": "event_hall",
+      "قاعة مناسبات": "event_hall", "قاعة المناسبات": "event_hall",
+      "استراحة": "istiraha", "شاليه": "istiraha",
+      "بنك": "bank_branch", "فرع بنك": "bank_branch"
+    }
+  },
   "suggested_spaces": {
     "_note": "اقتراحات إرشادية فقط. أي عنصر يُضاف منها يجب تصنيفه AI_SUGGESTED أو SYSTEM_DEFAULT — ولا يُصنَّف USER_REQUESTED أبداً، ولا يُضاف بلا إذن.",
     "hotel": ["lobby", "reception", "guest_room", "service", "circulation"],
