@@ -56,6 +56,13 @@ _AGGREGATE_ROLES = {'bedrooms', 'bathrooms', 'rooms', 'toilets', 'wcs', 'kitchen
                     'sleeping_area', 'sleeping_zone', 'bedroom_area', 'bedroom_zone', 'bedroom_wing'}
 _GUEST_WC = re.compile(r'(?:دوره\s+(?:ال)?مياه|حمام|wc|toilet)\s+(?:لل|ال)?ضيوف|guest\s+(?:wc|toilet|bath)')
 _KITCHEN_OUT = re.compile(r'مطبخ[^.\n،]{0,30}?(?:جدار\s+خارجي|واجه|نافذ|شباك|تهوي|يطل)')
+# B10: a villa with rental flats. The owner's dwelling is the unit whose id says so
+# (the plot-rules prompt asks for unit_id "owner"); every other unit is a flat.
+_OWNER_ID = re.compile(r'owner|villa|family|main|home|house|مالك|فيل|فله|عائل|اسر|أسر|رئيس|مسكن|بيت|منزل', re.I)
+_FLAT_ID = re.compile(r'flat|apart|rent|annex|شق|ايجار|إيجار|ملحق', re.I)
+LIVING_ROLES = {'living', 'majlis', 'family', 'salon', 'sitting'}
+UNIT_ELEMENTS_REF = ('§4-1-5 (1) من اشتراطات المباني السكنية: الحد الأدنى لعناصر الوحدة السكنية '
+                     'مجلس أو صالة وغرفة نوم ودورة مياه ومطبخ')
 
 
 # «ماستر 4.12 × 7.50»: a size the owner wrote is never called oversized back to
@@ -399,13 +406,137 @@ def _small_bedrooms(building, templates, first, rooms, merged, sizes, wall_t):
     return out
 
 
+# ── villa with rental flats (B10) ────────────────────────────────────────────
+_CIRCULATION = {'stairs', 'stair', 'corridor', 'lobby', 'entrance', 'landing', 'elevator'}
+
+
+def _unit_of(room):
+    value = room.get('unit_id')
+    return value.strip() if isinstance(value, str) else ''
+
+
+def _owned(room, unit):
+    """A room the owner's dwelling ``unit`` reads: its own, or one drawn without a unit
+    id (the shared stair and entrance; with ``unit`` '' the dwelling itself)."""
+    return unit is None or _unit_of(room) in ('', unit)
+
+
+def _owner_room(room, unit):
+    """A room of the owner's dwelling proper, not a shared stair or hall."""
+    return _unit_of(room) == unit if unit else (not _unit_of(room) and role(room) not in _CIRCULATION)
+
+
+def owner_unit(building, brief=None, requirements=None):
+    """The owner's dwelling in a villa with rental flats: its unit id; '' when it is
+    the rooms drawn without one; None when the villa is divided into flats only or
+    the plan draws no dwelling for the owner.
+
+    Found by its id («owner», «مسكن المالك»…), else by bedrooms drawn without a unit
+    id, else, when the plan draws one unit more than the flats asked for, as the
+    largest unit."""
+    found = P.villa_units(brief, requirements)
+    if found is not None and found['split']:
+        return None
+    templates, _ = _storeys(building)
+    area, loose_beds = Counter(), False
+    for t in templates:
+        for room in P._rooms(building, t):
+            if _unit_of(room):
+                area[_unit_of(room)] += _area(room)
+            elif role(room) in BED_ROLES:
+                loose_beds = True
+    named = [u for u in area if _OWNER_ID.search(u) and not _FLAT_ID.search(u)]
+    if len(named) == 1:
+        return named[0]
+    if loose_beds:
+        return ''
+    if found is not None and area and flats_drawn(building, None) > found['flats']:
+        return max(area, key=lambda u: (area[u], u))
+    return None
+
+
+def flats_drawn(building, owner):
+    """The rental flats a plan draws: unit ids other than the owner's, storey by
+    storey. One id on two different storeys' plans is one flat over both (a
+    duplex); on a plan repeated over storeys it is one flat a storey."""
+    seen, keys = Counter(), set()
+    for level in P._occupied(building):
+        t = level['template']
+        n, seen[t] = seen[t], seen[t] + 1
+        for room in P._rooms(building, t):
+            if _unit_of(room) and _unit_of(room) != owner:
+                keys.add((_unit_of(room), n))
+    return len(keys)
+
+
+_DRAW = {'مطبخ': 'مطبخًا', 'مجلس أو صالة': 'مجلسًا أو صالة'}   # «ارسم فيها مطبخًا…»
+
+
+def _flats_said(n):
+    return 'شقة واحدة' if n == 1 else 'شقتين' if n == 2 else '%d شقق' % n if n <= 10 else '%d شقة' % n
+
+
+def units_check(building, brief, requirements, owner):
+    """(blocking, advisory) for the flats of a villa with rental flats.
+
+    Each flat holds the minimum elements of a dwelling (UNIT_ELEMENTS_REF): one
+    without a kitchen or a bathroom blocks; one without a bedroom or a living room
+    or majlis is told. Fewer flats than asked, and no dwelling for the owner, are
+    told in the brief's words. Each flat's own way to the street is the access
+    walk's (acs_residential_access.issues)."""
+    blocking, advisory = [], []
+    found = P.villa_units(brief, requirements)
+    templates, first = _storeys(building)
+    flats = {}
+    for t in templates:
+        for room in P._rooms(building, t):
+            if _unit_of(room) and _unit_of(room) != owner:
+                flats.setdefault(_unit_of(room), []).append((t, room))
+    for number, (unit, own) in enumerate(flats.items(), 1):
+        roles = {role(r) for _, r in own}
+        hard = [w for w, ok in (('مطبخ', 'kitchen' in roles), ('دورة مياه', bool(roles & BATH_ROLES))) if not ok]
+        soft = [w for w, ok in (('غرفة نوم', bool(roles & BED_ROLES)),
+                                ('مجلس أو صالة', bool(roles & LIVING_ROLES))) if not ok]
+        if not hard and not soft:
+            continue
+        t, room = own[0]
+        floors = ' و'.join(dict.fromkeys(_floor_name(first[x]) for x, _ in own))
+        named = re.fullmatch(r'(?:apartment|flat)[_-]?(\d+)', unit)
+        item = _finding('VILLA_UNIT_INCOMPLETE' if hard else 'VILLA_UNIT_ELEMENTS', '', _label(t, room)
+                        + 'الشقة ' + (named.group(1) if named else str(number)) + ' (' + floors + ') بلا '
+                        + ' ولا '.join(hard + soft) + '. كل شقة وحدة سكنية مستقلة: ارسم فيها '
+                        + ' و'.join(_DRAW.get(w, w) for w in hard + soft) + '. — ' + UNIT_ELEMENTS_REF + '.', t, room)
+        item['severity'] = 'error' if hard else 'advisory'
+        (blocking if hard else advisory).append(item)
+    if found is not None:
+        asked = P.villa_units_text(found)
+        drawn = flats_drawn(building, owner)
+        if drawn < found['flats']:
+            more = found['flats'] - drawn
+            # «في طلبك» keeps the asked units in the nominative («وشقتان»).
+            advisory.append(_finding('VILLA_UNITS_FEWER', 'advisory', 'في طلبك ' + asked + '، والمخطط '
+                                     + ('يرسم ' + _flats_said(drawn) + ' فقط' if drawn else 'لا يرسم أي شقة')
+                                     + '. أضف ' + _flats_said(more)
+                                     + ('، لها' if more == 1 else '، لكل منهما' if more == 2 else '، لكل منها')
+                                     + ' مطبخ ودورة مياه.'))
+        if owner is None and not found['split']:
+            advisory.append(_finding('VILLA_OWNER_UNIT_MISSING', 'advisory', 'في طلبك ' + asked + '، ولا يظهر في '
+                                     'المخطط مسكن للمالك: كل وحداته شقق. اجعل مسكن المالك وحدة واحدة واضحة '
+                                     'بمجلسه وغرف نومه ومطبخه.'))
+    return blocking[:64], advisory[:64]
+
+
 # ── review ───────────────────────────────────────────────────────────────────
-def check(building, brief, requirements, plot=None):
+def check(building, brief, requirements, plot=None, unit=None):
     """(blocking, advisory) livability findings for one villa or house.
 
     The caller has established a single dwelling and valid geometry. ``plot``
     is the revision's plot-rules block: its own zoning check already reports a
-    majlis far from the entrance, so that check runs here only without it."""
+    majlis far from the entrance, so that check runs here only without it.
+
+    B10: in a villa with rental flats ``unit`` is the owner's dwelling
+    (``owner_unit``): only its rooms and the rooms drawn without a unit id (the
+    shared stair and entrance) are read, on the storeys it is drawn on."""
     program = confirmed_program(requirements)
     blocking, advisory = [], []
     def add(hard, item):
@@ -414,7 +545,13 @@ def check(building, brief, requirements, plot=None):
     templates, first = _storeys(building)
     if not templates:
         return blocking, advisory
-    rooms = {t: P._rooms(building, t) for t in templates}
+    every = {t: P._rooms(building, t) for t in templates}
+    rooms = {t: [r for r in every[t] if _owned(r, unit)] for t in templates}
+    building_ground = templates[0]
+    if unit is not None:
+        templates = [t for t in templates if any(_owner_room(r, unit) for r in rooms[t])]
+        if not templates:
+            return blocking, advisory
     ground = templates[0]
     merged = set()
     for t in templates:
@@ -474,7 +611,8 @@ def check(building, brief, requirements, plot=None):
                        if owners else 'لا حمام في هذا الدور يُدخل إليه من الممر')
                     + '. أضف حمامًا مشتركًا يُدخل إليه من الممر أو الصالة.', t, left[0]))
         guest = [b for b in baths[ground] if private_bedroom(b, rooms[ground]) is None]
-        if not guest:
+        # The owner's dwelling drawn only upstairs has no ground floor of its own to ask of.
+        if not guest and ground == building_ground:
             # The confirmed bathroom count includes the guest WC (villa form).
             asked = program is not None or guest_wc_requested(brief)
             add(asked, _finding('VILLA_GUEST_WC_MISSING', '', 'لا توجد دورة مياه للضيوف في الدور الأرضي '
@@ -483,14 +621,17 @@ def check(building, brief, requirements, plot=None):
     if plot is None:
         hard = P.zoning_requested(brief)
         found_hard, found_soft = [], []
-        P._zoning(building, {'zoning_requested': hard, 'dwelling': P.VILLA}, found_hard, found_soft)
+        P._zoning(building, {'zoning_requested': hard, 'dwelling': P.VILLA_UNITS if unit else P.VILLA},
+                  found_hard, found_soft)
+        mine = {(t, r.get('id')) for t in templates for r in rooms[t]}
         for item in found_hard + found_soft:
-            if item.get('code') == 'PLOT_ZONING_MAJLIS_FAR':
+            if item.get('code') == 'PLOT_ZONING_MAJLIS_FAR' and (unit is None or tuple(item.get('room_ref') or ()) in mine):
                 add(hard, dict(item, code='VILLA_MAJLIS_FAR'))
     asked = kitchen_exterior_requested(brief)
     for t in templates:
         for room in rooms[t]:
-            if role(room) == 'kitchen' and _exterior_run(room, rooms[t]) < WINDOW_RUN_M - EPS:
+            # Measured against every room of the storey: a flat beside the kitchen is not outside.
+            if role(room) == 'kitchen' and _exterior_run(room, every[t]) < WINDOW_RUN_M - EPS:
                 add(asked, _finding('VILLA_KITCHEN_INTERIOR', '', _label(t, room) + 'المطبخ لا يقع على جدار خارجي، '
                     'فلا نافذة ولا تهوية طبيعية له. انقله إلى واجهة خارجية بجوار غرفة الطعام. ('
                     + _floor_name(first[t]) + ')', t, room))

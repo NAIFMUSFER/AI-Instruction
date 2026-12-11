@@ -3,6 +3,7 @@
 // the same defaults; this preview only explains them before any paid call.
 // Defaults: «اشتراطات إنشاء المباني السكنية», Ministry of Municipalities and
 // Housing, July 2024 — always shown as editable assumptions, never as a ruling.
+import {NEGATION} from './brief-program.mjs';
 export const SIDES = ['N','E','S','W'];
 export const SIDE_AR = {N:'الشمال',E:'الشرق',S:'الجنوب',W:'الغرب'};
 export const SOURCE_URL = 'https://momah.gov.sa/sites/default/files/2024-07/ashtratat%20a%27nsha%20almbany%20alsknyt%20almnshwrt%20%60ly%20mwq%60%20alwzart%20.pdf';
@@ -54,20 +55,83 @@ const HOUSE = wholeWords(['فيلا', feminine('فيل'), feminine('فل'), 'ب�
 const APARTMENT = wholeWords([feminine('شق', true), 'شقق', feminine('عمار', true), 'عمائر', 'apartments?', 'flats?', 'condo(?:minium)?s?']);
 // «تاون هاوس» is one dwelling; «دوبلكس وحدتين» two, «4 تاون هاوس» four (study corpus 2026-12-10).
 const UNITS = /وحدات\s+سكني[ةه]|residential\s+units|(?<![\p{L}\p{N}_])[وب]?وحدت(?:ين|ان)(?![\p{L}\p{N}_])|(?<![\p{L}\p{N}_.])(?:[2-9]|[0-9]{2,}|اثن|ثلاث|اربع|خمس|ست|سبع|ثمان|تسع|عشر)\S*\s+تاون\s*هاوس/iu;
-/** 'single_dwelling', 'apartments' or null, as the server reads a brief. */
+// B10: a villa with units (acs_residential_access.VILLA_WITH_UNITS), one villa or house
+// word (never a dual or plural one) and a flat word that is not ruled out; a tower with a
+// «فيلا معلقة» and a home office («مكتب منزلي») are not one.
+const NOT_WORD = '(?<![\\p{L}\\p{N}_])', END = '(?![\\p{L}\\p{N}_])';
+const VILLA_ONE = wholeWords(['فيلا', feminine('فيل'), feminine('فل'), 'بيت', 'منزل', 'villa', 'house']);
+const FLAT = wholeWords([feminine('شق', true), 'شقق', 'apartments?', 'flats?']);
+const BLOCK = wholeWords([feminine('عمار', true), 'عمائر']);
+const HOME_ADJECTIVE = new RegExp(NOT_WORD + '(?:ال)?منزلي[ةه]?' + END, 'gu');
+const TOWER = new RegExp(NOT_WORD + '(?:و|ف)?(?:ال)?(?:برج|ابراج)' + END + '|(?:فيلا|فيل[ةه]|فلل|فل[ةه])\\s+(?:ال)?معلق', 'u');
+// A word ruled out just before it («فيلا بدون شقق»، «ما نبي شقة للإيجار»): acs_residential_access._ruled_out.
+const RULED_OUT = new RegExp(String.raw`(?:^|\s)(?:` + NEGATION + String.raw`|دون)\s+(?:\S+\s+){0,1}$`, 'iu');
+const kept = (re, t) => [...t.matchAll(new RegExp(re.source, re.flags.includes('g') ? re.flags : re.flags + 'g'))]
+  .filter(m => !RULED_OUT.test(t.slice(Math.max(0, m.index - 40), m.index)));
+const clean = text => String(text || '').replace(/^\s*نوع المشروع\s*:.*$/gm, ' ').replace(/[أإآ]/g, 'ا')
+  .replace(/بيت\s+(?:ال)?(?:درج|سلم|مصعد)/g, ' ');
+/** 'single_dwelling', 'villa_with_units', 'apartments' or null, as the server reads a brief. */
 export function briefSays(text) {
-  const t = String(text || '').replace(/^\s*نوع المشروع\s*:.*$/gm, ' ').replace(/[أإآ]/g, 'ا')
-    .replace(/بيت\s+(?:ال)?(?:درج|سلم|مصعد)/g, ' ');
-  if (APARTMENT.test(t) || UNITS.test(t)) return 'apartments';
+  const t = clean(text);
+  if (kept(FLAT, t).length && VILLA_ONE.test(t.replace(HOME_ADJECTIVE, ' ')) && !TOWER.test(t)) return 'villa_with_units';
+  if (kept(APARTMENT, t).length || UNITS.test(t)) return 'apartments';
   return HOUSE.test(t) ? 'single_dwelling' : null;
+}
+/** «عمارة» named: a villa with units so described keeps an apartment building's rules. */
+export const namesBlock = text => kept(BLOCK, clean(text)).length > 0;
+// The flats a villa with units writes (acs_residential_access.villa_units).
+const COUNT = '([0-9]{1,2}|اثن(?:ين|تين|ان|تان)|ثنتين|ثلاث[ةه]?|اربع[ةه]?|خمس[ةه]?|ست[ةه]?|سبع[ةه]?|ثمان(?:ي[ةه]?)?|تسع[ةه]?|عشر[ةه]?)';
+const COUNT_WORDS = [['اثن',2],['ثنت',2],['ثلاث',3],['اربع',4],['خمس',5],['ست',6],['سبع',7],['ثمان',8],['تسع',9],['عشر',10]];
+const FLATS_N = new RegExp('(?<![\\p{L}\\p{N}_.])[وب]?' + COUNT + '\\s+شقق' + END, 'gu');
+const FLATS_TWO = new RegExp(NOT_WORD + '(?:و|ف)?(?:لل|ب|ل)?(?:ال)?شقت(?:ين|ان)' + END, 'gu');
+const FLAT_ONE = new RegExp(NOT_WORD + '(?:و|ف)?(?:لل|ب|ل)?(?:ال)?شق[ةه]' + END, 'gu');
+const ANNEX_FLAT = new RegExp('ملحق[^،.؛:\\n]{0,30}?شق[ةه]' + END, 'gu');
+const SPLIT = new RegExp(NOT_WORD + '(?:مقسوم|مقسم|محول)[ةه]\\s+(?:(?:الى|ل)\\s*)?(?:' + COUNT
+  + '\\s+(?:شقق|وحدات)|(?:ال)?شقت(?:ين|ان))' + END, 'gu');
+const countOf = word => word == null ? 2 : /^[0-9]+$/.test(word) ? Number(word)
+  : (COUNT_WORDS.find(([stem]) => word.startsWith(stem)) || [null, 1])[1];
+/** {flats, annex, split} for a villa with units, else null (acs_residential_access.villa_units). */
+export function villaUnits(text) {
+  if (briefSays(text) !== 'villa_with_units') return null;
+  const t = clean(text).replace(/[٠-٩]/g, c => String(c.charCodeAt(0) - 0x660)).replace(/[۰-۹]/g, c => String(c.charCodeAt(0) - 0x6f0));
+  const split = kept(SPLIT, t);
+  if (split.length) return {flats:Math.max(countOf(split[0][1]), 2), annex:false, split:true};
+  const annex = kept(ANNEX_FLAT, t).length > 0, rest = t.replace(ANNEX_FLAT, ' ');
+  const counts = [...kept(FLATS_N, rest).map(m => countOf(m[1])), ...kept(FLATS_TWO, rest).map(() => 2), ...kept(FLAT_ONE, rest).map(() => 1)];
+  return {flats:Math.max((counts.length ? Math.max(...counts) : 0) + (annex ? 1 : 0), 1), annex, split:false};
+}
+/** The units the plot counts for a villa with units, or null (acs_plot_rules.villa_units):
+ *  the flats count of step ١ («عدد الشقق») wins over the brief's. */
+export function villaWithUnits(text, total = null) {
+  const found = namesBlock(text) ? null : villaUnits(text);
+  if (!found) return null;
+  const given = Number.isInteger(total) && total >= 1;
+  const flats = given ? total : found.flats;
+  return {...found, flats, source:given ? 'user' : 'brief', units:flats + (found.split ? 0 : 1)};
+}
+const flatsWords = n => n === 1 ? 'شقة واحدة' : n === 2 ? 'شقتان' : n <= 10 ? n+' شقق' : n+' شقة';
+/** «مسكن المالك وشقتان» / «الفيلا مقسومة 4 شقق» (acs_plot_rules.villa_units_text). */
+export const villaUnitsText = u => u.split ? 'الفيلا مقسومة '+flatsWords(u.flats)
+  : 'مسكن المالك و'+flatsWords(u.flats)+(u.annex ? '، منها شقة الملحق' : '');
+export const VILLA_UNITS_FRONTAGE = 12, VILLA_UNITS_FRONTAGE_ATTACHED = 10;
+/** The frontage told against §4-1-4 (11), or '' (acs_plot_rules.villa_units_frontage_note). */
+export function villaUnitsFrontageNote(frontage) {
+  if (frontage >= VILLA_UNITS_FRONTAGE - 0.01) return '';
+  return 'عرض الأرض على الشارع '+fmt(frontage)+' م، أقل من 12 م التي يشترطها البند لفصل الفيلا المنفصلة إلى وحدات سكنية (10 م للفلل المتصلة وشبه المتصلة)'
+    +(frontage >= VILLA_UNITS_FRONTAGE_ATTACHED - 0.01 ? '. هل الفيلا متصلة أو شبه متصلة؟ إن لم تكن فتحقق من الأمانة أو البلدية قبل اعتماد الشقق.'
+      : '، وأقل من 10 م للمتصلة؛ قد لا تُقبل الوحدات المستقلة على هذه الأرض، فتحقق من الأمانة أو البلدية قبل اعتماد الشقق.')
+    +' — §4-1-4 (11) من اشتراطات المباني السكنية.';
 }
 
 // stall: [width, depth] (a confirmed program may state its own); building: the
 // confirmed building [width, depth], whose ground floor holds pilotis parking.
 // streetWidths: {side: width} of the side streets (the front's is streetWidth).
-export function preview({villa=false, levels=1, units=null, width, depth, streets=[], streetWidth=null, streetWidths={},
+// villaUnits: acs_plot_rules.villa_units (villaWithUnits) for a villa with units: the
+// villa's setbacks and coverage, its parking and one space for every other unit.
+export function preview({villa=false, villaUnits=null, levels=1, units=null, width, depth, streets=[], streetWidth=null, streetWidths={},
                          setbacks={}, coverage=null, placement='front_setback', count=null, stall=[STALL_W, STALL_D], building=null}) {
-  const d = villa ? DEFAULTS.villa : DEFAULTS.apartments, warnings = [];
+  const villaRules = villa || !!villaUnits;
+  const d = villaRules ? DEFAULTS.villa : DEFAULTS.apartments, warnings = [];
   const W = Number(width), D = Number(depth);
   if (!(W > 0 && D > 0)) return {ready:false, warnings:['أدخل عرض الأرض وعمقها لحساب المساحة القابلة للبناء.']};
   const street = streets.length ? streets : ['N'], primary = street[0];
@@ -76,12 +140,13 @@ export function preview({villa=false, levels=1, units=null, width, depth, street
   const out = {}, sources = {};
   for (const side of SIDES) {
     if (setbacks[side] != null) { out[side] = setbacks[side]; sources[side] = 'user'; continue; }
-    out[side] = round2(side === primary ? (villa && sw >= 30 ? d.frontWide : Math.max(d.frontMin, sw / 5))
+    out[side] = round2(side === primary ? (villaRules && sw >= 30 ? d.frontWide : Math.max(d.frontMin, sw / 5))
       : street.includes(side) ? Math.max(d.streetMin, (streetWidths[side] ?? ASSUMED_STREET_WIDTH) / 5) : neighbor);
     sources[side] = 'default';
   }
   const cov = coverage ?? d.coverage;
-  const regulatory = villa ? (W * D <= 400 ? 1 : 2) : (units ? Math.ceil(1.5 * units - 1e-9) : null);
+  const regulatory = villaRules ? (W * D <= 400 ? 1 : 2) + (villaUnits ? villaUnits.units - 1 : 0)
+    : (units ? Math.ceil(1.5 * units - 1e-9) : null);
   const required = placement === 'none' ? 0 : (count ?? regulatory);
   const [stallW, stallD] = stall;
   let x0 = out.W, x1 = W - out.E, z0 = out.N, z1 = D - out.S;
@@ -106,7 +171,9 @@ export function preview({villa=false, levels=1, units=null, width, depth, street
   else if (placement === 'pilotis') capacity = Math.floor((parkingArea - PILOTIS_CORE_M2) / PILOTIS_M2_PER_STALL + 1e-9);
   // The required count is the owner's, or the stated regulatory default: an assumption they can lower.
   const requiredSource = count != null ? 'user' : 'default';
-  const basis = requiredSource === 'user' ? 'من إدخالك' : villa ? 'افتراض نظامي لفيلا على أرض '+fmt(W * D)+' م²'
+  const basis = requiredSource === 'user' ? 'من إدخالك'
+    : villaUnits ? 'افتراض نظامي: '+(W * D <= 400 ? 'موقف' : 'موقفان')+' للفيلا وموقف لكل وحدة غيرها ('+villaUnitsText(villaUnits)+')'
+    : villa ? 'افتراض نظامي لفيلا على أرض '+fmt(W * D)+' م²'
     : 'افتراض نظامي: 1.5 موقف لكل شقة × '+units+' شقق مقربة للأعلى';
   if (required == null && placement !== 'none') warnings.push('حدّد عدد الشقق أو عدد المواقف حتى تُحجز المواقف.');
   // A shortfall in two plain sentences (owner QA 2026-11-29, R-3): what is short,
@@ -118,13 +185,15 @@ export function preview({villa=false, levels=1, units=null, width, depth, street
   if (capacity != null && required != null && capacity < required) {
     const fit = Math.max(capacity, 0), under = placement === 'pilotis', flats = under && requiredSource !== 'user';
     const head = (requiredSource === 'user' ? 'عدد المواقف الذي أدخلته '+required
-      : 'المواقف المطلوبة '+required+' ('+(villa ? 'لفيلا على أرض '+fmt(W * D)+' م²' : '1.5 لكل شقة × '+units+' شقق')+')')
+      : 'المواقف المطلوبة '+required+' ('+(villaUnits ? 'للفيلا وموقف لكل وحدة غيرها' : villa ? 'لفيلا على أرض '+fmt(W * D)+' م²' : '1.5 لكل شقة × '+units+' شقق')+')')
       +' ولا يتسع '+(under ? 'الدور الأرضي تحت المبنى' : 'الارتداد الأمامي')+' إلا لـ'+fit+'.';
     const lower = fit > 0 ? 'قلّل «عدد المواقف» إلى '+fit+(flats ? ' أو عدد الشقق' : '')+'، أو ' : flats ? 'قلّل عدد الشقق، أو ' : '';
     warnings.push(head+' '+lower+'اختر في «مكان المواقف» '+(under ? '«في قبو»' : '«تحت المبنى» أو «في قبو»')+'.'
       +(!under && street.length > 1 ? ' تُحسب المواقف على واجهة الشارع الرئيسي وحدها.' : ''));
   }
   if (placement === 'pilotis' && levels < 2) warnings.push('المواقف تحت المبنى تحتاج دورين على الأقل.');
+  // Told, never refused: the municipality decides (acs_plot_rules: PLOT_VILLA_UNITS_FRONTAGE).
+  if (villaUnits && villaUnitsFrontageNote(frontage)) warnings.push(villaUnitsFrontageNote(frontage));
   if (placement === 'none' && regulatory) warnings.push('اخترت عدم تخصيص مواقف؛ الاشتراط الافتراضي '+regulatory+' مواقف وستظهر ملاحظة في المراجعة.');
   return {ready:true, setbacks:out, sources, coverage:cov, envelope, area, share:area / (W * D), required, requiredSource, basis, regulatory, capacity,
     frontage, warnings, ok:!warnings.some(w => /لا يتسع|تحتاج دورين|لا تترك/.test(w))};
@@ -148,8 +217,9 @@ export function plotPreflight({brief='', requirements=[], plot={}, program=null}
     return {code:'PLOT_SITE_REQUIRED', message:'أدخل عرض الأرض وعمقها حتى تُحسب المساحة القابلة للبناء بعد الارتدادات.'};
   const said = briefSays(brief), count = confirmed('unit_count');
   const villa = (said === 'single_dwelling' && (count == null || count === 1)) || (said === null && count === 1);
+  const villaUnits = villaWithUnits(brief, Number.isInteger(count) ? count : null);
   const lv = confirmed('level_count'), levels = Number.isInteger(lv) && lv > 0 ? lv : 1;
-  const units = Number.isInteger(count) && count > 0 ? count : (villa ? 1 : null);
+  const units = villaUnits ? villaUnits.units : Number.isInteger(count) && count > 0 ? count : (villa ? 1 : null);
   const card = program && typeof program === 'object' ? program : null;
   const site = card?.site || {}, parking = card?.parking || {};
   const streets = plot.streets?.length ? plot.streets : (site.street_sides || []).filter(s => SIDES.includes(s)).slice(0, MAX_STREETS);
@@ -175,7 +245,7 @@ export function plotPreflight({brief='', requirements=[], plot={}, program=null}
   if (!(num(bw) && num(bd)) && num(site.footprint?.width_m) && num(site.footprint?.depth_m)) [bw, bd] = [site.footprint.width_m, site.footprint.depth_m];
   const building = num(bw) && num(bd) ? [bw, bd] : null;
   const count0 = Number.isInteger(plot.parking?.count) ? plot.parking.count : Number.isInteger(parking.count) ? parking.count : null;
-  const p = preview({villa, levels, units, width:W, depth:D, streets, streetWidth:frontWidth, streetWidths,
+  const p = preview({villa, villaUnits, levels, units, width:W, depth:D, streets, streetWidth:frontWidth, streetWidths,
     setbacks, coverage:num(plot.max_coverage) ? plot.max_coverage : null, placement, count:count0, stall, building});
   // ``reason`` alone is what step ١ shows before the option cards; ``message`` adds
   // what a refusal at the paid step also has to say.
@@ -262,6 +332,7 @@ export const PLOT_ISSUE_NAMES = {
   PLOT_UPPER_TERRACE_DOOR:'باب علوي على سطح الدور الأسفل',
   PLOT_UPPER_ENTRANCE_LOBBY:'بهو المدخل يتكرر في دور علوي',
   PLOT_ENTRANCE_NOT_ON_STREET:'المدخل لا يطل على الشارع',
+  PLOT_VILLA_UNITS_FRONTAGE:'عرض الأرض على الشارع أقل مما يشترطه فصل الفيلا إلى وحدات',   // B10, §4-1-4 (11)
   PLOT_BACK_YARD_NO_DOOR:'حوش خلفي بلا باب من المبنى',   // acs_plot_rules.back_yard_note (round 6)
   SITE_RAMP_SLOPE_MISMATCH:'ميل المنحدر المكتوب لا يطابق أبعاده',   // acs_site_features.slope_notes (review 52)
   SITE_ITEM_NOT_DRAWN:'عنصر في الموقع لم يُرسم بعد',   // acs_site_features.undrawn_notes (G-65)

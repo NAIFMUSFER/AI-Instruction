@@ -5,7 +5,7 @@
 // All program text is shown with textContent/value only.
 import {SCHEMA,SIDE_AR,POSITION_AR,ROLE_AR,OUTDOOR_AR,STAIR_AR,OUTPUT_AR,OUTPUT_READY,programChecks,programTextChecks,checkProgram,programFields,levelSummary,dwellingLabel,programKey,clone} from '../core/brief-reader.mjs';
 import {normalizeNumberText} from '../core/brief-program.mjs';
-import {dwellings} from '../core/floor-program.mjs';
+import {flatHomes} from '../core/floor-program.mjs';
 
 const POLL_MS = 3000;
 // Review 95: the words that say one dwelling spans floors (a duplex), as the reader's instructions list them.
@@ -237,9 +237,9 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
     if (site.width_m != null && site.depth_m != null) rows.push('الأرض ' + site.width_m + ' × ' + site.depth_m + ' م' + (site.street_sides.length ? '، الشارع من ' + site.street_sides.map(s => SIDE_AR[s]).join(' و') : ''));
     if (site.footprint.width_m != null && site.footprint.depth_m != null) rows.push('المبنى ' + site.footprint.width_m + ' × ' + site.footprint.depth_m + ' م');
     program.levels.forEach((level, i) => rows.push(level.name + ': ' + levelSummary(level, i, program)));
-    // Review 95: a dwelling over several floors is one flat in the total.
-    const homes = dwellings(program);
-    if (homes.some(parts => parts.length > 1)) rows.push('إجمالي الشقق: ' + homes.length);
+    // Review 95: a dwelling over several floors is one flat in the total; B10: a villa owner's own dwelling is none.
+    const homes = flatHomes(program);
+    if (homes.length !== program.levels.reduce((n, level) => n + level.units.length, 0)) rows.push('إجمالي الشقق: ' + homes.length);
     if (program.parking.count != null) rows.push('المواقف: ' + program.parking.count);
     if (!rows.length) return;
     // Without a box: the card's summary again, after the owner changed which flats are one.

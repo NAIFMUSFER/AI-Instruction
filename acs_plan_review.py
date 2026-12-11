@@ -545,6 +545,18 @@ def _program(model: dict, text: str, requirements: list[dict]) -> list[dict]:
     # operational data. Unknown measurements stay None rather than being guessed.
     scorecard = measure_plan(model)
     warehouse_metrics = scorecard["metrics"] if scorecard["typology"] == "warehouse" else None
+    # B10: in a villa with rental flats «عدد الشقق» counts the flats; the owner's own
+    # dwelling (acs_villa_program.owner_unit) is not one of them.
+    owner = None
+    if any(isinstance(r, dict) and r.get("metric") in {"unit_count", "unit_count_per_level", "room_count_per_unit"}
+           for r in requirements):
+        from acs_residential_access import VILLA_WITH_UNITS, dwelling_kind
+        try:
+            if dwelling_kind(model, text, requirements) == VILLA_WITH_UNITS:
+                from acs_villa_program import owner_unit
+                owner = owner_unit(model, text, requirements)
+        except (AttributeError, KeyError, TypeError):
+            owner = None
     # One pass per template/role, not requirements × levels × all room objects.
     counts = Counter()
     from acs_brief_check import FAMILIES as _FAMILIES, in_family as _in_family
@@ -668,15 +680,23 @@ def _program(model: dict, text: str, requirements: list[dict]) -> list[dict]:
             actual = len(levels)
             valid_expected = type(expected) is int and expected > 0
         elif kind in {"unit_count", "unit_count_per_level"}:
-            per_level = [len(ids) for ids in _level_unit_ids(model, levels)]
+            per_level = [len(ids - {owner}) for ids in _level_unit_ids(model, levels)]
             if kind == "unit_count_per_level" and _pilotis_parking(model) and per_level and per_level[0] == 0:
                 # The plot rules put parking under the building: the ground
                 # storey holds no flats and "per level" means the floors above.
                 per_level = per_level[1:]
             # Review 95: a dwelling drawn over two floors (a duplex of the confirmed
             # program) is one flat in the total; per floor it is every flat there.
-            actual = (sum(per_level) - len(_dwelling_links(model, levels)) if kind == "unit_count"
-                      else (per_level[0] if per_level and len(set(per_level)) == 1 else None))
+            if kind == "unit_count" and owner is not None:
+                from acs_villa_program import flats_drawn
+                actual = flats_drawn(model, owner)
+            elif kind == "unit_count_per_level" and owner is not None:
+                # Only the storeys the flats are on: the owner's own floors hold none.
+                drawn = [n for n in per_level if n]
+                actual = drawn[0] if drawn and len(set(drawn)) == 1 else None
+            else:
+                actual = (sum(per_level) - len(_dwelling_links(model, levels)) if kind == "unit_count"
+                          else (per_level[0] if per_level and len(set(per_level)) == 1 else None))
             valid_expected = type(expected) is int and expected > 0
         elif kind == "room_count_per_unit":
             role = r.get("role")
@@ -684,7 +704,7 @@ def _program(model: dict, text: str, requirements: list[dict]) -> list[dict]:
             links = _dwelling_links(model, levels)
             for i, (level, units) in enumerate(zip(levels, _level_unit_ids(model, levels))):
                 level_rooms = model["floors"][level["template"]]["rooms"]
-                for unit in units:
+                for unit in units - {owner}:
                     # Every part of one dwelling adds to the dwelling's own count.
                     home = (i, unit)
                     while home in links:
@@ -1201,14 +1221,24 @@ class PlanWorkspace:
         # One villa or house: separate bedrooms, bathrooms per storey, guest WC,
         # kitchen and majlis (acs_villa_program). Apartment revisions are unchanged.
         # Malformed geometry already blocks; the dwelling is then not read.
-        single = False
+        # B10: a villa with rental flats reviews the owner's dwelling as a villa and
+        # each flat for a kitchen and a bathroom (acs_villa_program.units_check).
+        single = with_units = False
         if not geometry_issues:
             requirements = json.loads(rev.requirements_json)
-            from acs_residential_access import SINGLE_DWELLING, dwelling_kind
-            single = dwelling_kind(model, rev.brief, requirements) == SINGLE_DWELLING
-        if single:
-            from acs_villa_program import check as villa_check
-            blocking, advice = villa_check(model, rev.brief, requirements, plot=plot)
+            from acs_residential_access import SINGLE_DWELLING, VILLA_WITH_UNITS, dwelling_kind
+            kind = dwelling_kind(model, rev.brief, requirements)
+            single, with_units = kind == SINGLE_DWELLING, kind == VILLA_WITH_UNITS
+        if single or with_units:
+            from acs_villa_program import check as villa_check, owner_unit, units_check
+            if single:
+                blocking, advice = villa_check(model, rev.brief, requirements, plot=plot)
+            else:
+                owner = owner_unit(model, rev.brief, requirements)
+                blocking, advice = (villa_check(model, rev.brief, requirements, plot=plot, unit=owner)
+                                    if owner is not None else ([], []))
+                flat_blocking, flat_advice = units_check(model, rev.brief, requirements, owner)
+                blocking, advice = blocking + flat_blocking, advice + flat_advice
             if transcription:
                 # The owner's own drawing is read, not designed here: livability
                 # notes are shown, and the owner decides what to change.

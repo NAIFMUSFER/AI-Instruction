@@ -567,6 +567,15 @@ def _fmt(value):
     return T.fmt(round(value, 1))
 
 
+def _unit_ar(unit):
+    """«الشقة 1» for apartment_1 or flat-1; «مسكن المالك» for the owner's dwelling of a
+    villa with rental flats (B10: acs_plot_rules asks for unit_id "owner")."""
+    match = re.fullmatch(r'(?:apartment|flat)[_-]?(\d+)', str(unit))
+    if match:
+        return 'الشقة ' + match.group(1)
+    return 'مسكن المالك' if str(unit) in ('owner', 'villa') else 'الشقة «%s»' % unit
+
+
 class _Place:
     """Where a finding is: the floor template, its levels and the flat."""
 
@@ -577,7 +586,7 @@ class _Place:
         self.ground = any(l.get('index') in (0, None) for l in levels)
         names = ' و'.join(T.floor_name(l['index'] if type(l.get('index')) is int else 0) for l in levels)
         self.ar = (names + ': ' if names else '') if single or not unit else \
-            ('%s، الشقة «%s»: ' % (names, unit) if names else 'الشقة «%s»: ' % unit)
+            ('%s، %s: ' % (names, _unit_ar(unit)) if names else '%s: ' % _unit_ar(unit))
 
     def finding(self, code, hard, ar, rooms, **data):
         item = dict({'code': code, 'blocking': hard, 'ar': self.ar + ar, 'template': self.template,

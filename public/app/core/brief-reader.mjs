@@ -2,7 +2,7 @@
 // Arabic labels, the live checks shown while the owner edits the card, the
 // owner-side preflight and the mapping onto the step-01 fields. The server
 // validates the same program again before any generation uses it.
-import {dwellings, dwellingFloors} from './floor-program.mjs';
+import {dwellings, dwellingFloors, flatHomes} from './floor-program.mjs';
 import {roomSizes, plotNotice} from './brief-program.mjs';
 export const SCHEMA = 'acs.brief-program/1';
 export const SIDE_AR = {N:'الشمال',E:'الشرق',S:'الجنوب',W:'الغرب'};
@@ -146,7 +146,8 @@ export function programFields(program) {
   }
   // Review 95: a dwelling over several floors (a duplex) is one flat; its parts'
   // rooms add up to that flat's rooms. Without one, every unit is a flat as before.
-  const homes = dwellings(program).map(parts => parts.map(([i, u]) => levels[i].units[u]));
+  // B10: a villa with rental flats counts its flats; the owner's own dwelling is none of them.
+  const homes = flatHomes(program).map(parts => parts.map(([i, u]) => levels[i].units[u]));
   if (all.length) {
     if (homes.length < all.length) units = {units:homes.length, scope:'total'};
     else if (perLevel.length === 1 && (occupied.length === levels.length || (pilotisGround && occupied.length === levels.length - 1)))

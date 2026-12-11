@@ -550,5 +550,155 @@ class Compatibility(unittest.TestCase):
         self.assertIsNone(VP.ensuite_bedroom_count(model))
 
 
+
+def with_flat(kitchen=False):
+    """The livable villa whose first floor is a rental flat (B10): the owner keeps the
+    ground floor (unit «villa»), the shared stair has no unit, and the brief asks for one
+    flat («عدد الشقق: 1», as step 01 sends it)."""
+    case = fixture('villa_livable')
+    model = copy.deepcopy(case['model'])
+    for r in model['floors']['upper']['rooms']:
+        r['unit_id'] = 'apartment_1'
+        if kitchen and r['id'] == 'linen_store':
+            r['role'], r['name'] = 'kitchen', 'مطبخ الشقة'
+    for t in ('ground', 'upper'):
+        for r in model['floors'][t]['rooms']:
+            if r['role'] == 'stairs':
+                r.pop('unit_id', None)
+    brief = case['brief'].split('\nبرنامج الفيلا')[0]
+    rows = [r for r in case['requirements'] if (r.get('source_span') or {}).get('end', 0) <= len(brief)]
+    evidence = 'الدور الأول شقة للإيجار، عدد الشقق: 1'
+    start = len(brief) + 1
+    brief += '\n' + evidence
+    rows.append({'id': 'units', 'metric': 'unit_count', 'expected': 1, 'confirmed': True, 'source': 'requested',
+                 'source_id': 'brief:text', 'evidence': evidence, 'source_span': {'start': start, 'end': len(brief)}})
+    return model, brief, rows
+
+
+def small(flats, owner=True):
+    """A ground floor (the owner's, unit «owner») and a first floor of ``flats``:
+    {unit id: roles}. Geometry is only what the unit reading needs."""
+    def r(i, role, x, z, unit=None):
+        out = {'id': i, 'role': role, 'name': i, 'rect': [x, z, 3, 3]}
+        if unit:
+            out['unit_id'] = unit
+        return out
+    ground = [r('st', 'stairs', 9, 0)]
+    if owner:
+        ground += [r('maj', 'majlis', 0, 0, 'owner'), r('kit', 'kitchen', 3, 0, 'owner'),
+                   r('bed', 'bedroom', 0, 3, 'owner'), r('wc', 'bathroom', 3, 3, 'owner')]
+    upper = [r('st', 'stairs', 9, 0)]
+    for n, (unit, roles) in enumerate(flats.items()):
+        upper += [r(unit + '_' + role, role, 3 * k, 6 * n + 3, unit) for k, role in enumerate(roles)]
+    return {'floors': {'G': {'rooms': ground}, 'F1': {'rooms': upper}},
+            'levels': [{'index': 0, 'template': 'G'}, {'index': 1, 'template': 'F1'}]}
+
+
+class VillaWithUnits(unittest.TestCase):
+    """B10 (plans study G-10): «فيلا … والدور الأول شقة للإيجار» is one villa with a flat,
+    not an apartment building and not one dwelling. The owner's dwelling gets the villa
+    checks, each flat needs a kitchen and a bathroom (MoMAH §4-1-5 (1)), and «عدد الشقق»
+    counts the flats, never the owner's own dwelling."""
+    BRIEF = 'فيلا دورين والدور الأول شقتين للإيجار'
+    FULL = ('living', 'bedroom', 'kitchen', 'bathroom')
+
+    def test_a_flat_without_a_kitchen_blocks_and_one_flat_is_one(self):
+        model, brief, rows = with_flat()
+        self.assertEqual(VP.owner_unit(model, brief, rows), 'villa')
+        result = review(model, brief, rows)
+        self.assertEqual(result['scopes']['dwelling_program'], 'FAIL')
+        self.assertEqual(result['scopes']['program'], 'PASS', 'the owner\'s dwelling is not a flat')
+        flat = [i for i in result['issues'] if i['code'] == 'VILLA_UNIT_INCOMPLETE']
+        self.assertEqual(len(flat), 1)
+        self.assertIn('الشقة 1 (الدور الأول) بلا مطبخ', flat[0]['message'])
+        self.assertIn('§4-1-5 (1)', flat[0]['message'])
+        self.assertFalse([i for i in result['issues'] if i['code'].startswith('VILLA_') and i is not flat[0]])
+
+    def test_a_flat_with_its_kitchen_passes_the_dwelling_program(self):
+        model, brief, rows = with_flat(kitchen=True)
+        result = review(model, brief, rows)
+        self.assertEqual(result['scopes']['dwelling_program'], 'PASS')
+        self.assertEqual(result['scopes']['program'], 'PASS')
+        self.assertFalse([i for i in result['issues'] + result['advisories'] if i['code'].startswith('VILLA_UNIT')])
+        # a zoning note about the flat names it in Arabic, not by its id
+        notes = ' '.join(a['message'] for a in result['advisories'])
+        self.assertNotIn('apartment_1', notes)
+
+    def test_the_owner_is_found_by_id_by_loose_bedrooms_or_as_the_extra_unit(self):
+        model = small({'apartment_1': self.FULL, 'apartment_2': self.FULL})
+        self.assertEqual(VP.owner_unit(model, self.BRIEF), 'owner')
+        self.assertEqual(VP.flats_drawn(model, 'owner'), 2)
+        for r in model['floors']['G']['rooms']:
+            r.pop('unit_id', None)
+        self.assertEqual(VP.owner_unit(model, self.BRIEF), '', 'the rooms drawn without a unit')
+        three = small({'a': self.FULL, 'b': self.FULL, 'c': self.FULL + ('majlis',)}, owner=False)
+        self.assertEqual(VP.owner_unit(three, self.BRIEF), 'c', 'one unit more than the two flats asked: the largest')
+        self.assertIsNone(VP.owner_unit(three, 'فيلا مقسومة ٣ شقق'), 'a villa divided into flats has no owner\'s unit')
+
+    def test_missing_elements_fewer_flats_and_no_owner_are_said(self):
+        model = small({'apartment_1': self.FULL, 'apartment_2': ('living', 'bedroom', 'bathroom')})
+        hard, soft = VP.units_check(model, self.BRIEF, [], 'owner')
+        self.assertEqual(codes(hard), ['VILLA_UNIT_INCOMPLETE'])
+        self.assertIn('الشقة 2 (الدور الأول) بلا مطبخ', hard[0]['message'])
+        self.assertEqual(soft, [])
+        model = small({'apartment_1': ('kitchen', 'bathroom')}, owner=False)
+        hard, soft = VP.units_check(model, self.BRIEF, [], VP.owner_unit(model, self.BRIEF))
+        self.assertEqual(hard, [])
+        self.assertEqual(codes(soft), ['VILLA_OWNER_UNIT_MISSING', 'VILLA_UNITS_FEWER', 'VILLA_UNIT_ELEMENTS'])
+        fewer = next(i for i in soft if i['code'] == 'VILLA_UNITS_FEWER')['message']
+        self.assertIn('في طلبك مسكن المالك وشقتان', fewer)
+        self.assertIn('يرسم شقة واحدة فقط. أضف شقة واحدة، لها مطبخ ودورة مياه.', fewer)
+        hard, soft = VP.units_check(small({}, owner=True), self.BRIEF, [], 'owner')
+        fewer = next(i for i in soft if i['code'] == 'VILLA_UNITS_FEWER')['message']
+        self.assertIn('لا يرسم أي شقة. أضف شقتين، لكل منهما مطبخ ودورة مياه.', fewer)
+
+    def test_the_villa_checks_read_only_the_owners_rooms(self):
+        # a flat upstairs with its own bedroom and no bathroom on that floor is the flat's
+        # matter (VILLA_UNIT_INCOMPLETE), not a villa bedroom floor without a bathroom
+        model = small({'apartment_1': ('living', 'bedroom', 'kitchen')})
+        hard, soft = VP.check(model, self.BRIEF, [], unit='owner')
+        self.assertFalse([i for i in hard + soft if i['code'] == 'VILLA_FLOOR_WITHOUT_BATHROOM'])
+        hard, _ = VP.check(model, self.BRIEF, [])
+        self.assertFalse(hard)
+
+    def test_the_program_card_counts_flats_without_the_owners_dwelling(self):
+        import acs_brief_reader as B
+        import acs_floor_program as F
+        raw = json.loads((Path(__file__).resolve().parent / 'fixtures' / 'floor_program'
+                          / 'corner_duplex_live5.program').read_text(encoding='utf-8'))['program']
+        raw = {k: v for k, v in raw.items() if k not in ('checks', 'cannot_do')}
+        for level in raw['levels'][:2]:
+            level['units'][0]['name'] = 'مسكن المالك'
+        raw['levels'][1]['units'][0]['continues_below'] = True
+        prog = B.validate_program(raw)
+        self.assertEqual(len(F.dwellings(prog)), 2)
+        self.assertEqual(F.flat_homes(prog), [[(2, 0)]])
+        row = lambda n: [{'id': 'u', 'metric': 'unit_count', 'expected': n, 'confirmed': True}]
+        self.assertEqual(F.contradictions(prog, row(1)), [])
+        self.assertEqual(F.contradictions(prog, row(2)), ['إجمالي الشقق في المتطلبات 2 والبرنامج المؤكد 1.'])
+
+    def test_the_apartment_parking_count_is_not_a_villas(self):
+        # Five flats over the owner's home on 18 x 28 m: the seven stalls (two for the
+        # villa, one for each further unit) do not fit the front setback, so the defaults
+        # set parking aside; the note counts the villa's stalls, not 1.5 per flat.
+        model = copy.deepcopy(fixture('villa_livable')['model'])
+        brief = 'فيلا من دورين على أرض ١٨×٢٨ متر، مسكن المالك في الأرضي و5 شقق للإيجار.'
+        _, advisory = P.default_check(model, brief, [])
+        notes = [a['message'] for a in advisory if a['code'] == 'PLOT_PARKING_SHORTFALL']
+        self.assertEqual(len(notes), 1, advisory)
+        self.assertIn('تحتاج الفيلا 7 مواقف', notes[0])
+        self.assertIn('مسكن المالك و5 شقق', notes[0])
+        self.assertIn('§4-1-4 (11)', notes[0])
+        self.assertNotIn('موقف ونصف', notes[0])
+        self.assertNotIn('العمارة', notes[0])
+        # The same land as an apartment building keeps the 1.5-per-flat count.
+        flats = 'عمارة سكنية من دورين على أرض ١٨×٢٨ متر، فيها 6 شقق.'
+        rows = [{'id': 'units', 'metric': 'unit_count', 'expected': 6, 'confirmed': True, 'source': 'requested',
+                 'source_id': 'brief:text', 'evidence': 'فيها 6 شقق',
+                 'source_span': {'start': flats.index('فيها'), 'end': flats.index('فيها') + len('فيها 6 شقق')}}]
+        _, advisory = P.default_check(model, flats, rows)
+        notes = [a['message'] for a in advisory if a['code'] == 'PLOT_PARKING_SHORTFALL']
+        self.assertTrue(notes and 'العمارة' in notes[0], advisory)
+
 if __name__ == '__main__':
     unittest.main()

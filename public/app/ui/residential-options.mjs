@@ -1,7 +1,7 @@
 import {readResidential,readCity,residentialOptions,readVilla,villaProgram,villaSummary,bathroomsHint,villaRows,villaOptions,VILLA_DEFAULTS,VILLA_SOURCE,VILLA_ISSUE_NAMES,VILLA_SCOPE_NAMES,APARTMENT_ISSUE_NAMES} from '../core/residential-program.mjs';
 import {PROGRAM_LIMITS,normalizeNumberText} from '../core/brief-program.mjs';
 import {villaBrief} from '../core/plot-rules.mjs';
-import {floorProgram,programOptions,programRows,programConflicts,dwellings,MAX_REQUIREMENTS,PROGRAM_ISSUE_NAMES,PROGRAM_SCOPE_NAMES} from '../core/floor-program.mjs';
+import {floorProgram,programOptions,programRows,programConflicts,flatHomes,MAX_REQUIREMENTS,PROGRAM_ISSUE_NAMES,PROGRAM_SCOPE_NAMES} from '../core/floor-program.mjs';
 // buildable(): the plot preview's buildable footprint (m²) or null; it sizes the villa cards.
 // issueNames/scopeNames: the review's label tables; the villa and per-floor codes are added to them.
 // confirmedProgram(): the smart-reading card ({program, confirmed}) or null; a confirmed
@@ -119,8 +119,8 @@ export function createResidentialOptions(root,{storageKey,api,onError,buildable=
   const requirements=base.requirements.filter(r=>r.metric!=='stated_room_size_m').map(r=>({...r}));
   const conflicts=programConflicts(program,requirements);
   if(conflicts.length)throw new Error('المتطلبات المؤكدة تخالف برنامج الأدوار المؤكد: '+conflicts[0]+' احذف المتطلب المخالف من الجدول أو أكّد بطاقة البرنامج من جديد.');
-  // Review 95: a dwelling over several floors (a duplex) is one flat in the total.
-  const units=dwellings(program).length,rows=[{id:'program-unit_count',metric:'unit_count',expected:units,source:'inferred',source_id:'brief:program',evidence:'إجمالي الشقق: '+units,confirmed:true},...programRows(program)];
+  // Review 95: a dwelling over several floors (a duplex) is one flat in the total; B10: a villa owner's own dwelling is none.
+  const units=flatHomes(program).length,rows=[{id:'program-unit_count',metric:'unit_count',expected:units,source:'inferred',source_id:'brief:program',evidence:'إجمالي الشقق: '+units,confirmed:true},...programRows(program)];
   for(const row of rows){
    const old=requirements.find(r=>r.metric===row.metric&&(r.role||'')===(row.role||'')&&(r.level??null)===(row.level??null)&&r.template==null);
    if(old)continue; // equal by programConflicts

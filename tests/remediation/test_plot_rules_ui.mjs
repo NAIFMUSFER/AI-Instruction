@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
-import {parseNumber,plotCommand,preview,overlay,summaryText,PLOT_ISSUE_NAMES,PLOT_SCOPE_NAMES,villaBrief} from '../../public/app/core/plot-rules.mjs';
+import {parseNumber,plotCommand,plotPreflight,preview,overlay,summaryText,PLOT_ISSUE_NAMES,PLOT_SCOPE_NAMES,villaBrief,villaWithUnits} from '../../public/app/core/plot-rules.mjs';
 import {residentialOptions} from '../../public/app/core/residential-program.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -34,6 +34,39 @@ check('a saved apartment brief is not read as a villa from the form category lin
   assert.equal(villaBrief('مبنى من ثلاثة أدوار مع بيت الدرج في الخلف.' + line, null), false);
   assert.equal(villaBrief('أبغى فيلا عائلية في جدة.' + line, null), true);
   assert.equal(villaBrief('أبغى فيلا عائلية في جدة.' + line, 6), false);
+});
+
+check('a villa with rental flats: villa setbacks, a space for every unit, the frontage told (B10)', () => {
+  // Plans study G-10: «فيلا دورين والدور الأول شقتين» is not an apartment building.
+  const cases = [
+    {brief: 'فيلا دورين والدور الأول شقتين للإيجار', w: 20, d: 25, rows: {level_count: 2}},
+    {brief: 'فيلا دورين وملحق علوي شقة للإيجار', w: 11, d: 30, rows: {level_count: 2}},
+    {brief: 'فيلا مقسومة 4 شقق', w: 20, d: 20, rows: {}},
+    {brief: 'فيلا فيها شقة للإيجار', w: 9, d: 40, rows: {unit_count: 2}, placement: 'none'},
+  ];
+  const server = python(`import acs_plot_rules as P
+out = []
+for c in json.load(sys.stdin):
+    rows = [{'metric': k, 'expected': v, 'confirmed': True} for k, v in dict(c['rows'], site_width_m=c['w'], site_depth_m=c['d']).items()]
+    r = P.resolve({'streets': ['N'], 'parking': {'placement': c.get('placement', 'front_setback')}}, c['brief'], rows)
+    out.append([r['dwelling'], r['setbacks_m'], r['max_coverage'], r['parking']['regulatory_default'], r['villa_units']['units'],
+                any('أقل من 12 م' in a for a in r['assumptions'])])
+print(json.dumps(out))`, cases);
+  const page = cases.map(c => {
+    const total = c.rows.unit_count ?? null, villaUnits = villaWithUnits(c.brief, total);
+    const p = preview({villaUnits, levels: c.rows.level_count || 1, units: total, width: c.w, depth: c.d, streets: ['N'], placement: c.placement || 'front_setback'});
+    return [villaUnits ? 'villa_with_units' : 'apartments', p.setbacks, p.coverage, p.regulatory, villaUnits.units,
+      p.warnings.some(w => w.includes('أقل من 12 م'))];
+  });
+  assert.deepEqual(page, server);
+  assert.deepEqual(server.map(r => [r[3], r[4], r[5]]), [[4, 3, false], [2, 2, true], [4, 4, false], [3, 3, true]]);
+  // The frontage is told, never refused: the municipality decides.
+  const narrow = preview({villaUnits: villaWithUnits('فيلا فيها شقة للإيجار', null), width: 9, depth: 40, streets: ['N'], placement: 'none'});
+  assert.ok(narrow.ok && narrow.warnings.some(w => w.includes('قد لا تُقبل')), narrow.warnings);
+  // The same reading on the paid step's preflight: a villa with flats on a narrow plot is not refused.
+  assert.equal(plotPreflight({brief: 'فيلا فيها شقة للإيجار', plot: {streets: ['N'], parking: {placement: 'none'}},
+    requirements: [{metric: 'site_width_m', expected: 9}, {metric: 'site_depth_m', expected: 40}]}), null);
+  assert.equal(PLOT_ISSUE_NAMES.PLOT_VILLA_UNITS_FRONTAGE.length > 0, true);
 });
 
 check('command block from form text', () => {

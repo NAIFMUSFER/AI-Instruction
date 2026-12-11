@@ -33,6 +33,11 @@ POSITIONS = ('N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW', 'center')
 POSITION_AR = {'N': 'شمال', 'NE': 'الشمال الشرقي من', 'E': 'شرق', 'SE': 'الجنوب الشرقي من', 'S': 'جنوب',
                'SW': 'الجنوب الغربي من', 'W': 'غرب', 'NW': 'الشمال الغربي من', 'center': 'وسط'}
 APARTMENTS, VILLA = 'apartments', 'villa'
+# B10 (plans study G-10): a villa with units, «فيلا دورين والدور الأول شقتين للإيجار» or
+# «الملحق شقة للإيجار» (acs_residential_access.VILLA_WITH_UNITS). The land keeps the
+# villa's rules (setbacks, coverage); its parking is the villa's and one space for every
+# other unit, and its frontage is told against the clause that allows the units.
+VILLA_UNITS = 'villa_with_units'
 EPS = 0.01  # metres: drawing tolerance, not a regulatory allowance
 
 MOMAH_URL = ('https://momah.gov.sa/sites/default/files/2024-07/'
@@ -60,6 +65,11 @@ DEFAULTS = {
         'parking_ref': '§4-1-4 (14): موقف لكل فيلا حتى 400 م² وموقفان لما زاد',
     },
 }
+VILLA_UNITS_REF = ('§4-1-4 (11): يُسمح بعد موافقة الأمانة أو البلدية بفصل أدوار الفيلا بحيث يكون كل دور وحدة '
+                   'سكنية مستقلة لها مدخل مستقل، بشرط موقف لكل وحدة داخل حدود الملكية، وألا يقل عرض القطعة على '
+                   'الشارع عن 12 م للفلل المنفصلة و10 م للمتصلة وشبه المتصلة')
+ANNEX_UNIT_REF = '§4-1-4 (3): الملحق العلوي المستخدم وحدة سكنية مستقلة يلزمه موقف إضافي داخل حدود الملكية'
+VILLA_UNITS_FRONTAGE_M, VILLA_UNITS_FRONTAGE_ATTACHED_M = 12.0, 10.0
 PILOTIS_REF = '§4-4 (5): يسمح بأن يكون الدور الأرضي مواقف في العمائر متعددة الأدوار بارتفاع لا يقل عن 2.5 م'
 FRONT_PARKING_REF = '§4-4 (8) و§4-1-4 (11): يسمح بإلغاء السور الأمامي لتكون مساحة الارتداد مواقف'
 ASSUMED_STREET_WIDTH_M = 15.0   # unverified: used only when the street width is unknown
@@ -245,14 +255,58 @@ _TYPE_LINE = re.compile(r'(?m)^\s*نوع المشروع:.*$')
 
 
 def dwelling(brief, requirements):
-    from acs_residential_access import SINGLE_DWELLING, _brief_says
-    said = _brief_says(_TYPE_LINE.sub(' ', brief)) if isinstance(brief, str) else None
+    from acs_residential_access import SINGLE_DWELLING, VILLA_WITH_UNITS, _brief_says, names_block
+    text = _TYPE_LINE.sub(' ', brief) if isinstance(brief, str) else None
+    said = _brief_says(text) if text is not None else None
+    if said == VILLA_WITH_UNITS:
+        # «عمارة: فيلا للمالك وشقتين للإيجار» is an apartment building on its own rules.
+        return APARTMENTS if names_block(text) else VILLA_UNITS
     units = _confirmed(requirements, 'unit_count')
     if said == SINGLE_DWELLING and units in (None, 1):
         return VILLA
     if said is None and units == 1:
         return VILLA
     return APARTMENTS
+
+
+def _flats_words(n):
+    return 'شقة واحدة' if n == 1 else 'شقتان' if n == 2 else str(n) + ' شقق' if n <= 10 else str(n) + ' شقة'
+
+
+def villa_units(brief, requirements):
+    """The units of a villa with units, or None for any other brief: {'flats', 'annex',
+    'split', 'units', 'source'}. The flats are read from the brief (acs_residential_access.
+    villa_units); a flats count the owner confirmed in step ١ («عدد الشقق») wins, and
+    ``source`` says which. ``units`` adds the owner's dwelling unless the whole villa is
+    divided into flats (``split``)."""
+    from acs_residential_access import villa_units as read
+    found = read(_TYPE_LINE.sub(' ', brief)) if isinstance(brief, str) else None
+    if found is None:
+        return None
+    given = _confirmed(requirements, 'unit_count')
+    flats, source = (given, 'user') if type(given) is int and given >= 1 else (found['flats'], 'brief')
+    return dict(found, flats=flats, source=source, units=flats + (0 if found['split'] else 1))
+
+
+def villa_units_text(found):
+    """«مسكن المالك وشقتان (منها الملحق)» / «الفيلا مقسومة 4 شقق»."""
+    if found['split']:
+        return 'الفيلا مقسومة ' + _flats_words(found['flats'])
+    return 'مسكن المالك و' + _flats_words(found['flats']) + ('، منها شقة الملحق' if found['annex'] else '')
+
+
+def villa_units_frontage_note(frontage):
+    """The frontage told against §4-1-4 (11), or '' when it is 12 m or more."""
+    if frontage >= VILLA_UNITS_FRONTAGE_M - EPS:
+        return ''
+    return ('عرض الأرض على الشارع ' + _fmt(frontage) + ' م، أقل من ' + _fmt(VILLA_UNITS_FRONTAGE_M)
+            + ' م التي يشترطها البند لفصل الفيلا المنفصلة إلى وحدات سكنية (' + _fmt(VILLA_UNITS_FRONTAGE_ATTACHED_M)
+            + ' م للفلل المتصلة وشبه المتصلة)'
+            + ('. هل الفيلا متصلة أو شبه متصلة؟ إن لم تكن فتحقق من الأمانة أو البلدية قبل اعتماد الشقق.'
+               if frontage >= VILLA_UNITS_FRONTAGE_ATTACHED_M - EPS else
+               '، وأقل من ' + _fmt(VILLA_UNITS_FRONTAGE_ATTACHED_M) + ' م للمتصلة؛ قد لا تُقبل الوحدات المستقلة على هذه '
+               'الأرض، فتحقق من الأمانة أو البلدية قبل اعتماد الشقق.')
+            + ' — ' + VILLA_UNITS_REF + '.')
 
 
 def unit_area_estimate(option, requirements, brief):
@@ -341,11 +395,14 @@ def resolve(plot, brief, requirements, option=None, program=None):
         raise _plan_error('PLOT_SITE_REQUIRED', 'أدخل عرض الأرض وعمقها حتى تُحسب المساحة القابلة للبناء بعد الارتدادات.')
     W, D = float(W), float(D)
     kind = dwelling(brief, requirements)
-    d = DEFAULTS[kind]
-    levels = _confirmed(requirements, 'level_count')
-    levels = levels if type(levels) is int and levels > 0 else 1
+    d = DEFAULTS[VILLA if kind == VILLA_UNITS else kind]
+    level_count = _confirmed(requirements, 'level_count')
+    levels = level_count if type(level_count) is int and level_count > 0 else 1
     units = _confirmed(requirements, 'unit_count')
     units = units if type(units) is int and units > 0 else (1 if kind == VILLA else None)
+    with_units = villa_units(brief, requirements) if kind == VILLA_UNITS else None
+    if with_units is not None:
+        units = with_units['units']
     assumptions = []
 
     def assume(text):
@@ -376,7 +433,7 @@ def resolve(plot, brief, requirements, option=None, program=None):
             setbacks[side], sources[side] = float(given), 'user'
             continue
         if side == primary:
-            value = (d['front_wide_m'] if kind == VILLA and street_width >= WIDE_STREET_M
+            value = (d['front_wide_m'] if kind in (VILLA, VILLA_UNITS) and street_width >= WIDE_STREET_M
                      else max(d['front_min_m'], street_width / 5))
             assume('ارتداد أمامي (' + SIDE_AR[side] + ') ' + _fmt(value) + ' م — ' + d['front_ref']
                    + '؛ عدّله حسب اشتراطات أمانة منطقتك.')
@@ -403,26 +460,36 @@ def resolve(plot, brief, requirements, option=None, program=None):
         placement = 'pilotis'
         assume('الدور الأرضي مواقف تحت المبنى ومدخل ودرج فقط كما في برنامج الأدوار المؤكد، والشقق في الأدوار فوقه.')
     stall_w, stall_d, stall_source = _program_stall(program)
-    if kind == VILLA:
+    if kind in (VILLA, VILLA_UNITS):
         regulatory = 1 if W * D <= 400 + 1e-9 else 2
+        if with_units is not None:
+            # §4-1-4 (11): a space for every unit; (3): one more for an annex flat.
+            regulatory += with_units['units'] - 1
     else:
         regulatory = math.ceil(d['parking_per_unit'] * units - 1e-9) if units else None
     required = p['parking']['count'] if p['parking']['count'] is not None else regulatory
     required_source = 'user' if p['parking']['count'] is not None else 'default'
+    parking_ref = d['parking_ref'] + ('، و§4-1-4 (11): موقف لكل وحدة سكنية' if with_units is not None else '')
     if placement == 'none':
         assume('لن يُخصَّص موقف في هذا المقترح بناءً على اختيارك؛ الاشتراط الافتراضي '
                + (str(regulatory) + ' مواقف' if regulatory is not None else 'غير محسوب')
-               + ' — ' + d['parking_ref'] + '. وفّرها في قبو أو حل آخر قبل الترخيص.')
+               + ' — ' + parking_ref + '. وفّرها في قبو أو حل آخر قبل الترخيص.')
         required = 0
     elif required is None:
         raise _plan_error('PLOT_PARKING_COUNT_REQUIRED', 'حدّد عدد الشقق أو عدد المواقف المطلوبة حتى تُحجز المواقف.')
+    elif required_source == 'default' and with_units is not None:
+        assume(str(required) + ' مواقف: ' + ('موقف' if W * D <= 400 + 1e-9 else 'موقفان') + ' للفيلا على أرض '
+               + _fmt(W * D) + ' م² وموقف لكل وحدة غيرها (' + villa_units_text(with_units)
+               + ('، من وصفك؛ عدّل «عدد الشقق» في الخطوة 1 إن كان غير ذلك' if with_units['source'] == 'brief' else '')
+               + ') — ' + d['parking_ref'] + '؛ ' + VILLA_UNITS_REF
+               + ('؛ ' + ANNEX_UNIT_REF if with_units['annex'] else '') + '.')
     elif required_source == 'default':
         basis = ('1.5 موقف لكل شقة × ' + str(units) + ' شقق مقربة للأعلى' if kind == APARTMENTS
                  else 'لفيلا على أرض ' + _fmt(W * D) + ' م²')
         assume(str(required) + ' مواقف (' + basis + ') — ' + d['parking_ref'] + '.')
     elif regulatory is not None and required < regulatory:
         assumptions.append('تنبيه: عدد المواقف الذي أدخلته (' + str(required) + ') أقل من الافتراض النظامي ('
-                           + str(regulatory) + ') — ' + d['parking_ref'] + '.')
+                           + str(regulatory) + ') — ' + parking_ref + '.')
 
     x0, x1, z0, z1 = setbacks['W'], W - setbacks['E'], setbacks['N'], D - setbacks['S']
     parking_depth = 0.0
@@ -492,6 +559,18 @@ def resolve(plot, brief, requirements, option=None, program=None):
                 round(faces[2] - 2 * half, 4), round(faces[3] - 2 * half, 4)]
 
     frontage = W if primary in ('N', 'S') else D
+    if with_units is not None:
+        with_units = dict(with_units, frontage_m=frontage)
+        note = villa_units_frontage_note(frontage)
+        if note:
+            assumptions.append('تنبيه: ' + note)
+        floors = levels + (1 if with_units['annex'] else 0)
+        if type(level_count) is int and with_units['units'] > floors:
+            # The clause makes every floor a unit; it says nothing of a floor divided.
+            assumptions.append('تنبيه: ' + str(with_units['units']) + ' وحدات (' + villa_units_text(with_units) + ') على '
+                               + (str(floors) + ' دورًا' if floors > 10 else str(floors) + ' أدوار' if floors > 2 else 'دورين' if floors == 2 else 'دور واحد')
+                               + '. يذكر البند أن يكون كل دور وحدة سكنية مستقلة، ولا يذكر تقسيم الدور الواحد إلى أكثر من وحدة؛ '
+                               'تحقق من الأمانة أو البلدية — §4-1-4 (11).')
     if placement == 'front_setback' and required > 0:
         capacity = max(0, int(math.floor((frontage - PATH_W) / stall_w + 1e-9)) - 1)
         if capacity < required:
@@ -547,7 +626,7 @@ def resolve(plot, brief, requirements, option=None, program=None):
                     'stall_m': [stall_w, stall_d], 'capacity_estimate': capacity},
         'landing_entries': landing, 'zoning_requested': zoning,
         'unit_area_target_m2': target, 'unit_area_tolerance': UNIT_AREA_TOLERANCE,
-        'source': dict(SOURCE), 'assumptions': assumptions,
+        'villa_units': with_units, 'source': dict(SOURCE), 'assumptions': assumptions,
     }
 
 
@@ -652,8 +731,15 @@ def prompt_text(rules, ground_template=None, typical_template=None):
     elif park['placement'] == 'pilotis':
         lines.append('- المواقف: الدور الأرضي مواقف تحت المبنى (بيلوتي) بفراغ role=parking وجدران walls="none"، '
                      'ومعه مدخل العمارة والدرج فقط، بلا شقق. الشقق في الأدوار فوقه. ' + str(park['required']) + ' مواقف مطلوبة.')
-    lines.append('- مدخل ' + ('المسكن' if rules['dwelling'] == VILLA else 'العمارة') + ' في الدور الأرضي فقط، '
-                 'وبابه الخارجي على واجهة تطل على الشارع.')
+    lines.append('- مدخل ' + ('المسكن' if rules['dwelling'] == VILLA else 'الفيلا' if rules['dwelling'] == VILLA_UNITS
+                              else 'العمارة') + ' في الدور الأرضي فقط، وبابه الخارجي على واجهة تطل على الشارع.')
+    found = rules.get('villa_units') if rules['dwelling'] == VILLA_UNITS else None
+    if isinstance(found, dict) and type(found.get('flats')) is int:
+        lines.append('- فيلا فيها وحدات سكنية: ' + villa_units_text(found) + '. '
+                     + ('' if found.get('split') else 'مسكن المالك وحدة واحدة: كل غرفه بـ unit_id "owner". ')
+                     + 'كل شقة وحدة مستقلة بـ unit_id خاص بها ("apartment_1"، "apartment_2"…)، فيها مطبخ ودورة مياه وغرفة نوم '
+                     'ومجلس أو صالة، ومدخلها من الدور الأرضي (باب خارجي على الشارع أو بهو ودرج مشترك بلا unit_id) '
+                     'دون المرور بوحدة أخرى.')
     if rules['dwelling'] == APARTMENTS:
         lines.append('- قالب الدور الأرضي' + (' (' + ground_template + ')' if ground_template else '')
                      + ' مستقل عن قالب الدور المتكرر' + (' (' + typical_template + ')' if typical_template else '')
@@ -1483,14 +1569,20 @@ def check(building, rules):
                              + str(capacity) + ' فقط' + (' (عمق الارتداد أمام المبنى أقل من ' + _fmt(_stall(rules)[1]) + ' م أو الواجهة لا تكفي)'
                                                          if park['placement'] == 'front_setback' else '') + '.'})
     _upper_doors(building, blocking, advisory)
-    if levels and rules.get('dwelling') == APARTMENTS:
+    found = rules.get('villa_units') if rules.get('dwelling') == VILLA_UNITS else None
+    frontage = found.get('frontage_m') if isinstance(found, dict) else None
+    if _num(frontage) and villa_units_frontage_note(frontage):
+        advisory.append({'code': 'PLOT_VILLA_UNITS_FRONTAGE', 'severity': 'advisory',
+                         'message': villa_units_frontage_note(frontage)})
+    if levels and rules.get('dwelling') in (APARTMENTS, VILLA_UNITS):
         ground_rooms = _rooms(building, levels[0]['template'])
         door_sides = {d.get('edge') for r in ground_rooms if not r.get('unit_id') and r.get('role') in ('entrance', 'lobby')
                       for d in r.get('doors') or [] if isinstance(d, dict) and d.get('edge') in _OUT
                       and _across(ground_rooms, r, d)[0] is None}
         if door_sides and not door_sides & set(rules['streets']):
             advisory.append({'code': 'PLOT_ENTRANCE_NOT_ON_STREET', 'severity': 'advisory',
-                             'message': 'باب مدخل العمارة لا يطل على الشارع (' + '، '.join(SIDE_AR[s] for s in rules['streets']) + ').'})
+                             'message': 'باب مدخل ' + ('الفيلا' if rules.get('dwelling') == VILLA_UNITS else 'العمارة')
+                             + ' لا يطل على الشارع (' + '، '.join(SIDE_AR[s] for s in rules['streets']) + ').'})
     _landing(building, rules, blocking, advisory)
     _dead_ends(building, rules, advisory)
     _unit_areas(building, rules, advisory)
@@ -1583,6 +1675,31 @@ def _parking_note(building, rows):
     return [{'code': 'PLOT_PARKING_SHORTFALL', 'severity': 'advisory',
              'message': DEFAULT_NOTE + 'تحتاج العمارة ' + stalls(required) + ' للسيارات (موقف ونصف لكل شقة × '
              + flats + '، حسب اشتراطات المباني السكنية لوزارة البلديات والإسكان)، والمرسوم في المخطط '
+             + (stalls(drawn) if drawn else 'لا شيء') + '، فينقص ' + stalls(required - drawn)
+             + '. لا يمنع ذلك الاعتماد؛ راجعه مع الأمانة قبل طلب الترخيص.'}]
+
+
+def _villa_parking_note(building, rules):
+    """B10: a villa with rental flats whose stalls do not fit where the defaults put them
+    is told the villa's own count (§4-1-4 (14) and a space for every further unit,
+    (11) and (3)) against the stalls the plan draws, never the 1.5 per flat of an
+    apartment building. Never blocking."""
+    found = rules.get('villa_units') or {}
+    land = rules.get('land') or {}
+    if not found.get('units') or not land.get('w') or not land.get('d'):
+        return []
+    base = 1 if land['w'] * land['d'] <= 400 + 1e-9 else 2
+    required, drawn = base + found['units'] - 1, _drawn_stalls(building)
+    if drawn >= required:
+        return []
+
+    def stalls(n):
+        return 'موقف واحد' if n == 1 else 'موقفان' if n == 2 else '%d مواقف' % n if n <= 10 else '%d موقفًا' % n
+    return [{'code': 'PLOT_PARKING_SHORTFALL', 'severity': 'advisory',
+             'message': DEFAULT_NOTE + 'تحتاج الفيلا ' + stalls(required) + ' للسيارات ('
+             + ('موقف للفيلا' if base == 1 else 'موقفان للفيلا') + ' وموقف لكل وحدة أخرى: '
+             + villa_units_text(found) + ' — ' + DEFAULTS[VILLA]['parking_ref'] + '، و§4-1-4 (11)'
+             + ('، و(3) لشقة الملحق' if found.get('annex') else '') + ')، والمرسوم في المخطط '
              + (stalls(drawn) if drawn else 'لا شيء') + '، فينقص ' + stalls(required - drawn)
              + '. لا يمنع ذلك الاعتماد؛ راجعه مع الأمانة قبل طلب الترخيص.'}]
 
@@ -1712,7 +1829,7 @@ def default_check(building, brief, requirements, transcription=False, ran=None):
             rows.append({'metric': metric, 'expected': value})
     words = set(re.findall(r'[^\W\d_]+', str(meta.get('type') or '').lower()))
     if words & {'villa', 'villas', 'house', 'houses', 'townhouse', 'فيلا', 'منزل', 'بيت'} \
-            and _confirmed(rows, 'unit_count') is None:
+            and _confirmed(rows, 'unit_count') is None and villa_units(brief, rows) is None:
         rows.append({'metric': 'unit_count', 'expected': 1})   # a villa's defaults, not an apartment building's
     program = meta.get('acs_brief_program')
     if program is not None:
@@ -1801,8 +1918,12 @@ def default_check(building, brief, requirements, transcription=False, ran=None):
             for item in blocking + advisory if item.get('code') in DEFAULT_CODES
             and not (of_stated(item) and item.get('severity') == 'error' and not transcription)
             and not told_as_stated(item)]
+    # The 1.5-per-flat count is an apartment building's; a villa with flats is told its own.
     if parking_set_aside and not any(item.get('code') == 'PLOT_PARKING_SHORTFALL' for item in soft):
-        soft.extend(_parking_note(building, rows))
+        if rules.get('dwelling') == APARTMENTS:
+            soft.extend(_parking_note(building, rows))
+        elif rules.get('dwelling') == VILLA_UNITS:
+            soft.extend(_villa_parking_note(building, rules))
     return hard[:64], soft[:128]
 
 

@@ -117,7 +117,12 @@ floor (its bedrooms and bathrooms there count that floor's part only). Leave
 continues_below out of every other unit. For a villa or house (one dwelling),
 set building_type to "villa" and give each floor one unit named «الفيلا» holding
 that floor's rooms; a maid's room is role "maid_room" and a driver's room role
-"driver_room".
+"driver_room". A villa with rental flats («فيلا … شقة للإيجار», «الملحق شقة», «فيلا
+مقسومة شقق») holds several dwellings: set building_type to "apartments", give the
+owner's own dwelling one unit named «مسكن المالك» on each floor it occupies (with
+continues_below above its lowest floor), and give each flat its own unit named
+«شقة ١», «شقة ٢»… with its kitchen and bathroom; «الفيلا مقسومة» has no owner's
+unit.
 
 Pools, gardens, yards, outdoor seating, outdoor dining and walkways go in
 "outdoor", never in rooms. other_requests holds short requests that fit no

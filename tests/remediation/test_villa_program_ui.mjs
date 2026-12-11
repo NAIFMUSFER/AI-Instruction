@@ -7,7 +7,7 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import {villaProgram,villaSummary,villaRows,villaOptions,readVilla,bathroomsHint,VILLA_ISSUE_NAMES,VILLA_SCOPE_NAMES,VILLA_SOURCE} from '../../public/app/core/residential-program.mjs';
-import {briefSays,villaBrief} from '../../public/app/core/plot-rules.mjs';
+import {briefSays,namesBlock,villaBrief,villaUnits} from '../../public/app/core/plot-rules.mjs';
 import {requirementLabel} from '../../public/app/core/brief-program.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -68,9 +68,18 @@ await check('a villa brief is read as the server reads it (_brief_says)', () => 
     'apartments for rent', 'قصر', 'البيتزا',
     // Study corpus 2026-12-10: a town house is one dwelling, four of them or a duplex of two units several.
     'تاون هاوس على أرض 200 م²', 'تاونهاوس 3 أدوار', '4 تاون هاوس متلاصقة', 'أربعة تاون هاوس', 'دوبلكس وحدتين متعاكستين',
-    'فيلا من وحدتين', 'دوبلكس في حي هادئ', 'منتجع فيه شاليهات'];
-  const server = python('from acs_residential_access import _brief_says\nprint(json.dumps([_brief_says(t) for t in json.load(sys.stdin)]))', texts);
-  assert.deepEqual(texts.map(briefSays), server);
+    'فيلا من وحدتين', 'دوبلكس في حي هادئ', 'منتجع فيه شاليهات',
+    // B10: a villa with rental flats is a villa with units; a ruled-out flat, a tower, two villas are not.
+    'فيلا دورين والدور الأول شقتين للإيجار', 'فيلا مقسومة 4 شقق', 'فيلا دورين وملحق علوي شقة للإيجار', 'بيت شعبي فيه 3 شقق',
+    'فيلا ٣ شقق', 'فيلا محولة إلى ست شقق', 'عمارة استثمارية: فيلا للمالك وشقتين للإيجار', 'فيلا بدون شقق',
+    'فيلا دورين ما نبي شقة للإيجار', 'برج فيه شقق وفيلا معلقة', 'شقة فيها مكتب منزلي', 'فلل وشقق', 'فيلتين وشقتين',
+    'شقة دوبلكس', 'عمارة سكنية بشقتين في كل دور'];
+  const server = python(`from acs_residential_access import _brief_says, villa_units, names_block
+texts = json.load(sys.stdin)
+print(json.dumps([[_brief_says(t), villa_units(t), names_block(t)] for t in texts]))`, texts);
+  assert.deepEqual(texts.map(t => [briefSays(t), villaUnits(t), namesBlock(t)]), server);
+  assert.equal(briefSays('فيلا دورين والدور الأول شقتين للإيجار'), 'villa_with_units');
+  assert.equal(villaBrief('فيلا دورين والدور الأول شقتين للإيجار', null), false, 'the flats keep their fields');
   assert.deepEqual(['تاون هاوس على أرض 200 م²', '4 تاون هاوس متلاصقة', 'دوبلكس وحدتين متعاكستين'].map(briefSays),
     ['single_dwelling', 'apartments', 'apartments']);
   assert.equal(villaBrief(STARTER, null), true);

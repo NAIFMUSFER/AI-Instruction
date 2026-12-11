@@ -9,7 +9,7 @@ import {spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
-import {programRows,programConflicts,programOptions,floorText,floorName,ROLE_LABEL,ENSUITE_LABEL,PROGRAM_ISSUE_NAMES,PROGRAM_SCOPE_NAMES} from '../../public/app/core/floor-program.mjs';
+import {programRows,programConflicts,programOptions,flatHomes,floorText,floorName,ROLE_LABEL,ENSUITE_LABEL,PROGRAM_ISSUE_NAMES,PROGRAM_SCOPE_NAMES} from '../../public/app/core/floor-program.mjs';
 import {requirementKey,requirementLabel} from '../../public/app/core/brief-program.mjs';
 import {programFields} from '../../public/app/core/brief-reader.mjs';
 
@@ -255,6 +255,30 @@ await check('a duplex is one dwelling: the same conflicts as the server, two fla
   assert.deepEqual([total.expected, total.evidence], [2, 'إجمالي الشقق: 2']);
   assert.deepEqual(programConflicts(duplex, sent.requirements), []);
   assert.equal(server(duplex, sent.requirements.map(({source_span, ...r}) => r)).length, 0);
+});
+
+await check('a villa with rental flats counts its flats without the owner\'s home, as the server does (B10)', () => {
+  const corner = JSON.parse(readFileSync(path.join(ROOT, 'tests/remediation/fixtures/floor_program/corner_duplex_live5.program'), 'utf8'));
+  const raw = (({checks, cannot_do, ...p}) => p)(corner.program);
+  for (const level of raw.levels.slice(0, 2)) level.units[0].name = 'مسكن المالك';
+  raw.levels[1].units[0].continues_below = true;
+  const villa = python('import acs_brief_reader as B\nprint(json.dumps(B.validate_program(json.load(sys.stdin)), ensure_ascii=False))', raw);
+  const homes = python('import acs_floor_program as F\nprint(json.dumps(F.flat_homes(json.load(sys.stdin))))', villa);
+  assert.deepEqual(flatHomes(villa), homes);
+  assert.deepEqual(flatHomes(villa), [[[2, 0]]], 'the flat upstairs; the owner\'s two floors are not a flat');
+  const rows = n => [{metric: 'unit_count', expected: n}];
+  const server = r => python('import acs_floor_program as F\nc=json.load(sys.stdin)\nprint(json.dumps(F.contradictions(c["p"], c["r"]), ensure_ascii=False))', {p: villa, r});
+  for (const [n, expected] of [[1, []], [2, ['إجمالي الشقق في المتطلبات 2 والبرنامج المؤكد 1.']]]) {
+    assert.deepEqual(programConflicts(villa, rows(n)), server(rows(n)));
+    assert.deepEqual(programConflicts(villa, rows(n)), expected);
+  }
+  const f = programFields(villa);
+  assert.equal(f.units.units, 1, JSON.stringify(f.units));
+  assert.deepEqual(programConflicts(villa, f.rows), [], 'what the card fills never contradicts the program');
+  // A flat's own name never reads as the owner's home («شقة الفيلا»).
+  raw.levels[2].units[0].name = 'شقة الفيلا العلوية';
+  const named = python('import acs_brief_reader as B\nprint(json.dumps(B.validate_program(json.load(sys.stdin)), ensure_ascii=False))', raw);
+  assert.deepEqual(flatHomes(named), [[[2, 0]]]);
 });
 
 console.log('FLOOR PROGRAM UI: ' + passed + ' passed, 0 failed');
