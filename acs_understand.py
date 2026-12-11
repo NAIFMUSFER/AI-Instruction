@@ -189,7 +189,7 @@ KNOWLEDGE = r"""
 كل شقة تُفكَّك إلى غرفها الفعلية المسمّاة، كلٌّ بمستطيلها الخاص وجدرانها:
 majlis, living, kitchen, master_bed, bed2, bed3, master_bath, guest_wc, corridor, laundry, maid, balcony,
 fire_pit (مشب), basin_room (مغاسل), outdoor_kitchen (مطبخ خارجي), gym (نادي), cinema (سينما), coffee_pantry (ركن قهوة),
-light_well (منور), carport (مظلة سيارات) …
+light_well (منور), carport (مظلة سيارات), dining (مقلط) …
 أي حيّز مغلق تتجاوز مساحته 30 م² يجب أن يكون غرفة وظيفية واحدة (مجلس/صالة/موقف)، لا شقة كاملة.
 الغرف المتجاورة تتلامس ولا تتداخل؛ اجمعها داخل بصمة مبنى مدمجة ومقروءة، ولا تمدّدها إلى حدود site لمجرّد أن المساحة متاحة.
 """
