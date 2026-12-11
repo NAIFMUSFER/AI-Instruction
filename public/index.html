@@ -105,10 +105,10 @@
 <div id="app" role="img" lang="ar" aria-label="لوحة عرض ثلاثي الأبعاد (WebGL) — لا يستطيع قارئ الشاشة تفسير بكسلاتها؛ البديل النصّي الكامل متاح عبر الزرّ «فتح وصف المبنى نصًّا». 3D WebGL viewport — a screen reader cannot interpret its pixels; the full text alternative is available from the “Open the text alternative” button."></div>
 
 <div id="engineWarn" role="alert" aria-live="assertive">تعذّر تشغيل العرض ثلاثي الأبعاد في هذه الجلسة — قد لا يتوفر WebGL أو لم يكتمل تحميل المحرّك.
-  <button class="acs-u-01" id="engineWarnReload" type="button" aria-label="إعادة تحميل الصفحة — Reload the page" title="إعادة تحميل الصفحة / Reload the page">إعادة التحميل</button>
+  <button class="acs-u-01" id="engineWarnReload" type="button" aria-label="إعادة تحميل الصفحة — Reload the page" title="إعادة تحميل الصفحة">إعادة التحميل</button>
   <span class="acs-u-02">(المتصفحات القديمة جداً قد لا تدعم العرض ثلاثي الأبعاد.)</span></div>
-<button id="panelToggle" type="button" title="إظهار أو إخفاء لوحة المشروع / Show or hide the project panel" aria-label="إظهار أو إخفاء لوحة المشروع — Show or hide the project panel" aria-expanded="false" aria-controls="left"><span aria-hidden="true">☰</span><span class="mobile-label">المشروع</span></button>
-<button id="mobileToolsToggle" type="button" title="أدوات العرض والقياس / View and measurement tools" aria-label="أدوات العرض والقياس — View and measurement tools" aria-expanded="false" aria-controls="camBar"><span aria-hidden="true">◈</span><span>أدوات العرض</span></button>
+<button id="panelToggle" type="button" title="إظهار أو إخفاء لوحة المشروع" aria-label="إظهار أو إخفاء لوحة المشروع — Show or hide the project panel" aria-expanded="false" aria-controls="left"><span aria-hidden="true">☰</span><span class="mobile-label">المشروع</span></button>
+<button id="mobileToolsToggle" type="button" title="أدوات العرض والقياس" aria-label="أدوات العرض والقياس — View and measurement tools" aria-expanded="false" aria-controls="camBar"><span aria-hidden="true">◈</span><span>أدوات العرض</span></button>
 
 <!-- شاشة الدخول -->
 <div id="login">
@@ -160,7 +160,7 @@
       <h1>مشروعك <span class="pill" id="who"></span></h1>
       <div class="sub">اكتب بيانات مبناك ثم «توليد» — يظهر النموذج فوراً.</div>
     </div>
-    <button id="projectPanelClose" type="button" title="العودة إلى المبنى / Return to the building" aria-label="إغلاق لوحة المشروع والعودة إلى المبنى — Close the project panel and return to the building">✕</button>
+    <button id="projectPanelClose" type="button" title="العودة إلى المبنى" aria-label="إغلاق لوحة المشروع والعودة إلى المبنى — Close the project panel and return to the building">✕</button>
   </header>
 
     <div class="tabs" role="tablist" aria-label="أقسام لوحة المشروع — Project panel sections">
@@ -247,7 +247,7 @@
             <option value="FLOOR">أرضيات</option><option value="FURN">أثاث</option>
             <option value="OBJ">عناصر</option><option value="WINDOW">نوافذ</option>
           </select>
-          <input id="texRepeat" type="number" value="1" min="0.1" step="0.5" class="mini acs-u-09" aria-label="تكرار الصورة — Image repeat" title="تكرار الصورة / Image repeat">
+          <input id="texRepeat" type="number" value="1" min="0.1" step="0.5" class="mini acs-u-09" aria-label="تكرار الصورة — Image repeat" title="تكرار الصورة">
         </div>
         <div class="row acs-u-10">
           <label class="file acs-u-11">📷 اختر صورة<input id="doorfile" type="file" accept="image/*" hidden></label>
@@ -474,10 +474,10 @@
     <div class="acs-a11y-bar">
       <button type="button" id="acsA11yRefresh"
               aria-label="تحديث البديل النصّي من النموذج الحالي — Refresh the text alternative from the current model"
-              title="تحديث من النموذج الحالي / Refresh from the current model">↻ تحديث</button>
+              title="تحديث من النموذج الحالي">↻ تحديث</button>
       <button type="button" id="acsA11yClose"
               aria-label="إغلاق البديل النصّي — Close the text alternative"
-              title="إغلاق / Close">✕ إغلاق</button>
+              title="إغلاق">✕ إغلاق</button>
     </div>
     <div id="acsA11yBody"></div>
   </div>
@@ -487,10 +487,10 @@
 <div id="walkHUD" role="group" aria-label="لوحة التحكّم بالمشي — Walk controls">
   <div id="joy"><div id="joyKnob"></div></div>
   <div id="walkBtns" role="toolbar" aria-label="أدوات وضع المشي — Walk mode controls">
-    <button class="wbtn" type="button" id="wUp" aria-label="الصعود درجة إلى أعلى — Step up" title="الصعود درجة إلى أعلى / Step up"><span aria-hidden="true">▲</span></button>
-    <button class="wbtn" type="button" id="wDown" aria-label="النزول درجة إلى أسفل — Step down" title="النزول درجة إلى أسفل / Step down"><span aria-hidden="true">▼</span></button>
-    <button class="wbtn" type="button" id="wRun" aria-label="تبديل سرعة الجري — Toggle running speed" title="تبديل سرعة الجري / Toggle running speed"><span aria-hidden="true">🏃</span></button>
-    <button class="wbtn" type="button" id="wExit" aria-label="الخروج من وضع المشي — Exit walk mode" title="الخروج من وضع المشي / Exit walk mode"><span aria-hidden="true">✕</span></button>
+    <button class="wbtn" type="button" id="wUp" aria-label="ارتفاع إلى أعلى ما دام الزر مضغوطًا — Rise while held" title="ارتفاع إلى أعلى"><span aria-hidden="true">▲</span></button>
+    <button class="wbtn" type="button" id="wDown" aria-label="نزول إلى أسفل ما دام الزر مضغوطًا — Lower while held" title="نزول إلى أسفل"><span aria-hidden="true">▼</span></button>
+    <button class="wbtn" type="button" id="wRun" aria-label="تبديل سرعة الجري — Toggle running speed" title="تبديل سرعة الجري"><span aria-hidden="true">🏃</span></button>
+    <button class="wbtn" type="button" id="wExit" aria-label="الخروج من وضع المشي — Exit walk mode" title="الخروج من وضع المشي"><span aria-hidden="true">✕</span></button>
   </div>
   <div id="walkOpts">
     <label for="optFov">مجال الرؤية <input id="optFov" type="range" min="45" max="100" value="70"></label>
@@ -510,7 +510,7 @@
       <label class="acs-u-24" for="nmColor">🎨 تغيير اللون فوراً (بلا خادم · نتيجة لحظية)</label>
       <div class="sw" id="nmSwatches" role="group" aria-label="ألوان جاهزة — Preset colours"></div>
       <div class="row acs-u-25">
-        <input id="nmColor" type="color" value="#22c55e" aria-label="لون مخصّص — Custom colour" title="لون مخصّص / Custom colour">
+        <input id="nmColor" type="color" value="#22c55e" aria-label="لون مخصّص — Custom colour" title="لون مخصّص">
         <button class="ghost cbtn" data-surface="wall">جدران الغرفة</button>
         <button class="ghost cbtn" data-surface="floor">الأرضية</button>
         <button class="ghost cbtn" data-surface="ceiling">السقف</button>
@@ -557,19 +557,19 @@
 </svg>
 <div id="camBar" role="toolbar" aria-label="مناظير الكاميرا وأدوات القياس — Camera views and measurement tools">
   <div class="cam-heading">العرض والقياس</div>
-  <button type="button" data-view="orbit" class="on" aria-label="منظور مداري حول المبنى — Orbit view" title="منظور مداري حول المبنى / Orbit view" aria-pressed="true"><svg class="cam-ico" aria-hidden="true" focusable="false"><use href="#i-orbit"/></svg><span class="cam-label">تدوير</span></button>
-  <button type="button" data-view="arch"  aria-label="لقطة معمارية — Architectural view" title="لقطة معمارية / Architectural view" aria-pressed="false"><svg class="cam-ico" aria-hidden="true" focusable="false"><use href="#i-arch"/></svg><span class="cam-label">منظور معماري</span></button>
-  <button type="button" data-view="bird"  aria-label="عين الطائر — Bird’s-eye view" title="عين الطائر / Bird’s-eye view" aria-pressed="false"><svg class="cam-ico" aria-hidden="true" focusable="false"><use href="#i-bird"/></svg><span class="cam-label">عين الطائر</span></button>
-  <button type="button" data-view="top"   aria-label="مسقط علوي — Top view" title="مسقط علوي / Top view" aria-pressed="false"><svg class="cam-ico" aria-hidden="true" focusable="false"><use href="#i-top"/></svg><span class="cam-label">مسقط علوي</span></button>
-  <button type="button" data-view="tour"  aria-label="جولة تلقائية — Automatic tour" title="جولة تلقائية / Automatic tour" aria-pressed="false"><svg class="cam-ico" aria-hidden="true" focusable="false"><use href="#i-tour"/></svg><span class="cam-label">جولة تلقائية</span></button>
-  <button type="button" data-view="walk"  aria-label="منظور شخصي — مشي — Walk-through view" title="منظور شخصي — مشي / Walk-through view" aria-pressed="false"><svg class="cam-ico" aria-hidden="true" focusable="false"><use href="#i-walk"/></svg><span class="cam-label">مشي</span></button>
+  <button type="button" data-view="orbit" class="on" aria-label="منظور مداري حول المبنى — Orbit view" title="منظور مداري حول المبنى" aria-pressed="true"><svg class="cam-ico" aria-hidden="true" focusable="false"><use href="#i-orbit"/></svg><span class="cam-label">تدوير</span></button>
+  <button type="button" data-view="arch"  aria-label="لقطة معمارية — Architectural view" title="لقطة معمارية" aria-pressed="false"><svg class="cam-ico" aria-hidden="true" focusable="false"><use href="#i-arch"/></svg><span class="cam-label">منظور معماري</span></button>
+  <button type="button" data-view="bird"  aria-label="عين الطائر — Bird’s-eye view" title="عين الطائر" aria-pressed="false"><svg class="cam-ico" aria-hidden="true" focusable="false"><use href="#i-bird"/></svg><span class="cam-label">عين الطائر</span></button>
+  <button type="button" data-view="top"   aria-label="مسقط علوي — Top view" title="مسقط علوي" aria-pressed="false"><svg class="cam-ico" aria-hidden="true" focusable="false"><use href="#i-top"/></svg><span class="cam-label">مسقط علوي</span></button>
+  <button type="button" data-view="tour"  aria-label="جولة تلقائية — Automatic tour" title="جولة تلقائية" aria-pressed="false"><svg class="cam-ico" aria-hidden="true" focusable="false"><use href="#i-tour"/></svg><span class="cam-label">جولة تلقائية</span></button>
+  <button type="button" data-view="walk"  aria-label="منظور شخصي — مشي — Walk-through view" title="منظور شخصي — مشي" aria-pressed="false"><svg class="cam-ico" aria-hidden="true" focusable="false"><use href="#i-walk"/></svg><span class="cam-label">مشي</span></button>
   <span class="sep" aria-hidden="true"></span>
-  <button type="button" data-tool="measure" aria-label="قياس مسافة — Measure distance" title="قياس مسافة / Measure distance" aria-pressed="false"><svg class="cam-ico" aria-hidden="true" focusable="false"><use href="#i-measure"/></svg><span class="cam-label">قياس مسافة</span></button>
-  <button type="button" data-tool="area" aria-label="قياس مساحة — Measure area" title="قياس مساحة / Measure area" aria-pressed="false"><svg class="cam-ico" aria-hidden="true" focusable="false"><use href="#i-area"/></svg><span class="cam-label">قياس مساحة</span></button>
-  <button type="button" id="cbClip" aria-label="أدوات المقطع — Section tools" title="أدوات المقطع / Section tools" aria-pressed="false"><svg class="cam-ico" aria-hidden="true" focusable="false"><use href="#i-clip"/></svg><span class="cam-label">مقطع المبنى</span></button>
+  <button type="button" data-tool="measure" aria-label="قياس مسافة — Measure distance" title="قياس مسافة" aria-pressed="false"><svg class="cam-ico" aria-hidden="true" focusable="false"><use href="#i-measure"/></svg><span class="cam-label">قياس مسافة</span></button>
+  <button type="button" data-tool="area" aria-label="قياس مساحة — Measure area" title="قياس مساحة" aria-pressed="false"><svg class="cam-ico" aria-hidden="true" focusable="false"><use href="#i-area"/></svg><span class="cam-label">قياس مساحة</span></button>
+  <button type="button" id="cbClip" aria-label="أدوات المقطع — Section tools" title="أدوات المقطع" aria-pressed="false"><svg class="cam-ico" aria-hidden="true" focusable="false"><use href="#i-clip"/></svg><span class="cam-label">مقطع المبنى</span></button>
   <span class="sep" aria-hidden="true"></span>
-  <button type="button" id="cbNote" aria-label="وضع التحديد والتعليق — Select and comment mode" title="وضع التحديد والتعليق / Select and comment mode" aria-pressed="false"><svg class="cam-ico" aria-hidden="true" focusable="false"><use href="#i-note"/></svg><span class="cam-label">تعليق</span></button>
-  <button type="button" id="cbShot" aria-label="حفظ صورة من العرض — Save a snapshot of the view" title="حفظ صورة من العرض / Save a snapshot of the view" aria-pressed="false"><svg class="cam-ico" aria-hidden="true" focusable="false"><use href="#i-shot"/></svg><span class="cam-label">حفظ صورة</span></button>
+  <button type="button" id="cbNote" aria-label="وضع التحديد والتعليق — Select and comment mode" title="وضع التحديد والتعليق" aria-pressed="false"><svg class="cam-ico" aria-hidden="true" focusable="false"><use href="#i-note"/></svg><span class="cam-label">تعليق</span></button>
+  <button type="button" id="cbShot" aria-label="حفظ صورة من العرض — Save a snapshot of the view" title="حفظ صورة من العرض" aria-pressed="false"><svg class="cam-ico" aria-hidden="true" focusable="false"><use href="#i-shot"/></svg><span class="cam-label">حفظ صورة</span></button>
 </div>
 <div id="measHUD"></div>
 <div id="info"></div>

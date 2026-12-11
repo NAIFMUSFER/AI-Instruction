@@ -245,6 +245,8 @@
   /* ===== لوحة المشي ===== */
   #walkHUD{display:none;position:fixed;inset:0;z-index:25;pointer-events:none}
   #walkHUD.on{display:block}
+  /* the mouse hint under the building speaks of turning the model: not while walking (review 2026-12-11) */
+  #walkHUD.on ~ #tip{display:none}
   #joy{position:absolute;left:22px;bottom:26px;width:132px;height:132px;border-radius:50%;
     background:#0c162b99;border:2px solid #ffffff33;pointer-events:auto;touch-action:none}
   #joyKnob{position:absolute;left:41px;top:41px;width:50px;height:50px;border-radius:50%;
@@ -1278,8 +1280,8 @@ body.acs-guest-fallback-active>#guestIntro{z-index:46}
   .guest-intro-swap {
     display: flex; align-items: flex-end; justify-content: center; position: absolute; z-index: 3;
     inset-block-end: 12px; inset-inline-start: 12px; width: 92px; height: 136px; padding: 0 0 7px;
-    border: 0; border-radius: 12px; background: linear-gradient(to top, rgb(0 0 0 / 70%), rgb(0 0 0 / 0%) 44%);
-    color: #fff; font: 700 13px/1.2 var(--ui-font); cursor: pointer;
+    border: 0; border-radius: 12px; background: linear-gradient(to top, rgb(0 0 0 / 80%), rgb(0 0 0 / 55%) 26%, rgb(0 0 0 / 0%) 54%);
+    color: #fff; font: 700 13px/1.2 var(--ui-font); cursor: pointer; text-shadow: 0 1px 2px rgb(0 0 0 / 70%);
   }
   /* The plan is read whole: it keeps clear of the small picture and the caption. */
   .guest-intro-gallery[data-main="plan"] { background: #fff; }
