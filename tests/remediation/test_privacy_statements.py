@@ -164,5 +164,41 @@ class SpeakingInsteadOfTyping(unittest.TestCase):
         self.assertIn("attachVoiceInput($('cwBrief'),{after:$('cwBriefCount')});attachVoiceInput($('cwChat'));", WORKSPACE_UI)
 
 
+class WhoRunsAcsAndHowToReachIt(unittest.TestCase):
+    """Owner 2026-12-11: the studio is «استوديو البناء» and the contact address is the
+    owner's own. The page, security.txt and every link to the contact section agree."""
+
+    MAIL = "whili9070@gmail.com"
+    SECURITY = (ROOT / "public/.well-known/security.txt").read_text(encoding="utf-8")
+
+    def test_the_page_names_the_studio_and_its_address_in_both_languages(self):
+        section = re.search(r'<section class="card" id="contact">(.*?)</section>', ARABIC, re.S)
+        self.assertIsNotNone(section, "section 7 carries the id the links point at")
+        text = plain(section.group(1))
+        self.assertIn("يدير منصّة ACS استوديو البناء", text)
+        self.assertIn(self.MAIL, text)
+        self.assertIn('href="mailto:%s"' % self.MAIL, section.group(1))
+        self.assertIn("ACS is run by استوديو البناء", plain(ENGLISH))
+        self.assertIn(self.MAIL, plain(ENGLISH))
+
+    def test_security_txt_points_at_the_same_address_and_has_not_expired(self):
+        fields = dict(line.split(": ", 1) for line in self.SECURITY.splitlines()
+                      if line and not line.startswith("#"))
+        self.assertEqual(fields["Contact"], "mailto:" + self.MAIL)
+        self.assertEqual(fields["Canonical"], "https://naifmusfer.com/.well-known/security.txt")
+        self.assertTrue(fields["Policy"].endswith("/privacy.html#contact"))
+        from datetime import datetime, timezone
+        expires = datetime.strptime(fields["Expires"], "%Y-%m-%dT%H:%M:%S.000Z").replace(tzinfo=timezone.utc)
+        self.assertGreater(expires, datetime.now(timezone.utc),
+                           "security.txt has expired: set Expires up to a year ahead (RFC 9116)")
+
+    def test_the_contact_links_reach_section_7(self):
+        link = '<a href="/privacy.html#contact" target="_blank" rel="noopener">تواصل معنا</a>'
+        self.assertIn(link, (ROOT / "public/index.html").read_text(encoding="utf-8"))
+        self.assertIn(link, WORKSPACE_UI)
+        self.assertIn('<a href="/privacy.html#contact">تواصل معنا</a>',
+                      (ROOT / "public/404.html").read_text(encoding="utf-8"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

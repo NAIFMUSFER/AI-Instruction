@@ -1130,6 +1130,7 @@ jobs:
             tests/remediation/test_bim_space_precision.py \
             tests/remediation/test_roof_ifc_semantics.py \
             tests/remediation/test_stair_ifc_reader.py \
+            tests/remediation/test_ifc_space_aggregation.py \
             tests/remediation/test_approved_exports_complete.py \
             tests/remediation/test_approved_3d_matches_drawings.py \
             tests/remediation/test_owner_villa_exports.py \

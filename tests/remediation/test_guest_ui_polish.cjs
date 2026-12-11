@@ -126,8 +126,11 @@ async function run(){
    await page.locator('#guestPlan').click();
    const plan=await page.locator('#guestPlanDialog').evaluate(dialog=>{
     const s=getComputedStyle(document.getElementById('guestPlanTitle'));
-    return {fg:s.color,bg:getComputedStyle(dialog).backgroundColor};});
+    return {fg:s.color,bg:getComputedStyle(dialog).backgroundColor,styled:!!document.getElementById('guestPlanStyle')?.sheet,
+     shown:getComputedStyle(dialog).visibility};});
    assert.ok(contrast(plan.fg,plan.bg)>=4.5,width+': plan title contrast '+contrast(plan.fg,plan.bg).toFixed(2));
+   // Final audit 2026-12-11 (UX-1): the plan's style loads with the page, so the dialog never opens unstyled.
+   assert.deepEqual([plan.styled,plan.shown],[true,'visible'],width+': the plan dialog opens styled');
    // The whole floor in view, the numbered rooms named in a key that opens, and no line
    // of text under the buttons (owner's phone 2026-12-01: the key once squeezed both).
    const layout=()=>page.locator('#guestPlanDialog').evaluate(()=>{

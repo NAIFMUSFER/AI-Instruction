@@ -122,6 +122,23 @@ for k in TARGETS + GLAZED:
         all(len(e['args']) == 13 for e in ents.values() if e['type'] in ('IFCDOOR', 'IFCWINDOW')),
         json.dumps(sorted({(e['type'], len(e['args'])) for e in ents.values()
                            if e['type'] in ('IFCDOOR', 'IFCWINDOW')})))
+    # AE-7: IfcSpace is a spatial structure element, and IFC4 WR31 keeps it out of
+    # IfcRelContainedInSpatialStructure; its storey aggregates it instead.
+    space_ids = {n for n, e in ents.items() if e['type'] == 'IFCSPACE'}
+    held = [r.n for e in ents.values() if e['type'] == 'IFCRELCONTAINEDINSPATIALSTRUCTURE'
+            for r in e['args'][4]]
+    parents = [(e['args'][4].n, r.n) for e in ents.values() if e['type'] == 'IFCRELAGGREGATES'
+               for r in e['args'][5] if r.n in space_ids]
+    chk('%s: no space is in a containment relation (IFC4 WR31)' % k,
+        space_ids and not space_ids & set(held))
+    chk('%s: every space is aggregated once, into a storey' % k,
+        sorted(c for _, c in parents) == sorted(space_ids)
+        and all(ents[s]['type'] == 'IFCBUILDINGSTOREY' for s, _ in parents))
+    # AE-2: an exterior space (pool, deck, terrace, parking) is EXTERNAL, the rest INTERNAL.
+    kinds = sorted(B._enum(ents[n]['args'][9]) for n in space_ids)
+    exterior = sum(1 for s in res['exchange']['spaces'] if s['exterior'])
+    chk('%s: exterior spaces are EXTERNAL and every other space INTERNAL' % k,
+        kinds == sorted(['EXTERNAL'] * exterior + ['INTERNAL'] * (len(space_ids) - exterior)), kinds)
     chk('%s: no object is invented beyond the declared mapping' % k,
         all(t.upper() in [x['entity'].upper() for x in B.SPEC['entity_support']]
             or t.startswith('IFCREL') or t in (

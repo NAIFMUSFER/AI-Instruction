@@ -795,10 +795,12 @@ remote = [u for u in srcs + all_links
           or (u.startswith('https://') and 'acs-engine.onrender.com' not in u)]
 chk('the page loads no remote script or stylesheet at runtime', remote == [],
     ', '.join(remote[:3]))
-chk('the shell declares scripts and exactly the studio, connected workspace and guest stylesheets',
+# The visitor's plan dialog style loads with the page (final audit 2026-12-11): added when the
+# dialog opened, the plan showed unstyled first.
+chk('the shell declares scripts and exactly the studio, connected workspace, guest and guest plan stylesheets',
     len(srcs) >= 2 and sorted(links) == [
         '/app/styles/app.css', '/app/styles/connected-workspace.css',
-        '/app/styles/guest-workspace.css'],
+        '/app/styles/guest-floor-plan.css', '/app/styles/guest-workspace.css'],
     'scripts=%r css=%r' % (srcs, links))
 _ref_missing = []
 for u in srcs + links:

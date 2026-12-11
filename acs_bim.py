@@ -16,7 +16,7 @@
 import hashlib
 import json
 from decimal import Decimal
-from acs_geometry_contract import plan_north_deg, wall_edges
+from acs_geometry_contract import exterior_space, plan_north_deg, wall_edges
 import math
 import os
 
@@ -452,13 +452,15 @@ def build_exchange(project, options=None):
             sid = "%s.flr_%s.%s.%s" % (bid, idx, lv.get("template"), r.get("id"))
             aid = "%s.%s" % (lv.get("template"), r.get("id"))
             if include_spaces and scope in ("ALL", "SPACES_ONLY", "LEVELS"):
+                # exterior: acs_geometry_contract's rule for a pool, a deck, a
+                # terrace or a parking bay; the IFC writes it EXTERNAL (AE-2).
                 ex["spaces"].append({
                     "canonical_id": sid, "authoring_id": aid,
                     "name": r.get("name") or str(r.get("id")),
                     "number": str(r.get("id")), "level_index": idx,
                     "elevation": elev, "height": coordinate(rh),
                     "footprint": [x, z, w, d],
-                    "area_m2": _q(w * d)})
+                    "area_m2": _q(w * d), "exterior": exterior_space(r)})
                 outline = RS.footprint(r) if RS.has_shape(r) else None
                 if outline:
                     # Room shapes (stage 3): a room with bays or chamfers is its outline
@@ -598,9 +600,16 @@ def serialise_ifc(exchange, generated_at=None, extension=None):
     """يكتب ملفّ IFC4 حقيقياً بصيغة ISO-10303-21. الجسم حتمي بالكامل.
 
     ``extension`` (optional) writes further products before the storey
-    containment relations: ``extension.write(f, refs)``. A space may carry
+    relations: ``extension.write(f, refs)``. ``refs["contained"]`` holds the
+    physical elements of each storey, never a space. A space may carry
     ``base_offset`` (its floor above the storey) and ``floor_elevation``; both
     are absent from build_exchange's own output, so its bytes do not change.
+
+    A storey's spaces are its IfcRelAggregates; its physical elements are its
+    IfcRelContainedInSpatialStructure. IfcSpace is a spatial structure element,
+    and IFC4 WR31 forbids one among the elements a structure contains (AE-7).
+    A space the exchange marks ``exterior`` has PredefinedType ``.EXTERNAL.``,
+    every other ``.INTERNAL.`` (AE-2).
     """
     f = StepFile(exact_numbers=(exchange.get("config") or {}).get("scope") == "SPACES_ONLY")
     mh = exchange.get("model_hash")
@@ -668,7 +677,7 @@ def serialise_ifc(exchange, generated_at=None, extension=None):
     def local(idx):
         return storey_pl.get(idx) or bldg_pl
 
-    space_refs = {}
+    space_refs, aggregated = {}, {}
     for sp in exchange["spaces"]:
         x, z, w, d = sp["footprint"]
         # The placement is the canonical north-west corner; the footprint
@@ -690,11 +699,12 @@ def serialise_ifc(exchange, generated_at=None, extension=None):
                          f.real(sp["height"])))
         shp = f.add("IFCSHAPEREPRESENTATION", "%s,'Body','SweptSolid',(%s)" % (ctx, solid))
         pds = f.add("IFCPRODUCTDEFINITIONSHAPE", "$,$,(%s)" % shp)
-        ref = f.add("IFCSPACE", "'%s',%s,%s,$,$,%s,%s,%s,.ELEMENT.,.INTERNAL.,%s"
+        ref = f.add("IFCSPACE", "'%s',%s,%s,$,$,%s,%s,%s,.ELEMENT.,.%s.,%s"
                     % (guid(sp["canonical_id"]), owner, step_string(sp["name"]), pl, pds,
-                       step_string(sp["number"]), f.real(sp.get("floor_elevation", sp["elevation"]))))
+                       step_string(sp["number"]), "EXTERNAL" if sp.get("exterior") else "INTERNAL",
+                       f.real(sp.get("floor_elevation", sp["elevation"]))))
         space_refs[sp["canonical_id"]] = ref
-        contained.setdefault(sp["level_index"], []).append(ref)
+        aggregated.setdefault(sp["level_index"], []).append(ref)
 
     # IFC4 IfcSpatialZone has an independent placement/shape and is not a
     # storey/space. Referencing it from the building is non-hierarchical; it
@@ -857,12 +867,16 @@ def serialise_ifc(exchange, generated_at=None, extension=None):
                             "spaces": dict(space_refs)})
 
     for lv in exchange["levels"]:
+        storey = storeys[exchange["levels"].index(lv)]
+        spaces = aggregated.get(lv["index"]) or []
+        if spaces:
+            f.add("IFCRELAGGREGATES", "'%s',%s,$,$,%s,(%s)"
+                  % (guid("aggregate-spaces:%s" % lv["canonical_id"]), owner, storey,
+                     ",".join(spaces)))
         items = contained.get(lv["index"]) or []
-        if not items:
-            continue
-        f.add("IFCRELCONTAINEDINSPATIALSTRUCTURE", "'%s',%s,$,$,(%s),%s"
-              % (guid("contain:%s" % lv["canonical_id"]), owner, ",".join(items),
-                 storeys[exchange["levels"].index(lv)]))
+        if items:
+            f.add("IFCRELCONTAINEDINSPATIALSTRUCTURE", "'%s',%s,$,$,(%s),%s"
+                  % (guid("contain:%s" % lv["canonical_id"]), owner, ",".join(items), storey))
 
     body = "\n".join(f.lines)
     stamp = generated_at or "1970-01-01T00:00:00"
@@ -1782,6 +1796,32 @@ def stage_import(text, file_name=None, options=None, import_id=None, imported_at
     for host, items in rel["contains"].items():
         for it in items:
             storey_of[it] = host
+    # IFC4 puts a space in its storey by IfcRelAggregates (storey -> space, or a
+    # space decomposed into spaces), never by containment (WR31). Read it there;
+    # a containment the file states is kept as stated. An aggregation cycle is
+    # refused before this (BIM_CONTAINMENT_CYCLE) and the walk is bounded too.
+    parent_of = {}
+    for host, items in rel["aggregates"].items():
+        for it in items:
+            parent_of.setdefault(it, host)
+
+    def is_storey(n):
+        return n is not None and n in ents and ents[n]["type"] == "IFCBUILDINGSTOREY"
+
+    for eid in step["order"]:
+        if ents[eid]["type"] != "IFCSPACE" or eid in storey_of:
+            continue
+        up = parent_of.get(eid)
+        for _ in range(int(LIMITS["max_placement_depth"])):
+            if is_storey(up):
+                storey_of[eid] = up
+                break
+            if up is None or up not in ents or ents[up]["type"] != "IFCSPACE":
+                break
+            if is_storey(storey_of.get(up)):
+                storey_of[eid] = storey_of[up]
+                break
+            up = parent_of.get(up)
     space_of_storey = {}
 
     out_entities = []

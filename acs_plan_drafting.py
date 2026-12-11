@@ -1645,8 +1645,14 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
     chains = _chains(bounds, chain_runs, all_openings, chain_t, _feature_marks(shaped, t) if shaped else None)
 
     # Inside an envelope every room that is not open to the air is enclosed, even
-    # an open-plan zone with no wall of its own.
-    enclosed = [r for r in rooms if any(present_edges(r["rect"]).values()) or (envelope and not open_air(r))]
+    # an open-plan zone with no wall of its own. A space open to the air enters the
+    # footprint only when recessed into the building (walls on two sides or more, a
+    # porch inside the west wall); a pool deck or outdoor seat that only meets the
+    # house wall counted 48 m² into a pool villa's footprint (final audit 2026-12-11, AE-1).
+    def walled_sides(room):
+        return sum(1 for present in present_edges(room["rect"]).values() if present)
+    enclosed = [r for r in rooms if (walled_sides(r) >= 2 if open_air(r) else
+                                     (walled_sides(r) > 0 or envelope))]
     area_rects = [(r["rect"][0], r["rect"][1], r["rect"][0] + r["rect"][2], r["rect"][1] + r["rect"][3]) for r in enclosed]
     ax, az, area_cells = _grid(area_rects + cut_rects + low_rects + glazed_rects, [])
     gross = _cells_area(ax, az, area_cells) if area_cells and level.get("kind") != "roof" else None
@@ -1662,6 +1668,7 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
             size = next(float(c["size"]) for c in RS._items(room, "chamfers") if c.get("id") == wall["id"])
             if not _legs_covered(room, wall["corner"], others):
                 gross += _chamfer_gross(room, wall["corner"], size, t, wall["solid"] is not None)
+    roof_sheet = level.get("kind") == "roof"
     drafting_defaults = list(DRAFTING_DEFAULTS)
     if envelope:
         drafting_defaults.append("envelope_wall_on_open_plan_outline")
@@ -1676,11 +1683,17 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
         "bounds": bounds, "walls": walls, "doors": doors, "windows": windows, "docks": docks,
         "stairs": stairs, "lifts": lifts, "separations": [separations[k] for k in sorted(separations)],
         "tags": tags, "chains": chains,
-        "net_area_total_m2": _q(sum(tag["net_area_m2"] for tag in tags)),
+        # The rooms' net total leaves out the spaces open to the air, which are given
+        # apart (a pool counted as a room made the net larger than the footprint). A roof
+        # sheet is all roof decks: its total stays the roof's.
+        "net_area_total_m2": _q(sum(tag["net_area_m2"] for tag in tags if roof_sheet or not open_air(tag))),
         "gross_area_outer_faces_m2": None if gross is None else _q(gross),
         "drafting_defaults": drafting_defaults, "not_drawn": list(NOT_DRAWN),
         "skipped": skipped,
     }
+    outdoor = [] if roof_sheet else [tag["net_area_m2"] for tag in tags if open_air(tag)]
+    if outdoor:                          # a plan without such spaces keeps its exact content
+        geometry["net_area_open_air_m2"] = _q(sum(outdoor))
     if shaped:                           # a plan without bays or chamfers keeps its exact content
         geometry["walls"]["features"] = [{k: v for k, v in wall.items() if k != "outer_area_m2"}
                                          for wall in feature_walls]
@@ -2830,6 +2843,9 @@ def sheet_ops(draft: dict, sheet: dict, paper: Paper, *, model: dict, page_numbe
         ops.append(_line("A-ANNO-TTLB", (lx, y), (rx, y), space="paper"))
         # Arabic label right, figure left: two runs so bidi never reorders «446.31 م²».
         totals = [("مجموع المساحات الصافية", draft["net_area_total_m2"])]
+        if draft.get("net_area_open_air_m2"):
+            totals = [("مجموع المساحات الصافية الداخلية", draft["net_area_total_m2"]),
+                      ("مساحات مكشوفة (مسبح، سطح، جلسة خارجية)", draft["net_area_open_air_m2"])]
         if draft["gross_area_outer_faces_m2"] is not None:
             totals.append(("مساحة المسقط حتى الوجه الخارجي للجدران", draft["gross_area_outer_faces_m2"]))
         for label, value in totals:
