@@ -322,6 +322,11 @@ jobs:
           bash tools/ci_run.sh --log logs/js-parity.log \
                --label "room shapes: page 3D and server agree" --runner "node" \
                    tests/remediation/test_room_shape_3d_parity.mjs || rc=1
+          # The visitor's DXF reader: storeys laid on their stair, the site by name (pools,
+          # yards, gates, fence), parts it cannot place said in Arabic.
+          bash tools/ci_run.sh --log logs/js-parity.log \
+               --label "visitor DXF reader: storeys and site" --runner "node" \
+                   tests/remediation/test_plan_import.mjs || rc=1
           exit $rc
       - uses: actions/upload-artifact@v4
         if: always()
