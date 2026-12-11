@@ -864,6 +864,13 @@ def generation_command(command, *, kept=False):
     from acs_plan_projection import _requirements
     from types import SimpleNamespace
     _requirements(SimpleNamespace(requirements_json=canonical(requirements), brief=brief))
+    if not kept and "resume_job_id" not in out:
+        # The plot typed in the fields is the one the brief says (acs_brief_check.plot_conflict);
+        # a job already started is resumed as it was checked then.
+        import acs_brief_check as BC
+        clash = BC.plot_conflict(brief, requirements)
+        if clash:
+            raise PlanError("BRIEF_FIELDS_CONFLICT", clash)
     if "source_id" not in out:  # an uploaded plan is read as drawn
         _villa_bathrooms_preflight(brief, requirements)
     if "plot" in out:
