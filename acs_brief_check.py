@@ -333,6 +333,11 @@ def _token_match(want, have):
 # ── extraction ───────────────────────────────────────────────────────────────
 _HEADERS = (("ارضي", 0), ("اول", 1), ("ثاني", 2), ("ثالث", 3), ("رابع", 4), ("خامس", 5))
 _HEADER = re.compile(r"^\s*[-•*]?\s*(?:ال)?(?:دور|طابق)\s+(?:ال)?(ارضي|اول|ثاني|ثالث|رابع|خامس)\S*\s*:")
+# The signed-in page appends «نوع المشروع: …» and the form's values to the brief (brief-program.mjs
+# buildBriefProgram, residential-options.mjs): what comes before it is the owner's own words
+# (acs_programs.owner_words). Live job f5637e48 (2026-12-11): the owner's «غرفة نوم ماستر
+# بحمامها … وثلاثة حمامات» added up with the form's «4 حمامات ودورات مياه منها …» read 7.
+_FORM_LINE = re.compile(r"(?m)^[ \t]*نوع المشروع[ \t]*:")
 
 
 class _Reader:
@@ -348,6 +353,8 @@ class _Reader:
             header = _HEADER.match(self.text[start:end])
             level = dict(_HEADERS)[header.group(1)] if header else None
             self.lines.append((start, end, level))
+        form = _FORM_LINE.search(self.low)
+        self.owner_end = form.start() if form else len(self.text)
 
     def original(self, start, end):
         """The brief's own text of the normalised span [start, end)."""
@@ -1099,10 +1106,14 @@ def _relation(low, group, one, family):
 
 def _totals(reader):
     """One requested row per floor (by the brief's floor headers) for the bedrooms and
-    one for the bathrooms the brief asks for (see above)."""
+    one for the bathrooms the brief asks for (see above), in the owner's own words: the
+    form's values after «نوع المشروع:» are requirement rows of their own (villaRows,
+    programRows, a «عدد غرف النوم: 4» line each), so its summary line is not read again."""
     for family, read in (("bedroom", _bedrooms), ("bathroom", _bathrooms)):
         by_level = {}
         for g in _groups(reader, family):
+            if g.start >= reader.owner_end:
+                continue
             by_level.setdefault(reader.level_at(g.start), []).append(g)
         for level, groups in by_level.items():
             found = read(reader, level, groups)
@@ -1115,7 +1126,8 @@ def _totals(reader):
 
 
 def _named(reader, level, pattern, keep):
-    return [m for m in pattern.finditer(reader.low) if reader.level_at(m.start()) == level and keep(m)]
+    return [m for m in pattern.finditer(reader.low)
+            if m.start() < reader.owner_end and reader.level_at(m.start()) == level and keep(m)]
 
 
 def _inline_floor(low, pos):
