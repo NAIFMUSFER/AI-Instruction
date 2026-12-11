@@ -56,8 +56,12 @@ export const SHOWN_STARTERS = 6;
 export const briefLength = text => Array.from(String(text ?? '').trim()).length;
 export const overLimitText = (length, limit) => 'الوصف \u200e' + length + ' حرف، والحد \u200e' + limit + ' حرف. اختصره ثم أرسله.';
 // Rows a later step or a review decision derives from the owner's: the chosen option's flats
-// and rooms, the villa program, a confirmed floor program, a decision on one version.
-const DERIVED_SOURCES = new Set(['brief:program', 'brief:selected-option', 'brief:villa-program', 'review:owner']);
+// and rooms, the villa program, a confirmed floor program, a decision on one version, and the
+// sizes the designer read off his uploaded drawing (acs_room_dimensions.DRAWN_SOURCE). Those
+// belong to the version they were read for; the next design reads the drawing again. Loaded
+// into the table they had no use, so each became «مقاس غرفة النوم» and two equal sizes
+// (غسيل 2 × 3، منور 2 × 3) refused «التالي» as a repeat (live QA 2026-12-11).
+const DERIVED_SOURCES = new Set(['brief:program', 'brief:selected-option', 'brief:villa-program', 'review:owner', 'designer:drawing']);
 // The owner's own words of a saved brief: buildBriefProgram appends «نوع المشروع: …», and the
 // form values, the chosen option and every review decision come after it.
 // acs_designer_workspace.PLAN_BRIEF: an uploaded plan with no description is «transcribe my plan».

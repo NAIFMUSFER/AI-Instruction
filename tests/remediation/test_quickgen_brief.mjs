@@ -10,6 +10,8 @@
 // A-8  «ثلاثة أدوار» is the floor count; a flat's own counts fill the flat fields; each empty
 //      field is asked about once, naming the value the brief gives.
 // A-2  the shipped step-١ submit asks where the parking goes before any card counts the flats.
+// Live QA 2026-12-11: a design read off an uploaded drawing reopens step ١ without the sizes read
+//      off the drawing for that version, so «التالي» is not refused as a repeated bedroom size.
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
@@ -237,6 +239,30 @@ await check('a project reopened on another device restores the owner\'s rows and
   editor.fill(null);
   assert.deepEqual(table(), [['stated_room_size_m', 'kitchen', '3.5 × 3']]);
   assert.doesNotThrow(() => editor.program(), 'before: «نوع المتطلب غير مدعوم.»');
+});
+
+await check('a design read off an uploaded drawing reopens with the owner\'s rows only, not the sizes read for that version', () => {
+  // Live QA 2026-12-11, project «رفع-مخطط-صورة»: the version's ten sizes read off the drawing
+  // (acs_room_dimensions.drawn_row: no role) filled the table as «مقاس غرفة النوم», and
+  // «غرفة الغسيل 2 × 3» beside «منور 2 × 3» refused «التالي»: «تكرار في مقاس غرفة النوم 2 × 3. احذف أحد السطرين.»
+  const drawnSource = readFileSync(path.join(ROOT, 'acs_room_dimensions.py'), 'utf8').match(/^DRAWN_SOURCE = "([^"]+)"/m)[1];
+  const drawn = (id, name, label) => ({id, metric: 'stated_room_size_m', source: 'inferred', source_id: drawnSource, confirmed: true,
+    evidence: 'مكتوب على مخططك: ' + name + ' 2 × 3', expected: 6, label, shown: '2 × 3 م صافيًا', room_id: id, sides: [2, 3],
+    count: 1, basis: 'clear', proposed: [1.8, 3]});
+  const requirements = [
+    {id: 'brief-0', metric: 'site_width_m', expected: 20, source: 'inferred', source_id: 'brief:text', evidence: 'أرض 20 × 25 م', confirmed: true},
+    {id: 'brief-2', metric: 'level_count', expected: 3, source: 'requested', source_id: 'brief:form', evidence: 'عدد الأدوار: 3', confirmed: true},
+    {id: 'read-size', metric: 'stated_room_size_m', role: 'kitchen', family: 'kitchen', sides: [3.5, 3], basis: 'clear', count: 1,
+     expected: 10.5, source: 'requested', source_id: 'brief:text', evidence: 'مطبخ 3.5 × 3', confirmed: true},
+    drawn('drawn-room-size-m', 'غسيل', 'مقاس غرفة الغسيل'), drawn('drawn-room-size-m-2', 'منور', 'مقاس «منور»')];
+  store.clear();
+  editor.fill({brief: TEXT, requirements});
+  assert.deepEqual(table(), [['stated_room_size_m', 'kitchen', '3.5 × 3']], 'before: two more rows «bedroom 2 × 3»');
+  assert.equal(String($('cwLevels').value), '3');
+  const p = editor.program();
+  assert.ok(!p.requirements.some(r => r.source_id === drawnSource), 'the next design reads the drawing again');
+  assert.deepEqual(p.requirements.filter(r => r.metric === 'stated_room_size_m').map(r => [r.role, r.sides]), [['kitchen', [3.5, 3]]]);
+  assert.deepEqual(errors, []);
 });
 
 await check('the shipped step-١ submit asks where the parking goes before any card counts the flats (A-2)', () => {
