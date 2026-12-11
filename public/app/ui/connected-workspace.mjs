@@ -1,5 +1,5 @@
 import {parseReviewFile} from '../core/plan-review-packet.mjs';
-import {briefLength,createBriefEditor,overLimitText,ownerText as ownerWords} from './brief-review.mjs';
+import {PLAN_BRIEF,briefLength,createBriefEditor,overLimitText,ownerText as ownerWords} from './brief-review.mjs';
 import {createBuildingType,freeTrialText,trialLimit} from './building-type.mjs';
 import {createPlotRules} from './plot-rules.mjs';
 import {createPlanUpload,TRANSCRIPTION} from './plan-upload.mjs';
@@ -1627,8 +1627,12 @@ async function generation(option) {
 // designs, checks with ACS's rules, draws and models; its result is saved as a
 // normal revision, so review, approval and 3D work as for any plan. Its revision
 // note is DESIGN_NOTE (design-status.mjs).
-// acs_designer_workspace.PLAN_BRIEF: an uploaded plan with no description is «transcribe my plan».
-const PLAN_BRIEF='صمّم المبنى كما في مخططي المرفوع.';
+// An uploaded plan with no description: PLAN_BRIEF (brief-review.mjs) stands for it on every way in.
+// «اقتراح تعديلات حسب وصفي» has nothing to follow without the owner's words (owner 2026-12-11:
+// «جرب بدون كتابة الوصف ارفع مخططات جاهزه»; «التالي» answered «اكتب وصف المشروع أولًا.» to a saved plan).
+const REVISE_NEEDS_BRIEF='اكتب في الوصف التعديلات التي تريدها على مخططك، أو اختر «قراءة التوزيع الحالي للمراجعة» في «ماذا نفعل بالمخطط؟».';
+// The plan comes first: with nothing saved, command() asks for it before the description is.
+function planBrief(){if(!planUpload?.isRead())return '';if($('cwSourceMode').value==='revise'){planUpload.command();throw new Error(REVISE_NEEDS_BRIEF);}return PLAN_BRIEF;}
 // Which set of files counts (L3-15): said in step ٤ beside the downloads.
 const REFERENCE_SET='هذه ملفات المرجع: تُرسم من النسخة المعتمدة نفسها، بالمقاسات التي راجعتها.';
 const DESIGNER_SET='أما «ملفات التصميم» في الخطوة 3 فهي ما سلّمه المصمم كما هو، للاطلاع.';
@@ -1672,6 +1676,8 @@ const designNotices=v=>Array.isArray(v)?v.filter(n=>typeof n==='string'&&n.lengt
 // session showed it empty. Before a design starts the description is kept only in this browser (the
 // brief editor's draft); the server has no brief store until a design or a reading runs.
 const BRIEF_KEPT_HERE='وصفك محفوظ في هذا المتصفح فقط، ولا يُحفظ في حسابك قبل أن يبدأ التصميم.';
+// Said only when there is a description to keep.
+const keptHere=brief=>brief?'، و'+BRIEF_KEPT_HERE:'.';
 async function designFull(){
   if(pendingJob)throw new Error('توجد مهمة معلّقة. استعد حالتها أولًا.');
   const brief=typePick.forDesigner($('cwBrief').value.trim());
@@ -1688,7 +1694,7 @@ async function designFull(){
   const stated=briefEditor.stated(brief||(uploaded?PLAN_BRIEF:''),shown),sent=stated.requirements.length?stated.brief:brief;
   // A drawing sent without a description: the drawing is the request, nothing to list.
   const holds=brief||stated.requirements.length?await designHeld(sent,stated.requirements,source):null;
-  if(uploaded&&!await confirmPaid('يفتح المصمم مخططك المرفوع نفسه (صورة أو PDF أو ملف أوتوكاد DXF، ويأخذ مقاسات DXF من الملف نفسه) وينقله كما رسمته: الأرض والغرف ومقاساتها والمسبح والحدائق، ثم يكمل ما ينقصه حسب اختيارك ويذكر كل إضافة. يرسم المخططات وملف AutoCAD والمجسم ويكتب تقريرًا. '+PLAN_TO_PROVIDER+' '+BRIEF_TO_PROVIDER+' يستغرق عادةً من 20 إلى 37 دقيقة، '+freeTrialText(state)+' النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص.','ابدأ التصميم من مخططي','تصميم كامل من مخططك المرفوع؟',holds)){status('لم يبدأ التصميم. مخططك المرفوع محفوظ في مشروعك، و'+BRIEF_KEPT_HERE);return;}
+  if(uploaded&&!await confirmPaid('يفتح المصمم مخططك المرفوع نفسه (صورة أو PDF أو ملف أوتوكاد DXF، ويأخذ مقاسات DXF من الملف نفسه) وينقله كما رسمته: الأرض والغرف ومقاساتها والمسبح والحدائق، ثم يكمل ما ينقصه حسب اختيارك ويذكر كل إضافة. يرسم المخططات وملف AutoCAD والمجسم ويكتب تقريرًا. '+PLAN_TO_PROVIDER+' '+BRIEF_TO_PROVIDER+' يستغرق عادةً من 20 إلى 37 دقيقة، '+freeTrialText(state)+' النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص.','ابدأ التصميم من مخططي','تصميم كامل من مخططك المرفوع؟',holds)){status('لم يبدأ التصميم. مخططك المرفوع محفوظ في مشروعك'+keptHere(brief));return;}
   if(!uploaded&&!await confirmPaid('يفهم المصمم وصفك كما كتبته، ويصمم المبنى ويفحصه بمعايير ACS، ويرسم المخططات وملف AutoCAD والمجسم ويكتب تقريرًا بكل افتراض. '+BRIEF_TO_PROVIDER+' يستغرق عادةً من 20 إلى 37 دقيقة، '+freeTrialText(state)+' النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص. يمكنك مغادرة الصفحة والعودة لمتابعته.','ابدأ التصميم الكامل','بدء التصميم الكامل؟',holds)){status('لم يبدأ التصميم. '+BRIEF_KEPT_HERE);return;}
   const body={action:'design',job_id:crypto.randomUUID(),brief:sent,expected_head:state?.head||null,confirmed:true,...source,
     ...(stated.requirements.length?{requirements:stated.requirements}:{})};
@@ -1696,7 +1702,7 @@ async function designFull(){
   setBusy(true);$('cwRecoverJob').hidden=false;status('جارٍ بدء التصميم الكامل وحفظ رقم المهمة…');revealProgress();
   try{
     let result;
-    try{result=await api(body);}catch(e){if(refusedByServer(e)){await refusedGeneration(e,'التصميم',' لم يبدأ التصميم ولم يُحتسب عليك شيء، و'+BRIEF_KEPT_HERE);return;}throw e;}
+    try{result=await api(body);}catch(e){if(refusedByServer(e)){await refusedGeneration(e,'التصميم',' لم يبدأ التصميم ولم يُحتسب عليك شيء'+keptHere(brief));return;}throw e;}
     await handleJob(result.job);
   }
   catch(e){progressPhase('UNKNOWN');
@@ -2803,7 +2809,7 @@ function mount(){
   const showApproved=el('button','عرض النسخة المعتمدة (للتحقق)',null,'cw-quiet');showApproved.id='cwShowApproved3D';showApproved.type='button';showApproved.hidden=true;
   $('cwShow3D').after(showApproved);
   showApproved.addEventListener('click',()=>run(async()=>{showApproved.hidden=true;await exportFile('gltf',true);focusViewer(showApproved);}));
-  briefEditor=createBriefEditor(root,{storageKey:draftKey,onError:safeError,siteOptional:()=>planUpload?.plotOptional()===true,
+  briefEditor=createBriefEditor(root,{storageKey:draftKey,onError:safeError,siteOptional:()=>planUpload?.plotOptional()===true,planBrief,
     // A designer-only example (a clinic, offices…): the quick generator folds away,
     // so «صمّم المشروع بالكامل» under the description is the way on.
     onDesignerExample:()=>{if(root.classList.contains('cw-quick-open'))quickOpen(false);},
