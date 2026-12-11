@@ -524,9 +524,11 @@ chk('it is a real <button>, so it is focusable and Enter/Space activate it '
 chk('it is not hidden from the keyboard or the accessibility tree',
     BTN.indexOf('tabindex="-1"') < 0 && BTN.indexOf('aria-hidden') < 0
     && BTN.indexOf('disabled') < 0);
-chk('it carries both labels: تنزيل التشخيص and Download diagnostics',
+/* Final audit 2026-12-11 (A-3): «عربي — English» in a name on a lang="ar" page is read
+   in the Arabic voice; the button names itself in Arabic alone. */
+chk('it carries its Arabic label تنزيل التشخيص, without an English half',
     BTN.indexOf('تنزيل التشخيص') >= 0
-    && BTN.indexOf('Download diagnostics') >= 0);
+    && BTN.indexOf('Download diagnostics') < 0);
 chk('it carries an aria-label', /aria-label="[^"]{5,}"/.test(BTN));
 chk('the action lives OUTSIDE every generated DOM block',
     (function () {
