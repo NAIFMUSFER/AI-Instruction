@@ -369,6 +369,14 @@ check('step-01 module wiring: placement, defaults shown, Arabic digits, re-confi
   assert.deepEqual(plot.command().plot, {streets: ['N', 'W'], street_width_m: 20, setbacks_m: {W: 0}, parking: {placement: 'none'},
     landing_entries: false});
   assert.equal($('cwPlotFront').value, 'N');
+  // Live job f5637e48: the setbacks the brief states are what the empty boxes show, measured
+  // from the entrance street, and the generation is measured with them (test_brief_plot.*).
+  $('cwBrief').value = 'عمارة سكنية. الارتداد 6 م من الشارع و2 م من الجوانب والخلف.'; $('cwBrief').fire('input');
+  assert.deepEqual(['N', 'E', 'S'].map(s => $('cwPlotSetback' + s).placeholder), ['من وصفك 6', 'من وصفك 2', 'من وصفك 2']);
+  assert.equal($('cwPlotSetbackW').value, '٠', 'a value the owner typed is his');
+  assert.deepEqual(plot.command().plot.setbacks_m, {W: 0}, 'the brief is sent as it is, and read on the server');
+  $('cwBrief').value = 'عمارة سكنية'; $('cwBrief').fire('input');
+  assert.match($('cwPlotSetbackN').placeholder, /^افتراضي \d/, 'without the words, the default again');
   $('cwType').value = 'warehouse'; $('cwType').fire('change');
   assert.equal(registry.get('cwPlotSummary').parent.hidden, true);
   assert.deepEqual(plot.command(), {});

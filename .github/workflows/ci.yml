@@ -122,6 +122,7 @@ jobs:
                    tests/remediation/test_brief_reader.py \
                    tests/remediation/test_dock_count_by_use.py \
                    tests/remediation/test_setback_words.py \
+                   tests/remediation/test_brief_plot.py \
                    tests/remediation/test_room_count_chat.py \
                    tests/remediation/test_requirement_mismatch_words.py \
                    tests/remediation/test_review_plain_words.py \
@@ -1198,6 +1199,7 @@ jobs:
             tests/remediation/test_warehouse_brief_docks.mjs \
             tests/remediation/test_dock_words.mjs \
             tests/remediation/test_setback_words.mjs \
+            tests/remediation/test_brief_plot.mjs \
             tests/remediation/test_brief_clauses.mjs \
             tests/remediation/test_brief_reader_ui.mjs \
             tests/remediation/test_context_object_controls.mjs \
