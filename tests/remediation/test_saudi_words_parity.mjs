@@ -52,6 +52,8 @@ const briefs = [
   'فيلا: وصالة عائلية ودرج 4.1 × 3.4 م وممر 6.4 × 1.5 م', 'فيلا: ومطبخ وطاولة خدمة وغسيل 2.2 × 1.8 م ومستودع 1.8 × 4.7 م',
   'استراحة: وحمام مشترك فيه ركن غسيل 3.5 × 2.2 م', 'استراحة: وصالة معيشة وطعام لـ8 أشخاص 8 × 5 م، ومطبخ',
   'مجلس بغرفة نوم ومسبح (استراحة صغيرة) مقاسها 10.4 × 8.3 م: ومجلس 5 × 6 م',
+  // «كل واحدة» between the rooms and their size names each of them (final audit 2026-12-11, M-1).
+  'شقة فيها غرفتي نوم، كل واحدة نحو 3.5 × 4 م، ومطبخ', 'وثلاث غرف نوم، كل منها 4 × 4 م',
 ];
 
 const script = `
@@ -101,6 +103,7 @@ check('sizes in feet and in spoken words are read alike', () => {
   assert.deepEqual(roomSizes('استراحة: و4 حمامات كل حمام 2.5 × 2.5 م').map(r => [r.role, r.sides, r.count]), [['bathroom', [2.5, 2.5], 4]]);
   assert.deepEqual(roomSizes('فيلا: وصالة عائلية ودرج 4.1 × 3.4 م وممر 6.4 × 1.5 م'), []);
   assert.deepEqual(roomSizes('استراحة: وصالة معيشة وطعام لـ8 أشخاص 8 × 5 م، ومطبخ').map(r => [r.role, r.sides]), [['living', [8, 5]]]);
+  assert.deepEqual(roomSizes('شقة فيها غرفتي نوم، كل واحدة نحو 3.5 × 4 م، ومطبخ').map(r => [r.role, r.sides, r.count]), [['bedroom', [3.5, 4], 2]]);
 });
 
 check('a ground or outside annex is no storey; an upper annex is one', () => {
