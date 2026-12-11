@@ -42,6 +42,9 @@
   footer{color:var(--muted);font-size:.85rem;margin-top:36px;
          border-top:1px solid var(--line);padding-top:16px}
   a{color:var(--accent)}
+  /* The contact address (section 7): selectable whole, read left to right. */
+  .contact-mail{direction:ltr;unicode-bidi:isolate;font-weight:600;user-select:all;overflow-wrap:anywhere}
+  p.contact-mail{font-size:1.15rem;margin:6px 0 12px}
   @media (prefers-color-scheme: light){
     /* Review 2026-11-30 (#29): the dark theme's accent, green and amber stayed on
        white (2.6:1, 1.7:1 and 1.7:1); these keep every heading and link at 4.5:1
