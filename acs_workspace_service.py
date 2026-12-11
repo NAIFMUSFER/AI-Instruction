@@ -917,7 +917,10 @@ def plot_rules(command):
     if command.get("program") is not None:
         import acs_brief_reader as BRIEF
         program = BRIEF.usable(command["program"])  # an invalid program is refused by generation_command
-    return P.resolve(plot, command["brief"], command["requirements"], command.get("option"), program=program)
+    # The street and setbacks the description states fill what the plot block and the
+    # program leave empty (live job f5637e48: «من الشمال على شارع بعرض 15 م» was assumed).
+    return P.resolve(plot, command["brief"], command["requirements"], command.get("option"), program=program,
+                     brief_words=True)
 
 
 def chat_command(command):
