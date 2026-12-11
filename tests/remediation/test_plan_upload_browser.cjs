@@ -231,6 +231,39 @@ async function runSmallPhoto(browser,dir,width){
   await context.close();
 }
 
+// Owner 2026-12-11 («جرب بدون كتابة الوصف ارفع مخططات جاهزه»): a saved plan and no description.
+// «التالي» answered «اكتب وصف المشروع أولًا.», while the designer takes the plan as the request.
+// The plan read now sends the designer's stand-in (PLAN_BRIEF) for the empty description; asking
+// for changes still needs the owner's words, and the stand-in never fills the description box.
+async function runNoBrief(browser,dir,width){
+  const {context,page,errors,bodies}=await signIn(browser,width,'مخطط بلا وصف '+width);
+  await page.locator('#cwStartMode').selectOption('upload');
+  await page.locator('#cwPlanFile').setInputFiles(path.join(dir,'clean.png'));
+  await status(page,'المعاينة جاهزة');
+  await page.locator('#cwNotPlanConfirm').check().catch(()=>{});
+  await page.locator('#cwSaveSource').click();await status(page,'حُفظ الأصل');
+  await page.locator('#cwSourceScale').selectOption('written');await page.locator('#cwSourceNorth').selectOption('up');
+  await page.locator('#cwLevels').fill('1');
+  ok(await page.locator('#cwBrief').inputValue()==='','no brief: nothing is typed in the description');
+  await page.locator('#cwSourceMode').selectOption('revise');
+  await page.locator('#cwConfirmed').check();await page.locator('#cwBriefForm button[type=submit]').click();
+  await page.waitForFunction(()=>document.querySelector('#cwStatus')?.textContent.includes('اكتب في الوصف التعديلات التي تريدها على مخططك'));
+  ok(await page.locator('#cwGenerateSource').isHidden(),'no brief: changes to a plan need the owner\'s words, said as such');
+  await page.locator('#cwSourceMode').selectOption('preserve');
+  await page.locator('#cwConfirmed').check();await page.locator('#cwBriefForm button[type=submit]').click();
+  await page.locator('#cwGenerateSource').waitFor({state:'visible'}).catch(async()=>{throw new Error('no brief: step 2 not reached: '+await page.locator('#cwStatus').textContent());});
+  ok(!(await page.locator('#cwStatus').textContent()).includes('اكتب وصف المشروع'),'no brief: the saved plan is the request');
+  await page.locator('#cwGenerateSource').click();await page.locator('#cwConfirmGenerate').click();
+  await page.locator('#cwReviewContent').waitFor({state:'visible',timeout:45000});
+  const sent=bodies.find(b=>b.action==='generate');
+  ok(sent&&sent.brief.startsWith('صمّم المبنى كما في مخططي المرفوع.')&&sent.source_mode==='preserve'&&sent.requirements.some(r=>r.metric==='level_count'),
+     'no brief: the read is sent with the plan as its request: '+JSON.stringify(sent&&sent.brief.slice(0,60)));
+  await page.locator('[data-step="1"]').click();
+  ok(await page.locator('#cwBrief').inputValue()==='','no brief: the stand-in is never written into the description box');
+  ok(errors.length===0,'no brief: no page errors: '+errors.join(' | '));
+  await context.close();
+}
+
 async function run(browser,dir,width){
   const {context,page,errors,bodies,snap}=await signIn(browser,width,'قراءة مخطط '+width);
   await page.locator('#cwType').selectOption('residential');
@@ -388,6 +421,7 @@ async function run(browser,dir,width){
     browser=await PW.launch();
     for(const width of [393,1280])await run(browser,tmp,width);
     await runSmallPhoto(browser,tmp,393);
+    await runNoBrief(browser,tmp,393);
     for(const width of [393,1280])await runDxf(browser,tmp,width);
     console.log('plan upload browser: '+checks+' checks passed');
   }catch(e){console.error(e);console.error(log.slice(-3000));process.exitCode=1;}

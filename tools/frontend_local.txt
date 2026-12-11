@@ -9,6 +9,7 @@ core/roof.mjs
 core/local-apartment.mjs
 core/villa-sample.mjs
 core/site-plan.mjs
+core/plan-import.mjs
 core/disciplines.js
 generated/runtime.js
 generated/authoring.js

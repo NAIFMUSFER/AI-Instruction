@@ -2,12 +2,13 @@
 // public/app/core/room-shape.mjs and acs_room_shape.py give the same outline, spans,
 // bounds, areas, clear sizes, overlaps, feature openings and Arabic findings on the
 // same random rooms. The rooms come from a fixed seed, so a failure is the same on
-// every run. No DOM, provider or npm dependency.
+// every run. No DOM or provider. The architecture layer's twin (core/disciplines.js)
+// loads core/viewer.js, which imports three.js, so CI runs this in the delivery job
+// that installs it.
 //
 //     node tests/remediation/test_room_shape_parity.mjs
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {createRequire} from 'node:module';
 import * as RS from '../../public/app/core/room-shape.mjs';
 
 const ROOT = new URL('../../', import.meta.url).pathname;
@@ -189,10 +190,12 @@ assert.ok(py.rooms.filter(r => r.has).every(r => r.walls.length > 0 || !r.shape 
   'every drawn feature has its wall');
 assert.equal(RS.svgPath([[0, 0, 0], [2, 0, 1], [2, 1, 0]]), 'M0 0L2 0A0.5 0.5 0 0 1 2 1Z');
 assert.deepEqual(py.fmt.slice(0, 4), ['0.12', '0.38', '0.62', '0.88'], 'Python writes a tie to the even digit');
-// The architecture layer (acs_arch and its twin in core/disciplines.js) keeps a room with
-// features as its rectangle and says so, alike on both sides.
-const APP = createRequire(import.meta.url)('../lib/app_source.js');
-const compileArchitecture = new Function(APP.nodeBundle() + ';return compileArchitecture;')();
+// The architecture layer (acs_arch and its twin in core/disciplines.js): since room
+// shapes stage 3 a room with features is its outline there (the 3D, the drawings and
+// the IFC draw the features truly), and the layer says its own walls stay on the
+// rectangle's edges, alike on both sides. The module as the browser loads it: it reads
+// the outline from core/room-shape.mjs.
+const {compileArchitecture} = await import('../../public/app/core/disciplines.js');
 const archModel = {wall_t: 0.2, wall_h: 3, floor_height: 3.2, levels: [{index: 0, template: 'g'}], floors: {g: {rooms: [
   {id: 'plain', rect: [0, 0, 4, 4]},
   {id: 'empty', rect: [4, 0, 4, 4], bays: [], chamfers: null},
@@ -206,7 +209,7 @@ import json, sys
 sys.path.insert(0, ${JSON.stringify(ROOT)})
 import acs_arch
 arch = acs_arch.compile_architecture(json.loads(sys.stdin.read()), "bld_0")
-print(json.dumps({"approximations": arch["approximations"], "issues": arch["issues"]}))`],
+print(json.dumps({"approximations": arch["approximations"], "issues": arch["issues"], "spaces": arch["spaces"]}))`],
 {input: JSON.stringify(archModel), encoding: 'utf8'});
 assert.equal(archRun.status, 0, archRun.stderr);
 const archPy = JSON.parse(archRun.stdout);
@@ -214,8 +217,19 @@ const shapes = list => list.filter(a => String(a.reason || a.code).startsWith('S
 assert.deepEqual(shapes(archJs.approximations), shapes(archPy.approximations));
 assert.deepEqual(shapes(archJs.issues), shapes(archPy.issues));
 assert.deepEqual(shapes(archPy.approximations).map(a => [a.space_id, a.reason]), [
-  ['bld_0.g.bay', 'SPACE_SHAPE_APPROXIMATED'], ['bld_0.g.chamfer', 'SPACE_SHAPE_APPROXIMATED'],
+  ['bld_0.g.bay', 'SPACE_SHAPE_WALLS_ON_RECTANGLE'], ['bld_0.g.chamfer', 'SPACE_SHAPE_WALLS_ON_RECTANGLE'],
   ['bld_0.g.odd', 'SPACE_SHAPE_APPROXIMATED'], ['bld_0.g.polygon', 'SPACE_SHAPE_UNSUPPORTED']]);
+const outlines = spaces => spaces.map(s => [s.space_id, s.boundary_basis, s.area_m2, s.outline || null]);
+assert.deepEqual(outlines(archJs.spaces), outlines(archPy.spaces), 'the spaces carry one outline and area on both sides');
+const space = id => archPy.spaces.find(s => s.space_id === 'bld_0.g.' + id);
+assert.equal(space('plain').boundary_basis, 'rectangle_edges');
+assert.equal(space('plain').area_m2, 16);
+assert.equal(space('odd').boundary_basis, 'rectangle_edges', 'no feature read: the rectangle');
+assert.equal(space('chamfer').boundary_basis, 'outline');
+assert.ok(Math.abs(space('chamfer').area_m2 - 15.5) < 1e-9, 'the chamfer takes its corner');
+assert.equal(space('chamfer').outline.length, 5);
+const bayArea = RS.areaParts(archModel.floors.g.rooms[2]).bay_area;
+assert.ok(bayArea > 0 && Math.abs(space('bay').area_m2 - (24 + bayArea)) < 1e-9, 'the bay adds its area');
 
 console.log('ROOM SHAPE PARITY: ok (' + rooms.length + ' rooms, ' + shaped + ' with a shape, ' + compared + ' values, '
   + found.size + ' kinds of finding)');

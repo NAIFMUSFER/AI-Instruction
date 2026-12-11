@@ -154,6 +154,16 @@ export function findingPlace(issue, roomName = (template, roomId) => roomNameFro
   if (storey && hasArabic(storey[1])) return [storey[1], storey[2]].filter(Boolean).map(text => text.trim()).join(' · ');
   return '';
 }
+// Upload test 2026-12-11: ten notes on sizes written on an uploaded drawing («مكتوب على
+// مخططك: غسيل 2.00 × 3.00») all read «المخطط لا يحقق متطلبًا مؤكدًا», no room named: the
+// room is the requirement's (room_id), not the finding's. Its name in the plan, else the
+// requirement's own words without «مقاس». Display only.
+export function requirementPlace(requirement, roomName = (template, roomId) => roomNameFromId(roomId)) {
+  const id = typeof requirement?.room_id === 'string' ? requirement.room_id : '';
+  const named = id ? String(roomName(null, id) || '').trim() : '';
+  if (named && named !== roomNameFromId('')) return named;
+  return String(requirement?.label || '').replace(/^مقاس\s+/, '').replace(/[«»]/g, '').trim().slice(0, 80);
+}
 // A title several findings share names each one's place; a title used once stays as it is.
 export function placedTitles(rows) {
   const uses = new Map();

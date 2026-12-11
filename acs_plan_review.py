@@ -393,26 +393,6 @@ def _geometry(model: dict) -> tuple[list[dict], dict]:
     return issues, metrics
 
 
-def feature_pending(model: dict) -> dict | None:
-    """The blocking finding of a plan with bays or chamfers while the drawings and the
-    3D model cannot show them yet (removed when they can): None without them."""
-    names = []
-    for template, floor in model.get("floors", {}).items():
-        for room in (floor.get("rooms") or []) if isinstance(floor, dict) else []:
-            if RS.has_shape(room):
-                name = room.get("name") if isinstance(room.get("name"), str) and room.get("name").strip() \
-                    else room.get("id")
-                if name not in names:
-                    names.append(name)
-    if not names:
-        return None
-    shown = "، ".join(str(n) for n in names[:8]) + ("، وغيرها" if len(names) > 8 else "")
-    return {"code": "ROOM_FEATURE_OUTPUT_PENDING", "severity": "error",
-            "message": ("في المخطط بروز أو شطف في: %s. المخططات والنموذج ثلاثي الأبعاد لا تُظهر "
-                        "هذه الأشكال بعد، لذلك لا يمكن اعتماد المخطط الآن. احذف البروز والشطف "
-                        "لتعتمده بشكل مستطيل، أو أبقهما وانتظر حتى تُرسم." % shown)}
-
-
 def _pilotis_parking(model: dict) -> bool:
     """Only a server-stamped plot-rules block declares a pilotis parking floor."""
     meta = model.get("meta")
@@ -1116,11 +1096,10 @@ class PlanWorkspace:
         # saved as a draft, never approvable as it is (review 2026-11-30, #2).
         from acs_plan_read_repair import shape_findings
         issues.extend(shape_findings(model))
-        # Bays and chamfers are checked, not yet drawn: such a plan waits until the
-        # sheets and the 3D model draw them.
-        pending = feature_pending(model)
-        if pending is not None:
-            issues.append(pending)
+        # Bays and chamfers: checked above like every room (acs_room_shape.check_room),
+        # and since room shapes stage 3 drawn truly by the sheets, the 3D model and the
+        # IFC, so a plan with them is approved like any other (the hold
+        # ROOM_FEATURE_OUTPUT_PENDING is gone; old stored reviews may still name it).
         scopes = {"rectangular_geometry": "FAIL" if geometry_issues else "PASS",
                   "program": "FAIL" if program_issues else "PASS",
                   "topology": "NOT_VERIFIED", "vertical_circulation": "NOT_VERIFIED",

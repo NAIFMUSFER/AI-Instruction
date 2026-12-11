@@ -1239,7 +1239,10 @@ chk('the level plate is derived from the room footprint through the single '
     and 'const plateRects=rooms=>rooms.map(r=>{' in app
     and 'const rc=r.rect;if(!plateOutset' in app
     and 'const plateOutset=apartmentPlate?Number(def.wall_t)/2:0;' in app
-    and '(_pp.rectangles||[_pr]).flatMap(r=>slabStrips(r[0],r[1],r[2],r[3],holes))' in app
+    # Room shapes stage 3: the strips also leave out what a room's outline cuts away
+    # (a chamfer outside the room); a plan without bays or chamfers keeps `holes`.
+    and ('(_pp.rectangles||[_pr]).flatMap(r=>slabStrips(r[0],r[1],r[2],r[3],'
+         '_shape?holes.concat(_shape.holes):holes))') in app
     and 'slabStrips(0,0,site.w,site.d,holes)' not in app
     and 'PHASE10_FOOTPRINT_PLATE' in app
     and 'plate_overhang' in app

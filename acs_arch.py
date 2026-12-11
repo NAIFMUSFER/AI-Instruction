@@ -19,6 +19,7 @@
 import json
 import math
 from acs_geometry_contract import parapet_spans, wall_edges
+import acs_room_shape as RS
 import os
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -57,9 +58,23 @@ def _shape_supported(room):
 
 
 def _has_features(room):
-    """Bays or chamfers (acs_room_shape.has_shape): supported, the layer drawing the
-    room's rectangle and saying so (SPACE_SHAPE_APPROXIMATED)."""
+    """Bays or chamfers (acs_room_shape.has_shape): supported. Since room shapes
+    stage 3 the 3D, the drawings and the IFC draw them truly, and the space here is
+    its outline (``outline``, ``boundary_basis`` "outline", the outline's area); only
+    this layer's walls stay on the rectangle's edges, and it says so
+    (SPACE_SHAPE_WALLS_ON_RECTANGLE)."""
     return any(room.get(key) is not None and room.get(key) != [] for key in ("bays", "chamfers"))
+
+
+def _outline_of(room):
+    """The space's outline [[x, z], ...] (counterclockwise, arcs as chords) and its
+    area, from acs_room_shape.footprint; None when no bay or chamfer can be read
+    (the outline would be the rectangle's four corners)."""
+    loop = RS.footprint(room)
+    if not loop or len(loop) <= 4:
+        return None
+    area = abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(loop, loop[1:] + loop[:1]))) / 2.0
+    return [[_q(x), _q(z)] for x, z in loop], area
 
 
 def _space_id(bid, tmpl, room, i):
@@ -421,9 +436,16 @@ def compile_architecture(building, building_id="bld_0", position=None, rotation_
                                               "detail": "a non-rectangular outline is present; "
                                                         "it was NOT approximated as a rectangle"})
                 out["issues"].append({"code": "SPACE_SHAPE_UNSUPPORTED", "subject": sid})
-            if supported and _has_features(room):
+            shaped = _outline_of(room) if supported and _has_features(room) else None
+            if shaped:
+                out["spaces"][-1].update({"outline": shaped[0], "boundary_basis": "outline", "area_m2": shaped[1]})
+                out["approximations"].append({"space_id": sid, "reason": "SPACE_SHAPE_WALLS_ON_RECTANGLE",
+                                              "detail": "the space is its outline with its bays and chamfers; "
+                                                        "this layer's walls stay on the rectangle's edges "
+                                                        "(the 3D, the drawings and the IFC draw the features' walls)"})
+            elif supported and _has_features(room):
                 out["approximations"].append({"space_id": sid, "reason": "SPACE_SHAPE_APPROXIMATED",
-                                              "detail": "bays and chamfers are not in this layer; "
+                                              "detail": "the bays and chamfers cannot be read; "
                                                         "the space is its rectangle here"})
         bbox = _bbox(all_rects)
 

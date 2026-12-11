@@ -16,7 +16,7 @@ import bisect
 import json
 import math
 import os
-from acs_geometry_contract import level_elevation, open_passage, parapet_spans
+from acs_geometry_contract import level_elevation, open_air, open_passage, parapet_spans
 import re
 import sys
 import struct
@@ -26,6 +26,7 @@ import numpy as np
 # عقد الامتداد المشترك: امتداد لوح الدور وقصّ الفراغات يأتيان من مصدر واحد
 # تشترك فيه بايثون والصفحة (acs_pbr.plate_rect / pqPlateRect) — لا حاسب ثانٍ.
 import acs_pbr as PBR
+import acs_room_shape as RS
 import acs_site_features as SITE
 
 _OBJ_ACC = None   # مجمّع تقرير تغطية العناصر أثناء التجميع (يضبطه compile_building)
@@ -251,6 +252,43 @@ def wedge(x0, x1, z0, z1, y0, ylow, yhigh, direction):
             np.array(uv, np.float32), np.array(idx, np.uint32))
 
 
+def prism(points, y0, y1):
+    """An upright solid over a convex plan polygon ``points`` [[x, z], ...] (either
+    winding), from y0 up to y1: its top and bottom as triangle fans and a side per
+    edge, flat faces each with its own normal, like a box. A bay's floor, a
+    chamfer's plate or its solid corner (acs_room_shape.plate_pieces, corner_infills).
+    Twin of prismGeometry in public/app/core/viewer.js."""
+    pts = [(float(x), float(z)) for x, z in points]
+    if RS._signed_area(pts) < 0:
+        pts.reverse()
+    n = len(pts)
+    x0, x1 = min(p[0] for p in pts), max(p[0] for p in pts)
+    z0, z1 = min(p[1] for p in pts), max(p[1] for p in pts)
+
+    def plan_uv(x, z):
+        return ((x - x0) / (x1 - x0) if x1 > x0 else 0.0, (z - z0) / (z1 - z0) if z1 > z0 else 0.0)
+    pos, nrm, uv, idx = [], [], [], []
+    for y, up in ((y1, 1.0), (y0, -1.0)):
+        base = len(pos)
+        for x, z in pts:
+            pos.append((x, y, z)); nrm.append((0.0, up, 0.0)); uv.append(plan_uv(x, z))
+        for k in range(1, n - 1):
+            # Counterclockwise in (x, z) a fan (0, k, k + 1) faces down.
+            idx += [base, base + k + 1, base + k] if up > 0 else [base, base + k, base + k + 1]
+    for i in range(n):
+        (ax, az), (bx, bz) = pts[i], pts[(i + 1) % n]
+        length = math.hypot(bx - ax, bz - az)
+        if length < 1e-12:
+            continue
+        nx, nz = (bz - az) / length, -(bx - ax) / length
+        base = len(pos)
+        for k, v in enumerate(((ax, y0, az), (bx, y0, bz), (bx, y1, bz), (ax, y1, az))):
+            pos.append(v); nrm.append((nx, 0.0, nz)); uv.append(_UV[k])
+        idx += [base, base + 2, base + 1, base, base + 3, base + 2]
+    return (np.array(pos, np.float32), np.array(nrm, np.float32),
+            np.array(uv, np.float32), np.array(idx, np.uint32))
+
+
 class Builder:
     """يجمّع أجزاء (صناديق) بمواد وأسماء، ثم يصدّرها glTF."""
     def __init__(self):
@@ -282,6 +320,13 @@ class Builder:
                 vectors[:, 0] = x*c - z*sn + origin[0]
                 vectors[:, 2] = x*sn + z*c + origin[1]
         self.parts.append((p, n, u, i, mat, name))
+        return len(self.parts) - 1
+
+    def add_prism(self, points, y0, y1, mat, name):
+        """An upright solid over a convex plan polygon (prism()); None when empty."""
+        if not points or len(points) < 3 or y1 <= y0 or abs(RS._signed_area(points)) < 1e-9:
+            return None
+        self.parts.append(prism(points, y0, y1) + (mat, name))
         return len(self.parts) - 1
 
     def add_wedge(self, rect, y0, ylow, yhigh, direction, mat, name):
@@ -678,10 +723,11 @@ GLASS_FRAME_PROUD_M = 0.01    # it stands this far proud of each face of the gla
 GLASS_FRAME_SPACING_M = 1.2   # posts, centre to centre, at most this far apart
 
 
-def glass_frame(bld, axis, fixed, a, b, yb, yt, t, mat, name):
+def glass_frame(bld, axis, fixed, a, b, yb, yt, t, mat, name, on_run=None):
     """The frame of one glass pane from u=a to u=b, yb to yt: a sill and a head rail
     along it, and posts at its two ends and between them, GLASS_FRAME_SPACING_M or
-    less apart. Each member is <pane name>_frame<k>, inside the pane's own extent."""
+    less apart. Each member is <pane name>_frame<k>, inside the pane's own extent.
+    ``on_run`` (acs_room_shape.wall_runs): a pane on a bay's or chamfer's wall, u along it."""
     pw, ph, depth = min(GLASS_FRAME_M, b - a), min(GLASS_FRAME_M, yt - yb), t + 2 * GLASS_FRAME_PROUD_M
     members = [((a + b) / 2.0, b - a, yb + ph / 2.0, ph)]
     if yt - yb > 2 * ph:
@@ -691,7 +737,10 @@ def glass_frame(bld, axis, fixed, a, b, yb, yt, t, mat, name):
     for k in range(bays + 1):
         members.append((a + pw / 2.0 + (run * k / bays if bays else 0.0), pw, (yb + yt) / 2.0, yt - yb))
     for k, (cu, w, cy, h) in enumerate(members):
-        if axis == 'x':
+        if on_run is not None:
+            _run_box(bld, on_run, cu - w / 2.0, cu + w / 2.0, cy - h / 2.0, cy + h / 2.0, depth, mat,
+                     "%s_frame%d" % (name, k))
+        elif axis == 'x':
             bld.add_box(cu, cy, fixed, w, h, depth, mat, "%s_frame%d" % (name, k))
         else:
             bld.add_box(fixed, cy, cu, depth, h, w, mat, "%s_frame%d" % (name, k))
@@ -1133,6 +1182,103 @@ def _declared_door_pairs(rooms, floor_key):
 WALL_MODE_HEIGHTS = {"none": 0.0, "line": 0.0, "low": 1.10, "rail": 1.10, "half": 1.80}
 
 
+# ---------------------------------------------------------------------------
+# Bays and chamfers (room shapes, stage 3): their walls, doors, windows, solid
+# corners and plates, from acs_room_shape (the drawings' and the page's geometry).
+# A room without them never reaches this code: its glTF does not change by a byte
+# (tests/remediation/test_shape_byte_identity.py).
+# ---------------------------------------------------------------------------
+def _run_box(bld, run, a, b, y0, y1, depth, mat, name):
+    """A box along a straight run (acs_room_shape.wall_runs) from ``a`` to ``b``
+    along it (from its p0), y0 to y1, ``depth`` across, turned to the run."""
+    (x0, z0), (x1, z1), length = run["p0"], run["p1"], run["length"]
+    dx, dz = (x1 - x0) / length, (z1 - z0) / length
+    c = (a + b) / 2.0
+    turn = math.atan2(dz, dx)
+    return bld.add_box(x0 + dx * c, (y0 + y1) / 2.0, z0 + dz * c, b - a, y1 - y0, depth, mat, name,
+                       rotation=turn if abs(dz) > 1e-12 or dx < 0 else 0.0)
+
+
+def _run_tag(run):
+    return ("b%df%dp%d" % (run["feature"], run["facet"], run["piece"]) if run["kind"] == "bay"
+            else "c%d" % run["feature"])
+
+
+def _run_item(room, run, cut):
+    feature = RS._items(room, "bays" if run["kind"] == "bay" else "chamfers")[run["feature"]]
+    return RS._items(feature, cut["key"])[cut["index"]]
+
+
+def _cut_heights(key, item):
+    """(bottom, top) of a feature's door or window above the floor, as a room's."""
+    if key == "doors":
+        return 0.0, item.get("height", 2.1)
+    sill = item.get("sill", 0.9)
+    return sill, sill + item.get("height", 1.6)
+
+
+def build_shaped_walls(bld, room, runs, fkey, name, base_y, H, t, wall_edges, per_edge, neighbours,
+                       wall_mat, frame_mat):
+    """A room's walls with its bays and chamfers: each host edge in its walled
+    pieces (a gap at each bay's mouth and between a chamfer's legs), each facet and
+    each chord of an arc a box turned to it, ``t`` thick, each going on past its
+    joints to close the corner (acs_room_shape.wall_runs). Doors and windows on a
+    facet are cut in its box; the room's own on its host edges in their pieces."""
+    rect = room["rect"]
+    for run in runs:
+        if run["kind"] == "edge":
+            e = run["edge"]
+            if e not in wall_edges:
+                continue
+            axis, fixed, base, _ = edge_geom(e, rect)
+            u0, u1 = base + run["u0"] - run["ext0"], base + run["u1"] + run["ext1"]
+            cuts = [o for o in per_edge[e] + neighbours.get(e, [])
+                    if o[0] - o[1] / 2.0 < u1 - 1e-9 and o[0] + o[1] / 2.0 > u0 + 1e-9]
+            wall_with_openings(bld, axis, fixed, u0, u1, base_y, H, t, cuts, "WALL", fkey, name,
+                               "w%sp%d" % (e, run["piece"]), wall_mat, frame_mat)
+            continue
+        cuts = []
+        for cut in run["cuts"]:
+            bottom, top = _cut_heights(cut["key"], _run_item(room, run, cut))
+            cuts.append(((cut["u0"] + cut["u1"]) / 2.0, cut["u1"] - cut["u0"], bottom, top))
+        tag = _run_tag(run)
+        solids = wall_solids(-run["ext0"], run["length"] + run["ext1"], H, cuts)
+        for k, (a, b, yb, yt) in enumerate(solids):
+            if b - a <= 0.001 or yt - yb <= 0.001:
+                continue
+            piece = "WALL|%s|%s|%s_seg%d" % (fkey, name, tag, k)
+            _run_box(bld, run, a, b, base_y + yb, base_y + yt, t, wall_mat, piece)
+            if frame_mat:
+                glass_frame(bld, None, None, a, b, base_y + yb, base_y + yt, t, frame_mat, piece, on_run=run)
+
+
+def build_shaped_openings(bld, room, runs, fkey, name, base_y, industrial):
+    """The leaf of each door and the glass of each window on a bay's or chamfer's
+    facets, along their runs (an arc's on each chord it crosses); an opening
+    without a leaf (open_passage) is only its cut."""
+    for run in runs:
+        if run["kind"] == "edge":
+            continue
+        tag = _run_tag(run)
+        for cut in run["cuts"]:
+            item = _run_item(room, run, cut)
+            bottom, top = _cut_heights(cut["key"], item)
+            if cut["key"] == "doors":
+                if open_passage(item, industrial):
+                    continue
+                mat = tinted("door_glass" if item.get("material") == "glass" else "door", item.get("color"))
+                _run_box(bld, run, cut["u0"], cut["u1"], base_y + bottom, base_y + top, 0.05, mat,
+                         "DOOR|%s|%s|%sd%d" % (fkey, name, tag, cut["index"]))
+            else:
+                _run_box(bld, run, cut["u0"], cut["u1"], base_y + bottom, base_y + top, 0.04, "window",
+                         "WINDOW|%s|%s|%sw%d" % (fkey, name, tag, cut["index"]))
+
+
+def _shape_cut(room, others):
+    """The chamfered corners a level's plate leaves open: those not solid."""
+    return set(RS.CORNERS) - RS.solid_corners(room, [o for o in others if o is not room])
+
+
 def room_openings(room):
     """Each edge's openings as (u centre, width, bottom, top), metres above the
     room's own floor: its doors, windows and dock doors."""
@@ -1157,6 +1303,9 @@ def build_room(bld, room, fkey, base_y, defaults):
     H = room.get("wall_h", defaults["wall_h"])
     t = defaults["wall_t"]
     name = room.get("id", "room")
+    # Bays and chamfers: drawn as they are (acs_room_shape); None for a rectangle room.
+    shaped = RS.has_shape(room)
+    runs = RS.wall_runs(room, t) if shaped else None
 
     # تجميع الفتحات لكل حافة
     per_edge = room_openings(room)
@@ -1214,10 +1363,18 @@ def build_room(bld, room, fkey, base_y, defaults):
     else:
         finish_hints = getattr(bld, '_presentation_wall_finishes', None)
         wall_start = len(bld.parts) if finish_hints is not None else None
-        for e in wall_edges:
-            axis, fixed, u0, u1 = edge_geom(e, rect)
-            wall_with_openings(bld, axis, fixed, u0, u1, base_y, hW, t,
-                               per_edge[e] + neighbours.get(e, []), "WALL", fkey, name, "w"+e, pane_mat, frame_mat)
+        if shaped:
+            build_shaped_walls(bld, room, runs, fkey, name, base_y, hW, t, wall_edges, per_edge, neighbours,
+                               pane_mat, frame_mat)
+            solid = RS.solid_corners(room, [o for o in defaults.get("shape_others") or [] if o is not room])
+            for fill in RS.corner_infills(room, t, solid):
+                bld.add_prism(fill["points"], base_y, base_y + hW, wall_mat,
+                              "WALL|%s|%s|solid_%s" % (fkey, name, fill["corner"]))
+        else:
+            for e in wall_edges:
+                axis, fixed, u0, u1 = edge_geom(e, rect)
+                wall_with_openings(bld, axis, fixed, u0, u1, base_y, hW, t,
+                                   per_edge[e] + neighbours.get(e, []), "WALL", fkey, name, "w"+e, pane_mat, frame_mat)
         # A roof parapet over the open stretch of a partly shared edge.
         for k, (e, s0, s1) in enumerate(parapet_spans(room)):
             axis, fixed, u0, _ = edge_geom(e, rect)
@@ -1234,14 +1391,22 @@ def build_room(bld, room, fkey, base_y, defaults):
                 finish_hints[index] = style
 
     # لوح أرضية/سقف ملوّن للغرفة (يُبنى فقط عند طلب لون)
+    # A bay's floor is the room's, and a chamfered corner is not in it (inside faces).
+    finish = RS.plate_pieces(room, -t / 2.0) if shaped else {"holes": [], "bays": [], "corners": []}
     if hex_rgb(room.get("floor_color")):
-        for k,strip in enumerate(PBR.slab_strips(x+t/2,z+t/2,max(w-t,.1),max(d-t,.1),defaults.get('holes') or [])):
+        for k,strip in enumerate(PBR.slab_strips(x+t/2,z+t/2,max(w-t,.1),max(d-t,.1),(defaults.get('holes') or [])+finish["holes"])):
             bld.add_box(strip[0]+strip[2]/2,base_y+.012,strip[1]+strip[3]/2,strip[2],.024,strip[3],
                         tinted('floor',room['floor_color']), 'FLOOR|%s|%s|plate_%d'%(fkey,name,k))
+        for k, piece in enumerate(finish["bays"] + finish["corners"]):
+            bld.add_prism(piece["points"], base_y, base_y + .024, tinted('floor', room['floor_color']),
+                          'FLOOR|%s|%s|plate_shape_%d' % (fkey, name, k))
     if hex_rgb(room.get("ceiling_color")):
-        for k,strip in enumerate(PBR.slab_strips(x+t/2,z+t/2,max(w-t,.1),max(d-t,.1),defaults.get('ceiling_holes') or [])):
+        for k,strip in enumerate(PBR.slab_strips(x+t/2,z+t/2,max(w-t,.1),max(d-t,.1),(defaults.get('ceiling_holes') or [])+finish["holes"])):
             bld.add_box(strip[0]+strip[2]/2,base_y+H-.03,strip[1]+strip[3]/2,strip[2],.05,strip[3],
                         tinted('ceiling',room['ceiling_color']), 'FLOOR|%s|%s|ceil_%d'%(fkey,name,k))
+        for k, piece in enumerate(finish["bays"] + finish["corners"]):
+            bld.add_prism(piece["points"], base_y + H - .055, base_y + H - .005, tinted('ceiling', room['ceiling_color']),
+                          'FLOOR|%s|%s|ceil_shape_%d' % (fkey, name, k))
 
     # لوح باب/زجاج في كل فتحة باب؛ الفتحة بلا باب (open_passage) تقصّ الجدار فقط
     for i, dr in enumerate(doors):
@@ -1274,6 +1439,10 @@ def build_room(bld, room, fkey, base_y, defaults):
             bld.add_box(uc, cy, fixed, wdt, wh, 0.04, "window", "WINDOW|%s|%s|%d" % (fkey, name, i))
         else:
             bld.add_box(fixed, cy, uc, 0.04, wh, wdt, "window", "WINDOW|%s|%s|%d" % (fkey, name, i))
+
+    # The doors and windows on its bays' and chamfers' facets.
+    if shaped and walls_mode not in ("none", "line"):
+        build_shaped_openings(bld, room, runs, fkey, name, base_y, _ind)
 
     # نقاط MEP (أفياش/مفاتيح/إنارة/كاميرات/تكييف/سلامة)
     for j, pt in enumerate(room.get("points", [])):
@@ -1856,7 +2025,39 @@ def _report_parity(bld, level_index, floor_def, base_y, defaults, parity):
         report["not_built"].append(dict(row, level_index=level_index))
 
 
-def build_level(bld, level, floor_def, base_y, defaults, fkey, holes=None, ceiling_holes=None, parity=None):
+def _shape_plates(rooms, plated, offsets, g):
+    """(holes, [(points, room index)]) the level plate takes from its rooms' bays
+    and chamfers (acs_room_shape.plate_pieces, edge ``g`` outside the centrelines):
+    a bay's floor added, a chamfer's cut-off corner out of the plate unless it is
+    solid. A sunken room is not in the plate; a raised one stands on it."""
+    holes, polygons = [], []
+    inside = [r for r in rooms if isinstance(r, dict) and not open_air(r)]
+    for k, (room, off) in enumerate(zip(rooms, offsets)):
+        if off < 0 or not RS.has_shape(room) or not any(room is r for r in plated):
+            continue
+        pieces = RS.plate_pieces(room, g, _shape_cut(room, inside))
+        holes += pieces["holes"]
+        polygons += [(p["points"], k) for p in pieces["bays"] + pieces["corners"]]
+    return holes, polygons
+
+
+def _bay_caps(below, rooms, g):
+    """The bays of the storey below whose room this level covers just behind the
+    mouth while no room of this level covers the bay: each gets this level's plate
+    over it, so a bay is roofed as its room is ([points])."""
+    caps = []
+    for room in below:
+        if not RS.has_shape(room):
+            continue
+        for bay in RS.plate_pieces(room, g)["bays"]:
+            if any(RS.covers(r, *bay["inside"]) for r in rooms) and \
+                    not any(RS.covers(r, *bay["outside"]) for r in rooms):
+                caps.append(bay["points"])
+    return caps
+
+
+def build_level(bld, level, floor_def, base_y, defaults, fkey, holes=None, ceiling_holes=None, parity=None,
+                below=None):
     """PHASE10_FOOTPRINT_PLATE (KI-3 / F-07) — كان لوح الدور يمتدّ على الموقع كلّه:
 
         bld.add_box(site["w"]/2.0, base_y - 0.075, site["d"]/2.0,
@@ -1880,14 +2081,21 @@ def build_level(bld, level, floor_def, base_y, defaults, fkey, holes=None, ceili
     plate_holes = holes + [list(r["rect"]) for r, off in zip(rooms, offsets) if off < 0]
     site_rect = [0.0, 0.0, float(site.get("w") or 0.0),
                  float(site.get("d") or 0.0)]
-    pp = PBR.plate_rect(_plate_rects(_plated(rooms, level, defaults), defaults), site_rect)
+    plated = _plated(rooms, level, defaults)
+    pp = PBR.plate_rect(_plate_rects(plated, defaults), site_rect)
     pr = pp["rect"] if (pp.get("valid") and pp.get("rect")) else site_rect
+    # Bays and chamfers: the plate follows the rooms' outlines (none: no change).
+    g = defaults.get("plate_outset", 0.0)
+    shape_holes, shape_plates = _shape_plates(rooms, plated, offsets, g)
+    caps = _bay_caps([r for r in below or [] if isinstance(r, dict)], plated, g) if below else []
     strips = [s for rect in (pp.get("rectangles") or [pr])
-              for s in PBR.slab_strips(*rect, plate_holes)]
+              for s in PBR.slab_strips(*rect, plate_holes + shape_holes)]
     slab_t = defaults.get("slab_t", 0.15)
     for k, s in enumerate(strips):
         bld.add_box(s[0] + s[2] / 2.0, base_y - slab_t / 2.0, s[1] + s[3] / 2.0,
                     s[2], slab_t, s[3], "floor", "FLOOR|%s|slab|%d" % (fkey, k))
+    for k, points in enumerate([p for p, _ in shape_plates] + caps):
+        bld.add_prism(points, base_y - slab_t, base_y, "floor", "FLOOR|%s|slab|shape_%d" % (fkey, k))
     # The plinth: a ground floor at +0.00 over natural ground the site states lower
     # (the clinic's −0.45) stands on a solid base down to that ground, which its
     # ramp and steps climb (launch test C-2). None where the ground is not stated.
@@ -1898,21 +2106,29 @@ def build_level(bld, level, floor_def, base_y, defaults, fkey, holes=None, ceili
         for k, s in enumerate(strips):
             bld.add_box(s[0] + s[2] / 2.0, plinth + height / 2.0, s[1] + s[3] / 2.0,
                         s[2], height, s[3], "floor", "FLOOR|%s|slab|plinth_%d" % (fkey, k))
+        for k, (points, _) in enumerate(shape_plates):
+            bld.add_prism(points, plinth, base_y - slab_t, "floor", "FLOOR|%s|slab|plinth_shape_%d" % (fkey, k))
     for room, off in zip(rooms, offsets):
         if not off:
             continue
         # A raised floor is solid down to the level plate; its sides are the
         # step at its edge. A sunken floor is a plate at its own level.
         top, depth, kind = (off, off, "raised") if off > 0 else (off, slab_t, "sunken")
-        for k, s in enumerate(PBR.slab_strips(*room["rect"], holes)):
+        own = (RS.plate_pieces(room, 0.0, _shape_cut(room, [r for r in rooms if isinstance(r, dict) and not open_air(r)]))
+               if RS.has_shape(room) else {"holes": [], "bays": [], "corners": []})
+        for k, s in enumerate(PBR.slab_strips(*room["rect"], holes + own["holes"])):
             bld.add_box(s[0] + s[2] / 2.0, base_y + top - depth / 2.0, s[1] + s[3] / 2.0,
                         s[2], depth, s[3], "floor", "FLOOR|%s|%s|%s_%d" % (fkey, room.get("id", "room"), kind, k))
+        for k, piece in enumerate(own["bays"] + own["corners"]):
+            bld.add_prism(piece["points"], base_y + top - depth, base_y + top, "floor",
+                          "FLOOR|%s|%s|%s_shape_%d" % (fkey, room.get("id", "room"), kind, k))
     line = _line_openings(rooms, offsets)
     room_defaults = {**defaults, 'holes': holes, 'ceiling_holes': ceiling_holes,
                      'declared_door_pairs': (_declared_door_pairs(rooms, fkey)
                                              if defaults.get('apartment_pair_schema') else {}),
                      'neighbour_openings': _neighbour_openings(rooms, offsets, line, defaults),
-                     'glass_give_way': _glass_give_way(rooms, offsets, defaults)}
+                     'glass_give_way': _glass_give_way(rooms, offsets, defaults),
+                     'shape_others': [r for r in rooms if isinstance(r, dict) and not open_air(r)]}
     for room, off in zip(rooms, offsets):
         build_room(bld, room, fkey, base_y + off, room_defaults)
     if parity.get("envelope"):
@@ -1973,7 +2189,16 @@ def compile_building(data, out_path, gltf_layout=None):
         if isinstance(exc, ValueError) and str(exc).startswith('STAIR_'):
             raise
         raise ValueError("ARCHITECTURE_COMPILE_FAILED") from exc
-    for lvl in data.get("levels", []):
+    # The storey directly below each level (by elevation): its bays take this
+    # level's plate over them where it covers their rooms (_bay_caps).
+    below_of = {}
+    if any(RS.has_shape(r) for f in floors.values() if isinstance(f, dict)
+           for r in (f.get("rooms") or []) if isinstance(r, dict)):
+        order = sorted(((level_elevation(l, fh), k) for k, l in enumerate(data.get("levels", []))))
+        for (_, lower), (_, upper) in zip(order, order[1:]):
+            low = data["levels"][lower]
+            below_of[upper] = _plated((floors.get(low["template"]) or {}).get("rooms") or [], low, defaults)
+    for li, lvl in enumerate(data.get("levels", [])):
         idx = lvl["index"]
         tmpl = lvl["template"]
         fdef = floors.get(tmpl, {})
@@ -1986,7 +2211,7 @@ def compile_building(data, out_path, gltf_layout=None):
                  if v.get("level_index") == idx] if _arch else []
         ceiling_holes = [c['opening'] for c in _arch.get('stair_connections',[]) if c['source_level_index']==idx]
         parity = level_plan_parity(data, lvl, defaults["industrial"])
-        build_level(bld, lvl, fdef, base_y, defaults, fkey, holes, ceiling_holes, parity)
+        build_level(bld, lvl, fdef, base_y, defaults, fkey, holes, ceiling_holes, parity, below_of.get(li))
         _report_parity(bld, idx, fdef, base_y, defaults, parity)
     n, size = bld.export_gltf(out_path, layout=gltf_layout)
     # دلالات التغطية: مرِّر excluded/added من meta كما هي (لا تُدمَج مع requested)

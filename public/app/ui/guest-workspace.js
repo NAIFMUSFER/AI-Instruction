@@ -563,6 +563,8 @@ async function openGuestWorkspace() {
     // accept; the button says so, and the way to the asked sizes is a button, not a sentence.
     const resized = (summary.sizes || []).length > 0;
     $('guestConfirmDraw').textContent = resized ? 'ارسم بالمقاسات المقترحة' : 'ارسم';
+    // Live check 2026-12-11: the line under the form named «ارسم» beside the renamed button.
+    if (resized) $('status').textContent = 'راجع ما فهمناه، ثم اضغط «ارسم بالمقاسات المقترحة» أو «صمّم بمقاساتي».';
     $('guestConfirmSizesDesigner')?.remove();
     if (resized) {
       const link = document.createElement('a');

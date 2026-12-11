@@ -1,0 +1,123 @@
+// The page's own 3D of a plan with bays and chamfers, without three.js: viewer.js's
+// buildRoom, buildShapedWalls, shapedFinish, shapePlates and their helpers, cut out of
+// the file as shipped and run with a recording addBox and addPrism (as
+// test_shape_byte_identity.mjs runs buildRoom). Used by test_room_shape_3d_parity.mjs
+// (CI job 2) and test_room_shape_3d_exports.mjs (the delivery job). Not a test itself.
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+import * as RS from '../../public/app/core/room-shape.mjs';
+import {openAir} from '../../public/app/core/room-dimensions.mjs';
+
+export const ROOT = new URL('../../', import.meta.url).pathname;
+export const SLAB_T = 0.15;                  // compile()'s level plate off an apartment (acs_compiler's slab_t)
+const VIEWER = readFileSync(ROOT + 'public/app/core/viewer.js', 'utf8');
+
+/** Python's answer to ``script`` (stdin: ``input`` as JSON, stdout: JSON). */
+export function python(script, input = null) {
+  const run = spawnSync(process.env.PYTHON || 'python3', ['-c', script],
+    {input: JSON.stringify(input), encoding: 'utf8', maxBuffer: 1 << 28});
+  assert.equal(run.status, 0, run.stderr);
+  return JSON.parse(run.stdout);
+}
+
+/** room_shape_fixture.py's plan, with and without its features, its sizes, and each
+ * level's plate rectangles (acs_pbr.plate_rect, the twin of the page's pqPlateRect). */
+export function fixture() {
+  return python(`
+import json, sys
+sys.path[:0] = [${JSON.stringify(ROOT)}, ${JSON.stringify(ROOT + 'tests/remediation')}]
+import acs_pbr as PBR
+import room_shape_fixture as F
+model = F.shaped_building()
+site = [0.0, 0.0, model["site"]["w"], model["site"]["d"]]
+rects = {}
+for level in model["levels"]:
+    pp = PBR.plate_rect([r["rect"] for r in model["floors"][level["template"]]["rooms"]], site)
+    rects["F%d" % level["index"]] = pp.get("rectangles") or [pp["rect"]]
+print(json.dumps({"model": model, "plain": F.plain(model), "T": F.T, "H": F.H, "FH": F.FH, "rectangles": rects}))`);
+}
+
+/** The source of one top-level declaration of viewer.js, to its closing brace
+ * (test_shape_byte_identity.mjs's take). */
+function take(src, head) {
+  const start = src.indexOf(head);
+  assert.ok(start >= 0, head + ' is in viewer.js');
+  let depth = 0, i = src.indexOf('{', start), quote = null;
+  for (; i < src.length; i++) {
+    const c = src[i];
+    if (quote) {
+      if (c === '\\') { i++; continue; }
+      if (c === quote) quote = null;
+      continue;
+    }
+    if (c === '/' && src[i + 1] === '/') { i = src.indexOf('\n', i); continue; }
+    if (c === '/' && src[i + 1] === '*') { i = src.indexOf('*/', i) + 1; continue; }
+    if (c === "'" || c === '"') { quote = c; continue; }
+    if (c === '{') depth++;
+    else if (c === '}' && --depth === 0) break;
+  }
+  let end = i + 1;
+  while (src[end] === ')' || src[end] === ';') end++;
+  return src.slice(start, end);
+}
+const FUNCTIONS = ['normHex', 'acsCapList', 'normEdge', 'edgeGeom', 'openU', 'wallSolids', 'wallOpenings',
+  'acsRoomRect', 'acsList', 'buildRoom', 'dockOpenings', 'slabStrips', 'acsCount',
+  'runBox', 'buildShapedWalls', 'shapedFinish', 'shapePlates'];
+const CONSTS = ['ROLE_COLOR', 'POINT_KINDS', 'SCENE_LIMITS', 'ADMIN_ROLES'];
+/** compile()'s own statements that lay a level's plate: its strips, less the rooms'
+ * holes and the features' (shapePlates), and the features' pieces. */
+function levelPlate() {
+  const start = VIEWER.indexOf('(_pp.rectangles||[_pr]).flatMap(');
+  const last = VIEWER.indexOf('if(_shape)_shape.pieces.forEach(', start);
+  assert.ok(start > 0 && last > start && last - start < 400, 'compile() lays the level plate as expected');
+  return 'function levelPlate(grp,_pp,_pr,holes,_shape,baseY,slabT,fkey){\n'
+    + VIEWER.slice(start, VIEWER.indexOf('\n', last)) + '\n}';
+}
+const SOURCE = CONSTS.map(name => take(VIEWER, 'const ' + name)).join('\n') + '\n'
+  + FUNCTIONS.map(name => take(VIEWER, 'function ' + name + '(')).join('\n') + '\n' + levelPlate();
+
+/** The page's scene of a plan, level by level, as compile() builds its rooms and level
+ * plates (the plan's levels are on the ground, none open to the air), each plate over
+ * ``rectangles[F<i>]`` (acs_pbr.plate_rect's, as compile() reads pqPlateRect's):
+ * {boxes: [{name, c, e, mat, rot}], prisms: [{name, points, y0, y1, mat}], defects,
+ *  plates: {F<i>: shapePlates(...)}}. */
+export function pageScene(model, rectangles) {
+  const boxes = [], prisms = [], defects = [];
+  const record = () => () => {};
+  const context = {
+    acsBuildDefect: (kind, reason, sample) => defects.push([kind, reason, String(sample)]),
+    addBox: (group, cx, cy, cz, ex, ey, ez, mat, name, shadow, tint, rotY) => {
+      boxes.push({name, c: [cx, cy, cz], e: [ex, ey, ez], mat, rot: rotY || 0}); return null; },
+    addPrism: (group, pts, y0, y1, mat, name) => { prisms.push({name, points: pts, y0, y1, mat}); return null; },
+    RoomShape: RS, openAir,
+    buildRacks: record(), buildLanes: record(), buildStations: record(), buildDocks: record(), buildObjects: record(),
+    Math, Number, String, Array, Object, JSON, Set, Map, isFinite,
+  };
+  const page = vm.runInNewContext(SOURCE + '\n({buildRoom, shapePlates, levelPlate})', context);
+  const def = {site: model.site, wall_h: model.wall_h, wall_t: model.wall_t, industrial: false};
+  const levels = [...model.levels].sort((a, b) => a.index - b.index);
+  const plates = {};
+  levels.forEach((level, n) => {
+    const rooms = JSON.parse(JSON.stringify(model.floors[level.template].rooms));
+    const below = n ? JSON.parse(JSON.stringify(model.floors[levels[n - 1].template].rooms)) : null;
+    const baseY = level.index * model.floor_height, fkey = 'F' + level.index;
+    plates[fkey] = page.shapePlates(rooms, rooms, 0, below);
+    const rects = rectangles[fkey];
+    page.levelPlate({}, {valid: true, rect: rects[0], rectangles: rects}, rects[0], [], plates[fkey], baseY, SLAB_T, fkey);
+    const shapeOthers = rooms.filter(r => !openAir(r));
+    for (const room of rooms)
+      page.buildRoom({}, room, fkey, baseY, {...def, holes: [], ceilingHoles: [], doorPairs: null, hostedDocks: null,
+        shapeOthers});
+  });
+  return {boxes, prisms, defects, plates: JSON.parse(JSON.stringify(plates))};
+}
+
+/** The eight corners of a page box, turned as three.js turns it about +Y. */
+export function boxCorners(box) {
+  const [cx, cy, cz] = box.c, [ex, ey, ez] = box.e, c = Math.cos(box.rot), s = Math.sin(box.rot), out = [];
+  for (const a of [-ex / 2, ex / 2]) for (const y of [-ey / 2, ey / 2]) for (const b of [-ez / 2, ez / 2])
+    out.push([cx + a * c + b * s, cy + y, cz - a * s + b * c]);
+  return out;
+}

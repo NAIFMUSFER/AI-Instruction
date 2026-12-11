@@ -21,6 +21,7 @@ import math
 import os
 
 import acs_ingest as ING
+import acs_room_shape as RS
 from acs_opening_identity import opening_identity_issues
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -460,6 +461,12 @@ def build_exchange(project, options=None):
                     "elevation": elev, "height": coordinate(rh),
                     "footprint": [x, z, w, d],
                     "area_m2": _q(w * d), "exterior": exterior_space(r)})
+                outline = RS.footprint(r) if RS.has_shape(r) else None
+                if outline:
+                    # Room shapes (stage 3): a room with bays or chamfers is its outline
+                    # (arcs as chords), and its area is the outline's on the centrelines.
+                    ex["spaces"][-1]["outline"] = [[coordinate(px), coordinate(pz)] for px, pz in outline]
+                    ex["spaces"][-1]["area_m2"] = _q(abs(RS._signed_area(outline)))
             if scope == "SPACES_ONLY":
                 continue
             # جدران الفراغ: أربعة محاور حقيقية من مستطيله
@@ -676,10 +683,17 @@ def serialise_ifc(exchange, generated_at=None, extension=None):
         # The placement is the canonical north-west corner; the footprint
         # extends east (+X) and south (-Y in IFC).
         pl = f.placement(local(sp["level_index"]), x, _ifc_y(z), sp.get("base_offset", 0.0))
-        half_w = w / 2.0 if f.exact_numbers else _q(w / 2.0)
-        half_d = d / 2.0 if f.exact_numbers else _q(d / 2.0)
-        prof = f.add("IFCRECTANGLEPROFILEDEF", ".AREA.,$,%s,%s,%s"
-                     % (f.axis2(half_w, -half_d + 0.0), f.real(w), f.real(d)))
+        if sp.get("outline"):
+            # A room with bays or chamfers: its outline polygon, from the same corner.
+            rel = (lambda v: v + 0.0) if f.exact_numbers else (lambda v: _q(v) + 0.0)
+            pts = [f.point(rel(px - x), rel(z - pz)) for px, pz in sp["outline"]]
+            prof = f.add("IFCARBITRARYCLOSEDPROFILEDEF", ".AREA.,$,%s"
+                         % f.add("IFCPOLYLINE", "(%s)" % ",".join(pts + pts[:1])))
+        else:
+            half_w = w / 2.0 if f.exact_numbers else _q(w / 2.0)
+            half_d = d / 2.0 if f.exact_numbers else _q(d / 2.0)
+            prof = f.add("IFCRECTANGLEPROFILEDEF", ".AREA.,$,%s,%s,%s"
+                         % (f.axis2(half_w, -half_d + 0.0), f.real(w), f.real(d)))
         solid = f.add("IFCEXTRUDEDAREASOLID", "%s,%s,%s,%s"
                       % (prof, f.axis(0.0, 0.0, 0.0), f.direction(0.0, 0.0, 1.0),
                          f.real(sp["height"])))

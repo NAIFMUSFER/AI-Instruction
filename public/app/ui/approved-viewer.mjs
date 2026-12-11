@@ -521,6 +521,36 @@ export function rectsMinus(rects,holes){
   }
   return out;
 }
+// A part standing at an angle in plan (a bay's facet or a chord of its arc, a chamfer, a
+// chamfer's solid corner: room shapes, stage 3) is far smaller than its box in plan (a
+// diagonal wall's box is a square), which would stop a walker well inside the room. The
+// cells [x0,z0,x1,z1] of a `cell` grid over the box that reach the hull of its plan
+// points stand for it instead; null when the box is the part (every wall square to the plan).
+export function standingCells(points,[minX,minZ,maxX,maxZ],cell=.1){
+  const cross=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]),sorted=[...points].sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+  const half=list=>{const out=[];for(const p of list){while(out.length>=2&&cross(out[out.length-2],out[out.length-1],p)<=1e-12)out.pop();out.push(p);}return out.slice(0,-1);};
+  const hull=half(sorted).concat(half(sorted.reverse())),box=(maxX-minX)*(maxZ-minZ);
+  let area=0;hull.forEach((a,i)=>{const b=hull[(i+1)%hull.length];area+=a[0]*b[1]-b[0]*a[1];});
+  if(hull.length<3||!(box>0)||area/2>=box*.9)return null;
+  // 0 inside the hull (counterclockwise in x, z), else the distance to it.
+  const gap=(x,z)=>{let near=Infinity,inside=true;
+    hull.forEach(([ax,az],i)=>{const [bx,bz]=hull[(i+1)%hull.length],dx=bx-ax,dz=bz-az,t=Math.max(0,Math.min(1,((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz||1)));
+      if(dx*(z-az)-dz*(x-ax)<0)inside=false;near=Math.min(near,Math.hypot(x-ax-t*dx,z-az-t*dz));});
+    return inside?0:near;};
+  const out=[];
+  for(let x=minX;x<maxX-1e-9;x+=cell)for(let z=minZ;z<maxZ-1e-9;z+=cell){
+    const x1=Math.min(x+cell,maxX),z1=Math.min(z+cell,maxZ);
+    if(gap((x+x1)/2,(z+z1)/2)<=cell*Math.SQRT1_2)out.push([x,z,x1,z1]);
+  }
+  return out;
+}
+// A small part's points in plan [x, z], in the world; none for a part of many points.
+function planPoints(mesh,limit=64){
+  const attr=mesh.geometry?.attributes?.position,v=new THREE.Vector3(),out=[];
+  if(!attr||attr.count>limit)return out;
+  for(let i=0;i<attr.count;i++){v.fromBufferAttribute(attr,i).applyMatrix4(mesh.matrixWorld);out.push([v.x,v.z]);}
+  return out;
+}
 // A stair's part in the approved file: a tread, landing or rail of a stair object
 // (acs_stair), of a stair room's stair (acs_stair_room), or of an object named a stair.
 export function approvedStairPart(name,extras){
@@ -951,13 +981,15 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
       const own=meshes.filter(mesh=>mesh.userData.acsViewerIdentity.level===level),walls=own.filter(mesh=>mesh.userData.acsViewerIdentity.kind==='WALL');
       if(!walls.length)continue;
       const top=Math.max(...walls.map(mesh=>mesh.userData.acsBox.max.y)),floorsOf=own.filter(mesh=>mesh.userData.acsViewerIdentity.kind==='FLOOR');
-      const slabs=floorsOf.filter(mesh=>mesh.userData.acsViewerIdentity.name.includes('|slab|')),boxes=(slabs.length?slabs:floorsOf).map(mesh=>mesh.userData.acsBox).filter(box=>box.max.y<top-1.8);
+      const slabs=floorsOf.filter(mesh=>mesh.userData.acsViewerIdentity.name.includes('|slab|')),under=(slabs.length?slabs:floorsOf).filter(mesh=>mesh.userData.acsBox.max.y<top-1.8);
+      // A bay's or a chamfer's piece of the plate (|slab|shape_k) is no rectangle: its ceiling is its outline.
+      const shapes=under.filter(mesh=>/\|slab\|shape_\d+$/.test(mesh.userData.acsViewerIdentity.name)),boxes=under.map(mesh=>mesh.userData.acsBox);
       if(!boxes.length)continue;
       // Open over a stair that rises from this storey through its ceiling (the stair and
       // the floor above are seen up the stairwell); closed over one arriving from below.
       const floorTop=Math.max(...boxes.map(box=>box.max.y));
       const rising=(stairVoids.get(level)||[]).filter(v=>v[4]>top-.6),arriving=(stairVoids.get(level-1)||[]).filter(v=>v[4]>floorTop-.6);
-      const rects=rectsMinus([...boxes.map(box=>[box.min.x,box.min.z,box.max.x,box.max.z]),...arriving.map(v=>v.slice(0,4))],rising);
+      const rects=rectsMinus([...under.filter(mesh=>!shapes.includes(mesh)).map(({userData:{acsBox:box}})=>[box.min.x,box.min.z,box.max.x,box.max.z]),...arriving.map(v=>v.slice(0,4))],rising);
       if(!rects.length)continue;
       const layer=new THREE.InstancedMesh(unitBox,material,rects.length);
       rects.forEach(([x0,z0,x1,z1],i)=>layer.setMatrixAt(i,new THREE.Matrix4().compose(new THREE.Vector3((x0+x1)/2,top-.025,(z0+z1)/2),new THREE.Quaternion(),new THREE.Vector3(x1-x0,.03,z1-z0))));
@@ -967,6 +999,13 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
       // too, between its floor and its ceiling (a little beyond each, so a walker on the
       // stair is never between two storeys).
       layer.userData.indoors={y0:floorTop-.3,y1:top+.3,rects:[...boxes.map(box=>[box.min.x,box.min.z,box.max.x,box.max.z]),...arriving.map(v=>v.slice(0,4))]};
+      // Each shaped piece: its own plate's solid, 3 cm deep under the ceiling line, shown with the layer.
+      for(const mesh of shapes){
+        const box=mesh.userData.acsBox,geometry=mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
+        geometry.translate(0,-box.min.y,0);geometry.scale(1,.03/Math.max(box.max.y-box.min.y,1e-6),1);geometry.translate(0,top-.04,0);
+        const piece=new THREE.Mesh(geometry,material);piece.castShadow=piece.receiveShadow=true;piece.frustumCulled=false;piece.visible=false;
+        Object.assign(piece.userData,layer.userData);scene.add(piece);ceilingLayers.push(piece);
+      }
     }
   }
   // While walking the doors stand open (presentation only, never exported): each flat
@@ -1451,7 +1490,11 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     for(const button of Object.values(buttons))button.setAttribute('aria-pressed','false');
     setVisibility();
     // A stair is walked on, not walked into: its treads and landings are floors (below).
-    const fixed=meshes.filter(mesh=>['WALL','WINDOW','FURN','OBJ'].includes(mesh.userData.acsViewerIdentity.kind)&&!mesh.userData.acsStair).map(mesh=>mesh.userData.acsBox);
+    const standing=meshes.filter(mesh=>['WALL','WINDOW','FURN','OBJ'].includes(mesh.userData.acsViewerIdentity.kind)&&!mesh.userData.acsStair);
+    // A wall or window at an angle stops a walker where it stands, not over its box (standingCells).
+    const fixed=standing.flatMap(mesh=>{
+      const box=mesh.userData.acsBox,cells=['WALL','WINDOW'].includes(mesh.userData.acsViewerIdentity.kind)?standingCells(planPoints(mesh),[box.min.x,box.min.z,box.max.x,box.max.z]):null;
+      return cells?cells.map(([x0,z0,x1,z1])=>new THREE.Box3(new THREE.Vector3(x0,box.min.y,z0),new THREE.Vector3(x1,box.max.y,z1))):[box];});
     const stairs=stairParts.map(mesh=>mesh.userData.acsBox);
     // The plot wall and the trunks stop a walker only while the planting is drawn:
     // nothing unseen ever stands in the way.
@@ -1493,7 +1536,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
       sight:(feet,dx,dz,far)=>boxAhead(feet.x,feet.z,dx,dz,body(feet.y).filter(b=>b.max.y>feet.y+WALK_EYE),far),exit:()=>stopWalk(),
       onFrame:()=>paint(software||slowDevice||measuredMs>45),onRest:()=>render()});
     walkButton.textContent='إنهاء التجول';walkButton.setAttribute('aria-pressed','true');hintText();dress();
-    telemetry.presentation.walkColliders=fixed.length+plotWall.length;telemetry.presentation.walkStaged=Boolean(staging&&stagingOn)?stagingBoxes.length:0;telemetry.presentation.walkStairParts=stairFloors.length;telemetry.presentation.walkDoor=door?door.mesh.userData.acsViewerIdentity.name:null;render();
+    telemetry.presentation.walkColliders=standing.length+plotWall.length;telemetry.presentation.walkStaged=Boolean(staging&&stagingOn)?stagingBoxes.length:0;telemetry.presentation.walkStairParts=stairFloors.length;telemetry.presentation.walkDoor=door?door.mesh.userData.acsViewerIdentity.name:null;render();
   }
   function stopWalk(next='exterior'){
     if(!walker)return;walker.stop();walker=null;
