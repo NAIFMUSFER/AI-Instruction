@@ -66,7 +66,7 @@ from acs_plan_review import PlanError
 out=[]
 for c in json.load(sys.stdin):
     try:
-        P.resolve(c['plot'], c['brief'], c['requirements'], None, program=c.get('program'))
+        P.resolve(c['plot'], c['brief'], c['requirements'], None, program=c.get('program'), brief_words=True)
         out.append(None)
     except PlanError as e:
         out.append(e.code)

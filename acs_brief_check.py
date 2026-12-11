@@ -1404,7 +1404,7 @@ _SIDE_FIRST_KEY = {"امام": "front", "واجه": "front", "خلف": "back", "
 def setback_words(low):
     """[(start, end, side, metres)] of the setbacks a normalised brief states, in order.
     ``side``: front, back, sides, N, E, S, W or all. The visitor's local generator reads
-    the same words alike (public/app/core/local-apartment.mjs statedSetbacks; the cases
+    the same words alike (public/app/core/plot-rules.mjs statedSetbacks; the cases
     are shared in tests/remediation/fixtures/brief_check/setback_words.json)."""
     out = []
     # A sentence ends at a full stop, not at the point of «1.5».
@@ -1417,6 +1417,10 @@ def setback_words(low):
                     sides.append(key)
             for side in sides:
                 found.append((base + m.start(), base + m.end(), side, float(m.group("n"))))
+        # «الارتداد 2 م من كل الجهات و5 م من الشارع»: every side, beside the one named.
+        for m in re.finditer(r"(?P<n>" + NUM + r")\s*م(?:تر)?\s+(?:من\s+|في\s+|علي\s+)?(?:كل|جميع)\s+(?:ال)?"
+                             r"(?:جهات|جهه|اتجاهات|جوانب)", text):
+            found.append((base + m.start(), base + m.end(), "all", float(m.group("n"))))
         taken = [(a, b) for a, b, _, _ in found]
         for m in SIDE_FIRST.finditer(text):
             a, b = base + m.start(), base + m.end()
@@ -1426,7 +1430,11 @@ def setback_words(low):
         if found:
             out.extend(sorted(found))
             continue
-        m = re.search(r"ارتداد\S*\s*[:：]?\s*(?:\S+\s+){0,1}?(?P<n>" + NUM + r")\s*م(?:تر)?(?![\w²2])", text)
+        m = re.search(r"ارتداد\S*\s*[:：]?\s*(?:(?P<word>\S+)\s+){0,1}?(?P<n>" + NUM + r")\s*م(?:تر)?(?![\w²2])", text)
+        if m and re.fullmatch(r"[وفبل]{0,2}(?:ال)?شارع", m.group("word") or ""):
+            # «ارتداد الشارع 6 م» is the front's setback, not every side's.
+            out.append((base + m.start(), base + m.end(), "front", float(m.group("n"))))
+            continue
         every = m and re.match(r"\s*(?:من\s+)?(?:كل|جميع)\s+(?:ال)?(?:جهات|جهه|اتجاهات|جوانب)", text[m.end():])
         if m and (every or not re.search(r"امام|خلف|جانب|شمال|جنوب|شرق|غرب|شارع", text[m.end():m.end() + 30])):
             out.append((base + m.start(), base + m.end(), "all", float(m.group("n"))))

@@ -7,7 +7,7 @@ gave no row. The visitor's free generator measured the land with the default set
 whatever the brief said.
 
 acs_brief_check.setback_words gives the stated_setback_m rows; the visitor's
-generator (public/app/core/local-apartment.mjs statedSetbacks) reads the same cases
+generator (public/app/core/plot-rules.mjs statedSetbacks, which local-apartment.mjs uses) reads the same cases
 (fixtures/brief_check/setback_words.json; test_setback_words.mjs), and
 warehouse_planning.side_setbacks maps them to the plot's edges from the street.
 

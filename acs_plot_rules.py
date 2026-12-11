@@ -363,6 +363,130 @@ def _from_program(p, program):
     return out
 
 
+# ── the street and setbacks the brief states (live job f5637e48) ─────────────
+# «والمدخل من الشمال على شارع بعرض 15 م. الارتداد 6 م من الشارع و2 م من الجوانب والخلف»
+# reached a quick generation's plot rules as nothing: the street was assumed north and
+# 15 m wide, the setbacks 3 m and 1.5 m. The brief's own words now fill what the plot
+# block and the confirmed program leave empty, as the owner's values. The member page
+# reads them alike before the paid step (public/app/core/plot-rules.mjs briefPlot; the
+# cases are shared in tests/remediation/fixtures/plot_rules/brief_plot.json).
+_SIDE_NAMED = r'(?P<side>شمال|جنوب|شرق|غرب)(?:يه|ي|ا)?(?![ء-ي])'
+_STREET_WORD = r'(?<![ء-ي])[وفبل]{0,2}(?:ال)?شارع(?![ء-ي])'
+_STREET_UNIT = r'(?:مترا?|امتار|م(?![ء-ي]))'
+_STREET_SAID = r'(?:بعرض|عرضه|عرضها|عرض)\s*[:=]?\s*'
+# «الشارع من الشمال», «شارع شمالي», «الشارع جنوب الأرض», «جهة الشارع: جنوب»,
+# «الشارع بعرض 15 م من الجهة الشمالية».
+_STREET_THEN_SIDE = re.compile(
+    _STREET_WORD + r'(?:\s+(?:' + _STREET_SAID + r'\d+(?:\.\d+)?\s*' + _STREET_UNIT + r'?|\d+(?:\.\d+)?\s*'
+    + _STREET_UNIT + r'))?(?:\s*[:：]\s*|\s+)(?:(?:من|في|علي|على|عند)\s+)?(?:(?:ال)?(?:جهه|ناحيه)\s+)?(?:ال)?'
+    + _SIDE_NAMED)
+# «المدخل من الشمال على شارع», «الواجهة الشمالية على الشارع».
+_SIDE_THEN_STREET = re.compile(r'(?<![ء-ي])[وب]?(?:ال)?' + _SIDE_NAMED + r'\s+(?:(?:مطل\S*|يطل|تطل)\s+)?(?:علي|على)\s+'
+                               + _STREET_WORD)
+# The street's width: «شارع بعرض 15 م», «الشارع جنوب الأرض بعرض 15 متر» (a few words of where
+# it runs first, as local-apartment.mjs withoutStreetWidth reads them), «شارع 15 م».
+_STREET_WIDTH = re.compile(
+    _STREET_WORD + r'(?P<where>(?:\s+(?!(?:ال)?(?:مبني|عماره|بناء|بنايه)(?![ء-ي])|(?:ب|و)?عرض)[ء-ي]+){0,4})\s+'
+    + _STREET_SAID + r'(?P<n>\d+(?:\.\d+)?)\s*' + _STREET_UNIT + r'?')
+_STREET_BARE_WIDTH = re.compile(_STREET_WORD + r'\s+(?P<n>\d+(?:\.\d+)?)\s*' + _STREET_UNIT + r'(?![\d²])')
+
+
+def _street_token(match, last=False):
+    """Where the word «شارع» of a match starts: a side and a width of one street share it."""
+    text = match.group(0)
+    return match.start() + (text.rindex('شارع') if last else text.index('شارع'))
+
+
+def brief_streets(brief):
+    """(sides, widths, loose) the brief states for the land's streets.
+
+    ``sides``: N/E/S/W in the order the brief first names them (the first is the
+    entrance street); ``widths``: {side: metres} of a width said with its side;
+    ``loose``: the one width said of a street with no side, or None (none, or two
+    different ones). A side or width said twice differently is not read."""
+    if not isinstance(brief, str) or not brief.strip():
+        return [], {}, None
+    from acs_brief_check import plain
+    low = plain(brief)
+    named = []
+    for pattern, last in ((_STREET_THEN_SIDE, False), (_SIDE_THEN_STREET, True)):
+        for m in pattern.finditer(low):
+            named.append((m.start(), _street_token(m, last), _SIDE_WORD[m.group('side')]))
+    sides, at = [], {}
+    for _, token, side in sorted(named):
+        if side not in sides:
+            sides.append(side)
+        at.setdefault(token, set()).add(side)
+    said = {}
+    for pattern in (_STREET_WIDTH, _STREET_BARE_WIDTH):
+        for m in pattern.finditer(low):
+            token = _street_token(m)
+            if token in said:
+                continue
+            if pattern is _STREET_BARE_WIDTH and 'ارتداد' in re.split(r'[.\n،؛]', low[max(0, token - 25):token])[-1]:
+                continue   # «ارتداد الشارع 6 م» is a setback, not a width
+            value = float(m.group('n'))
+            if 4 <= value <= 120:
+                side = None
+                where = at.get(token, set())
+                if len(where) == 1:
+                    side = next(iter(where))
+                elif not where and pattern is _STREET_WIDTH:
+                    words = {_SIDE_WORD[w] for w in re.findall(r'(شمال|جنوب|شرق|غرب)', m.group('where'))}
+                    side = words.pop() if len(words) == 1 else None
+                said[token] = (side, value)
+    widths, clash, loose = {}, set(), set()
+    for side, value in said.values():
+        if side is None:
+            loose.add(value)
+        elif widths.get(side, value) != value:
+            clash.add(side)
+        else:
+            widths[side] = value
+    for side in clash:
+        widths.pop(side, None)
+    return sides, widths, (loose.pop() if len(loose) == 1 else None)
+
+
+def _from_brief(p, brief):
+    """Fill what the plot block and the confirmed program leave empty from the brief's words.
+
+    The street sides the brief names, their widths, and the setbacks it states
+    (acs_brief_check.setback_words): front, back and sides are read from the entrance
+    street, or from the north that resolve() assumes when no street is known."""
+    if not isinstance(brief, str) or not brief.strip():
+        return p
+    sides, widths, loose = brief_streets(brief)
+    out = dict(p, setbacks_m=dict(p['setbacks_m']), street_widths_m=dict(p.get('street_widths_m') or {}))
+    if not out['streets'] and sides:
+        out['streets'] = sides[:MAX_STREETS]
+    front = out['streets'][0] if out['streets'] else None
+    if out['street_width_m'] is None:
+        if front is not None and front in widths:
+            out['street_width_m'] = widths[front]
+        elif loose is not None and len(out['streets']) <= 1 and len(sides) <= 1:
+            out['street_width_m'] = loose
+    for side in out['streets'][1:]:
+        if out['street_widths_m'].get(side) is None and side in widths:
+            out['street_widths_m'][side] = widths[side]
+    if front is not None:
+        out['street_widths_m'][front] = out['street_width_m']
+    from acs_brief_check import plain, setback_words
+    street = front or 'N'
+    around = {'N': ('E', 'W'), 'S': ('E', 'W'), 'E': ('N', 'S'), 'W': ('N', 'S')}[street]
+    back = {'N': 'S', 'S': 'N', 'E': 'W', 'W': 'E'}[street]
+    stated = {}
+    for _, _, side, value in setback_words(plain(brief)):
+        edges = (SIDES if side == 'all' else (street,) if side == 'front' else (back,) if side == 'back'
+                 else around if side == 'sides' else (side,) if side in SIDES else ())
+        for edge in edges:
+            stated[edge] = max(stated.get(edge, 0.0), float(value))   # a side said twice: the larger
+    for edge, value in stated.items():
+        if out['setbacks_m'][edge] is None and 0 <= value <= 30:
+            out['setbacks_m'][edge] = value
+    return out
+
+
 def _program_stall(program):
     parking = (program or {}).get('parking') if isinstance(program, dict) else None
     w, d = (parking or {}).get('stall_width_m'), (parking or {}).get('stall_depth_m')
@@ -381,17 +505,22 @@ def _parking_floor(program):
                                         or (program.get('parking') or {}).get('placement') == 'pilotis')
 
 
-def resolve(plot, brief, requirements, option=None, program=None):
+def resolve(plot, brief, requirements, option=None, program=None, brief_words=False):
     """Deterministic plot rules (the stamped ``meta.acs_plot_rules``).
 
     ``program`` is a validated confirmed brief program (acs_brief_reader) or
     None: it fills inputs the plot block leaves empty (street, setbacks,
     parking count), sets the stall size, places the building footprint at its
     stated position and makes a parking-only ground floor pilotis parking.
+    ``brief_words``: the street sides, street widths and setbacks the brief
+    states then fill what is still empty (a generation from the description;
+    the review of a version made without plot rules measures as before).
     Raises PlanError before any paid call when the land is unknown, the
     setbacks leave no envelope, or the requested program/parking cannot fit.
     """
     p = _from_program(validate_input(plot), program)
+    if brief_words:
+        p = _from_brief(p, brief)
     W, D = _confirmed(requirements, 'site_width_m'), _confirmed(requirements, 'site_depth_m')
     if not (_num(W) and _num(D) and W > 0 and D > 0):
         raise _plan_error('PLOT_SITE_REQUIRED', 'أدخل عرض الأرض وعمقها حتى تُحسب المساحة القابلة للبناء بعد الارتدادات.')

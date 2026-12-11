@@ -1,7 +1,7 @@
 // Step ١ plot inputs: street side(s), setbacks, coverage and parking. Empty
 // fields use labelled default assumptions that the server resolves and writes
 // into the review; nothing here is a regulatory ruling.
-import {AUTO_PLACEMENT,PLACEMENT_CHOICES,PLOT_ISSUE_NAMES,PLOT_SCOPE_NAMES,SIDES,SIDE_AR,SOURCE_TITLE,SOURCE_URL,frontStreet,overlay,parseNumber,plotCommand,plotPreflight,preview,summaryText,villaBrief,villaWithUnits} from '../core/plot-rules.mjs';
+import {AUTO_PLACEMENT,PLACEMENT_CHOICES,PLOT_ISSUE_NAMES,PLOT_SCOPE_NAMES,SIDES,SIDE_AR,SOURCE_TITLE,SOURCE_URL,briefPlot,frontStreet,overlay,parseNumber,plotCommand,plotPreflight,preview,summaryText,villaBrief,villaWithUnits} from '../core/plot-rules.mjs';
 import {TYPE_ISSUE_NAMES,TYPE_SCOPE_NAMES} from './review-words.mjs';
 
 const sideOptions = first => first+SIDES.map(s => '<option value="'+s+'">'+SIDE_AR[s].replace('ال','')+'</option>').join('');
@@ -91,11 +91,14 @@ export function createPlotRules(root, {storageKey, issueNames, scopeNames}) {
   function current(placement = resolve().placement) {
     const parsed = plotCommand(inputs(placement)), at = parsed.parking.placement, {levels, units, villa, villaUnits} = program(at === 'pilotis');
     const bw = parseNumber(value('cwBldWidth')), bd = parseNumber(value('cwBldDepth'));
+    // An empty field takes what the description says of the land, as the server does.
+    const filled = briefPlot(value('cwBrief'), {streets:parsed.streets, streetWidth:parsed.street_width_m ?? null,
+      streetWidths:parsed.street_widths_m || {}, setbacks:parsed.setbacks_m});
     const p = preview({villa, villaUnits, levels, units, width:parseNumber(value('cwWidth')), depth:parseNumber(value('cwDepth')),
-      streets:parsed.streets, streetWidth:parsed.street_width_m ?? null, streetWidths:parsed.street_widths_m || {}, setbacks:parsed.setbacks_m,
+      streets:filled.streets, streetWidth:filled.streetWidth, streetWidths:filled.streetWidths, setbacks:filled.setbacks,
       coverage:parsed.max_coverage ?? null, placement:at, count:parsed.parking.count ?? null,
       building:bw > 0 && bd > 0 ? [bw, bd] : null});
-    return {p, parsed};
+    return {p, parsed, filled};
   }
   const fits = p => p.ready && p.ok && !(p.capacity != null && p.required != null && p.capacity < p.required);
   // «تلقائي» (the default, owner QA 2026-11-29, R-3): the front setback when the
@@ -141,9 +144,10 @@ export function createPlotRules(root, {storageKey, issueNames, scopeNames}) {
   function refresh() {
     // A plan read from the owner's file is transcribed as drawn: no plot rules (U8).
     section.hidden = value('cwType') !== 'residential' || value('cwStartMode') === 'upload';
-    let p;
+    let p, told = {};
     try {
       const r = resolve(), now = current(r.ask ? 'front_setback' : r.placement), stated = r.ask ? '' : autoNote(r); p = now.p;
+      told = Object.fromEntries(SIDES.filter(s => now.parsed.setbacks_m?.[s] == null && now.filled.setbacks[s] != null).map(s => [s, now.filled.setbacks[s]]));
       ask.hidden = section.hidden || !r.ask;
       if (r.ask) {
         askLine.textContent = askQuestion(r);
@@ -151,7 +155,8 @@ export function createPlotRules(root, {storageKey, issueNames, scopeNames}) {
         basementButton.textContent = 'المواقف في قبو ('+flats(r.asked)+')';
       }
       $('cwPlotSummary').textContent = (r.ask ? askQuestion(r) : summaryText(p, r.placement) + (stated ? ' '+stated : ''))
-        + (primary() ? entranceNote(now.parsed) : ' جهة الشارع غير محددة فنفترض الشمال.');
+        + (primary() ? entranceNote(now.parsed) : now.filled.streets.length ? ' الشارع من '+SIDE_AR[now.filled.streets[0]]+' كما في وصفك.'
+          : ' جهة الشارع غير محددة فنفترض الشمال.');
       const short = !r.ask && p.ready && p.capacity != null && p.required != null && p.capacity < p.required;
       if ($('cwPlotSummary').dataset) $('cwPlotSummary').dataset.parking = short ? 'short' : 'ok';
       alert.textContent = short ? p.warnings.find(w => w.includes('لا يتسع')) : '';
@@ -159,7 +164,7 @@ export function createPlotRules(root, {storageKey, issueNames, scopeNames}) {
     } catch (e) { $('cwPlotSummary').textContent = e.message; alert.textContent = ''; note.textContent = ''; ask.hidden = true; }
     alert.hidden = section.hidden || !alert.textContent;
     note.hidden = section.hidden || !note.textContent;
-    for (const s of SIDES) $('cwPlotSetback'+s).placeholder = p?.setbacks ? 'افتراضي '+p.setbacks[s] : 'افتراضي';
+    for (const s of SIDES) $('cwPlotSetback'+s).placeholder = told[s] != null ? 'من وصفك '+told[s] : p?.setbacks ? 'افتراضي '+p.setbacks[s] : 'افتراضي';
     $('cwPlotCoverage').placeholder = p?.coverage ? 'افتراضي '+Math.round(p.coverage * 100) : 'افتراضي';
     for (const s of SIDES) {
       const on = sides().includes(s), box = $('cwPlotStreetWidthBox'+s), toggle = $('cwPlotStreet'+s);
