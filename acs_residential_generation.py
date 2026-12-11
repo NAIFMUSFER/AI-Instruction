@@ -1237,6 +1237,27 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
     building = _on_plot(_canonical_room_roles(building), plot)
     villa_rows = {r.get('id') for r in requirements if isinstance(r, dict) and r.get('metric') == 'room_count'
                   and r.get('role') in PROGRAM_ROLES and r.get('template') is None}
+    def hidden_access(value, issues, geometry_ok, kind):
+        """The rooms cut off from their stair that a first fault hides (live job f5637e48).
+
+        Access is measured on a sound layout only, so a 0.25 m overlap of the living room
+        and the stair sent the repair one finding while six upstairs rooms had no corridor;
+        once the overlap was moved they appeared and the repair counted as no progress.
+        Measured here as they will stand once the fault is put right: on the layout itself
+        when only the plot envelope is crossed, on a copy with the slivers trimmed
+        (_trim_overlaps) when only small overlaps are. Nothing when neither holds.
+        (hard, review-only) like the access findings of a sound layout."""
+        probe = value
+        if not geometry_ok:
+            pairs = [tuple(i['path'][:3]) for i in issues
+                     if i.get('code') == 'ROOM_OVERLAP' and isinstance(i.get('path'), list) and len(i['path']) >= 3]
+            if not pairs or len(pairs) != len(issues):
+                return [], []
+            probe = _trim_overlaps(value, pairs)
+            if probe is None or _geometry(probe)[0]:
+                return [], []
+        access = access_issues(probe, doors=False, dwelling=kind)
+        return [i for i in access if not review_only(i)], [i for i in access if review_only(i)]
     def findings(value):
         """(hard, soft) findings of one layout."""
         _structure(value)
@@ -1255,6 +1276,9 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
             # paid plan is kept and the review says what to move. It rides on the repair.
             behind_lift = [i for i in access if review_only(i)]
             issues += [i for i in access if not review_only(i)]
+        else:
+            hidden, behind_lift = hidden_access(value, issues, geometry_ok, kind)
+            issues += hidden
         try:
             check_rooms(value)
         except PlanError as exc:
@@ -1694,8 +1718,11 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
                 best = (candidate, len(soft_left))
             return keep('PLAN_LAYOUT_INCOMPLETE','لم يجتز توزيع الغرف الفحص بعد محاولة التصحيح.')
         # A second paid attempt must follow real progress and still leave the
-        # openings stage its own calls within the budget the user chose.
-        if (attempt == 2 or len(remaining) >= len(issues)
+        # openings stage its own calls within the budget the user chose. A layout
+        # whose rooms no longer overlap is progress even with as many findings:
+        # what an overlap hides is only measured once it is gone.
+        progress = len(remaining) < len(issues) or (bool(_geometry(building)[0]) and not _geometry(candidate)[0])
+        if (attempt == 2 or not progress
                 or budget['limit'] - budget['used'] < 1 + _detail_calls(candidate)):
             return keep('PLAN_LAYOUT_INCOMPLETE','لم يجتز توزيع الغرف الفحص بعد محاولة التصحيح.')
         building, issues, soft = candidate, remaining, soft_left
