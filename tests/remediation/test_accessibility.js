@@ -255,17 +255,18 @@ const icons=await page.evaluate(()=>{
 });
 /* Launch round 4: the «العرض» tab is read by visitors and members, whose text is
    Arabic only (no English, no codes); its controls name themselves in Arabic alone.
-   The other icon buttons keep their bilingual names. */
-const SHOW_TAB_IDS=new Set(['bShot','acsA11yOpen','acsExportBackup','acsClearLocal']);
+   Final audit 2026-12-11 (A-3): the other icon buttons said «عربي — English» on a
+   lang="ar" page, so a screen reader spoke the English half in the Arabic voice, and an
+   attribute cannot carry its own lang. Every icon button now names itself in Arabic alone. */
 Object.keys(icons.out).forEach(id=>{
   const e=icons.out[id];
   chk(id+' exists and carries an aria-label', !!e && e.aria.length>3, e);
-  if(e&&SHOW_TAB_IDS.has(id)) chk(id+' (the «العرض» tab) names itself in plain Arabic',
+  if(e) chk(id+' names itself in plain Arabic',
     /[؀-ۿ]/.test(e.aria) && !/[A-Za-z]/.test(e.aria) && !/[A-Za-z]/.test(e.title), e.aria+' | '+e.title);
-  else if(e) chk(id+' names itself in Arabic AND English',
-    /[؀-ۿ]/.test(e.aria) && /[A-Za-z]/.test(e.aria), e.aria);
   if(e) chk(id+' keeps its title as a supplementary hint', e.title.length>3, e.title);
 });
+chk('no control on the page names itself «عربي — English» (final audit A-3)',
+    !/aria-label="[^"]* — [A-Z][a-z]/.test(AS.shell()));
 chk('all six camera-view buttons carry an aria-label', icons.views.length===6
     && icons.views.every(v=>v.aria.length>3), icons.views);
 chk('camera-view buttons declare their pressed state',
@@ -815,6 +816,8 @@ const normal=await noRm.evaluate(()=>getComputedStyle(
   document.getElementById('left')).transitionDuration);
 chk('the reduced-motion check is not vacuous — the panel does animate otherwise',
     parseFloat(normal)>0.05, normal);
+chk('a change of view jumps at once under reduced motion, with no camera flight (final audit A-7)',
+    /function flyTo\([^)]*\)\{[^}]{0,300}prefers-reduced-motion: reduce/.test(AS.appText()));
 
 console.log('\n== §11 — إفصاح القدرات معطَّل ومُعلَّم في العلامات نفسها ==');
 const capSrc=escSrc;                     /* الشيفرة: ما يبني الأزرار */
