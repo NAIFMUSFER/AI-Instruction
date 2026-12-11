@@ -115,6 +115,11 @@ async function page3d(browser){
  await page.locator('#genText').click();
  await page.locator('#guestConfirmUnsupported').waitFor({state:'visible'});
  checkSizes(await sizesTable(page),'the 3D page');
+ // Final audit 2026-12-11 (UX-5): sizes the draft replaces are accepted by name, and the line
+ // under the form names the same buttons (live check: it still said «ارسم»).
+ assert.equal(await page.locator('#guestConfirmDraw').textContent(),'ارسم بالمقاسات المقترحة');
+ assert.equal(await page.locator('#guestConfirmSizesDesigner').getAttribute('href'),'/?signin=1');
+ assert.equal(await page.locator('#status').textContent(),'راجع ما فهمناه، ثم اضغط «ارسم بالمقاسات المقترحة» أو «صمّم بمقاساتي».');
  assert.ok((await page.locator('#guestConfirmUnsupported li').allTextContents()).includes('مقاسات الغرف: تثبّت المسودة المجانية مقاسات الغرف في كل شقة، فتُرسم كما في الجدول أدناه؛ لتغييرها صمّم مع المصمم بالذكاء الاصطناعي'));
  assert.ok((await page.locator('#guestConfirmUnsupported li').allTextContents()).some(t=>t.startsWith('موقع الدرج: طلبت الطرف الشرقي، وتضع المسودة المجانية الدرج والمصعد في وسط المبنى دائماً')),'A: the east stair is not applied, and says so');
  assert.match(await page.locator('#guestConfirm').textContent(),/ثابت في المسودة المجانية/);

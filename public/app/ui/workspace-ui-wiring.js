@@ -18,6 +18,7 @@ import { furnitureFor } from '../render/furniture-models.mjs';
 import { hasUStairs, stairConnections, validateStairReport, withDefaultStairs } from '../core/stairs.mjs';
 import { apartmentFromBrief, apartmentFromRevision, apartmentSample } from '../core/local-apartment.mjs';
 import { villaSample } from '../core/villa-sample.mjs';
+import { assumeDoors, doorsSaid, dxfNotes, readDxfPlan, roomsFromList, SIGNED_IN_PATH, storeysAr } from '../core/plan-import.mjs';
 import { statedShapes, statedFeatures } from '../core/brief-program.mjs';
 import { listContextDetails, withContextDetails } from '../core/context-details.mjs';
 import { autoRoofLevels, carryAutoRoof, isRoofLevel, removeAutoRoof, restoreDefaultRoof, roofDisclosure, roofRemovedByUser, withDefaultRoof } from '../core/roof.mjs';
@@ -3530,73 +3531,41 @@ function decorateRoom(r){const w=+r.rect[2];
    lot of 30 × 25 m nobody typed (V-104). The lot a visitor did not type is the plan's own
    extent and a metre around it. The roof is the canonical one, marked automatic and
    disclosed like every roof this device adds; a plan it cannot cover is shown without one. */
-function wrapBuilding(rooms, W, D){
+function wrapBuilding(rooms, W, D, given={}){
+  // A drawing of several storeys laid on its ground storey (core/plan-import.mjs), and the
+  // plot and site features the file draws, when it draws them.
+  const storeys=Array.isArray(given.storeys)&&given.storeys.length>1?given.storeys:[{name:'الأرضي',rooms}];
   let maxX=0,maxZ=0;
-  for(const r of rooms){maxX=Math.max(maxX,(+r.rect[0]||0)+(+r.rect[2]||0));maxZ=Math.max(maxZ,(+r.rect[1]||0)+(+r.rect[3]||0));}
-  const site={w:Math.max(W||0,+(maxX+1).toFixed(2)),d:Math.max(D||0,+(maxZ+1).toFixed(2))};
-  const plan={site,floor_height:3.2,wall_h:3.0,wall_t:0.15,
-    levels:[{index:0,name:'الأرضي',template:'ground'}],floors:{ground:{rooms}}};
+  for(const s of storeys)for(const r of s.rooms){maxX=Math.max(maxX,(+r.rect[0]||0)+(+r.rect[2]||0));maxZ=Math.max(maxZ,(+r.rect[1]||0)+(+r.rect[3]||0));}
+  for(const f of given.site?.features||[]){maxX=Math.max(maxX,f.rect[0]+f.rect[2]);maxZ=Math.max(maxZ,f.rect[1]+f.rect[3]);}
+  const own=given.site||{};
+  const site={w:Math.max(W||0,own.w||+(maxX+1).toFixed(2)),d:Math.max(D||0,own.d||+(maxZ+1).toFixed(2))};
+  if(own.features?.length)site.features=own.features;
+  if(own.boundary_wall===true)site.boundary_wall=true;
+  const levels=storeys.map((s,i)=>({index:i,name:s.name,template:i?'level_'+i:'ground'}));
+  const floors={};storeys.forEach((s,i)=>{floors[levels[i].template]={rooms:s.rooms};});
+  const plan={site,floor_height:3.2,wall_h:3.0,wall_t:0.15,levels,floors};
   const [roofed,,reason]=withDefaultRoof(plan);
   return reason?plan:roofed;
 }
-/* ---- DXF parser: يقرأ LWPOLYLINE/POLYLINE المغلقة كغرف ---- */
-// $INSUNITS → metres. Only these declared drawing units keep true size.
-const DXF_UNIT_M={1:0.0254,2:0.3048,4:0.001,5:0.01,6:1};
-function parseDXF(text){
-  const L=text.split(/\r?\n/); const pairs=[];
-  for(let k=0;k+1<L.length;k+=2)pairs.push([L[k].trim(),L[k+1]]);
-  let cur=null, label=null, headerVar=null; const polys=[], labels=[];
-  polys.insunits=null;
-  for(const [code,val] of pairs){
-    if(code==='9'){ headerVar=(val||'').trim(); continue; }
-    if(code==='70'&&headerVar==='$INSUNITS'){ polys.insunits=parseInt(val,10); headerVar=null; continue; }
-    if(code==='0'){ if(cur&&cur.pts.length>=3)polys.push(cur);
-      if(label&&label.text&&label.x!=null&&label.y!=null)labels.push(label);
-      const v=(val||'').trim(); cur=(v==='LWPOLYLINE'||v==='POLYLINE')?{pts:[],_x:null}:null;
-      label=(v==='TEXT'||v==='MTEXT')?{text:'',x:null,y:null}:null; headerVar=null; }
-    else if(cur){
-      if(code==='10')cur._x=parseFloat(val);
-      else if(code==='20'){ if(cur._x!=null){cur.pts.push([cur._x,parseFloat(val)]);cur._x=null;} }
-    }
-    else if(label){
-      if(code==='10')label.x=parseFloat(val);
-      else if(code==='20')label.y=parseFloat(val);
-      else if(code==='1')label.text=String(val||'').replace(/\\P/g,' ').trim();
-    }
-  }
-  if(cur&&cur.pts.length>=3)polys.push(cur);
-  if(label&&label.text&&label.x!=null&&label.y!=null)labels.push(label);
-  polys.labels=labels;
-  return polys;
-}
+/* ---- DXF: the rooms a drawing outlines, the doors it draws, what it leaves out (core/plan-import.mjs) ---- */
 function dxfToBuilding(text,W,D){
-  const polys=parseDXF(text);
-  if(!polys.length) throw new Error('لم نجد مضلّعات مغلقة (Polylines) في الملف.');
-  let minX=1e9,minY=1e9,maxX=-1e9,maxY=-1e9;
-  polys.forEach(p=>p.pts.forEach(([x,y])=>{minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);}));
-  const dw=Math.max(maxX-minX,1e-3), dh=Math.max(maxY-minY,1e-3);
-  // A drawing that declares its units keeps its measured size; only a
-  // unit-less drawing is fitted to the site fields as before.
-  const unit=DXF_UNIT_M[polys.insunits]||null;
-  // W and D are what the visitor typed, or null. Only a unit-less drawing needs a lot to
-  // be fitted to, so only it falls back to the form's old 30 × 25 m.
+  const read=readDxfPlan(text,{W,D});
   const fitW=W||30, fitD=D||25;
-  const scale=unit||Math.min((fitW-2)/dw,(fitD-2)/dh);
-  const rooms=polys.map((p,idx)=>{
-    let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
-    p.pts.forEach(([x,y])=>{x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y);});
-    const rw=(x1-x0)*scale, rd=(y1-y0)*scale;
-    // CAD Y points north; plan Z increases to the south (meta.north '-Z').
-    // Measure from the drawing's north edge so the plan is not mirrored.
-    const room={id:'poly'+(idx+1),rect:[(x0-minX)*scale+1,(maxY-y1)*scale+1,rw,rd]};
-    const name=polys.labels.find(t=>t.x>=x0&&t.x<=x1&&t.y>=y0&&t.y<=y1);
-    if(name)room.name=name.text;
-    return decorateRoom(room);
-  }).filter(r=>r.rect[2]>0.8 && r.rect[3]>0.8);
-  if(!rooms.length) throw new Error('المضلّعات صغيرة جداً بعد التحجيم.');
-  const b=wrapBuilding(rooms,unit?W:fitW,unit?D:fitD);
-  b.meta={...(b.meta||{}),north:'-Z',acs_dxf_import:{insunits:polys.insunits,metres_per_unit:unit,true_scale:!!unit}};
-  return b;
+  for(const s of read.storeys)for(const r of s.rooms)if(!r.points)r.points=[];
+  const b=wrapBuilding(read.rooms,read.trueScale?W:fitW,read.trueScale?D:fitD,{storeys:read.storeys,site:read.site});
+  b.meta={...(b.meta||{}),north:'-Z',acs_dxf_import:{insunits:read.insunits,metres_per_unit:read.unit,true_scale:read.trueScale,
+    doors_read:read.doorsRead,doors_assumed:read.said.between.length+read.said.alone.length,entrance_assumed:!!read.said.entrance,parts:read.parts,
+    storeys:read.storeys.length,aligned_by:read.alignedBy,site_features:read.site?.features?.length||0,boundary_wall:!!read.site?.boundary_wall}};
+  return {b,read};
+}
+/* An error a visitor reads is Arabic: a message this page wrote, else what the file is not. */
+function importError(err,name){
+  const msg=String(err&&err.message||'');
+  if(/[\u0600-\u06FF]/.test(msg))return msg;
+  if(/\.json$/i.test(name))return 'الملف ليس JSON سليمًا أو ليس بصيغة مشروع نقرؤها.';
+  if(/\.dxf$/i.test(name))return 'تعذّرت قراءة ملف DXF هذا. '+SIGNED_IN_PATH;
+  return 'تعذّر فتح الملف.';
 }
 /* ---- استقبال الملف ---- */
 function fileToImage(f){return new Promise((res,rej)=>{const img=new Image();img.onload=()=>res(img);img.onerror=rej;img.src=URL.createObjectURL(f);});}
@@ -3675,18 +3644,26 @@ async function handleImport(f){
   try{
     if(name.endsWith('.json')){ const data=JSON.parse(await f.text());
       if(data.levels&&data.floors){ setModel(data); info.textContent='تم استيراد JSON ✓'; }
-      else { const drawn=data.rooms||[], noDoors=drawn.some(r=>!r.doors);
+      else { const drawn=Array.isArray(data.rooms)?data.rooms:[], noDoors=drawn.some(r=>!r||!r.doors);
         if(!drawn.length) throw new Error('لا توجد غرف في الملف.');
-        const b=wrapBuilding(drawn.map(decorateRoom),typedW||+data.site?.w||null,typedD||+data.site?.d||null);
+        const rooms=roomsFromList(drawn);
+        if(noDoors)assumeDoors(rooms,{entrance:true});
+        const b=wrapBuilding(rooms.map(decorateRoom),typedW||+data.site?.w||null,typedD||+data.site?.d||null);
         const assumed=noDoors?'الأبواب مفترضة حيث لم يحددها الملف.':'';
-        setModel(b); info.textContent='تم استيراد JSON ✓ ('+drawn.length+' غرفة · دور واحد كما في الملف).'+(assumed&&' '+assumed);
+        setModel(b); info.textContent='تم استيراد JSON ✓ ('+arCount(drawn.length,ROOMS_AR)+' · دور واحد كما في الملف).'+(assumed&&' '+assumed);
         opened(assumed&&'رُسم الملف دورًا واحدًا كما هو. '+assumed); } }
-    else if(name.endsWith('.dxf')){ const b=dxfToBuilding(await f.text(),typedW,typedD);
-      const assumed='الأبواب مفترضة لأن الملف يرسم حدود الغرف فقط.';
-      setModel(b); info.textContent='تم استيراد DXF ✓ ('+b.floors.ground.rooms.length+' غرفة · دور واحد كما في الملف · '
+    else if(name.endsWith('.dxf')){ const {b,read}=dxfToBuilding(await f.text(),typedW,typedD);
+      // No door drawn in the file: the doors are the page's, said as before. Doors read from
+      // the file's door swings: the ones the page added, and the entrance, are named.
+      const doors=doorsSaid(b.floors.ground.rooms,read.said,read.doorsRead);
+      const assumed=read.doorsRead?doors:'الأبواب مفترضة لأن الملف يرسم حدود الغرف فقط.';
+      const notes=dxfNotes(read), n=read.storeys.length, count=read.storeys.reduce((t,s)=>t+s.rooms.length,0);
+      setModel(b); info.textContent='تم استيراد DXF ✓ ('+arCount(count,ROOMS_AR)+' · '+storeysAr(n)+' كما في الملف · '
         +(b.meta.acs_dxf_import.true_scale?'بالأبعاد الفعلية للملف':'الملف بلا وحدة معلنة، فوُسِّع ليلائم حدود الموقع')
-        +'). '+assumed;
-      opened('رُسم المخطط دورًا واحدًا كما في الملف. '+assumed); }
+        +'). '+assumed+(!read.doorsRead&&doors?' '+doors:'')+(notes.length?' '+notes.join(' '):'');
+      // Beside the drawing: what was assumed, and anything in the file that was not drawn.
+      const told=dxfNotes(read,{drawn:false});
+      opened('رُسم المخطط '+storeysAr(n,true)+' كما في الملف. '+assumed+(told.length?' '+told.join(' '):'')); }
     else if(name.endsWith('.pdf')){
       // (أ) الأفضل: أرسل الـPDF نفسه لمحرّك الفهم — استخراج نصّ سليم + مواضع دقيقة
       const llm=srvURL();
@@ -3743,7 +3720,7 @@ async function handleImport(f){
       offerTracer(f, info, !llm ? 'محرّك القراءة غير متاح الآن.' : 'تعذّرت القراءة الآلية.');
     }
     else info.textContent='صيغة غير مدعومة (JSON / DXF / صورة / PDF).';
-  }catch(err){ info.textContent='خطأ: '+err.message; console.error(err); }
+  }catch(err){ info.textContent='خطأ: '+importError(err,name); console.error(err); }
 }
 /* محرّر الرسم اليدوي لم يعد يُفتح تلقائياً — يبقى مخرجاً أخيراً باختيار المستخدم */
 async function offerTracer(fileOrImg, info, why){
@@ -4388,4 +4365,4 @@ const lastBuildingRef = () => lastBuilding;
 Object.assign(__ACS_LATE, { camera, lastBuilding, lastBuildingRef, model, modelRef, orbit, setSun });
 
 
-export { ACS_APPLY_CONTRACT, ACS_APPLY_MIN_KEPT, floorLabel, ACS_LAST_APPLY, acsApplyBuilding, acsApplyFirstFrame, acsApplyTicket, _acsErrorSite, _acsStackHead, _acsZonesAsked, ACS_CODE_HINT, ACS_DIAG_KEYS, ACS_ERR_HINT, ACS_FAIL, ACS_LAST_CALL, ACS_LAST_FAILURE, ACS_NET, ACS_TRANSPORT_CLASSES, AR_COLORS, COLOR_SWATCH, EXAMPLE, MEAS_MAT, SRV_OK, TOOL, VIEWS, _acsBuildSha, _acsFin, _acsPixelProbe, _acsRendererName, acsFail, acsGenerateFromServer, addMarker, addMeasurePoint, apiURL, applyAllBtn, applyClip, applyDoorTex, applyFinish, applySunStudy, applyWalkCamera, arRestore, arScale, bounds, buildFloors, buildLayers, buildLocal, camWorld, camera, canvasToBlob, checkServer, clearMeasure, clip, decorateRoom, detectColor, detectSurface, dl, doorMeshes, doorTexture, drawTracer, drop, dxfToBuilding, ensureGround, esc, fileToImage, floorSel, floorsFound, flsInfoCard, fly, flyStep, flyTo, fmt, ground, handleImport, headLamp, infoEl, infoQuickColors, isolateTemplate, keys, last, last2, lastBuilding, loadPdfJs, markView, measure, mepInfoCard, meshesOfRoom, mode, model, mouse, noteMarkers, noteModal, noteMode, notePoint, noteTarget, notes, offerTracer, openNote, openTracer, orbit, parseDXF, pdfFirstPage, pdfPagesToBlobs, pdfText, photoApplied, pickedType, planToLLM, player, ray, real, rebuildMarkers, registry, renderNotes, resetClip, roomOfTag, setClip, setMeasureHUD, setMode, setModel, setSun, setTool, shadeBy, showCoverage, showReport, showTab, srvPill, srvURL, startWalk, stopWalk, structInfoCard, sunAngles, sunStudy, tagOf, texRepeatEl, texTargetEl, tourStep, tourT, trCanvas, trCtx, trImg, trPos, trRooms, trStart, trView, updTrCount, updateVis, useDoorImage, viewPose, vr, vrEnter, vrExit, vrRay, vrRotate, vrSetup, vrStep, vrTeleport, walkHUD, walkLook, walkMove, walkState, walkStep, wrapBuilding };
+export { ACS_APPLY_CONTRACT, ACS_APPLY_MIN_KEPT, floorLabel, ACS_LAST_APPLY, acsApplyBuilding, acsApplyFirstFrame, acsApplyTicket, _acsErrorSite, _acsStackHead, _acsZonesAsked, ACS_CODE_HINT, ACS_DIAG_KEYS, ACS_ERR_HINT, ACS_FAIL, ACS_LAST_CALL, ACS_LAST_FAILURE, ACS_NET, ACS_TRANSPORT_CLASSES, AR_COLORS, COLOR_SWATCH, EXAMPLE, MEAS_MAT, SRV_OK, TOOL, VIEWS, _acsBuildSha, _acsFin, _acsPixelProbe, _acsRendererName, acsFail, acsGenerateFromServer, addMarker, addMeasurePoint, apiURL, applyAllBtn, applyClip, applyDoorTex, applyFinish, applySunStudy, applyWalkCamera, arRestore, arScale, bounds, buildFloors, buildLayers, buildLocal, camWorld, camera, canvasToBlob, checkServer, clearMeasure, clip, decorateRoom, detectColor, detectSurface, dl, doorMeshes, doorTexture, drawTracer, drop, dxfToBuilding, ensureGround, esc, fileToImage, floorSel, floorsFound, flsInfoCard, fly, flyStep, flyTo, fmt, ground, handleImport, headLamp, infoEl, infoQuickColors, isolateTemplate, keys, last, last2, lastBuilding, loadPdfJs, markView, measure, mepInfoCard, meshesOfRoom, mode, model, mouse, noteMarkers, noteModal, noteMode, notePoint, noteTarget, notes, offerTracer, openNote, openTracer, orbit, pdfFirstPage, pdfPagesToBlobs, pdfText, photoApplied, pickedType, planToLLM, player, ray, real, rebuildMarkers, registry, renderNotes, resetClip, roomOfTag, setClip, setMeasureHUD, setMode, setModel, setSun, setTool, shadeBy, showCoverage, showReport, showTab, srvPill, srvURL, startWalk, stopWalk, structInfoCard, sunAngles, sunStudy, tagOf, texRepeatEl, texTargetEl, tourStep, tourT, trCanvas, trCtx, trImg, trPos, trRooms, trStart, trView, updTrCount, updateVis, useDoorImage, viewPose, vr, vrEnter, vrExit, vrRay, vrRotate, vrSetup, vrStep, vrTeleport, walkHUD, walkLook, walkMove, walkState, walkStep, wrapBuilding };
