@@ -30,10 +30,14 @@ const afterTrial=state=>state?.designer_unlimited===true?'':' '+AFTER_TRIAL;
 const perAccount=state=>state?.designer_limit_scope==='day'?' لكل حساب يوميًا':' لكل حساب';
 // In the paid confirmation: «… وهو مجاني في الفترة التجريبية (تصميمان كاملان لكل حساب).»
 export const freeTrialText=state=>{const n=trialLimit(state);return (n?'وهو مجاني في الفترة التجريبية ('+designsText(n)+perAccount(state)+').':'وهو مجاني في الفترة التجريبية.')+afterTrial(state);};
+// The designer's usual time and how the owner learns it ended (final audit UX-3, P3-3):
+// a background tab that follows the job is retitled «✓ اكتملت المهمة» (tabNotice in
+// connected-workspace.mjs); a closed one finds the design in the project.
+export const DESIGN_WAIT='يستغرق عادةً من 20 إلى 37 دقيقة ويستمر إن غادرت الصفحة: إن بقي التبويب مفتوحًا صار عنوانه «✓ اكتملت المهمة» عند الانتهاء، وإلا تجد التصميم في مشروعك عند عودتك.';
 // Above the brief, before the owner writes: the trial and the designer's usual time.
 export function trialNote(state){
   const n=trialLimit(state);
-  return (n?'مجاني في الفترة التجريبية: '+designsText(n)+perAccount(state)+'.':'مجاني في الفترة التجريبية.')+afterTrial(state)+' يستغرق عادةً من 20 إلى 37 دقيقة، ويمكنك مغادرة الصفحة والعودة.';
+  return (n?'مجاني في الفترة التجريبية: '+designsText(n)+perAccount(state)+'.':'مجاني في الفترة التجريبية.')+afterTrial(state)+' '+DESIGN_WAIT;
 }
 
 // The chips, each with a short example brief it fills into an empty description. The

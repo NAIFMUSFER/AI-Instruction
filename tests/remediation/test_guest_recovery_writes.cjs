@@ -144,7 +144,7 @@ function verifyWarehouseSelection() {
   assert.equal(studio.element('acsGuestStatus').textContent, 'عمارة تجريبية');
   assert.equal(studio.element('guestFeedback').textContent, 'لم يكتمل الوصف');
   studio.emit('acs:local-generation', { ok: true });
-  assert.equal(studio.element('acsGuestStatus').textContent, 'مسودة مجانية على جهازك');
+  assert.equal(studio.element('acsGuestStatus').textContent, 'مسودتك المجانية');
   assert.equal(studio.element('guestFeedback').textContent, '');
   for (const result of [{ ok: false, code: 'NO_RECORDS' }, { ok: true, project: { model: { site: {} } } }]) {
     const { ACS } = await guest(result, true);

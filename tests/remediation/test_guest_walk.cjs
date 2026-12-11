@@ -10,7 +10,8 @@
 //  - walking in through the door reaches the lobby, and its walls stop a step;
 //  - no walk control lies under the top bar or the bottom bar, or off the screen;
 //  - the hint and the sliders are Arabic only; a phone hint names no key;
-//  - «تجوّل في الفيلا التجريبية» starts the walk at the main entrance.
+//  - «تجوّل في الفيلا التجريبية» starts the walk at the main entrance;
+//  - on a computer, Enter and Space on a focused ▲ or ▼ raise and lower the view (A-5).
 const assert=require('node:assert/strict');
 const PW=require('../../tools/pw_chromium.js');
 const G=require('./lib_guest_browser.cjs');
@@ -105,6 +106,18 @@ async function run(browser,size){
   assert.ok(Math.abs(other.camera[0]-one.camera[0])>lw-1.6,'desktop: across the lobby '+JSON.stringify([one.camera,other.camera]));
   const far=await hold(page,'KeyW');
   assert.ok(far.camera[0]>lx+0.2&&far.camera[0]<lx+lw-0.2&&far.camera[2]<far.footprint[1],'desktop: walking on stays within the walls '+JSON.stringify(far.camera));
+  // Final audit 2026-12-11 (A-5): a focused ▲ or ▼ did nothing on Enter, and Space on ▼ made
+  // the walker rise. Enter and Space hold the focused button as a press does; the hint names Q and E.
+  assert.match(await page.locator('#walkHint').innerText(),/Q وE ارتفاع ونزول/,'desktop: the hint names the keys for up and down');
+  await page.locator('#wUp').focus();
+  const up=await hold(page,'Enter',at=>at.camera[1]>far.camera[1]+0.4);
+  assert.ok(up.camera[1]>far.camera[1]+0.3,'desktop: Enter on a focused ▲ rises '+JSON.stringify([far.camera,up.camera]));
+  assert.equal(await page.evaluate(()=>document.activeElement?.id),'wUp','desktop: the focus stays on ▲');
+  await page.locator('#wDown').focus();
+  const down=await hold(page,'Space',at=>at.camera[1]<up.camera[1]-0.3);
+  assert.ok(down.camera[1]<up.camera[1]-0.2,'desktop: Space on a focused ▼ lowers, not rises '+JSON.stringify([up.camera,down.camera]));
+  assert.equal(await page.evaluate(()=>['wUp','wDown'].filter(id=>document.getElementById(id).classList.contains('active')).length),0,
+   'desktop: letting the key go lets the button go');
  }else if(size.name==='phone'){
   // The pad walks in through the door too.
   const pad=await box(page,'#joy'),cx=pad.x+pad.width/2,cy=pad.y+pad.height/2;
