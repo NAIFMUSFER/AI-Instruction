@@ -17,6 +17,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import app_source as APP  # noqa: E402 — التخطيط بعد التفكيك يُعرَف من مصدر واحد
+sys.path.insert(0, ROOT)
+import acs_geometry_contract as GC  # noqa: E402 — قاعدة الفراغ الخارجي الواحدة
 
 SPEC_PATH = os.path.join(ROOT, "acs_bim.json")
 # بعد F-09: الشيفرة في وحدتها، والأنماط في ملفّ الأنماط، والعلامة وحدها بقيت في القشرة.
@@ -126,6 +128,15 @@ const BX_MAPPER_VERSION = 'acs-bim-map/1.0.0';
    المُوحَّد للتجهيز، وهو ما يُقارَن في اختبار التكافؤ. */
 const BX_STEP_PARSER_IN_BROWSER = false;
 
+/* acs_geometry_contract.exterior_space, written from its own word lists by the
+   build script: a pool, a deck, a terrace or a parking bay is an exterior space. */
+const BX_OPEN_AIR = __OPEN_AIR__;
+function _bxExterior(room){
+  const role=String((room||{}).role||'').trim().toLowerCase().split('-').join('_').split(' ').join('_');
+  const words=role.split('_').filter(w=>w);
+  if(BX_OPEN_AIR.indoor_court_roles.indexOf(role)>=0) return false;
+  if(words.some(w=>BX_OPEN_AIR.indoor_voids.indexOf(w)>=0)) return false;
+  return BX_OPEN_AIR.exact.indexOf(role)>=0||words.some(w=>BX_OPEN_AIR.words.indexOf(w)>=0); }
 function _bxQ(v){ return _pyRound(Number(v),6)+0; }
 function _bxNum(v){
   if(v===null||v===undefined||typeof v==='boolean') return null;
@@ -320,7 +331,8 @@ function bxBuildExchange(project,options){
       if(includeSpaces&&['ALL','SPACES_ONLY','LEVELS'].indexOf(scope)>=0)
         ex.spaces.push({canonical_id:sid,authoring_id:aid,
           name:r.name||String(r.id),number:String(r.id),level_index:idx,
-          elevation:elev,height:coordinate(rh),footprint:[x,z,w,d],area_m2:_bxQ(w*d)});
+          elevation:elev,height:coordinate(rh),footprint:[x,z,w,d],area_m2:_bxQ(w*d),
+          exterior:_bxExterior(r)});
       if(scope==='SPACES_ONLY') return;
       const declared=r.walls, industrial=['warehouse','industrial','factory','logistics'].includes(String((model.meta||{}).type||'').toLowerCase());
       const open=declared==='none'||declared==='line'||(!declared&&industrial&&r.role&&!['office','admin','it','staff','maintenance','meeting'].includes(r.role));
@@ -1000,6 +1012,10 @@ def build():
         spec = json.load(f)
     body = BODY.replace("__SPEC__", json.dumps(spec, ensure_ascii=False,
                                                separators=(",", ":")))
+    body = body.replace("__OPEN_AIR__", json.dumps({
+        "words": sorted(GC.OPEN_AIR_WORDS), "exact": sorted(GC.OPEN_AIR_EXACT),
+        "indoor_court_roles": sorted(GC.INDOOR_COURT_ROLES),
+        "indoor_voids": sorted(GC.INDOOR_VOID_WORDS)}, separators=(",", ":")))
     js_block = JS_BEGIN + "\n" + body + "\n" + JS_END
     css_block = CSS_BEGIN + "\n" + CSS + "\n" + CSS_END
     dom_block = DOM_BEGIN + "\n" + DOM + "\n" + DOM_END

@@ -179,7 +179,7 @@
     {
       "relationship": "IfcRelAggregates",
       "support": "SUPPORTED",
-      "note": "spatial decomposition: project to site to building to storey"
+      "note": "spatial decomposition: project to site to building to storey to space"
     },
     {
       "relationship": "IfcRelContainedInSpatialStructure",
