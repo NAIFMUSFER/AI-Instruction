@@ -1874,6 +1874,13 @@ function designImageWhat(stem){
   return null;
 }
 const imageRank=name=>{const what=designImageName(name)||'';return /^مخطط/.test(what)?0:/^مقطع|^الواجهة/.test(what)?1:/^منظور/.test(what)?2:/^بديل/.test(what)?3:4;};
+// Final audit 2026-12-11 (P2-4): the designer card promises a section, and step 4 said without
+// condition that sections were not available. The checked files of step 4 hold none; where
+// the designer drew sections or elevations, step 4 says where they are.
+function sectionsNote(designed){
+  const note=$('cwSectionsNote');if(!note)return;
+  note.textContent='المقاطع والواجهات: لا تشملها هذه الملفات بعد'+(designed?'؛ مقاطع المصمم وواجهاته (غير مفحوصة) في «ملفات التصميم»':'');
+}
 async function renderDesignFiles(data){
   const host=$('cwDesignFiles');if(!host)return;
   const origin=designOrigin(data),job=origin?.job||null;
@@ -1898,13 +1905,6 @@ async function renderDesignFiles(data){
   fileButtons(list,job,files,origin);
   sectionsNote(files.some(f=>/^مقطع|^الواجهة/.test(designImageName(f.filename)||'')));
   if(!list.querySelector('button'))el('p','لا توجد ملفات لهذا التصميم.',list,'cw-muted');
-}
-// Final audit 2026-12-11 (P2-4): the designer card promises a section, and step 4 said without
-// condition that sections were not available. The checked files of step 4 hold none; where
-// the designer drew sections or elevations, step 4 says where they are.
-function sectionsNote(designed){
-  const note=$('cwSectionsNote');if(!note)return;
-  note.textContent='المقاطع والواجهات: لا تشملها هذه الملفات بعد'+(designed?'؛ مقاطع المصمم وواجهاته (غير مفحوصة) في «ملفات التصميم»':'');
 }
 // Owner 2026-12-01: «بيتي» was approved while the importer of the time dropped its
 // loading docks. A saved design whose building.json we keep is imported again

@@ -19,7 +19,7 @@
     "assets": [
       {
         "bytes": 305788,
-        "gzip_bytes": 99383,
+        "gzip_bytes": 99376,
         "loaded": "initial-module",
         "path": "public/app/ui/connected-workspace.mjs"
       },
@@ -574,7 +574,7 @@
     "largest_module": {
       "bytes": 305788,
       "group": "ui",
-      "gzip_bytes": 99383,
+      "gzip_bytes": 99376,
       "loaded": "eager",
       "path": "public/app/ui/connected-workspace.mjs",
       "pct_of_first_party_js": 7.18
@@ -698,7 +698,7 @@
       {
         "bytes": 305788,
         "group": "ui",
-        "gzip_bytes": 99383,
+        "gzip_bytes": 99376,
         "loaded": "eager",
         "path": "public/app/ui/connected-workspace.mjs",
         "pct_of_first_party_js": 7.18
