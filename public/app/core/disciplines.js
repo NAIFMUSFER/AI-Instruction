@@ -5,6 +5,7 @@
    ============================================================ */
 import { __ACS_LATE } from '../late-bindings.js';
 import { hasUStairs, stairConnections } from './stairs.mjs';
+import { footprint as roomFootprint } from './room-shape.mjs';
 import { ARCH_COMPILER_VERSION, ARCH_DEFAULTS, ARCH_SCHEMA, _A_EPS, _aBbox, _aClassifyExposure, _aCores, _aHost, _aLevels, _aOpeningsOf, _aRect, _aRoomsOf, _aShapeSupported, _aVal, _aWallSegments, _aq, _pyT, _scmp } from './standards.js';
 import { _pyRound, buildRelationships, extractExits, findEgress } from './viewer.js';
 
@@ -90,10 +91,17 @@ function _aDeclaredCourtyards(building){
     rects.push(r.map(Number)); }
   const source=court.size_source;
   return [{clear:rects[0],void:rects[1],size_source:_A_COURT_SOURCES.includes(source)?source:'not_recorded'}]; }
-// Bays or chamfers (core/room-shape.mjs hasShape): supported, this layer draws the
-// room's rectangle and says so (SPACE_SHAPE_APPROXIMATED), as acs_arch._has_features.
+// Bays or chamfers (core/room-shape.mjs hasShape): supported. The space is its outline
+// (room shapes stage 3); this layer's walls stay on the rectangle's edges and it says so
+// (SPACE_SHAPE_WALLS_ON_RECTANGLE), as acs_arch._has_features and _outline_of.
 function _aHasFeatures(room){
   return ['bays','chamfers'].some(k=>room[k]!==undefined&&room[k]!==null&&!(Array.isArray(room[k])&&room[k].length===0)); }
+function _aOutlineOf(room){
+  const loop=roomFootprint(room);
+  if(!loop||loop.length<=4) return null;   // no bay or chamfer read: the rectangle
+  let s=0;
+  loop.forEach((a,i)=>{ const b=loop[(i+1)%loop.length]; s+=a[0]*b[1]-b[0]*a[1]; });
+  return [loop.map(p=>[_aq(p[0]),_aq(p[1])]), Math.abs(s)/2]; }
 function _aOverlapArea(a,b){
   const ox=Math.min(a[0]+a[2],b[0]+b[2])-Math.max(a[0],b[0]);
   const oz=Math.min(a[1]+a[3],b[1]+b[3])-Math.max(a[1],b[1]);
@@ -147,9 +155,15 @@ function compileArchitecture(building,buildingId,position,rotationDeg){
         out.approximations.push({space_id:sid, reason:'SPACE_SHAPE_UNSUPPORTED',
           detail:'a non-rectangular outline is present; it was NOT approximated as a rectangle'});
         out.issues.push({code:'SPACE_SHAPE_UNSUPPORTED', subject:sid}); }
-      if(supported&&_aHasFeatures(room)){
+      const shaped=(supported&&_aHasFeatures(room))?_aOutlineOf(room):null;
+      if(shaped){
+        Object.assign(out.spaces[out.spaces.length-1],{outline:shaped[0],boundary_basis:'outline',area_m2:shaped[1]});
+        out.approximations.push({space_id:sid, reason:'SPACE_SHAPE_WALLS_ON_RECTANGLE',
+          detail:"the space is its outline with its bays and chamfers; this layer's walls stay on the rectangle's edges "
+            +"(the 3D, the drawings and the IFC draw the features' walls)"}); }
+      else if(supported&&_aHasFeatures(room)){
         out.approximations.push({space_id:sid, reason:'SPACE_SHAPE_APPROXIMATED',
-          detail:'bays and chamfers are not in this layer; the space is its rectangle here'}); } });
+          detail:'the bays and chamfers cannot be read; the space is its rectangle here'}); } });
     const bbox=_aBbox(allRects);
     const segs=_aWallSegments(rooms,['warehouse','industrial','factory','logistics'].includes(String((building.meta||{}).type||'').toLowerCase()));
     const lvlWalls=[];

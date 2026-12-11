@@ -11,8 +11,9 @@ holds them to the same rooms and pairs, and checks:
 * a bay that leaves the site, or reaches into a neighbour, is reported by both;
 * a chamfer's legs are no shared wall (``_shared_edge``, ``_edge_neighbours``);
 * a door on a bay or an open chamfer is a way in (reachability, 4ب);
-* until the sheets and the 3D model draw them, a plan with features cannot be
-  approved (``ROOM_FEATURE_OUTPUT_PENDING``), told in plain Arabic naming the rooms;
+* the sheets, the 3D model and the IFC draw them (room shapes stage 3), so a plan
+  with features is approved like any other: the hold ``ROOM_FEATURE_OUTPUT_PENDING``
+  is gone, and the page still names the code for a review stored before;
 * the designer's sandbox, which mounts only ``CHECK_FILES``, imports and runs
   the same checks.
 
@@ -208,18 +209,14 @@ class Walls(unittest.TestCase):
 
 
 class Review(unittest.TestCase):
-    """Until the sheets and the 3D model draw them, a plan with features waits."""
+    """The sheets, the 3D model and the IFC draw bays and chamfers (stage 3): no hold."""
 
-    def test_a_plan_with_features_cannot_be_approved_yet(self):
-        found = PR.feature_pending(sound_majlis(villa()))
-        self.assertEqual(found["code"], "ROOM_FEATURE_OUTPUT_PENDING")
-        self.assertEqual(found["severity"], "error")
-        self.assertIn("في المخطط بروز أو شطف في: مجلس.", found["message"])
-        self.assertIn("لا يمكن اعتماد المخطط الآن", found["message"])
-        self.assertNotRegex(found["message"], "[A-Za-z]")
-        self.assertIsNone(PR.feature_pending(villa()))
+    def test_the_hold_is_lifted(self):
+        # Stage 2 held such a plan (ROOM_FEATURE_OUTPUT_PENDING) until the outputs drew
+        # the features; they do now, so nothing in the review waits for them.
+        self.assertFalse(hasattr(PR, "feature_pending"))
 
-    def test_the_review_blocks_and_names_the_rooms(self):
+    def test_the_review_treats_a_plan_with_features_as_any_other(self):
         import acs_roof
         from acs_plan_bridge import existing_geometry_verifier
         from acs_plan_lock_binding import PlanLockWorkspace
@@ -227,21 +224,28 @@ class Review(unittest.TestCase):
         model, _, _ = acs_roof.with_default_roof(sound_majlis(villa()), 1.0)
         rev = ws.propose(model, brief="فيلا دور أرضي", requirements=[], expected_head=None, note="bays")
         result = ws.review(rev.id)
-        self.assertFalse(result["can_approve"])
-        pending = [i for i in result["issues"] if i["code"] == "ROOM_FEATURE_OUTPUT_PENDING"]
-        self.assertEqual(len(pending), 1)
+        self.assertFalse([i for i in result["issues"] if i["code"] == "ROOM_FEATURE_OUTPUT_PENDING"])
         self.assertEqual(result["scopes"]["rectangular_geometry"], "PASS")
         self.assertFalse([i for i in result["issues"] if i["code"] in FEATURE_CODES])
         plain, _, _ = acs_roof.with_default_roof(villa(), 1.0)
         rev = ws.propose(plain, brief="فيلا دور أرضي", requirements=[], expected_head=rev.id, note="plain")
-        self.assertFalse([i for i in ws.review(rev.id)["issues"] if i["code"] == "ROOM_FEATURE_OUTPUT_PENDING"])
+        base = ws.review(rev.id)
+        # The same findings, the same verdict: the bay and the chamfer add no blocking issue.
+        codes = lambda r: sorted((i["code"], i.get("severity")) for i in r["issues"])  # noqa: E731
+        self.assertEqual(codes(result), codes(base))
+        self.assertEqual(result["can_approve"], base["can_approve"])
 
     def test_the_workspace_tells_the_new_codes_in_arabic(self):
         from acs_workspace_service import GEOMETRY_MESSAGES
         for code in FEATURE_CODES:
             self.assertRegex(GEOMETRY_MESSAGES[code], "^[؀-ۿ]")
         page = (ROOT / "public" / "app" / "ui" / "connected-workspace.mjs").read_text(encoding="utf-8")
-        self.assertIn("ROOM_FEATURE_OUTPUT_PENDING:'", page)
+        # A review stored before the hold was lifted can still name it: the page keeps
+        # its Arabic name, which no longer says the drawings cannot show the features.
+        name = re.search(r"ROOM_FEATURE_OUTPUT_PENDING:'([^']*)'", page)
+        self.assertIsNotNone(name)
+        self.assertRegex(name.group(1), "^[؀-ۿ]")
+        self.assertNotIn("لا تُظهره", name.group(1))
 
     def test_a_feature_requirement_link_is_checked_like_any_other(self):
         model = sound_majlis(villa())

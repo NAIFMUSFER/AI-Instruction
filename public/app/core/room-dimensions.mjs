@@ -101,7 +101,7 @@ function wallEdges(room, industrial) {
   if (!value && industrial && room.role && !ADMIN.includes(room.role)) return [];
   return EDGES;
 }
-function openAir(room) {
+export function openAir(room) {
   const role = String(room.role || '').trim().toLowerCase().replace(/[- ]/g, '_');
   if (INDOOR_COURTS.has(role)) return false;
   return OPEN_EXACT.has(role) || role.split('_').some(w => w && OPEN_WORDS.has(w));

@@ -760,3 +760,195 @@ export function bayOverlap(roomA, roomB, tol = OPENING_TOL_M) {
   }
   return total;
 }
+
+// ── the walls and plates in 3D (viewer.js; acs_room_shape, acs_compiler) ──
+const TOUCH_M = 0.0025;
+const EDGE_NORMAL = {N: [0.0, -1.0], S: [0.0, 1.0], W: [-1.0, 0.0], E: [1.0, 0.0]};
+const asIndex = v => (num(v) && v === Math.trunc(v)) ? v : null;
+
+/** The corners whose chamfer leaves the corner solid (acs_room_shape.solid_corners). */
+export function solidCorners(room, others = []) {
+  const rect = rectOf(room);
+  const out = new Set();
+  if (rect === null || !hasShape(room)) return out;
+  const [x, z, w, d] = rect, sizes = chamferSizes(room);
+  for (const ch of items(room, 'chamfers')) {
+    const corner = ch.corner;
+    if (!(corner in sizes) || sizes[corner] !== ch.size || out.has(corner)) continue;
+    if (ch.residual === 'solid') { out.add(corner); continue; }
+    if (RESIDUALS.includes(ch.residual)) continue;
+    const size = sizes[corner];
+    for (const edge of corner) {
+      let fixed, lo, hi;
+      if (edge === 'N' || edge === 'S') {
+        fixed = edge === 'N' ? z : z + d;
+        [lo, hi] = corner[1] === 'W' ? [x, x + size] : [x + w - size, x + w];
+      } else {
+        fixed = edge === 'W' ? x : x + w;
+        [lo, hi] = corner[0] === 'N' ? [z, z + size] : [z + d - size, z + d];
+      }
+      for (const other of others) {
+        const r = isObj(other) ? rectOf(other) : (Array.isArray(other) ? other.map(Number) : null);
+        if (other === room || r === null) continue;
+        const [ox, oz, ow, od] = r;
+        let touch, span;
+        if (edge === 'N' || edge === 'S') { touch = Math.abs((edge === 'N' ? oz + od : oz) - fixed) <= TOUCH_M; span = [ox, ox + ow]; }
+        else { touch = Math.abs((edge === 'W' ? ox + ow : ox) - fixed) <= TOUCH_M; span = [oz, oz + od]; }
+        if (touch && Math.min(hi, span[1]) - Math.max(lo, span[0]) > TOUCH_M) out.add(corner);
+      }
+    }
+  }
+  return out;
+}
+
+const unit = (p, q) => {
+  const length = Math.hypot(q[0] - p[0], q[1] - p[1]);
+  return length > EPS ? [(q[0] - p[0]) / length, (q[1] - p[1]) / length] : [0.0, 0.0];
+};
+function jointExt(t, a, b) {
+  const phi = Math.atan2(Math.abs(a[0] * b[1] - a[1] * b[0]), a[0] * b[0] + a[1] * b[1]);
+  return t / 2.0 * Math.tan((Math.PI - phi) / 2.0);
+}
+function cutsOf(feature, facet, length, s0 = 0.0, s1 = null, ext0 = 0.0, ext1 = 0.0, before = false, after = false) {
+  s1 = s1 === null ? length : s1;
+  const k = s1 - s0 > EPS ? length / (s1 - s0) : 0.0;
+  const out = [];
+  for (const key of OPENING_KEYS) {
+    items(feature, key).forEach((op, i) => {
+      if (asIndex(has(op, 'facet') ? op.facet : 0) !== facet || !num(op.offset) || !num(op.width) || op.width <= 0) return;
+      const a = op.offset - op.width / 2.0, b = op.offset + op.width / 2.0;
+      const lo = Math.max(a, s0), hi = Math.min(b, s1);
+      if (hi - lo <= EPS) return;
+      out.push({key, index: i, u0: (before && a < s0 - EPS) ? -ext0 : (lo - s0) * k,
+        u1: (after && b > s1 + EPS) ? length + ext1 : (hi - s0) * k});
+    });
+  }
+  return out;
+}
+
+/** The room's walls in 3D as straight runs on their centrelines (acs_room_shape.wall_runs). */
+export function wallRuns(room, t) {
+  const rect = rectOf(room);
+  if (rect === null || !hasShape(room) || !num(t) || t <= 0) return [];
+  const joints = {N: [], S: [], E: [], W: []}, features = [];
+  items(room, 'bays').forEach((bay, n) => {
+    const geom = bayLocal(bay);
+    if (geom === null) return;
+    const frame = frameOf(rect, bay.edge), along = frame[1], arc = geom.kind === 'semicircle';
+    const pts = (arc ? arcLocal(geom) : geom.points).map(([u, v]) => world(frame, u, v));
+    const m = pts.length - 1;
+    const exts = [jointExt(t, [-along[0], -along[1]], unit(pts[0], pts[1]))];
+    for (let j = 1; j < m; j++) exts.push(jointExt(t, unit(pts[j], pts[j - 1]), unit(pts[j], pts[j + 1])));
+    exts.push(jointExt(t, unit(pts[m], pts[m - 1]), along));
+    joints[bay.edge].push([geom.a, exts[0]], [geom.b, exts[m]]);
+    const total = arc ? geom.facets[0].length : 0.0;
+    for (let j = 0; j < m; j++) {
+      const length = Math.hypot(pts[j + 1][0] - pts[j][0], pts[j + 1][1] - pts[j][1]);
+      const cuts = arc ? cutsOf(bay, 0, length, total * j / m, total * (j + 1) / m, exts[j], exts[j + 1], j > 0, j < m - 1)
+        : cutsOf(bay, j, length);
+      features.push({kind: 'bay', edge: bay.edge, corner: null, feature: n, id: bay.id === undefined ? null : bay.id,
+        facet: arc ? 0 : j, piece: arc ? j : 0, p0: pts[j], p1: pts[j + 1], length, u0: 0.0, u1: length,
+        ext0: exts[j], ext1: exts[j + 1], cuts});
+    }
+  });
+  const sizes = chamferSizes(room);
+  items(room, 'chamfers').forEach((ch, n) => {
+    const corner = ch.corner;
+    if (!(corner in sizes) || sizes[corner] !== ch.size) return;
+    const [start, end] = chamferFacet(rect, corner, sizes[corner]), length = sizes[corner] * SQRT2;
+    const ext = jointExt(t, [1.0, 0.0], [-1.0 / SQRT2, 1.0 / SQRT2]);
+    for (const edge of corner) {
+      const [lo, hi] = legs(room, edge, rect);
+      joints[edge].push([START[edge] === corner ? lo : hi, ext]);
+    }
+    features.push({kind: 'chamfer', edge: null, corner, feature: n, id: ch.id === undefined ? null : ch.id,
+      facet: 0, piece: 0, p0: start.slice(), p1: end.slice(), length, u0: 0.0, u1: length, ext0: ext, ext1: ext,
+      cuts: cutsOf(ch, 0, length)});
+  });
+  const out = [], walled = walledEdges(room);
+  for (const edge of ['N', 'S', 'E', 'W']) {
+    if (!walled.includes(edge)) continue;
+    const frame = frameOf(rect, edge);
+    const extAt = u => { const hit = joints[edge].find(([v]) => Math.abs(v - u) <= 1e-9); return hit ? hit[1] : 0.0; };
+    edgeSpans(room, edge).forEach(([a, b], k) => out.push({kind: 'edge', edge, corner: null, feature: null, id: null,
+      facet: null, piece: k, p0: world(frame, a, 0.0), p1: world(frame, b, 0.0), length: b - a, u0: a, u1: b,
+      ext0: extAt(a), ext1: extAt(b), cuts: []}));
+  }
+  return out.concat(features);
+}
+
+/** The solid filling of each chamfer whose corner is in ``solid`` (acs_room_shape.corner_infills). */
+export function cornerInfills(room, t, solid = null) {
+  const rect = rectOf(room);
+  if (rect === null || !hasShape(room) || !num(t) || t <= 0) return [];
+  if (solid === null) solid = new Set(items(room, 'chamfers').filter(ch => ch.residual === 'solid').map(ch => ch.corner));
+  const half = t / 2.0, sizes = chamferSizes(room), out = [];
+  for (const ch of items(room, 'chamfers')) {
+    const corner = ch.corner;
+    if (!(corner in sizes) || sizes[corner] !== ch.size || !solid.has(corner)) continue;
+    const [start, end] = chamferFacet(rect, corner, sizes[corner]);
+    const n1 = EDGE_NORMAL[corner[0]], n2 = EDGE_NORMAL[corner[1]];
+    const cx = rect[0] + CORNER_POINT[corner][0] * rect[2], cz = rect[1] + CORNER_POINT[corner][1] * rect[3];
+    const pts = [start.slice(), [start[0] + n1[0] * half, start[1] + n1[1] * half],
+      [cx + (n1[0] + n2[0]) * half, cz + (n1[1] + n2[1]) * half], [end[0] + n2[0] * half, end[1] + n2[1] * half], end.slice()];
+    out.push({corner, id: ch.id === undefined ? null : ch.id, points: ccw(pts)});
+  }
+  return out;
+}
+
+/** A plate's departures from the room's rect, its edge ``g`` outside the centrelines
+ * (acs_room_shape.plate_pieces): {holes, bays, corners}. */
+export function platePieces(room, g, cut = null) {
+  const rect = rectOf(room), out = {holes: [], bays: [], corners: []};
+  if (rect === null || !hasShape(room) || !num(g)) return out;
+  items(room, 'bays').forEach((bay, n) => {
+    const geom = bayLocal(bay);
+    if (geom === null) return;
+    const frame = frameOf(rect, bay.edge);
+    const local = geom.kind === 'semicircle' ? arcLocal(geom) : geom.points;
+    const lines = [];
+    for (let j = 0; j + 1 < local.length; j++) {
+      const [u0, v0] = local[j], [u1, v1] = local[j + 1], length = Math.hypot(u1 - u0, v1 - v0);
+      const normal = [-(v1 - v0) / length, (u1 - u0) / length];
+      lines.push([normal, normal[0] * u0 + normal[1] * v0 + g]);
+    }
+    const base = [[0.0, 1.0], g];
+    const pts = [lineMeet(base[0], base[1], lines[0][0], lines[0][1])];
+    for (let j = 1; j < lines.length; j++) pts.push(lineMeet(lines[j - 1][0], lines[j - 1][1], lines[j][0], lines[j][1]));
+    pts.push(lineMeet(lines[lines.length - 1][0], lines[lines.length - 1][1], base[0], base[1]));
+    if (pts.some(p => p === null)) return;
+    for (let j = 0; j < lines.length; j++)
+      if ((pts[j + 1][0] - pts[j][0]) * (local[j + 1][0] - local[j][0])
+          + (pts[j + 1][1] - pts[j][1]) * (local[j + 1][1] - local[j][1]) <= EPS) return;
+    const across = (bay.edge === 'N' || bay.edge === 'S') ? rect[3] : rect[2];
+    out.bays.push({feature: n, id: bay.id === undefined ? null : bay.id, points: ccw(pts.map(([u, v]) => world(frame, u, v))),
+      inside: world(frame, geom.m, -Math.min(0.25, across / 2.0)), outside: world(frame, geom.m, geom.h / 2.0)});
+  });
+  const sizes = chamferSizes(room);
+  items(room, 'chamfers').forEach((ch, n) => {
+    const corner = ch.corner;
+    if (!(corner in sizes) || sizes[corner] !== ch.size || (cut !== null && !cut.has(corner))) return;
+    const reach = sizes[corner] - g * SQRT2 + g;
+    if (reach <= -g + EPS) return;
+    const sx = corner[1] === 'W' ? 1.0 : -1.0, sz = corner[0] === 'N' ? 1.0 : -1.0;
+    const cx = rect[0] + CORNER_POINT[corner][0] * rect[2], cz = rect[1] + CORNER_POINT[corner][1] * rect[3];
+    const at = (a, b) => [cx + sx * a, cz + sz * b];
+    const p = at(-g, -g), q = at(reach, reach);
+    out.holes.push([Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.abs(q[0] - p[0]), Math.abs(q[1] - p[1])]);
+    out.corners.push({feature: n, id: ch.id === undefined ? null : ch.id, corner,
+      points: ccw([at(reach, -g), at(reach, reach), at(-g, reach)])});
+  });
+  return out;
+}
+
+/** True when the point (x, z) lies inside the room's outline (acs_room_shape.covers). */
+export function covers(room, x, z) {
+  const poly = footprint(room);
+  if (!poly || !poly.length) return false;
+  let inside = false;
+  for (let i = 0; i < poly.length; i++) {
+    const [x0, z0] = poly[i], [x1, z1] = poly[(i - 1 + poly.length) % poly.length];
+    if ((z0 > z) !== (z1 > z) && x < x0 + (z - z0) * (x1 - x0) / (z1 - z0)) inside = !inside;
+  }
+  return inside;
+}

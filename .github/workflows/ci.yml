@@ -113,6 +113,7 @@ jobs:
                    tests/remediation/test_room_shape_validate.py \
                    tests/remediation/test_room_shape_consumers.py \
                    tests/remediation/test_room_shape_drawings.py \
+                   tests/remediation/test_room_shape_3d.py \
                    tests/remediation/test_agent_designer.py \
                    tests/remediation/test_designer_workspace.py \
                    tests/remediation/test_ready_examples.py \
@@ -321,6 +322,11 @@ jobs:
           bash tools/ci_run.sh --log logs/js-parity.log \
                --label "room shapes: page and server agree" --runner "node" \
                    tests/remediation/test_room_shape_parity.mjs || rc=1
+          # Bays and chamfers in 3D (stage 3): the page's walls, openings, corners and plates
+          # from the same runs and plates the exported model is built from.
+          bash tools/ci_run.sh --log logs/js-parity.log \
+               --label "room shapes: page 3D and server agree" --runner "node" \
+                   tests/remediation/test_room_shape_3d_parity.mjs || rc=1
           exit $rc
       - uses: actions/upload-artifact@v4
         if: always()
@@ -1148,6 +1154,7 @@ jobs:
             tests/remediation/test_gltf_compact_layout.py \
             tests/remediation/test_geometry_independent_readers.py \
             tests/remediation/test_obj_export.py \
+            tests/remediation/test_room_shape_ifc.py \
             tests/remediation/test_courtyard_slab_pieces.py \
             tests/remediation/test_plan_rectless_room.py \
             tests/remediation/test_guest_apartment_approval.py \
@@ -1241,6 +1248,7 @@ jobs:
             tests/remediation/test_voice_input.mjs \
             tests/remediation/test_approved_staging.mjs \
             tests/remediation/test_gltf_layout_loader.mjs \
+            tests/remediation/test_room_shape_3d_exports.mjs \
             tests/remediation/test_state_shared.mjs \
             tests/remediation/test_site_features.mjs \
             tests/remediation/test_launch_plan_view.mjs \

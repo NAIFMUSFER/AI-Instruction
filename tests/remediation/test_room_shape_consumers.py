@@ -406,14 +406,27 @@ class Told(unittest.TestCase):
         self.assertEqual(R._clear_text(room(villa(), MAJLIS), villa(), area=True), "7.40 × 5.30 م (39.2 م²)")
         print("PASS: the page's sizes keep the clear rectangle and tell the features beside it")
 
-    def test_the_architecture_layer_says_it_draws_the_rectangle(self):
-        arch = ARCH.compile_architecture(sound_majlis(villa()))
-        self.assertEqual([a["space_id"] for a in arch["approximations"] if a["reason"] == "SPACE_SHAPE_APPROXIMATED"],
-                         ["bld_0.level_0." + MAJLIS])
+    def test_the_architecture_layer_gives_the_space_its_outline(self):
+        # Room shapes stage 3: the 3D, the drawings and the IFC draw bays and chamfers
+        # truly, so the space is no longer its rectangle here; the layer says only that
+        # its own (axis-aligned) walls stay on the rectangle's edges.
+        model = sound_majlis(villa())
+        arch = ARCH.compile_architecture(model)
+        sid = "bld_0.level_0." + MAJLIS
+        self.assertFalse([a for a in arch["approximations"] if a["reason"] == "SPACE_SHAPE_APPROXIMATED"])
+        self.assertEqual([a["space_id"] for a in arch["approximations"]
+                          if a["reason"] == "SPACE_SHAPE_WALLS_ON_RECTANGLE"], [sid])
         self.assertFalse([i for i in arch["issues"] if i["code"] == "SPACE_SHAPE_UNSUPPORTED"])
-        self.assertFalse([a for a in ARCH.compile_architecture(villa())["approximations"]
-                          if a["reason"] == "SPACE_SHAPE_APPROXIMATED"])
-        print("PASS: the architecture layer keeps a featured room as its rectangle and says so")
+        space = next(s for s in arch["spaces"] if s["space_id"] == sid)
+        self.assertEqual(space["boundary_basis"], "outline")
+        self.assertEqual(space["outline"], [[round(x, 6), round(z, 6)] for x, z in RS.footprint(room(model, MAJLIS))])
+        # Centrelines: the rectangle, the five-sided bay added, the open chamfer taken.
+        parts = RS.area_parts(room(model, MAJLIS))
+        self.assertAlmostEqual(space["area_m2"], 7.6 * 5.5 + parts["bay_area"] - 0.5, places=6)
+        plain = ARCH.compile_architecture(villa())
+        self.assertFalse([a for a in plain["approximations"] if a["reason"].startswith("SPACE_SHAPE")])
+        self.assertFalse([s for s in plain["spaces"] if "outline" in s])
+        print("PASS: the architecture layer gives a featured room its outline and says its walls are the rectangle's")
 
 
 if __name__ == "__main__":

@@ -14,8 +14,14 @@ so the IFC and the sheets show one building:
   sills, each in an IfcOpeningElement that voids its host wall. An opening
   without a leaf (acs_geometry_contract.open_passage) is that IfcOpeningElement
   alone, with no IfcDoor filling it.
+* A room's bays and chamfers (room shapes, stage 3): each straight facet, and
+  each chord of an arc, its own IfcWall on its own axis, placed and turned to it
+  (acs_room_shape.wall_runs, the 3D's geometry); the host walls stop at a bay's
+  mouth and a chamfer's legs. Their doors and windows are cut in the facet wall
+  they stand in. A chamfer's solid corner is an IfcWall infill to the outer faces.
 * IfcSlab per level and per split floor: the approved 3D's level plate (the
-  union of the level's rooms, 0.15 m), opened where a stair arrives.
+  union of the level's rooms, 0.15 m), opened where a stair arrives; a bay's
+  floor is in it and a chamfer's cut-off corner is not (unless solid).
 * IfcStair for each stair the sheets draw, built tread by tread from the same
   figures (stated where the model states them).
 * IfcRamp and IfcStair for the ramps and steps the site states outside the
@@ -24,7 +30,7 @@ so the IFC and the sheets show one building:
   the floor or landing they reach, as the approved 3D and the sheets draw them.
 * Qto_SpaceBaseQuantities on every IfcSpace: net floor area between wall faces
   (the sheets' figure) and gross area to the wall centre lines (the room
-  rectangle), its height and perimeter; ACS_SpaceSize gives its clear size
+  rectangle, or its outline when it has bays or chamfers), its height and perimeter; ACS_SpaceSize gives its clear size
   between the wall faces («5.55 × 5.30», owner decision 2026-12-01).
 
 Whatever is still not exported is listed in ``losses`` (never an empty list).
@@ -38,7 +44,8 @@ import re
 import math
 
 import acs_plan_drafting as DR
-from acs_geometry_contract import level_elevation
+import acs_room_shape as RS
+from acs_geometry_contract import level_elevation, open_air, open_passage, wall_edges
 
 SCHEMA = "acs.plan-ifc-elements/1.0"
 SLAB_PLATE_M = 0.15           # acs_compiler's level plate (defaults "slab_t")
@@ -120,6 +127,118 @@ def _walls(pieces: list, rooms: list, t: float) -> list[dict]:
                     "external": envelope or len(sides) < 2, "rooms": sorted(seg["rooms"]),
                     "basis": "ENVELOPE_OF_OPEN_PLAN" if envelope else "DECLARED_ROOM_WALL"})
     return out
+
+
+def _shape_walls(model: dict, rooms: list, t: float, offsets: dict, default_h: float) -> tuple[list, list, list]:
+    """(walls, openings, joints) of the level's bays and chamfers.
+
+    ``walls``: one per facet run of acs_room_shape.wall_runs (an arc's chords each),
+    its axis from ``p0`` at ``angle_deg`` (canonical: x towards +z), ``length``
+    including the run's joint extensions, and each solid corner's infill
+    (``points``). ``openings``: each facet door or window cut on its run, with the
+    facet wall it voids. ``joints``: (x, z, ext) where a host wall's piece meets a
+    feature, for the host walls to go on past (the 3D's own joint)."""
+    industrial = str((model.get("meta") or {}).get("type", "residential")).lower() in DR.INDUSTRIAL_TYPES
+    walls, openings, joints = [], [], []
+    inside = [r for r in rooms if not open_air(r)]
+    for room in rooms:
+        if not RS.has_shape(room):
+            continue
+        mode = room.get("walls")
+        if mode in ("none", "line") or (not isinstance(mode, list) and not wall_edges(room, industrial)):
+            continue
+        height = DR._room_height(room, default_h)
+        built = {"low": 1.10, "rail": 1.10, "half": 1.80}.get(mode, height) if isinstance(mode, str) else height
+        base = offsets.get(room.get("id"), 0.0)
+        category = DR._wall_category(room, default_h)
+        runs = RS.wall_runs(room, t)
+        feature_runs = {}
+        for run in runs:
+            if run["kind"] != "edge":
+                feature_runs.setdefault((run["kind"], run["feature"]), []).append(run)
+        for run in runs:
+            if run["kind"] == "edge":
+                for end, ext in ((run["p0"], run["ext0"]), (run["p1"], run["ext1"])):
+                    if ext > 0:
+                        joints.append((end[0], end[1], ext))
+                continue
+            (x0, z0), (x1, z1), length = run["p0"], run["p1"], run["length"]
+            dx, dz = (x1 - x0) / length, (z1 - z0) / length
+            tag = ("bay_%d_facet_%d_piece_%d" % (run["feature"], run["facet"], run["piece"]) if run["kind"] == "bay"
+                   else "chamfer_%d" % run["feature"])
+            wall = {"axis": None, "p0": [_q(x0 - dx * run["ext0"]), _q(z0 - dz * run["ext0"])],
+                    "angle_deg": math.degrees(math.atan2(dz, dx)), "length": _q(length + run["ext0"] + run["ext1"]),
+                    "base": _q(base), "height": _q(built), "category": category, "external": True,
+                    "rooms": [str(room.get("id"))], "basis": "DECLARED_ROOM_FEATURE",
+                    "feature": run["id"], "tag": tag}
+            walls.append(wall)
+            feature = RS._items(room, "bays" if run["kind"] == "bay" else "chamfers")[run["feature"]]
+            for cut in run["cuts"]:
+                item = RS._items(feature, cut["key"])[cut["index"]]
+                group = "door" if cut["key"] == "doors" else "window"
+                kind = "passage" if group == "door" and open_passage(item, industrial) else group
+                sill = 0.0 if group == "door" else (float(item["sill"]) if DR._num(item.get("sill")) else None)
+                h = float(item["height"]) if DR._num(item.get("height")) else None
+                # The void runs on through the joint into the next chord's wall; the
+                # window or door itself stops at the chord's end (its stated width).
+                u0, a, b = cut["u0"] + run["ext0"], max(cut["u0"], 0.0) + run["ext0"], min(cut["u1"], length) + run["ext0"]
+                openings.append({"kind": kind, "wall": wall, "p0": [_q(wall["p0"][0] + dx * u0), _q(wall["p0"][1] + dz * u0)],
+                                 "panel_p0": [_q(wall["p0"][0] + dx * a), _q(wall["p0"][1] + dz * a)],
+                                 "panel_width": _q(b - a), "pieces": len(feature_runs[(run["kind"], run["feature"])]),
+                                 "angle_deg": wall["angle_deg"], "width": _q(cut["u1"] - cut["u0"]),
+                                 "height": None if h is None else _q(h),
+                                 "base": None if sill is None else _q(base + sill), "tag": item.get("id"),
+                                 "glass": item.get("material") == "glass", "rooms": [str(room.get("id"))],
+                                 "feature": run["id"], "piece": tag})
+        solid = RS.solid_corners(room, [o for o in inside if o is not room])
+        for fill in RS.corner_infills(room, t, solid):
+            walls.append({"axis": None, "points": [[_q(x), _q(z)] for x, z in fill["points"]], "base": _q(base),
+                          "height": _q(built), "category": category, "external": True,
+                          "rooms": [str(room.get("id"))], "basis": "CHAMFER_SOLID_CORNER", "feature": fill["id"],
+                          "tag": "solid_" + fill["corner"]})
+    return walls, openings, joints
+
+
+def _meet_joints(walls: list, joints: list) -> None:
+    """A host wall whose end stands where it meets a bay or a chamfer goes on past
+    the joint as the 3D's does (acs_room_shape.wall_runs), so the corner closes."""
+    for wall in walls:
+        for k, key in ((0, "u0"), (1, "u1")):
+            end = wall["span"][k]
+            if abs(wall[key] - end) > TOL:
+                continue                              # already meets a wall across
+            x, z = (end, wall["fixed"]) if wall["axis"] == "x" else (wall["fixed"], end)
+            ext = next((e for jx, jz, e in joints if abs(jx - x) <= TOL and abs(jz - z) <= TOL), 0.0)
+            if ext:
+                wall[key] = _q(end - ext if k == 0 else end + ext)
+
+
+def _shape_plates(rooms: list, outset: float) -> tuple[list, list]:
+    """(holes, polygons) a slab takes from its rooms' bays and chamfers, as the
+    approved 3D's plate (acs_compiler._shape_plates)."""
+    holes, polygons = [], []
+    inside = [r for r in rooms if not open_air(r)]
+    for room in rooms:
+        if not RS.has_shape(room):
+            continue
+        cut = set(RS.CORNERS) - RS.solid_corners(room, [o for o in inside if o is not room])
+        pieces = RS.plate_pieces(room, outset, cut)
+        holes += [(h[0], h[1], h[0] + h[2], h[1] + h[3]) for h in pieces["holes"]]
+        polygons += [p["points"] for p in pieces["bays"] + pieces["corners"]]
+    return holes, polygons
+
+
+def _bay_caps(below: list, rooms: list, outset: float) -> list:
+    """Bays of the storey below whose room this level covers behind the mouth but
+    not over the bay: this level's slab goes over them (acs_compiler._bay_caps)."""
+    caps = []
+    for room in below:
+        if not RS.has_shape(room):
+            continue
+        for bay in RS.plate_pieces(room, outset)["bays"]:
+            if any(RS.covers(r, *bay["inside"]) for r in rooms) and not any(RS.covers(r, *bay["outside"]) for r in rooms):
+                caps.append(bay["points"])
+    return caps
 
 
 def _sides(rooms: list, axis: str, fixed: float, mid: float) -> set:
@@ -295,6 +414,16 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
     except ValueError:
         pass
     split_levels = []
+    # The storey directly below each level (by elevation): its bays that this level
+    # covers behind the mouth take this level's slab over them, as in the 3D.
+    below_of = {}
+    if any(RS.has_shape(r) for f in (model.get("floors") or {}).values() if isinstance(f, dict)
+           for r in (f.get("rooms") or []) if isinstance(r, dict)):
+        order = sorted((level_elevation(l, fh), k) for k, l in enumerate(model["levels"]))
+        for (_, lower), (_, upper) in zip(order, order[1:]):
+            low = model["levels"][lower]
+            below_of[model["levels"][upper]["index"]] = [
+                r for r in (model["floors"].get(low["template"]) or {}).get("rooms") or [] if isinstance(r, dict)]
     for level in model["levels"]:
         if level.get("kind") == "roof":
             continue
@@ -309,6 +438,10 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
             split_levels.append(index)
         by_id = {r.get("id"): r for r in rooms}
         walls = _walls(el["wall_pieces"], rooms, t)
+        shape_walls, shape_openings, joints = _shape_walls(model, rooms, t, offsets, default_h)
+        if joints:
+            _meet_joints(walls, joints)
+        walls += shape_walls
         for k, wall in enumerate(walls):
             wall["id"] = "%s.wall_%d" % (lid, k + 1)
         openings, unhosted = [], []
@@ -333,6 +466,26 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
                                  "host": None if host is None else walls[host]["id"],
                                  "thickness": t if host is not None else 0.0, "tag": extra["id"],
                                  "glass": bool(extra.get("glass")), "rooms": o.get("rooms") or [extra["room"]]})
+        split = set()
+        for o in shape_openings:
+            kind = o["kind"]
+            numbers[kind] = numbers.get(kind, 0) + 1
+            oid = "%s.%s_%d" % (lid, kind, numbers[kind])
+            if o["height"] is None or o["base"] is None:
+                losses.append(_loss("PROPERTY_LOSS", "WARNING", oid,
+                                    "%s %s on feature %s has no stated height or sill; it is not exported"
+                                    % (kind, o["tag"], o["feature"])))
+                continue
+            if o["tag"] not in split and o["pieces"] > 1 and sum(1 for p in shape_openings if p["tag"] == o["tag"]) > 1:
+                split.add(o["tag"])
+                losses.append(_loss("GEOMETRY_LOSS", "INFO", oid,
+                                    "%s %s on the curved bay %s is exported as one flat %s per chord of the arc"
+                                    % (kind, o["tag"], o["feature"], kind)))
+            openings.append({"id": oid, "kind": kind, "axis": None, "p0": o["p0"], "angle_deg": o["angle_deg"],
+                             "panel_p0": o["panel_p0"], "panel_width": o["panel_width"],
+                             "width": o["width"], "height": o["height"], "base": o["base"],
+                             "host": o["wall"]["id"], "thickness": t, "tag": o["tag"], "glass": o["glass"],
+                             "rooms": o["rooms"]})
         if unhosted:
             # Doors on the edge of an open-plan zone: the model states no wall there.
             losses.append(_loss("GEOMETRY_LOSS", "WARNING", lid,
@@ -350,7 +503,10 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
         for offset in sorted(groups):
             rects = [(r["rect"][0] - outset, r["rect"][1] - outset, r["rect"][0] + r["rect"][2] + outset,
                       r["rect"][1] + r["rect"][3] + outset) for r in groups[offset]]
-            profiles = _profiles(rects, holes)
+            shape_holes, shape_polygons = _shape_plates(groups[offset], outset)
+            if offset == 0 and below_of.get(index):
+                shape_polygons += _bay_caps(below_of[index], rooms, outset)
+            profiles = _profiles(rects, holes + shape_holes) + [(poly, []) for poly in shape_polygons]
             if profiles:
                 slabs.append({"id": "%s.slab%s" % (lid, "" if offset == 0 else "_%+.2f" % offset),
                               "top": _q(offset), "thickness": _q(slab_t), "profiles": profiles,
@@ -401,6 +557,12 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
                 "GrossPerimeter": _q(2 * (tag["rect"][2] + tag["rect"][3])),
                 # Owner 2026-12-01: the room's size is its clear size between wall faces.
                 "ClearWidth": tag["clear_w_m"], "ClearDepth": tag["clear_d_m"]}
+            if RS.has_shape(room) and RS.footprint(room):
+                # A room with bays or chamfers: gross area and perimeter of its outline.
+                loop = RS.footprint(room)
+                out["space_quantities"][sid]["GrossFloorArea"] = _q(abs(RS._signed_area(loop)))
+                out["space_quantities"][sid]["GrossPerimeter"] = _q(sum(
+                    math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(loop, loop[1:] + loop[:1])))
             if room_id in offsets:
                 out["space_floors"][(index, str(room_id))] = offsets[room_id]
         for row in draft["skipped"]:
@@ -673,10 +835,22 @@ class Writer:
             contained = refs["contained"].setdefault(level["index"], [])
             wall_refs = {}
             for wall in level["walls"]:
-                x, y, rot = start(wall["axis"], wall["fixed"], wall["u0"])
-                length = wall["u1"] - wall["u0"]
-                pl = f.placement(parent, x, y, wall["base"], rot)
-                solid = box(length, float(self._t(wall)), wall["height"])
+                if wall.get("points"):
+                    # A chamfer's solid corner: its plan polygon, extruded.
+                    pl = f.placement(parent, 0.0, 0.0, wall["base"])
+                    solid = f.add("IFCEXTRUDEDAREASOLID", "%s,%s,%s,%s" % (
+                        f.add("IFCARBITRARYCLOSEDPROFILEDEF", ".AREA.,$,%s" % self._polyline(f, wall["points"])),
+                        f.axis(0.0, 0.0, 0.0), f.direction(0.0, 0.0, 1.0), f.real(wall["height"])))
+                else:
+                    if wall.get("angle_deg") is not None:
+                        # A bay's facet (or an arc's chord) or a chamfer: its own axis, turned.
+                        x, y, rot = wall["p0"][0], B._ifc_y(wall["p0"][1]), B._ifc_rot(wall["angle_deg"])
+                        length = wall["length"]
+                    else:
+                        x, y, rot = start(wall["axis"], wall["fixed"], wall["u0"])
+                        length = wall["u1"] - wall["u0"]
+                    pl = f.placement(parent, x, y, wall["base"], rot)
+                    solid = box(length, float(self._t(wall)), wall["height"])
                 kind = WALL_TYPE[wall["category"]]
                 ref = f.add("IFCWALL", "'%s',%s,%s,%s,%s,%s,%s,$,.%s." % (
                     guid(wall["id"]), owner, s(wall["id"]), s(", ".join(wall["rooms"]) or None),
@@ -686,11 +860,21 @@ class Writer:
                 counts["IFCWALL"] += 1
                 pset(wall["id"], "Pset_WallCommon", [ref], [("IsExternal", "IFCBOOLEAN(%s)" % (
                     ".T." if wall["external"] else ".F."))])
-                pset(wall["id"], "ACS_ElementSource", [ref], [("Basis", label(wall["basis"])),
-                                                              ("CanonicalRooms", "IFCTEXT(%s)" % s(", ".join(wall["rooms"])))])
+                source = [("Basis", label(wall["basis"])),
+                          ("CanonicalRooms", "IFCTEXT(%s)" % s(", ".join(wall["rooms"])))]
+                if wall.get("tag"):
+                    # A bay's facet or chord, a chamfer, or a chamfer's solid corner: which one.
+                    source.append(("FeaturePiece", label(wall["tag"])))
+                    if wall.get("feature") is not None:
+                        source.append(("FeatureId", "IFCIDENTIFIER(%s)" % s(str(wall["feature"]))))
+                pset(wall["id"], "ACS_ElementSource", [ref], source)
             for o in level["openings"]:
-                x, y, rot = start(o["axis"], o["fixed"], o["a"])
-                width = o["b"] - o["a"]
+                if o.get("angle_deg") is not None:
+                    x, y, rot = o["p0"][0], B._ifc_y(o["p0"][1]), B._ifc_rot(o["angle_deg"])
+                    width = o["width"]
+                else:
+                    x, y, rot = start(o["axis"], o["fixed"], o["a"])
+                    width = o["b"] - o["a"]
                 if o["kind"] == "passage":
                     # An open passage: the void in its wall and nothing filling it.
                     if o["host"]:
@@ -711,6 +895,9 @@ class Writer:
                         guid(o["id"] + ":voids"), owner, wall_refs[o["host"]], void))
                     counts["IFCOPENINGELEMENT"] += 1
                 pane = WINDOW_PANE_M if o["kind"] == "window" else DOOR_LEAF_M
+                if o.get("panel_p0"):
+                    # On a facet: the window or door stops where its chord ends (the void runs on).
+                    x, y, width = o["panel_p0"][0], B._ifc_y(o["panel_p0"][1]), o["panel_width"]
                 shape = body(box(width, pane, o["height"]))
                 pl = f.placement(parent, x, y, o["base"], rot)
                 if o["kind"] == "window":

@@ -7,6 +7,8 @@ import { __ACS_SHARED } from '../shared-state.js';
 import { __ACS_LATE } from '../late-bindings.js';
 import { apartmentDoorPairs } from './apartment-door-pairs.mjs';
 import { hasStairForms, resolveStairGeometry, stairConnections } from './stairs.mjs';
+import * as RoomShape from './room-shape.mjs';
+import { openAir } from './room-dimensions.mjs';
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -519,6 +521,58 @@ function addBox(group, cx,cy,cz, ex,ey,ez, mat, name, shadow, tint, rotY){
   group.add(mesh);
   return mesh;
 }
+/* An upright solid over a convex plan polygon [[x,z]], from y0 up to y1: a bay's floor,
+   a chamfer's plate or its solid corner (room-shape.mjs platePieces, cornerInfills). Flat
+   faces each with its own normal, as a box's. Twin of acs_compiler.prism. */
+function prismGeometry(points,y0,y1,scale){
+  let pts=points.map(p=>[Number(p[0]),Number(p[1])]),area=0;
+  for(let i=0;i<pts.length;i++){const a=pts[i],b=pts[(i+1)%pts.length];area+=a[0]*b[1]-b[0]*a[1];}
+  if(area<0)pts=pts.reverse();
+  const n=pts.length,xs=pts.map(p=>p[0]),zs=pts.map(p=>p[1]);
+  const x0=Math.min(...xs),x1=Math.max(...xs),z0=Math.min(...zs),z1=Math.max(...zs),S=scale||0;
+  const uvOf=(x,z)=>S?[(x-x0)/S,(z-z0)/S]:[x1>x0?(x-x0)/(x1-x0):0,z1>z0?(z-z0)/(z1-z0):0];
+  const pos=[],nrm=[],uv=[],idx=[],UV=[[0,0],[1,0],[1,1],[0,1]];
+  for(const[y,up]of[[y1,1],[y0,-1]]){
+    const base=pos.length/3;
+    for(const[x,z]of pts){pos.push(x,y,z);nrm.push(0,up,0);uv.push(...uvOf(x,z));}
+    // Counterclockwise in (x, z) a fan (0, k, k+1) faces down.
+    for(let k=1;k<n-1;k++)idx.push(...(up>0?[base,base+k+1,base+k]:[base,base+k,base+k+1]));
+  }
+  for(let i=0;i<n;i++){
+    const[ax,az]=pts[i],[bx,bz]=pts[(i+1)%n],len=Math.hypot(bx-ax,bz-az);if(len<1e-12)continue;
+    const nx=(bz-az)/len,nz=-(bx-ax)/len,base=pos.length/3;
+    [[ax,y0,az],[bx,y0,bz],[bx,y1,bz],[ax,y1,az]].forEach((v,k)=>{pos.push(...v);nrm.push(nx,0,nz);
+      uv.push(S?UV[k][0]*len/S:UV[k][0],S?UV[k][1]*(y1-y0)/S:UV[k][1]);});
+    idx.push(base,base+2,base+1,base,base+3,base+2);
+  }
+  return {pos,nrm,uv,idx};
+}
+function addPrism(group,points,y0,y1,mat,name,shadow,tint){
+  if(!Array.isArray(points)||points.length<3||!points.every(p=>isFinite(p[0])&&isFinite(p[1]))||!isFinite(y0)||!isFinite(y1)){
+    acsBuildDefect('non_finite_box','NON_FINITE_GEOMETRY',name);
+    return;
+  }
+  let area=0;for(let i=0;i<points.length;i++){const a=points[i],b=points[(i+1)%points.length];area+=a[0]*b[1]-b[0]*a[1];}
+  if(!(y1>y0)||Math.abs(area/2)<1e-9) return;
+  if(!BUILD_DEFECTS) acsBuildDefectsReset();
+  if(BUILD_DEFECTS.accepted_box>=SCENE_LIMITS.max_total_meshes){
+    BUILD_DEFECTS.suppressed_box++;
+    if(BUILD_DEFECTS.suppressed_box===1)
+      acsBuildDefect('complexity_degraded','SCENE_COMPLEXITY_LIMIT',name);
+    return;
+  }
+  BUILD_DEFECTS.accepted_box++;
+  const m=getMat(mat,tint),p=prismGeometry(points,y0,y1,m.map&&m.userData.texScale?m.userData.texScale:0);
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(p.pos,3));
+  g.setAttribute('normal',new THREE.Float32BufferAttribute(p.nrm,3));
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(p.uv,2));
+  g.setIndex(p.idx);
+  const mesh=new THREE.Mesh(g,m);mesh.name=name;
+  if(shadow){mesh.castShadow=true;mesh.receiveShadow=true;}
+  group.add(mesh);
+  return mesh;
+}
 function normEdge(e){ const c=String(e==null?'N':e).trim().toUpperCase()[0];
   return (c==='N'||c==='S'||c==='E'||c==='W')?c:'N'; }
 function edgeGeom(edge, rect){const[x,z,w,d]=rect; edge=normEdge(edge);
@@ -612,6 +666,9 @@ function buildRoom(group,room,fkey,baseY,def){
   }
   const [x,z,w,d]=rect;
   const H=room.wall_h||def.wall_h, t=def.wall_t, name=room.id||'room';
+  /* Bays or chamfers (room-shape.mjs hasShape, kept inline so every sandboxed copy of
+     buildRoom carries it): drawn as they are by buildShapedWalls and shapedFinish. */
+  const shaped=!!room&&['bays','chamfers'].some(k=>room[k]!=null&&!(Array.isArray(room[k])&&room[k].length===0));
   /* تشطيبات الغرفة: لون خاص بهذه الغرفة وحدها */
   const wcol=normHex(room.wall_color), fcol=normHex(room.floor_color), ccol=normHex(room.ceiling_color);
   const per={N:[],S:[],E:[],W:[]};
@@ -649,7 +706,8 @@ function buildRoom(group,room,fkey,baseY,def){
       `FLOOR|${fkey}|${name}|label`,false,zc);
   }else{
     const edges=['N','S','E','W'].filter(edge=>!Array.isArray(wallsMode)||wallsMode.includes(edge));
-    for(const e of edges){const[axis,fixed,u0,u1]=edgeGeom(e,rect);
+    if(shaped)buildShapedWalls(group,room,rect,fkey,name,baseY,hW,t,edges,per,wcol||roleTint,wallsMode==='glass',def);
+    else for(const e of edges){const[axis,fixed,u0,u1]=edgeGeom(e,rect);
       wallOpenings(group,axis,fixed,u0,u1,baseY,hW,t,per[e],fkey,name,'w'+e,
         wcol||roleTint, wallsMode==='glass');}
     /* A roof parapet over the open stretch of a partly shared edge, as [edge,start,end]
@@ -669,12 +727,16 @@ function buildRoom(group,room,fkey,baseY,def){
   }
   /* أرضية الغرفة: تُبنى فقط عند طلب لون/تشطيب خاص بها (فوق بلاطة الدور) */
   const finishW=Math.max(w-t,0.1),finishD=Math.max(d-t,0.1);
-  if(fcol)slabStrips(x+w/2-finishW/2,z+d/2-finishD/2,finishW,finishD,def.holes||[]).forEach((s,i)=>
+  /* A bay's floor is the room's and a chamfered corner is not in it (inside faces). */
+  const finish=shaped&&(fcol||ccol)?shapedFinish(room,t):null;
+  if(fcol)slabStrips(x+w/2-finishW/2,z+d/2-finishD/2,finishW,finishD,finish?(def.holes||[]).concat(finish.holes):def.holes||[]).forEach((s,i)=>
     addBox(group,s[0]+s[2]/2,baseY+0.012,s[1]+s[3]/2,s[2],0.024,s[3],
       'floor',`FLOOR|${fkey}|${name}|plate${i||''}`,false,fcol));
-  if(ccol)slabStrips(x+w/2-finishW/2,z+d/2-finishD/2,finishW,finishD,def.ceilingHoles||[]).forEach((s,i)=>
+  if(fcol&&finish)finish.pieces.forEach((p,i)=>addPrism(group,p,baseY,baseY+0.024,'floor',`FLOOR|${fkey}|${name}|plate_shape_${i}`,false,fcol));
+  if(ccol)slabStrips(x+w/2-finishW/2,z+d/2-finishD/2,finishW,finishD,finish?(def.ceilingHoles||[]).concat(finish.holes):def.ceilingHoles||[]).forEach((s,i)=>
     addBox(group,s[0]+s[2]/2,baseY+H-0.03,s[1]+s[3]/2,s[2],0.05,s[3],
       'ceiling',`FLOOR|${fkey}|${name}|ceil${i||''}`,false,ccol));
+  if(ccol&&finish)finish.pieces.forEach((p,i)=>addPrism(group,p,baseY+H-0.055,baseY+H-0.005,'ceiling',`FLOOR|${fkey}|${name}|ceil_shape_${i}`,false,ccol));
   acsList(room,'doors').forEach((dr,i)=>{
     // Both hosts always cut their wall above. Only a validated explicit pair
     // shares a physical leaf; anonymous/imported co-planar leaves stay separate.
@@ -713,6 +775,77 @@ function buildRoom(group,room,fkey,baseY,def){
   if(room.stations) buildStations(group,room,fkey,baseY,def);
   if(room.docks)    buildDocks(group,room,fkey,baseY,def);
   if(room.objects)  buildObjects(group,room,fkey,baseY);
+}
+/* Bays and chamfers (room shapes, stage 3), as the exported model builds them
+   (acs_compiler.build_shaped_walls): the host edges in their walled pieces (a gap at each
+   bay's mouth and between a chamfer's legs), each facet and each chord of an arc a box
+   turned to it, t thick, going on past its joints to close the corner, the doors and
+   windows on the facets, and a solid corner filled to the walls' outer faces. The runs
+   come from room-shape.mjs wallRuns, the drawings' geometry. */
+function runBox(group,run,a,b,y0,y1,depth,mat,name,shadow,tint){
+  const[x0,z0]=run.p0,[x1,z1]=run.p1,dx=(x1-x0)/run.length,dz=(z1-z0)/run.length,c=(a+b)/2;
+  // three.js turns +X towards -Z about +Y: the canonical turn atan2(dz, dx) is its negative.
+  return addBox(group,x0+dx*c,(y0+y1)/2,z0+dz*c,b-a,y1-y0,depth,mat,name,shadow,tint,
+    (Math.abs(dz)>1e-12||dx<0)?-Math.atan2(dz,dx):0);
+}
+function buildShapedWalls(group,room,rect,fkey,name,baseY,H,t,edges,per,tint,glass,def){
+  const runs=RoomShape.wallRuns(room,t),wm=glass?'window':'wall';
+  const itemOf=(run,cut)=>{const f=(room[run.kind==='bay'?'bays':'chamfers']||[]).filter(v=>v&&typeof v==='object'&&!Array.isArray(v))[run.feature];
+    return (f[cut.key]||[]).filter(v=>v&&typeof v==='object'&&!Array.isArray(v))[cut.index];};
+  const heights=(key,it)=>key==='doors'?[0,it.height==null?2.1:it.height]
+    :[it.sill==null?0.9:it.sill,(it.sill==null?0.9:it.sill)+(it.height==null?1.6:it.height)];
+  for(const run of runs){
+    if(run.kind==='edge'){
+      if(!edges.includes(run.edge))continue;
+      const[axis,fixed,base]=edgeGeom(run.edge,rect),u0=base+run.u0-run.ext0,u1=base+run.u1+run.ext1;
+      wallOpenings(group,axis,fixed,u0,u1,baseY,H,t,per[run.edge].filter(o=>o[0]-o[1]/2<u1-1e-9&&o[0]+o[1]/2>u0+1e-9),
+        fkey,name,'w'+run.edge+'p'+run.piece,tint,glass);
+      continue;
+    }
+    const tag=run.kind==='bay'?`b${run.feature}f${run.facet}p${run.piece}`:`c${run.feature}`;
+    const cuts=run.cuts.map(c=>{const[bottom,top]=heights(c.key,itemOf(run,c));return[(c.u0+c.u1)/2,c.u1-c.u0,bottom,top];});
+    wallSolids(-run.ext0,run.length+run.ext1,H,cuts).forEach(([a,b,yb,yt],k)=>{
+      if(b-a<=0.002||yt-yb<=0.002)return;
+      runBox(group,run,a,b,baseY+yb,baseY+yt,t,wm,`WALL|${fkey}|${name}|${tag}s${k}`,!glass,tint);});
+    for(const c of run.cuts){
+      const it=itemOf(run,c),[bottom,top]=heights(c.key,it);
+      if(c.key==='windows'){runBox(group,run,c.u0,c.u1,baseY+bottom,baseY+top,0.05,'window',`WINDOW|${fkey}|${name}|${tag}w${c.index}`,false);continue;}
+      /* An opening without a leaf (owner journey J3-3), as buildRoom's own doors. */
+      const words=['kind','type','name','label'].map(k=>typeof it[k]==='string'?it[k]:'').join(' ').toLowerCase();
+      if(it.leaf===false||(!/garage|overhead|roller|rolling|shutter|slid|folding|bifold|pocket|gate|كراج|جراج|قراج|منزلق|سحاب|جرار|شتر|بوابة/.test(words)
+        &&(/opening|passage|archway|\barch\b|فتحة|فتحه|قوس/.test(words)||(it.material!=='glass'&&!words.includes('glass')
+        &&!def.industrial&&Number.isFinite(it.width)&&it.width>2.4+1e-9))))continue;
+      runBox(group,run,c.u0,c.u1,baseY+bottom,baseY+top,0.06,it.material==='glass'?'door_glass':'door',
+        `DOOR|${fkey}|${name}|${tag}d${c.index}`,true,normHex(it.color));
+    }
+  }
+  const solid=RoomShape.solidCorners(room,(def.shapeOthers||[]).filter(o=>o!==room));
+  for(const fill of RoomShape.cornerInfills(room,t,solid))
+    addPrism(group,fill.points,baseY,baseY+H,'wall',`WALL|${fkey}|${name}|solid_${fill.corner}`,true,tint);
+}
+/* A room's finish plates with its bays and chamfers, on the walls' inside faces. */
+function shapedFinish(room,t){
+  const p=RoomShape.platePieces(room,-t/2);
+  return {holes:p.holes,pieces:p.bays.concat(p.corners).map(q=>q.points)};
+}
+/* The level plate with its rooms' bays and chamfers (acs_compiler._shape_plates and
+   _bay_caps): a bay's floor added, a chamfer's cut-off corner out unless it is solid, and
+   each bay of the storey below that this level covers behind its mouth but not over it
+   roofed by this level's plate. null when the level has none. */
+function shapePlates(rooms,plated,g,below){
+  const inside=rooms.filter(r=>r&&typeof r==='object'&&!openAir(r)),holes=[],pieces=[];
+  for(const room of plated){
+    if(!RoomShape.hasShape(room))continue;
+    const solid=RoomShape.solidCorners(room,inside.filter(o=>o!==room));
+    const p=RoomShape.platePieces(room,g,new Set(['NW','NE','SE','SW'].filter(c=>!solid.has(c))));
+    holes.push(...p.holes);pieces.push(...p.bays.concat(p.corners).map(q=>q.points));
+  }
+  for(const room of below||[]){
+    if(!RoomShape.hasShape(room))continue;
+    for(const bay of RoomShape.platePieces(room,g).bays)
+      if(plated.some(r=>RoomShape.covers(r,...bay.inside))&&!plated.some(r=>RoomShape.covers(r,...bay.outside)))pieces.push(bay.points);
+  }
+  return holes.length||pieces.length?{holes,pieces}:null;
 }
 /* ==================================================================
    نظام العناصر العام — أي شيء يذكره العميل يُبنى، ولا يُسقَط أبداً.
@@ -1328,6 +1461,17 @@ function compile(data){
     }
     return resolved;
   });
+  /* The storey directly below each level (by elevation), for its bays' cover (shapePlates).
+     A room with bays or chamfers (room-shape.mjs hasShape, inline as in buildRoom: a plan
+     without them never reaches room-shape.mjs here). */
+  const shaped=Object.values(data.floors||{}).some(f=>f&&Array.isArray(f.rooms)&&f.rooms.some(r=>!!r&&typeof r==='object'
+    &&['bays','chamfers'].some(k=>r[k]!=null&&!(Array.isArray(r[k])&&r[k].length===0))));
+  const belowOf=new Map();
+  if(shaped){
+    const elev=_lv=>Number.isFinite(_lv.raw.elevation)?_lv.raw.elevation:_lv.index*fh;
+    const order=_levels.slice().sort((a,b)=>elev(a)-elev(b));
+    for(let i=1;i<order.length;i++)belowOf.set(order[i],plated(((data.floors||{})[order[i-1].raw.template]||{}).rooms||[],order[i-1].index));
+  }
   _levels.forEach(_lv=>{
     const lvl=_lv.raw, li=_lv.index;
     const fdef=(data.floors||{})[lvl.template]||{}; const baseY=Number.isFinite(lvl.elevation)?lvl.elevation:li*fh; const fkey='F'+li;
@@ -1345,14 +1489,19 @@ function compile(data){
        معلَنة في acs_pbr.PLATE_POLICY / PQ_PLATE_POLICY. */
     const _pp=__ACS_LATE.pqPlateRect(plateRects(plated(fdef.rooms||[],li)),[0,0,site.w,site.d]);
     const _pr=(_pp&&_pp.valid&&Array.isArray(_pp.rect))?_pp.rect:[0,0,site.w,site.d];
-    (_pp.rectangles||[_pr]).flatMap(r=>slabStrips(r[0],r[1],r[2],r[3],holes)).forEach((s,k)=>
+    /* Bays and chamfers: the plate follows the rooms' outlines (none: no change). */
+    const _shape=shaped?shapePlates(fdef.rooms||[],plated(fdef.rooms||[],li),plateOutset,belowOf.get(_lv)):null;
+    (_pp.rectangles||[_pr]).flatMap(r=>slabStrips(r[0],r[1],r[2],r[3],_shape?holes.concat(_shape.holes):holes)).forEach((s,k)=>
       addBox(grp,s[0]+s[2]/2,baseY-slabT/2,s[1]+s[3]/2,s[2],slabT,s[3],'floor',
              `FLOOR|${fkey}|slab|${k}`,true));
+    if(_shape)_shape.pieces.forEach((p,k)=>addPrism(grp,p,baseY-slabT,baseY,'floor',`FLOOR|${fkey}|slab|shape_${k}`,true));
     const rooms=acsCapList(fdef.rooms,SCENE_LIMITS.max_rooms_per_level,'ROOMS_CAPPED','level.rooms');
     const ceilingHoles=physicalStairs.filter(c=>c.source_level_index===li).map(c=>c.opening);
     const doorPairs=data.meta?.acs_apartment?.schema==='acs.local-apartment/1'?apartmentDoorPairs(rooms):null;
     const host=industrial?rooms.find(r=>r?.id==='envelope'):null;
-    rooms.forEach(r=>buildRoom(grp,r,fkey,baseY,{...def,holes,ceilingHoles,doorPairs,hostedDocks:host&&r===host?hostedDockCuts(host,rooms):null}));
+    const shapeOthers=shaped?rooms.filter(r=>r&&typeof r==='object'&&!openAir(r)):null;
+    rooms.forEach(r=>buildRoom(grp,r,fkey,baseY,{...def,holes,ceilingHoles,doorPairs,hostedDocks:host&&r===host?hostedDockCuts(host,rooms):null,
+      ...(shapeOthers?{shapeOthers}:{})}));
   });
   /* طبقة العرض الإنشائي — منفصلة ومخفيّة افتراضياً. أبعادها قد تكون احتياط عرض،
      ولذلك يحمل كل جسم مصدر هندسته صراحةً في userData ولا يُصدَّر كحقيقة إنشائية. */

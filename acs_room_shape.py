@@ -1108,6 +1108,219 @@ def wall_bands(room, t, solid=None):
     return out
 
 
+# ── the walls and plates in 3D (acs_compiler, viewer.js, acs_plan_ifc_elements) ──
+def _unit(p, q):
+    length = math.hypot(q[0] - p[0], q[1] - p[1])
+    return ((q[0] - p[0]) / length, (q[1] - p[1]) / length) if length > EPS else (0.0, 0.0)
+
+
+def _joint_ext(t, ray_a, ray_b):
+    """How far each of two walls ``t`` thick goes on past their joint, given the
+    rays leaving the joint along each: t/2 * tan(turn / 2), so the two boxes meet
+    on the mitre's outer corner (0 where they run on in one line)."""
+    phi = math.atan2(abs(ray_a[0] * ray_b[1] - ray_a[1] * ray_b[0]), ray_a[0] * ray_b[0] + ray_a[1] * ray_b[1])
+    return t / 2.0 * math.tan((math.pi - phi) / 2.0)
+
+
+def _cuts(feature, facet, length, s0=0.0, s1=None, ext0=0.0, ext1=0.0, more_before=False, more_after=False):
+    """The feature's openings on ``facet`` as cuts along one run: the stretch
+    [s0, s1] of the facet (along its arc for a chord) laid on a run ``length`` long.
+    A cut that goes on into the run before or after goes on through the joint."""
+    s1 = length if s1 is None else s1
+    k = length / (s1 - s0) if s1 - s0 > EPS else 0.0
+    out = []
+    for key in OPENING_KEYS:
+        for i, op in enumerate(_items(feature, key)):
+            if _index(op.get("facet", 0)) != facet or not _num(op.get("offset")) \
+                    or not _num(op.get("width")) or op["width"] <= 0:
+                continue
+            a, b = float(op["offset"]) - op["width"] / 2.0, float(op["offset"]) + op["width"] / 2.0
+            lo, hi = max(a, s0), min(b, s1)
+            if hi - lo <= EPS:
+                continue
+            u0 = -ext0 if (more_before and a < s0 - EPS) else (lo - s0) * k
+            u1 = length + ext1 if (more_after and b > s1 + EPS) else (hi - s0) * k
+            out.append({"key": key, "index": i, "u0": u0, "u1": u1})
+    return out
+
+
+def wall_runs(room, t):
+    """The room's walls in 3D, as straight runs on their centrelines, ``t`` thick:
+    [{"kind": "edge" | "bay" | "chamfer", "edge", "corner", "feature", "id", "facet",
+      "piece", "p0", "p1", "length", "u0", "u1", "ext0", "ext1",
+      "cuts": [{"key", "index", "u0", "u1"}]}].
+
+    A host edge gives one run per walled piece of :func:`edge_spans` ("u0", "u1":
+    offsets along the edge). Each bay's straight facet is one run and its arc the
+    chords of :func:`_arc_local` (within CHORD_ERROR_M), one run each ("piece"); a
+    chamfer is one run. ``feature`` is the bay's or chamfer's index in the room's
+    list. Where two runs meet at a feature, each goes on past the joint by
+    ``ext0`` / ``ext1`` (:func:`_joint_ext`), so their boxes close the corner; a
+    room's own rectangle corners keep their ends (0), as every rectangle room's.
+    A facet's door or window is a cut [u0, u1] along its run, from p0; one that
+    crosses from a chord to the next goes on through the joint. [] for a room
+    without bays or chamfers. Twin of wallRuns in public/app/core/room-shape.mjs."""
+    rect = _rect(room)
+    if rect is None or not has_shape(room) or not _num(t) or t <= 0:
+        return []
+    joints = {e: [] for e in EDGES}               # (offset on the host edge, ext there)
+    features = []
+    for n, bay in enumerate(_items(room, "bays")):
+        geom = _bay_local(bay)
+        if geom is None:
+            continue
+        frame = _frame(rect, bay["edge"])
+        (_, _), along, _, _ = frame
+        arc = geom["kind"] == "semicircle"
+        local = _arc_local(geom) if arc else geom["points"]
+        pts = [_world(frame, u, v) for u, v in local]
+        m = len(pts) - 1
+        exts = [_joint_ext(t, (-along[0], -along[1]), _unit(pts[0], pts[1]))]
+        exts += [_joint_ext(t, _unit(pts[j], pts[j - 1]), _unit(pts[j], pts[j + 1])) for j in range(1, m)]
+        exts.append(_joint_ext(t, _unit(pts[m], pts[m - 1]), along))
+        joints[bay["edge"]] += [(geom["a"], exts[0]), (geom["b"], exts[m])]
+        total = geom["facets"][0]["length"] if arc else 0.0
+        for j in range(m):
+            length = math.hypot(pts[j + 1][0] - pts[j][0], pts[j + 1][1] - pts[j][1])
+            if arc:
+                s0, s1 = total * j / m, total * (j + 1) / m
+                cuts = _cuts(bay, 0, length, s0, s1, exts[j], exts[j + 1], j > 0, j < m - 1)
+                facet, piece = 0, j
+            else:
+                cuts = _cuts(bay, j, length)
+                facet, piece = j, 0
+            features.append({"kind": "bay", "edge": bay["edge"], "corner": None, "feature": n, "id": bay.get("id"),
+                             "facet": facet, "piece": piece, "p0": pts[j], "p1": pts[j + 1], "length": length,
+                             "u0": 0.0, "u1": length, "ext0": exts[j], "ext1": exts[j + 1], "cuts": cuts})
+    sizes = _chamfer_sizes(room)
+    for n, ch in enumerate(_items(room, "chamfers")):
+        corner = ch.get("corner")
+        if corner not in sizes or sizes[corner] != ch.get("size"):
+            continue
+        start, end, _ = _chamfer_facet(rect, corner, sizes[corner])
+        length = sizes[corner] * _SQRT2
+        ext = _joint_ext(t, (1.0, 0.0), (-1.0 / _SQRT2, 1.0 / _SQRT2))       # a 45° turn at each leg
+        for edge in corner:
+            lo, hi, _ = legs(room, edge, rect)
+            joints[edge].append((lo if _START[edge] == corner else hi, ext))
+        features.append({"kind": "chamfer", "edge": None, "corner": corner, "feature": n, "id": ch.get("id"),
+                         "facet": 0, "piece": 0, "p0": list(start), "p1": list(end), "length": length,
+                         "u0": 0.0, "u1": length, "ext0": ext, "ext1": ext, "cuts": _cuts(ch, 0, length)})
+    out = []
+    walled = walled_edges(room)
+    for edge in EDGES:
+        if edge not in walled:
+            continue
+        frame = _frame(rect, edge)
+
+        def ext_at(u):
+            return next((e for v, e in joints[edge] if abs(v - u) <= 1e-9), 0.0)
+        for k, (a, b) in enumerate(edge_spans(room, edge)):
+            out.append({"kind": "edge", "edge": edge, "corner": None, "feature": None, "id": None, "facet": None,
+                        "piece": k, "p0": _world(frame, a, 0.0), "p1": _world(frame, b, 0.0), "length": b - a,
+                        "u0": a, "u1": b, "ext0": ext_at(a), "ext1": ext_at(b), "cuts": []})
+    return out + features
+
+
+def corner_infills(room, t, solid=None):
+    """The solid filling of each chamfer whose corner is in ``solid`` (default: those
+    stating ``residual`` "solid"): [{"corner", "id", "points": convex polygon,
+    counterclockwise in (x, z)}], from the chamfer's centreline out to the host
+    walls' outer faces (the chamfer's own run covers the rest of its band).
+    Twin of cornerInfills in public/app/core/room-shape.mjs."""
+    rect = _rect(room)
+    if rect is None or not has_shape(room) or not _num(t) or t <= 0:
+        return []
+    if solid is None:
+        solid = {ch.get("corner") for ch in _items(room, "chamfers") if ch.get("residual") == "solid"}
+    half, sizes, out = t / 2.0, _chamfer_sizes(room), []
+    for ch in _items(room, "chamfers"):
+        corner = ch.get("corner")
+        if corner not in sizes or sizes[corner] != ch.get("size") or corner not in solid:
+            continue
+        start, end, _ = _chamfer_facet(rect, corner, sizes[corner])
+        n1, n2 = _EDGE_NORMAL[corner[0]], _EDGE_NORMAL[corner[1]]
+        cx, cz = rect[0] + _CORNER_POINT[corner][0] * rect[2], rect[1] + _CORNER_POINT[corner][1] * rect[3]
+        pts = [list(start), [start[0] + n1[0] * half, start[1] + n1[1] * half],
+               [cx + (n1[0] + n2[0]) * half, cz + (n1[1] + n2[1]) * half],
+               [end[0] + n2[0] * half, end[1] + n2[1] * half], list(end)]
+        out.append({"corner": corner, "id": ch.get("id"), "points": _ccw(pts)})
+    return out
+
+
+def plate_pieces(room, g, cut=None):
+    """A floor or roof plate's departures from the room's rect, the plate's edge
+    ``g`` outside the walls' centrelines (0: on them; -t/2: the inside faces; +t/2:
+    the outer faces): {"holes": [[x, z, w, d]] to take out of the rect's plate,
+    "bays": [{"feature", "id", "points", "inside", "outside"}], "corners":
+    [{"feature", "id", "corner", "points"}]}, each "points" a convex polygon,
+    counterclockwise in (x, z), to add. Each bay adds its area beyond the host edge
+    (arcs as chords); "inside" and "outside" are a point in the room just behind
+    its mouth and one in the bay. Each chamfer whose corner is in ``cut`` (default:
+    every chamfer) takes out its leg square and gives back the part on the room's
+    side of its facet, so the corner it cuts off is not covered.
+    Twin of platePieces in public/app/core/room-shape.mjs."""
+    rect = _rect(room)
+    out = {"holes": [], "bays": [], "corners": []}
+    if rect is None or not has_shape(room) or not _num(g):
+        return out
+    for n, bay in enumerate(_items(room, "bays")):
+        geom = _bay_local(bay)
+        if geom is None:
+            continue
+        frame = _frame(rect, bay["edge"])
+        local = _arc_local(geom) if geom["kind"] == "semicircle" else geom["points"]
+        lines = []
+        for j in range(len(local) - 1):
+            (u0, v0), (u1, v1) = local[j], local[j + 1]
+            length = math.hypot(u1 - u0, v1 - v0)
+            normal = (-(v1 - v0) / length, (u1 - u0) / length)
+            lines.append((normal, normal[0] * u0 + normal[1] * v0 + g))
+        base = ((0.0, 1.0), g)
+        pts = [_line_meet(base[0], base[1], *lines[0])]
+        pts += [_line_meet(*lines[j - 1], *lines[j]) for j in range(1, len(lines))]
+        pts.append(_line_meet(*lines[-1], base[0], base[1]))
+        if any(p is None for p in pts) or any(
+                (pts[j + 1][0] - pts[j][0]) * (local[j + 1][0] - local[j][0])
+                + (pts[j + 1][1] - pts[j][1]) * (local[j + 1][1] - local[j][1]) <= EPS for j in range(len(lines))):
+            continue                                  # a plate edge too far inside for this bay
+        out["bays"].append({"feature": n, "id": bay.get("id"), "points": _ccw([_world(frame, u, v) for u, v in pts]),
+                            "inside": _world(frame, geom["m"], -min(0.25, (rect[3] if bay["edge"] in ("N", "S")
+                                                                        else rect[2]) / 2.0)),
+                            "outside": _world(frame, geom["m"], geom["h"] / 2.0)})
+    sizes = _chamfer_sizes(room)
+    for n, ch in enumerate(_items(room, "chamfers")):
+        corner = ch.get("corner")
+        if corner not in sizes or sizes[corner] != ch.get("size") or (cut is not None and corner not in cut):
+            continue
+        reach = sizes[corner] - g * _SQRT2 + g        # the square's far side, from the corner
+        if reach <= -g + EPS:
+            continue
+        sx, sz = (1.0 if corner[1] == "W" else -1.0), (1.0 if corner[0] == "N" else -1.0)
+        cx, cz = rect[0] + _CORNER_POINT[corner][0] * rect[2], rect[1] + _CORNER_POINT[corner][1] * rect[3]
+
+        def at(a, b):
+            return [cx + sx * a, cz + sz * b]
+        p, q = at(-g, -g), at(reach, reach)
+        out["holes"].append([min(p[0], q[0]), min(p[1], q[1]), abs(q[0] - p[0]), abs(q[1] - p[1])])
+        out["corners"].append({"feature": n, "id": ch.get("id"), "corner": corner,
+                               "points": _ccw([at(reach, -g), at(reach, reach), at(-g, reach)])})
+    return out
+
+
+def covers(room, x, z):
+    """True when the point (x, z) lies inside the room's outline (:func:`footprint`)."""
+    poly = footprint(room)
+    if not poly:
+        return False
+    inside = False
+    for i in range(len(poly)):
+        (x0, z0), (x1, z1) = poly[i], poly[i - 1]
+        if (z0 > z) != (z1 > z) and x < x0 + (z - z0) * (x1 - x0) / (z1 - z0):
+            inside = not inside
+    return inside
+
+
 # ── the check ────────────────────────────────────────────────────────────────
 def _issue(code, feature, message):
     return {"code": code, "feature": feature, "message": message}
