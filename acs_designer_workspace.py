@@ -350,6 +350,7 @@ def held_rows(command):
     takes. Round 5 (2026-12-07): the confirmation said «سنراجع التصميم على ما
     ذكرته: عدد الأدوار 3», while the review also held the plot, the flats on each
     floor and the lift ACS read in the brief. No job and no provider request."""
+    import acs_brief_check as BC
     from acs_workspace_service import checked_command, DESIGNED_METRICS
     out = checked_command(command, {"brief", "requirements", "source_id"})
     brief = out.get("brief")
@@ -371,10 +372,11 @@ def held_rows(command):
         else:
             label, shown = str(row.get("label") or "").strip(), str(row.get("shown") or "").strip()
         if label and shown:
-            # A curved or angled shape is drawn straight and never holds the design back
-            # (acs_brief_check._shapes): the confirmation lists it apart from what is held.
+            # A curved or angled shape is drawn straight, and an element ACS does not draw
+            # yet is not drawn (acs_brief_check._shapes, _features); neither holds the design
+            # back: the confirmation lists them apart, as what ACS will not do (B6).
             rows.append({"label": label[:120], "shown": shown[:120],
-                         **({"advisory": True} if metric == "stated_shape" else {})})
+                         **({"advisory": True} if metric in BC.NOT_DONE_METRICS else {})})
     return rows[:40]
 
 
@@ -1152,21 +1154,35 @@ def notices(row):
 REPORT_NOTICE = "تنبيه من ACS قبل قراءة هذا التقرير"
 
 
+def not_done_items(row):
+    """What ACS did not do from the request of designer job ``row``, in the owner's
+    words (B6): the rows admit() holds the design to (D.requirements_for, from the
+    same brief and stated rows), each shape drawn straight and each element not drawn
+    yet, as the review page pins them (acs_workspace_service.view "not_done")."""
+    import acs_brief_check as BC
+    command = row.get("resume_command") if isinstance(row, dict) and is_designer(row) else None
+    if not isinstance(command, dict) or not isinstance(command.get("brief"), str):
+        return []
+    stated = command.get("requirements") if isinstance(command.get("requirements"), list) else []
+    return BC.not_done(D.requirements_for(None, stated, command["brief"]))
+
+
 def annotate_report(row, data):
     """report.md as the owner downloads it: ACS's notes first, then each
-    difference from the saved design, then the «الفحوص» section ACS writes from
-    checks.json (audit ENG-08), then «ما لم نفحصه لهذا النوع» from ACS's own
-    review of the saved version (B1), then the designer's report unchanged. A
-    design reviewed before ACS read checks.json, or saved before B1, gets no such
-    section."""
+    difference from the saved design, then what ACS did not do from his request in
+    his words (B6), then the «الفحوص» section ACS writes from checks.json (audit
+    ENG-08), then «ما لم نفحصه لهذا النوع» from ACS's own review of the saved version
+    (B1), then the designer's report unchanged. A design reviewed before ACS read
+    checks.json, or saved before B1, gets no such section."""
     import acs_report_facts as FACTS
     notes = notices(row)
     checkpoint = row.get("checkpoint") if isinstance(row, dict) else None
     review = checkpoint.get("review") if isinstance(checkpoint, dict) else None
     saved = is_designer(row) and row.get("state") == "SUCCEEDED" and isinstance(review, dict)
     checks = review.get("checks") if saved else None
+    missing = not_done_items(row)
     unchecked = FACTS.type_scope_markdown(review.get("type_scope")) if saved else ""
-    if not notes and not isinstance(checks, dict) and not unchecked:
+    if not notes and not isinstance(checks, dict) and not missing and not unchecked:
         return data
     lines = []
     if notes:
@@ -1175,6 +1191,8 @@ def annotate_report(row, data):
         if found:
             lines += ["", "ما يخالف فيه هذا التقرير التصميمَ المحفوظ:", ""] + ["- " + FACTS.describe(m) for m in found]
         lines += ["", "المرجع هو التصميم المحفوظ في ACS كما يظهر في صفحة المراجعة.", ""]
+    if missing:
+        lines += [FACTS.not_done_markdown(missing)]
     if isinstance(checks, dict):
         lines += [FACTS.checks_markdown(checks)]
     if unchecked:

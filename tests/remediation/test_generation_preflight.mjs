@@ -10,6 +10,7 @@ import {spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 // Audit TC-06: the refusal test is imported from its module, as the page imports it.
 import {forgetJob, refusedByServer} from '../../public/app/ui/design-status.mjs';
+import {notDoneRows} from '../../public/app/ui/not-done.mjs';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -132,7 +133,7 @@ function setup({request = LIVE, answer, budget = '8', reading = {}, running = nu
     plotRules: {command: () => ({plot: request.plot}), preflight: plotPreflight, show: () => { t.shown++; }},
     residentialOptions: {program: base => base}, briefProgram: () => ({brief: request.brief, requirements: request.requirements}),
     briefReader: {command: () => reading},
-    confirmPaid: async text => { t.confirms.push(text); return true; },
+    confirmPaid: async text => { t.confirms.push(text); return true; }, notDoneRows,
     beginJob: id => { context.pendingJob = id; storage.set('job', id); $('cwJobProgress').hidden = false; },
     stopProgress: () => { $('cwJobProgress').hidden = true; }, progressPhase() {}, setBusy() {}, clearTimeout() {},
     status: (text, bad) => t.statuses.push([!!bad, text]), step: n => t.steps.push(n),

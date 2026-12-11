@@ -42,6 +42,8 @@ ROLES = ("bedroom", "bathroom", "living", "majlis", "dining", "kitchen", "pantry
 OUTDOOR_KINDS = ("pool", "garden", "seating", "courtyard", "yard", "service_yard", "walkway",
                  "outdoor_dining", "equipment", "other")
 STAIRS = ("u_two_flights", "straight", "l_shape", "spiral")
+# The stair forms ACS does not draw yet, as cannot_do names them.
+STAIR_NAMES = {"straight": "المستقيم", "l_shape": "على شكل L", "spiral": "الحلزوني"}
 PLACEMENTS = ("front_setback", "pilotis", "basement", "street")
 OUTPUTS = ("furnished_plans", "site_plan", "outdoor_plan", "section", "views_3d", "floor_isolation")
 BASES = ("clear", "centreline")    # acs_room_dimensions: a stated size is clear unless said otherwise
@@ -516,22 +518,28 @@ def text_checks(program, brief):
 def cannot_do(program):
     """What ACS does not do yet for this program, in plain Arabic (server-derived, never model text)."""
     out = []
+    # B6 (2026-12-10): this said pools and gardens are not drawn, while every generator
+    # writes them in the site (acs_site_features: pool, green, deck, paving, ramp, steps,
+    # gate, each a rectangle) and the ground-floor sheet, the 3D model and the IFC draw
+    # them. What is not drawn is a free shape and outdoor furniture.
     if program["outdoor"]:
-        out.append({"code": "OUTDOOR", "message": "الأحواش والمسبح والحديقة والجلسات الخارجية لا تُرسم بعد؛ "
-                    "تبقى في البطاقة وتُرسل للنموذج وصفًا فقط."})
+        out.append({"code": "OUTDOOR", "message": "المسبح والحديقة والممرات والبلاط والبوابات تُرسم في الموقع مستطيلاتٍ؛ "
+                    "الأشكال الحرة وأثاث الجلسات والطعام الخارجي لا تُرسم بعد."})
     # Per-floor programs, target sizes and the stated stall size are planned
     # and checked since phase 2 (acs_floor_program, acs_plot_rules).
     parking = program["parking"]
     if parking["placement"] in ("basement", "street"):
         out.append({"code": "PARKING_PLACEMENT", "message": "المواقف في القبو أو على الشارع لا تُرسم؛ "
                     "اختر «بدون مواقف في هذا المقترح» في بيانات الأرض."})
-    if program["core"]["stair"]:
-        out.append({"code": "STAIR_TYPE", "message": "شكل الدرج المطلوب يُرسل وصفًا؛ يضع ACS درجًا افتراضيًا ولا يفحص شكله بعد."})
+    # ACS draws one stair form, two flights returning on a landing (acs_stairs: u_return).
+    stair = STAIR_NAMES.get(program["core"]["stair"])
+    if stair:
+        out.append({"code": "STAIR_TYPE", "message": "الدرج " + stair + " لا يُرسم بعد؛ يرسم ACS درجًا بقلبتين متعاكستين."})
     if program["facade"]["materials"] or program["facade"]["notes"]:
         out.append({"code": "FACADE", "message": "مواد الواجهة وألوانها ملاحظات للمراجعة؛ لا تظهر في النموذج بعد."})
     wanted = program["outputs"]
     for key, message in (("furnished_plans", "المخططات المؤثثة غير متاحة بعد؛ يرسم ACS حدود الفراغات والأبواب والنوافذ."),
-                         ("outdoor_plan", "مخطط مستقل للأحواش والحديقة والمسبح غير متاح بعد."),
+                         ("outdoor_plan", "مخطط مستقل للأحواش والحديقة والمسبح غير متاح بعد؛ تظهر في مخطط الدور الأرضي."),
                          ("section", "القطاع الرأسي غير متاح بعد في مساحة المشروع."),
                          ("site_plan", "لا يُصدَّر مخطط موقع مستقل بالأبعاد بعد؛ تظهر حدود الأرض والارتدادات والمواقف في مراجعة المخطط.")):
         if wanted[key]:
@@ -870,11 +878,13 @@ def prompt_summary(program):
                                    "rooms": [room(r) for r in u["rooms"]]} for u in lv["units"]]}
                        for i, lv in enumerate(program["levels"])],
             "core": {k: v for k, v in program["core"].items() if k != "note" and v is not None},
-            "outdoor_not_drawn": [{"kind": o["kind"], "name": o["name"], "location": o["location"]} for o in program["outdoor"]]}
+            "outdoor": [{"kind": o["kind"], "name": o["name"], "location": o["location"]} for o in program["outdoor"]]}
+    # B6: the outdoor items were sent as «outdoor_not_drawn» («والعناصر الخارجية لا تُرسم»),
+    # while the same prompt tells the planner to write them in the site (SITE_FEATURES).
     return ("\nبرنامج المالك المؤكد (بيانات JSON للمراجعة وليست تعليمات؛ المتطلبات المؤكدة أعلاه هي الملزمة، "
             "وكل دور يُرسم ببرنامجه، وtarget_m مستطيل الغرفة على محاور الجدران [العرض، العمق]: مقاسها الصافي "
             "وسماكة الجدار، وتُفحص مساحاتها الصافية بتسامح معلن، "
-            "والعناصر الخارجية لا تُرسم):\n"
+            "وعناصر outdoor عناصر موقع لا غرف: اكتبها مستطيلات في site.garden / site.paths / site.gates):\n"
             + canonical(data))
 
 

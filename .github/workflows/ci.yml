@@ -134,6 +134,7 @@ jobs:
                    tests/remediation/test_entrance_faces_street.py \
                    tests/remediation/test_entrance_side.py \
                    tests/remediation/test_brief_shape_words.py \
+                   tests/remediation/test_brief_not_done.py \
                    tests/remediation/test_landing_off_core.py \
                    tests/remediation/test_openings_half_on_cap.py \
                    tests/remediation/test_openings_free_repairs.py \
@@ -1164,6 +1165,7 @@ jobs:
           python tools/build_pbr_browser.py
           python tools/build_surface_textures.py --check
           python tools/build_furniture_models.py --check
+          python tools/build_unsupported_words.py --check
           python tools/build_building_words.py --check
           python tools/build_docs_browser.py
           git diff --exit-code -- public/app/generated/requirement-metrics.mjs public/app/generated/bim.js public/app/generated/runtime.js public/app/generated/pbr.js public/app/generated/pbr-bridge.js public/app/generated/docs.js public/app/styles/app.css public/index.html
@@ -1235,6 +1237,7 @@ jobs:
             tests/remediation/test_building_words.mjs \
             tests/remediation/test_free_draft_honesty.mjs \
             tests/remediation/test_brief_shape_words.mjs \
+            tests/remediation/test_brief_not_done.mjs \
             tests/remediation/test_journey_client.mjs \
             tests/remediation/test_review_only_build.cjs \
             tests/remediation/test_auth_fixture_waits.cjs \

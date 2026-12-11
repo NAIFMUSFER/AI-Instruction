@@ -262,7 +262,8 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
     checksBox = el('div', null, card, 'cw-program-checks'); checksBox.id = 'cwProgramChecks'; refreshChecks();
     const later = [...(program.cannot_do || []).map(c => c.message), ...program.other_requests.map(t => 'طلب يُرسل وصفًا: ' + t)];
     if (later.length) {
-      const box = el('details', null, card, 'cw-program-unsupported'); box.id = 'cwProgramUnsupported';
+      // B6: open, never folded away: what ACS will not do from his request is read before he confirms.
+      const box = el('details', null, card, 'cw-program-unsupported'); box.id = 'cwProgramUnsupported'; box.open = true;
       el('summary', 'ما لا ينفذه ACS بعد (' + later.length + ')', box);
       const list = el('ul', null, box); for (const text of later) el('li', text, list);
     }
