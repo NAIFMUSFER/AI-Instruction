@@ -3,7 +3,7 @@
 // the same defaults; this preview only explains them before any paid call.
 // Defaults: «اشتراطات إنشاء المباني السكنية», Ministry of Municipalities and
 // Housing, July 2024 — always shown as editable assumptions, never as a ruling.
-import {NEGATION} from './brief-program.mjs';
+import {IN_CLAUSE, NEGATION} from './brief-program.mjs';
 export const SIDES = ['N','E','S','W'];
 export const SIDE_AR = {N:'الشمال',E:'الشرق',S:'الجنوب',W:'الغرب'};
 export const SOURCE_URL = 'https://momah.gov.sa/sites/default/files/2024-07/ashtratat%20a%27nsha%20almbany%20alsknyt%20almnshwrt%20%60ly%20mwq%60%20alwzart%20.pdf';
@@ -65,7 +65,7 @@ const BLOCK = wholeWords([feminine('عمار', true), 'عمائر']);
 const HOME_ADJECTIVE = new RegExp(NOT_WORD + '(?:ال)?منزلي[ةه]?' + END, 'gu');
 const TOWER = new RegExp(NOT_WORD + '(?:و|ف)?(?:ال)?(?:برج|ابراج)' + END + '|(?:فيلا|فيل[ةه]|فلل|فل[ةه])\\s+(?:ال)?معلق', 'u');
 // A word ruled out just before it («فيلا بدون شقق»، «ما نبي شقة للإيجار»): acs_residential_access._ruled_out.
-const RULED_OUT = new RegExp(String.raw`(?:^|\s)(?:` + NEGATION + String.raw`|دون)\s+(?:\S+\s+){0,1}$`, 'iu');
+const RULED_OUT = new RegExp(String.raw`(?:^|\s)(?:` + NEGATION + String.raw`|دون)[^\S\n]+(?:` + IN_CLAUSE + String.raw`){0,1}$`, 'iu');
 const kept = (re, t) => [...t.matchAll(new RegExp(re.source, re.flags.includes('g') ? re.flags : re.flags + 'g'))]
   .filter(m => !RULED_OUT.test(t.slice(Math.max(0, m.index - 40), m.index)));
 const clean = text => String(text || '').replace(/^\s*نوع المشروع\s*:.*$/gm, ' ').replace(/[أإآ]/g, 'ا')

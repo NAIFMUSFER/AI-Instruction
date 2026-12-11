@@ -324,7 +324,11 @@ const SIZE_COUNT_BEFORE = new RegExp(`(?:^|[^\\p{L}\\p{N}])[وف]?([0-9]{1,3}|${
 export const NEGATION = String.raw`[وف]?(?:بدون|بلا|من\s+غير|من\s+دون|ما\s*(?:فيه|فيها|في|نبي|نبغ[يىا]|نريد|نحتاج|ابي|ابغ[يىا]|اريد|احتاج)`
   + String.raw`|(?:مو|مب)\s+(?:لازم|ضروري|مطلوب)|لا|ليس|ليست|without|no)`;
 export const NOT_NEEDED = String.raw`(?:غير|مو|مب|ليس|ليست)\s+(?:مطلوب|ضروري|لازم)(?:ه|ين)?`;
-const SIZE_NEGATED = new RegExp(String.raw`(?:^|\s)(?:` + NEGATION + String.raw`|دون|غير)\s+(?:\S+\s+){0,1}$`, 'iu');
+// The one word a negation reaches past stays in its clause and on its line: «بدون قبو. مجلس
+// 5.75 × 5.50 م» and «بدون قبو، صالة 6 × 5» ask for those rooms (final live check 2026-12-11:
+// their sizes were dropped). acs_brief_check.IN_CLAUSE is the same text.
+export const IN_CLAUSE = String.raw`[^\s.،,؛;:!؟?]+[^\S\n]+`;
+const SIZE_NEGATED = new RegExp(String.raw`(?:^|\s)(?:` + NEGATION + String.raw`|دون|غير)[^\S\n]+(?:` + IN_CLAUSE + String.raw`){0,1}$`, 'iu');
 // «غير مقاس المطبخ إلى 4 × 3.5» (phone QA FA-2): «غيّر» (change) without its shadda. A bare
 // «غير» is that verb when a measure word follows it or the size is the room's new one
 // («إلى 4 × 3.5»); written with the shadda it never reads «غير» (acs_brief_check._BARE_GHAYR).
@@ -427,7 +431,7 @@ const MAIN_ENTRANCE = new RegExp(`(?<!${WORD})[وف]?(?<entry>`
 const GUEST_WORD = /ضيف|ضيوف|مجلس/gu;
 const GUEST_SIDE_ROW = /(?:ضيف|ضيوف|مجلس)(?<gap>[^\n.]{0,25}?)من\s+(?:ال)?(?<side>شمال|شرق|جنوب|غرب)/uy;
 const GUEST_GAP = new RegExp(`[،,؛;]|عائل|اسر|اهل|رئيسي|تدخل|[يت]طل|مطل|[يت]شرف|(?<!${WORD})و?(?:ال)?(?:مدخل|باب)(?!${WORD})`, 'u');
-const ENTRY_NEGATED = new RegExp(String.raw`(?:^|\s)(?:` + NEGATION + String.raw`|دون|غير)\s+(?:\S+\s+){0,1}$`, 'u');
+const ENTRY_NEGATED = new RegExp(String.raw`(?:^|\s)(?:` + NEGATION + String.raw`|دون|غير)[^\S\n]+(?:` + IN_CLAUSE + String.raw`){0,1}$`, 'u');
 const ENTRY_NOT_NEEDED = new RegExp(String.raw`^[^\p{L}\p{N}_]{0,3}(?:\S+\s+){0,1}` + NOT_NEEDED + `(?!${WORD})`, 'u');
 const ENTRY_LATER = /^[^\p{L}\p{N}_]{0,3}(?:\S+\s+){0,2}(?:مستقبل|لاحق|اختياري|ان\s+امكن)/u;
 // acs_plot_rules._normal and its guest words: guests get a door of their own, from a side.

@@ -141,8 +141,9 @@ def _ruled_out():
     """A negation just before a word: «فيلا بدون شقق», «ما نبي شقة للإيجار». A negation is
     a requirement (CLAUDE.md), never the flat it rules out. acs_brief_check.NEGATION, the
     same words every reader of a ruled-out item uses (plot-rules.mjs reads its mirror)."""
-    from acs_brief_check import NEGATION
-    return re.compile(r'(?:^|\s)(?:' + NEGATION + r'|دون)\s+(?:\S+\s+){0,1}$', re.I)
+    from acs_brief_check import IN_CLAUSE, NEGATION
+    # The negation's reach ends at its clause: «فيلا بدون قبو. شقة للإيجار» asks for the flat.
+    return re.compile(r'(?:^|\s)(?:' + NEGATION + r'|دون)[^\S\n]+(?:' + IN_CLAUSE + r'){0,1}$', re.I)
 
 
 def _kept(pattern, text):

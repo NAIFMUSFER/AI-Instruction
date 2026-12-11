@@ -73,7 +73,9 @@ _CENTRE = re.compile(
     r"محوري|محوريه|محوريا|محاور\s+(?:ال)?جدر|محور\s+(?:ال)?جدا?ر|من\s+(?:ال)?محور|علي\s+(?:ال)?محاور|"
     r"منتصف\s+(?:ال)?جدا?ر|من\s+(?:ال)?منتصف|وسط\s+(?:ال)?جدا?ر|"
     r"cent(?:re|er)[\s-]?lines?|\baxis\b|\baxes\b|\baxial\b|\bc/c\b|cent(?:re|er)\s+to\s+cent(?:re|er)")
-_NEGATION = re.compile(r"(?:ليس|ليست|غير|لا|بدل|بدلا\s+من|not|non|instead\s+of)\s*(?:\S+\s+)?$")
+# The word between stays in the clause: «غير صافية. من محور الجدار» says centrelines
+# (acs_brief_check.IN_CLAUSE; room-dimensions.mjs NEGATION mirrors it).
+_NEGATION = re.compile(r"(?:ليس|ليست|غير|لا|بدل|بدلا\s+من|not|non|instead\s+of)[^\S\n]*(?:[^\s.،,؛;:!؟?]+[^\S\n]+)?$")
 _SIZES_WORD = re.compile(r"مقاس|ابعاد|مساح|sizes?|dimensions?|measurements?")
 
 
