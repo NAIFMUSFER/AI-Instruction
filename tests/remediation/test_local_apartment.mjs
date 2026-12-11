@@ -45,7 +45,10 @@ const near=(a,b)=>Math.abs(a-b)<0.003;
 // Re-pinned (review 2026-12-01 #6): the default stair is now comfortable (10 risers of
 // 0.17 m a flight at 3.4 m, 0.28 m treads, 1.0 m flights; it was 0.25 m treads and 0.90 m
 // flights, under the IRC). No room moved; the USDZ and the floor drawings were rebuilt.
-assert.equal(createHash('sha256').update(original).digest('hex'),'eef40c5626d75094d00c0659a3489a7230048526bb821b1270bce872b6d60a21',
+// Re-pinned (final audit 2026-12-11, AE-10): only the second assumption changed, saying the
+// lift's size is set with its supplier before the flats' walls are fixed. No room or opening
+// moved: the stored USDZ passes tools/build_guest_apartment_usdz.py --check unchanged.
+assert.equal(createHash('sha256').update(original).digest('hex'),'7b6bc2ef9097b0e9165d27cdef97e88bdacc5fa77f77bd3acfceb093df91b29b',
   'the shipped sample and its prebuilt drawings/USDZ must retain their original source geometry');
 
 function outside(room,opening,step) {

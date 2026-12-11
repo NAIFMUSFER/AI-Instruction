@@ -26,6 +26,7 @@ import ifcopenshell.util.placement
 import ifcopenshell.util.unit
 import ifcopenshell.validate
 
+from acs_geometry_contract import exterior_space
 from acs_plan_persisted_commands import execute_persisted_plan_command
 from acs_plan_review import canonical, digest
 from acs_plan_store import SQLitePlanStore
@@ -107,7 +108,7 @@ class ConnectedStairIfcReader(unittest.TestCase):
             self.assertEqual(logger.statements, [], str(logger.statements))
             self.assertEqual(ifcopenshell.util.unit.calculate_unit_scale(parsed), 1.0)
 
-            expected_storeys, expected_spaces, expected_roofs = {}, {}, {}
+            expected_storeys, expected_spaces, expected_roofs, exterior = {}, {}, {}, {}
             for level in model['levels']:
                 elevation = level.get('elevation', level['index'] * model['floor_height'])
                 level_source = 'bld_0.flr_' + str(level['index'])
@@ -123,6 +124,7 @@ class ConnectedStairIfcReader(unittest.TestCase):
                     x, z, width, depth = room['rect']
                     height = room.get('wall_h', room.get('height', model['wall_h']))
                     target = expected_roofs if is_roof else expected_spaces
+                    exterior[space_id] = exterior_space(room)
                     target[space_id] = (level_source if is_roof else storey_id, room['id'],
                         ((x, x + width), (-(z + depth), -z), (elevation, elevation + height)), source)
 
@@ -175,8 +177,18 @@ class ConnectedStairIfcReader(unittest.TestCase):
             containers = {}
             for relation in parsed.by_type('IfcRelContainedInSpatialStructure'):
                 for element in relation.RelatedElements:
+                    # IFC4 WR31: a spatial structure element (a space) is never contained.
+                    self.assertFalse(element.is_a('IfcSpatialStructureElement'), element.is_a())
                     self.assertNotIn(element.GlobalId, containers)
                     containers[element.GlobalId] = relation.RelatingStructure.GlobalId
+            # AE-7: a storey's spaces are its IfcRelAggregates, one parent per space.
+            aggregated = {}
+            for storey in storeys:
+                for relation in storey.IsDecomposedBy:
+                    for child in relation.RelatedObjects:
+                        self.assertTrue(child.is_a('IfcSpace'), child.is_a())
+                        self.assertNotIn(child.GlobalId, aggregated)
+                        aggregated[child.GlobalId] = storey.GlobalId
             references = {}
             for relation in parsed.by_type('IfcRelReferencedInSpatialStructure'):
                 self.assertTrue(relation.RelatingStructure.is_a('IfcBuilding'))
@@ -228,7 +240,11 @@ class ConnectedStairIfcReader(unittest.TestCase):
                     self.assertEqual(metadata['reference_geometry'], props['ReferenceGeometry'])
                     self.assertIs(metadata['canonical_height_declared'], True)
                 else:
-                    self.assertEqual(containers[space.GlobalId], storey_id)
+                    self.assertNotIn(space.GlobalId, containers)
+                    self.assertEqual(aggregated[space.GlobalId], storey_id)
+                    self.assertEqual([r.RelatingObject.GlobalId for r in space.Decomposes], [storey_id])
+                    self.assertEqual(space.PredefinedType,
+                                     'EXTERNAL' if exterior[space.GlobalId] else 'INTERNAL')
                 shape = ifcopenshell.geom.create_shape(settings, space)
                 vertices = shape.geometry.verts
                 self.assertTrue(vertices)

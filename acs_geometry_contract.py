@@ -174,6 +174,17 @@ def open_air(room):
     return role in OPEN_AIR_EXACT or bool(words & OPEN_AIR_WORDS)
 
 
+# The railing-edged voids among the open-air words: their outline is not the
+# envelope, but they stand inside the building.
+INDOOR_VOID_WORDS = frozenset({"void", "atrium", "mezzanine"})
+
+
+def exterior_space(room):
+    """True for an open-air room outside the building: a pool, a deck, a terrace,
+    a garden, a parking bay. The IFC writes it as an EXTERNAL IfcSpace (AE-2)."""
+    return open_air(room) and not (role_words(room)[1] & INDOOR_VOID_WORDS)
+
+
 def rectangle_union(rects):
     """Exact disjoint strips of axis-aligned rectangles; recesses/holes stay empty.
 
