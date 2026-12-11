@@ -7,12 +7,18 @@ way. The same reach ruled out a lift («بدون قبو. مصعد للأدوار
 semicolon, a colon, a question or exclamation mark, or a new line ends the reach; a word that
 rules out the very next item still does. The page's readers read the same cases alike
 (test_negation_clause.mjs)."""
+from pathlib import Path
+import sys
 import unittest
 
-import acs_apartment_quality as Q
-import acs_brief_check as B
-import acs_residential_access as A
-import acs_room_dimensions as RD
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[1]))
+sys.path.insert(0, str(HERE))
+
+import acs_apartment_quality as Q  # noqa: E402
+import acs_brief_check as B  # noqa: E402
+import acs_residential_access as A  # noqa: E402
+import acs_room_dimensions as RD  # noqa: E402
 
 MAJLIS = "مجلس رجال 5.75 × 5.50 م قرب المدخل، والمجلس بزاوية دائرية."
 KEPT = {
