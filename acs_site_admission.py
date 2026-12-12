@@ -68,6 +68,13 @@ and in both cases
     internal courtyard whatever its name);
   * its rect lies inside the site and every pool, pool-deck or path object in it
     can be placed with Rule 1's geometry.
+A room that is the pool itself (its role or name starts with pool / «مسبح» /
+«حوض سباحة» and says nothing of a yard, deck, walk, indoors or an accessory) and
+holds no pool object becomes one pool entry with its own rect, its name and its
+stated depth (depth_m, depth, its pool's depth_m / depth, else the deep end
+depth_deep_m), never a green garden: live 2026-12-12, a written edit on the
+«فيلا بمسبح» example turned the open-air room «المسبح» (id level_0_garden_pool)
+into a garden by the «garden» in its id.
 Its pool objects become pool entries, its pool-deck objects {kind: "deck"}
 entries and its path objects site.paths entries. With exactly one pool, a room
 that is the pool plus a margin of at most SURROUND_MAX_M on every side is the
@@ -385,6 +392,32 @@ def outdoor_room(room, rect, siblings) -> bool:
     return pool_only and (open_air or not opens_to_storey(room, rect, siblings))
 
 
+def pool_itself(room) -> bool:
+    """A room that IS the pool (role «pool», name «المسبح»), not a yard, deck or walk around one.
+
+    Live 2026-12-12 (the «فيلا بمسبح» ready example, a written edit): the open-air
+    room «المسبح» (role pool, id level_0_garden_pool, 13 × 4 m, no pool object)
+    matched Rule 2(a) by the «garden» in its id and became a green garden.
+    """
+    if not isinstance(room, dict):
+        return False
+    role, name = _norm(room.get("role")), _norm(room.get("name"))
+    words = role + " " + name
+    if _DECK.search(words) or _INDOOR.search(words) or _ACCESSORY.search(words) or _YARD.search(words) \
+            or _WALK.search(words):
+        return False
+    return _pool_head(role) or _pool_head(name)
+
+
+def _room_pool_depth(room):
+    """The depth a pool room states: depth_m / depth, else its pool's, else its deep end."""
+    pool = room.get("pool") if isinstance(room.get("pool"), dict) else {}
+    for value in (_depth(room), _depth(pool), pool.get("depth_deep_m")):
+        if _num(value) and value > 0:
+            return float(value)
+    return None
+
+
 def indoor_pool_room(room) -> bool:
     """A room that keeps its pool: it says indoors, or it has walls and is named for the pool («صالة المسبح»)."""
     tag = _tag(room, ("role", "id", "name"))
@@ -468,6 +501,20 @@ def _note_room(room, rect, became, plants, others):
     return text
 
 
+def _note_pool_room(room, rect, others):
+    name = _name(room.get("name")) or _name(room.get("id"))
+    text = ("نُقل «" + name + "» (" + _size(rect) + ")، وقد رُسم غرفةً مكشوفة، إلى عناصر الموقع مسبحًا"
+            + " بالمقاس والمكان نفسيهما ليظهر في المخطط والمجسّم ولا يُعامل غرفةً.")
+    points = room.get("points") if isinstance(room.get("points"), list) else []
+    if points:
+        others = others + ["نقاط الكهرباء والإنارة (" + str(len(points)) + ")"]
+    if others:
+        more = len(others) - 8
+        text += (" ولم يُنقل منه ما لا يرسمه الموقع: " + "، ".join("«" + n + "»" for n in others[:8])
+                 + (" و" + str(more) + " غيرها" if more > 0 else "") + ".")
+    return text
+
+
 def _note_ring(room):
     name = _name(room.get("name")) or _name(room.get("id"))
     return ("افتراض: ممشى حول المسبح بعرض " + _fmt(WALKWAY_M) + " م داخل «" + name
@@ -501,6 +548,19 @@ def _convert_room(room, rect, plot, target, notes) -> bool:
     furniture = room.get("furniture") if isinstance(room.get("furniture"), list) else []
     dropped += [_dropped_label(item) for item in furniture]
     pools = [spot for kind, spot, _ in moves if kind == "pool"]
+    if not pools and pool_itself(room):
+        # The room is the pool: its own rect is the pool, never a garden. Plants and other
+        # items have no green surface to stand for them here, so each is named as a drop.
+        source = {"name": room.get("name")}
+        depth = _room_pool_depth(room)
+        if depth is not None:
+            source["depth_m"] = depth
+        target.add("pool", rect, source, _FALLBACK["pool"])
+        notes.append(_note_pool_room(room, rect, plants + dropped))
+        for kind, spot, obj in moves:
+            target.add(kind, spot, obj, _FALLBACK[kind])
+            notes.append(_note_moved(kind, spot))
+        return True
     became, ring = "green", None
     if len(pools) == 1:
         px, pz, pw, pd = pools[0]

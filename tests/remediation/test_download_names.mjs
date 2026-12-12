@@ -251,7 +251,7 @@ console.log('PASS: the visitor studio, the workspace\'s spoken name and the site
 // «ACS · استوديو البناء», «AI Construction Studio»). One name wherever a product name is shown:
 // every page's tab title, the sign-in card, the signed-in header. «مصمّم ACS الذكي» stays the
 // name of the AI designer, a feature, not the product.
-for(const page of ['public/index.html','public/privacy.html','public/install/index.html','public/plan-review/index.html','public/admin/index.html','public/guest-plans/apartment-iphone.html','public/404.html']){
+for(const page of ['public/index.html','public/privacy.html','public/terms.html','public/install/index.html','public/plan-review/index.html','public/admin/index.html','public/guest-plans/apartment-iphone.html','public/404.html']){
   const title=/<title>([^<]*)<\/title>/.exec(fs.readFileSync(page,'utf8'))?.[1]||'';
   assert.ok(title.endsWith(' · '+BRAND),page+': the tab title ends with the product\'s name, not «'+title+'»');
 }

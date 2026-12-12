@@ -59,7 +59,7 @@ POLL_EVERY_S = 15.0
 
 _ERRORS = {
     "DESIGNER_NOT_ENABLED": "التصميم الكامل بالذكاء متاح حاليًا لحسابات التجربة فقط.",
-    "DESIGNER_DAILY_CAP_REACHED": "اكتملت تصاميم اليوم المتاحة في الفترة التجريبية المجانية. حاول غدًا؛ وصفك محفوظ.",
+    "DESIGNER_DAILY_CAP_REACHED": "بلغت التصاميم الكاملة المجانية حدّها المشترك بين كل الحسابات في آخر 24 ساعة. وصفك محفوظ. يتجدد الحد مع مرور الساعات، فجرّب بعد قليل، أو اختر «التوليد السريع» الآن.",
     # Worded with the configured number when refused (account_limit_message).
     "DESIGNER_ACCOUNT_DAILY_LIMIT": None,
     "DESIGNER_IN_PROGRESS": "يوجد تصميم جارٍ لهذا المشروع. تابعه حتى ينتهي.",
