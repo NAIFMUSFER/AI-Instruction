@@ -110,6 +110,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Leave out the runner's Microsoft package source
+        run: bash tools/ci_leave_out_microsoft_apt.sh
       - name: Install the locked Playwright and Chromium
         run: |
           npm ci

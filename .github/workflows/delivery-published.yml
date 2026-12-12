@@ -111,6 +111,8 @@ jobs:
           PY_SCOPE
           env -u ACS_PUBLISHED_SOURCE_ROOT python tests/remediation/test_delivery_published.py 2>&1 | tee logs/published/wait-contracts.log
           node tests/remediation/test_public_guest_monitor.cjs 2>&1 | tee logs/published/guest-controls.log
+      - name: Leave out the runner's Microsoft package source
+        run: bash tools/ci_leave_out_microsoft_apt.sh
       - name: Install locked Playwright and Chromium
         shell: bash
         run: |

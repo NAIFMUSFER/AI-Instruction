@@ -63,7 +63,7 @@ async function run(){
    for(const text of [model.roof,model.stairs])
     for(const word of ['ضمن النموذج','المعلنة','معلنة','الخلوص','وصلة بين مستويات','مناسيب','بمسارين'])
      assert.ok(!text.includes(word),'«'+word+'» in: '+text);
-   assert.match(model.stairs,/^الدرج مرسوم بين الأدوار بقياسات افتراضية/,model.stairs);
+   assert.match(model.stairs,/^الدرج مرسوم بين الأدوار بمقاسات افتراضية/,model.stairs);
    assert.match(model.roof,/للعرض/,model.roof);
   });
 

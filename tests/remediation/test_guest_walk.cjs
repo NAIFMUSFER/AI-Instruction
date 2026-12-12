@@ -108,7 +108,7 @@ async function run(browser,size){
   assert.ok(far.camera[0]>lx+0.2&&far.camera[0]<lx+lw-0.2&&far.camera[2]<far.footprint[1],'desktop: walking on stays within the walls '+JSON.stringify(far.camera));
   // Final audit 2026-12-11 (A-5): a focused ▲ or ▼ did nothing on Enter, and Space on ▼ made
   // the walker rise. Enter and Space hold the focused button as a press does; the hint names Q and E.
-  assert.match(await page.locator('#walkHint').innerText(),/Q وE ارتفاع ونزول/,'desktop: the hint names the keys for up and down');
+  assert.match(await page.locator('#walkHint').innerText(),/Q وE صعود ونزول/,'desktop: the hint names the keys for up and down');
   await page.locator('#wUp').focus();
   const up=await hold(page,'Enter',at=>at.camera[1]>far.camera[1]+0.4);
   assert.ok(up.camera[1]>far.camera[1]+0.3,'desktop: Enter on a focused ▲ rises '+JSON.stringify([far.camera,up.camera]));

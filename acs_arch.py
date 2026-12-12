@@ -285,6 +285,7 @@ def _host(opening, walls):
 # ------------------------------------------------------- النوى الرأسية --
 _STAIR_WORDS = ("stair", "درج", "سلم")
 _LIFT_WORDS = ("elevator", "lift", "مصعد")
+_LIFT_ROLES = ("elevator", "lift")
 
 
 def _core_kind(obj):
@@ -334,6 +335,37 @@ def _cores(building, bid, levels):
         c["id"] = "%s.core_%d" % (bid, n)
         cores.append(c)
     return cores
+
+
+def _lift_room_voids(building, bid, levels):
+    """Final audit 524 (A-1): a lift drawn as a room (role «elevator», no lift object in
+    it) is a shaft too. A storey whose lift room stands on the footprint of a lift room on
+    the storey directly below gets an opening that room's size, so no floor plate caps
+    the shaft; the roof still covers its top. A lift object keeps its own core above."""
+    order = sorted(levels, key=lambda l: l["index"])
+    rooms = {}
+    for lvl in order:
+        for sid, room, i in _rooms_of(building, lvl["template"], bid):
+            if str(room.get("role") or "").lower() not in _LIFT_ROLES:
+                continue
+            if any(_core_kind(o) == "ELEVATOR_SHAFT" for o in (room.get("objects") or []) if isinstance(o, dict)):
+                continue
+            rc = _rect(room)
+            if rc is not None and rc[2] > 0 and rc[3] > 0:
+                rooms.setdefault(lvl["index"], []).append((sid, rc))
+    voids = []
+    for lower, lvl in zip(order, order[1:]):
+        for sid, rc in rooms.get(lvl["index"], []):
+            if not any(all(abs(a - b) <= 0.05 for a, b in zip(rc, low))
+                       for _, low in rooms.get(lower["index"], [])):
+                continue
+            voids.append({"id": "%s.lift_void_%d" % (lvl["id"], len(voids)), "type": "FLOOR_OPENING",
+                          "building_id": bid, "level_id": lvl["id"], "level_index": lvl["index"],
+                          "core_id": "%s.lift_shaft" % sid,
+                          "core_type": "ELEVATOR_SHAFT", "rect": list(rc),
+                          "footprint_source": "lift_room",
+                          "note": "architectural void only — no structural framing implied"})
+    return voids
 
 
 # ------------------------------------------------------------ التصريف --
@@ -596,6 +628,7 @@ def compile_architecture(building, building_id="bld_0", position=None, rotation_
             vn += 1
         if core["position_source"] != "imported":
             out["issues"].append({"code": "CORE_POSITION_NOT_STATED", "subject": core["id"]})
+    out["voids"].extend(_lift_room_voids(building, bid, levels))
     out["voids"].extend(courtyard_voids)
 
     ext = [w for w in out["walls"] if w["exposure"] == "exterior"]

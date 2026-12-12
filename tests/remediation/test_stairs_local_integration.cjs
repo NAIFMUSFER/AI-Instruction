@@ -13,7 +13,7 @@ const original=JSON.stringify(bare),fresh=ctx.localGeneratedModel(bare,{freshSam
 assert.equal(ctx.stairConnections(fresh).length,1,'fresh sample authors physical geometry before adding roof');
 assert.equal(fresh.levels.filter(l=>l.kind==='roof').length,1);assert.equal(JSON.stringify(bare),original,'fresh creation never mutates source fixture');
 assert.equal(fresh.meta.acs_stairs.physical_traversal,'NOT_VERIFIED');
-assert.match(ctx.localStairsText(fresh),/بسطة وسطية/);assert.match(ctx.localStairsText(fresh),/لم تُتحقّق قابلية المشي/);
+assert.match(ctx.localStairsText(fresh),/بسطة وسطية/);assert.match(ctx.localStairsText(fresh),/لم نتحقّق من سهولة المشي/);
 ctx.lastBuilding=null;assert.equal(ctx.stairConnections(ctx.localGeneratedModel(bare)).length,1,'first local creation authors default');
 ctx.lastBuilding=fresh;const regen=ctx.localGeneratedModel(bare);assert.equal(ctx.hasUStairs(regen),false,'existing same-project generation never adds or repairs implicit stairs');
 assert.match(ctx.localStairsText(regen),/لم تُنشأ سلالم مادية تلقائياً/);
@@ -24,12 +24,12 @@ const undeclared=structuredClone(bare);delete undeclared.floors.core.rooms[0].ro
 const locked=structuredClone(fresh);locked._authoring_locks={room:{locked:true}};ctx.lastBuilding=locked;assert.throws(()=>ctx.applyLocalEdit(bare,{generated:true}),/LOCK_CONTEXT_CHANGED/);assert.equal(ctx.lastBuilding,locked);
 const importedBefore=JSON.stringify(fresh);ctx.localStairsText(fresh);assert.equal(JSON.stringify(fresh),importedBefore,'disclosure is read-only for imported models');
 assert.doesNotMatch(fn('setModel'),/withDefaultStairs|localGeneratedModel/,'generic import/recovery/presentation setter never authors a flight');
-const children=[];ctx.document={createElement:()=>({})};ctx.lastBuilding=omitted;ctx.buildLocalStairsDisclosure({appendChild:node=>children.push(node)});assert.equal(children[0].id,'localStairsDisclosure');assert.match(children[0].textContent,/لم تُتحقّق/);
+const children=[];ctx.document={createElement:()=>({})};ctx.lastBuilding=omitted;ctx.buildLocalStairsDisclosure({appendChild:node=>children.push(node)});assert.equal(children[0].id,'localStairsDisclosure');assert.match(children[0].textContent,/لم نتحقّق من سهولة المشي/);
 for(const code of ['STAIR_CONNECTION_STALE','STAIR_ENTRY_CHANGED','STAIR_CORE_TOO_SMALL'])assert.match(ctx.localGenerationError(new Error(code)),/راجع.*بقي النموذج السابق/);
 const forged=structuredClone(bare);forged.meta={acs_stairs:{schema:'acs.stairs/1',source:'system_default',generated_connections:999,unsupported:[],physical_traversal:'VERIFIED'}};
 const forgedBefore=JSON.stringify(forged),forgedText=ctx.localStairsText(forged);
 assert.ok(!forgedText.includes('999'),'untrusted metadata cannot claim nonexistent physical flights');
-assert.match(forgedText,/لا يطابق|غير متحقق|لم تُتحقّق/);
+assert.match(forgedText,/لا يطابق|غير متحقق|لم نتحقّق/);
 assert.equal(JSON.stringify(forged),forgedBefore,'report validation never rewrites the imported model');
 const malformedReasons=structuredClone(bare);malformedReasons.meta={acs_stairs:{schema:'acs.stairs/1',source:'system_default',generated_connections:0,unsupported:[null,7,{code:'toString'}],physical_traversal:'NOT_VERIFIED'}};
 const reasonsBefore=JSON.stringify(malformedReasons);assert.doesNotThrow(()=>ctx.localStairsText(malformedReasons),'untrusted omission entries do not crash the contextual inspector');assert.ok(!ctx.localStairsText(malformedReasons).includes('function '));assert.equal(JSON.stringify(malformedReasons),reasonsBefore);

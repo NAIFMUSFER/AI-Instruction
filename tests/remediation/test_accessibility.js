@@ -475,11 +475,19 @@ chk('the alternative STATES that a screen reader cannot read WebGL pixels',
     && /screen reader/i.test(alt.limitText)
     && /cannot/i.test(alt.limitText) && /webgl/i.test(alt.limitText),
     (alt||{}).limitText.replace(/\s+/g,' ').slice(0,200));
+/* The host is lang="ar", so its name is read in an Arabic voice: an English
+   sentence inside it would be read as garbled Arabic (WCAG 3.1.2). The
+   English wording stays in A11Y.canvas_limitation.en, checked further down. */
 chk('the 3D canvas host itself declares the same limitation and points at the way out',
     !!alt && alt.appRole==='img'
     && alt.appLabel.indexOf('قارئ الشاشة')>=0
     && alt.appLabel.indexOf('تفسير')>=0
-    && /screen reader cannot interpret its pixels/i.test(alt.appLabel),
+    && alt.appLabel.indexOf('WebGL')>=0
+    && alt.appLabel.indexOf('«فتح وصف المبنى نصًّا»')>=0,
+    (alt||{}).appLabel.slice(0,140));
+chk('the 3D canvas host name is Arabic only, as its lang="ar" says',
+    !!alt && !/screen reader|viewport|text alternative/i.test(alt.appLabel)
+    && !/[A-Za-z]{3,}(\s+[A-Za-z]{2,}){2,}/.test(alt.appLabel),
     (alt||{}).appLabel.slice(0,140));
 
 /* نحقن نموذجاً ونطلب البديل النصّي مباشرةً من الدوالّ المشحونة.

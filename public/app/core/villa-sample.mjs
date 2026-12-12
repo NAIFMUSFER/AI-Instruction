@@ -95,7 +95,7 @@ const FEATURES = [
 export const VILLA_SAMPLE_ID = 'courtyard_villa_25x36_v1';
 export const VILLA_SAMPLE_NAME = 'فيلا سكنية بفناء داخلي ومسبح';
 // Said where the stair or the lift is picked in the plan (review 2026-12-11: a note nothing showed).
-const CORE_NOTE = 'الدرج والمصعد يخدمان دورًا علويًا لم يُرسم في هذا المثال.';
+const CORE_NOTE = 'الدرج والمصعد يخدمان الدور العلوي، وفيه غرف النوم، ولم يُرسم في هذا المثال.';
 
 export function villaSample() {
   return {
