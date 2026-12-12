@@ -34,6 +34,8 @@ jobs:
           mkdir -p logs
           node tests/remediation/test_workspace_viewport_selection.mjs 2>&1 | tee logs/workspace-viewport-selection.log
           node tests/remediation/test_workspace_warehouse_exact_selection.mjs 2>&1 | tee logs/workspace-warehouse-exact-selection.log
+      - name: Leave out the runner's Microsoft package source
+        run: bash tools/ci_leave_out_microsoft_apt.sh
       - name: Install locked real-browser dependency
         run: |
           npm ci

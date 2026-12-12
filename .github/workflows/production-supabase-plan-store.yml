@@ -37,6 +37,8 @@ jobs:
         run: python -m py_compile tests/remediation/test_supabase_plan_store_schema.py
       - name: Verify immutable owner-scoped Supabase schema
         run: python tests/remediation/test_supabase_plan_store_schema.py
+      - name: Leave out the runner's Microsoft package source
+        run: bash tools/ci_leave_out_microsoft_apt.sh
       - name: Plan RPCs deny non-members on real PostgreSQL
         # Missing PostgreSQL fails this step (exit 1); it is never reported as skipped.
         env:

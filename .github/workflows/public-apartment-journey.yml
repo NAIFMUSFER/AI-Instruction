@@ -109,6 +109,7 @@ jobs:
         run: |
           bash tools/netlify-build.sh
           python3 tools/ci_prepare_apt.py
+          bash tools/ci_leave_out_microsoft_apt.sh
           npx playwright install --with-deps chromium
       - name: Verify derived floor plans and source identity
         id: geometry

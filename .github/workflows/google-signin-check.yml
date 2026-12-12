@@ -11,6 +11,7 @@ on:
       - 'tools/build_guest_schematics.py'
       - 'docs/delivery/2026-11-10/fixtures/**'
       - 'tools/ci_prepare_apt.py'
+      - 'tools/ci_leave_out_microsoft_apt.sh'
       - 'tests/remediation/test_ci_apt_mirror.py'
       - 'tests/remediation/test_auth_gateway.py'
       - 'tests/remediation/test_auth_session.js'
@@ -57,6 +58,8 @@ jobs:
         run: bash tools/netlify-build.sh
       - name: Verify a reachable Ubuntu-signed HTTPS package mirror
         run: python tools/ci_prepare_apt.py
+      - name: Leave out the runner's Microsoft package source
+        run: bash tools/ci_leave_out_microsoft_apt.sh
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Google redirect and existing account UI on desktop and mobile
