@@ -1269,7 +1269,7 @@ class WorkspaceMiddleware:
             elif action == "resume":
                 SERVICE.checked_command(command, {"job_id", "resume_job_id", "max_provider_calls", "confirmed"})
                 if command.get("confirmed") is not True:
-                    raise PlanError("EXPLICIT_CONFIRMATION_REQUIRED", "أكد الاستئناف وحد الاستدعاءات قبل المتابعة.")
+                    raise PlanError("EXPLICIT_CONFIRMATION_REQUIRED", "أكد الاستئناف وعدد طلبات الذكاء الاصطناعي قبل المتابعة.")
                 old = await asyncio.to_thread(_read_job, store, project_id, _id(command.get("resume_job_id")))
                 if not old or not isinstance(old.get("resume_command"), dict) or old["resume_command"].get("action") != "generate":
                     raise PlanError("INVALID_RESUME", "هذه المهمة القديمة لا تحتوي بيانات استئناف. ابدأ طلبًا جديدًا من وصفك المحفوظ.")

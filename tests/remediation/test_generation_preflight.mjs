@@ -282,7 +282,7 @@ await check('the paid dialog states the call ceiling the request sends', async (
     await context.generation('A');
     assert.equal(t.requests[0].max_provider_calls, calls);
     // Rule 5 (live QA 2026-12-02): the cost said one way everywhere: AI requests, free in the trial; never «الرصيد».
-    assert.ok(t.confirms[0].includes(words) && t.confirms[0].includes('أربع دقائق') && t.confirms[0].includes('التكلفة: ' + words + ' للذكاء الاصطناعي، مجانًا في الفترة التجريبية')
+    assert.ok(t.confirms[0].includes(words) && t.confirms[0].includes('من ثلاث إلى عشر دقائق') && t.confirms[0].includes('التكلفة: ' + words + ' للذكاء الاصطناعي، مجانًا في الفترة التجريبية')
       && !t.confirms[0].includes('رصيد'), t.confirms[0]);
   }
 });
