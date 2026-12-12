@@ -84,7 +84,7 @@ function walkJs(dir, acc) {
 /* ─────────────────────────── §٢ · المخرجات المشحونة ───────────────────── */
 console.log('\n== 2 · فحص ساكن على المخرجات المشحونة (لا المصدر وحده) ==');
 const SHIPPED = walkJs(APP, []).concat([
-  path.join(PUB, 'index.html'), path.join(PUB, 'privacy.html')]);
+  path.join(PUB, 'index.html'), path.join(PUB, 'privacy.html'), path.join(PUB, 'terms.html')]);
 chk('الشجرة المفحوصة هي public/ الفعليّة وفيها الطبقات المولَّدة',
   SHIPPED.some((p) => p.indexOf(path.join('generated', 'docs.js')) >= 0)
   && SHIPPED.some((p) => p.endsWith('index.html'))

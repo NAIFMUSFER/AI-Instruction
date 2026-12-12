@@ -695,7 +695,7 @@ async function refusals(page){
  // and QA's (listed accounts are neither held to it nor counted in it).
  await designer('per_account',{value:99});
  await designer('spend_day');
- await refused('daily cap','DESIGNER_DAILY_CAP_REACHED','اكتملت تصاميم اليوم المتاحة في الفترة التجريبية المجانية. حاول غدًا؛ وصفك محفوظ.');
+ await refused('daily cap','DESIGNER_DAILY_CAP_REACHED','بلغت التصاميم الكاملة المجانية حدّها المشترك بين كل الحسابات في آخر 24 ساعة. وصفك محفوظ. يتجدد الحد مع مرور الساعات، فجرّب بعد قليل، أو اختر «التوليد السريع» الآن.');
  await designer('clear_day');
  await designer('per_account',{value:null});
  await designer('access',{value:'listed'});
