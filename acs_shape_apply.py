@@ -155,6 +155,35 @@ def _blocking(model, brief, requirements):
     return blocking(model, brief, requirements)
 
 
+def _notes(model, brief, requirements):
+    """Every note of the owner's review, blocking and «للعلم» alike, by code and wording
+    (its numbers aside, so a room's new area alone is not a new note), or None.
+    A shape is kept only where it adds none: live 2026-12-12, «اجعل المجلس دائري» on
+    the ready villa drew a bay into the front strip the plot keeps for parking, and
+    the review said it only «للعلم» («فراغات خارج المساحة القابلة للبناء»). The wording
+    counts because one note can list several rooms (a second room outside the
+    buildable area changes the list, not the number of notes)."""
+    import re
+    from collections import Counter
+    from acs_plan_bridge import existing_geometry_verifier
+    from acs_plan_review import PlanWorkspace
+    try:
+        ws = PlanWorkspace(existing_geometry_verifier)
+        rev = ws.propose(model, brief=brief if isinstance(brief, str) and brief.strip() else "مخطط",
+                         requirements=requirements if isinstance(requirements, list) else [],
+                         expected_head=None, note="فحص الشكل")
+        review = ws.review(rev.id)
+    except Exception:
+        return None
+    from acs_brief_check import SHAPE_CODE
+
+    def said(item):
+        # The request's own shape note changes its words once the shape is drawn.
+        code = str(item.get("code"))
+        return (code, "" if code == SHAPE_CODE else re.sub(r"\d+(?:[.,٫]\d+)?", "#", str(item.get("message") or "")))
+    return Counter(said(i) for key in ("issues", "advisories") for i in review.get(key) or [] if isinstance(i, dict))
+
+
 def _keeps_setbacks(before, after, need):
     """True when ``after`` keeps every stated setback in ``need`` ({side: metres}) open:
     a bay never narrows a side's strip below what the brief states, nor at all where
@@ -336,7 +365,45 @@ def _chamfer_tries(room, rooms, t):
     return out
 
 
-def _site_ok(model, room):
+# Site surfaces a wall may stand on: planting. A parking stall, a path, a pool or a
+# deck is never built over (live 2026-12-12: a curved bay took 0.9 m of a stall).
+_SOFT = frozenset({"green", "garden", "grass", "lawn", "plant", "planting", "planted", "trees", "landscape"})
+
+
+def _overlap(a, b):
+    """Area shared by two boxes [x0, z0, x1, z1]."""
+    return max(0.0, min(a[2], b[2]) - max(a[0], b[0])) * max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+
+
+def _hard_surfaces(site):
+    """[x0, z0, x1, z1] of the site's paved, parking and water surfaces."""
+    out = []
+    for key in ("features", "garden", "pools", "pool", "paths", "parking", "decks"):
+        items = site.get(key)
+        for item in items if isinstance(items, list) else [items] if isinstance(items, dict) else []:
+            rect = item.get("rect") if isinstance(item, dict) else None
+            kind = str(item.get("kind") or "").strip().lower() if isinstance(item, dict) else ""
+            if kind in _SOFT or not (isinstance(rect, list) and len(rect) == 4 and all(_num(v) for v in rect)):
+                continue
+            out.append([rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[3]])
+    return out
+
+
+def _on_ground(model, templates):
+    """True when one of ``templates`` is drawn on the storey that stands on the site (the
+    lowest storey at or above ground); an upper storey's bay may overhang a path."""
+    levels = [l for l in model.get("levels") or [] if isinstance(l, dict) and _num(l.get("index"))]
+    above = [l for l in levels if l["index"] >= 0]
+    if not above:
+        return True
+    low = min(l["index"] for l in above)
+    return any(l.get("template") in templates for l in above if l["index"] == low)
+
+
+def _site_ok(model, room, was=None, ground=True):
+    """The shaped ``room`` stays on the plot and, on the ``ground`` storey, off every
+    parking stall, path, pool and deck its rectangle (``was``, the room before) did not
+    already touch."""
     site = model.get("site") if isinstance(model.get("site"), dict) else {}
     box = RS.bounds(room)
     if box is None:
@@ -345,7 +412,11 @@ def _site_ok(model, room):
     if _num(sw) and _num(sd):
         if box[0] < -EPS or box[1] < -EPS or box[2] > sw + EPS or box[3] > sd + EPS:     # [x0, z0, x1, z1]
             return False
-    return True
+    if not ground:
+        return True
+    before = RS.bounds(was) if isinstance(was, dict) else None
+    return not any(_overlap(box, hard) > EPS and (before is None or _overlap(before, hard) <= EPS)
+                   for hard in _hard_surfaces(site))
 
 
 def _clear_of_rooms(room, rooms):
@@ -445,7 +516,7 @@ def apply_shapes(model, rows, text="", *, brief=None, requirements=None, locked=
         return model, []
     brief = text if brief is None else brief
     requirements = list(rows or []) if requirements is None else requirements
-    base = _blocking(model, brief, requirements)
+    base = _notes(model, brief, requirements)
     if base is None:
         return model, []
     sides = _street_sides(model)
@@ -466,6 +537,7 @@ def apply_shapes(model, rows, text="", *, brief=None, requirements=None, locked=
                 continue
             rooms = _floor_rooms(current, template)
             t = RS.wall_t_of(current, room)
+            ground = _on_ground(current, members)
             if drawn == "chamfer":
                 # A cut corner where two outside walls meet, else a bay with two angled walls.
                 options = [(c, where, clear, None) for c, where, clear in _chamfer_tries(room, rooms, t)]
@@ -476,14 +548,14 @@ def apply_shapes(model, rows, text="", *, brief=None, requirements=None, locked=
             for cand_room, where, clear, depth in options:
                 if tries >= MAX_TRIES:
                     break
-                if RS.check_room(cand_room, t) or not _site_ok(current, cand_room) \
+                if RS.check_room(cand_room, t) or not _site_ok(current, cand_room, room, ground) \
                         or not _clear_of_rooms(cand_room, rooms):
                     continue
                 candidate = _put(current, members, room.get("id"), cand_room)
                 if not _keeps_setbacks(current, candidate, need):
                     continue
                 tries += 1
-                after = _blocking(candidate, brief, requirements)
+                after = _notes(candidate, brief, requirements)
                 if _no_worse(base, after):
                     current, base = candidate, after
                     notes.append(_note(row, current, template, cand_room, drawn, where, clear, depth))

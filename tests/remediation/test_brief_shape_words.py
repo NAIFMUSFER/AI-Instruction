@@ -70,6 +70,10 @@ SHAPED = [
     ("مسبح بيضاوي في الحديقة", [("مسبح بيضاوي", "curved", None)]),
     ("مجلس بجدار منحني", [("مجلس بجدار منحني", "curved", None)]),
     ("مجلسٌ دائريّ كبير", [("مجلسٌ دائريّ", "curved", None)]),   # his marks are his words
+    # «اجعله منحنيًا»: the word as Arabic writes it after «اجعل» (live check 2026-12-12).
+    ("اجعل جدار المجلس منحنيًا", [("جدار المجلس منحنيًا", "curved", None)]),
+    ("اجعل جدار الصالة مائلًا", [("جدار الصالة مائلًا", "angled", None)]),
+    ("جدار مائلاً في الواجهة", [("جدار مائلاً", "angled", None)]),
     ("فيلا، صالة دائرية، وجدار مائل في المجلس", [("صالة دائرية", "curved", None), ("جدار مائل", "angled", None)]),
     ("a villa with a curved facade", [("curved facade", "curved", None)]),
     ("a bay window in the living room", [("bay window", "angled", None)]),
@@ -163,7 +167,7 @@ def house():
 VILLA = "فيلا دور واحد على أرض 20 × 20 م"
 SHAPED_VILLA = VILLA + "، مجلس بواجهة نصف دائرية، وجدار مائل في الصالة"
 # A plan without the shapes asked (house() has none): each says it found no outside wall.
-NO_ROOM = "، ولم يتّسع المخطط لرسمه على جدار خارجي دون أن يمسّ غرفة أخرى أو بابًا أو حدود الأرض، فرُسم هذا الجزء بجدران مستقيمة."
+NO_ROOM = "، ولم يتّسع المخطط لرسمه على جدار خارجي دون أن يمسّ غرفة أخرى أو بابًا أو موقفًا، أو يخرج عن المساحة القابلة للبناء، فرُسم هذا الجزء بجدران مستقيمة."
 MAJLIS_NOTE = "طلبتَ «مجلس بواجهة نصف دائرية»" + NO_ROOM
 WALL_NOTE = "طلبتَ «جدار مائل»" + NO_ROOM
 # A shape ACS does not draw (stage 1, unchanged).
@@ -411,7 +415,7 @@ class AChatEditAsksForAShape(unittest.TestCase):
             admit_bound_chat_edit_candidate(ws, [{"text": "اجعل جدار الصالة مائل"}], expected_head=first.id,
                                             candidate=house())
         said = ("طلبتَ «جدار الصالة مائل»، ولم يتّسع المخطط لرسمه على جدار خارجي دون أن يمسّ غرفة أخرى أو بابًا "
-                "أو حدود الأرض، فبقي المخطط كما هو ولم نحسب طلبك منفّذًا.")
+                "أو موقفًا، أو يخرج عن المساحة القابلة للبناء، فبقي المخطط كما هو ولم نحسب طلبك منفّذًا.")
         self.assertEqual((str(tight.exception), tight.exception.outcome), (said, "not_possible"))
         row = {"error_code": CHAT_UNCHANGED_CODE, "checkpoint": tight.exception.checkpoint(), "provider_calls": 0}
         self.assertEqual(S.unchanged_chat_message(row), said)

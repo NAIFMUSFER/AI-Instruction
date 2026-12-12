@@ -552,13 +552,13 @@ export const SHAPE_SHOWN = 'يُرسم بجدران مستقيمة — الشك�
 export const PLOT_SHAPE_SHOWN = 'تُرسم الأرض مستطيلة — الأرض غير المستطيلة غير مدعومة بعد';
 const MAX_SHAPES = 8;
 const SHAPE_KINDS = [
-  ['curved', String.raw`نصف\s+(?:ال)?دائر(?:ي|يه|ه)|دائري(?:ه)?|دائره|مدور(?:ه)?|مقوس(?:ه)?|منحني(?:ه|ات)?|بيضاوي(?:ه)?`
-    + String.raw`|حلزوني(?:ه)?|semi[\s-]?circular|curved|round(?:ed)?|circular|oval|spiral`],
-  ['polygon', String.raw`مثمن(?:ه)?|مسدس(?:ه)?|مثلث(?:ه|ي|يه)?|شبه\s+منحرف(?:ه)?|octagonal|hexagonal|triangular`],
-  ['angled', String.raw`ما[ئي]ل(?:ه)?|مشطوف(?:ه)?|بارز(?:ه)?|angled|slanted|diagonal|chamfered|bay`],
+  ['curved', String.raw`نصف\s+(?:ال)?دائر(?:ي|يه|ه|يا)|دائري(?:ه|ا)?|دائره|مدور(?:ه|ا)?|مقوس(?:ه|ا)?|منحني(?:ه|ات|ا)?|بيضاوي(?:ه|ا)?`
+    + String.raw`|حلزوني(?:ه|ا)?|semi[\s-]?circular|curved|round(?:ed)?|circular|oval|spiral`],
+  ['polygon', String.raw`مثمن(?:ه|ا)?|مسدس(?:ه|ا)?|مثلث(?:ه|ي|يه|ا)?|شبه\s+منحرف(?:ه|ا)?|octagonal|hexagonal|triangular`],
+  ['angled', String.raw`ما[ئي]ل(?:ه|ا)?|مشطوف(?:ه|ا)?|بارز(?:ه|ا)?|angled|slanted|diagonal|chamfered|bay`],
 ].map(([kind, words]) => [kind, new RegExp(String.raw`^و?(?:ال)?(?:` + words + ')$', 'u')]);
-const SHAPE_AR = String.raw`نصف\s+(?:ال)?دائر(?:ي|يه|ه)|دائري(?:ه)?|مدور(?:ه)?|مقوس(?:ه)?|منحني(?:ه|ات)?|بيضاوي(?:ه)?|حلزوني(?:ه)?`
-  + String.raw`|مثمن(?:ه)?|مسدس(?:ه)?|مثلث(?:ه|ي|يه)?|شبه\s+منحرف(?:ه)?|ما[ئي]ل(?:ه)?|مشطوف(?:ه)?|بارز(?:ه)?`;
+const SHAPE_AR = String.raw`نصف\s+(?:ال)?دائر(?:ي|يه|ه|يا)|دائري(?:ه|ا)?|مدور(?:ه|ا)?|مقوس(?:ه|ا)?|منحني(?:ه|ات|ا)?|بيضاوي(?:ه|ا)?|حلزوني(?:ه|ا)?`
+  + String.raw`|مثمن(?:ه|ا)?|مسدس(?:ه|ا)?|مثلث(?:ه|ي|يه|ا)?|شبه\s+منحرف(?:ه|ا)?|ما[ئي]ل(?:ه|ا)?|مشطوف(?:ه|ا)?|بارز(?:ه|ا)?`;
 const SHAPE_WORD = new RegExp(`(?<!${WORD})(?:و?(?:ال)?(?:${SHAPE_AR})|(?<=شكل\\s)(?:ال)?دائره)(?!${WORD})`, 'gu');
 const SHAPE_TOKEN = new RegExp(`^و?(?:ال)?(?:${SHAPE_AR}|دائره)$`, 'u');
 const SHAPE_EN_WORDS = String.raw`semi[\s-]?circular|curved|round(?:ed)?|circular|oval|octagonal|hexagonal|triangular|angled|slanted|diagonal|chamfered|spiral|bay`;
