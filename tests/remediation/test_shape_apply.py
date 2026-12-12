@@ -172,6 +172,17 @@ class TheShapeIsDrawnWhereItFits(unittest.TestCase):
         self.assertEqual(room_of(model, "l0_majlis")["bays"][0]["edge"], "S", "the east wall would cross the 10 m")
         self.assertGreaterEqual(BC.setbacks(model)["E"], 10)
         self.assertEqual(BC.check(model, rows, brief)[0], [])
+        # A written edit on a project whose stored requirements predate the setback row:
+        # the brief's own words still hold the bay back.
+        said = "اجعل واجهة المجلس نصف دائرية"
+        edit_rows = [r for r in BC.extract(said) if r.get("metric") == BC.SHAPE_METRIC]
+        model, _ = SA.apply_shapes(plan, edit_rows, said, brief=brief, requirements=[])
+        self.assertNotEqual(room_of(model, "l0_majlis")["bays"][0]["edge"], "E")
+        self.assertGreaterEqual(BC.setbacks(model)["E"], 10)
+        # A side the plan already falls short of is never narrowed further.
+        short = VILLA + "، والارتداد 12 م من الشرق، مجلس بواجهة نصف دائرية"
+        model, _ = SA.apply_shapes(plan, BC.extract(short), short)
+        self.assertAlmostEqual(BC.setbacks(model)["E"], 10.9)
         print("PASS: a bay never enters a setback the brief states; it is drawn on another outside wall")
 
     def test_it_is_drawn_once(self):

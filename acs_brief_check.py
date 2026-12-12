@@ -2470,6 +2470,39 @@ def _street(model, brief):
 
 _OPPOSITE = {"N": "S", "S": "N", "E": "W", "W": "E"}
 _AROUND = {"N": ("E", "W"), "S": ("E", "W"), "E": ("N", "S"), "W": ("N", "S")}
+
+
+def setback_sides(row, model, brief=""):
+    """The plot sides a stated_setback_m row holds: every side, the one it names, or
+    the street's front, back or sides; None when it is by the street and no street is
+    known (from the brief or the design)."""
+    side = row.get("side")
+    if side == "all":
+        return ["N", "S", "E", "W"]
+    if side in ("N", "S", "E", "W"):
+        return [side]
+    front = _street(model, brief)
+    if front is None:
+        return None
+    return [front] if side == "front" else [_OPPOSITE[front]] if side == "back" else list(_AROUND[front])
+
+
+def stated_setbacks(model, brief="", requirements=()):
+    """{side: metres} the brief's stated setbacks keep open, from ``requirements``'
+    stated_setback_m rows, else from the brief's own (a project whose stored
+    requirements predate them still keeps them)."""
+    rows = [r for r in requirements or () if isinstance(r, dict) and r.get("metric") == "stated_setback_m"]
+    if not rows and brief:
+        rows = [r for r in extract(brief) if r.get("metric") == "stated_setback_m"]
+    need = {}
+    for row in rows:
+        try:
+            value = float(row.get("expected"))
+        except (TypeError, ValueError):
+            continue
+        for side in setback_sides(row, model, brief) or ():
+            need[side] = max(need.get(side, 0.0), value)
+    return need
 _BEARING = {"N": 0, "E": 90, "S": 180, "W": 270}
 _GUEST_ROOM = re.compile(r"ضيف|ضيوف|مجلس")
 
@@ -2830,16 +2863,9 @@ def _measure(model, row, used, brief):
         open_ = setbacks(model)
         if open_ is None:
             return "note", "%s: لم يجد ACS في التصميم أرضًا ومبنى يقيس بينهما." % row.get("label"), None
-        side = row.get("side")
-        front = _street(model, brief)
-        if side == "all":
-            sides = ["N", "S", "E", "W"]
-        elif side in ("N", "S", "E", "W"):
-            sides = [side]
-        elif front is None:
+        sides = setback_sides(row, model, brief)
+        if sides is None:
             return "note", "%s: جهة الشارع غير محددة في الوصف ولا في التصميم، فلم يُقَس." % row.get("label"), None
-        else:
-            sides = [front] if side == "front" else [_OPPOSITE[front]] if side == "back" else list(_AROUND[front])
         short = [(s, open_[s]) for s in sides if open_[s] + LENGTH_TOL < expected]
         least = min(open_[s] for s in sides)
         if not short:

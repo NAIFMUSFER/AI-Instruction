@@ -155,6 +155,20 @@ def _blocking(model, brief, requirements):
     return blocking(model, brief, requirements)
 
 
+def _keeps_setbacks(before, after, need):
+    """True when ``after`` keeps every stated setback in ``need`` ({side: metres}) open:
+    a bay never narrows a side's strip below what the brief states, nor at all where
+    the plan already falls short of it (the review counts one note per side, so a
+    deeper shortfall would not read as worse)."""
+    if not need:
+        return True
+    import acs_brief_check as BC
+    was, now = BC.setbacks(before), BC.setbacks(after)
+    if was is None or now is None:
+        return True
+    return all(now[side] + BC.LENGTH_TOL >= min(was[side], metres) for side, metres in need.items())
+
+
 def _no_worse(before, after):
     return after is not None and all(n <= before[code] for code, n in after.items())
 
@@ -435,6 +449,7 @@ def apply_shapes(model, rows, text="", *, brief=None, requirements=None, locked=
     if base is None:
         return model, []
     sides = _street_sides(model)
+    need = BC.stated_setbacks(model, brief, requirements)
     locked = {tuple(ref) for ref in locked or () if isinstance(ref, (list, tuple)) and len(ref) == 2}
     current, notes = model, []
     for row in todo:
@@ -464,8 +479,10 @@ def apply_shapes(model, rows, text="", *, brief=None, requirements=None, locked=
                 if RS.check_room(cand_room, t) or not _site_ok(current, cand_room) \
                         or not _clear_of_rooms(cand_room, rooms):
                     continue
-                tries += 1
                 candidate = _put(current, members, room.get("id"), cand_room)
+                if not _keeps_setbacks(current, candidate, need):
+                    continue
+                tries += 1
                 after = _blocking(candidate, brief, requirements)
                 if _no_worse(base, after):
                     current, base = candidate, after
