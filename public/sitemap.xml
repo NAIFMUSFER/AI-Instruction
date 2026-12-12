@@ -1,19 +1,29 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  sitemap.xml — الصفحات العامّة وحدها.
+  sitemap.xml — الصفحات العامّة المنشورة فعلًا (الإطلاق العام، قرار المالك 2026-12-12).
 
-  الاستوديو (/ و/index.html) غير مدرج عمداً: هو تطبيق خلف بطاقة دخول ويعرض
-  بيانات مشاريع خاصّة، وهو محجوب بـ Disallow في robots.txt وبترويسة
-  X-Robots-Tag: noindex, nofollow في netlify.toml.
-
-  /privacy.html هو الصفحة العامّة الوحيدة المنشورة في public/ اليوم، وهي
-  موجودة فعلاً وتحمل <meta name="robots" content="index,follow">. لا تُضَف إلى
-  هذا الملفّ أي صفحة لم تُنشَر فعلاً.
+  الصفحات الخاصة غير مدرجة عمدًا، وتحجبها ترويسة X-Robots-Tag: noindex, nofollow
+  في netlify.toml. لا تُضَف إلى هذا الملفّ أي صفحة لم تُنشَر فعلًا.
 -->
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
+    <loc>https://naifmusfer.com/</loc>
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+  </url>
+  <url>
+    <loc>https://naifmusfer.com/install/</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://naifmusfer.com/terms.html</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://naifmusfer.com/privacy.html</loc>
-    <changefreq>yearly</changefreq>
+    <changefreq>monthly</changefreq>
     <priority>0.5</priority>
   </url>
 </urlset>

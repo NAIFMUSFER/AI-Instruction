@@ -279,7 +279,11 @@ class SessionList(unittest.TestCase):
         with self.assertRaises(PlanError) as refused:
             DW.sessions_counted(self.listing(pages=DW.ACCOUNT_PAGES + 1), "a", "2026-11-29T10:00:00")
         self.assertEqual(refused.exception.code, "DESIGNER_DAILY_CAP_REACHED")
-        self.assertIn("حاول غدًا", str(refused.exception), "the existing message of the day's cap")
+        # The cap is a rolling 24 hours shared by every account, not a calendar day:
+        # the words say so and do not promise «غدًا» (owner launch, 2026-12-12).
+        for words in ("آخر 24 ساعة", "وصفك محفوظ", "التوليد السريع"):
+            self.assertIn(words, str(refused.exception), "the message of the shared cap")
+        self.assertNotIn("غدًا", str(refused.exception))
 
 
 class Results(unittest.TestCase):
