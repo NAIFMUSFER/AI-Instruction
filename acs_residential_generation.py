@@ -8,6 +8,7 @@ from acs_residential_access import min_area, min_width
 import acs_api_errors as E
 from acs_workspace_progress import emit
 import acs_room_shape as RS
+from acs_generation import OWNER_TEXT_RULE
 
 # Output caps for the repair and openings calls. The model thinks before it
 # answers and the thinking counts against the cap: the live owner brief's
@@ -98,7 +99,7 @@ store) is on the ground storey against that yard.
 Clear short side unless the brief sizes the room (m): bedroom 2.7, maid/driver
 2.1, living/majlis/dining 3.0, kitchen 2.1, bathroom 1.5 (WC 1.2), corridor 1.2,
 entrance 1.5, laundry/dressing/pantry/store 1.2.
-'''
+''' + OWNER_TEXT_RULE
 
 # A villa or house (acs_plot_rules.dwelling): a livable Saudi family home, not
 # one rectangle per kind of room. The review checks the same rules

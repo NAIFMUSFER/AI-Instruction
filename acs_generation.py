@@ -369,6 +369,15 @@ def split_group(rooms):
     return [rooms[:mid], rooms[mid:]]
 
 
+# The planner's notes reach the owner: the review lists meta.assumptions (live A/B
+# 2026-12-12, villa V1: «floor_height 3.6 m and wall_h 3.0 m, wall_t 0.2 m assumed
+# pending structural confirmation» was shown to the owner half translated).
+OWNER_TEXT_RULE = (
+    "Every line you write in meta.assumptions is read by the owner in the review: write\n"
+    "it in plain Arabic, with no English words and no field or id names (floor_height,\n"
+    "wall_h, wall_t, room ids); give heights and sizes in metres (3.2 م).\n")
+
+
 # ── 5) تعليمة اقتصاد المخرج ────────────────────────────────────────────────
 # تُلحَق بالتعليمات. تتكلّم عن **شكل** المخرج لا عن محتواه الهندسي: لا تحذف بنداً
 # ولا تغيّر بُعداً ولا تمسّ قرارات المحرّك التلقائية (KI-1) — تمنع فقط تعداد آلاف

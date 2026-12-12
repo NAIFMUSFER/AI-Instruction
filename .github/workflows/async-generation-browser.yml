@@ -60,6 +60,7 @@ jobs:
           python3 tests/remediation/test_villa_program.py 2>&1 | tee logs/villa-program.log
           python3 tests/remediation/test_non_dwelling_review.py 2>&1 | tee logs/non-dwelling-review.log
           python3 tests/remediation/test_villa_generation.py 2>&1 | tee logs/villa-generation.log
+          python3 tests/remediation/test_owner_assumptions_arabic.py 2>&1 | tee logs/owner-assumptions-arabic.log
           node tests/remediation/test_villa_program_ui.mjs 2>&1 | tee logs/villa-program-ui.log
           python3 tests/remediation/test_floor_program.py 2>&1 | tee logs/floor-program.log
           node tests/remediation/test_floor_program_ui.mjs 2>&1 | tee logs/floor-program-ui.log
