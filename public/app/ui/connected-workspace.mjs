@@ -1545,10 +1545,10 @@ function confirmPaid(text,go,title='بدء توليد بالذكاء الاصط�
 }
 // «تعديل الطلب»: back to his description, nothing started.
 function editRequest(){step(1,{record:true});$('cwBrief')?.focus();}
-// The default limit is 12, the highest the server allows (live 2026-12-12: of ten
-// quick generations that succeeded from 4 to 12 Dec, four used 9 to 11 requests,
-// and at 8 one reply that spent its cap thinking stopped a run). A limit is a
-// ceiling: a job spends only the requests it needs.
+// The default limit is 12, the highest the server allows (live jobs 4-12 Dec 2026:
+// three runs stopped at a limit of 8 with no version, and of the eleven that
+// succeeded, three used 9 to 11). A limit is a ceiling: a job spends only the
+// requests it needs.
 function generationCalls(program,requirements){
   return Number($('cwBudget').value);
 }

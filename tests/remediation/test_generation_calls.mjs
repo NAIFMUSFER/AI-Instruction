@@ -1,6 +1,7 @@
 // The quick generator sends the limit chosen in step ٢. The default is 12, the
-// highest the server allows: live jobs 6cd7137f and 1b0eb00e stopped at 8, and of
-// ten quick generations that succeeded from 4 to 12 Dec 2026, four used 9 to 11.
+// highest the server allows. Live jobs from 4 to 12 Dec 2026: 32b72080, 44a7bc7f
+// and 2405e7c4 stopped at a limit of 8 with no version; of the eleven that
+// succeeded, three used 9 to 11 (9df172ca 10, bc243b06 9, 79bfa1db 11).
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 const src = readFileSync(new URL('../../public/app/ui/connected-workspace.mjs', import.meta.url), 'utf8');
