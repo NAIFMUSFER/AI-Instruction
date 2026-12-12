@@ -1175,7 +1175,7 @@ class WorkspaceLifecycle(unittest.TestCase):
         with self.assertRaises(E.AcsApiError) as transported:
             J._reraise_classified(J._classified_payload(caught.exception))
         self.assertEqual(transported.exception.code,E.ACS_PROVIDER_BUDGET_EXHAUSTED)
-        self.assertIn('حد الاستدعاءات',S.geometry_failure_message(transported.exception.code))
+        self.assertIn('طلبات الذكاء الاصطناعي',S.geometry_failure_message(transported.exception.code))
 
     def test_declared_opening_dimensions_are_accepted_but_conflicts_are_not(self):
         from acs_plan_bridge import existing_geometry_verifier
