@@ -317,7 +317,10 @@ async function openGuestWorkspace() {
   function villaFacts(model, count) {
     const site = model.site || {}, features = Array.isArray(site.features) ? site.features : [];
     const stalls = features.filter(f => f?.kind === 'parking').reduce((n, f) => n + (Number(f.stalls) || 0), 0);
-    return [`الأرض ${site.w} × ${site.d} م`, count(model.meta.acs_sample.storeys_drawn || 1, ['دور واحد', 'دوران', 'أدوار', 'دورًا']),
+    // Final audit 524 (X-1): one storey drawn is the ground floor of a two-storey villa; a
+    // visitor who read «دور واحد» asked where the family sleeps.
+    const drawn = model.meta.acs_sample.storeys_drawn || 1;
+    return [`الأرض ${site.w} × ${site.d} م`, drawn === 1 ? 'الدور الأرضي فقط، وغرف النوم في الدور العلوي الذي لم يُرسم' : count(drawn, ['دور واحد', 'دوران', 'أدوار', 'دورًا']),
       features.some(f => f?.kind === 'pool') ? 'مسبح' : '', stalls ? count(stalls, ['موقف واحد', 'موقفان', 'مواقف', 'موقفًا']) : '',
       site.boundary_wall === true ? 'سور' : ''].filter(Boolean).join(' · ');
   }
@@ -489,7 +492,10 @@ async function openGuestWorkspace() {
   local.textContent = 'إنشاء التصميم على جهازي';
   local.classList.remove('acs-u-05');
   local.classList.add('btn', 'g');
-  $('genLLM').before(local);
+  // Final audit 524 (UX-2): the visitor's one action sits under the description he writes,
+  // above the optional sizes: under them it was below the fold on a phone, and on a
+  // desktop the status strip cut it.
+  ($('impFile')?.closest('label') || $('genLLM')).before(local);
   // «فهمنا: …» before anything is drawn (owner decision 2). One tap on «ارسم» draws
   // exactly the model summarised here; «عدّل» returns to the description.
   const confirmCard = document.createElement('section');
@@ -578,7 +584,9 @@ async function openGuestWorkspace() {
     confirmCard.hidden = false;
     // A screen reader hears what it is asked to confirm with the button (A-4).
     $('guestConfirmDraw').setAttribute('aria-describedby', 'guestConfirmTitle guestConfirmRows' + (unsupported.hidden ? '' : ' guestConfirmUnsupported'));
-    $('guestConfirmDraw').scrollIntoView({ block: 'nearest' });
+    // Final audit 524 (UX-1): the whole row of choices, «صمّم بمقاساتي» included, comes into
+    // view; scrolling to «ارسم» alone left the third choice cut under the fold on a phone.
+    confirmCard.querySelector('.guest-confirm-actions').scrollIntoView({ block: 'nearest' });
     $('guestConfirmDraw').focus({ preventScroll: true });
   }
   // The question is asked once, in the card; the status line under the form only points

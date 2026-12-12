@@ -6,8 +6,35 @@
 import { __ACS_LATE } from '../late-bindings.js';
 import { hasUStairs, stairConnections } from './stairs.mjs';
 import { footprint as roomFootprint } from './room-shape.mjs';
-import { ARCH_COMPILER_VERSION, ARCH_DEFAULTS, ARCH_SCHEMA, _A_EPS, _aBbox, _aClassifyExposure, _aCores, _aHost, _aLevels, _aOpeningsOf, _aRect, _aRoomsOf, _aShapeSupported, _aVal, _aWallSegments, _aq, _pyT, _scmp } from './standards.js';
+import { ARCH_COMPILER_VERSION, ARCH_DEFAULTS, ARCH_SCHEMA, _A_EPS, _aBbox, _aClassifyExposure, _aCoreKind, _aCores, _aHost, _aLevels, _aOpeningsOf, _aRect, _aRoomsOf, _aShapeSupported, _aVal, _aWallSegments, _aq, _pyT, _scmp } from './standards.js';
 import { _pyRound, buildRelationships, extractExits, findEgress } from './viewer.js';
+
+/* Final audit 524 (A-1): twin of acs_arch._lift_room_voids. A lift drawn as a room
+   (role «elevator», no lift object) above a lift room of the same footprint on the
+   storey below gets a floor opening, so no plate caps the shaft; the roof still does. */
+const _A_LIFT_ROLES=['elevator','lift'];
+function _aLiftRoomVoids(building,bid,levels){
+  const order=levels.slice().sort((a,b)=>a.index-b.index);
+  const rooms=new Map();
+  order.forEach(lvl=>{
+    _aRoomsOf(building,lvl.template,bid).forEach(([sid,room])=>{
+      if(_A_LIFT_ROLES.indexOf(String(room.role||'').toLowerCase())<0) return;
+      if((room.objects||[]).some(o=>o&&typeof o==='object'&&_aCoreKind(o)==='ELEVATOR_SHAFT')) return;
+      const rc=_aRect(room);
+      if(rc!==null&&rc[2]>0&&rc[3]>0){
+        if(!rooms.has(lvl.index)) rooms.set(lvl.index,[]);
+        rooms.get(lvl.index).push([sid,rc]); } }); });
+  const voids=[];
+  order.slice(1).forEach((lvl,k)=>{
+    const lower=rooms.get(order[k].index)||[];
+    (rooms.get(lvl.index)||[]).forEach(([sid,rc])=>{
+      if(!lower.some(([,low])=>rc.every((v,j)=>Math.abs(v-low[j])<=0.05))) return;
+      voids.push({id:lvl.id+'.lift_void_'+voids.length,type:'FLOOR_OPENING',
+        building_id:bid,level_id:lvl.id,level_index:lvl.index,
+        core_id:sid+'.lift_shaft',core_type:'ELEVATOR_SHAFT',rect:rc.slice(),
+        footprint_source:'lift_room',
+        note:'architectural void only — no structural framing implied'}); }); });
+  return voids; }
 
 // Shared orthographic projection. Geometry-only callers can read the same
 // level packet without creating a canvas, camera or WebGL renderer.
@@ -292,6 +319,7 @@ function compileArchitecture(building,buildingId,position,rotationDeg){
       vn+=1; });
     if(core.position_source!=='imported')
       out.issues.push({code:'CORE_POSITION_NOT_STATED', subject:core.id}); });
+  _aLiftRoomVoids(building,bid,levels).forEach(v=>out.voids.push(v));
   courtyardVoids.forEach(v=>out.voids.push(v));
   const ext=out.walls.filter(w=>w.exposure==='exterior');
   const extOpen=out.openings.filter(o=>ext.some(w=>w.openings.indexOf(o.id)>=0));

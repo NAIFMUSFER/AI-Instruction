@@ -210,6 +210,16 @@ console.log('\n== §7 — SLABS, VOIDS AND VERTICAL CORES ==');
         s[1]+1e-9<h[1]+h[3]&&s[1]+s[3]>h[1]+1e-9))));
   chk('a level with no void still renders exactly one slab strip',
       slabStrips(0,0,30,24,[]).length===1); }
+{ /* Final audit 524 (A-1): a lift drawn as a room (role elevator, no lift object) is a shaft. */
+  const a=A('liftroom'), lv=a.voids.filter(v=>v.footprint_source==='lift_room');
+  chk('a lift room over a lift room of the same size opens each upper floor',
+      JSON.stringify(lv.map(v=>[v.level_index,v.rect]))===
+        JSON.stringify([[1,[8,0,2.4,2.4]],[2,[8,0,2.4,2.4]],[2,[8,3,2.4,2.4]]]),
+      JSON.stringify(lv.map(v=>[v.level_index,v.rect])));
+  chk('the lift opening is a lift shaft, not a stair', lv.every(v=>v.core_type==='ELEVATOR_SHAFT'));
+  chk('the roof still covers the shaft', !a.voids.some(v=>v.level_index===3));
+  chk('a lift room with nothing under it keeps its floor',
+      !lv.some(v=>v.level_index===1&&v.rect[1]===3)); }
 { const a=A('hotel');
   chk('the hotel core serves the levels the model actually shows',
       a.cores.every(c=>c.served_levels.length>=1));

@@ -612,7 +612,7 @@ w.write(sys.argv[1])`,pdfFixture]);
    assert.equal(await page.locator('#cwDownloadsRef').textContent(),'هذه ملفات المرجع: تُرسم من النسخة المعتمدة نفسها، بالمقاسات التي راجعتها.');
    // Plan B1 (G-15, G-21): the approved files are the checked drawings, and what they do not hold is said.
    assert.equal(await page.locator('.cw-final .cw-downloads-title').textContent(),'مخططات مفحوصة');
-   assert.equal(await page.locator('.cw-final .cw-downloads-ref + p').innerText(),'المقاطع والواجهات: لا تشملها هذه الملفات بعد\nالأثاث والرفوف تظهر في المجسّم فقط');
+   assert.equal(await page.locator('.cw-final .cw-downloads-ref + p').innerText(),'المقاطع والواجهات: لا تشملها هذه الملفات بعد.\nالأثاث والرفوف تظهر في المجسّم فقط.');
    // Live 2026-11-30: every approved export was saved as «download», no extension (an
    // Arabic name on a blob link, a Chromium without a UTF-8 locale). ASCII names with the
    // floor, the version and the right extension (ui/file-names.mjs), and (launch test

@@ -17,7 +17,8 @@ const PW=require('../../tools/pw_chromium.js');
 const G=require('./lib_guest_browser.cjs');
 const ORIGIN='https://acs-guest-villa.test';
 const SHOTS=process.env.ACS_VILLA_SHOTS?path.resolve(process.env.ACS_VILLA_SHOTS):null;
-const FACTS='الأرض 25 × 36 م · دور واحد · مسبح · موقفان · سور';
+// Final audit 524 (X-1): the line says the drawn floor is the ground floor and where the bedrooms are.
+const FACTS='الأرض 25 × 36 م · الدور الأرضي فقط، وغرف النوم في الدور العلوي الذي لم يُرسم · مسبح · موقفان · سور';
 
 async function run(browser,size){
  const {context,backend}=await G.guestContext(browser,size,ORIGIN);

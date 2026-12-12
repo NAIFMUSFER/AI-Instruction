@@ -396,6 +396,34 @@ def _contract_stair_boxes(model: dict, level: dict, stair: dict, base: float) ->
 # ---------------------------------------------------------------------------
 # One approved revision
 # ---------------------------------------------------------------------------
+_LIFT_ROLES = ("elevator", "lift")
+
+
+def lift_shaft_voids(model: dict) -> dict:
+    """{level index: [(x0, z0, x1, z1)]}: a lift room (role «elevator») that stands on
+    a lift room of the same footprint on the storey directly below opens this level's
+    slab over its whole rectangle, as the architecture voids do (final audit 524, A-1);
+    the roof still covers the shaft."""
+    def lifts(level):
+        floor = (model.get("floors") or {}).get(level.get("template")) or {}
+        out = []
+        for r in floor.get("rooms") or []:
+            if isinstance(r, dict) and str(r.get("role") or "").lower() in _LIFT_ROLES:
+                rc = r.get("rect")
+                if rc and len(rc) >= 4 and all(_num(v) for v in rc[:4]) and rc[2] > 0 and rc[3] > 0:
+                    out.append(tuple(float(v) for v in rc[:4]))
+        return out
+    order = sorted((l for l in model.get("levels") or [] if isinstance(l, dict)), key=lambda l: int(l.get("index", 0)))
+    voids = {}
+    for lower, upper in zip(order, order[1:]):
+        below = lifts(lower)
+        for rc in lifts(upper):
+            if any(all(abs(a - b) <= 0.05 for a, b in zip(rc, low)) for low in below):
+                voids.setdefault(int(upper.get("index", 0)), []).append(
+                    (_q(rc[0]), _q(rc[1]), _q(rc[0] + rc[2]), _q(rc[1] + rc[3])))
+    return voids
+
+
 def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
     """Every element of every occupied level. ``projections`` maps a level index
     to its provenance-bound projection (acs_plan_projection.project)."""
@@ -413,6 +441,7 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
             connections.setdefault(c["target_level_index"], []).append(c["opening"])
     except ValueError:
         pass
+    lift_voids = lift_shaft_voids(model)
     split_levels = []
     # The storey directly below each level (by elevation): its bays that this level
     # covers behind the mouth take this level's slab over them, as in the 3D.
@@ -496,6 +525,7 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
         holes = [stair_void(s["frame"]) for s in draft["stairs"]
                  if s.get("basis") == "STAIR_ROOM" and s["role"] in ("down", "both")]
         holes += [(o[0], o[1], o[0] + o[2], o[1] + o[3]) for o in connections.get(index, [])]
+        holes += lift_voids.get(index, [])
         groups = {}
         for room in rooms:
             groups.setdefault(offsets.get(room.get("id"), 0.0), []).append(room)

@@ -109,6 +109,10 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
   starterGroup.id='cwBriefStarters';
   el('legend','ابدأ بمثال وعدّله',starterGroup);
   const starterButtons=el('div',null,starterGroup,'cw-starter-buttons');
+  // Final audit 524 (X-5, A11Y-5): the green dot said what it means only in a hover title,
+  // which a phone never shows; the key under the chips says it, and each ready chip names it.
+  const readyKey=el('p','له تصميم جاهز يُفتح فورًا ومجانًا',starterGroup,'cw-muted cw-ready-key');
+  readyKey.id='cwReadyKey';readyKey.hidden=true;
   // Said while the description is a designer-only example, under the chips.
   const routeNote=el('p','',starterGroup,'cw-muted cw-starter-route');
   routeNote.id='cwStarterRoute';routeNote.setAttribute('role','status');routeNote.hidden=true;
@@ -453,10 +457,13 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
     setReadyExamples(ids,{opened=[],hasDesign=false}={}){
       ready=new Set(Array.isArray(ids)?ids.filter(id=>typeof id==='string'):[]);
       readyOpened=new Set(opened);readyElsewhere=!!hasDesign;
+      let anyReady=false;
       for(const button of starterButtons.querySelectorAll('[data-brief-starter]')){
-        const on=ready.has(button.dataset.briefStarter);button.toggleAttribute('data-ready',on);
-        if(on)button.title='له تصميم جاهز يُفتح مجانًا';else button.removeAttribute('title');
+        const on=ready.has(button.dataset.briefStarter);button.toggleAttribute('data-ready',on);anyReady||=on;
+        if(on){button.title='له تصميم جاهز يُفتح مجانًا';button.setAttribute('aria-describedby','cwReadyKey');}
+        else{button.removeAttribute('title');button.removeAttribute('aria-describedby');}
       }
+      readyKey.hidden=!anyReady;
       syncReady();
     },
     // The way on changed (the designer, or the quick generator opened): its limit.

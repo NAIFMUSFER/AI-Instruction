@@ -462,7 +462,7 @@ async function journey(page,width,actions){
  assert.deepEqual(await page.locator('#cwDesignFileList > button').allTextContents(),
   ['المخططات PDF','المجسم GLB','عرض المجسّم هنا','تقرير التصميم','مخطط الدور الأرضي (صورة)','مقطع 1','منظور 1','بديل: مخطط الدور الأرضي (صورة)']);
  // Final audit 2026-12-11 (P2-4): the start card promises a section; step 4 says where the designer's is.
- assert.equal(await page.locator('#cwSectionsNote').textContent(),'المقاطع والواجهات: لا تشملها هذه الملفات بعد؛ مقاطع المصمم وواجهاته (غير مفحوصة) في «ملفات التصميم»');
+ assert.equal(await page.locator('#cwSectionsNote').textContent(),'المقاطع والواجهات: لا تشملها هذه الملفات بعد؛ مقاطع المصمم وواجهاته (غير مفحوصة) في «ملفات التصميم».');
  // Round 5 (2026-12-07): the report names «ملف المبنى», «برنامج الطلب» and «ملف الفحوص»; the
  // card offers the ones delivered under «ملفات للمهندس», by the same names, closed for the owner.
  const data=page.locator('#cwDesignFileList details.cw-design-data');
@@ -472,7 +472,7 @@ async function journey(page,width,actions){
  assert.ok(!/[A-Za-z]/.test(await data.textContent()),'in plain Arabic: '+await data.textContent());
  // Launch test 2026-12-06 (L3-15): two sets of files (these, and the approved ones of step ٤) and
  // nothing said which is the reference. This one says the approved set is.
- assert.equal(await page.locator('#cwDesignFilesRef').textContent(),'المرجع بعد الاعتماد هو ملفات «المخطط المعتمد» في الخطوة 4، لأنها تُرسم من النسخة التي راجعتها واعتمدتها نفسها.');
+ assert.equal(await page.locator('#cwDesignFilesRef').textContent(),'المرجع بعد الاعتماد هو «مخططات مفحوصة» في الخطوة 4، لأنها تُرسم من النسخة التي راجعتها واعتمدتها نفسها.');
  // Audit V-04 (the browser half of V-02): the files cannot be fetched. The card says they
  // are kept and offers «إعادة المحاولة»; a press while the server still refuses asks once
  // and offers it again; a press once it answers lists the files.

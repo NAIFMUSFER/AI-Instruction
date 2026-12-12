@@ -705,7 +705,8 @@ function buildLocalRoofControl(wrap){
 function localStairsText(building){
   const report=building?.meta?.acs_stairs;
   // Launch test L3-20: plain words for the visitor («الخلوص الرأسي» is the height above the stair).
-  const caveat='لم تُتحقّق قابلية المشي عليه، ولا ارتفاع السقف فوقه، ولا الدرابزين، ولا الإنشاء، ولا سهولة الوصول، ولا مطابقة الأنظمة؛ يراجعها المكتب الهندسي.';
+  // Final audit 524 (X-6): «تحقّق» takes «من»; «لم تُتحقّق قابلية» was not Arabic.
+  const caveat='لم نتحقّق من سهولة المشي عليه، ولا من ارتفاع السقف فوقه، ولا من الدرابزين أو الإنشاء أو سهولة الوصول أو مطابقة الأنظمة؛ يراجعها المكتب الهندسي.';
   const messages={
     STAIR_CORE_NOT_DECLARED:'لا توجد نواة درج معلنة ومتطابقة بين المستويات؛ اسم الغرفة وحده لا ينشئ درجات.',
     STAIR_CORE_ID_NOT_SPECIFIED:'أكمل هوية نواة الدرج لربط الغرف بين المستويات.',
@@ -722,7 +723,7 @@ function localStairsText(building){
     let connections;try{validateStairReport(building);connections=stairConnections(building);}
     catch(error){return 'تقرير السلالم لا يطابق الهندسة المعلنة؛ لا نعتمد العدد أو حالة التحقق الواردة فيه. '+caveat;}
     const count=connections.filter(connection=>connection.object.stair_provenance?.source==='system_default').length;
-    const prefix=count?'الدرج مرسوم بين الأدوار بقياسات افتراضية: قلبتان بينهما بسطة وسطية. ':'لم يُنشأ درج افتراضي مادي. ';
+    const prefix=count?'الدرج مرسوم بين الأدوار بمقاسات افتراضية: قلبتان بينهما بسطة وسطية. ':'لم يُنشأ درج افتراضي مادي. ';
     const reasons=[...new Set(report.unsupported.map(item=>Object.hasOwn(messages,item?.code)?messages[item.code]:'توجد حالة درج غير مدعومة؛ راجع بيانات النواة.'))];
     return prefix+reasons.join(' ')+(reasons.length?' ':'')+caveat;
   }
@@ -1655,8 +1656,8 @@ function clearWalkHUD(){
 // phone whose primary pointer reads «fine» was shown the keys).
 function walkHintText(){
   return globalThis.matchMedia?.('(pointer: coarse), (any-pointer: coarse) and (hover: none)')?.matches===true
-    ?'الدائرة: ادفعها لتمشي · اسحب الشاشة لتنظر حولك · ▲▼ ارتفاع ونزول · ✕ للخروج'
-    :'الأسهم أو WASD للمشي والالتفات · اسحب بالفأرة لتنظر حولك · ▲▼ أو Q وE ارتفاع ونزول · ✕ للخروج';
+    ?'حرّك الدائرة لتمشي · اسحب الشاشة لتنظر حولك · ▲▼ صعود ونزول · ✕ للخروج'
+    :'الأسهم أو WASD للمشي والالتفات · اسحب بالفأرة لتنظر حولك · ▲▼ أو Q وE صعود ونزول · ✕ للخروج';
 }
 function startWalk(){
   globalThis.window?.ACS?.requestGuestRender?.();
