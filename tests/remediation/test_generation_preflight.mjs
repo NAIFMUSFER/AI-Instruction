@@ -117,7 +117,7 @@ assert.ok(reference, 'the reference helper is found');
 assert.match(source, /if\(!session\)throw Object\.assign\(new Error\('انتهت جلسة الدخول[^']*'\),\{code:'AUTH_REQUIRED',status:401\}\)/,
   'a missing session fails before sending, as a refusal');
 
-function setup({request = LIVE, answer, budget = '8', reading = {}, running = null, chosen = null} = {}) {
+function setup({request = LIVE, answer, budget = '10', reading = {}, running = null, chosen = null} = {}) {
   const nodes = new Map(), storage = new Map(), t = {confirms: [], requests: [], statuses: [], steps: [], shown: 0, handled: [], refreshed: 0, polls: []};
   const $ = id => { if (!nodes.has(id)) nodes.set(id, {id, hidden: true, checked: true, value: id === 'cwBudget' ? budget : id === 'cwType' ? 'residential' : ''}); return nodes.get(id); };
   const context = vm.createContext({
@@ -277,7 +277,7 @@ await check('a loss after sending (no answer, or a 5xx) keeps the recovery flow 
 
 await check('the paid dialog states the call ceiling the request sends', async () => {
   const three = {program: {levels: [{}, {}, {}]}};
-  for (const [budget, reading, calls, words] of [['8', three, 12, 'حتى 12 طلبًا'], ['8', {}, 8, 'حتى 8 طلبات'], ['3', three, 3, 'حتى 3 طلبات'], ['6', {}, 6, 'حتى 6 طلبات']]) {
+  for (const [budget, reading, calls, words] of [['10', three, 12, 'حتى 12 طلبًا'], ['10', {}, 10, 'حتى 10 طلبات'], ['6', three, 6, 'حتى 6 طلبات'], ['3', three, 3, 'حتى 3 طلبات'], ['6', {}, 6, 'حتى 6 طلبات']]) {
     const {t, context} = setup({request: FITS, answer: {job: {id: 'J1', state: 'RUNNING'}}, budget, reading});
     await context.generation('A');
     assert.equal(t.requests[0].max_provider_calls, calls);
