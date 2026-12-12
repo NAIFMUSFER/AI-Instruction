@@ -18,13 +18,16 @@ const python = (code, input) => {
   return JSON.parse(out.stdout);
 };
 
-// A closed select shows its chosen option on one line. On a 360-px phone the parking
-// select leaves about 220 px for the text, and a 38-character label of this font
-// measured 211 px on the live page (12 Dec); the 44- and 43-character labels before it
-// measured 253 and 259 px and were cut.
+// A closed select shows its chosen option on one line. On the live page (12 Dec) a
+// 360-px phone showed about 200 px of the parking select's text: «تحت المبنى في الدور
+// الأرضي (بيلوتي)» (35 characters, 216 px) lost its end, and the default «تلقائي: أمام
+// المبنى إن اتسع، وإلا تحت المبنى» (44, 253 px) more. 30 characters measured 180 px there.
+// «تحت المبنى (بيلوتي)» and «في قبو» are also the names the parking messages quote.
 check('every parking choice fits a closed select on a 360-px phone', () => {
   for (const [key, label] of Object.entries(PLACEMENT_CHOICES))
-    assert.ok(label.length <= 38, key + ': «' + label + '» is ' + label.length + ' characters');
+    assert.ok(label.length <= 30, key + ': «' + label + '» is ' + label.length + ' characters');
+  assert.equal(PLACEMENT_CHOICES.pilotis, 'تحت المبنى (بيلوتي)');
+  assert.ok(PLACEMENT_CHOICES.none.startsWith('في قبو'));
 });
 
 check('Arabic-Indic and extended digits, Arabic decimal comma and units', () => {
