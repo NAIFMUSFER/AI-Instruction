@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
-import {parseNumber,plotCommand,plotPreflight,preview,overlay,summaryText,PLOT_ISSUE_NAMES,PLOT_SCOPE_NAMES,villaBrief,villaWithUnits,villaUnitsText} from '../../public/app/core/plot-rules.mjs';
+import {PLACEMENT_CHOICES,parseNumber,plotCommand,plotPreflight,preview,overlay,summaryText,PLOT_ISSUE_NAMES,PLOT_SCOPE_NAMES,villaBrief,villaWithUnits,villaUnitsText} from '../../public/app/core/plot-rules.mjs';
 import {residentialOptions} from '../../public/app/core/residential-program.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -17,6 +17,18 @@ const python = (code, input) => {
   assert.equal(out.status, 0, out.stderr);
   return JSON.parse(out.stdout);
 };
+
+// A closed select shows its chosen option on one line. On the live page (12 Dec) a
+// 360-px phone showed about 200 px of the parking select's text: «تحت المبنى في الدور
+// الأرضي (بيلوتي)» (35 characters, 216 px) lost its end, and the default «تلقائي: أمام
+// المبنى إن اتسع، وإلا تحت المبنى» (44, 253 px) more. 30 characters measured 180 px there.
+// «تحت المبنى (بيلوتي)» and «في قبو» are also the names the parking messages quote.
+check('every parking choice fits a closed select on a 360-px phone', () => {
+  for (const [key, label] of Object.entries(PLACEMENT_CHOICES))
+    assert.ok(label.length <= 30, key + ': «' + label + '» is ' + label.length + ' characters');
+  assert.equal(PLACEMENT_CHOICES.pilotis, 'تحت المبنى (بيلوتي)');
+  assert.ok(PLACEMENT_CHOICES.none.startsWith('في قبو'));
+});
 
 check('Arabic-Indic and extended digits, Arabic decimal comma and units', () => {
   assert.equal(parseNumber('٢٫٥'), 2.5);
