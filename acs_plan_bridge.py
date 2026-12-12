@@ -844,6 +844,51 @@ def _line_key(text: str) -> str:
     return re.sub(r'\s+', ' ', re.sub(r'[\s.।॥؛،:!؟?]+$', '', text)).strip()
 
 
+_LATIN_LETTER = re.compile(r'[A-Za-z]')
+_ARABIC_LETTER = re.compile(r'[ء-ي]')
+
+
+def untranslated(text) -> bool:
+    """A line written in English rather than Arabic: more Latin letters than Arabic ones.
+    ACS's own lines may hold a Latin letter or two («x من 1.5 إلى 23.5 م»); they never
+    hold more Latin letters than Arabic."""
+    return isinstance(text, str) and \
+        len(_LATIN_LETTER.findall(text)) > len(_ARABIC_LETTER.findall(text))
+
+
+def _count_notes(n: int) -> str:
+    return ('ملاحظة واحدة' if n == 1 else 'ملاحظتين' if n == 2
+            else str(n) + ' ملاحظات' if n <= 10 else str(n) + ' ملاحظة')
+
+
+def owner_assumptions(values: list, model: dict | None = None) -> list:
+    """The design's assumptions as the owner reads them in the review.
+
+    Live A/B 2026-12-12 (villa V1 plan_ebe4e5d7…): the planner wrote four of its
+    notes in English, with the plan's field names («floor_height 3.6 m and wall_h
+    3.0 m, wall_t 0.2 m assumed pending structural confirmation»), and the review
+    showed them half translated («ارتفاع الدور 3.6 m … عنصر في التصميم 0.2 m
+    assumed …»). A line in English stays in the plan file as written and is said
+    here in one Arabic line, never shown; the storey and wall heights such a line
+    most often states are said from the plan itself."""
+    kept = [v for v in values if not untranslated(v)]
+    hidden = len(values) - len(kept)
+    if not hidden:
+        return list(values)
+    out = list(kept)
+    body = model if isinstance(model, dict) else {}
+    heights = [body.get(k) for k in ('floor_height', 'wall_h', 'wall_t')]
+    if all(type(v) in (int, float) and 0 < v < 100 for v in heights) \
+            and not any('ارتفاع الدور' in v for v in kept):
+        def m(v):
+            return ('%.2f' % float(v)).rstrip('0').rstrip('.')
+        out.append('ارتفاع الدور %s م، وارتفاع الجدار %s م وسماكته %s م قيم أولية للمراجعة.'
+                   % tuple(m(v) for v in heights))
+    out.append('كتب الذكاء الاصطناعي ' + _count_notes(hidden) + ' بالإنجليزية عن التصميم، '
+               'فلم نعرضها هنا؛ وهي محفوظة مع النسخة كما كتبها.')
+    return out
+
+
 def clip_reason(text: str, limit: int = _REASON_MAX_CHARS) -> str:
     """``text`` cut to ``limit`` characters at a sentence's or a word's end, never inside
     a word (N4: «… من الجهتين الشرقية والجنوبية وحا…»)."""
