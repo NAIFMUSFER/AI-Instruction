@@ -152,7 +152,7 @@
         "path": "public/app/boot/style-bridge.js"
       }
     ],
-    "core_initial_bytes": 1029024,
+    "core_initial_bytes": 1028995,
     "core_initial_module_count": 35,
     "core_initial_note": "core = public/app/main.js plus everything it reaches through static imports; all of it is parsed and evaluated on first load. The declared boot scripts are loaded on first paint too, but they are classic <script src> elements outside the module graph, so they are counted separately.",
     "dynamic_import_count": 74,
@@ -530,7 +530,7 @@
     ],
     "first_party_dynamic_import_count": 60,
     "first_party_module_count": 96,
-    "first_party_total_bytes": 4342285,
+    "first_party_total_bytes": 4342256,
     "guest_route_additional_bytes": 2340837,
     "guest_route_modules": [
       "public/app/core/stairs.mjs",
@@ -576,7 +576,7 @@
       "public/app/render/guest-software-view.mjs",
       "public/app/ui/guest-software-studio.mjs"
     ],
-    "initial_javascript_bytes": 1123895,
+    "initial_javascript_bytes": 1123866,
     "largest_module": {
       "bytes": 306438,
       "group": "ui",
@@ -952,9 +952,9 @@
         "pct_of_first_party_js": 0.96
       },
       {
-        "bytes": 40657,
+        "bytes": 40628,
         "group": "core",
-        "gzip_bytes": 14205,
+        "gzip_bytes": 14192,
         "loaded": "eager",
         "path": "public/app/core/plot-rules.mjs",
         "pct_of_first_party_js": 0.94
@@ -1590,7 +1590,7 @@
     "sha256": "08bc5414e65c2bbb021460a6272876add822bc884e6411ff206ed981f1c515ab",
     "style_element_count": 0
   },
-  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 62507 byte shell and the application JavaScript (4342285 bytes) lives in 96 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
+  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 62507 byte shell and the application JavaScript (4342256 bytes) lives in 96 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
   "vendor": {
     "files": null,
     "present": false,

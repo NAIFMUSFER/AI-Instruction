@@ -15,12 +15,12 @@ const DEFAULTS = {
 // A plot fronts one to four streets (owner 2026-12-08), the entrance street first.
 export const MAX_STREETS = 4;
 export const ASSUMED_STREET_WIDTH = 15, STALL_W = 2.5, STALL_D = 5.5, PATH_W = 1.5, PILOTIS_M2_PER_STALL = 25, PILOTIS_CORE_M2 = 30;
-export const PLACEMENTS = {front_setback:'في الارتداد الأمامي على الشارع',pilotis:'تحت المبنى في الدور الأرضي (بيلوتي)',none:'في قبو أو حل لاحق (لا تُرسم في هذا المقترح)'};
+export const PLACEMENTS = {front_setback:'في الارتداد الأمامي على الشارع',pilotis:'تحت المبنى في الدور الأرضي (بيلوتي)',none:'في قبو أو حل لاحق (لا تُرسم الآن)'};
 // The page's default: the front setback when the stalls fit there, else pilotis
 // parking when that fits. Resolved in the page before any request (ui/plot-rules.mjs);
 // the server only ever receives one of PLACEMENTS.
 export const AUTO_PLACEMENT = 'auto';
-export const PLACEMENT_CHOICES = {auto:'تلقائي: أمام المبنى إن اتسع، وإلا تحت المبنى', ...PLACEMENTS};
+export const PLACEMENT_CHOICES = {auto:'تلقائي: أمام المبنى إن اتسع، وإلا تحته', ...PLACEMENTS};
 
 // Arabic-Indic (٠-٩) and Extended (۰-۹) digits, Arabic decimal separator and units.
 export function parseNumber(text) {

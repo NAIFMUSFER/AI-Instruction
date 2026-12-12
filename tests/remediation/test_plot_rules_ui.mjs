@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
-import {parseNumber,plotCommand,plotPreflight,preview,overlay,summaryText,PLOT_ISSUE_NAMES,PLOT_SCOPE_NAMES,villaBrief,villaWithUnits,villaUnitsText} from '../../public/app/core/plot-rules.mjs';
+import {PLACEMENT_CHOICES,parseNumber,plotCommand,plotPreflight,preview,overlay,summaryText,PLOT_ISSUE_NAMES,PLOT_SCOPE_NAMES,villaBrief,villaWithUnits,villaUnitsText} from '../../public/app/core/plot-rules.mjs';
 import {residentialOptions} from '../../public/app/core/residential-program.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -17,6 +17,15 @@ const python = (code, input) => {
   assert.equal(out.status, 0, out.stderr);
   return JSON.parse(out.stdout);
 };
+
+// A closed select shows its chosen option on one line. On a 360-px phone the parking
+// select leaves about 220 px for the text, and a 38-character label of this font
+// measured 211 px on the live page (12 Dec); the 44- and 43-character labels before it
+// measured 253 and 259 px and were cut.
+check('every parking choice fits a closed select on a 360-px phone', () => {
+  for (const [key, label] of Object.entries(PLACEMENT_CHOICES))
+    assert.ok(label.length <= 38, key + ': «' + label + '» is ' + label.length + ' characters');
+});
 
 check('Arabic-Indic and extended digits, Arabic decimal comma and units', () => {
   assert.equal(parseNumber('٢٫٥'), 2.5);
