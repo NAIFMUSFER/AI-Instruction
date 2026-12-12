@@ -2430,14 +2430,27 @@ def _size(room, model, basis):
 
 
 def footprint(model):
-    """(x0, z0, x1, z1) of the enclosed rooms of every occupied storey, or None."""
-    boxes = [_rect(r) for _, r in _rooms(model) if _role(r) not in OUTDOOR_ROLES
+    """(x0, z0, x1, z1) of the enclosed rooms of every occupied storey, or None. A room
+    with bays (acs_room_shape) counts with them: a bay keeps a stated setback as any
+    wall does, as acs_plot_rules._extent measures it (a semicircular majlis front drawn
+    into a stated 10 m east setback passed when only the rects were read)."""
+    boxes = [_extent(r) for _, r in _rooms(model) if _role(r) not in OUTDOOR_ROLES
              and not (r.get("walls") in ("none", []) and _role(r) in ("porch", "canopy"))]
     boxes = [b for b in boxes if b]
     if not boxes:
         return None
     return (min(b[0] for b in boxes), min(b[1] for b in boxes),
             max(b[0] + b[2] for b in boxes), max(b[1] + b[3] for b in boxes))
+
+
+def _extent(room):
+    """The room's rect, or with bays the rect that holds them too (acs_room_shape.bounds)."""
+    rect = _rect(room)
+    if rect is None or room.get("bays") in (None, []):
+        return rect
+    import acs_room_shape as RS
+    box = RS.bounds(room) if RS.has_shape(room) else None
+    return [box[0], box[1], box[2] - box[0], box[3] - box[1]] if box else rect
 
 
 def _street(model, brief):

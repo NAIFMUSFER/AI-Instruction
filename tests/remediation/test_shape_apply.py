@@ -156,6 +156,24 @@ class TheShapeIsDrawnWhereItFits(unittest.TestCase):
                 self.assertEqual(BC.not_done(rows, model, brief), notes_left)
         print("PASS: a bay window, a round majlis (in part) and an unnamed curved façade are drawn")
 
+    def test_a_bay_keeps_a_stated_setback(self):
+        # The majlis is the house's east end once the kitchen is gone: its bay is the building's edge.
+        plan = house()
+        plan["floors"]["level_0"]["rooms"] = [r for r in plan["floors"]["level_0"]["rooms"] if r["id"] != "l0_kitchen"]
+        self.assertAlmostEqual(BC.setbacks(plan)["E"], 10.9)
+        brief = VILLA + "، مجلس بواجهة نصف دائرية"
+        model, _ = SA.apply_shapes(plan, BC.extract(brief), brief)
+        self.assertEqual(room_of(model, "l0_majlis")["bays"][0]["edge"], "E")
+        self.assertAlmostEqual(BC.setbacks(model)["E"], 9.4, msg="a setback is measured to the bay's outer face")
+        brief = VILLA + "، والارتداد 10 م من الشرق، مجلس بواجهة نصف دائرية"
+        rows = BC.extract(brief)
+        model, notes = SA.apply_shapes(plan, rows, brief)
+        self.assertEqual(len(notes), 1)
+        self.assertEqual(room_of(model, "l0_majlis")["bays"][0]["edge"], "S", "the east wall would cross the 10 m")
+        self.assertGreaterEqual(BC.setbacks(model)["E"], 10)
+        self.assertEqual(BC.check(model, rows, brief)[0], [])
+        print("PASS: a bay never enters a setback the brief states; it is drawn on another outside wall")
+
     def test_it_is_drawn_once(self):
         rows = BC.extract(SHAPED_VILLA)
         once, _ = SA.apply_shapes(house(), rows, SHAPED_VILLA)
