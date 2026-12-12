@@ -652,8 +652,44 @@ function shapeRuledOut(low, original, {start, end, cs, toNew}) {
   return Boolean(said || ENTRY_LATER.test(after) || ENTRY_NOT_NEEDED.test(after) || MADE_STRAIGHT.test(after)
     || SHAPE_LIST_NEGATED.test(clause) || SHAPE_EN_NEGATED.test(clause) || SHAPE_WISH_NEGATED.test(clause));
 }
+// acs_brief_check.shape_drawn (room shapes stage 4, 2026-12-12): what the server draws of a
+// shape row: a curved wall as a semicircular bay ("curve"), an angled one as a cut corner
+// ("chamfer"), a bay window as a three-sided bay ("window"); a round room only in part.
+// This page's own draft still draws every wall straight and says so (row "shown").
+const drawnRe = s => new RegExp('^(?:' + s + ')$', 'u');
+const DRAWN_ODD = drawnRe(String.raw`و?(?:ال)?(?:بيضاوي(?:ه)?|حلزوني(?:ه)?)|oval|spiral`);
+const DRAWN_BAY = drawnRe(String.raw`و?(?:ال)?بارز(?:ه)?|bay`);
+const DRAWN_ARCH = drawnRe(String.raw`و?(?:ال)?مقوس(?:ه)?`);
+const DRAWN_WINDOW = drawnRe(String.raw`[وبفل]?(?:ال|ل)?(?:شباك|شبابيك|نافذه|نوافذ)|windows?`);
+const DRAWN_PROJECTION = drawnRe(String.raw`[وبفل]?(?:ال|ل)?بروز(?:ات)?|projections?`);
+const DRAWN_CORNER = drawnRe(String.raw`[وبفل]?(?:ال|ل)?(?:زاوي(?:ه|تين|تان)|زوايا(?:ه|ها)?)|corners?`);
+const DRAWN_WALL = drawnRe(String.raw`[وبفل]?(?:ال|ل)?(?:واجه(?:ه|ات|ت(?:ه|ها))|جدار(?:ه|ها)?|جدران(?:ه|ها)?|جدر|حائط|حوائط)`
+  + '|facades?|façades?|fronts?|walls?');
+const DRAWN_ROOM = drawnRe(String.raw`[وبفل]?(?:ال|ل)?(?:مجلس|مجالس|صال(?:ه|ات|ون|ونات)|بهو|رده(?:ه|ات)|غرف(?:ه|ات|تين|تان)?)`
+  + '|majlis|halls?|salons?|lobby|lobbies|foyers?|rooms?|bedrooms?');
+const DRAWN_ENTRANCE = drawnRe(String.raw`[وبفل]?(?:ال|ل)?(?:مدخل|مداخل)|entrances?|entry|entries`);
+/** [drawn, part] of a shape row whose noun is ``head`` and shape words ``shapes`` (plain
+ *  text), as acs_brief_check.shape_drawn reads them. */
+export function shapeDrawn(head, shapes, kind) {
+  const words = shapes.filter(w => typeof w === 'string'), any = re => words.some(w => re.test(w));
+  if ((kind !== 'curved' && kind !== 'angled') || any(DRAWN_ODD)) return [null, false];
+  const curved = kind === 'curved';
+  if (DRAWN_WINDOW.test(head)) return [!curved && any(DRAWN_BAY) ? 'window' : null, false];
+  if (DRAWN_PROJECTION.test(head)) return [curved ? 'curve' : 'window', false];
+  if (DRAWN_CORNER.test(head)) return [curved ? null : 'chamfer', false];
+  if (DRAWN_ENTRANCE.test(head)) {
+    if (curved && any(DRAWN_ARCH)) return [null, false];      // «مدخل مقوس»: an arch
+    return [curved ? 'curve' : 'chamfer', curved];
+  }
+  if (DRAWN_WALL.test(head)) return [curved ? 'curve' : 'chamfer', false];
+  if (DRAWN_ROOM.test(head)) return [curved ? 'curve' : 'chamfer', curved];
+  return [null, false];
+}
+// acs_brief_check.PART_SHOWN: a round room on the server's paths.
+export const PART_SHOWN = 'يُرسم بجدار خارجي منحني — الغرفة الدائرية بالكامل غير مدعومة بعد';
 /** Rows for the curved or angled shapes the brief states (metric stated_shape), as
- *  acs_brief_check.extract makes them: each in the owner's own words, drawn straight. */
+ *  acs_brief_check.extract makes them: each in the owner's own words, with what the
+ *  server draws of it ("drawn", "part"); this page's draft draws it straight. */
 export function statedShapes(brief) {
   const text = String(brief ?? ''), {low, where} = plainMap(text), chars = Array.from(text), out = [];
   const cuts = [...low.matchAll(SHAPE_CLAUSE)];
@@ -690,9 +726,11 @@ export function statedShapes(brief) {
     if (!label || seen.has(key) || seen.size >= MAX_SHAPES) continue;
     seen.add(key);
     const kind = SHAPE_KINDS.find(([, p]) => p.test(row.shapes[0]))[0], plot = PLOT_NOUN.test(row.head);
+    const [drawn, part] = plot ? [null, false] : shapeDrawn(row.head, row.shapes, kind);
     out.push({id: 'brief-shape' + (out.length ? '-' + (out.length + 1) : ''), metric: SHAPE_METRIC,
       source: 'requested', source_id: 'brief:text', confirmed: true, evidence, source_span: {start: a, end: b},
-      expected: kind, label, shown: plot ? PLOT_SHAPE_SHOWN : SHAPE_SHOWN, ...(plot ? {kind: 'plot'} : {})});
+      expected: kind, label, shown: plot ? PLOT_SHAPE_SHOWN : SHAPE_SHOWN, ...(plot ? {kind: 'plot'} : {}),
+      ...(drawn ? {drawn} : {}), ...(drawn && part ? {part: true} : {})});
   }
   return out;
 }
@@ -737,12 +775,16 @@ export function statedFeatures(brief) {
     label: evidence.trim(), shown: feature.shown}));
 }
 /** What ACS will not do from the owner's request, in his words: [{label, shown}] once per
- *  element, from requirement rows (acs_brief_check.not_done). */
-export function notDone(rows) {
+ *  element, from requirement rows (acs_brief_check.not_done). ``drawing``: the server
+ *  draws the plan (stage 4), so a shape it draws is left out and a round room is listed
+ *  with what is drawn of it; this page's own draft draws them straight. */
+export function notDone(rows, {drawing = false} = {}) {
   const out = [], seen = new Set();
   for (const r of Array.isArray(rows) ? rows : []) {
     if (!r || !NOT_DONE_METRICS.includes(r.metric)) continue;
-    const label = String(r.label ?? '').trim(), shown = String(r.shown ?? '').trim(), key = plainMap(label).low;
+    if (drawing && r.metric === SHAPE_METRIC && r.drawn && r.kind !== 'plot' && r.part !== true) continue;
+    const label = String(r.label ?? '').trim(), key = plainMap(label).low;
+    const shown = drawing && r.metric === SHAPE_METRIC && r.drawn && r.kind !== 'plot' ? PART_SHOWN : String(r.shown ?? '').trim();
     if (label && shown && !seen.has(key) && out.length < 16) { seen.add(key); out.push({label: label.slice(0, 120), shown: shown.slice(0, 160)}); }
   }
   return out;

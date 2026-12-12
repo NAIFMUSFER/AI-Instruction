@@ -139,6 +139,7 @@ jobs:
                    tests/remediation/test_entrance_faces_street.py \
                    tests/remediation/test_entrance_side.py \
                    tests/remediation/test_brief_shape_words.py \
+                   tests/remediation/test_shape_apply.py \
                    tests/remediation/test_brief_not_done.py \
                    tests/remediation/test_negation_clause.py \
                    tests/remediation/test_landing_off_core.py \

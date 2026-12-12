@@ -261,15 +261,18 @@ class EveryPathKeepsTheRow(unittest.TestCase):
         held = DW.held_rows({"action": "design_rows", "brief": self.BRIEF})
         self.assertIn({"label": "قبة", "shown": SHOWN["dome"], "advisory": True}, held, "said before he starts")
         self.assertIn({"label": "سقف جملون", "shown": SHOWN["pitched_roof"], "advisory": True}, held)
-        self.assertIn({"label": "واجهة نصف دائرية", "shown": BC.SHAPE_SHOWN, "advisory": True}, held)
+        # Room shapes stage 4: ACS draws the curved façade on the design, so it is not
+        # listed as something ACS will not do; the design below has it on the majlis.
+        self.assertNotIn("واجهة نصف دائرية", [r["label"] for r in held])
         temp, adapter = store()
         self.addCleanup(temp.cleanup)
         DW.admit(adapter, PROJECT, ACTOR, {"id": JOB, "expected_head": None,
                                            "resume_command": {"brief": self.BRIEF, "action": "design"}}, house())
         state = S.view(adapter, PROJECT, ACTOR)
-        self.assertEqual(state["not_done"], [{"label": "واجهة نصف دائرية", "shown": BC.SHAPE_SHOWN},
-                                             {"label": "قبة", "shown": SHOWN["dome"]},
+        self.assertEqual(state["not_done"], [{"label": "قبة", "shown": SHOWN["dome"]},
                                              {"label": "سقف جملون", "shown": SHOWN["pitched_roof"]}])
+        self.assertTrue(any(str(a).startswith("رُسم ما طلبتَه «واجهة نصف دائرية» في «مجلس الرجال»")
+                            for a in state["planning_assumptions"]), state["planning_assumptions"])
         notes = [f["message"] for f in state["review_findings"] if f["code"] == BC.FEATURE_CODE]
         self.assertEqual(notes, [NOTE_LEAD + "طلبتَ «قبة»، ولا يرسم ACS القباب بعد، فرُسم السقف مستويًا.",
                                  NOTE_LEAD + "طلبتَ «سقف جملون»، ويرسم ACS حاليًا الأسقف مستوية فقط، فرُسم السقف مستويًا."])
@@ -289,12 +292,17 @@ class EveryPathKeepsTheRow(unittest.TestCase):
                "checkpoint": {"kind": DW.KIND}}
         data = "تقرير المصمم\n".encode("utf-8")
         served = DW.annotate_report(row, data).decode("utf-8")
-        section = FACTS.not_done_markdown(BC.not_done(D.requirements_for(None, [], self.BRIEF)))
+        section = FACTS.not_done_markdown(BC.not_done(D.requirements_for(None, [], self.BRIEF), drawing=True))
         self.assertTrue(served.startswith("## " + FACTS.NOT_DONE_TITLE + "\n"), served)
         self.assertEqual(served, section + "\n---\n\nتقرير المصمم\n")
         self.assertIn("- «قبة»: " + SHOWN["dome"], section)
         self.assertIn("- «سقف جملون»: " + SHOWN["pitched_roof"], section)
-        self.assertIn("- «واجهة نصف دائرية»: " + BC.SHAPE_SHOWN, section)
+        self.assertNotIn("واجهة نصف دائرية", section, "ACS draws it (room shapes stage 4)")
+        # The saved design's own list (kept with the job when it was saved) is the one
+        # report.md says: a shape the design could not take is listed, as on its review page.
+        kept = [{"label": "واجهة نصف دائرية", "shown": BC.UNPLACED_SHOWN}, {"label": "قبة", "shown": SHOWN["dome"]}]
+        saved = dict(row, checkpoint={"kind": DW.KIND, "review": {"not_done": kept}})
+        self.assertIn("- «واجهة نصف دائرية»: " + BC.UNPLACED_SHOWN, DW.annotate_report(saved, data).decode("utf-8"))
         self.assertEqual(DW.annotate_report(dict(row, resume_command={"brief": VILLA}), data), data,
                          "a brief with nothing to say leaves the report as the designer wrote it")
         self.assertEqual(FACTS.not_done_markdown([]), "")
@@ -324,8 +332,12 @@ class AChatEditAsksForAnElement(unittest.TestCase):
         self.assertEqual(latin(said), [])
         row = {"error_code": CHAT_UNCHANGED_CODE, "checkpoint": caught.exception.checkpoint(), "provider_calls": 0}
         self.assertEqual(S.unchanged_chat_message(row), said, "the job says it again the same way")
-        self.assertTrue(shape_unchanged_reason("اجعل المجلس دائري").endswith("ويرسم ACS حاليًا الجدران مستقيمة ومتعامدة فقط، "
+        self.assertTrue(shape_unchanged_reason("اجعل الصالة مثمنة").endswith("ويرسم ACS حاليًا الجدران مستقيمة ومتعامدة فقط، "
                                                                            "فبقي المخطط كما هو ولم نحسب طلبك منفّذًا."))
+        # A shape ACS draws (stage 4) that found no outside wall says that instead.
+        self.assertTrue(shape_unchanged_reason("اجعل المجلس دائري").endswith(
+            "ولم يتّسع المخطط لرسمه على جدار خارجي دون أن يمسّ غرفة أخرى أو بابًا أو حدود الأرض، "
+            "فبقي المخطط كما هو ولم نحسب طلبك منفّذًا."))
         print("PASS: «أضف قبة للمجلس» answered with the same plan says ACS does not draw it yet")
 
 

@@ -366,6 +366,13 @@ def held_rows(command):
         metric = row.get("metric")
         if metric == "stated_none":        # «لا يوجد ما يُقارن بالتصميم»: no row to hold
             continue
+        if BC.shape_drawn_of(row) and not row.get("part"):
+            # Room shapes stage 4 (2026-12-12): a curved or angled wall, a cut corner or a
+            # bay window ACS draws on the saved design where it fits; the review says it
+            # when it does not fit. Nothing to list before the design starts.
+            continue
+        if BC.shape_drawn_of(row):         # a round room: its curved wall is drawn, not the whole room
+            row = dict(row, shown=BC.PART_SHOWN)
         if metric in STATED_METRICS:       # the owner's own rows carry no label
             label = DESIGNED_METRICS[metric]
             shown = "%g" % row["expected"] + ("" if metric == "level_count" else " م")
@@ -1168,8 +1175,16 @@ def not_done_items(row):
     command = row.get("resume_command") if isinstance(row, dict) and is_designer(row) else None
     if not isinstance(command, dict) or not isinstance(command.get("brief"), str):
         return []
+    # Room shapes stage 4: a shape ACS draws is listed only where the saved design does
+    # not have it, as its review page says (saved_not_done, kept with the job).
+    checkpoint = row.get("checkpoint") if isinstance(row.get("checkpoint"), dict) else {}
+    review = checkpoint.get("review") if isinstance(checkpoint.get("review"), dict) else {}
+    kept = review.get("not_done")
+    if isinstance(kept, list) and all(isinstance(r, dict) and isinstance(r.get("label"), str)
+                                      and isinstance(r.get("shown"), str) for r in kept):
+        return [{"label": r["label"][:120], "shown": r["shown"][:160]} for r in kept[:16]]
     stated = command.get("requirements") if isinstance(command.get("requirements"), list) else []
-    return BC.not_done(D.requirements_for(None, stated, command["brief"]))
+    return BC.not_done(D.requirements_for(None, stated, command["brief"]), drawing=True)
 
 
 def annotate_report(row, data):
@@ -1204,6 +1219,20 @@ def annotate_report(row, data):
         lines += [unchecked]
     lines += ["---", "", ""]
     return "\n".join(lines).encode("utf-8") + data
+
+
+def saved_not_done(store, project_id, actor_id, revision_id):
+    """What ACS did not do from the request in the saved version, as its review page
+    pins it (acs_workspace_service.view "not_done"), kept with the job for report.md;
+    None when the version cannot be read now."""
+    try:
+        import json
+        import acs_brief_check as BC
+        import acs_workspace_service as SERVICE
+        revision = SERVICE.workspace(store, project_id, actor_id).get(revision_id)
+        return BC.not_done(json.loads(revision.requirements_json), revision.model, revision.brief)
+    except Exception:
+        return None
 
 
 def type_scope(store, project_id, actor_id, revision_id):
@@ -1327,6 +1356,9 @@ def advance(store, project_id, actor_id, row, client=None, now=None):
         scope = type_scope(store, project_id, actor_id, revision_id)
         if scope is not None:
             review["type_scope"] = scope         # report.md's «ما لم نفحصه لهذا النوع» (B1)
+        missing = saved_not_done(store, project_id, actor_id, revision_id)
+        if missing is not None:
+            review["not_done"] = missing         # report.md's «ما لم ننفّذه من طلبك بعد» (B6, stage 4)
         done = {"state": "SUCCEEDED", "revision_id": revision_id, "error_code": None, "phase": "SAVING",
                 "checkpoint": dict(row["checkpoint"], review=review, **extra, **purge_now(row, client)),
                 "finished_at": datetime.now(timezone.utc).isoformat()}
