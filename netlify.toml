@@ -59,15 +59,19 @@
 # مسارات `for` أدناه مكتوبة بعلامة اقتباس مفردة (سلسلة TOML حرفيّة، بنفس المعنى
 # تماماً): تحقّق النشر في tests/deploy/verify_deploy.py يرفض أي إسناد بمزدوجتين
 # يبدأ بشَرطة مائلة، لأنه يصطاد مسار بناء مطلقاً مخبوزاً في الملفّ (base/publish).
+# الرابط الأساسي (canonical) يُرسل ترويسةً هنا لا وسمًا في الصفحة: الصفحة لا تحمل
+# أي رابط بعنوان كامل (فحص CSP وتحقّق النشر يمنعان ذلك).
 [[headers]]
   for = '/'
   [headers.values]
     X-Robots-Tag = "index, follow"
+    Link = '<https://naifmusfer.com/>; rel="canonical"'
 
 [[headers]]
   for = '/index.html'
   [headers.values]
     X-Robots-Tag = "index, follow"
+    Link = '<https://naifmusfer.com/>; rel="canonical"'
 
 # ── صفحة المالك الخاصة (public/admin/) ─────────────────────────────────────
 # لا تُفهرس ولا تُخبَّأ، ولا تشير إليها أي صفحة. الخادم يجيب 404 لكل من ليس
