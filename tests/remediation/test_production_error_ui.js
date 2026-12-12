@@ -25,7 +25,7 @@ const RETRYABLE=(/^RETRYABLE\s*=\s*frozenset\(\{([\s\S]*?)\}\)/m.exec(PY)||[,'']
 console.log('\n== §0 — عقد الأخطاء قُرئ من المصدر ==');
 /* 26 → 27 مع F-33 (ACS_INTEGRATION_ERROR)، ثم 28 مع F-50
    (ACS_UPSTREAM_MAX_TOKENS)، ثم 29 مع هجرة المزوّد (ACS_UPSTREAM_BILLING)،
-   ثم 30 مع W2-E (ACS_UPSTREAM_NO_VISIBLE_OUTPUT)، ثم 31 مع حد الاستدعاءات، ثم 32 مع
+   ثم 30 مع W2-E (ACS_UPSTREAM_NO_VISIBLE_OUTPUT)، ثم 31 مع حد طلبات الذكاء الاصطناعي، ثم 32 مع
    حدّ استخدام حساب المزوّد (ACS_PROVIDER_LIMIT، حيّ 2026-11-29). وقد عمل هذا الفحص فعلاً:
    إضافة الرمز في الخلفية أسقطته حتى أُضيفت حالته في core.js.
    العدد ثابت معلن لا مشتقّ: لو اشتُقّ

@@ -275,7 +275,7 @@ class AsyncGenerationMiddleware:
                         'قراءة ملفات المخطط انتقلت إلى «رفع مخطط جاهز» في مساحة مشروعك: احفظ الملف، '
                         'واختر مخطط كل دور والمقياس والشمال، ثم أكد القراءة. هذا المسار القديم لا يقرأ الملفات.')
                 return await AUTH._send_error(scope, send, 409, 'PAID_WORKSPACE_REQUIRED',
-                    'افتح مساحة مشروعك، راجع المتطلبات وحد الاستدعاءات ثم أكد التوليد. مسار التوليد القديم لم يعد يبدأ طلبات مدفوعة.')
+                    'افتح مساحة مشروعك، راجع المتطلبات وحد طلبات الذكاء الاصطناعي ثم أكد التوليد. مسار التوليد القديم لم يعد يبدأ طلبات مدفوعة.')
         if path in AUTH.DIRECT_PROTECTED_PATHS:
             try:
                 body = await INGRESS.bounded_body(scope, receive, self.max_input)

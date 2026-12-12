@@ -218,7 +218,7 @@ def geometry_failure_message(code):
         "RESIDENTIAL_SHELL_ONLY":"المقترح لم يفصل الشقق إلى غرف داخلية. أعد المحاولة مع برنامج الغرف المختار.",
         "RESIDENTIAL_CORE_MISSING":"لم يكتمل اتصال الدرج بين الأدوار في المقترح.",
         "PLAN_DETAIL_INCOMPLETE":"لم يكتمل تفصيل الفتحات. استأنف من آخر مجموعة محفوظة.",
-        "PLAN_LAYOUT_INCOMPLETE":"لم يكتمل توزيع الغرف بعد محاولة التصحيح. راجع البرنامج والمساحة، أو استأنف ضمن حد الاستدعاءات المتبقي.",
+        "PLAN_LAYOUT_INCOMPLETE":"لم يكتمل توزيع الغرف بعد محاولة التصحيح. راجع البرنامج والمساحة، أو استأنف بما بقي من طلبات الذكاء الاصطناعي.",
         "PLAN_SOURCE_READ_MALFORMED":"لم يُعد الذكاء الاصطناعي قراءة صالحة للمخطط حتى بعد إعادة واحدة. لم تُحفظ نسخة، والملف محفوظ؛ أعد القراءة لاحقًا.",
         "PLAN_SOURCE_GEOMETRY_INCOMPLETE":"تعذّر استخراج حدود الغرف دون تداخل بعد مراجعة الصورة. راجع وضوح الصفحة والأبعاد المرجعية ثم أعد القراءة؛ الملف الأصلي محفوظ ولم يُعد ترتيب غرفه تلقائيًا.",
         CONFLICT_CODE:"حُفظ تعديل أحدث أثناء التوليد، فاحتفظنا بالنسخة المولّدة منفصلة دون أن تستبدل تعديلك. اختر ما تريد اعتماده؛ الخيار الآخر يبقى محفوظًا، ولن يُحسب توليد جديد.",
@@ -238,7 +238,7 @@ def geometry_failure_message(code):
     if code in {"ACS_NOT_CONFIGURED","ACS_UPSTREAM_RATE_LIMIT","ACS_UPSTREAM_UNAVAILABLE","ACS_UPSTREAM_AUTH"}:
         return "خدمة التوليد غير متاحة حاليًا. احتُفظ بالمراحل التي اكتملت؛ حاول لاحقًا."
     if code == "ACS_PROVIDER_BUDGET_EXHAUSTED":
-        return "بلغ المقترح حد الاستدعاءات الذي وافقت عليه قبل اكتمال المخطط. راجع نطاق الطلب وحد الاستدعاءات قبل بدء محاولة جديدة."
+        return "استُعملت كل طلبات الذكاء الاصطناعي المسموح بها لهذا التوليد قبل أن يكتمل المخطط. استأنف المراحل المحفوظة، أو راجع طلبك قبل محاولة جديدة."
     if code == "INVALID_GEOMETRY":
         # Launch test round 4 (L4-3): never «القديمة» (it was seconds old), and a way on.
         return ("لم يجتز المخطط الناتج فحص الهندسة (غرف متداخلة، أو خارج حدود الأرض، أو بمقاسات غير صالحة)، "
@@ -250,7 +250,7 @@ def geometry_failure_message(code):
         return ("لم يكتمل مقترح الذكاء الاصطناعي، وتعذّر على التوزيع البديل الحتمي ترتيب غرف "
                 + floor_name(int(code[len(FLOOR_NOT_FITTED):]))
                 + " ببرنامجه ومقاساته داخل كتلة المبنى. لم تُحفظ نسخة بأدوار متطابقة. راجع برنامج هذا الدور ومقاساته "
-                "أو ارفع حد الاستدعاءات ثم أعد المحاولة.")
+                "أو ارفع حد طلبات الذكاء الاصطناعي ثم أعد المحاولة.")
     return None
 
 
@@ -926,7 +926,7 @@ def plot_rules(command):
 def chat_command(command):
     out = checked_command(command, {"job_id", "expected_head", "notes", "confirmed", "max_provider_calls"})
     if out.get("confirmed") is not True or type(out.get("max_provider_calls")) is not int or not 1 <= out["max_provider_calls"] <= 12:
-        raise PlanError("EXPLICIT_CONFIRMATION_REQUIRED", "أكد طلب التعديل وحد الاستدعاءات.")
+        raise PlanError("EXPLICIT_CONFIRMATION_REQUIRED", "أكد طلب التعديل وعدد طلبات الذكاء الاصطناعي.")
     notes = out.get("notes")
     if not isinstance(notes, list) or not 1 <= len(notes) <= 30 or any(
         not isinstance(n, dict) or set(n) != {"text"} or not isinstance(n["text"], str)
