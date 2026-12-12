@@ -5,11 +5,12 @@ the planner's notes in English, written with the plan's field names. The review
 showed them half translated: «ارتفاع الدور 3.6 m and ارتفاع الجدار 3.0 m, عنصر في
 التصميم 0.2 m assumed pending structural confirmation». Now:
 
-- the residential planning policy asks for plain Arabic notes, as the warehouse
-  policy already did;
 - the review never shows a line written in English: it stays in the version as
   written and is said in one Arabic line, and the storey and wall heights are
   said from the plan itself.
+
+The residential planning policy is not asked for Arabic: it sits 13 characters
+under its size budget (test_upper_floor_support), which is paid on every call.
 """
 import copy
 from pathlib import Path
@@ -17,8 +18,6 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-import acs_generation as G
-import acs_residential_generation as R
 import acs_warehouse_generation as W
 from acs_plan_bridge import owner_assumptions, untranslated
 
@@ -39,13 +38,10 @@ HEIGHTS = {"floor_height": 3.6, "wall_h": 3.0, "wall_t": 0.2}
 
 
 class PlannerWritesArabic(unittest.TestCase):
-    def test_the_planning_policies_ask_for_plain_arabic_notes(self):
-        self.assertTrue(R.PLANNING_SYSTEM.endswith(G.OWNER_TEXT_RULE))
-        # The warehouse policy already asked for Arabic lines, within its size budget.
+    def test_the_warehouse_policy_asks_for_arabic_notes(self):
+        # The warehouse policy asks for Arabic lines; the residential one has no room
+        # left in its budget, so the review does the work for every building type.
         self.assertIn("Arabic line in the outline's meta.assumptions", W.PLANNING_SYSTEM)
-        self.assertIn("plain Arabic", G.OWNER_TEXT_RULE)
-        for key in ("meta.assumptions", "floor_height", "wall_t"):
-            self.assertIn(key, G.OWNER_TEXT_RULE)
 
 
 class ReviewShowsArabicOnly(unittest.TestCase):
