@@ -291,6 +291,53 @@ class Rules(unittest.TestCase):
                 self.assertIs(A.lift_outdoor(value), value)
                 self.assertEqual(value, snapshot)
 
+    def test_live_example_pool_room_becomes_the_pool_never_a_garden(self):
+        # Live 2026-12-12, project 30f6bdd7: a written edit on the «فيلا بمسبح» ready example
+        # («أضف حديقة أمامية بين المواقف والمدخل، ولا تغيّر مقاسات الغرف.») came back unchanged,
+        # and this net turned the open-air room «المسبح» (role pool, id level_0_garden_pool,
+        # no pool object) into a green «حديقة» by the «garden» in its id: the pool was gone.
+        # The three open-air rooms are the example's, as saved live.
+        building = model()
+        building['site'] = {'w': 25, 'd': 30}
+        seating = {'id': 'level_0_seating_shaded', 'name': 'جلسة خارجية مظللة', 'rect': [2, 19.6, 6, 4.4],
+                   'role': 'terrace', 'doors': [], 'shade': {'h': 3, 'kind': 'pergola'}, 'walls': 'none',
+                   'windows': []}
+        deck = {'id': 'level_0_garden_deck', 'name': 'سطح المسبح', 'rect': [8, 19.6, 15, 1.6], 'role': 'deck',
+                'doors': [], 'walls': 'none', 'windows': []}
+        pool = {'id': 'level_0_garden_pool', 'name': 'المسبح',
+                'pool': {'depth_deep_m': 1.8, 'depth_shallow_m': 1.2},
+                'rect': [8, 21.2, 13, 4], 'role': 'pool', 'doors': [], 'walls': 'none', 'windows': []}
+        building['floors']['ground']['rooms'] += [seating, deck, pool]
+        out = A.lift_outdoor(building)
+        self.assertEqual(out['site']['garden'], [
+            {'id': 'pool_1', 'name': 'المسبح', 'kind': 'pool', 'rect': [8.0, 21.2, 13.0, 4.0], 'depth_m': 1.8}])
+        self.assertEqual(A.page_kind(out['site']['garden'][0]), 'pool')
+        self.assertFalse(any(g.get('kind') == 'garden' for g in out['site']['garden']))
+        self.assertEqual([r['id'] for r in out['floors']['ground']['rooms']],
+                         ['a', 'b', 'level_0_seating_shaded', 'level_0_garden_deck'])
+        self.assertEqual(out['meta']['assumptions'], [
+            'نُقل «المسبح» (13 × 4 م)، وقد رُسم غرفةً مكشوفة، إلى عناصر الموقع مسبحًا بالمقاس والمكان نفسيهما'
+            ' ليظهر في المخطط والمجسّم ولا يُعامل غرفةً.'])
+        self.assertNotIn('حديقة', ' '.join(out['meta']['assumptions']))
+        # The pool the brief check counts survives the move (it reads site pools and pool rooms).
+        import acs_brief_check as BC
+        for value in (building, out):
+            self.assertIn([8.0, 21.2, 13.0, 4.0], [[float(v) for v in r] for r in BC._pools(value)])
+        # A pool yard, a pool deck or a pool walk is not the pool itself; an indoor pool keeps its room.
+        for room in ({'role': 'pool_yard', 'name': 'ساحة المسبح'}, {'role': 'deck', 'name': 'سطح المسبح'},
+                     {'role': 'pool', 'name': 'مسبح وحديقة'}, {'role': 'pool', 'name': 'ممشى المسبح'},
+                     {'role': 'pool', 'name': 'مسبح داخلي'}, {'role': 'living', 'name': 'الصالة'}):
+            with self.subTest(room=room):
+                self.assertFalse(A.pool_itself(room))
+        for room in ({'role': 'pool', 'name': 'المسبح'}, {'role': 'swimming_pool', 'name': ''},
+                     {'role': '', 'name': 'حوض سباحة'}, {'role': 'other', 'name': 'مسبح الأطفال'}):
+            with self.subTest(room=room):
+                self.assertTrue(A.pool_itself(room))
+        # A pool room's stated depth wins over its deep end; none stated keeps the site default.
+        self.assertEqual(A._room_pool_depth({'depth_m': 1.4, 'pool': {'depth_deep_m': 1.8}}), 1.4)
+        self.assertEqual(A._room_pool_depth({'pool': {'depth': 1.6}}), 1.6)
+        self.assertIsNone(A._room_pool_depth({'pool': {}}))
+
     def test_pool_object_in_a_real_room_moves_at_its_plot_coordinates(self):
         building = model()
         family = {'id': 'family', 'name': 'الصالة', 'role': 'living', 'walls': ['N', 'S', 'E', 'W'],
