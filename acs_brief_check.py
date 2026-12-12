@@ -1789,10 +1789,10 @@ _SHAPE_TOKEN = re.compile(r"و?(?:ال)?(?:" + _SHAPE_AR + r"|دائره)")
 _SHAPE_EN = re.compile(r"(?<![\w-])(?:semi[\s-]?circular|curved|round(?:ed)?|circular|oval|octagonal|hexagonal"
                        r"|triangular|angled|slanted|diagonal|chamfered|spiral|bay)(?![\w-])")
 _SHAPE_NOUN = re.compile(
-    r"[وبفل]?(?:ال|ل)?(?:واجه(?:ه|ات|ت(?:ه|ها))|جدار(?:ه|ها)?|جدران(?:ه|ها)?|جدر|حائط|حوائط|مجلس|مجالس"
-    r"|صال(?:ه|ات|ون|ونات)|بهو|رده(?:ه|ات)|غرف(?:ه|ات|تين|تان)?|مدخل|مداخل|درج|سلم|سلالم"
-    r"|شرف(?:ه|ات)|بلكون(?:ه|ات)?|تراس(?:ات)?|شباك|شبابيك|نافذه|نوافذ|بروز(?:ات)?|سقف|اسقف|سقوف"
-    r"|زاوي(?:ه|تين|تان)|زوايا(?:ه|ها)?|مبني|مباني|فيلا|فله|فلل|عماره|بيت|منزل|مستودع|مصنع|مسبح|حوض|ارض|قطعه)")
+    r"[وبفل]?(?:ال|ل)?(?:واجه(?:ه|ات|ت(?:ه|ها))|جدار(?:ه|ها|ا)?|جدران(?:ه|ها)?|جدر|حائط(?:ا)?|حوائط|مجلس(?:ا)?|مجالس"
+    r"|صال(?:ه|ات|ون|ونا|ونات)|بهو(?:ا)?|رده(?:ه|ات)|غرف(?:ه|ات|تين|تان)?|مدخل(?:ا)?|مداخل|درج(?:ا)?|سلم(?:ا)?|سلالم"
+    r"|شرف(?:ه|ات)|بلكون(?:ه|ات)?|تراس(?:ات|ا)?|شباك(?:ا)?|شبابيك|نافذه|نوافذ|بروز(?:ات|ا)?|سقف(?:ا)?|اسقف|سقوف"
+    r"|زاوي(?:ه|تين|تان)|زوايا(?:ه|ها)?|مبني|مباني|فيلا|فله|فلل|عماره|بيت(?:ا)?|منزل(?:ا)?|مستودع(?:ا)?|مصنع(?:ا)?|مسبح(?:ا)?|حوض(?:ا)?|ارض|قطعه)")
 _PLOT_NOUN = re.compile(r"[وبفل]?(?:ال|ل)?(?:ارض|قطعه)|plots?|land|site|lot")
 # The whole building: «فيلا بدرج حلزوني» and «مستودع بسقف مائل» give the stair and the roof
 # their shape, not the villa or the warehouse.
@@ -1841,17 +1841,17 @@ def _shape_stop(word):
 # ACS does not draw yet. An oval or spiral, a polygon, a stair, a roof, a balcony, a
 # pool, the whole building, the plot and an arched entrance keep no "drawn": drawn
 # straight and said so, as before. brief-program.mjs (shapeDrawn) reads alike.
-_DRAWN_ODD = re.compile(r"و?(?:ال)?(?:بيضاوي(?:ه)?|حلزوني(?:ه)?)|oval|spiral")
-_DRAWN_BAY = re.compile(r"و?(?:ال)?بارز(?:ه)?|bay")
-_DRAWN_ARCH = re.compile(r"و?(?:ال)?مقوس(?:ه)?")
-_DRAWN_WINDOW = re.compile(r"[وبفل]?(?:ال|ل)?(?:شباك|شبابيك|نافذه|نوافذ)|windows?")
-_DRAWN_PROJECTION = re.compile(r"[وبفل]?(?:ال|ل)?بروز(?:ات)?|projections?")
+_DRAWN_ODD = re.compile(r"و?(?:ال)?(?:بيضاوي(?:ه|ا)?|حلزوني(?:ه|ا)?)|oval|spiral")
+_DRAWN_BAY = re.compile(r"و?(?:ال)?بارز(?:ه|ا)?|bay")
+_DRAWN_ARCH = re.compile(r"و?(?:ال)?مقوس(?:ه|ا)?")
+_DRAWN_WINDOW = re.compile(r"[وبفل]?(?:ال|ل)?(?:شباك(?:ا)?|شبابيك|نافذه|نوافذ)|windows?")
+_DRAWN_PROJECTION = re.compile(r"[وبفل]?(?:ال|ل)?بروز(?:ات|ا)?|projections?")
 _DRAWN_CORNER = re.compile(r"[وبفل]?(?:ال|ل)?(?:زاوي(?:ه|تين|تان)|زوايا(?:ه|ها)?)|corners?")
-_DRAWN_WALL = re.compile(r"[وبفل]?(?:ال|ل)?(?:واجه(?:ه|ات|ت(?:ه|ها))|جدار(?:ه|ها)?|جدران(?:ه|ها)?|جدر|حائط|حوائط)"
+_DRAWN_WALL = re.compile(r"[وبفل]?(?:ال|ل)?(?:واجه(?:ه|ات|ت(?:ه|ها))|جدار(?:ه|ها|ا)?|جدران(?:ه|ها)?|جدر|حائط(?:ا)?|حوائط)"
                          r"|facades?|façades?|fronts?|walls?")
-_DRAWN_ROOM = re.compile(r"[وبفل]?(?:ال|ل)?(?:مجلس|مجالس|صال(?:ه|ات|ون|ونات)|بهو|رده(?:ه|ات)|غرف(?:ه|ات|تين|تان)?)"
+_DRAWN_ROOM = re.compile(r"[وبفل]?(?:ال|ل)?(?:مجلس(?:ا)?|مجالس|صال(?:ه|ات|ون|ونا|ونات)|بهو(?:ا)?|رده(?:ه|ات)|غرف(?:ه|ات|تين|تان)?)"
                          r"|majlis|halls?|salons?|lobby|lobbies|foyers?|rooms?|bedrooms?")
-_DRAWN_ENTRANCE = re.compile(r"[وبفل]?(?:ال|ل)?(?:مدخل|مداخل)|entrances?|entry|entries")
+_DRAWN_ENTRANCE = re.compile(r"[وبفل]?(?:ال|ل)?(?:مدخل(?:ا)?|مداخل)|entrances?|entry|entries")
 
 
 def shape_drawn(head, shapes, kind):
@@ -1917,6 +1917,8 @@ def _shape_noun_before(tokens, shape):
             start, first = tokens[i][0], tokens[i][2]
             if first[:1] in "وبف" and _SHAPE_NOUN.fullmatch(first[1:]):
                 start += 1                    # «بواجهة»، «وجدران»: the noun without its joining letter
+            if first != head and _DRAWN_ROOM.fullmatch(head) and _DRAWN_WALL.fullmatch(first):
+                head = first                  # «جدار المجلس منحني»: a wall is asked, not a round room
             return start, head, to_new
         gap += 1
         if gap > 2:

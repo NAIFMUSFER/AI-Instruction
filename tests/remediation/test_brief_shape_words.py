@@ -74,6 +74,11 @@ SHAPED = [
     ("اجعل جدار المجلس منحنيًا", [("جدار المجلس منحنيًا", "curved", None)]),
     ("اجعل جدار الصالة مائلًا", [("جدار الصالة مائلًا", "angled", None)]),
     ("جدار مائلاً في الواجهة", [("جدار مائلاً", "angled", None)]),
+    # The room itself after «أريد»: «مجلسًا دائريًا»، «شباكًا بارزًا» (review of PR 479).
+    ("فيلا من دورين، وأريد مجلسًا دائريًا", [("مجلسًا دائريًا", "curved", None)]),
+    ("أريد شباكًا بارزًا في الصالة", [("شباكًا بارزًا", "angled", None)]),
+    ("اجعل جدارًا مائلًا في المجلس", [("جدارًا مائلًا", "angled", None)]),
+    ("أريد مجلسًا بيضاويًا", [("مجلسًا بيضاويًا", "curved", None)]),
     ("فيلا، صالة دائرية، وجدار مائل في المجلس", [("صالة دائرية", "curved", None), ("جدار مائل", "angled", None)]),
     ("a villa with a curved facade", [("curved facade", "curved", None)]),
     ("a bay window in the living room", [("bay window", "angled", None)]),
@@ -87,6 +92,20 @@ SHAPED = [
     ("صالة بنافذة بارزة ومجلس بواجهة نصف دائرية",
      [("صالة بنافذة بارزة", "angled", None), ("مجلس بواجهة نصف دائرية", "curved", None)]),
     ("لا أريد قبو وأريد واجهة دائرية", [("واجهة دائرية", "curved", None)]),   # a new wish after the ruled-out one
+]
+# (brief, [(the owner's words, what ACS draws of it, "part" when a round room gets one curved wall)])
+DRAWN = [
+    ("اجعل المجلس دائري", [("المجلس دائري", "curve", True)]),
+    ("فيلا من دورين، وأريد مجلسًا دائريًا", [("مجلسًا دائريًا", "curve", True)]),
+    # A wall he names before the room is the wall he asks for, not a round room.
+    ("اجعل جدار المجلس منحنيًا", [("جدار المجلس منحنيًا", "curve", None)]),
+    ("واجهة المجلس نصف دائرية", [("واجهة المجلس نصف دائرية", "curve", None)]),
+    ("مجلس بواجهة نصف دائرية", [("مجلس بواجهة نصف دائرية", "curve", None)]),
+    ("أريد شباكًا بارزًا في الصالة", [("شباكًا بارزًا", "window", None)]),
+    ("اجعل جدارًا مائلًا في المجلس", [("جدارًا مائلًا", "chamfer", None)]),
+    ("أريد مجلسًا بيضاويًا", [("مجلسًا بيضاويًا", None, None)]),   # an oval room: not drawn
+    ("أريد مدخلًا مقوسًا", [("مدخلًا مقوسًا", None, None)]),
+    ("جدار المسبح دائري", [("جدار المسبح دائري", None, None)]),   # a pool, not a room
 ]
 NOT_SHAPES = [
     "فيلا قريب من الدائري الشمالي",          # a ring road
@@ -207,6 +226,12 @@ class TheOwnerStatesAShape(unittest.TestCase):
         self.assertEqual(BC.PLOT_SHAPE_SHOWN, "تُرسم الأرض مستطيلة — الأرض غير المستطيلة غير مدعومة بعد")
         print("PASS: «مجلس بواجهة نصف دائرية»، «أرض مثلثة»، «curved facade» are rows in his own words")
 
+    def test_each_row_says_what_acs_draws_of_it(self):
+        for brief, want in DRAWN:
+            with self.subTest(brief=brief):
+                self.assertEqual([(r["label"], r.get("drawn"), r.get("part")) for r in rows_of(brief)], want)
+        print("PASS: «مجلسًا دائريًا» is a round room, «جدار المجلس منحنيًا» a curved wall, «مجلسًا بيضاويًا» not drawn")
+
     def test_a_road_an_arch_a_negation_or_a_corner_is_not_a_shape(self):
         for brief in NOT_SHAPES:
             with self.subTest(brief=brief):
@@ -252,7 +277,7 @@ class TheOwnerStatesAShape(unittest.TestCase):
 
 class ThePageReadsTheSame(unittest.TestCase):
     def test_the_page_builds_the_same_rows_and_sends_them(self):
-        briefs = [b for b, _ in SHAPED] + NOT_SHAPES + [
+        briefs = [b for b, _ in SHAPED] + [b for b, _ in DRAWN] + NOT_SHAPES + [
             "مجلس دائري، ومجلس دائري", "فيلا بدرج دائري حلزوني", "curved or angled walls",
             "اجعل المجلس دائري", "اجعل الواجهة الدائرية مستقيمة", "غيّر المجلس إلى دائري", "المدخل إلى الدائري",
             "الأرض 60×40 بسقف مائل", "قطعة أرض مثلثة الشكل", "فيلا كبيرة بواجهة منحنية 😀 وحديقة",

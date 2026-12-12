@@ -564,10 +564,10 @@ const SHAPE_TOKEN = new RegExp(`^و?(?:ال)?(?:${SHAPE_AR}|دائره)$`, 'u');
 const SHAPE_EN_WORDS = String.raw`semi[\s-]?circular|curved|round(?:ed)?|circular|oval|octagonal|hexagonal|triangular|angled|slanted|diagonal|chamfered|spiral|bay`;
 const SHAPE_EN = new RegExp(`(?<![\\p{L}\\p{N}_-])(?:${SHAPE_EN_WORDS})(?![\\p{L}\\p{N}_-])`, 'gu');
 const SHAPE_EN_TOKEN = new RegExp(`^(?:${SHAPE_EN_WORDS})$`, 'u');
-const SHAPE_NOUN = new RegExp(String.raw`^[وبفل]?(?:ال|ل)?(?:واجه(?:ه|ات|ت(?:ه|ها))|جدار(?:ه|ها)?|جدران(?:ه|ها)?|جدر|حائط|حوائط|مجلس|مجالس`
-  + String.raw`|صال(?:ه|ات|ون|ونات)|بهو|رده(?:ه|ات)|غرف(?:ه|ات|تين|تان)?|مدخل|مداخل|درج|سلم|سلالم`
-  + String.raw`|شرف(?:ه|ات)|بلكون(?:ه|ات)?|تراس(?:ات)?|شباك|شبابيك|نافذه|نوافذ|بروز(?:ات)?|سقف|اسقف|سقوف`
-  + String.raw`|زاوي(?:ه|تين|تان)|زوايا(?:ه|ها)?|مبني|مباني|فيلا|فله|فلل|عماره|بيت|منزل|مستودع|مصنع|مسبح|حوض|ارض|قطعه)$`, 'u');
+const SHAPE_NOUN = new RegExp(String.raw`^[وبفل]?(?:ال|ل)?(?:واجه(?:ه|ات|ت(?:ه|ها))|جدار(?:ه|ها|ا)?|جدران(?:ه|ها)?|جدر|حائط(?:ا)?|حوائط|مجلس(?:ا)?|مجالس`
+  + String.raw`|صال(?:ه|ات|ون|ونا|ونات)|بهو(?:ا)?|رده(?:ه|ات)|غرف(?:ه|ات|تين|تان)?|مدخل(?:ا)?|مداخل|درج(?:ا)?|سلم(?:ا)?|سلالم`
+  + String.raw`|شرف(?:ه|ات)|بلكون(?:ه|ات)?|تراس(?:ات|ا)?|شباك(?:ا)?|شبابيك|نافذه|نوافذ|بروز(?:ات|ا)?|سقف(?:ا)?|اسقف|سقوف`
+  + String.raw`|زاوي(?:ه|تين|تان)|زوايا(?:ه|ها)?|مبني|مباني|فيلا|فله|فلل|عماره|بيت(?:ا)?|منزل(?:ا)?|مستودع(?:ا)?|مصنع(?:ا)?|مسبح(?:ا)?|حوض(?:ا)?|ارض|قطعه)$`, 'u');
 const PLOT_NOUN = /^(?:[وبفل]?(?:ال|ل)?(?:ارض|قطعه)|plots?|land|site|lot)$/u;
 // acs_brief_check._SHAPE_WHOLE: «فيلا بدرج حلزوني» gives the stair its shape, not the villa.
 const SHAPE_WHOLE = /^[وبفل]?(?:ال|ل)?(?:مبني|مباني|فيلا|فله|فلل|عماره|بيت|منزل|مستودع|مصنع)$/u;
@@ -620,6 +620,8 @@ function shapeNounBefore(tokens, shape) {
       let start = tokens[i][0];
       const first = tokens[i][2];
       if ('وبف'.includes(first[0]) && SHAPE_NOUN.test(first.slice(1))) start += 1;
+      // «جدار المجلس منحني»: a wall is asked, not a round room.
+      if (first !== head && DRAWN_ROOM.test(head) && DRAWN_WALL.test(first)) return [start, first, toNew];
       return [start, head, toNew];
     }
     if (++gap > 2) return null;
@@ -657,17 +659,17 @@ function shapeRuledOut(low, original, {start, end, cs, toNew}) {
 // ("chamfer"), a bay window as a three-sided bay ("window"); a round room only in part.
 // This page's own draft still draws every wall straight and says so (row "shown").
 const drawnRe = s => new RegExp('^(?:' + s + ')$', 'u');
-const DRAWN_ODD = drawnRe(String.raw`و?(?:ال)?(?:بيضاوي(?:ه)?|حلزوني(?:ه)?)|oval|spiral`);
-const DRAWN_BAY = drawnRe(String.raw`و?(?:ال)?بارز(?:ه)?|bay`);
-const DRAWN_ARCH = drawnRe(String.raw`و?(?:ال)?مقوس(?:ه)?`);
-const DRAWN_WINDOW = drawnRe(String.raw`[وبفل]?(?:ال|ل)?(?:شباك|شبابيك|نافذه|نوافذ)|windows?`);
-const DRAWN_PROJECTION = drawnRe(String.raw`[وبفل]?(?:ال|ل)?بروز(?:ات)?|projections?`);
+const DRAWN_ODD = drawnRe(String.raw`و?(?:ال)?(?:بيضاوي(?:ه|ا)?|حلزوني(?:ه|ا)?)|oval|spiral`);
+const DRAWN_BAY = drawnRe(String.raw`و?(?:ال)?بارز(?:ه|ا)?|bay`);
+const DRAWN_ARCH = drawnRe(String.raw`و?(?:ال)?مقوس(?:ه|ا)?`);
+const DRAWN_WINDOW = drawnRe(String.raw`[وبفل]?(?:ال|ل)?(?:شباك(?:ا)?|شبابيك|نافذه|نوافذ)|windows?`);
+const DRAWN_PROJECTION = drawnRe(String.raw`[وبفل]?(?:ال|ل)?بروز(?:ات|ا)?|projections?`);
 const DRAWN_CORNER = drawnRe(String.raw`[وبفل]?(?:ال|ل)?(?:زاوي(?:ه|تين|تان)|زوايا(?:ه|ها)?)|corners?`);
-const DRAWN_WALL = drawnRe(String.raw`[وبفل]?(?:ال|ل)?(?:واجه(?:ه|ات|ت(?:ه|ها))|جدار(?:ه|ها)?|جدران(?:ه|ها)?|جدر|حائط|حوائط)`
+const DRAWN_WALL = drawnRe(String.raw`[وبفل]?(?:ال|ل)?(?:واجه(?:ه|ات|ت(?:ه|ها))|جدار(?:ه|ها|ا)?|جدران(?:ه|ها)?|جدر|حائط(?:ا)?|حوائط)`
   + '|facades?|façades?|fronts?|walls?');
-const DRAWN_ROOM = drawnRe(String.raw`[وبفل]?(?:ال|ل)?(?:مجلس|مجالس|صال(?:ه|ات|ون|ونات)|بهو|رده(?:ه|ات)|غرف(?:ه|ات|تين|تان)?)`
+const DRAWN_ROOM = drawnRe(String.raw`[وبفل]?(?:ال|ل)?(?:مجلس(?:ا)?|مجالس|صال(?:ه|ات|ون|ونا|ونات)|بهو(?:ا)?|رده(?:ه|ات)|غرف(?:ه|ات|تين|تان)?)`
   + '|majlis|halls?|salons?|lobby|lobbies|foyers?|rooms?|bedrooms?');
-const DRAWN_ENTRANCE = drawnRe(String.raw`[وبفل]?(?:ال|ل)?(?:مدخل|مداخل)|entrances?|entry|entries`);
+const DRAWN_ENTRANCE = drawnRe(String.raw`[وبفل]?(?:ال|ل)?(?:مدخل(?:ا)?|مداخل)|entrances?|entry|entries`);
 /** [drawn, part] of a shape row whose noun is ``head`` and shape words ``shapes`` (plain
  *  text), as acs_brief_check.shape_drawn reads them. */
 export function shapeDrawn(head, shapes, kind) {
