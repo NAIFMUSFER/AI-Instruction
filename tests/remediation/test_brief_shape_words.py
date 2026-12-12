@@ -10,6 +10,15 @@ blocks approval, on every path (the quick generator, the designer, a chat edit, 
 read from a file). A ring road («الدائري»), an arch («أقواس»), a negation («بدون جدران
 مائلة») or a corner plot is not a shape. A plan whose room is drawn non-rectangular says so
 in plain Arabic and names the room. The visitor's free draft is test_brief_shape_words.mjs.
+
+Stage 4 (2026-12-12): the server now draws what it can of those shapes (acs_shape_apply,
+test_shape_apply.py): a curved wall or façade as a semicircular bay on an outside wall of
+its room, an angled wall or corner as a cut corner (or a bay with two angled walls), a bay
+window as a three-sided bay. The row says which in "drawn" (and "part" for a round room,
+whose curved wall is drawn, not the whole room). The review then says only what the plan
+does not have: a shape that found no outside wall («لم يتّسع المخطط لرسمه…»), a round room
+in part, and every shape ACS does not draw (an octagon, an oval, a spiral stair, a roof),
+as before. The visitor's free draft still draws every wall straight and says so.
 """
 import copy
 import json
@@ -153,8 +162,12 @@ def house():
 
 VILLA = "فيلا دور واحد على أرض 20 × 20 م"
 SHAPED_VILLA = VILLA + "، مجلس بواجهة نصف دائرية، وجدار مائل في الصالة"
-MAJLIS_NOTE = "طلبتَ «مجلس بواجهة نصف دائرية»، ويرسم ACS حاليًا الجدران مستقيمة ومتعامدة فقط، فرُسم هذا الجزء بجدران مستقيمة."
-WALL_NOTE = "طلبتَ «جدار مائل»، ويرسم ACS حاليًا الجدران مستقيمة ومتعامدة فقط، فرُسم هذا الجزء بجدران مستقيمة."
+# A plan without the shapes asked (house() has none): each says it found no outside wall.
+NO_ROOM = "، ولم يتّسع المخطط لرسمه على جدار خارجي دون أن يمسّ غرفة أخرى أو بابًا أو حدود الأرض، فرُسم هذا الجزء بجدران مستقيمة."
+MAJLIS_NOTE = "طلبتَ «مجلس بواجهة نصف دائرية»" + NO_ROOM
+WALL_NOTE = "طلبتَ «جدار مائل»" + NO_ROOM
+# A shape ACS does not draw (stage 1, unchanged).
+STRAIGHT = "، ويرسم ACS حاليًا الجدران مستقيمة ومتعامدة فقط، فرُسم هذا الجزء بجدران مستقيمة."
 
 
 def lock_workspace(model, brief, requirements):
@@ -305,11 +318,14 @@ class TheReviewSaysItInANote(unittest.TestCase):
         for a in shapes:
             self.assertEqual(latin(a["message"]), [], "plain Arabic: " + a["message"])
             self.assertNotRegex(a["message"], r"قريب|لاحق|المرحلة القادمة|\d", "no date is promised")
+        octagon = "فيلا، صالة مثمنة"
+        self.assertEqual([a["message"] for a in BC.check(house(), BC.extract(octagon), octagon)[1]
+                          if a["code"] == BC.SHAPE_CODE], ["طلبتَ «صالة مثمنة»" + STRAIGHT], "not drawn: said as before")
         plot = rows_of("أرض مثلثة مساحتها 600 م2")
         self.assertEqual([a["message"] for a in BC.check(house(), plot, "أرض مثلثة مساحتها 600 م2")[1]
                           if a["code"] == BC.SHAPE_CODE],
                          ["ذكرتَ «أرض مثلثة»، ويرسم ACS الأرض حاليًا مستطيلة فقط، فرُسمت الأرض مستطيلة."])
-        print("PASS: «طلبتَ «مجلس بواجهة نصف دائرية»، ويرسم ACS حاليًا الجدران مستقيمة…» is a note")
+        print("PASS: «طلبتَ «مجلس بواجهة نصف دائرية»، ولم يتّسع المخطط لرسمه…» is a note")
 
     def test_a_plan_with_shapes_asked_is_approved_as_one_without(self):
         plain_ws, plain_first = lock_workspace(house(), VILLA, BC.extract(VILLA))
@@ -326,11 +342,13 @@ class TheReviewSaysItInANote(unittest.TestCase):
 
     def test_the_designer_holds_it_and_its_review_says_it(self):
         held = DW.held_rows({"action": "design_rows", "brief": SHAPED_VILLA})
-        # Listed apart from what must be met: the shape never holds the design back.
-        self.assertIn({"label": "مجلس بواجهة نصف دائرية", "shown": BC.SHAPE_SHOWN, "advisory": True}, held,
-                      "said before he starts")
-        self.assertIn({"label": "جدار مائل", "shown": BC.SHAPE_SHOWN, "advisory": True}, held)
-        self.assertTrue(all("advisory" not in r for r in held if r["shown"] != BC.SHAPE_SHOWN))
+        # Stage 4: ACS draws both on the saved design where they fit, so neither is listed
+        # as something ACS will not do; a round room is, with what is drawn of it.
+        self.assertEqual([r["label"] for r in held], ["أبعاد الأرض", "عدد الأدوار"])
+        self.assertTrue(all("advisory" not in r for r in held))
+        round_ = DW.held_rows({"action": "design_rows", "brief": VILLA + "، مجلس دائري، وصالة مثمنة"})
+        self.assertIn({"label": "مجلس دائري", "shown": BC.PART_SHOWN, "advisory": True}, round_)
+        self.assertIn({"label": "صالة مثمنة", "shown": BC.SHAPE_SHOWN, "advisory": True}, round_)
         self.assertEqual([r["label"] for r in shape_rows(D.requirements_for(None, [], SHAPED_VILLA))],
                          ["مجلس بواجهة نصف دائرية", "جدار مائل"])
         self.assertIn("invent no other shape", D.SYSTEM, "the designer keeps the room a rectangle at its size")
@@ -341,10 +359,16 @@ class TheReviewSaysItInANote(unittest.TestCase):
         store = SQLitePlanStoreAdapter(db)
         DW.admit(store, PROJECT, ACTOR, {"id": JOB, "expected_head": None,
                                          "resume_command": {"brief": SHAPED_VILLA, "action": "design"}}, house())
-        found = [f for f in S.view(store, PROJECT, ACTOR)["review_findings"] if f["code"] == BC.SHAPE_CODE]
-        self.assertEqual([(f["message"], f["requirement_id"]) for f in found],
-                         [(NOTE_LEAD + MAJLIS_NOTE, None), (NOTE_LEAD + WALL_NOTE, None)])
-        print("PASS: the designer's confirmation lists it, and its design's review says it in a note")
+        state = S.view(store, PROJECT, ACTOR)
+        found = [f for f in state["review_findings"] if f["code"] == BC.SHAPE_CODE]
+        # The majlis got its curved bay (said as ACS's assumption); the living room's only
+        # outside wall is on the plot's edge, so its angled wall is said in a note.
+        self.assertEqual([(f["message"], f["requirement_id"]) for f in found], [(NOTE_LEAD + WALL_NOTE, None)])
+        self.assertEqual(state["not_done"], [{"label": "جدار مائل", "shown": BC.UNPLACED_SHOWN}])
+        self.assertIn("رُسم ما طلبتَه «مجلس بواجهة نصف دائرية» في «مجلس الرجال» في الدور الأرضي: بُني على جداره "
+                      "الشرقي بروز نصف دائري عرضه الصافي 3 م وعمقه 1.5 م. المقاس افترضه ACS لأنك لم تذكره، "
+                      "ويمكنك تعديله بالكتابة.", state["planning_assumptions"])
+        print("PASS: the designer's design gets the curved majlis, and its review says the wall that did not fit")
 
 
 class AChatEditAsksForAShape(unittest.TestCase):
@@ -368,9 +392,9 @@ class AChatEditAsksForAShape(unittest.TestCase):
     def test_the_reply_that_changed_nothing_says_why(self):
         ws, first = lock_workspace(house(), VILLA, BC.extract(VILLA))
         with self.assertRaises(ChatEditUnchanged) as caught:
-            admit_bound_chat_edit_candidate(ws, [{"text": "اجعل المجلس دائري والصالة مثمنة"}], expected_head=first.id,
+            admit_bound_chat_edit_candidate(ws, [{"text": "اجعل الصالة مثمنة والدرج حلزوني"}], expected_head=first.id,
                                             candidate=house())
-        said = ("طلبتَ «المجلس دائري» و«الصالة مثمنة»، ويرسم ACS حاليًا الجدران مستقيمة ومتعامدة فقط، "
+        said = ("طلبتَ «الصالة مثمنة» و«الدرج حلزوني»، ويرسم ACS حاليًا الجدران مستقيمة ومتعامدة فقط، "
                 "فبقي المخطط كما هو ولم نحسب طلبك منفّذًا.")
         self.assertEqual((caught.exception.code, str(caught.exception), caught.exception.outcome),
                          (CHAT_UNCHANGED_CODE, said, "not_possible"))
@@ -381,21 +405,36 @@ class AChatEditAsksForAShape(unittest.TestCase):
         with self.assertRaises(ChatEditUnchanged) as other:
             admit_bound_chat_edit_candidate(ws, [{"text": "انقل نافذة المجلس"}], expected_head=first.id, candidate=house())
         self.assertTrue(str(other.exception).startswith("لم يتغيّر المخطط: أعاد الذكاء الاصطناعي المخطط نفسه"))
-        print("PASS: «اجعل المجلس دائري» answered with the same plan says ACS draws straight walls for now")
+        # Stage 4: a shape ACS draws that finds no outside wall (the living room's only one is
+        # on the plot's edge) says so, and the job says it again the same way.
+        with self.assertRaises(ChatEditUnchanged) as tight:
+            admit_bound_chat_edit_candidate(ws, [{"text": "اجعل جدار الصالة مائل"}], expected_head=first.id,
+                                            candidate=house())
+        said = ("طلبتَ «جدار الصالة مائل»، ولم يتّسع المخطط لرسمه على جدار خارجي دون أن يمسّ غرفة أخرى أو بابًا "
+                "أو حدود الأرض، فبقي المخطط كما هو ولم نحسب طلبك منفّذًا.")
+        self.assertEqual((str(tight.exception), tight.exception.outcome), (said, "not_possible"))
+        row = {"error_code": CHAT_UNCHANGED_CODE, "checkpoint": tight.exception.checkpoint(), "provider_calls": 0}
+        self.assertEqual(S.unchanged_chat_message(row), said)
+        print("PASS: a shape the reply left undrawn says why: not drawn by ACS, or no outside wall for it")
 
     def test_the_edited_version_says_it_and_stays_approvable(self):
+        # Stage 4: the reply returned the plan as it was, and ACS draws the curved wall
+        # itself; the version is saved with it, said as ACS's assumption, and stays approvable.
         ws, first = lock_workspace(house(), VILLA, BC.extract(VILLA))
-        moved = house()
-        majlis = next(r for r in moved["floors"]["level_0"]["rooms"] if r["id"] == "l0_majlis")
-        majlis["windows"][0]["offset"] = 3.0
         edited = admit_bound_chat_edit_candidate(ws, [{"text": "اجعل المجلس دائري"}], expected_head=first.id,
-                                                 candidate=moved)
-        self.assertEqual([r["label"] for r in shape_rows(json.loads(edited.requirements_json))], ["المجلس دائري"])
+                                                 candidate=house())
+        self.assertEqual([(r["label"], r.get("drawn"), r.get("part")) for r in shape_rows(json.loads(edited.requirements_json))],
+                         [("المجلس دائري", "curve", True)])
+        majlis = next(r for r in edited.model["floors"]["level_0"]["rooms"] if r["id"] == "l0_majlis")
+        self.assertEqual([(b["kind"], b["edge"]) for b in majlis["bays"]], [("semicircle", "E")])
+        self.assertIn("رُسم ما طلبتَه «المجلس دائري» في «مجلس الرجال» في الدور الأرضي: بُني على جداره الشرقي بروز نصف "
+                      "دائري عرضه الصافي 3 م وعمقه 1 م. المقاس افترضه ACS لأنك لم تذكره، ويمكنك تعديله بالكتابة.",
+                      edited.model["meta"]["assumptions"])
         review = ws.review(edited.id)
         self.assertEqual(shape_notes(review),
-                         ["طلبتَ «المجلس دائري»، ويرسم ACS حاليًا الجدران مستقيمة ومتعامدة فقط، فرُسم هذا الجزء بجدران مستقيمة."])
+                         ["طلبتَ «المجلس دائري»، فرُسم بجدار خارجي منحني؛ أما غرفة دائرية بالكامل فلا يرسمها ACS بعد."])
         self.assertTrue(review["can_approve"], review["issues"])
-        print("PASS: the chat edit's version says «المجلس دائري» was drawn straight, and stays approvable")
+        print("PASS: «اجعل المجلس دائري» saves a version with its curved wall, says the rest, and stays approvable")
 
 
 class APlanWithANonRectangularRoom(unittest.TestCase):

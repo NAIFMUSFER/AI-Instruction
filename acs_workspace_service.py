@@ -434,8 +434,9 @@ def view(store, project_id, actor_id, revision_id=None):
                    "requirements": rows,
                    "review_findings": findings,
                    # B6: what ACS did not do from his request, in his words, pinned on the
-                   # result card (a shape drawn straight, an element not drawn yet).
-                   "not_done": BRIEF.not_done(rows),
+                   # result card (a shape drawn straight, an element not drawn yet). A shape ACS
+                   # draws (stage 4) is listed only where this plan does not have it.
+                   "not_done": BRIEF.not_done(rows, revision.model, revision.brief),
                    # What the review did not check for this building type (B1).
                    "type_scope": report.get("type_scope")})
     plot = meta.get("acs_plot_rules") if isinstance(meta, dict) else None
@@ -1424,6 +1425,14 @@ def _admit_generated(store, project_id, actor_id, command, building, ws, *, sour
             requirements = RD.generated_proposals(result["building"], requirements, command["brief"])
         except (KeyError, TypeError, ValueError, IndexError):
             pass    # a plan the review cannot measure: its check says so, nothing is proposed
+    if not command.get("source_id"):
+        # Room shapes stage 4 (owner 2026-12-12): a curved or angled wall, a cut corner
+        # or a bay window the brief asks for is drawn on an outside wall of its room
+        # where it fits, its sizes said as ACS's assumption; the review says it when
+        # it does not fit (acs_shape_apply). A plan read from a file keeps its own walls.
+        from acs_shape_apply import apply_shapes
+        result["building"], _ = apply_shapes(result["building"], requirements, command["brief"],
+                                             locked=_head.locked_rooms if _head is not None else ())
     revision = ws.propose(result["building"], brief=command["brief"], requirements=requirements,
                           expected_head=expected, note=note)
     issues, _ = _geometry(revision.model)

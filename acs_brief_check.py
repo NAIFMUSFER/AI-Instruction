@@ -1832,6 +1832,53 @@ def _shape_stop(word):
     return word in _SHAPE_STOP or (word[:1] == "و" and word[1:] in _SHAPE_STOP)
 
 
+# ── what ACS draws of a shape (room shapes stage 4, 2026-12-12) ──────────────
+# A curved wall or façade is drawn as a semicircular bay on an outside wall of its
+# room, an angled one as a cut corner (a chamfer), and a bay window as a three-sided
+# bay with its window (acs_shape_apply, after the plan is drawn, on every path).
+# The row says which in "drawn" ("curve", "chamfer", "window"); a room said to be
+# round («مجلس دائري») gets its curved outside wall and "part": a whole round room
+# ACS does not draw yet. An oval or spiral, a polygon, a stair, a roof, a balcony, a
+# pool, the whole building, the plot and an arched entrance keep no "drawn": drawn
+# straight and said so, as before. brief-program.mjs (shapeDrawn) reads alike.
+_DRAWN_ODD = re.compile(r"و?(?:ال)?(?:بيضاوي(?:ه)?|حلزوني(?:ه)?)|oval|spiral")
+_DRAWN_BAY = re.compile(r"و?(?:ال)?بارز(?:ه)?|bay")
+_DRAWN_ARCH = re.compile(r"و?(?:ال)?مقوس(?:ه)?")
+_DRAWN_WINDOW = re.compile(r"[وبفل]?(?:ال|ل)?(?:شباك|شبابيك|نافذه|نوافذ)|windows?")
+_DRAWN_PROJECTION = re.compile(r"[وبفل]?(?:ال|ل)?بروز(?:ات)?|projections?")
+_DRAWN_CORNER = re.compile(r"[وبفل]?(?:ال|ل)?(?:زاوي(?:ه|تين|تان)|زوايا(?:ه|ها)?)|corners?")
+_DRAWN_WALL = re.compile(r"[وبفل]?(?:ال|ل)?(?:واجه(?:ه|ات|ت(?:ه|ها))|جدار(?:ه|ها)?|جدران(?:ه|ها)?|جدر|حائط|حوائط)"
+                         r"|facades?|façades?|fronts?|walls?")
+_DRAWN_ROOM = re.compile(r"[وبفل]?(?:ال|ل)?(?:مجلس|مجالس|صال(?:ه|ات|ون|ونات)|بهو|رده(?:ه|ات)|غرف(?:ه|ات|تين|تان)?)"
+                         r"|majlis|halls?|salons?|lobby|lobbies|foyers?|rooms?|bedrooms?")
+_DRAWN_ENTRANCE = re.compile(r"[وبفل]?(?:ال|ل)?(?:مدخل|مداخل)|entrances?|entry|entries")
+
+
+def shape_drawn(head, shapes, kind):
+    """(drawn, part) of a shape row whose noun is ``head`` and shape words ``shapes``
+    (plain text): drawn is "curve", "chamfer", "window" or None (drawn straight);
+    part is True when the room itself is said to be round and only its outside wall
+    is drawn curved."""
+    words = [w for w in shapes if isinstance(w, str)]
+    if kind not in ("curved", "angled") or any(_DRAWN_ODD.fullmatch(w) for w in words):
+        return None, False
+    if _DRAWN_WINDOW.fullmatch(head):
+        return ("window" if kind == "angled" and any(_DRAWN_BAY.fullmatch(w) for w in words) else None), False
+    if _DRAWN_PROJECTION.fullmatch(head):
+        return ("curve" if kind == "curved" else "window"), False
+    if _DRAWN_CORNER.fullmatch(head):
+        return ("chamfer" if kind == "angled" else None), False
+    if _DRAWN_ENTRANCE.fullmatch(head):
+        if kind == "curved" and any(_DRAWN_ARCH.fullmatch(w) for w in words):
+            return None, False                # «مدخل مقوس»: an arch
+        return ("curve" if kind == "curved" else "chamfer"), kind == "curved"
+    if _DRAWN_WALL.fullmatch(head):
+        return ("curve" if kind == "curved" else "chamfer"), False
+    if _DRAWN_ROOM.fullmatch(head):
+        return ("curve" if kind == "curved" else "chamfer"), kind == "curved"
+    return None, False
+
+
 def _shape_noun_before(tokens, shape):
     """(start, head word, said as a change) of the building noun the shape word ``shape``
     after ``tokens`` describes, the nouns said before it joined («مجلس بواجهة»، «جدار
@@ -1950,8 +1997,9 @@ def _shapes(reader):
         seen.add(plain(label))
         kind = next(k for k, words_ in _SHAPE_KINDS if re.fullmatch(r"و?(?:ال)?(?:%s)" % words_, shapes[0]))
         plot = bool(_PLOT_NOUN.fullmatch(head))
+        drawn, part = (None, False) if plot else shape_drawn(head, shapes, kind)
         reader.add(SHAPE_METRIC, start, end, label, PLOT_SHAPE_SHOWN if plot else SHAPE_SHOWN, kind, marks=True,
-                   kind="plot" if plot else None)
+                   kind="plot" if plot else None, drawn=drawn, part=True if part and drawn else None)
 
 
 def shape_note(row):
@@ -1960,6 +2008,100 @@ def shape_note(row):
     if row.get("kind") == "plot":
         return "ذكرتَ %s، ويرسم ACS الأرض حاليًا مستطيلة فقط، فرُسمت الأرض مستطيلة." % words
     return "طلبتَ %s، ويرسم ACS حاليًا الجدران مستقيمة ومتعامدة فقط، فرُسم هذا الجزء بجدران مستقيمة." % words
+
+
+# A shape ACS draws (shape_drawn): what the lists say of it. Before a run on the
+# server's paths it is not among what ACS will not do, unless only part of it is
+# drawn; after one, it is listed only when the plan had no room for it.
+DRAWN_KINDS = ("curve", "chamfer", "window")
+PART_SHOWN = "يُرسم بجدار خارجي منحني — الغرفة الدائرية بالكامل غير مدعومة بعد"
+UNPLACED_SHOWN = "لم يتّسع له المخطط على جدار خارجي، فرُسم بجدران مستقيمة"
+_SHAPE_CUT = re.compile(r"[،,؛;:\n!؟?()]|\.(?!\d)")
+# The rooms a shape names, most specific first («غرفة نوم الضيوف» is the guest room).
+_SHAPE_FAMILY_ORDER = ("guest_room", "maid_room", "driver_room")
+
+
+def shape_drawn_of(row):
+    """The row's "drawn" when ACS draws it, else None."""
+    if not isinstance(row, dict) or row.get("metric") != SHAPE_METRIC or row.get("kind") == "plot":
+        return None
+    return row.get("drawn") if row.get("drawn") in DRAWN_KINDS else None
+
+
+def shape_room(row, brief=""):
+    """(family, master) of the room a shape row names, read in its own words first and
+    then in the rest of its clause, the nearest name first («جدار مائل في الصالة» is the
+    living room's); (None, False) when its clause names none (the building's face)."""
+    label = plain(str(row.get("label") or "")) if isinstance(row, dict) else ""
+    text = brief if isinstance(brief, str) else ""
+    span = row.get("source_span") if isinstance(row, dict) and isinstance(row.get("source_span"), dict) else {}
+    a, b = span.get("start"), span.get("end")
+    before = after = ""
+    if type(a) is int and type(b) is int and 0 <= a < b <= len(text):
+        cuts = [m for m in _SHAPE_CUT.finditer(text)]
+        cs = max([m.end() for m in cuts if m.end() <= a] or [0])
+        ce = min([m.start() for m in cuts if m.start() >= b] or [len(text)])
+        before, after = plain(text[cs:a]), plain(text[b:ce])
+    order = list(_SHAPE_FAMILY_ORDER) + [f for f in FAMILIES if f not in _SHAPE_FAMILY_ORDER]
+    best = None
+    for rank, family in enumerate(order):
+        words = FAMILIES[family][1]
+        for where, part in ((0, label), (1, before), (1, after)):
+            found = list(re.finditer(words, part))
+            if not found:
+                continue
+            m = found[-1] if part is before and where else found[0]
+            distance = 0 if where == 0 else (len(before) - m.end() if part is before else m.start() + 1)
+            key = (where, distance, rank)
+            if best is None or key < best[0]:
+                best = (key, family, part[m.start():m.end() + 24])
+    if best is None:
+        return None, False
+    family = best[1]
+    master = family == "bedroom" and bool(re.search(_MASTER, best[2]))
+    return family, master
+
+
+def shape_hosts(model, row, brief=""):
+    """[(template, room)] of the rooms a drawn shape row may be drawn in: the rooms of
+    the kind it names, or every room when it names none."""
+    family, master = shape_room(row, brief)
+    out, seen = [], set()
+    for template, room in _rooms(model):
+        if (template, room.get("id")) in seen:
+            continue
+        if family is None or in_family(room, family, master):
+            seen.add((template, room.get("id")))
+            out.append((template, room))
+    return out
+
+
+def _has_drawn(room, drawn):
+    bays = [b for b in room.get("bays") or [] if isinstance(b, dict)]
+    if drawn == "curve":
+        return any(b.get("kind") == "semicircle" for b in bays)
+    angled = any(b.get("kind") in ("polygon3", "polygon5") for b in bays)
+    if drawn == "window":
+        return angled
+    return angled or any(isinstance(c, dict) for c in room.get("chamfers") or [])
+
+
+def shape_placed(model, row, brief=""):
+    """Whether ``model`` draws the shape of a drawn row in a room it names."""
+    drawn = shape_drawn_of(row)
+    if drawn is None or not isinstance(model, dict):
+        return False
+    return any(_has_drawn(room, drawn) for _, room in shape_hosts(model, row, brief))
+
+
+def drawn_note(row, placed):
+    """The review's note on a shape ACS draws: None when it is drawn whole."""
+    words = "«%s»" % (str(row.get("label") or "").strip() or "الشكل الذي طلبته")
+    if placed:
+        return ("طلبتَ %s، فرُسم بجدار خارجي منحني؛ أما غرفة دائرية بالكامل فلا يرسمها ACS بعد." % words
+                if row.get("part") is True else None)
+    return ("طلبتَ %s، ولم يتّسع المخطط لرسمه على جدار خارجي دون أن يمسّ غرفة أخرى أو بابًا أو حدود "
+            "الأرض، فرُسم هذا الجزء بجدران مستقيمة." % words)
 
 
 # ── an element the owner asks for that ACS does not draw yet (B6, 2026-12-10) ──
@@ -2084,14 +2226,22 @@ def feature_note(row):
     return "طلبتَ %s، %s" % (words, feature.get("note") or "ولا يرسمه ACS بعد.")
 
 
-def not_done(rows):
+def not_done(rows, model=None, brief="", drawing=False):
     """What ACS will not do from the owner's request, in his words: [{"label", "shown"}],
-    once per element, from requirement rows (a shape drawn straight, an element not drawn)."""
+    once per element, from requirement rows (a shape drawn straight, an element not drawn).
+    A shape ACS draws (shape_drawn) is left out on the server's paths (``drawing``)
+    before a run, and after one (``model``, its ``brief``) when the plan draws it; a
+    round room is listed with what is drawn of it, and a shape with no room as such."""
     out, seen = [], set()
     for row in rows if isinstance(rows, list) else []:
         if not isinstance(row, dict) or row.get("metric") not in NOT_DONE_METRICS:
             continue
         label, shown = str(row.get("label") or "").strip(), str(row.get("shown") or "").strip()
+        if (drawing or model is not None) and shape_drawn_of(row):
+            placed = model is None or shape_placed(model, row, brief)
+            if placed and row.get("part") is not True:
+                continue
+            shown = PART_SHOWN if placed else UNPLACED_SHOWN
         if label and shown and plain(label) not in seen and len(out) < 16:
             seen.add(plain(label))
             out.append({"label": label[:120], "shown": shown[:160]})
@@ -2280,14 +2430,27 @@ def _size(room, model, basis):
 
 
 def footprint(model):
-    """(x0, z0, x1, z1) of the enclosed rooms of every occupied storey, or None."""
-    boxes = [_rect(r) for _, r in _rooms(model) if _role(r) not in OUTDOOR_ROLES
+    """(x0, z0, x1, z1) of the enclosed rooms of every occupied storey, or None. A room
+    with bays (acs_room_shape) counts with them: a bay keeps a stated setback as any
+    wall does, as acs_plot_rules._extent measures it (a semicircular majlis front drawn
+    into a stated 10 m east setback passed when only the rects were read)."""
+    boxes = [_extent(r) for _, r in _rooms(model) if _role(r) not in OUTDOOR_ROLES
              and not (r.get("walls") in ("none", []) and _role(r) in ("porch", "canopy"))]
     boxes = [b for b in boxes if b]
     if not boxes:
         return None
     return (min(b[0] for b in boxes), min(b[1] for b in boxes),
             max(b[0] + b[2] for b in boxes), max(b[1] + b[3] for b in boxes))
+
+
+def _extent(room):
+    """The room's rect, or with bays the rect that holds them too (acs_room_shape.bounds)."""
+    rect = _rect(room)
+    if rect is None or room.get("bays") in (None, []):
+        return rect
+    import acs_room_shape as RS
+    box = RS.bounds(room) if RS.has_shape(room) else None
+    return [box[0], box[1], box[2] - box[0], box[3] - box[1]] if box else rect
 
 
 def _street(model, brief):
@@ -2307,6 +2470,39 @@ def _street(model, brief):
 
 _OPPOSITE = {"N": "S", "S": "N", "E": "W", "W": "E"}
 _AROUND = {"N": ("E", "W"), "S": ("E", "W"), "E": ("N", "S"), "W": ("N", "S")}
+
+
+def setback_sides(row, model, brief=""):
+    """The plot sides a stated_setback_m row holds: every side, the one it names, or
+    the street's front, back or sides; None when it is by the street and no street is
+    known (from the brief or the design)."""
+    side = row.get("side")
+    if side == "all":
+        return ["N", "S", "E", "W"]
+    if side in ("N", "S", "E", "W"):
+        return [side]
+    front = _street(model, brief)
+    if front is None:
+        return None
+    return [front] if side == "front" else [_OPPOSITE[front]] if side == "back" else list(_AROUND[front])
+
+
+def stated_setbacks(model, brief="", requirements=()):
+    """{side: metres} the brief's stated setbacks keep open, from ``requirements``'
+    stated_setback_m rows, else from the brief's own (a project whose stored
+    requirements predate them still keeps them)."""
+    rows = [r for r in requirements or () if isinstance(r, dict) and r.get("metric") == "stated_setback_m"]
+    if not rows and brief:
+        rows = [r for r in extract(brief) if r.get("metric") == "stated_setback_m"]
+    need = {}
+    for row in rows:
+        try:
+            value = float(row.get("expected"))
+        except (TypeError, ValueError):
+            continue
+        for side in setback_sides(row, model, brief) or ():
+            need[side] = max(need.get(side, 0.0), value)
+    return need
 _BEARING = {"N": 0, "E": 90, "S": 180, "W": 270}
 _GUEST_ROOM = re.compile(r"ضيف|ضيوف|مجلس")
 
@@ -2574,7 +2770,12 @@ def _measure(model, row, used, brief):
     level = row.get("level") if type(row.get("level")) is int else None
     if metric == NONE_STATED:
         return "ok", "", None
-    if metric == SHAPE_METRIC:        # stage 1: every room and wall is drawn as a rectangle
+    if metric == SHAPE_METRIC and shape_drawn_of(row):
+        # Stage 4: a curved or angled wall, a cut corner or a bay window is drawn on an
+        # outside wall of its room (acs_shape_apply); said when it is not, or in part.
+        note = drawn_note(row, shape_placed(model, row, brief))
+        return ("ok", "", None) if note is None else ("note", note, None)
+    if metric == SHAPE_METRIC:        # a shape ACS draws straight: an oval, a polygon, a roof
         return "note", shape_note(row), None
     if metric == FEATURE_METRIC:      # an element ACS does not draw yet: said, never blocking
         return "note", feature_note(row), None
@@ -2662,16 +2863,9 @@ def _measure(model, row, used, brief):
         open_ = setbacks(model)
         if open_ is None:
             return "note", "%s: لم يجد ACS في التصميم أرضًا ومبنى يقيس بينهما." % row.get("label"), None
-        side = row.get("side")
-        front = _street(model, brief)
-        if side == "all":
-            sides = ["N", "S", "E", "W"]
-        elif side in ("N", "S", "E", "W"):
-            sides = [side]
-        elif front is None:
+        sides = setback_sides(row, model, brief)
+        if sides is None:
             return "note", "%s: جهة الشارع غير محددة في الوصف ولا في التصميم، فلم يُقَس." % row.get("label"), None
-        else:
-            sides = [front] if side == "front" else [_OPPOSITE[front]] if side == "back" else list(_AROUND[front])
         short = [(s, open_[s]) for s in sides if open_[s] + LENGTH_TOL < expected]
         least = min(open_[s] for s in sides)
         if not short:

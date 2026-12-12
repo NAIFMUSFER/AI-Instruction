@@ -356,19 +356,23 @@ async function journey(page,width,actions){
  await statusHas(page,'لم يبدأ التصميم. وصفك محفوظ في هذا المتصفح فقط، ولا يُحفظ في حسابك قبل أن يبدأ التصميم.');
  assert.equal((await sessions()).length,before,'cancelling the confirmation opens no session');
  assert.equal(await page.locator('#cwJobProgress').isVisible(),false);
- // A curved or angled shape (stage 1) is drawn with straight walls and never holds the
- // design back: the confirmation names it apart from what the design must meet. B6: so is
- // an element ACS does not draw yet («سقف جملون»), each in his words, with a way back to
- // his description before anything starts.
- await page.locator('#cwBrief').fill(BRIEF+'، ومجلس بواجهة نصف دائرية وسقف جملون');
+ // A curved or angled shape never holds the design back: the confirmation names it apart
+ // from what the design must meet. Room shapes stage 4 (2026-12-12): ACS draws a curved
+ // front on the saved design where it fits («مجلس بواجهة نصف دائرية»), so it is not listed
+ // before the start; its review says it when it does not fit. A round room is drawn only
+ // in part («صالة دائرية»: one curved outside wall) and is listed with what is drawn of it.
+ // B6: so is an element ACS does not draw yet («سقف جملون»), each in his words, with a way
+ // back to his description before anything starts.
+ await page.locator('#cwBrief').fill(BRIEF+'، ومجلس بواجهة نصف دائرية وصالة دائرية وسقف جملون');
  await page.locator('#cwDesignFull').click();
  await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
  assert.ok(!(await page.locator('#cwPaidConfirmList li').allTextContents()).some(t=>t.includes('دائرية')||t.includes('جملون')),'not among what must be met');
  assert.equal(await page.locator('#cwPaidConfirmMore').textContent(),'وبقية ما في وصفك يصل إلى المصمم كما كتبته، ولا يُراجَع التصميم عليه آليًا.');
  assert.equal(await page.locator('#cwPaidConfirmNotDoneLead').textContent(),'في طلبك ما لا نرسمه بعد (2)، وننفّذ الباقي. لا يمنعك هذا من اعتماد التصميم، ويمكنك تعديل طلبك قبل البدء:');
  assert.deepEqual(await page.locator('#cwPaidConfirmNotDoneList li').allTextContents(),
-  ['«مجلس بواجهة نصف دائرية»: يُرسم بجدران مستقيمة — الشكل المنحني أو المائل غير مدعوم بعد',
+  ['«صالة دائرية»: يُرسم بجدار خارجي منحني — الغرفة الدائرية بالكامل غير مدعومة بعد',
    '«سقف جملون»: يُرسم السقف مستويًا — السقف المائل أو الجملون غير مدعوم بعد']);
+ assert.ok(!(await page.locator('#cwPaidConfirm').textContent()).includes('نصف دائرية'),'the curved front ACS draws is not listed as not drawn');
  assert.equal(await page.locator('#cwEditRequest').isVisible(),true,'he can go back and change his request');
  if(width===393&&SHOTS){fs.mkdirSync(SHOTS,{recursive:true});await page.locator('#cwPaidConfirm').screenshot({path:path.join(SHOTS,'not-done-confirm-393.png')});}
  await page.locator('#cwCancelGenerate').click();

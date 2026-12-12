@@ -243,25 +243,31 @@ def quotable(reason: str) -> str:
 _SHAPE_TAIL = '، ويرسم ACS حاليًا الجدران مستقيمة ومتعامدة فقط، فبقي المخطط كما هو ولم نحسب طلبك منفّذًا.'
 # B6: «أضف قبة للمجلس» or «اجعل السقف جملون» (acs_brief_check._features) the same way.
 _FEATURE_TAIL = '، وهذا لا يرسمه ACS بعد، فبقي المخطط كما هو ولم نحسب طلبك منفّذًا.'
+# Room shapes stage 4 (2026-12-12): a curved or angled wall, a cut corner or a bay
+# window ACS draws (acs_shape_apply) that found no outside wall it fits on.
+_SPACE_TAIL = ('، ولم يتّسع المخطط لرسمه على جدار خارجي دون أن يمسّ غرفة أخرى أو بابًا أو حدود الأرض، '
+               'فبقي المخطط كما هو ولم نحسب طلبك منفّذًا.')
 
 
 def shape_unchanged_reason(request: str | None) -> str | None:
     """ACS's words for a request that asks for a curved or angled shape, or for an
     element ACS does not draw yet, or None."""
     import acs_brief_check as BC
-    labels, features = [], False
+    labels, features, drawn = [], False, True
     for row in BC.extract(request if isinstance(request, str) else ''):
         if row.get('metric') in BC.NOT_DONE_METRICS and sum(len(v) + 4 for v in labels) + len(row['label']) <= 90:
             labels.append(row['label'])
             features = features or row['metric'] != BC.SHAPE_METRIC
+            drawn = drawn and bool(BC.shape_drawn_of(row))
     if not labels:
         return None
-    return 'طلبتَ ' + ' و'.join('«%s»' % v for v in labels) + (_FEATURE_TAIL if features else _SHAPE_TAIL)
+    tail = _FEATURE_TAIL if features else _SPACE_TAIL if drawn else _SHAPE_TAIL
+    return 'طلبتَ ' + ' و'.join('«%s»' % v for v in labels) + tail
 
 
 def chat_unchanged_message(reason: str | None = None) -> str:
     """Owner text for a chat edit whose reply left the plan as it was."""
-    if isinstance(reason, str) and reason.startswith('طلبتَ «') and reason.endswith((_SHAPE_TAIL, _FEATURE_TAIL)):
+    if isinstance(reason, str) and reason.startswith('طلبتَ «') and reason.endswith((_SHAPE_TAIL, _FEATURE_TAIL, _SPACE_TAIL)):
         return reason                        # shape_unchanged_reason: ACS's own words
     text = ('لم يتغيّر المخطط: أعاد الذكاء الاصطناعي المخطط نفسه دون أي تعديل في الغرف أو الأبواب '
             'أو النوافذ، فلم نحسب طلبك منفّذًا.')
@@ -1134,6 +1140,14 @@ def admit_bound_chat_edit_candidate(workspace, notes: list[dict], *,
     # success: the owner is told nothing changed (and the model's reason).
     outcome = chat_outcome(detached_candidate)
     said = '\n'.join(n['text'] for n in parsed_notes)
+    # Room shapes stage 4 (2026-12-12): «اجعل جدار المجلس منحنيًا» is drawn by ACS on
+    # an outside wall of the room where it fits, as for a new plan (acs_shape_apply);
+    # a reply that left the plan as it was then saves the shape as its version.
+    import acs_brief_check
+    from acs_shape_apply import apply_shapes
+    detached_candidate, _ = apply_shapes(
+        detached_candidate, [r for r in acs_brief_check.extract(said) if r.get('metric') == acs_brief_check.SHAPE_METRIC],
+        said, brief=before.brief, requirements=json.loads(before.requirements_json), locked=before.locked_rooms)
     reject_unchanged_chat_candidate(before.model, detached_candidate, outcome, said)
     reason = (outcome or {}).get('reason') or _new_assumptions(before.model, detached_candidate)
     # A resize that took rooms past the building line or outside the building
