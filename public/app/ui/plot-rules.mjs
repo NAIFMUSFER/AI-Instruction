@@ -26,11 +26,11 @@ export function createPlotRules(root, {storageKey, issueNames, scopeNames}) {
   section.innerHTML = '<h3>الأرض والارتدادات والمواقف</h3>'
     + '<p class="cw-muted">اترك الحقل فارغًا ونفترض قيمة من <a id="cwPlotSource" target="_blank" rel="noopener"></a>، وتظهر في المراجعة لتعدّلها.</p>'
     + '<p class="cw-muted">الشوارع حول الأرض: علّم كل جهة عليها شارع واكتب عرضه.</p>' + streetRows()
-    + '<div class="cw-fields"><label>المدخل على شارع<select id="cwPlotFront">'+sideOptions('<option value="">تلقائي: الشارع الأعرض</option>')+'</select></label></div>'
+    + '<div class="cw-fields"><label class="cw-wide">المدخل على شارع<select id="cwPlotFront">'+sideOptions('<option value="">تلقائي: الشارع الأعرض</option>')+'</select></label></div>'
     + '<div class="cw-fields">'+SIDES.map(s => '<label>ارتداد '+SIDE_AR[s]+' (م)<input id="cwPlotSetback'+s+'" inputmode="decimal" autocomplete="off"></label>').join('')+'</div>'
     + '<div class="cw-fields"><label>نسبة البناء القصوى (٪)<input id="cwPlotCoverage" inputmode="decimal" autocomplete="off"></label>'
-    + '<label>مكان المواقف<select id="cwPlotParking">'+Object.entries(PLACEMENT_CHOICES).map(([k, v]) => '<option value="'+k+'">'+v+'</option>').join('')+'</select></label>'
-    + '<label>عدد المواقف<input id="cwPlotParkingCount" inputmode="numeric" autocomplete="off"></label></div>'
+    + '<label>عدد المواقف<input id="cwPlotParkingCount" inputmode="numeric" autocomplete="off"></label>'
+    + '<label class="cw-wide">مكان المواقف<select id="cwPlotParking">'+Object.entries(PLACEMENT_CHOICES).map(([k, v]) => '<option value="'+k+'">'+v+'</option>').join('')+'</select></label></div>'
     + '<label class="cw-check"><input id="cwPlotLanding" type="checkbox"> مدخل كل شقة من بسطة الدرج مباشرة</label>'
     + '<p id="cwPlotSummary" class="cw-muted" role="status" aria-live="polite"></p>';
   const anchor = $('cwResidential') || $('cwBuildingFields') || $('cwLevels')?.closest('.cw-fields');
