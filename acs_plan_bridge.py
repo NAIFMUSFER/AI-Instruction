@@ -245,7 +245,8 @@ _SHAPE_TAIL = '، ويرسم ACS حاليًا الجدران مستقيمة وم
 _FEATURE_TAIL = '، وهذا لا يرسمه ACS بعد، فبقي المخطط كما هو ولم نحسب طلبك منفّذًا.'
 # Room shapes stage 4 (2026-12-12): a curved or angled wall, a cut corner or a bay
 # window ACS draws (acs_shape_apply) that found no outside wall it fits on.
-_SPACE_TAIL = ('، ولم يتّسع المخطط لرسمه على جدار خارجي دون أن يمسّ غرفة أخرى أو بابًا أو حدود الأرض، '
+_SPACE_TAIL = ('، ولم يتّسع المخطط لرسمه على جدار خارجي دون أن يمسّ غرفة أخرى أو بابًا '
+               'أو موقفًا، أو يخرج عن المساحة القابلة للبناء، '
                'فبقي المخطط كما هو ولم نحسب طلبك منفّذًا.')
 
 

@@ -34,7 +34,7 @@ import acs_workspace_service as S  # noqa: E402
 from acs_plan_bridge import admit_bound_chat_edit_candidate  # noqa: E402
 from acs_plan_store import SQLitePlanStore  # noqa: E402
 from acs_plan_store_port import SQLitePlanStoreAdapter  # noqa: E402
-from test_brief_shape_words import ACTOR, PROJECT, SHAPED_VILLA, VILLA, house, latin, lock_workspace  # noqa: E402
+from test_brief_shape_words import ACTOR, PROJECT, SHAPED_VILLA, VILLA, house, latin, lock_workspace, room  # noqa: E402
 
 V3 = HERE / "fixtures" / "launch_r3" / "villa_v3_model.json"
 
@@ -134,7 +134,7 @@ class TheShapeIsDrawnWhereItFits(unittest.TestCase):
         self.assertEqual(blocking, [])
         self.assertEqual([a["message"] for a in advisory if a["code"] == BC.SHAPE_CODE],
                          ["طلبتَ «جدار مائل»، ولم يتّسع المخطط لرسمه على جدار خارجي دون أن يمسّ غرفة أخرى أو "
-                          "بابًا أو حدود الأرض، فرُسم هذا الجزء بجدران مستقيمة."])
+                          "بابًا أو موقفًا، أو يخرج عن المساحة القابلة للبناء، فرُسم هذا الجزء بجدران مستقيمة."])
         self.assertEqual(BC.not_done(rows, model, SHAPED_VILLA), [{"label": "جدار مائل", "shown": BC.UNPLACED_SHOWN}])
         self.assertEqual(SA._blocking(model, SHAPED_VILLA, rows), SA._blocking(plan, SHAPED_VILLA, rows),
                          "the review finds nothing new")
@@ -155,6 +155,32 @@ class TheShapeIsDrawnWhereItFits(unittest.TestCase):
                 self.assertEqual(BC.check(model, rows, brief)[0], [])
                 self.assertEqual(BC.not_done(rows, model, brief), notes_left)
         print("PASS: a bay window, a round majlis (in part) and an unnamed curved façade are drawn")
+
+    def test_the_room_he_names_by_name_takes_it(self):
+        # Two majlis rooms (live check on the ready villa, 2026-12-12): «مجلس النساء دائري»
+        # was drawn on «مجلس الرجال», the larger one. The words that tell their names apart
+        # pick the room; «المجلس» alone still takes the first that fits.
+        def two_majlis():
+            plan = house()
+            plan["floors"]["level_0"]["rooms"].append(
+                room("l0_majlis_2", "مجلس النساء", "majlis", [9, 6, 4, 4], [("W", 2, 1.0)], [("S", 2, 1.2)]))
+            return plan
+        for brief, rid in ((VILLA + "، اجعل مجلس النساء دائري", "l0_majlis_2"),
+                           (VILLA + "، اجعل جدار مجلس النساء منحنيًا", "l0_majlis_2"),
+                           (VILLA + "، مجلس للنساء بواجهة نصف دائرية", "l0_majlis_2"),
+                           (VILLA + "، اجعل مجلس الرجال دائري", "l0_majlis")):
+            with self.subTest(brief=brief):
+                rows = BC.extract(brief)
+                model, notes = SA.apply_shapes(two_majlis(), rows, brief)
+                self.assertEqual([r for _, r in rooms_with_shapes(model)], [rid])
+                self.assertIn("في «%s»" % room_of(model, rid)["name"], notes[0])
+                self.assertTrue(BC.shape_placed(model, rows[-1], brief))
+        rows = BC.extract(VILLA + "، اجعل مجلس النساء دائري")
+        self.assertEqual([r["id"] for _, r in BC.shape_hosts(two_majlis(), rows[-1], VILLA + "، اجعل مجلس النساء دائري")],
+                         ["l0_majlis_2"], "the men's majlis is not where she asked")
+        model, notes = SA.apply_shapes(two_majlis(), BC.extract(VILLA + "، اجعل المجلس دائري"), VILLA + "، اجعل المجلس دائري")
+        self.assertEqual(len(notes), 1, "«المجلس» alone is drawn in one of them")
+        print("PASS: «مجلس النساء دائري» is drawn in «مجلس النساء», not in the larger «مجلس الرجال»")
 
     def test_a_bay_keeps_a_stated_setback(self):
         # The majlis is the house's east end once the kitchen is gone: its bay is the building's edge.
@@ -184,6 +210,40 @@ class TheShapeIsDrawnWhereItFits(unittest.TestCase):
         model, _ = SA.apply_shapes(plan, BC.extract(short), short)
         self.assertAlmostEqual(BC.setbacks(model)["E"], 10.9)
         print("PASS: a bay never enters a setback the brief states; it is drawn on another outside wall")
+
+    def test_a_bay_is_never_drawn_over_parking_or_into_a_new_review_note(self):
+        # Live 2026-12-12 («اجعل المجلس دائري» on the ready villa): the bay took 0.9 m of a
+        # parking stall in the front strip and the review said so only «للعلم».
+        brief = VILLA + "، مجلس بواجهة نصف دائرية"
+        stall = {"id": "parking_1", "kind": "paving", "name": "موقف سيارة 1", "rect": [9, 6, 2.5, 5.5]}
+        plan = house()
+        plan["site"]["features"] = [stall]
+        model, notes = SA.apply_shapes(plan, BC.extract(brief), brief)
+        self.assertEqual(len(notes), 1)
+        majlis = room_of(model, "l0_majlis")
+        self.assertNotEqual(majlis["bays"][0]["edge"], "E", "the east wall faces the stall")
+        self.assertEqual(SA._overlap(RS.bounds(majlis), [9, 6, 11.5, 11.5]), 0)
+        # Planting is no bar: the bay stands on the garden as it would on open ground.
+        plan["site"]["features"] = [dict(stall, id="green_1", kind="green", name="حديقة")]
+        model, _ = SA.apply_shapes(plan, BC.extract(brief), brief)
+        east, rect = room_of(model, "l0_majlis"), room_of(house(), "l0_majlis")
+        self.assertEqual(east["bays"][0]["edge"], "E")
+        self.assertFalse(SA._site_ok({"site": {"w": 20, "d": 20, "features": [stall]}}, east, rect))
+        # A stall the room's own rectangle already stands on is not the bay's doing.
+        self.assertTrue(SA._site_ok({"site": {"w": 20, "d": 20, "features": [dict(stall, rect=[8, 6, 3, 5])]}},
+                                    east, rect))
+        # A note the review adds, blocking or «للعلم», keeps the plan as it was.
+        real = SA._notes
+
+        def louder(candidate, *a):
+            found = real(candidate, *a)
+            if found is not None and rooms_with_shapes(candidate):
+                found[("PLOT_OUTSIDE_ENVELOPE", "للعلم: فراغ خارج المساحة القابلة للبناء")] += 1
+            return found
+        with patch.object(SA, "_notes", louder):
+            model, notes = SA.apply_shapes(house(), BC.extract(brief), brief)
+        self.assertEqual((notes, rooms_with_shapes(model)), ([], {}))
+        print("PASS: a bay keeps off parking and paths, stands on planting, and adds no review note")
 
     def test_it_is_drawn_once(self):
         rows = BC.extract(SHAPED_VILLA)
@@ -216,12 +276,18 @@ class TheShapeIsDrawnWhereItFits(unittest.TestCase):
         started = time.monotonic()
         model, notes = SA.apply_shapes(plan, rows, brief)
         self.assertLess(time.monotonic() - started, 10, "a few checks of the plan, not a search")
-        self.assertEqual(len(notes), 3)
-        self.assertEqual(BC.not_done(rows, model, brief), [])
-        self.assertEqual(SA._blocking(model, brief, rows), SA._blocking(plan, brief, rows))
+        self.assertEqual(len(notes), 2)
+        self.assertEqual(sorted(rooms_with_shapes(model)), [("level_1", "level_1_bedroom_1"), ("level_1", "level_1_living_1")])
+        # The majlis's one free wall faces the 1.5 m west setback the plot's data states:
+        # a bay there would narrow it, so the curved façade is said, not drawn.
+        self.assertEqual(plan["site"]["setbacks_m"]["W"], 1.5)
+        self.assertEqual(BC.not_done(rows, model, brief), [{"label": "مجلس رجال بواجهة نصف دائرية", "shown": BC.UNPLACED_SHOWN}])
+        self.assertTrue(SA._no_worse(SA._notes(plan, brief, rows), SA._notes(model, brief, rows)),
+                        "the review finds nothing new")
         for (template, rid), (bays, chamfers) in rooms_with_shapes(model).items():
             self.assertEqual(RS.check_room(room_of(model, rid, template), RS.wall_t_of(model, room_of(model, rid, template))), [])
-        print("PASS: a two-storey villa takes a curved majlis, a master bay window and an angled living room")
+        print("PASS: a two-storey villa takes a master bay window and an angled living room; "
+              "the curved majlis that would cross the plot's setback is said")
 
 
 class EveryPathThatSavesAPlan(unittest.TestCase):

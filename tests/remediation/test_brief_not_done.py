@@ -336,7 +336,7 @@ class AChatEditAsksForAnElement(unittest.TestCase):
                                                                            "فبقي المخطط كما هو ولم نحسب طلبك منفّذًا."))
         # A shape ACS draws (stage 4) that found no outside wall says that instead.
         self.assertTrue(shape_unchanged_reason("اجعل المجلس دائري").endswith(
-            "ولم يتّسع المخطط لرسمه على جدار خارجي دون أن يمسّ غرفة أخرى أو بابًا أو حدود الأرض، "
+            "ولم يتّسع المخطط لرسمه على جدار خارجي دون أن يمسّ غرفة أخرى أو بابًا أو موقفًا، أو يخرج عن المساحة القابلة للبناء، "
             "فبقي المخطط كما هو ولم نحسب طلبك منفّذًا."))
         print("PASS: «أضف قبة للمجلس» answered with the same plan says ACS does not draw it yet")
 

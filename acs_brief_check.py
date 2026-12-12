@@ -1776,23 +1776,23 @@ PLOT_SHAPE_SHOWN = "تُرسم الأرض مستطيلة — الأرض غير �
 MAX_SHAPES = 8
 # (kind, words): the kind is the row's expected value.
 _SHAPE_KINDS = (
-    ("curved", r"نصف\s+(?:ال)?دائر(?:ي|يه|ه)|دائري(?:ه)?|دائره|مدور(?:ه)?|مقوس(?:ه)?|منحني(?:ه|ات)?|بيضاوي(?:ه)?"
-               r"|حلزوني(?:ه)?|semi[\s-]?circular|curved|round(?:ed)?|circular|oval|spiral"),
-    ("polygon", r"مثمن(?:ه)?|مسدس(?:ه)?|مثلث(?:ه|ي|يه)?|شبه\s+منحرف(?:ه)?|octagonal|hexagonal|triangular"),
-    ("angled", r"ما[ئي]ل(?:ه)?|مشطوف(?:ه)?|بارز(?:ه)?|angled|slanted|diagonal|chamfered|bay"),
+    ("curved", r"نصف\s+(?:ال)?دائر(?:ي|يه|ه|يا)|دائري(?:ه|ا)?|دائره|مدور(?:ه|ا)?|مقوس(?:ه|ا)?|منحني(?:ه|ات|ا)?|بيضاوي(?:ه|ا)?"
+               r"|حلزوني(?:ه|ا)?|semi[\s-]?circular|curved|round(?:ed)?|circular|oval|spiral"),
+    ("polygon", r"مثمن(?:ه|ا)?|مسدس(?:ه|ا)?|مثلث(?:ه|ي|يه|ا)?|شبه\s+منحرف(?:ه|ا)?|octagonal|hexagonal|triangular"),
+    ("angled", r"ما[ئي]ل(?:ه|ا)?|مشطوف(?:ه|ا)?|بارز(?:ه|ا)?|angled|slanted|diagonal|chamfered|bay"),
 )
-_SHAPE_AR = (r"نصف\s+(?:ال)?دائر(?:ي|يه|ه)|دائري(?:ه)?|مدور(?:ه)?|مقوس(?:ه)?|منحني(?:ه|ات)?|بيضاوي(?:ه)?|حلزوني(?:ه)?"
-             r"|مثمن(?:ه)?|مسدس(?:ه)?|مثلث(?:ه|ي|يه)?|شبه\s+منحرف(?:ه)?|ما[ئي]ل(?:ه)?|مشطوف(?:ه)?|بارز(?:ه)?")
+_SHAPE_AR = (r"نصف\s+(?:ال)?دائر(?:ي|يه|ه|يا)|دائري(?:ه|ا)?|مدور(?:ه|ا)?|مقوس(?:ه|ا)?|منحني(?:ه|ات|ا)?|بيضاوي(?:ه|ا)?|حلزوني(?:ه|ا)?"
+             r"|مثمن(?:ه|ا)?|مسدس(?:ه|ا)?|مثلث(?:ه|ي|يه|ا)?|شبه\s+منحرف(?:ه|ا)?|ما[ئي]ل(?:ه|ا)?|مشطوف(?:ه|ا)?|بارز(?:ه|ا)?")
 # «على شكل دائرة»: the noun «دائرة» is a shape after «شكل» only («غرفة الدائرة الكهربائية» is not).
 _SHAPE_WORD = re.compile(r"(?<![\w])(?:و?(?:ال)?(?:" + _SHAPE_AR + r")|(?<=شكل\s)(?:ال)?دائره)(?![\w])")
 _SHAPE_TOKEN = re.compile(r"و?(?:ال)?(?:" + _SHAPE_AR + r"|دائره)")
 _SHAPE_EN = re.compile(r"(?<![\w-])(?:semi[\s-]?circular|curved|round(?:ed)?|circular|oval|octagonal|hexagonal"
                        r"|triangular|angled|slanted|diagonal|chamfered|spiral|bay)(?![\w-])")
 _SHAPE_NOUN = re.compile(
-    r"[وبفل]?(?:ال|ل)?(?:واجه(?:ه|ات|ت(?:ه|ها))|جدار(?:ه|ها)?|جدران(?:ه|ها)?|جدر|حائط|حوائط|مجلس|مجالس"
-    r"|صال(?:ه|ات|ون|ونات)|بهو|رده(?:ه|ات)|غرف(?:ه|ات|تين|تان)?|مدخل|مداخل|درج|سلم|سلالم"
-    r"|شرف(?:ه|ات)|بلكون(?:ه|ات)?|تراس(?:ات)?|شباك|شبابيك|نافذه|نوافذ|بروز(?:ات)?|سقف|اسقف|سقوف"
-    r"|زاوي(?:ه|تين|تان)|زوايا(?:ه|ها)?|مبني|مباني|فيلا|فله|فلل|عماره|بيت|منزل|مستودع|مصنع|مسبح|حوض|ارض|قطعه)")
+    r"[وبفل]?(?:ال|ل)?(?:واجه(?:ه|ات|ت(?:ه|ها))|جدار(?:ه|ها|ا)?|جدران(?:ه|ها)?|جدر|حائط(?:ا)?|حوائط|مجلس(?:ا)?|مجالس"
+    r"|صال(?:ه|ات|ون|ونا|ونات)|بهو(?:ا)?|رده(?:ه|ات)|غرف(?:ه|ات|تين|تان)?|مدخل(?:ا)?|مداخل|درج(?:ا)?|سلم(?:ا)?|سلالم"
+    r"|شرف(?:ه|ات)|بلكون(?:ه|ات)?|تراس(?:ات|ا)?|شباك(?:ا)?|شبابيك|نافذه|نوافذ|بروز(?:ات|ا)?|سقف(?:ا)?|اسقف|سقوف"
+    r"|زاوي(?:ه|تين|تان)|زوايا(?:ه|ها)?|مبني|مباني|فيلا|فله|فلل|عماره|بيت(?:ا)?|منزل(?:ا)?|مستودع(?:ا)?|مصنع(?:ا)?|مسبح(?:ا)?|حوض(?:ا)?|ارض|قطعه)")
 _PLOT_NOUN = re.compile(r"[وبفل]?(?:ال|ل)?(?:ارض|قطعه)|plots?|land|site|lot")
 # The whole building: «فيلا بدرج حلزوني» and «مستودع بسقف مائل» give the stair and the roof
 # their shape, not the villa or the warehouse.
@@ -1841,17 +1841,17 @@ def _shape_stop(word):
 # ACS does not draw yet. An oval or spiral, a polygon, a stair, a roof, a balcony, a
 # pool, the whole building, the plot and an arched entrance keep no "drawn": drawn
 # straight and said so, as before. brief-program.mjs (shapeDrawn) reads alike.
-_DRAWN_ODD = re.compile(r"و?(?:ال)?(?:بيضاوي(?:ه)?|حلزوني(?:ه)?)|oval|spiral")
-_DRAWN_BAY = re.compile(r"و?(?:ال)?بارز(?:ه)?|bay")
-_DRAWN_ARCH = re.compile(r"و?(?:ال)?مقوس(?:ه)?")
-_DRAWN_WINDOW = re.compile(r"[وبفل]?(?:ال|ل)?(?:شباك|شبابيك|نافذه|نوافذ)|windows?")
-_DRAWN_PROJECTION = re.compile(r"[وبفل]?(?:ال|ل)?بروز(?:ات)?|projections?")
+_DRAWN_ODD = re.compile(r"و?(?:ال)?(?:بيضاوي(?:ه|ا)?|حلزوني(?:ه|ا)?)|oval|spiral")
+_DRAWN_BAY = re.compile(r"و?(?:ال)?بارز(?:ه|ا)?|bay")
+_DRAWN_ARCH = re.compile(r"و?(?:ال)?مقوس(?:ه|ا)?")
+_DRAWN_WINDOW = re.compile(r"[وبفل]?(?:ال|ل)?(?:شباك(?:ا)?|شبابيك|نافذه|نوافذ)|windows?")
+_DRAWN_PROJECTION = re.compile(r"[وبفل]?(?:ال|ل)?بروز(?:ات|ا)?|projections?")
 _DRAWN_CORNER = re.compile(r"[وبفل]?(?:ال|ل)?(?:زاوي(?:ه|تين|تان)|زوايا(?:ه|ها)?)|corners?")
-_DRAWN_WALL = re.compile(r"[وبفل]?(?:ال|ل)?(?:واجه(?:ه|ات|ت(?:ه|ها))|جدار(?:ه|ها)?|جدران(?:ه|ها)?|جدر|حائط|حوائط)"
+_DRAWN_WALL = re.compile(r"[وبفل]?(?:ال|ل)?(?:واجه(?:ه|ات|ت(?:ه|ها))|جدار(?:ه|ها|ا)?|جدران(?:ه|ها)?|جدر|حائط(?:ا)?|حوائط)"
                          r"|facades?|façades?|fronts?|walls?")
-_DRAWN_ROOM = re.compile(r"[وبفل]?(?:ال|ل)?(?:مجلس|مجالس|صال(?:ه|ات|ون|ونات)|بهو|رده(?:ه|ات)|غرف(?:ه|ات|تين|تان)?)"
+_DRAWN_ROOM = re.compile(r"[وبفل]?(?:ال|ل)?(?:مجلس(?:ا)?|مجالس|صال(?:ه|ات|ون|ونا|ونات)|بهو(?:ا)?|رده(?:ه|ات)|غرف(?:ه|ات|تين|تان)?)"
                          r"|majlis|halls?|salons?|lobby|lobbies|foyers?|rooms?|bedrooms?")
-_DRAWN_ENTRANCE = re.compile(r"[وبفل]?(?:ال|ل)?(?:مدخل|مداخل)|entrances?|entry|entries")
+_DRAWN_ENTRANCE = re.compile(r"[وبفل]?(?:ال|ل)?(?:مدخل(?:ا)?|مداخل)|entrances?|entry|entries")
 
 
 def shape_drawn(head, shapes, kind):
@@ -1917,6 +1917,8 @@ def _shape_noun_before(tokens, shape):
             start, first = tokens[i][0], tokens[i][2]
             if first[:1] in "وبف" and _SHAPE_NOUN.fullmatch(first[1:]):
                 start += 1                    # «بواجهة»، «وجدران»: the noun without its joining letter
+            if first != head and _DRAWN_ROOM.fullmatch(head) and _DRAWN_WALL.fullmatch(first):
+                head = first                  # «جدار المجلس منحني»: a wall is asked, not a round room
             return start, head, to_new
         gap += 1
         if gap > 2:
@@ -2028,10 +2030,9 @@ def shape_drawn_of(row):
     return row.get("drawn") if row.get("drawn") in DRAWN_KINDS else None
 
 
-def shape_room(row, brief=""):
-    """(family, master) of the room a shape row names, read in its own words first and
-    then in the rest of its clause, the nearest name first («جدار مائل في الصالة» is the
-    living room's); (None, False) when its clause names none (the building's face)."""
+def _shape_clause(row, brief=""):
+    """(label, before, after) of a shape row, plain: its own words, and the rest of its
+    clause before and after them."""
     label = plain(str(row.get("label") or "")) if isinstance(row, dict) else ""
     text = brief if isinstance(brief, str) else ""
     span = row.get("source_span") if isinstance(row, dict) and isinstance(row.get("source_span"), dict) else {}
@@ -2042,6 +2043,14 @@ def shape_room(row, brief=""):
         cs = max([m.end() for m in cuts if m.end() <= a] or [0])
         ce = min([m.start() for m in cuts if m.start() >= b] or [len(text)])
         before, after = plain(text[cs:a]), plain(text[b:ce])
+    return label, before, after
+
+
+def shape_room(row, brief=""):
+    """(family, master) of the room a shape row names, read in its own words first and
+    then in the rest of its clause, the nearest name first («جدار مائل في الصالة» is the
+    living room's); (None, False) when its clause names none (the building's face)."""
+    label, before, after = _shape_clause(row, brief)
     order = list(_SHAPE_FAMILY_ORDER) + [f for f in FAMILIES if f not in _SHAPE_FAMILY_ORDER]
     best = None
     for rank, family in enumerate(order):
@@ -2062,9 +2071,32 @@ def shape_room(row, brief=""):
     return family, master
 
 
+def _bare_words(text):
+    """The words of plain ``text`` without their article («النساء», «للنساء» and «نساء» alike)."""
+    return {w for w in (re.sub(r"^(?:[وبفك]?ال|[وبفك]?لل)", "", t) for t in re.findall(r"\w+", text)) if len(w) > 1}
+
+
+def _named_hosts(hosts, label, before, after):
+    """The rooms of ``hosts`` the shape's words name by the words that tell their names
+    apart («مجلس النساء» of a plan with «مجلس الرجال» and «مجلس النساء»), read in the
+    row's own words first and then in its clause; all of them when the words name none
+    of them, or all."""
+    if len(hosts) < 2:
+        return hosts
+    words = [_bare_words(plain(_name(room))) for _, room in hosts]
+    common = set.intersection(*words)
+    for part in (label, before + " " + after):
+        said = _bare_words(part)
+        hit = [host for host, own in zip(hosts, words) if (own - common) & said]
+        if hit and len(hit) < len(hosts):
+            return hit
+    return hosts
+
+
 def shape_hosts(model, row, brief=""):
     """[(template, room)] of the rooms a drawn shape row may be drawn in: the rooms of
-    the kind it names, or every room when it names none."""
+    the kind it names (the ones it names by name, when it does), or every room when it
+    names none."""
     family, master = shape_room(row, brief)
     out, seen = [], set()
     for template, room in _rooms(model):
@@ -2073,7 +2105,9 @@ def shape_hosts(model, row, brief=""):
         if family is None or in_family(room, family, master):
             seen.add((template, room.get("id")))
             out.append((template, room))
-    return out
+    if family is None:
+        return out
+    return _named_hosts(out, *_shape_clause(row, brief))
 
 
 def _has_drawn(room, drawn):
@@ -2100,8 +2134,8 @@ def drawn_note(row, placed):
     if placed:
         return ("طلبتَ %s، فرُسم بجدار خارجي منحني؛ أما غرفة دائرية بالكامل فلا يرسمها ACS بعد." % words
                 if row.get("part") is True else None)
-    return ("طلبتَ %s، ولم يتّسع المخطط لرسمه على جدار خارجي دون أن يمسّ غرفة أخرى أو بابًا أو حدود "
-            "الأرض، فرُسم هذا الجزء بجدران مستقيمة." % words)
+    return ("طلبتَ %s، ولم يتّسع المخطط لرسمه على جدار خارجي دون أن يمسّ غرفة أخرى "
+            "أو بابًا أو موقفًا، أو يخرج عن المساحة القابلة للبناء، فرُسم هذا الجزء بجدران مستقيمة." % words)
 
 
 # ── an element the owner asks for that ACS does not draw yet (B6, 2026-12-10) ──
