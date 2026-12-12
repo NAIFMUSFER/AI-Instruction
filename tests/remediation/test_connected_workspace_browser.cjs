@@ -140,7 +140,7 @@ async function verifyPromptStarters(page,port,width){
  await page.locator('[data-option="A"]').click();
  const dialogText=await page.locator('#cwPaidConfirmText').textContent();
  // Rule 5 (live QA 2026-12-02): the cost said one way everywhere: AI requests, free in the trial; never the unexplained «الرصيد».
- assert.ok(dialogText.includes('من ثلاث إلى عشر دقائق')&&dialogText.includes('التكلفة: حتى 8 طلبات للذكاء الاصطناعي، مجانًا في الفترة التجريبية')&&!dialogText.includes('رصيد'),'the paid confirmation states the time and the cost: '+dialogText);
+ assert.ok(dialogText.includes('من ثلاث إلى عشر دقائق')&&dialogText.includes('التكلفة: حتى 12 طلبًا للذكاء الاصطناعي، مجانًا في الفترة التجريبية')&&!dialogText.includes('رصيد'),'the paid confirmation states the time and the cost: '+dialogText);
  assert.equal(await page.locator('#cwPaidConfirmNotDoneLead').textContent(),'في طلبك ما لا نرسمه بعد (1)، وننفّذ الباقي. لا يمنعك هذا من اعتماد التصميم، ويمكنك تعديل طلبك قبل البدء:');
  assert.deepEqual(await page.locator('#cwPaidConfirmNotDoneList li').allTextContents(),[GABLE],'the quick generator says it before the run');
  assert.equal(await page.locator('#cwEditRequest').isVisible(),true);

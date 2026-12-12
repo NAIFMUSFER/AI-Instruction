@@ -266,9 +266,10 @@ await check('an owner\'s own front-setback choice that cannot hold the stalls is
 
 await check('step ٢ states the call ceiling the paid dialog will send', () => {
   assert.ok(!source.includes('بحد أعلى 12 طلبًا'), 'no fixed number in the markup');
-  const nodes = {cwBudget: {value: '8'}, cwDesignerHint: {textContent: ''}};
+  const nodes = {cwBudget: {value: '12'}, cwDesignerHint: {textContent: ''}};
   const code = slice('function generationCalls(program,requirements){', '// Audit UXD-02: a start refused') + slice('function callsHint(){', '\nasync function handleJob(');
-  for (const [budget, reading, words] of [['8', {}, 'بحد أعلى 8 طلبات'], ['8', {program: {levels: [{}, {}, {}]}}, 'بحد أعلى 12 طلبًا'], ['3', {}, 'بحد أعلى 3 طلبات']]) {
+  // The default is 12 (live 2026-12-12); a limit chosen lower is sent as chosen, whatever the storeys.
+  for (const [budget, reading, words] of [['12', {}, 'بحد أعلى 12 طلبًا'], ['12', {program: {levels: [{}, {}, {}]}}, 'بحد أعلى 12 طلبًا'], ['10', {program: {levels: [{}, {}, {}]}}, 'بحد أعلى 10 طلبات'], ['6', {program: {levels: [{}, {}, {}]}}, 'بحد أعلى 6 طلبات'], ['3', {}, 'بحد أعلى 3 طلبات']]) {
     nodes.cwBudget.value = budget;
     const context = vm.createContext({$: id => nodes[id], briefReader: {command: () => reading}});
     vm.runInContext(code, context);
