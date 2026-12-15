@@ -637,7 +637,11 @@ def _unconfirmed_start(job_id, client, began, exc):
         # A reply that is not a session, and no session holds the job: as before.
         D.discard_files(exc.plan_files, client)
         _log("designer_start_failed", request_id=job_id, error_code=exc.code)
-        raise _refuse("DESIGNER_START_FAILED")
+        refusal = _refuse("DESIGNER_START_FAILED")
+        # FB-02 round 4 (independent review): a 2xx came back, so a session the
+        # listing did not show may still run and spend: the start keeps its hold.
+        refusal.may_have_run = True
+        raise refusal
     _warn("designer_start_answer_lost", request_id=job_id, found=False)
     return {"kind": KIND, "session_id": None, "start": UNCONFIRMED_START, "plan_files": list(exc.plan_files)}
 

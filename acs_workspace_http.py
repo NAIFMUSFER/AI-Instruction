@@ -1165,6 +1165,11 @@ class WorkspaceMiddleware:
                     None if DESIGNER.unlimited(actor_id) else DESIGNER.per_account_limit(), plan,
                     command.get("draw_kit") is True, **({"references": references} if references else {}))
             except PlanError as exc:
+                if getattr(exc, "may_have_run", False) and held is not None and not held["again"]:
+                    # FB-02 round 4: the provider answered, so a session may run unseen:
+                    # its hold is kept at its held amount (an unknown cost), never released.
+                    opened = True
+                    await asyncio.to_thread(SPEND.settle, store, held["hold"], None, "designer")
                 failed = {"state": "FAILED", "error_code": str(exc.code)[:80],
                           "finished_at": datetime.now(timezone.utc).isoformat()}
                 await asyncio.to_thread(store._request, "PATCH", _job_query(project_id, job_id), failed)

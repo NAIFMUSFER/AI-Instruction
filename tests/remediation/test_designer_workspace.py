@@ -1645,6 +1645,10 @@ class Http(unittest.IsolatedAsyncioTestCase):
             status, body = await self.design()
         self.assertEqual(body["error"]["code"], "DESIGNER_START_FAILED")
         self.assertEqual(self.table.rows[JOB]["state"], "FAILED", "no job is left RUNNING")
+        # FB-02 round 4: a 2xx came back, so a session the listing did not show may
+        # still run: the start keeps its hold at the held amount, never released.
+        hold = H.SPEND.MEMORY.rows["job:" + JOB]
+        self.assertEqual((hold["state"], hold["spent"], hold["basis"]), ("SETTLED", 500, "reserved"))
 
     async def test_a_lost_start_no_longer_blocks_the_project(self):
         lost = "88888888-8888-4888-8888-888888888888"
