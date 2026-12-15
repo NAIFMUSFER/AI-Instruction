@@ -6,7 +6,7 @@ import { withContextDetails } from './context-details.mjs';
 import { withDefaultRoof } from './roof.mjs';
 import { apartmentDoorPairs } from './apartment-door-pairs.mjs';
 import { preview as plotPreview, statedSetbacks } from './plot-rules.mjs';
-import { NEGATION, NOT_NEEDED, flatRooms, roomSizes, statedShapes, statedFeatures } from './brief-program.mjs';
+import { NEGATION, NOT_NEEDED, flatRooms, roomSizes, statedShapes, statedFeatures, ruledOutWords } from './brief-program.mjs';
 import { CENTRELINE, clearRoomSize, fmt } from './room-dimensions.mjs';
 import { roomMinimums } from '../generated/requirement-metrics.mjs';
 export { apartmentDoorPairs };
@@ -1098,6 +1098,8 @@ export function apartmentConfirmation(model) {
   return {title:'فهمنا:',rows,notDrawn,sizes,assumed:rows.filter(row=>row.assumed).length,warned:rows.filter(row=>row.warn).length};
 }
 
+// Elements the free draft refuses or lists as not drawn when the brief asks for them.
+const RULED_HERE=['basement','annex','pool','maid_room','driver_room','majlis_women','light_well'];
 function buildRequestedApartment(t,form,options) {
   const brief=options.understanding, size=dimensions(t), stated=occupiedFloorCount(t), listedFloors=listedFloorCount(t);
   // Text and form both stated must agree. A disagreement is never settled silently:
@@ -1205,7 +1207,11 @@ function buildRequestedApartment(t,form,options) {
     cannotDraw('bathrooms','دورات المياه: طلبت '+otherBaths+' في كل شقة، وترسم المسودة المجانية 3: دورة مياه الضيوف وحمام مشترك وحمام الجناح',
       'يرسم هذا التوزيع ثلاث دورات مياه في كل شقة: دورة مياه الضيوف وحمام مشترك وحمام الجناح. يلزم توزيع آخر لعدد دورات المياه المطلوب.');
   // A restriction explicitly excluded in the brief should not prevent a supported plan.
-  const positive=t.replace(/(?:لا\s+(?:يوجد|توجد|اريد|ابي|يتضمن|يشمل)(?:\s+(?:بها|فيها|به|فيه))?\s+|(?<![ء-ي])و?لا\s+|بلا\s*|(?:ب|من\s+)?دون\s+)(?:اي\s*)?(?:ال)?(?:قبو|بدروم|افنيه|فناء|حوش|دوبلكس|دوبليكس|منور|مناور|ملحق|محلات|مواقف|مجلس|مسبح|غرفه\s+(?:خادمه|سائق))/g,'');
+  // The shared reader's ruled-out words go first (FB-04): «مابي قبو», «المسبح ماله داعي»,
+  // «ما نبي مجلس نساء» say what «بدون» says, so they neither refuse the draft nor list an
+  // element as not drawn.
+  const ruledWords=RULED_HERE.map(key=>ruledOutWords(t,key)).filter(Boolean);
+  const positive=ruledWords.reduce((s,w)=>s.split(w).join(' '),t).replace(/(?:لا\s+(?:يوجد|توجد|اريد|ابي|يتضمن|يشمل)(?:\s+(?:بها|فيها|به|فيه))?\s+|(?<![ء-ي])و?لا\s+|بلا\s*|(?:ب|من\s+)?دون\s+)(?:اي\s*)?(?:ال)?(?:قبو|بدروم|افنيه|فناء|حوش|دوبلكس|دوبليكس|منور|مناور|ملحق|محلات|مواقف|مجلس|مسبح|غرفه\s+(?:خادمه|سائق))/g,'');
   if(/قبو|بدروم/.test(positive)) unsupported('يتضمن وصفك قبواً. يدعم مخطط الشقق المحلي الأدوار فوق الأرض فقط.');
   // Requests the local plan cannot draw are never dropped silently: listed before drawing, or refused.
   if(/(?<![ء-ي])(?:و|ب|ل)?(?:ال)?(?:منور|مناور)(?![ء-ي])/.test(positive))
@@ -1235,7 +1241,7 @@ function buildRequestedApartment(t,form,options) {
   // The local plan always reserves one elevator shaft beside the shared stair.
   // «ما أبي مصعد», «مو لازم مصعد», «المصعد مو لازم» rule it out as «بدون مصعد» does (review 51).
   if(new RegExp('(?<![\\p{L}\\p{N}_])(?:'+NEGATION+'|دون|لا\\s+(?:ابي|نبي|اريد|نريد|يوجد|نحتاج|احتاج))\\s+(?:اي\\s+)?(?:ال)?مصعد'
-    +'|(?<![ء-ي])(?:ال)?مصعد\\s+(?:\\S+\\s+)?'+NOT_NEEDED+'(?![ء-ي])','u').test(t))
+    +'|(?<![ء-ي])(?:ال)?مصعد\\s+(?:\\S+\\s+)?'+NOT_NEEDED+'(?![ء-ي])','u').test(t)||ruledOutWords(t,'elevator'))
     cannotDraw('no_elevator','بدون مصعد: تحجز المسودة المجانية حيّزاً لمصعد واحد بجانب الدرج','تحجز المسودة المجانية حيّزاً لمصعد واحد بجانب الدرج.');
   if(/(?<![ء-ي])(?:ال)?مصعد(?:ين|ان)(?![ء-ي])|(?:2|اثنين|اثنان)\s+مصاعد/.test(positive))
     cannotDraw('two_elevators','مصعدان: ترسم المسودة المجانية حيّزاً لمصعد واحد','ترسم المسودة المجانية حيّزاً لمصعد واحد.');

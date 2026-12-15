@@ -1,4 +1,4 @@
-import {flatRooms,roomTotals} from './brief-program.mjs';
+import {flatRooms,roomTotals,NEGATION,NOT_NEEDED,ruledOutWords} from './brief-program.mjs';
 const normalize = text => text.normalize('NFKC').replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)>0x6ef?c.charCodeAt(0)-0x6f0:c.charCodeAt(0)-0x660)).replace(/[أإآ]/g,'ا').replace(/ة/g,'ه');
 const words = {'واحد':1,'واحده':1,'اثنين':2,'اثنتين':2,'ثلاث':3,'ثلاثه':3,'اربع':4,'اربعه':4,'خمس':5,'خمسه':5,'ست':6,'سته':6};
 const quantity = v => words[v] || Number(v);
@@ -27,8 +27,20 @@ export function readResidential(text) {
   // «مواقف في القبو»، «مواقف السيارات بالقبو»، «قبو للمواقف»: «مكان المواقف» «في قبو» (launch test round 3,
   // L3-5: it stayed «تلقائي», and «التالي» asked where the parking goes). The server reads the same words
   // (acs_residential_manifest.BASEMENT_PARKING).
-  if(BASEMENT_PARKING.test(s))out.parking='none';
+  // FB-04 (S0-03): a basement the brief rules out («بدون قبو للمواقف», «مابي مواقف في القبو», «القبو
+  // مو لازم») is never chosen for him.
+  const said=BASEMENT_PARKING.exec(s);
+  if(said&&!ruledOutWords(text,'basement')&&!parkingNegated(s,said))out.parking='none';
   return out;
+}
+// The words around «مواقف في القبو» negate it, in its own clause: a negation at most one word
+// before it, or «مو لازم» / «ماله داعي» right after it.
+const CLAUSE_END=/[.،,؛;\n]/;
+function parkingNegated(s,said){
+  const before=s.slice(0,said.index), from=Math.max(...[...'.،,؛;\n'].map(c=>before.lastIndexOf(c)))+1;
+  const after=s.slice(said.index+said[0].length), to=after.search(CLAUSE_END);
+  return new RegExp('(?:^|\\s)(?:'+NEGATION+')\\s+(?:\\S+\\s+)?$','u').test(before.slice(from))
+    ||new RegExp('^\\s*(?:\\S+\\s+)?'+NOT_NEEDED,'u').test(to<0?after:after.slice(0,to));
 }
 const BASEMENT_PARKING=/(?:مواقف|موقف)(?:\s+(?:ال)?سيارات)?\s+(?:في\s+|ب)(?:ال)?(?:قبو|بدروم)|(?:ال)?(?:قبو|بدروم)\s+(?:لل|ل)?(?:مواقف|سيارات)|basement\s+(?:car\s+)?parking|parking\s+(?:in|at)\s+(?:the\s+)?basement/i;
 // The city a description names («في الرياض», «بمدينة جدة»), for «المدينة»; '' when it names none.
