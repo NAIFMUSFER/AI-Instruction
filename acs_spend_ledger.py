@@ -250,15 +250,20 @@ def team(actor_id):
     return isinstance(actor_id, str) and bool(actor_id) and actor_id != "*" and actor_id in listed
 
 
-def _model():
-    """The model the AI requests go to, as acs_provider resolves it (its own
-    default when ACS_LLM_MODEL is unset); "" when it cannot say (priced at the
-    highest listed price)."""
+def _models():
+    """The models the AI requests may go to, as acs_provider resolves them: the
+    primary (its own default when ACS_LLM_MODEL is unset) and, when one is
+    configured, the fallback; [""] when it cannot say (priced at the highest
+    listed price)."""
     try:
         import acs_provider as PROV
-        return str(PROV.primary().model or "")
+        models = [str(PROV.primary().model or "")]
+        fallback = PROV.fallback()
+        if fallback.ok:
+            models.append(str(fallback.model or ""))
+        return models
     except Exception:                                           # noqa: BLE001 — the dearest price is the safe one
-        return ""
+        return [""]
 
 
 def _output_allowance(path):
@@ -274,13 +279,17 @@ def _output_allowance(path):
 
 
 def request_worst_cents(path):
-    """One request at its worst, at list prices: the configured model's, or the
-    highest listed price when the model has none."""
-    model = _model()
-    if USAGE.list_price(model) is None:
-        model = max(USAGE.LIST_PRICES, key=lambda m: USAGE.LIST_PRICES[m]["output"])
-    usd, _ = USAGE.estimate(model, INPUT_ALLOWANCE[path], _output_allowance(path))
-    return usd * 100
+    """One request at its worst, at list prices: the dearest of the models it
+    may go to (the primary, and the fallback when one is configured: FB-02
+    round 4, the independent review), a model without a list price counting at
+    the highest listed price."""
+    dearest = max(USAGE.LIST_PRICES, key=lambda m: USAGE.LIST_PRICES[m]["output"])
+    worst = 0.0
+    for model in _models():
+        usd, _ = USAGE.estimate(model if USAGE.list_price(model) is not None else dearest,
+                                INPUT_ALLOWANCE[path], _output_allowance(path))
+        worst = max(worst, usd)
+    return worst * 100
 
 
 # FB-02 round 4, the general manager: a design paused at its cap whose next

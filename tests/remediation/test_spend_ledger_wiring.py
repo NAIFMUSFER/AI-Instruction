@@ -561,6 +561,35 @@ class Counts(unittest.TestCase):
         for path in ("quick", "retry", "edit", "reading"):
             self.assertLessEqual(SPEND.request_worst_cents(path), SPEND.CEILING_CENTS[path], path)
 
+    def test_a_worst_request_is_priced_at_the_dearest_model_it_may_go_to(self):
+        # FB-02 round 4 (independent review): a request the fallback answers is
+        # counted at the fallback's price when it is dearer, or at the highest
+        # listed price when it has none; a fallback not configured is not counted.
+        import acs_ai_usage as USAGE
+        cheap, dear = (min(USAGE.LIST_PRICES, key=lambda m: USAGE.LIST_PRICES[m]["output"]),
+                       max(USAGE.LIST_PRICES, key=lambda m: USAGE.LIST_PRICES[m]["output"]))
+
+        def at(model):
+            return USAGE.estimate(model, SPEND.INPUT_ALLOWANCE["quick"], SPEND._output_allowance("quick"))[0] * 100
+
+        drop = ("ACS_LLM_PROVIDER", "ACS_LLM_MODEL", "ACS_LLM_BASE_URL", "ACS_LLM_API_KEY", "ACS_LLM_FALLBACK_PROVIDER",
+                "ACS_LLM_FALLBACK_MODEL", "ACS_LLM_FALLBACK_BASE_URL", "ACS_LLM_FALLBACK_API_KEY", "ANTHROPIC_API_KEY")
+        primary = {"ACS_LLM_PROVIDER": "anthropic", "ACS_LLM_MODEL": cheap, "ACS_LLM_API_KEY": "sk-ant-synthetic-primary"}
+        fallback = {"ACS_LLM_FALLBACK_PROVIDER": "anthropic", "ACS_LLM_FALLBACK_MODEL": dear,
+                    "ACS_LLM_FALLBACK_API_KEY": "sk-ant-synthetic-fallback"}
+        for env, worst, why in ((primary, at(cheap), "no fallback: the primary's price"),
+                                (dict(primary, **fallback), at(dear), "a dearer fallback: its price"),
+                                (dict(primary, **dict(fallback, ACS_LLM_FALLBACK_MODEL="unlisted-model")), at(dear),
+                                 "a fallback without a list price: the highest listed price"),
+                                (dict(primary, **{k: v for k, v in fallback.items() if k != "ACS_LLM_FALLBACK_API_KEY"}),
+                                 at(cheap), "a fallback without its key is never used, never counted")):
+            with self.subTest(why), patch.dict("os.environ", env):
+                for name in drop:
+                    if name not in env:
+                        os.environ.pop(name, None)
+                self.assertAlmostEqual(SPEND.request_worst_cents("quick"), worst, places=6)
+        self.assertLess(at(cheap), at(dear))
+
 
 class Owner(unittest.TestCase):
     def test_owner_and_qa_book_to_their_own_bucket(self):
