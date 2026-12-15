@@ -74,7 +74,10 @@ class UploadTests(unittest.TestCase):
         with self.assertRaises(PlanError):W.generation_command(dict(command(),source_id=SOURCE))
         with self.assertRaises(PlanError):W.generation_command(dict(command(),source_mode='preserve'))
         with self.assertRaises(PlanError):W.generation_command(dict(command(),system_override='client policy'))
-        self.assertEqual(W.generation_command(dict(command(),source_id=SOURCE,source_mode='preserve'))['source_id'],SOURCE)
+        # FB-01: «اقرأ ملفي» needs the owner's type first, refused free without it.
+        with self.assertRaises(PlanError) as raised:W.generation_command(dict(command(),source_id=SOURCE,source_mode='preserve'))
+        self.assertEqual(raised.exception.code,'UPLOAD_TYPE_NEEDED')
+        self.assertEqual(W.generation_command(dict(command(),source_id=SOURCE,source_mode='preserve',building_type='residential'))['source_id'],SOURCE)
 
     def test_vision_uses_actual_image_and_does_not_relayout(self):
         import acs_understand as U
@@ -201,7 +204,7 @@ class SourceLifecycle(unittest.TestCase):
         fixture=fixtures.WorkspaceLifecycle();fixture.setUp()
         try:
             checked=S.validate_upload(upload());row=dict(checked['row'],project_id=PROJECT,created_by=ACTOR)
-            runner=Runner(model());cmd=dict(command(),source_id=SOURCE,source_mode='preserve')
+            runner=Runner(model());cmd=dict(command(),source_id=SOURCE,source_mode='preserve',building_type='residential')
             with patch.object(S,'read_source',return_value=(row,checked['preview'])):
                 rid=W.generate_and_save(fixture.store,PROJECT,ACTOR,cmd,runner=runner)
             self.assertEqual(runner.calls[0][0],'acs_plan_sources:candidate')
