@@ -11,13 +11,18 @@
 // a mention left unclear («بدون قبو ومسبح») is so on both, the storeys a storey ruled out by its
 // order caps are read alike (levelCap, stated_level_max), and what the page asks before generation
 // (unclearItems, unclearQuestion) is what the review notes (unclear_items, unclear_question).
+// FB-04 round 3 (GM decisions of 15 Dec): «بدون دور ثالث» keeps three storeys, named and said as
+// ACS's reading (levelMaxShown = level_max_shown), a storey count typed above it is asked before
+// any paid call, a storey left unclear is not counted, and a floor list beside a negation in
+// another clause («فيلا أرضي وأول، بدون مسبح») is the same count on both readers.
 // No DOM, provider or npm dependency.
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {statedRooms, roomSizes, statesExtraLevel, namesBasement, ruledMentions, ruledOutWords, NEGATION, NOT_NEEDED,
   IN_CLAUSE, ABSENT_METRIC, ABSENT_SHOWN, ONLY_ASKED, EXCEPT, BE_NOT, BE_THERE, PREDICATE, WHOLE_BUILDING, LEVEL_MAX_METRIC,
-  levelCap, unclearItems, unclearQuestion, analyzeBrief} from '../../public/app/core/brief-program.mjs';
+  levelCap, unclearItems, unclearQuestion, analyzeBrief, levelMaxShown, levelMaxKept, briefLevelCap, buildBriefProgram,
+  buildStatedProgram} from '../../public/app/core/brief-program.mjs';
 import {basementRuledOut} from '../../public/app/core/plot-rules.mjs';
 import {roomWords} from '../../public/app/generated/requirement-metrics.mjs';
 
@@ -46,7 +51,9 @@ out = {"rows": [[strip(r) for r in BC.extract(b) if BC.every_path(r)] for b in b
        "parking": [P.basement_ruled_out(b) for b in briefs],
        "keys": keys,
        "words": [BC.NEGATION, BC.NOT_NEEDED, BC.IN_CLAUSE, BC.ABSENT_METRIC, BC.ABSENT_SHOWN],
-       "words2": [BC.ONLY_ASKED, BC.EXCEPT, BC.BE_NOT, BC.BE_THERE, BC.PREDICATE, BC.WHOLE_BUILDING, BC.LEVEL_MAX_METRIC]}
+       "words2": [BC.ONLY_ASKED, BC.EXCEPT, BC.BE_NOT, BC.BE_THERE, BC.PREDICATE, BC.WHOLE_BUILDING, BC.LEVEL_MAX_METRIC],
+       "levels": [[r["expected"] for r in BC.extract(b) if r["metric"] == "level_count"] for b in briefs],
+       "shown": [[BC.level_max_kept(n), BC.level_max_shown(n, " بدون  دور ثالث "), BC.level_max_shown(n)] for n in range(1, 12)]}
 print(json.dumps(out, ensure_ascii=False))`;
 const run = spawnSync('python3', ['-c', script], {input: JSON.stringify(briefs), encoding: 'utf8',
   env: {...process.env, ACS_ENV: 'test'}, maxBuffer: 64 * 1024 * 1024});
@@ -64,6 +71,7 @@ check('one negation pattern: the page holds the same words as the server', () =>
   assert.equal(cases.filter(c => c.group.startsWith('A22')).length, 62);
   assert.deepEqual([ONLY_ASKED, EXCEPT, BE_NOT, BE_THERE, PREDICATE, WHOLE_BUILDING, LEVEL_MAX_METRIC], py.words2);
   assert.equal(cases.filter(c => c.group.startsWith('R2 ')).length, 104);
+  assert.equal(cases.filter(c => c.group.startsWith('R3 ')).length, 14);
 });
 
 check('every phrase gives the same rows on the page as on the server', () => {
@@ -114,6 +122,39 @@ check('the storeys a storey ruled out by its order caps are read alike, in his w
     const cap = statedRooms(c.brief).filter(r => r.metric === LEVEL_MAX_METRIC).map(r => r.expected);
     assert.deepEqual(cap, 'level_max' in c ? [c.level_max] : [], label(c));
   });
+});
+
+check('round 3: the storeys kept are named and said as ACS reading his words, alike', () => {
+  for (let n = 1; n <= 11; n += 1)
+    assert.deepEqual([levelMaxKept(n), levelMaxShown(n, ' بدون  دور ثالث '), levelMaxShown(n)], py.shown[n - 1], String(n));
+  assert.equal(levelMaxShown(3, 'بدون دور ثالث'), '3 أدوار على الأكثر (الأرضي والأول والثاني) — هكذا فهمنا «بدون دور ثالث»');
+});
+
+check('round 3: the floor count a phrase states is the same on the page as on the server', () => {
+  // A22/A15 phrases said in one clause with the negation («فيلا دورين بدون قبو»): the server reads
+  // the count, the page sets it aside for its form (KNOWN-ISSUES.md, FB-04 round 3).
+  const KNOWN = new Set(['A15-N01', 'A15-NX08', 'A15-NX11']);
+  cases.forEach((c, i) => {
+    if (!('level_count' in c)) return;
+    assert.deepEqual(py.levels[i], [c.level_count], label(c));
+    const page = statesExtraLevel(c.brief) ? [] : analyzeBrief(c.brief).candidates.filter(x => x.metric === 'level_count').map(x => x.expected);
+    if (!KNOWN.has(c.id)) assert.deepEqual(page, [c.level_count], label(c));
+  });
+  for (const brief of ['فيلا أرضي وأول بدون مسبح', 'فيلا أرضي، وأول، بدون قبو'])
+    assert.deepEqual(analyzeBrief(brief).candidates.filter(x => x.metric === 'level_count'), [], brief);
+});
+
+check('round 3: a storey count typed above the cap is asked before any paid call', () => {
+  const brief = 'فيلا، بدون دور ثالث';
+  assert.deepEqual(briefLevelCap(brief), {n: 3, words: 'بدون دور ثالث'});
+  assert.equal(briefLevelCap('فيلا 3 أدوار، بدون دور ثالث'), null);
+  const quick = levels => buildBriefProgram({brief, type: 'residential', width: 20, depth: 30, levels});
+  assert.deepEqual(quick(3).requirements.filter(r => /level/.test(r.metric)).map(r => [r.metric, r.expected]),
+    [['level_count', 3], [LEVEL_MAX_METRIC, 3]]);
+  assert.throws(() => quick(4), {message: 'كتبتَ «بدون دور ثالث»، وفهمنا منه 3 أدوار على الأكثر (الأرضي والأول والثاني)، '
+    + 'وفي حقل عدد الأدوار 4: كم عدد الأدوار المطلوب؟ صحّح الوصف أو الحقل قبل التوليد.'});
+  assert.deepEqual(buildStatedProgram({brief, levels: '3'}).requirements.map(r => [r.metric, r.expected]), [['level_count', 3]]);
+  assert.throws(() => buildStatedProgram({brief, levels: '4'}), /وفي حقل عدد الأدوار 4: كم عدد الأدوار المطلوب؟ صحّح الوصف أو الحقل قبل التصميم\./);
 });
 
 check('what is unclear is asked before generation in the words the review notes it in', () => {

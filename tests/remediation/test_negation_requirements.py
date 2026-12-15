@@ -18,9 +18,17 @@ Round 2 (GM decisions of 15 Dec): «لا تنسى المسبح» and «ما أب
 «لا يكون المسبح قريب من المجلس» asks for it with a place, «نبي كل شي الا المسبح» rules it out.
 «بدون قبو ومسبح» rules out the basement and asks about the pool before generation (the page) and
 in the review (BRIEF_UNCLEAR, a note in his words). «بدون دور ثالث» with no storey count is a row
-«عدد الأدوار: دوران على الأكثر» (stated_level_max), held and blocking on every path; a count he
-states wins when it agrees, and one above it («فيلا ثلاث أدوار، بدون دور ثالث») is asked about.
-The fixture holds the GM's probe and the families of his decisions.
+on the storeys (stated_level_max), held and blocking on every path; a count he states wins when
+it agrees, and one above it is asked about. The fixture holds the GM's probe and the families of
+his decisions.
+
+Round 3 (GM decisions of 15 Dec): the ground floor is «الأرضي» and the orders count above it, so
+«بدون دور ثالث» keeps three storeys, said as ACS's reading: «3 أدوار على الأكثر (الأرضي والأول
+والثاني) — هكذا فهمنا «بدون دور ثالث»». A storey count above it from the form or an edit is asked
+about, never silent; «أضف دور ثالث» in an edit is his newer word and lifts the cap, the review
+saying so with both his words; «بدون قبو وملحق علوي» leaves the annex unclear, neither counted nor
+planned, and zoning names it in his words; «فيلا أرضي وأول، بدون مسبح» is two storeys on both
+readers.
 
 Offline: temporary SQLite stores and stand-in providers; no network, no paid call.
 """
@@ -85,6 +93,9 @@ class Phrases(unittest.TestCase):
         self.assertEqual({g for g in groups if g.startswith("R2 ") and g != "R2 GM probe"},
                          {"R2 " + f for f in families})
         self.assertEqual(sum(c["id"].startswith("R2-") and c["group"] != "R2 GM probe" for c in CASES), 79)
+        # FB-04 round 3: the floor convention, the floor list beside a negation, the unclear storey.
+        self.assertEqual({g: groups.count(g) for g in groups if g.startswith("R3 ")},
+                         {"R3 floor convention": 5, "R3 floor list": 6, "R3 unclear storey": 3})
 
     def test_each_phrase_is_read_as_the_owner_meant_it(self):
         for case in CASES:
@@ -316,6 +327,26 @@ class EndToEnd(unittest.TestCase):
         self.assertNotIn("UNASKED_BASEMENT", {i["code"] for i in typed["blocking"]})
         self.assertIn("UNASKED_BASEMENT", {i["code"] for i in typed["advisory"]})
 
+    def test_an_annex_left_unclear_is_neither_counted_nor_planned(self):
+        # Round 3 (decision 4): «بدون قبو وملحق علوي»: until he answers, the annex is no storey of
+        # his count and zoning names it in his words, as his words, not a planning assumption.
+        brief = "فيلا دورين، بدون قبو وملحق علوي"
+        self.assertFalse(B.extra_level(B.plain(brief)))
+        self.assertEqual([r["expected"] for r in rows_of(brief, "level_count")], [2])
+        annex = villa()
+        annex["floors"]["roof"] = {"rooms": [room(30, "غرفة نوم السائق", "bedroom", 0, 0, 4, 4)]}
+        annex["levels"].append({"id": "R", "name": "الملحق العلوي", "template": "roof", "index": 2, "elevation": 7})
+        [found] = [f for f in DZ.storey_findings(annex, brief) if f.get("kind") == "roof_annex"]
+        self.assertEqual((found["code"], found["unclear"]), ("UNASKED_STOREY", "annex"))
+        self.assertEqual(found["ar"], "كتبتَ في وصفك «بدون قبو وملحق»، ولم يتضح هل «ملحق» مستبعد أيضًا أم مطلوب، وفي "
+                                      "التصميم ملحق علوي (R). لا يُضاف قبل أن يجيب المالك: احذفه من التصميم، أو اسأله "
+                                      "أن يكتب «بدون ملحق» أو «مع ملحق» في الوصف.")
+        [said] = [i["message"] for i in TR._dwelling(annex, brief) if i["code"] == "UNASKED_STOREY"]
+        self.assertTrue(said.startswith("كتبتَ في وصفك «بدون قبو وملحق»، ولم يتضح هل «ملحق» مستبعد"), said)
+        self.assertNotIn(TR.SPEC["assumption_ar"], said)       # his words, not a planning assumption
+        _, advisory = B.check(villa(), AD.requirements_for(None, [], brief), brief)
+        self.assertEqual([a["requirement_id"] for a in advisory if a["code"] == B.UNCLEAR_CODE], ["brief-unclear-annex"])
+
     def test_the_storeys_are_found_as_the_type_review_finds_them(self):
         annex = villa()
         annex["floors"]["roof"] = {"rooms": [room(30, "غرفة نوم السائق", "bedroom", 0, 0, 4, 4)]}
@@ -516,6 +547,44 @@ class ChatRequests(unittest.TestCase):
         self.assertEqual([(r["metric"], r["expected"]) for r in basement], [(B.ABSENT_METRIC, 1)])
         self.assertEqual(B.check(villa(basement=True), rows, brief)[0], [])
 
+    def test_add_the_third_storey_lifts_the_cap_in_both_his_words(self):
+        # Round 3 (decision 3): his newer word replaces the cap for the project; no dead end.
+        from types import SimpleNamespace
+        from acs_plan_projection import _requirements
+        brief, rows, changes = self.follow(CAP_BRIEF, "أضف دور ثالث")
+        [cap] = [r for r in rows if r["metric"] == B.LEVEL_MAX_METRIC]
+        self.assertEqual((cap["lifted"], cap["expected"], cap["source_id"], cap["shown"]),
+                         (True, None, B.CHAT_SOURCE, "بلا حد أعلى — كما في طلبك الأحدث «أضف دور ثالث»"))
+        self.assertEqual(changes, [("عدد الأدوار", "3 أدوار على الأكثر", cap["shown"])])
+        _requirements(SimpleNamespace(requirements_json=json.dumps(rows, ensure_ascii=False), brief=brief))
+        blocking, advisory = B.check(storeys(villa(), 4), rows, brief)
+        self.assertEqual(blocking, [])
+        self.assertIn("كتبتَ في وصفك «بدون دور ثالث»، ثم طلبتَ في تعديلك «أضف دور ثالث». اعتمد ACS طلبك الأحدث: لم يعد "
+                      "عدد الأدوار محدودًا بما فهمناه من وصفك، وهو 3 أدوار على الأكثر (الأرضي والأول والثاني). هذه "
+                      "ملاحظة لا تمنع الاعتماد.", [a["message"] for a in advisory])
+        # It stays lifted through the next edit, and the brief's words do not bring the cap back.
+        later, kept, _ = B.follow_chat_request(villa(), villa(), brief, rows, "كبّر المطبخ إلى 5 × 4")
+        self.assertEqual([r.get("lifted") for r in B.rows_for(kept, later) if r["metric"] == B.LEVEL_MAX_METRIC], [True])
+        # A storey he only names, or one under the cap, lifts nothing.
+        for text in ("أضف غرفة نوم في الدور الثالث", "أضف دور ثاني"):
+            with self.subTest(text):
+                _, rows, changes = self.follow(CAP_BRIEF, text)
+                self.assertEqual(([r.get("lifted") for r in rows if r["metric"] == B.LEVEL_MAX_METRIC], changes),
+                                 ([None], []))
+
+    def test_a_count_above_the_cap_in_an_edit_is_asked(self):
+        # Round 3 (decision 2): «اجعلها 4 أدوار» is asked about, in both his words; a count at or
+        # under the cap answers it, and the cap holds again.
+        brief, rows, changes = self.follow(CAP_BRIEF, "اجعلها 4 أدوار")
+        self.assertEqual(changes, [])
+        blocking, advisory = B.check(storeys(villa(), 4), rows, brief)
+        self.assertEqual(blocking, [])
+        self.assertIn("كتبتَ في وصفك «بدون دور ثالث»، وفهمنا منه 3 أدوار على الأكثر (الأرضي والأول والثاني)، وطلبتَ في "
+                      "تعديلك «4 أدوار»؛ ولم يتضح عدد الأدوار المطلوب، فلم يطبّق ACS هذا الحد على التصميم. اكتب العدد "
+                      "الذي تريده. هذه ملاحظة لا تمنع الاعتماد.", [a["message"] for a in advisory])
+        brief, rows, _ = B.follow_chat_request(villa(), villa(), brief, rows, "اجعلها 3 أدوار")
+        self.assertEqual(len(B.check(storeys(villa(), 4), rows, brief)[0]), 1)
+
     def test_what_keeps_or_counts_is_no_ruling_out(self):
         for brief, text in (("فيلا دورين مع مسبح", "بدون تغيير المسبح، كبّر المطبخ إلى 5 × 4"),
                             ("فيلا دورين مع مصعد", "لا تشيل المصعد"),
@@ -591,25 +660,28 @@ class StoreyCap(unittest.TestCase):
         return [(r["expected"], r["evidence"], r["label"], r["shown"]) for r in rows if r["metric"] == B.LEVEL_MAX_METRIC]
 
     def test_the_row_in_his_words_on_every_reader(self):
-        want = [(2, "بدون دور ثالث", "عدد الأدوار", "دوران على الأكثر — كما في وصفك")]
+        # Round 3: the ground floor and the orders above it; the count is our reading, said so.
+        want = [(3, "بدون دور ثالث", "عدد الأدوار",
+                 "3 أدوار على الأكثر (الأرضي والأول والثاني) — هكذا فهمنا «بدون دور ثالث»")]
         self.assertEqual(self.cap(B.extract(CAP_BRIEF)), want)
         self.assertTrue(B.every_path(rows_of(CAP_BRIEF, B.LEVEL_MAX_METRIC)[0]))
         self.assertEqual(self.cap(AD.requirements_for(None, [], CAP_BRIEF)), want)            # the designer
         self.assertEqual(self.cap(S.stated_rows({"brief": CAP_BRIEF, "requirements": []})), want)  # quick
         self.assertEqual(self.cap(S.stated_rows({"brief": CAP_BRIEF, "source_id": "s"})), want)   # a file
         self.assertEqual(self.cap(B.rows_for([], CAP_BRIEF)), want)                           # any version
-        for brief, n in (("فيلا، ما نبي دور رابع", 3), ("فيلا، مابي دور خامس", 4), ("فيلا، الدور الثالث لا", 2),
-                         ("فيلا، بلا دور ثالث", 2), ("فيلا، لا نريد طابق ثالث", 2)):
+        for brief, n in (("فيلا، ما نبي دور رابع", 4), ("فيلا، مابي دور خامس", 5), ("فيلا، الدور الثالث لا", 3),
+                         ("فيلا، بلا دور ثالث", 3), ("فيلا، لا نريد طابق ثالث", 3), ("فيلا، بدون دور ثاني", 2)):
             with self.subTest(brief):
                 self.assertEqual([r["expected"] for r in rows_of(brief, B.LEVEL_MAX_METRIC)], [n])
 
     def test_a_design_over_the_cap_blocks_in_his_words(self):
         rows = AD.requirements_for(None, [], CAP_BRIEF)
         self.assertEqual(B.check(villa(), rows, CAP_BRIEF)[0], [])
-        self.assertEqual(B.check(storeys(villa(), 2), rows, CAP_BRIEF)[0], [])
-        [block] = B.check(storeys(villa(), 3), rows, CAP_BRIEF)[0]
-        self.assertEqual(block["message"], "كتبتَ في وصفك «بدون دور ثالث»، وفي التصميم 3 أدوار: الدور الأرضي (L0)، "
-                                           "الدور الأول (L1)، الدور 2 (L2). صحّح التصميم أو غيّر طلبك قبل الاعتماد.")
+        self.assertEqual(B.check(storeys(villa(), 3), rows, CAP_BRIEF)[0], [])
+        [block] = B.check(storeys(villa(), 4), rows, CAP_BRIEF)[0]
+        self.assertEqual(block["message"], "كتبتَ في وصفك «بدون دور ثالث»، وفهمنا منه 3 أدوار على الأكثر (الأرضي والأول "
+                                           "والثاني)، وفي التصميم 4 أدوار: الدور الأرضي (L0)، الدور الأول (L1)، الدور 2 "
+                                           "(L2)، الدور 3 (L3). صحّح التصميم أو غيّر طلبك قبل الاعتماد.")
         # A basement or a roof annex is no storey of the count.
         self.assertEqual(B.check(villa(basement=True), rows, CAP_BRIEF)[0], [])
 
@@ -621,34 +693,65 @@ class StoreyCap(unittest.TestCase):
         self.assertEqual(B.unclear_items(brief), [])
         self.assertEqual(DZ.stated_storeys(brief), 2, "«دور ثالث» ruled out names no storey of the villa")
         self.assertIsNone(DZ.stated_storeys(CAP_BRIEF))
-        # A count read on the page but set aside by the server's floor reader is still held:
-        # the cap stays on the rows the server holds, and the page's count wins where it is sent.
+        # Round 3 (decision 5): the floor list beside a negation in another clause is read by the
+        # server as by the page, and his count wins there too.
         listed = "فيلا أرضي وأول، بدون دور ثالث"
-        self.assertEqual(self.cap(B.rows_for(AD.requirements_for(None, [], listed), listed))[0][0], 2)
-        sent = [{"id": "c", "metric": "level_count", "expected": 2, "source": "requested", "source_id": B.SOURCE_ID}]
-        self.assertEqual(self.cap(B.rows_for(sent, listed)), [])
+        self.assertEqual([r["expected"] for r in rows_of(listed, "level_count")], [2])
+        self.assertEqual(self.cap(B.rows_for(AD.requirements_for(None, [], listed), listed)), [])
+        for brief in ("فيلا أرضي وأول بدون مسبح", "فيلا أرضي، وأول، بدون قبو"):      # set aside on both
+            self.assertEqual(rows_of(brief, "level_count"), [], brief)
+        # A revision that holds no count of his (a plan read from a file) still holds the cap.
+        self.assertEqual(self.cap(B.rows_for([], listed))[0][0], 3)
+        # «فيلا ثلاث أدوار، بدون دور ثالث»: three is the cap, so his count agrees and wins.
+        agrees = "فيلا ثلاث أدوار، بدون دور ثالث"
+        self.assertEqual(([r["expected"] for r in rows_of(agrees, "level_count")], rows_of(agrees, B.LEVEL_MAX_METRIC),
+                          B.unclear_items(agrees)), ([3], [], []))
 
     def test_a_count_above_it_is_asked_never_picked(self):
-        brief = "فيلا ثلاث أدوار، بدون دور ثالث"
-        self.assertEqual([r["expected"] for r in rows_of(brief, "level_count")], [3])
+        brief = "فيلا أربعة أدوار، بدون دور ثالث"
+        self.assertEqual([r["expected"] for r in rows_of(brief, "level_count")], [4])
         self.assertEqual(rows_of(brief, B.LEVEL_MAX_METRIC), [])
         [item] = B.unclear_items(brief)
-        self.assertEqual(B.unclear_question(item), "كتبتَ «ثلاث أدوار» و«بدون دور ثالث»: كم عدد الأدوار المطلوب؟ "
+        self.assertEqual(B.unclear_question(item), "كتبتَ «أربعة أدوار» و«بدون دور ثالث»: كم عدد الأدوار المطلوب؟ "
                                                    "اكتب العدد الذي تريده في الوصف أو في حقل عدد الأدوار.")
         _, advisory = B.check(villa(), AD.requirements_for(None, [], brief), brief)
         said = [a for a in advisory if a["code"] == B.UNCLEAR_CODE]
         self.assertEqual([(a["requirement_id"], a["severity"]) for a in said], [("brief-level-cap", "advisory")])
-        self.assertIn("كتبتَ في وصفك «ثلاث أدوار» و«بدون دور ثالث»", said[0]["message"])
+        self.assertEqual(said[0]["message"], "كتبتَ في وصفك «أربعة أدوار» و«بدون دور ثالث»، ولم يتضح عدد الأدوار المطلوب، "
+                                             "فلم يطبّق ACS الحد الأعلى للأدوار على التصميم. اكتب العدد الذي تريده. "
+                                             "هذه ملاحظة لا تمنع الاعتماد.")
+
+    def test_a_count_typed_above_it_is_asked_never_silent(self):
+        # Round 3 (decision 2): the form's count above the cap is a conflict, noted in both his
+        # words on every reader of the version; the page asks before any paid call
+        # (test_negation_parity.mjs).
+        form = {"id": "f", "metric": "level_count", "expected": 4, "source": "requested", "source_id": "brief:form",
+                "evidence": "عدد الأدوار: 4"}
+        note = ("كتبتَ في وصفك «بدون دور ثالث»، وفهمنا منه 3 أدوار على الأكثر (الأرضي والأول والثاني)، وفي حقل عدد "
+                "الأدوار 4؛ ولم يتضح عدد الأدوار المطلوب، فلم يطبّق ACS هذا الحد على التصميم. اكتب العدد الذي تريده. "
+                "هذه ملاحظة لا تمنع الاعتماد.")
+        for rows in (AD.requirements_for(None, [], CAP_BRIEF) + [form], [form],
+                     S.stated_rows({"brief": CAP_BRIEF, "requirements": [form]})):
+            with self.subTest(len(rows)):
+                blocking, advisory = B.check(storeys(villa(), 4), rows, CAP_BRIEF)
+                self.assertEqual(blocking, [])
+                self.assertIn(note, [a["message"] for a in advisory])
+        # A count at or under the cap is his and agrees: no note, and the cap holds.
+        agrees = dict(form, expected=3, evidence="عدد الأدوار: 3")
+        rows = AD.requirements_for(None, [], CAP_BRIEF) + [agrees]
+        self.assertEqual([a for a in B.check(storeys(villa(), 3), rows, CAP_BRIEF)[1] if "حقل عدد" in a["message"]], [])
+        self.assertEqual(len(B.check(storeys(villa(), 4), rows, CAP_BRIEF)[0]), 1)
 
     def test_the_owner_may_keep_the_storeys_drawn(self):
         rows = AD.requirements_for(None, [], CAP_BRIEF)
         cap = rows_of(CAP_BRIEF, B.LEVEL_MAX_METRIC)[0]
-        self.assertEqual(B.design_value(storeys(villa(), 3), cap, CAP_BRIEF), 3)
-        kept = [dict(r, expected=3) if r["metric"] == B.LEVEL_MAX_METRIC else r for r in rows]
-        self.assertEqual(B.check(storeys(villa(), 3), kept, CAP_BRIEF)[0], [])
+        self.assertEqual(B.design_value(storeys(villa(), 4), cap, CAP_BRIEF), 4)
+        self.assertEqual(B.shown(cap, 4), "4 أدوار — كما في التصميم")
+        kept = [dict(r, expected=4) if r["metric"] == B.LEVEL_MAX_METRIC else r for r in rows]
+        self.assertEqual(B.check(storeys(villa(), 4), kept, CAP_BRIEF)[0], [])
 
 
-# The brief of every path below: two storeys at most, no basement, and a pool asked about.
+# The brief of every path below: three storeys at most, no basement, and a pool asked about.
 STOREY_BRIEF = "موقع بعرض 20 متر، بدون دور ثالث، بدون قبو ومسبح"
 
 
@@ -657,19 +760,21 @@ def storeys_said(items):
 
 
 class EveryPathStoreys(EveryPath):
-    """GM decisions 3 and 4 on every path: the cap blocks a third storey in his words, and the
-    pool he left unclear is a note in his words, never a row."""
+    """GM decisions 3 and 4 on every path: the cap blocks a fourth storey in his words (round 3:
+    the ground floor and the orders above it), and the pool he left unclear is a note in his
+    words, never a row."""
     def refused_storeys(self, rid):
         ws = S.workspace(self.store, PROJECT, ACTOR)
         rows = json.loads(ws.get(rid).requirements_json)
-        self.assertIn((B.LEVEL_MAX_METRIC, 2), {(r["metric"], r.get("expected")) for r in rows})
+        self.assertIn((B.LEVEL_MAX_METRIC, 3), {(r["metric"], r.get("expected")) for r in rows})
         self.assertNotIn("pool", {r.get("key") for r in rows})
         review = ws.review(rid)
         self.assertFalse(review["can_approve"])
         said = storeys_said(review["issues"])
         self.assertEqual(len(said), 1, review["issues"])
         self.assertEqual(said[0]["code"], "REQUIREMENT_MISMATCH")
-        self.assertIn("كتبتَ في وصفك «بدون دور ثالث»، وفي التصميم 3 أدوار", said[0]["message"])
+        self.assertIn("كتبتَ في وصفك «بدون دور ثالث»، وفهمنا منه 3 أدوار على الأكثر (الأرضي والأول والثاني)، "
+                      "وفي التصميم 4 أدوار", said[0]["message"])
         self.asked(review)
         return said[0]
 
@@ -680,7 +785,7 @@ class EveryPathStoreys(EveryPath):
 
     def test_the_designer_path(self):
         row = {"id": JOB, "expected_head": None, "resume_command": {"brief": STOREY_BRIEF, "action": "design"}}
-        rid = DW.admit(self.store, PROJECT, ACTOR, row, AD.normalise_building(storeys(villa(), 3)))
+        rid = DW.admit(self.store, PROJECT, ACTOR, row, AD.normalise_building(storeys(villa(), 4)))
         self.refused_storeys(rid)
 
     def test_the_designer_path_without_a_pool_is_not_refused_for_it(self):
@@ -693,7 +798,7 @@ class EveryPathStoreys(EveryPath):
     def test_the_quick_generator(self):
         from test_connected_workspace import Runner
         rid = S.generate_and_save(self.store, PROJECT, ACTOR, generate_command(STOREY_BRIEF),
-                                  runner=Runner(storeys(workspace_model(), 3)))
+                                  runner=Runner(storeys(workspace_model(), 4)))
         self.refused_storeys(rid)
 
     def test_a_written_edit_that_draws_it(self):
@@ -707,7 +812,7 @@ class EveryPathStoreys(EveryPath):
 
         def provider(prompt, *args, **kwargs):
             building = json.loads(prompt[prompt.index(mark) + len(mark):])
-            return json.dumps(storeys(building, 3), ensure_ascii=False)
+            return json.dumps(storeys(building, 4), ensure_ascii=False)
         runner = JOBS.JobRunner(executor="thread")
         with patch("acs_generation_job.default_runner", return_value=runner), \
                 patch.object(U, "call_llm", side_effect=provider):
@@ -717,6 +822,30 @@ class EveryPathStoreys(EveryPath):
         self.assertNotEqual(saved, head)
         self.refused_storeys(saved)
 
+    def test_a_written_edit_that_adds_the_storey(self):
+        # Round 3 (decision 3): «أضف دور ثالث» is his newer word: the version is not refused for
+        # it, and its review says so in both his words.
+        import acs_generation_job as JOBS
+        import acs_understand as U
+        from test_connected_workspace import Runner
+        head = S.generate_and_save(self.store, PROJECT, ACTOR, generate_command(STOREY_BRIEF),
+                                   runner=Runner(workspace_model()))
+        mark = "\n\nالنموذج الحالي:\n"
+
+        def provider(prompt, *args, **kwargs):
+            building = json.loads(prompt[prompt.index(mark) + len(mark):])
+            return json.dumps(storeys(building, 4), ensure_ascii=False)
+        runner = JOBS.JobRunner(executor="thread")
+        with patch("acs_generation_job.default_runner", return_value=runner), \
+                patch.object(U, "call_llm", side_effect=provider):
+            saved = S.chat_and_save(self.store, PROJECT, ACTOR, {
+                "action": "chat_edit", "job_id": EDIT_JOB, "expected_head": head, "confirmed": True,
+                "max_provider_calls": 3, "notes": [{"text": "أضف دور ثالث"}]})
+        review = S.workspace(self.store, PROJECT, ACTOR).review(saved)
+        self.assertEqual(storeys_said(review["issues"]), [])
+        self.assertTrue(any("ثم طلبتَ في تعديلك «أضف دور ثالث». اعتمد ACS طلبك الأحدث" in str(a.get("message"))
+                            for a in review.get("advisories", [])), review.get("advisories"))
+
     def test_a_plan_read_from_a_file(self):
         import acs_plan_sources as SRC
         from test_connected_workspace import Runner
@@ -725,7 +854,7 @@ class EveryPathStoreys(EveryPath):
         # His form states no storey count here: the brief's own words hold the storeys.
         case["brief"] = case["brief"][:case["brief"].index("عدد الأدوار")].rstrip() + "\n\nبدون دور ثالث، بدون قبو ومسبح"
         case["requirements"] = [r for r in case["requirements"] if r["metric"] != "level_count"]
-        result, _ = read(case, "preserve", storeys(case["read"], 3))
+        result, _ = read(case, "preserve", storeys(case["read"], 4))
         with patch.object(SRC, "read_source", return_value=(row(), picture())):
             rid = S.generate_and_save(self.store, PROJECT, ACTOR, command(case, "preserve"),
                                       runner=Runner(result["building"]))
@@ -733,14 +862,14 @@ class EveryPathStoreys(EveryPath):
 
     def test_the_owner_may_keep_what_was_drawn(self):
         row = {"id": JOB, "expected_head": None, "resume_command": {"brief": STOREY_BRIEF, "action": "design"}}
-        rid = DW.admit(self.store, PROJECT, ACTOR, row, AD.normalise_building(storeys(villa(), 3)))
+        rid = DW.admit(self.store, PROJECT, ACTOR, row, AD.normalise_building(storeys(villa(), 4)))
         said = self.refused_storeys(rid)
         head = S.accept_design_value(self.store, PROJECT, ACTOR, {
             "action": "accept_design_value", "expected_head": rid, "requirement_id": said["requirement_id"],
             "confirmed": True})["head"]
         ws = S.workspace(self.store, PROJECT, ACTOR)
         after = {r["id"]: r for r in json.loads(ws.get(head).requirements_json)}[said["requirement_id"]]
-        self.assertEqual((after["expected"], after["source_id"]), (3, "review:owner"))
+        self.assertEqual((after["expected"], after["source_id"]), (4, "review:owner"))
         self.assertEqual(storeys_said(ws.review(head)["issues"]), [])
 
 

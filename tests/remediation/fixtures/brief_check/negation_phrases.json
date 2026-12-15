@@ -1,6 +1,6 @@
 {
  "schema": "acs.negation-phrases/1",
- "_note": "FB-04: what the brief rules out, and what it still asks for. Read by tests/remediation/test_negation_requirements.py (acs_brief_check, acs_dwelling_zoning) and tests/remediation/test_negation_parity.mjs (public/app/core/brief-program.mjs). absent: the exact keys of the «لا يُرسم» rows; present: keys that must be asked for. level_max: the «عدد الأدوار» cap row a storey ruled out by its order gives (none when absent); unclear: the ids of the items asked about before generation and noted by the review (acs_brief_check.unclear_items; none when absent). Sources: the 62 Saudi spellings of readiness study A22, the negation and scope cases of A15, the positive forms, the D1-80 scope cases, and (FB-04 round 2) the GM's probe of 15 Dec with the emphatic, exclusive, exception, predicate, existential, ordinal, ambiguous-و and why-not families of his decisions, and the item said with «بـ/لـ» after a ruling-out word (prepositional). Expected values are what the product should do.",
+ "_note": "FB-04: what the brief rules out, and what it still asks for. Read by tests/remediation/test_negation_requirements.py (acs_brief_check, acs_dwelling_zoning) and tests/remediation/test_negation_parity.mjs (public/app/core/brief-program.mjs). absent: the exact keys of the «لا يُرسم» rows; present: keys that must be asked for. level_max: the «عدد الأدوار» cap row a storey ruled out by its order gives (none when absent; round 3: the ground floor is «الأرضي» and the orders count above it, so «بدون دور ثالث» keeps 3); unclear: the ids of the items asked about before generation and noted by the review (acs_brief_check.unclear_items; none when absent). Sources: the 62 Saudi spellings of readiness study A22, the negation and scope cases of A15, the positive forms, the D1-80 scope cases, and (FB-04 round 2) the GM's probe of 15 Dec with the emphatic, exclusive, exception, predicate, existential, ordinal, ambiguous-و and why-not families of his decisions, and the item said with «بـ/لـ» after a ruling-out word (prepositional); (FB-04 round 3) the floor convention, a floor list beside a negation in another clause, and a storey left unclear. Expected values are what the product should do.",
  "cases": [
   {
    "id": "A22-B01",
@@ -2348,8 +2348,9 @@
     "basement"
    ],
    "present": [],
-   "extra_level": true,
+   "extra_level": false,
    "asks_basement": false,
+   "level_count": 2,
    "unclear": [
     "brief-unclear-annex"
    ]
@@ -2536,7 +2537,7 @@
    "brief": "فيلا، بدون دور ثالث",
    "absent": [],
    "present": [],
-   "level_max": 2
+   "level_max": 3
   },
   {
    "id": "R2-G21",
@@ -2677,7 +2678,7 @@
    "brief": "فيلا، الدور الثالث لا",
    "absent": [],
    "present": [],
-   "level_max": 2
+   "level_max": 3
   },
   {
    "id": "R2-D12",
@@ -2685,7 +2686,7 @@
    "brief": "فيلا، بلا دور ثالث",
    "absent": [],
    "present": [],
-   "level_max": 2
+   "level_max": 3
   },
   {
    "id": "R2-D13",
@@ -2693,10 +2694,7 @@
    "brief": "فيلا ثلاث أدوار، بدون دور ثالث",
    "absent": [],
    "present": [],
-   "level_count": 3,
-   "unclear": [
-    "brief-level-cap"
-   ]
+   "level_count": 3
   },
   {
    "id": "R2-E01",
@@ -2908,7 +2906,7 @@
    "brief": "فيلا، ما نبي دور رابع",
    "absent": [],
    "present": [],
-   "level_max": 3
+   "level_max": 4
   },
   {
    "id": "R2-O02",
@@ -2916,7 +2914,7 @@
    "brief": "فيلا، لا نريد طابق ثالث",
    "absent": [],
    "present": [],
-   "level_max": 2
+   "level_max": 3
   },
   {
    "id": "R2-O03",
@@ -2924,7 +2922,7 @@
    "brief": "فيلا، مابي دور خامس",
    "absent": [],
    "present": [],
-   "level_max": 4
+   "level_max": 5
   },
   {
    "id": "R2-O04",
@@ -2951,7 +2949,7 @@
    "brief": "فيلا، الطابق الرابع لا",
    "absent": [],
    "present": [],
-   "level_max": 3
+   "level_max": 4
   },
   {
    "id": "R2-W01",
@@ -3306,6 +3304,150 @@
     "pool"
    ],
    "present": []
+  },
+  {
+   "id": "R3-F01",
+   "group": "R3 floor convention",
+   "brief": "فيلا، بدون دور ثاني",
+   "absent": [],
+   "present": [],
+   "level_max": 2
+  },
+  {
+   "id": "R3-F02",
+   "group": "R3 floor convention",
+   "brief": "فيلا، بدون طابق عاشر",
+   "absent": [],
+   "present": [],
+   "level_max": 10
+  },
+  {
+   "id": "R3-F03",
+   "group": "R3 floor convention",
+   "brief": "فيلا 3 أدوار، بدون دور ثالث",
+   "absent": [],
+   "present": [],
+   "level_count": 3
+  },
+  {
+   "id": "R3-F04",
+   "group": "R3 floor convention",
+   "brief": "فيلا 4 أدوار، بدون دور ثالث",
+   "absent": [],
+   "present": [],
+   "level_count": 4,
+   "unclear": [
+    "brief-level-cap"
+   ]
+  },
+  {
+   "id": "R3-F05",
+   "group": "R3 floor convention",
+   "brief": "فيلا أرضي وأول وثاني، بدون دور ثالث",
+   "absent": [],
+   "present": [],
+   "level_count": 3
+  },
+  {
+   "id": "R3-L01",
+   "group": "R3 floor list",
+   "brief": "فيلا أرضي وأول، بدون مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": [],
+   "level_count": 2
+  },
+  {
+   "id": "R3-L02",
+   "group": "R3 floor list",
+   "brief": "فيلا أرضي وأول، بدون دور ثالث",
+   "absent": [],
+   "present": [],
+   "level_count": 2
+  },
+  {
+   "id": "R3-L03",
+   "group": "R3 floor list",
+   "brief": "عمارة أرضي وأول وثاني، لا نريد قبو",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "level_count": 3,
+   "extra_level": false
+  },
+  {
+   "id": "R3-L04",
+   "group": "R3 floor list",
+   "brief": "فيلا أرضي وأول ومجلس، لا نريد مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": [],
+   "level_count": 2
+  },
+  {
+   "id": "R3-L05",
+   "group": "R3 floor list",
+   "brief": "فيلا الأرضي والأول، بدون مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": [],
+   "level_count": 2
+  },
+  {
+   "id": "R3-L06",
+   "group": "R3 floor list",
+   "brief": "فيلا بدون مسبح، أرضي وأول",
+   "absent": [
+    "pool"
+   ],
+   "present": [],
+   "level_count": 2
+  },
+  {
+   "id": "R3-U01",
+   "group": "R3 unclear storey",
+   "brief": "فيلا دورين، بدون مسبح وملحق",
+   "absent": [
+    "pool"
+   ],
+   "present": [],
+   "extra_level": false,
+   "level_count": 2,
+   "unclear": [
+    "brief-unclear-annex"
+   ]
+  },
+  {
+   "id": "R3-U02",
+   "group": "R3 unclear storey",
+   "brief": "فيلا دورين، بدون مصعد وقبو",
+   "absent": [
+    "elevator"
+   ],
+   "present": [],
+   "extra_level": false,
+   "level_count": 2,
+   "unclear": [
+    "brief-unclear-basement"
+   ]
+  },
+  {
+   "id": "R3-U03",
+   "group": "R3 unclear storey",
+   "brief": "فيلا دورين، بدون قبو وميزانين",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "extra_level": false,
+   "level_count": 2,
+   "unclear": [
+    "brief-unclear-mezzanine"
+   ]
   }
  ]
 }
