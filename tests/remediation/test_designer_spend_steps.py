@@ -237,6 +237,95 @@ class PausedAndRefused(Steps):
         self.assertNotIn("spend_wait", row["progress"], "the waiting line is gone")
 
 
+class DayWait(Steps):
+    """The general manager, 2026-12-15 (round 4): a design paused at its cap whose
+    step the day's limit refused waits until the next daily reset plus 60 minutes
+    (not released by the 3-hour rule); refused again after that, the job ends,
+    saying so in plain Arabic; nothing more is charged and its session is kept."""
+    env = dict(ENV, ACS_DESIGNER_DAILY_CAP_CENTS="900")
+
+    def hold_row(self):
+        return self.ledger.rows[SPEND.hold_key("job", JOB)]
+
+    def test_the_wait_ends_at_the_next_reset_plus_an_hour(self):
+        utc = timezone.utc
+        cases = ((datetime(2026, 12, 15, 22, 0, tzinfo=utc), datetime(2026, 12, 16, 1, 0, tzinfo=utc)),
+                 (datetime(2026, 12, 16, 0, 30, tzinfo=utc), datetime(2026, 12, 17, 1, 0, tzinfo=utc)),
+                 # 02:59 in Riyadh is 23:59 UTC the day before: the reset at 03:00 is a minute away.
+                 (datetime(2026, 12, 16, 2, 59, tzinfo=timezone(timedelta(hours=3))),
+                  datetime(2026, 12, 16, 1, 0, tzinfo=utc)))
+        for since, until in cases:
+            self.assertEqual(SPEND.day_wait_until(since), until, since)
+        self.assertEqual(SPEND.DAY_WAIT_AFTER_RESET_MIN, 60)
+
+    def test_a_refused_design_waits_and_its_wait_is_never_moved_later(self):
+        self.start()
+        self.work_until_paused()
+        row = self.poll()
+        self.assertEqual((row["state"], row["progress"]["spend_wait"]), ("RUNNING", True))
+        until = row["progress"]["spend_wait_until"]
+        self.assertEqual(until, self.hold_row()["wait_until"], "the job carries the ledger's wait")
+        self.assertEqual(SPEND.instant(until), SPEND.day_wait_until(datetime.now(timezone.utc)))
+        self.hold_row()["wait_until"] = earlier = (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat()
+        row = self.poll()
+        self.assertEqual((row["state"], row["progress"]["spend_wait_until"]), ("RUNNING", earlier),
+                         "refused again within its wait: it waits, from its first refusal")
+
+    def test_refused_again_after_its_wait_the_job_ends_and_says_so(self):
+        self.start()
+        self.work_until_paused()
+        spent = self.api.cost(SID)
+        self.poll()
+        self.hold_row()["wait_until"] = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+        row = self.poll()
+        self.assertEqual((row["state"], row["error_code"]), ("FAILED", DW.DAY_LIMIT))
+        self.assertEqual(self.store.patches[-1]["error_code"], DW.DAY_LIMIT)
+        said = DW.failure_message(DW.DAY_LIMIT)
+        for words in ("حدُّ الإنفاق اليومي", "بعد أن تجدّد الحد", "لم يُحتسب عليك أي مبلغ إضافي", "محفوظة ولم تُحذف"):
+            self.assertIn(words, said)
+        self.assertNotRegex(said, r"[A-Za-z]", "plain Arabic")
+        self.assertEqual(H._job_view(dict(row, checkpoint={"kind": "designer", "session_id": SID}))["job"]
+                         ["error_message"], said, "the page reads it")
+        self.assertEqual((self.hold_row()["state"], self.hold_row()["spent"]), ("SETTLED", spent),
+                         "settled at what it spent: nothing more charged")
+        self.assertEqual((self.api.sessions[SID]["status"], self.api.cap(SID)), ("idle", 500), "its session is kept")
+        self.assertEqual([r for r in self.api.sent if r.method == "DELETE"], [], "never deleted")
+        self.assertEqual(self.budget_posts(), [])
+
+    def test_given_its_step_after_the_day_turns_it_resumes(self):
+        self.start()
+        self.work_until_paused()
+        spent = self.api.cost(SID)
+        self.poll()
+        self.hold_row()["wait_until"] = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+        with patch.dict(os.environ, {"ACS_DESIGNER_DAILY_CAP_CENTS": "4000"}):
+            row = self.poll()
+        self.assertEqual((row["state"], self.api.cap(SID)), ("RUNNING", spent + 500))
+        self.assertNotIn("spend_wait", row["progress"])
+        self.assertIsNone(self.hold_row()["refused_at"], "no longer waiting")
+
+    def test_the_three_hours_count_from_the_end_of_its_wait(self):
+        now = datetime.now(timezone.utc)
+        row = dict(self.row(), created_at=(now - timedelta(hours=20)).isoformat())
+        self.assertGreater(DW._stale_age_s(row, now), DW.STALE_RUN_S, "never waited: as before")
+        waiting = dict(row, progress={"spend_wait": True, "spend_wait_until": (now + timedelta(hours=4)).isoformat()})
+        self.assertLess(DW._stale_age_s(waiting, now), 0, "while it waits it is never stale")
+        resumed = dict(row, progress={"spend_wait_until": (now - timedelta(hours=1)).isoformat()})
+        self.assertEqual(round(DW._stale_age_s(resumed, now)), 3600, "an hour after its wait ended")
+
+    def test_the_watcher_records_the_wait_and_leaves_the_end_to_the_poll(self):
+        self.start()
+        self.work_until_paused()
+        jobs = {JOB: (PROJECT, SID)}.get
+        self.assertEqual(DW.watch_once(client=self.api.client(), jobs=jobs, quiet_s=0), {"refused": 1})
+        self.assertTrue(self.hold_row()["wait_until"], "a refusal with no page open is recorded")
+        self.hold_row()["wait_until"] = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+        self.assertEqual(DW.watch_once(client=self.api.client(), jobs=jobs, quiet_s=0), {"stopped": 1})
+        self.assertEqual((self.store.patches, self.hold_row()["state"]), ([], "HELD"),
+                         "the watcher writes no job: the next poll ends it")
+        self.assertEqual(self.poll()["error_code"], DW.DAY_LIMIT)
+
+
 class Watcher(Steps):
     """(c), (d)"""
 

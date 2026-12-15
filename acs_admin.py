@@ -802,7 +802,8 @@ SPEND_MIGRATION = "supabase/migrations/20261216120000_acs_spend_ledger.sql"
 SPEND_MIGRATIONS = (SPEND_MIGRATION, "supabase/migrations/20261216130000_acs_spend_queue.sql",
                     "supabase/migrations/20261216140000_acs_spend_extend.sql",
                     "supabase/migrations/20261216150000_acs_spend_designer_steps.sql",
-                    "supabase/migrations/20261216160000_acs_spend_reserve_once.sql")
+                    "supabase/migrations/20261216160000_acs_spend_reserve_once.sql",
+                    "supabase/migrations/20261216170000_acs_spend_design_day_wait.sql")
 SPEND_SCOPES = ("total", "designer", "quick", "edit", "retry", "reading", "photo", "team")
 SPEND_LABELS = {
     "total": "المجموع العام (كل الحسابات عدا المالك والاختبار)",
@@ -824,13 +825,18 @@ SPEND_ERRORS = {
     # Without 20261216150000: the server's watcher has no functions to call.
     "SPEND_LEDGER_STEPS_OLD": "دفتر الإنفاق في قاعدة البيانات أقدم من الخادم: طبّق بالترتيب "
                               + "، ثم ".join(SPEND_MIGRATIONS[3:])
-                              + ". إلى أن يُطبَّقا لا يتابع الخادم التصاميم التي أُغلقت صفحتها، فيبقى التصميم الذي "
+                              + ". إلى أن تُطبَّق لا يتابع الخادم التصاميم التي أُغلقت صفحتها، فيبقى التصميم الذي "
                                 "بلغ حد تكلفته متوقفًا حتى تُفتح صفحته، وقد لا يكمل تصميم توقف قبل أن يتجدد الحد اليومي.",
-    # Without 20261216160000 only: the database answers a request id used again as
+    # Without 20261216160000: the database answers a request id used again as
     # the same request whatever its hold's state; the server refuses it alone.
-    "SPEND_LEDGER_ONCE_OLD": "دفتر الإنفاق في قاعدة البيانات أقدم من الخادم: طبّق " + SPEND_MIGRATIONS[4]
-                             + ". إلى أن يُطبَّق لا ترفض قاعدة البيانات بنفسها طلبًا أُرسل من قبل وانتهى؛ يرفضه الخادم "
-                               "وحده.",
+    "SPEND_LEDGER_ONCE_OLD": "دفتر الإنفاق في قاعدة البيانات أقدم من الخادم: طبّق بالترتيب "
+                             + "، ثم ".join(SPEND_MIGRATIONS[4:])
+                             + ". إلى أن يُطبَّقا لا ترفض قاعدة البيانات بنفسها طلبًا أُرسل من قبل وانتهى (يرفضه الخادم "
+                               "وحده)، ويُوقَف التصميم الذي ينتظر حد اليوم بعد ثلاث ساعات من بدئه دون أن ينتظر تجدّد الحد.",
+    # Without 20261216170000 only: the 3-hour rule ends a design waiting on the day's limit.
+    "SPEND_LEDGER_WAIT_OLD": "دفتر الإنفاق في قاعدة البيانات أقدم من الخادم: طبّق " + SPEND_MIGRATIONS[5]
+                             + ". إلى أن يُطبَّق يُوقَف التصميم الذي ينتظر حد اليوم بعد ثلاث ساعات من بدئه دون أن ينتظر "
+                               "تجدّد الحد.",
     "ADMIN_NOT_LISTED": "حسابك غير مسجّل مالكًا في قاعدة البيانات، فلا يُقرأ دفتر الإنفاق.",
 }
 
@@ -922,6 +928,8 @@ def spend_section(store, actor_id, db_error=None):
         out["error"] = {"code": "SPEND_LEDGER_OLD", "message": SPEND_ERRORS["SPEND_LEDGER_OLD"]}
     elif data.get("migration") == "20261216150000":
         out["error"] = {"code": "SPEND_LEDGER_ONCE_OLD", "message": SPEND_ERRORS["SPEND_LEDGER_ONCE_OLD"]}
+    elif data.get("migration") == "20261216160000":
+        out["error"] = {"code": "SPEND_LEDGER_WAIT_OLD", "message": SPEND_ERRORS["SPEND_LEDGER_WAIT_OLD"]}
     elif data.get("migration") != SPEND.MIGRATION:
         out["error"] = {"code": "SPEND_LEDGER_STEPS_OLD", "message": SPEND_ERRORS["SPEND_LEDGER_STEPS_OLD"]}
     out["day"], out["registered"] = data.get("day"), data.get("writer_registered")

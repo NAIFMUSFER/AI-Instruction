@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """The money ledger of every paid path on real PostgreSQL (FB-02;
 20261216120000_acs_spend_ledger.sql, 20261216130000_acs_spend_queue.sql,
-20261216140000_acs_spend_extend.sql, 20261216150000_acs_spend_designer_steps.sql and
-20261216160000_acs_spend_reserve_once.sql).
+20261216140000_acs_spend_extend.sql, 20261216150000_acs_spend_designer_steps.sql,
+20261216160000_acs_spend_reserve_once.sql and 20261216170000_acs_spend_design_day_wait.sql).
 
 Applies every migration in supabase/migrations to an isolated cluster with the
 synthetic auth stubs of test_plan_rpc_membership_postgres, then, in single-user
@@ -49,7 +49,12 @@ mode (`postgres --single`):
     poll touched for a while, with their running jobs' sessions, and raises,
     extends and settles designer holds only;
   * the owner's page: per path, the members waiting now and the places taken
-    today; the designs counted at their budget.
+    today; the designs counted at their budget;
+  * a design waiting on the day's limit (20261216170000): its refused step
+    records a wait to the next reset plus 60 minutes, never moved later; the
+    3-hour rule leaves it while it waits and, once its wait has ended, until
+    it is asked again; refused again then, it ends with DESIGNER_DAY_LIMIT; a
+    design that resumed is stale 3 hours after the end of its wait.
 
 Then the same cluster runs as a server on a private Unix socket (no TCP):
 
@@ -96,6 +101,7 @@ import test_plan_rpc_membership_postgres as M  # noqa: E402
 OWNER, EDITOR, VIEWER, STRANGER = M.OWNER, M.EDITOR, M.VIEWER, M.STRANGER
 PROJECT = M.PROJECT
 PROJECTS = ["66666666-0000-4000-8000-%012d" % n for n in range(1, 7)]    # one running job each
+WAITING = ["66666666-0000-4000-8000-%012d" % n for n in range(11, 14)]   # designs waiting on the day's limit
 CROWD = ["99999999-0000-4000-8000-%012d" % n for n in range(20)]
 KEY = "k" * 48
 q = M.quote
@@ -338,7 +344,7 @@ def main():
                 return 1
         fixtures = "insert into auth.users values %s;" % ",".join(
             "(%s)" % q(x) for x in [OWNER, EDITOR, VIEWER, STRANGER] + CROWD)
-        for project in [PROJECT] + PROJECTS:
+        for project in [PROJECT] + PROJECTS + WAITING:
             fixtures += "insert into public.acs_projects(id,owner_id,name) values (%s,%s,'Synthetic');" % (q(project), q(OWNER))
             fixtures += ("insert into public.acs_project_members(project_id,user_id,role) values (%s,%s,'editor');"
                          % (q(project), q(EDITOR)))
@@ -717,7 +723,7 @@ def main():
         sql += expect("(%s)::numeric = 500" % today, "nobody watching, it still counts its hold, not more")
         sql += M.as_user(OWNER, answer("public.acs_spend_status()",
                                        "the owner's page names the migration and counts it as no unwatched design",
-                                       "r->>'migration' = '20261216160000' and exists (select 1 from "
+                                       "r->>'migration' = '20261216170000' and exists (select 1 from "
                                        "jsonb_array_elements(r->'rows') x where x->>'path' = 'designer' "
                                        "and (x->>'unwatched')::int = 0 and (x->>'open')::int = 1)"))
         sql += M.as_user(EDITOR, answer(raise_(hold(80), 300, 400, step),
@@ -789,6 +795,67 @@ def main():
         sql += expect("not exists (select 1 from acs_private.acs_spend_queue where day = (now() at time zone 'utc')::date"
                       " and actor = %s::uuid)" % q(EDITOR), "nor a place in a line")
         if not execute(sql, "a hold key used again"):
+            return 1
+
+        # ── a design waiting on the day's limit (20261216170000) ─────────────
+        x1, x2, x3 = ("e7e7e7e7-0000-4000-8000-%012d" % n for n in range(1, 4))
+        wait_on = dict(zip((x1, x2, x3), WAITING))
+        job_row = "(select %s from public.acs_workspace_jobs where id = %s)"
+        released = lambda job: "public.acs_release_stale_job(%s)" % q(wait_on[job])
+        next_reset = "(((now() at time zone 'utc')::date + 1)::timestamp + interval '60 minutes') at time zone 'utc'"
+        sql = "delete from acs_private.acs_spend_holds;"
+        for job in (x1, x2, x3):
+            sql += ("insert into public.acs_workspace_jobs(id,project_id,created_by,input_hash,worker_id,state,checkpoint,"
+                    "created_at) values (%s,%s,%s,repeat('a',64),%s,'RUNNING','{\"kind\":\"designer\"}'::jsonb,"
+                    "now() - interval '4 hours');"
+                    % (q(job), q(wait_on[job]), q(EDITOR), q("0000000e-0000-4000-8000-00000000000e")))
+        tight = caps(designer=600, designer_session=500)
+        sql += M.as_user(EDITOR, answer(reserve("job:" + x1, "designer", 500, tight, job=x1), "a design started 4 hours "
+                                        "ago holds 500", "(r->>'ok')::boolean"))
+        sql += M.as_user(EDITOR, answer(extend("job:" + x1, 500, 1000, tight),
+                                        "its step is refused by the day's limit: it waits to the next reset plus 60 "
+                                        "minutes", "not (r->>'ok')::boolean and r->>'scope' = 'designer' and "
+                                        "(r->>'wait_until')::timestamptz = " + next_reset))
+        sql += expect(row("job:" + x1, "refused_at") + " is not null and " + row("job:" + x1, "wait_until") + " = "
+                      + next_reset, "the hold records the wait")
+        sql += M.as_user(EDITOR, expect(released(x1) + " = 0", "a waiting design is not released by the 3-hour rule"))
+        sql += ("update acs_private.acs_spend_holds set wait_until = now() - interval '1 minute', "
+                "refused_at = now() - interval '2 hours' where hold_key = %s;" % q("job:" + x1))
+        sql += M.as_user(EDITOR, expect(released(x1) + " = 0", "its wait ended, nobody asked again: left for the next "
+                                        "poll or the watcher"))
+        sql += M.as_user(EDITOR, answer(extend("job:" + x1, 500, 1000, tight), "refused again after its wait",
+                                        "not (r->>'ok')::boolean and (r->>'wait_until')::timestamptz < now()"))
+        sql += M.as_user(EDITOR, expect(released(x1) + " = 1", "then the stale rule ends it"))
+        sql += expect(job_row % ("error_code", q(x1)) + " = 'DESIGNER_DAY_LIMIT' and " + job_row % ("state", q(x1))
+                      + " = 'FAILED'", "with the day's limit as its reason")
+        sql += expect(row("job:" + x1, "state") + " = 'SETTLED' and " + row("job:" + x1, "spent_cents") + " = 500",
+                      "its hold settles at what it held: nothing more charged")
+        room = caps(designer=1100, designer_session=500)
+        sql += M.as_user(EDITOR, answer(reserve("job:" + x2, "designer", 500, room, job=x2), "another design",
+                                        "(r->>'ok')::boolean"))
+        sql += M.as_user(EDITOR, answer(extend("job:" + x2, 500, 1000, room), "refused its step",
+                                        "not (r->>'ok')::boolean"))
+        sql += M.as_user(EDITOR, answer(extend("job:" + x2, 500, 1000, caps(designer_session=500)),
+                                        "given it when the limit has room", "(r->>'ok')::boolean"))
+        sql += expect(row("job:" + x2, "refused_at") + " is null and " + row("job:" + x2, "wait_until") + " = "
+                      + next_reset, "no longer waiting; the end of its wait is kept")
+        sql += M.as_user(EDITOR, expect(released(x2) + " = 0", "started 4 hours ago, it resumed: the 3 hours count from "
+                                        "the end of its wait"))
+        sql += ("update acs_private.acs_spend_holds set wait_until = now() - interval '4 hours' where hold_key = %s;"
+                % q("job:" + x2))
+        sql += M.as_user(EDITOR, expect(released(x2) + " = 1", "3 hours after it, it is stale as before"))
+        sql += expect(job_row % ("error_code", q(x2)) + " = 'PROVIDER_OUTCOME_UNKNOWN'", "with the usual reason")
+        sql += M.as_user(EDITOR, answer(reserve("job:" + x3, "designer", 500, caps(designer=2100), job=x3),
+                                        "a third design", "(r->>'ok')::boolean"))
+        sql += M.as_user("", answer(watch("extend", "job:" + x3, 500, 1000, cap=caps(designer=2100)),
+                                    "the watcher's step refused with no page open", "not (r->>'ok')::boolean and "
+                                    "(r->>'wait_until')::timestamptz = " + next_reset), role="anon")
+        sql += M.as_user(EDITOR, expect(released(x3) + " = 0", "records the wait too: not released"))
+        sql += M.as_user(EDITOR, answer(reserve(hold(95), "quick", 260, caps(quick=300)), "a quick run", "(r->>'ok')::boolean"))
+        sql += M.as_user(EDITOR, answer(extend(hold(95), 0, 600, caps(quick=300)), "refused its growth",
+                                        "not (r->>'ok')::boolean and r->>'wait_until' is null"))
+        sql += expect(row(hold(95), "wait_until") + " is null", "only a design waits")
+        if not execute(sql, "a design waiting on the day's limit"):
             return 1
 
         # ── the server's watcher: anon with the ledger key, designs only ─────

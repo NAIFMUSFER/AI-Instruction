@@ -54,6 +54,7 @@ SESSION_BUDGET_CENTS = 2000       # USD 20 (owner 2026-11-30): the most one desi
 # to the review's own limit (acs_plan_review.MAX_BYTES) once it is read.
 BUILDING_RAW_MAX_BYTES = 12 * 1024 * 1024
 TOO_LARGE = "DESIGNER_BUILDING_TOO_LARGE"
+DAY_LIMIT = "DESIGNER_DAY_LIMIT"   # the day's limit stopped a waiting design (FB-02 round 4)
 # Refusals of a design too large to save as one revision, from the review
 # (JSON size, values, rooms, levels), the store or the review packet.
 SIZE_REFUSALS = frozenset({"INPUT_LIMIT", "STORE_INPUT_LIMIT", "REVIEW_VIEW_LIMIT", TOO_LARGE})
@@ -82,6 +83,11 @@ _ERRORS = {
     "DESIGNER_PROVIDER_LIMIT": "التصميم الكامل متوقف مؤقتًا لسبب تشغيلي من جهتنا، وقد أُبلغ فريق ACS. حاول لاحقًا.",
     "DESIGNER_PROVIDER_BUSY": "خدمة الذكاء الاصطناعي مزدحمة الآن. حاول بعد دقائق.",
     "DESIGNER_START_FAILED": "تعذّر بدء التصميم الآن من جهتنا. حاول بعد دقائق.",
+    # FB-02 round 4 (the general manager): paused at its cost step, refused its
+    # next step by the day's limit, and refused again after the day turned over.
+    DAY_LIMIT: "أوقف حدُّ الإنفاق اليومي على الذكاء الاصطناعي هذا التصميم: توقف عند حد تكلفته ولم يُسمح له "
+               "بالمتابعة حتى بعد أن تجدّد الحد، فلم تُحفظ نسخة جديدة ولم يُحتسب عليك أي مبلغ إضافي. "
+               "جلسة التصميم محفوظة ولم تُحذف؛ يمكنك بدء تصميم جديد.",
     # Review 2026-11-30 (#5): the provider may have opened the session though its
     # answer was lost. Searched for by its job, not found: never «nothing ran».
     "DESIGNER_START_UNCONFIRMED": "انقطع الرد بعد طلب بدء التصميم، ولم نجد جلسة لهذا التصميم لدى مزوّد الذكاء "
@@ -860,6 +866,18 @@ STALE_START_S = 300            # a start with no session id after 5 minutes
 STALE_RUN_S = 3 * 3600         # a run whose session cannot be read after 3 hours
 
 
+def _stale_age_s(row, now=None):
+    """Seconds since a run's 3-hour stale clock started: its start, or the end
+    of its wait for the day's limit (progress.spend_wait_until, FB-02 round 4),
+    whichever is later. Negative while a design waits: never stale then."""
+    age = _age_s(row, now)
+    progress = row.get("progress") if isinstance(row.get("progress"), dict) else {}
+    until = SPEND.instant(progress.get("spend_wait_until"))
+    if age is None or until is None:
+        return age
+    return min(age, ((now or datetime.now(timezone.utc)) - until).total_seconds())
+
+
 def _age_s(row, now=None):
     started = _started(row)
     if started is None:
@@ -1284,7 +1302,7 @@ def advance(store, project_id, actor_id, row, client=None, now=None):
                     _MISSING.pop(job_id, None)
                     return _fail(store, project_id, row, "DESIGNER_FAILED", client=client)
                 return row
-            age = _age_s(row)
+            age = _stale_age_s(row)
             if age is not None and age > STALE_RUN_S:
                 # Unreadable for 3 hours (a rotated key, a lost account): close it
                 # instead of answering «جارٍ» for good (audit DP-01).
@@ -1305,10 +1323,14 @@ def advance(store, project_id, actor_id, row, client=None, now=None):
             # FB-02: the hold follows the run: max(held, spent so far, the margin within the cap).
             if cost is not None:
                 SPEND.report(store, _hold(job_id), cost, SPEND.designer_margin_cents(), path="designer")
-            step = raise_paused(store, job_id, session_id, status, client, project_id) \
+            seen = {}
+            step = raise_paused(store, job_id, session_id, status, client, project_id, seen) \
                 if reason == D.BUDGET_REACHED else None
+            if step == "stopped":
+                return _day_limit_end(store, project_id, row, cost, client)
             if step != "final":
-                update = _running(status, waiting=step == "refused")
+                update = _running(status, waiting=step == "refused",
+                                  until=seen.get("wait_until") or _waited(row))
                 _patch(store, project_id, job_id, update)
                 return dict(row, **update)
             # The most one design may spend: the run ends here, its design saved («budget»).
@@ -1342,7 +1364,7 @@ def advance(store, project_id, actor_id, row, client=None, now=None):
             # now (a 5xx, a page that did not finish). A later poll reads them again;
             # past the stale age the job fails with its files kept, never «جارٍ» for good.
             _warn("designer_output_unread", request_id=job_id, error_code=str(exc.code)[:80])
-            age = _age_s(row)
+            age = _stale_age_s(row)
             if age is None or age <= STALE_RUN_S:
                 return row
             return _fail_finished(store, project_id, row, provider or "DESIGNER_FAILED", client, unsaved)
@@ -1398,14 +1420,35 @@ def advance(store, project_id, actor_id, row, client=None, now=None):
         lock.release()
 
 
-def _running(status, waiting=False):
+def _running(status, waiting=False, until=None):
     """A running design's phase and progress. ``waiting``: paused at its cap and
-    refused the next step by the day's limit (the page says so: spend_wait)."""
+    refused the next step by the day's limit (the page says so: spend_wait).
+    ``until``: the end of its wait (the ledger's wait_until), kept once it has
+    waited: its 3-hour stale clock starts there (_stale_age_s)."""
     minutes = int((status.get("active_seconds") or 0) // 60)
     progress = {"completed": minutes, "total": 30, **_rounds(status)}
     if waiting:
         progress["spend_wait"] = True
+    if isinstance(until, str) and SPEND.instant(until):
+        progress["spend_wait_until"] = until
     return {"phase": _phase(status), "progress": progress}
+
+
+def _waited(row):
+    progress = row.get("progress") if isinstance(row.get("progress"), dict) else {}
+    return progress.get("spend_wait_until")
+
+
+def _day_limit_end(store, project_id, row, cost, client=None):
+    """The general manager, 2026-12-15 (round 4): a design paused at its cap and
+    refused its next step by the day's limit waits until the next daily reset
+    plus 60 minutes. Refused again after that, the job ends here: its hold
+    settles at what the session spent (nothing more is charged), and its session
+    is kept, paused at its cap (never deleted)."""
+    if cost is not None:
+        SPEND.settle(store, _hold(row["id"]), cost, path="designer")
+    _warn("designer_day_limit_end", request_id=row["id"], error_code=DAY_LIMIT)
+    return _fail(store, project_id, row, DAY_LIMIT, client=client)
 
 
 # ── a design's money, a step at a time (FB-02, round 3) ─────────────────────
@@ -1442,10 +1485,12 @@ def _spent(status):
     return cost if type(cost) is int and cost >= 0 else None
 
 
-def raise_paused(store, job_id, session_id, status, client=None, project_id=None):
+def raise_paused(store, job_id, session_id, status, client=None, project_id=None, seen=None):
     """One more step for a design paused at its session cap. Returns "raised";
     "refused" (the day's limit: the session stays paused, nothing more spent);
-    "final" (it has reached the most one design may spend); or "error" (the
+    "stopped" (refused again after its wait for the day's limit ended: the next
+    reset plus 60 minutes; the poll ends the job, FB-02 round 4); "final" (it
+    has reached the most one design may spend); or "error" (the
     ledger or the provider did not answer: asked again at the next poll). A cap
     the provider refuses as not above the session's spend is set again from the
     spend read afresh, never skipped."""
@@ -1459,7 +1504,11 @@ def raise_paused(store, job_id, session_id, status, client=None, project_id=None
             return "final"
         granted = SPEND.extend(store, hold, spent, need, path="designer")
         if not granted.get("ok"):
-            return "refused" if granted.get("stop") == SPEND.REFUSED else "error"
+            if granted.get("stop") != SPEND.REFUSED:
+                return "error"
+            if seen is not None:
+                seen["wait_until"] = granted.get("wait_until")
+            return "stopped" if SPEND.wait_over(granted) else "refused"
         try:
             D.set_budget(session_id, need, client)
             _note("designer_step_granted", request_id=job_id, held_cents=need, spent_cents=spent)

@@ -38,7 +38,7 @@ is added on top of them.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import os
 import threading
 import time
@@ -76,7 +76,7 @@ DESIGNER_MARGIN_ENV, DESIGNER_MARGIN_DEFAULT = "ACS_DESIGNER_RESERVE_MARGIN_CENT
 
 KEY_ENV = "ACS_SPEND_LEDGER_KEY"
 # The newest ledger migration this server needs; its status says it is applied.
-MIGRATION = "20261216160000"
+MIGRATION = "20261216170000"
 MEMORY_ENVS = frozenset({"development", "test"})
 
 # One AI request at its worst, for the hold it needs before it is sent: the
@@ -281,6 +281,38 @@ def request_worst_cents(path):
         model = max(USAGE.LIST_PRICES, key=lambda m: USAGE.LIST_PRICES[m]["output"])
     usd, _ = USAGE.estimate(model, INPUT_ALLOWANCE[path], _output_allowance(path))
     return usd * 100
+
+
+# FB-02 round 4, the general manager: a design paused at its cap whose next
+# step the day's limit refused waits until the next daily reset (00:00 UTC,
+# 03:00 in Saudi Arabia) after its first refusal, plus this long. Refused again
+# after that, it ends (one turnover at most). The ledger records the wait on the
+# hold (20261216170000: wait_until, refused_at) and answers "wait_until".
+DAY_WAIT_AFTER_RESET_MIN = 60
+
+
+def day_wait_until(since):
+    """The end of a design's wait for the day's limit that began at ``since``."""
+    day = since.astimezone(timezone.utc).date() + timedelta(days=1)
+    return datetime(day.year, day.month, day.day, tzinfo=timezone.utc) + timedelta(minutes=DAY_WAIT_AFTER_RESET_MIN)
+
+
+def instant(value):
+    """An ISO-8601 time from the ledger or a job's progress, as aware UTC; None when unreadable."""
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+
+
+def wait_over(answer, now=None):
+    """A refusal of a design's step that came after its wait ended ("wait_until"
+    in the answer). False when the ledger names no wait (before 20261216170000)."""
+    until = instant((answer or {}).get("wait_until"))
+    return until is not None and (now or datetime.now(timezone.utc)) >= until
 
 
 def hold_key(kind, ident):
@@ -549,13 +581,19 @@ class MemoryBackend(object):
                 less = 0 if moves else mine
                 for scope in (("team",) if row["team"] else (row["path"], "total")):
                     if got[scope] - less + max(need, mine) > cap[scope]:
+                        if row["path"] == "designer":          # its wait for the day's limit (20261216170000)
+                            moment = datetime.now(timezone.utc)
+                            row["wait_until"] = row.get("wait_until") or day_wait_until(moment).isoformat()
+                            row["refused_at"] = moment.isoformat()
                         return {"ok": False, "scope": scope, "hold": hold, "held_cents": row["held"],
-                                "need_cents": need, "counted_cents": got[scope], "cap_cents": cap[scope]}
+                                "need_cents": need, "counted_cents": got[scope], "cap_cents": cap[scope],
+                                "wait_until": row.get("wait_until")}
             if moves:
                 row["day"] = today
             row["held"] = max(row["held"], need)
             row["reported"] = max(row["reported"], spent)
             row["touched"] = now
+            row["refused_at"] = None
             return {"ok": True, "hold": hold, "state": "HELD", "held_cents": row["held"],
                     "alerts": self._alerts(row["day"], cap) if grows else []}
 
