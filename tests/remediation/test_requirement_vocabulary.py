@@ -18,6 +18,8 @@ class Vocabulary(unittest.TestCase):
             self.assertNotIn('REQUIREMENT_METRIC_NOT_SUPPORTED',[x['code'] for x in ws.review(rev.id)['issues']],metric)
     def test_feasible_area_can_be_conceptually_approved(self):
         b=model();b['levels']=[{'index':0,'template':'f','elevation':0}];b['floors']['f']['rooms'][0]['points']=[{'id':'light','type':'light','x':2.5,'z':2.5}]
+        # FB-01: the interim exit gate holds approval of a warehouse with no personnel exit.
+        b['floors']['f']['rooms'][0]['doors']=[{'id':'staff_exit','edge':'W','offset':2,'width':1.0,'height':2.1,'material':'steel'}]
         q=[{'id':'area','metric':'building_target_area_m2','expected':25,'source':'requested','evidence':'25'}]
         ws=PlanWorkspace(existing_geometry_verifier);rev=ws.propose(b,brief='25',requirements=q,expected_head=None,note='synthetic warehouse')
         review=ws.review(rev.id);self.assertTrue(review['can_approve'],review)

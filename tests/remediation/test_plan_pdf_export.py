@@ -37,6 +37,10 @@ def program():
     }]
 
 
+STAIR = {"id": "stair", "name": "درج", "role": "stairs", "core_id": "core_stair",
+         "rect": [10.0, 0.0, 2.8, 6.0], "doors": [], "windows": []}
+
+
 def residential_model():
     return {
         "meta": {"type": "residential", "name": "pdf-home"},
@@ -53,10 +57,14 @@ def residential_model():
                  "doors": [], "windows": []},
                 {"id": "lift", "name": "مصعد", "role": "elevator",
                  "rect": [7.0, 0.0, 2.0, 2.0], "doors": [], "windows": []},
+                # FB-01: the interim exit gate holds approval of an upper floor no
+                # stair reaches (EXIT_COUNT); the upper floor has its stair.
+                dict(STAIR),
             ]},
             "upper": {"rooms": [
                 {"id": "bedroom", "name": "غرفة نوم", "role": "bedroom",
                  "rect": [0.0, 0.0, 6.0, 5.0], "doors": [], "windows": []},
+                dict(STAIR),
             ]},
         },
     }
@@ -71,7 +79,10 @@ def warehouse_model():
         "floors": {"ground": {"rooms": [
             {"id": "storage", "name": "Storage", "role": "storage", "walls": "none",
              "rect": [0.0, 0.0, 20.0, 15.0], "requirement_ids": ["width"],
-             "doors": [], "windows": [],
+             # FB-01: the interim exit gate holds approval of a warehouse with no
+             # personnel exit (WAREHOUSE_NO_PERSONNEL_EXIT).
+             "doors": [{"id": "staff_exit", "edge": "W", "offset": 6.0, "width": 1.0, "height": 2.1}],
+             "windows": [],
              "racks": [{"id": "rack_a", "kind": "pallet", "x": 1.0, "z": 1.0,
                         "w": 7.0, "d": 12.0, "dir": "z", "rows": 2,
                         "aisle": 3.4, "levels": 4, "h": 8.0,

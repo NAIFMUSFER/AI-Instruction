@@ -230,6 +230,94 @@ def words_pattern(stems, word=r"\w"):
             + OWNER + "?(?!" + word + ")")
 
 
+# ── The closed vocabulary (trial_closed, readiness FB-01) ─────────────────────
+# The words that name a type closed during the trial, whatever words the type
+# reader weighs: building_words.other_use's words for it, its program's strong
+# words and trial_closed.words, whole words with their ة/ه spellings, a possessive
+# and the dual (عياده، عيادتين، مستوصف، مركز صحي، مستشفي). One builder for the
+# server (acs_type_scopes) and the page (tools/build_building_words.py writes the
+# sources), so the two read the same words the same way. Both fold the letters of
+# trial_closed.fold in the text and in the words before they match (re-review:
+# «مجمع طبى», «مركز صحى»), one letter for one, so a hit's index is the text's.
+_FOLD = str.maketrans((REGISTRY.get("trial_closed") or {}).get("fold") or {})
+
+
+def fold(text):
+    """``text`` with ى→ي, ة→ه and أ/إ/آ→ا (trial_closed.fold): the same length."""
+    return str(text or "").translate(_FOLD)
+
+
+def closed_words(type_id):
+    """The plain words of ``type_id``'s closed vocabulary, lower case, once each."""
+    trial = REGISTRY.get("trial_closed") or {}
+    words = [w for w, pid in BUILDING_WORDS.get("other_use", {}).items() if pid == type_id]
+    words += list((PROGRAMS.get(type_id) or {}).get("strong", []))
+    words += list((trial.get("words") or {}).get(type_id, []))
+    out = []
+    for word in words:
+        word = " ".join(str(word).lower().split())
+        if word and word not in out:
+            out.append(word)
+    return out
+
+
+def _alternatives(words):
+    """Regex alternatives for plain words, folded, the longest first, once each."""
+    return "|".join(sorted({fold(w) for w in words}, key=lambda w: (-len(w), w)))
+
+
+def closed_vocabulary(word=r"\w"):
+    r"""[{type, pattern, after, before, served}] for each type closed during the
+    trial, as regex sources over folded text (fold): ``pattern`` finds a word of
+    its vocabulary (``word`` is the class of a letter: ``\w`` here,
+    ``[\p{L}\p{N}_]`` with the u flag in the page); a hit does not count when
+    ``after`` matches right after it (a home or school clinic), when ``before``
+    matches the text before it (a place: «قرب المستشفى», «المجاور للمستشفى»), or
+    when ``served`` matches the text up to its end (whom a building serves: «تخدم
+    المستشفيات», «للمستشفيات», not «مبنى للعيادات»). A word of
+    word_not_followed_by is no hit before one of its words («مركز صحي رياضي»)."""
+    trial = REGISTRY.get("trial_closed") or {}
+    after = "|".join(re.escape(w) for w in trial.get("not_followed_by") or ())
+    before = "|".join(r"\s+".join(re.escape(p) for p in w.split()) for w in trial.get("not_preceded_by") or ())
+    guarded = {" ".join(str(w).lower().split()): v for w, v in (trial.get("word_not_followed_by") or {}).items()}
+    verbs = _alternatives(re.escape(w) for w in trial.get("served_after") or ())
+    nouns = "".join("(?<!" + re.escape(fold(w)) + r"\s)" for w in trial.get("served_not_after") or ())
+    out = []
+    for type_id in trial.get("types") or ():
+        words = closed_words(type_id)
+        stems = []
+        for w in words:
+            stem = word_stems([w], dual=True)[0]
+            if guarded.get(w):
+                stem += r"(?!\s+(?:و)?(?:ال)?(?:" + _alternatives(re.escape(x) for x in guarded[w]) + "))"
+            stems.append(stem)
+        plurals = [s for w, s in zip(words, word_stems(words)) if " " not in w and w.endswith("ات")]
+        served = ""
+        if plurals:
+            joined = nouns + "(?<!" + word + ")(?:و|ف)?(?:لل|ل)"          # «للمستشفيات», not «مبنى للعيادات»
+            serving = r"|(?:^|\s)(?:" + verbs + r")\s+(?:و|ف)?" if verbs else ""   # «تخدم المستشفيات»
+            served = "(?:" + joined + serving + ")(?:ال)?(?:" + _alternatives(plurals) + ")" + OWNER + "?$"
+        out.append({"type": type_id,
+                    "pattern": "(?<!" + word + ")(?:و|ف)?(?:لل|ب|ل|ك)?ـ?(?:ال)?(?:" + _alternatives(stems) + ")"
+                               + OWNER + "?(?!" + word + ")",
+                    "after": fold(r"\s+(?:ال)?(?:" + after + ")") if after else "",
+                    "before": fold(r"(?:^|\s)(?:ال)?(?:" + before + r")\s+$") if before else "",
+                    "served": served})
+    return out
+
+
+def closed_owner(word=r"\w"):
+    r"""Regex source over folded text for what owns a building, which is not its
+    type: «تابع لوزارة الصحة», «التابعة للجامعة», from the word of trial_closed
+    owned_by to the end of its clause; "" when none is set. ``word`` as for
+    closed_vocabulary."""
+    words = (REGISTRY.get("trial_closed") or {}).get("owned_by") or ()
+    if not words:
+        return ""
+    return ("(?<!" + word + ")(?:و)?(?:ال)?(?:" + _alternatives(re.escape(w) for w in words) + r")\s+(?:لل|ل)"
+            + r"[^\n.،,؛;!?؟]*")
+
+
 def other_use_ids():
     """The program ids building_words names as another use (a declared meta.type)."""
     return frozenset(BUILDING_WORDS.get("other_use", {}).values())

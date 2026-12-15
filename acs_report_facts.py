@@ -1109,6 +1109,8 @@ def type_scope_markdown(scope):
     if not rows or not isinstance(title, str) or not title.strip():
         return ""
     lines = ["## " + title.strip(), ""]
+    if isinstance(scope.get("no_type_checks_ar"), str) and scope["no_type_checks_ar"].strip():
+        lines += [scope["no_type_checks_ar"].strip() + ".", ""]     # D1-17
     if isinstance(scope.get("line_ar"), str) and scope["line_ar"].strip():
         lines += [scope["line_ar"].strip(), ""]
     for r in rows:

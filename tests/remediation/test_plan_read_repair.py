@@ -246,7 +246,7 @@ class TheOwnersPlanIsRead(unittest.TestCase):
                'preview_sha256': 'b' * 64, 'preview_media_type': 'image/png'}
         command = {'action': 'generate', 'job_id': JOB, 'brief': BRIEF, 'requirements': REQUIREMENTS,
                    'expected_head': None, 'option': 'A', 'confirmed': True, 'max_provider_calls': 2,
-                   'source_id': SOURCE, 'source_mode': 'preserve',
+                   'source_id': SOURCE, 'source_mode': 'preserve', 'building_type': 'villa',
                    'source_read': {'scale': {'kind': 'written'}, 'north': 'up'}}
         with patch.object(SRC, 'read_source', return_value=(row, picture())):
             rid = S.generate_and_save(store, PROJECT, ACTOR, command, runner=Runner(result['building']))
@@ -446,7 +446,8 @@ class AnLShapedRoomWaitsForTheOwner(unittest.TestCase):
                'preview_media_type': 'image/png'}
         command = {'action': 'generate', 'job_id': JOB, 'brief': self.BRIEF, 'requirements': self.REQUIREMENTS,
                    'expected_head': None, 'option': 'A', 'confirmed': True, 'max_provider_calls': 2,
-                   'source_id': SOURCE, 'source_mode': 'preserve', 'source_read': read_options}
+                   'source_id': SOURCE, 'source_mode': 'preserve', 'source_read': read_options,
+                   'building_type': 'villa'}
         with patch.object(SRC, 'read_source', return_value=(row, picture())):
             rid = S.generate_and_save(store, PROJECT, ACTOR, command, runner=Runner(building))
         return store, rid
@@ -574,7 +575,7 @@ class TheOwnersNorthReachesTheSheetsAndTheIfc(unittest.TestCase):
                'preview_media_type': 'image/png'}
         command = {'action': 'generate', 'job_id': JOB, 'brief': brief, 'requirements': requirements, 'expected_head': None,
                    'option': 'A', 'confirmed': True, 'max_provider_calls': 2, 'source_id': SOURCE,
-                   'source_mode': 'preserve', 'source_read': read_options}
+                   'source_mode': 'preserve', 'source_read': read_options, 'building_type': 'villa'}
         with patch.object(SRC, 'read_source', return_value=(row, picture())):
             rid = S.generate_and_save(store, PROJECT, ACTOR, command, runner=Runner(result['building']))
         execute_persisted_plan_command(store, PROJECT, {'action': 'approve', 'expected_head': rid, 'confirmed': True,

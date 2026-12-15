@@ -5,7 +5,8 @@
    (core/building-type.mjs). An owner's choice (a chip, an answer, the form's «نوع
    المبنى», or the type of the saved version) always wins and is sent with the quick
    generation as building_type. No network, model or approval access. */
-import { readBuildingType, typeQuestion, quickRoute, typeName, programOf } from '../core/building-type.mjs';
+import { readBuildingType, quickRoute, typeName, programOf, trialClosedType, closedQuestion, unplaced } from '../core/building-type.mjs';
+import { trialClosed } from '../generated/building-words.mjs';
 import { briefStarters, ownerText } from './brief-review.mjs';
 
 // The designs the free trial holds an account to, counted the same way:
@@ -41,7 +42,8 @@ export function trialNote(state){
 }
 
 // The chips, each with a short example brief it fills into an empty description. The
-// first SHOWN_TYPES show; «أنواع أخرى» opens the rest in place.
+// first SHOWN_TYPES show; «أنواع أخرى» opens the rest in place. A type closed during the
+// trial (clinics and hospitals, trialClosed) has no chip (readiness FB-01).
 export const typeChips=Object.freeze([
   {id:'apartment',text:'أبغى عمارة سكنية من 3 أدوار على أرض 20 × 25 م، بشقتين في كل دور.'},
   {id:'villa',text:'أبغى فيلا من دورين على أرض 20 × 30 م، فيها مجلس رجال وصالة وأربع غرف نوم.'},
@@ -49,7 +51,6 @@ export const typeChips=Object.freeze([
   {id:'mosque',text:'أبغى مسجدًا جامعًا لـ 500 مصلٍّ على أرض 30 × 40 م، مع مصلى للنساء وميضأة ودورات مياه.'},
   {id:'event_hall',text:'أبغى قاعة مناسبات على أرض 40 × 60 م، بقسم للرجال وقسم للنساء ومطبخ ومواقف.'},
   {id:'istiraha',text:'أبغى استراحة على أرض 30 × 50 م، فيها مجلس كبير ومسبح وجلسات خارجية.'},
-  {id:'clinic',text:'أبغى مجمع عيادات من دورين على أرض 25 × 30 م، فيه استقبال وانتظار وست غرف كشف.'},
   {id:'office',text:'أبغى مبنى مكاتب من 4 أدوار على أرض 25 × 35 م، فيه استقبال وقاعة اجتماعات.'},
   {id:'school',text:'أبغى مدرسة ابتدائية من دورين، فيها 12 فصلًا ومكتبة وصالة رياضية.'},
   {id:'restaurant',text:'أبغى مطعمًا بصالة طعام لـ 80 شخصًا ومطبخ مفتوح وجلسات عائلية.'},
@@ -76,7 +77,8 @@ export function routeText(id,designer){
 export function typeToAsk(brief,chosen,quick=false){
   const own=ownerText(brief).trim();
   if(chosen||own.length<20||!quick&&briefStarters.some(starter=>starter.text===brief))return null;
-  const reading=readBuildingType(own);
+  // The text the server's closure reads: a hospital named as a place asks nothing (FB-01 re-review).
+  const reading=readBuildingType(unplaced(own));
   return reading.confident?null:reading;
 }
 
@@ -111,10 +113,11 @@ export function createBuildingType(root,{storageKey,onAsk=()=>{}}){
     for(const kind of ['input','change'])select.dispatchEvent(new Event(kind,{bubbles:true}));
   }
   function choose(id,{fill=false}={}){
-    chosen=programOf(id)?id:null;ask.hidden=true;
+    chosen=programOf(id)&&!trialClosedType(id)?id:null;ask.hidden=true;
     if(chosen){follow(chosen);
       const chip=typeChips.find(c=>c.id===chosen);
-      if(fill&&chip&&!brief.value.trim()){brief.value=chip.text;brief.dispatchEvent(new Event('input',{bubbles:true}));}}
+      // Not over an uploaded plan: the drawing is the request, and the example's plot would be held against it.
+      if(fill&&chip&&!brief.value.trim()&&$('cwStartMode')?.value!=='upload'){brief.value=chip.text;brief.dispatchEvent(new Event('input',{bubbles:true}));}}
     keep();sync();
   }
   function show(){
@@ -141,9 +144,10 @@ export function createBuildingType(root,{storageKey,onAsk=()=>{}}){
   function open(quick=false){
     const reading=typeToAsk(brief.value,chosen,quick);
     if(!reading){ask.hidden=true;return false;}
-    askText.textContent=typeQuestion(reading);
+    // A type closed during the trial is said, never offered as an answer (FB-01).
+    askText.textContent=closedQuestion(reading);
     answers.replaceChildren();
-    for(const id of [reading.type,reading.runner_up]){
+    for(const id of [...new Set([reading.type,reading.runner_up].map(id=>trialClosedType(id)?null:id))]){
       const button=el('button',id?typeName(id):'نوع آخر',answers);button.type='button';
       if(id){button.dataset.answer=id;button.addEventListener('click',()=>{choose(id);brief.focus();});}
       else button.addEventListener('click',()=>{if(!expanded)$('cwMoreTypes').click();buttons.querySelector('[data-type]').focus();});
@@ -161,6 +165,13 @@ export function createBuildingType(root,{storageKey,onAsk=()=>{}}){
     designerType(){
       const id=chosen||(()=>{const r=readBuildingType(ownerText(brief.value));return r.confident&&r.score?r.type:null;})();
       return id&&!quickRoute(id)?{id,label:typeName(id)}:null;
+    },
+    // An uploaded plan's type, chosen before it is read or designed (FB-01 re-review): '' when
+    // chosen, else the request to choose, the chips shown and the first one focused.
+    forUpload(){
+      if(chosen)return '';
+      if(!expanded)$('cwMoreTypes')?.click();buttons.querySelector('[data-type]')?.focus();
+      return trialClosed.upload_type_ar;
     },
     // The brief the designer reads: the owner's answer named in it when his words do not say it.
     forDesigner(text){

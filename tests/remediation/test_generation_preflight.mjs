@@ -11,6 +11,7 @@ import {readFileSync} from 'node:fs';
 // Audit TC-06: the refusal test is imported from its module, as the page imports it.
 import {forgetJob, refusedByServer} from '../../public/app/ui/design-status.mjs';
 import {notDoneRows} from '../../public/app/ui/not-done.mjs';
+import {trialClosed} from '../../public/app/generated/building-words.mjs';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -117,7 +118,7 @@ assert.ok(reference, 'the reference helper is found');
 assert.match(source, /if\(!session\)throw Object\.assign\(new Error\('انتهت جلسة الدخول[^']*'\),\{code:'AUTH_REQUIRED',status:401\}\)/,
   'a missing session fails before sending, as a refusal');
 
-function setup({request = LIVE, answer, budget = '12', reading = {}, running = null, chosen = null} = {}) {
+function setup({request = LIVE, answer, budget = '12', reading = {}, running = null, chosen = null, upload = null} = {}) {
   const nodes = new Map(), storage = new Map(), t = {confirms: [], requests: [], statuses: [], steps: [], shown: 0, handled: [], refreshed: 0, polls: []};
   const $ = id => { if (!nodes.has(id)) nodes.set(id, {id, hidden: true, checked: true, value: id === 'cwBudget' ? budget : id === 'cwType' ? 'residential' : ''}); return nodes.get(id); };
   const context = vm.createContext({
@@ -127,9 +128,10 @@ function setup({request = LIVE, answer, budget = '12', reading = {}, running = n
     // fake reads it back as the page writes it ({jobId,…}); the map keeps the bare id.
     localStorage: {getItem: k => storage.has(k) ? JSON.stringify({jobId: storage.get(k)}) : null,
       setItem: (k, v) => storage.set(k, v), removeItem: k => storage.delete(k)},
-    planUpload: {command: () => ({}), calls: () => null, confirm: () => null},
+    planUpload: {command: () => ({...upload}), calls: () => upload ? 2 : null, confirm: () => null},
     // Audit G-02: the type the owner chose above the brief (a chip or an answer) is sent with the request.
-    typePick: {chosen: () => chosen},
+    // FB-01 re-review: an uploaded plan with none is asked for one (building-type.mjs forUpload).
+    typePick: {chosen: () => chosen, forUpload: () => { t.askedType = (t.askedType || 0) + 1; return trialClosed.upload_type_ar; }},
     plotRules: {command: () => ({plot: request.plot}), preflight: plotPreflight, show: () => { t.shown++; }},
     residentialOptions: {program: base => base}, briefProgram: () => ({brief: request.brief, requirements: request.requirements}),
     briefReader: {command: () => reading},
@@ -192,6 +194,22 @@ await check('a type the owner chose is sent with the request, and none is sent w
     assert.equal(t.requests.length, 1);
     assert.equal(t.requests[0].building_type, chosen || undefined, String(chosen));
   }
+});
+
+await check('an uploaded plan is read only with the type the owner chose, asked for in step 01 before anything is paid (FB-01)', async () => {
+  const upload = {source_id: 'S1', source_mode: 'preserve', source_read: {scale: {kind: 'written'}, north: 'up'}};
+  const VILLA = {brief: 'قراءة مخطط فيلا من ملفي', requirements: rows({w: 15, d: 20, levels: 2, units: null})};
+  const none = setup({request: VILLA, answer: {job: {id: 'J1', status: 'queued'}}, upload});
+  await assert.rejects(none.context.generation('A'), e => e.message === trialClosed.upload_type_ar);
+  assert.equal(none.t.askedType, 1, 'the chips are offered');
+  assert.deepEqual(none.t.steps, [1], 'back to step 01, where the chips are');
+  assert.equal(none.t.confirms.length + none.t.requests.length, 0, 'no paid dialog and nothing sent');
+  assert.equal(none.context.pendingJob, null);
+  const villa = setup({request: VILLA, answer: {job: {id: 'J1', status: 'queued'}}, upload, chosen: 'villa'});
+  await villa.context.generation('A');
+  assert.equal(villa.t.askedType, undefined);
+  assert.equal(villa.t.requests.length, 1);
+  assert.deepEqual([villa.t.requests[0].source_id, villa.t.requests[0].building_type], ['S1', 'villa'], 'sent with the read');
 });
 
 await check('a refused chat edit is released the same way', async () => {

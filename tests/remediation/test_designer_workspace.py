@@ -49,6 +49,11 @@ HANDOFF_GUARDS = (
 )
 
 
+# The real admission (Http's setUp replaces it with a recorder).
+REAL_ADMIT = DW.admit
+CLINIC = (Path(__file__).resolve().parent / "fixtures" / "healthcare" / "clinic_compliant.json").read_bytes()
+
+
 def admitted_by_the_handoff(building):
     for guard in HANDOFF_GUARDS:
         guard(building)
@@ -61,7 +66,11 @@ def designer_warehouse():
             "site": {"w": 40, "d": 30}, "floor_height": 8, "wall_h": 7.5, "wall_t": 0.3,
             "levels": [{"id": "L0", "index": 0, "name": "الدور الأرضي", "template": "level_0"}],
             "floors": {"level_0": {"rooms": [
+                # FB-01: the interim exit gate holds approval of a warehouse with no
+                # personnel exit (WAREHOUSE_NO_PERSONNEL_EXIT); the storage has one.
                 {"id": "l0_storage", "name": "التخزين", "role": "storage", "walls": "none", "rect": [0, 0, 20, 20],
+                 "doors": [{"id": "staff_exit", "edge": "W", "offset": 4, "width": 1.0, "height": 2.1,
+                            "material": "steel"}],
                  "points": [{"type": "light", "x": 10, "z": 10}]},
                 {"id": "l0_level_steps", "name": "درج المنسوب", "role": "staging", "walls": "none",
                  "rect": [22, 0, 6, 6], "objects": [{"kind": "steps", "name": "درجات تغيير المنسوب"}]},
@@ -461,7 +470,9 @@ class Normalise(unittest.TestCase):
         # One of the four drawn: fewer than the brief states.
         some = warehouse([{"id": "R01", "edge": "S", "offset": 4}])
         D.normalise_building(some)
-        [issue] = [i for i in review(some)["issues"] if i["code"].startswith("WAREHOUSE_")]
+        # FB-01: the interim exit gate's findings (no personnel exit here) are told apart.
+        [issue] = [i for i in review(some)["issues"] if i["code"].startswith("WAREHOUSE_")
+                   and not i.get("acceptance_gate")]
         self.assertEqual(issue["code"], "WAREHOUSE_DOCKS_FEWER_THAN_STATED")
         self.assertIn("في المخطط 1 من أبواب التحميل، والمطلوب 4 كما في الوصف", issue["message"])
 
@@ -1120,6 +1131,44 @@ class Http(unittest.IsolatedAsyncioTestCase):
         self.assertIn("من جهتنا", DW.UNCONFIRMED["provider"])
         self.assertIn(("ACS_ALERT designer_provider",), [c.args for c in log.call_args_list])
         self.assertEqual(self.table.rows[JOB]["checkpoint"]["provider_failure"], "DESIGNER_PROVIDER_CREDIT")
+
+    async def test_a_design_of_a_type_closed_in_the_trial_serves_no_file_and_still_counts(self):
+        """Readiness FB-01, review S1: a run whose design is a clinic (a drawing read only
+        by the paid run, or a job running when the closure shipped) is refused at its
+        admission. Nothing is saved; its drawings, model and report are neither served nor
+        copied to our Storage; it counts against the account's designs (it was paid for);
+        its message says plainly what happened. The provider's files are never read."""
+        await self.design()
+        sid = self.table.rows[JOB]["checkpoint"]["session_id"]
+        self.api.finish(sid, building=CLINIC)
+        copied = []
+        with patch.object(DW, "admit", REAL_ADMIT), \
+                patch.object(DW, "mirror", lambda *a, **k: copied.append(a) or True), \
+                patch.object(DW, "_spawn", lambda target: copied.append(target)):
+            status, body = await self.poll()
+            job = body["job"]
+            self.assertEqual((job["state"], job["error_code"]), ("FAILED", "TRIAL_TYPE_CLOSED"))
+            self.assertEqual(job["error_message"], DW.failure_message("TRIAL_TYPE_CLOSED"))
+            for words in ("بعد انتهاء التصميم", "لمبنى صحي", "فلم يُحفظ شيء", "لا تتوفر رسوماته ولا ملفاته"):
+                self.assertIn(words, job["error_message"])
+            self.assertIs(job["files"], False, "no file is offered")
+            self.assertIs(job["counted"], True, "it counts against the account's designs")
+            self.assertEqual(DW.designs_counted(self.table, ACTOR), 1)
+            row = self.table.rows[JOB]
+            self.assertEqual(row["checkpoint"]["files"], 0)
+            self.assertFalse(DW.recoverable(row), "never offered to be saved again")
+            self.assertFalse(DW.reimport_ready(self.table, PROJECT, row))
+            sent = len(self.api.sent)
+            for command in ({"action": "designer_files", "job_id": JOB},
+                            {"action": "designer_file", "job_id": JOB, "file_id": "file_pdf0000001"},
+                            {"action": "designer_file", "job_id": JOB, "file_id": "file_bld0000001"}):
+                status, refused = await call(self.middleware, command)
+                self.assertEqual((status, refused["error"]["code"]), (404, "REVISION_NOT_FOUND"), command)
+                self.assertIn("غير متاحة", refused["error"]["message"])
+            self.assertEqual(len(self.api.sent), sent, "the provider's files were never asked for")
+            self.assertIsNone(DW.mirror_later(self.table, PROJECT, row))
+        self.assertEqual(copied, [], "nothing copied to our Storage")
+        self.assertEqual(self.admitted, [])
 
     async def test_a_failed_run_that_kept_no_file_does_not_say_it_did(self):
         # Live QA 2026-11-30: «files: true» on the job, and an empty list from designer_files.
@@ -1781,7 +1830,9 @@ class Http(unittest.IsolatedAsyncioTestCase):
         return patch.object(PS, "read_source", read_source)
 
     def plan(self, **extra):
-        body = {"brief": "", "source_id": self.SOURCE, "source_mode": "complete",
+        # An upload names its type first, from the page's type picker (FB-01 re-review):
+        # the owner's 25 x 36 m plan is a villa.
+        body = {"brief": "", "source_id": self.SOURCE, "source_mode": "complete", "building_type": "villa",
                 "source_read": {"scale": {"kind": "written"}, "north": "right"}}
         body.update(extra)
         return self.design(**body)

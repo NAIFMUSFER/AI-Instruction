@@ -23,6 +23,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -33,6 +34,7 @@ import acs_agent_designer as D  # noqa: E402
 import acs_designer_workspace as DW  # noqa: E402
 import acs_plan_drafting as DR  # noqa: E402
 import acs_plan_ifc_elements as IFC  # noqa: E402
+import acs_type_scopes as TS  # noqa: E402
 import acs_workspace_service as S  # noqa: E402
 from acs_plan_persisted_commands import execute_persisted_plan_command  # noqa: E402
 from acs_plan_projection import project  # noqa: E402
@@ -542,7 +544,16 @@ def drawn_corners(building):
 
 class TheClinicsFurnitureStandsWhereItIsDrawn(unittest.TestCase):
     """The QA clinic's furniture stood half its size north-west of where the designer
-    drew it: x/z are its north-west corner, the 3D reads them as its centre."""
+    drew it: x/z are its north-west corner, the 3D reads them as its centre.
+
+    FB-01: clinics are closed during the trial at every save, so the QA clinic is
+    saved here with the closure lifted, as one saved before it (the closure itself:
+    test_trial_type_gate.py)."""
+
+    def setUp(self):
+        lifted = patch.object(TS, "closed_types", frozenset)
+        lifted.start()
+        self.addCleanup(lifted.stop)
 
     def test_its_corners_become_the_3ds_centres_once(self):
         raw = qa_clinic()

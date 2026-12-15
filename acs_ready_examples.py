@@ -81,6 +81,11 @@ def open_example(store, project_id, actor_id, example_id):
     from acs_plan_commands import _view_result
     from warehouse_vertical_stage_gate import draft_geometry_admission
     row = _load(store, example_id)
+    # An example of a type closed during the trial (FB-01) is not opened.
+    import acs_type_scopes as TS
+    closed = TS.closed_plan(row["model"], row["brief"]) or (TS.closed_request(row["brief"]) or {}).get("type")
+    if closed:
+        raise PlanError("TRIAL_TYPE_CLOSED", TS.example_message(closed))
     ws = SERVICE.workspace(store, project_id, actor_id)
     if ws.head is not None:
         raise PlanError("EXAMPLE_PROJECT_NOT_EMPTY", NOT_EMPTY)

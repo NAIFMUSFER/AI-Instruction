@@ -432,6 +432,8 @@ w.write(sys.argv[1])`,pdfFixture]);
      await page.locator('[data-step="1"]').click();await page.locator('#cwUnits').fill('2');
     }
     const inputFile=width===393?path.join(ROOT,'tests/phase7/outputs/warehouse_buffer_depth.png'):pdfFixture;
+    // An upload names its type first, from «ما نوع مبناك؟» (FB-01 re-review).
+    await page.locator('#cwTypeChips [data-type="'+(width===393?'warehouse':'apartment')+'"]').click();
     await page.locator('#cwStartMode').selectOption('upload');
     // The read asks how the drawing is scaled and where north is (U5).
     await page.locator('#cwSourceScale').selectOption('written');await page.locator('#cwSourceNorth').selectOption('up');

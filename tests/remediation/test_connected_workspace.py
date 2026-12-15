@@ -40,6 +40,18 @@ def model(kind='residential'):
         ]}}}
 
 
+def approvable(kind='residential'):
+    """model(kind), and for a warehouse a staff exit on the storage's west wall: FB-01's
+    interim exit gate holds approval of a warehouse with no personnel exit
+    (WAREHOUSE_NO_PERSONNEL_EXIT). model() itself keeps no door, which the local
+    overlap placement needs."""
+    building = model(kind)
+    if kind == 'warehouse':
+        building['floors']['ground']['rooms'][0]['doors'] = [
+            {'id': 'exit-a', 'edge': 'W', 'offset': 2, 'width': 1, 'height': 2.2, 'material': 'steel'}]
+    return building
+
+
 def command():
     return {'action': 'generate', 'job_id': JOB, 'brief': 'موقع بعرض 20 متر',
             'requirements': [{'id': 'width', 'metric': 'site_width_m', 'expected': 20, 'source': 'requested', 'evidence': '20', 'confirmed': True}],
@@ -128,7 +140,9 @@ class TheSameFileIsReadOnce(unittest.TestCase):
 
     def read(self, project, source, job, runner, **extra):
         rows = {r['id']: r for r in self.store.sources}
-        command = dict(globals()['command'](), job_id=job, source_id=source, source_mode='preserve', **extra)
+        # An upload names its type first, from the page's type picker (FB-01 re-review).
+        command = dict(globals()['command'](), job_id=job, source_id=source, source_mode='preserve',
+                       building_type='villa', **extra)
         with patch('acs_plan_sources.read_source', side_effect=lambda st, p, sid, part='original': (rows[sid], b'png')):
             rid = S.generate_and_save(self.store, project, ACTOR, command, runner=runner)
         self.store.jobs.append({'id': job, 'project_id': project, 'created_by': ACTOR, 'state': 'SUCCEEDED',
@@ -163,7 +177,8 @@ class TheSameFileIsReadOnce(unittest.TestCase):
         import acs_plan_sources as PS
         import acs_designer_workspace as DW
         stored = {'action': 'design', 'job_id': '88888888-8888-4888-8888-888888888888', 'brief': DW.PLAN_BRIEF,
-                  'expected_head': None, 'confirmed': True, 'source_id': self.SOURCE_A, 'source_mode': 'preserve'}
+                  'expected_head': None, 'confirmed': True, 'source_id': self.SOURCE_A, 'source_mode': 'preserve',
+                  'building_type': 'villa'}
         first = Runner(model())
         earlier = S.generate_and_save(self.store, self.OTHER, ACTOR, dict(command(), job_id=stored['job_id']), runner=first)
         self.store.jobs.append({'id': stored['job_id'], 'project_id': self.OTHER, 'created_by': ACTOR, 'state': 'SUCCEEDED',
@@ -362,7 +377,7 @@ class WorkspaceLifecycle(unittest.TestCase):
                 runner = Runner(original)
                 with patch('acs_stairs.with_default_stairs') as helper, patch('acs_plan_sources.read_source', return_value=(row,b'synthetic-preview')):
                     rid = S.generate_and_save(store, PROJECT, ACTOR,
-                        dict(command(), source_id=source, source_mode=mode), runner=runner)
+                        dict(command(), source_id=source, source_mode=mode, building_type='villa'), runner=runner)
                     helper.assert_not_called()
                 saved = S.workspace(store, PROJECT, ACTOR).get(rid).model
                 for template in ('ground', 'upper'):
@@ -483,7 +498,7 @@ class WorkspaceLifecycle(unittest.TestCase):
             db = SQLitePlanStore(Path(directory)/'plans.sqlite3');db.create_project(PROJECT, owner_id=ACTOR)
             store = SQLitePlanStoreAdapter(db);runner = Runner(trusted)
             with patch('acs_stairs.with_default_stairs') as helper, patch('acs_plan_sources.read_source',return_value=(row,b'synthetic-preview')):
-                rid = S.generate_and_save(store, PROJECT, ACTOR, dict(command(),source_id=source,source_mode='preserve'),runner=runner)
+                rid = S.generate_and_save(store, PROJECT, ACTOR, dict(command(),source_id=source,source_mode='preserve',building_type='villa'),runner=runner)
                 helper.assert_not_called()
             saved = S.workspace(store, PROJECT, ACTOR).get(rid).model
             self.assertEqual(saved['floors'], trusted['floors'])
@@ -581,7 +596,7 @@ class WorkspaceLifecycle(unittest.TestCase):
             with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:
                 db = SQLitePlanStore(Path(directory) / 'plans.sqlite3');db.create_project(PROJECT, owner_id=ACTOR)
                 store = SQLitePlanStoreAdapter(db)
-                rid = S.generate_and_save(store, PROJECT, ACTOR, command(), runner=Runner(model(kind)))
+                rid = S.generate_and_save(store, PROJECT, ACTOR, command(), runner=Runner(approvable(kind)))
                 self.assertTrue(S.view(store, PROJECT, ACTOR)['authority']['can_approve_concept'])
                 with self.assertRaises(PlanError) as caught:
                     S.artifact(store, PROJECT, ACTOR, {'action':'artifact','revision_id':rid,'format':'gltf'})
@@ -651,7 +666,7 @@ class WorkspaceLifecycle(unittest.TestCase):
         warehouse's steps object with only kind and name, and a clinic's furniture
         without name or material. «إكمال قيم المجسّم» (action complete_openings)
         saves a new version that completes or removes them; its approved 3D builds."""
-        steps = model('warehouse')
+        steps = approvable('warehouse')
         steps['floors']['ground']['rooms'][1]['objects'] = [{'id': 'steps-1', 'kind': 'steps', 'name': 'درجات المنسوب'}]
         furnished = model()
         furnished['floors']['ground']['rooms'][0]['furniture'] = [{'id': 'desk-1', 'x': 2, 'z': 2, 'w': 1.6, 'd': 0.6, 'h': 1.1}]
@@ -709,7 +724,7 @@ class WorkspaceLifecycle(unittest.TestCase):
             with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:
                 db = SQLitePlanStore(Path(directory) / 'plans.sqlite3');db.create_project(PROJECT, owner_id=ACTOR)
                 store = SQLitePlanStoreAdapter(db)
-                rid = S.generate_and_save(store, PROJECT, ACTOR, command(), runner=Runner(model(kind)))
+                rid = S.generate_and_save(store, PROJECT, ACTOR, command(), runner=Runner(approvable(kind)))
                 built = S.workspace(store, PROJECT, ACTOR).get(rid).model
                 roofs = [level for level in built['levels'] if level.get('kind') == 'roof']
                 self.assertEqual(len(roofs), 1)
@@ -780,7 +795,8 @@ class WorkspaceLifecycle(unittest.TestCase):
                 'evidence':evidence, 'source_span':{'start':start,'end':len(brief)}, 'confirmed':True})
         for metric, number in [('site_width_m',20),('site_depth_m',20),('level_count',1)]:add(metric,number)
         source='44444444-4444-4444-8444-444444444444'
-        source_command=dict(command(),brief=brief,requirements=copy.deepcopy(requirements),source_id=source,source_mode='preserve')
+        source_command=dict(command(),brief=brief,requirements=copy.deepcopy(requirements),source_id=source,source_mode='preserve',
+                            building_type='apartment')
         counts={'generation':0,'chat':0};runner=FixtureRunner(counts,delay_seconds=0)
         row={'id':source,'sha256':'a'*64,'page':2,'page_count':2,'preview_sha256':'b'*64,'preview_media_type':'image/png'}
         with patch('acs_plan_sources.read_source',return_value=(row,b'synthetic-preview')):
@@ -846,7 +862,7 @@ class WorkspaceLifecycle(unittest.TestCase):
                     db = SQLitePlanStore(Path(directory) / 'plans.sqlite3')
                     db.create_project(PROJECT, owner_id=ACTOR)
                     store = SQLitePlanStoreAdapter(db)
-                    first = S.generate_and_save(store, PROJECT, ACTOR, command(), runner=Runner(model(kind)))
+                    first = S.generate_and_save(store, PROJECT, ACTOR, command(), runner=Runner(approvable(kind)))
                     removed = S.set_roof(store, PROJECT, ACTOR,
                         {'action':'set_roof', 'expected_head':first, 'enabled':False})['head']
                     execute_persisted_plan_command(store, PROJECT,

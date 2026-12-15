@@ -1,5 +1,6 @@
-"""The four guest reference apartments pass the production approval gate and
-reach every approved export.
+"""The guest reference apartments pass the production approval gate and reach
+every approved export; the four-storey one-stair block is held by the interim exit
+gate (FB-01) and stays a draft.
 
 The local generator and the gate used to disagree in four ways: rooms had no
 declared light, the foyer used the role ``entry`` instead of ``entrance``,
@@ -33,6 +34,11 @@ CASES = {
     'central-courtyard': 'riyadh-apartment-courtyard-ar.txt',
     'saudi-west-entry': 'saudi-apartment-west-ar.txt',
 }
+# Readiness FB-01, the interim exit gate: four residential storeys over one stair. The
+# code's planning threshold (an assumption until a licensed office confirms the Saudi
+# value) wants two separate stairs from the fourth storey, so this reference block is
+# kept as a draft that cannot be approved; nothing else holds it.
+GATED = {'riyadh-24x28': ['EXIT_COUNT']}
 SCRIPT = """import {apartmentFromBrief} from './public/app/core/local-apartment.mjs';
 import {withDefaultRoof} from './public/app/core/roof.mjs';import fs from 'node:fs';
 console.log(JSON.stringify(withDefaultRoof(apartmentFromBrief(fs.readFileSync(process.argv[1],'utf8')))[0]));"""
@@ -64,6 +70,13 @@ class GuestApartmentApproval(unittest.TestCase):
                 with self.subTest(case=name):
                     model = generated(brief)
                     ws, rev, review = approve(model)
+                    if name in GATED:
+                        self.assertFalse(review['can_approve'])
+                        self.assertEqual(sorted({i['code'] for i in review['issues']}), GATED[name], review['issues'][:5])
+                        self.assertTrue(all(i.get('acceptance_gate') and 'افتراض' in i['message']
+                                            for i in review['issues']))
+                        self.assertEqual(review['acceptance_gate']['codes'], GATED[name])
+                        continue
                     self.assertTrue(review['can_approve'], review['issues'][:5])
                     ws.approve(rev.id, expected_head=rev.id, confirmed=True,
                                acknowledge_concept_only=True, actor_label='guest-reference-test')
