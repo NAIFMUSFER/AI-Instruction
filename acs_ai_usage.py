@@ -14,9 +14,15 @@ cached 2026-11-03). A cache write is priced at the 5-minute rate (1.25 times the
 input price); the server sets no cache marks, so cache tokens are normally zero.
 A model missing from the table is not priced: no figure is invented for it.
 
-ACS_PRICE_INPUT_PER_MTOK and ACS_PRICE_OUTPUT_PER_MTOK, when the operator sets
-them, win over the table for every model, with the formula they always had
-(input and output tokens only, no cache terms).
+A model in the table is always priced from the table, whatever the environment
+says. ACS_PRICE_INPUT_PER_MTOK and ACS_PRICE_OUTPUT_PER_MTOK are a fallback for a
+model with no list price only (another provider's model, an unknown id), with the
+formula they always had (input and output tokens only, no cache terms). An old
+value left on the server therefore cannot misprice a listed model.
+
+price_basis says which prices were used: "list" (the table), "env_fallback" (the
+operator's prices, for an unlisted model), "mixed" (one call or job priced on
+both), or none when the model has neither and no figure is given.
 """
 import math
 import os
@@ -41,6 +47,8 @@ REQUEST_KINDS = {
 }
 KINDS = frozenset(REQUEST_KINDS.values()) | {"other"}
 
+BASES = ("list", "env_fallback", "mixed")
+
 _DATED = re.compile(r"^(.+)-20\d{6}$")
 _MODEL = re.compile(r"^[A-Za-z0-9._:-]{1,80}$")
 
@@ -59,8 +67,10 @@ def _price(raw):
         return None
 
 
-def override():
-    """(input, output) per million tokens from the operator's environment, or None."""
+def fallback():
+    """(input, output) per million tokens from the operator's environment, or None.
+
+    Used only for a model with no list price (estimate)."""
     pin = _price(os.environ.get("ACS_PRICE_INPUT_PER_MTOK", ""))
     pout = _price(os.environ.get("ACS_PRICE_OUTPUT_PER_MTOK", ""))
     if pin is None and pout is None:
@@ -86,18 +96,19 @@ def _n(value):
 def estimate(model, input_tokens, output_tokens, cache_read=0, cache_write=0):
     """(usd, basis) for one model's tokens.
 
-    basis is "env" when the operator's prices were used, "list" when the table's
-    were, and None (usd None) when the model has no price and no override is set."""
-    env = override()
-    if env is not None:
-        cost = _n(input_tokens) / 1e6 * env[0] + _n(output_tokens) / 1e6 * env[1]
-        return round(cost, 6), "env"
+    A listed model: the table's prices, basis "list", whatever the environment
+    says. An unlisted model: the operator's fallback prices when set, basis
+    "env_fallback"; else (None, None), no figure."""
     price = list_price(model)
-    if price is None:
+    if price is not None:
+        cost = (_n(input_tokens) * price["input"] + _n(output_tokens) * price["output"]
+                + _n(cache_read) * price["cache_read"] + _n(cache_write) * price["cache_write"]) / 1e6
+        return round(cost, 6), "list"
+    env = fallback()
+    if env is None:
         return None, None
-    cost = (_n(input_tokens) * price["input"] + _n(output_tokens) * price["output"]
-            + _n(cache_read) * price["cache_read"] + _n(cache_write) * price["cache_write"]) / 1e6
-    return round(cost, 6), "list"
+    cost = _n(input_tokens) / 1e6 * env[0] + _n(output_tokens) / 1e6 * env[1]
+    return round(cost, 6), "env_fallback"
 
 
 def bill(billed, model, usage):
@@ -177,7 +188,7 @@ class JobMeasure(object):
             self.tokens[key] += _n(record.get(key))
         if priced:
             self.cost += cost
-            if record.get("price_basis") in ("env", "list", "mixed"):
+            if record.get("price_basis") in BASES:
                 self.bases.add(record["price_basis"])
         else:
             self.unpriced += 1

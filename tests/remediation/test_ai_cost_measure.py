@@ -1,8 +1,10 @@
 """FB-03: what an AI request costs, which job it served, and what the job spent.
 
 1. The estimate of a request is its tokens times the list price of the model that
-   answered it (acs_ai_usage.LIST_PRICES, from the Anthropic API reference); the
-   operator's ACS_PRICE_INPUT_PER_MTOK / ACS_PRICE_OUTPUT_PER_MTOK win when set.
+   answered it (acs_ai_usage.LIST_PRICES, from the Anthropic API reference). A
+   listed model is always priced from the table; the operator's
+   ACS_PRICE_INPUT_PER_MTOK / ACS_PRICE_OUTPUT_PER_MTOK price only a model with
+   no list price ("env_fallback"); with neither, no figure is given.
 2. Money guard: no limit reads the estimate, so a new price can loosen none. The
    caps keep their values, and the designer's daily cap decides the same whatever
    the prices say.
@@ -216,14 +218,48 @@ class ListPrice(unittest.TestCase):
         # A dated id is priced as its alias.
         self.assertEqual(USAGE.estimate("claude-haiku-4-5-20251001", 1_000_000, 0), (1.0, "list"))
 
-    def test_the_operators_prices_win_for_every_model(self):
+    def test_a_listed_model_keeps_its_list_price_when_the_operator_sets_prices(self):
+        # Render still carries 4/20 from before: it must not double the Sonnet 5 figure.
+        for env in ({"ACS_PRICE_INPUT_PER_MTOK": "4", "ACS_PRICE_OUTPUT_PER_MTOK": "20"},
+                    {"ACS_PRICE_INPUT_PER_MTOK": "3", "ACS_PRICE_OUTPUT_PER_MTOK": "15"},
+                    {"ACS_PRICE_INPUT_PER_MTOK": "0"}):
+            with mock.patch.dict(os.environ, env):
+                self.assertEqual(USAGE.estimate("claude-sonnet-5", 11702, 16000), (0.183404, "list"), env)
+                for model, price in USAGE.LIST_PRICES.items():
+                    want = round((1_000_000 * price["input"] + 100_000 * price["output"]
+                                  + 9_999 * price["cache_read"]) / 1e6, 6)
+                    self.assertEqual(USAGE.estimate(model, 1_000_000, 100_000, cache_read=9_999),
+                                     (want, "list"), (model, env))
+                self.assertEqual(USAGE.estimate("claude-haiku-4-5-20251001", 1_000_000, 0), (1.0, "list"))
+
+    def test_an_unlisted_model_is_priced_from_the_operators_fallback_only(self):
         with mock.patch.dict(os.environ, {"ACS_PRICE_INPUT_PER_MTOK": "3", "ACS_PRICE_OUTPUT_PER_MTOK": "15"}):
-            for model in list(USAGE.LIST_PRICES) + ["deepseek-v4-pro"]:
-                self.assertEqual(USAGE.estimate(model, 1_000_000, 100_000, cache_read=9_999), (4.5, "env"), model)
+            for model in ("deepseek-v4-pro", "deepseek-v4-flash", "claude-unknown-9"):
+                # input and output only: the fallback has no cache terms
+                self.assertEqual(USAGE.estimate(model, 1_000_000, 100_000, cache_read=9_999),
+                                 (4.5, "env_fallback"), model)
         with mock.patch.dict(os.environ, {"ACS_PRICE_INPUT_PER_MTOK": "4"}):
-            self.assertEqual(USAGE.estimate("claude-sonnet-5", 1_000_000, 1_000_000), (4.0, "env"))
-        with mock.patch.dict(os.environ, {"ACS_PRICE_INPUT_PER_MTOK": "", "ACS_PRICE_OUTPUT_PER_MTOK": " "}):
-            self.assertEqual(USAGE.estimate("claude-sonnet-5", 1_000_000, 0), (2.0, "list"))
+            self.assertEqual(USAGE.estimate("deepseek-v4-pro", 1_000_000, 1_000_000), (4.0, "env_fallback"))
+        for empty in ({}, {"ACS_PRICE_INPUT_PER_MTOK": "", "ACS_PRICE_OUTPUT_PER_MTOK": " "},
+                      {"ACS_PRICE_INPUT_PER_MTOK": "abc"}):
+            with mock.patch.dict(os.environ, empty):
+                for key in ("ACS_PRICE_INPUT_PER_MTOK", "ACS_PRICE_OUTPUT_PER_MTOK"):
+                    if key not in empty:
+                        os.environ.pop(key, None)
+                self.assertEqual(USAGE.estimate("deepseek-v4-pro", 1_000_000, 0), (None, None), empty)
+                self.assertEqual(USAGE.estimate("claude-sonnet-5", 1_000_000, 0), (2.0, "list"), empty)
+
+    def test_a_call_priced_on_both_bases_says_mixed(self):
+        billed = {}
+        USAGE.bill(billed, "claude-sonnet-5", types.SimpleNamespace(input_tokens=1000, output_tokens=2000))
+        USAGE.bill(billed, "deepseek-v4-pro", types.SimpleNamespace(input_tokens=1000, output_tokens=1000))
+        with mock.patch.dict(os.environ, {"ACS_PRICE_INPUT_PER_MTOK": "1", "ACS_PRICE_OUTPUT_PER_MTOK": "2"}):
+            self.assertEqual(USAGE.estimate_billed(billed), (round(0.002 + 0.02 + 0.001 + 0.002, 6), "mixed"))
+        measure = USAGE.JobMeasure("LAYOUT")
+        measure.usage({"kind": "layout", "cost_usd": 0.1, "price_basis": "list"})
+        self.assertEqual(measure.view()["price_basis"], "list")
+        measure.usage({"kind": "layout", "cost_usd": 0.1, "price_basis": "env_fallback"})
+        self.assertEqual(measure.view()["price_basis"], "mixed")
 
     def test_every_paid_attempt_of_a_call_is_counted_under_its_own_model(self):
         billed = {}
@@ -245,6 +281,26 @@ class ListPrice(unittest.TestCase):
         self.assertEqual(event["estimated_cost_usd"], 0.023)
         self.assertEqual((event["paid_requests"], event["price_basis"], event["request_kind"]), (2, "list", "layout"))
         self.assertNotIn("job_id", event)                 # outside a job, no job id is invented
+
+    def test_the_log_event_follows_the_rule_for_listed_and_unlisted_models(self):
+        import acs_understand as U
+        prices = {"ACS_PRICE_INPUT_PER_MTOK": "4", "ACS_PRICE_OUTPUT_PER_MTOK": "20"}
+
+        def emit(model, env):
+            events = []
+            tel = {"_billed": {}}
+            USAGE.bill(tel["_billed"], model, types.SimpleNamespace(input_tokens=1000, output_tokens=2000))
+            with mock.patch.dict(os.environ, env), mock.patch.object(U, "LOG", capture(U, events)):
+                if not env:
+                    for key in prices:
+                        os.environ.pop(key, None)
+                U._emit_generation_telemetry(tel, "single", model=model, duration_ms=5)
+            event, = events
+            return event.get("estimated_cost_usd"), event.get("price_basis")
+
+        self.assertEqual(emit("claude-sonnet-5", prices), (0.022, "list"))          # listed + env set
+        self.assertEqual(emit("deepseek-v4-pro", prices), (0.044, "env_fallback"))  # unlisted + env set
+        self.assertEqual(emit("deepseek-v4-pro", {}), (None, None))                 # unlisted + no env
 
 
 # ── 2. money guard ───────────────────────────────────────────────────────────

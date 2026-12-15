@@ -208,7 +208,8 @@ class StructuredLogger(object):
                    # FB-03: the workspace job the request serves, the kind of
                    # request (reading, layout, openings, repair, edit), the paid
                    # attempts it took, and the price basis of its estimated cost
-                   # ("list" from acs_ai_usage, "env" from the operator's override).
+                   # ("list": the model's list price in acs_ai_usage; "env_fallback":
+                   # the operator's prices, for a model with no list price only).
                    "job_id", "request_kind", "paid_requests", "price_basis")
         clean = {k: v for k, v in fields.items() if k in allowed}
         return self._emit("info", "llm_generation", **clean)

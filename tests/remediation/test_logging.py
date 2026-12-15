@@ -630,14 +630,27 @@ if _gen:
     chk('nor does the API key or the raw completion',
         ('sk-' + 'ant-' + 'fake') not in ' '.join(_ls) and '{"ok": 1}' not in ' '.join(_ls))
 
+# FB-03: the operator's prices never override a listed model (an old 4/20 left
+# on the server must not double the figure); they price an unlisted model only.
+import acs_ai_usage as _USAGE
+from unittest import mock as _mock
 os.environ['ACS_PRICE_INPUT_PER_MTOK'] = '3'
 os.environ['ACS_PRICE_OUTPUT_PER_MTOK'] = '15'
 _ls, _ = _call_with_fake(_FakeMsg('{"ok": 1}'), btype='warehouse')
 _gen = [json.loads(x) for x in _ls if '"llm_generation"' in x]
-chk('the operator\'s declared pricing wins over the list price',
+_lp = _gen and _USAGE.list_price(_gen[0].get('model'))
+chk('a listed model keeps its list price when the operator sets prices',
+    len(_gen) == 1 and _lp is not None and _gen[0].get('price_basis') == 'list'
+    and abs(_gen[0].get('estimated_cost_usd', 0)
+            - (1200 / 1e6 * _lp['input'] + 900 / 1e6 * _lp['output'])) < 1e-9,
+    json.dumps(_gen and _gen[0] or {}))
+with _mock.patch.object(_USAGE, 'LIST_PRICES', {}):     # the served model is now unlisted
+    _ls, _ = _call_with_fake(_FakeMsg('{"ok": 1}'), btype='warehouse')
+_gen = [json.loads(x) for x in _ls if '"llm_generation"' in x]
+chk('a model with no list price is priced from the operator\'s fallback prices',
     len(_gen) == 1 and abs(_gen[0].get('estimated_cost_usd', 0)
                            - (1200 / 1e6 * 3 + 900 / 1e6 * 15)) < 1e-9
-    and _gen[0].get('price_basis') == 'env',
+    and _gen[0].get('price_basis') == 'env_fallback',
     json.dumps(_gen and _gen[0] or {}))
 for _k in ('ACS_PRICE_INPUT_PER_MTOK', 'ACS_PRICE_OUTPUT_PER_MTOK'):
     os.environ[_k] = ''
@@ -646,6 +659,12 @@ _gen = [json.loads(x) for x in _ls if '"llm_generation"' in x]
 chk('an EMPTY pricing variable means unset — it neither crashes nor prices at zero',
     len(_gen) == 1 and _gen[0].get('price_basis') == 'list'
     and _gen[0].get('estimated_cost_usd', 0) > 0)
+with _mock.patch.object(_USAGE, 'LIST_PRICES', {}):
+    _ls, _ = _call_with_fake(_FakeMsg('{"ok": 1}'), btype='warehouse')
+_gen = [json.loads(x) for x in _ls if '"llm_generation"' in x]
+chk('a model with no list price and no operator price gets no figure, never zero',
+    len(_gen) == 1 and 'estimated_cost_usd' not in _gen[0] and 'price_basis' not in _gen[0],
+    json.dumps(_gen and _gen[0] or {}))
 for _k in ('ACS_PRICE_INPUT_PER_MTOK', 'ACS_PRICE_OUTPUT_PER_MTOK'):
     os.environ.pop(_k, None)
 
