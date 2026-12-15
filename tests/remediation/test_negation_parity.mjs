@@ -20,7 +20,9 @@
 // positive marker (LIST_POSITIVE), words after a ruled-out item in its clause ask about it unless they
 // are all of the closed list (TAIL_OK), a room on a storey is no cap, the unclear question says
 // «بما كتبته عنه» for an item with words of its own (how), and the form reader drops invisible marks.
-// No DOM, provider or npm dependency.
+// No DOM, provider or npm dependency: CI job 2 runs it with no node_modules, so it imports no
+// module that loads three.js (local-apartment.mjs: test_local_apartment.mjs holds the guest
+// draft's round 4 questions).
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
@@ -29,7 +31,6 @@ import {statedRooms, roomSizes, statesExtraLevel, namesBasement, ruledMentions, 
   levelCap, unclearItems, unclearQuestion, analyzeBrief, levelMaxShown, levelMaxKept, briefLevelCap, buildBriefProgram,
   buildStatedProgram} from '../../public/app/core/brief-program.mjs';
 import {basementRuledOut} from '../../public/app/core/plot-rules.mjs';
-import {apartmentFromBrief} from '../../public/app/core/local-apartment.mjs';
 import {roomWords} from '../../public/app/generated/requirement-metrics.mjs';
 
 const ROOT = new URL('../../', import.meta.url).pathname;
@@ -196,23 +197,6 @@ check('what is unclear is asked before generation in the words the review notes 
   // Ordinary rooms after «و» are not asked about; neither is a thing said clearly.
   for (const brief of ['فيلا دورين، بدون قبو ومطبخ مفتوح', 'فيلا دورين، بدون قبو وصالة', 'فيلا دورين، بدون مسبح'])
     assert.deepEqual(unclearItems(brief), [], brief);
-});
-
-check('round 4: the guest local draft asks what the quick generator asks before it draws', () => {
-  // F7: the same cap and unclear checks run before apartmentFromBrief draws; a form count above
-  // the cap is asked about, never drawn, and a floor ruled out after a floor list is not drawn.
-  const asks = (brief, form) => { try { apartmentFromBrief(brief, form); } catch (e) { if (e.question) return e.message; throw e; }
-    return null; };
-  const draws = (brief, form) => apartmentFromBrief(brief, form).levels.length;
-  const B = 'عمارة سكنية مبنى 24 × 28 م، ';
-  assert.equal(asks(B + 'بدون دور رابع', {levels: 5}), 'كتبتَ «بدون دور رابع»، وفهمنا منه 4 أدوار على الأكثر (الأرضي والأول '
-    + 'والثاني والثالث)، وفي حقل عدد الأدوار 5: كم عدد الأدوار المطلوب؟ صحّح الوصف أو الحقل قبل الرسم.');
-  assert.equal(draws(B + 'بدون دور رابع', {levels: 4}), 4);
-  assert.equal(asks(B + '3 أدوار، بدون قبو ومصعد', {}), unclearQuestion(unclearItems(B + '3 أدوار، بدون قبو ومصعد')[0]));
-  assert.equal(draws(B + 'أرضي وأول وثاني، الدور الثالث مو لازم', {}), 3);
-  assert.equal(draws(B + 'أرضي وأول، والثاني لا', {}), 2);
-  assert.equal(draws(B + 'أرضي فقط', {}), 1);
-  assert.equal(draws(B + 'دور واحد فقط', {}), 1);
 });
 
 check('the owner\'s own words are quoted alike, for the parking question too', () => {
