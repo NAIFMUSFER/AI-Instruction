@@ -1,4 +1,4 @@
-import {flatRooms,roomTotals,NEGATION,NOT_NEEDED,ruledOutWords} from './brief-program.mjs';
+import {flatRooms,roomTotals,NEGATION,NOT_NEEDED,IN_CLAUSE,ONLY_ASKED,EXCEPT,ruledOutWords} from './brief-program.mjs';
 const normalize = text => text.normalize('NFKC').replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)>0x6ef?c.charCodeAt(0)-0x6f0:c.charCodeAt(0)-0x660)).replace(/[أإآ]/g,'ا').replace(/ة/g,'ه');
 const words = {'واحد':1,'واحده':1,'اثنين':2,'اثنتين':2,'ثلاث':3,'ثلاثه':3,'اربع':4,'اربعه':4,'خمس':5,'خمسه':5,'ست':6,'سته':6};
 const quantity = v => words[v] || Number(v);
@@ -33,14 +33,24 @@ export function readResidential(text) {
   if(said&&!ruledOutWords(text,'basement')&&!parkingNegated(s,said))out.parking='none';
   return out;
 }
-// The words around «مواقف في القبو» negate it, in its own clause: a negation at most one word
-// before it, or «مو لازم» / «ماله داعي» right after it.
+// The words around «مواقف في القبو» negate it anywhere in its own clause (FB-04 round 2, GM 5):
+// a negation before it («ما نبي ابدا ابدا مواقف في القبو»، «لا نبي تكون المواقف في القبو»), or
+// «مو لازم» / «ماله داعي» / «ما نبيها» after it. «ما نبي غير مواقف في القبو» asks for it and «كل
+// شي الا مواقف في القبو» rules it out, as acs_brief_check reads them (ONLY_ASKED, EXCEPT). Another
+// clause's negation («بدون محلات، مواقف السيارات بالقبو») does not reach it.
 const CLAUSE_END=/[.،,؛;\n]/;
+const PARKING_EXCEPT=new RegExp('(?:^|\\s)'+EXCEPT+'\\s+$','u');
+const PARKING_ONLY=new RegExp('(?:^|\\s)(?:'+NEGATION+')\\s+(?:'+IN_CLAUSE+'){0,2}'+ONLY_ASKED+'\\s+$','u');
+const PARKING_NOT=new RegExp('(?:^|\\s)(?:'+NEGATION+')\\s','u');
+const PARKING_NOT_AFTER=new RegExp('(?:^|\\s)(?:'+NOT_NEEDED+'|[وف]?ما\\s*(?:ا?بي|نبي|ا?بغا|نبغا)(?:ه|ها|هم)(?!\\S))','u');
 function parkingNegated(s,said){
   const before=s.slice(0,said.index), from=Math.max(...[...'.،,؛;\n'].map(c=>before.lastIndexOf(c)))+1;
   const after=s.slice(said.index+said[0].length), to=after.search(CLAUSE_END);
-  return new RegExp('(?:^|\\s)(?:'+NEGATION+')\\s+(?:\\S+\\s+)?$','u').test(before.slice(from))
-    ||new RegExp('^\\s*(?:\\S+\\s+)?'+NOT_NEEDED,'u').test(to<0?after:after.slice(0,to));
+  // ى as ي, as acs_brief_check.plain writes it: «لا تنسى» is the negation words' «لا تنسي».
+  const head=before.slice(from).replace(/ى/g,'ي'), tail=(to<0?after:after.slice(0,to)).replace(/ى/g,'ي');
+  if(PARKING_EXCEPT.test(head))return true;
+  if(PARKING_ONLY.test(head))return false;
+  return PARKING_NOT.test(head)||PARKING_NOT_AFTER.test(tail);
 }
 const BASEMENT_PARKING=/(?:مواقف|موقف)(?:\s+(?:ال)?سيارات)?\s+(?:في\s+|ب)(?:ال)?(?:قبو|بدروم)|(?:ال)?(?:قبو|بدروم)\s+(?:لل|ل)?(?:مواقف|سيارات)|basement\s+(?:car\s+)?parking|parking\s+(?:in|at)\s+(?:the\s+)?basement/i;
 // The city a description names («في الرياض», «بمدينة جدة»), for «المدينة»; '' when it names none.

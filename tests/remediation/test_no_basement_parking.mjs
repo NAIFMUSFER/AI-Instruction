@@ -122,6 +122,15 @@ check('a basement the description rules out is never chosen for the parking', ()
   for (const brief of ['عمارة سكنية، بدون قبو للمواقف', 'عمارة سكنية، مابي مواقف في القبو', 'عمارة سكنية، المواقف في القبو مو لازم',
     'عمارة سكنية، لا نريد قبو للسيارات', 'عمارة سكنية، ما ابي ابدا مواقف في القبو', 'عمارة سكنية، مواقف السيارات بالقبو ماله داعي'])
     assert.equal(readResidential(brief).parking, undefined, brief);
+  // FB-04 round 2 (GM 5): the negation reaches the whole clause, not one word; «ما نبي غير …» and
+  // «لا تنسى …» ask for it, «كل شي الا …» rules it out.
+  for (const brief of ['عمارة سكنية 4 أدوار بدون مواقف في القبو', 'عمارة سكنية، ما نبي ابدا ابدا مواقف في القبو',
+    'عمارة سكنية، لا نبي تكون المواقف في القبو', 'عمارة سكنية، المواقف في القبو ما نبيها',
+    'عمارة سكنية، مواقف السيارات في القبو برأيي مو لازم', 'عمارة سكنية، كل شي الا مواقف في القبو'])
+    assert.equal(readResidential(brief).parking, undefined, brief);
+  for (const brief of ['عمارة سكنية، ما نبي غير مواقف في القبو', 'عمارة سكنية، لا تنسى المواقف في القبو',
+    'عمارة سكنية، لا بد من مواقف في القبو', 'عمارة سكنية، مواقف في القبو ليش لا'])
+    assert.equal(readResidential(brief).parking, 'none', brief);
   // Nothing else read from the description changes.
   const a = readResidential('عمارة سكنية 3 أدوار، شقتين في كل دور، الشارع من الشمال، مواقف في القبو');
   const b = readResidential('عمارة سكنية 3 أدوار، شقتين في كل دور، الشارع من الشمال، مابي مواقف في القبو');
