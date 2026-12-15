@@ -236,12 +236,6 @@ class PausedAndRefused(Steps):
         self.assertEqual(self.api.cap(SID), spent + 500)
         self.assertNotIn("spend_wait", row["progress"], "the waiting line is gone")
 
-    def test_the_wait_is_said_in_arabic_on_the_page(self):
-        text = (HERE.parents[1] / "public/app/ui/spend-wait.mjs").read_text(encoding="utf-8")
-        self.assertIn("export const DESIGN_WAIT=", text)
-        self.assertIn(SPEND.RESET, text, "the reset in Saudi time")
-        self.assertIn("عملك محفوظ", text)
-
 
 class Watcher(Steps):
     """(c), (d)"""
@@ -453,9 +447,9 @@ class Wording(unittest.TestCase):
             self.assertIn(SPEND.RESET, text)
             self.assertNotIn("غرينتش", text)
             self.assertNotIn("منتصف الليل", text)
-        root = HERE.parents[1]
-        for name in ("acs_spend_ledger.py", "public/admin/admin.mjs", "public/app/ui/spend-wait.mjs"):
-            self.assertNotIn("غرينتش", (root / name).read_text(encoding="utf-8"), name)
+        # The pages' own lines are checked by their Node suites (test_admin_spend_line,
+        # test_spend_wait), from the functions themselves.
+        self.assertNotIn("غرينتش", (HERE.parents[1] / "acs_spend_ledger.py").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
