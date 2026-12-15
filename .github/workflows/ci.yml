@@ -172,6 +172,7 @@ jobs:
                    tests/remediation/test_doc_claims.py \
                    tests/remediation/test_ci_apt_mirror.py \
                    tests/remediation/test_study_corpus.py \
+                   tests/remediation/test_score_plan.py \
                    tests/remediation/test_reading_slips.py \
                    tests/remediation/test_owner_words_counts.py
           # TC-03 (2026-12-10): twelve suites no workflow ran. Each passes run plainly from
