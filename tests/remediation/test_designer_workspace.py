@@ -809,6 +809,10 @@ class Http(unittest.IsolatedAsyncioTestCase):
         self.limiter = Allow()
         self.middleware = H.WorkspaceMiddleware(None)
         self.admitted = []
+        # FB-02 round 4: each test starts an empty day in the money ledger (a job id
+        # whose hold was released or settled is never admitted again).
+        H.SPEND.MEMORY.reset()
+        self.addCleanup(H.SPEND.MEMORY.reset)
         self.loads = 0
 
         def admit(store, project_id, actor_id, row, building):
@@ -995,6 +999,7 @@ class Http(unittest.IsolatedAsyncioTestCase):
         self.assertIn("المقيّم المستقل", DW.UNCONFIRMED["max_iterations"])
         # A satisfied grader still says nothing of the kind.
         self.table.rows.clear()
+        H.SPEND.MEMORY.reset()      # a new start: FB-02 round 4 admits a used job id never again
         H.ACTIVE_PROJECTS.clear()
         self.admitted.clear()
         await self.design()
@@ -1024,6 +1029,7 @@ class Http(unittest.IsolatedAsyncioTestCase):
         # The session's cap is its first hold (USD 5, FB-02 round 3): USD 3 is well under it.
         for spent, code in (("2000", "DESIGNER_BUDGET_REACHED"), ("300", "DESIGNER_FAILED")):
             self.table.rows.clear()
+            H.SPEND.MEMORY.reset()      # a new start: FB-02 round 4 admits a used job id never again
             H.ACTIVE_PROJECTS.clear()
             await self.design()
             sid = self.table.rows[JOB]["checkpoint"]["session_id"]
@@ -1100,6 +1106,7 @@ class Http(unittest.IsolatedAsyncioTestCase):
         for event, code, alerted in cases:
             with self.subTest(code=code):
                 self.table.rows.clear()
+                H.SPEND.MEMORY.reset()      # a new start: FB-02 round 4 admits a used job id never again
                 H.ACTIVE_PROJECTS.clear()
                 await self.design()
                 self.stop_mid_run(event)
@@ -1676,6 +1683,7 @@ class Http(unittest.IsolatedAsyncioTestCase):
         for case in ({"create": False}, {"create": False, "status": 504}):
             with self.subTest(**case):
                 self.table.rows.clear()
+                H.SPEND.MEMORY.reset()      # a new start: FB-02 round 4 admits a used job id never again
                 DW._LAST.clear()
                 with self.lose_answer(**case):
                     status, body = await self.design()

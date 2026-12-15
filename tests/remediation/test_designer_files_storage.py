@@ -340,6 +340,8 @@ class AfterTheDesignIsSaved(unittest.IsolatedAsyncioTestCase):
         self.table = JobsTable()
         self.threads, self.held = [], None
         self.middleware = H.WorkspaceMiddleware(None)
+        H.SPEND.MEMORY.reset()      # FB-02: each test starts an empty day in the money ledger
+        self.addCleanup(H.SPEND.MEMORY.reset)
         real_client, real_spawn = D.Client, DW._spawn
 
         def spawn(target):

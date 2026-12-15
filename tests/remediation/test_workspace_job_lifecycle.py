@@ -138,6 +138,10 @@ class Harness(unittest.IsolatedAsyncioTestCase):
         self.workspace = Workspace()
         self.limiter = Allow()
         self.middleware = H.WorkspaceMiddleware(None)
+        # FB-02 round 4: each test starts an empty day in the money ledger (a job id
+        # whose hold was released or settled is never admitted again).
+        H.SPEND.MEMORY.reset()
+        self.addCleanup(H.SPEND.MEMORY.reset)
         for p in (patch.object(H.AUTH, "authorize_asgi", authorize),
                   patch.object(H.SESSION, "authenticated_supabase_plan_store", lambda scope: self.table),
                   patch.object(H.SERVICE, "workspace", lambda *a: self.workspace),
@@ -384,6 +388,8 @@ class GeneratedVersionChoice(unittest.IsolatedAsyncioTestCase):
                     case.during()
                 return {"building": copy.deepcopy(case.generated), "provider_calls": 1}
         self.middleware = H.WorkspaceMiddleware(None)
+        H.SPEND.MEMORY.reset()                 # FB-02: an empty day in the money ledger
+        self.addCleanup(H.SPEND.MEMORY.reset)
         for p in (patch.object(H.AUTH, "authorize_asgi", authorize),
                   patch.object(H.SESSION, "authenticated_supabase_plan_store", lambda scope: self.store),
                   patch.object(H.RL, "default_limiter", lambda: self.limiter),
