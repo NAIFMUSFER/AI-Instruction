@@ -1,0 +1,115 @@
+// What the owner rules out reads the same on the page as on the server (FB-04). Every phrase
+// of tests/remediation/fixtures/brief_check/negation_phrases.json (the 62 Saudi spellings of
+// readiness study A22, the A15 negation and scope cases, the positive forms and the D1-80
+// scope cases) is read by brief-program.mjs (statedRooms, roomSizes, statesExtraLevel,
+// namesBasement, ruledMentions, ruledOutWords) and by acs_brief_check.py (extract, every_path,
+// extra_level, ruled_mentions, ruled_out): the rows are the same, field for field, and both are
+// what the product should read (the fixture's expectations; test_negation_requirements.py holds
+// the server to them too). plot-rules.mjs basementRuledOut is acs_plot_rules.basement_ruled_out.
+// No DOM, provider or npm dependency.
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {readFileSync} from 'node:fs';
+import {statedRooms, roomSizes, statesExtraLevel, namesBasement, ruledMentions, ruledOutWords, NEGATION, NOT_NEEDED,
+  IN_CLAUSE, ABSENT_METRIC, ABSENT_SHOWN} from '../../public/app/core/brief-program.mjs';
+import {basementRuledOut} from '../../public/app/core/plot-rules.mjs';
+import {roomWords} from '../../public/app/generated/requirement-metrics.mjs';
+
+const ROOT = new URL('../../', import.meta.url).pathname;
+const {cases} = JSON.parse(readFileSync(ROOT + 'tests/remediation/fixtures/brief_check/negation_phrases.json', 'utf8'));
+const briefs = cases.map(c => c.brief);
+
+const script = `
+import json, sys
+sys.path.insert(0, ${JSON.stringify(ROOT)})
+import acs_brief_check as BC
+import acs_plot_rules as P
+briefs = json.loads(sys.stdin.read())
+keys = [s[0] for s in BC.ABSENT_SPECS]
+strip = lambda r: {k: v for k, v in r.items() if k != "id"}
+out = {"rows": [[strip(r) for r in BC.extract(b) if BC.every_path(r)] for b in briefs],
+       "sizes": [[[r["evidence"], r["sides"], r["shown"]] for r in BC.extract(b) if r["metric"] == "stated_room_size_m"]
+                 for b in briefs],
+       "extra": [BC.extra_level(BC.plain(b)) for b in briefs],
+       "low": [BC.plain(b) for b in briefs],
+       "mentions": [[[m[0], m[1], m[2], m[3]] for m in BC.ruled_mentions(BC.plain(b))] for b in briefs],
+       "ruled": [{k: BC.ruled_out(b, k) for k in keys} for b in briefs],
+       "parking": [P.basement_ruled_out(b) for b in briefs],
+       "keys": keys,
+       "words": [BC.NEGATION, BC.NOT_NEEDED, BC.IN_CLAUSE, BC.ABSENT_METRIC, BC.ABSENT_SHOWN]}
+print(json.dumps(out, ensure_ascii=False))`;
+const run = spawnSync('python3', ['-c', script], {input: JSON.stringify(briefs), encoding: 'utf8',
+  env: {...process.env, ACS_ENV: 'test'}, maxBuffer: 64 * 1024 * 1024});
+assert.equal(run.status, 0, run.stderr);
+const py = JSON.parse(run.stdout);
+
+let passed = 0;
+function check(name, fn) { fn(); passed += 1; console.log('PASS ' + name); }
+const strip = r => Object.fromEntries(Object.entries(r).filter(([k]) => k !== 'id'));
+const label = c => c.id + ' «' + c.brief.slice(0, 50) + '»';
+const PAGE_KEYS = new Set([...roomWords.rooms, ...roomWords.majlis, roomWords.lift_shaft].map(s => s.key));
+
+check('one negation pattern: the page holds the same words as the server', () => {
+  assert.deepEqual([NEGATION, NOT_NEEDED, IN_CLAUSE, ABSENT_METRIC, ABSENT_SHOWN], py.words);
+  assert.equal(cases.filter(c => c.group.startsWith('A22')).length, 62);
+});
+
+check('every phrase gives the same rows on the page as on the server', () => {
+  cases.forEach((c, i) => assert.deepEqual(statedRooms(c.brief).map(strip), py.rows[i], label(c)));
+});
+
+check('the page reads each phrase as the owner meant it', () => {
+  for (const c of cases) {
+    const rows = statedRooms(c.brief);
+    const absent = rows.filter(r => r.metric === ABSENT_METRIC);
+    const present = new Set(rows.filter(r => r.metric === 'stated_space_present').map(r => r.key));
+    assert.deepEqual(absent.map(r => r.key).sort(), c.absent, label(c));
+    // The page lists the everyday rooms and a lift shaft (every_path); a pool or a lift asked
+    // for is the server's row (test_negation_requirements.py), as before.
+    for (const key of c.present) if (PAGE_KEYS.has(key)) assert.ok(present.has(key), label(c) + ' asks for ' + key);
+    for (const key of c.absent) assert.ok(!present.has(key), label(c) + ' does not ask for ' + key);
+    for (const r of absent) {
+      assert.ok(c.brief.includes(r.evidence), label(c));
+      assert.deepEqual([r.expected, r.shown, r.source], [0, ABSENT_SHOWN, 'requested'], label(c));
+    }
+    if ('extra_level' in c) assert.equal(statesExtraLevel(c.brief), c.extra_level, label(c));
+    if ('asks_basement' in c) assert.equal(namesBasement(c.brief), c.asks_basement, label(c));
+    for (const [family, w, d] of c.sizes || []) {
+      assert.ok(roomSizes(c.brief).some(r => r.family === family && r.sides[0] === w && r.sides[1] === d), label(c));
+    }
+  }
+});
+
+check('sizes, extra storeys and the basement are read alike', () => {
+  cases.forEach((c, i) => {
+    assert.deepEqual(roomSizes(c.brief).map(r => [r.evidence, r.sides, r.shown]), py.sizes[i], label(c));
+    assert.equal(statesExtraLevel(c.brief), py.extra[i], label(c));
+    assert.equal(namesBasement(c.brief), py.mentions[i].some(([key, , , state]) => key === 'basement' && state !== 'ruled'),
+      label(c));
+  });
+});
+
+check('each mention is ruled out, asked for or left alone alike', () => {
+  cases.forEach((c, i) => {
+    const mine = ruledMentions(py.low[i]).map(m => [m.key, m.start, m.end, m.state]);
+    assert.deepEqual(mine, py.mentions[i], label(c));
+  });
+});
+
+check('the owner\'s own words are quoted alike, for the parking question too', () => {
+  cases.forEach((c, i) => {
+    for (const key of py.keys) assert.equal(ruledOutWords(c.brief, key), py.ruled[i][key], label(c) + ' ' + key);
+    assert.equal(basementRuledOut(c.brief), py.parking[i], label(c));
+  });
+  assert.equal(ruledOutWords('فيلا دورين، مابي قبو', 'basement'), 'مابي قبو');
+  assert.equal(ruledOutWords('فيلا دورين مع قبو', 'basement'), null);
+});
+
+check('D1-80: the negation ends at «و» and a new noun with a size', () => {
+  const brief = 'فيلا دورين، بدون قبو ومجلس 6 × 5';
+  assert.deepEqual(statedRooms(brief).filter(r => r.metric === ABSENT_METRIC).map(r => [r.key, r.evidence]),
+    [['basement', 'بدون قبو']]);
+  assert.deepEqual(roomSizes(brief).map(r => [r.family, r.sides]), [['majlis', [6, 5]]]);
+});
+
+console.log(`NEGATION PARITY: ${passed} passed, 0 failed`);

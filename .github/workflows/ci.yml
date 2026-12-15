@@ -142,6 +142,7 @@ jobs:
                    tests/remediation/test_shape_apply.py \
                    tests/remediation/test_brief_not_done.py \
                    tests/remediation/test_negation_clause.py \
+                   tests/remediation/test_negation_requirements.py \
                    tests/remediation/test_landing_off_core.py \
                    tests/remediation/test_openings_half_on_cap.py \
                    tests/remediation/test_openings_free_repairs.py \
@@ -225,7 +226,8 @@ jobs:
                    tests/phase9/test_parity.js \
                    tests/phase9_1/test_parity.js \
                    tests/phase9_2/test_parity.js \
-                   tests/remediation/test_saudi_words_parity.mjs
+                   tests/remediation/test_saudi_words_parity.mjs \
+                   tests/remediation/test_negation_parity.mjs
       - name: The JS mirrors themselves (run against the shipped page bundle)
         shell: bash
         run: |
@@ -1270,6 +1272,7 @@ jobs:
             tests/remediation/test_brief_shape_words.mjs \
             tests/remediation/test_brief_not_done.mjs \
             tests/remediation/test_negation_clause.mjs \
+            tests/remediation/test_no_basement_parking.mjs \
             tests/remediation/test_journey_client.mjs \
             tests/remediation/test_review_only_build.cjs \
             tests/remediation/test_auth_fixture_waits.cjs \

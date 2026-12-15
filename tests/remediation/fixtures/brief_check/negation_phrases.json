@@ -1,0 +1,2371 @@
+{
+ "schema": "acs.negation-phrases/1",
+ "_note": "FB-04: what the brief rules out, and what it still asks for. Read by tests/remediation/test_negation_requirements.py (acs_brief_check, acs_dwelling_zoning) and tests/remediation/test_negation_parity.mjs (public/app/core/brief-program.mjs). absent: the exact keys of the «لا يُرسم» rows; present: keys that must be asked for. Sources: the 62 Saudi spellings of readiness study A22, the negation and scope cases of A15, the positive forms and the D1-80 scope cases. Expected values are what the product should do.",
+ "cases": [
+  {
+   "id": "A22-B01",
+   "group": "A22 basement",
+   "brief": "فيلا دورين على أرض 20 × 30 م، بدون قبو",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A22-B02",
+   "group": "A22 basement",
+   "brief": "فيلا دورين على أرض 20 × 30 م، بدون بدروم",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A22-B03",
+   "group": "A22 basement",
+   "brief": "فيلا دورين على أرض 20 × 30 م، ما ابي بدروم",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A22-B04",
+   "group": "A22 basement",
+   "brief": "فيلا دورين على أرض 20 × 30 م، ما أبي بدروم",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A22-B05",
+   "group": "A22 basement",
+   "brief": "فيلا دورين على أرض 20 × 30 م، مابي بدروم",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A22-B06",
+   "group": "A22 basement",
+   "brief": "فيلا دورين على أرض 20 × 30 م، مانبي بدروم",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A22-B07",
+   "group": "A22 basement",
+   "brief": "فيلا دورين على أرض 20 × 30 م، ما نبي بدروم",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A22-B08",
+   "group": "A22 basement",
+   "brief": "فيلا دورين على أرض 20 × 30 م، مابغى بدروم",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A22-B09",
+   "group": "A22 basement",
+   "brief": "فيلا دورين على أرض 20 × 30 م، ما ابغى بدروم",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A22-B10",
+   "group": "A22 basement",
+   "brief": "فيلا دورين على أرض 20 × 30 م، مانبغى بدروم",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A22-B11",
+   "group": "A22 basement",
+   "brief": "فيلا دورين على أرض 20 × 30 م، ما ودي ببدروم",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A22-B12",
+   "group": "A22 basement",
+   "brief": "فيلا دورين على أرض 20 × 30 م، ماودي بدروم",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A22-B13",
+   "group": "A22 basement",
+   "brief": "فيلا دورين على أرض 20 × 30 م، ما نحتاج بدروم",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A22-B14",
+   "group": "A22 basement",
+   "brief": "فيلا دورين على أرض 20 × 30 م، مانحتاج بدروم",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A22-B15",
+   "group": "A22 basement",
+   "brief": "فيلا دورين على أرض 20 × 30 م، مافي بدروم",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A22-B16",
+   "group": "A22 basement",
+   "brief": "فيلا دورين على أرض 20 × 30 م، ما فيه بدروم",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A22-B17",
+   "group": "A22 basement",
+   "brief": "فيلا دورين على أرض 20 × 30 م، مو لازم بدروم",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A22-B18",
+   "group": "A22 basement",
+   "brief": "فيلا دورين على أرض 20 × 30 م، مب لازم بدروم",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A22-B19",
+   "group": "A22 basement",
+   "brief": "فيلا دورين على أرض 20 × 30 م، البدروم مو لازم",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A22-B20",
+   "group": "A22 basement",
+   "brief": "فيلا دورين على أرض 20 × 30 م، البدروم ماله داعي",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A22-B21",
+   "group": "A22 basement",
+   "brief": "فيلا دورين على أرض 20 × 30 م، ماله داعي البدروم",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A22-B22",
+   "group": "A22 basement",
+   "brief": "فيلا دورين على أرض 20 × 30 م، لا أريد قبو",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A22-B23",
+   "group": "A22 basement",
+   "brief": "فيلا دورين على أرض 20 × 30 م، لا نريد قبو",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A22-B24",
+   "group": "A22 basement",
+   "brief": "فيلا دورين على أرض 20 × 30 م، من غير قبو",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A22-B25",
+   "group": "A22 basement",
+   "brief": "فيلا دورين على أرض 20 × 30 م، بلا قبو",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A22-B26",
+   "group": "A22 basement",
+   "brief": "فيلا دورين على أرض 20 × 30 م، ولا قبو",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A22-B27",
+   "group": "A22 basement",
+   "brief": "فيلا دورين على أرض 20 × 30 م، الغ البدروم",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A22-B28",
+   "group": "A22 basement",
+   "brief": "فيلا دورين على أرض 20 × 30 م، شيل البدروم",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A22-B29",
+   "group": "A22 basement",
+   "brief": "فيلا دورين على أرض 20 × 30 م، بلاش بدروم",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A22-B30",
+   "group": "A22 basement",
+   "brief": "فيلا دورين على أرض 20 × 30 م، مش عايز بدروم",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A22-B31",
+   "group": "A22 basement",
+   "brief": "فيلا دورين على أرض 20 × 30 م، ما بدي قبو",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A22-B32",
+   "group": "A22 basement",
+   "brief": "فيلا دورين على أرض 20 × 30 م، بدون اي قبو",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A22-B33",
+   "group": "A22 basement",
+   "brief": "فيلا دورين على أرض 20 × 30 م، غير مطلوب قبو",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A22-B34",
+   "group": "A22 basement",
+   "brief": "فيلا دورين على أرض 20 × 30 م، القبو غير مطلوب",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A22-B35",
+   "group": "A22 basement",
+   "brief": "فيلا دورين على أرض 20 × 30 م، لا يوجد قبو",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A22-B36",
+   "group": "A22 basement",
+   "brief": "فيلا دورين على أرض 20 × 30 م، ما يحتاج قبو",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A22-B37",
+   "group": "A22 basement",
+   "brief": "فيلا دورين على أرض 20 × 30 م، مايحتاج قبو",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A22-L01",
+   "group": "A22 lift",
+   "brief": "فيلا دورين على أرض 20 × 30 م، بدون مصعد",
+   "absent": [
+    "elevator"
+   ],
+   "present": [],
+   "level_count": 2
+  },
+  {
+   "id": "A22-L02",
+   "group": "A22 lift",
+   "brief": "فيلا دورين على أرض 20 × 30 م، ما ابي مصعد",
+   "absent": [
+    "elevator"
+   ],
+   "present": [],
+   "level_count": 2
+  },
+  {
+   "id": "A22-L03",
+   "group": "A22 lift",
+   "brief": "فيلا دورين على أرض 20 × 30 م، مابي مصعد",
+   "absent": [
+    "elevator"
+   ],
+   "present": [],
+   "level_count": 2
+  },
+  {
+   "id": "A22-L04",
+   "group": "A22 lift",
+   "brief": "فيلا دورين على أرض 20 × 30 م، مانبي مصعد",
+   "absent": [
+    "elevator"
+   ],
+   "present": [],
+   "level_count": 2
+  },
+  {
+   "id": "A22-L05",
+   "group": "A22 lift",
+   "brief": "فيلا دورين على أرض 20 × 30 م، مابغى مصعد",
+   "absent": [
+    "elevator"
+   ],
+   "present": [],
+   "level_count": 2
+  },
+  {
+   "id": "A22-L06",
+   "group": "A22 lift",
+   "brief": "فيلا دورين على أرض 20 × 30 م، ما ودي بمصعد",
+   "absent": [
+    "elevator"
+   ],
+   "present": [],
+   "level_count": 2
+  },
+  {
+   "id": "A22-L07",
+   "group": "A22 lift",
+   "brief": "فيلا دورين على أرض 20 × 30 م، ما نحتاج مصعد",
+   "absent": [
+    "elevator"
+   ],
+   "present": [],
+   "level_count": 2
+  },
+  {
+   "id": "A22-L08",
+   "group": "A22 lift",
+   "brief": "فيلا دورين على أرض 20 × 30 م، مانحتاج مصعد",
+   "absent": [
+    "elevator"
+   ],
+   "present": [],
+   "level_count": 2
+  },
+  {
+   "id": "A22-L09",
+   "group": "A22 lift",
+   "brief": "فيلا دورين على أرض 20 × 30 م، مافي مصعد",
+   "absent": [
+    "elevator"
+   ],
+   "present": [],
+   "level_count": 2
+  },
+  {
+   "id": "A22-L10",
+   "group": "A22 lift",
+   "brief": "فيلا دورين على أرض 20 × 30 م، مو لازم مصعد",
+   "absent": [
+    "elevator"
+   ],
+   "present": [],
+   "level_count": 2
+  },
+  {
+   "id": "A22-L11",
+   "group": "A22 lift",
+   "brief": "فيلا دورين على أرض 20 × 30 م، المصعد مو لازم",
+   "absent": [
+    "elevator"
+   ],
+   "present": [],
+   "level_count": 2
+  },
+  {
+   "id": "A22-L12",
+   "group": "A22 lift",
+   "brief": "فيلا دورين على أرض 20 × 30 م، المصعد ماله داعي",
+   "absent": [
+    "elevator"
+   ],
+   "present": [],
+   "level_count": 2
+  },
+  {
+   "id": "A22-L13",
+   "group": "A22 lift",
+   "brief": "فيلا دورين على أرض 20 × 30 م، ماله داعي المصعد",
+   "absent": [
+    "elevator"
+   ],
+   "present": [],
+   "level_count": 2
+  },
+  {
+   "id": "A22-L14",
+   "group": "A22 lift",
+   "brief": "فيلا دورين على أرض 20 × 30 م، لا أريد مصعد",
+   "absent": [
+    "elevator"
+   ],
+   "present": [],
+   "level_count": 2
+  },
+  {
+   "id": "A22-L15",
+   "group": "A22 lift",
+   "brief": "فيلا دورين على أرض 20 × 30 م، الغ المصعد",
+   "absent": [
+    "elevator"
+   ],
+   "present": [],
+   "level_count": 2
+  },
+  {
+   "id": "A22-L16",
+   "group": "A22 lift",
+   "brief": "فيلا دورين على أرض 20 × 30 م، بلاش مصعد",
+   "absent": [
+    "elevator"
+   ],
+   "present": [],
+   "level_count": 2
+  },
+  {
+   "id": "A22-L17",
+   "group": "A22 lift",
+   "brief": "فيلا دورين على أرض 20 × 30 م، مش عايز مصعد",
+   "absent": [
+    "elevator"
+   ],
+   "present": [],
+   "level_count": 2
+  },
+  {
+   "id": "A22-L18",
+   "group": "A22 lift",
+   "brief": "فيلا دورين على أرض 20 × 30 م، ما بدي مصعد",
+   "absent": [
+    "elevator"
+   ],
+   "present": [],
+   "level_count": 2
+  },
+  {
+   "id": "A22-L19",
+   "group": "A22 lift",
+   "brief": "فيلا دورين على أرض 20 × 30 م، المصعد غير مطلوب",
+   "absent": [
+    "elevator"
+   ],
+   "present": [],
+   "level_count": 2
+  },
+  {
+   "id": "A22-L20",
+   "group": "A22 lift",
+   "brief": "فيلا دورين على أرض 20 × 30 م، ما يحتاج مصعد",
+   "absent": [
+    "elevator"
+   ],
+   "present": [],
+   "level_count": 2
+  },
+  {
+   "id": "A22-L21",
+   "group": "A22 lift",
+   "brief": "فيلا دورين على أرض 20 × 30 م، مايحتاج مصعد",
+   "absent": [
+    "elevator"
+   ],
+   "present": [],
+   "level_count": 2
+  },
+  {
+   "id": "A22-L22",
+   "group": "A22 lift",
+   "brief": "فيلا دورين على أرض 20 × 30 م، ماابي مصعد",
+   "absent": [
+    "elevator"
+   ],
+   "present": [],
+   "level_count": 2
+  },
+  {
+   "id": "A22-L23",
+   "group": "A22 lift",
+   "brief": "فيلا دورين على أرض 20 × 30 م، ما أبغا مصعد",
+   "absent": [
+    "elevator"
+   ],
+   "present": [],
+   "level_count": 2
+  },
+  {
+   "id": "A22-L24",
+   "group": "A22 lift",
+   "brief": "فيلا دورين على أرض 20 × 30 م، مانبغا مصعد",
+   "absent": [
+    "elevator"
+   ],
+   "present": [],
+   "level_count": 2
+  },
+  {
+   "id": "A22-L25",
+   "group": "A22 lift",
+   "brief": "فيلا دورين على أرض 20 × 30 م، ما اريد مصعد",
+   "absent": [
+    "elevator"
+   ],
+   "present": [],
+   "level_count": 2
+  },
+  {
+   "id": "A15-N01",
+   "group": "A15 negations",
+   "brief": "فيلا دورين بدون قبو",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A15-N02",
+   "group": "A15 negations",
+   "brief": "فيلا دورين وملحق علوي بدون قبو",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": true
+  },
+  {
+   "id": "A15-N03",
+   "group": "A15 negations",
+   "brief": "لا أريد مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-N04",
+   "group": "A15 negations",
+   "brief": "فيلا دورين على أرض 20 × 30، لا أريد مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-N05",
+   "group": "A15 negations",
+   "brief": "فيلا دورين، ما ابي مسبح ولا مصعد",
+   "absent": [
+    "elevator",
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-N06",
+   "group": "A15 negations",
+   "brief": "فيلا دورين، ما نبغى مصعد",
+   "absent": [
+    "elevator"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-N07",
+   "group": "A15 negations",
+   "brief": "فيلا دورين، مابي مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-N08",
+   "group": "A15 negations",
+   "brief": "فيلا دورين، مابغى مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-N09",
+   "group": "A15 negations",
+   "brief": "فيلا دورين، ما ودي بمسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-N10",
+   "group": "A15 negations",
+   "brief": "فيلا دورين، مو لازم مصعد",
+   "absent": [
+    "elevator"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-N11",
+   "group": "A15 negations",
+   "brief": "فيلا دورين، المصعد مو ضروري",
+   "absent": [
+    "elevator"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-N12",
+   "group": "A15 negations",
+   "brief": "فيلا دورين، المسبح ما له داعي",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-N13",
+   "group": "A15 negations",
+   "brief": "فيلا دورين، مافيه مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-N14",
+   "group": "A15 negations",
+   "brief": "فيلا دورين، ما فيه داعي للمسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-N15",
+   "group": "A15 negations",
+   "brief": "فيلا دورين، بلا مصعد وبلا قبو",
+   "absent": [
+    "basement",
+    "elevator"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-N16",
+   "group": "A15 negations",
+   "brief": "فيلا دورين، لا نحتاج غرفة خادمة",
+   "absent": [
+    "maid_room"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-N17",
+   "group": "A15 negations",
+   "brief": "فيلا دورين، غرفة الخادمة غير مطلوبة",
+   "absent": [
+    "maid_room"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-N18",
+   "group": "A15 negations",
+   "brief": "فيلا دورين، الغِ المسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-N19",
+   "group": "A15 negations",
+   "brief": "فيلا دورين، شيل المسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-N20",
+   "group": "A15 negations",
+   "brief": "فيلا دورين، مسبح لا",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-N21",
+   "group": "A15 negations",
+   "brief": "فيلا دورين، مانبي قبو",
+   "absent": [
+    "basement"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-N22",
+   "group": "A15 negations",
+   "brief": "فيلا دورين وقبو، بدون ملحق",
+   "absent": [
+    "annex"
+   ],
+   "present": [],
+   "asks_basement": true,
+   "extra_level": true
+  },
+  {
+   "id": "A15-N23",
+   "group": "A15 negations",
+   "brief": "فيلا دورين. لا يوجد قبو. لا يوجد مسبح.",
+   "absent": [
+    "basement",
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-N24",
+   "group": "A15 negations",
+   "brief": "فيلا دورين، ممنوع القبو",
+   "absent": [
+    "basement"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-N25",
+   "group": "A15 negations",
+   "brief": "فيلا دورين، ما أبغى غرفة سائق ولا غرفة خادمة",
+   "absent": [
+    "driver_room",
+    "maid_room"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-N26",
+   "group": "A15 negations",
+   "brief": "فيلا دورين، بدون مسبح وبدون مصعد وبدون غرفة غسيل",
+   "absent": [
+    "elevator",
+    "laundry",
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-N27",
+   "group": "A15 negations",
+   "brief": "فيلا دورين من غير بدروم",
+   "absent": [
+    "basement"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-N28",
+   "group": "A15 negations",
+   "brief": "فيلا دورين، مش عايز مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-N29",
+   "group": "A15 negations",
+   "brief": "فيلا دورين، ما نبي لا مسبح ولا مصعد ولا قبو",
+   "absent": [
+    "basement",
+    "elevator",
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-N30",
+   "group": "A15 negations",
+   "brief": "فيلا دورين، بدون قبو. مجلس رجال 5.75 × 5.50 م",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "sizes": [
+    [
+     "majlis",
+     5.75,
+     5.5
+    ]
+   ]
+  },
+  {
+   "id": "A15-N31",
+   "group": "A15 negations",
+   "brief": "فيلا دورين، بدون قبو ومجلس 6 × 5",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "sizes": [
+    [
+     "majlis",
+     6,
+     5
+    ]
+   ]
+  },
+  {
+   "id": "A15-N32",
+   "group": "A15 negations",
+   "brief": "فيلا دورين، بدون مسبح وحديقة خلفية ومصعد",
+   "absent": [
+    "pool"
+   ],
+   "present": [
+    "elevator"
+   ]
+  },
+  {
+   "id": "A15-N33",
+   "group": "A15 negations",
+   "brief": "فيلا دورين، لا مسبح، نبي مصعد",
+   "absent": [
+    "pool"
+   ],
+   "present": [
+    "elevator"
+   ]
+  },
+  {
+   "id": "A15-N34",
+   "group": "A15 negations",
+   "brief": "فيلا دورين، لا تحط مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-N35",
+   "group": "A15 negations",
+   "brief": "فيلا دورين، لا تسوي لي قبو",
+   "absent": [
+    "basement"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-N36",
+   "group": "A15 negations",
+   "brief": "فيلا دورين، ما ابي قبو أبد",
+   "absent": [
+    "basement"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-N37",
+   "group": "A15 negations",
+   "brief": "villa two floors no basement, no pool",
+   "absent": [
+    "basement",
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-N38",
+   "group": "A15 negations",
+   "brief": "فيلا دورين without basement",
+   "absent": [
+    "basement"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-N39",
+   "group": "A15 negations",
+   "brief": "فيلا دورين، المسبح مستقبلاً",
+   "absent": [],
+   "present": [
+    "pool"
+   ],
+   "when": {
+    "pool": "reserved"
+   }
+  },
+  {
+   "id": "A15-N40",
+   "group": "A15 negations",
+   "brief": "فيلا دورين، بدون مجلس نساء",
+   "absent": [
+    "majlis_women"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-N41",
+   "group": "A15 negations",
+   "brief": "فيلا دورين، ما نحتاج ٤ غرف نوم، تكفي ٣ غرف نوم",
+   "absent": [],
+   "present": [],
+   "bedrooms": 3
+  },
+  {
+   "id": "A15-N42",
+   "group": "A15 negations",
+   "brief": "فيلا دورين، استغنينا عن المسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-N43",
+   "group": "A15 negations",
+   "brief": "فيلا دورين، ألغينا فكرة القبو",
+   "absent": [
+    "basement"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-N44",
+   "group": "A15 negations",
+   "brief": "فيلا دورين، ماله داعي المصعد",
+   "absent": [
+    "elevator"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-N45",
+   "group": "A15 negations",
+   "brief": "فيلا دورين، بدون مطبخ خارجي",
+   "absent": [
+    "outdoor_kitchen"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-N46",
+   "group": "A15 negations",
+   "brief": "فيلا دورين، لا مشب ولا ملحق",
+   "absent": [
+    "annex",
+    "fire_pit"
+   ],
+   "present": [],
+   "extra_level": false
+  },
+  {
+   "id": "A15-N47",
+   "group": "A15 negations",
+   "brief": "فيلا دورين، ما نبيش مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-N48",
+   "group": "A15 negations",
+   "brief": "فيلا دورين، بدون غرفة سائق، مع غرفة خادمة",
+   "absent": [
+    "driver_room"
+   ],
+   "present": [
+    "maid_room"
+   ]
+  },
+  {
+   "id": "A15-NP01",
+   "group": "A15 negation-pool",
+   "brief": "فيلا دورين، لا أريد مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-NP02",
+   "group": "A15 negation-pool",
+   "brief": "فيلا دورين، ما ابي مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-NP03",
+   "group": "A15 negation-pool",
+   "brief": "فيلا دورين، ما أبغى مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-NP04",
+   "group": "A15 negation-pool",
+   "brief": "فيلا دورين، مابي مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-NP05",
+   "group": "A15 negation-pool",
+   "brief": "فيلا دورين، مابغى مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-NP06",
+   "group": "A15 negation-pool",
+   "brief": "فيلا دورين، ما نبي مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-NP07",
+   "group": "A15 negation-pool",
+   "brief": "فيلا دورين، مانبي مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-NP08",
+   "group": "A15 negation-pool",
+   "brief": "فيلا دورين، ما ودي بمسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-NP09",
+   "group": "A15 negation-pool",
+   "brief": "فيلا دورين، بدون مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-NP10",
+   "group": "A15 negation-pool",
+   "brief": "فيلا دورين، بلا مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-NP11",
+   "group": "A15 negation-pool",
+   "brief": "فيلا دورين، من غير مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-NP12",
+   "group": "A15 negation-pool",
+   "brief": "فيلا دورين، المسبح مو ضروري",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-NP13",
+   "group": "A15 negation-pool",
+   "brief": "فيلا دورين، المسبح غير مطلوب",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-NP14",
+   "group": "A15 negation-pool",
+   "brief": "فيلا دورين، المسبح ما له داعي",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-NP15",
+   "group": "A15 negation-pool",
+   "brief": "فيلا دورين، ماله داعي المسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-NP16",
+   "group": "A15 negation-pool",
+   "brief": "فيلا دورين، مو لازم مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-NP17",
+   "group": "A15 negation-pool",
+   "brief": "فيلا دورين، ما نحتاج مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-NP18",
+   "group": "A15 negation-pool",
+   "brief": "فيلا دورين، لا نحتاج مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-NP19",
+   "group": "A15 negation-pool",
+   "brief": "فيلا دورين، مسبح لا",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-NP20",
+   "group": "A15 negation-pool",
+   "brief": "فيلا دورين، استغنينا عن المسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-NP21",
+   "group": "A15 negation-pool",
+   "brief": "فيلا دورين، ما نبغى مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-NP22",
+   "group": "A15 negation-pool",
+   "brief": "فيلا دورين، لا تحط مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-NP23",
+   "group": "A15 negation-pool",
+   "brief": "فيلا دورين، ما فيه مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-NP24",
+   "group": "A15 negation-pool",
+   "brief": "فيلا دورين، مافي مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-NP25",
+   "group": "A15 negation-pool",
+   "brief": "فيلا دورين، ما يحتاج مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-NP26",
+   "group": "A15 negation-pool",
+   "brief": "فيلا دورين، ما احتاج مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-NP27",
+   "group": "A15 negation-pool",
+   "brief": "فيلا دورين، لا مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-NP28",
+   "group": "A15 negation-pool",
+   "brief": "فيلا دورين، ما ابغا مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-NP29",
+   "group": "A15 negation-pool",
+   "brief": "فيلا دورين، مانبغى مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-NP30",
+   "group": "A15 negation-pool",
+   "brief": "فيلا دورين، ما نبيه مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "A15-NL01",
+   "group": "A15 negation-lift",
+   "brief": "عمارة سكنية ٤ أدوار، بدون مصعد",
+   "absent": [
+    "elevator"
+   ],
+   "present": [],
+   "lift_ruled_out": true
+  },
+  {
+   "id": "A15-NL02",
+   "group": "A15 negation-lift",
+   "brief": "عمارة سكنية ٤ أدوار، ما ابي مصعد",
+   "absent": [
+    "elevator"
+   ],
+   "present": [],
+   "lift_ruled_out": true
+  },
+  {
+   "id": "A15-NL03",
+   "group": "A15 negation-lift",
+   "brief": "عمارة سكنية ٤ أدوار، مابي مصعد",
+   "absent": [
+    "elevator"
+   ],
+   "present": [],
+   "lift_ruled_out": true
+  },
+  {
+   "id": "A15-NL04",
+   "group": "A15 negation-lift",
+   "brief": "عمارة سكنية ٤ أدوار، مابغى مصعد",
+   "absent": [
+    "elevator"
+   ],
+   "present": [],
+   "lift_ruled_out": true
+  },
+  {
+   "id": "A15-NL05",
+   "group": "A15 negation-lift",
+   "brief": "عمارة سكنية ٤ أدوار، مانبي مصعد",
+   "absent": [
+    "elevator"
+   ],
+   "present": [],
+   "lift_ruled_out": true
+  },
+  {
+   "id": "A15-NL06",
+   "group": "A15 negation-lift",
+   "brief": "عمارة سكنية ٤ أدوار، مو لازم مصعد",
+   "absent": [
+    "elevator"
+   ],
+   "present": [],
+   "lift_ruled_out": true
+  },
+  {
+   "id": "A15-NL07",
+   "group": "A15 negation-lift",
+   "brief": "عمارة سكنية ٤ أدوار، المصعد مو ضروري",
+   "absent": [
+    "elevator"
+   ],
+   "present": [],
+   "lift_ruled_out": true
+  },
+  {
+   "id": "A15-NL08",
+   "group": "A15 negation-lift",
+   "brief": "عمارة سكنية ٤ أدوار، المصعد ما له داعي",
+   "absent": [
+    "elevator"
+   ],
+   "present": [],
+   "lift_ruled_out": true
+  },
+  {
+   "id": "A15-NL09",
+   "group": "A15 negation-lift",
+   "brief": "عمارة سكنية ٤ أدوار، ماله داعي المصعد",
+   "absent": [
+    "elevator"
+   ],
+   "present": [],
+   "lift_ruled_out": true
+  },
+  {
+   "id": "A15-NL10",
+   "group": "A15 negation-lift",
+   "brief": "عمارة سكنية ٤ أدوار، لا نحتاج مصعد",
+   "absent": [
+    "elevator"
+   ],
+   "present": [],
+   "lift_ruled_out": true
+  },
+  {
+   "id": "A15-NL11",
+   "group": "A15 negation-lift",
+   "brief": "عمارة سكنية ٤ أدوار، ما ودي بمصعد",
+   "absent": [
+    "elevator"
+   ],
+   "present": [],
+   "lift_ruled_out": true
+  },
+  {
+   "id": "A15-NL12",
+   "group": "A15 negation-lift",
+   "brief": "عمارة سكنية ٤ أدوار، مصعد لا",
+   "absent": [
+    "elevator"
+   ],
+   "present": [],
+   "lift_ruled_out": true
+  },
+  {
+   "id": "A15-NL13",
+   "group": "A15 negation-lift",
+   "brief": "عمارة سكنية ٤ أدوار، no elevator",
+   "absent": [
+    "elevator"
+   ],
+   "present": [],
+   "lift_ruled_out": true
+  },
+  {
+   "id": "A15-NL14",
+   "group": "A15 negation-lift",
+   "brief": "عمارة سكنية ٤ أدوار، بدون اصنصير",
+   "absent": [
+    "elevator"
+   ],
+   "present": [],
+   "lift_ruled_out": true
+  },
+  {
+   "id": "A15-NB01",
+   "group": "A15 negation-basement",
+   "brief": "فيلا دورين، بدون قبو",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A15-NB02",
+   "group": "A15 negation-basement",
+   "brief": "فيلا دورين، بلا قبو",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A15-NB03",
+   "group": "A15 negation-basement",
+   "brief": "فيلا دورين، لا أريد قبو",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A15-NB04",
+   "group": "A15 negation-basement",
+   "brief": "فيلا دورين، ما ابي قبو",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A15-NB05",
+   "group": "A15 negation-basement",
+   "brief": "فيلا دورين، ما أبغى قبو",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A15-NB06",
+   "group": "A15 negation-basement",
+   "brief": "فيلا دورين، مابي قبو",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A15-NB07",
+   "group": "A15 negation-basement",
+   "brief": "فيلا دورين، مابغى قبو",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A15-NB08",
+   "group": "A15 negation-basement",
+   "brief": "فيلا دورين، مانبي قبو",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A15-NB09",
+   "group": "A15 negation-basement",
+   "brief": "فيلا دورين، ما نبي قبو",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A15-NB10",
+   "group": "A15 negation-basement",
+   "brief": "فيلا دورين، مو لازم قبو",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A15-NB11",
+   "group": "A15 negation-basement",
+   "brief": "فيلا دورين، القبو مو ضروري",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A15-NB12",
+   "group": "A15 negation-basement",
+   "brief": "فيلا دورين، القبو غير مطلوب",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A15-NB13",
+   "group": "A15 negation-basement",
+   "brief": "فيلا دورين، ما له داعي القبو",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A15-NB14",
+   "group": "A15 negation-basement",
+   "brief": "فيلا دورين، ممنوع القبو",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A15-NB15",
+   "group": "A15 negation-basement",
+   "brief": "فيلا دورين، لا تسوي لي قبو",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A15-NB16",
+   "group": "A15 negation-basement",
+   "brief": "فيلا دورين، ما طلبت قبو",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A15-NB17",
+   "group": "A15 negation-basement",
+   "brief": "فيلا دورين، من غير قبو",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A15-NB18",
+   "group": "A15 negation-basement",
+   "brief": "فيلا دورين، من دون بدروم",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A15-NB19",
+   "group": "A15 negation-basement",
+   "brief": "فيلا دورين، no basement",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A15-NB20",
+   "group": "A15 negation-basement",
+   "brief": "فيلا دورين، without basement",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A15-NB21",
+   "group": "A15 negation-basement",
+   "brief": "فيلا دورين، ألغينا فكرة القبو",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A15-NB22",
+   "group": "A15 negation-basement",
+   "brief": "فيلا دورين، استغنينا عن القبو",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A15-NB23",
+   "group": "A15 negation-basement",
+   "brief": "فيلا دورين، مافي قبو",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A15-NB24",
+   "group": "A15 negation-basement",
+   "brief": "فيلا دورين، ما فيه قبو",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A15-NB25",
+   "group": "A15 negation-basement",
+   "brief": "فيلا دورين، ما نحتاج قبو",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A15-NB26",
+   "group": "A15 negation-basement",
+   "brief": "فيلا دورين، لا نحتاج إلى قبو",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A15-NB27",
+   "group": "A15 negation-basement",
+   "brief": "فيلا دورين، ما ودنا بقبو",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A15-NB28",
+   "group": "A15 negation-basement",
+   "brief": "فيلا دورين، بدون اي قبو",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A15-NB29",
+   "group": "A15 negation-basement",
+   "brief": "فيلا دورين، قبو لا",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A15-NB30",
+   "group": "A15 negation-basement",
+   "brief": "فيلا دورين، بدون القبو",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A15-NB31",
+   "group": "A15 negation-basement",
+   "brief": "فيلا دورين، بدون سرداب",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A15-NB32",
+   "group": "A15 negation-basement",
+   "brief": "فيلا دورين، ما نبغى بدروم",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A15-NB33",
+   "group": "A15 negation-basement",
+   "brief": "فيلا دورين، لا يوجد قبو",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "A15-NX01",
+   "group": "A15 negation-scope",
+   "brief": "فيلا دورين، بدون قبو. مجلس رجال 5.75 × 5.50 م",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "level_count": 2,
+   "sizes": [
+    [
+     "majlis",
+     5.75,
+     5.5
+    ]
+   ]
+  },
+  {
+   "id": "A15-NX02",
+   "group": "A15 negation-scope",
+   "brief": "فيلا دورين، بدون قبو ومجلس 6 × 5",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "level_count": 2,
+   "sizes": [
+    [
+     "majlis",
+     6,
+     5
+    ]
+   ]
+  },
+  {
+   "id": "A15-NX03",
+   "group": "A15 negation-scope",
+   "brief": "فيلا دورين، لا أريد مسبح وأريد مصعد",
+   "absent": [
+    "pool"
+   ],
+   "present": [
+    "elevator"
+   ],
+   "level_count": 2
+  },
+  {
+   "id": "A15-NX04",
+   "group": "A15 negation-scope",
+   "brief": "فيلا دورين، بدون مسبح، مع مصعد وغرفة خادمة",
+   "absent": [
+    "pool"
+   ],
+   "present": [
+    "elevator",
+    "maid_room"
+   ],
+   "level_count": 2
+  },
+  {
+   "id": "A15-NX05",
+   "group": "A15 negation-scope",
+   "brief": "فيلا دورين، بدون غرفة سائق، مع غرفة خادمة",
+   "absent": [
+    "driver_room"
+   ],
+   "present": [
+    "maid_room"
+   ],
+   "level_count": 2
+  },
+  {
+   "id": "A15-NX06",
+   "group": "A15 negation-scope",
+   "brief": "فيلا دورين، ما نبي مسبح ولا مصعد ولا قبو",
+   "absent": [
+    "basement",
+    "elevator",
+    "pool"
+   ],
+   "present": [],
+   "level_count": 2,
+   "asks_basement": false
+  },
+  {
+   "id": "A15-NX07",
+   "group": "A15 negation-scope",
+   "brief": "فيلا دورين، بدون قبو مع مسبح ٤ × ٨",
+   "absent": [
+    "basement"
+   ],
+   "present": [
+    "pool"
+   ],
+   "level_count": 2,
+   "pool_size": [
+    4,
+    8
+   ]
+  },
+  {
+   "id": "A15-NX08",
+   "group": "A15 negation-scope",
+   "brief": "فيلا دورين بدون ملحق وبدون قبو، ٤ غرف نوم",
+   "absent": [
+    "annex",
+    "basement"
+   ],
+   "present": [],
+   "level_count": 2,
+   "bedrooms": 4
+  },
+  {
+   "id": "A15-NX09",
+   "group": "A15 negation-scope",
+   "brief": "فيلا دورين، بدون مجلس نساء، مجلس رجال ٦ × ٥",
+   "absent": [
+    "majlis_women"
+   ],
+   "present": [],
+   "level_count": 2,
+   "sizes": [
+    [
+     "majlis",
+     6,
+     5
+    ]
+   ]
+  },
+  {
+   "id": "A15-NX10",
+   "group": "A15 negation-scope",
+   "brief": "فيلا دورين، لا أريد مسبح. أريد حديقة ومشب",
+   "absent": [
+    "pool"
+   ],
+   "present": [
+    "fire_pit"
+   ],
+   "level_count": 2
+  },
+  {
+   "id": "A15-NX11",
+   "group": "A15 negation-scope",
+   "brief": "فيلا دورين بدون قبو\nمجلس 6 × 5",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "level_count": 2,
+   "sizes": [
+    [
+     "majlis",
+     6,
+     5
+    ]
+   ]
+  },
+  {
+   "id": "A15-NX12",
+   "group": "A15 negation-scope",
+   "brief": "فيلا دورين، بدون مصعد لكن مع تأسيس مصعد",
+   "absent": [
+    "elevator"
+   ],
+   "present": [
+    "lift_shaft"
+   ],
+   "level_count": 2
+  },
+  {
+   "id": "P01",
+   "group": "positive",
+   "brief": "فيلا دورين على أرض 20 × 30 م، لا بد من مصعد",
+   "absent": [],
+   "present": [
+    "elevator"
+   ]
+  },
+  {
+   "id": "P02",
+   "group": "positive",
+   "brief": "فيلا دورين على أرض 20 × 30 م، لازم مصعد",
+   "absent": [],
+   "present": [
+    "elevator"
+   ]
+  },
+  {
+   "id": "P03",
+   "group": "positive",
+   "brief": "فيلا دورين على أرض 20 × 30 م، ما يكون بدون مصعد",
+   "absent": [],
+   "present": [
+    "elevator"
+   ]
+  },
+  {
+   "id": "P04",
+   "group": "positive",
+   "brief": "فيلا دورين على أرض 20 × 30 م، ودي مصعد",
+   "absent": [],
+   "present": [
+    "elevator"
+   ]
+  },
+  {
+   "id": "P05",
+   "group": "positive",
+   "brief": "فيلا دورين على أرض 20 × 30 م، أبي مصعد",
+   "absent": [],
+   "present": [
+    "elevator"
+   ]
+  },
+  {
+   "id": "P06",
+   "group": "positive",
+   "brief": "فيلا دورين مع قبو",
+   "absent": [],
+   "present": [],
+   "asks_basement": true,
+   "extra_level": true
+  },
+  {
+   "id": "P07",
+   "group": "positive",
+   "brief": "فيلا دورين، لا مانع من مسبح",
+   "absent": [],
+   "present": [
+    "pool"
+   ]
+  },
+  {
+   "id": "P08",
+   "group": "positive",
+   "brief": "فيلا دورين، نبي مسبح ومصعد",
+   "absent": [],
+   "present": [
+    "elevator",
+    "pool"
+   ]
+  },
+  {
+   "id": "P09",
+   "group": "positive",
+   "brief": "فيلا دورين، لابد من مسبح",
+   "absent": [],
+   "present": [
+    "pool"
+   ]
+  },
+  {
+   "id": "P10",
+   "group": "positive",
+   "brief": "فيلا دورين، ودي بمسبح",
+   "absent": [],
+   "present": [
+    "pool"
+   ]
+  },
+  {
+   "id": "P11",
+   "group": "positive",
+   "brief": "فيلا دورين، المسبح ضروري",
+   "absent": [],
+   "present": [
+    "pool"
+   ]
+  },
+  {
+   "id": "P12",
+   "group": "positive",
+   "brief": "فيلا دورين، swimming pool",
+   "absent": [],
+   "present": [
+    "pool"
+   ]
+  },
+  {
+   "id": "P13",
+   "group": "positive",
+   "brief": "فيلا دورين على أرض 20 × 30 م",
+   "absent": [],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "P14",
+   "group": "positive",
+   "brief": "فيلا دورين مع تأسيس للمصعد",
+   "absent": [],
+   "present": [
+    "lift_shaft"
+   ]
+  },
+  {
+   "id": "P15",
+   "group": "positive",
+   "brief": "فيلا دورين، ما يكون بدون قبو",
+   "absent": [],
+   "present": [],
+   "asks_basement": true
+  },
+  {
+   "id": "D1-80",
+   "group": "D1-80 scope",
+   "brief": "فيلا دورين، بدون قبو ومجلس 6 × 5",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "sizes": [
+    [
+     "majlis",
+     6,
+     5
+    ]
+   ],
+   "level_count": 2
+  },
+  {
+   "id": "S01",
+   "group": "D1-80 scope",
+   "brief": "فيلا دورين، بدون قبو وصالة 6 × 5",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "sizes": [
+    [
+     "living",
+     6,
+     5
+    ]
+   ]
+  },
+  {
+   "id": "S02",
+   "group": "D1-80 scope",
+   "brief": "فيلا دورين، بدون قبو، مجلس 6 × 5",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "sizes": [
+    [
+     "majlis",
+     6,
+     5
+    ]
+   ]
+  },
+  {
+   "id": "S03",
+   "group": "D1-80 scope",
+   "brief": "فيلا دورين، بدون قبو أو ملحق",
+   "absent": [
+    "annex",
+    "basement"
+   ],
+   "present": [],
+   "extra_level": false
+  },
+  {
+   "id": "S04",
+   "group": "D1-80 scope",
+   "brief": "فيلا دورين، بدون قبو وملحق علوي",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "extra_level": true,
+   "asks_basement": false
+  },
+  {
+   "id": "S05",
+   "group": "D1-80 scope",
+   "brief": "فيلا دورين، بدون مسبح ومجلس رجال 5.75 × 5.50 م",
+   "absent": [
+    "pool"
+   ],
+   "present": [],
+   "sizes": [
+    [
+     "majlis",
+     5.75,
+     5.5
+    ]
+   ]
+  }
+ ]
+}
