@@ -124,6 +124,78 @@ class Ledgered(Harness):
         return body
 
 
+class UsedHold(Harness):
+    """Review 2026-12-15 (FB-02 round 4, item 3a): a job id whose hold was
+    reserved and then released (here: the member's hourly count refused it) was
+    admitted again as "the same request", ran its paid requests with no limit
+    check and booked nothing. A hold that is not open is never admitted again."""
+
+    def setUp(self):
+        super().setUp()
+        SPEND.set_backend(None)
+        SPEND.MEMORY.reset()
+        self.addCleanup(SPEND.MEMORY.reset)
+        self.assertIs(SPEND.backend(None), SPEND.MEMORY)
+
+    async def test_a_released_job_id_is_refused_and_runs_nothing(self):
+        refuse = lambda identity, kind="gen", now=None, store=None: {"allowed": False, "retry_after": 60}
+        with patch.object(self.limiter, "check", refuse):
+            code, body = await call(self.middleware, command())
+        self.assertEqual((code, SPEND.MEMORY.rows["job:" + JOB]["state"]), (429, "RELEASED"), body)
+        sent = []
+
+        def execute(store, project_id, actor_id, cmd, *, on_progress):
+            for i in range(6):
+                if on_progress({"spend_ask": {"request": i + 1}}) is not True:
+                    break
+                sent.append(i)
+                on_progress(usage(0.30))
+            return "plan_saved"
+        with patch.dict(os.environ, {"ACS_SPEND_CAP_QUICK_CENTS": "0"}), \
+                patch.object(H.SERVICE, "generate_and_save", execute):
+            code, body = await call(self.middleware, command())
+            await asyncio.gather(*list(self.middleware.tasks))
+        self.assertEqual((code, body["error"]["code"]), (409, SPEND.USED), body)
+        self.assertRegex(body["error"]["message"], ARABIC)
+        self.assertEqual(sent, [], "no provider request")
+        self.assertNotIn(JOB, self.table.rows, "no job")
+        self.assertEqual(SPEND.MEMORY.rows["job:" + JOB]["state"], "RELEASED")
+
+    async def test_a_settled_job_id_is_refused_too(self):
+        SPEND.reserve(None, "job:" + JOB, "quick", ACTOR, 260, JOB)
+        SPEND.settle(None, "job:" + JOB, 120, path="quick")
+        code, body = await call(self.middleware, command())
+        self.assertEqual((code, body["error"]["code"]), (409, SPEND.USED), body)
+        self.assertNotIn(JOB, self.table.rows)
+
+    def test_only_an_open_hold_of_the_same_path_and_day_is_the_same_request(self):
+        m = SPEND.MemoryBackend()
+        cap = dict.fromkeys(SPEND.SCOPES, 10 ** 6)
+        self.assertTrue(m.reserve("job:a", "quick", False, None, 260, cap)["ok"])
+        again = m.reserve("job:a", "quick", False, None, 260, cap)
+        self.assertEqual((again["ok"], again["again"]), (True, True), "a request sent twice")
+        self.assertEqual(m.reserve("job:a", "edit", False, None, 140, cap)["scope"], "hold", "another path")
+        m.rows["job:a"]["day"] = "2026-01-01"
+        self.assertEqual(m.reserve("job:a", "quick", False, None, 260, cap)["scope"], "hold", "another day")
+        m.rows["job:a"]["day"] = m._today()
+        m.release("job:a")
+        self.assertEqual(m.reserve("job:a", "quick", False, None, 260, cap)["scope"], "hold", "released")
+        m.reserve("job:b", "quick", False, None, 260, cap)
+        m.settle("job:b", 100, cap)
+        self.assertEqual(m.reserve("job:b", "quick", False, None, 260, cap)["scope"], "hold", "settled")
+
+    def test_an_older_database_answer_of_a_closed_hold_is_refused_by_the_server(self):
+        class Old(FakeLedger):
+            def reserve(self, hold, path, is_team, job_id, cents, cap, actor=None):
+                return {"ok": True, "hold": hold, "held_cents": 260, "state": "RELEASED", "again": True,
+                        "day": SPEND.MEMORY._today()}
+        SPEND.set_backend(Old())
+        with self.assertRaises(SPEND.Used) as caught:
+            SPEND.reserve(None, "job:" + JOB, "quick", ACTOR, 260, JOB)
+        self.assertIsInstance(caught.exception, SPEND.Refused, "every caller treats it as a refusal")
+        self.assertEqual(caught.exception.code, SPEND.USED)
+
+
 class Paths(Ledgered):
     async def test_quick_generation_is_held_reported_and_settled(self):
         await self.run_job(command())
@@ -562,9 +634,14 @@ class Owner(unittest.TestCase):
             mine = ADMIN.spend_section(Store(hashlib.sha256(key.encode()).hexdigest()), ACTOR)
             other = ADMIN.spend_section(Store("0" * 64), ACTOR)
             old = ADMIN.spend_section(Store("0" * 64, migration=None), ACTOR)
+            once = ADMIN.spend_section(Store("0" * 64, migration="20261216150000"), ACTOR)
         self.assertIsNone(mine["error"])
         self.assertEqual(old["error"]["code"], "SPEND_LEDGER_STEPS_OLD", "a database without 150000 is named")
         self.assertIn("20261216150000_acs_spend_designer_steps.sql", old["error"]["message"])
+        self.assertIn("20261216160000_acs_spend_reserve_once.sql", old["error"]["message"])
+        self.assertEqual(once["error"]["code"], "SPEND_LEDGER_ONCE_OLD", "a database without 160000 is named")
+        self.assertIn("20261216160000_acs_spend_reserve_once.sql", once["error"]["message"])
+        self.assertNotIn("20261216150000", once["error"]["message"])
         self.assertIn("ACS_AUTH_SUPABASE_URL", mine["watcher"]["message"], "the watcher names what it lacks")
         self.assertNotIn("sql", mine["writer"])
         self.assertEqual(mine["writer"]["message"], "مفتاح الدفتر مضبوط ومسجّل في قاعدة البيانات.")

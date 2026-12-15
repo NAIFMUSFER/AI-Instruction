@@ -801,7 +801,8 @@ def journey_section(store, actor_id, db_error=None):
 SPEND_MIGRATION = "supabase/migrations/20261216120000_acs_spend_ledger.sql"
 SPEND_MIGRATIONS = (SPEND_MIGRATION, "supabase/migrations/20261216130000_acs_spend_queue.sql",
                     "supabase/migrations/20261216140000_acs_spend_extend.sql",
-                    "supabase/migrations/20261216150000_acs_spend_designer_steps.sql")
+                    "supabase/migrations/20261216150000_acs_spend_designer_steps.sql",
+                    "supabase/migrations/20261216160000_acs_spend_reserve_once.sql")
 SPEND_SCOPES = ("total", "designer", "quick", "edit", "retry", "reading", "photo", "team")
 SPEND_LABELS = {
     "total": "المجموع العام (كل الحسابات عدا المالك والاختبار)",
@@ -819,11 +820,17 @@ SPEND_ERRORS = {
     # The ledger answers, but without 20261216140000: a job whose hold must grow
     # before its next request is stopped (the database has no acs_spend_extend).
     "SPEND_LEDGER_OLD": "دفتر الإنفاق في قاعدة البيانات أقدم من الخادم: طبّق بالترتيب " + "، ثم ".join(SPEND_MIGRATIONS[2:])
-                        + ". إلى أن يُطبَّقا تتوقف المهمة قبل طلبها التالي كلما احتاجت حجزًا أكبر من حجزها الأول.",
-    # Without 20261216150000 only: the server's watcher has no functions to call.
-    "SPEND_LEDGER_STEPS_OLD": "دفتر الإنفاق في قاعدة البيانات أقدم من الخادم: طبّق " + SPEND_MIGRATIONS[3]
-                              + ". إلى أن يُطبَّق لا يتابع الخادم التصاميم التي أُغلقت صفحتها، فيبقى التصميم الذي "
+                        + ". إلى أن تُطبَّق تتوقف المهمة قبل طلبها التالي كلما احتاجت حجزًا أكبر من حجزها الأول.",
+    # Without 20261216150000: the server's watcher has no functions to call.
+    "SPEND_LEDGER_STEPS_OLD": "دفتر الإنفاق في قاعدة البيانات أقدم من الخادم: طبّق بالترتيب "
+                              + "، ثم ".join(SPEND_MIGRATIONS[3:])
+                              + ". إلى أن يُطبَّقا لا يتابع الخادم التصاميم التي أُغلقت صفحتها، فيبقى التصميم الذي "
                                 "بلغ حد تكلفته متوقفًا حتى تُفتح صفحته، وقد لا يكمل تصميم توقف قبل أن يتجدد الحد اليومي.",
+    # Without 20261216160000 only: the database answers a request id used again as
+    # the same request whatever its hold's state; the server refuses it alone.
+    "SPEND_LEDGER_ONCE_OLD": "دفتر الإنفاق في قاعدة البيانات أقدم من الخادم: طبّق " + SPEND_MIGRATIONS[4]
+                             + ". إلى أن يُطبَّق لا ترفض قاعدة البيانات بنفسها طلبًا أُرسل من قبل وانتهى؛ يرفضه الخادم "
+                               "وحده.",
     "ADMIN_NOT_LISTED": "حسابك غير مسجّل مالكًا في قاعدة البيانات، فلا يُقرأ دفتر الإنفاق.",
 }
 
@@ -913,6 +920,8 @@ def spend_section(store, actor_id, db_error=None):
     lines = [w for w in data.get("waiting") or [] if isinstance(w, dict)]
     if "waiting" not in data:
         out["error"] = {"code": "SPEND_LEDGER_OLD", "message": SPEND_ERRORS["SPEND_LEDGER_OLD"]}
+    elif data.get("migration") == "20261216150000":
+        out["error"] = {"code": "SPEND_LEDGER_ONCE_OLD", "message": SPEND_ERRORS["SPEND_LEDGER_ONCE_OLD"]}
     elif data.get("migration") != SPEND.MIGRATION:
         out["error"] = {"code": "SPEND_LEDGER_STEPS_OLD", "message": SPEND_ERRORS["SPEND_LEDGER_STEPS_OLD"]}
     out["day"], out["registered"] = data.get("day"), data.get("writer_registered")

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The money ledger of every paid path on real PostgreSQL (FB-02;
 20261216120000_acs_spend_ledger.sql, 20261216130000_acs_spend_queue.sql,
-20261216140000_acs_spend_extend.sql and 20261216150000_acs_spend_designer_steps.sql).
+20261216140000_acs_spend_extend.sql, 20261216150000_acs_spend_designer_steps.sql and
+20261216160000_acs_spend_reserve_once.sql).
 
 Applies every migration in supabase/migrations to an isolated cluster with the
 synthetic auth stubs of test_plan_rpc_membership_postgres, then, in single-user
@@ -41,6 +42,9 @@ mode (`postgres --single`):
     request that crossed it is counted; a step grows the hold within the
     limits or is refused, the hold unchanged; a hold of an earlier day that
     must grow is checked on today's figure, all of it, and moves to today;
+  * a hold key used again (20261216160000): only a hold still held on the same
+    path and day is the same request sent twice; released, settled, of another
+    path or of an earlier day it is refused, and nothing is held or booked;
   * the server's watcher (anon, with the key): it lists the open designs no
     poll touched for a while, with their running jobs' sessions, and raises,
     extends and settles designer holds only;
@@ -713,7 +717,7 @@ def main():
         sql += expect("(%s)::numeric = 500" % today, "nobody watching, it still counts its hold, not more")
         sql += M.as_user(OWNER, answer("public.acs_spend_status()",
                                        "the owner's page names the migration and counts it as no unwatched design",
-                                       "r->>'migration' = '20261216150000' and exists (select 1 from "
+                                       "r->>'migration' = '20261216160000' and exists (select 1 from "
                                        "jsonb_array_elements(r->'rows') x where x->>'path' = 'designer' "
                                        "and (x->>'unwatched')::int = 0 and (x->>'open')::int = 1)"))
         sql += M.as_user(EDITOR, answer(raise_(hold(80), 300, 400, step),
@@ -756,6 +760,35 @@ def main():
         sql += M.as_user(EDITOR, answer(extend(hold(82), 100, 400, step), "a hold that need not grow stays on its day",
                                         "(r->>'ok')::boolean and (r->>'day')::date < %s" % new_day))
         if not execute(sql, "a design in steps"):
+            return 1
+
+        # ── a hold key used again (20261216160000): only an open hold is the same request ──
+        used = "not (r->>'ok')::boolean and r->>'scope' = 'hold' and r->>'state' = %s"
+        sql = "delete from acs_private.acs_spend_holds;"
+        sql += M.as_user(EDITOR, answer(reserve(hold(90), "quick", 260), "a quick run", "(r->>'ok')::boolean"))
+        sql += M.as_user(EDITOR, answer(reserve(hold(90), "quick", 260), "sent twice, still held: the same request",
+                                        "(r->>'again')::boolean and r->>'state' = 'HELD' and r->>'path' = 'quick'"))
+        sql += M.as_user(EDITOR, answer(reserve(hold(90), "edit", 140), "the same key on another path is refused",
+                                        used % "'HELD'" + " and r->>'path' = 'quick'"))
+        sql += M.as_user(EDITOR, answer(release(hold(90)), "its start refused after the hold: released",
+                                        "r->>'state' = 'RELEASED'"))
+        sql += M.as_user(EDITOR, answer(reserve(hold(90), "quick", 260), "a released hold is never admitted again",
+                                        used % "'RELEASED'" + " and r->>'again' is null"))
+        sql += expect(row(hold(90), "state") + " = 'RELEASED' and " + row(hold(90), "held_cents") + " = 260",
+                      "and the refusal changes nothing")
+        sql += M.as_user(EDITOR, answer(reserve(hold(91), "quick", 260), "another run", "(r->>'ok')::boolean"))
+        sql += M.as_user(EDITOR, answer(settle(hold(91), 120), "settled", "r->>'state' = 'SETTLED'"))
+        sql += M.as_user(EDITOR, answer(reserve(hold(91), "quick", 260), "a settled hold is never admitted again",
+                                        used % "'SETTLED'"))
+        sql += expect(row(hold(91), "spent_cents") + " = 120", "its booking stays as it was")
+        sql += M.as_user(EDITOR, answer(reserve(hold(92), "edit", 140), "an edit", "(r->>'ok')::boolean"))
+        sql += "update acs_private.acs_spend_holds set day = day - 1 where hold_key = %s;" % q(hold(92))
+        sql += M.as_user(EDITOR, answer(reserve(hold(92), "edit", 140), "a hold of an earlier day is not today's request",
+                                        used % "'HELD'" + " and (r->>'day')::date < (now() at time zone 'utc')::date"))
+        sql += expect("(select count(*) from acs_private.acs_spend_holds) = 3", "no refusal wrote a hold")
+        sql += expect("not exists (select 1 from acs_private.acs_spend_queue where day = (now() at time zone 'utc')::date"
+                      " and actor = %s::uuid)" % q(EDITOR), "nor a place in a line")
+        if not execute(sql, "a hold key used again"):
             return 1
 
         # ── the server's watcher: anon with the ledger key, designs only ─────

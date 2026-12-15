@@ -76,7 +76,7 @@ DESIGNER_MARGIN_ENV, DESIGNER_MARGIN_DEFAULT = "ACS_DESIGNER_RESERVE_MARGIN_CENT
 
 KEY_ENV = "ACS_SPEND_LEDGER_KEY"
 # The newest ledger migration this server needs; its status says it is applied.
-MIGRATION = "20261216150000"
+MIGRATION = "20261216160000"
 MEMORY_ENVS = frozenset({"development", "test"})
 
 # One AI request at its worst, for the hold it needs before it is sent: the
@@ -98,11 +98,14 @@ RESET = "يتجدد الحد يوميًا الساعة 3 فجرًا بتوقيت
 
 REFUSED = "SPEND_DAILY_CAP_REACHED"
 UNAVAILABLE = "SPEND_LEDGER_UNAVAILABLE"
+USED = "SPEND_HOLD_USED"
 MESSAGES = {
     REFUSED: "بلغ إنفاق اليوم على الذكاء الاصطناعي حدّه المسموح، فلم يبدأ الطلب ولم يُستخدم أي طلب. "
              + RESET + "؛ وصفك وعملك محفوظان.",
     UNAVAILABLE: "تعذّر التحقق من حد الإنفاق اليومي الآن، فلم يبدأ الطلب ولم يُستخدم أي طلب للذكاء الاصطناعي. "
                  "حاول بعد قليل؛ وصفك وعملك محفوظان.",
+    USED: "هذا الطلب أُرسل من قبل وانتهى، فلم يبدأ من جديد ولم يُرسل أي طلب للذكاء الاصطناعي. أرسله مرة أخرى من "
+          "الصفحة ليبدأ طلبًا جديدًا؛ وصفك وعملك محفوظان.",
 }
 
 
@@ -160,6 +163,31 @@ class Refused(PlanError):
         self.scope = scope
         self.position = position
         self.answer = answer
+
+
+class Used(Refused):
+    """The hold was reserved before and is not open on this path today (released,
+    settled, of another path or of an earlier UTC day): a request id used again
+    (review 2026-12-15, round 4). Nothing starts and nothing is booked; only a
+    hold still HELD on the same path and day is the same request sent twice."""
+
+    def __init__(self, answer=None):
+        PlanError.__init__(self, USED, MESSAGES[USED])
+        self.scope = "hold"
+        self.position = None
+        self.answer = answer or {}
+
+
+def _still_open(answer, path):
+    """A hold the ledger found again is the same request only while it is HELD on
+    this path and today (UTC). A database without 20261216160000 answers "again"
+    for any state; its answer's state, path and day are checked here as well."""
+    if answer.get("state") != "HELD":
+        return False
+    if answer.get("path") is not None and answer.get("path") != path:
+        return False
+    day = answer.get("day")
+    return day is None or str(day)[:10] == datetime.now(timezone.utc).date().isoformat()
 
 
 class Unavailable(PlanError):
@@ -467,8 +495,12 @@ class MemoryBackend(object):
             day, now = self._today(), time.monotonic()
             if hold in self.rows:
                 row = self.rows[hold]
-                return {"ok": True, "hold": hold, "held_cents": row["held"], "state": row["state"], "again": True,
-                        "alerts": []}
+                # Only a hold still open on the same path and day is a request sent twice.
+                if row["state"] == "HELD" and row["path"] == path and row["day"] == day:
+                    return {"ok": True, "hold": hold, "held_cents": row["held"], "state": "HELD", "again": True,
+                            "day": day, "path": path, "alerts": []}
+                return {"ok": False, "scope": "hold", "hold": hold, "state": row["state"], "path": row["path"],
+                        "day": row["day"]}
             mine, ahead = self._wait(day, path, is_team, actor, now)
             if ahead:
                 self._take_place(day, path, is_team, actor, now)
@@ -658,8 +690,9 @@ def _log_alerts(answer, path):
 def reserve(store, hold, path, actor_id, cents, job_id=None):
     """Hold ``cents`` for one paid call or job, or raise Refused / Unavailable.
     Returns {"hold", "path", "team", "held_cents", "again"}; "again": the same
-    hold key was reserved before (a request sent twice), so it is not this
-    call's to release."""
+    hold key is still held on this path today (a request sent twice), so it is
+    not this call's to release. A hold key used before and no longer open raises
+    Used (a Refused): nothing starts."""
     if path not in PATHS:
         raise ValueError(path)
     is_team = team(actor_id)
@@ -679,6 +712,11 @@ def reserve(store, hold, path, actor_id, cents, job_id=None):
         LOG.error("spend_ledger_unavailable", path=path, hold=hold, reason=type(exc).__name__,
                   code=getattr(exc, "code", None))
         raise Unavailable(type(exc).__name__)
+    if (not answer.get("ok") and answer.get("scope") == "hold") or \
+            (answer.get("ok") and answer.get("again") and not _still_open(answer, path)):
+        LOG.warn("spend_hold_used", path=path, hold=hold, state=answer.get("state"), held_path=answer.get("path"),
+                 day=answer.get("day"))
+        raise Used(answer)
     if not answer.get("ok"):
         LOG.warn("spend_refused", path=path, hold=hold, scope=answer.get("scope"), team=is_team,
                  counted_cents=answer.get("counted_cents"), cap_cents=answer.get("cap_cents"), cents=cents,
