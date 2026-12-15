@@ -9,7 +9,9 @@ import vm from 'node:vm';
 // - the alerts of the day at 50% and 80%, or a line saying there are none;
 // - the registration line of the server's key (the SQL only when the server
 //   gives one), a missing ledger and a database outage, in plain Arabic;
-// - the request maxima the server decides.
+// - the line of each path (waiting now / places taken today), the designs
+//   nobody watches, and one AI request's worst cost, which a job's hold must
+//   cover before each request.
 
 const source = readFileSync(new URL('../../public/admin/admin.mjs', import.meta.url), 'utf8');
 
@@ -69,13 +71,13 @@ const TODAY = {
   day: '2026-12-15', registered: true, writer: { key_set: true, memory: false, message: 'مفتاح الدفتر مضبوط ومسجّل في قاعدة البيانات.' },
   scopes: [scope('total', 8100, 10000, { open: 2, open_cents: 400, settled_cents: 7700, alert: 80 }),
     scope('designer', 3300, 4000, { open: 1, open_cents: 500, settled_cents: 2800, alert: 80 }),
-    scope('quick', 1560, 3000, { alert: 50, unknown: 1 }), scope('edit', 0, 1500), scope('retry', 0, 1000),
+    scope('quick', 1560, 3000, { alert: 50, unknown: 1, waiting_now: 2, waiting_today: 5 }), scope('edit', 0, 1500), scope('retry', 0, 1000),
     scope('reading', 40, 500), scope('photo', 3200, 1000), scope('team', 2000, 6000)],
   alerts: [{ scope: 'total', label: LABELS.total, threshold: 50, noted_at: '2026-12-15T09:10:00Z' },
     { scope: 'total', label: LABELS.total, threshold: 80, noted_at: '2026-12-15T13:40:00Z' },
     { scope: 'designer', label: LABELS.designer, threshold: 80, noted_at: '2026-12-15T12:00:00Z' },
     { scope: 'quick', label: LABELS.quick, threshold: 50, noted_at: '2026-12-15T11:00:00Z' }],
-  max_requests: { quick: 7, retry: 7, edit: 2, reading: 1 }, error: null,
+  worst_request_cents: { quick: 36.8, retry: 36.8, edit: 68, reading: 20 }, unwatched: 1, error: null,
 };
 
 const ARABIC = /[؀-ۿ]/;
@@ -85,15 +87,16 @@ function check(name, fnc) { fnc(); passed += 1; console.log('  ✓ ' + name); }
 check('each path, the total and the owner/QA bucket: spend, open holds, limit and alert', () => {
   const box = render(TODAY);
   const rows = box.all(n => n.tag === 'tr').slice(1).map(r => r.children.map(c => c.text));
-  const byLabel = Object.fromEntries(rows.filter(r => r.length === 6).map(r => [r[0], r]));
+  const byLabel = Object.fromEntries(rows.filter(r => r.length === 7).map(r => [r[0], r]));
   for (const name of Object.keys(LABELS)) assert.ok(byLabel[LABELS[name]], 'row for ' + name + ': ' + JSON.stringify(rows));
-  assert.deepEqual(byLabel[LABELS.total], [LABELS.total, '$77.00', '$4.00 (2)', '$100.00', 'تجاوز 80٪', '81%']);
-  assert.deepEqual(byLabel[LABELS.designer], [LABELS.designer, '$28.00', '$5.00 (1)', '$40.00', 'تجاوز 80٪', '82%']);
-  assert.deepEqual(byLabel[LABELS.quick], [LABELS.quick, '$15.60', '—', '$30.00', 'تجاوز 50٪', '52%']);
-  assert.deepEqual(byLabel[LABELS.edit], [LABELS.edit, '$0.00', '—', '$15.00', '—', '0%']);
-  assert.deepEqual(byLabel[LABELS.team].slice(1), ['$20.00', '—', '$60.00', '—', '33%']);
+  assert.deepEqual(byLabel[LABELS.total], [LABELS.total, '$77.00', '$4.00 (2)', '$100.00', 'تجاوز 80٪', '81%', '—']);
+  assert.deepEqual(byLabel[LABELS.designer], [LABELS.designer, '$28.00', '$5.00 (1)', '$40.00', 'تجاوز 80٪', '82%', '—']);
+  assert.deepEqual(byLabel[LABELS.quick], [LABELS.quick, '$15.60', '—', '$30.00', 'تجاوز 50٪', '52%', '2 / 5']);
+  assert.deepEqual(byLabel[LABELS.edit], [LABELS.edit, '$0.00', '—', '$15.00', '—', '0%', '—']);
+  assert.deepEqual(byLabel[LABELS.team].slice(1), ['$20.00', '—', '$60.00', '—', '33%', '—']);
   const head = box.all(n => n.tag === 'th').map(n => n.text);
-  assert.deepEqual(head.slice(0, 6), ['المسار', 'المصروف', 'المحجوز (طلبات جارية)', 'الحد اليومي', 'التنبيه', 'من الحد']);
+  assert.deepEqual(head.slice(0, 7), ['المسار', 'المصروف', 'المحجوز (طلبات جارية)', 'الحد اليومي', 'التنبيه', 'من الحد',
+    'في الانتظار الآن / اليوم']);
   const meter = box.find(n => n.tag === 'meter');
   assert.ok(meter, 'the total has a meter');
   assert.equal(meter.max, 10000);
@@ -101,12 +104,14 @@ check('each path, the total and the owner/QA bucket: spend, open holds, limit an
   assert.ok(ARABIC.test(meter.attrs['aria-label']));
 });
 
-check('the day, the start rule, the unknown costs and the request maxima are said in Arabic', () => {
+check('the day, the start rule, the unknown costs, the unwatched designs and the worst request are said in Arabic', () => {
   const text = render(TODAY).text;
   assert.ok(text.includes('اليوم 2026-12-15 بتوقيت غرينتش'), text);
   assert.ok(text.includes('لا يبدأ طلب مدفوع إذا تجاوز المصروف والمحجوز وسقفه حدَّ مساره أو المجموع'), text);
   assert.ok(text.includes('طلبات لم تُعرف تكلفتها فبقيت محسوبة بسقفها: التوليد السريع 1.'), text);
-  assert.ok(text.includes('التوليد السريع 7، الاستئناف 7، التعديل 2، قراءة الوصف 1.'), text);
+  assert.ok(text.includes('تصاميم لم تتابعها أي صفحة منذ عشر دقائق، فحُسبت بميزانية التصميم كاملة حتى تُتابَع أو تنتهي: 1.'), text);
+  assert.ok(text.includes('يُرفع بها حجز المهمة قبل كل طلب إذا لزم: التوليد السريع $0.37، الاستئناف $0.37، التعديل $0.68، قراءة الوصف $0.20.'), text);
+  assert.ok(!render(Object.assign({}, TODAY, { unwatched: 0 })).text.includes('لم تتابعها'), 'no line when every design is watched');
   assert.ok(text.includes('مفتاح الدفتر مضبوط ومسجّل في قاعدة البيانات.'), text);
   assert.ok(!/\b(cap|spend|ledger|total|reserve|undefined|null|NaN)\b/i.test(text), text);
 });

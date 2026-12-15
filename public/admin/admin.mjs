@@ -451,7 +451,9 @@ const SPEND_ALERT = { 50: "تجاوز 50٪", 80: "تجاوز 80٪" };
 function spendRow(s) {
   const state = s.alert ? SPEND_ALERT[s.alert] : "—";
   const held = s.open ? usd(s.open_cents) + " (" + count(s.open) + ")" : "—";
-  return [s.label, usd(s.settled_cents), held, usd(s.cap_cents), state, s.percent === null ? "—" : s.percent + "%"];
+  // The path's line: members waiting now / places taken today (a place lapses after two minutes without a retry).
+  const line = s.waiting_now || s.waiting_today ? count(s.waiting_now || 0) + " / " + count(s.waiting_today || 0) : "—";
+  return [s.label, usd(s.settled_cents), held, usd(s.cap_cents), state, s.percent === null ? "—" : s.percent + "%", line];
 }
 
 function renderSpend(x, dbError) {
@@ -470,22 +472,26 @@ function renderSpend(x, dbError) {
       + " بتوقيت غرينتش. المحجوز: سقف كل طلب جارٍ حتى تُعرف تكلفته. لا يبدأ طلب مدفوع إذا تجاوز المصروف والمحجوز وسقفه حدَّ مساره أو المجموع."));
     const total = scopes.find((s) => s.scope === "total");
     if (total) nodes.push(meter(total.counted_cents, total.cap_cents, "المجموع العام من حده اليومي"));
-    nodes.push(table(["المسار", "المصروف", "المحجوز (طلبات جارية)", "الحد اليومي", "التنبيه", "من الحد"],
+    nodes.push(table(["المسار", "المصروف", "المحجوز (طلبات جارية)", "الحد اليومي", "التنبيه", "من الحد", "في الانتظار الآن / اليوم"],
       scopes.map(spendRow)));
     const unknown = scopes.filter((s) => s.scope !== "total" && s.unknown > 0);
     if (unknown.length) {
       nodes.push(el("p", "subtle", "طلبات لم تُعرف تكلفتها فبقيت محسوبة بسقفها: "
         + unknown.map((s) => s.label + " " + count(s.unknown)).join("، ") + "."));
     }
+    if (x.unwatched > 0) {
+      nodes.push(el("p", "subtle", "تصاميم لم تتابعها أي صفحة منذ عشر دقائق، فحُسبت بميزانية التصميم كاملة حتى تُتابَع أو تنتهي: "
+        + count(x.unwatched) + "."));
+    }
   }
   const alerts = (x && x.alerts) || [];
   nodes.push(alerts.length
     ? table(["تنبيه اليوم", "المسار", "الوقت"], alerts.map((a) => [SPEND_ALERT[a.threshold] || String(a.threshold), a.label, when(a.noted_at)]))
     : el("p", "subtle", "لا تنبيهات إنفاق اليوم."));
-  const top = (x && x.max_requests) || {};
-  if (top.quick) {
-    nodes.push(el("p", "subtle", "أقصى طلبات الذكاء الاصطناعي لكل مهمة (يحددها الخادم من سقفها): التوليد السريع "
-      + count(top.quick) + "، الاستئناف " + count(top.retry) + "، التعديل " + count(top.edit) + "، قراءة الوصف " + count(top.reading) + "."));
+  const worst = (x && x.worst_request_cents) || {};
+  if (worst.quick) {
+    nodes.push(el("p", "subtle", "أسوأ تكلفة لطلب واحد للذكاء الاصطناعي، يُرفع بها حجز المهمة قبل كل طلب إذا لزم: التوليد السريع "
+      + usd(worst.quick) + "، الاستئناف " + usd(worst.retry) + "، التعديل " + usd(worst.edit) + "، قراءة الوصف " + usd(worst.reading) + "."));
   }
   fill("spend", ...nodes);
 }
