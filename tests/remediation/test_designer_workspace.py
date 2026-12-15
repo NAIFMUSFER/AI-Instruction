@@ -1297,9 +1297,13 @@ class Http(unittest.IsolatedAsyncioTestCase):
 
     async def test_the_daily_cap_refuses_before_any_session_is_opened(self):
         # An account that is not listed (owner 2026-11-29: listed accounts have no limit).
-        with patch.dict("os.environ", {"ACS_DESIGNER_DAILY_CAP_CENTS": "500", "ACS_DESIGNER_USER_IDS": "*"}):
+        # FB-02: the day's money is the ledger's; a design holds its typical cost
+        # (ACS_DESIGNER_RESERVE_CENTS, 500), which a cap of 400 cannot take.
+        import acs_spend_ledger as SPEND
+        SPEND.MEMORY.reset()
+        with patch.dict("os.environ", {"ACS_DESIGNER_DAILY_CAP_CENTS": "400", "ACS_DESIGNER_USER_IDS": "*"}):
             status, body = await self.design()
-        self.assertEqual(body["job"]["state"] if "job" in body else body["error"]["code"], "DESIGNER_DAILY_CAP_REACHED")
+        self.assertEqual(body["job"]["state"] if "job" in body else body["error"]["code"], "SPEND_DAILY_CAP_REACHED")
         self.assertEqual(self.api.posted("/v1/sessions"), [])
         # Audit V-04: refused before the account's generation is counted and before a
         # job is written (it left a FAILED row and used a unit of the hour and day).
@@ -1362,8 +1366,10 @@ class Http(unittest.IsolatedAsyncioTestCase):
             DW.begin(PROJECT, JOB, "فيلا", client=object(), actor_id=ACTOR, per_account=None)
             self.assertEqual((seen["capped"], seen["exclude_actors"]), (False, {ACTOR}), "the owner is not capped")
             DW.begin(PROJECT, JOB, "فيلا", client=object(), actor_id="someone-else", per_account=2)
-            self.assertEqual((seen["capped"], seen["exclude_actors"]), (True, {ACTOR}),
-                             "another account is capped, without the owner's designs counted")
+            # FB-02: the day's money is held in the ledger before begin (its team
+            # bucket for the owner and QA), no longer at 20 USD a session here.
+            self.assertEqual((seen["capped"], seen["exclude_actors"]), (False, {ACTOR}),
+                             "the ledger, not the session's worst case, holds another account to the day's cap")
 
     async def test_open_to_every_account_free_with_two_designs_each_in_the_trial(self):
         """Owner 2026-11-29: the designer is open to users, free, until payments are

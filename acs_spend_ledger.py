@@ -219,6 +219,12 @@ class MemoryBackend(object):
         self.rows = {}
         self.alerts = {}
 
+    def reset(self):
+        """Tests: an empty day."""
+        with self.lock:
+            self.rows.clear()
+            self.alerts.clear()
+
     @staticmethod
     def _today():
         return datetime.now(timezone.utc).date().isoformat()
@@ -334,11 +340,17 @@ def set_backend(backend):
 
 
 def _env():
-    return os.environ.get("ACS_ENV", "").strip().lower()
+    # Unset reads as development, as everywhere in the server (acs_understand_api.
+    # IS_PRODUCTION); the image sets ACS_ENV=production (Dockerfile, render.yaml).
+    # Set but blank, or any other name, is not a development run.
+    return os.environ.get("ACS_ENV", "development").strip().lower()
 
 
 def memory_backend_in_use():
-    return _OVERRIDE is None and _env() in MEMORY_ENVS and not os.environ.get(KEY_ENV, "").strip()
+    """The process-local ledger: development and test runs only, with no ledger
+    key, and never on a Render host (Render sets RENDER on every service)."""
+    return (_OVERRIDE is None and _env() in MEMORY_ENVS and not os.environ.get(KEY_ENV, "").strip()
+            and not os.environ.get("RENDER", "").strip())
 
 
 def backend(store):
@@ -367,7 +379,9 @@ def _log_alerts(answer, path):
 # ── the server's calls ──────────────────────────────────────────────────────
 def reserve(store, hold, path, actor_id, cents, job_id=None):
     """Hold ``cents`` for one paid call or job, or raise Refused / Unavailable.
-    Returns {"hold", "path", "team", "held_cents"}."""
+    Returns {"hold", "path", "team", "held_cents", "again"}; "again": the same
+    hold key was reserved before (a request sent twice), so it is not this
+    call's to release."""
     if path not in PATHS:
         raise ValueError(path)
     is_team = team(actor_id)
@@ -390,7 +404,8 @@ def reserve(store, hold, path, actor_id, cents, job_id=None):
     LOG.info("spend_reserved", path=path, hold=hold, team=is_team, held_cents=answer.get("held_cents"),
              again=bool(answer.get("again")))
     _log_alerts(answer, path)
-    return {"hold": hold, "path": path, "team": is_team, "held_cents": answer.get("held_cents", cents)}
+    return {"hold": hold, "path": path, "team": is_team, "held_cents": answer.get("held_cents", cents),
+            "again": bool(answer.get("again"))}
 
 
 def _later(kind, hold, store, *args):
@@ -480,6 +495,14 @@ def settle_measure(store, hold, measure, path=None):
     if cents is not None and isinstance(measure, dict) and measure.get("unpriced_requests"):
         cents = None
     return settle(store, hold, cents, path=path)
+
+
+def settle_end(store, hold, measure, path=None):
+    """A job's end: released when it made no request (every call to the model is
+    measured, a failed one too); else settle_measure."""
+    if isinstance(measure, dict) and measure.get("requests") == 0:
+        return release(store, hold, path=path)
+    return settle_measure(store, hold, measure, path=path)
 
 
 def status(store):

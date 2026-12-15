@@ -37,6 +37,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 import acs_agent_designer as D
+import acs_spend_ledger as SPEND
 from acs_plan_review import PlanError
 
 KIND = "designer"
@@ -567,10 +568,12 @@ def begin(project_id, job_id, brief, client=None, actor_id=None, per_account=Non
             if isinstance(actor_id, str) and actor_id:
                 meta["actor"] = actor_id
             listed = _listed() - {"*"}
+            # FB-02: the day's money is the ledger's (acs_spend_ledger), held at the
+            # design's typical cost before this start, not at its 20 USD worst case.
             out = D.start(brief, "ACS " + project_id[:8], session_budget_cents(), client,
                           tag=D.PRODUCT_TAG, metadata=meta,
-                          cap_cents=None if unlimited(actor_id) else daily_cap_cents(), since=since,
-                          capped=not unlimited(actor_id), exclude_actors=listed, plan=plan,
+                          cap_cents=None, since=since,
+                          capped=False, exclude_actors=listed, plan=plan,
                           draw_kit=True if draw_kit is True and unlimited(actor_id) else None,
                           **({"references": references} if references else {}))
     except D.StartUnconfirmed as exc:
@@ -1282,7 +1285,12 @@ def advance(store, project_id, actor_id, row, client=None, now=None):
             return row                               # transient: the next poll asks again
         _MISSING.pop(job_id, None)
         verdict = _finished(status)
+        cost = status.get("cost_cents")
+        cost = cost if isinstance(cost, (int, float)) and not isinstance(cost, bool) and cost >= 0 else None
         if verdict is None:
+            # FB-02: the hold follows the run: max(held, spent so far + margin).
+            if cost is not None:
+                SPEND.report(store, _hold(job_id), cost, SPEND.designer_margin_cents(), path="designer")
             phase = _phase(status)
             minutes = int((status.get("active_seconds") or 0) // 60)
             update = {"phase": phase, "progress": {"completed": minutes, "total": 30, **_rounds(status)}}
@@ -1301,6 +1309,8 @@ def advance(store, project_id, actor_id, row, client=None, now=None):
         # Audit BR-10: what the run cost (its session's list cost, in cents) stays
         # with the job, saved or failed; the page's listing never selects it.
         extra["cost_cents"] = max(0, int(status.get("cost_cents") or 0))
+        # FB-02: the session has ended; its cost is final (unknown: the hold is kept).
+        SPEND.settle(store, _hold(job_id), cost, path="designer")
         # The owner paid for the run: whenever it ended, a design the agent wrote is
         # saved for the owner's review, which ACS checks like any other version. Only
         # the grader's confirmation is missing, and the design itself says so.
@@ -1372,12 +1382,24 @@ def advance(store, project_id, actor_id, row, client=None, now=None):
         lock.release()
 
 
+def _hold(job_id):
+    """The money ledger's key of a design's reservation (acs_workspace_http),
+    or None for an id that is no job's."""
+    try:
+        return SPEND.hold_key("job", job_id)
+    except (TypeError, ValueError):
+        return None
+
+
 def _fail(store, project_id, row, code, checkpoint=None, client=None):
     failed = {"state": "FAILED", "error_code": code, "finished_at": datetime.now(timezone.utc).isoformat()}
     purged = purge_now(row, client)
     if checkpoint or purged:
         failed["checkpoint"] = dict(row.get("checkpoint") or {}, **(checkpoint or {}), **purged)
     _patch(store, project_id, row["id"], failed)
+    # FB-02: a design that ends here without a final cost keeps its hold (never
+    # zero); one whose cost was settled already is left as it is.
+    SPEND.settle(store, _hold(row["id"]), None, path="designer")
     return dict(row, **failed)
 
 

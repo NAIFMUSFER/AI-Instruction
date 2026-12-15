@@ -453,6 +453,7 @@ begin
   return jsonb_build_object(
     'day', v_day,
     'writer_registered', exists (select 1 from acs_private.acs_spend_writer),
+    'writer_sha256', (select w.key_sha256 from acs_private.acs_spend_writer w where w.id),
     'counted', acs_private.acs_spend_counted(v_day),
     'rows', coalesce((
       select jsonb_agg(jsonb_build_object('path', g.path, 'bucket', g.bucket, 'open', g.open, 'open_cents', g.open_cents,

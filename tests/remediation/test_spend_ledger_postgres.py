@@ -372,7 +372,8 @@ def main():
         sql += "insert into acs_private.acs_admin_accounts(user_id) values (%s);" % q(OWNER)
         sql += M.as_user(OWNER, answer("public.acs_spend_status()", "the owner's page reads today's ledger",
                                        "(r->'counted'->>'reading')::numeric = 40 and jsonb_array_length(r->'alerts') = 2 "
-                                       "and (r->>'writer_registered')::boolean"))
+                                       "and (r->>'writer_registered')::boolean and r->>'writer_sha256' = %s" % q(
+                                           hashlib.sha256(KEY.encode()).hexdigest())))
         if not execute(sql, "alerts"):
             return 1
 

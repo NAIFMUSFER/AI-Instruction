@@ -402,6 +402,7 @@ def command(**extra):
 class Base(unittest.TestCase):
     def setUp(self):
         P.LEDGER.clear()
+        P.SPEND.MEMORY.reset()            # FB-02: each test starts an empty day in the money ledger
         P._PAUSE.update(until=0.0, code=None)
         P._REQUESTS.clear()
         P._LAST.clear()
@@ -684,6 +685,7 @@ class Limits(Base):
         self.store.rows.clear()                                    # the member's rows gone
         self.refused("PHOTOREAL_ACCOUNT_DAILY_LIMIT")
         P.LEDGER.clear()
+        P.SPEND.MEMORY.reset()            # FB-02: the money ledger's day too; this checks the module's own counts
         with patch.dict("os.environ", {"ACS_PHOTOREAL_PER_ACCOUNT_DAILY": "500", "ACS_PHOTOREAL_DAILY_CAP_USD": "0.2"}):
             self.start(render_id="aaaaaaaa-aaaa-4aaa-8aaa-000000000010")
             self.store.rows.clear()

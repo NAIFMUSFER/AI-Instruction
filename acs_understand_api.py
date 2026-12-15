@@ -20,6 +20,7 @@ import re
 import time
 import asyncio
 import threading
+import uuid
 import concurrent.futures
 from collections import defaultdict, deque
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Request
@@ -34,6 +35,7 @@ import acs_api_errors as E
 import acs_logging as LOGGING
 import acs_build_info as BUILD
 import acs_rate_limit as RL
+import acs_spend_ledger as SPEND
 import acs_upload_security as UPLOAD
 import acs_engineering_authority as EA
 import acs_cpu_pool as CPU
@@ -315,15 +317,29 @@ def _too_many(msg, wait):
                          retry_after=max(1, int(wait or 60)))
 
 
-def guard(request: Request, kind: str = "gen"):
+def guard(request: Request, kind: str = "gen", path: str = "quick"):
     """يطبّق الحدّ المشترك. الترتيب محفوظ: العام يُفحَص بلا استهلاك، ثم حدّ
-    الزائر، ثم يُستهلك العام — وإلا أطفأ زائرٌ مرفوضٌ الخدمة للجميع."""
+    الزائر، ثم يُستهلك العام — وإلا أطفأ زائرٌ مرفوضٌ الخدمة للجميع.
+
+    FB-02: then the money ledger (acs_spend_ledger), before any provider call.
+    These direct endpoints run only in development and test (acs_async_jobs
+    closes them elsewhere); their cost is not measured per call, so the
+    path's whole ceiling is booked and kept."""
     ip = _client_ip(request)
     decision = _LIMITER.check(ip, kind)
     if not decision.get("allowed"):
         raise _too_many(decision.get("message")
                         or "تجاوزت الحدّ المسموح. أعِد المحاولة لاحقاً.",
                         decision.get("retry_after"))
+    actor = (request.scope.get("state") or {}).get("authenticated_user_id")
+    hold = SPEND.hold_key("call", uuid.uuid4())
+    try:
+        SPEND.reserve(None, hold, path, actor if isinstance(actor, str) else None, SPEND.CEILING_CENTS[path])
+    except SPEND.Refused as exc:
+        raise _too_many(str(exc), 3600)
+    except SPEND.Unavailable as exc:
+        raise E.AcsApiError(E.ACS_NOT_CONFIGURED, str(exc), retryable=True)
+    SPEND.settle(None, hold, None, path=path)
     return decision
 
 
@@ -926,7 +942,7 @@ async def edit(req: EditReq, request: Request):
     ما تغيّر. الخادم لا يودع شيئاً — لا يملك مشروعاً أصلاً."""
     if not req.notes:
         raise E.AcsApiError(E.ACS_BAD_REQUEST, "لا توجد ملاحظات.")
-    guard(request, "edit")
+    guard(request, "edit", "edit")
     rid = request_id_of(request)
     LOG.info("edit_requested", request_id=rid, endpoint="/v1/edit",
              notes=len(req.notes))
