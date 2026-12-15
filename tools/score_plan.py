@@ -295,7 +295,12 @@ def _job_measure(job):
         phases[str(item.get("phase"))] = _r(phases.get(str(item.get("phase")), 0) + seconds, 2)
     kinds = measure.get("kinds") if isinstance(measure.get("kinds"), dict) else {}
     repair = kinds.get("repair") if isinstance(kinds.get("repair"), dict) else {}
+    unpriced = measure.get("unpriced_requests")
+    unpriced = unpriced if type(unpriced) is int and unpriced >= 0 else 0
     return {"requests": measure.get("requests"), "cost_usd": measure.get("cost_usd"),
+            "unpriced_requests": unpriced,
+            # A job some of whose requests had no price has a cost that is not whole.
+            "cost_complete": _num(measure.get("cost_usd")) and not unpriced,
             "price_basis": measure.get("price_basis"), "phase_seconds": phases,
             "ai_repair_requests": repair.get("requests", 0)}
 
@@ -322,8 +327,13 @@ def jobs_outcome(jobs, blocking):
             "after_repair_success": (final.get("state") == "SUCCEEDED" and bool(final.get("revision_id")) and clean
                                      and sum(1 for j in jobs if _resumed(j)) <= 1),
             "ai_repair_requests": sum(m["ai_repair_requests"] for m in measures) if recorded else "not recorded",
+            # The cost only when every job's cost is whole; otherwise it is "not
+            # fully recorded" (a job not measured, or a request with no price).
             "cost_usd": (_r(sum(m["cost_usd"] for m in measures), 6)
-                         if recorded and all(_num(m["cost_usd"]) for m in measures) else None),
+                         if recorded and all(m["cost_complete"] for m in measures) else None),
+            "cost_recorded": ("full" if recorded and all(m["cost_complete"] for m in measures)
+                              else "not fully recorded"),
+            "unpriced_requests": sum(m["unpriced_requests"] for m in measures) if recorded else "not recorded",
             "per_job": [m if m is not None else "not recorded" for m in measures]}
 
 
@@ -366,7 +376,10 @@ def by_type(scores):
             if timed else None,
             "after_repair_success": "%d of %d" % (sum(j["after_repair_success"] for j in timed), len(timed))
             if timed else None,
-            "cost_usd_mean": _mean(j["cost_usd"] for j in timed),
+            # Means over the plans whose cost is whole; the others are counted apart.
+            "cost_usd_mean": _mean(j["cost_usd"] for j in timed if j["cost_recorded"] == "full"),
+            "cost_plans": sum(1 for j in timed if j["cost_recorded"] == "full"),
+            "cost_not_fully_recorded": sum(1 for j in timed if j["cost_recorded"] != "full"),
         }
     return out
 

@@ -20,9 +20,16 @@ model with no list price only (another provider's model, an unknown id), with th
 formula they always had (input and output tokens only, no cache terms). An old
 value left on the server therefore cannot misprice a listed model.
 
+A list price follows the endpoint that served the call, not only the requested
+id: it applies only when the call went to Anthropic's own endpoint. Another
+endpoint answering to a claude-* id (DeepSeek's Anthropic-compatible route, an
+unknown host) is priced as an unlisted model (priced_id).
+
 price_basis says which prices were used: "list" (the table), "env_fallback" (the
 operator's prices, for an unlisted model), "mixed" (one call or job priced on
-both), or none when the model has neither and no figure is given.
+both), or none when the model has neither and no figure is given. For a job,
+"partial" when some of its requests had no figure: its cost_usd is then the
+priced part only, and unpriced_requests says how many are missing from it.
 """
 import math
 import os
@@ -48,6 +55,7 @@ REQUEST_KINDS = {
 KINDS = frozenset(REQUEST_KINDS.values()) | {"other"}
 
 BASES = ("list", "env_fallback", "mixed")
+ANTHROPIC_HOST = "api.anthropic.com"
 
 _DATED = re.compile(r"^(.+)-20\d{6}$")
 _MODEL = re.compile(r"^[A-Za-z0-9._:-]{1,80}$")
@@ -87,6 +95,20 @@ def list_price(model):
         return LIST_PRICES[name]
     dated = _DATED.match(name)
     return LIST_PRICES.get(dated.group(1)) if dated else None
+
+
+def priced_id(model, provider=None, host=None):
+    """The id a paid attempt is priced under.
+
+    The model id itself when the call went to Anthropic's own endpoint (provider
+    "anthropic", or not recorded, and the host api.anthropic.com or the SDK's
+    default). On any other endpoint "<provider>/<model>", which no list price
+    names: the operator's fallback prices, or no figure."""
+    model = str(model)
+    if provider in (None, "anthropic") and host in (None, "", ANTHROPIC_HOST):
+        return model
+    label = "deepseek" if provider == "deepseek" or host == "api.deepseek.com" else "unknown"
+    return label + "/" + model
 
 
 def _n(value):
@@ -216,6 +238,8 @@ class JobMeasure(object):
 
     def view(self):
         basis = (None if not self.bases else self.bases.copy().pop() if len(self.bases) == 1 else "mixed")
+        if basis is not None and self.unpriced:
+            basis = "partial"                # cost_usd is the priced requests only
         return {"v": 1, "phases": [dict(p) for p in self.phases],
                 "requests": self.requests, "paid_requests": self.paid, **self.tokens,
                 "cost_usd": round(self.cost, 6) if self.requests > self.unpriced or not self.requests else None,

@@ -594,7 +594,9 @@ def _emit_generation_telemetry(tel, stage, model=None, strategy=None,
             cost, basis = USAGE.estimate(fields["model"], 0, 0)
             paid = 0
         else:
-            cost, basis = USAGE.estimate(fields["model"], tel.get("input_tokens"), tel.get("output_tokens"),
+            cost, basis = USAGE.estimate(USAGE.priced_id(fields["model"], tel.get("provider"),
+                                                         tel.get("provider_base_host")),
+                                         tel.get("input_tokens"), tel.get("output_tokens"),
                                          tel.get("cache_read_input_tokens"), tel.get("cache_creation_input_tokens"))
             paid = 1 if isinstance(tel.get("output_tokens"), int) else 0
         fields["paid_requests"] = paid
@@ -1149,8 +1151,16 @@ def _call_llm_impl(description, model=None, max_tokens=None, truncate=True,
             # W2-A: محاسبة كتل الرد — أنواعٌ وأعدادٌ وأطوال، لا محتوى.
             acct = _block_accounting(blocks)
             if isinstance(tel.get("_billed"), dict):
+                # FB-03: priced by the endpoint that served the call, not only
+                # the requested id: a claude-* alias answered by another
+                # endpoint has no list price (acs_ai_usage.priced_id).
                 import acs_ai_usage as USAGE
-                USAGE.bill(tel["_billed"], model, usage)
+                try:
+                    served = PROV.endpoint_identity(cfg).get("actual_provider")
+                except Exception:
+                    served = "unknown"
+                USAGE.bill(tel["_billed"], USAGE.priced_id(
+                    model, served, PROV.base_host(str(wire_base)) if wire_base else None), usage)
             tel.update({"stop_reason": stop,
                         "output_tokens": getattr(usage, "output_tokens", None),
                         "input_tokens": getattr(usage, "input_tokens", None),

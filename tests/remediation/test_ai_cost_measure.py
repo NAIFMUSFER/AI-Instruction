@@ -302,6 +302,43 @@ class ListPrice(unittest.TestCase):
         self.assertEqual(emit("deepseek-v4-pro", prices), (0.044, "env_fallback"))  # unlisted + env set
         self.assertEqual(emit("deepseek-v4-pro", {}), (None, None))                 # unlisted + no env
 
+    def test_a_claude_id_served_by_another_endpoint_has_no_list_price(self):
+        import acs_understand as U
+        prices = {"ACS_PRICE_INPUT_PER_MTOK": "1", "ACS_PRICE_OUTPUT_PER_MTOK": "2"}
+        deepseek = {"ACS_LLM_PROVIDER": "deepseek", "ACS_LLM_BASE_URL": "https://api.deepseek.com/anthropic",
+                    "ACS_LLM_API_KEY": "sk-" + "d" * 40, "ACS_LLM_MODEL": "claude-sonnet-5"}
+
+        def call(extra, env_prices):
+            events = []
+            with provider_env(), mock.patch.dict(os.environ, dict(extra, **env_prices)), \
+                    mock.patch.dict(sys.modules, {"anthropic": fake_anthropic()}), \
+                    mock.patch.object(U, "LOG", capture(U, events)):
+                U.call_llm("وصف قصير لمبنى للاختبار", stage="single", max_tokens=2000)
+            event, = events
+            return event
+
+        anthropic = call({}, prices)        # Anthropic's own endpoint: the list price, whatever the env says
+        self.assertEqual((anthropic["model"], anthropic["price_basis"], anthropic["estimated_cost_usd"]),
+                         ("claude-sonnet-5", "list", priced(anthropic)))
+        served = call(deepseek, prices)     # DeepSeek answering to the claude-* alias: the fallback
+        self.assertEqual(served["model"], "claude-sonnet-5")
+        self.assertEqual((served["price_basis"], served["estimated_cost_usd"]),
+                         ("env_fallback", round((served["input_tokens"] * 1 + served["output_tokens"] * 2) / 1e6, 6)))
+        bare = call(deepseek, {})           # and with no fallback set: no figure
+        self.assertNotIn("estimated_cost_usd", bare)
+        self.assertNotIn("price_basis", bare)
+        proxied = call({"ANTHROPIC_BASE_URL": "https://gateway.example.test"}, {})
+        self.assertNotIn("estimated_cost_usd", proxied, "an unknown host is not Anthropic's list price")
+
+    def test_the_priced_id_follows_the_endpoint(self):
+        self.assertEqual(USAGE.priced_id("claude-sonnet-5", "anthropic", None), "claude-sonnet-5")
+        self.assertEqual(USAGE.priced_id("claude-sonnet-5", "anthropic", "api.anthropic.com"), "claude-sonnet-5")
+        self.assertEqual(USAGE.priced_id("claude-sonnet-5", "deepseek", "api.deepseek.com"), "deepseek/claude-sonnet-5")
+        self.assertEqual(USAGE.priced_id("claude-sonnet-5", "anthropic", "gateway.example.test"), "unknown/claude-sonnet-5")
+        self.assertEqual(USAGE.priced_id("claude-opus-5-5", "unknown", None), "unknown/claude-opus-5-5")
+        for model in ("deepseek/claude-sonnet-5", "unknown/claude-haiku-4-5-20251001"):
+            self.assertIsNone(USAGE.list_price(model), model)
+
 
 # ── 2. money guard ───────────────────────────────────────────────────────────
 class MoneyGuard(unittest.TestCase):
@@ -328,7 +365,8 @@ class MoneyGuard(unittest.TestCase):
     def test_the_stored_measure_is_only_logged_and_stored(self):
         source = (ROOT / "acs_workspace_http.py").read_text(encoding="utf-8")
         uses = re.findall(r"measured\[\"(\w+)\"\]", source)
-        self.assertTrue(set(uses) <= {"requests", "input_tokens", "output_tokens", "cost_usd", "price_basis"})
+        self.assertTrue(set(uses) <= {"requests", "input_tokens", "output_tokens", "cost_usd", "price_basis",
+                                      "unpriced_requests"})
         for line in source.splitlines():
             if "measured[" in line:
                 self.assertNotRegex(line, r"[<>]=?|\bif\b|raise", line)
@@ -491,7 +529,17 @@ class ChatEdit(unittest.TestCase):
                 SQLitePlanStoreAdapter.__init__(self, db)
                 Store.__init__(self)
 
-        events = []
+        events, finished = [], []
+        real = H.LOG
+
+        class Finished:                   # the server's own line for the finished job
+            def __getattr__(self, name):
+                return getattr(real, name)
+
+            def info(self, event, **fields):
+                if event == "workspace_job_finished":
+                    finished.append(fields)
+                return real.info(event, **fields)
 
         def apply_notes(building, notes, model=None):
             U.call_llm("عدّل المخطط", stage="edit")
@@ -501,7 +549,7 @@ class ChatEdit(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, provider_env(), \
                 mock.patch.dict(sys.modules, {"anthropic": fake_anthropic()}), \
                 mock.patch.object(U, "LOG", capture(U, events)), \
-                mock.patch.object(U, "apply_notes", apply_notes), \
+                mock.patch.object(U, "apply_notes", apply_notes), mock.patch.object(H, "LOG", Finished()), \
                 mock.patch("acs_generation_job.default_runner", return_value=JOBS.JobRunner(executor="thread")):
             db = SQLitePlanStore(Path(directory) / "plans.sqlite3")
             db.create_project(PROJECT, owner_id=ACTOR)
@@ -520,6 +568,11 @@ class ChatEdit(unittest.TestCase):
         self.assertEqual(measure["kinds"]["edit"]["requests"], 1)
         for phase in measure["phases"]:
             self.assertTrue(phase["start"] and phase["end"], phase)
+        # A chat edit sends no phase event: its time is recorded as the edit.
+        self.assertEqual([p["phase"] for p in measure["phases"]], ["EDITING"])
+        line, = [r for r in finished if r.get("request_id") == EDIT_JOB]
+        self.assertEqual((line["unpriced_requests"], line["price_basis"], line["estimated_cost_usd"]),
+                         (0, "list", measure["cost_usd"]))
 
 
 class Measure(unittest.TestCase):
@@ -531,7 +584,12 @@ class Measure(unittest.TestCase):
         self.assertEqual(measure.view()["unpriced_requests"], 1)
         measure.usage({"kind": "layout", "model": "claude-sonnet-5", "input_tokens": 10, "output_tokens": 5,
                        "paid_requests": 1, "cost_usd": 0.5, "price_basis": "list", "duration_ms": 100})
-        self.assertEqual((measure.view()["cost_usd"], measure.view()["unpriced_requests"]), (0.5, 1))
+        # The priced part only, and the basis says so: never "list" with a request missing.
+        self.assertEqual((measure.view()["cost_usd"], measure.view()["unpriced_requests"],
+                          measure.view()["price_basis"]), (0.5, 1, "partial"))
+        whole = USAGE.JobMeasure("UNDERSTANDING")
+        whole.usage({"kind": "layout", "cost_usd": 0.5, "price_basis": "list"})
+        self.assertEqual((whole.view()["unpriced_requests"], whole.view()["price_basis"]), (0, "list"))
 
     def test_a_job_with_no_ai_request_spent_nothing(self):
         measure = USAGE.JobMeasure("UNDERSTANDING")

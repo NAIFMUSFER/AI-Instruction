@@ -846,8 +846,13 @@ class WorkspaceMiddleware:
         spent, kept = {}, None
         # FB-03: what the job spent and when each phase ran, stored with the job
         # under progress["measure"] (the page never sees it: _job_view). A resumed
-        # job's first phase is the one its first event names.
-        measure = USAGE.JobMeasure(None if command.get("resume_job_id") else "UNDERSTANDING")
+        # job's first phase is the one its first event names. A chat edit has no
+        # phase of its own: its whole time is recorded as its edit, and the
+        # default phase its provider-call counts carry (acs_workspace_progress.
+        # spent) does not move it.
+        editing = command.get("action") == "chat_edit"
+        measure = USAGE.JobMeasure("EDITING" if editing else None if command.get("resume_job_id")
+                                   else "UNDERSTANDING")
         counts = {}
         try:
             execute = {"chat_edit": SERVICE.chat_and_save, "read_brief": _read_brief}.get(command["action"], SERVICE.generate_and_save)
@@ -857,7 +862,8 @@ class WorkspaceMiddleware:
                     return
                 if not isinstance(event, dict) or event.get("phase") not in PHASES:
                     return
-                measure.phase(event["phase"])
+                if not editing:
+                    measure.phase(event["phase"])
                 counts.clear()
                 counts.update({k:v for k,v in event.items()
                                if k in {"completed", "total"} and type(v) is int and v >= 0})
@@ -908,7 +914,7 @@ class WorkspaceMiddleware:
         LOG.info("workspace_job_finished", request_id=command["job_id"], state=payload["state"], error_code=payload.get("error_code"),
                  ai_requests=measured["requests"], input_tokens=measured["input_tokens"],
                  output_tokens=measured["output_tokens"], estimated_cost_usd=measured["cost_usd"],
-                 price_basis=measured["price_basis"])
+                 price_basis=measured["price_basis"], unpriced_requests=measured["unpriced_requests"])
         payload["finished_at"] = datetime.now(timezone.utc).isoformat()
         payload.update(spent)  # the terminal receipt carries the last known provider count
         payload["progress"] = dict(counts, measure=measured)

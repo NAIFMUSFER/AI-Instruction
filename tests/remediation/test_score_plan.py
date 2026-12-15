@@ -175,13 +175,14 @@ class Space(unittest.TestCase):
         self.assertTrue(0 <= got["circulation_share"] < 1)
 
 
-def job(state="SUCCEEDED", revision="rev-1", resume=None, measure=True, repairs=0, cost=0.25):
+def job(state="SUCCEEDED", revision="rev-1", resume=None, measure=True, repairs=0, cost=0.25, unpriced=0):
     row = {"id": "job-1", "state": state, "revision_id": revision if state == "SUCCEEDED" else None,
            "resume_command": {"job_id": "job-1", "resume_job_id": resume} if resume else {"job_id": "job-1"},
            "progress": {"total": 4, "completed": 4}}
     if measure:
         row["progress"]["measure"] = {
-            "v": 1, "requests": 3 + repairs, "cost_usd": cost, "price_basis": "list",
+            "v": 1, "requests": 3 + repairs, "cost_usd": cost, "unpriced_requests": unpriced,
+            "price_basis": "partial" if unpriced else "list",
             "phases": [{"phase": "UNDERSTANDING", "start": "2026-12-15T10:00:00.00Z", "end": "2026-12-15T10:00:20.00Z"},
                        {"phase": "LAYOUT", "start": "2026-12-15T10:00:20.00Z", "end": "2026-12-15T10:01:30.50Z"},
                        {"phase": "SAVING", "start": "2026-12-15T10:01:30.50Z", "end": "2026-12-15T10:01:31.00Z"}],
@@ -219,6 +220,25 @@ class Jobs(unittest.TestCase):
         self.assertEqual(got["ai_repair_requests"], "not recorded")
         self.assertIsNone(got["cost_usd"])
         self.assertEqual(got["per_job"], ["not recorded"])
+        self.assertEqual(got["cost_recorded"], "not fully recorded")
+
+    @offline
+    def test_a_job_with_an_unpriced_request_has_no_whole_cost(self):
+        whole = S.score(read(LIVABLE), jobs=[job(cost=0.25)])["jobs"]
+        self.assertEqual((whole["cost_usd"], whole["cost_recorded"], whole["unpriced_requests"]), (0.25, "full", 0))
+        got = S.score(read(LIVABLE), jobs=[job(cost=0.25, unpriced=1)])["jobs"]
+        self.assertIsNone(got["cost_usd"], "0.25 is the priced part only, not the job's cost")
+        self.assertEqual((got["cost_recorded"], got["unpriced_requests"]), ("not fully recorded", 1))
+        self.assertEqual((got["per_job"][0]["cost_usd"], got["per_job"][0]["cost_complete"],
+                          got["per_job"][0]["price_basis"]), (0.25, False, "partial"))
+        resumed = S.score(read(LIVABLE), jobs=[job("FAILED", cost=0.1, unpriced=2), job(resume="job-0", cost=0.2)])
+        self.assertIsNone(resumed["jobs"]["cost_usd"])
+        self.assertEqual(resumed["jobs"]["unpriced_requests"], 2)
+        types = S.by_type([S.score(read(LIVABLE), jobs=[job(cost=0.25)]),
+                           S.score(read(LIVABLE), jobs=[job(cost=0.05, unpriced=1)]),
+                           S.score(read(LIVABLE), jobs=[job(measure=False)])])["villa"]
+        self.assertEqual((types["cost_usd_mean"], types["cost_plans"], types["cost_not_fully_recorded"]),
+                         (0.25, 1, 2), "a partial cost never lowers the mean")
 
 
 class Types(unittest.TestCase):
