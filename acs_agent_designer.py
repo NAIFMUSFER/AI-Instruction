@@ -1357,6 +1357,46 @@ def status(session_id, client=None, *, tag=PILOT_TAG, project_id=None):
     }
 
 
+# ── a session paused at its cap (FB-02, round 3) ────────────────────────────
+# Managed Agents session budgets: before every model request the platform checks
+# the session's list cost against its cap; at the cap the session goes idle with
+# the session-level stop_reason "budget_reached" (history and sandbox kept), and
+# only a change of the cap resumes it. The change must be strictly greater than
+# the consumed list cost (else 400), so it is based on usage.list_cost; removing
+# the cap is one-way and never done here. The session object carries no
+# stop_reason: it is on the latest session.status_idle event.
+BUDGET_REACHED = "budget_reached"
+
+
+def idle_reason(session_id, client=None):
+    """The stop_reason type of the session's latest session.status_idle event
+    ("budget_reached", "end_turn", "requires_action", "retries_exhausted"), or
+    None when none is listed. Raises DesignerError when the events cannot be read."""
+    client = client or Client()
+    body = client.call("GET", "/v1/sessions/" + _session_id(session_id) + "/events",
+                       params={"types[]": "session.status_idle", "order": "desc", "limit": 5})
+    events = [e for e in (body.get("data") if isinstance(body, dict) else None) or []
+              if isinstance(e, dict) and e.get("type") == "session.status_idle"]
+    if not events:
+        return None
+    latest = max(events, key=lambda e: str(e.get("processed_at") or ""))
+    reason = latest.get("stop_reason")
+    kind = reason.get("type") if isinstance(reason, dict) else None
+    return kind if isinstance(kind, str) and kind else None
+
+
+def set_budget(session_id, cents, client=None):
+    """Change the session's cap to ``cents`` (never removes it). An accepted
+    change resumes a session paused at its cap; one not above the consumed list
+    cost is refused (DesignerError DESIGNER_UPSTREAM_400)."""
+    if type(cents) is not int or not 1 <= cents <= SESSION_BUDGET_MAX_CENTS:
+        raise DesignerError("DESIGNER_BUDGET_INVALID")
+    client = client or Client()
+    client.call("POST", "/v1/sessions/" + _session_id(session_id),
+                body={"budget": {"type": "limit", "max_list_cost": {"amount": str(cents), "currency": "USD"}}})
+    return cents
+
+
 # ── where a run's time went (owner 2026-12-04: «حل لسرعة البناء») ───────────
 # A design takes 20 to 37 minutes of the session's own work even when the grader
 # accepts it at its first look (USUAL_MINUTES: the time the workspace promises,
