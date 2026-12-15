@@ -799,10 +799,15 @@ class APlansPdfThatCannotBeRead(unittest.TestCase):
         self.assertEqual(DW.review_notes({"report": None, "drawings": None, "section": None}), [])
 
 
+# The session's stop as the platform lists it when a session pauses at its cap.
+AT_CAP = {"type": "session.status_idle", "processed_at": "2026-12-15T10:00:00Z", "stop_reason": {"type": "budget_reached"}}
+
+
 class Http(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         D._UPLOADED.clear()
         DW._LAST.clear()
+        DW._UNLISTED.clear()
         self.api = DesignerAPI()
         self.table = JobsTable()
         self.workspace = Workspace()
@@ -1018,6 +1023,7 @@ class Http(unittest.IsolatedAsyncioTestCase):
         sid = self.table.rows[JOB]["checkpoint"]["session_id"]
         self.api.finish(sid, result="needs_revision")
         self.api.sessions[sid]["usage"] = {"list_cost": {"amount": "2000", "currency": "USD"}, "active_seconds": 2640}
+        self.api.events[sid] = [AT_CAP]                 # its stop is listed: paused at the most a design may spend
         status, body = await self.poll()
         self.assertEqual(body["job"]["state"], "SUCCEEDED")
         [building] = self.admitted
@@ -1036,6 +1042,13 @@ class Http(unittest.IsolatedAsyncioTestCase):
             self.api.finish(sid, result="needs_revision")
             self.api.files[sid] = [f for f in self.api.files[sid] if f["filename"] != "building.json"]
             self.api.sessions[sid]["usage"] = {"list_cost": {"amount": spent, "currency": "USD"}}
+            if code == "DESIGNER_BUDGET_REACHED":
+                # FB-02 round 4: idle at its cap with no stop listed may be a pause at
+                # the cap: read again, as the watcher does, before it is ended.
+                for _ in range(DW.MISSING_POLLS - 1):
+                    status, body = await self.poll()
+                    self.assertEqual((body["job"]["state"], self.table.rows[JOB]["state"]), ("RUNNING", "RUNNING"))
+                self.assertEqual(H.SPEND.MEMORY.rows["job:" + JOB]["state"], "HELD", "nothing settled meanwhile")
             status, body = await self.poll()
             self.assertEqual((body["job"]["state"], body["job"]["error_code"]), ("FAILED", code))
             self.assertEqual(body["job"]["error_message"], DW.message(code))
@@ -1206,6 +1219,7 @@ class Http(unittest.IsolatedAsyncioTestCase):
         sid = self.table.rows[JOB]["checkpoint"]["session_id"]
         self.api.finish(sid, result="needs_revision")
         self.api.sessions[sid]["usage"] = {"list_cost": {"amount": "2000", "currency": "USD"}, "active_seconds": 2640}
+        self.api.events[sid] = [AT_CAP]                 # its stop is listed: paused at the most a design may spend
         stale = (D.STAMP_AR + "\n# تقرير التصميم\nفي الفيلا درجان ومصعد واحد.\n\n| الفراغ | المساحة (م²) |\n"
                  "|---|---|\n| مجلس الرجال | 37.52 |\n| غرفة السينما | 30.00 |\n")
         self.deliver(sid, stale, "raw_type3.pdf")

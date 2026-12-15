@@ -653,6 +653,7 @@ _LOCKS: dict = {}
 _LAST: dict = {}
 _MISSING: dict = {}           # job id -> status reads in a row that found no session
 MISSING_POLLS = 4             # about a minute of polls (audit DP-05)
+_UNLISTED: dict = {}          # job id -> reads in a row of a session idle at its cap, its stop not listed
 _GUARD = threading.Lock()
 
 
@@ -1319,6 +1320,14 @@ def advance(store, project_id, actor_id, row, client=None, now=None):
                 reason = D.idle_reason(session_id, client)
             except D.DesignerError:
                 return row                           # read again at the next poll
+            if reason is None and _unconfirmed(status) == "budget":
+                # FB-02 round 4: idle at its cap with its stop not listed yet, it may
+                # be paused there (budget_reached) and be raised. Read again, as the
+                # watcher does; MISSING_POLLS reads in a row before it is ended.
+                unlisted = _UNLISTED[job_id] = _UNLISTED.get(job_id, 0) + 1
+                if unlisted < MISSING_POLLS:
+                    return row
+        _UNLISTED.pop(job_id, None)
         if reason == D.BUDGET_REACHED or verdict is None:
             # FB-02: the hold follows the run: max(held, spent so far, the margin within the cap).
             if cost is not None:
