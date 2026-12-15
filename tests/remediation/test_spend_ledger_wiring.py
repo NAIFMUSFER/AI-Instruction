@@ -545,19 +545,27 @@ class Owner(unittest.TestCase):
         for s in out["scopes"]:
             self.assertRegex(s["label"], ARABIC)
         self.assertTrue(out["writer"]["memory"])
+        self.assertEqual((out["watcher"]["running"], out["watcher"]["at"]), (False, None))
+        self.assertIn("لا يعمل مراقب التصاميم", out["watcher"]["message"])
 
         class Store:
-            def __init__(self, digest):
-                self.digest = digest
+            def __init__(self, digest, migration=SPEND.MIGRATION):
+                self.digest, self.migration = digest, migration
 
             def _request(self, method, path, payload=None):
                 return {"ok": True, "day": "2026-12-15", "writer_registered": True, "writer_sha256": self.digest,
-                        "counted": {"total": 0}, "rows": [], "alerts": []}
+                        "counted": {"total": 0}, "rows": [], "alerts": [], "waiting": [], "migration": self.migration}
         import hashlib
         key = "k" * 40
-        with patch.dict(os.environ, {"ACS_ENV": "production", "ACS_SPEND_LEDGER_KEY": key, "RENDER": ""}):
+        with patch.dict(os.environ, {"ACS_ENV": "production", "ACS_SPEND_LEDGER_KEY": key, "RENDER": "",
+                                     "ACS_AUTH_SUPABASE_URL": ""}):
             mine = ADMIN.spend_section(Store(hashlib.sha256(key.encode()).hexdigest()), ACTOR)
             other = ADMIN.spend_section(Store("0" * 64), ACTOR)
+            old = ADMIN.spend_section(Store("0" * 64, migration=None), ACTOR)
+        self.assertIsNone(mine["error"])
+        self.assertEqual(old["error"]["code"], "SPEND_LEDGER_STEPS_OLD", "a database without 150000 is named")
+        self.assertIn("20261216150000_acs_spend_designer_steps.sql", old["error"]["message"])
+        self.assertIn("ACS_AUTH_SUPABASE_URL", mine["watcher"]["message"], "the watcher names what it lacks")
         self.assertNotIn("sql", mine["writer"])
         self.assertEqual(mine["writer"]["message"], "مفتاح الدفتر مضبوط ومسجّل في قاعدة البيانات.")
         self.assertIn("acs_spend_writer", other["writer"]["sql"])

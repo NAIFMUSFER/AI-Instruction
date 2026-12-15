@@ -800,7 +800,8 @@ def journey_section(store, actor_id, db_error=None):
 # ── the money ledger (FB-02) ────────────────────────────────────────────────
 SPEND_MIGRATION = "supabase/migrations/20261216120000_acs_spend_ledger.sql"
 SPEND_MIGRATIONS = (SPEND_MIGRATION, "supabase/migrations/20261216130000_acs_spend_queue.sql",
-                    "supabase/migrations/20261216140000_acs_spend_extend.sql")
+                    "supabase/migrations/20261216140000_acs_spend_extend.sql",
+                    "supabase/migrations/20261216150000_acs_spend_designer_steps.sql")
 SPEND_SCOPES = ("total", "designer", "quick", "edit", "retry", "reading", "photo", "team")
 SPEND_LABELS = {
     "total": "المجموع العام (كل الحسابات عدا المالك والاختبار)",
@@ -817,8 +818,12 @@ SPEND_ERRORS = {
                             + ". إلى أن يُطبَّق لا يبدأ أي طلب مدفوع.",
     # The ledger answers, but without 20261216140000: a job whose hold must grow
     # before its next request is stopped (the database has no acs_spend_extend).
-    "SPEND_LEDGER_OLD": "دفتر الإنفاق في قاعدة البيانات أقدم من الخادم: طبّق " + SPEND_MIGRATIONS[2]
+    "SPEND_LEDGER_OLD": "دفتر الإنفاق في قاعدة البيانات أقدم من الخادم: طبّق بالترتيب " + "، ثم ".join(SPEND_MIGRATIONS[2:])
                         + ". إلى أن يُطبَّق تتوقف المهمة قبل طلبها التالي كلما احتاجت حجزًا أكبر من حجزها الأول.",
+    # Without 20261216150000 only: the server's watcher has no functions to call.
+    "SPEND_LEDGER_STEPS_OLD": "دفتر الإنفاق في قاعدة البيانات أقدم من الخادم: طبّق " + SPEND_MIGRATIONS[3]
+                              + ". إلى أن يُطبَّق لا يتابع الخادم التصاميم التي أُغلقت صفحتها، فيبقى التصميم الذي "
+                                "بلغ حد تكلفته متوقفًا حتى تُفتح صفحته، وقد لا يكمل تصميم توقف قبل أن يتجدد الحد اليومي.",
     "ADMIN_NOT_LISTED": "حسابك غير مسجّل مالكًا في قاعدة البيانات، فلا يُقرأ دفتر الإنفاق.",
 }
 
@@ -840,6 +845,37 @@ def spend_writer():
                     "on conflict (id) do update set key_sha256 = excluded.key_sha256, updated_at = now();" % digest)}
 
 
+# The server's watcher of designs no page follows (acs_designer_workspace.watch_once).
+WATCH_ERRORS = {
+    "SPEND_LEDGER_OLD": "قاعدة البيانات لا تعرف دوال المراقب بعد (طبّق " + SPEND_MIGRATIONS[3] + ")",
+    "DESIGNER_NOT_CONFIGURED": "مفتاح Anthropic غير مضبوط على الخادم",
+}
+
+
+def spend_watcher():
+    """Whether the server watches designs no page follows, in a plain line, and
+    when it last looked (shown by the page as a time)."""
+    state = W.watcher_state()
+    out = {"running": state["running"], "at": state["last_run_at"]}
+    if SPEND.memory_backend_in_use():
+        out["message"] = "بيئة تطوير أو اختبار: لا يعمل مراقب التصاميم، فيتابع التصميمَ من يفتح صفحته فقط."
+    elif not state["ready"]:
+        out["message"] = ("مراقب التصاميم لا يعمل على هذا الخادم: يلزمه ACS_SPEND_LEDGER_KEY وACS_AUTH_SUPABASE_URL "
+                          "وACS_AUTH_SUPABASE_PUBLISHABLE_KEY. إلى أن يعمل يبقى التصميم الذي بلغ حد تكلفته متوقفًا "
+                          "حتى تُفتح صفحته.")
+    elif not state["running"]:
+        out["message"] = "مراقب التصاميم لم يبدأ على هذا الخادم بعد؛ يبدأ مع تشغيله."
+    elif state["last_error"]:
+        out["message"] = ("مراقب التصاميم يعمل، لكن آخر جولة له تعذّرت: "
+                          + WATCH_ERRORS.get(state["last_error"], "تعذّر الوصول إلى قاعدة البيانات أو إلى المصمم") + ".")
+    else:
+        counts = state["last_counts"]
+        out["message"] = ("مراقب التصاميم يعمل كل دقيقة للتصاميم التي أُغلقت صفحتها. خطوات التكلفة التي أعطاها منذ "
+                          "تشغيل الخادم: " + str(state["raised"]) + "، والتصاميم التي تنتظر اتساع الحد اليومي في آخر "
+                          "جولة: " + str(counts.get("refused", 0)) + ".")
+    return out
+
+
 def _cents_value(value):
     try:
         return round(float(value), 2)
@@ -855,7 +891,7 @@ def spend_section(store, actor_id, db_error=None):
            "ceilings_cents": dict(SPEND.CEILING_CENTS, designer=SPEND.designer_reserve_cents()),
            # One AI request at its worst: what a job's hold must cover before each request.
            "worst_request_cents": {p: round(SPEND.request_worst_cents(p), 2) for p in ("quick", "retry", "edit", "reading")},
-           "unwatched": 0}
+           "unwatched": 0, "watcher": spend_watcher()}
     if store is None and not SPEND.memory_backend_in_use():
         out["error"] = db_error or {"code": "STORE_UNAVAILABLE", "message": "تعذّر قراءة قاعدة البيانات. حاول لاحقًا."}
         return out
@@ -877,6 +913,8 @@ def spend_section(store, actor_id, db_error=None):
     lines = [w for w in data.get("waiting") or [] if isinstance(w, dict)]
     if "waiting" not in data:
         out["error"] = {"code": "SPEND_LEDGER_OLD", "message": SPEND_ERRORS["SPEND_LEDGER_OLD"]}
+    elif data.get("migration") != SPEND.MIGRATION:
+        out["error"] = {"code": "SPEND_LEDGER_STEPS_OLD", "message": SPEND_ERRORS["SPEND_LEDGER_STEPS_OLD"]}
     out["day"], out["registered"] = data.get("day"), data.get("writer_registered")
     sql = out["writer"].get("sql") or ""
     if out["registered"] and data.get("writer_sha256") and data["writer_sha256"] in sql:
