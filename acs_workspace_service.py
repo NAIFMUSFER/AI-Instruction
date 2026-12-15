@@ -977,8 +977,10 @@ def refuse_closed_head(ws):
         return
     import acs_type_scopes as TS
     head = get(ws.head)
-    type_id = TS.building_type(head.model, head.brief)
-    if type_id in TS.closed_types():
+    # Read as every save reads it (closed_plan): the plan's own type first, then the
+    # owner's choice, then his words, where a hospital named as a place is a place (S2).
+    type_id = TS.closed_plan(head.model, head.brief)
+    if type_id is not None:
         raise PlanError("TRIAL_TYPE_CLOSED", TS.edit_message(type_id))
 
 

@@ -314,6 +314,21 @@ class EveryServerPathRefuses(ProviderCount):
             self.assertEqual(len(S.workspace(st, PROJECT, ACTOR).history()), 1, "the saved version stays")
         print("PASS: an AI edit of a saved clinic is refused before the paid edit")
 
+    def test_an_edit_of_a_residence_near_a_hospital_is_not_refused(self):
+        # Review S2: a saved plan that names no type of its own (the fixture's rooms, its
+        # type taken off) whose brief names a hospital as a place. Its AI edit is read as
+        # every save reads it, and goes ahead.
+        for brief in NEAR_A_HOSPITAL:
+            with self.subTest(brief):
+                temp, st = sqlite_store()
+                with temp:
+                    model = clinic_model()
+                    model["meta"].pop("type", None)
+                    model["meta"].pop("building_type", None)
+                    save_head(st, model, brief)
+                    self.assertIsNone(S.refuse_closed_head(S.workspace(st, PROJECT, ACTOR)))
+        print("PASS: an AI edit of a residence near a hospital is not refused as a hospital")
+
     def test_an_example_of_a_closed_type_is_not_opened(self):
         row = {"id": "clinic", "label": "مجمع عيادات", "brief": "مجمع عيادات من دور واحد", "requirements": [],
                "model": clinic_model()}
