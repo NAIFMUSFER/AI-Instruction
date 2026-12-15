@@ -1002,6 +1002,7 @@ def chat_and_save(store, project_id, actor_id, command, *, on_progress=None):
         def run(self, target, kwargs, **controls):
             if on_progress:
                 controls["on_progress"] = on_progress
+            controls["job_id"] = command["job_id"]    # on every AI log event of the edit (FB-03)
             return runner.run("acs_workspace_service:budgeted_chat_candidate", {
                 "building": kwargs["building"], "notes": kwargs["notes"],
                 "max_provider_calls": command["max_provider_calls"],
@@ -1357,7 +1358,7 @@ def generate_and_save(store, project_id, actor_id, command, *, runner=None, on_p
     controls = {"on_progress":on_progress} if on_progress else {}
     from acs_generation_job import WORKSPACE_JOB_TIMEOUT_S
     controls["timeout_s"] = WORKSPACE_JOB_TIMEOUT_S
-    result = runner.run(target, kwargs, request_id=command["job_id"], **controls)
+    result = runner.run(target, kwargs, request_id=command["job_id"], job_id=command["job_id"], **controls)
     if not isinstance(result, dict) or not isinstance(result.get("building"), dict):
         raise PlanError("INVALID_PLAN", "لم يعد المزود بمخطط صالح.")
     from acs_plan_bridge import _reject_provider_authority_changes

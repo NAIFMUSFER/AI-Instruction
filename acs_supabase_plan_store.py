@@ -54,6 +54,7 @@ DEAD_JOB_RPC = "acs_release_dead_job"
 # applied PostgREST answers 404 (PGRST202) and the page says to apply it.
 ADMIN_RPCS = ("acs_admin_report", "acs_admin_set_balance")
 JOURNEY_ADMIN_RPC = "acs_admin_journey"   # 20261208120000_acs_journey_events.sql
+JOURNEY_TRIAL_RPC = "acs_admin_journey_since"   # 20261215120000_acs_admin_journey_trial.sql
 _ERROR_MAP = {
     "ACS_PROJECT_NOT_FOUND": ("PROJECT_NOT_FOUND", "Project does not exist or is not accessible"),
     "ACS_PROJECT_ACCESS_DENIED": ("PROJECT_ACCESS_DENIED", "Authenticated actor lacks the required project role"),
@@ -205,6 +206,8 @@ class SupabasePlanStore:
                 raise PlanError("REFERENCE_LIBRARY_MISSING", "مكتبة المراجع غير مفعّلة بعد.")
             if path == "/rest/v1/rpc/" + JOURNEY_ADMIN_RPC and (status == 404 or err_code == "PGRST202"):
                 raise PlanError("ADMIN_JOURNEY_MISSING", "The journey report function is not installed")
+            if path == "/rest/v1/rpc/" + JOURNEY_TRIAL_RPC and (status == 404 or err_code == "PGRST202"):
+                raise PlanError("ADMIN_JOURNEY_TRIAL_MISSING", "The trial journey report function is not installed")
             mapped = _ERROR_MAP.get(marker)
             if mapped:
                 raise PlanError(mapped[0], mapped[1])
