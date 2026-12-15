@@ -64,6 +64,10 @@ def warehouse():
                          "requirement_ids": ["dock-anchor"]}]},
             {"id": "storage", "role": "storage", "walls": "none",
              "rect": [5.0, 0.0, 25.0, 30.0],
+             # FB-01: the interim exit gate holds approval of a warehouse with no
+             # personnel exit (WAREHOUSE_NO_PERSONNEL_EXIT); the hall gets its own.
+             "doors": [{"id": "staff-exit", "edge": "S", "offset": 22.0, "width": 1.0,
+                        "height": 2.1, "material": "steel"}],
              "racks": [{"id": "rack_a", "kind": "pallet", "x": 1.0, "z": 1.0,
                          "w": 20.0, "d": 28.0, "dir": "z", "rows": 2,
                          "depth": 1.10, "bay": 2.70, "aisle": 3.40,

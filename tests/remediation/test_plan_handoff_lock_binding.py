@@ -49,7 +49,11 @@ def warehouse():
                 "depth": 1.1, "bay": 2.7, "aisle": 3.4, "levels": 4, "h": 7.0,
             }],
             "docks": [], "lanes": [], "stations": [],
-            "doors": [], "windows": [], "objects": [], "points": [], "furniture": [],
+            # FB-01: the interim exit gate holds approval of a warehouse with no
+            # personnel exit (WAREHOUSE_NO_PERSONNEL_EXIT); the hall gets its own.
+            "doors": [{"id": "staff-exit", "edge": "S", "offset": 20.0, "width": 1.0,
+                       "height": 2.1, "material": "steel"}],
+            "windows": [], "objects": [], "points": [], "furniture": [],
         }]}}
     }
 
