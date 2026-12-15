@@ -350,6 +350,14 @@ class Round6(unittest.TestCase):
                 self.assertEqual(B.unclear_items(brief), [])
                 self.assertEqual([r["expected"] for r in rows_of(brief, "level_count")], [2])
 
+    def test_the_file_he_reads_from_is_the_whole_plan(self):
+        # test_plan_upload_browser.cjs: «بدون قبو من ملفي» rules the basement out, as «من المخطط» does.
+        for brief in ("قراءة مخطط فيلا سكنية من دورين بدون قبو من ملفي.", "فيلا دورين، بدون قبو من الملف",
+                      "فيلا دورين، بدون قبو من مخططي"):
+            with self.subTest(brief):
+                self.assertEqual(keys(brief, B.ABSENT_METRIC), ["basement"])
+                self.assertEqual(B.unclear_items(brief), [])
+
     def test_a_storey_ruled_out_with_a_reason_or_a_verb_caps(self):
         # Decisions 9 and 11: never silent; capped at 3 as round 4 did.
         for brief in ("فيلا، ما نبي دور ثالث لأن الأرض صغيرة", "فيلا، صراحة الدور الثالث ما نبيه",

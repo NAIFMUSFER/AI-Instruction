@@ -1304,7 +1304,8 @@ const DEFINITE = new RegExp(String.raw`(?:^|[^\S\n])[وف]?(?:لل|[بلك]?ال
 // TAIL_OK's after it (a closed list) leave it ruled out; the clause ends at a mark, at the next item, or at
 // words that begin another (acs_brief_check.TAIL_OK, TAIL_NEW, _tail: the same words).
 export const TAIL_OK = String.raw`(?:ابدا|ابد|نهائيا|اصلا|علي الاطلاق|حاليا|في الوقت الحالي|في هذه المرحله|بالمره|تماما|خالص`
-  + String.raw`|(?:في |ب)ال(?:تصميم|مشروع|بيت|فيلا|مبني)|تحت ال(?:فيلا|بيت)|من ال(?:تصميم|مخطط|مشروع|رسم|نسخه)`
+  + String.raw`|(?:في |ب)ال(?:تصميم|مشروع|بيت|فيلا|مبني)|تحت ال(?:فيلا|بيت)|من ال(?:تصميم|مخطط|مشروع|رسم|نسخه|ملف)`
+  + String.raw`|من (?:ملفي|ملفنا|مخططي|مخططنا)`
   + String.raw`|لو سمحت|لو سمحتم|اذا سمحت|من فضلك|من فضلكم|الله يعافيك|رجاء|الرجاء)`;
 const TAIL_OK_ALL = new RegExp('^' + TAIL_OK + '(?: ' + TAIL_OK + ')*$', 'u');
 const TAIL_STOP = /[.،,؛;:!؟?\n]/u, TAIL_WORD = /[^\s.،,؛;:!؟?]+/gu;

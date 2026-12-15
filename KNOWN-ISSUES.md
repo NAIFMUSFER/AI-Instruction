@@ -2571,7 +2571,8 @@ Declined with reasons in the round's report:
   المسبح قدام المجلس»، «لا يقل المسبح عن 8 م»); it stays ruled out only when they are all of
   `TAIL_OK`: ابدا، ابد، نهائيا، اصلا، على الاطلاق، حاليا، في الوقت الحالي، في هذه المرحلة،
   بالمرة، تماما، خالص; the whole building (في/بـ + التصميم، المشروع، البيت، الفيلا، المبنى؛
-  تحت الفيلا/البيت؛ من التصميم/المخطط/المشروع/الرسم/النسخة); and courtesy words (لو سمحت،
+  تحت الفيلا/البيت؛ من التصميم/المخطط/المشروع/الرسم/النسخة؛ round 6: من الملف/ملفي/ملفنا/مخططي/
+  مخططنا, the plan he reads from in upload mode); and courtesy words (لو سمحت،
   لو سمحتم، اذا سمحت، من فضلك، من فضلكم، الله يعافيك، رجاء، الرجاء). «ابد»، the «بـ» forms
   and «من التصميم» are ours beside the GM's list. A synonym missing from it («إطلاقًا»،
   «بتاتًا») asks about the item, never rules it out. Where the words stop is round 6's
