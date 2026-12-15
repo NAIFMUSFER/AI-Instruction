@@ -14,6 +14,14 @@ spellings of readiness study A22, the negation and scope cases of A15, the posit
 («لا بد من مصعد»، «لازم مصعد»، «ما يكون بدون مصعد»، «ودي مصعد»، «أبي مصعد») and the D1-80
 scope cases. test_negation_parity.mjs holds the page's reader to the same file.
 
+Round 2 (GM decisions of 15 Dec): «لا تنسى المسبح» and «ما أبي غير مسبح صغير» ask for the pool,
+«لا يكون المسبح قريب من المجلس» asks for it with a place, «نبي كل شي الا المسبح» rules it out.
+«بدون قبو ومسبح» rules out the basement and asks about the pool before generation (the page) and
+in the review (BRIEF_UNCLEAR, a note in his words). «بدون دور ثالث» with no storey count is a row
+«عدد الأدوار: دوران على الأكثر» (stated_level_max), held and blocking on every path; a count he
+states wins when it agrees, and one above it («فيلا ثلاث أدوار، بدون دور ثالث») is asked about.
+The fixture holds the GM's probe and the families of his decisions.
+
 Offline: temporary SQLite stores and stand-in providers; no network, no paid call.
 """
 from __future__ import annotations
@@ -69,6 +77,14 @@ class Phrases(unittest.TestCase):
         self.assertEqual(sum(g == "A15 negations" for g in groups), 48)
         self.assertEqual(sum(g.startswith("A15 negation-") for g in groups), 30 + 14 + 33 + 12)
         self.assertEqual(sum(g == "positive" for g in groups), 15)
+        # FB-04 round 2: the GM's probe of 15 Dec, the forms his decisions name and phrases of
+        # our own in every family of them.
+        self.assertEqual(groups.count("R2 GM probe"), 25)
+        families = ("emphatic", "exclusive", "exception", "predicate", "existential", "ordinal", "ambiguous-و",
+                    "why-not")
+        self.assertEqual({g for g in groups if g.startswith("R2 ") and g != "R2 GM probe"},
+                         {"R2 " + f for f in families})
+        self.assertEqual(sum(c["id"].startswith("R2-") and c["group"] != "R2 GM probe" for c in CASES), 52)
 
     def test_each_phrase_is_read_as_the_owner_meant_it(self):
         for case in CASES:
@@ -106,6 +122,10 @@ class Phrases(unittest.TestCase):
                                       if r.get("key") == key], [when])
                 for key in case["absent"]:
                     self.assertIsNotNone(B.ruled_out(brief, key))
+                # Round 2: the storeys a storey ruled out by its order caps, and what is asked about.
+                self.assertEqual([r["expected"] for r in rows_of(brief, B.LEVEL_MAX_METRIC)],
+                                 [case["level_max"]] if "level_max" in case else [])
+                self.assertEqual([i[0] for i in B.unclear_items(brief)], case.get("unclear", []))
 
     def test_the_lift_negations_need_no_lift_in_the_floor_program(self):
         for case in CASES:
@@ -122,6 +142,22 @@ class Phrases(unittest.TestCase):
             with self.subTest(brief):
                 self.assertEqual(keys(brief, B.ABSENT_METRIC), [])
                 self.assertIn(key, keys(brief, "stated_space_present"))
+
+    def test_what_is_asked_about_is_said_in_his_words(self):
+        # GM decision 3: neither a row nor silence; a free question on the page, a note here.
+        brief = "فيلا دورين، بدون قبو ومسبح"
+        [item] = B.unclear_items(brief)
+        self.assertEqual(B.unclear_question(item), "كتبتَ «بدون قبو ومسبح»: هل «مسبح» مستبعد أيضًا أم مطلوب؟ "
+                                                   "اكتب «بدون مسبح» أو «مع مسبح» في الوصف.")
+        self.assertEqual(B.unclear_question(B.unclear_items("فيلا دورين، بدون ملحق وغرفة سائق")[0]),
+                         "كتبتَ «بدون ملحق وغرفة سائق»: هل «غرفة سائق» مستبعدة أيضًا أم مطلوبة؟ "
+                         "اكتب «بدون غرفة سائق» أو «مع غرفة سائق» في الوصف.")
+        note = B.unclear_note(item)
+        self.assertTrue(note.startswith("كتبتَ في وصفك «بدون قبو ومسبح»"), note)
+        self.assertTrue(note.endswith("هذه ملاحظة لا تمنع الاعتماد."), note)
+        self.assertNotRegex(note, r"[A-Za-z_]{3,}", "plain Arabic, no codes")
+        # An ordinary room after «و» is not asked about.
+        self.assertEqual(B.unclear_items("فيلا دورين، بدون قبو ومطبخ مفتوح"), [])
 
     def test_a_thing_said_both_ways_is_no_row_either_way(self):
         # Asked and ruled out in one brief: the owner is asked, nothing is decided for him.
@@ -485,6 +521,186 @@ class NoBasementParking(unittest.TestCase):
         after = P.resolve(NO_PARKING, "عمارة سكنية، بدون قبو", program(), "C")
         for key in ("parking", "envelope", "envelope_faces", "setbacks_m"):
             self.assertEqual(before[key], after[key], key)
+
+
+# ── FB-04 round 2: «بدون دور ثالث» caps the storeys (GM decision 4) ──────────
+
+def storeys(model, n):
+    """``model`` with ``n`` storeys: its top storey's template repeated above it, under its roof."""
+    model = copy.deepcopy(model)
+    levels = [lv for lv in model["levels"] if lv.get("kind") != "roof"]
+    roof = [lv for lv in model["levels"] if lv.get("kind") == "roof"]
+    height = model.get("floor_height") or 3.5
+    while len(levels) < n:
+        i = len(levels)
+        levels.append({"id": "L%d" % i, "name": "الدور %d" % i, "template": levels[-1]["template"],
+                       "index": i, "elevation": height * i})
+    for i, lv in enumerate(roof, len(levels)):
+        lv.update(index=i, elevation=height * i)
+    model["levels"] = levels + roof
+    return model
+
+
+CAP_BRIEF = "فيلا، بدون دور ثالث"
+
+
+class StoreyCap(unittest.TestCase):
+    def cap(self, rows):
+        return [(r["expected"], r["evidence"], r["label"], r["shown"]) for r in rows if r["metric"] == B.LEVEL_MAX_METRIC]
+
+    def test_the_row_in_his_words_on_every_reader(self):
+        want = [(2, "بدون دور ثالث", "عدد الأدوار", "دوران على الأكثر — كما في وصفك")]
+        self.assertEqual(self.cap(B.extract(CAP_BRIEF)), want)
+        self.assertTrue(B.every_path(rows_of(CAP_BRIEF, B.LEVEL_MAX_METRIC)[0]))
+        self.assertEqual(self.cap(AD.requirements_for(None, [], CAP_BRIEF)), want)            # the designer
+        self.assertEqual(self.cap(S.stated_rows({"brief": CAP_BRIEF, "requirements": []})), want)  # quick
+        self.assertEqual(self.cap(S.stated_rows({"brief": CAP_BRIEF, "source_id": "s"})), want)   # a file
+        self.assertEqual(self.cap(B.rows_for([], CAP_BRIEF)), want)                           # any version
+        for brief, n in (("فيلا، ما نبي دور رابع", 3), ("فيلا، مابي دور خامس", 4), ("فيلا، الدور الثالث لا", 2),
+                         ("فيلا، بلا دور ثالث", 2), ("فيلا، لا نريد طابق ثالث", 2)):
+            with self.subTest(brief):
+                self.assertEqual([r["expected"] for r in rows_of(brief, B.LEVEL_MAX_METRIC)], [n])
+
+    def test_a_design_over_the_cap_blocks_in_his_words(self):
+        rows = AD.requirements_for(None, [], CAP_BRIEF)
+        self.assertEqual(B.check(villa(), rows, CAP_BRIEF)[0], [])
+        self.assertEqual(B.check(storeys(villa(), 2), rows, CAP_BRIEF)[0], [])
+        [block] = B.check(storeys(villa(), 3), rows, CAP_BRIEF)[0]
+        self.assertEqual(block["message"], "كتبتَ في وصفك «بدون دور ثالث»، وفي التصميم 3 أدوار: الدور الأرضي (L0)، "
+                                           "الدور الأول (L1)، الدور 2 (L2). صحّح التصميم أو غيّر طلبك قبل الاعتماد.")
+        # A basement or a roof annex is no storey of the count.
+        self.assertEqual(B.check(villa(basement=True), rows, CAP_BRIEF)[0], [])
+
+    def test_his_count_wins_when_it_agrees(self):
+        brief = "فيلا دورين، بدون دور ثالث"
+        self.assertEqual([r["expected"] for r in rows_of(brief, "level_count")], [2])
+        self.assertEqual(rows_of(brief, B.LEVEL_MAX_METRIC), [])
+        self.assertEqual(self.cap(S.stated_rows({"brief": brief, "requirements": []})), [])
+        self.assertEqual(B.unclear_items(brief), [])
+        self.assertEqual(DZ.stated_storeys(brief), 2, "«دور ثالث» ruled out names no storey of the villa")
+        self.assertIsNone(DZ.stated_storeys(CAP_BRIEF))
+        # A count read on the page but set aside by the server's floor reader is still held:
+        # the cap stays on the rows the server holds, and the page's count wins where it is sent.
+        listed = "فيلا أرضي وأول، بدون دور ثالث"
+        self.assertEqual(self.cap(B.rows_for(AD.requirements_for(None, [], listed), listed))[0][0], 2)
+        sent = [{"id": "c", "metric": "level_count", "expected": 2, "source": "requested", "source_id": B.SOURCE_ID}]
+        self.assertEqual(self.cap(B.rows_for(sent, listed)), [])
+
+    def test_a_count_above_it_is_asked_never_picked(self):
+        brief = "فيلا ثلاث أدوار، بدون دور ثالث"
+        self.assertEqual([r["expected"] for r in rows_of(brief, "level_count")], [3])
+        self.assertEqual(rows_of(brief, B.LEVEL_MAX_METRIC), [])
+        [item] = B.unclear_items(brief)
+        self.assertEqual(B.unclear_question(item), "كتبتَ «ثلاث أدوار» و«بدون دور ثالث»: كم عدد الأدوار المطلوب؟ "
+                                                   "اكتب العدد الذي تريده في الوصف أو في حقل عدد الأدوار.")
+        _, advisory = B.check(villa(), AD.requirements_for(None, [], brief), brief)
+        said = [a for a in advisory if a["code"] == B.UNCLEAR_CODE]
+        self.assertEqual([(a["requirement_id"], a["severity"]) for a in said], [("brief-level-cap", "advisory")])
+        self.assertIn("كتبتَ في وصفك «ثلاث أدوار» و«بدون دور ثالث»", said[0]["message"])
+
+    def test_the_owner_may_keep_the_storeys_drawn(self):
+        rows = AD.requirements_for(None, [], CAP_BRIEF)
+        cap = rows_of(CAP_BRIEF, B.LEVEL_MAX_METRIC)[0]
+        self.assertEqual(B.design_value(storeys(villa(), 3), cap, CAP_BRIEF), 3)
+        kept = [dict(r, expected=3) if r["metric"] == B.LEVEL_MAX_METRIC else r for r in rows]
+        self.assertEqual(B.check(storeys(villa(), 3), kept, CAP_BRIEF)[0], [])
+
+
+# The brief of every path below: two storeys at most, no basement, and a pool asked about.
+STOREY_BRIEF = "موقع بعرض 20 متر، بدون دور ثالث، بدون قبو ومسبح"
+
+
+def storeys_said(items):
+    return [i for i in items if "«بدون دور ثالث»" in str(i.get("message"))]
+
+
+class EveryPathStoreys(EveryPath):
+    """GM decisions 3 and 4 on every path: the cap blocks a third storey in his words, and the
+    pool he left unclear is a note in his words, never a row."""
+    def refused_storeys(self, rid):
+        ws = S.workspace(self.store, PROJECT, ACTOR)
+        rows = json.loads(ws.get(rid).requirements_json)
+        self.assertIn((B.LEVEL_MAX_METRIC, 2), {(r["metric"], r.get("expected")) for r in rows})
+        self.assertNotIn("pool", {r.get("key") for r in rows})
+        review = ws.review(rid)
+        self.assertFalse(review["can_approve"])
+        said = storeys_said(review["issues"])
+        self.assertEqual(len(said), 1, review["issues"])
+        self.assertEqual(said[0]["code"], "REQUIREMENT_MISMATCH")
+        self.assertIn("كتبتَ في وصفك «بدون دور ثالث»، وفي التصميم 3 أدوار", said[0]["message"])
+        self.asked(review)
+        return said[0]
+
+    def asked(self, review):
+        notes = [a for a in review.get("advisories", []) if a.get("code") == B.UNCLEAR_CODE]
+        self.assertEqual([(a["requirement_id"], a["severity"]) for a in notes], [("brief-unclear-pool", "advisory")])
+        self.assertIn("كتبتَ في وصفك «بدون قبو ومسبح»", notes[0]["message"])
+
+    def test_the_designer_path(self):
+        row = {"id": JOB, "expected_head": None, "resume_command": {"brief": STOREY_BRIEF, "action": "design"}}
+        rid = DW.admit(self.store, PROJECT, ACTOR, row, AD.normalise_building(storeys(villa(), 3)))
+        self.refused_storeys(rid)
+
+    def test_the_designer_path_without_a_pool_is_not_refused_for_it(self):
+        row = {"id": JOB, "expected_head": None, "resume_command": {"brief": STOREY_BRIEF, "action": "design"}}
+        rid = DW.admit(self.store, PROJECT, ACTOR, row, AD.normalise_building(villa()))
+        review = S.workspace(self.store, PROJECT, ACTOR).review(rid)
+        self.assertEqual(storeys_said(review["issues"]), [])
+        self.asked(review)
+
+    def test_the_quick_generator(self):
+        from test_connected_workspace import Runner
+        rid = S.generate_and_save(self.store, PROJECT, ACTOR, generate_command(STOREY_BRIEF),
+                                  runner=Runner(storeys(workspace_model(), 3)))
+        self.refused_storeys(rid)
+
+    def test_a_written_edit_that_draws_it(self):
+        import acs_generation_job as JOBS
+        import acs_understand as U
+        from test_connected_workspace import Runner
+        head = S.generate_and_save(self.store, PROJECT, ACTOR, generate_command(STOREY_BRIEF),
+                                   runner=Runner(workspace_model()))
+        self.assertEqual(storeys_said(S.workspace(self.store, PROJECT, ACTOR).review(head)["issues"]), [])
+        mark = "\n\nالنموذج الحالي:\n"
+
+        def provider(prompt, *args, **kwargs):
+            building = json.loads(prompt[prompt.index(mark) + len(mark):])
+            return json.dumps(storeys(building, 3), ensure_ascii=False)
+        runner = JOBS.JobRunner(executor="thread")
+        with patch("acs_generation_job.default_runner", return_value=runner), \
+                patch.object(U, "call_llm", side_effect=provider):
+            saved = S.chat_and_save(self.store, PROJECT, ACTOR, {
+                "action": "chat_edit", "job_id": EDIT_JOB, "expected_head": head, "confirmed": True,
+                "max_provider_calls": 3, "notes": [{"text": "أضف غرفة جلوس خارجية في الحديقة"}]})
+        self.assertNotEqual(saved, head)
+        self.refused_storeys(saved)
+
+    def test_a_plan_read_from_a_file(self):
+        import acs_plan_sources as SRC
+        from test_connected_workspace import Runner
+        from test_plan_read_transcription import command, fixture, picture, read, row
+        case = fixture("a_cad_ground")
+        # His form states no storey count here: the brief's own words hold the storeys.
+        case["brief"] = case["brief"][:case["brief"].index("عدد الأدوار")].rstrip() + "\n\nبدون دور ثالث، بدون قبو ومسبح"
+        case["requirements"] = [r for r in case["requirements"] if r["metric"] != "level_count"]
+        result, _ = read(case, "preserve", storeys(case["read"], 3))
+        with patch.object(SRC, "read_source", return_value=(row(), picture())):
+            rid = S.generate_and_save(self.store, PROJECT, ACTOR, command(case, "preserve"),
+                                      runner=Runner(result["building"]))
+        self.refused_storeys(rid)
+
+    def test_the_owner_may_keep_what_was_drawn(self):
+        row = {"id": JOB, "expected_head": None, "resume_command": {"brief": STOREY_BRIEF, "action": "design"}}
+        rid = DW.admit(self.store, PROJECT, ACTOR, row, AD.normalise_building(storeys(villa(), 3)))
+        said = self.refused_storeys(rid)
+        head = S.accept_design_value(self.store, PROJECT, ACTOR, {
+            "action": "accept_design_value", "expected_head": rid, "requirement_id": said["requirement_id"],
+            "confirmed": True})["head"]
+        ws = S.workspace(self.store, PROJECT, ACTOR)
+        after = {r["id"]: r for r in json.loads(ws.get(head).requirements_json)}[said["requirement_id"]]
+        self.assertEqual((after["expected"], after["source_id"]), (3, "review:owner"))
+        self.assertEqual(storeys_said(ws.review(head)["issues"]), [])
+
 
 
 if __name__ == "__main__":

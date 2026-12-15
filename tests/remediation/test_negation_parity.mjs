@@ -6,12 +6,18 @@
 // extra_level, ruled_mentions, ruled_out): the rows are the same, field for field, and both are
 // what the product should read (the fixture's expectations; test_negation_requirements.py holds
 // the server to them too). plot-rules.mjs basementRuledOut is acs_plot_rules.basement_ruled_out.
+// FB-04 round 2 (GM decisions of 15 Dec): the emphatic, exclusive, exception, predicate and
+// existential words are one set (ONLY_ASKED, EXCEPT, BE_NOT, BE_THERE, PREDICATE, WHOLE_BUILDING),
+// a mention left unclear («بدون قبو ومسبح») is so on both, the storeys a storey ruled out by its
+// order caps are read alike (levelCap, stated_level_max), and what the page asks before generation
+// (unclearItems, unclearQuestion) is what the review notes (unclear_items, unclear_question).
 // No DOM, provider or npm dependency.
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {statedRooms, roomSizes, statesExtraLevel, namesBasement, ruledMentions, ruledOutWords, NEGATION, NOT_NEEDED,
-  IN_CLAUSE, ABSENT_METRIC, ABSENT_SHOWN} from '../../public/app/core/brief-program.mjs';
+  IN_CLAUSE, ABSENT_METRIC, ABSENT_SHOWN, ONLY_ASKED, EXCEPT, BE_NOT, BE_THERE, PREDICATE, WHOLE_BUILDING, LEVEL_MAX_METRIC,
+  levelCap, unclearItems, unclearQuestion, analyzeBrief} from '../../public/app/core/brief-program.mjs';
 import {basementRuledOut} from '../../public/app/core/plot-rules.mjs';
 import {roomWords} from '../../public/app/generated/requirement-metrics.mjs';
 
@@ -32,11 +38,15 @@ out = {"rows": [[strip(r) for r in BC.extract(b) if BC.every_path(r)] for b in b
                  for b in briefs],
        "extra": [BC.extra_level(BC.plain(b)) for b in briefs],
        "low": [BC.plain(b) for b in briefs],
-       "mentions": [[[m[0], m[1], m[2], m[3]] for m in BC.ruled_mentions(BC.plain(b))] for b in briefs],
+       "mentions": [[list(m) for m in BC.ruled_mentions(BC.plain(b))] for b in briefs],
+       "caps": [{k: [list(x) for x in v] for k, v in BC.level_cap(BC.plain(b)).items()} for b in briefs],
+       "unclear": [[list(i) for i in BC.unclear_items(b)] for b in briefs],
+       "questions": [[BC.unclear_question(i) for i in BC.unclear_items(b)] for b in briefs],
        "ruled": [{k: BC.ruled_out(b, k) for k in keys} for b in briefs],
        "parking": [P.basement_ruled_out(b) for b in briefs],
        "keys": keys,
-       "words": [BC.NEGATION, BC.NOT_NEEDED, BC.IN_CLAUSE, BC.ABSENT_METRIC, BC.ABSENT_SHOWN]}
+       "words": [BC.NEGATION, BC.NOT_NEEDED, BC.IN_CLAUSE, BC.ABSENT_METRIC, BC.ABSENT_SHOWN],
+       "words2": [BC.ONLY_ASKED, BC.EXCEPT, BC.BE_NOT, BC.BE_THERE, BC.PREDICATE, BC.WHOLE_BUILDING, BC.LEVEL_MAX_METRIC]}
 print(json.dumps(out, ensure_ascii=False))`;
 const run = spawnSync('python3', ['-c', script], {input: JSON.stringify(briefs), encoding: 'utf8',
   env: {...process.env, ACS_ENV: 'test'}, maxBuffer: 64 * 1024 * 1024});
@@ -52,6 +62,8 @@ const PAGE_KEYS = new Set([...roomWords.rooms, ...roomWords.majlis, roomWords.li
 check('one negation pattern: the page holds the same words as the server', () => {
   assert.deepEqual([NEGATION, NOT_NEEDED, IN_CLAUSE, ABSENT_METRIC, ABSENT_SHOWN], py.words);
   assert.equal(cases.filter(c => c.group.startsWith('A22')).length, 62);
+  assert.deepEqual([ONLY_ASKED, EXCEPT, BE_NOT, BE_THERE, PREDICATE, WHOLE_BUILDING, LEVEL_MAX_METRIC], py.words2);
+  assert.equal(cases.filter(c => c.group.startsWith('R2 ')).length, 77);
 });
 
 check('every phrase gives the same rows on the page as on the server', () => {
@@ -91,9 +103,31 @@ check('sizes, extra storeys and the basement are read alike', () => {
 
 check('each mention is ruled out, asked for or left alone alike', () => {
   cases.forEach((c, i) => {
-    const mine = ruledMentions(py.low[i]).map(m => [m.key, m.start, m.end, m.state]);
+    const mine = ruledMentions(py.low[i]).map(m => [m.key, m.start, m.end, m.state, m.from, m.to]);
     assert.deepEqual(mine, py.mentions[i], label(c));
   });
+});
+
+check('the storeys a storey ruled out by its order caps are read alike, in his words', () => {
+  cases.forEach((c, i) => {
+    assert.deepEqual(levelCap(py.low[i]), py.caps[i], label(c));
+    const cap = statedRooms(c.brief).filter(r => r.metric === LEVEL_MAX_METRIC).map(r => r.expected);
+    assert.deepEqual(cap, 'level_max' in c ? [c.level_max] : [], label(c));
+  });
+});
+
+check('what is unclear is asked before generation in the words the review notes it in', () => {
+  cases.forEach((c, i) => {
+    const items = unclearItems(c.brief);
+    assert.deepEqual(items.map(x => [x.id, x.quote, x.word, x.bare, x.feminine]), py.unclear[i], label(c));
+    assert.deepEqual(items.map(x => x.id), c.unclear || [], label(c));
+    assert.deepEqual(items.map(unclearQuestion), py.questions[i], label(c));
+    const asked = analyzeBrief(c.brief).questions;
+    for (const q of py.questions[i]) assert.ok(asked.includes(q), label(c) + ' asks ' + q);
+  });
+  // Ordinary rooms after «و» are not asked about; neither is a thing said clearly.
+  for (const brief of ['فيلا دورين، بدون قبو ومطبخ مفتوح', 'فيلا دورين، بدون قبو وصالة', 'فيلا دورين، بدون مسبح'])
+    assert.deepEqual(unclearItems(brief), [], brief);
 });
 
 check('the owner\'s own words are quoted alike, for the parking question too', () => {

@@ -1,6 +1,6 @@
 {
  "schema": "acs.negation-phrases/1",
- "_note": "FB-04: what the brief rules out, and what it still asks for. Read by tests/remediation/test_negation_requirements.py (acs_brief_check, acs_dwelling_zoning) and tests/remediation/test_negation_parity.mjs (public/app/core/brief-program.mjs). absent: the exact keys of the «لا يُرسم» rows; present: keys that must be asked for. Sources: the 62 Saudi spellings of readiness study A22, the negation and scope cases of A15, the positive forms and the D1-80 scope cases. Expected values are what the product should do.",
+ "_note": "FB-04: what the brief rules out, and what it still asks for. Read by tests/remediation/test_negation_requirements.py (acs_brief_check, acs_dwelling_zoning) and tests/remediation/test_negation_parity.mjs (public/app/core/brief-program.mjs). absent: the exact keys of the «لا يُرسم» rows; present: keys that must be asked for. level_max: the «عدد الأدوار» cap row a storey ruled out by its order gives (none when absent); unclear: the ids of the items asked about before generation and noted by the review (acs_brief_check.unclear_items; none when absent). Sources: the 62 Saudi spellings of readiness study A22, the negation and scope cases of A15, the positive forms, the D1-80 scope cases, and (FB-04 round 2) the GM's probe of 15 Dec with the emphatic, exclusive, exception, predicate, existential, ordinal, ambiguous-و and why-not families of his decisions. Expected values are what the product should do.",
  "cases": [
   {
    "id": "A22-B01",
@@ -2349,7 +2349,10 @@
    ],
    "present": [],
    "extra_level": true,
-   "asks_basement": false
+   "asks_basement": false,
+   "unclear": [
+    "brief-unclear-annex"
+   ]
   },
   {
    "id": "S05",
@@ -2365,6 +2368,695 @@
      5.75,
      5.5
     ]
+   ]
+  },
+  {
+   "id": "R2-G01",
+   "group": "R2 GM probe",
+   "brief": "فيلا دورين، المسبح لا يقل عن 10 م",
+   "absent": [],
+   "present": [
+    "pool"
+   ]
+  },
+  {
+   "id": "R2-G02",
+   "group": "R2 GM probe",
+   "brief": "فيلا دورين، لا يوجد مانع من قبو",
+   "absent": [],
+   "present": []
+  },
+  {
+   "id": "R2-G03",
+   "group": "R2 GM probe",
+   "brief": "فيلا دورين، ابي مسبح بدون سور",
+   "absent": [],
+   "present": [
+    "pool"
+   ]
+  },
+  {
+   "id": "R2-G04",
+   "group": "R2 GM probe",
+   "brief": "فيلا دورين، مصعد بدون غرفة ماكينة",
+   "absent": [],
+   "present": [
+    "elevator"
+   ]
+  },
+  {
+   "id": "R2-G05",
+   "group": "R2 GM probe",
+   "brief": "فيلا دورين، قبو بدون نوافذ",
+   "absent": [],
+   "present": []
+  },
+  {
+   "id": "R2-G06",
+   "group": "R2 GM probe",
+   "brief": "فيلا دورين، غرفة خادمة بدون حمام",
+   "absent": [],
+   "present": [
+    "maid_room"
+   ]
+  },
+  {
+   "id": "R2-G07",
+   "group": "R2 GM probe",
+   "brief": "فيلا دورين، المجلس بدون أعمدة",
+   "absent": [],
+   "present": []
+  },
+  {
+   "id": "R2-G08",
+   "group": "R2 GM probe",
+   "brief": "فيلا دورين، ما عندي مانع من مسبح",
+   "absent": [],
+   "present": [
+    "pool"
+   ]
+  },
+  {
+   "id": "R2-G09",
+   "group": "R2 GM probe",
+   "brief": "فيلا دورين، لا تنسى المسبح",
+   "absent": [],
+   "present": [
+    "pool"
+   ]
+  },
+  {
+   "id": "R2-G10",
+   "group": "R2 GM probe",
+   "brief": "فيلا دورين، ما أبي غير مسبح صغير",
+   "absent": [],
+   "present": [
+    "pool"
+   ]
+  },
+  {
+   "id": "R2-G11",
+   "group": "R2 GM probe",
+   "brief": "فيلا دورين، المصعد ما يكون في الواجهة",
+   "absent": [],
+   "present": [
+    "elevator"
+   ]
+  },
+  {
+   "id": "R2-G12",
+   "group": "R2 GM probe",
+   "brief": "فيلا دورين، مافي مشكلة في القبو",
+   "absent": [],
+   "present": []
+  },
+  {
+   "id": "R2-G13",
+   "group": "R2 GM probe",
+   "brief": "فيلا دورين، القبو ما يكون كبير",
+   "absent": [],
+   "present": []
+  },
+  {
+   "id": "R2-G14",
+   "group": "R2 GM probe",
+   "brief": "فيلا دورين، الملحق ما يحتاج مطبخ",
+   "absent": [],
+   "present": []
+  },
+  {
+   "id": "R2-G15",
+   "group": "R2 GM probe",
+   "brief": "فيلا دورين، لا يكون المسبح قريب من المجلس",
+   "absent": [],
+   "present": [
+    "pool"
+   ]
+  },
+  {
+   "id": "R2-G16",
+   "group": "R2 GM probe",
+   "brief": "فيلا دورين، مسبح ما يطل عليه الجيران",
+   "absent": [],
+   "present": [
+    "pool"
+   ]
+  },
+  {
+   "id": "R2-G17",
+   "group": "R2 GM probe",
+   "brief": "عمارة سكنية 4 أدوار بدون مواقف في القبو",
+   "absent": [],
+   "present": []
+  },
+  {
+   "id": "R2-G18",
+   "group": "R2 GM probe",
+   "brief": "فيلا دورين، بدون قبو ومسبح",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "unclear": [
+    "brief-unclear-pool"
+   ]
+  },
+  {
+   "id": "R2-G19",
+   "group": "R2 GM probe",
+   "brief": "فيلا دورين، بدون قبو ومطبخ مفتوح",
+   "absent": [
+    "basement"
+   ],
+   "present": []
+  },
+  {
+   "id": "R2-G20",
+   "group": "R2 GM probe",
+   "brief": "فيلا، بدون دور ثالث",
+   "absent": [],
+   "present": [],
+   "level_max": 2
+  },
+  {
+   "id": "R2-G21",
+   "group": "R2 GM probe",
+   "brief": "فيلا دورين، ماابغى مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "R2-G22",
+   "group": "R2 GM probe",
+   "brief": "فيلا دورين، مانبغاش مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "R2-G23",
+   "group": "R2 GM probe",
+   "brief": "فيلا دورين، نبي كل شي الا المسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "R2-G24",
+   "group": "R2 GM probe",
+   "brief": "فيلا دورين، المسبح لا",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "R2-G25",
+   "group": "R2 GM probe",
+   "brief": "فيلا دورين، مسبح؟ لا",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "R2-D01",
+   "group": "R2 emphatic",
+   "brief": "فيلا دورين، لا تنس المصعد",
+   "absent": [],
+   "present": [
+    "elevator"
+   ]
+  },
+  {
+   "id": "R2-D02",
+   "group": "R2 exclusive",
+   "brief": "فيلا دورين، ما نبي غير مسبح",
+   "absent": [],
+   "present": [
+    "pool"
+   ]
+  },
+  {
+   "id": "R2-D03",
+   "group": "R2 exclusive",
+   "brief": "فيلا دورين، مابي غير مصعد",
+   "absent": [],
+   "present": [
+    "elevator"
+   ]
+  },
+  {
+   "id": "R2-D04",
+   "group": "R2 exclusive",
+   "brief": "فيلا دورين، مانبي الا ملحق",
+   "absent": [],
+   "present": []
+  },
+  {
+   "id": "R2-D05",
+   "group": "R2 exclusive",
+   "brief": "فيلا دورين، ما أبغى إلا مسبح",
+   "absent": [],
+   "present": [
+    "pool"
+   ]
+  },
+  {
+   "id": "R2-D06",
+   "group": "R2 exception",
+   "brief": "فيلا دورين، كل شيء ما عدا المسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "R2-D07",
+   "group": "R2 exception",
+   "brief": "فيلا دورين، أي شي إلا القبو",
+   "absent": [
+    "basement"
+   ],
+   "present": []
+  },
+  {
+   "id": "R2-D08",
+   "group": "R2 existential",
+   "brief": "فيلا دورين، لا يكون فيها مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "R2-D09",
+   "group": "R2 existential",
+   "brief": "فيلا دورين، ما يكون فيه مصعد",
+   "absent": [
+    "elevator"
+   ],
+   "present": []
+  },
+  {
+   "id": "R2-D10",
+   "group": "R2 existential",
+   "brief": "فيلا دورين، لا يكون مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "R2-D11",
+   "group": "R2 ordinal",
+   "brief": "فيلا، الدور الثالث لا",
+   "absent": [],
+   "present": [],
+   "level_max": 2
+  },
+  {
+   "id": "R2-D12",
+   "group": "R2 ordinal",
+   "brief": "فيلا، بلا دور ثالث",
+   "absent": [],
+   "present": [],
+   "level_max": 2
+  },
+  {
+   "id": "R2-D13",
+   "group": "R2 ordinal",
+   "brief": "فيلا ثلاث أدوار، بدون دور ثالث",
+   "absent": [],
+   "present": [],
+   "level_count": 3,
+   "unclear": [
+    "brief-level-cap"
+   ]
+  },
+  {
+   "id": "R2-E01",
+   "group": "R2 emphatic",
+   "brief": "فيلا دورين، لا تنسون المصعد",
+   "absent": [],
+   "present": [
+    "elevator"
+   ]
+  },
+  {
+   "id": "R2-E02",
+   "group": "R2 emphatic",
+   "brief": "فيلا دورين، لا تغفل غرفة السائق",
+   "absent": [],
+   "present": [
+    "driver_room"
+   ]
+  },
+  {
+   "id": "R2-E03",
+   "group": "R2 emphatic",
+   "brief": "فيلا دورين، لا تهمل الملحق",
+   "absent": [],
+   "present": []
+  },
+  {
+   "id": "R2-E04",
+   "group": "R2 emphatic",
+   "brief": "فيلا دورين، لا تفوت المشب",
+   "absent": [],
+   "present": [
+    "fire_pit"
+   ]
+  },
+  {
+   "id": "R2-E05",
+   "group": "R2 emphatic",
+   "brief": "فيلا دورين، لا تنسى غرفة الخادمة",
+   "absent": [],
+   "present": [
+    "maid_room"
+   ]
+  },
+  {
+   "id": "R2-X01",
+   "group": "R2 exclusive",
+   "brief": "فيلا دورين، ما نبي غير مسبح ومصعد",
+   "absent": [],
+   "present": [
+    "elevator",
+    "pool"
+   ]
+  },
+  {
+   "id": "R2-X02",
+   "group": "R2 exclusive",
+   "brief": "فيلا دورين، مابي الا مصعد صغير",
+   "absent": [],
+   "present": [
+    "elevator"
+   ]
+  },
+  {
+   "id": "R2-X03",
+   "group": "R2 exclusive",
+   "brief": "فيلا دورين، ما أبغى سوى مسبح",
+   "absent": [],
+   "present": [
+    "pool"
+   ]
+  },
+  {
+   "id": "R2-X04",
+   "group": "R2 exclusive",
+   "brief": "فيلا دورين، ما نبي شي غير مسبح",
+   "absent": [],
+   "present": [
+    "pool"
+   ]
+  },
+  {
+   "id": "R2-C01",
+   "group": "R2 exception",
+   "brief": "فيلا دورين، كل شي عدا الملحق",
+   "absent": [
+    "annex"
+   ],
+   "present": []
+  },
+  {
+   "id": "R2-C02",
+   "group": "R2 exception",
+   "brief": "فيلا دورين، كل شي باستثناء المسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "R2-C03",
+   "group": "R2 exception",
+   "brief": "فيلا دورين، نبي كل شي ماعدا المصعد",
+   "absent": [
+    "elevator"
+   ],
+   "present": []
+  },
+  {
+   "id": "R2-C04",
+   "group": "R2 exception",
+   "brief": "فيلا دورين، كل شي غير القبو",
+   "absent": [
+    "basement"
+   ],
+   "present": []
+  },
+  {
+   "id": "R2-R01",
+   "group": "R2 predicate",
+   "brief": "فيلا دورين، ما يكون المسبح مكشوف",
+   "absent": [],
+   "present": [
+    "pool"
+   ]
+  },
+  {
+   "id": "R2-R02",
+   "group": "R2 predicate",
+   "brief": "فيلا دورين، لا يصير المصعد بعيد عن الدرج",
+   "absent": [],
+   "present": [
+    "elevator"
+   ]
+  },
+  {
+   "id": "R2-R03",
+   "group": "R2 predicate",
+   "brief": "فيلا دورين، المشب ما يكون جنب المجلس",
+   "absent": [],
+   "present": [
+    "fire_pit"
+   ]
+  },
+  {
+   "id": "R2-R04",
+   "group": "R2 predicate",
+   "brief": "فيلا دورين، لا يكون الملحق كبير",
+   "absent": [],
+   "present": []
+  },
+  {
+   "id": "R2-R05",
+   "group": "R2 predicate",
+   "brief": "فيلا دورين، ما تكون غرفة الخادمة صغيرة",
+   "absent": [],
+   "present": [
+    "maid_room"
+   ]
+  },
+  {
+   "id": "R2-R06",
+   "group": "R2 predicate",
+   "brief": "فيلا دورين، لا يكون المسبح مطل على الشارع",
+   "absent": [],
+   "present": [
+    "pool"
+   ]
+  },
+  {
+   "id": "R2-Z01",
+   "group": "R2 existential",
+   "brief": "فيلا دورين، ما يكون قبو",
+   "absent": [
+    "basement"
+   ],
+   "present": []
+  },
+  {
+   "id": "R2-Z02",
+   "group": "R2 existential",
+   "brief": "فيلا دورين، لا يكون فيها ملحق",
+   "absent": [
+    "annex"
+   ],
+   "present": []
+  },
+  {
+   "id": "R2-Z03",
+   "group": "R2 existential",
+   "brief": "فيلا دورين، ما يكون فيها مشب",
+   "absent": [
+    "fire_pit"
+   ],
+   "present": []
+  },
+  {
+   "id": "R2-Z04",
+   "group": "R2 existential",
+   "brief": "فيلا دورين، لا يكون قبو في الفيلا",
+   "absent": [
+    "basement"
+   ],
+   "present": []
+  },
+  {
+   "id": "R2-O01",
+   "group": "R2 ordinal",
+   "brief": "فيلا، ما نبي دور رابع",
+   "absent": [],
+   "present": [],
+   "level_max": 3
+  },
+  {
+   "id": "R2-O02",
+   "group": "R2 ordinal",
+   "brief": "فيلا، لا نريد طابق ثالث",
+   "absent": [],
+   "present": [],
+   "level_max": 2
+  },
+  {
+   "id": "R2-O03",
+   "group": "R2 ordinal",
+   "brief": "فيلا، مابي دور خامس",
+   "absent": [],
+   "present": [],
+   "level_max": 4
+  },
+  {
+   "id": "R2-O04",
+   "group": "R2 ordinal",
+   "brief": "فيلا دورين، بدون دور ثالث",
+   "absent": [],
+   "present": [],
+   "level_count": 2
+  },
+  {
+   "id": "R2-O05",
+   "group": "R2 ordinal",
+   "brief": "فيلا أربعة أدوار، ما نبي دور ثالث",
+   "absent": [],
+   "present": [],
+   "level_count": 4,
+   "unclear": [
+    "brief-level-cap"
+   ]
+  },
+  {
+   "id": "R2-O06",
+   "group": "R2 ordinal",
+   "brief": "فيلا، الطابق الرابع لا",
+   "absent": [],
+   "present": [],
+   "level_max": 3
+  },
+  {
+   "id": "R2-W01",
+   "group": "R2 ambiguous-و",
+   "brief": "فيلا دورين، بدون مسبح ومصعد",
+   "absent": [
+    "pool"
+   ],
+   "present": [],
+   "unclear": [
+    "brief-unclear-elevator"
+   ]
+  },
+  {
+   "id": "R2-W02",
+   "group": "R2 ambiguous-و",
+   "brief": "فيلا دورين، بدون قبو وملحق",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "unclear": [
+    "brief-unclear-annex"
+   ]
+  },
+  {
+   "id": "R2-W03",
+   "group": "R2 ambiguous-و",
+   "brief": "فيلا دورين، بدون ملحق وغرفة سائق",
+   "absent": [
+    "annex"
+   ],
+   "present": [],
+   "unclear": [
+    "brief-unclear-driver_room"
+   ]
+  },
+  {
+   "id": "R2-W04",
+   "group": "R2 ambiguous-و",
+   "brief": "فيلا دورين، بدون قبو وصالة",
+   "absent": [
+    "basement"
+   ],
+   "present": []
+  },
+  {
+   "id": "R2-W05",
+   "group": "R2 ambiguous-و",
+   "brief": "فيلا دورين، بدون قبو ومسبح 4 × 8 م",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "pool_size": [
+    4.0,
+    8.0
+   ]
+  },
+  {
+   "id": "R2-W06",
+   "group": "R2 ambiguous-و",
+   "brief": "فيلا، بدون قبو ودور ثالث",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "unclear": [
+    "brief-unclear-level"
+   ]
+  },
+  {
+   "id": "R2-Y01",
+   "group": "R2 why-not",
+   "brief": "فيلا دورين، مسبح ليش لا",
+   "absent": [],
+   "present": [
+    "pool"
+   ]
+  },
+  {
+   "id": "R2-Y02",
+   "group": "R2 why-not",
+   "brief": "فيلا دورين، مصعد؟ لا",
+   "absent": [
+    "elevator"
+   ],
+   "present": []
+  },
+  {
+   "id": "R2-Y03",
+   "group": "R2 why-not",
+   "brief": "فيلا دورين، ملحق؟ لا",
+   "absent": [
+    "annex"
+   ],
+   "present": []
+  },
+  {
+   "id": "R2-Y04",
+   "group": "R2 why-not",
+   "brief": "فيلا دورين، مصعد ليه لا",
+   "absent": [],
+   "present": [
+    "elevator"
    ]
   }
  ]
