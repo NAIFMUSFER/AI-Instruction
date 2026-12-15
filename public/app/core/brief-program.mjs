@@ -264,7 +264,8 @@ const clauses=chunk=>{
 // الأرضي» only counts floors.
 const groundExcluded=/(?:ادوار|طوابق|دورين|طابقين|دوران|طابقان)\s+(?:غير|عدا|ماعدا|بخلاف|فوق)\s+(?:(?:ال)?(?:دور|طابق)\s+)?(?:ال)?ارضي(?![\p{L}])/gu;
 // FB-04 round 5: «لو سمحت» is a courtesy, no condition: «فيلا دورين، بدون قبو لو سمحت» keeps its count.
-const acrossClauses=/(?:^|[\s،,])و?(?:اذا|ان|لو(?!\s+(?:سمحت|سمحتم|سمحتي|تكرمت|تكرمتم)(?![\p{L}]))|او|ام|الا|سوى|عدا|ماعدا|باستثناء|بخلاف|غير)(?![\p{L}])|ما\s+عدا|\b(?:if|or|unless|except)\b/iu;
+// Round 6: «من غير» is «بدون» (without), no exception: «بدون قبو من غير تظليل» keeps it too.
+const acrossClauses=/(?:^|[\s،,])و?(?:اذا|ان|لو(?!\s+(?:سمحت|سمحتم|سمحتي|تكرمت|تكرمتم)(?![\p{L}]))|او|ام|الا|سوى|عدا|ماعدا|باستثناء|بخلاف|(?<!من\s)غير)(?![\p{L}])|ما\s+عدا|\b(?:if|or|unless|except)\b/iu;
 // FB-04 round 5: an exception said after a ruling-out word in its own clause («…، بدون قبو إلا
 // صغير») is about that item, asked about by itself (unclearItems), and reaches no other clause.
 const negatedExcept=/(?:^|[\s،,])و?(?:بدون|بلا|لا|ما|مو|مب|مش|ممنوع)\s[^،,.؛;\n]*?(?:الا|سوى|عدا|ماعدا)(?![\p{L}])/gu;
@@ -394,11 +395,24 @@ export const NOT_NEEDED = String.raw`(?:(?:غير|مو|مب|مش|ليس|ليست
 // 5.75 × 5.50 م» and «بدون قبو، صالة 6 × 5» ask for those rooms (final live check 2026-12-11:
 // their sizes were dropped). acs_brief_check.IN_CLAUSE is the same text.
 export const IN_CLAUSE = String.raw`[^\s.،,؛;:!؟?]+[^\S\n]+`;
-const SIZE_NEGATED = new RegExp(String.raw`(?:^|\s)(?:` + NEGATION + String.raw`|دون|غير)[^\S\n]+(?<gap>` + IN_CLAUSE + String.raw`){0,1}$`, 'iu');
+// Words that begin another request (acs_brief_check.TAIL_NEW). FB-04 round 6 (decision 9): one of them
+// right after an item is no word a ruling-out word before that item reaches past («المسبح ما نبيه
+// ومع مشب» asks for the fire pit; acs_brief_check._GAP_ENDS).
+export const TAIL_NEW = String.raw`(?:مع|ثم|نبي|نبغي|نبغا|ابي|ابغي|ابغا|نريد|اريد|نحتاج|احتاج|ودنا|ودي|بدنا|بدي)`;
+const GAP_ENDS = String.raw`(?:و` + TAIL_NEW + String.raw`|و?(?:مع|ثم|لكن|بس))[^\S\n]`;
+const SIZE_NEGATED = new RegExp(String.raw`(?:^|\s)(?:` + NEGATION + String.raw`|دون|غير)[^\S\n]+(?<gap>(?!` + GAP_ENDS + ')' + IN_CLAUSE + String.raw`){0,1}$`, 'iu');
 // D1-80: «فيلا دورين، بدون قبو ومجلس 6 × 5» rules out the basement and asks for the majlis
 // 6 × 5: a sized item that starts with «و» after the word a negation reaches past is a new
 // item (acs_brief_check.new_item). «بدون ومجلس» (nothing between) stays ruled out.
-const newItem = (text, start, said) => Boolean(said.groups.gap) && text.startsWith('و', start);
+// FB-04 round 6 (decision 14): a room said with «ال» after an item said with «ال» the negation rules
+// out is a new item too («بدون القبو المجلس 6 × 5 م»).
+const newItem = (text, start, said) => {
+  const gap = said.groups.gap;
+  if (!gap) return false;
+  if (text.startsWith('و', start)) return true;
+  const item = gap.trim();
+  return item.startsWith('ال') && ROOM_NEXT_AT.test(text.slice(start)) && ABSENT_SPECS.some(s => [item, item.slice(2)].some(w => s.whole.test(w)));
+};
 // «غير مقاس المطبخ إلى 4 × 3.5» (phone QA FA-2): «غيّر» (change) without its shadda. A bare
 // «غير» is that verb when a measure word follows it or the size is the room's new one
 // («إلى 4 × 3.5»); written with the shadda it never reads «غير» (acs_brief_check._BARE_GHAYR).
@@ -445,7 +459,16 @@ export function roomSizes(brief) {
     let end = start + m[0].length;
     let role = SIZE_NAMES.find(([, p]) => new RegExp('^(?:' + p + ')$', 'u').test(name))?.[0];
     if (!role || (sizeNegated(text.slice(Math.max(0, start - 18), start), TO_NEW.test(m.groups.gap), said => newItem(text, start, said))
-      && !kept(plainText.low, plainAt(start))) || listedOut(start)) continue;
+      && !kept(plainText.low, plainAt(start))) || listedOut(start)) {
+      // «بدون المسبح المجلس 6 × 5 م»، «بدون السينما المنزلية المجلس 6 × 5 م»: the size is the majlis's
+      // (acs_brief_check._sizes, FB-04 round 6, decision 14); words of the item's own name said with «ال» come first.
+      const gapAt = start + m[0].indexOf(m.groups.name) + m.groups.name.length;
+      for (const word of role ? m.groups.gap.matchAll(/\S+/gu) : []) {
+        if (ROOM_NEXT_WORD.test(word[0])) { sizes.lastIndex = gapAt + word.index; break; }
+        if (!word[0].startsWith('ال')) break;
+      }
+      continue;
+    }
     // A block of storeys («مكتب إداري من دورين 10 × 7») or the building («مستودع مواد غذائية
     // 50 × 36») is no room's size; a room may still follow its first word («مستودع فيه مطبخ
     // 3 × 2 م»), so the search goes on from there (acs_brief_check._sizes).
@@ -503,7 +526,7 @@ const MAIN_ENTRANCE = new RegExp(`(?<!${WORD})[وف]?(?<entry>`
 const GUEST_WORD = /ضيف|ضيوف|مجلس/gu;
 const GUEST_SIDE_ROW = /(?:ضيف|ضيوف|مجلس)(?<gap>[^\n.]{0,25}?)من\s+(?:ال)?(?<side>شمال|شرق|جنوب|غرب)/uy;
 const GUEST_GAP = new RegExp(`[،,؛;]|عائل|اسر|اهل|رئيسي|تدخل|[يت]طل|مطل|[يت]شرف|(?<!${WORD})و?(?:ال)?(?:مدخل|باب)(?!${WORD})`, 'u');
-const ENTRY_NEGATED = new RegExp(String.raw`(?:^|\s)(?:` + NEGATION + String.raw`|دون|غير)[^\S\n]+(?:` + IN_CLAUSE + String.raw`){0,1}$`, 'u');
+const ENTRY_NEGATED = new RegExp(String.raw`(?:^|\s)(?:` + NEGATION + String.raw`|دون|غير)[^\S\n]+(?:(?!` + GAP_ENDS + ')' + IN_CLAUSE + String.raw`){0,1}$`, 'u');
 // The words after an item stay in its clause: «مع مسبح، مو لازم مصعد» asks for the pool (acs_brief_check._NOT_NEEDED).
 const ENTRY_NOT_NEEDED = new RegExp(String.raw`^[^\p{L}\p{N}_.،,؛;!؟?\n]{0,3}(?:` + IN_CLAUSE + String.raw`){0,1}` + NOT_NEEDED + `(?!${WORD})`, 'u');
 const ENTRY_LATER = /^[^\p{L}\p{N}_]{0,3}(?:\S+\s+){0,2}(?:مستقبل|لاحق|اختياري|ان\s+امكن)/u;
@@ -1234,7 +1257,7 @@ const ABSENT_KIND = Object.fromEntries(ABSENT_SPECS.map(s => [s.key, s.kind]));
 const NOT_W = '[^\\p{L}\\p{N}_]', IS_W = /[\p{L}\p{N}_]/u;
 const WORD_PREFIX = /^(?:[وبف]?لل|[وبلف]?(?:ال)?)$/u;
 const INSTEAD = new RegExp(String.raw`(?:^|\s)(?:بدل|بدلا\s+(?:من|عن)|عوضا\s+عن|عوض\s+عن)[^\S\n]+(?:` + IN_CLAUSE + String.raw`){0,1}$`, 'u');
-const RULED_BEFORE = new RegExp(String.raw`(?:^|\s)(?<neg>` + NEGATION + String.raw`|دون)[^\S\n]+(?<gap>` + IN_CLAUSE + String.raw`){0,1}$`, 'ud');
+const RULED_BEFORE = new RegExp(String.raw`(?:^|\s)(?<neg>` + NEGATION + String.raw`|دون)[^\S\n]+(?<gap>(?!` + GAP_ENDS + ')' + IN_CLAUSE + String.raw`){0,1}$`, 'ud');
 const RULED_FILLED = new RegExp(`(?:^|${NOT_W})(?<neg>` + NEGATION + String.raw`)(?:[^\S\n]+(?:يوجد|توجد|يكون|تكون|نريد|اريد|نحتاج`
   + String.raw`|احتاج|يلزم|فيه|فيها|بها|به|له|لها|هناك|اي|any|a|an))+[^\S\n]+$`, 'ud');
 // «مسبح؟ لا»: the item asked about, and the answer no (acs_brief_check._RULED_AFTER).
@@ -1283,9 +1306,7 @@ const DEFINITE = new RegExp(String.raw`(?:^|[^\S\n])[وف]?(?:لل|[بلك]?ال
 export const TAIL_OK = String.raw`(?:ابدا|ابد|نهائيا|اصلا|علي الاطلاق|حاليا|في الوقت الحالي|في هذه المرحله|بالمره|تماما|خالص`
   + String.raw`|(?:في |ب)ال(?:تصميم|مشروع|بيت|فيلا|مبني)|تحت ال(?:فيلا|بيت)|من ال(?:تصميم|مخطط|مشروع|رسم|نسخه)`
   + String.raw`|لو سمحت|لو سمحتم|اذا سمحت|من فضلك|من فضلكم|الله يعافيك|رجاء|الرجاء)`;
-export const TAIL_NEW = String.raw`(?:مع|ثم|نبي|نبغي|نبغا|ابي|ابغي|ابغا|نريد|اريد|نحتاج|احتاج|ودنا|ودي|بدنا|بدي)`;
 const TAIL_OK_ALL = new RegExp('^' + TAIL_OK + '(?: ' + TAIL_OK + ')*$', 'u');
-const TAIL_NEW_AT = new RegExp('(?:' + NEGATION + '|' + BE_NOT + '|' + TAIL_NEW + `)(?!${W})`, 'uy');
 const TAIL_STOP = /[.،,؛;:!؟?\n]/u, TAIL_WORD = /[^\s.،,؛;:!؟?]+/gu;
 const TAIL_MARKS = /^[«»"'()[\]{}<>*•…\-–—]+|[«»"'()[\]{}<>*•…\-–—]+$/gu;
 const NOT_NAME = new Set(['الا', 'الي', 'اللي', 'الذي', 'التي', 'الذين']);
@@ -1299,23 +1320,53 @@ const nameRest = key => {
   }
   return NAME_REST.get(key);
 };
+// FB-04 round 6 (GM 2026-12-15, decision 9): only the end of its clause, TAIL_OK's words, a reason (cut off:
+// REASON), another item after «و/ولا/أو», or words that ask for another item («ومع مسبح»، «مع مسبح ٤ × ٨»)
+// leave the item ruled out; any other word after «و» («وسط البيت»), «مع» straight after it and no item
+// after «مع», «بدون/من غير» or another ruling-out word and no item after them, and words of place or size
+// ask about it. Decision 14: a room said with «ال» right after an item said with «ال» begins a new item
+// (acs_brief_check.REASON, _ROOM_NEXT, _tail: the same words).
+export const REASON = String.raw`(?:و?(?:لان|لانه|لانها|لانهم|لاننا|لاني|عشان|عشانه|عشانها|علشان|بسبب|كون|كونه|كونها|حيث))`;
+const REASON_AT = new RegExp(REASON + `(?!${W})`, 'uy');
+export const ROOM_NEXT = 'ال(?:غرف|مجلس|مجالس|صال|مطبخ|مقلط|جناح|ماستر|مكتب|مستودع|مخزن|حمام|ممر|ديوانيه|استقبال)';
+const ROOM_NEXT_WORD = new RegExp('^' + ROOM_NEXT + `${W}*$`, 'u'), ROOM_NEXT_AT = new RegExp('^' + ROOM_NEXT, 'u');
+// A room or a space of the program: after «و» or «أو» it begins an item of its own («بدون قبو ومجلس 6 × 5»)
+// (acs_brief_check._ROOM_WORD).
+export const ROOM_WORD = '(?:ال)?(?:غرف|مجلس|مجالس|صال|مطبخ|مطابخ|مقلط|جناح|ماستر|مكتب|مستودع|مخزن|حمام|دوره|دورات|درج'
+  + '|ممر|غسيل|حديق|حدائق|حوش|فناء|موقف|مواقف|كراج|جراج|مدخل|بهو|ديوانيه|استقبال|سفره|معيشه|شرفه|بلكون|تراس|سطح|ملعب|مصلي)';
+const ROOM_WORD_AT = new RegExp('^' + ROOM_WORD, 'u');
+const TAIL_RULING = new RegExp('(?:' + NEGATION + '|' + BE_NOT + `)(?!${W})`, 'uy');
+const TAIL_WANT = new RegExp('و?' + TAIL_NEW + `(?!${W})`, 'uy');
+const at_ = (re, low, at) => { re.lastIndex = at; return re.test(low); };
 /** [state, to, nextAt] of the words of its clause after an item ruled out at ``end`` (acs_brief_check._tail). */
 function tail(low, end, definite = false, key = null) {
   const rest = low.slice(end), stop = TAIL_STOP.exec(rest), limit = end + (stop ? stop.index : rest.length);
   const starts = itemStarts(low).filter(s => end < s && s < limit), words = [];
+  const name = w => w.startsWith('لل') || (definite && w.startsWith('ال') && !NOT_NAME.has(w)) || nameRest(key).has(w.replace(/^ال/u, ''));
   let to = end, nextAt = null;
   for (const m of low.slice(end, limit).matchAll(TAIL_WORD)) {
     const at = end + m.index, past = at + m[0].length, word = m[0].replace(TAIL_MARKS, '');
     if (at === end || !word) continue;                // the item's own word goes on («مسبحين»), or a mark
-    if (word.startsWith('و') || word === 'او' || word === 'or' || word === 'nor') { nextAt = word.startsWith('و') ? at : null; break; }
-    TAIL_NEW_AT.lastIndex = at;
-    if (TAIL_NEW_AT.test(low) || starts.some(s => at <= s && s < past)
-      || (['لكن', 'ولكن', 'بس'].includes(word) && starts.some(s => s >= past))) break;
+    const straight = !words.length || (words.length === 1 && name(words[0]));
+    const later = starts.some(s => s >= past), rightAfter = starts.some(s => s >= past && !low.slice(past, s).trim());
+    const roomAfter = ROOM_WORD_AT.test(low.slice(past, limit).replace(/^[^\S\n]*/u, ''));
+    if (at_(REASON_AT, low, at)) break;              // «لأنه مكلف»: the reason is cut off
+    if (starts.some(s => at <= s && s < past)) { nextAt = word.startsWith('و') ? at : null; break; }
+    if (straight && definite && ROOM_NEXT_WORD.test(word)) break;      // «بدون القبو المجلس 6 × 5 م»
+    if (word.length > 1 && word.startsWith('و') && ROOM_WORD_AT.test(low.slice(at + 1, past))) { nextAt = at; break; }      // «بدون قبو ومجلس 6 × 5»
+    if (['و', 'او', 'or', 'nor', 'ولا'].includes(word)) {
+      if (rightAfter || roomAfter || (word === 'ولا' && later)) { nextAt = word === 'و' ? at : null; break; }
+    } else if (word === 'مع' && straight) {
+      if (rightAfter) break;                          // «بدون قبو مع مسبح ٤ × ٨»
+    } else if (['لكن', 'ولكن', 'بس', 'وبس'].includes(word)) {
+      if (later) break;
+    } else if (at_(TAIL_RULING, low, at)) {
+      if (later) break;                               // «بدون قبو بدون ملحق»، «ما نبي مسبح ولا مصعد»
+    } else if (at_(TAIL_WANT, low, at)) break;        // «ومع مسبح»، «ونبي مشب»
     words.push(word);
     to = past;
   }
-  if (words.length && (words[0].startsWith('لل') || (definite && words[0].startsWith('ال') && !NOT_NAME.has(words[0]))
-    || nameRest(key).has(words[0].replace(/^ال/u, '')))) words.shift();
+  if (words.length && name(words[0])) words.shift();
   return [words.length && !TAIL_OK_ALL.test(words.join(' ')) ? 'unclear' : 'ruled', to, nextAt];
 }
 // «لا يكون بالمسبح سلم»، «بدون سلم للمسبح»، «ما نبي للمسبح سور»: the item said with «بـ/لـ» is where
@@ -1346,10 +1397,26 @@ const UNCLEAR_KEYS = new Set(roomWords.ask_when_unclear);
 // (acs_brief_check._list_heads, LIST_POSITIVE).
 const LIST_HEAD = new RegExp(`(?:^|${NOT_W})(?<neg>` + NEGATION + String.raw`)[^\S\n]*:[^\S\n]*`, 'gud');
 const BULLET = /^[^\S\n]*(?:[-–—•*·▪]|[0-9]{1,2}[.)\-])/u, LIST_STOP = /[.؛;!؟?]/u;
-export const LIST_POSITIVE = String.raw`(?:مع|نبي|نبغي|نبغا|ابي|ابغي|ابغا|نريد|اريد|مطلوب|مطلوبه|بداله|بدالها|بدلها|لكن|بس[^\S\n]+نبي)`;
+export const LIST_POSITIVE = String.raw`(?:مع|نبي|نبغي|نبغا|ابي|ابغي|ابغا|نريد|اريد|(?:ال)?مطلوب|(?:ال)?مطلوبه|بداله|بدالها|بدلها|لكن`
+  + String.raw`|بس[^\S\n]+نبي)`;
 const LIST_POSITIVE_AT = new RegExp(`(?<!${W})(?<!ما )(?<!لا )(?<!مو )(?<!مب )(?<!مش )(?<!غير )(?<!ليس )و?` + LIST_POSITIVE
   + `(?!${W})`, 'gu');
-const LIST_CUT = /[،,;؛\n]/gu, AND_WORD = /(?<!\S)و\S/gu, LIST_BUT = /^و?(?:لكن|بس)(?![\p{L}\p{N}_])/u;
+const LIST_CUT = /[،,;؛\n]/gu, AND_WORD = /(?<!\S)و\S/gu;
+// Round 6: a word that asks for what follows it («مع مشب»، «نبي مشب»، «المطلوب: مسبح») (acs_brief_check._LIST_AFTER).
+const LIST_AFTER = /^(?:و?(?:مع|نبي|نبغي|نبغا|ابي|ابغي|ابغا|نريد|اريد|لكن|بس|المطلوب|المطلوبه)(?![\p{L}\p{N}_])|و?مطلوب(?:ه)?[^\S\n]*:)/u;
+// FB-04 round 6 (decision 8): a line, or a part of a list said on one line, that holds «:» with words after
+// it, or starts with a word of wanting or a storey, is a heading that ends the list above it; a storey named
+// by its order alone stays an item of it (acs_brief_check._LIST_HEADING, _heading).
+const LIST_HEADING = /^[^\S\n]*(?:و?(?:ال)?(?:مطلوب|مطلوبه|نبي|نبغي|نبغا|ابي|ابغي|ابغا|نريد|اريد|نحتاج|احتاج|ودنا|ودي|بدنا|بدي|دور|طابق|ارضي|اول|ثاني|ثالث|رابع|خامس|علوي|سطح))(?![\p{L}\p{N}_])/u;
+function heading(line) {
+  const text = line.trim(), colon = text.indexOf(':');
+  if (colon >= 0 && colon < text.length - 1 && text.slice(colon + 1).trim()) return true;
+  if (!LIST_HEADING.test(text)) return false;
+  const storey = new RegExp(CAP_STOREY.source, 'u').exec(text);
+  if (!storey || storey.index !== 0) return true;
+  const rest = text.slice(storey[0].length).trim();
+  return !(!rest || TAIL_OK_ALL.test(rest));
+}
 /** Where the items of a list in low.slice(a, b) end (acs_brief_check._list_end). */
 function listEnd(low, a, b) {
   LIST_POSITIVE_AT.lastIndex = a;
@@ -1357,9 +1424,9 @@ function listEnd(low, a, b) {
   if (!m || m.index + m[0].length > b) return b;
   let cut = a;
   for (const c of low.slice(a, m.index).matchAll(LIST_CUT)) cut = a + c.index + 1;
-  // «لكن» or «بس نبي» after an item of its own part ends the list there (acs_brief_check._list_end).
+  // A word that asks for what follows it, after an item of its own part, ends the list there (acs_brief_check._list_end).
   const part = low.slice(cut, m.index), bullet = BULLET.exec(part);
-  if (LIST_BUT.test(m[0]) && part.slice(bullet ? bullet[0].length : 0).replace(/^[ \tو]+|[ \tو]+$/gu, '')) return m.index;
+  if (LIST_AFTER.test(low.slice(m.index)) && part.slice(bullet ? bullet[0].length : 0).replace(/^[ \tو]+|[ \tو]+$/gu, '')) return m.index;
   let joined = null;
   AND_WORD.lastIndex = cut;
   for (let w; (w = AND_WORD.exec(low)) && w.index + w[0].length <= m.index;) joined = w.index;
@@ -1375,7 +1442,11 @@ function listHeads(low) {
     const rest = low.slice(at, lineEnd);
     if (rest.trim()) {
       const stop = LIST_STOP.exec(rest);
-      out.push([neg, at, listEnd(low, at, at + (stop ? stop.index : rest.length))]);
+      let to = at + (stop ? stop.index : rest.length);
+      const cuts = [...low.slice(at, to).matchAll(LIST_CUT)].map(c => at + c.index);
+      for (let i = 0; i < cuts.length; i++)
+        if (heading(low.slice(cuts[i] + 1, i + 1 < cuts.length ? cuts[i + 1] : to))) { to = cuts[i]; break; }      // decision 8
+      out.push([neg, at, listEnd(low, at, to)]);
       continue;
     }
     let to = lineEnd, marked = null;
@@ -1384,7 +1455,9 @@ function listHeads(low) {
       if (next < 0) next = low.length;
       const line = low.slice(to + 1, next);
       if (marked === null) marked = BULLET.test(line);
-      if (marked ? !BULLET.test(line) : (!line.trim() || line.trimEnd().endsWith(':'))) break;
+      const bullet = BULLET.exec(line);
+      if (marked ? !bullet : (!line.trim() || line.trimEnd().endsWith(':'))) break;
+      if (heading(bullet ? line.slice(bullet[0].length) : line)) break;      // «المطلوب: مسبح ومصعد» (decision 8)
       to = next;
     }
     if (to > lineEnd) out.push([neg, lineEnd, listEnd(low, lineEnd, to)]);
@@ -1493,9 +1566,12 @@ export function kept(low, start, end = null) {
 // FB-04 round 5 (decision 4): «بدون مطبخ الدور الثاني»، «شيل غرف الدور الثاني»: a room or element of a
 // storey is what the words rule out, not the storey (acs_brief_check._of_storey: the same words).
 const STOREY_OBJECT = new RegExp(String.raw`^(?:` + FILLER + String.raw`|ا?بي|نبي|ا?بغي|ا?بغا|نبغي|نبغا|نريد|اريد|نحتاج|احتاج|يحتاج|تحتاج`
-  + String.raw`|ودي|ودنا|بدي|بدنا|يلزم|يلزمنا|حاجه|داعي|لزوم|ضروره|اضافه|زياده|بناء|عمل|تسويه)[^\S\n]+$`, 'u');
+  + String.raw`|ودي|ودنا|بدي|بدنا|يلزم|يلزمنا|حاجه|داعي|لزوم|ضروره|اضافه|زياده|بناء|عمل|تسويه`
+  + String.raw`|[نت](?:بني|سوي|ضيف|عمل|زيد|زود|رفع)(?:ون)?|يبني|يضاف|يكون)[^\S\n]+$`, 'u');
 const CLAUSE_WORDS = /(?:^|[.،,؛;:!؟?\n])(?<words>[^.،,؛;:!؟?\n]*)$/u;
-const LEADS = new Set(['و', 'ف', 'ثم', 'لكن', 'بس', 'اما', 'يعني']);
+// FB-04 round 6 (decision 11): «صراحة الدور الثالث ما نبيه»، «أكيد الدور الثالث مو لازم» (acs_brief_check._LEADS).
+const LEADS = new Set(['و', 'ف', 'ثم', 'لكن', 'بس', 'اما', 'يعني', 'صراحه', 'بصراحه', 'اكيد', 'طبعا', 'اصلا', 'حقيقه',
+  'فعلا', 'والله', 'ترى', 'تري', 'عاد', 'حاليا', 'ايضا', 'كذلك', 'برضو', 'انا', 'احنا', 'نحن']);
 const ofStorey = (low, start, end, said) => {
   if (!low.slice(start, end).replace(/^و+/u, '').startsWith('ال')) return false;
   if (said) return Boolean(said.groups.gap) && !STOREY_OBJECT.test(said.groups.gap);
@@ -1636,9 +1712,10 @@ export function unclearItems(brief) {
   if (!text.trim()) return [];
   const {low, where} = plainMap(text), chars = Array.from(text);
   const original = (a, b) => chars.slice(where[a], where[b - 1] + 1).join('').trim();
-  const out = [], seen = new Set(), groups = new Map();
-  for (const m of ruledMentions(low)) {
-    if (m.state !== 'unclear' || seen.has(m.key)) continue;
+  const out = [], seen = new Set(), groups = new Map(), mentions = ruledMentions(low);
+  const asked = new Set(mentions.filter(m => m.state === 'asked').map(m => m.key));
+  for (const m of mentions) {
+    if (m.state !== 'unclear' || seen.has(m.key) || asked.has(m.key)) continue;      // decision 13: qualifiedItems
     seen.add(m.key);
     const word = original(low.startsWith('و', m.start) ? m.start + 1 : m.start, m.end);
     if (groups.has(m.from)) {
@@ -1661,6 +1738,25 @@ export function unclearItems(brief) {
     const [n, a, b] = minCap(cap.caps), over = cap.counts.filter(c => c[0] > n);
     if (over.length) out.push({id: 'brief-level-cap', quote: original(over[0][1], over[0][2]) + '» و«' + original(a, b), word: null, bare: null,
       feminine: false, others: [], how: null});
+  }
+  return out;
+}
+/** [{id, quote, word, bare, feminine}] of each item ``brief``'s own words ask for in one place («فيلا دورين مع
+ *  مسبح») and leave unclear in another («لا يطل المسبح على الشارع»): FB-04 round 6 (decision 13) it is asked for,
+ *  never asked about again; the review notes what he says of where or how (acs_brief_check.qualified_items). */
+export function qualifiedItems(brief) {
+  let text = String(brief ?? '');
+  const cut = DECISION_LINE.exec(text);
+  if (cut) text = text.slice(0, cut.index);
+  if (!text.trim()) return [];
+  const {low, where} = plainMap(text), chars = Array.from(text);
+  const original = (a, b) => chars.slice(where[a], where[b - 1] + 1).join('').trim();
+  const mentions = ruledMentions(low), asked = new Set(mentions.filter(m => m.state === 'asked').map(m => m.key)), seen = new Set(), out = [];
+  for (const m of mentions) {
+    if (m.state !== 'unclear' || !asked.has(m.key) || seen.has(m.key)) continue;
+    seen.add(m.key);
+    const word = original(low.startsWith('و', m.start) ? m.start + 1 : m.start, m.end);
+    out.push({id: 'brief-qualified-' + m.key, quote: original(m.from, m.to), word, bare: bare(word), feminine: FEMININE.has(m.key)});
   }
   return out;
 }

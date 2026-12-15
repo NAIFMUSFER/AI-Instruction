@@ -2538,7 +2538,7 @@ Declined with reasons in the round's report:
   the time each was applied (DB-06); visit, sign-up and download events with a source
   (PC-10).
 
-## KI-40 · What the brief rules out: the known limits of the word rules (OPEN, FB-04 rounds 3, 4 and 5, 2026-12-15)
+## KI-40 · What the brief rules out: the known limits of the word rules (OPEN, FB-04 rounds 3 to 6, 2026-12-15)
 
 - **An item said with «بـ/لـ» after a ruling-out word is read by a word list, not by
   grammar** (GM decision 6, kept as a known limit). In «لا يكون بالمسبح سلم»، «بدون سلم
@@ -2574,10 +2574,8 @@ Declined with reasons in the round's report:
   تحت الفيلا/البيت؛ من التصميم/المخطط/المشروع/الرسم/النسخة); and courtesy words (لو سمحت،
   لو سمحتم، اذا سمحت، من فضلك، من فضلكم، الله يعافيك، رجاء، الرجاء). «ابد»، the «بـ» forms
   and «من التصميم» are ours beside the GM's list. A synonym missing from it («إطلاقًا»،
-  «بتاتًا») or a reason («لأن الأرض صغيرة») asks about the item, never rules it out. The
-  words stop at «و» (a new item: so «بدون مسبح واسع» reads «واسع» as one and rules the pool
-  out), at «او»، at a negation or a word of wanting (`TAIL_NEW`), at another item, and at
-  «لكن/بس» when another item follows («بدون مصعد لكن مع تأسيس مصعد»). Kept as a name, not as
+  «بتاتًا») asks about the item, never rules it out. Where the words stop is round 6's
+  (decision 9, below): a reason no longer asks about the item, and «بدون مسبح واسع» now does. Kept as a name, not as
   words about the item: a first word with «لل» («بدون مسبح للأطفال»), a first «ال» word after
   an item said with «ال» («ما نبي للمسبح الكبير»، R2-B20/B21 unchanged), and the words of
   the item's own label («بدون سينما منزلية»). In an edit, an item so left unclear changes no
@@ -2587,6 +2585,48 @@ Declined with reasons in the round's report:
   `TAIL_NEW`, `_tail`, `_name_rest`) and `public/app/core/brief-program.mjs` (`TAIL_OK`,
   `TAIL_NEW`, `tail`, `nameRest`). `tests/remediation/test_negation_fuzz.mjs` crosses the
   forms, items and words and holds both readers to it.
+- **Round 6 (GM decision 9, replacing round 5's stops): what follows a ruled-out item decides,
+  by word lists.** It stays ruled out after the end of its clause, `TAIL_OK`, a reason (`REASON`:
+  لان، لانه، لانها، لانهم، لاننا، لاني، عشان، عشانه، عشانها، علشان، بسبب، كون، كونه، كونها، حيث،
+  with or without «و»; the reason is cut off and never qualifies the item), another known item
+  after «و»، «ولا»، «او» or «،»، and a room or space after «و» or «او» (`_ROOM_WORD`: غرف، مجلس،
+  مجالس، صال…، مطبخ، مقلط، جناح، ماستر، مكتب، مستودع، مخزن، حمام، دورة، درج، ممر، غسيل، حديقة،
+  حوش، فناء، موقف، كراج، مدخل، بهو، ديوانية، استقبال، سفرة، معيشة، شرفة، بلكون، تراس، سطح، ملعب،
+  مصلى: «بدون قبو ومجلس 6 × 5»، «بدون مسبح وحديقة خلفية»، D1-80). The item after «ولا»/«او» is
+  ruled out too; the item after «و» keeps round 2's reading (asked about: «بدون قبو ومسبح»).
+  «ومع/مع» + an item and «ونبي/وبس نبي/لكن نبي/ولكن نبي» end the negation: what follows is asked
+  for. Everything else asks about the item: any other «و…» word (وسط، ورا، واسع، واجهة…)، «مع»
+  right after it with no item, «بدون/من غير»، words of place or size. A reason word missing
+  from `REASON`, or a room word missing from `_ROOM_WORD`, asks about the item. Files:
+  `acs_brief_check.py` (`REASON`, `_ROOM_WORD`, `_ROOM_NEXT`, `_TAIL_RULING`, `_TAIL_WANT`,
+  `_GAP_ENDS`, `_tail`) and `public/app/core/brief-program.mjs` (`REASON`, `ROOM_WORD`,
+  `ROOM_NEXT`, `TAIL_RULING`, `TAIL_WANT`, `GAP_ENDS`, `tail`).
+- **Round 6 (decision 14): a room said with «ال» right after an item said with «ال» ends the
+  negation** («بدون القبو المجلس 6 × 5 م»: the basement is ruled out and the majlis's size is
+  read), after the item's own name words said with «ال» («بدون السينما المنزلية المجلس 6 × 5
+  م»). Only the rooms of `_ROOM_NEXT` (غرف، مجلس، مجالس، صال…، مطبخ، مقلط، جناح، ماستر، مكتب،
+  مستودع، مخزن، حمام، ممر، ديوانية، استقبال) so end it; a word between that is not said with
+  «ال» («بدون مسبح كبير المجلس 6 × 5») leaves the item asked about and the size unread.
+- **Round 6 (decision 8): a list ends at a heading.** A line, or an inline part after «،», that
+  holds «:» with text after it, or that starts with a positive or storey word (`_LIST_HEADING`:
+  المطلوب، مطلوب، نبي، نبغى، أبي، نريد، الدور، الطابق، الأرضي، الأول…، with or without «ال» or
+  «و»), ends the list; `LIST_POSITIVE` now takes «المطلوب» too. A storey alone by its order
+  («الدور الثالث») on a line of the list stays an item of it. A heading word missing from the
+  list leaves the line an item, ruled out.
+- **Round 6 (decisions 11 and 12): storey forms and add verbs by word lists.** `_STOREY_OBJECT`
+  reads «ما نبي نبني/نسوي/نضيف/نعمل/نزيد/نزود/نرفع الدور الثالث» (and their «ت» forms);
+  `_LEADS` lets صراحة، بصراحة، أكيد، طبعًا، أصلًا، حقيقة، فعلًا، والله، ترى، عاد، حاليًا، أيضًا،
+  كذلك، برضو، أنا، احنا، نحن stand before a storey said item-first («صراحة الدور الثالث ما
+  نبيه»). All cap at 3. `_RAISE` reads «أبي/نبي/نبغى/نريد/أريد/ودي + تضيف/نضيف/تزيد/نزيد/تزود/
+  ترفع» as an add verb (decision 3). A word missing from these lists leaves the storey asked
+  about, never silent (decision 0); a question («ممكن تضيف دور ثالث؟») still lifts nothing.
+- **Round 6 (decision 10): an edit left unclear leaves a note, in the brief's lines.**
+  `follow_chat_request` writes «طلبك في التعديل بالكتابة (لم يتضح): …» lines (at most 4) that
+  `check()` shows as notes that do not block (`chat-unclear-N`); the next edit replaces them.
+  The page has no edits.
+- **Round 6 (decision 13): an item asked for in one place and left unclear in another is asked
+  for**; the review notes what he said of it (`qualified_items`, `qualified_note`; page
+  `qualifiedItems`). ACS does not check where or how the item is drawn from those words.
 - **Round 5 (decision 4): a room or element on a storey is no cap, by a heuristic.** «بدون
   مطبخ الدور الثاني»، «شيل غرف الدور الثاني»: a definite storey right after a word that is
   not a filler, a want or an add word is the second part of a construct; said item-first, a
@@ -2604,11 +2644,12 @@ Declined with reasons in the round's report:
   run to «.»، «؛»، «!»، «؟» and may start with «-»، «–»، «•»، «*»، «·»، «▪» or a number
   (`_LIST_HEAD`, `_BULLET`, `_LIST_STOP`; page `LIST_HEAD`, `BULLET`, `LIST_STOP`). Round 5
   (decision 1): lines with no mark after an empty heading line are items to a blank line, a
-  line ending in «:» or the end; the list ends at the first item with a positive marker
+  line ending in «:», a heading line (round 6) or the end; the list ends at the first item with a positive marker
   (`LIST_POSITIVE`: مع، نبي، نبغي، نبغا، ابي، ابغي، ابغا، نريد، اريد، مطلوب/ة، بداله، بدالها،
   بدلها، لكن، بس نبي), which is asked for with the items after it; «لكن/بس» said after an
   item of its own part leaves that item in the list, asked about by the words after it.
-  A marker missing from the list leaves the item ruled out.
+  A marker missing from the list leaves the item ruled out. Round 6: `_LIST_AFTER` replaces
+  `_LIST_BUT` (on the page, `LIST_AFTER` replaces `LIST_BUT`).
 - **Round 5 (decision 3, replacing round 4): only an add or raise verb lifts the cap in an
   edit, by a word list.** `_RAISE` (أضف، ضف، ضيف، أضيف، زد، زيد، ارفع، زوّد، add، raise, with
   «لو سمحت/من فضلك/الرجاء» before it and their pronouns) at the head of the clause, before a
@@ -2635,6 +2676,7 @@ Declined with reasons in the round's report:
   about it. Left as a note (GM decision 7).
 - **Round 5: a construct basement is read as before.** «بدون مطبخ القبو» rules the basement
   out, as in round 4; decision 4's construct rule covers the storeys by their order only.
+  Kept as a known issue in round 6, with the dual and the marks in the size and span readers.
 
 ---
 

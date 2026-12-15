@@ -8,7 +8,7 @@
 // the server to them too). plot-rules.mjs basementRuledOut is acs_plot_rules.basement_ruled_out.
 // FB-04 round 2 (GM decisions of 15 Dec): the emphatic, exclusive, exception, predicate and
 // existential words are one set (ONLY_ASKED, EXCEPT, BE_NOT, BE_THERE; round 5: TAIL_OK, TAIL_NEW,
-// LIST_POSITIVE),
+// LIST_POSITIVE; round 6: REASON, ROOM_NEXT, ROOM_WORD),
 // a mention left unclear («بدون قبو ومسبح») is so on both, the storeys a storey ruled out by its
 // order caps are read alike (levelCap, stated_level_max), and what the page asks before generation
 // (unclearItems, unclearQuestion) is what the review notes (unclear_items, unclear_question).
@@ -28,7 +28,7 @@ import {spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {statedRooms, roomSizes, statesExtraLevel, namesBasement, ruledMentions, ruledOutWords, NEGATION, NOT_NEEDED,
   IN_CLAUSE, ABSENT_METRIC, ABSENT_SHOWN, ONLY_ASKED, EXCEPT, BE_NOT, BE_THERE, TAIL_OK, TAIL_NEW, LIST_POSITIVE, LEVEL_MAX_METRIC,
-  levelCap, unclearItems, unclearQuestion, analyzeBrief, levelMaxShown, levelMaxKept, briefLevelCap, buildBriefProgram,
+  levelCap, unclearItems, unclearQuestion, qualifiedItems, REASON, ROOM_NEXT, ROOM_WORD, analyzeBrief, levelMaxShown, levelMaxKept, briefLevelCap, buildBriefProgram,
   buildStatedProgram} from '../../public/app/core/brief-program.mjs';
 import {basementRuledOut} from '../../public/app/core/plot-rules.mjs';
 import {roomWords} from '../../public/app/generated/requirement-metrics.mjs';
@@ -42,7 +42,7 @@ import json, sys
 sys.path.insert(0, ${JSON.stringify(ROOT)})
 import acs_brief_check as BC
 import acs_plot_rules as P
-briefs = json.loads(sys.stdin.read())
+briefs, QUALIFIED = json.loads(sys.stdin.read())
 keys = [s[0] for s in BC.ABSENT_SPECS]
 strip = lambda r: {k: v for k, v in r.items() if k != "id"}
 out = {"rows": [[strip(r) for r in BC.extract(b) if BC.every_path(r)] for b in briefs],
@@ -53,16 +53,21 @@ out = {"rows": [[strip(r) for r in BC.extract(b) if BC.every_path(r)] for b in b
        "mentions": [[list(m) for m in BC.ruled_mentions(BC.plain(b))] for b in briefs],
        "caps": [{k: [list(x) for x in v] for k, v in BC.level_cap(BC.plain(b)).items()} for b in briefs],
        "unclear": [[list(i) for i in BC.unclear_items(b)] for b in briefs],
+       "qualified": [[list(i) for i in BC.qualified_items(b)] for b in briefs + QUALIFIED],
        "questions": [[BC.unclear_question(i) for i in BC.unclear_items(b)] for b in briefs],
        "ruled": [{k: BC.ruled_out(b, k) for k in keys} for b in briefs],
        "parking": [P.basement_ruled_out(b) for b in briefs],
        "keys": keys,
        "words": [BC.NEGATION, BC.NOT_NEEDED, BC.IN_CLAUSE, BC.ABSENT_METRIC, BC.ABSENT_SHOWN],
        "words2": [BC.ONLY_ASKED, BC.EXCEPT, BC.BE_NOT, BC.BE_THERE, BC.TAIL_OK, BC.TAIL_NEW, BC.LIST_POSITIVE, BC.LEVEL_MAX_METRIC],
+       "words3": [BC.REASON, BC._ROOM_NEXT.pattern[:-3], BC._ROOM_WORD.pattern],
        "levels": [[r["expected"] for r in BC.extract(b) if r["metric"] == "level_count"] for b in briefs],
        "shown": [[BC.level_max_kept(n), BC.level_max_shown(n, " بدون  دور ثالث "), BC.level_max_shown(n)] for n in range(1, 12)]}
 print(json.dumps(out, ensure_ascii=False))`;
-const run = spawnSync('python3', ['-c', script], {input: JSON.stringify(briefs), encoding: 'utf8',
+// Round 6 (decision 13): an item asked for in one place and qualified unclearly in another.
+const QUALIFIED = ['فيلا دورين مع مسبح، لا يطل المسبح على الشارع', 'فيلا دورين مع مصعد، ما نبي المصعد وسط الصالة',
+  'فيلا دورين، نبي مسبح\nلا تحط المسبح ورا المجلس'];
+const run = spawnSync('python3', ['-c', script], {input: JSON.stringify([briefs, QUALIFIED]), encoding: 'utf8',
   env: {...process.env, ACS_ENV: 'test'}, maxBuffer: 64 * 1024 * 1024});
 assert.equal(run.status, 0, run.stderr);
 const py = JSON.parse(run.stdout);
@@ -77,10 +82,12 @@ check('one negation pattern: the page holds the same words as the server', () =>
   assert.deepEqual([NEGATION, NOT_NEEDED, IN_CLAUSE, ABSENT_METRIC, ABSENT_SHOWN], py.words);
   assert.equal(cases.filter(c => c.group.startsWith('A22')).length, 62);
   assert.deepEqual([ONLY_ASKED, EXCEPT, BE_NOT, BE_THERE, TAIL_OK, TAIL_NEW, LIST_POSITIVE, LEVEL_MAX_METRIC], py.words2);
+  assert.deepEqual([REASON, ROOM_NEXT, ROOM_WORD], py.words3);
   assert.equal(cases.filter(c => c.group.startsWith('R2 ')).length, 104);
   assert.equal(cases.filter(c => c.group.startsWith('R3 ')).length, 14);
   assert.equal(cases.filter(c => c.group.startsWith('R4 ')).length, 38);
   assert.equal(cases.filter(c => c.group.startsWith('R5 ')).length, 31);
+  assert.equal(cases.filter(c => c.group.startsWith('R6 ')).length, 31);
 });
 
 check('every phrase gives the same rows on the page as on the server', () => {
@@ -194,6 +201,14 @@ check('what is unclear is asked before generation in the words the review notes 
     const asked = analyzeBrief(c.brief).questions;
     for (const q of py.questions[i]) assert.ok(asked.includes(q), label(c) + ' asks ' + q);
   });
+  // Round 6 (decision 13): an item he asked for is never asked about again; what he says of it is noted.
+  [...briefs, ...QUALIFIED].forEach((b, i) => assert.deepEqual(qualifiedItems(b).map(x => [x.id, x.quote, x.word, x.bare, x.feminine]),
+    py.qualified[i], b.slice(0, 60)));
+  for (const b of QUALIFIED) {
+    assert.deepEqual(unclearItems(b), [], b);
+    assert.equal(qualifiedItems(b).length, 1, b);
+    assert.ok(!analyzeBrief(b).questions.some(q => q.includes('«مع ')), b);
+  }
   // Ordinary rooms after «و» are not asked about; neither is a thing said clearly.
   for (const brief of ['فيلا دورين، بدون قبو ومطبخ مفتوح', 'فيلا دورين، بدون قبو وصالة', 'فيلا دورين، بدون مسبح'])
     assert.deepEqual(unclearItems(brief), [], brief);

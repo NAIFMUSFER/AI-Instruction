@@ -142,7 +142,12 @@ NOT_NEEDED = (r"(?:(?:غير|مو|مب|مش|ليس|ليست)\s+(?:مطلوب|ض�
 # ruled-out item uses it (acs_residential_access, acs_apartment_quality, acs_room_dimensions);
 # public/app/core/brief-program.mjs IN_CLAUSE mirrors it.
 IN_CLAUSE = r"[^\s.،,؛;:!؟?]+[^\S\n]+"
-_NEGATED = re.compile(r"(?:^|\s)(?:" + NEGATION + r"|دون|غير)[^\S\n]+(?P<gap>" + IN_CLAUSE + r"){0,1}$")
+# Words that begin another request (round 5, _tail). FB-04 round 6 (decision 9): one of them right
+# after an item is no word a ruling-out word before that item reaches past: «المسبح ما نبيه ومع مشب»
+# asks for the fire pit (here, ruled_mentions and said_state).
+TAIL_NEW = r"(?:مع|ثم|نبي|نبغي|نبغا|ابي|ابغي|ابغا|نريد|اريد|نحتاج|احتاج|ودنا|ودي|بدنا|بدي)"
+_GAP_ENDS = r"(?:و" + TAIL_NEW + r"|و?(?:مع|ثم|لكن|بس))[^\S\n]"
+_NEGATED = re.compile(r"(?:^|\s)(?:" + NEGATION + r"|دون|غير)[^\S\n]+(?P<gap>(?!" + _GAP_ENDS + r")" + IN_CLAUSE + r"){0,1}$")
 # «غيّر مقاس المطبخ إلى 4 × 3.5» (phone QA FA-2): the verb «غيّر» (change) is written
 # «غير» once its shadda is dropped. It is that verb, not «other than», when the shadda is
 # there, when a measure word follows it («غير مقاس/أبعاد المطبخ»), or when the size is
@@ -159,8 +164,17 @@ def new_item(low, start, said):
     """D1-80: «فيلا دورين، بدون قبو ومجلس 6 × 5» rules out the basement and asks for the
     majlis 6 × 5: a sized item that starts with «و» after the word a negation reaches past
     (``said``, a _NEGATED match before ``start``) is a new item, not ruled out. «بدون
-    ومجلس» (nothing between) stays ruled out. brief-program.mjs (newItem) reads it alike."""
-    return bool(said.group("gap")) and low.startswith("و", start)
+    ومجلس» (nothing between) stays ruled out. FB-04 round 6 (decision 14): a room said with «ال»
+    after an item said with «ال» the negation rules out is a new item too («بدون القبو المجلس 6 × 5
+    م»). brief-program.mjs (newItem) reads it alike."""
+    gap = said.group("gap")
+    if not gap:
+        return False
+    if low.startswith("و", start):
+        return True
+    item = gap.strip()
+    return item.startswith("ال") and bool(_ROOM_NEXT.match(low, start)) and any(
+        re.fullmatch(words, w) for _, _, words, _ in ABSENT_SPECS for w in (item, item[2:]))
 _MEASURE_WORD = re.compile(r"(?:ال)?(?:مقاس|ابعاد|حجم|مساح)\S*\s+")
 _TO_NEW = re.compile(r"\s*(?:ال[يى]|ل)\s")
 # The words after an item stay in its clause: «مع مسبح، مو لازم مصعد» asks for the pool.
@@ -895,6 +909,14 @@ def _sizes(reader):
         name = m.group("name").strip()
         family, master = next(((f, mst) for f, p, mst in _SIZE_NAMES if re.fullmatch(p, name)), (None, False))
         if family is None or reader.negated(m.start(), to_new=bool(_TO_NEW.match(m.group("gap"))), sized=True):
+            # «بدون المسبح المجلس 6 × 5 م»، «بدون السينما المنزلية المجلس 6 × 5 م»: the size is the
+            # majlis's (FB-04 round 6, decision 14); words of the item's own name said with «ال» come first.
+            for word in re.finditer(r"\S+", m.group("gap")) if family is not None else ():
+                if _ROOM_NEXT.fullmatch(word.group()):
+                    pos = m.start("gap") + word.start()
+                    break
+                if not word.group().startswith("ال"):
+                    break
             continue
         # «مكتب إداري من دورين 10 × 7»: a block of storeys, not a room. «مستودع مواد غذائية
         # 50 × 36 م»: the building, not a store room. A room may still follow its first word
@@ -1799,7 +1821,8 @@ STOREY_KEYS = frozenset(s["key"] for s in ROOM_WORDS["storeys"])
 # of its clause («بدون اي قبو»، «ما ودي ببدروم»), or with the words that say «there is»
 # or «we want» between («لا يوجد أي قبو»، «لا نريد أي مسبح»); a bare «غير» (other than,
 # or «غيّر» without its shadda) rules nothing out.
-_RULED_BEFORE = re.compile(r"(?:^|\s)(?P<neg>" + NEGATION + r"|دون)[^\S\n]+(?P<gap>" + IN_CLAUSE + r"){0,1}\Z")
+_RULED_BEFORE = re.compile(r"(?:^|\s)(?P<neg>" + NEGATION + r"|دون)[^\S\n]+(?P<gap>(?!" + _GAP_ENDS + r")" + IN_CLAUSE
+                           + r"){0,1}\Z")
 _RULED_FILLED = re.compile(r"(?:^|[^\w])(?P<neg>" + NEGATION + r")(?:[^\S\n]+(?:يوجد|توجد|يكون|تكون|نريد|اريد|نحتاج"
                           r"|احتاج|يلزم|فيه|فيها|بها|به|له|لها|هناك|اي|any|a|an))+[^\S\n]+\Z")
 # «مسبح؟ لا»: the item asked about, and the answer no (FB-04 round 2).
@@ -1856,7 +1879,6 @@ _BE_BEFORE = re.compile(r"(?:^|\s)(?P<neg>" + BE_NOT + r")(?P<there>[^\S\n]+" + 
 TAIL_OK = (r"(?:ابدا|ابد|نهائيا|اصلا|علي الاطلاق|حاليا|في الوقت الحالي|في هذه المرحله|بالمره|تماما|خالص"
            r"|(?:في |ب)ال(?:تصميم|مشروع|بيت|فيلا|مبني)|تحت ال(?:فيلا|بيت)|من ال(?:تصميم|مخطط|مشروع|رسم|نسخه)"
            r"|لو سمحت|لو سمحتم|اذا سمحت|من فضلك|من فضلكم|الله يعافيك|رجاء|الرجاء)")
-TAIL_NEW = r"(?:مع|ثم|نبي|نبغي|نبغا|ابي|ابغي|ابغا|نريد|اريد|نحتاج|احتاج|ودنا|ودي|بدنا|بدي)"
 _TAIL_OK = re.compile(TAIL_OK + r"(?: " + TAIL_OK + r")*")
 _TAIL_NEW = re.compile(r"(?:" + NEGATION + r"|" + BE_NOT + r"|" + TAIL_NEW + r")(?!\w)")
 _TAIL_STOP = re.compile(r"[.،,؛;:!؟?\n]")
@@ -1884,6 +1906,29 @@ def _name_rest(key):
 _NAME_REST = {}
 
 
+# FB-04 round 6 (GM 2026-12-15, decision 9): what follows the item decides it. Only these leave it
+# ruled out: the end of its clause; TAIL_OK's words; a reason («لأنه مكلف»، «عشان الصيانة»، «بسبب
+# التكلفة»: REASON), which never qualifies the item and is cut off; another item said after «و/ولا/أو»
+# («بدون قبو ومسبح»، «ما نبي مسبح ولا مصعد»); and words that ask for another item («بدون قبو ومع
+# مسبح»، «بدون قبو مع مسبح ٤ × ٨»، «ما نبي مسبح ونبي مشب»، «لكن نبي مشب»: the next one is asked for).
+# Anything else asks about it: a word after «و» that is no item («ما نبي المسبح وسط البيت»، «لا تحط
+# المسبح ورا المجلس»، «واسع»), «مع» straight after it and no item after «مع» («ما نبي المصعد مع
+# الدرج»), «بدون/من غير» or another ruling-out word and no item after them («لا تسوي المسبح بدون
+# سور»), and words of place or size. Decision 14: a room said with «ال» right after an item said with
+# «ال» begins a new item («بدون القبو المجلس 6 × 5 م»). brief-program.mjs (REASON, tail) reads the same.
+REASON = r"(?:و?(?:لان|لانه|لانها|لانهم|لاننا|لاني|عشان|عشانه|عشانها|علشان|بسبب|كون|كونه|كونها|حيث))"
+_REASON = re.compile(REASON + r"(?!\w)")
+_ROOM_NEXT = re.compile(r"ال(?:غرف|مجلس|مجالس|صال|مطبخ|مقلط|جناح|ماستر|مكتب|مستودع|مخزن|حمام|ممر|ديوانيه|استقبال)\w*")
+# A room or a space of the program (D1-80's words, and a garden, a yard, parking…): after «و» or «أو»
+# it begins an item of its own («بدون قبو ومجلس 6 × 5»، «بدون قبو وصالة»، «بدون مسبح وحديقة خلفية»).
+_ROOM_WORD = re.compile(r"(?:ال)?(?:غرف|مجلس|مجالس|صال|مطبخ|مطابخ|مقلط|جناح|ماستر|مكتب|مستودع|مخزن|حمام|دوره|دورات|درج"
+                        r"|ممر|غسيل|حديق|حدائق|حوش|فناء|موقف|مواقف|كراج|جراج|مدخل|بهو|ديوانيه|استقبال|سفره|معيشه"
+                        r"|شرفه|بلكون|تراس|سطح|ملعب|مصلي)")
+_SPACES = re.compile(r"[^\S\n]*")
+_TAIL_RULING = re.compile(r"(?:" + NEGATION + r"|" + BE_NOT + r")(?!\w)")
+_TAIL_WANT = re.compile(r"و?" + TAIL_NEW + r"(?!\w)")
+
+
 def _tail(low, end, definite=False, key=None):
     """(state, to, next_at) of the words of its clause after an item ruled out at ``end`` (see
     above): state "ruled" when there are none, or TAIL_OK's alone, else "unclear"; ``to`` where
@@ -1893,20 +1938,45 @@ def _tail(low, end, definite=False, key=None):
     limit = stop.start() if stop else len(low)
     starts = [s for s in _item_starts(low) if end < s < limit]
     words, to, next_at = [], end, None
+    name = lambda w: (w.startswith("لل") or definite and w.startswith("ال") and w not in _NOT_NAME
+                      or re.sub(r"^ال", "", w) in _name_rest(key))
     for m in _TAIL_WORD.finditer(low, end, limit):
         word = m.group(0).strip(_TAIL_MARKS)
         if m.start() == end or not word:
             continue                    # the item's own word goes on («مسبحين»), or a mark
-        if word.startswith("و") or word in ("او", "or", "nor"):
-            next_at = m.start() if word.startswith("و") else None
-            break
-        if _TAIL_NEW.match(low, m.start()) or any(m.start() <= s < m.end() for s in starts) \
-                or (word in ("لكن", "ولكن", "بس") and any(s >= m.end() for s in starts)):
-            break
+        at, past = m.start(), m.end()
+        straight = not words or (len(words) == 1 and name(words[0]))     # right after the item's name
+        later = any(s >= past for s in starts)
+        right_after = any(not low[past:s].strip() for s in starts if s >= past)
+        room_after = bool(_ROOM_WORD.match(low, _SPACES.match(low, past).end(), limit))
+        if _REASON.match(low, at):
+            break                       # «لأنه مكلف»: the reason is cut off
+        if any(at <= s < past for s in starts):
+            next_at = at if word.startswith("و") else None
+            break                       # «بدون قبو ومسبح»، «بدون قبو مسبح»
+        if straight and definite and _ROOM_NEXT.fullmatch(word):
+            break                       # «بدون القبو المجلس 6 × 5 م» (decision 14)
+        if len(word) > 1 and word.startswith("و") and _ROOM_WORD.match(low, at + 1, past):
+            next_at = at
+            break                       # «بدون قبو ومجلس 6 × 5»، «بدون قبو وصالة» (D1-80)
+        if word in ("و", "او", "or", "nor", "ولا"):
+            if right_after or room_after or (word == "ولا" and later):
+                next_at = at if word == "و" else None
+                break                   # «بدون قبو أو ملحق»، «ما نبي مسبح ولا حتى مصعد»
+        elif word == "مع" and straight:
+            if right_after:
+                break                   # «بدون قبو مع مسبح ٤ × ٨»: the pool is asked for
+        elif word in ("لكن", "ولكن", "بس", "وبس"):
+            if later:
+                break                   # «بدون مصعد لكن مع تأسيس مصعد»
+        elif _TAIL_RULING.match(low, at):
+            if later:
+                break                   # «بدون قبو بدون ملحق»، «بدون قبو ما نبي ملحق»، «ما نبي مسبح ولا مصعد»
+        elif _TAIL_WANT.match(low, at):
+            break                       # «ومع مسبح»، «ونبي مشب»، «نبي مكانه حديقة»: words that begin another
         words.append(word)
-        to = m.end()
-    if words and (words[0].startswith("لل") or definite and words[0].startswith("ال") and words[0] not in _NOT_NAME
-                  or re.sub(r"^ال", "", words[0]) in _name_rest(key)):
+        to = past
+    if words and name(words[0]):
         words = words[1:]
     return ("unclear" if words and not _TAIL_OK.fullmatch(" ".join(words)) else "ruled"), to, next_at
 
@@ -1956,26 +2026,49 @@ UNCLEAR_KEYS = frozenset(ROOM_WORDS["ask_when_unclear"])
 _LIST_HEAD = re.compile(r"(?:^|[^\w])(?P<neg>" + NEGATION + r")[^\S\n]*:[^\S\n]*")
 _BULLET = re.compile(r"[^\S\n]*(?:[-–—•*·▪]|\d{1,2}[.)\-])")
 _LIST_STOP = re.compile(r"[.؛;!؟?]")
-LIST_POSITIVE = r"(?:مع|نبي|نبغي|نبغا|ابي|ابغي|ابغا|نريد|اريد|مطلوب|مطلوبه|بداله|بدالها|بدلها|لكن|بس[^\S\n]+نبي)"
+LIST_POSITIVE = (r"(?:مع|نبي|نبغي|نبغا|ابي|ابغي|ابغا|نريد|اريد|(?:ال)?مطلوب|(?:ال)?مطلوبه|بداله|بدالها|بدلها|لكن"
+                 r"|بس[^\S\n]+نبي)")
 _LIST_POSITIVE = re.compile(r"(?<!\w)(?<!ما )(?<!لا )(?<!مو )(?<!مب )(?<!مش )(?<!غير )(?<!ليس )و?" + LIST_POSITIVE
                             + r"(?!\w)")
 _LIST_CUT = re.compile(r"[،,;؛\n]")
-_LIST_BUT = re.compile(r"و?(?:لكن|بس)(?!\w)")
+# Round 6: a word that asks for what follows it («مع مشب»، «نبي مشب»، «المطلوب: مسبح»); the others
+# («مسبح مطلوب»، «نبي مسبح بداله») ask for what is before them.
+_LIST_AFTER = re.compile(r"و?(?:مع|نبي|نبغي|نبغا|ابي|ابغي|ابغا|نريد|اريد|لكن|بس|المطلوب|المطلوبه)(?!\w)"
+                         r"|و?مطلوب(?:ه)?[^\S\n]*:")
 _AND_WORD = re.compile(r"(?<!\S)و\S")
+# FB-04 round 6 (GM 2026-12-15, decision 8): a line, or a part of a list said on one line, that holds
+# «:» with words after it, or that starts with a word of wanting or a storey («المطلوب: مسبح ومصعد»،
+# «الدور الأرضي: مجلس ومسبح»، «نبي مسبح»، «الطابق الأول فيه مجلس»), is a heading: the list above it
+# ends there. A storey named by its order alone («دور ثالث»، «- الدور الثالث») stays an item of it.
+_LIST_HEADING = re.compile(r"[^\S\n]*(?:و?(?:ال)?(?:مطلوب|مطلوبه|نبي|نبغي|نبغا|ابي|ابغي|ابغا|نريد|اريد|نحتاج|احتاج|ودنا|ودي"
+                           r"|بدنا|بدي|دور|طابق|ارضي|اول|ثاني|ثالث|رابع|خامس|علوي|سطح))(?!\w)")
+
+
+def _heading(line):
+    """Whether ``line`` (after its mark of a list, if any) is a heading that ends a list (decision 8)."""
+    text = line.strip()
+    colon = text.find(":")
+    if 0 <= colon < len(text) - 1 and text[colon + 1:].strip():
+        return True
+    if not _LIST_HEADING.match(text):
+        return False
+    storey = _CAP_STOREY.match(text)
+    return not (storey and (not text[storey.end():].strip() or _TAIL_OK.fullmatch(text[storey.end():].strip())))
 
 
 def _list_end(low, a, b):
     """Where the items of a list in low[a:b] end: where the first item that asks for something
-    begins (after a «،», a line, or at its «و»), else ``b``. «لكن» or «بس نبي» said after an
-    item of its own part ends the list there: the item stays in it, and its words after it ask
-    about it («بدون: مسبح، مصعد لكن نبي مكان له»، round 5) unless another item follows."""
+    begins (after a «،», a line, or at its «و»), else ``b``. A word that asks for what follows it
+    («مع»، «نبي»، «لكن»، «بس نبي»، «المطلوب:») said after an item of its own part ends the list there:
+    the item stays in it, and the words after it are read with it («بدون: مسبح، مصعد لكن نبي مكان
+    له»: asked about, round 5; «بدون: مصعد، مسبح ومع مشب»: ruled out, round 6)."""
     m = _LIST_POSITIVE.search(low, a, b)
     if not m:
         return b
     cut = max([c.end() for c in _LIST_CUT.finditer(low, a, m.start())], default=a)
     part = low[cut:m.start()]
     bullet = _BULLET.match(part)
-    if _LIST_BUT.match(low, m.start()) and part[bullet.end() if bullet else 0:].strip(" \tو"):
+    if _LIST_AFTER.match(low, m.start()) and part[bullet.end() if bullet else 0:].strip(" \tو"):
         return m.start()
     joined = [w.start() for w in _AND_WORD.finditer(low, cut, m.start())]
     return joined[-1] if joined else cut
@@ -1991,7 +2084,13 @@ def _list_heads(low):
         rest = low[m.end():line_end]
         if rest.strip():
             stop = _LIST_STOP.search(rest)
-            out.append((m.start("neg"), m.end(), _list_end(low, m.end(), m.end() + (stop.start() if stop else len(rest)))))
+            to = m.end() + (stop.start() if stop else len(rest))
+            cuts = list(_LIST_CUT.finditer(low, m.end(), to))
+            for i, c in enumerate(cuts):
+                if _heading(low[c.end():cuts[i + 1].start() if i + 1 < len(cuts) else to]):
+                    to = c.start()          # «بدون: قبو، الدور الأرضي: مجلس ومسبح» (decision 8)
+                    break
+            out.append((m.start("neg"), m.end(), _list_end(low, m.end(), to)))
             continue
         to, marked = line_end, None
         while to < len(low):
@@ -2000,8 +2099,11 @@ def _list_heads(low):
             line = low[to + 1:nxt]
             if marked is None:
                 marked = bool(_BULLET.match(line))
-            if (not _BULLET.match(line)) if marked else (not line.strip() or line.rstrip().endswith(":")):
+            bullet = _BULLET.match(line)
+            if (not bullet) if marked else (not line.strip() or line.rstrip().endswith(":")):
                 break
+            if _heading(line[bullet.end():] if bullet else line):
+                break                       # «المطلوب: مسبح ومصعد» (decision 8)
             to = nxt
         if to > line_end:
             out.append((m.start("neg"), line_end, _list_end(low, line_end, to)))
@@ -2185,9 +2287,14 @@ def ruled_spans(brief):
 # words rule out, not the storey; only the storey itself as their object is («احذف الدور الثاني»،
 # «ما نبي أي دور ثالث»، «بدون إضافة دور ثالث»). brief-program.mjs (ofStorey) reads the same words.
 _STOREY_OBJECT = re.compile(r"(?:" + _FILLER + r"|ا?بي|نبي|ا?بغي|ا?بغا|نبغي|نبغا|نريد|اريد|نحتاج|احتاج|يحتاج|تحتاج"
-                            r"|ودي|ودنا|بدي|بدنا|يلزم|يلزمنا|حاجه|داعي|لزوم|ضروره|اضافه|زياده|بناء|عمل|تسويه)[^\S\n]+")
+                            r"|ودي|ودنا|بدي|بدنا|يلزم|يلزمنا|حاجه|داعي|لزوم|ضروره|اضافه|زياده|بناء|عمل|تسويه"
+                            r"|[نت](?:بني|سوي|ضيف|عمل|زيد|زود|رفع)(?:ون)?|يبني|يضاف|يكون)[^\S\n]+")
 _CLAUSE_WORDS = re.compile(r"(?:^|[.،,؛;:!؟?\n])(?P<words>[^.،,؛;:!؟?\n]*)\Z")
-_LEADS = frozenset(("و", "ف", "ثم", "لكن", "بس", "اما", "يعني"))
+# FB-04 round 6 (GM 2026-12-15, decision 11): «فيلا، صراحة الدور الثالث ما نبيه»، «أكيد الدور الثالث مو
+# لازم»، «ما نبي نبني/نسوي/نضيف الدور الثالث»: a word of his own about what he says, or a verb of
+# building or adding, before the storey is no room it belongs to: the storey is ruled out (capped).
+_LEADS = frozenset(("و", "ف", "ثم", "لكن", "بس", "اما", "يعني", "صراحه", "بصراحه", "اكيد", "طبعا", "اصلا", "حقيقه",
+                    "فعلا", "والله", "ترى", "تري", "عاد", "حاليا", "ايضا", "كذلك", "برضو", "انا", "احنا", "نحن"))
 
 
 def _of_storey(low, start, end, said):
@@ -2462,9 +2569,11 @@ def unclear_items(brief):
     low = low.lower()
     original = lambda a, b: text[where[a]:where[b - 1] + 1].strip()
     out, seen, groups = [], set(), {}
-    for key, start, end, state, said_from, said_to in ruled_mentions(low):
-        if state != "unclear" or key in seen:
-            continue
+    mentions = ruled_mentions(low)
+    asked = {m[0] for m in mentions if m[3] == "asked"}
+    for key, start, end, state, said_from, said_to in mentions:
+        if state != "unclear" or key in seen or key in asked:
+            continue                    # decision 13: asked for elsewhere (qualified_items)
         seen.add(key)
         word = original(start + 1 if low.startswith("و", start) else start, end)
         if said_from in groups:
@@ -2488,6 +2597,37 @@ def unclear_items(brief):
             out.append(("brief-level-cap", "%s» و«%s" % (original(over[0][1], over[0][2]), original(a, b)), None, None,
                         False, (), None))
     return out
+
+
+def qualified_items(brief):
+    """[(id, quote, item, item_bare, feminine)] of each item ``brief``'s own words ask for in one place
+    («فيلا دورين مع مسبح») and leave unclear in another («لا يطل المسبح على الشارع»): FB-04 round 6
+    (GM 2026-12-15, decision 13) it is asked for, never asked about again; what he says of where or
+    how it goes is a note of the review (qualified_note). brief-program.mjs qualifiedItems reads alike."""
+    if not isinstance(brief, str) or not brief.strip():
+        return []
+    text = _own_words(brief)
+    low, where = normal(text)
+    low = low.lower()
+    original = lambda a, b: text[where[a]:where[b - 1] + 1].strip()
+    mentions = ruled_mentions(low)
+    asked = {m[0] for m in mentions if m[3] == "asked"}
+    out, seen = [], set()
+    for key, start, end, state, said_from, said_to in mentions:
+        if state != "unclear" or key not in asked or key in seen:
+            continue
+        seen.add(key)
+        word = original(start + 1 if low.startswith("و", start) else start, end)
+        out.append(("brief-qualified-" + key, original(said_from, said_to), word, _bare(word), _feminine(key)))
+    return out
+
+
+def qualified_note(item):
+    """The review's note of an item asked for, with words of his about it elsewhere (qualified_items)."""
+    rid, quote, word, bare, feminine = item
+    ending, its = ("ة", "ها") if feminine else ("ًا", "ه")
+    return ("كتبتَ في وصفك «%s»، وطلبتَ «%s» في موضع آخر منه، فعدّ%s ACS مطلوب%s؛ ولم يتحقق ACS مما كتبته عن مكان%s "
+            "أو شكل%s: راجع%s في التصميم. هذه ملاحظة لا تمنع الاعتماد." % (quote, bare, its, ending, its, its, its))
 
 
 def unclear_keys(brief):
@@ -4219,6 +4359,12 @@ def check(model, requirements, brief, absent=True):
         # GM 2026-12-15: what the owner's words leave unclear is said, on every path.
         advisory.extend({"code": UNCLEAR_CODE, "requirement_id": item[0], "severity": "advisory",
                          "message": unclear_note(item)[:1000]} for item in unclear_items(brief))
+        # FB-04 round 6 (decision 10): what an edit left unclear is said too, never nothing.
+        advisory.extend({"code": UNCLEAR_CODE, "requirement_id": "chat-unclear-%d" % n, "severity": "advisory",
+                         "message": note[:1000]} for n, note in enumerate(edit_notes(brief), 1))
+        # Decision 13: an item asked for, with words of his elsewhere about where or how it goes.
+        advisory.extend({"code": UNCLEAR_CODE, "requirement_id": item[0], "severity": "advisory",
+                         "message": qualified_note(item)[:1000]} for item in qualified_items(brief))
     return blocking[:128], advisory[:64]
 
 
@@ -4490,8 +4636,11 @@ LEVEL_CAP_LIFTED = "بلا حد أعلى — كما في طلبك الأحدث �
 _ADDED_STOREY = re.compile(r"[^\S\n]+(?:(?:لي|لنا|كمان|ايضا|زياده|اضافي)[^\S\n]+)*$")
 _WANTS_STOREY = re.compile(r"(?:^|[\s،.؛])[وف]?(?:اضف|ضف|ضيف|ضيفوا|ضيفو|اضيفوا|زد|زيد|زود|زيدوا|اضافه|زياده|add"
                            r"|نبي|ابي|نبغي|نبغا|ابغي|ابغا|نريد|اريد|ودنا|ودي|بدنا|بدي|نحتاج|احتاج|ابا|نبا)(?![\w])")
+# Round 6 (GM 2026-12-15, decision 12): «أبي/نبي/نبغى تضيف/نضيف/تزيد/نزيد دور ثالث» is a verb of adding too.
 _RAISE = re.compile(r"[^\S\n]*(?:(?:لو[^\S\n]+سمحت|من[^\S\n]+فضلك|الرجاء|رجاء)[^\S\n]+)?[وف]?"
-                    r"(?:اضف|ضف|ضيف|اضيف|زد|زيد|ارفع|زود|add|raise)(?:وا|و)?(?:ها|ه|لي|لنا)?(?!\w)")
+                    r"(?:(?:اضف|ضف|ضيف|اضيف|زد|زيد|ارفع|زود|add|raise)(?:وا|و)?"
+                    r"|(?:ا?بي|نبي|ا?بغي|ا?بغا|نبغي|نبغا|نريد|اريد|ودي|ودنا|ابيك|ابغاك|نبيك|نبغاك)[^\S\n]+"
+                    r"[تن](?:ضيف|زيد|زود|رفع)(?:ون)?)(?:ها|ه|لي|لنا)?(?!\w)")
 _NEVER_MORE = re.compile(r"[؟?]|(?<!\w)(?:ليش|ليه|لماذا|لمذا|كيف|غلط|خطا|ما[^\S\n]*طلبت|ما[^\S\n]*طلبنا|قلل|نزل|خفض|احذف"
                          r"|حذف|شيل)(?:ها|ه|وا|و|وها)?(?!\w)")
 _STOREY_SAID_ONLY = re.compile(r"(?:[^\S\n]+(?:لي|لنا|كمان|ايضا|زياده|اضافي|بعد|من فضلك|لو سمحت))*[^\S\n]*$")
@@ -4609,6 +4758,47 @@ def _follow_level_cap(rows, said, low, read, brief, changes):
     return brief
 
 
+# FB-04 round 6 (GM 2026-12-15, decision 10): an item an edit leaves unclear («لا تحط المسبح ورا
+# المجلس»، «ما نبي الدور الثالث وسط البيت») changes no row, and is said: a line of the version's brief
+# (CHAT_UNCLEAR) the review gives as a note (edit_notes), in his words. A reason he gives («احذف
+# المسبح لأنه مكلف») is cut off (_tail): the item is taken away. The notes of an edit belong to the
+# version it makes: the next edit drops them.
+CHAT_UNCLEAR = CHAT_LEAD + " (لم يتضح): "
+_CHAT_UNCLEAR_LINE = re.compile(r"\n" + re.escape(CHAT_UNCLEAR) + r"[^\n]*")
+_EDIT_UNCLEAR = ("طلبتَ في تعديلك «%s»، ولم يتضح هل «%s» مستبعد%s%s أم مطلوب%s%s؛ لم يُغيّر ACS بسببه شيئًا في "
+                 "المراجعة. اكتب «احذف %s» أو «أبقِ %s» في تعديل جديد. هذه ملاحظة لا تمنع الاعتماد.")
+_EDIT_LEVEL_UNCLEAR = ("طلبتَ في تعديلك «%s»، ولم يتضح هل «%s» مستبعد%s أم مطلوب%s؛ لم يطبّق ACS بسببه حدًّا "
+                       "لعدد الأدوار. اكتب عدد الأدوار الذي تريده في تعديل جديد. هذه ملاحظة لا تمنع الاعتماد.")
+
+
+def _edit_unclear(said, low):
+    """The notes of what the edit ``said`` (plain ``low``) leaves unclear (see above), at most four."""
+    where = normal(said)[1]
+    words = lambda a, b: said[where[a]:where[b - 1] + 1].strip()
+    mentions = ruled_mentions(low)
+    asked = {m[0] for m in mentions if m[3] == "asked"}
+    out, seen = [], set()
+    for key, start, end, state, a, b in mentions:
+        if state != "unclear" or key in seen or key in asked:
+            continue
+        seen.add(key)
+        word = words(start + 1 if low.startswith("و", start) else start, end)
+        also, about = _unclear_words("said" if b > end else "joined")
+        ending = "ة" if _feminine(key) else ""
+        out.append(_EDIT_UNCLEAR % (_cut_words(words(a, b)), word, ending, also, ending, about, word, word))
+    for a, b, wa, wb in level_cap(low)["unclear"][:1]:
+        also, about = _unclear_words("said" if b > wb else "joined")
+        out.append(_EDIT_LEVEL_UNCLEAR % (_cut_words(words(a, b)), words(wa, wb), also, about))
+    return out[:4]
+
+
+def edit_notes(brief):
+    """The notes of what the edit that made this version left unclear (CHAT_UNCLEAR lines of ``brief``)."""
+    if not isinstance(brief, str):
+        return []
+    return [line[len(CHAT_UNCLEAR):] for line in brief.split("\n") if line.startswith(CHAT_UNCLEAR)]
+
+
 def follow_chat_request(before, candidate, brief, requirements, text):
     """(brief, requirements, changes) for the version a chat edit makes: each
     row the owner's request changes follows it (see above), its evidence his
@@ -4618,6 +4808,8 @@ def follow_chat_request(before, candidate, brief, requirements, text):
     one row, a size for one of several rooms of a kind)."""
     # The version is held to its brief as read now (current_rows), so the request meets that row.
     rows = [dict(r) if isinstance(r, dict) else r for r in current_rows(requirements, brief)]
+    if isinstance(brief, str):
+        brief = _CHAT_UNCLEAR_LINE.sub("", brief)     # the notes of the edit before belong to its version
     said = _FOLLOW_ID.sub(" ", text if isinstance(text, str) else "").strip()
     low = plain(said)
     if not said or _KEEP_ROWS.search(low):
@@ -4698,6 +4890,8 @@ def follow_chat_request(before, candidate, brief, requirements, text):
         changes.append((label, was_shown, shown_now))
     brief = _follow_absence(rows, read, low, brief, changes)
     brief = _follow_level_cap(rows, said, low, read, brief, changes)
+    for note in _edit_unclear(said, low):
+        brief = brief + "\n" + CHAT_UNCLEAR + note
     # «اجعل المجلس دائري»، «أضف قبة للمجلس»: a shape or an element ACS does not draw yet the
     # request states is a row of its own, in his words, so the new version's review says
     # what was drawn instead (stage 1, _shapes and _features) and its card lists it (B6).

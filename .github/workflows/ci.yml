@@ -458,6 +458,12 @@ jobs:
           bash tools/ci_run.sh --log logs/chromium-browser.log \
                --label "visitor panel words" --runner "node" \
                    tests/remediation/test_visitor_panel_words.cjs || rc=1
+          # FB-04 round 6 (decision 16): the guest draft asks what the brief leaves unclear before it
+          # draws. public-apartment-journey.yml runs this only for public/** changes; here it runs on
+          # every pull request, in a job that has node_modules and public/vendor.
+          bash tools/ci_run.sh --log logs/chromium-browser.log \
+               --label "guest draft (FB-04)" --runner "node" \
+                   tests/remediation/test_local_apartment.mjs || rc=1
           exit $rc
       - uses: actions/upload-artifact@v4
         if: always()

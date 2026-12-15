@@ -101,6 +101,10 @@ class Phrases(unittest.TestCase):
         self.assertEqual({g: groups.count(g) for g in groups if g.startswith("R5 ")},
                          {"R5 list head": 7, "R5 closed tail": 12, "R5 asked about": 7, "R5 room on a storey": 4,
                           "R5 marks": 1})
+        # FB-04 round 6: the re-review's blockers B1–B3 and the forms of decisions 8, 9, 11, 13 and 14.
+        self.assertEqual({g: groups.count(g) for g in groups if g.startswith("R6 ")},
+                         {"R6 heading": 6, "R6 asked about": 7, "R6 reason": 4, "R6 joined": 5, "R6 storey": 5,
+                          "R6 qualified": 2, "R6 room after": 2})
 
     def test_each_phrase_is_read_as_the_owner_meant_it(self):
         for case in CASES:
@@ -286,6 +290,137 @@ class Round5Readers(unittest.TestCase):
         self.assertEqual([r["expected"] for r in rows_of("فيلا أرضي وأول وثاني، بدون مطبخ الدور الثاني", "level_count")],
                          [3])
         self.assertEqual([r["expected"] for r in rows_of("فيلا، بدون الدور الثاني", B.LEVEL_MAX_METRIC)], [2])
+
+
+
+# ── FB-04 round 6: headings end a list, what follows an item decides, reasons are cut ──
+
+class Round6(unittest.TestCase):
+    """GM decisions 8–14 of «FB-04 round 6» (the re-review's blockers B1, B2 and B3)."""
+
+    def verdicts(self, brief, model):
+        rows = AD.requirements_for(None, [], brief)
+        return [b["message"] for b in B.check(model, rows, brief)[0]]
+
+    def follow(self, brief, text):
+        rows = AD.requirements_for(None, [], brief)
+        return B.follow_chat_request(villa(), villa(), brief, rows, text)
+
+    def test_a_heading_line_ends_the_list(self):
+        # Decision 8 (B1): «المطلوب:» (with «ال»), a storey heading or a positive word ends the list.
+        for brief, model, absent in (("فيلا دورين\nما نبي:\nقبو\nملحق\nالمطلوب: مسبح ومصعد", villa(pool=True, lift=True),
+                                      ["annex", "basement"]),
+                                     ("فيلا دورين\nما نبي:\nقبو\nملحق\nالدور الأرضي: مجلس ومسبح", villa(pool=True),
+                                      ["annex", "basement"]),
+                                     ("فيلا دورين\nبدون:\nقبو\nمطلوب: مسبح", villa(pool=True), ["basement"]),
+                                     ("فيلا دورين\nما نبي:\nقبو\nنبي مسبح", villa(pool=True), ["basement"])):
+            with self.subTest(brief):
+                self.assertEqual(keys(brief, B.ABSENT_METRIC), absent)
+                self.assertEqual(B.unclear_items(brief), [])
+                self.assertEqual(self.verdicts(brief, model), [])
+                self.assertTrue(any("قبو" in m for m in self.verdicts(brief, villa(basement=True))))
+
+    def test_words_of_place_or_shape_after_the_item_ask_about_it(self):
+        # Decision 9 (B2): the item is asked about, and a design that has it is not refused for it.
+        for brief, model, key in (("لا تحط المسبح ورا المجلس", villa(pool=True), "pool"),
+                                  ("ما نبي المسبح واسع", villa(pool=True), "pool"),
+                                  ("ما نبي المسبح وسط البيت", villa(pool=True), "pool"),
+                                  ("لا تسوي المسبح بدون سور", villa(pool=True), "pool"),
+                                  ("ما نبي المسبح من غير تظليل", villa(pool=True), "pool"),
+                                  ("ما نبي المصعد مع الدرج", villa(lift=True), "elevator"),
+                                  ("لا تحط المصعد وسط الصالة", villa(lift=True), "elevator")):
+            brief = "فيلا دورين، " + brief
+            with self.subTest(brief):
+                self.assertEqual(keys(brief, B.ABSENT_METRIC), [])
+                self.assertEqual([i[0] for i in B.unclear_items(brief)], ["brief-unclear-" + key])
+                self.assertEqual(self.verdicts(brief, model), [])
+
+    def test_a_reason_or_a_joined_item_keeps_it_ruled_out(self):
+        # Decision 9 (B3): the reason is cut off; «ولا»/«أو» rule the next item out too; «ومع» asks for it.
+        for brief, absent, present in (("ما نبي مسبح لأن الأرض صغيرة", ["pool"], []),
+                                       ("بدون مصعد عشان الصيانة", ["elevator"], []),
+                                       ("ما نبي قبو بسبب التكلفة", ["basement"], []),
+                                       ("ما نبي مسبح ولا مصعد", ["elevator", "pool"], []),
+                                       ("ما نبي مسبح أو مصعد", ["elevator", "pool"], []),
+                                       ("بدون مسبح ومع مصعد", ["pool"], ["elevator"])):
+            brief = "فيلا دورين، " + brief
+            with self.subTest(brief):
+                self.assertEqual(keys(brief, B.ABSENT_METRIC), absent)
+                self.assertEqual(keys(brief, "stated_space_present"), present)
+                self.assertEqual(B.unclear_items(brief), [])
+                self.assertEqual([r["expected"] for r in rows_of(brief, "level_count")], [2])
+
+    def test_a_storey_ruled_out_with_a_reason_or_a_verb_caps(self):
+        # Decisions 9 and 11: never silent; capped at 3 as round 4 did.
+        for brief in ("فيلا، ما نبي دور ثالث لأن الأرض صغيرة", "فيلا، صراحة الدور الثالث ما نبيه",
+                      "فيلا، ما نبي نبني الدور الثالث", "فيلا، ما نبي نسوي الدور الثالث",
+                      "فيلا، ما نبي نضيف الدور الثالث", "فيلا، أكيد الدور الثالث مو لازم"):
+            with self.subTest(brief):
+                self.assertEqual([r["expected"] for r in rows_of(brief, B.LEVEL_MAX_METRIC)], [3])
+
+    def test_a_definite_room_after_the_item_ends_the_negation(self):
+        # Decision 14: «بدون القبو المجلس 6 × 5 م» rules the basement out and reads the majlis's size.
+        brief = "فيلا دورين، بدون القبو المجلس 6 × 5 م"
+        rows = B.extract(brief)
+        self.assertEqual(keys(brief, B.ABSENT_METRIC), ["basement"])
+        self.assertEqual([(r["family"], r["sides"]) for r in rows if r["metric"] == "stated_room_size_m"],
+                         [("majlis", [6.0, 5.0])])
+        self.assertEqual(B.unclear_items(brief), [])
+
+    def test_an_item_asked_for_and_qualified_elsewhere_is_asked_for(self):
+        # Decision 13: «مع مسبح» is his word; what he says of it elsewhere is a note, never a question.
+        brief = "فيلا دورين مع مسبح، لا يطل المسبح على الشارع"
+        self.assertEqual(keys(brief, "stated_space_present"), ["pool"])
+        self.assertEqual(B.unclear_items(brief), [])
+        self.assertNotIn("pool", B.unclear_keys(brief))
+        rows = AD.requirements_for(None, [], brief)
+        blocking, advisory = B.check(villa(pool=True), rows, brief)
+        self.assertEqual(blocking, [])
+        notes = [a["message"] for a in advisory]
+        self.assertIn("كتبتَ في وصفك «لا يطل المسبح على الشارع»، وطلبتَ «مسبح» في موضع آخر منه، فعدّه ACS مطلوبًا؛ "
+                      "ولم يتحقق ACS مما كتبته عن مكانه أو شكله: راجعه في التصميم. هذه ملاحظة لا تمنع الاعتماد.", notes)
+        self.assertFalse(any("«مع مسبح»" in m for m in notes))
+
+    def test_an_edit_with_a_reason_takes_the_item_away(self):
+        # B3 and decision 10: the reason is cut off; the version without the pool is not refused.
+        for text in ("احذف المسبح لأنه مكلف", "شيل المسبح عشان الصيانة", "ما نبي المسبح لأن الصيانة مكلفة"):
+            with self.subTest(text):
+                brief, rows, changes = self.follow("فيلا دورين مع مسبح", text)
+                self.assertEqual([(r["metric"], r["expected"], r["source_id"]) for r in rows if r.get("key") == "pool"],
+                                 [(B.ABSENT_METRIC, 0, "chat:edit")])
+                self.assertEqual(changes, [("مسبح", "موجود", "لا يُرسم — كما في طلبك")])
+                self.assertEqual(B.check(villa(), rows, brief)[0], [])
+                self.assertTrue(B.check(villa(pool=True), rows, brief)[0])
+        brief, rows, changes = self.follow("فيلا", "ما نبي دور ثالث لأن الأرض صغيرة")
+        self.assertEqual([(r["expected"], r["source_id"]) for r in rows if r["metric"] == B.LEVEL_MAX_METRIC],
+                         [(3, "chat:edit")])
+
+    def test_an_unclear_edit_leaves_a_note_never_nothing(self):
+        # Decision 10: decision 0 holds in the edit path; the next edit drops the old note.
+        brief, rows, changes = self.follow("فيلا دورين مع مسبح", "لا تحط المسبح ورا المجلس")
+        self.assertEqual((changes, [r["key"] for r in rows if r["metric"] == B.ABSENT_METRIC]), ([], []))
+        note = ("طلبتَ في تعديلك «لا تحط المسبح ورا المجلس»، ولم يتضح هل «المسبح» مستبعد أم مطلوب بما كتبته عنه؛ "
+                "لم يُغيّر ACS بسببه شيئًا في المراجعة. اكتب «احذف المسبح» أو «أبقِ المسبح» في تعديل جديد. "
+                "هذه ملاحظة لا تمنع الاعتماد.")
+        blocking, advisory = B.check(villa(pool=True), rows, brief)
+        self.assertEqual(blocking, [])
+        self.assertIn(note, [a["message"] for a in advisory])
+        later, kept, _ = B.follow_chat_request(villa(), villa(), brief, rows, "كبّر المطبخ إلى 5 × 4")
+        self.assertNotIn(note, [a["message"] for a in B.check(villa(pool=True), B.rows_for(kept, later), later)[1]])
+        brief, rows, changes = self.follow("فيلا", "ما نبي الدور الثالث وسط البيت")
+        self.assertEqual(([r for r in rows if r["metric"] == B.LEVEL_MAX_METRIC], changes), ([], []))
+        self.assertIn("طلبتَ في تعديلك «ما نبي الدور الثالث وسط البيت»، ولم يتضح هل «الدور الثالث» مستبعد أم مطلوب بما "
+                      "كتبته عنه؛ لم يطبّق ACS بسببه حدًّا لعدد الأدوار.", " ".join(a["message"] for a in B.check(villa(), rows, brief)[1]))
+
+    def test_i_want_you_to_add_lifts_the_cap(self):
+        # Decision 12: «أبي/نبي + تضيف/نضيف/تزيد» is an add verb (decision 3).
+        for text in ("أبي تضيف دور ثالث", "نبي نضيف دور ثالث", "نبغى تزيد دور ثالث"):
+            with self.subTest(text):
+                brief, rows, changes = self.follow(CAP_BRIEF, text)
+                self.assertEqual([r.get("lifted") for r in rows if r["metric"] == B.LEVEL_MAX_METRIC], [True])
+                self.assertEqual(changes, [("عدد الأدوار", "3 أدوار على الأكثر",
+                                            "بلا حد أعلى — كما في طلبك الأحدث «%s»" % text)])
+                self.assertEqual(B.check(storeys(villa(), 4), rows, brief)[0], [])
 
 
 # ── D1-80: the negation ends at «و» and a new noun with a size ────────────────
