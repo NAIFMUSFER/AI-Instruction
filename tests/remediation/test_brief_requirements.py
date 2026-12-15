@@ -332,10 +332,11 @@ class Reading(unittest.TestCase):
                 "عمارة ٣ أدوار ولا يوجد قبو": 3, "إجمالي ٣ أدوار بما فيها القبو": 3, "٣ أدوار إجمالًا مع قبو": 3,
                 "عمارة من 4 طوابق بما فيها البدروم": 4, "إجمالي عدد الأدوار ٣ مع الملحق": 3,
                 "فيلا دورين، غرفة نوم رئيسية بحمام ملحق": 2,
+                # FB-04 round 3 (GM decision 4): an annex left unclear is no storey until he answers
+                "فيلا دورين بدون قبو وملحق علوي": 2,
                 # still not held: the annex or basement may be a storey the count leaves out
                 "ثلاثة أدوار وقبو": None, "فيلا دورين وملحق علوي": None, "عمارة ٣ أدوار. وفيها قبو للمواقف.": None,
-                "عمارة ٣ أدوار غير القبو": None, "عمارة ٣ أدوار لا تشمل القبو": None, "فيلا دورين بدون قبو وملحق علوي": None,
-                "فيلا دورين وملحق، تصميم شامل": None}
+                "عمارة ٣ أدوار غير القبو": None, "عمارة ٣ أدوار لا تشمل القبو": None, "فيلا دورين وملحق، تصميم شامل": None}
         for brief, count in held.items():
             with self.subTest(brief=brief):
                 rows = by_metric(B.extract(brief), "level_count")
