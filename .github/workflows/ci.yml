@@ -739,6 +739,7 @@ jobs:
                    tests/remediation/test_generation_cancel.py \
                    tests/remediation/test_logging.py \
                    tests/remediation/test_ai_cost_measure.py \
+                   tests/remediation/test_spend_ledger_wiring.py \
                    tests/remediation/test_privacy_boundary.py \
                    tests/remediation/test_build_metadata.py \
                    tests/remediation/test_image_build_metadata.py \
@@ -1274,6 +1275,7 @@ jobs:
             tests/remediation/test_negation_clause.mjs \
             tests/remediation/test_journey_client.mjs \
             tests/remediation/test_admin_journey_line.mjs \
+            tests/remediation/test_admin_spend_line.mjs \
             tests/remediation/test_review_only_build.cjs \
             tests/remediation/test_auth_fixture_waits.cjs \
             tests/remediation/test_audit_frontend_brief.mjs \
