@@ -41,7 +41,7 @@ const BRIEF='فيلا سكنية من دورين وملحق علوي على أر
 // Final audit FV-4: before a design starts the description is kept in this browser only.
 const SAVED_AS_IS=' لم يبدأ التصميم ولم يُحتسب عليك شيء، ووصفك محفوظ في هذا المتصفح فقط، ولا يُحفظ في حسابك قبل أن يبدأ التصميم.';
 // FB-02: a start the money ledger refused names the member's place in line; the page
-// waits in it, asking again every 30 s, until the member stops (public/app/ui/spend-wait.mjs).
+// waits in it, asking again every 30 s, until the member stops (the spend-wait module under the UI folder).
 const IN_LINE=n=>'أنت رقم '+n+' في الانتظار: بلغ إنفاق اليوم على الذكاء الاصطناعي حدّه، فلم يبدأ طلبك ولم يُرسل شيء. نعيد المحاولة تلقائيًا كل 30 ثانية ما دامت هذه الصفحة مفتوحة، ويبدأ طلبك حين يحين دورك ويتسع الحد.';
 const STOPPED_WAITING='أوقفت الانتظار، فلم يبدأ طلبك ولم يُرسل شيء إلى الذكاء الاصطناعي. يبقى مكانك محفوظًا إن أعدت المحاولة خلال دقيقتين.';
 
