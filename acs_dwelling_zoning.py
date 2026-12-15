@@ -354,9 +354,9 @@ def stated_storeys(brief):
         return None
     stated = found.pop()
     # «فيلا دورين، بدون دور ثالث»: a storey the brief rules out by its order names none of the
-    # building's (FB-04 round 2: acs_brief_check.said_ruled reads its words).
+    # building's (FB-04 round 2; round 5: acs_brief_check.said_state reads its words).
     import acs_brief_check as BC
-    named = [_ORDINALS[m.group(1)] for m in _ORDINAL.finditer(text) if not BC.said_ruled(text, m.start(), m.end())]
+    named = [_ORDINALS[m.group(1)] for m in _ORDINAL.finditer(text) if not BC.said_state(text, m.start(), m.end())]
     return None if named and max(named) + 1 > stated else stated
 
 
@@ -368,7 +368,8 @@ def asks_for(brief, pattern):
     import acs_brief_check as BC
     text = BC.plain(brief) if isinstance(brief, str) else ''
     mentions = BC.ruled_mentions(text)
-    ruled = BC.ruled_spans(brief)
+    # FB-04 round 5: one his words leave unclear («القبو ما نبيه إلا صغير») is no ask either (unasked).
+    ruled = BC.ruled_spans(brief) + [(m[1], m[2]) for m in mentions if m[3] == 'unclear']
     asked = [(m[1], m[2]) for m in mentions if m[3] == 'asked']
     for m in pattern.finditer(text):
         if any(a < m.end() and m.start() < b for a, b in ruled):
@@ -421,15 +422,19 @@ def storey_findings(building, brief):
         kind = level_kind(building, level)
         if kind:
             by_kind[kind].append(level)
+    # FB-04 round 5 (GM 2026-12-15, decision 6): ``ar`` reaches him (the review's findings and
+    # «التفاصيل») and speaks to him, in the second person; ``designer`` is the designer's own
+    # instruction, read only by the designer (acs_agent_designer: «قرار للمالك:»).
     decision = (' احذفه من التصميم، أو اعرضه على المالك قرارًا يختاره في افتراضات التصميم والتقرير («قرار للمالك:») '
                 'مع ما يغيّره وعدد المواقف أو المساحة التي يعطيها.')
 
-    def finding(code, chosen, ar, **data):
+    def finding(code, chosen, ar, designer=None, **data):
         ids = [str(l.get('id') or l.get('template')) for l in chosen]
         templates = list(dict.fromkeys(str(l.get('template')) for l in chosen if l.get('template')))
         rooms = list(dict.fromkeys(r.get('id') for t in templates for r in T.rooms_of(building, t) if r.get('id')))
+        extra = {'designer': designer % '، '.join(ids)} if designer else {}
         out.append(dict({'code': code, 'blocking': True, 'levels': ids, 'templates': templates,
-                         'rooms': rooms[:MAX_FINDINGS], 'ar': ar % '، '.join(ids)}, **data))
+                         'rooms': rooms[:MAX_FINDINGS], 'ar': ar % '، '.join(ids)}, **extra, **data))
 
     # FB-04: a storey the brief rules out («بدون قبو»، «مابي قبو»، «ما نبي ملحق») is a
     # requirement, not a silence: the finding names his words, carries ``ruled_out`` (the
@@ -448,14 +453,16 @@ def storey_findings(building, brief):
             finding(code, chosen, 'كتبتَ في وصفك «%s»، وفي التصميم %s (%%s). احذفه من التصميم.'
                     % (' '.join(said.split()).replace('%', '%%')[:80], what), ruled_out=key, **data)
         elif key in unclear:
-            quote, word, bare, feminine = unclear[key]
+            quote, word, bare, feminine, how = unclear[key]
             ending = 'ة' if feminine else ''
-            finding(code, chosen, ('كتبتَ في وصفك «%s»، ولم يتضح هل «%s» مستبعد%s أيضًا أم مطلوب%s، وفي التصميم %s (%%s). '
+            also, about = ('', ' بما كتبته عنه') if how == 'said' else (' أيضًا', '')
+            finding(code, chosen, ('كتبتَ في وصفك «%s»، ولم يتضح هل «%s» مستبعد%s%s أم مطلوب%s%s، وفي التصميم %s (%%s). '
                                    'لا يُضاف قبل أن تجيب: احذفه من التصميم، أو اكتب «بدون %s» أو «مع %s» في الوصف.')
-                    % tuple(str(v).replace('%', '%%')[:80] for v in (quote, word, ending, ending, what, bare, bare)),
+                    % tuple(str(v).replace('%', '%%')[:80] for v in (quote, word, ending, also, ending, about, what, bare, bare)),
                     unclear=key, **data)
         else:
-            finding(code, chosen, 'أُضيف %s (%%s) لم يطلبه الوصف.' % what + decision, **data)
+            finding(code, chosen, 'أُضيف إلى التصميم %s (%%s) لم تطلبه في وصفك. احذفه من التصميم، أو اكتب «مع %s» في الوصف '
+                    'إن أردته.' % (what, what), 'أُضيف %s (%%s) لم يطلبه الوصف.' % what + decision, **data)
     if by_kind['basement'] and not asks_for(brief, _BASEMENT):
         unasked('UNASKED_BASEMENT', by_kind['basement'], 'basement', 'قبو')
     if by_kind['mezzanine'] and not asks_for(brief, _MEZZANINE):
@@ -466,7 +473,9 @@ def storey_findings(building, brief):
     above = sorted(by_kind['storey'], key=lambda l: l['index'] if type(l.get('index')) is int else 0)
     if stated and len(above) > stated:
         finding('UNASKED_STOREY', above[stated:],
-                'رُسم %d أدوار فوق الأرض والوصف يذكر %d؛ الدور الزائد (%%s) لم تطلبه.%s'
+                'رُسم في التصميم %d أدوار فوق الأرض، وكتبتَ في وصفك %d؛ الدور الزائد (%%s) لم تطلبه. احذفه من التصميم، '
+                'أو اكتب في الوصف عدد الأدوار الذي تريده.' % (len(above), stated),
+                'رُسم %d أدوار فوق الأرض والوصف يذكر %d؛ الدور الزائد (%%s) لم يطلبه المالك.%s'
                 % (len(above), stated, decision), kind='extra', stated=stated, drawn=len(above))
     return out
 

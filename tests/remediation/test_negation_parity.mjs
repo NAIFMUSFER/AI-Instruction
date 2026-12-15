@@ -7,7 +7,8 @@
 // what the product should read (the fixture's expectations; test_negation_requirements.py holds
 // the server to them too). plot-rules.mjs basementRuledOut is acs_plot_rules.basement_ruled_out.
 // FB-04 round 2 (GM decisions of 15 Dec): the emphatic, exclusive, exception, predicate and
-// existential words are one set (ONLY_ASKED, EXCEPT, BE_NOT, BE_THERE, PREDICATE, WHOLE_BUILDING),
+// existential words are one set (ONLY_ASKED, EXCEPT, BE_NOT, BE_THERE; round 5: TAIL_OK, TAIL_NEW,
+// LIST_POSITIVE),
 // a mention left unclear («بدون قبو ومسبح») is so on both, the storeys a storey ruled out by its
 // order caps are read alike (levelCap, stated_level_max), and what the page asks before generation
 // (unclearItems, unclearQuestion) is what the review notes (unclear_items, unclear_question).
@@ -15,12 +16,16 @@
 // ACS's reading (levelMaxShown = level_max_shown), a storey count typed above it is asked before
 // any paid call, a storey left unclear is not counted, and a floor list beside a negation in
 // another clause («فيلا أرضي وأول، بدون مسبح») is the same count on both readers.
+// FB-04 round 5 (GM decisions, «FB-04 round 5»): a list after «بدون:» ends at the first item with a
+// positive marker (LIST_POSITIVE), words after a ruled-out item in its clause ask about it unless they
+// are all of the closed list (TAIL_OK), a room on a storey is no cap, the unclear question says
+// «بما كتبته عنه» for an item with words of its own (how), and the form reader drops invisible marks.
 // No DOM, provider or npm dependency.
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {statedRooms, roomSizes, statesExtraLevel, namesBasement, ruledMentions, ruledOutWords, NEGATION, NOT_NEEDED,
-  IN_CLAUSE, ABSENT_METRIC, ABSENT_SHOWN, ONLY_ASKED, EXCEPT, BE_NOT, BE_THERE, PREDICATE, WHOLE_BUILDING, LEVEL_MAX_METRIC,
+  IN_CLAUSE, ABSENT_METRIC, ABSENT_SHOWN, ONLY_ASKED, EXCEPT, BE_NOT, BE_THERE, TAIL_OK, TAIL_NEW, LIST_POSITIVE, LEVEL_MAX_METRIC,
   levelCap, unclearItems, unclearQuestion, analyzeBrief, levelMaxShown, levelMaxKept, briefLevelCap, buildBriefProgram,
   buildStatedProgram} from '../../public/app/core/brief-program.mjs';
 import {basementRuledOut} from '../../public/app/core/plot-rules.mjs';
@@ -52,7 +57,7 @@ out = {"rows": [[strip(r) for r in BC.extract(b) if BC.every_path(r)] for b in b
        "parking": [P.basement_ruled_out(b) for b in briefs],
        "keys": keys,
        "words": [BC.NEGATION, BC.NOT_NEEDED, BC.IN_CLAUSE, BC.ABSENT_METRIC, BC.ABSENT_SHOWN],
-       "words2": [BC.ONLY_ASKED, BC.EXCEPT, BC.BE_NOT, BC.BE_THERE, BC.PREDICATE, BC.WHOLE_BUILDING, BC.LEVEL_MAX_METRIC],
+       "words2": [BC.ONLY_ASKED, BC.EXCEPT, BC.BE_NOT, BC.BE_THERE, BC.TAIL_OK, BC.TAIL_NEW, BC.LIST_POSITIVE, BC.LEVEL_MAX_METRIC],
        "levels": [[r["expected"] for r in BC.extract(b) if r["metric"] == "level_count"] for b in briefs],
        "shown": [[BC.level_max_kept(n), BC.level_max_shown(n, " بدون  دور ثالث "), BC.level_max_shown(n)] for n in range(1, 12)]}
 print(json.dumps(out, ensure_ascii=False))`;
@@ -70,10 +75,11 @@ const PAGE_KEYS = new Set([...roomWords.rooms, ...roomWords.majlis, roomWords.li
 check('one negation pattern: the page holds the same words as the server', () => {
   assert.deepEqual([NEGATION, NOT_NEEDED, IN_CLAUSE, ABSENT_METRIC, ABSENT_SHOWN], py.words);
   assert.equal(cases.filter(c => c.group.startsWith('A22')).length, 62);
-  assert.deepEqual([ONLY_ASKED, EXCEPT, BE_NOT, BE_THERE, PREDICATE, WHOLE_BUILDING, LEVEL_MAX_METRIC], py.words2);
+  assert.deepEqual([ONLY_ASKED, EXCEPT, BE_NOT, BE_THERE, TAIL_OK, TAIL_NEW, LIST_POSITIVE, LEVEL_MAX_METRIC], py.words2);
   assert.equal(cases.filter(c => c.group.startsWith('R2 ')).length, 104);
   assert.equal(cases.filter(c => c.group.startsWith('R3 ')).length, 14);
   assert.equal(cases.filter(c => c.group.startsWith('R4 ')).length, 38);
+  assert.equal(cases.filter(c => c.group.startsWith('R5 ')).length, 31);
 });
 
 check('every phrase gives the same rows on the page as on the server', () => {
@@ -146,6 +152,24 @@ check('round 3: the floor count a phrase states is the same on the page as on th
     assert.deepEqual(analyzeBrief(brief).candidates.filter(x => x.metric === 'level_count'), [], brief);
 });
 
+check('round 5: the form reader drops invisible marks as the server does, and quotes the brief itself', () => {
+  // Decision 7: «دو‌رين» (a zero-width non-joiner inside) reads «دورين», not «دو رين»; the span,
+  // words and id of each candidate are the brief's own, marks included.
+  const ZWNJ = String.fromCodePoint(0x200c), BOM = String.fromCodePoint(0xfeff);
+  for (const brief of ['فيلا دو' + ZWNJ + 'رين، بدون قبو', 'فيلا 3 أد' + ZWNJ + 'وار' + BOM + '، بدون مسبح',
+    BOM + 'ما' + ZWNJ + 'بي مسبح، فيلا دورين على أرض 20 × 3' + ZWNJ + '0 م']) {
+    const found = analyzeBrief(brief).candidates;
+    assert.ok(found.some(c => c.metric === 'level_count'), brief);
+    for (const c of found) {
+      assert.equal(Array.from(brief).slice(c.source_span.start, c.source_span.end).join(''), c.evidence, brief);
+      assert.ok(!c.id.startsWith('text-') || c.id.startsWith('text-' + c.source_span.start + '-'), brief);
+    }
+  }
+  assert.deepEqual(analyzeBrief('فيلا دو' + ZWNJ + 'رين').candidates.map(c => [c.metric, c.expected]), [['level_count', 2]]);
+  assert.deepEqual(analyzeBrief('فيلا 20 × 3' + ZWNJ + '0 م').candidates.map(c => c.expected),
+    analyzeBrief('فيلا 20 × 30 م').candidates.map(c => c.expected));
+});
+
 check('round 3: a storey count typed above the cap is asked before any paid call', () => {
   const brief = 'فيلا، بدون دور ثالث';
   assert.deepEqual(briefLevelCap(brief), {n: 3, words: 'بدون دور ثالث'});
@@ -163,7 +187,7 @@ check('what is unclear is asked before generation in the words the review notes 
   cases.forEach((c, i) => {
     const items = unclearItems(c.brief);
     assert.deepEqual(items.map(x => [x.id, x.quote, x.word, x.bare, x.feminine,
-      x.others.map(o => [o.key, o.word, o.bare, o.feminine])]), py.unclear[i], label(c));
+      x.others.map(o => [o.key, o.word, o.bare, o.feminine]), x.how]), py.unclear[i], label(c));
     assert.deepEqual(items.map(x => x.id), c.unclear || [], label(c));
     assert.deepEqual(items.map(unclearQuestion), py.questions[i], label(c));
     const asked = analyzeBrief(c.brief).questions;

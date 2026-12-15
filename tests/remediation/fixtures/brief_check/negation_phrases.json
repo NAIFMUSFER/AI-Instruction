@@ -1,6 +1,6 @@
 {
  "schema": "acs.negation-phrases/1",
- "_note": "FB-04: what the brief rules out, and what it still asks for. Read by tests/remediation/test_negation_requirements.py (acs_brief_check, acs_dwelling_zoning) and tests/remediation/test_negation_parity.mjs (public/app/core/brief-program.mjs). absent: the exact keys of the «لا يُرسم» rows; present: keys that must be asked for. level_max: the «عدد الأدوار» cap row a storey ruled out by its order gives (none when absent; round 3: the ground floor is «الأرضي» and the orders count above it, so «بدون دور ثالث» keeps 3); unclear: the ids of the items asked about before generation and noted by the review (acs_brief_check.unclear_items; none when absent). Sources: the 62 Saudi spellings of readiness study A22, the negation and scope cases of A15, the positive forms, the D1-80 scope cases, and (FB-04 round 2) the GM's probe of 15 Dec with the emphatic, exclusive, exception, predicate, existential, ordinal, ambiguous-و and why-not families of his decisions, and the item said with «بـ/لـ» after a ruling-out word (prepositional); (FB-04 round 3) the floor convention, a floor list beside a negation in another clause, and a storey left unclear; (FB-04 round 4) the reviewer's probes: a negation about where an item goes, what it faces, its size or its quality (the item is kept), the item said before the negation, a negation heading a list, the third item of a list, caps in more words, a floor ruled out after a floor list, direction marks and plurals. Expected values are what the product should do.",
+ "_note": "FB-04: what the brief rules out, and what it still asks for. Read by tests/remediation/test_negation_requirements.py (acs_brief_check, acs_dwelling_zoning) and tests/remediation/test_negation_parity.mjs (public/app/core/brief-program.mjs). absent: the exact keys of the «لا يُرسم» rows; present: keys that must be asked for. level_max: the «عدد الأدوار» cap row a storey ruled out by its order gives (none when absent; round 3: the ground floor is «الأرضي» and the orders count above it, so «بدون دور ثالث» keeps 3); unclear: the ids of the items asked about before generation and noted by the review (acs_brief_check.unclear_items; none when absent). Sources: the 62 Saudi spellings of readiness study A22, the negation and scope cases of A15, the positive forms, the D1-80 scope cases, and (FB-04 round 2) the GM's probe of 15 Dec with the emphatic, exclusive, exception, predicate, existential, ordinal, ambiguous-و and why-not families of his decisions, and the item said with «بـ/لـ» after a ruling-out word (prepositional); (FB-04 round 3) the floor convention, a floor list beside a negation in another clause, and a storey left unclear; (FB-04 round 4) the reviewer's probes: a negation about where an item goes, what it faces, its size or its quality (the item is kept), the item said before the negation, a negation heading a list, the third item of a list, caps in more words, a floor ruled out after a floor list, direction marks and plurals; (FB-04 round 5) a list after «بدون:» or «ما نبي:» ending at the first item with a positive marker, an item followed by words of its clause (ruled out only when they come from the closed list: «على الإطلاق»، «حاليًا»، «في التصميم»…; otherwise asked about, which also changed R4-P01..P10 from kept to asked about), a room on a storey that is no cap, and an invisible mark inside a word. Expected values are what the product should do.",
  "cases": [
   {
    "id": "A22-B01",
@@ -3454,18 +3454,20 @@
    "group": "R4 placement",
    "brief": "فيلا دورين، ما نبي المسبح قدام المجلس",
    "absent": [],
-   "present": [
-    "pool"
-   ],
-   "level_count": 2
+   "present": [],
+   "level_count": 2,
+   "unclear": [
+    "brief-unclear-pool"
+   ]
   },
   {
    "id": "R4-P02",
    "group": "R4 placement",
    "brief": "فيلا دورين، لا تحط المسبح قدام المجلس",
    "absent": [],
-   "present": [
-    "pool"
+   "present": [],
+   "unclear": [
+    "brief-unclear-pool"
    ]
   },
   {
@@ -3473,8 +3475,9 @@
    "group": "R4 placement",
    "brief": "فيلا دورين، لا تسوي المسبح جنب المجلس",
    "absent": [],
-   "present": [
-    "pool"
+   "present": [],
+   "unclear": [
+    "brief-unclear-pool"
    ]
   },
   {
@@ -3482,8 +3485,9 @@
    "group": "R4 placement",
    "brief": "فيلا دورين، لا يطل المسبح على الشارع",
    "absent": [],
-   "present": [
-    "pool"
+   "present": [],
+   "unclear": [
+    "brief-unclear-pool"
    ]
   },
   {
@@ -3491,8 +3495,9 @@
    "group": "R4 placement",
    "brief": "فيلا دورين، لا تفتح المصعد على المجلس",
    "absent": [],
-   "present": [
-    "elevator"
+   "present": [],
+   "unclear": [
+    "brief-unclear-elevator"
    ]
   },
   {
@@ -3500,8 +3505,9 @@
    "group": "R4 placement",
    "brief": "فيلا دورين، لا يقل المسبح عن 8 م",
    "absent": [],
-   "present": [
-    "pool"
+   "present": [],
+   "unclear": [
+    "brief-unclear-pool"
    ]
   },
   {
@@ -3509,15 +3515,19 @@
    "group": "R4 placement",
    "brief": "فيلا دورين، المسبح مو لازم يكون كبير",
    "absent": [],
-   "present": []
+   "present": [],
+   "unclear": [
+    "brief-unclear-pool"
+   ]
   },
   {
    "id": "R4-P08",
    "group": "R4 placement",
    "brief": "فيلا دورين، ما نبي المسبح كبير",
    "absent": [],
-   "present": [
-    "pool"
+   "present": [],
+   "unclear": [
+    "brief-unclear-pool"
    ]
   },
   {
@@ -3525,14 +3535,20 @@
    "group": "R4 placement",
    "brief": "فيلا، ما نبي الدور الثالث كبير",
    "absent": [],
-   "present": []
+   "present": [],
+   "unclear": [
+    "brief-unclear-level"
+   ]
   },
   {
    "id": "R4-P10",
    "group": "R4 placement",
    "brief": "فيلا، الدور الثالث مو لازم يكون كامل",
    "absent": [],
-   "present": []
+   "present": [],
+   "unclear": [
+    "brief-unclear-level"
+   ]
   },
   {
    "id": "R4-M01",
@@ -3792,6 +3808,329 @@
     "pool"
    ],
    "present": []
+  },
+  {
+   "id": "R5-K01",
+   "group": "R5 list head",
+   "brief": "فيلا دورين، بدون: قبو، ومع مسبح ومصعد",
+   "absent": [
+    "basement"
+   ],
+   "present": [
+    "elevator",
+    "pool"
+   ],
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "R5-K02",
+   "group": "R5 list head",
+   "brief": "فيلا دورين، ما نبي: قبو، نبي مسبح بداله",
+   "absent": [
+    "basement"
+   ],
+   "present": [
+    "pool"
+   ],
+   "level_count": 2
+  },
+  {
+   "id": "R5-K03",
+   "group": "R5 list head",
+   "brief": "فيلا دورين، قبو؟ لا: نبي مسبح بداله",
+   "absent": [
+    "basement"
+   ],
+   "present": [
+    "pool"
+   ],
+   "level_count": 2
+  },
+  {
+   "id": "R5-K04",
+   "group": "R5 list head",
+   "brief": "فيلا دورين.\nبدون:\n1. قبو\n2. ملحق\n3. مسبح مطلوب",
+   "absent": [
+    "annex",
+    "basement"
+   ],
+   "present": [
+    "pool"
+   ],
+   "level_count": 2
+  },
+  {
+   "id": "R5-K05",
+   "group": "R5 list head",
+   "brief": "فيلا دورين.\nما نبي:\nقبو\nملحق",
+   "absent": [
+    "annex",
+    "basement"
+   ],
+   "present": [],
+   "level_count": 2,
+   "extra_level": false
+  },
+  {
+   "id": "R5-K06",
+   "group": "R5 list head",
+   "brief": "فيلا دورين.\nما نبي:\nقبو\nمسبح\n\nنبي مصعد",
+   "absent": [
+    "basement",
+    "pool"
+   ],
+   "present": [
+    "elevator"
+   ],
+   "level_count": 2
+  },
+  {
+   "id": "R5-K07",
+   "group": "R5 list head",
+   "brief": "فيلا دورين، بدون: مسبح، مصعد، لكن نبي ملحق",
+   "absent": [
+    "elevator",
+    "pool"
+   ],
+   "present": [],
+   "extra_level": true
+  },
+  {
+   "id": "R5-T01",
+   "group": "R5 closed tail",
+   "brief": "فيلا دورين، ما نبي مصعد على الإطلاق",
+   "absent": [
+    "elevator"
+   ],
+   "present": [],
+   "level_count": 2
+  },
+  {
+   "id": "R5-T02",
+   "group": "R5 closed tail",
+   "brief": "فيلا دورين، بدون مسبح في الوقت الحالي",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "R5-T03",
+   "group": "R5 closed tail",
+   "brief": "فيلا دورين، المسبح ممنوع في التصميم",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "R5-T04",
+   "group": "R5 closed tail",
+   "brief": "فيلا دورين، القبو مو لازم في المشروع",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "extra_level": false,
+   "asks_basement": false,
+   "level_count": 2
+  },
+  {
+   "id": "R5-T05",
+   "group": "R5 closed tail",
+   "brief": "فيلا دورين، لا نريد قبو على الإطلاق",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "extra_level": false,
+   "asks_basement": false,
+   "level_count": 2
+  },
+  {
+   "id": "R5-T06",
+   "group": "R5 closed tail",
+   "brief": "فيلا دورين، بدون قبو نهائيًا",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "R5-T07",
+   "group": "R5 closed tail",
+   "brief": "فيلا دورين، ما نبي مسبح حاليًا",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "R5-T08",
+   "group": "R5 closed tail",
+   "brief": "فيلا دورين، بدون مصعد في هذه المرحلة",
+   "absent": [
+    "elevator"
+   ],
+   "present": []
+  },
+  {
+   "id": "R5-T09",
+   "group": "R5 closed tail",
+   "brief": "فيلا دورين، لا يكون قبو تحت الفيلا",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "R5-T10",
+   "group": "R5 closed tail",
+   "brief": "فيلا دورين، المصعد ما نحتاجه أصلًا",
+   "absent": [
+    "elevator"
+   ],
+   "present": []
+  },
+  {
+   "id": "R5-T11",
+   "group": "R5 closed tail",
+   "brief": "فيلا دورين، بدون مسبح ابدا",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "R5-T12",
+   "group": "R5 closed tail",
+   "brief": "فيلا دورين، المسبح ما نبيه بالمرة",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "R5-Q01",
+   "group": "R5 asked about",
+   "brief": "فيلا دورين، المسبح ما نبيه إلا صغير",
+   "absent": [],
+   "present": [],
+   "unclear": [
+    "brief-unclear-pool"
+   ]
+  },
+  {
+   "id": "R5-Q02",
+   "group": "R5 asked about",
+   "brief": "فيلا دورين، المسبح ما نبيه بالواجهة",
+   "absent": [],
+   "present": [],
+   "unclear": [
+    "brief-unclear-pool"
+   ]
+  },
+  {
+   "id": "R5-Q03",
+   "group": "R5 asked about",
+   "brief": "فيلا دورين، بدون مسبح خاص",
+   "absent": [],
+   "present": [],
+   "unclear": [
+    "brief-unclear-pool"
+   ]
+  },
+  {
+   "id": "R5-Q04",
+   "group": "R5 asked about",
+   "brief": "فيلا دورين، بدون مصعد بين الأدوار",
+   "absent": [],
+   "present": [],
+   "unclear": [
+    "brief-unclear-elevator"
+   ]
+  },
+  {
+   "id": "R5-Q05",
+   "group": "R5 asked about",
+   "brief": "فيلا دورين، ما نبي مسبح لكن نبي مكان له",
+   "absent": [],
+   "present": [],
+   "unclear": [
+    "brief-unclear-pool"
+   ]
+  },
+  {
+   "id": "R5-Q06",
+   "group": "R5 asked about",
+   "brief": "فيلا دورين، بدون قبو كبير",
+   "absent": [],
+   "present": [],
+   "unclear": [
+    "brief-unclear-basement"
+   ],
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "R5-Q07",
+   "group": "R5 asked about",
+   "brief": "فيلا دورين، بدون مسبح خاص ومصعد",
+   "absent": [],
+   "present": [],
+   "unclear": [
+    "brief-unclear-pool"
+   ]
+  },
+  {
+   "id": "R5-S01",
+   "group": "R5 room on a storey",
+   "brief": "فيلا أرضي وأول وثاني، بدون مطبخ الدور الثاني",
+   "absent": [],
+   "present": [],
+   "level_count": 3
+  },
+  {
+   "id": "R5-S02",
+   "group": "R5 room on a storey",
+   "brief": "فيلا، بدون درج الدور الثالث",
+   "absent": [],
+   "present": []
+  },
+  {
+   "id": "R5-S03",
+   "group": "R5 room on a storey",
+   "brief": "فيلا، بدون دور ثالث كبير",
+   "absent": [],
+   "present": [],
+   "unclear": [
+    "brief-unclear-level"
+   ]
+  },
+  {
+   "id": "R5-S04",
+   "group": "R5 room on a storey",
+   "brief": "فيلا، بدون الدور الثالث",
+   "absent": [],
+   "present": [],
+   "level_max": 3
+  },
+  {
+   "id": "R5-Z01",
+   "group": "R5 marks",
+   "brief": "فيلا دو‌رين، بدون قبو",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "extra_level": false,
+   "asks_basement": false,
+   "level_count": 2
   }
  ]
 }

@@ -2538,7 +2538,7 @@ Declined with reasons in the round's report:
   the time each was applied (DB-06); visit, sign-up and download events with a source
   (PC-10).
 
-## KI-40 · What the brief rules out: the known limits of the word rules (OPEN, FB-04 rounds 3 and 4, 2026-12-15)
+## KI-40 · What the brief rules out: the known limits of the word rules (OPEN, FB-04 rounds 3, 4 and 5, 2026-12-15)
 
 - **An item said with «بـ/لـ» after a ruling-out word is read by a word list, not by
   grammar** (GM decision 6, kept as a known limit). In «لا يكون بالمسبح سلم»، «بدون سلم
@@ -2565,39 +2565,76 @@ Declined with reasons in the round's report:
   qualified-sentence hold-back); «فيلا أرضي + 1» is two storeys on the page and no count on
   the server (`acs_brief_check._found_levels`). `tests/remediation/test_negation_parity.mjs`
   names the three fixture phrases of the first.
-- **Round 4: a negation about where an item goes, what it faces, its size or its quality keeps
-  the item, by a general rule with a lexical edge.** After any ruling-out word, before or
-  after the item, an item followed by «يكون/تكون/يصير/تصير» or a word of `PREDICATE` is given
-  a place, a size or a quality, so it is not ruled out («ما نبي المسبح قدام المجلس»، «لا تحط
-  المسبح قدام المجلس»، «لا يطل المسبح على الشارع»، «لا يقل المسبح عن 8 م»، «المسبح مو لازم
-  يكون كبير»). Said with «ال» it is asked for; said without, it is neither ruled out nor
-  asked for. What stays lexical is the `PREDICATE` list itself (places, «عن»، and the quality
-  words كبير، صغير، كامل، مسقوف، مغطي، مغلق، مكيف، مستقل، منفصل، مشترك، خاص and the rest): a
-  quality word missing from it («ما نبي المسبح مالح») leaves the item ruled out. In an edit,
-  «شيل X من … وحطه …» moves X by the verbs of `_MOVED` (حط، انقل، خل، اجعل، ضع، ود، رجع، سو
-  with their pronouns, or «من … إلى»); a verb missing from it makes the edit a removal.
-  Files: `acs_brief_check.py` (`PREDICATE`, `_PLACED`, `_placed`, `_ruled_after`, `_MOVED`)
-  and `public/app/core/brief-program.mjs` (`PREDICATE`, `PLACED`, `placed`, `ruledAfter`,
-  `MOVED`).
+- **Round 5 (GM decision 2, replacing round 4's `PREDICATE`): words after a ruled-out item ask
+  about it, unless they come from a closed list.** Before or after the item, any words of its
+  clause after it make it asked about («بدون مسبح خاص»، «المسبح ما نبيه إلا صغير»، «ما نبي
+  المسبح قدام المجلس»، «لا يقل المسبح عن 8 م»); it stays ruled out only when they are all of
+  `TAIL_OK`: ابدا، ابد، نهائيا، اصلا، على الاطلاق، حاليا، في الوقت الحالي، في هذه المرحلة،
+  بالمرة، تماما، خالص; the whole building (في/بـ + التصميم، المشروع، البيت، الفيلا، المبنى؛
+  تحت الفيلا/البيت؛ من التصميم/المخطط/المشروع/الرسم/النسخة); and courtesy words (لو سمحت،
+  لو سمحتم، اذا سمحت، من فضلك، من فضلكم، الله يعافيك، رجاء، الرجاء). «ابد»، the «بـ» forms
+  and «من التصميم» are ours beside the GM's list. A synonym missing from it («إطلاقًا»،
+  «بتاتًا») or a reason («لأن الأرض صغيرة») asks about the item, never rules it out. The
+  words stop at «و» (a new item: so «بدون مسبح واسع» reads «واسع» as one and rules the pool
+  out), at «او»، at a negation or a word of wanting (`TAIL_NEW`), at another item, and at
+  «لكن/بس» when another item follows («بدون مصعد لكن مع تأسيس مصعد»). Kept as a name, not as
+  words about the item: a first word with «لل» («بدون مسبح للأطفال»), a first «ال» word after
+  an item said with «ال» («ما نبي للمسبح الكبير»، R2-B20/B21 unchanged), and the words of
+  the item's own label («بدون سينما منزلية»). In an edit, an item so left unclear changes no
+  row, as any unclear request (`follow_chat_request`); the review reads the brief's rows.
+  R4-P01..P10 of the fixture moved from kept to asked about with this decision. «بدون قبو بس»
+  is asked about («بس» alone is not in the list). Files: `acs_brief_check.py` (`TAIL_OK`,
+  `TAIL_NEW`, `_tail`, `_name_rest`) and `public/app/core/brief-program.mjs` (`TAIL_OK`,
+  `TAIL_NEW`, `tail`, `nameRest`). `tests/remediation/test_negation_fuzz.mjs` crosses the
+  forms, items and words and holds both readers to it.
+- **Round 5 (decision 4): a room or element on a storey is no cap, by a heuristic.** «بدون
+  مطبخ الدور الثاني»، «شيل غرف الدور الثاني»: a definite storey right after a word that is
+  not a filler, a want or an add word is the second part of a construct; said item-first, a
+  word of its clause before it that is not a lead word (`_LEADS`) makes it one. A construct
+  basement («بدون مطبخ القبو») is read as before (below). Files: `acs_brief_check.py`
+  (`_of_storey`, `said_state`), page `ofStorey`, `saidState`.
+- **Round 4: a negation about where an item goes keeps it when moved in an edit.** «شيل X من
+  … وحطه …» moves X by the verbs of `_MOVED` (حط، انقل، خل، اجعل، ضع، ود، رجع، سو with their
+  pronouns, or «من … إلى»); a verb missing from it makes the edit a removal.
 - **Round 4: the item said before the negation, and a negation heading a list, are read by
   word lists.** `NOT_NEEDED` reads a word of wanting with the pronoun of the item after it
   («المسبح ما نبيه»، «المصعد ما نحتاجه»، «… ما نبيهم»), «مو/ماني محتاج(ين)» and «لا/ما يوجد»
   at the end of a clause; a word of wanting missing from it leaves the item asked for. A list
   heading is a ruling-out word then «:» («بدون: مسبح، مصعد»، «ما نبي:» then lines); its items
   run to «.»، «؛»، «!»، «؟» and may start with «-»، «–»، «•»، «*»، «·»، «▪» or a number
-  (`_LIST_HEAD`, `_BULLET`, `_LIST_STOP`; page `LIST_HEAD`, `BULLET`, `LIST_STOP`).
-- **Round 4: an ask for more storeys in an edit is read by a word list.** `_WANTS_STOREY`
-  (أضف، ضيف، زد، زود، نبي، ابي، ابغى، نريد، ودنا، بدنا، نحتاج …) before a storey above the
-  cap, or `_STOREYS_TO` («زد عدد الأدوار إلى 4»), or a count above the cap («اجعلها 4
-  أدوار»), replaces the cap with a note quoting both; a verb missing from the list leaves the
-  cap. The page has no edits, so this is the server's alone (`_follow_level_cap`).
+  (`_LIST_HEAD`, `_BULLET`, `_LIST_STOP`; page `LIST_HEAD`, `BULLET`, `LIST_STOP`). Round 5
+  (decision 1): lines with no mark after an empty heading line are items to a blank line, a
+  line ending in «:» or the end; the list ends at the first item with a positive marker
+  (`LIST_POSITIVE`: مع، نبي، نبغي، نبغا، ابي، ابغي، ابغا، نريد، اريد، مطلوب/ة، بداله، بدالها،
+  بدلها، لكن، بس نبي), which is asked for with the items after it; «لكن/بس» said after an
+  item of its own part leaves that item in the list, asked about by the words after it.
+  A marker missing from the list leaves the item ruled out.
+- **Round 5 (decision 3, replacing round 4): only an add or raise verb lifts the cap in an
+  edit, by a word list.** `_RAISE` (أضف، ضف، ضيف، أضيف، زد، زيد، ارفع، زوّد، add، raise, with
+  «لو سمحت/من فضلك/الرجاء» before it and their pronouns) at the head of the clause, before a
+  storey above the cap with only fillers between, or before a count above it, lifts the cap
+  with a note quoting both. A count or a storey asked for otherwise («اجعلها/خلها/نبيها 4
+  أدوار»، «نبي دور ثالث») is asked about (round 3, decision 2): a note, no lift, no block.
+  `_NEVER_MORE` (؟، ليش، ليه، لماذا، كيف، غلط، خطأ، ما طلبت، قلل، نزّل، خفّض، احذف، شيل)
+  in the clause, or a storey named in what he says of it («نبي الدور الثالث يكون سطح بس»),
+  does neither. A verb missing from `_RAISE` asks instead of lifting. The cap he states in an
+  edit is quoted as «طلبتَ في تعديلك «…»», his words cut between words (`_cut_words`). The
+  page has no edits, so this is the server's alone (`_follow_level_cap`).
 - **Round 4: «فيلا أرضي وأول والثاني لا» with no comma reads no storey count**, on both
   readers: «وأول» is one word from «والثاني لا», and the reader cannot tell which floor «لا»
   rules out. With a comma («فيلا أرضي وأول، والثاني لا») it is two storeys.
 - **Round 4: marks a reader cannot see.** The server and the page's `plainMap` drop U+200B to
-  U+200F, U+061C, U+2066 to U+2069 and U+FEFF before reading. The page's `normal()` keeps each
-  character's place, so it turns them into a space instead: a mark inside a word splits the
-  word for the page's form reader (`analyzeBrief`) and not for the server.
+  U+200F, U+061C, U+2066 to U+2069 and U+FEFF before reading. Round 5 (decision 7): the
+  page's form reader (`analyzeBrief`) drops them too, with no space left behind, and quotes
+  each candidate in the brief's own characters, marks included. The page's `normal()` still
+  keeps each character's place for the readers that call it directly (`roomSizes`,
+  `flatSpans`, `flatCounts`), so a mark inside a word splits it there; a size with a mark
+  inside its words is read by neither reader's stated rows (`statedRooms`, `extract`).
+- **Round 5: the dual is not read.** «بدون مسبحين» names no item: the words of most items
+  (`acs_room_words.json`) have no dual form, so neither reader rules the pool out or asks
+  about it. Left as a note (GM decision 7).
+- **Round 5: a construct basement is read as before.** «بدون مطبخ القبو» rules the basement
+  out, as in round 4; decision 4's construct rule covers the storeys by their order only.
 
 ---
 
