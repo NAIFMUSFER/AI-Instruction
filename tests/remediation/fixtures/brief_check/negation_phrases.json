@@ -1,6 +1,6 @@
 {
  "schema": "acs.negation-phrases/1",
- "_note": "FB-04: what the brief rules out, and what it still asks for. Read by tests/remediation/test_negation_requirements.py (acs_brief_check, acs_dwelling_zoning) and tests/remediation/test_negation_parity.mjs (public/app/core/brief-program.mjs). absent: the exact keys of the «لا يُرسم» rows; present: keys that must be asked for. level_max: the «عدد الأدوار» cap row a storey ruled out by its order gives (none when absent); unclear: the ids of the items asked about before generation and noted by the review (acs_brief_check.unclear_items; none when absent). Sources: the 62 Saudi spellings of readiness study A22, the negation and scope cases of A15, the positive forms, the D1-80 scope cases, and (FB-04 round 2) the GM's probe of 15 Dec with the emphatic, exclusive, exception, predicate, existential, ordinal, ambiguous-و and why-not families of his decisions. Expected values are what the product should do.",
+ "_note": "FB-04: what the brief rules out, and what it still asks for. Read by tests/remediation/test_negation_requirements.py (acs_brief_check, acs_dwelling_zoning) and tests/remediation/test_negation_parity.mjs (public/app/core/brief-program.mjs). absent: the exact keys of the «لا يُرسم» rows; present: keys that must be asked for. level_max: the «عدد الأدوار» cap row a storey ruled out by its order gives (none when absent); unclear: the ids of the items asked about before generation and noted by the review (acs_brief_check.unclear_items; none when absent). Sources: the 62 Saudi spellings of readiness study A22, the negation and scope cases of A15, the positive forms, the D1-80 scope cases, and (FB-04 round 2) the GM's probe of 15 Dec with the emphatic, exclusive, exception, predicate, existential, ordinal, ambiguous-و and why-not families of his decisions, and the item said with «بـ/لـ» after a ruling-out word (prepositional). Expected values are what the product should do.",
  "cases": [
   {
    "id": "A22-B01",
@@ -3058,6 +3058,254 @@
    "present": [
     "elevator"
    ]
+  },
+  {
+   "id": "R2-R07",
+   "group": "R2 predicate",
+   "brief": "فيلا دورين، ما يكون المسبح داخل الفيلا",
+   "absent": [],
+   "present": [
+    "pool"
+   ]
+  },
+  {
+   "id": "R2-R08",
+   "group": "R2 predicate",
+   "brief": "فيلا دورين، ما تكون غرفة السائق داخل الفيلا",
+   "absent": [],
+   "present": [
+    "driver_room"
+   ]
+  },
+  {
+   "id": "R2-Z05",
+   "group": "R2 existential",
+   "brief": "فيلا دورين، ما يكون بالفيلا قبو",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false
+  },
+  {
+   "id": "R2-Z06",
+   "group": "R2 existential",
+   "brief": "فيلا دورين، لا يكون في الفيلا مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "R2-Z07",
+   "group": "R2 existential",
+   "brief": "فيلا دورين، لا يكون داخل البيت قبو",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false
+  },
+  {
+   "id": "R2-Z08",
+   "group": "R2 existential",
+   "brief": "فيلا دورين، ما تكون في البيت غرفة خادمة",
+   "absent": [
+    "maid_room"
+   ],
+   "present": []
+  },
+  {
+   "id": "R2-B01",
+   "group": "R2 prepositional",
+   "brief": "فيلا دورين، لا يكون بالمسبح سلم",
+   "absent": [],
+   "present": [
+    "pool"
+   ]
+  },
+  {
+   "id": "R2-B02",
+   "group": "R2 prepositional",
+   "brief": "فيلا دورين، ما يكون للمصعد باب على المجلس",
+   "absent": [],
+   "present": [
+    "elevator"
+   ]
+  },
+  {
+   "id": "R2-B03",
+   "group": "R2 prepositional",
+   "brief": "فيلا دورين، بدون سلم للمسبح",
+   "absent": [],
+   "present": [
+    "pool"
+   ]
+  },
+  {
+   "id": "R2-B04",
+   "group": "R2 prepositional",
+   "brief": "فيلا دورين، ما نبي للمسبح سور",
+   "absent": [],
+   "present": [
+    "pool"
+   ]
+  },
+  {
+   "id": "R2-B05",
+   "group": "R2 prepositional",
+   "brief": "فيلا دورين، بدون نوافذ بالقبو",
+   "absent": [],
+   "present": [],
+   "asks_basement": true,
+   "extra_level": true
+  },
+  {
+   "id": "R2-B06",
+   "group": "R2 prepositional",
+   "brief": "فيلا دورين، لا يكون للملحق مطبخ",
+   "absent": [],
+   "present": [],
+   "extra_level": true
+  },
+  {
+   "id": "R2-B07",
+   "group": "R2 prepositional",
+   "brief": "فيلا دورين، بدون باب للمصعد",
+   "absent": [],
+   "present": [
+    "elevator"
+   ]
+  },
+  {
+   "id": "R2-B08",
+   "group": "R2 prepositional",
+   "brief": "فيلا دورين، ما فيه بالمسبح سلم",
+   "absent": [],
+   "present": [
+    "pool"
+   ]
+  },
+  {
+   "id": "R2-B09",
+   "group": "R2 prepositional",
+   "brief": "فيلا دورين، لا يوجد بالقبو نوافذ",
+   "absent": [],
+   "present": [],
+   "asks_basement": true
+  },
+  {
+   "id": "R2-B10",
+   "group": "R2 prepositional",
+   "brief": "فيلا دورين، بدون سلم للمسبح وللمصعد",
+   "absent": [],
+   "present": [
+    "elevator",
+    "pool"
+   ]
+  },
+  {
+   "id": "R2-B11",
+   "group": "R2 prepositional",
+   "brief": "فيلا دورين، لا نحتاج للمسبح سور",
+   "absent": [],
+   "present": [
+    "pool"
+   ]
+  },
+  {
+   "id": "R2-B12",
+   "group": "R2 prepositional",
+   "brief": "فيلا دورين، ما ودي ببدروم",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false
+  },
+  {
+   "id": "R2-B13",
+   "group": "R2 prepositional",
+   "brief": "فيلا دورين، ما احتاج لمسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "R2-B14",
+   "group": "R2 prepositional",
+   "brief": "فيلا دورين، ما نحتاج للمسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "R2-B15",
+   "group": "R2 prepositional",
+   "brief": "فيلا دورين، ما ودي بالمسبح أبداً",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "R2-B16",
+   "group": "R2 prepositional",
+   "brief": "فيلا دورين، بدون حاجة لمسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "R2-B17",
+   "group": "R2 prepositional",
+   "brief": "فيلا دورين، لا نحتاج لمسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "R2-B18",
+   "group": "R2 prepositional",
+   "brief": "فيلا دورين، ما في داعي للمسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "R2-B19",
+   "group": "R2 prepositional",
+   "brief": "فيلا دورين، لا للمسبح ولا للمصعد",
+   "absent": [
+    "elevator",
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "R2-B20",
+   "group": "R2 prepositional",
+   "brief": "فيلا دورين، ما نبي للمسبح الكبير",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "R2-B21",
+   "group": "R2 prepositional",
+   "brief": "فيلا دورين، بدون مسبح للأطفال",
+   "absent": [
+    "pool"
+   ],
+   "present": []
   }
  ]
 }

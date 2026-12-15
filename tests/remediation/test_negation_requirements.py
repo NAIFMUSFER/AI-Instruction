@@ -77,14 +77,14 @@ class Phrases(unittest.TestCase):
         self.assertEqual(sum(g == "A15 negations" for g in groups), 48)
         self.assertEqual(sum(g.startswith("A15 negation-") for g in groups), 30 + 14 + 33 + 12)
         self.assertEqual(sum(g == "positive" for g in groups), 15)
-        # FB-04 round 2: the GM's probe of 15 Dec, the forms his decisions name and phrases of
-        # our own in every family of them.
+        # FB-04 round 2: the GM's probe of 15 Dec, the forms his decisions name, phrases of
+        # our own in every family of them, and the item said with «بـ/لـ» (prepositional).
         self.assertEqual(groups.count("R2 GM probe"), 25)
         families = ("emphatic", "exclusive", "exception", "predicate", "existential", "ordinal", "ambiguous-و",
-                    "why-not")
+                    "why-not", "prepositional")
         self.assertEqual({g for g in groups if g.startswith("R2 ") and g != "R2 GM probe"},
                          {"R2 " + f for f in families})
-        self.assertEqual(sum(c["id"].startswith("R2-") and c["group"] != "R2 GM probe" for c in CASES), 52)
+        self.assertEqual(sum(c["id"].startswith("R2-") and c["group"] != "R2 GM probe" for c in CASES), 79)
 
     def test_each_phrase_is_read_as_the_owner_meant_it(self):
         for case in CASES:
@@ -235,6 +235,24 @@ class EndToEnd(unittest.TestCase):
                       "فيلا دورين، مسبح لا"):
             with self.subTest(brief):
                 self.assertEqual(blocks(villa(), brief)[0], [])
+
+    def test_an_item_said_with_bi_or_li_is_where_the_thing_ruled_out_is(self):
+        # FB-04 round 2: «لا يكون بالمسبح سلم» asks for a pool with no ladder; it was a row that
+        # the pool be absent, and a design with the pool he asked for was blocked.
+        for brief, model in (("فيلا دورين، لا يكون بالمسبح سلم", villa(pool=True)),
+                             ("فيلا دورين، بدون سلم للمسبح", villa(pool=True)),
+                             ("فيلا دورين، ما نبي للمسبح سور", villa(pool=True)),
+                             ("فيلا دورين، ما يكون المسبح داخل الفيلا", villa(pool=True)),
+                             ("فيلا دورين، ما يكون للمصعد باب على المجلس", villa(lift=True))):
+            with self.subTest(brief):
+                self.assertEqual(blocks(model, brief)[0], [])
+        # After a word of wanting or needing, «بـ/لـ» marks the thing itself.
+        for brief, words in (("فيلا دورين، ما نحتاج للمسبح", "ما نحتاج للمسبح"),
+                             ("فيلا دورين، بدون حاجة لمسبح", "بدون حاجة لمسبح")):
+            with self.subTest(brief):
+                blocking, _ = blocks(villa(pool=True), brief)
+                self.assertEqual(len(blocking), 1)
+                self.assertIn("كتبتَ في وصفك «%s»" % words, blocking[0]["message"])
 
     def test_a_pool_asked_and_not_drawn_still_blocks(self):
         blocking, _ = blocks(villa(), "فيلا دورين مع مسبح")
@@ -449,6 +467,30 @@ class EveryPath(unittest.TestCase):
 
 
 # ── a written edit that rules something out, or asks for it back ─────────────
+
+class EveryPathPlaced(unittest.TestCase):
+    """«لا يكون بالمسبح سلم» on the designer path: the pool he asked for is no requirement
+    to leave it out, and the review holds nothing against it."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        db = SQLitePlanStore(Path(self.temp.name) / "plans.sqlite3")
+        db.create_project(PROJECT, owner_id=ACTOR)
+        self.store = SQLitePlanStoreAdapter(db)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_the_designer_path_keeps_the_pool(self):
+        for brief in ("فيلا دورين، لا يكون بالمسبح سلم", "فيلا دورين، ما يكون المسبح داخل الفيلا"):
+            with self.subTest(brief):
+                row = {"id": JOB, "expected_head": None, "resume_command": {"brief": brief, "action": "design"}}
+                rid = DW.admit(self.store, PROJECT, ACTOR, row, AD.normalise_building(villa(pool=True)))
+                rows = json.loads(S.workspace(self.store, PROJECT, ACTOR).get(rid).requirements_json)
+                self.assertNotIn(B.ABSENT_METRIC, {r["metric"] for r in rows})
+                issues = S.workspace(self.store, PROJECT, ACTOR).review(rid)["issues"]
+                self.assertEqual([i for i in issues if "المسبح" in str(i.get("message"))], [])
+
 
 class ChatRequests(unittest.TestCase):
     def follow(self, brief, text):

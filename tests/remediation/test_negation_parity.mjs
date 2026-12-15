@@ -63,7 +63,7 @@ check('one negation pattern: the page holds the same words as the server', () =>
   assert.deepEqual([NEGATION, NOT_NEEDED, IN_CLAUSE, ABSENT_METRIC, ABSENT_SHOWN], py.words);
   assert.equal(cases.filter(c => c.group.startsWith('A22')).length, 62);
   assert.deepEqual([ONLY_ASKED, EXCEPT, BE_NOT, BE_THERE, PREDICATE, WHOLE_BUILDING, LEVEL_MAX_METRIC], py.words2);
-  assert.equal(cases.filter(c => c.group.startsWith('R2 ')).length, 77);
+  assert.equal(cases.filter(c => c.group.startsWith('R2 ')).length, 104);
 });
 
 check('every phrase gives the same rows on the page as on the server', () => {

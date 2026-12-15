@@ -1187,7 +1187,8 @@ export const ABSENT_METRIC = 'stated_space_absent';
 export const ABSENT_SHOWN = 'لا يُرسم — كما في وصفك';
 const ABSENT_SPECS = [...roomWords.elements.map(e => [e.key, e.label, e.brief, 'element']),
   ...roomWords.rooms.map(r => [r.key, r.label, r.brief, 'room']), ...roomWords.majlis.map(r => [r.key, r.label, r.brief, 'majlis']),
-  ...roomWords.storeys.map(r => [r.key, r.label, r.brief, 'storey'])].map(([key, label, brief, kind]) => ({key, label, kind, words: wordsRe(brief)}));
+  ...roomWords.storeys.map(r => [r.key, r.label, r.brief, 'storey'])].map(([key, label, brief, kind]) =>
+  ({key, label, kind, words: wordsRe(brief), whole: new RegExp('^(?:' + jsWords(brief) + ')$', 'u')}));
 const ABSENT_KIND = Object.fromEntries(ABSENT_SPECS.map(s => [s.key, s.kind]));
 const NOT_W = '[^\\p{L}\\p{N}_]', IS_W = /[\p{L}\p{N}_]/u;
 const WORD_PREFIX = /^(?:[وبف]?لل|[وبلف]?(?:ال)?)$/u;
@@ -1219,20 +1220,45 @@ const prefixStart = (low, start) => {
 // (acs_brief_check.ONLY_ASKED, EXCEPT, BE_NOT, PREDICATE, WHOLE_BUILDING: the same text).
 // «ما أبي غير مسبح صغير» asks for it, and only it; «نبي كل شي إلا المسبح» rules it out; «لا يكون
 // المسبح قريب من المجلس» asks for it where it goes, while «ما يكون فيه مسبح» and «ما يكون مسبح»
-// said alone rule it out.
+// said alone rule it out, as «ما يكون بالفيلا قبو» does (the whole building before the item).
 export const ONLY_ASKED = String.raw`(?:غير|الا|سوي|سوى)`;
 export const EXCEPT = String.raw`(?:كل|اي)[^\S\n]+(?:شي|شيء|شيئ|حاجه)[^\S\n]+(?:(?:في)?ما[^\S\n]*عدا|عدا|الا|غير|سوي|باستثناء)`;
 export const BE_NOT = String.raw`[وف]?(?:لا|ما)[^\S\n]*(?:يكون|تكون|يصير|تصير)`;
-export const BE_THERE = String.raw`(?:فيه|فيها|به|بها|هناك|عندنا|عندي|لنا|لي)`;
+const WHOLE_PLACE = String.raw`(?:ال)?(?:فيلا|بيت|منزل|مبني|عماره|بنايه|تصميم|مشروع|مخطط|ارض|دار|قصر|سكن)`;
+export const BE_THERE = String.raw`(?:فيه|فيها|به|بها|هناك|عندنا|عندي|لنا|لي|(?:ب|(?:في|داخل)[^\S\n]+)` + WHOLE_PLACE + ')';
 export const PREDICATE = String.raw`(?:قريب|بعيد|جنب|بجنب|جانب|بجانب|بجوار|جوار|عند|قدام|امام|خلف|ورا|وراء|فوق|تحت|في|علي|مطل|يطل|تطل`
   + String.raw`|مكشوف|مفتوح|ظاهر|كبير|صغير|واسع|ضيق|عالي|منخفض|طويل|قصير|عميق|اكثر|اقل|اكبر|اصغر|اوسع|اضيق|اعلي`
   + String.raw`|ملاصق|ملتصق|لاصق|مقابل|مواجه|بين|داخل|خارج|مرئي)(?:ه|ين|ات)?`;
-export const WHOLE_BUILDING = String.raw`(?:في|داخل)[^\S\n]+(?:ال)?(?:فيلا|بيت|منزل|مبني|عماره|بنايه|تصميم|مشروع|مخطط|ارض|دار|قصر|سكن)`;
+export const WHOLE_BUILDING = String.raw`(?:في|داخل)[^\S\n]+` + WHOLE_PLACE;
 const ONLY_BEFORE = new RegExp(String.raw`(?:^|\s)(?:` + NEGATION + String.raw`)[^\S\n]+(?:` + IN_CLAUSE + String.raw`){0,2}` + ONLY_ASKED
   + String.raw`[^\S\n]+$`, 'u');
 const EXCEPT_BEFORE = new RegExp(String.raw`(?:^|\s)(?<neg>` + EXCEPT + String.raw`)[^\S\n]+$`, 'ud');
 const BE_BEFORE = new RegExp(String.raw`(?:^|\s)(?<neg>` + BE_NOT + String.raw`)(?<there>[^\S\n]+` + BE_THERE + String.raw`)?[^\S\n]+$`, 'ud');
-const PLACED = new RegExp(String.raw`^[^\S\n]+(?!` + WHOLE_BUILDING + `(?!${W}))` + PREDICATE + `(?!${W})`, 'u');
+const PLACED = new RegExp(String.raw`^[^\S\n]+` + PREDICATE + `(?!${W})`, 'u');
+const WHOLE = new RegExp(String.raw`^[^\S\n]+` + WHOLE_BUILDING + `(?!${W})`, 'u');
+const DEFINITE = new RegExp(String.raw`(?:^|[^\S\n])[وف]?(?:لل|[بلك]?ال)` + W, 'u');
+// «ما يكون المسبح داخل الفيلا» places the pool he asks for; «لا يكون قبو في الفيلا» rules one out
+// (acs_brief_check._placed).
+const placed = (low, start, end) => PLACED.test(low.slice(end)) && (DEFINITE.test(low.slice(start, end)) || !WHOLE.test(low.slice(end)));
+// «لا يكون بالمسبح سلم»، «بدون سلم للمسبح»، «ما نبي للمسبح سور»: the item said with «بـ/لـ» is where
+// or whose the thing ruled out is, and is asked for; «ما ودي ببدروم»، «ما نحتاج لمسبح» rule it out
+// (acs_brief_check._of_another).
+const FILLER = String.raw`ابد|ابدا|اصلا|نهائيا|بتاتا|خالص|حتي|حاليا|مره|اي`;
+const GAP_OBJECT = new RegExp(String.raw`^(?:` + FILLER + String.raw`|ا?بي|نبي|ا?بغي|ا?بغا|نبغي|نبغا|نريد|اريد|نحتاج|احتاج|يحتاج|تحتاج`
+  + String.raw`|ودي|ودنا|بدي|بدنا|يلزم|يلزمنا|حاجه|داعي|لزوم|ضروره)[^\S\n]+$`, 'u');
+const OF_NEXT = new RegExp(String.raw`^[^\S\n]+(?!ال|و)(?!(?:` + FILLER + String.raw`|لا|ما|مو|مب|مش|غير|ليس|ليست|ممنوع|ممنوعه)`
+  + String.raw`(?![^\s.،,؛;:!؟?]))[^\s0-9.،,؛;:!؟?]+`, 'u');
+const ofAnother = (low, start, end, whole, be, said) => {
+  const at = start + (low[start] === 'و' || low[start] === 'ف' ? 1 : 0);
+  if (at >= end || (low[at] !== 'ب' && low[at] !== 'ل')) return false;
+  const rest = low.slice(at + 1, end);
+  if (!['', 'ال', 'ل'].some(cut => rest.startsWith(cut) && whole.test(rest.slice(cut.length)))) return false;
+  if (be) return true;
+  const gap = said ? said.groups.gap : undefined;
+  if (gap && !GAP_OBJECT.test(gap)) return true;
+  const definite = rest.startsWith('ال') || (low[at] === 'ل' && rest.startsWith('ل'));
+  return definite && OF_NEXT.test(low.slice(end));
+};
 // «بدون قبو ومسبح»: an item said after «و» with no size is left unread (D1-80); the owner is asked
 // about it (unclear) when it is one of these, never an ordinary room (acs_brief_check.UNCLEAR_KEYS).
 const UNCLEAR_KEYS = new Set(roomWords.ask_when_unclear);
@@ -1249,12 +1275,12 @@ export function ruledMentions(low) {
     const start = prefixStart(low, m.index), end = m.index + m[0].length, word = m[0];
     if (spec.kind === 'storey' && (word.endsWith('ملحق') || word.endsWith('ملاحق')) && (ANNEX_GROUND.test(low.slice(end))
       || ((word === 'ملحق' || word === 'الملحق') && ANNEX_ATTACHED.test(low.slice(Math.max(0, m.index - 12), m.index))))) continue;
-    found.push({key: spec.key, start, end});
+    found.push({key: spec.key, start, end, whole: spec.whole});
   }
   found.sort((a, b) => a.start - b.start || b.end - a.end);
   const out = [];
   let last = null;
-  for (const {key, start, end} of found) {
+  for (const {key, start, end, whole} of found) {
     const window = wordStart(low, Math.max(0, start - 18)), said = RULED_BEFORE.exec(low.slice(window, start));
     const wide = wordStart(low, Math.max(0, start - 40)), before = low.slice(wide, start);
     // «و» right after the item before it begins an item of its own.
@@ -1264,15 +1290,17 @@ export function ruledMentions(low) {
     const joined = low.startsWith('و', start) && (Boolean(said && said.groups.gap) || (nextTo && last.state === 'ruled'));
     let state = 'asked', from = start, to = end, kept = false;
     const exc = EXCEPT_BEFORE.exec(before), be = joined ? null : BE_BEFORE.exec(before);
+    const filled = joined ? null : RULED_FILLED.exec(before);
     if (exc) { state = 'ruled'; from = wide + exc.indices.groups.neg[0]; }       // «كل شي إلا المسبح»
     else if (ONLY_BEFORE.test(before) || (nextTo && last.kept)) kept = true;      // «ما أبي غير مسبح»
     else if ((!joined && deducted(low, start)) || INSTEAD.test(low.slice(wordStart(low, Math.max(0, start - 30)), start))
       || (said && said.groups.gap && GAP_CHANGE.test(said.groups.gap))) state = 'neutral';
-    else if (be && !be.groups.there && PLACED.test(low.slice(end))) kept = true;   // «لا يكون المسبح قريب من المجلس»
+    else if (be && !be.groups.there && placed(low, start, end)) kept = true;   // «لا يكون المسبح قريب من المجلس»
+    else if ((be || (said && !joined) || filled) && ofAnother(low, start, end, whole, be, joined ? null : said))
+      kept = true;      // «لا يكون بالمسبح سلم»، «بدون سلم للمسبح»
     else if (be) { state = 'ruled'; from = wide + be.indices.groups.neg[0]; }     // «ما يكون فيه مسبح»، «ما يكون مسبح»
     else if (said && !joined) { state = 'ruled'; from = window + said.indices.groups.neg[0]; }
     else {
-      const filled = joined ? null : RULED_FILLED.exec(before);
       const after = RULED_AFTER.exec(low.slice(end));
       if (filled) { state = 'ruled'; from = wide + filled.indices.groups.neg[0]; }
       else if (after) { state = 'ruled'; to = end + after[0].length; }
@@ -1313,7 +1341,7 @@ function saidRuled(low, start, end) {
   const after = RULED_AFTER.exec(low.slice(end));
   if (said && said.groups.gap && low.startsWith('و', start)) return after ? [start, end + after[0].length] : null;
   const be = BE_BEFORE.exec(before);
-  if (be) return !be.groups.there && PLACED.test(low.slice(end)) ? null : [wide + be.indices.groups.neg[0], end];
+  if (be) return !be.groups.there && placed(low, start, end) ? null : [wide + be.indices.groups.neg[0], end];
   if (said) return [window + said.indices.groups.neg[0], end];
   const filled = RULED_FILLED.exec(before);
   if (filled) return [wide + filled.indices.groups.neg[0], end];

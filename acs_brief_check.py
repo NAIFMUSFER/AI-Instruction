@@ -1755,21 +1755,68 @@ def _word_start(low, at):
 # ruling-out word). «نبي كل شي إلا المسبح»، «أي شي ما عدا المسبح»: everything but it, so it is
 # ruled out (EXCEPT). «لا يكون المسبح قريب من المجلس»، «ما يكون المصعد في الواجهة»: asked for
 # where it goes («لا/ما يكون/يصير» before it, a PREDICATE after it); «لا يكون فيه مسبح»، «ما
-# يكون فيه قبو» and «ما يكون مسبح» said alone rule it out, as «لا يكون قبو في الفيلا» does (a
-# place that is the whole building is no place of it). brief-program.mjs reads the same words.
+# يكون فيه قبو» and «ما يكون مسبح» said alone rule it out, as «لا يكون قبو في الفيلا» does: an
+# item said without «ال» in a place that is the whole building is none there. Said with «ال»
+# it is one he asks for, placed: «ما يكون المسبح داخل الفيلا» (outside it), «ما تكون غرفة
+# السائق داخل الفيلا». The whole building before the item says «there is» as «فيه» does: «ما يكون
+# بالفيلا قبو»، «لا يكون في البيت مسبح» rule it out. brief-program.mjs reads the same words.
 ONLY_ASKED = r"(?:غير|الا|سوي|سوى)"
 EXCEPT = r"(?:كل|اي)[^\S\n]+(?:شي|شيء|شيئ|حاجه)[^\S\n]+(?:(?:في)?ما[^\S\n]*عدا|عدا|الا|غير|سوي|باستثناء)"
 BE_NOT = r"[وف]?(?:لا|ما)[^\S\n]*(?:يكون|تكون|يصير|تصير)"
-BE_THERE = r"(?:فيه|فيها|به|بها|هناك|عندنا|عندي|لنا|لي)"
+WHOLE_PLACE = r"(?:ال)?(?:فيلا|بيت|منزل|مبني|عماره|بنايه|تصميم|مشروع|مخطط|ارض|دار|قصر|سكن)"
+BE_THERE = r"(?:فيه|فيها|به|بها|هناك|عندنا|عندي|لنا|لي|(?:ب|(?:في|داخل)[^\S\n]+)" + WHOLE_PLACE + r")"
 PREDICATE = (r"(?:قريب|بعيد|جنب|بجنب|جانب|بجانب|بجوار|جوار|عند|قدام|امام|خلف|ورا|وراء|فوق|تحت|في|علي|مطل|يطل|تطل"
              r"|مكشوف|مفتوح|ظاهر|كبير|صغير|واسع|ضيق|عالي|منخفض|طويل|قصير|عميق|اكثر|اقل|اكبر|اصغر|اوسع|اضيق|اعلي"
              r"|ملاصق|ملتصق|لاصق|مقابل|مواجه|بين|داخل|خارج|مرئي)(?:ه|ين|ات)?")
-WHOLE_BUILDING = r"(?:في|داخل)[^\S\n]+(?:ال)?(?:فيلا|بيت|منزل|مبني|عماره|بنايه|تصميم|مشروع|مخطط|ارض|دار|قصر|سكن)"
+WHOLE_BUILDING = r"(?:في|داخل)[^\S\n]+" + WHOLE_PLACE
 _ONLY_BEFORE = re.compile(r"(?:^|\s)(?:" + NEGATION + r")[^\S\n]+(?:" + IN_CLAUSE + r"){0,2}" + ONLY_ASKED
                           + r"[^\S\n]+\Z")
 _EXCEPT_BEFORE = re.compile(r"(?:^|\s)(?P<neg>" + EXCEPT + r")[^\S\n]+\Z")
 _BE_BEFORE = re.compile(r"(?:^|\s)(?P<neg>" + BE_NOT + r")(?P<there>[^\S\n]+" + BE_THERE + r")?[^\S\n]+\Z")
-_PLACED = re.compile(r"[^\S\n]+(?!" + WHOLE_BUILDING + r"(?!\w))" + PREDICATE + r"(?!\w)")
+_PLACED = re.compile(r"[^\S\n]+" + PREDICATE + r"(?!\w)")
+_WHOLE = re.compile(r"[^\S\n]+" + WHOLE_BUILDING + r"(?!\w)")
+_DEFINITE = re.compile(r"(?:^|[^\S\n])[وف]?(?:لل|[بلك]?ال)\w")
+
+
+def _placed(low, start, end):
+    """Whether the item at low[start:end] after «لا/ما يكون» is given a place or a quality
+    (asked for so), not ruled out: a PREDICATE follows it, and the place is not the whole
+    building unless the item is said with «ال» («ما يكون المسبح داخل الفيلا»)."""
+    return bool(_PLACED.match(low, end)) and (bool(_DEFINITE.search(low[start:end])) or not _WHOLE.match(low, end))
+
+
+# FB-04 round 2 probe: «لا يكون بالمسبح سلم»، «ما يكون للمصعد باب على المجلس»، «بدون سلم للمسبح»،
+# «بدون نوافذ بالقبو»، «ما نبي للمسبح سور»: an item said with «بـ/لـ» after a ruling-out word is
+# where or whose the thing ruled out is, so it is asked for. Said after a word of wanting or
+# needing, «بـ/لـ» marks what is ruled out: «ما ودي ببدروم»، «ما نحتاج لمسبح»، «بدون حاجة لمسبح»،
+# and «ما نحتاج للمسبح» with no word after it of its own (_OF_NEXT: not «ال…», «و…», nor
+# «أبدًا»). brief-program.mjs (ofAnother) reads the same words.
+_FILLER = r"ابد|ابدا|اصلا|نهائيا|بتاتا|خالص|حتي|حاليا|مره|اي"
+_GAP_OBJECT = re.compile(r"(?:" + _FILLER + r"|ا?بي|نبي|ا?بغي|ا?بغا|نبغي|نبغا|نريد|اريد|نحتاج|احتاج|يحتاج|تحتاج"
+                         r"|ودي|ودنا|بدي|بدنا|يلزم|يلزمنا|حاجه|داعي|لزوم|ضروره)[^\S\n]+")
+_OF_NEXT = re.compile(r"[^\S\n]+(?!ال|و)(?!(?:" + _FILLER + r"|لا|ما|مو|مب|مش|غير|ليس|ليست|ممنوع|ممنوعه)"
+                      r"(?![^\s.،,؛;:!؟?]))[^\s0-9.،,؛;:!؟?]+")
+
+
+def _of_another(low, start, end, words, be, said):
+    """Whether the item at low[start:end] (one of ``words``), said with «بـ/لـ» after the
+    ruling-out words ``be`` («لا/ما يكون») or ``said``, is where or whose the thing they rule
+    out is: always after «لا/ما يكون»; after a word between that is not one of wanting or
+    needing («بدون سلم للمسبح»); else said with «ال» and a word of its own after it («ما نبي
+    للمسبح سور»)."""
+    at = start + (1 if low.startswith(("و", "ف"), start) else 0)
+    if at >= end or low[at] not in "بل":
+        return False
+    rest = low[at + 1:end]
+    if not any(rest.startswith(cut) and re.fullmatch(words, rest[len(cut):]) for cut in ("", "ال", "ل")):
+        return False
+    if be:
+        return True
+    gap = said.group("gap") if said else None
+    if gap and not _GAP_OBJECT.fullmatch(gap):
+        return True
+    definite = rest.startswith("ال") or (low[at] == "ل" and rest.startswith("ل"))
+    return definite and bool(_OF_NEXT.match(low, end))
 # «بدون قبو ومسبح»: an item said after «و» with no size is left unread (D1-80); the owner is
 # asked about it (unclear) when it is one of these, never an ordinary room.
 UNCLEAR_KEYS = frozenset(ROOM_WORDS["ask_when_unclear"])
@@ -1796,10 +1843,10 @@ def ruled_mentions(low):
                     _GROUND_ANNEX.match(low, m.end())
                     or (word in ("ملحق", "الملحق") and _ATTACHED.search(low[max(0, m.start() - 12):m.start()]))):
                 continue        # «ملحق أرضي»، «حمام ملحق»: no storey of the building (extra_level)
-            found.append((key, start, m.end()))
+            found.append((key, start, m.end(), words))
     found.sort(key=lambda f: (f[1], -f[2]))
     out, kept, last, last_only = [], [], None, False
-    for key, start, end in found:
+    for key, start, end, words in found:
         window = _word_start(low, max(0, start - 18))
         said = _RULED_BEFORE.search(low[window:start])
         wide = _word_start(low, max(0, start - 40))
@@ -1813,6 +1860,7 @@ def ruled_mentions(low):
         state, said_from, said_to, only = "asked", start, end, False
         exc = _EXCEPT_BEFORE.search(before)
         be = None if joined else _BE_BEFORE.search(before)
+        filled = None if joined else _RULED_FILLED.search(before)
         if exc:
             state, said_from = "ruled", wide + exc.start("neg")        # «كل شي إلا المسبح»
         elif _ONLY_BEFORE.search(before) or (next_to and last_only):
@@ -1820,14 +1868,15 @@ def ruled_mentions(low):
         elif (not joined and _deducted(low, start)) or _INSTEAD.search(low[_word_start(low, max(0, start - 30)):start]) \
                 or (said and said.group("gap") and _GAP_CHANGE.match(said.group("gap"))):
             state = "neutral"
-        elif be and not be.group("there") and _PLACED.match(low, end):
+        elif be and not be.group("there") and _placed(low, start, end):
             only = True                                                 # «لا يكون المسبح قريب من المجلس»
+        elif (be or (said and not joined) or filled) and _of_another(low, start, end, words, be, None if joined else said):
+            only = True                                                 # «لا يكون بالمسبح سلم»، «بدون سلم للمسبح»
         elif be:
             state, said_from = "ruled", wide + be.start("neg")         # «ما يكون فيه مسبح»، «ما يكون مسبح»
         elif said and not joined:
             state, said_from = "ruled", window + said.start("neg")
         else:
-            filled = None if joined else _RULED_FILLED.search(before)
             after = _RULED_AFTER.match(low, end)
             if filled:
                 state, said_from = "ruled", wide + filled.start("neg")
@@ -1925,7 +1974,7 @@ def said_ruled(low, start, end):
         return (start, after.end()) if after else None      # joined: «بدون قبو ودور ثالث» (level_cap)
     be = _BE_BEFORE.search(before)
     if be:
-        return None if not be.group("there") and _PLACED.match(low, end) else (wide + be.start("neg"), end)
+        return None if not be.group("there") and _placed(low, start, end) else (wide + be.start("neg"), end)
     if said:
         return window + said.start("neg"), end
     filled = _RULED_FILLED.search(before)
