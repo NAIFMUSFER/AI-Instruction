@@ -53,6 +53,7 @@ import acs_design_library as LIBRARY
 import acs_designer_workspace as W
 import acs_journey as JOURNEY
 import acs_photoreal as P
+import acs_spend_ledger as SPEND
 from acs_plan_review import PlanError
 
 ADMIN_ENV = "ACS_ADMIN_USER_IDS"
@@ -796,6 +797,102 @@ def journey_section(store, actor_id, db_error=None):
     return out
 
 
+# ── the money ledger (FB-02) ────────────────────────────────────────────────
+SPEND_MIGRATION = "supabase/migrations/20261216120000_acs_spend_ledger.sql"
+SPEND_SCOPES = ("total", "designer", "quick", "edit", "retry", "reading", "photo", "team")
+SPEND_LABELS = {
+    "total": "المجموع العام (كل الحسابات عدا المالك والاختبار)",
+    "designer": "المصمم الذكي (التصميم الكامل)",
+    "quick": "التوليد السريع",
+    "edit": "التعديلات المكتوبة",
+    "retry": "الاستئناف بعد التوقف",
+    "reading": "قراءة الوصف بالذكاء الاصطناعي",
+    "photo": "الصور الواقعية",
+    "team": "حسابات المالك والاختبار (حد منفصل لا يُحسب في المجموع العام)",
+}
+SPEND_ERRORS = {
+    "SPEND_LEDGER_MISSING": "دفتر الإنفاق غير مثبّت في قاعدة البيانات: طبّق " + SPEND_MIGRATION
+                            + ". إلى أن يُطبَّق لا يبدأ أي طلب مدفوع.",
+    "ADMIN_NOT_LISTED": "حسابك غير مسجّل مالكًا في قاعدة البيانات، فلا يُقرأ دفتر الإنفاق.",
+}
+
+
+def spend_writer():
+    """Whether the ledger key is set here, and the SQL that registers its SHA-256
+    (never the key)."""
+    import hashlib
+    key = os.environ.get(SPEND.KEY_ENV, "").strip()
+    if SPEND.memory_backend_in_use():
+        return {"key_set": bool(key), "memory": True,
+                "message": "بيئة تطوير أو اختبار: الدفتر في ذاكرة هذه العملية وحدها."}
+    if not 32 <= len(key) <= 256:
+        return {"key_set": False, "memory": False,
+                "message": "لم يُضبط ACS_SPEND_LEDGER_KEY (من 32 إلى 256 حرفًا) على الخادم، فلا يبدأ أي طلب مدفوع."}
+    digest = hashlib.sha256(key.encode("utf-8")).hexdigest()
+    return {"key_set": True, "memory": False, "message": "مفتاح الدفتر مضبوط على الخادم.",
+            "sql": ("insert into acs_private.acs_spend_writer(id, key_sha256) values (true, '%s') "
+                    "on conflict (id) do update set key_sha256 = excluded.key_sha256, updated_at = now();" % digest)}
+
+
+def _cents_value(value):
+    try:
+        return round(float(value), 2)
+    except (TypeError, ValueError):
+        return None
+
+
+def spend_section(store, actor_id, db_error=None):
+    """Today's money ledger (UTC day): each path's spend and limit, the public
+    total, the owner/QA bucket and the alerts at 50% and 80%. Read-only."""
+    caps = SPEND.caps()
+    out = {"day": None, "writer": spend_writer(), "registered": None, "scopes": [], "alerts": [], "error": None,
+           "ceilings_cents": dict(SPEND.CEILING_CENTS, designer=SPEND.designer_reserve_cents()),
+           "max_requests": {p: SPEND.max_requests(p) for p in ("quick", "retry", "edit", "reading")}}
+    if store is None and not SPEND.memory_backend_in_use():
+        out["error"] = db_error or {"code": "STORE_UNAVAILABLE", "message": "تعذّر قراءة قاعدة البيانات. حاول لاحقًا."}
+        return out
+    try:
+        data = SPEND.status(store)
+    except SPEND.Unavailable as exc:
+        out["error"] = {"code": exc.code, "message": out["writer"]["message"]}
+        return out
+    except PlanError as exc:
+        out["error"] = {"code": exc.code, "message": SPEND_ERRORS.get(exc.code)
+                        or _db_error(exc, actor_id)["message"]}
+        return out
+    except Exception:                              # never breaks the rest of the page
+        out["error"] = _db_error(None, actor_id)
+        return out
+    counted = data.get("counted") if isinstance(data.get("counted"), dict) else {}
+    rows = [r for r in data.get("rows") or [] if isinstance(r, dict)]
+    alerts = [a for a in data.get("alerts") or [] if isinstance(a, dict)]
+    out["day"], out["registered"] = data.get("day"), data.get("writer_registered")
+    sql = out["writer"].get("sql") or ""
+    if out["registered"] and data.get("writer_sha256") and data["writer_sha256"] in sql:
+        out["writer"].pop("sql", None)                 # registered, and it is this server's key
+        out["writer"]["message"] = "مفتاح الدفتر مضبوط ومسجّل في قاعدة البيانات."
+    elif out["writer"].get("key_set") and not out["writer"].get("memory"):
+        out["writer"]["message"] = ("مفتاح الدفتر على الخادم غير مسجّل في قاعدة البيانات، فلا يبدأ أي طلب مدفوع. "
+                                    "شغّل السطر التالي في محرر SQL في Supabase:")
+    for scope in SPEND_SCOPES:
+        mine = [r for r in rows if (r.get("bucket") == "team") == (scope == "team")
+                and (scope in ("total", "team") or r.get("path") == scope)]
+        spent = _cents_value(counted.get(scope)) or 0.0
+        cap = caps.get(scope, 0)
+        reached = [a.get("threshold") for a in alerts if a.get("scope") == scope]
+        out["scopes"].append({
+            "scope": scope, "label": SPEND_LABELS[scope], "counted_cents": spent, "cap_cents": cap,
+            "open": sum(int(r.get("open") or 0) for r in mine),
+            "open_cents": round(sum(_cents_value(r.get("open_cents")) or 0 for r in mine), 2),
+            "settled_cents": round(sum(_cents_value(r.get("settled_cents")) or 0 for r in mine), 2),
+            "unknown": sum(int(r.get("unknown") or 0) for r in mine),
+            "percent": int(spent * 100 // cap) if cap > 0 else None,
+            "alert": max([t for t in reached if t in (50, 80)], default=None)})
+    out["alerts"] = [{"scope": a.get("scope"), "label": SPEND_LABELS.get(a.get("scope"), str(a.get("scope"))),
+                      "threshold": a.get("threshold"), "noted_at": a.get("noted_at")} for a in alerts]
+    return out
+
+
 # ── settings and alerts ─────────────────────────────────────────────────────
 ALERT_LABELS = {
     "DESIGNER_PROVIDER_CREDIT": "المصمم الذكي: نفد رصيد Anthropic",
@@ -870,6 +967,7 @@ def overview(scope, actor_id, *, fresh=False, now=None, store=None, cost_transpo
         "usage": usage,
         "database_error": db_error,
         "journey": journey,
+        "spend": spend_section(None if db_error else store, actor_id, db_error),
         "settings": settings_section(),
         "alerts": alerts_section(),
         "alert_notice": NOTIFY.status(),

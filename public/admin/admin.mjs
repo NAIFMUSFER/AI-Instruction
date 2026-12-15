@@ -443,6 +443,53 @@ function renderJourney(j, dbError) {
   fill("journey", ...nodes);
 }
 
+/* «دفتر الإنفاق اليوم» (FB-02, acs_spend_ledger): the UTC day's money per paid path
+   against its limit, the public total, the owner/QA bucket apart, and the 50% and
+   80% alerts. Booked = settled + still held; a held reservation is a run's ceiling. */
+const SPEND_ALERT = { 50: "تجاوز 50٪", 80: "تجاوز 80٪" };
+
+function spendRow(s) {
+  const state = s.alert ? SPEND_ALERT[s.alert] : "—";
+  const held = s.open ? usd(s.open_cents) + " (" + count(s.open) + ")" : "—";
+  return [s.label, usd(s.settled_cents), held, usd(s.cap_cents), state, s.percent === null ? "—" : s.percent + "%"];
+}
+
+function renderSpend(x, dbError) {
+  const nodes = [];
+  const w = (x && x.writer) || {};
+  if (w.message) nodes.push(notice(w.message, w.sql || !w.key_set ? "warn" : "info"));
+  if (w.sql) nodes.push(sqlBlock(w.sql));
+  if (dbError && !(x && x.scopes && x.scopes.length)) {
+    nodes.push(notice("قاعدة البيانات غير متاحة الآن (انظر قسم الاستخدام).", "info"));
+  } else if (x && x.error) {
+    nodes.push(notice(x.error.message));
+  }
+  const scopes = (x && x.scopes) || [];
+  if (scopes.length) {
+    nodes.push(el("p", "subtle", "اليوم " + String(x.day || "").slice(0, 10)
+      + " بتوقيت غرينتش. المحجوز: سقف كل طلب جارٍ حتى تُعرف تكلفته. لا يبدأ طلب مدفوع إذا تجاوز المصروف والمحجوز وسقفه حدَّ مساره أو المجموع."));
+    const total = scopes.find((s) => s.scope === "total");
+    if (total) nodes.push(meter(total.counted_cents, total.cap_cents, "المجموع العام من حده اليومي"));
+    nodes.push(table(["المسار", "المصروف", "المحجوز (طلبات جارية)", "الحد اليومي", "التنبيه", "من الحد"],
+      scopes.map(spendRow)));
+    const unknown = scopes.filter((s) => s.scope !== "total" && s.unknown > 0);
+    if (unknown.length) {
+      nodes.push(el("p", "subtle", "طلبات لم تُعرف تكلفتها فبقيت محسوبة بسقفها: "
+        + unknown.map((s) => s.label + " " + count(s.unknown)).join("، ") + "."));
+    }
+  }
+  const alerts = (x && x.alerts) || [];
+  nodes.push(alerts.length
+    ? table(["تنبيه اليوم", "المسار", "الوقت"], alerts.map((a) => [SPEND_ALERT[a.threshold] || String(a.threshold), a.label, when(a.noted_at)]))
+    : el("p", "subtle", "لا تنبيهات إنفاق اليوم."));
+  const top = (x && x.max_requests) || {};
+  if (top.quick) {
+    nodes.push(el("p", "subtle", "أقصى طلبات الذكاء الاصطناعي لكل مهمة (يحددها الخادم من سقفها): التوليد السريع "
+      + count(top.quick) + "، الاستئناف " + count(top.retry) + "، التعديل " + count(top.edit) + "، قراءة الوصف " + count(top.reading) + "."));
+  }
+  fill("spend", ...nodes);
+}
+
 function renderSettings(s) {
   const d = s.designer || {}, p = s.photoreal || {};
   fill("settings",
@@ -571,6 +618,7 @@ function render(data) {
   renderPhotoreal(data.photoreal || {});
   renderUsage(data.usage, data.database_error);
   renderJourney(data.journey, data.database_error);
+  renderSpend(data.spend, data.database_error);
   renderSettings(data.settings || {});
   renderAlerts(data.alerts);
   renderNotice(data.alert_notice);
