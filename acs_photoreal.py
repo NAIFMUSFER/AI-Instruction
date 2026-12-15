@@ -932,7 +932,10 @@ def _spend_reserve(store, key, actor_id, cents):
         return SPEND.reserve(store, key, "photo", actor_id, cents)
     except SPEND.Refused as exc:
         if exc.scope == "photo":
-            raise refusal("PHOTOREAL_DAILY_CAP_REACHED") from None
+            said = refusal("PHOTOREAL_DAILY_CAP_REACHED")
+            if exc.position:                          # FB-02: the place in the photos' line
+                said = PlanError(said.code, str(said) + " " + SPEND.place_text(exc.position))
+            raise said from None
         raise
 
 

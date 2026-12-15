@@ -25,6 +25,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import os
 import threading
+import time
 import uuid
 
 import acs_ai_usage as USAGE
@@ -78,13 +79,37 @@ MESSAGES = {
 }
 
 
+QUEUE_TTL_MIN = 10          # a place in line not retried for this long lapses (the migration's interval)
+
+
+def place_text(position):
+    """The member's place in the line of a path, in plain Arabic."""
+    return ("أنت رقم %d في الانتظار لهذا النوع من الطلبات. أعد المحاولة بعد قليل، فقد يتحرر جزء من حد اليوم "
+            "حين تنتهي الطلبات الجارية؛ ويبقى مكانك محفوظًا ما دمت تعيد المحاولة خلال %s دقائق."
+            % (position, "عشر" if QUEUE_TTL_MIN == 10 else str(QUEUE_TTL_MIN)))
+
+
+QUEUE_MESSAGE = ("ينتظر قبلك من رُفض طلبه من هذا النوع بعد أن بلغ إنفاق اليوم حدّه، فلم يبدأ طلبك ولم يُستخدم "
+                 "أي طلب للذكاء الاصطناعي، ووصفك وعملك محفوظان. ")
+
+
 class Refused(PlanError):
-    """The day's money is spent for this path or in total: nothing started."""
+    """The day's money is spent for this path or in total, or others refused
+    before wait on this path (scope "queue"): nothing started. ``position``: the
+    member's place in the path's line (None when the ledger keeps none)."""
 
     def __init__(self, scope, answer=None):
-        super().__init__(REFUSED, MESSAGES[REFUSED])
+        answer = answer or {}
+        position = answer.get("position")
+        position = position if type(position) is int and position >= 1 else None
+        if scope == "queue" and position:
+            text = QUEUE_MESSAGE + place_text(position)
+        else:
+            text = MESSAGES[REFUSED] + (" " + place_text(position) if position else "")
+        super().__init__(REFUSED, text)
         self.scope = scope
-        self.answer = answer or {}
+        self.position = position
+        self.answer = answer
 
 
 class Unavailable(PlanError):
@@ -197,7 +222,8 @@ class PostgresBackend(object):
             raise PlanError("STORE_UNAVAILABLE", "the ledger answered without a result")
         return result
 
-    def reserve(self, hold, path, is_team, job_id, cents, cap):
+    def reserve(self, hold, path, is_team, job_id, cents, cap, actor=None):
+        # The member is the database's auth.uid() (the token), never a parameter.
         return self._call("acs_spend_reserve", {"p_hold": hold, "p_path": path, "p_team": is_team,
                                                 "p_job": job_id, "p_cents": cents, "p_caps": cap})
 
@@ -218,12 +244,36 @@ class MemoryBackend(object):
         self.lock = threading.Lock()
         self.rows = {}
         self.alerts = {}
+        self.queue = {}             # (day, path, team, actor) -> [ticket, seen]
+        self.tickets = 0
 
     def reset(self):
         """Tests: an empty day."""
         with self.lock:
             self.rows.clear()
             self.alerts.clear()
+            self.queue.clear()
+
+    def _wait(self, day, path, is_team, actor, now):
+        """The line of a path, as the migration keeps it: places of an earlier day
+        or not retried for QUEUE_TTL_MIN lapse; returns (mine, ahead)."""
+        for key, (_, seen) in list(self.queue.items()):
+            if key[0] < day or now - seen > QUEUE_TTL_MIN * 60:
+                del self.queue[key]
+        if not actor:
+            return None, 0
+        mine = self.queue.get((day, path, is_team, actor))
+        ahead = sum(1 for (d, p, t, a), (ticket, _) in self.queue.items()
+                    if (d, p, t) == (day, path, is_team) and a != actor and (mine is None or ticket < mine[0]))
+        return mine, ahead
+
+    def _take_place(self, day, path, is_team, actor, now):
+        key = (day, path, is_team, actor)
+        if key in self.queue:
+            self.queue[key][1] = now
+        else:
+            self.tickets += 1
+            self.queue[key] = [self.tickets, now]
 
     @staticmethod
     def _today():
@@ -257,17 +307,26 @@ class MemoryBackend(object):
                                   "cap_cents": cap[scope]})
         return noted
 
-    def reserve(self, hold, path, is_team, job_id, cents, cap):
+    def reserve(self, hold, path, is_team, job_id, cents, cap, actor=None):
         with self.lock:
-            day = self._today()
+            day, now = self._today(), time.monotonic()
             if hold in self.rows:
                 row = self.rows[hold]
                 return {"ok": True, "hold": hold, "held_cents": row["held"], "state": row["state"], "again": True,
                         "alerts": []}
+            mine, ahead = self._wait(day, path, is_team, actor, now)
+            if ahead:
+                self._take_place(day, path, is_team, actor, now)
+                return {"ok": False, "scope": "queue", "position": ahead + 1}
             got = self.counted(day)
             for scope in (("team",) if is_team else (path, "total")):
                 if got[scope] + cents > cap[scope]:
-                    return {"ok": False, "scope": scope, "counted_cents": got[scope], "cap_cents": cap[scope]}
+                    if actor:
+                        self._take_place(day, path, is_team, actor, now)
+                    return {"ok": False, "scope": scope, "counted_cents": got[scope], "cap_cents": cap[scope],
+                            "position": 1 if actor else None}
+            if actor:
+                self.queue.pop((day, path, is_team, actor), None)
             self.rows[hold] = {"path": path, "team": is_team, "job": job_id, "day": day, "held": float(cents),
                                "reported": 0.0, "spent": None, "state": "HELD", "basis": None}
             return {"ok": True, "hold": hold, "held_cents": cents, "state": "HELD", "alerts": self._alerts(day, cap)}
@@ -391,7 +450,8 @@ def reserve(store, hold, path, actor_id, cents, job_id=None):
     try:
         ledger = backend(store)
         _flush(store)
-        answer = ledger.reserve(hold, path, is_team, str(job_id) if job_id else None, round(float(cents), 4), cap)
+        answer = ledger.reserve(hold, path, is_team, str(job_id) if job_id else None, round(float(cents), 4), cap,
+                                actor=actor_id if isinstance(actor_id, str) and actor_id else None)
     except Unavailable as exc:
         LOG.error("spend_ledger_unavailable", path=path, hold=hold, reason=exc.reason)
         raise
@@ -401,7 +461,8 @@ def reserve(store, hold, path, actor_id, cents, job_id=None):
         raise Unavailable(type(exc).__name__)
     if not answer.get("ok"):
         LOG.warn("spend_refused", path=path, hold=hold, scope=answer.get("scope"), team=is_team,
-                 counted_cents=answer.get("counted_cents"), cap_cents=answer.get("cap_cents"), cents=cents)
+                 counted_cents=answer.get("counted_cents"), cap_cents=answer.get("cap_cents"), cents=cents,
+                 position=answer.get("position"))
         raise Refused(answer.get("scope"), answer)
     LOG.info("spend_reserved", path=path, hold=hold, team=is_team, held_cents=answer.get("held_cents"),
              again=bool(answer.get("again")))

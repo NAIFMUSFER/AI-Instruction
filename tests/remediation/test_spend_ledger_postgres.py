@@ -20,13 +20,21 @@ mode (`postgres --single`):
     the job's hold from progress.measure (the member's own row: believed only
     between the reported spend and the hold), or keep it at the held amount
     when the measure has no full price;
-  * alerts at 50% and 80%, once per scope and day.
+  * alerts at 50% and 80%, once per scope and day;
+  * the line of refused members (20261216130000_acs_spend_queue.sql): one place
+    per member and path, kept across clicks; nobody starts ahead of a member
+    waiting on the same path, even when money comes free; other paths and the
+    team bucket are apart; a place lapses after ten minutes without a retry,
+    and at the end of the UTC day.
 
 Then the same cluster runs as a server on a private Unix socket (no TCP):
 
   * 20 reserve calls at once across all six paths, from 20 connections, in
     three rounds where the path limits, the total and the team cap bind: each
     admits exactly what the caps leave, and no sum passes its cap;
+  * the line under contention: 20 members refused at once take the places 1
+    to 20; with money for one run, all 20 at once again: only the first starts
+    and the line keeps the others' order;
   * acs_spend_ledger (the server's module) against the real functions with a
     member's token: reserve, report, settle, release and refusal.
 
@@ -359,8 +367,54 @@ def main():
         if not execute(sql, "the dead-worker release"):
             return 1
 
+        # ── the line (item 9): refused members wait in order, per path ──────
+        A, B, C, D = CROWD[0], CROWD[1], CROWD[2], CROWD[3]
+        line = caps(quick=260, edit=140)
+        sql = "delete from acs_private.acs_spend_holds; delete from acs_private.acs_spend_queue;"
+        sql += M.as_user(EDITOR, denied("perform (select count(*) from acs_private.acs_spend_queue);",
+                                        "a member cannot read the line"))
+        sql += M.as_user(A, answer(reserve(hold(30), "quick", 260, line), "A starts: the quick limit is full",
+                                   "(r->>'ok')::boolean"))
+        sql += M.as_user(B, answer(reserve(hold(31), "quick", 260, line), "B is refused by money: first in line",
+                                   "not (r->>'ok')::boolean and r->>'scope' = 'quick' and (r->>'position')::int = 1"))
+        sql += M.as_user(C, answer(reserve(hold(32), "quick", 260, line), "C waits behind B: second",
+                                   "not (r->>'ok')::boolean and r->>'scope' = 'queue' and (r->>'position')::int = 2"))
+        sql += M.as_user(B, answer(reserve(hold(33), "quick", 260, line), "B's new click keeps first place",
+                                   "(r->>'position')::int = 1"))
+        sql += M.as_user(C, answer(reserve(hold(34), "quick", 260, line), "C's new click keeps second place",
+                                   "(r->>'position')::int = 2"))
+        sql += expect("(select count(*) from acs_private.acs_spend_queue) = 2", "one place per member, not per click")
+        sql += M.as_user(D, answer(reserve(hold(35), "edit", 140, line), "another path has no line: D's edit starts",
+                                   "(r->>'ok')::boolean"))
+        sql += M.as_user(OWNER, answer(reserve(hold(36), "quick", 260, line, team=True),
+                                       "the owner/QA bucket has its own line", "(r->>'ok')::boolean"))
+        sql += M.as_user(A, answer(release(hold(30)), "A's run is released: money for one run",
+                                   "(r->>'ok')::boolean"))
+        sql += M.as_user(C, answer(reserve(hold(37), "quick", 260, line), "C may not jump ahead of B",
+                                   "not (r->>'ok')::boolean and r->>'scope' = 'queue' and (r->>'position')::int = 2"))
+        sql += M.as_user(D, answer(reserve(hold(38), "quick", 260, line), "nor may a new member, third",
+                                   "r->>'scope' = 'queue' and (r->>'position')::int = 3"))
+        sql += expect("not exists (select 1 from acs_private.acs_spend_holds where hold_key in (%s, %s))"
+                      % (q(hold(37)), q(hold(38))), "no hold is written for a member who waits")
+        sql += M.as_user(B, answer(reserve(hold(39), "quick", 260, line), "B, first in line, starts",
+                                   "(r->>'ok')::boolean"))
+        sql += expect("not exists (select 1 from acs_private.acs_spend_queue where actor = %s::uuid)" % q(B),
+                      "B left the line on starting")
+        sql += M.as_user(C, answer(reserve(hold(40), "quick", 260, line), "C is first now, refused by money only",
+                                   "r->>'scope' = 'quick' and (r->>'position')::int = 1"))
+        sql += ("update acs_private.acs_spend_queue set seen_at = clock_timestamp() - interval '11 minutes' "
+                "where actor = %s::uuid;" % q(C))
+        sql += M.as_user(D, answer(reserve(hold(41), "quick", 260, line), "C's place lapsed after ten minutes: D is first",
+                                   "r->>'scope' = 'quick' and (r->>'position')::int = 1"))
+        sql += ("update acs_private.acs_spend_queue set day = day - 1;")
+        sql += M.as_user(C, answer(reserve(hold(42), "quick", 260, line), "places of an earlier day lapse",
+                                   "(r->>'position')::int = 1"))
+        sql += expect("(select count(*) from acs_private.acs_spend_queue) = 1", "only C's new place is left")
+        if not execute(sql, "line"):
+            return 1
+
         # ── alerts at 50% and 80%, once per scope and day ──────────────────
-        sql = "delete from acs_private.acs_spend_holds; delete from acs_private.acs_spend_alerts;"
+        sql = "delete from acs_private.acs_spend_holds; delete from acs_private.acs_spend_queue; delete from acs_private.acs_spend_alerts;"
         alerting = caps(reading=40)
         sql += M.as_user(EDITOR, answer(reserve(hold(20), "reading", 20, alerting), "half the reading limit",
                                         "r->'alerts' = '[{\"scope\":\"reading\",\"threshold\":50,"
@@ -442,7 +496,7 @@ def main():
             def one(n, actor, h, path, cents, cap, is_team=False):
                 return member_sql(actor, "select (%s)->>'ok';" % reserve(h, path, cents, cap, team=is_team))
 
-            owner_value("delete from acs_private.acs_spend_holds; delete from acs_private.acs_spend_alerts; select 1;")
+            owner_value("delete from acs_private.acs_spend_holds; delete from acs_private.acs_spend_queue; delete from acs_private.acs_spend_alerts; select 1;")
             clear_of_midnight()
             # Round 1: the path limits bind (total large). 20 calls, every path.
             round1 = caps(designer=1000, quick=520, edit=280, retry=260, reading=40, photo=96)
@@ -453,6 +507,9 @@ def main():
                 return 1
             if not sums_within(round1, "no path passed its limit"):
                 return 1
+            # Round 1's refused members took places in their paths' lines (item 9);
+            # each round below starts with empty lines.
+            owner_value("delete from acs_private.acs_spend_queue; select 1;")
             # Round 2: the total binds (paths large): 1000 cents left, 20 × 100.
             counted = float(owner_value("select acs_private.acs_spend_counted((now() at time zone 'utc')::date)->>'total';"))
             round2 = caps(total=counted + 1000)
@@ -461,6 +518,7 @@ def main():
                 return 1
             if not sums_within(round2, "the total was not passed"):
                 return 1
+            owner_value("delete from acs_private.acs_spend_queue; select 1;")
             # Round 3: the team bucket beside the public total.
             round3 = caps(total=counted + 1000 + 300, team=500)
             jobs = [one(n, CROWD[n], hold(300 + n), PATHS[n % 6], 100, round3, is_team=n % 2 == 0) for n in range(20)]
@@ -469,6 +527,71 @@ def main():
             if not sums_within(round3, "neither the team cap nor the total was passed"):
                 return 1
 
+            # Round 4 (item 9): the line under contention. The quick path is full; 20
+            # members refused at once each take a distinct place, 1 to 20. Money for
+            # one run comes free and all 20 try again at once: only the first in line
+            # starts, and the others keep their places.
+            owner_value("delete from acs_private.acs_spend_holds; delete from acs_private.acs_spend_queue; select 1;")
+            line = caps(quick=260)
+            owner_value(member_sql(EDITOR, "select (%s)->>'ok';" % reserve(hold(400), "quick", 260, line)))
+
+            def placed(jobs, label):
+                M.count += 1
+                files = []
+                for n, sql in enumerate(jobs):
+                    path = Path(temp) / ("line-%d.sql" % n)
+                    path.write_text(sql, encoding="utf-8")
+                    files.append(str(path))
+                procs = [subprocess.Popen(psql + ["-f", path], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                          stderr=subprocess.PIPE, text=True) for path in files]
+                out = []
+                for proc in procs:
+                    got, err = proc.communicate(timeout=120)
+                    if proc.returncode:
+                        print("FAIL", label, err[-500:])
+                        return None
+                    out.append(got.strip().splitlines()[-1])
+                print("  PASS", label)
+                return out
+
+            def place(n, h):
+                return member_sql(CROWD[n], "select coalesce((%s)->>'position', 'ok');" % reserve(h, "quick", 260, line))
+            first = placed([place(n, hold(410 + n)) for n in range(20)], "20 refused at once: each answer names a place")
+            if first is None:
+                return 1
+            M.count += 1
+            if sorted(first, key=lambda v: int(v) if v.isdigit() else 0) != [str(i) for i in range(1, 21)]:
+                print("FAIL 20 refused at once take the places 1 to 20 exactly once each: %s" % first)
+                return 1
+            print("  PASS 20 refused at once take the places 1 to 20 exactly once each")
+            head = CROWD[first.index("1")]
+            owner_value(member_sql(EDITOR, "select (%s)->>'ok';" % release(hold(400))))
+            again = placed([place(n, hold(440 + n)) for n in range(20)], "all 20 try again at once")
+            if again is None:
+                return 1
+            M.count += 1
+            if again.count("ok") != 1 or CROWD[again.index("ok")] != head:
+                print("FAIL money for one run: only the first in line starts: %s (head %s)" % (again, head))
+                return 1
+            print("  PASS money for one run: only the first in line starts, nobody jumps ahead")
+            # Each answer is the place at its own instant: one place less once the head
+            # had started, the same place before. The line itself keeps the order.
+            M.count += 1
+            moved = [n for n in range(20) if first[n] != "1"
+                     and int(again[n]) not in (int(first[n]) - 1, int(first[n]))]
+            if moved:
+                print("FAIL a waiting member's place moved by more than the head's start: %s" % moved)
+                return 1
+            print("  PASS each waiting member keeps its place, one less once the head started")
+            M.count += 1
+            order = owner_value("select string_agg(actor::text, ',' order by ticket) from acs_private.acs_spend_queue "
+                                "where path = 'quick';").split(",")
+            if order != [CROWD[n] for n in sorted(range(20), key=lambda n: int(first[n])) if first[n] != "1"]:
+                print("FAIL the line keeps the 19 in their first order: %s" % order)
+                return 1
+            print("  PASS the line keeps the 19 others in their first order")
+
+            owner_value("delete from acs_private.acs_spend_queue; select 1;")
             # The server's module against the real functions, as a member.
             os.environ.update(ACS_ENV="production", ACS_SPEND_LEDGER_KEY=KEY, ACS_DESIGNER_USER_IDS="*," + OWNER,
                               ACS_SPEND_CAP_TOTAL_CENTS="1000000", ACS_SPEND_CAP_QUICK_CENTS="1000000",
@@ -517,8 +640,9 @@ def main():
                 print("FAIL a full limit was not refused")
                 return 1
             except L.Refused as exc:
-                if exc.code != L.REFUSED or exc.scope != "reading":
-                    print("FAIL refusal:", exc.code, exc.scope)
+                if exc.code != L.REFUSED or exc.scope != "reading" or exc.position != 1 \
+                        or "أنت رقم 1 في الانتظار" not in str(exc):
+                    print("FAIL refusal:", exc.code, exc.scope, exc.position, str(exc))
                     return 1
             os.environ["ACS_SPEND_LEDGER_KEY"] = "z" * 48
             try:
@@ -529,7 +653,7 @@ def main():
                 if exc.code != L.UNAVAILABLE:
                     print("FAIL unavailable:", exc.code)
                     return 1
-            print("  PASS a full limit is refused with its scope; an unregistered key fails closed")
+            print("  PASS a full limit is refused with its scope and the member's place in line; an unregistered key fails closed")
         finally:
             server.send_signal(signal.SIGINT)
             try:

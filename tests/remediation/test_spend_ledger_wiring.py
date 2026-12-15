@@ -49,8 +49,8 @@ ARABIC = re.compile(r"[؀-ۿ]")
 class FakeLedger:
     """The database's answers, or none at all (``down``)."""
 
-    def __init__(self, refuse=None, down=False):
-        self.calls, self.refuse, self.down = [], refuse, down
+    def __init__(self, refuse=None, down=False, position=None):
+        self.calls, self.refuse, self.down, self.position = [], refuse, down, position
         self.lock = threading.Lock()
 
     def _note(self, *call):
@@ -59,10 +59,10 @@ class FakeLedger:
         if self.down:
             raise PlanError("STORE_UNAVAILABLE", "the database did not answer")
 
-    def reserve(self, hold, path, is_team, job_id, cents, cap):
+    def reserve(self, hold, path, is_team, job_id, cents, cap, actor=None):
         self._note("reserve", hold, path, cents)
         if self.refuse:
-            return {"ok": False, "scope": self.refuse, "counted_cents": 0, "cap_cents": 0}
+            return {"ok": False, "scope": self.refuse, "counted_cents": 0, "cap_cents": 0, "position": self.position}
         return {"ok": True, "hold": hold, "held_cents": cents, "alerts": []}
 
     def raise_to(self, hold, spent, margin, cap):
@@ -212,6 +212,16 @@ class FailClosed(Ledgered):
         self.ledger.refuse = "total"
         body = await self.refused(command(), SPEND.REFUSED, 409)
         self.assertIn("حدّه المسموح", body["error"]["message"])
+
+    async def test_a_refused_member_is_told_its_place_in_line(self):
+        self.ledger.refuse, self.ledger.position = "quick", 1
+        body = await self.refused(command(), SPEND.REFUSED, 409)
+        self.assertIn("أنت رقم 1 في الانتظار", body["error"]["message"])
+        self.ledger.refuse, self.ledger.position = "queue", 3
+        body = await self.refused(command(), SPEND.REFUSED, 409)
+        self.assertIn("ينتظر قبلك", body["error"]["message"])
+        self.assertIn("أنت رقم 3 في الانتظار", body["error"]["message"])
+        self.assertIn("لم يبدأ طلبك", body["error"]["message"])
 
     async def test_a_refused_resume_sends_nothing(self):
         self.ledger.refuse = "retry"
@@ -380,6 +390,15 @@ class Photo(unittest.TestCase):
         self.assertEqual(reserve[0][2:], ("photo", P.ALBUM_SIZE * P.image_price() * 100))
         self.assertEqual(ledger.calls[-1], ("settle", reserve[0][1], None), "the whole album stays booked")
 
+    def test_a_photo_refusal_names_the_place_in_line(self):
+        base = self.harness("test_photoreal", "Limits", "test_one_render_at_a_time_per_project",
+                            FakeLedger(refuse="photo", position=2))
+        with self.assertRaises(PlanError) as caught:
+            base.start()
+        self.assertEqual(caught.exception.code, "PHOTOREAL_DAILY_CAP_REACHED")
+        self.assertIn("أنت رقم 2 في الانتظار", str(caught.exception))
+        self.assertEqual(base.fal.calls, [])
+
     def test_the_ledger_unreachable_or_refusing_sends_nothing_to_fal(self):
         for ledger, code in ((FakeLedger(down=True), SPEND.UNAVAILABLE), (FakeLedger(refuse="photo"), "PHOTOREAL_DAILY_CAP_REACHED"),
                              (FakeLedger(refuse="total"), SPEND.REFUSED)):
@@ -467,6 +486,26 @@ class Owner(unittest.TestCase):
             self.assertEqual(SPEND.caps(), {"total": 10000, "quick": 3000, "edit": 1500, "retry": 1000,
                                             "reading": 500, "team": 6000, "designer": 4000, "photo": 1000})
         self.assertEqual(SPEND.CEILING_CENTS, {"quick": 260, "edit": 140, "reading": 20, "retry": 260})
+
+    def test_the_memory_ledger_keeps_the_same_line(self):
+        m = SPEND.MemoryBackend()
+        cap = dict.fromkeys(SPEND.SCOPES, 10 ** 6)
+        cap.update(quick=260)
+        a, b, c, d = ("a", "b", "c", "d")
+        self.assertTrue(m.reserve("job:1", "quick", False, None, 260, cap, actor=a)["ok"])
+        self.assertEqual(m.reserve("job:2", "quick", False, None, 260, cap, actor=b)["position"], 1)
+        self.assertEqual(m.reserve("job:3", "quick", False, None, 260, cap, actor=c),
+                         {"ok": False, "scope": "queue", "position": 2})
+        self.assertTrue(m.reserve("job:4", "edit", False, None, 140, cap, actor=d)["ok"], "another path has no line")
+        self.assertTrue(m.reserve("job:5", "quick", True, None, 260, cap, actor=d)["ok"], "the team has its own line")
+        m.release("job:1")
+        self.assertEqual(m.reserve("job:6", "quick", False, None, 260, cap, actor=c)["scope"], "queue", "no jumping ahead")
+        self.assertTrue(m.reserve("job:7", "quick", False, None, 260, cap, actor=b)["ok"], "the first in line starts")
+        self.assertEqual(m.reserve("job:8", "quick", False, None, 260, cap, actor=c)["scope"], "quick")
+        with patch.object(SPEND.time, "monotonic", lambda: 10 ** 9):
+            self.assertEqual(m.reserve("job:9", "quick", False, None, 260, cap, actor=d)["position"], 1,
+                             "a place not retried for ten minutes lapses")
+        self.assertIsNone(m.reserve("job:10", "quick", False, None, 260, cap)["position"], "no member, no place")
 
     def test_the_memory_ledger_keeps_the_same_rules(self):
         m = SPEND.MemoryBackend()
