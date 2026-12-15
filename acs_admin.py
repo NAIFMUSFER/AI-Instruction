@@ -609,6 +609,9 @@ BALANCE_MAX_CENTS = 100_000_000          # USD 1,000,000; the table holds the sa
 DB_MESSAGES = {
     "ADMIN_REPORT_MISSING": "دالة تقرير المالك غير مثبّتة في قاعدة البيانات: طبّق " + MIGRATION + ".",
     "ADMIN_JOURNEY_MISSING": "دالة رحلة المستخدم غير مثبّتة في قاعدة البيانات: طبّق " + JOURNEY.MIGRATION + ".",
+    "ADMIN_JOURNEY_TRIAL_MISSING": ("دالة رحلة المستخدم منذ بداية التجربة غير مثبّتة في قاعدة البيانات: طبّق "
+                                    + JOURNEY.MIGRATION + " إن لم يُطبَّق بعد، ثم "
+                                    + "supabase/migrations/20261215120000_acs_admin_journey_trial.sql."),
     "ADMIN_NOT_LISTED": "حسابك غير مسجّل مديرًا في قاعدة البيانات.",
     "ADMIN_BALANCE_INVALID": "الرصيد أو تاريخه غير صالح.",
 }
@@ -671,7 +674,14 @@ def set_balance(store, actor_id, amount, as_of):
 
 
 # ── the journey (review finding 22) ─────────────────────────────────────────
-JOURNEY_RPC = "acs_admin_journey"
+# FB-03: the report from the trial's start, without the owner's and QA accounts
+# (20261215120000_acs_admin_journey_trial.sql). It reads only: the earlier
+# acs_admin_journey also deleted rows older than 180 days when read.
+JOURNEY_RPC = "acs_admin_journey_since"
+JOURNEY_TRIAL_MIGRATION = "supabase/migrations/20261215120000_acs_admin_journey_trial.sql"
+# The trial's start for the journey report: ACS_JOURNEY_TRIAL_START, an ISO-8601
+# time (UTC when it names no zone). A value that cannot be read counts from here.
+JOURNEY_TRIAL_START = "2026-12-15T00:00:00+00:00"
 JOURNEY_STEPS = ("brief_started", "preview_shown", "plan_drawn", "saved")
 JOURNEY_SURFACES = ("visitor", "workspace")
 JOURNEY_FAILURES = 10
@@ -743,14 +753,37 @@ def shape_journey(data):
     return windows
 
 
+def journey_since():
+    """Where the journey report starts (UTC): ACS_JOURNEY_TRIAL_START, else the default."""
+    raw = os.environ.get("ACS_JOURNEY_TRIAL_START", "").strip()
+    for value in (raw, JOURNEY_TRIAL_START):
+        if not value:
+            continue
+        try:
+            when = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        return (when if when.tzinfo else when.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
+    raise AssertionError("JOURNEY_TRIAL_START is not a date")
+
+
+def journey_excluded():
+    """The accounts the journey report leaves out: the owner and QA, named by the
+    list that exempts them from the free designer limit (ACS_DESIGNER_USER_IDS,
+    acs_designer_workspace.unlimited); «*» opens the designer to all and names nobody."""
+    return sorted({v.lower() for v in W._listed() if _UUID.match(v.lower())})
+
+
 def journey_section(store, actor_id, db_error=None):
     """The journey for the page; read-only, through the same admin-only path."""
-    out = {"writer": journey_writer(), "windows": None, "error": None}
+    since, excluded = journey_since(), journey_excluded()
+    out = {"writer": journey_writer(), "windows": None, "error": None,
+           "since": _iso(since), "excluded": len(excluded)}
     if store is None or db_error is not None:
         out["error"] = db_error or {"code": "STORE_UNAVAILABLE", "message": "تعذّر قراءة قاعدة البيانات. حاول لاحقًا."}
         return out
     try:
-        data = store._rpc(JOURNEY_RPC, {})
+        data = store._rpc(JOURNEY_RPC, {"p_since": _iso(since), "p_exclude": excluded})
     except PlanError as exc:
         out["error"] = _db_error(exc, actor_id)
         return out

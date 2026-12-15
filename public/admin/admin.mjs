@@ -402,6 +402,10 @@ function renderJourney(j, dbError) {
   if (w.key_set && (w.stored || w.dropped)) {
     nodes.push(el("p", "subtle", "منذ آخر تشغيل للخادم: حُفظت " + count(w.stored) + " خطوة، ولم تُحفظ " + count(w.dropped) + "."));
   }
+  if (j && j.since) {
+    nodes.push(el("p", "subtle", "الأرقام منذ بداية التجربة " + String(j.since).slice(0, 10)
+      + "، ولا تُحسب فيها حسابات المالك والاختبار" + (j.excluded ? " (" + count(j.excluded) + ")" : "") + "."));
+  }
   if (dbError) {
     nodes.push(notice("قاعدة البيانات غير متاحة الآن (انظر قسم الاستخدام).", "info"));
   } else if (j && j.error) {

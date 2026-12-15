@@ -101,6 +101,22 @@ for (const navigator of [{doNotTrack: '1'}, {globalPrivacyControl: true}, {doNot
 }
 console.log('PASS: Do Not Track or Global Privacy Control: nothing is queued, sent or kept');
 
+// ── FB-03: a browser driven by automation (Playwright, Selenium, QA bots) ────
+for (const navigator of [{webdriver: true}, {webdriver: true, doNotTrack: '0', globalPrivacyControl: false}]) {
+  const h = harness({navigator});
+  for (const surface of ['visitor', 'workspace'])
+    for (const event of JOURNEY_EVENTS)
+      assert.equal(h.j.journey(event, {surface, kind: event === 'saved' ? 'save' : 'quick', code: 'X_Y'}), false);
+  h.j.flush(); h.tick(); h.hides.forEach(fn => fn());
+  assert.deepEqual([h.sent, h.fetched, h.j.pending()], [[], [], []], JSON.stringify(navigator));
+  assert.equal(h.storage.map.size, 0, 'not even an id is made');
+}
+{
+  const h = harness({navigator: {webdriver: false}});
+  assert.equal(h.j.journey('brief_started', {surface: 'visitor'}), true, 'a browser a person drives');
+}
+console.log('PASS: a browser driven by automation (navigator.webdriver) sends nothing and keeps no id');
+
 // ── once a load ─────────────────────────────────────────────────────────────
 {
   const h = harness();

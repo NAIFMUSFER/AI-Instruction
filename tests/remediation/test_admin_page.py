@@ -637,7 +637,9 @@ class Routes(unittest.TestCase):
         self.assertEqual(body["settings"]["admin_key_set"], True)
         self.assertEqual(body["designer"]["day"]["designs"], 1)
         self.assertEqual(store.calls[0], (A.REPORT_RPC, {"p_images": 5, "p_albums": 2, "p_videos": 2}))
-        self.assertEqual(store.calls[1], (A.JOURNEY_RPC, {}), "the journey through the same admin-only path")
+        # FB-03: from the trial's start, without the owner's and QA accounts («*» names nobody).
+        self.assertEqual(store.calls[1], (A.JOURNEY_RPC, {"p_since": "2026-12-15T00:00:00Z", "p_exclude": []}),
+                         "the journey through the same admin-only path")
         self.assertEqual(body["journey"]["windows"], [])
         self.assertIsNone(body["journey"]["error"])
         self.assertNotIn(ADMIN_KEY, res.text)

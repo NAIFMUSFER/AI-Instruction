@@ -43,8 +43,10 @@ export function createJourney(env={}){
   let queue=[],timer=null,count=0,memoryId=null;
   const once=new Set(),same=new Map();
   const call=(name,...args)=>{try{return typeof env[name]==='function'?env[name](...args):undefined;}catch(e){return undefined;}};
+  // Do Not Track, Global Privacy Control, or a browser driven by automation
+  // (navigator.webdriver: test runs and QA bots are not people's journeys).
   function quiet(){
-    try{const n=env.navigator;return !!n&&(n.doNotTrack==='1'||n.globalPrivacyControl===true);}catch(e){return true;}
+    try{const n=env.navigator;return !!n&&(n.doNotTrack==='1'||n.globalPrivacyControl===true||n.webdriver===true);}catch(e){return true;}
   }
   function fresh(){
     const id=call('randomUUID');
