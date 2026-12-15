@@ -12,6 +12,15 @@ bucket, which counts against neither. The sums live in Postgres
 (supabase/migrations/20261216120000_acs_spend_ledger.sql), written under one
 advisory lock, so any number of server processes share one count.
 
+A job is held as it goes (the general manager, 2026-12-15): its first hold is
+the path's ceiling; before each further AI request the hold must cover the
+spend measured so far plus the worst cost of the requests in flight and the
+next one, and grows only through the same locked check (extend). Refused, the
+request is not sent and the job stops where it is, resumable.
+
+A design nobody watches (no poll has raised its hold for ten minutes) counts at
+its session budget until a poll raises it again or it is settled.
+
 Fail closed: when the ledger cannot answer (not installed, key not set or not
 registered, database down), no paid work starts and no provider is called.
 The process-local memory backend exists only for ACS_ENV development and test
@@ -61,13 +70,17 @@ DESIGNER_MARGIN_ENV, DESIGNER_MARGIN_DEFAULT = "ACS_DESIGNER_RESERVE_MARGIN_CENT
 KEY_ENV = "ACS_SPEND_LEDGER_KEY"
 MEMORY_ENVS = frozenset({"development", "test"})
 
-# The most requests one job may send (the server decides; a client's number may
-# only lower it). One request at its worst: the stage's whole output allowance
-# and an input allowance, at the configured model's list price (acs_ai_usage).
-# The input allowances are the largest requests measured (BUDGET §2: generation
-# 0.367 USD, edit 0.675 USD at list prices), rounded up.
+# One AI request at its worst, for the hold it needs before it is sent: the
+# stage's whole output allowance and an input allowance, at the configured
+# model's list price (acs_ai_usage). The input allowances are the largest
+# requests measured (BUDGET §2: generation 0.367 USD, edit 0.675 USD at list
+# prices), rounded up. The request counts stay the product's (quick 12, resumes
+# included; edit 3; reading 1): money, not the count, stops a job early.
 INPUT_ALLOWANCE = {"quick": 24000, "retry": 24000, "edit": 100000, "reading": 20000}
-HARD_MAX_REQUESTS = 12          # acs_workspace_http.MAX_PROVIDER_CALLS: a quick run, resumes included
+
+# A design not raised by a poll for this long counts at its session budget (the
+# migration's interval '10 minutes').
+UNWATCHED_S = 600
 
 REFUSED = "SPEND_DAILY_CAP_REACHED"
 UNAVAILABLE = "SPEND_LEDGER_UNAVAILABLE"
@@ -79,14 +92,39 @@ MESSAGES = {
 }
 
 
-QUEUE_TTL_MIN = 10          # a place in line not retried for this long lapses (the migration's interval)
+# A job stopped before its next AI request (the hold could not grow): what the
+# member reads on the job, by path kind. What was done is kept.
+STOPPED = {
+    (REFUSED, "job"): "بلغ إنفاق اليوم على الذكاء الاصطناعي حدّه المسموح أثناء التوليد، فتوقف قبل الطلب التالي ولم "
+                      "يُرسل. ما أُنجز محفوظ، ويمكنك استئنافه لاحقًا؛ يتجدد الحد مع بداية اليوم التالي "
+                      "(منتصف الليل بتوقيت غرينتش).",
+    (UNAVAILABLE, "job"): "تعذّر التحقق من حد الإنفاق اليومي قبل الطلب التالي، فتوقف التوليد ولم يُرسل ذلك الطلب. "
+                          "ما أُنجز محفوظ، ويمكنك استئنافه بعد قليل.",
+    (REFUSED, "edit"): "بلغ إنفاق اليوم على الذكاء الاصطناعي حدّه المسموح قبل أن يكتمل التعديل، فلم يُطبَّق ولم يُرسل "
+                       "طلب إضافي. مخططك كما كان، ويمكنك إرسال التعديل مرة أخرى بعد أن يتجدد الحد مع بداية اليوم "
+                       "التالي (منتصف الليل بتوقيت غرينتش).",
+    (UNAVAILABLE, "edit"): "تعذّر التحقق من حد الإنفاق اليومي قبل أن يكتمل التعديل، فلم يُطبَّق ولم يُرسل طلب إضافي. "
+                           "مخططك كما كان؛ أرسل التعديل مرة أخرى بعد قليل.",
+    (REFUSED, "reading"): "بلغ إنفاق اليوم على الذكاء الاصطناعي حدّه المسموح، فتوقفت القراءة ولم يُرسل طلبها. وصفك "
+                          "محفوظ؛ أعد القراءة بعد أن يتجدد الحد مع بداية اليوم التالي (منتصف الليل بتوقيت غرينتش).",
+    (UNAVAILABLE, "reading"): "تعذّر التحقق من حد الإنفاق اليومي، فتوقفت القراءة ولم يُرسل طلبها. وصفك محفوظ؛ أعد "
+                              "القراءة بعد قليل.",
+}
+
+
+def stopped_message(code, kind="job"):
+    """The job's words when the ledger stopped it before a request; None for any other code."""
+    return STOPPED.get((code, kind if kind in ("edit", "reading") else "job"))
+
+
+QUEUE_TTL_MIN = 2           # a place in line not retried for this long lapses (the migration's interval)
 
 
 def place_text(position):
     """The member's place in the line of a path, in plain Arabic."""
     return ("أنت رقم %d في الانتظار لهذا النوع من الطلبات. أعد المحاولة بعد قليل، فقد يتحرر جزء من حد اليوم "
-            "حين تنتهي الطلبات الجارية؛ ويبقى مكانك محفوظًا ما دمت تعيد المحاولة خلال %s دقائق."
-            % (position, "عشر" if QUEUE_TTL_MIN == 10 else str(QUEUE_TTL_MIN)))
+            "حين تنتهي الطلبات الجارية؛ ويبقى مكانك محفوظًا ما دمت تعيد المحاولة خلال %s."
+            % (position, "دقيقتين" if QUEUE_TTL_MIN == 2 else "%d دقائق" % QUEUE_TTL_MIN))
 
 
 QUEUE_MESSAGE = ("ينتظر قبلك من رُفض طلبه من هذا النوع بعد أن بلغ إنفاق اليوم حدّه، فلم يبدأ طلبك ولم يُستخدم "
@@ -155,6 +193,16 @@ def designer_margin_cents():
     return _int_env(DESIGNER_MARGIN_ENV, DESIGNER_MARGIN_DEFAULT)
 
 
+def designer_session_cents():
+    """The most one design may spend (acs_designer_workspace.session_budget_cents):
+    what a design nobody watches counts at."""
+    try:
+        import acs_designer_workspace as DW
+        return DW.session_budget_cents()
+    except Exception:                                           # noqa: BLE001 — its own default
+        return 2000
+
+
 def team(actor_id):
     """The owner and QA accounts: named one by one in ACS_DESIGNER_USER_IDS («*»
     opens the designer to all and names nobody)."""
@@ -195,20 +243,6 @@ def request_worst_cents(path):
     return usd * 100
 
 
-def max_requests(path):
-    """The most requests one job of this path may send so that all of them fit
-    in its ceiling at list prices; at least 1, at most HARD_MAX_REQUESTS."""
-    worst = request_worst_cents(path)
-    fit = int((CEILING_CENTS[path] + 1e-6) // worst) if worst > 0 else HARD_MAX_REQUESTS
-    return max(1, min(HARD_MAX_REQUESTS, fit))
-
-
-def clamp_requests(path, asked):
-    """The server's number: the client's only when it is lower."""
-    top = max_requests(path)
-    return min(top, asked) if type(asked) is int and asked >= 1 else top
-
-
 def hold_key(kind, ident):
     """«<kind>:<uuid>», the ledger's key for one reservation."""
     return "%s:%s" % (kind, uuid.UUID(str(ident)))
@@ -237,6 +271,9 @@ class PostgresBackend(object):
     def raise_to(self, hold, spent, margin, cap):
         return self._call("acs_spend_raise", {"p_hold": hold, "p_spent": spent, "p_margin": margin, "p_caps": cap})
 
+    def extend(self, hold, spent, need, cap):
+        return self._call("acs_spend_extend", {"p_hold": hold, "p_spent": spent, "p_need": need, "p_caps": cap})
+
     def settle(self, hold, cents, cap):
         return self._call("acs_spend_settle", {"p_hold": hold, "p_cents": cents, "p_caps": cap})
 
@@ -252,6 +289,7 @@ class MemoryBackend(object):
         self.rows = {}
         self.alerts = {}
         self.queue = {}             # (day, path, team, actor) -> [ticket, seen]
+        self.joined = {}            # (day, path, team) -> places taken
         self.tickets = 0
 
     def reset(self):
@@ -260,6 +298,7 @@ class MemoryBackend(object):
             self.rows.clear()
             self.alerts.clear()
             self.queue.clear()
+            self.joined.clear()
 
     def _wait(self, day, path, is_team, actor, now):
         """The line of a path, as the migration keeps it: places of an earlier day
@@ -281,14 +320,24 @@ class MemoryBackend(object):
         else:
             self.tickets += 1
             self.queue[key] = [self.tickets, now]
+            self.joined[key[:3]] = self.joined.get(key[:3], 0) + 1
 
     @staticmethod
     def _today():
         return datetime.now(timezone.utc).date().isoformat()
 
     @staticmethod
-    def _counts(row):
-        return {"HELD": row["held"], "SETTLED": row["spent"]}.get(row["state"], 0) or 0
+    def _open(row, now=None):
+        """What a HELD row counts: a design not raised for UNWATCHED_S, its session budget."""
+        now = time.monotonic() if now is None else now
+        if row["path"] == "designer" and row.get("max") is not None and now - row["touched"] > UNWATCHED_S:
+            return max(row["held"], row["max"])
+        return row["held"]
+
+    def _counts(self, row):
+        if row["state"] == "HELD":
+            return self._open(row)
+        return (row["spent"] or 0) if row["state"] == "SETTLED" else 0
 
     def counted(self, day):
         out = dict.fromkeys(SCOPES, 0.0)
@@ -334,8 +383,10 @@ class MemoryBackend(object):
                             "position": 1 if actor else None}
             if actor:
                 self.queue.pop((day, path, is_team, actor), None)
+            budget = cap.get("designer_session") if path == "designer" else None
             self.rows[hold] = {"path": path, "team": is_team, "job": job_id, "day": day, "held": float(cents),
-                               "reported": 0.0, "spent": None, "state": "HELD", "basis": None}
+                               "reported": 0.0, "spent": None, "state": "HELD", "basis": None, "touched": now,
+                               "max": float(budget) if isinstance(budget, (int, float)) else None}
             return {"ok": True, "hold": hold, "held_cents": cents, "state": "HELD", "alerts": self._alerts(day, cap)}
 
     def raise_to(self, hold, spent, margin, cap):
@@ -345,8 +396,28 @@ class MemoryBackend(object):
                 return {"ok": row is not None, "hold": hold, "state": row and row["state"], "alerts": []}
             row["reported"] = max(row["reported"], spent)
             row["held"] = max(row["held"], spent + margin)
+            row["touched"] = time.monotonic()
             return {"ok": True, "hold": hold, "state": "HELD", "held_cents": row["held"],
                     "alerts": self._alerts(row["day"], cap)}
+
+    def extend(self, hold, spent, need, cap):
+        with self.lock:
+            row = self.rows.get(hold)
+            if row is None or row["state"] != "HELD":
+                return {"ok": False, "scope": "hold", "hold": hold, "state": row and row["state"]}
+            now = time.monotonic()
+            grows = need > row["held"]
+            if grows:
+                got, mine = self.counted(row["day"]), self._open(row, now)
+                for scope in (("team",) if row["team"] else (row["path"], "total")):
+                    if got[scope] - mine + max(need, mine) > cap[scope]:
+                        return {"ok": False, "scope": scope, "hold": hold, "held_cents": row["held"],
+                                "need_cents": need, "counted_cents": got[scope], "cap_cents": cap[scope]}
+            row["held"] = max(row["held"], need)
+            row["reported"] = max(row["reported"], spent)
+            row["touched"] = now
+            return {"ok": True, "hold": hold, "state": "HELD", "held_cents": row["held"],
+                    "alerts": self._alerts(row["day"], cap) if grows else []}
 
     def settle(self, hold, cents, cap):
         with self.lock:
@@ -354,7 +425,7 @@ class MemoryBackend(object):
             if row is None:
                 return {"ok": False, "hold": hold, "state": None}
             if row["state"] == "HELD" or (row["state"] == "SETTLED" and row["basis"] == "reserved" and cents is not None):
-                row["spent"] = max(row["held"], row["reported"]) if cents is None else max(cents, row["reported"])
+                row["spent"] = max(self._open(row), row["reported"]) if cents is None else max(cents, row["reported"])
                 row["basis"] = "reserved" if cents is None else "measured"
                 row["state"] = "SETTLED"
                 return {"ok": True, "hold": hold, "state": "SETTLED", "spent_cents": row["spent"],
@@ -383,14 +454,23 @@ class MemoryBackend(object):
             for row in self.rows.values():
                 if row["job"] == job_id and row["state"] == "HELD":
                     vouched = max(row["held"], row["reported"])     # the member's measure is believed within it
-                    row["spent"] = vouched if cents is None else max(min(cents, vouched), row["reported"])
+                    row["spent"] = max(self._open(row), row["reported"]) if cents is None \
+                        else max(min(cents, vouched), row["reported"])
                     row["basis"] = "reserved" if cents is None else "measured"
                     row["state"] = "SETTLED"
 
     def status(self):
         with self.lock:
-            day = self._today()
+            day, now = self._today(), time.monotonic()
+            lines = {}
+            for (d, path, is_team, _), (_, seen) in self.queue.items():
+                if d == day and now - seen <= QUEUE_TTL_MIN * 60:
+                    lines[(path, is_team)] = lines.get((path, is_team), 0) + 1
+            keys = set(lines) | {(p, t) for (d, p, t) in self.joined if d == day}
+            waiting = [{"path": p, "bucket": "team" if t else "public", "now": lines.get((p, t), 0),
+                        "today": self.joined.get((day, p, t), 0)} for p, t in sorted(keys)]
             return {"day": day, "writer_registered": True, "counted": self.counted(day), "rows": [],
+                    "waiting": waiting,
                     "alerts": [{"scope": s, "threshold": t, "counted_cents": c} for (d, s, t), c in
                                sorted(self.alerts.items()) if d == day]}
 
@@ -454,6 +534,8 @@ def reserve(store, hold, path, actor_id, cents, job_id=None):
         raise ValueError(path)
     is_team = team(actor_id)
     cap = caps()
+    if path == "designer":
+        cap["designer_session"] = designer_session_cents()     # what it counts at when nobody watches
     try:
         ledger = backend(store)
         _flush(store)
@@ -513,6 +595,35 @@ def report(store, hold, spent_cents, margin=0, path=None):
     except Exception as exc:                                    # noqa: BLE001
         LOG.warn("spend_raise_failed", hold=hold, path=path, reason=type(exc).__name__)
         return None
+    _log_alerts(answer, path)
+    return answer
+
+
+def extend(store, hold, spent_cents, need_cents, path=None):
+    """Before a running job's next AI request: grow its hold to ``need_cents``
+    (the spend measured so far plus the worst cost of the requests in flight and
+    the next one) through the ledger's locked check. Returns {"ok": True, ...},
+    or {"ok": False, "stop": REFUSED | UNAVAILABLE}: the request is not sent.
+    Never raises (fail closed)."""
+    spent = round(max(0.0, float(spent_cents or 0)), 4)
+    need = round(float(need_cents), 4)
+    try:
+        answer = backend(store).extend(hold, spent, need, caps())
+    except Unavailable as exc:
+        LOG.error("spend_ledger_unavailable", path=path, hold=hold, reason=exc.reason, step="extend")
+        return {"ok": False, "stop": UNAVAILABLE}
+    except Exception as exc:                                    # noqa: BLE001 — fail closed
+        LOG.error("spend_ledger_unavailable", path=path, hold=hold, reason=type(exc).__name__,
+                  code=getattr(exc, "code", None), step="extend")
+        return {"ok": False, "stop": UNAVAILABLE}
+    if not answer.get("ok"):
+        LOG.warn("spend_extend_refused", path=path, hold=hold, scope=answer.get("scope"),
+                 counted_cents=answer.get("counted_cents"), cap_cents=answer.get("cap_cents"),
+                 held_cents=answer.get("held_cents"), need_cents=need, state=answer.get("state"))
+        # A hold no longer open (settled or released meanwhile) is not the day's
+        # limit: the job's money cannot be checked, and it stops all the same.
+        return dict(answer, stop=UNAVAILABLE if answer.get("scope") == "hold" else REFUSED)
+    LOG.info("spend_extended", path=path, hold=hold, held_cents=answer.get("held_cents"), need_cents=need)
     _log_alerts(answer, path)
     return answer
 

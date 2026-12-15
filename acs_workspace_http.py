@@ -6,6 +6,7 @@ import json
 import math
 from datetime import datetime, timedelta, timezone
 import re
+import threading
 import time
 import uuid
 
@@ -35,8 +36,11 @@ WORKER_ID = str(uuid.uuid4())
 ACTIVE_JOBS = set()
 ACTIVE_PROJECTS = {}  # project_id -> the one job_id admitted or running for it
 PAID_TASKS = set()
+# FB-02: a job the money ledger stopped before its next AI request (the day's
+# limit, or the ledger did not answer) keeps what it did, like one stopped at
+# its request limit.
 RESUMABLE_ERRORS = frozenset({"PLAN_DETAIL_INCOMPLETE", "PLAN_LAYOUT_INCOMPLETE",
-                              "ACS_PROVIDER_BUDGET_EXHAUSTED"})
+                              "ACS_PROVIDER_BUDGET_EXHAUSTED", SPEND.REFUSED, SPEND.UNAVAILABLE})
 
 
 # A reply cut at the output cap, or a job stopped at the worker deadline, after
@@ -535,9 +539,48 @@ def _deliver_lost(store, project_id, row):
 SHUTDOWN_GRACE_S = 20.0
 RUNNING_RECEIPTS = {}  # job_id -> (store, project_id) while its task runs
 # FB-02: the money ledger's reservation of each job this process runs, by job
-# id: {"hold", "path", "measure", "reported"}. Settled when the job ends, at
-# shutdown, or by the database when the job is released as dead or stale.
+# id (_job_hold). Settled when the job ends, at shutdown, or by the database
+# when the job is released as dead or stale.
 JOB_HOLDS = {}
+
+
+def _job_hold(held):
+    """A job's hold as this process follows it: the ledger's key and path, the
+    job's measure, the spend last reported, the cents held, the AI requests let
+    go, and why the ledger stopped it (None while it has not)."""
+    return {"hold": held["hold"], "path": held["path"], "measure": None, "reported": 0,
+            "held_cents": float(held.get("held_cents") or 0), "granted": 0, "stopped": None,
+            "lock": threading.Lock()}
+
+
+def _spend_gate(store, held, measure):
+    """Before each AI request of a job (the general manager, 2026-12-15): its hold
+    must cover the spend measured so far, plus the worst cost of the requests
+    still in flight and of this one (an unpriced request counts at its worst).
+    When it does not, the hold grows through the ledger's locked check (the
+    path's limit and the total, or the team bucket). Refused or unanswered: no
+    (the request is not sent; the job stops resumable). A job with no hold here
+    holds no money and is let go."""
+    if held is None:
+        return True
+    with held["lock"]:
+        if held["stopped"]:
+            return False
+        view = measure.view() if measure is not None else {}
+        priced = SPEND.measured_cents(view) or 0.0
+        # A call may carry several paid attempts in one record; each was let go here.
+        done = max(view.get(k) if type(view.get(k)) is int else 0 for k in ("requests", "paid_requests"))
+        unpriced = view.get("unpriced_requests") if type(view.get("unpriced_requests")) is int else 0
+        flying = max(0, held["granted"] - done)
+        need = round(priced + SPEND.request_worst_cents(held["path"]) * (unpriced + flying + 1), 4)
+        if need > held["held_cents"]:
+            answer = SPEND.extend(store, held["hold"], priced, need, path=held["path"])
+            if not answer.get("ok"):
+                held["stopped"] = answer.get("stop") or SPEND.UNAVAILABLE
+                return False
+            held["held_cents"] = max(held["held_cents"], float(answer.get("held_cents") or need))
+        held["granted"] += 1
+        return True
 
 
 def _spend_path(command):
@@ -723,7 +766,9 @@ def _job_view(row):
     view = {"ok": True, "job": {"id": row["id"], "state": state,
         "revision_id": row.get("revision_id"), "reference_revision_id": row.get("expected_head"),
         "error_code": row.get("error_code"),
-        "error_message": ((BRIEF.failure_message(row.get("error_code")) if reading else None)
+        "error_message": (SPEND.stopped_message(row.get("error_code"),
+                                                "reading" if reading else "edit" if chat else "job")
+                          or (BRIEF.failure_message(row.get("error_code")) if reading else None)
                           or SERVICE.unchanged_chat_message(row)
                           or SERVICE.proposed_message(row)
                           or (SERVICE.chat_failure_message(row) if chat else None)
@@ -893,6 +938,9 @@ class WorkspaceMiddleware:
         try:
             execute = {"chat_edit": SERVICE.chat_and_save, "read_brief": _read_brief}.get(command["action"], SERVICE.generate_and_save)
             def progress(event):
+                if isinstance(event, dict) and isinstance(event.get("spend_ask"), dict):
+                    # FB-02: asked before each AI request; False: not sent.
+                    return _spend_gate(store, held, measure)
                 if isinstance(event, dict) and isinstance(event.get("usage"), dict):
                     measure.usage(event["usage"])   # written with the next phase event and the receipt
                     # FB-02 (D4-39): one line per AI request, with its path and cost.
@@ -958,6 +1006,12 @@ class WorkspaceMiddleware:
             payload["error_code"] = "GENERATION_BUSY" if isinstance(exc, JobRejected) else "GENERATION_WORKER_FAILED" if isinstance(exc, JobError) else "GENERATION_FAILED"
             LOG.error("workspace_worker_failed", request_id=command["job_id"], error_class=type(exc).__name__,
                       error_code=payload["error_code"], **_failure_fields(exc))
+        if held is not None and held.get("stopped") and payload["state"] == "FAILED":
+            # The ledger stopped the job before a request: said as such, never as
+            # its request limit; what it did is kept and it can be resumed.
+            LOG.warn("spend_job_stopped", request_id=command["job_id"], path=held["path"],
+                     stop=held["stopped"], error_code=payload.get("error_code"), held_cents=held["held_cents"])
+            payload["error_code"] = held["stopped"]
         measure.close()
         measured = measure.view()
         LOG.info("workspace_job_finished", request_id=command["job_id"], state=payload["state"], error_code=payload.get("error_code"),
@@ -1189,13 +1243,6 @@ class WorkspaceMiddleware:
             if not source or not _job_view(source)["job"]["can_resume"]:
                 raise PlanError("INVALID_RESUME", "لا توجد مرحلة محفوظة قابلة للاستئناف.")
             row.update(checkpoint=source.get("checkpoint") or {"kind":"start"}, provider_calls=source.get("provider_calls",0), phase=source.get("phase"))
-            # FB-02: a resume sends at most what fits its own ceiling at list prices,
-            # whatever number the request carried.
-            used = source.get("provider_calls") if type(source.get("provider_calls")) is int else 0
-            top = min(MAX_PROVIDER_CALLS, used + SPEND.max_requests("retry"))
-            if type(command.get("max_provider_calls")) is int and command["max_provider_calls"] > top:
-                command = dict(command, max_provider_calls=top)
-                row["resume_command"] = command
         inserted = await asyncio.to_thread(_insert_job, store, project_id, row)
         if not isinstance(inserted, list):
             raise PlanError("STORE_UNAVAILABLE", "لم يصل تأكيد حفظ المهمة.")
@@ -1204,7 +1251,7 @@ class WorkspaceMiddleware:
             if not prior or prior.get("input_hash") != fingerprint:
                 raise PlanError("PROJECT_ACCESS_DENIED", "المهمة غير متاحة لهذا المشروع.")
             return _job_view(prior)
-        JOB_HOLDS[job_id] = {"hold": held["hold"], "path": held["path"], "measure": None, "reported": 0}
+        JOB_HOLDS[job_id] = _job_hold(held)
         task = asyncio.create_task(self._finish(store, project_id, actor_id, command))
         self.tasks.add(task)
         ACTIVE_JOBS.add(job_id)
@@ -1399,11 +1446,8 @@ class WorkspaceMiddleware:
                 if _beyond_quick(old):
                     raise PlanError("INVALID_RESUME", BEYOND_QUICK_MESSAGE)
                 used = old.get("provider_calls") if type(old.get("provider_calls")) is int else 0
-                # FB-02: a resume is its own paid job (path retry, the quick ceiling):
-                # the server's maximum of new requests fits that ceiling at list
-                # prices; the client's number may only lower it.
                 resumed = dict(old["resume_command"], job_id=_id(command.get("job_id")), resume_job_id=old["id"],
-                               max_provider_calls=min(MAX_PROVIDER_CALLS, used + SPEND.clamp_requests("retry", extra)))
+                               max_provider_calls=min(MAX_PROVIDER_CALLS, used + extra))
                 result = await self._start(scope, store, project_id, actor_id, resumed)
             elif action == "state":
                 SERVICE.checked_command(command, {"revision_id"})

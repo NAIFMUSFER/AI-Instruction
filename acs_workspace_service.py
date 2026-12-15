@@ -17,7 +17,6 @@ import tempfile
 import threading
 
 from acs_plan_review import EPS, PlanError, canonical, digest, _geometry
-import acs_spend_ledger as SPEND
 from acs_plan_store_reload import load_workspace
 from acs_plan_commands import _command, _view_result
 from acs_plan_bridge import carry_roof_for_admission, existing_geometry_verifier, owner_assumptions
@@ -857,11 +856,6 @@ def generation_command(command, *, kept=False):
         raise PlanError("INVALID_OPTION", "اختر البديل A أو B أو C.")
     if type(out.get("max_provider_calls")) is not int or not 1 <= out["max_provider_calls"] <= 12:
         raise PlanError("INVALID_BUDGET", "اختر حدًّا من 1 إلى 12.")
-    if not out.get("resume_job_id"):
-        # FB-02: the server decides how many requests a quick run may send: the
-        # most that fit its ceiling at list prices. The client's number may only
-        # lower it. (A resume is held to its own ceiling in acs_workspace_http.)
-        out["max_provider_calls"] = SPEND.clamp_requests("quick", out["max_provider_calls"])
     expected = out.get("expected_head")
     if expected is not None and (not isinstance(expected, str) or len(expected) > 160):
         raise PlanError("STALE_REVISION", "معرّف النسخة غير صالح.")
@@ -932,13 +926,16 @@ def plot_rules(command):
                      brief_words=True)
 
 
+# The most AI requests one written edit may send (the general manager,
+# 2026-12-15: the server decides, and a client's number may only lower it).
+CHAT_MAX_PROVIDER_CALLS = 3
+
+
 def chat_command(command):
     out = checked_command(command, {"job_id", "expected_head", "notes", "confirmed", "max_provider_calls"})
     if out.get("confirmed") is not True or type(out.get("max_provider_calls")) is not int or not 1 <= out["max_provider_calls"] <= 12:
         raise PlanError("EXPLICIT_CONFIRMATION_REQUIRED", "أكد طلب التعديل وعدد طلبات الذكاء الاصطناعي.")
-    # FB-02: the server's maximum for an edit (it fits the edit ceiling at list
-    # prices); the client's number may only lower it.
-    out["max_provider_calls"] = SPEND.clamp_requests("edit", out["max_provider_calls"])
+    out = dict(out, max_provider_calls=min(out["max_provider_calls"], CHAT_MAX_PROVIDER_CALLS))
     notes = out.get("notes")
     if not isinstance(notes, list) or not 1 <= len(notes) <= 30 or any(
         not isinstance(n, dict) or set(n) != {"text"} or not isinstance(n["text"], str)

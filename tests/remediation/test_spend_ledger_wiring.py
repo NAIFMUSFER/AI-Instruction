@@ -16,8 +16,16 @@ test_spend_ledger_postgres.py). Checked here, offline, with providers faked:
   * the ledger unreachable or refusing: a plain Arabic refusal, no job row, no
     rate count and zero provider calls; in production there is no process-local
     fallback;
-  * the server decides the request counts: a client's number may only lower
-    them, and each maximum fits its ceiling at list prices;
+  * the server decides the request counts (quick 12, resumes included; edit
+    3; reading 1): a client's number may only lower them;
+  * a job is held as it goes (the general manager, 2026-12-15): before each
+    AI request its hold must cover the spend so far plus the worst cost of the
+    requests in flight and the next one, and grows only through the ledger's
+    check. Run by the production executor (its own process): a quick run of
+    10 requests completes when money allows; refused, the job stops before
+    the request, sends nothing more, keeps what it did and can be resumed;
+  * a design nobody watches counts at its session budget (memory backend;
+    the SQL in test_spend_ledger_postgres.py);
   * shutdown keeps a running job's hold at no less than its reservation.
 
     ACS_ENV=test PYTHONPATH=.:tests/remediation python3 tests/remediation/test_spend_ledger_wiring.py
@@ -47,10 +55,11 @@ ARABIC = re.compile(r"[؀-ۿ]")
 
 
 class FakeLedger:
-    """The database's answers, or none at all (``down``)."""
+    """The database's answers, or none at all (``down``). ``grow``: whether a
+    running job's hold may grow (acs_spend_extend)."""
 
-    def __init__(self, refuse=None, down=False, position=None):
-        self.calls, self.refuse, self.down, self.position = [], refuse, down, position
+    def __init__(self, refuse=None, down=False, position=None, grow=True):
+        self.calls, self.refuse, self.down, self.position, self.grow = [], refuse, down, position, grow
         self.lock = threading.Lock()
 
     def _note(self, *call):
@@ -68,6 +77,12 @@ class FakeLedger:
     def raise_to(self, hold, spent, margin, cap):
         self._note("raise", hold, spent, margin)
         return {"ok": True, "hold": hold, "alerts": []}
+
+    def extend(self, hold, spent, need, cap):
+        self._note("extend", hold, spent, need)
+        if not self.grow:
+            return {"ok": False, "scope": "quick", "hold": hold, "counted_cents": 2990, "cap_cents": 3000}
+        return {"ok": True, "hold": hold, "held_cents": need, "alerts": []}
 
     def settle(self, hold, cents, cap):
         self._note("settle", hold, cents)
@@ -138,7 +153,9 @@ class Paths(Ledgered):
                 "notes": [{"text": "كبّر المطبخ"}], "confirmed": True, "max_provider_calls": 3}
         await self.run_job(edit)
         self.assertEqual(self.ledger.calls[0], ("reserve", "job:" + JOB, "edit", 140))
-        self.assertEqual(self.executed[-1]["max_provider_calls"], 2, "the server's maximum, not the page's 3")
+        self.assertEqual(self.executed[-1]["max_provider_calls"], 3, "the page's 3: the server's maximum")
+        await self.run_job(dict(edit, job_id="77777777-7777-4777-8777-777777777777", max_provider_calls=12))
+        self.assertEqual(self.executed[-1]["max_provider_calls"], 3, "a client's 12 is lowered to the server's 3")
 
         def read(store, project_id, actor_id, cmd, *, on_progress):
             on_progress(usage(0.12))
@@ -170,8 +187,7 @@ class Paths(Ledgered):
         await self.run_job({"action": "resume", "job_id": JOB, "resume_job_id": OLD, "confirmed": True,
                             "max_provider_calls": 12})
         self.assertEqual(self.ledger.calls[0], ("reserve", "job:" + JOB, "retry", 260))
-        self.assertEqual(self.executed[-1]["max_provider_calls"], 3 + SPEND.max_requests("retry"),
-                         "the 3 used and at most the retry maximum more, not the 12 asked")
+        self.assertEqual(self.executed[-1]["max_provider_calls"], 12, "the 3 used count against the same 12")
 
     async def test_a_direct_resume_cannot_raise_its_count(self):
         self.table.rows[OLD] = {"id": OLD, "project_id": PROJECT, "created_by": ACTOR, "state": "FAILED",
@@ -179,7 +195,10 @@ class Paths(Ledgered):
                                 "checkpoint": {"kind": "start"}, "resume_command": dict(command(), job_id=OLD),
                                 "created_at": "2026-12-15T10:00:00+00:00"}
         await self.run_job(dict(command(), resume_job_id=OLD, max_provider_calls=12))
-        self.assertEqual(self.executed[-1]["max_provider_calls"], 2 + SPEND.max_requests("retry"))
+        self.assertEqual(self.executed[-1]["max_provider_calls"], 12)
+        with self.assertRaises(PlanError) as caught:
+            SERVICE.generation_command(dict(command(), resume_job_id=OLD, max_provider_calls=13))
+        self.assertEqual(caught.exception.code, "INVALID_BUDGET", "never above the quick run's 12")
 
 
 class FailClosed(Ledgered):
@@ -445,31 +464,30 @@ class Direct(unittest.TestCase):
 
 
 class Counts(unittest.TestCase):
-    """The server decides the requests a job may send; a client may only lower them."""
+    """The server decides the requests a job may send (the general manager,
+    2026-12-15: quick 12, resumes included; edit 3; reading 1); a client may
+    only lower them. Money, not the count, stops a job early (AsYouGo)."""
 
-    def test_each_maximum_fits_its_ceiling_at_list_prices(self):
-        for path in ("quick", "retry", "edit", "reading"):
-            top, worst = SPEND.max_requests(path), SPEND.request_worst_cents(path)
-            self.assertLessEqual(top * worst, SPEND.CEILING_CENTS[path] + 1e-6, path)
-            self.assertTrue(top == SPEND.HARD_MAX_REQUESTS or (top + 1) * worst > SPEND.CEILING_CENTS[path], path)
-        self.assertEqual({p: SPEND.max_requests(p) for p in ("quick", "edit", "reading")},
-                         {"quick": 7, "edit": 2, "reading": 1})
-
-    def test_a_dearer_model_or_a_larger_output_lowers_the_maximum(self):
-        dearest = max(SPEND.USAGE.LIST_PRICES, key=lambda m: SPEND.USAGE.LIST_PRICES[m]["output"])
-        with patch.dict(os.environ, {"ACS_LLM_MODEL": dearest}):
-            self.assertLess(SPEND.max_requests("quick"), 7)
-        with patch.dict(os.environ, {"ACS_LLM_MODEL": "some-unlisted-model"}):
-            self.assertLess(SPEND.max_requests("quick"), 7, "an unlisted model is priced at the dearest list price")
-
-    def test_a_client_number_only_lowers(self):
-        quick = SERVICE.generation_command(dict(command(), max_provider_calls=12))
-        self.assertEqual(quick["max_provider_calls"], SPEND.max_requests("quick"))
+    def test_the_products_counts(self):
+        self.assertEqual(SERVICE.generation_command(dict(command(), max_provider_calls=12))["max_provider_calls"], 12)
         self.assertEqual(SERVICE.generation_command(dict(command(), max_provider_calls=3))["max_provider_calls"], 3)
+        with self.assertRaises(PlanError) as caught:
+            SERVICE.generation_command(dict(command(), max_provider_calls=13))
+        self.assertEqual(caught.exception.code, "INVALID_BUDGET")
         edit = {"action": "chat_edit", "job_id": JOB, "expected_head": "plan_head", "notes": [{"text": "كبّر المطبخ"}], "confirmed": True}
-        self.assertEqual(SERVICE.chat_command(dict(edit, max_provider_calls=12))["max_provider_calls"], 2)
+        self.assertEqual(SERVICE.chat_command(dict(edit, max_provider_calls=12))["max_provider_calls"], 3)
+        self.assertEqual(SERVICE.chat_command(dict(edit, max_provider_calls=3))["max_provider_calls"], 3)
         self.assertEqual(SERVICE.chat_command(dict(edit, max_provider_calls=1))["max_provider_calls"], 1)
-        self.assertEqual(SPEND.clamp_requests("retry", 12), SPEND.max_requests("retry"))
+        import acs_brief_reader as BRIEF
+        reading = {"action": "read_brief", "job_id": JOB, "brief": "فيلا من دورين وأربع غرف نوم ومجلس", "confirmed": True}
+        self.assertEqual(BRIEF.read_command(dict(reading, max_provider_calls=1))["max_provider_calls"], 1)
+        with self.assertRaises(PlanError):
+            BRIEF.read_command(dict(reading, max_provider_calls=2))
+        self.assertEqual(H.MAX_PROVIDER_CALLS, 12)
+
+    def test_a_worst_request_fits_its_paths_first_hold(self):
+        for path in ("quick", "retry", "edit", "reading"):
+            self.assertLessEqual(SPEND.request_worst_cents(path), SPEND.CEILING_CENTS[path], path)
 
 
 class Owner(unittest.TestCase):
@@ -505,7 +523,7 @@ class Owner(unittest.TestCase):
         self.assertEqual(m.reserve("job:8", "quick", False, None, 260, cap, actor=c)["scope"], "quick")
         with patch.object(SPEND.time, "monotonic", lambda: 10 ** 9):
             self.assertEqual(m.reserve("job:9", "quick", False, None, 260, cap, actor=d)["position"], 1,
-                             "a place not retried for ten minutes lapses")
+                             "a place not retried for two minutes lapses")
         self.assertIsNone(m.reserve("job:10", "quick", False, None, 260, cap)["position"], "no member, no place")
 
     def test_the_owner_page_section(self):
@@ -521,7 +539,9 @@ class Owner(unittest.TestCase):
         self.assertEqual((scopes["quick"]["counted_cents"], scopes["quick"]["cap_cents"], scopes["quick"]["percent"],
                           scopes["quick"]["alert"]), (1600.0, 3000, 53, 50))
         self.assertEqual(scopes["total"]["alert"], None)
-        self.assertEqual(out["max_requests"], {"quick": 7, "retry": 7, "edit": 2, "reading": 1})
+        self.assertEqual(out["worst_request_cents"], {p: round(SPEND.request_worst_cents(p), 2)
+                                                      for p in ("quick", "retry", "edit", "reading")})
+        self.assertEqual((out["unwatched"], out["error"] if "error" in out else None), (0, None))
         for s in out["scopes"]:
             self.assertRegex(s["label"], ARABIC)
         self.assertTrue(out["writer"]["memory"])
@@ -555,6 +575,333 @@ class Owner(unittest.TestCase):
         self.assertEqual([a["threshold"] for a in m.reserve("job:e", "edit", False, None, 1, cap)["alerts"]], [])
         m.raise_to("job:a", 300, 0, cap)
         self.assertEqual(m.release("job:a")["state"], "SETTLED", "a reported spend is never released to zero")
+
+
+# ── a job held as it goes (the general manager, 2026-12-15) ─────────────────
+# The provider as the server reaches it in production, with a fake key; the
+# container's own endpoint and price settings are dropped so the list price shows.
+PROVIDER = {"ACS_LLM_PROVIDER": "anthropic", "ACS_LLM_MODEL": "claude-sonnet-5",
+            "ANTHROPIC_API_KEY": "sk-ant-" + "f" * 40, "ACS_UPSTREAM_BACKOFF_S": "0"}
+DROP = ("ANTHROPIC_BASE_URL", "ACS_LLM_BASE_URL", "ACS_LLM_API_KEY", "ACS_LLM_FALLBACK_PROVIDER",
+        "ACS_LLM_FALLBACK_API_KEY", "ACS_ALLOWED_MODELS", "ACS_PRICE_INPUT_PER_MTOK", "ACS_PRICE_OUTPUT_PER_MTOK")
+# One request: 25 000 tokens in and 30 000 out, 0.35 USD at the model's list
+# price (2 and 10 USD per million); its worst is 0.368 USD (acs_spend_ledger).
+TOKENS, CENTS = (25000, 30000), 35.0
+
+
+def money_job(requests, pooled=0):
+    """A worker's AI requests (runs in its own process): ``requests`` one after
+    another, then ``pooled`` from two pool threads (as acs_understand.
+    understand_deep), under the quick run's count of 12. Every request that
+    reaches the fake provider is told to the parent ({"sent": n}) on the job's
+    own channel, in order with the worker's questions."""
+    import types
+    from concurrent.futures import ThreadPoolExecutor
+    import acs_workspace_progress as PROGRESS
+    from acs_provider_budget import limited
+    state, lock = {"n": 0}, threading.Lock()
+
+    class Usage:
+        input_tokens, output_tokens = TOKENS
+
+    class Block:
+        type, text = "text", '{"ok": true}'
+
+    class Message:
+        content, stop_reason, usage = [Block()], "end_turn", Usage()
+
+    class Stream:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def get_final_message(self):
+            return Message()
+
+    class Messages:
+        def _sent(self):
+            with lock:
+                state["n"] += 1
+                PROGRESS._PROCESS["sink"]({"sent": state["n"]})
+
+        def create(self, **kw):
+            self._sent()
+            return Message()
+
+        def stream(self, **kw):
+            self._sent()
+            return Stream()
+
+    class Client:
+        def __init__(self, api_key=None, base_url=None, timeout=None, max_retries=None):
+            self.messages = Messages()
+    module = types.ModuleType("anthropic")
+    module.Anthropic, module.__version__ = Client, "0.47.0"
+    sys.modules["anthropic"] = module
+    import acs_understand as U
+    with limited(12):
+        for i in range(requests):
+            U.call_llm("الطلب %d" % i, stage="single")
+        if pooled:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                list(pool.map(lambda i: U.call_llm("التفاصيل %d" % i, stage="detail"), range(pooled)))
+    return state["n"]
+
+
+def counting_job(requests):
+    """The development executor's worker (a thread of the server): asks before each request."""
+    from acs_provider_budget import consume, limited
+    with limited(12):
+        for _ in range(requests):
+            consume()
+    return requests
+
+
+class Store:
+    """The job row's writes (PATCH), as _finish sends them."""
+
+    def __init__(self):
+        self.patches = []
+
+    def _request(self, method, path, payload=None, **kwargs):
+        assert method == "PATCH", (method, path)
+        self.patches.append(dict(payload))
+
+
+class AsYouGo(unittest.TestCase):
+    """A quick run held as it goes, run by the production executor: its own
+    process (spawn), the real gate (acs_workspace_http._spend_gate) and a fake
+    ledger in the server."""
+
+    def run_job(self, ledger, requests, pooled=0):
+        import acs_generation_job as JOBS
+        SPEND.set_backend(ledger)
+        self.addCleanup(SPEND.set_backend, None)
+        runner = JOBS.JobRunner(capacity=1, executor="process", start_method="spawn")
+        seen, store = [], Store()
+
+        def execute(store_, project_id, actor_id, cmd, *, on_progress=None):
+            def watch(event):
+                if isinstance(event, dict) and "sent" in event:
+                    seen.append(("sent", event["sent"]))
+                    return None
+                answer = on_progress(event)
+                if isinstance(event, dict) and "spend_ask" in event:
+                    seen.append(("ask", answer))
+                return answer
+            # As acs_workspace_service.generate_and_save calls its runner.
+            runner.run("test_spend_ledger_wiring:money_job", {"requests": requests, "pooled": pooled},
+                       request_id=cmd["job_id"], job_id=cmd["job_id"], on_progress=watch, timeout_s=120)
+            return "rev-money"
+        H.JOB_HOLDS[JOB] = H._job_hold({"hold": "job:" + JOB, "path": "quick", "held_cents": 260})
+        self.addCleanup(H.JOB_HOLDS.pop, JOB, None)
+        env = dict(PROVIDER, ACS_ENV=os.environ.get("ACS_ENV") or "test")
+        with patch.dict(os.environ, env), patch.object(H.SERVICE, "generate_and_save", execute):
+            for key in DROP:
+                os.environ.pop(key, None)
+            self.worst = SPEND.request_worst_cents("quick")
+            asyncio.run(H.WorkspaceMiddleware(None)._finish(store, PROJECT, ACTOR, {"action": "generate", "job_id": JOB}))
+        receipt = next(p for p in reversed(store.patches) if "state" in p)
+        return seen, receipt
+
+    def test_a_quick_run_of_10_requests_completes_when_money_allows(self):
+        ledger = FakeLedger()
+        seen, receipt = self.run_job(ledger, 6, pooled=4)
+        self.assertEqual((receipt["state"], receipt["revision_id"]), ("SUCCEEDED", "rev-money"))
+        self.assertEqual([e for e in seen if e[0] == "sent"][-1], ("sent", 10))
+        self.assertEqual([e for e in seen if e[0] == "ask"], [("ask", True)] * 10, "asked before each of the 10")
+        self.assertEqual(receipt["progress"]["measure"]["requests"], 10)
+        extends = [c for c in ledger.calls if c[0] == "extend"]
+        self.assertGreaterEqual(len(extends), 3, "the first hold (2.60 USD) covers 7; the hold grew for the rest")
+        for _, hold, spent, need in extends:
+            self.assertEqual(hold, "job:" + JOB)
+            self.assertGreater(need, 260)
+            self.assertGreaterEqual(need, spent + self.worst - 1e-6, "the spend so far and the next request at its worst")
+        self.assertGreaterEqual(extends[-1][3], 9 * CENTS + self.worst - 1e-6)
+        self.assertEqual(ledger.calls[-1], ("settle", "job:" + JOB, 10 * CENTS), "settled at its real cost")
+
+    def test_a_refused_raise_stops_the_run_before_its_request(self):
+        ledger = FakeLedger(grow=False)
+        seen, receipt = self.run_job(ledger, 10)
+        refused = seen.index(("ask", False))
+        self.assertEqual(seen[:refused], [e for i in range(1, 8) for e in (("ask", True), ("sent", i))],
+                         "seven requests within the first hold, each asked before it left")
+        self.assertEqual([e for e in seen[refused:] if e[0] == "sent"], [], "zero provider calls after the refusal")
+        extends = [c for c in ledger.calls if c[0] == "extend"]
+        self.assertEqual(extends, [("extend", "job:" + JOB, 7 * CENTS, round(7 * CENTS + self.worst, 4))],
+                         "one raise asked, for the eighth request; refused")
+        self.assertEqual((receipt["state"], receipt["error_code"], receipt["provider_calls"]),
+                         ("FAILED", SPEND.REFUSED, 7))
+        measured = receipt["progress"]["measure"]
+        self.assertEqual((measured["paid_requests"], measured["cost_usd"]), (7, 7 * CENTS / 100),
+                         "the eighth is measured as a call that was never sent: nothing paid")
+        self.assertEqual(ledger.calls[-1], ("settle", "job:" + JOB, 7 * CENTS), "the seven are paid for, no more")
+        row = dict(receipt, id=JOB, resume_command=command(), checkpoint={"kind": "start"})
+        view = H._job_view(row)["job"]
+        self.assertTrue(view["can_resume"], "what was done is kept and can be resumed")
+        self.assertEqual(view["error_message"], SPEND.stopped_message(SPEND.REFUSED))
+        self.assertIn("ما أُنجز محفوظ", view["error_message"])
+
+
+class Gate(unittest.TestCase):
+    """acs_workspace_http._spend_gate, one question at a time."""
+
+    def setUp(self):
+        self.ledger = FakeLedger()
+        SPEND.set_backend(self.ledger)
+        self.addCleanup(SPEND.set_backend, None)
+        import acs_ai_usage as USAGE
+        self.measure = USAGE.JobMeasure("UNDERSTANDING")
+        self.held = H._job_hold({"hold": "job:" + JOB, "path": "quick", "held_cents": 260})
+        self.worst = SPEND.request_worst_cents("quick")
+
+    def ask(self):
+        return H._spend_gate(None, self.held, self.measure)
+
+    def test_no_hold_holds_no_money(self):
+        self.assertTrue(H._spend_gate(None, None, self.measure))
+        self.assertEqual(self.ledger.calls, [])
+
+    def test_requests_in_flight_count_at_their_worst(self):
+        fit = int(260 // self.worst)
+        for _ in range(fit):
+            self.assertTrue(self.ask())
+        self.assertEqual(self.ledger.calls, [], "within the first hold: no question to the ledger")
+        self.assertTrue(self.ask())
+        self.assertEqual(self.ledger.calls, [("extend", "job:" + JOB, 0.0, round((fit + 1) * self.worst, 4))])
+        self.assertEqual(self.held["held_cents"], round((fit + 1) * self.worst, 4))
+
+    def test_priced_requests_count_at_their_cost_and_unpriced_at_their_worst(self):
+        self.held["held_cents"] = 150.0
+        for _ in range(3):
+            self.assertTrue(self.ask())
+        self.measure.usage(usage(0.5)["usage"])
+        self.measure.usage(usage(0.5)["usage"])
+        self.measure.usage(usage(None)["usage"])
+        self.assertTrue(self.ask())
+        self.assertEqual(self.ledger.calls, [("extend", "job:" + JOB, 100.0, round(100 + 2 * self.worst, 4))])
+
+    def test_refused_or_unanswered_stops_for_good(self):
+        for ledger, stop in ((FakeLedger(grow=False), SPEND.REFUSED), (FakeLedger(down=True), SPEND.UNAVAILABLE)):
+            SPEND.set_backend(ledger)
+            self.held = H._job_hold({"hold": "job:" + JOB, "path": "quick", "held_cents": 260})
+            self.held["granted"] = 7
+            self.assertFalse(self.ask())
+            self.assertEqual(self.held["stopped"], stop)
+            self.assertFalse(self.ask())
+            self.assertEqual(len([c for c in ledger.calls if c[0] == "extend"]), 1, "asked once")
+            self.assertEqual(self.held["granted"], 7)
+
+    def test_a_hold_closed_meanwhile_stops_as_unchecked(self):
+        class Closed(FakeLedger):
+            def extend(self, hold, spent, need, cap):
+                return {"ok": False, "scope": "hold", "hold": hold, "state": "SETTLED"}
+        SPEND.set_backend(Closed())
+        self.held["granted"] = 7
+        self.assertFalse(self.ask())
+        self.assertEqual(self.held["stopped"], SPEND.UNAVAILABLE)
+
+    def test_the_development_executor_asks_too(self):
+        import acs_generation_job as JOBS
+        import acs_api_errors as E
+        runner = JOBS.JobRunner(capacity=1, executor="thread")
+        answers = iter([True, True, False])
+        asked = []
+
+        def progress(event):
+            if isinstance(event, dict) and "spend_ask" in event:
+                asked.append(event["spend_ask"]["request"])
+                return next(answers)
+        with self.assertRaises(Exception) as caught:
+            runner.run("test_spend_ledger_wiring:counting_job", {"requests": 5}, on_progress=progress, timeout_s=30)
+        self.assertIn(E.ACS_PROVIDER_BUDGET_EXHAUSTED, str(getattr(caught.exception, "code", caught.exception)))
+        self.assertEqual(asked, [1, 2, 3], "stopped at the third: nothing asked after the refusal")
+        self.assertEqual(runner.run("test_spend_ledger_wiring:counting_job", {"requests": 4}, timeout_s=30), 4,
+                         "a caller that holds no money lets it go")
+
+    def test_each_path_says_its_stop_in_arabic(self):
+        for code in (SPEND.REFUSED, SPEND.UNAVAILABLE):
+            texts = {kind: SPEND.stopped_message(code, kind) for kind in ("job", "edit", "reading")}
+            self.assertEqual(len(set(texts.values())), 3)
+            for text in texts.values():
+                self.assertRegex(text, ARABIC)
+                self.assertIn("لم يُرسل", text)
+        self.assertIsNone(SPEND.stopped_message("ACS_PROVIDER_BUDGET_EXHAUSTED"))
+        self.assertIn(SPEND.REFUSED, H.RESUMABLE_ERRORS)
+        self.assertIn(SPEND.UNAVAILABLE, H.RESUMABLE_ERRORS)
+
+
+class MemoryAsYouGo(unittest.TestCase):
+    """The memory backend keeps the migration's rules for a growing hold and an
+    unwatched design (the SQL itself: test_spend_ledger_postgres.py)."""
+
+    def test_a_hold_grows_only_within_its_path_and_the_total(self):
+        m = SPEND.MemoryBackend()
+        cap = dict.fromkeys(SPEND.SCOPES, 10 ** 6)
+        cap.update(total=700, quick=500, team=300)
+        self.assertTrue(m.reserve("job:a", "quick", False, None, 260, cap)["ok"])
+        self.assertEqual(m.extend("job:a", 100, 200, cap)["held_cents"], 260, "never lowered")
+        self.assertEqual(m.extend("job:a", 245, 400, cap)["held_cents"], 400)
+        self.assertEqual(m.extend("job:a", 400, 501, cap)["scope"], "quick")
+        self.assertTrue(m.reserve("job:b", "edit", False, None, 250, cap)["ok"])
+        self.assertEqual(m.extend("job:a", 400, 460, cap)["scope"], "total")
+        self.assertEqual(m.counted(m._today())["quick"], 400, "a refusal changes nothing")
+        self.assertTrue(m.reserve("job:t", "quick", True, None, 260, cap)["ok"])
+        self.assertTrue(m.extend("job:t", 0, 300, cap)["ok"], "the team bucket is apart")
+        self.assertEqual(m.extend("job:t", 0, 301, cap)["scope"], "team")
+        m.settle("job:a", 380, cap)
+        self.assertEqual(m.extend("job:a", 380, 420, cap)["scope"], "hold", "a settled hold does not grow")
+
+    def test_an_unwatched_design_counts_at_its_session_budget(self):
+        m = SPEND.MemoryBackend()
+        cap = dict.fromkeys(SPEND.SCOPES, 10 ** 6)
+        cap.update(designer=3000, designer_session=2000)
+        clock = [1000.0]
+        with patch.object(SPEND.time, "monotonic", lambda: clock[0]):
+            day = m._today()
+            self.assertTrue(m.reserve("job:d", "designer", False, None, 500, cap)["ok"])
+            self.assertEqual(m.counted(day)["designer"], 500)
+            clock[0] += SPEND.UNWATCHED_S + 1
+            self.assertEqual(m.counted(day)["designer"], 2000, "nobody watched it for ten minutes")
+            self.assertEqual(m.reserve("job:e", "designer", False, None, 1500, cap)["scope"], "designer",
+                             "a start a watched design would allow is refused")
+            m.raise_to("job:d", 640, 300, cap)
+            self.assertEqual(m.counted(day)["designer"], 940, "a poll brings it back to its spend and margin")
+            self.assertTrue(m.reserve("job:e", "designer", False, None, 1500, cap)["ok"])
+            clock[0] += SPEND.UNWATCHED_S + 1
+            self.assertEqual(m.settle("job:d", None, cap)["spent_cents"], 2000, "settled unknown at its budget")
+            self.assertEqual(m.settle("job:e", None, cap)["spent_cents"], 2000)
+        self.assertEqual(SPEND.UNWATCHED_S, 600)
+
+    def test_a_design_start_carries_its_session_budget(self):
+        seen = []
+
+        class Watch(FakeLedger):
+            def reserve(self, hold, path, is_team, job_id, cents, cap, actor=None):
+                seen.append((path, cap.get("designer_session")))
+                return FakeLedger.reserve(self, hold, path, is_team, job_id, cents, cap, actor)
+        SPEND.set_backend(Watch())
+        self.addCleanup(SPEND.set_backend, None)
+        with patch.dict(os.environ, {"ACS_DESIGNER_SESSION_BUDGET_CENTS": ""}):
+            SPEND.reserve(None, "job:" + JOB, "designer", ACTOR, 500)
+            SPEND.reserve(None, "job:" + OLD, "quick", ACTOR, 260)
+        self.assertEqual(seen, [("designer", 2000), ("quick", None)])
+
+    def test_the_owner_page_counts_each_line(self):
+        m = SPEND.MemoryBackend()
+        cap = dict.fromkeys(SPEND.SCOPES, 10 ** 6)
+        cap.update(quick=260)
+        m.reserve("job:1", "quick", False, None, 260, cap, actor="a")
+        m.reserve("job:2", "quick", False, None, 260, cap, actor="b")
+        m.reserve("job:3", "quick", False, None, 260, cap, actor="b")
+        m.reserve("job:4", "quick", False, None, 260, cap, actor="c")
+        self.assertEqual(m.status()["waiting"], [{"path": "quick", "bucket": "public", "now": 2, "today": 2}])
+        with patch.object(SPEND.time, "monotonic", lambda: 10 ** 9):
+            self.assertEqual(m.status()["waiting"], [{"path": "quick", "bucket": "public", "now": 0, "today": 2}],
+                             "places not retried for two minutes no longer wait; today's count stays")
+
 
 
 if __name__ == "__main__":

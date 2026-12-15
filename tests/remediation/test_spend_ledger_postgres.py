@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """The money ledger of every paid path on real PostgreSQL (FB-02;
-20261216120000_acs_spend_ledger.sql).
+20261216120000_acs_spend_ledger.sql, 20261216130000_acs_spend_queue.sql and
+20261216140000_acs_spend_extend.sql).
 
 Applies every migration in supabase/migrations to an isolated cluster with the
 synthetic auth stubs of test_plan_rpc_membership_postgres, then, in single-user
@@ -24,8 +25,16 @@ mode (`postgres --single`):
   * the line of refused members (20261216130000_acs_spend_queue.sql): one place
     per member and path, kept across clicks; nobody starts ahead of a member
     waiting on the same path, even when money comes free; other paths and the
-    team bucket are apart; a place lapses after ten minutes without a retry,
-    and at the end of the UTC day.
+    team bucket are apart; a place lapses after two minutes without a retry,
+    and at the end of the UTC day;
+  * a job held as it goes (20261216140000_acs_spend_extend.sql): a hold grows
+    only within its path's limit and the total (or the team cap), never
+    lowers, and a hold no longer open does not grow;
+  * a design nobody watches (no poll for ten minutes) counts at its session
+    budget: it blocks a start a watched design allows, a poll brings it back
+    to its spend and margin, and an unknown end settles at the budget;
+  * the owner's page: per path, the members waiting now and the places taken
+    today; the designs counted at their budget.
 
 Then the same cluster runs as a server on a private Unix socket (no TCP):
 
@@ -35,8 +44,12 @@ Then the same cluster runs as a server on a private Unix socket (no TCP):
   * the line under contention: 20 members refused at once take the places 1
     to 20; with money for one run, all 20 at once again: only the first starts
     and the line keeps the others' order;
+  * 20 running jobs raising their holds at once, in three rounds where the
+    path limit, the total and the team cap bind: each admits exactly what the
+    caps leave, and no sum passes its cap;
   * acs_spend_ledger (the server's module) against the real functions with a
-    member's token: reserve, report, settle, release and refusal.
+    member's token: reserve, report, extend, settle, release and refusal; the
+    owner's page reads the real status.
 
 Missing PostgreSQL is a FAILURE, never a skip.
 
@@ -91,6 +104,10 @@ def reserve(h, path, cents, cap=None, team=False, job=None, key=KEY):
 
 def raise_(h, spent, margin, cap=None, key=KEY):
     return "public.acs_spend_raise(%s, %s, %s, %s, %s)" % (q(key), q(h), spent, margin, jcaps(cap or BIG))
+
+
+def extend(h, spent, need, cap=None, key=KEY):
+    return "public.acs_spend_extend(%s, %s, %s, %s, %s)" % (q(key), q(h), spent, need, jcaps(cap or BIG))
 
 
 def settle(h, cents, cap=None, key=KEY):
@@ -195,17 +212,19 @@ def main():
         # ── privileges ─────────────────────────────────────────────────────
         sql = ""
         for role in ("public", "anon", "authenticated"):
-            for table in ("acs_spend_holds", "acs_spend_alerts", "acs_spend_writer"):
+            for table in ("acs_spend_holds", "acs_spend_alerts", "acs_spend_writer", "acs_spend_queue",
+                          "acs_spend_queue_day"):
                 sql += expect("not has_table_privilege(%s, 'acs_private.%s', 'select,insert,update,delete')"
                               % (q(role), table), "%s holds no privilege on acs_private.%s" % (role, table))
             for fn in ("acs_spend_key_ok(text)", "acs_spend_counted(date)", "acs_spend_note_alerts(date,jsonb)",
                        "acs_spend_settle_job(uuid,jsonb)", "acs_spend_lock()", "acs_spend_refuse_key(text)",
-                       "acs_spend_caps_ok(jsonb)"):
+                       "acs_spend_caps_ok(jsonb)", "acs_spend_open_cents(text,numeric,numeric,timestamptz)"):
                 sql += expect("not has_function_privilege(%s, 'acs_private.%s', 'execute')" % (q(role), fn),
                               "%s cannot execute acs_private.%s" % (role, fn.split("(")[0]))
         for fn in ("acs_spend_reserve(text,text,text,boolean,uuid,numeric,jsonb)",
                    "acs_spend_raise(text,text,numeric,numeric,jsonb)", "acs_spend_settle(text,text,numeric,jsonb)",
-                   "acs_spend_release(text,text)", "acs_spend_status()"):
+                   "acs_spend_release(text,text)", "acs_spend_status()",
+                   "acs_spend_extend(text,text,numeric,numeric,jsonb)"):
             sql += expect("has_function_privilege('authenticated', 'public.%s', 'execute') and not "
                           "has_function_privilege('anon', 'public.%s', 'execute')" % (fn, fn),
                           "public.%s is a signed-in member's only" % fn.split("(")[0])
@@ -237,6 +256,8 @@ def main():
                                          "a settle with another key is refused"))
         sql += M.as_user(EDITOR, refused("perform %s;" % release(hold(1), key="x" * 48), "ACS_SPEND_REFUSED",
                                          "a release with another key is refused"))
+        sql += M.as_user(EDITOR, refused("perform %s;" % extend(hold(1), 0, 300, key="x" * 48), "ACS_SPEND_REFUSED",
+                                         "a raise with another key is refused"))
         sql += expect("not exists (select 1 from acs_private.acs_spend_holds)", "nothing was written")
         sql += M.as_user(EDITOR, refused("perform %s;" % reserve(hold(1), "drawing", 10), "ACS_SPEND_INVALID",
                                          "an unknown path is refused"))
@@ -402,9 +423,13 @@ def main():
                       "B left the line on starting")
         sql += M.as_user(C, answer(reserve(hold(40), "quick", 260, line), "C is first now, refused by money only",
                                    "r->>'scope' = 'quick' and (r->>'position')::int = 1"))
-        sql += ("update acs_private.acs_spend_queue set seen_at = clock_timestamp() - interval '11 minutes' "
+        sql += ("update acs_private.acs_spend_queue set seen_at = clock_timestamp() - interval '90 seconds' "
                 "where actor = %s::uuid;" % q(C))
-        sql += M.as_user(D, answer(reserve(hold(41), "quick", 260, line), "C's place lapsed after ten minutes: D is first",
+        sql += M.as_user(D, answer(reserve(hold(44), "quick", 260, line), "C retried 90 seconds ago: C keeps first place",
+                                   "r->>'scope' = 'queue' and (r->>'position')::int = 2"))
+        sql += ("update acs_private.acs_spend_queue set seen_at = clock_timestamp() - interval '3 minutes' "
+                "where actor = %s::uuid;" % q(C))
+        sql += M.as_user(D, answer(reserve(hold(41), "quick", 260, line), "C's place lapsed after two minutes: D is first",
                                    "r->>'scope' = 'quick' and (r->>'position')::int = 1"))
         sql += ("update acs_private.acs_spend_queue set day = day - 1;")
         sql += M.as_user(C, answer(reserve(hold(42), "quick", 260, line), "places of an earlier day lapse",
@@ -431,6 +456,120 @@ def main():
                                        "and (r->>'writer_registered')::boolean and r->>'writer_sha256' = %s" % q(
                                            hashlib.sha256(KEY.encode()).hexdigest())))
         if not execute(sql, "alerts"):
+            return 1
+
+        # ── a job held as it goes: acs_spend_extend ─────────────────────────
+        grow = caps(total=700, quick=500, team=300)
+        sql = "delete from acs_private.acs_spend_holds; delete from acs_private.acs_spend_queue;"
+        sql += M.as_user(EDITOR, answer(reserve(hold(50), "quick", 260, grow), "a quick run holds its first 260",
+                                        "(r->>'ok')::boolean"))
+        sql += M.as_user(EDITOR, answer(extend(hold(50), 100, 200, grow), "a need within the hold is answered at once",
+                                        "(r->>'ok')::boolean and (r->>'held_cents')::numeric = 260 "
+                                        "and jsonb_array_length(r->'alerts') = 0"))
+        sql += expect(row(hold(50), "reported_cents") + " = 100", "and the spend so far is kept")
+        sql += M.as_user(EDITOR, answer(extend(hold(50), 245, 400, grow), "the hold grows to 400 within the quick limit",
+                                        "(r->>'ok')::boolean and (r->>'held_cents')::numeric = 400"))
+        sql += M.as_user(EDITOR, answer(extend(hold(50), 400, 501, grow), "past the quick limit (500) it is refused",
+                                        "not (r->>'ok')::boolean and r->>'scope' = 'quick' "
+                                        "and (r->>'held_cents')::numeric = 400"))
+        sql += M.as_user(EDITOR, answer(reserve(hold(51), "edit", 250, grow), "an edit takes 250 of the total",
+                                        "(r->>'ok')::boolean"))
+        sql += M.as_user(EDITOR, answer(extend(hold(50), 400, 460, grow), "then the total (700) refuses 460",
+                                        "not (r->>'ok')::boolean and r->>'scope' = 'total' "
+                                        "and (r->>'counted_cents')::numeric = 650"))
+        sql += expect(row(hold(50), "held_cents") + " = 400 and " + row(hold(50), "updated_at")
+                      + " is not null", "a refused raise changes nothing")
+        sql += M.as_user(EDITOR, answer(extend(hold(50), 400, 450, grow), "450 fits the total exactly",
+                                        "(r->>'ok')::boolean and (r->>'held_cents')::numeric = 450"))
+        sql += M.as_user(OWNER, answer(reserve(hold(52), "quick", 260, grow, team=True), "a team run",
+                                       "(r->>'ok')::boolean"))
+        sql += M.as_user(OWNER, answer(extend(hold(52), 0, 300, grow), "grows within the team cap only, whatever the total",
+                                       "(r->>'ok')::boolean and (r->>'held_cents')::numeric = 300"))
+        sql += M.as_user(OWNER, answer(extend(hold(52), 0, 301, grow), "and is refused past it",
+                                       "not (r->>'ok')::boolean and r->>'scope' = 'team'"))
+        sql += M.as_user(EDITOR, answer(settle(hold(50), 380, grow), "settled at 380", "(r->>'ok')::boolean"))
+        sql += M.as_user(EDITOR, answer(extend(hold(50), 380, 420, grow), "a settled hold does not grow",
+                                        "not (r->>'ok')::boolean and r->>'scope' = 'hold' and r->>'state' = 'SETTLED'"))
+        sql += M.as_user(EDITOR, answer(extend(hold(59), 0, 10, grow), "nor an unknown one",
+                                        "not (r->>'ok')::boolean and r->>'scope' = 'hold'"))
+        sql += M.as_user(EDITOR, refused("perform %s;" % extend(hold(51), 0, 0, grow), "ACS_SPEND_INVALID",
+                                         "a need of nothing is invalid"))
+        sql += M.as_user(EDITOR, refused("perform %s;" % extend(hold(51), -1, 10, grow), "ACS_SPEND_INVALID",
+                                         "a negative spend is invalid"))
+        sql += M.as_user(EDITOR, answer(extend(hold(51), 0, 260, caps(total=10000, edit=260)),
+                                        "a raise past 80 per cent of a limit notes its alerts",
+                                        "(r->>'ok')::boolean and r->'alerts' @> '[{\"scope\":\"edit\",\"threshold\":80}]'::jsonb"))
+        if not execute(sql, "a job held as it goes"):
+            return 1
+
+        # ── a design nobody watches counts at its session budget ────────────
+        design = caps(designer=3000, designer_session=2000)
+        today = "acs_private.acs_spend_counted((now() at time zone 'utc')::date)->>'designer'"
+        sql = "delete from acs_private.acs_spend_holds;"
+        sql += M.as_user(EDITOR, answer(reserve(hold(60), "designer", 500, design), "a design holds 500",
+                                        "(r->>'ok')::boolean"))
+        sql += expect(row(hold(60), "max_cents") + " = 2000", "carrying its session budget")
+        sql += M.as_user(EDITOR, answer(reserve(hold(69), "quick", 260, design), "a quick run",
+                                        "(r->>'ok')::boolean"))
+        sql += expect(row(hold(69), "max_cents") + " is null", "carries none")
+        sql += expect("(%s)::numeric = 500" % today, "watched, the design counts its hold")
+        sql += ("update acs_private.acs_spend_holds set updated_at = now() - interval '11 minutes' where hold_key in (%s, %s);"
+                % (q(hold(60)), q(hold(69))))
+        sql += expect("(%s)::numeric = 2000" % today, "not raised for ten minutes, it counts its budget")
+        sql += expect("(acs_private.acs_spend_counted((now() at time zone 'utc')::date)->>'quick')::numeric = 260",
+                      "a quick run left alone counts its hold only")
+        sql += M.as_user(EDITOR, answer(reserve(hold(61), "designer", 1500, design),
+                                        "so a start a watched design allows (500 + 1500) is refused",
+                                        "not (r->>'ok')::boolean and r->>'scope' = 'designer' "
+                                        "and (r->>'counted_cents')::numeric = 2000"))
+        sql += M.as_user(EDITOR, answer(raise_(hold(60), 640, 300, design), "a poll reads 640: held 940",
+                                        "(r->>'held_cents')::numeric = 940"))
+        sql += expect("(%s)::numeric = 940" % today, "the poll brings it back to its spend and margin")
+        sql += M.as_user(EDITOR, answer(reserve(hold(61), "designer", 1500, design), "and the same start is allowed",
+                                        "(r->>'ok')::boolean"))
+        sql += ("update acs_private.acs_spend_holds set updated_at = now() - interval '11 minutes' where hold_key = %s;"
+                % q(hold(60)))
+        sql += M.as_user(EDITOR, answer(extend(hold(61), 0, 1600, design), "a raise counts the unwatched design at its budget",
+                                        "not (r->>'ok')::boolean and r->>'scope' = 'designer' "
+                                        "and (r->>'counted_cents')::numeric = 3500"))
+        sql += M.as_user(OWNER, answer("public.acs_spend_status()", "the owner's page counts it as unwatched",
+                                       "exists (select 1 from jsonb_array_elements(r->'rows') x where x->>'path' = 'designer' "
+                                       "and (x->>'unwatched')::int = 1 and (x->>'open')::int = 2)"))
+        sql += M.as_user(EDITOR, answer(settle(hold(60), None, design), "ended with no known cost: settled at its budget",
+                                        "r->>'basis' = 'reserved' and (r->>'spent_cents')::numeric = 2000"))
+        d4 = "dddddddd-0000-4000-8000-000000000004"
+        sql += M.as_user(EDITOR, answer(reserve(hold(62), "designer", 500, caps(designer=100000, designer_session=2000),
+                                                job=d4), "a design whose worker dies",
+                                        "(r->>'ok')::boolean"))
+        sql += ("update acs_private.acs_spend_holds set updated_at = now() - interval '11 minutes', reported_cents = 700 "
+                "where hold_key = %s;" % q(hold(62)))
+        sql += expect("acs_private.acs_spend_settle_job(%s::uuid, null) = 1" % q(d4), "is released by the database")
+        sql += expect(row(hold(62), "spent_cents") + " = 2000 and " + row(hold(62), "basis") + " = 'reserved'",
+                      "at its budget too, never below the reported 700")
+        if not execute(sql, "a design nobody watches"):
+            return 1
+
+        # ── the owner's page: each line, now and today ─────────────────────
+        A, B = CROWD[0], CROWD[1]
+        wait = caps(edit=140)
+        sql = ("delete from acs_private.acs_spend_holds; delete from acs_private.acs_spend_queue; "
+               "delete from acs_private.acs_spend_queue_day;")
+        sql += M.as_user(EDITOR, answer(reserve(hold(70), "edit", 140, wait), "the edit limit is full", "(r->>'ok')::boolean"))
+        sql += M.as_user(A, answer(reserve(hold(71), "edit", 140, wait), "A takes a place", "(r->>'position')::int = 1"))
+        sql += M.as_user(B, answer(reserve(hold(72), "edit", 140, wait), "B takes the next", "(r->>'position')::int = 2"))
+        sql += M.as_user(A, answer(reserve(hold(73), "edit", 140, wait), "A's retry keeps its place",
+                                   "(r->>'position')::int = 1"))
+        sql += M.as_user(OWNER, answer("public.acs_spend_status()", "two wait now, two places taken today",
+                                       "r->'waiting' = '[{\"path\":\"edit\",\"bucket\":\"public\",\"now\":2,\"today\":2}]'::jsonb"))
+        sql += ("update acs_private.acs_spend_queue set seen_at = clock_timestamp() - interval '3 minutes' where actor = %s::uuid;"
+                % q(B))
+        sql += M.as_user(OWNER, answer("public.acs_spend_status()", "B did not retry for two minutes: one waits now",
+                                       "r->'waiting' = '[{\"path\":\"edit\",\"bucket\":\"public\",\"now\":1,\"today\":2}]'::jsonb"))
+        sql += M.as_user(B, answer(reserve(hold(74), "edit", 140, wait), "B comes back: a new place, behind A",
+                                   "(r->>'position')::int = 2"))
+        sql += M.as_user(OWNER, answer("public.acs_spend_status()", "and today counts it again",
+                                       "r->'waiting'->0->>'today' = '3' and r->'waiting'->0->>'now' = '2'"))
+        if not execute(sql, "the owner's page: the lines"):
             return 1
 
         # ── a server on a private socket: concurrency ──────────────────────
@@ -591,6 +730,43 @@ def main():
                 return 1
             print("  PASS the line keeps the 19 others in their first order")
 
+            # Rounds 5 to 7: 20 running jobs raise their holds at once, as each asks
+            # before its next request. Each admits exactly what the caps leave.
+            owner_value("delete from acs_private.acs_spend_holds; delete from acs_private.acs_spend_queue; select 1;")
+
+            def held_now(holds, path, cents, is_team=lambda n: False):
+                body = "".join("select (%s)->>'ok';\n" % reserve(h, path(n), cents, team=is_team(n))
+                               for n, h in enumerate(holds))
+                answers = owner_value(member_sql(EDITOR, body) + "select 'done';")
+                return answers == "done"
+
+            def raising(holds, need, cap):
+                return [member_sql(CROWD[n], "select (%s)->>'ok';" % extend(h, 0, need, cap)) for n, h in enumerate(holds)]
+
+            five = [hold(500 + n) for n in range(20)]
+            held_now(five, lambda n: "quick", 50)
+            round5 = caps(quick=2000)
+            if not at_once(raising(five, 150, round5), "20 raises at once (50 to 150): the quick limit admits exactly 10", 10):
+                return 1
+            if not sums_within(round5, "no raise passed the quick limit"):
+                return 1
+            six = [hold(600 + n) for n in range(20)]
+            held_now(six, lambda n: ("edit", "retry", "reading", "quick")[n % 4], 20)
+            counted = float(owner_value("select acs_private.acs_spend_counted((now() at time zone 'utc')::date)->>'total';"))
+            round6 = caps(total=counted + 500)
+            if not at_once(raising(six, 70, round6), "20 raises at once across paths: the total admits exactly 10", 10):
+                return 1
+            if not sums_within(round6, "no raise passed the total"):
+                return 1
+            seven = [hold(700 + n) for n in range(20)]
+            held_now(seven, lambda n: "edit", 20, is_team=lambda n: n % 2 == 0)
+            got = json.loads(owner_value("select acs_private.acs_spend_counted((now() at time zone 'utc')::date)::text;"))
+            round7 = caps(total=float(got["total"]) + 250, team=float(got["team"]) + 150)
+            if not at_once(raising(seven, 70, round7), "10 team and 10 public raises at once: 3 fit the team, 5 the total", 8):
+                return 1
+            if not sums_within(round7, "neither the team cap nor the total was passed by a raise"):
+                return 1
+
             owner_value("delete from acs_private.acs_spend_queue; select 1;")
             # The server's module against the real functions, as a member.
             os.environ.update(ACS_ENV="production", ACS_SPEND_LEDGER_KEY=KEY, ACS_DESIGNER_USER_IDS="*," + OWNER,
@@ -633,6 +809,30 @@ def main():
                 return 1
             print("  PASS the server's module reserves, reports and settles (never below 90.5 reported); "
                   "a listed account books to the team")
+            M.count += 1
+            run = L.reserve(store, "job:cccccccc-0000-4000-8000-000000000005", "quick", EDITOR, 260)
+            grown = L.extend(store, run["hold"], 240, 276.8, path="quick")
+            os.environ["ACS_SPEND_CAP_QUICK_CENTS"] = "300"
+            stopped = L.extend(store, run["hold"], 280, 316.8, path="quick")
+            os.environ["ACS_SPEND_CAP_QUICK_CENTS"] = "1000000"
+            design = L.reserve(store, "job:cccccccc-0000-4000-8000-000000000006", "designer", EDITOR, 500)
+            budget = owner_value("select max_cents from acs_private.acs_spend_holds where hold_key = %s;"
+                                 % q(design["hold"]))
+            if not grown.get("ok") or float(grown["held_cents"]) != 276.8 or stopped.get("ok") \
+                    or stopped.get("stop") != L.REFUSED or stopped.get("scope") != "quick" or float(budget) != 2000:
+                print("FAIL the module's extend:", grown, stopped, budget)
+                return 1
+            print("  PASS the server's module raises a running job's hold, is refused past the limit, "
+                  "and a design carries its session budget")
+            M.count += 1
+            owner_value("insert into acs_private.acs_admin_accounts(user_id) values (%s) on conflict do nothing; select 1;"
+                        % q(OWNER))
+            import acs_admin as ADMIN
+            page = ADMIN.spend_section(MemberStore(OWNER), OWNER)
+            if page["error"] is not None or "waiting_now" not in page["scopes"][0]:
+                print("FAIL the owner's page against the real status:", page["error"])
+                return 1
+            print("  PASS the owner's page reads the real status (lines and unwatched designs)")
             M.count += 1
             os.environ["ACS_SPEND_CAP_READING_CENTS"] = "1"
             try:
