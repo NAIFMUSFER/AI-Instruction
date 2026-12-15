@@ -505,6 +505,20 @@ def _parking_floor(program):
                                         or (program.get('parking') or {}).get('placement') == 'pilotis')
 
 
+# S0-03 (stage 0, brief A03): «بدون قبو» and the parking question still offered «في قبو». A
+# negation is a requirement: when the owner's words rule a basement out, the choice that
+# draws no parking is named for what it does («لا تُرسم في هذا المقترح», as the page's
+# «مكان المواقف» names it then, public/app/core/plot-rules.mjs) and no message offers a
+# basement; it says why, in his words.
+NO_BASEMENT_CHOICE = 'لا تُرسم في هذا المقترح'
+
+
+def basement_ruled_out(brief):
+    """The owner's words that rule a basement out («بدون قبو»، «مابي قبو»), or None."""
+    import acs_brief_check
+    return acs_brief_check.ruled_out(brief, 'basement') if isinstance(brief, str) else None
+
+
 def resolve(plot, brief, requirements, option=None, program=None, brief_words=False):
     """Deterministic plot rules (the stamped ``meta.acs_plot_rules``).
 
@@ -535,6 +549,10 @@ def resolve(plot, brief, requirements, option=None, program=None, brief_words=Fa
     if with_units is not None:
         units = with_units['units']
     assumptions = []
+    # S0-03: «بدون قبو» is a requirement; a basement is not offered for the parking then.
+    no_basement = basement_ruled_out(brief)
+    none_choice = NO_BASEMENT_CHOICE if no_basement else 'في قبو'
+    why_not = ('؛ لا نقترح القبو لأن وصفك يقول «' + no_basement + '»') if no_basement else ''
 
     def assume(text):
         assumptions.append('افتراض: ' + text)
@@ -604,7 +622,8 @@ def resolve(plot, brief, requirements, option=None, program=None, brief_words=Fa
     if placement == 'none':
         assume('لن يُخصَّص موقف في هذا المقترح بناءً على اختيارك؛ الاشتراط الافتراضي '
                + (str(regulatory) + ' مواقف' if regulatory is not None else 'غير محسوب')
-               + ' — ' + parking_ref + '. وفّرها في قبو أو حل آخر قبل الترخيص.')
+               + ' — ' + parking_ref + ('. وفّرها بحل آخر قبل الترخيص' + why_not + '.' if no_basement
+                                         else '. وفّرها في قبو أو حل آخر قبل الترخيص.'))
         required = 0
     elif required is None:
         raise _plan_error('PLOT_PARKING_COUNT_REQUIRED', 'حدّد عدد الشقق أو عدد المواقف المطلوبة حتى تُحجز المواقف.')
@@ -707,7 +726,7 @@ def resolve(plot, brief, requirements, option=None, program=None, brief_words=Fa
         if capacity < required:
             raise _plan_error('PLOT_PARKING_DOES_NOT_FIT', 'المواقف المطلوبة ' + str(required)
                               + ' ولا يتسع الارتداد الأمامي بطول ' + _fmt(frontage) + ' م إلا لـ' + str(capacity)
-                              + '. اختر في «مكان المواقف» «تحت المبنى» (بيلوتي) أو «في قبو».')
+                              + '. اختر في «مكان المواقف» «تحت المبنى» (بيلوتي) أو «' + none_choice + '»' + why_not + '.')
     elif placement == 'pilotis':
         if levels < 2:
             raise _plan_error('PLOT_PILOTIS_NEEDS_LEVELS', 'المواقف تحت المبنى تحتاج دورين على الأقل: دور أرضي للمواقف وفوقه الشقق.')
@@ -715,7 +734,7 @@ def resolve(plot, brief, requirements, option=None, program=None, brief_words=Fa
         if capacity < required:
             raise _plan_error('PLOT_PARKING_DOES_NOT_FIT', 'المواقف المطلوبة ' + str(required) + ' ولا يتسع الدور الأرضي تحت المبنى ('
                               + _fmt(env_area) + ' م²) إلا لـ' + str(max(capacity, 0))
-                              + '. قلّل عدد الشقق، أو اختر في «مكان المواقف» «في قبو».')
+                              + '. قلّل عدد الشقق، أو اختر في «مكان المواقف» «' + none_choice + '»' + why_not + '.')
     else:
         capacity = None
 
