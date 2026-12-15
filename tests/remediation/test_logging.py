@@ -617,8 +617,14 @@ if _gen:
     chk('it records duration, retries, truncation and success',
         isinstance(g.get('duration_ms'), int) and g.get('retries') == 0
         and g.get('truncated') is False and g.get('success') is True)
-    chk('NO cost is guessed when pricing is not configured',
-        'estimated_cost_usd' not in g)
+    # FB-03: with no operator override the model's list price applies
+    # (acs_ai_usage.LIST_PRICES), and the line says which basis priced it.
+    _lp = __import__('acs_ai_usage').list_price(g.get('model'))
+    chk('with no override the cost is the list price of the model that served the call',
+        _lp is not None and g.get('price_basis') == 'list'
+        and abs(g.get('estimated_cost_usd', -1)
+                - (1200 / 1e6 * _lp['input'] + 900 / 1e6 * _lp['output'])) < 1e-9,
+        json.dumps(g, ensure_ascii=False))
     chk('the visitor description never reaches the telemetry line',
         'النرجس' not in _ls[0] and 'الزائر' not in ' '.join(_ls))
     chk('nor does the API key or the raw completion',
@@ -628,16 +634,18 @@ os.environ['ACS_PRICE_INPUT_PER_MTOK'] = '3'
 os.environ['ACS_PRICE_OUTPUT_PER_MTOK'] = '15'
 _ls, _ = _call_with_fake(_FakeMsg('{"ok": 1}'), btype='warehouse')
 _gen = [json.loads(x) for x in _ls if '"llm_generation"' in x]
-chk('a cost appears ONLY once the operator declares the pricing',
+chk('the operator\'s declared pricing wins over the list price',
     len(_gen) == 1 and abs(_gen[0].get('estimated_cost_usd', 0)
-                           - (1200 / 1e6 * 3 + 900 / 1e6 * 15)) < 1e-9,
+                           - (1200 / 1e6 * 3 + 900 / 1e6 * 15)) < 1e-9
+    and _gen[0].get('price_basis') == 'env',
     json.dumps(_gen and _gen[0] or {}))
 for _k in ('ACS_PRICE_INPUT_PER_MTOK', 'ACS_PRICE_OUTPUT_PER_MTOK'):
     os.environ[_k] = ''
 _ls, _ = _call_with_fake(_FakeMsg('{"ok": 1}'), btype='warehouse')
 _gen = [json.loads(x) for x in _ls if '"llm_generation"' in x]
 chk('an EMPTY pricing variable means unset — it neither crashes nor prices at zero',
-    len(_gen) == 1 and 'estimated_cost_usd' not in _gen[0])
+    len(_gen) == 1 and _gen[0].get('price_basis') == 'list'
+    and _gen[0].get('estimated_cost_usd', 0) > 0)
 for _k in ('ACS_PRICE_INPUT_PER_MTOK', 'ACS_PRICE_OUTPUT_PER_MTOK'):
     os.environ.pop(_k, None)
 

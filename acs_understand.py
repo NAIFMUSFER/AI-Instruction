@@ -498,20 +498,6 @@ def _env_flag(name, default=False):
     return raw in ("1", "true", "yes", "on")
 
 
-def _estimated_cost_usd(input_tokens, output_tokens):
-    """تكلفة تقديرية **فقط** إن صرّح المشغّل بالتسعيرة في البيئة.
-
-    التسعيرة تتغيّر بتغيّر عقد المزوّد والنموذج. رقمٌ نخترعه من جدول مدفون يظهر
-    في لوحة التكلفة كأنه فاتورة. غياب الضبط ⇒ غياب الحقل: لا صفر ولا تخمين."""
-    pin = _env_float("ACS_PRICE_INPUT_PER_MTOK", None)
-    pout = _env_float("ACS_PRICE_OUTPUT_PER_MTOK", None)
-    if pin is None and pout is None:
-        return None
-    cost = (((input_tokens or 0) / 1000000.0) * (pin or 0.0)
-            + ((output_tokens or 0) / 1000000.0) * (pout or 0.0))
-    return round(cost, 6)
-
-
 def _emit_generation_telemetry(tel, stage, model=None, strategy=None,
                                request_id=None, duration_ms=None, success=True,
                                error_code=None, upstream_class=None,
@@ -588,11 +574,42 @@ def _emit_generation_telemetry(tel, stage, model=None, strategy=None,
         # الطلب أسوأ من غيابه: يوهم بربطٍ غير موجود.
         if request_id:
             fields["request_id"] = request_id
-        cost = _estimated_cost_usd(tel.get("input_tokens"),
-                                   tel.get("output_tokens"))
+        # FB-03: the workspace job this request serves (None outside a job), the
+        # kind of request it is, and its cost. The cost counts every paid attempt
+        # of this call (tel["_billed"], by model), not only the last one whose
+        # tokens the fields above show.
+        import acs_ai_usage as USAGE
+        import acs_workspace_progress as PROGRESS
+        job_id = PROGRESS.current_job()
+        if job_id:
+            fields["job_id"] = job_id
+        fields["request_kind"] = USAGE.request_kind(stage)
+        billed = tel.get("_billed") if isinstance(tel.get("_billed"), dict) else None
+        if billed:
+            cost, basis = USAGE.estimate_billed(billed)
+            paid = sum(e["requests"] for e in billed.values())
+        elif billed is not None:
+            # call_llm, and no attempt returned a reply: nothing was billed. A
+            # reused telemetry dict may still hold an earlier call's tokens.
+            cost, basis = USAGE.estimate(fields["model"], 0, 0)
+            paid = 0
+        else:
+            cost, basis = USAGE.estimate(fields["model"], tel.get("input_tokens"), tel.get("output_tokens"),
+                                         tel.get("cache_read_input_tokens"), tel.get("cache_creation_input_tokens"))
+            paid = 1 if isinstance(tel.get("output_tokens"), int) else 0
+        fields["paid_requests"] = paid
         if cost is not None:
             fields["estimated_cost_usd"] = cost
-        return LOG.generation(**fields)
+            fields["price_basis"] = basis
+        record = LOG.generation(**fields)
+        if job_id:
+            tokens = {k: sum(e[k] for e in billed.values()) if billed is not None else tel.get(k)
+                      for k in ("input_tokens", "output_tokens",
+                                "cache_read_input_tokens", "cache_creation_input_tokens")}
+            PROGRESS.usage(dict(tokens, kind=fields["request_kind"], stage=str(stage)[:40],
+                                model=fields["model"], paid_requests=paid, cost_usd=cost,
+                                price_basis=basis, duration_ms=duration_ms, success=bool(success)))
+        return record
     except Exception:                     # التليمتري لا يُسقط توليداً ناجحاً
         return None
 
@@ -606,6 +623,9 @@ def call_llm(description, model=None, max_tokens=None, truncate=True, content=No
     التوقيع الأصلي محفوظ حرفياً؛ `request_id` و`strategy` وسيطان اختياريان
     يمرّرهما المتّصل إن كانا لديه. لا يُخترَع معرّف طلب هنا."""
     tel = telemetry if telemetry is not None else {}
+    # Every paid attempt of this call, by model (acs_ai_usage.bill). A caller may
+    # pass one telemetry dict to several calls, so each call starts its own.
+    tel["_billed"] = {}
     t0 = time.time()
 
     def _ms():
@@ -1128,6 +1148,9 @@ def _call_llm_impl(description, model=None, max_tokens=None, truncate=True,
             usage = getattr(msg, "usage", None)
             # W2-A: محاسبة كتل الرد — أنواعٌ وأعدادٌ وأطوال، لا محتوى.
             acct = _block_accounting(blocks)
+            if isinstance(tel.get("_billed"), dict):
+                import acs_ai_usage as USAGE
+                USAGE.bill(tel["_billed"], model, usage)
             tel.update({"stop_reason": stop,
                         "output_tokens": getattr(usage, "output_tokens", None),
                         "input_tokens": getattr(usage, "input_tokens", None),

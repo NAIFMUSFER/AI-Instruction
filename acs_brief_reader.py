@@ -824,7 +824,7 @@ def read_and_check(command, *, runner=None, on_progress=None):
         runner = default_runner()
     controls = {"on_progress": on_progress} if on_progress else {}
     result = runner.run(TARGET, {"brief": command["brief"], "max_provider_calls": command["max_provider_calls"]},
-                        request_id=command["job_id"], **controls)
+                        request_id=command["job_id"], job_id=command["job_id"], **controls)
     if not isinstance(result, dict):
         raise PlanError("BRIEF_READ_INVALID_JSON", FAILURE_MESSAGES["BRIEF_READ_INVALID_JSON"])
     calls = result.get("provider_calls")

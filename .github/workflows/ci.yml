@@ -737,6 +737,7 @@ jobs:
                    tests/remediation/test_rule_source_boundary.py \
                    tests/remediation/test_generation_cancel.py \
                    tests/remediation/test_logging.py \
+                   tests/remediation/test_ai_cost_measure.py \
                    tests/remediation/test_privacy_boundary.py \
                    tests/remediation/test_build_metadata.py \
                    tests/remediation/test_image_build_metadata.py \
