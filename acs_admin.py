@@ -819,7 +819,7 @@ SPEND_ERRORS = {
     # The ledger answers, but without 20261216140000: a job whose hold must grow
     # before its next request is stopped (the database has no acs_spend_extend).
     "SPEND_LEDGER_OLD": "دفتر الإنفاق في قاعدة البيانات أقدم من الخادم: طبّق بالترتيب " + "، ثم ".join(SPEND_MIGRATIONS[2:])
-                        + ". إلى أن يُطبَّق تتوقف المهمة قبل طلبها التالي كلما احتاجت حجزًا أكبر من حجزها الأول.",
+                        + ". إلى أن يُطبَّقا تتوقف المهمة قبل طلبها التالي كلما احتاجت حجزًا أكبر من حجزها الأول.",
     # Without 20261216150000 only: the server's watcher has no functions to call.
     "SPEND_LEDGER_STEPS_OLD": "دفتر الإنفاق في قاعدة البيانات أقدم من الخادم: طبّق " + SPEND_MIGRATIONS[3]
                               + ". إلى أن يُطبَّق لا يتابع الخادم التصاميم التي أُغلقت صفحتها، فيبقى التصميم الذي "
