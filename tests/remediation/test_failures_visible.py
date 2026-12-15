@@ -35,7 +35,6 @@ import acs_generation_job as JOBS  # noqa: E402
 import acs_logging  # noqa: E402
 import acs_plan_review as PR  # noqa: E402
 import acs_plan_store as STORE  # noqa: E402
-import acs_type_scopes as TS  # noqa: E402
 import acs_supabase_plan_store as SUPA  # noqa: E402
 import acs_workspace_http as H  # noqa: E402
 import acs_workspace_service as S  # noqa: E402
@@ -81,6 +80,24 @@ def hospital(floors=6, cols=15, rows=12, beds=4):
         floors_out[name] = {"rooms": rooms}
     return {"site": {"w": cols * 6.0 + 10, "d": rows * 5.0 + 10}, "floor_height": 3.6, "wall_h": 3.4, "wall_t": 0.2,
             "levels": levels, "floors": floors_out, "meta": {"type": "hospital", "assumptions": []}}
+
+
+# FB-01 re-review (nit): the size rules below hold for any type, and hospitals are
+# closed during the trial, so they are held on hospital()'s size as an open type, a
+# hotel of the same rooms, doors, windows and beds, with no closure lifted.
+HOTEL_BRIEF = "فندق من ستة أدوار فيه 1080 غرفة نزلاء، أربعة أسرّة في كل غرفة."
+
+
+def guest_wing(floors=6, cols=15, rows=12, beds=4):
+    """hospital() as a hotel: each ward a guest room («غرفة نزلاء», guest_room), each bed a bed."""
+    building = hospital(floors, cols, rows, beds)
+    for level in building["floors"].values():
+        for room in level["rooms"]:
+            room.update(name=room["name"].replace("غرفة تنويم", "غرفة نزلاء"), role="guest_room")
+            for item in room["furniture"]:
+                item["kind"] = "bed"
+    building["meta"]["type"] = "hotel"
+    return building
 
 
 def values(item):
@@ -354,10 +371,12 @@ class DesignerRun(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
 
+    BRIEF = HOSPITAL_BRIEF
+
     def row(self):
         return {"id": JOB, "state": "RUNNING", "expected_head": None, "created_at": at(40),
                 "checkpoint": {"kind": "designer", "session_id": SID},
-                "resume_command": {"action": "design", "brief": HOSPITAL_BRIEF}}
+                "resume_command": {"action": "design", "brief": self.BRIEF}}
 
     def run_design(self, raw):
         self.api.finish(SID, building=raw)
@@ -366,17 +385,13 @@ class DesignerRun(unittest.TestCase):
 
 
 class LargeDesign(DesignerRun):
-    def setUp(self):
-        super().setUp()
-        # FB-01: hospitals are closed during the trial, checked before a design's size
-        # (TheTrialClosureComesBeforeTheSize below). These tests hold the size rules
-        # the live hospital met, with the closure lifted, as they stand after it.
-        lifted = patch.object(TS, "closed_types", frozenset)
-        lifted.start()
-        self.addCleanup(lifted.stop)
+    # The size rules the live hospital met, held on a hotel of its size (guest_wing):
+    # hospitals are closed during the trial, before a design's size
+    # (TheTrialClosureComesBeforeTheSize below).
+    BRIEF = HOTEL_BRIEF
 
-    def test_a_hospital_past_the_old_limit_is_saved(self):
-        building = hospital()
+    def test_a_design_the_size_of_the_live_hospital_past_the_old_limit_is_saved(self):
+        building = guest_wing()
         compact = json.dumps(building, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         self.assertGreater(values(building), 50_000, "past the 50,000 values that refused the live hospital")
         self.assertLess(len(compact), 900_000, "and within the old 900 kB, as the live one was")
@@ -390,7 +405,7 @@ class LargeDesign(DesignerRun):
         ws = S.workspace(self.store, PROJECT, ACTOR)
         self.assertEqual(ws.head, saved["revision_id"])
         self.assertEqual(sum(len(f["rooms"]) for f in ws.get(ws.head).model["floors"].values()
-                             if f["rooms"] and f["rooms"][0]["role"] == "ward"), 1080)
+                             if f["rooms"] and f["rooms"][0]["role"] == "guest_room"), 1080)
         beds = [item for f in ws.get(ws.head).model["floors"].values() for r in f["rooms"] for item in r.get("furniture") or []]
         self.assertEqual((len(beds), {b["h"] for b in beds}), (4320, {0.55}),
                          "every bed is kept: its missing height is the 3D library's bed, not a removal")
@@ -408,13 +423,13 @@ class LargeDesign(DesignerRun):
     def test_the_indented_file_the_agent_writes_counts_as_its_compact_model(self):
         """The old raw-size check counted indentation: a 1.6 MB indented file of a
         0.7 MB model was refused as «غير صالح» before the review saw it."""
-        pretty = json.dumps(hospital(), ensure_ascii=False, indent=2).encode("utf-8")
+        pretty = json.dumps(guest_wing(), ensure_ascii=False, indent=2).encode("utf-8")
         self.assertGreater(len(pretty), 900_000)
         saved = self.run_design(pretty)
         self.assertEqual(saved["state"], "SUCCEEDED", saved.get("error_code"))
 
     def test_a_building_too_large_for_one_revision_says_so_and_keeps_its_files(self):
-        building = hospital(floors=1, cols=2, rows=2, beds=1)
+        building = guest_wing(floors=1, cols=2, rows=2, beds=1)
         building["meta"]["notes"] = "ملاحظة " * (PR.MAX_BYTES // 12)
         failed = self.run_design(json.dumps(building, ensure_ascii=False).encode("utf-8"))
         self.assertEqual((failed["state"], failed["error_code"]), ("FAILED", DW.TOO_LARGE))
@@ -434,13 +449,13 @@ class LargeDesign(DesignerRun):
 
     def test_more_rooms_than_one_review_holds_is_too_large_not_a_bare_input_limit(self):
         with patch.object(PR, "MAX_ROOMS", 100):
-            failed = self.run_design(json.dumps(hospital(floors=1, cols=12, rows=10, beds=1)).encode("utf-8"))
+            failed = self.run_design(json.dumps(guest_wing(floors=1, cols=12, rows=10, beds=1)).encode("utf-8"))
         self.assertEqual(failed["error_code"], DW.TOO_LARGE)
 
     def test_a_store_that_does_not_answer_leaves_the_design_to_the_next_poll(self):
         def unavailable(*args, **kwargs):
             raise PlanError("STORE_UNAVAILABLE", "Supabase plan store is unavailable")
-        building = json.dumps(hospital(floors=1, cols=2, rows=2, beds=1)).encode("utf-8")
+        building = json.dumps(guest_wing(floors=1, cols=2, rows=2, beds=1)).encode("utf-8")
         with patch.object(DW, "admit", unavailable):
             waiting = self.run_design(building)
         self.assertEqual(waiting["state"], "RUNNING", "the paid design is not failed for a store blip")
@@ -450,7 +465,7 @@ class LargeDesign(DesignerRun):
 
     def test_a_raw_file_past_its_own_limit_is_too_large_before_it_is_parsed(self):
         with patch.object(DW, "BUILDING_RAW_MAX_BYTES", 1000):
-            failed = self.run_design(json.dumps(hospital(floors=1, cols=2, rows=2, beds=1)).encode("utf-8"))
+            failed = self.run_design(json.dumps(guest_wing(floors=1, cols=2, rows=2, beds=1)).encode("utf-8"))
         self.assertEqual(failed["error_code"], DW.TOO_LARGE)
 
 

@@ -111,6 +111,8 @@ def program(model):
 CASES = (("flats", five_storey_flats, FLATS_BRIEF, "EXIT_COUNT"),
          ("hall", one_hall_warehouse, HALL_BRIEF, "WAREHOUSE_EGRESS_DISTANCE"),
          ("hall without a door", lambda: one_hall_warehouse(False), HALL_BRIEF, "WAREHOUSE_NO_PERSONNEL_EXIT"))
+# The type the owner chooses before his drawing is read (FB-01 re-review: an upload needs one).
+UPLOAD_TYPE = {"flats": "apartment", "hall": "warehouse", "hall without a door": "warehouse"}
 
 
 class Gate(unittest.TestCase):
@@ -180,7 +182,8 @@ class EveryPathKeepsTheDraftAndRefusesApproval(Gate):
                 with patch.object(SRC, "read_source", return_value=(source_row(), picture())), \
                         patch.object(SRC, "prior_reading", return_value=None):
                     head = S.generate_and_save(st, PROJECT, ACTOR,
-                                               generate(UPLOAD_BRIEF, source_id=SOURCE, source_mode="preserve"),
+                                               generate(UPLOAD_BRIEF, source_id=SOURCE, source_mode="preserve",
+                                                        building_type=UPLOAD_TYPE[name]),
                                                runner=Runner(build()))
                 self.assertHeldAsDraft(st, head, code, acknowledge_transcription=True)
         print("PASS: an uploaded drawing is saved as a draft; its approval is refused")
@@ -280,7 +283,8 @@ class AnUploadedPlanIsHeldToTheSameBlockingSet(Gate):
         with patch.object(SRC, "read_source", return_value=(source_row(), picture())), \
                 patch.object(SRC, "prior_reading", return_value=None):
             head = S.generate_and_save(st, PROJECT, ACTOR,
-                                       generate(UPLOAD_BRIEF, source_id=SOURCE, source_mode="preserve"),
+                                       generate(UPLOAD_BRIEF, source_id=SOURCE, source_mode="preserve",
+                                                building_type="school"),
                                        runner=Runner(corpus("education-04")))
         view = S.view(st, PROJECT, ACTOR)
         self.assertEqual(view["head"], head, "saved")

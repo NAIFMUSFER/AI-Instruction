@@ -157,43 +157,85 @@ _VOCABULARY = None
 
 
 def _vocabulary():
-    """[(type, pattern, after, before)] compiled from acs_programs.closed_vocabulary."""
+    """[(type, pattern, after, before, served)] compiled from acs_programs.closed_vocabulary:
+    sources over folded text (acs_programs.fold)."""
     global _VOCABULARY
     if _VOCABULARY is None:
         import acs_programs as P
         _VOCABULARY = [(v["type"], re.compile(v["pattern"], re.I), re.compile(v["after"], re.I) if v["after"] else None,
-                        re.compile(v["before"], re.I) if v["before"] else None) for v in P.closed_vocabulary()]
+                        re.compile(v["before"], re.I) if v["before"] else None,
+                        re.compile(v["served"], re.I) if v.get("served") else None) for v in P.closed_vocabulary()]
     return _VOCABULARY
+
+
+_OWNER = None
+
+
+def _owner():
+    """What owns the building («تابع لوزارة الصحة»): acs_programs.closed_owner, compiled."""
+    global _OWNER
+    if _OWNER is None:
+        import acs_programs as P
+        _OWNER = re.compile(P.closed_owner() or r"(?!)", re.I)
+    return _OWNER
+
+
+def _fold(text):
+    import acs_programs as P
+    return P.fold(text)
+
+
+def _hits(text):
+    """[(match, type, aside)] of every word of the closed vocabulary in ``text`` that
+    its following words allow, read on the folded text (same length): ``aside`` when
+    it is named as a place («قرب المستشفى», «المجاور للمستشفى») or as whom the
+    building serves («تخدم المستشفيات», «للمستشفيات»)."""
+    import acs_programs as P
+    folded = P.fold(text)
+    out = []
+    for tid, pattern, after, before, served in _vocabulary():
+        for m in pattern.finditer(folded):
+            if after is not None and after.match(folded, m.end()):
+                continue
+            aside = (before is not None and before.search(folded[:m.start()]) is not None) \
+                or (served is not None and served.search(folded[:m.end()]) is not None)
+            out.append((m, tid, aside))
+    return out
 
 
 def closed_hits(text, type_id=None):
     """[(index, type)] of the words of the closed vocabulary in ``text`` (lower
     case) that their guards allow, first first: not a home or school clinic
-    («عيادة منزلية»), not a place («قرب المستشفى»)."""
-    text = str(text or "")
-    out = []
-    for tid, pattern, after, before in _vocabulary():
-        if type_id is not None and tid != type_id:
-            continue
-        for m in pattern.finditer(text):
-            if (after is None or not after.match(text, m.end())) \
-                    and (before is None or not before.search(text[:m.start()])):
-                out.append((m.start(), tid))
+    («عيادة منزلية»), not a gym («مركز صحي رياضي»), not a place («قرب المستشفى»),
+    not whom the building serves («تخدم المستشفيات»)."""
+    out = [(m.start(), tid) for m, tid, aside in _hits(str(text or ""))
+           if not aside and (type_id is None or tid == type_id)]
     order = list(_trial().get("types") or ())
     return sorted(out, key=lambda hit: (hit[0], order.index(hit[1])))
 
 
 def _unplaced(text):
     """``text`` with each closed word named as a place («قرب المستشفى», «تابع
-    لمستشفى», «بجوار المستشفى») blanked, the same length: a hospital beside the
-    building is not a request for a hospital (review S2). Only the closure reads
-    it so; the type reader's own reading of the brief is unchanged."""
+    لمستشفى», «المجاور للمستشفى») or as whom the building serves («يورّد الوجبات
+    للمستشفيات») blanked, the same length: a hospital beside the building is not a
+    request for a hospital (review S2). What owns the building («مستوصف تابع لوزارة
+    الصحة»: not a government building) is blanked too. Only the closure and its tie
+    question read it so; the type reader's own reading of the brief is unchanged."""
     text = str(text or "")
-    spans = [m.span() for _, pattern, _, before in _vocabulary() if before is not None
-             for m in pattern.finditer(text) if before.search(text[:m.start()])]
+    spans = [m.span() for m, _, aside in _hits(text) if aside]
+    spans += [m.span() for m in _owner().finditer(_fold(text))]
     for start, end in spans:
         text = text[:start] + " " * (end - start) + text[end:]
     return text
+
+
+def tie_reading(brief):
+    """The type reader's reading of the owner's own words with each closed word named
+    as a place or as whom the building serves blanked: what the closure reads, so
+    its question and its refusal read the same text («مسجد بجانب المستشفى العام» is a
+    mosque, asked about nothing)."""
+    import acs_programs as P
+    return P.read_type(P.owner_words(_unplaced(brief)))
 
 
 def _read_closed(brief):
@@ -275,37 +317,119 @@ def refuse_closed(brief, explicit=None):
         raise PlanError("TRIAL_TYPE_CLOSED", found["message"])
 
 
-def plan_type(model):
-    """The type a plan names itself (its meta "type", else "building_type"): a
-    program id, or words that name one («polyclinic», «medical_center»); None when
-    it names none."""
+def label_type(raw):
+    """The type a plan's label names: a program id, a label of trial_closed
+    plan_labels («health_center», «outpatient», «day_surgery»), or words that name
+    one («polyclinic», «medical_center», «عيادة أسنان»); None when it names none.
+    «nursing_home» names none: it is not closed (FB-01 re-review)."""
     import acs_programs as P
+    raw = raw.strip().lower() if isinstance(raw, str) else ""
+    if raw in P.PROGRAMS:
+        return raw
+    words = " ".join(raw.replace("_", " ").replace("-", " ").split())
+    if not words:
+        return None
+    for type_id, labels in (_trial().get("plan_labels") or {}).items():
+        if words in labels:
+            return type_id
+    return _read_closed(words) or _named(_unplaced(words))
+
+
+def plan_type(model):
+    """The type a plan names itself (its meta "type", else "building_type"):
+    label_type's reading; None when it names none."""
     meta = model.get("meta") if isinstance(model, dict) and isinstance(model.get("meta"), dict) else {}
     for key in ("type", "building_type"):
-        raw = meta.get(key)
-        raw = raw.strip().lower() if isinstance(raw, str) else ""
-        if raw in P.PROGRAMS:
-            return raw
-        words = " ".join(raw.replace("_", " ").replace("-", " ").split())
-        found = (_read_closed(words) or _named(_unplaced(words))) if words else None
+        found = label_type(meta.get(key))
         if found is not None:
             return found
     return None
 
 
-def closed_plan(model, brief="", explicit=None):
-    """The closed type of a plan at its admission, else None: the plan's own type
-    first, whatever the owner chose or wrote (a design returned as a hospital under
-    «نوع المبنى: فيلا» is a hospital); a plan that names no type is held to the
-    owner's choice, else to the type his words name (closed_request's reading)."""
+_ROOM_KINDS = None
+_LETTER_BEFORE, _LETTER_AFTER = r"(?<![^\W\d_])", r"(?![^\W\d_])"
+
+
+def _room_kinds():
+    """[(kind, pattern)] of trial_closed clinical_rooms, over folded lower-case text:
+    whole words (a number may follow: «كشف 1»), «ال» allowed on each word."""
+    global _ROOM_KINDS
+    if _ROOM_KINDS is None:
+        import acs_programs as P
+        out = []
+        for kind, words in ((_trial().get("clinical_rooms") or {}).get("kinds") or {}).items():
+            phrases = sorted({r"\s+(?:ال)?".join(re.escape(P.fold(w)) for w in str(p).lower().split()) for p in words},
+                             key=lambda p: (-len(p), p))
+            out.append((kind, re.compile(_LETTER_BEFORE + "(?:و|ف)?(?:لل|ب|ل|ك)?(?:ال)?(?:" + "|".join(phrases) + ")"
+                                         + P.OWNER + "?" + _LETTER_AFTER)))
+        _ROOM_KINDS = out
+    return _ROOM_KINDS
+
+
+def _room_words(model):
+    """Each room's name, label and role, folded lower-case words («exam_room» → «exam room»)."""
+    import acs_programs as P
+    floors = model.get("floors") if isinstance(model, dict) else None
+    floors = floors.values() if isinstance(floors, dict) else floors if isinstance(floors, list) else ()
+    for floor in floors:
+        rooms = floor.get("rooms") if isinstance(floor, dict) else None
+        for room in rooms if isinstance(rooms, list) else ():
+            if isinstance(room, dict):
+                text = " ".join(room[k] for k in ("name", "name_ar", "label", "role", "type", "kind", "use")
+                                if isinstance(room.get(k), str))
+                yield P.fold(" ".join(text.lower().replace("_", " ").replace("-", " ").split()))
+
+
+def room_type(model):
+    """The health type a plan's rooms show (FB-01 re-review): rooms of min_kinds
+    different clinical kinds or more (كشف، طوارئ، عمليات، أشعة، تنويم، عيادة، مختبر
+    طبي، غرفة علاج) make a clinic, or a hospital when one is a hospital kind
+    (تنويم، عمليات); else None. One «غرفة طبيب» in a villa, or a school's clinic,
+    is one kind or none."""
+    spec = _trial().get("clinical_rooms") or {}
+    kinds = {kind for text in _room_words(model) for kind, pattern in _room_kinds() if pattern.search(text)}
+    if not spec or len(kinds) < int(spec.get("min_kinds") or 2):
+        return None
+    return "hospital" if kinds & set(spec.get("hospital_kinds") or ()) else "clinic"
+
+
+def plan_closed(model, label=None):
+    """The closed type a plan shows by itself, else None: its own type (plan_type;
+    else ``label``, the type the designer wrote in program.json, when building.json
+    names none), else its rooms (room_type). An open type the plan names does not
+    hide clinical rooms."""
     closed = closed_types()
     own = plan_type(model)
-    if own is not None:
-        return own if own in closed else None
+    if own is None and label is not None:
+        own = label_type(label)
+    if own in closed:
+        return own
+    rooms = room_type(model)
+    return rooms if rooms in closed else None
+
+
+def closed_plan(model, brief="", explicit=None):
+    """The closed type of a plan at its admission, else None: what the plan shows
+    by itself first (plan_closed: its own type, its clinical rooms), whatever the
+    owner chose or wrote (a design returned as a hospital under «نوع المبنى: فيلا»
+    is a hospital); a plan that names no type and shows none is held to the
+    owner's choice, else to the type his words name (closed_request's reading)."""
+    found = plan_closed(model)
+    if found is not None or plan_type(model) is not None:
+        return found
     chosen = _chosen(explicit, brief)
     if chosen is not None:
-        return chosen if chosen in closed else None
+        return chosen if chosen in closed_types() else None
     return _read_closed(brief)
+
+
+def refuse_untyped_upload(explicit):
+    """An upload-mode start (the designer from a saved plan, the quick «read my
+    file») without the owner's choice of type: refused, free, before any job or
+    paid call (FB-01 re-review). The uploaded plan and its words may name no type."""
+    if explicit is None:
+        from acs_plan_review import PlanError
+        raise PlanError("UPLOAD_TYPE_NEEDED", _trial()["upload_type_ar"])
 
 
 def refuse_closed_plan(model, brief="", explicit=None, *, read_from_file=True):
@@ -346,7 +470,7 @@ def closed_tie(brief, explicit=None):
     import acs_programs as P
     if _chosen(explicit, brief) is not None:
         return ""
-    reading = P.read_type(P.owner_words(str(brief or "")))
+    reading = tie_reading(brief)             # the text the refusal reads: a place is no type
     pair = {reading["type"], reading["runner_up"]}
     if (reading["score"] or 0) >= P._SURE and reading["runner_up_score"] == reading["score"] \
             and reading["runner_up"] is not None and len(closed_types() & pair) == 1:

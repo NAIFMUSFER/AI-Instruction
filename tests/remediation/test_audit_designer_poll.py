@@ -26,12 +26,11 @@ sys.path.insert(0, str(HERE))
 
 import acs_agent_designer as D  # noqa: E402
 import acs_designer_workspace as DW  # noqa: E402
-import acs_type_scopes as TS  # noqa: E402
 import acs_workspace_service as S  # noqa: E402
 from acs_plan_bridge import _SERVER_DERIVED_BUILDING_FIELDS  # noqa: E402
 from acs_plan_store import SQLitePlanStore  # noqa: E402
 from designer_fake_api import DesignerAPI  # noqa: E402
-from test_failures_visible import JOB, SID, Store, at, hospital  # noqa: E402
+from test_failures_visible import JOB, SID, Store, at, guest_wing  # noqa: E402
 from test_workspace_job_lifecycle import ACTOR, PROJECT  # noqa: E402
 
 
@@ -50,12 +49,6 @@ class Run(unittest.TestCase):
         p = patch.object(DW, "mirror_later", lambda store, project_id, row, client=None: self.kept.append(row))
         p.start()
         self.addCleanup(p.stop)
-        # FB-01: hospitals are closed during the trial at every save (the closure:
-        # test_trial_type_gate.py, test_failures_visible.py). small() is the small ward
-        # block of test_failures_visible, so the closure is lifted for these polls.
-        lifted = patch.object(TS, "closed_types", frozenset)
-        lifted.start()
-        self.addCleanup(lifted.stop)
 
     def row(self, minutes=40):
         return {"id": JOB, "state": "RUNNING", "expected_head": None, "created_at": at(minutes),
@@ -67,7 +60,9 @@ class Run(unittest.TestCase):
         return DW.advance(self.store, PROJECT, ACTOR, self.row(minutes), client=self.api.client())
 
     def small(self, **extra):
-        building = hospital(floors=1, cols=2, rows=2, beds=1)
+        # The small block of test_failures_visible as a hotel (guest_wing): hospitals are
+        # closed during the trial at every save (FB-01), and these polls are about any design.
+        building = guest_wing(floors=1, cols=2, rows=2, beds=1)
         building.update(extra)
         return building
 

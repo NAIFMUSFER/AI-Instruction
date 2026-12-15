@@ -5,7 +5,8 @@
    (core/building-type.mjs). An owner's choice (a chip, an answer, the form's «نوع
    المبنى», or the type of the saved version) always wins and is sent with the quick
    generation as building_type. No network, model or approval access. */
-import { readBuildingType, quickRoute, typeName, programOf, trialClosedType, closedQuestion } from '../core/building-type.mjs';
+import { readBuildingType, quickRoute, typeName, programOf, trialClosedType, closedQuestion, unplaced } from '../core/building-type.mjs';
+import { trialClosed } from '../generated/building-words.mjs';
 import { briefStarters, ownerText } from './brief-review.mjs';
 
 // The designs the free trial holds an account to, counted the same way:
@@ -76,7 +77,8 @@ export function routeText(id,designer){
 export function typeToAsk(brief,chosen,quick=false){
   const own=ownerText(brief).trim();
   if(chosen||own.length<20||!quick&&briefStarters.some(starter=>starter.text===brief))return null;
-  const reading=readBuildingType(own);
+  // The text the server's closure reads: a hospital named as a place asks nothing (FB-01 re-review).
+  const reading=readBuildingType(unplaced(own));
   return reading.confident?null:reading;
 }
 
@@ -114,7 +116,8 @@ export function createBuildingType(root,{storageKey,onAsk=()=>{}}){
     chosen=programOf(id)&&!trialClosedType(id)?id:null;ask.hidden=true;
     if(chosen){follow(chosen);
       const chip=typeChips.find(c=>c.id===chosen);
-      if(fill&&chip&&!brief.value.trim()){brief.value=chip.text;brief.dispatchEvent(new Event('input',{bubbles:true}));}}
+      // Not over an uploaded plan: the drawing is the request, and the example's plot would be held against it.
+      if(fill&&chip&&!brief.value.trim()&&$('cwStartMode')?.value!=='upload'){brief.value=chip.text;brief.dispatchEvent(new Event('input',{bubbles:true}));}}
     keep();sync();
   }
   function show(){
@@ -162,6 +165,13 @@ export function createBuildingType(root,{storageKey,onAsk=()=>{}}){
     designerType(){
       const id=chosen||(()=>{const r=readBuildingType(ownerText(brief.value));return r.confident&&r.score?r.type:null;})();
       return id&&!quickRoute(id)?{id,label:typeName(id)}:null;
+    },
+    // An uploaded plan's type, chosen before it is read or designed (FB-01 re-review): '' when
+    // chosen, else the request to choose, the chips shown and the first one focused.
+    forUpload(){
+      if(chosen)return '';
+      if(!expanded)$('cwMoreTypes')?.click();buttons.querySelector('[data-type]')?.focus();
+      return trialClosed.upload_type_ar;
     },
     // The brief the designer reads: the owner's answer named in it when his words do not say it.
     forDesigner(text){

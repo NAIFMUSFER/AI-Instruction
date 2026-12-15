@@ -72,6 +72,18 @@ def hospital_model():
     return json.loads((FIXTURES / "healthcare" / "hospital_compliant.json").read_text(encoding="utf-8"))
 
 
+def residence_model():
+    """A plan that names no type and shows none: the clinic's walls, its type taken off
+    and every room a bedroom (its clinical rooms would make it a clinic: room_type)."""
+    model = clinic_model()
+    model["meta"].pop("type", None)
+    model["meta"].pop("building_type", None)
+    for floor in model["floors"].values():
+        for n, room in enumerate(floor["rooms"], 1):
+            room["name"], room["role"] = "غرفة نوم %d" % n, "bedroom"
+    return model
+
+
 # Review B1: a clinic or a hospital named in words the type reader does not weigh
 # (the reviewer's table), with the type each resolves to.
 VOCABULARY = (
@@ -315,17 +327,14 @@ class EveryServerPathRefuses(ProviderCount):
         print("PASS: an AI edit of a saved clinic is refused before the paid edit")
 
     def test_an_edit_of_a_residence_near_a_hospital_is_not_refused(self):
-        # Review S2: a saved plan that names no type of its own (the fixture's rooms, its
-        # type taken off) whose brief names a hospital as a place. Its AI edit is read as
-        # every save reads it, and goes ahead.
+        # Review S2: a saved plan that names no type of its own and shows none (a
+        # residence: residence_model) whose brief names a hospital as a place. Its AI
+        # edit is read as every save reads it, and goes ahead.
         for brief in NEAR_A_HOSPITAL:
             with self.subTest(brief):
                 temp, st = sqlite_store()
                 with temp:
-                    model = clinic_model()
-                    model["meta"].pop("type", None)
-                    model["meta"].pop("building_type", None)
-                    save_head(st, model, brief)
+                    save_head(st, residence_model(), brief)
                     self.assertIsNone(S.refuse_closed_head(S.workspace(st, PROJECT, ACTOR)))
         print("PASS: an AI edit of a residence near a hospital is not refused as a hospital")
 
@@ -355,8 +364,8 @@ def picture():
 
 
 class UploadsAndImports(ProviderCount):
-    def upload(self, brief):
-        return generate(brief, source_id=SOURCE, source_mode="preserve")
+    def upload(self, brief, **extra):
+        return generate(brief, source_id=SOURCE, source_mode="preserve", **extra)
 
     def test_an_upload_whose_words_name_a_clinic_is_refused_before_its_reading(self):
         for type_id, (brief, words) in CLOSED.items():
@@ -374,8 +383,9 @@ class UploadsAndImports(ProviderCount):
         with temp, patch.object(SRC, "read_source", return_value=(source_row(), picture())), \
                 patch.object(SRC, "prior_reading", return_value=None):
             runner = Runner(clinic_model())
-            message = self.refused(lambda: S.generate_and_save(st, PROJECT, ACTOR, self.upload("اقرأ مخططي المرفوع كما هو"),
-                                                               runner=runner))
+            # The owner chose an open type; the drawing read is a clinic, and its own type wins.
+            message = self.refused(lambda: S.generate_and_save(
+                st, PROJECT, ACTOR, self.upload("اقرأ مخططي المرفوع كما هو", building_type="villa"), runner=runner))
             self.assertEqual(runner.calls, ["acs_plan_sources:candidate"], "the reading alone ran")
             self.assertIn("قرأنا مخططك المرفوع فوجدناه مخطط عيادة", message)
             self.assertIsNone(S.workspace(st, PROJECT, ACTOR).head, "nothing saved")
@@ -397,7 +407,7 @@ class UploadsAndImports(ProviderCount):
             with patch.object(SRC, "prior_reading", return_value=prior), \
                     patch.object(SRC, "source_receipt", return_value=None), \
                     patch.object(SRC, "read_source", return_value=(source_row(), picture())):
-                command = dict(self.upload("اقرأ مخططي المرفوع"), expected_head=head)
+                command = dict(self.upload("اقرأ مخططي المرفوع", building_type="villa"), expected_head=head)
                 self.refused(lambda: S.generate_and_save(st, PROJECT, ACTOR, command, runner=runner))
             self.assertEqual(runner.calls, [], "the refusal of the earlier reading starts no paid reading")
             self.assertEqual(len(S.workspace(st, PROJECT, ACTOR).history()), 1)
@@ -539,6 +549,245 @@ class OpenTypesAreNotRefused(ProviderCount):
                     except PlanError as exc:
                         self.assertNotIn(exc.code, ("TRIAL_TYPE_CLOSED", "TYPE_CHOICE_NEEDED"), str(exc))
         print("PASS: a villa with a home clinic and a school with a school clinic are not refused")
+
+
+# ── FB-01 re-review ──────────────────────────────────────────────────────────
+UPLOAD_TYPE = P.REGISTRY["trial_closed"]["upload_type_ar"]
+
+
+def upload_design(brief="", **extra):
+    return design(brief, source_id=SOURCE, source_mode="preserve", source_read={"scale": {"kind": "extent"}}, **extra)
+
+
+def villa_with_a_doctors_room():
+    """A residence with one «غرفة طبيب» (and a home clinic): one clinical kind, not a clinic."""
+    model = residence_model()
+    rooms = model["floors"]["ground"]["rooms"]
+    rooms[0]["name"], rooms[0]["role"] = "غرفة طبيب", "office"
+    rooms[1]["name"], rooms[1]["role"] = "عيادة منزلية", "office"
+    return model
+
+
+class AnUploadNamesItsTypeFirst(ProviderCount):
+    """Re-review (new, high): an uploaded clinic plan was saved and approvable when
+    nothing named its type. Any upload-mode start needs the owner's type first (free);
+    building.json, else program.json, else the plan's rooms are read at admission."""
+    def code(self, call):
+        try:
+            call()
+        except PlanError as exc:
+            return exc.code, str(exc)
+        return None, ""
+
+    def test_an_upload_start_without_a_type_is_refused_free_before_any_row_or_paid_call(self):
+        quick = generate(TS.closed_request("") or "اقرأ مخططي المرفوع كما هو", source_id=SOURCE, source_mode="preserve")
+        self.assertEqual(self.code(lambda: S.generation_command(quick)), ("UPLOAD_TYPE_NEEDED", UPLOAD_TYPE))
+        self.assertEqual(self.code(lambda: DW.design_command(upload_design())), ("UPLOAD_TYPE_NEEDED", UPLOAD_TYPE))
+        self.assertIn("لم يُرسل أي طلب إلى الذكاء الاصطناعي", UPLOAD_TYPE)
+        temp, st = sqlite_store()
+        with temp, patch.object(SRC, "read_source", side_effect=AssertionError("the file was read")):
+            runner = Runner(clinic_model())
+            self.assertEqual(self.code(lambda: S.generate_and_save(st, PROJECT, ACTOR, quick, runner=runner))[0],
+                             "UPLOAD_TYPE_NEEDED")
+            self.assertEqual(runner.calls, [], "no reading")
+            self.assertIsNone(S.workspace(st, PROJECT, ACTOR).head)
+        for start in ("quick", "design"):
+            with self.subTest(start):
+                store, middleware = Store(), WORK.WorkspaceMiddleware(None)
+                with patch.object(middleware, "_admit", side_effect=AssertionError("a job was admitted")), \
+                        patch.object(WORK.DESIGNER, "enabled", return_value=True), \
+                        patch.object(WORK.DESIGNER, "begin", side_effect=AssertionError("a design began")):
+                    call = (lambda: asyncio.run(middleware._start({}, store, PROJECT, ACTOR, quick))) if start == "quick" \
+                        else (lambda: asyncio.run(middleware._start_design(store, PROJECT, ACTOR, upload_design())))
+                    self.assertEqual(self.code(call)[0], "UPLOAD_TYPE_NEEDED")
+                self.assertEqual(store.requests, [], "no job row, no quota, no read")
+        # A resumed job and a kept version were accepted when they started: not asked again.
+        self.assertNotEqual(self.code(lambda: S.generation_command(dict(quick, resume_job_id=JOB)))[0], "UPLOAD_TYPE_NEEDED")
+        self.assertNotEqual(self.code(lambda: S.generation_command(quick, kept=True))[0], "UPLOAD_TYPE_NEEDED")
+        print("PASS: an upload start with no type chosen is refused free, before any row, reading or design")
+
+    def test_the_chosen_type_of_an_upload_is_checked_like_any_choice(self):
+        for chosen in ("clinic", "hospital", "Clinic"):
+            with self.subTest(chosen):
+                self.refused(lambda: S.generation_command(generate("اقرأ مخططي", source_id=SOURCE, source_mode="preserve",
+                                                                   building_type=chosen)))
+                self.refused(lambda: DW.design_command(upload_design(building_type=chosen)))
+        self.assertEqual(self.code(lambda: DW.design_command(upload_design(building_type="castle")))[0],
+                         "INVALID_BUILDING_TYPE")
+        out = DW.design_command(upload_design(building_type="VILLA"))
+        self.assertEqual((out["building_type"], out["brief"]), ("villa", DW.PLAN_BRIEF))
+        self.assertEqual(S.generation_command(generate("اقرأ مخططي", source_id=SOURCE, source_mode="preserve",
+                                                       building_type="mosque"))["building_type"], "mosque")
+        print("PASS: a closed type chosen for an upload is refused; an open one is taken")
+
+    def test_the_reviewers_uploaded_clinic_is_refused_before_saving_whatever_its_label(self):
+        import acs_agent_designer as AD
+        for label in ("clinic", "healthcare", "health_center", "medical", "outpatient", "dispensary", None):
+            with self.subTest(label):
+                model = clinic_model()
+                model["meta"].pop("building_type", None)
+                if label is None:
+                    model["meta"].pop("type", None)
+                else:
+                    model["meta"]["type"] = label
+                raw = json.dumps(model, ensure_ascii=False).encode("utf-8")
+                self.assertEqual(self.code(lambda: DW.parsed_building(raw))[0], "TRIAL_TYPE_CLOSED")
+                for chosen in ("villa", None):
+                    temp, st = sqlite_store()
+                    with temp:
+                        resume = {"brief": DW.PLAN_BRIEF, "action": "design", "source_id": SOURCE}
+                        if chosen:
+                            resume["building_type"] = chosen
+                        row = {"id": JOB, "expected_head": None, "resume_command": resume}
+                        self.refused(lambda: DW.admit(st, PROJECT, ACTOR, row, AD.normalise_building(model)))
+                        self.assertIsNone(S.workspace(st, PROJECT, ACTOR).head, "nothing saved")
+        print("PASS: an uploaded clinic is refused before it is saved, with any label or none")
+
+    def test_a_villa_with_a_doctors_room_is_saved(self):
+        import acs_agent_designer as AD
+        model = villa_with_a_doctors_room()
+        self.assertIsNone(TS.room_type(model), "one «غرفة طبيب» and a home clinic are not a clinic")
+        building = DW.parsed_building(json.dumps(model, ensure_ascii=False).encode("utf-8"))
+        for chosen in ("villa", None):
+            with self.subTest(chosen):
+                temp, st = sqlite_store()
+                with temp:
+                    resume = {"brief": DW.PLAN_BRIEF, "action": "design", "source_id": SOURCE}
+                    if chosen:
+                        resume["building_type"] = chosen
+                    row = {"id": JOB, "expected_head": None, "resume_command": resume}
+                    revision = DW.admit(st, PROJECT, ACTOR, row, AD.normalise_building(copy.deepcopy(building)))
+                    self.assertEqual(S.workspace(st, PROJECT, ACTOR).head, revision, "saved")
+        print("PASS: a villa with one doctor's room is saved")
+
+    def test_program_json_names_the_type_when_building_json_does_not(self):
+        raw = json.dumps(residence_model(), ensure_ascii=False).encode("utf-8")
+        for program, closed in (({"building_type": "عيادة أسنان"}, True),
+                                ({"building_type": {"value": "مستوصف", "basis": "stated"}}, True),
+                                ({"building": {"type": "polyclinic"}}, True),
+                                ({"type": "health_center"}, True),
+                                ({"building_type": "فيلا"}, False), ({"building_type": "nursing_home"}, False),
+                                ({}, False), (None, False)):
+            with self.subTest(program):
+                body = None if program is None else json.dumps(program, ensure_ascii=False).encode("utf-8")
+                code = self.code(lambda: DW.parsed_building(raw, body))[0]
+                self.assertEqual(code == "TRIAL_TYPE_CLOSED", closed, code)
+        # building.json's own open type wins over program.json's words.
+        typed = residence_model()
+        typed["meta"]["type"] = "villa"
+        self.assertIsNone(self.code(lambda: DW.parsed_building(json.dumps(typed).encode("utf-8"),
+                                                               json.dumps({"building_type": "clinic"}).encode()))[0])
+        # The run's newest program.json is read with its building.json; a missing or unreadable one is no type.
+        files = [{"filename": "program.json", "file_id": "p1", "size_bytes": 40},
+                 {"filename": "building.json", "file_id": "b1", "size_bytes": len(raw)},
+                 {"filename": "program.json", "file_id": "p2", "size_bytes": 40}]
+        bodies = {"b1": raw, "p1": json.dumps({"building_type": "villa"}).encode(),
+                  "p2": json.dumps({"building_type": "مستشفى"}, ensure_ascii=False).encode("utf-8")}
+        with patch.object(DW.D, "outputs", return_value=files), \
+                patch.object(DW.D, "download", side_effect=lambda s, fid, c, **k: ({}, bodies[fid])):
+            self.assertEqual(self.code(lambda: DW._building("s", PROJECT, None))[0], "TRIAL_TYPE_CLOSED")
+        with patch.object(DW.D, "outputs", return_value=files[:2]), \
+                patch.object(DW.D, "download", side_effect=lambda s, fid, c, **k: ({}, bodies[fid])):
+            self.assertIsInstance(DW._building("s", PROJECT, None), dict, "program.json says villa")
+        with patch.object(DW.D, "outputs", return_value=files[1:2] + [dict(files[2], size_bytes=10 ** 7)]), \
+                patch.object(DW.D, "download", side_effect=lambda s, fid, c, **k: ({}, bodies[fid])):
+            self.assertIsInstance(DW._building("s", PROJECT, None), dict, "a program.json too large is not read")
+        print("PASS: program.json's type counts when building.json names none")
+
+    def test_health_labels_and_clinical_rooms_name_a_closed_plan(self):
+        for label in ("health_center", "healthcare", "medical", "outpatient", "dispensary", "primary_care",
+                      "medical office", "medical_office"):
+            with self.subTest(label):
+                self.assertEqual(TS.plan_closed({"meta": {"type": label}}), "clinic")
+                self.assertEqual(TS.closed_plan({"meta": {"type": label}}, "", "villa"), "clinic")
+        self.assertEqual(TS.plan_closed({"meta": {"type": "day_surgery"}}), "hospital")
+        self.assertIsNone(TS.plan_closed({"meta": {"type": "nursing_home"}}), "a nursing home is not closed")
+
+        def rooms(*names):
+            return {"meta": {}, "floors": {"ground": {"rooms": [{"id": "r%d" % i, "name": n} for i, n in enumerate(names)]}}}
+        self.assertEqual(TS.room_type(rooms("غرفة كشف 1", "قسم الطوارئ", "مجلس")), "clinic")
+        self.assertEqual(TS.room_type(rooms("غرفة الكشف", "الأشعة")), "clinic")
+        self.assertEqual(TS.room_type(rooms("جناح التنويم", "غرفة كشف")), "hospital")
+        self.assertEqual(TS.room_type(rooms("غرفة عمليات", "مختبر طبي")), "hospital")
+        self.assertEqual(TS.room_type({"floors": {"g": {"rooms": [{"role": "exam_room"}, {"role": "x_ray"}]}}}), "clinic")
+        for one in (rooms("غرفة طبيب", "مجلس", "غرفة نوم"), rooms("عيادة منزلية", "غرفة طبيب"),
+                    rooms("عيادة مدرسية", "غرفة ممرضة", "فصل 1"), rooms("مخرج طوارئ", "سلم طوارئ", "غرفة عيادة"),
+                    rooms("مختبر علوم", "عيادة"), rooms("موقف مكشوف", "عيادة")):
+            with self.subTest(one=[r["name"] for r in one["floors"]["ground"]["rooms"]]):
+                self.assertIsNone(TS.room_type(one))
+        # A plan of an open type whose rooms are a clinic's is a clinic.
+        self.assertEqual(TS.closed_plan(dict(rooms("غرفة كشف", "غرفة علاج", "استقبال"), meta={"type": "office"})),
+                         "clinic")
+        print("PASS: health labels and two or more clinical room kinds make a plan a clinic or a hospital")
+
+
+class TheReReviewsWords(ProviderCount):
+    """Re-review: missed spellings and names are refused; the reviewer's false
+    refusals are accepted or asked, never refused; the tie question reads the same
+    place-blanked text as the refusal."""
+    # Written for this test (the re-review's spellings and names in an owner's words), with the type.
+    MISSED = (("عيادت أسنان من دور واحد", "clinic"), ("أبغى مستشفا خاص من دورين", "hospital"),
+              ("نبي مسشفى صغير", "hospital"), ("مستشفة أهلية من ثلاثة أدوار", "hospital"),
+              ("ابي مستشفئ عام", "hospital"), ("مستوسف من دورين فيه صيدلية", "clinic"),
+              ("مجمع طبى فيه عيادات", "clinic"), ("مركز صحى من دور واحد", "clinic"),
+              ("A Hospitl of 40 beds", "hospital"), ("a health center with four exam rooms", "clinic"),
+              ("Healthcare Center of two floors", "clinic"), ("مركز طب أسنان من دورين", "clinic"),
+              ("مركز أسنان صغير", "clinic"), ("أبغى مبنى طبي فيه غرف كشف وأشعة", "clinic"),
+              ("مستوصف تابع لوزارة الصحة", "clinic"), ("مستشفى تابع للجامعة", "hospital"),
+              ("مبنى للعيادات الخارجية من دورين", "clinic"), ("مستشفى قريب من البحر", "hospital"))
+    # The re-review's false refusals, old (refused on c056c6f9) and new, as it listed them.
+    FALSE_REFUSALS = ("سكن عمال من ثلاثة أدوار قرب المستشفى.", "سكن للأطباء من ثلاثة أدوار قرب المستشفى.",
+                      "مبنى سكن ممرضات من أربعة أدوار تابع لمستشفى.", "دار ضيافة قرب مستشفى الولادة.",
+                      "مكاتب إدارية تابعة لمستشفى خاص.", "مركز صحي رياضي فيه صالة حديد ومسبح وغرف تبديل.",
+                      "مبنى إسكان الموظفين التابع للمستشفى.", "سكن الأطباء المجاور للمستشفى من ثلاثة أدوار.",
+                      "سكن عزاب أمام المستشفى.", "مطبخ مركزي يورّد الوجبات للمستشفيات.",
+                      "مغسلة ملابس صناعية تخدم المستشفيات والفنادق.", "نادي رياضي ومركز لياقة صحي للسيدات.",
+                      "مركز صحي للياقة البدنية للرجال.")
+    # A hospital named as a place: the tie question reads the place-blanked text too, so nothing is asked.
+    PLACES = ("مسجد بجانب المستشفى العام.", "مطعم وكوفي بجوار المستشفى.", "فيلا قريبة من مستشفى الحبيب.",
+              "مبنى سكني خلف المستشفى.", "شقق مفروشة عند المستشفى.", "فيلا على شارع المستشفى في حي الملز.",
+              "أبغى عمارة في حي المستشفى من ثلاثة أدوار.", "فيلا في حي الملقا، أقرب مستشفى على بعد 2 كم.")
+    # Intended for the trial (GM): a mall holding a «مركز طبي» unit stays refused.
+    MALL = "مول تجاري من ثلاثة أدوار فيه مركز طبي ضمن المحلات وسوبر ماركت ومطاعم."
+
+    def outcomes(self, brief):
+        out = {}
+        for name, call in (("quick", lambda: S.generation_command(generate(brief))),
+                           ("design", lambda: DW.design_command(design(brief))),
+                           ("read", lambda: BRIEF.read_command(read(brief + "." * max(0, 20 - len(brief))))),
+                           ("held", lambda: DW.held_rows(held(brief)))):
+            try:
+                call()
+                out[name] = "ok"
+            except PlanError as exc:
+                out[name] = exc.code
+        return out
+
+    def test_missed_spellings_and_names_are_refused_on_every_path(self):
+        for brief, type_id in self.MISSED:
+            with self.subTest(brief):
+                self.assertEqual((TS.closed_request(brief) or {}).get("type"), type_id)
+                self.assertEqual(set(self.outcomes(brief).values()), {"TRIAL_TYPE_CLOSED"})
+        print("PASS: the re-review's spellings, typos and names are refused on every path")
+
+    def test_the_false_refusals_are_accepted_or_asked(self):
+        for brief in self.FALSE_REFUSALS + self.PLACES:
+            with self.subTest(brief):
+                self.assertIsNone(TS.closed_request(brief))
+                for path, code in self.outcomes(brief).items():
+                    self.assertIn(code, ("ok", "TYPE_CHOICE_NEEDED"), path)
+        for brief in self.PLACES:
+            with self.subTest(brief):
+                self.assertEqual(TS.closed_tie(brief), "", "the tie reads the place-blanked text")
+                self.assertEqual(set(self.outcomes(brief).values()), {"ok"}, "a place is no type: nothing is asked")
+        self.assertEqual(set(self.outcomes(self.MALL).values()), {"TRIAL_TYPE_CLOSED"}, "the mall stays refused")
+        print("PASS: the re-review's false refusals are accepted or asked; a place asks nothing")
+
+    def test_folding_keeps_the_owners_words_as_he_wrote_them(self):
+        self.assertEqual(P.fold("مستشفى إسعاف أهلية آمنة"), "مستشفي اسعاف اهليه امنه")
+        found = TS.closed_request("أبغى مجمع طبى من ثلاثة أدوار، فيه صيدلية")
+        self.assertEqual(found["words"], "أبغى مجمع طبى من ثلاثة أدوار", "quoted as written, not folded")
+        print("PASS: the folded reading quotes the owner's words as he wrote them")
 
 
 if __name__ == "__main__":

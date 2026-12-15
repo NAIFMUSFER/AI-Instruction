@@ -69,23 +69,38 @@ const ownerWords = text => String(text ?? '').replace(/^[ \t]*نوع المشر�
 const CLOSED = new Set(trialClosed.types);
 export const trialClosedType = id => CLOSED.has(String(id ?? '').toLowerCase());
 // Their closed vocabulary (acs_programs.closed_vocabulary): the words that name a closed type
-// whatever words the reader weighs («مستوصف», «مركز صحي», «عياده», «عيادتين», «مستشفي»).
+// whatever words the reader weighs («مستوصف», «مركز صحي», «عياده», «عيادتين», «مستشفي»), read on
+// folded text (ى→ي, ة→ه, أ/إ/آ→ا: acs_programs.fold, one letter for one).
 const VOCAB = trialClosed.vocabulary.map(v => ({ type: v.type, pattern: new RegExp(v.pattern, 'giu'),
-  after: v.after ? new RegExp('^(?:' + v.after + ')', 'iu') : null, before: v.before ? new RegExp(v.before, 'iu') : null }));
-// [index, type] of each closed word in ``text`` (lower case) its guards allow, first first:
-// not a home or school clinic, not a place («قرب المستشفى») (acs_type_scopes.closed_hits).
-export function closedHits(text, id = null) {
-  const out = [];
-  for (const v of VOCAB) if (!id || v.type === id) for (const m of text.matchAll(v.pattern))
-    if (!v.after?.test(text.slice(m.index + m[0].length)) && !v.before?.test(text.slice(0, m.index))) out.push([m.index, v.type]);
-  return out.sort((a, b) => a[0] - b[0] || trialClosed.types.indexOf(a[1]) - trialClosed.types.indexOf(b[1]));
+  after: v.after ? new RegExp('^(?:' + v.after + ')', 'iu') : null, before: v.before ? new RegExp(v.before, 'iu') : null,
+  served: v.served ? new RegExp(v.served, 'iu') : null }));
+const FOLDS = Object.keys(trialClosed.fold || {}).join('');
+const fold = text => FOLDS ? String(text ?? '').replace(new RegExp('[' + FOLDS + ']', 'gu'), c => trialClosed.fold[c]) : String(text ?? '');
+// What owns the building, not its type («تابع لوزارة الصحة»: acs_programs.closed_owner).
+const OWNER = trialClosed.owner ? new RegExp(trialClosed.owner, 'giu') : null;
+// [match, type, aside] of each closed word in ``text`` its following words allow; aside: named
+// as a place («المجاور للمستشفى») or as whom the building serves («تخدم المستشفيات») (acs_type_scopes._hits).
+function hits(text) {
+  const f = fold(text), out = [];
+  for (const v of VOCAB) for (const m of f.matchAll(v.pattern)) {
+    const end = m.index + m[0].length;
+    if (!v.after?.test(f.slice(end))) out.push([m, v.type, !!(v.before?.test(f.slice(0, m.index)) || v.served?.test(f.slice(0, end)))]);
+  }
+  return out;
 }
-// ``text`` with each closed word named as a place («قرب المستشفى») blanked, the same length:
-// a hospital beside the building is not asked for (acs_type_scopes._unplaced).
-function unplaced(text) {
+// [index, type] of each closed word in ``text`` (lower case) its guards allow, first first:
+// not a home or school clinic, not a gym, not a place, not whom it serves (acs_type_scopes.closed_hits).
+export function closedHits(text, id = null) {
+  return hits(text).filter(([, type, aside]) => !aside && (!id || type === id)).map(([m, type]) => [m.index, type])
+    .sort((a, b) => a[0] - b[0] || trialClosed.types.indexOf(a[1]) - trialClosed.types.indexOf(b[1]));
+}
+// ``text`` with each closed word named as a place or as whom the building serves, and what owns
+// the building, blanked, the same length: a hospital beside it is not asked for (acs_type_scopes._unplaced).
+export function unplaced(text) {
   let out = String(text ?? '');
-  for (const v of VOCAB) if (v.before) for (const m of String(text ?? '').matchAll(v.pattern))
-    if (v.before.test(String(text ?? '').slice(0, m.index))) out = out.slice(0, m.index) + ' '.repeat(m[0].length) + out.slice(m.index + m[0].length);
+  const spans = hits(out).filter(h => h[2]).map(([m]) => [m.index, m.index + m[0].length]);
+  if (OWNER) for (const m of fold(out).matchAll(OWNER)) spans.push([m.index, m.index + m[0].length]);
+  for (const [a, b] of spans) out = out.slice(0, a) + ' '.repeat(b - a) + out.slice(b);
   return out;
 }
 // The closed type a brief resolves to, as the server reads it: the owner's choice, else

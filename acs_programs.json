@@ -14,16 +14,48 @@
   },
   "quick_generator": ["residential", "warehouse"],
   "trial_closed": {
-    "note": "Building types closed during the trial (readiness FB-01, D1-14): their engineering checks are not complete. Refused on every path before any paid call, keyed on the type the request resolves to (an owner's choice, else the owner's own words read by read_type, sure or tied only with another closed type, else, when no open type is sure, a word of the closed vocabulary): acs_type_scopes.closed_request. The closed vocabulary of a type is its building_words.other_use words, its program's strong words and the words below, read as whole words with their ة/ه spellings and duals (acs_programs.closed_vocabulary); a word followed by not_followed_by (a home or school clinic) does not count, and a word preceded by not_preceded_by (a place: near the hospital) is not a request for its type, whatever the type reader makes of it (acs_type_scopes._unplaced). Every plan is held to its own type when it is admitted, whatever its path (acs_type_scopes.closed_plan). The page hides their chips and starters and the visitor page reads the same words (building-words.mjs trialClosed).",
+    "note": "Building types closed during the trial (readiness FB-01, D1-14): their engineering checks are not complete. Refused on every path before any paid call, keyed on the type the request resolves to (an owner's choice, else the owner's own words read by read_type, sure or tied only with another closed type, else, when no open type is sure, a word of the closed vocabulary): acs_type_scopes.closed_request. The closed vocabulary of a type is its building_words.other_use words, its program's strong words and the words below, read as whole words with their ة/ه spellings and duals (acs_programs.closed_vocabulary); a word followed by not_followed_by (a home or school clinic) does not count, and a word preceded by not_preceded_by (a place: near the hospital) is not a request for its type, whatever the type reader makes of it (acs_type_scopes._unplaced). Both readers fold the letters in fold (ى/ي, ة/ه, أ/إ/آ/ا) in the text and the words before they match. A word of word_not_followed_by followed by one of its words does not count («مركز صحي رياضي» is a gym). A plural after a joined «ل»/«لل» (not right after served_not_after: «مبنى للعيادات» is asked for) or after served_after names whom a building serves, not its type («مطبخ يورّد الوجبات للمستشفيات»), and is blanked like a place; so is what owns the building, after owned_by and a joined «ل»/«لل», to the end of its clause («مستوصف تابع لوزارة الصحة» is a clinic, not a government building). Every plan is held to its own type when it is admitted, whatever its path (acs_type_scopes.closed_plan): its meta type, a label of plan_labels, the type the designer wrote in program.json when building.json names none, and its rooms: rooms of min_kinds different clinical_rooms kinds or more make it a clinic, or a hospital when one of them is a hospital kind (one «غرفة طبيب» in a villa is none). nursing_home is not closed. An upload-mode start (the designer from a saved plan, the quick «read my file») needs the owner's type choice first (upload_type_ar). The page hides their chips and starters and the visitor page reads the same words (building-words.mjs trialClosed).",
     "types": ["clinic", "hospital"],
     "words": {
       "clinic": ["مستوصفات", "مركز صحي", "مركز رعاية صحية", "مركز رعايه صحية", "مجمع طبي", "مركز طبي",
                  "مركز غسيل كلى", "مركز غسيل الكلى", "مركز أشعة", "مركز اشعة", "مركز الأشعة", "مركز الاشعة",
-                 "medical center", "medical centre", "polyclinic"],
-      "hospital": ["مستشفي"]
+                 "مركز طب أسنان", "مركز طب الأسنان", "مركز أسنان", "مركز الأسنان", "مبنى طبي", "عيادت", "مستوسف",
+                 "medical center", "medical centre", "health center", "health centre", "healthcare center",
+                 "healthcare centre", "polyclinic"],
+      "hospital": ["مستشفي", "مستشفا", "مسشفى", "مستشفة", "مستشفئ", "hospitl"]
     },
+    "fold": {"ى": "ي", "ة": "ه", "أ": "ا", "إ": "ا", "آ": "ا"},
     "not_followed_by": ["منزل", "مدرس"],
-    "not_preceded_by": ["قرب", "بالقرب من", "قريب من", "بجوار", "جنب", "بجانب", "مقابل", "تابع", "تابعة"],
+    "word_not_followed_by": {"مركز صحي": ["رياضي", "للياقة", "لياقة"]},
+    "not_preceded_by": ["قرب", "بالقرب من", "قريب من", "قريبة من", "أقرب", "بجوار", "جنب", "بجانب", "مقابل", "تابع",
+                        "تابعة", "مجاور", "مجاورة", "أمام", "خلف", "عند", "حي", "شارع"],
+    "owned_by": ["تابع", "تابعة"],
+    "served_after": ["تخدم", "يخدم", "يورد", "يورّد", "تورد", "تورّد"],
+    "served_not_after": ["مبنى", "مجمع", "مركز"],
+    "plan_labels": {
+      "clinic": ["health center", "health centre", "healthcare", "health care", "healthcare center",
+                 "healthcare centre", "medical", "outpatient", "dispensary", "primary care", "primary health care",
+                 "primary healthcare", "medical office", "medical offices"],
+      "hospital": ["day surgery", "day surgery center", "day surgery centre"]
+    },
+    "clinical_rooms": {
+      "min_kinds": 2,
+      "hospital_kinds": ["inpatient", "operating"],
+      "kinds": {
+        "exam": ["كشف", "exam room", "examination room", "examination", "consultation", "consultation room",
+                 "consulting room"],
+        "clinic": ["عيادة", "عيادات", "clinic"],
+        "emergency": ["قسم طوارئ", "غرفة طوارئ", "استقبال طوارئ", "طوارئ طبية", "emergency department",
+                      "emergency room", "emergency unit"],
+        "operating": ["غرفة عمليات", "غرف عمليات", "قسم عمليات", "جناح عمليات", "عمليات جراحية", "جراحة",
+                      "operating room", "operating theatre", "operating theater", "surgery", "surgical suite"],
+        "imaging": ["أشعة", "x ray", "xray", "radiology", "imaging", "mri"],
+        "inpatient": ["تنويم", "غرفة مريض", "غرفة مرضى", "غرف مرضى", "جناح مرضى", "ward", "inpatient",
+                      "patient room"],
+        "lab": ["مختبر طبي", "مختبر تحاليل", "سحب عينات", "medical lab", "medical laboratory", "sample collection"],
+        "treatment": ["غرفة علاج", "غرف علاج", "علاج طبيعي", "treatment room", "physiotherapy"]
+      }
+    },
     "request_ar": "طلبت تصميم %s%s، وهذا النوع غير متاح في الفترة التجريبية بعد لأن فحوصه الهندسية لم تكتمل. لم يُرسل أي طلب إلى الذكاء الاصطناعي، ويمكنك تصميم نوع آخر من المباني. وإن كنت تقصد نوعًا آخر فاختر نوع المبنى فوق الوصف ثم أعد الطلب.",
     "edit_ar": "طلبت تعديل مخطط %s بالذكاء الاصطناعي، وهذا النوع غير متاح في الفترة التجريبية بعد لأن فحوصه الهندسية لم تكتمل. لم يُرسل أي طلب إلى الذكاء الاصطناعي، ونسختك المحفوظة باقية كما هي.",
     "example_ar": "طلبت فتح مثال %s، وهذا النوع غير متاح في الفترة التجريبية بعد لأن فحوصه الهندسية لم تكتمل. لم يُحفظ شيء في مشروعك، ويمكنك تصميم نوع آخر من المباني.",
@@ -34,6 +66,7 @@
     "visitor_ar": "طلبت تصميم %s%s، وهذا النوع غير متاح في الفترة التجريبية بعد لأن فحوصه الهندسية لم تكتمل. يمكنك تصميم نوع آخر من المباني. وإن كنت تقصد نوعًا آخر فاذكر نوع المبنى في وصفك.",
     "answer_ar": "نوع «%s» غير متاح في الفترة التجريبية بعد.",
     "tie_ar": "هل تقصد «%s» أم نوعًا آخر؟",
+    "upload_type_ar": "اختر نوع المبنى من «ما نوع مبناك؟» فوق الوصف قبل أن نبدأ العمل على مخططك المرفوع. لم يُرسل أي طلب إلى الذكاء الاصطناعي ولم يُحتسب عليك شيء.",
     "words_max": 60
   },
   "space_categories": {

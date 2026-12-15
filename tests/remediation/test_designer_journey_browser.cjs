@@ -15,6 +15,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const {spawn}=require('node:child_process');
 const PW=require('../../tools/pw_chromium.js');
 const ROOT=path.resolve(__dirname,'../..'),PUB=path.join(ROOT,'public');
+// What the page says when an uploaded plan has no type chosen yet (FB-01 re-review).
+const UPLOAD_TYPE=JSON.parse(fs.readFileSync(path.join(ROOT,'acs_programs.json'),'utf8')).trial_closed.upload_type_ar;
 const CSP=/Content-Security-Policy\s*=\s*"([^"]+)"/.exec(fs.readFileSync(path.join(ROOT,'netlify.toml'),'utf8'))[1];
 // Sign-in works only on the official site's origin (any other is a preview copy).
 const ORIGIN=/OFFICIAL_ORIGIN\s*=\s*"([^"]+)"/.exec(fs.readFileSync(path.join(PUB,'app','boot','api-base.js'),'utf8'))[1];
@@ -925,6 +927,14 @@ im.save(sys.argv[1])`,plan]);
  await page.evaluate(()=>document.querySelector('#cwBriefForm').requestSubmit());
  await statusHas(page,'اختر مخطط الدور الأرضي في «أي مخطط لكل دور؟» قبل المتابعة. '+whole);
  const count=(await sessions()).length;
+ // FB-01 re-review: an uploaded plan names its type first, from «ما نوع مبناك؟», before
+ // anything is confirmed, paid or sent; the chip adds no example words over the drawing.
+ await page.locator('#cwDesignFull').click();
+ await statusHas(page,UPLOAD_TYPE);
+ assert.equal(await page.locator('#cwPaidConfirm').isVisible(),false,'no type: nothing to confirm');
+ assert.equal((await sessions()).length,count,'no type: no design starts');
+ await page.locator('#cwTypeChips [data-type="villa"]').click();
+ assert.equal(await page.locator('#cwBrief').inputValue(),'','the villa chip writes no example over the uploaded plan');
  await page.locator('#cwDesignFull').click();
  await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
  assert.equal(await page.locator('#cwPaidConfirmTitle').textContent(),'تصميم كامل من مخططك المرفوع؟');
@@ -937,6 +947,7 @@ im.save(sys.argv[1])`,plan]);
  const sent=started.request().postDataJSON();
  assert.equal(sent.brief,'','an empty description is allowed with a saved plan');
  assert.ok(sent.source_id,'the saved plan is sent with the start');
+ assert.equal(sent.building_type,'villa','the chosen type is sent with the start');
  assert.deepEqual([sent.source_mode,sent.source_read],['complete',{scale:{kind:'written'},north:'right'}],'one picture for two floors goes whole, no page per floor');
  const opened=(await sessions()).slice(count);
  assert.equal(opened.length,1,'one session');

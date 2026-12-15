@@ -1830,7 +1830,9 @@ class Http(unittest.IsolatedAsyncioTestCase):
         return patch.object(PS, "read_source", read_source)
 
     def plan(self, **extra):
-        body = {"brief": "", "source_id": self.SOURCE, "source_mode": "complete",
+        # An upload names its type first, from the page's type picker (FB-01 re-review):
+        # the owner's 25 x 36 m plan is a villa.
+        body = {"brief": "", "source_id": self.SOURCE, "source_mode": "complete", "building_type": "villa",
                 "source_read": {"scale": {"kind": "written"}, "north": "right"}}
         body.update(extra)
         return self.design(**body)

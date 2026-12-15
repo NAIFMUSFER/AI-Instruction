@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { trialClosed, buildingPrograms } from '../../public/app/generated/building-words.mjs';
 import { readBuildingType, trialClosedType, closedRequest, closedWords, closedMessage, closedAnswer, closedQuestion, typeName } from '../../public/app/core/building-type.mjs';
-import { typeChips } from '../../public/app/ui/building-type.mjs';
+import { typeChips, typeToAsk } from '../../public/app/ui/building-type.mjs';
 import { briefStarters } from '../../public/app/ui/brief-review.mjs';
 
 let passed = 0;
@@ -57,6 +57,27 @@ const PLACES = [
   'مستودع أدوية ومستلزمات طبية', 'صيدلية كبيرة', 'دار رعاية مسنين', 'فيلا فيها مستوصف منزلي صغير',
 ];
 const TIES = ['أبغى فيلا وعيادة على أرض 20 × 30 م', 'فندق من ستة أدوار فيه عيادة صغيرة', 'مجمع عيادات منزلية'];
+// FB-01 re-review: spellings and names the closure missed (folded ى/ي, ة/ه, أ/إ/آ; typos;
+// English names; what owns a building is not its type), written for this test with their type,
+// and the reviewer's false refusals, which read as no closed type.
+const MISSED = [
+  ['عيادت أسنان من دور واحد', 'clinic'], ['أبغى مستشفا خاص من دورين', 'hospital'], ['نبي مسشفى صغير', 'hospital'],
+  ['مستشفة أهلية من ثلاثة أدوار', 'hospital'], ['ابي مستشفئ عام', 'hospital'], ['مستوسف من دورين فيه صيدلية', 'clinic'],
+  ['مجمع طبى فيه عيادات', 'clinic'], ['مركز صحى من دور واحد', 'clinic'], ['A Hospitl of 40 beds', 'hospital'],
+  ['a health center with four exam rooms', 'clinic'], ['Healthcare Center of two floors', 'clinic'],
+  ['مركز طب أسنان من دورين', 'clinic'], ['مركز أسنان صغير', 'clinic'], ['أبغى مبنى طبي فيه غرف كشف وأشعة', 'clinic'],
+  ['مستوصف تابع لوزارة الصحة', 'clinic'], ['مستشفى تابع للجامعة', 'hospital'], ['مبنى للعيادات الخارجية من دورين', 'clinic'],
+  ['مول تجاري من ثلاثة أدوار فيه مركز طبي ضمن المحلات وسوبر ماركت ومطاعم.', 'clinic'],
+];
+const NOT_ASKED_FOR = [
+  'سكن عمال من ثلاثة أدوار قرب المستشفى.', 'مبنى سكن ممرضات من أربعة أدوار تابع لمستشفى.', 'دار ضيافة قرب مستشفى الولادة.',
+  'مكاتب إدارية تابعة لمستشفى خاص.', 'مركز صحي رياضي فيه صالة حديد ومسبح وغرف تبديل.',
+  'مبنى إسكان الموظفين التابع للمستشفى.', 'سكن الأطباء المجاور للمستشفى من ثلاثة أدوار.', 'سكن عزاب أمام المستشفى.',
+  'مطبخ مركزي يورّد الوجبات للمستشفيات.', 'مغسلة ملابس صناعية تخدم المستشفيات والفنادق.', 'نادي رياضي ومركز لياقة صحي للسيدات.',
+  'مسجد بجانب المستشفى العام.', 'مطعم وكوفي بجوار المستشفى.', 'فيلا قريبة من مستشفى الحبيب.', 'مبنى سكني خلف المستشفى.',
+  'شقق مفروشة عند المستشفى.', 'فيلا على شارع المستشفى في حي الملز.', 'أبغى عمارة في حي المستشفى من ثلاثة أدوار.',
+  'فيلا في حي الملقا، أقرب مستشفى على بعد 2 كم.',
+];
 
 check('the closed types are the server\'s, and each is a known program', () => {
   const server = python('import json,acs_type_scopes as TS\nprint(json.dumps(sorted(TS.closed_types())))', null);
@@ -151,5 +172,34 @@ check('the visitor is told in his own words that the type is not open yet', () =
 
 // The visitor page says the closure before it would invite a sign-up, and draws nothing:
 // driven in Chromium by test_guest_workspace.cjs (FB-01), not read from the page's source.
+
+check('the re-review\'s words are read as the server reads them, folded, and a place or a client is no request', () => {
+  const texts = [...MISSED.map(([t]) => t), ...NOT_ASKED_FOR];
+  const server = python('import json,sys,acs_programs as P,acs_type_scopes as TS\n'
+    + 'texts=json.load(sys.stdin)\n'
+    + 'print(json.dumps([[TS.closed_request(t),TS.tie_reading(t)] for t in texts],ensure_ascii=False))', texts);
+  texts.forEach((text, i) => {
+    const [found] = server[i];
+    assert.equal(closedRequest(text), found ? found.type : null, text);
+    if (found) assert.equal(closedWords(text, found.type), found.words, text);
+  });
+  assert.deepEqual(MISSED.map(([t]) => closedRequest(t)), MISSED.map(([, id]) => id));
+  for (const text of NOT_ASKED_FOR) assert.equal(closedRequest(text), null, text);
+  assert.equal(closedWords('أبغى مجمع طبى من ثلاثة أدوار، فيه صيدلية', 'clinic'), 'أبغى مجمع طبى من ثلاثة أدوار', 'quoted as written');
+});
+
+check('the page asks about the text the closure reads: a hospital named as a place asks nothing', () => {
+  const places = NOT_ASKED_FOR.slice(11);
+  const server = python('import json,sys,acs_type_scopes as TS\n'
+    + 'texts=json.load(sys.stdin)\n'
+    + 'print(json.dumps([[TS.tie_reading(t),TS.closed_tie(t)] for t in texts],ensure_ascii=False))', places);
+  places.forEach((text, i) => {
+    const [reading, question] = server[i];
+    assert.equal(question, '', text);
+    assert.equal(typeToAsk(text, null), reading.confident ? null : reading, text);
+    assert.equal(typeToAsk(text, null), null, 'not asked: ' + text);
+  });
+  assert.ok(typeToAsk('أبغى فيلا وعيادة على أرض 20 × 30 م', null), 'a real tie is still asked');
+});
 
 console.log(passed + ' passed');

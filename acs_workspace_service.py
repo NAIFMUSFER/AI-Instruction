@@ -830,10 +830,12 @@ def _building_type(out, ask=True):
         return
     if not ask or "source_id" in out or "resume_job_id" in out:
         return
-    reading = PROGRAMS.read_type(PROGRAMS.owner_words(out["brief"]))
+    # The text the trial closure reads (FB-01 re-review): a hospital named as a place
+    # («مسجد بجانب المستشفى العام») or as whom the building serves asks nothing.
+    import acs_type_scopes as TS
+    reading = TS.tie_reading(out["brief"])
     if reading["score"] >= PROGRAMS._SURE and reading["runner_up_score"] == reading["score"]:
         # A type closed during the trial is said, never offered as an answer (FB-01).
-        import acs_type_scopes as TS
         raise PlanError("TYPE_CHOICE_NEEDED", TS.closed_question(reading) + " اختر نوع المبنى فوق الوصف ثم أعد الطلب.")
 
 
@@ -864,6 +866,11 @@ def generation_command(command, *, kept=False):
     # when it is admitted (_admit_generated).
     import acs_type_scopes as TS
     TS.refuse_closed(brief, out.get("building_type"))
+    if "source_id" in out and not kept and "resume_job_id" not in out:
+        # «اقرأ ملفي» needs the owner's type first (FB-01 re-review): the file and
+        # its brief may name none, and a clinic read from it would be saved.
+        _building_type(out, ask=False)
+        TS.refuse_untyped_upload(out.get("building_type"))
     if not isinstance(requirements, list) or not requirements or len(requirements) > 100:
         raise PlanError("INVALID_PROGRAM", "أضف متطلبات مؤكدة للمشروع.")
     _building_type(out, ask=not kept)
@@ -1306,8 +1313,8 @@ def generate_and_save(store, project_id, actor_id, command, *, runner=None, on_p
         kwargs["plot"] = command["plot"]
     if "program" in command:
         kwargs["program"] = command["program"]
-    if "building_type" in command:
-        kwargs["building_type"] = command["building_type"]
+    if "building_type" in command and not command.get("source_id"):
+        kwargs["building_type"] = command["building_type"]   # a file is read as drawn; its type is checked at admission
     source_receipt = None
     target = "acs_workspace_service:generate_plan_candidate"
     if command.get("source_id") and command.get("reread") is not True and not command.get("resume_job_id"):

@@ -140,7 +140,9 @@ class TheSameFileIsReadOnce(unittest.TestCase):
 
     def read(self, project, source, job, runner, **extra):
         rows = {r['id']: r for r in self.store.sources}
-        command = dict(globals()['command'](), job_id=job, source_id=source, source_mode='preserve', **extra)
+        # An upload names its type first, from the page's type picker (FB-01 re-review).
+        command = dict(globals()['command'](), job_id=job, source_id=source, source_mode='preserve',
+                       building_type='villa', **extra)
         with patch('acs_plan_sources.read_source', side_effect=lambda st, p, sid, part='original': (rows[sid], b'png')):
             rid = S.generate_and_save(self.store, project, ACTOR, command, runner=runner)
         self.store.jobs.append({'id': job, 'project_id': project, 'created_by': ACTOR, 'state': 'SUCCEEDED',
@@ -175,7 +177,8 @@ class TheSameFileIsReadOnce(unittest.TestCase):
         import acs_plan_sources as PS
         import acs_designer_workspace as DW
         stored = {'action': 'design', 'job_id': '88888888-8888-4888-8888-888888888888', 'brief': DW.PLAN_BRIEF,
-                  'expected_head': None, 'confirmed': True, 'source_id': self.SOURCE_A, 'source_mode': 'preserve'}
+                  'expected_head': None, 'confirmed': True, 'source_id': self.SOURCE_A, 'source_mode': 'preserve',
+                  'building_type': 'villa'}
         first = Runner(model())
         earlier = S.generate_and_save(self.store, self.OTHER, ACTOR, dict(command(), job_id=stored['job_id']), runner=first)
         self.store.jobs.append({'id': stored['job_id'], 'project_id': self.OTHER, 'created_by': ACTOR, 'state': 'SUCCEEDED',
@@ -374,7 +377,7 @@ class WorkspaceLifecycle(unittest.TestCase):
                 runner = Runner(original)
                 with patch('acs_stairs.with_default_stairs') as helper, patch('acs_plan_sources.read_source', return_value=(row,b'synthetic-preview')):
                     rid = S.generate_and_save(store, PROJECT, ACTOR,
-                        dict(command(), source_id=source, source_mode=mode), runner=runner)
+                        dict(command(), source_id=source, source_mode=mode, building_type='villa'), runner=runner)
                     helper.assert_not_called()
                 saved = S.workspace(store, PROJECT, ACTOR).get(rid).model
                 for template in ('ground', 'upper'):
@@ -495,7 +498,7 @@ class WorkspaceLifecycle(unittest.TestCase):
             db = SQLitePlanStore(Path(directory)/'plans.sqlite3');db.create_project(PROJECT, owner_id=ACTOR)
             store = SQLitePlanStoreAdapter(db);runner = Runner(trusted)
             with patch('acs_stairs.with_default_stairs') as helper, patch('acs_plan_sources.read_source',return_value=(row,b'synthetic-preview')):
-                rid = S.generate_and_save(store, PROJECT, ACTOR, dict(command(),source_id=source,source_mode='preserve'),runner=runner)
+                rid = S.generate_and_save(store, PROJECT, ACTOR, dict(command(),source_id=source,source_mode='preserve',building_type='villa'),runner=runner)
                 helper.assert_not_called()
             saved = S.workspace(store, PROJECT, ACTOR).get(rid).model
             self.assertEqual(saved['floors'], trusted['floors'])
@@ -792,7 +795,8 @@ class WorkspaceLifecycle(unittest.TestCase):
                 'evidence':evidence, 'source_span':{'start':start,'end':len(brief)}, 'confirmed':True})
         for metric, number in [('site_width_m',20),('site_depth_m',20),('level_count',1)]:add(metric,number)
         source='44444444-4444-4444-8444-444444444444'
-        source_command=dict(command(),brief=brief,requirements=copy.deepcopy(requirements),source_id=source,source_mode='preserve')
+        source_command=dict(command(),brief=brief,requirements=copy.deepcopy(requirements),source_id=source,source_mode='preserve',
+                            building_type='apartment')
         counts={'generation':0,'chat':0};runner=FixtureRunner(counts,delay_seconds=0)
         row={'id':source,'sha256':'a'*64,'page':2,'page_count':2,'preview_sha256':'b'*64,'preview_media_type':'image/png'}
         with patch('acs_plan_sources.read_source',return_value=(row,b'synthetic-preview')):
