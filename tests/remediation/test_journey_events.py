@@ -214,6 +214,12 @@ class Endpoint(unittest.TestCase):
         self.writer.calls.clear()
         self.post(body(events), actor="ci-authenticated-user")
         self.assertEqual(self.writer.calls, [], "a subject that is not an account id is not an account")
+        # The three dropped workspace steps are counted as not saved, and apart,
+        # so the owner page's figure is whole; the writer's state is untouched.
+        st = J.status()
+        self.assertEqual((st["unsigned"], st["dropped"], st["state"]), (3, 3, "active"))
+        with patch.dict(os.environ, {"ACS_JOURNEY_WRITE_KEY": ""}):
+            self.assertEqual(A.journey_writer()["unsigned"], 3)
 
     def test_nothing_of_the_request_but_its_steps_reaches_the_writer(self):
         self.post(body([{"event": "brief_started", "surface": "visitor"}]),

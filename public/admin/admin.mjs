@@ -391,6 +391,22 @@ function sqlBlock(sql) {
   return pre;
 }
 
+/* What the journey figures count (FB-03): from the trial's start, and without the
+   owner's and test accounts only when the server names some; when it names none
+   («*» or an empty list), the line says they are counted. */
+function journeyScope(j) {
+  const from = "الأرقام منذ بداية التجربة " + String(j.since).slice(0, 10);
+  return j.excluded > 0
+    ? from + "، ولا تُحسب فيها حسابات المالك والاختبار (" + count(j.excluded) + ")."
+    : from + "، وتُحسب فيها حسابات المالك والاختبار أيضًا: قائمة ACS_DESIGNER_USER_IDS في Render لا تذكر أيّ حساب منها.";
+}
+
+function savedLine(w) {
+  const unsigned = typeof w.unsigned === "number" && w.unsigned > 0
+    ? " (منها " + count(w.unsigned) + " من مساحة العمل بلا حساب مُتحقَّق منه)" : "";
+  return "منذ آخر تشغيل للخادم: حُفظت " + count(w.stored) + " خطوة، ولم تُحفظ " + count(w.dropped) + unsigned + ".";
+}
+
 function renderJourney(j, dbError) {
   const nodes = [];
   const w = (j && j.writer) || {};
@@ -399,18 +415,14 @@ function renderJourney(j, dbError) {
     nodes.push(el("p", "subtle", "شغّل هذا السطر في محرر SQL في Supabase ثم حدّث الصفحة (فيه بصمة المفتاح لا المفتاح):"));
     nodes.push(sqlBlock(w.sql));
   }
-  if (w.key_set && (w.stored || w.dropped)) {
-    nodes.push(el("p", "subtle", "منذ آخر تشغيل للخادم: حُفظت " + count(w.stored) + " خطوة، ولم تُحفظ " + count(w.dropped) + "."));
-  }
-  if (j && j.since) {
-    nodes.push(el("p", "subtle", "الأرقام منذ بداية التجربة " + String(j.since).slice(0, 10)
-      + "، ولا تُحسب فيها حسابات المالك والاختبار" + (j.excluded ? " (" + count(j.excluded) + ")" : "") + "."));
-  }
+  if (w.key_set && (w.stored || w.dropped)) nodes.push(el("p", "subtle", savedLine(w)));
   if (dbError) {
     nodes.push(notice("قاعدة البيانات غير متاحة الآن (انظر قسم الاستخدام).", "info"));
   } else if (j && j.error) {
     nodes.push(notice(j.error.message));
     if (j.error.sql) nodes.push(sqlBlock(j.error.sql));
+  } else if (j && j.since) {
+    nodes.push(el("p", "subtle", journeyScope(j)));     // after the error check: never above it
   }
   for (const win of (j && j.windows) || []) {
     nodes.push(el("h3", null, "آخر " + count(win.days) + (win.days > 10 ? " يومًا" : " أيام")));
@@ -427,7 +439,7 @@ function renderJourney(j, dbError) {
         : el("p", "subtle", "لا إخفاقات في هذه المدة."));
     }
   }
-  nodes.push(el("p", "subtle", "معرّفات عشوائية يحفظها المتصفح 30 يومًا، لا أسماء ولا أوصاف؛ تُحذف الخطوات بعد 180 يومًا، ولا تُرسل من متصفح يطلب عدم التتبع."));
+  nodes.push(el("p", "subtle", "معرّفات عشوائية يحفظها المتصفح 30 يومًا، لا أسماء ولا أوصاف؛ تُحذف الخطوات بعد 180 يومًا، ولا تُرسل من متصفح يطلب عدم التتبع ولا من متصفح آلي."));
   fill("journey", ...nodes);
 }
 

@@ -709,7 +709,7 @@ def journey_writer():
     digest = JOURNEY.key_sha256()
     state = st["state"] if digest else "no_key"
     out = {"key_set": digest is not None, "state": state, "minutes": st["minutes"],
-           "stored": st["stored"], "dropped": st["dropped"],
+           "stored": st["stored"], "dropped": st["dropped"], "unsigned": st.get("unsigned", 0),
            "message": WRITER_MESSAGES.get(state, WRITER_MESSAGES["JOURNEY_UNAVAILABLE"])}
     if digest and state in ("idle", "JOURNEY_REFUSED"):
         out["sql"] = ("insert into acs_private.acs_journey_writer(id, key_sha256) values (true, '%s') "
