@@ -163,7 +163,14 @@ def team(actor_id):
 
 
 def _model():
-    return os.environ.get("ACS_LLM_MODEL", "").strip() or "claude-sonnet-5"
+    """The model the AI requests go to, as acs_provider resolves it (its own
+    default when ACS_LLM_MODEL is unset); "" when it cannot say (priced at the
+    highest listed price)."""
+    try:
+        import acs_provider as PROV
+        return str(PROV.primary().model or "")
+    except Exception:                                           # noqa: BLE001 — the dearest price is the safe one
+        return ""
 
 
 def _output_allowance(path):

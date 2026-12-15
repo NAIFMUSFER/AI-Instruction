@@ -456,7 +456,8 @@ class Counts(unittest.TestCase):
                          {"quick": 7, "edit": 2, "reading": 1})
 
     def test_a_dearer_model_or_a_larger_output_lowers_the_maximum(self):
-        with patch.dict(os.environ, {"ACS_LLM_MODEL": "claude-opus-5-5"}):
+        dearest = max(SPEND.USAGE.LIST_PRICES, key=lambda m: SPEND.USAGE.LIST_PRICES[m]["output"])
+        with patch.dict(os.environ, {"ACS_LLM_MODEL": dearest}):
             self.assertLess(SPEND.max_requests("quick"), 7)
         with patch.dict(os.environ, {"ACS_LLM_MODEL": "some-unlisted-model"}):
             self.assertLess(SPEND.max_requests("quick"), 7, "an unlisted model is priced at the dearest list price")
@@ -506,6 +507,42 @@ class Owner(unittest.TestCase):
             self.assertEqual(m.reserve("job:9", "quick", False, None, 260, cap, actor=d)["position"], 1,
                              "a place not retried for ten minutes lapses")
         self.assertIsNone(m.reserve("job:10", "quick", False, None, 260, cap)["position"], "no member, no place")
+
+    def test_the_owner_page_section(self):
+        import acs_admin as ADMIN
+        SPEND.MEMORY.reset()
+        self.addCleanup(SPEND.MEMORY.reset)
+        with patch.dict(os.environ, {"ACS_ENV": "test", "ACS_SPEND_LEDGER_KEY": "", "RENDER": "",
+                                     "ACS_DESIGNER_USER_IDS": ""}):
+            SPEND.reserve(None, "job:" + JOB, "quick", ACTOR, 1600)
+            out = ADMIN.spend_section(None, ACTOR)
+        scopes = {s["scope"]: s for s in out["scopes"]}
+        self.assertEqual(list(scopes), list(ADMIN.SPEND_SCOPES))
+        self.assertEqual((scopes["quick"]["counted_cents"], scopes["quick"]["cap_cents"], scopes["quick"]["percent"],
+                          scopes["quick"]["alert"]), (1600.0, 3000, 53, 50))
+        self.assertEqual(scopes["total"]["alert"], None)
+        self.assertEqual(out["max_requests"], {"quick": 7, "retry": 7, "edit": 2, "reading": 1})
+        for s in out["scopes"]:
+            self.assertRegex(s["label"], ARABIC)
+        self.assertTrue(out["writer"]["memory"])
+
+        class Store:
+            def __init__(self, digest):
+                self.digest = digest
+
+            def _request(self, method, path, payload=None):
+                return {"ok": True, "day": "2026-12-15", "writer_registered": True, "writer_sha256": self.digest,
+                        "counted": {"total": 0}, "rows": [], "alerts": []}
+        import hashlib
+        key = "k" * 40
+        with patch.dict(os.environ, {"ACS_ENV": "production", "ACS_SPEND_LEDGER_KEY": key, "RENDER": ""}):
+            mine = ADMIN.spend_section(Store(hashlib.sha256(key.encode()).hexdigest()), ACTOR)
+            other = ADMIN.spend_section(Store("0" * 64), ACTOR)
+        self.assertNotIn("sql", mine["writer"])
+        self.assertEqual(mine["writer"]["message"], "مفتاح الدفتر مضبوط ومسجّل في قاعدة البيانات.")
+        self.assertIn("acs_spend_writer", other["writer"]["sql"])
+        self.assertNotIn(key, other["writer"]["sql"], "the key itself is never shown")
+        self.assertIn("غير مسجّل", other["writer"]["message"])
 
     def test_the_memory_ledger_keeps_the_same_rules(self):
         m = SPEND.MemoryBackend()
