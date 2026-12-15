@@ -444,8 +444,9 @@ function renderJourney(j, dbError) {
 }
 
 /* «دفتر الإنفاق اليوم» (FB-02, acs_spend_ledger): the UTC day's money per paid path
-   against its limit, the public total, the owner/QA bucket apart, and the 50% and
-   80% alerts. Booked = settled + still held; a held reservation is a run's ceiling. */
+   (it turns at 03:00 Saudi time) against its limit, the public total, the owner/QA
+   bucket apart, and the 50% and 80% alerts. Booked = settled + still held; a held
+   reservation is a run's ceiling. And whether the server watches designs no page follows. */
 const SPEND_ALERT = { 50: "تجاوز 50٪", 80: "تجاوز 80٪" };
 
 function spendRow(s) {
@@ -468,8 +469,8 @@ function renderSpend(x, dbError) {
   }
   const scopes = (x && x.scopes) || [];
   if (scopes.length) {
-    nodes.push(el("p", "subtle", "اليوم " + String(x.day || "").slice(0, 10)
-      + " بتوقيت غرينتش. المحجوز: سقف كل طلب جارٍ حتى تُعرف تكلفته. لا يبدأ طلب مدفوع إذا تجاوز المصروف والمحجوز وسقفه حدَّ مساره أو المجموع."));
+    nodes.push(el("p", "subtle", "يوم الدفتر " + String(x.day || "").slice(0, 10)
+      + "، ويتجدد الحد يوميًا الساعة 3 فجرًا بتوقيت السعودية. المحجوز: سقف كل طلب جارٍ حتى تُعرف تكلفته. لا يبدأ طلب مدفوع إذا تجاوز المصروف والمحجوز وسقفه حدَّ مساره أو المجموع."));
     const total = scopes.find((s) => s.scope === "total");
     if (total) nodes.push(meter(total.counted_cents, total.cap_cents, "المجموع العام من حده اليومي"));
     nodes.push(table(["المسار", "المصروف", "المحجوز (طلبات جارية)", "الحد اليومي", "التنبيه", "من الحد", "في الانتظار الآن / اليوم"],
@@ -480,10 +481,12 @@ function renderSpend(x, dbError) {
         + unknown.map((s) => s.label + " " + count(s.unknown)).join("، ") + "."));
     }
     if (x.unwatched > 0) {
-      nodes.push(el("p", "subtle", "تصاميم لم تتابعها أي صفحة منذ عشر دقائق، فحُسبت بميزانية التصميم كاملة حتى تُتابَع أو تنتهي: "
+      nodes.push(el("p", "subtle", "تصاميم بدأت قبل نظام خطوات التكلفة ولم يتابعها أحد منذ عشر دقائق، فحُسبت بميزانية التصميم كاملة حتى تُتابَع أو تنتهي: "
         + count(x.unwatched) + "."));
     }
   }
+  const watcher = (x && x.watcher) || {};
+  if (watcher.message) nodes.push(el("p", "subtle", watcher.message + (watcher.at ? " آخر جولة: " + when(watcher.at) + "." : "")));
   const alerts = (x && x.alerts) || [];
   nodes.push(alerts.length
     ? table(["تنبيه اليوم", "المسار", "الوقت"], alerts.map((a) => [SPEND_ALERT[a.threshold] || String(a.threshold), a.label, when(a.noted_at)]))

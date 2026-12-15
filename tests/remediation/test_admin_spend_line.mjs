@@ -106,14 +106,28 @@ check('each path, the total and the owner/QA bucket: spend, open holds, limit an
 
 check('the day, the start rule, the unknown costs, the unwatched designs and the worst request are said in Arabic', () => {
   const text = render(TODAY).text;
-  assert.ok(text.includes('اليوم 2026-12-15 بتوقيت غرينتش'), text);
+  assert.ok(text.includes('يوم الدفتر 2026-12-15، ويتجدد الحد يوميًا الساعة 3 فجرًا بتوقيت السعودية.'), text);
+  assert.ok(!text.includes('غرينتش'), text);
   assert.ok(text.includes('لا يبدأ طلب مدفوع إذا تجاوز المصروف والمحجوز وسقفه حدَّ مساره أو المجموع'), text);
   assert.ok(text.includes('طلبات لم تُعرف تكلفتها فبقيت محسوبة بسقفها: التوليد السريع 1.'), text);
-  assert.ok(text.includes('تصاميم لم تتابعها أي صفحة منذ عشر دقائق، فحُسبت بميزانية التصميم كاملة حتى تُتابَع أو تنتهي: 1.'), text);
+  assert.ok(text.includes('تصاميم بدأت قبل نظام خطوات التكلفة ولم يتابعها أحد منذ عشر دقائق، فحُسبت بميزانية التصميم كاملة حتى تُتابَع أو تنتهي: 1.'), text);
   assert.ok(text.includes('يُرفع بها حجز المهمة قبل كل طلب إذا لزم: التوليد السريع $0.37، الاستئناف $0.37، التعديل $0.68، قراءة الوصف $0.20.'), text);
-  assert.ok(!render(Object.assign({}, TODAY, { unwatched: 0 })).text.includes('لم تتابعها'), 'no line when every design is watched');
+  assert.ok(!render(Object.assign({}, TODAY, { unwatched: 0 })).text.includes('لم يتابعها'), 'no line when every design is watched');
   assert.ok(text.includes('مفتاح الدفتر مضبوط ومسجّل في قاعدة البيانات.'), text);
   assert.ok(!/\b(cap|spend|ledger|total|reserve|undefined|null|NaN)\b/i.test(text), text);
+});
+
+check('the design watcher says whether it runs, and when it last looked', () => {
+  const on = 'يتابع الخادم التصاميم التي لا تتابعها صفحة كل دقيقة، ويرفع حدّ تكلفتها خطوة خطوة ضمن الحد اليومي.';
+  const box = render(Object.assign({}, TODAY, { watcher: { running: true, at: '2026-12-15T13:41:00Z', message: on } }));
+  const line = box.find(n => n.tag === 'p' && n.text.startsWith(on));
+  assert.ok(line, box.text);
+  assert.ok(line.text.includes(' آخر جولة: '), line.text);
+  assert.ok(!/undefined|null|NaN/.test(line.text), line.text);
+  const off = 'لا يتابع الخادم التصاميم حين تُغلق صفحاتها.';
+  const idle = render(Object.assign({}, TODAY, { watcher: { running: false, at: null, message: off } }));
+  assert.ok(idle.text.includes(off) && !idle.text.includes('آخر جولة'), idle.text);
+  assert.ok(!render(TODAY).text.includes('آخر جولة'), 'no line without a watcher state');
 });
 
 check('the alerts of the day, or a line saying there are none', () => {
