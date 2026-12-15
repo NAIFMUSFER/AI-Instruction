@@ -1084,12 +1084,18 @@ class PlanWorkspace:
         program_issues = _program(model, rev.brief, current_rows(json.loads(rev.requirements_json), rev.brief))
         # Every number the owner's brief states, against the plan (review
         # 2026-12-01 #1, acs_brief_check): a difference blocks, the rest are notes.
-        brief_notes = []
+        brief_notes, ruled_blocked = [], set()
         if not geometry_issues:
-            from acs_brief_check import check as brief_check
+            from acs_brief_check import check as brief_check, rows_for, ABSENT_METRIC
             brief_blocking, brief_notes = brief_check(model, json.loads(rev.requirements_json), rev.brief)
             program_issues = program_issues + brief_blocking
             ran.append("brief")
+            # FB-04: a storey the brief rules out and the design draws, blocked here in the
+            # owner's words, is not said a second time by the type rules (UNASKED_*, below).
+            blocked = {i.get("requirement_id") for i in brief_blocking}
+            if blocked:
+                ruled_blocked = {r.get("key") for r in rows_for(json.loads(rev.requirements_json), rev.brief)
+                                 if r.get("metric") == ABSENT_METRIC and r.get("id") in blocked}
         issues = geometry_issues + program_issues
         # A room read from the owner's drawing whose drawn shape is not its saved
         # rectangle (an L, or a box cut back over its neighbour) waits for him:
@@ -1289,6 +1295,10 @@ class PlanWorkspace:
             except Exception:
                 typed = None
                 scopes["type_rules"] = "NOT_VERIFIED"
+            if typed is not None:
+                typed["blocking"] = [{k: v for k, v in i.items() if k != "ruled_out"} for i in typed["blocking"]
+                                     if not i.get("ruled_out") or i["ruled_out"] not in ruled_blocked]
+                typed["advisory"] = [{k: v for k, v in i.items() if k != "ruled_out"} for i in typed["advisory"]]
             if typed is not None and typed["packs"]:
                 issues.extend(typed["blocking"])
                 type_notes, type_shadow = typed["advisory"], typed["shadow"]

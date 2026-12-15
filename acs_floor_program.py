@@ -340,7 +340,9 @@ def elevator(program, brief):
         return stated is True
     text = brief.replace('أ', 'ا').replace('إ', 'ا') if isinstance(brief, str) else ''
     if _ELEVATOR_WORD.search(text):
-        return not _NO_ELEVATOR.search(text)
+        # FB-04: «مابي مصعد»، «المصعد ماله داعي» rule the lift out as «بدون مصعد» does.
+        from acs_apartment_quality import lift_ruled_out
+        return not (_NO_ELEVATOR.search(text) or lift_ruled_out(brief))
     return lift_assumed(program, brief)
 
 

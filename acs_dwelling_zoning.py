@@ -358,13 +358,24 @@ def stated_storeys(brief):
 
 
 def asks_for(brief, pattern):
-    """True when the brief names it without negating it («مع قبو» yes; «بدون قبو», «ما طلبت قبو» no)."""
-    text = _norm(brief)
+    """True when the brief names it without negating it («مع قبو» yes; «بدون قبو», «ما طلبت قبو» no).
+    FB-04: a word the brief reader rules out (acs_brief_check.ruled_mentions: «مابي قبو»،
+    «البدروم ماله داعي»، «قبو لا») is no ask either, and one it reads as asked for after
+    Arabic words of its own («ما يكون بدون قبو»: it must not be without one) is an ask."""
+    import acs_brief_check as BC
+    text = BC.plain(brief) if isinstance(brief, str) else ''
+    mentions = BC.ruled_mentions(text)
+    ruled = BC.ruled_spans(brief)
+    asked = [(m[1], m[2]) for m in mentions if m[3] == 'asked']
     for m in pattern.finditer(text):
+        if any(a < m.end() and m.start() < b for a, b in ruled):
+            continue
         clause = _CLAUSE.split(text[:m.start()])[-1]
         words = [w[1:] if len(w) > 2 and w[0] in 'وف' and w[1:] in _NEGATION else w
                  for w in re.findall(r"[\w']+", clause)][-3:]
-        if not any(w in _NEGATION for w in words):
+        negated = [w for w in words if w in _NEGATION]
+        if not negated or (any(a < m.end() and m.start() < b for a, b in asked)
+                           and not any(w.isascii() for w in negated)):
             return True
     return False
 
@@ -416,14 +427,26 @@ def storey_findings(building, brief):
         rooms = list(dict.fromkeys(r.get('id') for t in templates for r in T.rooms_of(building, t) if r.get('id')))
         out.append(dict({'code': code, 'blocking': True, 'levels': ids, 'templates': templates,
                          'rooms': rooms[:MAX_FINDINGS], 'ar': ar % '، '.join(ids)}, **data))
+
+    # FB-04: a storey the brief rules out («بدون قبو»، «مابي قبو»، «ما نبي ملحق») is a
+    # requirement, not a silence: the finding names his words, carries ``ruled_out`` (the
+    # storey's key) and blocks (acs_type_review); one the brief only does not mention stays a
+    # planning assumption for the owner to decide.
+    import acs_brief_check as BC
+
+    def unasked(code, chosen, key, what, **data):
+        said = BC.ruled_out(brief, key) if isinstance(brief, str) else None
+        if said:
+            finding(code, chosen, 'كتبتَ في وصفك «%s»، وفي التصميم %s (%%s). احذفه من التصميم.'
+                    % (said.replace('%', '%%')[:80], what), ruled_out=key, **data)
+        else:
+            finding(code, chosen, 'أُضيف %s (%%s) لم يطلبه الوصف.' % what + decision, **data)
     if by_kind['basement'] and not asks_for(brief, _BASEMENT):
-        finding('UNASKED_BASEMENT', by_kind['basement'], 'أُضيف قبو (%s) لم يطلبه الوصف.' + decision)
+        unasked('UNASKED_BASEMENT', by_kind['basement'], 'basement', 'قبو')
     if by_kind['mezzanine'] and not asks_for(brief, _MEZZANINE):
-        finding('UNASKED_STOREY', by_kind['mezzanine'], 'أُضيف دور ميزانين (%s) لم يطلبه الوصف.' + decision,
-                kind='mezzanine')
+        unasked('UNASKED_STOREY', by_kind['mezzanine'], 'mezzanine', 'دور ميزانين', kind='mezzanine')
     if by_kind['roof_annex'] and not asks_for(brief, _ANNEX):
-        finding('UNASKED_STOREY', by_kind['roof_annex'], 'أُضيف ملحق علوي (%s) لم يطلبه الوصف.' + decision,
-                kind='roof_annex')
+        unasked('UNASKED_STOREY', by_kind['roof_annex'], 'annex', 'ملحق علوي', kind='roof_annex')
     stated = stated_storeys(brief)
     above = sorted(by_kind['storey'], key=lambda l: l['index'] if type(l.get('index')) is int else 0)
     if stated and len(above) > stated:
