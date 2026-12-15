@@ -18,8 +18,12 @@ that job, made with the owner's own fresh session, advances it:
               too large for one revision says so); what the session delivered
               is copied to our Storage too, so the paid files stay downloadable.
 
-Nothing runs between polls, so a deploy or a restart loses nothing and no
-long-lived worker holds the owner's token. Access is limited to the accounts
+Nothing but money runs between polls, so a deploy or a restart loses nothing
+and no long-lived worker holds the owner's token: a session is capped at its
+hold in the money ledger, and when it pauses at that cap the hold and the cap
+grow by one step (raise_paused), by a poll or, for a design no page follows, by
+the server's own watcher (watch_once), which reads its list from the database.
+Access is limited to the accounts
 in ACS_DESIGNER_USER_IDS until billing is connected, and all workspace
 sessions together may commit at most ACS_DESIGNER_DAILY_CAP_CENTS in 24 hours.
 """
@@ -568,9 +572,10 @@ def begin(project_id, job_id, brief, client=None, actor_id=None, per_account=Non
             if isinstance(actor_id, str) and actor_id:
                 meta["actor"] = actor_id
             listed = _listed() - {"*"}
-            # FB-02: the day's money is the ledger's (acs_spend_ledger), held at the
-            # design's typical cost before this start, not at its 20 USD worst case.
-            out = D.start(brief, "ACS " + project_id[:8], session_budget_cents(), client,
+            # FB-02: the day's money is the ledger's (acs_spend_ledger). The session's
+            # cap is its first hold (round 3): it grows a step at a time, each step
+            # through the ledger's check (raise_paused), never past session_budget_cents.
+            out = D.start(brief, "ACS " + project_id[:8], first_hold_cents(), client,
                           tag=D.PRODUCT_TAG, metadata=meta,
                           cap_cents=None, since=since,
                           capped=False, exclude_actors=listed, plan=plan,
@@ -784,10 +789,12 @@ def grader_acknowledged(model, command):
     return state["verdict"]
 
 
-def _unconfirmed(status):
-    """Why the grader did not confirm the design (a key of UNCONFIRMED)."""
+def _unconfirmed(status, reason=None):
+    """Why the grader did not confirm the design (a key of UNCONFIRMED). ``reason``:
+    the session's own stop reason when it was read (D.idle_reason); without it,
+    a cost at its cap is read as the cap."""
     spent, budget = status.get("cost_cents") or 0, status.get("budget_cents") or 0
-    if budget and spent >= budget - 25:
+    if reason == D.BUDGET_REACHED or (reason is None and budget and spent >= budget - 25):
         return "budget"
     results = [o.get("result") for o in status.get("outcomes") or []]
     return "rejected" if results and results[-1] == "failed" else "stopped"
@@ -1287,15 +1294,24 @@ def advance(store, project_id, actor_id, row, client=None, now=None):
         verdict = _finished(status)
         cost = status.get("cost_cents")
         cost = cost if isinstance(cost, (int, float)) and not isinstance(cost, bool) and cost >= 0 else None
-        if verdict is None:
-            # FB-02: the hold follows the run: max(held, spent so far + margin).
+        reason = None
+        if verdict == "fail" and status.get("status") == "idle":
+            # FB-02 round 3: idle with the work not done may be a pause at the cap.
+            try:
+                reason = D.idle_reason(session_id, client)
+            except D.DesignerError:
+                return row                           # read again at the next poll
+        if reason == D.BUDGET_REACHED or verdict is None:
+            # FB-02: the hold follows the run: max(held, spent so far, the margin within the cap).
             if cost is not None:
                 SPEND.report(store, _hold(job_id), cost, SPEND.designer_margin_cents(), path="designer")
-            phase = _phase(status)
-            minutes = int((status.get("active_seconds") or 0) // 60)
-            update = {"phase": phase, "progress": {"completed": minutes, "total": 30, **_rounds(status)}}
-            _patch(store, project_id, job_id, update)
-            return dict(row, **update)
+            step = raise_paused(store, job_id, session_id, status, client, project_id) \
+                if reason == D.BUDGET_REACHED else None
+            if step != "final":
+                update = _running(status, waiting=step == "refused")
+                _patch(store, project_id, job_id, update)
+                return dict(row, **update)
+            # The most one design may spend: the run ends here, its design saved («budget»).
         # A run the provider stopped mid-way (its credit, usage limit, key or load:
         # live 2026-11-30) is ours, never the owner's brief: the provider's code,
         # the operator alerted (/health), and it is not the account's design of the day.
@@ -1314,7 +1330,7 @@ def advance(store, project_id, actor_id, row, client=None, now=None):
         # The owner paid for the run: whenever it ended, a design the agent wrote is
         # saved for the owner's review, which ACS checks like any other version. Only
         # the grader's confirmation is missing, and the design itself says so.
-        why = ("provider" if provider else _unconfirmed(status)) if verdict == "fail" else \
+        why = ("provider" if provider else _unconfirmed(status, reason)) if verdict == "fail" else \
             ("max_iterations" if _out_of_iterations(status) else None)
         # What the grader said goes with the files of a design that is not saved now:
         # one saved from them later (recoverable) is never shown as confirmed unless it was.
@@ -1380,6 +1396,204 @@ def advance(store, project_id, actor_id, row, client=None, now=None):
         return finished
     finally:
         lock.release()
+
+
+def _running(status, waiting=False):
+    """A running design's phase and progress. ``waiting``: paused at its cap and
+    refused the next step by the day's limit (the page says so: spend_wait)."""
+    minutes = int((status.get("active_seconds") or 0) // 60)
+    progress = {"completed": minutes, "total": 30, **_rounds(status)}
+    if waiting:
+        progress["spend_wait"] = True
+    return {"phase": _phase(status), "progress": progress}
+
+
+# ── a design's money, a step at a time (FB-02, round 3) ─────────────────────
+# The general manager, 2026-12-15: a design's session cap on the provider always
+# equals its hold in the money ledger. The session starts capped at its first
+# hold (first_hold_cents). Paused at that cap (budget_reached), the hold grows by
+# one step through the ledger's locked check (acs_spend_ledger.extend) and only
+# then is the cap set to the session's spend so far plus that step, which
+# resumes it. Refused, the session stays paused and spends nothing more; the job
+# says so (progress.spend_wait) and the next poll, or the watcher, asks again.
+# No step passes session_budget_cents, and the cap is never removed.
+STEP_CENTS = 500
+SET_TRIES = 3
+
+
+def first_hold_cents():
+    """A design's first hold in the ledger and its session's first cap:
+    ACS_DESIGNER_RESERVE_CENTS, between USD 1 and the most one design may spend."""
+    return max(100, min(SPEND.designer_reserve_cents(), session_budget_cents()))
+
+
+def step_cents():
+    """What a paused design is given at a time: ACS_DESIGNER_STEP_CENTS (USD 5
+    by default), USD 1 at least."""
+    try:
+        value = int(os.environ.get("ACS_DESIGNER_STEP_CENTS", STEP_CENTS))
+    except ValueError:
+        value = STEP_CENTS
+    return max(100, value)
+
+
+def _spent(status):
+    cost = status.get("cost_cents")
+    return cost if type(cost) is int and cost >= 0 else None
+
+
+def raise_paused(store, job_id, session_id, status, client=None, project_id=None):
+    """One more step for a design paused at its session cap. Returns "raised";
+    "refused" (the day's limit: the session stays paused, nothing more spent);
+    "final" (it has reached the most one design may spend); or "error" (the
+    ledger or the provider did not answer: asked again at the next poll). A cap
+    the provider refuses as not above the session's spend is set again from the
+    spend read afresh, never skipped."""
+    hold = _hold(job_id)
+    for attempt in range(SET_TRIES):
+        spent = _spent(status)
+        if spent is None or hold is None:
+            return "error"
+        need = min(spent + step_cents(), session_budget_cents())
+        if need <= spent:
+            return "final"
+        granted = SPEND.extend(store, hold, spent, need, path="designer")
+        if not granted.get("ok"):
+            return "refused" if granted.get("stop") == SPEND.REFUSED else "error"
+        try:
+            D.set_budget(session_id, need, client)
+            _note("designer_step_granted", request_id=job_id, held_cents=need, spent_cents=spent)
+            return "raised"
+        except D.DesignerError as exc:
+            if exc.code != "DESIGNER_UPSTREAM_400":
+                _warn("designer_step_unset", request_id=job_id, error_code=exc.code)
+                return "error"
+        _warn("designer_step_below_spend", request_id=job_id, held_cents=need, attempt=attempt + 1)
+        try:
+            status = D.status(session_id, client, tag=D.PRODUCT_TAG, project_id=project_id)
+        except D.DesignerError:
+            return "error"
+    return "error"
+
+
+# ── the server's watcher of designs no page follows (FB-02, round 3) ────────
+# The owner's rule: a member need not keep the page open. About every minute the
+# server reads from the database (acs_spend_ledger.designs_due: the open designer
+# holds no poll has touched for WATCH_QUIET_S, with their running jobs' sessions)
+# and does for each what a poll would do for its money: a running session's
+# spend raises its hold, a session paused at its cap is given its next step or
+# stays paused, and a session that ended settles at its cost. Saving the design
+# stays with the member's next poll. It takes the poll's own lock, so one design
+# is never raised twice at once; its list lives in the database, so a restart
+# loses nothing.
+WATCH_EVERY_S = 60.0
+WATCH_QUIET_S = 50
+_WATCH = {"started_at": None, "last_run_at": None, "last_error": None, "last_counts": {}, "raised": 0,
+          "settled": 0}
+_WATCH_LOCK = threading.Lock()
+_WATCHER = None
+
+
+def _watch_one(store, item, client, jobs=None):
+    """What the watcher did for one design (a word for its counts)."""
+    job_id = item.get("job_id")
+    project_id, session_id = item.get("project_id"), item.get("session_id")
+    if (not project_id or not session_id) and jobs is not None:
+        project_id, session_id = jobs(job_id) or (None, None)
+    if not isinstance(session_id, str) or not D.SESSION_ID.match(session_id) or not project_id \
+            or _hold(job_id) is None:
+        return "skipped"
+    lock = _lock(job_id)
+    if not lock.acquire(blocking=False):
+        return "busy"                                # a poll is advancing it now
+    try:
+        hold = _hold(job_id)
+        try:
+            status = D.status(session_id, client, tag=D.PRODUCT_TAG, project_id=project_id)
+            reason = D.idle_reason(session_id, client) if status.get("status") == "idle" else None
+        except D.DesignerError:
+            return "error"
+        spent = _spent(status)
+        if status.get("status") == "terminated" or (reason is not None and reason != D.BUDGET_REACHED):
+            if spent is None:
+                return "unknown"
+            SPEND.settle(store, hold, spent, path="designer")       # ended: its cost is final
+            return "settled"
+        if status.get("status") == "idle" and reason is None:
+            return "unknown"                         # its stop is not listed yet: asked again later
+        if spent is not None:
+            SPEND.report(store, hold, spent, SPEND.designer_margin_cents(), path="designer")
+        if reason == D.BUDGET_REACHED:
+            return raise_paused(store, job_id, session_id, status, client, project_id)
+        return "running"
+    finally:
+        lock.release()
+
+
+def watch_once(store=None, client=None, jobs=None, quiet_s=WATCH_QUIET_S):
+    """One pass of the watcher; returns its counts by outcome, or None when the
+    ledger could not list the designs. ``jobs`` (job id -> (project id, session
+    id)) is the process-local ledger's lookup in development and tests."""
+    store = SPEND.server_store() if store is None else store
+    moment = datetime.now(timezone.utc).isoformat()
+    counts = {}
+    try:
+        due = SPEND.designs_due(store, quiet_s)
+        if due and client is None:
+            client = D.Client()
+    except Exception as exc:                                    # noqa: BLE001 — told on the owner's page
+        code = str(getattr(exc, "code", "") or type(exc).__name__)[:80]
+        with _WATCH_LOCK:
+            _WATCH.update(last_run_at=moment, last_error=code)
+        _warn("designer_watch_failed", error_code=code)
+        return None
+    for item in due:
+        try:
+            outcome = _watch_one(store, item, client, jobs)
+        except Exception as exc:                                # noqa: BLE001 — the next design goes on
+            outcome = "error"
+            _warn("designer_watch_item_failed", request_id=item.get("job_id"), error_code=type(exc).__name__)
+        counts[outcome] = counts.get(outcome, 0) + 1
+    with _WATCH_LOCK:
+        _WATCH.update(last_run_at=moment, last_error=None, last_counts=dict(counts),
+                      raised=_WATCH["raised"] + counts.get("raised", 0),
+                      settled=_WATCH["settled"] + counts.get("settled", 0))
+    if counts:
+        _note("designer_watch", **{"n_" + k: v for k, v in sorted(counts.items())})
+    return counts
+
+
+def start_watcher(every_s=WATCH_EVERY_S):
+    """The watcher's thread, once per process, when the real ledger is reachable
+    here (acs_spend_ledger.watch_ready); False when it is not started."""
+    global _WATCHER
+    if not SPEND.watch_ready():
+        return False
+    with _WATCH_LOCK:
+        if _WATCHER is not None and _WATCHER.is_alive():
+            return True
+
+        def loop():
+            while True:
+                time.sleep(every_s)
+                try:
+                    watch_once()
+                except Exception as exc:                        # noqa: BLE001 — never ends the thread
+                    _warn("designer_watch_failed", error_code=type(exc).__name__)
+
+        _WATCHER = threading.Thread(target=loop, name="acs-design-watcher", daemon=True)
+        _WATCHER.start()
+        _WATCH["started_at"] = datetime.now(timezone.utc).isoformat()
+    return True
+
+
+def watcher_state():
+    """What the watcher did in this process, for the owner's page."""
+    with _WATCH_LOCK:
+        state = dict(_WATCH, last_counts=dict(_WATCH["last_counts"]))
+    state["running"] = _WATCHER is not None and _WATCHER.is_alive()
+    state["ready"] = SPEND.watch_ready()
+    return state
 
 
 def _hold(job_id):
@@ -1476,6 +1690,14 @@ def _warn(event, **fields):
     try:
         from acs_logging import LOG
         LOG.warn(event, **fields)
+    except Exception:
+        pass
+
+
+def _note(event, **fields):
+    try:
+        from acs_logging import LOG
+        LOG.info(event, **fields)
     except Exception:
         pass
 

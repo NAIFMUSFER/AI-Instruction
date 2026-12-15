@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The money ledger of every paid path on real PostgreSQL (FB-02;
-20261216120000_acs_spend_ledger.sql, 20261216130000_acs_spend_queue.sql and
-20261216140000_acs_spend_extend.sql).
+20261216120000_acs_spend_ledger.sql, 20261216130000_acs_spend_queue.sql,
+20261216140000_acs_spend_extend.sql and 20261216150000_acs_spend_designer_steps.sql).
 
 Applies every migration in supabase/migrations to an isolated cluster with the
 synthetic auth stubs of test_plan_rpc_membership_postgres, then, in single-user
@@ -10,6 +10,8 @@ mode (`postgres --single`):
   * privileges: the holds, alerts and writer tables are no member's; the
     helpers are no member's; the server's five functions are a signed-in
     member's only (never anon), SECURITY DEFINER with a fixed search_path;
+    the watcher's four functions are anon's only (never a member's), with the
+    ledger key;
   * the ledger key: without a registered key, or with another key, every write
     is refused (ACS_SPEND_REFUSED) and nothing is written;
   * the start rule per path and for the total; the owner/QA team bucket
@@ -30,9 +32,18 @@ mode (`postgres --single`):
   * a job held as it goes (20261216140000_acs_spend_extend.sql): a hold grows
     only within its path's limit and the total (or the team cap), never
     lowers, and a hold no longer open does not grow;
-  * a design nobody watches (no poll for ten minutes) counts at its session
-    budget: it blocks a start a watched design allows, a poll brings it back
-    to its spend and margin, and an unknown end settles at the budget;
+  * a design started before the step rule, nobody watching it (no poll for
+    ten minutes), counts at its session budget: it blocks a start a watched
+    design allows, a poll brings it back to its spend and margin, and an
+    unknown end settles at the budget;
+  * a design in steps (20261216150000): its session cap is its hold, so it
+    counts at its hold watched or not; a poll's margin stops at the cap; the
+    request that crossed it is counted; a step grows the hold within the
+    limits or is refused, the hold unchanged; a hold of an earlier day that
+    must grow is checked on today's figure, all of it, and moves to today;
+  * the server's watcher (anon, with the key): it lists the open designs no
+    poll touched for a while, with their running jobs' sessions, and raises,
+    extends and settles designer holds only;
   * the owner's page: per path, the members waiting now and the places taken
     today; the designs counted at their budget.
 
@@ -49,7 +60,12 @@ Then the same cluster runs as a server on a private Unix socket (no TCP):
     caps leave, and no sum passes its cap;
   * acs_spend_ledger (the server's module) against the real functions with a
     member's token: reserve, report, extend, settle, release and refusal; the
-    owner's page reads the real status.
+    owner's page reads the real status;
+  * the designs watcher of acs_designer_workspace after a restart (nothing in
+    the process's memory), as anon against the real functions, with a fake
+    provider that pauses sessions at their caps: it finds the paused design in
+    the database and gives it its step, and a refused step leaves it paused;
+  * 20 watcher steps at once: the designer limit admits exactly what it leaves.
 
 Missing PostgreSQL is a FAILURE, never a skip.
 
@@ -119,6 +135,13 @@ def release(h, key=KEY):
     return "public.acs_spend_release(%s, %s)" % (q(key), q(h))
 
 
+def watch(fn, h, *numbers, cap=None, key=KEY):
+    """public.acs_spend_watch_<fn> (raise, extend: spent, margin or need; settle: cents)."""
+    return "public.acs_spend_watch_%s(%s, %s, %s, %s)" % (
+        fn, q(key) if key is not None else "null", q(h),
+        ", ".join("null" if n is None else str(n) for n in numbers), jcaps(cap or BIG))
+
+
 def row(h, field):
     return "(select %s from acs_private.acs_spend_holds where hold_key = %s)" % (field, q(h))
 
@@ -153,6 +176,116 @@ def answer(expr, label, test):
     return ("do $t$ declare r jsonb; begin r := %s; if not coalesce((%s), false) then "
             "raise exception 'ASSERT: %s (%%)', r; end if; raise notice 'PASS %s'; end $t$;"
             % (expr, test, label, label))
+
+
+def literal(v):
+    if v is None:
+        return "null"
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, (int, float)):
+        return repr(v)
+    if isinstance(v, dict):
+        return jcaps(v)
+    return q(v)
+
+
+def run_watcher(L, MemberStore, owner_value, at_once, sums_within, wa, wb, sessions, on):
+    """The designs watcher of acs_designer_workspace against the real functions
+    as the server runs it (anon, the ledger key, no member's token), after a
+    restart, with a fake provider that pauses each session at its cap. 0 when
+    every check passed."""
+    os.environ.update(ACS_SPEND_LEDGER_KEY=KEY, ACS_DESIGNER_RESERVE_CENTS="500", ACS_DESIGNER_STEP_CENTS="500",
+                      ACS_DESIGNER_SESSION_BUDGET_CENTS="2000", ACS_DESIGNER_DAILY_CAP_CENTS="4000",
+                      ACS_DESIGNER_RESERVE_MARGIN_CENTS="200")
+    import acs_designer_workspace as DW
+    from designer_fake_api import BudgetAPI
+
+    class AnonStore:
+        """PostgREST as the server's watcher reaches it: the anon role."""
+        acs_server = True
+
+        def __init__(self):
+            self.calls = []
+
+        def _request(self, method, path, payload=None, **kwargs):
+            assert method == "POST" and path.startswith("/rest/v1/rpc/acs_spend_watch_"), path
+            name = path.rsplit("/", 1)[1]
+            self.calls.append(name)
+            args = ", ".join("%s => %s" % (k, literal(v)) for k, v in sorted(payload.items()))
+            return json.loads(owner_value("set role anon;\nselect public.%s(%s);" % (name, args)))
+
+    def held(job):
+        return float(owner_value("select held_cents from acs_private.acs_spend_holds where hold_key = %s;"
+                                 % q("job:" + job)))
+
+    def quiet():
+        owner_value("update acs_private.acs_spend_holds set updated_at = now() - interval '2 minutes' "
+                    "where state = 'HELD'; select 1;")
+
+    owner_value("delete from acs_private.acs_spend_holds; delete from acs_private.acs_spend_queue; select 1;")
+    member = MemberStore(EDITOR)
+    for job in (wa, wb):
+        L.reserve(member, "job:" + job, "designer", EDITOR, DW.first_hold_cents(), job_id=job)
+    api = BudgetAPI()
+    sa, sb = sessions[wa], sessions[wb]
+    api.open(sa, 500, on[wa], wa, actor=EDITOR)
+    api.open(sb, 500, on[wb], wb, actor=EDITOR)
+    while api.work(sa, 120):
+        pass                                      # 600: paused at its cap of 500
+    api.work(sb, 200)
+    quiet()
+    # A restart: nothing of either design in this process's memory.
+    DW._LOCKS.clear()
+    DW._LAST.clear()
+    DW._MISSING.clear()
+    store = AnonStore()
+    M.count += 1
+    counts = DW.watch_once(store=store, client=api.client(), quiet_s=60)
+    if counts != {"raised": 1, "running": 1} or api.cap(sa) != 1100 or held(wa) != 1100 \
+            or api.sessions[sa]["status"] != "running" or held(wb) != 500 or api.cap(sb) != 500 \
+            or set(store.calls) - {"acs_spend_watch_designs", "acs_spend_watch_raise", "acs_spend_watch_extend"}:
+        print("FAIL the watcher after a restart:", counts, api.cap(sa), held(wa), api.sessions[sa]["status"],
+              held(wb), store.calls)
+        return 1
+    print("  PASS after a restart the watcher finds the paused design in the database, raises its hold to "
+          "1100 and its session cap to the same; a running one keeps its hold within its cap")
+    M.count += 1
+    while api.work(sa, 120):
+        pass                                      # 1200: paused again
+    spent = api.cost(sa)
+    quiet()
+    os.environ["ACS_DESIGNER_DAILY_CAP_CENTS"] = "1700"
+    try:
+        counts = DW.watch_once(store=store, client=api.client(), quiet_s=60)
+    finally:
+        os.environ["ACS_DESIGNER_DAILY_CAP_CENTS"] = "4000"
+    if counts != {"refused": 1, "running": 1} or api.cap(sa) != 1100 or api.sessions[sa]["status"] != "idle" \
+            or held(wa) != spent or api.work(sa, 120) or api.cost(sa) != spent:
+        print("FAIL a refused step:", counts, api.cap(sa), api.sessions[sa]["status"], held(wa), spent)
+        return 1
+    print("  PASS refused by the day's limit, the session stays paused at its cap and spends nothing more")
+    M.count += 1
+    quiet()
+    counts = DW.watch_once(store=store, client=api.client(), quiet_s=60)
+    if counts != {"raised": 1, "running": 1} or api.cap(sa) != spent + 500 or api.sessions[sa]["status"] != "running":
+        print("FAIL room again:", counts, api.cap(sa), api.sessions[sa]["status"])
+        return 1
+    print("  PASS with room again, the next pass gives it its step and the work resumes")
+
+    # 20 watcher steps at once, as the server's anon role: the designer limit
+    # admits exactly what it leaves.
+    owner_value("delete from acs_private.acs_spend_holds; select 1;")
+    holds = [hold(900 + n) for n in range(20)]
+    owner_value(("set role authenticated; select set_config('request.jwt.claim.sub', %s, false) is null;\n" % q(EDITOR))
+                + "".join("select (%s)->>'ok';\n" % reserve(h, "designer", 100) for h in holds) + "select 1;")
+    room = caps(designer=2000 + 500)
+    steps = ["set role anon;\nselect (%s)->>'ok';\n" % watch("extend", h, 0, 150, cap=room) for h in holds]
+    if not at_once(steps, "20 watcher steps at once (100 to 150): the designer limit admits exactly 10", 10):
+        return 1
+    if not sums_within(room, "no watcher step passed the designer limit"):
+        return 1
+    return 0
 
 
 def clear_of_midnight(margin=120):
@@ -231,6 +364,18 @@ def main():
             sql += expect("(select prosecdef and proconfig::text like '%%search_path=pg_catalog%%' from pg_proc "
                           "where oid = 'public.%s'::regprocedure)" % fn,
                           "public.%s is SECURITY DEFINER with a fixed search_path" % fn.split("(")[0])
+        for role in ("public", "anon", "authenticated"):
+            sql += expect("not has_function_privilege(%s, 'acs_private.acs_spend_designer_hold(text)', 'execute')"
+                          % q(role), "%s cannot execute acs_private.acs_spend_designer_hold" % role)
+        for fn in ("acs_spend_watch_designs(text,integer)", "acs_spend_watch_raise(text,text,numeric,numeric,jsonb)",
+                   "acs_spend_watch_extend(text,text,numeric,numeric,jsonb)",
+                   "acs_spend_watch_settle(text,text,numeric,jsonb)"):
+            sql += expect("has_function_privilege('anon', 'public.%s', 'execute') and not "
+                          "has_function_privilege('authenticated', 'public.%s', 'execute')" % (fn, fn),
+                          "public.%s is the server watcher's only (anon with the key)" % fn.split("(")[0])
+            sql += expect("(select prosecdef and proconfig::text like '%%search_path=pg_catalog%%' from pg_proc "
+                          "where oid = 'public.%s'::regprocedure)" % fn,
+                          "public.%s is SECURITY DEFINER with a fixed search_path" % fn.split("(")[0])
         sql += expect("(select relrowsecurity from pg_class where oid = 'acs_private.acs_spend_holds'::regclass)",
                       "row level security is on")
         sql += M.as_user(EDITOR, denied("perform (select count(*) from acs_private.acs_spend_holds);",
@@ -239,6 +384,12 @@ def main():
                                         "nor register a key"))
         sql += M.as_user("", denied("perform %s;" % reserve(hold(1), "quick", 260), "anon cannot reserve"),
                          role="anon")
+        sql += M.as_user("", denied("perform %s;" % extend(hold(1), 0, 300), "nor extend with the member's function"),
+                         role="anon")
+        sql += M.as_user(EDITOR, denied("perform public.acs_spend_watch_designs(%s, 60);" % q(KEY),
+                                        "a member cannot call the watcher's list"))
+        sql += M.as_user(EDITOR, denied("perform %s;" % watch("extend", hold(1), 0, 300),
+                                        "nor the watcher's step"))
         sql += M.as_user(EDITOR, denied("perform public.acs_spend_status();", "the status is the admins' only")
                          .replace("'42501'", "'P0001'"))
         if not execute(sql, "privileges"):
@@ -502,7 +653,8 @@ def main():
         if not execute(sql, "a job held as it goes"):
             return 1
 
-        # ── a design nobody watches counts at its session budget ────────────
+        # ── a design started before the step rule, nobody watching it, ─────
+        # counts at its session budget (max_cents 2000 above its hold).
         design = caps(designer=3000, designer_session=2000)
         today = "acs_private.acs_spend_counted((now() at time zone 'utc')::date)->>'designer'"
         sql = "delete from acs_private.acs_spend_holds;"
@@ -547,6 +699,121 @@ def main():
         sql += expect(row(hold(62), "spent_cents") + " = 2000 and " + row(hold(62), "basis") + " = 'reserved'",
                       "at its budget too, never below the reported 700")
         if not execute(sql, "a design nobody watches"):
+            return 1
+
+        # ── a design in steps (20261216150000): its session cap is its hold ──
+        step = caps(designer=3000, designer_session=500)
+        new_day = "(now() at time zone 'utc')::date"
+        sql = "delete from acs_private.acs_spend_holds;"
+        sql += M.as_user(EDITOR, answer(reserve(hold(80), "designer", 500, step), "a design starts at its first hold",
+                                        "(r->>'ok')::boolean"))
+        sql += expect(row(hold(80), "max_cents") + " = 500", "its session cap is that hold")
+        sql += ("update acs_private.acs_spend_holds set updated_at = now() - interval '11 minutes' where hold_key = %s;"
+                % q(hold(80)))
+        sql += expect("(%s)::numeric = 500" % today, "nobody watching, it still counts its hold, not more")
+        sql += M.as_user(OWNER, answer("public.acs_spend_status()",
+                                       "the owner's page names the migration and counts it as no unwatched design",
+                                       "r->>'migration' = '20261216150000' and exists (select 1 from "
+                                       "jsonb_array_elements(r->'rows') x where x->>'path' = 'designer' "
+                                       "and (x->>'unwatched')::int = 0 and (x->>'open')::int = 1)"))
+        sql += M.as_user(EDITOR, answer(raise_(hold(80), 300, 400, step),
+                                        "a poll at 300 with a margin of 400 stops at the session cap (500)",
+                                        "(r->>'held_cents')::numeric = 500"))
+        sql += M.as_user(EDITOR, answer(raise_(hold(80), 530, 400, step),
+                                        "the request that crossed the cap is counted (530)",
+                                        "(r->>'held_cents')::numeric = 530"))
+        sql += M.as_user(EDITOR, answer(reserve(hold(81), "quick", 260, step), "a quick run", "(r->>'ok')::boolean"))
+        sql += M.as_user(EDITOR, answer(raise_(hold(81), 100, 300, step),
+                                        "a hold with no session cap is raised as before (400)",
+                                        "(r->>'held_cents')::numeric = 400"))
+        sql += M.as_user(EDITOR, answer(extend(hold(80), 530, 1030, step), "the next step: 1030",
+                                        "(r->>'ok')::boolean and (r->>'held_cents')::numeric = 1030"))
+        sql += ("update acs_private.acs_spend_holds set updated_at = now() - interval '11 minutes' where hold_key = %s;"
+                % q(hold(80)))
+        sql += expect("(%s)::numeric = 1030" % today, "nobody watching, a stepped design counts its hold")
+        sql += M.as_user(EDITOR, answer(extend(hold(80), 1030, 1530, caps(designer=1200)),
+                                        "a step past the designer limit is refused",
+                                        "not (r->>'ok')::boolean and r->>'scope' = 'designer' "
+                                        "and (r->>'counted_cents')::numeric = 1030"))
+        sql += expect(row(hold(80), "held_cents") + " = 1030", "and the hold is unchanged")
+        sql += M.as_user(EDITOR, answer(extend(hold(80), 1030, 1530, caps(total=1400)),
+                                        "so is a step past the total", "r->>'scope' = 'total'"))
+        sql += "update acs_private.acs_spend_holds set day = day - 1 where hold_key = %s;" % q(hold(80))
+        sql += expect("(%s)::numeric = 0" % today, "a hold of yesterday is not in today's figure")
+        sql += M.as_user(EDITOR, answer(extend(hold(80), 1030, 1530, caps(designer=1200)),
+                                        "on a new day the step is checked on today's figure with all of it (1530)",
+                                        "not (r->>'ok')::boolean and r->>'scope' = 'designer' "
+                                        "and (r->>'day')::date = %s" % new_day))
+        sql += expect(row(hold(80), "day") + " < " + new_day, "refused, it stays on its day")
+        sql += M.as_user(EDITOR, answer(extend(hold(80), 1030, 1530, caps(designer=2000)), "granted, it moves to today",
+                                        "(r->>'ok')::boolean and (r->>'held_cents')::numeric = 1530 "
+                                        "and (r->>'day')::date = %s" % new_day))
+        sql += expect("(%s)::numeric = 1530 and %s = %s" % (today, row(hold(80), "day"), new_day),
+                      "and today's figure holds all of it")
+        sql += M.as_user(EDITOR, answer(reserve(hold(82), "designer", 500, step), "another design",
+                                        "(r->>'ok')::boolean"))
+        sql += "update acs_private.acs_spend_holds set day = day - 1 where hold_key = %s;" % q(hold(82))
+        sql += M.as_user(EDITOR, answer(extend(hold(82), 100, 400, step), "a hold that need not grow stays on its day",
+                                        "(r->>'ok')::boolean and (r->>'day')::date < %s" % new_day))
+        if not execute(sql, "a design in steps"):
+            return 1
+
+        # ── the server's watcher: anon with the ledger key, designs only ─────
+        wa, wb, wc, wd, we = ("ffffffff-0000-4000-8000-%012d" % n for n in range(1, 6))
+        sessions = {wa: "sesn_watchA0000001", wb: "sesn_watchB0000001", wc: "sesn_watchC0000001"}
+        on = {wa: PROJECTS[1], wb: PROJECTS[5], wc: PROJECTS[2], wd: PROJECTS[3], we: PROJECTS[4]}
+        sql = "delete from acs_private.acs_spend_holds;"
+        for job in (wa, wb, wc, wd, we):
+            checkpoint = ({"kind": "designer", "session_id": sessions[job]} if job in sessions
+                          else {"kind": "designer"} if job == we else None)
+            sql += ("insert into public.acs_workspace_jobs(id,project_id,created_by,input_hash,worker_id,state,checkpoint) "
+                    "values (%s,%s,%s,repeat('a',64),%s,%s,%s);"
+                    % (q(job), q(on[job]), q(EDITOR), q("0000000c-0000-4000-8000-00000000000c"),
+                       q("FAILED" if job == wc else "RUNNING"),
+                       "null" if checkpoint is None else jcaps(checkpoint)))
+            sql += M.as_user(EDITOR, answer(reserve("job:" + job, "quick" if job == wd else "designer",
+                                                    260 if job == wd else 500, step, job=job),
+                                            "a hold for job %s" % job[-1], "(r->>'ok')::boolean"))
+        sql += ("update acs_private.acs_spend_holds set updated_at = now() - interval '2 minutes' where hold_key <> %s;"
+                % q("job:" + wb))
+        listed = "public.acs_spend_watch_designs(%s, 60)" % q(KEY)
+        sql += M.as_user("", answer(listed, "the watcher lists the one open design no poll touched for a minute, "
+                                            "with its running job's session",
+                                    "jsonb_array_length(r->'designs') = 1 and r->'designs'->0 @> %s"
+                                    % jcaps({"hold": "job:" + wa, "job_id": wa, "project_id": on[wa],
+                                             "session_id": sessions[wa], "held_cents": 500, "max_cents": 500})),
+                         role="anon")
+        for bad, label in (("x" * 48, "another key"), (None, "no key")):
+            sql += M.as_user("", refused("perform public.acs_spend_watch_designs(%s, 60);"
+                                         % ("null" if bad is None else q(bad)), "ACS_SPEND_REFUSED",
+                                         "the watcher's list with %s is refused" % label), role="anon")
+            sql += M.as_user("", refused("perform %s;" % watch("extend", "job:" + wa, 0, 900, key=bad),
+                                         "ACS_SPEND_REFUSED", "the watcher's step with %s is refused" % label),
+                             role="anon")
+        sql += M.as_user("", refused("perform public.acs_spend_watch_designs(%s, 5);" % q(KEY), "ACS_SPEND_INVALID",
+                                     "a quiet time under ten seconds is invalid"), role="anon")
+        sql += M.as_user("", answer(watch("raise", "job:" + wd, 100, 300), "the watcher cannot raise a quick run",
+                                    "not (r->>'ok')::boolean and r->>'scope' = 'hold'"), role="anon")
+        sql += M.as_user("", answer(watch("extend", "job:" + wd, 100, 900), "nor extend it",
+                                    "not (r->>'ok')::boolean and r->>'scope' = 'hold'"), role="anon")
+        sql += M.as_user("", answer(watch("settle", "job:" + wd, 100), "nor settle it",
+                                    "not (r->>'ok')::boolean and r->>'scope' = 'hold'"), role="anon")
+        sql += expect(row("job:" + wd, "held_cents") + " = 260 and " + row("job:" + wd, "state") + " = 'HELD'",
+                      "the quick run is untouched")
+        sql += M.as_user("", answer(watch("raise", "job:" + wa, 300, 200), "the watcher raises a design within its cap",
+                                    "(r->>'ok')::boolean and (r->>'held_cents')::numeric = 500"), role="anon")
+        sql += M.as_user("", answer(watch("extend", "job:" + wa, 520, 1020), "and gives it its step",
+                                    "(r->>'ok')::boolean and (r->>'held_cents')::numeric = 1020"), role="anon")
+        sql += M.as_user("", refused("perform %s;" % watch("settle", "job:" + wa, None), "ACS_SPEND_INVALID",
+                                     "the watcher settles a known cost only"), role="anon")
+        sql += M.as_user("", answer(watch("settle", "job:" + wa, 640), "a design that ended settles at its cost",
+                                    "r->>'state' = 'SETTLED' and (r->>'spent_cents')::numeric = 640"), role="anon")
+        sql += ("update acs_private.acs_spend_holds set updated_at = now() - interval '2 minutes' where hold_key = %s;"
+                % q("job:" + wb))
+        sql += M.as_user("", answer(listed, "settled, it leaves the list; the waiting design joins it",
+                                    "jsonb_array_length(r->'designs') = 1 and r->'designs'->0->>'job_id' = %s" % q(wb)),
+                         role="anon")
+        if not execute(sql, "the server's watcher"):
             return 1
 
         # ── the owner's page: each line, now and today ─────────────────────
@@ -780,18 +1047,7 @@ def main():
 
                 def _request(self, method, path, payload=None, **kwargs):
                     assert method == "POST" and path.startswith("/rest/v1/rpc/acs_spend_"), path
-
-                    def lit(v):
-                        if v is None:
-                            return "null"
-                        if isinstance(v, bool):
-                            return "true" if v else "false"
-                        if isinstance(v, (int, float)):
-                            return repr(v)
-                        if isinstance(v, dict):
-                            return jcaps(v)
-                        return q(v)
-                    args = ", ".join("%s => %s" % (k, lit(v)) for k, v in sorted(payload.items()))
+                    args = ", ".join("%s => %s" % (k, literal(v)) for k, v in sorted(payload.items()))
                     return json.loads(owner_value(member_sql(self.actor, "select public.%s(%s);"
                                                              % (path.rsplit("/", 1)[1], args))))
 
@@ -819,11 +1075,11 @@ def main():
             budget = owner_value("select max_cents from acs_private.acs_spend_holds where hold_key = %s;"
                                  % q(design["hold"]))
             if not grown.get("ok") or float(grown["held_cents"]) != 276.8 or stopped.get("ok") \
-                    or stopped.get("stop") != L.REFUSED or stopped.get("scope") != "quick" or float(budget) != 2000:
+                    or stopped.get("stop") != L.REFUSED or stopped.get("scope") != "quick" or float(budget) != 500:
                 print("FAIL the module's extend:", grown, stopped, budget)
                 return 1
             print("  PASS the server's module raises a running job's hold, is refused past the limit, "
-                  "and a design carries its session budget")
+                  "and a design's session budget is its first hold")
             M.count += 1
             owner_value("insert into acs_private.acs_admin_accounts(user_id) values (%s) on conflict do nothing; select 1;"
                         % q(OWNER))
@@ -854,6 +1110,8 @@ def main():
                     print("FAIL unavailable:", exc.code)
                     return 1
             print("  PASS a full limit is refused with its scope and the member's place in line; an unregistered key fails closed")
+            if run_watcher(L, MemberStore, owner_value, at_once, sums_within, wa, wb, sessions, on) != 0:
+                return 1
         finally:
             server.send_signal(signal.SIGINT)
             try:

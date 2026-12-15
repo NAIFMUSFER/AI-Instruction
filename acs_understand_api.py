@@ -1360,3 +1360,6 @@ def _startup_env_check():
     _cpu = _CPU.warmup()
     print("[ACS-BOOT] cpu pool: executor=%s isolated=%s workers=%d queue=%d"
           % (_cpu["executor"], _cpu["isolated"], _cpu["workers"], _cpu["queue"]))
+    # FB-02 round 3: a design no page follows is given its next step (or waits)
+    # by the server itself, about every minute, from the database's own list.
+    print("[ACS-BOOT] design watcher: %s" % ("on" if WORKSPACE_HTTP.DESIGNER.start_watcher() else "off"))

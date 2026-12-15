@@ -887,7 +887,9 @@ class MemoryAsYouGo(unittest.TestCase):
         with patch.dict(os.environ, {"ACS_DESIGNER_SESSION_BUDGET_CENTS": ""}):
             SPEND.reserve(None, "job:" + JOB, "designer", ACTOR, 500)
             SPEND.reserve(None, "job:" + OLD, "quick", ACTOR, 260)
-        self.assertEqual(seen, [("designer", 2000), ("quick", None)])
+        # The platform's session budget is the hold itself (round 3): each later
+        # step raises both together, never past the design's whole budget.
+        self.assertEqual(seen, [("designer", 500), ("quick", None)])
 
     def test_the_owner_page_counts_each_line(self):
         m = SPEND.MemoryBackend()

@@ -18,8 +18,15 @@ spend measured so far plus the worst cost of the requests in flight and the
 next one, and grows only through the same locked check (extend). Refused, the
 request is not sent and the job stops where it is, resumable.
 
-A design nobody watches (no poll has raised its hold for ten minutes) counts at
-its session budget until a poll raises it again or it is settled.
+A design's session cap on the provider is its hold (the general manager,
+2026-12-15, round 3): the session starts capped at its first hold, and when it
+pauses at that cap the hold grows by one step through the same locked check
+(extend) before the cap is raised to match (acs_designer_workspace.raise_paused).
+Refused, the session stays paused and spends nothing more. The server's own
+watcher does this for designs no page follows (WatchBackend: the anon role with
+the ledger key, designer holds only). A design started before this rule (its
+session cap above its hold) still counts at that cap when no poll has raised its
+hold for ten minutes.
 
 Fail closed: when the ledger cannot answer (not installed, key not set or not
 registered, database down), no paid work starts and no provider is called.
@@ -68,6 +75,8 @@ DESIGNER_RESERVE_ENV, DESIGNER_RESERVE_DEFAULT = "ACS_DESIGNER_RESERVE_CENTS", 5
 DESIGNER_MARGIN_ENV, DESIGNER_MARGIN_DEFAULT = "ACS_DESIGNER_RESERVE_MARGIN_CENTS", 200
 
 KEY_ENV = "ACS_SPEND_LEDGER_KEY"
+# The newest ledger migration this server needs; its status says it is applied.
+MIGRATION = "20261216150000"
 MEMORY_ENVS = frozenset({"development", "test"})
 
 # One AI request at its worst, for the hold it needs before it is sent: the
@@ -78,15 +87,20 @@ MEMORY_ENVS = frozenset({"development", "test"})
 # included; edit 3; reading 1): money, not the count, stops a job early.
 INPUT_ALLOWANCE = {"quick": 24000, "retry": 24000, "edit": 100000, "reading": 20000}
 
-# A design not raised by a poll for this long counts at its session budget (the
-# migration's interval '10 minutes').
+# A design whose session cap is above its hold (one started before the step
+# rule) not raised by a poll for this long counts at that cap (the migration's
+# interval '10 minutes'). A design started since is capped at its hold.
 UNWATCHED_S = 600
+
+# The ledger's day is the UTC date: it turns at 03:00 in Saudi Arabia (UTC+3,
+# no daylight saving), as every message says (the general manager, 2026-12-15).
+RESET = "يتجدد الحد يوميًا الساعة 3 فجرًا بتوقيت السعودية"
 
 REFUSED = "SPEND_DAILY_CAP_REACHED"
 UNAVAILABLE = "SPEND_LEDGER_UNAVAILABLE"
 MESSAGES = {
     REFUSED: "بلغ إنفاق اليوم على الذكاء الاصطناعي حدّه المسموح، فلم يبدأ الطلب ولم يُستخدم أي طلب. "
-             "يتجدد الحد مع بداية اليوم التالي (منتصف الليل بتوقيت غرينتش)؛ وصفك وعملك محفوظان.",
+             + RESET + "؛ وصفك وعملك محفوظان.",
     UNAVAILABLE: "تعذّر التحقق من حد الإنفاق اليومي الآن، فلم يبدأ الطلب ولم يُستخدم أي طلب للذكاء الاصطناعي. "
                  "حاول بعد قليل؛ وصفك وعملك محفوظان.",
 }
@@ -96,17 +110,15 @@ MESSAGES = {
 # member reads on the job, by path kind. What was done is kept.
 STOPPED = {
     (REFUSED, "job"): "بلغ إنفاق اليوم على الذكاء الاصطناعي حدّه المسموح أثناء التوليد، فتوقف قبل الطلب التالي ولم "
-                      "يُرسل. ما أُنجز محفوظ، ويمكنك استئنافه لاحقًا؛ يتجدد الحد مع بداية اليوم التالي "
-                      "(منتصف الليل بتوقيت غرينتش).",
+                      "يُرسل. ما أُنجز محفوظ، ويمكنك استئنافه لاحقًا؛ " + RESET + ".",
     (UNAVAILABLE, "job"): "تعذّر التحقق من حد الإنفاق اليومي قبل الطلب التالي، فتوقف التوليد ولم يُرسل ذلك الطلب. "
                           "ما أُنجز محفوظ، ويمكنك استئنافه بعد قليل.",
     (REFUSED, "edit"): "بلغ إنفاق اليوم على الذكاء الاصطناعي حدّه المسموح قبل أن يكتمل التعديل، فلم يُطبَّق ولم يُرسل "
-                       "طلب إضافي. مخططك كما كان، ويمكنك إرسال التعديل مرة أخرى بعد أن يتجدد الحد مع بداية اليوم "
-                       "التالي (منتصف الليل بتوقيت غرينتش).",
+                       "طلب إضافي. مخططك كما كان، ويمكنك إرسال التعديل مرة أخرى بعد تجدّد الحد؛ " + RESET + ".",
     (UNAVAILABLE, "edit"): "تعذّر التحقق من حد الإنفاق اليومي قبل أن يكتمل التعديل، فلم يُطبَّق ولم يُرسل طلب إضافي. "
                            "مخططك كما كان؛ أرسل التعديل مرة أخرى بعد قليل.",
     (REFUSED, "reading"): "بلغ إنفاق اليوم على الذكاء الاصطناعي حدّه المسموح، فتوقفت القراءة ولم يُرسل طلبها. وصفك "
-                          "محفوظ؛ أعد القراءة بعد أن يتجدد الحد مع بداية اليوم التالي (منتصف الليل بتوقيت غرينتش).",
+                          "محفوظ، وأعد القراءة بعد تجدّد الحد؛ " + RESET + ".",
     (UNAVAILABLE, "reading"): "تعذّر التحقق من حد الإنفاق اليومي، فتوقفت القراءة ولم يُرسل طلبها. وصفك محفوظ؛ أعد "
                               "القراءة بعد قليل.",
 }
@@ -195,7 +207,7 @@ def designer_margin_cents():
 
 def designer_session_cents():
     """The most one design may spend (acs_designer_workspace.session_budget_cents):
-    what a design nobody watches counts at."""
+    no step raises a design's hold past it."""
     try:
         import acs_designer_workspace as DW
         return DW.session_budget_cents()
@@ -279,6 +291,93 @@ class PostgresBackend(object):
 
     def release(self, hold):
         return self._call("acs_spend_release", {"p_hold": hold})
+
+
+class WatchBackend(PostgresBackend):
+    """The server's own watcher of designs no page follows
+    (20261216150000_acs_spend_designer_steps.sql): public.acs_spend_watch_*, the
+    anon role with the ledger key, designer holds only. It starts nothing and
+    releases nothing."""
+
+    def reserve(self, *args, **kwargs):
+        raise Unavailable("the watcher starts nothing")
+
+    def release(self, hold):
+        raise Unavailable("the watcher releases nothing")
+
+    def raise_to(self, hold, spent, margin, cap):
+        return self._call("acs_spend_watch_raise", {"p_hold": hold, "p_spent": spent, "p_margin": margin,
+                                                    "p_caps": cap})
+
+    def extend(self, hold, spent, need, cap):
+        return self._call("acs_spend_watch_extend", {"p_hold": hold, "p_spent": spent, "p_need": need, "p_caps": cap})
+
+    def settle(self, hold, cents, cap):
+        if cents is None:
+            raise Unavailable("the watcher settles a known cost only")
+        return self._call("acs_spend_watch_settle", {"p_hold": hold, "p_cents": cents, "p_caps": cap})
+
+    def designs_due(self, quiet_s):
+        answer = self._call("acs_spend_watch_designs", {"p_quiet_seconds": int(quiet_s)})
+        designs = answer.get("designs")
+        if not isinstance(designs, list):
+            raise PlanError("STORE_UNAVAILABLE", "the watcher's list is not a list")
+        return [d for d in designs if isinstance(d, dict)]
+
+
+class ServerStore(object):
+    """PostgREST as the server itself, with no member's token: the project's
+    publishable key (the anon role) and, in each call, the ledger key. Used only
+    by the designs watcher, for public.acs_spend_watch_* (as acs_journey writes
+    the journey)."""
+
+    acs_server = True
+    TIMEOUT_S = 15
+
+    def __init__(self, base, publishable, opener=None):
+        self.base, self.publishable = base, publishable
+        self.opener = opener
+
+    def _request(self, method, path, payload=None, **kwargs):
+        import json
+        import urllib.error
+        import urllib.request
+        if method != "POST" or not path.startswith("/rest/v1/rpc/acs_spend_watch_"):
+            raise PlanError("STORE_UNAVAILABLE", "the server store calls the watcher's functions only")
+        body = json.dumps(payload or {}, separators=(",", ":")).encode("utf-8")
+        request = urllib.request.Request(self.base + path, data=body, method="POST", headers={
+            "apikey": self.publishable, "Accept": "application/json", "Content-Type": "application/json",
+            "User-Agent": "acs-spend-watch/1.0"})
+        opener = self.opener or urllib.request.urlopen
+        try:
+            with opener(request, timeout=self.TIMEOUT_S) as response:
+                status, raw = int(response.status), response.read(1 << 20)
+        except urllib.error.HTTPError as exc:
+            status, raw = int(exc.code), exc.read(4096)
+        except (urllib.error.URLError, TimeoutError, OSError):
+            raise PlanError("STORE_UNAVAILABLE", "the database did not answer") from None
+        try:
+            doc = json.loads(raw.decode("utf-8")) if raw else None
+        except (ValueError, UnicodeDecodeError):
+            doc = None
+        if not 200 <= status < 300:
+            code = doc.get("code") if isinstance(doc, dict) else None
+            raise PlanError("SPEND_LEDGER_OLD" if status == 404 or code == "PGRST202" else "STORE_UNAVAILABLE",
+                            "the watcher's call was refused (%d)" % status)
+        return doc
+
+
+def server_store():
+    """The watcher's store, or None when ACS_AUTH_SUPABASE_URL (https) or its
+    publishable key is not set."""
+    import urllib.parse
+    base = str(os.environ.get("ACS_AUTH_SUPABASE_URL", "") or "").strip().rstrip("/")
+    publishable = str(os.environ.get("ACS_AUTH_SUPABASE_PUBLISHABLE_KEY", "") or "").strip()
+    parsed = urllib.parse.urlsplit(base) if base else None
+    if not parsed or parsed.scheme != "https" or not parsed.hostname or parsed.path not in ("", "/") \
+            or parsed.query or parsed.fragment or parsed.username or not publishable:
+        return None
+    return ServerStore(base, publishable)
 
 
 class MemoryBackend(object):
@@ -395,7 +494,9 @@ class MemoryBackend(object):
             if row is None or row["state"] != "HELD":
                 return {"ok": row is not None, "hold": hold, "state": row and row["state"], "alerts": []}
             row["reported"] = max(row["reported"], spent)
-            row["held"] = max(row["held"], spent + margin)
+            # A design's margin stops at its session cap: past it the session pauses.
+            ahead = spent + margin if row.get("max") is None else min(spent + margin, row["max"])
+            row["held"] = max(row["held"], spent, ahead)
             row["touched"] = time.monotonic()
             return {"ok": True, "hold": hold, "state": "HELD", "held_cents": row["held"],
                     "alerts": self._alerts(row["day"], cap)}
@@ -405,14 +506,21 @@ class MemoryBackend(object):
             row = self.rows.get(hold)
             if row is None or row["state"] != "HELD":
                 return {"ok": False, "scope": "hold", "hold": hold, "state": row and row["state"]}
-            now = time.monotonic()
+            now, today = time.monotonic(), self._today()
             grows = need > row["held"]
+            # A hold of an earlier day that grows moves to today, all of it: today's
+            # figure is checked with it (a design paused overnight resumes on today's limit).
+            moves = grows and row["day"] < today
             if grows:
-                got, mine = self.counted(row["day"]), self._open(row, now)
+                mine = self._open(row, now)
+                got = self.counted(today if moves else row["day"])
+                less = 0 if moves else mine
                 for scope in (("team",) if row["team"] else (row["path"], "total")):
-                    if got[scope] - mine + max(need, mine) > cap[scope]:
+                    if got[scope] - less + max(need, mine) > cap[scope]:
                         return {"ok": False, "scope": scope, "hold": hold, "held_cents": row["held"],
                                 "need_cents": need, "counted_cents": got[scope], "cap_cents": cap[scope]}
+            if moves:
+                row["day"] = today
             row["held"] = max(row["held"], need)
             row["reported"] = max(row["reported"], spent)
             row["touched"] = now
@@ -459,6 +567,17 @@ class MemoryBackend(object):
                     row["basis"] = "reserved" if cents is None else "measured"
                     row["state"] = "SETTLED"
 
+    def designs_due(self, quiet_s, now=None):
+        """The open designs no poll has touched for ``quiet_s`` seconds (the
+        migration's acs_spend_watch_designs, without its jobs: the caller looks
+        their sessions up)."""
+        with self.lock:
+            now = time.monotonic() if now is None else now
+            return [{"hold": hold, "job_id": row["job"], "held_cents": row["held"], "max_cents": row.get("max")}
+                    for hold, row in sorted(self.rows.items(), key=lambda kv: kv[1]["touched"])
+                    if row["state"] == "HELD" and row["path"] == "designer" and row["job"]
+                    and now - row["touched"] >= quiet_s]
+
     def status(self):
         with self.lock:
             day, now = self._today(), time.monotonic()
@@ -469,7 +588,8 @@ class MemoryBackend(object):
             keys = set(lines) | {(p, t) for (d, p, t) in self.joined if d == day}
             waiting = [{"path": p, "bucket": "team" if t else "public", "now": lines.get((p, t), 0),
                         "today": self.joined.get((day, p, t), 0)} for p, t in sorted(keys)]
-            return {"day": day, "writer_registered": True, "counted": self.counted(day), "rows": [],
+            return {"day": day, "migration": MIGRATION, "writer_registered": True, "counted": self.counted(day),
+                    "rows": [],
                     "waiting": waiting,
                     "alerts": [{"scope": s, "threshold": t, "counted_cents": c} for (d, s, t), c in
                                sorted(self.alerts.items()) if d == day]}
@@ -513,7 +633,17 @@ def backend(store):
         raise Unavailable("ledger key not set")
     if store is None or not hasattr(store, "_request"):
         raise Unavailable("no signed-in store")
+    if getattr(store, "acs_server", False) is True:
+        return WatchBackend(store, key)                         # the server's own watcher
     return PostgresBackend(store, key)
+
+
+def watch_ready():
+    """Whether the designs watcher can reach the real ledger here: its key set,
+    the project's address and publishable key set, and no process-local ledger."""
+    key = os.environ.get(KEY_ENV, "").strip()
+    return _OVERRIDE is None and not memory_backend_in_use() and 32 <= len(key) <= 256 \
+        and server_store() is not None
 
 
 def _log_alerts(answer, path):
@@ -535,7 +665,8 @@ def reserve(store, hold, path, actor_id, cents, job_id=None):
     is_team = team(actor_id)
     cap = caps()
     if path == "designer":
-        cap["designer_session"] = designer_session_cents()     # what it counts at when nobody watches
+        # The session's cap at its start is this hold (round 3): the hold's max_cents.
+        cap["designer_session"] = round(float(cents), 4)
     try:
         ledger = backend(store)
         _flush(store)
@@ -657,6 +788,17 @@ def release(store, hold, path=None):
         return None
     LOG.info("spend_released", hold=hold, path=path, state=answer.get("state"))
     return answer
+
+
+def designs_due(store, quiet_s):
+    """The open designs no poll has touched for ``quiet_s`` seconds, oldest
+    first: {"hold", "job_id", "held_cents", "max_cents"} and, from the real ledger,
+    "project_id" and "session_id" (the job's). Raises Unavailable or PlanError
+    when the ledger cannot answer."""
+    ledger = backend(store)
+    if not hasattr(ledger, "designs_due"):
+        raise Unavailable("this ledger lists no designs")
+    return ledger.designs_due(quiet_s)
 
 
 def measured_cents(measure):

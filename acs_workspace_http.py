@@ -1131,12 +1131,12 @@ class WorkspaceMiddleware:
             # Upload mode: the owner's saved drawing goes to the designer with the
             # brief (owner 2026-11-29: it was left behind and a generic villa came out).
             plan = await asyncio.to_thread(DESIGNER.read_plan, store, project_id, options) if options else None
-            # FB-02: the design's typical cost and a margin are held in the money
-            # ledger before the generation is counted and the job written (audit
-            # V-04); each poll raises the hold to the spend measured so far plus the
-            # margin, and the run's end settles it at its cost.
+            # FB-02: the design's first hold is taken in the money ledger before the
+            # generation is counted and the job written (audit V-04). Its session is
+            # capped at the same figure; each further step is granted by the ledger
+            # first (DESIGNER.raise_paused), and the run's end settles it at its cost.
             held = await asyncio.to_thread(SPEND.reserve, store, SPEND.hold_key("job", job_id), "designer",
-                                           actor_id, SPEND.designer_reserve_cents(), job_id)
+                                           actor_id, DESIGNER.first_hold_cents(), job_id)
             # Counted in this process first, then in the shared counters every
             # instance reads (acs_rate_limit.SharedWindows, the member's own token).
             decision = await asyncio.to_thread(RL.default_limiter().check, "actor:" + actor_id, "gen",

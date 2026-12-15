@@ -860,7 +860,9 @@ class Http(unittest.IsolatedAsyncioTestCase):
         kit = DW.D.DRAW_KIT_DEFAULT       # every design draws with the kit (owner 2026-12-06)
         self.assertEqual(session["metadata"], dict({"acs": "designer", "project": PROJECT, "job": JOB, "actor": ACTOR},
                                                    **({"draw_kit": "1"} if kit else {})))
-        self.assertEqual(session["budget"]["max_list_cost"]["amount"], "2000", "USD 20 a design (owner 2026-11-30)")
+        # The session starts at the design's first ledger hold and is raised with it
+        # step by step up to USD 20 (owner 2026-11-30; FB-02 round 3).
+        self.assertEqual(session["budget"]["max_list_cost"]["amount"], "500", "the first hold, USD 5")
         self.assertIn("<brief>\nفيلا دورين على أرض ٢٠×٣٠\n</brief>", session["initial_events"][0]["description"])
         row = self.table.rows[JOB]
         self.assertEqual((row["state"], row["checkpoint"]["kind"], row["resume_command"]["action"]),
@@ -1019,7 +1021,8 @@ class Http(unittest.IsolatedAsyncioTestCase):
                                                            "reasons": [DW.UNCONFIRMED["budget"]]})
 
     async def test_a_run_that_wrote_no_building_fails_with_a_plain_message(self):
-        for spent, code in (("2000", "DESIGNER_BUDGET_REACHED"), ("1000", "DESIGNER_FAILED")):
+        # The session's cap is its first hold (USD 5, FB-02 round 3): USD 3 is well under it.
+        for spent, code in (("2000", "DESIGNER_BUDGET_REACHED"), ("300", "DESIGNER_FAILED")):
             self.table.rows.clear()
             H.ACTIVE_PROJECTS.clear()
             await self.design()
@@ -1512,10 +1515,10 @@ class Http(unittest.IsolatedAsyncioTestCase):
         for configured, cents in (("1500", 1500), ("5000", 2000), ("20", 100), ("x", 2000)):
             with patch.dict("os.environ", {"ACS_DESIGNER_SESSION_BUDGET_CENTS": configured}):
                 self.assertEqual(DW.session_budget_cents(), cents, configured)
-        with patch.dict("os.environ", {"ACS_DESIGNER_SESSION_BUDGET_CENTS": "1500"}):
+        with patch.dict("os.environ", {"ACS_DESIGNER_SESSION_BUDGET_CENTS": "300"}):
             await self.design()
         [session] = self.api.posted("/v1/sessions")
-        self.assertEqual(session["budget"]["max_list_cost"]["amount"], "1500")
+        self.assertEqual(session["budget"]["max_list_cost"]["amount"], "300", "a whole budget below the first hold starts at it")
 
     def test_the_limit_is_worded_in_arabic_with_its_number(self):
         self.assertEqual([DW.designs_text(n) for n in (1, 2, 3, 10, 11, 99, 100, 102, 105, 1000)],

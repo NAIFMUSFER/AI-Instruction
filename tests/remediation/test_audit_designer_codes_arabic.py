@@ -40,6 +40,8 @@ ROUTED = {
     "DESIGNER_FILE_INVALID": "a file entry the copy skips (_Incomplete); the design's own files are listed",
     "DESIGNER_LIST_FAILED": "the admin page's own error, worded by acs_admin.DESIGNER_MESSAGES",
     "DESIGNER_LIST_INCOMPLETE": "at start: DESIGNER_DAILY_CAP_REACHED; on the admin page: its own words",
+    "DESIGNER_UPSTREAM_400": "a session cap the provider refused as not above the spend (raise_paused): set "
+                             "again from the spend read afresh; the member sees the design running or waiting",
 }
 
 

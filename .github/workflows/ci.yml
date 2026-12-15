@@ -740,6 +740,7 @@ jobs:
                    tests/remediation/test_logging.py \
                    tests/remediation/test_ai_cost_measure.py \
                    tests/remediation/test_spend_ledger_wiring.py \
+                   tests/remediation/test_designer_spend_steps.py \
                    tests/remediation/test_privacy_boundary.py \
                    tests/remediation/test_build_metadata.py \
                    tests/remediation/test_image_build_metadata.py \
