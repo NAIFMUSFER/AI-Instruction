@@ -40,7 +40,7 @@ import acs_plan_session as SESSION
 import acs_generation_job as JOBS
 from acs_plan_store import SQLitePlanStore
 from acs_plan_store_port import SQLitePlanStoreAdapter
-from test_connected_workspace import PROJECT, ACTOR, model
+from test_connected_workspace import PROJECT, ACTOR, model, approvable
 
 # The shipped page signs in only from the official site's origin, which is also
 # the only origin the deployed backend's CORS accepts. Read it from the page.
@@ -72,7 +72,9 @@ def fixture_building(brief, requirements, plot=None, option='A'):
         return launch
     kind='warehouse' if 'مستودع' in brief else 'residential'
     if kind!='residential' or not any(r.get('metric')=='unit_count' for r in requirements):
-        return model(kind)
+        # FB-01: the synthetic warehouse has a staff exit, since the interim exit gate holds
+        # approval of a warehouse with no personnel exit (WAREHOUSE_NO_PERSONNEL_EXIT).
+        return approvable(kind)
     quantities={r['metric']:r['expected'] for r in requirements if not r.get('role')}
     if any(quantities.get(key)!=number for key,number in (
             ('site_width_m',20),('site_depth_m',20),('level_count',1),('unit_count',2))):
@@ -572,6 +574,22 @@ def application(database,designer=False):
         def designer_control(command:dict):return stand_in.control(command)
     @app.get('/test-stats')
     def stats():return counts
+    @app.post('/test-seed-launch')
+    def seed_launch(command:dict):
+        # FB-01: clinics are closed during the trial on every path, so the saved live
+        # clinic (LAUNCH_FIXTURE) can no longer come through a generation. It stands as
+        # a draft saved before the closure, which stays viewable: the head of the
+        # project, put there as it was. No provider, no job.
+        store=Store(db);project=str(command['project'])
+        ws=S.workspace(store,project,ACTOR);expected=ws.head
+        width=command['width']
+        revision=ws.propose(launch_fixture('LAUNCH_FIXTURE:'+command['fixture']),
+            brief='نموذج اختبار الإطلاق المحفوظ: مسودة حُفظت قبل الفترة التجريبية؛ عرض الأرض %s متر.'%width,
+            requirements=[{'id':'width','metric':'site_width_m','expected':width,'source':'requested',
+                           'evidence':'عرض الأرض %s متر'%width,'confirmed':True}],
+            expected_head=expected,note='مسودة محفوظة قبل الفترة التجريبية')
+        store.save_revision(project,actor_id=ACTOR,revision=revision,expected_head=expected)
+        return {'revision_id':revision.id}
     @app.get('/test-plan-reads')
     def plan_reads():return PLAN_READS
     @app.get('/test-references')

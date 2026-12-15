@@ -335,12 +335,26 @@ def design_command(command):
         raise PlanError("DESCRIPTION_REQUIRED", "اكتب وصف المشروع أولًا.")
     if len(brief.strip()) > D.BRIEF_MAX_CHARS:
         raise PlanError("DESCRIPTION_TOO_LONG", brief_length_message(len(brief.strip())))
+    closed_types_refused(brief)          # FB-01: before any job, quota or paid call
     expected = out.get("expected_head")
     if expected is not None and (not isinstance(expected, str) or len(expected) > 160):
         raise PlanError("STALE_REVISION", "معرّف النسخة غير صالح.")
     if "requirements" in out:
         out["requirements"] = stated_requirements(out["requirements"], brief)
     return out
+
+
+def closed_types_refused(brief):
+    """A design of a type closed during the trial (FB-01, acs_programs.json
+    "trial_closed") is refused by the type the brief resolves to; words that name
+    a closed type and an open one equally are asked about, as the quick generator
+    asks, never designed. The brief carries the owner's answer as «نوع المبنى: …»
+    (building-type.mjs forDesigner)."""
+    import acs_type_scopes as TS
+    TS.refuse_closed(brief)
+    question = TS.closed_tie(brief)
+    if question:
+        raise PlanError("TYPE_CHOICE_NEEDED", question + " اختر نوع المبنى فوق الوصف ثم أعد الطلب.")
 
 
 def held_rows(command):
@@ -360,6 +374,7 @@ def held_rows(command):
         raise PlanError("DESCRIPTION_REQUIRED", "اكتب وصف المشروع أولًا.")
     if len(brief.strip()) > D.BRIEF_MAX_CHARS:
         raise PlanError("DESCRIPTION_TOO_LONG", brief_length_message(len(brief.strip())))
+    closed_types_refused(brief)          # said before the owner confirms the design
     stated = stated_requirements(out["requirements"], brief) if "requirements" in out else []
     rows = []
     for row in D.requirements_for(None, stated, brief):
@@ -1009,6 +1024,11 @@ def admit(store, project_id, actor_id, row, building):
                 "expected_head": row.get("expected_head")}
     # A stated room size the designer could not fit, with the largest clear size
     # that fits and why, rides on the owner's row as «مقاس مقترح» (owner 2026-12-01).
+    if command.get("source_id") is not None:
+        # Drawn from the owner's uploaded plan: only the design names its type, so
+        # one of a type closed during the trial is not saved (FB-01).
+        import acs_type_scopes as TS
+        TS.refuse_closed_plan(building, brief)
     import acs_room_dimensions as RD
     RD.proposals(building, admitted["requirements"])
     return SERVICE._admit_generated(store, project_id, actor_id, admitted, building, ws, source_receipt=None,
@@ -2058,6 +2078,10 @@ def reimport(store, project_id, actor_id, command):
     stated = original.get("requirements") if isinstance(original.get("requirements"), list) else []
     brief = original.get("brief") or ""
     admitted = {"brief": brief, "requirements": D.requirements_for(building, stated, brief), "expected_head": expected}
+    # A design of a type closed during the trial (FB-01) is not imported again.
+    import acs_type_scopes as TS
+    TS.refuse_closed(brief)
+    TS.refuse_closed_plan(building, brief)
     import acs_room_dimensions as RD
     RD.proposals(building, admitted["requirements"])
     head = _comparable(ws.get(expected)) if expected is not None else None

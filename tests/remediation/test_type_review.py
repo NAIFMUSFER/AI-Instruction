@@ -8,8 +8,9 @@ acs_type_review now runs them in acs_plan_review.review() as the scope "type_rul
 
 These tests hold that:
 - one plan of every pack gives the same shown findings through the designer, the
-  quick generator, a chat edit and a plan read from the owner's file; on the read
-  file every finding is advisory (the owner's drawing is transcribed, not judged);
+  quick generator, a chat edit and a plan read from the owner's file, with the same
+  blocking verdict on the read file (readiness FB-01, D1-89: an upload is held to
+  the same blocking set); a clinic read from a file is refused during the trial;
 - a shadow finding is kept under "type_rules_shadow", never shown, never blocking;
 - a version already approved is never judged again: its findings are advisory;
 - sizes are held between the finished inside faces of the walls, not on centrelines;
@@ -169,20 +170,25 @@ class EveryPathGivesTheSameFindings(unittest.TestCase):
                     self.assertIn(pack, ran)
                 paths = {"designer": designer(model, brief), "generator": generator(model, brief),
                          "chat edit": chat_edit(model, brief)}
-                read = generator(model, brief, RECEIPT)
-                self.assertTrue(read.get("transcription"))
+                if pack == "healthcare":
+                    # Closed during the trial (FB-01): a clinic read from a file is not saved.
+                    with self.assertRaises(S.PlanError) as refused:
+                        generator(model, brief, RECEIPT)
+                    self.assertEqual(refused.exception.code, "TRIAL_TYPE_CLOSED")
+                else:
+                    paths["read file"] = generator(model, brief, RECEIPT)
+                    self.assertTrue(paths["read file"].get("transcription"))
                 first = shown(paths["designer"])
                 self.assertTrue(first, "the plan has type findings to compare")
                 for name, review in paths.items():
                     self.assertEqual(review["scopes"]["type_rules"],
                                      "FAIL" if any(b for _, _, b in first) else "PASS", name)
+                    # The owner's own drawing too: the same findings, the same blocking (D1-89).
                     self.assertEqual(shown(review), first, name)
-                # The owner's own drawing: the same findings, none blocking.
-                self.assertEqual(sorted((c, m, False) for c, m, _ in first), shown(read))
-                self.assertEqual(read["scopes"]["type_rules"], "PASS")
                 if pack == "blocking":
                     self.assertIn(("EGRESS_EXITS_SHORT", True), {(c, b) for c, _, b in first})
                     self.assertFalse(paths["generator"]["can_approve"])
+                    self.assertFalse(paths["read file"]["can_approve"], "an upload is held to the same blocking set")
         print("PASS: the designer, the quick generator, a chat edit and a read file give the same type findings")
 
 

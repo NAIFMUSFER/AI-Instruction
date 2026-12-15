@@ -1261,8 +1261,10 @@ class PlanWorkspace:
         # Warehouse planning dimensions (dock frontage and spacing, staging, truck
         # court for the brief's trucks, clear height, an egress-travel lower bound,
         # rack aisles, a building on its plot line with no stated setback): review
-        # notes measured from the plan. They never block approval.
-        warehouse_notes = []
+        # notes measured from the plan. They never block approval, but for the
+        # escape findings the interim gate holds (FB-01, acs_type_review.split_gate).
+        warehouse_notes, gated = [], []
+        approved = rev.id in self._approvals
         if not geometry_issues:
             from warehouse_planning import check as warehouse_check
             warehouse_notes = warehouse_check(model, json.loads(rev.requirements_json), rev.brief)
@@ -1271,6 +1273,11 @@ class PlanWorkspace:
             found = warehouse_blocking(model, rev.brief, json.loads(rev.requirements_json), transcription)
             issues.extend(f for f in found if f["severity"] == "error")
             warehouse_notes = warehouse_notes + [f for f in found if f["severity"] != "error"]
+            # Readiness FB-01: the exit distance and the missing exits stop acceptance
+            # (the interim gate), the plan kept as a draft; never on an approved version.
+            import acs_type_review
+            held, warehouse_notes = acs_type_review.split_gate(warehouse_notes, approved=approved)
+            gated.extend(held)
             advisories = advisories + warehouse_notes
             from warehouse_planning import measured as warehouse_measured
             if warehouse_measured(model):
@@ -1278,23 +1285,28 @@ class PlanWorkspace:
         # B7, «the same checks on every path»: the building type's own rules (the
         # typology pack, the full life-safety check, the dwelling zoning) as the
         # designer's sandbox runs them, held to clear sizes (acs_type_review). Its
-        # shadow codes are kept here and never shown; on the owner's own drawing and
-        # on a version already approved, nothing of it blocks.
+        # shadow codes are kept here and never shown; the owner's own drawing is held
+        # to the same blocking set (FB-01, D1-89); on a version already approved,
+        # nothing of it blocks.
         type_notes, type_shadow = [], None
         if not geometry_issues:
             import acs_type_review
             try:
                 typed = acs_type_review.review(model, rev.brief, transcription=bool(transcription),
-                                               approved=rev.id in self._approvals)
+                                               approved=approved)
             except Exception:
                 typed = None
                 scopes["type_rules"] = "NOT_VERIFIED"
             if typed is not None and typed["packs"]:
                 issues.extend(typed["blocking"])
+                gated.extend(typed["gate"])
                 type_notes, type_shadow = typed["advisory"], typed["shadow"]
                 advisories = advisories + type_notes
-                scopes["type_rules"] = "FAIL" if typed["blocking"] else "PASS"
+                scopes["type_rules"] = "FAIL" if typed["blocking"] or typed["gate"] else "PASS"
                 ran.extend(typed["checks"])
+        # Readiness FB-01, the interim acceptance gate: these escape findings block
+        # approval only. The revision is saved and reviewed as any other.
+        issues.extend(gated)
         ready = not issues and all(
             scopes[k] == "PASS" or (transcription and k in ("topology", "vertical_circulation")
                                     and scopes[k] == "NOT_VERIFIED")
@@ -1314,6 +1326,11 @@ class PlanWorkspace:
             result["type_rules_shadow"] = type_shadow     # computed, never shown, never blocking (B7)
         if transcription:
             result["transcription"] = True
+        if gated:
+            import acs_type_review
+            result["acceptance_gate"] = {"label_ar": acs_type_review.GATE["label_ar"],
+                                         "line_ar": acs_type_review.GATE["line_ar"],
+                                         "codes": sorted({g["code"] for g in gated})}
         # What this review did not check for the revision's building type, named (B1).
         import acs_type_scopes
         result["checks_run"] = ran

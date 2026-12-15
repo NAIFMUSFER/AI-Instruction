@@ -10,6 +10,8 @@ import { openGuestProjectsDialog, listGuestProjects } from './guest-projects.mjs
 // A house, or a building of another use the device does not draw: the server's own word
 // list (acs_programs.json building_words), whole words, written by tools/build_building_words.py.
 import { OTHER_BUILDING } from '../generated/building-words.mjs';
+// A type closed during the trial (clinics and hospitals, readiness FB-01): said, never invited.
+import { closedRequest, closedMessage } from '../core/building-type.mjs';
 
 const A = window.ACS;
 const $ = id => document.getElementById(id);
@@ -852,6 +854,10 @@ async function openGuestWorkspace() {
         || (result?.unsupported || result?.designer || OTHER_BUILDING.test(brief) ? 'LOCAL_PROGRAM_UNSUPPORTED' : 'LOCAL_GENERATION_FAILED') });
       // A brief the device has no plan for (a list of rooms, an office block) is invited the
       // same way: it is never drawn as a row of boxes, and never ends in an engine message.
+      // A clinic or a hospital is closed during the trial on every path (FB-01): the visitor
+      // is told so in his own words, and not invited to sign up for a design he cannot get.
+      const closed = closedRequest(brief);
+      if (closed) { refusal(() => feedbackMessage(closedMessage(brief, closed))); return; }
       if (result?.unsupported || OTHER_BUILDING.test(brief)) { refusal(() => designerInvite(brief)); return; }
       // An apartment size this free layout cannot draw: said plainly, with the way on (L3-3).
       if (result?.designer) { refusal(() => { designerInvite(brief); feedback.textContent = result.message; }); return; }

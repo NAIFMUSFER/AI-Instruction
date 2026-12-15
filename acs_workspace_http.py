@@ -654,8 +654,8 @@ def _reuse_design_reading(store, project_id, actor_id, command, options, job_id,
             note=SOURCES.REUSED_READING + " · " + SERVICE.adoption_marker(job_id),
             requirements=lambda building: DESIGNER.D.requirements_for(building, stated, command.get("brief") or ""))
     except PlanError as exc:
-        if exc.code == "STALE_REVISION":
-            raise
+        if exc.code in ("STALE_REVISION", "TRIAL_TYPE_CLOSED"):
+            raise                      # a closed type (FB-01): no paid design follows
         return None
     row = {"id": job_id, "project_id": project_id, "created_by": actor_id, "input_hash": fingerprint,
            "expected_head": command.get("expected_head"), "worker_id": WORKER_ID, "state": "RUNNING",
@@ -923,6 +923,8 @@ class WorkspaceMiddleware:
         before = await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)
         if not reading and before.head != command.get("expected_head"):
             raise PlanError("STALE_REVISION", "افتح آخر نسخة قبل التوليد.")
+        if command.get("action") == "chat_edit":
+            SERVICE.refuse_closed_head(before)     # FB-01: before any row, quota or paid call
         # One paid job per project at a time. Every job is checked against the
         # same head and saved by compare-and-swap, so a second concurrent job
         # (another tab, a second resume of the same failed job) can never be

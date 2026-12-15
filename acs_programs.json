@@ -13,6 +13,18 @@
     "unsure": "score_below_confident_or_tie_with_another_family"
   },
   "quick_generator": ["residential", "warehouse"],
+  "trial_closed": {
+    "note": "Building types closed during the trial (readiness FB-01, D1-14): their engineering checks are not complete. Refused on every path before any paid call, keyed on the type the request resolves to (an owner's choice, else the owner's own words read by read_type, sure or tied only with another closed type): acs_type_scopes.closed_request. A plan read from an uploaded file is refused at admission by its own type (acs_type_scopes.closed_plan). The page hides their chips and starters and the visitor page says the same words (building-words.mjs trialClosed).",
+    "types": ["clinic", "hospital"],
+    "request_ar": "طلبت تصميم %s%s، وهذا النوع غير متاح في الفترة التجريبية بعد لأن فحوصه الهندسية لم تكتمل. لم يُرسل أي طلب إلى الذكاء الاصطناعي، ويمكنك تصميم نوع آخر من المباني.",
+    "edit_ar": "طلبت تعديل مخطط %s بالذكاء الاصطناعي، وهذا النوع غير متاح في الفترة التجريبية بعد لأن فحوصه الهندسية لم تكتمل. لم يُرسل أي طلب إلى الذكاء الاصطناعي، ونسختك المحفوظة باقية كما هي.",
+    "example_ar": "طلبت فتح مثال %s، وهذا النوع غير متاح في الفترة التجريبية بعد لأن فحوصه الهندسية لم تكتمل. لم يُحفظ شيء في مشروعك، ويمكنك تصميم نوع آخر من المباني.",
+    "file_ar": "قرأنا مخططك المرفوع فوجدناه مخطط %s، وهذا النوع غير متاح في الفترة التجريبية بعد لأن فحوصه الهندسية لم تكتمل، فلم يُحفظ. ملفك محفوظ، ويمكنك تصميم نوع آخر من المباني.",
+    "file_job_ar": "قرأنا مخططك المرفوع فوجدناه لمبنى صحي (عيادة أو مستشفى)، وهذا النوع غير متاح في الفترة التجريبية بعد لأن فحوصه الهندسية لم تكتمل، فلم يُحفظ. ملفك محفوظ، ويمكنك تصميم نوع آخر من المباني.",
+    "visitor_ar": "طلبت تصميم %s%s، وهذا النوع غير متاح في الفترة التجريبية بعد لأن فحوصه الهندسية لم تكتمل. يمكنك تصميم نوع آخر من المباني.",
+    "answer_ar": "«%s» غير متاح في الفترة التجريبية بعد.",
+    "words_max": 60
+  },
   "space_categories": {
     "residential": ["living", "sleeping", "service", "circulation", "outdoor"],
     "hospitality": ["guest", "public", "back_of_house", "service", "circulation"],
@@ -70,7 +82,8 @@
 
     { "id": "clinic", "name_ar": "عيادة", "domain": "generic", "categories": "healthcare",
       "strong": ["عيادة", "عيادات", "clinic", "مركز طبي", "مجمع طبي"],
-      "weak": ["غرفة كشف", "غرف كشف", "مختبر", "صيدلية", "صالة انتظار", "أشعة"] },
+      "weak": ["غرفة كشف", "غرف كشف", "مختبر", "صيدلية", "صالة انتظار", "أشعة"],
+      "guards": { "عيادة": { "not_followed_by": [" منزلية", " منزليه", " مدرسية", " مدرسيه", " المدرسة", " المدرسه"] } } },
 
     { "id": "hospital", "name_ar": "مستشفى", "domain": "generic", "categories": "healthcare",
       "strong": ["مستشفى", "hospital", "مركز تخصصي"],

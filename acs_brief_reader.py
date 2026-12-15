@@ -593,6 +593,8 @@ def read_command(command):
     brief = out.get("brief")
     if not isinstance(brief, str) or not 20 <= len(brief.strip()) <= 20000:
         raise PlanError("DESCRIPTION_REQUIRED", "اكتب وصفًا من 20 إلى 20000 حرف قبل القراءة الذكية.")
+    import acs_type_scopes as TS
+    TS.refuse_closed(brief)          # a type closed during the trial (FB-01): no paid reading
     return out
 
 

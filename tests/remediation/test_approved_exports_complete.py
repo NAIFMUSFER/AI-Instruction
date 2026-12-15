@@ -91,7 +91,10 @@ def designer_warehouse():
                  "docks": [{"id": "dock_e", "edge": "E", "offset": 2.5, "width": 3.0, "height": 3.0,
                             "count": 2, "pitch": 4.0}]},
                 {"id": "l0_cold_store", "name": "التخزين المبرّد", "role": "cold_storage", "walls": "none",
-                 "rect": [3.0, 15.0, 27.6, 20.0], "floor_level": 1.2, "wall_h": 11.0, "doors": [], "windows": []},
+                 "rect": [3.0, 15.0, 27.6, 20.0], "floor_level": 1.2, "wall_h": 11.0,
+                 # FB-01: the interim exit gate holds approval of a hall left only through
+                 # another room (WAREHOUSE_HALL_NO_EXIT); the hall gets a staff exit.
+                 "doors": [door("d_cold_exit", "S", 4.0)], "windows": []},
                 {"id": "l0_truck_court", "name": "ساحة الشاحنات", "role": "truck_court", "walls": "none",
                  "rect": [30.6, 6.0, 8.0, 9.0], "doors": [], "windows": []},
             ]},

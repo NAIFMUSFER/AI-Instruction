@@ -120,8 +120,8 @@ function assertConceptApproval(view,stage){
 
 // Owner 2026-11-30: «موجود بس أمثلة لعمائر — أضف مستودعات ووش ممكن للموقع يسوي».
 // «ابدأ بمثال وعدّله» shows the range the designer takes, six at a time with
-// «المزيد من الأمثلة»; an example the quick generator does not make (a clinic,
-// offices…) says it is the designer's, and «التالي» takes it there. Nothing is sent.
+// «المزيد من الأمثلة»; an example the quick generator does not make (offices, a
+// showroom…) says it is the designer's, and «التالي» takes it there. Nothing is sent.
 async function examples(page,width){
  await newProject(page,'أمثلة '+width);
  await page.locator('#cwDesigner').waitFor({state:'visible'});
@@ -134,7 +134,7 @@ async function examples(page,width){
   return {page:document.querySelector('#designWorkspace').scrollWidth<=innerWidth&&document.documentElement.scrollWidth<=innerWidth,
    inside:chips.every(r=>r.left>=group.left-1&&r.right<=group.right+1),tappable:chips.every(r=>r.height>=44),
    rows:new Set(chips.map(r=>Math.round(r.top))).size,height:Math.round(group.height)};});
- assert.deepEqual(await shown(),['عمارة بشقتين في كل دور','فيلا بمسبح وحديقة','مستودع أغذية بأرصفة تحميل','مجمع عيادات صغير','مبنى مكاتب','معرض مع مستودع خلفي','المزيد من الأمثلة (7)','اكتب وصفك بنفسك']);
+ assert.deepEqual(await shown(),['عمارة بشقتين في كل دور','فيلا بمسبح وحديقة','مستودع أغذية بأرصفة تحميل','مبنى مكاتب','معرض مع مستودع خلفي','فيلا عائلية','المزيد من الأمثلة (6)','اكتب وصفك بنفسك']);
  assert.equal(await more.getAttribute('aria-expanded'),'false');
  const folded=await layout();
  assert.deepEqual([folded.page,folded.inside,folded.tappable],[true,true,true],'the examples fit '+width+' px with 44 px targets: '+JSON.stringify(folded));
@@ -155,8 +155,8 @@ async function examples(page,width){
  if(width===393&&SHOTS){fs.mkdirSync(SHOTS,{recursive:true});await page.locator('#cwBriefStarters').screenshot({path:path.join(SHOTS,'examples-393.png')});}
  await more.click();
  assert.equal(await more.getAttribute('aria-expanded'),'true');assert.equal(await more.textContent(),'أمثلة أقل');
- assert.equal((await shown()).length,15,'thirteen examples, «أمثلة أقل» and «اكتب وصفك بنفسك»');
- assert.equal(await chip('villa').evaluate(n=>n===document.activeElement),true,'the first example opened takes the focus');
+ assert.equal((await shown()).length,14,'twelve examples (no clinic in the trial, FB-01), «أمثلة أقل» and «اكتب وصفك بنفسك»');
+ assert.equal(await chip('courtyard').evaluate(n=>n===document.activeElement),true,'the first example opened takes the focus');
  const open=await layout();
  assert.deepEqual([open.page,open.inside,open.tappable],[true,true,true],'all examples fit '+width+' px: '+JSON.stringify(open));
  if(width===393&&SHOTS)await page.locator('#cwBriefStarters').screenshot({path:path.join(SHOTS,'examples-393-more.png')});
@@ -165,27 +165,27 @@ async function examples(page,width){
  assert.ok((await page.locator('#cwBrief').inputValue()).startsWith('مستودع مواد غذائية 50 × 36 م بارتفاع صافي 9 م،'));
  assert.deepEqual(await Promise.all(['cwType','cwWidth','cwDepth','cwLevels'].map(id=>page.locator('#'+id).inputValue())),['warehouse','73','80','2']);
  assert.equal(await note.isVisible(),false);
- // A clinic chosen with the quick generator open: it folds, and the note says where the clinic goes.
+ // A showroom chosen with the quick generator open: it folds, and the note says where it goes.
  await page.locator('#cwQuickToggle').click();
  assert.equal(await page.locator('#designWorkspace').evaluate(n=>n.classList.contains('cw-quick-open')),true);
- await chip('clinic').click();await page.locator('#cwReplaceBrief').click();
- assert.ok((await page.locator('#cwBrief').inputValue()).startsWith('أبغى مجمع عيادات صغيرًا'));
- assert.deepEqual(await Promise.all(['cwWidth','cwDepth','cwLevels'].map(id=>page.locator('#'+id).inputValue())),['25','30','2']);
+ await chip('showroom').click();await page.locator('#cwReplaceBrief').click();
+ assert.ok((await page.locator('#cwBrief').inputValue()).startsWith('أبغى معرضًا للأثاث'));
+ assert.deepEqual(await Promise.all(['cwWidth','cwDepth','cwLevels'].map(id=>page.locator('#'+id).inputValue())),['20','40','2']);
  assert.equal(await page.locator('#designWorkspace').evaluate(n=>n.classList.contains('cw-quick-open')),false,'the quick generator folds away');
- assert.equal(await note.textContent(),'«مجمع عيادات صغير» يصمّمه «صمّم بالذكاء الاصطناعي» أدناه؛ التوليد السريع للسكني والمستودعات فقط. عدّل الوصف كما تريد، ثم اضغط «صمّم المشروع بالكامل».');
+ assert.equal(await note.textContent(),'«معرض مع مستودع خلفي» يصمّمه «صمّم بالذكاء الاصطناعي» أدناه؛ التوليد السريع للسكني والمستودعات فقط. عدّل الوصف كما تريد، ثم اضغط «صمّم المشروع بالكامل».');
  assert.equal(await note.isVisible(),true);
  if(width===393&&SHOTS)await page.locator('#cwBriefStarters').screenshot({path:path.join(SHOTS,'examples-393-route.png')});
  // «التالي» on the quick generator takes it to «صمّم المشروع بالكامل», as a project too large for it.
  await page.locator('#cwQuickToggle').click();await page.locator('#cwConfirmed').check();
  await page.locator('#cwBriefForm button[type=submit]').click();
- await statusHas(page,'«مجمع عيادات صغير» يصمّمه «صمّم بالذكاء الاصطناعي»؛ التوليد السريع للسكني والمستودعات فقط.');
+ await statusHas(page,'«معرض مع مستودع خلفي» يصمّمه «صمّم بالذكاء الاصطناعي»؛ التوليد السريع للسكني والمستودعات فقط.');
  assert.equal(await page.locator('#cwDesignFull').evaluate(n=>n===document.activeElement),true,'«صمّم المشروع بالكامل» takes the focus');
  assert.equal(await page.locator('[data-step-panel="2"]').isVisible(),false,'no alternatives are offered for it');
  assert.equal(await page.locator('#designWorkspace').evaluate(n=>n.classList.contains('cw-quick-open')),false);
  // The draft keeps where it goes; «اكتب وصفك بنفسك» ends it.
  await page.reload();await page.locator('#cwDesigner').waitFor({state:'visible'});
  await page.waitForFunction(()=>!document.querySelector('#cwStarterRoute').hidden);
- assert.ok((await page.locator('#cwBrief').inputValue()).startsWith('أبغى مجمع عيادات صغيرًا'));
+ assert.ok((await page.locator('#cwBrief').inputValue()).startsWith('أبغى معرضًا للأثاث'));
  await chip('custom').click();
  assert.equal(await note.isVisible(),false);
  assert.equal((await sessions()).length,before,'choosing examples opens no design');
@@ -195,7 +195,7 @@ async function examples(page,width){
  const types=page.locator('#cwTypeChips'),typeChip=id=>page.locator('#cwTypeChips [data-type="'+id+'"]'),ask=page.locator('#cwTypeAsk'),route=page.locator('#cwTypeRoute');
  assert.equal(await types.locator('legend').textContent(),'ما نوع مبناك؟');
  assert.deepEqual(await page.locator('#cwTypeChips > .cw-starter-buttons button').evaluateAll(b=>b.filter(n=>n.getBoundingClientRect().height>0).map(n=>n.textContent)),
-  ['عمارة سكنية','فيلا','مستودع','مسجد','قاعة مناسبات','استراحة','أنواع أخرى (9)']);
+  ['عمارة سكنية','فيلا','مستودع','مسجد','قاعة مناسبات','استراحة','أنواع أخرى (8)']);
  assert.equal(await page.evaluate(()=>document.querySelector('#cwTypeChips').getBoundingClientRect().bottom<=document.querySelector('#cwBrief').getBoundingClientRect().top),true,'the types are above the description');
  const trialAbove=await types.locator('.cw-designer-time').textContent();
  assert.ok(trialAbove.startsWith('مجاني في الفترة التجريبية')&&trialAbove.endsWith('يستغرق عادةً من 20 إلى 37 دقيقة ويستمر إن غادرت الصفحة: إن بقي التبويب مفتوحًا صار عنوانه «✓ اكتملت المهمة» عند الانتهاء، وإلا تجد التصميم في مشروعك عند عودتك.'),'the trial is said before the owner writes: '+trialAbove);
@@ -264,7 +264,7 @@ async function examples(page,width){
  await page.locator('#cwBrief').fill('');
  assert.equal((await countState()).hidden,true,'nothing to count, nothing said');
  assert.equal(await fits(page),true);
- console.log('PASS designer examples at '+width+'px: the range in six chips and «المزيد», a warehouse sets its type, a clinic goes to the designer, the types above the brief and «هل تقصد … أم …؟»');
+ console.log('PASS designer examples at '+width+'px: the range in six chips and «المزيد», a warehouse sets its type, a showroom goes to the designer, the types above the brief and «هل تقصد … أم …؟»');
 }
 
 async function journey(page,width,actions){
@@ -712,14 +712,15 @@ async function refusals(page){
 }
 
 // Live 2026-11-29: a paid hospital design ran 35-40 minutes and failed at save, too
-// large for one revision. The page dropped its job id when it saw the failure, so
+// large for one revision. (Healthcare is closed during the trial, FB-01: the same
+// failure is shown here for a large office block.) The page dropped its job id when it saw the failure, so
 // the reopened project showed an empty brief, «مشروعك جاهز» and «لا يوجد مخطط بعد».
 // The failure now comes from the server's state: reloaded on a browser that kept
 // nothing, the page shows what failed, why, that nothing was saved, the way on,
 // the brief it was given, and the designer's files, which are kept.
 async function failureReopened(page){
- await newProject(page,'مستشفى كبير');
- const brief='مستشفى عام من ستة أدوار على أرض ١٢٠×٩٠ م: طوارئ وعيادات خارجية وأجنحة تنويم وغرف عمليات.';
+ await newProject(page,'مبنى كبير');
+ const brief='مبنى مكاتب من ستة أدوار على أرض ١٢٠×٩٠ م: مكاتب مفتوحة وقاعات اجتماعات وأرشيف ومواقف.';
  await page.locator('#cwBrief').fill(brief);
  const head=(await workspaceState(page)).head;
  const started=await confirmDesign(page);
@@ -766,7 +767,7 @@ async function failureReopened(page){
  await sayConcept(page);
  const failed=await downloaded;
  assert.equal(fs.readFileSync(await failed.path()).toString('latin1'),'%PDF-1.7 plans','the PDF the designer wrote');
- assert.equal(failed.suggestedFilename(),'ACS-mstshfa-kbir-designer-plans.pdf','the project, and no version: none was saved (L3-15)');
+ assert.equal(failed.suggestedFilename(),'ACS-mbna-kbir-designer-plans.pdf','the project, and no version: none was saved (L3-15)');
  // The way on: back to the brief for a first phase.
  assert.equal(await page.locator('#cwLastFailureRetry').textContent(),'اكتب وصف المرحلة الأولى');
  await page.locator('#cwLastFailureRetry').click();

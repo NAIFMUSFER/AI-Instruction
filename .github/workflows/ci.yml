@@ -99,6 +99,8 @@ jobs:
                    tests/remediation/test_healthcare_program.py \
                    tests/remediation/test_typology_packs.py \
                    tests/remediation/test_type_review.py \
+                   tests/remediation/test_trial_type_gate.py \
+                   tests/remediation/test_interim_exit_gate.py \
                    tests/remediation/test_upper_floor_support.py \
                    tests/remediation/test_stacked_support.py \
                    tests/remediation/test_door_match.py \
@@ -1266,6 +1268,7 @@ jobs:
             tests/remediation/test_launch_plan_view.mjs \
             tests/remediation/test_guest_invite.mjs \
             tests/remediation/test_building_words.mjs \
+            tests/remediation/test_trial_type_chips.mjs \
             tests/remediation/test_free_draft_honesty.mjs \
             tests/remediation/test_brief_shape_words.mjs \
             tests/remediation/test_brief_not_done.mjs \

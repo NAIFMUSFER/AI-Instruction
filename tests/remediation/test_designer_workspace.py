@@ -61,7 +61,11 @@ def designer_warehouse():
             "site": {"w": 40, "d": 30}, "floor_height": 8, "wall_h": 7.5, "wall_t": 0.3,
             "levels": [{"id": "L0", "index": 0, "name": "الدور الأرضي", "template": "level_0"}],
             "floors": {"level_0": {"rooms": [
+                # FB-01: the interim exit gate holds approval of a warehouse with no
+                # personnel exit (WAREHOUSE_NO_PERSONNEL_EXIT); the storage has one.
                 {"id": "l0_storage", "name": "التخزين", "role": "storage", "walls": "none", "rect": [0, 0, 20, 20],
+                 "doors": [{"id": "staff_exit", "edge": "W", "offset": 4, "width": 1.0, "height": 2.1,
+                            "material": "steel"}],
                  "points": [{"type": "light", "x": 10, "z": 10}]},
                 {"id": "l0_level_steps", "name": "درج المنسوب", "role": "staging", "walls": "none",
                  "rect": [22, 0, 6, 6], "objects": [{"kind": "steps", "name": "درجات تغيير المنسوب"}]},
@@ -461,7 +465,9 @@ class Normalise(unittest.TestCase):
         # One of the four drawn: fewer than the brief states.
         some = warehouse([{"id": "R01", "edge": "S", "offset": 4}])
         D.normalise_building(some)
-        [issue] = [i for i in review(some)["issues"] if i["code"].startswith("WAREHOUSE_")]
+        # FB-01: the interim exit gate's findings (no personnel exit here) are told apart.
+        [issue] = [i for i in review(some)["issues"] if i["code"].startswith("WAREHOUSE_")
+                   and not i.get("acceptance_gate")]
         self.assertEqual(issue["code"], "WAREHOUSE_DOCKS_FEWER_THAN_STATED")
         self.assertIn("في المخطط 1 من أبواب التحميل، والمطلوب 4 كما في الوصف", issue["message"])
 

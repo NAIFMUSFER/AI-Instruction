@@ -2,7 +2,7 @@
    from the same registry (generated/building-words.mjs, written from acs_programs.json).
    Pure: no page, no storage, no network. A reading that is not sure, a low score or a tie
    with a type of another family, is asked about («هل تقصد … أم …؟»), never decided. */
-import { buildingPrograms, typeDetection, quickGenerator } from '../generated/building-words.mjs';
+import { buildingPrograms, typeDetection, quickGenerator, trialClosed } from '../generated/building-words.mjs';
 
 const BY_ID = new Map(buildingPrograms.map(p => [p.id, p]));
 const QUICK = new Set(quickGenerator);
@@ -61,3 +61,46 @@ export function typeQuestion(reading) {
   if (!reading.runner_up) return 'لم نعرف نوع المبنى من وصفك. هل تقصد «' + (typeName(reading.type) || reading.type) + '» أم نوعًا آخر؟';
   return 'هل تقصد «' + (typeName(reading.type) || reading.type) + '» أم «' + (typeName(reading.runner_up) || reading.runner_up) + '»؟';
 }
+
+// The brief before the form's «نوع المشروع:» line: what the owner wrote (acs_programs.owner_words).
+const ownerWords = text => String(text ?? '').replace(/^[ \t]*نوع المشروع[ \t]*:[\s\S]*/m, '').trimEnd();
+// Types closed during the trial (acs_programs.json trial_closed, readiness FB-01): never
+// offered, and refused by the server on every path (acs_type_scopes.closed_request).
+const CLOSED = new Set(trialClosed.types);
+export const trialClosedType = id => CLOSED.has(String(id ?? '').toLowerCase());
+// The closed type a brief resolves to, as the server reads it: the owner's choice, else
+// his words, sure or tied only with another closed type. null otherwise.
+export function closedRequest(text, explicit = null) {
+  let r = readBuildingType(ownerWords(text), programOf(explicit) ? explicit : null);
+  if (!r.explicit && !(r.score >= typeDetection.confident_score)) r = readBuildingType(text);
+  if (!CLOSED.has(r.type)) return null;
+  return r.explicit || (r.score >= typeDetection.confident_score && (r.confident || CLOSED.has(r.runner_up))) ? r.type : null;
+}
+// The owner's words that name the type: the clause holding its first word, at most
+// words_max characters, cut at a word with «…» (acs_type_scopes._words). '' when none.
+export function closedWords(text, id) {
+  const own = ownerWords(text);
+  const low = own.toLowerCase().length === own.length ? own.toLowerCase() : own, p = programOf(id) || {};
+  const at = Math.min(...[...(p.strong || []), ...(p.weak || [])].map(w => found(low, w.toLowerCase(), p.guards?.[w])).filter(i => i >= 0));
+  if (!Number.isFinite(at)) return '';
+  const stops = /[\n.،,؛;!?؟]/g;
+  let start = 0, end = own.length, m;
+  while ((m = stops.exec(own))) { if (m.index < at) start = m.index + 1; else { end = m.index; break; } }
+  let segment = own.slice(start, end);
+  const lead = segment.length - segment.trimStart().length;
+  segment = segment.trim();
+  const here = at - start - lead, limit = trialClosed.words_max;
+  if (segment.length <= limit) return segment;
+  const begin = here < limit - 20 ? 0 : segment.lastIndexOf(' ', Math.max(0, here - 15) - 1) + 1;
+  let piece = segment.slice(begin, begin + limit);
+  if (begin + limit < segment.length && piece.lastIndexOf(' ') > here - begin) piece = piece.slice(0, piece.lastIndexOf(' '));
+  return (begin ? '…' : '') + piece.trim() + (begin + piece.length < segment.length ? '…' : '');
+}
+// «طلبت تصميم عيادة («…»)، وهذا النوع غير متاح …» in the server's words, with the
+// owner's words that name the type.
+export function closedMessage(text, id) {
+  const words = closedWords(text, id);
+  return trialClosed.visitor_ar.replace('%s', typeName(id)).replace('%s', words ? ' («' + words + '»)' : '');
+}
+// «"عيادة" غير متاح في الفترة التجريبية بعد.» for an answer the page does not offer.
+export const closedAnswer = id => trialClosed.answer_ar.replace('%s', typeName(id));

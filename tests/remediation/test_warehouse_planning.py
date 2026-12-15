@@ -288,6 +288,11 @@ class ReviewNotes(unittest.TestCase):
         requirements = [req('dock_count', 4)]
         b, _ = WP.layout_docks(model(rooms=[('receiving', [0, 20, 40, 12]), ('storage', [0, 32, 80, 60])]),
                                requirements, [])
+        # FB-01: a warehouse with no personnel exit, or with a point farther than the
+        # travel limit from one, is held by the interim exit gate; the planning notes
+        # below never block. The storage hall gets a staff exit on each side wall.
+        rooms(b)['storage']['doors'] = [{'id': 'exit_%s' % edge, 'edge': edge, 'offset': 30, 'width': 1.0,
+                                          'height': 2.1} for edge in ('W', 'E')]
         ws = PlanWorkspace(verifier=S.existing_geometry_verifier)
         rev = ws.propose(b, brief='synthetic', requirements=requirements, expected_head=None, note='t')
         result = ws.review(rev.id)
@@ -451,9 +456,12 @@ class Openings(unittest.TestCase):
         rev = ws.propose(qa_warehouse(), brief=QA_BRIEF, requirements=QA_LAND, expected_head=None, note='t')
         review = ws.review(rev.id)
         self.assertFalse(review['can_approve'])
-        self.assertLessEqual({'WAREHOUSE_ROOM_NO_DOOR', 'WAREHOUSE_TRUCKS_OUTSIDE_PLOT'}, set(codes(review['issues'])))
-        self.assertLessEqual({'WAREHOUSE_NO_PERSONNEL_EXIT', 'WAREHOUSE_SETBACKS_NOT_STATED'},
-                             set(codes(review['advisories'])))
+        # FB-01: no personnel exit stops acceptance (the interim exit gate); it is an
+        # issue of the review now, no longer an advisory.
+        self.assertLessEqual({'WAREHOUSE_ROOM_NO_DOOR', 'WAREHOUSE_TRUCKS_OUTSIDE_PLOT', 'WAREHOUSE_NO_PERSONNEL_EXIT'},
+                             set(codes(review['issues'])))
+        self.assertIn('WAREHOUSE_SETBACKS_NOT_STATED', codes(review['advisories']))
+        self.assertNotIn('WAREHOUSE_NO_PERSONNEL_EXIT', codes(review['advisories']))
 
     def test_generation_fills_exits_doors_and_windows_and_the_access_is_traced(self):
         out, notes = WP.place_openings(qa_warehouse())

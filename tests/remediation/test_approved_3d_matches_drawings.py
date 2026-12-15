@@ -84,7 +84,10 @@ def qa_warehouse():
                  "floor_level": 0.15, "wall_h": 4.0, "doors": [door("d_corr_out", "W", 2.0)], "windows": []},
                 {"id": "l0_staging", "name": "منطقة التجهيز", "role": "staging", "rect": [14.6, 6.0, 16.0, 9.0],
                  "floor_level": 1.2, "wall_h": 11.0,
-                 "doors": [door("d_staging_cold", "S", 8.0, 3.0, 3.0)], "windows": [],
+                 # FB-01: the interim exit gate holds approval of a hall left only through
+                 # another room (WAREHOUSE_HALL_NO_EXIT); the QA shape gets a staff exit.
+                 "doors": [door("d_staging_cold", "S", 8.0, 3.0, 3.0), door("d_staging_exit", "N", 8.0)],
+                 "windows": [],
                  "docks": [{"id": "dock_e", "edge": "E", "offset": 2.5, "width": 3.0, "height": 3.0,
                             "count": 2, "pitch": 4.0}]},
                 {"id": "l0_cold_store", "name": "المخزن المبرّد", "role": "cold_storage",

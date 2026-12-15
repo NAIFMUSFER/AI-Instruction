@@ -40,6 +40,18 @@ def model(kind='residential'):
         ]}}}
 
 
+def approvable(kind='residential'):
+    """model(kind), and for a warehouse a staff exit on the storage's west wall: FB-01's
+    interim exit gate holds approval of a warehouse with no personnel exit
+    (WAREHOUSE_NO_PERSONNEL_EXIT). model() itself keeps no door, which the local
+    overlap placement needs."""
+    building = model(kind)
+    if kind == 'warehouse':
+        building['floors']['ground']['rooms'][0]['doors'] = [
+            {'id': 'exit-a', 'edge': 'W', 'offset': 2, 'width': 1, 'height': 2.2, 'material': 'steel'}]
+    return building
+
+
 def command():
     return {'action': 'generate', 'job_id': JOB, 'brief': 'موقع بعرض 20 متر',
             'requirements': [{'id': 'width', 'metric': 'site_width_m', 'expected': 20, 'source': 'requested', 'evidence': '20', 'confirmed': True}],
@@ -581,7 +593,7 @@ class WorkspaceLifecycle(unittest.TestCase):
             with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:
                 db = SQLitePlanStore(Path(directory) / 'plans.sqlite3');db.create_project(PROJECT, owner_id=ACTOR)
                 store = SQLitePlanStoreAdapter(db)
-                rid = S.generate_and_save(store, PROJECT, ACTOR, command(), runner=Runner(model(kind)))
+                rid = S.generate_and_save(store, PROJECT, ACTOR, command(), runner=Runner(approvable(kind)))
                 self.assertTrue(S.view(store, PROJECT, ACTOR)['authority']['can_approve_concept'])
                 with self.assertRaises(PlanError) as caught:
                     S.artifact(store, PROJECT, ACTOR, {'action':'artifact','revision_id':rid,'format':'gltf'})
@@ -651,7 +663,7 @@ class WorkspaceLifecycle(unittest.TestCase):
         warehouse's steps object with only kind and name, and a clinic's furniture
         without name or material. «إكمال قيم المجسّم» (action complete_openings)
         saves a new version that completes or removes them; its approved 3D builds."""
-        steps = model('warehouse')
+        steps = approvable('warehouse')
         steps['floors']['ground']['rooms'][1]['objects'] = [{'id': 'steps-1', 'kind': 'steps', 'name': 'درجات المنسوب'}]
         furnished = model()
         furnished['floors']['ground']['rooms'][0]['furniture'] = [{'id': 'desk-1', 'x': 2, 'z': 2, 'w': 1.6, 'd': 0.6, 'h': 1.1}]
@@ -709,7 +721,7 @@ class WorkspaceLifecycle(unittest.TestCase):
             with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:
                 db = SQLitePlanStore(Path(directory) / 'plans.sqlite3');db.create_project(PROJECT, owner_id=ACTOR)
                 store = SQLitePlanStoreAdapter(db)
-                rid = S.generate_and_save(store, PROJECT, ACTOR, command(), runner=Runner(model(kind)))
+                rid = S.generate_and_save(store, PROJECT, ACTOR, command(), runner=Runner(approvable(kind)))
                 built = S.workspace(store, PROJECT, ACTOR).get(rid).model
                 roofs = [level for level in built['levels'] if level.get('kind') == 'roof']
                 self.assertEqual(len(roofs), 1)
@@ -846,7 +858,7 @@ class WorkspaceLifecycle(unittest.TestCase):
                     db = SQLitePlanStore(Path(directory) / 'plans.sqlite3')
                     db.create_project(PROJECT, owner_id=ACTOR)
                     store = SQLitePlanStoreAdapter(db)
-                    first = S.generate_and_save(store, PROJECT, ACTOR, command(), runner=Runner(model(kind)))
+                    first = S.generate_and_save(store, PROJECT, ACTOR, command(), runner=Runner(approvable(kind)))
                     removed = S.set_roof(store, PROJECT, ACTOR,
                         {'action':'set_roof', 'expected_head':first, 'enabled':False})['head']
                     execute_persisted_plan_command(store, PROJECT,

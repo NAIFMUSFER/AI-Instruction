@@ -227,7 +227,12 @@ class CompactLayout(unittest.TestCase):
         # (If the compiler's own parts for this warehouse change on purpose one day, this
         # comparison goes with the committed file; the layout checks above stay.)
         committed = json.loads((ROOT / 'docs/delivery/2026-11-10/fixtures/warehouse.gltf').read_text(encoding='utf-8'))
-        fresh = self.files['warehouse']['legacy'][1]
+        # FB-01 gave the fixture's storage a staff exit (the interim exit gate); the
+        # committed file is the warehouse as delivered on 2026-11-10, without it.
+        delivered = fixtures()['warehouse']
+        for room in delivered['floors']['ground']['rooms']:
+            room['doors'] = [d for d in room['doors'] if d['id'] != 'staff_exit']
+        fresh = compiled(delivered, 'legacy', self.directory.name, 'warehouse-as-delivered')[1]
         self.assertEqual([node['name'] for node in committed['nodes']], [node['name'] for node in fresh['nodes']])
         for key in ('meshes', 'accessors', 'bufferViews', 'buffers'):
             self.assertEqual(committed[key], fresh[key], key)
@@ -368,11 +373,17 @@ class CompactLayout(unittest.TestCase):
                  for row in range(rows) for col in range(cols)]
         lanes = [{'id': 'lane_%d' % col, 'kind': 'forklift', 'x': 23.5 + col * 26, 'z': 0, 'w': 2.5, 'd': depth, 'dir': 'z'}
                  for col in range(cols - 1)]
+        # FB-01: the interim exit gate holds approval of a warehouse with no personnel
+        # exit or with a point farther than the travel limit from one: staff exits
+        # every 30 m along the long walls.
+        exit_door = lambda edge, offset: {'id': 'exit_%s_%d' % (edge, offset), 'edge': edge, 'offset': offset,
+                                          'width': 1.0, 'height': 2.1, 'material': 'steel'}
         rooms = [
             {'id': 'storage', 'name': 'التخزين', 'role': 'storage', 'rect': [0, 0, width, depth], 'walls': ['N', 'S', 'W'],
-             'doors': [], 'windows': [], 'racks': racks, 'lanes': lanes, 'docks': [], 'stations': [], 'points': light(width, depth)},
+             'doors': [exit_door(edge, x) for edge in 'NS' for x in range(15, width, 30)], 'windows': [],
+             'racks': racks, 'lanes': lanes, 'docks': [], 'stations': [], 'points': light(width, depth)},
             {'id': 'dispatch', 'name': 'الشحن', 'role': 'outbound', 'rect': [width, 0, 16, depth], 'walls': ['N', 'S', 'E'],
-             'doors': [], 'windows': [], 'racks': [], 'lanes': [],
+             'doors': [exit_door(edge, 8) for edge in 'NS'], 'windows': [], 'racks': [], 'lanes': [],
              'docks': [{'id': 'dock_e', 'edge': 'E', 'offset': 6, 'width': 3.6, 'height': 4.2, 'count': 6, 'pitch': 9}],
              'stations': [], 'points': light(16, depth)},
         ]
