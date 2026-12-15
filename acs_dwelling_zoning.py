@@ -439,18 +439,19 @@ def storey_findings(building, brief):
 
     # GM 2026-12-15 (FB-04 round 3): one his words leave unclear («بدون قبو وملحق علوي») is neither
     # planned nor counted until he answers; the finding names it in his words (unclear_items).
-    unclear = {item[0][len('brief-unclear-'):]: item for item in BC.unclear_items(brief)} if isinstance(brief, str) else {}
+    # FB-04 round 4 (F8): every message speaks to him, in the second person.
+    unclear = BC.unclear_keys(brief) if isinstance(brief, str) else {}
 
     def unasked(code, chosen, key, what, **data):
         said = BC.ruled_out(brief, key) if isinstance(brief, str) else None
         if said:
             finding(code, chosen, 'كتبتَ في وصفك «%s»، وفي التصميم %s (%%s). احذفه من التصميم.'
-                    % (said.replace('%', '%%')[:80], what), ruled_out=key, **data)
+                    % (' '.join(said.split()).replace('%', '%%')[:80], what), ruled_out=key, **data)
         elif key in unclear:
-            _, quote, word, bare, feminine = unclear[key]
+            quote, word, bare, feminine = unclear[key]
             ending = 'ة' if feminine else ''
             finding(code, chosen, ('كتبتَ في وصفك «%s»، ولم يتضح هل «%s» مستبعد%s أيضًا أم مطلوب%s، وفي التصميم %s (%%s). '
-                                   'لا يُضاف قبل أن يجيب المالك: احذفه من التصميم، أو اسأله أن يكتب «بدون %s» أو «مع %s» في الوصف.')
+                                   'لا يُضاف قبل أن تجيب: احذفه من التصميم، أو اكتب «بدون %s» أو «مع %s» في الوصف.')
                     % tuple(str(v).replace('%', '%%')[:80] for v in (quote, word, ending, ending, what, bare, bare)),
                     unclear=key, **data)
         else:
@@ -465,7 +466,7 @@ def storey_findings(building, brief):
     above = sorted(by_kind['storey'], key=lambda l: l['index'] if type(l.get('index')) is int else 0)
     if stated and len(above) > stated:
         finding('UNASKED_STOREY', above[stated:],
-                'رُسم %d أدوار فوق الأرض والوصف يذكر %d؛ الدور الزائد (%%s) لم يطلبه المالك.%s'
+                'رُسم %d أدوار فوق الأرض والوصف يذكر %d؛ الدور الزائد (%%s) لم تطلبه.%s'
                 % (len(above), stated, decision), kind='extra', stated=stated, drawn=len(above))
     return out
 

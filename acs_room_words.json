@@ -60,20 +60,21 @@
      "design": "صيدلي", "roles": ["pharmacy"]},
     {"key": "lab", "label": "مختبر", "brief": "مختبر",
      "design": "مختبر", "roles": ["lab", "laboratory"]},
-    {"key": "pool", "label": "مسبح", "brief": "(?<!\\w)(?:[وبف]?لل|[وبلف]?(?:ال)?)مسبح(?:ا)?(?!\\w)|\\b(?:swimming\\s+)?pools?\\b",
+    {"key": "pool", "label": "مسبح", "brief": "(?<!\\w)(?:[وبف]?لل|[وبلف]?(?:ال)?)(?:مسبح(?:ا)?|مسابح)(?!\\w)|\\b(?:swimming\\s+)?pools?\\b",
      "design": null, "roles": ["pool", "swimming_pool"]}
   ],
   "storeys": [
-    {"key": "basement", "label": "قبو", "brief": "(?<!\\w)[وفبل]?(?:ال|لل)?(?:قبو|قبوا|بدروم|بدرون|سرداب)(?:ات|ين|ان)?(?!\\w)|\\b(?:basements?|cellars?)\\b"},
+    {"key": "basement", "label": "قبو", "brief": "(?<!\\w)[وفبل]?(?:ال|لل)?(?:(?:قبو|قبوا|بدروم|بدرون|سرداب)(?:ات|ين|ان)?|اقبيه|سراديب)(?!\\w)|\\b(?:basements?|cellars?)\\b"},
     {"key": "annex", "label": "ملحق", "brief": "(?<!\\w)[وفبل]?(?:ال|لل)?(?:ملحق|ملاحق|روف|بنتهاوس)(?:ين|ان)?(?!\\w)|\\b(?:annex(?:es)?|penthouses?|roof\\s*(?:top\\s+)?(?:room|annex|floor|unit)s?)\\b"},
     {"key": "mezzanine", "label": "ميزانين", "brief": "(?<!\\w)[وفبل]?(?:ال|لل)?(?:ميزانين|ميزانيين)(?:ات)?(?!\\w)|\\bmezzanines?\\b"}
   ],
   "_ask_when_unclear": "FB-04 round 2 (GM 2026-12-15): an item said after «و» right after one the brief rules out, with no size («بدون قبو ومسبح»), is neither ruled out nor asked for (D1-80), and is never passed over in silence when it is one of these optional elements or storeys: the page asks the owner before any paid call and the review notes it on every path. Ordinary rooms (a kitchen, a living room, the majlis) are not asked about.",
   "ask_when_unclear": ["elevator", "maid_room", "driver_room", "pool", "fire_pit", "outdoor_kitchen", "gym", "cinema", "carport", "basement", "annex", "mezzanine"],
   "level_cap": {
-    "_note": "FB-04 rounds 2 and 3 (GM 2026-12-15): «فيلا، بدون دور ثالث»، «ما نبي دور رابع»، «الدور الثالث لا»: a storey ruled out by its order caps the storeys at its order, when the brief states no storey count (round 3: the ground floor is «الأرضي» and the orders count above it, so «بدون دور ثالث» keeps three at most: the ground, the first and the second); the row says this is how ACS read his words. A count he states at or under the cap wins; one above it, in the brief, a form field or an edit, is asked about, never decided alone. storey: the storey named by its order (group 1, its order in ordinals); floors: the storeys a cap keeps, named from the ground up; count: a storey count the brief states (group 1 a number or a number word in numbers, group 2 two, group 3 one, group 4 the storeys above the ground, group 5 and 6 the ground and the first, and the second).",
-    "storey": "(?<!\\w)و?(?:ال)?(?:دور|طابق)[^\\S\\n]+(?:ال)?(ثاني|ثان|ثالث|رابع|خامس|سادس|سابع|ثامن|تاسع|عاشر)(?:ه)?(?!\\w)",
-    "ordinals": {"ثاني": 2, "ثان": 2, "ثالث": 3, "رابع": 4, "خامس": 5, "سادس": 6, "سابع": 7, "ثامن": 8, "تاسع": 9, "عاشر": 10},
+    "_note": "FB-04 rounds 2 and 3 (GM 2026-12-15): «فيلا، بدون دور ثالث»، «ما نبي دور رابع»، «الدور الثالث لا»: a storey ruled out by its order caps the storeys at its order, when the brief states no storey count (round 3: the ground floor is «الأرضي» and the orders count above it, so «بدون دور ثالث» keeps three at most: the ground, the first and the second); the row says this is how ACS read his words. A count he states at or under the cap wins; one above it, in the brief, a form field or an edit, is asked about, never decided alone. Round 4 (GM 2026-12-15): «لا نريد دورًا ثالثًا»، «بدون دور 3»، «الدور الثالث ما نبيه» cap the same way, and «بدون دور علوي» keeps one storey; «ما نبي الدور الثالث كبير» (its size or quality) and an edit that asks for more storeys («أضف دور ثالث»، «اجعلها 4 أدوار») do not. storey: the storey named by its order (group 1, its order in ordinals, «علوي» the first above the ground, or a digit); floors: the storeys a cap keeps, named from the ground up; count: a storey count the brief states (group 1 a number or a number word in numbers, group 2 two, group 3 one, group 4 the storeys above the ground, group 5 and 6 the ground and the first, and the second).",
+    "storey": "(?<!\\w)و?(?:ال)?(?:دور|طابق)ا?[^\\S\\n]+(?:ال)?(ثاني|ثان|ثالث|رابع|خامس|سادس|سابع|ثامن|تاسع|عاشر|علوي|10|[2-9])(?:ه|ا)?(?!\\w)",
+    "ordinals": {"ثاني": 2, "ثان": 2, "ثالث": 3, "رابع": 4, "خامس": 5, "سادس": 6, "سابع": 7, "ثامن": 8, "تاسع": 9, "عاشر": 10, "علوي": 1,
+      "2": 2, "3": 3, "4": 4, "5": 5, "6": 6, "7": 7, "8": 8, "9": 9, "10": 10},
     "floors": ["الأرضي", "الأول", "الثاني", "الثالث", "الرابع", "الخامس", "السادس", "السابع", "الثامن", "التاسع"],
     "count": "(?<!\\w)(?:([0-9]{1,2}|واحد|واحده|اثنين|اثنان|ثلاث|ثلاثه|اربع|اربعه|خمس|خمسه|ست|سته|سبع|سبعه|ثمان|ثماني|ثمانيه|تسع|تسعه|عشر|عشره)[^\\S\\n]*(?:ادوار|طوابق|دور|طابق)|و?(دورين|طابقين|دوران|طابقان)|(?:دور|طابق)[^\\S\\n]+(واحد)|(?:ال)?ارضي[^\\S\\n]*(?:\\+|زائد)[^\\S\\n]*([0-9]{1,2})|(?:ال)?ارضي[^\\S\\n]+و[^\\S\\n]*(?:ال)?(اول)(?:[^\\S\\n]+و[^\\S\\n]*(?:ال)?(ثاني))?)(?!\\w)",
     "numbers": {"واحد": 1, "واحده": 1, "اثنين": 2, "اثنان": 2, "ثلاث": 3, "ثلاثه": 3, "اربع": 4, "اربعه": 4, "خمس": 5, "خمسه": 5, "ست": 6, "سته": 6, "سبع": 7, "سبعه": 7, "ثمان": 8, "ثماني": 8, "ثمانيه": 8, "تسع": 9, "تسعه": 9, "عشر": 10, "عشره": 10}

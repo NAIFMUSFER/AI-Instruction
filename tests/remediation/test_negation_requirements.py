@@ -170,6 +170,30 @@ class Phrases(unittest.TestCase):
         # An ordinary room after «و» is not asked about.
         self.assertEqual(B.unclear_items("فيلا دورين، بدون قبو ومطبخ مفتوح"), [])
 
+    def test_every_item_after_the_first_is_asked_about_once(self):
+        # Round 4 (F3): «بدون قبو ومصعد ومسبح»: no row for the second or the third, one question
+        # naming both, and one note of the review naming both; the third is never asked for.
+        brief = "فيلا دورين، بدون قبو ومصعد ومسبح"
+        [item] = B.unclear_items(brief)
+        self.assertEqual(item[0], "brief-unclear-elevator")
+        self.assertEqual(B.unclear_question(item), "كتبتَ «بدون قبو ومصعد ومسبح»: هل كلٌّ من «مصعد» و«مسبح» مستبعد "
+                                                   "أيضًا أم مطلوب؟ اكتب «بدون» أو «مع» قبل كلٍّ منها في الوصف.")
+        self.assertEqual((keys(brief, B.ABSENT_METRIC), keys(brief, "stated_space_present")), (["basement"], []))
+        _, advisory = B.check(villa(), AD.requirements_for(None, [], brief), brief)
+        [note] = [a["message"] for a in advisory if "«بدون قبو ومصعد ومسبح»" in a["message"]]
+        self.assertEqual(note, "كتبتَ في وصفك «بدون قبو ومصعد ومسبح»، ولم يتضح هل كلٌّ من «مصعد» و«مسبح» مستبعد أيضًا "
+                               "أم مطلوب؛ لم يُعدّ أيٌّ منها في المراجعة. اكتب «بدون» أو «مع» قبل كلٍّ منها في الوصف. "
+                               "هذه ملاحظة لا تمنع الاعتماد.")
+
+    def test_marks_a_reader_cannot_see_are_dropped(self):
+        # Round 4 (F9): zero-width and direction marks do not hide a ruling-out word.
+        for mark in (0x200B, 0x200C, 0x200D, 0x200E, 0x200F, 0x061C, 0x2066, 0x2067, 0x2068, 0x2069, 0xFEFF):
+            brief = "فيلا دورين، مابي" + chr(mark) + " مسبح"
+            with self.subTest(hex(mark)):
+                self.assertEqual(keys(brief, B.ABSENT_METRIC), ["pool"])
+                [row] = rows_of(brief, B.ABSENT_METRIC)
+                self.assertIn(row["evidence"], brief)
+
     def test_a_thing_said_both_ways_is_no_row_either_way(self):
         # Asked and ruled out in one brief: the owner is asked, nothing is decided for him.
         brief = "فيلا دورين مع مسبح، بدون مسبح"
@@ -339,8 +363,8 @@ class EndToEnd(unittest.TestCase):
         [found] = [f for f in DZ.storey_findings(annex, brief) if f.get("kind") == "roof_annex"]
         self.assertEqual((found["code"], found["unclear"]), ("UNASKED_STOREY", "annex"))
         self.assertEqual(found["ar"], "كتبتَ في وصفك «بدون قبو وملحق»، ولم يتضح هل «ملحق» مستبعد أيضًا أم مطلوب، وفي "
-                                      "التصميم ملحق علوي (R). لا يُضاف قبل أن يجيب المالك: احذفه من التصميم، أو اسأله "
-                                      "أن يكتب «بدون ملحق» أو «مع ملحق» في الوصف.")
+                                      "التصميم ملحق علوي (R). لا يُضاف قبل أن تجيب: احذفه من التصميم، أو اكتب «بدون ملحق» "
+                                      "أو «مع ملحق» في الوصف.")
         [said] = [i["message"] for i in TR._dwelling(annex, brief) if i["code"] == "UNASKED_STOREY"]
         self.assertTrue(said.startswith("كتبتَ في وصفك «بدون قبو وملحق»، ولم يتضح هل «ملحق» مستبعد"), said)
         self.assertNotIn(TR.SPEC["assumption_ar"], said)       # his words, not a planning assumption
@@ -572,18 +596,45 @@ class ChatRequests(unittest.TestCase):
                 self.assertEqual(([r.get("lifted") for r in rows if r["metric"] == B.LEVEL_MAX_METRIC], changes),
                                  ([None], []))
 
-    def test_a_count_above_the_cap_in_an_edit_is_asked(self):
-        # Round 3 (decision 2): «اجعلها 4 أدوار» is asked about, in both his words; a count at or
-        # under the cap answers it, and the cap holds again.
-        brief, rows, changes = self.follow(CAP_BRIEF, "اجعلها 4 أدوار")
-        self.assertEqual(changes, [])
-        blocking, advisory = B.check(storeys(villa(), 4), rows, brief)
-        self.assertEqual(blocking, [])
-        self.assertIn("كتبتَ في وصفك «بدون دور ثالث»، وفهمنا منه 3 أدوار على الأكثر (الأرضي والأول والثاني)، وطلبتَ في "
-                      "تعديلك «4 أدوار»؛ ولم يتضح عدد الأدوار المطلوب، فلم يطبّق ACS هذا الحد على التصميم. اكتب العدد "
-                      "الذي تريده. هذه ملاحظة لا تمنع الاعتماد.", [a["message"] for a in advisory])
-        brief, rows, _ = B.follow_chat_request(villa(), villa(), brief, rows, "اجعلها 3 أدوار")
-        self.assertEqual(len(B.check(storeys(villa(), 4), rows, brief)[0]), 1)
+    def test_any_ask_for_more_storeys_in_an_edit_lifts_the_cap(self):
+        # Round 4 (F4): every explicit ask for more storeys is his newer request: it replaces the
+        # cap, with a note quoting both. A count at or under the cap lifts nothing.
+        for text in ("أضف دور ثالث", "ضيف دور ثالث", "نبي دور ثالث", "أضف دورًا ثالثًا", "نبي دورًا ثالثًا",
+                     "زد عدد الأدوار إلى 4", "اجعلها 4 أدوار"):
+            with self.subTest(text):
+                brief, rows, changes = self.follow(CAP_BRIEF, text)
+                self.assertEqual([r.get("lifted") for r in rows if r["metric"] == B.LEVEL_MAX_METRIC], [True])
+                self.assertEqual(changes, [("عدد الأدوار", "3 أدوار على الأكثر",
+                                            "بلا حد أعلى — كما في طلبك الأحدث «%s»" % text)])
+                blocking, advisory = B.check(storeys(villa(), 4), rows, brief)
+                self.assertEqual(blocking, [])
+                self.assertIn("كتبتَ في وصفك «بدون دور ثالث»، ثم طلبتَ في تعديلك «%s». اعتمد ACS طلبك الأحدث" % text,
+                              " ".join(a["message"] for a in advisory))
+        for text in ("اجعلها 3 أدوار", "أضف دور ثاني"):
+            with self.subTest(text):
+                brief, rows, changes = self.follow(CAP_BRIEF, text)
+                self.assertEqual(changes, [])
+                self.assertEqual(len(B.check(storeys(villa(), 4), rows, brief)[0]), 1)
+
+    def test_a_cap_stated_in_an_edit_is_kept(self):
+        # Round 4 (F4): «ما نبي دور ثالث» or «احذف الدور الثالث» in an edit caps the storeys,
+        # exactly as «بدون قبو» in an edit rules the basement out.
+        for text in ("ما نبي دور ثالث", "احذف الدور الثالث"):
+            with self.subTest(text):
+                brief, rows, changes = self.follow("فيلا", text)
+                [cap] = [r for r in rows if r["metric"] == B.LEVEL_MAX_METRIC]
+                self.assertEqual((cap["expected"], cap["source_id"]), (3, B.CHAT_SOURCE))
+                self.assertEqual(len(changes), 1)
+                self.assertEqual(len(B.check(storeys(villa(), 4), rows, brief)[0]), 1)
+                self.assertEqual(B.check(storeys(villa(), 3), rows, brief)[0], [])
+
+    def test_moving_an_item_keeps_it(self):
+        # Round 4 (F1): «شيل X من … وحطه …» moves X; it does not remove it.
+        for text in ("شيل المسبح من الواجهة وحطه ورا البيت", "شيل المسبح من قدام وخله ورا", "انقل المسبح من الأمام إلى الخلف"):
+            with self.subTest(text):
+                brief, rows, changes = self.follow("فيلا دورين مع مسبح", text)
+                self.assertEqual([r for r in rows if r.get("metric") == B.ABSENT_METRIC], [])
+                self.assertEqual(B.check(villa(pool=True), rows, brief)[0], [])
 
     def test_what_keeps_or_counts_is_no_ruling_out(self):
         for brief, text in (("فيلا دورين مع مسبح", "بدون تغيير المسبح، كبّر المطبخ إلى 5 × 4"),

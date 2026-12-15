@@ -1,6 +1,6 @@
 {
  "schema": "acs.negation-phrases/1",
- "_note": "FB-04: what the brief rules out, and what it still asks for. Read by tests/remediation/test_negation_requirements.py (acs_brief_check, acs_dwelling_zoning) and tests/remediation/test_negation_parity.mjs (public/app/core/brief-program.mjs). absent: the exact keys of the «لا يُرسم» rows; present: keys that must be asked for. level_max: the «عدد الأدوار» cap row a storey ruled out by its order gives (none when absent; round 3: the ground floor is «الأرضي» and the orders count above it, so «بدون دور ثالث» keeps 3); unclear: the ids of the items asked about before generation and noted by the review (acs_brief_check.unclear_items; none when absent). Sources: the 62 Saudi spellings of readiness study A22, the negation and scope cases of A15, the positive forms, the D1-80 scope cases, and (FB-04 round 2) the GM's probe of 15 Dec with the emphatic, exclusive, exception, predicate, existential, ordinal, ambiguous-و and why-not families of his decisions, and the item said with «بـ/لـ» after a ruling-out word (prepositional); (FB-04 round 3) the floor convention, a floor list beside a negation in another clause, and a storey left unclear. Expected values are what the product should do.",
+ "_note": "FB-04: what the brief rules out, and what it still asks for. Read by tests/remediation/test_negation_requirements.py (acs_brief_check, acs_dwelling_zoning) and tests/remediation/test_negation_parity.mjs (public/app/core/brief-program.mjs). absent: the exact keys of the «لا يُرسم» rows; present: keys that must be asked for. level_max: the «عدد الأدوار» cap row a storey ruled out by its order gives (none when absent; round 3: the ground floor is «الأرضي» and the orders count above it, so «بدون دور ثالث» keeps 3); unclear: the ids of the items asked about before generation and noted by the review (acs_brief_check.unclear_items; none when absent). Sources: the 62 Saudi spellings of readiness study A22, the negation and scope cases of A15, the positive forms, the D1-80 scope cases, and (FB-04 round 2) the GM's probe of 15 Dec with the emphatic, exclusive, exception, predicate, existential, ordinal, ambiguous-و and why-not families of his decisions, and the item said with «بـ/لـ» after a ruling-out word (prepositional); (FB-04 round 3) the floor convention, a floor list beside a negation in another clause, and a storey left unclear; (FB-04 round 4) the reviewer's probes: a negation about where an item goes, what it faces, its size or its quality (the item is kept), the item said before the negation, a negation heading a list, the third item of a list, caps in more words, a floor ruled out after a floor list, direction marks and plurals. Expected values are what the product should do.",
  "cases": [
   {
    "id": "A22-B01",
@@ -3448,6 +3448,350 @@
    "unclear": [
     "brief-unclear-mezzanine"
    ]
+  },
+  {
+   "id": "R4-P01",
+   "group": "R4 placement",
+   "brief": "فيلا دورين، ما نبي المسبح قدام المجلس",
+   "absent": [],
+   "present": [
+    "pool"
+   ],
+   "level_count": 2
+  },
+  {
+   "id": "R4-P02",
+   "group": "R4 placement",
+   "brief": "فيلا دورين، لا تحط المسبح قدام المجلس",
+   "absent": [],
+   "present": [
+    "pool"
+   ]
+  },
+  {
+   "id": "R4-P03",
+   "group": "R4 placement",
+   "brief": "فيلا دورين، لا تسوي المسبح جنب المجلس",
+   "absent": [],
+   "present": [
+    "pool"
+   ]
+  },
+  {
+   "id": "R4-P04",
+   "group": "R4 placement",
+   "brief": "فيلا دورين، لا يطل المسبح على الشارع",
+   "absent": [],
+   "present": [
+    "pool"
+   ]
+  },
+  {
+   "id": "R4-P05",
+   "group": "R4 placement",
+   "brief": "فيلا دورين، لا تفتح المصعد على المجلس",
+   "absent": [],
+   "present": [
+    "elevator"
+   ]
+  },
+  {
+   "id": "R4-P06",
+   "group": "R4 placement",
+   "brief": "فيلا دورين، لا يقل المسبح عن 8 م",
+   "absent": [],
+   "present": [
+    "pool"
+   ]
+  },
+  {
+   "id": "R4-P07",
+   "group": "R4 placement",
+   "brief": "فيلا دورين، المسبح مو لازم يكون كبير",
+   "absent": [],
+   "present": []
+  },
+  {
+   "id": "R4-P08",
+   "group": "R4 placement",
+   "brief": "فيلا دورين، ما نبي المسبح كبير",
+   "absent": [],
+   "present": [
+    "pool"
+   ]
+  },
+  {
+   "id": "R4-P09",
+   "group": "R4 placement",
+   "brief": "فيلا، ما نبي الدور الثالث كبير",
+   "absent": [],
+   "present": []
+  },
+  {
+   "id": "R4-P10",
+   "group": "R4 placement",
+   "brief": "فيلا، الدور الثالث مو لازم يكون كامل",
+   "absent": [],
+   "present": []
+  },
+  {
+   "id": "R4-M01",
+   "group": "R4 item first",
+   "brief": "فيلا دورين، المسبح ما نبيه",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "R4-M02",
+   "group": "R4 item first",
+   "brief": "فيلا دورين، المصعد ما نحتاجه",
+   "absent": [
+    "elevator"
+   ],
+   "present": [],
+   "lift_ruled_out": true
+  },
+  {
+   "id": "R4-M03",
+   "group": "R4 item first",
+   "brief": "فيلا دورين، المسبح والمصعد ما نبيهم",
+   "absent": [
+    "elevator",
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "R4-M04",
+   "group": "R4 item first",
+   "brief": "فيلا دورين، القبو ما نبيه",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "extra_level": false,
+   "asks_basement": false,
+   "level_count": 2
+  },
+  {
+   "id": "R4-M05",
+   "group": "R4 missed form",
+   "brief": "فيلا دورين، مو محتاجين مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "R4-M06",
+   "group": "R4 missed form",
+   "brief": "فيلا دورين، ماني محتاج مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "R4-M07",
+   "group": "R4 missed form",
+   "brief": "فيلا دورين، لايوجد مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "R4-M08",
+   "group": "R4 missed form",
+   "brief": "فيلا دورين، مسبح: لا يوجد",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "R4-M09",
+   "group": "R4 list head",
+   "brief": "فيلا دورين، بدون: مسبح، مصعد",
+   "absent": [
+    "elevator",
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "R4-M10",
+   "group": "R4 list head",
+   "brief": "فيلا دورين.\nما نبي:\n- مسبح\n- مصعد",
+   "absent": [
+    "elevator",
+    "pool"
+   ],
+   "present": [],
+   "level_count": 2
+  },
+  {
+   "id": "R4-T01",
+   "group": "R4 list of three",
+   "brief": "فيلا دورين، بدون قبو ومصعد ومسبح",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "extra_level": false,
+   "level_count": 2,
+   "unclear": [
+    "brief-unclear-elevator"
+   ]
+  },
+  {
+   "id": "R4-T02",
+   "group": "R4 list of three",
+   "brief": "فيلا دورين، بدون مسبح ومصعد وقبو",
+   "absent": [
+    "pool"
+   ],
+   "present": [],
+   "extra_level": false,
+   "level_count": 2,
+   "unclear": [
+    "brief-unclear-elevator"
+   ]
+  },
+  {
+   "id": "R4-C01",
+   "group": "R4 storey cap",
+   "brief": "فيلا، لا نريد دورًا ثالثًا",
+   "absent": [],
+   "present": [],
+   "level_max": 3
+  },
+  {
+   "id": "R4-C02",
+   "group": "R4 storey cap",
+   "brief": "فيلا، بدون دور 3",
+   "absent": [],
+   "present": [],
+   "level_max": 3
+  },
+  {
+   "id": "R4-C03",
+   "group": "R4 storey cap",
+   "brief": "فيلا، بدون دور ٣",
+   "absent": [],
+   "present": [],
+   "level_max": 3
+  },
+  {
+   "id": "R4-C04",
+   "group": "R4 storey cap",
+   "brief": "فيلا، الدور الثالث ما نبيه",
+   "absent": [],
+   "present": [],
+   "level_max": 3
+  },
+  {
+   "id": "R4-C05",
+   "group": "R4 storey cap",
+   "brief": "فيلا، بدون دور علوي",
+   "absent": [],
+   "present": [],
+   "level_max": 1
+  },
+  {
+   "id": "R4-C06",
+   "group": "R4 storey cap",
+   "brief": "فيلا أرضي فقط",
+   "absent": [],
+   "present": [],
+   "level_count": 1
+  },
+  {
+   "id": "R4-C07",
+   "group": "R4 storey cap",
+   "brief": "فيلا دور واحد فقط",
+   "absent": [],
+   "present": [],
+   "level_count": 1
+  },
+  {
+   "id": "R4-L01",
+   "group": "R4 floor list",
+   "brief": "فيلا أرضي وأول، الدور الثاني مو لازم",
+   "absent": [],
+   "present": [],
+   "level_count": 2
+  },
+  {
+   "id": "R4-L02",
+   "group": "R4 floor list",
+   "brief": "فيلا أرضي وأول، الدور الثاني ما نبيه",
+   "absent": [],
+   "present": [],
+   "level_count": 2
+  },
+  {
+   "id": "R4-L03",
+   "group": "R4 floor list",
+   "brief": "فيلا أرضي وأول، الدور الثاني لا",
+   "absent": [],
+   "present": [],
+   "level_count": 2
+  },
+  {
+   "id": "R4-L04",
+   "group": "R4 floor list",
+   "brief": "فيلا أرضي وأول، والثاني لا",
+   "absent": [],
+   "present": [],
+   "level_count": 2
+  },
+  {
+   "id": "R4-L05",
+   "group": "R4 floor list",
+   "brief": "فيلا أرضي وأول وثاني، الدور الثالث مو لازم",
+   "absent": [],
+   "present": [],
+   "level_count": 3
+  },
+  {
+   "id": "R4-Z01",
+   "group": "R4 marks and plurals",
+   "brief": "فيلا دورين، مابي﻿ مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "R4-Z02",
+   "group": "R4 marks and plurals",
+   "brief": "فيلا دورين، بدون‏ مسبح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "R4-Z03",
+   "group": "R4 marks and plurals",
+   "brief": "فيلا دورين، ما نبي مسابح",
+   "absent": [
+    "pool"
+   ],
+   "present": []
+  },
+  {
+   "id": "R4-Z04",
+   "group": "R4 marks and plurals",
+   "brief": "فيلا دورين، بلا مسابح ولا مصاعد",
+   "absent": [
+    "elevator",
+    "pool"
+   ],
+   "present": []
   }
  ]
 }

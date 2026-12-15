@@ -72,6 +72,7 @@ check('one negation pattern: the page holds the same words as the server', () =>
   assert.deepEqual([ONLY_ASKED, EXCEPT, BE_NOT, BE_THERE, PREDICATE, WHOLE_BUILDING, LEVEL_MAX_METRIC], py.words2);
   assert.equal(cases.filter(c => c.group.startsWith('R2 ')).length, 104);
   assert.equal(cases.filter(c => c.group.startsWith('R3 ')).length, 14);
+  assert.equal(cases.filter(c => c.group.startsWith('R4 ')).length, 38);
 });
 
 check('every phrase gives the same rows on the page as on the server', () => {
@@ -160,7 +161,8 @@ check('round 3: a storey count typed above the cap is asked before any paid call
 check('what is unclear is asked before generation in the words the review notes it in', () => {
   cases.forEach((c, i) => {
     const items = unclearItems(c.brief);
-    assert.deepEqual(items.map(x => [x.id, x.quote, x.word, x.bare, x.feminine]), py.unclear[i], label(c));
+    assert.deepEqual(items.map(x => [x.id, x.quote, x.word, x.bare, x.feminine,
+      x.others.map(o => [o.key, o.word, o.bare, o.feminine])]), py.unclear[i], label(c));
     assert.deepEqual(items.map(x => x.id), c.unclear || [], label(c));
     assert.deepEqual(items.map(unclearQuestion), py.questions[i], label(c));
     const asked = analyzeBrief(c.brief).questions;
