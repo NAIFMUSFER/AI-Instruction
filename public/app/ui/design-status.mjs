@@ -45,7 +45,7 @@ const SPEND_REFUSALS=new Set(['SPEND_DAILY_CAP_REACHED','SPEND_LEDGER_UNAVAILABL
 export const refusedByServer=e=>Number.isInteger(e?.status)&&typeof e?.code==='string'&&!!e.code
   &&(SPEND_REFUSALS.has(e.code)&&e.status>0||e.status>=400&&e.status<500&&e.status!==408);
 // The line of a refused paid start (FB-02): asked again every 30 s, in its own module.
-export {inLine} from './spend-wait.mjs';
+export {DESIGN_WAIT,inLine} from './spend-wait.mjs';
 
 // Live 2026-11-29: a passing failure of the job's status check (no answer, a
 // timeout, 429, a 5xx) is asked again by itself; a refusal (401, 404…) stops.

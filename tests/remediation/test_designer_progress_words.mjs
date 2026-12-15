@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import {spawnSync} from 'node:child_process';
 // The trial's words moved beside the type chips that say them (public/app/ui/building-type.mjs).
 import {designsText, trialNote} from '../../public/app/ui/building-type.mjs';
+import {DESIGN_WAIT} from '../../public/app/ui/spend-wait.mjs';
 
 // Live 2026-11-29 (QA): a hospital design ran 35-40 minutes while its card still
 // said «والمعتاد ١٥ إلى ٣٠ دقيقة», and «مضت 2 دقيقة» broke Arabic number
@@ -13,7 +14,8 @@ const source = fs.readFileSync('public/app/ui/connected-workspace.mjs', 'utf8');
 const start = source.indexOf('export function minutesText(');
 const end = source.indexOf('function progressTick(');
 assert.ok(start > 0 && end > start, 'the progress words are found before progressTick');
-const context = vm.createContext({});
+// DESIGN_WAIT is the module's import (design-status.mjs, from spend-wait.mjs).
+const context = vm.createContext({DESIGN_WAIT});
 vm.runInContext(source.slice(start, end).replace(/export (function|const) /g, '$1 ')
   + ';globalThis.minutesText=minutesText;globalThis.designerNote=designerNote;globalThis.USUAL=DESIGN_USUAL_MINUTES;', context);
 const {minutesText, designerNote, USUAL} = context;
@@ -97,3 +99,11 @@ assert.equal(designStepText('SAVING', {reviews: 1, rounds: 3}), '');
 for (const progress of [{reviews: 0, rounds: 3}, {reviews: 1, revising: true, rounds: 3}])
   assert.doesNotMatch(designStepText('LAYOUT', progress), /[A-Za-z٠-٩]/, 'plain Arabic, one digit style');
 console.log('PASS under a long design\'s phase line: the grader\'s rounds as the server reports them, and nothing when it does not');
+
+// FB-02 round 3: a design paused at its cost step while the day's limit refuses the
+// next one (progress.spend_wait): said in place of the rounds, whatever the phase.
+for (const [phase, progress] of [['LAYOUT', {completed: 9, total: 30, spend_wait: true}],
+  ['REVIEW', {completed: 20, total: 30, reviews: 1, rounds: 3, spend_wait: true}]])
+  assert.equal(designStepText(phase, progress), DESIGN_WAIT);
+assert.equal(designStepText('LAYOUT', {completed: 9, total: 30, spend_wait: false}), '', 'only when the server says so');
+console.log('PASS a design waiting for the day\'s limit says so under its phase line');

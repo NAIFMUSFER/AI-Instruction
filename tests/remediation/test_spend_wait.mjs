@@ -10,7 +10,7 @@
 //
 //   node tests/remediation/test_spend_wait.mjs
 import assert from 'node:assert/strict';
-import {STOPPED,STOP_LABEL,WAIT_MS,inLine,placeIn,waitText} from '../../public/app/ui/spend-wait.mjs';
+import {DESIGN_WAIT,STOPPED,STOP_LABEL,WAIT_MS,inLine,placeIn,waitText} from '../../public/app/ui/spend-wait.mjs';
 import * as status from '../../public/app/ui/design-status.mjs';
 
 const ARABIC=/[؀-ۿ]/;
@@ -108,6 +108,15 @@ await test('the ledger\'s two refusals are clean refusals whatever their status 
   assert.equal(refusedByServer(Object.assign(new Error('x'),{code:'GENERATION_BUSY',status:409})),true,'a 4xx as before');
   assert.equal(refusedByServer(Object.assign(new Error('x'),{code:'ACS_TIMEOUT',status:408})),false,'408 as before');
   assert.equal(status.inLine,inLine,'the page imports the line with its design-status helpers');
+});
+
+await test('a design paused at its cost step and waiting for the day\'s limit says so, with its work kept and the reset in Saudi time',async()=>{
+  // FB-02 round 3: the job's progress.spend_wait (acs_designer_workspace.advance).
+  assert.match(DESIGN_WAIT,ARABIC);
+  assert.doesNotMatch(DESIGN_WAIT,/[A-Za-z٠-٩]/,'plain Arabic, one digit style');
+  for(const words of ['توقف المصمم مؤقتًا','ولم يُنفق شيئًا بعده','عملك محفوظ','يكمل المصمم وحده حين يتسع الحد','ولو أغلقت هذه الصفحة',
+    'يتجدد الحد يوميًا الساعة 3 فجرًا بتوقيت السعودية'])assert.ok(DESIGN_WAIT.includes(words),words);
+  assert.equal(status.DESIGN_WAIT,DESIGN_WAIT,'the page imports it with its design-status helpers');
 });
 
 console.log(`spend wait: ${passed} passed`);

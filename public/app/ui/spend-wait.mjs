@@ -17,6 +17,11 @@ export const placeIn=e=>LIMITS.has(e?.code)&&typeof e?.message==='string'?Number
 
 export const waitText=n=>'أنت رقم '+n+' في الانتظار: بلغ إنفاق اليوم على الذكاء الاصطناعي حدّه، فلم يبدأ طلبك ولم يُرسل شيء. '
   +'نعيد المحاولة تلقائيًا كل 30 ثانية ما دامت هذه الصفحة مفتوحة، ويبدأ طلبك حين يحين دورك ويتسع الحد.';
+// FB-02 round 3: a design paused at its cost step whose next step the day's limit
+// refused (the job's progress.spend_wait). Its session spends nothing until the
+// limit has room; the server gives the step by itself then, page open or not.
+export const DESIGN_WAIT='بلغ إنفاق اليوم على الذكاء الاصطناعي حدّه، فتوقف المصمم مؤقتًا عند حد تكلفته الحالي ولم يُنفق شيئًا بعده. '
+  +'عملك محفوظ، ويكمل المصمم وحده حين يتسع الحد ولو أغلقت هذه الصفحة؛ يتجدد الحد يوميًا الساعة 3 فجرًا بتوقيت السعودية.';
 export const STOP_LABEL='أوقف الانتظار';
 export const STOPPED='أوقفت الانتظار، فلم يبدأ طلبك ولم يُرسل شيء إلى الذكاء الاصطناعي. يبقى مكانك محفوظًا إن أعدت المحاولة خلال دقيقتين.';
 
