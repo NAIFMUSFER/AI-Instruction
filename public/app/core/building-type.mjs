@@ -68,20 +68,45 @@ const ownerWords = text => String(text ?? '').replace(/^[ \t]*نوع المشر�
 // offered, and refused by the server on every path (acs_type_scopes.closed_request).
 const CLOSED = new Set(trialClosed.types);
 export const trialClosedType = id => CLOSED.has(String(id ?? '').toLowerCase());
+// Their closed vocabulary (acs_programs.closed_vocabulary): the words that name a closed type
+// whatever words the reader weighs («مستوصف», «مركز صحي», «عياده», «عيادتين», «مستشفي»).
+const VOCAB = trialClosed.vocabulary.map(v => ({ type: v.type, pattern: new RegExp(v.pattern, 'giu'),
+  after: v.after ? new RegExp('^(?:' + v.after + ')', 'iu') : null, before: v.before ? new RegExp(v.before, 'iu') : null }));
+// [index, type] of each closed word in ``text`` (lower case) its guards allow, first first:
+// not a home or school clinic, not a place («قرب المستشفى») (acs_type_scopes.closed_hits).
+export function closedHits(text, id = null) {
+  const out = [];
+  for (const v of VOCAB) if (!id || v.type === id) for (const m of text.matchAll(v.pattern))
+    if (!v.after?.test(text.slice(m.index + m[0].length)) && !v.before?.test(text.slice(0, m.index))) out.push([m.index, v.type]);
+  return out.sort((a, b) => a[0] - b[0] || trialClosed.types.indexOf(a[1]) - trialClosed.types.indexOf(b[1]));
+}
+// ``text`` with each closed word named as a place («قرب المستشفى») blanked, the same length:
+// a hospital beside the building is not asked for (acs_type_scopes._unplaced).
+function unplaced(text) {
+  let out = String(text ?? '');
+  for (const v of VOCAB) if (v.before) for (const m of String(text ?? '').matchAll(v.pattern))
+    if (v.before.test(String(text ?? '').slice(0, m.index))) out = out.slice(0, m.index) + ' '.repeat(m[0].length) + out.slice(m.index + m[0].length);
+  return out;
+}
 // The closed type a brief resolves to, as the server reads it: the owner's choice, else
-// his words, sure or tied only with another closed type. null otherwise.
+// his words, sure or tied only with another closed type, else, when no open type is
+// sure, a word of the closed vocabulary (his words first). null otherwise.
 export function closedRequest(text, explicit = null) {
+  const sure = typeDetection.confident_score;
+  text = unplaced(text);
   let r = readBuildingType(ownerWords(text), programOf(explicit) ? explicit : null);
-  if (!r.explicit && !(r.score >= typeDetection.confident_score)) r = readBuildingType(text);
-  if (!CLOSED.has(r.type)) return null;
-  return r.explicit || (r.score >= typeDetection.confident_score && (r.confident || CLOSED.has(r.runner_up))) ? r.type : null;
+  if (!r.explicit && !(r.score >= sure)) r = readBuildingType(text);
+  if (CLOSED.has(r.type)) return r.explicit || (r.score >= sure && (r.confident || CLOSED.has(r.runner_up))) ? r.type : null;
+  if (r.explicit || r.score >= sure) return null;
+  return (closedHits(ownerWords(text).toLowerCase())[0] || closedHits(String(text ?? '').toLowerCase())[0])?.[1] ?? null;
 }
 // The owner's words that name the type: the clause holding its first word, at most
 // words_max characters, cut at a word with «…» (acs_type_scopes._words). '' when none.
 export function closedWords(text, id) {
   const own = ownerWords(text);
-  const low = own.toLowerCase().length === own.length ? own.toLowerCase() : own, p = programOf(id) || {};
-  const at = Math.min(...[...(p.strong || []), ...(p.weak || [])].map(w => found(low, w.toLowerCase(), p.guards?.[w])).filter(i => i >= 0));
+  const low = unplaced(own.toLowerCase().length === own.length ? own.toLowerCase() : own), p = programOf(id) || {};
+  const at = Math.min(...[...(p.strong || []), ...(p.weak || [])].map(w => found(low, w.toLowerCase(), p.guards?.[w])).filter(i => i >= 0),
+    ...closedHits(low, id).map(h => h[0]));
   if (!Number.isFinite(at)) return '';
   const stops = /[\n.،,؛;!?؟]/g;
   let start = 0, end = own.length, m;
@@ -90,6 +115,7 @@ export function closedWords(text, id) {
   const lead = segment.length - segment.trimStart().length;
   segment = segment.trim();
   const here = at - start - lead, limit = trialClosed.words_max;
+  if (segment === typeName(id) || segment === 'ال' + typeName(id)) return '';   // not «مستشفى («مستشفى»)»
   if (segment.length <= limit) return segment;
   const begin = here < limit - 20 ? 0 : segment.lastIndexOf(' ', Math.max(0, here - 15) - 1) + 1;
   let piece = segment.slice(begin, begin + limit);
@@ -102,5 +128,13 @@ export function closedMessage(text, id) {
   const words = closedWords(text, id);
   return trialClosed.visitor_ar.replace('%s', typeName(id)).replace('%s', words ? ' («' + words + '»)' : '');
 }
-// «"عيادة" غير متاح في الفترة التجريبية بعد.» for an answer the page does not offer.
+// «نوع «عيادة» غير متاح في الفترة التجريبية بعد.» for an answer the page does not offer.
 export const closedAnswer = id => trialClosed.answer_ar.replace('%s', typeName(id));
+// The question for a reading that is not sure; a closed type is said, never offered:
+// «هل تقصد «فيلا» أم نوعًا آخر؟ نوع «عيادة» غير متاح…» (acs_type_scopes.closed_question).
+export function closedQuestion(reading) {
+  const pair = [reading?.type, reading?.runner_up].filter(Boolean), shut = pair.filter(trialClosedType);
+  const open = pair.find(id => !trialClosedType(id));
+  if (shut.length && open) return trialClosed.tie_ar.replace('%s', typeName(open)) + ' ' + shut.map(closedAnswer).join(' ');
+  return [typeQuestion(reading), ...shut.map(closedAnswer)].join(' ').trim();
+}

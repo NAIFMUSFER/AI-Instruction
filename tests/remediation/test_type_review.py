@@ -10,7 +10,7 @@ These tests hold that:
 - one plan of every pack gives the same shown findings through the designer, the
   quick generator, a chat edit and a plan read from the owner's file, with the same
   blocking verdict on the read file (readiness FB-01, D1-89: an upload is held to
-  the same blocking set); a clinic read from a file is refused during the trial;
+  the same blocking set); a clinic is refused by every save during the trial;
 - a shadow finding is kept under "type_rules_shadow", never shown, never blocking;
 - a version already approved is never judged again: its findings are advisory;
 - sizes are held between the finished inside faces of the walls, not on centrelines;
@@ -168,17 +168,23 @@ class EveryPathGivesTheSameFindings(unittest.TestCase):
                     self.assertIn("life_safety", ran)
                 else:
                     self.assertIn(pack, ran)
-                paths = {"designer": designer(model, brief), "generator": generator(model, brief),
-                         "chat edit": chat_edit(model, brief)}
+                paths = {"chat edit": chat_edit(model, brief)}
                 if pack == "healthcare":
-                    # Closed during the trial (FB-01): a clinic read from a file is not saved.
-                    with self.assertRaises(S.PlanError) as refused:
-                        generator(model, brief, RECEIPT)
-                    self.assertEqual(refused.exception.code, "TRIAL_TYPE_CLOSED")
+                    # Closed during the trial (FB-01): the plan's own type is the last check
+                    # of every save, so a clinic is not saved by the designer, the quick
+                    # generator or a read file. Its pack still runs on the plan itself.
+                    for name, save in (("designer", lambda: designer(model, brief)),
+                                       ("generator", lambda: generator(model, brief)),
+                                       ("read file", lambda: generator(model, brief, RECEIPT))):
+                        with self.assertRaises(S.PlanError, msg=name) as refused:
+                            save()
+                        self.assertEqual(refused.exception.code, "TRIAL_TYPE_CLOSED", name)
                 else:
+                    paths["designer"] = designer(model, brief)
+                    paths["generator"] = generator(model, brief)
                     paths["read file"] = generator(model, brief, RECEIPT)
                     self.assertTrue(paths["read file"].get("transcription"))
-                first = shown(paths["designer"])
+                first = shown(paths.get("designer") or paths["chat edit"])
                 self.assertTrue(first, "the plan has type findings to compare")
                 for name, review in paths.items():
                     self.assertEqual(review["scopes"]["type_rules"],
@@ -328,8 +334,8 @@ class TheRowsItChecks(unittest.TestCase):
         self.assertEqual(rows["office_occupancy"], "NOT_CHECKED", "the density needs an employees count")
         self.assertEqual(rows["toilets"], "NOT_CHECKED", "its fixture codes stay shadow")
         # Storey exits alone do not check «مخارج الطوارئ ومسافة الهروب»: no escape distance.
-        model, brief = PACKS["healthcare"]()
-        rows = {r["id"]: r["status"] for r in generator(model, brief)["type_scope"]["rows"]}
+        model, brief = PACKS["healthcare"]()     # closed during the trial (FB-01): not saved, so the edit path
+        rows = {r["id"]: r["status"] for r in chat_edit(model, brief)["type_scope"]["rows"]}
         self.assertEqual(rows["exits"], "NOT_CHECKED")
         self.assertEqual((rows["exam_rooms"], rows["clinical_flows"]), ("CHECKED", "CHECKED"))
         print("PASS: exits and corridors of an office read checked, its density and toilets do not")

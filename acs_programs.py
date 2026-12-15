@@ -230,6 +230,47 @@ def words_pattern(stems, word=r"\w"):
             + OWNER + "?(?!" + word + ")")
 
 
+# ── The closed vocabulary (trial_closed, readiness FB-01) ─────────────────────
+# The words that name a type closed during the trial, whatever words the type
+# reader weighs: building_words.other_use's words for it, its program's strong
+# words and trial_closed.words, whole words with their ة/ه spellings, a possessive
+# and the dual (عياده، عيادتين، مستوصف، مركز صحي، مستشفي). One builder for the
+# server (acs_type_scopes) and the page (tools/build_building_words.py writes the
+# sources), so the two read the same words the same way.
+def closed_words(type_id):
+    """The plain words of ``type_id``'s closed vocabulary, lower case, once each."""
+    trial = REGISTRY.get("trial_closed") or {}
+    words = [w for w, pid in BUILDING_WORDS.get("other_use", {}).items() if pid == type_id]
+    words += list((PROGRAMS.get(type_id) or {}).get("strong", []))
+    words += list((trial.get("words") or {}).get(type_id, []))
+    out = []
+    for word in words:
+        word = " ".join(str(word).lower().split())
+        if word and word not in out:
+            out.append(word)
+    return out
+
+
+def closed_vocabulary(word=r"\w"):
+    r"""[{type, pattern, after, before}] for each type closed during the trial, as
+    regex sources: ``pattern`` finds a word of its vocabulary (``word`` is the class
+    of a letter: ``\w`` here, ``[\p{L}\p{N}_]`` with the u flag in the page); a hit
+    does not count when ``after`` matches right after it (a home or school clinic)
+    or ``before`` matches the text before it (a place: «قرب المستشفى»)."""
+    trial = REGISTRY.get("trial_closed") or {}
+    after = "|".join(re.escape(w) for w in trial.get("not_followed_by") or ())
+    before = "|".join(r"\s+".join(re.escape(p) for p in w.split()) for w in trial.get("not_preceded_by") or ())
+    out = []
+    for type_id in trial.get("types") or ():
+        stems = sorted(word_stems(closed_words(type_id), dual=True), key=len, reverse=True)
+        out.append({"type": type_id,
+                    "pattern": "(?<!" + word + ")(?:و|ف)?(?:لل|ب|ل|ك)?ـ?(?:ال)?(?:" + "|".join(stems) + ")"
+                               + OWNER + "?(?!" + word + ")",
+                    "after": r"\s+(?:ال)?(?:" + after + ")" if after else "",
+                    "before": r"(?:^|\s)(?:" + before + r")\s+$" if before else ""})
+    return out
+
+
 def other_use_ids():
     """The program ids building_words names as another use (a declared meta.type)."""
     return frozenset(BUILDING_WORDS.get("other_use", {}).values())

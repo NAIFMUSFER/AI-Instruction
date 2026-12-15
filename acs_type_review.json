@@ -193,16 +193,18 @@
   "line_ar": "حُفظ المخطط مسودةً يمكنك عرضها وتعديلها، لكنه لا يُعتمد حتى تُعالج ملاحظة الهروب في «ملاحظات المراجعة».",
   "message_ar": "غير قابل للاعتماد: %s. في هذا المخطط: %s %s",
   "assumption_ar": "الحد المستخدم في هذه القاعدة افتراض تخطيطي حتى يؤكد مكتب هندسي مرخّص القيمة السعودية المعتمدة.",
+  "assumption_rule_ar": "اعتبار هذه الملاحظة مانعة للاعتماد افتراض مؤقت حتى يؤكد مكتب هندسي مرخّص الاشتراط السعودي المعتمد.",
+  "assumption_note": "assumption_ar is said after a rule with a threshold (a number of storeys or occupants, a distance); a rule with none (\"no_threshold\": true) is said with assumption_rule_ar (review N1).",
   "rules": {
    "EXIT_COUNT": [
     {"when": "دور سكني", "rule_ar": "كل دور سكني من الدور الرابع فما فوق يلزمه درجان منفصلان للهروب"},
     {"when": "49 شخص", "rule_ar": "كل دور يتجاوز عدد شاغليه 49 شخصًا (بحساب 9.3 م² للشخص) يلزمه درجان منفصلان للهروب"},
-    {"rule_ar": "كل دور فوق الأرضي يلزمه درج يصل إليه للهروب"}
+    {"rule_ar": "كل دور فوق الأرضي يلزمه درج يصل إليه للهروب", "no_threshold": true}
    ],
    "EXIT_SEPARATION": [{"rule_ar": "يلزم أن يتباعد بابا درجي الهروب في الدور ثلث قطر الدور على الأقل"}],
    "WAREHOUSE_EGRESS_DISTANCE": [{"rule_ar": "يلزم ألا يزيد مسار الهروب من أبعد نقطة في المستودع إلى أقرب مخرج على %s م"}],
-   "WAREHOUSE_NO_PERSONNEL_EXIT": [{"rule_ar": "يلزم المستودع باب للأفراد يُخرج منه إلى الخارج"}],
-   "WAREHOUSE_HALL_NO_EXIT": [{"rule_ar": "يلزم صالة المستودع مخرج للأفراد على جدارها الخارجي"}]
+   "WAREHOUSE_NO_PERSONNEL_EXIT": [{"rule_ar": "يلزم المستودع باب للأفراد يُخرج منه إلى الخارج", "no_threshold": true}],
+   "WAREHOUSE_HALL_NO_EXIT": [{"rule_ar": "يلزم صالة المستودع مخرج للأفراد على جدارها الخارجي", "no_threshold": true}]
   }
  },
  "owner_rule_codes": {

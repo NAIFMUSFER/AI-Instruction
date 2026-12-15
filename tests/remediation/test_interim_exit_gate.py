@@ -60,6 +60,9 @@ RULES = {
     "WAREHOUSE_NO_PERSONNEL_EXIT": "يلزم المستودع باب للأفراد يُخرج منه إلى الخارج",
 }
 ASSUMPTION = "الحد المستخدم في هذه القاعدة افتراض تخطيطي حتى يؤكد مكتب هندسي مرخّص القيمة السعودية المعتمدة."
+# A rule with no number (review N1): its holding approval is the assumption.
+ASSUMPTION_RULE = "اعتبار هذه الملاحظة مانعة للاعتماد افتراض مؤقت حتى يؤكد مكتب هندسي مرخّص الاشتراط السعودي المعتمد."
+NO_THRESHOLD = {"WAREHOUSE_NO_PERSONNEL_EXIT", "WAREHOUSE_HALL_NO_EXIT"}
 
 
 def corpus(case):
@@ -139,7 +142,7 @@ class Gate(unittest.TestCase):
         [item] = [f for f in view["review_findings"] if f.get("acceptance_gate") and f["code"] == code]
         self.assertTrue(item["message"].startswith("غير قابل للاعتماد: " + RULES[code]), item["message"])
         self.assertIn("افتراض", item["message"])
-        self.assertTrue(item["message"].endswith(ASSUMPTION))
+        self.assertTrue(item["message"].endswith(ASSUMPTION_RULE if code in NO_THRESHOLD else ASSUMPTION), item["message"])
         self.assertFalse(view["authority"]["can_approve_concept"])
         with self.assertRaises(PlanError) as refused:
             self.approve(st, head, **approve_extra)
@@ -233,6 +236,23 @@ class TheGateIsSeparateFromTheChecks(Gate):
             self.assertTrue(item["message"].startswith("غير قابل للاعتماد: "))
             self.assertNotRegex(item["message"], r"[A-Za-z]{3,}", "plain Arabic, no code names")
         print("PASS: the gate holds the owner's five escape findings, each with its assumption")
+
+    def test_a_rule_with_no_number_says_its_holding_is_the_assumption(self):
+        """Review N1: «الحد المستخدم…» only after a rule with a threshold."""
+        cases = (("EXIT_COUNT", "دور فوق الأرضي بلا درج يصل إليه، ويحتاج درجًا واحدًا على الأقل.", "كل دور فوق الأرضي يلزمه درج", ASSUMPTION_RULE),
+                 ("EXIT_COUNT", "دور سكني فوق الثالث يحتاج مخرجين (درجين منفصلين) وفيه 1 فقط.", "من الدور الرابع فما فوق", ASSUMPTION),
+                 ("EXIT_COUNT", "دور يتجاوز 49 شخصًا (600 م² ÷ 9.3) يحتاج مخرجين (درجين منفصلين) وفيه 1 فقط.", "يتجاوز عدد شاغليه 49 شخصًا", ASSUMPTION),
+                 ("EXIT_SEPARATION", "البابان متقاربان.", "ثلث قطر الدور", ASSUMPTION),
+                 ("WAREHOUSE_EGRESS_DISTANCE", "مسار الهروب 80 م.", "أقرب مخرج على", ASSUMPTION),
+                 ("WAREHOUSE_NO_PERSONNEL_EXIT", "لا باب للأفراد.", "باب للأفراد", ASSUMPTION_RULE),
+                 ("WAREHOUSE_HALL_NO_EXIT", "الصالة بلا مخرج.", "مخرج للأفراد على جدارها", ASSUMPTION_RULE))
+        for code, message, rule, assumption in cases:
+            with self.subTest(code=code, message=message):
+                text = TR.gate_item({"code": code, "message": message, "severity": "error"})["message"]
+                self.assertIn(rule, text)
+                self.assertTrue(text.endswith(assumption), text)
+                self.assertIn("افتراض", text)
+        print("PASS: a rule with no number says its holding approval is the assumption; a threshold says the threshold")
 
     def test_a_version_approved_before_keeps_its_approval(self):
         """A version approved before the gate existed is not re-reviewed by it (D1-99

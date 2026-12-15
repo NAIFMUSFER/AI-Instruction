@@ -105,6 +105,9 @@ def failure_message(code):
     else the plain «لم يكتمل التصميم»."""
     if code in SIZE_REFUSALS:
         return _ERRORS[TOO_LARGE]
+    if code == CLOSED_TYPE:
+        import acs_type_scopes as TS
+        return TS.design_job_message()       # read after the paid run; nothing saved or served (S1)
     if code in _ERRORS:
         return message(code)
     import acs_workspace_service as SERVICE
@@ -238,6 +241,17 @@ def _provider_stopped(row):
     if stopped is None and isinstance(row.get("checkpoint"), dict):
         stopped = row["checkpoint"].get("provider_failure")
     return row.get("error_code") in D.PROVIDER_FAILURES or stopped in D.PROVIDER_FAILURES
+
+
+CLOSED_TYPE = "TRIAL_TYPE_CLOSED"
+
+
+def files_withheld(row):
+    """True for a design refused at its admission because its own type is closed
+    during the trial (FB-01, S1): its drawings, model and report are a clinic's or
+    a hospital's, so none is served or copied to our Storage. The run still counts
+    against the account's designs (counts_as_design): it was paid for."""
+    return isinstance(row, dict) and row.get("error_code") == CLOSED_TYPE
 
 
 def counts_as_design(row):
@@ -967,6 +981,11 @@ def parsed_building(raw):
         raise _refuse("DESIGNER_OUTPUT_INVALID")
     building = D.normalise_building(building)
     _without_authority(building)
+    import acs_type_scopes as TS
+    if TS.plan_type(building) in TS.closed_types():
+        # Its own type before its size (FB-01, S1): a hospital too large to save is
+        # still a hospital, so its files are withheld like any other (files_withheld).
+        raise PlanError(CLOSED_TYPE, TS.design_job_message())
     if compact_bytes(building) > _max_bytes():
         raise _refuse(TOO_LARGE)            # what the review would refuse, said before it runs
     return building
@@ -1022,13 +1041,13 @@ def admit(store, project_id, actor_id, row, building):
     brief = command.get("brief") or ""
     admitted = {"brief": brief, "requirements": D.requirements_for(building, stated, brief),
                 "expected_head": row.get("expected_head")}
+    # The design's own type is the last check, whatever the brief or the upload said
+    # (FB-01, B1): one of a type closed during the trial is not saved; the job fails
+    # with TRIAL_TYPE_CLOSED and its files are not served (files_withheld).
+    import acs_type_scopes as TS
+    TS.refuse_closed_plan(building, brief, read_from_file=False)
     # A stated room size the designer could not fit, with the largest clear size
     # that fits and why, rides on the owner's row as «مقاس مقترح» (owner 2026-12-01).
-    if command.get("source_id") is not None:
-        # Drawn from the owner's uploaded plan: only the design names its type, so
-        # one of a type closed during the trial is not saved (FB-01).
-        import acs_type_scopes as TS
-        TS.refuse_closed_plan(building, brief)
     import acs_room_dimensions as RD
     RD.proposals(building, admitted["requirements"])
     return SERVICE._admit_generated(store, project_id, actor_id, admitted, building, ws, source_receipt=None,
@@ -1455,8 +1474,11 @@ def _fail_finished(store, project_id, row, code, client=None, checkpoint=None):
     our own Storage like a saved design's, so the paid files are never lost.
     ``checkpoint`` adds what the run's end showed: how many files it kept, and
     the provider's code when the provider stopped it."""
+    if code == CLOSED_TYPE:
+        # A design of a type closed during the trial (S1): nothing of it is kept.
+        checkpoint = dict(checkpoint or {}, files=0)
     failed = _fail(store, project_id, row, code, checkpoint, client)
-    mirror_later(store, project_id, failed, client)
+    mirror_later(store, project_id, failed, client)    # none for a withheld design (_kept)
     return failed
 
 
@@ -1678,7 +1700,7 @@ def _kept(row):
     after its session wrote files: live 2026-11-29, a hospital too large to save)
     and its session is known. A run still going, or a start that opened no
     session, has nothing to keep."""
-    return (is_designer(row) and row.get("state") in ("SUCCEEDED", "FAILED")
+    return (is_designer(row) and row.get("state") in ("SUCCEEDED", "FAILED") and not files_withheld(row)
             and isinstance(row["checkpoint"].get("session_id"), str) and bool(row["checkpoint"]["session_id"]))
 
 
@@ -1780,6 +1802,7 @@ def files(project_id, row, client=None, store=None):
     job of another kind is refused."""
     if not is_designer(row):
         raise PlanError("REVISION_NOT_FOUND", "لا توجد ملفات تصميم لهذه المهمة.")
+    _refuse_withheld(row)
     stored = _stored_list(store, project_id, row)
     if stored is not None:
         return [{"file_id": e["file_id"], "filename": e["filename"], "size_bytes": e["size"]} for e in stored]
@@ -1800,9 +1823,17 @@ def file(project_id, row, file_id, client=None, store=None):
     return name, data
 
 
+def _refuse_withheld(row):
+    """A design of a type closed during the trial serves no file (S1)."""
+    if files_withheld(row):
+        raise PlanError("REVISION_NOT_FOUND", "ملفات هذا التصميم غير متاحة: وجدناه لمبنى صحي، "
+                        "وهذا النوع غير متاح في الفترة التجريبية بعد.")
+
+
 def _file(project_id, row, file_id, client=None, store=None):
     if not is_designer(row):
         raise PlanError("REVISION_NOT_FOUND", "لا توجد ملفات تصميم لهذه المهمة.")
+    _refuse_withheld(row)
     stored = _stored_list(store, project_id, row)
     if stored is not None:
         entry = next((e for e in stored if e["file_id"] == file_id), None)
@@ -1883,7 +1914,8 @@ def recoverable(row):
     # Refused at the save, by the review's or the store's own code. A run that
     # wrote no readable building (the designer's codes) or one too large for a
     # version would be refused the same way again: not offered.
-    refused_at_save = not (isinstance(code, str) and code.startswith("DESIGNER_")) and code not in SIZE_REFUSALS
+    refused_at_save = not (isinstance(code, str) and code.startswith("DESIGNER_")) and code not in SIZE_REFUSALS \
+        and code != CLOSED_TYPE           # a type closed during the trial is refused again (S1)
     return (is_designer(row) and row.get("state") == "FAILED" and not row.get("revision_id") and refused_at_save
             and isinstance(checkpoint.get("session_id"), str) and bool(checkpoint["session_id"]))
 
@@ -2081,7 +2113,7 @@ def reimport(store, project_id, actor_id, command):
     # A design of a type closed during the trial (FB-01) is not imported again.
     import acs_type_scopes as TS
     TS.refuse_closed(brief)
-    TS.refuse_closed_plan(building, brief)
+    TS.refuse_closed_plan(building, brief, read_from_file=False)
     import acs_room_dimensions as RD
     RD.proposals(building, admitted["requirements"])
     head = _comparable(ws.get(expected)) if expected is not None else None

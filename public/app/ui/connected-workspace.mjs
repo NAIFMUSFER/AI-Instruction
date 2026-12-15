@@ -14,7 +14,7 @@ import {svgPath} from '../core/room-shape.mjs';
 import {ambiguousTarget} from '../core/chat-target.mjs';
 import {journey} from '../core/journey.mjs';
 import {attachVoiceInput} from './voice-input.mjs';
-import {metricNames,unavailableReasons} from './review-words.mjs';
+import {findingsLine,metricNames,unavailableReasons} from './review-words.mjs';
 import {typeScope} from './type-scope.mjs';
 import {NOT_DONE_LEAD,fillNotDone,notDoneLead,notDoneRows} from './not-done.mjs';
 import {createReferenceConsent} from './reference-consent.mjs';
@@ -763,14 +763,9 @@ function approvalBlocker(){
   const grader=state.authority?.grader;
   if(state.authority?.can_approve_concept===true&&grader)return {text:'الفحوصات التخطيطية جاهزة، لكن المراجع الآلي المستقل '+(grader.verdict==='rejected'?'رفض هذا التصميم':'لم يكمل التحقق من هذا التصميم')+'. اقرأ السبب أدناه، ولا يُعتمد إلا بإقرارك.'};
   if(state.authority?.can_approve_concept===true)return {text:state.authority.source_transcription===true?TRANSCRIPTION.ready:'الفحوصات التخطيطية جاهزة للمراجعة والاعتماد المبدئي.'};
-  // FB-01: an escape finding the interim gate holds: a saved draft, «غير قابل للاعتماد».
-  const gate=state.acceptance_gate;
-  if(gate?.label_ar)return {text:gate.label_ar+': '+(gate.line_ar||'')};
   const findings=(Array.isArray(state.review_findings)?state.review_findings:packet.review?.issues||[]).filter(issue=>issue.severity!=='advisory');
-  const others=findings.filter(issue=>!autoRoofFinding(issue));
-  if(findings.length&&!others.length)return {text:'يمنع الاعتماد: ملاحظات على السطح الافتراضي فقط. أزل السطح الافتراضي ثم اعتمد النسخة.',fix:'roof'};
-  if(others.length===1)return {text:'يمنع الاعتماد: ملاحظة واحدة — '+(issueNames[others[0].code]||'ملاحظة تحتاج المراجعة')+'. راجعها في «ملاحظات المراجعة».'};
-  if(others.length)return {text:'يمنع الاعتماد: '+notesCount(others.length)+' في «ملاحظات المراجعة». عالجها ثم اعتمد المخطط.'};
+  // FB-01: a draft the interim gate holds, «غير قابل للاعتماد», says it with any other blocking finding.
+  const line=findingsLine(state.acceptance_gate,findings,autoRoofFinding,issueNames);if(line)return line;
   const scope=['rectangular_geometry','program','topology','vertical_circulation'].find(key=>packet.review?.scopes?.[key]!=='PASS');
   return {text:scope?'يمنع الاعتماد: لم يكتمل فحص '+scopeNames[scope]+'. حدّث المشروع، وإن بقي اطلب المعالجة في المحادثة.':'يمنع الاعتماد: لم تكتمل الفحوصات بعد. حدّث المشروع ثم حاول مجددًا.'};
 }
@@ -2855,7 +2850,7 @@ function mount(){
   plotRules=createPlotRules(root,{storageKey:()=>draftKey()+':plot',issueNames,scopeNames});
   consent=createReferenceConsent({$,read:body=>fetchApi(body),write:body=>api(body),view:()=>{const rid=state?.revision_id;
     return {rid,approved:loadedRevisionSelected()&&!!state?.history?.some(v=>v.revision_id===rid&&v.state==='APPROVED'),head:headRevisionSelected(),busy:busy||!!pendingJob};}});
-  briefReader=createBriefReader(root,{api,confirmPaid,briefEditor,onError:safeError,storageKey:()=>draftKey()+':program',
+  briefReader=createBriefReader(root,{api,confirmPaid,briefEditor,onError:safeError,chosenType:()=>typePick.chosen(),storageKey:()=>draftKey()+':program',
     jobKey:()=>'acs_brief_read_job:'+window.ACS_AUTH.storageScope(),localDraftKeys:()=>[draftKey(),draftKey()+':residential',draftKey()+':plot']});
   // Optional sizes (building block, setbacks, parking, extra requirements) sit
   // under one «تفاصيل إضافية» so the description and the land stay in view.

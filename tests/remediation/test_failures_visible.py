@@ -35,6 +35,7 @@ import acs_generation_job as JOBS  # noqa: E402
 import acs_logging  # noqa: E402
 import acs_plan_review as PR  # noqa: E402
 import acs_plan_store as STORE  # noqa: E402
+import acs_type_scopes as TS  # noqa: E402
 import acs_supabase_plan_store as SUPA  # noqa: E402
 import acs_workspace_http as H  # noqa: E402
 import acs_workspace_service as S  # noqa: E402
@@ -335,7 +336,9 @@ class Store(SQLitePlanStoreAdapter):
         self.patches.append(payload)
 
 
-class LargeDesign(unittest.TestCase):
+class DesignerRun(unittest.TestCase):
+    """A design ending in the stand-in Managed Agents API, saved to SQLite."""
+
     def setUp(self):
         DW._LAST.clear()
         self.tmp = tempfile.TemporaryDirectory()
@@ -360,6 +363,17 @@ class LargeDesign(unittest.TestCase):
         self.api.finish(SID, building=raw)
         DW._LAST.clear()
         return DW.advance(self.store, PROJECT, ACTOR, self.row(), client=self.api.client())
+
+
+class LargeDesign(DesignerRun):
+    def setUp(self):
+        super().setUp()
+        # FB-01: hospitals are closed during the trial, checked before a design's size
+        # (TheTrialClosureComesBeforeTheSize below). These tests hold the size rules
+        # the live hospital met, with the closure lifted, as they stand after it.
+        lifted = patch.object(TS, "closed_types", frozenset)
+        lifted.start()
+        self.addCleanup(lifted.stop)
 
     def test_a_hospital_past_the_old_limit_is_saved(self):
         building = hospital()
@@ -438,6 +452,33 @@ class LargeDesign(unittest.TestCase):
         with patch.object(DW, "BUILDING_RAW_MAX_BYTES", 1000):
             failed = self.run_design(json.dumps(hospital(floors=1, cols=2, rows=2, beds=1)).encode("utf-8"))
         self.assertEqual(failed["error_code"], DW.TOO_LARGE)
+
+
+class TheTrialClosureComesBeforeTheSize(DesignerRun):
+    """FB-01, review S1: a hospital's design, read once the paid run has ended (a
+    run started before the closure, or a drawing that named no type), is refused by
+    its own type before its size. Too large to save or not, nothing of it is saved,
+    served or copied to our storage, and the run still counts."""
+
+    def assertWithheld(self, failed):
+        self.assertEqual((failed["state"], failed["error_code"]), ("FAILED", DW.CLOSED_TYPE))
+        self.assertFalse(DW._kept(failed), "not copied to our storage")
+        self.assertEqual(self.store.patches[-1]["checkpoint"]["files"], 0)
+        view = H._job_view(failed)["job"]
+        self.assertIs(view["files"], False)
+        self.assertIs(view["counted"], True, "the paid run still counts")
+        self.assertIn("فلم يُحفظ شيء من هذا التصميم", view["error_message"])
+        with self.assertRaises(PlanError) as refused:
+            DW.files(PROJECT, failed, self.api.client())
+        self.assertEqual(refused.exception.code, "REVISION_NOT_FOUND")
+        self.assertIsNone(S.workspace(self.store, PROJECT, ACTOR).head, "nothing was saved")
+
+    def test_a_hospital_past_the_limit_is_a_hospital_not_a_building_too_large(self):
+        with patch.object(PR, "MAX_NODES", 50_000):
+            self.assertWithheld(self.run_design(json.dumps(hospital(), ensure_ascii=False).encode("utf-8")))
+
+    def test_a_hospital_that_fits_is_refused_the_same(self):
+        self.assertWithheld(self.run_design(json.dumps(hospital(floors=1, cols=2, rows=2, beds=1)).encode("utf-8")))
 
 
 class StoreLimits(unittest.TestCase):

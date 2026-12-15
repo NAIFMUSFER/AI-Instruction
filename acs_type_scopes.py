@@ -23,8 +23,9 @@ Types closed during the trial (acs_programs.json "trial_closed", readiness FB-01
   refuse_closed(brief, explicit)    raises TRIAL_TYPE_CLOSED for such a request,
                                     before any job or paid call
   closed_plan(model, brief, explicit) / refuse_closed_plan(...)
-                                    the same for a plan read from an uploaded file,
-                                    by the plan's own type, at its admission
+                                    the same for any plan at its admission (a plan
+                                    read from a file, a design, a quick result), by
+                                    the plan's own type first: the last check
   closed_tie(brief, explicit)       the question for words that tie a closed type
                                     with an open one, else ""
 """
@@ -152,19 +153,69 @@ def _chosen(explicit, brief):
     return None
 
 
+_VOCABULARY = None
+
+
+def _vocabulary():
+    """[(type, pattern, after, before)] compiled from acs_programs.closed_vocabulary."""
+    global _VOCABULARY
+    if _VOCABULARY is None:
+        import acs_programs as P
+        _VOCABULARY = [(v["type"], re.compile(v["pattern"], re.I), re.compile(v["after"], re.I) if v["after"] else None,
+                        re.compile(v["before"], re.I) if v["before"] else None) for v in P.closed_vocabulary()]
+    return _VOCABULARY
+
+
+def closed_hits(text, type_id=None):
+    """[(index, type)] of the words of the closed vocabulary in ``text`` (lower
+    case) that their guards allow, first first: not a home or school clinic
+    («عيادة منزلية»), not a place («قرب المستشفى»)."""
+    text = str(text or "")
+    out = []
+    for tid, pattern, after, before in _vocabulary():
+        if type_id is not None and tid != type_id:
+            continue
+        for m in pattern.finditer(text):
+            if (after is None or not after.match(text, m.end())) \
+                    and (before is None or not before.search(text[:m.start()])):
+                out.append((m.start(), tid))
+    order = list(_trial().get("types") or ())
+    return sorted(out, key=lambda hit: (hit[0], order.index(hit[1])))
+
+
+def _unplaced(text):
+    """``text`` with each closed word named as a place («قرب المستشفى», «تابع
+    لمستشفى», «بجوار المستشفى») blanked, the same length: a hospital beside the
+    building is not a request for a hospital (review S2). Only the closure reads
+    it so; the type reader's own reading of the brief is unchanged."""
+    text = str(text or "")
+    spans = [m.span() for _, pattern, _, before in _vocabulary() if before is not None
+             for m in pattern.finditer(text) if before.search(text[:m.start()])]
+    for start, end in spans:
+        text = text[:start] + " " * (end - start) + text[end:]
+    return text
+
+
 def _read_closed(brief):
     """The closed type the owner's own words name, else None. Sure, or tied only
-    with another closed type; a tie with an open type is asked, never refused."""
+    with another closed type; a tie with an open type is asked, never refused.
+    When no open type is sure either, a word of the closed vocabulary the type
+    reader does not weigh («مستوصف», «مركز صحي», «عياده», «عيادتين», «مستشفي») names
+    the type (B1): his words first, else the whole brief."""
     import acs_programs as P
     closed = closed_types()
-    text = str(brief or "")
-    reading = P.read_type(P.owner_words(text))
+    text = _unplaced(brief)                  # a hospital named as a place is not asked for (S2)
+    own = P.owner_words(text)
+    reading = P.read_type(own)
     if not reading["score"] or reading["score"] < P._SURE:
         reading = P.read_type(text)          # his words name none: the whole brief
     if reading["type"] in closed and (reading["score"] or 0) >= P._SURE \
             and (reading["confident"] or reading["runner_up"] in closed):
         return reading["type"]
-    return None
+    if reading["type"] in closed or (reading["score"] or 0) >= P._SURE:
+        return None                          # an open type is sure, or a tie is asked
+    hits = [h for h in closed_hits(own.lower()) or closed_hits(text.lower()) if h[1] in closed]
+    return hits[0][1] if hits else None
 
 
 def _words(brief, type_id):
@@ -175,10 +226,12 @@ def _words(brief, type_id):
     low = own.lower()
     if len(low) != len(own):
         low = own
+    low = _unplaced(low)                     # same length: a place is never the quoted word
     program = P.PROGRAMS.get(type_id) or {}
     guards = program.get("guards") or {}
     hits = [i for kw in list(program.get("strong") or []) + list(program.get("weak") or [])
             for i in (P._found(low, kw.lower(), guards.get(kw)),) if i >= 0]
+    hits += [i for i, _ in closed_hits(low, type_id)]
     if not hits:
         return ""
     at = min(hits)
@@ -188,6 +241,8 @@ def _words(brief, type_id):
     lead = len(segment) - len(segment.lstrip())
     segment, at = segment.strip(), at - start - lead
     limit = int(_trial().get("words_max") or 60)
+    if segment in (type_name(type_id), "ال" + type_name(type_id)):
+        return ""                            # «طلبت تصميم مستشفى», not «مستشفى («مستشفى»)» (N2)
     if len(segment) <= limit:
         return segment
     begin = 0 if at < limit - 20 else segment.rfind(" ", 0, max(0, at - 15)) + 1
@@ -220,37 +275,74 @@ def refuse_closed(brief, explicit=None):
         raise PlanError("TRIAL_TYPE_CLOSED", found["message"])
 
 
+def plan_type(model):
+    """The type a plan names itself (its meta "type", else "building_type"): a
+    program id, or words that name one («polyclinic», «medical_center»); None when
+    it names none."""
+    import acs_programs as P
+    meta = model.get("meta") if isinstance(model, dict) and isinstance(model.get("meta"), dict) else {}
+    for key in ("type", "building_type"):
+        raw = meta.get(key)
+        raw = raw.strip().lower() if isinstance(raw, str) else ""
+        if raw in P.PROGRAMS:
+            return raw
+        words = " ".join(raw.replace("_", " ").replace("-", " ").split())
+        found = (_read_closed(words) or _named(_unplaced(words))) if words else None
+        if found is not None:
+            return found
+    return None
+
+
 def closed_plan(model, brief="", explicit=None):
-    """The closed type of a plan read from the owner's file, else None: the owner's
-    choice wins; otherwise the plan's own type (building_type)."""
+    """The closed type of a plan at its admission, else None: the plan's own type
+    first, whatever the owner chose or wrote (a design returned as a hospital under
+    «نوع المبنى: فيلا» is a hospital); a plan that names no type is held to the
+    owner's choice, else to the type his words name (closed_request's reading)."""
     closed = closed_types()
+    own = plan_type(model)
+    if own is not None:
+        return own if own in closed else None
     chosen = _chosen(explicit, brief)
     if chosen is not None:
         return chosen if chosen in closed else None
-    type_id = building_type(model, brief)
-    return type_id if type_id in closed else None
+    return _read_closed(brief)
 
 
-def refuse_closed_plan(model, brief="", explicit=None):
-    """Raise TRIAL_TYPE_CLOSED when a plan read from a file is of a closed type: it
-    is not saved, and nothing paid follows its reading."""
+def refuse_closed_plan(model, brief="", explicit=None, *, read_from_file=True):
+    """Raise TRIAL_TYPE_CLOSED when a plan is of a closed type: it is not saved.
+    ``read_from_file``: the plan was read from the owner's file (its words say
+    so); else it is a design or a generated plan."""
     type_id = closed_plan(model, brief, explicit)
     if type_id is not None:
         from acs_plan_review import PlanError
-        raise PlanError("TRIAL_TYPE_CLOSED", _trial()["file_ar"] % type_name(type_id))
+        raise PlanError("TRIAL_TYPE_CLOSED", _trial()["file_ar" if read_from_file else "plan_ar"] % type_name(type_id))
 
 
 def closed_note(reading):
-    """«"عيادة" غير متاح في الفترة التجريبية بعد.» for a question that offers a
-    closed type, else ""."""
+    """«نوع «عيادة» غير متاح في الفترة التجريبية بعد.» for a question whose
+    reading holds a closed type, else ""."""
     reading = reading or {}
     names = [type_name(t) for t in (reading.get("type"), reading.get("runner_up")) if t in closed_types()]
     return " ".join(_trial()["answer_ar"] % n for n in names if n)
 
 
+def closed_question(reading):
+    """The question for an unsure reading. A closed type is never offered as an
+    answer (N2): «هل تقصد «فيلا» أم نوعًا آخر؟ نوع «عيادة» غير متاح في الفترة
+    التجريبية بعد.»; any other reading is acs_programs.type_question's."""
+    import acs_programs as P
+    reading = reading or {}
+    pair = [t for t in (reading.get("type"), reading.get("runner_up")) if t]
+    shut = [t for t in pair if t in closed_types()]
+    open_ = [t for t in pair if t not in closed_types()]
+    if shut and open_:
+        return _trial()["tie_ar"] % type_name(open_[0]) + " " + closed_note(reading)
+    return (P.type_question(reading) + " " + closed_note(reading)).strip()
+
+
 def closed_tie(brief, explicit=None):
     """For words that name a closed type and an open one equally, with no choice of
-    the owner's: the question «هل تقصد … أم …؟» with the closed one said, else ""."""
+    the owner's: closed_question's question, else ""."""
     import acs_programs as P
     if _chosen(explicit, brief) is not None:
         return ""
@@ -258,13 +350,19 @@ def closed_tie(brief, explicit=None):
     pair = {reading["type"], reading["runner_up"]}
     if (reading["score"] or 0) >= P._SURE and reading["runner_up_score"] == reading["score"] \
             and reading["runner_up"] is not None and len(closed_types() & pair) == 1:
-        return (P.type_question(reading) + " " + closed_note(reading)).strip()
+        return closed_question(reading)
     return ""
 
 
 def file_job_message():
     """A failed job's reason when the plan read from the owner's file was of a closed type."""
     return _trial().get("file_job_ar")
+
+
+def design_job_message():
+    """A designer run's reason when its design was of a closed type: read after the
+    paid run, nothing saved, its drawings and files not served (S1)."""
+    return _trial().get("design_job_ar")
 
 
 def example_message(type_id):

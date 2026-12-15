@@ -68,6 +68,33 @@ def clinic_model():
     return json.loads((FIXTURES / "healthcare" / "clinic_compliant.json").read_text(encoding="utf-8"))
 
 
+def hospital_model():
+    return json.loads((FIXTURES / "healthcare" / "hospital_compliant.json").read_text(encoding="utf-8"))
+
+
+# Review B1: a clinic or a hospital named in words the type reader does not weigh
+# (the reviewer's table), with the type each resolves to.
+VOCABULARY = (
+    ("أبغى مستوصف من دورين فيه استقبال وصيدلية وست غرف كشف.", "clinic"),
+    ("مستشفي صغير من دورين فيه طوارئ", "hospital"),
+    ("عياده اسنان صغيره فيها استقبال وانتظار", "clinic"),
+    ("أبغى عيادتين أسنان صغيرتين", "clinic"),
+    ("مركز صحي أولي من دور واحد فيه استقبال وغرف كشف وصيدلية", "clinic"),
+    ("مركز رعاية صحية أولية", "clinic"),
+    ("مركز غسيل كلى", "clinic"),
+    ("مركز أشعة ومختبر", "clinic"),
+    ("Medical center with 6 consultation rooms", "clinic"),
+)
+# Review S2: a hospital named as a place is not a hospital request.
+NEAR_A_HOSPITAL = ("سكن للأطباء من ثلاثة أدوار قرب المستشفى", "مبنى سكن ممرضات من أربعة أدوار تابع لمستشفى")
+# The review's «checked and found correct» list stays as it was: not refused.
+STILL_OPEN = ("فيلا فيها عيادة منزلية صغيرة", "مدرسة ابتدائية فيها عيادة مدرسية", "مدرسة ابتدائية فيها مركز صحي وملعب",
+              "فندق من ستة أدوار فيه عيادة صغيرة", "عمارة سكنية من أربعة أدوار، في الأرضي عيادات",
+              "مبنى تجاري فيه محلات وعيادات", "مستودع أدوية ومستلزمات طبية", "صيدلية كبيرة", "دار رعاية مسنين")
+# An open «نوع المبنى: …» line (the designer's answer line, or one pasted) over hospital words.
+TYPE_LINE_OVER_A_HOSPITAL = "مستشفى عام ٥٠ سرير فيه طوارئ وعمليات\nنوع المبنى: فيلا"
+
+
 def generate(brief, **extra):
     return dict({"action": "generate", "job_id": JOB, "brief": brief,
                  "requirements": [{"id": "width", "metric": "site_width_m", "expected": 20, "source": "requested",
@@ -227,6 +254,31 @@ class EveryServerPathRefuses(ProviderCount):
                 self.refused(lambda: BRIEF.read_command(read(brief)), words)
         print("PASS: the paid brief reading refuses a clinic and a hospital")
 
+    def test_brief_reading_honours_the_chosen_type_as_generation_does(self):
+        # Review S2: the reader page sends the project's chosen type (brief-reader.mjs);
+        # an open type he chose is his building, a closed one is refused, as generation_command.
+        def outcome(call):
+            try:
+                call()
+            except PlanError as exc:
+                return exc.code
+            return None
+        for brief, _ in list(CLOSED.values()) + [(b, None) for b in NEAR_A_HOSPITAL]:
+            for chosen in ("villa", "apartment", "clinic", "hospital", "VILLA"):
+                with self.subTest(brief, chosen=chosen):
+                    read_as = outcome(lambda: BRIEF.read_command(dict(read(brief), building_type=chosen)))
+                    generated_as = outcome(lambda: S.generation_command(generate(brief, building_type=chosen)))
+                    self.assertEqual(read_as == "TRIAL_TYPE_CLOSED", generated_as == "TRIAL_TYPE_CLOSED")
+                    self.assertEqual(read_as == "TRIAL_TYPE_CLOSED", chosen.lower() in ("clinic", "hospital"))
+        self.assertEqual(BRIEF.read_command(dict(read(CLOSED["clinic"][0]), building_type="VILLA"))["building_type"],
+                         "villa")
+        for wrong in ("castle", 7, ""):
+            with self.subTest(wrong=wrong):
+                self.assertEqual(outcome(lambda: BRIEF.read_command(dict(read(CLOSED["clinic"][0]),
+                                                                          building_type=wrong))),
+                                 "INVALID_BUILDING_TYPE")
+        print("PASS: the brief reading takes the chosen type as generation does: an open one is his building")
+
     def test_the_designer_start_and_its_confirmation(self):
         for type_id, (brief, words) in CLOSED.items():
             with self.subTest(type_id):
@@ -345,6 +397,118 @@ class UploadsAndImports(ProviderCount):
             self.refused(lambda: DW.admit(st, PROJECT, ACTOR, row, AD.normalise_building(clinic_model())))
             self.assertIsNone(S.workspace(st, PROJECT, ACTOR).head)
         print("PASS: a design drawn from an uploaded clinic is not saved")
+
+
+class TheClosedVocabulary(ProviderCount):
+    """Review B1: the closure reads the closed vocabulary (building_words.other_use, the
+    programs' strong words and trial_closed.words, with ة/ه and the dual), on every start."""
+    def test_each_word_of_the_review_is_refused_on_every_start(self):
+        for brief, type_id in VOCABULARY:
+            with self.subTest(brief):
+                found = TS.closed_request(brief)
+                self.assertEqual(found and found["type"], type_id)
+                self.assertTrue(found["words"], "the owner's own words are quoted")
+                self.refused(lambda: S.generation_command(generate(brief)), found["words"])
+                self.refused(lambda: DW.design_command(design(brief)), found["words"])
+                self.refused(lambda: DW.held_rows(held(brief)), found["words"])
+                if len(brief.strip()) >= 20:
+                    self.refused(lambda: BRIEF.read_command(read(brief)), found["words"])
+                temp, st = sqlite_store()
+                with temp:
+                    runner = Runner()
+                    self.refused(lambda: S.generate_and_save(st, PROJECT, ACTOR, generate(brief), runner=runner))
+                    self.assertEqual(runner.calls, [], "no paid generation")
+        print("PASS: «مستوصف», «مستشفي», «عياده», «عيادتين», «مركز صحي», «مركز رعاية صحية», «مركز غسيل كلى», "
+              "«مركز أشعة» and \"medical center\" are refused before any paid call")
+
+    def test_a_hospital_named_as_a_place_is_not_a_hospital_request(self):
+        for brief in NEAR_A_HOSPITAL:
+            with self.subTest(brief):
+                self.assertIsNone(TS.closed_request(brief))
+                self.assertIsNone(TS.closed_request(brief + "\nنوع المشروع: سكني"))
+                for call in (lambda: S.generation_command(generate(brief)), lambda: BRIEF.read_command(read(brief)),
+                             lambda: DW.design_command(design(brief))):
+                    try:
+                        call()
+                    except PlanError as exc:
+                        self.assertNotEqual(exc.code, "TRIAL_TYPE_CLOSED", str(exc))
+        self.assertEqual(TS.closed_request("نبي مستشفى قرب البحر من ثلاثة أدوار")["type"], "hospital",
+                         "a hospital he asks for is still one")
+        print("PASS: «سكن للأطباء قرب المستشفى» and «سكن ممرضات تابع لمستشفى» are not refused")
+
+    def test_what_was_right_before_stays_right(self):
+        for brief in STILL_OPEN:
+            with self.subTest(brief):
+                self.assertIsNone(TS.closed_request(brief))
+        print("PASS: a home or school clinic, a hotel's clinic, clinics on a ground floor, a medicine store, "
+              "a pharmacy and a care home are not refused")
+
+    def test_the_message_says_how_to_choose_another_type_and_never_repeats_the_type_word(self):
+        message = TS.closed_request("مستشفى")["message"]
+        self.assertTrue(message.startswith("طلبت تصميم مستشفى، وهذا النوع"), message)
+        self.assertTrue(message.endswith("وإن كنت تقصد نوعًا آخر فاختر نوع المبنى فوق الوصف ثم أعد الطلب."), message)
+        self.assertEqual(TS.closed_note({"type": "villa", "runner_up": "clinic"}),
+                         "نوع «عيادة» غير متاح في الفترة التجريبية بعد.")
+        print("PASS: the refusal ends with how to choose another type; «مستشفى» is not said twice")
+
+    def test_a_tie_offers_only_the_open_type(self):
+        question = TS.closed_tie("أبغى فيلا وعيادة على أرض 20 × 30 م")
+        self.assertEqual(question, "هل تقصد «فيلا» أم نوعًا آخر؟ نوع «عيادة» غير متاح في الفترة التجريبية بعد.")
+        with self.assertRaises(PlanError) as caught:
+            S.generation_command(generate("أبغى فيلا وعيادة على أرض 20 × 30 م"))
+        self.assertEqual(str(caught.exception), question + " اختر نوع المبنى فوق الوصف ثم أعد الطلب.")
+        print("PASS: a tie asks about the open type and says the closed one")
+
+
+class ThePlansOwnTypeIsTheLastCheck(ProviderCount):
+    """Review B1: every admission, designer or quick, upload or brief, checks the saved
+    plan's own type last (a designer job already running at deploy time included)."""
+    def admit(self, brief, building, **resume):
+        import acs_agent_designer as AD
+        temp, st = sqlite_store()
+        with temp:
+            row = {"id": JOB, "expected_head": None, "resume_command": dict({"brief": brief, "action": "design"}, **resume)}
+            message = self.refused(lambda: DW.admit(st, PROJECT, ACTOR, row, AD.normalise_building(building)))
+            self.assertIsNone(S.workspace(st, PROJECT, ACTOR).head, "nothing saved")
+        return message
+
+    def test_a_design_of_a_brief_driven_clinic_or_hospital_is_not_saved(self):
+        for brief, building, name in (("أبغى مستوصف من دورين فيه استقبال وصيدلية وست غرف كشف.", clinic_model(), "عيادة"),
+                                      ("مستشفي صغير من دورين فيه طوارئ", hospital_model(), "مستشفى"),
+                                      ("مركز صحي أولي من دور واحد فيه استقبال وغرف كشف وصيدلية", clinic_model(), "عيادة"),
+                                      ("أبغى فيلا من دورين على أرض 20 × 30 م", hospital_model(), "مستشفى")):
+            with self.subTest(brief):
+                message = self.admit(brief, building)
+                self.assertIn("وجدنا أن المخطط لمبنى " + name, message)
+        print("PASS: a design returned as a clinic or a hospital is not saved, whatever its brief said")
+
+    def test_an_open_type_line_over_hospital_words_is_held_by_the_designs_own_type(self):
+        self.assertIsNone(TS.closed_request(TYPE_LINE_OVER_A_HOSPITAL), "the owner's answer line decides the request")
+        DW.design_command(design(TYPE_LINE_OVER_A_HOSPITAL))            # accepted: the line is his choice
+        self.admit(TYPE_LINE_OVER_A_HOSPITAL, hospital_model())
+        print("PASS: «نوع المبنى: فيلا» over hospital words: the design returned as a hospital is not saved")
+
+    def test_a_plan_that_names_its_type_in_words_is_held_to_it(self):
+        for words, type_id in (("polyclinic", "clinic"), ("medical_center", "clinic"), ("مستوصف", "clinic"),
+                               ("Hospital", "hospital"), ("villa", None), ("مبنى سكن قرب المستشفى", None)):
+            with self.subTest(words):
+                self.assertEqual(TS.closed_plan({"meta": {"type": words}}, "", "villa"), type_id)
+        self.assertEqual(TS.closed_plan({"meta": {}}, "أبغى مستوصف من دورين فيه استقبال"), "clinic",
+                         "a plan that names no type is held to his words")
+        self.assertIsNone(TS.closed_plan({"meta": {}}, "أبغى مستوصف من دورين فيه استقبال", "apartment"))
+        print("PASS: the plan's own type comes first; a plan with none is held to the owner's choice, else his words")
+
+    def test_a_quick_result_of_a_closed_type_is_not_saved(self):
+        temp, st = sqlite_store()
+        with temp:
+            runner = Runner(clinic_model())
+            message = self.refused(lambda: S.generate_and_save(
+                st, PROJECT, ACTOR, generate("أبغى عمارة سكنية من ثلاثة أدوار", building_type="apartment"),
+                runner=runner))
+            self.assertEqual(len(runner.calls), 1, "the generation ran (a job from before the closure)")
+            self.assertIn("وجدنا أن المخطط لمبنى عيادة", message)
+            self.assertIsNone(S.workspace(st, PROJECT, ACTOR).head, "nothing saved")
+        print("PASS: a quick result whose own type is closed is not saved")
 
 
 class OpenTypesAreNotRefused(ProviderCount):

@@ -721,6 +721,8 @@ def _job_view(row):
         checkpoint = row.get("checkpoint") or {}
         counted = checkpoint.get("files")
         view["job"]["files"] = counted > 0 if type(counted) is int else bool(checkpoint.get("session_id"))
+        if DESIGNER.files_withheld(row):
+            view["job"]["files"] = False     # a design of a type closed during the trial (FB-01, S1)
         # Audit UXD-09: the failure card says whether this run used one of the account's designs.
         view["job"]["counted"] = DESIGNER.counts_as_design(row)
         if failed:

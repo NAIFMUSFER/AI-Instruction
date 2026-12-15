@@ -297,29 +297,31 @@ _REFERENCE = re.compile(r"\s*المرجع:.*$", re.S)
 
 
 def _rule(code, message):
-    """The gate's rule for a finding: the first of its code's rules whose «when»
-    words the finding's text holds, else its last rule."""
+    """(rule, assumption) for a finding: the first of its code's rules whose «when»
+    words the finding's text holds, else its last rule; and the sentence that says
+    it is an assumption: of its threshold, or (a rule with no number, review N1) of
+    its holding approval."""
     rules = GATE["rules"].get(code) or [{"rule_ar": ""}]
-    for rule in rules:
-        if rule.get("when") and rule["when"] in message:
-            return rule["rule_ar"]
-    text = rules[-1]["rule_ar"]
+    rule = next((r for r in rules if r.get("when") and r["when"] in message), rules[-1])
+    text = rule["rule_ar"]
     if "%s" in text:
         import warehouse_planning as WP
         text = text % ("%g" % WP.EGRESS_TRAVEL_M)
-    return text
+    return text, GATE["assumption_rule_ar" if rule.get("no_threshold") else "assumption_ar"]
 
 
 def gate_item(item):
     """One escape finding as the interim gate says it: «غير قابل للاعتماد», the
-    rule in plain Arabic, what the plan has, and the threshold as an assumption.
-    It blocks acceptance only; the plan is saved and shown as a draft."""
+    rule in plain Arabic, what the plan has, and an assumption: its threshold, or
+    for a rule with no number its holding approval. It blocks acceptance only; the
+    plan is saved and shown as a draft."""
     detail = _plain(_REFERENCE.sub("", str(item.get("message") or ""))).rstrip()
     if detail and detail[-1] not in ".؟!":
         detail += "."
+    rule, assumption = _rule(item.get("code"), detail)
     out = {"code": item.get("code"), "severity": "error", "acceptance_gate": True,
            "scope": item.get("scope") or "type_rules", "pack": item.get("pack") or item.get("topic"),
-           "message": GATE["message_ar"] % (_rule(item.get("code"), detail), detail, GATE["assumption_ar"])}
+           "message": GATE["message_ar"] % (rule, detail, assumption)}
     if isinstance(item.get("room_ref"), list):
         out["room_ref"] = list(item["room_ref"])
     return out

@@ -26,6 +26,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -34,6 +35,7 @@ import acs_agent_designer as D  # noqa: E402
 import acs_compiler as C  # noqa: E402
 import acs_designer_workspace as DW  # noqa: E402
 import acs_plan_drafting as DR  # noqa: E402
+import acs_type_scopes as TS  # noqa: E402
 import acs_workspace_service as S  # noqa: E402
 from acs_plan_persisted_commands import execute_persisted_plan_command  # noqa: E402
 from acs_plan_projection import project  # noqa: E402
@@ -126,6 +128,14 @@ def qa_clinic():
             "levels": [{"id": "L0", "index": 0, "name": "الدور الأرضي", "template": "level_0"},
                        {"id": "L1", "index": 1, "name": "الدور الأول", "template": "level_1"}],
             "floors": {"level_0": {"rooms": rooms(0)}, "level_1": {"rooms": rooms(1)}}}
+
+
+# FB-01: clinics and hospitals are closed during the trial at every save (the
+# plan's own type is the last check). The QA clinic here stands for one saved
+# before the closure, whose approved drawings, 3D and exports still open: it is
+# saved with the closure lifted. The closure itself: test_trial_type_gate.py.
+def trial_lifted():
+    return patch.object(TS, "closed_types", frozenset)
 
 
 class Approved:
@@ -228,7 +238,8 @@ class Fixtures(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.warehouse = Approved(qa_warehouse(), "مستودع تبريد")
-        cls.clinic = Approved(qa_clinic(), "مستوصف")
+        with trial_lifted():
+            cls.clinic = Approved(qa_clinic(), "مستوصف")
 
     @classmethod
     def tearDownClass(cls):

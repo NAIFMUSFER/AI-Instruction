@@ -14,15 +14,26 @@
   },
   "quick_generator": ["residential", "warehouse"],
   "trial_closed": {
-    "note": "Building types closed during the trial (readiness FB-01, D1-14): their engineering checks are not complete. Refused on every path before any paid call, keyed on the type the request resolves to (an owner's choice, else the owner's own words read by read_type, sure or tied only with another closed type): acs_type_scopes.closed_request. A plan read from an uploaded file is refused at admission by its own type (acs_type_scopes.closed_plan). The page hides their chips and starters and the visitor page says the same words (building-words.mjs trialClosed).",
+    "note": "Building types closed during the trial (readiness FB-01, D1-14): their engineering checks are not complete. Refused on every path before any paid call, keyed on the type the request resolves to (an owner's choice, else the owner's own words read by read_type, sure or tied only with another closed type, else, when no open type is sure, a word of the closed vocabulary): acs_type_scopes.closed_request. The closed vocabulary of a type is its building_words.other_use words, its program's strong words and the words below, read as whole words with their ة/ه spellings and duals (acs_programs.closed_vocabulary); a word followed by not_followed_by (a home or school clinic) does not count, and a word preceded by not_preceded_by (a place: near the hospital) is not a request for its type, whatever the type reader makes of it (acs_type_scopes._unplaced). Every plan is held to its own type when it is admitted, whatever its path (acs_type_scopes.closed_plan). The page hides their chips and starters and the visitor page reads the same words (building-words.mjs trialClosed).",
     "types": ["clinic", "hospital"],
-    "request_ar": "طلبت تصميم %s%s، وهذا النوع غير متاح في الفترة التجريبية بعد لأن فحوصه الهندسية لم تكتمل. لم يُرسل أي طلب إلى الذكاء الاصطناعي، ويمكنك تصميم نوع آخر من المباني.",
+    "words": {
+      "clinic": ["مستوصفات", "مركز صحي", "مركز رعاية صحية", "مركز رعايه صحية", "مجمع طبي", "مركز طبي",
+                 "مركز غسيل كلى", "مركز غسيل الكلى", "مركز أشعة", "مركز اشعة", "مركز الأشعة", "مركز الاشعة",
+                 "medical center", "medical centre", "polyclinic"],
+      "hospital": ["مستشفي"]
+    },
+    "not_followed_by": ["منزل", "مدرس"],
+    "not_preceded_by": ["قرب", "بالقرب من", "قريب من", "بجوار", "جنب", "بجانب", "مقابل", "تابع", "تابعة"],
+    "request_ar": "طلبت تصميم %s%s، وهذا النوع غير متاح في الفترة التجريبية بعد لأن فحوصه الهندسية لم تكتمل. لم يُرسل أي طلب إلى الذكاء الاصطناعي، ويمكنك تصميم نوع آخر من المباني. وإن كنت تقصد نوعًا آخر فاختر نوع المبنى فوق الوصف ثم أعد الطلب.",
     "edit_ar": "طلبت تعديل مخطط %s بالذكاء الاصطناعي، وهذا النوع غير متاح في الفترة التجريبية بعد لأن فحوصه الهندسية لم تكتمل. لم يُرسل أي طلب إلى الذكاء الاصطناعي، ونسختك المحفوظة باقية كما هي.",
     "example_ar": "طلبت فتح مثال %s، وهذا النوع غير متاح في الفترة التجريبية بعد لأن فحوصه الهندسية لم تكتمل. لم يُحفظ شيء في مشروعك، ويمكنك تصميم نوع آخر من المباني.",
     "file_ar": "قرأنا مخططك المرفوع فوجدناه مخطط %s، وهذا النوع غير متاح في الفترة التجريبية بعد لأن فحوصه الهندسية لم تكتمل، فلم يُحفظ. ملفك محفوظ، ويمكنك تصميم نوع آخر من المباني.",
+    "plan_ar": "وجدنا أن المخطط لمبنى %s، وهذا النوع غير متاح في الفترة التجريبية بعد لأن فحوصه الهندسية لم تكتمل، فلم يُحفظ. يمكنك تصميم نوع آخر من المباني.",
+    "design_job_ar": "قرأنا المخطط بعد انتهاء التصميم فوجدناه لمبنى صحي (عيادة أو مستشفى)، وهذا النوع غير متاح في الفترة التجريبية بعد لأن فحوصه الهندسية لم تكتمل، فلم يُحفظ شيء من هذا التصميم ولا تتوفر رسوماته ولا ملفاته. يمكنك تصميم نوع آخر من المباني.",
     "file_job_ar": "قرأنا مخططك المرفوع فوجدناه لمبنى صحي (عيادة أو مستشفى)، وهذا النوع غير متاح في الفترة التجريبية بعد لأن فحوصه الهندسية لم تكتمل، فلم يُحفظ. ملفك محفوظ، ويمكنك تصميم نوع آخر من المباني.",
-    "visitor_ar": "طلبت تصميم %s%s، وهذا النوع غير متاح في الفترة التجريبية بعد لأن فحوصه الهندسية لم تكتمل. يمكنك تصميم نوع آخر من المباني.",
-    "answer_ar": "«%s» غير متاح في الفترة التجريبية بعد.",
+    "visitor_ar": "طلبت تصميم %s%s، وهذا النوع غير متاح في الفترة التجريبية بعد لأن فحوصه الهندسية لم تكتمل. يمكنك تصميم نوع آخر من المباني. وإن كنت تقصد نوعًا آخر فاذكر نوع المبنى في وصفك.",
+    "answer_ar": "نوع «%s» غير متاح في الفترة التجريبية بعد.",
+    "tie_ar": "هل تقصد «%s» أم نوعًا آخر؟",
     "words_max": 60
   },
   "space_categories": {

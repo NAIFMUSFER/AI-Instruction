@@ -5,7 +5,7 @@
    (core/building-type.mjs). An owner's choice (a chip, an answer, the form's «نوع
    المبنى», or the type of the saved version) always wins and is sent with the quick
    generation as building_type. No network, model or approval access. */
-import { readBuildingType, typeQuestion, quickRoute, typeName, programOf, trialClosedType, closedAnswer } from '../core/building-type.mjs';
+import { readBuildingType, quickRoute, typeName, programOf, trialClosedType, closedQuestion } from '../core/building-type.mjs';
 import { briefStarters, ownerText } from './brief-review.mjs';
 
 // The designs the free trial holds an account to, counted the same way:
@@ -142,8 +142,7 @@ export function createBuildingType(root,{storageKey,onAsk=()=>{}}){
     const reading=typeToAsk(brief.value,chosen,quick);
     if(!reading){ask.hidden=true;return false;}
     // A type closed during the trial is said, never offered as an answer (FB-01).
-    const closed=[reading.type,reading.runner_up].filter(trialClosedType);
-    askText.textContent=[typeQuestion(reading),...closed.map(closedAnswer)].join(' ');
+    askText.textContent=closedQuestion(reading);
     answers.replaceChildren();
     for(const id of [...new Set([reading.type,reading.runner_up].map(id=>trialClosedType(id)?null:id))]){
       const button=el('button',id?typeName(id):'نوع آخر',answers);button.type='button';

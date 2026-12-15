@@ -585,7 +585,7 @@ def usable(value):
 def read_command(command):
     """Validated read command; same confirmation and budget contract as generation."""
     from acs_workspace_service import checked_command
-    out = checked_command(command, {"job_id", "brief", "confirmed", "max_provider_calls"})
+    out = checked_command(command, {"job_id", "brief", "confirmed", "max_provider_calls", "building_type"})
     if out.get("confirmed") is not True:
         raise PlanError("EXPLICIT_CONFIRMATION_REQUIRED", "أكّد القراءة المدفوعة قبل إرسال الوصف.")
     if out.get("max_provider_calls") != 1 or type(out.get("max_provider_calls")) is not int:
@@ -593,8 +593,16 @@ def read_command(command):
     brief = out.get("brief")
     if not isinstance(brief, str) or not 20 <= len(brief.strip()) <= 20000:
         raise PlanError("DESCRIPTION_REQUIRED", "اكتب وصفًا من 20 إلى 20000 حرف قبل القراءة الذكية.")
+    chosen = out.get("building_type")
+    if chosen is not None:
+        # The project's chosen type, as generation_command takes it: an open type
+        # the owner chose is his building, whatever his words name (FB-01, S2).
+        import acs_programs as PROGRAMS
+        if not isinstance(chosen, str) or PROGRAMS.program(chosen) is None:
+            raise PlanError("INVALID_BUILDING_TYPE", "اختر نوع المبنى من القائمة.")
+        out["building_type"] = chosen.lower()
     import acs_type_scopes as TS
-    TS.refuse_closed(brief)          # a type closed during the trial (FB-01): no paid reading
+    TS.refuse_closed(brief, out.get("building_type"))   # a type closed during the trial (FB-01): no paid reading
     return out
 
 

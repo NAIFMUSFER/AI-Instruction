@@ -49,6 +49,11 @@ HANDOFF_GUARDS = (
 )
 
 
+# The real admission (Http's setUp replaces it with a recorder).
+REAL_ADMIT = DW.admit
+CLINIC = (Path(__file__).resolve().parent / "fixtures" / "healthcare" / "clinic_compliant.json").read_bytes()
+
+
 def admitted_by_the_handoff(building):
     for guard in HANDOFF_GUARDS:
         guard(building)
@@ -1126,6 +1131,44 @@ class Http(unittest.IsolatedAsyncioTestCase):
         self.assertIn("من جهتنا", DW.UNCONFIRMED["provider"])
         self.assertIn(("ACS_ALERT designer_provider",), [c.args for c in log.call_args_list])
         self.assertEqual(self.table.rows[JOB]["checkpoint"]["provider_failure"], "DESIGNER_PROVIDER_CREDIT")
+
+    async def test_a_design_of_a_type_closed_in_the_trial_serves_no_file_and_still_counts(self):
+        """Readiness FB-01, review S1: a run whose design is a clinic (a drawing read only
+        by the paid run, or a job running when the closure shipped) is refused at its
+        admission. Nothing is saved; its drawings, model and report are neither served nor
+        copied to our Storage; it counts against the account's designs (it was paid for);
+        its message says plainly what happened. The provider's files are never read."""
+        await self.design()
+        sid = self.table.rows[JOB]["checkpoint"]["session_id"]
+        self.api.finish(sid, building=CLINIC)
+        copied = []
+        with patch.object(DW, "admit", REAL_ADMIT), \
+                patch.object(DW, "mirror", lambda *a, **k: copied.append(a) or True), \
+                patch.object(DW, "_spawn", lambda target: copied.append(target)):
+            status, body = await self.poll()
+            job = body["job"]
+            self.assertEqual((job["state"], job["error_code"]), ("FAILED", "TRIAL_TYPE_CLOSED"))
+            self.assertEqual(job["error_message"], DW.failure_message("TRIAL_TYPE_CLOSED"))
+            for words in ("بعد انتهاء التصميم", "لمبنى صحي", "فلم يُحفظ شيء", "لا تتوفر رسوماته ولا ملفاته"):
+                self.assertIn(words, job["error_message"])
+            self.assertIs(job["files"], False, "no file is offered")
+            self.assertIs(job["counted"], True, "it counts against the account's designs")
+            self.assertEqual(DW.designs_counted(self.table, ACTOR), 1)
+            row = self.table.rows[JOB]
+            self.assertEqual(row["checkpoint"]["files"], 0)
+            self.assertFalse(DW.recoverable(row), "never offered to be saved again")
+            self.assertFalse(DW.reimport_ready(self.table, PROJECT, row))
+            sent = len(self.api.sent)
+            for command in ({"action": "designer_files", "job_id": JOB},
+                            {"action": "designer_file", "job_id": JOB, "file_id": "file_pdf0000001"},
+                            {"action": "designer_file", "job_id": JOB, "file_id": "file_bld0000001"}):
+                status, refused = await call(self.middleware, command)
+                self.assertEqual((status, refused["error"]["code"]), (404, "REVISION_NOT_FOUND"), command)
+                self.assertIn("غير متاحة", refused["error"]["message"])
+            self.assertEqual(len(self.api.sent), sent, "the provider's files were never asked for")
+            self.assertIsNone(DW.mirror_later(self.table, PROJECT, row))
+        self.assertEqual(copied, [], "nothing copied to our Storage")
+        self.assertEqual(self.admitted, [])
 
     async def test_a_failed_run_that_kept_no_file_does_not_say_it_did(self):
         # Live QA 2026-11-30: «files: true» on the job, and an empty list from designer_files.

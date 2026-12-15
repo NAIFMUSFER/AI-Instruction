@@ -832,10 +832,9 @@ def _building_type(out, ask=True):
         return
     reading = PROGRAMS.read_type(PROGRAMS.owner_words(out["brief"]))
     if reading["score"] >= PROGRAMS._SURE and reading["runner_up_score"] == reading["score"]:
+        # A type closed during the trial is said, never offered as an answer (FB-01).
         import acs_type_scopes as TS
-        closed = TS.closed_note(reading)
-        raise PlanError("TYPE_CHOICE_NEEDED", PROGRAMS.type_question(reading)
-                        + " اختر نوع المبنى فوق الوصف ثم أعد الطلب." + (" " + closed if closed else ""))
+        raise PlanError("TYPE_CHOICE_NEEDED", TS.closed_question(reading) + " اختر نوع المبنى فوق الوصف ثم أعد الطلب.")
 
 
 def generation_command(command, *, kept=False):
@@ -1392,11 +1391,12 @@ def _admit_generated(store, project_id, actor_id, command, building, ws, *, sour
         result["building"] = P.with_pilotis_columns(result["building"])
     import acs_brief_reader as BRIEF
     BRIEF.stamp(result["building"], command.get("program"))
-    if source_receipt or "source_id" in command:
-        # A plan read from the owner's file whose own type is closed during the
-        # trial (FB-01) is not saved; nothing paid follows its reading.
-        import acs_type_scopes as TS
-        TS.refuse_closed_plan(result["building"], command.get("brief") or "", command.get("building_type"))
+    # The last check of every admission (FB-01, B1): a plan whose own type is closed
+    # during the trial is not saved, whatever its path (a plan read from the owner's
+    # file, a design, a quick result, a re-import) and whatever the brief said.
+    import acs_type_scopes as TS
+    TS.refuse_closed_plan(result["building"], command.get("brief") or "", command.get("building_type"),
+                          read_from_file=bool(source_receipt or "source_id" in command))
     if source_receipt:
         result["building"].setdefault("meta", {})["acs_plan_source"] = source_receipt
     # A pool or garden drawn as a room or a room object (quick generation, a plan
