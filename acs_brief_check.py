@@ -512,10 +512,11 @@ _LEVELS_TOTAL = re.compile(
 def extra_level(low):
     """True when the normalised brief (``normal(...)[0].lower()``) names an extra
     storey it does not rule out (ruled_mentions: «مابي قبو»، «القبو ماله داعي» too, FB-04)
-    and states no total floor count."""
+    and states no total floor count. One it leaves unclear («بدون قبو وملحق علوي») is asked
+    about, not counted, until he answers (GM 2026-12-15, round 3; statesExtraLevel too)."""
     if _LEVELS_TOTAL.search(low):
         return False
-    return any(_ABSENT_KIND[m[0]] == "storey" and m[3] != "ruled" for m in ruled_mentions(low))
+    return any(_ABSENT_KIND[m[0]] == "storey" and m[3] not in ("ruled", "unclear") for m in ruled_mentions(low))
 
 
 # Review 95: «شقة على دورين», «يمتد على دورين»: the floors one dwelling spans (a duplex),
@@ -532,9 +533,44 @@ _NAMED_FLOOR = re.compile(r"(?<!\w)(?:و?(?:ال)?(?:دور|طابق)\s+|(?:من
                           + r")(?:ي|يه)?(?![\w])")
 
 
+# GM 2026-12-15 (FB-04 round 3): «فيلا أرضي وأول، بدون مسبح» read two floors on the page and none
+# here. The page reads a sentence with a negation, a condition or «أو» again clause by clause
+# (brief-program.mjs clauses, reachesAcross), so a «بدون» in another clause does not set the
+# list aside; one that reaches across the clauses («إذا…، …»، «…، أو …») keeps the sentence whole.
+_ACROSS = re.compile(r"(?:^|[\s،,])و?(?:اذا|ان|لو|او|ام|الا|سوي|عدا|ماعدا|باستثناء|بخلاف|غير)(?!\w)|ما\s+عدا"
+                     r"|\b(?:if|or|unless|except)\b", re.I)
+_COMMA = re.compile(r"[،,]")
+_GROUND_EXCLUDED = re.compile(r"(?:ادوار|طوابق|دورين|طابقين|دوران|طابقان)\s+(?:غير|عدا|ماعدا|بخلاف|فوق)\s+"
+                              r"(?:(?:ال)?(?:دور|طابق)\s+)?(?:ال)?ارضي(?!\w)")
+
+
+def _clause_of(sentence, start, end):
+    """(from, to) of the clause of ``sentence`` that holds [start, end): cut at a «،» or «,»
+    that is no digit group («5,000») and not beside «×», or at «؛»; the whole sentence when
+    something in it reaches across its clauses (brief-program.mjs clauses, reachesAcross)."""
+    hard = [m.start() for m in re.finditer(r"[؛;]", sentence)]          # the page's own pieces
+    a = max([i + 1 for i in hard if i < start], default=0)
+    b = min([i for i in hard if i >= end], default=len(sentence))
+    if _ACROSS.search(_GROUND_EXCLUDED.sub(" ", sentence[a:b])):
+        return a, b
+    cuts = []
+    for m in _COMMA.finditer(sentence, a, b):
+        i = m.start()
+        before, after = sentence[max(0, i - 8):i], sentence[i + 1:i + 9]
+        if (re.search(r"[0-9]$", before) and re.match(r"[0-9]", after)
+                or re.search(r"[×xX*]\s*$", before) or re.match(r"\s*[×xX*]", after)):
+            continue
+        cuts.append(i)
+    if any(start <= i < end for i in cuts):
+        return a, b                     # «أرضي، وأول»: the page's clauses cut the list itself
+    return (max([i + 1 for i in cuts if i < start], default=a),
+            min([i + 1 for i in cuts if i >= end], default=b))
+
+
 def _floor_lists(low, sentence, start=0):
     """«أرضي وأول وثانٍ» in ``sentence`` (at ``start`` of ``low``): (start, end, floors) for
-    each list of floors in order from the ground, as brief-program.mjs (floorLists) reads it."""
+    each list of floors in order from the ground, as brief-program.mjs (floorLists) reads it:
+    a negation, condition or «أو» near it sets it aside only in its own clause (_clause_of)."""
     out = []
     # «بدون دور ثالث» names no floor of the building (FB-04 round 2, said_ruled).
     named = [_ORDINAL_STEMS.index(m.group("o")) for m in _NAMED_FLOOR.finditer(low)
@@ -544,12 +580,13 @@ def _floor_lists(low, sentence, start=0):
         stems = [next(o for o in _ORDINAL_STEMS if w.startswith(o)) for w in re.findall(_ORDINALS, m.group(1))]
         if stems != list(_ORDINAL_STEMS[:len(stems)]):
             continue
-        before, after = sentence[max(0, m.start() - 25):m.start()], sentence[m.end():m.end() + 25] + " "
-        if _LIST_GUARD.search(before) or _LIST_GUARD.search(after) or _LIST_SPANS.search(sentence[max(0, m.start() - 30):m.start()]):
+        said = m.group(0).rstrip("،,.:؛!؟")      # «أرضي وأول:» is said «أرضي وأول»
+        a, b = _clause_of(sentence, m.start(), m.start() + len(said))
+        before, after = sentence[max(a, m.start() - 25):m.start()], sentence[m.end():max(m.end(), min(b, m.end() + 25))] + " "
+        if _LIST_GUARD.search(before) or _LIST_GUARD.search(after) or _LIST_SPANS.search(sentence[max(a, m.start() - 30):m.start()]):
             continue
         if 1 + len(stems) < highest + 2:      # a list below a floor named elsewhere is one dwelling's
             continue
-        said = m.group(0).rstrip("،,.:؛!؟")      # «أرضي وأول:» is said «أرضي وأول»
         out.append((m.start(), m.start() + len(said), 1 + len(stems)))
     return out
 
@@ -1983,13 +2020,17 @@ def said_ruled(low, start, end):
     return (start, after.end()) if after else None
 
 
-# ── the storeys a storey ruled out by its order caps (FB-04 round 2) ────────
+# ── the storeys a storey ruled out by its order caps (FB-04 rounds 2 and 3) ─
 # «فيلا، بدون دور ثالث»، «ما نبي دور رابع»، «الدور الثالث لا»: with no storey count stated,
-# the storeys are at most the order less one (GM 2026-12-15: a third ruled out leaves two), a
-# row (LEVEL_MAX_METRIC) the review blocks a design above, on every path, as it does an
-# absence row. A count the brief states at or under the cap wins (no row); one above it
-# («فيلا ثلاث أدوار، بدون دور ثالث») is asked about on the page and noted by the review,
-# never decided alone. brief-program.mjs (levelCap, statedRooms) reads the same words.
+# the storeys are at most the order (GM 2026-12-15, round 3: the ground floor is «الأرضي» and
+# the orders count above it, so a third ruled out keeps the ground, the first and the second),
+# a row (LEVEL_MAX_METRIC) the review blocks a design above, on every path, as it does an
+# absence row. The count is ACS's reading, not his words: the row names the storeys kept and
+# says «هكذا فهمنا». A count the brief states at or under the cap wins (no row); one above it
+# («فيلا 4 أدوار، بدون دور ثالث»), in a form field or in an edit, is asked about on the page
+# and noted by the review, never decided alone. An edit that adds the storey ruled out
+# («أضف دور ثالث») is his newer word: the cap gives way to it (_follow_level_cap).
+# brief-program.mjs (levelCap, statedRooms, levelMaxShown) reads the same words.
 LEVEL_MAX_METRIC = "stated_level_max"
 LEVEL_MAX_LABEL = "عدد الأدوار"
 _CAP = ROOM_WORDS["level_cap"]
@@ -2002,8 +2043,18 @@ def storeys_said(n):
     return "دور واحد" if n == 1 else "دوران" if n == 2 else ("%d أدوار" % n if 3 <= n <= 10 else "%d دورًا" % n)
 
 
-def level_max_shown(n):
-    return "%s على الأكثر — كما في وصفك" % storeys_said(n)
+def level_max_kept(n):
+    """«3 أدوار على الأكثر (الأرضي والأول والثاني)»: the storeys a cap of ``n`` keeps."""
+    floors = _CAP["floors"]
+    kept = " و".join(floors[:n]) if type(n) is int and 1 <= n <= len(floors) else ""
+    return "%s على الأكثر%s" % (storeys_said(n), " (%s)" % kept if kept else "")
+
+
+def level_max_shown(n, words=""):
+    """«3 أدوار على الأكثر (الأرضي والأول والثاني) — هكذا فهمنا «بدون دور ثالث»»: ACS's reading of
+    his ``words``, said as such (GM 2026-12-15, round 3); brief-program.mjs levelMaxShown says the same."""
+    words = " ".join(str(words or "").split())[:80]
+    return level_max_kept(n) + (" — هكذا فهمنا «%s»" % words if words else "")
 
 
 def _count_value(m):
@@ -2020,12 +2071,13 @@ def _count_value(m):
 
 def level_cap(low):
     """What plain ``low`` says of its storeys by their order: {"caps": [(n, from, to)] of each
-    storey it rules out by its order (n: the storeys left), "unclear": [(from, to, word_from,
+    storey it rules out by its order (n: the storeys it keeps: the ground floor and the orders
+    below it), "unclear": [(from, to, word_from,
     word_to)] of one said after «و» («بدون قبو ودور ثالث»), "counts": [(n, start, end)] of
     each storey count it states and does not rule out}."""
     caps, unclear, counts = [], [], []
     for m in _CAP_STOREY.finditer(low):
-        start, end, n = m.start(), m.end(), _CAP["ordinals"][m.group(1)] - 1
+        start, end, n = m.start(), m.end(), _CAP["ordinals"][m.group(1)]
         window = _word_start(low, max(0, start - 18))
         said = _RULED_BEFORE.search(low[window:start])
         if said and said.group("gap") and low.startswith("و", start) and not _SIZED_NEXT.match(low, end) \
@@ -2042,13 +2094,20 @@ def level_cap(low):
     return {"caps": caps, "unclear": unclear, "counts": counts}
 
 
+def _his_count(row):
+    """Whether ``row`` is a storey count the owner asked for (his words, a form field or an edit)."""
+    return (isinstance(row, dict) and row.get("metric") == "level_count" and row.get("source") == "requested"
+            and not row.get("role") and type(row.get("expected")) is int)
+
+
 def _level_cap(reader, stated=(), rows=None):
     """The LEVEL_MAX_METRIC row of a storey the brief rules out by its order (level_cap):
     read when the brief states no storey count. A count he states that is over the cap
-    («فيلا ثلاث أدوار، بدون دور ثالث») is asked about instead (unclear_items). ``rows``: a
-    revision's rows (with_absent), where his count wins only as a row of its own: a revision
-    that holds none (a plan read from a file, a count the floor reader set aside) holds the
-    cap."""
+    («فيلا 4 أدوار، بدون دور ثالث») is asked about instead (unclear_items). ``rows``: a
+    revision's rows (with_absent), where his count wins only as a row of its own and at or
+    under the cap: a revision that holds none (a plan read from a file, a count the floor
+    reader set aside) holds the cap, and one above it (a form field, an edit) is asked about
+    (_cap_asked)."""
     if LEVEL_MAX_METRIC in stated:
         return
     said = level_cap(reader.low)
@@ -2060,11 +2119,48 @@ def _level_cap(reader, stated=(), rows=None):
     if rows is None:
         if said["counts"]:
             return
-    elif any(isinstance(r, dict) and r.get("metric") == "level_count" and r.get("source") == "requested"
-             and not r.get("role") and type(r.get("expected")) is int for r in rows):
-        return                          # a count of his is held (his words, the form or an edit)
+    else:
+        held = [r["expected"] for r in rows if _his_count(r)]
+        if held and all(c <= n for c in held):
+            return                      # a count of his is held (his words, the form or an edit)
                                         # and wins: the review holds the design to that count
-    reader.add(LEVEL_MAX_METRIC, a, b, LEVEL_MAX_LABEL, level_max_shown(n), n)
+    words = reader.brief[reader.where[a]:reader.where[b - 1] + 1]
+    reader.add(LEVEL_MAX_METRIC, a, b, LEVEL_MAX_LABEL, level_max_shown(n, words), n)
+
+
+def _cap_asked(rows, whole):
+    """``rows`` with each LEVEL_MAX_METRIC row of his brief that a storey count of his in
+    ``whole`` is above (a form field, an edit, or his words the cap reader did not read as a
+    count) marked as asked about (GM 2026-12-15, round 3: a conflict, never silent): the review
+    notes both and does not hold the design to the cap (_measure, cap_note)."""
+    counts = [r for r in whole if _his_count(r)] if isinstance(whole, list) else []
+    if not counts:
+        return rows
+    out = []
+    for row in rows:
+        if isinstance(row, dict) and row.get("metric") == LEVEL_MAX_METRIC and row.get("source_id") == SOURCE_ID \
+                and type(row.get("expected")) is int and not row.get("conflict") and not row.get("lifted"):
+            over = [r for r in counts if r["expected"] > row["expected"]]
+            if over:
+                source = over[0].get("source_id")
+                row = dict(row, conflict=over[0]["expected"], asked=str(over[0].get("evidence") or "").strip()[:80],
+                           asked_in="form" if source == "brief:form" else "brief" if source == SOURCE_ID else "chat")
+        out.append(row)
+    return out
+
+
+def cap_note(row):
+    """The review's note on a LEVEL_MAX_METRIC row asked about (_cap_asked, _follow_level_cap)
+    or given way to his newer request (lifted), in his words."""
+    n, words = row.get("expected"), " ".join(str(row.get("was") or row.get("evidence") or "").split())[:80]
+    asked = " ".join(str(row.get("asked") or "").split())[:80]
+    if row.get("lifted"):
+        return ("كتبتَ في وصفك «%s»، ثم طلبتَ في تعديلك «%s». اعتمد ACS طلبك الأحدث: لم يعد عدد الأدوار محدودًا بما "
+                "فهمناه من وصفك، وهو %s. هذه ملاحظة لا تمنع الاعتماد." % (words, asked, level_max_kept(row.get("was_max"))))
+    other = {"form": "وفي حقل عدد الأدوار %s" % row.get("conflict"), "brief": "وكتبتَ «%s»" % asked}.get(
+        row.get("asked_in"), "وطلبتَ في تعديلك «%s»" % asked)
+    return ("كتبتَ في وصفك «%s»، وفهمنا منه %s، %s؛ ولم يتضح عدد الأدوار المطلوب، فلم يطبّق ACS هذا الحد على "
+            "التصميم. اكتب العدد الذي تريده. هذه ملاحظة لا تمنع الاعتماد." % (words, level_max_kept(n), other))
 
 
 def cap_rows(brief, rows=None):
@@ -2151,7 +2247,7 @@ def unclear_note(item):
     """The review's advisory about an unclear item, in the owner's words."""
     rid, quote, word, bare, feminine = item
     if word is None:
-        return ("كتبتَ في وصفك «%s»، ولم يتضح عدد الأدوار المطلوب؛ لم يُقارن ACS عدد أدوار التصميم بأيٍّ منهما. "
+        return ("كتبتَ في وصفك «%s»، ولم يتضح عدد الأدوار المطلوب، فلم يطبّق ACS الحد الأعلى للأدوار على التصميم. "
                 "اكتب العدد الذي تريده. هذه ملاحظة لا تمنع الاعتماد." % quote)
     ending = "ة" if feminine else ""
     return ("كتبتَ في وصفك «%s»، ولم يتضح هل «%s» مستبعد%s أيضًا أم مطلوب%s؛ لم يُعدّ في المراجعة. اكتب «بدون %s» "
@@ -3346,7 +3442,8 @@ def shown(row, value):
     if metric == ABSENT_METRIC:
         return ABSENT_KEPT if value else ABSENT_SHOWN
     if metric == LEVEL_MAX_METRIC:
-        return level_max_shown(value) if value == row.get("expected") else "%s — كما في التصميم" % storeys_said(value)
+        return (level_max_shown(value, row.get("evidence")) if value == row.get("expected")
+                else "%s — كما في التصميم" % storeys_said(value))
     if metric == "stated_entrance_side":
         return SIDE_NAME.get(value, str(value))
     return str(value)
@@ -3577,13 +3674,16 @@ def _measure(model, row, used, brief):
         return "mismatch", "كتبتَ في وصفك «%s»، وفي التصميم %s." % (
             str(row.get("evidence") or row.get("label") or "").strip()[:80], found), 1
     if metric == LEVEL_MAX_METRIC:
+        if row.get("lifted") or row.get("conflict"):
+            return "note", cap_note(row), None
         drawn = storeys_drawn(model)
         if type(expected) is not int or expected < 1:
             return "note", "تعذّر على ACS قراءة %s." % _quote(row), None
         if len(drawn) <= expected:
             return "ok", "", len(drawn)
-        return "mismatch", "كتبتَ في وصفك «%s»، وفي التصميم %s: %s." % (
-            str(row.get("evidence") or "").strip()[:80], storeys_said(len(drawn)), "، ".join(drawn[:6])), len(drawn)
+        return "mismatch", "كتبتَ في وصفك «%s»، وفهمنا منه %s، وفي التصميم %s: %s." % (
+            str(row.get("evidence") or "").strip()[:80], level_max_kept(expected), storeys_said(len(drawn)),
+            "، ".join(drawn[:6])), len(drawn)
     if metric == "stated_capacity":
         return "note", ("%s: %s. طلبتَ «%s»، ولا يحسب ACS السعة من مساحات التصميم بعد؛ راجعها مع المصمم. "
                         "هذه ملاحظة لا تمنع الاعتماد." % (CAPACITY_LABEL, NOT_CHECKED,
@@ -3730,7 +3830,12 @@ def with_absent(rows, brief, whole=None):
     read as a pool asked for before) is that absence row instead. A row he decided or
     asked for in an edit stays as it is. FB-04 round 2: the storeys a storey ruled out by its
     order caps (cap_rows) are held the same way, unless ``whole`` (the revision's whole
-    requirements, ``rows`` by default) holds a storey count of his."""
+    requirements, ``rows`` by default) holds a storey count of his at or under it; one above it
+    is asked about (_cap_asked, round 3)."""
+    return _cap_asked(_with_absent(rows, brief, whole), rows if whole is None else whole)
+
+
+def _with_absent(rows, brief, whole):
     found = {r["key"]: r for r in absent_rows(brief)}
     if not any(isinstance(r, dict) and r.get("metric") == LEVEL_MAX_METRIC for r in rows):
         found.update({LEVEL_MAX_METRIC: r for r in cap_rows(brief, rows if whole is None else whole)})
@@ -4079,6 +4184,52 @@ def _follow_absence(rows, read, low, brief, changes):
     return brief
 
 
+# GM 2026-12-15 (FB-04 round 3): «أضف دور ثالث» after «بدون دور ثالث» is his newer word. The
+# cap gives way to it (lifted): the review says so with both his words (cap_note), and the
+# version is not blocked against his own request. A storey count above the cap
+# («اجعلها 4 أدوار») is asked about, never decided alone (conflict); a count at or under it
+# answers a count asked about before.
+LEVEL_CAP_LIFTED = "بلا حد أعلى — كما في طلبك الأحدث «%s»"
+_ADDED_STOREY = re.compile(r"[^\S\n]+(?:(?:لي|لنا|كمان|ايضا)[^\S\n]+)*$")
+
+
+def _follow_level_cap(rows, said, low, read, brief, changes):
+    """Applies an edit request's storeys to the LEVEL_MAX_METRIC row of his brief in ``rows``
+    (in place); returns the brief, with a line for a cap lifted."""
+    at = next((i for i, r in enumerate(rows) if isinstance(r, dict) and r.get("metric") == LEVEL_MAX_METRIC), None)
+    row = rows[at] if at is not None else None
+    if row is None or row.get("lifted") or row.get("source_id") != SOURCE_ID or type(row.get("expected")) is not int:
+        return brief
+    n, where = row["expected"], normal(said)[1]
+    if _ADDS.search(low):
+        for m in _CAP_STOREY.finditer(low):
+            verbs = [v for v in _ADDS.finditer(low, 0, m.start()) if _ADDED_STOREY.match(low[v.end():m.start()] or " ")]
+            if not verbs or _CAP["ordinals"][m.group(1)] < n or said_ruled(low, m.start(), m.end()):
+                continue
+            start = verbs[-1].start() + len(verbs[-1].group(0)) - len(verbs[-1].group(0).lstrip(" \t\n،.؛"))
+            asked = said[where[start]:where[m.end() - 1] + 1].strip()
+            shown = LEVEL_CAP_LIFTED % asked[:80]
+            evidence = "%s: %s" % (LEVEL_MAX_LABEL, shown)
+            was_shown = "%s على الأكثر" % storeys_said(n)
+            brief = brief + "\n" + "%s (بدل %s): %s" % (CHAT_LEAD, was_shown, evidence)
+            rows[at] = {"id": row.get("id"), "metric": LEVEL_MAX_METRIC, "label": LEVEL_MAX_LABEL, "expected": None,
+                        "lifted": True, "was": str(row.get("evidence") or "").strip()[:80], "was_max": n,
+                        "asked": asked[:80], "shown": shown, "source": "requested", "source_id": CHAT_SOURCE,
+                        "confirmed": True, "evidence": evidence,
+                        "source_span": {"start": len(brief) - len(evidence), "end": len(brief)}}
+            changes.append((LEVEL_MAX_LABEL, was_shown, shown))
+            return brief
+    counts = [r for r in read if _his_count(r)]
+    if len({r["expected"] for r in counts}) != 1:
+        return brief
+    if counts[0]["expected"] > n:
+        rows[at] = dict(row, conflict=counts[0]["expected"], asked=str(counts[0].get("evidence") or "").strip()[:80],
+                        asked_in="chat")
+    elif row.get("conflict"):
+        rows[at] = {k: v for k, v in row.items() if k not in ("conflict", "asked", "asked_in")}
+    return brief
+
+
 def follow_chat_request(before, candidate, brief, requirements, text):
     """(brief, requirements, changes) for the version a chat edit makes: each
     row the owner's request changes follows it (see above), its evidence his
@@ -4167,6 +4318,7 @@ def follow_chat_request(before, candidate, brief, requirements, text):
         rows[index] = new_row
         changes.append((label, was_shown, shown_now))
     brief = _follow_absence(rows, read, low, brief, changes)
+    brief = _follow_level_cap(rows, said, low, read, brief, changes)
     # «اجعل المجلس دائري»، «أضف قبة للمجلس»: a shape or an element ACS does not draw yet the
     # request states is a row of its own, in his words, so the new version's review says
     # what was drawn instead (stage 1, _shapes and _features) and its card lists it (B6).

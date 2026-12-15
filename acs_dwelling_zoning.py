@@ -437,11 +437,22 @@ def storey_findings(building, brief):
     # planning assumption for the owner to decide.
     import acs_brief_check as BC
 
+    # GM 2026-12-15 (FB-04 round 3): one his words leave unclear («بدون قبو وملحق علوي») is neither
+    # planned nor counted until he answers; the finding names it in his words (unclear_items).
+    unclear = {item[0][len('brief-unclear-'):]: item for item in BC.unclear_items(brief)} if isinstance(brief, str) else {}
+
     def unasked(code, chosen, key, what, **data):
         said = BC.ruled_out(brief, key) if isinstance(brief, str) else None
         if said:
             finding(code, chosen, 'كتبتَ في وصفك «%s»، وفي التصميم %s (%%s). احذفه من التصميم.'
                     % (said.replace('%', '%%')[:80], what), ruled_out=key, **data)
+        elif key in unclear:
+            _, quote, word, bare, feminine = unclear[key]
+            ending = 'ة' if feminine else ''
+            finding(code, chosen, ('كتبتَ في وصفك «%s»، ولم يتضح هل «%s» مستبعد%s أيضًا أم مطلوب%s، وفي التصميم %s (%%s). '
+                                   'لا يُضاف قبل أن يجيب المالك: احذفه من التصميم، أو اسأله أن يكتب «بدون %s» أو «مع %s» في الوصف.')
+                    % tuple(str(v).replace('%', '%%')[:80] for v in (quote, word, ending, ending, what, bare, bare)),
+                    unclear=key, **data)
         else:
             finding(code, chosen, 'أُضيف %s (%%s) لم يطلبه الوصف.' % what + decision, **data)
     if by_kind['basement'] and not asks_for(brief, _BASEMENT):

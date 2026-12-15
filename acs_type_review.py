@@ -206,7 +206,7 @@ def _dwelling(model, brief):
         rooms = f.get("rooms") if isinstance(f.get("rooms"), list) else []
         ref = [f["template"], rooms[0]] if isinstance(f.get("template"), str) and rooms and isinstance(rooms[0], str) else None
         message = str(f.get("ar") or "")
-        if f.get("code") in SPEC["assumption_codes"] and not f.get("ruled_out"):
+        if f.get("code") in SPEC["assumption_codes"] and not f.get("ruled_out") and not f.get("unclear"):
             message = message.rstrip() + " " + SPEC["assumption_ar"]
         item = _item(f.get("code"), "dwelling_zoning", "error" if f.get("blocking") else "advisory", message, ref)
         if isinstance(f.get("ruled_out"), str):

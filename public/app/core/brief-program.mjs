@@ -1348,19 +1348,29 @@ function saidRuled(low, start, end) {
   return after ? [start, end + after[0].length] : null;
 }
 // ── the storeys a storey ruled out by its order caps (acs_brief_check.level_cap) ──────────
-// «فيلا، بدون دور ثالث»: with no storey count stated, at most the order less one (GM 2026-12-15).
+// «فيلا، بدون دور ثالث»: with no storey count stated, at most the order (GM 2026-12-15, round 3:
+// the ground floor is «الأرضي» and the orders count above it), said as ACS's reading of his words.
 export const LEVEL_MAX_METRIC = 'stated_level_max';
 export const LEVEL_MAX_LABEL = 'عدد الأدوار';
 const CAP_STOREY = wordsRe(roomWords.level_cap.storey), CAP_COUNT = wordsRe(roomWords.level_cap.count);
 export const storeysSaid = n => n === 1 ? 'دور واحد' : n === 2 ? 'دوران' : n >= 3 && n <= 10 ? n + ' أدوار' : n + ' دورًا';
-export const levelMaxShown = n => storeysSaid(n) + ' على الأكثر — كما في وصفك';
+/** «3 أدوار على الأكثر (الأرضي والأول والثاني)» (acs_brief_check.level_max_kept). */
+export const levelMaxKept = n => {
+  const floors = roomWords.level_cap.floors, kept = Number.isInteger(n) && n >= 1 && n <= floors.length ? floors.slice(0, n).join(' و') : '';
+  return storeysSaid(n) + ' على الأكثر' + (kept ? ' (' + kept + ')' : '');
+};
+/** «3 أدوار على الأكثر (الأرضي والأول والثاني) — هكذا فهمنا «بدون دور ثالث»» (acs_brief_check.level_max_shown). */
+export const levelMaxShown = (n, words = '') => {
+  const said = Array.from(String(words ?? '').split(/\s+/u).filter(Boolean).join(' ')).slice(0, 80).join('');
+  return levelMaxKept(n) + (said ? ' — هكذا فهمنا «' + said + '»' : '');
+};
 const countValue = m => m[1] ? (/^[0-9]+$/.test(m[1]) ? Number(m[1]) : roomWords.level_cap.numbers[m[1]]) : m[2] ? 2 : m[3] ? 1
   : m[4] ? Number(m[4]) + 1 : m[6] ? 3 : 2;
 /** {caps: [[n, from, to]], unclear: [[from, to, wordFrom, wordTo]], counts: [[n, start, end]]} of plain ``low``. */
 export function levelCap(low) {
   const caps = [], unclear = [], counts = [];
   for (const m of low.matchAll(CAP_STOREY)) {
-    const start = m.index, end = start + m[0].length, n = roomWords.level_cap.ordinals[m[1]] - 1;
+    const start = m.index, end = start + m[0].length, n = roomWords.level_cap.ordinals[m[1]];
     const window = wordStart(low, Math.max(0, start - 18)), said = RULED_BEFORE.exec(low.slice(window, start));
     if (said && said.groups.gap && low.startsWith('و', start) && !SIZED_NEXT.test(low.slice(end)) && !RULED_AFTER.test(low.slice(end))) {
       unclear.push([window + said.indices.groups.neg[0], end, start + 1, end]);
@@ -1376,6 +1386,20 @@ export function levelCap(low) {
   return {caps, unclear, counts};
 }
 const minCap = caps => caps.reduce((a, b) => (b[0] < a[0] || (b[0] === a[0] && (b[1] < a[1] || (b[1] === a[1] && b[2] < a[2])))) ? b : a);
+/** {n, words} of the storeys ``brief``'s own words cap when they state no storey count (the
+ *  row statedRooms reads), or null. A storey count typed in the form above it is asked before
+ *  any paid call (buildBriefProgram, buildStatedProgram: GM 2026-12-15, round 3). */
+export function briefLevelCap(brief) {
+  let text = String(brief ?? '');
+  const cut = DECISION_LINE.exec(text);
+  if (cut) text = text.slice(0, cut.index);
+  const {low, where} = plainMap(text), cap = levelCap(low);
+  if (!cap.caps.length || cap.counts.length) return null;
+  const [n, a, b] = minCap(cap.caps);
+  return {n, words: Array.from(text).slice(where[a], where[b - 1] + 1).join('').trim()};
+}
+const levelCapQuestion = (cap, typed, before) => 'كتبتَ «' + cap.words + '»، وفهمنا منه ' + levelMaxKept(cap.n)
+  + '، وفي حقل عدد الأدوار ' + typed + ': كم عدد الأدوار المطلوب؟ صحّح الوصف أو الحقل قبل ' + before + '.';
 /** The absent specs ``low`` rules out and never asks for: [{key, label, from, to}] (acs_brief_check._absent). */
 function absentReadings(low) {
   const mentions = ruledMentions(low), out = [];
@@ -1530,7 +1554,7 @@ export function statedRooms(brief) {
   const cap = levelCap(low);
   if (cap.caps.length && !cap.counts.length) {
     const [n, a, b] = minCap(cap.caps);
-    add(LEVEL_MAX_METRIC, a, b, LEVEL_MAX_LABEL, levelMaxShown(n), n);
+    add(LEVEL_MAX_METRIC, a, b, LEVEL_MAX_LABEL, levelMaxShown(n, chars.slice(where[a], where[b - 1] + 1).join('')), n);
   }
   return out;
 }
@@ -1947,6 +1971,9 @@ export function buildBriefProgram(input) {
     if(r.metric==='level_count'&&r.expected>limits.levels)
       throw new Error('عدد الأدوار ('+r.expected+') أكبر من الحد المدعوم '+kind+' ('+limits.levels+' دورًا). راجع العدد قبل المتابعة.');
   }
+  // A storey count typed above the storeys the brief's words cap is asked, never silent (round 3).
+  const capped=briefLevelCap(text),typedLevels=known.get(requirementKey({metric:'level_count'}))?.expected;
+  if(capped&&Number.isInteger(typedLevels)&&typedLevels>capped.n)throw new Error(levelCapQuestion(capped,typedLevels,'التوليد'));
   for(const [building,land] of [['building_width_m','site_width_m'],['building_depth_m','site_depth_m']]){
     const b=known.get(requirementKey({metric:building})),l=known.get(requirementKey({metric:land}));
     if(b&&l&&b.expected>l.expected+1e-8)throw new Error(requirementLabel(b)+' ('+b.expected+') أكبر من '+requirementLabel(l)+' ('+l.expected+'). المبنى يقع داخل الأرض؛ صحّح أحدهما.');
@@ -2093,7 +2120,8 @@ export function namesBasement(brief){
 export function statesExtraLevel(brief){
   const low=plainMap(String(brief??'')).low;
   if(LEVELS_TOTAL.test(low))return false;
-  return ruledMentions(low).some(m=>ABSENT_KIND[m.key]==='storey'&&m.state!=='ruled');
+  // «بدون قبو وملحق علوي»: an annex left unclear is asked, not counted, until he answers (GM 2026-12-15, round 3).
+  return ruledMentions(low).some(m=>ABSENT_KIND[m.key]==='storey'&&m.state!=='ruled'&&m.state!=='unclear');
 }
 export function buildStatedProgram(input){
   const text=String(input?.brief??'').trim();
@@ -2118,6 +2146,8 @@ export function buildStatedProgram(input){
     const found=said[0];
     if(found&&typed!==null&&Math.abs(found.expected-typed)>1e-8)
       throw new Error('تعارض بين الوصف والحقول في '+label+': الوصف يذكر «'+found.evidence+'» والحقل '+typed+'. صحّح أحدهما قبل التصميم.');
+    const capped=metric==='level_count'&&typed!==null?briefLevelCap(text):null;
+    if(capped&&typed>capped.n)throw new Error(levelCapQuestion(capped,typed,'التصميم'));
     let row;
     if(found)row={expected:found.expected,source_id:'brief:text',evidence:found.evidence,source_span:{...found.source_span}};
     else if(typed!==null){
