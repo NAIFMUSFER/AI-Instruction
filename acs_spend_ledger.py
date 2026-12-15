@@ -310,12 +310,14 @@ class MemoryBackend(object):
         """The migration's acs_spend_settle_job, for a released job."""
         cents = None
         if isinstance(measure, dict) and type(measure.get("requests")) is int and measure["requests"] > 0 \
-                and isinstance(measure.get("cost_usd"), (int, float)) and not isinstance(measure["cost_usd"], bool):
+                and isinstance(measure.get("cost_usd"), (int, float)) and not isinstance(measure["cost_usd"], bool) \
+                and 0 <= measure["cost_usd"] <= 10000 and not measure.get("unpriced_requests"):
             cents = round(measure["cost_usd"] * 100, 4)
         with self.lock:
             for row in self.rows.values():
                 if row["job"] == job_id and row["state"] == "HELD":
-                    row["spent"] = max(row["held"], row["reported"]) if cents is None else max(cents, row["reported"])
+                    vouched = max(row["held"], row["reported"])     # the member's measure is believed within it
+                    row["spent"] = vouched if cents is None else max(min(cents, vouched), row["reported"])
                     row["basis"] = "reserved" if cents is None else "measured"
                     row["state"] = "SETTLED"
 

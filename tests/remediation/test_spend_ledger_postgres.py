@@ -17,8 +17,9 @@ mode (`postgres --single`):
     kept at the held amount, release only of a hold never reported;
   * a designer hold raised during the run (never lowered), settled at its end;
     after a crash, acs_release_stale_job (3 h) and acs_release_dead_job settle
-    the job's hold from progress.measure, or keep it at the held amount when
-    the measure has no full price;
+    the job's hold from progress.measure (the member's own row: believed only
+    between the reported spend and the hold), or keep it at the held amount
+    when the measure has no full price;
   * alerts at 50% and 80%, once per scope and day.
 
 Then the same cluster runs as a server on a private Unix socket (no TCP):
@@ -323,7 +324,8 @@ def main():
         sql += M.as_user(EDITOR, expect("public.acs_release_stale_job(%s) = 1 and public.acs_release_stale_job(%s) = 1"
                                         % (q(where[d2]), q(where[d3])), "the stale release frees both stale jobs"))
         sql += expect(row(jh[d2], "state") + " = 'SETTLED' and " + row(jh[d2], "basis") + " = 'measured' and "
-                      + row(jh[d2], "spent_cents") + " = 812.5", "the design settles at its measured 8.125 USD")
+                      + row(jh[d2], "spent_cents") + " = 500",
+                      "a measure (8.125 USD) the server never vouched for settles no higher than the hold (500)")
         sql += expect(row(jh[d3], "state") + " = 'SETTLED' and " + row(jh[d3], "basis") + " = 'reserved' and "
                       + row(jh[d3], "spent_cents") + " = 260",
                       "a measure with an unpriced request keeps the quick run at its ceiling")

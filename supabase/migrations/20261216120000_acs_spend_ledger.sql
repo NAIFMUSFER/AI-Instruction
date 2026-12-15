@@ -348,6 +348,10 @@ grant execute on function public.acs_spend_release(text, text) to authenticated;
 -- every request it counted (at least one): settled at that cost, never below what the server
 -- reported. Otherwise the hold stays at its held amount (basis 'reserved'):
 -- never released to zero while the real cost is unknown.
+-- The job row is the member's to write, so its measure is believed only within
+-- what the server vouched for: never above the hold (a run's ceiling, or what
+-- the server's reports raised it to) and never below the reported spend. A
+-- measure written larger cannot use up the day's money for everyone.
 create or replace function acs_private.acs_spend_settle_job(p_job uuid, p_progress jsonb)
 returns integer language plpgsql security definer
 set search_path = pg_catalog, public, acs_private, pg_temp
@@ -368,7 +372,8 @@ begin
   update acs_private.acs_spend_holds h
      set state = 'SETTLED',
          spent_cents = case when cents is null then greatest(h.held_cents, h.reported_cents)
-                            else greatest(cents, h.reported_cents) end,
+                            else greatest(least(cents, greatest(h.held_cents, h.reported_cents)),
+                                          h.reported_cents) end,
          basis = case when cents is null then 'reserved' else 'measured' end,
          settled_at = now(), updated_at = now()
    where h.job_id = p_job and h.state = 'HELD';
