@@ -314,6 +314,14 @@
       "checked_by": "acs_brief_check",
       "tolerance": "none drawn"
     },
+    "stated_level_max": {
+      "unit": "count",
+      "operator": "maximum",
+      "label_ar": "أقصى عدد للأدوار كما في وصفك",
+      "brief_supported": false,
+      "checked_by": "acs_brief_check",
+      "tolerance": "counts exact"
+    },
     "stated_entrance_side": {
       "unit": "side",
       "operator": "equal",

@@ -768,7 +768,9 @@ def stated_rows(command):
     the designer's path (acs_brief_check.every_path; the page sends the same rows,
     brief-program.mjs statedRooms); a plan read from a file is drawn as it is. What the
     brief rules out («بدون مسبح»، «مابي قبو», FB-04) is a row on every path, a plan read
-    from a file too: the review blocks a design that draws it."""
+    from a file too: the review blocks a design that draws it. So is the most storeys a storey
+    it rules out by its order allows («بدون دور ثالث»: two at most, FB-04 round 2), unless a
+    storey count of his is held (acs_brief_check.cap_rows)."""
     requirements = stated_size_rows(command)
     brief = command.get("brief")
     if not isinstance(brief, str):
@@ -787,8 +789,11 @@ def stated_rows(command):
     # read from a file too; a row the page sends about the same thing is kept as it is.
     held = {r.get("key") for r in requirements if isinstance(r, dict)
             and r.get("metric") in ("stated_space_present", BC.ABSENT_METRIC)}
-    added = []
+    added, counts = [], []
     for row in BC.extract(brief, requirements):
+        if row.get("metric") in (BC.LEVEL_MAX_METRIC, "level_count"):
+            counts.append(row)          # the cap is read below, against his count
+            continue
         if row.get("metric") == ENTRANCE_METRIC:
             if not entrances or row.get("role") in have:
                 continue
@@ -805,6 +810,13 @@ def stated_rows(command):
             rid = "read-" + rid
         ids.add(rid)
         added.append(dict(row, id=rid))
+    if not any(isinstance(r, dict) and r.get("metric") == BC.LEVEL_MAX_METRIC for r in requirements):
+        for row in BC.cap_rows(brief, requirements + counts):
+            rid = row["id"]
+            while rid in ids:
+                rid = "read-" + rid
+            ids.add(rid)
+            added.append(dict(row, id=rid))
     return requirements + added
 
 

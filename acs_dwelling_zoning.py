@@ -353,7 +353,10 @@ def stated_storeys(brief):
     if len(found) != 1:
         return None
     stated = found.pop()
-    named = [_ORDINALS[m.group(1)] for m in _ORDINAL.finditer(text)]
+    # «فيلا دورين، بدون دور ثالث»: a storey the brief rules out by its order names none of the
+    # building's (FB-04 round 2: acs_brief_check.said_ruled reads its words).
+    import acs_brief_check as BC
+    named = [_ORDINALS[m.group(1)] for m in _ORDINAL.finditer(text) if not BC.said_ruled(text, m.start(), m.end())]
     return None if named and max(named) + 1 > stated else stated
 
 

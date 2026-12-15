@@ -327,6 +327,9 @@ const SIZE_COUNT_BEFORE = new RegExp(`(?:^|[^\\p{L}\\p{N}])[وف]?([0-9]{1,3}|${
 // («الغ»، «شيل»، «احذف»); «لا بد من»، «لا مانع من» and «ما يكون بدون» ask for it. The same
 // text as acs_brief_check.NEGATION and NOT_NEEDED (test_quickgen_brief.mjs pins it), read
 // over normal() text; local-apartment.mjs and plot-rules.mjs read it here.
+// FB-04 round 2: «لا تنسى المسبح»، «لا تغفل/لا تهمل/لا تفوّت القبو» ask for it
+// (acs_brief_check._NOT_FORGET).
+const NOT_FORGET = String.raw`(?:تنس|تنسي|تنسوا|تنسون|تنسين|تنساه|تنساها|تغفل|تغفلوا|تغفلون|تهمل|تهملوا|تهملون|تفوت|تفوتوا|تفوتون)`;
 const NOT_DOUBLE = ['ما يكون', 'لا يكون', 'ما تكون', 'لا تكون', 'ما يصير', 'لا يصير', 'ما تصير', 'لا تصير',
   'مايكون', 'ماتكون', 'مايصير', 'ماتصير'].map(w => '(?<!' + w + ' )').join('');
 export const NEGATION = String.raw`[وف]?(?:` + NOT_DOUBLE + String.raw`(?:بدون|بلاش|بلا|من\s+غير|من\s+دون)`
@@ -338,12 +341,14 @@ export const NEGATION = String.raw`[وف]?(?:` + NOT_DOUBLE + String.raw`(?:بد
   + String.raw`|(?:مو|مب|مش)\s+(?:لازم|ضروري|مطلوب|عايز|عاوز|محتاج)|مش|ممنوع|غير\s+مطلوب(?:ه)?`
   + String.raw`|الغ|الغي|الغوا|الغينا|الغاء|شيل|شيلوا|احذف|احذفوا|حذف|ازل|ازاله`
   + String.raw`|(?:استغنينا|استغنيت|نستغني|استغني)\s+عن`
-  + String.raw`|لا(?![^\S\n]+(?:بد|مانع)(?:[^\S\n]|$))|ليس|ليست|without|no)`;
+  + String.raw`|لا(?![^\S\n]+(?:بد|مانع|` + NOT_FORGET + String.raw`)(?:[^\S\n]|$))|ليس|ليست|without|no)`;
 // «المصعد مو لازم», «غرفة الخادمة غير مطلوبة», «المسبح ماله داعي», «القبو ممنوع», and «مسبح لا»
-// at the end of its clause: the item, then the words that rule it out.
+// at the end of its clause: the item, then the words that rule it out. «مسبح ليش لا» (why not)
+// asks for it (FB-04 round 2).
+const WHY_NOT = ['ليش', 'ليه', 'لم', 'لما', 'لماذا', 'why'].map(w => '(?<!' + w + ' )').join('');
 export const NOT_NEEDED = String.raw`(?:(?:غير|مو|مب|مش|ليس|ليست)\s+(?:مطلوب|ضروري|لازم)(?:ه|ين)?`
   + String.raw`|ما\s*(?:له|لها|فيه|فيها|في)\s+(?:داعي|لزوم)|ممنوع(?:ه)?`
-  + String.raw`|لا(?=[^\S\n]*(?:[.،,؛;!؟?\n]|$)))`;
+  + '|' + WHY_NOT + String.raw`لا(?=[^\S\n]*(?:[.،,؛;!؟?\n]|$)))`;
 // The one word a negation reaches past stays in its clause and on its line: «بدون قبو. مجلس
 // 5.75 × 5.50 م» and «بدون قبو، صالة 6 × 5» ask for those rooms (final live check 2026-12-11:
 // their sizes were dropped). acs_brief_check.IN_CLAUSE is the same text.
@@ -391,13 +396,15 @@ export function roomSizes(brief) {
   const text = normal(String(brief ?? '')), out = [], plainText = plainMap(String(brief ?? ''));
   const lineAt = i => { const a = text.lastIndexOf('\n', i - 1) + 1, b = text.indexOf('\n', i); return text.slice(a, b < 0 ? text.length : b); };
   const declared = declaredBasis(brief);
-  const listedOut = start => { let k = 0; while (k < plainText.where.length && plainText.where[k] < start) k++; return deducted(plainText.low, k); };
+  const plainAt = start => { let k = 0; while (k < plainText.where.length && plainText.where[k] < start) k++; return k; };
+  const listedOut = start => deducted(plainText.low, plainAt(start));
   const sizes = new RegExp(ROOM_SIZE.source, ROOM_SIZE.flags);
   for (let m; (m = sizes.exec(text));) {
     const name = m.groups.name.trim(), start = m.index;
     let end = start + m[0].length;
     let role = SIZE_NAMES.find(([, p]) => new RegExp('^(?:' + p + ')$', 'u').test(name))?.[0];
-    if (!role || sizeNegated(text.slice(Math.max(0, start - 18), start), TO_NEW.test(m.groups.gap), said => newItem(text, start, said)) || listedOut(start)) continue;
+    if (!role || (sizeNegated(text.slice(Math.max(0, start - 18), start), TO_NEW.test(m.groups.gap), said => newItem(text, start, said))
+      && !kept(plainText.low, plainAt(start))) || listedOut(start)) continue;
     // A block of storeys («مكتب إداري من دورين 10 × 7») or the building («مستودع مواد غذائية
     // 50 × 36») is no room's size; a room may still follow its first word («مستودع فيه مطبخ
     // 3 × 2 م»), so the search goes on from there (acs_brief_check._sizes).
@@ -502,7 +509,7 @@ function plainMap(brief) {
  *  two sides for one, or rule it out. */
 export function entranceSides(brief) {
   const text = String(brief ?? ''), {low, where} = plainMap(text), chars = Array.from(text), out = [];
-  const negated = (start, end) => ENTRY_NEGATED.test(low.slice(Math.max(0, start - 18), start))
+  const negated = (start, end) => (ENTRY_NEGATED.test(low.slice(Math.max(0, start - 18), start)) && !kept(low, start, end))
     || ENTRY_LATER.test(low.slice(end, end + 30)) || ENTRY_NOT_NEEDED.test(low.slice(end, end + 30)) || deducted(low, start);
   const add = (role, start, end, side) => {
     const a = where[start], b = where[end - 1] + 1, evidence = chars.slice(a, b).join('');
@@ -888,7 +895,7 @@ function totalsReader(low, original = () => '', flat = false) {
     return null;
   };
   const negated = start => {
-    const from = Math.max(0, start - 18), before = low.slice(from, start), said = SIZE_NEGATED.exec(before);
+    const from = Math.max(0, start - 18), before = low.slice(from, start), said = kept(low, start) ? null : SIZE_NEGATED.exec(before);
     const verb = said && BARE_GHAYR.exec(before);
     if (!said) return deducted(low, start);
     if (!verb || verb.index !== said.index) return true;
@@ -1188,7 +1195,8 @@ const INSTEAD = new RegExp(String.raw`(?:^|\s)(?:بدل|بدلا\s+(?:من|عن)
 const RULED_BEFORE = new RegExp(String.raw`(?:^|\s)(?<neg>` + NEGATION + String.raw`|دون)[^\S\n]+(?<gap>` + IN_CLAUSE + String.raw`){0,1}$`, 'ud');
 const RULED_FILLED = new RegExp(`(?:^|${NOT_W})(?<neg>` + NEGATION + String.raw`)(?:[^\S\n]+(?:يوجد|توجد|يكون|تكون|نريد|اريد|نحتاج`
   + String.raw`|احتاج|يلزم|فيه|فيها|بها|به|له|لها|هناك|اي|any|a|an))+[^\S\n]+$`, 'ud');
-const RULED_AFTER = new RegExp(`^[^\\p{L}\\p{N}_.،,؛;!؟?\\n]{0,3}(?:` + IN_CLAUSE + '){0,1}' + NOT_NEEDED + `(?!${W})`, 'u');
+// «مسبح؟ لا»: the item asked about, and the answer no (acs_brief_check._RULED_AFTER).
+const RULED_AFTER = new RegExp(`^(?:[^\\S\\n]*[؟?])?[^\\p{L}\\p{N}_.،,؛;!؟?\\n]{0,3}(?:` + IN_CLAUSE + '){0,1}' + NOT_NEEDED + `(?!${W})`, 'u');
 const BARE_NOT = new RegExp(String.raw`(?:^|\s)غير[^\S\n]+(?:` + IN_CLAUSE + String.raw`){0,1}$`, 'u');
 const LISTED_OR = /^[^\S\n]+(?:او|or|nor)[^\S\n]+$/u;
 // «بدون تغيير المسبح»، «لا تشيل المصعد»: the word a ruling-out word reaches past is a change
@@ -1207,10 +1215,35 @@ const prefixStart = (low, start) => {
     if ((p === 0 || !IS_W.test(low[p - 1])) && WORD_PREFIX.test(low.slice(p, start))) return p;
   return start;
 };
+// FB-04 round 2 (GM 2026-12-15): the words a ruling-out word is said with may keep the item
+// (acs_brief_check.ONLY_ASKED, EXCEPT, BE_NOT, PREDICATE, WHOLE_BUILDING: the same text).
+// «ما أبي غير مسبح صغير» asks for it, and only it; «نبي كل شي إلا المسبح» rules it out; «لا يكون
+// المسبح قريب من المجلس» asks for it where it goes, while «ما يكون فيه مسبح» and «ما يكون مسبح»
+// said alone rule it out.
+export const ONLY_ASKED = String.raw`(?:غير|الا|سوي|سوى)`;
+export const EXCEPT = String.raw`(?:كل|اي)[^\S\n]+(?:شي|شيء|شيئ|حاجه)[^\S\n]+(?:(?:في)?ما[^\S\n]*عدا|عدا|الا|غير|سوي|باستثناء)`;
+export const BE_NOT = String.raw`[وف]?(?:لا|ما)[^\S\n]*(?:يكون|تكون|يصير|تصير)`;
+export const BE_THERE = String.raw`(?:فيه|فيها|به|بها|هناك|عندنا|عندي|لنا|لي)`;
+export const PREDICATE = String.raw`(?:قريب|بعيد|جنب|بجنب|جانب|بجانب|بجوار|جوار|عند|قدام|امام|خلف|ورا|وراء|فوق|تحت|في|علي|مطل|يطل|تطل`
+  + String.raw`|مكشوف|مفتوح|ظاهر|كبير|صغير|واسع|ضيق|عالي|منخفض|طويل|قصير|عميق|اكثر|اقل|اكبر|اصغر|اوسع|اضيق|اعلي`
+  + String.raw`|ملاصق|ملتصق|لاصق|مقابل|مواجه|بين|داخل|خارج|مرئي)(?:ه|ين|ات)?`;
+export const WHOLE_BUILDING = String.raw`(?:في|داخل)[^\S\n]+(?:ال)?(?:فيلا|بيت|منزل|مبني|عماره|بنايه|تصميم|مشروع|مخطط|ارض|دار|قصر|سكن)`;
+const ONLY_BEFORE = new RegExp(String.raw`(?:^|\s)(?:` + NEGATION + String.raw`)[^\S\n]+(?:` + IN_CLAUSE + String.raw`){0,2}` + ONLY_ASKED
+  + String.raw`[^\S\n]+$`, 'u');
+const EXCEPT_BEFORE = new RegExp(String.raw`(?:^|\s)(?<neg>` + EXCEPT + String.raw`)[^\S\n]+$`, 'ud');
+const BE_BEFORE = new RegExp(String.raw`(?:^|\s)(?<neg>` + BE_NOT + String.raw`)(?<there>[^\S\n]+` + BE_THERE + String.raw`)?[^\S\n]+$`, 'ud');
+const PLACED = new RegExp(String.raw`^[^\S\n]+(?!` + WHOLE_BUILDING + `(?!${W}))` + PREDICATE + `(?!${W})`, 'u');
+// «بدون قبو ومسبح»: an item said after «و» with no size is left unread (D1-80); the owner is asked
+// about it (unclear) when it is one of these, never an ordinary room (acs_brief_check.UNCLEAR_KEYS).
+const UNCLEAR_KEYS = new Set(roomWords.ask_when_unclear);
+const MENTIONS = new Map();
 /** Every word of the absent specs in plain ``low`` (plainMap().low), in order of place:
- *  {key, start, end, state, from, to}; ``state`` is 'ruled', 'neutral' or 'asked', and the
- *  owner's words that rule a ruled one out are low.slice(from, to) (acs_brief_check.ruled_mentions). */
+ *  {key, start, end, state, from, to, kept}; ``state`` is 'ruled', 'neutral', 'unclear' (neutral,
+ *  and the owner is asked: «بدون قبو ومسبح») or 'asked', and the owner's words that rule a ruled
+ *  one out, or leave an unclear one so, are low.slice(from, to); ``kept``: asked though a
+ *  ruling-out word is before it («ما أبي غير مسبح») (acs_brief_check.ruled_mentions). */
 export function ruledMentions(low) {
+  if (MENTIONS.has(low)) return MENTIONS.get(low);
   const found = [];
   for (const spec of ABSENT_SPECS) for (const m of low.matchAll(spec.words)) {
     const start = prefixStart(low, m.index), end = m.index + m[0].length, word = m[0];
@@ -1223,19 +1256,31 @@ export function ruledMentions(low) {
   let last = null;
   for (const {key, start, end} of found) {
     const window = wordStart(low, Math.max(0, start - 18)), said = RULED_BEFORE.exec(low.slice(window, start));
-    // «بدون قبو ومشب 4 × 5» (D1-80), «بدون قبو وملحق علوي»: a word that starts with «و» after the
-    // word a ruling-out word reaches past begins an item of its own.
-    const joined = Boolean(said && said.groups.gap) && low.startsWith('و', start);
-    let state = 'asked', from = start, to = end;
-    if (deducted(low, start) || INSTEAD.test(low.slice(wordStart(low, Math.max(0, start - 30)), start))
+    const wide = wordStart(low, Math.max(0, start - 40)), before = low.slice(wide, start);
+    // «و» right after the item before it begins an item of its own.
+    const nextTo = last !== null && low.startsWith('و', start) && !low.slice(last.end, start).trim();
+    // «بدون قبو ومشب 4 × 5» (D1-80), «بدون قبو وملحق علوي»، «ما يكون فيه مسبح ومصعد»: joined, asked for
+    // with a size, else unread.
+    const joined = low.startsWith('و', start) && (Boolean(said && said.groups.gap) || (nextTo && last.state === 'ruled'));
+    let state = 'asked', from = start, to = end, kept = false;
+    const exc = EXCEPT_BEFORE.exec(before), be = joined ? null : BE_BEFORE.exec(before);
+    if (exc) { state = 'ruled'; from = wide + exc.indices.groups.neg[0]; }       // «كل شي إلا المسبح»
+    else if (ONLY_BEFORE.test(before) || (nextTo && last.kept)) kept = true;      // «ما أبي غير مسبح»
+    else if ((!joined && deducted(low, start)) || INSTEAD.test(low.slice(wordStart(low, Math.max(0, start - 30)), start))
       || (said && said.groups.gap && GAP_CHANGE.test(said.groups.gap))) state = 'neutral';
+    else if (be && !be.groups.there && PLACED.test(low.slice(end))) kept = true;   // «لا يكون المسبح قريب من المجلس»
+    else if (be) { state = 'ruled'; from = wide + be.indices.groups.neg[0]; }     // «ما يكون فيه مسبح»، «ما يكون مسبح»
     else if (said && !joined) { state = 'ruled'; from = window + said.indices.groups.neg[0]; }
     else {
-      const wide = wordStart(low, Math.max(0, start - 40)), filled = joined ? null : RULED_FILLED.exec(low.slice(wide, start));
+      const filled = joined ? null : RULED_FILLED.exec(before);
       const after = RULED_AFTER.exec(low.slice(end));
       if (filled) { state = 'ruled'; from = wide + filled.indices.groups.neg[0]; }
       else if (after) { state = 'ruled'; to = end + after[0].length; }
-      else if (joined) state = SIZED_NEXT.test(low.slice(end)) ? 'asked' : 'neutral';
+      else if (joined) {
+        if (SIZED_NEXT.test(low.slice(end))) state = 'asked';
+        else if (UNCLEAR_KEYS.has(key)) { state = 'unclear'; from = said && said.groups.gap ? window + said.indices.groups.neg[0] : last.from; }
+        else state = 'neutral';
+      }
       else if (BARE_NOT.test(low.slice(window, start))) state = 'neutral';
       else if (key === 'elevator' && (TAASIS_BEFORE.test(low.slice(Math.max(0, start - 12), start)) || RESERVED.test(low.slice(end, end + 30))))
         state = 'neutral';      // a lift for later: its shaft, reserved
@@ -1243,12 +1288,66 @@ export function ruledMentions(low) {
         state = 'ruled'; from = last.from;      // «بدون قبو أو ملحق»
       }
     }
-    const mention = {key, start, end, state, from, to};
+    const mention = {key, start, end, state, from, to, kept};
     out.push(mention);
-    if (state !== 'neutral') last = mention;
+    if (state === 'ruled' || state === 'asked') last = mention;
   }
+  if (MENTIONS.size > 256) MENTIONS.clear();
+  MENTIONS.set(low, out);
   return out;
 }
+/** Whether the words around the item at low.slice(start, end) ask for it though a ruling-out word
+ *  is before it: «ما أبي غير مجلس 5 × 6», or a mention ruledMentions keeps (acs_brief_check.kept). */
+export function kept(low, start, end = null) {
+  if (ONLY_BEFORE.test(low.slice(wordStart(low, Math.max(0, start - 40)), start))) return true;
+  const stop = end === null ? start + 1 : end;
+  return ruledMentions(low).some(m => m.kept && m.start < stop && start < m.end);
+}
+/** The owner's words [from, to) in ``low`` that rule out the one item at low.slice(start, end) by
+ *  themselves, or null (acs_brief_check.said_ruled). */
+function saidRuled(low, start, end) {
+  const window = wordStart(low, Math.max(0, start - 18)), wide = wordStart(low, Math.max(0, start - 40)), before = low.slice(wide, start);
+  const said = RULED_BEFORE.exec(low.slice(window, start)), exc = EXCEPT_BEFORE.exec(before);
+  if (exc) return [wide + exc.indices.groups.neg[0], end];
+  if (ONLY_BEFORE.test(before) || deducted(low, start) || (said && said.groups.gap && GAP_CHANGE.test(said.groups.gap))) return null;
+  const after = RULED_AFTER.exec(low.slice(end));
+  if (said && said.groups.gap && low.startsWith('و', start)) return after ? [start, end + after[0].length] : null;
+  const be = BE_BEFORE.exec(before);
+  if (be) return !be.groups.there && PLACED.test(low.slice(end)) ? null : [wide + be.indices.groups.neg[0], end];
+  if (said) return [window + said.indices.groups.neg[0], end];
+  const filled = RULED_FILLED.exec(before);
+  if (filled) return [wide + filled.indices.groups.neg[0], end];
+  return after ? [start, end + after[0].length] : null;
+}
+// ── the storeys a storey ruled out by its order caps (acs_brief_check.level_cap) ──────────
+// «فيلا، بدون دور ثالث»: with no storey count stated, at most the order less one (GM 2026-12-15).
+export const LEVEL_MAX_METRIC = 'stated_level_max';
+export const LEVEL_MAX_LABEL = 'عدد الأدوار';
+const CAP_STOREY = wordsRe(roomWords.level_cap.storey), CAP_COUNT = wordsRe(roomWords.level_cap.count);
+export const storeysSaid = n => n === 1 ? 'دور واحد' : n === 2 ? 'دوران' : n >= 3 && n <= 10 ? n + ' أدوار' : n + ' دورًا';
+export const levelMaxShown = n => storeysSaid(n) + ' على الأكثر — كما في وصفك';
+const countValue = m => m[1] ? (/^[0-9]+$/.test(m[1]) ? Number(m[1]) : roomWords.level_cap.numbers[m[1]]) : m[2] ? 2 : m[3] ? 1
+  : m[4] ? Number(m[4]) + 1 : m[6] ? 3 : 2;
+/** {caps: [[n, from, to]], unclear: [[from, to, wordFrom, wordTo]], counts: [[n, start, end]]} of plain ``low``. */
+export function levelCap(low) {
+  const caps = [], unclear = [], counts = [];
+  for (const m of low.matchAll(CAP_STOREY)) {
+    const start = m.index, end = start + m[0].length, n = roomWords.level_cap.ordinals[m[1]] - 1;
+    const window = wordStart(low, Math.max(0, start - 18)), said = RULED_BEFORE.exec(low.slice(window, start));
+    if (said && said.groups.gap && low.startsWith('و', start) && !SIZED_NEXT.test(low.slice(end)) && !RULED_AFTER.test(low.slice(end))) {
+      unclear.push([window + said.indices.groups.neg[0], end, start + 1, end]);
+      continue;
+    }
+    const words = saidRuled(low, start, end);
+    if (words) caps.push([n, words[0], words[1]]);
+  }
+  for (const m of low.matchAll(CAP_COUNT)) {
+    const n = countValue(m);
+    if (n && !saidRuled(low, m.index, m.index + m[0].length)) counts.push([n, m.index, m.index + m[0].length]);
+  }
+  return {caps, unclear, counts};
+}
+const minCap = caps => caps.reduce((a, b) => (b[0] < a[0] || (b[0] === a[0] && (b[1] < a[1] || (b[1] === a[1] && b[2] < a[2])))) ? b : a);
 /** The absent specs ``low`` rules out and never asks for: [{key, label, from, to}] (acs_brief_check._absent). */
 function absentReadings(low) {
   const mentions = ruledMentions(low), out = [];
@@ -1271,6 +1370,45 @@ export function ruledOutWords(brief, key) {
   const found = absentReadings(low).find(r => r.key === key);
   return found ? chars.slice(where[found.from], where[found.to - 1] + 1).join('') : null;
 }
+// GM 2026-12-15 (FB-04 round 2): an unclear item («بدون قبو ومسبح») and a storey count above a
+// storey the brief rules out by its order («فيلا ثلاث أدوار، بدون دور ثالث») are asked about before
+// any paid call (analyzeBrief), never decided alone; the review notes them on every path
+// (acs_brief_check.unclear_items, unclear_question: the same words).
+const bare = word => word.startsWith('ال') && word.length > 3 ? word.slice(2) : word;
+const FEMININE = new Set(ABSENT_SPECS.filter(s => s.label.split(' ').some(w => w.endsWith('ة'))).map(s => s.key));
+/** [{id, quote, word, bare, feminine}] of what ``brief``'s own words leave unclear (acs_brief_check.unclear_items). */
+export function unclearItems(brief) {
+  let text = String(brief ?? '');
+  const cut = DECISION_LINE.exec(text);
+  if (cut) text = text.slice(0, cut.index);
+  if (!text.trim()) return [];
+  const {low, where} = plainMap(text), chars = Array.from(text);
+  const original = (a, b) => chars.slice(where[a], where[b - 1] + 1).join('').trim();
+  const out = [], seen = new Set();
+  for (const m of ruledMentions(low)) {
+    if (m.state !== 'unclear' || seen.has(m.key)) continue;
+    seen.add(m.key);
+    const word = original(low.startsWith('و', m.start) ? m.start + 1 : m.start, m.end);
+    out.push({id: 'brief-unclear-' + m.key, quote: original(m.from, m.to), word, bare: bare(word), feminine: FEMININE.has(m.key)});
+  }
+  const cap = levelCap(low);
+  for (const [from, to, a, b] of cap.unclear.slice(0, 1)) {
+    const word = original(a, b);
+    out.push({id: 'brief-unclear-level', quote: original(from, to), word, bare: bare(word), feminine: false});
+  }
+  if (cap.caps.length && cap.counts.length) {
+    const [n, a, b] = minCap(cap.caps), over = cap.counts.filter(c => c[0] > n);
+    if (over.length) out.push({id: 'brief-level-cap', quote: original(over[0][1], over[0][2]) + '» و«' + original(a, b), word: null, bare: null, feminine: false});
+  }
+  return out;
+}
+/** The question the page asks about an unclear item (acs_brief_check.unclear_question). */
+export function unclearQuestion({quote, word, bare, feminine}) {
+  if (word === null) return 'كتبتَ «' + quote + '»: كم عدد الأدوار المطلوب؟ اكتب العدد الذي تريده في الوصف أو في حقل عدد الأدوار.';
+  const ending = feminine ? 'ة' : '';
+  return 'كتبتَ «' + quote + '»: هل «' + word + '» مستبعد' + ending + ' أيضًا أم مطلوب' + ending + '؟ اكتب «بدون ' + bare + '» أو «مع '
+    + bare + '» في الوصف.';
+}
 /** Rows for the everyday rooms, counted kinds and capacity ``brief`` states, as
  *  acs_brief_check.extract makes them (ids aside): metric stated_space_present (a room,
  *  a majlis for men or women, a lift shaft reserved for later), stated_room_count
@@ -1290,6 +1428,7 @@ export function statedRooms(brief) {
   const negated = (start, end = null) => {
     const at = Math.max(0, start - 18), before = low.slice(at, start), after = end === null ? '' : low.slice(end, end + 30);
     let said = ENTRY_NEGATED.exec(before);
+    if (said && kept(low, start, end)) said = null;      // «ما أبي غير مسبح» (FB-04 round 2)
     const verb = BARE_GHAYR.exec(before);
     if (said && verb && verb.index === said.index) {
       const g = at + before.indexOf('غير', verb.index);
@@ -1332,8 +1471,8 @@ export function statedRooms(brief) {
     add('stated_room_count', r.start, r.end, r.label, String(r.n), r.n, {family: r.family, level: r.level}, true);
   }
   // Rooms and majlis (acs_brief_check._named_rooms): none where a size row holds the room,
-  // nor where the brief rules it out («المشب ماله داعي»).
-  const sizes = roomSizes(text), ruled = ruledMentions(low).filter(m => m.state === 'ruled');
+  // nor where the brief rules it out («المشب ماله داعي») or leaves it unclear.
+  const sizes = roomSizes(text), ruled = ruledMentions(low).filter(m => m.state === 'ruled' || m.state === 'unclear');
   for (const spec of [...roomWords.rooms, ...roomWords.majlis]) {
     const majlis = spec.key.startsWith('majlis_'), family = majlis ? 'majlis' : spec.key;
     if (sizes.some(r => r.family === family && (!majlis || wordsRe(spec.brief, 'u').test(plainMap(r.evidence).low)))) continue;
@@ -1359,6 +1498,12 @@ export function statedRooms(brief) {
   }
   // What the brief rules out (acs_brief_check._absent): the design must not draw it.
   for (const r of absentReadings(low)) add(ABSENT_METRIC, r.from, r.to, r.label, ABSENT_SHOWN, 0, {key: r.key});
+  // The storeys a storey ruled out by its order caps, when no count is stated (acs_brief_check._level_cap).
+  const cap = levelCap(low);
+  if (cap.caps.length && !cap.counts.length) {
+    const [n, a, b] = minCap(cap.caps);
+    add(LEVEL_MAX_METRIC, a, b, LEVEL_MAX_LABEL, levelMaxShown(n), n);
+  }
   return out;
 }
 
@@ -1614,7 +1759,9 @@ export function analyzeBrief(brief) {
   }
   // «اجعل الأرضي والأول مسكنًا واحدًا … وخصص الدور الثاني لشقة» lists the floors of
   // one dwelling, not the building: a list below a floor named elsewhere is no count.
-  const highest=Math.max(-1,...Array.from(normal(brief).matchAll(namedFloor),m=>ordinals.indexOf(m.groups.o)));
+  // «بدون دور ثالث» names no floor of the building (FB-04 round 2, acs_brief_check._floor_lists).
+  const named=plainMap(brief).low;
+  const highest=Math.max(-1,...Array.from(named.matchAll(namedFloor)).filter(m=>!saidRuled(named,m.index,m.index+m[0].length)).map(m=>ordinals.indexOf(m.groups.o)));
   for(const c of listed)if(c.expected<highest+2)candidates.splice(candidates.indexOf(c),1);
   // The brief's opening names the building («برج سكني 46 دور … وفيلا معلقة من 3 أدوار»): a
   // floor count said there is the building's, over any other in its first sentence (_levels).
@@ -1656,6 +1803,8 @@ export function analyzeBrief(brief) {
     }
   }
   if(candidates.length>100)throw new Error('الوصف يحتوي متطلبات أكثر من الحد المسموح. اختصره قبل المتابعة.');
+  // FB-04 round 2: what the owner's words leave unclear is asked, free, before any paid call.
+  for(const item of unclearItems(brief))questions.push(unclearQuestion(item));
   return {candidates,questions:[...new Set(questions)],...(siteArea?{site_area_m2:siteArea}:{})};
 }
 
