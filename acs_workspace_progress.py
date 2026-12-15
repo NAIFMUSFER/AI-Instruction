@@ -9,29 +9,46 @@ _resume = ContextVar('acs_workspace_resume', default=None)
 _phase = ContextVar('acs_workspace_phase', default='UNDERSTANDING')
 _planning_system = ContextVar('acs_workspace_planning_system', default=None)
 _job = ContextVar('acs_workspace_job', default=None)
+_ask = ContextVar('acs_workspace_spend_ask', default=None)
 PHASES = frozenset({'UNDERSTANDING','LAYOUT','ROOM_DETAILS','REVIEW','SAVING'})
 # The job a dedicated worker process serves (acs_generation_job._child): one job
 # per process, so the threads the generation starts inside it read it too. Never
 # set in the server process, where several jobs share threads.
-_PROCESS = {'job_id': None, 'sink': None}
+_PROCESS = {'job_id': None, 'sink': None, 'ask': None}
 _JOB_ID = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
 
 @contextmanager
-def channel(callback, resume=None, job_id=None):
+def channel(callback, resume=None, job_id=None, ask=None):
     c = _channel.set(callback)
     r = _resume.set(resume)
     j = _job.set(job_id if isinstance(job_id, str) and _JOB_ID.match(job_id) else None)
+    a = _ask.set(ask if callable(ask) else None)
     try:
         yield
     finally:
         _channel.reset(c)
         _resume.reset(r)
         _job.reset(j)
+        _ask.reset(a)
 
-def worker(job_id, sink):
-    """Name the job this worker process serves, and where its usage records go."""
+def worker(job_id, sink, ask=None):
+    """Name the job this worker process serves, where its usage records go, and
+    whom it asks before each AI request."""
     _PROCESS.update(job_id=job_id if isinstance(job_id, str) and _JOB_ID.match(job_id) else None,
-                    sink=sink if callable(sink) else None)
+                    sink=sink if callable(sink) else None, ask=ask if callable(ask) else None)
+
+def may_send(number=None):
+    """Before an AI request of a job (``number``: its place in the job's count,
+    when known): whether the server's money ledger lets it go. The server
+    answers; no answer, or any failure to ask, is a no. Where no job asks (a
+    direct call outside a workspace job), nothing is held and it goes."""
+    ask = _ask.get() or _PROCESS['ask']
+    if ask is None:
+        return True
+    try:
+        return ask({'spend_ask': {'request': number if type(number) is int else None}}) is True
+    except Exception:
+        return False
 
 def current_job():
     """The workspace job id the running AI request belongs to, or None."""
