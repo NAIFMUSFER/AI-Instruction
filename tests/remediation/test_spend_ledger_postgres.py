@@ -20,10 +20,10 @@ mode (`postgres --single`):
   * settle to the measured cost (never below what was reported), unknown cost
     kept at the held amount, release only of a hold never reported;
   * a designer hold raised during the run (never lowered), settled at its end;
-    after a crash, acs_release_stale_job (3 h) and acs_release_dead_job settle
-    the job's hold from progress.measure (the member's own row: believed only
-    between the reported spend and the hold), or keep it at the held amount
-    when the measure has no full price;
+    after a crash, acs_release_stale_job (3 h) and acs_release_dead_job keep
+    the job's hold at what it counts (never below the reported spend) and never
+    read progress.measure, which the member's token writes (20261216170000);
+    a live worker's measured end still corrects it;
   * alerts at 50% and 80%, once per scope and day;
   * the line of refused members (20261216130000_acs_spend_queue.sql): one place
     per member and path, kept across clicks; nobody starts ahead of a member
@@ -499,7 +499,8 @@ def main():
         sql += expect(row(jh[d1], "reported_cents") + " = 650", "the highest report is kept")
         sql += M.as_user(EDITOR, answer(settle(jh[d1], 600), "the end settles never below the reported 650",
                                         "(r->>'spent_cents')::numeric = 650"))
-        # crash: the 3-hour release settles from progress.measure, or keeps the hold
+        # crash: the 3-hour release keeps the hold; progress.measure (written with
+        # the member's token) is never read (20261216170000)
         sql += M.as_user(EDITOR, answer(reserve(jh[d2], "designer", 500, job=d2), "a second design", "(r->>'ok')::boolean"))
         sql += M.as_user(EDITOR, answer(raise_(jh[d2], 300, 200), "reported 300", "(r->>'ok')::boolean"))
         sql += ("update public.acs_workspace_jobs set created_at = now() - interval '4 hours', progress = "
@@ -513,9 +514,9 @@ def main():
                                         "a design younger than 3 hours is not released"))
         sql += M.as_user(EDITOR, expect("public.acs_release_stale_job(%s) = 1 and public.acs_release_stale_job(%s) = 1"
                                         % (q(where[d2]), q(where[d3])), "the stale release frees both stale jobs"))
-        sql += expect(row(jh[d2], "state") + " = 'SETTLED' and " + row(jh[d2], "basis") + " = 'measured' and "
+        sql += expect(row(jh[d2], "state") + " = 'SETTLED' and " + row(jh[d2], "basis") + " = 'reserved' and "
                       + row(jh[d2], "spent_cents") + " = 500",
-                      "a measure (8.125 USD) the server never vouched for settles no higher than the hold (500)")
+                      "a measure (8.125 USD) the server never vouched for is not read: the hold (500) is kept")
         sql += expect(row(jh[d3], "state") + " = 'SETTLED' and " + row(jh[d3], "basis") + " = 'reserved' and "
                       + row(jh[d3], "spent_cents") + " = 260",
                       "a measure with an unpriced request keeps the quick run at its ceiling")
@@ -532,12 +533,19 @@ def main():
                     % (q(job), q(PROJECTS[4] if job == e1 else PROJECTS[5]), q(EDITOR), q(worker),
                        "RUNNING" if job == e1 else "FAILED"))
         sql += M.as_user(EDITOR, answer(reserve("job:" + e1, "edit", 140, job=e1), "an edit", "(r->>'ok')::boolean"))
-        sql += ("update public.acs_workspace_jobs set progress = "
-                "'{\"measure\":{\"v\":1,\"requests\":1,\"cost_usd\":0.31}}' where id = %s;" % q(e1))
+        # the member's own token may write its running job's progress and read its worker id
+        sql += M.as_user(EDITOR, "update public.acs_workspace_jobs set progress = "
+                                 "'{\"measure\":{\"v\":1,\"requests\":1,\"cost_usd\":0.31}}' where id = %s;" % q(e1))
+        sql += M.as_user(EDITOR, expect("(select worker_id::text from public.acs_workspace_jobs where id = %s) = %s"
+                                        % (q(e1), q(worker)), "a member reads the worker id of its running job"))
+        sql += expect("(select progress->'measure'->>'cost_usd' from public.acs_workspace_jobs where id = %s) = '0.31'"
+                      % q(e1), "and writes a measure of its own")
         sql += M.as_user(EDITOR, expect("public.acs_release_dead_job(%s, %s, %s) = 1" % (q(PROJECTS[4]), q(e1), q(worker)),
                                         "the dead worker's job is released"))
-        sql += expect(row("job:" + e1, "spent_cents") + " = 31 and " + row("job:" + e1, "basis") + " = 'measured'",
-                      "and its hold settles at the measured 0.31 USD")
+        sql += expect(row("job:" + e1, "spent_cents") + " = 140 and " + row("job:" + e1, "basis") + " = 'reserved'",
+                      "and its hold is kept (140): a measure the member could write (0.31 USD) is not read")
+        sql += M.as_user(EDITOR, answer(settle("job:" + e1, 31), "a live worker's measured end still corrects it",
+                                        "r->>'basis' = 'measured' and (r->>'spent_cents')::numeric = 31"))
         sql += M.as_user(EDITOR, answer(reserve("job:" + e2, "edit", 140, job=e2), "a hold without a measure",
                                         "(r->>'ok')::boolean"))
         sql += ("update public.acs_workspace_jobs set state = 'RUNNING', finished_at = null where id = %s;" % q(e2))

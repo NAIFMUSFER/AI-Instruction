@@ -24,6 +24,13 @@
 --    DESIGNER_DAY_LIMIT; past its wait but not asked again since, it is left
 --    for the next poll or the watcher, which ask the ledger again.
 -- 3. The owner's page tells this migration apart ("migration" in the status).
+-- 4. FB-02 round 4, the independent review: a released job's hold settles at
+--    what the hold counts, never at the measure in the job's own row. That row's
+--    progress is written with the member's token and its creator may update it
+--    while the job runs, and acs_release_dead_job takes a worker id the member
+--    can read: a member could write a low measure, release the job and book it
+--    below its cost. The basis is 'reserved', so the server's own measured
+--    settlement still corrects it when the job's worker is alive.
 
 -- ── 1. The hold records a design's wait for the day's limit ─────────────────
 alter table acs_private.acs_spend_holds add column if not exists wait_until timestamptz;
@@ -220,3 +227,28 @@ begin
 end $$;
 revoke all on function public.acs_spend_status() from public, anon;
 grant execute on function public.acs_spend_status() to authenticated;
+
+-- ── 4. A released job settles at its hold, never at its row's own measure ───
+-- As 20261216140000_acs_spend_extend.sql, except that p_progress (kept in the
+-- signature: its callers pass it) is not read. The hold settles at what it
+-- counts (its held amount; a design not raised for ten minutes, its budget),
+-- never below what the server reported, with basis 'reserved'.
+create or replace function acs_private.acs_spend_settle_job(p_job uuid, p_progress jsonb)
+returns integer language plpgsql security definer
+set search_path = pg_catalog, public, acs_private, pg_temp
+as $$
+declare
+  settled integer;
+begin
+  perform acs_private.acs_spend_lock();
+  update acs_private.acs_spend_holds h
+     set state = 'SETTLED',
+         spent_cents = greatest(acs_private.acs_spend_open_cents(h.path, h.held_cents, h.max_cents, h.updated_at),
+                                h.reported_cents),
+         basis = 'reserved',
+         settled_at = now(), updated_at = now()
+   where h.job_id = p_job and h.state = 'HELD';
+  get diagnostics settled = row_count;
+  return settled;
+end $$;
+revoke all on function acs_private.acs_spend_settle_job(uuid, jsonb) from public, anon, authenticated;

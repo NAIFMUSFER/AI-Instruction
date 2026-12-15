@@ -621,20 +621,15 @@ class MemoryBackend(object):
             row["basis"] = "measured" if row["reported"] > 0 else "released"
             return {"ok": True, "hold": hold, "state": row["state"], "spent_cents": row["spent"]}
 
-    def settle_job(self, job_id, measure):
-        """The migration's acs_spend_settle_job, for a released job."""
-        cents = None
-        if isinstance(measure, dict) and type(measure.get("requests")) is int and measure["requests"] > 0 \
-                and isinstance(measure.get("cost_usd"), (int, float)) and not isinstance(measure["cost_usd"], bool) \
-                and 0 <= measure["cost_usd"] <= 10000 and not measure.get("unpriced_requests"):
-            cents = round(measure["cost_usd"] * 100, 4)
+    def settle_job(self, job_id, measure=None):
+        """The migration's acs_spend_settle_job, for a released job: it settles
+        at what the hold counts, never below what was reported, and never reads
+        the job row's measure (written with the member's token; 20261216170000)."""
         with self.lock:
             for row in self.rows.values():
                 if row["job"] == job_id and row["state"] == "HELD":
-                    vouched = max(row["held"], row["reported"])     # the member's measure is believed within it
-                    row["spent"] = max(self._open(row), row["reported"]) if cents is None \
-                        else max(min(cents, vouched), row["reported"])
-                    row["basis"] = "reserved" if cents is None else "measured"
+                    row["spent"] = max(self._open(row), row["reported"])
+                    row["basis"] = "reserved"
                     row["state"] = "SETTLED"
 
     def designs_due(self, quiet_s, now=None):
