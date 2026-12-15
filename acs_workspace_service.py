@@ -534,7 +534,7 @@ def accept_design_value(store, project_id, actor_id, command):
     value = designed_value(before.model, row["metric"], row, before.brief)
     if value is None:
         raise PlanError("REQUIREMENT_NOT_MEASURABLE", "التصميم لا يحدد هذه القيمة.")
-    if stated_row and not BRIEF.check(before.model, [row], before.brief)[0]:
+    if stated_row and not BRIEF.check(before.model, [row], before.brief, absent=False)[0]:
         raise PlanError("REQUIREMENT_ALREADY_MET", "التصميم يطابق طلبك في هذه القيمة.")
     # A stated row is met when its check passes (above): docks of the total he asked for,
     # split otherwise between receiving and shipping, are still his to take.
@@ -766,7 +766,9 @@ def stated_rows(command):
     The everyday rooms («مشب»، «مجلس نساء»، «تأسيس مصعد»), counted kinds («مقلطين»، «15
     فصلاً»، «170 سريرًا») and capacity («يتسع 500 مصلٍ») the brief states are rows here as on
     the designer's path (acs_brief_check.every_path; the page sends the same rows,
-    brief-program.mjs statedRooms); a plan read from a file is drawn as it is."""
+    brief-program.mjs statedRooms); a plan read from a file is drawn as it is. What the
+    brief rules out («بدون مسبح»، «مابي قبو», FB-04) is a row on every path, a plan read
+    from a file too: the review blocks a design that draws it."""
     requirements = stated_size_rows(command)
     brief = command.get("brief")
     if not isinstance(brief, str):
@@ -781,10 +783,17 @@ def stated_rows(command):
     span = lambda r: tuple((r.get("source_span") or {}).get(k) for k in ("start", "end")) \
         if isinstance(r.get("source_span"), dict) else None
     sent = {(r.get("metric"), r.get("key") or r.get("family"), span(r)) for r in requirements if BC.every_path(r)}
+    # FB-04: what the brief rules out («بدون مسبح»، «مابي قبو») is held on every path, a plan
+    # read from a file too; a row the page sends about the same thing is kept as it is.
+    held = {r.get("key") for r in requirements if isinstance(r, dict)
+            and r.get("metric") in ("stated_space_present", BC.ABSENT_METRIC)}
     added = []
     for row in BC.extract(brief, requirements):
         if row.get("metric") == ENTRANCE_METRIC:
             if not entrances or row.get("role") in have:
+                continue
+        elif row.get("metric") == BC.ABSENT_METRIC:
+            if row.get("key") in held:
                 continue
         elif BC.every_path(row):
             if command.get("source_id") or (row["metric"], row.get("key") or row.get("family"), span(row)) in sent:

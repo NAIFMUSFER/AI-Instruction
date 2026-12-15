@@ -306,6 +306,14 @@
       "checked_by": "acs_brief_check",
       "tolerance": "0.05 m per length, 3 % of an area, counts exact"
     },
+    "stated_space_absent": {
+      "unit": "count",
+      "operator": "maximum",
+      "label_ar": "عنصر طلبتَ ألّا يكون في التصميم",
+      "brief_supported": false,
+      "checked_by": "acs_brief_check",
+      "tolerance": "none drawn"
+    },
     "stated_entrance_side": {
       "unit": "side",
       "operator": "equal",

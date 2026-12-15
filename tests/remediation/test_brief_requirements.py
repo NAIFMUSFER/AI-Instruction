@@ -291,8 +291,11 @@ class ColdStore(unittest.TestCase):
 class Reading(unittest.TestCase):
     def test_what_is_not_stated_or_is_ambiguous_is_not_read(self):
         rows = B.extract("فيلا دور واحد على أرض ٢٠ × ٢٥ م، ثلاث غرف نوم، بدون غرفة خادمة، وموقفي شحن للرافعات.")
+        # FB-04: the maid's room he rules out is a row the design must not draw (expected 0).
         self.assertEqual([(r["metric"], r["expected"]) for r in rows],
-                         [("stated_plot_m", 500.0), ("level_count", 1), ("stated_room_count", 3)])
+                         [("stated_plot_m", 500.0), ("level_count", 1), ("stated_room_count", 3),
+                          ("stated_space_absent", 0)])
+        self.assertEqual((rows[-1]["key"], rows[-1]["evidence"]), ("maid_room", "بدون غرفة خادمة"))
         annex = B.extract("فيلا سكنية من دورين وملحق علوي على أرض ٢٠×٣٠ م.")
         self.assertFalse(by_metric(annex, "level_count"), "whether the annex is a storey is not said")
         clash = B.extract("ثلاث غرف نوم في الدور الأرضي.\nالمجموع: 4 غرف نوم")

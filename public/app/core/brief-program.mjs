@@ -76,7 +76,7 @@ const floorLabel = r => r.metric === 'ensuite_bedroom_count_by_level' ? 'غرف 
 export const requirementLabel = r => (r.metric===SIZE_METRIC ? 'مقاس '+(SIZE_LABELS[r.role]||SIZE_LABELS[r.family]||'غرفة')
   : r.metric==='stated_entrance_side' ? r.label||(r.role==='guest'?'مدخل الضيوف':'المدخل الرئيسي')
   : r.metric==='stated_shape'||r.metric==='stated_unsupported' ? r.label||requirementMetrics[r.metric].label_ar
-  : ['stated_space_present','stated_room_count','stated_capacity'].includes(r.metric) ? r.label||requirementMetrics[r.metric].label_ar
+  : ['stated_space_present','stated_space_absent','stated_room_count','stated_capacity'].includes(r.metric) ? r.label||requirementMetrics[r.metric].label_ar
   : r.metric==='room_count_per_unit' ? (roles[r.role]||r.role)+' في كل شقة'
   : ['room_count_by_level','ensuite_bedroom_count_by_level'].includes(r.metric) && Number.isInteger(r.level) ? floorLabel(r)+' في '+floorName(r.level)
   : r.metric==='room_count' && roles[r.role]) || metricLabels[r.metric] || r.metric;
@@ -322,24 +322,45 @@ const ROOM_SIZE = new RegExp(`(?<![\\p{L}\\p{N}_.])[وف]?(?<name>${SIZE_NAMES.m
   + `(?<gap>(?:(?!${GAP_JOINS_ROOM})(?:${SEATS}|${EACH}|[^0-9\\n.،؛:])){0,24}?)(?<a>${SIDE})(?:\\s*(?:م(?:تر)?\\s*)?[×xX*]\\s*|\\s+(?:م(?:تر)?\\s+)?في\\s+)(?<b>${SIDE})(?![0-9.])`, 'gu');
 const SIZE_COUNT_BEFORE = new RegExp(`(?:^|[^\\p{L}\\p{N}])[وف]?([0-9]{1,3}|${Object.keys(SIZE_COUNT_WORDS).join('|')})\\s*$`, 'u');
 // Words that rule an item out, the Saudi forms too («ما أبي/أبغى/نحتاج»، «مافي»، «مو لازم»);
-// review 51. The same text as acs_brief_check.NEGATION and NOT_NEEDED (test_quickgen_brief.mjs
-// pins it), read over normal() text; local-apartment.mjs reads it here.
-export const NEGATION = String.raw`[وف]?(?:بدون|بلا|من\s+غير|من\s+دون|ما\s*(?:فيه|فيها|في|نبي|نبغ[يىا]|نريد|نحتاج|ابي|ابغ[يىا]|اريد|احتاج)`
-  + String.raw`|(?:مو|مب)\s+(?:لازم|ضروري|مطلوب)|لا|ليس|ليست|without|no)`;
-export const NOT_NEEDED = String.raw`(?:غير|مو|مب|ليس|ليست)\s+(?:مطلوب|ضروري|لازم)(?:ه|ين)?`;
+// review 51. FB-04: the joined forms («مابي»، «مانبغى»، «مايحتاج»)، «ماله داعي»، «مش»، «بلاش»،
+// «ممنوع»، «غير مطلوب»، «لا تسوي لي»، «استغنينا عن» and the words that take an item away
+// («الغ»، «شيل»، «احذف»); «لا بد من»، «لا مانع من» and «ما يكون بدون» ask for it. The same
+// text as acs_brief_check.NEGATION and NOT_NEEDED (test_quickgen_brief.mjs pins it), read
+// over normal() text; local-apartment.mjs and plot-rules.mjs read it here.
+const NOT_DOUBLE = ['ما يكون', 'لا يكون', 'ما تكون', 'لا تكون', 'ما يصير', 'لا يصير', 'ما تصير', 'لا تصير',
+  'مايكون', 'ماتكون', 'مايصير', 'ماتصير'].map(w => '(?<!' + w + ' )').join('');
+export const NEGATION = String.raw`[وف]?(?:` + NOT_DOUBLE + String.raw`(?:بدون|بلاش|بلا|من\s+غير|من\s+دون)`
+  + String.raw`|ما\s*(?:فيه|فيها|في|فيش|ا?بي|ا?بيه|ا?بيها|ا?بغ[يىا]|ا?بغاه|نبي|نبيه|نبيها|نبغ[يىا]|نبغاه|ا?بيش|نبيش|ا?بغاش|نبغاش|نريد|اريد`
+  + String.raw`|نحتاج|احتاج|يحتاج|تحتاج|ودي|ودنا|بدي|بدنا|طلبت|طلبنا|يلزم)`
+  + String.raw`|ما\s*(?:له|لها|فيه|فيها|في)\s+(?:داعي|لزوم)`
+  + String.raw`|(?:لا|ما)\s*(?:نحتاج|احتاج|يحتاج|تحتاج)\s+الي`
+  + String.raw`|لا\s+(?:تسوي|تسوون|تحط|تحطون|تضيف|تضيفون|تعمل|تعملون|تبني|تبنون)(?:\s+(?:لي|لنا))?`
+  + String.raw`|(?:مو|مب|مش)\s+(?:لازم|ضروري|مطلوب|عايز|عاوز|محتاج)|مش|ممنوع|غير\s+مطلوب(?:ه)?`
+  + String.raw`|الغ|الغي|الغوا|الغينا|الغاء|شيل|شيلوا|احذف|احذفوا|حذف|ازل|ازاله`
+  + String.raw`|(?:استغنينا|استغنيت|نستغني|استغني)\s+عن`
+  + String.raw`|لا(?![^\S\n]+(?:بد|مانع)(?:[^\S\n]|$))|ليس|ليست|without|no)`;
+// «المصعد مو لازم», «غرفة الخادمة غير مطلوبة», «المسبح ماله داعي», «القبو ممنوع», and «مسبح لا»
+// at the end of its clause: the item, then the words that rule it out.
+export const NOT_NEEDED = String.raw`(?:(?:غير|مو|مب|مش|ليس|ليست)\s+(?:مطلوب|ضروري|لازم)(?:ه|ين)?`
+  + String.raw`|ما\s*(?:له|لها|فيه|فيها|في)\s+(?:داعي|لزوم)|ممنوع(?:ه)?`
+  + String.raw`|لا(?=[^\S\n]*(?:[.،,؛;!؟?\n]|$)))`;
 // The one word a negation reaches past stays in its clause and on its line: «بدون قبو. مجلس
 // 5.75 × 5.50 م» and «بدون قبو، صالة 6 × 5» ask for those rooms (final live check 2026-12-11:
 // their sizes were dropped). acs_brief_check.IN_CLAUSE is the same text.
 export const IN_CLAUSE = String.raw`[^\s.،,؛;:!؟?]+[^\S\n]+`;
-const SIZE_NEGATED = new RegExp(String.raw`(?:^|\s)(?:` + NEGATION + String.raw`|دون|غير)[^\S\n]+(?:` + IN_CLAUSE + String.raw`){0,1}$`, 'iu');
+const SIZE_NEGATED = new RegExp(String.raw`(?:^|\s)(?:` + NEGATION + String.raw`|دون|غير)[^\S\n]+(?<gap>` + IN_CLAUSE + String.raw`){0,1}$`, 'iu');
+// D1-80: «فيلا دورين، بدون قبو ومجلس 6 × 5» rules out the basement and asks for the majlis
+// 6 × 5: a sized item that starts with «و» after the word a negation reaches past is a new
+// item (acs_brief_check.new_item). «بدون ومجلس» (nothing between) stays ruled out.
+const newItem = (text, start, said) => Boolean(said.groups.gap) && text.startsWith('و', start);
 // «غير مقاس المطبخ إلى 4 × 3.5» (phone QA FA-2): «غيّر» (change) without its shadda. A bare
 // «غير» is that verb when a measure word follows it or the size is the room's new one
 // («إلى 4 × 3.5»); written with the shadda it never reads «غير» (acs_brief_check._BARE_GHAYR).
 const BARE_GHAYR = /(?:^|\s)غير\s+(?<what>\S+\s+)?$/u, MEASURE_WORD = /^(?:ال)?(?:مقاس|ابعاد|حجم|مساح)\S*\s+$/u;
 const TO_NEW = /^\s*(?:ال[يى]|ل)\s/u;
-const sizeNegated = (before, toNew) => {
+const sizeNegated = (before, toNew, sizedNew = () => false) => {
   const said = SIZE_NEGATED.exec(before), verb = said && BARE_GHAYR.exec(before);
-  return !!said && !(verb && verb.index === said.index && (toNew || MEASURE_WORD.test(verb.groups.what || '')));
+  return !!said && !sizedNew(said) && !(verb && verb.index === said.index && (toNew || MEASURE_WORD.test(verb.groups.what || '')));
 };
 // acs_brief_check._deducted: «قبل خصم الجدران والدرج والمصعد والمناور» lists what an area
 // leaves out, not spaces asked for. The list runs on «و», each item at most three words, to
@@ -376,7 +397,7 @@ export function roomSizes(brief) {
     const name = m.groups.name.trim(), start = m.index;
     let end = start + m[0].length;
     let role = SIZE_NAMES.find(([, p]) => new RegExp('^(?:' + p + ')$', 'u').test(name))?.[0];
-    if (!role || sizeNegated(text.slice(Math.max(0, start - 18), start), TO_NEW.test(m.groups.gap)) || listedOut(start)) continue;
+    if (!role || sizeNegated(text.slice(Math.max(0, start - 18), start), TO_NEW.test(m.groups.gap), said => newItem(text, start, said)) || listedOut(start)) continue;
     // A block of storeys («مكتب إداري من دورين 10 × 7») or the building («مستودع مواد غذائية
     // 50 × 36») is no room's size; a room may still follow its first word («مستودع فيه مطبخ
     // 3 × 2 م»), so the search goes on from there (acs_brief_check._sizes).
@@ -435,7 +456,8 @@ const GUEST_WORD = /ضيف|ضيوف|مجلس/gu;
 const GUEST_SIDE_ROW = /(?:ضيف|ضيوف|مجلس)(?<gap>[^\n.]{0,25}?)من\s+(?:ال)?(?<side>شمال|شرق|جنوب|غرب)/uy;
 const GUEST_GAP = new RegExp(`[،,؛;]|عائل|اسر|اهل|رئيسي|تدخل|[يت]طل|مطل|[يت]شرف|(?<!${WORD})و?(?:ال)?(?:مدخل|باب)(?!${WORD})`, 'u');
 const ENTRY_NEGATED = new RegExp(String.raw`(?:^|\s)(?:` + NEGATION + String.raw`|دون|غير)[^\S\n]+(?:` + IN_CLAUSE + String.raw`){0,1}$`, 'u');
-const ENTRY_NOT_NEEDED = new RegExp(String.raw`^[^\p{L}\p{N}_]{0,3}(?:\S+\s+){0,1}` + NOT_NEEDED + `(?!${WORD})`, 'u');
+// The words after an item stay in its clause: «مع مسبح، مو لازم مصعد» asks for the pool (acs_brief_check._NOT_NEEDED).
+const ENTRY_NOT_NEEDED = new RegExp(String.raw`^[^\p{L}\p{N}_.،,؛;!؟?\n]{0,3}(?:` + IN_CLAUSE + String.raw`){0,1}` + NOT_NEEDED + `(?!${WORD})`, 'u');
 const ENTRY_LATER = /^[^\p{L}\p{N}_]{0,3}(?:\S+\s+){0,2}(?:مستقبل|لاحق|اختياري|ان\s+امكن)/u;
 // acs_plot_rules._normal and its guest words: guests get a door of their own, from a side.
 const plotNormal = s => s.replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/[ـً-ْ]/g, '');
@@ -1149,6 +1171,106 @@ const COUNT_SIZE_AFTER = re(`^(?:(?!${GAP_JOINS_ROOM})[^0-9\\n.،؛]){0,26}${TNU
 const COUNT_OTHER = /^\s*(?:\S+\s+)?(?:ال)?(?:اخر|اخري|اخريان|اخريين|اخرتان|اخرتين|اضافي)/u;
 const pair = s => sideText(s[0]) + ' × ' + sideText(s[1]) + ' م';
 export const assumedShown = sides => pair(sides) + ' (' + ASSUMED + ')';
+// ── what the brief rules out: rows the design must not draw (FB-04) ──────────
+// «فيلا دورين، مابي مسبح»، «بدون قبو»، «المصعد ماله داعي»: an element, a room, a majlis or a
+// storey of acs_room_words.json the brief rules out is a row (stated_space_absent, expected
+// 0) the review blocks a design that draws it on. acs_brief_check.ruled_mentions reads the
+// same words the same way over the same plain text; test_negation_parity.mjs holds them equal.
+export const ABSENT_METRIC = 'stated_space_absent';
+export const ABSENT_SHOWN = 'لا يُرسم — كما في وصفك';
+const ABSENT_SPECS = [...roomWords.elements.map(e => [e.key, e.label, e.brief, 'element']),
+  ...roomWords.rooms.map(r => [r.key, r.label, r.brief, 'room']), ...roomWords.majlis.map(r => [r.key, r.label, r.brief, 'majlis']),
+  ...roomWords.storeys.map(r => [r.key, r.label, r.brief, 'storey'])].map(([key, label, brief, kind]) => ({key, label, kind, words: wordsRe(brief)}));
+const ABSENT_KIND = Object.fromEntries(ABSENT_SPECS.map(s => [s.key, s.kind]));
+const NOT_W = '[^\\p{L}\\p{N}_]', IS_W = /[\p{L}\p{N}_]/u;
+const WORD_PREFIX = /^(?:[وبف]?لل|[وبلف]?(?:ال)?)$/u;
+const INSTEAD = new RegExp(String.raw`(?:^|\s)(?:بدل|بدلا\s+(?:من|عن)|عوضا\s+عن|عوض\s+عن)[^\S\n]+(?:` + IN_CLAUSE + String.raw`){0,1}$`, 'u');
+const RULED_BEFORE = new RegExp(String.raw`(?:^|\s)(?<neg>` + NEGATION + String.raw`|دون)[^\S\n]+(?<gap>` + IN_CLAUSE + String.raw`){0,1}$`, 'ud');
+const RULED_FILLED = new RegExp(`(?:^|${NOT_W})(?<neg>` + NEGATION + String.raw`)(?:[^\S\n]+(?:يوجد|توجد|يكون|تكون|نريد|اريد|نحتاج`
+  + String.raw`|احتاج|يلزم|فيه|فيها|بها|به|له|لها|هناك|اي|any|a|an))+[^\S\n]+$`, 'ud');
+const RULED_AFTER = new RegExp(`^[^\\p{L}\\p{N}_.،,؛;!؟?\\n]{0,3}(?:` + IN_CLAUSE + '){0,1}' + NOT_NEEDED + `(?!${W})`, 'u');
+const BARE_NOT = new RegExp(String.raw`(?:^|\s)غير[^\S\n]+(?:` + IN_CLAUSE + String.raw`){0,1}$`, 'u');
+const LISTED_OR = /^[^\S\n]+(?:او|or|nor)[^\S\n]+$/u;
+// «بدون تغيير المسبح»، «لا تشيل المصعد»: the word a ruling-out word reaches past is a change
+// to the item, so the item is kept (acs_brief_check._GAP_CHANGE).
+const GAP_CHANGE = new RegExp(String.raw`^(?:(?:ال)?(?:تغيير|تعديل|نقل|تحريك|حذف|ازاله|الغاء|مساس|تكبير|تصغير|توسيع|تقليل|تحويل|لمس)`
+  + String.raw`|تشيل|تشيلون|تحذف|تحذفون|تلغي|تلغون|تزيل|تزيلون|تغير|تغيرون|تنقل|تنقلون|تعدل|تعدلون|تحرك`
+  + String.raw`|تحركون|تمس|تقلل|تصغر|تكبر)[^\S\n]+$`, 'u');
+const SIZED_NEXT = new RegExp(String.raw`^[^\S\n]*(?:[^\s0-9.،,؛;:!؟?×*]+[^\S\n]+){0,2}` + TNUM + TBY + TNUM, 'u');
+const ANNEX_ATTACHED = /(?:حمام|مياه|مطبخ|غرفه)\s+$/u;        // «حمام ملحق»: attached, not an annex
+const ANNEX_GROUND = /^\s+(?:ال)?(?:ارضي|ارضيه|خارجي|خارجيه)(?![\p{L}\p{N}_])/u;   // «ملاحق أرضية»: no storey (G-19)
+/** ``at`` moved back to the start of its word, so a window never begins inside one. */
+const wordStart = (low, at) => { while (at > 0 && !/\s/u.test(low[at - 1])) at--; return at; };
+/** The start of «و/ب/ل/ال» before the word at ``start`` («والمصعد»، «للمصلى»), else ``start``. */
+const prefixStart = (low, start) => {
+  for (let p = Math.max(0, start - 4); p <= start; p++)
+    if ((p === 0 || !IS_W.test(low[p - 1])) && WORD_PREFIX.test(low.slice(p, start))) return p;
+  return start;
+};
+/** Every word of the absent specs in plain ``low`` (plainMap().low), in order of place:
+ *  {key, start, end, state, from, to}; ``state`` is 'ruled', 'neutral' or 'asked', and the
+ *  owner's words that rule a ruled one out are low.slice(from, to) (acs_brief_check.ruled_mentions). */
+export function ruledMentions(low) {
+  const found = [];
+  for (const spec of ABSENT_SPECS) for (const m of low.matchAll(spec.words)) {
+    const start = prefixStart(low, m.index), end = m.index + m[0].length, word = m[0];
+    if (spec.kind === 'storey' && (word.endsWith('ملحق') || word.endsWith('ملاحق')) && (ANNEX_GROUND.test(low.slice(end))
+      || ((word === 'ملحق' || word === 'الملحق') && ANNEX_ATTACHED.test(low.slice(Math.max(0, m.index - 12), m.index))))) continue;
+    found.push({key: spec.key, start, end});
+  }
+  found.sort((a, b) => a.start - b.start || b.end - a.end);
+  const out = [];
+  let last = null;
+  for (const {key, start, end} of found) {
+    const window = wordStart(low, Math.max(0, start - 18)), said = RULED_BEFORE.exec(low.slice(window, start));
+    // «بدون قبو ومشب 4 × 5» (D1-80), «بدون قبو وملحق علوي»: a word that starts with «و» after the
+    // word a ruling-out word reaches past begins an item of its own.
+    const joined = Boolean(said && said.groups.gap) && low.startsWith('و', start);
+    let state = 'asked', from = start, to = end;
+    if (deducted(low, start) || INSTEAD.test(low.slice(wordStart(low, Math.max(0, start - 30)), start))
+      || (said && said.groups.gap && GAP_CHANGE.test(said.groups.gap))) state = 'neutral';
+    else if (said && !joined) { state = 'ruled'; from = window + said.indices.groups.neg[0]; }
+    else {
+      const wide = wordStart(low, Math.max(0, start - 40)), filled = joined ? null : RULED_FILLED.exec(low.slice(wide, start));
+      const after = RULED_AFTER.exec(low.slice(end));
+      if (filled) { state = 'ruled'; from = wide + filled.indices.groups.neg[0]; }
+      else if (after) { state = 'ruled'; to = end + after[0].length; }
+      else if (joined) state = SIZED_NEXT.test(low.slice(end)) ? 'asked' : 'neutral';
+      else if (BARE_NOT.test(low.slice(window, start))) state = 'neutral';
+      else if (key === 'elevator' && (TAASIS_BEFORE.test(low.slice(Math.max(0, start - 12), start)) || RESERVED.test(low.slice(end, end + 30))))
+        state = 'neutral';      // a lift for later: its shaft, reserved
+      else if (last && last.state === 'ruled' && last.end <= start && LISTED_OR.test(low.slice(last.end, start))) {
+        state = 'ruled'; from = last.from;      // «بدون قبو أو ملحق»
+      }
+    }
+    const mention = {key, start, end, state, from, to};
+    out.push(mention);
+    if (state !== 'neutral') last = mention;
+  }
+  return out;
+}
+/** The absent specs ``low`` rules out and never asks for: [{key, label, from, to}] (acs_brief_check._absent). */
+function absentReadings(low) {
+  const mentions = ruledMentions(low), out = [];
+  for (const spec of ABSENT_SPECS) {
+    const mine = mentions.filter(m => m.key === spec.key), ruled = mine.filter(m => m.state === 'ruled');
+    if (ruled.length && !mine.some(m => m.state === 'asked')) out.push({key: spec.key, label: spec.label, from: ruled[0].from, to: ruled[0].to});
+  }
+  return out;
+}
+// The owner's own words: an edit request or a decision line added to the brief is not his
+// brief (acs_brief_check._own_words).
+const DECISION_LINE = /\n(?:طلبك في التعديل بالكتابة|قرار المالك في المراجعة)/u;
+/** The words of ``brief`` that rule ``key`` out («مابي قبو»، «البدروم ماله داعي»), or null when it
+ *  does not, or asks for it as well (acs_brief_check.ruled_out). */
+export function ruledOutWords(brief, key) {
+  let text = String(brief ?? '');
+  const cut = DECISION_LINE.exec(text);
+  if (cut) text = text.slice(0, cut.index);
+  const {low, where} = plainMap(text), chars = Array.from(text);
+  const found = absentReadings(low).find(r => r.key === key);
+  return found ? chars.slice(where[found.from], where[found.to - 1] + 1).join('') : null;
+}
 /** Rows for the everyday rooms, counted kinds and capacity ``brief`` states, as
  *  acs_brief_check.extract makes them (ids aside): metric stated_space_present (a room,
  *  a majlis for men or women, a lift shaft reserved for later), stated_room_count
@@ -1209,14 +1331,15 @@ export function statedRooms(brief) {
     if (kin[0] !== r || new Set(kin.map(k => k.n)).size > 1) continue;
     add('stated_room_count', r.start, r.end, r.label, String(r.n), r.n, {family: r.family, level: r.level}, true);
   }
-  // Rooms and majlis (acs_brief_check._named_rooms): none where a size row holds the room.
-  const sizes = roomSizes(text);
+  // Rooms and majlis (acs_brief_check._named_rooms): none where a size row holds the room,
+  // nor where the brief rules it out («المشب ماله داعي»).
+  const sizes = roomSizes(text), ruled = ruledMentions(low).filter(m => m.state === 'ruled');
   for (const spec of [...roomWords.rooms, ...roomWords.majlis]) {
     const majlis = spec.key.startsWith('majlis_'), family = majlis ? 'majlis' : spec.key;
     if (sizes.some(r => r.family === family && (!majlis || wordsRe(spec.brief, 'u').test(plainMap(r.evidence).low)))) continue;
     for (const m of low.matchAll(wordsRe(spec.brief))) {
       const end = m.index + m[0].length;
-      if (negated(m.index, end)) continue;
+      if (negated(m.index, end) || ruled.some(r => r.key === spec.key && r.start <= end - 1 && end - 1 < r.end)) continue;
       const w = when(end), sides = spec.default_m;
       add('stated_space_present', m.index, end, spec.label, WHEN_SHOWN[w] || (sides ? 'موجود — ' + assumedShown(sides) : 'موجود'), 1,
         {key: spec.key, when: w, assumed_m: sides && !w ? [...sides] : null});
@@ -1225,7 +1348,7 @@ export function statedRooms(brief) {
   }
   const lift = roomWords.lift_shaft;
   let found = [...low.matchAll(wordsRe(lift.brief))].find(m => !negated(m.index, m.index + m[0].length));
-  found ??= [...low.matchAll(/مصعد|مصاعد/gu)].find(m => !negated(m.index, m.index + m[0].length) && when(m.index + m[0].length) === 'reserved');
+  found ??= [...low.matchAll(wordsRe(roomWords.elements.find(e => e.key === 'elevator').brief))].find(m => !negated(m.index, m.index + m[0].length) && when(m.index + m[0].length) === 'reserved');
   if (found) add('stated_space_present', found.index, found.index + found[0].length, lift.label, WHEN_SHOWN.reserved, 1, {key: lift.key, when: 'reserved'});
   // Capacity (acs_brief_check._capacity): no area per person is assumed.
   for (const m of low.matchAll(wordsRe(roomWords.capacity.pattern, 'gud'))) {
@@ -1234,6 +1357,8 @@ export function statedRooms(brief) {
     const [s2, e2] = m.indices[2], who = chars.slice(where[s2], throughMarks(where[e2 - 1] + 1)).join('');
     add('stated_capacity', m.index, end, roomWords.capacity.label, n + ' ' + who + ' — ' + NOT_CHECKED, n, {unit: 'people'}, true);
   }
+  // What the brief rules out (acs_brief_check._absent): the design must not draw it.
+  for (const r of absentReadings(low)) add(ABSENT_METRIC, r.from, r.to, r.label, ABSENT_SHOWN, 0, {key: r.key});
   return out;
 }
 
@@ -1771,18 +1896,11 @@ export const STATED_METRICS=Object.freeze(['site_width_m','site_depth_m','level_
 // «دورين وملحق علوي», «ثلاثة أدوار وقبو»: an annex, a roof room, a basement or a mezzanine
 // may be a level of the design too, so the brief's floor count is not held (a typed field
 // still is). Live 2026-12-07: «عمارة سكنية من ٣ أدوار إجمالًا … بدون قبو» held none, because
-// «قبو» was read inside «بدون قبو». One the brief rules out («بدون/بلا/لا/من غير/ما فيه قبو»,
-// «ولا ملحق», «no basement») is no extra level, nor is «حمام ملحق» (an attached bathroom);
-// and a total it states («٣ أدوار إجمالًا», «إجمالي ٣ أدوار», «٣ أدوار بما فيها القبو») is
-// the count whatever it includes. acs_brief_check.extra_level reads the same words the same
-// way, over the same normalised text.
-const levelText=s=>normal(s).replace(/[\u064B-\u0652\u0670\u0640]/gu,'').replace(/ة/gu,'ه').replace(/ى/gu,'ي').replace(/ٱ/gu,'ا').toLowerCase();
-const EXTRA_LEVEL=/(?<![\p{L}\p{N}_])[وفبل]?(?:ال|لل)?(?:ملحق|ملاحق|روف|بنتهاوس|قبو|بدروم|سرداب|ميزانين)|\b(?:penthouse|annex|basement|mezzanine)/gu;
-const EXTRA_NEGATED=new RegExp('(?:^|[^\\p{L}\\p{N}_])'+NEGATION+'(?:\\s+(?:يوجد|توجد|يكون|تكون|نريد|اريد|نحتاج|احتاج|يلزم|فيه|فيها|بها|به|له|لها'
-  +'|هناك|اي|any|a|an))*\\s+$','u');
-const EXTRA_LISTED=/^\s+(?:او|or|nor)\s+$/u;          // «بدون قبو أو ملحق»
-const ATTACHED=/(?:حمام|مياه|مطبخ|غرفه)\s+$/u;          // «حمام ملحق»: attached, not an annex
-const GROUND_ANNEX=/^\s+(?:ال)?(?:ارضي|ارضيه|خارجي|خارجيه)(?![\p{L}\p{N}_])/u;   // «ملاحق أرضية»: no storey (G-19)
+// «قبو» was read inside «بدون قبو». One the brief rules out (ruledMentions: «بدون/بلا/لا/من غير/
+// ما فيه قبو», «ولا ملحق», «no basement», «مابي قبو», «البدروم ماله داعي») is no extra level,
+// nor is «حمام ملحق» (an attached bathroom); and a total it states («٣ أدوار إجمالًا», «إجمالي ٣
+// أدوار», «٣ أدوار بما فيها القبو») is the count whatever it includes. acs_brief_check.extra_level
+// reads the same words (acs_room_words.json "storeys") the same way, over the same plain text.
 const LEVEL_WORD='(?:اثنتان|اثنتين|ثمانيه|واحده|اثنان|اثنين|ثلاثه|اربعه|ثماني|واحد|ثلاث|اربع|خمسه|سبعه|ثمان|تسعه|عشره|خمس|سته|سبع|تسع|عشر|ست)';
 const LEVEL_NOUN='(?:ادوار|طوابق|دورين|دوران|طابقين|طابقان|floors|storeys|stories|levels)';
 const LEVELS_TOTAL=new RegExp('(?<![\\p{L}\\p{N}_])'+LEVEL_NOUN+'\\s*[،,:]?\\s*(?:اجمالا|اجمالي|بالاجمال|بالمجموع|في\\s+المجموع|بما\\s+(?:فيها|فيه|فيهم)'
@@ -1792,34 +1910,13 @@ const LEVELS_TOTAL=new RegExp('(?<![\\p{L}\\p{N}_])'+LEVEL_NOUN+'\\s*[،,:]?\\s*
 // B6: a basement the brief names and does not rule out («فيلا بقبو»، «مواقف في القبو»), read as
 // statesExtraLevel reads it: a plan read from the owner's file maps its floors from the ground
 // floor up (acs_plan_sources), so the upload says so before anything is read.
-const BASEMENT=/(?<![\p{L}\p{N}_])[وفبل]?(?:ال|لل)?(?:قبو|بدروم|سرداب)(?![\p{L}\p{N}_])|\bbasements?\b/gu;
 export function namesBasement(brief){
-  const low=levelText(String(brief??''));
-  let ruledOut=null;
-  for(const m of low.matchAll(BASEMENT)){
-    const start=m.index,end=start+m[0].length;
-    if(EXTRA_NEGATED.test(low.slice(Math.max(0,start-40),start))||(ruledOut!==null&&EXTRA_LISTED.test(' '+low.slice(ruledOut,start)))){
-      ruledOut=end;continue;
-    }
-    return true;
-  }
-  return false;
+  return ruledMentions(plainMap(String(brief??'')).low).some(m=>m.key==='basement'&&m.state!=='ruled');
 }
 export function statesExtraLevel(brief){
-  const low=levelText(String(brief??''));
+  const low=plainMap(String(brief??'')).low;
   if(LEVELS_TOTAL.test(low))return false;
-  let ruledOut=null;
-  for(const m of low.matchAll(EXTRA_LEVEL)){
-    const word=m[0],start=m.index,end=start+word.length;
-    if(word.endsWith('ملحق')&&(low.startsWith('ه',end)||low.startsWith('ات',end)
-      ||((word==='ملحق'||word==='الملحق')&&ATTACHED.test(low.slice(Math.max(0,start-12),start)))))continue;
-    if((word.endsWith('ملحق')||word.endsWith('ملاحق'))&&GROUND_ANNEX.test(low.slice(end)))continue;
-    if(EXTRA_NEGATED.test(low.slice(Math.max(0,start-40),start))||(ruledOut!==null&&EXTRA_LISTED.test(' '+low.slice(ruledOut,start)))){
-      ruledOut=end;continue;
-    }
-    return true;
-  }
-  return false;
+  return ruledMentions(low).some(m=>ABSENT_KIND[m.key]==='storey'&&m.state!=='ruled');
 }
 export function buildStatedProgram(input){
   const text=String(input?.brief??'').trim();

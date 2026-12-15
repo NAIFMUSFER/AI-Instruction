@@ -1,6 +1,6 @@
 {
   "schema": "acs.room-words/1",
-  "_note": "Everyday Saudi words for rooms, counts and capacity that the brief reader holds as rows (acs_brief_check.py; public/app/core/brief-program.mjs reads the same file through tools/build_requirement_metrics.py). Every default_m is a planning assumption shown to the owner as «افتراض — عدّله»: it is not a rule, it is never checked against a design, and nothing is resized by it. Patterns are read over acs_brief_check.plain() text (ه for ة, ي for ى, plain alef, no marks, ASCII digits); \\w is a letter, digit or underscore in both readers. A room word that also names a place nearby (gym, cinema, carport: «الأرض قريبة من النادي الرياضي») is not read after a word of place («قرب», «بجوار», «مقابل», «عند», «من»...), except «من» after «يتكون/مكون» («يتكون من جيم»).",
+  "_note": "Everyday Saudi words for rooms, counts and capacity that the brief reader holds as rows (acs_brief_check.py; public/app/core/brief-program.mjs reads the same file through tools/build_requirement_metrics.py). Every default_m is a planning assumption shown to the owner as «افتراض — عدّله»: it is not a rule, it is never checked against a design, and nothing is resized by it. Patterns are read over acs_brief_check.plain() text (ه for ة, ي for ى, plain alef, no marks, ASCII digits); \\w is a letter, digit or underscore in both readers. A room word that also names a place nearby (gym, cinema, carport: «الأرض قريبة من النادي الرياضي») is not read after a word of place («قرب», «بجوار», «مقابل», «عند», «من»...), except «من» after «يتكون/مكون» («يتكون من جيم»). elements: the facilities a program list names without a number (acs_brief_check.PRESENCE), each held present, or absent where the brief rules it out («مابي مسبح»); storeys: the extra storeys a brief may rule out («بدون قبو»، «ما نبي ملحق»). Every word of elements, rooms, majlis and storeys that the brief rules out is a «must be absent» row in both readers (FB-04).",
   "rooms": [
     {"key": "fire_pit", "label": "مشب", "family_label": "المشب", "plural_label": "المشبات",
      "brief": "(?<!\\w)[وبل]?(?:ال)?مشب(?:ات)?(?!\\w)", "design": "مشب",
@@ -37,6 +37,37 @@
   "lift_shaft": {"key": "lift_shaft", "label": "بئر مصعد محجوز", "brief": "(?<!\\w)[وب]?(?:ال)?تاسيس\\s+(?:لل|ل|ال)?مصعد(?!\\w)",
                  "design": "مصعد|بئر", "roles": ["lift_shaft", "shaft", "elevator_shaft", "elevator", "lift"]},
   "later": {"reserved": "^\\W{0,3}(?:\\S+\\s+){0,2}(?:مستقبل|لاحق)", "optional": "^\\W{0,3}(?:\\S+\\s+){0,2}(?:اختياري|ان\\s+امكن)"},
+  "elements": [
+    {"key": "tank", "label": "خزان", "brief": "(?<!\\w)[وبل]?(?:ال)?خزان(?:ات)?(?!\\w)",
+     "design": "(?<!\\w)[وبل]?(?:ال)?خزان(?:ات)?(?!\\w)", "roles": ["cistern", "fire_tank", "tank", "water_storage", "water_tank"]},
+    {"key": "prayer", "label": "مصلى", "brief": "(?<!\\d )(?<!\\d)مصل[يى](?!\\w)|مصليات(?!\\w)",
+     "design": "مصل[يى](?!\\w)|مصليات(?!\\w)", "roles": ["mosque", "musalla", "prayer", "prayer_room"]},
+    {"key": "elevator", "label": "مصعد", "brief": "مصعد|مصاعد|اصنصير|اسانسير|\\belevators?\\b",
+     "design": "مصعد|مصاعد|اصنصير|اسانسير", "roles": ["elevator", "lift"]},
+    {"key": "maid_room", "label": "غرفة الخادمة", "brief": "غرف\\S*\\s+(?:ال)?خادم[^\\s،.؛:()]*",
+     "design": "خادم", "roles": ["maid_room"]},
+    {"key": "driver_room", "label": "غرفة السائق", "brief": "غرف\\S*\\s+(?:ال)?سائق[^\\s،.؛:()]*",
+     "design": "سائق", "roles": ["driver_room"]},
+    {"key": "laundry", "label": "غرفة الغسيل", "brief": "(?<!\\w)(?:و)?(?:غرفه\\s+)?(?:ال)?غسيل(?!\\s+(?:ال)?(?:سيار|ادوات|اواني|ايدي))(?!\\w)",
+     "design": "غسيل", "roles": ["laundry"]},
+    {"key": "server", "label": "غرفة الخوادم", "brief": "(?:غرف\\S*\\s+)?(?:ال)?(?:خوادم|سيرفر)[^\\s،.؛:()]*",
+     "design": "خوادم|سيرفر", "roles": ["data_room", "it", "server", "server_room"]},
+    {"key": "electrical", "label": "غرفة الكهرباء", "brief": "غرف\\S*\\s+(?:ال)?كهرباء[^\\s،.؛:()]*",
+     "design": "كهرباء", "roles": ["electrical", "electrical_room", "substation"]},
+    {"key": "pumps", "label": "غرفة المضخات", "brief": "غرف\\S*\\s+(?:ال)?مضخات[^\\s،.؛:()]*|مضخات\\s+(?:ال)?حريق",
+     "design": "مضخ", "roles": ["fire_pump", "pump_room", "pumps"]},
+    {"key": "pharmacy", "label": "صيدلية", "brief": "صيدلي[^\\s،.؛:()]*",
+     "design": "صيدلي", "roles": ["pharmacy"]},
+    {"key": "lab", "label": "مختبر", "brief": "مختبر",
+     "design": "مختبر", "roles": ["lab", "laboratory"]},
+    {"key": "pool", "label": "مسبح", "brief": "(?<!\\w)(?:[وبف]?لل|[وبلف]?(?:ال)?)مسبح(?:ا)?(?!\\w)|\\b(?:swimming\\s+)?pools?\\b",
+     "design": null, "roles": ["pool", "swimming_pool"]}
+  ],
+  "storeys": [
+    {"key": "basement", "label": "قبو", "brief": "(?<!\\w)[وفبل]?(?:ال|لل)?(?:قبو|قبوا|بدروم|بدرون|سرداب)(?:ات|ين|ان)?(?!\\w)|\\b(?:basements?|cellars?)\\b"},
+    {"key": "annex", "label": "ملحق", "brief": "(?<!\\w)[وفبل]?(?:ال|لل)?(?:ملحق|ملاحق|روف|بنتهاوس)(?:ين|ان)?(?!\\w)|\\b(?:annex(?:es)?|penthouses?|roof\\s*(?:top\\s+)?(?:room|annex|floor|unit)s?)\\b"},
+    {"key": "mezzanine", "label": "ميزانين", "brief": "(?<!\\w)[وفبل]?(?:ال|لل)?(?:ميزانين|ميزانيين)(?:ات)?(?!\\w)|\\bmezzanines?\\b"}
+  ],
   "counts": [
     {"family": "dining", "label": "عدد غرف الطعام", "plural": "مقالط|غرف\\s+(?:ال)?طعام",
      "dual": "مقلطين|مقلطان|غرفت(?:ا|ي|ين|ان)\\s+(?:ال)?طعام", "single": null},

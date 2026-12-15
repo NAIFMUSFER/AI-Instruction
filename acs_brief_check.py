@@ -44,12 +44,14 @@ NONE_STATED = "stated_none"
 METRICS = ("stated_plot_m", "stated_room_size_m", "stated_room_count", "stated_room_area_m2",
            "stated_setback_m", "stated_parking_count", "stated_pool_size_m", "stated_dock_count",
            "stated_clear_height_m", "stated_units_per_level", "stated_space_present", "stated_entrance_side",
-           "stated_shape", "stated_unsupported", "stated_capacity", "stated_other_area_m2", NONE_STATED)
+           "stated_shape", "stated_unsupported", "stated_capacity", "stated_other_area_m2", "stated_space_absent",
+           NONE_STATED)
 # A mismatch on these may be settled by the owner taking the design's value. A
 # room size he stated and the design does not keep is a «مقاس مقترح» he approves
 # that way, or the room is edited (owner 2026-12-01, acs_room_dimensions).
 ACCEPTABLE = ("stated_room_count", "stated_room_area_m2", "stated_setback_m", "stated_dock_count",
-              "stated_units_per_level", "stated_space_present", "stated_room_size_m", "stated_entrance_side")
+              "stated_units_per_level", "stated_space_present", "stated_room_size_m", "stated_entrance_side",
+              "stated_space_absent")
 
 # ── text ─────────────────────────────────────────────────────────────────────
 _DIGITS = {ord(c): str(i) for i, c in enumerate("٠١٢٣٤٥٦٧٨٩")}
@@ -94,10 +96,29 @@ _TAIL = r"[^\s،.؛:()]*"
 # مصعد» were read as asking for a lift, then required. One pattern for every reader of a
 # ruled-out item (here, acs_apartment_quality.lift_ruled_out, acs_residential_manifest);
 # public/app/core/brief-program.mjs NEGATION mirrors it (and local-apartment.mjs reads it there).
-NEGATION = (r"[وف]?(?:بدون|بلا|من\s+غير|من\s+دون|ما\s*(?:فيه|فيها|في|نبي|نبغ[يىا]|نريد|نحتاج|ابي|ابغ[يىا]|اريد|احتاج)"
-            r"|(?:مو|مب)\s+(?:لازم|ضروري|مطلوب)|لا|ليس|ليست|without|no)")
-# «المصعد مو لازم», «غرفة الخادمة غير مطلوبة»: the item, then the words that rule it out.
-NOT_NEEDED = r"(?:غير|مو|مب|ليس|ليست)\s+(?:مطلوب|ضروري|لازم)(?:ه|ين)?"
+# FB-04 (2026-12-15): the joined forms «مابي/مابغى/مانبي/مانبغى/مايحتاج/ماودي/مابدي»,
+# «ما ودي ب…»، «ما بدي»، «ما طلبت»، «ماله داعي»، «مش»، «بلاش»، «ممنوع»، «غير مطلوب»، «لا تسوي
+# لي»، «لا نحتاج إلى»، «استغنينا عن»، and the words that take an item away («الغ»، «ألغينا»،
+# «شيل»، «احذف») were read as asking for it: «فيلا دورين، مابي مسبح» held a pool. «لا بد من
+# مصعد» and «لا مانع من مسبح» ask for it, and «ما يكون بدون مصعد» (it must not be without
+# one) does too: «بدون» after «ما يكون/لا يكون» is not read as ruling it out.
+_NOT_DOUBLE = "".join("(?<!%s )" % w for w in ("ما يكون", "لا يكون", "ما تكون", "لا تكون", "ما يصير", "لا يصير",
+                                               "ما تصير", "لا تصير", "مايكون", "ماتكون", "مايصير", "ماتصير"))
+NEGATION = (r"[وف]?(?:" + _NOT_DOUBLE + r"(?:بدون|بلاش|بلا|من\s+غير|من\s+دون)"
+            r"|ما\s*(?:فيه|فيها|في|فيش|ا?بي|ا?بيه|ا?بيها|ا?بغ[يىا]|ا?بغاه|نبي|نبيه|نبيها|نبغ[يىا]|نبغاه|ا?بيش|نبيش|ا?بغاش|نبغاش|نريد|اريد"
+            r"|نحتاج|احتاج|يحتاج|تحتاج|ودي|ودنا|بدي|بدنا|طلبت|طلبنا|يلزم)"
+            r"|ما\s*(?:له|لها|فيه|فيها|في)\s+(?:داعي|لزوم)"
+            r"|(?:لا|ما)\s*(?:نحتاج|احتاج|يحتاج|تحتاج)\s+الي"
+            r"|لا\s+(?:تسوي|تسوون|تحط|تحطون|تضيف|تضيفون|تعمل|تعملون|تبني|تبنون)(?:\s+(?:لي|لنا))?"
+            r"|(?:مو|مب|مش)\s+(?:لازم|ضروري|مطلوب|عايز|عاوز|محتاج)|مش|ممنوع|غير\s+مطلوب(?:ه)?"
+            r"|الغ|الغي|الغوا|الغينا|الغاء|شيل|شيلوا|احذف|احذفوا|حذف|ازل|ازاله"
+            r"|(?:استغنينا|استغنيت|نستغني|استغني)\s+عن"
+            r"|لا(?![^\S\n]+(?:بد|مانع)(?:[^\S\n]|$))|ليس|ليست|without|no)")
+# «المصعد مو لازم», «غرفة الخادمة غير مطلوبة», «المسبح ماله داعي», «القبو ممنوع», and
+# «مسبح لا» at the end of its clause: the item, then the words that rule it out.
+NOT_NEEDED = (r"(?:(?:غير|مو|مب|مش|ليس|ليست)\s+(?:مطلوب|ضروري|لازم)(?:ه|ين)?"
+              r"|ما\s*(?:له|لها|فيه|فيها|في)\s+(?:داعي|لزوم)|ممنوع(?:ه)?"
+              r"|لا(?=[^\S\n]*(?:[.،,؛;!؟?\n]|$)))")
 # The one word a negation reaches past stays in its clause and on its line: «بدون قبو.
 # مجلس رجال 5.75 × 5.50 م» and «بدون قبو، صالة 6 × 5» ask for the majlis and the living
 # room. Before, «قبو.» and «قبو،» were read as that word, the size after them as ruled out,
@@ -105,15 +126,29 @@ NOT_NEEDED = r"(?:غير|مو|مب|ليس|ليست)\s+(?:مطلوب|ضروري|�
 # ruled-out item uses it (acs_residential_access, acs_apartment_quality, acs_room_dimensions);
 # public/app/core/brief-program.mjs IN_CLAUSE mirrors it.
 IN_CLAUSE = r"[^\s.،,؛;:!؟?]+[^\S\n]+"
-_NEGATED = re.compile(r"(?:^|\s)(?:" + NEGATION + r"|دون|غير)[^\S\n]+(?:" + IN_CLAUSE + r"){0,1}$")
+_NEGATED = re.compile(r"(?:^|\s)(?:" + NEGATION + r"|دون|غير)[^\S\n]+(?P<gap>" + IN_CLAUSE + r"){0,1}$")
 # «غيّر مقاس المطبخ إلى 4 × 3.5» (phone QA FA-2): the verb «غيّر» (change) is written
 # «غير» once its shadda is dropped. It is that verb, not «other than», when the shadda is
 # there, when a measure word follows it («غير مقاس/أبعاد المطبخ»), or when the size is
 # said as the room's new one («غير المطبخ إلى 4 × 3.5»).
 _BARE_GHAYR = re.compile(r"(?:^|\s)غير\s+(?P<what>\S+\s+)?$")
+
+
+# «احذف غرفتي نوم»، «شيل حمام»: in an edit request a word that takes an item away is a step
+# down of its count (follow_chat_request), not a count ruled out (_Reader ``steps``).
+_REMOVAL = re.compile(r"\s?[وف]?(?:الغ|الغي|الغوا|الغينا|الغاء|شيل|شيلوا|احذف|احذفوا|حذف|ازل|ازاله)[^\S\n]")
+
+
+def new_item(low, start, said):
+    """D1-80: «فيلا دورين، بدون قبو ومجلس 6 × 5» rules out the basement and asks for the
+    majlis 6 × 5: a sized item that starts with «و» after the word a negation reaches past
+    (``said``, a _NEGATED match before ``start``) is a new item, not ruled out. «بدون
+    ومجلس» (nothing between) stays ruled out. brief-program.mjs (newItem) reads it alike."""
+    return bool(said.group("gap")) and low.startswith("و", start)
 _MEASURE_WORD = re.compile(r"(?:ال)?(?:مقاس|ابعاد|حجم|مساح)\S*\s+")
 _TO_NEW = re.compile(r"\s*(?:ال[يى]|ل)\s")
-_NOT_NEEDED = re.compile(r"^\W{0,3}(?:\S+\s+){0,1}" + NOT_NEEDED + r"(?!\w)")
+# The words after an item stay in its clause: «مع مسبح، مو لازم مصعد» asks for the pool.
+_NOT_NEEDED = re.compile(r"^[^\w.،,؛;!؟?\n]{0,3}(?:" + IN_CLAUSE + r"){0,1}" + NOT_NEEDED + r"(?!\w)")
 _LATER = re.compile(r"^\W{0,3}(?:\S+\s+){0,2}(?:مستقبل|لاحق|اختياري|ان\s+امكن)")
 # «مسطحات البناء 380 م² قبل خصم الجدران والدرج والمصعد والمناور»: what follows a word that
 # takes an area apart («خصم», «طرح», «باستثناء», «عدا», «لا تشمل», «بدون احتساب», «غير
@@ -343,8 +378,9 @@ _FORM_LINE = re.compile(r"(?m)^[ \t]*نوع المشروع[ \t]*:")
 
 
 class _Reader:
-    def __init__(self, brief):
+    def __init__(self, brief, steps=False):
         self.brief = brief
+        self.steps = steps
         self.text, self.where = normal(brief)
         self.low = self.text.lower()
         self.rows, self.ids = [], set()
@@ -368,14 +404,20 @@ class _Reader:
                 return level
         return None
 
-    def negated(self, start, end=None, to_new=False, later=True):
+    def negated(self, start, end=None, to_new=False, later=True, sized=False):
         """Whether the item at ``start`` is ruled out; ``to_new``: a size follows it as
         its new one («إلى 4 × 3.5»), so a bare «غير» before it is the verb «غيّر».
         ``later``: an item said for later or as optional («مستقبلًا»، «إن أمكن») counts as
-        ruled out (a facility reads it as reserved instead, _when)."""
+        ruled out (a facility reads it as reserved instead, _when). ``sized``: the item
+        carries a size of its own, so a «و» that starts it after the ruled-out word begins
+        a new item (new_item)."""
         before = self.low[max(0, start - 18):start]
         after = self.low[end:end + 30] if end is not None else ""
         said = _NEGATED.search(before)
+        if said and sized and new_item(self.low, start, said):
+            said = None
+        if said and self.steps and _REMOVAL.match(said.group(0)):
+            said = None
         verb = _BARE_GHAYR.search(before)
         if said and verb and verb.start() == said.start():
             at = max(0, start - 18) + before.index("غير", verb.start())
@@ -441,18 +483,13 @@ _GROUND_AND_ONE = re.compile(r"(?<!\w)(?:ال)?ارضي\s+و\s*(?:دور|طاب�
 # «دورين وملحق علوي», «ثلاثة أدوار وقبو»: an annex, a roof room, a basement or a
 # mezzanine may be a storey of the design too, so the brief's floor count is not
 # held. Live 2026-12-07: «عمارة سكنية من ٣ أدوار إجمالًا … بدون قبو» held none,
-# because «قبو» was read inside «بدون قبو». One the brief rules out («بدون/بلا/لا/
-# من غير/ما فيه قبو», «ولا ملحق», «no basement») is no extra storey, nor is «حمام
-# ملحق» (an attached bathroom); and a total the brief states («٣ أدوار إجمالًا»,
-# «إجمالي ٣ أدوار», «٣ أدوار بما فيها القبو») is the count whatever it includes.
-# public/app/core/brief-program.mjs (statesExtraLevel) reads the same words the
-# same way, over the same normalised text.
-_EXTRA_LEVEL = re.compile(r"(?<!\w)[وفبل]?(?:ال|لل)?(?:ملحق|ملاحق|روف|بنتهاوس|قبو|بدروم|سرداب|ميزانين)"
-                          r"|\b(?:penthouse|annex|basement|mezzanine)")
-_EXTRA_NEGATED = re.compile(
-    r"(?:^|[^\w])" + NEGATION + r"(?:\s+(?:يوجد|توجد|يكون|تكون|نريد|اريد|نحتاج|احتاج|يلزم|فيه|فيها|بها|به|له|لها"
-    r"|هناك|اي|any|a|an))*\s+$")
-_EXTRA_LISTED = re.compile(r"\s+(?:او|or|nor)\s+$")      # «بدون قبو أو ملحق»
+# because «قبو» was read inside «بدون قبو». One the brief rules out (ruled_mentions:
+# «بدون/بلا/لا/من غير/ما فيه قبو», «ولا ملحق», «no basement», «مابي قبو», «البدروم ماله
+# داعي») is no extra storey, nor is «حمام ملحق» (an attached bathroom); and a total the
+# brief states («٣ أدوار إجمالًا», «إجمالي ٣ أدوار», «٣ أدوار بما فيها القبو») is the
+# count whatever it includes. The words are acs_room_words.json "storeys";
+# public/app/core/brief-program.mjs (statesExtraLevel) reads them the same way, over
+# the same normalised text.
 _ATTACHED = re.compile(r"(?:حمام|مياه|مطبخ|غرفه)\s+$")    # «حمام ملحق»: attached, not an annex
 # «ملحق أرضي»، «ملاحق أرضية»، «ملحق خارجي» (G-19): an annex on the ground beside the house,
 # no storey of it; «ملحق علوي» (on the roof) is one.
@@ -467,23 +504,11 @@ _LEVELS_TOTAL = re.compile(
 
 def extra_level(low):
     """True when the normalised brief (``normal(...)[0].lower()``) names an extra
-    storey it does not rule out and states no total floor count."""
+    storey it does not rule out (ruled_mentions: «مابي قبو»، «القبو ماله داعي» too, FB-04)
+    and states no total floor count."""
     if _LEVELS_TOTAL.search(low):
         return False
-    ruled_out = None
-    for m in _EXTRA_LEVEL.finditer(low):
-        word = m.group(0)
-        if word.endswith("ملحق") and (low.startswith(("ه", "ات"), m.end())
-                                      or (word in ("ملحق", "الملحق") and _ATTACHED.search(low[max(0, m.start() - 12):m.start()]))):
-            continue      # «ملحقة», «ملحقات», «حمام ملحق»
-        if word.endswith(("ملحق", "ملاحق")) and _GROUND_ANNEX.match(low, m.end()):
-            continue      # «ملحق أرضي»، «ملاحق أرضية»، «ملحق خارجي»
-        before = low[max(0, m.start() - 40):m.start()]
-        if _EXTRA_NEGATED.search(before) or (ruled_out is not None and _EXTRA_LISTED.fullmatch(" " + low[ruled_out:m.start()])):
-            ruled_out = m.end()
-            continue
-        return True
-    return False
+    return any(_ABSENT_KIND[m[0]] == "storey" and m[3] != "ruled" for m in ruled_mentions(low))
 
 
 # Review 95: «شقة على دورين», «يمتد على دورين»: the floors one dwelling spans (a duplex),
@@ -788,7 +813,7 @@ def _sizes(reader):
         pos = m.end()
         name = m.group("name").strip()
         family, master = next(((f, mst) for f, p, mst in _SIZE_NAMES if re.fullmatch(p, name)), (None, False))
-        if family is None or reader.negated(m.start(), to_new=bool(_TO_NEW.match(m.group("gap")))):
+        if family is None or reader.negated(m.start(), to_new=bool(_TO_NEW.match(m.group("gap"))), sized=True):
             continue
         # «مكتب إداري من دورين 10 × 7»: a block of storeys, not a room. «مستودع مواد غذائية
         # 50 × 36 م»: the building, not a store room. A room may still follow its first word
@@ -1546,27 +1571,12 @@ def _units(reader):
 
 
 # Facilities a program list names, without a number: each must be in the design.
-# (key, words in the brief, words in a design name, roles, label)
-PRESENCE = (
-    ("tank", r"(?<![\w])[وبل]?(?:ال)?خزان(?:ات)?(?![\w])", r"(?<![\w])[وبل]?(?:ال)?خزان(?:ات)?(?![\w])",
-     {"tank", "water_tank", "fire_tank", "water_storage", "cistern"}, "خزان"),
-    # «يتسع 500 مصلي» counts worshippers (stated_capacity), not a prayer room. The plurals
-    # «ومصليات» and «ودرج ومصاعد» name the same rooms (study corpus, 2026-12-10).
-    ("prayer", r"(?<!\d )(?<!\d)مصل[يى](?![\w])|مصليات(?![\w])", r"مصل[يى](?![\w])|مصليات(?![\w])",
-     {"prayer_room", "prayer", "musalla", "mosque"}, "مصلى"),
-    ("elevator", r"مصعد|مصاعد", r"مصعد|مصاعد", {"elevator", "lift"}, "مصعد"),
-    ("maid_room", r"غرف\S*\s+(?:ال)?خادم" + _TAIL, r"خادم", {"maid_room"}, "غرفة الخادمة"),
-    ("driver_room", r"غرف\S*\s+(?:ال)?سائق" + _TAIL, r"سائق", {"driver_room"}, "غرفة السائق"),
-    ("laundry", r"(?<![\w])(?:و)?(?:غرفه\s+)?(?:ال)?غسيل(?!\s+(?:ال)?(?:سيار|ادوات|اواني|ايدي))(?![\w])", r"غسيل",
-     {"laundry"}, "غرفة الغسيل"),
-    ("server", r"(?:غرف\S*\s+)?(?:ال)?(?:خوادم|سيرفر)" + _TAIL, r"خوادم|سيرفر", {"server", "server_room", "it", "data_room"}, "غرفة الخوادم"),
-    ("electrical", r"غرف\S*\s+(?:ال)?كهرباء" + _TAIL, r"كهرباء", {"electrical", "electrical_room", "substation"},
-     "غرفة الكهرباء"),
-    ("pumps", r"غرف\S*\s+(?:ال)?مضخات" + _TAIL + r"|مضخات\s+(?:ال)?حريق", r"مضخ", {"pump_room", "fire_pump", "pumps"}, "غرفة المضخات"),
-    ("pharmacy", r"صيدلي" + _TAIL, r"صيدلي", {"pharmacy"}, "صيدلية"),
-    ("lab", r"مختبر", r"مختبر", {"lab", "laboratory"}, "مختبر"),
-    ("pool", r"(?<![\w])[وب]?(?:ال)?مسبح(?![\w])", None, {"pool", "swimming_pool"}, "مسبح"),
-)
+# (key, words in the brief, words in a design name, roles, label). acs_room_words.json
+# "elements" holds them, so brief-program.mjs reads the same words for the rows the brief
+# rules out («مابي مسبح»، «بدون مصعد», FB-04). «يتسع 500 مصلي» counts worshippers
+# (stated_capacity), not a prayer room; the plurals «ومصليات» and «ودرج ومصاعد» name the
+# same rooms (study corpus, 2026-12-10); «أصنصير» and «أسانسير» are a lift too.
+PRESENCE = tuple((e["key"], e["brief"], e["design"], set(e["roles"]), e["label"]) for e in ROOM_WORDS["elements"])
 PRESENCE_WORDS = {key: words for key, words, _, _, _ in PRESENCE}
 # key: (words in a design name, roles) of every facility a presence row may name.
 _PRESENT = {key: (words, roles) for key, _, words, roles, _ in PRESENCE}
@@ -1610,7 +1620,8 @@ def _presence(reader):
         for m in re.finditer(words, reader.low):
             head = _WORD_PREFIX.search(reader.low, max(0, m.start() - 4), m.start())
             word = m.start() - len(head.group(0)) if head else m.start()
-            if reader.negated(word, m.end(), later=False) or _INSTEAD.search(reader.low, max(0, word - 30), word):
+            if reader.negated(word, m.end(), later=False) or _INSTEAD.search(reader.low, max(0, word - 30), word) \
+                    or _ruled_at(reader, key, m.start()):
                 continue
             when = _when(reader, m.end())
             if key == "elevator" and (when == "reserved" or _TAASIS_BEFORE.search(reader.low[max(0, m.start() - 12):m.start()])):
@@ -1636,7 +1647,7 @@ def _named_rooms(reader):
         if _sized(reader, "majlis" if majlis else spec["key"], spec["brief"] if majlis else None):
             continue
         for m in re.finditer(spec["brief"], reader.low):
-            if reader.negated(m.start(), m.end(), later=False):
+            if reader.negated(m.start(), m.end(), later=False) or _ruled_at(reader, spec["key"], m.end() - 1):
                 continue
             when, sides = _when(reader, m.end()), spec.get("default_m")
             shown = WHEN_SHOWN.get(when) or ("موجود — " + assumed_shown(sides) if sides else "موجود")
@@ -1671,8 +1682,160 @@ def every_path(row):
     a lift shaft reserved, a counted kind, a capacity): the quick path holds it as the
     designer's does (acs_workspace_service.stated_rows; brief-program.mjs statedRooms)."""
     metric = row.get("metric") if isinstance(row, dict) else None
-    return (metric == "stated_capacity" or (metric == "stated_space_present" and row.get("key") in _EVERY_PATH_KEYS)
+    return (metric in ("stated_capacity", ABSENT_METRIC)
+            or (metric == "stated_space_present" and row.get("key") in _EVERY_PATH_KEYS)
             or (metric == "stated_room_count" and row.get("family") in _EVERY_PATH_FAMILIES))
+
+
+# ── what the brief rules out: rows the design must not draw (FB-04) ─────────
+# «فيلا دورين، مابي مسبح»، «بدون قبو»، «المصعد ماله داعي»، «ما نبي مسبح ولا مصعد»: an
+# element, a room, a majlis or a storey the brief rules out is a row of its own
+# (ABSENT_METRIC, expected 0), and the review blocks a design that draws it, on every
+# path (every_path, current_rows), naming the owner's own words. Before (A22,
+# 2026-12-14), «مابي/مابغى/ماله داعي/الغ/شيل/بلاش…» were read as asking for the thing, and a
+# pool or a basement drawn against «بدون» passed the review. A word said both ways
+# («بدون مسبح … مع مسبح») holds no row of either kind: the brief is unclear. A word said
+# after «و» begins an item of its own (D1-80): asked for with a size («بدون قبو ومشب 4 × 5»),
+# else left unread («بدون قبو وملحق علوي»); one listed after a ruled-out item with «أو»
+# («بدون قبو أو ملحق») is ruled out with it, as one the words rule out again is («ما نبي
+# مسبح ولا مصعد»، «بدون ملحق وبدون قبو»); one a deduction lists («بدون احتساب المصعد»), one said instead («بدل المصاعد») and a
+# lift kept for later (its shaft, «تأسيس مصعد») are neither. public/app/core/brief-program.mjs
+# (ruledMentions, absentRows) reads the same words the same way, and
+# test_negation_requirements.py with test_negation_parity.mjs hold the two readers equal.
+ABSENT_METRIC = "stated_space_absent"
+ABSENT_SHOWN = "لا يُرسم — كما في وصفك"
+ABSENT_ASKED = "لا يُرسم — كما في طلبك"
+ABSENT_KEPT = "يبقى كما في التصميم"
+# (key, label, words in the brief, kind): acs_room_words.json elements, rooms, majlis, storeys.
+ABSENT_SPECS = tuple([(e["key"], e["label"], e["brief"], "element") for e in ROOM_WORDS["elements"]]
+                     + [(r["key"], r["label"], r["brief"], "room") for r in ROOM_WORDS["rooms"]]
+                     + [(r["key"], r["label"], r["brief"], "majlis") for r in ROOM_WORDS["majlis"]]
+                     + [(s["key"], s["label"], s["brief"], "storey") for s in ROOM_WORDS["storeys"]])
+_ABSENT_KIND = {key: kind for key, _, _, kind in ABSENT_SPECS}
+_ABSENT_LABEL = {key: label for key, label, _, _ in ABSENT_SPECS}
+STOREY_KEYS = frozenset(s["key"] for s in ROOM_WORDS["storeys"])
+# The words before a mention that rule it out: a ruling-out word and at most one word
+# of its clause («بدون اي قبو»، «ما ودي ببدروم»), or with the words that say «there is»
+# or «we want» between («لا يوجد أي قبو»، «لا نريد أي مسبح»); a bare «غير» (other than,
+# or «غيّر» without its shadda) rules nothing out.
+_RULED_BEFORE = re.compile(r"(?:^|\s)(?P<neg>" + NEGATION + r"|دون)[^\S\n]+(?P<gap>" + IN_CLAUSE + r"){0,1}\Z")
+_RULED_FILLED = re.compile(r"(?:^|[^\w])(?P<neg>" + NEGATION + r")(?:[^\S\n]+(?:يوجد|توجد|يكون|تكون|نريد|اريد|نحتاج"
+                          r"|احتاج|يلزم|فيه|فيها|بها|به|له|لها|هناك|اي|any|a|an))+[^\S\n]+\Z")
+_RULED_AFTER = re.compile(r"[^\w.،,؛;!؟?\n]{0,3}(?:" + IN_CLAUSE + r"){0,1}" + NOT_NEEDED + r"(?!\w)")
+_BARE_NOT = re.compile(r"(?:^|\s)غير[^\S\n]+(?:" + IN_CLAUSE + r"){0,1}\Z")
+# «بدون تغيير المسبح»، «لا تشيل المصعد»، «بدون حذف القبو»: the word a ruling-out word reaches
+# past is a change to the item, so the item is kept, not ruled out.
+_GAP_CHANGE = re.compile(r"(?:(?:ال)?(?:تغيير|تعديل|نقل|تحريك|حذف|ازاله|الغاء|مساس|تكبير|تصغير|توسيع|تقليل|تحويل|لمس)"
+                         r"|تشيل|تشيلون|تحذف|تحذفون|تلغي|تلغون|تزيل|تزيلون|تغير|تغيرون|تنقل|تنقلون|تعدل|تعدلون|تحرك"
+                         r"|تحركون|تمس|تقلل|تصغر|تكبر)[^\S\n]+\Z")
+_LISTED_OR = re.compile(r"[^\S\n]+(?:او|or|nor)[^\S\n]+")
+_SIZED_NEXT = re.compile(r"[^\S\n]*(?:[^\s0-9.،,؛;:!؟?×*]+[^\S\n]+){0,2}" + r"[0-9]+(?:\.[0-9]+)?" + _BY
+                         + r"[0-9]+(?:\.[0-9]+)?")
+
+
+def _word_start(low, at):
+    """``at`` moved back to the start of its word, so a window never begins inside one."""
+    while at > 0 and not low[at - 1].isspace():
+        at -= 1
+    return at
+
+
+_MENTIONS = {}
+
+
+def ruled_mentions(low):
+    """Every word of ABSENT_SPECS in plain ``low`` (normal(...)[0].lower()), in order of
+    place: tuples (key, start, end, state, said_from, said_to). ``start`` takes in the
+    «و/ب/ل/ال» before the word; ``state`` is "ruled", "neutral" or "asked"; the owner's
+    words that rule a ruled one out are low[said_from:said_to]."""
+    if low in _MENTIONS:
+        return _MENTIONS[low]
+    found = []
+    for key, _, words, kind in ABSENT_SPECS:
+        for m in re.finditer(words, low):
+            head = _WORD_PREFIX.search(low, max(0, m.start() - 4), m.start())
+            start = m.start() - len(head.group(0)) if head else m.start()
+            word = m.group(0)
+            if kind == "storey" and word.endswith(("ملحق", "ملاحق")) and (
+                    _GROUND_ANNEX.match(low, m.end())
+                    or (word in ("ملحق", "الملحق") and _ATTACHED.search(low[max(0, m.start() - 12):m.start()]))):
+                continue        # «ملحق أرضي»، «حمام ملحق»: no storey of the building (extra_level)
+            found.append((key, start, m.end()))
+    found.sort(key=lambda f: (f[1], -f[2]))
+    out, last = [], None
+    for key, start, end in found:
+        window = _word_start(low, max(0, start - 18))
+        said = _RULED_BEFORE.search(low[window:start])
+        # «بدون قبو ومشب 4 × 5» (D1-80, new_item), «بدون قبو وملحق علوي»: a word that starts
+        # with «و» after the word a ruling-out word reaches past begins an item of its own;
+        # said with a size it is asked for, else it is left unread («بدون مسبح ومصعد»).
+        joined = bool(said and said.group("gap")) and low.startswith("و", start)
+        state, said_from, said_to = "asked", start, end
+        if _deducted(low, start) or _INSTEAD.search(low[_word_start(low, max(0, start - 30)):start]) \
+                or (said and said.group("gap") and _GAP_CHANGE.match(said.group("gap"))):
+            state = "neutral"
+        elif said and not joined:
+            state, said_from = "ruled", window + said.start("neg")
+        else:
+            wide = _word_start(low, max(0, start - 40))
+            filled = None if joined else _RULED_FILLED.search(low[wide:start])
+            after = _RULED_AFTER.match(low, end)
+            if filled:
+                state, said_from = "ruled", wide + filled.start("neg")
+            elif after:
+                state, said_to = "ruled", after.end()
+            elif joined:
+                state = "asked" if _SIZED_NEXT.match(low, end) else "neutral"
+            elif _BARE_NOT.search(low[window:start]):
+                state = "neutral"
+            elif key == "elevator" and (_TAASIS_BEFORE.search(low[max(0, start - 12):start])
+                                        or _RESERVED.match(low[end:end + 30])):
+                state = "neutral"   # a lift for later: its shaft, reserved (_named_rooms)
+            elif last is not None and last[3] == "ruled" and _LISTED_OR.fullmatch(low, last[2], start):
+                state, said_from = "ruled", last[4]     # «بدون قبو أو ملحق»
+        mention = (key, start, end, state, said_from, said_to)
+        out.append(mention)
+        if state != "neutral":
+            last = mention
+    if len(_MENTIONS) > 256:
+        _MENTIONS.clear()
+    _MENTIONS[low] = tuple(out)
+    return _MENTIONS[low]
+
+
+def _ruled_at(reader, key, start):
+    """Whether the mention of ``key`` whose word ends the prefix before ``start`` is ruled out."""
+    return any(m[0] == key and m[3] == "ruled" and m[1] <= start < m[2] for m in ruled_mentions(reader.low))
+
+
+def _absent(reader):
+    """One ABSENT_METRIC row per ABSENT_SPECS key the brief rules out and never asks for."""
+    mentions = ruled_mentions(reader.low)
+    for key, label, _, _ in ABSENT_SPECS:
+        mine = [m for m in mentions if m[0] == key]
+        ruled = [m for m in mine if m[3] == "ruled"]
+        if ruled and not any(m[3] == "asked" for m in mine):
+            reader.add(ABSENT_METRIC, ruled[0][4], ruled[0][5], label, ABSENT_SHOWN, 0, key=key)
+
+
+def absent_rows(brief):
+    """The ABSENT_METRIC rows of ``brief`` (its own words only: no edit or decision line)."""
+    if not isinstance(brief, str) or not brief.strip():
+        return []
+    reader = _Reader(_own_words(brief))
+    _absent(reader)
+    return reader.rows
+
+
+def ruled_out(brief, key):
+    """The owner's own words that rule ``key`` out («مابي قبو»، «البدروم ماله داعي»), or None
+    when the brief does not, or asks for it as well."""
+    return next((r["evidence"] for r in absent_rows(brief) if r.get("key") == key), None)
+
+
+def ruled_spans(brief):
+    """[(start, end)] in plain(brief) of every mention the brief rules out (acs_dwelling_zoning.asks_for)."""
+    return [(m[1], m[2]) for m in ruled_mentions(plain(brief)) if m[3] == "ruled"] if isinstance(brief, str) else []
 
 
 CAPACITY_LABEL = ROOM_WORDS["capacity"]["label"]
@@ -2282,15 +2445,16 @@ def not_done(rows, model=None, brief="", drawing=False):
     return out
 
 
-def extract(brief, stated=()):
+def extract(brief, stated=(), steps=False):
     """Requested rows for every number of ``brief`` this reader measures.
 
     ``stated``: rows already held (the client's plot and floors): their metrics
     are not read again. Each row quotes its words (evidence, source_span) and
-    carries a plain Arabic label and value; none comes from a design."""
+    carries a plain Arabic label and value; none comes from a design. ``steps``: an
+    edit request, whose «احذف غرفتي نوم» is a count to take away (request_rows)."""
     if not isinstance(brief, str) or not brief.strip():
         return []
-    reader = _Reader(brief)
+    reader = _Reader(brief, steps)
     said = {r.get("metric") for r in stated if isinstance(r, dict)}
     _plot(reader, said)
     _levels(reader, said)
@@ -2306,6 +2470,7 @@ def extract(brief, stated=()):
     _units(reader)
     _presence(reader)
     _named_rooms(reader)
+    _absent(reader)
     _capacity(reader)
     _entrances(reader)
     _shapes(reader)
@@ -2706,25 +2871,109 @@ def docks_by_use(model):
     return out if groups else None
 
 
-def _present(model, key):
-    words, roles = _PRESENT[key]
-    if key == "pool":
-        return bool(_pools(model))
+def _things(model):
+    """Every room, object in a room and site item of ``model`` (a roof tank or plant counts as well)."""
     floors = model.get("floors") if isinstance(model.get("floors"), dict) else {}
     things = []
-    for floor in floors.values():           # a roof tank or plant counts as well
+    for floor in floors.values():
         for room in (floor.get("rooms") if isinstance(floor, dict) else None) or []:
             if isinstance(room, dict):
                 things.append(room)
                 things += [o for o in room.get("objects") or [] if isinstance(o, dict)]
-    things += _site_items(model)
-    for thing in things:
+    return things + _site_items(model)
+
+
+def _thing_text(thing):
+    return plain(" ".join(str(thing.get(k) or "") for k in ("name", "label", "kind", "type")))
+
+
+def _present(model, key):
+    words, roles = _PRESENT[key]
+    if key == "pool":
+        return bool(_pools(model))
+    for thing in _things(model):
         if str(thing.get("role") or thing.get("kind") or "").strip().lower() in roles:
             return True
-        text = plain(" ".join(str(thing.get(k) or "") for k in ("name", "label", "kind", "type")))
-        if words and re.search(words, text):
+        if words and re.search(words, _thing_text(thing)):
             return True
     return False
+
+
+# A lift shaft kept for later («بئر مصعد محجوز») is no lift drawn (ruled_mentions).
+_SHAFT_ROLES = frozenset({"lift_shaft", "shaft", "elevator_shaft"})
+_SHAFT_NAME = re.compile(r"بئر|تاسيس|محجوز|مستقبل|لاحق|shaft|reserved|future")
+_STOREY_KIND = {"basement": "basement", "mezzanine": "mezzanine", "annex": "roof_annex"}
+# A storey the brief rules out, found as the type review finds it (acs_dwelling_zoning.level_kind,
+# acs_site_admission._basement). This module is a check of its own in the designer's sandbox,
+# where the server's review modules are not imported, so the rule is written here;
+# tests/remediation/test_negation_requirements.py holds the two to the same answers.
+_BELOW_GRADE_M = -1.0
+_LEVEL_BASEMENT = re.compile(r"قبو|سرداب|بدروم|بدرون|basement|cellar|underground|تحت\s+(?:مستوي\s+)?(?:ال)?ارض")
+_LEVEL_MEZZANINE = re.compile(r"ميزانين|ميزانيين|mezzanine")
+_LEVEL_ANNEX = re.compile(r"ملحق|روف|بنتهاوس|annex|penthouse|roof\s*(?:top\s+)?(?:room|annex|floor|unit)")
+_LEVEL_ROOF = re.compile(r"roof|سطح")
+# Rooms lived in (acs_dwelling_zoning HABITABLE_ROLES, its bedroom, majlis and bath rooms): a
+# roof with only its stair head, tanks or plant is no annex.
+_LIVED_ROLES = frozenset({"bedroom", "master_bedroom", "master", "living", "family", "majlis", "kitchen", "dining",
+                          "bathroom", "bath", "toilet", "wc", "office", "maid_room", "guest_room", "multipurpose",
+                          "majlis_men", "majlis_women", "men_majlis", "women_majlis", "guest_majlis", "diwaniya",
+                          "guest_wc", "guest_toilet", "powder", "powder_room", "ensuite", "en_suite", "washroom",
+                          "restroom", "lavatory"})
+_LIVED_NAME = re.compile(r"نوم|مجلس|ديوانيه|صاله|معيشه|مطبخ|طعام|حمام|دوره مياه|دورات مياه|مرحاض"
+                         r"|bed|majlis|living|kitchen|toilet|bath|\bwc\b")
+
+
+def storey_kind(model, level):
+    """'basement', 'mezzanine', 'roof_annex', or None: what ``level`` of ``model`` is among the
+    storeys a brief can rule out (acs_dwelling_zoning.level_kind gives the same answer)."""
+    if not isinstance(level, dict):
+        return None
+    kind = str(level.get("kind") or "").strip().lower()
+    index, elevation = level.get("index"), level.get("elevation")
+    words = plain(" ".join(str(level.get(k) or "") for k in ("id", "name", "kind", "template")))
+    if (kind == "basement" or (type(index) is int and index < 0)
+            or (_num(elevation) and elevation <= _BELOW_GRADE_M)
+            or re.match(r"b\d", str(level.get("id") or "").lower()) or _LEVEL_BASEMENT.search(words)):
+        return "basement"
+    if _LEVEL_MEZZANINE.search(words) or kind == "mezzanine":
+        return "mezzanine"
+    if (kind in ("roof", "roof_annex", "annex") or _LEVEL_ANNEX.search(words) or _LEVEL_ROOF.search(words)
+            or str(level.get("id") or "").strip().lower() in ("r", "rf")):
+        floors = model.get("floors") if isinstance(model.get("floors"), dict) else {}
+        floor = floors.get(level.get("template"))
+        rooms = [r for r in (floor.get("rooms") if isinstance(floor, dict) else None) or [] if _rect(r)]
+        lived = any(str(r.get("role") or "").strip().lower() in _LIVED_ROLES
+                    or str(r.get("role") or "").strip().lower().startswith(("toilet", "majlis"))
+                    or _LIVED_NAME.search(plain(str(r.get("name") or ""))) for r in rooms)
+        return "roof_annex" if lived else None
+    return None
+
+
+def absent_found(model, key):
+    """What ``model`` draws of a thing the brief rules out (ABSENT_SPECS ``key``), in plain
+    Arabic («قبو (B1)»، «مسبح»، «غرفة الخادمة («غرفة خادمة»)»), or None when it draws none."""
+    kind, label = _ABSENT_KIND.get(key), _ABSENT_LABEL.get(key)
+    if kind == "storey":
+        levels = [str(lv.get("id") or lv.get("name") or lv.get("template") or "")
+                  for lv in model.get("levels") or [] if isinstance(lv, dict)
+                  and storey_kind(model, lv) == _STOREY_KIND[key]]
+        return "%s (%s)" % (label, "، ".join(levels[:4])) if levels else None
+    if kind == "majlis":
+        named = [r for _, r in _rooms(model) if in_family(r, "majlis")
+                 and re.search(_MAJLIS_NAMED[key]["design"], plain(_name(r)))]
+        return "%s («%s»)" % (label, _name(named[0]).strip()[:40]) if named else None
+    if key == "pool":
+        return label if _pools(model) else None
+    words, roles = _PRESENT[key]
+    for thing in _things(model):
+        role = str(thing.get("role") or thing.get("kind") or "").strip().lower()
+        text = _thing_text(thing)
+        if key == "elevator" and (role in _SHAFT_ROLES or _SHAFT_NAME.search(text)):
+            continue
+        if role in roles or (words and re.search(words, text)):
+            name = str(thing.get("name") or thing.get("label") or "").strip()[:40]
+            return "%s («%s»)" % (label, name) if name and plain(name) != plain(label) else label
+    return None
 
 
 # ── the check ────────────────────────────────────────────────────────────────
@@ -2773,6 +3022,8 @@ def shown(row, value):
         return _f(value) + " م على الأقل"
     if metric == "stated_space_present":
         return "موجود" if value else "لا أحتاجه"
+    if metric == ABSENT_METRIC:
+        return ABSENT_KEPT if value else ABSENT_SHOWN
     if metric == "stated_entrance_side":
         return SIDE_NAME.get(value, str(value))
     return str(value)
@@ -2988,6 +3239,20 @@ def _measure(model, row, used, brief):
             return "note", "«%s» %s كما في وصفك، ولم يُرسم في هذا التصميم؛ هذه ملاحظة لا تمنع الاعتماد." % (
                 row.get("label"), WHEN_SHOWN[row["when"]]), 0
         return "mismatch", "ذكرتَ في وصفك «%s»، ولا يوجد في التصميم فراغ أو عنصر بهذا الاسم." % row.get("label"), 0
+    if metric == ABSENT_METRIC:
+        key = row.get("key")
+        if key not in _ABSENT_KIND:
+            return "note", "تعذّر على ACS قراءة %s." % _quote(row), None
+        found = absent_found(model, key)
+        if type(expected) in (int, float) and expected >= 1:     # the owner took the design's value
+            return "ok", "", 1 if found else 0
+        if found is None:
+            return "ok", "", 0
+        if row.get("source_id") == CHAT_SOURCE:
+            return "mismatch", "طلبتَ في تعديلك ألّا يكون في التصميم %s، وفيه %s." % (
+                _ABSENT_LABEL[key], found), 1
+        return "mismatch", "كتبتَ في وصفك «%s»، وفي التصميم %s." % (
+            str(row.get("evidence") or row.get("label") or "").strip()[:80], found), 1
     if metric == "stated_capacity":
         return "note", ("%s: %s. طلبتَ «%s»، ولا يحسب ACS السعة من مساحات التصميم بعد؛ راجعها مع المصمم. "
                         "هذه ملاحظة لا تمنع الاعتماد." % (CAPACITY_LABEL, NOT_CHECKED,
@@ -3118,10 +3383,45 @@ def _own_words(brief):
     return brief[:found.start()] if found else brief
 
 
-def current_rows(requirements, brief):
+def current_rows(requirements, brief, absent=True):
     """``requirements`` with each brief row of REREAD read again from ``brief``,
     and each brief row whose number is not what its own words say read again from
-    them (held_to_its_words)."""
+    them (held_to_its_words). ``absent``: with the rows of what the owner's own words
+    rule out (with_absent, FB-04)."""
+    rows = _current_rows(requirements, brief)
+    return with_absent(rows, brief) if absent else rows
+
+
+def with_absent(rows, brief):
+    """``rows`` held to what the owner's own words rule out (absent_rows, FB-04): a version
+    saved before, or by a path that did not read them, gets each such row no row of its
+    own is about; a present row read from the brief that its words rule out («مابي مسبح»,
+    read as a pool asked for before) is that absence row instead. A row he decided or
+    asked for in an edit stays as it is."""
+    found = {r["key"]: r for r in absent_rows(brief)}
+    if not found:
+        return rows
+    out, held = [], set()
+    ids = {r.get("id") for r in rows if isinstance(r, dict)}
+    for row in rows:
+        key = row.get("key") if isinstance(row, dict) else None
+        if key in found and row.get("metric") == "stated_space_present" and row.get("source_id") == SOURCE_ID:
+            row = dict(found[key], id=row.get("id"))
+        if isinstance(row, dict) and row.get("metric") in ("stated_space_present", ABSENT_METRIC):
+            held.add(key)
+        out.append(row)
+    for key, row in found.items():
+        if key in held:
+            continue
+        rid = row["id"]
+        while rid in ids:
+            rid = "read-" + rid
+        ids.add(rid)
+        out.append(dict(row, id=rid))
+    return out
+
+
+def _current_rows(requirements, brief):
     rows = list(requirements) if isinstance(requirements, list) else []
     if any(held_to_its_words(r) is not r for r in rows):
         rows = [kept for kept in (held_to_its_words(r) for r in rows) if kept is not None]
@@ -3150,19 +3450,21 @@ def current_rows(requirements, brief):
     return out
 
 
-def rows_for(requirements, brief):
+def rows_for(requirements, brief, absent=True):
     """The brief rows a revision is held to: its own (each re-read row as the
     brief reads now, current_rows), or for a design imported before #1 (its rows
-    copied from the design itself) the rows read now from its brief."""
-    rows = [r for r in current_rows(requirements, brief) if isinstance(r, dict) and r.get("metric") in METRICS]
+    copied from the design itself) the rows read now from its brief. ``absent``:
+    with what the owner's words rule out (with_absent)."""
+    rows = [r for r in current_rows(requirements, brief, absent=False) if isinstance(r, dict) and r.get("metric") in METRICS]
     if not rows and any(isinstance(r, dict) and r.get("source_id") == DESIGNER_SOURCE for r in requirements):
-        rows = extract(brief, requirements)
-    return rows
+        return [r for r in extract(brief, requirements) if absent or r.get("metric") != ABSENT_METRIC]
+    return with_absent(rows, brief) if absent else rows
 
 
-def check(model, requirements, brief):
-    """(blocking, advisory) findings of the brief's rows against ``model``."""
-    rows = rows_for(requirements if isinstance(requirements, list) else [], brief)
+def check(model, requirements, brief, absent=True):
+    """(blocking, advisory) findings of the brief's rows against ``model``; ``absent``
+    False: only the rows given (an owner's decision on one row), not those with_absent adds."""
+    rows = rows_for(requirements if isinstance(requirements, list) else [], brief, absent)
     blocking, advisory, used = [], [], set()
     # The most specific room sizes first: the master bedroom before «غرفتا نوم».
     ordered = sorted(rows, key=lambda r: (0 if r.get("master") else 1, rows.index(r)))
@@ -3323,7 +3625,7 @@ def request_rows(text):
     size said with its old value first («من 4.5 × 4 إلى 5 × 4») is the new one,
     and a count said after its kind («غرف النوم إلى 4») a total (_count_totals)."""
     reader_text = text if isinstance(text, str) else ""
-    rows = extract(reader_text)
+    rows = extract(reader_text, steps=True)
     low = plain(reader_text)
     _count_totals(reader_text, rows)
     _entrance_requests(reader_text, rows)
@@ -3375,6 +3677,67 @@ def _design_count(model, row):
     if row.get("metric") == "stated_room_count":
         return _measure(model, row, set(), "")[2]
     return None
+
+
+# FB-04: «احذف المسبح»، «شيل القبو»، «بدون مصعد» in an edit request rule the thing out: the row
+# about it becomes one the design must not draw (ABSENT_METRIC, ABSENT_ASKED), in place of a
+# row that asked for it, or a row of its own. «أضف مسبح» after a brief that ruled the pool out
+# asks for it now: the absence row gives way to the request's presence row, or for a storey
+# (which no presence row holds) to the absence row lifted (expected 1, ABSENT_LIFTED).
+ABSENT_LIFTED = "يُسمح به — كما في طلبك"
+NOT_SAID = "لم يُذكر"
+
+
+def _follow_absence(rows, read, low, brief, changes):
+    """Applies an edit request's ruled-out and asked-for items to ``rows`` (in place),
+    each said in a line added to ``brief``; returns the brief."""
+    ruled = {r["key"]: r for r in read if r.get("metric") == ABSENT_METRIC}
+    asked = {}
+    if _ADDS.search(low):
+        asked = {r["key"]: r for r in read if r.get("metric") == "stated_space_present"
+                 and r.get("key") in _ABSENT_KIND and r["key"] not in ruled}
+        for m in ruled_mentions(low):
+            if m[3] == "asked" and _ABSENT_KIND[m[0]] == "storey" and m[0] not in ruled:
+                asked.setdefault(m[0], None)
+    ids = {r.get("id") for r in rows if isinstance(r, dict)}
+    for key, request in list(ruled.items()) + list(asked.items()):
+        at = next((i for i, r in enumerate(rows) if isinstance(r, dict) and r.get("key") == key
+                   and r.get("metric") in ("stated_space_present", ABSENT_METRIC)), None)
+        row = rows[at] if at is not None else None
+        if key in ruled:
+            if row is not None and row.get("metric") == ABSENT_METRIC and not row.get("expected"):
+                continue                      # already ruled out
+            new = {"metric": ABSENT_METRIC, "key": key, "label": _ABSENT_LABEL[key], "expected": 0,
+                   "shown": ABSENT_ASKED}
+        else:
+            if row is None or row.get("metric") != ABSENT_METRIC or row.get("expected"):
+                continue                      # the brief did not rule it out: nothing to lift
+            if request is None:
+                new = {"metric": ABSENT_METRIC, "key": key, "label": _ABSENT_LABEL[key], "expected": 1,
+                       "shown": ABSENT_LIFTED}
+            else:
+                new = {k: v for k, v in request.items() if k not in ("id", "source_span", "evidence")}
+        label = str(new.get("label") or _ABSENT_LABEL[key])
+        evidence = "%s: %s" % (label, new["shown"])
+        was_shown = str(row.get("shown") or row.get("expected")) if row is not None else NOT_SAID
+        brief = brief + "\n" + ("%s (بدل %s): %s" % (CHAT_LEAD, was_shown, evidence) if row is not None
+                                else "%s: %s" % (CHAT_LEAD, evidence))
+        if row is not None:
+            rid = row.get("id")
+        else:
+            rid, n = "chat-space-absent", 1
+            while rid in ids:
+                n += 1
+                rid = "chat-space-absent-%d" % n
+        ids.add(rid)
+        new.update(id=rid, source="requested", source_id=CHAT_SOURCE, confirmed=True, evidence=evidence,
+                   source_span={"start": len(brief) - len(evidence), "end": len(brief)})
+        if row is not None:
+            rows[at] = new
+        else:
+            rows.append(new)
+        changes.append((label, was_shown, new["shown"]))
+    return brief
 
 
 def follow_chat_request(before, candidate, brief, requirements, text):
@@ -3464,6 +3827,7 @@ def follow_chat_request(before, candidate, brief, requirements, text):
             new_row["expected"] = value
         rows[index] = new_row
         changes.append((label, was_shown, shown_now))
+    brief = _follow_absence(rows, read, low, brief, changes)
     # «اجعل المجلس دائري»، «أضف قبة للمجلس»: a shape or an element ACS does not draw yet the
     # request states is a row of its own, in his words, so the new version's review says
     # what was drawn instead (stage 1, _shapes and _features) and its card lists it (B6).
