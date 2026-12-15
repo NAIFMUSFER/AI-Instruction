@@ -306,6 +306,15 @@ async function runGuestWorkspaceTests(){
    assert.match(await page.locator('#acsGuestStatus').textContent(),/تجريبي/);
    diagnostic.phase('local-edit');
    await chooseGuestOption(page,'guestCreate');
+   // FB-01: a clinic is closed during the trial on every path. The visitor is told so in
+   // his own words, nothing is drawn, and no sign-up is offered for a design he cannot get.
+   const clinicBrief='عيادة أسنان من دورين على أرض 20 × 30 م';
+   await page.locator('#descText').fill(clinicBrief);
+   await page.locator('#genText').click();
+   await page.waitForFunction(()=>(document.getElementById('guestFeedback')?.textContent||'').includes('غير متاح في الفترة التجريبية بعد'));
+   assert.match(await page.locator('#guestFeedback').textContent(),/طلبت تصميم عيادة/);
+   assert.equal(await page.locator('#guestDesignerInvite').count(),0,'FB-01: no sign-up is offered for a closed type');
+   assert.deepEqual(await page.evaluate(()=>window.ACS.exportModel()),warehouseSample,'FB-01: a clinic draws nothing');
    // A list of rooms is not a building the device can design. On the owner's phone
    // (2026-12-04) it was drawn as the rooms in a row, repeated on every storey above a
    // lobby nobody asked for, each with a door opening onto a drop. Nothing is drawn now:

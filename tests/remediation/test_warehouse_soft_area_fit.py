@@ -37,7 +37,11 @@ class OccupiedAreaContract(unittest.TestCase):
         candidate = model()
         room = candidate["floors"]["ground"]["rooms"][0]
         room.update(rect=[0, 0, 10, 8], walls="none",
-                    points=[{"id": "L", "type": "light", "x": 2, "z": 2}])
+                    points=[{"id": "L", "type": "light", "x": 2, "z": 2}],
+                    # FB-01: the interim exit gate holds approval of a warehouse with no
+                    # personnel exit (WAREHOUSE_NO_PERSONNEL_EXIT).
+                    doors=[{"id": "staff_exit", "edge": "W", "offset": 2, "width": 1.0, "height": 2.1,
+                            "material": "steel"}])
         candidate["floors"]["ground"]["rooms"] = [room]
         return candidate
 

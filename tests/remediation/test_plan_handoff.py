@@ -44,7 +44,11 @@ def warehouse_model():
         "floors": {"ground": {"rooms": [
             {"id": "storage", "role": "storage", "walls": "none",
              "rect": [0.0, 0.0, 20.0, 20.0],
-             "doors": [], "windows": [],
+             # FB-01: the interim exit gate holds approval of a warehouse with no
+             # personnel exit (WAREHOUSE_NO_PERSONNEL_EXIT); the hall gets its own.
+             "doors": [{"id": "staff-exit", "edge": "S", "offset": 14.0, "width": 1.0,
+                        "height": 2.1, "material": "steel"}],
+             "windows": [],
              "racks": [{"id": "rack_a", "kind": "pallet", "x": 1.0, "z": 1.0,
                         "w": 8.0, "d": 18.0, "dir": "z", "rows": 2,
                         "depth": 1.10, "bay": 2.70, "aisle": 3.4,
@@ -151,7 +155,7 @@ class Approved3DHandoffTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             receipt = H.compile_approved_baseline(ws, rev.id, Path(td) / 'warehouse.gltf', compiler=fake)
         entries = receipt['source_map']
-        self.assertEqual(len(entries), 4)
+        self.assertEqual(len(entries), 5)   # the space, its rack, dock, lane and staff exit (FB-01)
         by_identity = {
             (e['source'].get('kind'), e['source'].get('collection'), e['source'].get('element_id')): e
             for e in entries
@@ -160,6 +164,7 @@ class Approved3DHandoffTests(unittest.TestCase):
         self.assertIn(('element', 'racks', 'rack_a'), by_identity)
         self.assertIn(('element', 'docks', 'dock_n1'), by_identity)
         self.assertIn(('element', 'lanes', 'aisle_main'), by_identity)
+        self.assertIn(('element', 'doors', 'staff-exit'), by_identity)
         self.assertTrue(all(e['requirement_refs'] == [] for e in entries))
         self.assertTrue(all(isinstance(e['source_id'], str) and e['source_id'].startswith('plan_')
                             for e in entries))

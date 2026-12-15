@@ -64,3 +64,25 @@ export const TYPE_ISSUE_NAMES={
   SINGLE_BATHROOM:'حمامات أقل من غرف النوم',
   UNASKED_BASEMENT:'قبو لم يُطلب',UNASKED_STOREY:'دور لم يُطلب',WOMEN_MAJLIS_NO_WC:'مجلس النساء بلا دورة مياه خاصة',
 };
+const count=n=>n===1?'ملاحظة واحدة':n===2?'ملاحظتان':n<=10?n+' ملاحظات':n+' ملاحظة';
+// Readiness FB-01: the approval line of a draft the interim gate holds, «غير قابل للاعتماد».
+// It stands alone only when the escape findings are every finding that blocks approval;
+// any other is counted after it, and a default-roof finding keeps its one-press fix
+// (``roof`` tells one). null when no gate holds the draft.
+export function gateLine(gate,findings,roof){
+  if(!gate?.label_ar)return null;
+  const rest=(findings||[]).filter(f=>!f.acceptance_gate),n=rest.length;
+  return {text:gate.label_ar+': '+(gate.line_ar||'')+(n?' ويمنع الاعتماد أيضًا غير ملاحظة الهروب: '+count(n)+' في «ملاحظات المراجعة».':''),
+    ...(rest.some(roof)?{fix:'roof'}:{})};
+}
+// The workspace's approval line for the findings that block approval (connected-workspace
+// approvalBlocker), null when none blocks: the gate's line first (gateLine), then a draft
+// held only by the default roof (its one-press fix), one finding by its name (``names``),
+// or their count.
+export function findingsLine(gate,findings,roof,names){
+  const gated=gateLine(gate,findings,roof);if(gated)return gated;
+  const others=findings.filter(f=>!roof(f));
+  if(findings.length&&!others.length)return {text:'يمنع الاعتماد: ملاحظات على السطح الافتراضي فقط. أزل السطح الافتراضي ثم اعتمد النسخة.',fix:'roof'};
+  if(others.length===1)return {text:'يمنع الاعتماد: ملاحظة واحدة — '+(names[others[0].code]||'ملاحظة تحتاج المراجعة')+'. راجعها في «ملاحظات المراجعة».'};
+  return others.length?{text:'يمنع الاعتماد: '+count(others.length)+' في «ملاحظات المراجعة». عالجها ثم اعتمد المخطط.'}:null;
+}

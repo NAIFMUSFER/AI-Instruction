@@ -194,9 +194,28 @@ class Baiti(Base):
         self.assertTrue(rows and all(r["source"] == "requested" for r in rows), "no row taken from the design")
         self.assertEqual(model["meta"][DW.GRADER_KEY]["verdict"], DW.GRADER_UNFINISHED)
         self.assertIn(DW.UNCONFIRMED["budget"], notes)
-        # Its review applies: nothing else blocks it, and approval waits for the grader's acknowledgement.
-        self.assertTrue(ws.review(v3)["can_approve"], ws.review(v3)["issues"])
+        # Its review applies. FB-01: the live design left its pallet-rack hall only through
+        # another room, which the interim exit gate holds; the version stays a draft.
+        held = ws.review(v3)
+        self.assertFalse(held["can_approve"])
+        self.assertEqual([(i["code"], i.get("acceptance_gate")) for i in held["issues"]],
+                         [("WAREHOUSE_HALL_NO_EXIT", True)])
         approve = {"action": "approve", "expected_head": v3, "confirmed": True, "acknowledge_concept_only": True}
+        with self.assertRaises(PlanError) as gated:
+            execute_persisted_plan_command(self.store, PROJECT, dict(approve, acknowledge_grader_unfinished=True),
+                                           actor_id=ACTOR, verifier=S.existing_geometry_verifier)
+        self.assertEqual(gated.exception.code, "PLAN_NOT_READY")
+        # The owner gives the hall a staff exit on its outside (west) wall: nothing else
+        # blocks it, and approval waits for the grader's acknowledgement.
+        exit_model = copy.deepcopy(model)
+        hall = next(r for r in exit_model["floors"]["level_0"]["rooms"] if r["id"] == "level_0_storage_1")
+        hall["doors"] = list(hall.get("doors") or []) + [
+            {"id": "staff_exit", "edge": "W", "offset": 11, "width": 1.0, "height": 2.1, "material": "steel"}]
+        edit = ws.propose(exit_model, brief=ws.get(v3).brief, requirements=json.loads(ws.get(v3).requirements_json),
+                          expected_head=v3, note="مخرج أفراد لصالة التخزين")
+        self.store.save_revision(PROJECT, actor_id=ACTOR, revision=edit, expected_head=v3)
+        self.assertTrue(self.ws().review(edit.id)["can_approve"], self.ws().review(edit.id)["issues"])
+        approve = dict(approve, expected_head=edit.id)
         with self.assertRaises(PlanError) as unacknowledged:
             execute_persisted_plan_command(self.store, PROJECT, approve, actor_id=ACTOR,
                                            verifier=S.existing_geometry_verifier)

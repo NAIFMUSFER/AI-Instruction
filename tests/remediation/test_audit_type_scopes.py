@@ -287,6 +287,35 @@ class ReportAndSheets(unittest.TestCase):
         self.assertEqual(unnamed[:-1], ops[:-1], "only the last line differs")
 
 
+class NoTypeChecks(unittest.TestCase):
+    """Readiness FB-01, D1-17: a named type ACS has no check of its own for says so,
+    «لا توجد فحوص خاصة بهذا النوع», and its type is still named (never hidden)."""
+    NONE = ("resort", "restaurant", "university", "government", "parking", "event_hall", "istiraha",
+            "bank_branch", "auto_showroom", "auto_workshop")
+
+    def test_the_types_with_no_check_of_their_own_are_exactly_these(self):
+        flagged = sorted(t for t in TS.SPEC["types"] if TS.no_type_checks(t))
+        self.assertEqual(flagged, sorted(self.NONE))
+        for type_id in (None, "", TS.UNKNOWN, "mosque", "hospital", "clinic", "villa", "warehouse", "not_a_type"):
+            self.assertFalse(TS.no_type_checks(type_id), type_id)
+        print("PASS: ten types say they have no check of their own, and no other")
+
+    def test_the_review_says_it_and_names_the_type(self):
+        for type_id in TS.SPEC["types"]:
+            if type_id == TS.UNKNOWN:
+                continue
+            with self.subTest(type_id):
+                scope = TS.scope({"meta": {"type": type_id}}, "", [])
+                if type_id in self.NONE:
+                    self.assertEqual(scope["no_type_checks_ar"], "لا توجد فحوص خاصة بهذا النوع")
+                    self.assertEqual(scope["type"], type_id)
+                    self.assertIn(TS.type_name(type_id), scope["line_ar"], "the type is named, not hidden")
+                else:
+                    self.assertNotIn("no_type_checks_ar", scope)
+        self.assertNotIn("no_type_checks_ar", TS.scope({}, "", []), "a type no one named says nothing of it")
+        print("PASS: the review says «لا توجد فحوص خاصة بهذا النوع» for those types alone")
+
+
 class Deployed(unittest.TestCase):
     def test_the_image_copies_the_module_and_its_words(self):
         docker = (ROOT / "Dockerfile").read_text(encoding="utf-8")

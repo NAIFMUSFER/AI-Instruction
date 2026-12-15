@@ -79,7 +79,8 @@ def row():
 def command(case, mode='preserve'):
     return {'action': 'generate', 'job_id': JOB, 'brief': case['brief'], 'requirements': case['requirements'],
             'expected_head': None, 'option': 'A', 'confirmed': True, 'max_provider_calls': 2,
-            'source_id': SOURCE, 'source_mode': mode}
+            # Each recorded read is a villa; an upload names its type first (FB-01 re-review).
+            'source_id': SOURCE, 'source_mode': mode, 'building_type': 'villa'}
 
 
 ENTRY_CODES = {'NO_EXTERIOR_DOOR', 'ROOM_UNREACHABLE'}

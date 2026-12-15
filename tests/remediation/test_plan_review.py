@@ -21,7 +21,10 @@ def model():
             'floors': {'g': {'rooms': [
                 {'id': 'bed', 'role': 'bedroom', 'rect': [0, 0, 4, 4],
                  'doors': [{'id': 'door_1', 'edge': 'E', 'offset': 1, 'w': .9}]},
-                {'id': 'hall', 'role': 'corridor', 'rect': [4, 0, 2, 4]}
+                {'id': 'hall', 'role': 'corridor', 'rect': [4, 0, 2, 4]},
+                # FB-01: the interim exit gate holds approval of an upper floor no
+                # stair reaches (EXIT_COUNT): the two-storey fixture gets its stair.
+                {'id': 'stair', 'role': 'stairs', 'core_id': 'core_stair', 'rect': [6, 0, 2.5, 4]}
             ]}}}
 
 
@@ -76,7 +79,7 @@ class PlanReviewTests(unittest.TestCase):
         out = self.ws.handoff(self.rev.id)
         self.assertEqual(out['building'], model())
         self.assertEqual(P.digest(out['building']), out['baseline']['model_hash'])
-        self.assertEqual(len(out['source_map']), 4)
+        self.assertEqual(len(out['source_map']), 6)   # three rooms on each of two floors
         self.assertEqual({x['level_index'] for x in out['source_map']}, {0, 1})
 
     def test_no_regulatory_or_structural_approval_claim(self):
@@ -88,8 +91,8 @@ class PlanReviewTests(unittest.TestCase):
 
     def test_unknown_commercial_metrics_are_null_not_zero(self):
         metrics = self.ws.review(self.rev.id)['metrics']
-        self.assertEqual(metrics['space_rect_area_m2'], 48)
-        self.assertEqual(metrics['space_instance_count'], 4)
+        self.assertEqual(metrics['space_rect_area_m2'], 68)   # (16 + 8 + 10) m² on each floor
+        self.assertEqual(metrics['space_instance_count'], 6)
         for key in ('gross_floor_area_m2', 'net_floor_area_m2', 'efficiency'):
             self.assertIsNone(metrics[key])
 

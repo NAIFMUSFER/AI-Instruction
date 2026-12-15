@@ -626,7 +626,12 @@ class GuestsReachTheMajlisWithoutCrossingTheFamily(unittest.TestCase):
         self.assertIn("GUEST_PATH_THROUGH_BEDROOM", [f["code"] for f in result["blocking"]])
         drawn = TR.review(guest_villa(majlis_to_living=True, guest_wc_in_bedroom=True), "فيلا دور واحد",
                           transcription=True)
-        self.assertNotIn("GUEST_PATH_THROUGH_BEDROOM", [f["code"] for f in drawn["blocking"]], "the owner's drawing")
+        # D1-89 (FB-01): an uploaded or imported drawing gets the same blocking set as a
+        # generated plan; only a version already approved keeps the old downgrade.
+        self.assertIn("GUEST_PATH_THROUGH_BEDROOM", [f["code"] for f in drawn["blocking"]], "the owner's drawing")
+        kept = TR.review(guest_villa(majlis_to_living=True, guest_wc_in_bedroom=True), "فيلا دور واحد",
+                         transcription=True, approved=True)
+        self.assertNotIn("GUEST_PATH_THROUGH_BEDROOM", [f["code"] for f in kept["blocking"]], "an approved version")
         told = TR.review(guest_villa(majlis_to_living=True, majlis_to_muqallat=False), "فيلا دور واحد")
         [item] = [f for f in told["advisory"] if f["code"] == "GUEST_PATH_THROUGH_FAMILY"]
         self.assertTrue(item["message"].endswith(TR.SPEC["assumption_ar"]), "an assumed planning rule")

@@ -274,6 +274,12 @@ class SpaceAggregationAndExteriorTests(unittest.TestCase):
         model = villa()
         model["levels"] = model["levels"][:2]
         del model["floors"]["empty"]
+        # FB-01: the interim exit gate holds approval of an upper floor no stair
+        # reaches (EXIT_COUNT): the approved villa gets its stair.
+        for tmpl in ("ground", "first"):
+            model["floors"][tmpl]["rooms"].append({"id": "stair", "name": "درج", "role": "stairs",
+                                                   "core_id": "core_stair", "rect": [20.0, 0.0, 2.8, 6.0],
+                                                   "doors": [], "windows": []})
         ws = PlanLockWorkspace(lambda _m: {"scopes": {"topology": "PASS", "vertical_circulation": "PASS"},
                                            "issues": []})
         start = BRIEF.index("30")

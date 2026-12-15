@@ -21,7 +21,7 @@ export const READ_FAILURES = {
   PROVIDER_OUTCOME_UNKNOWN:'توقف الخادم أثناء القراءة.',
 };
 
-export function createBriefReader(root, {api, confirmPaid, briefEditor, storageKey, jobKey, localDraftKeys = () => [], onError = () => {}}) {
+export function createBriefReader(root, {api, confirmPaid, briefEditor, storageKey, jobKey, localDraftKeys = () => [], onError = () => {}, chosenType = () => null}) {
   const $ = id => root.querySelector('#' + id);
   const el = (tag, text, parent, cls) => {const n = document.createElement(tag); if (text != null) n.textContent = text; if (cls) n.className = cls; if (parent) parent.append(n); return n;};
   const store = {
@@ -383,7 +383,9 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
       'ابدأ القراءة', 'قراءة الوصف بالذكاء الاصطناعي؟')) {say('لم تبدأ القراءة الذكية، ولم يُستخدم أي طلب للذكاء الاصطناعي.'); return;}
     jobId = crypto.randomUUID(); startedAt = Date.now(); sentBrief = brief; store.set(jobKey(), {jobId, startedAt, brief});
     reading(true); say('جارٍ إرسال الوصف…');
-    try {handle((await api({action:'read_brief', job_id:jobId, brief, confirmed:true, max_provider_calls:1})).job);}
+    // The type the owner chose above the description goes with it, as generation sends it (FB-01).
+    const type = chosenType();
+    try {handle((await api({action:'read_brief', job_id:jobId, brief, confirmed:true, max_provider_calls:1, ...(type ? {building_type:type} : {})})).job);}
     catch (e) {
       // A refusal started nothing; an unknown outcome is followed, never resent.
       if (e?.status > 0) return fallback(e.code, e.message);

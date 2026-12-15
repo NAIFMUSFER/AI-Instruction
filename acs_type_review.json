@@ -184,7 +184,28 @@
   "WOMEN_MAJLIS_NO_WC"
  ],
  "blocking_withheld": {
-  "EXIT_COUNT": "Fires only correctly and passes corpus cases (villas-15, apartments-11), but the visitor page's own four-storey reference block of flats (riyadh-24x28, public/app/core/local-apartment.mjs) has one stair, so blocking would stop ACS's own generated plan from being approved. It is told as a note until the generators place a second stair from the fourth storey (audit ENG-01, 2026-11-29)."
+  "EXIT_COUNT": "Not in \"blocking\" (the visitor page's own four-storey reference block of flats, riyadh-24x28 in public/app/core/local-apartment.mjs, has one stair, and the designer's sandbox already holds it blocking), but since readiness FB-01 (2026-12-15) it stops acceptance through \"interim_gate\" below: the plan is saved and viewable as a draft «غير قابل للاعتماد», never discarded or failed."
+ },
+ "interim_gate_note": "Readiness FB-01 (D1-15, D1-32), owner decision: the escape findings below stop the owner's acceptance («الاعتماد») on every path (quick generation, the designer, uploads, imports, edits) until a licensed office confirms the Saudi values; their thresholds stay as the checks hold them and are said as an assumption. A separate acceptance gate, not \"blocking\": the designer's sandbox runs acs_life_safety and warehouse_planning itself, and changing their severities would change what it must fix (loops, failed runs), while the quick generator saves whatever passes geometry admission and never reads the review. acs_plan_review.review() puts each finding in the review's issues (can_approve false, the page's «يمنع الاعتماد»), takes it out of the advisories, and adds \"acceptance_gate\". It applies to a transcription of the owner's file too, and never to a version already approved.",
+ "interim_gate": {
+  "codes": ["EXIT_COUNT", "EXIT_SEPARATION", "WAREHOUSE_EGRESS_DISTANCE", "WAREHOUSE_NO_PERSONNEL_EXIT", "WAREHOUSE_HALL_NO_EXIT"],
+  "label_ar": "غير قابل للاعتماد",
+  "line_ar": "حُفظ المخطط مسودةً يمكنك عرضها وتعديلها، لكنه لا يُعتمد حتى تُعالج ملاحظة الهروب في «ملاحظات المراجعة».",
+  "message_ar": "غير قابل للاعتماد: %s. في هذا المخطط: %s %s",
+  "assumption_ar": "الحد المستخدم في هذه القاعدة افتراض تخطيطي حتى يؤكد مكتب هندسي مرخّص القيمة السعودية المعتمدة.",
+  "assumption_rule_ar": "اعتبار هذه الملاحظة مانعة للاعتماد افتراض مؤقت حتى يؤكد مكتب هندسي مرخّص الاشتراط السعودي المعتمد.",
+  "assumption_note": "assumption_ar is said after a rule with a threshold (a number of storeys or occupants, a distance); a rule with none (\"no_threshold\": true) is said with assumption_rule_ar (review N1).",
+  "rules": {
+   "EXIT_COUNT": [
+    {"when": "دور سكني", "rule_ar": "كل دور سكني من الدور الرابع فما فوق يلزمه درجان منفصلان للهروب"},
+    {"when": "49 شخص", "rule_ar": "كل دور يتجاوز عدد شاغليه 49 شخصًا (بحساب 9.3 م² للشخص) يلزمه درجان منفصلان للهروب"},
+    {"rule_ar": "كل دور فوق الأرضي يلزمه درج يصل إليه للهروب", "no_threshold": true}
+   ],
+   "EXIT_SEPARATION": [{"rule_ar": "يلزم أن يتباعد بابا درجي الهروب في الدور ثلث قطر الدور على الأقل"}],
+   "WAREHOUSE_EGRESS_DISTANCE": [{"rule_ar": "يلزم ألا يزيد مسار الهروب من أبعد نقطة في المستودع إلى أقرب مخرج على %s م"}],
+   "WAREHOUSE_NO_PERSONNEL_EXIT": [{"rule_ar": "يلزم المستودع باب للأفراد يُخرج منه إلى الخارج", "no_threshold": true}],
+   "WAREHOUSE_HALL_NO_EXIT": [{"rule_ar": "يلزم صالة المستودع مخرج للأفراد على جدارها الخارجي", "no_threshold": true}]
+  }
  },
  "owner_rule_codes": {
   "GUEST_PATH_THROUGH_BEDROOM": "Blocks by the owner's rule (plan B8, gap G-20): only guests walking through a bedroom blocks. It states what the doors drawn give, names no limit and claims no regulation, so it carries no assumption note. Over the evidence models it never fired. The corpus case with a guest entrance beside another way in passes it (villas-15), as do the designer's villas with one (villa_v3, designer_villa_pilot); ACS's quick generators draw flats with one door, which it never judges."

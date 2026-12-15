@@ -32,7 +32,10 @@ def warehouse_model():
             "role": "storage",
             "walls": "none",
             "rect": [0.0, 0.0, 20.0, 20.0],
-            "doors": [],
+            # FB-01: the interim exit gate holds approval of a warehouse with no
+            # personnel exit (WAREHOUSE_NO_PERSONNEL_EXIT).
+            "doors": [{"id": "staff-exit", "edge": "W", "offset": 4.0, "width": 1.0, "height": 2.1,
+                       "material": "steel"}],
             "windows": [],
             "racks": [{
                 "id": "rack-a",

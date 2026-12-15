@@ -12,6 +12,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const {spawn,execFileSync}=require('node:child_process');
 const PW=require('../../tools/pw_chromium.js');
 const ROOT=path.resolve(__dirname,'../..'),PUB=path.join(ROOT,'public');
+// What the page says when an uploaded plan has no type chosen yet (FB-01 re-review).
+const UPLOAD_TYPE=JSON.parse(fs.readFileSync(path.join(ROOT,'acs_programs.json'),'utf8')).trial_closed.upload_type_ar;
 const CSP=/Content-Security-Policy\s*=\s*"([^"]+)"/.exec(fs.readFileSync(path.join(ROOT,'netlify.toml'),'utf8'))[1];
 // Sign-in works only on the official site's origin (any other is a preview copy).
 const ORIGIN=/OFFICIAL_ORIGIN\s*=\s*"([^"]+)"/.exec(fs.readFileSync(path.join(PUB,'app','boot','api-base.js'),'utf8'))[1];
@@ -116,6 +118,7 @@ async function signIn(browser,width,project){
 async function runDxf(browser,dir,width){
   const {context,page,errors,bodies,sources,snap}=await signIn(browser,width,'مخطط أوتوكاد '+width);
   await page.locator('#cwType').selectOption('residential');
+  await page.locator('#cwTypeChips [data-type="villa"]').click();   // an upload names its type first (FB-01)
   await page.locator('#cwBrief').fill('فيلا سكنية من دورين كما في ملف أوتوكاد.');
   await page.locator('#cwLevels').fill('2');
   await page.locator('#cwStartMode').selectOption('upload');
@@ -238,6 +241,8 @@ async function runSmallPhoto(browser,dir,width){
 async function runNoBrief(browser,dir,width){
   const {context,page,errors,bodies}=await signIn(browser,width,'مخطط بلا وصف '+width);
   await page.locator('#cwStartMode').selectOption('upload');
+  // An upload names its type first (FB-01); over an uploaded plan the chip writes no example.
+  await page.locator('#cwTypeChips [data-type="villa"]').click();
   await page.locator('#cwPlanFile').setInputFiles(path.join(dir,'clean.png'));
   await status(page,'المعاينة جاهزة');
   await page.locator('#cwNotPlanConfirm').check().catch(()=>{});
@@ -358,6 +363,14 @@ async function run(browser,dir,width){
   // QA 2026-11-29: read from a known length (or the dimensions on the drawing), the plot's
   // width and depth are not demanded (acs_plan_sources asks for them only for «extent»).
   await page.locator('#cwWidth').fill('');await page.locator('#cwDepth').fill('');
+  // FB-01 re-review: an uploaded plan names its type first, from «ما نوع مبناك؟» (the form's
+  // own «نوع المبنى» list was left as it opened); nothing is read or paid before.
+  await page.locator('#cwConfirmed').check();await page.locator('#cwBriefForm button[type=submit]').click();
+  await status(page,UPLOAD_TYPE);
+  ok(await page.locator('#cwGenerateSource').isHidden()&&(await stats()).generation===generationBefore,'no type: no read and nothing paid');
+  ok(await page.evaluate(()=>document.activeElement?.closest('#cwTypeChips')!==null),'no type: the chips are offered');
+  await page.locator('#cwTypeChips [data-type="villa"]').click();
+  ok(await page.locator('#cwBrief').inputValue()===asWritten,'the chip keeps the owner\'s own words');
   await page.locator('#cwConfirmed').check();await page.locator('#cwBriefForm button[type=submit]').click();
 
   // U13: step 2 and the paid confirmation speak of a read, one per floor.
@@ -378,6 +391,7 @@ async function run(browser,dir,width){
   ok(sent.source_id===floorIds[0]&&JSON.stringify(sent.source_read.floors)===JSON.stringify([{source_id:floorIds[0],level:0},{source_id:floorIds[1],level:1}]),'U4: one request maps both floors');
   ok(JSON.stringify(sent.source_read.scale)===JSON.stringify({kind:'known',label:'عرض المجلس',meters:5.5})&&sent.source_read.north==='arrow','U5: answers are sent');
   ok(sent.max_provider_calls===4,'U4: at most two reads per floor');
+  ok(sent.building_type==='villa','the chosen type is sent with the read');
   ok(!sent.requirements.some(r=>/^site_/.test(r.metric))&&sent.requirements.some(r=>r.metric==='level_count'),'U5: the plot size is left out, the floor count kept');
   ok((await stats()).generation===generationBefore+1,'one paid job');
   // U13: the read is reviewed beside its original, named as a read.

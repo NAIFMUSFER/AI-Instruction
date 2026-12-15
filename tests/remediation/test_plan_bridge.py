@@ -164,8 +164,10 @@ class BridgeTests(unittest.TestCase):
         self.u.apply_notes.assert_called_once()
 
     def test_verifier_does_not_claim_missing_opening_or_core_intent(self):
+        m = model()
+        del m['floors']['g']['rooms'][2]['core_id']   # the stair, its core left unstated
         with patch.dict(sys.modules, {'acs_validate': SimpleNamespace(review_building=lambda m: ([], {}, []), transcribed=lambda m: False)}):
-            report = B.existing_geometry_verifier(model())
+            report = B.existing_geometry_verifier(m)
         self.assertEqual(report['scopes']['topology'], 'NOT_VERIFIED')
         self.assertEqual(report['scopes']['vertical_circulation'], 'NOT_VERIFIED')
 

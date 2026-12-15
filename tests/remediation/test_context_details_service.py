@@ -104,7 +104,7 @@ class ContextDetailsService(unittest.TestCase):
             with self.subTest(mode=mode):
                 self.db.create_project(mode,owner_id=ACTOR);candidate=porch_model();runner=Runner(candidate)
                 with patch('acs_plan_sources.read_source',return_value=(row,b'synthetic-preview')),patch('acs_context_details.with_context_details') as helper:
-                    rid=S.generate_and_save(self.store,mode,ACTOR,dict(command(),source_id=source,source_mode=mode),runner=runner)
+                    rid=S.generate_and_save(self.store,mode,ACTOR,dict(command(),source_id=source,source_mode=mode,building_type='villa'),runner=runner)
                     helper.assert_not_called()
                 built=S.workspace(self.store,mode,ACTOR).get(rid).model
                 self.assertEqual(built['floors']['ground'],candidate['floors']['ground']);self.assertNotIn('acs_context_details',built['meta'])

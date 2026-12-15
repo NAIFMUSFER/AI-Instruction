@@ -30,7 +30,7 @@ import acs_workspace_service as S  # noqa: E402
 from acs_plan_bridge import _SERVER_DERIVED_BUILDING_FIELDS  # noqa: E402
 from acs_plan_store import SQLitePlanStore  # noqa: E402
 from designer_fake_api import DesignerAPI  # noqa: E402
-from test_failures_visible import JOB, SID, Store, at, hospital  # noqa: E402
+from test_failures_visible import JOB, SID, Store, at, guest_wing  # noqa: E402
 from test_workspace_job_lifecycle import ACTOR, PROJECT  # noqa: E402
 
 
@@ -60,7 +60,9 @@ class Run(unittest.TestCase):
         return DW.advance(self.store, PROJECT, ACTOR, self.row(minutes), client=self.api.client())
 
     def small(self, **extra):
-        building = hospital(floors=1, cols=2, rows=2, beds=1)
+        # The small block of test_failures_visible as a hotel (guest_wing): hospitals are
+        # closed during the trial at every save (FB-01), and these polls are about any design.
+        building = guest_wing(floors=1, cols=2, rows=2, beds=1)
         building.update(extra)
         return building
 
