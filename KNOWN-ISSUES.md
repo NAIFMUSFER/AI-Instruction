@@ -2538,6 +2538,34 @@ Declined with reasons in the round's report:
   the time each was applied (DB-06); visit, sign-up and download events with a source
   (PC-10).
 
+## KI-40 · What the brief rules out: the known limits of the word rules (OPEN, FB-04 round 3, 2026-12-15)
+
+- **An item said with «بـ/لـ» after a ruling-out word is read by a word list, not by
+  grammar** (GM decision 6, kept as a known limit). In «لا يكون بالمسبح سلم»، «بدون سلم
+  للمسبح»، «ما نبي للمسبح سور»، «بدون نوافذ بالقبو» the item is where or whose the thing
+  ruled out is, so it stays asked for. The reader decides it so: after «لا/ما يكون» the item
+  is the place; after a word between the negation and the item that is not one of wanting
+  or needing («بدون سلم للمسبح») it is the place; after one of those words, or with no word
+  between, it is the thing ruled out («ما ودي ببدروم»، «بدون حاجة لمسبح»), unless it is said
+  with «ال» and a word of its own follows it that does not start with «ال» or «و» and is not
+  a filler or لا، ما، مو، مب، مش، غير، ليس، ليست، ممنوع، ممنوعه («ما نبي للمسبح سور»).
+  Words of wanting or needing: ابي، بي، نبي، ابغي، بغي، ابغا، بغا، نبغي، نبغا، نريد، اريد،
+  نحتاج، احتاج، يحتاج، تحتاج، ودي، ودنا، بدي، بدنا، يلزم، يلزمنا، حاجه، داعي، لزوم، ضروره;
+  fillers, read the same way: ابد، ابدا، اصلا، نهائيا، بتاتا، خالص، حتي، حاليا، مره، اي.
+  A word of wanting missing from the list makes the item the place: it stays asked for and
+  is not ruled out. Files: `acs_brief_check.py` (`_FILLER`, `_GAP_OBJECT`, `_OF_NEXT`,
+  `_of_another`) and its mirror `public/app/core/brief-program.mjs` (`FILLER`,
+  `GAP_OBJECT`, `OF_NEXT`, `ofAnother`).
+- **«فيلا أرضي وأول، …» is two storeys on both readers now** (GM decision 5, fixed in the
+  same reader: `acs_brief_check._floor_lists` sets a floor list aside only for a negation in
+  its own clause, as the page does). Two other storey-count differences between the page
+  and the server remain, outside that reader:
+  «فيلا دورين بدون قبو» (one clause with the negation): the server reads two storeys and the
+  page's form reads none (`public/app/core/brief-program.mjs` `analyzeBrief`, the
+  qualified-sentence hold-back); «فيلا أرضي + 1» is two storeys on the page and no count on
+  the server (`acs_brief_check._found_levels`). `tests/remediation/test_negation_parity.mjs`
+  names the three fixture phrases of the first.
+
 ---
 
 <!-- ACS:CURRENT-STATE:BEGIN — مولَّدة بـtools/check_doc_claims.py، لا تُحرَّر يدوياً -->
