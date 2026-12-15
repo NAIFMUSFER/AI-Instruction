@@ -30,6 +30,7 @@
 // waits for the owner to place the camera (the still is the view as he sees it).
 
 import {asciiFileName} from './file-names.mjs';
+import {inLine} from './spend-wait.mjs';
 
 export const CAPTION='صورة تخيلية للعرض — المرجع هو المخططات والمجسّم';
 export const LIGHTING=[['day','نهار'],['sunset','غروب'],['night','ليل']];
@@ -518,7 +519,10 @@ export function attachPhotoreal(host,{projectId,revisionId=null,source='approved
     say('جارٍ إرسال اللقطة…');
     const capture=bytesToBase64(new Uint8Array(await shot.blob.arrayBuffer()));
     const id=newId();
-    const data=await request({action:'start',render_id:id,lighting,view_source:source,revision_id:revisionId||null,capture_base64:capture},START_TIMEOUT_MS);
+    // FB-02: refused with a place in line, the same start is asked again every 30 s.
+    let data;
+    for(;;){try{data=await request({action:'start',render_id:id,lighting,view_source:source,revision_id:revisionId||null,capture_base64:capture},START_TIMEOUT_MS);break;}
+      catch(e){if(!await inLine(e,say,{near:note}))throw e;}}
     working=false;
     return watch({...data.render,fresh:true});
   }
@@ -583,6 +587,7 @@ export function attachPhotoreal(host,{projectId,revisionId=null,source='approved
         await request({action:'album',album_id:albumId,render_id:newId(),index,view:shots[index].view,lighting,view_source:source,revision_id:revisionId||null,capture_base64:capture},START_TIMEOUT_MS);
         opened=true;
       }catch(e){
+        if(index===0&&await inLine(e,say,{near:note})){index--;continue;}   // in line: its first view again
         if(index===0)throw e;                       // nothing was sent: the album did not start
         lastError=e;if(ALBUM_STOP.has(e?.code))break;
       }

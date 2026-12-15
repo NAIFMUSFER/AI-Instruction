@@ -268,6 +268,8 @@ def build():
         ('public/app/ui/review-words.mjs', 'initial-module'),
         # Its pure design-status helpers, imported and unit-tested (audit TC-06).
         ('public/app/ui/design-status.mjs', 'initial-module'),
+        # The line of a refused paid start, asked again every 30 s (FB-02).
+        ('public/app/ui/spend-wait.mjs', 'initial-module'),
         # The type chips, the question «هل تقصد … أم …؟» and the trial words, out of the workspace.
         ('public/app/ui/building-type.mjs', 'initial-module'),
         ('public/app/core/building-type.mjs', 'initial-module'),

@@ -39,6 +39,8 @@ import './core/brief-reader.mjs';
 import './ui/brief-reader.mjs';
 import './ui/file-names.mjs';
 import './ui/plan-upload.mjs';
+/* The line of a refused paid start, asked again every 30 s (FB-02): before its two users. */
+import './ui/spend-wait.mjs';
 import './ui/photoreal.mjs';
 import './ui/voice-input.mjs';
 import './ui/design-status.mjs';
