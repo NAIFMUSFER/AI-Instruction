@@ -65,6 +65,9 @@ _DIGITS.update({ord(c): None for c in "\u200b\u200c\u200d\u200e\u200f\u061c\u206
 _MARKS = re.compile("[ً-ْٰ]")
 
 
+_DOUBLED = re.compile(r"(?<=نو)و+(?=م)")
+
+
 def normal(text):
     """(text with ASCII digits and plain Arabic letters, original index of each character)."""
     out, where = [], []
@@ -76,6 +79,10 @@ def normal(text):
             continue
         out.append(ch)
         where.append(i)
+    # FB-37 (D1-42): «غرف نووم», a letter typed twice in «نوم», is read as «نوم».
+    # brief-program.mjs plainMap does the same.
+    for m in reversed(list(_DOUBLED.finditer("".join(out)))):
+        del out[m.start():m.end()], where[m.start():m.end()]
     return "".join(out), where
 
 
@@ -255,20 +262,22 @@ _DINING = r"طعام|مقلط|(?<![^\sو])(?:ال)?سفره"
 # family: (roles, Arabic name words in a room's own name, label)
 FAMILIES = {
     "bedroom": ({"bedroom", "master_bedroom", "guest_bedroom", "master"}, r"غرف\S*\s+(?:ال)?نوم|(?:^|\s)(?:ال)?نوم(?:\s|$)", "غرف النوم"),
-    "majlis": ({"majlis"}, r"مجلس|مجالس", "المجلس"),
+    # «الديوانية» is the Gulf word for the majlis (readiness D1-41).
+    "majlis": ({"majlis"}, r"مجلس|مجالس|ديواني", "المجلس"),
     # «المقلط» (the guests' dining room beside the majlis) and «السفرة» are the Saudi words.
     "dining": ({"dining"}, _DINING, "غرفة الطعام"),
     "living": ({"living", "family", "family_living", "living_room"},
                r"صال[هت](?!\s+(?:ال)?(?:طعام|سفره|رياض|العاب|سينما))|معيش", "الصالة"),
     # «المطبخ الخارجي» is a room of its own (ROOM_WORDS), not one of the kitchens.
     "kitchen": ({"kitchen"}, r"مطبخ(?!\s+(?:ال)?خارجي)|مطابخ(?!\s+(?:ال)?خارجي)", "المطبخ"),
-    "maid_room": ({"maid_room"}, r"خادم", "غرفة الخادمة"),
-    "driver_room": ({"driver_room"}, r"سائق", "غرفة السائق"),
+    # «الشغالة» and «السواق» are the everyday words (readiness D1-41).
+    "maid_room": ({"maid_room"}, r"خادم|شغال(?:ه|ات)|عامله", "غرفة الخادمة"),
+    "driver_room": ({"driver_room"}, r"سائق|سواق", "غرفة السائق"),
     "bathroom": ({"bathroom", "toilet", "wc", "toilet_male", "toilet_female", "public_toilet",
                   "accessible_toilet", "toilet_accessible", "ensuite"}, r"حمام|دور\S*\s+(?:ال)?مياه", "الحمامات"),
-    "office": ({"office", "study"}, r"مكتب", "المكتب"),
+    "office": ({"office", "study"}, r"مكتب|اوفيس", "المكتب"),
     "laundry": ({"laundry"}, r"غسيل", "غرفة الغسيل"),
-    "dressing": ({"dressing", "closet"}, r"ملابس", "غرفة الملابس"),
+    "dressing": ({"dressing", "closet"}, r"ملابس|دريس(?:ي)?نج", "غرفة الملابس"),
     # Live QA 2026-12-10 (H2): the warehouse's «غرفة استراحة 5 × 4» and the villa's «غرفة
     # ضيف 4 × 4» and «مستودع 2 × 2» were read as no size at all, so a room drawn 20 cm
     # short of each passed. A generated warehouse rest room is role 'staff' named
@@ -295,8 +304,8 @@ _MASTER = r"ماستر|رئيسي|(?:^|\s)(?:ال)?جناح"
 _SIZE_NAMES = (
     ("bedroom", r"غرف\S*\s+(?:ال)?نوم\s+(?:ال)?(?:ماستر|رئيسي\S*)|(?:ال)?ماستر|(?:ال)?جناح\s+(?:ال)?رئيسي", True),
     ("bedroom", r"غرفتا\s+نوم|غرفتي\s+نوم|غرفتان\s+نوم|غرفتين\s+نوم|غرف\s+(?:ال)?نوم|غرفه\s+(?:ال)?نوم", False),
-    ("maid_room", r"غرفه\s+(?:ال)?خادمه", False),
-    ("driver_room", r"غرفه\s+(?:ال)?سائق", False),
+    ("maid_room", r"غرفه\s+(?:لل|ال)?(?:خادمه|شغاله|عامله)", False),
+    ("driver_room", r"غرفه\s+(?:لل|ال)?(?:سائق|سواق)", False),
     # ROOM_WORDS' rooms, before the living room and kitchen their words begin like
     # («صالة رياضية»، «مطبخ خارجي»).
     ("outdoor_kitchen", r"(?:ال)?مطبخ\s+(?:ال)?خارجي", False),
@@ -307,15 +316,15 @@ _SIZE_NAMES = (
     ("coffee_pantry", r"(?:ركن|زاويه|غرفه)\s+(?:ال)?قهوه", False),
     ("light_well", r"(?:ال)?منور", False),
     ("carport", r"(?:ال)?مظله\s+(?:ال)?سيارات", False),
-    ("majlis", r"(?:ال)?مجلس(?:\s+(?:ال)?(?:رجال|نساء|ضيوف|كبير|صغير))?", False),
+    ("majlis", r"(?:ال)?مجلس(?:\s+(?:ال)?(?:رجال|نساء|ضيوف|كبير|صغير))?|(?:ال)?ديوانيه", False),
     ("dining", r"(?:غرفه\s+|صاله\s+)?(?:ال)?(?:طعام|سفره)|(?:ال)?مقلط(?:\s+(?:ال)?(?:رجال|نساء|ضيوف))?", False),
     ("living", r"(?:ال)?صاله(?:\s+(?:ال)?(?:عائليه|معيشه))?|(?:ال)?معيشه", False),
     ("kitchen", r"(?:ال)?مطبخ", False),
     ("laundry", r"(?:غرفه\s+)?(?:ال)?غسيل", False),
-    ("dressing", r"(?:غرفه\s+)?(?:ال)?ملابس", False),
+    ("dressing", r"(?:غرفه\s+)?(?:ال)?(?:ملابس|دريسنج|دريسينج)", False),
     # Live QA 2026-12-10 (H2): «مكتب استقبال 6 × 5»، «مكتب مشرف 4 × 4»، «غرفة استراحة 5 × 4»،
     # «دورتا مياه كل واحدة 3 × 2»، «غرفة ضيف 4 × 4»، «مستودع 2 × 2».
-    ("office", r"(?:غرفه\s+)?(?:ال)?مكتب(?:\s+(?:ال)?(?:استقبال|مشرف|مدير|اداره|اداري|موظفين|محاسب|مبيعات))?", False),
+    ("office", r"(?:غرفه\s+)?(?:ال)?مكتب(?:\s+(?:ال)?(?:استقبال|مشرف|مدير|اداره|اداري|موظفين|محاسب|مبيعات))?|(?:ال)?اوفيس", False),
     ("rest_room", r"غرفه\s+(?:ال)?استراحه(?:\s+(?:ال)?(?:موظفين|عمال|سائقين))?|(?:ال)?استراحه\s+(?:ال)?(?:موظفين|عمال|سائقين)", False),
     # Study corpus 2026-12-10: «حمام عائلي 3.5 × 2.5 م»، «وحمامها 2.2 × 2 م»، «4 حمامات كل حمام
     # 2.5 × 2.5 م»; «حمام سباحة» is a pool.
@@ -420,6 +429,8 @@ class _Reader:
         self.text, self.where = normal(brief)
         self.low = self.text.lower()
         self.rows, self.ids = [], set()
+        self.conflicts = []     # (family, level, [(start, end)]): two counts for the same rooms (unclear_items)
+        self.left_out = 0       # rows not kept once MAX_ROWS were read (D1-82: said, never silent)
         starts = [0] + [m.end() for m in re.finditer(r"\n", self.text)]
         self.lines = []
         for i, start in enumerate(starts):
@@ -472,6 +483,7 @@ class _Reader:
 
     def add(self, metric, start, end, label, shown, expected, marks=False, **extra):
         if len(self.rows) >= MAX_ROWS:
+            self.left_out += 1
             return
         a, b = self.where[start], self.where[end - 1] + 1
         if marks:
@@ -987,6 +999,32 @@ def _basis(reader, pos, gross=False):
     return "clear"
 
 
+# FB-37 (D3-15): a size row keeps the room's own words — «مقلط 4 × 6» beside «غرفة طعام
+# 4 × 5» are two rooms, «مطبخ تحضيري» and «مجلس خارجي» keep the word that tells them apart.
+# The one word after the name is kept when it is a describing word (an «ـي/ـية» adjective or
+# one of _QUALIFIER_WORDS), not a size's word. brief-program.mjs sizeTitle mirrors it.
+_QUALIFIER = re.compile(r"(?:ال)?[^\s\d]{2,}(?:ي|يه)|(?:ال|لل)?(?:رجال|نساء|ضيوف|عائله|كبير|صغير|كبيره|صغيره)")
+_NOT_QUALIFIER = {"حوالي", "تقريبي", "تقريبيه", "صافي", "الصافي", "اجمالي", "الاجمالي", "كلي", "فعلي", "حقيقي"}
+
+
+def _title_words(text):
+    return [w[2:] if w.startswith("ال") and len(w) > 3 else w for w in plain(text).split()]
+
+
+def _size_title(reader, m, family, name):
+    """The room's own words for its size row, when they say more than its family's name
+    («مقلط»، «مطبخ تحضيري»، «مجلس رجال»), else None."""
+    if family in ("bedroom", "bathroom", "pool"):
+        return None
+    end = m.end("name")
+    word = re.fullmatch(r"\s*(\S+)\s*", m.group("gap"))
+    if word and _QUALIFIER.fullmatch(word.group(1)) and word.group(1) not in _NOT_QUALIFIER:
+        end = m.start("gap") + word.end(1)
+    if end == m.end("name") and _title_words(name) == _title_words(FAMILIES[family][2]):
+        return None
+    return reader.original(m.start("name"), end).strip()
+
+
 def _sizes(reader):
     pos = 0
     while True:
@@ -1038,14 +1076,14 @@ def _sizes(reader):
             continue
         label = ("غرفة النوم الرئيسية" if master else "غرفة النوم" if family == "bedroom"
                  else "دورة المياه" if family == "bathroom" else FAMILIES[family][2])
-        if family in ("majlis", "living", "office", "store") and len(name.split()) > 1:
-            # «مجلس رجال» and «مجلس نساء» are two rows: each keeps its own name (launch QA C-6).
-            label = reader.original(m.start("name"), m.end("name")).strip()
+        # «مجلس رجال» and «مجلس نساء» are two rows: each keeps its own name (launch QA C-6),
+        # and so do «مقلط» beside «غرفة طعام» and «مطبخ تحضيري» (FB-37, D3-15).
+        title = _size_title(reader, m, family, name)
         basis = _basis(reader, m.start())
-        reader.add("stated_room_size_m", m.start(), end, "مقاس " + label,
+        reader.add("stated_room_size_m", m.start(), end, "مقاس " + (title or label),
                    (in_feet if feet else "") + _pair(a, b) + " " + BASIS_AR[basis] + ("" if count == 1 else "، لكل غرفة من %d" % count),
                    round(a * b, 2), family=family, master=master or None, sides=[a, b], count=count, level=level,
-                   basis=basis)
+                   basis=basis, **({"title": title} if title else {}))
 
 
 def _count_patterns(plural, dual, single, wide):
@@ -1172,6 +1210,11 @@ _TOTAL_SAID = re.compile(r"(?:مجموع|اجمالي|الاجمالي|بالم�
 _TOTAL_AFTER = re.compile(r"^\s*(?:بالمجموع|بالاجمال|اجمالا|في\s+المجموع|in\s+total|total)(?![\w])")
 # «الأرضي … و3 غرف نوم، والأول 3 غرف نوم»: a clause headed by its floor (villas-06).
 _INLINE_FLOOR = re.compile(r"(?:^|[.،,:؛\n]\s*)و?(?:ال)?(?:(?:دور|طابق)\s+(?:ال)?)?(?P<o>ارضي|اول|ثاني|ثالث|رابع|خامس|علوي)(?![\w])")
+# A line that heads a section of the brief: numbered («4. …», «- …») or opening with a
+# floor («الدور الأرضي — …»). The floor it names holds the counts said in its section
+# (_section_floor); brief-program.mjs SECTION_HEAD mirrors it.
+_SECTION_HEAD = re.compile(r"(?:^|\n)[ \t]*(?P<mark>[-*•]|\d{1,2}\s*[.)\-])?[ \t]*(?:(?:ال)?(?:دور|طابق)\s+(?:ال)?"
+                           r"(?P<o>ارضي|اول|ثاني|ثالث|رابع|خامس|علوي)(?![\w]))?")
 _TOTAL_HEADS = re.compile(r"(?:مجموع|اجمالي|الاجمالي|total)\S*\s*[:=]?\s*(?:\d{1,3}|" + _WORD + r")\s+غرف\s+(?:ال)?نوم"
                           r"\s*[،,]?\s*و?\s*$")
 _AT_LEAST_BEFORE = re.compile(r"(?:علي\s+(?:ال)?اقل|لا\s+(?:يقل|تقل)\s+(?:عن\s+)?|(?:ك)?(?:ال)?حد\s+(?:ال)?ادني"
@@ -1192,7 +1235,7 @@ _PER_FLAT = re.compile(r"(?:ل|في\s+)?كل\s+(?:شق|شالي|فيلا|فله|
 # flatSpans); its counts are the flat's, however far from «كل شقة» they are said.
 _FLAT_FLOOR = re.compile(r"(?:(?:في|ل|ب)\s*)?كل\s+(?:دور|طابق)|[بل]الدور|[بل]الطابق|في\s+(?:الدور|الطابق)")
 _EACH_ROOM = re.compile(r"(?<![\w])(?:ل?كل|جميع)\s+(?:ال)?غرف|كل\s+(?:واحده|منها|منهم)")
-_BED_GROUP = re.compile(_B + r"(?P<p>[وفب])?" + COUNT + r"[ \t]+غرف(?:ه)?\s+(?:ال)?نوم" + _E)      # «بأربع غرف نوم»
+_BED_GROUP = re.compile(_B + r"(?P<p>[وفب])?" + COUNT + r"(?:[ \t]+|(?<=\d))غرف(?:ه)?\s+(?:ال)?نوم" + _E)      # «بأربع غرف نوم»
 _BED_PAIR = re.compile(_B + r"(?P<p>[وف])?(?:غرفتا|غرفتي|غرفتان|غرفتين)\s+(?:ال)?نوم" + _E)
 # «ماستر + ٣ غرف», «غرفة نوم رئيسية وغرفتين»: rooms counted right after a bedroom named.
 _BED_BARE = re.compile(_B + r"(?P<p>[وف])?(?:" + COUNT + r"[ \t]+غرف|(?P<two>غرفتين|غرفتان|غرفتا|غرفتي))(?!\s+(?:ال)?نوم)" + _E)
@@ -1206,7 +1249,7 @@ _BED_ONE = re.compile(
     r"|(?:ال)?ماستر(?:\s+(?:بيد\s*)?روم)?|master(?:\s+(?:bed)?room)?)(?![\w])")
 _BED_PLURAL = re.compile(r"(?<![\w])[وب]?غرف\s+نوم(?![\w])")
 _NOT_A_BEDROOM_BEFORE = re.compile(r"(?:حمام|مياه|ملابس|دولاب|خزانه|تواليت|مغسله|ممر|مدخل|باب)\s+$")
-_BATH_GROUP = re.compile(_B + r"(?P<p>[وفب])?" + COUNT + r"[ \t]+(?:حمامات|دورات\s+(?:ال)?مياه)" + _E)
+_BATH_GROUP = re.compile(_B + r"(?P<p>[وفب])?" + COUNT + r"(?:[ \t]+|(?<=\d))(?:حمامات|دورات\s+(?:ال)?مياه)" + _E)
 _BATH_PAIR = re.compile(_B + r"(?P<p>[وفب])?(?:حمامين|حمامان|(?:دورتا|دورتي|دورتين|دورتان)\s+(?:ال)?مياه)" + _E)
 _BATH_ONE = re.compile(r"(?<![\w])(?P<p>[وب]|لل)?(?P<w>(?:ال)?حمام(?:ها|ه|هم|هما)?|(?:ال)?دوره\s+(?:ال)?مياه"
                        r"|(?:ال)?تواليت|wc|toilet)(?![\w])")
@@ -1357,6 +1400,17 @@ def _inline_floor(low, pos):
     return next((m.group("o") for m in reversed(list(_INLINE_FLOOR.finditer(low, max(0, start - 1), pos)))), None)
 
 
+def _section_floor(low, pos):
+    """The floor whose section ``pos`` is in: «4. الدور الأرضي — …» heads every line up to
+    the next numbered line, else None."""
+    for m in reversed(list(_SECTION_HEAD.finditer(low, 0, pos))):
+        if m.group("o"):
+            return m.group("o")
+        if m.group("mark"):
+            return None
+    return None
+
+
 def _total_said(low, g):
     """True when the brief says the bathroom group ``g`` is the whole count: «المجموع 6
     حمامات»، «و6 دورات مياه بالمجموع»، «والمجموع 4 غرف نوم و5 حمامات»."""
@@ -1379,7 +1433,18 @@ def _bedrooms(reader, level, groups):
     apart = len(counts) > 1 and None not in floors and len(set(floors)) == len(counts)
     if counts:
         if not apart and len({g.n for g in counts}) > 1:
-            return None                  # two numbers for the same rooms: neither is read
+            ns = sorted(g.n for g in counts)          # «4 غرف نوم: الأرضي غرفتين والأول غرفتين» adds up
+            # He is asked only when one count is said as the whole («المجموع ٤ غرف نوم») and
+            # the others do not add up to it. Counts each in its own floor's section («4. الدور
+            # الأرضي — … بثلاث غرف نوم»، «5. الدور الأول — … إجمالي هذا الدور أربع غرف نوم»), a
+            # flat's own («الدور الثاني لشقة مستقلة بثلاث غرف نوم») or a sized list's («غرفتا
+            # النوم 3.7 × 3.5 م») are not read here, and not asked as a contradiction.
+            sections = [floor or _section_floor(low, g.start) for floor, g in zip(floors, counts)]
+            split = None not in sections and len(set(sections)) == len(counts)
+            whole = any(_total_said(low, g) for g in counts)
+            if whole and not split and ns[-1] not in (sum(ns[:-1]), sum(ns[:-1]) + len(ones)):
+                reader.conflicts.append(("bedroom", level, [(g.start, g.end) for g in counts]))
+            return None                  # two numbers for the same rooms: neither is read, he is asked (unclear_items)
         group = counts[0]
         relations = [(one, _relation(low, group, one, "bedroom")) for one in ones]
     elif more:
@@ -1415,7 +1480,8 @@ def _bathrooms(reader, level, groups):
     said_total = [g for g in counts if _total_said(low, g)]
     if said_total:                       # «إجمالي الحمامات: 6»، «المجموع 6 حمامات»، «و6 دورات مياه بالمجموع»
         if len({g.n for g in said_total}) > 1:
-            return None
+            reader.conflicts.append(("bathroom", level, [(g.start, g.end) for g in said_total]))
+            return None                  # two totals: neither is read, he is asked (unclear_items)
         g = said_total[0]
         return g.n, _bound(low, g.start, g.end), g.start, g.end
     # «حمامين … وثلاث حمامات»: the same count said twice, or the counts of two floors. The
@@ -1676,12 +1742,15 @@ _NOT_CARS = r"(?!\s+(?:لل|ل|ال)?(?:شحن|شاحن|حافل|باص|دراج
 # its count («مواقف أمامية لـ 8 سيارات»، «مواقف قدام تكفي 10 سيارات»), and a count of
 # eleven or more names the place in the singular («المواقف ١٢ موقف»، «60 موقفًا»).
 _PLACE_WORDS = r"(?:\s+(?!(?:لل|ل|ال)?(?:شحن|شاحن|حافل|باص|دراج|انتظار|رافع|تحميل))[^\d\s،.؛:]+){0,2}"
+# «كراج لسيارتين»، «جراج يكفي 3 سيارات»: the garage is where the cars are parked (readiness D1-41).
+_GARAGE = r"(?:ال)?[كجق]راج"
 _PARKING = (
     (re.compile(_B + r"[وب]?" + COUNT + r"\s+مواقف" + r"(?!\s+(?:ال)?(?:شحن|شاحنات|للشاحنات|انتظار|للرافعات|رافعات))"), None),
-    (re.compile(_B + r"[وب]?مواقف" + _PLACE_WORDS + r"\s+(?:ل\s*|لعدد\s+|تكفي\s+(?:ل\s*)?)?" + _CARS_N + r"\s+سيار" + _TAIL), None),
+    (re.compile(_B + r"[وب]?(?:مواقف|" + _GARAGE + r")" + _PLACE_WORDS + r"\s+(?:ل\s*|لعدد\s+|[تي]كفي\s+(?:ل\s*)?|يسع\s+)?" + _CARS_N
+                + r"\s+سيار" + _TAIL), None),
     (re.compile(_B + r"[وب]?" + _CARS_N + r"\s+موقفا?" + _E + _NOT_CARS), None),
     (re.compile(_B + r"[وب]?موقف(?:ان|ين)\s+(?:لل|ل)?سيار" + _TAIL), 2),
-    (re.compile(_B + r"[وب]?(?:موقف\S*|مواقف)(?:\s+[^\d\s،.]+){0,2}\s+لسيارتين" + _E), 2),
+    (re.compile(_B + r"[وب]?(?:موقف\S*|مواقف|" + _GARAGE + r")(?:\s+[^\d\s،.]+){0,2}\s+(?:[تي]كفي\s+|يسع\s+)?لسيارتين" + _E), 2),
     (re.compile(_B + r"[وب]?موقف(?:ان|ين)" + _E + _NOT_CARS), 2),
 )
 
@@ -2701,7 +2770,65 @@ def unclear_items(brief):
         if over:
             out.append(("brief-level-cap", "%s» و«%s" % (original(over[0][1], over[0][2]), original(a, b)), None, None,
                         False, (), None))
+    # FB-37 (D1-38): an item ruled out in one place and asked for in another («بدون قبو» … «غرفة
+    # خادمة في القبو»). The review counts it as asked for (_absent); he is asked which he means.
+    ruled = {}
+    for key, start, end, state, said_from, said_to in mentions:
+        if state == "ruled":
+            ruled.setdefault(key, (said_from, said_to))
+    done = set()
+    for key, start, end, state, said_from, said_to in mentions:
+        if state != "asked" or key not in ruled or key in done:
+            continue
+        done.add(key)
+        word = original(start + 1 if low.startswith("و", start) else start, end)
+        out.append(("brief-conflict-" + key, "%s» و«%s" % (original(*ruled[key]), original(_clause_start(low, start),
+                                                                                         _clause_end(low, end))),
+                    word, _bare(word), _feminine(key), (), "both"))
+    # Two counts for the same rooms («خمس غرف نوم … المجموع ٤ غرف نوم»): neither is read (_bedrooms,
+    # _bathrooms); he is asked how many.
+    seen_counts = set()
+    for family, level, spans in _read(text).conflicts:
+        quotes = []
+        for a, b in spans:
+            said = original(a, b)
+            if said not in quotes:
+                quotes.append(said)
+        rid = "brief-conflict-count-%s%s" % (family, "" if level is None else "-%s" % level)
+        if rid in seen_counts or len(quotes) < 2:
+            continue
+        seen_counts.add(rid)
+        what = _PLURAL[family][len("عدد "):]
+        out.append((rid, "» و«".join(quotes), what, what, False, (), "count"))
     return out
+
+
+_CLAUSE_MARK = re.compile(r"[،,.؛;:\n]")
+
+
+def _clause_start(low, pos):
+    """Where the clause holding ``pos`` starts: after the last mark before it («غرفة خادمة في القبو»),
+    at most 40 characters back, at a word's start (brief-program.mjs clauseStart)."""
+    start = max([m.end() for m in _CLAUSE_MARK.finditer(low, 0, pos)] or [0])
+    if pos - start > 40:
+        space = low.find(" ", pos - 40, pos)
+        start = space + 1 if space >= 0 else pos - 40
+    while start < pos and low[start] == " ":
+        start += 1
+    return start
+
+
+def _clause_end(low, pos):
+    """Where the clause holding ``pos`` ends: at the next mark, at most 30 characters on, at a word's
+    end (brief-program.mjs clauseEnd)."""
+    mark = _CLAUSE_MARK.search(low, pos)
+    end = mark.start() if mark else len(low)
+    if end - pos > 30:
+        space = low.rfind(" ", pos, pos + 30)
+        end = space if space >= 0 else pos + 30
+    while end > pos and low[end - 1] == " ":
+        end -= 1
+    return end
 
 
 def qualified_items(brief):
@@ -2763,6 +2890,12 @@ def unclear_question(item):
     rid, quote, word, bare, feminine, others, how = item
     if word is None:
         return "كتبتَ «%s»: كم عدد الأدوار المطلوب؟ اكتب العدد الذي تريده في الوصف أو في حقل عدد الأدوار." % quote
+    if how == "count":
+        return "كتبتَ «%s»: كم عدد %s المطلوب؟ اكتب العدد الذي تريده مرة واحدة في الوصف." % (quote, word)
+    if how == "both":
+        ending = "ة" if feminine else ""
+        return "كتبتَ «%s»: هل «%s» مطلوب%s أم مستبعد%s؟ اكتب «مع %s» أو «بدون %s» مرة واحدة في الوصف." % (
+            quote, bare, ending, ending, bare, bare)
     also, about = _unclear_words(how)
     if others:
         return "كتبتَ «%s»: هل كلٌّ من %s مستبعد%s أم مطلوب%s؟ اكتب «بدون» أو «مع» قبل كلٍّ منها في الوصف." % (
@@ -2778,6 +2911,13 @@ def unclear_note(item):
     if word is None:
         return ("كتبتَ في وصفك «%s»، ولم يتضح عدد الأدوار المطلوب، فلم يطبّق ACS الحد الأعلى للأدوار على التصميم. "
                 "اكتب العدد الذي تريده. هذه ملاحظة لا تمنع الاعتماد." % quote)
+    if how == "count":
+        return ("كتبتَ في وصفك «%s»، ولم يتضح عدد %s المطلوب، فلم يُعدّ في المراجعة. اكتب العدد الذي تريده مرة "
+                "واحدة في الوصف. هذه ملاحظة لا تمنع الاعتماد." % (quote, word))
+    if how == "both":
+        ending, it = ("ة", "ها") if feminine else ("ًا", "ه")
+        return ("كتبتَ في وصفك «%s»، فعدّ%s ACS مطلوب%s ولم يتحقق من أنك تريد%s. اكتب «مع %s» أو «بدون %s» مرة "
+                "واحدة في الوصف. هذه ملاحظة لا تمنع الاعتماد." % (quote, it, ending, it, bare, bare))
     also, about = _unclear_words(how)
     if others:
         return ("كتبتَ في وصفك «%s»، ولم يتضح هل كلٌّ من %s مستبعد%s أم مطلوب%s؛ لم يُعدّ أيٌّ منها في المراجعة. "
@@ -3404,6 +3544,27 @@ def extract(brief, stated=(), steps=False):
     edit request, whose «احذف غرفتي نوم» is a count to take away (request_rows)."""
     if not isinstance(brief, str) or not brief.strip():
         return []
+    return _read(brief, stated, steps).rows
+
+
+def left_unread(brief, stated=()):
+    """How many rows of ``brief`` extract() did not keep because it had already read MAX_ROWS
+    (D1-82: a brief stating 95 room sizes kept 80 rows, and nothing said the rest were not read)."""
+    if not isinstance(brief, str) or not brief.strip():
+        return 0
+    return _read(brief, stated).left_out
+
+
+def unread_note(count):
+    """The owner's words for ``count`` rows of his brief left unread (left_unread)."""
+    return ("وصفك طويل، فقرأنا منه أول %d بندًا فقط، ولم نقرأ ما بعدها (عددها %d). تصل إلى المصمم كما "
+            "كتبتها، لكن لا نراجع التصميم عليها آليًا؛ اختصر الوصف أو راجعها بنفسك إن كانت مهمة."
+            % (MAX_ROWS, count))
+
+
+def _read(brief, stated=(), steps=False):
+    """The reader of ``brief`` after every step of extract (its rows, and the counts it could not
+    read because the brief gives two: ``conflicts``)."""
     reader = _Reader(brief, steps)
     said = {r.get("metric") for r in stated if isinstance(r, dict)}
     _plot(reader, said)
@@ -3426,7 +3587,7 @@ def extract(brief, stated=(), steps=False):
     _entrances(reader)
     _shapes(reader)
     _features(reader)
-    return reader.rows
+    return reader
 
 
 def none_stated(brief):
@@ -4470,6 +4631,12 @@ def check(model, requirements, brief, absent=True):
         # Decision 13: an item asked for, with words of his elsewhere about where or how it goes.
         advisory.extend({"code": UNCLEAR_CODE, "requirement_id": item[0], "severity": "advisory",
                          "message": qualified_note(item)[:1000]} for item in qualified_items(brief))
+        # D1-82: rows past MAX_ROWS are not held; the review says so instead of passing them by,
+        # first, so the notes' own limit never cuts it.
+        unread = left_unread(brief)
+        if unread:
+            advisory.insert(0, {"code": UNCLEAR_CODE, "requirement_id": "brief-unread", "severity": "advisory",
+                                "message": unread_note(unread)})
     return blocking[:128], advisory[:64]
 
 

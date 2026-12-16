@@ -17,6 +17,7 @@
   (statedRooms).
 """
 import json
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -95,6 +96,51 @@ class OwnerWordsCounts(unittest.TestCase):
                           if r["metric"] == "stated_room_count" and r["family"] == "bedroom"], [("bedroom", 3, 1)])
 
 
+# FB-37 (D1-42): a digit typed against its word («٤غرف»، «و3حمامات») and a letter typed
+# twice («نووم») are read, on the server and on the page, quoting his own words.
+SLIPS = [("فيلا دورين ٤غرف نووم ومجلس", [("bedroom", 4, "٤غرف نووم")]),
+         ("فيلا دورين 4غرف نوم و3حمامات", [("bathroom", 3, "و3حمامات"), ("bedroom", 4, "4غرف نوم")]),
+         ("فيلا دورين اربع غرف نوم و٣حمامات", [("bathroom", 3, "و٣حمامات"), ("bedroom", 4, "اربع غرف نوم")])]
+
+
+class ReadingSlips(unittest.TestCase):
+    def test_a_glued_digit_and_a_doubled_letter_are_read(self):
+        for brief, want in SLIPS:
+            self.assertEqual(sorted((r["family"], r["expected"], r["evidence"]) for r in B.extract(brief)
+                                    if r["metric"] == "stated_room_count"), want, brief)
+        # «نووم» is «نوم» wherever the brief says it: a size of the master bedroom too.
+        sized = "فيلا دورين ٤ غرف نوم، غرفة النووم الرئيسية 5 × 4 م"
+        self.assertIn("غرفة النووم الرئيسية 5 × 4", [r["evidence"] for r in B.extract(sized)
+                                                    if r["metric"] == "stated_room_size_m"])
+        # A digit before a word that is not a room count is not read as one.
+        self.assertEqual(counts("فيلا دورين على أرض 20x30م"), [])
+
+
+# FB-37 (D3-15): a room's own words name its size row: «مقلط» beside «غرفة طعام» are two
+# rooms, «مطبخ تحضيري» and «مجلس خارجي» keep the word that tells them apart; a size's own
+# words («حوالي») are not part of the name, and a plain «مطبخ» keeps the family's name.
+TITLES = [("فيلا دورين، مقلط 4 × 6 وغرفة طعام 4 × 5", [("مقاس مقلط", "مقلط"), ("مقاس غرفة الطعام", None)]),
+          ("فيلا دورين، مطبخ تحضيري 3 × 4 ومطبخ رئيسي 4 × 5",
+           [("مقاس مطبخ تحضيري", "مطبخ تحضيري"), ("مقاس مطبخ رئيسي", "مطبخ رئيسي")]),
+          ("فيلا دورين، مجلس خارجي 6 × 5 ومجلس رجال 7 × 5",
+           [("مقاس مجلس خارجي", "مجلس خارجي"), ("مقاس مجلس رجال", "مجلس رجال")]),
+          ("فيلا، غرفة طعام عائلية 4 × 5 ومطبخ 4 × 4 ومطبخ حوالي 3 × 3",
+           [("مقاس غرفة طعام عائلية", "غرفة طعام عائلية"), ("مقاس المطبخ", None), ("مقاس المطبخ", None)])]
+
+
+class RoomTitles(unittest.TestCase):
+    def test_each_size_row_keeps_the_rooms_own_words(self):
+        for brief, want in TITLES:
+            self.assertEqual([(r["label"], r.get("title")) for r in B.extract(brief)
+                              if r["metric"] == "stated_room_size_m"], want, brief)
+
+    def test_the_page_names_them_alike(self):
+        page = node("import fs from 'node:fs';import {roomSizes,requirementLabel} from './public/app/core/brief-program.mjs';"
+                    "const b=JSON.parse(fs.readFileSync(0,'utf8'));process.stdout.write(JSON.stringify(b.map(x=>"
+                    "roomSizes(x).map(r=>[requirementLabel(r),r.title??null]))))", [b for b, _ in TITLES])
+        self.assertEqual(page, [[list(row) for row in want] for _, want in TITLES])
+
+
 class DiningRoom(unittest.TestCase):
     def test_a_dining_room_said_once_is_a_row(self):
         for brief, words in DINING:
@@ -138,7 +184,8 @@ class DiningRoom(unittest.TestCase):
 
 class PageReadsAlike(unittest.TestCase):
     def test_room_totals_and_stated_rooms_match(self):
-        briefs = [JOB, "فيلا دورين.\n\n" + JOB[JOB.index("نوع المشروع"):]] + [b for b, _ in DINING] + list(NO_DINING)
+        briefs = [JOB, "فيلا دورين.\n\n" + JOB[JOB.index("نوع المشروع"):]] + [b for b, _ in DINING] + list(NO_DINING) \
+            + [b for b, _ in SLIPS]
         page = node("import fs from 'node:fs';import {roomTotals,statedRooms} from './public/app/core/brief-program.mjs';"
                     "const b=JSON.parse(fs.readFileSync(0,'utf8'));process.stdout.write(JSON.stringify(b.map(x=>["
                     "roomTotals(x).filter(r=>['bedroom','bathroom'].includes(r.family)).map(r=>[r.family,r.expected,r.evidence]),"
@@ -153,6 +200,95 @@ class PageReadsAlike(unittest.TestCase):
                                      and r["metric"] in ("stated_space_present", "stated_space_absent")], brief)
         self.assertEqual([[m for m, _, _ in rooms] for _, rooms in page][briefs.index("فيلا بدون مقلط")],
                          ["stated_space_absent"])
+
+
+# D1-82: a brief stating 95 room sizes kept 80 rows and listed 40 before the design started; nothing
+# said the rest. The rows not read, and those the list has no room for, are now said and counted.
+LONG = "فيلا دورين. " + "، ".join("غرفة ملابس 4 × %.2f" % (3 + n / 100) for n in range(95)) + "."
+
+
+class SilentCaps(unittest.TestCase):
+    def test_rows_past_the_cap_are_counted(self):
+        self.assertEqual(len(B.extract(LONG)), B.MAX_ROWS)
+        self.assertEqual(B.left_unread(LONG), 15)
+        self.assertEqual(B.left_unread("فيلا دورين. مجلس 5 × 4 م."), 0)
+
+    def test_the_review_says_them_first(self):
+        _, advisory = B.check({"levels": [], "floors": {}}, B.extract(LONG), LONG)
+        self.assertEqual(advisory[0]["requirement_id"], "brief-unread")
+        self.assertIn("عددها 15", advisory[0]["message"])
+        short = "فيلا دورين. مجلس 5 × 4 م."
+        _, advisory = B.check({"levels": [], "floors": {}}, B.extract(short), short)
+        self.assertNotIn("brief-unread", [a["requirement_id"] for a in advisory])
+
+    def test_the_confirmation_counts_what_it_does_not_list(self):
+        import acs_designer_workspace as DW
+        held = DW.held_rows({"action": "design_rows", "brief": LONG})
+        self.assertEqual(len(held), DW.HELD_LISTED)
+        self.assertEqual(held[-1]["label"], "بنود لم نقرأها")
+        self.assertIn("عددها 15", held[-1]["shown"])
+        self.assertEqual(held[-2]["label"], "بنود أخرى")
+        row = {"label": "a", "shown": "b"}
+        listed = DW.held_listed([row] * 81)
+        self.assertEqual((len(listed), listed[-1]["label"]), (40, "بنود أخرى"))
+        self.assertIn("عددها 42", listed[-1]["shown"])          # 39 listed + 42 counted = 81
+        few = [{"label": "a", "shown": "b"}] * 5
+        self.assertEqual(DW.held_listed(few), few)
+        self.assertEqual(DW.held_listed([{"label": "a", "shown": "b"}] * 40), [{"label": "a", "shown": "b"}] * 40)
+
+
+# Readiness D1-41: everyday Saudi words were left unread: «غرفة سواق وغرفة شغالة» had no row for either
+# room, «كراج لسيارتين» no parking count, «ديوانية ٦ في ٨» no majlis size.
+SAUDI = [
+    ("ابي فيلا دورين فيها غرفة سواق وغرفة شغالة ومجلس حريم", ("stated_space_present", "driver_room")),
+    ("ابي فيلا دورين فيها غرفة سواق وغرفة شغالة ومجلس حريم", ("stated_space_present", "maid_room")),
+    ("ابي بيت دورين ٤ غرف نوم و٣ حمامات وغرفة للشغاله", ("stated_space_present", "maid_room")),
+]
+
+
+class SaudiWords(unittest.TestCase):
+    def test_staff_rooms_are_read(self):
+        for brief, (metric, key) in SAUDI:
+            self.assertIn((metric, key), [(r["metric"], r.get("key")) for r in B.extract(brief)], brief)
+
+    def test_a_garage_counts_the_cars(self):
+        for brief, n in (("ابي فيلا دورين وكراج لسيارتين", 2), ("فيلا دورين وجراج يكفي 3 سيارات", 3),
+                         ("فيلا دورين، الكراج لعدد 4 سيارات", 4)):
+            got = [r["expected"] for r in B.extract(brief) if r["metric"] == "stated_parking_count"]
+            self.assertEqual(got, [n], brief)
+        self.assertEqual([r for r in B.extract("فيلا دورين بدون كراج لسيارتين") if r["metric"] == "stated_parking_count"], [])
+
+    def test_sizes_of_the_dialect_rooms(self):
+        want = {"نبي فيلا دورين وديوانية ٦ في ٨": ("majlis", [6, 8]),
+                "فيلا دورين، غرفة للشغالة 3 × 3": ("maid_room", [3, 3]),
+                "فيلا دورين، غرفة سواق 3 × 4": ("driver_room", [3, 4]),
+                "فيلا دورين، غرفة عاملة 3 × 3": ("maid_room", [3, 3]),
+                "فيلا دورين، دريسنج 3 × 2.5": ("dressing", [3, 2.5]),
+                "فيلا دورين، أوفيس 4 × 4": ("office", [4, 4])}
+        for brief, (family, sides) in want.items():
+            rows = [(r.get("family"), r.get("sides")) for r in B.extract(brief) if r["metric"] == "stated_room_size_m"]
+            self.assertEqual(rows, [(family, sides)], brief)
+        if shutil.which("node"):
+            script = ("import {roomSizes} from %s; const out={}; for (const b of %s) out[b]=roomSizes(b).map(r=>[r.role,r.sides]);"
+                      "console.log(JSON.stringify(out));") % (json.dumps((ROOT / "public/app/core/brief-program.mjs").as_uri()),
+                                                              json.dumps(list(want), ensure_ascii=False))
+            out = json.loads(subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True,
+                                            check=True).stdout)
+            for brief, (family, sides) in want.items():
+                self.assertEqual(out[brief], [[family, sides]], brief)
+
+    def test_a_drawn_room_of_those_words_is_one_of_them(self):
+        self.assertTrue(re.search(B.FAMILIES["maid_room"][1], B.plain("غرفة الشغالة")))
+        self.assertTrue(re.search(B.FAMILIES["driver_room"][1], B.plain("غرفة السواق")))
+        self.assertTrue(re.search(B.FAMILIES["majlis"][1], B.plain("الديوانية")))
+        self.assertTrue(re.search(B.FAMILIES["maid_room"][1], B.plain("غرفة العاملة")))
+        self.assertTrue(re.search(B.FAMILIES["dressing"][1], B.plain("دريسنج")))
+        self.assertTrue(re.search(B.FAMILIES["office"][1], B.plain("الأوفيس")))
+
+    def test_a_workers_room_is_not_the_maids(self):
+        # «غرفة عمال» (a workers' room) is not «غرفة عاملة» (a maid's room).
+        self.assertEqual([r for r in B.extract("مستودع وغرفة عمال 4 × 5") if r.get("family") == "maid_room"], [])
+        self.assertIsNone(re.search(B.FAMILIES["maid_room"][1], B.plain("سكن العمال")))
 
 
 if __name__ == "__main__":

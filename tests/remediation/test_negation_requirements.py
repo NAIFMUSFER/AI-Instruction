@@ -1213,5 +1213,47 @@ class EveryPathStoreys(EveryPath):
 
 
 
+
+class Contradictions(unittest.TestCase):
+    """FB-37 (D1-38): two counts for the same rooms, or an item ruled out and asked for in
+    the same brief, are asked before any paid run and noted in the review; neither number
+    nor reading is picked for him."""
+
+    def test_two_bedroom_counts_are_asked(self):
+        brief = "فيلا دورين، خمس غرف نوم ومجلس، المجموع ٤ غرف نوم"
+        self.assertEqual([r["expected"] for r in rows_of(brief, "stated_room_count") if r.get("family") == "bedroom"], [])
+        [item] = B.unclear_items(brief)
+        self.assertEqual(B.unclear_question(item), "كتبتَ «خمس غرف نوم» و«٤ غرف نوم»: كم عدد غرف النوم المطلوب؟ "
+                                                   "اكتب العدد الذي تريده مرة واحدة في الوصف.")
+        _, advisory = B.check(villa(), AD.requirements_for(None, [], brief), brief)
+        said = [a for a in advisory if a["code"] == B.UNCLEAR_CODE]
+        self.assertEqual([(a["requirement_id"], a["severity"]) for a in said],
+                         [("brief-conflict-count-bedroom", "advisory")])
+        self.assertEqual(said[0]["message"], "كتبتَ في وصفك «خمس غرف نوم» و«٤ غرف نوم»، ولم يتضح عدد غرف النوم "
+                                             "المطلوب، فلم يُعدّ في المراجعة. اكتب العدد الذي تريده مرة واحدة في "
+                                             "الوصف. هذه ملاحظة لا تمنع الاعتماد.")
+
+    def test_counts_that_add_up_or_sit_in_their_floors_are_not_asked(self):
+        for brief in ("فيلا دورين، 4 غرف نوم، الأرضي غرفتين نوم والأول غرفتين نوم",
+                      "فيلا دورين\n1. الدور الأرضي — مجلس وثلاث غرف نوم\n2. الدور الأول — أربع غرف نوم",
+                      "فيلا دورين\n4. الدور الأرضي — مجلس وثلاث غرف نوم\n5. الدور الأول — صالة. إجمالي هذا الدور "
+                      "أربع غرف نوم\n6. الدور الثاني — شقة بغرفتي نوم"):
+            self.assertEqual(B.unclear_items(brief), [], brief)
+        # A numbered section that names no floor ends the floor's: its count is the same rooms'.
+        brief = "فيلا دورين\n1. الدور الأرضي — مجلس\n2. غرف النوم — خمس غرف نوم\n3. الملخص — المجموع ٤ غرف نوم"
+        self.assertEqual([i[0] for i in B.unclear_items(brief)], ["brief-conflict-count-bedroom"])
+
+    def test_an_item_ruled_out_and_asked_for_is_asked(self):
+        brief = "فيلا دورين بدون قبو، غرفة خادمة في القبو ومجلس"
+        self.assertEqual(rows_of(brief, B.ABSENT_METRIC), [])
+        [item] = B.unclear_items(brief)
+        self.assertEqual(B.unclear_question(item), "كتبتَ «بدون قبو» و«غرفة خادمة في القبو ومجلس»: هل «قبو» مطلوب أم "
+                                                   "مستبعد؟ اكتب «مع قبو» أو «بدون قبو» مرة واحدة في الوصف.")
+        _, advisory = B.check(villa(), AD.requirements_for(None, [], brief), brief)
+        said = [a for a in advisory if a["code"] == B.UNCLEAR_CODE]
+        self.assertEqual([a["requirement_id"] for a in said], ["brief-conflict-basement"])
+        self.assertIn("«مع قبو» أو «بدون قبو»", said[0]["message"])
+        self.assertTrue(said[0]["message"].endswith("هذه ملاحظة لا تمنع الاعتماد."))
+
 if __name__ == "__main__":
     unittest.main()
