@@ -11,11 +11,17 @@ kept alone; a plan read from a file and a confirmed floor program are drawn as t
 
 Run: ACS_ENV=test PYTHONPATH=.:tests/remediation python3 tests/remediation/test_quick_designer_rows.py
 """
+import sys
 import unittest
+from pathlib import Path
 
-import acs_agent_designer as D
-import acs_brief_check as BC
-import acs_workspace_service as S
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests" / "remediation"))
+
+import acs_agent_designer as D  # noqa: E402
+import acs_brief_check as BC  # noqa: E402
+import acs_workspace_service as S  # noqa: E402
 
 VILLA = ("فيلا من دورين على أرض 20 × 30 م. مجلس رجال 5.75 × 5.50 م، وغرفة نوم رئيسية بمساحة 24 م²، "
          "وأربع غرف نوم وثلاثة حمامات وغرفة خادمة. مسبح 8 × 4 م، ومواقف لسيارتين، والارتداد الأمامي 6 م.")
