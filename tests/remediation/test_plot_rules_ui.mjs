@@ -397,4 +397,42 @@ check('step-01 module wiring: placement, defaults shown, Arabic digits, re-confi
   assert.deepEqual(drawn, [['rect', 'envelope'], ['rect', 'stall']]);
 });
 
+// FB-42 (baseline Q10, brief V01): a 10 × 20 villa plot whose brief states no setbacks. The
+// footprint rests on default setbacks and coverage that nobody stated; they are named as an
+// assumption, and one press makes them the owner's own: 0 m setbacks and 100 % coverage.
+check('FB-42: the assumed setbacks and coverage are named and can be dropped in one press', () => {
+  const plot = createPlotRules(root, {storageKey: () => 'draft:plot-fb42', issueNames: {}, scopeNames: {}});
+  $('cwType').value = 'residential';
+  $('cwBrief').value = 'أبغى فيلا عائلية دورين بدون قبو.';
+  $('cwWidth').value = '١٠'; $('cwDepth').value = '٢٠'; $('cwLevels').value = '2';
+  for (const side of ['N', 'E', 'S', 'W']) { $('cwPlotSetback' + side).value = ''; $('cwPlotStreet' + side).checked = false; $('cwPlotStreetWidth' + side).value = ''; }
+  $('cwStreet').value = 'N'; $('cwPlotFront').value = ''; $('cwUnits').value = '';
+  $('cwPlotCoverage').value = ''; $('cwPlotParking').value = 'auto';
+  $('cwBrief').fire('input');
+  const before = plot.buildable();
+  const assumed = plot.assumed();
+  assert.ok(before > 0 && before < 100, 'the default envelope: ' + before);
+  assert.equal(assumed.split('ارتداد ').length - 1, 4, assumed);
+  assert.match(assumed, /^ارتداد الشمال \d/, assumed);
+  assert.match(assumed, /نسبة بناء 75٪$/);
+  assert.equal(plot.dropAssumed(), true);
+  assert.deepEqual(['N', 'E', 'S', 'W'].map(s => $('cwPlotSetback' + s).value), ['0', '0', '0', '0']);
+  assert.equal($('cwPlotCoverage').value, '100');
+  assert.equal(plot.assumed(), '');
+  assert.ok(plot.buildable() > before, plot.buildable() + ' > ' + before);
+  assert.equal(plot.dropAssumed(), false, 'nothing left to drop');
+  assert.deepEqual(plot.command().plot.setbacks_m, {N: 0, E: 0, S: 0, W: 0});
+  assert.equal(plot.command().plot.max_coverage, 1);
+  // A value the owner typed, or a setback the brief states, is not an assumption and stays.
+  for (const side of ['N', 'E', 'S', 'W']) $('cwPlotSetback' + side).value = '';
+  $('cwPlotCoverage').value = '٦٠';
+  $('cwBrief').value = 'أبغى فيلا عائلية دورين. الارتداد 4 م من الشارع و2 م من الجوانب والخلف.'; $('cwBrief').fire('input');
+  assert.equal(plot.assumed(), '');
+  assert.equal(plot.dropAssumed(), false);
+  assert.equal($('cwPlotSetbackN').value, '');
+  assert.equal($('cwPlotCoverage').value, '٦٠');
+  $('cwType').value = 'warehouse'; $('cwType').fire('change');
+  assert.equal(plot.assumed(), '', 'other building types: no residential plot defaults');
+});
+
 console.log('PLOT RULES UI: ' + passed + ' passed, 0 failed');
