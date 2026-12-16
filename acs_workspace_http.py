@@ -365,6 +365,34 @@ def _beyond_quick(row):
     return need is not None and used + need > MAX_PROVIDER_CALLS
 
 
+UNMET_DETERMINISTIC_MESSAGE = ("لم يطابق المخطط عدد الأدوار أو أبعاد الأرض التي أكدتها، ولا يغيّرها التصحيح التلقائي. "
+                               "راجع عدد الأدوار في الوصف والحقول (ومنها الملحق أو غرفة السطح إن ذكرتها) ثم ابدأ طلبًا جديدًا.")
+
+
+def unmet_of(progress):
+    """The hard findings a job's layout kept (FB-41, progress["unmet"]), checked, or []."""
+    items = progress.get("unmet") if isinstance(progress, dict) else None
+    out = []
+    for item in items if isinstance(items, list) else []:
+        if not isinstance(item, dict) or not isinstance(item.get("code"), str):
+            continue
+        kept = {"code": item["code"][:80], "deterministic": item.get("deterministic") is True}
+        ref = item.get("room_ref")
+        if isinstance(ref, list) and len(ref) == 2 and all(isinstance(v, str) for v in ref):
+            kept["room_ref"] = [ref[0][:120], ref[1][:120]]
+        for key in ("requirement_id", "metric"):
+            if isinstance(item.get(key), str):
+                kept[key] = item[key][:160]
+        out.append(kept)
+        if len(out) >= 40:
+            break
+    return out
+
+
+def unmet_deterministic(row):
+    return any(i["deterministic"] for i in unmet_of(row.get("progress")))
+
+
 def _resumable_failure(code, checkpoint=None):
     if isinstance(code, str) and code in RESUMABLE_WITH_CHECKPOINT:
         return bool(checkpoint)
@@ -737,6 +765,11 @@ def _job_view(row):
         if failed:
             # Never null (live 2026-11-29: a hospital failed with INPUT_LIMIT and no reason).
             view["job"]["error_message"] = DESIGNER.failure_message(row.get("error_code"))
+    elif not reading and state == "FAILED" and unmet_deterministic(row):
+        # FB-41: a storey or plot count the layout misses and no repair can change
+        # (acs_residential_generation.DETERMINISTIC_METRICS): a resume would pay for
+        # the same finding again, so it is not offered; the message says what to change.
+        view["job"].update(can_resume=False, error_message=UNMET_DETERMINISTIC_MESSAGE)
     elif not reading and state == "FAILED" and _beyond_quick(row):
         # A resume could only add the calls left under the cap: never enough
         # to finish, so it is not offered. The full designer is (where enabled).
@@ -855,12 +888,16 @@ class WorkspaceMiddleware:
         editing = command.get("action") == "chat_edit"
         measure = USAGE.JobMeasure("EDITING" if editing else None if command.get("resume_job_id")
                                    else "UNDERSTANDING")
-        counts = {}
+        counts, unmet = {}, []
         try:
             execute = {"chat_edit": SERVICE.chat_and_save, "read_brief": _read_brief}.get(command["action"], SERVICE.generate_and_save)
             def progress(event):
                 if isinstance(event, dict) and isinstance(event.get("usage"), dict):
                     measure.usage(event["usage"])   # written with the next phase event and the receipt
+                    return
+                if isinstance(event, dict) and isinstance(event.get("unmet"), list):
+                    # FB-41: the findings a kept layout did not clear, for the receipt and the log.
+                    unmet[:] = unmet_of({"unmet": event["unmet"]})
                     return
                 if not isinstance(event, dict) or event.get("phase") not in PHASES:
                     return
@@ -896,6 +933,8 @@ class WorkspaceMiddleware:
             payload["error_code"] = E.ACS_TIMEOUT
         except (PlanError, E.AcsApiError) as exc:
             payload["error_code"] = str(exc.code)[:80]
+            if isinstance(getattr(exc, "unmet", None), list):
+                unmet[:] = unmet_of({"unmet": exc.unmet})
             if isinstance(exc, (SERVICE.GeneratedVersionConflict, ChatEditProposedSize)):
                 kept = exc.checkpoint()
             elif isinstance(exc, ChatEditUnchanged) and exc.checkpoint():
@@ -916,10 +955,13 @@ class WorkspaceMiddleware:
         LOG.info("workspace_job_finished", request_id=command["job_id"], state=payload["state"], error_code=payload.get("error_code"),
                  ai_requests=measured["requests"], input_tokens=measured["input_tokens"],
                  output_tokens=measured["output_tokens"], estimated_cost_usd=measured["cost_usd"],
-                 price_basis=measured["price_basis"], unpriced_requests=measured["unpriced_requests"])
+                 price_basis=measured["price_basis"], unpriced_requests=measured["unpriced_requests"],
+                 **({"unmet_codes": sorted({i["code"] for i in unmet}),
+                     "unmet_rooms": ["/".join(i["room_ref"]) for i in unmet if "room_ref" in i][:20],
+                     "unmet_deterministic": any(i["deterministic"] for i in unmet)} if unmet else {}))
         payload["finished_at"] = datetime.now(timezone.utc).isoformat()
         payload.update(spent)  # the terminal receipt carries the last known provider count
-        payload["progress"] = dict(counts, measure=measured)
+        payload["progress"] = dict(counts, measure=measured, **({"unmet": unmet} if unmet else {}))
         if kept is not None:
             # Keep the paid version before the terminal receipt: never discarded,
             # never saved over the newer revision; the owner chooses later. Written

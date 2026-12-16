@@ -147,6 +147,7 @@ jobs:
                    tests/remediation/test_negation_requirements.py \
                    tests/remediation/test_extra_level_question.py \
                    tests/remediation/test_core_gap_snap.py \
+                   tests/remediation/test_layout_unmet_draft.py \
                    tests/remediation/test_landing_off_core.py \
                    tests/remediation/test_openings_half_on_cap.py \
                    tests/remediation/test_openings_free_repairs.py \
