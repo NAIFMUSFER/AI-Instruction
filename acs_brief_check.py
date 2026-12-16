@@ -535,14 +535,91 @@ _LEVELS_TOTAL = re.compile(
     r"(?:\d{1,2}|" + _WORD + r")|(?:\d{1,2}|" + _WORD + r")\s+" + _LEVEL_NOUN + r"|دورين|طابقين)(?!\w)")
 
 
-def extra_level(low):
+ABOVE_KEYS = frozenset(("annex",))   # an annex or a roof room: a storey drawn above the others
+
+
+def extra_level(low, above=False):
     """True when the normalised brief (``normal(...)[0].lower()``) names an extra
     storey it does not rule out (ruled_mentions: «مابي قبو»، «القبو ماله داعي» too, FB-04)
     and states no total floor count. One it leaves unclear («بدون قبو وملحق علوي») is asked
     about, not counted, until he answers (GM 2026-12-15, round 3; statesExtraLevel too)."""
     if _LEVELS_TOTAL.search(low):
         return False
-    return any(_ABSENT_KIND[m[0]] == "storey" and m[3] not in ("ruled", "unclear") for m in ruled_mentions(low))
+    return any(_counted_extra(m, above) for m in ruled_mentions(low))
+
+
+def _counted_extra(mention, above=False):
+    """``above``: only an annex or a roof room (ABOVE_KEYS), never a basement or a mezzanine."""
+    return (_ABSENT_KIND[mention[0]] == "storey" and mention[3] not in ("ruled", "unclear")
+            and (not above or mention[0] in ABOVE_KEYS))
+
+
+_PHRASE_STOP = "،,.؛;:!?؟\n"
+_PHRASE_JOINS = frozenset(("مع", "من", "في", "علي", "الي", "فوق", "تحت", "و", "او"))
+
+
+def _phrase(low, start, end, before=2, after=1):
+    """[from, to) of low[start:end] with up to ``before`` words before it and ``after``
+    words after it in its own clause («وغرفة الشغالة بالسطح»، «دورين مع ملحق علوي»).
+    brief-program.mjs (extraLevelWords) takes the same words."""
+    a = start
+    for _ in range(before):
+        b = a
+        while b > 0 and low[b - 1] in " \t":
+            b -= 1
+        c = b
+        while c > 0 and not low[c - 1].isspace() and low[c - 1] not in _PHRASE_STOP:
+            c -= 1
+        if c == b or low[c:b] in _PHRASE_JOINS:
+            break
+        a = c
+        if low[c] == "و":
+            break                       # «وغرفة الشغالة بالسطح»: the item begins here
+    z = end
+    for _ in range(after):
+        b = z
+        while b < len(low) and low[b] in " \t":
+            b += 1
+        c = b
+        while c < len(low) and not low[c].isspace() and low[c] not in _PHRASE_STOP:
+            c += 1
+        if c == b:
+            break
+        z = c
+    return a, z
+
+
+def extra_level_conflict(brief, rows):
+    """FB-41 (live job b1a6, 15 Dec): «فيلا دورين … وغرفة الشغالة بالسطح» confirmed two
+    storeys, the plan drew the roof room as a third and failed its own floor count after
+    the paid calls. The plain Arabic question when the confirmed storey count in ``rows``
+    is the count the brief states while it also names a storey above it it does not rule
+    out (extra_level(above=True): an annex or a roof room), or None. Asked
+    before any paid call; a count that takes the extra storey in, or a brief that states
+    its total («٣ أدوار إجمالًا»), is no conflict."""
+    if not isinstance(brief, str) or not brief.strip():
+        return None
+    typed = [r.get("expected") for r in rows or () if isinstance(r, dict) and r.get("metric") == "level_count"
+             and r.get("confirmed") is True and r.get("template") is None and type(r.get("expected")) is int]
+    if len(set(typed)) != 1:
+        return None
+    reader = _Reader(brief)
+    low = reader.low
+    if not extra_level(low, above=True):
+        return None
+    start, end = _first_sentence(low)
+    found = _found_levels(low, low[start:end])
+    if not found or len({n for _, _, n in found}) != 1:
+        return None
+    s, e, n = min(found)
+    if typed[0] != n:
+        return None
+    extra = next(m for m in ruled_mentions(low) if _counted_extra(m, above=True))
+    count = reader.original(start + s, start + e).strip()
+    words = reader.original(*_phrase(low, extra[1], extra[2])).strip()
+    return ("ذكرتَ في الوصف «%s» و«%s»، وعدد الأدوار المؤكد %d. هل «%s» دور إضافي فوق الأدوار؟ "
+            "إن كان كذلك فاجعل عدد الأدوار %d، وإن لم يكن فاحذفه من الوصف أو اكتب أنه لا يُبنى. "
+            "لم يبدأ التصميم ولم يُحتسب أي طلب." % (count, words, n, words, n + 1))
 
 
 # Review 95: «شقة على دورين», «يمتد على دورين»: the floors one dwelling spans (a duplex),

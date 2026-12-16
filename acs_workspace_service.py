@@ -917,6 +917,11 @@ def generation_command(command, *, kept=False):
         clash = BC.plot_conflict(brief, requirements)
         if clash:
             raise PlanError("BRIEF_FIELDS_CONFLICT", clash)
+        # FB-41: a confirmed storey count that leaves out the annex or roof room the brief
+        # names would be failed by the plan drawn with it, after the paid calls; asked first.
+        asked = BC.extra_level_conflict(brief, requirements) if "source_id" not in out else None
+        if asked:
+            raise PlanError("BRIEF_EXTRA_LEVEL_UNCLEAR", asked)
     if "source_id" not in out:  # an uploaded plan is read as drawn
         _villa_bathrooms_preflight(brief, requirements)
     if "plot" in out:

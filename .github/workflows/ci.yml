@@ -145,6 +145,7 @@ jobs:
                    tests/remediation/test_brief_not_done.py \
                    tests/remediation/test_negation_clause.py \
                    tests/remediation/test_negation_requirements.py \
+                   tests/remediation/test_extra_level_question.py \
                    tests/remediation/test_landing_off_core.py \
                    tests/remediation/test_openings_half_on_cap.py \
                    tests/remediation/test_openings_free_repairs.py \
@@ -231,6 +232,7 @@ jobs:
                    tests/phase9_2/test_parity.js \
                    tests/remediation/test_saudi_words_parity.mjs \
                    tests/remediation/test_negation_parity.mjs \
+                   tests/remediation/test_extra_level_question.mjs \
                    tests/remediation/test_negation_fuzz.mjs
       - name: The JS mirrors themselves (run against the shipped page bundle)
         shell: bash

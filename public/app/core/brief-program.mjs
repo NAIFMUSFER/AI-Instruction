@@ -1880,7 +1880,20 @@ const plotWord=new RegExp(`(?<![\\p{L}])(?:على\\s+)?${site}(?![\\p{L}])`,'iu'
 // «دورين», not «دو رين». It reads the brief without them;
 // each candidate's span, words and id are then the brief's own, marks included.
 const ONE_MARK = new RegExp(ZERO_WIDTH.source, 'u');
+// FB-41 (live job b1a6): «فيلا دورين … وغرفة الشغالة بالسطح» filled two storeys and the plan drew
+// the roof room as a third. An annex or a roof room the brief names and does not rule out
+// (statesExtraLevel(brief,true)) leaves its floor count unread, as acs_brief_check._levels leaves it; the
+// count it said is kept apart in ``extra_level`` so buildBriefProgram can ask about it.
 export function analyzeBrief(brief) {
+  const out=analyzeMarked(brief);
+  if(typeof brief!=='string'||!statesExtraLevel(brief,true))return out;
+  const said=out.candidates.filter(c=>c.metric==='level_count');
+  if(!said.length)return out;
+  const words=extraLevelWords(brief);
+  return {...out,candidates:out.candidates.filter(c=>c.metric!=='level_count'),
+    ...(words?{extra_level:{words,counts:said.map(c=>({expected:c.expected,evidence:c.evidence}))}}:{})};
+}
+function analyzeMarked(brief) {
   if(typeof brief!=='string'||!ONE_MARK.test(brief))return analyzeOwnText(brief);
   const all=Array.from(brief),kept=[];
   all.forEach((ch,i)=>{if(!ONE_MARK.test(ch))kept.push(i);});
@@ -2309,6 +2322,8 @@ export function buildBriefProgram(input) {
   // A storey count typed above the storeys the brief's words cap is asked, never silent (round 3).
   const capped=briefLevelCap(text),typedLevels=known.get(requirementKey({metric:'level_count'}))?.expected;
   if(capped&&Number.isInteger(typedLevels)&&typedLevels>capped.n)throw new Error(levelCapQuestion(capped,typedLevels,'التوليد'));
+  const extraAsked=extraLevelQuestion(analysis,typedLevels);
+  if(extraAsked)throw Object.assign(new Error(extraAsked),{code:'BRIEF_EXTRA_LEVEL_UNCLEAR'});
   for(const [building,land] of [['building_width_m','site_width_m'],['building_depth_m','site_depth_m']]){
     const b=known.get(requirementKey({metric:building})),l=known.get(requirementKey({metric:land}));
     if(b&&l&&b.expected>l.expected+1e-8)throw new Error(requirementLabel(b)+' ('+b.expected+') أكبر من '+requirementLabel(l)+' ('+l.expected+'). المبنى يقع داخل الأرض؛ صحّح أحدهما.');
@@ -2452,11 +2467,48 @@ const LEVELS_TOTAL=new RegExp('(?<![\\p{L}\\p{N}_])'+LEVEL_NOUN+'\\s*[،,:]?\\s*
 export function namesBasement(brief){
   return ruledMentions(plainMap(String(brief??'')).low).some(m=>m.key==='basement'&&m.state!=='ruled');
 }
-export function statesExtraLevel(brief){
+// ``above``: only an annex or a roof room (acs_brief_check.ABOVE_KEYS), never a basement or a mezzanine.
+const ABOVE_KEYS=new Set(['annex']);
+const countedExtra=(m,above)=>ABSENT_KIND[m.key]==='storey'&&m.state!=='ruled'&&m.state!=='unclear'&&(!above||ABOVE_KEYS.has(m.key));
+export function statesExtraLevel(brief,above=false){
   const low=plainMap(String(brief??'')).low;
   if(LEVELS_TOTAL.test(low))return false;
   // «بدون قبو وملحق علوي»: an annex left unclear is asked, not counted, until he answers (GM 2026-12-15, round 3).
-  return ruledMentions(low).some(m=>ABSENT_KIND[m.key]==='storey'&&m.state!=='ruled'&&m.state!=='unclear');
+  return ruledMentions(low).some(m=>countedExtra(m,above));
+}
+// The owner's words of the first annex or roof room statesExtraLevel(brief,true) counts, with up to two words
+// before it and one after in its own item («وغرفة الشغالة بالسطح»، «ملحق علوي»), or null.
+// acs_brief_check._phrase takes the same words.
+const PHRASE_STOP='،,.؛;:!?؟\n',PHRASE_JOINS=new Set(['مع','من','في','علي','الي','فوق','تحت','و','او']);
+export function extraLevelWords(brief){
+  const text=String(brief??''),{low,where}=plainMap(text);
+  if(LEVELS_TOTAL.test(low))return null;
+  const m=ruledMentions(low).find(m=>countedExtra(m,true));
+  if(!m)return null;
+  const space=ch=>/\s/u.test(ch);
+  let a=m.start;
+  for(let k=0;k<2;k++){
+    let b=a;while(b>0&&(low[b-1]===' '||low[b-1]==='\t'))b--;
+    let c=b;while(c>0&&!space(low[c-1])&&!PHRASE_STOP.includes(low[c-1]))c--;
+    if(c===b||PHRASE_JOINS.has(low.slice(c,b)))break;
+    a=c;if(low[c]==='و')break;
+  }
+  let z=m.end;
+  {let b=z;while(b<low.length&&(low[b]===' '||low[b]==='\t'))b++;
+    let c=b;while(c<low.length&&!space(low[c])&&!PHRASE_STOP.includes(low[c]))c++;
+    if(c>b)z=c;}
+  return Array.from(text).slice(where[a],where[z-1]+1).join('').trim();
+}
+// acs_brief_check.extra_level_conflict: the same question, before any paid start.
+export function extraLevelQuestion(analysis,typed){
+  const said=analysis?.extra_level;
+  if(!said||!Number.isInteger(typed))return null;
+  const counts=[...new Set(said.counts.map(c=>c.expected))];
+  if(counts.length!==1||counts[0]!==typed)return null;
+  const count=said.counts[0].evidence.trim(),words=said.words;
+  return 'ذكرتَ في الوصف «'+count+'» و«'+words+'»، وعدد الأدوار المؤكد '+typed+'. هل «'+words+'» دور إضافي فوق الأدوار؟ '
+    +'إن كان كذلك فاجعل عدد الأدوار '+(typed+1)+'، وإن لم يكن فاحذفه من الوصف أو اكتب أنه لا يُبنى. '
+    +'لم يبدأ التصميم ولم يُحتسب أي طلب.';
 }
 export function buildStatedProgram(input){
   const text=String(input?.brief??'').trim();
@@ -2481,6 +2533,8 @@ export function buildStatedProgram(input){
     const found=said[0];
     if(found&&typed!==null&&Math.abs(found.expected-typed)>1e-8)
       throw new Error('تعارض بين الوصف والحقول في '+label+': الوصف يذكر «'+found.evidence+'» والحقل '+typed+'. صحّح أحدهما قبل التصميم.');
+    const extraAsked=metric==='level_count'?extraLevelQuestion(analysis,typed):null;
+    if(extraAsked)throw Object.assign(new Error(extraAsked),{code:'BRIEF_EXTRA_LEVEL_UNCLEAR'});
     const capped=metric==='level_count'&&typed!==null?briefLevelCap(text):null;
     if(capped&&typed>capped.n)throw new Error(levelCapQuestion(capped,typed,'التصميم'));
     let row;

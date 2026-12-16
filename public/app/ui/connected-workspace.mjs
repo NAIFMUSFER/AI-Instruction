@@ -1660,7 +1660,7 @@ async function designHeld(brief,requirements,source){
   }catch(e){
     // The plot in the fields is not the one the brief says (acs_brief_check.plot_conflict):
     // said now, before the paid dialog, as the start itself would refuse it.
-    if(e?.code==='BRIEF_FIELDS_CONFLICT')throw e;
+    if(e?.code==='BRIEF_FIELDS_CONFLICT'||e?.code==='BRIEF_EXTRA_LEVEL_UNCLEAR')throw e;
     items=null;notDone=[];
   }
   if(!items)items=statedText(requirements).split('، ').filter(Boolean);
