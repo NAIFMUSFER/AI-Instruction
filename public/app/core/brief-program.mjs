@@ -2539,7 +2539,10 @@ export function buildStatedProgram(input){
       if(!Number.isFinite(typed)||typed<=0||(metric==='level_count'&&!Number.isInteger(typed)))
         throw new Error('أدخل '+(metric==='level_count'?'عددًا صحيحًا موجبًا':'قيمة موجبة بالمتر')+' في '+label+'، أو اتركه فارغًا.');
     }
-    const found=said[0];
+    let found=said[0];
+    // «فيلا دورين وقبو» with 3 typed: the field counts the basement (or mezzanine) the brief
+    // states with its storeys, and the typed count is held (the plan review takes either count).
+    if(found&&metric==='level_count'&&typed!==null&&typed>found.expected&&statesExtraLevel(text))found=null;
     if(found&&typed!==null&&Math.abs(found.expected-typed)>1e-8)
       throw new Error('تعارض بين الوصف والحقول في '+label+': الوصف يذكر «'+found.evidence+'» والحقل '+typed+'. صحّح أحدهما قبل التصميم.');
     const extraAsked=metric==='level_count'?extraLevelQuestion(analysis,typed):null;
