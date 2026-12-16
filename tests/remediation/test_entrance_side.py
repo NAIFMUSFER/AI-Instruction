@@ -241,7 +241,9 @@ class TheServerAddsTheRow(unittest.TestCase):
                         {"brief": brief, "requirements": [], "source_id": "plan:read"},
                         {"brief": "مستودع تبريد، المدخل من الشمال، 4 أرصفة تحميل", "requirements": []}):
             with self.subTest(command=command):
-                self.assertEqual(S.stated_rows(command), S.stated_size_rows(command))
+                # FB-06: the designer's rows (the plot, the docks) are added too, and nothing else.
+                self.assertEqual([r for r in S.stated_rows(command) if r.get("metric") not in S.DESIGNER_METRICS],
+                                 S.stated_size_rows(command))
         print("PASS: the server adds the stated side for a residential brief, and nothing else")
 
 
