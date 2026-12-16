@@ -107,10 +107,11 @@ class Endpoint(unittest.TestCase):
                   {"event": "plan_drawn", "surface": "visitor", "kind": "quick"},
                   {"event": "saved", "surface": "workspace", "kind": "approve"},
                   {"event": "failed", "surface": "workspace", "code": "HEAD_CHANGED"}]
-        res = self.post(body(events))
+        # FB-03: workspace steps come with the account the server verifies.
+        res = self.post(body(events), actor=OTHER)
         self.assertEqual(res.status_code, 204)
         self.assertEqual(res.content, b"")
-        self.assertEqual(self.writer.calls, [(ANON, None, events)])
+        self.assertEqual(self.writer.calls, [(ANON, OTHER, events)])
         self.assertEqual(J.status()["state"], "active")
         self.assertEqual(J.status()["stored"], 5)
 
@@ -137,7 +138,7 @@ class Endpoint(unittest.TestCase):
         self.assertEqual(self.writer.calls, [], "nothing left: no write at all")
 
     def test_more_than_twenty_events_are_trimmed_to_the_first_twenty(self):
-        events = [{"event": "failed", "surface": "workspace", "code": "CODE_%02d" % i} for i in range(30)]
+        events = [{"event": "failed", "surface": "visitor", "code": "CODE_%02d" % i} for i in range(30)]
         self.assertEqual(self.post(body(events)).status_code, 204)
         (_, _, stored), = self.writer.calls
         self.assertEqual(stored, events[:J.MAX_EVENTS])
@@ -186,25 +187,39 @@ class Endpoint(unittest.TestCase):
         self.assertEqual(self.writer.calls[0][0], ANON, "an id in capitals is the same id")
 
     def test_no_account_is_ever_taken_from_the_body(self):
+        # A visitor step without a token: kept, with no account and no project.
+        visitor = [{"event": "plan_drawn", "surface": "visitor", "kind": "quick", "project": PROJECT,
+                    "account_id": OWNER, "user_id": OWNER}]
+        self.post(body(visitor, account_id=OWNER, account=OWNER, user_id=OWNER))
+        (_, account, stored), = self.writer.calls
+        self.assertIsNone(account, "no token: no account, whatever the body says")
+        self.assertEqual(stored, [{"event": "plan_drawn", "surface": "visitor", "kind": "quick"}],
+                         "and no project without an account")
+        self.writer.calls.clear()
+        # FB-03: a workspace step without a verified account is no one's journey: not stored.
         events = [{"event": "saved", "surface": "workspace", "kind": "save", "project": PROJECT,
                    "account_id": OWNER, "user_id": OWNER}]
         self.post(body(events, account_id=OWNER, account=OWNER, user_id=OWNER))
-        (_, account, stored), = self.writer.calls
-        self.assertIsNone(account, "no token: no account, whatever the body says")
-        self.assertEqual(stored, [{"event": "saved", "surface": "workspace", "kind": "save"}],
-                         "and no project without an account")
-        self.writer.calls.clear()
+        self.assertEqual(self.writer.calls, [], "no token: the workspace step is dropped")
         self.post(body(events, account_id=OWNER), actor=OTHER)
         (_, account, stored), = self.writer.calls
         self.assertEqual(account, OTHER, "the account the token names, not the body's")
         self.assertEqual(stored[0]["project"], PROJECT)
         self.writer.calls.clear()
-        res = self.post(body(events, account_id=OWNER), actor=None)
+        res = self.post(body(events + visitor, account_id=OWNER), actor=None)
         self.assertEqual(res.status_code, 204, "a refused token is not an error here either")
-        self.assertIsNone(self.writer.calls[0][1])
+        (_, account, stored), = self.writer.calls
+        self.assertIsNone(account)
+        self.assertEqual([e["surface"] for e in stored], ["visitor"], "only the visitor step is kept")
         self.writer.calls.clear()
         self.post(body(events), actor="ci-authenticated-user")
-        self.assertIsNone(self.writer.calls[0][1], "a subject that is not an account id is not kept")
+        self.assertEqual(self.writer.calls, [], "a subject that is not an account id is not an account")
+        # The three dropped workspace steps are counted as not saved, and apart,
+        # so the owner page's figure is whole; the writer's state is untouched.
+        st = J.status()
+        self.assertEqual((st["unsigned"], st["dropped"], st["state"]), (3, 3, "active"))
+        with patch.dict(os.environ, {"ACS_JOURNEY_WRITE_KEY": ""}):
+            self.assertEqual(A.journey_writer()["unsigned"], 3)
 
     def test_nothing_of_the_request_but_its_steps_reaches_the_writer(self):
         self.post(body([{"event": "brief_started", "surface": "visitor"}]),
@@ -404,12 +419,18 @@ class AdminSection(unittest.TestCase):
 
     def test_the_section_reads_the_admin_function_and_never_breaks_the_page(self):
         store = Store(JOURNEY)
-        out = A.journey_section(store, OWNER)
-        self.assertEqual(store.calls, [(A.JOURNEY_RPC, {})])
+        with patch.dict(os.environ, {"ACS_DESIGNER_USER_IDS": "", "ACS_JOURNEY_TRIAL_START": ""}):
+            out = A.journey_section(store, OWNER)
+        # FB-03: from the trial's start (default 2026-12-15), without the owner's and QA accounts.
+        self.assertEqual(store.calls, [(A.JOURNEY_RPC, {"p_since": "2026-12-15T00:00:00Z", "p_exclude": []})])
+        self.assertEqual((out["since"], out["excluded"]), ("2026-12-15T00:00:00Z", 0))
         self.assertIsNone(out["error"])
         self.assertEqual(len(out["windows"]), 2)
         missing = A.journey_section(Store(error=PlanError("ADMIN_JOURNEY_MISSING", "x")), OWNER)
         self.assertIn(J.MIGRATION, missing["error"]["message"])
+        trial = A.journey_section(Store(error=PlanError("ADMIN_JOURNEY_TRIAL_MISSING", "x")), OWNER)
+        self.assertIn(A.JOURNEY_TRIAL_MIGRATION, trial["error"]["message"])
+        self.assertIsNone(trial["windows"], "no numbers that would count the owner or the time before the trial")
         listed = A.journey_section(Store(error=PlanError("ADMIN_NOT_LISTED", "x")), OWNER)
         self.assertEqual(listed["error"]["code"], "ADMIN_NOT_LISTED")
         broken = A.journey_section(Store(error=RuntimeError("x")), OWNER)
@@ -423,8 +444,11 @@ class AdminSection(unittest.TestCase):
             return 404, json.dumps({"code": "PGRST202", "message": "Could not find the function"}).encode()
         store = SupabasePlanStore("https://example.supabase.co", "publishable", "token", actor_id=OWNER, transport=transport)
         with self.assertRaises(PlanError) as raised:
-            store._rpc(A.JOURNEY_RPC, {})
+            store._rpc("acs_admin_journey", {})
         self.assertEqual(raised.exception.code, "ADMIN_JOURNEY_MISSING")
+        with self.assertRaises(PlanError) as raised:
+            store._rpc(A.JOURNEY_RPC, {"p_since": "2026-12-15T00:00:00Z", "p_exclude": []})
+        self.assertEqual(raised.exception.code, "ADMIN_JOURNEY_TRIAL_MISSING")
 
     def test_the_writer_shows_the_keys_hash_never_the_key(self):
         with patch.dict(os.environ, {J.KEY_ENV: ""}):
@@ -486,6 +510,44 @@ SITES = {
     "visitor": ("public/app/ui/guest-workspace.js", "public/app/ui/guest-software-studio.mjs", "public/app/trust/wiring.js"),
     "workspace": ("public/app/ui/connected-workspace.mjs", "public/app/ui/plan-upload.mjs"),
 }
+
+
+class TrialReport(unittest.TestCase):
+    """FB-03: the owner's report starts at the trial and leaves out the owner and QA."""
+
+    def test_the_left_out_accounts_are_the_designer_exemption_list(self):
+        import acs_designer_workspace as W
+        qa = "0a1b2c3d-0000-4000-8000-00000000000c"
+        listed = " %s , *, %s,not-an-id ,%s" % (OWNER.upper(), qa, OWNER)
+        store = Store({"windows": []})
+        with patch.dict(os.environ, {"ACS_DESIGNER_USER_IDS": listed, "ACS_JOURNEY_TRIAL_START": ""}):
+            self.assertTrue(W.unlimited(qa) and not W.unlimited(OTHER), "the same list exempts them from the limit")
+            out = A.journey_section(store, OWNER)
+        (name, payload), = store.calls
+        self.assertEqual(name, "acs_admin_journey_since")
+        self.assertEqual(payload["p_exclude"], sorted([OWNER, qa]), "ids only: «*» and words name nobody")
+        self.assertEqual(out["excluded"], 2)
+        source = (ROOT / "acs_admin.py").read_text(encoding="utf-8")
+        self.assertIn("W._listed()", source.split("def journey_excluded", 1)[1].split("def ", 1)[0],
+                      "read from the server's list, never written into the code")
+
+    def test_the_trial_start_is_a_setting_with_a_default(self):
+        for value, expected in (("", "2026-12-15T00:00:00Z"), ("2027-01-02", "2027-01-02T00:00:00Z"),
+                                ("2027-01-02T09:30:00+03:00", "2027-01-02T06:30:00Z"),
+                                ("not a date", "2026-12-15T00:00:00Z")):
+            with self.subTest(value=value), patch.dict(os.environ, {"ACS_JOURNEY_TRIAL_START": value}):
+                store = Store({"windows": []})
+                out = A.journey_section(store, OWNER)
+                self.assertEqual(store.calls[0][1]["p_since"], expected)
+                self.assertEqual(out["since"], expected)
+
+    def test_the_report_function_only_reads(self):
+        sql = (ROOT / "supabase/migrations/20261215120000_acs_admin_journey_trial.sql").read_text(encoding="utf-8")
+        body = sql.split("as $$", 1)[1].split("$$;", 1)[0].lower()
+        for verb in ("delete ", "insert ", "update ", "truncate", "acs_journey_expire"):
+            self.assertNotIn(verb, body, "the report deletes and changes nothing")
+        self.assertIn("stable security definer", sql)
+        self.assertIn("acs_is_admin()", body)
 
 
 class CallSites(unittest.TestCase):

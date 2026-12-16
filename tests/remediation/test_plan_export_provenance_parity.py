@@ -76,7 +76,10 @@ def warehouse():
             "walls": "none",
             "rect": [0.0, 0.0, 30.0, 30.0],
             "requirement_ids": ["site-width"],
-            "doors": [],
+            # FB-01: the interim exit gate holds approval of a warehouse with no
+            # personnel exit (WAREHOUSE_NO_PERSONNEL_EXIT); the hall gets its own.
+            "doors": [{"id": "staff-exit", "edge": "S", "offset": 20.0, "width": 1.0,
+                       "height": 2.1, "material": "steel"}],
             "windows": [],
             "racks": [{
                 "id": "rack_a",

@@ -99,6 +99,8 @@ jobs:
                    tests/remediation/test_healthcare_program.py \
                    tests/remediation/test_typology_packs.py \
                    tests/remediation/test_type_review.py \
+                   tests/remediation/test_trial_type_gate.py \
+                   tests/remediation/test_interim_exit_gate.py \
                    tests/remediation/test_upper_floor_support.py \
                    tests/remediation/test_stacked_support.py \
                    tests/remediation/test_door_match.py \
@@ -173,6 +175,7 @@ jobs:
                    tests/remediation/test_doc_claims.py \
                    tests/remediation/test_ci_apt_mirror.py \
                    tests/remediation/test_study_corpus.py \
+                   tests/remediation/test_score_plan.py \
                    tests/remediation/test_reading_slips.py \
                    tests/remediation/test_owner_words_counts.py
           # TC-03 (2026-12-10): twelve suites no workflow ran. Each passes run plainly from
@@ -746,6 +749,7 @@ jobs:
                    tests/remediation/test_rule_source_boundary.py \
                    tests/remediation/test_generation_cancel.py \
                    tests/remediation/test_logging.py \
+                   tests/remediation/test_ai_cost_measure.py \
                    tests/remediation/test_privacy_boundary.py \
                    tests/remediation/test_build_metadata.py \
                    tests/remediation/test_image_build_metadata.py \
@@ -1275,12 +1279,14 @@ jobs:
             tests/remediation/test_launch_plan_view.mjs \
             tests/remediation/test_guest_invite.mjs \
             tests/remediation/test_building_words.mjs \
+            tests/remediation/test_trial_type_chips.mjs \
             tests/remediation/test_free_draft_honesty.mjs \
             tests/remediation/test_brief_shape_words.mjs \
             tests/remediation/test_brief_not_done.mjs \
             tests/remediation/test_negation_clause.mjs \
             tests/remediation/test_no_basement_parking.mjs \
             tests/remediation/test_journey_client.mjs \
+            tests/remediation/test_admin_journey_line.mjs \
             tests/remediation/test_review_only_build.cjs \
             tests/remediation/test_auth_fixture_waits.cjs \
             tests/remediation/test_audit_frontend_brief.mjs \

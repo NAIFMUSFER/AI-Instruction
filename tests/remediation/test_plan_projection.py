@@ -46,10 +46,11 @@ class ProjectionTests(unittest.TestCase):
         rev = self.ws.propose(m, brief=BRIEF, requirements=reqs,
                               expected_head=self.ws.head, note='link bedroom requirement')
         projected = C.project(rev, 0)
-        bed, hall = projected['primitives']
+        bed, hall, stair = projected['primitives']
         self.assertEqual(bed['requirement_refs'], [
             {'requirement_id': 'beds', 'source': 'requested', 'source_id': None}])
         self.assertEqual(hall['requirement_refs'], [])
+        self.assertEqual(stair['requirement_refs'], [])
         self.assertEqual(projected['requirements_hash'], C.digest(reqs))
         self.assertEqual(projected['provenance_schema'], C.PROVENANCE_SCHEMA)
         self.assertFalse(any('evidence' in ref for ref in bed['requirement_refs']))
@@ -84,7 +85,7 @@ class ProjectionTests(unittest.TestCase):
         # sheet is not for construction.
         self.assertIn('ليست للتنفيذ', svg.find('{*}desc').text)
         self.assertNotIn('Not construction documents', text)
-        self.assertEqual(len(svg.findall('{*}g')), 2)
+        self.assertEqual(len(svg.findall('{*}g')), 3)   # one group per room: bedroom, hall, stair
 
     def test_svg_model_text_is_escaped_and_xml_controls_removed(self):
         m = model(); m['floors']['g']['rooms'][0]['name'] = '<script>alert(1)</script>\x00مجلس'
@@ -109,7 +110,7 @@ class ProjectionTests(unittest.TestCase):
         result = C.to_dxf(self.rev, 0)
         doc = ezdxf.read(io.StringIO(result['dxf_text']))
         entities = list(doc.modelspace().query('LWPOLYLINE'))
-        self.assertEqual(len(entities), 2)
+        self.assertEqual(len(entities), 3)   # one closed polygon per room: bedroom, hall, stair
         for entity, primitive in zip(entities, result['manifest']['primitives']):
             self.assertTrue(entity.closed)
             self.assertEqual([list(v) for v in entity.get_points('xy')], primitive['cad_polygon_xy_m'])

@@ -25,8 +25,11 @@ def fixtures():
     villa={'meta':{'type':'residential','name':'Synthetic two-level villa'},'site':{'w':20,'d':20},'wall_h':4.05,'wall_t':.2,'floor_height':3.2,'levels':[{'index':0,'template':'home','elevation':0},{'index':1,'template':'home','elevation':4.2}], 'floors':{'home':{'rooms':[
        {'id':'living','name':'مجلس العائلة','role':'living','rect':[0,0,8,8],'walls':['N','S','W','E'],'doors':[door('entry','N',4),door('core_access','E',1.5)],'windows':[{'id':'west_window','edge':'W','offset':4,'width':2,'height':1.5,'sill':.9}],'objects':[{'id':'dining_table','kind':'table','x':4,'z':4,'y':0,'w':2,'d':1,'h':.8,'rot':45,'count':1,'pitch':1,'dir':'x'}]},
        {'id':'stairs','name':'نواة درج — المسار الرأسي غير متحقق','role':'stairs','core_id':'stair_core','rect':[8,0,4,8],'walls':['N','S','W','E'],'doors':[door('living_access','W',1.5)],'windows':[]} ]}}}
+    # FB-01 (interim exit gate): a warehouse with no personnel exit is not approved,
+    # so the storage has a staff exit on its west wall. The 2026-11-10 delivery files
+    # were compiled before it (test_gltf_compact_layout compares them without it).
     warehouse={'meta':{'type':'warehouse','name':'Synthetic warehouse with open shared zone'},'site':{'w':30,'d':25},'wall_h':7.5,'wall_t':.2,'floor_height':8,'levels':[{'index':0,'template':'ground','elevation':0}],'floors':{'ground':{'rooms':[
-       {'id':'storage','name':'التخزين','role':'storage','rect':[0,0,14,16],'walls':['N','S','W'],'doors':[],'windows':[],'racks':[{'id':'rack_a','kind':'pallet','x':1,'z':2,'w':10,'d':12,'dir':'z','rows':2,'depth':1.1,'bay':2.7,'aisle':3.4,'levels':3,'h':6}],'lanes':[{'id':'main_lane','kind':'forklift','x':10.5,'z':0,'w':3,'d':16,'dir':'z'}],'docks':[],'stations':[]},
+       {'id':'storage','name':'التخزين','role':'storage','rect':[0,0,14,16],'walls':['N','S','W'],'doors':[door('staff_exit','W',3)],'windows':[],'racks':[{'id':'rack_a','kind':'pallet','x':1,'z':2,'w':10,'d':12,'dir':'z','rows':2,'depth':1.1,'bay':2.7,'aisle':3.4,'levels':3,'h':6}],'lanes':[{'id':'main_lane','kind':'forklift','x':10.5,'z':0,'w':3,'d':16,'dir':'z'}],'docks':[],'stations':[]},
        {'id':'dispatch','name':'الشحن','role':'outbound','rect':[14,0,6,16],'walls':['N','S','E'],'doors':[],'windows':[],'racks':[],'lanes':[],'docks':[{'id':'dock_e','edge':'E','offset':4,'width':3.6,'height':4.2,'count':2,'pitch':6}],'stations':[]} ]}}}
     for building in (villa,warehouse):
         for floor in building['floors'].values():

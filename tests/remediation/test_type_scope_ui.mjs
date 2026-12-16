@@ -49,3 +49,28 @@ const scope=JSON.parse(execFileSync(process.env.PYTHON||'python3',['-c',
   typeScope(null,scope);
   console.log('PASS: checked rows are left out, and nothing to say hides the section');
 }
+{
+  // Readiness FB-01, D1-17: a type ACS has no check of its own for says so first,
+  // «لا توجد فحوص خاصة بهذا النوع» (class cw-type-scope-none), and still names its type.
+  const scopes=JSON.parse(execFileSync(process.env.PYTHON||'python3',['-c',
+    "import json,acs_type_scopes as T;print(json.dumps({t:T.scope({'meta':{'type':t}},'',[]) for t in ('restaurant','parking','hospital')}))"],
+    {env:{...process.env,PYTHONPATH:fileURLToPath(new URL('../../',import.meta.url))}}).toString());
+  for(const type of ['restaurant','parking']){
+    const scope=scopes[type],el=host();typeScope(el,scope);
+    assert.equal(el.hidden,false,type);
+    const [h3,none,line]=el.children;
+    assert.equal(h3.textContent,'ما لم نفحصه لهذا النوع');
+    assert.equal(none.tagName,'P');
+    assert.equal(none.className,'cw-type-scope-none',type);
+    assert.equal(none.textContent,'لا توجد فحوص خاصة بهذا النوع');
+    if(notChecked(scope).length)assert.equal(line.textContent,scope.line_ar,'the type is still named: '+type);
+    // With every row checked, the line alone is said: the section is not hidden.
+    const ran={...scope,rows:scope.rows.map(r=>({...r,status:'CHECKED'}))};
+    typeScope(el,ran);
+    assert.equal(el.hidden,false);
+    assert.deepEqual(el.children.map(c=>c.className||c.tagName),['H3','cw-type-scope-none']);
+  }
+  const el=host();typeScope(el,scopes.hospital);
+  assert.ok(!el.children.some(c=>c.className==='cw-type-scope-none'),'a type with its own checks does not say it');
+  console.log('PASS: a type with no check of its own says «لا توجد فحوص خاصة بهذا النوع», and the others do not');
+}

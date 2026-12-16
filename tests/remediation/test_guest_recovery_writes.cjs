@@ -56,7 +56,9 @@ async function guest(recovery, interact, scope = 'acs_guest_project_v2', device 
   };
   // The page imports the building word list (audit G-02); the module syntax is stripped here, so it is given.
   const { OTHER_BUILDING } = await import('../../public/app/generated/building-words.mjs');
-  vm.runInNewContext(source, { document, window: { addEventListener: (name, callback) => events.set(name, callback), ACS, ACS_AUTH: { storageScope: () => scope } }, navigator: device, innerWidth: 1440, setTimeout, clearTimeout, journey: () => false, OTHER_BUILDING });
+  // And its reading of a type closed during the trial (FB-01), which a failed generation asks first.
+  const { closedRequest, closedMessage } = await import('../../public/app/core/building-type.mjs');
+  vm.runInNewContext(source, { document, window: { addEventListener: (name, callback) => events.set(name, callback), ACS, ACS_AUTH: { storageScope: () => scope } }, navigator: device, innerWidth: 1440, setTimeout, clearTimeout, journey: () => false, OTHER_BUILDING, closedRequest, closedMessage });
   const ready = boot();
   if (interact) ACS.guestWorkspace.sample('warehouse');
   release(recovery);

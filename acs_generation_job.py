@@ -234,20 +234,31 @@ def _child_message(exc):
     return text[:cut][:2000]
 
 
-def _child(target, kwargs, conn):                               # pragma: no cover
-    """جسم العملية الابنة — تُستورَد الوحدة هنا لا تُنقَل الدالّة."""
+def _child(target, kwargs, conn, job_id=None):                  # pragma: no cover
+    """جسم العملية الابنة — تُستورَد الوحدة هنا لا تُنقَل الدالّة.
+
+    job_id: the workspace job this process serves, for its AI log events and its
+    usage records (acs_workspace_progress). A thread the generation starts may
+    send a usage record too, so every send holds one lock."""
+    lock = threading.Lock()
+
+    def send(kind, payload):
+        with lock:
+            conn.send((kind, payload))
     try:
         mod_name, fn_name = target.split(":", 1)
         mod = importlib.import_module(mod_name)
         fn = getattr(mod, fn_name)
-        from acs_workspace_progress import channel
-        with channel(lambda event: conn.send(("progress", event))):
+        from acs_workspace_progress import channel, worker
+        progress = lambda event: send("progress", event)        # noqa: E731
+        worker(job_id, progress)
+        with channel(progress, job_id=job_id):
             value = fn(**(kwargs or {}))
-        conn.send(("ok", value))
+        send("ok", value)
     except BaseException as exc:                                # noqa: BLE001
         try:
-            conn.send(("err", (type(exc).__name__, _child_message(exc),
-                               _classified_payload(exc), _origin(exc))))
+            send("err", (type(exc).__name__, _child_message(exc),
+                         _classified_payload(exc), _origin(exc)))
         except Exception:
             pass
     finally:
@@ -262,11 +273,14 @@ class GenerationJob(object):
 
     __slots__ = ("id", "state", "created_at", "started_at", "finished_at",
                  "request_id", "target", "result", "error", "error_class",
-                 "error_code", "error_at",
+                 "error_code", "error_at", "job_id",
                  "_proc", "_parent", "_lock", "_cancelled", "timeout_s")
 
-    def __init__(self, target, request_id=None, timeout_s=None):
+    def __init__(self, target, request_id=None, timeout_s=None, job_id=None):
         self.id = "job_" + uuid.uuid4().hex[:16]
+        # The workspace job (acs_workspace_jobs.id) this run serves, if any: every
+        # AI log event of the run carries it (acs_understand telemetry).
+        self.job_id = job_id
         self.state = STATE_PENDING
         self.created_at = time.time()
         self.started_at = None
@@ -371,11 +385,11 @@ class JobRunner(object):
 
     # ------------------------------------------------------------ تشغيل ----
     def run(self, target, kwargs=None, timeout_s=None, request_id=None,
-            on_event=None, on_progress=None):
+            on_event=None, on_progress=None, job_id=None):
         """ينفّذ target ("module:function") ويعيد النتيجة أو يرفع JobError.
 
         عند المهلة: تُنهى العملية، يتحرّر المقعد، ويُرفَع TimeoutError."""
-        job = GenerationJob(target, request_id=request_id, timeout_s=timeout_s)
+        job = GenerationJob(target, request_id=request_id, timeout_s=timeout_s, job_id=job_id)
         if not self._sem.acquire(blocking=ADMISSION_WAIT_S > 0,
                                  timeout=ADMISSION_WAIT_S or None):
             job.state = STATE_REJECTED
@@ -402,7 +416,7 @@ class JobRunner(object):
         if self.executor == EXECUTOR_THREAD:
             return self._execute_thread(job, kwargs, on_event, on_progress)
         parent, child = self._ctx.Pipe(duplex=False)
-        proc = self._ctx.Process(target=_child, args=(job.target, kwargs, child),
+        proc = self._ctx.Process(target=_child, args=(job.target, kwargs, child, job.job_id),
                                  daemon=True)
         job._proc = proc
         job._parent = parent
@@ -503,7 +517,7 @@ class JobRunner(object):
                 mod_name, fn_name = job.target.split(":", 1)
                 fn = getattr(importlib.import_module(mod_name), fn_name)
                 from acs_workspace_progress import channel
-                with channel(on_progress):
+                with channel(on_progress, job_id=job.job_id):
                     box["ok"] = fn(**kwargs)
             except BaseException as exc:                        # noqa: BLE001
                 box["err"] = (type(exc).__name__, str(exc)[:2000],

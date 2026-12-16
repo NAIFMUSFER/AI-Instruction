@@ -52,7 +52,11 @@ def minimal_model(program_id: str) -> dict:
                     "id": "primary",
                     "role": "primary",
                     "rect": [0.0, 0.0, 10.0, 10.0],
-                    "doors": [],
+                    # FB-01: the interim exit gate holds approval of a warehouse-type
+                    # plan with no personnel exit (WAREHOUSE_NO_PERSONNEL_EXIT): the
+                    # minimal plan of every type has its door to the outside.
+                    "doors": [{"id": "entrance", "edge": "S", "offset": 4.5, "width": 1.0,
+                               "height": 2.1, "material": "steel"}],
                     "windows": [],
                 }]
             }

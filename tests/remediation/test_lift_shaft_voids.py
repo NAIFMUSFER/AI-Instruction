@@ -104,6 +104,11 @@ class LiftShaftVoids(unittest.TestCase):
         building = model()
         building["levels"] = building["levels"][:3]
         building["floors"].pop("roof")
+        # FB-01: the interim exit gate holds approval of an upper floor no stair
+        # reaches (EXIT_COUNT): the approved building gets its stair.
+        for tmpl in ("ground", "first", "first2"):
+            building["floors"][tmpl]["rooms"].append({"id": "stair", "role": "stairs", "core_id": "core_stair",
+                                                      "rect": [12.0, 0.0, 2.8, 6.0], "doors": [], "windows": []})
         ws, rev = approved_workspace(building)
         IE.collect = spy
         try:

@@ -46,7 +46,11 @@ const connected = fs.readFileSync(connectedFile, 'utf8');
 // The metric names and unavailable reasons live in ui/review-words.mjs, which the workspace imports.
 const wordsFile = path.resolve(__dirname, '../../public/app/ui/review-words.mjs');
 const words = fs.readFileSync(wordsFile, 'utf8');
-assert.match(connected, /import \{metricNames,unavailableReasons\} from '\.\/review-words\.mjs';/, 'the workspace must import its metric words');
+// It imports other words from there too (FB-01: the approval line's findingsLine), so the
+// two names are looked for in the import's list, in any place.
+const wordsImport = connected.match(/import \{([^}]*)\} from '\.\/review-words\.mjs';/);
+assert.ok(wordsImport && ['metricNames', 'unavailableReasons'].every((name) => wordsImport[1].split(',').includes(name)),
+  'the workspace must import its metric words');
 const connectedWarehouseMetricKeys = [
   'zone_area_ratio_by_role','dock_count_by_zone_role','dock_site_x_by_slot_m','dock_site_z_by_slot_m',
   'rack_declared_height_max_m','rack_geometric_bay_count','rack_geometric_bay_level_positions',

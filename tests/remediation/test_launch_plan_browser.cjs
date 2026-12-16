@@ -8,7 +8,8 @@
 //       with the rooms' clear sizes after a lock saves a new version (FE-7);
 //  W-5  the 90 × 84 m plot opens on the building, zooms and pans, and no room name is
 //       cut short («…»): a name that does not fit yet appears once zoomed in;
-//  C-3  the clinic's outside door named «مخرج الطوارئ» is labelled on the plan;
+//  C-3  the clinic's outside door named «مخرج الطوارئ» is labelled on the plan (the
+//       clinic is a draft saved before the trial closed its type, FB-01);
 //  C-2  the clinic's ramp and steps are drawn as a ramp and steps with their way up,
 //       not as garden.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os');
@@ -47,6 +48,14 @@ async function generateFixture(page,fixture,width){
   await delay(500);
  }
  throw new Error('the fixture generation did not finish');
+}
+// A draft saved before the trial closed its type (clinics, FB-01): no generation can
+// make it now, so the stand-in server puts the fixture in as the project's head.
+async function seedFixture(page,fixture,width){
+ const project=await page.evaluate(()=>window.ACS.projectId);
+ const seeded=await fetch('http://127.0.0.1:'+PORT+'/test-seed-launch',{method:'POST',headers:{'content-type':'application/json'},
+  body:JSON.stringify({project,fixture,width})});
+ assert.equal(seeded.status,200,'the fixture was seeded: '+await seeded.text());
 }
 async function openReview(page){
  await page.reload();
@@ -162,7 +171,8 @@ const plan=page=>page.evaluate(()=>{
    console.log('PASS W-1, W-5 at '+width+'px: four loading doors drawn, the 90 × 84 m plot opens on the building, zooms, pans and names every room in full once it fits');
 
    // The clinic: the emergency exit is labelled; ramp and steps are not garden.
-   await newProject(page,'عيادة الإطلاق '+width);await generateFixture(page,'clinic_v1',18);await openReview(page);
+   // A clinic saved before the trial (FB-01: no new clinic is generated) is still drawn.
+   await newProject(page,'عيادة الإطلاق '+width);await seedFixture(page,'clinic_v1',18);await openReview(page);
    seen=await plan(page);await shot(page,'clinic-L0-'+width);
    assert.equal(seen.exits.length,1,'C-3: the clinic\'s one outside emergency exit is labelled: '+JSON.stringify(seen.exits));
    assert.equal(seen.exits[0].text,'مخرج طوارئ');

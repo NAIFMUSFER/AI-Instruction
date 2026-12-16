@@ -223,8 +223,9 @@ let answers = [], approve = true;
 const api = async body => { calls.push(body); const next = answers.shift(); if (next instanceof Error) throw next; return next; };
 const confirmPaid = async (text, go, title) => { confirms.push({text, go, title}); return approve; };
 const {createBriefReader} = await import('../../public/app/ui/brief-reader.mjs');
+let chosenType = null;   // the type picker's choice (connected-workspace typePick.chosen)
 const reader = createBriefReader(root, {api, confirmPaid, briefEditor: {useValues: rows => used.push(...rows)},
-  storageKey: () => 'draft:program', jobKey: () => 'job:read', localDraftKeys: () => ['draft:brief']});
+  storageKey: () => 'draft:program', jobKey: () => 'job:read', localDraftKeys: () => ['draft:brief'], chosenType: () => chosenType});
 const settle = () => new Promise(r => setTimeout(r, 0));
 const card = $('cwProgramCard');
 
@@ -434,6 +435,17 @@ await check('a failed or refused read falls back to the free reader with an Arab
   assert.equal(freeReads, before + 2);
   assert.match($('cwProgramStatus').textContent, /^تجاوزت حد التوليد/);
   assert.equal(storage.has('job:read'), false, 'a refusal leaves no job to follow');
+});
+
+await check('the type the owner chose goes with the read, as with a generation (FB-01)', async () => {
+  reset(); calls.length = 0; chosenType = 'villa';
+  const refused = Object.assign(new Error('تجاوزت حد التوليد. حاول لاحقًا.'), {code: 'ACS_RATE_LIMITED', status: 429});
+  answers = [refused];
+  try { $('cwSmartRead').click(); await settle(); } finally { chosenType = null; }
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].action, 'read_brief');
+  assert.equal(calls[0].building_type, 'villa', 'the chosen type is sent');
+  assert.equal(storage.has('job:read'), false);
 });
 
 // Review 37: the card was tied to the brief as it read when the answer came, not to the

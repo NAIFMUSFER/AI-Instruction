@@ -2,22 +2,49 @@
 from contextlib import contextmanager
 from contextvars import ContextVar
 import json
+import re
 
 _channel = ContextVar('acs_workspace_progress', default=None)
 _resume = ContextVar('acs_workspace_resume', default=None)
 _phase = ContextVar('acs_workspace_phase', default='UNDERSTANDING')
 _planning_system = ContextVar('acs_workspace_planning_system', default=None)
+_job = ContextVar('acs_workspace_job', default=None)
 PHASES = frozenset({'UNDERSTANDING','LAYOUT','ROOM_DETAILS','REVIEW','SAVING'})
+# The job a dedicated worker process serves (acs_generation_job._child): one job
+# per process, so the threads the generation starts inside it read it too. Never
+# set in the server process, where several jobs share threads.
+_PROCESS = {'job_id': None, 'sink': None}
+_JOB_ID = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
 
 @contextmanager
-def channel(callback, resume=None):
+def channel(callback, resume=None, job_id=None):
     c = _channel.set(callback)
     r = _resume.set(resume)
+    j = _job.set(job_id if isinstance(job_id, str) and _JOB_ID.match(job_id) else None)
     try:
         yield
     finally:
         _channel.reset(c)
         _resume.reset(r)
+        _job.reset(j)
+
+def worker(job_id, sink):
+    """Name the job this worker process serves, and where its usage records go."""
+    _PROCESS.update(job_id=job_id if isinstance(job_id, str) and _JOB_ID.match(job_id) else None,
+                    sink=sink if callable(sink) else None)
+
+def current_job():
+    """The workspace job id the running AI request belongs to, or None."""
+    return _job.get() or _PROCESS['job_id']
+
+def usage(record):
+    """One AI request's tokens and estimated cost, for the job's measurement.
+
+    Sent beside the progress events, never as one: it moves no phase and no count."""
+    callback = _channel.get() or _PROCESS['sink']
+    if callback is None or not isinstance(record, dict):
+        return
+    callback({'usage': record})
 
 def saved():
     return _resume.get()

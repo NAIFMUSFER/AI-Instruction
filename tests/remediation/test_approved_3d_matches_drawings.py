@@ -26,6 +26,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -34,6 +35,7 @@ import acs_agent_designer as D  # noqa: E402
 import acs_compiler as C  # noqa: E402
 import acs_designer_workspace as DW  # noqa: E402
 import acs_plan_drafting as DR  # noqa: E402
+import acs_type_scopes as TS  # noqa: E402
 import acs_workspace_service as S  # noqa: E402
 from acs_plan_persisted_commands import execute_persisted_plan_command  # noqa: E402
 from acs_plan_projection import project  # noqa: E402
@@ -84,7 +86,10 @@ def qa_warehouse():
                  "floor_level": 0.15, "wall_h": 4.0, "doors": [door("d_corr_out", "W", 2.0)], "windows": []},
                 {"id": "l0_staging", "name": "منطقة التجهيز", "role": "staging", "rect": [14.6, 6.0, 16.0, 9.0],
                  "floor_level": 1.2, "wall_h": 11.0,
-                 "doors": [door("d_staging_cold", "S", 8.0, 3.0, 3.0)], "windows": [],
+                 # FB-01: the interim exit gate holds approval of a hall left only through
+                 # another room (WAREHOUSE_HALL_NO_EXIT); the QA shape gets a staff exit.
+                 "doors": [door("d_staging_cold", "S", 8.0, 3.0, 3.0), door("d_staging_exit", "N", 8.0)],
+                 "windows": [],
                  "docks": [{"id": "dock_e", "edge": "E", "offset": 2.5, "width": 3.0, "height": 3.0,
                             "count": 2, "pitch": 4.0}]},
                 {"id": "l0_cold_store", "name": "المخزن المبرّد", "role": "cold_storage",
@@ -123,6 +128,14 @@ def qa_clinic():
             "levels": [{"id": "L0", "index": 0, "name": "الدور الأرضي", "template": "level_0"},
                        {"id": "L1", "index": 1, "name": "الدور الأول", "template": "level_1"}],
             "floors": {"level_0": {"rooms": rooms(0)}, "level_1": {"rooms": rooms(1)}}}
+
+
+# FB-01: clinics and hospitals are closed during the trial at every save (the
+# plan's own type is the last check). The QA clinic here stands for one saved
+# before the closure, whose approved drawings, 3D and exports still open: it is
+# saved with the closure lifted. The closure itself: test_trial_type_gate.py.
+def trial_lifted():
+    return patch.object(TS, "closed_types", frozenset)
 
 
 class Approved:
@@ -225,7 +238,8 @@ class Fixtures(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.warehouse = Approved(qa_warehouse(), "مستودع تبريد")
-        cls.clinic = Approved(qa_clinic(), "مستوصف")
+        with trial_lifted():
+            cls.clinic = Approved(qa_clinic(), "مستوصف")
 
     @classmethod
     def tearDownClass(cls):

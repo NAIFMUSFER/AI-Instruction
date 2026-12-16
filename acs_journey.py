@@ -14,7 +14,9 @@ and no third party's. Five fixed steps (public/app/core/journey.mjs sends them):
 
 Each carries surface visitor | workspace. The body is
 ``{"anon_id": <uuid>, "events": [{"event", "surface", "kind"?, "code"?, "project"?}]}``;
-anything else in it is ignored. The anonymous id is the browser's own random
+anything else in it is ignored. A workspace step without an account this server
+verified is dropped (FB-03), and a browser driven by automation
+(navigator.webdriver) sends nothing. The anonymous id is the browser's own random
 id. The account is the one acs_auth verifies from the session token the request
 already carries (the Authorization header), never a value of the body; a
 project id is kept only with that account (the database keeps it only for a
@@ -219,7 +221,16 @@ def supabase_writer(anon, account, events):
 
 # ── what this process saw (the admin page) ──────────────────────────────────
 _LOCK = threading.Lock()
-_STATUS = {"state": "idle", "since": None, "stored": 0, "dropped": 0}
+_STATUS = {"state": "idle", "since": None, "stored": 0, "dropped": 0, "unsigned": 0}
+
+
+def _note_unsigned(count):
+    """Workspace steps dropped for want of a verified account (FB-03): counted in
+    "dropped", so the page's "not saved" figure is whole, and apart in "unsigned";
+    the writer's state is not touched (nothing was written)."""
+    with _LOCK:
+        _STATUS["dropped"] += count
+        _STATUS["unsigned"] += count
 
 
 def _note(state, *, stored=0, dropped=0, clock=time.time):
@@ -247,7 +258,7 @@ def status():
 
 def reset_status():
     with _LOCK:
-        _STATUS.update(state="idle", since=None, stored=0, dropped=0)
+        _STATUS.update(state="idle", since=None, stored=0, dropped=0, unsigned=0)
 
 
 async def handle(scope, receive, *, allowed_origins=(), writer=None):
@@ -269,6 +280,15 @@ async def handle(scope, receive, *, allowed_origins=(), writer=None):
             return
         account = await account_of(scope)
         if account is None:
+            # FB-03: a workspace step comes from a signed-in page; without an
+            # account this server verified, it is no one's journey (a bot, a
+            # script, an expired session) and is not stored.
+            kept = [item for item in events if item["surface"] != "workspace"]
+            if len(kept) < len(events):
+                _note_unsigned(len(events) - len(kept))
+            events = kept
+            if not events:
+                return
             for item in events:
                 item.pop("project", None)
         if writer is None:

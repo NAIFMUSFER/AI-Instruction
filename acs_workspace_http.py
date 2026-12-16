@@ -25,6 +25,7 @@ import acs_ready_examples as READY
 import acs_design_library as LIB
 from acs_logging import LOG
 from acs_workspace_progress import PHASES
+import acs_ai_usage as USAGE
 from acs_plan_review import PlanError, digest
 from acs_plan_bridge import CHAT_PROPOSED_CODE, CHAT_UNCHANGED_CODE, ChatEditProposedSize, ChatEditUnchanged
 
@@ -654,8 +655,8 @@ def _reuse_design_reading(store, project_id, actor_id, command, options, job_id,
             note=SOURCES.REUSED_READING + " · " + SERVICE.adoption_marker(job_id),
             requirements=lambda building: DESIGNER.D.requirements_for(building, stated, command.get("brief") or ""))
     except PlanError as exc:
-        if exc.code == "STALE_REVISION":
-            raise
+        if exc.code in ("STALE_REVISION", "TRIAL_TYPE_CLOSED"):
+            raise                      # a closed type (FB-01): no paid design follows
         return None
     row = {"id": job_id, "project_id": project_id, "created_by": actor_id, "input_hash": fingerprint,
            "expected_head": command.get("expected_head"), "worker_id": WORKER_ID, "state": "RUNNING",
@@ -669,6 +670,14 @@ def _reuse_design_reading(store, project_id, actor_id, command, options, job_id,
     done = {"state": "SUCCEEDED", "revision_id": revision_id, "finished_at": datetime.now(timezone.utc).isoformat()}
     store._request("PATCH", _job_query(project_id, job_id), done)
     return dict(row, **done)
+
+
+def _public_progress(progress):
+    """The job's progress as the page reads it: its counts, without the server's
+    measurement of tokens, cost and phase times (FB-03)."""
+    if isinstance(progress, dict) and "measure" in progress:
+        return {k: v for k, v in progress.items() if k != "measure"}
+    return progress
 
 
 def _job_view(row):
@@ -687,7 +696,7 @@ def _job_view(row):
                           or (SERVICE.chat_failure_message(row) if chat else None)
                           or DESIGNER.message(row.get("error_code"))
                           or SERVICE.geometry_failure_message(row.get("error_code"))) if failed else None,
-        "phase": row.get("phase"), "progress": row.get("progress"),
+        "phase": row.get("phase"), "progress": _public_progress(row.get("progress")),
         # When the job was created: the page's clock counts from it on every device
         # and every reopening, not from when the page was opened (launch test 2026-12-02).
         "created_at": row.get("created_at"),
@@ -721,6 +730,8 @@ def _job_view(row):
         checkpoint = row.get("checkpoint") or {}
         counted = checkpoint.get("files")
         view["job"]["files"] = counted > 0 if type(counted) is int else bool(checkpoint.get("session_id"))
+        if DESIGNER.files_withheld(row):
+            view["job"]["files"] = False     # a design of a type closed during the trial (FB-01, S1)
         # Audit UXD-09: the failure card says whether this run used one of the account's designs.
         view["job"]["counted"] = DESIGNER.counts_as_design(row)
         if failed:
@@ -835,13 +846,30 @@ class WorkspaceMiddleware:
     async def _finish(self, store, project_id, actor_id, command):
         payload = {"state": "FAILED", "error_code": "GENERATION_FAILED"}
         spent, kept = {}, None
+        # FB-03: what the job spent and when each phase ran, stored with the job
+        # under progress["measure"] (the page never sees it: _job_view). A resumed
+        # job's first phase is the one its first event names. A chat edit has no
+        # phase of its own: its whole time is recorded as its edit, and the
+        # default phase its provider-call counts carry (acs_workspace_progress.
+        # spent) does not move it.
+        editing = command.get("action") == "chat_edit"
+        measure = USAGE.JobMeasure("EDITING" if editing else None if command.get("resume_job_id")
+                                   else "UNDERSTANDING")
+        counts = {}
         try:
             execute = {"chat_edit": SERVICE.chat_and_save, "read_brief": _read_brief}.get(command["action"], SERVICE.generate_and_save)
             def progress(event):
+                if isinstance(event, dict) and isinstance(event.get("usage"), dict):
+                    measure.usage(event["usage"])   # written with the next phase event and the receipt
+                    return
                 if not isinstance(event, dict) or event.get("phase") not in PHASES:
                     return
-                update = {"phase":event["phase"], "progress":{k:v for k,v in event.items()
-                          if k in {"completed", "total"} and type(v) is int and v >= 0}}
+                if not editing:
+                    measure.phase(event["phase"])
+                counts.clear()
+                counts.update({k:v for k,v in event.items()
+                               if k in {"completed", "total"} and type(v) is int and v >= 0})
+                update = {"phase":event["phase"], "progress":dict(counts, measure=measure.view())}
                 if type(event.get("provider_calls")) is int:
                     update["provider_calls"] = spent["provider_calls"] = event["provider_calls"]
                 if isinstance(event.get("checkpoint"), dict):
@@ -883,9 +911,15 @@ class WorkspaceMiddleware:
             payload["error_code"] = "GENERATION_BUSY" if isinstance(exc, JobRejected) else "GENERATION_WORKER_FAILED" if isinstance(exc, JobError) else "GENERATION_FAILED"
             LOG.error("workspace_worker_failed", request_id=command["job_id"], error_class=type(exc).__name__,
                       error_code=payload["error_code"], **_failure_fields(exc))
-        LOG.info("workspace_job_finished", request_id=command["job_id"], state=payload["state"], error_code=payload.get("error_code"))
+        measure.close()
+        measured = measure.view()
+        LOG.info("workspace_job_finished", request_id=command["job_id"], state=payload["state"], error_code=payload.get("error_code"),
+                 ai_requests=measured["requests"], input_tokens=measured["input_tokens"],
+                 output_tokens=measured["output_tokens"], estimated_cost_usd=measured["cost_usd"],
+                 price_basis=measured["price_basis"], unpriced_requests=measured["unpriced_requests"])
         payload["finished_at"] = datetime.now(timezone.utc).isoformat()
         payload.update(spent)  # the terminal receipt carries the last known provider count
+        payload["progress"] = dict(counts, measure=measured)
         if kept is not None:
             # Keep the paid version before the terminal receipt: never discarded,
             # never saved over the newer revision; the owner chooses later. Written
@@ -923,6 +957,8 @@ class WorkspaceMiddleware:
         before = await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)
         if not reading and before.head != command.get("expected_head"):
             raise PlanError("STALE_REVISION", "افتح آخر نسخة قبل التوليد.")
+        if command.get("action") == "chat_edit":
+            SERVICE.refuse_closed_head(before)     # FB-01: before any row, quota or paid call
         # One paid job per project at a time. Every job is checked against the
         # same head and saved by compare-and-swap, so a second concurrent job
         # (another tab, a second resume of the same failed job) can never be

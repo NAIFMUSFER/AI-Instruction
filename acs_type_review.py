@@ -34,11 +34,21 @@ What a finding becomes is decided from evidence, in acs_type_review.json:
   stays advisory.
 - every other code is a shadow finding: computed and kept in the review result
   under "type_rules_shadow", never shown, never blocking.
-On the owner's own drawing (a transcription) every finding is advisory, and a
-version already approved is never judged again: its findings are advisory too.
+A plan read from the owner's own file (a transcription) is held to the same
+blocking set as a generated one (readiness FB-01, D1-89). A version already
+approved is never judged again: its findings are advisory.
+
+The interim acceptance gate (readiness FB-01, "interim_gate" in the JSON): the
+escape findings it names (EXIT_COUNT, EXIT_SEPARATION, and the warehouse's
+exit distance and missing exits) stop acceptance on every path, transcriptions
+included, while the plan stays saved as a draft «غير قابل للاعتماد». They are
+returned under "gate", each with the rule in plain Arabic and its threshold said
+as an assumption (gate_item); acs_plan_review puts them in the review's issues.
 
   review(model, brief, transcription=False, approved=False)
-      -> {"blocking", "advisory", "shadow", "checks", "packs", "city"}
+      -> {"blocking", "advisory", "gate", "shadow", "checks", "packs", "city"}
+  gate_item(item)          one finding as the gate says it
+  split_gate(items)        (gated, rest) of warehouse findings
   pack_of(model, brief)    the pack's name or None
   city_of(model, brief)    the city the plan or its brief names, or None
 """
@@ -56,6 +66,8 @@ with open(_PATH, encoding="utf-8") as _f:
 BLOCKING = frozenset(SPEC["blocking"])
 ADVISORY = frozenset(SPEC["advisory"])
 SHOWN = BLOCKING | ADVISORY
+GATE = SPEC["interim_gate"]
+GATE_CODES = frozenset(GATE["codes"])
 PACK_CODES = {name: frozenset(codes) for name, codes in SPEC["pack_codes"].items()}
 _MOSQUE = re.compile(SPEC["mosque_words"], re.IGNORECASE)
 _LATIN_NOTE = re.compile(r"\s*\((?:[^()]*[A-Za-z][^()]*)\)")
@@ -290,23 +302,73 @@ def checks(model, ran):
     return sorted(set(out))
 
 
+_REFERENCE = re.compile(r"\s*المرجع:.*$", re.S)
+
+
+def _rule(code, message):
+    """(rule, assumption) for a finding: the first of its code's rules whose «when»
+    words the finding's text holds, else its last rule; and the sentence that says
+    it is an assumption: of its threshold, or (a rule with no number, review N1) of
+    its holding approval."""
+    rules = GATE["rules"].get(code) or [{"rule_ar": ""}]
+    rule = next((r for r in rules if r.get("when") and r["when"] in message), rules[-1])
+    text = rule["rule_ar"]
+    if "%s" in text:
+        import warehouse_planning as WP
+        text = text % ("%g" % WP.EGRESS_TRAVEL_M)
+    return text, GATE["assumption_rule_ar" if rule.get("no_threshold") else "assumption_ar"]
+
+
+def gate_item(item):
+    """One escape finding as the interim gate says it: «غير قابل للاعتماد», the
+    rule in plain Arabic, what the plan has, and an assumption: its threshold, or
+    for a rule with no number its holding approval. It blocks acceptance only; the
+    plan is saved and shown as a draft."""
+    detail = _plain(_REFERENCE.sub("", str(item.get("message") or ""))).rstrip()
+    if detail and detail[-1] not in ".؟!":
+        detail += "."
+    rule, assumption = _rule(item.get("code"), detail)
+    out = {"code": item.get("code"), "severity": "error", "acceptance_gate": True,
+           "scope": item.get("scope") or "type_rules", "pack": item.get("pack") or item.get("topic"),
+           "message": GATE["message_ar"] % (rule, detail, assumption)}
+    if isinstance(item.get("room_ref"), list):
+        out["room_ref"] = list(item["room_ref"])
+    return out
+
+
+def split_gate(items, approved=False):
+    """(gated, rest): the findings of ``items`` the interim gate holds (as
+    gate_item says them), and the others unchanged. Nothing is gated on a
+    version already approved."""
+    gated, rest = [], []
+    for item in items or []:
+        if not approved and isinstance(item, dict) and item.get("code") in GATE_CODES:
+            gated.append(gate_item(dict(item, scope=item.get("scope") or "warehouse_planning")))
+        else:
+            rest.append(item)
+    return gated, rest
+
+
 def review(model, brief="", transcription=False, approved=False):
     """The type rules of one revision, classified. Never raises on a malformed
-    plan: the review's own geometry checks refuse it."""
+    plan: the review's own geometry checks refuse it. ``transcription`` no longer
+    changes what blocks (FB-01, D1-89); it is kept for the callers."""
     ran, found, city = findings(model, brief)
-    blocking, advisory, shadow, seen = [], [], [], set()
+    blocking, advisory, gate, shadow, seen = [], [], [], [], set()
     for item in found:
         key = (item["code"], item["message"])
         if key in seen:              # a floor template on several storeys: once
             continue
         seen.add(key)
         code = item["code"]
-        if code not in SHOWN:
+        if code in GATE_CODES and not approved:
+            gate.append(gate_item(item))
+        elif code not in SHOWN:
             shadow.append(item)
         elif (code in BLOCKING or item.get("ruled_out")) and item["severity"] == "error" \
-                and not transcription and not approved:
+                and not approved:
             blocking.append(dict(item, severity="error"))
         else:
             advisory.append(dict(item, severity="advisory"))
-    return {"blocking": blocking[:_MAX], "advisory": advisory[:_MAX], "shadow": shadow[:_MAX],
+    return {"blocking": blocking[:_MAX], "advisory": advisory[:_MAX], "gate": gate[:_MAX], "shadow": shadow[:_MAX],
             "checks": checks(model, ran), "packs": ran, "city": city}

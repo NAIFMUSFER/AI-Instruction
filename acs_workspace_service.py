@@ -225,6 +225,9 @@ def geometry_failure_message(code):
         "STALE_REVISION":"تغيّرت النسخة الحالية أثناء العملية، فلم تُحفظ نتيجتها فوق النسخة الأحدث. افتح آخر نسخة؛ لن يُعاد الطلب تلقائيًا.",
         "OPENING_IDENTITY_INVALID":"بعض أبواب أو نوافذ هذه النسخة بلا معرّف صالح، فلم يبدأ التعديل ولم يُرسل أي طلب إلى مزود النموذج. نسختك بقيت كما هي.",
     }
+    if code == "TRIAL_TYPE_CLOSED":
+        import acs_type_scopes as TS
+        return TS.file_job_message()
     if code in messages:
         return messages[code]
     from acs_plan_bridge import CHAT_UNCHANGED_CODE, chat_unchanged_message
@@ -418,6 +421,8 @@ def view(store, project_id, actor_id, revision_id=None):
     for item, issue in zip(findings, report.get("issues", [])[:512]):
         if isinstance(issue.get("accept"), str):
             item["accept_room"] = issue["accept"]  # «أقبل غرفة بلا نافذة/ضيقة», this room only (#7)
+        if issue.get("acceptance_gate") is True:
+            item["acceptance_gate"] = True         # FB-01: stops acceptance only; the draft stays
     # Owner 2026-12-01: a room size he stated that the design does not keep is his
     # to approve («مقاس مقترح»), or a new version grown to it (clear_sizes_version).
     sized = {r.get("id"): r for r in brief_size_rows(revision)}
@@ -441,6 +446,9 @@ def view(store, project_id, actor_id, revision_id=None):
                    "not_done": BRIEF.not_done(rows, revision.model, revision.brief),
                    # What the review did not check for this building type (B1).
                    "type_scope": report.get("type_scope")})
+    if isinstance(report.get("acceptance_gate"), dict):
+        # FB-01: a draft «غير قابل للاعتماد», saved and viewable, approval stopped.
+        result["acceptance_gate"] = report["acceptance_gate"]
     plot = meta.get("acs_plot_rules") if isinstance(meta, dict) else None
     if plot is not None:
         from acs_plot_rules import summary
@@ -843,10 +851,13 @@ def _building_type(out, ask=True):
         return
     if not ask or "source_id" in out or "resume_job_id" in out:
         return
-    reading = PROGRAMS.read_type(PROGRAMS.owner_words(out["brief"]))
+    # The text the trial closure reads (FB-01 re-review): a hospital named as a place
+    # («مسجد بجانب المستشفى العام») or as whom the building serves asks nothing.
+    import acs_type_scopes as TS
+    reading = TS.tie_reading(out["brief"])
     if reading["score"] >= PROGRAMS._SURE and reading["runner_up_score"] == reading["score"]:
-        raise PlanError("TYPE_CHOICE_NEEDED", PROGRAMS.type_question(reading)
-                        + " اختر نوع المبنى فوق الوصف ثم أعد الطلب.")
+        # A type closed during the trial is said, never offered as an answer (FB-01).
+        raise PlanError("TYPE_CHOICE_NEEDED", TS.closed_question(reading) + " اختر نوع المبنى فوق الوصف ثم أعد الطلب.")
 
 
 def generation_command(command, *, kept=False):
@@ -870,6 +881,17 @@ def generation_command(command, *, kept=False):
     if len(brief.strip()) > QUICK_BRIEF_MAX_CHARS:
         raise PlanError("DESCRIPTION_TOO_LONG", "الوصف \u200e" + str(len(brief.strip())) + " حرف، والحد \u200e"
                         + str(QUICK_BRIEF_MAX_CHARS) + " حرف للتوليد السريع. اختصره ثم أرسله.")
+    # A type closed during the trial (FB-01): refused by the type the request
+    # resolves to, before any job, quota or paid call (a resumed job and a kept
+    # version adopted included). A plan read from a file is held to its own type
+    # when it is admitted (_admit_generated).
+    import acs_type_scopes as TS
+    TS.refuse_closed(brief, out.get("building_type"))
+    if "source_id" in out and not kept and "resume_job_id" not in out:
+        # «اقرأ ملفي» needs the owner's type first (FB-01 re-review): the file and
+        # its brief may name none, and a clinic read from it would be saved.
+        _building_type(out, ask=False)
+        TS.refuse_untyped_upload(out.get("building_type"))
     if not isinstance(requirements, list) or not requirements or len(requirements) > 100:
         raise PlanError("INVALID_PROGRAM", "أضف متطلبات مؤكدة للمشروع.")
     _building_type(out, ask=not kept)
@@ -973,8 +995,26 @@ def budgeted_chat_candidate(building, notes, max_provider_calls):
         return generate_chat_candidate(building, notes)
 
 
+def refuse_closed_head(ws):
+    """An AI edit of a saved plan whose type is closed during the trial (FB-01):
+    refused before any paid call. The saved versions stay as they are. A view
+    that cannot hand back the head version is checked again by the job itself
+    (chat_and_save), still before the paid edit."""
+    get = getattr(ws, "get", None)
+    if ws.head is None or get is None:
+        return
+    import acs_type_scopes as TS
+    head = get(ws.head)
+    # Read as every save reads it (closed_plan): the plan's own type first, then the
+    # owner's choice, then his words, where a hospital named as a place is a place (S2).
+    type_id = TS.closed_plan(head.model, head.brief)
+    if type_id is not None:
+        raise PlanError("TRIAL_TYPE_CLOSED", TS.edit_message(type_id))
+
+
 def chat_and_save(store, project_id, actor_id, command, *, on_progress=None):
     command = chat_command(command)
+    refuse_closed_head(workspace(store, project_id, actor_id))   # FB-01, before the paid edit
     from acs_plan_chat_orchestration import execute_isolated_persisted_chat_edit
     from acs_generation_job import default_runner
     runner = default_runner()
@@ -983,6 +1023,7 @@ def chat_and_save(store, project_id, actor_id, command, *, on_progress=None):
         def run(self, target, kwargs, **controls):
             if on_progress:
                 controls["on_progress"] = on_progress
+            controls["job_id"] = command["job_id"]    # on every AI log event of the edit (FB-03)
             return runner.run("acs_workspace_service:budgeted_chat_candidate", {
                 "building": kwargs["building"], "notes": kwargs["notes"],
                 "max_provider_calls": command["max_provider_calls"],
@@ -1294,8 +1335,8 @@ def generate_and_save(store, project_id, actor_id, command, *, runner=None, on_p
         kwargs["plot"] = command["plot"]
     if "program" in command:
         kwargs["program"] = command["program"]
-    if "building_type" in command:
-        kwargs["building_type"] = command["building_type"]
+    if "building_type" in command and not command.get("source_id"):
+        kwargs["building_type"] = command["building_type"]   # a file is read as drawn; its type is checked at admission
     source_receipt = None
     target = "acs_workspace_service:generate_plan_candidate"
     if command.get("source_id") and command.get("reread") is not True and not command.get("resume_job_id"):
@@ -1309,7 +1350,7 @@ def generate_and_save(store, project_id, actor_id, command, *, runner=None, on_p
                                            note=PS.REUSED_READING + " · " + adoption_marker(command["job_id"]),
                                            source_receipt=PS.source_receipt(store, project_id, command))
             except PlanError as exc:
-                if exc.code == "STALE_REVISION":
+                if exc.code in ("STALE_REVISION", "TRIAL_TYPE_CLOSED"):
                     raise
                 # Not savable here (locks, roof preference): the owner's paid read goes ahead.
     if command.get("source_id"):
@@ -1338,7 +1379,7 @@ def generate_and_save(store, project_id, actor_id, command, *, runner=None, on_p
     controls = {"on_progress":on_progress} if on_progress else {}
     from acs_generation_job import WORKSPACE_JOB_TIMEOUT_S
     controls["timeout_s"] = WORKSPACE_JOB_TIMEOUT_S
-    result = runner.run(target, kwargs, request_id=command["job_id"], **controls)
+    result = runner.run(target, kwargs, request_id=command["job_id"], job_id=command["job_id"], **controls)
     if not isinstance(result, dict) or not isinstance(result.get("building"), dict):
         raise PlanError("INVALID_PLAN", "لم يعد المزود بمخطط صالح.")
     from acs_plan_bridge import _reject_provider_authority_changes
@@ -1381,6 +1422,12 @@ def _admit_generated(store, project_id, actor_id, command, building, ws, *, sour
         result["building"] = P.with_pilotis_columns(result["building"])
     import acs_brief_reader as BRIEF
     BRIEF.stamp(result["building"], command.get("program"))
+    # The last check of every admission (FB-01, B1): a plan whose own type is closed
+    # during the trial is not saved, whatever its path (a plan read from the owner's
+    # file, a design, a quick result, a re-import) and whatever the brief said.
+    import acs_type_scopes as TS
+    TS.refuse_closed_plan(result["building"], command.get("brief") or "", command.get("building_type"),
+                          read_from_file=bool(source_receipt or "source_id" in command))
     if source_receipt:
         result["building"].setdefault("meta", {})["acs_plan_source"] = source_receipt
     # A pool or garden drawn as a room or a room object (quick generation, a plan
@@ -1502,6 +1549,10 @@ def admit_prior_reading(store, project_id, actor_id, command, prior, *, note, re
         meta["acs_plan_source"] = source_receipt
     notes = meta.get("assumptions") if isinstance(meta.get("assumptions"), list) else []
     meta["assumptions"] = [PS.reused_note(prior)] + [n for n in notes if not str(n).startswith(PS.REUSED_READING)]
+    # An earlier reading of a plan of a type closed during the trial (FB-01) is not
+    # saved; the callers stop on this code, so no paid reading follows.
+    import acs_type_scopes as TS
+    TS.refuse_closed_plan(building, command.get("brief") or "", command.get("building_type"))
     if callable(requirements):
         requirements = requirements(building)
     revision = ws.propose(building, brief=command["brief"],

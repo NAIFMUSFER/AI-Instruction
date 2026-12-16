@@ -32,6 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import acs_plan_integrity as I
 import acs_plot_rules as P
 import acs_plot_layout as L
+import acs_type_scopes as TS
 import acs_workspace_http as H
 import acs_workspace_service as S
 from acs_plan_bridge import (CHAT_UNCHANGED_CODE, ChatEditUnchanged, admit_bound_chat_edit_candidate,
@@ -183,7 +184,11 @@ class E9RoomSizeEditor(unittest.TestCase):
         db.create_project(PROJECT, owner_id=ACTOR)
         self.store = SQLitePlanStoreAdapter(db)
         from test_connected_workspace import Runner, command
-        self.head = S.generate_and_save(self.store, PROJECT, ACTOR, command(), runner=Runner(clinic()))
+        # FB-01: clinics are closed during the trial when a plan is generated, so this
+        # clinic is saved with the closure lifted, as one saved before it; its room edits
+        # below run with the closure in place (the closure itself: test_trial_type_gate.py).
+        with patch.object(TS, 'closed_types', frozenset):
+            self.head = S.generate_and_save(self.store, PROJECT, ACTOR, command(), runner=Runner(clinic()))
 
     def tearDown(self):
         self.temp.cleanup()

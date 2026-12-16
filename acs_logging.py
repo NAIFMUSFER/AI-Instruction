@@ -204,7 +204,13 @@ class StructuredLogger(object):
                    # الصامتة الذي أخفى sdk_version في F-50 وchunk_index في
                    # KI-24/F-38.
                    "response_semantic", "content_token_multiplier",
-                   "accounted_output_tokens", "measured_zone_tokens")
+                   "accounted_output_tokens", "measured_zone_tokens",
+                   # FB-03: the workspace job the request serves, the kind of
+                   # request (reading, layout, openings, repair, edit), the paid
+                   # attempts it took, and the price basis of its estimated cost
+                   # ("list": the model's list price in acs_ai_usage; "env_fallback":
+                   # the operator's prices, for a model with no list price only).
+                   "job_id", "request_kind", "paid_requests", "price_basis")
         clean = {k: v for k, v in fields.items() if k in allowed}
         return self._emit("info", "llm_generation", **clean)
 

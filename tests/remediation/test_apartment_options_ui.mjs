@@ -399,12 +399,13 @@ await check('the examples show the range, set their type, and route the others t
   const chip = id => buttons().find(b => b.dataset.briefStarter === id);
 
   // Every example is one building the designer can deliver, on a stated plot with its floors.
-  const required = ['مستودع أغذية بأرصفة تحميل', 'مستودع تبريد صغير', 'مجمع عيادات صغير', 'مبنى مكاتب', 'فيلا بمسبح وحديقة',
+  // No clinic: healthcare is closed during the trial (readiness FB-01, test_trial_type_chips).
+  const required = ['مستودع أغذية بأرصفة تحميل', 'مستودع تبريد صغير', 'مبنى مكاتب', 'فيلا بمسبح وحديقة',
     'استراحة بمسبح وجلسات', 'معرض مع مستودع خلفي', 'ورشة صيانة سيارات', 'عمارة بشقتين في كل دور', 'فيلا عائلية', 'عمارة بفناء داخلي'];
   for (const name of required) assert.ok(briefStarters.some(s => s.label === name), name);
   assert.equal(new Set(briefStarters.map(s => s.id)).size, briefStarters.length, 'one id each');
   assert.ok(briefStarters.every(s => [null, 'residential', 'warehouse'].includes(s.type)));
-  assert.ok(!briefStarters.some(s => /مستشفى/.test(s.text)), 'nothing as large as a hospital');
+  assert.ok(!briefStarters.some(s => /مستشفى|عياد/.test(s.text)), 'no hospital or clinic');
   for (const s of briefStarters) {
     const asked = analyzeBrief(s.text).candidates.filter(c => c.source === 'requested');
     const one = metric => { const found = asked.filter(c => c.metric === metric); assert.equal(found.length, 1, s.id + ' states ' + metric + ' once'); return found[0].expected; };
@@ -429,12 +430,12 @@ await check('the examples show the range, set their type, and route the others t
   assert.equal(SHOWN_STARTERS, 6);
   // With the designer (the workspace's state): the range, the designer-only ones among the first six.
   editor.setDesigner(true);
-  assert.deepEqual(shown(), ['apartments', 'poolvilla', 'foodstore', 'clinic', 'offices', 'showroom', 'cwMoreStarters', 'custom']);
+  assert.deepEqual(shown(), ['apartments', 'poolvilla', 'foodstore', 'offices', 'showroom', 'villa', 'cwMoreStarters', 'custom']);
   const more = ids.get('cwMoreStarters');
-  assert.deepEqual([more.textContent, more.getAttribute('aria-expanded')], ['المزيد من الأمثلة (7)', 'false']);
+  assert.deepEqual([more.textContent, more.getAttribute('aria-expanded')], ['المزيد من الأمثلة (6)', 'false']);
   more.click();
-  assert.deepEqual(shown(), [...briefStarters.map(s => s.id), 'cwMoreStarters', 'custom'], 'all thirteen, in place');
-  assert.deepEqual([more.textContent, more.getAttribute('aria-expanded'), focused], ['أمثلة أقل', 'true', chip('villa')]);
+  assert.deepEqual(shown(), [...briefStarters.map(s => s.id), 'cwMoreStarters', 'custom'], 'all twelve, in place');
+  assert.deepEqual([more.textContent, more.getAttribute('aria-expanded'), focused], ['أمثلة أقل', 'true', chip('courtyard')]);
   more.click(); more.click();
 
   // A warehouse example sets the type as «نوع المبنى» would, and fills the land and floors.
@@ -444,22 +445,22 @@ await check('the examples show the range, set their type, and route the others t
   assert.deepEqual(['cwType', 'cwWidth', 'cwDepth', 'cwLevels'].map(id => String(ids.get(id).value)), ['warehouse', '73', '80', '2']);
   assert.equal(ids.get('cwStarterRoute').hidden, true);
   assert.equal(editor.designerExample(), null);
-  // A clinic is not the quick generator's: the type stays, the note says where it goes.
-  chip('clinic').click(); ids.get('cwReplaceBrief').click();
-  assert.equal(ids.get('cwBrief').value, briefStarters.find(s => s.id === 'clinic').text);
+  // A showroom is not the quick generator's: the type stays, the note says where it goes.
+  chip('showroom').click(); ids.get('cwReplaceBrief').click();
+  assert.equal(ids.get('cwBrief').value, briefStarters.find(s => s.id === 'showroom').text);
   assert.deepEqual(typeChanges, ['warehouse'], 'no type is set for it');
-  assert.deepEqual(['cwWidth', 'cwDepth', 'cwLevels'].map(id => String(ids.get(id).value)), ['25', '30', '2']);
-  assert.deepEqual(routedTo, ['clinic']);
-  assert.deepEqual(editor.designerExample(), {id: 'clinic', label: 'مجمع عيادات صغير'});
+  assert.deepEqual(['cwWidth', 'cwDepth', 'cwLevels'].map(id => String(ids.get(id).value)), ['20', '40', '2']);
+  assert.deepEqual(routedTo, ['showroom']);
+  assert.deepEqual(editor.designerExample(), {id: 'showroom', label: 'معرض مع مستودع خلفي'});
   assert.equal(ids.get('cwStarterRoute').hidden, false);
   assert.equal(ids.get('cwStarterRoute').textContent,
-    '«مجمع عيادات صغير» يصمّمه «صمّم بالذكاء الاصطناعي» أدناه؛ التوليد السريع للسكني والمستودعات فقط. عدّل الوصف كما تريد، ثم اضغط «صمّم المشروع بالكامل».');
-  assert.equal(JSON.parse(stored.get('draft')).designerExample, 'clinic', 'the draft keeps where it goes');
+    '«معرض مع مستودع خلفي» يصمّمه «صمّم بالذكاء الاصطناعي» أدناه؛ التوليد السريع للسكني والمستودعات فقط. عدّل الوصف كما تريد، ثم اضغط «صمّم المشروع بالكامل».');
+  assert.equal(JSON.parse(stored.get('draft')).designerExample, 'showroom', 'the draft keeps where it goes');
   // Editing keeps it; a residential example sets the type back; the draft restores it.
-  ids.get('cwBrief').value += '\nأبغى مدخلًا للإسعاف.'; ids.get('cwBrief').dispatchEvent({type: 'input', bubbles: true});
-  assert.equal(editor.designerExample()?.id, 'clinic');
+  ids.get('cwBrief').value += '\nأبغى مدخلًا للشاحنات.'; ids.get('cwBrief').dispatchEvent({type: 'input', bubbles: true});
+  assert.equal(editor.designerExample()?.id, 'showroom');
   editor.fill(null, null);
-  assert.equal(editor.designerExample()?.id, 'clinic', 'restored from the draft');
+  assert.equal(editor.designerExample()?.id, 'showroom', 'restored from the draft');
   assert.equal(ids.get('cwStarterRoute').hidden, false);
   chip('poolvilla').click(); ids.get('cwReplaceBrief').click();
   assert.deepEqual(typeChanges, ['warehouse', 'residential']);

@@ -105,6 +105,9 @@ def failure_message(code):
     else the plain «لم يكتمل التصميم»."""
     if code in SIZE_REFUSALS:
         return _ERRORS[TOO_LARGE]
+    if code == CLOSED_TYPE:
+        import acs_type_scopes as TS
+        return TS.design_job_message()       # read after the paid run; nothing saved or served (S1)
     if code in _ERRORS:
         return message(code)
     import acs_workspace_service as SERVICE
@@ -240,6 +243,17 @@ def _provider_stopped(row):
     return row.get("error_code") in D.PROVIDER_FAILURES or stopped in D.PROVIDER_FAILURES
 
 
+CLOSED_TYPE = "TRIAL_TYPE_CLOSED"
+
+
+def files_withheld(row):
+    """True for a design refused at its admission because its own type is closed
+    during the trial (FB-01, S1): its drawings, model and report are a clinic's or
+    a hospital's, so none is served or copied to our Storage. The run still counts
+    against the account's designs (counts_as_design): it was paid for."""
+    return isinstance(row, dict) and row.get("error_code") == CLOSED_TYPE
+
+
 def counts_as_design(row):
     """Audit UXD-09: whether this design run is one of the account's designs, as
     designs_counted counts it: a session was opened and the provider did not stop it."""
@@ -317,7 +331,7 @@ def design_command(command):
     from acs_workspace_service import checked_command
     out = checked_command(command, {"job_id", "brief", "expected_head", "confirmed",
                                     "source_id", "source_mode", "source_read", "requirements", "reread",
-                                    "draw_kit"})
+                                    "draw_kit", "building_type"})
     if "reread" in out and (out["reread"] is not True or out.get("source_id") is None):
         raise PlanError("INVALID_PLAN_SOURCE", "«اقرأ الملف من جديد» يكون مع مخطط محفوظ.")
     # The page never sends it: how the owner's and QA's accounts asked for one
@@ -335,12 +349,46 @@ def design_command(command):
         raise PlanError("DESCRIPTION_REQUIRED", "اكتب وصف المشروع أولًا.")
     if len(brief.strip()) > D.BRIEF_MAX_CHARS:
         raise PlanError("DESCRIPTION_TOO_LONG", brief_length_message(len(brief.strip())))
+    chosen = chosen_type(out)
+    closed_types_refused(brief, chosen)  # FB-01: before any job, quota or paid call
+    if out.get("source_id") is not None:
+        # A design from a saved plan needs the owner's type first (FB-01 re-review):
+        # the drawing and PLAN_BRIEF may name none, and a clinic drawn from it would be saved.
+        import acs_type_scopes as TS
+        TS.refuse_untyped_upload(chosen)
     expected = out.get("expected_head")
     if expected is not None and (not isinstance(expected, str) or len(expected) > 160):
         raise PlanError("STALE_REVISION", "معرّف النسخة غير صالح.")
     if "requirements" in out:
         out["requirements"] = stated_requirements(out["requirements"], brief)
     return out
+
+
+def chosen_type(out):
+    """The owner's choice of type sent with a design (building_type: a type chip, an
+    answer), lower case, else None; any other value is refused, as the quick
+    generator refuses it."""
+    chosen = out.get("building_type")
+    if chosen is None:
+        return None
+    import acs_programs as P
+    if not isinstance(chosen, str) or P.program(chosen) is None:
+        raise PlanError("INVALID_BUILDING_TYPE", "اختر نوع المبنى من القائمة.")
+    out["building_type"] = chosen.lower()
+    return out["building_type"]
+
+
+def closed_types_refused(brief, chosen=None):
+    """A design of a type closed during the trial (FB-01, acs_programs.json
+    "trial_closed") is refused by the type the brief resolves to; words that name
+    a closed type and an open one equally are asked about, as the quick generator
+    asks, never designed. The brief carries the owner's answer as «نوع المبنى: …»
+    (building-type.mjs forDesigner); ``chosen`` is his choice sent as building_type."""
+    import acs_type_scopes as TS
+    TS.refuse_closed(brief, chosen)
+    question = TS.closed_tie(brief, chosen)
+    if question:
+        raise PlanError("TYPE_CHOICE_NEEDED", question + " اختر نوع المبنى فوق الوصف ثم أعد الطلب.")
 
 
 def held_rows(command):
@@ -360,6 +408,7 @@ def held_rows(command):
         raise PlanError("DESCRIPTION_REQUIRED", "اكتب وصف المشروع أولًا.")
     if len(brief.strip()) > D.BRIEF_MAX_CHARS:
         raise PlanError("DESCRIPTION_TOO_LONG", brief_length_message(len(brief.strip())))
+    closed_types_refused(brief)          # said before the owner confirms the design
     stated = stated_requirements(out["requirements"], brief) if "requirements" in out else []
     rows = []
     for row in D.requirements_for(None, stated, brief):
@@ -935,13 +984,55 @@ def _building(session_id, project_id, client):
     if type(newest.get("size_bytes")) is int and newest["size_bytes"] > BUILDING_RAW_MAX_BYTES:
         raise _refuse(TOO_LARGE)
     _, raw = D.download(session_id, newest["file_id"], client, tag=D.PRODUCT_TAG, project_id=project_id)
-    return parsed_building(raw)
+    return parsed_building(raw, _program_bytes(session_id, project_id, client, files))
 
 
-def parsed_building(raw):
+# program.json is where the designer writes the building type (acs_agent_designer:
+# «Understand: write program.json - building type, …»); building.json has no type
+# field. Read only for that type, bounded; never fails an import.
+PROGRAM_RAW_MAX_BYTES = 512 * 1024
+_PROGRAM_TYPE_KEYS = ("building_type", "type", "buildingType", "building_use", "use", "typology")
+
+
+def _program_bytes(session_id, project_id, client, files):
+    """The run's newest program.json, or None when it is missing, too large or unreadable."""
+    try:
+        found = [f for f in files if f.get("filename") == "program.json"]
+        if not found or (type(found[-1].get("size_bytes")) is int and found[-1]["size_bytes"] > PROGRAM_RAW_MAX_BYTES):
+            return None
+        _, raw = D.download(session_id, found[-1]["file_id"], client, tag=D.PRODUCT_TAG, project_id=project_id)
+        return raw if isinstance(raw, (bytes, bytearray)) and len(raw) <= PROGRAM_RAW_MAX_BYTES else None
+    except Exception:
+        return None
+
+
+def program_type(raw):
+    """The building type program.json states, as written («عيادة أسنان», "clinic",
+    {"value": "مستوصف", "basis": "stated"}), or None. Its top level and one level
+    under "building", "project" or "program"."""
+    try:
+        program = json.loads(bytes(raw).decode("utf-8")) if raw is not None and len(raw) <= PROGRAM_RAW_MAX_BYTES else None
+    except (UnicodeDecodeError, ValueError, RecursionError, TypeError):
+        return None
+    if not isinstance(program, dict):
+        return None
+    places = [program] + [program[k] for k in ("building", "project", "program") if isinstance(program.get(k), dict)]
+    for place in places:
+        for key in _PROGRAM_TYPE_KEYS:
+            value = place.get(key)
+            if isinstance(value, dict):
+                value = next((value[k] for k in ("value", "id", "type", "name", "en", "ar")
+                              if isinstance(value.get(k), str) and value[k].strip()), None)
+            if isinstance(value, str) and value.strip():
+                return value.strip()[:200]
+    return None
+
+
+def parsed_building(raw, program=None):
     """building.json's bytes as the review's model: read, checked and normalised
     (acs_agent_designer.normalise_building), the same for a run's import and a
-    re-import of its stored file."""
+    re-import of its stored file. ``program``: the run's program.json bytes, whose
+    type counts when building.json names none (FB-01 re-review)."""
     if len(raw) > BUILDING_RAW_MAX_BYTES:
         raise _refuse(TOO_LARGE)
     try:
@@ -952,6 +1043,12 @@ def parsed_building(raw):
         raise _refuse("DESIGNER_OUTPUT_INVALID")
     building = D.normalise_building(building)
     _without_authority(building)
+    import acs_type_scopes as TS
+    if TS.plan_closed(building, program_type(program)) is not None:
+        # Its own type before its size (FB-01, S1): a hospital too large to save is
+        # still a hospital, so its files are withheld like any other (files_withheld).
+        # Its type is building.json's, else program.json's, else its clinical rooms'.
+        raise PlanError(CLOSED_TYPE, TS.design_job_message())
     if compact_bytes(building) > _max_bytes():
         raise _refuse(TOO_LARGE)            # what the review would refuse, said before it runs
     return building
@@ -1007,6 +1104,11 @@ def admit(store, project_id, actor_id, row, building):
     brief = command.get("brief") or ""
     admitted = {"brief": brief, "requirements": D.requirements_for(building, stated, brief),
                 "expected_head": row.get("expected_head")}
+    # The design's own type is the last check, whatever the brief or the upload said
+    # (FB-01, B1): one of a type closed during the trial is not saved; the job fails
+    # with TRIAL_TYPE_CLOSED and its files are not served (files_withheld).
+    import acs_type_scopes as TS
+    TS.refuse_closed_plan(building, brief, command.get("building_type"), read_from_file=False)
     # A stated room size the designer could not fit, with the largest clear size
     # that fits and why, rides on the owner's row as «مقاس مقترح» (owner 2026-12-01).
     import acs_room_dimensions as RD
@@ -1435,8 +1537,11 @@ def _fail_finished(store, project_id, row, code, client=None, checkpoint=None):
     our own Storage like a saved design's, so the paid files are never lost.
     ``checkpoint`` adds what the run's end showed: how many files it kept, and
     the provider's code when the provider stopped it."""
+    if code == CLOSED_TYPE:
+        # A design of a type closed during the trial (S1): nothing of it is kept.
+        checkpoint = dict(checkpoint or {}, files=0)
     failed = _fail(store, project_id, row, code, checkpoint, client)
-    mirror_later(store, project_id, failed, client)
+    mirror_later(store, project_id, failed, client)    # none for a withheld design (_kept)
     return failed
 
 
@@ -1658,7 +1763,7 @@ def _kept(row):
     after its session wrote files: live 2026-11-29, a hospital too large to save)
     and its session is known. A run still going, or a start that opened no
     session, has nothing to keep."""
-    return (is_designer(row) and row.get("state") in ("SUCCEEDED", "FAILED")
+    return (is_designer(row) and row.get("state") in ("SUCCEEDED", "FAILED") and not files_withheld(row)
             and isinstance(row["checkpoint"].get("session_id"), str) and bool(row["checkpoint"]["session_id"]))
 
 
@@ -1760,6 +1865,7 @@ def files(project_id, row, client=None, store=None):
     job of another kind is refused."""
     if not is_designer(row):
         raise PlanError("REVISION_NOT_FOUND", "لا توجد ملفات تصميم لهذه المهمة.")
+    _refuse_withheld(row)
     stored = _stored_list(store, project_id, row)
     if stored is not None:
         return [{"file_id": e["file_id"], "filename": e["filename"], "size_bytes": e["size"]} for e in stored]
@@ -1780,9 +1886,17 @@ def file(project_id, row, file_id, client=None, store=None):
     return name, data
 
 
+def _refuse_withheld(row):
+    """A design of a type closed during the trial serves no file (S1)."""
+    if files_withheld(row):
+        raise PlanError("REVISION_NOT_FOUND", "ملفات هذا التصميم غير متاحة: وجدناه لمبنى صحي، "
+                        "وهذا النوع غير متاح في الفترة التجريبية بعد.")
+
+
 def _file(project_id, row, file_id, client=None, store=None):
     if not is_designer(row):
         raise PlanError("REVISION_NOT_FOUND", "لا توجد ملفات تصميم لهذه المهمة.")
+    _refuse_withheld(row)
     stored = _stored_list(store, project_id, row)
     if stored is not None:
         entry = next((e for e in stored if e["file_id"] == file_id), None)
@@ -1863,7 +1977,8 @@ def recoverable(row):
     # Refused at the save, by the review's or the store's own code. A run that
     # wrote no readable building (the designer's codes) or one too large for a
     # version would be refused the same way again: not offered.
-    refused_at_save = not (isinstance(code, str) and code.startswith("DESIGNER_")) and code not in SIZE_REFUSALS
+    refused_at_save = not (isinstance(code, str) and code.startswith("DESIGNER_")) and code not in SIZE_REFUSALS \
+        and code != CLOSED_TYPE           # a type closed during the trial is refused again (S1)
     return (is_designer(row) and row.get("state") == "FAILED" and not row.get("revision_id") and refused_at_save
             and isinstance(checkpoint.get("session_id"), str) and bool(checkpoint["session_id"]))
 
@@ -1889,6 +2004,18 @@ def stored_building(store, project_id, row):
     if hashlib.sha256(raw).hexdigest() != found[-1]["sha256"]:
         raise _reimport_refusal("DESIGNER_FILES_CORRUPT")
     return raw
+
+
+def stored_program(store, project_id, row):
+    """The design's program.json as kept in our Storage, its sha256 checked, else None."""
+    try:
+        found = [e for e in stored_manifest(store, project_id, row["id"]) or () if e["filename"] == "program.json"]
+        if not found:
+            return None
+        raw = object_request(store, "GET", object_name(project_id, row["id"], found[-1]["file_id"]))
+        return raw if hashlib.sha256(raw).hexdigest() == found[-1]["sha256"] else None
+    except Exception:
+        return None
 
 
 def reimport_ready(store, project_id, row):
@@ -2004,7 +2131,7 @@ def reimport(store, project_id, actor_id, command):
     if later is None:
         raise _reimport_refusal("DESIGNER_REIMPORT_NONE")
     try:
-        building = parsed_building(stored_building(store, project_id, row))
+        building = parsed_building(stored_building(store, project_id, row), stored_program(store, project_id, row))
     except PlanError as exc:
         if exc.code in ("DESIGNER_OUTPUT_INVALID", "DESIGNER_OUTPUT_MISSING"):
             raise _reimport_refusal("DESIGNER_FILES_CORRUPT") from None
@@ -2058,6 +2185,10 @@ def reimport(store, project_id, actor_id, command):
     stated = original.get("requirements") if isinstance(original.get("requirements"), list) else []
     brief = original.get("brief") or ""
     admitted = {"brief": brief, "requirements": D.requirements_for(building, stated, brief), "expected_head": expected}
+    # A design of a type closed during the trial (FB-01) is not imported again.
+    import acs_type_scopes as TS
+    TS.refuse_closed(brief, original.get("building_type"))
+    TS.refuse_closed_plan(building, brief, original.get("building_type"), read_from_file=False)
     import acs_room_dimensions as RD
     RD.proposals(building, admitted["requirements"])
     head = _comparable(ws.get(expected)) if expected is not None else None
