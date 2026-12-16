@@ -295,6 +295,23 @@ const acrossClauses=/(?:^|[\s،,])و?(?:اذا|ان|لو(?!\s+(?:سمحت|سمح
 // صغير») is about that item, asked about by itself (unclearItems), and reaches no other clause.
 const negatedExcept=/(?:^|[\s،,])و?(?:بدون|بلا|لا|ما|مو|مب|مش|ممنوع)\s[^،,.؛;\n]*?(?:الا|سوى|عدا|ماعدا)(?![\p{L}])/gu;
 const reachesAcross=text=>acrossClauses.test(text.replace(groundExcluded,' ').replace(negatedExcept,' '));
+// FB-46: a ruling-out clause («بدون قبو»، «، ولا يوجد مجلس») runs from its word to the clause's end and
+// qualifies only what it names. One that holds no number leaves the sentence's counts as they are
+// (acs_brief_check.extract reads them so): «فيلا دورين 5 غرف نوم وبدون قبو» keeps its 5 bedrooms. The
+// ruled-out item is read over the whole brief (ruledMentions), not here.
+// «لا تشمل القبو»، «بدون احتساب الملحق» say what a count covers: the sentence stays asked about.
+const ruledClause=/(?<![\p{L}\p{N}])و?(?:بدون|بلا|لا|ليس)\s[^،,.؛;:\n]*/gu;
+const ruledScope=/(?:تشمل|يشمل|شامل|تحسب|يحسب|حساب|احتساب|تتضمن|يتضمن|ضمن|بما\s+في|بما\s+فيه)/u;
+const countInRuled=/[0-9]|(?<![\p{L}])(?:واحد|اثن|اثنت|ثنت|ثلاث|اربع|خمس|ست|سبع|ثمان|تسع|عشر)/u;
+function ruledOnly(text){
+  if(!ambiguous.test(text))return null;
+  const spans=Array.from(text.matchAll(ruledClause));
+  // «بدون قبو وملحق علوي»: is the annex ruled out too? The sentence stays asked about. A second
+  // ruling-out («بدون ملحق وبدون قبو»، «بدون قبو ولا ملحق») leaves no doubt.
+  if(!spans.length||spans.some(m=>countInRuled.test(m[0])||ruledScope.test(m[0])||/\sو(?!(?:بدون|بلا|لا|ليس)\s)/u.test(m[0])))return null;
+  const rest=blank(text,ruledClause);
+  return ambiguous.test(rest)?null:spans;
+}
 // The flats on every floor: «في كل دور شقتان»، «شقتين لكل طابق»، «لكل دور ٢ شقة»،
 // «٤ شقق في كل دور»، «شقة واحدة في كل دور». A floor qualifier («في كل دور علوي»)
 // or a range («شقتين إلى ثلاث») is not one count for every floor.
@@ -2130,12 +2147,12 @@ function analyzeOwnText(brief) {
     const left=normal(rest);
     return !/[0-9]/.test(left)&&left.search(new RegExp(wordBedroom,'u'))<0&&left.search(oneLevel)<0&&left.search(new RegExp(wordLevels,'u'))<0;
   };
-  const scan=(chunk,{level='line',ctx=null,plotOnly=false,cite=chunk[0]}={})=>{
+  const scan=(chunk,{level='line',ctx=null,plotOnly=false,cite=chunk[0],lists=true}={})=>{
     const text=normal(chunk[0]);
     // A clause of a qualified sentence keeps only plot and floor facts; any other count is asked about.
     let held=false;const heldItems=[];
     const keep=(metric,role)=>{if(!plotOnly||plotMetrics.has(metric))return true;held=true;heldItems.push({metric,role});return false;};
-    floorLists(text,chunk);
+    if(lists)floorLists(text,chunk);
     const wordCounts=[
       ...Array.from(text.matchAll(new RegExp(wordBedroom,'gu')),match=>({metric:'room_count',role:'bedroom',n:bedroomWords[match.groups.word],match})),
       ...Array.from(text.matchAll(oneLevel),match=>({metric:'level_count',n:1,match})),
@@ -2157,6 +2174,16 @@ function analyzeOwnText(brief) {
       questions.push(qualifiedQuestion(text,cite));
       return;
     }
+    // FB-46: the sentence is qualified only by ruling-out clauses that hold no number. Said in one
+    // clause («فيلا دورين 5 غرف نوم وبدون قبو»), the rest of it is read; its floor list was read above
+    // with the clause, so «أرضي وأول بدون مسبح» stays set aside, as on the server. Said in a clause of
+    // its own, the other clauses are read whole (below).
+    const ruled=wordRange.test(text)?null:ruledOnly(text);
+    if(ruled&&clauses(chunk).length===1){
+      let kept=chunk[0];for(const m of ruled)kept=kept.slice(0,m.index)+' '.repeat(m[0].length)+kept.slice(m.index+m[0].length);
+      scan({0:kept,index:chunk.index},{level,ctx,plotOnly,cite,lists:false});return;
+    }
+    const ruledIn=piece=>ruled.some(m=>m.index<piece.index-chunk.index+piece[0].length&&piece.index-chunk.index<m.index+m[0].length);
     if((ambiguous.test(text)&&!areaPattern.test(text)&&!groupedMeasuredArea.test(text))||(wordCounts.length&&wordRange.test(text))){
       // Only the qualified sentence is held back; the line's other sentences are still read.
       const parts=level==='line'?sentences(chunk):[];
@@ -2164,7 +2191,7 @@ function analyzeOwnText(brief) {
       // …and in it only the qualified clause: «عمارة من ٣ أدوار على أرض ٢٠×٢٥ متر، في كل دور
       // شقتان» still gives the plot and the floors.
       const pieces=level!=='clause'&&!reachesAcross(text)?clauses(chunk):[];
-      if(pieces.length>1){for(const piece of pieces)scan(piece,{level:'clause',ctx:{text,cite:chunk[0]},plotOnly:true});return;}
+      if(pieces.length>1){for(const piece of pieces)scan(piece,{level:'clause',ctx:{text,cite:chunk[0]},plotOnly:!ruled||ruledIn(piece)||plotOnly});return;}
       if(perFloorFlats(text,chunk,ctx||{text,cite:chunk[0]}))return;
       if(flatClauseRead(chunk))return;
       if(/[0-9]/.test(text)||wordCounts.length)if(wordCounts.length||quantityHints.some(hint=>hint.test(text)))questions.push(qualifiedQuestion(text,cite));
