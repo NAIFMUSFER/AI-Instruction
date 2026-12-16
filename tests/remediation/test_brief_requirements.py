@@ -334,9 +334,12 @@ class Reading(unittest.TestCase):
                 "فيلا دورين، غرفة نوم رئيسية بحمام ملحق": 2,
                 # FB-04 round 3 (GM decision 4): an annex left unclear is no storey until he answers
                 "فيلا دورين بدون قبو وملحق علوي": 2,
-                # still not held: the annex or basement may be a storey the count leaves out
-                "ثلاثة أدوار وقبو": None, "فيلا دورين وملحق علوي": None, "عمارة ٣ أدوار. وفيها قبو للمواقف.": None,
-                "عمارة ٣ أدوار غير القبو": None, "عمارة ٣ أدوار لا تشمل القبو": None, "فيلا دورين وملحق، تصميم شامل": None}
+                # FB-05 (D1-39): a basement is below the storeys counted, so the count is held, as
+                # the page's reader holds it (test_extra_level_question.mjs) and storeys_drawn counts
+                "ثلاثة أدوار وقبو": 3, "عمارة ٣ أدوار. وفيها قبو للمواقف.": 3,
+                "عمارة ٣ أدوار غير القبو": 3, "عمارة ٣ أدوار لا تشمل القبو": 3,
+                # still not held: the annex may be a storey the count leaves out (FB-41 asks)
+                "فيلا دورين وملحق علوي": None, "فيلا دورين وملحق، تصميم شامل": None}
         for brief, count in held.items():
             with self.subTest(brief=brief):
                 rows = by_metric(B.extract(brief), "level_count")
