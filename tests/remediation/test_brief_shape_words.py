@@ -312,7 +312,9 @@ class TheServerAddsTheRow(unittest.TestCase):
             with self.subTest(command=command):
                 rows = S.stated_rows(command)
                 self.assertEqual([r["label"] for r in shape_rows(rows)], labels)
-                self.assertEqual([r for r in rows if r.get("metric") != BC.SHAPE_METRIC], S.stated_size_rows(command))
+                # FB-06: the designer's rows (the plot, the docks) are the brief's too; the rest is the sizes.
+                self.assertEqual([r for r in rows if r.get("metric") != BC.SHAPE_METRIC
+                                  and r.get("metric") not in S.DESIGNER_METRICS], S.stated_size_rows(command))
         taken = [{"id": "brief-shape", "metric": "unit_count", "expected": 6, "source": "inferred", "confirmed": True}]
         self.assertEqual([r["id"] for r in shape_rows(S.stated_rows({"brief": "صالة دائرية", "requirements": taken}))],
                          ["read-brief-shape"], "an id the page used is not taken twice")

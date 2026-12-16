@@ -755,6 +755,53 @@ def stated_sizes_text(requirements):
 
 ENTRANCE_METRIC = "stated_entrance_side"
 
+# FB-06 (D1-03): the brief's numbers the designer's path holds (acs_agent_designer.
+# requirements_for) and the quick path left out: «مسبح 8 × 4 م»، «غرفة نوم رئيسية بمساحة 24 م²»،
+# «مواقف لسيارتين»، «بارتفاع صافٍ 10 م»، «4 أبواب تحميل»، «وغرفة خادمة». stated_rows adds each as
+# the review's row, as the designer's path does, unless the command already holds the same thing
+# another way (_held_otherwise). A room size is stated_size_rows'; a storey count is the levels
+# field's (level_count) and its cap cap_rows'.
+DESIGNER_METRICS = ("stated_plot_m", "stated_room_count", "stated_room_area_m2", "stated_setback_m",
+                    "stated_parking_count", "stated_pool_size_m", "stated_dock_count", "stated_clear_height_m",
+                    "stated_units_per_level", "stated_space_present", "stated_other_area_m2")
+
+
+def _held_otherwise(row, requirements, command):
+    """Whether the command already holds what the brief row ``row`` states: a row of the same
+    metric about the same thing, the table's row for it (a room count by role, the dock count,
+    the flats), or the plot the page sends (its size, its setbacks, its parking count). The
+    page's own value is the owner's latest word, so the brief's is not added beside it."""
+    import acs_brief_check as BC
+    rows = [r for r in requirements if isinstance(r, dict)]
+    metric = row["metric"]
+    plot = command.get("plot") if isinstance(command.get("plot"), dict) else None
+    same = [r for r in rows if r.get("metric") == metric]
+    if metric == "stated_plot_m":
+        return plot is not None or bool(same) or any(r.get("metric") in ("site_width_m", "site_depth_m") for r in rows)
+    if metric == "stated_setback_m":
+        sides = (plot or {}).get("setbacks_m")
+        return bool(sides) or any(r.get("side") == row.get("side") for r in same)
+    if metric == "stated_parking_count":
+        parking = (plot or {}).get("parking")
+        return bool(same) or (isinstance(parking, dict) and parking.get("count") is not None)
+    if metric == "stated_dock_count":
+        return bool(same) or any(r.get("metric") in ("dock_count", "min_dock_count", "min_dock_count_by_zone_role")
+                                 for r in rows)
+    if metric == "stated_units_per_level":
+        return bool(same) or any(r.get("metric") == "unit_count" for r in rows)
+    if metric == "stated_room_count":
+        roles = BC.FAMILIES.get(row.get("family"), (set(),))[0] | {row.get("family")}
+        return (any(r.get("family") == row.get("family") for r in same)
+                or any(r.get("metric") == "room_count" and r.get("role") in roles for r in rows))
+    if metric == "stated_space_present":
+        return any(r.get("key") == row.get("key") for r in rows) or any(
+            r.get("metric") == "room_count" and r.get("role") == row.get("key") for r in rows)
+    if metric in ("stated_room_area_m2", "stated_other_area_m2"):
+        here = (row.get("source_span") or {}) if isinstance(row.get("source_span"), dict) else {}
+        return any(r.get("label") == row.get("label") or (isinstance(r.get("source_span"), dict) and here
+                   and r["source_span"].get("start") == here.get("start")) for r in same)
+    return bool(same)      # pool size, clear height: one each
+
 
 def stated_rows(command):
     """stated_size_rows, and the side the brief states for the main or guests' entrance
@@ -810,6 +857,9 @@ def stated_rows(command):
                 continue
         elif BC.every_path(row):
             if command.get("source_id") or (row["metric"], row.get("key") or row.get("family"), span(row)) in sent:
+                continue
+        elif row.get("metric") in DESIGNER_METRICS:
+            if command.get("source_id") or command.get("program") is not None or _held_otherwise(row, requirements, command):
                 continue
         elif row.get("metric") not in BC.NOT_DONE_METRICS or BC.plain(row["label"]) in shapes:
             continue
