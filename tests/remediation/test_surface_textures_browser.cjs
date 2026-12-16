@@ -100,10 +100,39 @@ const colours=samples=>new Set(samples).size;
 // The look before this feature: the pattern as its map, its relief as a bump map (the ground's
 // paving has none), no normal map.
 const generated=rows=>rows.length>0&&rows.every(row=>row.pattern&&!row.photo&&!row.normal&&(row.bump||row.pattern==='paving'));
+const GLBS=new Map();
 async function exported(page){
  const [download]=await Promise.all([page.waitForEvent('download',{timeout:60000}),page.evaluate(()=>document.getElementById('bGlb').click())]);
  const blob=fs.readFileSync(await download.path());
- return {bytes:blob.length,sha256:crypto.createHash('sha256').update(blob).digest('hex')};
+ const file={bytes:blob.length,sha256:crypto.createHash('sha256').update(blob).digest('hex')};
+ GLBS.set(file.sha256,blob);
+ return file;
+}
+// When two exports differ, say where: the JSON paths whose values differ, the binary chunk's
+// length, and the first bytes of it that differ. Both files are kept under logs/ for the CI
+// artifact. Only a failing comparison writes anything.
+function glbParts(blob){
+ const jsonLength=blob.readUInt32LE(12),json=JSON.parse(blob.slice(20,20+jsonLength).toString('utf8').replace(/[ \u0000]+$/,''));
+ const at=20+jsonLength,bin=at<blob.length?blob.slice(at+8,at+8+blob.readUInt32LE(at)):Buffer.alloc(0);
+ return {json,bin};
+}
+function jsonDifferences(a,b,where,out){
+ if(out.length>=40)return out;
+ if(a&&b&&typeof a==='object'&&typeof b==='object'){
+  for(const key of new Set([...Object.keys(a),...Object.keys(b)]))jsonDifferences(a[key],b[key],where+'/'+key,out);
+ }else if(JSON.stringify(a)!==JSON.stringify(b))out.push(where+': '+JSON.stringify(a)+' → '+JSON.stringify(b));
+ return out;
+}
+function explainGlb(plain,photographed,label){
+ const a=GLBS.get(plain.sha256),b=GLBS.get(photographed.sha256);
+ if(!a||!b||plain.sha256===photographed.sha256)return;
+ const dir=path.join(__dirname,'..','..','logs','glb-mismatch');
+ try{fs.mkdirSync(dir,{recursive:true});fs.writeFileSync(path.join(dir,label+'-plain.glb'),a);fs.writeFileSync(path.join(dir,label+'-photographed.glb'),b);}catch(error){console.log('GLB evidence not written: '+error.message);}
+ const pa=glbParts(a),pb=glbParts(b);
+ console.log('GLB difference ('+label+'): '+a.length+' → '+b.length+' bytes; binary chunk '+pa.bin.length+' → '+pb.bin.length);
+ for(const line of jsonDifferences(pa.json,pb.json,'',[]))console.log('  json '+line);
+ const first=pa.bin.findIndex((value,index)=>value!==pb.bin[index]);
+ if(first>=0)console.log('  binary differs first at byte '+first);
 }
 async function chooseStart(page,id){
  if(!await page.locator('#guestStartDialog').evaluate(element=>element.open))await page.locator('#guestStart').click();
@@ -161,7 +190,9 @@ async function photographs(browser,size,tier,plainExport){
  same([rebuilt.state,rebuilt.photographed===rebuilt.materials,run.asked.length],['ready',true,requests],size.name+': a rebuild reuses what is in memory');
  // 4. An export carries what it carried before the photographs existed.
  if(plainExport){
-  same(await exported(page),plainExport,size.name+': the exported GLB is byte for byte the one a page without photographs exports');
+  const photographedExport=await exported(page);
+  explainGlb(plainExport,photographedExport,size.name);
+  same(photographedExport,plainExport,size.name+': the exported GLB is byte for byte the one a page without photographs exports');
   const back=await state(page);
   same([back.suspended,back.photographed===back.materials],[false,true],size.name+': the photographs are back after the export');
  }
