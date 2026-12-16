@@ -1742,7 +1742,7 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
         return turned[0], after
     def settle(value, found):
         """Try the deterministic fixes; keep each only if it adds no finding."""
-        value, found = face_street(*livable(*fit(*stack(*support(*stair(*reach(*core_gap(*trim(*uncover(value, found))))))))))
+        value, found = face_street(*livable(*fit(*stack(*support(*stair(*core_gap(*reach(*trim(*uncover(value, found))))))))))
         issues, soft = found
         core = next((i for i in issues if i.get('code') == 'RESIDENTIAL_CORE_MISSING'), None)
         if core is None or not core.get('misaligned') or dwelling_kind(value, brief, requirements) != SINGLE_DWELLING:
