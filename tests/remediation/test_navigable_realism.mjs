@@ -390,6 +390,15 @@ let checks=0;const ok=(value,message)=>{assert.ok(value,message);checks++;};
   acc.begin();
   ok(wall.material.envMapIntensity===.9&&leaf.material.envMapIntensity===.8,'inside, it keeps the room light whole (it would go dark and blue otherwise)');
   acc.end();ok(wall.material.envMapIntensity===.9&&leaf.material.envMapIntensity===.8&&scene.environment===room,'and puts the scene back as it was');
+  // Owner's iPhone, 2026-12-16 (IMG_1157): the view resized while a refinement ran (the
+  // toolbar folding as the page scrolls) and the next live frame came out stretched,
+  // because ending the refinement put back the camera's shape from before the resize.
+  // A sample leaves the camera as it found it, and ending keeps the shape it has now.
+  acc.size(64,48);acc.begin();
+  acc.sample();ok(camera.aspect===.5&&!camera.view?.enabled,'a sample leaves the camera\'s shape and view as they were');
+  camera.aspect=.8;camera.updateProjectionMatrix();const resized=camera.projectionMatrix.elements.slice();
+  acc.sample();ok(camera.aspect===.8,'a resize between samples is kept by the next sample');
+  acc.end();ok(camera.aspect===.8&&camera.projectionMatrix.elements.every((v,i)=>Math.abs(v-resized[i])<1e-12),'ending the refinement keeps the view\'s new shape: '+camera.aspect);
   acc.dispose();
 }
 

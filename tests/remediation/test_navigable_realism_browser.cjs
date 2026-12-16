@@ -255,6 +255,14 @@ const rest=page=>page.waitForFunction(()=>{const w=document.getElementById('cwVi
     await page.evaluate(()=>{const viewer=document.getElementById('cwViewer').acsViewer;Object.defineProperty(viewer,'renderCalls',{value:viewer.renderCalls,writable:true,configurable:true,enumerable:true});});
     assert.notEqual(probe.key.state,'refining','a key stops the refinement at once: '+JSON.stringify(probe.key));
     assert.equal(probe.live.frames,probe.key.frames,'no refined frame after the input, before its live frame');
+    // The view resized while it refines (owner's iPhone, 2026-12-16, IMG_1157: the model
+    // came out stretched): the camera takes the stage's new shape and keeps it.
+    const shapeFits=()=>page.waitForFunction(()=>{const stage=document.querySelector('.av-stage'),aspect=document.getElementById('cwViewer').acsViewer.inspect().aspect;
+      return Math.abs(aspect-stage.clientWidth/stage.clientHeight)<1e-6;},null,{timeout:60000});
+    await refineState(page,['refining']);
+    await page.setViewportSize({width:393,height:700});await shapeFits();
+    await page.waitForTimeout(400);await shapeFits();
+    await page.setViewportSize(viewport);await shapeFits();
     await refineState(page,['converged']);
     // The view only: a screenshot taller than the phone's screen ends the touch emulation
     // (pointer: coarse) for the rest of the page, and the walk's advice reads it.
