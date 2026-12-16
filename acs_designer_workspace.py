@@ -499,6 +499,11 @@ def stated_requirements(rows, brief):
     clash = plot_conflict(brief, kept)
     if clash:
         raise PlanError("BRIEF_FIELDS_CONFLICT", clash)
+    # FB-41: the storey count held while the brief names an annex or a roof room too.
+    from acs_brief_check import extra_level_conflict
+    asked = extra_level_conflict(brief, kept)
+    if asked:
+        raise PlanError("BRIEF_EXTRA_LEVEL_UNCLEAR", asked)
     return kept
 
 

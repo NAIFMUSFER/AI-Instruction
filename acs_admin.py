@@ -846,15 +846,19 @@ def spend_writer():
     """Whether the ledger key is set here, and the SQL that registers its SHA-256
     (never the key)."""
     import hashlib
-    key = os.environ.get(SPEND.KEY_ENV, "").strip()
+    key, source = SPEND.ledger_key()
     if SPEND.memory_backend_in_use():
         return {"key_set": bool(key), "memory": True,
                 "message": "بيئة تطوير أو اختبار: الدفتر في ذاكرة هذه العملية وحدها."}
     if not 32 <= len(key) <= 256:
         return {"key_set": False, "memory": False,
-                "message": "لم يُضبط ACS_SPEND_LEDGER_KEY (من 32 إلى 256 حرفًا) على الخادم، فلا يبدأ أي طلب مدفوع."}
+                "message": "لا مفتاح للدفتر على الخادم: لم يُضبط ACS_SPEND_LEDGER_KEY (من 32 إلى 256 حرفًا) "
+                           "ولا مفتاح Anthropic يُشتق منه، فلا يبدأ أي طلب مدفوع."}
     digest = hashlib.sha256(key.encode("utf-8")).hexdigest()
-    return {"key_set": True, "memory": False, "message": "مفتاح الدفتر مضبوط على الخادم.",
+    return {"key_set": True, "memory": False, "source": source,
+            "message": ("مفتاح الدفتر مضبوط على الخادم." if source == "env" else
+                        "مفتاح الدفتر مشتق على الخادم من مفتاح Anthropic (لا يُعرض). إذا تغيّر مفتاح Anthropic "
+                        "تغيّر مفتاح الدفتر، فسجّل بصمته الجديدة."),
             "sql": ("insert into acs_private.acs_spend_writer(id, key_sha256) values (true, '%s') "
                     "on conflict (id) do update set key_sha256 = excluded.key_sha256, updated_at = now();" % digest)}
 

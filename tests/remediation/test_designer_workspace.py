@@ -960,9 +960,11 @@ class Http(unittest.IsolatedAsyncioTestCase):
                   "source_span": {"start": start, "end": start + 21}, "confirmed": True}]
         status, body = await call(self.middleware, {"action": "design_rows", "brief": brief, "requirements": level})
         # «في كل دور شقتان» is read too since the study corpus (2026-12-10), as the page reads it.
+        # FB-04: «بدون قبو» is a requirement too, listed as a basement that is not drawn.
         self.assertEqual((status, body["rows"]), (200, [{"label": "عدد الأدوار", "shown": "3"},
                                                         {"label": "أبعاد الأرض", "shown": "20 × 25 م"},
-                                                        {"label": "الشقق في كل دور", "shown": "2"}]))
+                                                        {"label": "الشقق في كل دور", "shown": "2"},
+                                                        {"label": "قبو", "shown": "لا يُرسم — كما في وصفك"}]))
         status, body = await call(self.middleware, {"action": "design_rows", "brief": brief})
         self.assertIn({"label": "عدد الأدوار", "shown": "3"}, body["rows"])
         self.assertEqual([r["expected"] for r in D.requirements_for(None, [], brief) if r["metric"] == "level_count"], [3])

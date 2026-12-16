@@ -3,7 +3,7 @@
 // the same defaults; this preview only explains them before any paid call.
 // Defaults: «اشتراطات إنشاء المباني السكنية», Ministry of Municipalities and
 // Housing, July 2024 — always shown as editable assumptions, never as a ruling.
-import {IN_CLAUSE, NEGATION} from './brief-program.mjs';
+import {IN_CLAUSE, NEGATION, ruledOutWords} from './brief-program.mjs';
 export const SIDES = ['N','E','S','W'];
 export const SIDE_AR = {N:'الشمال',E:'الشرق',S:'الجنوب',W:'الغرب'};
 export const SOURCE_URL = 'https://momah.gov.sa/sites/default/files/2024-07/ashtratat%20a%27nsha%20almbany%20alsknyt%20almnshwrt%20%60ly%20mwq%60%20alwzart%20.pdf';
@@ -21,6 +21,16 @@ export const PLACEMENTS = {front_setback:'في الارتداد الأمامي �
 // the server only ever receives one of PLACEMENTS.
 export const AUTO_PLACEMENT = 'auto';
 export const PLACEMENT_CHOICES = {auto:'تلقائي: أمام المبنى أو تحته', ...PLACEMENTS};
+// S0-03: «بدون قبو» is a requirement. When the owner's words rule a basement out, «none» is
+// named for what it does and no message offers a basement; it says why, in his words
+// (acs_plot_rules.NO_BASEMENT_CHOICE and basement_ruled_out say the same).
+export const NO_BASEMENT_CHOICE = 'لا تُرسم في هذا المقترح';
+/** The owner's words that rule a basement out («بدون قبو»، «مابي قبو»), or null. */
+export const basementRuledOut = brief => ruledOutWords(brief, 'basement');
+/** «مكان المواقف»'s name for ``key``: «none» is no basement when the brief rules one out. */
+export const placementName = (key, noBasement = null) => key === 'none' && noBasement ? NO_BASEMENT_CHOICE : PLACEMENT_CHOICES[key];
+/** «؛ لا نقترح القبو لأن وصفك يقول «بدون قبو»», or '' when the brief does not rule one out. */
+export const noBasementWhy = noBasement => noBasement ? '؛ لا نقترح القبو لأن وصفك يقول «'+noBasement+'»' : '';
 
 // Arabic-Indic (٠-٩) and Extended (۰-۹) digits, Arabic decimal separator and units.
 export function parseNumber(text) {
@@ -261,7 +271,8 @@ export function villaUnitsFrontageNote(frontage) {
 // villaUnits: acs_plot_rules.villa_units (villaWithUnits) for a villa with units: the
 // villa's setbacks and coverage, its parking and one space for every other unit.
 export function preview({villa=false, villaUnits=null, levels=1, units=null, width, depth, streets=[], streetWidth=null, streetWidths={},
-                         setbacks={}, coverage=null, placement='front_setback', count=null, stall=[STALL_W, STALL_D], building=null}) {
+                         setbacks={}, coverage=null, placement='front_setback', count=null, stall=[STALL_W, STALL_D], building=null,
+                         noBasement=null}) {
   const villaRules = villa || !!villaUnits;
   const d = villaRules ? DEFAULTS.villa : DEFAULTS.apartments, warnings = [];
   const W = Number(width), D = Number(depth);
@@ -320,7 +331,8 @@ export function preview({villa=false, villaUnits=null, levels=1, units=null, wid
       : 'المواقف المطلوبة '+required+' ('+(villaUnits ? 'للفيلا وموقف لكل وحدة غيرها' : villa ? 'لفيلا على أرض '+fmt(W * D)+' م²' : '1.5 لكل شقة × '+units+' شقق')+')')
       +' ولا يتسع '+(under ? 'الدور الأرضي تحت المبنى' : 'الارتداد الأمامي')+' إلا لـ'+fit+'.';
     const lower = fit > 0 ? 'قلّل «عدد المواقف» إلى '+fit+(flats ? ' أو عدد الشقق' : '')+'، أو ' : flats ? 'قلّل عدد الشقق، أو ' : '';
-    warnings.push(head+' '+lower+'اختر في «مكان المواقف» '+(under ? '«في قبو»' : '«تحت المبنى» أو «في قبو»')+'.'
+    const none = '«'+(noBasement ? NO_BASEMENT_CHOICE : 'في قبو')+'»';
+    warnings.push(head+' '+lower+'اختر في «مكان المواقف» '+(under ? none : '«تحت المبنى» أو '+none)+noBasementWhy(noBasement)+'.'
       +(!under && street.length > 1 ? ' تُحسب المواقف على واجهة الشارع الرئيسي وحدها.' : ''));
   }
   if (placement === 'pilotis' && levels < 2) warnings.push('المواقف تحت المبنى تحتاج دورين على الأقل.');
@@ -380,7 +392,8 @@ export function plotPreflight({brief='', requirements=[], plot={}, program=null}
   const building = num(bw) && num(bd) ? [bw, bd] : null;
   const count0 = Number.isInteger(plot.parking?.count) ? plot.parking.count : Number.isInteger(parking.count) ? parking.count : null;
   const p = preview({villa, villaUnits, levels, units, width:W, depth:D, streets:filled.streets, streetWidth:filled.streetWidth,
-    streetWidths:filled.streetWidths, setbacks:filled.setbacks, coverage:num(plot.max_coverage) ? plot.max_coverage : null, placement, count:count0, stall, building});
+    streetWidths:filled.streetWidths, setbacks:filled.setbacks, coverage:num(plot.max_coverage) ? plot.max_coverage : null, placement, count:count0, stall, building,
+    noBasement:basementRuledOut(brief)});
   // ``reason`` alone is what step ١ shows before the option cards; ``message`` adds
   // what a refusal at the paid step also has to say.
   const refuse = (code, reason) => ({code, reason, message:reason+' لم يُرسل أي طلب إلى الذكاء الاصطناعي؛ عدّل «الأرض والارتدادات والمواقف» في الخطوة 1.'});

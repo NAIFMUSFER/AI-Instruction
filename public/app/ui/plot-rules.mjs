@@ -1,7 +1,7 @@
 // Step ١ plot inputs: street side(s), setbacks, coverage and parking. Empty
 // fields use labelled default assumptions that the server resolves and writes
 // into the review; nothing here is a regulatory ruling.
-import {AUTO_PLACEMENT,PLACEMENT_CHOICES,PLOT_ISSUE_NAMES,PLOT_SCOPE_NAMES,SIDES,SIDE_AR,SOURCE_TITLE,SOURCE_URL,briefPlot,frontStreet,overlay,parseNumber,plotCommand,plotPreflight,preview,summaryText,villaBrief,villaWithUnits} from '../core/plot-rules.mjs';
+import {AUTO_PLACEMENT,PLACEMENT_CHOICES,NO_BASEMENT_CHOICE,basementRuledOut,noBasementWhy,placementName,PLOT_ISSUE_NAMES,PLOT_SCOPE_NAMES,SIDES,SIDE_AR,SOURCE_TITLE,SOURCE_URL,briefPlot,frontStreet,overlay,parseNumber,plotCommand,plotPreflight,preview,summaryText,villaBrief,villaWithUnits} from '../core/plot-rules.mjs';
 import {TYPE_ISSUE_NAMES,TYPE_SCOPE_NAMES} from './review-words.mjs';
 
 const sideOptions = first => first+SIDES.map(s => '<option value="'+s+'">'+SIDE_AR[s].replace('ال','')+'</option>').join('');
@@ -97,7 +97,7 @@ export function createPlotRules(root, {storageKey, issueNames, scopeNames}) {
     const p = preview({villa, villaUnits, levels, units, width:parseNumber(value('cwWidth')), depth:parseNumber(value('cwDepth')),
       streets:filled.streets, streetWidth:filled.streetWidth, streetWidths:filled.streetWidths, setbacks:filled.setbacks,
       coverage:parsed.max_coverage ?? null, placement:at, count:parsed.parking.count ?? null,
-      building:bw > 0 && bd > 0 ? [bw, bd] : null});
+      building:bw > 0 && bd > 0 ? [bw, bd] : null, noBasement:basementRuledOut(value('cwBrief'))});
     return {p, parsed, filled};
   }
   const fits = p => p.ready && p.ok && !(p.capacity != null && p.required != null && p.capacity < p.required);
@@ -127,23 +127,34 @@ export function createPlotRules(root, {storageKey, issueNames, scopeNames}) {
   const floors = n => n === 1 ? 'دور واحد' : n === 2 ? 'دورين' : n >= 3 && n <= 10 ? n+' أدوار' : n+' دورًا';
   // One set of numbers: the flats asked for and the stalls they need, what the front setback
   // holds, and what each of the two answers keeps.
+  // S0-03: a basement the brief rules out («بدون قبو») is never offered; the choice that
+  // draws no parking is then named for what it does, and the page says why.
   function askQuestion(r) {
-    const levels = parseNumber(value('cwLevels')) || 1;
+    const levels = parseNumber(value('cwLevels')) || 1, noBasement = basementRuledOut(value('cwBrief'));
     return 'أين المواقف؟ '+flats(r.asked)+' تحتاج '+stalls(r.front.required)+'، والارتداد الأمامي '
       +(r.front.capacity > 0 ? 'يتسع لـ'+stalls(r.front.capacity)+' فقط' : 'لا يتسع لأي موقف')+'. اختر: '
       +'«تحت المبنى (بيلوتي)»: الدور الأرضي للمواقف والمدخل، فتصبح '+flats(r.fewer)+' في الأدوار فوقه تحتاج '+stalls(r.under.required)
-      +'؛ أو «في قبو»: تبقى '+flats(r.asked)+' على '+floors(levels)+'، والقبو لا يُرسم في هذا المقترح.';
+      +(noBasement ? '؛ أو «'+NO_BASEMENT_CHOICE+'»: تبقى '+flats(r.asked)+' على '+floors(levels)
+        +' ولا تُرسم المواقف، وتظهر ملاحظة في المراجعة'+noBasementWhy(noBasement)+'.'
+        : '؛ أو «في قبو»: تبقى '+flats(r.asked)+' على '+floors(levels)+'، والقبو لا يُرسم في هذا المقترح.');
   }
   function autoNote(r) {
     if (!r.auto || r.placement !== 'pilotis') return '';
-    const units = program(true).units;
+    const units = program(true).units, noBasement = basementRuledOut(value('cwBrief'));
     return 'افتراض: المواقف تحت المبنى (بيلوتي)، لأن الارتداد الأمامي '+(r.front.capacity > 0 ? 'يتسع لـ'+r.front.capacity+' مواقف' : 'لا يتسع لأي موقف')
       +' من '+r.front.required+' مطلوبة؛ فالدور الأرضي للمواقف والمدخل'+(units ? '، و'+flats(units)+' في الأدوار فوقه' : '')
-      +'. لإبقاء شقق في الأرضي اختر «في قبو» في «مكان المواقف».';
+      +'. لإبقاء شقق في الأرضي اختر «'+(noBasement ? NO_BASEMENT_CHOICE : 'في قبو')+'» في «مكان المواقف»'+noBasementWhy(noBasement)+'.';
+  }
+  // «مكان المواقف» names «none» as a basement only when the brief does not rule one out.
+  function nameChoices() {
+    const noBasement = basementRuledOut(value('cwBrief'));
+    for (const option of Array.from($('cwPlotParking')?.options || []))
+      if (option.value === 'none') option.textContent = placementName('none', noBasement);
   }
   function refresh() {
     // A plan read from the owner's file is transcribed as drawn: no plot rules (U8).
     section.hidden = value('cwType') !== 'residential' || value('cwStartMode') === 'upload';
+    nameChoices();
     let p, told = {};
     try {
       const r = resolve(), now = current(r.ask ? 'front_setback' : r.placement), stated = r.ask ? '' : autoNote(r); p = now.p;
@@ -152,7 +163,7 @@ export function createPlotRules(root, {storageKey, issueNames, scopeNames}) {
       if (r.ask) {
         askLine.textContent = askQuestion(r);
         underButton.textContent = 'المواقف تحت المبنى ('+flats(r.fewer)+')';
-        basementButton.textContent = 'المواقف في قبو ('+flats(r.asked)+')';
+        basementButton.textContent = (basementRuledOut(value('cwBrief')) ? 'المواقف لا تُرسم (' : 'المواقف في قبو (')+flats(r.asked)+')';
       }
       $('cwPlotSummary').textContent = (r.ask ? askQuestion(r) : summaryText(p, r.placement) + (stated ? ' '+stated : ''))
         + (primary() ? entranceNote(now.parsed) : now.filled.streets.length ? ' الشارع من '+SIDE_AR[now.filled.streets[0]]+' كما في وصفك.'

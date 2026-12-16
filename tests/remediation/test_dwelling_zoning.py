@@ -207,8 +207,13 @@ class TheOwnersFlat(unittest.TestCase):
         self.assertEqual(basement["levels"], ["B1"])
         self.assertEqual(basement["rooms"], ["b_parking", "b_ramp", "b_pump", "b_store"])
         self.assertIn("قبو", basement["ar"])
-        self.assertIn("لم يطلبه الوصف", basement["ar"])
-        self.assertIn("«قرار للمالك:»", basement["ar"])
+        # FB-04 round 5 (F8): «ar» reaches the owner (review_findings, «التفاصيل»): it speaks to him
+        # in the second person; the designer's protocol words stay in «designer», read by him alone.
+        self.assertIn("لم تطلبه في وصفك", basement["ar"])
+        self.assertNotIn("المالك", basement["ar"])
+        self.assertNotIn("الوصف يذكر", basement["ar"])
+        self.assertIn("لم يطلبه الوصف", basement["designer"])
+        self.assertIn("«قرار للمالك:»", basement["designer"])
         self.assertNotIn("UNASKED_STOREY", codes(self.blocking), "three storeys above ground, as asked")
 
     def test_every_finding_says_it_in_arabic_with_its_rooms(self):
@@ -396,7 +401,9 @@ class StoreysTheOwnerDidNotAskFor(unittest.TestCase):
         b = good_building(storeys=4)
         [extra] = Z.check(b, OWNER_BRIEF)[0]
         self.assertEqual((extra["code"], extra["kind"], extra["levels"]), ("UNASKED_STOREY", "extra", ["L3"]))
-        self.assertIn("رُسم 4 أدوار فوق الأرض والوصف يذكر 3", extra["ar"])
+        # FB-04 round 5 (F8): to the owner in the second person; the designer's words in «designer».
+        self.assertIn("رُسم في التصميم 4 أدوار فوق الأرض، وكتبتَ في وصفك 3؛ الدور الزائد (L3) لم تطلبه.", extra["ar"])
+        self.assertIn("رُسم 4 أدوار فوق الأرض والوصف يذكر 3", extra["designer"])
         self.assertEqual(Z.check(b, "عمارة سكنية من ٤ أدوار")[0], [])
         for level in b["levels"]:
             level.pop("kind", None)   # the roof read by its name and its stair head alone

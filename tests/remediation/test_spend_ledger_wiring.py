@@ -1025,5 +1025,59 @@ class MemoryAsYouGo(unittest.TestCase):
 
 
 
+class DerivedKey(unittest.TestCase):
+    """No ledger key typed anywhere: the server derives it from the provider key it
+    already holds, logs only its SHA-256, and an explicit key still wins."""
+    PROVIDER = "sk-ant-" + "q" * 40
+
+    def _env(self, **extra):
+        env = {k: v for k, v in os.environ.items() if k not in (SPEND.KEY_ENV, SPEND.DERIVED_FROM_ENV)}
+        env.update(extra)
+        return patch.dict(os.environ, env, clear=True)
+
+    def test_derived_from_the_provider_key_alone(self):
+        import hashlib
+        import hmac
+        with self._env(ANTHROPIC_API_KEY=self.PROVIDER):
+            key, source = SPEND.ledger_key()
+        self.assertEqual(source, "derived")
+        self.assertEqual(key, hmac.new(self.PROVIDER.encode(), b"acs-spend-ledger/1", hashlib.sha256).hexdigest())
+        self.assertNotIn(self.PROVIDER, key)
+        self.assertTrue(32 <= len(key) <= 256)
+
+    def test_an_explicit_key_wins_and_nothing_gives_nothing(self):
+        with self._env(ANTHROPIC_API_KEY=self.PROVIDER, ACS_SPEND_LEDGER_KEY="k" * 40):
+            self.assertEqual(SPEND.ledger_key(), ("k" * 40, "env"))
+        with self._env():
+            self.assertEqual(SPEND.ledger_key(), ("", None))
+        with self._env(ANTHROPIC_API_KEY="short"):
+            self.assertEqual(SPEND.ledger_key(), ("", None))
+
+    def test_the_derived_key_does_not_turn_off_the_memory_ledger_in_tests(self):
+        with self._env(ANTHROPIC_API_KEY=self.PROVIDER, ACS_ENV="test"):
+            self.assertTrue(SPEND.memory_backend_in_use())
+
+    def test_production_without_a_typed_key_uses_the_derived_one_and_logs_only_its_hash(self):
+        import hashlib
+        with self._env(ANTHROPIC_API_KEY=self.PROVIDER, ACS_ENV="production"), \
+                patch.object(SPEND.LOG, "info") as info:
+            SPEND._KEY_LOGGED.clear()
+
+            class Store:
+                def _request(self, *a, **k):
+                    return None
+            got = SPEND.backend(Store())
+            SPEND.backend(Store())
+        self.assertIsInstance(got, SPEND.PostgresBackend)
+        self.assertEqual(info.call_count, 1, "logged once")
+        fields = info.call_args.kwargs
+        self.assertEqual(fields["source"], "derived")
+        self.assertEqual(len(fields["key_sha256"]), 64)
+        self.assertNotIn(self.PROVIDER, repr(info.call_args))
+        derived = __import__("hmac").new(self.PROVIDER.encode(), b"acs-spend-ledger/1", hashlib.sha256).hexdigest()
+        self.assertEqual(fields["key_sha256"], hashlib.sha256(derived.encode()).hexdigest())
+        self.assertNotIn(derived, repr(info.call_args), "the key itself is never logged")
+
+
 if __name__ == "__main__":
     unittest.main()

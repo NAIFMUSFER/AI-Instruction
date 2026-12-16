@@ -46,10 +46,11 @@ services:
       # Unset = the steps are dropped and the admin page says so. Never sent to a browser.
       - key: ACS_JOURNEY_WRITE_KEY
         sync: false
-      # FB-02: the money ledger's write key (acs_spend_ledger), random, 32-256
-      # characters (openssl rand -hex 32). The database accepts the server's
-      # reservations only when its SHA-256 is registered (the admin page shows the
-      # line). Unset or unregistered = no paid request starts (fail closed).
+      # FB-02: the money ledger's write key (acs_spend_ledger), 32-256 characters.
+      # Optional: unset, the server derives it from ANTHROPIC_API_KEY (HMAC) and
+      # logs only its SHA-256 (spend_ledger_key). The database accepts the server's
+      # reservations only when that SHA-256 is registered (the admin page shows the
+      # line). No key or unregistered = no paid request starts (fail closed).
       - key: ACS_SPEND_LEDGER_KEY
         sync: false
       # The designer's and the photos' day caps keep their names and defaults

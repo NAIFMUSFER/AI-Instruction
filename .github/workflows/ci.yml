@@ -144,6 +144,10 @@ jobs:
                    tests/remediation/test_shape_apply.py \
                    tests/remediation/test_brief_not_done.py \
                    tests/remediation/test_negation_clause.py \
+                   tests/remediation/test_negation_requirements.py \
+                   tests/remediation/test_extra_level_question.py \
+                   tests/remediation/test_core_gap_snap.py \
+                   tests/remediation/test_layout_unmet_draft.py \
                    tests/remediation/test_landing_off_core.py \
                    tests/remediation/test_openings_half_on_cap.py \
                    tests/remediation/test_openings_free_repairs.py \
@@ -228,7 +232,10 @@ jobs:
                    tests/phase9/test_parity.js \
                    tests/phase9_1/test_parity.js \
                    tests/phase9_2/test_parity.js \
-                   tests/remediation/test_saudi_words_parity.mjs
+                   tests/remediation/test_saudi_words_parity.mjs \
+                   tests/remediation/test_negation_parity.mjs \
+                   tests/remediation/test_extra_level_question.mjs \
+                   tests/remediation/test_negation_fuzz.mjs
       - name: The JS mirrors themselves (run against the shipped page bundle)
         shell: bash
         run: |
@@ -458,6 +465,12 @@ jobs:
           bash tools/ci_run.sh --log logs/chromium-browser.log \
                --label "visitor panel words" --runner "node" \
                    tests/remediation/test_visitor_panel_words.cjs || rc=1
+          # FB-04 round 6 (decision 16): the guest draft asks what the brief leaves unclear before it
+          # draws. public-apartment-journey.yml runs this only for public/** changes; here it runs on
+          # every pull request, in a job that has node_modules and public/vendor.
+          bash tools/ci_run.sh --log logs/chromium-browser.log \
+               --label "guest draft (FB-04)" --runner "node" \
+                   tests/remediation/test_local_apartment.mjs || rc=1
           exit $rc
       - uses: actions/upload-artifact@v4
         if: always()
@@ -1277,6 +1290,7 @@ jobs:
             tests/remediation/test_brief_shape_words.mjs \
             tests/remediation/test_brief_not_done.mjs \
             tests/remediation/test_negation_clause.mjs \
+            tests/remediation/test_no_basement_parking.mjs \
             tests/remediation/test_journey_client.mjs \
             tests/remediation/test_admin_journey_line.mjs \
             tests/remediation/test_admin_spend_line.mjs \

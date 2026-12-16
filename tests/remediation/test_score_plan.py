@@ -118,8 +118,11 @@ class Requirements(unittest.TestCase):
         self.assertEqual(states["brief-2"], "matched")            # two storeys
         # The en-suite count waits for the doors: not measurable, not a difference.
         self.assertEqual(states["villa-ensuite_bedroom_count-all"], "not_measurable")
-        self.assertEqual(got["rows"], 9)
-        self.assertEqual(got["share"], round(8 / 9, 3))
+        # «بدون غرفة خادمة» is a requirement too (a negation is a requirement),
+        # and the design has no maid room.
+        self.assertEqual(states["brief-space-absent"], "matched")
+        self.assertEqual(got["rows"], 10)
+        self.assertEqual(got["share"], round(9 / 10, 3))
 
     @offline
     def test_a_stated_number_the_design_misses_and_one_not_compared_are_told_apart(self):

@@ -75,6 +75,13 @@ DESIGNER_RESERVE_ENV, DESIGNER_RESERVE_DEFAULT = "ACS_DESIGNER_RESERVE_CENTS", 5
 DESIGNER_MARGIN_ENV, DESIGNER_MARGIN_DEFAULT = "ACS_DESIGNER_RESERVE_MARGIN_CENTS", 200
 
 KEY_ENV = "ACS_SPEND_LEDGER_KEY"
+# Without ACS_SPEND_LEDGER_KEY the key is derived on the server from the provider
+# key it already holds (HMAC-SHA256, a fixed label), so no new secret has to be
+# typed anywhere. Its SHA-256 is logged once (spend_ledger_key) and shown on the
+# owner page for registration; the key itself never leaves the process. A new
+# provider key gives a new ledger key: starts are refused until it is registered.
+DERIVED_FROM_ENV = "ANTHROPIC_API_KEY"
+_DERIVE_LABEL = b"acs-spend-ledger/1"
 # The newest ledger migration this server needs; its status says it is applied.
 MIGRATION = "20261216170000"
 MEMORY_ENVS = frozenset({"development", "test"})
@@ -695,6 +702,30 @@ def memory_backend_in_use():
             and not os.environ.get("RENDER", "").strip())
 
 
+def ledger_key():
+    """(key, source): the ledger's write key, "env" or "derived", or ("", None)."""
+    import hashlib
+    import hmac
+    key = os.environ.get(KEY_ENV, "").strip()
+    if key:
+        return key, "env"
+    base = os.environ.get(DERIVED_FROM_ENV, "").strip()
+    if len(base) < 32:
+        return "", None
+    return hmac.new(base.encode("utf-8"), _DERIVE_LABEL, hashlib.sha256).hexdigest(), "derived"
+
+
+_KEY_LOGGED = set()
+
+
+def _log_key_once(key, source):
+    import hashlib
+    digest = hashlib.sha256(key.encode("utf-8")).hexdigest()
+    if digest not in _KEY_LOGGED:
+        _KEY_LOGGED.add(digest)
+        LOG.info("spend_ledger_key", source=source, key_sha256=digest)
+
+
 def backend(store):
     """The ledger for this request, or Unavailable. Never a process-local count
     in production."""
@@ -702,9 +733,10 @@ def backend(store):
         return _OVERRIDE
     if memory_backend_in_use():
         return MEMORY
-    key = os.environ.get(KEY_ENV, "").strip()
+    key, source = ledger_key()
     if not key or not 32 <= len(key) <= 256:
         raise Unavailable("ledger key not set")
+    _log_key_once(key, source)
     if store is None or not hasattr(store, "_request"):
         raise Unavailable("no signed-in store")
     if getattr(store, "acs_server", False) is True:
@@ -715,7 +747,7 @@ def backend(store):
 def watch_ready():
     """Whether the designs watcher can reach the real ledger here: its key set,
     the project's address and publishable key set, and no process-local ledger."""
-    key = os.environ.get(KEY_ENV, "").strip()
+    key = ledger_key()[0]
     return _OVERRIDE is None and not memory_backend_in_use() and 32 <= len(key) <= 256 \
         and server_store() is not None
 
