@@ -1540,7 +1540,7 @@ function confirmPaid(text,go,title='بدء توليد بالذكاء الاصط�
   for(const item of held?.items||[])el('li',item,list);
   list.hidden=!list.children.length;$('cwPaidConfirmMore').textContent=held?.more||'';
   const lines=fillNotDone($('cwPaidConfirmNotDone'),$('cwPaidConfirmNotDoneLead'),$('cwPaidConfirmNotDoneList'),notDone,notDoneLead);$('cwEditRequest').hidden=!lines.length;
-  if(typeof dialog.showModal!=='function')return Promise.resolve(window.confirm(lines.length?text+'\n'+notDoneLead(lines.length)+'\n'+lines.join('\n'):text));
+  if(typeof dialog.showModal!=='function')return Promise.resolve(window.confirm(lines.length?text+'\n'+notDoneLead(lines.length,notDone.some(i=>i?.unread))+'\n'+lines.join('\n'):text));
   return new Promise(resolve=>{dialog.returnValue='';dialog.addEventListener('close',()=>{if(dialog.returnValue==='edit')editRequest();resolve(dialog.returnValue==='go');},{once:true});dialog.showModal();$('cwCancelGenerate').focus();});
 }
 // «تعديل الطلب»: back to his description, nothing started.
@@ -1608,7 +1608,7 @@ async function generation(option) {
   const name=source.source_id?'قراءة المخطط المرفوع':'«'+(root.querySelector('[data-option="'+option+'"]')?.closest('article')?.querySelector('h2')?.textContent.replace(/\s*·\s*مقترح لك$/,'')||'البديل '+option)+'»';
   const read=source.source_id?planUpload.confirm():null;
   // B6: he reads first what ACS will not do.
-  const missing=source.source_id?[]:notDoneRows(program.requirements,{drawing:true});
+  const missing=source.source_id?[]:await quickNotDone(program);
   if(!await confirmPaid(read?read.text:'سيبدأ إعداد '+name+'. يستغرق عادةً من ثلاث إلى عشر دقائق، ونحو ربع ساعة لمبنى من ثلاثة أدوار. التكلفة: حتى '+requestsText(body.max_provider_calls)+' للذكاء الاصطناعي، '+FREE_TRIAL+'؛ هذا حد أعلى ولا يُستخدم منه إلا ما يلزم. يمكنك مغادرة الصفحة والعودة لمتابعته.',read?read.go:'ابدأ التوليد',read?.title,null,missing)){status(read?'لم تبدأ القراءة، ولم يُستخدم أي طلب للذكاء الاصطناعي.':'لم يبدأ التوليد، ولم يُستخدم أي طلب للذكاء الاصطناعي.');return;}
   beginJob(body.job_id,null,!!read);
   Object.assign(body,plot);
@@ -1651,23 +1651,26 @@ const HELD_NONE='لم نقرأ في وصفك رقمًا أو عنصرًا نرا
 // Advisory rows (a shape drawn straight, an element not drawn yet) never hold the design
 // back: they are listed apart, in notDone (B6).
 async function designHeld(brief,requirements,source){
-  let items=null,notDone=[];
+  let items=null,notDone=null;
   try{
     const read=await api({action:'design_rows',brief,...(source.source_id?{source_id:source.source_id}:{}),...(requirements.length?{requirements}:{})});
     if(Array.isArray(read?.rows)){
       const rows=read.rows.filter(r=>typeof r?.label==='string'&&typeof r?.shown==='string'&&r.label&&r.shown).slice(0,40);
       items=rows.filter(r=>r.advisory!==true).map(r=>r.label+': '+r.shown);
-      notDone=rows.filter(r=>r.advisory===true).map(r=>({label:r.label,shown:r.shown})).slice(0,16);
+      notDone=rows.filter(r=>r.advisory===true).slice(0,16);
     }
   }catch(e){
     // The plot in the fields is not the one the brief says (acs_brief_check.plot_conflict):
     // said now, before the paid dialog, as the start itself would refuse it.
     if(e?.code==='BRIEF_FIELDS_CONFLICT'||e?.code==='BRIEF_EXTRA_LEVEL_UNCLEAR')throw e;
-    items=null;notDone=[];
+    items=null;notDone=null;
   }
   if(!items)items=statedText(requirements).split('، ').filter(Boolean);
   return items.length?{lead:HELD_LEAD,items,more:HELD_REST,notDone}:{lead:'',items:[],more:HELD_NONE,notDone};
 }
+// FB-06 (D1-12): the quick run lists what the server reads (design_rows), else the page's rows.
+async function quickNotDone(p){let s=null;try{s=briefEditor.stated(p.brief,true);}catch(e){}
+  return (s&&(await designHeld(s.requirements.length?s.brief:p.brief,s.requirements,{})).notDone)||notDoneRows(p.requirements,{drawing:true});}
 // ACS's own notes on a saved design (acs_designer_workspace.notices): plain Arabic, bounded.
 const designNotices=v=>Array.isArray(v)?v.filter(n=>typeof n==='string'&&n.length<=600&&/[\u0600-\u06FF]/.test(n)).slice(0,8):[];
 // Final audit FV-4: «ليس الآن» told the owner the description was saved as it was, and a new

@@ -1047,8 +1047,11 @@ def not_done_markdown(items):
             and str(i.get("shown") or "").strip()]
     if not rows:
         return ""
+    # FB-06 (D1-12): a size or an area no row read (acs_brief_check.unread_items) is listed too.
+    unread = any(i.get("unread") is True for i in rows)
     lines = ["## " + NOT_DONE_TITLE, "",
-             "ذكرتَ في وصفك ما لا يرسمه ACS بعد؛ رُسم الباقي، ولا يمنعك هذا من اعتماد التصميم:", ""]
+             ("ذكرتَ في وصفك ما لا يرسمه ACS بعد أو ما لم نقرأه آليًا؛ رُسم الباقي، ولا يمنعك هذا من اعتماد التصميم:"
+              if unread else "ذكرتَ في وصفك ما لا يرسمه ACS بعد؛ رُسم الباقي، ولا يمنعك هذا من اعتماد التصميم:"), ""]
     lines += ["- «%s»: %s" % (str(i["label"]).strip(), str(i["shown"]).strip()) for i in rows]
     return "\n".join(lines + [""])
 

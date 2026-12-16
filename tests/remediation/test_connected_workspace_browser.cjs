@@ -138,6 +138,8 @@ async function verifyPromptStarters(page,port,width){
  await page.locator('#cwConfirmed').check();
  await page.locator('#cwBriefForm button[type=submit]').click();
  await page.locator('[data-option="A"]').click();
+ // FB-06 (D1-12): the server's reading of the brief is asked first (design_rows), then the dialog opens.
+ await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
  const dialogText=await page.locator('#cwPaidConfirmText').textContent();
  // Rule 5 (live QA 2026-12-02): the cost said one way everywhere: AI requests, free in the trial; never the unexplained «الرصيد».
  assert.ok(dialogText.includes('من ثلاث إلى عشر دقائق')&&dialogText.includes('التكلفة: حتى 12 طلبًا للذكاء الاصطناعي، مجانًا في الفترة التجريبية')&&!dialogText.includes('رصيد'),'the paid confirmation states the time and the cost: '+dialogText);
