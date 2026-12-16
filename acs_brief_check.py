@@ -223,13 +223,15 @@ def _count(value):
 # A side said in words, as the owner speaks it (G-55): «خمسة ونص في أربعة» is 5.5 × 4,
 # «5 وربع» is 5.25. brief-program.mjs (SIDE) reads the same words.
 _HALF = {"نص": 0.5, "نصف": 0.5, "ربع": 0.25}
-SIDE = (r"(?:" + NUM + r"|(?<![\w])(?:" + _WORD + r")(?![\w]))(?:\s+و\s*(?:نصف|نص|ربع)(?![\w]))?")
+# FB-05 (D1-06): a side may carry the decimal comma the owner types, «٥،٧٥» or «5,75» (one or two
+# digits after it, no space), read as 5.75. A thousands comma («1,200») is not one.
+SIDE = (r"(?:\d+(?:\.\d+|[،,]\d{1,2}(?!\d))?|(?<![\w])(?:" + _WORD + r")(?![\w]))(?:\s+و\s*(?:نصف|نص|ربع)(?![\w]))?")
 
 
 def _side(value):
     """The metres of a side SIDE matched: «5.5»، «خمسه ونص» (5.5)، «اربعه وربع» (4.25)."""
     head, _, tail = value.strip().partition(" ")
-    base = float(head) if head[:1].isdigit() else float(_WORDS[head])
+    base = float(head.replace("،", ".").replace(",", ".")) if head[:1].isdigit() else float(_WORDS[head])
     tail = tail.strip().lstrip("و").strip()
     return base + _HALF.get(tail, 0.0)
 
@@ -337,17 +339,21 @@ _LISTED = re.compile(r"[،,:؛;\n]\s*$")
 # master's: a gap that joins another room with «و» hands the size to that room (final audit
 # FV-1 follow-up, 2026-12-09).
 # Likewise «صالة عائلية ودرج 4.1 × 3.4 م» is the stair's size and «مطبخ وطاولة خدمة وغسيل
-# 2.2 × 1.8 م» the laundry's (study corpus 2026-12-10).
+# 2.2 × 1.8 م» the laundry's (study corpus 2026-12-10), and «ومطبخ ومسبح 5×10» the pool's (FB-05, D1-08).
 _GAP_JOINS_ROOM = (r"\sو\s*(?:[^\s\d]+\s+)?(?:غرف|مجلس|مجالس|صال|مطبخ|مقلط|جناح|ماستر|مكتب|مستودع|مخزن"
-                   r"|دور(?:ه|تا|تي|تان|تين|ات)\s+(?:ال)?مياه|حمام|درج|ممر|غسيل)")
+                   r"|دور(?:ه|تا|تي|تان|تين|ات)\s+(?:ال)?مياه|حمام|درج|ممر|غسيل|مسبح)")
 # «صالة معيشة وطعام لـ8 أشخاص 8 × 5 م»: who a room seats is no size (study corpus 2026-12-10).
 _SEATS = r"ل\s*\d{1,3}\s+(?:اشخاص|شخص|افراد|فرد)(?![\w])"
 # «غرفتي نوم، كل واحدة نحو 3.5 × 4 م»: the size is each of those rooms' (final audit 2026-12-11, M-1).
 _EACH = r"[،,]\s*كل\s+(?:واحد[هة]?|منها|منهما)(?:\s+(?:منها|منهما))?"
 # «مسبح (استراحة صغيرة) مقاسها 10.4 × 8.3 م» is the building's size, not the pool's.
 _BUILDING_SAID = re.compile(r"(?<![\w])(?:ال)?(?:استراحه|فيلا|مبني|عماره|منزل|بيت|ارض|مشروع|بناء)(?![\w])")
-_SIZE = re.compile(_B + r"[وف]?(?P<name>" + "|".join("(?:%s)" % p for _, p, _ in _SIZE_NAMES) + r")"
-                   + r"(?P<gap>(?:(?!" + _GAP_JOINS_ROOM + r")(?:" + _SEATS + r"|" + _EACH + r"|[^\d\n.،؛:])){0,24}?)(?P<a>" + SIDE + r")" + _BY
+# FB-05 (D1-06): «مجلس الرجال: 5.75 × 5.50 م» names the room before a colon and its size right after
+# it («بأربع غرف نوم: مجلس 3.6 × 4» lists rooms: the size is the majlis's), and «٤ على ٥ م» says
+# the size with «على» (read only when a unit in metres follows the second side).
+_BY_ON = r"\s+(?:م(?:تر)?\s+)?علي\s+(?=\d+(?:[.،,]\d{1,2})?\s*(?:م|متر|مترا|امتار)(?![\w]))"
+_SIZE = re.compile(_B + r"[وف]?(?P<name>" + "|".join("(?:%s)" % p for _, p, _ in _SIZE_NAMES) + r")(?:\s*:(?=\s*\d))?"
+                   + r"(?P<gap>(?:(?!" + _GAP_JOINS_ROOM + r")(?:" + _SEATS + r"|" + _EACH + r"|[^\d\n.،؛:])){0,24}?)(?P<a>" + SIDE + r")(?:" + _BY + r"|" + _BY_ON + r")"
                    + r"(?P<b>" + SIDE + r")(?![\d.])")
 # A count is the count of a stated size (its size row holds it) only when the size is said
 # with it: «و3 غرف نوم وصالة عائلية ودرج 4.1 × 3.4 م» and «وصالتين ومطبخ … وغسيل 2.2 × 1.8 م»
@@ -722,7 +728,11 @@ def _levels(reader, stated):
     if "level_count" in stated:
         return
     start, end = _first_sentence(reader.low)
-    if extra_level(reader.low):
+    # Only an annex or a roof room the brief names leaves its count unread (FB-41: asked
+    # before any paid call). «مبنى مكاتب 4 أدوار وقبو» is four storeys and a basement (FB-05,
+    # D1-39): the count is held and storeys_drawn counts the storeys without the basement,
+    # as brief-program.mjs analyzeBrief reads it.
+    if extra_level(reader.low, above=True):
         return
     found = _found_levels(reader.low, reader.low[start:end])
     if found and len({n for _, _, n in found}) == 1:
@@ -1062,8 +1072,9 @@ def _counted(reader):
                     continue
                 n = 2 if is_dual else _count(m.group("n"))
                 around = reader.low[max(0, m.start() - 30):m.end() + 30]
-                if not n or reader.negated(m.start()) or re.search(r"(?:ل|في\s+)?كل\s+شق|للشق|per\s+(?:unit|flat)", around) \
-                        or _SIZED_AFTER.match(reader.low[m.end():m.end() + 60]):
+                if not n or reader.negated(m.start()) or _PER_FLAT.search(around) \
+                        or _SIZED_AFTER.match(reader.low[m.end():m.end() + 60]) \
+                        and (not wide or _size_holds(reader, family, n, m.start(), m.end() + 60)):
                     continue      # per flat, or the count of a stated size (its size row holds it)
                 qual = []
                 for word in m.group("qual").split():
@@ -1174,7 +1185,8 @@ _INSIDE_AFTER = re.compile(r"(?<![\w])(?:منها|منهم|احداها|احده
 _INSIDE_BEFORE = re.compile(r"(?:من\s+ضمن|ضمن|من\s+بين|(?<![\w])من|(?<![\w])احدي|(?<![\w])احد)\s*$")
 _JOINED = re.compile(r"(?:\+|[،,]|(?<![\w])[وف]|(?<![\w])مع|(?<![\w])زائد|اضافه\s+(?:الي|ل)|(?<![\w])and)\s*$")
 _OTHER_QUAL = re.compile(r"^\s*(?:[^\sو]\S*\s+)?(?:ال)?(?:اخر|اخري|اخريات|اخريان|اخريين|اخرتان|اخرتين|اضافي\S*)(?![\w])")
-_PER_FLAT = re.compile(r"(?:ل|في\s+)?كل\s+شق|للشق|per\s+(?:unit|flat)")
+# FB-05 (D1-09): «كل شاليه غرفتين نوم»، «لكل فيلا 4 غرف» are one unit's rooms, like a flat's.
+_PER_FLAT = re.compile(r"(?:ل|في\s+)?كل\s+(?:شق|شالي|فيلا|فله|استوديو)|لل(?:شق|شالي)|per\s+(?:unit|flat|chalet|villa)")
 # «كل شقة: غرفة نوم رئيسية بحمامها وثلاث غرف نوم وحمامين»: a flat's part of the brief runs
 # from «كل شقة» to the end of its sentence, or to a floor scope before that (brief-program.mjs
 # flatSpans); its counts are the flat's, however far from «كل شقة» they are said.
@@ -1660,9 +1672,14 @@ def _setbacks(reader):
 # loading are named with it.
 _CARS_N = r"(?P<n>\d{1,3}(?:,\d{3})+|\d{1,4}|" + _WORD + r")"
 _NOT_CARS = r"(?!\s+(?:لل|ل|ال)?(?:شحن|شاحن|حافل|باص|دراج|انتظار|رافع|تحميل))"
+# Readiness A09-08 (2026-12-16): one or two plain words may stand between «مواقف» and
+# its count («مواقف أمامية لـ 8 سيارات»، «مواقف قدام تكفي 10 سيارات»), and a count of
+# eleven or more names the place in the singular («المواقف ١٢ موقف»، «60 موقفًا»).
+_PLACE_WORDS = r"(?:\s+(?!(?:لل|ل|ال)?(?:شحن|شاحن|حافل|باص|دراج|انتظار|رافع|تحميل))[^\d\s،.؛:]+){0,2}"
 _PARKING = (
     (re.compile(_B + r"[وب]?" + COUNT + r"\s+مواقف" + r"(?!\s+(?:ال)?(?:شحن|شاحنات|للشاحنات|انتظار|للرافعات|رافعات))"), None),
-    (re.compile(_B + r"[وب]?مواقف\s+(?:ل|لعدد\s+)?" + _CARS_N + r"\s+سيار" + _TAIL), None),
+    (re.compile(_B + r"[وب]?مواقف" + _PLACE_WORDS + r"\s+(?:ل\s*|لعدد\s+|تكفي\s+(?:ل\s*)?)?" + _CARS_N + r"\s+سيار" + _TAIL), None),
+    (re.compile(_B + r"[وب]?" + _CARS_N + r"\s+موقفا?" + _E + _NOT_CARS), None),
     (re.compile(_B + r"[وب]?موقف(?:ان|ين)\s+(?:لل|ل)?سيار" + _TAIL), 2),
     (re.compile(_B + r"[وب]?(?:موقف\S*|مواقف)(?:\s+[^\d\s،.]+){0,2}\s+لسيارتين" + _E), 2),
     (re.compile(_B + r"[وب]?موقف(?:ان|ين)" + _E + _NOT_CARS), 2),
@@ -1726,7 +1743,7 @@ def _docks(reader):
 
 
 def _clear_height(reader):
-    m = re.search(r"ارتفاع\S*\s+(?:داخلي\s+)?صاف\S*\s*(?P<n>" + NUM + r")\s*م(?:تر)?" + _E, reader.low)
+    m = re.search(r"ارتفاع\S*\s+(?:داخلي\s+)?(?:ال)?صاف\S*\s*(?P<n>" + NUM + r")\s*م(?:تر)?" + _E, reader.low)
     if m:
         value = float(m.group("n"))
         if 2 <= value <= 60:
@@ -1810,6 +1827,15 @@ def _presence(reader):
             reader.add("stated_space_present", m.start(), m.end(), label, WHEN_SHOWN.get(when, "موجود"), 1, key=key,
                        when=when)
             break
+
+
+def _size_holds(reader, family, n, start, end):
+    """Whether a size row of ``family`` read between ``start`` and ``end`` (of the plain
+    text) holds a count of
+    ``n``: «6 محلات كل محل 5×12» has no shop size row, so its count of 6 is kept."""
+    a, b = reader.where[start], reader.where[min(end, len(reader.low)) - 1] + 1
+    return any(r["metric"] == "stated_room_size_m" and r.get("family") == family and r.get("count") == n
+               and r["source_span"]["end"] > a and r["source_span"]["start"] < b for r in reader.rows)
 
 
 def _sized(reader, family, words=None):

@@ -714,6 +714,15 @@ def _program(model: dict, text: str, requirements: list[dict]) -> list[dict]:
         elif kind == "level_count":
             actual = len(levels)
             valid_expected = type(expected) is int and expected > 0
+            # FB-05 (D1-39): «مبنى مكاتب 4 أدوار وقبو» is four storeys and a basement, «3 أدوار
+            # وميزانين» three and a mezzanine. The brief check counts the storeys without them
+            # (acs_brief_check.storeys_drawn); «3 أدوار بما فيها القبو» counts the basement.
+            # Either count that is the confirmed one holds.
+            if valid_expected and actual != expected:
+                from acs_brief_check import storey_kind
+                above = [lv for lv in levels if storey_kind(model, lv) not in ("basement", "mezzanine")]
+                if len(above) == expected:
+                    actual = len(above)
         elif kind in {"unit_count", "unit_count_per_level"}:
             per_level = [len(ids - {owner}) for ids in _level_unit_ids(model, levels)]
             if kind == "unit_count_per_level" and _pilotis_parking(model) and per_level and per_level[0] == 0:

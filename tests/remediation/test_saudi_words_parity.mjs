@@ -54,6 +54,12 @@ const briefs = [
   'مجلس بغرفة نوم ومسبح (استراحة صغيرة) مقاسها 10.4 × 8.3 م: ومجلس 5 × 6 م',
   // «كل واحدة» between the rooms and their size names each of them (final audit 2026-12-11, M-1).
   'شقة فيها غرفتي نوم، كل واحدة نحو 3.5 × 4 م، ومطبخ', 'وثلاث غرف نوم، كل منها 4 × 4 م',
+  // Counts and capacity of other building types (D1-10, readiness 2026-12-16): exam rooms,
+  // guest rooms, chalets, shops said with their size, seats, guests and worshippers.
+  'مجمع عيادات: استقبال وانتظار وست غرف كشف', 'مجمع عيادات فيه 6 غرف كشف وغرفتا فحص', 'فندق فيه 60 غرفة نزلاء',
+  'منتجع فيه 12 شاليه', 'استراحة فيها شاليهين', '6 محلات كل محل 5×12', '10 مكاتب كل مكتب 3×4', '3 غرف نوم 4×4',
+  'مطعم 120 كرسي', 'صالة فيها 4 كراسي', 'قاعة مناسبات 600 ضيف', 'مجلس 20 ضيف', 'مسجد يكفي 200 مصلي',
+  'روضة أطفال 15 فصل لحوالي 450 طفل', 'مستوصف فيه 8 عيادات', 'غرفة طعام لـ 12 شخص',
 ];
 
 const script = `
@@ -113,9 +119,10 @@ check('a ground or outside annex is no storey; an upper annex is one', () => {
 });
 
 check('the floor count a brief states is the same number on the page', () => {
-  // The page lists the count and drops it with the program when an extra storey is
-  // named (buildStatedProgram); the server holds none then (extract).
-  const pageLevels = b => statesExtraLevel(b) ? []
+  // The page lists the count and drops it with the program when an annex or a roof room is
+  // named (buildStatedProgram); the server holds none then (extract). A basement is below the
+  // storeys counted, so both hold the count beside it (FB-05, D1-39).
+  const pageLevels = b => statesExtraLevel(b, true) ? []
     : analyzeBrief(b).candidates.filter(c => c.metric === 'level_count').map(c => [c.expected, c.evidence]);
   // (from the first of these briefs on: the page also reads a list of floors past the
   // first sentence, which the server leaves to the AI reader, as before)

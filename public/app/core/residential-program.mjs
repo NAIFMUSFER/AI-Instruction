@@ -1,4 +1,4 @@
-import {flatRooms,roomTotals,NEGATION,NOT_NEEDED,IN_CLAUSE,ONLY_ASKED,EXCEPT,ruledOutWords} from './brief-program.mjs';
+import {flatRooms,roomTotals,NEGATION,NOT_NEEDED,IN_CLAUSE,ONLY_ASKED,EXCEPT,ruledOutWords,asciiNumberText} from './brief-program.mjs';
 const normalize = text => text.normalize('NFKC').replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)>0x6ef?c.charCodeAt(0)-0x6f0:c.charCodeAt(0)-0x660)).replace(/[أإآ]/g,'ا').replace(/ة/g,'ه');
 const words = {'واحد':1,'واحده':1,'اثنين':2,'اثنتين':2,'ثلاث':3,'ثلاثه':3,'اربع':4,'اربعه':4,'خمس':5,'خمسه':5,'ست':6,'سته':6};
 const quantity = v => words[v] || Number(v);
@@ -137,7 +137,11 @@ const yes = v => v === true || v === 'yes';
  *  guest WC) plus one WC per service room, no maid's or driver's room. */
 export function villaProgram({bedrooms = '', master = 'yes', bathrooms = '', maid = 'no', driver = 'no', levels = ''} = {}) {
   const beds = whole(bedrooms, 'غرف النوم', 1, VILLA_LIMITS.bedrooms) ?? VILLA_DEFAULTS.bedrooms;
-  const suite = yes(master), hasMaid = yes(maid), hasDriver = yes(driver);
+  // FB-45: «كل غرفة بحمامها» (master 'all') is every bedroom with its own bathroom, not the master alone.
+  // 'n:4' is «4 غرف بحمام خاص» counted in the brief (readVilla), never more than the bedrooms.
+  const some = /^n:([0-9]+)$/.exec(String(master ?? ''));
+  const suite = yes(master) || master === 'all' || !!some, hasMaid = yes(maid), hasDriver = yes(driver);
+  const ensuite = master === 'all' ? beds : some ? Math.min(beds, Math.max(1, Number(some[1]))) : suite ? 1 : 0;
   const auto = beds + 1 + (hasMaid ? 1 : 0) + (hasDriver ? 1 : 0);
   const typed = whole(bathrooms, 'الحمامات ودورات المياه', 1, VILLA_LIMITS.bathrooms);
   const baths = typed ?? Math.min(auto, VILLA_LIMITS.bathrooms);
@@ -147,17 +151,17 @@ export function villaProgram({bedrooms = '', master = 'yes', bathrooms = '', mai
   // several storeys the guest WC on the ground floor serves no bedroom floor, so bedrooms
   // without their own bath need a shared bathroom of their own (acs_villa_program.bathroom_least).
   const floors = Number(normalize(String(levels ?? '')).replace(/[\s\u200e\u200f]/g, '')) || 1;
-  const shared = floors > 1 && beds > (suite ? 1 : 0) ? 1 : 0;
-  const least = (suite ? 2 : 1) + shared + (hasMaid ? 1 : 0) + (hasDriver ? 1 : 0);
+  const shared = floors > 1 && beds > ensuite ? 1 : 0;
+  const least = ensuite + 1 + shared + (hasMaid ? 1 : 0) + (hasDriver ? 1 : 0);
   if (baths < least) {
     const error = new Error('الحمامات ودورات المياه (' + baths + ') أقل من الحد الأدنى لهذا البرنامج (' + least + '): '
-      + (suite ? 'حمام خاص لغرفة النوم الرئيسية و' : '') + 'دورة مياه للضيوف'
+      + (ensuite > 1 ? 'حمام خاص لكل غرفة من ' + ensuite + ' غرف نوم و' : suite ? 'حمام خاص لغرفة النوم الرئيسية و' : '') + 'دورة مياه للضيوف'
       + (shared ? ' وحمام مشترك يُدخل إليه من الممر لغرف النوم الأخرى' : '')
       + (hasMaid || hasDriver ? ' ودورة مياه لكل غرفة خدمة' : '') + '. اجعل العدد ' + least + ' أو أكثر.');
     Object.assign(error, {code: 'VILLA_BATHROOMS_TOO_FEW', count: baths, least});
     throw error;
   }
-  return {bedrooms: beds, master: suite, bathrooms: baths, autoBathrooms: typed == null, maid: hasMaid, driver: hasDriver};
+  return {bedrooms: beds, master: suite, ensuite, bathrooms: baths, autoBathrooms: typed == null, maid: hasMaid, driver: hasDriver};
 }
 // Arabic counting: 1 مفرد، 2 مثنى، 3–10 جمع، 11+ مفرد.
 const counted = (n, one, two, few, many) => n === 1 ? one : n === 2 ? two : n >= 3 && n <= 10 ? n + ' ' + few : n + ' ' + many;
@@ -166,23 +170,26 @@ export const bathroomsText = n => counted(n, 'حمام واحد', 'حمامان'
 // What the count leaves for the bedrooms without their own bath (N8), said so the owner
 // sees who uses which. None left passes only on one storey, where the guest WC serves them.
 function sharedText(p) {
-  const family = p.bedrooms - (p.master ? 1 : 0);
+  const own = ownBaths(p), family = p.bedrooms - own;
   if (family < 1) return '';
-  const rest = p.bathrooms - 1 - (p.master ? 1 : 0) - (p.maid ? 1 : 0) - (p.driver ? 1 : 0);
+  const rest = p.bathrooms - 1 - own - (p.maid ? 1 : 0) - (p.driver ? 1 : 0);
   return rest < 1 ? '، وتستخدم غرف النوم الأخرى دورة مياه الضيوف'
     : ' و' + counted(rest, 'حمام مشترك', 'حمامان مشتركان', 'حمامات مشتركة', 'حمامًا مشتركًا') + ' لغرف النوم الأخرى';
 }
+const ownBaths = p => p.ensuite ?? (p.master ? 1 : 0);
+const suiteText = p => ownBaths(p) > 1 ? (ownBaths(p) === p.bedrooms ? 'كل غرفة نوم بحمام خاص' : ownBaths(p) + ' منها بحمام خاص')
+  : p.master ? 'منها غرفة نوم رئيسية بحمام خاص' : '';
 /** One line for the owner: what the program asks for, defaults included. */
 export function villaSummary(p) {
-  return bedroomsText(p.bedrooms) + (p.master ? '، منها غرفة نوم رئيسية بحمام خاص' : '') + '؛ '
-    + bathroomsText(p.bathrooms) + ' منها دورة مياه للضيوف' + (p.master ? ' والحمام الخاص' : '')
+  return bedroomsText(p.bedrooms) + (suiteText(p) ? '، ' + suiteText(p) : '') + '؛ '
+    + bathroomsText(p.bathrooms) + ' منها دورة مياه للضيوف' + (ownBaths(p) > 1 ? ' والحمامات الخاصة' : p.master ? ' والحمام الخاص' : '')
     + (p.maid || p.driver ? ' ودورة مياه لكل غرفة خدمة' : '') + sharedText(p) + (p.autoBathrooms ? ' (تلقائي)' : '') + '؛ '
     + (p.maid ? 'غرفة خادمة' : 'بدون غرفة خادمة') + '؛ ' + (p.driver ? 'غرفة سائق' : 'بدون غرفة سائق') + '.';
 }
 /** Confirmed requirement rows for the program: [{metric, role?, expected, label}]. */
 export function villaRows(p) {
   const rows = [{metric: 'room_count', role: 'bedroom', expected: p.bedrooms, label: 'غرف النوم في الفيلا'}];
-  if (p.master) rows.push({metric: 'ensuite_bedroom_count', expected: 1, label: 'غرف نوم بحمام خاص'});
+  if (ownBaths(p)) rows.push({metric: 'ensuite_bedroom_count', expected: ownBaths(p), label: 'غرف نوم بحمام خاص'});
   rows.push({metric: 'room_count', role: 'bathroom', expected: p.bathrooms, label: 'الحمامات ودورات المياه في الفيلا'});
   if (p.maid) rows.push({metric: 'room_count', role: 'maid_room', expected: 1, label: 'غرفة الخادمة'});
   if (p.driver) rows.push({metric: 'room_count', role: 'driver_room', expected: 1, label: 'غرفة السائق'});
@@ -193,6 +200,12 @@ export function villaRows(p) {
  *  «غرفة نوم رئيسية بحمامها، وثلاث غرف نوم، وحمامين» is 4 bedrooms and 3 bathrooms, a
  *  driver's room is not a bedroom (FV-1). A total the brief leaves open, or gives only
  *  roughly or floor by floor, fills nothing; a stated minimum fills its least. */
+// FB-45 (baseline Q05, Q08): «كل غرفة بحمامها»، «كل وحده بحمامها»، «جميع الغرف بحمامات خاصة».
+const EACH_ENSUITE = /(?:^|[\s،,.])(?:[وب]?ل?كل|[وب]?جميع)\s+(?:(?:ال)?غرف[هة]?(?:\s+(?:ال)?نوم)?|واحد[هة]?|وحد[هة]|منها|منهم)\s+(?:لها\s+|فيها\s+|مع\s+)?(?:ب|ب?ال)?حمام(?:ها|ه|ات)?(?:\s|$|[،,.؛])/u;
+const EACH_ENSUITE_AFTER = /(?<![ء-ي])حمام(?:ات)?\s+(?:خاص[هة]?\s+)?ل?كل\s+(?:(?:ال)?غرف[هة]?|واحد[هة]?)(?![ء-ي])/u;
+const SUITE_WORDS = {اثنتين: 2, اثنين: 2, ثلاث: 3, ثلاثه: 3, اربع: 4, اربعه: 4, خمس: 5, خمسه: 5, ست: 6, سته: 6, سبع: 7, سبعه: 7, ثمان: 8, ثماني: 8, تسع: 9, عشر: 10};
+const SUITE_COUNT = new RegExp('(?:^|\\s)(' + Object.keys(SUITE_WORDS).join('|') + '|[0-9٠-٩]+)\\s+غرف(?![ء-ي])(?![\\s\\S]*غرف)', 'u');
+const EACH_ENSUITE_NOT = /(?:بدون|بلا|ما\s+(?:ابي|ابغى|ابغي|نبي))\s+(?:حمام\s+)?(?:خاص\s+)?ل?كل\s+غرف/u;
 export function readVilla(text) {
   const s = normalize(String(text || '')), out = {};
   for (const t of roomTotals(String(text || ''))) {
@@ -200,6 +213,14 @@ export function readVilla(text) {
     out[t.family === 'bedroom' ? 'bedrooms' : 'bathrooms'] = t.expected;
   }
   if (/غرف[هة]?\s*(?:ال)?(?:خادم|عامل|شغال)/.test(s)) out.maid = 'yes';
+  const each = EACH_ENSUITE.exec(s) || EACH_ENSUITE_AFTER.exec(s);
+  if (each && !EACH_ENSUITE_NOT.test(s)) {
+    // «وفوق اربع غرف كل وحده بحمامها» with a ground-floor bedroom besides: only the rooms counted
+    // right before the clause have their own bathroom. With no count, or the villa's own, all do.
+    const said = s.slice(0, each.index).split(/[.؛\n]/).pop(), n = SUITE_COUNT.exec(said);
+    const count = n ? Number(SUITE_WORDS[n[1]] ?? asciiNumberText(n[1])) : null;
+    out.master = count && out.bedrooms !== count ? 'n:' + count : 'all';
+  }
   if (/غرف[هة]?\s*(?:ال)?سائق/.test(s)) out.driver = 'yes';
   return out;
 }
@@ -245,9 +266,9 @@ export function villaOptions(program, {levels = 1, buildable = null, guests = 's
   const floors = Number.isInteger(Number(levels)) && Number(levels) >= 1 ? Number(levels) : 1;
   const available = Number.isFinite(buildable) && buildable > 0 ? Math.round(buildable * floors) : null;
   return VILLA_VARIANTS.map(v => {
-    const a = v.areas, others = program.bedrooms - (program.master ? 1 : 0);
-    const shared = program.bathrooms - 1 - (program.master ? 1 : 0) - (program.maid ? 1 : 0) - (program.driver ? 1 : 0);
-    let sum = others * a.bedroom + (program.master ? a.master + a.ensuite + (a.dressing || 0) : a.bedroom)
+    const a = v.areas, others = program.bedrooms - (program.master ? 1 : 0), own = ownBaths(program);
+    const shared = program.bathrooms - 1 - own - (program.maid ? 1 : 0) - (program.driver ? 1 : 0);
+    let sum = others * a.bedroom + (program.master ? a.master + a.ensuite + (a.dressing || 0) : a.bedroom) + Math.max(0, own - 1) * a.ensuite
       + Math.max(0, shared) * a.bath + a.guestWc + a.majlis + (a.guestDining || 0) + (a.guestEntrance || 0)
       + a.living + a.dining + a.kitchen + a.entrance + (program.maid ? a.service + 2.5 : 0) + (program.driver ? a.service + 2.5 : 0)
       + (floors > 1 ? a.stairs * floors : 0);
@@ -255,7 +276,7 @@ export function villaOptions(program, {levels = 1, buildable = null, guests = 's
     return {...v, villa: true, program, levels: floors, estimatedArea, available,
       feasible: available == null || estimatedArea <= available,
       recommended: guests === 'separate' ? v.id === 'B' : v.id === 'A',
-      roomsText: bedroomsText(program.bedrooms) + (program.master ? ' منها رئيسية بحمام خاص' : '') + '، ' + bathroomsText(program.bathrooms)
+      roomsText: bedroomsText(program.bedrooms) + (own > 1 ? (own === program.bedrooms ? ' كلها بحمام خاص' : '، ' + own + ' منها بحمام خاص') : program.master ? ' منها رئيسية بحمام خاص' : '') + '، ' + bathroomsText(program.bathrooms)
         + '، ' + v.rooms + (program.maid ? '، غرفة خادمة' : '') + (program.driver ? '، غرفة سائق' : '') + '.'};
   });
 }

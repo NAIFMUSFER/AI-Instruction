@@ -277,9 +277,12 @@ const cases = [
     const held={'عمارة ٣ أدوار بلا قبو':3,'عمارة ٣ أدوار من غير بدروم':3,'عمارة ٣ أدوار، ما فيه سرداب':3,'عمارة ٣ أدوار، لا قبو ولا ملحق':3,
       'عمارة ٣ أدوار، ما في ميزانين':3,'عمارة ٣ أدوار، ولا يوجد قبو':3,'building of 3 floors, no basement':3,'3 storeys without a basement':3,
       'إجمالي ٣ أدوار بما فيها القبو':3,'٣ أدوار إجمالًا مع قبو':3,'عمارة من 4 طوابق بما فيها البدروم':4,'فيلا دورين، غرفة نوم رئيسية بحمام ملحق':2,
-      // still not held: the annex or basement may be a storey the count leaves out
-      'ثلاثة أدوار وقبو':null,'فيلا دورين وملحق علوي':null,'عمارة ٣ أدوار. وفيها قبو للمواقف.':null,'عمارة ٣ أدوار غير القبو':null,
-      'عمارة ٣ أدوار لا تشمل القبو':null,'فيلا دورين بدون قبو وملحق علوي':null,'فيلا دورين وملحق، تصميم شامل':null};
+      // FB-05 (D1-39): a basement is below the storeys counted, «ثلاثة أدوار وقبو» holds three
+      'ثلاثة أدوار وقبو':3,'عمارة ٣ أدوار. وفيها قبو للمواقف.':3,'عمارة ٣ أدوار غير القبو':3,
+      // the page asks about the scope of a clause with «لا» («راجع الشرط أو نطاق العدد») and the owner types the count
+      'عمارة ٣ أدوار لا تشمل القبو':null,
+      // still not held: the annex may be a storey the count leaves out
+      'فيلا دورين وملحق علوي':null,'فيلا دورين بدون قبو وملحق علوي':null,'فيلا دورين وملحق، تصميم شامل':null};
     for(const [brief,count] of Object.entries(held)){
       const rows=buildStatedProgram({brief}).requirements.filter(r=>r.metric==='level_count');
       assert.equal(rows.length?rows[0].expected:null,count,brief);

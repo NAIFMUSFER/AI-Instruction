@@ -99,6 +99,7 @@ jobs:
                    tests/remediation/test_healthcare_program.py \
                    tests/remediation/test_typology_packs.py \
                    tests/remediation/test_type_review.py \
+                   tests/remediation/test_school_counts.py \
                    tests/remediation/test_trial_type_gate.py \
                    tests/remediation/test_interim_exit_gate.py \
                    tests/remediation/test_upper_floor_support.py \
@@ -140,6 +141,7 @@ jobs:
                    tests/remediation/test_entrance_door.py \
                    tests/remediation/test_entrance_faces_street.py \
                    tests/remediation/test_entrance_side.py \
+                   tests/remediation/test_quick_designer_rows.py \
                    tests/remediation/test_brief_shape_words.py \
                    tests/remediation/test_shape_apply.py \
                    tests/remediation/test_brief_not_done.py \
@@ -235,6 +237,7 @@ jobs:
                    tests/remediation/test_saudi_words_parity.mjs \
                    tests/remediation/test_negation_parity.mjs \
                    tests/remediation/test_extra_level_question.mjs \
+                   tests/remediation/test_reading_slips_fb05.mjs \
                    tests/remediation/test_negation_fuzz.mjs
       - name: The JS mirrors themselves (run against the shipped page bundle)
         shell: bash
@@ -1196,6 +1199,7 @@ jobs:
             tests/remediation/test_site_features_3d.py \
             tests/remediation/test_launch_deliverables.py \
             tests/remediation/test_warehouse_soft_area_fit.py \
+            tests/remediation/test_warehouse_rooms_exceed.py \
             tests/remediation/test_warehouse_planning.py \
             tests/remediation/test_live_generation_verdict.py
       - name: Canonical generated sources agree with tracked outputs
@@ -1237,6 +1241,7 @@ jobs:
             tests/remediation/test_context_local_integration.cjs \
             tests/remediation/test_warehouse_local_brief.cjs \
             tests/remediation/test_warehouse_brief_docks.mjs \
+            tests/remediation/test_warehouse_rooms_exceed.mjs \
             tests/remediation/test_dock_words.mjs \
             tests/remediation/test_setback_words.mjs \
             tests/remediation/test_brief_plot.mjs \

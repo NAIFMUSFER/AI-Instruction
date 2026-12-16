@@ -280,7 +280,8 @@ class Admission(unittest.TestCase):
             db.create_project(PROJECT, owner_id=ACTOR)
             store = SQLitePlanStoreAdapter(db)
             S.generate_and_save(store, PROJECT, ACTOR, command(), runner=runner)
-            self.assertEqual([r['metric'] for r in runner.kwargs['requirements']][-3:], ['stated_room_size_m'] * 3,
+            self.assertEqual([r['metric'] for r in runner.kwargs['requirements']
+                              if r['metric'] == 'stated_room_size_m'], ['stated_room_size_m'] * 3,
                              'the worker plans with the stated sizes')
             view = S.view(store, PROJECT, ACTOR)
             stated = {r['family']: r for r in view['requirements'] if r.get('metric') == 'stated_room_size_m'}
