@@ -109,7 +109,7 @@ class Node {
   append(...nodes) { for (const n of nodes) { this.children.push(n); n.parent ||= this; } }
   insertBefore(node) { this.children.push(node); }
   replaceChildren(...nodes) { this.children = []; this.append(...nodes); }
-  remove() { if (this.card) this.card.children = this.card.children.filter(n => n !== this); }
+  remove() { const owner = this.card || this.parent; if (owner) owner.children = owner.children.filter(n => n !== this); }
   querySelector(sel) {
     if (sel === '[data-residential-detail]') return this.children.find(n => 'residentialDetail' in n.dataset) || null;
     return this.children.find(n => n.tagName === sel.toUpperCase()) || null;
@@ -159,10 +159,12 @@ const root = {
 // Cards get their detail paragraph through el(...,card) (append) and then insertBefore.
 for (const {card} of cards) card.children.forEach(child => { child.card = card; });
 const $ = id => registry.get(id);
+// The plot preview the cards read (ui/plot-rules.mjs): its footprint and the defaults it assumed.
+const plot = {buildable: 275, assumed: '', dropped: 0, drop() { this.dropped++; this.buildable = 200; this.assumed = ''; return true; }};
 const {createResidentialOptions} = await import('../../public/app/ui/residential-options.mjs');
 const issueNames = {OTHER: 'x'}, scopeNames = {};
 const options = createResidentialOptions(root, {storageKey: () => 'draft:residential', api: async () => ({message: '', sources: []}),
-  onError: e => { throw e; }, buildable: () => 275, issueNames, scopeNames});
+  onError: e => { throw e; }, buildable: () => plot.buildable, assumed: () => plot.assumed, dropAssumed: () => plot.drop(), issueNames, scopeNames});
 const siteRows = () => [['site_width_m', 18, 'عرض الأرض ١٨ متر'], ['site_depth_m', 28, 'عمق الأرض ٢٨ متر'], ['level_count', 2, 'عدد الأدوار ٢']]
   .map(([metric, expected, evidence], i) => {
     const start = cp(STARTER.slice(0, STARTER.indexOf(evidence)));
@@ -214,6 +216,53 @@ await check('villa cards replace the generic A/B/C text, each with its own estim
   assert.match(command.brief, /\nبرنامج الفيلا: 4 غرف نوم/);
   assert.match(command.brief, /\nتصور الفيلا المختار: فصل الضيوف عن العائلة/);
   assert.throws(() => options.program({brief: STARTER + ' ', requirements: siteRows()}, 'B'), /تغيّرت المدخلات/);
+});
+
+// FB-42 (baseline Q10, brief V01): a 10 × 20 plot whose brief states no setbacks refused all three
+// villa cards on the default setbacks and coverage, shown as the land's rules, with «قلّل غرف النوم» as
+// the only way on. An unstated rule is named as an assumption and can be dropped in one press.
+await check('FB-42: cards that do not fit only under assumed setbacks name them and offer to drop them', () => {
+  const base = {brief: STARTER, requirements: siteRows()};
+  Object.assign(plot, {buildable: 45.5, assumed: 'ارتداد الشمال 3 م، ارتداد الشرق 1.5 م، ارتداد الجنوب 1.5 م، ارتداد الغرب 1.5 م، نسبة بناء 75٪', dropped: 0});
+  options.prepare(base);
+  const detail = c => c.card.querySelector('[data-residential-detail]');
+  for (const c of cards) {
+    const text = detail(c).textContent;
+    assert.match(text, /تسمح بها الارتدادات ونسبة البناء المفترضة \(ارتداد الشمال 3 م، .*نسبة بناء 75٪؛ لم تذكرها أنت ولا اشتراطات الأرض\)/, text);
+    assert.match(text, /أدخل ارتدادات أرضك ونسبة البناء في «الأرض والارتدادات والمواقف»، أو اضغط «بلا ارتدادات مفترضة»/);
+    assert.doesNotMatch(text, /المساحة المسموح ببنائها لا تكفي/, 'an assumption is not the land\'s rule');
+    assert.equal(c.button.disabled, true, 'the server would enforce the same envelope: no paid start on it');
+    assert.equal(detail(c).children.filter(n => n.tagName === 'BUTTON' && 'dropAssumed' in n.dataset).length, 1);
+  }
+  const drop = detail(cards[0]).children.find(n => 'dropAssumed' in n.dataset);
+  assert.equal(drop.textContent, 'بلا ارتدادات مفترضة');
+  assert.equal(drop.type, 'button');
+  drop.fire('click');
+  assert.equal(plot.dropped, 1);
+  for (const c of cards) {
+    const text = detail(c).textContent;
+    assert.match(text, /من نحو 400 م² تسمح بها الارتدادات ونسبة البناء\. /, text);
+    assert.doesNotMatch(text, /المفترضة|بلا ارتدادات/);
+    assert.equal(c.button.disabled, false);
+    assert.equal(detail(c).children.some(n => 'dropAssumed' in n.dataset), false);
+  }
+  // Defaults that still leave room are named too, and the card stays open.
+  Object.assign(plot, {buildable: 275, assumed: 'نسبة بناء 75٪'});
+  options.prepare(base);
+  for (const c of cards) {
+    assert.match(detail(c).textContent, /من نحو 550 م² تسمح بها الارتدادات ونسبة البناء المفترضة \(نسبة بناء 75٪؛/);
+    assert.equal(c.button.disabled, false);
+    assert.equal(detail(c).children.some(n => 'dropAssumed' in n.dataset), false);
+  }
+  // Setbacks the owner or the brief gave are the land's rules: the old wording, no drop button.
+  Object.assign(plot, {buildable: 45.5, assumed: ''});
+  options.prepare(base);
+  for (const c of cards) {
+    assert.match(detail(c).textContent, /المساحة المسموح ببنائها لا تكفي هذا البديل/);
+    assert.equal(detail(c).children.some(n => 'dropAssumed' in n.dataset), false);
+  }
+  Object.assign(plot, {buildable: 275, assumed: ''});
+  options.prepare(base);
 });
 
 await check('the server admits the rows and the livable villa fixture meets them', () => {
