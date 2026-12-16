@@ -74,7 +74,7 @@ const floorRoles = {bedroom:'غرف النوم',bathroom:'الحمامات ود�
 const floorNames = ['الدور الأرضي','الدور الأول','الدور الثاني','الدور الثالث','الدور الرابع','الدور الخامس','الدور السادس','الدور السابع','الدور الثامن','الدور التاسع'];
 const floorName = i => floorNames[i] ?? 'الدور ' + i;
 const floorLabel = r => r.metric === 'ensuite_bedroom_count_by_level' ? 'غرف النوم بحمام خاص' : (floorRoles[r.role] || roles[r.role] || r.role);
-export const requirementLabel = r => (r.metric===SIZE_METRIC ? 'مقاس '+(SIZE_LABELS[r.role]||SIZE_LABELS[r.family]||'غرفة')
+export const requirementLabel = r => (r.metric===SIZE_METRIC ? 'مقاس '+(r.title||SIZE_LABELS[r.role]||SIZE_LABELS[r.family]||'غرفة')
   : r.metric==='stated_entrance_side' ? r.label||(r.role==='guest'?'مدخل الضيوف':'المدخل الرئيسي')
   : r.metric==='stated_shape'||r.metric==='stated_unsupported' ? r.label||requirementMetrics[r.metric].label_ar
   : ['stated_space_present','stated_space_absent','stated_room_count','stated_capacity'].includes(r.metric) ? r.label||requirementMetrics[r.metric].label_ar
@@ -478,6 +478,22 @@ function deducted(low, start) {
 }
 const FLOOR_HEADER = /^\s*[-•*]?\s*(?:ال)?(?:دور|طابق)\s+(?:ال)?(ارضي|اول|ثاني|ثالث|رابع|خامس)\S*\s*:/u;
 const HEADER_LEVEL = {ارضي:0, اول:1, ثاني:2, ثالث:3, رابع:4, خامس:5};
+// FB-37 (D3-15): a size row keeps the room's own words («مقلط»، «مطبخ تحضيري»، «مجلس رجال»)
+// when they say more than its family's name (acs_brief_check._size_title).
+const QUALIFIER = /^(?:(?:ال)?[^\s\d]{2,}(?:ي|يه)|(?:ال|لل)?(?:رجال|نساء|ضيوف|عائله|كبير|صغير|كبيره|صغيره))$/u;
+const NOT_QUALIFIER = new Set(['حوالي', 'تقريبي', 'تقريبيه', 'صافي', 'الصافي', 'اجمالي', 'الاجمالي', 'كلي', 'فعلي', 'حقيقي']);
+const titleWords = s => plainMap(s).low.split(/\s+/u).filter(Boolean).map(w => w.startsWith('ال') && w.length > 3 ? w.slice(2) : w).join(' ');
+function sizeTitle(brief, m, start, role, name) {
+  if (['bedroom', 'master_bedroom', 'bathroom', 'pool'].includes(role)) return null;
+  const nameAt = start + m[0].indexOf(m.groups.name), nameEnd = nameAt + m.groups.name.length;
+  let end = nameEnd;
+  const word = /^\s*(\S+)\s*$/u.exec(m.groups.gap), plainWord = word ? plainMap(word[1]).low : '';
+  if (word && QUALIFIER.test(plainWord) && !NOT_QUALIFIER.has(plainWord)) {
+    end = start + m[0].indexOf(m.groups.gap, nameEnd - start) + word[0].indexOf(word[1]) + word[1].length;
+  }
+  if (end === nameEnd && titleWords(name) === titleWords(SIZE_LABELS[role] ?? '')) return null;
+  return brief.slice(nameAt, end).trim();
+}
 /** Every room size the brief states, as candidate rows (metric stated_room_size_m). */
 export function roomSizes(brief) {
   const text = normal(String(brief ?? '')), out = [], plainText = plainMap(String(brief ?? ''));
@@ -525,9 +541,11 @@ export function roomSizes(brief) {
     const line = lineAt(start), header = FLOOR_HEADER.exec(line);
     const basis = saysCentreline(line) || declared === 'centreline' ? 'centreline' : 'clear';
     const family = role === 'master_bedroom' ? 'bedroom' : role;
+    const title = sizeTitle(String(brief ?? ''), m, start, role, name);
     out.push({id: 'text-' + cp(brief.slice(0, start)) + '-' + SIZE_METRIC, metric: SIZE_METRIC, role, family,
       ...(master ? {master: true} : {}), sides, basis, count, ...(header ? {level: HEADER_LEVEL[header[1]]} : {}),
-      expected: Math.round(sides[0] * sides[1] * 100) / 100, label: 'مقاس ' + SIZE_LABELS[role], shown: inFeet + sizeShown(sides, basis, count),
+      ...(title ? {title} : {}),
+      expected: Math.round(sides[0] * sides[1] * 100) / 100, label: 'مقاس ' + (title || SIZE_LABELS[role]), shown: inFeet + sizeShown(sides, basis, count),
       source: 'requested', source_id: 'brief:text', evidence: brief.slice(start, end),
       source_span: {start: cp(brief.slice(0, start)), end: cp(brief.slice(0, end))}, confirmed: false});
   }
@@ -597,6 +615,11 @@ function plainMap(brief) {
     else c = {'٫': '.', '٬': ',', 'أ': 'ا', 'إ': 'ا', 'آ': 'ا', 'ٱ': 'ا', 'ة': 'ه', 'ى': 'ي'}[c] ?? c;
     out += c;for (let k = 0; k < c.length; k++) where.push(i);
     i++;
+  }
+  // «غرف نووم»: a letter typed twice in «نوم» is read as «نوم» (acs_brief_check.normal).
+  for (const m of [...out.matchAll(/(?<=نو)و+(?=م)/gu)].reverse()) {
+    out = out.slice(0, m.index) + out.slice(m.index + m[0].length);
+    where.splice(m.index, m[0].length);
   }
   return {low: out.toLowerCase(), where};
 }
@@ -968,7 +991,7 @@ const OTHER_QUAL = re(`^\\s*(?:[^\\sو]\\S*\\s+)?(?:ال)?(?:اخر|اخري|ا�
 const PER_FLAT = /(?:ل|في\s+)?كل\s+(?:شق|شالي|فيلا|فله|استوديو)|لل(?:شق|شالي)|per\s+(?:unit|flat|chalet|villa)/u;
 const FLAT_FLOOR = /(?:(?:في|ل|ب)\s*)?كل\s+(?:دور|طابق)|[بل]الدور|[بل]الطابق|في\s+(?:الدور|الطابق)/gu;
 const EACH_ROOM = re(`(?<!${W})(?:ل?كل|جميع)\\s+(?:ال)?غرف|كل\\s+(?:واحده|منها|منهم)`);
-const BED_GROUP = re(`${TB}(?<p>[وفب])?${TCOUNT}[ \\t]+غرف(?:ه)?\\s+(?:ال)?نوم${TE}`, 'gu');
+const BED_GROUP = re(`${TB}(?<p>[وفب])?${TCOUNT}(?:[ \\t]+|(?<=\\d))غرف(?:ه)?\\s+(?:ال)?نوم${TE}`, 'gu');
 const BED_PAIR = re(`${TB}(?<p>[وف])?(?:غرفتا|غرفتي|غرفتان|غرفتين)\\s+(?:ال)?نوم${TE}`, 'gu');
 const BED_BARE = re(`${TB}(?<p>[وف])?(?:${TCOUNT}[ \\t]+غرف|(?<two>غرفتين|غرفتان|غرفتا|غرفتي))(?!\\s+(?:ال)?نوم)${TE}`, 'gu');
 const BARE_AFTER = re(`^(?:\\s*بحمام\\S*(?:\\s+(?:خاص|ملحق|داخلي)\\S*)?)?(?:\\s*(?:\\+|،|,|و|مع|زائد))*\\s*$`);
@@ -978,7 +1001,7 @@ const BED_ONE = re(`(?<!${W})(?<p>[وب])?(?<w>(?:ال)?غرفه\\s+(?:ال)?ن�
   + `|(?:ال)?ماستر(?:\\s+(?:بيد\\s*)?روم)?|master(?:\\s+(?:bed)?room)?)(?!${W})`, 'gu');
 const BED_PLURAL = re(`(?<!${W})[وب]?غرف\\s+نوم(?!${W})`, 'gu');
 const NOT_A_BEDROOM_BEFORE = /(?:حمام|مياه|ملابس|دولاب|خزانه|تواليت|مغسله|ممر|مدخل|باب)\s+$/u;
-const BATH_GROUP = re(`${TB}(?<p>[وفب])?${TCOUNT}[ \\t]+(?:حمامات|دورات\\s+(?:ال)?مياه)${TE}`, 'gu');
+const BATH_GROUP = re(`${TB}(?<p>[وفب])?${TCOUNT}(?:[ \\t]+|(?<=\\d))(?:حمامات|دورات\\s+(?:ال)?مياه)${TE}`, 'gu');
 const BATH_PAIR = re(`${TB}(?<p>[وفب])?(?:حمامين|حمامان|(?:دورتا|دورتي|دورتين|دورتان)\\s+(?:ال)?مياه)${TE}`, 'gu');
 const BATH_ONE = re(`(?<!${W})(?<p>[وب]|لل)?(?<w>(?:ال)?حمام(?:ها|ه|هم|هما)?|(?:ال)?دوره\\s+(?:ال)?مياه|(?:ال)?تواليت|wc|toilet)(?!${W})`, 'gu');
 const BATH_PLURAL = re(`(?<!${W})[وب]?(?:حمامات|دورات\\s+(?:ال)?مياه)(?!${W})`, 'gu');

@@ -65,6 +65,9 @@ _DIGITS.update({ord(c): None for c in "\u200b\u200c\u200d\u200e\u200f\u061c\u206
 _MARKS = re.compile("[ً-ْٰ]")
 
 
+_DOUBLED = re.compile(r"(?<=نو)و+(?=م)")
+
+
 def normal(text):
     """(text with ASCII digits and plain Arabic letters, original index of each character)."""
     out, where = [], []
@@ -76,6 +79,10 @@ def normal(text):
             continue
         out.append(ch)
         where.append(i)
+    # FB-37 (D1-42): «غرف نووم», a letter typed twice in «نوم», is read as «نوم».
+    # brief-program.mjs plainMap does the same.
+    for m in reversed(list(_DOUBLED.finditer("".join(out)))):
+        del out[m.start():m.end()], where[m.start():m.end()]
     return "".join(out), where
 
 
@@ -988,6 +995,32 @@ def _basis(reader, pos, gross=False):
     return "clear"
 
 
+# FB-37 (D3-15): a size row keeps the room's own words — «مقلط 4 × 6» beside «غرفة طعام
+# 4 × 5» are two rooms, «مطبخ تحضيري» and «مجلس خارجي» keep the word that tells them apart.
+# The one word after the name is kept when it is a describing word (an «ـي/ـية» adjective or
+# one of _QUALIFIER_WORDS), not a size's word. brief-program.mjs sizeTitle mirrors it.
+_QUALIFIER = re.compile(r"(?:ال)?[^\s\d]{2,}(?:ي|يه)|(?:ال|لل)?(?:رجال|نساء|ضيوف|عائله|كبير|صغير|كبيره|صغيره)")
+_NOT_QUALIFIER = {"حوالي", "تقريبي", "تقريبيه", "صافي", "الصافي", "اجمالي", "الاجمالي", "كلي", "فعلي", "حقيقي"}
+
+
+def _title_words(text):
+    return [w[2:] if w.startswith("ال") and len(w) > 3 else w for w in plain(text).split()]
+
+
+def _size_title(reader, m, family, name):
+    """The room's own words for its size row, when they say more than its family's name
+    («مقلط»، «مطبخ تحضيري»، «مجلس رجال»), else None."""
+    if family in ("bedroom", "bathroom", "pool"):
+        return None
+    end = m.end("name")
+    word = re.fullmatch(r"\s*(\S+)\s*", m.group("gap"))
+    if word and _QUALIFIER.fullmatch(word.group(1)) and word.group(1) not in _NOT_QUALIFIER:
+        end = m.start("gap") + word.end(1)
+    if end == m.end("name") and _title_words(name) == _title_words(FAMILIES[family][2]):
+        return None
+    return reader.original(m.start("name"), end).strip()
+
+
 def _sizes(reader):
     pos = 0
     while True:
@@ -1039,14 +1072,14 @@ def _sizes(reader):
             continue
         label = ("غرفة النوم الرئيسية" if master else "غرفة النوم" if family == "bedroom"
                  else "دورة المياه" if family == "bathroom" else FAMILIES[family][2])
-        if family in ("majlis", "living", "office", "store") and len(name.split()) > 1:
-            # «مجلس رجال» and «مجلس نساء» are two rows: each keeps its own name (launch QA C-6).
-            label = reader.original(m.start("name"), m.end("name")).strip()
+        # «مجلس رجال» and «مجلس نساء» are two rows: each keeps its own name (launch QA C-6),
+        # and so do «مقلط» beside «غرفة طعام» and «مطبخ تحضيري» (FB-37, D3-15).
+        title = _size_title(reader, m, family, name)
         basis = _basis(reader, m.start())
-        reader.add("stated_room_size_m", m.start(), end, "مقاس " + label,
+        reader.add("stated_room_size_m", m.start(), end, "مقاس " + (title or label),
                    (in_feet if feet else "") + _pair(a, b) + " " + BASIS_AR[basis] + ("" if count == 1 else "، لكل غرفة من %d" % count),
                    round(a * b, 2), family=family, master=master or None, sides=[a, b], count=count, level=level,
-                   basis=basis)
+                   basis=basis, **({"title": title} if title else {}))
 
 
 def _count_patterns(plural, dual, single, wide):
@@ -1198,7 +1231,7 @@ _PER_FLAT = re.compile(r"(?:ل|في\s+)?كل\s+(?:شق|شالي|فيلا|فله|
 # flatSpans); its counts are the flat's, however far from «كل شقة» they are said.
 _FLAT_FLOOR = re.compile(r"(?:(?:في|ل|ب)\s*)?كل\s+(?:دور|طابق)|[بل]الدور|[بل]الطابق|في\s+(?:الدور|الطابق)")
 _EACH_ROOM = re.compile(r"(?<![\w])(?:ل?كل|جميع)\s+(?:ال)?غرف|كل\s+(?:واحده|منها|منهم)")
-_BED_GROUP = re.compile(_B + r"(?P<p>[وفب])?" + COUNT + r"[ \t]+غرف(?:ه)?\s+(?:ال)?نوم" + _E)      # «بأربع غرف نوم»
+_BED_GROUP = re.compile(_B + r"(?P<p>[وفب])?" + COUNT + r"(?:[ \t]+|(?<=\d))غرف(?:ه)?\s+(?:ال)?نوم" + _E)      # «بأربع غرف نوم»
 _BED_PAIR = re.compile(_B + r"(?P<p>[وف])?(?:غرفتا|غرفتي|غرفتان|غرفتين)\s+(?:ال)?نوم" + _E)
 # «ماستر + ٣ غرف», «غرفة نوم رئيسية وغرفتين»: rooms counted right after a bedroom named.
 _BED_BARE = re.compile(_B + r"(?P<p>[وف])?(?:" + COUNT + r"[ \t]+غرف|(?P<two>غرفتين|غرفتان|غرفتا|غرفتي))(?!\s+(?:ال)?نوم)" + _E)
@@ -1212,7 +1245,7 @@ _BED_ONE = re.compile(
     r"|(?:ال)?ماستر(?:\s+(?:بيد\s*)?روم)?|master(?:\s+(?:bed)?room)?)(?![\w])")
 _BED_PLURAL = re.compile(r"(?<![\w])[وب]?غرف\s+نوم(?![\w])")
 _NOT_A_BEDROOM_BEFORE = re.compile(r"(?:حمام|مياه|ملابس|دولاب|خزانه|تواليت|مغسله|ممر|مدخل|باب)\s+$")
-_BATH_GROUP = re.compile(_B + r"(?P<p>[وفب])?" + COUNT + r"[ \t]+(?:حمامات|دورات\s+(?:ال)?مياه)" + _E)
+_BATH_GROUP = re.compile(_B + r"(?P<p>[وفب])?" + COUNT + r"(?:[ \t]+|(?<=\d))(?:حمامات|دورات\s+(?:ال)?مياه)" + _E)
 _BATH_PAIR = re.compile(_B + r"(?P<p>[وفب])?(?:حمامين|حمامان|(?:دورتا|دورتي|دورتين|دورتان)\s+(?:ال)?مياه)" + _E)
 _BATH_ONE = re.compile(r"(?<![\w])(?P<p>[وب]|لل)?(?P<w>(?:ال)?حمام(?:ها|ه|هم|هما)?|(?:ال)?دوره\s+(?:ال)?مياه"
                        r"|(?:ال)?تواليت|wc|toilet)(?![\w])")
