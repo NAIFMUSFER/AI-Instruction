@@ -1811,7 +1811,13 @@ export function statedRooms(brief) {
       expected, label, shown, ...Object.fromEntries(Object.entries(extra).filter(([, v]) => v !== null && v !== undefined))});
   };
   // Counted kinds (acs_brief_check._counted, ROOM_WORDS' kinds), one row per kind and floor (_settle_counts).
-  const counted = [];
+  const counted = [], sizesSaid = roomSizes(text);
+  // A size said after the count holds it only when a size row of that kind holds that count
+  // («6 محلات كل محل 5×12» has no shop size row; acs_brief_check._size_holds).
+  const sizeHolds = (family, n, a, b) => {
+    const s = where[a], e = where[Math.min(b, low.length) - 1] + 1;
+    return sizesSaid.some(r => r.family === family && r.count === n && r.source_span.end > s && r.source_span.start < e);
+  };
   for (const c of roomWords.counts) {
     const qual = `(?!${W})(?<qual>(?:[ \\t]+[^\\s0-9،.؛:()]+){0,3})`;
     const patterns = [[re(`${TB}[وف]?(?<n>[0-9]{1,4}|${COUNT_WORD})[ \\t]+(?<noun>${jsWords(c.plural + (c.single ? '|' + c.single : ''))})` + qual, 'gud'), false]];
@@ -1821,7 +1827,7 @@ export function statedRooms(brief) {
       if (!dual && COMPOUND_BEFORE.test(low.slice(Math.max(0, start - 14), start))) continue;
       const n = dual ? 2 : countOf(m.groups.n);
       if (!n || negated(start) || PER_FLAT.test(low.slice(Math.max(0, start - 30), end + 30))
-        || COUNT_SIZE_AFTER.test(low.slice(end, end + 60)) || COUNT_OTHER.test(m.groups.qual)) continue;
+        || COUNT_SIZE_AFTER.test(low.slice(end, end + 60)) && sizeHolds(c.family, n, start, end + 60) || COUNT_OTHER.test(m.groups.qual)) continue;
       counted.push({family: c.family, label: c.label, n, start, end: m.indices.groups.noun[1], level: levelAt(start)});
     }
   }
@@ -1834,7 +1840,7 @@ export function statedRooms(brief) {
   }
   // Rooms and majlis (acs_brief_check._named_rooms): none where a size row holds the room,
   // nor where the brief rules it out («المشب ماله داعي») or leaves it unclear.
-  const sizes = roomSizes(text), ruled = ruledMentions(low).filter(m => m.state === 'ruled' || m.state === 'unclear');
+  const sizes = sizesSaid, ruled = ruledMentions(low).filter(m => m.state === 'ruled' || m.state === 'unclear');
   for (const spec of [...roomWords.rooms, ...roomWords.majlis]) {
     const majlis = spec.key.startsWith('majlis_'), family = majlis ? 'majlis' : spec.key;
     if (sizes.some(r => r.family === family && (!majlis || wordsRe(spec.brief, 'u').test(plainMap(r.evidence).low)))) continue;
