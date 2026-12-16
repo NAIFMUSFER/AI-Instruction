@@ -25,9 +25,9 @@ const STARTER = 'أبغى فيلا عائلية في جدة. عرض الأرض �
 const cp = s => Array.from(s).length;
 
 await check('villa program defaults: 4 bedrooms, master suite, bedrooms + 1 bathrooms, no service rooms', () => {
-  assert.deepEqual(villaProgram({}), {bedrooms: 4, master: true, bathrooms: 5, autoBathrooms: true, maid: false, driver: false});
+  assert.deepEqual(villaProgram({}), {bedrooms: 4, master: true, ensuite: 1, bathrooms: 5, autoBathrooms: true, maid: false, driver: false});
   assert.deepEqual(villaProgram({bedrooms: '٥', bathrooms: '', maid: 'yes'}),
-    {bedrooms: 5, master: true, bathrooms: 7, autoBathrooms: true, maid: true, driver: false}, 'one WC per service room');
+    {bedrooms: 5, master: true, ensuite: 1, bathrooms: 7, autoBathrooms: true, maid: true, driver: false}, 'one WC per service room');
   assert.equal(villaProgram({bedrooms: '۳', bathrooms: '٤'}).bathrooms, 4, 'a typed count wins');
   assert.throws(() => villaProgram({bedrooms: '٢٫٥'}), /غرف النوم: أدخل عددًا صحيحًا من 1 إلى 10/);
   assert.throws(() => villaProgram({bedrooms: '11'}), /من 1 إلى 10/);
