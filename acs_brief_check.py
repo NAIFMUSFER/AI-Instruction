@@ -1660,9 +1660,14 @@ def _setbacks(reader):
 # loading are named with it.
 _CARS_N = r"(?P<n>\d{1,3}(?:,\d{3})+|\d{1,4}|" + _WORD + r")"
 _NOT_CARS = r"(?!\s+(?:لل|ل|ال)?(?:شحن|شاحن|حافل|باص|دراج|انتظار|رافع|تحميل))"
+# Readiness A09-08 (2026-12-16): one or two plain words may stand between «مواقف» and
+# its count («مواقف أمامية لـ 8 سيارات»، «مواقف قدام تكفي 10 سيارات»), and a count of
+# eleven or more names the place in the singular («المواقف ١٢ موقف»، «60 موقفًا»).
+_PLACE_WORDS = r"(?:\s+(?!(?:لل|ل|ال)?(?:شحن|شاحن|حافل|باص|دراج|انتظار|رافع|تحميل))[^\d\s،.؛:]+){0,2}"
 _PARKING = (
     (re.compile(_B + r"[وب]?" + COUNT + r"\s+مواقف" + r"(?!\s+(?:ال)?(?:شحن|شاحنات|للشاحنات|انتظار|للرافعات|رافعات))"), None),
-    (re.compile(_B + r"[وب]?مواقف\s+(?:ل|لعدد\s+)?" + _CARS_N + r"\s+سيار" + _TAIL), None),
+    (re.compile(_B + r"[وب]?مواقف" + _PLACE_WORDS + r"\s+(?:ل\s*|لعدد\s+|تكفي\s+(?:ل\s*)?)?" + _CARS_N + r"\s+سيار" + _TAIL), None),
+    (re.compile(_B + r"[وب]?" + _CARS_N + r"\s+موقفا?" + _E + _NOT_CARS), None),
     (re.compile(_B + r"[وب]?موقف(?:ان|ين)\s+(?:لل|ل)?سيار" + _TAIL), 2),
     (re.compile(_B + r"[وب]?(?:موقف\S*|مواقف)(?:\s+[^\d\s،.]+){0,2}\s+لسيارتين" + _E), 2),
     (re.compile(_B + r"[وب]?موقف(?:ان|ين)" + _E + _NOT_CARS), 2),
