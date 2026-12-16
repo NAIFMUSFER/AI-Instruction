@@ -23,6 +23,22 @@ def _confirmed(requirements, metric):
     return values[0]
 
 
+def hard_room_minima(requirements):
+    """[(role, m²)] of the confirmed «أقل مساحة للاستخدام» rows, the largest per role, as
+    warehouse_soft_area_fit.fit_soft_area holds them."""
+    minima, names = {}, {}
+    for r in requirements if isinstance(requirements, list) else []:
+        if not isinstance(r, dict) or r.get("metric") != "min_space_area_by_role_m2":
+            continue
+        role, value = r.get("role"), _area(r.get("expected"))
+        if not isinstance(role, str) or not role.strip() or value is None:
+            continue
+        key = role.strip().lower()
+        if value >= minima.get(key, -1.0):
+            minima[key], names[key] = float(value), role.strip()
+    return [(names[k], minima[k]) for k in minima]
+
+
 def warehouse_requirements_preflight(requirements):
     """Check only arithmetic facts known before any provider/layout call.
 
@@ -36,6 +52,14 @@ def warehouse_requirements_preflight(requirements):
     reqs=requirements if isinstance(requirements,list) else []
     w=_confirmed(reqs,"site_width_m"); d=_confirmed(reqs,"site_depth_m")
     levels=_confirmed(reqs,"level_count"); target=_confirmed(reqs,"building_target_area_m2")
+    # FB-07 (D3-16): the rooms' confirmed minima larger than the building's area cannot be
+    # drawn. Said here, before any paid step, with the rooms; before, the job failed after
+    # its provider calls (warehouse_soft_area_fit, INFEASIBLE_HARD_PROGRAM) with no reason.
+    rooms=hard_room_minima(reqs)
+    hard=math.fsum(a for _,a in rooms)
+    if target is not None and target > 0 and rooms and hard > target + 1e-6:
+        return {"status":"INFEASIBLE_HARD_PROGRAM","building_target_m2":target,
+                "hard_indoor_area_m2":hard,"rooms":rooms,"may_generate_layout":False}
     if any(v is None for v in (w,d,levels,target)):
         return {"status":"NOT_EVALUATED","may_generate_layout":True}
     site=w*d

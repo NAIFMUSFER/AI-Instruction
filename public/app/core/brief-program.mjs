@@ -4,6 +4,7 @@
 import {metricLabels,requirementMetrics,roomWords} from '../generated/requirement-metrics.mjs';
 import {unsupportedWords} from '../generated/unsupported-words.mjs';
 import {saysCentreline,declaredBasis} from './room-dimensions.mjs';
+import {roleName} from './plan-labels.mjs';
 export {metricLabels};
 // Owner launch test 2026-12-02 (A-1): «صالة 5 × 4 م، مطبخ 3.5 × 3 م، ثلاث غرف نوم منها
 // رئيسية 4.5 × 4 م» read nothing, and the requirements table held only counts and
@@ -80,6 +81,26 @@ export const requirementLabel = r => (r.metric===SIZE_METRIC ? 'مقاس '+(SIZE
   : r.metric==='room_count_per_unit' ? (roles[r.role]||r.role)+' في كل شقة'
   : ['room_count_by_level','ensuite_bedroom_count_by_level'].includes(r.metric) && Number.isInteger(r.level) ? floorLabel(r)+' في '+floorName(r.level)
   : r.metric==='room_count' && roles[r.role]) || metricLabels[r.metric] || r.metric;
+/** [[role, m²]] of the confirmed «أقل مساحة للاستخدام» rows, the largest per role. */
+export function hardRoomMinima(requirements) {
+  const minima=new Map();
+  for(const r of Array.isArray(requirements)?requirements:[]){
+    if(!r||typeof r!=='object'||r.metric!=='min_space_area_by_role_m2'||typeof r.role!=='string'||!r.role.trim())continue;
+    const v=r.expected;
+    if(typeof v!=='number'||!Number.isFinite(v)||v<0)continue;
+    const key=r.role.trim().toLowerCase(),seen=minima.get(key);
+    if(!seen||v>=seen[1])minima.set(key,[r.role.trim(),v]);
+  }
+  return [...minima.values()];
+}
+const m2Text = v => String(Math.round(v*100)/100)+' م²';
+/** The owner's words for rooms whose minima exceed the building (acs_workspace_service.rooms_exceed_message). */
+export function roomsExceedMessage(preflight) {
+  const named=(preflight.rooms||[]).slice(0,12).map(([role,a])=>(/[\u0600-\u06FF]/.test(role)?role:(roleName(role)||'«'+role.slice(0,40)+'»'))+' '+m2Text(a));
+  return 'مجموع أقل مساحات الغرف التي أكدتها في المستودع ('+named.join('، ')+') هو '+m2Text(preflight.hard_indoor_area_m2||0)
+    +'، وهو أكبر من مساحة المبنى المستهدفة '+m2Text(preflight.building_target_m2||0)
+    +'. قلّل مساحة غرفة أو أكثر، أو كبّر مساحة المبنى، ثم أعد المحاولة؛ لن يصغّر ACS غرفة أكدتها دون موافقتك، ولم يُرسل أي طلب مدفوع.';
+}
 export function warehouseRequirementsPreflight(requirements) {
   const reqs=Array.isArray(requirements)?requirements:[];
   const confirmed=metric=>{
@@ -89,6 +110,10 @@ export function warehouseRequirementsPreflight(requirements) {
     return typeof value==='number'&&Number.isFinite(value)?value:null;
   };
   const w=confirmed('site_width_m'),d=confirmed('site_depth_m'),levels=confirmed('level_count'),target=confirmed('building_target_area_m2');
+  // FB-07 (D3-16): rooms whose confirmed minima add up to more than the building's area cannot
+  // be drawn; said here, before any paid step (warehouse_program_feasibility.hard_room_minima).
+  const rooms=hardRoomMinima(reqs),hard=rooms.reduce((sum,[,a])=>sum+a,0);
+  if(target!==null&&target>0&&rooms.length&&hard>target+1e-6)return {status:'INFEASIBLE_HARD_PROGRAM',building_target_m2:target,hard_indoor_area_m2:hard,rooms,may_generate_layout:false};
   if([w,d,levels,target].some(v=>v===null))return {status:'NOT_EVALUATED',may_generate_layout:true};
   const site=w*d;
   if(target>site*levels)return {status:'BUILDING_TARGET_EXCEEDS_THEORETICAL_FLOOR_AREA',site_area_m2:site,building_target_m2:target,level_count:levels,may_generate_layout:false};
@@ -2331,6 +2356,7 @@ export function buildBriefProgram(input) {
   if(input.type==='warehouse'){
     const preflight=warehouseRequirementsPreflight(values);
     if(!preflight.may_generate_layout){
+      if(preflight.status==='INFEASIBLE_HARD_PROGRAM')throw Object.assign(new Error(roomsExceedMessage(preflight)),{code:'WAREHOUSE_ROOMS_EXCEED_BUILDING'});
       if(preflight.status==='BUILDABLE_ENVELOPE_NOT_VERIFIED')throw new Error('مساحة المبنى المستهدفة تستهلك كامل مساحة الموقع في مشروع من دور واحد. أدخل مساحة مبنى أصغر أو موقعًا أكبر؛ لن يخترع ACS ارتدادات أو أبعادًا تنظيمية.');
       if(preflight.status==='BUILDING_TARGET_EXCEEDS_THEORETICAL_FLOOR_AREA')throw new Error('مساحة المبنى المستهدفة أكبر من المساحة النظرية المتاحة عبر عدد الأدوار المؤكد. عدّل مساحة المبنى أو أبعاد الموقع أو عدد الأدوار قبل الانتقال إلى البدائل.');
     }

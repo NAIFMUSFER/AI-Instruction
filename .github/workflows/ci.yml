@@ -1196,6 +1196,7 @@ jobs:
             tests/remediation/test_site_features_3d.py \
             tests/remediation/test_launch_deliverables.py \
             tests/remediation/test_warehouse_soft_area_fit.py \
+            tests/remediation/test_warehouse_rooms_exceed.py \
             tests/remediation/test_warehouse_planning.py \
             tests/remediation/test_live_generation_verdict.py
       - name: Canonical generated sources agree with tracked outputs
@@ -1237,6 +1238,7 @@ jobs:
             tests/remediation/test_context_local_integration.cjs \
             tests/remediation/test_warehouse_local_brief.cjs \
             tests/remediation/test_warehouse_brief_docks.mjs \
+            tests/remediation/test_warehouse_rooms_exceed.mjs \
             tests/remediation/test_dock_words.mjs \
             tests/remediation/test_setback_words.mjs \
             tests/remediation/test_brief_plot.mjs \

@@ -200,8 +200,37 @@ def chat_failure_message(row):
     return text + " نسختك كما هي." + spent_text(row.get("provider_calls"))
 
 
+def _m2(value):
+    return ("%.2f" % value).rstrip("0").rstrip(".") + " م²"
+
+
+def rooms_exceed_message(preflight):
+    """FB-07 (D3-16): a warehouse whose confirmed room minima exceed its building area, in
+    the owner's words: each room and its area, their total, the building's area, what to
+    change. brief-program.mjs (roomsExceedMessage) says the same on the page, for free."""
+    from acs_design_library import ROLE_LABELS
+    import re
+    named = []
+    for role, area in (preflight.get("rooms") or [])[:12]:
+        words = role if re.search(r"[\u0600-\u06FF]", role) else ROLE_LABELS.get(role.lower(), "«%s»" % role[:40])
+        named.append("%s %s" % (words, _m2(area)))
+    return ("مجموع أقل مساحات الغرف التي أكدتها في المستودع (%s) هو %s، وهو أكبر من مساحة المبنى المستهدفة %s. "
+            "قلّل مساحة غرفة أو أكثر، أو كبّر مساحة المبنى، ثم أعد المحاولة؛ لن يصغّر ACS غرفة أكدتها دون "
+            "موافقتك، ولم يُرسل أي طلب مدفوع." % ("، ".join(named), _m2(preflight.get("hard_indoor_area_m2") or 0),
+                                                _m2(preflight.get("building_target_m2") or 0)))
+
+
 def geometry_failure_message(code):
     messages = {
+        # FB-07 (D3-16): the warehouse checks before any paid step, and the fit after the plan.
+        "WAREHOUSE_ROOMS_EXCEED_BUILDING":"مجموع أقل مساحات الغرف التي أكدتها في المستودع أكبر من مساحة المبنى المستهدفة. "
+                                          "قلّل مساحة غرفة أو أكثر، أو كبّر مساحة المبنى، ثم أعد المحاولة؛ لم يُرسل أي طلب مدفوع.",
+        "INFEASIBLE_HARD_PROGRAM":"لم تتسع أقل مساحات الغرف التي أكدتها في المستودع داخل مساحة المبنى المستهدفة، فلم تُحفظ نسخة. "
+                                  "قلّل مساحة غرفة أو أكثر، أو كبّر مساحة المبنى، ثم أعد المحاولة.",
+        "WAREHOUSE_BUILDABLE_ENVELOPE_NOT_VERIFIED":"مساحة المبنى المستهدفة تستهلك كامل مساحة الموقع في مشروع من دور واحد. "
+                                                    "أدخل مساحة مبنى أصغر أو موقعًا أكبر؛ لن يخترع ACS ارتدادات أو أبعادًا تنظيمية.",
+        "WAREHOUSE_BUILDING_TARGET_INFEASIBLE":"مساحة المبنى المستهدفة أكبر من المساحة المتاحة في الموقع بعدد الأدوار المؤكد. "
+                                               "عدّل مساحة المبنى أو أبعاد الموقع أو عدد الأدوار ثم أعد المحاولة.",
         "ACS_TIMEOUT":"انتهت مهلة المعالجة وحالة الطلب لدى المزود غير مؤكدة. احتُفظ بالمراحل؛ لن يبدأ استدعاء مكرر تلقائيًا.",
         "ACS_UPSTREAM_TIMEOUT":"تأخر رد خدمة التوليد وحالة الطلب لدى المزود غير مؤكدة. لم يُعَد إرسال الطلب تلقائيًا.",
         "ACS_UPSTREAM_CONNECTION":"انقطع اتصال خدمة التوليد وحالة الطلب غير مؤكدة. احتُفظ بالمراحل دون إعادة مدفوعة تلقائية.",
@@ -1075,6 +1104,8 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
                     'لا يمكن اعتبار كامل الأرض غلافًا بنائيًا متحققًا أو ترك ساحات التشغيل الخارجية دون مساحة. '
                     'أدخل مساحة مبنى أصغر أو موقعًا أكبر؛ لن يخترع ACS ارتدادات أو أبعادًا تنظيمية.'
                 )
+            if preflight.get('status') == 'INFEASIBLE_HARD_PROGRAM':
+                raise PlanError('WAREHOUSE_ROOMS_EXCEED_BUILDING', rooms_exceed_message(preflight))
             raise PlanError(
                 'WAREHOUSE_BUILDING_TARGET_INFEASIBLE',
                 'مساحة المبنى المستهدفة لا يمكن احتواؤها حسابيًا ضمن أبعاد الموقع وعدد الأدوار المؤكدة.'
