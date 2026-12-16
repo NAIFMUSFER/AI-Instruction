@@ -2558,13 +2558,13 @@ Declined with reasons in the round's report:
   `GAP_OBJECT`, `OF_NEXT`, `ofAnother`).
 - **«فيلا أرضي وأول، …» is two storeys on both readers now** (GM decision 5, fixed in the
   same reader: `acs_brief_check._floor_lists` sets a floor list aside only for a negation in
-  its own clause, as the page does). Two other storey-count differences between the page
-  and the server remain, outside that reader:
-  «فيلا دورين بدون قبو» (one clause with the negation): the server reads two storeys and the
-  page's form reads none (`public/app/core/brief-program.mjs` `analyzeBrief`, the
-  qualified-sentence hold-back); «فيلا أرضي + 1» is two storeys on the page and no count on
-  the server (`acs_brief_check._found_levels`). `tests/remediation/test_negation_parity.mjs`
-  names the three fixture phrases of the first.
+  its own clause, as the page does). «فيلا دورين بدون قبو» (one clause with the negation) is
+  two storeys on both readers since FB-46 (2026-12-16: a ruling-out clause that holds no
+  number no longer holds back the counts of its sentence on the page; `ruledOnly` in
+  `public/app/core/brief-program.mjs`); `tests/remediation/test_negation_parity.mjs` checks
+  the three fixture phrases. One storey-count difference remains, outside that reader:
+  «فيلا أرضي + 1» is two storeys on the page and no count on the server
+  (`acs_brief_check._found_levels`).
 - **Round 5 (GM decision 2, replacing round 4's `PREDICATE`): words after a ruled-out item ask
   about it, unless they come from a closed list.** Before or after the item, any words of its
   clause after it make it asked about («بدون مسبح خاص»، «المسبح ما نبيه إلا صغير»، «ما نبي
@@ -2695,9 +2695,9 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **62,507 B** |
-| first-party JavaScript, all modules | **4,450,212 B in 97 modules** |
-| account/sign-in entry (static modules + boot) | **1,228,299 B** |
-|   of which core modules | **1,133,428 B in 36 modules** |
+| first-party JavaScript, all modules | **4,452,645 B in 97 modules** |
+| account/sign-in entry (static modules + boot) | **1,230,732 B** |
+|   of which core modules | **1,135,861 B in 36 modules** |
 | additional when the local guest studio is entered | **2,344,360 B in 42 modules** |
 | 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **567,736 B in 12 modules** |
 | optional panels, after local studio entry | **483,624 B in 6 modules** |

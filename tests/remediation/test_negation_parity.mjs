@@ -147,9 +147,9 @@ check('round 3: the storeys kept are named and said as ACS reading his words, al
 });
 
 check('round 3: the floor count a phrase states is the same on the page as on the server', () => {
-  // A22/A15 phrases said in one clause with the negation («فيلا دورين بدون قبو»): the server reads
-  // the count, the page sets it aside for its form (KNOWN-ISSUES.md, FB-04 round 3).
-  const KNOWN = new Set(['A15-N01', 'A15-NX08', 'A15-NX11']);
+  // A22/A15 phrases said in one clause with the negation («فيلا دورين بدون قبو»): FB-46, the page
+  // reads the count as the server does (it set it aside for its form until 2026-12-16).
+  const KNOWN = new Set();
   cases.forEach((c, i) => {
     if (!('level_count' in c)) return;
     assert.deepEqual(py.levels[i], [c.level_count], label(c));

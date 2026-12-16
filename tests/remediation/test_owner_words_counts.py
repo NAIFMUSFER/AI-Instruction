@@ -291,5 +291,48 @@ class SaudiWords(unittest.TestCase):
         self.assertIsNone(re.search(B.FAMILIES["maid_room"][1], B.plain("سكن العمال")))
 
 
+# FB-46 (live check of 16 Dec on 48368f71): a sentence with a ruling-out clause held its room counts
+# back on the page (only the vague «راجع الشرط أو نطاق العدد…» was asked) while the server read them.
+# A ruling-out clause that holds no number qualifies only what it names; both readers keep the count.
+# One that holds a number, or a sentence with another qualifier, is still asked about.
+RULED_KEEP = {"فيلا دورين 5 غرف نوم وبدون قبو": 5,
+              "فيلا دورين فيها 5 غرف نوم، بدون غرفة خادمة": 5,
+              "فيلا دورين خمس غرف نوم ولا يوجد مجلس": 5,
+              "بدون قبو، فيلا دورين 4 غرف نوم": 4,
+              "فيلا دورين ٤ غرف نوم بلا مسبح": 4,
+              "فيلا أرضي وأول وثاني، بدون دور ثالث، 6 غرف نوم": 6,
+              "فيلا دورين 5 غرف نوم بدون قبو ولا ملحق": 5}
+# A number in it, another qualifier, a count's scope («لا تشمل») or a second item joined to it
+# («بدون قبو وملحق علوي»: is the annex ruled out too?).
+RULED_ASKED = ("فيلا 5 غرف نوم او 6 بدون قبو", "فيلا دورين 5 غرف نوم بدون ثلاث حمامات",
+               "فيلا 5 غرف نوم لا تشمل غرفة الخادمة", "فيلا دورين 5 غرف نوم بدون قبو وملحق علوي")
+
+
+class RuledOutClause(unittest.TestCase):
+    def page(self, briefs):
+        script = ("import {analyzeBrief} from %s; const out={}; for (const b of JSON.parse(require_input())) {const a=analyzeBrief(b);"
+                  "out[b]={beds:a.candidates.filter(r=>r.metric==='room_count'&&r.role==='bedroom').map(r=>Number(r.expected)),asked:a.questions.length};}"
+                  "console.log(JSON.stringify(out));") % json.dumps((ROOT / "public/app/core/brief-program.mjs").as_uri())
+        script = script.replace("require_input()", "require('node:fs').readFileSync(0,'utf8')").replace(
+            "import {analyzeBrief}", "import {createRequire} from 'node:module'; const require=createRequire(import.meta.url); import {analyzeBrief}")
+        return node(script, list(briefs))
+
+    def test_the_count_beside_it_is_read_on_both(self):
+        out = self.page(RULED_KEEP)
+        for brief, n in RULED_KEEP.items():
+            self.assertEqual(counts(brief), [("bedroom", n)], brief)
+            self.assertEqual(out[brief], {"beds": [n], "asked": 0}, brief)
+
+    def test_a_number_in_it_or_another_qualifier_is_still_asked(self):
+        out = self.page(RULED_ASKED)
+        for brief in RULED_ASKED:
+            self.assertEqual(out[brief]["beds"], [], brief)
+            self.assertGreater(out[brief]["asked"], 0, brief)
+
+    def test_the_ruled_out_item_is_still_ruled_out(self):
+        rows = B.extract("فيلا دورين 5 غرف نوم وبدون قبو")
+        self.assertTrue(any(r["metric"] == "stated_space_absent" and r.get("key") == "basement" for r in rows))
+
+
 if __name__ == "__main__":
     unittest.main()
