@@ -5,7 +5,7 @@ The review now hands the pack the classroom count (the brief check's own row), t
 class size the brief states, and «مختلطة»; «بنين وبنات» (a complex of two schools)
 and «غير مختلطة» are not a mixed school.
 
-The classroom count itself is held by the brief check's row (a blocking mismatch);
+The classroom count itself is also held by the brief check's own row;
 the pack's PROGRAM_ROLE_MISSING and ROOM_TOO_SMALL stay shadow codes (logged, never
 shown), and SCHOOL_MIXED_GENDER is shown as advice (acs_type_review.json).
 """
