@@ -255,6 +255,19 @@ const rest=page=>page.waitForFunction(()=>{const w=document.getElementById('cwVi
     await page.evaluate(()=>{const viewer=document.getElementById('cwViewer').acsViewer;Object.defineProperty(viewer,'renderCalls',{value:viewer.renderCalls,writable:true,configurable:true,enumerable:true});});
     assert.notEqual(probe.key.state,'refining','a key stops the refinement at once: '+JSON.stringify(probe.key));
     assert.equal(probe.live.frames,probe.key.frames,'no refined frame after the input, before its live frame');
+    // The view resized while it refines (owner's iPhone, 2026-12-16, IMG_1157: right at
+    // first, then stretched). A sample sets the camera's shape to the image's, so the view
+    // looks right while it refines; the shape came back wrong when the refinement after
+    // the resize ended. The camera keeps the stage's new shape once that refinement is over.
+    const shape=()=>page.evaluate(()=>{const stage=document.querySelector('.av-stage'),viewer=document.getElementById('cwViewer').acsViewer.inspect();
+      return {camera:viewer.aspect,stage:stage.clientWidth/stage.clientHeight,refine:viewer.refine};});
+    await refineState(page,['refining']);const before=(await shape()).refine.runs,tall=(await shape()).stage;
+    await page.setViewportSize({width:393,height:700});
+    await page.waitForFunction(({before,tall})=>{const stage=document.querySelector('.av-stage'),refine=document.getElementById('cwViewer').acsViewer.inspect().refine;
+      return Math.abs(stage.clientWidth/stage.clientHeight-tall)>1e-3&&refine.runs>before&&refine.state==='converged';},{before,tall},{timeout:400000});
+    const resized=await shape();
+    assert.ok(Math.abs(resized.camera-resized.stage)<1e-6,`phone: the view keeps its new shape after the refinement that follows a resize: camera ${resized.camera}, view ${resized.stage}`);
+    await page.setViewportSize(viewport);
     await refineState(page,['converged']);
     // The view only: a screenshot taller than the phone's screen ends the touch emulation
     // (pointer: coarse) for the rest of the page, and the walk's advice reads it.

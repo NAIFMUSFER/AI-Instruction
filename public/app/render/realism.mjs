@@ -902,8 +902,7 @@ export function createAccumulator({renderer,scene,camera,sun,bounds,lights=[]}){
     begin({sunMap=null,skyMap=1024,hide=[]}={}){
       if(saved)return;
       const cam=sun.shadow.camera;
-      // setViewOffset sets the camera's aspect to the image's: it is put back too.
-      saved={aspect:camera.aspect,sunPosition:sun.position.clone(),sunTarget:sun.target.position.clone(),sunMap:sun.shadow.mapSize.x,
+      saved={sunPosition:sun.position.clone(),sunTarget:sun.target.position.clone(),sunMap:sun.shadow.mapSize.x,
         shadowCamera:{left:cam.left,right:cam.right,top:cam.top,bottom:cam.bottom,near:cam.near,far:cam.far},bias:sun.shadow.bias,normalBias:sun.shadow.normalBias,
         autoUpdate:renderer.shadowMap.autoUpdate,lights:lights.map(light=>[light,light.intensity]),env:new Map(),hidden:hide.filter(object=>object?.visible)};
       scene.traverse(object=>{for(const material of object.material?(Array.isArray(object.material)?object.material:[object.material]):[])if(material.envMapIntensity!==undefined&&!saved.env.has(material))saved.env.set(material,material.envMapIntensity);});
@@ -924,6 +923,12 @@ export function createAccumulator({renderer,scene,camera,sun,bounds,lights=[]}){
     },
     sample(){
       const i=n+1,[sampleTarget,...accum]=targets;
+      // setViewOffset sets the camera's aspect to the image's; the sample puts it back
+      // at once, so the camera is never left changed between samples. Ending a
+      // refinement used to put back the aspect saved when it began: a view resized
+      // meanwhile (an iPhone toolbar folding as the page scrolls) was then drawn
+      // stretched (owner's iPhone, 2026-12-16).
+      const aspect=camera.aspect;
       camera.setViewOffset(width,height,halton(i,2)-.5,halton(i,3)-.5,width,height);
       // Sun disc.
       const r=Math.sqrt(halton(i,5))*sunRadius,a=2*Math.PI*halton(i,7);
@@ -936,7 +941,8 @@ export function createAccumulator({renderer,scene,camera,sun,bounds,lights=[]}){
       skyLight.color.setRGB(radiance[0],radiance[1],radiance[2]).multiplyScalar(1/Math.max(1e-4,peak)).lerp(WHITE,.5);
       skyLight.intensity=2*Math.PI*(1-SKY_KEEP)*peak;
       fitShadow(skyLight,bounds,w,skyLight.shadow.mapSize.x);
-      renderer.setRenderTarget(sampleTarget);renderer.render(scene,camera);
+      try{renderer.setRenderTarget(sampleTarget);renderer.render(scene,camera);}
+      finally{camera.aspect=aspect;camera.clearViewOffset();}
       const read=accum[n%2],write=accum[(n+1)%2];
       accumulate.uniforms.previous.value=read.texture;accumulate.uniforms.current.value=sampleTarget.texture;accumulate.uniforms.weight.value=1/i;
       quad.material=accumulate;renderer.setRenderTarget(write);renderer.render(quadScene,quadCamera);renderer.setRenderTarget(null);
@@ -950,7 +956,7 @@ export function createAccumulator({renderer,scene,camera,sun,bounds,lights=[]}){
     },
     end(){
       if(!saved)return;const s=saved;saved=null;
-      camera.aspect=s.aspect;camera.clearViewOffset();
+      camera.clearViewOffset();
       sun.position.copy(s.sunPosition);sun.target.position.copy(s.sunTarget);sun.target.updateMatrixWorld();sun.updateMatrixWorld();
       if(s.sunMap!==sun.shadow.mapSize.x){sun.shadow.mapSize.set(s.sunMap,s.sunMap);sun.shadow.map?.dispose();sun.shadow.map=null;}
       Object.assign(sun.shadow.camera,s.shadowCamera);sun.shadow.camera.updateProjectionMatrix();sun.shadow.bias=s.bias;sun.shadow.normalBias=s.normalBias;
