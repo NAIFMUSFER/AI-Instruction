@@ -1178,6 +1178,9 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
         result = ({"building":resume["building"]} if saved_layout
                   else generate_candidate(prompt, btype=detected) if building_type else generate_candidate(prompt))
         _reject_provider_authority_changes({}, result["building"])
+        if isinstance(result["building"].get("meta"), dict):
+            # FB-41: only this worker records what a kept layout did not clear (unmet_stamp).
+            result["building"]["meta"].pop("acs_layout_unmet", None)
         if residential:
             try:
                 before_layout = canonical(_canonical_room_roles(result["building"]))
@@ -1192,7 +1195,8 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
                                             resume.get("done") if reuse_details else None, requirements, plot=rules,
                                             program=floor_program, keep_unresolved=keep)
             except PlanError as exc:
-                if exc.code not in {"PLAN_LAYOUT_INCOMPLETE", "PLAN_DETAIL_INCOMPLETE"}:
+                unmet_layout = getattr(exc, "layout", None)
+                if exc.code not in {"PLAN_LAYOUT_INCOMPLETE", "PLAN_DETAIL_INCOMPLETE"} and not isinstance(unmet_layout, dict):
                     raise
                 if floor_program is not None and not F.is_villa(floor_program, brief, requirements):
                     # Never the uniform-flat fallback for a confirmed floor program:
@@ -1206,7 +1210,13 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
                 else:
                     from acs_plot_layout import propose as propose_in_envelope
                     fallback = propose_in_envelope(brief, requirements, rules)
-                if fallback is None:
+                if fallback is None and isinstance(unmet_layout, dict):
+                    # FB-41 (live jobs 0d5f, b1a6, ca3d, d800): the paid layout whose hard
+                    # findings no repair cleared is kept as a draft «غير قابل للاعتماد», with its
+                    # openings as far as the budget still goes; its review names each finding.
+                    result["building"] = unmet_draft(unmet_layout, exc.unmet, brief, budget, requirements,
+                                                     rules, floor_program)
+                elif fallback is None:
                     # No computed plan fits this brief. A plan whose every room has its openings
                     # is kept as a draft, and what its doors leave is a blocking finding in the
                     # review (live job 1a4ee46b: discarded after 12 requests, then again on the
@@ -1294,7 +1304,31 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
         from acs_ensuite_repair import pull_ensuite
         candidate, _ = pull_ensuite(candidate, requirements, brief)
     _reject_provider_authority_changes({}, candidate)
+    unmet = (candidate.get("meta") or {}).get("acs_layout_unmet") if isinstance(candidate.get("meta"), dict) else None
+    if isinstance(unmet, dict):
+        # FB-41: measured again on the rooms as they are saved (the free steps above may move them).
+        from acs_plan_review import layout_digest
+        unmet["layout"] = layout_digest(candidate)
     return {"building": candidate, "provider_calls": budget["used"], "stage": "PLAN_DRAFT"}
+
+
+def unmet_draft(layout, unmet, brief, budget, requirements, rules, floor_program):
+    """FB-41: a paid layout kept with the hard findings no repair cleared. Its openings are
+    asked for while the budget covers them (whatever they leave stays drawn as it is, for
+    the review to judge); the findings are recorded on the plan (meta.acs_layout_unmet,
+    with the room rectangles they were measured on) so its review blocks it and names
+    each one, and an assumption says so in plain Arabic."""
+    from acs_residential_generation import detail, _detail_calls, unmet_stamp
+    import acs_api_errors as API
+    building = layout
+    if budget["limit"] - budget["used"] >= _detail_calls(building):
+        try:
+            building = detail(building, brief, budget, None, requirements, plot=rules, program=floor_program,
+                              keep_unresolved=True)
+        except (PlanError, API.AcsApiError) as err:
+            if err.code not in {"PLAN_DETAIL_INCOMPLETE", "ACS_PROVIDER_BUDGET_EXHAUSTED"}:
+                raise
+    return unmet_stamp(building, unmet)
 
 
 def _reject_fresh_stair_authority(model):
@@ -1389,6 +1423,11 @@ def generate_and_save(store, project_id, actor_id, command, *, runner=None, on_p
         raise PlanError("INVALID_PLAN", "لم يعد المزود بمخطط صالح.")
     from acs_plan_bridge import _reject_provider_authority_changes
     _reject_provider_authority_changes({}, result["building"])
+    unmet = (result["building"].get("meta") or {}).get("acs_layout_unmet") \
+        if isinstance(result["building"].get("meta"), dict) else None
+    if on_progress and isinstance(unmet, dict) and isinstance(unmet.get("findings"), list):
+        # FB-41: the job's receipt and log keep what the draft did not clear.
+        on_progress({"unmet": unmet["findings"]})
     proposal = json.loads(canonical(result["building"]))
     # Re-read after provider work, then append with compare-and-swap. Existing
     # locks apply to every new option, and an approved baseline remains unchanged.
@@ -1508,6 +1547,12 @@ def _admit_generated(store, project_id, actor_id, command, building, ws, *, sour
         from acs_shape_apply import apply_shapes
         result["building"], _ = apply_shapes(result["building"], requirements, command["brief"],
                                              locked=_head.locked_rooms if _head is not None else ())
+    unmet = result["building"].get("meta", {}).get("acs_layout_unmet") if isinstance(result["building"].get("meta"), dict) else None
+    if isinstance(unmet, dict) and not command.get("source_id"):
+        # FB-41: the kept layout's findings stand on the rooms as saved (the default roof,
+        # the stairs and the shapes above are ACS's own, not an edit of the layout).
+        from acs_plan_review import layout_digest
+        unmet["layout"] = layout_digest(result["building"])
     revision = ws.propose(result["building"], brief=command["brief"], requirements=requirements,
                           expected_head=expected, note=note)
     issues, _ = _geometry(revision.model)
