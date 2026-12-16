@@ -444,7 +444,24 @@ def held_rows(command):
             # back: the confirmation lists them apart, as what ACS will not do (B6).
             rows.append({"label": label[:120], "shown": shown[:120],
                          **({"advisory": True} if metric in BC.NOT_DONE_METRICS else {})})
-    return rows[:40]
+    return held_listed(rows, BC.left_unread(brief, stated))
+
+
+HELD_LISTED = 40        # rows the confirmation lists (connected-workspace designHeld)
+
+
+def held_listed(rows, unread=0):
+    """``rows`` as the confirmation lists them, at most HELD_LISTED. D1-82: rows past the list's
+    room, and rows of a long brief the reader did not read (``unread``), were left out unsaid;
+    each is now one row of its own at the list's end, counted."""
+    import acs_brief_check as BC
+    tail = [{"label": "بنود لم نقرأها", "shown": BC.unread_note(unread)[:300]}] if unread else []
+    if len(rows) + len(tail) > HELD_LISTED:
+        keep = HELD_LISTED - len(tail) - 1
+        tail.insert(0, {"label": "بنود أخرى", "shown": "نراجع التصميم عليها أيضًا (عددها %d)، "
+                                                       "ولا تتسع لها هذه القائمة." % (len(rows) - keep)})
+        rows = rows[:keep]
+    return rows + tail
 
 
 # Review 2026-11-30 (#1): the design was reviewed against the plot and floor count
