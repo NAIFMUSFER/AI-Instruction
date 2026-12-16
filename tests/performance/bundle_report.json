@@ -158,7 +158,7 @@
         "path": "public/app/boot/style-bridge.js"
       }
     ],
-    "core_initial_bytes": 1115362,
+    "core_initial_bytes": 1117230,
     "core_initial_module_count": 36,
     "core_initial_note": "core = public/app/main.js plus everything it reaches through static imports; all of it is parsed and evaluated on first load. The declared boot scripts are loaded on first paint too, but they are classic <script src> elements outside the module graph, so they are counted separately.",
     "dynamic_import_count": 74,
@@ -536,7 +536,7 @@
     ],
     "first_party_dynamic_import_count": 60,
     "first_party_module_count": 97,
-    "first_party_total_bytes": 4431144,
+    "first_party_total_bytes": 4433012,
     "guest_route_additional_bytes": 2343358,
     "guest_route_modules": [
       "public/app/core/stairs.mjs",
@@ -582,7 +582,7 @@
       "public/app/render/guest-software-view.mjs",
       "public/app/ui/guest-software-studio.mjs"
     ],
-    "initial_javascript_bytes": 1210233,
+    "initial_javascript_bytes": 1212101,
     "largest_module": {
       "bytes": 306766,
       "group": "ui",
@@ -758,12 +758,12 @@
         "pct_of_first_party_js": 4.9
       },
       {
-        "bytes": 206789,
+        "bytes": 207832,
         "group": "core",
-        "gzip_bytes": 64223,
+        "gzip_bytes": 64594,
         "loaded": "eager",
         "path": "public/app/core/brief-program.mjs",
-        "pct_of_first_party_js": 4.67
+        "pct_of_first_party_js": 4.69
       },
       {
         "bytes": 171206,
@@ -883,7 +883,7 @@
         "gzip_bytes": 18702,
         "loaded": "boot-classic",
         "path": "public/app/boot/engine-guard.js",
-        "pct_of_first_party_js": 1.41
+        "pct_of_first_party_js": 1.4
       },
       {
         "bytes": 58175,
@@ -987,7 +987,7 @@
         "gzip_bytes": 11621,
         "loaded": "local-route",
         "path": "public/app/render/guest-presentation.mjs",
-        "pct_of_first_party_js": 0.71
+        "pct_of_first_party_js": 0.7
       },
       {
         "bytes": 30118,
@@ -1014,19 +1014,19 @@
         "pct_of_first_party_js": 0.61
       },
       {
+        "bytes": 25012,
+        "group": "core",
+        "gzip_bytes": 9295,
+        "loaded": "eager",
+        "path": "public/app/core/residential-program.mjs",
+        "pct_of_first_party_js": 0.56
+      },
+      {
         "bytes": 24581,
         "group": "generated",
         "gzip_bytes": 6078,
         "loaded": "eager",
         "path": "public/app/generated/requirement-metrics.mjs",
-        "pct_of_first_party_js": 0.55
-      },
-      {
-        "bytes": 24187,
-        "group": "core",
-        "gzip_bytes": 8971,
-        "loaded": "eager",
-        "path": "public/app/core/residential-program.mjs",
         "pct_of_first_party_js": 0.55
       },
       {
@@ -1243,7 +1243,7 @@
         "gzip_bytes": 3817,
         "loaded": "local-route",
         "path": "public/app/ui/guest-tour.mjs",
-        "pct_of_first_party_js": 0.22
+        "pct_of_first_party_js": 0.21
       },
       {
         "bytes": 9360,
@@ -1259,7 +1259,7 @@
         "gzip_bytes": 2857,
         "loaded": "local-route",
         "path": "public/app/render/warehouse-canonical-identity.js",
-        "pct_of_first_party_js": 0.2
+        "pct_of_first_party_js": 0.19
       },
       {
         "bytes": 8506,
@@ -1604,7 +1604,7 @@
     "sha256": "08bc5414e65c2bbb021460a6272876add822bc884e6411ff206ed981f1c515ab",
     "style_element_count": 0
   },
-  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 62507 byte shell and the application JavaScript (4431144 bytes) lives in 97 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
+  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 62507 byte shell and the application JavaScript (4433012 bytes) lives in 97 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
   "vendor": {
     "files": null,
     "present": false,

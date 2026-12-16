@@ -18,6 +18,9 @@ export function readResidential(text) {
   const flatBeds=flatRooms(text).find(c=>c.role==='bedroom');
   if(flatBeds)out.bedrooms=flatBeds.expected;else if(bedrooms)out.bedrooms=quantity(bedrooms[1]);
   if(/مجلس\s*(?:منفصل|مستقل)/.test(s))out.guests='separate';
+  // FB-43 (live job 0d5f77ae): «كل شقة: … ومجلس 4.0 × 5.0 م صافي قريب من مدخل الشقة» asks for a
+  // majlis in every flat; the cards offered «0 مجلس» and the confirmed rows dropped it.
+  else if(flatMajlis(s))out.guests='separate';
   // The street side: «الواجهة الشمالية … على الشارع», «الشارع من الشمال», «أرض شمالية».
   const sides=new Set(),side={شمال:'N',جنوب:'S',شرق:'E',غرب:'W'};
   for(const m of s.matchAll(/واجهه\s+(?:ال)?(شمال|جنوب|شرق|غرب)يه[^.\n؛]{0,40}?(?:على|علي|تطل\s+على|مطله\s+على)\s+(?:ال)?شارع(?![ء-ي])/g))sides.add(side[m[1]]);
@@ -32,6 +35,15 @@ export function readResidential(text) {
   const said=BASEMENT_PARKING.exec(s);
   if(said&&!ruledOutWords(text,'basement')&&!parkingNegated(s,said))out.parking='none';
   return out;
+}
+// A majlis named in the flat's own words («كل شقة: …، ومجلس …»), not ruled out in its clause.
+const FLAT_PART=/(?:^|[\s،,:(])(?:في\s+|ل)?كل\s+شقه[\s\S]*?(?=(?<![0-9])\.|\.(?![0-9])|[\n؛]|$)/g;
+function flatMajlis(s){
+  for(const part of s.match(FLAT_PART)||[])for(const m of part.matchAll(/(?<![ء-ي])(?:[وب]?ال|[وب])?مجلس(?![ء-ي])/g)){
+    const clause=part.slice(0,m.index).split(/[،,.؛]/).pop();
+    if(!new RegExp('(?:^|\\s)(?:'+NEGATION+')(?:\\s|$)','u').test(clause))return true;
+  }
+  return false;
 }
 // The words around «مواقف في القبو» negate it anywhere in its own clause (FB-04 round 2, GM 5):
 // a negation before it («ما نبي ابدا ابدا مواقف في القبو»، «لا نبي تكون المواقف في القبو»), or
