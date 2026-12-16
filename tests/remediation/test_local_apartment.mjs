@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { apartmentConfirmation, apartmentDoorPairs, apartmentFromBrief, apartmentFromRevision, apartmentSample } from '../../public/app/core/local-apartment.mjs';
+import { unclearItems, unclearQuestion } from '../../public/app/core/brief-program.mjs';
 import { stairConnections, validateStairReport } from '../../public/app/core/stairs.mjs';
 import { withDefaultRoof, carryAutoRoof } from '../../public/app/core/roof.mjs';
 import { withContextDetails } from '../../public/app/core/context-details.mjs';
@@ -651,6 +652,25 @@ for(const request of ['خل المدخل من الجنوب وزيد دور','خ�
   // The street side moves the front setback, and an entrance revision measures it again.
   const turned=apartmentFromRevision('خل المدخل من الجنوب',whole);
   assert.ok(turned.meta.acs_apartment.assumptions.filter(line=>line.startsWith('الارتدادات: ')).length===1,'one current setback line after a revision');
+}
+{
+  // FB-04 round 4 (F7), moved here from test_negation_parity.mjs, which runs with no node_modules
+  // (CI job 2) and so cannot load this module: the guest draft asks what the quick generator asks
+  // before it draws. A form count above the cap is asked about, never drawn; a floor ruled out
+  // after a floor list is not drawn; what the brief leaves unclear is asked in the same words.
+  const asks=(brief,form)=>{try{apartmentFromBrief(brief,form);}catch(e){if(e.question)return e.message;throw e;}return null;};
+  const draws=(brief,form)=>apartmentFromBrief(brief,form).levels.length;
+  const B='عمارة سكنية مبنى 24 × 28 م، ';
+  assert.equal(asks(B+'بدون دور رابع',{levels:5}),'كتبتَ «بدون دور رابع»، وفهمنا منه 4 أدوار على الأكثر (الأرضي والأول '
+    +'والثاني والثالث)، وفي حقل عدد الأدوار 5: كم عدد الأدوار المطلوب؟ صحّح الوصف أو الحقل قبل الرسم.');
+  assert.equal(draws(B+'بدون دور رابع',{levels:4}),4);
+  assert.equal(asks(B+'3 أدوار، بدون قبو ومصعد',{}),unclearQuestion(unclearItems(B+'3 أدوار، بدون قبو ومصعد')[0]));
+  assert.equal(draws(B+'أرضي وأول وثاني، الدور الثالث مو لازم',{}),3);
+  assert.equal(draws(B+'أرضي وأول، والثاني لا',{}),2);
+  assert.equal(draws(B+'أرضي فقط',{}),1);
+  assert.equal(draws(B+'دور واحد فقط',{}),1);
+  // FB-04 round 5: an item with words of its own after it is asked about, in the same words.
+  assert.equal(asks(B+'3 أدوار، بدون مسبح خاص',{}),unclearQuestion(unclearItems(B+'3 أدوار، بدون مسبح خاص')[0]));
 }
 assert.equal(JSON.stringify(sample),original,'other local creations leave existing drafts untouched');
 console.log('PASS local apartment: four Arabic briefs, physical cardinal entries, open courtyard and roof, shared circulation, paired apertures, stairs, immutable default source and guarded revisions');

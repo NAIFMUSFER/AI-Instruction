@@ -6,7 +6,8 @@ import { withContextDetails } from './context-details.mjs';
 import { withDefaultRoof } from './roof.mjs';
 import { apartmentDoorPairs } from './apartment-door-pairs.mjs';
 import { preview as plotPreview, statedSetbacks } from './plot-rules.mjs';
-import { NEGATION, NOT_NEEDED, flatRooms, roomSizes, statedShapes, statedFeatures } from './brief-program.mjs';
+import { NEGATION, NOT_NEEDED, flatRooms, roomSizes, statedShapes, statedFeatures, ruledOutWords, floorsKept, briefLevelCap,
+  levelCapQuestion, unclearItems, unclearQuestion } from './brief-program.mjs';
 import { CENTRELINE, clearRoomSize, fmt } from './room-dimensions.mjs';
 import { roomMinimums } from '../generated/requirement-metrics.mjs';
 export { apartmentDoorPairs };
@@ -439,7 +440,7 @@ export function apartmentSample() {
 function normalize(text) {
   // «واجهتها/واجهته» keep the suffixed ت of واجهة; read them as واجهه + pronoun.
   return String(text||'').toLowerCase().replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)%16))
-    .replace(/[\u064b-\u065f\u0670\u0640]/g,'').replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/٫/g,'.')
+    .replace(/[\u064b-\u065f\u0670\u0640\u200b-\u200f\u061c\u2066-\u2069\ufeff]/g,'').replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/٫/g,'.')
     .replace(/واجهت(?=ها|ه(?![ء-ي]))/g,'واجهه');
 }
 const numberWord={'واحد':1,'واحده':1,'اثنان':2,'اثنين':2,'ثلاث':3,'ثلاثه':3,'اربع':4,'اربعه':4,'خمس':5,'خمسه':5,'ست':6,'سته':6,'سبع':7,'سبعه':7,'ثمانيه':8,'ثماني':8,'ثمان':8,'تسعه':9,'تسع':9,'عشره':10,'عشر':10};
@@ -538,21 +539,25 @@ function dimensions(text) {
 const floorOrdinals=['اول','ثان','ثالث','رابع','خامس'];
 function listedFloorCount(text) {
   const item='(?:(?:ال)?(?:دور|طابق)\\s+)?(?:ال)?';
-  const list=text.match(new RegExp('(?:^|[\\s،.,:])'+item+'ارضي((?:\\s*(?:[،,+]\\s*)?و?\\s*'+item+'(?:اول|ثان(?:ي)?|ثالث|رابع|خامس)(?![ء-ي]))+)'));
+  const list=text.match(new RegExp('(?:^|[\\s،.,:])'+item+'ارضي((?:\\s*(?:[،,+]\\s*)?و?\\s*'+item+'(?:اول|ثان(?:ي)?|ثالث|رابع|خامس)(?![ء-ي]))+)','d'));
   if(!list) return undefined;
-  const named=[...list[1].matchAll(/(اول|ثان|ثالث|رابع|خامس)/g)].map(m=>m[1]);
+  // «أرضي وأول وثاني، الدور الثالث مو لازم»: a floor he rules out after the list is none of it (FB-04 round 4, F6).
+  const kept=floorsKept(text,list.indices[1][0],list.indices[1][1]);
+  if(!kept) return undefined;
+  const named=[...list[1].matchAll(/(اول|ثان|ثالث|رابع|خامس)/g)].map(m=>m[1]).slice(0,kept);
   return named.every((name,i)=>name===floorOrdinals[i]) ? 1+named.length : undefined;
 }
 
 function occupiedFloorCount(text) {
   const counts=[],intro=text.split(/\n\s*\n/)[0];
-  const numberPhrase=new RegExp(count+'\\s*(?:ادوار|طوابق|floors|storeys)|(?:دورين|دوران|طابقين|طابقان)(?![ء-ي])|(?:دور|طابق)\\s+واحد|عدد\\s+(?:ال)?(?:ادوار|طوابق)\\s*[:=]?\\s*'+count+'(?![ء-ي\\d])','g');
+  const numberPhrase=new RegExp(count+'\\s*(?:ادوار|طوابق|floors|storeys)|(?:دورين|دوران|طابقين|طابقان)(?![ء-ي])|(?:دور|طابق)\\s+واحد|(?<![ء-ي])(?:(?:دور|طابق)\\s+)?ارضي\\s+(?:فقط|بس)(?![ء-ي])|(?<![ء-ي])(?:دور|طابق)\\s+ارضي\\s+واحد|عدد\\s+(?:ال)?(?:ادوار|طوابق)\\s*[:=]?\\s*'+count+'(?![ء-ي\\d])','g');
   for(const match of text.matchAll(numberPhrase)) {
     const before=text.slice(0,match.index),after=text.slice(match.index+match[0].length);
     // "في الدورين الأول والثاني" describes access, not an occupied count.
     if(!(match[1]??match[2])&&(match.index>=intro.length || /(?:ال|(?:كل|مخطط|توزيع|عزل|اختيار)\s+)$/.test(before))) continue;
     const stated=match[1]??match[2];
-    const countValue=stated?asCount(stated):match[0].endsWith('واحد')?1:2;
+    // «فيلا أرضي فقط»، «دور أرضي واحد»: one storey, as the brief check reads it (FB-04 round 4, F5).
+    const countValue=stated?asCount(stated):match[0].endsWith('واحد')||/ارضي/.test(match[0])?1:2;
     // «أرضي + دورين», «ثلاثة أدوار غير/بدون/عدا الأرضي» add the ground floor to the count.
     const addsGround=/(?:^|[\s،.,])(?:ال)?ارضي\s*[,،]?\s*(?:و\s*(?:(?:فوقه|فوقها)\s*)?|زائد\s*|\+\s*|بالاضافه\s+الى\s*)$/.test(before) ||
       /^(?:\s+(?:علويه?|اضافيه?))?\s+فوق(?:ه|ها|(?:\s+(?:(?:الدور|الطابق)\s+)?الارضي))/.test(after) ||
@@ -1036,7 +1041,7 @@ export function apartmentFromBrief(text,form={},{fields=true}={}) {
   if(!/(?:عماره|عمار[هة]|مبنى\s+سكني|بنايه\s+سكنيه|apartment\s+building|residential\s+building)/.test(t.slice(0,260))) return null;
   if(/^(?:صمم\s+|انشئ\s+|ابن\s+)?(?:مستودع|مصنع|فيلا|مدرسه)/.test(t.trim())) return null;
   const understanding={}, entrance=entranceDirection(t), courtyard=courtyardChoice(t), yards=yardChoice(t);
-  const model=buildRequestedApartment(t,formValues(form),{entrance,courtyard,yards,understanding,fields,shapes:statedShapes(text),features:statedFeatures(text)});
+  const model=buildRequestedApartment(t,formValues(form),{entrance,courtyard,yards,understanding,fields,shapes:statedShapes(text),features:statedFeatures(text),said:String(text)});
   const meta=model.meta.acs_apartment;
   understanding.entrance={value:meta.street_edge,source:entrance===undefined?'assumed':'text'};
   understanding.courtyard=courtyard?{value:{w:courtyard.width,d:courtyard.depth},source:courtyard.sized?'text':'assumed_size'}:
@@ -1098,6 +1103,8 @@ export function apartmentConfirmation(model) {
   return {title:'فهمنا:',rows,notDrawn,sizes,assumed:rows.filter(row=>row.assumed).length,warned:rows.filter(row=>row.warn).length};
 }
 
+// Elements the free draft refuses or lists as not drawn when the brief asks for them.
+const RULED_HERE=['basement','annex','pool','maid_room','driver_room','majlis_women','light_well'];
 function buildRequestedApartment(t,form,options) {
   const brief=options.understanding, size=dimensions(t), stated=occupiedFloorCount(t), listedFloors=listedFloorCount(t);
   // Text and form both stated must agree. A disagreement is never settled silently:
@@ -1205,7 +1212,11 @@ function buildRequestedApartment(t,form,options) {
     cannotDraw('bathrooms','دورات المياه: طلبت '+otherBaths+' في كل شقة، وترسم المسودة المجانية 3: دورة مياه الضيوف وحمام مشترك وحمام الجناح',
       'يرسم هذا التوزيع ثلاث دورات مياه في كل شقة: دورة مياه الضيوف وحمام مشترك وحمام الجناح. يلزم توزيع آخر لعدد دورات المياه المطلوب.');
   // A restriction explicitly excluded in the brief should not prevent a supported plan.
-  const positive=t.replace(/(?:لا\s+(?:يوجد|توجد|اريد|ابي|يتضمن|يشمل)(?:\s+(?:بها|فيها|به|فيه))?\s+|(?<![ء-ي])و?لا\s+|بلا\s*|(?:ب|من\s+)?دون\s+)(?:اي\s*)?(?:ال)?(?:قبو|بدروم|افنيه|فناء|حوش|دوبلكس|دوبليكس|منور|مناور|ملحق|محلات|مواقف|مجلس|مسبح|غرفه\s+(?:خادمه|سائق))/g,'');
+  // The shared reader's ruled-out words go first (FB-04): «مابي قبو», «المسبح ماله داعي»,
+  // «ما نبي مجلس نساء» say what «بدون» says, so they neither refuse the draft nor list an
+  // element as not drawn.
+  const ruledWords=RULED_HERE.map(key=>ruledOutWords(t,key)).filter(Boolean);
+  const positive=ruledWords.reduce((s,w)=>s.split(w).join(' '),t).replace(/(?:لا\s+(?:يوجد|توجد|اريد|ابي|يتضمن|يشمل)(?:\s+(?:بها|فيها|به|فيه))?\s+|(?<![ء-ي])و?لا\s+|بلا\s*|(?:ب|من\s+)?دون\s+)(?:اي\s*)?(?:ال)?(?:قبو|بدروم|افنيه|فناء|حوش|دوبلكس|دوبليكس|منور|مناور|ملحق|محلات|مواقف|مجلس|مسبح|غرفه\s+(?:خادمه|سائق))/g,'');
   if(/قبو|بدروم/.test(positive)) unsupported('يتضمن وصفك قبواً. يدعم مخطط الشقق المحلي الأدوار فوق الأرض فقط.');
   // Requests the local plan cannot draw are never dropped silently: listed before drawing, or refused.
   if(/(?<![ء-ي])(?:و|ب|ل)?(?:ال)?(?:منور|مناور)(?![ء-ي])/.test(positive))
@@ -1235,7 +1246,7 @@ function buildRequestedApartment(t,form,options) {
   // The local plan always reserves one elevator shaft beside the shared stair.
   // «ما أبي مصعد», «مو لازم مصعد», «المصعد مو لازم» rule it out as «بدون مصعد» does (review 51).
   if(new RegExp('(?<![\\p{L}\\p{N}_])(?:'+NEGATION+'|دون|لا\\s+(?:ابي|نبي|اريد|نريد|يوجد|نحتاج|احتاج))\\s+(?:اي\\s+)?(?:ال)?مصعد'
-    +'|(?<![ء-ي])(?:ال)?مصعد\\s+(?:\\S+\\s+)?'+NOT_NEEDED+'(?![ء-ي])','u').test(t))
+    +'|(?<![ء-ي])(?:ال)?مصعد\\s+(?:\\S+\\s+)?'+NOT_NEEDED+'(?![ء-ي])','u').test(t)||ruledOutWords(t,'elevator'))
     cannotDraw('no_elevator','بدون مصعد: تحجز المسودة المجانية حيّزاً لمصعد واحد بجانب الدرج','تحجز المسودة المجانية حيّزاً لمصعد واحد بجانب الدرج.');
   if(/(?<![ء-ي])(?:ال)?مصعد(?:ين|ان)(?![ء-ي])|(?:2|اثنين|اثنان)\s+مصاعد/.test(positive))
     cannotDraw('two_elevators','مصعدان: ترسم المسودة المجانية حيّزاً لمصعد واحد','ترسم المسودة المجانية حيّزاً لمصعد واحد.');
@@ -1286,6 +1297,15 @@ function buildRequestedApartment(t,form,options) {
     const error=new Error('الوصف والحقول مختلفان في: '+conflicts.map(c=>c.label+' (في الوصف '+c.text+c.unit+'، وفي الحقل '+c.form+c.unit+')').join('، ')+'. أيهما المقصود؟');
     error.code='LOCAL_APARTMENT_UNSUPPORTED';error.question=true;error.conflicts=conflicts;error.missing=[];
     throw error;
+  }
+  // FB-04 round 4 (F7): what the brief leaves unclear, and a storey count above the storeys its
+  // words keep («بدون دور رابع» with 5 in the form), are asked before anything is drawn, in the
+  // words the quick generator and the review use (brief-program.mjs).
+  if(options.said!==undefined) {
+    const unclear=unclearItems(options.said);
+    if(unclear.length) ask(unclear.map(unclearQuestion).join(' '),[]);
+    const cap=briefLevelCap(options.said);
+    if(cap&&levels!==undefined&&levels>cap.n) ask(levelCapQuestion(cap,levels,'الرسم'),['levels']);
   }
   // Refuse what cannot be drawn before asking for what is missing.
   supportedEnvelope(width,depth,levels,height);

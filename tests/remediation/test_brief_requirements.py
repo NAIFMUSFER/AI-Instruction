@@ -291,8 +291,11 @@ class ColdStore(unittest.TestCase):
 class Reading(unittest.TestCase):
     def test_what_is_not_stated_or_is_ambiguous_is_not_read(self):
         rows = B.extract("فيلا دور واحد على أرض ٢٠ × ٢٥ م، ثلاث غرف نوم، بدون غرفة خادمة، وموقفي شحن للرافعات.")
+        # FB-04: the maid's room he rules out is a row the design must not draw (expected 0).
         self.assertEqual([(r["metric"], r["expected"]) for r in rows],
-                         [("stated_plot_m", 500.0), ("level_count", 1), ("stated_room_count", 3)])
+                         [("stated_plot_m", 500.0), ("level_count", 1), ("stated_room_count", 3),
+                          ("stated_space_absent", 0)])
+        self.assertEqual((rows[-1]["key"], rows[-1]["evidence"]), ("maid_room", "بدون غرفة خادمة"))
         annex = B.extract("فيلا سكنية من دورين وملحق علوي على أرض ٢٠×٣٠ م.")
         self.assertFalse(by_metric(annex, "level_count"), "whether the annex is a storey is not said")
         clash = B.extract("ثلاث غرف نوم في الدور الأرضي.\nالمجموع: 4 غرف نوم")
@@ -329,10 +332,11 @@ class Reading(unittest.TestCase):
                 "عمارة ٣ أدوار ولا يوجد قبو": 3, "إجمالي ٣ أدوار بما فيها القبو": 3, "٣ أدوار إجمالًا مع قبو": 3,
                 "عمارة من 4 طوابق بما فيها البدروم": 4, "إجمالي عدد الأدوار ٣ مع الملحق": 3,
                 "فيلا دورين، غرفة نوم رئيسية بحمام ملحق": 2,
+                # FB-04 round 3 (GM decision 4): an annex left unclear is no storey until he answers
+                "فيلا دورين بدون قبو وملحق علوي": 2,
                 # still not held: the annex or basement may be a storey the count leaves out
                 "ثلاثة أدوار وقبو": None, "فيلا دورين وملحق علوي": None, "عمارة ٣ أدوار. وفيها قبو للمواقف.": None,
-                "عمارة ٣ أدوار غير القبو": None, "عمارة ٣ أدوار لا تشمل القبو": None, "فيلا دورين بدون قبو وملحق علوي": None,
-                "فيلا دورين وملحق، تصميم شامل": None}
+                "عمارة ٣ أدوار غير القبو": None, "عمارة ٣ أدوار لا تشمل القبو": None, "فيلا دورين وملحق، تصميم شامل": None}
         for brief, count in held.items():
             with self.subTest(brief=brief):
                 rows = by_metric(B.extract(brief), "level_count")

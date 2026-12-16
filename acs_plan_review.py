@@ -11,6 +11,7 @@ import hashlib
 import json
 import math
 import threading
+import re
 import uuid
 from collections import Counter
 from dataclasses import dataclass
@@ -172,6 +173,60 @@ def _room_index(model: dict) -> dict[tuple[str, str], dict]:
     for template, floor in (model.get("floors") or {}).items():
         for room in floor.get("rooms", []):
             out[(template, room["id"])] = room
+    return out
+
+
+LAYOUT_UNMET = "LAYOUT_UNMET"
+_REF_PREFIX = re.compile(r"^\s*\[[^\]]{0,200}\]\s*")
+
+
+def layout_digest(model: dict) -> str:
+    """The room rectangles and storeys a layout's findings were measured on (FB-41)."""
+    floors = model.get("floors") if isinstance(model.get("floors"), dict) else {}
+    rooms = sorted([str(t), str(r.get("id")), canonical(r.get("rect"))]
+                   for t, f in floors.items() if isinstance(f, dict)
+                   for r in (f.get("rooms") or []) if isinstance(r, dict))
+    levels = [[l.get("index"), l.get("template")] for l in model.get("levels") or [] if isinstance(l, dict)]
+    return digest({"rooms": rooms, "levels": levels})
+
+
+def layout_unmet_issues(model: dict, requirements: list) -> list[dict]:
+    """The blocking items of meta.acs_layout_unmet (acs_residential_generation.unmet_stamp):
+    one per finding the kept layout did not clear, each in plain Arabic, a requirement in
+    the owner's own words. Nothing once the rooms are no longer the ones measured."""
+    meta = model.get("meta") if isinstance(model, dict) else None
+    kept = meta.get("acs_layout_unmet") if isinstance(meta, dict) else None
+    if not isinstance(kept, dict) or kept.get("layout") != layout_digest(model):
+        return []
+    said = {r.get("id"): r for r in requirements or [] if isinstance(r, dict)}
+    floors = model.get("floors") if isinstance(model.get("floors"), dict) else {}
+    storey = {}
+    for level in model.get("levels") or []:
+        if isinstance(level, dict) and isinstance(level.get("template"), str) and isinstance(level.get("name"), str):
+            storey.setdefault(level["template"], level["name"])
+    out = []
+    for item in (kept.get("findings") or [])[:40]:
+        if not isinstance(item, dict) or not isinstance(item.get("code"), str):
+            continue
+        message = _REF_PREFIX.sub("", str(item.get("message") or "")).strip()[:400]
+        ref = item.get("room_ref")
+        found = {"code": LAYOUT_UNMET, "severity": "error", "finding": item["code"][:80]}
+        req = said.get(item.get("requirement_id"))
+        if req is not None:
+            words = str(req.get("evidence") or "").strip()[:200]
+            text = "لم يتحقق ما طلبته" + (" «%s»" % words if words else "") + (": " + message if message else ".")
+            found["requirement_id"] = req.get("id")
+        elif isinstance(ref, list) and len(ref) == 2:
+            room = next((r for r in ((floors.get(ref[0]) or {}).get("rooms") or [])
+                         if isinstance(r, dict) and r.get("id") == ref[1]), {})
+            name = str(room.get("name") or ref[1])[:80]
+            text = "«%s»%s: %s" % (name, " في " + storey[ref[0]] if ref[0] in storey else "",
+                                   message or "بقيت فيه ملاحظة لم يصححها التصحيح التلقائي.")
+            found["room_ref"] = [str(ref[0]), str(ref[1])]
+        else:
+            text = message or "بقيت في توزيع الغرف ملاحظة لم يصححها التصحيح التلقائي."
+        found["message"] = "لم يجتز توزيع الغرف الفحص بعد التصحيح، فحُفظ مسودة غير قابلة للاعتماد — " + text
+        out.append(found)
     return out
 
 
@@ -1084,12 +1139,18 @@ class PlanWorkspace:
         program_issues = _program(model, rev.brief, current_rows(json.loads(rev.requirements_json), rev.brief))
         # Every number the owner's brief states, against the plan (review
         # 2026-12-01 #1, acs_brief_check): a difference blocks, the rest are notes.
-        brief_notes = []
+        brief_notes, ruled_blocked = [], set()
         if not geometry_issues:
-            from acs_brief_check import check as brief_check
+            from acs_brief_check import check as brief_check, rows_for, ABSENT_METRIC
             brief_blocking, brief_notes = brief_check(model, json.loads(rev.requirements_json), rev.brief)
             program_issues = program_issues + brief_blocking
             ran.append("brief")
+            # FB-04: a storey the brief rules out and the design draws, blocked here in the
+            # owner's words, is not said a second time by the type rules (UNASKED_*, below).
+            blocked = {i.get("requirement_id") for i in brief_blocking}
+            if blocked:
+                ruled_blocked = {r.get("key") for r in rows_for(json.loads(rev.requirements_json), rev.brief)
+                                 if r.get("metric") == ABSENT_METRIC and r.get("id") in blocked}
         issues = geometry_issues + program_issues
         # A room read from the owner's drawing whose drawn shape is not its saved
         # rectangle (an L, or a box cut back over its neighbour) waits for him:
@@ -1297,6 +1358,10 @@ class PlanWorkspace:
             except Exception:
                 typed = None
                 scopes["type_rules"] = "NOT_VERIFIED"
+            if typed is not None:
+                typed["blocking"] = [{k: v for k, v in i.items() if k != "ruled_out"} for i in typed["blocking"]
+                                     if not i.get("ruled_out") or i["ruled_out"] not in ruled_blocked]
+                typed["advisory"] = [{k: v for k, v in i.items() if k != "ruled_out"} for i in typed["advisory"]]
             if typed is not None and typed["packs"]:
                 issues.extend(typed["blocking"])
                 gated.extend(typed["gate"])
@@ -1304,6 +1369,11 @@ class PlanWorkspace:
                 advisories = advisories + type_notes
                 scopes["type_rules"] = "FAIL" if typed["blocking"] or typed["gate"] else "PASS"
                 ran.extend(typed["checks"])
+        # FB-41: a paid layout kept with the hard findings no repair cleared is a draft
+        # «غير قابل للاعتماد»: each finding blocks, named in plain Arabic, while its rooms
+        # stand where they were measured (an edit that moves them is reviewed afresh).
+        if not approved:
+            issues.extend(layout_unmet_issues(model, json.loads(rev.requirements_json)))
         # Readiness FB-01, the interim acceptance gate: these escape findings block
         # approval only. The revision is saved and reviewed as any other.
         issues.extend(gated)

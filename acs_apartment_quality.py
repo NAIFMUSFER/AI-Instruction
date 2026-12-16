@@ -93,7 +93,10 @@ def chosen_option(brief):
 
 
 def lift_ruled_out(brief):
-    return bool(_NO_LIFT.search(_norm(brief)))
+    """Whether the brief rules a lift out: these words, or any the brief reader rules a lift
+    out with (acs_brief_check.ruled_out: «ما ودي بمصعد»، «المصعد ماله داعي»، «بدون أصنصير», FB-04)."""
+    import acs_brief_check as BC
+    return bool(_NO_LIFT.search(_norm(brief))) or (isinstance(brief, str) and BC.ruled_out(brief, "elevator") is not None)
 
 
 def unequal_requested(brief):

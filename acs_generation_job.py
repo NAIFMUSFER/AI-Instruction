@@ -147,7 +147,13 @@ def _classified_payload(exc):
     try:
         from acs_plan_review import PlanError
         if isinstance(exc, PlanError) and isinstance(exc.code, str) and re.fullmatch(r"[A-Z][A-Z0-9_]{0,79}", exc.code):
-            return {"plan_code": exc.code}
+            out = {"plan_code": exc.code}
+            unmet = getattr(exc, "unmet", None)
+            if isinstance(unmet, list):
+                # FB-41: the findings a kept layout did not clear (codes and room refs).
+                out["unmet"] = [{k: i[k] for k in ("code", "room_ref", "requirement_id", "metric", "deterministic")
+                                 if k in i} for i in unmet[:40] if isinstance(i, dict)]
+            return out
         import acs_api_errors as _E
         if isinstance(exc, _E.AcsApiError):
             up = exc.upstream if isinstance(exc.upstream, dict) else None
@@ -186,7 +192,10 @@ def _reraise_classified(classified):
     plan_code = classified.get("plan_code")
     if isinstance(plan_code, str) and re.fullmatch(r"[A-Z][A-Z0-9_]{0,79}", plan_code):
         from acs_plan_review import PlanError
-        raise PlanError(plan_code, "تعذّر إكمال مرحلة المخطط؛ راجع تفاصيل المهمة.")
+        failed = PlanError(plan_code, "تعذّر إكمال مرحلة المخطط؛ راجع تفاصيل المهمة.")
+        if isinstance(classified.get("unmet"), list):
+            failed.unmet = classified["unmet"]
+        raise failed
     code = classified.get("acs_code")
     try:
         import acs_api_errors as _E

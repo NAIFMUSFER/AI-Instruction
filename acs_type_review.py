@@ -27,7 +27,11 @@ What a finding becomes is decided from evidence, in acs_type_review.json:
   only where the pack itself rates them an error. A code that qualifies but
   would stop a plan ACS's own quick generators make stays advisory, with the
   reason in "blocking_withheld".
-- "advisory": codes that fired only correctly; shown, never blocking.
+- "advisory": codes that fired only correctly; shown, never blocking. One
+  exception (FB-04): UNASKED_BASEMENT or UNASKED_STOREY for a storey the brief
+  rules out («بدون قبو»، «مابي قبو») is the owner's requirement, not a planning
+  assumption: it carries ``ruled_out`` and blocks; one the brief is silent on
+  stays advisory.
 - every other code is a shadow finding: computed and kept in the review result
   under "type_rules_shadow", never shown, never blocking.
 A plan read from the owner's own file (a transcription) is held to the same
@@ -214,9 +218,14 @@ def _dwelling(model, brief):
         rooms = f.get("rooms") if isinstance(f.get("rooms"), list) else []
         ref = [f["template"], rooms[0]] if isinstance(f.get("template"), str) and rooms and isinstance(rooms[0], str) else None
         message = str(f.get("ar") or "")
-        if f.get("code") in SPEC["assumption_codes"]:
+        if f.get("code") in SPEC["assumption_codes"] and not f.get("ruled_out") and not f.get("unclear"):
             message = message.rstrip() + " " + SPEC["assumption_ar"]
-        out.append(_item(f.get("code"), "dwelling_zoning", "error" if f.get("blocking") else "advisory", message, ref))
+        item = _item(f.get("code"), "dwelling_zoning", "error" if f.get("blocking") else "advisory", message, ref)
+        if isinstance(f.get("ruled_out"), str):
+            # FB-04: a storey the brief rules out («بدون قبو»، «مابي قبو») drawn anyway: the
+            # owner's requirement, not a planning assumption; it blocks (review below).
+            item["ruled_out"] = f["ruled_out"]
+        out.append(item)
     return out
 
 
@@ -356,7 +365,8 @@ def review(model, brief="", transcription=False, approved=False):
             gate.append(gate_item(item))
         elif code not in SHOWN:
             shadow.append(item)
-        elif code in BLOCKING and item["severity"] == "error" and not approved:
+        elif (code in BLOCKING or item.get("ruled_out")) and item["severity"] == "error" \
+                and not approved:
             blocking.append(dict(item, severity="error"))
         else:
             advisory.append(dict(item, severity="advisory"))

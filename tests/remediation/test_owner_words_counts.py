@@ -142,12 +142,17 @@ class PageReadsAlike(unittest.TestCase):
         page = node("import fs from 'node:fs';import {roomTotals,statedRooms} from './public/app/core/brief-program.mjs';"
                     "const b=JSON.parse(fs.readFileSync(0,'utf8'));process.stdout.write(JSON.stringify(b.map(x=>["
                     "roomTotals(x).filter(r=>['bedroom','bathroom'].includes(r.family)).map(r=>[r.family,r.expected,r.evidence]),"
-                    "statedRooms(x).filter(r=>r.key==='dining').map(r=>[r.evidence,r.shown])])))", briefs)
+                    "statedRooms(x).filter(r=>r.key==='dining').map(r=>[r.metric,r.evidence,r.shown])])))", briefs)
         for brief, (totals, rooms) in zip(briefs, page):
             mine = [[r["family"], r["expected"], r["evidence"]] for r in B.extract(brief)
                     if r["metric"] == "stated_room_count" and r["family"] in ("bedroom", "bathroom")]
             self.assertEqual(sorted(totals), sorted(mine), brief)
-            self.assertEqual(rooms, [[r["evidence"], r["shown"]] for r in dining(brief)], brief)
+            # FB-04: «بدون مقلط» is a row too, a dining room that is not drawn, on both readers.
+            self.assertEqual(rooms, [[r["metric"], r["evidence"], r["shown"]] for r in B.extract(brief)
+                                     if r.get("key") == "dining"
+                                     and r["metric"] in ("stated_space_present", "stated_space_absent")], brief)
+        self.assertEqual([[m for m, _, _ in rooms] for _, rooms in page][briefs.index("فيلا بدون مقلط")],
+                         ["stated_space_absent"])
 
 
 if __name__ == "__main__":
