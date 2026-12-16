@@ -127,10 +127,38 @@ def _city_words(name):
 
 
 def _school_gender(brief):
+    """The school's pupils as the brief names them; «مختلطة» is a mixed school, and
+    «بنين وبنات» (a complex of two schools) is not."""
     for gender, words in SPEC["school_gender_words"].items():
         if re.search(words, str(brief or "")):
             return gender
     return None
+
+
+# Readiness D1-48 (A10-10): the school pack measured every school as one classroom of
+# 30 pupils. The classroom count is the brief check's own row (one reader for the
+# requirement row and the pack); the class size is said as «الفصل 25 طالب»، «كل فصل
+# فيه 30 طالبًا» or «30 طالبًا في الفصل».
+_CLASS_SIZE = re.compile(
+    r"(?:(?<![ء-ي])(?:ال|لل|بال|كل\s+|سعه\s+(?:ال)?)(?:فصول|فصل)\S{0,3}\s+(?:[^\d\s،.]+\s+){0,2}?(?P<a>\d{1,2})"
+    r"\s+(?:طالب|طالبه|تلميذ|تلميذه|طفل)"
+    r"|(?<![\d.])(?P<b>\d{1,2})\s+(?:طالب|طالبه|تلميذ|تلميذه|طفل)\S{0,2}\s+(?:في|ب|ل|لكل)\s*(?:ال)?فصل)")
+
+
+def _school_counts(brief):
+    """{'classrooms': n, 'class_size': n} as far as the brief states them."""
+    import acs_brief_check as BC
+    out = {}
+    for row in BC.extract(str(brief or "")):
+        if row.get("metric") == "stated_room_count" and row.get("family") == "classroom" \
+                and type(row.get("expected")) is int and row["expected"] > 0:
+            out["classrooms"] = row["expected"]
+            break
+    m = _CLASS_SIZE.search(BC.normal(str(brief or ""))[0])
+    size = int(m.group("a") or m.group("b")) if m else 0
+    if 5 <= size <= 60:
+        out["class_size"] = size
+    return out
 
 
 def _templates(model):
@@ -176,6 +204,7 @@ def _pack_findings(pack, model, brief, city):
             gender = _school_gender(brief)
             if gender:
                 options["gender"] = gender
+            options.update(_school_counts(brief))
         with C.measured_clear(model):
             blocking, advisory = module.check(model, options)
     return [_item(f.get("code"), pack, f.get("severity") or "advisory", f.get("message"), f.get("room_ref"))

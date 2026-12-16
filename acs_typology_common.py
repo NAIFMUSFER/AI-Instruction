@@ -681,7 +681,7 @@ def fixture_findings(building, groups, male_share, source, roles=TOILET_ROLES, s
             provided_male=have_m, provided_female=have_f, provided_any=have_any, occupant_load=total_load))
     if total_load > separate_above and need_m and need_f and (not have_m or not have_f):
         out.append(finding('FIXTURES_NOT_SEPARATED', 'error', 'يلزم فصل دورات المياه للرجال والنساء عند حمل إشغال '
-            + str(total_load) + ' شخصًا. سمِّ الأدوار toilet_male وtoilet_female.', 'code', 'IPC2015_T403.1',
+            + str(total_load) + ' شخصًا. خصّص دورة مياه للرجال وأخرى للنساء.', 'code', 'IPC2015_T403.1',
             fix='separate male and female toilet rooms (role toilet_male / toilet_female)'))
     indices = template_indices(building)
     toilet_storeys = {i for t in {t for t, _, _ in rooms} for i in indices[t]}
