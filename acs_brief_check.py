@@ -262,15 +262,17 @@ _DINING = r"طعام|مقلط|(?<![^\sو])(?:ال)?سفره"
 # family: (roles, Arabic name words in a room's own name, label)
 FAMILIES = {
     "bedroom": ({"bedroom", "master_bedroom", "guest_bedroom", "master"}, r"غرف\S*\s+(?:ال)?نوم|(?:^|\s)(?:ال)?نوم(?:\s|$)", "غرف النوم"),
-    "majlis": ({"majlis"}, r"مجلس|مجالس", "المجلس"),
+    # «الديوانية» is the Gulf word for the majlis (readiness D1-41).
+    "majlis": ({"majlis"}, r"مجلس|مجالس|ديواني", "المجلس"),
     # «المقلط» (the guests' dining room beside the majlis) and «السفرة» are the Saudi words.
     "dining": ({"dining"}, _DINING, "غرفة الطعام"),
     "living": ({"living", "family", "family_living", "living_room"},
                r"صال[هت](?!\s+(?:ال)?(?:طعام|سفره|رياض|العاب|سينما))|معيش", "الصالة"),
     # «المطبخ الخارجي» is a room of its own (ROOM_WORDS), not one of the kitchens.
     "kitchen": ({"kitchen"}, r"مطبخ(?!\s+(?:ال)?خارجي)|مطابخ(?!\s+(?:ال)?خارجي)", "المطبخ"),
-    "maid_room": ({"maid_room"}, r"خادم", "غرفة الخادمة"),
-    "driver_room": ({"driver_room"}, r"سائق", "غرفة السائق"),
+    # «الشغالة» and «السواق» are the everyday words (readiness D1-41).
+    "maid_room": ({"maid_room"}, r"خادم|شغال(?:ه|ات)", "غرفة الخادمة"),
+    "driver_room": ({"driver_room"}, r"سائق|سواق", "غرفة السائق"),
     "bathroom": ({"bathroom", "toilet", "wc", "toilet_male", "toilet_female", "public_toilet",
                   "accessible_toilet", "toilet_accessible", "ensuite"}, r"حمام|دور\S*\s+(?:ال)?مياه", "الحمامات"),
     "office": ({"office", "study"}, r"مكتب", "المكتب"),
@@ -302,8 +304,8 @@ _MASTER = r"ماستر|رئيسي|(?:^|\s)(?:ال)?جناح"
 _SIZE_NAMES = (
     ("bedroom", r"غرف\S*\s+(?:ال)?نوم\s+(?:ال)?(?:ماستر|رئيسي\S*)|(?:ال)?ماستر|(?:ال)?جناح\s+(?:ال)?رئيسي", True),
     ("bedroom", r"غرفتا\s+نوم|غرفتي\s+نوم|غرفتان\s+نوم|غرفتين\s+نوم|غرف\s+(?:ال)?نوم|غرفه\s+(?:ال)?نوم", False),
-    ("maid_room", r"غرفه\s+(?:ال)?خادمه", False),
-    ("driver_room", r"غرفه\s+(?:ال)?سائق", False),
+    ("maid_room", r"غرفه\s+(?:لل|ال)?(?:خادمه|شغاله)", False),
+    ("driver_room", r"غرفه\s+(?:لل|ال)?(?:سائق|سواق)", False),
     # ROOM_WORDS' rooms, before the living room and kitchen their words begin like
     # («صالة رياضية»، «مطبخ خارجي»).
     ("outdoor_kitchen", r"(?:ال)?مطبخ\s+(?:ال)?خارجي", False),
@@ -314,7 +316,7 @@ _SIZE_NAMES = (
     ("coffee_pantry", r"(?:ركن|زاويه|غرفه)\s+(?:ال)?قهوه", False),
     ("light_well", r"(?:ال)?منور", False),
     ("carport", r"(?:ال)?مظله\s+(?:ال)?سيارات", False),
-    ("majlis", r"(?:ال)?مجلس(?:\s+(?:ال)?(?:رجال|نساء|ضيوف|كبير|صغير))?", False),
+    ("majlis", r"(?:ال)?مجلس(?:\s+(?:ال)?(?:رجال|نساء|ضيوف|كبير|صغير))?|(?:ال)?ديوانيه", False),
     ("dining", r"(?:غرفه\s+|صاله\s+)?(?:ال)?(?:طعام|سفره)|(?:ال)?مقلط(?:\s+(?:ال)?(?:رجال|نساء|ضيوف))?", False),
     ("living", r"(?:ال)?صاله(?:\s+(?:ال)?(?:عائليه|معيشه))?|(?:ال)?معيشه", False),
     ("kitchen", r"(?:ال)?مطبخ", False),
@@ -428,6 +430,7 @@ class _Reader:
         self.low = self.text.lower()
         self.rows, self.ids = [], set()
         self.conflicts = []     # (family, level, [(start, end)]): two counts for the same rooms (unclear_items)
+        self.left_out = 0       # rows not kept once MAX_ROWS were read (D1-82: said, never silent)
         starts = [0] + [m.end() for m in re.finditer(r"\n", self.text)]
         self.lines = []
         for i, start in enumerate(starts):
@@ -480,6 +483,7 @@ class _Reader:
 
     def add(self, metric, start, end, label, shown, expected, marks=False, **extra):
         if len(self.rows) >= MAX_ROWS:
+            self.left_out += 1
             return
         a, b = self.where[start], self.where[end - 1] + 1
         if marks:
@@ -1738,12 +1742,15 @@ _NOT_CARS = r"(?!\s+(?:لل|ل|ال)?(?:شحن|شاحن|حافل|باص|دراج
 # its count («مواقف أمامية لـ 8 سيارات»، «مواقف قدام تكفي 10 سيارات»), and a count of
 # eleven or more names the place in the singular («المواقف ١٢ موقف»، «60 موقفًا»).
 _PLACE_WORDS = r"(?:\s+(?!(?:لل|ل|ال)?(?:شحن|شاحن|حافل|باص|دراج|انتظار|رافع|تحميل))[^\d\s،.؛:]+){0,2}"
+# «كراج لسيارتين»، «جراج يكفي 3 سيارات»: the garage is where the cars are parked (readiness D1-41).
+_GARAGE = r"(?:ال)?[كجق]راج"
 _PARKING = (
     (re.compile(_B + r"[وب]?" + COUNT + r"\s+مواقف" + r"(?!\s+(?:ال)?(?:شحن|شاحنات|للشاحنات|انتظار|للرافعات|رافعات))"), None),
-    (re.compile(_B + r"[وب]?مواقف" + _PLACE_WORDS + r"\s+(?:ل\s*|لعدد\s+|تكفي\s+(?:ل\s*)?)?" + _CARS_N + r"\s+سيار" + _TAIL), None),
+    (re.compile(_B + r"[وب]?(?:مواقف|" + _GARAGE + r")" + _PLACE_WORDS + r"\s+(?:ل\s*|لعدد\s+|[تي]كفي\s+(?:ل\s*)?|يسع\s+)?" + _CARS_N
+                + r"\s+سيار" + _TAIL), None),
     (re.compile(_B + r"[وب]?" + _CARS_N + r"\s+موقفا?" + _E + _NOT_CARS), None),
     (re.compile(_B + r"[وب]?موقف(?:ان|ين)\s+(?:لل|ل)?سيار" + _TAIL), 2),
-    (re.compile(_B + r"[وب]?(?:موقف\S*|مواقف)(?:\s+[^\d\s،.]+){0,2}\s+لسيارتين" + _E), 2),
+    (re.compile(_B + r"[وب]?(?:موقف\S*|مواقف|" + _GARAGE + r")(?:\s+[^\d\s،.]+){0,2}\s+(?:[تي]كفي\s+|يسع\s+)?لسيارتين" + _E), 2),
     (re.compile(_B + r"[وب]?موقف(?:ان|ين)" + _E + _NOT_CARS), 2),
 )
 
@@ -3540,6 +3547,21 @@ def extract(brief, stated=(), steps=False):
     return _read(brief, stated, steps).rows
 
 
+def left_unread(brief, stated=()):
+    """How many rows of ``brief`` extract() did not keep because it had already read MAX_ROWS
+    (D1-82: a brief stating 95 room sizes kept 80 rows, and nothing said the rest were not read)."""
+    if not isinstance(brief, str) or not brief.strip():
+        return 0
+    return _read(brief, stated).left_out
+
+
+def unread_note(count):
+    """The owner's words for ``count`` rows of his brief left unread (left_unread)."""
+    return ("وصفك طويل، فقرأنا منه أول %d بندًا فقط، ولم نقرأ ما بعدها (عددها %d). تصل إلى المصمم كما "
+            "كتبتها، لكن لا نراجع التصميم عليها آليًا؛ اختصر الوصف أو راجعها بنفسك إن كانت مهمة."
+            % (MAX_ROWS, count))
+
+
 def _read(brief, stated=(), steps=False):
     """The reader of ``brief`` after every step of extract (its rows, and the counts it could not
     read because the brief gives two: ``conflicts``)."""
@@ -4609,6 +4631,12 @@ def check(model, requirements, brief, absent=True):
         # Decision 13: an item asked for, with words of his elsewhere about where or how it goes.
         advisory.extend({"code": UNCLEAR_CODE, "requirement_id": item[0], "severity": "advisory",
                          "message": qualified_note(item)[:1000]} for item in qualified_items(brief))
+        # D1-82: rows past MAX_ROWS are not held; the review says so instead of passing them by,
+        # first, so the notes' own limit never cuts it.
+        unread = left_unread(brief)
+        if unread:
+            advisory.insert(0, {"code": UNCLEAR_CODE, "requirement_id": "brief-unread", "severity": "advisory",
+                                "message": unread_note(unread)})
     return blocking[:128], advisory[:64]
 
 
