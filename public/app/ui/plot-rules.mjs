@@ -245,6 +245,32 @@ export function createPlotRules(root, {storageKey, issueNames, scopeNames}) {
       if (value('cwType') !== 'residential') return null;
       try { const {p} = current(); return p.ready ? p.area : null; } catch (e) { return null; }
     },
+    // FB-42: what that footprint assumes that neither the owner nor the brief stated, in
+    // Arabic ('' when nothing is assumed): the default setbacks and coverage are an
+    // assumption, never a rule of the owner's land.
+    assumed() {
+      if (value('cwType') !== 'residential') return '';
+      try {
+        const {p, parsed} = current();
+        if (!p.ready && !p.setbacks) return '';
+        const sides = SIDES.filter(s => p.sources?.[s] === 'default');
+        const parts = sides.map(s => 'ارتداد '+SIDE_AR[s]+' '+String(Math.round(p.setbacks[s] * 100) / 100)+' م');
+        if (parsed.max_coverage == null) parts.push('نسبة بناء '+Math.round(p.coverage * 100)+'٪');
+        return parts.join('، ');
+      } catch (e) { return ''; }
+    },
+    // FB-42: the owner drops those assumptions in one press: every setback field still empty
+    // (and not stated in the brief) takes 0 m and an empty coverage 100 %, as their own entry.
+    dropAssumed() {
+      let changed = false;
+      try {
+        const {p, parsed} = current();
+        for (const s of SIDES) if (p.sources?.[s] === 'default' && !String(value('cwPlotSetback'+s)).trim()) { $('cwPlotSetback'+s).value = '0'; changed = true; }
+        if (parsed.max_coverage == null && !String(value('cwPlotCoverage')).trim()) { $('cwPlotCoverage').value = '100'; changed = true; }
+      } catch (e) { return false; }
+      if (changed) save();
+      return changed;
+    },
     // {plot} for a residential generation from the description; {} otherwise.
     // «تلقائي» is resolved here: the server receives the placement the page stated.
     command() {

@@ -1179,6 +1179,9 @@ const FLOOR_SCOPE = /(?:(?:في|ل|ب)\s*)?كل\s+(?:دور|طابق)|[بل]ال
 const BATHS = new RegExp(`(?<![\\p{L}\\p{N}])(?:و|ب)?(?:(?<n>[0-9]{1,2}|${Object.keys(SIZE_COUNT_WORDS).join('|')})\\s+(?:دورات\\s+(?:ال)?مياه|حمامات)`
   + `|(?<two>دورتا\\s+(?:ال)?مياه|دورتي\\s+(?:ال)?مياه|دورتين\\s+(?:ال)?مياه|دورتان\\s+(?:ال)?مياه|حمامان|حمامين)`
   + `|(?<one>دور[ةه]\\s+(?:ال)?مياه|حمام))(?![\\p{L}\\p{N}])`, 'gu');
+// A size as the owner writes it, in any digits («3.5 × 4.0 م صافي»، «٤ في ٥ متر»).
+const DIGIT = '[0-9٠-٩۰-۹]+(?:[.,٫][0-9٠-٩۰-۹]+)?';
+const SIZE_SAID = new RegExp(`${DIGIT}(?:\\s*(?:م(?:تر)?\\s*)?[×xX*]\\s*|\\s+(?:م(?:تر)?\\s+)?في\\s+)${DIGIT}(?:\\s*م(?:تر)?(?![\\p{L}]))?(?:\\s*صاف(?:ي|ٍ)?(?![\\p{L}]))?`, 'gu');
 /** {start, end} of each part of the brief that speaks of one flat: from «كل شقة» to the
  *  end of its sentence, or to a floor scope («في كل دور») before that. */
 export function flatSpans(brief) {
@@ -1203,7 +1206,16 @@ function flatCounts(brief, spans) {
     // FV-1: the flat's bedrooms and bathrooms added up as the building's are (roomTotals):
     // «كل شقة: غرفة نوم رئيسية بحمامها وثلاث غرف نوم وحمامين» is 4 bedrooms and 3 bathrooms.
     // A count it leaves open or bounds is not offered; with none read, the words as before.
-    const totals = roomTotals(brief.slice(start, end), {flat: true}).filter(t => t.level === null);
+    // FB-43 (live job 0d5f77ae): «غرفة نوم رئيسية 4.0 × 4.5 م … وغرفتا نوم كل واحدة 3.5 × 4.0 م»
+    // states three bedrooms, but a count said with its size is left to the size rows
+    // (COUNT_SIZE_AFTER), so the flat's count was never read and the option cards offered
+    // two. Read once more with the sizes blanked (same length: spans keep their places).
+    let totals = roomTotals(brief.slice(start, end), {flat: true}).filter(t => t.level === null);
+    if (!totals.some(t => t.family === 'bedroom')) {
+      const unsized = roomTotals(brief.slice(start, end).replace(SIZE_SAID, m => ' '.repeat(m.length)), {flat: true})
+        .filter(t => t.level === null && t.family === 'bedroom');
+      totals = [...totals, ...unsized];
+    }
     const sure = family => totals.find(t => t.family === family && !t.bound);
     const bed = sure('bedroom'), bath = sure('bathroom');
     if (bed && bed.expected <= 8) piece(start + bed.at.start, start + bed.at.end, 'room_count_per_unit', 'bedroom', bed.expected, 'requested');
