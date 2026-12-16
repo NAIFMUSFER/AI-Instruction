@@ -972,6 +972,70 @@ def _snap_stairs(building):
     return candidate, moved
 
 
+CORE_GAP_MAX_M = 0.3      # the widest gap between a stair or lift and its landing closed for free
+CORE_GAP_RUN_M = 0.9      # the shared run the closed gap must give (a door and its frame)
+
+
+def _core_gap_moves(building, template, rid, most=CORE_GAP_MAX_M):
+    """The ways to close a gap of up to ``most`` between a stair or lift room and a
+    storey room it faces (FB-41, live job 0d5f: the typical storey's lift ended 0.20 m
+    short of its landing and the repair call did not close it). Each is (rect, kind,
+    other room, gap): the core room shifted onto that room, or lengthened to it.
+    Nearest gap first; the caller applies one to the core on every storey alike."""
+    rooms = [r for r in ((building.get('floors') or {}).get(template) or {}).get('rooms') or []
+             if isinstance(r, dict)]
+    room = next((r for r in rooms if r.get('id') == rid and _numeric_rect(r.get('rect'))), None)
+    if room is None or room.get('role') not in _CORE_ROLES:
+        return []
+    x, z, w, d = room['rect']
+    out = []
+    for other in rooms:
+        if other is room or other.get('role') in _CORE_ROLES or not _numeric_rect(other.get('rect')):
+            continue
+        ox, oz, ow, od = other['rect']
+        run_x = min(x + w, ox + ow) - max(x, ox)
+        run_z = min(z + d, oz + od) - max(z, oz)
+        # (gap, axis, sign): the other room beyond the core's far (+1) or near (-1) side.
+        sides = []
+        if run_x >= CORE_GAP_RUN_M - 1e-6:
+            sides += [(oz - (z + d), 1, 1), (z - (oz + od), 1, -1)]
+        if run_z >= CORE_GAP_RUN_M - 1e-6:
+            sides += [(ox - (x + w), 0, 1), (x - (ox + ow), 0, -1)]
+        for gap, axis, sign in sides:
+            if not (_OVERLAP_EPS < gap <= most + 1e-6):
+                continue
+            gap = round(gap, 3)
+            shifted = list(room['rect'])
+            shifted[axis] = round(shifted[axis] + sign * gap, 3)
+            grown = list(room['rect'])
+            grown[2 + axis] = round(grown[2 + axis] + gap, 3)
+            if sign < 0:
+                grown[axis] = round(grown[axis] - gap, 3)
+            out += [(gap, 0, shifted, 'shift', other), (gap, 1, grown, 'grow', other)]
+    out.sort(key=lambda item: (item[0], item[1], str(item[4].get('id'))))
+    return [(rect, kind, other, gap) for gap, _, rect, kind, other in out]
+
+
+def _with_core_rect(building, template, rid, rect):
+    """``building`` with that core room at ``rect`` on its own storey and on every storey
+    whose room of the same core stands where it stood, so the core stays aligned; None
+    when the new rectangle overlaps any other room of a storey it moves on."""
+    room = next(r for r in building['floors'][template]['rooms'] if isinstance(r, dict) and r.get('id') == rid)
+    before, key = list(room['rect']), room.get('core_id') or rid
+    candidate = copy.deepcopy(building)
+    for name in _storey_templates(candidate):
+        rooms = [r for r in ((candidate['floors'].get(name) or {}).get('rooms') or []) if isinstance(r, dict)]
+        same = [r for r in rooms if r.get('role') == room.get('role') and (r.get('core_id') or r.get('id')) == key
+                and r.get('rect') == before]
+        if name == template:
+            same = [r for r in rooms if r.get('id') == rid]
+        for core in same:
+            if any(o is not core and _numeric_rect(o.get('rect')) and _overlaps(rect, o['rect']) for o in rooms):
+                return None
+            core['rect'] = list(rect)
+    return candidate
+
+
 DETAIL_GROUP_ROOMS = 24   # the most rooms one openings request is asked for
 
 
@@ -1487,6 +1551,43 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
                 'وُسّعت غرفة الدرج دون طلب إضافي لتتسع لدرج نظامي ببسطة دور 0.85 م: ' + '، و'.join(notes)
                 + '، وزُحزحت الغرف خلفها بالمقدار نفسه في كل الأدوار؛ راجع المقاسات.')
         return value, found
+    def core_gap(value, found):
+        """A stair or lift cut off from its landing by a gap of up to CORE_GAP_MAX_M is
+        shifted onto it, or lengthened to it, on every storey alike, for free (FB-41,
+        live job 0d5f: the typical storey's lift ended 0.20 m short of its landing; the
+        repair call was paid and the job failed). Kept only if that room's finding goes,
+        fewer hard findings remain, nothing is added and the plot's coverage holds."""
+        cut = [i['room_ref'] for i in found[0] if i.get('code') == 'RESIDENTIAL_ACCESS_DISCONNECTED'
+               and isinstance(i.get('room_ref'), list) and len(i['room_ref']) == 2]
+        notes = []
+        for template, rid in cut:
+            if not any(i.get('room_ref') == [template, rid] for i in found[0]):
+                continue
+            for rect, kind, other, gap in _core_gap_moves(value, template, rid):
+                candidate = _with_core_rect(value, template, rid, rect)
+                if candidate is None:
+                    continue
+                try:
+                    after = findings(candidate)
+                except PlanError:
+                    continue
+                if (len(after[0]) >= len(found[0]) or added(found, after) or not coverage_ok(candidate)
+                        or any(i.get('room_ref') == [template, rid] for i in after[0])):
+                    continue
+                room = next(r for r in candidate['floors'][template]['rooms']
+                            if isinstance(r, dict) and r.get('id') == rid)
+                notes.append('«%s» %s %.2f م حتى «%s»%s' % (
+                    str(room.get('name') or rid)[:40], 'زُحزح' if kind == 'shift' else 'مُدّ', gap,
+                    str(other.get('name') or other.get('id'))[:40],
+                    '' if kind == 'shift' else ' فصار صافيه ' + _clear_text(room, candidate, True)))
+                value, found = candidate, after
+                break
+        if notes:
+            meta = value.setdefault('meta', {})
+            meta.setdefault('assumptions', []).append(
+                'أُغلقت فجوة صغيرة بين النواة وبسطتها دون طلب إضافي: ' + '، و'.join(notes)
+                + '، بالمقدار نفسه في كل الأدوار لتبقى النواة على محور واحد؛ راجع موضعها ومقاسها.')
+        return value, found
     def floating_of(found):
         return [i for i in found[1] if i.get('code') == 'UNSUPPORTED_UPPER_ROOM']
     def coverage_ok(value):
@@ -1641,7 +1742,7 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
         return turned[0], after
     def settle(value, found):
         """Try the deterministic fixes; keep each only if it adds no finding."""
-        value, found = face_street(*livable(*fit(*stack(*support(*stair(*reach(*trim(*uncover(value, found)))))))))
+        value, found = face_street(*livable(*fit(*stack(*support(*stair(*reach(*core_gap(*trim(*uncover(value, found))))))))))
         issues, soft = found
         core = next((i for i in issues if i.get('code') == 'RESIDENTIAL_CORE_MISSING'), None)
         if core is None or not core.get('misaligned') or dwelling_kind(value, brief, requirements) != SINGLE_DWELLING:
