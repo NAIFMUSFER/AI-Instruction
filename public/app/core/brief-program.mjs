@@ -330,7 +330,7 @@ const SIZE_NAMES = [
 // «غرفة نوم ماستر وثلاث غرف نوم أخرى 4 × 4»: a gap that joins another room with «و» hands the
 // size to that room (acs_brief_check._GAP_JOINS_ROOM); «غير الماستر» is not the master (_NOT_MASTER).
 const GAP_JOINS_ROOM = '\\sو\\s*(?:[^\\s0-9]+\\s+)?(?:غرف|مجلس|مجالس|صال|مطبخ|مقلط|جناح|ماستر|مكتب|مستودع|مخزن'
-  + '|دور(?:' + TA + '|تا|تي|تان|تين|ات)\\s+(?:ال)?مياه|حمام|درج|ممر|غسيل)';
+  + '|دور(?:' + TA + '|تا|تي|تان|تين|ات)\\s+(?:ال)?مياه|حمام|درج|ممر|غسيل|مسبح)';   // «ومطبخ ومسبح 5×10»: the pool's (FB-05)
 // «صالة معيشة وطعام لـ8 أشخاص 8 × 5 م»: who a room seats is no size (_SEATS); «مسبح (استراحة
 // صغيرة) مقاسها 10.4 × 8.3 م» is the building's size, no room's (_BUILDING_SAID).
 const SEATS = 'ل[ـ]*\\s*[0-9]{1,3}\\s+(?:اشخاص|شخص|افراد|فرد)(?![\\p{L}\\p{N}_])';
@@ -349,14 +349,21 @@ const SIZE_COUNT_WORDS = {...bedroomWords, واحد:1, واحدة:1, واحده:
   ثلاثه:3, اربعه:4, خمسه:5, سته:6, سبعه:7, ثمانيه:8, تسعه:9, عشره:10};
 // A side said in words (G-55): «خمسة ونص في أربعة» is 5.5 × 4 (acs_brief_check.SIDE).
 const SPOKEN_SIDE = Object.keys(SIZE_COUNT_WORDS).sort((a, b) => b.length - a.length).join('|');
-const SIDE = `(?:${N}|(?<![\\p{L}\\p{N}_])(?:${SPOKEN_SIDE})(?![\\p{L}\\p{N}_]))(?:\\s+و\\s*(?:نصف|نص|ربع)(?![\\p{L}\\p{N}_]))?`;
+// FB-05 (D1-06): a side may carry the decimal comma, «٥،٧٥» or «5,75» (one or two digits, no space);
+// a thousands comma («1,200») is not one (acs_brief_check.SIDE).
+const SIDE_N = '[0-9]+(?:\\.[0-9]+|[،,][0-9]{1,2}(?![0-9]))?';
+const SIDE = `(?:${SIDE_N}|(?<![\\p{L}\\p{N}_])(?:${SPOKEN_SIDE})(?![\\p{L}\\p{N}_]))(?:\\s+و\\s*(?:نصف|نص|ربع)(?![\\p{L}\\p{N}_]))?`;
 const HALF = {نص: 0.5, نصف: 0.5, ربع: 0.25};
 const sideOf = v => { const [head, ...rest] = v.trim().split(/\s+/u), tail = rest.join(' ').replace(/^و\s*/u, '');
-  return (/^[0-9]/u.test(head) ? Number(head) : SIZE_COUNT_WORDS[head]) + (HALF[tail] || 0); };
+  return (/^[0-9]/u.test(head) ? Number(head.replace(/[،,]/u, '.')) : SIZE_COUNT_WORDS[head]) + (HALF[tail] || 0); };
 // «12x14 ft»، «16 × 20 قدم» (G-59): feet, shown converted to metres (acs_brief_check._FEET).
 const FOOT_M = 0.3048, FEET = /^\s*(?:ft|feet|foot|قدم|اقدام)(?![\p{L}\p{N}_])/iu;
-const ROOM_SIZE = new RegExp(`(?<![\\p{L}\\p{N}_.])[وف]?(?<name>${SIZE_NAMES.map(([, p]) => '(?:' + p + ')').join('|')})`
-  + `(?<gap>(?:(?!${GAP_JOINS_ROOM})(?:${SEATS}|${EACH}|[^0-9\\n.،؛:])){0,24}?)(?<a>${SIDE})(?:\\s*(?:م(?:تر)?\\s*)?[×xX*]\\s*|\\s+(?:م(?:تر)?\\s+)?في\\s+)(?<b>${SIDE})(?![0-9.])`, 'gu');
+// FB-05 (D1-06): «مجلس الرجال: 5.75 × 5.50 م» names the room before a colon and its size right after it
+// («بأربع غرف نوم: مجلس 3.6 × 4» lists rooms: the size is the majlis's); «٤ على ٥ م» says the size
+// with «على», read only when a unit in metres follows the second side (acs_brief_check._BY_ON).
+const BY_ON = '\\s+(?:م(?:تر)?\\s+)?عل[ىي]\\s+(?=[0-9]+(?:[.،,][0-9]{1,2})?\\s*(?:م|متر|مترا|امتار)(?![\\p{L}\\p{N}_]))';
+const ROOM_SIZE = new RegExp(`(?<![\\p{L}\\p{N}_.])[وف]?(?<name>${SIZE_NAMES.map(([, p]) => '(?:' + p + ')').join('|')})(?:\\s*:(?=\\s*[0-9]))?`
+  + `(?<gap>(?:(?!${GAP_JOINS_ROOM})(?:${SEATS}|${EACH}|[^0-9\\n.،؛:])){0,24}?)(?<a>${SIDE})(?:\\s*(?:م(?:تر)?\\s*)?[×xX*]\\s*|\\s+(?:م(?:تر)?\\s+)?في\\s+|${BY_ON})(?<b>${SIDE})(?![0-9.])`, 'gu');
 const SIZE_COUNT_BEFORE = new RegExp(`(?:^|[^\\p{L}\\p{N}])[وف]?([0-9]{1,3}|${Object.keys(SIZE_COUNT_WORDS).join('|')})\\s*$`, 'u');
 // Words that rule an item out, the Saudi forms too («ما أبي/أبغى/نحتاج»، «مافي»، «مو لازم»);
 // review 51. FB-04: the joined forms («مابي»، «مانبغى»، «مايحتاج»)، «ماله داعي»، «مش»، «بلاش»،
@@ -921,7 +928,8 @@ const INSIDE_AFTER = re(`(?<!${W})(?:منها|منهم|احداها|احدها|�
 const INSIDE_BEFORE = re(`(?:من\\s+ضمن|ضمن|من\\s+بين|(?<!${W})من|(?<!${W})احدي|(?<!${W})احد)\\s*$`);
 const JOINED = re(`(?:\\+|[،,]|(?<!${W})[وف]|(?<!${W})مع|(?<!${W})زائد|اضافه\\s+(?:الي|ل)|(?<!${W})and)\\s*$`);
 const OTHER_QUAL = re(`^\\s*(?:[^\\sو]\\S*\\s+)?(?:ال)?(?:اخر|اخري|اخريات|اخريان|اخريين|اخرتان|اخرتين|اضافي\\S*)(?!${W})`);
-const PER_FLAT = /(?:ل|في\s+)?كل\s+شق|للشق|per\s+(?:unit|flat)/u;
+// FB-05 (D1-09): «كل شاليه غرفتين نوم»، «لكل فيلا 4 غرف» are one unit's rooms (acs_brief_check._PER_FLAT).
+const PER_FLAT = /(?:ل|في\s+)?كل\s+(?:شق|شالي|فيلا|فله|استوديو)|لل(?:شق|شالي)|per\s+(?:unit|flat|chalet|villa)/u;
 const FLAT_FLOOR = /(?:(?:في|ل|ب)\s*)?كل\s+(?:دور|طابق)|[بل]الدور|[بل]الطابق|في\s+(?:الدور|الطابق)/gu;
 const EACH_ROOM = re(`(?<!${W})(?:ل?كل|جميع)\\s+(?:ال)?غرف|كل\\s+(?:واحده|منها|منهم)`);
 const BED_GROUP = re(`${TB}(?<p>[وفب])?${TCOUNT}[ \\t]+غرف(?:ه)?\\s+(?:ال)?نوم${TE}`, 'gu');
@@ -2528,9 +2536,10 @@ export function buildStatedProgram(input){
   const blank=value=>value===undefined||value===null||String(value).trim()==='';
   const analysis=text?analyzeBrief(text):{candidates:[]};
   const fields={site_width_m:input?.width,site_depth_m:input?.depth,level_count:input?.levels};
-  // An annex or a basement the brief does not rule out may be a level of the design too
-  // (statesExtraLevel): the brief's floor count is not held against it.
-  const extraLevel=statesExtraLevel(text);
+  // An annex or a roof room the brief does not rule out may be a level of the design too
+  // (statesExtraLevel(text,true)): the brief's floor count is not held against it. A basement is
+  // below the storeys counted: «4 أدوار وقبو» holds four (FB-05, D1-39; acs_brief_check._levels).
+  const extraLevel=statesExtraLevel(text,true);
   let brief=text;const requirements=[];
   for(const metric of STATED_METRICS){
     const label=requirementLabel({metric});
@@ -2542,7 +2551,10 @@ export function buildStatedProgram(input){
       if(!Number.isFinite(typed)||typed<=0||(metric==='level_count'&&!Number.isInteger(typed)))
         throw new Error('أدخل '+(metric==='level_count'?'عددًا صحيحًا موجبًا':'قيمة موجبة بالمتر')+' في '+label+'، أو اتركه فارغًا.');
     }
-    const found=said[0];
+    let found=said[0];
+    // «فيلا دورين وقبو» with 3 typed: the field counts the basement (or mezzanine) the brief
+    // states with its storeys, and the typed count is held (the plan review takes either count).
+    if(found&&metric==='level_count'&&typed!==null&&typed>found.expected&&statesExtraLevel(text))found=null;
     if(found&&typed!==null&&Math.abs(found.expected-typed)>1e-8)
       throw new Error('تعارض بين الوصف والحقول في '+label+': الوصف يذكر «'+found.evidence+'» والحقل '+typed+'. صحّح أحدهما قبل التصميم.');
     const extraAsked=metric==='level_count'?extraLevelQuestion(analysis,typed):null;

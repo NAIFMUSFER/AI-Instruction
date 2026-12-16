@@ -359,5 +359,37 @@ class PlanReviewTests(unittest.TestCase):
         self.assertIsNone(self.ws.baseline)
 
 
+class StoreyCountTests(unittest.TestCase):
+    """FB-05 (D1-39): «مبنى مكاتب 4 أدوار وقبو» is four storeys and a basement. The confirmed
+    count holds for a plan of four storeys over a basement, and still for one that counts the
+    basement («4 أدوار بما فيها القبو»); any other count is a mismatch."""
+    TEXT = 'مبنى مكاتب 4 أدوار وقبو، أو 3 أدوار وميزانين، أو 5 أدوار'
+    BASEMENT = [{'index': -1, 'id': 'B1', 'kind': 'basement', 'template': 'g'}]
+    FOUR = [{'index': i, 'template': 'g'} for i in range(4)]
+    MEZZANINE = [{'index': 0, 'template': 'g'}, {'index': 1, 'id': 'M', 'kind': 'mezzanine', 'template': 'g'},
+                 {'index': 2, 'template': 'g'}, {'index': 3, 'template': 'g'}]
+
+    def codes(self, levels, expected):
+        value = model()
+        value['levels'] = copy.deepcopy(levels)
+        req = [{'id': 'floors', 'metric': 'level_count', 'expected': expected,
+                'source': 'requested', 'evidence': f'{expected} أدوار'}]
+        return [i['code'] for i in P._program(value, self.TEXT, req) if i.get('requirement_id') == 'floors']
+
+    def test_a_basement_is_below_the_storeys_counted(self):
+        self.assertEqual(self.codes(self.BASEMENT + self.FOUR, 4), [])
+        self.assertEqual(self.codes(self.MEZZANINE, 3), [])
+
+    def test_a_count_that_takes_in_the_basement_still_holds(self):
+        self.assertEqual(self.codes(self.BASEMENT + self.FOUR, 5), [])
+        self.assertEqual(self.codes(self.MEZZANINE, 4), [])
+        self.assertEqual(self.codes(self.FOUR, 4), [])
+
+    def test_any_other_count_is_a_mismatch(self):
+        self.assertEqual(self.codes(self.BASEMENT + self.FOUR, 3), ['REQUIREMENT_MISMATCH'])
+        self.assertEqual(self.codes(self.FOUR, 3), ['REQUIREMENT_MISMATCH'])
+        self.assertEqual(self.codes(self.FOUR, 5), ['REQUIREMENT_MISMATCH'])
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

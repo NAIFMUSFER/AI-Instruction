@@ -235,6 +235,7 @@ jobs:
                    tests/remediation/test_saudi_words_parity.mjs \
                    tests/remediation/test_negation_parity.mjs \
                    tests/remediation/test_extra_level_question.mjs \
+                   tests/remediation/test_reading_slips_fb05.mjs \
                    tests/remediation/test_negation_fuzz.mjs
       - name: The JS mirrors themselves (run against the shipped page bundle)
         shell: bash

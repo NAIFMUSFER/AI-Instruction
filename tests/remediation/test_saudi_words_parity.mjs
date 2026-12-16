@@ -113,9 +113,10 @@ check('a ground or outside annex is no storey; an upper annex is one', () => {
 });
 
 check('the floor count a brief states is the same number on the page', () => {
-  // The page lists the count and drops it with the program when an extra storey is
-  // named (buildStatedProgram); the server holds none then (extract).
-  const pageLevels = b => statesExtraLevel(b) ? []
+  // The page lists the count and drops it with the program when an annex or a roof room is
+  // named (buildStatedProgram); the server holds none then (extract). A basement is below the
+  // storeys counted, so both hold the count beside it (FB-05, D1-39).
+  const pageLevels = b => statesExtraLevel(b, true) ? []
     : analyzeBrief(b).candidates.filter(c => c.metric === 'level_count').map(c => [c.expected, c.evidence]);
   // (from the first of these briefs on: the page also reads a list of floors past the
   // first sentence, which the server leaves to the AI reader, as before)
