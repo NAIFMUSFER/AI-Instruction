@@ -275,6 +275,21 @@ class OtherFacts(unittest.TestCase):
         for brief in ("مستودع: وموقفين للشاحنات", "فيلا بدون موقفين", "مبنى: ودورين مواقف"):
             self.assertEqual(facts(brief, "stated_parking_count"), [], brief)
 
+    def test_parking_said_other_ways(self):
+        # Readiness A09-08: words between «مواقف» and its count, and the singular after
+        # a count of eleven or more, were read as no parking row at all.
+        said = {"مواقف أمامية لـ 8 سيارات": (8, "مواقف أمامية لـ 8 سيارات"),
+                "مواقف قدام تكفي 10 سيارات": (10, "مواقف قدام تكفي 10 سيارات"),
+                "القبو مواقف لـ 30 سيارة": (30, "مواقف لـ 30 سيارة"),
+                "المواقف ١٢ موقف قدام المعارض": (12, "١٢ موقف"),
+                "المواقف داخل الأرض 60 موقفًا": (60, "60 موقفًا"),
+                "القبو لا يقل عن 20 موقفًا": (20, "20 موقفًا")}
+        for brief, row in said.items():
+            self.assertEqual(facts(brief, "stated_parking_count"), [row], brief)
+        for brief in ("مستودع فيه 4 موقف للشاحنات", "مواقف الشاحنات لـ 6 سيارات", "بدون 20 موقفا",
+                      "مستودع 20 موقف انتظار", "عرض الموقف 2.5 م"):
+            self.assertEqual(facts(brief, "stated_parking_count"), [], brief)
+
     def test_prayer_rooms_and_lifts_said_in_the_plural(self):
         self.assertEqual(facts("مكاتب: ونادي رياضي ومصليات ودورات مياه", "stated_space_present"), ["prayer", "gym"])
         self.assertIn("elevator", facts("مكاتب: ولكل برج نواة فيها الدرج والمصاعد", "stated_space_present"))
