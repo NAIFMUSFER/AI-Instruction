@@ -942,6 +942,17 @@ const TOTAL_SAID = re(`(?:مجموع|اجمالي|الاجمالي|بالمجم�
 // (acs_brief_check._TOTAL_AFTER, _TOTAL_HEADS, _INLINE_FLOOR, _MASTER_AFTER).
 const TOTAL_AFTER = re(`^\\s*(?:بالمجموع|بالاجمال|اجمالا|في\\s+المجموع|in\\s+total|total)(?!${W})`);
 const TOTAL_HEADS = re(`(?:مجموع|اجمالي|الاجمالي|total)\\S*\\s*[:=]?\\s*(?:[0-9]{1,3}|${COUNT_WORD})\\s+غرف\\s+(?:ال)?نوم\\s*[،,]?\\s*و?\\s*$`);
+// A line that heads a section: numbered («4. …», «- …») or opening with a floor
+// («الدور الأرضي — …») (acs_brief_check._SECTION_HEAD).
+const SECTION_HEAD = re(`(?:^|\\n)[ \\t]*(?<mark>[-*•]|\\d{1,2}\\s*[.)\\-])?[ \\t]*(?:(?:ال)?(?:دور|طابق)\\s+(?:ال)?(?<o>ارضي|اول|ثاني|ثالث|رابع|خامس|علوي)(?!${W}))?`, 'gu');
+// The floor whose section ``pos`` is in, up to the next numbered line (acs_brief_check._section_floor).
+function sectionFloor(low, pos) {
+  for (const m of [...low.slice(0, pos).matchAll(SECTION_HEAD)].reverse()) {
+    if (m.groups.o) return m.groups.o;
+    if (m.groups.mark) return null;
+  }
+  return null;
+}
 const INLINE_FLOOR = re(`(?:^|[.،,:؛\\n]\\s*)و?(?:ال)?(?:(?:دور|طابق)\\s+(?:ال)?)?(?<o>ارضي|اول|ثاني|ثالث|رابع|خامس|علوي)(?!${W})`, 'gu');
 const MASTER_AFTER = /^(?:[ \t]+(?:ال)?(?:ماستر|رئيسي\S*|master))?/u;
 const AT_LEAST_BEFORE = re(`(?:علي\\s+(?:ال)?اقل|لا\\s+(?:يقل|تقل)\\s+(?:عن\\s+)?|(?:ك)?(?:ال)?حد\\s+(?:ال)?ادني|at\\s+least|minimum(?:\\s+of)?)\\s*[:=]?\\s*$`);
@@ -1042,7 +1053,8 @@ function totalsReader(low, original = () => '', flat = false) {
     || TOTAL_AFTER.test(low.slice(g.end, g.end + 20)) || TOTAL_HEADS.test(low.slice(Math.max(0, g.start - 48), g.start));
   // The owner's own words end at the form's «نوع المشروع:» line (acs_brief_check._FORM_LINE).
   const form = /^[ \t]*نوع المشروع[ \t]*:/mu.exec(low), ownerEnd = form ? form.index : low.length;
-  return {low, levelAt, negated, sentenceOf, sentenceEnd, notTheBuildings, qual, bound, inlineFloor, totalSaid, ownerEnd};
+  // conflicts: [family, level, [[start, end]]] of two counts for the same rooms (unclearItems, acs_brief_check).
+  return {low, levelAt, negated, sentenceOf, sentenceEnd, notTheBuildings, qual, bound, inlineFloor, totalSaid, ownerEnd, conflicts: []};
 }
 
 const span = m => ({start: m.index, end: m.index + m[0].length});
@@ -1111,7 +1123,17 @@ function bedroomTotal(r, level, groups) {
   const apart = counts.length > 1 && !floors.includes(null) && new Set(floors).size === counts.length;
   let group, relations;
   if (counts.length) {
-    if (!apart && new Set(counts.map(g => g.n)).size > 1) return null;
+    if (!apart && new Set(counts.map(g => g.n)).size > 1) {
+      // «4 غرف نوم: الأرضي غرفتين والأول غرفتين» adds up; anything else is asked (acs_brief_check._bedrooms).
+      const ns = counts.map(g => g.n).sort((a, b) => a - b), rest = ns.slice(0, -1).reduce((a, b) => a + b, 0);
+      // Asked only when one count is said as the whole and the others do not add up to it;
+      // counts each in its own floor's section are that floor's (acs_brief_check._bedrooms).
+      const sections = counts.map((g, i) => floors[i] ?? sectionFloor(low, g.start));
+      const split = !sections.includes(null) && new Set(sections).size === counts.length;
+      const whole = counts.some(g => r.totalSaid(g));
+      if (whole && !split && ns.at(-1) !== rest && ns.at(-1) !== rest + ones.length) r.conflicts.push(['bedroom', level, counts.map(g => [g.start, g.end])]);
+      return null;
+    }
     group = counts[0];
     relations = ones.map(one => [one, relation(r, group, one, 'bedroom')]);
   } else if (more.length) {
@@ -1141,7 +1163,10 @@ function bathroomTotal(r, level, groups) {
   if (!counts.length) return null;
   const saidTotal = counts.filter(g => r.totalSaid(g));
   if (saidTotal.length) {
-    if (new Set(saidTotal.map(g => g.n)).size > 1) return null;
+    if (new Set(saidTotal.map(g => g.n)).size > 1) {
+      r.conflicts.push(['bathroom', level, saidTotal.map(g => [g.start, g.end])]);
+      return null;
+    }
     const g = saidTotal[0], said = r.bound(g.start, g.end);
     return [g.n, said, g.start, g.end, {said: !!said, plain: true}];
   }
@@ -1176,6 +1201,10 @@ function bathroomTotal(r, level, groups) {
  *  brief's words («على الأقل»، «حوالي»); ``plain``: the count is one numbered group's alone.
  *  ``flat``: ``brief`` is one flat's part (flatSpans), read as that flat's counts. */
 export function roomTotals(brief, {flat = false} = {}) {
+  return totalsOf(brief, flat).out;
+}
+// roomTotals' rows and the counts it could not read because the brief gives two (unclearItems).
+function totalsOf(brief, flat) {
   const text = String(brief ?? ''), {low, where} = plainMap(text), chars = Array.from(text), out = [];
   const r = totalsReader(low, (a, b) => b > a ? chars.slice(where[a], where[b - 1] + 1).join('') : '', flat);
   for (const [family, read] of [['bedroom', bedroomTotal], ['bathroom', bathroomTotal]]) {
@@ -1199,7 +1228,9 @@ export function roomTotals(brief, {flat = false} = {}) {
         at: {start: chars.slice(0, a).join('').length, end: chars.slice(0, b).join('').length}});
     }
   }
-  return out;
+  const conflicts = r.conflicts.map(([family, level, spans]) => ({family, level,
+    quotes: spans.map(([a, b]) => chars.slice(where[a], where[b - 1] + 1).join('').trim())}));
+  return {out, conflicts};
 }
 
 // ── a flat's own counts (A-8) ──────────────────────────────────────────────
@@ -1785,7 +1816,44 @@ export function unclearItems(brief) {
     if (over.length) out.push({id: 'brief-level-cap', quote: original(over[0][1], over[0][2]) + '» و«' + original(a, b), word: null, bare: null,
       feminine: false, others: [], how: null});
   }
+  // FB-37 (D1-38): an item ruled out in one place and asked for in another («بدون قبو» … «غرفة خادمة
+  // في القبو»): the review counts it as asked for; he is asked which he means (acs_brief_check.unclear_items).
+  const ruled = new Map(), done = new Set();
+  for (const m of mentions) if (m.state === 'ruled' && !ruled.has(m.key)) ruled.set(m.key, [m.from, m.to]);
+  for (const m of mentions) {
+    if (m.state !== 'asked' || !ruled.has(m.key) || done.has(m.key)) continue;
+    done.add(m.key);
+    const word = original(low.startsWith('و', m.start) ? m.start + 1 : m.start, m.end);
+    out.push({id: 'brief-conflict-' + m.key, quote: original(...ruled.get(m.key)) + '» و«' + original(clauseStart(low, m.start), clauseEnd(low, m.end)),
+      word, bare: bare(word), feminine: FEMININE.has(m.key), others: [], how: 'both'});
+  }
+  // Two counts for the same rooms («خمس غرف نوم … المجموع ٤ غرف نوم»): neither is read; he is asked how many.
+  const seenCounts = new Set();
+  for (const {family, level, quotes} of totalsOf(text, false).conflicts) {
+    const said = [...new Set(quotes)], id = 'brief-conflict-count-' + family + (level === null || level === undefined ? '' : '-' + level);
+    if (seenCounts.has(id) || said.length < 2) continue;
+    seenCounts.add(id);
+    const what = COUNT_LABEL[family].slice('عدد '.length);
+    out.push({id, quote: said.join('» و«'), word: what, bare: what, feminine: false, others: [], how: 'count'});
+  }
   return out;
+}
+// The clause holding a position: from the last mark before it, at most 40 characters back, to the next
+// mark, at most 30 characters on, at word boundaries (acs_brief_check._clause_start, _clause_end).
+const CLAUSE_MARK = /[،,.؛;:\n]/gu;
+function clauseStart(low, pos) {
+  let start = 0;
+  for (const m of low.slice(0, pos).matchAll(CLAUSE_MARK)) start = m.index + m[0].length;
+  if (pos - start > 40) { const space = low.indexOf(' ', pos - 40); start = space >= 0 && space < pos ? space + 1 : pos - 40; }
+  while (start < pos && low[start] === ' ') start++;
+  return start;
+}
+function clauseEnd(low, pos) {
+  const mark = /[،,.؛;:\n]/u.exec(low.slice(pos));
+  let end = mark ? pos + mark.index : low.length;
+  if (end - pos > 30) { const space = low.lastIndexOf(' ', pos + 29); end = space >= pos ? space : pos + 30; }
+  while (end > pos && low[end - 1] === ' ') end--;
+  return end;
 }
 /** [{id, quote, word, bare, feminine}] of each item ``brief``'s own words ask for in one place («فيلا دورين مع
  *  مسبح») and leave unclear in another («لا يطل المسبح على الشارع»): FB-04 round 6 (decision 13) it is asked for,
@@ -1809,6 +1877,12 @@ export function qualifiedItems(brief) {
 /** The question the page asks about an unclear item (acs_brief_check.unclear_question). */
 export function unclearQuestion({quote, word, bare, feminine, others = [], how = null}) {
   if (word === null) return 'كتبتَ «' + quote + '»: كم عدد الأدوار المطلوب؟ اكتب العدد الذي تريده في الوصف أو في حقل عدد الأدوار.';
+  if (how === 'count') return 'كتبتَ «' + quote + '»: كم عدد ' + word + ' المطلوب؟ اكتب العدد الذي تريده مرة واحدة في الوصف.';
+  if (how === 'both') {
+    const ending = feminine ? 'ة' : '';
+    return 'كتبتَ «' + quote + '»: هل «' + bare + '» مطلوب' + ending + ' أم مستبعد' + ending + '؟ اكتب «مع ' + bare + '» أو «بدون ' + bare
+      + '» مرة واحدة في الوصف.';
+  }
   const [also, about] = how === 'said' ? ['', ' بما كتبته عنه'] : [' أيضًا', ''];
   if (others.length) return 'كتبتَ «' + quote + '»: هل كلٌّ من «' + [word, ...others.map(o => o.word)].join('» و«')
     + '» مستبعد' + also + ' أم مطلوب' + about + '؟ اكتب «بدون» أو «مع» قبل كلٍّ منها في الوصف.';

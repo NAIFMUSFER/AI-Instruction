@@ -420,6 +420,7 @@ class _Reader:
         self.text, self.where = normal(brief)
         self.low = self.text.lower()
         self.rows, self.ids = [], set()
+        self.conflicts = []     # (family, level, [(start, end)]): two counts for the same rooms (unclear_items)
         starts = [0] + [m.end() for m in re.finditer(r"\n", self.text)]
         self.lines = []
         for i, start in enumerate(starts):
@@ -1172,6 +1173,11 @@ _TOTAL_SAID = re.compile(r"(?:مجموع|اجمالي|الاجمالي|بالم�
 _TOTAL_AFTER = re.compile(r"^\s*(?:بالمجموع|بالاجمال|اجمالا|في\s+المجموع|in\s+total|total)(?![\w])")
 # «الأرضي … و3 غرف نوم، والأول 3 غرف نوم»: a clause headed by its floor (villas-06).
 _INLINE_FLOOR = re.compile(r"(?:^|[.،,:؛\n]\s*)و?(?:ال)?(?:(?:دور|طابق)\s+(?:ال)?)?(?P<o>ارضي|اول|ثاني|ثالث|رابع|خامس|علوي)(?![\w])")
+# A line that heads a section of the brief: numbered («4. …», «- …») or opening with a
+# floor («الدور الأرضي — …»). The floor it names holds the counts said in its section
+# (_section_floor); brief-program.mjs SECTION_HEAD mirrors it.
+_SECTION_HEAD = re.compile(r"(?:^|\n)[ \t]*(?P<mark>[-*•]|\d{1,2}\s*[.)\-])?[ \t]*(?:(?:ال)?(?:دور|طابق)\s+(?:ال)?"
+                           r"(?P<o>ارضي|اول|ثاني|ثالث|رابع|خامس|علوي)(?![\w]))?")
 _TOTAL_HEADS = re.compile(r"(?:مجموع|اجمالي|الاجمالي|total)\S*\s*[:=]?\s*(?:\d{1,3}|" + _WORD + r")\s+غرف\s+(?:ال)?نوم"
                           r"\s*[،,]?\s*و?\s*$")
 _AT_LEAST_BEFORE = re.compile(r"(?:علي\s+(?:ال)?اقل|لا\s+(?:يقل|تقل)\s+(?:عن\s+)?|(?:ك)?(?:ال)?حد\s+(?:ال)?ادني"
@@ -1357,6 +1363,17 @@ def _inline_floor(low, pos):
     return next((m.group("o") for m in reversed(list(_INLINE_FLOOR.finditer(low, max(0, start - 1), pos)))), None)
 
 
+def _section_floor(low, pos):
+    """The floor whose section ``pos`` is in: «4. الدور الأرضي — …» heads every line up to
+    the next numbered line, else None."""
+    for m in reversed(list(_SECTION_HEAD.finditer(low, 0, pos))):
+        if m.group("o"):
+            return m.group("o")
+        if m.group("mark"):
+            return None
+    return None
+
+
 def _total_said(low, g):
     """True when the brief says the bathroom group ``g`` is the whole count: «المجموع 6
     حمامات»، «و6 دورات مياه بالمجموع»، «والمجموع 4 غرف نوم و5 حمامات»."""
@@ -1379,7 +1396,18 @@ def _bedrooms(reader, level, groups):
     apart = len(counts) > 1 and None not in floors and len(set(floors)) == len(counts)
     if counts:
         if not apart and len({g.n for g in counts}) > 1:
-            return None                  # two numbers for the same rooms: neither is read
+            ns = sorted(g.n for g in counts)          # «4 غرف نوم: الأرضي غرفتين والأول غرفتين» adds up
+            # He is asked only when one count is said as the whole («المجموع ٤ غرف نوم») and
+            # the others do not add up to it. Counts each in its own floor's section («4. الدور
+            # الأرضي — … بثلاث غرف نوم»، «5. الدور الأول — … إجمالي هذا الدور أربع غرف نوم»), a
+            # flat's own («الدور الثاني لشقة مستقلة بثلاث غرف نوم») or a sized list's («غرفتا
+            # النوم 3.7 × 3.5 م») are not read here, and not asked as a contradiction.
+            sections = [floor or _section_floor(low, g.start) for floor, g in zip(floors, counts)]
+            split = None not in sections and len(set(sections)) == len(counts)
+            whole = any(_total_said(low, g) for g in counts)
+            if whole and not split and ns[-1] not in (sum(ns[:-1]), sum(ns[:-1]) + len(ones)):
+                reader.conflicts.append(("bedroom", level, [(g.start, g.end) for g in counts]))
+            return None                  # two numbers for the same rooms: neither is read, he is asked (unclear_items)
         group = counts[0]
         relations = [(one, _relation(low, group, one, "bedroom")) for one in ones]
     elif more:
@@ -1415,7 +1443,8 @@ def _bathrooms(reader, level, groups):
     said_total = [g for g in counts if _total_said(low, g)]
     if said_total:                       # «إجمالي الحمامات: 6»، «المجموع 6 حمامات»، «و6 دورات مياه بالمجموع»
         if len({g.n for g in said_total}) > 1:
-            return None
+            reader.conflicts.append(("bathroom", level, [(g.start, g.end) for g in said_total]))
+            return None                  # two totals: neither is read, he is asked (unclear_items)
         g = said_total[0]
         return g.n, _bound(low, g.start, g.end), g.start, g.end
     # «حمامين … وثلاث حمامات»: the same count said twice, or the counts of two floors. The
@@ -2701,7 +2730,65 @@ def unclear_items(brief):
         if over:
             out.append(("brief-level-cap", "%s» و«%s" % (original(over[0][1], over[0][2]), original(a, b)), None, None,
                         False, (), None))
+    # FB-37 (D1-38): an item ruled out in one place and asked for in another («بدون قبو» … «غرفة
+    # خادمة في القبو»). The review counts it as asked for (_absent); he is asked which he means.
+    ruled = {}
+    for key, start, end, state, said_from, said_to in mentions:
+        if state == "ruled":
+            ruled.setdefault(key, (said_from, said_to))
+    done = set()
+    for key, start, end, state, said_from, said_to in mentions:
+        if state != "asked" or key not in ruled or key in done:
+            continue
+        done.add(key)
+        word = original(start + 1 if low.startswith("و", start) else start, end)
+        out.append(("brief-conflict-" + key, "%s» و«%s" % (original(*ruled[key]), original(_clause_start(low, start),
+                                                                                         _clause_end(low, end))),
+                    word, _bare(word), _feminine(key), (), "both"))
+    # Two counts for the same rooms («خمس غرف نوم … المجموع ٤ غرف نوم»): neither is read (_bedrooms,
+    # _bathrooms); he is asked how many.
+    seen_counts = set()
+    for family, level, spans in _read(text).conflicts:
+        quotes = []
+        for a, b in spans:
+            said = original(a, b)
+            if said not in quotes:
+                quotes.append(said)
+        rid = "brief-conflict-count-%s%s" % (family, "" if level is None else "-%s" % level)
+        if rid in seen_counts or len(quotes) < 2:
+            continue
+        seen_counts.add(rid)
+        what = _PLURAL[family][len("عدد "):]
+        out.append((rid, "» و«".join(quotes), what, what, False, (), "count"))
     return out
+
+
+_CLAUSE_MARK = re.compile(r"[،,.؛;:\n]")
+
+
+def _clause_start(low, pos):
+    """Where the clause holding ``pos`` starts: after the last mark before it («غرفة خادمة في القبو»),
+    at most 40 characters back, at a word's start (brief-program.mjs clauseStart)."""
+    start = max([m.end() for m in _CLAUSE_MARK.finditer(low, 0, pos)] or [0])
+    if pos - start > 40:
+        space = low.find(" ", pos - 40, pos)
+        start = space + 1 if space >= 0 else pos - 40
+    while start < pos and low[start] == " ":
+        start += 1
+    return start
+
+
+def _clause_end(low, pos):
+    """Where the clause holding ``pos`` ends: at the next mark, at most 30 characters on, at a word's
+    end (brief-program.mjs clauseEnd)."""
+    mark = _CLAUSE_MARK.search(low, pos)
+    end = mark.start() if mark else len(low)
+    if end - pos > 30:
+        space = low.rfind(" ", pos, pos + 30)
+        end = space if space >= 0 else pos + 30
+    while end > pos and low[end - 1] == " ":
+        end -= 1
+    return end
 
 
 def qualified_items(brief):
@@ -2763,6 +2850,12 @@ def unclear_question(item):
     rid, quote, word, bare, feminine, others, how = item
     if word is None:
         return "كتبتَ «%s»: كم عدد الأدوار المطلوب؟ اكتب العدد الذي تريده في الوصف أو في حقل عدد الأدوار." % quote
+    if how == "count":
+        return "كتبتَ «%s»: كم عدد %s المطلوب؟ اكتب العدد الذي تريده مرة واحدة في الوصف." % (quote, word)
+    if how == "both":
+        ending = "ة" if feminine else ""
+        return "كتبتَ «%s»: هل «%s» مطلوب%s أم مستبعد%s؟ اكتب «مع %s» أو «بدون %s» مرة واحدة في الوصف." % (
+            quote, bare, ending, ending, bare, bare)
     also, about = _unclear_words(how)
     if others:
         return "كتبتَ «%s»: هل كلٌّ من %s مستبعد%s أم مطلوب%s؟ اكتب «بدون» أو «مع» قبل كلٍّ منها في الوصف." % (
@@ -2778,6 +2871,13 @@ def unclear_note(item):
     if word is None:
         return ("كتبتَ في وصفك «%s»، ولم يتضح عدد الأدوار المطلوب، فلم يطبّق ACS الحد الأعلى للأدوار على التصميم. "
                 "اكتب العدد الذي تريده. هذه ملاحظة لا تمنع الاعتماد." % quote)
+    if how == "count":
+        return ("كتبتَ في وصفك «%s»، ولم يتضح عدد %s المطلوب، فلم يُعدّ في المراجعة. اكتب العدد الذي تريده مرة "
+                "واحدة في الوصف. هذه ملاحظة لا تمنع الاعتماد." % (quote, word))
+    if how == "both":
+        ending, it = ("ة", "ها") if feminine else ("ًا", "ه")
+        return ("كتبتَ في وصفك «%s»، فعدّ%s ACS مطلوب%s ولم يتحقق من أنك تريد%s. اكتب «مع %s» أو «بدون %s» مرة "
+                "واحدة في الوصف. هذه ملاحظة لا تمنع الاعتماد." % (quote, it, ending, it, bare, bare))
     also, about = _unclear_words(how)
     if others:
         return ("كتبتَ في وصفك «%s»، ولم يتضح هل كلٌّ من %s مستبعد%s أم مطلوب%s؛ لم يُعدّ أيٌّ منها في المراجعة. "
@@ -3404,6 +3504,12 @@ def extract(brief, stated=(), steps=False):
     edit request, whose «احذف غرفتي نوم» is a count to take away (request_rows)."""
     if not isinstance(brief, str) or not brief.strip():
         return []
+    return _read(brief, stated, steps).rows
+
+
+def _read(brief, stated=(), steps=False):
+    """The reader of ``brief`` after every step of extract (its rows, and the counts it could not
+    read because the brief gives two: ``conflicts``)."""
     reader = _Reader(brief, steps)
     said = {r.get("metric") for r in stated if isinstance(r, dict)}
     _plot(reader, said)
@@ -3426,7 +3532,7 @@ def extract(brief, stated=(), steps=False):
     _entrances(reader)
     _shapes(reader)
     _features(reader)
-    return reader.rows
+    return reader
 
 
 def none_stated(brief):

@@ -4460,6 +4460,87 @@
      4
     ]
    ]
+  },
+  {
+   "id": "R7-01",
+   "group": "R7 contradiction",
+   "brief": "فيلا دورين، خمس غرف نوم ومجلس، المجموع ٤ غرف نوم",
+   "absent": [],
+   "present": [],
+   "unclear": [
+    "brief-conflict-count-bedroom"
+   ]
+  },
+  {
+   "id": "R7-02",
+   "group": "R7 contradiction",
+   "brief": "فيلا دورين بدون قبو، غرفة خادمة في القبو ومجلس",
+   "absent": [],
+   "present": [],
+   "unclear": [
+    "brief-conflict-basement"
+   ]
+  },
+  {
+   "id": "R7-03",
+   "group": "R7 contradiction",
+   "brief": "فيلا دورين\n1. الدور الأرضي — مجلس وثلاث غرف نوم\n2. الدور الأول — أربع غرف نوم",
+   "absent": [],
+   "present": [],
+   "bedrooms": 7
+  },
+  {
+   "id": "R7-04",
+   "group": "R7 contradiction",
+   "brief": "فيلا دورين، 4 غرف نوم، الأرضي غرفتين نوم والأول غرفتين نوم",
+   "absent": [],
+   "present": []
+  },
+  {
+   "id": "R7-05",
+   "group": "R7 contradiction",
+   "brief": "فيلا دورين، 3 غرف نوم وغرفة نوم ماستر، المجموع 4 غرف نوم",
+   "absent": [],
+   "present": []
+  },
+  {
+   "id": "R7-06",
+   "group": "R7 contradiction",
+   "brief": "فيلا دورين، 4 غرف نوم و5 حمامات بالمجموع، والمجموع 6 حمامات",
+   "absent": [],
+   "present": [],
+   "unclear": [
+    "brief-conflict-count-bathroom"
+   ]
+  },
+  {
+   "id": "R7-07",
+   "group": "R7 contradiction",
+   "brief": "فيلا دورين\n1. الدور الأرضي — مجلس\n2. غرف النوم — خمس غرف نوم\n3. الملخص — المجموع ٤ غرف نوم",
+   "absent": [],
+   "present": [],
+   "unclear": [
+    "brief-conflict-count-bedroom"
+   ]
+  },
+  {
+   "id": "R7-08",
+   "group": "R7 contradiction",
+   "brief": "فيلا دورين بدون مصعد، ومكان للمصعد مستقبلا قرب الدرج",
+   "absent": [
+    "elevator"
+   ],
+   "present": []
+  },
+  {
+   "id": "R7-09",
+   "group": "R7 contradiction",
+   "brief": "فيلا دورين بدون مسبح، والمسبح في الحوش الخلفي",
+   "absent": [],
+   "present": [],
+   "unclear": [
+    "brief-conflict-pool"
+   ]
   }
  ]
 }
