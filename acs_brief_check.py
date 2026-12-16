@@ -615,7 +615,8 @@ def extra_level_conflict(brief, rows):
     if typed[0] != n:
         return None
     extra = next(m for m in ruled_mentions(low) if _counted_extra(m, above=True))
-    count = reader.original(start + s, start + e).strip()
+    # The page (extraLevelQuestion) quotes the count without its preposition: «دورين», not «من دورين».
+    count = re.sub(r"^(?:من|على|علي)\s+", "", reader.original(start + s, start + e).strip())
     words = reader.original(*_phrase(low, extra[1], extra[2])).strip()
     return ("ذكرتَ في الوصف «%s» و«%s»، وعدد الأدوار المؤكد %d. هل «%s» دور إضافي فوق الأدوار؟ "
             "إن كان كذلك فاجعل عدد الأدوار %d، وإن لم يكن فاحذفه من الوصف أو اكتب أنه لا يُبنى. "

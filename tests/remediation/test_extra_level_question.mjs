@@ -15,7 +15,9 @@ check('roof words are an extra storey; their negation is not', () => {
   for (const [text, extra] of [['فيلا دورين وغرفة الشغالة بالسطح', true], ['فيلا دورين وغرفة سطح', true],
     ['فيلا دورين وغرفة غسيل في السطح', true], ['فيلا دورين مع روف', true], ['فيلا دورين مع ملحق علوي', true],
     ['فيلا دورين بدون ملحق', false], ['فيلا دورين بدون سطح', false], ['فيلا دورين بدون غرفة سطح', false],
-    ['فيلا دورين والسطح للخدمات والصيانة', false], ['فيلا دورين وسطح الماء 3 × 7', false]])
+    ['فيلا دورين والسطح للخدمات والصيانة', false], ['فيلا دورين وسطح الماء 3 × 7', false],
+    ['فيلا دورين وخزان على السطح', false], ['فيلا دورين وخزان بالسطح', false],
+    ['فيلا دورين مع ألواح طاقة شمسية فوق السطح', false]])
     assert.equal(statesExtraLevel(text), extra, text);
   assert.equal(statesExtraLevel('عمارة ثلاثة أدوار ومواقف في القبو'), true);
   assert.equal(statesExtraLevel('عمارة ثلاثة أدوار ومواقف في القبو', true), false, 'a basement is not above');

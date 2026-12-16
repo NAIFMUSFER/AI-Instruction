@@ -65,7 +65,7 @@
   ],
   "storeys": [
     {"key": "basement", "label": "قبو", "brief": "(?<!\\w)[وفبل]?(?:ال|لل)?(?:(?:قبو|قبوا|بدروم|بدرون|سرداب)(?:ات|ين|ان)?|اقبيه|سراديب)(?!\\w)|\\b(?:basements?|cellars?)\\b"},
-    {"key": "annex", "label": "ملحق", "brief": "(?<!\\w)[وفبل]?(?:ال|لل)?(?:ملحق|ملاحق|روف|بنتهاوس)(?:ين|ان)?(?!\\w)|(?<!\\w)(?:[وفبل]?(?:ال)?(?:غرفه|غرف|غرفتين|دور|طابق)\\s+(?:ال)?سطح|و?(?:بال|لل)سطح|(?:في|علي|فوق)\\s+(?:ال)?سطح)(?!\\w)(?!\\s+(?:ال)?(?:مسبح|بركه|ماء|مياه))|\\b(?:annex(?:es)?|penthouses?|roof\\s*(?:top\\s+)?(?:room|annex|floor|unit)s?)\\b"},
+    {"key": "annex", "label": "ملحق", "brief": "(?<!\\w)[وفبل]?(?:ال|لل)?(?:ملحق|ملاحق|روف|بنتهاوس)(?:ين|ان)?(?!\\w)|(?<!\\w)(?:[وفبل]?(?:ال)?(?:غرفه|غرف|غرفتين|دور|طابق)\\s+(?:ال)?سطح|(?<!خزان )(?<!خزانات )(?<!شمسيه )(?<!مكيفات )و?(?:بال|لل)سطح|(?<!خزان )(?<!خزانات )(?<!شمسيه )(?<!مكيفات )(?:في|علي|فوق)\\s+(?:ال)?سطح)(?!\\w)(?!\\s+(?:ال)?(?:مسبح|بركه|ماء|مياه))|\\b(?:annex(?:es)?|penthouses?|roof\\s*(?:top\\s+)?(?:room|annex|floor|unit)s?)\\b"},
     {"key": "mezzanine", "label": "ميزانين", "brief": "(?<!\\w)[وفبل]?(?:ال|لل)?(?:ميزانين|ميزانيين)(?:ات)?(?!\\w)|\\bmezzanines?\\b"}
   ],
   "_ask_when_unclear": "FB-04 round 2 (GM 2026-12-15): an item said after «و» right after one the brief rules out, with no size («بدون قبو ومسبح»), is neither ruled out nor asked for (D1-80), and is never passed over in silence when it is one of these optional elements or storeys: the page asks the owner before any paid call and the review notes it on every path. Ordinary rooms (a kitchen, a living room, the majlis) are not asked about.",

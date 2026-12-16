@@ -48,7 +48,8 @@ class Words(unittest.TestCase):
                             ("فيلا دورين بدون ملحق", False), ("فيلا دورين بدون سطح", False),
                             ("فيلا دورين بدون غرفة سطح", False), ("فيلا دورين وما ابي قبو ولا ملحق", False),
                             ("فيلا دورين والسطح للخدمات والصيانة", False), ("فيلا دورين وسطح الماء 3 × 7", False),
-                            ("فيلا دورين ومسطحات خضراء", False)):
+                            ("فيلا دورين ومسطحات خضراء", False), ("فيلا دورين وخزان على السطح", False),
+                            ("فيلا دورين وخزان بالسطح", False), ("فيلا دورين مع ألواح طاقة شمسية فوق السطح", False)):
             with self.subTest(text=text):
                 self.assertEqual(BC.extra_level(BC.plain(text)), extra)
                 rows = [r["expected"] for r in BC.extract(text) if r["metric"] == "level_count"]
@@ -66,7 +67,10 @@ class Question(unittest.TestCase):
         self.assertIn("«وغرفة الشغالة بالسطح»", asked)
         self.assertIn("فاجعل عدد الأدوار 3", asked)
         self.assertIn("لم يُحتسب أي طلب", asked)
-        self.assertIn("«ملحق علوي»", BC.extra_level_conflict(ANNEX, levels(2)))
+        annex = BC.extra_level_conflict(ANNEX, levels(2))
+        self.assertIn("«ملحق علوي»", annex)
+        self.assertIn("«دورين»", annex, "the count is quoted as the page quotes it, without «من»")
+        self.assertNotIn("«من دورين»", annex)
 
     def test_no_question_when_the_count_takes_it_in_or_the_brief_rules_it_out(self):
         self.assertIsNone(BC.extra_level_conflict(MAID, levels(3)))
