@@ -261,7 +261,10 @@ class SaudiWords(unittest.TestCase):
     def test_sizes_of_the_dialect_rooms(self):
         want = {"نبي فيلا دورين وديوانية ٦ في ٨": ("majlis", [6, 8]),
                 "فيلا دورين، غرفة للشغالة 3 × 3": ("maid_room", [3, 3]),
-                "فيلا دورين، غرفة سواق 3 × 4": ("driver_room", [3, 4])}
+                "فيلا دورين، غرفة سواق 3 × 4": ("driver_room", [3, 4]),
+                "فيلا دورين، غرفة عاملة 3 × 3": ("maid_room", [3, 3]),
+                "فيلا دورين، دريسنج 3 × 2.5": ("dressing", [3, 2.5]),
+                "فيلا دورين، أوفيس 4 × 4": ("office", [4, 4])}
         for brief, (family, sides) in want.items():
             rows = [(r.get("family"), r.get("sides")) for r in B.extract(brief) if r["metric"] == "stated_room_size_m"]
             self.assertEqual(rows, [(family, sides)], brief)
@@ -278,6 +281,14 @@ class SaudiWords(unittest.TestCase):
         self.assertTrue(re.search(B.FAMILIES["maid_room"][1], B.plain("غرفة الشغالة")))
         self.assertTrue(re.search(B.FAMILIES["driver_room"][1], B.plain("غرفة السواق")))
         self.assertTrue(re.search(B.FAMILIES["majlis"][1], B.plain("الديوانية")))
+        self.assertTrue(re.search(B.FAMILIES["maid_room"][1], B.plain("غرفة العاملة")))
+        self.assertTrue(re.search(B.FAMILIES["dressing"][1], B.plain("دريسنج")))
+        self.assertTrue(re.search(B.FAMILIES["office"][1], B.plain("الأوفيس")))
+
+    def test_a_workers_room_is_not_the_maids(self):
+        # «غرفة عمال» (a workers' room) is not «غرفة عاملة» (a maid's room).
+        self.assertEqual([r for r in B.extract("مستودع وغرفة عمال 4 × 5") if r.get("family") == "maid_room"], [])
+        self.assertIsNone(re.search(B.FAMILIES["maid_room"][1], B.plain("سكن العمال")))
 
 
 if __name__ == "__main__":

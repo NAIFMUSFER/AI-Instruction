@@ -271,13 +271,13 @@ FAMILIES = {
     # «المطبخ الخارجي» is a room of its own (ROOM_WORDS), not one of the kitchens.
     "kitchen": ({"kitchen"}, r"مطبخ(?!\s+(?:ال)?خارجي)|مطابخ(?!\s+(?:ال)?خارجي)", "المطبخ"),
     # «الشغالة» and «السواق» are the everyday words (readiness D1-41).
-    "maid_room": ({"maid_room"}, r"خادم|شغال(?:ه|ات)", "غرفة الخادمة"),
+    "maid_room": ({"maid_room"}, r"خادم|شغال(?:ه|ات)|عامله", "غرفة الخادمة"),
     "driver_room": ({"driver_room"}, r"سائق|سواق", "غرفة السائق"),
     "bathroom": ({"bathroom", "toilet", "wc", "toilet_male", "toilet_female", "public_toilet",
                   "accessible_toilet", "toilet_accessible", "ensuite"}, r"حمام|دور\S*\s+(?:ال)?مياه", "الحمامات"),
-    "office": ({"office", "study"}, r"مكتب", "المكتب"),
+    "office": ({"office", "study"}, r"مكتب|اوفيس", "المكتب"),
     "laundry": ({"laundry"}, r"غسيل", "غرفة الغسيل"),
-    "dressing": ({"dressing", "closet"}, r"ملابس", "غرفة الملابس"),
+    "dressing": ({"dressing", "closet"}, r"ملابس|دريس(?:ي)?نج", "غرفة الملابس"),
     # Live QA 2026-12-10 (H2): the warehouse's «غرفة استراحة 5 × 4» and the villa's «غرفة
     # ضيف 4 × 4» and «مستودع 2 × 2» were read as no size at all, so a room drawn 20 cm
     # short of each passed. A generated warehouse rest room is role 'staff' named
@@ -304,7 +304,7 @@ _MASTER = r"ماستر|رئيسي|(?:^|\s)(?:ال)?جناح"
 _SIZE_NAMES = (
     ("bedroom", r"غرف\S*\s+(?:ال)?نوم\s+(?:ال)?(?:ماستر|رئيسي\S*)|(?:ال)?ماستر|(?:ال)?جناح\s+(?:ال)?رئيسي", True),
     ("bedroom", r"غرفتا\s+نوم|غرفتي\s+نوم|غرفتان\s+نوم|غرفتين\s+نوم|غرف\s+(?:ال)?نوم|غرفه\s+(?:ال)?نوم", False),
-    ("maid_room", r"غرفه\s+(?:لل|ال)?(?:خادمه|شغاله)", False),
+    ("maid_room", r"غرفه\s+(?:لل|ال)?(?:خادمه|شغاله|عامله)", False),
     ("driver_room", r"غرفه\s+(?:لل|ال)?(?:سائق|سواق)", False),
     # ROOM_WORDS' rooms, before the living room and kitchen their words begin like
     # («صالة رياضية»، «مطبخ خارجي»).
@@ -321,10 +321,10 @@ _SIZE_NAMES = (
     ("living", r"(?:ال)?صاله(?:\s+(?:ال)?(?:عائليه|معيشه))?|(?:ال)?معيشه", False),
     ("kitchen", r"(?:ال)?مطبخ", False),
     ("laundry", r"(?:غرفه\s+)?(?:ال)?غسيل", False),
-    ("dressing", r"(?:غرفه\s+)?(?:ال)?ملابس", False),
+    ("dressing", r"(?:غرفه\s+)?(?:ال)?(?:ملابس|دريسنج|دريسينج)", False),
     # Live QA 2026-12-10 (H2): «مكتب استقبال 6 × 5»، «مكتب مشرف 4 × 4»، «غرفة استراحة 5 × 4»،
     # «دورتا مياه كل واحدة 3 × 2»، «غرفة ضيف 4 × 4»، «مستودع 2 × 2».
-    ("office", r"(?:غرفه\s+)?(?:ال)?مكتب(?:\s+(?:ال)?(?:استقبال|مشرف|مدير|اداره|اداري|موظفين|محاسب|مبيعات))?", False),
+    ("office", r"(?:غرفه\s+)?(?:ال)?مكتب(?:\s+(?:ال)?(?:استقبال|مشرف|مدير|اداره|اداري|موظفين|محاسب|مبيعات))?|(?:ال)?اوفيس", False),
     ("rest_room", r"غرفه\s+(?:ال)?استراحه(?:\s+(?:ال)?(?:موظفين|عمال|سائقين))?|(?:ال)?استراحه\s+(?:ال)?(?:موظفين|عمال|سائقين)", False),
     # Study corpus 2026-12-10: «حمام عائلي 3.5 × 2.5 م»، «وحمامها 2.2 × 2 م»، «4 حمامات كل حمام
     # 2.5 × 2.5 م»; «حمام سباحة» is a pool.
