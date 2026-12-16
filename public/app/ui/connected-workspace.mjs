@@ -18,7 +18,7 @@ import {findingsLine,metricNames,unavailableReasons} from './review-words.mjs';
 import {typeScope} from './type-scope.mjs';
 import {NOT_DONE_LEAD,fillNotDone,notDoneLead,notDoneRows} from './not-done.mjs';
 import {createReferenceConsent} from './reference-consent.mjs';
-import {DESIGN_NOTE,DOWNLOAD_KEEP_MS,WHEN,callTimeout,dayText,designDoneText,designOrigin,forgetJob,modelRefusal,pollDelay,refusedByServer,scrollMotion,transientPoll} from './design-status.mjs';
+import {DESIGN_NOTE,DESIGN_WAIT,DOWNLOAD_KEEP_MS,WHEN,callTimeout,dayText,designDoneText,designOrigin,forgetJob,inLine,modelRefusal,pollDelay,refusedByServer,scrollMotion,transientPoll} from './design-status.mjs';
 // The 3D viewer, its realism layer, album views and three.js load only when 3D is
 // opened (review 2026-11-30, #22): imported with the page, one failed load of three
 // stopped the whole signed-in workspace. 2D review, approval and every download
@@ -461,6 +461,7 @@ export function secondsAgoText(n){
 // rounds, once it has finished one, and whether it sent the design back to improve.
 // Said only where the server reports the rounds (progress.reviews); nothing is guessed.
 export function designStepText(phase,progress){
+  if(progress?.spend_wait===true)return DESIGN_WAIT;
   if(!Number.isInteger(progress?.reviews)||progress.reviews<0)return '';
   const reviews=progress.reviews,rounds=Number.isInteger(progress.rounds)&&progress.rounds>0?progress.rounds:3;
   if(phase==='REVIEW')return 'المراجعة المستقلة: الجولة '+Math.min(rounds,reviews+1)+' من '+rounds+'.';
@@ -624,6 +625,7 @@ async function fetchApi(body, commands=false, renewed=false) {
   try{response=await window.ACS_AUTH.acsFetchJSON(path,body,session.access_token,callTimeout(body.action));}
   catch(e){
     if(starts&&!renewed&&e?.code==='SESSION_REFRESH_REQUIRED')return fetchApi(body,commands,true);
+    if(starts&&e?.code==='SPEND_DAILY_CAP_REACHED'&&await inLine(e,status))return fetchApi(body,commands);
     throw e;
   }
   if(commands){

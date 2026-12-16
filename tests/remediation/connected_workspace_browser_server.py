@@ -12,7 +12,7 @@ acs-design-files bucket (audit DB-02), shown on /test-design-objects.
 """
 import argparse
 import copy
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -208,6 +208,47 @@ def designer_model_glb():
 
 DESIGNER_ACCESS={'listed':ACTOR,'everyone':'*'}
 OTHER_ACCOUNT='33333333-3333-4333-8333-333333333333'
+OTHER_HOLDS=[]     # the ledger holds of other accounts' designs booked by spend_day
+
+
+def spend_other_designs():
+    """FB-02: other accounts' designs fill today's designer cap in the money
+    ledger (the process-local one of a test run) through the calls every
+    design makes: its first hold at the start (first_hold_cents), a step at a
+    time while its session runs (acs_spend_ledger.extend, as raise_paused asks
+    it), settled at its session's cost when it ends. Each spends its whole
+    session budget, until a new design's first hold no longer fits under the
+    cap. Returns their costs in cents."""
+    import acs_designer_workspace as DW
+    import acs_spend_ledger as SPEND
+    assert SPEND.memory_backend_in_use(),'the stand-in books only in the process-local ledger'
+    cap,first,budget=SPEND.caps()['designer'],DW.first_hold_cents(),DW.session_budget_cents()
+    day=datetime.now(timezone.utc).date().isoformat()
+    costs=[]
+    while SPEND.MEMORY.counted(day)['designer']+first<=cap:
+        job=str(uuid.uuid4());hold=SPEND.hold_key('job',job)
+        held=SPEND.reserve(None,hold,'designer',OTHER_ACCOUNT,first,job)['held_cents']
+        while held<budget:
+            need=min(held+DW.step_cents(),budget)
+            if not SPEND.extend(None,hold,held,need,path='designer').get('ok'):
+                break
+            held=need
+        SPEND.settle(None,hold,held,path='designer')
+        OTHER_HOLDS.append(hold);costs.append(int(round(held)))
+    assert SPEND.MEMORY.counted(day)['designer']+first>cap,'the day still has room for a design'
+    return costs
+
+
+def turn_other_designs_day():
+    """clear_day: the day turns for the other accounts' designs. The ledger's day
+    is the UTC date (03:00 in Saudi Arabia): they stay in it, counted on the day
+    before. The member's own holds are left as they are."""
+    import acs_spend_ledger as SPEND
+    yesterday=(datetime.now(timezone.utc).date()-timedelta(days=1)).isoformat()
+    with SPEND.MEMORY.lock:
+        for hold in OTHER_HOLDS:
+            SPEND.MEMORY.rows[hold]['day']=yesterday
+    OTHER_HOLDS.clear()
 
 
 def villa_bytes():
@@ -338,14 +379,20 @@ def designer_stand_in():
                         self.files[sid]=[f for f in self.files[sid] if f['filename']!='building.json']
                         self.sessions[sid]['usage']={'list_cost':dict(self.sessions[sid]['budget']['max_list_cost']),'active_seconds':2640}
                 elif op=='spend_day':
-                    # Another account's design today: USD 35 of the USD 40 daily cap.
-                    self.sessions['sesn_others00000001']={'id':'sesn_others00000001','status':'idle',
-                        'metadata':{'acs':'designer','actor':OTHER_ACCOUNT},
-                        'usage':{'list_cost':{'amount':'3500','currency':'USD'}},
-                        'budget':{'type':'limit','max_list_cost':{'amount':'1000','currency':'USD'}},
-                        'created_at':datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.%fZ')}
+                    # Another account's designs today fill the designer's daily cap.
+                    # FB-02: that cap is counted in the money ledger, no longer from
+                    # the provider's sessions; each design is booked there as a real
+                    # one is (spend_other_designs) and leaves its session idle at its cap.
+                    for number,cents in enumerate(spend_other_designs(),start=1):
+                        sid='sesn_others%08d'%number
+                        self.sessions[sid]={'id':sid,'status':'idle','metadata':{'acs':'designer','actor':OTHER_ACCOUNT},
+                            'usage':{'list_cost':{'amount':str(cents),'currency':'USD'}},
+                            'budget':{'type':'limit','max_list_cost':{'amount':str(cents),'currency':'USD'}},
+                            'created_at':datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.%fZ')}
                 elif op=='clear_day':
-                    self.sessions.pop('sesn_others00000001',None)
+                    for sid in [sid for sid in self.sessions if sid.startswith('sesn_others')]:
+                        self.sessions.pop(sid)
+                    turn_other_designs_day()
                 elif op=='refuse_start':
                     self.refuse_start=command.get('value')
                 elif op=='access':

@@ -204,6 +204,8 @@ class SupabasePlanStore:
                 raise PlanError("ADMIN_REPORT_MISSING", "The admin report functions are not installed")
             if path.startswith("/rest/v1/rpc/acs_design_reference_") and (status == 404 or err_code == "PGRST202"):
                 raise PlanError("REFERENCE_LIBRARY_MISSING", "مكتبة المراجع غير مفعّلة بعد.")
+            if path.startswith("/rest/v1/rpc/acs_spend_") and (status == 404 or err_code == "PGRST202"):
+                raise PlanError("SPEND_LEDGER_MISSING", "The spend ledger functions are not installed")
             if path == "/rest/v1/rpc/" + JOURNEY_ADMIN_RPC and (status == 404 or err_code == "PGRST202"):
                 raise PlanError("ADMIN_JOURNEY_MISSING", "The journey report function is not installed")
             if path == "/rest/v1/rpc/" + JOURNEY_TRIAL_RPC and (status == 404 or err_code == "PGRST202"):

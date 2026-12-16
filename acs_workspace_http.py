@@ -6,6 +6,7 @@ import json
 import math
 from datetime import datetime, timedelta, timezone
 import re
+import threading
 import time
 import uuid
 
@@ -26,6 +27,7 @@ import acs_design_library as LIB
 from acs_logging import LOG
 from acs_workspace_progress import PHASES
 import acs_ai_usage as USAGE
+import acs_spend_ledger as SPEND
 from acs_plan_review import PlanError, digest
 from acs_plan_bridge import CHAT_PROPOSED_CODE, CHAT_UNCHANGED_CODE, ChatEditProposedSize, ChatEditUnchanged
 
@@ -34,8 +36,11 @@ WORKER_ID = str(uuid.uuid4())
 ACTIVE_JOBS = set()
 ACTIVE_PROJECTS = {}  # project_id -> the one job_id admitted or running for it
 PAID_TASKS = set()
+# FB-02: a job the money ledger stopped before its next AI request (the day's
+# limit, or the ledger did not answer) keeps what it did, like one stopped at
+# its request limit.
 RESUMABLE_ERRORS = frozenset({"PLAN_DETAIL_INCOMPLETE", "PLAN_LAYOUT_INCOMPLETE",
-                              "ACS_PROVIDER_BUDGET_EXHAUSTED"})
+                              "ACS_PROVIDER_BUDGET_EXHAUSTED", SPEND.REFUSED, SPEND.UNAVAILABLE})
 
 
 # A reply cut at the output cap, or a job stopped at the worker deadline, after
@@ -561,6 +566,73 @@ def _deliver_lost(store, project_id, row):
 # is still RUNNING. The page then says the server stopped and the request can be sent again.
 SHUTDOWN_GRACE_S = 20.0
 RUNNING_RECEIPTS = {}  # job_id -> (store, project_id) while its task runs
+# FB-02: the money ledger's reservation of each job this process runs, by job
+# id (_job_hold). Settled when the job ends, at shutdown, or by the database
+# when the job is released as dead or stale.
+JOB_HOLDS = {}
+
+
+def _job_hold(held):
+    """A job's hold as this process follows it: the ledger's key and path, the
+    job's measure, the spend last reported, the cents held, the AI requests let
+    go, and why the ledger stopped it (None while it has not)."""
+    return {"hold": held["hold"], "path": held["path"], "measure": None, "reported": 0,
+            "held_cents": float(held.get("held_cents") or 0), "granted": 0, "stopped": None,
+            "lock": threading.Lock()}
+
+
+def _spend_gate(store, held, measure):
+    """Before each AI request of a job (the general manager, 2026-12-15): its hold
+    must cover the spend measured so far, plus the worst cost of the requests
+    still in flight and of this one (an unpriced request counts at its worst).
+    When it does not, the hold grows through the ledger's locked check (the
+    path's limit and the total, or the team bucket). Refused or unanswered: no
+    (the request is not sent; the job stops resumable). A job with no hold here
+    holds no money and is let go."""
+    if held is None:
+        return True
+    with held["lock"]:
+        if held["stopped"]:
+            return False
+        view = measure.view() if measure is not None else {}
+        priced = SPEND.measured_cents(view) or 0.0
+        # A call may carry several paid attempts in one record; each was let go here.
+        done = max(view.get(k) if type(view.get(k)) is int else 0 for k in ("requests", "paid_requests"))
+        unpriced = view.get("unpriced_requests") if type(view.get("unpriced_requests")) is int else 0
+        flying = max(0, held["granted"] - done)
+        need = round(priced + SPEND.request_worst_cents(held["path"]) * (unpriced + flying + 1), 4)
+        if need > held["held_cents"]:
+            answer = SPEND.extend(store, held["hold"], priced, need, path=held["path"])
+            if not answer.get("ok"):
+                held["stopped"] = answer.get("stop") or SPEND.UNAVAILABLE
+                return False
+            held["held_cents"] = max(held["held_cents"], float(answer.get("held_cents") or need))
+        held["granted"] += 1
+        return True
+
+
+def _spend_path(command):
+    """The ledger path of a workspace job."""
+    action = command.get("action")
+    if action == "chat_edit":
+        return "edit"
+    if action == "read_brief":
+        return "reading"
+    return "retry" if command.get("resume_job_id") else "quick"
+
+
+def _settle_shutdown(store, job_id):
+    """A job this process cannot finish: its measured spend is reported, and the
+    hold is kept at no less than its reservation (the last request's cost may
+    not be counted yet)."""
+    held = JOB_HOLDS.pop(job_id, None)
+    if not held:
+        return
+    measure = held.get("measure")
+    cents = SPEND.measured_cents(measure.view()) if measure is not None else None
+    if cents is not None:
+        SPEND.report(store, held["hold"], cents, 0, path=held["path"])
+    SPEND.settle(store, held["hold"], None, path=held["path"])
 
 
 async def release_on_shutdown(tasks, grace=None):
@@ -572,6 +644,10 @@ async def release_on_shutdown(tasks, grace=None):
     for job_id, (store, project_id) in list(RUNNING_RECEIPTS.items()):
         payload = {"state": "FAILED", "error_code": "PROVIDER_OUTCOME_UNKNOWN",
                    "finished_at": datetime.now(timezone.utc).isoformat()}
+        try:
+            await asyncio.to_thread(_settle_shutdown, store, job_id)
+        except Exception as exc:  # noqa: BLE001 - the ledger keeps the hold; the release goes on
+            LOG.warn("workspace_shutdown_settle_failed", request_id=job_id, cause=type(exc).__name__)
         try:
             written = await asyncio.to_thread(
                 store._request, "PATCH", "/rest/v1/acs_workspace_jobs?project_id=eq." + project_id
@@ -718,7 +794,9 @@ def _job_view(row):
     view = {"ok": True, "job": {"id": row["id"], "state": state,
         "revision_id": row.get("revision_id"), "reference_revision_id": row.get("expected_head"),
         "error_code": row.get("error_code"),
-        "error_message": ((BRIEF.failure_message(row.get("error_code")) if reading else None)
+        "error_message": (SPEND.stopped_message(row.get("error_code"),
+                                                "reading" if reading else "edit" if chat else "job")
+                          or (BRIEF.failure_message(row.get("error_code")) if reading else None)
                           or SERVICE.unchanged_chat_message(row)
                           or SERVICE.proposed_message(row)
                           or (SERVICE.chat_failure_message(row) if chat else None)
@@ -888,12 +966,31 @@ class WorkspaceMiddleware:
         editing = command.get("action") == "chat_edit"
         measure = USAGE.JobMeasure("EDITING" if editing else None if command.get("resume_job_id")
                                    else "UNDERSTANDING")
+        held = JOB_HOLDS.get(command["job_id"])
+        if held is not None:
+            held["measure"] = measure
         counts, unmet = {}, []
         try:
             execute = {"chat_edit": SERVICE.chat_and_save, "read_brief": _read_brief}.get(command["action"], SERVICE.generate_and_save)
             def progress(event):
+                if isinstance(event, dict) and isinstance(event.get("spend_ask"), dict):
+                    # FB-02: asked before each AI request; False: not sent.
+                    return _spend_gate(store, held, measure)
                 if isinstance(event, dict) and isinstance(event.get("usage"), dict):
                     measure.usage(event["usage"])   # written with the next phase event and the receipt
+                    # FB-02 (D4-39): one line per AI request, with its path and cost.
+                    call = event["usage"]
+                    LOG.info("spend_call", request_id=command["job_id"], path=_spend_path(command),
+                             kind=str(call.get("kind") or "")[:40] or None,
+                             cost_usd=call.get("cost_usd") if isinstance(call.get("cost_usd"), (int, float)) else None,
+                             paid_requests=call.get("paid_requests") if type(call.get("paid_requests")) is int else None,
+                             price_basis=str(call.get("price_basis") or "")[:20] or None)
+                    # FB-02: the spend so far, kept by the ledger with the server's key,
+                    # so a crash settles from it and never below it.
+                    cents = SPEND.measured_cents(measure.view()) if held is not None else None
+                    if cents is not None and cents > held.get("reported", 0):
+                        held["reported"] = cents
+                        SPEND.report(store, held["hold"], cents, 0, path=held["path"])
                     return
                 if isinstance(event, dict) and isinstance(event.get("unmet"), list):
                     # FB-41: the findings a kept layout did not clear, for the receipt and the log.
@@ -950,15 +1047,27 @@ class WorkspaceMiddleware:
             payload["error_code"] = "GENERATION_BUSY" if isinstance(exc, JobRejected) else "GENERATION_WORKER_FAILED" if isinstance(exc, JobError) else "GENERATION_FAILED"
             LOG.error("workspace_worker_failed", request_id=command["job_id"], error_class=type(exc).__name__,
                       error_code=payload["error_code"], **_failure_fields(exc))
+        if held is not None and held.get("stopped") and payload["state"] == "FAILED":
+            # The ledger stopped the job before a request: said as such, never as
+            # its request limit; what it did is kept and it can be resumed.
+            LOG.warn("spend_job_stopped", request_id=command["job_id"], path=held["path"],
+                     stop=held["stopped"], error_code=payload.get("error_code"), held_cents=held["held_cents"])
+            payload["error_code"] = held["stopped"]
         measure.close()
         measured = measure.view()
         LOG.info("workspace_job_finished", request_id=command["job_id"], state=payload["state"], error_code=payload.get("error_code"),
                  ai_requests=measured["requests"], input_tokens=measured["input_tokens"],
                  output_tokens=measured["output_tokens"], estimated_cost_usd=measured["cost_usd"],
                  price_basis=measured["price_basis"], unpriced_requests=measured["unpriced_requests"],
+                 path=_spend_path(command),
                  **({"unmet_codes": sorted({i["code"] for i in unmet}),
                      "unmet_rooms": ["/".join(i["room_ref"]) for i in unmet if "room_ref" in i][:20],
                      "unmet_deterministic": any(i["deterministic"] for i in unmet)} if unmet else {}))
+        held = JOB_HOLDS.pop(command["job_id"], None)
+        if held is not None:
+            # The ledger settles the job at its measured cost, keeps the reservation
+            # when a request has no price, and releases it when none was made.
+            await asyncio.to_thread(SPEND.settle_end, store, held["hold"], measured, held["path"])
         payload["finished_at"] = datetime.now(timezone.utc).isoformat()
         payload.update(spent)  # the terminal receipt carries the last known provider count
         payload["progress"] = dict(counts, measure=measured, **({"unmet": unmet} if unmet else {}))
@@ -1035,6 +1144,7 @@ class WorkspaceMiddleware:
             raise PlanError("STALE_REVISION", "افتح آخر نسخة قبل التصميم.")
         if ACTIVE_PROJECTS.setdefault(project_id, job_id) != job_id:
             raise PlanError("GENERATION_IN_PROGRESS", "توجد مهمة جارية لهذا المشروع. تابعها حتى تنتهي.")
+        held, opened = None, False
         try:
             running = await asyncio.to_thread(store._request, "GET",
                 "/rest/v1/acs_workspace_jobs?project_id=eq." + project_id
@@ -1067,9 +1177,12 @@ class WorkspaceMiddleware:
             # Upload mode: the owner's saved drawing goes to the designer with the
             # brief (owner 2026-11-29: it was left behind and a generic villa came out).
             plan = await asyncio.to_thread(DESIGNER.read_plan, store, project_id, options) if options else None
-            # The day's cap, before the generation is counted and the job written
-            # (audit V-04); DESIGNER.begin checks it again under the start lock.
-            await asyncio.to_thread(DESIGNER.cap_precheck, actor_id)
+            # FB-02: the design's first hold is taken in the money ledger before the
+            # generation is counted and the job written (audit V-04). Its session is
+            # capped at the same figure; each further step is granted by the ledger
+            # first (DESIGNER.raise_paused), and the run's end settles it at its cost.
+            held = await asyncio.to_thread(SPEND.reserve, store, SPEND.hold_key("job", job_id), "designer",
+                                           actor_id, DESIGNER.first_hold_cents(), job_id)
             # Counted in this process first, then in the shared counters every
             # instance reads (acs_rate_limit.SharedWindows, the member's own token).
             decision = await asyncio.to_thread(RL.default_limiter().check, "actor:" + actor_id, "gen",
@@ -1098,10 +1211,16 @@ class WorkspaceMiddleware:
                     None if DESIGNER.unlimited(actor_id) else DESIGNER.per_account_limit(), plan,
                     command.get("draw_kit") is True, **({"references": references} if references else {}))
             except PlanError as exc:
+                if getattr(exc, "may_have_run", False) and held is not None and not held["again"]:
+                    # FB-02 round 4: the provider answered, so a session may run unseen:
+                    # its hold is kept at its held amount (an unknown cost), never released.
+                    opened = True
+                    await asyncio.to_thread(SPEND.settle, store, held["hold"], None, "designer")
                 failed = {"state": "FAILED", "error_code": str(exc.code)[:80],
                           "finished_at": datetime.now(timezone.utc).isoformat()}
                 await asyncio.to_thread(store._request, "PATCH", _job_query(project_id, job_id), failed)
                 raise
+            opened = True     # the session exists: its hold is settled by the run's end
             # A start whose answer was lost stays RUNNING as «بدء غير مؤكد» while its
             # session is looked for (review 2026-11-30, #5): never «nothing ran».
             update = {"checkpoint": checkpoint}
@@ -1120,6 +1239,8 @@ class WorkspaceMiddleware:
             LOG.info("designer_job_started", request_id=job_id)
             return _job_view(dict(row, **update))
         finally:
+            if held is not None and not opened and not held["again"]:
+                await asyncio.to_thread(SPEND.release, store, held["hold"], "designer")
             if ACTIVE_PROJECTS.get(project_id) == job_id:
                 ACTIVE_PROJECTS.pop(project_id, None)
 
@@ -1131,6 +1252,22 @@ class WorkspaceMiddleware:
             SOURCES.check_file_scale(rows, options["scale"])
         if len(self.tasks) >= 8:
             raise PlanError("STORE_UNAVAILABLE", "التوليد مشغول حاليًا. حاول لاحقًا.")
+        # FB-02: the path's ceiling is held in the money ledger before the request
+        # is counted, the job written or any provider called; refused, or the
+        # ledger silent, nothing starts. Released if the job does not start here.
+        path = _spend_path(command)
+        held = await asyncio.to_thread(SPEND.reserve, store, SPEND.hold_key("job", job_id), path, actor_id,
+                                       SPEND.CEILING_CENTS[path], job_id)
+        started = False
+        try:
+            view = await self._admit_held(store, project_id, actor_id, command, job_id, fingerprint, held)
+            started = view.pop("_started", False)
+            return view
+        finally:
+            if not started and not held["again"]:
+                await asyncio.to_thread(SPEND.release, store, held["hold"], path)
+
+    async def _admit_held(self, store, project_id, actor_id, command, job_id, fingerprint, held):
         # Reuse the deployment's shared admission limiter. Job reattachment above
         # consumes no generation quota and never creates another provider request.
         # The member's store carries the count to the counters every instance
@@ -1165,6 +1302,7 @@ class WorkspaceMiddleware:
             if not prior or prior.get("input_hash") != fingerprint:
                 raise PlanError("PROJECT_ACCESS_DENIED", "المهمة غير متاحة لهذا المشروع.")
             return _job_view(prior)
+        JOB_HOLDS[job_id] = _job_hold(held)
         task = asyncio.create_task(self._finish(store, project_id, actor_id, command))
         self.tasks.add(task)
         ACTIVE_JOBS.add(job_id)
@@ -1175,7 +1313,7 @@ class WorkspaceMiddleware:
         task.add_done_callback(lambda _: ACTIVE_JOBS.discard(job_id))
         task.add_done_callback(lambda _: ACTIVE_PROJECTS.pop(project_id, None)
                                if ACTIVE_PROJECTS.get(project_id) == job_id else None)
-        return _job_view(row)
+        return dict(_job_view(row), _started=True)
 
     async def __call__(self, scope, receive, send):
         if scope.get("type") == "lifespan":

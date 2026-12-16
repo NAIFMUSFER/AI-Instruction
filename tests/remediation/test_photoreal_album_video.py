@@ -36,6 +36,7 @@ import test_photoreal as T  # noqa: E402
 
 PROJECT, ACTOR, OTHER, KEY, BASE = T.PROJECT, T.ACTOR, T.OTHER, T.KEY, T.BASE
 ALBUM = "a1b2c3d4-0000-4000-8000-000000000001"
+AGAIN = "a1b2c3d4-0000-4000-8000-000000000009"   # a new press of the album button
 VIEWS = ("front", "rear", "pool", "aerial", "living", "entrance")
 ITEMS = ["a1b2c3d4-0000-4000-8000-00000000001%d" % i for i in range(6)]
 VIDEO = "b1b2c3d4-0000-4000-8000-000000000001"
@@ -111,6 +112,7 @@ class Fal:
 class Base(unittest.TestCase):
     def setUp(self):
         P.LEDGER.clear()
+        P.SPEND.MEMORY.reset()            # FB-02: each test starts an empty day in the money ledger
         P._PAUSE.update(until=0.0, code=None)
         for held in (P._REQUESTS, P._LAST, P._SIZES):
             held.clear()
@@ -341,7 +343,8 @@ class AlbumLimits(Base):
         for row in self.store.rows.values():
             if row.get("album_id") == "e1000000-0000-4000-8000-000000000002":
                 row["state"] = "FAILED"
-        self.assertEqual(self.view(0)["album"]["state"], "RUNNING")
+        # FB-02 round 4: the refused album's id is never admitted again; a new press is a new album.
+        self.assertEqual(self.view(0, album=AGAIN)["album"]["state"], "RUNNING")
         listed = self.call(action="list")
         self.assertEqual(listed["albums_remaining"], 0)
 
@@ -350,7 +353,7 @@ class AlbumLimits(Base):
         self.assertIn("اكتملت الصور الواقعية المتاحة اليوم", self.refused("PHOTOREAL_DAILY_CAP_REACHED", self.view, 0))
         self.assertEqual(self.fal.calls, [])
         self.store.extra_spend = 9.52                   # exactly the cap
-        self.assertEqual(self.view(0)["album"]["state"], "RUNNING")
+        self.assertEqual(self.view(0, album=AGAIN)["album"]["state"], "RUNNING")      # a new press
 
     def test_the_owner_and_qa_are_exempt_and_not_in_the_cap(self):
         self.store.extra_spend = 50.0

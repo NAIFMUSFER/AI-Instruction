@@ -67,6 +67,9 @@ DEFAULT_TIMEOUT_S = _env_float("ACS_REQUEST_TIMEOUT_S", 840.0)
 WORKSPACE_JOB_TIMEOUT_S = _env_float("ACS_WORKSPACE_JOB_TIMEOUT_S", 1800.0)
 ADMISSION_WAIT_S = _env_float("ACS_JOB_ADMISSION_WAIT_S", 0.0)
 TERMINATE_GRACE_S = _env_float("ACS_JOB_TERMINATE_GRACE_S", 3.0)
+# FB-02: how long a worker waits for the server's answer before an AI request
+# (the ledger's locked check); no answer is a no, and the request is not sent.
+ASK_WAIT_S = 90.0
 EXECUTOR = _env("ACS_JOB_EXECUTOR", EXECUTOR_PROCESS).lower()
 START_METHOD = _env("ACS_JOB_START_METHOD", "spawn").lower()
 
@@ -243,25 +246,46 @@ def _child_message(exc):
     return text[:cut][:2000]
 
 
-def _child(target, kwargs, conn, job_id=None):                  # pragma: no cover
+def _child(target, kwargs, conn, job_id=None, answers=None):  # pragma: no cover
     """جسم العملية الابنة — تُستورَد الوحدة هنا لا تُنقَل الدالّة.
 
     job_id: the workspace job this process serves, for its AI log events and its
     usage records (acs_workspace_progress). A thread the generation starts may
-    send a usage record too, so every send holds one lock."""
+    send a usage record too, so every send holds one lock.
+
+    answers: the parent's replies to the worker's questions (FB-02: before each
+    AI request, whether the job's money allows it). One question at a time, each
+    numbered; an answer that does not come within ASK_WAIT_S is a no."""
     lock = threading.Lock()
+    asking = threading.Lock()
+    asked = [0]
 
     def send(kind, payload):
         with lock:
             conn.send((kind, payload))
+
+    def ask(event):
+        if answers is None:
+            return False
+        with asking:
+            asked[0] += 1
+            send("ask", dict(event, seq=asked[0]))
+            deadline = time.monotonic() + ASK_WAIT_S
+            while True:
+                left = deadline - time.monotonic()
+                if left <= 0 or not answers.poll(left):
+                    return False
+                kind, reply = answers.recv()
+                if kind == "answer" and isinstance(reply, dict) and reply.get("seq") == asked[0]:
+                    return reply.get("ok") is True
     try:
         mod_name, fn_name = target.split(":", 1)
         mod = importlib.import_module(mod_name)
         fn = getattr(mod, fn_name)
         from acs_workspace_progress import channel, worker
         progress = lambda event: send("progress", event)        # noqa: E731
-        worker(job_id, progress)
-        with channel(progress, job_id=job_id):
+        worker(job_id, progress, ask)
+        with channel(progress, job_id=job_id, ask=ask):
             value = fn(**(kwargs or {}))
         send("ok", value)
     except BaseException as exc:                                # noqa: BLE001
@@ -275,6 +299,30 @@ def _child(target, kwargs, conn, job_id=None):                  # pragma: no cov
             conn.close()
         except Exception:
             pass
+
+
+def _asker(on_progress):
+    """The question a worker asks before each AI request (FB-02), put to the
+    caller's progress callback: False stops the request. The workspace's
+    callback answers it for every job whose money it holds
+    (acs_workspace_http); a caller that holds none (no callback, or one that
+    only reads progress) lets it go."""
+    if on_progress is None:
+        return lambda event: True
+    return lambda event: on_progress(event) is not False
+
+
+def _answer(reply, question, on_progress):
+    """The parent's answer to a worker's question; a failure to decide is a no."""
+    seq = question.get("seq") if isinstance(question, dict) else None
+    try:
+        ok = _asker(on_progress)({k: v for k, v in question.items() if k != "seq"})
+    except Exception:                                           # noqa: BLE001 — fail closed
+        ok = False
+    try:
+        reply.send(("answer", {"seq": seq, "ok": ok is True}))
+    except Exception:                                           # pragma: no cover — the worker is gone
+        pass
 
 
 class GenerationJob(object):
@@ -425,7 +473,9 @@ class JobRunner(object):
         if self.executor == EXECUTOR_THREAD:
             return self._execute_thread(job, kwargs, on_event, on_progress)
         parent, child = self._ctx.Pipe(duplex=False)
-        proc = self._ctx.Process(target=_child, args=(job.target, kwargs, child, job.job_id),
+        # FB-02: the worker's questions come on the first pipe, the answers go back on this one.
+        answers, reply = self._ctx.Pipe(duplex=False)
+        proc = self._ctx.Process(target=_child, args=(job.target, kwargs, child, job.job_id, answers),
                                  daemon=True)
         job._proc = proc
         job._parent = parent
@@ -433,6 +483,7 @@ class JobRunner(object):
         job.state = STATE_RUNNING
         proc.start()
         child.close()                       # الأب لا يحتفظ بطرف الكتابة
+        answers.close()                     # ولا بطرف قراءة الأجوبة
         # ملاحظة دقيقة: TimeoutError في بايثون ٣ صنف فرعي من OSError. لو رُفِعت
         # داخل هذه المحاولة لالتقطها معالج (EOFError, OSError) وحوّلها JobError،
         # فتضيع المهلة ولا يراها المستدعي. لذلك تُرفَع بعد الخروج من المحاولة.
@@ -446,6 +497,9 @@ class JobRunner(object):
                     job.cancel(STATE_TIMED_OUT)
                     break
                 kind, payload = parent.recv()
+                if kind == "ask":
+                    _answer(reply, payload, on_progress)
+                    continue
                 if kind != "progress":
                     break
                 if on_progress:
@@ -479,10 +533,11 @@ class JobRunner(object):
             died.exit_code = code if type(code) is int else None
             raise died
         finally:
-            try:
-                parent.close()
-            except Exception:                                   # pragma: no cover
-                pass
+            for end in (parent, reply):
+                try:
+                    end.close()
+                except Exception:                               # pragma: no cover
+                    pass
             if proc.is_alive():
                 proc.terminate()
             proc.join(TERMINATE_GRACE_S)
@@ -526,7 +581,7 @@ class JobRunner(object):
                 mod_name, fn_name = job.target.split(":", 1)
                 fn = getattr(importlib.import_module(mod_name), fn_name)
                 from acs_workspace_progress import channel
-                with channel(on_progress, job_id=job.job_id):
+                with channel(on_progress, job_id=job.job_id, ask=_asker(on_progress)):
                     box["ok"] = fn(**kwargs)
             except BaseException as exc:                        # noqa: BLE001
                 box["err"] = (type(exc).__name__, str(exc)[:2000],

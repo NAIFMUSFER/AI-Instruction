@@ -974,10 +974,16 @@ def plot_rules(command):
                      brief_words=True)
 
 
+# The most AI requests one written edit may send (the general manager,
+# 2026-12-15: the server decides, and a client's number may only lower it).
+CHAT_MAX_PROVIDER_CALLS = 3
+
+
 def chat_command(command):
     out = checked_command(command, {"job_id", "expected_head", "notes", "confirmed", "max_provider_calls"})
     if out.get("confirmed") is not True or type(out.get("max_provider_calls")) is not int or not 1 <= out["max_provider_calls"] <= 12:
         raise PlanError("EXPLICIT_CONFIRMATION_REQUIRED", "أكد طلب التعديل وعدد طلبات الذكاء الاصطناعي.")
+    out = dict(out, max_provider_calls=min(out["max_provider_calls"], CHAT_MAX_PROVIDER_CALLS))
     notes = out.get("notes")
     if not isinstance(notes, list) or not 1 <= len(notes) <= 30 or any(
         not isinstance(n, dict) or set(n) != {"text"} or not isinstance(n["text"], str)

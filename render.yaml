@@ -46,6 +46,19 @@ services:
       # Unset = the steps are dropped and the admin page says so. Never sent to a browser.
       - key: ACS_JOURNEY_WRITE_KEY
         sync: false
+      # FB-02: the money ledger's write key (acs_spend_ledger), 32-256 characters.
+      # Optional: unset, the server derives it from ANTHROPIC_API_KEY (HMAC) and
+      # logs only its SHA-256 (spend_ledger_key). The database accepts the server's
+      # reservations only when that SHA-256 is registered (the admin page shows the
+      # line). No key or unregistered = no paid request starts (fail closed).
+      - key: ACS_SPEND_LEDGER_KEY
+        sync: false
+      # The designer's and the photos' day caps keep their names and defaults
+      # (40 USD and 10 USD when unset); left to the dashboard, never overwritten here.
+      - key: ACS_DESIGNER_DAILY_CAP_CENTS
+        sync: false
+      - key: ACS_PHOTOREAL_DAILY_CAP_USD
+        sync: false
 
       # F-25: بلا هذا يبقى ACS_ENV = "development" على الخادم الحيّ، فتُطبَع
       # آثار الاستدعاء كاملةً في السجلّ عند كل عطل غير معالَج (acs_logging
@@ -136,6 +149,28 @@ services:
         value: "400"
       - key: ACS_MAX_TEXT         # أقصى طول وصف بالحروف
         value: "60000"
+
+      # ── FB-02: one money ledger, US cents per UTC day (acs_spend_ledger) ──
+      # A paid start needs: settled + held + its ceiling <= its path's limit and
+      # <= the total. The owner and QA accounts have their own bucket instead.
+      - key: ACS_SPEND_CAP_TOTAL_CENTS     # every public path together
+        value: "10000"
+      - key: ACS_SPEND_CAP_QUICK_CENTS     # quick generation (ceiling 2.60 USD a run)
+        value: "3000"
+      - key: ACS_SPEND_CAP_EDIT_CENTS      # written edits (ceiling 1.40 USD)
+        value: "1500"
+      - key: ACS_SPEND_CAP_RETRY_CENTS     # resumes (ceiling 2.60 USD)
+        value: "1000"
+      - key: ACS_SPEND_CAP_READING_CENTS   # brief readings (ceiling 0.20 USD)
+        value: "500"
+      - key: ACS_SPEND_CAP_TEAM_CENTS      # owner and QA accounts, outside the total
+        value: "6000"
+      - key: ACS_DESIGNER_RESERVE_CENTS    # a design's first hold, and its session's first cost cap
+        value: "500"
+      - key: ACS_DESIGNER_RESERVE_MARGIN_CENTS
+        value: "200"
+      - key: ACS_DESIGNER_STEP_CENTS       # a design paused at its cap grows its hold and cap by this
+        value: "500"
 
       # ── التوليد على مرحلتين للطلبات الكبيرة ──
       - key: ACS_DEEP

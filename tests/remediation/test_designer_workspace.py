@@ -810,16 +810,25 @@ class APlansPdfThatCannotBeRead(unittest.TestCase):
         self.assertEqual(DW.review_notes({"report": None, "drawings": None, "section": None}), [])
 
 
+# The session's stop as the platform lists it when a session pauses at its cap.
+AT_CAP = {"type": "session.status_idle", "processed_at": "2026-12-15T10:00:00Z", "stop_reason": {"type": "budget_reached"}}
+
+
 class Http(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         D._UPLOADED.clear()
         DW._LAST.clear()
+        DW._UNLISTED.clear()
         self.api = DesignerAPI()
         self.table = JobsTable()
         self.workspace = Workspace()
         self.limiter = Allow()
         self.middleware = H.WorkspaceMiddleware(None)
         self.admitted = []
+        # FB-02 round 4: each test starts an empty day in the money ledger (a job id
+        # whose hold was released or settled is never admitted again).
+        H.SPEND.MEMORY.reset()
+        self.addCleanup(H.SPEND.MEMORY.reset)
         self.loads = 0
 
         def admit(store, project_id, actor_id, row, building):
@@ -871,7 +880,9 @@ class Http(unittest.IsolatedAsyncioTestCase):
         kit = DW.D.DRAW_KIT_DEFAULT       # every design draws with the kit (owner 2026-12-06)
         self.assertEqual(session["metadata"], dict({"acs": "designer", "project": PROJECT, "job": JOB, "actor": ACTOR},
                                                    **({"draw_kit": "1"} if kit else {})))
-        self.assertEqual(session["budget"]["max_list_cost"]["amount"], "2000", "USD 20 a design (owner 2026-11-30)")
+        # The session starts at the design's first ledger hold and is raised with it
+        # step by step up to USD 20 (owner 2026-11-30; FB-02 round 3).
+        self.assertEqual(session["budget"]["max_list_cost"]["amount"], "500", "the first hold, USD 5")
         self.assertIn("<brief>\nفيلا دورين على أرض ٢٠×٣٠\n</brief>", session["initial_events"][0]["description"])
         row = self.table.rows[JOB]
         self.assertEqual((row["state"], row["checkpoint"]["kind"], row["resume_command"]["action"]),
@@ -1006,6 +1017,7 @@ class Http(unittest.IsolatedAsyncioTestCase):
         self.assertIn("المقيّم المستقل", DW.UNCONFIRMED["max_iterations"])
         # A satisfied grader still says nothing of the kind.
         self.table.rows.clear()
+        H.SPEND.MEMORY.reset()      # a new start: FB-02 round 4 admits a used job id never again
         H.ACTIVE_PROJECTS.clear()
         self.admitted.clear()
         await self.design()
@@ -1024,6 +1036,7 @@ class Http(unittest.IsolatedAsyncioTestCase):
         sid = self.table.rows[JOB]["checkpoint"]["session_id"]
         self.api.finish(sid, result="needs_revision")
         self.api.sessions[sid]["usage"] = {"list_cost": {"amount": "2000", "currency": "USD"}, "active_seconds": 2640}
+        self.api.events[sid] = [AT_CAP]                 # its stop is listed: paused at the most a design may spend
         status, body = await self.poll()
         self.assertEqual(body["job"]["state"], "SUCCEEDED")
         [building] = self.admitted
@@ -1032,14 +1045,23 @@ class Http(unittest.IsolatedAsyncioTestCase):
                                                            "reasons": [DW.UNCONFIRMED["budget"]]})
 
     async def test_a_run_that_wrote_no_building_fails_with_a_plain_message(self):
-        for spent, code in (("2000", "DESIGNER_BUDGET_REACHED"), ("1000", "DESIGNER_FAILED")):
+        # The session's cap is its first hold (USD 5, FB-02 round 3): USD 3 is well under it.
+        for spent, code in (("2000", "DESIGNER_BUDGET_REACHED"), ("300", "DESIGNER_FAILED")):
             self.table.rows.clear()
+            H.SPEND.MEMORY.reset()      # a new start: FB-02 round 4 admits a used job id never again
             H.ACTIVE_PROJECTS.clear()
             await self.design()
             sid = self.table.rows[JOB]["checkpoint"]["session_id"]
             self.api.finish(sid, result="needs_revision")
             self.api.files[sid] = [f for f in self.api.files[sid] if f["filename"] != "building.json"]
             self.api.sessions[sid]["usage"] = {"list_cost": {"amount": spent, "currency": "USD"}}
+            if code == "DESIGNER_BUDGET_REACHED":
+                # FB-02 round 4: idle at its cap with no stop listed may be a pause at
+                # the cap: read again, as the watcher does, before it is ended.
+                for _ in range(DW.MISSING_POLLS - 1):
+                    status, body = await self.poll()
+                    self.assertEqual((body["job"]["state"], self.table.rows[JOB]["state"]), ("RUNNING", "RUNNING"))
+                self.assertEqual(H.SPEND.MEMORY.rows["job:" + JOB]["state"], "HELD", "nothing settled meanwhile")
             status, body = await self.poll()
             self.assertEqual((body["job"]["state"], body["job"]["error_code"]), ("FAILED", code))
             self.assertEqual(body["job"]["error_message"], DW.message(code))
@@ -1110,6 +1132,7 @@ class Http(unittest.IsolatedAsyncioTestCase):
         for event, code, alerted in cases:
             with self.subTest(code=code):
                 self.table.rows.clear()
+                H.SPEND.MEMORY.reset()      # a new start: FB-02 round 4 admits a used job id never again
                 H.ACTIVE_PROJECTS.clear()
                 await self.design()
                 self.stop_mid_run(event)
@@ -1247,6 +1270,7 @@ class Http(unittest.IsolatedAsyncioTestCase):
         sid = self.table.rows[JOB]["checkpoint"]["session_id"]
         self.api.finish(sid, result="needs_revision")
         self.api.sessions[sid]["usage"] = {"list_cost": {"amount": "2000", "currency": "USD"}, "active_seconds": 2640}
+        self.api.events[sid] = [AT_CAP]                 # its stop is listed: paused at the most a design may spend
         stale = (D.STAMP_AR + "\n# تقرير التصميم\nفي الفيلا درجان ومصعد واحد.\n\n| الفراغ | المساحة (م²) |\n"
                  "|---|---|\n| مجلس الرجال | 37.52 |\n| غرفة السينما | 30.00 |\n")
         self.deliver(sid, stale, "raw_type3.pdf")
@@ -1348,9 +1372,13 @@ class Http(unittest.IsolatedAsyncioTestCase):
 
     async def test_the_daily_cap_refuses_before_any_session_is_opened(self):
         # An account that is not listed (owner 2026-11-29: listed accounts have no limit).
-        with patch.dict("os.environ", {"ACS_DESIGNER_DAILY_CAP_CENTS": "500", "ACS_DESIGNER_USER_IDS": "*"}):
+        # FB-02: the day's money is the ledger's; a design holds its typical cost
+        # (ACS_DESIGNER_RESERVE_CENTS, 500), which a cap of 400 cannot take.
+        import acs_spend_ledger as SPEND
+        SPEND.MEMORY.reset()
+        with patch.dict("os.environ", {"ACS_DESIGNER_DAILY_CAP_CENTS": "400", "ACS_DESIGNER_USER_IDS": "*"}):
             status, body = await self.design()
-        self.assertEqual(body["job"]["state"] if "job" in body else body["error"]["code"], "DESIGNER_DAILY_CAP_REACHED")
+        self.assertEqual(body["job"]["state"] if "job" in body else body["error"]["code"], "SPEND_DAILY_CAP_REACHED")
         self.assertEqual(self.api.posted("/v1/sessions"), [])
         # Audit V-04: refused before the account's generation is counted and before a
         # job is written (it left a FAILED row and used a unit of the hour and day).
@@ -1413,8 +1441,10 @@ class Http(unittest.IsolatedAsyncioTestCase):
             DW.begin(PROJECT, JOB, "فيلا", client=object(), actor_id=ACTOR, per_account=None)
             self.assertEqual((seen["capped"], seen["exclude_actors"]), (False, {ACTOR}), "the owner is not capped")
             DW.begin(PROJECT, JOB, "فيلا", client=object(), actor_id="someone-else", per_account=2)
-            self.assertEqual((seen["capped"], seen["exclude_actors"]), (True, {ACTOR}),
-                             "another account is capped, without the owner's designs counted")
+            # FB-02: the day's money is held in the ledger before begin (its team
+            # bucket for the owner and QA), no longer at 20 USD a session here.
+            self.assertEqual((seen["capped"], seen["exclude_actors"]), (False, {ACTOR}),
+                             "the ledger, not the session's worst case, holds another account to the day's cap")
 
     async def test_open_to_every_account_free_with_two_designs_each_in_the_trial(self):
         """Owner 2026-11-29: the designer is open to users, free, until payments are
@@ -1557,10 +1587,10 @@ class Http(unittest.IsolatedAsyncioTestCase):
         for configured, cents in (("1500", 1500), ("5000", 2000), ("20", 100), ("x", 2000)):
             with patch.dict("os.environ", {"ACS_DESIGNER_SESSION_BUDGET_CENTS": configured}):
                 self.assertEqual(DW.session_budget_cents(), cents, configured)
-        with patch.dict("os.environ", {"ACS_DESIGNER_SESSION_BUDGET_CENTS": "1500"}):
+        with patch.dict("os.environ", {"ACS_DESIGNER_SESSION_BUDGET_CENTS": "300"}):
             await self.design()
         [session] = self.api.posted("/v1/sessions")
-        self.assertEqual(session["budget"]["max_list_cost"]["amount"], "1500")
+        self.assertEqual(session["budget"]["max_list_cost"]["amount"], "300", "a whole budget below the first hold starts at it")
 
     def test_the_limit_is_worded_in_arabic_with_its_number(self):
         self.assertEqual([DW.designs_text(n) for n in (1, 2, 3, 10, 11, 99, 100, 102, 105, 1000)],
@@ -1666,6 +1696,10 @@ class Http(unittest.IsolatedAsyncioTestCase):
             status, body = await self.design()
         self.assertEqual(body["error"]["code"], "DESIGNER_START_FAILED")
         self.assertEqual(self.table.rows[JOB]["state"], "FAILED", "no job is left RUNNING")
+        # FB-02 round 4: a 2xx came back, so a session the listing did not show may
+        # still run: the start keeps its hold at the held amount, never released.
+        hold = H.SPEND.MEMORY.rows["job:" + JOB]
+        self.assertEqual((hold["state"], hold["spent"], hold["basis"]), ("SETTLED", 500, "reserved"))
 
     async def test_a_lost_start_no_longer_blocks_the_project(self):
         lost = "88888888-8888-4888-8888-888888888888"
@@ -1718,6 +1752,7 @@ class Http(unittest.IsolatedAsyncioTestCase):
         for case in ({"create": False}, {"create": False, "status": 504}):
             with self.subTest(**case):
                 self.table.rows.clear()
+                H.SPEND.MEMORY.reset()      # a new start: FB-02 round 4 admits a used job id never again
                 DW._LAST.clear()
                 with self.lose_answer(**case):
                     status, body = await self.design()

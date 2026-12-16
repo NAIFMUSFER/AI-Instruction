@@ -108,6 +108,7 @@ import uuid
 from datetime import datetime, timezone
 
 from acs_plan_review import PlanError
+import acs_spend_ledger as SPEND
 
 # ── the model: its id and price, switched together here ─────────────────────
 # Verified 2026-11-30 on fal's own pages (fal.ai/models/fal-ai/nano-banana-2/edit
@@ -923,6 +924,28 @@ def _record_request(store, project_id, row, request_id):
 
 
 # ── start: one image ────────────────────────────────────────────────────────
+def _spend_reserve(store, key, actor_id, cents):
+    """The money ledger's hold of a render. Its photo limit is this module's
+    day cap (ACS_PHOTOREAL_DAILY_CAP_USD), refused with this module's words; the
+    total's refusal is the ledger's."""
+    try:
+        return SPEND.reserve(store, key, "photo", actor_id, cents)
+    except SPEND.Refused as exc:
+        if exc.scope == "photo":
+            said = refusal("PHOTOREAL_DAILY_CAP_REACHED")
+            if exc.position:                          # FB-02: the place in the photos' line
+                said = PlanError(said.code, str(said) + " " + SPEND.place_text(exc.position))
+            raise said from None
+        raise
+
+
+def _spend_unsent(store, held):
+    """A reservation whose render was never sent: released, unless the same hold
+    was reserved by an earlier copy of this request (not this call's)."""
+    if held and not held.get("again"):
+        SPEND.release(store, held["hold"], path="photo")
+
+
 def _checked(command, allowed):
     if not isinstance(command, dict) or set(command) - (set(allowed) | {"action"}):
         raise refusal("PHOTOREAL_INVALID")
@@ -953,28 +976,43 @@ def start(store, project_id, actor_id, command):
     revision = known_revision(store, project_id, command.get("revision_id"))
     free, price = exempt(actor_id), image_price()
     capture_name = object_name(project_id, render_id, "capture")
-    with _START:
-        _make_room(store, project_id)
-        if not free:
-            _check_limits(actor_id, price)
-        row, created = _begin(store, project_id, actor_id, render_id, "image", free, lighting=lighting,
-                              view_source=source, revision=revision)
-        if not created:                                    # written by a twin of this request
-            return {"ok": True, "render": view(row)}
-        LEDGER.add(render_id, actor_id, _price(row, price), free)
+    held = None
+    try:
+        with _START:
+            _make_room(store, project_id)
+            if not free:
+                _check_limits(actor_id, price)
+            # FB-02: the image's price is held in the money ledger before the row is
+            # written or anything sent; refused, or the ledger silent, nothing starts.
+            held = _spend_reserve(store, SPEND.hold_key("photo", render_id), actor_id, price * 100)
+            row, created = _begin(store, project_id, actor_id, render_id, "image", free, lighting=lighting,
+                                  view_source=source, revision=revision)
+            if not created:                                    # written by a twin of this request
+                return {"ok": True, "render": view(row)}
+            LEDGER.add(render_id, actor_id, _price(row, price), free)
+    except PlanError:
+        _spend_unsent(store, held)
+        raise
     try:
         _object(store, "POST", capture_name, raw, "image/png")
         url = signed_url(store, capture_name)
     except Exception as exc:
         _log("error", "photoreal_capture_unstored", exc, request_id=render_id)
         _end(store, project_id, row, "PHOTOREAL_STORE_UNAVAILABLE", spent=False)
+        _spend_unsent(store, held)
         raise refusal("PHOTOREAL_STORE_UNAVAILABLE") from None
     try:
         request_id = submit(key, request_body(url, lighting, size))
     except ProviderError as exc:
         _alert(exc.code, exc.status, "submit")
         _end(store, project_id, row, exc.code, spent=exc.uncertain)
+        if exc.uncertain:
+            SPEND.settle(store, held["hold"], None, path="photo")    # fal may have taken it: kept
+        else:
+            _spend_unsent(store, held)
         raise refusal(exc.code) from None
+    SPEND.settle(store, held["hold"], _price(row, price) * 100, path="photo")   # fal took it: its price
+    _log("info", "photoreal_render_cost", request_id=render_id, path="photo", price_usd=_price(row, price))
     row = _record_request(store, project_id, row, request_id)
     _log("info", "photoreal_render_started", request_id=render_id, lighting=lighting, view_source=source)
     follow_later(store, project_id, row)
@@ -1018,23 +1056,32 @@ def _album_open(store, project_id, actor_id, key, command, album_id, render_id, 
     revision = known_revision(store, project_id, command.get("revision_id"))
     free, price = exempt(actor_id), image_price()
     capture_name = object_name(project_id, render_id, "capture")
-    with _START:
-        _make_room(store, project_id)
-        if album_rows(store, project_id, album_id):          # an album id is opened once
-            raise refusal("PHOTOREAL_INVALID")
-        if not free:
-            _check_limits(actor_id, album_price(), "album")
-        row, created = _begin(store, project_id, actor_id, render_id, "album_item", free, lighting=lighting,
-                              view_source=source, revision=revision, album_id=album_id, index=0,
-                              view_name=view_name)
-        if not created:
-            return _album_reply(store, project_id, album_id)
-        # The whole album is held against the cap and the account now; its later
-        # views are this process's to send.
-        _opened(album_id)
-        price = _price(row, price)
-        for i in range(ALBUM_SIZE):
-            LEDGER.add(_slot(album_id, i), actor_id, price, free, kind="album", group=album_id)
+    held = None
+    try:
+        with _START:
+            _make_room(store, project_id)
+            if album_rows(store, project_id, album_id):          # an album id is opened once
+                raise refusal("PHOTOREAL_INVALID")
+            if not free:
+                _check_limits(actor_id, album_price(), "album")
+            # FB-02: the whole album (its six views) is held in the money ledger before
+            # its row is written or anything sent, and kept at that price once its
+            # first view is sent: its later views are sent from it, never reserved again.
+            held = _spend_reserve(store, SPEND.hold_key("album", album_id), actor_id, ALBUM_SIZE * price * 100)
+            row, created = _begin(store, project_id, actor_id, render_id, "album_item", free, lighting=lighting,
+                                  view_source=source, revision=revision, album_id=album_id, index=0,
+                                  view_name=view_name)
+            if not created:
+                return _album_reply(store, project_id, album_id)
+            # The whole album is held against the cap and the account now; its later
+            # views are this process's to send.
+            _opened(album_id)
+            price = _price(row, price)
+            for i in range(ALBUM_SIZE):
+                LEDGER.add(_slot(album_id, i), actor_id, price, free, kind="album", group=album_id)
+    except PlanError:
+        _spend_unsent(store, held)
+        raise
     _SIZES[render_id] = size
 
     def release_rest():
@@ -1048,6 +1095,7 @@ def _album_open(store, project_id, actor_id, key, command, album_id, render_id, 
             _log("error", "photoreal_capture_unstored", exc, request_id=render_id)
             _end(store, project_id, row, "PHOTOREAL_STORE_UNAVAILABLE", spent=False)
             release_rest()
+            _spend_unsent(store, held)
             raise refusal("PHOTOREAL_STORE_UNAVAILABLE") from None
         try:
             request_id = submit(key, request_body(url, lighting, size))
@@ -1055,7 +1103,15 @@ def _album_open(store, project_id, actor_id, key, command, album_id, render_id, 
             _alert(exc.code, exc.status, "album_submit")
             _end(store, project_id, row, exc.code, spent=exc.uncertain)
             release_rest()
+            if exc.uncertain:
+                SPEND.settle(store, held["hold"], None, path="photo")
+            else:
+                _spend_unsent(store, held)
             raise refusal(exc.code) from None
+        # The album's price stays booked whole: a later view that fails is not taken off.
+        SPEND.settle(store, held["hold"], None, path="photo")
+        _log("info", "photoreal_render_cost", request_id=album_id, path="photo",
+             price_usd=round(ALBUM_SIZE * price, 4), album=True)
         _record_request(store, project_id, row, request_id)
     _log("info", "photoreal_album_started", request_id=album_id, lighting=lighting, view_source=source)
     follow_album_later(store, project_id, album_id)

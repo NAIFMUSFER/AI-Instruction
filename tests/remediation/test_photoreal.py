@@ -40,6 +40,9 @@ PROJECT = "11111111-1111-4111-8111-111111111111"
 ACTOR = "22222222-2222-4222-8222-222222222222"
 OTHER = "33333333-3333-4333-8333-333333333333"
 RENDER = "44444444-4444-4444-8444-444444444444"
+# FB-02 round 4: a start refused after its hold was taken released it, and a
+# render id is never admitted again; the page sends a new id with a new press.
+AGAIN = "44444444-4444-4444-8444-444444444445"
 KEY = "fal-test-key-not-real"
 REQUEST = "019a1b2c-3d4e-7f80-9a1b-2c3d4e5f6a7b"
 CDN = "https://v3b.fal.media/files/zebra/render.png"
@@ -402,6 +405,7 @@ def command(**extra):
 class Base(unittest.TestCase):
     def setUp(self):
         P.LEDGER.clear()
+        P.SPEND.MEMORY.reset()            # FB-02: each test starts an empty day in the money ledger
         P._PAUSE.update(until=0.0, code=None)
         P._REQUESTS.clear()
         P._LAST.clear()
@@ -643,7 +647,7 @@ class Limits(Base):
         with patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*"}):
             self.refused("PHOTOREAL_ACCOUNT_DAILY_LIMIT")         # «*» opens the designer, it exempts nobody
         with patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*," + ACTOR + "," + OTHER}):
-            out = self.start()
+            out = self.start(render_id=AGAIN)
             self.assertEqual(out["render"]["state"], "RUNNING", "a listed account has no daily limit and no cap")
             self.assertEqual((self.store.begun[-1]["p_limit"], self.store.begun[-1]["p_cap_usd"]), (None, None))
             listed = P.handle(self.store, PROJECT, ACTOR, {"action": "list"})
@@ -653,13 +657,13 @@ class Limits(Base):
         self.assertTrue(all(payload == {} for payload in self.store.usage_payloads))
         # 9.3 + the two exempt accounts (each counted for at most its allowance, 5 x 0.08) + 0.08 > 10
         self.store.extra_spend = 9.3
-        self.store.rows[RENDER]["state"] = "SUCCEEDED"
+        self.store.rows[AGAIN]["state"] = "SUCCEEDED"
         for n in range(6, 12):
             self.store.add("aaaaaaaa-aaaa-4aaa-8aaa-%012d" % n, actor=OTHER)
         self.store.actor = "55555555-5555-4555-8555-555555555555"
         self.refused("PHOTOREAL_DAILY_CAP_REACHED", render_id="aaaaaaaa-aaaa-4aaa-8aaa-000000000020")
         self.store.exempt = {ACTOR, OTHER}
-        self.assertEqual(self.start(render_id="aaaaaaaa-aaaa-4aaa-8aaa-000000000020")["render"]["state"], "RUNNING",
+        self.assertEqual(self.start(render_id="aaaaaaaa-aaaa-4aaa-8aaa-000000000021")["render"]["state"], "RUNNING",
                          "the exempt accounts' renders are not counted in the cap the others share")
 
     def test_the_days_cap_of_ten_dollars_counts_every_accounts_recorded_renders(self):
@@ -668,10 +672,10 @@ class Limits(Base):
         self.assertIn("اكتملت الصور الواقعية المتاحة اليوم", message)
         self.assertEqual(self.fal.calls, [])
         self.store.extra_spend = 9.92                              # 9.92 + 0.08 is the cap itself
-        self.assertEqual(self.start()["render"]["state"], "RUNNING")
+        self.assertEqual(self.start(render_id=AGAIN)["render"]["state"], "RUNNING")
         with patch.dict("os.environ", {"ACS_PHOTOREAL_DAILY_CAP_USD": "20"}):
             self.store.extra_spend = 15.0
-            self.store.rows[RENDER]["state"] = "SUCCEEDED"
+            self.store.rows[AGAIN]["state"] = "SUCCEEDED"
             self.assertEqual(self.start(render_id=OTHER)["render"]["state"], "RUNNING")
 
     def test_rewriting_the_rows_does_not_lower_either_count(self):
@@ -684,6 +688,7 @@ class Limits(Base):
         self.store.rows.clear()                                    # the member's rows gone
         self.refused("PHOTOREAL_ACCOUNT_DAILY_LIMIT")
         P.LEDGER.clear()
+        P.SPEND.MEMORY.reset()            # FB-02: the money ledger's day too; this checks the module's own counts
         with patch.dict("os.environ", {"ACS_PHOTOREAL_PER_ACCOUNT_DAILY": "500", "ACS_PHOTOREAL_DAILY_CAP_USD": "0.2"}):
             self.start(render_id="aaaaaaaa-aaaa-4aaa-8aaa-000000000010")
             self.store.rows.clear()
@@ -869,7 +874,7 @@ class Route(Base):
         self.assertEqual((status, body["error"]["code"]), (409, "PHOTOREAL_DAILY_CAP_REACHED"))
         self.store.extra_spend = 0
         self.fal.submit = (402, {"detail": "Exhausted balance"})
-        status, body = self.http(command())
+        status, body = self.http(command(render_id=AGAIN))
         self.assertEqual((status, body["error"]["code"]), (503, "PHOTOREAL_PROVIDER_CREDIT"))
         self.assertNotIn("Traceback", json.dumps(body))
         self.assertNotIn("Exhausted", json.dumps(body))

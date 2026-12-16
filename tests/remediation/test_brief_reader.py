@@ -400,6 +400,8 @@ class Limiter:
 class ReadActionHTTP(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         H.ACTIVE_JOBS.clear(); H.ACTIVE_PROJECTS.clear()
+        H.SPEND.MEMORY.reset()      # FB-02: each test starts an empty day in the money ledger
+        self.addCleanup(H.SPEND.MEMORY.reset)
 
     async def call(self, middleware, store, payload):
         scope = {'type': 'http', 'path': '/v1/projects/' + PROJECT + '/workspace', 'method': 'POST', 'headers': [],
@@ -472,6 +474,8 @@ class ReadActionHTTP(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((status, body['error']['code']), (429, E.ACS_RATE_LIMITED))
         self.assertEqual(store.jobs, {})
         H.ACTIVE_PROJECTS[PROJECT] = '66666666-6666-4666-8666-666666666666'
+        # A new press (FB-02 round 4: the refused job id is never admitted again; the page sends a new one).
+        H.SPEND.MEMORY.reset()
         with patch.object(H.RL, 'default_limiter', return_value=Limiter()):
             status, body = await self.call(middleware, store, read_command())
         self.assertEqual((status, body['error']['code']), (409, 'GENERATION_IN_PROGRESS'))

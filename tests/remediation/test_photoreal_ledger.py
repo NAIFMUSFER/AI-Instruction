@@ -122,7 +122,8 @@ class LiveAndDefaultLimits(T.Base):
         self.store.extra_spend = 9.95
         self.store.rows.clear()
         P.LEDGER.clear()
-        self.refused("PHOTOREAL_DAILY_CAP_REACHED", render_id=NEXT)
+        # A new press, a new render id (FB-02 round 4: a refused render's id is never admitted again).
+        self.refused("PHOTOREAL_DAILY_CAP_REACHED", render_id="aaaaaaaa-aaaa-4aaa-8aaa-000000009998")
 
     def test_the_owners_open_site_1000_a_day_and_usd_100000(self):
         env = {"ACS_PHOTOREAL_PER_ACCOUNT_DAILY": "1000", "ACS_PHOTOREAL_DAILY_CAP_USD": "100000"}

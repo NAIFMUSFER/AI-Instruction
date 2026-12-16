@@ -1,3 +1,4 @@
+import {DESIGN_WAIT,inLine} from './spend-wait.mjs';
 // Pure helpers of the signed-in workspace's design status, kept apart from
 // connected-workspace.mjs so they are imported and unit-tested, not cut out of
 // the page's source text (audit TC-06). Nothing here touches the page.
@@ -38,7 +39,14 @@ export function designDoneText(data){
 // A 4xx answer with the server's code is a refusal: the server created no job (it
 // checks the request before it saves one), so nothing is pending. A network loss,
 // a timeout (408 included) or a 5xx may have left a job, which the owner follows instead.
-export const refusedByServer=e=>Number.isInteger(e?.status)&&e.status>=400&&e.status<500&&e.status!==408&&typeof e?.code==='string'&&!!e.code;
+// FB-02: the money ledger answers before any job is written, so its two refusals are
+// clean whatever their status: the day's limit reached (409) and the ledger not
+// answering (503) start nothing and send nothing to the AI.
+const SPEND_REFUSALS=new Set(['SPEND_DAILY_CAP_REACHED','SPEND_LEDGER_UNAVAILABLE']);
+export const refusedByServer=e=>Number.isInteger(e?.status)&&typeof e?.code==='string'&&!!e.code
+  &&(SPEND_REFUSALS.has(e.code)&&e.status>0||e.status>=400&&e.status<500&&e.status!==408);
+// The line of a refused paid start (FB-02): asked again every 30 s, in its own module.
+export {DESIGN_WAIT,inLine};
 
 // Live 2026-11-29: a passing failure of the job's status check (no answer, a
 // timeout, 429, a 5xx) is asked again by itself; a refusal (401, 404…) stops.

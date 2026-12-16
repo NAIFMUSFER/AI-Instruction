@@ -343,8 +343,13 @@ class ListPrice(unittest.TestCase):
 # ── 2. money guard ───────────────────────────────────────────────────────────
 class MoneyGuard(unittest.TestCase):
     # The only modules that may name the estimate: the request's telemetry, its
-    # log filter, the job's stored measure, and the price table itself.
-    READERS = {"acs_understand.py", "acs_logging.py", "acs_workspace_http.py", "acs_ai_usage.py"}
+    # log filter, the job's stored measure, and the price table itself; and, since
+    # FB-02, the money ledger that settles a job at its measured cost (its module
+    # and its migrations, the second of which redefines the job's settle) -- the
+    # one limit allowed to read it.
+    READERS = {"acs_understand.py", "acs_logging.py", "acs_workspace_http.py", "acs_ai_usage.py",
+               "acs_spend_ledger.py", "20261216120000_acs_spend_ledger.sql",
+               "20261216140000_acs_spend_extend.sql"}
     # The estimate's names, and a read of the job's stored measure (progress["measure"]).
     WORDS = re.compile(r"estimated_cost|cost_usd|ACS_PRICE_|acs_ai_usage|LIST_PRICES|JobMeasure"
                        r"|progress.{0,40}measure")

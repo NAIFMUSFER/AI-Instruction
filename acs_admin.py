@@ -53,6 +53,7 @@ import acs_design_library as LIBRARY
 import acs_designer_workspace as W
 import acs_journey as JOURNEY
 import acs_photoreal as P
+import acs_spend_ledger as SPEND
 from acs_plan_review import PlanError
 
 ADMIN_ENV = "ACS_ADMIN_USER_IDS"
@@ -796,6 +797,180 @@ def journey_section(store, actor_id, db_error=None):
     return out
 
 
+# ── the money ledger (FB-02) ────────────────────────────────────────────────
+SPEND_MIGRATION = "supabase/migrations/20261216120000_acs_spend_ledger.sql"
+SPEND_MIGRATIONS = (SPEND_MIGRATION, "supabase/migrations/20261216130000_acs_spend_queue.sql",
+                    "supabase/migrations/20261216140000_acs_spend_extend.sql",
+                    "supabase/migrations/20261216150000_acs_spend_designer_steps.sql",
+                    "supabase/migrations/20261216160000_acs_spend_reserve_once.sql",
+                    "supabase/migrations/20261216170000_acs_spend_design_day_wait.sql")
+SPEND_SCOPES = ("total", "designer", "quick", "edit", "retry", "reading", "photo", "team")
+SPEND_LABELS = {
+    "total": "المجموع العام (كل الحسابات عدا المالك والاختبار)",
+    "designer": "المصمم الذكي (التصميم الكامل)",
+    "quick": "التوليد السريع",
+    "edit": "التعديلات المكتوبة",
+    "retry": "الاستئناف بعد التوقف",
+    "reading": "قراءة الوصف بالذكاء الاصطناعي",
+    "photo": "الصور الواقعية",
+    "team": "حسابات المالك والاختبار (حد منفصل لا يُحسب في المجموع العام)",
+}
+SPEND_ERRORS = {
+    "SPEND_LEDGER_MISSING": "دفتر الإنفاق غير مثبّت في قاعدة البيانات: طبّق بالترتيب " + "، ثم ".join(SPEND_MIGRATIONS)
+                            + ". إلى أن يُطبَّق لا يبدأ أي طلب مدفوع.",
+    # The ledger answers, but without 20261216140000: a job whose hold must grow
+    # before its next request is stopped (the database has no acs_spend_extend).
+    "SPEND_LEDGER_OLD": "دفتر الإنفاق في قاعدة البيانات أقدم من الخادم: طبّق بالترتيب " + "، ثم ".join(SPEND_MIGRATIONS[2:])
+                        + ". إلى أن تُطبَّق تتوقف المهمة قبل طلبها التالي كلما احتاجت حجزًا أكبر من حجزها الأول.",
+    # Without 20261216150000: the server's watcher has no functions to call.
+    "SPEND_LEDGER_STEPS_OLD": "دفتر الإنفاق في قاعدة البيانات أقدم من الخادم: طبّق بالترتيب "
+                              + "، ثم ".join(SPEND_MIGRATIONS[3:])
+                              + ". إلى أن تُطبَّق لا يتابع الخادم التصاميم التي أُغلقت صفحتها، فيبقى التصميم الذي "
+                                "بلغ حد تكلفته متوقفًا حتى تُفتح صفحته، وقد لا يكمل تصميم توقف قبل أن يتجدد الحد اليومي.",
+    # Without 20261216160000: the database answers a request id used again as
+    # the same request whatever its hold's state; the server refuses it alone.
+    "SPEND_LEDGER_ONCE_OLD": "دفتر الإنفاق في قاعدة البيانات أقدم من الخادم: طبّق بالترتيب "
+                             + "، ثم ".join(SPEND_MIGRATIONS[4:])
+                             + ". إلى أن يُطبَّقا لا ترفض قاعدة البيانات بنفسها طلبًا أُرسل من قبل وانتهى (يرفضه الخادم "
+                               "وحده)، ويُوقَف التصميم الذي ينتظر حد اليوم بعد ثلاث ساعات من بدئه دون أن ينتظر تجدّد الحد.",
+    # Without 20261216170000 only: the 3-hour rule ends a design waiting on the day's limit.
+    "SPEND_LEDGER_WAIT_OLD": "دفتر الإنفاق في قاعدة البيانات أقدم من الخادم: طبّق " + SPEND_MIGRATIONS[5]
+                             + ". إلى أن يُطبَّق يُوقَف التصميم الذي ينتظر حد اليوم بعد ثلاث ساعات من بدئه دون أن ينتظر "
+                               "تجدّد الحد، وتُحتسب المهمة التي تُطلَق بعد توقفها بالتكلفة المكتوبة في سجلها، وهو سجل "
+                               "يستطيع العضو تعديله.",
+    "ADMIN_NOT_LISTED": "حسابك غير مسجّل مالكًا في قاعدة البيانات، فلا يُقرأ دفتر الإنفاق.",
+}
+
+
+def spend_writer():
+    """Whether the ledger key is set here, and the SQL that registers its SHA-256
+    (never the key)."""
+    import hashlib
+    key, source = SPEND.ledger_key()
+    if SPEND.memory_backend_in_use():
+        return {"key_set": bool(key), "memory": True,
+                "message": "بيئة تطوير أو اختبار: الدفتر في ذاكرة هذه العملية وحدها."}
+    if not 32 <= len(key) <= 256:
+        return {"key_set": False, "memory": False,
+                "message": "لا مفتاح للدفتر على الخادم: لم يُضبط ACS_SPEND_LEDGER_KEY (من 32 إلى 256 حرفًا) "
+                           "ولا مفتاح Anthropic يُشتق منه، فلا يبدأ أي طلب مدفوع."}
+    digest = hashlib.sha256(key.encode("utf-8")).hexdigest()
+    return {"key_set": True, "memory": False, "source": source,
+            "message": ("مفتاح الدفتر مضبوط على الخادم." if source == "env" else
+                        "مفتاح الدفتر مشتق على الخادم من مفتاح Anthropic (لا يُعرض). إذا تغيّر مفتاح Anthropic "
+                        "تغيّر مفتاح الدفتر، فسجّل بصمته الجديدة."),
+            "sql": ("insert into acs_private.acs_spend_writer(id, key_sha256) values (true, '%s') "
+                    "on conflict (id) do update set key_sha256 = excluded.key_sha256, updated_at = now();" % digest)}
+
+
+# The server's watcher of designs no page follows (acs_designer_workspace.watch_once).
+WATCH_ERRORS = {
+    "SPEND_LEDGER_OLD": "قاعدة البيانات لا تعرف دوال المراقب بعد (طبّق " + SPEND_MIGRATIONS[3] + ")",
+    "DESIGNER_NOT_CONFIGURED": "مفتاح Anthropic غير مضبوط على الخادم",
+}
+
+
+def spend_watcher():
+    """Whether the server watches designs no page follows, in a plain line, and
+    when it last looked (shown by the page as a time)."""
+    state = W.watcher_state()
+    out = {"running": state["running"], "at": state["last_run_at"]}
+    if SPEND.memory_backend_in_use():
+        out["message"] = "بيئة تطوير أو اختبار: لا يعمل مراقب التصاميم، فيتابع التصميمَ من يفتح صفحته فقط."
+    elif not state["ready"]:
+        out["message"] = ("مراقب التصاميم لا يعمل على هذا الخادم: يلزمه ACS_SPEND_LEDGER_KEY وACS_AUTH_SUPABASE_URL "
+                          "وACS_AUTH_SUPABASE_PUBLISHABLE_KEY. إلى أن يعمل يبقى التصميم الذي بلغ حد تكلفته متوقفًا "
+                          "حتى تُفتح صفحته.")
+    elif not state["running"]:
+        out["message"] = "مراقب التصاميم لم يبدأ على هذا الخادم بعد؛ يبدأ مع تشغيله."
+    elif state["last_error"]:
+        out["message"] = ("مراقب التصاميم يعمل، لكن آخر جولة له تعذّرت: "
+                          + WATCH_ERRORS.get(state["last_error"], "تعذّر الوصول إلى قاعدة البيانات أو إلى المصمم") + ".")
+    else:
+        counts = state["last_counts"]
+        out["message"] = ("مراقب التصاميم يعمل كل دقيقة للتصاميم التي أُغلقت صفحتها. خطوات التكلفة التي أعطاها منذ "
+                          "تشغيل الخادم: " + str(state["raised"]) + "، والتصاميم التي تنتظر اتساع الحد اليومي في آخر "
+                          "جولة: " + str(counts.get("refused", 0)) + ".")
+    return out
+
+
+def _cents_value(value):
+    try:
+        return round(float(value), 2)
+    except (TypeError, ValueError):
+        return None
+
+
+def spend_section(store, actor_id, db_error=None):
+    """Today's money ledger (UTC day): each path's spend and limit, the public
+    total, the owner/QA bucket and the alerts at 50% and 80%. Read-only."""
+    caps = SPEND.caps()
+    out = {"day": None, "writer": spend_writer(), "registered": None, "scopes": [], "alerts": [], "error": None,
+           "ceilings_cents": dict(SPEND.CEILING_CENTS, designer=SPEND.designer_reserve_cents()),
+           # One AI request at its worst: what a job's hold must cover before each request.
+           "worst_request_cents": {p: round(SPEND.request_worst_cents(p), 2) for p in ("quick", "retry", "edit", "reading")},
+           "unwatched": 0, "watcher": spend_watcher()}
+    if store is None and not SPEND.memory_backend_in_use():
+        out["error"] = db_error or {"code": "STORE_UNAVAILABLE", "message": "تعذّر قراءة قاعدة البيانات. حاول لاحقًا."}
+        return out
+    try:
+        data = SPEND.status(store)
+    except SPEND.Unavailable as exc:
+        out["error"] = {"code": exc.code, "message": out["writer"]["message"]}
+        return out
+    except PlanError as exc:
+        out["error"] = {"code": exc.code, "message": SPEND_ERRORS.get(exc.code)
+                        or _db_error(exc, actor_id)["message"]}
+        return out
+    except Exception:                              # never breaks the rest of the page
+        out["error"] = _db_error(None, actor_id)
+        return out
+    counted = data.get("counted") if isinstance(data.get("counted"), dict) else {}
+    rows = [r for r in data.get("rows") or [] if isinstance(r, dict)]
+    alerts = [a for a in data.get("alerts") or [] if isinstance(a, dict)]
+    lines = [w for w in data.get("waiting") or [] if isinstance(w, dict)]
+    if "waiting" not in data:
+        out["error"] = {"code": "SPEND_LEDGER_OLD", "message": SPEND_ERRORS["SPEND_LEDGER_OLD"]}
+    elif data.get("migration") == "20261216150000":
+        out["error"] = {"code": "SPEND_LEDGER_ONCE_OLD", "message": SPEND_ERRORS["SPEND_LEDGER_ONCE_OLD"]}
+    elif data.get("migration") == "20261216160000":
+        out["error"] = {"code": "SPEND_LEDGER_WAIT_OLD", "message": SPEND_ERRORS["SPEND_LEDGER_WAIT_OLD"]}
+    elif data.get("migration") != SPEND.MIGRATION:
+        out["error"] = {"code": "SPEND_LEDGER_STEPS_OLD", "message": SPEND_ERRORS["SPEND_LEDGER_STEPS_OLD"]}
+    out["day"], out["registered"] = data.get("day"), data.get("writer_registered")
+    sql = out["writer"].get("sql") or ""
+    if out["registered"] and data.get("writer_sha256") and data["writer_sha256"] in sql:
+        out["writer"].pop("sql", None)                 # registered, and it is this server's key
+        out["writer"]["message"] = "مفتاح الدفتر مضبوط ومسجّل في قاعدة البيانات."
+    elif out["writer"].get("key_set") and not out["writer"].get("memory"):
+        out["writer"]["message"] = ("مفتاح الدفتر على الخادم غير مسجّل في قاعدة البيانات، فلا يبدأ أي طلب مدفوع. "
+                                    "شغّل السطر التالي في محرر SQL في Supabase:")
+    for scope in SPEND_SCOPES:
+        def ours(r):
+            return (r.get("bucket") == "team") == (scope == "team") and (scope in ("total", "team")
+                                                                          or r.get("path") == scope)
+        mine = [r for r in rows if ours(r)]
+        waits = [w for w in lines if ours(w)]
+        spent = _cents_value(counted.get(scope)) or 0.0
+        cap = caps.get(scope, 0)
+        reached = [a.get("threshold") for a in alerts if a.get("scope") == scope]
+        out["scopes"].append({
+            "scope": scope, "label": SPEND_LABELS[scope], "counted_cents": spent, "cap_cents": cap,
+            "open": sum(int(r.get("open") or 0) for r in mine),
+            "open_cents": round(sum(_cents_value(r.get("open_cents")) or 0 for r in mine), 2),
+            "settled_cents": round(sum(_cents_value(r.get("settled_cents")) or 0 for r in mine), 2),
+            "unknown": sum(int(r.get("unknown") or 0) for r in mine),
+            # The line of this path today: members waiting now, and places taken today.
+            "waiting_now": sum(int(w.get("now") or 0) for w in waits),
+            "waiting_today": sum(int(w.get("today") or 0) for w in waits),
+            "percent": int(spent * 100 // cap) if cap > 0 else None,
+            "alert": max([t for t in reached if t in (50, 80)], default=None)})
+    out["unwatched"] = sum(int(r.get("unwatched") or 0) for r in rows)
+    out["alerts"] = [{"scope": a.get("scope"), "label": SPEND_LABELS.get(a.get("scope"), str(a.get("scope"))),
+                      "threshold": a.get("threshold"), "noted_at": a.get("noted_at")} for a in alerts]
+    return out
+
+
 # ── settings and alerts ─────────────────────────────────────────────────────
 ALERT_LABELS = {
     "DESIGNER_PROVIDER_CREDIT": "المصمم الذكي: نفد رصيد Anthropic",
@@ -870,6 +1045,7 @@ def overview(scope, actor_id, *, fresh=False, now=None, store=None, cost_transpo
         "usage": usage,
         "database_error": db_error,
         "journey": journey,
+        "spend": spend_section(None if db_error else store, actor_id, db_error),
         "settings": settings_section(),
         "alerts": alerts_section(),
         "alert_notice": NOTIFY.status(),

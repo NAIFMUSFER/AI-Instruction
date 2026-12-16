@@ -131,6 +131,10 @@ class Base(unittest.IsolatedAsyncioTestCase):
         self.limiter = Allow()
         self.middleware = H.WorkspaceMiddleware(None)
         self.tokens = {}
+        # FB-02 round 4: each test starts an empty day in the money ledger (a job id
+        # whose hold was released or settled is never admitted again).
+        H.SPEND.MEMORY.reset()
+        self.addCleanup(H.SPEND.MEMORY.reset)
         for p in (patch.object(H.AUTH, "authorize_asgi", authorize),
                   patch.object(H.SESSION, "authenticated_supabase_plan_store",
                                lambda scope: self.table.member(dict(scope["headers"])[b"authorization"][7:].decode())),
@@ -197,6 +201,7 @@ class AJobNeverStartsWithATokenThatEndsFirst(Base):
         for action, payload in self.starts().items():
             with self.subTest(action=action):
                 self.table.rows.pop(JOB, None)
+                H.SPEND.MEMORY.reset()     # a new start (FB-02 round 4: a used job id is never admitted again)
                 status, body = await self.start(payload, minutes_left(59))
                 self.assertEqual(status, 202, body)
                 self.assertEqual(self.table.rows[JOB]["state"], "SUCCEEDED" if action != "read_brief" else "FAILED")
@@ -318,6 +323,7 @@ class ADeadJobOfThisProcess(Base):
                              ("a design", lambda: self.running(kind="designer"))):
             with self.subTest(label):
                 H.ACTIVE_JOBS.clear()
+                H.SPEND.MEMORY.reset()     # a new start (FB-02 round 4: a used job id is never admitted again)
                 setup()
                 status, body = await self.start(self.edit(RESEND), minutes_left(59))
                 self.assertEqual((status, body["error"]["code"]), (409, "GENERATION_IN_PROGRESS"), label)

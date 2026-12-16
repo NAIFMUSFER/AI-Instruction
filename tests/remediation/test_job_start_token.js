@@ -16,7 +16,7 @@ const GUARD = fs.readFileSync('public/app/boot/engine-guard.js', 'utf8');
 const WORKSPACE = fs.readFileSync('public/app/ui/connected-workspace.mjs', 'utf8');
 // Audit UXD-13: the page waits on each call as design-status.mjs says; that helper is
 // imported (audit TC-06), not cut out of the page.
-let callTimeout;
+let callTimeout, inLine;
 const KEY = 'acs_supabase_session_v1';
 const PROJECT = '11111111-1111-4111-8111-111111111111';
 const now = () => Math.floor(Date.now() / 1000);
@@ -33,7 +33,7 @@ const STARTS = {
 
 // The page as it ships: engine-guard.js in a controlled window, and the
 // workspace's own request function cut from connected-workspace.mjs.
-function page(stored, workspace, renewal = null) {
+function page(stored, workspace, renewal = null, extra = {}) {
   const map = new Map(stored ? [[KEY, JSON.stringify(stored)]] : []), calls = [], nodes = new Map(), replaced = [];
   let renewals = 0;
   function element(id) {
@@ -69,7 +69,7 @@ function page(stored, workspace, renewal = null) {
   vm.runInNewContext(GUARD, ctx);
   const start = WORKSPACE.indexOf('const JOB_STARTS='), end = WORKSPACE.indexOf('async function run(', start);
   const cut = start >= 0 ? WORKSPACE.slice(start, end) : WORKSPACE.slice(WORKSPACE.indexOf('async function fetchApi('), WORKSPACE.indexOf('async function run('));
-  const workspaceCtx = vm.createContext({window, projectId: PROJECT, Object, Error, Set, Infinity, callTimeout});
+  const workspaceCtx = vm.createContext({window, projectId: PROJECT, Object, Error, Set, Infinity, callTimeout, ...extra});
   vm.runInContext(cut + '\n;globalThis.fetchApi=fetchApi;', workspaceCtx);
   return {auth: window.ACS_AUTH, fetchApi: workspaceCtx.fetchApi, calls, map, header, replaced,
     workspaceCalls: () => calls.filter(c => c.path.endsWith('/workspace')),
@@ -81,7 +81,7 @@ const refused = () => reply({ok: false, error: {code: 'SESSION_REFRESH_REQUIRED'
 let passed = 0;
 async function test(name, fn) {await fn(); passed++; console.log('PASS ' + name);}
 (async () => {
-  ({callTimeout} = await import('../../public/app/ui/design-status.mjs'));
+  ({callTimeout, inLine} = await import('../../public/app/ui/design-status.mjs'));
   await test('every request that starts a job renews a token with 20 minutes left, then starts with the renewed one', async () => {
     for (const [action, body] of Object.entries(STARTS)) {
       const p = page(session(20), accepted);
@@ -131,6 +131,47 @@ async function test(name, fn) {await fn(); passed++; console.log('PASS ' + name)
     await assert.rejects(q.fetchApi(STARTS.chat_edit), e => e.code === 'GENERATION_IN_PROGRESS');
     assert.equal(q.workspaceCalls().length, 1);
     assert.equal(q.refreshes(), 0);
+  });
+  // FB-02 (the general manager, 2026-12-15): a start refused by the day's AI spending limit
+  // with the member's place in line is asked again by itself every 30 seconds while the page
+  // is open (ui/spend-wait.mjs), the same start each time, until it starts or the member stops.
+  const lineRefusal = n => reply({ok: false, error: {code: 'SPEND_DAILY_CAP_REACHED', message:
+    'بلغ إنفاق اليوم على الذكاء الاصطناعي حدّه المسموح، فلم يبدأ الطلب. أنت رقم ' + n + ' في الانتظار لهذا النوع من الطلبات.'}}, 409);
+  function line() {
+    const waits = [], shown = [], buttons = [];
+    const doc = {getElementById: id => id === 'cwStatus' ? {after: b => buttons.push(b)} : null,
+      createElement: () => ({remove() {this.gone = true;}})};
+    const wait = (e, show) => inLine(e, show, {doc, later: (fn, ms) => {waits.push(ms); setTimeout(fn, 0); return 0;}, cancel() {}});
+    return {waits, shown, buttons, extra: {inLine: wait, status: text => shown.push(text)}};
+  }
+  await test('in line: the same start is asked again every 30 seconds until it starts', async () => {
+    for (const [action, body] of Object.entries(STARTS)) {
+      const l = line();
+      const p = page(session(50), (call, calls) => calls.filter(c => c.path.endsWith('/workspace')).length <= 2
+        ? lineRefusal(3 - calls.filter(c => c.path.endsWith('/workspace')).length) : accepted(call), null, l.extra);
+      const out = await p.fetchApi(body);
+      assert.equal(out.job.id, 'job-1', action);
+      assert.equal(p.workspaceCalls().length, 3, action + ': two refusals, then the start');
+      for (const call of p.workspaceCalls()) assert.deepEqual(call.body, body, action + ': the same start, the same job id');
+      assert.deepEqual(l.waits, [30000, 30000], action);
+      assert.match(l.shown[0], /أنت رقم 2 في الانتظار/, action);
+      assert.match(l.shown[1], /أنت رقم 1 في الانتظار/, action);
+      assert.ok(l.buttons.length === 2 && l.buttons.every(b => b.gone), action + ': «أوقف الانتظار» while waiting only');
+    }
+  });
+  await test('in line: stopping sends nothing more; a refusal without a place, or a read, never waits', async () => {
+    const l = line();
+    const p = page(session(50), () => lineRefusal(5), null, {...l.extra, inLine: (e, show) => {
+      const waiting = l.extra.inLine(e, show); l.buttons[l.buttons.length - 1].onclick(); return waiting;}});
+    await assert.rejects(p.fetchApi(STARTS.generate), e => e.code === 'SPEND_DAILY_CAP_REACHED' && /أوقفت الانتظار/.test(e.message));
+    assert.equal(p.workspaceCalls().length, 1, 'nothing is sent after the member stops');
+    const m = line();
+    const q = page(session(50), () => reply({ok: false, error: {code: 'SPEND_DAILY_CAP_REACHED', message: 'بلغ إنفاق اليوم حدّه المسموح، فلم يبدأ الطلب.'}}, 409), null, m.extra);
+    await assert.rejects(q.fetchApi(STARTS.chat_edit), e => e.code === 'SPEND_DAILY_CAP_REACHED');
+    assert.deepEqual([q.workspaceCalls().length, m.waits], [1, []]);
+    const r = page(session(50), () => lineRefusal(1), null, m.extra);
+    await assert.rejects(r.fetchApi({action: 'state'}), e => e.code === 'SPEND_DAILY_CAP_REACHED');
+    assert.deepEqual([r.workspaceCalls().length, m.waits], [1, []], 'only a start waits in line');
   });
   await test('a session that can no longer be renewed starts nothing and asks to sign in', async () => {
     // The refresh token was revoked (before this change, any device's sign-out did it).

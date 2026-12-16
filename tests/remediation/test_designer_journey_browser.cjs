@@ -40,6 +40,10 @@ function inTime(label,work){
 const BRIEF='فيلا سكنية من دورين وملحق علوي على أرض ٢٠×٣٠ م، مجلس رجال قرب المدخل، أربع غرف نوم ومصعد.';
 // Final audit FV-4: before a design starts the description is kept in this browser only.
 const SAVED_AS_IS=' لم يبدأ التصميم ولم يُحتسب عليك شيء، ووصفك محفوظ في هذا المتصفح فقط، ولا يُحفظ في حسابك قبل أن يبدأ التصميم.';
+// FB-02: a start the money ledger refused names the member's place in line; the page
+// waits in it, asking again every 30 s, until the member stops (the spend-wait module under the UI folder).
+const IN_LINE=n=>'أنت رقم '+n+' في الانتظار: بلغ إنفاق اليوم على الذكاء الاصطناعي حدّه، فلم يبدأ طلبك ولم يُرسل شيء. نعيد المحاولة تلقائيًا كل 30 ثانية ما دامت هذه الصفحة مفتوحة، ويبدأ طلبك حين يحين دورك ويتسع الحد.';
+const STOPPED_WAITING='أوقفت الانتظار، فلم يبدأ طلبك ولم يُرسل شيء إلى الذكاء الاصطناعي. يبقى مكانك محفوظًا إن أعدت المحاولة خلال دقيقتين.';
 
 // The stand-in's sessions, and the moves this test makes them take.
 async function designer(op,extra={}){
@@ -651,18 +655,32 @@ async function refusals(page){
  await kept('budget');
  assert.equal((await workspaceState(page)).head,head,'budget: no version is saved');
  assert.ok((await sessions()).some(s=>s.job===job.id&&s.status==='idle'));
- // Start refusals: the server answers before any session opens.
- const refused=async(stage,code,message)=>{
+ // Start refusals: the server answers before any session opens. «place»: the
+ // member's place in the money ledger's line, which the refusal names (FB-02).
+ const refused=async(stage,code,message,place)=>{
   const count=(await sessions()).length;
   const response=await confirmDesign(page);
   const answer=await response.json();
   assert.equal(answer.error?.code,code,stage);
-  await statusHas(page,message);
   // Audit BE-03: the refusal ends with the reference the server logged it under.
-  const said=await page.locator('#cwStatus').textContent();
   const reference=answer.error?.request_id||response.headers()['x-request-id'];
   assert.match(reference||'',/^[A-Za-z0-9_-]{4,64}$/,stage+': the server names its reference');
-  assert.equal(said,message+SAVED_AS_IS+' (رقم المرجع: '+reference+')',stage);
+  if(place){
+   // The ledger's own words, as the server sends them; the page waits in line and
+   // says so, then the member stops waiting and is told nothing started or was sent.
+   assert.equal(response.status(),409,stage);
+   assert.equal(answer.error?.message,message,stage+': the ledger says it word for word');
+   await statusHas(page,IN_LINE(place));
+   assert.equal(await page.locator('#cwStatus').textContent(),IN_LINE(place),stage+': the place in line');
+   assert.equal((await sessions()).length,count,stage+': no session is opened while waiting');
+   await page.getByRole('button',{name:'أوقف الانتظار'}).click();
+   await statusHas(page,STOPPED_WAITING);
+   assert.equal(await page.locator('#cwStatus').textContent(),STOPPED_WAITING+' (رقم المرجع: '+reference+')',stage);
+  }else{
+   await statusHas(page,message);
+   const said=await page.locator('#cwStatus').textContent();
+   assert.equal(said,message+SAVED_AS_IS+' (رقم المرجع: '+reference+')',stage);
+  }
   assert.equal((await sessions()).length,count,stage+': no session is opened');
   await kept(stage);
  };
@@ -698,10 +716,13 @@ async function refusals(page){
  await page.locator('#cwReload').click();await statusHas(page,'فتحنا آخر نسخة محفوظة');
  assert.ok((await time()).startsWith('مجاني في الفترة التجريبية: 5 تصاميم كاملة لكل حساب.'),await time());
  // Another account's spend fills the day's cap for every account but the owner's
- // and QA's (listed accounts are neither held to it nor counted in it).
+ // and QA's (listed accounts are neither held to it nor counted in it). FB-02: the
+ // day's designer spend is the money ledger's; a new design's first hold does not
+ // fit, so the ledger refuses the start before any job or session, and puts the
+ // member first in the designer's line.
  await designer('per_account',{value:99});
  await designer('spend_day');
- await refused('daily cap','DESIGNER_DAILY_CAP_REACHED','بلغت التصاميم الكاملة المجانية حدّها المشترك بين كل الحسابات في آخر 24 ساعة. وصفك محفوظ. يتجدد الحد مع مرور الساعات، فجرّب بعد قليل، أو اختر «التوليد السريع» الآن.');
+ await refused('daily cap','SPEND_DAILY_CAP_REACHED','بلغ إنفاق اليوم على الذكاء الاصطناعي حدّه المسموح، فلم يبدأ الطلب ولم يُستخدم أي طلب. يتجدد الحد يوميًا الساعة 3 فجرًا بتوقيت السعودية؛ وصفك وعملك محفوظان. أنت رقم 1 في الانتظار لهذا النوع من الطلبات. أعد المحاولة بعد قليل، فقد يتحرر جزء من حد اليوم حين تنتهي الطلبات الجارية؛ ويبقى مكانك محفوظًا ما دمت تعيد المحاولة خلال دقيقتين.',1);
  await designer('clear_day');
  await designer('per_account',{value:null});
  await designer('access',{value:'listed'});
