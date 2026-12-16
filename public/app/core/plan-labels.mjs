@@ -62,7 +62,7 @@ export const ROLE_NAMES = {
   workshop: 'ورشة', battery_charging: 'شحن البطاريات', waste: 'النفايات', mezzanine: 'الميزانين', anteroom: 'غرفة عازلة',
   // schools, mosques, hotels
   classroom: 'فصل دراسي', library: 'مكتبة', canteen: 'مقصف', staff_room: 'غرفة المعلمين', reception: 'استقبال',
-  restaurant: 'مطعم', suite: 'جناح', prayer_hall: 'مصلى', women_prayer_hall: 'مصلى النساء', wudu_male: 'ميضأة الرجال',
+  restaurant: 'مطعم', suite: 'جناح', chalet: 'شاليه', chalet_unit: 'شاليه', prayer_hall: 'مصلى', women_prayer_hall: 'مصلى النساء', wudu_male: 'ميضأة الرجال',
   wudu_female: 'ميضأة النساء', toilet_male: 'دورة مياه الرجال', toilet_female: 'دورة مياه النساء', imam_room: 'غرفة الإمام',
   // clinics and hospitals
   waiting: 'انتظار', waiting_room: 'غرفة انتظار', exam_room: 'غرفة فحص', treatment_room: 'غرفة علاج',

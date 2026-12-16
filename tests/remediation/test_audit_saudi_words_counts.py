@@ -309,5 +309,37 @@ class ReadingSlips(unittest.TestCase):
         self.assertEqual(len(SF.undrawn_notes(site)), 2)
 
 
+
+class OtherBuildingCounts(unittest.TestCase):
+    """D1-10 (readiness 2026-12-16): the counts and capacity that define clinics, hotels,
+    resorts, shops, halls and mosques are rows, like a villa's rooms. «ست غرف كشف» is the
+    clinic example ACS itself fills in; «8 عيادات» stays one row; «4 كراسي» is furniture."""
+
+    def rows(self, brief, metric):
+        return [(r.get("family"), r["expected"]) for r in BC.extract(brief) if r["metric"] == metric]
+
+    def test_counts_said_in_other_building_words(self):
+        for brief, family, n in (("مجمع عيادات: استقبال وانتظار وست غرف كشف", "exam_room", 6),
+                                 ("مجمع عيادات فيه 6 غرف كشف", "exam_room", 6),
+                                 ("فندق فيه 60 غرفة نزلاء", "hotel_room", 60),
+                                 ("منتجع فيه 12 شاليه", "chalet", 12),
+                                 ("استراحة فيها شاليهين", "chalet", 2),
+                                 ("مركز تجاري فيه 6 محلات كل محل 5×12", "shop", 6),
+                                 ("مبنى إداري 10 مكاتب كل مكتب 3×4", "office", 10)):
+            self.assertIn((family, n), self.rows(brief, "stated_room_count"), brief)
+        self.assertEqual(self.rows("مستوصف فيه 8 عيادات", "stated_room_count"), [(None, 8)])
+
+    def test_capacity_said_in_other_words(self):
+        for brief, n in (("مطعم 120 كرسي", 120), ("مسرح 450 مقعد", 450), ("قاعة مناسبات 600 ضيف", 600),
+                         ("مسجد يكفي 200 مصلي", 200), ("روضة أطفال 15 فصل لحوالي 450 طفل", 450)):
+            self.assertEqual(self.rows(brief, "stated_capacity"), [(None, n)], brief)
+        for brief in ("صالة فيها 4 كراسي", "مجلس 20 ضيف", "غرفة طعام لـ 12 شخص"):
+            self.assertEqual(self.rows(brief, "stated_capacity"), [], brief)
+
+    def test_a_count_with_its_size_is_kept_once(self):
+        size = [r for r in BC.extract("3 غرف نوم 4×4") if r["metric"] == "stated_room_size_m"]
+        self.assertEqual([(r["family"], r["count"]) for r in size], [("bedroom", 3)])
+        self.assertEqual(self.rows("3 غرف نوم 4×4", "stated_room_count"), [])
+
 if __name__ == "__main__":
     unittest.main()

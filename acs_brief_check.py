@@ -1073,7 +1073,8 @@ def _counted(reader):
                 n = 2 if is_dual else _count(m.group("n"))
                 around = reader.low[max(0, m.start() - 30):m.end() + 30]
                 if not n or reader.negated(m.start()) or _PER_FLAT.search(around) \
-                        or _SIZED_AFTER.match(reader.low[m.end():m.end() + 60]):
+                        or _SIZED_AFTER.match(reader.low[m.end():m.end() + 60]) \
+                        and (not wide or _size_holds(reader, family, n, m.start(), m.end() + 60)):
                     continue      # per flat, or the count of a stated size (its size row holds it)
                 qual = []
                 for word in m.group("qual").split():
@@ -1826,6 +1827,15 @@ def _presence(reader):
             reader.add("stated_space_present", m.start(), m.end(), label, WHEN_SHOWN.get(when, "موجود"), 1, key=key,
                        when=when)
             break
+
+
+def _size_holds(reader, family, n, start, end):
+    """Whether a size row of ``family`` read between ``start`` and ``end`` (of the plain
+    text) holds a count of
+    ``n``: «6 محلات كل محل 5×12» has no shop size row, so its count of 6 is kept."""
+    a, b = reader.where[start], reader.where[min(end, len(reader.low)) - 1] + 1
+    return any(r["metric"] == "stated_room_size_m" and r.get("family") == family and r.get("count") == n
+               and r["source_span"]["end"] > a and r["source_span"]["start"] < b for r in reader.rows)
 
 
 def _sized(reader, family, words=None):
