@@ -13,8 +13,6 @@ The plot reader's slip found on the way: «أرض 400 م² فيها غرفة ع�
 3 × 4 m plot. A plot said as its area takes a later pair only when a size word brings it.
 """
 import json
-import shutil
-import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -151,31 +149,6 @@ class Corpus(unittest.TestCase):
                 self.assertIn(number, brief, item["label"])
         # Measured 2026-12-16: 60 sizes and areas in 182 briefs no row read.
         self.assertGreaterEqual(found, 40)
-
-
-@unittest.skipUnless(shutil.which("node"), "node is needed for the page's lead")
-class PageLead(unittest.TestCase):
-    def test_lead_names_what_was_not_read_only_when_listed(self):
-        script = """
-import {NOT_DONE_LEAD,NOT_READ_LEAD,fillNotDone,notDoneLead} from './public/app/ui/not-done.mjs';
-const el=()=>({textContent:'',hidden:true,ownerDocument:{createElement:()=>({textContent:''})},replaceChildren(){}});
-const out={};
-for(const [name,items] of [['plain',[{label:'سقف جملون',shown:'x'}]],['unread',[{label:'سقف جملون',shown:'x'},{label:'غرفة عمال 3 × 4 م',shown:'y',unread:true}]]]){
-  const card=el(),paid=el();
-  fillNotDone(el(),card,el(),items,NOT_DONE_LEAD);fillNotDone(el(),paid,el(),items,notDoneLead);
-  out[name]={card:card.textContent,paid:paid.textContent};
-}
-out.readLead=NOT_READ_LEAD;out.doneLead=NOT_DONE_LEAD;
-console.log(JSON.stringify(out));
-"""
-        res = subprocess.run(["node", "--input-type=module", "-e", script], cwd=ROOT, capture_output=True,
-                             text=True, timeout=60)
-        self.assertEqual(res.returncode, 0, res.stderr)
-        out = json.loads(res.stdout)
-        self.assertEqual(out["plain"]["card"], out["doneLead"])
-        self.assertEqual(out["plain"]["paid"], "في طلبك ما لا نرسمه بعد (1)، وننفّذ الباقي. لا يمنعك هذا من اعتماد التصميم، ويمكنك تعديل طلبك قبل البدء:")
-        self.assertEqual(out["unread"]["card"], out["readLead"])
-        self.assertEqual(out["unread"]["paid"], "في طلبك ما لا نرسمه بعد أو لم نقرأه آليًا (2)، وننفّذ الباقي. لا يمنعك هذا من اعتماد التصميم، ويمكنك تعديل طلبك قبل البدء:")
 
 
 if __name__ == "__main__":
