@@ -33,6 +33,9 @@ The main stair's width and landings against the values of the residential
 requirements (0.9 m for one dwelling, 1.2 m for a stair several dwellings share,
 every landing at least the stair width) are a planning note while those values
 await confirmation against the Saudi text (STAIR_MAIN_WIDTH, FB-12).
+A lift door into the stair room of a stair several dwellings share, or of a building
+that is not a dwelling, is a planning note on the same terms (LIFT_OPENS_INTO_STAIR,
+FB-13); a lift door onto the flights is the door finding above, naming the lift.
 """
 from __future__ import annotations
 
@@ -333,6 +336,11 @@ def _door_spans(room, frame):
     """Each door of the room in the stair's frame: (side, u0, u1). side is 'v0'
     or 'v1' (the long sides: flight A's and flight B's), 'far' (the end wall the
     half landing is on) or 'entry' (the end wall of the floor landing)."""
+    return [tuple(rest) for _, *rest in _door_frames(room, frame)]
+
+
+def _door_frames(room, frame):
+    """_door_spans with each door first: (door, side, u0, u1)."""
     x, z, w, d = (float(v) for v in room["rect"])
     cx0, cz0, cx1, cz1 = frame["clear"]
     along_x, end = frame["along_x"], frame["end"]
@@ -348,17 +356,17 @@ def _door_spans(room, frame):
                   else (z + c - width / 2, z + c + width / 2))
         if along_x:
             if edge in ("W", "E"):
-                out.append(("entry" if edge == end else "far", 0.0, 0.0))
+                out.append((door, "entry" if edge == end else "far", 0.0, 0.0))
                 continue
             u0, u1 = (lo - cx0, hi - cx0) if end == "W" else (cx1 - hi, cx1 - lo)
             side = ("v0" if edge == "N" else "v1") if end == "W" else ("v0" if edge == "S" else "v1")
         else:
             if edge in ("N", "S"):
-                out.append(("entry" if edge == end else "far", 0.0, 0.0))
+                out.append((door, "entry" if edge == end else "far", 0.0, 0.0))
                 continue
             u0, u1 = (lo - cz0, hi - cz0) if end == "N" else (cz1 - hi, cz1 - lo)
             side = ("v0" if edge == "W" else "v1") if end == "N" else ("v0" if edge == "E" else "v1")
-        out.append((side, u0, u1))
+        out.append((door, side, u0, u1))
     return out
 
 
@@ -589,6 +597,82 @@ def _discontinuous(drawn):
     return out
 
 
+# ── FB-13: a lift that opens into the stair room ──
+LIFT_ROLES = ("elevator", "lift")
+_WALL_TOL = 1e-3
+
+
+def _storey_rooms(building, level):
+    floor = (building.get("floors") or {}).get(level.get("template"))
+    rooms = floor.get("rooms") if isinstance(floor, dict) else None
+    return [r for r in rooms or [] if isinstance(r, dict) and _rect(r)]
+
+
+def _across(rect, edge, at, other):
+    """True when ``other`` lies across the wall ``edge`` of ``rect`` at the point ``at``
+    (plan coordinate along that wall)."""
+    x, z, w, d = rect
+    ox, oz, ow, od = _rect(other)
+    if edge in ("N", "S"):
+        line, theirs = (z, oz + od) if edge == "N" else (z + d, oz)
+        return abs(line - theirs) <= _WALL_TOL and ox - _WALL_TOL <= at <= ox + ow + _WALL_TOL
+    line, theirs = (x, ox + ow) if edge == "W" else (x + w, ox)
+    return abs(line - theirs) <= _WALL_TOL and oz - _WALL_TOL <= at <= oz + od + _WALL_TOL
+
+
+def _door_at(rect, door):
+    """(edge, plan coordinate of the door's centre along its wall) or None."""
+    edge, c = door.get("edge"), door.get("offset")
+    if edge not in ("N", "S", "E", "W") or not isinstance(c, (int, float)) or not math.isfinite(c):
+        return None
+    return edge, (rect[0] if edge in ("N", "S") else rect[1]) + float(c)
+
+
+def lift_behind(rooms, room, door):
+    """The lift room across one of the stair room's doors, or None."""
+    rect, at = _rect(room), _door_at(_rect(room) or [0, 0, 0, 0], door) if isinstance(door, dict) else None
+    if rect is None or at is None:
+        return None
+    return next((o for o in rooms if o is not room and str(o.get("role") or "").lower() in LIFT_ROLES
+                 and _across(rect, at[0], at[1], o)), None)
+
+
+def _lifts_into(rooms, room):
+    """The lift rooms with a door into the stair room ``room``: a door of the stair room
+    onto a lift, or a lift's door onto the stair room (drawn on either side)."""
+    found = [lift_behind(rooms, room, door) for door in room.get("doors") or [] if isinstance(door, dict)]
+    for lift in rooms:
+        if lift is room or str(lift.get("role") or "").lower() not in LIFT_ROLES:
+            continue
+        for door in lift.get("doors") or []:
+            at = _door_at(_rect(lift), door) if isinstance(door, dict) else None
+            if at and _across(_rect(lift), at[0], at[1], room):
+                found.append(lift)
+    out = []
+    for lift in found:
+        if lift is not None and all(lift is not seen for seen in out):
+            out.append(lift)
+    return out
+
+
+def _lift_finding(level, room, lifts, served):
+    """LIFT_OPENS_INTO_STAIR (FB-13, D1-29): a lift door into the stair room of a stair
+    several dwellings share, or of a building that is not a dwelling. A note while the
+    rule (acs_drafting_standards.LIFT_DOOR_INTO_STAIR) is unverified; it blocks once
+    verified."""
+    import acs_drafting_standards as STD
+    verified = STD.LIFT_DOOR_INTO_STAIR.get("verified") is True
+    names = "، و".join("«%s»" % str(l.get("name") or l.get("id")).strip()[:40] for l in lifts)
+    who = "والدرج يخدم أكثر من مسكن" if served == "shared" else "والدرج مخرج مبنى غير سكني"
+    message = ("باب المصعد %s يفتح داخل %s، %s. %s: يفتح المصعد على بهو الدور أو الممر المشترك، لا داخل "
+               "غرفة الدرج، فيبقى الدرج طريق خروج لا ممرًا إلى المصعد."
+               % (names, _room_words(room, level), who, "المطلوب" if verified else "القيمة التخطيطية"))
+    return {"code": "LIFT_OPENS_INTO_STAIR", "severity": "error" if verified else "advisory",
+            "room_ref": [level.get("template"), room.get("id")], "served": served or "not_dwelling",
+            "lift_refs": [[level.get("template"), l.get("id")] for l in lifts], "verified": verified,
+            "message": message if verified else message + " " + PLANNING_NOTE}
+
+
 def stair_review(building, transcription=False):
     """(blocking issues, advisory notes) for the review: the stair drawn in each
     stair room against the code minimum (risers, treads, flight width, half
@@ -607,7 +691,7 @@ def stair_review(building, transcription=False):
     # occupants elsewhere; 1.118 m beyond that is the room note STAIR_FIT tells.
     wmin = code.get("width_min_small_m", code["width_min_m"])["value"]
     wdraw = code["width_min_m"]["value"]      # the narrowest flight the drafting draws (_room_stair)
-    blocking, sized, doors, widths, wide = [], set(), set(), [], set()
+    blocking, sized, doors, valued, wide = [], set(), set(), [], set()
     for level, room, item, reason in drawn:
         if not isinstance(room, dict):
             continue
@@ -637,7 +721,11 @@ def stair_review(building, transcription=False):
             found = _main_width(level, room, item, served)
             if found:
                 wide.add(core)
-                widths.append(found)
+                valued.append(found)
+        storey = _storey_rooms(building, level)
+        lifts = _lifts_into(storey, room)
+        if lifts and served != "villa":
+            valued.append(_lift_finding(level, room, lifts, served))
         fw, tread, riser = item["flight_width_m"], item["tread_m"], item["riser_m"]
         a0, mid, length, span = frame["a0"], frame["mid"], frame["length"], frame["span"]
         if core not in sized:
@@ -660,13 +748,21 @@ def stair_review(building, transcription=False):
         key = tuple(ref)
         if key in doors:
             continue
-        for side, u0, u1 in _door_spans(room, frame):
+        for door, side, u0, u1 in _door_frames(room, frame):
             onto = _door_onto(side, u0, u1, item["role"], frame)
             if onto:
                 doors.add(key)
-                blocking.append({"code": "STAIR_DOOR_ON_FLIGHT", "severity": "error", "room_ref": ref,
-                                 "message": "باب %s يفتح على %s لا على بسطة الدور؛ انقل الباب إلى جهة بسطة الدور عند أول الدرج."
-                                 % (words, onto)})
+                lift = lift_behind(storey, room, door)
+                found = {"code": "STAIR_DOOR_ON_FLIGHT", "severity": "error", "room_ref": ref,
+                         "message": "باب %s يفتح على %s لا على بسطة الدور؛ انقل الباب إلى جهة بسطة الدور عند أول الدرج."
+                         % (words, onto)}
+                if lift is not None:
+                    # The door is the lift's (FB-13, D1-29): the rider steps out onto the stair.
+                    found["lift_ref"] = [level.get("template"), lift.get("id")]
+                    found["message"] = ("باب المصعد «%s» يفتح داخل %s على %s لا على بسطة الدور؛ افتح المصعد على "
+                                        "بهو الدور أو الممر المشترك، أو انقل بابه إلى جهة بسطة الدور عند أول الدرج."
+                                        % (str(lift.get("name") or lift.get("id")).strip()[:40], words, onto))
+                blocking.append(found)
                 break
     blocking += _discontinuous(drawn)
     # The room notes of a core already found short are that finding's words.
@@ -674,10 +770,10 @@ def stair_review(building, transcription=False):
             if isinstance(r, dict) and (r.get("core_id") or tuple(_rect(r) or ())) in sized]
     notes = stair_advisories(building, skip=skip)
     later = _later_rule()
-    # A main stair width the rule verifies blocks; on the owner's drawing and on a
-    # version he approved it is told.
-    blocking += [w for w in widths if w["severity"] == "error" and not (transcription or later)]
-    notes += [dict(w, severity="advisory") for w in widths if w["severity"] != "error" or transcription or later]
+    # A main stair width or a lift door the rule verifies blocks; on the owner's drawing
+    # and on a version he approved it is told. Unverified, each is a planning note.
+    blocking += [w for w in valued if w["severity"] == "error" and not (transcription or later)]
+    notes += [dict(w, severity="advisory") for w in valued if w["severity"] != "error" or transcription or later]
     told = ("STAIR_DOOR_ON_FLIGHT", "STAIR_FLIGHT_DISCONTINUOUS") if transcription else \
         ("STAIR_FLIGHT_DISCONTINUOUS",) if later else ()
     if told:

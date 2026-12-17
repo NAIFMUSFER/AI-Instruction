@@ -1394,6 +1394,9 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
                         and not Q.lift_named(brief))
         if assumed_lift:
             prompt += "\n" + Q.LIFT_PROMPT
+        elif not villa and Q.lift_named(brief) and not Q.lift_ruled_out(brief):
+            # A lift the brief names gets the same planning size and door (FB-13, D1-27).
+            prompt += "\n" + Q.LIFT_NAMED_PROMPT
         if villa:
             prompt += VILLA_ROOM_PROGRAM + villa_program_text(requirements)
         if resume is None or (isinstance(resume,dict) and resume.get('kind') == 'start'):

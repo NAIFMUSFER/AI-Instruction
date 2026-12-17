@@ -112,6 +112,18 @@ MAIN_STAIR_WIDTH_MIN_M = {
                     note="apartment building main stair and landing clear width; a landing at least the stair width"),
 }
 
+# A lift door into a stair room (FB-13, readiness D1-29): IBC 2015 1023.4 limits an
+# interior exit stairway's openings to the ways in from occupied spaces and out of it,
+# and elevators do not open into it. The Saudi text is SBC 201 section 1023, which
+# ACS holds as a locator only (acs_sources.json SBC201-TOC-1023), so the rule awaits
+# the engineer's comparison (D1-21): ``verified`` False keeps its finding a planning
+# note (acs_life_safety.stair_review, LIFT_OPENS_INTO_STAIR); True makes it block. It
+# covers a stair several dwellings share and any stair of a building that is not a
+# dwelling; a villa's own stair is outside it.
+LIFT_DOOR_INTO_STAIR = _rule("not_allowed", "CODE_REFERENCE", "IBC2015", clause="1023.4", code="SBC 201",
+                             verified=False, intended="SBC 201 section 1023 (SBC201-TOC-1023)",
+                             note="an elevator does not open into an interior exit stairway")
+
 # The stair ACS draws or authors when the model states none (review 2026-12-01
 # #6: drawings used the code limits themselves, riser 0.188-0.190 and tread 0.254,
 # and the default stair object had a 0.25 tread and 0.90 flights, below the IRC).

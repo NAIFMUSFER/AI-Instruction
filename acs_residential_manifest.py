@@ -56,6 +56,14 @@ def _zone(zone, role, i, targets, sized):
     return zone
 
 
+def _lift(zone):
+    """A lift zone with ACS's planning size (acs_apartment_quality.LIFT_TARGET_M, wall
+    centrelines): a lift the brief named reached the planner with no size and left an
+    unassigned pocket beside it (FB-13, readiness D1-27)."""
+    zone['target_m'] = list(Q.LIFT_TARGET_M)
+    return zone
+
+
 def manifest(brief, requirements, plot=None):
     """``plot`` is a resolved acs_plot_rules block: the site becomes the land,
     the ground storey gets its own template (entrance lobby, or pilotis
@@ -173,7 +181,7 @@ def manifest(brief, requirements, plot=None):
         if levels > 1:
             zones.append({'id':template+'_stairs','role':'stairs','template':template,'core_id':'stairs_core'})
         if elevator:
-            zones.append({'id':template+'_elevator','role':'elevator','template':template,'core_id':'elevator_core'})
+            zones.append(_lift({'id':template+'_elevator','role':'elevator','template':template,'core_id':'elevator_core'}))
     if len(zones) > PC.MAX_BUILDING_ZONES:
         return None
     envelope = {'site':{'w':width,'d':depth},'floor_height':3.2,'wall_h':3.0,'wall_t':0.2,
@@ -212,7 +220,8 @@ def _plot_manifest(plot, counts, distribution, pilotis, levels, elevator, target
         if levels > 1:
             zones.append({'id': template+'_stairs', 'role': 'stairs', 'template': template, 'core_id': 'stairs_core'})
         if elevator:
-            zones.append({'id': template+'_elevator', 'role': 'elevator', 'template': template, 'core_id': 'elevator_core'})
+            zones.append(_lift({'id': template+'_elevator', 'role': 'elevator', 'template': template,
+                                'core_id': 'elevator_core'}))
     upper = distribution if pilotis else distribution[1:]
     ground = 'parking_ground' if pilotis else 'residential_' + str(distribution[0]) + '_ground'
     zones.append({'id': ground+'_lobby', 'role': 'entrance', 'template': ground})

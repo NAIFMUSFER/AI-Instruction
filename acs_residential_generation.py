@@ -2168,6 +2168,21 @@ door of the ground entrance or lobby on its exterior wall on that side where the
 geometry permits it, in place of the street frontage.'''
 
 
+# Added to OPENINGS_SYSTEM only when a storey holds both a lift and a stair room (FB-13,
+# readiness D1-29: the lift opened into the stair room, onto the flight on one storey).
+LIFT_OPENINGS = '''
+The elevator's door opens onto the lobby or common corridor, never into the stair room.'''
+
+
+def _lift_and_stair(building):
+    """True when one storey of the plan holds a lift room and a stair room."""
+    for floor in (building.get('floors') or {}).values():
+        roles = {str(r.get('role') or '').lower() for r in (floor or {}).get('rooms') or [] if isinstance(r, dict)}
+        if roles & {'elevator', 'lift'} and roles & {'stairs', 'stair'}:
+            return True
+    return False
+
+
 def _entrance_door(building, plot, dwelling, want=None):
     """Put the building's entrance door on a wall that faces outside, for free.
 
@@ -2977,8 +2992,12 @@ def _stair_landing_moves(building, plot, dwelling, locked=(), accept=None):
         if stair is None or key in locked or not onto(key):
             continue
         before = others(key)
-        done = False
-        for door in [d for d in stair.get('doors') or [] if isinstance(d, dict)]:
+        # A lift's door into the stair room moves to a wall of the lift first (FB-13):
+        # sliding it along the stair room would still land the rider in the stair room.
+        done = bool(finding.get('lift_ref')) and _rehang_door(
+            stair, rooms, template, key, locked, onto, others, before, accept, named, moved,
+            finding['code'], lifts=True)
+        for door in [] if done else [d for d in stair.get('doors') or [] if isinstance(d, dict)]:
             side = door.get('edge')
             width = door.get('width', 0.9)
             if side not in OPPOSITE or not isinstance(door.get('offset'), (int, float)) \
@@ -3040,8 +3059,115 @@ def _stair_landing_moves(building, plot, dwelling, locked=(), accept=None):
             if done:
                 break
         if not done:
+            count = len(moved)
             _drop_flight_door(stair, rooms, template, key, locked, onto, others, before, accept, named, moved)
+            if len(moved) == count:
+                _rehang_door(stair, rooms, template, key, locked, onto, others, before, accept, named, moved,
+                             finding['code'], lifts=False)
     return moved
+
+
+# FB-13 (readiness D1-29): the free repair only slid a door along its own wall. A stair
+# room whose shared wall with the room across lies wholly beside the flights, or whose
+# door is the lift's, was left blocked. Where the door may go instead: a room the
+# stair is reached through.
+_REHANG_TO = ('corridor', 'hall', 'lobby', 'entrance', 'foyer', 'landing')
+
+
+def _rehang_door(stair, rooms, template, key, locked, onto, others, before, accept, named, moved, code,
+                 lifts=False):
+    """Move a doorway of the stair room that opens onto its flights to another wall.
+
+    With ``lifts``, only a doorway between the stair room and a lift: it becomes the
+    lift's door onto a corridor, hall, lobby or entrance the lift touches, and the
+    stair room's side of it is taken out (a rider no longer steps out onto the stair).
+    Without, any other doorway: it moves, with its matching door, to a wall the stair
+    room shares with such a room, on the floor landing, and the old pair is taken out.
+    Kept only when the door finding goes, nothing else in the review is new and
+    ``accept()`` agrees. Mutates the rooms; appends one move with ``rehung`` set and
+    returns True, else returns False with every room as it was."""
+    import acs_life_safety as LS
+    from acs_residential_access import EPS, OPPOSITE, edge
+    from acs_plan_voids import _unique
+    used = {d.get('id') for r in rooms for k in ('doors', 'windows') for d in r.get(k) or [] if isinstance(d, dict)}
+    for door in [d for d in stair.get('doors') or [] if isinstance(d, dict)]:
+        side, width = door.get('edge'), door.get('width', 0.9)
+        if side not in OPPOSITE or not isinstance(door.get('offset'), (int, float)) \
+                or not isinstance(width, (int, float)) or width <= 0:
+            continue
+        line, lo, _ = edge(stair, side)
+        centre = lo + door['offset']
+        other = mate = None
+        for room in rooms:
+            line2, lo2, _ = edge(room, OPPOSITE[side])
+            if room is stair or abs(line - line2) > EPS:
+                continue
+            mate = next((d for d in room.get('doors') or [] if isinstance(d, dict)
+                         and d.get('edge') == OPPOSITE[side] and isinstance(d.get('offset'), (int, float))
+                         and abs(lo2 + d['offset'] - centre) <= EPS + 1e-3), None)
+            if mate is not None:
+                other = room
+                break
+        lift = other is not None and str(other.get('role') or '').lower() in LS.LIFT_ROLES
+        if other is None or lift != lifts or (template, other.get('id')) in locked:
+            continue
+        host = other if lift else stair
+        for side2 in ('N', 'S', 'E', 'W'):
+            if lift and side2 == OPPOSITE[side]:
+                continue                                    # the lift's wall to the stair room
+            hline, hlo, hhi = edge(host, side2)
+            for room in rooms:
+                if room is stair or room is other or (template, room.get('id')) in locked \
+                        or str(room.get('role') or '').lower() not in _REHANG_TO:
+                    continue
+                rline, rlo, rhi = edge(room, OPPOSITE[side2])
+                low, high = max(hlo, rlo), min(hhi, rhi)
+                if abs(hline - rline) > EPS or high - low < width - EPS:
+                    continue
+                taken = (_door_spans(host, side2, skip=door if host is stair else mate, kinds=('doors', 'windows'))
+                         + _door_spans(room, OPPOSITE[side2], kinds=('doors', 'windows')))
+                half, middle = width / 2, (low + high) / 2
+                steps = int(round((high - low - width) / 0.05))
+                spots = sorted({round(low + half + k * 0.05, 3) for k in range(steps + 1)} | {round(high - half, 3)},
+                               key=lambda c: abs(c - middle))
+                kept = (stair['doors'], other['doors'], room.get('doors'))
+                moving, staying = (door, mate) if host is stair else (mate, door)
+                for c in spots:
+                    if any(min(q, c + half) - max(p, c - half) > EPS for p, q in taken):
+                        continue
+                    new = dict(moving, edge=side2, offset=round(c - hlo, 3))
+                    twin = dict(staying, id=_unique('d_' + str(room.get('id')) + '_' + str(host.get('id')), set(used)),
+                                edge=OPPOSITE[side2], offset=round(c - rlo, 3))
+                    if host is stair:
+                        stair['doors'] = [new if d is door else d for d in kept[0]]
+                        other['doors'] = [d for d in kept[1] if d is not mate]
+                    else:
+                        stair['doors'] = [d for d in kept[0] if d is not door]
+                        other['doors'] = [new if d is mate else d for d in kept[1]]
+                    room['doors'] = list(kept[2] or []) + [twin]
+                    if not onto(key) and others(key) <= before and (accept is None or accept()):
+                        moved.append({'template': template, 'stair': named(stair), 'mate': named(other),
+                                      'shift_m': 0.0, 'width_m': None, 'rehung': True, 'lift': lift,
+                                      'host': named(host), 'to': named(room), 'side': side2, 'code': code})
+                        return True
+                    stair['doors'], other['doors'] = kept[0], kept[1]
+                    if kept[2] is None:
+                        room.pop('doors', None)
+                    else:
+                        room['doors'] = kept[2]
+    return False
+
+
+def _rehung_note(move, floor=''):
+    """The owner's words for a doorway moved to another wall of the stair room or of the lift."""
+    where = (' في ' + floor) if floor else ''
+    if move.get('lift'):
+        return ('نُقل باب «%s»%s من غرفة «%s» إلى جدار المصعد %s ليفتح على «%s»، فلا يخرج راكب المصعد '
+                'إلى غرفة الدرج. لم يتغير مقاس أي غرفة.' % (move['host'], where, move['stair'],
+                                                          _SIDE_WORDS.get(move['side'], ''), move['to']))
+    return ('نُقل باب «%s»%s إلى جدار الغرفة %s ليفتح من «%s» على بسطة الدور، وأُغلق الباب القديم المفتوح '
+            'على درجات القلبة ومعه باب «%s» المقابل. لم يتغير مقاس أي غرفة.'
+            % (move['stair'], where, _SIDE_WORDS.get(move['side'], ''), move['to'], move['mate']))
 
 
 def _drop_flight_door(stair, rooms, template, key, locked, onto, others, before, accept, named, moved):
@@ -3102,7 +3228,7 @@ def _stair_landing_doors(building, plot, dwelling):
     onto its floor landing (_stair_landing_moves), disclosed in meta.assumptions.
     Mutates ``building``; returns the moves kept."""
     moved = _stair_landing_moves(building, plot, dwelling)
-    slid = [m for m in moved if not m.get('dropped')]
+    slid = [m for m in moved if not m.get('dropped') and not m.get('rehung')]
     if moved:
         meta = building.setdefault('meta', {})
         if isinstance(meta, dict) and isinstance(meta.setdefault('assumptions', []), list):
@@ -3111,6 +3237,7 @@ def _stair_landing_doors(building, plot, dwelling):
                                            + ' على جداره نفسه ليفتح على بسطة الدور لا على درجات القلبة؛ راجع موقعه.')
             # One line per stair, not per storey (the generation's notes name no storey).
             meta['assumptions'].extend(dict.fromkeys(_dropped_note(m) for m in moved if m.get('dropped')))
+            meta['assumptions'].extend(dict.fromkeys(_rehung_note(m) for m in moved if m.get('rehung')))
             meta['assumptions'].extend(dict.fromkeys(_narrowed_note(m) for m in moved if m.get('width_m')))
     return len(moved)
 
@@ -3161,6 +3288,7 @@ def land_stair_doors(model, requirements=None, brief='', *, locked=(), disclose=
     if not moved:
         return model, []
     notes = [_dropped_note(m, _floors(candidate, [m['template']])) if m.get('dropped') else
+             _rehung_note(m, _floors(candidate, [m['template']])) if m.get('rehung') else
              'انتقل باب «' + m['stair'] + '» في ' + _floors(candidate, [m['template']])
              + ' ' + _fmt(m['shift_m']) + ' م على جداره نفسه، ومعه باب «' + m['mate']
              + '» المقابل، ' + (_LANDING_SAME_END if m.get('code') == 'STAIR_FLIGHT_DISCONTINUOUS'
@@ -3494,6 +3622,8 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
     system = OPENINGS_SYSTEM + (SINGLE_DWELLING_OPENINGS if dwelling == SINGLE_DWELLING else '')
     if plot is not None:
         system += P.OPENINGS_ADDENDUM
+    if _lift_and_stair(building):
+        system += LIFT_OPENINGS
     # The side the owner states for the main entrance (GM decision 07): the door goes there.
     import acs_brief_check as BC
     want = BC.stated_side(requirements, brief)

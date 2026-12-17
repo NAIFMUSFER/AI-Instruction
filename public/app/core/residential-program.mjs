@@ -119,6 +119,7 @@ export const APARTMENT_ISSUE_NAMES = Object.freeze({
   // the main stair's width and landings against a planning value awaiting confirmation (a note).
   STAIR_FLIGHT_DISCONTINUOUS: 'الدرج لا يتصل بين دورين',
   STAIR_MAIN_WIDTH: 'عرض الدرج أو بسطته أقل من القيمة التخطيطية',
+  LIFT_OPENS_INTO_STAIR: 'المصعد يفتح داخل غرفة الدرج',
 });
 
 // ── One villa or house: the step-01 villa program ───────────────────────────
