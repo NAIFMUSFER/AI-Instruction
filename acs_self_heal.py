@@ -22,6 +22,11 @@ silently: it is written as a proposal (status ``proposed``) with the change it
 would make, and applied only on the owner's yes (accept_repair). A core that
 cannot be moved is written with why (status ``not_possible``); its finding stays.
 
+A plan read from the owner's own file is his drawing, so his stated requirement
+(GM decision, FB-35): there ``heal(..., hold=True)`` applies nothing; every change
+that would help (a room moved, resized or added, a shaft or a door moved) is a
+proposal for his yes, and the version keeps his rooms as read.
+
 The rows carry plain Arabic for the page (``view_rows``); the codes and room ids
 in them are for the server only and are never shown.
 """
@@ -50,6 +55,15 @@ FINDINGS = {'core': 'VERTICAL_CORE_MISMATCH', 'stair_door': 'STAIR_DOOR_ON_FLIGH
             'truck_court': 'WAREHOUSE_TRUCK_COURT'}
 WALLS = {'N': 'الشمالي', 'S': 'الجنوبي', 'E': 'الشرقي', 'W': 'الغربي'}
 STATUS_WORDS = {'applied': 'صُحّح', 'proposed': 'ينتظر موافقتك', 'not_possible': 'لم يُصحَّح'}
+# Why every change to a plan read from his file waits for him.
+DRAWING = 'هذا المخطط مقروء من ملفك، فلا يتغير فيه شيء إلا بموافقتك'
+# A change made says what was done; a change proposed says what would be done.
+VERBS = {
+    False: {'moved': 'نُقل ', 'same': 'ولم يتغير', 'became': 'صار', 'was': ' بعد أن كان ', 'changed': 'تغيّر',
+            'added': 'أُضيف ', 'removed': 'أُزيل ', 'door': 'انتقل باب ', 'doors': 'تغيّرت أبواب '},
+    True: {'moved': 'يُنقل ', 'same': 'ولا يتغير', 'became': 'يصير', 'was': ' بدل ', 'changed': 'يتغيّر',
+           'added': 'يُضاف ', 'removed': 'يُزال ', 'door': 'ينتقل باب ', 'doors': 'تتغيّر أبواب '},
+}
 MOVE_EPS = 1e-6
 SIZE_EPS = 0.01
 
@@ -193,6 +207,7 @@ def changes(before, after):
             elif _doors(old[rid]) != _doors(room):
                 was, now = _doors(old[rid]), _doors(room)
                 moved = [(was[k], now[k]) for k in now if k in was and was[k] != now[k]]
+                moved += [(None, now[k]) for k in now if k not in was] + [(was[k], None) for k in was if k not in now]
                 first = moved[0] if moved else (None, None)
                 out.append({'template': template, 'room_id': rid, 'name': _name(room), 'kind': 'door',
                             'before': dict(zip(('edge', 'offset', 'width'), first[0])) if first[0] else None,
@@ -210,28 +225,48 @@ def changes(before, after):
     return out
 
 
-def _text(model, change):
+def _text(model, change, proposed=False):
+    v = VERBS[bool(proposed)]
     kind, name, a, b = change['kind'], change['name'], change['before'], change['after']
     where = change.get('storey') or (_storey(model, [change['template']]) if change.get('template') else '')
     at = '«' + name + '» في ' + where
     if kind == 'shifted':
-        return 'نُقل المبنى كله ' + _toward(b[0], b[1]) + ' بغرفه كلها، ولم يتغير مقاس أي غرفة.'
+        return v['moved'] + 'المبنى كله ' + _toward(b[0], b[1]) + ' بغرفه كلها، ' + v['same'] + ' مقاس أي غرفة.'
     sa, sb = change.get('size_before'), change.get('size_after')
     if kind == 'moved':
-        return 'نُقل ' + at + ' ' + _toward(b[0] - a[0], b[1] - a[1]) + '، ولم يتغير مقاسه' + (
+        return v['moved'] + at + ' ' + _toward(b[0] - a[0], b[1] - a[1]) + '، ' + v['same'] + ' مقاسه' + (
             ' الصافي (' + _size(sb) + ')' if sb else '') + '.'
     if kind == 'resized':
         if sa and sb:
-            return 'صار المقاس الصافي لـ' + at + ' ' + _size(sb) + ' بعد أن كان ' + _size(sa) + '.'
-        return 'تغيّر مقاس ' + at + '.'
+            return v['became'] + ' المقاس الصافي لـ' + at + ' ' + _size(sb) + v['was'] + _size(sa) + '.'
+        return v['changed'] + ' مقاس ' + at + '.'
     if kind == 'added':
-        return 'أُضيف ' + at + (' بمقاس صافٍ ' + _size(sb) if sb else '') + '.'
+        return v['added'] + at + (' بمقاس صافٍ ' + _size(sb) if sb else '') + '.'
     if kind == 'removed':
-        return 'أُزيل ' + at + '.'
+        return v['removed'] + at + '.'
     if b and a:
-        return 'انتقل باب ' + at + ' على الجدار ' + WALLS.get(str(b.get('edge')), '') + ' من ' \
+        return v['door'] + at + ' على الجدار ' + WALLS.get(str(b.get('edge')), '') + ' من ' \
             + _fmt(float(a.get('offset') or 0)) + ' م إلى ' + _fmt(float(b.get('offset') or 0)) + ' م من طرفه.'
-    return 'تغيّرت أبواب ' + at + '.'
+    if b or a:
+        wall = WALLS.get(str((b or a).get('edge')))
+        return (v['added'] if b else v['removed']) + 'باب' + (' على الجدار ' + wall if wall else '') + ' لـ' + at + '.'
+    return v['doors'] + at + '.'
+
+
+# A step's changes said together: the room it adds or resizes first, the doors last.
+ORDER = ('shifted', 'added', 'resized', 'moved', 'removed', 'door')
+
+
+def one_row(step, before, after, *, status='applied', round_=0):
+    """Every change ``step`` made from ``before`` to ``after`` as one row (its main room's),
+    its text each change's sentence in turn; None when nothing changed."""
+    found = sorted(rows_for(step, before, after, status=status, round_=round_),
+                   key=lambda r: ORDER.index(r['kind']) if r['kind'] in ORDER else len(ORDER))
+    if not found:
+        return None
+    row = found[0]
+    row['text'] = ' '.join(r['text'] for r in found)
+    return row
 
 
 def _side_words(kind, value, size=None):
@@ -261,7 +296,7 @@ def rows_for(step, before, after, *, status='applied', round_=0, why=None):
                'room_ref': [templates[0], change['room_id']] if templates else None,
                'kind': change['kind'], 'before': change['before'], 'after': change['after'],
                'size_before': change.get('size_before'), 'size_after': change.get('size_after'),
-               'text': _text(after, change), 'status': status, 'round': round_}
+               'text': _text(after, change, status == 'proposed'), 'status': status, 'round': round_}
         if why:
             row['why'] = why
         out.append(row)
@@ -357,11 +392,12 @@ def _stated_rooms(model, requirements, brief):
         return set()
 
 
-def heal(model, requirements, brief, *, locked=(), rounds=REPAIR_ROUNDS):
+def heal(model, requirements, brief, *, locked=(), rounds=REPAIR_ROUNDS, hold=False):
     """(model, notes, rows, rounds used): ``model`` given the free repairs while its
     review blocks, at most ``rounds`` rounds; ``rows`` are its record rows (applied,
     proposed and not possible), ``notes`` the steps' own sentences for what was
-    applied. The model given is never changed."""
+    applied. The model given is never changed. ``hold``: ``model`` is the owner's
+    own drawing; every change that would help is proposed, none is applied."""
     requirements = requirements if isinstance(requirements, list) else []
     if not isinstance(model, dict) or not isinstance(model.get('floors'), dict):
         return model, [], [], 0
@@ -385,6 +421,8 @@ def heal(model, requirements, brief, *, locked=(), rounds=REPAIR_ROUNDS):
                 continue
             after = _review(candidate, requirements, brief)
             reasons, settled = _held_reasons(current, candidate, requirements, brief, keep)
+            if hold:
+                reasons = [DRAWING] + reasons
             if reasons:
                 # It waits for his yes when it would help once he takes it: the stated rows it
                 # misses are then his decision, so their findings are not counted against it.
@@ -398,10 +436,8 @@ def heal(model, requirements, brief, *, locked=(), rounds=REPAIR_ROUNDS):
                 key = repr(patch)
                 if key not in held:
                     held.add(key)
-                    found = rows_for(name, current, candidate, status='proposed', round_=round_)
-                    if found:
-                        row = found[0]
-                        row['text'] = ' '.join(r['text'] for r in found)
+                    row = one_row(name, current, candidate, status='proposed', round_=round_)
+                    if row:
                         row['why'] = 'لم يُطبَّق دون موافقتك: ' + '؛ '.join(reasons) + '.'
                         row['patch'] = patch
                         rows.append(row)

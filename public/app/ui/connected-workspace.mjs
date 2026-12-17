@@ -1035,10 +1035,10 @@ async function acceptDesignValue(requirement,issue){
   await refresh(data.head,true);
   status('تغيّر طلبك إلى ما في التصميم وحُفظت نسخة جديدة. لم يُستدعَ مزود ذكاء اصطناعي.');
 }
-// FB-35: his yes to a repair held because it changes what he stated (repair-record.mjs).
+// FB-35: his yes to a repair held for him: what he stated, or his own drawing (repair-record.mjs).
 async function acceptRepair(row){
   if(pendingJob||!headRevisionSelected())throw new Error(REPAIR_STALE);
-  if(!await confirmPaid(row.text+' '+REPAIR_ASK,'أوافق','الموافقة على التصحيح؟')){status(REPAIR_KEPT);return;}
+  if(!await confirmPaid([row.text,row.why,REPAIR_ASK].filter(Boolean).join(' '),'أوافق','الموافقة على التصحيح؟')){status(REPAIR_KEPT);return;}
   const data=await api({action:'accept_repair',expected_head:state.head,repair_id:row.id,confirmed:true});
   await refresh(data.head,true);status(REPAIR_DONE);
 }

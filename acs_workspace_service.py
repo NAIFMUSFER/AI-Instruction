@@ -647,9 +647,10 @@ def accept_design_value(store, project_id, actor_id, command):
 
 def accept_repair(store, project_id, actor_id, command):
     """FB-35: the owner's yes to a repair ACS held because it changes what he stated (a
-    clear room size, a count, «بدون …»): a new version of the head with that change,
-    each stated row it changes carrying his decision as accept_design_value records it,
-    and one row of the record saying so. No provider call; nothing else moves."""
+    clear room size, a count, «بدون …») or his own drawing (a plan read from his file):
+    a new version of the head with that change, each stated row it changes carrying his
+    decision as accept_design_value records it, and one row of the record saying so; the
+    version's other proposals still wait for him. No provider call; nothing else moves."""
     command = checked_command(command, {"expected_head", "repair_id", "confirmed"})
     if command.get("confirmed") is not True:
         raise PlanError("EXPLICIT_CONFIRMATION_REQUIRED", "أكّد أنك توافق على هذا التصحيح أولًا.")
@@ -683,13 +684,19 @@ def accept_repair(store, project_id, actor_id, command):
                             "هذا التصحيح يخالف طلبك «%s» ولا يُؤخذ ذلك من التصميم؛ لم يُطبَّق. عدّل وصفك أو الغرفة بنفسك."
                             % str(row.get("evidence") or row.get("label") or "")[:80])
         brief, _, _, _ = _owner_decision(candidate, brief, requirements, index, value, stated_row)
+    done = SH.one_row(held.get("step") or "owner", before.model, candidate)     # said as done, not proposed
     candidate = carry_roof_for_admission(before.model, SH.reset(candidate))
     SH.stamp(candidate, [dict({k: v for k, v in held.items() if k not in ("id", "patch", "why")},
-                              status="applied", why="وافقتَ عليه في المراجعة.")])
+                              status="applied", why="وافقتَ عليه في المراجعة.",
+                              text=(done or held).get("text") or "")])
+    # The other proposals of that version wait for him still, while their rooms are as they found them.
+    SH.stamp(candidate, [dict({k: v for k, v in row.items() if k != "id"}) for row in SH.rows(before.model)
+                         if row.get("status") == "proposed" and row.get("id") != held.get("id")
+                         and isinstance(row.get("patch"), list) and SH.apply_patch(candidate, row["patch"]) is not None])
     revision = ws.propose(candidate, brief=brief, requirements=requirements, expected_head=expected,
-                          note=("وافق المالك على تصحيح: " + str(held.get("text") or ""))[:1000])
+                          note=("وافق المالك على تصحيح: " + str((done or held).get("text") or ""))[:1000])
     result = _view_result(ws, "accept_repair", revision.id, reference_revision_id=expected)
-    result["edit_notes"] = [str(held.get("text") or "")]
+    result["edit_notes"] = [str((done or held).get("text") or "")]
     warnings = added_findings(ws.review(expected), ws.review(revision.id))
     if warnings:
         result["edit_warnings"] = warnings
@@ -1623,7 +1630,7 @@ def shown_blocking(items):
     return (first + rest)[:BLOCKING_SHOWN]
 
 
-def _free_repairs(model, requirements, brief, locked):
+def _free_repairs(model, requirements, brief, locked, *, hold=False):
     """FB-15, FB-35: the free steps a blocked plan is given before it is saved, on every
     path (quick generation, the designer, an imported or uploaded drawing, a chat edit,
     the room editor), with no provider call: acs_self_heal.heal, at most REPAIR_ROUNDS
@@ -1631,10 +1638,11 @@ def _free_repairs(model, requirements, brief, locked):
     landing, floor no room covers closed and a bathroom made a bedroom's own. Each
     change is kept only when the review blocks on fewer findings and on no new kind;
     one that would change what the owner stated waits for his yes. Every change is a
-    row of the version's record (meta.repairs), in plain Arabic.
+    row of the version's record (meta.repairs), in plain Arabic. ``hold``: ``model`` is
+    the owner's own drawing (read from his file), so every change waits for his yes.
     Returns (model, notes); no notes: nothing was applied."""
     import acs_self_heal as SH
-    healed, notes, rows, _ = SH.heal(model, requirements, brief, locked=locked)
+    healed, notes, rows, _ = SH.heal(model, requirements, brief, locked=locked, hold=hold)
     if rows:
         healed = SH.stamp(copy.deepcopy(healed) if healed is model else healed, rows)
     meta = healed.get("meta") if isinstance(healed, dict) else None
@@ -1670,17 +1678,19 @@ def _admissible(ws, revision):
     return True
 
 
-def review_gate(ws, revision, requirements, brief, note, *, locked=(), repair=False):
+def review_gate(ws, revision, requirements, brief, note, *, locked=(), repair=False, hold=False):
     """FB-15 (D1-26): the full plan review (PlanWorkspace.review, the one the review page
     and approval use) of a generated revision before it is saved. While it blocks and
     ``repair`` is set, the free repairs are tried on a second proposal, kept only when
-    it blocks on fewer findings and on none it did not; else the first stands. Returns
-    (revision, report, blocking) for the revision to save."""
+    it blocks on fewer findings and on none it did not; else the first stands. ``hold``
+    (FB-35): the revision is the owner's own drawing; the repairs are only proposed, for
+    his yes (accept_repair), and its rooms are saved as read. Returns (revision, report,
+    blocking) for the revision to save."""
     report = ws.review(revision.id)
     blocking = blocking_issues(revision.model, report)
     if not blocking or not repair:
         return revision, report, blocking
-    model, notes = _free_repairs(revision.model, requirements, brief, locked)
+    model, notes = _free_repairs(revision.model, requirements, brief, locked, **({"hold": True} if hold else {}))
     from acs_self_heal import rows as record
     recorded = record(model) != record(revision.model)
     if not notes and not recorded:
@@ -1831,8 +1841,9 @@ def generate_and_save(store, project_id, actor_id, command, *, runner=None, on_p
         raise GeneratedVersionConflict(proposal, ws.head)
     # FB-15: a quick generation is reviewed in full before it is saved, given the free
     # repairs while it blocks, and ends «needs repair» when it still does. FB-35: a plan
-    # read from the owner's file is given the same free repairs (each one recorded) and
-    # saved as its draft with its review: it is his drawing, so it never ends «needs repair».
+    # read from the owner's file is his drawing: the same free repairs are proposed to him
+    # (each a row of the record, applied only on his yes), and it is saved as read, as its
+    # draft with its review; it never ends «needs repair».
     gate = {}
     try:
         revision_id = _admit_generated(store, project_id, actor_id, command, result["building"], ws,
@@ -1979,7 +1990,8 @@ def _admit_generated(store, project_id, actor_id, command, building, ws, *, sour
     if gate is not None:
         revision, report, blocking = review_gate(
             ws, revision, requirements, command["brief"], note,
-            locked=_head.locked_rooms if _head is not None else (), repair=True)
+            locked=_head.locked_rooms if _head is not None else (), repair=True,
+            hold=bool(command.get("source_id")))      # FB-35: his drawing changes only on his yes
         every = blocking_list(revision, report, every=True) if blocking else []
         gate["blocking"], gate["total"] = shown_blocking(every), len(every)
         # Only the owner's decisions left (a proposed size he accepts in the review, a room
@@ -2031,10 +2043,12 @@ def admit_prior_reading(store, project_id, actor_id, command, prior, *, note, re
     revision = ws.propose(building, brief=command["brief"], requirements=requirements,
                           expected_head=expected, note=note)
     _view_result(ws, "generate", revision.id)
-    # FB-35: the same free repairs and review as every other path; a plan that still
-    # blocks is saved as its draft with its review.
+    # FB-35: the same free repairs and review as every other path, proposed only: the
+    # reading is the owner's drawing, saved as read (as its draft with its review while
+    # it blocks); each repair is applied on his yes (accept_repair).
     revision, _, _ = review_gate(ws, revision, requirements, command["brief"], note,
-                                 locked=ws.get(expected).locked_rooms if expected else (), repair=True)
+                                 locked=ws.get(expected).locked_rooms if expected else (), repair=True,
+                                 hold=True)
     store.save_revision(project_id, actor_id=actor_id, revision=revision, expected_head=expected)
     return revision.id
 

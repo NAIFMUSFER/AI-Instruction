@@ -6,7 +6,9 @@ D1-63 · the same free repairs and review on every path
 - One plan (a two-storey office whose upper lift is drawn 1 m off its place below)
   is given the same free repairs, written as the same record row, whether it comes
   from the quick generator, the designer's admission, a re-import of a designer's
-  file, an upload of the owner's drawing, the room editor or a chat edit.
+  file, the room editor or a chat edit. Read from the owner's own file (an upload, or
+  an earlier reading of it reused) it is his drawing: the same repair is found and
+  proposed for his yes, and his rooms are saved as read (GM decision).
 - The free repairs run at most REPAIR_ROUNDS rounds per version and stop as soon as a
   round changes nothing. The designer is told the same limit for its own checks, and
   a design that still blocks at its limit is saved as a draft with its review.
@@ -62,6 +64,11 @@ SOURCE = '44444444-4444-4444-8444-444444444444'
 # The one repair every path makes: the upper lift back over its place on the ground storey.
 SNAP = [('core', 'المصعد', 'الدور الأول', [7.0, 8.0, 2.0, 2.0], [6.0, 8.0, 2.0, 2.0], 'applied')]
 SNAP_TEXT = 'نُقل «المصعد» في الدور الأول 1 م نحو الغرب، ولم يتغير مقاسه الصافي (1.8 × 1.8 م).'
+# The same repair proposed, not made: said as what would be done.
+SNAP_PROPOSED = 'يُنقل «المصعد» في الدور الأول 1 م نحو الغرب، ولا يتغير مقاسه الصافي (1.8 × 1.8 م).'
+HIS_DRAWING = 'لم يُطبَّق دون موافقتك: هذا المخطط مقروء من ملفك، فلا يتغير فيه شيء إلا بموافقتك.'
+SOURCE_ROW = {'id': SOURCE, 'sha256': 'a' * 64, 'page': 1, 'page_count': 1, 'preview_sha256': 'b' * 64,
+              'preview_media_type': 'image/png'}
 LATIN = re.compile(r'[A-Za-z]')
 
 
@@ -141,6 +148,21 @@ class Store(unittest.TestCase):
         self.store.save_revision(PROJECT, actor_id=ACTOR, revision=head, expected_head=None)
         return head.id
 
+    def assert_proposed(self, rid, reading):
+        """The same repair found on the owner's own drawing: proposed, his rooms saved as read."""
+        model = self.saved(rid)
+        self.assertEqual({t: model['floors'][t] for t in reading['floors']}, reading['floors'], 'his rooms as read')
+        self.assertEqual(rows(model), [SNAP[0][:5] + ('proposed',)], 'the same repair, for his yes')
+        self.assertFalse(self.ws().review(rid)['can_approve'], 'the finding stays until he says yes')
+        shown = S.view(self.store, PROJECT, ACTOR, rid)['repairs']
+        self.assertEqual([(r['text'], r['state'], r['why'], r['can_accept']) for r in shown],
+                         [(SNAP_PROPOSED, 'ينتظر موافقتك', HIS_DRAWING, True)])
+        out = S.accept_repair(self.store, PROJECT, ACTOR, {'action': 'accept_repair', 'expected_head': rid,
+                                                           'repair_id': shown[0]['id'], 'confirmed': True})
+        self.assertEqual(rows(self.saved(out['revision_id'])), SNAP, 'his yes applies it, said as done')
+        self.assertEqual(out['edit_notes'], [SNAP_TEXT])
+        self.assertTrue(self.ws().review(out['revision_id'])['can_approve'])
+
     def assert_snapped(self, rid):
         model = self.saved(rid)
         self.assertEqual(lift(model), lift(model, 'ground'), 'the upper lift stands over its place below')
@@ -172,15 +194,15 @@ class EveryPath(Store):
         self.assert_snapped(rid)
 
     def test_an_upload_of_his_drawing(self):
-        source = {'id': SOURCE, 'sha256': 'a' * 64, 'page': 1, 'page_count': 1, 'preview_sha256': 'b' * 64,
-                  'preview_media_type': 'image/png'}
         reading = office()
         reading['meta']['repairs'] = [{'text': 'صف كتبه غير ACS', 'status': 'applied'}]
-        with patch('acs_plan_sources.read_source', return_value=(source, b'synthetic-preview')):
+        with patch('acs_plan_sources.read_source', return_value=(SOURCE_ROW, b'synthetic-preview')):
             rid = S.generate_and_save(self.store, PROJECT, ACTOR, dict(
-                command(), source_id=SOURCE, source_mode='preserve', building_type='office'), runner=Runner(reading))
-        self.assert_snapped(rid)
+                command(), source_id=SOURCE, source_mode='preserve', building_type='office'),
+                runner=Runner(copy.deepcopy(reading)))
+        del reading['meta']['repairs']
         self.assertIn('acs_plan_source', self.saved(rid)['meta'], 'still his reading')
+        self.assert_proposed(rid, reading)
 
     def test_the_room_editor(self):
         head = self.old_head(office())
@@ -220,7 +242,7 @@ class EveryPath(Store):
         earlier = self.old_head(office())
         rid = S.admit_prior_reading(self.store, PROJECT, ACTOR, dict(cmd, expected_head=earlier), {
             'same_project': True, 'project_id': PROJECT, 'revision_id': earlier}, note='قراءة سابقة')
-        self.assert_snapped(rid)
+        self.assert_proposed(rid, self.saved(earlier))
 
 
 class Reimport(REIMPORT.Base):
@@ -376,8 +398,8 @@ class Consent(Store):
                          'nothing applied without his yes')
         [held] = S.view(self.store, PROJECT, ACTOR)['repairs']
         self.assertEqual((held['status'], held['state'], held['can_accept']), ('proposed', 'ينتظر موافقتك', True))
-        self.assertEqual(held['text'], 'صار المقاس الصافي لـ«المكتب» في الدور الأرضي والدور الأول 9.3 × 5.8 م بعد '
-                                       'أن كان 9.8 × 5.8 م. ' + SNAP_TEXT)
+        self.assertEqual(held['text'], 'يصير المقاس الصافي لـ«المكتب» في الدور الأرضي والدور الأول 9.3 × 5.8 م '
+                                       'بدل 9.8 × 5.8 م. ' + SNAP_PROPOSED, 'said as what would be done')
         self.assertEqual(held['why'], 'لم يُطبَّق دون موافقتك: «المكتب» في الدور الأرضي مقاسه الصافي 9.8 × 5.8 م '
                                       'كما ذكرتَ، وكان سيصير 9.3 × 5.8 م.')
         with self.assertRaises(PlanError) as unconfirmed:
@@ -389,7 +411,9 @@ class Consent(Store):
         new = self.ws().get(out['revision_id'])
         self.assertEqual((new.model['floors']['ground']['rooms'][0]['rect'], lift(new.model)),
                          ([0, 0, 9.5, 6], [6.0, 8.0, 2.0, 2.0]))
-        self.assertEqual([r['status'] for r in new.model['meta']['repairs']], ['applied'])
+        self.assertEqual([(r['status'], r['text']) for r in new.model['meta']['repairs']], [(
+            'applied', 'صار المقاس الصافي لـ«المكتب» في الدور الأرضي والدور الأول 9.3 × 5.8 م بعد أن كان 9.8 × 5.8 م. '
+            + SNAP_TEXT)], 'said as done, once done')
         row = next(r for r in json.loads(new.requirements_json) if r['id'] == 'size-office')
         self.assertEqual((row['sides'], row['source_id']), ([9.3, 5.8], 'review:owner'), 'his decision, on his row')
         self.assertIn('قرار المالك في المراجعة (بدل 9.8 × 5.8 م صافٍ)', new.brief)
@@ -404,6 +428,83 @@ class Consent(Store):
         import acs_workspace_http as H
         import inspect
         self.assertIn('elif action == "accept_repair":', inspect.getsource(H))
+
+
+def two_offices():
+    """The office whose ground storey is drawn as two offices and a reception, leaving
+    2 × 3 m between them that no room covers; the upper lift 1 m off its place below."""
+    building = office()
+    rooms = building['floors']['ground']['rooms']
+    rooms[0] = dict(rooms[0], name='مكتب أ', rect=[0, 0, 4, 6], doors=[door('d-office', 'S', 2)],
+                    windows=[{'id': 'w-office', 'edge': 'N', 'offset': 2, 'width': 1.5, 'height': 1.4, 'sill': 0.9}],
+                    points=[{'id': 'p1', 'type': 'light', 'x': 2, 'z': 3}])
+    rooms[1:1] = [
+        {'id': 'office_b', 'name': 'مكتب ب', 'role': 'office', 'rect': [6, 0, 4, 6], 'walls': ['N', 'S', 'E', 'W'],
+         'doors': [door('d-ob', 'S', 2)], 'points': [],
+         'windows': [{'id': 'w-ob', 'edge': 'N', 'offset': 2, 'width': 1.5, 'height': 1.4, 'sill': 0.9}]},
+        {'id': 'reception', 'name': 'الاستقبال', 'role': 'reception', 'rect': [4, 0, 2, 3], 'walls': ['N', 'S', 'E', 'W'],
+         'doors': [door('d-rc', 'W', 1.5, 0.9)], 'points': [],
+         'windows': [{'id': 'w-rc', 'edge': 'N', 'offset': 1, 'width': 1, 'height': 1.4, 'sill': 0.9}]}]
+    return building
+
+
+class Drawing(Store):
+    """GM decision: a plan read from the owner's own file is his stated requirement. Every
+    free repair that would change it waits for his yes; the version keeps his rooms as read."""
+    STORE = 'يُضاف «مخزن» في الدور الأرضي بمقاس صافٍ 1.8 × 2.8 م. يُضاف باب على الجدار الشمالي لـ«الممر» في الدور الأرضي.'
+
+    def upload(self, reading):
+        with patch('acs_plan_sources.read_source', return_value=(SOURCE_ROW, b'synthetic-preview')):
+            # «complete»: read as drawn, its missing doors added; a reading the review holds
+            # to its voids (a «preserve» transcription shows them as notes only).
+            return S.generate_and_save(self.store, PROJECT, ACTOR, dict(
+                command(), source_id=SOURCE, source_mode='complete', building_type='office'),
+                runner=Runner(copy.deepcopy(reading)))
+
+    def test_a_void_and_a_shaft_off_its_place_are_two_proposals_and_nothing_is_applied(self):
+        reading = two_offices()
+        rid = self.upload(reading)
+        model = self.saved(rid)
+        for template, floor in reading['floors'].items():
+            self.assertEqual(json.dumps(model['floors'][template]['rooms'], sort_keys=True, ensure_ascii=False),
+                             json.dumps(floor['rooms'], sort_keys=True, ensure_ascii=False), 'his rooms, byte for byte')
+        review = self.ws().review(rid)
+        self.assertFalse(review['can_approve'])
+        self.assertTrue({'PLAN_INTERIOR_VOID', 'VERTICAL_CORE_MISMATCH'} <= {i['code'] for i in review['issues']},
+                        'saved as his draft with its review')
+        shown = S.view(self.store, PROJECT, ACTOR, rid)['repairs']
+        self.assertEqual([(r['text'], r['state'], r['why'], r['can_accept']) for r in shown],
+                         [(SNAP_PROPOSED, 'ينتظر موافقتك', HIS_DRAWING, True),
+                          (self.STORE, 'ينتظر موافقتك', HIS_DRAWING, True)])
+        self.assertEqual([(r['room'], r['storey']) for r in shown], [('المصعد', 'الدور الأول'), ('مخزن', 'الدور الأرضي')])
+        for row in shown:
+            self.assertNotRegex(' '.join(row[k] for k in ('text', 'why', 'rule', 'before', 'after')), LATIN)
+
+        # His yes to one applies that one only; the other still waits for him.
+        out = S.accept_repair(self.store, PROJECT, ACTOR, {'action': 'accept_repair', 'expected_head': rid,
+                                                           'repair_id': shown[0]['id'], 'confirmed': True})
+        one = self.saved(out['revision_id'])
+        self.assertEqual((lift(one), one['floors']['ground'], one['floors']['upper']['rooms'][:3]),
+                         ([6.0, 8.0, 2.0, 2.0], model['floors']['ground'], model['floors']['upper']['rooms'][:3]))
+        left = S.view(self.store, PROJECT, ACTOR, out['revision_id'])['repairs']
+        self.assertEqual([(r['text'], r['status'], r['can_accept']) for r in left],
+                         [(SNAP_TEXT, 'applied', False), (self.STORE, 'proposed', True)])
+        self.assertIn('VERTICAL_CORE_MISMATCH', {i['code'] for i in self.ws().review(rid)['issues']})
+        self.assertNotIn('VERTICAL_CORE_MISMATCH', {i['code'] for i in self.ws().review(out['revision_id'])['issues']})
+
+        # And his yes to the other, on the version that kept it.
+        two = S.accept_repair(self.store, PROJECT, ACTOR, {'action': 'accept_repair', 'expected_head': out['revision_id'],
+                                                           'repair_id': left[1]['id'], 'confirmed': True})
+        both = self.saved(two['revision_id'])
+        self.assertEqual([r['name'] for r in both['floors']['ground']['rooms']][-1], 'مخزن')
+        self.assertTrue(self.ws().review(two['revision_id'])['can_approve'], self.ws().review(two['revision_id'])['issues'])
+        self.assertEqual(two['edit_notes'], ['أُضيف «مخزن» في الدور الأرضي بمقاس صافٍ 1.8 × 2.8 م. '
+                                             'أُضيف باب على الجدار الشمالي لـ«الممر» في الدور الأرضي.'])
+
+    def test_his_drawing_is_never_ended_needs_repair(self):
+        rid = self.upload(two_offices())        # no PlanNeedsRepair: saved as his draft
+        self.assertEqual([h['state'] for h in S.view(self.store, PROJECT, ACTOR)['history']], ['DRAFT'])
+        self.assertEqual(S.view(self.store, PROJECT, ACTOR)['head'], rid)
 
 
 class Overlap(unittest.TestCase):
@@ -481,7 +582,10 @@ class Page(unittest.TestCase):
                               ensure_ascii=False)], capture_output=True, text=True, timeout=60, check=True)
         page = json.loads(out.stdout)
         self.assertEqual((page['shown'], page['hidden'], page['boxes']), (2, False, 1))
-        self.assertEqual(page['title'], 'ما صحّحه ACS بنفسه في هذه النسخة')
+        self.assertEqual(page['title'], 'تصحيحات ACS المجانية في هذه النسخة')
+        self.assertEqual(page['lead'], 'بلا ذكاء اصطناعي ولا تكلفة. ما صُحّح أبقته المراجعة لأنه أنقص ملاحظاتها '
+                                       'ولم يُضف غيرها. ما ينتظر موافقتك لا يُطبَّق إلا إذا وافقت عليه.',
+                         'it says only what the rows shown are')
         self.assertEqual(page['lines'][0], [
             'صُحّح: ' + SNAP_TEXT,
             'قبل: مقاسه الصافي 1.8 × 1.8 م، موضعه 7 م من الحد الغربي للأرض و8 م من حدها الشمالي (إلى محور جداره)',
