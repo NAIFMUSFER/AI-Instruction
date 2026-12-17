@@ -190,6 +190,12 @@ class AFlatsDoorWidths(unittest.TestCase):
         # A bathroom's 0.8 m door is its leaf.
         self.assertEqual(Q.door_leaf('bathroom'), 0.8)
         self.assertEqual(self.narrow(flats('bed1', role='office')), [])
+        # The flat's own door from the landing is left to the generator, which narrows it
+        # to 0.9 m beside a shallow landing on purpose (STAIR_DOOR_NARROW_M).
+        model = flats('bed1', role='office')
+        for rid, door in (('corridor', 'corridor_lobby'), ('lobby', 'lobby_corridor')):
+            next(d for d in find(model, rid)['doors'] if d['id'] == door)['width'] = 0.9
+        self.assertEqual(self.narrow(model), [])
 
     def test_a_villa_gets_no_door_note(self):
         case = fixture('villa_livable')

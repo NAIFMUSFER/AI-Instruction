@@ -367,11 +367,13 @@ def check(building, brief=None, requirements=None):
 # ── a flat's doors (readiness D1-31) ─────────────────────────────────────────
 # A 0.5 m bedroom door passed. Each door of a flat is held to the leaf ACS's drafting
 # standard gives its room (acs_drafting_standards.DOOR_NOMINAL_LEAF_M): bedroom, other
-# rooms people live in, kitchen and bathroom 0.9/0.9/0.9/0.8 m, a closet 0.7 m and the
-# flat's own door from the common stair or corridor 1.0 m. The standard marks those
-# widths as common practice, planning defaults and not legal minimums, so a narrower
-# door is a note, never blocking. A room the standard gives no leaf (a corridor, a
-# foyer, a dressing room, a pantry or store, a laundry, a balcony) is not checked.
+# rooms people live in, kitchen and bathroom 0.9/0.9/0.9/0.8 m, a closet 0.7 m. The
+# standard marks those widths as common practice, planning defaults and not legal
+# minimums, so a narrower door is a note, never blocking. A room the standard gives no
+# leaf (a corridor, a foyer, a dressing room, a pantry or store, a laundry, a balcony)
+# is not checked, nor is the flat's own door from the common stair or corridor: the
+# generator narrows that one to 0.9 m beside a shallow landing on purpose
+# (acs_residential_generation.STAIR_DOOR_NARROW_M), against the standard's 1.0 m leaf.
 # A door belongs to the room it leads into: the one farther from the common stair or
 # corridor through the flat's doors (two rooms as far: the smaller leaf of the two).
 DOOR_KINDS = {
@@ -385,7 +387,7 @@ DOOR_KINDS = {
     **dict.fromkeys(('closet', 'wardrobe'), 'closet'),
 }
 DOOR_WORDS = {'bedroom': 'غرفة نوم', 'habitable_room': 'غرفة معيشة أو استقبال', 'kitchen': 'مطبخ',
-              'bathroom': 'حمام أو دورة مياه', 'closet': 'خزانة', 'apartment_entrance': 'الشقة'}
+              'bathroom': 'حمام أو دورة مياه', 'closet': 'خزانة'}
 DOOR_CODE = 'APT_DOOR_NARROW'
 
 
@@ -449,20 +451,17 @@ def narrow_doors(building, where=None):
         by_id = {r['id']: r for r in rooms}
         for (a, b), width in sorted(doors.items()):
             ua, ub = unit[a], unit[b]
-            if ua is not None and ub is not None and ua != ub:
-                continue                      # a door between two flats is not this note
-            if ua is None or ub is None:
-                owner, other, kind = (b, a, 'apartment_entrance') if ua is None else (a, b, 'apartment_entrance')
+            if ua is None or ub is None or ua != ub:
+                continue                      # the flat's own door, or a door between two flats
+            da, db = depth.get(a, math.inf), depth.get(b, math.inf)
+            ka, kb = DOOR_KINDS.get(_role(by_id[a])), DOOR_KINDS.get(_role(by_id[b]))
+            if da != db:
+                owner, other = (b, a) if db > da else (a, b)
+                kind = kb if owner == b else ka
+            elif ka is None or kb is None:
+                continue                      # a door beside a room the standard gives no leaf
             else:
-                da, db = depth.get(a, math.inf), depth.get(b, math.inf)
-                ka, kb = DOOR_KINDS.get(_role(by_id[a])), DOOR_KINDS.get(_role(by_id[b]))
-                if da != db:
-                    owner, other = (b, a) if db > da else (a, b)
-                    kind = kb if owner == b else ka
-                elif ka is None or kb is None:
-                    continue                  # a door beside a room the standard gives no leaf
-                else:
-                    owner, other, kind = min(((a, b, ka), (b, a, kb)), key=lambda t: (door_leaf(t[2]), t[0]))
+                owner, other, kind = min(((a, b, ka), (b, a, kb)), key=lambda t: (door_leaf(t[2]), t[0]))
             if kind is None:
                 continue
             leaf = door_leaf(kind)
