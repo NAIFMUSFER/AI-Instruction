@@ -133,6 +133,11 @@ if(reviewArg!==-1){
   Object.assign(labels,await import(require('node:url').pathToFileURL(path.join(ROOT,'public/app/ui/not-done.mjs')).href));
   // FB-21: so does the assumptions card (its notes in another language).
   Object.assign(labels,await import(require('node:url').pathToFileURL(path.join(ROOT,'public/app/ui/assumption-notes.mjs')).href));
+  // FB-15 and FB-35: so do the failure card's words and the repair record.
+  Object.assign(labels,await import(require('node:url').pathToFileURL(path.join(ROOT,'public/app/ui/failure-words.mjs')).href));
+  Object.assign(labels,await import(require('node:url').pathToFileURL(path.join(ROOT,'public/app/ui/repair-record.mjs')).href));
+  // The repair card has its own suites (test_fb35_self_healing.py, the page's repair checks); here it shows nothing.
+  labels.fillRepairs=()=>[];
   let failed=0;
   for(const [name,test] of cases){try{await test();console.log('PASS '+name);}catch(e){failed++;console.error('FAIL '+name+'\n'+e.stack);}}
   console.log('AUDIT VERTICAL DISCLOSURES: '+(cases.length-failed)+' passed, '+failed+' failed');
