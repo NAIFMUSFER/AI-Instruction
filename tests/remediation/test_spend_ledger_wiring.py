@@ -355,6 +355,7 @@ class FailClosed(Ledgered):
 
 class Shutdown(Ledgered):
     async def test_a_job_cut_by_shutdown_keeps_its_hold(self):
+        self.addCleanup(H.reset_drain)     # D4-05: a drain refuses every later start of the process
         gate = threading.Event()
 
         def slow(store, project_id, actor_id, cmd, *, on_progress):
@@ -368,7 +369,8 @@ class Shutdown(Ledgered):
                 if ("raise", "job:" + JOB, 40.0, 0.0) in self.ledger.calls:
                     break
                 await asyncio.sleep(0.01)
-            released = await H.release_on_shutdown(self.middleware.tasks, grace=0)
+            # Its work cannot be stopped (no worker): its receipt is written at once (D4-05).
+            released = await H.release_on_shutdown(self.middleware.tasks, grace=0, release_wait=0)
             gate.set()
             await asyncio.gather(*list(self.middleware.tasks))
         self.assertEqual(released, 1)

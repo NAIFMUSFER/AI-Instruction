@@ -20,7 +20,7 @@ import {findingsLine,metricNames,unavailableReasons} from './review-words.mjs';
 import {typeScope} from './type-scope.mjs';
 import {NOT_DONE_LEAD,fillNotDone,notDoneLead,notDoneRows} from './not-done.mjs';
 import {createReferenceConsent} from './reference-consent.mjs';
-import {DESIGN_NOTE,DESIGN_WAIT,DOWNLOAD_KEEP_MS,WHEN,callTimeout,dayText,designDoneText,designOrigin,forgetJob,inLine,modelRefusal,pollDelay,refusedByServer,scrollMotion,transientPoll} from './design-status.mjs';
+import {DESIGN_NOTE,DESIGN_WAIT,DOWNLOAD_KEEP_MS,WHEN,callTimeout,dayText,designDoneText,designOrigin,forgetJob,inLine,modelRefusal,pollDelay,refusedByServer,restartNext,scrollMotion,transientPoll} from './design-status.mjs';
 import {PLAN_READ_NEXT,REPAIR_TITLE,UNCHANGED_NEXT,UNCHANGED_NEXT_BY,repairCard,repairRecord} from './failure-words.mjs';
 import {REPAIR_ASK,REPAIR_DONE,REPAIR_KEPT,REPAIR_STALE,fillRepairs} from './repair-record.mjs';
 // The 3D viewer, its realism layer, album views and three.js load only when 3D is
@@ -2050,6 +2050,7 @@ function failureNext(job){
   if(job.kind==='read_plan')return PLAN_READ_NEXT[job.error_code]||'الخطوة التالية: أعد قراءة المخطط المحفوظ؛ الملف الأصلي محفوظ ولا يلزمك تغيير وصفك.';
   if(job.beyond_quick)return 'الخطوة التالية: اضغط «صمّم المشروع بالكامل» بالوصف نفسه.';
   if(job.can_resume)return 'الخطوة التالية: استأنف المراحل المحفوظة (طلبات جديدة للذكاء الاصطناعي)، أو راجع طلبك وحاول مرة أخرى.';
+  if(restartNext(job))return restartNext(job);
   if(unchangedEdit(job))return UNCHANGED_NEXT_BY[job.outcome]||UNCHANGED_NEXT;
   // Phone QA 2026-12-08 (FV-2): a size the reply reached only past the building line
   // or outside the building was not saved; the way on is a smaller size or a neighbour.
@@ -2173,6 +2174,10 @@ function retryAfterFailure(){
   if(providerStop(job)){
     $('cwBrief').focus();
     status('وصفك محفوظ في خانة الوصف. التوقف كان من جهتنا وأُبلغ فريق ACS؛ حاول بعد قليل بالوصف نفسه.');return;
+  }
+  if(job.error_code==='SERVER_RESTART'){
+    $('cwBrief').focus();
+    status('وصفك في خانة الوصف. توقف الطلب السابق لأن الخادم أُعيد تشغيله لتحديثه؛ أرسله مرة أخرى بالوصف نفسه.');return;
   }
   if(job.kind==='design'&&!tooLarge(job)&&$('cwDesigner')&&!$('cwDesigner').hidden){
     $('cwDesigner').scrollIntoView?.({block:'center'});$('cwDesignFull').focus();

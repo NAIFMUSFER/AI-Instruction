@@ -191,6 +191,8 @@ CHAT_FAILURES = {
     "ACS_UPSTREAM_TIMEOUT": "تأخر رد خدمة الذكاء الاصطناعي حتى انتهت مهلته، فلم يُطبّق التعديل.",
     "ACS_UPSTREAM_CONNECTION": "انقطع الاتصال بخدمة الذكاء الاصطناعي أثناء التعديل، فلم يُطبّق.",
     "PROVIDER_OUTCOME_UNKNOWN": "توقف التعديل قبل أن يكتمل (أُعيد تشغيل الخادم)، فلم يُطبّق.",
+    # D4-05 (FB-24): a deploy cut the edit; the page adds «أرسل التعديل مرة أخرى كما هو».
+    "SERVER_RESTART": "توقف التعديل قبل أن يكتمل لأن الخادم أُعيد تشغيله لتحديثه، فلم يُطبّق.",
     "GENERATION_WORKER_FAILED": "تعذّر إكمال التعديل بسبب خطأ داخلي في الخادم، فلم يُطبّق.",
     "GENERATION_FAILED": "تعذّر إكمال التعديل بسبب خطأ داخلي في الخادم، فلم يُطبّق.",
     "ACS_PROVIDER_BUDGET_EXHAUSTED": "بلغ التعديل حد طلبات الذكاء الاصطناعي (3) قبل أن يكتمل، فلم يُطبّق.",
@@ -261,6 +263,8 @@ def geometry_failure_message(code):
         "ACS_UPSTREAM_CONNECTION":"انقطع اتصال خدمة التوليد وحالة الطلب غير مؤكدة. احتُفظ بالمراحل دون إعادة مدفوعة تلقائية.",
         "GENERATION_WORKER_FAILED":"تعذّر إكمال الطلب بسبب خطأ داخلي في الخادم. يمكنك إرساله مرة أخرى.",
         "PROVIDER_OUTCOME_UNKNOWN":"توقفت متابعة المهمة أو أُلغيت. لا يمكن الجزم بأن المزود لم ينفذها؛ لم تُعَد تلقائيًا، ولا تسمح هذه الحالة باستئناف مكرر.",
+        # D4-05 (FB-24): the job route says more (acs_workspace_http._restart_message).
+        "SERVER_RESTART":"توقف الطلب قبل أن يكتمل لأن الخادم أُعيد تشغيله لتحديثه، ونسختك كما هي.",
         # A job runs with the member's own sign-in; refused mid-job (live 2026-12-02:
         # the token ended), it saved nothing. Never «توقف الخادم».
         "PROJECT_ACCESS_DENIED":"انتهت جلسة دخولك أثناء المهمة، فتوقفت ولم تُحفظ منها نسخة جديدة. يمكنك إرسال الطلب مرة أخرى.",

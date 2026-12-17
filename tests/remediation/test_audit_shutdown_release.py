@@ -1,9 +1,12 @@
 """Audit RO-05: a deploy must not leave a member's project locked behind a RUNNING job.
 
 When the process is told to stop (lifespan.shutdown), each job still running after
-the grace is marked FAILED with PROVIDER_OUTCOME_UNKNOWN, with its own member's store
-and only while its row is still RUNNING. A job that ends within the grace keeps the
-receipt it wrote itself. Synthetic stores only: no Supabase, no model provider.
+the grace is cut; a receipt the job did not write itself is written FAILED with
+SERVER_RESTART (D4-05, FB-24: it was PROVIDER_OUTCOME_UNKNOWN), with its own member's
+store and only while its row is still RUNNING. A job that ends within the grace keeps
+the receipt it wrote itself. Synthetic stores only: no Supabase, no model provider.
+The drain itself (refusals, resumes, holds, the grace's sum) is
+tests/remediation/test_fb24_deploy_drain.py.
 """
 import asyncio
 import io
@@ -48,6 +51,8 @@ class ShutdownRelease(Harness):
             p.start()
             self.addCleanup(p.stop)
         self.addCleanup(H.RUNNING_RECEIPTS.clear)
+        H.reset_drain()
+        self.addCleanup(H.reset_drain)    # a drain refuses every later start of the process
 
     def execute(self, store, project_id, actor_id, cmd, *, on_progress):
         # A provider request still in flight when the deploy stops the process.
@@ -70,14 +75,15 @@ class ShutdownRelease(Harness):
 
     async def test_a_job_still_running_after_the_grace_is_released(self):
         await self.start()
-        released = await H.release_on_shutdown(self.middleware.tasks, grace=0.1)
+        # This job's work never ends by itself (no worker to stop): its receipt is written here.
+        released = await H.release_on_shutdown(self.middleware.tasks, grace=0.1, release_wait=0.1)
         self.assertEqual(released, 1)
         row = self.table.rows[JOB]
-        self.assertEqual((row["state"], row["error_code"]), ("FAILED", "PROVIDER_OUTCOME_UNKNOWN"))
+        self.assertEqual((row["state"], row["error_code"]), ("FAILED", "SERVER_RESTART"))
         self.assertTrue(row.get("finished_at"))
         self.assertIn("workspace_job_released_at_shutdown", self.log.getvalue())
         job = await self.poll()
-        self.assertEqual((job["state"], job["error_code"]), ("FAILED", "PROVIDER_OUTCOME_UNKNOWN"))
+        self.assertEqual((job["state"], job["error_code"]), ("FAILED", "SERVER_RESTART"))
 
     async def test_a_job_that_ends_within_the_grace_keeps_its_own_receipt(self):
         await self.start()
@@ -132,11 +138,11 @@ class ShutdownRelease(Harness):
         async def send(message):
             sent.append(message["type"])
 
-        with patch.object(H, "SHUTDOWN_GRACE_S", 0.1):
+        with patch.object(H, "SHUTDOWN_GRACE_S", 0.1), patch.object(H, "RELEASE_WAIT_S", 0.1):
             await H.WorkspaceMiddleware(app)({"type": "lifespan"}, receive, send)
         self.assertEqual(heard, [("lifespan.startup", "RUNNING"), ("lifespan.shutdown", "FAILED")])
         self.assertEqual(sent, ["lifespan.startup.complete", "lifespan.shutdown.complete"])
-        self.assertEqual(self.table.rows[JOB]["error_code"], "PROVIDER_OUTCOME_UNKNOWN")
+        self.assertEqual(self.table.rows[JOB]["error_code"], "SERVER_RESTART")
 
 
 if __name__ == "__main__":
