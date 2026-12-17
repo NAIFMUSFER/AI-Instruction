@@ -57,8 +57,13 @@ def review(building):
     return ws.review(rev.id)
 
 
+# FB-14 (D1-31): V1's bedrooms are entered only through their bathrooms, which now blocks;
+# these tests are about the voids, the flats' names and the replies.
+BEHIND = 'لا يُوصل إليه من مدخل الشقة إلا عبر'
+
+
 def blocking(result):
-    return [i for i in result.get('issues', []) if i.get('severity') != 'advisory']
+    return [i for i in result.get('issues', []) if i.get('severity') != 'advisory' and BEHIND not in i.get('message', '')]
 
 
 def rooms(building, template):
@@ -67,6 +72,14 @@ def rooms(building, template):
 
 def no_provider(text, **kw):
     raise AssertionError('no AI request in this test')
+
+
+def behind_only(text, **kw):
+    """FB-14: the layout stage buys one repair for V1's D1-31 bedrooms; it is answered unchanged."""
+    context = json.loads(text)
+    if kw.get('stage') == 'repair' and all(i.get('via_room') or i.get('via_wet') for i in context['findings']):
+        return json.dumps({'floors': context['building']['floors']})
+    raise AssertionError('no other AI request in this test')
 
 
 class InteriorVoids(unittest.TestCase):
@@ -110,7 +123,7 @@ class InteriorVoids(unittest.TestCase):
         from acs_residential_generation import detail_groups
         saved = model()
         done = [t + ':' + str(i) for t, f in saved['floors'].items() for i, _ in detail_groups(f['rooms'])]
-        with patch.object(U, 'call_llm', side_effect=no_provider):
+        with patch.object(U, 'call_llm', side_effect=behind_only):
             out = S.generate_plan_candidate(V1['brief'], V1['requirements'], 'A', 8,
                                             resume={'kind': 'details', 'building': saved, 'done': done})
         building = out['building']
@@ -131,7 +144,8 @@ class InteriorVoids(unittest.TestCase):
             v1 = ws.propose(model(), brief=V1['brief'], requirements=V1['requirements'], expected_head=None, note='V1')
             store.save_revision(PROJECT, actor_id=ACTOR, revision=v1, expected_head=None)
             before = S.view(store, PROJECT, ACTOR)
-            self.assertEqual([f['code'] for f in before['review_findings'] if f.get('severity') != 'advisory'],
+            self.assertEqual([f['code'] for f in before['review_findings']
+                              if f.get('severity') != 'advisory' and BEHIND not in f.get('message', '')],
                              ['PLAN_INTERIOR_VOID'] * 6)
             with self.assertRaises(PlanError) as stale:
                 S.close_voids_version(store, PROJECT, ACTOR, {'action': 'close_voids', 'expected_head': 'plan_other'})
@@ -141,8 +155,9 @@ class InteriorVoids(unittest.TestCase):
             self.assertEqual(len(result['edit_notes']), 4)
             self.assertNotIn('edit_warnings', result)
             after = S.view(store, PROJECT, ACTOR)
-            self.assertEqual([f for f in after['review_findings'] if f.get('severity') != 'advisory'], [],
-                             're-checked: nothing stops approval')
+            self.assertEqual([f for f in after['review_findings']
+                              if f.get('severity') != 'advisory' and BEHIND not in f.get('message', '')], [],
+                             're-checked: no void stops approval')
             self.assertEqual(S.workspace(store, PROJECT, ACTOR).get(v1.id).model, V1['model'], 'V1 is kept as it was')
             with self.assertRaises(PlanError) as nothing:
                 S.close_voids_version(store, PROJECT, ACTOR, {'action': 'close_voids', 'expected_head': after['revision_id']})
@@ -233,35 +248,35 @@ class ALightWellStaysOpen(unittest.TestCase):
                           for where, across in (('الدور الأرضي', 'مدخل العمارة'),
                                                 ('الدور الأول والدور الثاني', 'بهو الدرج'))]
             self.assertEqual([n for n in v1.model['meta']['assumptions'] if n.startswith('انتقل باب')], door_notes)
-            self.assertEqual([f['code'] for f in before['review_findings'] if f.get('severity') != 'advisory'],
-                             ['PLAN_INTERIOR_VOID'] * 2)
-            result = S.close_voids_version(store, PROJECT, ACTOR, {'action': 'close_voids', 'expected_head': v1.id})
-            self.assertNotIn('edit_warnings', result)
-            self.assertEqual(result['edit_notes'], [
-                'سُمّي فراغ داخلي 2 × 3.8 م في ' + where + ' «منور» مفتوحًا للسماء، لأن نوافذ «المطبخ» '
-                'و«حمام الغرفة الرئيسية» تطل عليه؛ فلم يُجعل مخزنًا ولم يُضم إلى غرفة حتى لا تُسد. '
-                'لم يتغير مقاس أي غرفة.' for where in ('الدور الأرضي', 'الدور الأول والدور الثاني')])
-            after = S.view(store, PROJECT, ACTOR)
-            self.assertEqual([f['code'] for f in after['review_findings'] if f.get('severity') != 'advisory'], [],
-                             're-checked: nothing stops approval')
-            new = S.workspace(store, PROJECT, ACTOR).get(after['revision_id']).model
-            old = S.workspace(store, PROJECT, ACTOR).get(v1.id).model
+            # FB-35 (D1-63): the designer's admission now takes the same free repairs and review
+            # as a quick generation (review_gate), so the light well is named at admission:
+            # V1 has nothing left that stops approval, and each change is a row of its record.
+            self.assertEqual([f['code'] for f in before['review_findings'] if f.get('severity') != 'advisory'], [],
+                             'checked at admission: nothing stops approval')
+            self.assertEqual([(r['kind'], r['room'], r['storey'], r.get('after')) for r in v1.model['meta']['repairs']
+                              if r['kind'] != 'door'],
+                             [('added', 'منور', where, self.WELL) for where in ('الدور الأرضي', 'الدور الأول والدور الثاني')],
+                             'the well, and no other room, changed (the other rows are the stair doors above)')
+            self.assertEqual({r['room'] for r in v1.model['meta']['repairs'] if r['kind'] == 'door'},
+                             {'الدرج', 'مدخل العمارة', 'بهو الدرج'})
+            with self.assertRaises(PlanError) as closed:
+                S.close_voids_version(store, PROJECT, ACTOR, {'action': 'close_voids', 'expected_head': v1.id})
+            self.assertEqual(closed.exception.code, 'PLAN_VOIDS_NOT_CLOSED', 'nothing left to close')
+            after = before
+            new = v1.model
             for template in ('level_0', 'level_1'):
-                added = [r for r in new['floors'][template]['rooms']
-                         if r['id'] not in {o['id'] for o in old['floors'][template]['rooms']}]
+                added = [r for r in new['floors'][template]['rooms'] if r['name'] == 'منور']
                 self.assertEqual([(r['name'], r['role'], r['rect'], r['doors'], r['windows']) for r in added],
                                  [('منور', 'courtyard', self.WELL, [], [])], template)
-                self.assertEqual([r for r in new['floors'][template]['rooms'] if r not in added],
-                                 old['floors'][template]['rooms'], 'every room, window and door kept')
+                windows = [w for r in new['floors'][template]['rooms'] for w in r.get('windows') or []]
+                original = [w for r in building['floors'][template]['rooms'] for w in r.get('windows') or []]
+                self.assertEqual(windows, original, 'every window kept')
             roof = next(lv['template'] for lv in new['levels'] if lv.get('kind') == 'roof')
             x, z, w, d = self.WELL
             self.assertEqual([r['id'] for r in new['floors'][roof]['rooms'] if r['rect'][0] < x + w - 1e-6
                               and r['rect'][0] + r['rect'][2] > x + 1e-6 and r['rect'][1] < z + d - 1e-6
                               and r['rect'][1] + r['rect'][3] > z + 1e-6], [], 'no roof deck over it')
             # The door step already ran at admission: the action has nothing left to move.
-            with self.assertRaises(PlanError) as stale:
-                S.stair_door_version(store, PROJECT, ACTOR, {'action': 'stair_door_version', 'expected_head': v1.id})
-            self.assertEqual(stale.exception.code, 'STALE_REVISION')
             with self.assertRaises(PlanError) as nothing:
                 S.stair_door_version(store, PROJECT, ACTOR, {'action': 'stair_door_version',
                                                              'expected_head': after['revision_id']})

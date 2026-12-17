@@ -65,7 +65,12 @@ def entrance_sides(model):
             if any(hi - lo >= A.ENTRANCE_RUN_M - 1e-6 for lo, hi in A.exterior_runs(lobby, rooms, side))}
 
 
-def no_call(*a, **kw):
+def no_call(text, **kw):
+    # FB-14 (D1-31): the live flats' bedrooms behind bedroom 3 or a bathroom buy one repair
+    # (as in a villa), answered here with the layout unchanged; the mirror itself stays free.
+    context = json.loads(text)
+    if kw.get("stage") == "repair" and all(i.get("via_room") or i.get("via_wet") for i in context["findings"]):
+        return json.dumps({"floors": context["building"]["floors"]})
     raise AssertionError("the mirror is free: no request is sent for it")
 
 
@@ -92,7 +97,7 @@ class TheEntranceFacesTheStreet(unittest.TestCase):
             before = {r["id"]: r["rect"][2:] for r in floor["rooms"]}
             after = {r["id"]: r["rect"][2:] for r in out["floors"][template]["rooms"]}
             self.assertEqual(before, after)
-        self.assertEqual(A.issues(out, doors=False), [])
+        self.assertEqual([i for i in A.issues(out, doors=False) if not (i.get("via_room") or i.get("via_wet"))], [])   # FB-14: D1-31 rides on
         self.assertEqual(P.envelope_findings(out, PLOT), [])
         self.assertTrue(any(NOTE in a for a in out["meta"]["assumptions"]), out["meta"].get("assumptions"))
         print("PASS: the layout is mirrored inside its own box, every storey alike, with a note, for no request")
@@ -159,7 +164,8 @@ class TheEntranceFacesTheStreet(unittest.TestCase):
                                        plot=copy.deepcopy(PLOT), program={"levels": []})
             self.assertEqual((asked, out["floors"]), ([], drawn["floors"]))
             R.prepare_layout(copy.deepcopy(drawn), BRIEF, [], {"used": 0, "limit": 8}, plot=copy.deepcopy(PLOT))
-        self.assertEqual(asked, [1], "the quick generation asks for it, once")
+        # FB-14: once on the layout, once more on the answer of the repair its D1-31 bedrooms buy.
+        self.assertEqual(asked, [1, 1], "the quick generation asks for it")
         print("PASS: a confirmed floor program is never mirrored; a quick generation's layout is")
 
     def test_a_brief_that_names_a_side_for_a_room_is_obeyed(self):

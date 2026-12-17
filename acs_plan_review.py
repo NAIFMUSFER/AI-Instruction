@@ -1349,6 +1349,13 @@ class PlanWorkspace:
                 advisories = advisories + advice
                 scopes["brief_program"] = "FAIL" if blocking else "PASS"
                 ran.append("floor_program")
+        # Readiness D1-25: a bathroom, WC, laundry or kitchen with half its area or more over
+        # a majlis, a living or dining room or a bedroom of the storey below is told in every
+        # review, whatever the type or the path the plan came by (acs_floor_program.wet_over_dry):
+        # ACS's own planning note, never blocking.
+        if not geometry_issues:
+            from acs_floor_program import wet_over_dry
+            advisories = advisories + wet_over_dry(model)
         # Warehouse planning dimensions (dock frontage and spacing, staging, truck
         # court for the brief's trucks, clear height, an egress-travel lower bound,
         # rack aisles, a building on its plot line with no stated setback): review

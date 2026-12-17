@@ -39,6 +39,9 @@ COPY acs_plan_integrity.py ./
 # Owner 2026-12-08 (stdlib only, no provider call): a bedroom gets the bathroom it faces across a
 # corridor's end as its own while the confirmed en-suite count is short.
 COPY acs_storey_names.py acs_flat_names.py acs_plan_voids.py acs_ensuite_repair.py ./
+# FB-35: the same free repairs on every path, each one recorded (acs_self_heal), and a lift
+# or shaft put back over its place below (acs_core_align, also a designer check).
+COPY acs_self_heal.py acs_core_align.py ./
 # Room sizes are clear between wall faces unless the owner says centreline (owner 2026-12-01).
 COPY acs_room_dimensions.py ./
 # The scorecard reads the program registry to measure a registered industrial type
@@ -171,4 +174,9 @@ USER acs
 EXPOSE 8000
 # --no-access-log: acs_logging.RequestLine writes the request line without the
 # client address or ids (audit PDPL-09, privacy page).
-CMD ["sh","-c","uvicorn acs_understand_api:app --host 0.0.0.0 --port ${PORT:-8000} --no-access-log"]
+# D4-05 (FB-24): exec makes uvicorn the container's first process, so the deploy's
+# SIGTERM reaches it (a shell kept in front may not pass it on) and the jobs drain
+# (acs_workspace_http.release_on_shutdown). --timeout-graceful-shutdown bounds the wait
+# for open requests before that drain's lifespan step: HTTP_DRAIN_S there, and the sum
+# stays under render.yaml's maxShutdownDelaySeconds (test_fb24_deploy_drain.py).
+CMD ["sh","-c","exec uvicorn acs_understand_api:app --host 0.0.0.0 --port ${PORT:-8000} --no-access-log --timeout-graceful-shutdown 20"]

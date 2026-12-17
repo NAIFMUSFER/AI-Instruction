@@ -1326,6 +1326,9 @@ def _without_authority(building):
     if isinstance(meta, dict) and "acs_plan_source" in meta:
         del meta["acs_plan_source"]
         dropped.append("meta.acs_plan_source")
+    if isinstance(meta, dict) and "repairs" in meta:
+        del meta["repairs"]             # FB-35: only ACS writes what it repaired (acs_self_heal)
+        dropped.append("meta.repairs")
     if dropped:
         _warn("designer_authority_dropped", error_code=",".join(dropped)[:80])
     return building
@@ -1372,10 +1375,12 @@ def admit(store, project_id, actor_id, row, building):
     import acs_room_dimensions as RD
     RD.proposals(building, admitted["requirements"])
     building = _stair_doors(building, admitted, ws)
+    # FB-35 (D1-63): the same free repairs and full review as a quick generation
+    # (review_gate); a design that still blocks is saved as its draft with its review.
     try:
         return SERVICE._admit_generated(store, project_id, actor_id, admitted, building, ws, source_receipt=None,
                                         on_progress=None, note=NOTE + SERVICE.adoption_marker(row["id"]),
-                                        fresh_defaults=False)
+                                        fresh_defaults=False, gate={})
     except PlanError as exc:
         if exc.code != "STALE_REVISION":
             raise
@@ -1407,7 +1412,10 @@ def _stair_doors(building, admitted, ws):
     A change is kept only when the review then has one stair-door note fewer and
     nothing new; no room changes size and no locked room changes. The owner's villa
     review (2026-12-17) showed six such doors on a design, none moved, because the
-    designer path skipped this step. No provider call."""
+    designer path skipped this step. No provider call. FB-35: the record
+    (meta.repairs) is ACS's own: one the design brought is dropped first."""
+    from acs_self_heal import record, reset
+    building = reset(building)
     head = ws.get(ws.head) if ws.head else None
     try:
         from acs_residential_generation import land_stair_doors
@@ -1415,7 +1423,7 @@ def _stair_doors(building, admitted, ws):
                                     locked=head.locked_rooms if head is not None else ())
     except Exception:
         return building
-    return fixed
+    return record("stair_door", building, fixed)     # FB-35: each move is a row of the record
 
 
 def _life_safety_notes(building):
@@ -2838,7 +2846,7 @@ def reimport(store, project_id, actor_id, command):
         revision_id = SERVICE._admit_generated(
             store, project_id, actor_id, admitted, building, ws, source_receipt=None, on_progress=None,
             note=REIMPORT_NOTE + reimport_marker(row["id"]), fresh_defaults=False,
-            unchanged=None if head is None else lambda revision: _comparable(revision) == head)
+            unchanged=None if head is None else lambda revision: _comparable(revision) == head, gate={})
     except PlanError as exc:
         raise _arabic_refusal(exc) from None
     _log_info("designer_reimported", request_id=row["id"], saved=revision_id is not None, later=len(later),

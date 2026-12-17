@@ -162,7 +162,9 @@ class LivableVilla(unittest.TestCase):
         result = self.check()
         self.assertTrue(result['can_approve'], result['issues'][:4])
         self.assertEqual(result['scopes']['dwelling_program'], 'PASS')
-        self.assertEqual(result['advisories'], [])
+        # FB-14 (D1-25): its upstairs «حمام ١» stands wholly over the dining room, an advisory note.
+        self.assertEqual([(i['code'], i['room_ref']) for i in result['advisories']],
+                         [('WET_ROOM_OVER_DRY_ROOM', ['upper', 'bath_1'])])
         self.assertEqual(VP.confirmed_program(self.case['requirements']),
                          {'bedroom': 4, 'bathroom': 5, 'maid_room': 0, 'driver_room': 0, 'ensuite': 1})
         self.assertEqual(VP.ensuite_bedroom_count(self.case['model']), 1)

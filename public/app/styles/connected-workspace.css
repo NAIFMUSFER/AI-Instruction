@@ -462,6 +462,10 @@ body.acs-member-open #designWorkspace[hidden] > :not(dialog):not(#cwToast) { dis
 #designWorkspace #cwAssumptions{margin:0;padding-inline-start:20px}
 #designWorkspace #cwAssumptions li{margin:4px 0}
 #designWorkspace #cwAssumptionsCard:not(.cw-open) #cwAssumptions > li:nth-child(n+4){display:none}
+/* D3-02: the line that opens the notes in another language stays in sight in the folded card. */
+#designWorkspace #cwAssumptionsCard:not(.cw-open) #cwAssumptions > li.cw-other-notes{display:list-item}
+#designWorkspace #cwAssumptions .cw-other-notes .cw-link{min-height:44px;margin-inline-start:4px}
+#designWorkspace #cwAssumptions .cw-other-list{margin:4px 0 0;padding-inline-start:20px}
 #designWorkspace .cw-approve-card{border-color:var(--cw-accent)}
 #designWorkspace .cw-approve-card #cwApprovalNote:empty{display:none}
 #designWorkspace .cw-grader-ack{border:1px solid var(--cw-warn-border);background:var(--cw-warn-bg);color:var(--cw-warn);border-radius:12px;padding:12px 14px;margin:14px 0}

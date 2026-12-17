@@ -42,9 +42,17 @@ export function designDoneText(data){
 // FB-02: the money ledger answers before any job is written, so its two refusals are
 // clean whatever their status: the day's limit reached (409) and the ledger not
 // answering (503) start nothing and send nothing to the AI.
-const SPEND_REFUSALS=new Set(['SPEND_DAILY_CAP_REACHED','SPEND_LEDGER_UNAVAILABLE']);
+// D4-05 (FB-24): neither does a start refused while a deploy stops the server (503).
+const CLEAN_REFUSALS=new Set(['SPEND_DAILY_CAP_REACHED','SPEND_LEDGER_UNAVAILABLE','SERVER_RESTART']);
 export const refusedByServer=e=>Number.isInteger(e?.status)&&typeof e?.code==='string'&&!!e.code
-  &&(SPEND_REFUSALS.has(e.code)&&e.status>0||e.status>=400&&e.status<500&&e.status!==408);
+  &&(CLEAN_REFUSALS.has(e.code)&&e.status>0||e.status>=400&&e.status<500&&e.status!==408);
+// D4-05 (FB-24): a job a deploy cut (SERVER_RESTART) was not the owner's doing. Without
+// saved stages to resume, the way on is the same request again, unchanged.
+export function restartNext(job){
+  if(job?.error_code!=='SERVER_RESTART'||job.can_resume)return '';
+  if(job.kind==='chat_edit')return 'الخطوة التالية: أرسل التعديل مرة أخرى كما هو؛ لا يلزمك تغييره.';
+  return job.kind==='generate'?'الخطوة التالية: أرسل الطلب مرة أخرى بالوصف نفسه؛ لا يلزمك تغيير شيء.':'';
+}
 // The line of a refused paid start (FB-02): asked again every 30 s, in its own module.
 export {DESIGN_WAIT,inLine};
 

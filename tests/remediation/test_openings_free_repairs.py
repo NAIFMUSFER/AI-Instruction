@@ -87,8 +87,14 @@ def room(model, template, rid):
     return next(r for r in model["floors"][template]["rooms"] if r["id"] == template + "_" + rid)
 
 
+def hard(found):
+    """FB-14 (D1-31): the live flats' bedrooms behind a bathroom or another bedroom go to the
+    review; these tests are about rooms the doors do not reach at all."""
+    return [i for i in found if not (i.get("via_room") or i.get("via_wet"))]
+
+
 def cut(model):
-    return {(i["room_ref"][0], i["room_ref"][1]) for i in A.issues(model) if i.get("room_ref")}
+    return {(i["room_ref"][0], i["room_ref"][1]) for i in hard(A.issues(model)) if i.get("room_ref")}
 
 
 def reread(model):
@@ -120,7 +126,7 @@ class RoomGroups(unittest.TestCase):
 
 class TheLivePlan(unittest.TestCase):
     def test_as_saved_it_left_37_findings(self):
-        found = A.detail_issues(live())
+        found = hard(A.detail_issues(live()))
         self.assertEqual(len(found), 37)
         self.assertEqual(len([i for i in found if i.get("room_ref", [None])[0] == UPPER]), 24)
         self.assertIn((GROUND, GROUND + "_elevator"), cut(live()))
@@ -133,7 +139,7 @@ class TheLivePlan(unittest.TestCase):
         self.assertEqual(G._single_doors(model), 1)
         self.assertEqual(G._twin_doors(model, None), 6)
         self.assertTrue(G._reach_doors(model, None, None))
-        self.assertEqual(A.detail_issues(model), [])
+        self.assertEqual(hard(A.detail_issues(model)), [])
         # Nothing more to do on a plan whose rooms are all reached.
         again = copy.deepcopy(model)
         self.assertEqual((G._single_doors(again), G._twin_doors(again, None), G._reach_doors(again, None, None)),
@@ -205,7 +211,7 @@ class SidesReadTheOtherWay(unittest.TestCase):
         with patch.object(U, "call_llm", side_effect=provider):
             out = G.detail(plan, "عمارة", {"used": 0, "limit": 12}, requirements=[])
         self.assertEqual(asked, [(GROUND, 13, False), (GROUND, 12, False), (UPPER, 13, False), (UPPER, 12, False)])
-        self.assertEqual(A.detail_issues(out), [])
+        self.assertEqual(hard(A.detail_issues(out)), [])
         self.assertTrue(any("بلا مدخل" in line for line in out["meta"]["assumptions"]))
 
 
@@ -218,7 +224,7 @@ class SidesReadTheOtherWay(unittest.TestCase):
         with patch.object(U, "call_llm") as paid, patch.object(G, "emit", side_effect=lambda *a, **k: saved.append(a[1])):
             out = G.detail(model, "عمارة", {"used": 12, "limit": 20}, done=old, requirements=[], plot=as_planned())
         self.assertEqual(paid.call_count, 0)
-        self.assertEqual(A.detail_issues(out), [])
+        self.assertEqual(hard(A.detail_issues(out)), [])
         self.assertEqual(P.opening_findings(out, as_planned()), [])
         # H1: its flats' outer walls stand on the 2 m side lines, so under today's rules
         # (measured to the wall's outer face) their side windows are 1.9 m from the neighbour.
@@ -244,7 +250,7 @@ class SidesReadTheOtherWay(unittest.TestCase):
             out = G.detail(model, "عمارة", {"used": 0, "limit": 12},
                            done=[GROUND + ":0", GROUND + ":24", UPPER + ":0"], requirements=[])
         self.assertEqual(asked, [(UPPER, UPPER + "_apartment_2_bedroom_2")])
-        self.assertEqual(A.detail_issues(out), [])
+        self.assertEqual(hard(A.detail_issues(out)), [])
 
 
 DOOR = {"width": 0.9, "height": 2.1, "material": "wood"}
@@ -403,7 +409,7 @@ class ADoorOntoTheAir(unittest.TestCase):
         self.assertEqual([(d["edge"], d["offset"]) for d in living["doors"]], [("N", 3.5)])
         self.assertTrue(A.shared(living, kitchen, True))
         self.assertEqual(self.void(model), [])
-        self.assertEqual(A.detail_issues(model), [])
+        self.assertEqual(hard(A.detail_issues(model)), [])
         self.assertEqual(model["meta"]["assumptions"][-1],
                          "حُذف باب في دور علوي كان يفتح على الفراغ من «" + living["name"][:40] + "»؛ للغرفة مدخلها الآخر.")
         self.assertEqual(G._void_doors(model, plot(), None), 0)
