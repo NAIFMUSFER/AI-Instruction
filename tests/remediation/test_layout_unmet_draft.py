@@ -157,15 +157,23 @@ class Saved(unittest.TestCase):
         fixture = WorkspaceLifecycle()
         fixture.setUp()
         try:
-            S.generate_and_save(fixture.store, PROJECT, ACTOR, {
-                "action": "generate", "job_id": JOB, "brief": brief, "requirements": requirements,
-                "option": option or "A", "confirmed": True, "max_provider_calls": 12, "expected_head": None,
-                "plot": plot, "building_type": "residential"}, runner=Runner(draft), on_progress=events.append)
+            # FB-15: reviewed before it ends, the kept draft ends «needs repair», saved.
+            with self.assertRaises(S.PlanNeedsRepair) as needs:
+                S.generate_and_save(fixture.store, PROJECT, ACTOR, {
+                    "action": "generate", "job_id": JOB, "brief": brief, "requirements": requirements,
+                    "option": option or "A", "confirmed": True, "max_provider_calls": 12, "expected_head": None,
+                    "plot": plot, "building_type": "residential"}, runner=Runner(draft), on_progress=events.append)
             view = S.view(fixture.store, PROJECT, ACTOR)
+            self.assertEqual(view["revision_id"], needs.exception.revision_id)
+            blocking = needs.exception.blocking
         finally:
             fixture.tearDown()
         unmet = [f for f in view["review_findings"] if f["code"] == "LAYOUT_UNMET"]
         self.assertEqual(len(unmet), 7)
+        # FB-15: the card's list names each kind of finding first, and the total is kept.
+        self.assertIn("LAYOUT_UNMET", {b["code"] for b in blocking})
+        self.assertEqual(len(blocking), S.BLOCKING_SHOWN)
+        self.assertGreater(needs.exception.total, len(blocking))
         self.assertFalse(view.get("can_approve", (view.get("review") or {}).get("can_approve")))
         [sent] = [e["unmet"] for e in events if "unmet" in e]
         self.assertEqual({i["code"] for i in sent}, {"RESIDENTIAL_ACCESS_DISCONNECTED"})

@@ -222,6 +222,25 @@ class PlanLockWorkspace:
             self._store_manifest(revision, rebound)
             return self._bound(revision)
 
+    def withdraw(self, revision_id: str) -> BoundRevision:
+        """Take back the unsaved head proposal ``revision_id`` with its lock binding
+        (PlanWorkspace.withdraw; FB-15: a free repair is tried on a generated plan and
+        the better of the two is kept). Returned for restore()."""
+        with self._mutex:
+            bound = self._bound(self._workspace.get(revision_id))
+            self._workspace.withdraw(revision_id)
+            self._manifests.pop(revision_id, None)
+            return bound
+
+    def restore(self, bound: BoundRevision) -> BoundRevision:
+        """Put back a proposal withdraw() took, with its lock binding, on the head it was made from."""
+        with self._mutex:
+            self._workspace.restore(bound.revision)
+            manifest = (json.loads(bound.semantic_lock_manifest_json)
+                        if bound.semantic_lock_manifest_json is not None else None)
+            self._store_manifest(bound.revision, manifest)
+            return self._bound(bound.revision)
+
     def compare_revisions(self, reference_revision_id: str,
                           target_revision_id: str) -> dict:
         """Compare two immutable revisions using only existing measured facts.

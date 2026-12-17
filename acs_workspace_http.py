@@ -215,7 +215,7 @@ def _kind_of(row):
 
 # A listing selects JSON paths, not whole checkpoints: a quick generation's
 # checkpoint holds its building and a state read must stay light.
-LAST_JOB_FIELDS = ("id,state,error_code,created_at,finished_at,expected_head,provider_calls,progress,"
+LAST_JOB_FIELDS = ("id,state,error_code,created_at,finished_at,expected_head,revision_id,provider_calls,progress,"
                    "checkpoint_kind:checkpoint->>kind,session_id:checkpoint->>session_id,files_kept:checkpoint->>files,"
                    "unchanged_reason:checkpoint->>reason,unchanged_outcome:checkpoint->>outcome,proposal:checkpoint->>proposal,"
                    "action:resume_command->>action,brief:resume_command->>brief,source_id:resume_command->>source_id,"
@@ -274,8 +274,9 @@ def _last_failed_job(store, project_id, actor_id, head):
     row = next((r for r in rows if _flat(r, "action", "resume_command", "action") != "read_brief"), None)
     if row is None or row.get("state") != "FAILED" or row.get("error_code") == SERVICE.CONFLICT_CODE:
         return None
-    if row.get("expected_head") != head:
-        return None                      # a newer revision was saved since
+    repair = needs_repair(row) and row.get("revision_id") == head
+    if row.get("expected_head") != head and not repair:
+        return None                      # a newer revision was saved since (FB-15: but its own draft)
     action = _flat(row, "action", "resume_command", "action")
     checkpoint_kind = _flat(row, "checkpoint_kind", "checkpoint", "kind")
     source_id = _flat(row, "source_id", "resume_command", "source_id")
@@ -306,6 +307,7 @@ def _last_failed_job(store, project_id, actor_id, head):
                 proposal = None
         checkpoint.update(proposal=proposal)
     job = _job_view({"id": row["id"], "state": "FAILED", "error_code": row.get("error_code"),
+                     "revision_id": row.get("revision_id") if repair else None,
                      "checkpoint": checkpoint,
                      "resume_command": {"action": action, "source_id": source_id} if action else None,
                      "provider_calls": row.get("provider_calls"), "progress": row.get("progress")})["job"]
@@ -325,10 +327,15 @@ def _last_failed_job(store, project_id, actor_id, head):
     return {"id": row["id"], "kind": kind, "error_code": row.get("error_code"),
             "outcome": job.get("outcome"), "proposal": job.get("proposal"),
             "error_message": job.get("error_message"), "finished_at": row.get("finished_at") or row.get("created_at"),
-            "reference_revision_id": row.get("expected_head"),
+            # FB-15: a draft saved for repair is the revision its card is about; the page
+            # drops the card once the head moves past it (an edit, another version).
+            "reference_revision_id": row.get("revision_id") if repair else row.get("expected_head"),
             "can_resume": job.get("can_resume") is True, "beyond_quick": job.get("beyond_quick") is True,
             "provider_calls": row.get("provider_calls") if type(row.get("provider_calls")) is int else 0,
-            "files": job.get("files") is True, "brief": brief, "requirements": requirements, "plot": plot}
+            "files": job.get("files") is True, "brief": brief, "requirements": requirements, "plot": plot,
+            **({"revision_id": row.get("revision_id"), "blocking": job.get("blocking") or [],
+                "blocking_total": job.get("blocking_total") or 0,
+                "counted": False, "next": job.get("next")} if repair else {})}
 
 
 def _calls_to_finish(row):
@@ -398,6 +405,99 @@ def unmet_deterministic(row):
     return any(i["deterministic"] for i in unmet_of(row.get("progress")))
 
 
+def _recovered_outcome(ws, row):
+    """A RUNNING quick generation whose receipt was lost, recovered from its saved revision:
+    its outcome as the worker would have written it (FB-15). Read-only."""
+    command = row.get("resume_command") if isinstance(row.get("resume_command"), dict) else {}
+    if command.get("action") != "generate" or command.get("source_id"):
+        return row
+    try:
+        revision = ws.get(row["revision_id"])
+        report = ws.review(revision.id)
+        if not SERVICE.blocking_issues(revision.model, report):
+            return row
+        every = SERVICE.blocking_list(revision, report, every=True)
+    except Exception:
+        return row
+    progress = dict(row.get("progress") or {}) if isinstance(row.get("progress"), dict) else {}
+    progress["blocking"], progress["blocking_total"] = SERVICE.shown_blocking(every), len(every)
+    return dict(row, state="FAILED", error_code=SERVICE.NEEDS_REPAIR_CODE, progress=progress)
+
+
+def blocking_total_of(progress, blocking):
+    """How many findings block the draft in all (FB-15); never fewer than those listed."""
+    total = progress.get("blocking_total") if isinstance(progress, dict) else None
+    return max(len(blocking), total if type(total) is int and 0 <= total <= 100000 else 0)
+
+
+def blocking_of(progress):
+    """What stops the approval of a «needs repair» job's draft (FB-15, progress["blocking"]),
+    checked: each finding's code and its plain Arabic words, or []."""
+    items = progress.get("blocking") if isinstance(progress, dict) else None
+    out = []
+    for item in items if isinstance(items, list) else []:
+        if not isinstance(item, dict) or not isinstance(item.get("code"), str):
+            continue
+        message = item.get("message") if isinstance(item.get("message"), str) else ""
+        out.append({"code": item["code"][:80], "message": message[:400],
+                    **({"decision": True} if item.get("decision") is True else {})})
+        if len(out) >= SERVICE.BLOCKING_SHOWN:
+            break
+    return out
+
+
+def needs_repair(row):
+    """FB-15: a quick generation whose saved draft its own review blocks: stored FAILED
+    with PLAN_NEEDS_REPAIR and the draft's revision id."""
+    return (isinstance(row, dict) and row.get("state") == "FAILED"
+            and row.get("error_code") == SERVICE.NEEDS_REPAIR_CODE
+            and isinstance(row.get("revision_id"), str) and bool(row["revision_id"]))
+
+
+NEEDS_REPAIR_NEXT = ("الخطوة التالية: افتح المسودة وصحّح ما في القائمة من محرر الغرف أو بتعديل بالكتابة، "
+                     "أو عدّل وصفك وأعد التوليد. لا يُعتمد المخطط قبل أن تخلو مراجعته مما يمنع الاعتماد.")
+# A finding the owner settles in the review with no new request (a proposed room size, a
+# value he may take as designed, a room he may accept as it is): said with the way on.
+NEEDS_REPAIR_DECIDE = "وما يقبل قرارك في القائمة (مثل مقاس مقترح) تقبله من ملاحظات المراجعة بلا طلب جديد."
+
+
+# At most this many «needs repair» jobs a UTC day are given back per account. Each one was
+# a paid generation; without a ceiling a brief that always blocks would let one account
+# generate without limit. Beyond it they count like any other generation.
+NEEDS_REPAIR_GIVEBACK_DAY = 2
+
+
+def _repair_allowance(store, actor_id, now=None):
+    """FB-15: «needs repair» jobs of this account in the generation windows now open (the
+    clock hour and the UTC day, as the shared counters count them): the day's first
+    NEEDS_REPAIR_GIVEBACK_DAY are given back to their windows, so they are not counted
+    against the account's generation limit. Read through the owner's own RLS; a read that
+    fails gives nothing back."""
+    now = now or datetime.now(timezone.utc)
+    day = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    hour = now.replace(minute=0, second=0, microsecond=0)
+    try:
+        rows = store._request("GET", "/rest/v1/acs_workspace_jobs?created_by=eq." + str(actor_id)
+                              + "&state=eq.FAILED&error_code=eq." + SERVICE.NEEDS_REPAIR_CODE
+                              + "&created_at=gte." + day.strftime("%Y-%m-%dT%H:%M:%SZ")
+                              + "&select=created_at,state,error_code&limit=100")
+    except Exception:
+        return {}
+    if not isinstance(rows, list):
+        return {}
+    times = []
+    for row in rows:
+        if not isinstance(row, dict) or row.get("state") != "FAILED" or row.get("error_code") != SERVICE.NEEDS_REPAIR_CODE:
+            continue
+        try:
+            times.append(datetime.fromisoformat(str(row.get("created_at")).replace("Z", "+00:00")))
+        except (AttributeError, TypeError, ValueError):
+            continue
+    given = sorted(t for t in times if t >= day)[:NEEDS_REPAIR_GIVEBACK_DAY]
+    allowance = {"gen_day": len(given), "gen_hour": sum(1 for t in given if t >= hour)}
+    return {k: v for k, v in allowance.items() if v > 0}
+
+
 def _resumable_failure(code, checkpoint=None):
     if isinstance(code, str) and code in RESUMABLE_WITH_CHECKPOINT:
         return bool(checkpoint)
@@ -429,7 +529,10 @@ def _orphaned(row, now=None):
     if row.get("state") != "RUNNING" or row.get("id") in ACTIVE_JOBS:
         return False
     if DESIGNER.is_designer(row):
-        return False   # the run lives in its Managed Agents session; polls advance it
+        # The run lives in its Managed Agents session; polls and the server's
+        # finisher (acs_design_finisher, FB-23) advance it, and the finisher
+        # releases one past 3 hours.
+        return False
     started = _started_at(row)
     if started is None:
         return False
@@ -467,7 +570,8 @@ IN_PROGRESS_MESSAGE = ("توجد مهمة توليد أو تعديل جارية 
 # page renews its session before a start, so this refusal is the defence: the
 # page renews and sends the same start once more, and the owner never sees it.
 # A design is not refused: its run lives in its Managed Agents session, and each
-# poll advances it with that poll's own token.
+# poll advances it with that poll's own token (or, with no page open, the
+# server's finisher with its own identity: acs_design_finisher, FB-23).
 JOB_TOKEN_MARGIN_S = 120
 SESSION_REFRESH_CODE = "SESSION_REFRESH_REQUIRED"
 SESSION_REFRESH_MESSAGE = ("تنتهي جلسة دخولك قبل أن تكتمل هذه المهمة، فلم نبدأها ولم يُرسل أي طلب. "
@@ -843,6 +947,17 @@ def _job_view(row):
         if failed:
             # Never null (live 2026-11-29: a hospital failed with INPUT_LIMIT and no reason).
             view["job"]["error_message"] = DESIGNER.failure_message(row.get("error_code"))
+    elif not reading and needs_repair(row):
+        # FB-15: the draft is saved and its review blocks it. Said plainly with what
+        # blocks it and what to do; no paid resume is offered, and the attempt is not
+        # counted against the account's generation limit.
+        blocking = blocking_of(row.get("progress"))
+        view["job"].update(outcome=SERVICE.NEEDS_REPAIR_OUTCOME, can_resume=False, counted=False,
+                           blocking=blocking, blocking_total=blocking_total_of(row.get("progress"), blocking),
+                           error_message=SERVICE.NEEDS_REPAIR_MESSAGE
+                           + (" " + UNMET_DETERMINISTIC_MESSAGE if unmet_deterministic(row) else ""),
+                           next=NEEDS_REPAIR_NEXT + (" " + NEEDS_REPAIR_DECIDE
+                                                     if any(b.get("decision") for b in blocking) else ""))
     elif not reading and state == "FAILED" and unmet_deterministic(row):
         # FB-41: a storey or plot count the layout misses and no repair can change
         # (acs_residential_generation.DETERMINISTIC_METRICS): a resume would pay for
@@ -969,7 +1084,7 @@ class WorkspaceMiddleware:
         held = JOB_HOLDS.get(command["job_id"])
         if held is not None:
             held["measure"] = measure
-        counts, unmet = {}, []
+        counts, unmet, blocking, blocking_total = {}, [], [], [0]
         try:
             execute = {"chat_edit": SERVICE.chat_and_save, "read_brief": _read_brief}.get(command["action"], SERVICE.generate_and_save)
             def progress(event):
@@ -1032,6 +1147,12 @@ class WorkspaceMiddleware:
             payload["error_code"] = str(exc.code)[:80]
             if isinstance(getattr(exc, "unmet", None), list):
                 unmet[:] = unmet_of({"unmet": exc.unmet})
+            if isinstance(exc, SERVICE.PlanNeedsRepair):
+                # FB-15: the draft is saved and its review still blocks it: the job ends
+                # «needs repair» (FAILED with its revision), never SUCCEEDED.
+                payload["revision_id"] = exc.revision_id
+                blocking[:] = blocking_of({"blocking": exc.blocking})
+                blocking_total[0] = max(len(blocking), int(getattr(exc, "total", 0) or 0))
             if isinstance(exc, (SERVICE.GeneratedVersionConflict, ChatEditProposedSize)):
                 kept = exc.checkpoint()
             elif isinstance(exc, ChatEditUnchanged) and exc.checkpoint():
@@ -1062,7 +1183,9 @@ class WorkspaceMiddleware:
                  path=_spend_path(command),
                  **({"unmet_codes": sorted({i["code"] for i in unmet}),
                      "unmet_rooms": ["/".join(i["room_ref"]) for i in unmet if "room_ref" in i][:20],
-                     "unmet_deterministic": any(i["deterministic"] for i in unmet)} if unmet else {}))
+                     "unmet_deterministic": any(i["deterministic"] for i in unmet)} if unmet else {}),
+                 **({"review_blocking": blocking_total[0],
+                     "review_blocking_codes": sorted({i["code"] for i in blocking})[:20]} if blocking else {}))
         held = JOB_HOLDS.pop(command["job_id"], None)
         if held is not None:
             # The ledger settles the job at its measured cost, keeps the reservation
@@ -1070,7 +1193,8 @@ class WorkspaceMiddleware:
             await asyncio.to_thread(SPEND.settle_end, store, held["hold"], measured, held["path"])
         payload["finished_at"] = datetime.now(timezone.utc).isoformat()
         payload.update(spent)  # the terminal receipt carries the last known provider count
-        payload["progress"] = dict(counts, measure=measured, **({"unmet": unmet} if unmet else {}))
+        payload["progress"] = dict(counts, measure=measured, **({"unmet": unmet} if unmet else {}),
+                                   **({"blocking": blocking, "blocking_total": blocking_total[0]} if blocking else {}))
         if kept is not None:
             # Keep the paid version before the terminal receipt: never discarded,
             # never saved over the newer revision; the owner chooses later. Written
@@ -1185,8 +1309,10 @@ class WorkspaceMiddleware:
                                            actor_id, DESIGNER.first_hold_cents(), job_id)
             # Counted in this process first, then in the shared counters every
             # instance reads (acs_rate_limit.SharedWindows, the member's own token).
+            # FB-15: a «needs repair» quick job is given back to these windows too.
+            allowance = await asyncio.to_thread(_repair_allowance, store, actor_id)
             decision = await asyncio.to_thread(RL.default_limiter().check, "actor:" + actor_id, "gen",
-                                               store=store)
+                                               store=store, **({"allowance": allowance} if allowance else {}))
             if decision.get("degraded"):
                 raise PlanError("STORE_UNAVAILABLE", "تعذّر التحقق من حصة التوليد. حاول لاحقًا.")
             if not decision.get("allowed"):
@@ -1276,8 +1402,12 @@ class WorkspaceMiddleware:
         wait = await asyncio.to_thread(_edit_day_wait, store, actor_id) if edit else None
         if wait:
             raise E.AcsApiError(E.ACS_RATE_LIMITED, edit_day_message(wait), retryable=True, retry_after=wait)
+        # FB-15: a «needs repair» job of this account is given back to the generation
+        # windows it was counted in: it is not counted against the limit.
+        allowance = None if edit else await asyncio.to_thread(_repair_allowance, store, actor_id)
         decision = await asyncio.to_thread(RL.default_limiter().check, "actor:" + actor_id,
-                                           "edit" if edit else "gen", store=store)
+                                           "edit" if edit else "gen", store=store,
+                                           **({"allowance": allowance} if allowance else {}))
         if decision.get("degraded"):
             raise PlanError("STORE_UNAVAILABLE", "تعذّر التحقق من حصة التوليد. حاول لاحقًا.")
         if not decision.get("allowed"):
@@ -1532,10 +1662,18 @@ class WorkspaceMiddleware:
                 if row["state"] == "RUNNING" and designer:
                     row = await asyncio.to_thread(DESIGNER.reconcile, store, project_id, row)
                 if row["state"] == "RUNNING" and designer and row["checkpoint"].get("session_id"):
-                    row = await asyncio.to_thread(DESIGNER.advance, store, project_id, actor_id, row)
+                    # Read again under the job's lock: the server's finisher may have
+                    # ended it since the read above (FB-23); then it is left as it is.
+                    job_id = row["id"]
+                    row = await asyncio.to_thread(DESIGNER.advance, store, project_id, actor_id, row,
+                                                  reread=lambda: _read_job(store, project_id, job_id))
                 if row["state"] != "RUNNING" and designer and row["checkpoint"].get("plan_files"):
                     # The run is over: its drawings leave the provider (a delete that failed is retried).
                     row = await asyncio.to_thread(DESIGNER.purge_plan_files, store, project_id, row)
+                if row["state"] != "RUNNING" and designer and row["checkpoint"].get("ended_by") == "server":
+                    # Ended by the server's finisher, which has no Storage access: its
+                    # files are copied to our Storage now, with this member's token.
+                    await asyncio.to_thread(DESIGNER.mirror_later, store, project_id, row)
                 # A job of this process whose receipt could not be written (its
                 # token had ended): written now, so the row holds its real outcome
                 # and the project is free (live 2026-12-02).
@@ -1550,6 +1688,9 @@ class WorkspaceMiddleware:
                     for revision in ws.history():
                         if (revision.get("note") or "").endswith("task:" + row["id"]):
                             row = dict(row, state="SUCCEEDED", revision_id=revision["revision_id"])
+                            # FB-15: a quick generation's draft its review blocks is
+                            # «needs repair» here too, never SUCCEEDED.
+                            row = await asyncio.to_thread(_recovered_outcome, ws, row)
                             break
                 # Any other dead job of this process is released before the page is
                 # told it ended, so «أرسل الطلب مرة أخرى» is admitted at once.

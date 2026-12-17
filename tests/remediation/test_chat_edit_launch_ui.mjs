@@ -95,13 +95,16 @@ await check("P-7: the latest version is reopened, not a stale job's",async()=>{
 
 // ── The failure card ──────────────────────────────────────────────────────
 const cardSource=slice('const JOB_KINDS=','// The report on the page');
+// The card's word tables live in failure-words.mjs (FB-15, the page's size cap); the page
+// imports them, so the card's slice runs with them as the page does.
+const failureWords=await import('../../public/app/ui/failure-words.mjs');
 function card({head='R1'}={}){
   const nodes=new Map();
   const node=id=>{if(!nodes.has(id)){const classes=new Set();nodes.set(id,{id,hidden:id==='cwLastFailure'||id==='cwLastFailureAdopt',dataset:{},children:[],textContent:'',value:'',
     classList:{toggle:(name,on)=>{on?classes.add(name):classes.delete(name);},contains:name=>classes.has(name)},
     replaceChildren(){this.children=[];},append(child){this.children.push(child);},focus(){},scrollIntoView(){},dispatchEvent(){}});}return nodes.get(id);};
   const requests=[],statuses=[];
-  const context=vm.createContext({$:node,pendingJob:null,state:{head,revision_id:head},Event:class{},hasArabic:t=>/[؀-ۿ]/.test(t),
+  const context=vm.createContext({...failureWords,$:node,pendingJob:null,state:{head,revision_id:head},Event:class{},hasArabic:t=>/[؀-ۿ]/.test(t),
     el:()=>({append(){},setAttribute(){}}),fileButtons(){},step(){},status:(text)=>statuses.push(text),
     api:async body=>{requests.push(body);return {revision_id:'R2'};},refresh:async()=>{}});
   vm.runInContext(cardSource+';globalThis.__card={renderLastFailure,adoptProposedSize};',context);

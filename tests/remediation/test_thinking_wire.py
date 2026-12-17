@@ -1,8 +1,9 @@
 """Verify thinking control in HTTP bodies made by the pinned Anthropic SDK.
 
 The HTTP transport is intercepted locally: no provider call, key, or bill.
-Regression: SDK 0.40 does not accept a named thinking argument, but its
-extra_body extension must still send DeepSeek's explicit disabled setting.
+Regression: SDK 0.40 did not accept a named thinking argument, and its
+extra_body extension had to send DeepSeek's explicit disabled setting. FB-15
+pinned 0.125.0, which names it; DeepSeek's wire body is unchanged.
 """
 import contextlib
 import io
@@ -84,12 +85,21 @@ class ThinkingWire(unittest.TestCase):
                                       telemetry=telemetry, **kwargs)
         return output, telemetry
 
-    def test_pinned_sdk_rejects_named_thinking(self):
-        self.assertEqual(anthropic.__version__, "0.40.0")
-        with self.assertRaises(TypeError):
-            self.client.messages.stream(model="deepseek-v4-pro", max_tokens=64,
-                                        messages=[], thinking={"type": "disabled"})
-        self.assertEqual(self.sent, [])
+    def test_pinned_sdk_names_thinking_and_effort(self):
+        # FB-15: the pin moved from 0.40.0 (no named thinking: a TypeError before any
+        # byte, F-31) to 0.125.0, which names thinking and output_config. Both reach
+        # the HTTP body as sent, with no extra_body.
+        self.assertEqual(anthropic.__version__, "0.125.0")
+        self.assertTrue(U._sdk_supports(self.client, "thinking"))
+        self.assertTrue(U._sdk_supports(self.client, "output_config"))
+        with self.client.messages.stream(model="claude-sonnet-5", max_tokens=64, messages=[],
+                                         thinking={"type": "adaptive"},
+                                         output_config={"effort": "high"}) as stream:
+            stream.get_final_message()
+        body = self.sent[0][1]
+        self.assertEqual(body.get("thinking"), {"type": "adaptive"})
+        self.assertEqual(body.get("output_config"), {"effort": "high"})
+        self.assertNotIn("extra_body", body)
 
     def test_text_stream_sends_disabled_in_actual_http_body(self):
         output, telemetry = self.call(stage="plan")

@@ -250,21 +250,43 @@ def main():
     chk("the fingerprint is never logged",
         all("fingerprint" not in json.dumps(r) for r in sink))
 
-    # الشاهد السالب: مكتبة **تعرف** thinking ⇒ الطلبان يختلفان ⇒ يُرسَلان معاً.
+    # الشاهد السالب: مكتبة **تعرف** thinking و output_config ⇒ الطلبان يختلفان ⇒ يُرسَلان معاً.
+    # FB-15: on such an SDK an adaptive-thinking model is sent its thinking and effort
+    # by name: the model's default effort, then (after a reply that spent its cap
+    # thinking) low effort. The two requests genuinely differ, in the effort. (Before
+    # FB-15 the pinned SDK could not name thinking; this control used claude-haiku-4-5,
+    # whose «off» and «omitted» are the same request in effect: see the next check.)
+    os.environ["ACS_LLM_MODEL"] = "claude-sonnet-5"
     sent2 = install(lambda n: empty, thinking_capable=True)
     U2 = fresh()
     sink2 = []
-    out2, tel2 = run_once(U2, sink2)
-    chk("NEGATIVE CONTROL — on an SDK that DOES accept `thinking` the two "
+    out2, tel2 = run_once(U2, sink2, stage="brief_read")
+    chk("NEGATIVE CONTROL — on an SDK that names thinking and effort the two "
         "attempts genuinely differ, so BOTH are still sent",
         len(sent2) == 2, len(sent2))
-    chk("  …and the requests differ exactly in `thinking`",
-        len(sent2) == 2 and ("thinking" in sent2[0]) != ("thinking" in sent2[1]),
+    chk("  …and the requests differ exactly in the effort (the default, then low)",
+        len(sent2) == 2
+        and [s.get("output_config") for s in sent2] == [{"effort": "high"}, {"effort": "low"}]
+        and all((s.get("thinking") or {}).get("type") == "adaptive" for s in sent2)
+        and {k: v for k, v in sent2[0].items() if k != "output_config"}
+        == {k: v for k, v in sent2[1].items() if k != "output_config"},
         [sorted(k for k in s) for s in sent2])
     chk("  …and nothing is recorded as skipped there",
         tel2.get("retry_skipped_reason") is None)
-    chk("the ladder itself is untouched — still the same two rungs first",
-        src.count("(max_tokens, OFF, None)") == 1 and src.count("(max_tokens, None, None)") == 1)
+    # FB-15: claude-haiku-4-5 thinks only with a budget; thinking off is said by name,
+    # once. Omitting thinking means the same on this model, so a second request would
+    # pay a second cap for the same empty answer.
+    os.environ["ACS_LLM_MODEL"] = "claude-haiku-4-5"
+    sent3 = install(lambda n: empty, thinking_capable=True)
+    out3, tel3 = run_once(fresh(), [])
+    chk("a budget model on such an SDK is sent thinking disabled, by name, once",
+        isinstance(out3, E.AcsApiError) and len(sent3) == 1
+        and sent3[0].get("thinking") == {"type": "disabled"} and "output_config" not in sent3[0],
+        sent3)
+    chk("the ladder itself is untouched where it applies — DeepSeek, or an SDK that "
+        "cannot name thinking, still has the same two rungs first",
+        src.count("(max_tokens, OFF, None, False),      # الأفضل") == 1
+        and src.count("(max_tokens, None, None, False),     # افتراضي النموذج") == 1)
 
     # ── Adaptive-thinking models: one more request at low effort ────────────
     # Live (job e53cc4f7's resume, repair stage, Opus 5.5): 16000 thinking

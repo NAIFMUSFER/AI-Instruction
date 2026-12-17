@@ -557,6 +557,12 @@ def _emit_generation_telemetry(tel, stage, model=None, strategy=None,
             "cache_read_input_tokens": tel.get("cache_read_input_tokens"),
             "cache_creation_input_tokens": tel.get("cache_creation_input_tokens"),
             "reasoning_tokens": tel.get("reasoning_tokens"),
+            # FB-15 · per request: the effort and the thinking setting sent, the
+            # reasoning tokens the reply reported, and whether the guard stopped it.
+            "effort": tel.get("effort_sent"),
+            "thinking_type": tel.get("thinking_type"),
+            "thinking_tokens": tel.get("thinking_tokens"),
+            "thinking_guard": tel.get("thinking_guard"),
             # W2-D · محاولةٌ لم تُرسَل لأنها مطابقة بايتاً لما أُرسل.
             "retry_skipped_reason": tel.get("retry_skipped_reason"),
             "retries_skipped": tel.get("retries_skipped"),
@@ -679,10 +685,158 @@ def _sdk_version():
         return "unknown"
 
 
-# Models that take ``output_config.effort`` (adaptive thinking). On these the
-# only lever on how much of the output cap thinking may spend is the effort;
-# a thinking budget or thinking off is refused with a 400.
-_EFFORT_MODELS = re.compile(r"^claude-(?:(?:opus|sonnet|fable)-5|opus-4-[6-9]|sonnet-4-6)")
+# Models with adaptive thinking that take ``output_config.effort``. Thinking is
+# on by default there and the effort is the lever on how much of the output cap
+# it may spend: a token budget is refused with a 400 (and on some of them, such
+# as claude-opus-5-5, thinking off is refused too).
+_EFFORT_MODELS = re.compile(r"^claude-(?:(?:opus|sonnet|fable|haiku|mythos)-5|opus-4-[6-9]|sonnet-4-6)")
+# The documented default effort is medium on these and high on the others.
+_MEDIUM_EFFORT_DEFAULT = re.compile(r"^claude-(?:opus|haiku)-5-5")
+# Claude models that think only with a token budget (claude-haiku-4-5 and the
+# other extended-thinking models before adaptive thinking): no thinking unless a
+# budget is sent. Checked after _EFFORT_MODELS. Older ids that never had thinking
+# are not named here, so nothing about thinking is sent to them.
+_BUDGET_MODELS = re.compile(r"^claude-(?:haiku-4-5|sonnet-4-5|opus-4-5|opus-4-1|sonnet-4-0|opus-4-0|sonnet-4-2|opus-4-2|3-7-sonnet)")
+
+
+def _default_effort(model):
+    """The model's documented default effort, sent explicitly (FB-15): the same
+    request the model would run without it, now stated and logged."""
+    return "medium" if isinstance(model, str) and _MEDIUM_EFFORT_DEFAULT.match(model) else "high"
+
+
+def _env_float(name, default, lo, hi):
+    try:
+        value = float(os.environ.get(name, default))
+    except (TypeError, ValueError):
+        return default
+    return min(hi, max(lo, value)) if value == value else default
+
+
+# FB-15 (D1-34/D4-34): a streamed reply that spends most of its output cap on
+# reasoning with no visible text is stopped there and asked again smaller. The
+# fraction of the cap (0 turns the stop off), the characters per token of the
+# reasoning text a provider streams (DeepSeek streams it raw; Anthropic a summary,
+# so the count is low there), and a fixed reasoning speed in tokens per second
+# (0: the speed measured on this process's own finished streams is used).
+def thinking_guard_settings():
+    return {"fraction": _env_float("ACS_THINKING_GUARD_FRACTION", 0.8, 0.0, 0.98),
+            "chars_per_token": _env_float("ACS_THINKING_GUARD_CHARS_PER_TOKEN", 4.0, 1.0, 12.0),
+            "tokens_per_s": _env_float("ACS_THINKING_GUARD_TOKENS_PER_S", 0.0, 0.0, 2000.0)}
+
+
+# Output tokens per second measured on finished streams of this process, by model.
+# Only a stream with enough output to say anything counts; the guard uses 90% of it.
+_STREAM_RATES = {}
+_STREAM_RATE_LOCK = threading.Lock()
+LEARNED_RATE_SHARE = 0.9
+
+
+def _learned_rate(model):
+    with _STREAM_RATE_LOCK:
+        rate = _STREAM_RATES.get(model)
+    return rate * LEARNED_RATE_SHARE if rate else 0.0
+
+
+class _ThinkingGuardStop(Exception):
+    """Raised inside the stream when the guard stops it (never leaves _attempt)."""
+
+    def __init__(self, guard):
+        super().__init__("thinking_guard")
+        self.guard = guard
+
+
+class _ReasoningGuard:
+    """Watches one streamed reply. ``see(event)`` is True once the reasoning so far
+    reaches ``fraction`` of the output cap while no visible text has arrived. The
+    reasoning is the largest of: the count a stream reports (message_delta usage),
+    the reasoning text streamed divided by characters per token, and the time since
+    reasoning began times a reasoning speed (fixed, or learned). Counts only, never
+    the text itself."""
+
+    def __init__(self, cap, model, settings=None, clock=None):
+        settings = settings or thinking_guard_settings()
+        self.cap = int(cap)
+        self.limit = settings["fraction"] * self.cap
+        self.model = model
+        self.cpt = settings["chars_per_token"]
+        self.rate = settings["tokens_per_s"] or _learned_rate(model)
+        self.clock = clock or time.monotonic
+        self.text_seen = False
+        self.thinking_chars = 0
+        self.reported = 0
+        self.input_tokens = None
+        self.first = None
+        self.started = None
+        self.estimate = 0
+
+    def see(self, event):
+        now = self.clock()
+        if self.first is None:
+            self.first = now
+        kind = getattr(event, "type", None)
+        if kind == "message_start":
+            usage = getattr(getattr(event, "message", None), "usage", None)
+            value = getattr(usage, "input_tokens", None)
+            self.input_tokens = value if isinstance(value, int) else self.input_tokens
+        elif kind == "content_block_start":
+            block = getattr(event, "content_block", None)
+            if getattr(block, "type", None) in ("thinking", "redacted_thinking") and self.started is None:
+                self.started = now
+        elif kind == "content_block_delta":
+            delta = getattr(event, "delta", None)
+            dtype = getattr(delta, "type", None)
+            if dtype == "thinking_delta":
+                if self.started is None:
+                    self.started = now
+                piece = getattr(delta, "thinking", None)
+                self.thinking_chars += len(piece) if isinstance(piece, str) else 0
+            elif dtype == "text_delta":
+                piece = getattr(delta, "text", None)
+                if isinstance(piece, str) and piece.strip():
+                    self.text_seen = True
+        elif kind == "message_delta":
+            usage = getattr(event, "usage", None)
+            details = getattr(usage, "output_tokens_details", None)
+            thinking = getattr(details, "thinking_tokens", None)
+            out = getattr(usage, "output_tokens", None)
+            if isinstance(thinking, int):
+                self.reported = max(self.reported, thinking)
+            elif isinstance(out, int) and not self.text_seen:
+                self.reported = max(self.reported, out)
+        if self.text_seen or self.limit <= 0:
+            return False
+        estimate = max(self.reported, int(self.thinking_chars / self.cpt))
+        if self.rate and self.started is not None:
+            estimate = max(estimate, int(self.rate * (now - self.started)))
+        self.estimate = min(estimate, self.cap)
+        return estimate >= self.limit
+
+    def learn(self, message):
+        """Keep this model's output speed from a finished stream (no content)."""
+        usage = getattr(message, "usage", None)
+        out = getattr(usage, "output_tokens", None)
+        if not isinstance(out, int) or out < 500 or self.first is None:
+            return
+        spent = self.clock() - self.first
+        if spent < 2.0:
+            return
+        rate = out / spent
+        with _STREAM_RATE_LOCK:
+            old = _STREAM_RATES.get(self.model)
+            _STREAM_RATES[self.model] = rate if not old else round(0.7 * old + 0.3 * rate, 3)
+
+
+def _thinking_tokens(usage):
+    """Reasoning tokens a reply reports (usage.output_tokens_details.thinking_tokens), or None."""
+    details = getattr(usage, "output_tokens_details", None)
+    value = details.get("thinking_tokens") if isinstance(details, dict) else getattr(details, "thinking_tokens", None)
+    return value if isinstance(value, int) and value >= 0 else None
+
+
+def _thinking_label(tel):
+    kind = tel.get("thinking_type")
+    return "adaptive" if kind == "adaptive" else "off" if tel.get("thinking_sent") else "default"
 
 
 # Stages whose first request already asks for low effort on adaptive-thinking
@@ -976,6 +1130,9 @@ def _call_llm_impl(description, model=None, max_tokens=None, truncate=True,
         supports_thinking = _sdk_supports(client, "thinking")
         supports_thinking_body = (deepseek_wire
                                   and _sdk_supports(client, "extra_body"))
+        # FB-15: a library that names output_config takes the effort as its own argument.
+        supports_output_config = supports_thinking and _sdk_supports(client, "output_config")
+        guard_settings = thinking_guard_settings()
 
         def _build_kw(mt, thinking, effort=None):
             """وسائط الطلب — تُبنى مرّةً، فتُبصَم ويُنادى بها الشيءُ نفسه.
@@ -1004,8 +1161,10 @@ def _call_llm_impl(description, model=None, max_tokens=None, truncate=True,
                                   "parameter": "thinking",
                                   "sdk_version": sdk_ver})
                 kw["extra_body"] = {"thinking": thinking}
-            if effort is not None and effort_rung:
-                # SDK 0.40 has no output_config argument; extra_body carries it.
+            if effort is not None and supports_output_config:
+                kw["output_config"] = {"effort": effort}
+            elif effort is not None:
+                # A library without an output_config argument: extra_body carries it.
                 kw.setdefault("extra_body", {})["output_config"] = {"effort": effort}
             return kw
 
@@ -1030,27 +1189,65 @@ def _call_llm_impl(description, model=None, max_tokens=None, truncate=True,
                 return client.messages.create(**kw)
             tel["transport"] = "stream"
             REQUEST_BUDGET.consume()
+            # FB-15: the reply is read event by event while it streams, so one that
+            # spends most of its cap reasoning with no visible text is stopped there
+            # (_ThinkingGuardStop leaves the block, which closes the stream).
+            guard = (_ReasoningGuard(kw.get("max_tokens") or max_tokens, model, guard_settings)
+                     if guard_settings["fraction"] > 0 else None)
             with stream(**kw) as s:
-                return s.get_final_message()
+                try:
+                    events = iter(s) if guard is not None else None
+                except TypeError:
+                    events = None              # a stream object that only gives its final message
+                for event in events or ():
+                    if guard.see(event):
+                        raise _ThinkingGuardStop(guard)
+                msg = s.get_final_message()
+            if guard is not None:
+                guard.learn(msg)
+            return msg
 
         # سلّم محاولات مقصور على حالة واحدة: رد **بلا نصّ إطلاقاً**، وسببها المعروف
         # أنّ "التفكير الموسّع" ابتلع الميزانية كلّها (stop=max_tokens مع out_chars=0).
         # لا يُستعمل هذا السلّم لعلاج الانقطاع: تكرار الطلب نفسه بميزانية أقلّ يقطع
         # المخرج أبكر لا أمتن. الانقطاع يعالجه تغيير الاستراتيجية في understand().
+        # Each rung: (max_tokens, thinking, effort, rescue). A rescue rung is sent
+        # only after a reply that spent its cap without text.
         OFF = {"type": "disabled"}
-        attempts = [
-            (max_tokens, OFF, None),             # الأفضل: بلا تفكير، سقف كامل
-            (max_tokens, None, None),            # افتراضي النموذج
-        ]
-        # Adaptive-thinking models (Opus 5.5 and kin) refuse thinking off, so on
-        # the Anthropic wire both rungs above send the same request. When the
-        # model spends the whole cap thinking (stop=max_tokens, no text), one
-        # more request at low effort asks it to think less: same cap, a
-        # different request, so it can return the answer the first could not.
-        effort_rung = (not deepseek_wire and _supports_effort(model)
-                       and _sdk_supports(client, "extra_body"))
-        if effort_rung:
-            attempts.append((max_tokens, None, "low"))
+        if deepseek_wire or not supports_thinking:
+            # DeepSeek, or a library that cannot name thinking: the ladder as it was.
+            attempts = [
+                (max_tokens, OFF, None, False),      # الأفضل: بلا تفكير، سقف كامل
+                (max_tokens, None, None, False),     # افتراضي النموذج
+            ]
+            # Adaptive-thinking models refuse a budget, so on the Anthropic wire
+            # both rungs above send the same request. When the model spends the
+            # whole cap thinking (stop=max_tokens, no text), one more request at
+            # low effort asks it to think less: same cap, a different request.
+            effort_rung = (not deepseek_wire and _supports_effort(model)
+                           and _sdk_supports(client, "extra_body"))
+            if effort_rung:
+                attempts.append((max_tokens, None, "low", True))
+        elif _supports_effort(model):
+            # FB-15 (D1-34): adaptive thinking and the model's documented default
+            # effort, both sent and logged (claude-sonnet-5: high, as it ran before).
+            # A budget is refused on these models; the effort is the control, and
+            # the reasoning stop in _call keeps a streamed reply below its cap. The
+            # streamed reasoning is asked as a summary so the stop has a signal.
+            adaptive = {"type": "adaptive"}
+            if guard_settings["fraction"] > 0 and cfg.transport != "create":
+                adaptive["display"] = "summarized"
+            attempts = [(max_tokens, adaptive, _default_effort(model), False),
+                        (max_tokens, adaptive, "low", True)]
+            effort_rung = True
+        elif isinstance(model, str) and _BUDGET_MODELS.match(model):
+            # claude-haiku-4-5 and older think only with a budget: off, said explicitly.
+            attempts = [(max_tokens, OFF, None, False)]
+            effort_rung = False
+        else:
+            # Another model id through this wire: nothing is sent it may not know.
+            attempts = [(max_tokens, None, None, False)]
+            effort_rung = False
         # Live (jobs 67d07028 and 6cd7137f, Opus 5.5): at the model's default
         # effort every plan chunk, repair and openings request spent its whole
         # cap thinking and returned no text; the low-effort request that
@@ -1058,7 +1255,7 @@ def _call_llm_impl(description, model=None, max_tokens=None, truncate=True,
         # is sent first and alone: one paid request per stage instead of two.
         low_first = effort_rung and stage in LOW_EFFORT_FIRST_STAGES
         if low_first:
-            attempts = attempts[-1:]
+            attempts = [(m, t, e, False) for m, t, e, rescue in attempts if rescue][:1]
 
         # §8 إعادة المحاولة محدودة وللأعطال العابرة وحدها. مفتاح مرفوض أو نموذج غير
         # موجود لا يُصلحه التكرار: يستهلك دقائق ورصيداً ثم يعطي الرسالة نفسها متأخّرة.
@@ -1075,8 +1272,9 @@ def _call_llm_impl(description, model=None, max_tokens=None, truncate=True,
         # SDK تعرف `thinking`، أو سقفٌ مختلف — أُرسِل كما كان.
         sent_fingerprints = set()
         thought_out = False        # a reply arrived and spent the cap without text
-        for mt, think, effort in attempts:
-            if effort is not None and not thought_out and not low_first:
+        guarded = None             # FB-15: the reasoning guard stopped a reply (its estimate)
+        for mt, think, effort, rescue in attempts:
+            if rescue and not thought_out:
                 # The effort rung answers a thinking-only reply, not a
                 # transient error: an overload is not cured by thinking less.
                 continue
@@ -1091,6 +1289,8 @@ def _call_llm_impl(description, model=None, max_tokens=None, truncate=True,
             tel["effort_sent"] = effort
             tel["thinking_sent"] = ("thinking" in kw
                                     or "thinking" in kw.get("extra_body", {}))
+            sent_thinking = kw.get("thinking") or kw.get("extra_body", {}).get("thinking")
+            tel["thinking_type"] = sent_thinking.get("type") if isinstance(sent_thinking, dict) else None
             fp = _request_fingerprint(kw)
             if fp in sent_fingerprints:
                 tel["retry_skipped_reason"] = "identical_request"
@@ -1099,13 +1299,43 @@ def _call_llm_impl(description, model=None, max_tokens=None, truncate=True,
                       "one already sent (stage=%s max_tokens=%s thinking=%s "
                       "sdk=%s) — it cannot produce a different result and would "
                       "cost another full budget" % (stage, mt,
-                                                    "off" if tel["thinking_sent"] else "default",
+                                                    _thinking_label(tel),
                                                     sdk_ver))
                 tried -= 1                    # لم يُرسَل شيء: لا تُحتسَب محاولة
                 continue
             sent_fingerprints.add(fp)
             try:
                 msg = _call(kw)
+            except _ThinkingGuardStop as halt:
+                # FB-15: stopped while it was still reasoning, with no visible text.
+                # The tokens it spent are billed as estimated (the reply never
+                # finished, so it carried no usage), and the caller asks for a
+                # smaller piece: the stage's own split (one storey or one wing).
+                g = halt.guard
+                guarded = g.estimate
+                if isinstance(tel.get("_billed"), dict):
+                    import acs_ai_usage as USAGE
+                    from types import SimpleNamespace
+                    try:
+                        served = PROV.endpoint_identity(cfg).get("actual_provider")
+                    except Exception:
+                        served = "unknown"
+                    USAGE.bill(tel["_billed"], USAGE.priced_id(
+                        model, served, PROV.base_host(str(wire_base)) if wire_base else None),
+                        SimpleNamespace(input_tokens=g.input_tokens or 0, output_tokens=g.estimate))
+                text, stop = "", "thinking_guard"
+                tel.update({"stop_reason": stop, "output_tokens": g.estimate,
+                            "input_tokens": g.input_tokens, "max_output_tokens": mt,
+                            "completion_chars": 0, "output_chars": 0, "attempts": tried,
+                            "thinking": _thinking_label(tel), "thinking_tokens": g.estimate,
+                            "thinking_guard": True, "content_blocks": 1, "text_blocks": 0,
+                            "nontext_blocks": 1, "content_block_types": "thinking:1",
+                            "chars_per_output_token": 0.0})
+                print("[ACS-LLM] thinking guard: stage=%s model=%s effort=%s max_tokens=%s "
+                      "reasoning~%s tokens with no visible text — stopped early; "
+                      "a smaller piece is asked" % (stage, model, effort, mt, g.estimate))
+                thought_out = True
+                continue
             except Exception as e:
                 # F-33: العطل المحلّي يُفصَل عن عطل المزوّد هنا، لا بعد أن يصير 502.
                 err = _classify_call_error(e, attempts=tried,
@@ -1129,7 +1359,7 @@ def _call_llm_impl(description, model=None, max_tokens=None, truncate=True,
                       "model=%s max_tokens=%s thinking=%s sdk=%s transport=%s)"
                       " -> %s%s%s%s"
                       % (stage, cfg.provider, cfg.base_host or "default", model,
-                         mt, "off" if tel["thinking_sent"] else "default", sdk_ver,
+                         mt, _thinking_label(tel), sdk_ver,
                          tel.get("transport"), err.code,
                          (" param=%s" % tel["provider_param"])
                          if tel.get("provider_param") else "",
@@ -1168,9 +1398,12 @@ def _call_llm_impl(description, model=None, max_tokens=None, truncate=True,
                         "completion_chars": len(text),
                         "output_chars": len(text),
                         "attempts": tried,
-                        "thinking": "off" if tel["thinking_sent"] else "default"})
+                        "thinking": _thinking_label(tel)})
             tel.update(acct)
             tel.update(_usage_extras(usage))
+            # FB-15: the reasoning share of the output, a count only.
+            tel["thinking_tokens"] = _thinking_tokens(usage)
+            tel["thinking_guard"] = False
             # النسبة الحاسمة في W2: كم حرفاً مرئياً مقابل كل رمز مخرج. هي التي
             # تقول إن كانت رموزُ المخرج وكيلاً عن حجم JSON أم لا.
             _ot = tel.get("output_tokens")
@@ -1180,13 +1413,13 @@ def _call_llm_impl(description, model=None, max_tokens=None, truncate=True,
             print("[ACS-LLM] stage=%s provider=%s host=%s model=%s thinking=%s "
                   "max_tokens=%s stop=%s out_chars=%d out_tokens=%s in_tokens=%s "
                   "blocks=%d types=%s text_blocks=%d nontext_blocks=%d "
-                  "chars_per_out_token=%s%s"
+                  "chars_per_out_token=%s effort=%s thinking_tokens=%s%s"
                   % (stage, cfg.provider, cfg.base_host or "default", model,
-                     "off" if tel["thinking_sent"] else "default", mt, stop, len(text),
+                     _thinking_label(tel), mt, stop, len(text),
                      tel["output_tokens"], tel["input_tokens"],
                      acct["content_blocks"], acct["content_block_types"],
                      acct["text_blocks"], acct["nontext_blocks"],
-                     tel.get("chars_per_output_token"),
+                     tel.get("chars_per_output_token"), effort, tel["thinking_tokens"],
                      "".join(" %s=%s" % (k, v)
                              for k, v in sorted(_usage_extras(usage).items()))))
 
@@ -1204,6 +1437,9 @@ def _call_llm_impl(description, model=None, max_tokens=None, truncate=True,
         sem, code = E.classify_response(stop, len(text),
                                         tel.get("text_blocks") or 0,
                                         tel.get("nontext_blocks") or 0)
+        if guarded is not None and not text.strip():
+            # FB-15: the last reply was stopped reasoning: a ceiling, said as one.
+            sem, code = E.RESP_NO_VISIBLE_OUTPUT, E.ACS_UPSTREAM_NO_VISIBLE_OUTPUT
         tel["response_semantic"] = sem
 
         # الأسبقيّة كما كانت حرفياً: بلا نصّ مرئي، عطلٌ عابر مصنَّف يعلو أي حكم
@@ -1230,7 +1466,9 @@ def _call_llm_impl(description, model=None, max_tokens=None, truncate=True,
                 "استهلك النموذج سقف المخرج (%d رمزاً) في محتوى غير مرئي في "
                 "المرحلة %s ولم يُعِد نصّاً." % (tel.get("max_output_tokens") or 0,
                                                stage),
-                upstream={"provider": cfg.provider, "kind": "no_visible_output",
+                upstream={"provider": cfg.provider,
+                          "kind": "thinking_guard" if tel.get("stop_reason") == "thinking_guard"
+                          else "no_visible_output",
                           "attempts": tried})
 
         # ── عقد سبب التوقّف (§10): الحكم قبل التحليل، لا بعده ────────────────
@@ -1849,10 +2087,13 @@ def _plan_chunk_split(description, chunk, zones_by_id, model, btype, results,
         # W2-C: `rooms` هي المناطق التي اجتازت validate_chunk فعلاً —
         # «المحتوى المكتمل المتحقَّق منه» الذي يطلبه التفويض. عند المزوّد
         # الوكيل تُهمَل هذه الوسائط تماماً ويبقى الحساب كما كان.
+        # FB-15: only the visible text sizes the next parts (the reply's
+        # reasoning tokens are not plan content).
         return PC.measured_zone_rate(ctel.get("output_tokens"), chunk["count"],
                                      rate,
                                      visible_chars=ctel.get("output_chars"),
-                                     completed_zones=len(rooms))
+                                     completed_zones=len(rooms),
+                                     thinking_tokens=ctel.get("thinking_tokens"))
     except E.AcsApiError as err:
         stages.append(_safe_stage(ctel, chunk["count"], PC.STAGE_PLAN_CHUNK,
                                   chunk["index"], err.code))
@@ -1860,8 +2101,10 @@ def _plan_chunk_split(description, chunk, zones_by_id, model, btype, results,
             # The consented request budget is terminal. Do not turn remaining
             # chunks into unresolved rectangles and mask this as bad geometry.
             raise
+        # FB-15: a reply the reasoning guard stopped early is a ceiling too: the
+        # same part is asked again as two smaller ones (a storey, a wing).
         hit_ceiling = (err.code in E.CEILING_CODES
-                       and ctel.get("stop_reason") == "max_tokens")
+                       and ctel.get("stop_reason") in ("max_tokens", "thinking_guard"))
         if hit_ceiling:
             # عند مزوّدٍ رموزُ مخرجه محتوىً: بلغ السقف ⇒ الكلفة الحقيقية
             # للمنطقة **لا تقلّ** عن السقف مقسوماً على عددها. حدٌّ أدنى
@@ -1873,11 +2116,15 @@ def _plan_chunk_split(description, chunk, zones_by_id, model, btype, results,
             # فيُمرَّر ما وصل مرئياً وعددُ ما اكتمل (صفر هنا: لم يُتحقَّق من
             # منطقة واحدة)، وتقرّر الدالّة أن لا قياس ⇒ لا تصغير.
             # الانقطاع يعالجه الشطر أدناه — طلبٌ مختلف فعلاً.
-            rate = PC.measured_zone_rate(ctel.get("max_output_tokens")
+            # FB-15: what the reply spent is measured as visible text only; a
+            # reply with none says nothing about a zone's size.
+            rate = PC.measured_zone_rate(ctel.get("output_tokens")
+                                         or ctel.get("max_output_tokens")
                                          or chunk["budget"],
                                          chunk["count"], rate,
                                          visible_chars=ctel.get("output_chars"),
-                                         completed_zones=0)
+                                         completed_zones=0,
+                                         thinking_tokens=ctel.get("thinking_tokens"))
         halves = PC.split_chunk(chunk, depth) if hit_ceiling else []
         if not halves:
             # نسبة عطل صريحة: الشريحة رقم كذا فشلت بالرمز كذا. لا يُسقط الباقي.

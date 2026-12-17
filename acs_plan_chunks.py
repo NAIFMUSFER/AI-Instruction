@@ -232,7 +232,7 @@ def zone_rate_ceiling():
 
 def measured_zone_rate(out_tokens, zone_count, previous=None,
                        visible_chars=None, completed_zones=None,
-                       tokens_are_content_proxy=None):
+                       tokens_are_content_proxy=None, thinking_tokens=None):
     """كلفة المنطقة كما قاسها ردٌّ فعليّ — لا كما يقدّرها العقد (F-40).
 
     التقدير المعلن أرضيّةٌ لا سقف: النموذج الأوجز من العقد لا يُكافأ بشرائح
@@ -267,8 +267,15 @@ def measured_zone_rate(out_tokens, zone_count, previous=None,
       · وسقفٌ أعلى zone_rate_ceiling(): قياسٌ شاذّ واحد لا يشلّ ما بعده.
       · والرتابة محفوظة: النتيجة لا تنقص أبداً عن `previous`.
 
-    مسار المزوّد الوكيل (anthropic والافتراضي) **لم يُمَسّ**: نفس السطور، نفس
-    الأرقام، بلا سقفٍ جديد ولا وسيطٍ جديد يؤثّر فيه — القاعدة 4.
+    مسار المزوّد الوكيل (anthropic والافتراضي) بقي بلا سقفٍ جديد — القاعدة 4 —
+    وتغيّر فيه أمرٌ واحد (FB-15، أدناه).
+
+    FB-15 · المرئيّ وحده يقيس
+    -------------------------
+    عند المزوّد الوكيل أيضاً تحمل رموزُ المخرج رموزَ التفكير (adaptive thinking):
+    فتُطرح `thinking_tokens` حين يعلنها الرد، وحين لا يعلنها يُقاس من
+    `visible_chars`. وردٌّ بلا نصّ مرئيّ (visible_chars=0) لا يقيس شيئاً. وحين
+    لا يصل أيٌّ منهما يبقى الحساب القديم كما كان.
     """
     base = max(int(previous or 0), estimate_plan_zone_tokens())
     proxy = (_tokens_are_content_proxy_default()
@@ -276,7 +283,14 @@ def measured_zone_rate(out_tokens, zone_count, previous=None,
              else bool(tokens_are_content_proxy))
     if proxy:
         n = max(1, int(zone_count or 0))
-        seen = int(int(out_tokens or 0) / n) + 1
+        visible = int(out_tokens or 0)
+        if type(visible_chars) is int and visible_chars <= 0:
+            return base                 # no visible text: nothing measured
+        if type(thinking_tokens) is int and thinking_tokens >= 0:
+            visible = max(0, visible - thinking_tokens)
+        elif type(visible_chars) is int:
+            visible = min(visible, int(visible_chars / VISIBLE_CHARS_PER_TOKEN) + 1)
+        seen = int(visible / n) + 1
         return max(base, seen)
 
     try:
