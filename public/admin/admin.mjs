@@ -488,8 +488,9 @@ function renderSpend(x, dbError) {
         + count(x.unwatched) + "."));
     }
   }
-  const watcher = (x && x.watcher) || {};
-  if (watcher.message) nodes.push(el("p", "subtle", watcher.message + (watcher.at ? " آخر جولة: " + when(watcher.at) + "." : "")));
+  for (const watcher of [x && x.watcher, x && x.finisher]) {   // the designs watcher; the finisher (FB-23)
+    if (watcher && watcher.message) nodes.push(el("p", "subtle", watcher.message + (watcher.at ? " آخر جولة: " + when(watcher.at) + "." : "")));
+  }
   const alerts = (x && x.alerts) || [];
   nodes.push(alerts.length
     ? table(["تنبيه اليوم", "المسار", "الوقت"], alerts.map((a) => [SPEND_ALERT[a.threshold] || String(a.threshold), a.label, when(a.noted_at)]))

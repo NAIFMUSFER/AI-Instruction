@@ -894,6 +894,47 @@ def spend_watcher():
     return out
 
 
+# FB-23: the server's finisher of designs (acs_design_finisher), counts only.
+FINISHER_MIGRATION = "supabase/migrations/20261217120000_acs_design_finisher.sql"
+FINISHER_ERRORS = {
+    "FINISHER_MISSING": "قاعدة البيانات لا تعرف دوال حفظ التصاميم على الخادم بعد (طبّق " + FINISHER_MIGRATION + ")",
+    "SPEND_KEY_REFUSED": "قاعدة البيانات لا تعرف مفتاح الدفتر بعد (سجّل بصمته كما يقول قسم الإنفاق)",
+    "DESIGNER_NOT_CONFIGURED": "مفتاح Anthropic غير مضبوط على الخادم",
+}
+
+
+def design_finisher():
+    """Whether the server saves a finished design with no page open and releases
+    jobs a dead process left running, in a plain line, and when it last looked
+    (shown by the page as a time). Counts only: no job, project or person."""
+    import acs_design_finisher as FINISHER
+    state = FINISHER.state()
+    out = {"running": state["running"], "at": state["last_run_at"]}
+    later = "يُحفظ التصميم حين تُفتح صفحته، ولا تتحرر مهمة عالقة إلا عند بدء مهمة جديدة في مشروعها أو حذفه."
+    if not state["on"]:
+        out["message"] = "حفظ التصاميم على الخادم متوقف بالإعداد ACS_DESIGN_FINISHER=off: " + later
+    elif SPEND.memory_backend_in_use():
+        out["message"] = "بيئة تطوير أو اختبار: لا يحفظ الخادم التصاميم بنفسه. " + later
+    elif not state["ready"]:
+        out["message"] = ("حفظ التصاميم على الخادم لا يعمل هنا: يلزمه ما يلزم مراقب التصاميم (ACS_SPEND_LEDGER_KEY "
+                          "وACS_AUTH_SUPABASE_URL وACS_AUTH_SUPABASE_PUBLISHABLE_KEY). إلى أن يعمل " + later)
+    elif not state["running"]:
+        out["message"] = "حفظ التصاميم على الخادم لم يبدأ بعد؛ يبدأ مع تشغيل الخادم."
+    elif state["last_error"]:
+        out["message"] = ("حفظ التصاميم على الخادم يعمل، لكن آخر جولة له تعذّرت: "
+                          + FINISHER_ERRORS.get(state["last_error"], "تعذّر الوصول إلى قاعدة البيانات أو إلى المصمم") + ".")
+    else:
+        out["message"] = ("يحفظ الخادم كل 90 ثانية تقريبًا التصميم الذي انتهت جلسته ولو لم تكن صفحته مفتوحة، ويحرر "
+                          "المهام العالقة (بعد 35 دقيقة، والتصميم بعد 3 ساعات). التصاميم الجارية في آخر جولة: "
+                          + str(state["running_last"] or 0) + ". منذ تشغيل الخادم حفظ " + str(state["saved"])
+                          + " وأنهى " + str(state["failed"]) + " دون حفظ، وحرّر " + str(state["released"])
+                          + " مهمة عالقة (في آخر جولة: " + str(state["released_last"] or 0) + ").")
+        if state["release_error"]:
+            out["message"] += (" تعذّر تحرير المهام العالقة في آخر جولة: "
+                               + FINISHER_ERRORS.get(state["release_error"], "تعذّر الوصول إلى قاعدة البيانات") + ".")
+    return out
+
+
 def _cents_value(value):
     try:
         return round(float(value), 2)
@@ -909,7 +950,7 @@ def spend_section(store, actor_id, db_error=None):
            "ceilings_cents": dict(SPEND.CEILING_CENTS, designer=SPEND.designer_reserve_cents()),
            # One AI request at its worst: what a job's hold must cover before each request.
            "worst_request_cents": {p: round(SPEND.request_worst_cents(p), 2) for p in ("quick", "retry", "edit", "reading")},
-           "unwatched": 0, "watcher": spend_watcher()}
+           "unwatched": 0, "watcher": spend_watcher(), "finisher": design_finisher()}
     if store is None and not SPEND.memory_backend_in_use():
         out["error"] = db_error or {"code": "STORE_UNAVAILABLE", "message": "تعذّر قراءة قاعدة البيانات. حاول لاحقًا."}
         return out
