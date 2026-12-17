@@ -224,11 +224,17 @@ class ALightWellStaysOpen(unittest.TestCase):
                              building)
             v1 = S.workspace(store, PROJECT, ACTOR).get(v1_id)
             before = S.view(store, PROJECT, ACTOR)
-            # FE-1 (2026-12-08): the stair room's door reaches past the first riser ACS
-            # draws (test_agent_designer.TheLightWellIsARoom); the void step leaves it, and
-            # its own free step «انقل باب الدرج إلى البسطة» moves it (below).
+            # FE-1 (2026-12-08): the stair room's door reached past the first riser ACS
+            # draws (test_agent_designer.TheLightWellIsARoom). Since the owner's villa
+            # review (2026-12-17) the designer's admission takes the free door step itself,
+            # so V1 is saved with the door on its landing, said in its assumptions.
+            door_notes = ['انتقل باب «الدرج» في ' + where + ' 0.35 م على جداره نفسه، ومعه باب «' + across
+                          + '» المقابل، ليفتح على بسطة الدور لا على درجات القلبة. لم يتغير مقاس أي غرفة.'
+                          for where, across in (('الدور الأرضي', 'مدخل العمارة'),
+                                                ('الدور الأول والدور الثاني', 'بهو الدرج'))]
+            self.assertEqual([n for n in v1.model['meta']['assumptions'] if n.startswith('انتقل باب')], door_notes)
             self.assertEqual([f['code'] for f in before['review_findings'] if f.get('severity') != 'advisory'],
-                             ['PLAN_INTERIOR_VOID'] * 2 + ['STAIR_DOOR_ON_FLIGHT'] * 2)
+                             ['PLAN_INTERIOR_VOID'] * 2)
             result = S.close_voids_version(store, PROJECT, ACTOR, {'action': 'close_voids', 'expected_head': v1.id})
             self.assertNotIn('edit_warnings', result)
             self.assertEqual(result['edit_notes'], [
@@ -236,8 +242,8 @@ class ALightWellStaysOpen(unittest.TestCase):
                 'و«حمام الغرفة الرئيسية» تطل عليه؛ فلم يُجعل مخزنًا ولم يُضم إلى غرفة حتى لا تُسد. '
                 'لم يتغير مقاس أي غرفة.' for where in ('الدور الأرضي', 'الدور الأول والدور الثاني')])
             after = S.view(store, PROJECT, ACTOR)
-            self.assertEqual([f['code'] for f in after['review_findings'] if f.get('severity') != 'advisory'],
-                             ['STAIR_DOOR_ON_FLIGHT'] * 2, 're-checked: only the stair door, no void, stops approval')
+            self.assertEqual([f['code'] for f in after['review_findings'] if f.get('severity') != 'advisory'], [],
+                             're-checked: nothing stops approval')
             new = S.workspace(store, PROJECT, ACTOR).get(after['revision_id']).model
             old = S.workspace(store, PROJECT, ACTOR).get(v1.id).model
             for template in ('level_0', 'level_1'):
@@ -252,30 +258,13 @@ class ALightWellStaysOpen(unittest.TestCase):
             self.assertEqual([r['id'] for r in new['floors'][roof]['rooms'] if r['rect'][0] < x + w - 1e-6
                               and r['rect'][0] + r['rect'][2] > x + 1e-6 and r['rect'][1] < z + d - 1e-6
                               and r['rect'][1] + r['rect'][3] > z + 1e-6], [], 'no roof deck over it')
-            # The door step, free too: the design ends with nothing that stops approval.
+            # The door step already ran at admission: the action has nothing left to move.
             with self.assertRaises(PlanError) as stale:
                 S.stair_door_version(store, PROJECT, ACTOR, {'action': 'stair_door_version', 'expected_head': v1.id})
             self.assertEqual(stale.exception.code, 'STALE_REVISION')
-            doors = S.stair_door_version(store, PROJECT, ACTOR, {'action': 'stair_door_version',
-                                                                 'expected_head': after['revision_id']})
-            self.assertNotEqual(doors['revision_id'], after['revision_id'], 'a new version')
-            self.assertNotIn('edit_warnings', doors)
-            self.assertEqual(doors['edit_notes'], [
-                'انتقل باب «الدرج» في ' + where + ' 0.35 م على جداره نفسه، ومعه باب «' + across + '» المقابل، '
-                'ليفتح على بسطة الدور لا على درجات القلبة. لم يتغير مقاس أي غرفة.'
-                for where, across in (('الدور الأرضي', 'مدخل العمارة'), ('الدور الأول والدور الثاني', 'بهو الدرج'))])
-            last = S.view(store, PROJECT, ACTOR)
-            self.assertEqual([f['code'] for f in last['review_findings'] if f.get('severity') != 'advisory'], [],
-                             're-checked: nothing stops approval')
-            moved = S.workspace(store, PROJECT, ACTOR).get(last['revision_id']).model
-            for template in ('level_0', 'level_1'):
-                self.assertEqual([r['rect'] for r in moved['floors'][template]['rooms']],
-                                 [r['rect'] for r in new['floors'][template]['rooms']], 'no room moves')
-            self.assertEqual(S.workspace(store, PROJECT, ACTOR).get(after['revision_id']).model, new,
-                             'the version before is kept as it was')
             with self.assertRaises(PlanError) as nothing:
                 S.stair_door_version(store, PROJECT, ACTOR, {'action': 'stair_door_version',
-                                                             'expected_head': last['revision_id']})
+                                                             'expected_head': after['revision_id']})
             self.assertEqual(nothing.exception.code, 'PLAN_STAIR_DOOR_NOT_MOVED')
             self.assertIn('لم يتغير شيء', str(nothing.exception))
 

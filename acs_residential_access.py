@@ -664,8 +664,10 @@ WINDOW_ADVISED={'kitchen','dining'}
 HABITABLE_WIDTH={'bedroom','maid_room','driver_room','living','majlis','dining','office'}
 RESIDENTIAL_ROLES={'bedroom','master_bedroom','majlis','maid_room','driver_room'}
 # A window onto these (or onto a space with no wall) looks outdoors: a courtyard, a yard, a porch.
+# roof_terrace and roof_garden are the open roof of an annex storey (acs_validate.OPEN_AIR_ROLES): a
+# guest room's window onto the roof terrace looks outdoors (owner villa review, 2026-12-17).
 OPEN_AIR_ROLES={'courtyard','yard','garden','patio','terrace','balcony','pool','deck','porch','parking',
-                'carport','roof_deck','light_well','open'}
+                'carport','roof_deck','roof_terrace','roof_garden','light_well','open'}
 COURT_ROLES={'courtyard','light_well'}   # open to the sky inside the building (acs_validate.COURT_ROLES)
 ROOM_FINDINGS=('ROOM_NO_EXTERIOR_WINDOW','ROOM_TOO_NARROW')
 ACCEPT_AR={'ROOM_NO_EXTERIOR_WINDOW':'أقبل غرفة بلا نافذة','ROOM_TOO_NARROW':'أقبل غرفة ضيقة'}

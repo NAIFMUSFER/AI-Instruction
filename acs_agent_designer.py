@@ -456,7 +456,11 @@ script that builds building.json, report.md, program.json, checks.json alike).
    storey or room with more than 49 people, needs two exits (two separate
    stairs, or two doors out of the room) whose doors are at least a third of
    the floor's diagonal apart; each stair room must hold its stair for the
-   floor height. Each advisory finding of acs_dwelling_zoning is fixed in
+   floor height. ACS draws a U stair in each stair room, starting at the
+   short end wall the room states as "stair": {"floor_landing_end": "N"}
+   (or "S", "E", "W"; the same end on every floor of the core): put the
+   stair room's doors on that end wall, never on the far end wall (the half
+   landing) and never on a long wall beside the flights. Each advisory finding of acs_dwelling_zoning is fixed in
    the design or explained in meta.assumptions. Apartment parking is
    1.5 stalls per flat (MOMAH 2024, acs_life_safety.apartment_parking): place
    the stalls that fit at grade; when fewer fit, the shortfall is a decision
