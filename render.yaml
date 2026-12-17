@@ -8,6 +8,12 @@ services:
     # الخدمة في منطقة أخرى، وهو أحد أسباب ERR_NAME_NOT_RESOLVED بعد إعادة نشر.
     region: oregon              # starter لا ينام. free ينام بعد 15 دقيقة (بدء بارد ~50 ثانية)
     healthCheckPath: /health
+    # D4-05 (FB-24): from the deploy's SIGTERM to SIGKILL. Render's most is 300 s (it
+    # cannot be set on a service with a persistent disk; this one has none; default 30).
+    # The server drains in it: no new job, running jobs get acs_workspace_http.
+    # SHUTDOWN_GRACE_S to end, and one still running is cut resumable from its
+    # checkpoint. The app's sum stays under this (tests/remediation/test_fb24_deploy_drain.py).
+    maxShutdownDelaySeconds: 300
     envVars:
       # ── سرّي: أدخله يدوياً في لوحة Render، ولا يوضع في أي ملف ──
       - key: ANTHROPIC_API_KEY

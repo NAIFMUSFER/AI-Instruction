@@ -10,6 +10,7 @@ on every storey alike so it stays on one axis, and the change is disclosed.
 Offline: the provider is a stand-in that fails the test if it is called.
 """
 import copy
+import json
 from pathlib import Path
 import sys
 import unittest
@@ -54,15 +55,24 @@ class Job0d5f(unittest.TestCase):
         rules = rules_of(brief, requirements, plot, option)
         before = cores(building, "elevator")
         self.assertEqual(before["typical"], [9.9, 3.1, 2.0, 2.0])
-        out = G.prepare_layout(copy.deepcopy(building), brief, requirements, {"used": 2, "limit": 12}, plot=rules)
+        # FB-14 (D1-31): this layout reaches each flat's second bedroom only through the master
+        # bath or bedroom, so one repair is bought for those two (as in a villa), none for the gap.
+        asked = []
+
+        def unchanged(context, **kw):
+            asked.append(json.loads(context)["findings"])
+            return json.dumps({"floors": json.loads(context)["building"]["floors"]})
+        with patch.object(U, "call_llm", unchanged):
+            out = G.prepare_layout(copy.deepcopy(building), brief, requirements, {"used": 2, "limit": 12}, plot=rules)
+        self.assertEqual([sorted(i["room_ref"][1] for i in found) for found in asked], [["apt-A-bed1", "apt-B-bed1"]])
         lifts = cores(out, "elevator")
         self.assertEqual(len({tuple(r) for r in lifts.values()}), 1, "the lift stays on one axis on every storey")
         lift = lifts["typical"]
         landing = next(r["rect"] for r in out["floors"]["typical"]["rooms"] if r["id"] == "landing-typ")
         self.assertAlmostEqual(lift[1] + lift[3], landing[1], places=6, msg="no gap left")
         kind = dwelling_kind(out, brief, requirements)
-        self.assertEqual([i for i in access_issues(out, doors=False, dwelling=kind)
-                          if i.get("code") == "RESIDENTIAL_ACCESS_DISCONNECTED"], [])
+        self.assertEqual([i["room_ref"][1] for i in access_issues(out, doors=False, dwelling=kind)
+                          if i.get("code") == "RESIDENTIAL_ACCESS_DISCONNECTED"], ["apt-A-bed1", "apt-B-bed1"])
         notes = " ".join(out["meta"].get("assumptions") or [])
         self.assertIn("أُغلقت فجوة صغيرة بين النواة وبسطتها", notes)
         self.assertIn("0.20 م", notes)

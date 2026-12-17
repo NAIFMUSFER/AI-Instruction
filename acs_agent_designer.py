@@ -44,6 +44,9 @@ ENV_NAME = "acs-designer"          # the environment's name is this plus its con
 PILOT_TAG = "designer-pilot"
 PRODUCT_TAG = "designer"           # sessions a signed-in owner starts from the workspace
 MAX_ITERATIONS = 3
+# FB-35: the fix-and-check rounds the designer gives its own checks before it delivers;
+# what still blocks then is listed and ACS saves the design as a draft with its review.
+REPAIR_ROUNDS = 3
 SESSION_BUDGET_CENTS = 800          # $8 per project
 # Owner 2026-11-30: large villas need room to finish the independent review and
 # the «حقائق التصميم» report (a 26-room villa stopped at USD 10 before its report).
@@ -73,6 +76,8 @@ CHECK_FILES = (
     # sandbox counted none: live re-test 2026-12-08 («بدون-قبو-2») reported a shortfall
     # of 9 stalls for a plan that draws 6, with a note on the missing module.
     "acs_brief_check.py", "acs_site_features.py",
+    # FB-35 (D1-66): a lift or shaft drawn off its place below, put back where it can be.
+    "acs_core_align.py",
     # Rooms' bays and chamfers: acs_validate, acs_plan_integrity and acs_report_facts check
     # and measure them through it.
     "acs_room_shape.py",
@@ -319,6 +324,7 @@ Add this folder to sys.path, then import the module that fits the building:
 | (shared) | acs_typology_common | geometry helpers the typology packs import | - |
 | Drawings | acs_drafting_standards | constants and helpers (door widths, stairs, corridors, line weights, text heights, sheets) | door_clear_width_ok, stair_ok, corridor_ok |
 | Every building (life safety) | acs_life_safety | module docstring (rules and sources) | check(b) -> findings; every blocking one is a defect; apartment_parking(flats) |
+| Every building of several storeys (lifts, shafts) | acs_core_align | module docstring | mismatches(b) -> each lift, shaft or stair drawn off its place on the lowest storey, and why one cannot be moved; align_cores(b) -> (b, notes) puts each movable one back, free |
 | Every building (floor no room covers) | acs_plan_integrity | module docstring | interior_voids(b) -> findings: floor inside the building that no room covers, the check ACS's own review runs; every one is a defect (acs_geometry_contract and acs_storey_names are its helpers) |
 | Plot (setbacks, coverage, parking) | acs_plot_rules | DEFAULTS and the module docstring (MOMAH 2024) | use its values, never an assumed "common practice"; it counts the stalls the plan draws (parking rooms and the site's parking surfaces) through its helpers acs_brief_check and acs_site_features |
 | Arabic text in drawings | acs_drawing_text | module docstring | install() before any figure; `python3 acs_drawing_text.py <outputs>` -> check_outputs |
@@ -450,7 +456,14 @@ script that builds building.json, report.md, program.json, checks.json alike).
    acs_plan_integrity.interior_voids and every pack that applies on
    building.json, and on every dwelling acs_dwelling_zoning.check(building,
    brief), brief being the owner's brief as your task gives it. Fix every
-   blocking finding by changing the design, then run the checks again. Life
+   blocking finding by changing the design, then run the checks again; give
+   this fix-and-check loop at most %(rounds)s rounds. A finding still blocking
+   after the last round stays: stop changing the design, list it in checks.json
+   and say it in meta.assumptions in plain Arabic, then deliver. ACS gives
+   every design the same free repairs (a lift or shaft put back over its place
+   below, as acs_core_align does; a stair door slid onto its landing; floor no
+   room covers closed) and saves one that still blocks as a draft with its
+   review; never hide a finding to get past it. Life
    safety is not optional: a residential storey above the third, or any other
    storey or room with more than 49 people, needs two exits (two separate
    stairs, or two doors out of the room) whose doors are at least a third of
@@ -526,6 +539,8 @@ script that builds building.json, report.md, program.json, checks.json alike).
    name no room, count, size or width that is not in it. To draw a stair of
    other risers, state them in its room ("stair": {"risers": n}) first.
    Claim no code compliance beyond the checks you actually ran.
+   Every note for the owner, in meta.assumptions as in report.md, is written in
+   plain Arabic; ids and numbers may stay as they are.
 9. Keep the deliverables in step: whenever building.json changes, draw every
    plan, section, render and the model again and bring report.md up to date
    from it (with edits)
@@ -585,7 +600,8 @@ baseline and authority keys: ACS sets those itself.
 
 All deliverables go in %(out)s. Finish only when every file exists, the checks
 pass, and the drawings, the model and the report show the same building.
-""" % {"checks": CHECKS_DIR, "out": OUTPUTS_DIR, "stamp_ar": STAMP_AR, "stamp_en": STAMP_EN}
+""" % {"checks": CHECKS_DIR, "out": OUTPUTS_DIR, "stamp_ar": STAMP_AR, "stamp_en": STAMP_EN,
+       "rounds": REPAIR_ROUNDS}
 
 
 RUBRIC = """# ACS design rubric (each criterion passes or fails on its own)

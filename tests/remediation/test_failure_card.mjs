@@ -5,6 +5,8 @@ import {ownerText} from '../../public/app/ui/brief-review.mjs';
 // The card's word tables live in failure-words.mjs (FB-15, the page's size cap); the
 // page imports them, so the card's slice runs with them as the page does.
 import * as failureWords from '../../public/app/ui/failure-words.mjs';
+// FB-24's restart wording lives in design-status.mjs.
+import {restartNext} from '../../public/app/ui/design-status.mjs';
 
 // Live QA 2026-11-30. N-5: a hospital design that failed too large to save
 // (INPUT_LIMIT, from before the save said DESIGNER_BUILDING_TOO_LARGE) offered
@@ -26,7 +28,7 @@ function setup({head='R1',answer=null,agree=true,limit=null,scope}={}){
     return nodes.get(id);};
   const context=vm.createContext({...failureWords,
     $:node,pendingJob:null,state:{head,revision_id:head,designer_limit_scope:scope},trialLimit:()=>limit,Event:class{constructor(name){this.type=name;}},ownerWords:ownerText,
-    hasArabic:text=>/[؀-ۿ]/.test(text),
+    hasArabic:text=>/[؀-ۿ]/.test(text),restartNext,
     el:(tag,text,parent,className)=>{const n={tag,textContent:text,className,dataset:{},childElementCount:0,children:[],listeners:{},setAttribute(){},
       addEventListener(type,fn){this.listeners[type]=fn;},append(child){this.children.push(child);this.childElementCount++;}};parent?.append?.(n);return n;},
     fileButtons:(list,job,files)=>{for(const f of files)list.append({tag:'button',textContent:f.filename});},
@@ -224,3 +226,21 @@ console.log('PASS: a plan read that failed gives the drawing\'s way on, never «
   assert.deepEqual(JSON.parse(JSON.stringify(t.card.failedAttempt(state).requirements)),[],'an older job without rows: the words alone');
 }
 console.log('PASS: a failed attempt opened on another device brings back the owner\'s words, rows and plot (L3-6)');
+
+// D4-05 (FB-24): a job a deploy cut (SERVER_RESTART). With saved stages the card offers
+// the resume as for any resumable stop; without them it says to send the same request
+// again, unchanged, never «راجع وصفك»; an edit, to send the same edit again.
+{
+  const t=setup({head:null});
+  t.card.renderLastFailure({id:'J12',kind:'generate',error_code:'SERVER_RESTART',can_resume:false,brief:'فيلا',
+    error_message:'توقف التوليد قبل أن يكتمل لأن الخادم أُعيد تشغيله لتحديثه، فلم تُحفظ نسخة ونسختك كما هي.'});
+  assert.equal(text(t,'cwLastFailureNext'),'الخطوة التالية: أرسل الطلب مرة أخرى بالوصف نفسه؛ لا يلزمك تغيير شيء.');
+  t.node('cwBrief').value='فيلا';
+  t.card.retryAfterFailure();
+  assert.equal(t.statuses.at(-1)[1],'وصفك في خانة الوصف. توقف الطلب السابق لأن الخادم أُعيد تشغيله لتحديثه؛ أرسله مرة أخرى بالوصف نفسه.');
+  t.card.renderLastFailure({id:'J13',kind:'generate',error_code:'SERVER_RESTART',can_resume:true,brief:'فيلا',error_message:'احتُفظ بالمراحل التي اكتملت.'});
+  assert.match(text(t,'cwLastFailureNext'),/^الخطوة التالية: استأنف المراحل المحفوظة/);
+  t.card.renderLastFailure({id:'J14',kind:'chat_edit',error_code:'SERVER_RESTART',can_resume:false,error_message:'توقف التعديل قبل أن يكتمل.'});
+  assert.equal(text(t,'cwLastFailureNext'),'الخطوة التالية: أرسل التعديل مرة أخرى كما هو؛ لا يلزمك تغييره.');
+}
+console.log('PASS: a job a deploy cut is resumed, or sent again unchanged (D4-05)');
