@@ -111,8 +111,10 @@ class TheSpec(unittest.TestCase):
 
     def test_every_word_is_plain_arabic_with_no_number_or_rule(self):
         words = [TS.SPEC["title_ar"], TS.SPEC["line_ar"] % "", TS.SPEC["line_unknown_ar"],
-                 TS.SPEC["stamp_ar"] % "", TS.SPEC["stamp_unknown_ar"], *TS.SPEC["status_ar"].values()]
+                 TS.SPEC["stamp_ar"] % "", TS.SPEC["stamp_unknown_ar"], *TS.SPEC["status_ar"].values(),
+                 TS.SPEC["access_ar"]]
         words += [row["label_ar"] for row in TS.SPEC["rows"].values()]
+        words += [said for row in TS.SPEC["rows"].values() for said in (row.get("status_by_code_ar") or {}).values()]
         for text in words:
             self.assertRegex(text, ARABIC)
             self.assertNotRegex(text, LATIN_OR_DIGIT, text)
@@ -127,9 +129,16 @@ class TheSpec(unittest.TestCase):
         nothing = TS.scope(model, "", [])
         self.assertEqual(nothing["type"], "warehouse")
         self.assertEqual(set(statuses(nothing).values()), {"NOT_CHECKED"}, "the type alone turns nothing green")
-        ran = TS.scope(model, "", ["warehouse_planning"])
-        self.assertEqual({k for k, v in statuses(ran).items() if v == "CHECKED"},
-                         {"docks", "rack_aisles", "warehouse_egress", "clear_height"})
+        # Readiness D1-16 (FB-09): the warehouse notes running check no row by themselves;
+        # each row names the topic measured on this plan, and the clear height under the
+        # structure is never measured (only the wall height is).
+        self.assertEqual(set(statuses(TS.scope(model, "", ["warehouse_planning"])).values()), {"NOT_CHECKED"})
+        ran = TS.scope(model, "", ["warehouse_planning", "warehouse_docks", "warehouse_egress"])
+        self.assertEqual({k for k, v in statuses(ran).items() if v == "CHECKED"}, {"docks", "warehouse_egress"})
+        racks = TS.scope(model, "", ["warehouse_planning", "warehouse_docks", "warehouse_egress", "warehouse_racks"])
+        self.assertEqual({k for k, v in statuses(racks).items() if v == "CHECKED"},
+                         {"docks", "rack_aisles", "warehouse_egress"})
+        self.assertEqual(statuses(racks)["clear_height"], "NOT_CHECKED")
         self.assertEqual(statuses(TS.scope(model, "", ["villa_program", "plot_rules"])), statuses(nothing),
                          "a check of another type turns none of these rows green")
         for type_id in TS.SPEC["types"]:
@@ -180,8 +189,8 @@ class ThroughTheReview(unittest.TestCase):
         result = review(model, case["brief"], case["requirements"])
         self.assertIn("villa_program", result["checks_run"])
         self.assertEqual(statuses(result["type_scope"]),
-                         {"villa_program": "CHECKED", "plot": "CHECKED", "structure": "NOT_CHECKED",
-                          "fire_rating": "NOT_CHECKED", "mep": "NOT_CHECKED"})
+                         dict({rid: "NOT_CHECKED" for rid in TS.SPEC["types"]["villa"]},
+                              villa_program="CHECKED", plot="CHECKED"))
         # The same villa with broken geometry: the villa check never runs, so its row is not checked.
         broken = copy.deepcopy(model)
         first = broken["levels"][0]["template"]
@@ -195,10 +204,18 @@ class ThroughTheReview(unittest.TestCase):
     def test_a_warehouse_whose_checks_ran_shows_them_checked(self):
         result = review(warehouse(), "مستودع على أرض ٨٠ في ١٢٠ متر")
         self.assertIn("warehouse_planning", result["checks_run"])
+        # Readiness D1-16 (FB-09): no rack is drawn and the layout is not a local one, so
+        # the rack aisles were not measured; the clear height under the structure never is.
         self.assertEqual(statuses(result["type_scope"]),
-                         {"docks": "CHECKED", "rack_aisles": "CHECKED", "warehouse_egress": "CHECKED",
-                          "clear_height": "CHECKED", "structure": "NOT_CHECKED", "fire_rating": "NOT_CHECKED",
-                          "mep": "NOT_CHECKED"})
+                         dict({rid: "NOT_CHECKED" for rid in TS.SPEC["types"]["warehouse"]},
+                              docks="CHECKED", warehouse_egress="CHECKED"))
+        # Racks drawn with their aisle are measured, and their row reads checked.
+        racked = warehouse()
+        storage = racked["floors"]["ground"]["rooms"][2]
+        storage["racks"] = [{"kind": "pallet", "rect": [2, 2, 60, 1.2], "aisle": 3.2, "h": 8}]
+        racked_scope = review(racked, "مستودع على أرض ٨٠ في ١٢٠ متر")["type_scope"]
+        self.assertEqual(statuses(racked_scope)["rack_aisles"], "CHECKED")
+        self.assertEqual(statuses(racked_scope)["clear_height"], "NOT_CHECKED")
 
     def test_a_warehouse_only_the_brief_names_is_not_checked_as_one(self):
         # The brief says «مستودع» but the model carries no type: the warehouse checks do not
@@ -207,6 +224,56 @@ class ThroughTheReview(unittest.TestCase):
         self.assertNotIn("warehouse_planning", result["checks_run"])
         self.assertEqual(result["type_scope"]["type"], "warehouse")
         self.assertEqual(set(statuses(result["type_scope"]).values()), {"NOT_CHECKED"})
+
+
+class HonestRows(unittest.TestCase):
+    """Readiness D1-16, D1-23 (FB-09): a row reads checked only when its topic was
+    computed and the result shown, and a checked row says against what."""
+
+    def test_a_code_kept_in_shadow_checks_no_row(self):
+        import acs_type_review as TR
+        shadow = set(TR.SPEC["shadow_reasons"])
+        for name, row in TR.SPEC["rows"].items():
+            codes = set(row["codes"])
+            self.assertTrue(codes & TR.SHOWN or codes <= shadow, name)
+        self.assertNotIn("EGRESS_DEAD_END", TR.SPEC["rows"]["exits"]["codes"])
+        self.assertEqual(TR.SPEC["rows"]["dead_ends"]["codes"], ["EGRESS_DEAD_END"])
+        self.assertNotIn("EGRESS_DEAD_END", TR.SHOWN, "still fired falsely (B7): kept in shadow, so not checked")
+        # Every pack ran: the dead ends are computed and hidden, so their row is not checked.
+        everything = TR.checks(building("school"), list(TR.PACK_CODES))
+        self.assertIn("type_exits", everything)
+        self.assertNotIn("type_dead_ends", everything)
+
+    def test_an_office_reads_its_exits_checked_and_its_dead_ends_not(self):
+        result = review(building("office"), "مبنى مكاتب من دور واحد")
+        rows = {row["id"]: row for row in result["type_scope"]["rows"]}
+        self.assertEqual(rows["exits"]["status"], "CHECKED")
+        self.assertEqual(rows["dead_ends"]["status"], "NOT_CHECKED")
+        self.assertEqual(rows["dead_ends"]["status_ar"], "غير مفحوص")
+        self.assertEqual(rows["exits"]["status_ar"], "فحصته مراجعتنا بحدود تخطيطية مفترضة، لا بكود البناء")
+        self.assertNotIn(rows["exits"]["status_ar"], ("مفحوص",), "a checked row says against what")
+
+    def test_the_plot_on_the_ministry_defaults_says_so(self):
+        on_defaults = TS.scope({"meta": {"type": "villa"}}, "", ["plot_defaults"])
+        on_rules = TS.scope({"meta": {"type": "villa"}}, "", ["plot_rules"])
+        plot = lambda scope: next(r for r in scope["rows"] if r["id"] == "plot")
+        self.assertEqual(plot(on_defaults)["status_ar"], "فحصته مراجعتنا بالقيم العامة لاشتراطات الوزارة، لا باشتراطات أرضك")
+        self.assertEqual(plot(on_rules)["status_ar"], TS.SPEC["status_ar"]["CHECKED"])
+
+    def test_the_rows_d1_19_names_are_listed_not_checked(self):
+        for type_id, rows in (("apartment", ("accessibility", "shared_stair", "windows", "dead_ends")),
+                              ("villa", ("windows", "heights", "setback_works", "dwelling_parking")),
+                              ("warehouse", ("site_traffic", "plot_type", "clear_height"))):
+            for rid in rows:
+                self.assertIn(rid, TS.SPEC["types"][type_id], (type_id, rid))
+                self.assertEqual(TS.SPEC["rows"][rid]["check_codes"], [] if rid != "dead_ends" else ["type_dead_ends"])
+
+    def test_every_review_says_accessibility_was_not_checked(self):
+        for type_id in TS.SPEC["types"]:
+            scope = TS.scope({"meta": {"type": type_id}}, "", [])
+            self.assertEqual(scope["access_ar"], "لم تُفحص متطلبات ذوي الإعاقة", type_id)
+            text = FACTS.type_scope_markdown(scope)
+            self.assertIn("\nلم تُفحص متطلبات ذوي الإعاقة.\n", text, type_id)
 
 
 class EveryPathAgrees(unittest.TestCase):
@@ -245,6 +312,7 @@ class EveryPathAgrees(unittest.TestCase):
         scope = result["type_scope"]
         self.assertEqual((scope["type"], scope["line_ar"]), (None, TS.SPEC["line_unknown_ar"]))
         self.assertEqual(set(statuses(scope).values()), {"NOT_CHECKED"})
+        self.assertEqual(scope["access_ar"], "لم تُفحص متطلبات ذوي الإعاقة")
 
 
 class ReportAndSheets(unittest.TestCase):
@@ -255,8 +323,12 @@ class ReportAndSheets(unittest.TestCase):
         self.assertIn("- عرض ممرات نقل الأسرّة — غير مفحوص\n", text)
         self.assertEqual(text.count("\n- "), len(labels(scope)))
         self.assertEqual(FACTS.type_scope_markdown(None), "")
-        self.assertEqual(FACTS.type_scope_markdown(TS.scope(warehouse(), "", ["warehouse_planning"]))
-                         .count("\n- "), 3, "only the rows not checked are listed")
+        measured = TS.scope(warehouse(), "", ["warehouse_planning", "warehouse_docks", "warehouse_egress"])
+        self.assertEqual(FACTS.type_scope_markdown(measured).count("\n- "), len(labels(measured)),
+                         "only the rows not checked are listed")
+        self.assertEqual(len(labels(measured)), len(TS.SPEC["types"]["warehouse"]) - 2)
+        # Readiness D1-18 (FB-09): the access line closes the section, on every type.
+        self.assertTrue(text.endswith("\n\n" + TS.SPEC["access_ar"] + ".\n"), text[-80:])
         checks = FACTS.checks_summary(json.dumps({"checks": [{"module": "acs_validate", "blocking": [], "advisory": []}]}))
         row = {"state": "SUCCEEDED",
                "checkpoint": {"kind": DW.KIND, "session_id": "s", "review": {"checks": checks, "type_scope": scope}}}
@@ -279,12 +351,15 @@ class ReportAndSheets(unittest.TestCase):
                           revision_id=rev.id, model_hash=rev.model_hash, provenance_hash="p" * 64, schedule=True,
                           brief=rev.brief)
         texts = [op["text"] for op in ops if op["op"] == "text"]
-        self.assertEqual(texts[-2:], [D.CONCEPT_STAMP_AR, "نوع المبنى: مستشفى"])
+        # Readiness D1-18 (FB-09): the access line under the type line, on every sheet.
+        self.assertEqual(texts[-3:], [D.CONCEPT_STAMP_AR, "نوع المبنى: مستشفى", "لم تُفحص متطلبات ذوي الإعاقة"])
         unnamed = D.sheet_ops(draft, sheet, D.Paper(sheet), model=dict(rev.model, meta={}), page_number=1,
                               page_count=1, revision_id=rev.id, model_hash=rev.model_hash, provenance_hash="p" * 64,
                               schedule=True)
-        self.assertEqual(unnamed[-1]["text"], "نوع المبنى: غير مذكور")
-        self.assertEqual(unnamed[:-1], ops[:-1], "only the last line differs")
+        self.assertEqual(unnamed[-2]["text"], "نوع المبنى: غير مذكور")
+        self.assertEqual(unnamed[-1]["text"], TS.access_line())
+        self.assertEqual(unnamed[:-2], ops[:-2], "only the type line differs")
+        self.assertEqual(unnamed[-1]["text"], ops[-1]["text"])
 
 
 class NoTypeChecks(unittest.TestCase):

@@ -16,6 +16,14 @@ Every word the page, report.md and the sheets show comes from the JSON.
   rows(type_id)                 [{id, label_ar, check_codes}] for that type
   scope(model, brief, ran)      the review's "type_scope" payload
   stamp(model, brief)           the sheet's line naming the type
+  access_line()                 «لم تُفحص متطلبات ذوي الإعاقة», said on every
+                                review and every sheet until it is checked (D1-18)
+
+FB-09 (readiness D1-16, D1-19, D1-23): a row is CHECKED only when a check computed
+its topic and showed the result. A check whose result is kept in shadow, or that
+measured nothing on this plan, does not check its row. A CHECKED row says against
+what: assumed planning limits, not the building code (status_ar), or the Ministry's
+general values, not the plot's own (a row's status_by_code_ar).
 
 Types closed during the trial (acs_programs.json "trial_closed", readiness FB-01):
   closed_request(brief, explicit)   {"type", "words", "message"} when a request
@@ -94,13 +102,25 @@ def scope(model, brief, ran):
     words = SPEC["status_ar"]
     out = []
     for row in rows(type_id if type_id in SPEC["types"] else UNKNOWN):
-        status = CHECKED if ran.intersection(row["check_codes"]) else NOT_CHECKED
-        out.append({"id": row["id"], "label_ar": row["label_ar"], "status": status, "status_ar": words[status]})
+        hit = ran.intersection(row["check_codes"])
+        status = CHECKED if hit else NOT_CHECKED
+        said = words[status]
+        by_code = SPEC["rows"][row["id"]].get("status_by_code_ar") or {}
+        if hit and hit <= set(by_code):
+            said = by_code[sorted(hit)[0]]
+        out.append({"id": row["id"], "label_ar": row["label_ar"], "status": status, "status_ar": said})
     result = {"type": type_id, "type_ar": name, "title_ar": SPEC["title_ar"],
-              "line_ar": SPEC["line_ar"] % name if name else SPEC["line_unknown_ar"], "rows": out}
+              "line_ar": SPEC["line_ar"] % name if name else SPEC["line_unknown_ar"], "rows": out,
+              "access_ar": access_line()}
     if no_type_checks(type_id):
         result["no_type_checks_ar"] = SPEC["no_type_checks_ar"]    # D1-17: said, the type not hidden
     return result
+
+
+def access_line():
+    """Readiness D1-18 (interim): no review check looks at accessible use for any
+    building type, so every review and every sheet says so in one line."""
+    return SPEC["access_ar"]
 
 
 def stamp(model, brief=""):
