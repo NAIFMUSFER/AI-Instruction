@@ -2695,14 +2695,14 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **62,507 B** |
-| first-party JavaScript, all modules | **4,464,176 B in 97 modules** |
-| account/sign-in entry (static modules + boot) | **1,236,905 B** |
-|   of which core modules | **1,142,034 B in 36 modules** |
-| additional when the local guest studio is entered | **2,349,362 B in 42 modules** |
+| first-party JavaScript, all modules | **4,468,236 B in 98 modules** |
+| account/sign-in entry (static modules + boot) | **1,237,068 B** |
+|   of which core modules | **1,142,197 B in 36 modules** |
+| additional when the local guest studio is entered | **2,353,259 B in 43 modules** |
 | 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **568,092 B in 12 modules** |
 | optional panels, after local studio entry | **483,624 B in 6 modules** |
 | share of first-party JS deferred from account entry | **72.3 %** |
-| largest single module | **307,070 B of a 307,200 B cap** |
+| largest single module | **307,166 B of a 307,200 B cap** |
 
 Local guest studio modules, in load order:
 
@@ -2717,6 +2717,7 @@ Local guest studio modules, in load order:
 * `public/app/core/site-plan.mjs`
 * `public/app/core/plan-import.mjs`
 * `public/app/core/disciplines.js`
+* `public/app/core/glb-order.mjs`
 * `public/app/generated/runtime.js`
 * `public/app/generated/authoring.js`
 * `public/app/generated/pbr.js`

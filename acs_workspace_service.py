@@ -1027,6 +1027,12 @@ def generation_command(command, *, kept=False):
         asked = BC.extra_level_conflict(brief, requirements) if "source_id" not in out else None
         if asked:
             raise PlanError("BRIEF_EXTRA_LEVEL_UNCLEAR", asked)
+        # FB-08: the stated setbacks and clear room sizes the designer is held to before its
+        # paid start (acs_designer_workspace.fit_refusal), over the confirmed rows.
+        from acs_designer_workspace import fit_refusal
+        refused = fit_refusal(brief, requirements, "التوليد") if "source_id" not in out else None
+        if refused:
+            raise PlanError(*refused)
     if "source_id" not in out:  # an uploaded plan is read as drawn
         _villa_bathrooms_preflight(brief, requirements)
     if "plot" in out:

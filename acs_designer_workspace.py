@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import threading
@@ -372,6 +373,9 @@ def design_command(command):
         raise PlanError("STALE_REVISION", "معرّف النسخة غير صالح.")
     if "requirements" in out:
         out["requirements"] = stated_requirements(out["requirements"], brief)
+    if out.get("source_id") is None:     # FB-08: what the confirmation said, held at the start too
+        stated = out.get("requirements") or []
+        before_design(brief, D.requirements_for(None, stated, brief), stated)
     return out
 
 
@@ -411,7 +415,9 @@ def held_rows(command):
     floor and the lift ACS read in the brief. No job and no provider request."""
     import acs_brief_check as BC
     from acs_workspace_service import checked_command, DESIGNED_METRICS
-    out = checked_command(command, {"brief", "requirements", "source_id"})
+    out = checked_command(command, {"brief", "requirements", "source_id", "quick"})
+    if "quick" in out and out["quick"] is not True:
+        raise PlanError("INVALID_PLAN_COMMAND", "الطلب يحتوي حقولاً غير مدعومة.")
     brief = out.get("brief")
     if out.get("source_id") is not None and isinstance(brief, str) and not brief.strip():
         brief = PLAN_BRIEF
@@ -422,6 +428,8 @@ def held_rows(command):
     closed_types_refused(brief)          # said before the owner confirms the design
     stated = stated_requirements(out["requirements"], brief) if "requirements" in out else []
     rows, read = [], D.requirements_for(None, stated, brief)
+    if out.get("source_id") is None:     # FB-08: an uploaded plan is the request itself
+        before_design(brief, read, stated, ask=out.get("quick") is not True)
     for row in read:
         metric = row.get("metric")
         if metric == "stated_none":        # «لا يوجد ما يُقارن بالتصميم»: no row to hold
@@ -453,6 +461,180 @@ def held_rows(command):
 
 
 HELD_LISTED = 40        # rows the confirmation lists (connected-workspace designHeld)
+
+
+# FB-08 (D1-04, D1-05): asked or refused for free before a paid design, from the owner's own
+# words and fields only (no ACS default and no invented setback): a brief in which ACS reads
+# nothing to design to is asked about; stated setbacks that leave no buildable area in the
+# stated plot, and stated clear room sizes whose total exceeds that area on the stated storeys,
+# are refused with his numbers and a proposal: ACS never reduces a stated size silently. The
+# page (designHeld) says each before the paid dialog; design_command refuses the start too, and
+# the quick generator holds its confirmed rows to the same fit_refusal (generation_command).
+NEEDS_DETAILS = "BRIEF_NEEDS_DETAILS"
+NO_ROOM_LEFT = "BRIEF_SETBACKS_LEAVE_NO_ROOM"
+ROOMS_EXCEED = "BRIEF_ROOMS_EXCEED_PLOT"
+NOTHING_SPENT = "لم يبدأ التصميم ولم يُحتسب عليك شيء."
+_QUESTIONS = {
+    "dwelling": ("كم عدد الأدوار؟", "ما الغرف التي تريدها وكم عددها؟ مثل: 4 غرف نوم ومجلس رجال ومقلط وصالة ومطبخ.",
+                 "ما أبعاد الأرض إن كانت معروفة؟ مثل: أرض 20 × 30 م."),
+    "apartment": ("كم عدد الأدوار؟", "كم شقة في كل دور؟", "ما غرف كل شقة؟ مثل: 3 غرف نوم وصالة ومطبخ وحمامان.",
+                  "ما أبعاد الأرض إن كانت معروفة؟ مثل: أرض 20 × 30 م."),
+    "industrial": ("ما مساحة المبنى أو أبعاده؟ مثل: 40 × 60 م.", "كم الارتفاع الصافي المطلوب؟",
+                   "كم باب أو رصيف تحميل تحتاج؟", "هل تريد مكاتب أو غرفًا أخرى؟ وكم عددها؟"),
+    "other": ("كم عدد الأدوار؟", "ما الفراغات التي تريدها وكم عددها؟ مثل: 6 مكاتب وقاعة اجتماعات ودورتا مياه.",
+              "ما أبعاد الأرض أو مساحة المبنى إن كانت معروفة؟ مثل: أرض 20 × 30 م."),
+}
+_ORDINALS = "١٢٣٤"
+
+
+def _m(value):
+    return ("%.2f" % value).rstrip("0").rstrip(".")
+
+
+def _storeys(n):
+    return "دور واحد" if n == 1 else "دورين" if n == 2 else "%d أدوار" % n
+
+
+def details_question(brief, read, stated=(), what="التصميم"):
+    """The plain questions for a brief in which ACS reads nothing to design to (``read``, the
+    rows D.requirements_for read: only «stated_none»; no number, no unread size or area, no row
+    past the reading limit, no stated field), by the type it names; None when it states anything."""
+    import acs_brief_check as BC
+    # A number is something he stated, read or not («مستودع 40 × 60 م»): the designer reads it.
+    if stated or re.search(r"[0-9\u0660-\u0669\u06F0-\u06F9]", brief) \
+            or any(r.get("metric") != "stated_none" for r in read) or BC.unread_items(brief, read) \
+            or BC.left_unread(brief, stated):
+        return None
+    import acs_programs as P
+    seen = P.read_type(brief)            # «بيت»، «منزل»: a dwelling; «مكتب» read unsure: the general questions
+    kind = seen.get("type")
+    group = ("dwelling" if kind in ("villa", "istiraha") or (kind == "residential" and seen.get("confident"))
+             else "apartment" if kind == "apartment"
+             else "industrial" if P.is_industrial(kind) or kind == "cold_store" else "other")
+    asked = " ".join("%s) %s" % (_ORDINALS[i], q) for i, q in enumerate(_QUESTIONS[group]))
+    said = brief.strip()
+    quoted = "«%s» " % said if len(said) <= 40 else ""
+    return ("وصفك %sلا يذكر ما نصمم عليه: لا عدد أدوار ولا غرف ولا أبعاد. أضف إلى وصفك إجابة سؤال واحد على الأقل "
+            "ثم أعد الطلب: %s %s" % (quoted, asked, NOTHING_SPENT.replace("التصميم", what)))
+
+
+def _plot(rows):
+    """(a, b): the plot's sides in metres the rows state (the step ١ fields, else the brief's
+    «أرض 12 × 20 م»), or None."""
+    side = {r.get("metric"): r.get("expected") for r in rows
+            if r.get("metric") in ("site_width_m", "site_depth_m") and type(r.get("expected")) in (int, float)}
+    if side.get("site_width_m", 0) > 0 and side.get("site_depth_m", 0) > 0:
+        return float(side["site_width_m"]), float(side["site_depth_m"])
+    for r in rows:
+        sides = r.get("sides")
+        if r.get("metric") == "stated_plot_m" and isinstance(sides, list) and len(sides) == 2 \
+                and all(type(v) in (int, float) and v > 0 for v in sides):
+            return float(sides[0]), float(sides[1])
+    return None
+
+
+def _setbacks(rows, brief):
+    """{side: metres} of the setbacks the owner stated (front, back, sides, N, S, E, W; «من
+    كل الجهات» on every side), from the rows, else from the brief; unstated sides are 0."""
+    import acs_brief_check as BC
+    found = [r for r in rows if r.get("metric") == "stated_setback_m"] or \
+        [r for r in BC.extract(brief) if r.get("metric") == "stated_setback_m"]
+    out = {}
+    for r in found:
+        value, side = r.get("expected"), r.get("side")
+        if type(value) not in (int, float) or value < 0:
+            continue
+        for s in ("N", "S", "E", "W") if side == "all" else (side,):
+            if s in ("front", "back", "sides", "N", "S", "E", "W"):
+                out[s] = max(out.get(s, 0.0), float(value))
+    return out
+
+
+def _envelopes(a, b, setbacks):
+    """[(width, depth)] left by the setbacks in an a × b plot, for each way they may lie on it
+    (the street on either pair of sides), or None when relative and compass sides are mixed."""
+    rel = any(s in setbacks for s in ("front", "back", "sides"))
+    compass = any(s in setbacks for s in ("N", "S", "E", "W"))
+    if rel and compass:
+        return None
+    g = setbacks.get
+    if rel:
+        pairs = (2 * g("sides", 0.0), g("front", 0.0) + g("back", 0.0))
+    else:
+        pairs = (g("E", 0.0) + g("W", 0.0), g("N", 0.0) + g("S", 0.0))
+    return [(a - pairs[0], b - pairs[1]), (a - pairs[1], b - pairs[0])]
+
+
+def fit_refusal(brief, rows, what="التصميم"):
+    """(code, plain Arabic) when the owner's own plot, setbacks, storeys and clear room sizes
+    cannot hold the design, else None. Only what he stated counts: with no plot, nothing is
+    checked; with no setback, the plot itself is the area; with no storey count, the rooms
+    are not summed. Rooms are summed clear (his sizes), before walls and corridors, so a total
+    over the area is certain not to fit."""
+    import acs_brief_check as BC
+    from acs_plot_rules import MIN_ENVELOPE_M
+    rows = [r for r in rows or () if isinstance(r, dict)]
+    plot = _plot(rows)
+    if plot is None:
+        return None
+    a, b = plot
+    setbacks = _setbacks(rows, brief)
+    shapes = _envelopes(a, b, setbacks) if setbacks else [(a, b)]
+    if shapes is None:
+        return None
+    left = [(w, d) for w, d in shapes if w >= MIN_ENVELOPE_M and d >= MIN_ENVELOPE_M]
+    plot_text = "%s × %s م" % (_m(a), _m(b))
+    end = NOTHING_SPENT.replace("التصميم", what)
+    if not left:
+        named = "، ".join("%s %s م" % (BC.SIDE_AR.get(s, s), _m(v)) for s, v in setbacks.items() if v)
+        return NO_ROOM_LEFT, ("الارتدادات التي ذكرتها (%s) لا تترك مساحة بناء كافية (أقل من %s م) في أرض %s. "
+                              "راجع الارتدادات أو أبعاد الأرض في وصفك ثم أعد الطلب. %s"
+                              % (named, _m(MIN_ENVELOPE_M), plot_text, end))
+    levels = next((r.get("expected") for r in rows if r.get("metric") == "level_count" and r.get("template") is None
+                   and type(r.get("expected")) is int and r["expected"] > 0), None)
+    if levels is None:
+        return None
+    sized = [r for r in rows if r.get("metric") == "stated_room_size_m" and "per_unit" not in r
+             and not BC.shape_drawn_of(r) and isinstance(r.get("sides"), list) and len(r["sides"]) == 2
+             and all(type(v) in (int, float) and v > 0 for v in r["sides"])]
+    total = sum(r["sides"][0] * r["sides"][1] * (r.get("count") if type(r.get("count")) is int else 1) for r in sized)
+    total += sum(r["expected"] * (r.get("count") if type(r.get("count")) is int else 1) for r in rows
+                 if r.get("metric") == "stated_room_area_m2" and "per_unit" not in r
+                 and type(r.get("expected")) in (int, float) and r["expected"] > 0)
+    low = BC.normal(brief)[0].lower() if isinstance(brief, str) else ""
+    extra = len({m[0] for m in BC.ruled_mentions(low) if BC._counted_extra(m)}) if low and BC.extra_level(low) else 0
+    w, d = max(left, key=lambda s: s[0] * s[1])
+    floor = w * d
+    if total <= floor * (levels + extra) + 1e-6:
+        return None
+    where = ("المساحة التي تتركها الارتدادات التي ذكرتها في أرض %s هي %s × %s م = %s م²" % (plot_text, _m(w), _m(d), _m(floor))
+             if setbacks else "مساحة الأرض %s = %s م²" % (plot_text, _m(floor)))
+    need = max(levels + 1, math.ceil(total / floor - 1e-9) - extra)
+    big = max(sized, key=lambda r: r["sides"][0] * r["sides"][1], default=None)
+    example = ""
+    if big is not None:
+        f = math.sqrt(floor * (levels + extra) / total)
+        name = re.sub(r"^مقاس\s+", "", str(big.get("label") or "").strip()) or "أكبر غرفة"
+        example = ("؛ مثلًا يصبح «%s» %s × %s م على الأكثر بدل %s × %s م إن صغّرت كل الغرف بالنسبة نفسها"
+                   % (name, _m(math.floor(big["sides"][0] * f * 20) / 20), _m(math.floor(big["sides"][1] * f * 20) / 20),
+                      _m(big["sides"][0]), _m(big["sides"][1])))
+    return ROOMS_EXCEED, ("مجموع مساحات الغرف التي ذكرت مقاساتها صافيةً %s م²، و%s في %s%s، قبل الجدران والممرات. "
+                          "لن نصغّر غرفة ذكرت مقاسها دون موافقتك. نقترح أن تجعل المبنى %s على الأقل، "
+                          "أو أن تصغّر الغرف حتى يقل مجموعها عن %s م²%s. عدّل وصفك ثم أعد الطلب. %s"
+                          % (_m(total), where, _storeys(levels),
+                             " مع %s" % ("الدور الإضافي الذي ذكرته" if extra == 1 else "الأدوار الإضافية التي ذكرتها")
+                             if extra else "", _storeys(need), _m(floor * (levels + extra)), example, end))
+
+
+def before_design(brief, read, stated=(), ask=True):
+    """FB-08: refuse, for free, a design the owner's own words cannot start (details_question
+    when ``ask``, then fit_refusal over ``read``, the rows D.requirements_for read)."""
+    question = details_question(brief, read, stated) if ask else None
+    if question:
+        raise PlanError(NEEDS_DETAILS, question)
+    refused = fit_refusal(brief, read)
+    if refused:
+        raise PlanError(*refused)
 
 
 def held_listed(rows, unread=0):

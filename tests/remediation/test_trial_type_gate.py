@@ -754,11 +754,17 @@ class TheReReviewsWords(ProviderCount):
     MALL = "مول تجاري من ثلاثة أدوار فيه مركز طبي ضمن المحلات وسوبر ماركت ومطاعم."
 
     def outcomes(self, brief):
+        # FB-08: the designer asks first about a brief that states nothing (BRIEF_NEEDS_DETAILS);
+        # its paths get one stated storey count, as an answer to that question would add.
+        said = brief + "\nعدد الأدوار: 2"
+        level = {"requirements": [{"id": "stated-level_count", "metric": "level_count", "expected": 2,
+                                   "source": "requested", "source_id": "brief:form", "evidence": "عدد الأدوار: 2",
+                                   "source_span": {"start": len(brief) + 1, "end": len(said)}, "confirmed": True}]}
         out = {}
         for name, call in (("quick", lambda: S.generation_command(generate(brief))),
-                           ("design", lambda: DW.design_command(design(brief))),
+                           ("design", lambda: DW.design_command(design(said, **level))),
                            ("read", lambda: BRIEF.read_command(read(brief + "." * max(0, 20 - len(brief))))),
-                           ("held", lambda: DW.held_rows(held(brief)))):
+                           ("held", lambda: DW.held_rows(dict(held(said), **level)))):
             try:
                 call()
                 out[name] = "ok"
