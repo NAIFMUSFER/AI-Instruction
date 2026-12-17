@@ -6,6 +6,7 @@ all remaining written constraints still go through the normal proposal/review.
 import re
 import acs_apartment_quality as Q
 from acs_brief_check import NEGATION
+import acs_life_safety as LS
 import acs_plan_chunks as PC
 
 ROLES = ('bedroom', 'living', 'kitchen', 'bathroom', 'majlis')
@@ -156,6 +157,8 @@ def manifest(brief, requirements, plot=None):
         out = _plot_manifest(plot, counts, distribution, pilotis, levels, elevator, targets, sized)
         if out is not None and assumed_lift:
             out['envelope']['meta']['assumptions'].append(Q.LIFT_NOTE)
+        if out is not None and LS.second_stair_needed(levels):
+            out['envelope']['meta']['assumptions'].append(LS.SECOND_STAIR_NOTE)
         return out
     zones, templates = [], {}
     for count in sorted(set(distribution)):
@@ -172,6 +175,9 @@ def manifest(brief, requirements, plot=None):
             zones.append({'id':template+'_shared_corridor','role':'corridor','template':template})
         if levels > 1:
             zones.append({'id':template+'_stairs','role':'stairs','template':template,'core_id':'stairs_core'})
+        if LS.second_stair_needed(levels):
+            # Four storeys of flats and more: a second, separate stair (EXIT_COUNT, readiness FB-10).
+            zones.append({'id':template+'_stairs_2','role':'stairs','template':template,'core_id':'stairs_core_2'})
         if elevator:
             zones.append({'id':template+'_elevator','role':'elevator','template':template,'core_id':'elevator_core'})
     if len(zones) > PC.MAX_BUILDING_ZONES:
@@ -180,7 +186,8 @@ def manifest(brief, requirements, plot=None):
         'levels':[{'index':i,'template':templates[n]} for i,n in enumerate(distribution)],
         'meta':{'assumptions':['ارتفاع الدور 3.2 م، وارتفاع الجدار 3 م وسماكته 0.2 م قيم أولية للمراجعة.',
                               'توزيع متماثل للشقق ذات برنامج الغرف نفسه، مع ممر داخلي لكل شقة ومدخل وممر مشتركين.']
-                              + ([Q.LIFT_NOTE] if assumed_lift else []),
+                              + ([Q.LIFT_NOTE] if assumed_lift else [])
+                              + ([LS.SECOND_STAIR_NOTE] if LS.second_stair_needed(levels) else []),
                 'acs_manifest_source':'confirmed_apartment_program',**({'acs_plot':land} if land else {})}}
     return {'kind':'outline','zones':zones,'envelope':envelope,'issues':[],
             'results':[],'pending':PC.group_by_template(zones),'rate':None,'index':0}
@@ -190,7 +197,7 @@ def _plot_manifest(plot, counts, distribution, pilotis, levels, elevator, target
     """Ground and typical templates for a plot-rules generation.
 
     Ground: the building entrance lobby (external door on the street), the
-    stairs and either the ground flats or, with pilotis, the parking hall.
+    stairs (two from four storeys: acs_life_safety.second_stair_needed) and either the ground flats or, with pilotis, the parking hall.
     Typical upper floors: the stair landing (role lobby) and the flats, with
     no entrance lobby and no external door. Up to two flats open directly
     onto the lobby or landing; a common corridor is planned only for more
@@ -211,6 +218,9 @@ def _plot_manifest(plot, counts, distribution, pilotis, levels, elevator, target
     def cores(template):
         if levels > 1:
             zones.append({'id': template+'_stairs', 'role': 'stairs', 'template': template, 'core_id': 'stairs_core'})
+        if LS.second_stair_needed(levels):
+            zones.append({'id': template+'_stairs_2', 'role': 'stairs', 'template': template,
+                          'core_id': 'stairs_core_2'})
         if elevator:
             zones.append({'id': template+'_elevator', 'role': 'elevator', 'template': template, 'core_id': 'elevator_core'})
     upper = distribution if pilotis else distribution[1:]

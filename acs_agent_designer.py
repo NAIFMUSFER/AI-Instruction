@@ -320,7 +320,7 @@ Add this folder to sys.path, then import the module that fits the building:
 | Mosque | acs_typology_mosque | program_text(options) | check(b, options) |
 | Hotel | acs_typology_hotel | program_text(options) | check(b, options) |
 | Clinic, polyclinic, hospital | acs_healthcare_program | room_program_text(typology), planning_policy(typology) | check(b, typology) |
-| Warehouse, logistics | warehouse_planning | - | check(b, requirements=None) |
+| Warehouse, logistics | warehouse_planning | - | check(b, requirements=None); blocking_findings(b, brief, requirements) -> the exit findings ACS's review blocks on (personnel exits, their number, the walk to the nearest) |
 | (shared) | acs_typology_common | geometry helpers the typology packs import | - |
 | Drawings | acs_drafting_standards | constants and helpers (door widths, stairs, corridors, line weights, text heights, sheets) | door_clear_width_ok, stair_ok, corridor_ok |
 | Every building (life safety) | acs_life_safety | module docstring (rules and sources) | check(b) -> findings; every blocking one is a defect; apartment_parking(flats) |
@@ -464,11 +464,21 @@ script that builds building.json, report.md, program.json, checks.json alike).
    below, as acs_core_align does; a stair door slid onto its landing; floor no
    room covers closed) and saves one that still blocks as a draft with its
    review; never hide a finding to get past it. Life
-   safety is not optional: a residential storey above the third, or any other
-   storey or room with more than 49 people, needs two exits (two separate
-   stairs, or two doors out of the room) whose doors are at least a third of
-   the floor's diagonal apart; each stair room must hold its stair for the
-   floor height. ACS draws a U stair in each stair room, starting at the
+   safety is not optional: a building of flats of four storeys or more (the
+   ground counted) needs a second, separate stair: two stair rooms, each with
+   its own core_id and the same rect on every floor from the ground up, both
+   reached from every flat through common circulation, at opposite ends of the
+   floor (one villa or house may keep one stair). Any other storey or room with
+   more than 49 people needs two exits (two separate stairs, or two doors out
+   of the room). Two exits' doors are at least a third of the floor's diagonal
+   apart; each stair room must hold its stair for the floor height. A
+   warehouse's halls have personnel doors to the outside on their own walls
+   (a dock door is not one), as many as the people need (46.5 m2 of storage or
+   9.3 m2 of office per person: one door up to 49 people, two up to 500, three
+   up to 1000, four above), so that no point is more than 76 m walk from the
+   nearest (122 m in a one-storey hall with walls at least 7.3 m high). A
+   common corridor runs between two ways out rather than ending more than
+   6.1 m beyond the last one. ACS draws a U stair in each stair room, starting at the
    short end wall the room states as "stair": {"floor_landing_end": "N"}
    (or "S", "E", "W"; the same end on every floor of the core): put the
    stair room's doors on that end wall, never on the far end wall (the half

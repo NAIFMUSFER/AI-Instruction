@@ -28,7 +28,7 @@
     "warehouse_egress": "personnel exits and the walk to them, or the straight-line lower bound from the outside wall (warehouse_planning.check, when it measured one)",
     "warehouse_racks": "rack aisles drawn with their width, or a local layout's handling route (warehouse_planning.check, only when one of them was measured)",
     "type_exits": "exits per storey and from crowded rooms, their separation, travel and stair width by load (acs_type_review: acs_life_safety and the typology pack's egress)",
-    "type_dead_ends": "dead-end corridors (acs_type_review row dead_ends: EGRESS_DEAD_END, kept in shadow, so it does not read checked)",
+    "type_dead_ends": "dead-end corridors (acs_type_review row dead_ends: EGRESS_DEAD_END, acs_life_safety.dead_ends on every type, advisory until its value is confirmed; readiness FB-10)",
     "type_corridors": "corridor clear width by building type (acs_type_review: the typology pack, acs_healthcare_program)",
     "type_toilets": "toilet counts for the users (acs_type_review: the typology pack's fixtures)",
     "type_bed_corridors": "bed corridors, bed doors and bed lifts of a hospital with bed rooms (acs_type_review: acs_healthcare_program)",

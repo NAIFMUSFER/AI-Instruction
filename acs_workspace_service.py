@@ -476,8 +476,6 @@ def view(store, project_id, actor_id, revision_id=None):
     for item, issue in zip(findings, report.get("issues", [])[:512]):
         if isinstance(issue.get("accept"), str):
             item["accept_room"] = issue["accept"]  # «أقبل غرفة بلا نافذة/ضيقة», this room only (#7)
-        if issue.get("acceptance_gate") is True:
-            item["acceptance_gate"] = True         # FB-01: stops acceptance only; the draft stays
     # Owner 2026-12-01: a room size he stated that the design does not keep is his
     # to approve («مقاس مقترح»), or a new version grown to it (clear_sizes_version).
     sized = {r.get("id"): r for r in brief_size_rows(revision)}
@@ -502,9 +500,6 @@ def view(store, project_id, actor_id, revision_id=None):
                    "not_done": BRIEF.not_done(rows, revision.model, revision.brief),
                    # What the review did not check for this building type (B1).
                    "type_scope": report.get("type_scope")})
-    if isinstance(report.get("acceptance_gate"), dict):
-        # FB-01: a draft «غير قابل للاعتماد», saved and viewable, approval stopped.
-        result["acceptance_gate"] = report["acceptance_gate"]
     plot = meta.get("acs_plot_rules") if isinstance(meta, dict) else None
     if plot is not None:
         from acs_plot_rules import summary
@@ -1394,6 +1389,11 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
                         and not Q.lift_named(brief))
         if assumed_lift:
             prompt += "\n" + Q.LIFT_PROMPT
+        # Four storeys of flats and more: a second, separate stair (EXIT_COUNT blocks
+        # without it, readiness FB-10); the manifests carry its zone.
+        import acs_life_safety as LS
+        if not villa and LS.second_stair_needed(confirmed.get('level_count')):
+            prompt += "\n" + LS.SECOND_STAIR_PROMPT
         if villa:
             prompt += VILLA_ROOM_PROGRAM + villa_program_text(requirements)
         if resume is None or (isinstance(resume,dict) and resume.get('kind') == 'start'):

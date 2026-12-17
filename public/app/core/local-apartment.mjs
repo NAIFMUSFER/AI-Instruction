@@ -1059,6 +1059,10 @@ export const FIXED_DRAFT='درج ومصعد مشتركان في الوسط بي�
 const floorsAr=n=>n===1?'دور واحد':n===2?'دوران':n+(n<=10?' أدوار':' دوراً');
 const flatsAr=n=>n===2?'شقتان':n+(n<=10?' شقق':' شقة');
 const metresAr=n=>String(Number(n.toFixed(2)));
+// Four storeys of flats and more need a second, separate stair (acs_life_safety EXIT_COUNT,
+// readiness FB-10); the free draft draws one, so its review blocks approval until one is added.
+export const SECOND_STAIR_FROM=4;
+export const SECOND_STAIR_LINE='من أربعة أدوار فأكثر يلزم درجان منفصلان للهروب، والمسودة المجانية ترسم درجًا واحدًا؛ فلا تُعتمد حتى يُضاف الدرج الثاني بالتصميم مع المصمم بالذكاء الاصطناعي';
 // The line «فهمنا» shows above the table of room sizes asked and drawn.
 export const SIZES_LINE='مقاسات الغرف: تثبّت المسودة المجانية مقاسات الغرف في كل شقة، فتُرسم كما في الجدول أدناه؛ لتغييرها صمّم مع المصمم بالذكاء الاصطناعي';
 // The guest confirmation card «فهمنا: …», derived from the model that «ارسم» will draw.
@@ -1095,6 +1099,7 @@ export function apartmentConfirmation(model) {
   for(const yard of u.yards||[]) rows.push({key:'yard_'+yard.kind,label:yard.label,value:yard.value,note:yard.note,assumed:false,warn:yard.warn});
   // What the free draft always draws, so that a request the reading misses is no surprise.
   rows.push({key:'fixed',label:'ثابت في المسودة المجانية',value:FIXED_DRAFT,note:null,assumed:false});
+  if(levels>=SECOND_STAIR_FROM) rows.push({key:'escape',label:'درج الهروب',value:SECOND_STAIR_LINE,note:null,assumed:false,warn:true});
   // Requests the free draft cannot honour yet: the visitor sees them before drawing. Room
   // sizes asked and drawn come as a table (sizes); a draft saved before it keeps its sentence.
   const items=u.not_drawn||[];

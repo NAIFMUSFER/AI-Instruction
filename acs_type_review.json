@@ -1,5 +1,5 @@
 {
- "about": "acs_type_review.py: which building-type pack a revision takes, and what each of their finding codes becomes in ACS's review (plan B7). blocking: the code never fired falsely over the evidence models and passes a corpus case, and the quick generators, which do not run the packs, make no plan it would stop (blocking_withheld); a blocking code with no cited source is an owner's rule that names no limit (owner_rule_codes); advisory: it fired only correctly; any other code is a shadow finding, kept in the review result and never shown. The evidence is in the B7 commit message.",
+ "about": "acs_type_review.py: which building-type pack a revision takes, and what each of their finding codes becomes in ACS's review (plan B7). blocking: the code never fired falsely over the evidence models and passes a corpus case, and the quick generators, which do not run the packs, make no plan it would stop (blocking_withheld); a blocking code with no cited source is an owner's rule that names no limit (owner_rule_codes); advisory: it fired only correctly; any other code is a shadow finding, kept in the review result and never shown. The evidence is in the B7 commit message. The exit rules are the exception (readiness FB-10, life_safety_rules_note): their verdict follows acs_life_safety.RULES.",
  "packs": {
   "office": "office",
   "retail": "retail",
@@ -91,6 +91,8 @@
  },
  "blocking": [
   "EGRESS_EXITS_SHORT",
+  "EXIT_COUNT",
+  "EXIT_SEPARATION",
   "GUEST_PATH_THROUGH_BEDROOM",
   "ROOM_EXITS"
  ],
@@ -98,11 +100,10 @@
   "BEDROOM_IN_GUEST_ZONE",
   "BEDROOM_WALL_MAJLIS",
   "EGRESS_CORRIDOR_NARROW",
+  "EGRESS_DEAD_END",
   "EGRESS_EXITS_TOO_CLOSE",
   "EGRESS_STAIR_NARROW",
   "EGRESS_TRAVEL_TOO_LONG",
-  "EXIT_COUNT",
-  "EXIT_SEPARATION",
   "GUEST_PATH_THROUGH_FAMILY",
   "GUEST_WC_FAR",
   "HC_ADJACENCY_MISSING",
@@ -185,35 +186,12 @@
   "UNASKED_STOREY",
   "WOMEN_MAJLIS_NO_WC"
  ],
- "blocking_withheld": {
-  "EXIT_COUNT": "Not in \"blocking\" (the visitor page's own four-storey reference block of flats, riyadh-24x28 in public/app/core/local-apartment.mjs, has one stair, and the designer's sandbox already holds it blocking), but since readiness FB-01 (2026-12-15) it stops acceptance through \"interim_gate\" below: the plan is saved and viewable as a draft «غير قابل للاعتماد», never discarded or failed."
- },
- "interim_gate_note": "Readiness FB-01 (D1-15, D1-32), owner decision: the escape findings below stop the owner's acceptance («الاعتماد») on every path (quick generation, the designer, uploads, imports, edits) until a licensed office confirms the Saudi values; their thresholds stay as the checks hold them and are said as an assumption. A separate acceptance gate, not \"blocking\": the designer's sandbox runs acs_life_safety and warehouse_planning itself, and changing their severities would change what it must fix (loops, failed runs), while the quick generator saves whatever passes geometry admission and never reads the review. acs_plan_review.review() puts each finding in the review's issues (can_approve false, the page's «يمنع الاعتماد»), takes it out of the advisories, and adds \"acceptance_gate\". It applies to a transcription of the owner's file too, and never to a version already approved.",
- "interim_gate": {
-  "codes": ["EXIT_COUNT", "EXIT_SEPARATION", "WAREHOUSE_EGRESS_DISTANCE", "WAREHOUSE_NO_PERSONNEL_EXIT", "WAREHOUSE_HALL_NO_EXIT"],
-  "label_ar": "غير قابل للاعتماد",
-  "line_ar": "حُفظ المخطط مسودةً يمكنك عرضها وتعديلها، لكنه لا يُعتمد حتى تُعالج ملاحظة الهروب في «ملاحظات المراجعة».",
-  "message_ar": "غير قابل للاعتماد: %s. في هذا المخطط: %s %s",
-  "assumption_ar": "الحد المستخدم في هذه القاعدة افتراض تخطيطي حتى يؤكد مكتب هندسي مرخّص القيمة السعودية المعتمدة.",
-  "assumption_rule_ar": "اعتبار هذه الملاحظة مانعة للاعتماد افتراض مؤقت حتى يؤكد مكتب هندسي مرخّص الاشتراط السعودي المعتمد.",
-  "assumption_note": "assumption_ar is said after a rule with a threshold (a number of storeys or occupants, a distance); a rule with none (\"no_threshold\": true) is said with assumption_rule_ar (review N1).",
-  "rules": {
-   "EXIT_COUNT": [
-    {"when": "دور سكني", "rule_ar": "كل دور سكني من الدور الرابع فما فوق يلزمه درجان منفصلان للهروب"},
-    {"when": "49 شخص", "rule_ar": "كل دور يتجاوز عدد شاغليه 49 شخصًا (بحساب 9.3 م² للشخص) يلزمه درجان منفصلان للهروب"},
-    {"rule_ar": "كل دور فوق الأرضي يلزمه درج يصل إليه للهروب", "no_threshold": true}
-   ],
-   "EXIT_SEPARATION": [{"rule_ar": "يلزم أن يتباعد بابا درجي الهروب في الدور ثلث قطر الدور على الأقل"}],
-   "WAREHOUSE_EGRESS_DISTANCE": [{"rule_ar": "يلزم ألا يزيد مسار الهروب من أبعد نقطة في المستودع إلى أقرب مخرج على %s م"}],
-   "WAREHOUSE_NO_PERSONNEL_EXIT": [{"rule_ar": "يلزم المستودع باب للأفراد يُخرج منه إلى الخارج", "no_threshold": true}],
-   "WAREHOUSE_HALL_NO_EXIT": [{"rule_ar": "يلزم صالة المستودع مخرج للأفراد على جدارها الخارجي", "no_threshold": true}]
-  }
- },
+ "blocking_withheld": {},
+ "life_safety_rules_note": "Readiness FB-10 (D1-15, D1-32, D1-64, D1-21): the exit rules' verdict follows acs_life_safety.RULES, where each names its value and the clause it comes from. A rule the repository cites to a clause of the IBC 2015 (the base code of SBC 201-2018), or where the case is unambiguous, blocks: EXIT_COUNT and EXIT_SEPARATION are in \"blocking\" (a building of flats of four storeys or more with one stair, or two stairs too close, cannot be approved on any path; one villa or house may keep one stair; the visitor page's free draft of four storeys or more has one stair and says so, public/app/core/local-apartment.mjs). A value no licensed engineer has yet compared with the Saudi text (verified false) that is not cited, or depends on what a plan does not state (held), is checked and told: EGRESS_DEAD_END is \"advisory\", and setting its row's verified to true makes it block (review() reads acs_life_safety.blocks). Each finding ends with acs_life_safety.note_ar: the international code behind the Saudi code for a blocking rule, ACS's planning note for an advisory one. The warehouse's exit findings (warehouse_planning.blocking_findings) follow the same table. This replaces readiness FB-01's interim acceptance gate, which held these findings as «غير قابل للاعتماد» until this full rule.",
  "owner_rule_codes": {
   "GUEST_PATH_THROUGH_BEDROOM": "Blocks by the owner's rule (plan B8, gap G-20): only guests walking through a bedroom blocks. It states what the doors drawn give, names no limit and claims no regulation, so it carries no assumption note. Over the evidence models it never fired. The corpus case with a guest entrance beside another way in passes it (villas-15), as do the designer's villas with one (villa_v3, designer_villa_pilot); ACS's quick generators draw flats with one door, which it never judges."
  },
  "shadow_reasons": {
-  "EGRESS_DEAD_END": "fired falsely (see the B7 evidence)",
   "FIXTURES_NONE": "fired falsely (see the B7 evidence)",
   "FIXTURES_NOT_SEPARATED": "fired falsely (see the B7 evidence)",
   "FIXTURES_WC_SHORT": "fired falsely (see the B7 evidence)",
@@ -237,7 +215,7 @@
   "HC_FLOW_PUBLIC_DIRTY": "no test or evidence shows it firing correctly",
   "HC_STAFF_CORRIDOR_LONG": "no test or evidence shows it firing correctly"
  },
- "rows_note": "A row reads checked when a pack that ran gives one of its shown codes; with needs, a pack that ran also gives each of those codes (the exits row names the escape distance, so storey exits alone do not check it); the dead-end corridors have a row of their own, so the exits row does not read checked while EGRESS_DEAD_END is computed and kept in shadow (readiness D1-16, FB-09); with roles or role_sets, the plan has a room of one of them (a flow check with no soiled or restricted room, or an entrance check with no flat, looks at nothing).",
+ "rows_note": "A row reads checked when a pack that ran gives one of its shown codes; with needs, a pack that ran also gives each of those codes (the exits row names the escape distance, so storey exits alone do not check it); the dead-end corridors have a row of their own (readiness D1-16, FB-09), checked wherever acs_life_safety's dead-end measure looked at a common corridor on a storey above the ground that needs two exits (pack dead_ends, readiness FB-10, D1-64); a code a pack's finding of which is replaced (replaced_pack_codes) checks no row from that pack; with roles or role_sets, the plan has a room of one of them (a flow check with no soiled or restricted room, or an entrance check with no flat, looks at nothing).",
  "rows": {
   "exits": {
    "check": "type_exits",
@@ -607,6 +585,12 @@
    "UNASKED_BASEMENT",
    "UNASKED_STOREY",
    "WOMEN_MAJLIS_NO_WC"
+  ],
+  "dead_ends": [
+   "EGRESS_DEAD_END"
   ]
+ },
+ "replaced_pack_codes": {
+  "EGRESS_DEAD_END": "the packs' dead-end count (acs_typology_common.dead_end_findings) fired on a flat's own corridor (plan B7); acs_life_safety.dead_ends measures every type's common corridors instead (readiness FB-10, D1-64), so a pack's finding of this code stays in shadow"
  }
 }

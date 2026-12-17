@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { apartmentConfirmation, apartmentDoorPairs, apartmentFromBrief, apartmentFromRevision, apartmentSample } from '../../public/app/core/local-apartment.mjs';
+import { SECOND_STAIR_FROM, SECOND_STAIR_LINE, apartmentConfirmation, apartmentDoorPairs, apartmentFromBrief, apartmentFromRevision, apartmentSample } from '../../public/app/core/local-apartment.mjs';
 import { unclearItems, unclearQuestion } from '../../public/app/core/brief-program.mjs';
 import { stairConnections, validateStairReport } from '../../public/app/core/stairs.mjs';
 import { withDefaultRoof, carryAutoRoof } from '../../public/app/core/roof.mjs';
@@ -671,6 +671,21 @@ for(const request of ['خل المدخل من الجنوب وزيد دور','خ�
   assert.equal(draws(B+'دور واحد فقط',{}),1);
   // FB-04 round 5: an item with words of its own after it is asked about, in the same words.
   assert.equal(asks(B+'3 أدوار، بدون مسبح خاص',{}),unclearQuestion(unclearItems(B+'3 أدوار، بدون مسبح خاص')[0]));
+}
+{
+  // Readiness FB-10: flats of four storeys or more (the ground counted) need a second, separate
+  // stair, and the free draft draws one. «فهمنا» says so before drawing, with a warning tag;
+  // three storeys need no second stair and show no such row.
+  const escapeRow=txt=>apartmentConfirmation(apartmentFromBrief(txt)).rows.find(row=>row.key==='escape');
+  const four=apartmentConfirmation(apartmentFromBrief('عمارة سكنية مبنى 24 × 28 م، 4 أدوار'));
+  const row=four.rows.find(item=>item.key==='escape');
+  assert.ok(row&&row.warn===true&&row.value===SECOND_STAIR_LINE,'four storeys: the second stair is warned');
+  assert.ok(four.warned>=1);
+  assert.equal(SECOND_STAIR_FROM,4);
+  assert.match(SECOND_STAIR_LINE,/درجان منفصلان/);
+  assert.ok(/[؀-ۿ]/.test(SECOND_STAIR_LINE)&&!/[A-Za-z]/.test(SECOND_STAIR_LINE),'plain Arabic');
+  assert.ok(escapeRow('عمارة سكنية مبنى 24 × 28 م، 6 أدوار'),'six storeys too');
+  assert.equal(escapeRow('عمارة سكنية مبنى 24 × 28 م، 3 أدوار'),undefined,'three storeys: no second-stair row');
 }
 assert.equal(JSON.stringify(sample),original,'other local creations leave existing drafts untouched');
 console.log('PASS local apartment: four Arabic briefs, physical cardinal entries, open courtyard and roof, shared circulation, paired apertures, stairs, immutable default source and guarded revisions');

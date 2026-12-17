@@ -408,7 +408,8 @@ def manifest(program, brief, requirements, rules=None):
     foyer and corridor, the building lobby (ground) or stair landing (upper),
     a common corridor for more than two flats, and the vertical core. With a
     stated core position the stairs and lift rectangles are planned here, the
-    same on every floor, so the planner fits rooms around them."""
+    same on every floor, so the planner fits rooms around them. From four
+    storeys a second stair zone is added for the planner to place."""
     import acs_plan_chunks as PC
     levels = program['levels']
     if is_villa(program, brief, requirements) or not levels:
@@ -429,6 +430,8 @@ def manifest(program, brief, requirements, rules=None):
     lift = elevator(program, brief)
     lift_name = 'بئر مصعد محجوز' if lift and lift_reserved(brief) else 'المصعد'
     stairs = len(levels) > 1
+    import acs_life_safety as LS
+    second = LS.second_stair_needed(len(levels))
     core = core_rects(program['core'].get('position'), envelope, lift) if stairs else None
     landing_entries = bool(program['core'].get('landing_entries') or (rules or {}).get('landing_entries'))
     templates, by_signature, zones, placed = [], {}, [], {}
@@ -487,12 +490,17 @@ def manifest(program, brief, requirements, rules=None):
         if stairs:
             own.append({'id': template + '_stairs', 'role': 'stairs', 'template': template, 'core_id': 'stairs_core',
                         'name': 'الدرج'})
+        if second:
+            # Four storeys of flats and more: a second, separate stair the planner places
+            # away from the first (EXIT_COUNT, readiness FB-10); never pre-placed.
+            own.append({'id': template + '_stairs_2', 'role': 'stairs', 'template': template,
+                        'core_id': 'stairs_core_2', 'name': 'الدرج الثاني'})
         if lift:
             own.append({'id': template + '_elevator', 'role': 'elevator', 'template': template,
                         'core_id': 'elevator_core', 'name': lift_name})
         zones.extend(own)
         if core:
-            placed[template] = [z for z in own if z['role'] in CORE_ROLES]
+            placed[template] = [z for z in own if z['role'] in CORE_ROLES and z['core_id'] != 'stairs_core_2']
     if len(zones) > PC.MAX_BUILDING_ZONES:
         return None
     results = []
@@ -519,6 +527,8 @@ def manifest(program, brief, requirements, rules=None):
             brief.replace('أ', 'ا').replace('إ', 'ا') if isinstance(brief, str) else ''):
         from acs_apartment_quality import LIFT_NOTE
         assumptions.append(LIFT_NOTE)
+    if second:
+        assumptions.append(LS.SECOND_STAIR_NOTE)
     meta = {'assumptions': assumptions, 'acs_manifest_source': 'confirmed_floor_program'}
     if land:
         meta['acs_plot'] = land
