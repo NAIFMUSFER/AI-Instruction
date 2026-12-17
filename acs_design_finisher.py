@@ -69,7 +69,7 @@ class FinisherStore(SupabasePlanStore):
     acs_server = True             # acs_spend_ledger: the watcher's functions (WatchBackend)
     acs_finisher = True           # acs_designer_workspace: a job ended by the server
     _EXTRA_ERRORS = {
-        "ACS_FINISHER_JOB_DONE": ("FINISHER_JOB_DONE", "The job is no longer a running design"),
+        "ACS_FINISHER_JOB_DONE": ("FINISHER_JOB_DONE", "لم تعد المهمة تصميمًا جاريًا."),
         "ACS_FINISHER_NOT_THIS_JOB": ("FINISHER_NOT_THIS_JOB", "The version is not this job's"),
         "ACS_FINISHER_INVALID": ("FINISHER_INVALID", "The finisher's write was refused"),
         "ACS_SPEND_REFUSED": ("SPEND_KEY_REFUSED", "The ledger key is not registered"),
@@ -81,7 +81,7 @@ class FinisherStore(SupabasePlanStore):
         super().__init__(base, publishable, "anon", actor_id=actor if isinstance(actor, str) else NOBODY,
                          timeout_s=timeout_s, transport=transport)
         if not isinstance(key, str) or not 32 <= len(key) <= 256:
-            raise PlanError("SPEND_KEY_MISSING", "The ledger key is not set")
+            raise PlanError("SPEND_KEY_MISSING", "مفتاح سجل الإنفاق غير مضبوط على الخادم.")
         self._key = key
         self._job_id = self._project_id = None
         if job is not None:
@@ -123,7 +123,7 @@ class FinisherStore(SupabasePlanStore):
                     if not isinstance(answer, dict) or answer.get("updated") != 1:
                         # Ended meanwhile, by a poll or another process's finisher:
                         # this write did nothing, and its end is not this one's.
-                        raise PlanError("FINISHER_JOB_DONE", "The job is no longer a running design")
+                        raise PlanError("FINISHER_JOB_DONE", "لم تعد المهمة تصميمًا جاريًا.")
                     return None
         raise PlanError("STORE_UNAVAILABLE", "The finisher's store calls its own functions only")
 
