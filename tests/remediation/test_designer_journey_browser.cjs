@@ -263,6 +263,17 @@ async function examples(page,width){
  assert.equal(await page.locator('#cwPaidConfirm').isVisible(),false,'no confirmation is asked for a description over the limit');
  assert.equal((await sessions()).length,before,'nothing is sent');
  if(await page.locator('#cwToastClose').isVisible())await page.locator('#cwToastClose').click();
+ // FB-08 (D1-04): «فيلا» alone is asked plain questions for free, before the paid dialog and any session.
+ await page.locator('#cwBrief').fill('فيلا');
+ await page.locator('#cwDesignFull').click();
+ await statusHas(page,'وصفك «فيلا» لا يذكر ما نصمم عليه');
+ const asked=await page.locator('#cwStatus').textContent();
+ assert.ok(asked.includes('كم عدد الأدوار؟')&&asked.includes('لم يبدأ التصميم ولم يُحتسب عليك شيء.'),asked);
+ assert.equal(await page.locator('#cwPaidConfirm').isVisible(),false,'no paid dialog before he answers');
+ assert.equal((await sessions()).length,before,'nothing is sent');
+ if(width===393&&SHOTS)await page.screenshot({path:path.join(SHOTS,'designer-asks-393.png')});
+ if(await page.locator('#cwToastClose').isVisible())await page.locator('#cwToastClose').click();
+ await page.locator('#cwBrief').fill('ب'.repeat(20001));
  await page.locator('#cwQuickToggle').click();
  assert.equal((await countState()).text,'\u200e20001 من \u200e58000 حرف','the quick generator\'s own limit while it is open');
  await page.locator('#cwQuickToggle').click();

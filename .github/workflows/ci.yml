@@ -101,6 +101,7 @@ jobs:
                    tests/remediation/test_type_review.py \
                    tests/remediation/test_school_counts.py \
                    tests/remediation/test_trial_type_gate.py \
+                   tests/remediation/test_type_routing.py \
                    tests/remediation/test_interim_exit_gate.py \
                    tests/remediation/test_upper_floor_support.py \
                    tests/remediation/test_stacked_support.py \
@@ -149,6 +150,7 @@ jobs:
                    tests/remediation/test_negation_clause.py \
                    tests/remediation/test_negation_requirements.py \
                    tests/remediation/test_extra_level_question.py \
+                   tests/remediation/test_ask_before_designer.py \
                    tests/remediation/test_core_gap_snap.py \
                    tests/remediation/test_layout_unmet_draft.py \
                    tests/remediation/test_landing_off_core.py \
@@ -1292,6 +1294,7 @@ jobs:
             tests/remediation/test_launch_plan_view.mjs \
             tests/remediation/test_guest_invite.mjs \
             tests/remediation/test_building_words.mjs \
+            tests/remediation/test_glb_image_order.mjs \
             tests/remediation/test_trial_type_chips.mjs \
             tests/remediation/test_free_draft_honesty.mjs \
             tests/remediation/test_brief_shape_words.mjs \
