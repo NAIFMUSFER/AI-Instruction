@@ -130,7 +130,9 @@ en-suite share a bathroom entered from that storey's corridor or hall, never onl
 the master's en-suite. Every room touches a corridor, hall, living room or lobby
 of the house itself, never only a bathroom or WC (a bathroom is no passage). The ground storey has
 a guest WC (role bathroom) next to the majlis or the entrance lobby, and the
-majlis is next to the entrance. The kitchen lies on an exterior wall. Use role
+majlis is next to the entrance. The kitchen lies on an exterior wall. Upstairs, put
+each bathroom, kitchen and laundry over a wet room or corridor below where the plan
+allows, not over the majlis, a living or dining room or a bedroom. Use role
 maid_room and driver_room only for confirmed service rooms. Match every confirmed
 room count exactly.
 '''
@@ -2525,10 +2527,12 @@ def _reread_sides(rooms, all_rooms):
 
 
 def _cut_off(building, dwelling):
-    """(template, room id) of every room the doors as drawn do not reach."""
+    """(template, room id) of every room the doors as drawn do not reach (a flat's bedroom
+    reached only through the kitchen or another bedroom, D1-31, is reached)."""
     from acs_residential_access import issues
     return {tuple(i['room_ref']) for i in issues(building, dwelling=dwelling)
-            if i.get('room_ref') and not i.get('via_lift') and not i.get('via_wet') and not i.get('no_way_in')}
+            if i.get('room_ref') and not i.get('via_lift') and not i.get('via_wet') and not i.get('via_room')
+            and not i.get('no_way_in')}
 
 
 def _door_spans(room, side, skip=None, kinds=('doors',)):
@@ -2719,7 +2723,11 @@ def _reach_doors(building, plot, dwelling):
         return False
 
     def others():
-        found = {i.get('message') or i.get('code') for i in detail_issues(building, dwelling)}
+        # A room reached at last may stand behind a bathroom, the kitchen or a bedroom of its
+        # flat (D1-31): that finding goes to the review, and is no reason to leave it cut off.
+        # A villa's room behind a bathroom is still compared, as before.
+        found = {i.get('message') or i.get('code') for i in detail_issues(building, dwelling)
+                 if not i.get('in_flat')}
         if plot is not None:
             found |= {i.get('message') for i in P.opening_findings(building, plot)}
             hard, soft = [], []

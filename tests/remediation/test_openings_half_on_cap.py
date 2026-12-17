@@ -19,7 +19,7 @@ import acs_api_errors as E  # noqa: E402
 import acs_residential_access as A  # noqa: E402
 import acs_residential_generation as R  # noqa: E402
 import acs_understand as U  # noqa: E402
-from test_entrance_door import DONE, GROUND, as_drawn, live, walled_in  # noqa: E402
+from test_entrance_door import DONE, GROUND, as_drawn, entry, live, walled_in  # noqa: E402
 
 BRIEF = "عمارة ثلاثة أدوار في كل دور شقتان"
 
@@ -54,7 +54,7 @@ class OpeningsHalfOnCapTest(unittest.TestCase):
             self.assertLessEqual(abs(len(mine[1]) - len(mine[2])), 1)
             self.assertEqual(len(next(c for c in asked if c["target_template"] == template)["all_rooms"]), len(ids),
                              "a half is still drawn with the whole storey in view")
-        self.assertEqual(A.detail_issues(result), [])
+        self.assertEqual(entry(A.detail_issues(result)), [])   # FB-14: not the D1-31 bedrooms
         print("PASS: a group whose request spent its cap is asked again as two halves and the plan is finished")
 
     def test_a_half_that_spends_its_cap_too_fails_the_stage_as_before(self):
