@@ -611,7 +611,7 @@ class VillaWithUnits(unittest.TestCase):
         flat = [i for i in result['issues'] if i['code'] == 'VILLA_UNIT_INCOMPLETE']
         self.assertEqual(len(flat), 1)
         self.assertIn('الشقة 1 (الدور الأول) بلا مطبخ', flat[0]['message'])
-        self.assertIn('§4-1-5 (1)', flat[0]['message'])
+        self.assertIn('البند 4-1-5 (1)', flat[0]['message'])
         self.assertFalse([i for i in result['issues'] if i['code'].startswith('VILLA_') and i is not flat[0]])
 
     def test_a_flat_with_its_kitchen_passes_the_dwelling_program(self):
@@ -688,7 +688,7 @@ class VillaWithUnits(unittest.TestCase):
         self.assertEqual(len(notes), 1, advisory)
         self.assertIn('تحتاج الفيلا 7 مواقف', notes[0])
         self.assertIn('مسكن المالك و5 شقق', notes[0])
-        self.assertIn('§4-1-4 (11)', notes[0])
+        self.assertIn('البند 1-4 (11)', notes[0])  # FB-09 D1-61: as the Ministry text prints it
         self.assertNotIn('موقف ونصف', notes[0])
         self.assertNotIn('العمارة', notes[0])
         # The same land as an apartment building keeps the 1.5-per-flat count.

@@ -528,6 +528,7 @@ body.acs-connected > :not(#designWorkspace):not(#login):not(script):not(link):no
 #designWorkspace .cw-type-scope h3{margin:0 0 4px;font-size:16px;color:var(--cw-text)}
 #designWorkspace .cw-type-scope p{margin:0 0 6px}
 #designWorkspace .cw-type-scope ul{margin:0;padding-inline-start:20px}
+#designWorkspace .cw-type-scope-access{margin:8px 0 0;font-weight:600;color:var(--cw-text)}
 #designWorkspace .cw-export-level{margin-top:8px;max-width:360px}
 #designWorkspace .cw-export-level select{width:100%}
 #designWorkspace .cw-downloads button{flex:1 1 160px}
