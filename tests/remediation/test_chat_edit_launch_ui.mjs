@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import * as THREE from 'three';
+// The card's helpers that live in their own module (FB-24 moved PLAN_READ_NEXT there).
+import {PLAN_READ_NEXT,restartNext} from '../../public/app/ui/design-status.mjs';
 
 // Launch test round 1 (2026-12-02): the page side of written edits and paid actions.
 // The shipped code is run here against stand-ins; no network, no provider.
@@ -101,7 +103,7 @@ function card({head='R1'}={}){
     classList:{toggle:(name,on)=>{on?classes.add(name):classes.delete(name);},contains:name=>classes.has(name)},
     replaceChildren(){this.children=[];},append(child){this.children.push(child);},focus(){},scrollIntoView(){},dispatchEvent(){}});}return nodes.get(id);};
   const requests=[],statuses=[];
-  const context=vm.createContext({$:node,pendingJob:null,state:{head,revision_id:head},Event:class{},hasArabic:t=>/[؀-ۿ]/.test(t),
+  const context=vm.createContext({$:node,pendingJob:null,state:{head,revision_id:head},Event:class{},hasArabic:t=>/[؀-ۿ]/.test(t),PLAN_READ_NEXT,restartNext,
     el:()=>({append(){},setAttribute(){}}),fileButtons(){},step(){},status:(text)=>statuses.push(text),
     api:async body=>{requests.push(body);return {revision_id:'R2'};},refresh:async()=>{}});
   vm.runInContext(cardSource+';globalThis.__card={renderLastFailure,adoptProposedSize};',context);

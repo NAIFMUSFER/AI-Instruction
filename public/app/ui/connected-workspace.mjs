@@ -18,7 +18,7 @@ import {findingsLine,metricNames,unavailableReasons} from './review-words.mjs';
 import {typeScope} from './type-scope.mjs';
 import {NOT_DONE_LEAD,fillNotDone,notDoneLead,notDoneRows} from './not-done.mjs';
 import {createReferenceConsent} from './reference-consent.mjs';
-import {DESIGN_NOTE,DESIGN_WAIT,DOWNLOAD_KEEP_MS,WHEN,callTimeout,dayText,designDoneText,designOrigin,forgetJob,inLine,modelRefusal,pollDelay,refusedByServer,scrollMotion,transientPoll} from './design-status.mjs';
+import {DESIGN_NOTE,DESIGN_WAIT,DOWNLOAD_KEEP_MS,WHEN,callTimeout,dayText,designDoneText,designOrigin,forgetJob,inLine,modelRefusal,PLAN_READ_NEXT,pollDelay,refusedByServer,restartNext,scrollMotion,transientPoll} from './design-status.mjs';
 // The 3D viewer, its realism layer, album views and three.js load only when 3D is
 // opened (review 2026-11-30, #22): imported with the page, one failed load of three
 // stopped the whole signed-in workspace. 2D review, approval and every download
@@ -2029,11 +2029,6 @@ const OPERATOR_PAUSES=new Set(['ACS_PROVIDER_LIMIT','ACS_UPSTREAM_BILLING','DESI
 // run at once), and it is not one of the account's designs of the day.
 const PROVIDER_STOPS=new Set([...OPERATOR_PAUSES,'DESIGNER_PROVIDER_BUSY']);
 const providerStop=job=>PROVIDER_STOPS.has(job?.error_code);
-// A plan read that failed is about the drawing, never the brief (live QA 2026-11-30).
-const PLAN_READ_NEXT={
-  PLAN_SOURCE_GEOMETRY_INCOMPLETE:'الخطوة التالية: المشكلة في قراءة الصورة لا في وصفك. ارفع صورة أوضح للمخطط (مقصوصة على الرسم، بلا أجزاء من صفحات أخرى)، أو اختر «أعرف طول عنصر واحد في الرسم» بطول تعرفه، ثم أعد القراءة.',
-  PLAN_SOURCE_READ_MALFORMED:'الخطوة التالية: المشكلة في قراءة الصورة لا في وصفك. أعد القراءة بعد قليل؛ الملف محفوظ ولا يلزمك رفعه من جديد.',
-};
 let lastFailure=null;
 function failureReason(job){
   const text=typeof job?.error_message==='string'&&job.error_message.length<=600&&hasArabic(job.error_message)?job.error_message:'';
@@ -2054,6 +2049,7 @@ function failureNext(job){
   if(job.kind==='read_plan')return PLAN_READ_NEXT[job.error_code]||'الخطوة التالية: أعد قراءة المخطط المحفوظ؛ الملف الأصلي محفوظ ولا يلزمك تغيير وصفك.';
   if(job.beyond_quick)return 'الخطوة التالية: اضغط «صمّم المشروع بالكامل» بالوصف نفسه.';
   if(job.can_resume)return 'الخطوة التالية: استأنف المراحل المحفوظة (طلبات جديدة للذكاء الاصطناعي)، أو راجع طلبك وحاول مرة أخرى.';
+  if(restartNext(job))return restartNext(job);
   if(unchangedEdit(job))return UNCHANGED_NEXT_BY[job.outcome]||UNCHANGED_NEXT;
   // Phone QA 2026-12-08 (FV-2): a size the reply reached only past the building line
   // or outside the building was not saved; the way on is a smaller size or a neighbour.
@@ -2175,6 +2171,10 @@ function retryAfterFailure(){
   if(providerStop(job)){
     $('cwBrief').focus();
     status('وصفك محفوظ في خانة الوصف. التوقف كان من جهتنا وأُبلغ فريق ACS؛ حاول بعد قليل بالوصف نفسه.');return;
+  }
+  if(job.error_code==='SERVER_RESTART'){
+    $('cwBrief').focus();
+    status('وصفك في خانة الوصف. توقف الطلب السابق لأن الخادم أُعيد تشغيله لتحديثه؛ أرسله مرة أخرى بالوصف نفسه.');return;
   }
   if(job.kind==='design'&&!tooLarge(job)&&$('cwDesigner')&&!$('cwDesigner').hidden){
     $('cwDesigner').scrollIntoView?.({block:'center'});$('cwDesignFull').focus();

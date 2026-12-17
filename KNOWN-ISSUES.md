@@ -1644,25 +1644,65 @@ Measured in `tests/remediation/test_job_token_lifetime.py`,
 `tests/remediation/test_job_start_token.js`, `tests/remediation/test_auth_gateway.py`
 and on PostgreSQL in `tests/remediation/test_release_dead_job_postgres.py`.
 
-## A deploy left its running jobs holding their projects (audit RO-05, **CLOSED**)
+## A deploy left its running jobs holding their projects (audit RO-05, **CLOSED**; grace changed by D4-05)
 
 Each process has its own random `WORKER_ID`, and a dead job is freed at once only
 by the process that ran it. A deploy ends the old process while its jobs run, so
 their rows stayed `RUNNING` under a `WORKER_ID` no process held, and the member's
 project was locked until the 35-minute stale release.
 
-* **At shutdown the process frees what it cannot finish.** On `lifespan.shutdown`
-  `WorkspaceMiddleware` gives its jobs `SHUTDOWN_GRACE_S` (20 s; Render waits 30 s
-  before it stops the process) to end on their own. Each job still running is then
-  marked `FAILED` / `PROVIDER_OUTCOME_UNKNOWN`, the same outcome
-  `acs_release_dead_job` writes, with that member's own store and only while its row
-  is still `RUNNING` (`acs_workspace_http.release_on_shutdown`). The page says the
-  outcome cannot be confirmed and the request can be sent again.
+* **At shutdown the process frees what it cannot finish.** Each job still running
+  at the end of the grace gets a receipt, written with that member's own store and
+  only while its row is still `RUNNING` (`acs_workspace_http.release_on_shutdown`).
+  Until D4-05 (below) the grace was 20 s and the receipt said
+  `PROVIDER_OUTCOME_UNKNOWN`; it is now 230 s and `SERVER_RESTART`.
 * **A job that ends within the grace keeps its own receipt.**
 * **Still open:** a process killed without a shutdown (out of memory, a crash) is
   freed by the 35-minute release, as before.
 
 Measured in `tests/remediation/test_audit_shutdown_release.py`.
+
+## Every deploy cut the jobs it found (audit D4-05, FB-24, **CLOSED** in the repository; Render takes `render.yaml` at the next deploy)
+
+182 deploys from 1 to 12 December (1 to 34 a day), each a restart of the only
+server. Each gave the running quick generations and edits 20 s and then marked them
+`FAILED` / `PROVIDER_OUTCOME_UNKNOWN`, a code neither resumable nor told plainly; one
+job failed this way on 2 December. `render.yaml` set no `maxShutdownDelaySeconds`, so
+Render waited its default 30 s. And the image started uvicorn under `sh -c` without
+`exec`. The `sh` of the sandbox this was written in (dash 0.5.12) does not replace
+itself with a single `-c` command, so the shell, not uvicorn, was likely the process
+Render signalled. Not checked in the real image.
+
+* **The deploy's wait.** `render.yaml` sets `maxShutdownDelaySeconds: 300`, the most
+  Render allows (1 to 300; not for a service with a persistent disk, which this one
+  has none of). Render sends `SIGTERM` about 60 s after the new instance takes the
+  traffic, and `SIGKILL` 300 s later. The Dockerfile now `exec`s uvicorn with
+  `--timeout-graceful-shutdown 20`.
+* **New jobs are refused.** From `SIGTERM` (a handler chained in front of uvicorn's)
+  or the lifespan shutdown, a job start (generation, resume, written edit, brief
+  reading, design) is refused with `SERVER_RESTART`, 503, `retryable: true`, before
+  any row, quota, money hold or AI request:
+  «يُحدَّث الخادم الآن، فلم يبدأ طلبك ولم يُرسل أي طلب للذكاء الاصطناعي ولم يُحتسب عليك شيء. أرسله مرة أخرى بعد دقيقة؛ وصفك وعملك محفوظان.»
+  The page treats it as a clean refusal (`design-status.mjs` `refusedByServer`).
+* **Running jobs drain.** They have `SHUTDOWN_GRACE_S` (230 s from `SIGTERM`) to end
+  on their own. A job still running is then cut: the money ledger lets it send no
+  further AI request, its worker is stopped (`acs_generation_job.stop_job`), and its
+  own task writes `FAILED` / `SERVER_RESTART`, keeping its checkpoint.
+  `SERVER_RESTART` is in `RESUMABLE_WITH_CHECKPOINT`: with saved stages the member
+  resumes it through the same `generate_and_save` and `_admit_generated` checks as
+  any job; without them the page says to send it again. Its hold is released when it
+  sent no AI request, else settled at what was reserved. A cut edit or brief reading
+  is not counted in the day's 60 edits.
+* **Designs are not cut.** Their run lives in the provider's session; the next
+  process and the finisher (FB-23) advance them.
+* **Still open:** the hourly and daily generation and edit quotas are not given back
+  for a cut job, and a resume counts as a generation. Photoreal renders are not
+  drained. A deploy still cuts a job that runs longer than the grace; the way past
+  that is a separate worker service, not done. Not checked against production logs
+  or a real Render deploy.
+
+Measured in `tests/remediation/test_fb24_deploy_drain.py` (real worker processes and a
+real uvicorn sent `SIGTERM`) and `tests/remediation/test_fb24_restart_page.mjs`.
 
 ## Accessibility (wheelchair) use is not checked (audit ENG-07, **OPEN**, a stated limit)
 
@@ -2695,14 +2735,14 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **62,507 B** |
-| first-party JavaScript, all modules | **4,470,961 B in 98 modules** |
-| account/sign-in entry (static modules + boot) | **1,239,793 B** |
-|   of which core modules | **1,144,922 B in 36 modules** |
+| first-party JavaScript, all modules | **4,472,272 B in 98 modules** |
+| account/sign-in entry (static modules + boot) | **1,241,104 B** |
+|   of which core modules | **1,146,233 B in 36 modules** |
 | additional when the local guest studio is entered | **2,353,259 B in 43 modules** |
 | 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **568,092 B in 12 modules** |
 | optional panels, after local studio entry | **483,624 B in 6 modules** |
-| share of first-party JS deferred from account entry | **72.3 %** |
-| largest single module | **307,166 B of a 307,200 B cap** |
+| share of first-party JS deferred from account entry | **72.2 %** |
+| largest single module | **306,802 B of a 307,200 B cap** |
 
 Local guest studio modules, in load order:
 

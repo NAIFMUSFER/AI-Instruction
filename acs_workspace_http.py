@@ -6,6 +6,7 @@ import json
 import math
 from datetime import datetime, timedelta, timezone
 import re
+import signal
 import threading
 import time
 import uuid
@@ -49,8 +50,11 @@ RESUMABLE_ERRORS = frozenset({"PLAN_DETAIL_INCOMPLETE", "PLAN_LAYOUT_INCOMPLETE"
 # stage again and meet the same cap or deadline.
 # A reply that spent the whole cap thinking (no visible text) is the same case:
 # the stage met its output cap, and the low-effort rung can answer it now.
+# D4-05 (FB-24): a job a deploy cut (SERVER_RESTART, release_on_shutdown) is the
+# same case too: its worker was stopped by the server, not by its own work.
+SERVER_RESTART = "SERVER_RESTART"
 RESUMABLE_WITH_CHECKPOINT = frozenset({"ACS_UPSTREAM_TRUNCATED", "ACS_TIMEOUT",
-                                       "ACS_UPSTREAM_NO_VISIBLE_OUTPUT"})
+                                       "ACS_UPSTREAM_NO_VISIBLE_OUTPUT", SERVER_RESTART})
 
 
 MAX_PROVIDER_CALLS = 12        # the most one quick generation may use, resumes included
@@ -563,12 +567,38 @@ def _deliver_lost(store, project_id, row):
 
 # Audit RO-05: a deploy ends this process while its jobs run. Their rows stayed RUNNING
 # under this WORKER_ID, which the next process cannot release (it has its own), so the
-# project stayed locked until the 35-minute stale release. At shutdown each job gets
-# SHUTDOWN_GRACE_S to end on its own (Render waits 30 s before it stops the process);
-# each one still running is then marked FAILED with PROVIDER_OUTCOME_UNKNOWN, what
-# acs_release_dead_job would write, with its own member's token and only while its row
-# is still RUNNING. The page then says the server stopped and the request can be sent again.
-SHUTDOWN_GRACE_S = 20.0
+# project stayed locked until the 35-minute stale release.
+#
+# D4-05 (FB-24): 182 deploys from 1 to 12 December (up to 34 a day), and each one cut
+# the jobs it found with a 20 s grace. Render sends SIGTERM to the old instance about
+# a minute after the new one takes the traffic, and SIGKILL maxShutdownDelaySeconds
+# later (render.yaml: RENDER_SHUTDOWN_DELAY_S, Render's most). From SIGTERM, or the
+# app's shutdown hook when no signal was seen, this process drains:
+# - it admits no new job: a start is refused with SERVER_RESTART (503, retryable, in
+#   Arabic) before any row, quota, hold or AI request (_refuse_while_draining);
+# - each running job has until SHUTDOWN_GRACE_S after the drain began to end on its own;
+# - a job still running then is cut (_cut_job): the money ledger lets it send no
+#   further AI request, its worker is stopped, and its own task writes its receipt,
+#   FAILED with SERVER_RESTART, keeping the checkpoint its finished stages wrote. With
+#   a checkpoint it is resumed like any other (RESUMABLE_WITH_CHECKPOINT: the same
+#   generate_and_save and the same checks); without one the page says to send it
+#   again. Its hold is released when it sent no AI request, else kept at no less than
+#   its reservation (_settle_cut);
+# - a receipt still unwritten RELEASE_WAIT_S later is written here, what
+#   acs_release_dead_job would write, with the job's own member's token and only
+#   while its row is still RUNNING, so the next process finds the project free.
+# A design is never cut: its run lives in its Managed Agents session, which the next
+# process's polls and finisher advance (FB-23); it is not in RUNNING_RECEIPTS.
+# The worst case, with no signal seen (the drain begins at the lifespan shutdown):
+# HTTP_DRAIN_S + SHUTDOWN_GRACE_S + RELEASE_WAIT_S + RELEASE_WRITE_S, under
+# RENDER_SHUTDOWN_DELAY_S (tests/remediation/test_fb24_deploy_drain.py reads both files).
+RENDER_SHUTDOWN_DELAY_S = 300  # render.yaml maxShutdownDelaySeconds: from SIGTERM to SIGKILL
+HTTP_DRAIN_S = 20              # Dockerfile: uvicorn --timeout-graceful-shutdown, before the lifespan shutdown
+SHUTDOWN_GRACE_S = 230.0       # from the drain's start, for the running jobs to end on their own
+RELEASE_WAIT_S = 15.0          # for the jobs cut to write their own receipts
+RELEASE_WRITE_S = 25.0         # the last writes: a hold (two ledger calls) and a receipt, 8 s each at most
+DRAIN = {"since": None, "by": None}
+CUT_JOBS = {}          # job_id -> None (cut), "receipt" (it wrote its own) or "released" (written here)
 RUNNING_RECEIPTS = {}  # job_id -> (store, project_id) while its task runs
 # FB-02: the money ledger's reservation of each job this process runs, by job
 # id (_job_hold). Settled when the job ends, at shutdown, or by the database
@@ -625,46 +655,164 @@ def _spend_path(command):
     return "retry" if command.get("resume_job_id") else "quick"
 
 
-def _settle_shutdown(store, job_id):
-    """A job this process cannot finish: its measured spend is reported, and the
-    hold is kept at no less than its reservation (the last request's cost may
-    not be counted yet)."""
-    held = JOB_HOLDS.pop(job_id, None)
-    if not held:
-        return
-    measure = held.get("measure")
-    cents = SPEND.measured_cents(measure.view()) if measure is not None else None
+def _settle_cut(store, held, measure_view=None):
+    """The hold of a job cut at shutdown: released when the job let no AI request
+    go and measured none (each request asks the gate first, and a cut job is let
+    go no more): nothing was sent. Else its measured spend is reported and the
+    hold kept at no less than its reservation (the request the worker was stopped
+    in may not be counted yet)."""
+    with held["lock"]:
+        held["stopped"] = held["stopped"] or SERVER_RESTART
+        granted = held["granted"]
+    if measure_view is None and held.get("measure") is not None:
+        measure_view = held["measure"].view()
+    requests = measure_view.get("requests") if isinstance(measure_view, dict) else None
+    if granted == 0 and not requests and not held.get("reported"):
+        return SPEND.release(store, held["hold"], path=held["path"])
+    cents = SPEND.measured_cents(measure_view) if measure_view is not None else None
     if cents is not None:
         SPEND.report(store, held["hold"], cents, 0, path=held["path"])
-    SPEND.settle(store, held["hold"], None, path=held["path"])
+    return SPEND.settle(store, held["hold"], None, path=held["path"])
 
 
-async def release_on_shutdown(tasks, grace=None):
-    """Free the projects of the jobs this process cannot finish; returns how many."""
+def _settle_shutdown(store, job_id):
+    """A job this process cannot finish: settled as a cut job (_settle_cut)."""
+    held = JOB_HOLDS.pop(job_id, None)
+    if held:
+        _settle_cut(store, held)
+
+
+def begin_drain(by):
+    """Stop admitting jobs, once; the grace counts from here. True the first time."""
+    if DRAIN["since"] is not None:
+        return False
+    DRAIN.update(since=time.monotonic(), by=by)
+    return True
+
+
+def reset_drain():
+    """A process that starts admits jobs (also each test's app)."""
+    DRAIN.update(since=None, by=None)
+    CUT_JOBS.clear()
+
+
+def _drain_started():
+    LOG.info("workspace_drain_started", by=DRAIN["by"], running=len(RUNNING_RECEIPTS),
+             grace_s=SHUTDOWN_GRACE_S)
+
+
+DRAIN_MESSAGE = HTTP.SERVER_RESTART_MESSAGE    # 503, retryable (acs_plan_http)
+
+
+def _refuse_while_draining():
+    """A job start while this process drains: refused before any row, quota, hold
+    or AI request (the new instance already takes the traffic)."""
+    if DRAIN["since"] is not None:
+        raise PlanError(SERVER_RESTART, DRAIN_MESSAGE)
+
+
+def _install_drain_signal(loop):
+    """SIGTERM starts the drain at once: uvicorn's own handler (installed before
+    the lifespan starts) then stops the server and waits HTTP_DRAIN_S for open
+    requests before the lifespan shutdown. Chained: the handler that was there
+    still runs. Left as it is off the main thread, or where no handler was set
+    (a test's process). True when installed."""
+    if threading.current_thread() is not threading.main_thread():
+        return False
+    previous = signal.getsignal(signal.SIGTERM)
+    if not callable(previous) or getattr(previous, "acs_drain", False):
+        return False
+
+    def on_sigterm(signum, frame):
+        if begin_drain("sigterm"):
+            try:
+                # Logged by the event loop, never inside the signal handler.
+                loop.call_soon_threadsafe(_drain_started)
+            except RuntimeError:
+                pass
+        previous(signum, frame)
+
+    on_sigterm.acs_drain = True
+    signal.signal(signal.SIGTERM, on_sigterm)
+    return True
+
+
+def _cut_job(job_id):
+    """A job still running at the grace's end: the money ledger lets it send no
+    further AI request, and its worker is stopped (its run then ends as a worker
+    that died, and no further run of it starts). Returns how many workers stopped."""
+    held = JOB_HOLDS.get(job_id)
+    if held is not None:
+        with held["lock"]:
+            held["stopped"] = held["stopped"] or SERVER_RESTART
+    from acs_generation_job import stop_job
+    return stop_job(job_id)
+
+
+def _cut_by_restart(job_id, exc=None):
+    """A job the drain cut, or whose worker a signal ended while this process was
+    stopping (a platform that signals every process of the service)."""
+    if job_id in CUT_JOBS:
+        return True
+    from acs_generation_job import JobError
+    code = getattr(exc, "exit_code", None)
+    return DRAIN["since"] is not None and isinstance(exc, JobError) and type(code) is int and code < 0
+
+
+async def _release_receipt(job_id, store, project_id):
+    """The receipt of a cut job that could not write its own: 1 when written."""
+    payload = {"state": "FAILED", "error_code": SERVER_RESTART,
+               "finished_at": datetime.now(timezone.utc).isoformat()}
+    try:
+        await asyncio.to_thread(_settle_shutdown, store, job_id)
+    except Exception as exc:  # noqa: BLE001 - the ledger keeps the hold; the release goes on
+        LOG.warn("workspace_shutdown_settle_failed", request_id=job_id, cause=type(exc).__name__)
+    try:
+        written = await asyncio.to_thread(
+            store._request, "PATCH", "/rest/v1/acs_workspace_jobs?project_id=eq." + project_id
+            + "&select=id,state&state=eq.RUNNING&id=eq." + job_id, payload, prefer="return=representation")
+    except Exception as exc:  # noqa: BLE001 - one job's store never stops the others
+        LOG.warn("workspace_shutdown_release_failed", request_id=job_id,
+                 cause=str(getattr(exc, "code", type(exc).__name__))[:80])
+        return 0
+    if not (isinstance(written, list) and written):
+        return 0
+    CUT_JOBS[job_id] = "released"
+    UNDELIVERED.pop(job_id, None)
+    LOG.info("workspace_job_released_at_shutdown", request_id=job_id, error_code=SERVER_RESTART)
+    return 1
+
+
+async def release_on_shutdown(tasks, grace=None, release_wait=None):
+    """Drain this process's jobs (above). Returns how many were cut and marked
+    FAILED with SERVER_RESTART, by their own receipt or here."""
+    if begin_drain("shutdown"):
+        _drain_started()
+    if grace is None:
+        grace = SHUTDOWN_GRACE_S - (time.monotonic() - DRAIN["since"])
     pending = [task for task in list(tasks) if not task.done()]
-    if pending:
-        await asyncio.wait(pending, timeout=SHUTDOWN_GRACE_S if grace is None else grace)
-    released = 0
-    for job_id, (store, project_id) in list(RUNNING_RECEIPTS.items()):
-        payload = {"state": "FAILED", "error_code": "PROVIDER_OUTCOME_UNKNOWN",
-                   "finished_at": datetime.now(timezone.utc).isoformat()}
-        try:
-            await asyncio.to_thread(_settle_shutdown, store, job_id)
-        except Exception as exc:  # noqa: BLE001 - the ledger keeps the hold; the release goes on
-            LOG.warn("workspace_shutdown_settle_failed", request_id=job_id, cause=type(exc).__name__)
-        try:
-            written = await asyncio.to_thread(
-                store._request, "PATCH", "/rest/v1/acs_workspace_jobs?project_id=eq." + project_id
-                + "&select=id,state&state=eq.RUNNING&id=eq." + job_id, payload, prefer="return=representation")
-        except Exception as exc:  # noqa: BLE001 - one job's store never stops the others
-            LOG.warn("workspace_shutdown_release_failed", request_id=job_id,
-                     cause=str(getattr(exc, "code", type(exc).__name__))[:80])
-            continue
-        if isinstance(written, list) and written:
-            released += 1
-            UNDELIVERED.pop(job_id, None)
-            LOG.info("workspace_job_released_at_shutdown", request_id=job_id)
-    return released
+    if pending and grace > 0:
+        await asyncio.wait(pending, timeout=grace)
+    cut = [job_id for job_id in list(RUNNING_RECEIPTS) if job_id not in CUT_JOBS]
+    for job_id in cut:
+        CUT_JOBS[job_id] = None
+    if cut:
+        stopped = await asyncio.gather(*(asyncio.to_thread(_cut_job, job_id) for job_id in cut),
+                                       return_exceptions=True)
+        for job_id, outcome in zip(cut, stopped):
+            if isinstance(outcome, BaseException):
+                LOG.warn("workspace_job_cut_failed", request_id=job_id, cause=type(outcome).__name__)
+        pending = [task for task in list(tasks) if not task.done()]
+        if pending:
+            await asyncio.wait(pending, timeout=RELEASE_WAIT_S if release_wait is None else release_wait)
+    left = list(RUNNING_RECEIPTS.items())
+    if left:
+        await asyncio.gather(*(_release_receipt(job_id, store, project_id)
+                               for job_id, (store, project_id) in left))
+    marked = sum(1 for job_id in set(cut) | {job_id for job_id, _ in left} if CUT_JOBS.get(job_id))
+    LOG.info("workspace_drain_finished", by=DRAIN["by"], cut=len(cut), marked=marked,
+             unwritten=len(RUNNING_RECEIPTS), seconds=round(time.monotonic() - DRAIN["since"], 1))
+    return marked
 
 
 def _release_unknown(store, project_id, row):
@@ -817,6 +965,13 @@ def _job_view(row):
     kind = _kind_of(row)
     if kind:
         view["job"]["kind"] = kind
+    if failed and row.get("error_code") == SERVER_RESTART and not DESIGNER.is_designer(row):
+        # D4-05: a job a deploy cut. An edit or a reading keeps no stages: it is sent
+        # again. A generation with saved stages is resumed; without them, sent again.
+        if chat or reading:
+            view["job"]["can_resume"] = False
+        else:
+            view["job"]["error_message"] = _restart_message(row, view["job"]["can_resume"])
     if failed and SERVICE.unchanged_outcome(row):
         view["job"]["outcome"] = SERVICE.unchanged_outcome(row)
     kept = SERVICE.proposal_of(row)
@@ -859,6 +1014,26 @@ def _job_view(row):
     if view["job"]["choice"] and view["job"]["choice"]["adopted_revision_id"]:
         view["job"]["error_message"] = "اعتُمدت النسخة المولّدة كنسخة جديدة. تعديلك السابق محفوظ في سجل النسخ ويمكن استعادته."
     return view
+
+
+RESTART_RESUME_MESSAGE = ("توقف التوليد قبل أن يكتمل لأن الخادم أُعيد تشغيله لتحديثه. احتُفظ بالمراحل التي اكتملت، "
+                          "ونسختك كما هي؛ استأنف المراحل المحفوظة لإكمال ما بقي.")
+RESTART_AGAIN_MESSAGE = ("توقف التوليد قبل أن يكتمل لأن الخادم أُعيد تشغيله لتحديثه، فلم تُحفظ نسخة ونسختك كما هي. "
+                         "أرسل الطلب مرة أخرى بالوصف نفسه؛ لا يلزمك تغيير شيء.")
+RESTART_READ_RESUME_MESSAGE = ("توقفت قراءة المخطط قبل أن تكتمل لأن الخادم أُعيد تشغيله لتحديثه. احتُفظ بالمراحل "
+                               "التي اكتملت والملف محفوظ؛ استأنفها لإكمال القراءة.")
+RESTART_READ_AGAIN_MESSAGE = ("توقفت قراءة المخطط قبل أن تكتمل لأن الخادم أُعيد تشغيله لتحديثه، فلم تُحفظ نسخة. "
+                              "الملف محفوظ؛ أعد قراءة المخطط ولا يلزمك رفعه من جديد.")
+
+
+def _restart_message(row, resumable):
+    """A generation or a plan reading a deploy cut (SERVER_RESTART): what happened,
+    what was kept, the next step, and what it used."""
+    if _kind_of(row) == "read_plan":
+        text = RESTART_READ_RESUME_MESSAGE if resumable else RESTART_READ_AGAIN_MESSAGE
+    else:
+        text = RESTART_RESUME_MESSAGE if resumable else RESTART_AGAIN_MESSAGE
+    return text + SERVICE.spent_text(row.get("provider_calls"))
 
 
 def _choice(row):
@@ -930,8 +1105,10 @@ def _edit_day_wait(store, actor_id, now=None):
     limit, now = edit_day_limit(), now or datetime.now(timezone.utc)
     since = (now - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
     try:
+        # D4-05: an edit or a reading a deploy cut (SERVER_RESTART) is not counted.
         rows = store._request("GET", "/rest/v1/acs_workspace_jobs?created_by=eq." + actor_id
                               + "&resume_command->>action=in.(" + ",".join(EDIT_ACTIONS) + ")&created_at=gte." + since
+                              + "&or=(error_code.is.null,error_code.neq." + SERVER_RESTART + ")"
                               + "&select=created_at&order=created_at.asc&limit=" + str(limit))
     except Exception as exc:  # noqa: BLE001 — the other limits still hold
         rows = exc
@@ -974,6 +1151,9 @@ class WorkspaceMiddleware:
         if held is not None:
             held["measure"] = measure
         counts, unmet = {}, []
+        # Whether the job holds saved stages (a resume starts from its source's), for the log of a cut.
+        staged = [bool(command.get("resume_job_id"))]
+        restarted = False
         try:
             execute = {"chat_edit": SERVICE.chat_and_save, "read_brief": _read_brief}.get(command["action"], SERVICE.generate_and_save)
             def progress(event):
@@ -1012,6 +1192,7 @@ class WorkspaceMiddleware:
                     update["provider_calls"] = spent["provider_calls"] = event["provider_calls"]
                 if isinstance(event.get("checkpoint"), dict):
                     update["checkpoint"] = event["checkpoint"]
+                    staged[0] = True
                 try:
                     store._request("PATCH", _job_query(project_id, command["job_id"]), update)
                 except PlanError as exc:
@@ -1049,9 +1230,20 @@ class WorkspaceMiddleware:
         except Exception as exc:
             from acs_generation_job import JobRejected, JobError
             payload["error_code"] = "GENERATION_BUSY" if isinstance(exc, JobRejected) else "GENERATION_WORKER_FAILED" if isinstance(exc, JobError) else "GENERATION_FAILED"
-            LOG.error("workspace_worker_failed", request_id=command["job_id"], error_class=type(exc).__name__,
-                      error_code=payload["error_code"], **_failure_fields(exc))
-        if held is not None and held.get("stopped") and payload["state"] == "FAILED":
+            restarted = _cut_by_restart(command["job_id"], exc)
+            if not restarted:     # a worker the server stopped is no fault to look into
+                LOG.error("workspace_worker_failed", request_id=command["job_id"], error_class=type(exc).__name__,
+                          error_code=payload["error_code"], **_failure_fields(exc))
+        restarted = payload["state"] == "FAILED" and (restarted or command["job_id"] in CUT_JOBS)
+        if restarted:
+            # D4-05: a deploy cut it. Said as such, never as its own failure; what it
+            # saved is kept, and with saved stages it can be resumed.
+            CUT_JOBS.setdefault(command["job_id"], None)
+            LOG.info("workspace_job_cut_at_shutdown", request_id=command["job_id"], path=_spend_path(command),
+                     cause=payload.get("error_code"), checkpoint=staged[0],
+                     provider_calls=spent.get("provider_calls"))
+            payload["error_code"] = SERVER_RESTART
+        elif held is not None and held.get("stopped") and payload["state"] == "FAILED":
             # The ledger stopped the job before a request: said as such, never as
             # its request limit; what it did is kept and it can be resumed.
             LOG.warn("spend_job_stopped", request_id=command["job_id"], path=held["path"],
@@ -1068,7 +1260,11 @@ class WorkspaceMiddleware:
                      "unmet_rooms": ["/".join(i["room_ref"]) for i in unmet if "room_ref" in i][:20],
                      "unmet_deterministic": any(i["deterministic"] for i in unmet)} if unmet else {}))
         held = JOB_HOLDS.pop(command["job_id"], None)
-        if held is not None:
+        if held is not None and restarted:
+            # Released when it let no AI request go; else kept at no less than its
+            # reservation (the request its worker was stopped in has no figure).
+            await asyncio.to_thread(_settle_cut, store, held, measured)
+        elif held is not None:
             # The ledger settles the job at its measured cost, keeps the reservation
             # when a request has no price, and releases it when none was made.
             await asyncio.to_thread(SPEND.settle_end, store, held["hold"], measured, held["path"])
@@ -1088,6 +1284,8 @@ class WorkspaceMiddleware:
                                          else "STALE_REVISION")
         try:
             await asyncio.to_thread(store._request, "PATCH", _job_query(project_id, command["job_id"]), payload)
+            if restarted:
+                CUT_JOBS[command["job_id"]] = "receipt"
         except Exception as exc:
             # The revision append is durable even if this delivery receipt fails.
             # A later job read recovers by its immutable revision task marker, and
@@ -1106,6 +1304,7 @@ class WorkspaceMiddleware:
             if prior.get("input_hash") != fingerprint:
                 raise PlanError("STALE_REVISION", "معرّف المهمة مستخدم لطلب مختلف؛ لم يبدأ توليد آخر.")
             return _job_view(prior)
+        _refuse_while_draining()      # D4-05: a deploy is stopping this process
         # Its worker runs with this token: before any row, quota or provider call.
         _job_token_check(scope)
         # Membership is proven by this read, before any reservation below.
@@ -1143,6 +1342,7 @@ class WorkspaceMiddleware:
             if prior.get("input_hash") != fingerprint:
                 raise PlanError("STALE_REVISION", "معرّف المهمة مستخدم لطلب مختلف؛ لم يبدأ تصميم آخر.")
             return _job_view(prior)
+        _refuse_while_draining()      # D4-05: a deploy is stopping this process
         before = await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)
         if before.head != command.get("expected_head"):
             raise PlanError("STALE_REVISION", "افتح آخر نسخة قبل التصميم.")
@@ -1181,6 +1381,7 @@ class WorkspaceMiddleware:
             # Upload mode: the owner's saved drawing goes to the designer with the
             # brief (owner 2026-11-29: it was left behind and a generic villa came out).
             plan = await asyncio.to_thread(DESIGNER.read_plan, store, project_id, options) if options else None
+            _refuse_while_draining()  # asked again after the reads above, before the hold
             # FB-02: the design's first hold is taken in the money ledger before the
             # generation is counted and the job written (audit V-04). Its session is
             # capped at the same figure; each further step is granted by the ledger
@@ -1276,6 +1477,9 @@ class WorkspaceMiddleware:
         # consumes no generation quota and never creates another provider request.
         # The member's store carries the count to the counters every instance
         # shares and a restart keeps (acs_rate_limit.SharedWindows).
+        # Asked again after the reads and the hold above, before anything is counted
+        # (a refusal here releases the hold: _admit).
+        _refuse_while_draining()
         edit = command["action"] in EDIT_ACTIONS
         wait = await asyncio.to_thread(_edit_day_wait, store, actor_id) if edit else None
         if wait:
@@ -1323,6 +1527,11 @@ class WorkspaceMiddleware:
         if scope.get("type") == "lifespan":
             async def shutdown_receive():
                 message = await receive()
+                if message.get("type") == "lifespan.startup":
+                    # D4-05: a process that starts admits jobs, and SIGTERM begins its drain.
+                    reset_drain()
+                    if _install_drain_signal(asyncio.get_running_loop()):
+                        LOG.info("workspace_drain_signal_ready", grace_s=SHUTDOWN_GRACE_S)
                 if message.get("type") == "lifespan.shutdown":
                     await release_on_shutdown(self.tasks)
                 return message

@@ -163,6 +163,7 @@ jobs:
                    tests/remediation/test_designer_reimport.py \
                    tests/remediation/test_failures_visible.py \
                    tests/remediation/test_fb23_server_finisher.py \
+                   tests/remediation/test_fb24_deploy_drain.py \
                    tests/remediation/test_plan_dxf.py \
                    tests/remediation/test_designer_deliverables.py \
                    tests/remediation/test_designer_draw_kit.py \
@@ -1308,6 +1309,7 @@ jobs:
             tests/remediation/test_admin_journey_line.mjs \
             tests/remediation/test_admin_spend_line.mjs \
             tests/remediation/test_spend_wait.mjs \
+            tests/remediation/test_fb24_restart_page.mjs \
             tests/remediation/test_review_only_build.cjs \
             tests/remediation/test_auth_fixture_waits.cjs \
             tests/remediation/test_audit_frontend_brief.mjs \

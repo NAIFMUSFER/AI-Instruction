@@ -85,7 +85,8 @@ def _error_status(code: str) -> int:
         "EXAMPLE_PROJECT_NOT_EMPTY", "PLAN_SOURCE_DAILY_LIMIT", "REFERENCE_NOT_APPROVED", "REFERENCE_UNUSABLE",
     }:
         return 409
-    if code in {"GENERATION_BUSY", "STORE_UNAVAILABLE", "SPEND_LEDGER_UNAVAILABLE", "PHOTOREAL_NOT_CONFIGURED", "PHOTOREAL_PAUSED",
+    if code in {"GENERATION_BUSY", "STORE_UNAVAILABLE", "SPEND_LEDGER_UNAVAILABLE", "SERVER_RESTART",
+                "PHOTOREAL_NOT_CONFIGURED", "PHOTOREAL_PAUSED",
                 "PHOTOREAL_PROVIDER_KEY", "PHOTOREAL_PROVIDER_CREDIT", "PHOTOREAL_PROVIDER_BUSY",
                 "PHOTOREAL_STORE_UNAVAILABLE", "PHOTOREAL_TIMEOUT", "PHOTOREAL_UPSTREAM_REJECTED",
                 "REFERENCE_LIBRARY_MISSING"}:
@@ -123,6 +124,12 @@ _LINKS = "تعذّر ربط الفراغات بمتطلباتك في هذه ال
 _LOCKS_CHANGED = "تغيّرت الأقفال منذ فتحت الصفحة. افتح آخر نسخة ثم أعد المحاولة."
 _BAD_PLAN = "بيانات المخطط غير صالحة، فلم يُحفظ شيء." + _KEPT
 _SIGN_IN = "انتهت جلسة الدخول. سجّل الدخول مجددًا ثم أعد المحاولة."
+# D4-05 (FB-24): a job start refused while a deploy stops this process. Nothing was
+# started, counted or sent; the same request succeeds on the new instance.
+SERVER_RESTART_MESSAGE = ("يُحدَّث الخادم الآن، فلم يبدأ طلبك ولم يُرسل أي طلب للذكاء الاصطناعي ولم يُحتسب عليك شيء. "
+                          "أرسله مرة أخرى بعد دقيقة؛ وصفك وعملك محفوظان.")
+# The refusals a person may send again as they are, unchanged («retryable» in the envelope).
+RETRYABLE_PLAN_CODES = frozenset({"SERVER_RESTART"})
 PLAN_ERROR_ARABIC: dict[str, str] = {
     "AMBIGUOUS_PROVENANCE_TARGET": "عنصر داخل أحد الفراغات بلا معرّف ثابت، فتعذّر ربطه بمتطلباتك." + _KEPT,
     "AMBIGUOUS_ROOM_ID": "في هذه النسخة فراغ بلا معرّف أو بمعرّف مكرّر، فتعذّر إكمال العملية." + _KEPT,
@@ -203,6 +210,7 @@ PLAN_ERROR_ARABIC: dict[str, str] = {
     "REVISION_EXISTS": "هذه النسخة محفوظة من قبل. افتح آخر نسخة ثم أعد المحاولة.",
     "REVISION_NOT_FOUND": "النسخة المطلوبة غير موجودة في هذا المشروع. افتح آخر نسخة ثم أعد الاختيار.",
     "ROOM_NOT_FOUND": "الفراغ المحدد غير موجود في هذه النسخة. افتح آخر نسخة ثم أعد الاختيار.",
+    "SERVER_RESTART": SERVER_RESTART_MESSAGE,
     "STALE_REVISION": "وصل تعديل أحدث لهذا المشروع. افتح آخر نسخة ثم أعد العملية.",
     "STORED_APPROVAL_TAMPERED": _STORE_CHECK,
     "STORED_LOCK_RECEIPT_TAMPERED": _STORE_CHECK,
@@ -260,7 +268,7 @@ async def _send_plan_error(scope: dict[str, Any], send, exc: PlanError, *, logge
                 "code": code,
                 "message": plan_error_message(code, exc),
                 "request_id": _request_id(scope),
-                "retryable": False,
+                "retryable": code in RETRYABLE_PLAN_CODES,
                 "upstream": None,
             },
             "contract": E.ERROR_CONTRACT_VERSION,

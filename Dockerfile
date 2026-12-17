@@ -171,4 +171,9 @@ USER acs
 EXPOSE 8000
 # --no-access-log: acs_logging.RequestLine writes the request line without the
 # client address or ids (audit PDPL-09, privacy page).
-CMD ["sh","-c","uvicorn acs_understand_api:app --host 0.0.0.0 --port ${PORT:-8000} --no-access-log"]
+# D4-05 (FB-24): exec makes uvicorn the container's first process, so the deploy's
+# SIGTERM reaches it (a shell kept in front may not pass it on) and the jobs drain
+# (acs_workspace_http.release_on_shutdown). --timeout-graceful-shutdown bounds the wait
+# for open requests before that drain's lifespan step: HTTP_DRAIN_S there, and the sum
+# stays under render.yaml's maxShutdownDelaySeconds (test_fb24_deploy_drain.py).
+CMD ["sh","-c","exec uvicorn acs_understand_api:app --host 0.0.0.0 --port ${PORT:-8000} --no-access-log --timeout-graceful-shutdown 20"]
