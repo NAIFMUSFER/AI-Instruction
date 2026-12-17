@@ -129,14 +129,17 @@ class AFlatsBedroomIsNotBehindAnotherRoom(unittest.TestCase):
 
     def test_the_layout_stage_tells_it_once_by_touching_walls(self):
         found = A.issues(flats(), doors=False)
-        self.assertEqual([(i['room_ref'], bool(i.get('via_wet'))) for i in found], [(['ground', 'bed2'], True)])
-        self.assertIn('اجعله يلامس ممرًا أو صالة أو بهوًا بحافة متلامسة', found[0]['message'])
+        self.assertEqual([(i['room_ref'], i.get('via_room')) for i in found], [(['ground', 'bed2'], True)])
+        for part in ('إلا عبر «المطبخ»، والمطبخ ليس ممرًا إلى غرفة نوم', 'اجعله يلامس ممرًا أو صالة أو بهوًا بحافة متلامسة'):
+            self.assertIn(part, found[0]['message'])
 
     def test_sound_plans_behind_a_room_pass(self):
-        for role, behind in (('maid_room', 'kitchen'), ('office', 'bed1'), ('bathroom', 'bed1')):
+        for role, behind in (('maid_room', 'kitchen'), ('kitchen', 'kitchen'), ('office', 'bed1'), ('bathroom', 'bed1')):
             with self.subTest(role=role, behind=behind):
                 self.assertEqual(A.issues(flats(behind, role=role)), [],
-                                 "a maid's room off the kitchen, a study or an en-suite inside a bedroom")
+                                 "a maid's room or a second kitchen off the kitchen, a study or an en-suite inside a bedroom")
+        # By touching walls too: a prep kitchen beside the kitchen and a bathroom (corner duplex, level 0).
+        self.assertEqual(A.issues(flats(role='kitchen'), doors=False), [])
         print('PASS: a maid room off the kitchen, a study and an en-suite inside a bedroom pass')
 
     def test_the_villa_rule_is_unchanged(self):

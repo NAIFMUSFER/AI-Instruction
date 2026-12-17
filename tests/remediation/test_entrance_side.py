@@ -355,7 +355,8 @@ class TheGeneratorsTurnToIt(unittest.TestCase):
                 self.assertEqual(G102.rect(out, G102.GROUND + "_lobby"), [8.4, 17.0, 3.2, 5.0])
                 self.assertEqual(lobby_doors(out), [("S", 1.6)])
                 self.assertEqual(G102.box(out), G102.box(drawn))
-                self.assertEqual(A.issues(out, doors=False), [])
+                # FB-14: G-102's flats keep their D1-31 bedrooms (behind bedroom 3 or a bathroom) for the review.
+                self.assertEqual([i for i in A.issues(out, doors=False) if not (i.get("via_room") or i.get("via_wet"))], [])
                 self.assertIn("عُكس توزيع المبنى كله دون طلب إضافي ليكون المدخل الرئيسي من الجنوب كما في وصفك",
                               out["meta"]["assumptions"][0])
                 self.assertEqual(checked(out, brief), [])

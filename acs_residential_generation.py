@@ -2527,10 +2527,12 @@ def _reread_sides(rooms, all_rooms):
 
 
 def _cut_off(building, dwelling):
-    """(template, room id) of every room the doors as drawn do not reach."""
+    """(template, room id) of every room the doors as drawn do not reach (a flat's bedroom
+    reached only through the kitchen or another bedroom, D1-31, is reached)."""
     from acs_residential_access import issues
     return {tuple(i['room_ref']) for i in issues(building, dwelling=dwelling)
-            if i.get('room_ref') and not i.get('via_lift') and not i.get('via_wet') and not i.get('no_way_in')}
+            if i.get('room_ref') and not i.get('via_lift') and not i.get('via_wet') and not i.get('via_room')
+            and not i.get('no_way_in')}
 
 
 def _door_spans(room, side, skip=None, kinds=('doors',)):
@@ -2721,7 +2723,10 @@ def _reach_doors(building, plot, dwelling):
         return False
 
     def others():
-        found = {i.get('message') or i.get('code') for i in detail_issues(building, dwelling)}
+        # A room reached at last may stand behind a bathroom, the kitchen or a bedroom of its
+        # flat (D1-31): that finding goes to the review, and is no reason to leave it cut off.
+        found = {i.get('message') or i.get('code') for i in detail_issues(building, dwelling)
+                 if not (i.get('via_wet') or i.get('via_room'))}
         if plot is not None:
             found |= {i.get('message') for i in P.opening_findings(building, plot)}
             hard, soft = [], []

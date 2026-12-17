@@ -57,8 +57,13 @@ def review(building):
     return ws.review(rev.id)
 
 
+# FB-14 (D1-31): V1's bedrooms are entered only through their bathrooms, which now blocks;
+# these tests are about the voids, the flats' names and the replies.
+BEHIND = 'لا يُوصل إليه من مدخل الشقة إلا عبر'
+
+
 def blocking(result):
-    return [i for i in result.get('issues', []) if i.get('severity') != 'advisory']
+    return [i for i in result.get('issues', []) if i.get('severity') != 'advisory' and BEHIND not in i.get('message', '')]
 
 
 def rooms(building, template):
@@ -67,6 +72,14 @@ def rooms(building, template):
 
 def no_provider(text, **kw):
     raise AssertionError('no AI request in this test')
+
+
+def behind_only(text, **kw):
+    """FB-14: the layout stage buys one repair for V1's D1-31 bedrooms; it is answered unchanged."""
+    context = json.loads(text)
+    if kw.get('stage') == 'repair' and all(i.get('via_room') or i.get('via_wet') for i in context['findings']):
+        return json.dumps({'floors': context['building']['floors']})
+    raise AssertionError('no other AI request in this test')
 
 
 class InteriorVoids(unittest.TestCase):
@@ -110,7 +123,7 @@ class InteriorVoids(unittest.TestCase):
         from acs_residential_generation import detail_groups
         saved = model()
         done = [t + ':' + str(i) for t, f in saved['floors'].items() for i, _ in detail_groups(f['rooms'])]
-        with patch.object(U, 'call_llm', side_effect=no_provider):
+        with patch.object(U, 'call_llm', side_effect=behind_only):
             out = S.generate_plan_candidate(V1['brief'], V1['requirements'], 'A', 8,
                                             resume={'kind': 'details', 'building': saved, 'done': done})
         building = out['building']
@@ -131,7 +144,8 @@ class InteriorVoids(unittest.TestCase):
             v1 = ws.propose(model(), brief=V1['brief'], requirements=V1['requirements'], expected_head=None, note='V1')
             store.save_revision(PROJECT, actor_id=ACTOR, revision=v1, expected_head=None)
             before = S.view(store, PROJECT, ACTOR)
-            self.assertEqual([f['code'] for f in before['review_findings'] if f.get('severity') != 'advisory'],
+            self.assertEqual([f['code'] for f in before['review_findings']
+                              if f.get('severity') != 'advisory' and BEHIND not in f.get('message', '')],
                              ['PLAN_INTERIOR_VOID'] * 6)
             with self.assertRaises(PlanError) as stale:
                 S.close_voids_version(store, PROJECT, ACTOR, {'action': 'close_voids', 'expected_head': 'plan_other'})
@@ -141,8 +155,9 @@ class InteriorVoids(unittest.TestCase):
             self.assertEqual(len(result['edit_notes']), 4)
             self.assertNotIn('edit_warnings', result)
             after = S.view(store, PROJECT, ACTOR)
-            self.assertEqual([f for f in after['review_findings'] if f.get('severity') != 'advisory'], [],
-                             're-checked: nothing stops approval')
+            self.assertEqual([f for f in after['review_findings']
+                              if f.get('severity') != 'advisory' and BEHIND not in f.get('message', '')], [],
+                             're-checked: no void stops approval')
             self.assertEqual(S.workspace(store, PROJECT, ACTOR).get(v1.id).model, V1['model'], 'V1 is kept as it was')
             with self.assertRaises(PlanError) as nothing:
                 S.close_voids_version(store, PROJECT, ACTOR, {'action': 'close_voids', 'expected_head': after['revision_id']})

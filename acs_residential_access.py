@@ -1022,26 +1022,36 @@ def _not_a_passage(by_id,graph,roots,area,doors,outside,issue,start,flat=False):
     """Rooms of ``area`` reached from ``roots`` only through a room that is entered, never
     walked through: a bathroom (live re-verify 2026-12-09, N3: the villa's kitchen touched
     the house only at the guest WC, so the layout passed, and the openings gave it its one
-    door into the driver's room); in a flat (``flat``) also the kitchen or a bedroom, in
-    front of a bedroom (readiness D1-31). Said once, at the first room behind; the rooms
-    beyond it are not listed again. ``start`` names where the walk starts."""
+    door into the driver's room); in a flat (``flat``) also a bedroom reached only through
+    the kitchen or another bedroom (readiness D1-31). Said once, at the first room behind;
+    the rooms beyond it are not listed again. ``start`` names where the walk starts."""
     role=lambda rid:str(by_id[rid].get('role') or '').lower()
-    passes=WET_PASS_ROLES|(FLAT_PASS_ROLES if flat else set())
-    through={rid for rid in area if role(rid) in passes}
+    wet={rid for rid in area if role(rid) in WET_PASS_ROLES}
+    through=wet|({rid for rid in area if role(rid) in FLAT_PASS_ROLES} if flat else set())
     if not through or not roots:return
     access=reachable(roots,area,graph)
-    dry=reachable(roots,area-through,graph)
-    entered=dry|{rid for rid in through if graph[rid]&dry}
-    for rid in sorted(access-entered):
-        if role(rid) not in OWN_ENTRY_ROLES:continue
-        via=sorted(graph[rid]&through&entered)
-        wet=[v for v in via if role(v) in WET_PASS_ROLES]
-        if not via or outside(rid):continue
-        if not wet and role(rid) not in FLAT_BEHIND_ROLES:continue
-        first=(wet or via)[0]
-        touching=any(shared(by_id[rid],by_id[other],False) for other in dry)
+    def walk(passes):
+        dry=reachable(roots,area-passes,graph)
+        return dry,dry|{rid for rid in passes if graph[rid]&dry}
+    dry,entered=walk(wet)
+    # A second kitchen off the first, a study inside a bedroom stay sound: only a bedroom
+    # is read through the kitchen and the bedrooms.
+    dry_all,entered_all=walk(through) if flat else (dry,entered)
+    for rid in sorted(access-entered_all):
+        if role(rid) not in OWN_ENTRY_ROLES or outside(rid):continue
+        bedroom=role(rid) in FLAT_BEHIND_ROLES
+        if rid not in entered:
+            via=sorted(graph[rid]&wet&entered)
+        elif bedroom:
+            via=sorted(graph[rid]&through&entered_all,key=lambda v:(role(v)!='kitchen',v in wet,v))
+        else:continue
+        if not via:continue
+        first=via[0];kind=role(first)
+        wet_first=kind in WET_PASS_ROLES
+        # A flat's bedroom opens onto a corridor or living room, not the kitchen or a bedroom.
+        touching=any(shared(by_id[rid],by_id[other],False) for other in (dry_all if bedroom else dry))
         what='«'+str(by_id[rid].get('name') or rid)[:40]+'»'
-        why=('ودورة المياه ليست ممرًا' if wet else 'والمطبخ ليس ممرًا إلى غرفة نوم' if role(first)=='kitchen'
+        why=('ودورة المياه ليست ممرًا' if wet_first else 'والمطبخ ليس ممرًا إلى غرفة نوم' if kind=='kitchen'
              else 'وغرفة النوم ليست ممرًا إلى غرفة نوم أخرى')
         item=issue(rid,what+' لا يُوصل إليه من '+start+' إلا عبر «'
                    +str(by_id[first].get('name') or first)[:40]+'»، '+why+': '
@@ -1049,7 +1059,7 @@ def _not_a_passage(by_id,graph,roots,area,doors,outside,issue,start,flat=False):
                      else 'افتح بابه على الممر أو الصالة التي يلامسها، بباب على الجدار المشترك بينهما.' if touching
                      else 'لا يلامس ممرًا أو صالة، فانقله حتى يلامس أحدها ثم افتحه عليه بباب.'))
         # Kept for the review like via_lift (never a failed job); the review blocks it.
-        item['via_wet' if wet else 'via_room']=True
+        item['via_wet' if wet_first else 'via_room']=True
 
 def reachable(roots,allowed,graph):
     seen=set(roots)&allowed;pending=list(seen)
