@@ -51,7 +51,8 @@ await check('free reader: the owner brief now yields plot, depth and floors with
   // «ومكتب نحو ٣ × ٣٫٢ م» on the second floor is an office's own size since live QA 2026-12-10 (H2),
   // read like every other «نحو» room size in this brief: 14. «حمام المسبح نحو ١٫٦ × ٢٫٢» is a
   // bathroom's own size since the study corpus (2026-12-10), as «دورة مياه» always was: 15.
-  assert.equal(a.candidates.filter(c => c.metric === 'stated_room_size_m').length, 15);
+  // «- مستودع المؤن ١٫٥ × ١٫٨ م» opens a bulleted line, one room of the list since FB-47: 16.
+  assert.equal(a.candidates.filter(c => c.metric === 'stated_room_size_m').length, 16);
   assert.deepEqual(a.candidates.filter(c => c.metric === 'stated_room_size_m' && c.role === 'bathroom').map(c => [c.sides, c.evidence]),
     [[[1.6, 2.2], 'حمام المسبح نحو ١٫٦ × ٢٫٢']]);
   assert.deepEqual(a.candidates.filter(c => c.metric === 'stated_room_size_m' && c.role === 'office').map(c => [c.sides, c.evidence]),
