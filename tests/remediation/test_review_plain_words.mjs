@@ -15,6 +15,9 @@ import * as typeScopeUI from '../../public/app/ui/type-scope.mjs';
 import * as notDoneUI from '../../public/app/ui/not-done.mjs';
 // FB-21: the assumptions card's module, imported by connected-workspace.mjs like the others.
 import * as assumptionNotes from '../../public/app/ui/assumption-notes.mjs';
+// FB-15 and FB-35: the failure card's words and the repair record, imported by the page too.
+import * as failureWords from '../../public/app/ui/failure-words.mjs';
+import * as repairRecord from '../../public/app/ui/repair-record.mjs';
 
 // Live 2026-12-07: the designer's three-storey building of two flats a floor (its building.json).
 const flats=JSON.parse(execFileSync(process.env.PYTHON||'python3',['-c',`
@@ -57,7 +60,9 @@ class Element {
 function workspace(){
   const elements=new Map();
   const document={body:new Element(),getElementById:id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id);},createElement:()=>new Element(),addEventListener(){},querySelectorAll:()=>[]};
-  const context={document,window:{addEventListener(){}},console,parseReviewFile:async raw=>JSON.parse(raw),...labels,...program,...dimensions,...words,...designStatus,...typeScopeUI,...notDoneUI,...assumptionNotes};
+  const context={document,window:{addEventListener(){}},console,parseReviewFile:async raw=>JSON.parse(raw),...labels,...program,...dimensions,...words,...designStatus,...typeScopeUI,...notDoneUI,...assumptionNotes,...failureWords,...repairRecord,
+    // The repair card has its own suites (test_fb35_self_healing.py, the page's repair checks); here it shows nothing.
+    fillRepairs:()=>[]};
   vm.createContext(context);
   const source=fs.readFileSync('public/app/ui/connected-workspace.mjs','utf8');
   vm.runInContext(source.replace(/^import .*;\s*$/gm,'').replace(/^export /gm,'')+`
