@@ -591,7 +591,7 @@ function adoptModel(_next,_prevMats,data,incoming,approved=null){
   const builtWhat=arCount(localCounts.occupied_levels,['دور واحد','دوران','أدوار','دور','دورًا'])+' و'
     +(apartmentMeta?.units_total>0?arCount(apartmentMeta.units_total,['شقة واحدة','شقتان','شقق','شقة'])
       :arCount(nz,warehouseMeta?['منطقة واحدة','منطقتان','مناطق','منطقة']:['غرفة واحدة','غرفتان','غرف','غرفة']));
-  statusEl.textContent=(_deg?'⚠ بُني ناقصاً: ':approved?'النسخة المعتمدة: ':window.ACS?.memberStudio?'مجسّم نسختك ✓ ':'جاهز: ')+builtWhat
+  statusEl.textContent=(_deg?'⚠ بُني ناقصاً: ':approved?'النسخة المعتمدة: ':window.ACS?.memberStudio?.draft?'مسودة — قبل الاعتماد: ':window.ACS?.memberStudio?'مجسّم نسختك ✓ ':'جاهز: ')+builtWhat
     +(_deg?(' — سقط: '+(_sum.degradation_reasons||[]).join(' · ')):'');
   const statEl=document.getElementById('statCount');
   if(statEl) statEl.innerHTML=`<b>${n}</b> عنصر ثلاثي الأبعاد مبنيّ من <b>${nz}</b> منطقة مشغولة في الأدوار.`+roofCountLabel
@@ -675,7 +675,14 @@ function assertLocalRoofMutable(building){
   if(building?._authoring_locks&&Object.keys(building._authoring_locks).length)
     throw new Error('LOCK_CONTEXT_CHANGED');
 }
+/* The signed-in member's version or draft shown here (ui/member-studio.mjs) is not edited from
+   its view: a change goes through the project's written edit, where its cost is confirmed. */
+const MEMBER_READ_ONLY='لا يتغيّر مجسّم نسختك من هنا. اكتب التعديل ملاحظةً وانقلها إلى «تعديل بالكتابة» في مشروعك.';
+function assertMemberEditable(){
+  if(window.ACS?.memberStudio)throw Object.assign(new Error(MEMBER_READ_ONLY),{code:'MEMBER_READ_ONLY'});
+}
 function applyLocalEdit(candidate,{generated=false}={}){
+  assertMemberEditable();
   assertLocalRoofMutable(lastBuilding);
   const next=generated?localGeneratedModel(candidate):carryAutoRoof(lastBuilding,candidate);
   if(next.meta?.acs_roof?.omitted)throw new Error(next.meta.acs_roof.omitted);
@@ -683,6 +690,7 @@ function applyLocalEdit(candidate,{generated=false}={}){
   setModel(next);return next;
 }
 function changeLocalRoof(action){
+  assertMemberEditable();
   assertLocalRoofMutable(lastBuilding);
   const next=action==='remove'?removeAutoRoof(lastBuilding):restoreDefaultRoof(lastBuilding);
   if((next.levels||[]).length>SCENE_LIMITS.max_levels)throw new Error('ROOF_LEVEL_LIMIT_EXCEEDED');
@@ -696,7 +704,7 @@ function localFailureCode(error){
   return /^[A-Z][A-Z0-9_]{1,63}$/.test(code)?code:null;
 }
 function localGenerationError(error){
-  if(error.code==='LOCAL_APARTMENT_UNSUPPORTED'||error.code==='LOCAL_WAREHOUSE_UNSUPPORTED'||error.code==='LOCAL_PROGRAM_UNSUPPORTED')return error.message;
+  if(error.code==='MEMBER_READ_ONLY'||error.code==='LOCAL_APARTMENT_UNSUPPORTED'||error.code==='LOCAL_WAREHOUSE_UNSUPPORTED'||error.code==='LOCAL_PROGRAM_UNSUPPORTED')return error.message;
   if(error.message==='ROOF_LEVEL_LIMIT_EXCEEDED')return 'تعذّر التوليد: الحد المدعوم 64 مستوى شاملاً السطح؛ قلّل عدد الأدوار. بقي النموذج السابق كما هو.';
   if(error.message==='LOCAL_LEVEL_LIMIT_EXCEEDED')return 'تعذّر التوليد: أدخل عدداً صحيحاً غير سالب؛ الحد المدعوم 64 مستوى شاملاً الأرضي والسطح. بقي النموذج السابق كما هو.';
   if(error.message==='LOCK_CONTEXT_CHANGED')return 'لا يمكن تعديل النموذج المحلي مع وجود نطاق مقفول.';
@@ -1051,8 +1059,8 @@ function flsInfoCard(o){
 /* لوحة ألوان سريعة داخل بطاقة العنصر: نقرة واحدة تلوّن جدران هذه الغرفة فقط */
 function infoQuickColors(o){ infoEl.append(...quickColourControls(o)); }
 function quickColourControls(o){
-  // An approved version is a saved version: its colours are not changed from its view.
-  if(approvedShown)return [];
+  // An approved version is a saved version: its colours are not changed from its view; nor the member's draft.
+  if(approvedShown||window.ACS?.memberStudio)return [];
   const tag=o.userData.tag||'', t=tag.split('|');
   const surf = t[0]==='FLOOR' ? 'floor' : (t[0]==='WALL' ? 'wall' : 'self');
   const lbl = surf==='wall'?'لوّن جدران هذه الغرفة':(surf==='floor'?'لوّن الأرضية':'لوّن هذا العنصر');
@@ -1168,6 +1176,7 @@ function meshesOfRoom(fkey,rid,layers){
 }
 /* التطبيق الفوري: يغيّر المشهد الآن ويحفظ اللون في النموذج ليبقى بعد إعادة البناء */
 function applyFinish(tag, surface, hex, mesh){
+  if(globalThis.window?.ACS?.memberStudio)return MEMBER_READ_ONLY;
   globalThis.window?.ACS?.requestGuestRender?.();
   hex=normHex(hex); if(!hex) return 'لون غير صالح.';
   if(surface==='self'){
@@ -1416,7 +1425,8 @@ document.getElementById('nmSave').onclick=()=>{
   /* تنفيذ فوري لطلبات اللون — بلا انتظار الخادم */
   let done='';
   const hex=detectColor(txt);
-  if(hex){
+  // the member's colour request stays a note, carried to his written edit
+  if(hex&&!window.ACS?.memberStudio){
     let surf=detectSurface(txt);
     if(!surf) surf = (t[0]==='WALL')?'wall' : (t[0]==='FLOOR')?'floor' : 'self';
     done=applyFinish(tag, surf, hex, noteTarget);

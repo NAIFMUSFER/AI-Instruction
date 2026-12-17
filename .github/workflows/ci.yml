@@ -1424,6 +1424,7 @@ jobs:
             tests/remediation/test_guest_roof_view.cjs \
             tests/remediation/test_guest_tap_gesture.cjs \
             tests/remediation/test_studio_approved_model_browser.cjs \
+            tests/remediation/test_member_studio_open_browser.cjs \
             tests/remediation/test_r4_viewers_browser.cjs
       - uses: actions/upload-artifact@v4
         if: always()

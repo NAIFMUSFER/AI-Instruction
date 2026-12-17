@@ -28,7 +28,7 @@
 //    site states, its piers, the cars, the planting and the bay lines.
 // Presentation only: nothing here writes to the version, its model or its files.
 import { THREE, MAT, TEXMAP, getMat, matCache } from '../core/viewer.js';
-import { nodeIdentity } from '../core/approved-gltf.mjs';
+import { embeddedGLB, nodeIdentity } from '../core/approved-gltf.mjs';
 import { stageBuilding } from './staging-plan.mjs';
 import { showApprovedModel } from '../ui/workspace-ui-wiring.js';
 
@@ -199,5 +199,17 @@ export async function setApprovedModel({glb,building,revisionId}={}){
   }
   return {shown:true,revision_id:revisionId,meshes:record.parts.length,pools:record.pools};
 }
+// The signed-in member's approved version (ui/member-studio.mjs): the account's 3D file as it
+// arrived (its glTF, already checked against its receipt: core/approved-files.mjs), made a binary
+// glTF only when its marker names this version and its receipt's hashes (core/approved-gltf.mjs,
+// as the account's viewer reads it), then shown as above. A receipt is required.
+export async function setApprovedGLTF({gltf,receipt,building,revisionId}={}){
+  if(!(gltf instanceof Uint8Array)||!gltf.byteLength||!receipt||typeof receipt!=='object')throw approvedStudioError('ملف المجسّم للنسخة المعتمدة غير صالح.','APPROVED_GLB_INVALID');
+  let glb;
+  try{glb=embeddedGLB(gltf,revisionId,receipt);}
+  catch(cause){throw approvedStudioError(cause?.message||'ملف المجسّم لا يطابق النسخة المختارة.','APPROVED_GLB_INVALID',cause);}
+  return setApprovedModel({glb,building,revisionId});
+}
 window.ACS=window.ACS||{};
 window.ACS.setApprovedModel=setApprovedModel;
+window.ACS.setApprovedGLTF=setApprovedGLTF;

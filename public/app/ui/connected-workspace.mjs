@@ -20,6 +20,7 @@ import {findingsLine,metricNames,unavailableReasons} from './review-words.mjs';
 import {typeScope} from './type-scope.mjs';
 import {NOT_DONE_LEAD,fillNotDone,notDoneLead,notDoneRows} from './not-done.mjs';
 import {createReferenceConsent} from './reference-consent.mjs';
+import {memberStudio} from './member-studio.mjs';
 import {DESIGN_NOTE,DESIGN_WAIT,DOWNLOAD_KEEP_MS,WHEN,callTimeout,dayText,designDoneText,designOrigin,forgetJob,inLine,modelRefusal,pollDelay,refusedByServer,scrollMotion,transientPoll} from './design-status.mjs';
 // The 3D viewer, its realism layer, album views and three.js load only when 3D is
 // opened (review 2026-11-30, #22): imported with the page, one failed load of three
@@ -637,6 +638,8 @@ async function fetchApi(body, commands=false, renewed=false) {
   return response;
 }
 async function run(fn) { if(busy)return;setBusy(true);try{await fn();}catch(e){safeError(e);}finally{setBusy(false);} }
+// run(fn) once the action under way has ended (the studio losing its WebGL as it opens)
+const runFree=fn=>{const go=()=>busy?setTimeout(go,150):run(fn);go();};
 function clearViewer() {
   viewerEpoch++;
   selectApprovedObject(null);
@@ -1854,6 +1857,16 @@ async function showDesignerModel3D(job,origin=null){
   host.scrollIntoView?.({block:'start',behavior:scrollMotion()});
   status(designerModelNote(state,revisionId)+(origin&&!origin.direct?' المجسّم '+beforeEdits(origin):''));
 }
+// Owner 2026-12-17 (one engine): the designer's own draft opens in the studio on this page, said
+// to be a draft (ui/member-studio.mjs); false leaves it to the viewer of step ٤.
+async function draftInStudio(job,origin){
+  const revisionId=state?.revision_id,epoch=revisionEpoch;
+  if(!origin?.direct||state?.history?.some(r=>r.revision_id===revisionId&&r.state==='APPROVED')||!await memberStudio.ready())return false;
+  if(memberStudio.reopen('draft:'+revisionId))return true;
+  const building=await designerBuilding(job,(await api({action:'designer_files',job_id:job})).files||[]);
+  if(revisionEpoch!==epoch||state?.revision_id!==revisionId)return true;
+  return memberStudio.draft({building,revisionId,version:packet?.revision?.version,retry:()=>runFree(async()=>{step(4);await showDesignerModel3D(job,origin);})});
+}
 // The designer's building.json (the last one it delivered), read; null when there is none or it cannot be read.
 async function designerBuilding(job,files){
   const file=files.filter(f=>/(?:^|\/)building\.json$/i.test(f.filename||'')).pop();
@@ -1966,7 +1979,7 @@ function fileButtons(list,job,files,origin=null){
     const image=/\.png$/i.test(f.filename||'');
     const label=image?(designImageName(f.filename)||'صورة من التصميم '+(++other)):DESIGN_FILES[f.filename];
     const b=el('button',label+(engineer&&image?' · '+f.filename:''),list);b.type='button';b.dataset.designFile=f.filename;
-    if(origin&&/\.glb$/i.test(f.filename||'')){const v=el('button','عرض المجسّم هنا',list,'cw-primary');v.type='button';v.addEventListener('click',()=>run(async()=>{step(4);await showDesignerModel3D(job,origin);}));}
+    if(origin&&/\.glb$/i.test(f.filename||'')){const v=el('button','عرض المجسّم هنا',list,'cw-primary');v.type='button';v.addEventListener('click',()=>run(async()=>{if(await draftInStudio(job,origin))return;step(4);await showDesignerModel3D(job,origin);}));}
     if(origin&&f.filename==='report.md'){
       b.setAttribute('aria-controls','cwReportViewer');
       b.addEventListener('click',()=>run(async()=>{const d=await fetchFile(f);if($('cwDesignFiles')?.dataset.job===job)showReport(new TextDecoder('utf-8').decode(bytes64(d.data_base64)),b,origin.version??null);}));
@@ -2556,6 +2569,11 @@ async function exportFile(format, display=false, allLevels=false){
   if(display)clearViewer();
   const viewEpoch=viewerEpoch;
   const current=()=>revisionEpoch===epoch&&state?.revision_id===revisionId&&(!display||(viewerEpoch===viewEpoch&&activeStep===4));
+  // «عرض المجسّم» (owner 2026-12-17, one engine): the approved version in the studio on this page,
+  // from this same checked file; the viewer below is its fallback. One held already shows again.
+  const studio=display==='studio';
+  if(studio&&memberStudio.reopen(revisionId))return;
+  const building=studio?approvedBuilding(revisionId,packet.revision,current):null;
   // The file and its receipt, checked against the chosen version; null when the member
   // has moved on meanwhile. Only the 3D view ever names a layout, and only "legacy".
   const fetchFile=async layout=>{
@@ -2568,6 +2586,7 @@ async function exportFile(format, display=false, allLevels=false){
   let file=await fetchFile(display&&legacyLayoutRead.has(revisionId)?'legacy':null);
   if(!file)return;
   const {data,bytes}=file;
+  if(studio&&await memberStudio.approved({bytes,receipt:data.receipt,revisionId,building,version:packet.revision.version,current,retry:()=>runFree(()=>exportFile('gltf',true))}))return;
   if(display){
     const host=$('cwViewer');host.hidden=false;
     // planNorthDeg: the sheets' north (round 5), for the marker in the views from above;
@@ -2581,7 +2600,7 @@ async function exportFile(format, display=false, allLevels=false){
       // «تعديل بالكتابة» unsent (carryNotes), and the version's model file downloads as any file
       tools:{key:revisionId,city:state?.brief_program?.city,notes:text=>carryNotes(text),download:()=>run(()=>exportFile('model'))},
       // the version's own model, for its rooms' furniture (presentation only), when the viewer asks
-      loadBuilding:()=>approvedBuilding(revisionId,revision,current),
+      loadBuilding:()=>building||approvedBuilding(revisionId,revision,current),
       onSelectObject:selection=>{if(current())selectApprovedObject(selection);},
       onFailure:message=>{if(current()){status(message,true);host.hidden=false;showViewerFallback(host,message);}}});
     try{
@@ -2759,12 +2778,12 @@ function mount(){
     // Final UI/UX audit FU-09: the model takes a while on a phone; say so until it shows.
     const note=$('cwViewerLoading');if(note)note.hidden=false;
     try{
-    // A designer version opens the designer's own model first: walking, AR/VR,
-    // floors, roof and its cameras (audit UX3D-01: the main button opened the
-    // older viewer). The approved model stays one press away, for checking.
-    const origin=designOrigin(state);
-    if(origin?.direct){await showDesignerModel3D(origin.job,origin);return;}
-    try{await exportFile('gltf',true);}
+    // Owner 2026-12-17 (one engine): the approved version opens in the studio on this page
+    // (ui/member-studio.mjs). Where the studio cannot run, a designer version opens the
+    // designer's own model first, as before (audit UX3D-01), the approved one a press away.
+    const origin=designOrigin(state),studio=await memberStudio.ready();
+    if(origin?.direct&&!studio){await showDesignerModel3D(origin.job,origin);return;}
+    try{await exportFile('gltf',studio?'studio':true);}
     catch(error){
       // An edited designer version whose approved ACS 3D cannot be built yet:
       // the designer's model, marked as from before the edits.
@@ -2781,6 +2800,7 @@ function mount(){
     }
     }finally{if(note)note.hidden=true;focusViewer($('cwShow3D'));}
   }));
+  memberStudio.carry=text=>carryNotes(text);
   renders=createRenderGallery(root.querySelector('[data-step-panel="4"]'),{projectId:()=>projectId,poolOf});renders.onError=text=>status(text,true);
   const showApproved=el('button','عرض النسخة المعتمدة (للتحقق)',null,'cw-quiet');showApproved.id='cwShowApproved3D';showApproved.type='button';showApproved.hidden=true;
   $('cwShow3D').after(showApproved);

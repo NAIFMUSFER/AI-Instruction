@@ -148,6 +148,10 @@ body.acs-guest #left #who { display: none; }
    local revision in the bar; no description tab and no local-save block in the panel. */
 body.acs-member-studio :is(#guestStart,#guestSigninTop,#guestSignin,#guestProjects,#guestRevise,#guestReviseExisting,#guestNativeSample,#guestStorageNote,#guestDownload) { display: none!important; }
 body.acs-member-studio :is(#acsTabMake,#acsPanelMake,.acs-member-off) { display: none!important; }
+/* The member's model on the account's own page (ui/member-studio.mjs, owner 2026-12-17): no
+   file of the building from the studio (his files come from his account), no landing and no
+   sign-out in the studio's panel (the way back is «العودة إلى المشروع»). */
+body.acs-member-open :is(#guestExport,#guestPlanDownload,#bGlb,#bJson,#acsLogout,#guestIntro) { display: none!important; }
 #acsGuestBanner #memberBack { background: var(--ui-primary); color: var(--ui-on-primary); padding-inline: 14px; white-space: nowrap; }
 #acsGuestBanner #memberBack:hover { background: var(--ui-primary-hover); }
 /* A visible way in, beside «•••» (audit UXF-01). */
