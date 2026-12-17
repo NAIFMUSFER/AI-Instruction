@@ -22,6 +22,11 @@ import re
 import unittest
 from pathlib import Path
 
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 import acs_plot_rules as PR
 from test_plot_rules import REVIEW_BRIEF, REVIEW_REQUIREMENTS, program
 

@@ -26,6 +26,11 @@ import json
 import unittest
 from pathlib import Path
 
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 import acs_programs as P
 import acs_type_review as TR
 import acs_type_scopes as TS
