@@ -53,6 +53,15 @@ services:
       # line). No key or unregistered = no paid request starts (fail closed).
       - key: ACS_SPEND_LEDGER_KEY
         sync: false
+      # FB-23: the server's finisher of full designs (acs_design_finisher). About
+      # every 90 seconds it saves a design whose session has ended, with no page
+      # open, and releases jobs a dead process left RUNNING (35 minutes; a design
+      # 3 hours). Unset = on. "off" stops it: a design is then saved only when its
+      # page polls. It runs only where the designs watcher runs (the ledger key and
+      # ACS_AUTH_SUPABASE_URL / ACS_AUTH_SUPABASE_PUBLISHABLE_KEY) and needs
+      # supabase/migrations/20261217120000_acs_design_finisher.sql applied.
+      - key: ACS_DESIGN_FINISHER
+        sync: false
       # The designer's and the photos' day caps keep their names and defaults
       # (40 USD and 10 USD when unset); left to the dashboard, never overwritten here.
       - key: ACS_DESIGNER_DAILY_CAP_CENTS

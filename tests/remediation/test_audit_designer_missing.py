@@ -3,7 +3,8 @@
 A 404 can be the provider's own passing state, for example just after a deploy or
 while an account changes. The run now fails only after MISSING_POLLS reads in a
 row found no session (about a minute of polls). One read that finds it starts
-the count again.
+the count again. FB-23: such a run ends DESIGNER_SESSION_GONE, said plainly,
+and is not one of the account's designs (the session is ours to keep).
 
 Offline: the Managed Agents API is designer_fake_api, the revision store SQLite.
 """
@@ -65,7 +66,9 @@ class MissingSession(unittest.TestCase):
         for _ in range(DW.MISSING_POLLS - 1):
             self.poll(missing=True)
         failed = self.poll(missing=True)
-        self.assertEqual((failed["state"], failed["error_code"]), ("FAILED", "DESIGNER_FAILED"))
+        self.assertEqual((failed["state"], failed["error_code"]), ("FAILED", DW.SESSION_GONE))
+        self.assertFalse(DW.counts_as_design(failed), "not one of the account's designs")
+        self.assertIn("لم يُحتسب عليك", DW.failure_message(failed["error_code"]))
         self.assertNotIn(JOB, DW._MISSING)
 
 

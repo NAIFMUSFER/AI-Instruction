@@ -2,8 +2,10 @@
 
 A project owner starts a design from a brief; the run lives in a Claude
 Managed Agents session (acs_agent_designer), not in this process. The job row
-(acs_workspace_jobs) records the session in its checkpoint, and every poll of
-that job, made with the owner's own fresh session, advances it:
+(acs_workspace_jobs) records the session in its checkpoint, and advance() brings
+it up to date: at every poll of that job, made with the owner's own fresh
+session, and, with no page open, at the server's own finisher
+(acs_design_finisher, about every 90 seconds, FB-23):
 
   running  -> the job stays RUNNING with a progress phase;
   finished -> building.json is read from the session, normalised for the
@@ -18,11 +20,16 @@ that job, made with the owner's own fresh session, advances it:
               too large for one revision says so); what the session delivered
               is copied to our Storage too, so the paid files stay downloadable.
 
-Nothing but money runs between polls, so a deploy or a restart loses nothing
-and no long-lived worker holds the owner's token: a session is capped at its
-hold in the money ledger, and when it pauses at that cap the hold and the cap
-grow by one step (raise_paused), by a poll or, for a design no page follows, by
-the server's own watcher (watch_once), which reads its list from the database.
+Between polls the server's finisher saves a finished design and its watcher
+handles its money, both reading their list from the database, so a deploy or a
+restart loses nothing and no long-lived worker holds the owner's token: the
+finisher calls only its own database functions (the anon role with the ledger
+key, 20261217120000_acs_design_finisher.sql), which act on one running design
+and save it as the job's creator. A session is capped at its hold in the money
+ledger, and when it pauses at that cap the hold and the cap grow by one step
+(raise_paused), by a poll or, for a design no page follows, by the watcher
+(watch_once) or the finisher. A poll, the watcher and the finisher take one
+lock per job, so one design is never advanced twice at once.
 Access is limited to the accounts
 in ACS_DESIGNER_USER_IDS until billing is connected, and all workspace
 sessions together may commit at most ACS_DESIGNER_DAILY_CAP_CENTS in 24 hours.
@@ -56,6 +63,10 @@ SESSION_BUDGET_CENTS = 2000       # USD 20 (owner 2026-11-30): the most one desi
 BUILDING_RAW_MAX_BYTES = 12 * 1024 * 1024
 TOO_LARGE = "DESIGNER_BUILDING_TOO_LARGE"
 DAY_LIMIT = "DESIGNER_DAY_LIMIT"   # the day's limit stopped a waiting design (FB-02 round 4)
+# FB-23: the run's session no longer answers at the provider (MISSING_POLLS reads
+# in a row found none: deleted, or out of this key's reach). Ours, never the
+# owner's: nothing is saved and the run is not one of the account's designs.
+SESSION_GONE = "DESIGNER_SESSION_GONE"
 # Refusals of a design too large to save as one revision, from the review
 # (JSON size, values, rooms, levels), the store or the review packet.
 SIZE_REFUSALS = frozenset({"INPUT_LIMIT", "STORE_INPUT_LIMIT", "REVIEW_VIEW_LIMIT", TOO_LARGE})
@@ -98,6 +109,8 @@ _ERRORS = {
     # control characters only, or one the uploaded plan's text makes too long,
     # reaches the designer's own check. «من جهتنا، حاول بعد دقائق» was wrong for both.
     "DESIGNER_BRIEF_REQUIRED": "اكتب وصف المشروع أولًا، فلم يبدأ التصميم.",
+    SESSION_GONE: "لم نعد نجد جلسة هذا التصميم لدى مزوّد الذكاء الاصطناعي، فلم تُحفظ نسخة جديدة ولم يُحتسب "
+                  "عليك هذا التصميم. يمكنك بدء تصميم جديد؛ وصفك محفوظ.",
     "DESIGNER_BRIEF_TOO_LONG": "الوصف أطول من حد المصمم (‎" + str(D.BRIEF_MAX_CHARS)
                                + " حرف)، فلم يبدأ التصميم. اختصره ثم أرسله.",
 }
@@ -246,9 +259,12 @@ def account_limit_message(limit=None, scope=None):
 
 def _provider_stopped(row):
     """A design the provider stopped (its credit, usage limit, key or load, at the
-    start or mid-run): ours, so it is not one of the account's designs of the day."""
+    start or mid-run), or whose session no longer answers there (SESSION_GONE,
+    FB-23): ours, so it is not one of the account's designs of the day."""
     if not isinstance(row, dict):
         return False
+    if row.get("error_code") == SESSION_GONE:
+        return True
     stopped = row.get("provider_failure")
     if stopped is None and isinstance(row.get("checkpoint"), dict):
         stopped = row["checkpoint"].get("provider_failure")
@@ -1356,9 +1372,30 @@ def admit(store, project_id, actor_id, row, building):
     import acs_room_dimensions as RD
     RD.proposals(building, admitted["requirements"])
     building = _stair_doors(building, admitted, ws)
-    return SERVICE._admit_generated(store, project_id, actor_id, admitted, building, ws, source_receipt=None,
-                                    on_progress=None, note=NOTE + SERVICE.adoption_marker(row["id"]),
-                                    fresh_defaults=False)
+    try:
+        return SERVICE._admit_generated(store, project_id, actor_id, admitted, building, ws, source_receipt=None,
+                                        on_progress=None, note=NOTE + SERVICE.adoption_marker(row["id"]),
+                                        fresh_defaults=False)
+    except PlanError as exc:
+        if exc.code != "STALE_REVISION":
+            raise
+        # FB-23: the head moved while this design was admitted. When the move is
+        # this job's own version, saved meanwhile by a poll or the finisher in
+        # another process (a deploy runs two for a moment), it is this save's.
+        saved = _saved_by_job(store, project_id, actor_id, row["id"])
+        if saved is None:
+            raise
+        return saved
+
+
+def _saved_by_job(store, project_id, actor_id, job_id):
+    """The revision this job saved (its note's marker), or None."""
+    import acs_workspace_service as SERVICE
+    marker = SERVICE.adoption_marker(job_id)
+    for revision in SERVICE.workspace(store, project_id, actor_id).history():
+        if (revision.get("note") or "").endswith(marker):
+            return revision["revision_id"]
+    return None
 
 
 def _stair_doors(building, admitted, ws):
@@ -1614,19 +1651,35 @@ def type_scope(store, project_id, actor_id, revision_id):
     return scope if isinstance(scope, dict) else None
 
 
-def advance(store, project_id, actor_id, row, client=None, now=None):
-    """Bring a RUNNING designer job up to date; returns the row to report."""
+def advance(store, project_id, actor_id, row, client=None, now=None, reread=None):
+    """Bring a RUNNING designer job up to date; returns the row to report.
+
+    ``reread()``: the job's row as the database holds it now, read once this
+    call holds the job's lock (FB-23): a poll and the server's finisher each
+    read the row before they take the lock, and the other may have ended the
+    job meanwhile. A job no longer running is returned as it is, untouched."""
     if row.get("state") != "RUNNING" or not is_designer(row):
         return row
     job_id = row["id"]
     lock = _lock(job_id)
     if not lock.acquire(blocking=False):
-        return row                                   # another poll is advancing it
+        return row                                   # a poll or the finisher is advancing it
     try:
         moment = time.monotonic() if now is None else now
         if moment - _LAST.get(job_id, -1e9) < POLL_EVERY_S:
             return row
         _LAST[job_id] = moment
+        if reread is not None:
+            try:
+                fresh = reread()
+            except Exception:                        # noqa: BLE001 — read again at the next turn
+                return row
+            if not isinstance(fresh, dict):
+                return row
+            if fresh.get("state") != "RUNNING" or not is_designer(fresh) \
+                    or not fresh["checkpoint"].get("session_id"):
+                return fresh                         # ended meanwhile (or not this path's): left as it is
+            row = fresh
         session_id = row["checkpoint"]["session_id"]
         try:
             status = D.status(session_id, client, tag=D.PRODUCT_TAG, project_id=project_id)
@@ -1637,8 +1690,10 @@ def advance(store, project_id, actor_id, row, client=None, now=None):
                 missing = _MISSING[job_id] = _MISSING.get(job_id, 0) + 1
                 _warn("designer_session_missing", request_id=job_id, error_code="404x%d" % missing)
                 if missing >= MISSING_POLLS:
+                    # FB-23: gone at the provider (deleted, or out of this key's
+                    # reach): said so, and not one of the account's designs.
                     _MISSING.pop(job_id, None)
-                    return _fail(store, project_id, row, "DESIGNER_FAILED", client=client)
+                    return _fail(store, project_id, row, SESSION_GONE, client=client)
                 return row
             age = _stale_age_s(row)
             if age is not None and age > STALE_RUN_S:
@@ -1694,7 +1749,7 @@ def advance(store, project_id, actor_id, row, client=None, now=None):
         # with the job, saved or failed; the page's listing never selects it.
         extra["cost_cents"] = max(0, int(status.get("cost_cents") or 0))
         # FB-02: the session has ended; its cost is final (unknown: the hold is kept).
-        SPEND.settle(store, _hold(job_id), cost, path="designer")
+        _settle(store, _hold(job_id), cost)
         # The owner paid for the run: whenever it ended, a design the agent wrote is
         # saved for the owner's review, which ACS checks like any other version. Only
         # the grader's confirmation is missing, and the design itself says so.
@@ -1732,6 +1787,8 @@ def advance(store, project_id, actor_id, row, client=None, now=None):
             revision_id = admit(store, project_id, actor_id, row, building)
         except PlanError as exc:
             code = str(exc.code)[:80]
+            if code == "FINISHER_JOB_DONE":
+                raise                                # the server's finisher: ended meanwhile elsewhere
             age = _age_s(row)
             if code == "STORE_UNAVAILABLE" and (age is None or age <= STALE_RUN_S):
                 # A store that did not answer: the paid design is saved by a later
@@ -1754,10 +1811,12 @@ def advance(store, project_id, actor_id, row, client=None, now=None):
         if missing is not None:
             review["not_done"] = missing         # report.md's «ما لم ننفّذه من طلبك بعد» (B6, stage 4)
         done = {"state": "SUCCEEDED", "revision_id": revision_id, "error_code": None, "phase": "SAVING",
-                "checkpoint": dict(row["checkpoint"], review=review, **extra, **purge_now(row, client)),
+                "checkpoint": dict(row["checkpoint"], review=review, **extra, **purge_now(row, client),
+                                   **_ended_by(store)),
                 "finished_at": datetime.now(timezone.utc).isoformat()}
         _patch(store, project_id, job_id, done)
         finished = dict(row, **done)
+        ended(store, finished)
         # The deliverables go to our own Storage in the background: this answer
         # is not delayed, and a copy that fails is retried when they are opened.
         mirror_later(store, project_id, finished, client)
@@ -1878,9 +1937,10 @@ def raise_paused(store, job_id, session_id, status, client=None, project_id=None
 # and does for each what a poll would do for its money: a running session's
 # spend raises its hold, a session paused at its cap is given its next step or
 # stays paused, and a session that ended settles at its cost. Saving the design
-# stays with the member's next poll. It takes the poll's own lock, so one design
-# is never raised twice at once; its list lives in the database, so a restart
-# loses nothing.
+# is the member's next poll's or, with no page open, the server's finisher's
+# (acs_design_finisher, FB-23). It takes the poll's own lock, so one design is
+# never raised twice at once; its list lives in the database, so a restart loses
+# nothing.
 WATCH_EVERY_S = 60.0
 WATCH_QUIET_S = 50
 _WATCH = {"started_at": None, "last_run_at": None, "last_error": None, "last_counts": {}, "raised": 0,
@@ -2003,13 +2063,53 @@ def _hold(job_id):
 def _fail(store, project_id, row, code, checkpoint=None, client=None):
     failed = {"state": "FAILED", "error_code": code, "finished_at": datetime.now(timezone.utc).isoformat()}
     purged = purge_now(row, client)
-    if checkpoint or purged:
-        failed["checkpoint"] = dict(row.get("checkpoint") or {}, **(checkpoint or {}), **purged)
+    by = _ended_by(store)
+    if checkpoint or purged or by:
+        failed["checkpoint"] = dict(row.get("checkpoint") or {}, **(checkpoint or {}), **purged, **by)
     _patch(store, project_id, row["id"], failed)
     # FB-02: a design that ends here without a final cost keeps its hold (never
     # zero); one whose cost was settled already is left as it is.
-    SPEND.settle(store, _hold(row["id"]), None, path="designer")
-    return dict(row, **failed)
+    _settle(store, _hold(row["id"]), None)
+    out = dict(row, **failed)
+    ended(store, out)
+    return out
+
+
+def _settle(store, hold, cents):
+    """A design's hold at its end (SPEND.settle). The server's finisher reaches
+    the ledger for a known cost only; its job's end settles a hold still open in
+    the database itself, at what it counts (acs_finisher_job), so an unknown
+    cost is left to that rather than queued for good."""
+    if cents is None and getattr(store, "acs_finisher", False) is True:
+        return None
+    return SPEND.settle(store, hold, cents, path="designer")
+
+
+def _ended_by(store):
+    """The checkpoint's mark of a job the server's finisher ended: its files are
+    copied to our Storage at the member's next poll or open (mirror_later)."""
+    return {"ended_by": "server"} if getattr(store, "acs_finisher", False) is True else {}
+
+
+# Audit D4-04 (the member told when a design ends) hooks in here: each callable
+# is called with the ended row and who ended it ("server" or "poll"). None yet.
+# The finisher calls it only for an end it wrote; a poll in another process (a
+# deploy runs two for a moment) may report an end already written, so a hook
+# keys what it does by the job's id.
+ON_END: list = []
+
+
+def ended(store, row):
+    """A design's job has just ended, saved or failed, by a poll or by the
+    server's finisher (FB-23). Logged; then each ON_END hook. Never raises."""
+    by = "server" if getattr(store, "acs_finisher", False) is True else "poll"
+    _note("designer_job_ended", request_id=row.get("id"), state=row.get("state"),
+          error_code=row.get("error_code"), by=by)
+    for hook in list(ON_END):
+        try:
+            hook(row, by)
+        except Exception as exc:                    # noqa: BLE001 — the job has ended all the same
+            _log("designer_end_hook_failed", exc, request_id=row.get("id"))
 
 
 # ── the owner's drawings at the provider (review 2026-11-30, #3) ────────────
@@ -2321,6 +2421,10 @@ def mirror_later(store, project_id, row, client=None):
     after MIRROR_RETRY_S. Returns the thread, or None when nothing started."""
     job_id = row.get("id") if isinstance(row, dict) else None
     if not _kept(row) or not isinstance(job_id, str):
+        return None
+    if getattr(store, "acs_server", False) is True:
+        # FB-23: the server's finisher has no Storage access; the member's next
+        # poll of the job (ended_by) or open of its files copies them.
         return None
     with _GUARD:
         if job_id in _MIRRORING or time.monotonic() - _MIRROR_FAILED.get(job_id, -1e12) < MIRROR_RETRY_S:
