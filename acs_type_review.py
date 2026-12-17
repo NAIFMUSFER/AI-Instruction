@@ -81,13 +81,21 @@ def _meta(model):
 
 
 def pack_of(model, brief=""):
-    """The typology pack this revision's type takes, or None."""
+    """The typology pack this revision's type takes, or None. The type is the one
+    acs_type_scopes.building_type resolves (a program id, a label that names one, else
+    the brief's own type), not the raw label (FB-38, D1-13): «مسجد جامع» or "Mosque"
+    takes the mosque pack, and a type the generators treat as another takes that
+    one's pack (acs_programs.treated_as). A cold store's checks are the warehouse's
+    (warehouse_planning.is_warehouse), not a pack."""
+    import acs_programs as P
     import acs_type_scopes as TS
     declared = str(_meta(model).get("type") or "").strip().lower()
     type_id = TS.building_type(model, brief)
     if declared == "mosque" or (type_id is None and _MOSQUE.search(str(brief or ""))):
         return "mosque"
-    return SPEC["packs"].get(type_id) if type_id else None
+    if not type_id:
+        return None
+    return SPEC["packs"].get(type_id) or SPEC["packs"].get(P.treated_as(type_id))
 
 
 def _cities():
@@ -269,7 +277,11 @@ def findings(model, brief=""):
     if pack:
         found += _pack_findings(pack, model, brief, city)
         ran.append(pack)
-    if type_id not in SPEC["life_safety_skip_types"]:
+    # A cold store is checked as a warehouse (FB-38): warehouse_planning holds the
+    # exits of every type of the industrial domain (warehouse_planning.is_warehouse).
+    import acs_programs as P
+    industrial = (P.PROGRAMS.get(type_id) or {}).get("domain") == "industrial"
+    if type_id not in SPEC["life_safety_skip_types"] and not industrial:
         skip = set(SPEC["life_safety_skip_codes"])
         if pack in SPEC["packs_with_storey_exits"]:
             skip |= set(SPEC["life_safety_storey_exit_codes"])

@@ -101,6 +101,7 @@ jobs:
                    tests/remediation/test_type_review.py \
                    tests/remediation/test_school_counts.py \
                    tests/remediation/test_trial_type_gate.py \
+                   tests/remediation/test_type_routing.py \
                    tests/remediation/test_interim_exit_gate.py \
                    tests/remediation/test_upper_floor_support.py \
                    tests/remediation/test_stacked_support.py \

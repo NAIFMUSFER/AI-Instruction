@@ -71,6 +71,9 @@ def _found(text, kw, guard=None):
     return -1
 
 
+_UNNAMED = 10 ** 6  # the position of a type no strong word names
+
+
 def _score(text, pid):
     """(النقاط, أوّل موضع لكلمة مفتاحية) — الموضع يفصل التعادل لصالح الاسم الوارد أولاً."""
     p = PROGRAMS[pid]
@@ -84,7 +87,7 @@ def _score(text, pid):
     for kw in p.get("weak", []):
         if _found(text, kw, guards.get(kw)) >= 0:
             score += _WEAK_W
-    return score, (first if first is not None else 10 ** 6)
+    return score, (first if first is not None else _UNNAMED)
 
 
 def treated_as(pid):
@@ -110,7 +113,7 @@ def quick_route(pid):
     return fam if fam in QUICK else None
 
 
-def read_type(text, explicit=None):
+def read_type(text, explicit=None, by_name=True):
     """The building type a brief names, with how sure the reading is.
 
     Returns {type, treated_as, score, runner_up, runner_up_score, confident,
@@ -126,8 +129,14 @@ def read_type(text, explicit=None):
       • كلمة قاطعة = 3 نقاط، كلمة محتملة = 1.
       • الصناعي لا يُحسب إلا بنقاط >= 3 وتفوّق واضح على المؤشّرات السكنية
         (نفس حارس المرحلة 1: "رفوف تخزين" في بيت لا تجعله مستودعاً).
-      • يفوز الأعلى نقاطًا، وعند التعادل البرنامج الذي ورد اسمه أولاً في النص.
+      • يفوز النوع الذي سُمّي المبنى باسمه (كلمة قاطعة) على نوع لم يُذكر إلا بغرفه:
+        «استراحة … مجلس … مطبخ … حمام» استراحة لا بيت، مهما كثرت كلمات الغرف.
+        وبين نوعين سُمّي كلاهما يفوز الأعلى نقاطًا، وعند التعادل الذي ورد اسمه أولاً.
       • لا يُختار نوع إلا بدليل قاطع (3 نقاط)، والافتراضي سكني.
+      • القراءة واثقة حين يتقدّم الفائز على أقرب نوع من عائلة أخرى بالترتيب نفسه.
+    ``by_name=False`` ranks by points alone, as before FB-38: the trial gate of closed
+    types (acs_type_scopes) reads that way, so a clinic's room words still close a
+    brief that also names an open building («استراحة فيها غرف كشف ومختبر وأشعة»).
     """
     if explicit and str(explicit).lower() not in ("", "auto", "none"):
         pid = str(explicit).lower()
@@ -136,15 +145,18 @@ def read_type(text, explicit=None):
     t = (text or "").lower()
     scores = {pid: _score(t, pid) for pid in PROGRAMS}
     res_score = max(s for pid, (s, _) in scores.items() if PROGRAMS[pid].get("categories") == "residential")
-    ranked = sorted(((s, -pos, pid) for pid, (s, pos) in scores.items() if s > 0 and (
+    # (named, score, -position, id): a type the brief names comes before one only its rooms suggest.
+    ranked = sorted(((by_name and pos < _UNNAMED, s, -pos, pid) for pid, (s, pos) in scores.items() if s > 0 and (
         PROGRAMS[pid].get("domain") != "industrial" or (s >= _IND_MIN and s > res_score))), reverse=True)
-    if ranked and ranked[0][0] >= _STRONG_W:
-        score, _, pid = ranked[0]
+    if ranked and ranked[0][1] >= _STRONG_W:
+        named, score, _, pid = ranked[0]
     else:
         pid, score = DEFAULT_PROGRAM, res_score
-    other = next(((s, q) for s, _, q in ranked if family(q) != family(pid)), (0, None))
-    return {"type": pid, "treated_as": treated_as(pid), "score": score, "runner_up": other[1],
-            "runner_up_score": other[0], "confident": score >= _SURE and other[0] < score, "explicit": False}
+        named = by_name and scores[pid][1] < _UNNAMED
+    other = next(((n, s, q) for n, s, _, q in ranked if family(q) != family(pid)), (False, 0, None))
+    return {"type": pid, "treated_as": treated_as(pid), "score": score, "runner_up": other[2],
+            "runner_up_score": other[1], "confident": score >= _SURE and other[:2] < (named, score),
+            "explicit": False}
 
 
 def detect_type(text, explicit=None):

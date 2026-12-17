@@ -56,7 +56,10 @@ const PLACES = [
   'عمارة سكنية من أربعة أدوار، في الأرضي عيادات', 'مبنى تجاري فيه محلات وعيادات',
   'مستودع أدوية ومستلزمات طبية', 'صيدلية كبيرة', 'دار رعاية مسنين', 'فيلا فيها مستوصف منزلي صغير',
 ];
-const TIES = ['أبغى فيلا وعيادة على أرض 20 × 30 م', 'فندق من ستة أدوار فيه عيادة صغيرة', 'مجمع عيادات منزلية'];
+// FB-38: «مول» is now read as a shop building, so a mall with a medical centre among its shops
+// is a tie like the hotel with a clinic: asked, with the clinic said to be not open yet.
+const TIES = ['أبغى فيلا وعيادة على أرض 20 × 30 م', 'فندق من ستة أدوار فيه عيادة صغيرة', 'مجمع عيادات منزلية',
+  'مول تجاري من ثلاثة أدوار فيه مركز طبي ضمن المحلات وسوبر ماركت ومطاعم.'];
 // FB-01 re-review: spellings and names the closure missed (folded ى/ي, ة/ه, أ/إ/آ; typos;
 // English names; what owns a building is not its type), written for this test with their type,
 // and the reviewer's false refusals, which read as no closed type.
@@ -67,7 +70,6 @@ const MISSED = [
   ['a health center with four exam rooms', 'clinic'], ['Healthcare Center of two floors', 'clinic'],
   ['مركز طب أسنان من دورين', 'clinic'], ['مركز أسنان صغير', 'clinic'], ['أبغى مبنى طبي فيه غرف كشف وأشعة', 'clinic'],
   ['مستوصف تابع لوزارة الصحة', 'clinic'], ['مستشفى تابع للجامعة', 'hospital'], ['مبنى للعيادات الخارجية من دورين', 'clinic'],
-  ['مول تجاري من ثلاثة أدوار فيه مركز طبي ضمن المحلات وسوبر ماركت ومطاعم.', 'clinic'],
 ];
 const NOT_ASKED_FOR = [
   'سكن عمال من ثلاثة أدوار قرب المستشفى.', 'مبنى سكن ممرضات من أربعة أدوار تابع لمستشفى.', 'دار ضيافة قرب مستشفى الولادة.',

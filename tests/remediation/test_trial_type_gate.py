@@ -747,7 +747,10 @@ class TheReReviewsWords(ProviderCount):
     PLACES = ("مسجد بجانب المستشفى العام.", "مطعم وكوفي بجوار المستشفى.", "فيلا قريبة من مستشفى الحبيب.",
               "مبنى سكني خلف المستشفى.", "شقق مفروشة عند المستشفى.", "فيلا على شارع المستشفى في حي الملز.",
               "أبغى عمارة في حي المستشفى من ثلاثة أدوار.", "فيلا في حي الملقا، أقرب مستشفى على بعد 2 كم.")
-    # Intended for the trial (GM): a mall holding a «مركز طبي» unit stays refused.
+    # A mall holding a «مركز طبي» unit. Refused while «مول» was not read (no open type was
+    # sure); since FB-38 reads «مول» as a mall, its words name an open type and a closed one
+    # equally, so it is asked like the hotel with a clinic: every paid path asks, the
+    # question says the clinic is not open in the trial, and nothing is designed unasked.
     MALL = "مول تجاري من ثلاثة أدوار فيه مركز طبي ضمن المحلات وسوبر ماركت ومطاعم."
 
     def outcomes(self, brief):
@@ -776,17 +779,40 @@ class TheReReviewsWords(ProviderCount):
                 self.assertEqual(set(self.outcomes(brief).values()), {"TRIAL_TYPE_CLOSED"})
         print("PASS: the re-review's spellings, typos and names are refused on every path")
 
+    @staticmethod
+    def drawn_quick(brief):
+        """FB-38 (D1-46): the quick generator draws homes and warehouses only, so a
+        brief of another open type (a mosque beside the hospital, admin offices of a
+        hospital) is refused there as not drawn, never as closed. Its type is read
+        with the hospital named as a place blanked, as the closure reads it."""
+        return bool(P.quick_route(S.brief_type({"brief": brief})))
+
     def test_the_false_refusals_are_accepted_or_asked(self):
         for brief in self.FALSE_REFUSALS + self.PLACES:
             with self.subTest(brief):
                 self.assertIsNone(TS.closed_request(brief))
                 for path, code in self.outcomes(brief).items():
-                    self.assertIn(code, ("ok", "TYPE_CHOICE_NEEDED"), path)
+                    allowed = ("ok", "TYPE_CHOICE_NEEDED")
+                    if path == "quick" and not self.drawn_quick(brief):
+                        allowed = ("QUICK_TYPE_NOT_DRAWN", "TYPE_CHOICE_NEEDED")
+                    self.assertIn(code, allowed, path)
+        for brief in ("سكن عمال من ثلاثة أدوار قرب المستشفى.", "دار ضيافة قرب مستشفى الولادة.",
+                      "مبنى سكن ممرضات من أربعة أدوار تابع لمستشفى."):
+            self.assertTrue(self.drawn_quick(brief), "a home near a hospital is a home: the quick generator draws it")
+        self.assertEqual(S.brief_type({"brief": "مكاتب إدارية تابعة لمستشفى خاص."}), "office")
         for brief in self.PLACES:
             with self.subTest(brief):
                 self.assertEqual(TS.closed_tie(brief), "", "the tie reads the place-blanked text")
-                self.assertEqual(set(self.outcomes(brief).values()), {"ok"}, "a place is no type: nothing is asked")
-        self.assertEqual(set(self.outcomes(self.MALL).values()), {"TRIAL_TYPE_CLOSED"}, "the mall stays refused")
+                outcomes = self.outcomes(brief)
+                if not self.drawn_quick(brief):
+                    self.assertEqual(outcomes.pop("quick"), "QUICK_TYPE_NOT_DRAWN")
+                self.assertEqual(set(outcomes.values()), {"ok"}, "a place is no type: nothing is asked")
+        mall = self.outcomes(self.MALL)
+        self.assertEqual({k: v for k, v in mall.items() if k != "read"},
+                         {"quick": "TYPE_CHOICE_NEEDED", "design": "TYPE_CHOICE_NEEDED", "held": "TYPE_CHOICE_NEEDED"},
+                         "the mall is asked on every paid path, never designed unasked")
+        self.assertIn(mall["read"], ("ok", "TYPE_CHOICE_NEEDED"))
+        self.assertIn("«عيادة» غير متاح في الفترة التجريبية", TS.closed_tie(self.MALL), "the clinic is said, not offered")
         print("PASS: the re-review's false refusals are accepted or asked; a place asks nothing")
 
     def test_folding_keeps_the_owners_words_as_he_wrote_them(self):
