@@ -145,3 +145,11 @@ for(const fmt of ['svg','dxf']){
  await assert.rejects(pending);assert.equal(single.downloads.length,0);
  console.log('PASS: '+fmt.toUpperCase()+' all-floors delivery binds every floor');
 }
+
+// Studio step 1: the delivery check lives in core/approved-files.mjs only, and the old
+// «/?studio=1» hand-over (gone since 2026-12-10) left no return path in the workspace.
+{
+ assert.ok(source.includes("from '../core/approved-files.mjs';")&&!/async function verifyArtifactDelivery|function bytes64\(/.test(source),'the workspace keeps no second copy');
+ assert.ok(!/returnFromStudio|acs_member_studio_v1|STUDIO_KEY/.test(source),'no dead return path');
+ console.log('PASS: the workspace imports the shared delivery check and keeps no dead return path');
+}

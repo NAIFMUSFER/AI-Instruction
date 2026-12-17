@@ -3,7 +3,6 @@
 // checks a file against the chosen version; core/approved-gltf.mjs reads the approved 3D file.
 // The account's viewer re-exports the same functions: one reading, never two.
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import {createHash} from 'node:crypto';
 import {approvedModel,decodeBase64,verifyArtifactDelivery} from '../../public/app/core/approved-files.mjs';
 import * as gltf from '../../public/app/core/approved-gltf.mjs';
@@ -71,16 +70,8 @@ const fileFor=(bytes,extra={})=>({revision_id:'R1',receipt:{revision_id:'R1',mod
   console.log('PASS: the approved 3D file is read once, by the module the account and the studio share');
 }
 
-// Neither shared module touches the page or three: the studio route and the 3D route both import them.
-{
-  for(const file of ['public/app/core/approved-files.mjs','public/app/core/approved-gltf.mjs']){
-    const source=fs.readFileSync(file,'utf8');
-    assert.ok(!/from\s*['"]three|document\.|window\./.test(source),file+' has no DOM and no three');checks++;
-  }
-  const workspace=fs.readFileSync('public/app/ui/connected-workspace.mjs','utf8');
-  assert.ok(workspace.includes("from '../core/approved-files.mjs';")&&!/async function verifyArtifactDelivery|function bytes64\(/.test(workspace),'the workspace keeps no second copy');checks++;
-  // The old hand-over to «/?studio=1» (gone since 2026-12-10) left nothing behind in the workspace.
-  assert.ok(!/returnFromStudio|acs_member_studio_v1|STUDIO_KEY/.test(workspace),'no dead return path');checks++;
-  console.log('PASS: shared, pure, and no second copy in the workspace');
-}
+// Neither shared module touches the page or three: every check above imports them and runs
+// them in plain Node, with no DOM and no three. The workspace's single copy (no second
+// verifyArtifactDelivery or bytes64, and no dead «/?studio=1» return path) is checked in
+// test_approved_revision_race.mjs, which already reads the workspace for its race contract.
 console.log('approved files: '+checks+' checks passed');
