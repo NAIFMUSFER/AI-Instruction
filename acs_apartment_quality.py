@@ -36,6 +36,10 @@ APT_OPTION_LIVING_SMALL
     The card «صالة أوسع» (residential-program.mjs option A) plans a 24 m²
     living room against 18 m² on the other cards: its drawn living room is at
     least 85 % of 24 m² (20.4 m²), so it really is the larger one.
+APT_DOOR_NARROW (review only, D1-31)
+    A flat's door narrower than the leaf acs_drafting_standards gives its room
+    (narrow_doors). The standard calls those widths common practice, not legal
+    minimums: a note, never blocking.
 """
 from collections import Counter
 import math
@@ -60,7 +64,7 @@ MOVABLE_ROLES = frozenset(MIN_SIDE_M)
 PROGRAM_ROLES = ('bedroom', 'living', 'majlis', 'kitchen', 'bathroom', 'dining', 'office', 'maid_room', 'laundry')
 GRID_M = 0.05
 CODES = ('APT_LIVING_SMALLER_THAN_BEDROOM', 'APT_ROOM_PROPORTION', 'APT_UNITS_UNBALANCED', 'APT_LIFT_MISSING',
-         'APT_OPTION_LIVING_SMALL')
+         'APT_OPTION_LIVING_SMALL', 'APT_DOOR_NARROW')
 
 def _norm(text):
     text = re.sub('[ـً-ْ]', '', text if isinstance(text, str) else '')
@@ -355,7 +359,122 @@ def check(building, brief=None, requirements=None):
         if room is not None:
             item['room_ref'] = [template, room.get('id')]
         out.append(item)
+    if applies(building, brief, requirements):
+        out += narrow_doors(building, where)
     return out
+
+
+# ── a flat's doors (readiness D1-31) ─────────────────────────────────────────
+# A 0.5 m bedroom door passed. Each door of a flat is held to the leaf ACS's drafting
+# standard gives its room (acs_drafting_standards.DOOR_NOMINAL_LEAF_M): bedroom, other
+# rooms people live in, kitchen and bathroom 0.9/0.9/0.9/0.8 m, a closet 0.7 m and the
+# flat's own door from the common stair or corridor 1.0 m. The standard marks those
+# widths as common practice, planning defaults and not legal minimums, so a narrower
+# door is a note, never blocking. A room the standard gives no leaf (a corridor, a
+# foyer, a dressing room, a pantry or store, a laundry, a balcony) is not checked.
+# A door belongs to the room it leads into: the one farther from the common stair or
+# corridor through the flat's doors (two rooms as far: the smaller leaf of the two).
+DOOR_KINDS = {
+    **dict.fromkeys(('bedroom', 'master_bedroom', 'master', 'guest_bedroom'), 'bedroom'),
+    **dict.fromkeys(('living', 'living_room', 'majlis', 'dining', 'dining_room', 'family', 'family_room',
+                     'family_living', 'lounge', 'sitting', 'sitting_room', 'office', 'study', 'maid_room',
+                     'driver_room', 'guest_room'), 'habitable_room'),
+    'kitchen': 'kitchen',
+    **dict.fromkeys(('bathroom', 'bath', 'wc', 'toilet', 'guest_wc', 'guest_toilet', 'powder', 'powder_room',
+                     'ensuite', 'en_suite', 'shower', 'washroom', 'restroom', 'lavatory'), 'bathroom'),
+    **dict.fromkeys(('closet', 'wardrobe'), 'closet'),
+}
+DOOR_WORDS = {'bedroom': 'غرفة نوم', 'habitable_room': 'غرفة معيشة أو استقبال', 'kitchen': 'مطبخ',
+              'bathroom': 'حمام أو دورة مياه', 'closet': 'خزانة', 'apartment_entrance': 'الشقة'}
+DOOR_CODE = 'APT_DOOR_NARROW'
+
+
+def door_leaf(kind):
+    """The leaf width (m) ACS's drafting standard gives a door of this kind."""
+    from acs_drafting_standards import DOOR_NOMINAL_LEAF_M
+    return DOOR_NOMINAL_LEAF_M[kind]['value']
+
+
+def _metres(value):
+    return ('%.2f' % value).rstrip('0').rstrip('.')
+
+
+def _door_width(a, b):
+    """The widest doorway between two rooms, through doors drawn on both sides of their
+    shared wall (acs_residential_access.shared), or None. A side without a wall is open
+    floor, not a door."""
+    from acs_residential_access import OPPOSITE, edge, portals, wall
+    best = None
+    for side, other in OPPOSITE.items():
+        line, lo, hi = edge(a, side)
+        line2, lo2, hi2 = edge(b, other)
+        low, high = max(lo, lo2), min(hi, hi2)
+        if abs(line - line2) > 1e-4 or high - low <= 1e-4 or not wall(a, side) or not wall(b, other):
+            continue
+        for p, q in portals(a, side):
+            for r, s in portals(b, other):
+                overlap = min(q, s, high) - max(p, r, low)
+                if overlap > 1e-4 and overlap >= min(q - p, s - r) - 1e-4:
+                    best = overlap if best is None else max(best, overlap)
+    return best
+
+
+def narrow_doors(building, where=None):
+    """Advisory notes for flat doors narrower than their room's leaf (DOOR_KINDS)."""
+    import acs_plot_rules as P
+    out = []
+    for template in _templates(building):
+        rooms = [r for r in P._rooms(building, template) if isinstance(r.get('id'), str)]
+        unit = {r['id']: r.get('unit_id') if isinstance(r.get('unit_id'), str) and r['unit_id'] else None
+                for r in rooms}
+        doors = {}
+        for i, a in enumerate(rooms):
+            for b in rooms[i + 1:]:
+                if unit[a['id']] is None and unit[b['id']] is None:
+                    continue
+                width = _door_width(a, b)
+                if width is not None:
+                    doors[(a['id'], b['id'])] = width
+        depth = {rid: 0 for rid in unit if unit[rid] is None}
+        frontier = list(depth)
+        while frontier:
+            step = []
+            for rid in frontier:
+                for a, b in doors:
+                    other = b if a == rid else a if b == rid else None
+                    if other is not None and other not in depth:
+                        depth[other] = depth[rid] + 1
+                        step.append(other)
+            frontier = step
+        by_id = {r['id']: r for r in rooms}
+        for (a, b), width in sorted(doors.items()):
+            ua, ub = unit[a], unit[b]
+            if ua is not None and ub is not None and ua != ub:
+                continue                      # a door between two flats is not this note
+            if ua is None or ub is None:
+                owner, other, kind = (b, a, 'apartment_entrance') if ua is None else (a, b, 'apartment_entrance')
+            else:
+                da, db = depth.get(a, math.inf), depth.get(b, math.inf)
+                ka, kb = DOOR_KINDS.get(_role(by_id[a])), DOOR_KINDS.get(_role(by_id[b]))
+                if da != db:
+                    owner, other = (b, a) if db > da else (a, b)
+                    kind = kb if owner == b else ka
+                elif ka is None or kb is None:
+                    continue                  # a door beside a room the standard gives no leaf
+                else:
+                    owner, other, kind = min(((a, b, ka), (b, a, kb)), key=lambda t: (door_leaf(t[2]), t[0]))
+            if kind is None:
+                continue
+            leaf = door_leaf(kind)
+            if width + 1e-6 >= leaf:
+                continue
+            room = by_id[owner]
+            out.append({'code': DOOR_CODE, 'severity': 'advisory', 'room_ref': [template, owner],
+                        'message': (_label(template, room) + 'باب «' + _name(room) + '» من «' + _name(by_id[other])
+                                    + '» عرضه ' + _metres(width) + ' م، والعرض المعتاد لباب ' + DOOR_WORDS[kind] + ' '
+                                    + _metres(leaf) + ' م في معيار الرسم لدى ACS (عرف بناء، لا بند في كود البناء)؛ '
+                                    'وسّعه إليه.' + (where or {}).get(template, ''))})
+    return out[:64]
 
 
 # ── deterministic repair ─────────────────────────────────────────────────────

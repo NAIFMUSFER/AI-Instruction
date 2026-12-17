@@ -130,7 +130,9 @@ en-suite share a bathroom entered from that storey's corridor or hall, never onl
 the master's en-suite. Every room touches a corridor, hall, living room or lobby
 of the house itself, never only a bathroom or WC (a bathroom is no passage). The ground storey has
 a guest WC (role bathroom) next to the majlis or the entrance lobby, and the
-majlis is next to the entrance. The kitchen lies on an exterior wall. Use role
+majlis is next to the entrance. The kitchen lies on an exterior wall. Upstairs, put
+each bathroom, kitchen and laundry over a wet room or corridor below where the plan
+allows, not over the majlis, a living or dining room or a bedroom. Use role
 maid_room and driver_room only for confirmed service rooms. Match every confirmed
 room count exactly.
 '''
