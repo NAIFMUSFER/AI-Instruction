@@ -30,17 +30,19 @@ export function versionRows(data,{shown=null,labels=new Map()}={}){
   const history=Array.isArray(data?.history)?data.history:[];
   return history.filter(row=>row&&typeof row.revision_id==='string').map(row=>{
     const id=row.revision_id,approved=row.state==='APPROVED';
-    const designer=!approved&&!!designOrigin({history,revision_id:id})?.direct;
+    const origin=!approved&&designOrigin({history,revision_id:id});
+    const designer=!!origin?.direct;
     const selected=id===data?.revision_id,inStudio=!!shown&&shown.revision===id&&shown.draft===!approved;
-    const action=inStudio?'shown':approved?'open':designer?'designer':selected?'selected':'review';
+    const action=inStudio?'shown':approved?'open':designer?'designer':origin?.job?'earlier':selected?'selected':'review';
     const label=labels.get(id)||{short:'النسخة '+row.version+' · '+(approved?'معتمدة تخطيطيًا':'مسودة'),text:''};
     return {id,version:row.version,approved,designer,selected,action,short:label.short,more:label.text};
   });
 }
-export const ACTION_TEXT={open:'اعرضها هنا',designer:'اعرض مجسّم المصمم هنا',review:'اخترها للمراجعة',shown:'معروضة الآن',selected:'مختارة للمراجعة'};
+export const ACTION_TEXT={earlier:'اعرض مجسّم المصمم قبل تعديلاتك',open:'اعرضها هنا',designer:'اعرض مجسّم المصمم هنا',review:'اخترها للمراجعة',shown:'معروضة الآن',selected:'مختارة للمراجعة'};
 // What the studio shows, and which version the sections below act on (the workspace's chosen one).
 export function studioLine(shown,selected){
   if(!shown)return '';
+  if(shown.preview)return 'في الاستوديو: '+shown.preview+(selected?' الأقسام أدناه للنسخة '+selected.version+' المختارة في مشروعك.':'');
   const now=shown.draft?'في الاستوديو: مجسّم المصمم لمسودة النسخة '+shown.version+'، قبل الاعتماد.':'في الاستوديو: النسخة '+shown.version+' المعتمدة.';
   if(!selected||selected.id===shown.revision)return now+' الأقسام أدناه لهذه النسخة.';
   return now+' الأقسام أدناه للنسخة '+selected.version+' المختارة في مشروعك ('+(selected.approved?'معتمدة تخطيطيًا':'مسودة')+').';
@@ -57,7 +59,7 @@ export function createMemberPanel(studio){
   let panel=null,tab=null,moved=[],sections={},stepWatch=null,followed=null,drawn='',photoKey='',photoBar=null,onConfig,scale=1,chosen=false;
   const bridge=()=>studio()?.workspace||null;
   const view=()=>bridge()?.view?.()||null;
-  const shownView=()=>{const s=studio()?.inspect?.();return s?.open?{revision:s.revision,version:s.version,draft:s.draft}:null;};
+  const shownView=()=>{const s=studio()?.inspect?.();return s?.open?{revision:s.revision,version:s.version,draft:s.draft,designer:s.designer,preview:s.preview}:null;};
 
   function mount(){
     if(panel)return;
@@ -209,7 +211,7 @@ export function createMemberPanel(studio){
   // the service only then), for the model shown: the approved file's, or the designer's draft.
   function photoSync(){
     const shown=shownView(),v=view(),host=$('mpPhoto');if(!shown||!host)return;
-    const source=shown.draft?'designer':'approved',key=source+':'+shown.revision;
+    const source=shown.designer?'designer':'approved',key=source+':'+shown.revision;
     if(key===photoKey&&photoBar?.bar?.isConnected)return;
     photoKey=key;
     host.acsStill=(ratio,read)=>A().studioStill?.(ratio,read)??null;

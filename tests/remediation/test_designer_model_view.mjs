@@ -33,10 +33,11 @@ const body=source.slice(start+"$('cwShow3D').addEventListener('click',()=>run(as
 // Owner 2026-12-17 (one engine): where the studio runs on the page (ui/member-studio.mjs,
 // studio true), the approved version opens there first, a designer version too; the order above
 // holds where it cannot (studio false).
-async function press({error,origin,studio=false}){
+async function press({error,origin,studio=false,canPreview=true}){
   const shown=[],exported=[],said=[],complete={hidden:true},focused=[];
   const context=vm.createContext({state:{revision_id:'R1'},memberStudio:{ready:async()=>studio},
     exportFile:async(format,display)=>{exported.push(display);if(error)throw error;},designOrigin:()=>origin,
+    designerInStudio:async(id,o)=>{if(canPreview)shown.push(['studio',id,o.direct]);return canPreview;},
     showDesignerModel3D:async(id,o)=>{shown.push([id,o?.direct??null]);},
     // Final a11y audit FX-08: once the model shows, the focus goes on to it.
     focusViewer:button=>focused.push(button),
@@ -57,7 +58,11 @@ async function press({error,origin,studio=false}){
   const noStudio=await press({error:null,origin:null});
   assert.deepEqual(noStudio.displays,[true],'without it, in the account\'s viewer');
   const downstream=await press({error:{code:'DOWNSTREAM_GEOMETRY_NOT_SPECIFIED'},origin:{job:'job-1',direct:true,version:3},studio:true});
-  assert.deepEqual([downstream.shown,downstream.thrown],[[['job-1',true]],null],'an approved 3D that cannot be built yet: the designer model');
+  assert.deepEqual([downstream.shown,downstream.thrown],[[['studio','job-1',true]],null],'an approved 3D that cannot be built yet: the designer model');
+  const opts={error:{code:'DOWNSTREAM_GEOMETRY_NOT_SPECIFIED'},origin:{job:'job-1',direct:false,version:3},studio:true};
+  assert.deepEqual((await press(opts)).shown,[['studio','job-1',false]]);
+  assert.deepEqual((await press({...opts,canPreview:false})).shown,[['job-1',false]]);
+  assert.deepEqual((await press({...opts,error:{code:'APPROVAL_REQUIRED'}})).shown,[]);
   console.log('PASS: with the studio on the page, the approved version opens there; without it, as before');
 }
 {

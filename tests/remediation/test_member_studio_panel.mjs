@@ -36,7 +36,7 @@ const action=(rows,id)=>rows.find(r=>r.id===id).action;
 // The approved version 1 in the studio, draft 2 chosen in the workspace.
 let rows=versionRows({history,revision_id:'r2'},{shown:{revision:'r1',version:1,draft:false}});
 assert.deepEqual(rows.map(r=>r.id),['r1','r2','r3','r4'],'every version with an id, as the workspace lists them');
-assert.deepEqual(rows.map(r=>r.action),['shown','selected','designer','review']);
+assert.deepEqual(rows.map(r=>r.action),['shown','selected','designer','earlier']);
 assert.deepEqual(rows.map(r=>r.short),['النسخة 1 · معتمدة تخطيطيًا','النسخة 2 · مسودة','النسخة 3 · مسودة','النسخة 4 · مسودة']);
 assert.deepEqual(rows.map(r=>r.selected),[false,true,false,false]);
 // A draft edited from a designer's draft is not the designer's: its model comes after approval.
@@ -56,7 +56,8 @@ assert.equal(rows[0].more,'17 ديسمبر · البديل A');
 assert.deepEqual(versionRows(null),[]);assert.deepEqual(versionRows({history:'x'}),[]);
 
 // What each offers, in plain words.
-assert.deepEqual(ACTION_TEXT,{open:'اعرضها هنا',designer:'اعرض مجسّم المصمم هنا',review:'اخترها للمراجعة',shown:'معروضة الآن',selected:'مختارة للمراجعة'});
+assert.match(studioLine({revision:'r4',version:4,preview:'مجسّم المصمم من النسخة 3، قبل تعديلاتك.'},{version:4,id:'r4'}),/النسخة 3، قبل تعديلاتك.*للنسخة 4/);
+assert.deepEqual(ACTION_TEXT,{earlier:'اعرض مجسّم المصمم قبل تعديلاتك',open:'اعرضها هنا',designer:'اعرض مجسّم المصمم هنا',review:'اخترها للمراجعة',shown:'معروضة الآن',selected:'مختارة للمراجعة'});
 for(const words of Object.values(ACTION_TEXT))assert.match(words,/^[\u0600-\u06FF ]+$/,'Arabic only: '+words);
 
 // What the studio shows, and the version the sections act on.
