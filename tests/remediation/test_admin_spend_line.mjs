@@ -130,6 +130,18 @@ check('the design watcher says whether it runs, and when it last looked', () => 
   assert.ok(!render(TODAY).text.includes('آخر جولة'), 'no line without a watcher state');
 });
 
+check('the finisher of designs says whether it runs, and when it last looked (FB-23)', () => {
+  const on = 'يحفظ الخادم كل 90 ثانية تقريبًا التصميم الذي انتهت جلسته ولو لم تكن صفحته مفتوحة.';
+  const watch = 'يتابع الخادم التصاميم التي لا تتابعها صفحة كل دقيقة.';
+  const box = render(Object.assign({}, TODAY, { watcher: { running: true, at: null, message: watch },
+    finisher: { running: true, at: '2026-12-17T08:41:00Z', message: on } }));
+  const line = box.find(n => n.tag === 'p' && n.text.startsWith(on));
+  assert.ok(line && line.text.includes(' آخر جولة: '), box.text);
+  assert.ok(!/undefined|null|NaN/.test(line.text), line.text);
+  const lines = box.all(n => n.tag === 'p').map(n => n.text);
+  assert.ok(lines.indexOf(watch) >= 0 && lines.indexOf(watch) < lines.indexOf(line.text), 'the watcher first, then the finisher');
+});
+
 check('the alerts of the day, or a line saying there are none', () => {
   const box = render(TODAY);
   const alertTable = box.all(n => n.tag === 'table')[1];
