@@ -11,6 +11,7 @@ core/villa-sample.mjs
 core/site-plan.mjs
 core/plan-import.mjs
 core/disciplines.js
+core/glb-order.mjs
 generated/runtime.js
 generated/authoring.js
 generated/pbr.js

@@ -1653,16 +1653,17 @@ const HELD_NONE='لم نقرأ في وصفك رقمًا أو عنصرًا نرا
 async function designHeld(brief,requirements,source){
   let items=null,notDone=null;
   try{
-    const read=await api({action:'design_rows',brief,...(source.source_id?{source_id:source.source_id}:{}),...(requirements.length?{requirements}:{})});
+    const read=await api({action:'design_rows',brief,...(source.source_id?{source_id:source.source_id}:{}),...(source.quick?{quick:true}:{}),...(requirements.length?{requirements}:{})});
     if(Array.isArray(read?.rows)){
       const rows=read.rows.filter(r=>typeof r?.label==='string'&&typeof r?.shown==='string'&&r.label&&r.shown).slice(0,40);
       items=rows.filter(r=>r.advisory!==true).map(r=>r.label+': '+r.shown);
       notDone=rows.filter(r=>r.advisory===true).slice(0,16);
     }
   }catch(e){
-    // The plot in the fields is not the one the brief says (acs_brief_check.plot_conflict):
+    // A plot in the fields the brief contradicts (acs_brief_check.plot_conflict), and FB-08's free
+    // checks (a brief with nothing to design to, setbacks or clear sizes the plot cannot hold):
     // said now, before the paid dialog, as the start itself would refuse it.
-    if(e?.code==='BRIEF_FIELDS_CONFLICT'||e?.code==='BRIEF_EXTRA_LEVEL_UNCLEAR')throw e;
+    if(/^BRIEF_/.test(e?.code))throw e;
     items=null;notDone=null;
   }
   if(!items)items=statedText(requirements).split('، ').filter(Boolean);
@@ -1670,7 +1671,7 @@ async function designHeld(brief,requirements,source){
 }
 // FB-06 (D1-12): the quick run lists what the server reads (design_rows), else the page's rows.
 async function quickNotDone(p){let s=null;try{s=briefEditor.stated(p.brief,true);}catch(e){}
-  return (s&&(await designHeld(s.requirements.length?s.brief:p.brief,s.requirements,{})).notDone)||notDoneRows(p.requirements,{drawing:true});}
+  return (s&&(await designHeld(s.requirements.length?s.brief:p.brief,s.requirements,{quick:1})).notDone)||notDoneRows(p.requirements,{drawing:true});}
 // ACS's own notes on a saved design (acs_designer_workspace.notices): plain Arabic, bounded.
 const designNotices=v=>Array.isArray(v)?v.filter(n=>typeof n==='string'&&n.length<=600&&/[\u0600-\u06FF]/.test(n)).slice(0,8):[];
 // Final audit FV-4: «ليس الآن» told the owner the description was saved as it was, and a new

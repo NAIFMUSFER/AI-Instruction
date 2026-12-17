@@ -931,7 +931,11 @@ class Http(unittest.IsolatedAsyncioTestCase):
                                                     "requirements": stated_rows()})
         self.assertEqual(body["rows"], [{"label": "عرض الأرض", "shown": "30 م"}, {"label": "عمق الأرض", "shown": "40 م"},
                                         {"label": "عدد الأدوار", "shown": "5"}])
+        # FB-08 (D1-04): a design of a brief with nothing read is asked about first; the quick
+        # generator, which confirms its rows in step ٢, lists none.
         status, body = await call(self.middleware, {"action": "design_rows", "brief": "فيلا هادئة بحديقة"})
+        self.assertEqual(body["error"]["code"], "BRIEF_NEEDS_DETAILS", body)
+        status, body = await call(self.middleware, {"action": "design_rows", "brief": "فيلا هادئة بحديقة", "quick": True})
         self.assertEqual((status, body["rows"]), (200, []), "nothing read: no row, not «لا يوجد ما يُقارن بالتصميم»")
         status, body = await call(self.middleware, {"action": "design_rows", "brief": "", "source_id": "src_1"})
         self.assertEqual((status, body["rows"]), (200, []), "a drawing without a description")

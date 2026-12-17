@@ -70,6 +70,16 @@ const pairMatch = (have, want) => {
   const [a, b] = [...have].sort((x, y) => x - y), [x, y] = [...want].sort((p, q) => p - q);
   return Math.abs(a - x) <= 0.05 + 1e-9 && Math.abs(b - y) <= 0.05 + 1e-9;
 };
+// FB-47: a store room is «storage» or, for food, «pantry» on the card (acs_brief_reader._READER_KIN);
+// a size said as a minimum («لا يقل عن 3 × 3») is kept by a larger room (acs_brief_check.keeps).
+const READER_KIN = {store: ['storage', 'pantry']};
+const keepsSize = (have, row) => {
+  if (row.bound === 'min') {
+    const h = [...have].sort((x, y) => x - y), w = [...row.sides].sort((x, y) => x - y);
+    if (h.every((v, k) => v >= w[k] - 0.05 - 1e-9)) return true;
+  }
+  return pairMatch(have, row.sides);
+};
 export function programTextChecks(program, brief) {
   if (typeof brief !== 'string' || !brief.trim()) return [];
   const levels = program.levels, notes = [], rooms = [];
@@ -77,7 +87,8 @@ export function programTextChecks(program, brief) {
   const sized = roomSizes(brief);
   for (const row of sized) {
     const on = Number.isInteger(row.level) && row.level >= 0 && row.level < levels.length ? row.level : null;
-    if (!rooms.some(([i, r]) => (r.role === row.family || r.role === 'other') && (on === null || on === i) && pairMatch([r.width_m, r.depth_m], row.sides)))
+    const kin = [row.family, 'other', ...(READER_KIN[row.family] || [])];
+    if (!rooms.some(([i, r]) => kin.includes(r.role) && (on === null || on === i) && keepsSize([r.width_m, r.depth_m], row)))
       notes.push({code:'BRIEF_SIZE_MISSING', message:'يذكر وصفك «' + row.evidence.trim() + '»، ولا تحمل البطاقة هذا المقاس لغرفة من نوعها. صحّحه قبل التأكيد.'});
   }
   // A size said in words or feet is in the brief as its size row reads it (G-55, G-59).
