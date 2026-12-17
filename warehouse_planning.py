@@ -811,8 +811,9 @@ def place_openings(building):
     (on upper storeys, from the stair), else to the outside; a guard room opens to
     the outside; the office block gets one outside entrance. The largest open zone
     (the hall) gets two 1.0 x 2.1 m personnel exits on outside walls clear of the
-    dock doors (one where only one fits), and a building whose hall cannot hold one
-    gets it on another open zone. Walled rooms with an outside wall get a window
+    dock doors (one where only one fits), and more where its people or the walk to
+    an exit need them (_place_exits, readiness FB-10); a building whose hall cannot
+    hold one gets it on another open zone. Walled rooms with an outside wall get a window
     (a high 0.6 m one for a WC), and every room lists its doors and windows, so the
     review measures every room's access (acs_residential_access.issues_as_drawn).
     A door into a walled neighbour is written on both rooms (mirror_shared_doors).
@@ -840,25 +841,111 @@ def place_openings(building):
                      'الجدران الخارجية؛ قيم تخطيطية قابلة للتعديل.'
                      % '، '.join('«%s»' % (r.get('name') or r.get('id')) for r in opened[:8]))
     if exits:
-        notes.append('افتراض: %s للأفراد بعرض %s م من «%s» إلى الخارج، بعيدًا عن أبواب الأرصفة؛ عددها ومواقعها '
-                     'وعروضها تحددها دراسة الإخلاء والدفاع المدني.'
-                     % ('مخرجان' if len(exits) == 2 else 'مخرج', _fmt(EXIT_DOOR_W),
+        notes.append('افتراض: %s للأفراد بعرض %s م من «%s» إلى الخارج، بعيدًا عن أبواب الأرصفة، بعدد يتبع مساحة '
+                     'الصالة ومسافة الهروب؛ عددها ومواقعها وعروضها تحددها دراسة الإخلاء والدفاع المدني.'
+                     % (exits_words(len(exits)), _fmt(EXIT_DOOR_W),
                         exits[0][0].get('name') or exits[0][0].get('id')))
     out.setdefault('meta', {}).setdefault('acs_stage_diagnostics', []).append(
         {'code': 'WAREHOUSE_OPENINGS_PLACED', 'rooms': len(opened), 'exits': len(exits), 'source': 'system_default'})
     return out, notes
 
 
+# Readiness FB-10 (D1-32): the exits follow the hall's people and the walk to them.
+# The floor's people at IBC 2015 Table 1004.1.2's gross areas (storage 500 sq ft,
+# offices 100 sq ft) need one exit up to 49 people, two up to 500, three up to
+# 1000 and four above (Table 1006.3.1); generation adds exits, as far apart as the
+# hall's outside walls allow, until every point is within EGRESS_TRAVEL_M of one.
+STORAGE_M2_PER_PERSON = 46.5
+OFFICE_M2_PER_PERSON = 9.3
+_OFFICE_ROLES = frozenset({'office', 'admin', 'meeting', 'reception', 'it'})
+EXIT_SPACING_MIN = 10.0          # metres between two exits generation places
+MAX_HALL_EXITS = 8
+
+
+def exits_words(n):
+    """«مخرج»، «مخرجان»، «3 مخارج»: a count of exits in Arabic."""
+    return 'مخرج' if n == 1 else 'مخرجان' if n == 2 else '%d مخارج' % n if n <= 10 else '%d مخرجًا' % n
+
+
+def occupant_load(rooms):
+    """People on one storey: storage and open floor at STORAGE_M2_PER_PERSON gross,
+    offices at OFFICE_M2_PER_PERSON."""
+    people = 0.0
+    for room in rooms:
+        rect = _rect(room)
+        if rect is None or _open_air_room(room) or _role(room) in _NOT_A_ROOM:
+            continue
+        people += rect[2] * rect[3] / (OFFICE_M2_PER_PERSON if _role(room) in _OFFICE_ROLES else STORAGE_M2_PER_PERSON)
+    return int(math.ceil(people - 1e-9))
+
+
+def exits_required(load):
+    """Exits a storey of ``load`` people needs (IBC 2015 Table 1006.3.1; one up to 49)."""
+    if load <= 0:
+        return 0
+    return 1 if load <= 49 else 2 if load <= 500 else 3 if load <= 1000 else 4
+
+
+def _exit_point(room, door):
+    x, z, w, d = _rect(room)
+    u = float(door.get('offset') or 0.0)
+    return {'N': (x + u, z), 'S': (x + u, z + d), 'W': (x, z + u), 'E': (x + w, z + u)}[door['edge']]
+
+
+def _far_from(rooms, points):
+    """Largest sampled straight-line distance from a floor point to the nearest of
+    ``points``: a lower bound of the walk to them."""
+    area = sum(_rect(r)[2] * _rect(r)[3] for r in rooms)
+    step = max(1.0, math.sqrt(area / _EGRESS_MAX_SAMPLES))
+    best = 0.0
+    for room in rooms:
+        x, z, w, d = _rect(room)
+        nx, nz = max(1, int(w / step)), max(1, int(d / step))
+        for i in range(nx):
+            for j in range(nz):
+                px, pz = x + (i + 0.5) * w / nx, z + (j + 0.5) * d / nz
+                best = max(best, min(math.hypot(px - a, pz - b) for a, b in points))
+    return best
+
+
+def _walk_ok(rooms):
+    """Every point of the storey within EGRESS_TRAVEL_M of a personnel exit: a floor
+    whose diagonal is shorter needs no walk measured; else a straight line first,
+    then the walk (exit_travel)."""
+    floor = [r for r in rooms if _rect(r) and not _open_air_room(r) and _role(r) not in _NOT_A_ROOM]
+    exits = personnel_exits_of(floor)
+    if not floor or not exits:
+        return not floor
+    x0, z0 = min(_rect(r)[0] for r in floor), min(_rect(r)[1] for r in floor)
+    x1 = max(_rect(r)[0] + _rect(r)[2] for r in floor)
+    z1 = max(_rect(r)[1] + _rect(r)[3] for r in floor)
+    if math.hypot(x1 - x0, z1 - z0) <= EGRESS_TRAVEL_M:
+        return True
+    if _far_from(floor, [_exit_point(room, door) for room, door in exits]) > EGRESS_TRAVEL_M / 1.05:
+        return False
+    travel = exit_travel(floor)
+    return travel is None or travel[0] <= EGRESS_TRAVEL_M
+
+
 def _place_exits(rooms):
-    """Two personnel exits on the largest open zone's outside walls, as far apart as
-    they can be and clear of its dock doors; [(room, door)] placed (none when the
-    storey already has a personnel exit from its largest room)."""
+    """Personnel exits on the largest open zone's outside walls, clear of its dock
+    doors; [(room, door)] placed. A hall with none gets two as before: the first away
+    from the dock walls, the second as far from it as the walls allow (one where only
+    one fits). Then, readiness FB-10, more until the storey has the exits its people
+    need (exits_required) and every point is within EGRESS_TRAVEL_M of one, each as
+    far from the others as the walls allow, at least EXIT_SPACING_MIN apart and at
+    most MAX_HALL_EXITS on the hall; a hall that cannot be served from its walls
+    keeps what fits, and the review says the rest."""
     if not rooms:
         return []
     zones = sorted([r for r in rooms if not _walls(r) and not _open_air_room(r)] or
                    [r for r in rooms if not _open_air_room(r)],
                    key=lambda r: (-_rect(r)[2] * _rect(r)[3], str(r.get('id'))))
-    if not zones or any(room is zones[0] for room, _ in personnel_exits_of(rooms)):
+    if not zones:
+        return []
+    need = exits_required(occupant_load(rooms))
+    hall_has = any(room is zones[0] for room, _ in personnel_exits_of(rooms))
+    if hall_has and len(personnel_exits_of(rooms)) >= need and _walk_ok(rooms):
         return []
     for zone in zones:
         if not isinstance(zone.get('doors'), list):
@@ -876,26 +963,52 @@ def _place_exits(rooms):
             return {'N': (x + u, z), 'S': (x + u, z + d), 'W': (x, z + u), 'E': (x + w, z + u)}[side]
         # The walls the trucks stand at (any dock on the storey): exits face away from them.
         docked = {dk.get('edge') for r in rooms for dk in r.get('docks') or [] if isinstance(dk, dict)}
-        # The first exit away from the dock walls (their opposite wall first), mid-run.
-        first = min(spots, key=lambda s: (s[0] in docked, _OPPOSITE[s[0]] not in docked, -(s[2] - s[1]), EDGES.index(s[0])))
-        picks = [(first[0], (first[1] + first[2]) / 2)]
-        # The second as far from the first as the walls allow (a run's end or middle),
-        # on a wall without docks where one serves.
-        p0 = point(*picks[0])
-        best = None
-        for side, a, b in spots:
-            for u in (a, (a + b) / 2, b):
-                q = point(side, u)
-                key = (side not in docked, round(math.hypot(q[0] - p0[0], q[1] - p0[1]), 6))
-                if key[1] >= 10.0 and (best is None or key > best[0]):
-                    best = (key, side, u)
-        if best is not None:
-            picks.append((best[1], best[2]))
+        picks = []
+        if not hall_has:
+            # The first exit away from the dock walls (their opposite wall first), mid-run.
+            first = min(spots, key=lambda s: (s[0] in docked, _OPPOSITE[s[0]] not in docked, -(s[2] - s[1]),
+                                              EDGES.index(s[0])))
+            picks = [(first[0], (first[1] + first[2]) / 2)]
+            # The second as far from the first as the walls allow (a run's end or middle),
+            # on a wall without docks where one serves.
+            p0 = point(*picks[0])
+            best = None
+            for side, a, b in spots:
+                for u in (a, (a + b) / 2, b):
+                    q = point(side, u)
+                    key = (side not in docked, round(math.hypot(q[0] - p0[0], q[1] - p0[1]), 6))
+                    if key[1] >= EXIT_SPACING_MIN and (best is None or key > best[0]):
+                        best = (key, side, u)
+            if best is not None:
+                picks.append((best[1], best[2]))
         placed = []
-        for n, (side, u) in enumerate(picks, 1):
+        number = sum(1 for dr in zone['doors'] if isinstance(dr, dict) and dr.get('kind') == 'exit')
+
+        def put(side, u):
+            nonlocal number
+            number += 1
             placed.append((zone, _put(zone, 'doors', side, u, (EXIT_DOOR_W, ROOM_DOOR_H),
-                                      {'id': '%s_exit_%d' % (zone['id'], n), 'kind': 'exit', 'name': 'مخرج أفراد',
-                                       'to': 'outside', 'material': 'wood'})))
+                                      {'id': '%s_exit_%d' % (zone['id'], number), 'kind': 'exit',
+                                       'name': 'مخرج أفراد', 'to': 'outside', 'material': 'wood'})))
+        for side, u in picks:
+            put(side, u)
+        candidates = [(side, a + (b - a) * k / n) for side, a, b in spots
+                      for n in (max(1, int((b - a) // 2.5)),) for k in range(n + 1)]
+        while sum(1 for dr in zone['doors'] if isinstance(dr, dict) and dr.get('kind') == 'exit') < MAX_HALL_EXITS:
+            exits = personnel_exits_of(rooms)
+            if len(exits) >= need and _walk_ok(rooms):
+                break
+            taken = [_exit_point(room, door) for room, door in exits]
+            best = None
+            for side, u in candidates:
+                q = point(side, u)
+                gap = min((math.hypot(q[0] - a, q[1] - b) for a, b in taken), default=float('inf'))
+                key = (round(gap, 3), side not in docked)
+                if gap >= EXIT_SPACING_MIN and (best is None or key > best[0]):
+                    best = (key, side, u)
+            if best is None:
+                break
+            put(best[1], best[2])
         return placed
     return []
 
@@ -1406,6 +1519,23 @@ def _on_plot_line(model, rooms, site):
     return [e for e in EDGES if gaps[e] < 0.05]
 
 
+_MEASURED = {}
+
+
+def egress_measure(rooms):
+    """(travel, far) of one ground storey: exit_travel (the walk to the nearest
+    personnel exit, or None) and, with no walk measured, farthest_from_exterior
+    (its straight-line lower bound, or None). The review asks it twice for one plan
+    (check, blocking_findings); the last answer is kept."""
+    import json
+    key = json.dumps(rooms, sort_keys=True, default=str)
+    if key not in _MEASURED:
+        travel = exit_travel(rooms)
+        _MEASURED.clear()
+        _MEASURED[key] = (travel, None if travel is not None else farthest_from_exterior(rooms))
+    return _MEASURED[key]
+
+
 def check(model, requirements=None, brief=None, topics=None):
     """Cited, non-blocking warehouse planning notes for one revision.
 
@@ -1417,13 +1547,14 @@ def check(model, requirements=None, brief=None, topics=None):
     clear height under the structure is never measured (only the wall height is).
 
     Measures only canonical geometry: dock frontage and spacing, staging depth,
-    truck court (for the trucks ``brief`` names), clear height, egress travel
-    (walked to the placed personnel exits where there are any, else a straight-line
-    lower bound), rack aisles (for the truck ``brief`` names), sprinkler clearance
+    truck court (for the trucks ``brief`` names), clear height, rack aisles (for
+    the truck ``brief`` names), sprinkler clearance
     (0.91 m when ``brief`` names ESFR) and, on a local layout, the
     handling route; and a building on its plot line where the brief states no
     setback. It never claims compliance and never blocks approval: a court shorter
-    than one truck is blocking_findings' (WAREHOUSE_TRUCKS_OUTSIDE_PLOT).
+    than one truck is blocking_findings' (WAREHOUSE_TRUCKS_OUTSIDE_PLOT), and so
+    are the exits and the walk to them (readiness FB-10: _egress_findings), which
+    this measures only for ``topics``.
     """
     if not measured(model):
         return []
@@ -1493,23 +1624,8 @@ def check(model, requirements=None, brief=None, topics=None):
         notes.append(_note('WAREHOUSE_CLEAR_HEIGHT_LOW',
                            'ارتفاع الجدار %s م أقل من %s م؛ يتسع لنحو ثلاثة مستويات بالتات على الأكثر. أكّد الارتفاع الصافي المطلوب.'
                            % (_fmt(wall_h), _fmt(CLEAR_HEIGHT_MIN)), 'height'))
-    travel = exit_travel(rooms)
-    if travel is not None:
-        if travel[0] > EGRESS_TRAVEL_M:
-            notes.append(_note('WAREHOUSE_EGRESS_DISTANCE',
-                               'أبعد نقطة في الدور الأرضي تمشي نحو %s م إلى أقرب مخرج أفراد (%s)، داخل الغرف وعبر أبوابها، '
-                               'وهذا أطول من %s م (حد S-1 المرشوش)؛ وحد %s م مشروط بدور واحد وارتفاع ≥ 7.3 م ورشاشات كاملة. '
-                               'أضف مخرجًا أقرب إلى تلك المنطقة أو قسّم الكتلة.'
-                               % (_fmt(travel[0]), 'مخرج واحد' if len(travel[1]) == 1 else '%d مخارج' % len(travel[1]),
-                                  _fmt(EGRESS_TRAVEL_M), _fmt(EGRESS_TRAVEL_ONE_STOREY_M)), 'egress'))
-        far = None
-    else:
-        far = farthest_from_exterior(rooms)
-    if far is not None and far > EGRESS_TRAVEL_M:
-        notes.append(_note('WAREHOUSE_EGRESS_DISTANCE',
-                           'أبعد نقطة في الدور الأرضي تبعد %s م في خط مستقيم عن أقرب جدار خارجي، فمسار الهروب إلى مخرج على المحيط أطول من %s م '
-                           '(حد S-1 المرشوش)؛ وحد %s م مشروط بدور واحد وارتفاع ≥ 7.3 م ورشاشات كاملة. عند تطبيق الحد يلزم مخرج داخلي محمي أو تقسيم الكتلة.'
-                           % (_fmt(far), _fmt(EGRESS_TRAVEL_M), _fmt(EGRESS_TRAVEL_ONE_STOREY_M)), 'egress'))
+    # Readiness FB-10: the walk to an exit is blocking_findings' (_egress_findings) now.
+    travel, far = egress_measure(rooms)
     if topics is not None:
         topics.add('warehouse_docks')
         if travel is not None or far is not None:
@@ -1871,14 +1987,16 @@ def blocking_findings(model, brief=None, requirements=None, transcription=False)
     doors their wall cannot hold (overlapping, or past its ends: review G09); on
     land whose two sides are stated, a truck court shorter than one truck, so the
     truck stands outside the plot at the dock (QA 2026-12-08, FE-3); a walled room
-    with no door where the review cannot trace access itself (FE-4). A plan with no
-    personnel exit is told (generation always places them: place_openings). A plan
-    traced from the owner's own drawing that states no docks, and its doors, are
-    only told."""
+    with no door where the review cannot trace access itself (FE-4); and its exits
+    (readiness FB-10, _egress_findings): none at all, fewer than its people need,
+    or a point farther than the limit from one. A plan traced from the owner's own
+    drawing that states no docks, and its doors, are only told; its exits are held
+    to the same rules as any plan."""
     if not isinstance(model, dict) or not is_warehouse(model) or ground_template(model) is None:
         return []
     return (_dock_findings(model, brief, requirements, transcription)
             + _court_findings(model, brief, requirements, transcription)
+            + _egress_findings(model)
             + _access_findings(model, transcription))
 
 
@@ -1943,30 +2061,97 @@ def _openings_listed(model):
     return True
 
 
-def _access_findings(model, transcription):
-    """WAREHOUSE_NO_PERSONNEL_EXIT (told: no door a person leaves the ground storey
-    by; dock and truck doors are not exits), WAREHOUSE_HALL_NO_EXIT (told: the
-    largest open zone is left only through another room) and WAREHOUSE_ROOM_NO_DOOR
-    (blocking: a room walled on every side with no door, while the review cannot
-    trace access; its topology is then NOT_VERIFIED, which already holds approval,
-    and this says why)."""
-    severity = 'advisory' if transcription else 'error'
+def _travel_limit(model):
+    """(blocking limit, where it comes from in Arabic): 122 m for a building of one
+    storey whose walls are at least 7.3 m high (IBC 2015 1017.2.2), else 76 m."""
+    storeys = [lv for lv in model.get('levels') or [] if isinstance(lv, dict) and lv.get('kind') != 'roof']
+    wall_h = model.get('wall_h')
+    if len(storeys) == 1 and _num(wall_h) and wall_h >= 7.3 - 1e-6:
+        return EGRESS_TRAVEL_ONE_STOREY_M, ('لمستودع من دور واحد لا يقل ارتفاعه عن 7.3 م ومرشوش بالرشاشات كاملًا')
+    return EGRESS_TRAVEL_M, 'لمستودع مرشوش بالرشاشات'
+
+
+def _egress_findings(model):
+    """The warehouse's exits (readiness FB-10, D1-32), held to acs_life_safety.RULES
+    on every path, a plan read from the owner's file included:
+    WAREHOUSE_NO_PERSONNEL_EXIT, no door a person leaves the ground storey by (dock
+    and truck doors are not exits); WAREHOUSE_EXITS_SHORT, fewer personnel exits
+    than the storey's people need (occupant_load, exits_required);
+    WAREHOUSE_EGRESS_DISTANCE, the walk to the nearest exit (exit_travel), or with
+    none measured its straight-line lower bound, longer than the limit: 76 m, or
+    122 m on one storey at least 7.3 m high, where the walk between the two is
+    told; and WAREHOUSE_HALL_NO_EXIT, told: the largest open zone left only through
+    another room. Each ends with where its rule comes from (acs_life_safety.note_ar)."""
+    import acs_life_safety as LS
+
+    def finding(code, message, severity=None, room_ref=None):
+        if severity is None:
+            severity = 'error' if LS.blocks(code) else 'advisory'
+        item = {'code': code, 'severity': severity, 'topic': 'egress',
+                'message': message + ' ' + LS.note_ar(code) if LS.note_ar(code) else message}
+        if room_ref is not None:
+            item['room_ref'] = room_ref
+        return item
+
     template = ground_template(model)
-    rooms = [r for r in _rooms(model, template) if not _open_air_room(r)]
+    every = _rooms(model, template)
+    rooms = [r for r in every if not _open_air_room(r)]
+    if not rooms:
+        return []
     out = []
     exits = personnel_exits_of(rooms)
-    if rooms and not exits:
-        out.append({'code': 'WAREHOUSE_NO_PERSONNEL_EXIT', 'severity': 'advisory', 'topic': 'egress',
-                    'message': 'لا يوجد في المستودع باب للأفراد يُخرج منه إلى الخارج؛ أبواب الأرصفة والشاحنات لا تُعدّ '
-                               'مخرجًا للأفراد. أضف بابًا للأفراد على جدار خارجي للصالة (ويُفضّل مخرجان متباعدان)، '
-                               'وبابًا لمدخل الإدارة.'})
+    if not exits:
+        out.append(finding('WAREHOUSE_NO_PERSONNEL_EXIT',
+                           'لا يوجد في المستودع باب للأفراد يُخرج منه إلى الخارج؛ أبواب الأرصفة والشاحنات لا تُعدّ '
+                           'مخرجًا للأفراد. أضف بابًا للأفراد على جدار خارجي للصالة (ويُفضّل مخرجان متباعدان)، '
+                           'وبابًا لمدخل الإدارة.'))
+    load = occupant_load(rooms)
+    need = exits_required(load)
+    if exits and len(exits) < need:
+        out.append(finding('WAREHOUSE_EXITS_SHORT',
+                           'في الدور الأرضي للمستودع %s للأفراد، ويتسع لنحو %d شخصًا (46.5 م² للشخص في التخزين '
+                           'و9.3 م² في المكاتب)، فيلزمه %s على الأقل. أضف مخارج للأفراد على الجدران الخارجية '
+                           'للصالة متباعدة بعضها عن بعض.' % (exits_words(len(exits)), load, exits_words(need))))
+    limit, where = _travel_limit(model)
+    travel, far = egress_measure(every)
+    if travel is not None and travel[0] > EGRESS_TRAVEL_M:
+        walked = ('أبعد نقطة في الدور الأرضي تمشي نحو %s م إلى أقرب مخرج أفراد (%s)، داخل الغرف وعبر أبوابها'
+                  % (_fmt(travel[0]), 'مخرج واحد' if len(travel[1]) == 1 else exits_words(len(travel[1]))))
+        if travel[0] > limit:
+            out.append(finding('WAREHOUSE_EGRESS_DISTANCE',
+                               '%s، والحد %s م %s. أضف مخرجًا للأفراد أقرب إلى تلك المنطقة أو قسّم الكتلة.'
+                               % (walked, _fmt(limit), where)))
+        else:
+            out.append(finding('WAREHOUSE_EGRESS_DISTANCE',
+                               '%s، أطول من %s م لمستودع مرشوش، ويُقبل حتى %s م %s. أكّد الرشاشات الكاملة في الوصف '
+                               'أو أضف مخرجًا أقرب.' % (walked, _fmt(EGRESS_TRAVEL_M), _fmt(limit), where),
+                               severity='advisory'))
+    if far is not None and far > EGRESS_TRAVEL_M:
+        line = ('أبعد نقطة في الدور الأرضي تبعد %s م في خط مستقيم عن أقرب جدار خارجي، فلا يقصر مسار الهروب منها إلى '
+                'أي مخرج على المحيط عن ذلك' % _fmt(far))
+        if far > limit:
+            out.append(finding('WAREHOUSE_EGRESS_DISTANCE',
+                               '%s، والحد %s م %s. يلزم مخرج داخلي محمي أو تقسيم الكتلة.' % (line, _fmt(limit), where)))
+        else:
+            out.append(finding('WAREHOUSE_EGRESS_DISTANCE',
+                               '%s، وهو أطول من %s م لمستودع مرشوش، ويُقبل حتى %s م %s. أكّد الرشاشات الكاملة في الوصف أو قسّم '
+                               'الكتلة.' % (line, _fmt(EGRESS_TRAVEL_M), _fmt(limit), where), severity='advisory'))
     zones = sorted([r for r in rooms if not _walls(r)], key=lambda r: -_rect(r)[2] * _rect(r)[3])
     if exits and zones and not any(room is zones[0] for room, _ in exits) and any(
             _outside_runs(zones[0], rooms, side) for side in EDGES):
-        out.append({'code': 'WAREHOUSE_HALL_NO_EXIT', 'severity': 'advisory', 'topic': 'egress',
-                    'room_ref': [template, zones[0].get('id')],
-                    'message': 'لا يُخرج من «%s» إلى الخارج إلا عبر غرفة أخرى؛ أضف مخرجًا للأفراد على جداره الخارجي.'
-                               % (zones[0].get('name') or zones[0].get('id'))})
+        out.append(finding('WAREHOUSE_HALL_NO_EXIT',
+                           'لا يُخرج من «%s» إلى الخارج إلا عبر غرفة أخرى؛ يجوز ذلك عبر غرفة ملحقة بها، والأفضل '
+                           'مخرج للأفراد على جداره الخارجي.' % (zones[0].get('name') or zones[0].get('id')),
+                           room_ref=[template, zones[0].get('id')]))
+    return out
+
+
+def _access_findings(model, transcription):
+    """WAREHOUSE_ROOM_NO_DOOR (blocking: a room walled on every side with no door,
+    while the review cannot trace access; its topology is then NOT_VERIFIED, which
+    already holds approval, and this says why). The exits are _egress_findings'."""
+    severity = 'advisory' if transcription else 'error'
+    out = []
     if not _openings_listed(model):
         shut = []
         for level in model.get('levels') or []:

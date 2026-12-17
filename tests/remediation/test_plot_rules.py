@@ -404,8 +404,14 @@ class FailingReviewFixture(unittest.TestCase):
         entry = next(f for f in blocking if f['code'] == 'PLOT_ENTRY_NOT_ON_LANDING')
         self.assertRegex(entry['message'], r'مدخل الشقة \d+ يفتح على', 'the flat is named in Arabic (QA 2026-11-29)')
         self.assertNotIn('apartment_', entry['message'].split('] ', 1)[-1])
-        dead = next(f for f in advisory if f['code'] == 'PLOT_DEAD_END_CORRIDOR')
-        self.assertIn('17.5', dead['message'])
+        # Readiness FB-10 (D1-64): the dead-end corridors are measured on every type by
+        # acs_life_safety.dead_ends, on a storey that needs two exits (IBC 2015 1020.4); this
+        # block's three storeys need one each, so its 17.5 m corridor end is not one.
+        import acs_life_safety as LS
+        import acs_type_review as TR
+        self.assertNotIn('PLOT_DEAD_END_CORRIDOR', codes(blocking) | codes(advisory))
+        self.assertEqual(LS.dead_ends(REVIEW_MODEL, residential=True), [])
+        self.assertNotIn('EGRESS_DEAD_END', [f['code'] for f in TR.findings(REVIEW_MODEL, REVIEW_BRIEF)[1]])
         area = next(f for f in advisory if f['code'] == 'PLOT_UNIT_AREA_OFF_TARGET')
         self.assertIn('212.5', area['message'])
         self.assertIn('102', area['message'])
@@ -456,7 +462,10 @@ class PassingLayouts(unittest.TestCase):
         # QA 2026-12-10 (H1): inside the faces box less half the wall each flat is 124.82 m²,
         # within the option's 102 m² ± 25 % (it was 128 m², just over), so no area note now.
         # B7: the dwelling's own planning notes (scope type_rules) are told too, never blocking.
-        self.assertEqual(codes(layout_notes(review)), {'PLOT_PARKING_NOT_PROVIDED', 'ROOM_NO_EXTERIOR_WINDOW'})
+        # FB-12: the block's shared stair is told against the 1.2 m planning value for a stair
+        # several dwellings share, a note while that value awaits confirmation (D1-21).
+        self.assertEqual(codes(layout_notes(review)),
+                         {'PLOT_PARKING_NOT_PROVIDED', 'ROOM_NO_EXTERIOR_WINDOW', 'STAIR_MAIN_WIDTH'})
         self.assertEqual({a['severity'] for a in review['advisories'] if a.get('scope') == 'type_rules'}, {'advisory'})
         flats = {}
         for room in b['floors']['residential_2']['rooms']:

@@ -1,6 +1,6 @@
 """The guest reference apartments pass the production approval gate and reach
-every approved export; the four-storey one-stair block is held by the interim exit
-gate (FB-01) and stays a draft.
+every approved export; the four-storey one-stair block is held by the exit rule
+(EXIT_COUNT blocks since readiness FB-10) and stays a draft.
 
 The local generator and the gate used to disagree in four ways: rooms had no
 declared light, the foyer used the role ``entry`` instead of ``entrance``,
@@ -19,6 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
+import acs_life_safety as LS
 from acs_plan_bridge import existing_geometry_verifier
 from acs_plan_lock_binding import PlanLockWorkspace
 from acs_residential_access import issues as access_issues
@@ -34,10 +35,10 @@ CASES = {
     'central-courtyard': 'riyadh-apartment-courtyard-ar.txt',
     'saudi-west-entry': 'saudi-apartment-west-ar.txt',
 }
-# Readiness FB-01, the interim exit gate: four residential storeys over one stair. The
-# code's planning threshold (an assumption until a licensed office confirms the Saudi
-# value) wants two separate stairs from the fourth storey, so this reference block is
-# kept as a draft that cannot be approved; nothing else holds it.
+# Readiness FB-10: four storeys of flats over one stair. The exit rule (IBC 2015 1006.3.2,
+# the base of the Saudi code; not yet matched with the Saudi text, and said so) wants two
+# separate stairs from the fourth storey, so this reference block blocks approval and is
+# kept as a draft; nothing else holds it.
 GATED = {'riyadh-24x28': ['EXIT_COUNT']}
 SCRIPT = """import {apartmentFromBrief} from './public/app/core/local-apartment.mjs';
 import {withDefaultRoof} from './public/app/core/roof.mjs';import fs from 'node:fs';
@@ -73,9 +74,9 @@ class GuestApartmentApproval(unittest.TestCase):
                     if name in GATED:
                         self.assertFalse(review['can_approve'])
                         self.assertEqual(sorted({i['code'] for i in review['issues']}), GATED[name], review['issues'][:5])
-                        self.assertTrue(all(i.get('acceptance_gate') and 'افتراض' in i['message']
-                                            for i in review['issues']))
-                        self.assertEqual(review['acceptance_gate']['codes'], GATED[name])
+                        self.assertTrue(all(i['severity'] == 'error' and LS.CITED_AR in i['message']
+                                            for i in review['issues']), review['issues'][:5])
+                        self.assertNotIn('acceptance_gate', review, 'the interim gate is replaced')
                         continue
                     self.assertTrue(review['can_approve'], review['issues'][:5])
                     ws.approve(rev.id, expected_head=rev.id, confirmed=True,

@@ -491,7 +491,6 @@ export const PLOT_ISSUE_NAMES = {
   SITE_RAMP_SLOPE_MISMATCH:'ميل المنحدر المكتوب لا يطابق أبعاده',   // acs_site_features.slope_notes (review 52)
   SITE_ITEM_NOT_DRAWN:'عنصر في الموقع لم يُرسم بعد',   // acs_site_features.undrawn_notes (G-65)
   PLOT_ENTRY_NOT_ON_LANDING:'مدخل الشقة ليس على بسطة الدرج',
-  PLOT_DEAD_END_CORRIDOR:'ممر مشترك مسدود النهاية',
   PLOT_UNIT_AREA_OFF_TARGET:'مساحة الشقة بعيدة عن التقدير',
   PLOT_ZONING_MAJLIS_FAR:'المجلس بعيد عن المدخل',
   PLOT_ZONING_BEDROOM_AT_ENTRY:'غرفة نوم عند باب المدخل',

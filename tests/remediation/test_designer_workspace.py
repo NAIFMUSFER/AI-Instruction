@@ -470,9 +470,12 @@ class Normalise(unittest.TestCase):
         # One of the four drawn: fewer than the brief states.
         some = warehouse([{"id": "R01", "edge": "S", "offset": 4}])
         D.normalise_building(some)
-        # FB-01: the interim exit gate's findings (no personnel exit here) are told apart.
-        [issue] = [i for i in review(some)["issues"] if i["code"].startswith("WAREHOUSE_")
-                   and not i.get("acceptance_gate")]
+        # FB-10: the exit rules block too (an 8000 m² hall needs more personnel exits than it
+        # has); the dock finding is the other.
+        import acs_life_safety as LS
+        held = review(some)["issues"]
+        self.assertIn("WAREHOUSE_EXITS_SHORT", [i["code"] for i in held])
+        [issue] = [i for i in held if i["code"].startswith("WAREHOUSE_") and i["code"] not in LS.RULES]
         self.assertEqual(issue["code"], "WAREHOUSE_DOCKS_FEWER_THAN_STATED")
         self.assertIn("في المخطط 1 من أبواب التحميل، والمطلوب 4 كما في الوصف", issue["message"])
 
@@ -491,7 +494,7 @@ class Normalise(unittest.TestCase):
         model["floors"]["g"]["rooms"][0]["doors"] = [{"edge": "N", "offset": 5, "width": 3.2, "kind": "roller"}]
         self.assertEqual(docks(W.blocking_findings(model, "مستودع")), [], "a truck door is a loading door")
         self.assertEqual([(f["code"], f["severity"]) for f in W.blocking_findings(model, "مستودع")],
-                         [("WAREHOUSE_NO_PERSONNEL_EXIT", "advisory")], "but not a personnel exit")
+                         [("WAREHOUSE_NO_PERSONNEL_EXIT", "error")], "but not a personnel exit, which blocks (FB-10)")
         model["floors"]["g"]["rooms"][0]["role"] = "storage"
         model["floors"]["g"]["rooms"][0]["doors"] = []
         self.assertEqual(docks(W.blocking_findings(model, "مستودع"))[0]["severity"], "advisory", "no dock zone, nothing stated")

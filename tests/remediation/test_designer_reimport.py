@@ -30,6 +30,7 @@ sys.path.insert(0, str(HERE))
 
 import acs_agent_designer as D  # noqa: E402
 import acs_designer_workspace as DW  # noqa: E402
+import acs_life_safety as LS  # noqa: E402
 import acs_workspace_http as H  # noqa: E402
 import acs_workspace_service as S  # noqa: E402
 from acs_plan_persisted_commands import execute_persisted_plan_command  # noqa: E402
@@ -194,19 +195,18 @@ class Baiti(Base):
         self.assertTrue(rows and all(r["source"] == "requested" for r in rows), "no row taken from the design")
         self.assertEqual(model["meta"][DW.GRADER_KEY]["verdict"], DW.GRADER_UNFINISHED)
         self.assertIn(DW.UNCONFIRMED["budget"], notes)
-        # Its review applies. FB-01: the live design left its pallet-rack hall only through
-        # another room, which the interim exit gate holds; the version stays a draft.
-        held = ws.review(v3)
-        self.assertFalse(held["can_approve"])
-        self.assertEqual([(i["code"], i.get("acceptance_gate")) for i in held["issues"]],
-                         [("WAREHOUSE_HALL_NO_EXIT", True)])
+        # Its review applies. FB-10: the live design leaves its pallet-rack hall only through
+        # another room. That rule's value is an ACS planning value not yet confirmed against the
+        # Saudi code, so the review tells it and does not block on it (FB-01's interim gate held
+        # the version for it).
+        told = ws.review(v3)
+        self.assertTrue(told["can_approve"], told["issues"])
+        self.assertEqual(told["issues"], [])
+        [hall_note] = [a for a in told["advisories"] if a["code"] == "WAREHOUSE_HALL_NO_EXIT"]
+        self.assertIn(LS.PLANNING_AR, hall_note["message"])
         approve = {"action": "approve", "expected_head": v3, "confirmed": True, "acknowledge_concept_only": True}
-        with self.assertRaises(PlanError) as gated:
-            execute_persisted_plan_command(self.store, PROJECT, dict(approve, acknowledge_grader_unfinished=True),
-                                           actor_id=ACTOR, verifier=S.existing_geometry_verifier)
-        self.assertEqual(gated.exception.code, "PLAN_NOT_READY")
-        # The owner gives the hall a staff exit on its outside (west) wall: nothing else
-        # blocks it, and approval waits for the grader's acknowledgement.
+        # The owner gives the hall a staff exit on its outside (west) wall: the note goes, and
+        # approval waits for the grader's acknowledgement.
         exit_model = copy.deepcopy(model)
         hall = next(r for r in exit_model["floors"]["level_0"]["rooms"] if r["id"] == "level_0_storage_1")
         hall["doors"] = list(hall.get("doors") or []) + [
@@ -215,6 +215,7 @@ class Baiti(Base):
                           expected_head=v3, note="مخرج أفراد لصالة التخزين")
         self.store.save_revision(PROJECT, actor_id=ACTOR, revision=edit, expected_head=v3)
         self.assertTrue(self.ws().review(edit.id)["can_approve"], self.ws().review(edit.id)["issues"])
+        self.assertNotIn("WAREHOUSE_HALL_NO_EXIT", [a["code"] for a in self.ws().review(edit.id)["advisories"]])
         approve = dict(approve, expected_head=edit.id)
         with self.assertRaises(PlanError) as unacknowledged:
             execute_persisted_plan_command(self.store, PROJECT, approve, actor_id=ACTOR,

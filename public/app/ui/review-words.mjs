@@ -35,7 +35,7 @@ export const TYPE_ISSUE_NAMES={
   GUEST_PATH_THROUGH_BEDROOM:'طريق الضيوف يمر بغرفة نوم',
   BEDROOM_IN_GUEST_ZONE:'غرفة نوم في جناح الضيوف',BEDROOM_WALL_MAJLIS:'غرفة نوم تلاصق المجلس',EGRESS_CORRIDOR_NARROW:'ممر أضيق من حاجة شاغلي الدور',
   EGRESS_EXITS_TOO_CLOSE:'مخرجان متقاربان',EGRESS_STAIR_NARROW:'بيت درج أضيق من حاجة الهروب',EGRESS_TRAVEL_TOO_LONG:'مسافة الهروب إلى المخرج طويلة',
-  EXIT_SEPARATION:'درجا الهروب متقاربان',GUEST_PATH_THROUGH_FAMILY:'طريق الضيوف يمر بفراغات العائلة',GUEST_WC_FAR:'دورة مياه الضيوف بعيدة عن المجلس',
+  EGRESS_DEAD_END:'ممر مسدود الطرف',EXIT_SEPARATION:'درجا الهروب متقاربان',GUEST_PATH_THROUGH_FAMILY:'طريق الضيوف يمر بفراغات العائلة',GUEST_WC_FAR:'دورة مياه الضيوف بعيدة عن المجلس',
   HC_ADJACENCY_MISSING:'غرفة طبية لا تجاور الغرفة التي تخدمها',HC_BED_CORRIDOR_NARROW:'ممر نقل الأسرّة ضيق',HC_BED_LIFT_MISSING:'لا مصعد للأسرّة',
   HC_BED_LIFT_SMALL:'مصعد الأسرّة صغير',HC_COMPARTMENT_COUNT:'دور رعاية بمنطقة حريق واحدة',HC_COMPARTMENT_NO_EXIT:'منطقة حريق بلا مخرج',
   HC_COMPARTMENT_TOO_LARGE:'منطقة حريق أكبر من الحد',HC_COMPARTMENT_TRAVEL:'غرفة رعاية بعيدة عن حد منطقة الحريق',HC_COMPARTMENT_UNASSIGNED:'غرفة لم تُنسب إلى منطقة حريق',
@@ -65,22 +65,11 @@ export const TYPE_ISSUE_NAMES={
   UNASKED_BASEMENT:'قبو لم يُطلب',UNASKED_STOREY:'دور لم يُطلب',WOMEN_MAJLIS_NO_WC:'مجلس النساء بلا دورة مياه خاصة',
 };
 const count=n=>n===1?'ملاحظة واحدة':n===2?'ملاحظتان':n<=10?n+' ملاحظات':n+' ملاحظة';
-// Readiness FB-01: the approval line of a draft the interim gate holds, «غير قابل للاعتماد».
-// It stands alone only when the escape findings are every finding that blocks approval;
-// any other is counted after it, and a default-roof finding keeps its one-press fix
-// (``roof`` tells one). null when no gate holds the draft.
-export function gateLine(gate,findings,roof){
-  if(!gate?.label_ar)return null;
-  const rest=(findings||[]).filter(f=>!f.acceptance_gate),n=rest.length;
-  return {text:gate.label_ar+': '+(gate.line_ar||'')+(n?' ويمنع الاعتماد أيضًا غير ملاحظة الهروب: '+count(n)+' في «ملاحظات المراجعة».':''),
-    ...(rest.some(roof)?{fix:'roof'}:{})};
-}
 // The workspace's approval line for the findings that block approval (connected-workspace
-// approvalBlocker), null when none blocks: the gate's line first (gateLine), then a draft
-// held only by the default roof (its one-press fix), one finding by its name (``names``),
-// or their count.
-export function findingsLine(gate,findings,roof,names){
-  const gated=gateLine(gate,findings,roof);if(gated)return gated;
+// approvalBlocker), null when none blocks: a draft held only by the default roof (its
+// one-press fix), one finding by its name (``names``), or their count. Readiness FB-10:
+// the exit rules block as any other finding; FB-01's interim gate line is gone.
+export function findingsLine(findings,roof,names){
   const others=findings.filter(f=>!roof(f));
   if(findings.length&&!others.length)return {text:'يمنع الاعتماد: ملاحظات على السطح الافتراضي فقط. أزل السطح الافتراضي ثم اعتمد النسخة.',fix:'roof'};
   if(others.length===1)return {text:'يمنع الاعتماد: ملاحظة واحدة — '+(names[others[0].code]||'ملاحظة تحتاج المراجعة')+'. راجعها في «ملاحظات المراجعة».'};

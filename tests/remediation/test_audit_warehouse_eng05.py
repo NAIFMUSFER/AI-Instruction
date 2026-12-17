@@ -11,6 +11,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+import acs_life_safety as LS
 import warehouse_planning as WP
 
 
@@ -105,16 +106,23 @@ class ExitTravel(unittest.TestCase):
         self.assertEqual(len(exits), 1)
         self.assertGreater(travel, 110)
         self.assertLess(travel, 120)                         # the diagonal is 116.6 m
-        notes = WP.check(b, [], 'مستودع')
-        msg = note(notes, 'WAREHOUSE_EGRESS_DISTANCE')['message']
-        self.assertIn('مخرج واحد', msg)
-        self.assertIn(WP.SOURCES['egress'], msg)
+        # Readiness FB-10: the walk is a review finding (blocking_findings) on every
+        # path now, not a note of check(); it ends with where its rule comes from.
+        self.assertNotIn('WAREHOUSE_EGRESS_DISTANCE', codes(WP.check(b, [], 'مستودع')))
+        found = note(WP.blocking_findings(b), 'WAREHOUSE_EGRESS_DISTANCE')
+        # One storey with 11 m walls: past 76 m but within 122 m is told, not held.
+        self.assertEqual(found['severity'], 'advisory')
+        self.assertIn('122', found['message'])
+        self.assertIn('مخرج واحد', found['message'])
+        self.assertIn(LS.note_ar('WAREHOUSE_EGRESS_DISTANCE'), found['message'])
+        self.assertIn('1017.2', LS.RULES['WAREHOUSE_EGRESS_DISTANCE']['source'])
 
     def test_two_exits_at_opposite_ends_pass(self):
         b = building([hall([0, 0, 60, 100], doors=[exit_door('N', 30.0, 1), exit_door('S', 30.0, 2)])])
         travel, _ = WP.exit_travel(b['floors']['ground']['rooms'])
         self.assertLess(travel, 60)
         self.assertNotIn('WAREHOUSE_EGRESS_DISTANCE', codes(WP.check(b, [], 'مستودع')))
+        self.assertNotIn('WAREHOUSE_EGRESS_DISTANCE', codes(WP.blocking_findings(b)))
 
     def test_a_walled_room_is_left_by_its_door(self):
         office = {'id': 'office', 'name': 'مكتب', 'role': 'office', 'rect': [0, 0, 10, 10], 'walls': 'full',
@@ -144,7 +152,7 @@ class ExitTravel(unittest.TestCase):
     def test_no_exit_keeps_the_straight_line_lower_bound(self):
         big = building([hall([0, 0, 200, 200])])
         self.assertIsNone(WP.exit_travel(big['floors']['ground']['rooms']))
-        self.assertIn('WAREHOUSE_EGRESS_DISTANCE', codes(WP.check(big, [])))
+        self.assertIn('WAREHOUSE_EGRESS_DISTANCE', codes(WP.blocking_findings(big)))
 
     def test_a_large_floor_is_measured_quickly(self):
         rooms = [hall([0, 0, 240, 160], doors=[exit_door('N', 10.0, 1), exit_door('S', 230.0, 2)])]

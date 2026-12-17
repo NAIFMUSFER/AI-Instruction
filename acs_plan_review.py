@@ -1283,7 +1283,13 @@ class PlanWorkspace:
             from acs_plot_rules import back_yard_note
             from acs_site_features import slope_notes, undrawn_notes
             issues.extend(entry_findings(model, transcription))
-            stair_blocking, stair_notes = stair_review(model, transcription)
+            # FB-12: the revision's own brief tells a stair several dwellings share
+            # from a villa's, and a version the owner approved is told what a newer
+            # stair rule finds (acs_residential_access contexts, as the verifier above).
+            from acs_residential_access import approved_context, dwelling_context
+            with dwelling_context(rev.brief, json.loads(rev.requirements_json)), \
+                    approved_context(self.approved(revision_id)):
+                stair_blocking, stair_notes = stair_review(model, transcription)
             issues.extend(stair_blocking)
             ran.append("stair_review")
             advisories = (advisories + stair_notes + back_yard_note(model, rev.brief)
@@ -1357,11 +1363,12 @@ class PlanWorkspace:
             from acs_floor_program import wet_over_dry
             advisories = advisories + wet_over_dry(model)
         # Warehouse planning dimensions (dock frontage and spacing, staging, truck
-        # court for the brief's trucks, clear height, an egress-travel lower bound,
-        # rack aisles, a building on its plot line with no stated setback): review
-        # notes measured from the plan. They never block approval, but for the
-        # escape findings the interim gate holds (FB-01, acs_type_review.split_gate).
-        warehouse_notes, gated, warehouse_topics = [], [], set()
+        # court for the brief's trucks, clear height, rack aisles, a building on its
+        # plot line with no stated setback): review notes measured from the plan,
+        # never blocking. Its exits (readiness FB-10) are blocking_findings': the
+        # walk to a personnel exit, their number for the floor's people, and a
+        # plan with none block where acs_life_safety.RULES says so.
+        warehouse_notes, warehouse_topics = [], set()
         approved = rev.id in self._approvals
         if not geometry_issues:
             from warehouse_planning import check as warehouse_check
@@ -1370,13 +1377,12 @@ class PlanWorkspace:
             # Review 2026-12-01 #3: a warehouse without its loading doors blocks.
             from warehouse_planning import blocking_findings as warehouse_blocking
             found = warehouse_blocking(model, rev.brief, json.loads(rev.requirements_json), transcription)
+            if approved:
+                # An exit rule never judges a version already approved again (as the type rules).
+                import acs_life_safety as LS
+                found = [dict(f, severity="advisory") if f.get("code") in LS.RULES else f for f in found]
             issues.extend(f for f in found if f["severity"] == "error")
             warehouse_notes = warehouse_notes + [f for f in found if f["severity"] != "error"]
-            # Readiness FB-01: the exit distance and the missing exits stop acceptance
-            # (the interim gate), the plan kept as a draft; never on an approved version.
-            import acs_type_review
-            held, warehouse_notes = acs_type_review.split_gate(warehouse_notes, approved=approved)
-            gated.extend(held)
             advisories = advisories + warehouse_notes
             from warehouse_planning import measured as warehouse_measured
             if warehouse_measured(model):
@@ -1405,19 +1411,15 @@ class PlanWorkspace:
                 typed["advisory"] = [{k: v for k, v in i.items() if k != "ruled_out"} for i in typed["advisory"]]
             if typed is not None and typed["packs"]:
                 issues.extend(typed["blocking"])
-                gated.extend(typed["gate"])
                 type_notes, type_shadow = typed["advisory"], typed["shadow"]
                 advisories = advisories + type_notes
-                scopes["type_rules"] = "FAIL" if typed["blocking"] or typed["gate"] else "PASS"
+                scopes["type_rules"] = "FAIL" if typed["blocking"] else "PASS"
                 ran.extend(typed["checks"])
         # FB-41: a paid layout kept with the hard findings no repair cleared is a draft
         # «غير قابل للاعتماد»: each finding blocks, named in plain Arabic, while its rooms
         # stand where they were measured (an edit that moves them is reviewed afresh).
         if not approved:
             issues.extend(layout_unmet_issues(model, json.loads(rev.requirements_json)))
-        # Readiness FB-01, the interim acceptance gate: these escape findings block
-        # approval only. The revision is saved and reviewed as any other.
-        issues.extend(gated)
         ready = not issues and all(
             scopes[k] == "PASS" or (transcription and k in ("topology", "vertical_circulation")
                                     and scopes[k] == "NOT_VERIFIED")
@@ -1437,11 +1439,6 @@ class PlanWorkspace:
             result["type_rules_shadow"] = type_shadow     # computed, never shown, never blocking (B7)
         if transcription:
             result["transcription"] = True
-        if gated:
-            import acs_type_review
-            result["acceptance_gate"] = {"label_ar": acs_type_review.GATE["label_ar"],
-                                         "line_ar": acs_type_review.GATE["line_ar"],
-                                         "codes": sorted({g["code"] for g in gated})}
         # What this review did not check for the revision's building type, named (B1).
         import acs_type_scopes
         result["checks_run"] = ran

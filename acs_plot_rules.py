@@ -125,7 +125,6 @@ ENTRY_MAJLIS_MAX_M = 5.0        # assumption: door-to-door distance for "next to
 ENTRY_BEDROOM_MIN_M = 3.0       # assumption: a bedroom door closer than this "faces" the entry
 LANDING_MAX_M = 6.0             # assumption: a landing lobby, not a corridor
 LANDING_HALL_RATIO = 2.0        # assumption: a landing hall is at most twice as long as wide
-DEAD_END_MAX_M = 6.0            # unverified advisory threshold
 MIN_ENVELOPE_M = 3.0
 # Live QA 2026-12-10 (H1): a villa asked for 2 m side setbacks had its walls' outer faces
 # 1.90 m from the plot line, and the site check passed. A setback is measured to the
@@ -1643,45 +1642,6 @@ def _landing(building, rules, blocking, advisory):
                              + ' وليس على بسطة الدرج كما طلبت. افتح الشقة مباشرة على ردهة الدرج.' + _where(indices)})
 
 
-def _dead_ends(building, rules, advisory):
-    if rules.get('dwelling') == VILLA:
-        return
-    for template, indices in _groups(building, 'upper'):
-        rooms = _rooms(building, template)
-        common = [r for r in rooms if not r.get('unit_id') and r.get('role') in ('corridor', 'lobby', 'entrance', 'landing')]
-        for room in common:
-            x, z, w, d = room['rect']
-            axis = 0 if w >= d else 1
-            start, end = (x, x + w) if axis == 0 else (z, z + d)
-            useful, leaves = [], []
-            for door in room.get('doors') or []:
-                if not isinstance(door, dict) or door.get('edge') not in _OUT:
-                    continue
-                other, c = _across(rooms, room, door)
-                if c is None:
-                    continue
-                if other is not None and (other.get('unit_id') or other.get('role') in ('stairs', 'stair', 'elevator')):
-                    useful.append(c[axis])
-                elif other is not None and other in common:
-                    leaves.append((c[axis], other))
-            if not useful:
-                continue
-            lo, hi = min(useful), max(useful)
-            run = 0.0
-            for edge_pos, gap in ((start, lo - start), (end, end - hi)):
-                extra = sum(max(o['rect'][2], o['rect'][3]) for pos, o in leaves
-                            if abs(pos - edge_pos) <= 1.0 and not any(
-                                (u.get('unit_id') or u.get('role') in ('stairs', 'stair', 'elevator'))
-                                for u in (_across(rooms, o, dd)[0] for dd in o.get('doors') or []
-                                          if isinstance(dd, dict) and dd.get('edge') in _OUT) if u is not None))
-                run = max(run, gap + extra)
-            if run > DEAD_END_MAX_M + EPS:
-                advisory.append({'code': 'PLOT_DEAD_END_CORRIDOR', 'room_ref': [template, room.get('id')],
-                                 'severity': 'advisory', 'message': _label(template, room) + 'ممر مشترك مسدود النهاية بطول نحو '
-                                 + _fmt(run) + ' م بعد آخر باب شقة أو درج (المرجع المقترح ' + _fmt(DEAD_END_MAX_M)
-                                 + ' م، غير متحقق من كود الحريق). اختصره أو اجعل الشقق على بسطة الدرج.' + _where(indices)})
-
-
 def _unit_areas(building, rules, advisory):
     target = rules.get('unit_area_target_m2')
     if not _num(target) or target <= 0:
@@ -1783,7 +1743,8 @@ def check(building, rules):
                              'message': 'باب مدخل ' + ('الفيلا' if rules.get('dwelling') == VILLA_UNITS else 'العمارة')
                              + ' لا يطل على الشارع (' + '، '.join(SIDE_AR[s] for s in rules['streets']) + ').'})
     _landing(building, rules, blocking, advisory)
-    _dead_ends(building, rules, advisory)
+    # Readiness FB-10 (D1-64): the dead-end corridors are measured on every building
+    # type by acs_life_safety.dead_ends (the review's type rules), not here.
     _unit_areas(building, rules, advisory)
     _zoning(building, rules, blocking, advisory)
     return blocking[:128], advisory[:128]
