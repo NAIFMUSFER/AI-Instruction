@@ -1406,8 +1406,15 @@ def _on_plot_line(model, rooms, site):
     return [e for e in EDGES if gaps[e] < 0.05]
 
 
-def check(model, requirements=None, brief=None):
+def check(model, requirements=None, brief=None, topics=None):
     """Cited, non-blocking warehouse planning notes for one revision.
+
+    ``topics``, a set when given, receives the review topics this call measured
+    (readiness D1-16, FB-09): 'warehouse_docks' on every measured plan (with
+    blocking_findings, the loading doors and the truck court), 'warehouse_egress' when
+    an escape walk or its straight-line bound was measured, and 'warehouse_racks' only
+    when a rack aisle drawn with its width or a local layout's handling route was. The
+    clear height under the structure is never measured (only the wall height is).
 
     Measures only canonical geometry: dock frontage and spacing, staging depth,
     truck court (for the trucks ``brief`` names), clear height, egress travel
@@ -1503,6 +1510,15 @@ def check(model, requirements=None, brief=None):
                            'أبعد نقطة في الدور الأرضي تبعد %s م في خط مستقيم عن أقرب جدار خارجي، فمسار الهروب إلى مخرج على المحيط أطول من %s م '
                            '(حد S-1 المرشوش)؛ وحد %s م مشروط بدور واحد وارتفاع ≥ 7.3 م ورشاشات كاملة. عند تطبيق الحد يلزم مخرج داخلي محمي أو تقسيم الكتلة.'
                            % (_fmt(far), _fmt(EGRESS_TRAVEL_M), _fmt(EGRESS_TRAVEL_ONE_STOREY_M)), 'egress'))
+    if topics is not None:
+        topics.add('warehouse_docks')
+        if travel is not None or far is not None:
+            topics.add('warehouse_egress')
+        if local_layout(model) is not None or any(
+                isinstance(rack, dict) and str(rack.get('kind') or 'pallet') == 'pallet' and _num(rack.get('aisle'))
+                and rack['aisle'] > 0 for t in (model.get('floors') or {}) for room in _rooms(model, t)
+                for rack in room.get('racks') or []):
+            topics.add('warehouse_racks')
     truck_in_aisles, sprinklers_esfr = rack_truck(brief), esfr(brief)
     clearance = ESFR_CLEARANCE if sprinklers_esfr else SPRINKLER_CLEARANCE
     for t in (model.get('floors') or {}):

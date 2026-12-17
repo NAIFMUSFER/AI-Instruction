@@ -1600,7 +1600,7 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
         if notes:
             meta = value.setdefault('meta', {})
             meta.setdefault('assumptions', []).append(
-                'وُسّعت غرفة الدرج دون طلب إضافي لتتسع لدرج نظامي ببسطة دور 0.85 م: ' + '، و'.join(notes)
+                'وُسّعت غرفة الدرج دون طلب إضافي لتتسع لدرج ببسطة دور 0.85 م بالمقاسات التي تفحصها مراجعتنا: ' + '، و'.join(notes)
                 + '، وزُحزحت الغرف خلفها بالمقدار نفسه في كل الأدوار؛ راجع المقاسات.')
         return value, found
     def core_gap(value, found):

@@ -51,4 +51,4 @@ def research(city='',building_type='residential'):
         _CACHE[key]=(time.monotonic(),sources)
     return {'ok':True,'city':city.strip(),'sources':sources,'search_scope':'official_source_catalogue',
       'local_rules_status':'NOT_VERIFIED','numeric_rules_applied':False,
-      'message':'تمت مراجعة المراجع الرسمية المتاحة. اشتراطات المدينة وقطعة الأرض لم تتحقق بعد.' if any(s['status']=='retrieved' for s in sources) else 'تعذّر جلب المراجع الآن. لم تُستخدم اشتراطات أو مراجع غير متحققة.'}
+      'message':'تأكدنا أن صفحات المراجع متاحة. لم نقرأ منها أرقامًا ولم نطبّقها على تصميمك، واشتراطات المدينة وقطعة الأرض لم تتحقق.' if any(s['status']=='retrieved' for s in sources) else 'تعذّر جلب المراجع الآن. لم تُستخدم اشتراطات أو مراجع غير متحققة.'}

@@ -2877,6 +2877,9 @@ def sheet_ops(draft: dict, sheet: dict, paper: Paper, *, model: dict, page_numbe
     # model's type or its ``brief``), the last line, so nothing above it moves.
     import acs_type_scopes
     row(acs_type_scopes.stamp(model, brief), T["note"], layer="A-ANNO-NOTE")
+    # Readiness D1-18 (FB-09): no review check looks at accessible use for any type yet;
+    # every sheet says so under the type line, so nothing above it moves.
+    row(acs_type_scopes.access_line(), T["note"], layer="A-ANNO-NOTE")
     return ops
 
 
