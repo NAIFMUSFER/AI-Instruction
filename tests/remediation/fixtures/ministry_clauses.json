@@ -1,0 +1,20 @@
+{
+ "_note": "The numbering of «اشتراطات المباني السكنية» (Ministry of Municipalities and Housing, published July 2024), as the readiness extraction of the Ministry's PDF reads it (FB-09, readiness D1-61). Chapter 4 «متطلبات التنظيم المكاني» opens with 12 general items that have no section number, then sections 1-4 (villas, 15 items), 2-4 (apartment and residential-commercial buildings, 8 items) and 3-4 (residential-administrative buildings, 8 items). Section 4-1-5 (room sizes) has 2 items. There is no section 4-4, 4-1-4 or 4-2-4: the text itself calls the villa section «البند 1-4». 'cited' names what ACS cites each item for, to check by eye. Read by tests/remediation/test_ministry_clauses.py.",
+ "chapters": {
+  "4": {"title": "متطلبات التنظيم المكاني", "items": 12,
+        "cited": {"5": "ground floor of a multi-storey apartment building as parking, clear height at least 2.5 m",
+                  "8": "front fence up to 4.5 m; the fence on main streets may be removed for more parking"}}
+ },
+ "sections": {
+  "1-4": {"title": "الفلل السكنية", "items": 15,
+          "cited": {"1": "ground floor coverage 75%", "2": "first floor coverage 75%", "3": "ground annex 70%",
+                    "4": "setbacks", "5": "setbacks", "11": "storeys as separate dwellings; frontage 12 m detached, 10 m attached; the front fence may be removed",
+                    "14": "parking"}},
+  "2-4": {"title": "العمائر السكنية/السكنية التجارية", "items": 8,
+          "cited": {"1": "ground floor coverage 65%", "2": "first and typical floors coverage 75%", "4": "setbacks",
+                    "6": "1.5 parking spaces per flat"}},
+  "3-4": {"title": "العمائر السكنية الإدارية", "items": 8, "cited": {}},
+  "4-1-5": {"title": "مساحات الغرف والفراغات السكنية", "items": 2,
+            "cited": {"1": "least elements of a dwelling: majlis or living room, bedroom, WC, kitchen", "2": "room sizes table"}}
+ }
+}

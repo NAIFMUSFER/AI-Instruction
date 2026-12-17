@@ -61,7 +61,7 @@ _KITCHEN_OUT = re.compile(r'مطبخ[^.\n،]{0,30}?(?:جدار\s+خارجي|وا
 _OWNER_ID = re.compile(r'owner|villa|family|main|home|house|مالك|فيل|فله|عائل|اسر|أسر|رئيس|مسكن|بيت|منزل', re.I)
 _FLAT_ID = re.compile(r'flat|apart|rent|annex|شق|ايجار|إيجار|ملحق', re.I)
 LIVING_ROLES = {'living', 'majlis', 'family', 'salon', 'sitting'}
-UNIT_ELEMENTS_REF = ('§4-1-5 (1) من اشتراطات المباني السكنية: الحد الأدنى لعناصر الوحدة السكنية '
+UNIT_ELEMENTS_REF = ('البند 4-1-5 (1) من اشتراطات المباني السكنية: الحد الأدنى لعناصر الوحدة السكنية '
                      'مجلس أو صالة وغرفة نوم ودورة مياه ومطبخ')
 
 

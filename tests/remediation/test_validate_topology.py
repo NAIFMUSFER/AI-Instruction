@@ -329,5 +329,65 @@ class DeterminismAndBoundary(unittest.TestCase):
         self.assertEqual(matching(m, "بلا إنارة"), [])
 
 
+
+# The same boundary for the review's other words (readiness D1-23, FB-09): the
+# life-safety notes, the stair notes (the server's and the page's) and the rows of
+# «ما لم نفحصه لهذا النوع». None claims a code check: no code name, no «مطابق» or
+# «معتمد», no «نظامي» (the stair limits are ACS's, not verified per building type),
+# and «مفحوص» only as «غير مفحوص» (a checked row says against what it was checked).
+FORBIDDEN_REVIEW_WORDS = ("الكود", "SBC", "IBC", "NFPA", "يتطلّب الكود", "مطابق", "معتمد", "compliant",
+                          "code requires", "نظامي", "حدود النظام")
+BARE_CHECKED = __import__("re").compile("(?<!غير )مفحوص")
+ARABIC = __import__("re").compile("[\u0600-\u06FF]")
+
+
+def arabic_literals(path):
+    """Every Arabic string constant of a Python module (its user-facing words)."""
+    import ast
+    tree = ast.parse((ROOT / path).read_text(encoding="utf-8"))
+    return [n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)
+            and ARABIC.search(n.value)]
+
+
+def arabic_strings(value):
+    if isinstance(value, str):
+        return [value] if ARABIC.search(value) else []
+    if isinstance(value, dict):
+        return [t for v in value.values() for t in arabic_strings(v)]
+    if isinstance(value, list):
+        return [t for v in value for t in arabic_strings(v)]
+    return []
+
+
+class ReviewWordsBoundary(unittest.TestCase):
+    def assert_clean(self, texts, where):
+        self.assertTrue(texts, where + ": nothing read")
+        for text in texts:
+            for word in FORBIDDEN_REVIEW_WORDS:
+                self.assertNotIn(word, text, where)
+            self.assertIsNone(BARE_CHECKED.search(text), (where, text))
+
+    def test_life_safety_and_stair_notes(self):
+        self.assert_clean(arabic_literals("acs_life_safety.py"), "acs_life_safety")
+        self.assert_clean(arabic_literals("acs_stairs.py"), "acs_stairs")
+        import re
+        page = (ROOT / "public/app/core/residential-program.mjs").read_text(encoding="utf-8")
+        stair = re.search(r"STAIR_ROOM_SHORT:\s*'([^']+)'", page)
+        self.assertIsNotNone(stair)
+        self.assert_clean([stair.group(1)], "residential-program.mjs")
+
+    def test_live_stair_note(self):
+        import acs_life_safety as LS
+        found = LS._short_finding("r", "غرفة الدرج", 3.0, 2.0, 4.0, 2.4, ["قلبة"])
+        self.assertIn("لا تتسع لدرج بقلبتين وبسطة دور بالمقاسات التي تفحصها مراجعتنا", found["message"])
+        self.assert_clean([found["message"]], "stair_review")
+
+    def test_scope_rows(self):
+        import json
+        spec = json.loads((ROOT / "acs_type_scopes.json").read_text(encoding="utf-8"))
+        shown = {k: v for k, v in spec.items() if k not in ("note", "general_rows_note", "check_codes")}
+        self.assert_clean(arabic_strings(shown), "acs_type_scopes.json")
+        self.assertEqual(spec["status_ar"]["NOT_CHECKED"], "غير مفحوص")
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

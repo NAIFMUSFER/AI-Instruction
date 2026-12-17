@@ -387,13 +387,13 @@ def _short_finding(ref, words, length, span, need_len, need_span, short):
         needs.append("طولها %s بدل %s (%s أخرى)" % (_m(need_len), _m(length), _m(need_len - length)))
     if need_span > span + 1e-3:
         needs.append("عرضها %s بدل %s (%s أخرى)" % (_m(need_span), _m(span), _m(need_span - span)))
-    advice = ("تحتاج الغرفة صافيًا " + "، و".join(needs) + "؛ وسّع غرفة الدرج أو غيّر مقاسات الدرج في حدود النظام."
-              if needs else "غيّر مقاسات الدرج في حدود النظام.")
+    advice = ("تحتاج الغرفة صافيًا " + "، و".join(needs) + "؛ وسّع غرفة الدرج أو غيّر مقاسات الدرج في حدود المقاسات التي تفحصها مراجعتنا."
+              if needs else "غيّر مقاسات الدرج في حدود المقاسات التي تفحصها مراجعتنا.")
     # clear_m and need_m: the layout stage lengthens the room by their difference for free
     # (acs_residential_generation, N9).
     return {"code": "STAIR_ROOM_SHORT", "severity": "error", "room_ref": ref,
             "clear_m": [round(length, 3), round(span, 3)], "need_m": [round(need_len, 3), round(need_span, 3)],
-            "message": "%s (صافيها %.2f×%.2f م) لا تتسع لدرج نظامي بقلبتين وبسطة دور: %s. %s"
+            "message": "%s (صافيها %.2f×%.2f م) لا تتسع لدرج بقلبتين وبسطة دور بالمقاسات التي تفحصها مراجعتنا: %s. %s"
                        % (words, length, span, "، و".join(short), advice)}
 
 

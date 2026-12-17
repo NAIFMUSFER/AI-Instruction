@@ -1354,11 +1354,12 @@ class PlanWorkspace:
         # rack aisles, a building on its plot line with no stated setback): review
         # notes measured from the plan. They never block approval, but for the
         # escape findings the interim gate holds (FB-01, acs_type_review.split_gate).
-        warehouse_notes, gated = [], []
+        warehouse_notes, gated, warehouse_topics = [], [], set()
         approved = rev.id in self._approvals
         if not geometry_issues:
             from warehouse_planning import check as warehouse_check
-            warehouse_notes = warehouse_check(model, json.loads(rev.requirements_json), rev.brief)
+            warehouse_notes = warehouse_check(model, json.loads(rev.requirements_json), rev.brief,
+                                              topics=warehouse_topics)
             # Review 2026-12-01 #3: a warehouse without its loading doors blocks.
             from warehouse_planning import blocking_findings as warehouse_blocking
             found = warehouse_blocking(model, rev.brief, json.loads(rev.requirements_json), transcription)
@@ -1373,6 +1374,9 @@ class PlanWorkspace:
             from warehouse_planning import measured as warehouse_measured
             if warehouse_measured(model):
                 ran.append("warehouse_planning")
+                # Readiness D1-16 (FB-09): each warehouse row names the topic measured
+                # on this plan; racks and egress only when something was measured.
+                ran.extend(sorted(warehouse_topics))
         # B7, «the same checks on every path»: the building type's own rules (the
         # typology pack, the full life-safety check, the dwelling zoning) as the
         # designer's sandbox runs them, held to clear sizes (acs_type_review). Its
