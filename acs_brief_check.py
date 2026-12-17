@@ -285,7 +285,8 @@ FAMILIES = {
     # الضيوف» is the guest room (in_family).
     "rest_room": ({"rest_room", "break_room", "staff_room"}, r"استراح", "غرفة الاستراحة"),
     "guest_room": ({"guest_room", "guest_bedroom"}, r"غرف\S*\s+(?:نوم\s+)?(?:ال)?ضي(?:ف|وف)", "غرفة الضيوف"),
-    "store": ({"store", "storeroom", "store_room", "storage", "storage_room"}, r"مستودع|مخزن|تخزين", "المستودع"),
+    # FB-47: «مستودع المؤن»، «مخزن مؤن» is the pantry the brief reader (acs_brief_reader.ROLES) draws.
+    "store": ({"store", "storeroom", "store_room", "storage", "storage_room", "pantry"}, r"مستودع|مخزن|تخزين", "المستودع"),
 }
 # The everyday rooms (ROOM_WORDS["rooms"]) and the counted kinds of other buildings
 # (ROOM_WORDS["counts"]: classrooms, hotel rooms, beds, meeting rooms, shops, operating
@@ -330,7 +331,7 @@ _SIZE_NAMES = (
     # 2.5 × 2.5 م»; «حمام سباحة» is a pool.
     ("bathroom", r"دور(?:ه|تا|تي|تان|تين|ات)\s+(?:ال)?مياه|(?:ال)?حمام(?:ات|ه|ها)?(?!\s*(?:ال)?سباح)"
                  r"(?:\s+(?:ال)?(?:عائلي|مشترك|ضيوف|خدمه|خادمه|رئيسي|ماستر))?", False),
-    ("guest_room", r"غرفه\s+(?:ال)?ضي(?:ف|وف)", False),
+    ("guest_room", r"غرفه\s+(?:ال)?ضي(?:ف|وف)(?:ه)?", False),
     ("store", r"(?:غرفه\s+)?(?:ال)?(?:مستودع|مخزن)", False),
     ("pool", r"(?:ال)?مسبح|(?:ال)?حمام\s+(?:ال)?سباحه", False),
 )
@@ -343,7 +344,9 @@ _STOREYS = re.compile(r"(?:^|\s)(?:من|ب)\s*(?:" + _WORD + r"|\d{1,2})?\s*(?:�
                       r"|(?:^|\s)(?:من|ب)\s*(?:" + _WORD + r"|\d{1,2})\s+(?:ادوار|طوابق)(?:\s|$)")
 # «مستودع 2 × 2» is a store room only as one room of a list («، مستودع 2 × 2»، «ومخزن 2 × 2»):
 # «مستودع مواد غذائية 50 × 36 م» opening a brief is the building.
-_LISTED = re.compile(r"[،,:؛;\n]\s*$")
+# FB-47: a bulleted line («\n- مخزن مؤن … 3 × 3») is one item of a list too; a bullet opening the
+# brief has no line before it and stays the building.
+_LISTED = re.compile(r"[،,:؛;\n]\s*$|\n\s*[-•*]\s*$")
 # The size after «غرفة نوم ماستر وثلاث غرف نوم أخرى 4 × 4» is the three bedrooms', not the
 # master's: a gap that joins another room with «و» hands the size to that room (final audit
 # FV-1 follow-up, 2026-12-09).
@@ -361,8 +364,20 @@ _BUILDING_SAID = re.compile(r"(?<![\w])(?:ال)?(?:استراحه|فيلا|مب�
 # it («بأربع غرف نوم: مجلس 3.6 × 4» lists rooms: the size is the majlis's), and «٤ على ٥ م» says
 # the size with «على» (read only when a unit in metres follows the second side).
 _BY_ON = r"\s+(?:م(?:تر)?\s+)?علي\s+(?=\d+(?:[.،,]\d{1,2})?\s*(?:م|متر|مترا|امتار)(?![\w]))"
+# FB-47 (owner villa test 2026-12-17): «مجلس رجال داخل الكتلة المنحنية بمقاس داخلي صافٍ يقارب 7 × 8»،
+# «مطبخ رئيسي عائلي بمقاس تقريبي 6 × 7». The words that bring a size in («بمقاس داخلي صافٍ يقارب»،
+# «بمساحة تقريبية»، «بأبعاد داخلية صافية لا تقل عن») say nothing of which room it is: they are one
+# step of the gap, not one per letter, so the room's own words before them still fit.
+_MIN_SIZE_WORDS = r"لا\s+[يت]قل\s+عن|علي\s+(?:ال)?اقل|(?:ك)?(?:ال)?حد\s+(?:ال)?ادني"
+_SIZE_SAID = (r"\s*(?:(?:ب|ب?ال)?(?:مقاس|مقاسات|ابعاد|مساحه)(?:\s+(?:ال)?(?:داخلي|داخليه|صاف|صافي|صافيه|تقريبي"
+              r"|تقريبيه|فعلي|فعليه))*(?:\s+(?:يقارب|تقارب|حوالي|نحو|تقريبا))?(?:\s+(?:" + _MIN_SIZE_WORDS + r"))?"
+              r"|(?:" + _MIN_SIZE_WORDS + r"))(?![\w])\s*")
+# A size said as a minimum («بمقاس لا يقل عن 3 × 3»، «4 × 5 على الأقل») is kept by a larger room
+# (bound "min", keeps): never read as an exact size a larger room would fail.
+_MIN_SIZE = re.compile(r"(?:^|\s)(?:" + _MIN_SIZE_WORDS + r")(?![\w])")
+_MIN_AFTER = re.compile(r"\s*(?:م|متر|مترا|امتار)?\s*(?:" + _MIN_SIZE_WORDS + r"|كحد\s+(?:ال)?ادني)(?![\w])")
 _SIZE = re.compile(_B + r"[وف]?(?P<name>" + "|".join("(?:%s)" % p for _, p, _ in _SIZE_NAMES) + r")(?:\s*:(?=\s*\d))?"
-                   + r"(?P<gap>(?:(?!" + _GAP_JOINS_ROOM + r")(?:" + _SEATS + r"|" + _EACH + r"|[^\d\n.،؛:])){0,24}?)(?P<a>" + SIDE + r")(?:" + _BY + r"|" + _BY_ON + r")"
+                   + r"(?P<gap>(?:(?!" + _GAP_JOINS_ROOM + r")(?:" + _SIZE_SAID + r"|" + _SEATS + r"|" + _EACH + r"|[^\d\n.،؛:])){0,24}?)(?P<a>" + SIDE + r")(?:" + _BY + r"|" + _BY_ON + r")"
                    + r"(?P<b>" + SIDE + r")(?![\d.])")
 # A count is the count of a stated size (its size row holds it) only when the size is said
 # with it: «و3 غرف نوم وصالة عائلية ودرج 4.1 × 3.4 م» and «وصالتين ومطبخ … وغسيل 2.2 × 1.8 م»
@@ -1012,7 +1027,8 @@ def _basis(reader, pos, gross=False):
 # The one word after the name is kept when it is a describing word (an «ـي/ـية» adjective or
 # one of _QUALIFIER_WORDS), not a size's word. brief-program.mjs sizeTitle mirrors it.
 _QUALIFIER = re.compile(r"(?:ال)?[^\s\d]{2,}(?:ي|يه)|(?:ال|لل)?(?:رجال|نساء|ضيوف|عائله|كبير|صغير|كبيره|صغيره)")
-_NOT_QUALIFIER = {"حوالي", "تقريبي", "تقريبيه", "صافي", "الصافي", "اجمالي", "الاجمالي", "كلي", "فعلي", "حقيقي"}
+_NOT_QUALIFIER = {"حوالي", "تقريبي", "تقريبيه", "صافي", "الصافي", "اجمالي", "الاجمالي", "كلي", "فعلي", "حقيقي",
+                  "داخلي", "داخليه", "صافيه", "فعليه", "علي", "الي", "التي", "الذي", "حتي", "لكي", "اي"}
 
 
 def _title_words(text):
@@ -1025,9 +1041,12 @@ def _size_title(reader, m, family, name):
     if family in ("bedroom", "bathroom", "pool"):
         return None
     end = m.end("name")
-    word = re.fullmatch(r"\s*(\S+)\s*", m.group("gap"))
-    if word and _QUALIFIER.fullmatch(word.group(1)) and word.group(1) not in _NOT_QUALIFIER:
-        end = m.start("gap") + word.end(1)
+    # FB-47: up to two describing words right after the name, whatever follows them
+    # («مطبخ رئيسي عائلي بمقاس تقريبي»، «صالة عائلية علوية بمقاس»، «مطبخ تحضيري خلفي»).
+    for n, word in enumerate(re.finditer(r"\S+", m.group("gap"))):
+        if n >= 2 or not _QUALIFIER.fullmatch(word.group()) or word.group() in _NOT_QUALIFIER:
+            break
+        end = m.start("gap") + word.end()
     if end == m.end("name") and _title_words(name) == _title_words(FAMILIES[family][2]):
         return None
     return reader.original(m.start("name"), end).strip()
@@ -1088,10 +1107,15 @@ def _sizes(reader):
         # and so do «مقلط» beside «غرفة طعام» and «مطبخ تحضيري» (FB-37, D3-15).
         title = _size_title(reader, m, family, name)
         basis = _basis(reader, m.start())
+        after = _MIN_AFTER.match(reader.low, end)
+        least = bool(_MIN_SIZE.search(m.group("gap")) or after)
+        if after:
+            end = after.end()
         reader.add("stated_room_size_m", m.start(), end, "مقاس " + (title or label),
-                   (in_feet if feet else "") + _pair(a, b) + " " + BASIS_AR[basis] + ("" if count == 1 else "، لكل غرفة من %d" % count),
+                   ("لا يقل عن " if least else "") + (in_feet if feet else "") + _pair(a, b) + " " + BASIS_AR[basis]
+                   + ("" if count == 1 else "، لكل غرفة من %d" % count),
                    round(a * b, 2), family=family, master=master or None, sides=[a, b], count=count, level=level,
-                   basis=basis, **({"title": title} if title else {}))
+                   basis=basis, **({"title": title} if title else {}), **({"bound": "min"} if least else {}))
 
 
 def _count_patterns(plural, dual, single, wide):
@@ -3790,6 +3814,10 @@ def keeps(size, row):
     """True when a built (w, d) keeps the size a row states, or another the owner
     accepted for it in the review (``accepted``: one flat's kitchen 3.5 × 2.8, its
     neighbour's 3.56 × 2.8), in either order, within LENGTH_TOL each."""
+    if row.get("bound") == "min":     # FB-47: «لا يقل عن 3 × 3»: each side at least the stated one
+        have, want = sorted(size), sorted(row["sides"])
+        if all(h >= w - LENGTH_TOL - 1e-9 for h, w in zip(have, want)):
+            return True
     return _pair_match(size, row["sides"]) or any(_pair_match(size, p) for p in size_pairs(row.get("accepted")))
 
 

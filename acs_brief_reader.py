@@ -511,6 +511,11 @@ def checks(program):
 _PAIR = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)(?:\s*(?:م(?:تر)?\s*)?[×xX*]\s*|\s+(?:م(?:تر)?\s+)?في\s+)(\d+(?:\.\d+)?)(?![\d.])")
 
 
+# FB-47: the card names a store room «storage» or, for food, «pantry» («مستودع المؤن»، «مخزن مؤن»);
+# brief-reader.mjs READER_KIN mirrors it.
+_READER_KIN = {"store": ("storage", "pantry")}
+
+
 def text_checks(program, brief):
     """Arabic notes where the program and the brief's own sizes differ (non-blocking)."""
     import acs_brief_check as BC
@@ -524,8 +529,9 @@ def text_checks(program, brief):
     for row in sized:
         level = row.get("level")
         on = level if isinstance(level, int) and 0 <= level < len(levels) else None
-        if not any(r["role"] in (row["family"], "other") and on in (None, i)
-                   and BC._pair_match((r["width_m"], r["depth_m"]), row["sides"]) for i, r in rooms):
+        kin = (row["family"], "other") + _READER_KIN.get(row["family"], ())
+        if not any(r["role"] in kin and on in (None, i)
+                   and BC.keeps((r["width_m"], r["depth_m"]), row) for i, r in rooms):
             notes.append({"code": "BRIEF_SIZE_MISSING", "message": "يذكر وصفك «" + row["evidence"].strip()
                           + "»، ولا تحمل البطاقة هذا المقاس لغرفة من نوعها. صحّحه قبل التأكيد."})
     # A size said in words or feet («خمسة ونص في أربعة»، «12x14 ft») is in the brief as its

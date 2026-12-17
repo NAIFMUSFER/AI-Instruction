@@ -344,7 +344,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
       const p=buildBriefProgram(input());
       for(const r of p.requirements){
         const card=el('div',null,sources,'cw-brief-source');
-        el('strong',requirementLabel(r)+' · '+(r.metric===SIZE_METRIC?sizeText(r)+' م'+(r.basis==='centreline'?'':' صافيًا'):r.metric===ENTRANCE_METRIC||r.metric===SHAPE_METRIC||r.shown?r.shown:r.expected),card);
+        el('strong',requirementLabel(r)+' · '+(r.metric===SIZE_METRIC?(r.bound==='min'?'لا يقل عن ':'')+sizeText(r)+' م'+(r.basis==='centreline'?'':' صافيًا'):r.metric===ENTRANCE_METRIC||r.metric===SHAPE_METRIC||r.shown?r.shown:r.expected),card);
         el('p',(r.source_id==='brief:form'?'إدخال منك':r.source==='inferred'?'تفسير للأبعاد يحتاج تأكيدك':'مذكور في الوصف')+' — «'+r.evidence+'»',card);
       }
     }catch(e){if($('cwBrief').value.trim()&&!asked.has(e.metric))items.push(e.message);}
@@ -375,7 +375,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
       analysis=analyzeBrief($('cwBrief').value.trim());cards.replaceChildren();
       for(const c of analysis.candidates){
         const card=el('article',null,cards,'cw-brief-candidate');
-        const shown=c.metric===SIZE_METRIC?sizeText(c)+' م'+(c.basis==='centreline'?'':' صافيًا')+(c.count>1?' لكل غرفة من '+c.count:''):c.expected;
+        const shown=c.metric===SIZE_METRIC?(c.bound==='min'?'لا يقل عن ':'')+sizeText(c)+' م'+(c.basis==='centreline'?'':' صافيًا')+(c.count>1?' لكل غرفة من '+c.count:''):c.expected;
         el('strong',requirementLabel(c)+' · '+shown,card);
         el('span',c.source!=='inferred'?'مذكور في الوصف':c.metric==='room_count_per_unit'?'جمعناه من وصفك — يحتاج تأكيدك':'ترتيب مقترح للأبعاد — يحتاج تأكيدك',card,'cw-badge');
         el('blockquote',c.evidence,card);
