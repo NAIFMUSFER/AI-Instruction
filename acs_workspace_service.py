@@ -910,10 +910,14 @@ def stated_rows(command):
 def brief_type(command):
     """The type the quick generator and its checks use: the owner's own choice
     (building_type: a type chip, an answer to «هل تقصد … أم …؟», or the form's
-    «نوع المبنى»), else the type the brief names (acs_programs.detect_type)."""
+    «نوع المبنى»), else the type the brief names (acs_programs.detect_type). A
+    closed type named as a place or as whom the building serves is not the type
+    the brief names (acs_type_scopes._unplaced, the text the trial closure reads):
+    «سكن عمال قرب المستشفى» is housing, not a hospital."""
     import acs_understand as U
+    import acs_type_scopes as TS
     brief = command.get("brief")
-    return U.detect_type(brief if isinstance(brief, str) else "", command.get("building_type"))
+    return U.detect_type(TS._unplaced(brief if isinstance(brief, str) else ""), command.get("building_type"))
 
 
 def _building_type(out, ask=True):
@@ -937,6 +941,26 @@ def _building_type(out, ask=True):
     if reading["score"] >= PROGRAMS._SURE and reading["runner_up_score"] == reading["score"]:
         # A type closed during the trial is said, never offered as an answer (FB-01).
         raise PlanError("TYPE_CHOICE_NEEDED", TS.closed_question(reading) + " اختر نوع المبنى فوق الوصف ثم أعد الطلب.")
+
+
+def _quick_draws(out):
+    """FB-38 (D1-46): the quick generator draws homes and warehouses only
+    (acs_programs.json "quick_generator"); a plan from a description of any other
+    type is refused here, before any job, quota or paid call, as the page stops it.
+    The type is the one the job would use (brief_type: the owner's choice, else the
+    brief's type); an uploaded plan is read as drawn, whatever its type, and a job
+    already accepted (resumed, or a kept version adopted) is not refused again."""
+    import acs_programs as P
+    import acs_type_scopes as TS
+    detected = brief_type(out)
+    if P.quick_route(detected):
+        return
+    chosen = out.get("building_type")
+    name = TS.type_name(chosen or P.read_type(P.owner_words(TS._unplaced(out["brief"])))["type"]) or TS.type_name(detected)
+    raise PlanError("QUICK_TYPE_NOT_DRAWN",
+                    "التوليد السريع يرسم المباني السكنية والمستودعات فقط، ووصفك لمبنى من نوع «%s». "
+                    "صمّمه بـ«صمّم بالذكاء الاصطناعي» إن كان متاحًا لحسابك، وإن كان وصفك لنوع آخر "
+                    "فاختره فوق الوصف ثم أعد الطلب. لم يُحتسب أي طلب." % name)
 
 
 def generation_command(command, *, kept=False):
@@ -974,6 +998,8 @@ def generation_command(command, *, kept=False):
     if not isinstance(requirements, list) or not requirements or len(requirements) > 100:
         raise PlanError("INVALID_PROGRAM", "أضف متطلبات مؤكدة للمشروع.")
     _building_type(out, ask=not kept)
+    if not kept and "source_id" not in out and "resume_job_id" not in out:
+        _quick_draws(out)  # a job already started is resumed as it was accepted
     if out.get("option") not in OPTIONS:
         raise PlanError("INVALID_OPTION", "اختر البديل A أو B أو C.")
     if type(out.get("max_provider_calls")) is not int or not 1 <= out["max_provider_calls"] <= 12:
@@ -1139,7 +1165,7 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
     from acs_provider_budget import limited
     from acs_workspace_progress import resuming, emit, planning_policy
     import acs_understand as U
-    detected = U.detect_type(brief, building_type)   # the owner's chosen type wins
+    detected = brief_type({"brief": brief, "building_type": building_type})   # the owner's chosen type wins
     residential = U._is_residential(detected)
     warehouse = detected == 'warehouse'
     if warehouse:

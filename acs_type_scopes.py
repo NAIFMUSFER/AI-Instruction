@@ -235,7 +235,7 @@ def tie_reading(brief):
     its question and its refusal read the same text («مسجد بجانب المستشفى العام» is a
     mosque, asked about nothing)."""
     import acs_programs as P
-    return P.read_type(P.owner_words(_unplaced(brief)))
+    return P.read_type(P.owner_words(_unplaced(brief)), by_name=False)
 
 
 def _read_closed(brief):
@@ -248,9 +248,9 @@ def _read_closed(brief):
     closed = closed_types()
     text = _unplaced(brief)                  # a hospital named as a place is not asked for (S2)
     own = P.owner_words(text)
-    reading = P.read_type(own)
+    reading = P.read_type(own, by_name=False)   # points alone, as before FB-38 (read_type)
     if not reading["score"] or reading["score"] < P._SURE:
-        reading = P.read_type(text)          # his words name none: the whole brief
+        reading = P.read_type(text, by_name=False)   # his words name none: the whole brief
     if reading["type"] in closed and (reading["score"] or 0) >= P._SURE \
             and (reading["confident"] or reading["runner_up"] in closed):
         return reading["type"]

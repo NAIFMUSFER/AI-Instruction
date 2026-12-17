@@ -96,9 +96,23 @@ def _fmt(v):
 
 
 def is_warehouse(model):
+    """True when the plan's stated type is an industrial one, read from its label as
+    acs_programs reads a type (FB-38, D1-13): a program id of the industrial domain
+    (a cold store is checked as a warehouse) or a label that names one («مستودع
+    تبريد», "Cold storage"), not only the raw words of _INDUSTRIAL. A car workshop
+    keeps the general exit checks it had (acs_type_review): its vehicle doors are not
+    loading docks."""
     meta = model.get('meta') if isinstance(model, dict) else None
     raw = str((meta or {}).get('type') or (meta or {}).get('building_type') or '').strip().lower()
-    return raw in _INDUSTRIAL
+    if raw in _INDUSTRIAL:
+        return True
+    return bool(raw) and _industrial_label(raw)
+
+
+def _industrial_label(raw):
+    import acs_programs as P
+    pid = raw if raw in P.PROGRAMS else P.read_type(raw)["type"]
+    return (P.PROGRAMS.get(pid) or {}).get("domain") == "industrial"
 
 
 def _role(room):

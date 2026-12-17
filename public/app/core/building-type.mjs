@@ -37,7 +37,8 @@ function score(text, p) {
 }
 
 // {type, treated_as, score, runner_up, runner_up_score, confident, explicit}, as read_type.
-export function readBuildingType(text, explicit = null) {
+// byName false ranks by points alone, as the trial gate of closed types reads (acs_programs.read_type).
+export function readBuildingType(text, explicit = null, byName = true) {
   const chosen = String(explicit ?? '').toLowerCase();
   if (chosen && chosen !== 'auto' && chosen !== 'none')
     return { type: chosen, treated_as: treatedAs(chosen), score: null, runner_up: null, runner_up_score: 0, confident: true, explicit: true };
@@ -45,14 +46,16 @@ export function readBuildingType(text, explicit = null) {
   const scores = new Map(buildingPrograms.map(p => [p.id, score(t, p)]));
   const res = Math.max(...buildingPrograms.filter(p => p.categories === 'residential').map(p => scores.get(p.id)[0]));
   const min = typeDetection.industrial_min_score;
-  const ranked = buildingPrograms.map(p => [scores.get(p.id)[0], -scores.get(p.id)[1], p.id, p])
-    .filter(([s, , , p]) => s > 0 && (p.domain !== 'industrial' || (s >= min && s > res)))
-    .sort((a, b) => b[0] - a[0] || b[1] - a[1] || (a[2] < b[2] ? 1 : a[2] > b[2] ? -1 : 0));
-  let type = typeDetection.default_program, best = res;
-  if (ranked.length && ranked[0][0] >= typeDetection.strong_weight) [best, , type] = ranked[0];
-  const other = ranked.find(([, , id]) => family(id) !== family(type)) || [0, 0, null];
-  return { type, treated_as: treatedAs(type), score: best, runner_up: other[2], runner_up_score: other[0],
-    confident: best >= typeDetection.confident_score && other[0] < best, explicit: false };
+  // [named, score, -position, id]: a type the brief names comes before one only its rooms suggest.
+  const ranked = buildingPrograms.map(p => [byName && scores.get(p.id)[1] < 1e6, scores.get(p.id)[0], -scores.get(p.id)[1], p.id, p])
+    .filter(([, s, , , p]) => s > 0 && (p.domain !== 'industrial' || (s >= min && s > res)))
+    .sort((a, b) => b[0] - a[0] || b[1] - a[1] || b[2] - a[2] || (a[3] < b[3] ? 1 : a[3] > b[3] ? -1 : 0));
+  let type = typeDetection.default_program, best = res, named = byName && scores.get(type)[1] < 1e6;
+  if (ranked.length && ranked[0][1] >= typeDetection.strong_weight) [named, best, , type] = ranked[0];
+  const other = ranked.find(([, , , id]) => family(id) !== family(type)) || [false, 0, 0, null];
+  return { type, treated_as: treatedAs(type), score: best, runner_up: other[3], runner_up_score: other[1],
+    confident: best >= typeDetection.confident_score && (other[0] < named || (other[0] === named && other[1] < best)),
+    explicit: false };
 }
 
 // «هل تقصد «مسجد» أم «قاعة مناسبات»؟» for a reading that is not sure, else '' (as type_question).
@@ -109,8 +112,8 @@ export function unplaced(text) {
 export function closedRequest(text, explicit = null) {
   const sure = typeDetection.confident_score;
   text = unplaced(text);
-  let r = readBuildingType(ownerWords(text), programOf(explicit) ? explicit : null);
-  if (!r.explicit && !(r.score >= sure)) r = readBuildingType(text);
+  let r = readBuildingType(ownerWords(text), programOf(explicit) ? explicit : null, false);
+  if (!r.explicit && !(r.score >= sure)) r = readBuildingType(text, null, false);
   if (CLOSED.has(r.type)) return r.explicit || (r.score >= sure && (r.confident || CLOSED.has(r.runner_up))) ? r.type : null;
   if (r.explicit || r.score >= sure) return null;
   return (closedHits(ownerWords(text).toLowerCase())[0] || closedHits(String(text ?? '').toLowerCase())[0])?.[1] ?? null;
