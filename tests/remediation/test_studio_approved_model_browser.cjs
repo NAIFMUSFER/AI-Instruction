@@ -22,13 +22,14 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {execFileSync}=require('node:child_process');
 const PW=require('../../tools/pw_chromium.js');
 const L=require('./lib_guest_browser.cjs');
+const {readJSON,readText}=require('../lib/fixture_files.js');
 const ORIGIN='https://acs-studio-approved.test';
 const output=process.env.ACS_STUDIO_APPROVED_OUTPUT?path.resolve(process.env.ACS_STUDIO_APPROVED_OUTPUT):fs.mkdtempSync(path.join(os.tmpdir(),'acs-studio-approved-'));
 fs.mkdirSync(output,{recursive:true});
 const fixtureDir=fs.mkdtempSync(path.join(os.tmpdir(),'acs-studio-approved-fixtures-'));
 execFileSync(process.env.PYTHON||'python',['tests/remediation/approved_viewer_fixtures.py',fixtureDir],{cwd:L.ROOT,stdio:'inherit'});
-const fixtures=JSON.parse(fs.readFileSync(path.join(fixtureDir,'fixtures.json'),'utf8')).map(f=>({
- ...f,text:fs.readFileSync(path.join(fixtureDir,f.gltf),'utf8'),building:JSON.parse(fs.readFileSync(path.join(fixtureDir,f.kind+'.canonical.json'),'utf8'))}));
+const fixtures=readJSON(path.join(fixtureDir,'fixtures.json')).map(f=>({
+ ...f,text:readText(path.join(fixtureDir,f.gltf)),building:readJSON(path.join(fixtureDir,f.kind+'.canonical.json'))}));
 const RUNS=[['residential','phone'],['residential','desktop'],['warehouse','desktop']];
 
 // In the page: the fixture through embeddedGLB, then setApprovedModel; what the studio shows,
