@@ -2725,8 +2725,9 @@ def _reach_doors(building, plot, dwelling):
     def others():
         # A room reached at last may stand behind a bathroom, the kitchen or a bedroom of its
         # flat (D1-31): that finding goes to the review, and is no reason to leave it cut off.
+        # A villa's room behind a bathroom is still compared, as before.
         found = {i.get('message') or i.get('code') for i in detail_issues(building, dwelling)
-                 if not (i.get('via_wet') or i.get('via_room'))}
+                 if not i.get('in_flat')}
         if plot is not None:
             found |= {i.get('message') for i in P.opening_findings(building, plot)}
             hard, soft = [], []

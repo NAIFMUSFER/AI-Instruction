@@ -1060,6 +1060,7 @@ def _not_a_passage(by_id,graph,roots,area,doors,outside,issue,start,flat=False):
                      else 'لا يلامس ممرًا أو صالة، فانقله حتى يلامس أحدها ثم افتحه عليه بباب.'))
         # Kept for the review like via_lift (never a failed job); the review blocks it.
         item['via_wet' if wet_first else 'via_room']=True
+        if flat:item['in_flat']=True   # D1-31: the generator's doorway steps leave it to the review
 
 def reachable(roots,allowed,graph):
     seen=set(roots)&allowed;pending=list(seen)

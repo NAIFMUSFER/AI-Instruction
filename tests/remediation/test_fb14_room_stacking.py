@@ -116,6 +116,7 @@ class AFlatsBedroomIsNotBehindAnotherRoom(unittest.TestCase):
                 item = found[0]
                 self.assertTrue(item.get('via_wet') if behind == 'bath' else item.get('via_room'))
                 self.assertTrue(A.review_only(item), 'kept for the review, never a failed job')
+                self.assertTrue(item.get('in_flat'), "the generator's doorway steps leave a flat's finding to the review")
                 message = item['message']
                 for part in ('«غرفة النوم 2» لا يُوصل إليه من مدخل الشقة إلا عبر «' + NAMES[behind] + '»',
                              NOT_A_PASSAGE[behind], 'لا يلامس ممرًا أو صالة، فانقله حتى يلامس أحدها ثم افتحه عليه بباب'):
@@ -148,8 +149,8 @@ class AFlatsBedroomIsNotBehindAnotherRoom(unittest.TestCase):
             with self.subTest(behind=behind):
                 self.assertEqual(A.issues(flats(behind), dwelling=A.SINGLE_DWELLING), [])
         found = A.issues(flats('bath'), dwelling=A.SINGLE_DWELLING)
-        self.assertEqual([(i['room_ref'], i.get('via_wet'), i.get('via_room')) for i in found],
-                         [(['ground', 'bed2'], True, None)])
+        self.assertEqual([(i['room_ref'], i.get('via_wet'), i.get('via_room'), i.get('in_flat')) for i in found],
+                         [(['ground', 'bed2'], True, None, None)])
         self.assertIn('لا يُوصل إليه من المدخل إلا عبر «الحمام»، ودورة المياه ليست ممرًا', found[0]['message'])
         model = fixture('villa_reverify_v1')
         found = A.issues(model, doors=False, dwelling=A.dwelling_kind(model, 'فيلا', []))
