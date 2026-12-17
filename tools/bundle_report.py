@@ -282,6 +282,8 @@ def build():
         ('public/app/ui/not-done.mjs', 'initial-module'),
         # The failure card's words and FB-15's «needs repair» card, split out under the cap.
         ('public/app/ui/failure-words.mjs', 'initial-module'),
+        # FB-35: what ACS repaired by itself in a version, split out under the cap.
+        ('public/app/ui/repair-record.mjs', 'initial-module'),
         ('public/app/core/plan-review-packet.mjs', 'initial-module'),
         ('public/app/ui/approved-viewer.mjs', 'viewer-route'),
         ('public/app/render/realism.mjs', 'viewer-route'),

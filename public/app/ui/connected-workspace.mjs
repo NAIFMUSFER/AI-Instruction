@@ -20,6 +20,7 @@ import {NOT_DONE_LEAD,fillNotDone,notDoneLead,notDoneRows} from './not-done.mjs'
 import {createReferenceConsent} from './reference-consent.mjs';
 import {DESIGN_NOTE,DESIGN_WAIT,DOWNLOAD_KEEP_MS,WHEN,callTimeout,dayText,designDoneText,designOrigin,forgetJob,inLine,modelRefusal,pollDelay,refusedByServer,scrollMotion,transientPoll} from './design-status.mjs';
 import {PLAN_READ_NEXT,REPAIR_TITLE,UNCHANGED_NEXT,UNCHANGED_NEXT_BY,repairCard,repairRecord} from './failure-words.mjs';
+import {REPAIR_ASK,REPAIR_DONE,REPAIR_KEPT,REPAIR_STALE,fillRepairs} from './repair-record.mjs';
 // The 3D viewer, its realism layer, album views and three.js load only when 3D is
 // opened (review 2026-11-30, #22): imported with the page, one failed load of three
 // stopped the whole signed-in workspace. 2D review, approval and every download
@@ -591,7 +592,7 @@ async function api(body, commands=false) {
 // and a save or a job start the server refused, by its error code; nothing of the body.
 const SAVE_ACTIONS=new Set(['accept_design_value','accept_room_finding','adopt_generated','adopt_proposed_size','clear_sizes_version',
   'close_voids','complete_openings','edit_geometry','ensuite_version','remove_object','restore','set_roof','set_room_lock','reimport_design',
-  'stair_door_version']);
+  'stair_door_version','accept_repair']);
 function journeyOf(body,error){
   const action=body?.action;
   const saves=SAVE_ACTIONS.has(action)&&(action!=='reimport_design'||body.confirmed===true);
@@ -869,7 +870,7 @@ function syncApproval() {
 // the findings and assumptions. The plan was redrawn on axis sizes and without its
 // dock doors until a reload. The state of that same version fills what the answer
 // leaves out; what the answer carries (its comparison, its edit notes) stays.
-const VIEW_KEYS=['brief','openings','planning_assumptions','requirements','review_findings','plot_rules','plan_source','room_sizes','plot_input','brief_program','not_done','type_scope','acceptance_gate'];
+const VIEW_KEYS=['brief','openings','planning_assumptions','requirements','review_findings','plot_rules','plan_source','room_sizes','plot_input','brief_program','not_done','type_scope','acceptance_gate','repairs'];
 async function withView(data){
   if(!data?.revision_id||!data.review_packet||Object.hasOwn(data,'openings'))return data;
   let view;
@@ -927,6 +928,7 @@ async function renderState(data, {keepStep=false}={}) {
   for(const item of data.planning_assumptions||[])el('li',ownerText(item),$('cwAssumptions'));
   $('cwAssumptionsCard').hidden=!data.planning_assumptions?.length;
   fillNotDone($('cwNotDone'),$('cwNotDoneLead'),$('cwNotDoneList'),data.not_done,NOT_DONE_LEAD);
+  fillRepairs($('cwNotDone'),data.repairs,row=>run(()=>acceptRepair(row)));
   planUpload?.review(data);
   const details=contextDefaultsText(data.object_actions,packet?.revision);
   if(details){el('li',details,$('cwAssumptions'));$('cwAssumptionsCard').hidden=false;}
@@ -1032,6 +1034,13 @@ async function acceptDesignValue(requirement,issue){
   const data=await api({action:'accept_design_value',expected_head:state.head,requirement_id:requirement.id,confirmed:true});
   await refresh(data.head,true);
   status('تغيّر طلبك إلى ما في التصميم وحُفظت نسخة جديدة. لم يُستدعَ مزود ذكاء اصطناعي.');
+}
+// FB-35: his yes to a repair held because it changes what he stated (repair-record.mjs).
+async function acceptRepair(row){
+  if(pendingJob||!headRevisionSelected())throw new Error(REPAIR_STALE);
+  if(!await confirmPaid(row.text+' '+REPAIR_ASK,'أوافق','الموافقة على التصحيح؟')){status(REPAIR_KEPT);return;}
+  const data=await api({action:'accept_repair',expected_head:state.head,repair_id:row.id,confirmed:true});
+  await refresh(data.head,true);status(REPAIR_DONE);
 }
 // The decision the owner takes per room (acs_residential_access.ACCEPT_AR).
 const ROOM_ACCEPT={ROOM_NO_EXTERIOR_WINDOW:'أقبل غرفة بلا نافذة',ROOM_TOO_NARROW:'أقبل غرفة ضيقة'};

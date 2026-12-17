@@ -1366,7 +1366,7 @@ def existing_geometry_verifier(building: dict) -> dict:
         for item in coded] + room_blocking
     findings = findings + [item['message'] for item in coded]
     if core_issue:
-        issues.append({'code': 'VERTICAL_CORE_MISMATCH', 'severity': 'error'})
+        issues.append({'code': 'VERTICAL_CORE_MISMATCH', 'severity': 'error'} | _core_words(building))
     vertical_state = ('FAIL' if core_issue or findings else 'PASS') if vertical_known else 'NOT_VERIFIED'
     topology = ('FAIL' if findings else 'PASS') if topology_known else 'NOT_VERIFIED'
     if topology == 'PASS' and any(n['code'] in ('DOOR_NOT_VISIBLE', 'PATH_NOT_VISIBLE') for n in notes):
@@ -1374,6 +1374,21 @@ def existing_geometry_verifier(building: dict) -> dict:
     return {'scopes': {'topology': topology, 'vertical_circulation': vertical_state},
         'issues': issues, 'advisories': advisory_notes(notes, transcription),
         'coverage': {'vertical_circulation': vertical_geometry_coverage(building, vertical_state)}}
+
+
+def _core_words(building):
+    """FB-35 (D1-66): the core drawn off its place, by name and storey, and why the free
+    repair could not move it (acs_core_align); {} when the rooms cannot be named."""
+    try:
+        from acs_core_align import mismatches, note
+        rows = mismatches(building)
+    except Exception:
+        return {}
+    if not rows:
+        return {}
+    text = ' '.join(note(row) for row in rows[:3])
+    return {'message': 'عمود المصعد أو الدرج أو المنور يمرّ خلال البلاطات، فيجب أن يكون في الموضع نفسه '
+                       'في كل دور. ' + text}
 
 
 TRANSCRIPTION_NOTE = 'المخطط مقروء من ملفك؛ الأبواب والنوافذ المرئية فقط مرسومة.'

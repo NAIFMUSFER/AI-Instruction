@@ -39,6 +39,9 @@ COPY acs_plan_integrity.py ./
 # Owner 2026-12-08 (stdlib only, no provider call): a bedroom gets the bathroom it faces across a
 # corridor's end as its own while the confirmed en-suite count is short.
 COPY acs_storey_names.py acs_flat_names.py acs_plan_voids.py acs_ensuite_repair.py ./
+# FB-35: the same free repairs on every path, each one recorded (acs_self_heal), and a lift
+# or shaft put back over its place below (acs_core_align, also a designer check).
+COPY acs_self_heal.py acs_core_align.py ./
 # Room sizes are clear between wall faces unless the owner says centreline (owner 2026-12-01).
 COPY acs_room_dimensions.py ./
 # The scorecard reads the program registry to measure a registered industrial type
