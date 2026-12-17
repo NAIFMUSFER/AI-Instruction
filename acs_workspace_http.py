@@ -529,7 +529,10 @@ def _orphaned(row, now=None):
     if row.get("state") != "RUNNING" or row.get("id") in ACTIVE_JOBS:
         return False
     if DESIGNER.is_designer(row):
-        return False   # the run lives in its Managed Agents session; polls advance it
+        # The run lives in its Managed Agents session; polls and the server's
+        # finisher (acs_design_finisher, FB-23) advance it, and the finisher
+        # releases one past 3 hours.
+        return False
     started = _started_at(row)
     if started is None:
         return False
@@ -567,7 +570,8 @@ IN_PROGRESS_MESSAGE = ("توجد مهمة توليد أو تعديل جارية 
 # page renews its session before a start, so this refusal is the defence: the
 # page renews and sends the same start once more, and the owner never sees it.
 # A design is not refused: its run lives in its Managed Agents session, and each
-# poll advances it with that poll's own token.
+# poll advances it with that poll's own token (or, with no page open, the
+# server's finisher with its own identity: acs_design_finisher, FB-23).
 JOB_TOKEN_MARGIN_S = 120
 SESSION_REFRESH_CODE = "SESSION_REFRESH_REQUIRED"
 SESSION_REFRESH_MESSAGE = ("تنتهي جلسة دخولك قبل أن تكتمل هذه المهمة، فلم نبدأها ولم يُرسل أي طلب. "
@@ -1658,10 +1662,18 @@ class WorkspaceMiddleware:
                 if row["state"] == "RUNNING" and designer:
                     row = await asyncio.to_thread(DESIGNER.reconcile, store, project_id, row)
                 if row["state"] == "RUNNING" and designer and row["checkpoint"].get("session_id"):
-                    row = await asyncio.to_thread(DESIGNER.advance, store, project_id, actor_id, row)
+                    # Read again under the job's lock: the server's finisher may have
+                    # ended it since the read above (FB-23); then it is left as it is.
+                    job_id = row["id"]
+                    row = await asyncio.to_thread(DESIGNER.advance, store, project_id, actor_id, row,
+                                                  reread=lambda: _read_job(store, project_id, job_id))
                 if row["state"] != "RUNNING" and designer and row["checkpoint"].get("plan_files"):
                     # The run is over: its drawings leave the provider (a delete that failed is retried).
                     row = await asyncio.to_thread(DESIGNER.purge_plan_files, store, project_id, row)
+                if row["state"] != "RUNNING" and designer and row["checkpoint"].get("ended_by") == "server":
+                    # Ended by the server's finisher, which has no Storage access: its
+                    # files are copied to our Storage now, with this member's token.
+                    await asyncio.to_thread(DESIGNER.mirror_later, store, project_id, row)
                 # A job of this process whose receipt could not be written (its
                 # token had ended): written now, so the row holds its real outcome
                 # and the project is free (live 2026-12-02).

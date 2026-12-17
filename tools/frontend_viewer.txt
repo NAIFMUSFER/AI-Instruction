@@ -22,6 +22,8 @@
 # the approved viewer show the same street; no account module imports it.
 # 2026-12-10: the model's tools under the model (ui/model-tools.mjs: layers, section, measure,
 # sun, notes, text, the model file), imported by the viewer, before it; the account's only.
+# 2026-12-17: the approved file's reading (core/approved-gltf.mjs: glTF to GLB, node names, object
+# sources), imported by the viewer, before it; the visitor studio reads the same file with it.
 render/frame-bounds.mjs
 render/north-marker.mjs
 render/realism.mjs
@@ -33,4 +35,5 @@ ui/tap-gesture.mjs
 ui/walk-rules.mjs
 ui/album-views.mjs
 ui/model-tools.mjs
+core/approved-gltf.mjs
 ui/approved-viewer.mjs

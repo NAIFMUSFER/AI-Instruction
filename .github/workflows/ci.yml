@@ -164,6 +164,7 @@ jobs:
                    tests/remediation/test_designer_files_storage.py \
                    tests/remediation/test_designer_reimport.py \
                    tests/remediation/test_failures_visible.py \
+                   tests/remediation/test_fb23_server_finisher.py \
                    tests/remediation/test_plan_dxf.py \
                    tests/remediation/test_designer_deliverables.py \
                    tests/remediation/test_designer_draw_kit.py \
@@ -1232,6 +1233,7 @@ jobs:
           set -euo pipefail
           bash tools/ci_run.sh --log logs/delivery-node.log --label "delivery critical Node" --runner node \
             tests/remediation/test_approved_revision_race.mjs \
+            tests/remediation/test_approved_files.mjs \
             tests/remediation/test_connected_revision_controls.mjs \
             tests/remediation/test_job_start_token.js \
             tests/remediation/test_generation_calls.mjs \

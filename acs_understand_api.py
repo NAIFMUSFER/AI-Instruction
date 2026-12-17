@@ -144,6 +144,7 @@ if not _origins:
 AUTH_GATEWAY.set_official_origins(_origins)
 app.add_middleware(PLAN_HTTP.PlanCommandMiddleware)
 import acs_workspace_http as WORKSPACE_HTTP
+import acs_design_finisher as FINISHER
 app.add_middleware(WORKSPACE_HTTP.WorkspaceMiddleware)
 app.add_middleware(ASYNC_JOBS.AsyncGenerationMiddleware)
 import acs_ingress as _INGRESS
@@ -708,6 +709,9 @@ def health_detail():
             # /health حيّاً حين تتعطّل خدمة الدخول (Render يعيد التشغيل عند فشله).
             # الفحص الفعليّ في /ready/auth. بلا عنوان ولا مفتاح ولا نصّ خطأ.
             "auth_upstream": AUTH_GATEWAY.upstream_status(probe=False),
+            # FB-23: the server's finisher of designs and its release of stale
+            # jobs, counts only (no job, project or person).
+            "design_finisher": FINISHER.state(),
             "build": {k: v for k, v in BUILD.build_info().items()
                       if k in ("version", "git_sha_short", "built_at",
                                "provenance_verified")}}
@@ -1363,3 +1367,8 @@ def _startup_env_check():
     # FB-02 round 3: a design no page follows is given its next step (or waits)
     # by the server itself, about every minute, from the database's own list.
     print("[ACS-BOOT] design watcher: %s" % ("on" if WORKSPACE_HTTP.DESIGNER.start_watcher() else "off"))
+    # FB-23: a finished design is saved, and a job a dead process left RUNNING is
+    # released, by the server itself about every 90 seconds, with no page open.
+    # ACS_DESIGN_FINISHER=off stops it; "off" here also when the watcher's
+    # identity (the ledger key, the project's address and key) is missing.
+    print("[ACS-BOOT] design finisher: %s" % ("on" if FINISHER.start() else "off"))
