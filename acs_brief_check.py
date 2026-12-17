@@ -799,6 +799,12 @@ _PLOT_GAP = (r"(?:(?![،,]|(?<![\w])وال(?!تي|ذي|مقاس|ابعاد|مس�
 _PLOT = re.compile(_B + _PLOT_WORD + _E
                    + _PLOT_GAP + r"{0,60}?(?P<a>" + NUM + r")\s*(?:م(?:تر)?)?\s*(?:[^\d\n×xX*،.]{0,22})?[×xX*]\s*(?P<b>"
                    + NUM + r")(?!\d|\.\d)")   # «… على أرض 20×30.»: a full stop ends the side
+# «فيلا على أرض 400 م² فيها غرفة عمال 3×4 م»: the plot is said as its area, and the pair that
+# follows other words is a room's, not the plot's sides. A pair after the area is the plot's only
+# when a size word brings it: «أرض 600 م² بأبعاد 20 × 30» (FB-06; the page's sitePair reads a pair
+# only right after the plot's word, so it never took the room).
+_PAIR_AFTER_AREA = re.compile(NUM + r"\s*(?:م\s*(?:2|²)|م²|متر\s*مربع|م\s*مربع|مترمربع)(?![\w])"
+                              r"(?!\s*[،,]?\s*" + _SIZE_WORD + r")")
 # «على أرض 20 في 30»: the plot as it is said aloud (a room's «5 في 6» is _BY; the visitor's
 # reader, local-apartment.mjs, takes it too). Only right after the plot's word or its
 # «مقاسها/بأبعاد»: «على أرض واسعة، مجلس 5 في 7» is a room, not the plot. A number of floors,
@@ -900,6 +906,8 @@ def _plot(reader, stated):
                    deed_m=dict(deed["sides"]), **({} if plain_rect else {"not_rectangle": True}))
         return
     m, by = _PLOT_ALOUD.search(reader.low), _PLOT.search(reader.low)
+    if by and _PAIR_AFTER_AREA.search(reader.low[by.start():by.start("a")]):
+        by = None
     if by and (m is None or by.start() < m.start()):
         m = by
     if m:
@@ -3513,12 +3521,76 @@ def feature_note(row):
     return "طلبتَ %s، %s" % (words, feature.get("note") or "ولا يرسمه ACS بعد.")
 
 
+# ── a size or an area the owner wrote that no row read (FB-06, D1-12) ─────────
+# «غرفة عمال 3 × 4»، «أرض 400 م²»، «تراس خشب 20 × 3.5 م»: no row held them, so the design was
+# never checked against them and nothing said so (owner rule: never drop a stated requirement
+# silently). Each is listed with what ACS will not do, in his words, before any paid start and
+# on the result: it reaches the designer as written, but the review does not check it. The
+# page has no reader of its own for them: both paid confirmations ask the server (design_rows),
+# and the result card shows the state's not_done (test_unread_phrases).
+UNREAD_SIZE_SHOWN = "لم نقرأ هذا المقاس آليًا؛ يصل إلى المصمم كما كتبته، لكن لا نراجع التصميم عليه"
+UNREAD_AREA_SHOWN = "لم نقرأ هذه المساحة آليًا؛ تصل إلى المصمم كما كتبتها، لكن لا نراجع التصميم عليها"
+UNREAD_LISTED = 8
+_UD = r"[0-9\u0660-\u0669\u06f0-\u06f9]+(?:[.,\u066b][0-9\u0660-\u0669\u06f0-\u06f9]+)?"
+_UNREAD = re.compile(
+    r"(?P<size>" + _UD + r"\s*(?:م(?:تر)?\s*)?(?:[×xX*]|\s+في\s+)\s*" + _UD + r"(?:\s*م(?:تر)?(?![\w²]))?)"
+    r"|(?P<area>" + _UD + r"\s*(?:م²|م2|م\s*مربع|متر\s*مربع|مترمربع)(?!\w))")
+_UNREAD_CLAUSE = re.compile(r"(?:[^،,.؛;:\n()]|(?<=\d)[.,](?=\d))+")
+_UNREAD_PLOT = re.compile(r"(?:^|\s)[وبفل]?(?:ال)?(?:ارض|قطع[ةه])(?:\s|$)")
+_UNREAD_WORDS = 4
+_UNREAD_AFTER_NUMBER = re.compile(r"^.*[0-9\u0660-\u0669\u06f0-\u06f9](?:\s*(?:م²|م2|م(?:تر)?)(?!\w))?", re.S)
+
+
+def unread_items(brief, rows=()):
+    """The sizes and areas of ``brief`` no row of ``rows`` read: [{"label", "shown", "unread"}], in
+    the order he wrote them, at most UNREAD_LISTED. ``label`` is his words: up to four words
+    before the number, within its clause, and the number. A plot's area is left out when a row
+    holds the plot (the plot fields', read from no words), and nothing is listed for a brief
+    longer than the reader reads (its own note says so: unread_note). What extract() reads of
+    ``brief`` counts as read whatever ``rows`` hold."""
+    if not isinstance(brief, str) or not brief.strip() or left_unread(brief):
+        return []
+    rows = [r for r in rows if isinstance(r, dict)] if isinstance(rows, (list, tuple)) else []
+    # What the reader reads is read, held by the rows given or another way (a quick run's table).
+    rows = rows + extract(brief)
+    spans = [(r["source_span"].get("start"), r["source_span"].get("end")) for r in rows
+             if isinstance(r.get("source_span"), dict)]
+    spans = [(s, e) for s, e in spans if isinstance(s, int) and isinstance(e, int)]
+    plot_held = any(r.get("metric") in ("stated_plot_m", "site_width_m", "site_depth_m") for r in rows)
+    out, seen = [], set()
+    for clause in _UNREAD_CLAUSE.finditer(brief):
+        for m in _UNREAD.finditer(clause.group()):
+            a, b = clause.start() + m.start(), clause.start() + m.end()
+            if any(s < b and a < e for s, e in spans):
+                continue
+            # His words for it: those before the number, after any number before it in the clause.
+            before = _UNREAD_AFTER_NUMBER.sub("", clause.group()[:m.start()]).split()[-_UNREAD_WORDS:]
+            if plot_held and m.group("area") and _UNREAD_PLOT.search(plain(" ".join(before[-2:]))):
+                continue
+            label = " ".join(before + [m.group().strip()]).strip()
+            if label and plain(label) not in seen:
+                seen.add(plain(label))
+                out.append({"label": label[:120], "unread": True,
+                            "shown": UNREAD_AREA_SHOWN if m.group("area") else UNREAD_SIZE_SHOWN})
+    return out[:UNREAD_LISTED]
+
+
 def not_done(rows, model=None, brief="", drawing=False):
     """What ACS will not do from the owner's request, in his words: [{"label", "shown"}],
     once per element, from requirement rows (a shape drawn straight, an element not drawn).
     A shape ACS draws (shape_drawn) is left out on the server's paths (``drawing``)
     before a run, and after one (``model``, its ``brief``) when the plan draws it; a
-    round room is listed with what is drawn of it, and a shape with no room as such."""
+    round room is listed with what is drawn of it, and a shape with no room as such.
+    With ``brief``, the sizes and areas no row read follow (unread_items)."""
+    out = _not_done(rows, model, brief, drawing)
+    seen = {plain(r["label"]) for r in out}
+    for item in unread_items(brief, rows):
+        if plain(item["label"]) not in seen and len(out) < 16:
+            out.append(item)
+    return out
+
+
+def _not_done(rows, model, brief, drawing):
     out, seen = [], set()
     for row in rows if isinstance(rows, list) else []:
         if not isinstance(row, dict) or row.get("metric") not in NOT_DONE_METRICS:

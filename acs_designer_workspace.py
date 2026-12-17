@@ -421,8 +421,8 @@ def held_rows(command):
         raise PlanError("DESCRIPTION_TOO_LONG", brief_length_message(len(brief.strip())))
     closed_types_refused(brief)          # said before the owner confirms the design
     stated = stated_requirements(out["requirements"], brief) if "requirements" in out else []
-    rows = []
-    for row in D.requirements_for(None, stated, brief):
+    rows, read = [], D.requirements_for(None, stated, brief)
+    for row in read:
         metric = row.get("metric")
         if metric == "stated_none":        # «لا يوجد ما يُقارن بالتصميم»: no row to hold
             continue
@@ -444,6 +444,11 @@ def held_rows(command):
             # back: the confirmation lists them apart, as what ACS will not do (B6).
             rows.append({"label": label[:120], "shown": shown[:120],
                          **({"advisory": True} if metric in BC.NOT_DONE_METRICS else {})})
+    # FB-06 (D1-12): a size or an area of his that no row read is listed with them, in his
+    # words: it reaches the designer as written, and the review does not hold the design to it.
+    seen = {BC.plain(r["label"]) for r in rows}
+    rows += [{"label": item["label"][:120], "shown": item["shown"][:120], "advisory": True, "unread": True}
+             for item in BC.unread_items(brief, read) if BC.plain(item["label"]) not in seen]
     return held_listed(rows, BC.left_unread(brief, stated))
 
 
@@ -1339,9 +1344,10 @@ def not_done_items(row):
     kept = review.get("not_done")
     if isinstance(kept, list) and all(isinstance(r, dict) and isinstance(r.get("label"), str)
                                       and isinstance(r.get("shown"), str) for r in kept):
-        return [{"label": r["label"][:120], "shown": r["shown"][:160]} for r in kept[:16]]
+        return [{"label": r["label"][:120], "shown": r["shown"][:160], **({"unread": True} if r.get("unread") is True else {})}
+                for r in kept[:16]]
     stated = command.get("requirements") if isinstance(command.get("requirements"), list) else []
-    return BC.not_done(D.requirements_for(None, stated, command["brief"]), drawing=True)
+    return BC.not_done(D.requirements_for(None, stated, command["brief"]), brief=command["brief"], drawing=True)
 
 
 def annotate_report(row, data):

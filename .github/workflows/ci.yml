@@ -145,6 +145,7 @@ jobs:
                    tests/remediation/test_brief_shape_words.py \
                    tests/remediation/test_shape_apply.py \
                    tests/remediation/test_brief_not_done.py \
+                   tests/remediation/test_unread_phrases.py \
                    tests/remediation/test_negation_clause.py \
                    tests/remediation/test_negation_requirements.py \
                    tests/remediation/test_extra_level_question.py \
@@ -1294,6 +1295,7 @@ jobs:
             tests/remediation/test_free_draft_honesty.mjs \
             tests/remediation/test_brief_shape_words.mjs \
             tests/remediation/test_brief_not_done.mjs \
+            tests/remediation/test_not_done_lead.mjs \
             tests/remediation/test_negation_clause.mjs \
             tests/remediation/test_no_basement_parking.mjs \
             tests/remediation/test_journey_client.mjs \
