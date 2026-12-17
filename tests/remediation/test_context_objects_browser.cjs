@@ -52,6 +52,10 @@ async function pick(page,record){
     return route.fulfill({response});
    }
    if(url.origin!==ORIGIN){foreign.push(url.origin);return route.abort();}
+   // «عرض المجسّم» opens the version in the studio on this page where it can run (the member
+   // studio, test_member_studio_open_browser.cjs). Its files are left unreachable here, so the
+   // press shows the account's 3D viewer this suite checks, as it does where the studio cannot run.
+   if(url.pathname==='/app/core/stairs.mjs')return route.abort('failed');
    let file=path.resolve(PUB,'.'+(url.pathname==='/'?'/index.html':url.pathname));
    if(url.pathname.startsWith('/vendor/three@0.160.0/'))file=path.join(ROOT,'node_modules','three',url.pathname.slice('/vendor/three@0.160.0/'.length));
    if(!fs.existsSync(file)||!fs.statSync(file).isFile())return route.fulfill({status:404,body:''});

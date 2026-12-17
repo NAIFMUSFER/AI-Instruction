@@ -182,7 +182,9 @@ function setGuestNight(on){
 function disposeStaging(){stagingJob++;stagingPending=false;if(guestStaging){guestStaging.dispose();guestStaging=null;}stagingHidden=new Set();stagingLights=new Set();stagingIllustrative=false;}
 const STAGING_FULL_ITEMS=320;
 function buildStaging(building,models=null){
-  const plan=stageBuilding(building),hidden=new Set(),given=new Set(plan.rooms.filter(r=>r.given).map(r=>r.room.level+'|'+r.room.roomId));
+  // An approved version's rooms are furnished on its file's floors and under its ceilings, less
+  // what the file draws itself (approved-in-studio.mjs stage): nothing of it is hidden or replaced.
+  const plan=approvedShown?approvedShown.stage(building):stageBuilding(building),hidden=new Set(),given=new Set(plan.rooms.filter(r=>r.given).map(r=>r.room.level+'|'+r.room.roomId));
   (building.levels||[]).forEach((level,i)=>{
     if(level?.kind==='roof')return;
     const li=Number.isInteger(level?.index)?level.index:i;
@@ -246,12 +248,18 @@ function scheduleStaging(){
    never in it: never selected, counted or exported. */
 let guestStreet=null,guestSite=null;
 function disposeGuestStreet(){guestStreet?.dispose();guestStreet=null;guestSite?.dispose();guestSite=null;}
-function buildGuestStreet(data){
+function buildGuestStreet(data,approved=null){
   disposeGuestStreet();
   // The plot inside its wall (render/site-band.mjs, owner 2026-12-11): the design's own site
   // features, its wall and gates, presentation only like the street.
-  try{const layout=siteBandLayout(data?.site,groundRooms(data));
-    if(layout.plot&&(layout.surfaces.length||layout.pools.length||layout.wall.length)){guestSite=createSiteBand(layout,{ground:ground?.position.y??-.1,floor:0});scene.add(guestSite.group);}}
+  try{let layout=siteBandLayout(data?.site,groundRooms(data));
+    // An approved file draws the plot, its surfaces, pools and gates itself (SITE|…): the band adds
+    // only what it does not draw (the wall the site states, its piers, the cars, the planting and
+    // the bay lines), standing on the file's ground.
+    if(approved)layout={...layout,surfaces:[],pools:[],gates:[]};
+    const drawn=approved?layout.wall.length||layout.piers.length||layout.cars.length||layout.trees.length||layout.shrubs.length||layout.lines.length
+      :layout.surfaces.length||layout.pools.length||layout.wall.length;
+    if(layout.plot&&drawn){guestSite=createSiteBand(layout,{ground:approved?approved.siteTop:ground?.position.y??-.1,floor:0});scene.add(guestSite.group);}}
   catch(error){console.warn('ACS site skipped:',error?.message||error);guestSite?.dispose();guestSite=null;}
   const w=Number(data?.site?.w)||0,d=Number(data?.site?.d)||0;
   const streets=statedStreets({site:data?.site,rules:data?.meta?.acs_plot_rules,apartment:data?.meta?.acs_apartment});
@@ -294,6 +302,13 @@ function furnish(job,plan,detail){
   },()=>{});
 }
 let lastBuilding=null;
+/* An approved version shown in this studio (render/approved-in-studio.mjs, owner 2026-12-17):
+   its own meshes, read from the server's approved 3D file, never rebuilt here by compile(). The
+   record holds them with what the studio needs to present them: build() gives them the studio's
+   materials (again on a presentation rebuild, setModel(null)), stage(building) the rooms to
+   furnish on the file's own floors, pieces the file's furniture boxes, release() the file's own
+   materials. Null while the model shown is compiled here. */
+let approvedShown=null;
 function guestIsWarehouse(){return String(lastBuilding?.meta?.type).toLowerCase()==='warehouse';}
 function guestViewState(){
   return {mode:guestCameraMode,floorKey:floorSel==='all'?null:floorSel,focusSource:guestFocusTarget?.source??null,
@@ -318,6 +333,8 @@ function guestFrame(){
     if(!layer.visible)continue;
     for(const mesh of layer.meshes){
       if(!mesh.visible)continue;
+      // an approved file's plot and site features frame no view: the building does, as here
+      if(mesh.userData.acs_approved?.site)continue;
       part.setFromObject(mesh);
       if(!Number.isFinite(part.min.x+part.min.y+part.min.z+part.max.x+part.max.y+part.max.z))continue;
       // A rejected bounds outlier must not regain control via a preset.
@@ -344,7 +361,9 @@ function guestView(name,floorKey,roomId){
   if(!window.ACS?.guest||!model||!['exterior','street','aerial','top','cutaway','detail','interior'].includes(name))return false;
   const close=name==='detail'||name==='interior';
   // the view never stands inside a piece of staged furniture on the storey it stands on
-  const blocked=(x,z,floor)=>!!(stagingOn&&guestStaging)&&guestStaging.colliders.some(c=>(!floor||c.floor===floor)&&x>c.minX-.3&&x<c.maxX+.3&&z>c.minZ-.3&&z<c.maxZ+.3);
+  // and never inside a piece an approved file draws itself
+  const blocked=(x,z,floor)=>!!(stagingOn&&guestStaging)&&guestStaging.colliders.some(c=>(!floor||c.floor===floor)&&x>c.minX-.3&&x<c.maxX+.3&&z>c.minZ-.3&&z<c.maxZ+.3)
+    ||!!approvedShown?.pieces.some(c=>(!floor||c.floor===floor)&&x>c.minX-.3&&x<c.maxX+.3&&z>c.minZ-.3&&z<c.maxZ+.3);
   // the staged pieces of a storey, for a room seen as it is photographed (a bedroom from its bed's foot)
   const furniture=floor=>stagingOn&&guestStaging?guestStaging.colliders.filter(c=>c.floor===floor):[];
   const where=name==='interior'?{floor:typeof roomId==='string'&&roomId?floorKey:null,room:typeof roomId==='string'&&roomId?roomId:null,blocked,furniture}:null;
@@ -383,6 +402,9 @@ function setModel(data){
   if(isProjectModel(data)){ const ab=activeBuilding(data); if(ab) data=ab; }
   const incoming = data || lastBuilding;
   if(!incoming) return;
+  // A presentation rebuild (null: the textures, the detail level, the headset) of an approved
+  // version shown here gives its own meshes the studio's materials again: never compile().
+  const approved=data?null:approvedShown;
   /* ═══ KI-25/F-43 · يُبنى الجديد قبل أن يُهدَم القديم ══════════════════════
      كان الترتيب معكوساً: يُحرَّر المشهد القديم وتُتلَف خاماته كلّها، **ثم**
      يُستدعى compile. فاستثناءٌ واحد فيه — غرفةٌ بلا rect مثلاً — يترك
@@ -398,12 +420,45 @@ function setModel(data){
   for(const k in matCache){ _prevMats[k]=matCache[k]; delete matCache[k]; }
   let _next;
   try{
-    _next=compile(incoming);
+    if(approved) _next=approved.build();
+    else _next=compile(incoming);
   }catch(e){
     for(const k in matCache) delete matCache[k];
     for(const k in _prevMats) matCache[k]=_prevMats[k];
     throw e;
   }
+  adoptModel(_next,_prevMats,data,incoming,approved);
+}
+/* An approved version (render/approved-in-studio.mjs): its meshes are built by record.build()
+   on fresh materials, by the same rule as setModel (the old scene is retired only once the new
+   one is built; a fault puts the old materials back), then adopted as any model is. */
+function showApprovedModel(record){
+  if(!record||typeof record.build!=='function'||typeof record.stage!=='function'||!record.building)throw new TypeError('APPROVED_MODEL_INVALID');
+  const _prevMats={};
+  for(const k in matCache){ _prevMats[k]=matCache[k]; delete matCache[k]; }
+  let _next;
+  try{
+    _next=record.build();
+  }catch(e){
+    for(const k in matCache) delete matCache[k];
+    for(const k in _prevMats) matCache[k]=_prevMats[k];
+    throw e;
+  }
+  adoptModel(_next,_prevMats,record.building,record.building,record);
+  return true;
+}
+function approvedModelState(){
+  if(!approvedShown)return null;
+  let meshes=0;approvedShown.group.traverse(o=>{if(o.isMesh)meshes++;});
+  return {revision_id:approvedShown.revisionId,meshes,shown:model===approvedShown.group,pools:approvedShown.pools};
+}
+/* Everything after a model's meshes exist (setModel's «adopt»): the old scene retired, the
+   layers and storeys registered, the camera, ground and sun reconciled, the visitor's
+   presentation (joinery, street, staging, photographed surfaces) and the status line.
+   _next: the new BUILDING group; _prevMats: the materials it replaced; data: the new model, or
+   null for a presentation rebuild; incoming: the model shown; approved: the approved record
+   when the meshes are an approved version's (showApprovedModel), else null. */
+function adoptModel(_next,_prevMats,data,incoming,approved=null){
   // Every successful rebuild retires the old meshes, including presentation
   // rebuilds. Remove palette handlers that still capture those mesh identities.
   // Query locally: initial model application can precede infoEl's declaration.
@@ -414,12 +469,21 @@ function setModel(data){
   if(data) floorSel='all';
   if(data){
     lastBuilding=data;
-    window.ACS?.guestWorkspace?.modelChanged?.();
+    if(approvedShown&&approvedShown!==approved){ try{ approvedShown.release(); }catch(e){} }
+    approvedShown=approved;
+    if(approved){
+      // A saved, approved version is not the visitor's draft: nothing marks it as a change to
+      // save on this device, and the autosave stops until the visitor's own model returns.
+      if(window.ACS) window.ACS.guestAutosaveReady=false;
+      try{ window.ACS?.guestTour?.sync?.(); }catch(e){}
+    }
+    else window.ACS?.guestWorkspace?.modelChanged?.();
   }
   for(const k in _prevMats){ const m=_prevMats[k];
     if(m&&m.dispose){ try{ m.dispose(); }catch(e){} } }
   if(model){                                        // حرّر ذاكرة الرسوميات بعد نجاح البناء
-    model.traverse(o=>{ if(o.isMesh&&o.geometry) o.geometry.dispose(); });
+    // an approved version's presentation rebuild keeps its own meshes: they are not released
+    if(model!==_next) model.traverse(o=>{ if(o.isMesh&&o.geometry) o.geometry.dispose(); });
     scene.remove(model);
   }
   data=incoming;
@@ -427,7 +491,10 @@ function setModel(data){
   registry={};floorsFound=new Set();doorMeshes=[];
   model.traverse(o=>{ if(!o.isMesh)return;
     const tag=o.name||'MISC|F0|?|0'; const parts=tag.split('|');
-    const floor=parts[1];
+    // An approved file's plot and site features (SITE|GROUND|plane|0, SITE|pool|…) are on no
+    // storey: they stand in every view of the building, as the site band does.
+    const approvedPart=o.userData?.acs_approved;
+    const floor=approvedPart?.site?'SITE':parts[1];
     /* طبقة MEP تُفهرس بالتخصّص، وطبقة الحريق بفئتها، ليُظهَر كلٌّ وحده */
     const fl=o.userData&&o.userData.fls;
     const layer=(parts[0]==='MEP')?('MEP_'+parts[1])
@@ -436,9 +503,10 @@ function setModel(data){
     const doorPair=o.userData?.acs_door_pair;
     o.userData={layer,floor,tag};
     if(doorPair)o.userData.acs_door_pair=doorPair;
+    if(approvedPart)o.userData.acs_approved=approvedPart;
     if(st) o.userData.struct=st; if(mp) o.userData.mep=mp; if(fl) o.userData.fls=fl;
     const debugLayer=(layer==='STRUCT'||layer.indexOf('MEP_')===0||layer.indexOf('FLS_')===0);
-    if(!debugLayer) floorsFound.add(floor);   // الطبقات الهندسية ليست أدواراً
+    if(!debugLayer&&!approvedPart?.site) floorsFound.add(floor);   // الطبقات الهندسية ليست أدواراً
     if(!registry[layer])registry[layer]={meshes:[],visible:!debugLayer,
       color:'#'+o.material.color.getHexString()};
     registry[layer].meshes.push(o); if(layer==='DOOR')doorMeshes.push(o);
@@ -479,6 +547,9 @@ function setModel(data){
   const groundSize=window.ACS?.guest?Math.max(600,bounds.r*44):bounds.r*10;
   ensureGround(bounds.c.x,bounds.c.z,groundSize,
     [0,0,Number((data.site||{}).w)||0,Number((data.site||{}).d)||0]);
+  // An approved file draws its own plot at the ground's height: the presentation ground lies
+  // under it (approved.groundY), so the two never fight; the plot is never moved.
+  if(approved&&Number.isFinite(approved.groundY)) ground.position.y=approved.groundY;
   buildFloors(); buildLayers(); updateVis();
   if(!window.ACS?.guest)disposeGuestStreet();
   if(window.ACS?.guest){
@@ -492,10 +563,11 @@ function setModel(data){
     }
     disposeGuestJoinery(guestJoinery);
     guestJoinery=guestIsWarehouse()?warehouseDockFinish(model,data):doorCasings(model,data,apartmentJoinery(model,data));scene.add(guestJoinery);
-    buildGuestStreet(data);
+    buildGuestStreet(data,approved);
     scheduleStaging();
     // a pool (in a court, behind a wall) is seen from above: the first view shows it
-    guestView(guestIsWarehouse()?'cutaway':guestSite?.counts.pools?'aerial':'exterior');
+    // (an approved file draws its pools itself: the record counts them)
+    guestView(guestIsWarehouse()?'cutaway':(approved?approved.pools:guestSite?.counts.pools)?'aerial':'exterior');
     // After this build's first frame: photographs in place of the generated surface patterns.
     surfaceTextures??=createSurfaceTextures({renderer,scene,requestRender:()=>window.ACS?.requestGuestRender?.()});
     window.ACS.surfaceTextures=surfaceTextures;
@@ -506,7 +578,8 @@ function setModel(data){
   const roofCountLabel=localCounts.roof_levels?` · ${localCounts.roof_levels} سطح غير مشغول`:'';
   /* KI-26/F-46 · «تم التوليد ✓» كانت تُكتب مهما سقط من النموذج. setModel هو
      المسار المشترك (خادم · مثال · مستودع محلي · استيراد)، فالصدق يبدأ هنا. */
-  let _sum=null; try{ _sum=acsCompileSummary(); }catch(e){ _sum=null; }
+  // An approved version was not compiled here: the last compile's summary says nothing of it.
+  let _sum=null; if(!approved){ try{ _sum=acsCompileSummary(); }catch(e){ _sum=null; } }
   const _deg=!!(_sum&&_sum.degraded);
   // Review 2026-12-08 (FM-17): the line read «تم التوليد ✓ 2326 عنصر · 139 منطقة/غرفة · 7 طبقة ·
   // 4 دور مشغول · 1 سطح غير مشغول»: counts of meshes and layers nobody building a home has a
@@ -518,7 +591,7 @@ function setModel(data){
   const builtWhat=arCount(localCounts.occupied_levels,['دور واحد','دوران','أدوار','دور','دورًا'])+' و'
     +(apartmentMeta?.units_total>0?arCount(apartmentMeta.units_total,['شقة واحدة','شقتان','شقق','شقة'])
       :arCount(nz,warehouseMeta?['منطقة واحدة','منطقتان','مناطق','منطقة']:['غرفة واحدة','غرفتان','غرف','غرفة']));
-  statusEl.textContent=(_deg?'⚠ بُني ناقصاً: ':window.ACS?.memberStudio?'مجسّم نسختك ✓ ':'جاهز: ')+builtWhat
+  statusEl.textContent=(_deg?'⚠ بُني ناقصاً: ':approved?'النسخة المعتمدة: ':window.ACS?.memberStudio?.draft?'مسودة — قبل الاعتماد: ':window.ACS?.memberStudio?'مجسّم نسختك ✓ ':'جاهز: ')+builtWhat
     +(_deg?(' — سقط: '+(_sum.degradation_reasons||[]).join(' · ')):'');
   const statEl=document.getElementById('statCount');
   if(statEl) statEl.innerHTML=`<b>${n}</b> عنصر ثلاثي الأبعاد مبنيّ من <b>${nz}</b> منطقة مشغولة في الأدوار.`+roofCountLabel
@@ -602,7 +675,14 @@ function assertLocalRoofMutable(building){
   if(building?._authoring_locks&&Object.keys(building._authoring_locks).length)
     throw new Error('LOCK_CONTEXT_CHANGED');
 }
+/* The signed-in member's version or draft shown here (ui/member-studio.mjs) is not edited from
+   its view: a change goes through the project's written edit, where its cost is confirmed. */
+const MEMBER_READ_ONLY='لا يتغيّر مجسّم نسختك من هنا. اكتب التعديل ملاحظةً وانقلها إلى «تعديل بالكتابة» في مشروعك.';
+function assertMemberEditable(){
+  if(window.ACS?.memberStudio)throw Object.assign(new Error(MEMBER_READ_ONLY),{code:'MEMBER_READ_ONLY'});
+}
 function applyLocalEdit(candidate,{generated=false}={}){
+  assertMemberEditable();
   assertLocalRoofMutable(lastBuilding);
   const next=generated?localGeneratedModel(candidate):carryAutoRoof(lastBuilding,candidate);
   if(next.meta?.acs_roof?.omitted)throw new Error(next.meta.acs_roof.omitted);
@@ -610,6 +690,7 @@ function applyLocalEdit(candidate,{generated=false}={}){
   setModel(next);return next;
 }
 function changeLocalRoof(action){
+  assertMemberEditable();
   assertLocalRoofMutable(lastBuilding);
   const next=action==='remove'?removeAutoRoof(lastBuilding):restoreDefaultRoof(lastBuilding);
   if((next.levels||[]).length>SCENE_LIMITS.max_levels)throw new Error('ROOF_LEVEL_LIMIT_EXCEEDED');
@@ -623,7 +704,7 @@ function localFailureCode(error){
   return /^[A-Z][A-Z0-9_]{1,63}$/.test(code)?code:null;
 }
 function localGenerationError(error){
-  if(error.code==='LOCAL_APARTMENT_UNSUPPORTED'||error.code==='LOCAL_WAREHOUSE_UNSUPPORTED'||error.code==='LOCAL_PROGRAM_UNSUPPORTED')return error.message;
+  if(error.code==='MEMBER_READ_ONLY'||error.code==='LOCAL_APARTMENT_UNSUPPORTED'||error.code==='LOCAL_WAREHOUSE_UNSUPPORTED'||error.code==='LOCAL_PROGRAM_UNSUPPORTED')return error.message;
   if(error.message==='ROOF_LEVEL_LIMIT_EXCEEDED')return 'تعذّر التوليد: الحد المدعوم 64 مستوى شاملاً السطح؛ قلّل عدد الأدوار. بقي النموذج السابق كما هو.';
   if(error.message==='LOCAL_LEVEL_LIMIT_EXCEEDED')return 'تعذّر التوليد: أدخل عدداً صحيحاً غير سالب؛ الحد المدعوم 64 مستوى شاملاً الأرضي والسطح. بقي النموذج السابق كما هو.';
   if(error.message==='LOCK_CONTEXT_CHANGED')return 'لا يمكن تعديل النموذج المحلي مع وجود نطاق مقفول.';
@@ -660,7 +741,8 @@ function buildLocalRoofControl(wrap){
   if(!state.automatic&&!state.removed&&!state.present)return;
   const guest=!!window.ACS?.guest;
   // The member's model tools show a saved version: its roof is added from the project's own review, never here.
-  const member=!!window.ACS?.memberStudio;
+  // So does an approved version shown in the studio.
+  const member=!!window.ACS?.memberStudio||!!approvedShown;
   const disclosure=document.createElement('p');disclosure.id='localRoofDisclosure';disclosure.className='note';
   const gaps=state.disclosures.reduce((sum,row)=>sum+row.parapet_gaps.length,0);
   disclosure.textContent=state.removed?(member?'نسختك محفوظة بلا سطح افتراضي. إضافة السطح تكون من مراجعة المخطط في مشروعك، ضمن «أدوات متقدمة».':guest?'هذه المسودة محفوظة بلا سطح افتراضي. يمكنك استعادته إلى التصميم.':'أزلت السطح الافتراضي. يبقى هذا الاختيار في المسودة المحلية حتى تستعيده.'):
@@ -691,7 +773,8 @@ function buildLocalRoofControl(wrap){
     wrap.appendChild(disclosure);
     return;
   }
-  if(state.automatic||state.removed){
+  // an approved version's roof is not edited from its view
+  if((state.automatic||state.removed)&&!approvedShown){
     const button=document.createElement('button');button.type='button';button.id='localRoofToggle';button.className='btn ghost acs-u-15';
     button.textContent=state.automatic?'إزالة السطح الافتراضي':'استعادة السطح الافتراضي';button.setAttribute('aria-describedby',disclosure.id);
     button.onclick=()=>{try{
@@ -793,7 +876,7 @@ function updateVis(){globalThis.window?.ACS?.requestGuestRender?.();
   // the design's light points the staging draws as fittings: their plain markers step aside
   // for as long as the ceiling they hang from is drawn (an opened view shows the markers)
   const fitted=l==='LIGHT'&&stagingOn&&guestStaging&&stagingLights.size>0&&!opened;
-  r.meshes.forEach(m=>{m.visible=r.visible&&!(walking&&!/^dock/.test(String(m.name).split('|')[3]||''))&&shown(m.userData.floor)&&(!cut||visibleInGuestCut(m.name,warehouse))&&!(staged&&stagingHidden.has(m.name))&&!(fitted&&stagingLights.has(m.name));});}
+  r.meshes.forEach(m=>{m.visible=r.visible&&!(walking&&!/^dock/.test(String(m.name).split('|')[3]||''))&&(m.userData.acs_approved?.site||shown(m.userData.floor))&&(!cut||visibleInGuestCut(m.name,warehouse))&&!(staged&&stagingHidden.has(m.name))&&!(fitted&&stagingLights.has(m.name));});}
   if(guestJoinery)for(const mesh of guestJoinery.children){
     mesh.visible=registry[mesh.userData.sourceLayer]?.visible===true&&shown(mesh.userData.floor)&&!(walkState.active&&mesh.userData.sourceLayer==='DOOR');
   }
@@ -976,6 +1059,8 @@ function flsInfoCard(o){
 /* لوحة ألوان سريعة داخل بطاقة العنصر: نقرة واحدة تلوّن جدران هذه الغرفة فقط */
 function infoQuickColors(o){ infoEl.append(...quickColourControls(o)); }
 function quickColourControls(o){
+  // An approved version is a saved version: its colours are not changed from its view; nor the member's draft.
+  if(approvedShown||window.ACS?.memberStudio)return [];
   const tag=o.userData.tag||'', t=tag.split('|');
   const surf = t[0]==='FLOOR' ? 'floor' : (t[0]==='WALL' ? 'wall' : 'self');
   const lbl = surf==='wall'?'لوّن جدران هذه الغرفة':(surf==='floor'?'لوّن الأرضية':'لوّن هذا العنصر');
@@ -1091,6 +1176,7 @@ function meshesOfRoom(fkey,rid,layers){
 }
 /* التطبيق الفوري: يغيّر المشهد الآن ويحفظ اللون في النموذج ليبقى بعد إعادة البناء */
 function applyFinish(tag, surface, hex, mesh){
+  if(globalThis.window?.ACS?.memberStudio)return MEMBER_READ_ONLY;
   globalThis.window?.ACS?.requestGuestRender?.();
   hex=normHex(hex); if(!hex) return 'لون غير صالح.';
   if(surface==='self'){
@@ -1339,7 +1425,8 @@ document.getElementById('nmSave').onclick=()=>{
   /* تنفيذ فوري لطلبات اللون — بلا انتظار الخادم */
   let done='';
   const hex=detectColor(txt);
-  if(hex){
+  // the member's colour request stays a note, carried to his written edit
+  if(hex&&!window.ACS?.memberStudio){
     let surf=detectSurface(txt);
     if(!surf) surf = (t[0]==='WALL')?'wall' : (t[0]==='FLOOR')?'floor' : 'self';
     done=applyFinish(tag, surf, hex, noteTarget);
@@ -3500,6 +3587,9 @@ window.ACS.showExample = showResidentialExample;
 window.ACS.showVillaExample = showVillaExample;
 window.ACS.sampleCopy = sampleCopy;
 window.ACS.setModel = setModel;
+// The approved version shown in the studio, read only: its revision and mesh count, or null
+// (render/approved-in-studio.mjs adds window.ACS.setApprovedModel).
+window.ACS.approvedModelState=approvedModelState;
 window.ACS.guestView=guestView;
 window.ACS.guestNorth=()=>guestNorth.state();
 window.ACS.stagingState=stagingState;
@@ -4377,4 +4467,4 @@ const lastBuildingRef = () => lastBuilding;
 Object.assign(__ACS_LATE, { camera, lastBuilding, lastBuildingRef, model, modelRef, orbit, setSun });
 
 
-export { ACS_APPLY_CONTRACT, ACS_APPLY_MIN_KEPT, floorLabel, ACS_LAST_APPLY, acsApplyBuilding, acsApplyFirstFrame, acsApplyTicket, _acsErrorSite, _acsStackHead, _acsZonesAsked, ACS_CODE_HINT, ACS_DIAG_KEYS, ACS_ERR_HINT, ACS_FAIL, ACS_LAST_CALL, ACS_LAST_FAILURE, ACS_NET, ACS_TRANSPORT_CLASSES, AR_COLORS, COLOR_SWATCH, EXAMPLE, MEAS_MAT, SRV_OK, TOOL, VIEWS, _acsBuildSha, _acsFin, _acsPixelProbe, _acsRendererName, acsFail, acsGenerateFromServer, addMarker, addMeasurePoint, apiURL, applyAllBtn, applyClip, applyDoorTex, applyFinish, applySunStudy, applyWalkCamera, arRestore, arScale, bounds, buildFloors, buildLayers, buildLocal, camWorld, camera, canvasToBlob, checkServer, clearMeasure, clip, decorateRoom, detectColor, detectSurface, dl, doorMeshes, doorTexture, drawTracer, drop, dxfToBuilding, ensureGround, esc, fileToImage, floorSel, floorsFound, flsInfoCard, fly, flyStep, flyTo, fmt, ground, handleImport, headLamp, infoEl, infoQuickColors, isolateTemplate, keys, last, last2, lastBuilding, loadPdfJs, markView, measure, mepInfoCard, meshesOfRoom, mode, model, mouse, noteMarkers, noteModal, noteMode, notePoint, noteTarget, notes, offerTracer, openNote, openTracer, orbit, pdfFirstPage, pdfPagesToBlobs, pdfText, photoApplied, pickedType, planToLLM, player, ray, real, rebuildMarkers, registry, renderNotes, resetClip, roomOfTag, setClip, setMeasureHUD, setMode, setModel, setSun, setTool, shadeBy, showCoverage, showReport, showTab, srvPill, srvURL, startWalk, stopWalk, structInfoCard, sunAngles, sunStudy, tagOf, texRepeatEl, texTargetEl, tourStep, tourT, trCanvas, trCtx, trImg, trPos, trRooms, trStart, trView, updTrCount, updateVis, useDoorImage, viewPose, vr, vrEnter, vrExit, vrRay, vrRotate, vrSetup, vrStep, vrTeleport, walkHUD, walkLook, walkMove, walkState, walkStep, wrapBuilding };
+export { ACS_APPLY_CONTRACT, ACS_APPLY_MIN_KEPT, floorLabel, ACS_LAST_APPLY, acsApplyBuilding, acsApplyFirstFrame, acsApplyTicket, _acsErrorSite, _acsStackHead, _acsZonesAsked, ACS_CODE_HINT, ACS_DIAG_KEYS, ACS_ERR_HINT, ACS_FAIL, ACS_LAST_CALL, ACS_LAST_FAILURE, ACS_NET, ACS_TRANSPORT_CLASSES, AR_COLORS, COLOR_SWATCH, EXAMPLE, MEAS_MAT, SRV_OK, TOOL, VIEWS, _acsBuildSha, _acsFin, _acsPixelProbe, _acsRendererName, acsFail, acsGenerateFromServer, addMarker, addMeasurePoint, apiURL, applyAllBtn, applyClip, applyDoorTex, applyFinish, applySunStudy, applyWalkCamera, arRestore, arScale, bounds, buildFloors, buildLayers, buildLocal, camWorld, camera, canvasToBlob, checkServer, clearMeasure, clip, decorateRoom, detectColor, detectSurface, dl, doorMeshes, doorTexture, drawTracer, drop, dxfToBuilding, ensureGround, esc, fileToImage, floorSel, floorsFound, flsInfoCard, fly, flyStep, flyTo, fmt, ground, handleImport, headLamp, infoEl, infoQuickColors, isolateTemplate, keys, last, last2, lastBuilding, loadPdfJs, markView, measure, mepInfoCard, meshesOfRoom, mode, model, mouse, noteMarkers, noteModal, noteMode, notePoint, noteTarget, notes, offerTracer, openNote, openTracer, orbit, pdfFirstPage, pdfPagesToBlobs, pdfText, photoApplied, pickedType, planToLLM, player, ray, real, rebuildMarkers, registry, renderNotes, resetClip, roomOfTag, setClip, setMeasureHUD, setMode, setModel, setSun, showApprovedModel, approvedModelState, setTool, shadeBy, showCoverage, showReport, showTab, srvPill, srvURL, startWalk, stopWalk, structInfoCard, sunAngles, sunStudy, tagOf, texRepeatEl, texTargetEl, tourStep, tourT, trCanvas, trCtx, trImg, trPos, trRooms, trStart, trView, updTrCount, updateVis, useDoorImage, viewPose, vr, vrEnter, vrExit, vrRay, vrRotate, vrSetup, vrStep, vrTeleport, walkHUD, walkLook, walkMove, walkState, walkStep, wrapBuilding };

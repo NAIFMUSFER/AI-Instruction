@@ -309,7 +309,8 @@ assert.match(approvedViewer,/function tapAt\(event\)\{[\s\S]{0,300}const hit=ray
 assert.match(approvedViewer,/function dispose\(\)\{\n[^\n]*staging\?\.dispose\(\);staging=null;[\s\S]{0,900}releaseObject\(scene\)/,'released before the scene (the real pieces\' geometry is shared)');
 assert.match(approvedViewer,/const furnitureButton=element\('button','أثاث \(للعرض\)',moreBody\);[^\n]*furnitureButton\.hidden=true;/,'«أثاث (للعرض)» beside «نباتات (للعرض)», offered once the rooms are furnished');
 assert.match(approvedViewer,/'الأثاث المعروض للتوضيح فقط: ليس من النسخة المعتمدة ولا يدخل في ملفاتها ولا في التصدير\.'/,'and said to be no part of the approved version');
-assert.match(workspace,/loadBuilding:\(\)=>approvedBuilding\(revisionId,revision,current\),/,'the workspace hands the viewer a way to the version\'s model');
+// (building: the same model, already asked for when the studio on the page was to show the version)
+assert.match(workspace,/loadBuilding:\(\)=>(?:building\|\|)?approvedBuilding\(revisionId,revision,current\),/,'the workspace hands the viewer a way to the version\'s model');
 assert.match(workspace,/await verifyArtifactDelivery\(data,bytes,'model',revision,null\);\n\s*if\(!current\(\)\)return null;/,'checked against its receipt, and dropped when the member has moved on');
 assert.match(wiring,/scene\.add\(guestStaging\.group\)/,'staging is added to the scene, never to the model');
 assert.match(wiring,/catch\(error\)\{console\.warn\('ACS staging skipped:'/,'a staging fault leaves the view as it was');

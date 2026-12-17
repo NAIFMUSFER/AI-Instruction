@@ -28,6 +28,7 @@ generated/pbr-bridge.js
 ui/tap-gesture.mjs
 ui/walk-rules.mjs
 ui/workspace-ui-wiring.js
+render/approved-in-studio.mjs
 trust/core.js
 trust/wiring.js
 ui/panels-entry.js

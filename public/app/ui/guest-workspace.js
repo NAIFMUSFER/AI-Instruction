@@ -134,7 +134,9 @@ async function openGuestWorkspace() {
   const before = $('guestIntro')?.parentElement === document.body ? $('guestIntro') : skipLinks[skipLinks.length - 1];
   if (before) before.after(banner);
   else document.body.prepend(banner);
-  showIntro();
+  // The member is signed in: the visitor's landing is not for him.
+  if (member) { $('guestIntro')?.remove(); document.documentElement.classList.remove('acs-landing'); }
+  else showIntro();
   fitBar(banner);
   // Mesh selection opens the canonical inspector on top of the guest scene.
   // Its close API preserves selection so the visitor can return to the model.
@@ -426,7 +428,8 @@ async function openGuestWorkspace() {
     nativeSample.hidden = true;
     facts();
     A.guestTour?.sync();
-    if (restoring) return;
+    // The member's model is his version, never a draft of this device.
+    if (restoring || member) return;
     setTimeout(previewShown, 0);
     interactionEpoch++;
     changedModel = true;
@@ -891,7 +894,7 @@ async function openGuestWorkspace() {
     // refuses every local save (trust/wiring.js), and this page has no storage scope.
     try {
       restoring = true;
-      try { openMemberStudio(member, { notice, saveStatus }); } finally { restoring = false; }
+      try { openMemberStudio(member, { notice, saveStatus, feedbackMessage, facts, syncViewButton }); } finally { restoring = false; }
       facts(); syncViewButton();
     } catch {
       // The way back is already in the bar (it is placed before the model is read).
@@ -967,6 +970,9 @@ async function openGuestWorkspace() {
 // and «دخول»; the description tab, the local-save block and the device's projects are
 // not offered (styles/guest-workspace.css, body.acs-member-studio).
 function openMemberStudio(member, ui) {
+  // Owner 2026-12-17: on the account's own page (ui/member-studio.mjs), which puts up his
+  // approved version or his designer's draft itself and returns to the workspace's steps.
+  if (typeof member.attach === 'function') return member.attach(ui);
   const version = member.version, name = member.project_name || 'مشروعي';
   // The way back first: it is there whatever happens to the model below.
   const leave = () => { location.replace('/'); };
@@ -1183,5 +1189,7 @@ function appleQuickLook() {
     return ios && Boolean(document.createElement('a').relList?.supports?.('ar'));
   } catch { return false; }
 }
+// A studio already loaded on the account's page (a local test host) opens for the member later.
+A.openGuestWorkspace = openGuestWorkspace;
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', openGuestWorkspace);
 else openGuestWorkspace();

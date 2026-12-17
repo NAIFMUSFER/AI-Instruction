@@ -6,7 +6,9 @@ const statements=SEG.topLevelStatements(source).map(s=>source.slice(s.start,s.en
 function fn(name){const found=statements.find(s=>new RegExp('^function '+name+'\\(').test(SEG.head(s)));assert.ok(found,'shipped function '+name+' exists');return found;}
 const context={structuredClone,TextEncoder,window:{ACS:{guest:true}},roofViewHidden:false,updateVis(){},statusEl:{},lastBuilding:null,floorsFound:new Set(),setModel:b=>{context.lastBuilding=b;return b;}};
 vm.createContext(context);
-vm.runInContext(APP.nodeBundle(['core/stairs.mjs','core/context-details.mjs','core/viewer.js','core/standards.js','core/roof.mjs'])+'\n'+['localGeneratedModel','localModelCounts','floorLabel','assertLocalRoofMutable','applyLocalEdit','localGenerationError','localRoofState','syncRoofViewButton','buildLocalRoofControl'].map(fn).join('\n')+'\nObject.assign(globalThis,{localGeneratedModel,localModelCounts,floorLabel,applyLocalEdit,localGenerationError,removeAutoRoof,roofRemovedByUser,withDefaultRoof,parseDescription,localRoofState,buildLocalRoofControl});',context);
+// The roof control asks whether an approved model is on screen (studio steps 2-3): the shipped binding.
+vm.runInContext(statements.find(s=>/^let approvedShown\b/.test(s.trim())),context);
+vm.runInContext(APP.nodeBundle(['core/stairs.mjs','core/context-details.mjs','core/viewer.js','core/standards.js','core/roof.mjs'])+'\n'+['localGeneratedModel','localModelCounts','floorLabel','assertLocalRoofMutable','assertMemberEditable','applyLocalEdit','localGenerationError','localRoofState','syncRoofViewButton','buildLocalRoofControl'].map(fn).join('\n')+'\nObject.assign(globalThis,{localGeneratedModel,localModelCounts,floorLabel,applyLocalEdit,localGenerationError,removeAutoRoof,roofRemovedByUser,withDefaultRoof,parseDescription,localRoofState,buildLocalRoofControl});',context);
 const bare={wall_h:3,floor_height:3.2,levels:[{index:0,template:'g'},{index:1,template:'g'}],floors:{g:{rooms:[{id:'r',rect:[0,0,4,5]}]}}};
 const before=JSON.stringify(bare),fresh=context.localGeneratedModel(bare,{freshSample:true});
 assert.equal(fresh.levels.filter(l=>l.kind==='roof').length,1);assert.equal(JSON.stringify(bare),before);
@@ -78,14 +80,16 @@ const view={lastBuilding:previous,model:null,floorSel:'F9',matCache:{},registry:
   sun:{shadow:{camera:{updateProjectionMatrix(){}}},target:{position:{copy(){}}}},ensureGround(){},buildFloors(){},buildLayers(){},updateVis(){},disposeGuestStreet(){},
   localModelCounts:()=>({occupied_rooms:1,occupied_levels:1,roof_levels:0}),acsCompileSummary:()=>({degraded:false}),statusEl:{},
   document:{getElementById:()=>null,querySelectorAll:()=>[]},window:{ACS:{}},showTab(){}};
-vm.createContext(view);vm.runInContext(fn('arCount')+'\n'+fn('setModel')+';globalThis.applyActual=setModel;',view);
+vm.createContext(view);vm.runInContext(statements.find(s=>/^let approvedShown\b/.test(s.trim())),view);
+// setModel hands the built model to adoptModel (studio steps 2-3): both are the shipped functions.
+vm.runInContext(fn('arCount')+'\n'+fn('adoptModel')+'\n'+fn('setModel')+';globalThis.applyActual=setModel;',view);
 view.applyActual(replacement);assert.equal(view.floorSel,'all','explicit replacement clears an old selected roof');assert.equal(view.lastBuilding,replacement);
 view.floorSel='F0';view.applyActual(null);assert.equal(view.floorSel,'F0','presentation-only rebuild preserves selected floor');
 view.floorSel='F7';const oldView=view.model;view.compile=()=>{throw new Error('compile refused');};assert.throws(()=>view.applyActual(previous),/compile refused/);assert.equal(view.floorSel,'F7');assert.equal(view.lastBuilding,replacement);assert.equal(view.model,oldView);
 // The roof command must obey the same atomicity, including its own pre-setter work.
 view.lastBuilding=fresh;view.floorSel='F2';
 Object.assign(view,{removeAutoRoof:context.removeAutoRoof,SCENE_LIMITS:vm.runInContext('SCENE_LIMITS',context)});
-vm.runInContext(fn('assertLocalRoofMutable')+'\n'+fn('changeLocalRoof')+';globalThis.changeRoof=changeLocalRoof;',view);
+vm.runInContext(fn('assertLocalRoofMutable')+'\n'+fn('assertMemberEditable')+'\n'+fn('changeLocalRoof')+';globalThis.changeRoof=changeLocalRoof;',view);
 assert.throws(()=>view.changeRoof('remove'),/compile refused/);
 assert.equal(view.floorSel,'F2','failed roof removal preserves selected roof');
 assert.equal(view.lastBuilding,fresh,'failed roof removal preserves canonical model');assert.equal(view.model,oldView,'failed roof removal preserves visible model');
