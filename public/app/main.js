@@ -53,6 +53,8 @@ import './ui/not-done.mjs';
 import './ui/failure-words.mjs';
 /* FB-35: what ACS repaired by itself in a version, beside its review, split out under the cap. */
 import './ui/repair-record.mjs';
+/* The design's assumptions card and its notes in another language (D3-02). */
+import './ui/assumption-notes.mjs';
 import './ui/connected-workspace.mjs';
 /* Expose server-held stable nested locks (racks/docks/lanes/cores/etc.) through
    the same single entry; lock authority remains in the canonical command path. */

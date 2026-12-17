@@ -43,7 +43,7 @@ ELEMENT_WORDS = {'doors': 'باب', 'windows': 'نافذة', 'docks': 'رصيف'
 ID_WORDS = {'label_at': 'موضع اسم الفراغ', 'cross_aisle': 'الممر العرضي', 'main_aisle': 'الممر الرئيسي',
             'side_aisle': 'الممر الجانبي', 'fire_lane': 'ممر الإطفاء', 'site_works': 'أعمال الموقع',
             'light_points': 'نقاط الإضاءة', 'floor_level': 'منسوب الأرضية', 'wall_h': 'ارتفاع الجدار',
-            'floor_height': 'ارتفاع الدور'}
+            'floor_height': 'ارتفاع الدور', 'wall_t': 'سماكة الجدار'}
 ID_KINDS = ((re.compile(r'^(?:st|stair|stairs|steps?|ramp)(?:_|\d|$)'), 'درج'),
             (re.compile(r'^(?:d|door)(?:_|\d|$)'), 'باب'), (re.compile(r'^(?:w|win|window)(?:_|\d|$)'), 'نافذة'),
             (re.compile(r'^(?:lt|light|lights|lamp)(?:_|\d|$)'), 'نقطة إضاءة'),
@@ -83,11 +83,15 @@ MODULE_WORDS = {'acs_plot_rules': 'جدول اشتراطات الأرض', 'acs_v
 # A module, any call on it and its arguments («acs_validate.review_building»,
 # «acs_plot_rules.check(resolve(...))» to one level): the check's name.
 _MODULE = re.compile(r'(?<![A-Za-z0-9_])(acs_[a-z0-9_]+|warehouse_planning)((?:\.[A-Za-z_+]+)*(?:\((?:[^()]|\([^()]*\))*\))?)')
-# English design words a reply may leave in its Arabic sentence.
-LATIN_WORDS = {'carport': 'مظلل', 'canopy': 'مظلة', 'stalls': 'مواقف', 'stall': 'موقف', 'parking': 'مواقف',
+# English design words a reply may leave in its Arabic sentence. D3-02: a carport is
+# «مظلة سيارات» («مظلل» alone is no noun); «موقف carport» stays «موقف مظلل».
+LATIN_WORDS = {'carport': 'مظلة سيارات', 'canopy': 'مظلة', 'stalls': 'مواقف', 'stall': 'موقف', 'parking': 'مواقف',
                'driveway': 'ممر السيارات', 'setback': 'الارتداد', 'setbacks': 'الارتدادات'}
 _LATIN_WORD = re.compile(r'(?<![A-Za-z])(' + '|'.join(sorted(LATIN_WORDS, key=len, reverse=True)) + r')(?![A-Za-z])', re.I)
-_LATIN_GLOSS = re.compile(r'(?<=[\u0600-\u06FF»])\s*\(\s*[A-Za-z][A-Za-z ,./_-]*\)')
+_SHADED_STALL = re.compile(r'موقف carport(?![A-Za-z])', re.I)
+# An English gloss of one word after the Arabic one («بسقيفة (canopy)») goes; a bracket of
+# several words is a reason and is kept (D3-02: «(pending structural confirmation)»).
+_LATIN_GLOSS = re.compile(r'(?<=[\u0600-\u06FF»])\s*\(\s*[A-Za-z][A-Za-z./_-]*\s*\)')
 
 
 def module_word(name: str, call: str = '') -> str:
@@ -173,6 +177,7 @@ def owner_words(text: str, model: dict | None = None) -> str:
     out = _WALL_ASIDE.sub(_walls, out)
     out = _WALL_AFTER.sub(lambda m: m.group(1) + ' ' + WALL_WORDS[m.group(2)], out)
     out = _LATIN_GLOSS.sub('', out)
+    out = _SHADED_STALL.sub('موقف مظلل', out)
     out = _LATIN_WORD.sub(lambda m: LATIN_WORDS[m.group(1).lower()], out)
     out = re.sub(r'\b(موقف|مواقف)\s+\1\b', r'\1', out)
     out = _PLAN_PATH.sub(path, out)
@@ -846,14 +851,74 @@ def _line_key(text: str) -> str:
 
 _LATIN_LETTER = re.compile(r'[A-Za-z]')
 _ARABIC_LETTER = re.compile(r'[ء-ي]')
+# What a note names rather than says (D3-02): a token with a digit («L0», «3.6m»,
+# «level_0_majlis_1»), an id or a field of the plan (snake_case, «site.features»,
+# «l0_cold_store/d_ante», «dock-s#1»), a unit, or an axis or a wall's letter.
+_SYMBOL = re.compile(r'(?<![A-Za-z0-9_])(?:[A-Za-z0-9_.#/-]*\d[A-Za-z0-9_.#/-]*'
+                     r'|[A-Za-z]+(?:[_.#/][A-Za-z0-9]+)+'
+                     r'|(?:mm|cm|m2|m|sqm|kn|kpa|[xyzNSEW]))(?![A-Za-z0-9_])')
+# Single-word keys of the plan file a note may name («rect», «walls»).
+_PLAN_KEYS = frozenset({'rect', 'role', 'walls', 'template', 'edge', 'offset', 'sill', 'levels', 'floors',
+                        'site', 'meta'}) | frozenset(ELEMENT_WORDS) | frozenset(ID_WORDS)
 
 
-def untranslated(text) -> bool:
-    """A line written in English rather than Arabic: more Latin letters than Arabic ones.
-    ACS's own lines may hold a Latin letter or two («x من 1.5 إلى 23.5 م»); they never
-    hold more Latin letters than Arabic."""
-    return isinstance(text, str) and \
-        len(_LATIN_LETTER.findall(text)) > len(_ARABIC_LETTER.findall(text))
+def _plan_names(model) -> set:
+    """The ids the plan holds (its rooms, elements, units, cores, storeys and templates)."""
+    names = set(_PLAN_KEYS)
+    body = model if isinstance(model, dict) else {}
+    floors = body.get('floors') if isinstance(body.get('floors'), dict) else {}
+    for key, floor in floors.items():
+        names.add(key)
+        for room in (floor.get('rooms') if isinstance(floor, dict) else None) or []:
+            if not isinstance(room, dict):
+                continue
+            names.update(room[k] for k in ('id', 'unit_id', 'core_id') if isinstance(room.get(k), str))
+            for collection in ELEMENT_WORDS:
+                items = room.get(collection) if isinstance(room.get(collection), list) else []
+                names.update(i['id'] for i in items if isinstance(i, dict) and isinstance(i.get('id'), str))
+    for level in body.get('levels') if isinstance(body.get('levels'), list) else []:
+        if isinstance(level, dict):
+            names.update(level[k] for k in ('id', 'template') if isinstance(level.get(k), str))
+    return {n for n in names if n and re.fullmatch(r'[A-Za-z0-9_.#/-]+', n)}
+
+
+def untranslated(text, model: dict | None = None) -> bool:
+    """A line written in another language than Arabic: more Latin letters than Arabic
+    ones, once the plan's ids, field names, numbers and units are set aside (D3-02:
+    «غرفة bedroom_master_1 بحمام خاص» is Arabic). ACS's own lines may hold a Latin
+    letter or two («x من 1.5 إلى 23.5 م»); they never hold more Latin letters than Arabic."""
+    if not isinstance(text, str):
+        return False
+    said = text
+    names = sorted(_plan_names(model), key=len, reverse=True)
+    if names:
+        said = re.sub(r'(?<![A-Za-z0-9_-])(?:' + '|'.join(map(re.escape, names)) + r')(?![A-Za-z0-9_-])', ' ', said)
+    said = _SYMBOL.sub(' ', said)
+    return len(_LATIN_LETTER.findall(said)) > len(_ARABIC_LETTER.findall(said))
+
+
+# A line that opens with one of ACS's marks is the owner's, in whatever language the
+# words after it are (D3-02): ACS's own lines (acs_plot_rules «افتراض:» «تنبيه:», an
+# edit's «لم يُنفَّذ كل طلبك:» «غيّر تعديلك بالكتابة طلبك:», a reimport, a plan read
+# kept as a draft) and those the designer is told to start so («قرار للمالك:»،
+# «أبعاد المبنى:»).
+OWNER_MARKERS = ('قرار للمالك:', 'افتراض:', 'تنبيه:', 'تنبيه درج:', 'أبعاد المبنى:',
+                 CHAT_PARTIAL_LEAD.strip(), 'غيّر تعديلك بالكتابة طلبك:', 'طلبك في التعديل بالكتابة',
+                 'أُعيد استيراد التصميم', 'هذه القراءة مسودة تحتاج تصحيحك:')
+
+
+def _bare_arabic(text: str) -> str:
+    """Arabic without its marks and with one alef, so «لم ينفذ» is «لم يُنفَّذ»."""
+    text = re.sub('[\u064B-\u0652\u0670\u0640]', '', text)
+    return re.sub('[أإآ]', 'ا', text)
+
+
+_MARKERS = tuple(_bare_arabic(m) for m in OWNER_MARKERS)
+
+
+def marked(text) -> bool:
+    """``text`` opens with one of ACS's marks (OWNER_MARKERS), past a list bullet."""
+    return isinstance(text, str) and _bare_arabic(text.lstrip(' \t-–•*·▪')).startswith(_MARKERS)
 
 
 def _count_notes(n: int) -> str:
@@ -861,32 +926,49 @@ def _count_notes(n: int) -> str:
             else str(n) + ' ملاحظات' if n <= 10 else str(n) + ' ملاحظة')
 
 
-def owner_assumptions(values: list, model: dict | None = None) -> list:
-    """The design's assumptions as the owner reads them in the review.
+# The count line of the notes written in another language; the page
+# (public/app/ui/assumption-notes.mjs, OTHER_LANGUAGE_LINE) opens them from it.
+OTHER_LANGUAGE_WORDS = 'بلغة غير العربية أو برموز هندسية'
+
+
+def other_language_line(n: int) -> str:
+    return 'كتب الذكاء الاصطناعي ' + _count_notes(n) + ' ' + OTHER_LANGUAGE_WORDS + '، ولم نترجمها.'
+
+
+def owner_notes(values: list, model: dict | None = None) -> tuple[list, list]:
+    """The design's assumptions as the owner reads them in the review: (shown, other).
 
     Live A/B 2026-12-12 (villa V1 plan_ebe4e5d7…): the planner wrote four of its
     notes in English, with the plan's field names («floor_height 3.6 m and wall_h
     3.0 m, wall_t 0.2 m assumed pending structural confirmation»), and the review
-    showed them half translated («ارتفاع الدور 3.6 m … عنصر في التصميم 0.2 m
-    assumed …»). A line in English stays in the plan file as written and is said
-    here in one Arabic line, never shown; the storey and wall heights such a line
-    most often states are said from the plan itself."""
-    kept = [v for v in values if not untranslated(v)]
-    hidden = len(values) - len(kept)
-    if not hidden:
-        return list(values)
-    out = list(kept)
+    showed them half translated. Until D3-02 such a line was not shown at all, and one
+    of them was an engineering fact («Only 3 bathrooms total …»). Now nothing is
+    dropped: ``shown`` keeps, in their order, every line in Arabic and every line that
+    opens with an ACS mark (marked); a line still mostly in another language goes to
+    ``other``, as written, and ``shown`` ends with its count line (other_language_line),
+    from which the owner opens them. The storey and wall heights such a line most often
+    states are said in Arabic from the plan itself."""
+    shown, other = [], []
+    for v in values:
+        (other if untranslated(v, model) and not marked(v) else shown).append(v)
+    if not other:
+        return shown, other
     body = model if isinstance(model, dict) else {}
     heights = [body.get(k) for k in ('floor_height', 'wall_h', 'wall_t')]
     if all(type(v) in (int, float) and 0 < v < 100 for v in heights) \
-            and not any('ارتفاع الدور' in v for v in kept):
+            and not any(isinstance(v, str) and 'ارتفاع الدور' in v for v in shown):
         def m(v):
             return ('%.2f' % float(v)).rstrip('0').rstrip('.')
-        out.append('ارتفاع الدور %s م، وارتفاع الجدار %s م وسماكته %s م قيم أولية للمراجعة.'
-                   % tuple(m(v) for v in heights))
-    out.append('كتب الذكاء الاصطناعي ' + _count_notes(hidden) + ' بالإنجليزية عن التصميم، '
-               'فلم نعرضها هنا؛ وهي محفوظة مع النسخة كما كتبها.')
-    return out
+        shown.append('ارتفاع الدور %s م، وارتفاع الجدار %s م وسماكته %s م قيم أولية للمراجعة.'
+                     % tuple(m(v) for v in heights))
+    shown.append(other_language_line(len(other)))
+    return shown, other
+
+
+def owner_assumptions(values: list, model: dict | None = None) -> list:
+    """The lines shown in the review (owner_notes); the lines in another language
+    are owner_notes(...)[1]."""
+    return owner_notes(values, model)[0]
 
 
 def clip_reason(text: str, limit: int = _REASON_MAX_CHARS) -> str:

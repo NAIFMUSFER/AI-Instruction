@@ -2681,6 +2681,25 @@ Declined with reasons in the round's report:
   out, as in round 4; decision 4's construct rule covers the storeys by their order only.
   Kept as a known issue in round 6, with the dual and the marks in the size and span readers.
 
+## KI-41 · D3-02: the AI's notes in another language reach the owner untranslated (OPEN in part, FB-21, 2026-12-17)
+
+- **Fixed: nothing the AI noted is hidden.** `acs_plan_bridge.owner_notes` keeps in the
+  shown list every Arabic line and every line that opens with an ACS mark (`OWNER_MARKERS`:
+  «قرار للمالك:»، «افتراض:»، «تنبيه:»، «لم يُنفَّذ كل طلبك:» …), and counts letters only once
+  the plan's ids, field names, numbers and units are set aside. A line still mostly in another
+  language is sent as written in `assumptions_other_language`; the shown list ends with its
+  count line, and the review card opens the lines from it, each marked «غير مترجمة»
+  (`public/app/ui/assumption-notes.mjs`). Before, such lines were dropped from the view (20
+  lines in 8 stored versions, one of them a bathroom count).
+- **Fixed: the notes are asked for in Arabic** in the quick generator's outline message
+  (`acs_understand.OWNER_NOTES_ARABIC`, outside the capped residential policy) and in the
+  designer's report rule.
+- **Not done: a translation on save.** No provider is called to translate a line written in
+  another language; it is shown as written. Postponed by the GM decision for FB-21. The
+  stored versions are unchanged: their lines appear in the new list when they are read.
+- **Not done: the reason of an edit that changed nothing** (`_new_assumptions`) still quotes
+  the reply's new lines through `owner_words`, in whatever language they were written.
+
 ---
 
 <!-- ACS:CURRENT-STATE:BEGIN — مولَّدة بـtools/check_doc_claims.py، لا تُحرَّر يدوياً -->
@@ -2697,14 +2716,14 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **62,507 B** |
-| first-party JavaScript, all modules | **4,484,249 B in 102 modules** |
-| account/sign-in entry (static modules + boot) | **1,252,367 B** |
-|   of which core modules | **1,157,496 B in 39 modules** |
+| first-party JavaScript, all modules | **4,487,026 B in 103 modules** |
+| account/sign-in entry (static modules + boot) | **1,255,144 B** |
+|   of which core modules | **1,160,273 B in 40 modules** |
 | additional when the local guest studio is entered | **2,353,259 B in 43 modules** |
 | 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **568,806 B in 13 modules** |
 | optional panels, after local studio entry | **483,624 B in 6 modules** |
-| share of first-party JS deferred from account entry | **72.1 %** |
-| largest single module | **302,831 B of a 307,200 B cap** |
+| share of first-party JS deferred from account entry | **72.0 %** |
+| largest single module | **302,653 B of a 307,200 B cap** |
 
 Local guest studio modules, in load order:
 

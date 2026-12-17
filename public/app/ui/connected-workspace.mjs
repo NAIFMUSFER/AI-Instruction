@@ -20,6 +20,7 @@ import {findingsLine,metricNames,unavailableReasons} from './review-words.mjs';
 import {typeScope} from './type-scope.mjs';
 import {NOT_DONE_LEAD,fillNotDone,notDoneLead,notDoneRows} from './not-done.mjs';
 import {createReferenceConsent} from './reference-consent.mjs';
+import {fillAssumptions,syncMore} from './assumption-notes.mjs';
 import {DESIGN_NOTE,DESIGN_WAIT,DOWNLOAD_KEEP_MS,WHEN,callTimeout,dayText,designDoneText,designOrigin,forgetJob,inLine,modelRefusal,pollDelay,refusedByServer,restartNext,scrollMotion,transientPoll} from './design-status.mjs';
 import {PLAN_READ_NEXT,REPAIR_TITLE,UNCHANGED_NEXT,UNCHANGED_NEXT_BY,repairCard,repairRecord} from './failure-words.mjs';
 import {REPAIR_ASK,REPAIR_DONE,REPAIR_KEPT,REPAIR_STALE,fillRepairs} from './repair-record.mjs';
@@ -203,7 +204,7 @@ const ELEMENT_WORDS={doors:'باب',windows:'نافذة',docks:'رصيف',lanes:
 // The designer's own keys and ids that name no room or element of the plan.
 const ID_WORDS={label_at:'موضع اسم الفراغ',label:'اسم الفراغ',rect:'حدود الفراغ',cross_aisle:'الممر العرضي',main_aisle:'الممر الرئيسي',
   side_aisle:'الممر الجانبي',fire_lane:'ممر الإطفاء',site_works:'أعمال الموقع',site:'الموقع',lights:'نقاط الإضاءة',light_points:'نقاط الإضاءة',
-  sprinklers:'رشاشات الحريق',floor_level:'منسوب الأرضية',wall_h:'ارتفاع الجدار',floor_height:'ارتفاع الدور',walls:'الجدران'};
+  sprinklers:'رشاشات الحريق',floor_level:'منسوب الأرضية',wall_h:'ارتفاع الجدار',wall_t:'سماكة الجدار',floor_height:'ارتفاع الدور',walls:'الجدران'};
 // An id the plan does not hold, by the kind its prefix says.
 const ID_KINDS=[[/^(?:st|stair|stairs|steps?|ramp)(?:_|\d|$)/,'درج'],[/^(?:d|door)(?:_|\d|$)/,'باب'],[/^(?:w|win|window)(?:_|\d|$)/,'نافذة'],
   [/^(?:lt|light|lights|lamp)(?:_|\d|$)/,'نقطة إضاءة'],[/^(?:dk|dock)(?:_|-|\d|$)/,'رصيف'],[/^(?:rk|rack)(?:_|\d|$)/,'رفوف'],
@@ -258,7 +259,7 @@ const MODULE_CALL=/(?<![A-Za-z0-9_])(acs_[a-z0-9_]+|warehouse_planning)((?:\.[A-
 const PATH_WORDS={'site.features':'عناصر الموقع','site.garden':'حدائق الموقع','site.paths':'ممرات الموقع','site.gates':'بوابات الموقع',
   'site.streets':'شوارع الموقع','meta.assumptions':'افتراضات التصميم','meta.room_sizes':'مقاسات الغرف'};
 const SIDE_WORDS={N:'الشمالي',S:'الجنوبي',E:'الشرقي',W:'الغربي'};
-const LATIN_WORDS={carport:'مظلل',canopy:'مظلة',stalls:'مواقف',stall:'موقف',driveway:'ممر السيارات'};
+const LATIN_WORDS={'موقف carport':'موقف مظلل',carport:'مظلة سيارات',canopy:'مظلة',stalls:'مواقف',stall:'موقف',driveway:'ممر السيارات'};
 const moduleWord=(name,call='')=>{const base=name.replace(/\.py$/,''),fn=/^\.([A-Za-z_]+)/.exec(call||'');
   return (fn&&MODULE_WORDS[base+'.'+fn[1]])||MODULE_WORDS[base]||'أدوات الفحص في ACS';};
 // A slot of an element in a measured table («level_0_warehouse_1/dock-s#1»): its kind and number, of its room.
@@ -276,8 +277,8 @@ function ownerText(message){
     .replace(MODULE_CALL,(all,name,call)=>moduleWord(name,call))
     .replace(/(?<![A-Za-z0-9_.])((?:site|meta)(?:\.[A-Za-z_][A-Za-z0-9_]*)+)(?![A-Za-z0-9_])/g,(all,path)=>PATH_WORDS[path]||(path.startsWith('site.')?'الموقع':''))
     .replace(/\(\s*([NSEW](?:\s*(?:,|،|\/|و|and)\s*[NSEW])*)\s*\)/g,(all,sides)=>'('+sides.match(/[NSEW]/g).map(x=>SIDE_WORDS[x]).join(' و')+')')
-    .replace(/(?<=[\u0600-\u06FF»])\s*\(\s*[A-Za-z][A-Za-z ,.\/_-]*\)/g,'')
-    .replace(/(?<![A-Za-z])(carport|canopy|stalls|stall|driveway)(?![A-Za-z])/gi,w=>LATIN_WORDS[w.toLowerCase()])
+    .replace(/(?<=[\u0600-\u06FF»])\s*\(\s*[A-Za-z][A-Za-z.\/_-]*\s*\)/g,'')
+    .replace(/(?<![A-Za-z])(موقف carport|carport|canopy|stalls|stall|driveway)(?![A-Za-z])/gi,w=>LATIN_WORDS[w.toLowerCase()])
     .replace(/([A-Za-z][\w-]*\/[A-Za-z][\w-]*)#(\d+)/g,all=>slotLabel(all)||all)
     .replace(/\[([^/\]\s]+)\/([^\]\s]+)\]\s*/g,(all,template,roomId)=>roomName(template,roomId)+': ')
     .replace(/\[[A-Za-z0-9_.-]+\]\s*/g,'')
@@ -872,7 +873,7 @@ function syncApproval() {
 // the findings and assumptions. The plan was redrawn on axis sizes and without its
 // dock doors until a reload. The state of that same version fills what the answer
 // leaves out; what the answer carries (its comparison, its edit notes) stays.
-const VIEW_KEYS=['brief','openings','planning_assumptions','requirements','review_findings','plot_rules','plan_source','room_sizes','plot_input','brief_program','not_done','type_scope','acceptance_gate','repairs'];
+const VIEW_KEYS=['brief','openings','planning_assumptions','requirements','review_findings','plot_rules','plan_source','room_sizes','plot_input','brief_program','not_done','type_scope','acceptance_gate','repairs','assumptions_other_language'];
 async function withView(data){
   if(!data?.revision_id||!data.review_packet||Object.hasOwn(data,'openings'))return data;
   let view;
@@ -926,9 +927,7 @@ async function renderState(data, {keepStep=false}={}) {
   $('cwApproveConfirm').checked=false;$('cwGraderAck').checked=false;$('cwShareRef').checked=false;
   $('cwEditApprovalConfirm').checked=false;
   $('cwEditApprovalNotice').hidden=!data.history?.some(v=>v.revision_id===data.revision_id&&v.state==='APPROVED');
-  $('cwAssumptions').replaceChildren();
-  for(const item of data.planning_assumptions||[])el('li',ownerText(item),$('cwAssumptions'));
-  $('cwAssumptionsCard').hidden=!data.planning_assumptions?.length;
+  $('cwAssumptionsCard').hidden=!fillAssumptions($('cwAssumptions'),data,ownerText);
   fillNotDone($('cwNotDone'),$('cwNotDoneLead'),$('cwNotDoneList'),data.not_done,NOT_DONE_LEAD);
   fillRepairs($('cwNotDone'),data.repairs,row=>run(()=>acceptRepair(row)));
   planUpload?.review(data);
@@ -1098,12 +1097,7 @@ async function ensuiteVersion(){
   await refresh(data.head,true);
   status('حُفظت نسخة جديدة'+(data.edit_notes?.length?': '+data.edit_notes.join(' '):'.')+(data.edit_warnings?.length?' لكنها أضافت ملاحظات تمنع الاعتماد: '+data.edit_warnings.map(findingMessage).join(' · '):'')+' لم يُستدعَ مزود ذكاء اصطناعي.',data.edit_warnings?.length>0);
 }
-function syncAssumptions(){
-  const card=$('cwAssumptionsCard'),more=$('cwAssumptionsMore'),count=$('cwAssumptions').children.length;
-  if(!more)return;
-  const open=card.classList.contains('cw-open');more.hidden=count<=3;
-  more.textContent=open?'عرض أقل':'عرض كل الافتراضات ('+count+')';more.setAttribute('aria-expanded',String(open));
-}
+function syncAssumptions(){syncMore($('cwAssumptionsCard'),$('cwAssumptionsMore'),$('cwAssumptions'));}
 // Live QA 2026-11-30 (N-8): the requirement rows and the version diff reached a homeowner
 // as raw JSON (site_width_m, source_id …). The JSON is the engineer view's; the owner
 // reads each requirement by its Arabic name, its value and the words it came from.

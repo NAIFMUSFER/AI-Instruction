@@ -1309,6 +1309,7 @@ jobs:
             tests/remediation/test_brief_shape_words.mjs \
             tests/remediation/test_brief_not_done.mjs \
             tests/remediation/test_not_done_lead.mjs \
+            tests/remediation/test_assumption_notes.mjs \
             tests/remediation/test_negation_clause.mjs \
             tests/remediation/test_no_basement_parking.mjs \
             tests/remediation/test_journey_client.mjs \
