@@ -1844,7 +1844,7 @@ def generate_and_save(store, project_id, actor_id, command, *, runner=None, on_p
             raise
         # The head moved between the re-read and the compare-and-swap append.
         raise GeneratedVersionConflict(proposal, None) from None
-    if gate.get("blocking") and not command.get("source_id"):
+    if gate.get("blocking") and not gate.get("decisions_only") and not command.get("source_id"):
         raise PlanNeedsRepair(revision_id, gate["blocking"], gate.get("total"))
     return revision_id
 
@@ -1982,6 +1982,10 @@ def _admit_generated(store, project_id, actor_id, command, building, ws, *, sour
             locked=_head.locked_rooms if _head is not None else (), repair=True)
         every = blocking_list(revision, report, every=True) if blocking else []
         gate["blocking"], gate["total"] = shown_blocking(every), len(every)
+        # Only the owner's decisions left (a proposed size he accepts in the review, a room
+        # he may accept as it is): the version is saved for his yes, as the clear-size rule
+        # asks; it is not a plan that needs repair.
+        gate["decisions_only"] = bool(every) and all(i.get("decision") for i in every)
         gate["codes"] = sorted({str(i.get("code")) for i in blocking})
         if unchanged is not None and unchanged(revision):
             return None     # FB-35: repaired, it repeats the head (a re-import of the same design)
