@@ -19,7 +19,7 @@ import threading
 from acs_plan_review import EPS, PlanError, canonical, digest, _geometry
 from acs_plan_store_reload import load_workspace
 from acs_plan_commands import _command, _view_result
-from acs_plan_bridge import carry_roof_for_admission, existing_geometry_verifier, owner_assumptions
+from acs_plan_bridge import carry_roof_for_admission, existing_geometry_verifier, owner_notes
 
 SCHEMA = "acs.connected-workspace/1.0"
 # The quick generator's description limit (the page keeps 58000 for the note it adds).
@@ -424,8 +424,9 @@ def view(store, project_id, actor_id, revision_id=None):
     meta = revision.model.get('meta')
     assumptions = meta.get('assumptions', []) if isinstance(meta,dict) else []
     assumptions = [v[:1000] for v in assumptions if isinstance(v,str)][:64] if isinstance(assumptions,list) else []
-    # A line the planner wrote in English is not shown to the owner (live A/B 2026-12-12).
-    assumptions = owner_assumptions(assumptions, revision.model)
+    # A line the AI wrote in another language is sent apart, as written, and opened from
+    # its count line (D3-02): nothing the AI noted is dropped.
+    assumptions, other_language = owner_notes(assumptions, revision.model)
     openings = plan_openings(revision.model)
     report = ws.review(rid)
     # The rows as the review holds them: a brief row read again from this version's
@@ -467,6 +468,7 @@ def view(store, project_id, actor_id, revision_id=None):
     result.update({"schema": SCHEMA, "ok": True, "brief": revision.brief,
                    "openings":openings,
                    "planning_assumptions":assumptions,
+                   "assumptions_other_language": other_language,
                    "requirements": rows,
                    "review_findings": findings,
                    # B6: what ACS did not do from his request, in his words, pinned on the

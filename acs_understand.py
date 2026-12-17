@@ -1645,6 +1645,10 @@ DETAIL_MSG += (
     "ولا تغيّر الغلاف أو ارتفاعات الأدوار.\n\n")
 
 
+# D3-02: the notes the owner reads are asked for in Arabic where they are written, in the
+# outline's message (the residential planning policy has no room left under its cap).
+OWNER_NOTES_ARABIC = "اكتب كل ملاحظة للمالك في meta.assumptions بعربية واضحة؛ ويجوز أن تبقى المعرّفات والأرقام كما هي.\n"
+
 OUTLINE_MSG = (
     "اقرأ طلب العميل التالي كاملاً ثم أعِد **بيان المناطق** فقط بصيغة JSON.\n"
     "هذه أصغر مرحلة في التوليد: لا مستطيلات، ولا أبعاد لكل منطقة، ولا نثر، ولا "
@@ -1669,6 +1673,7 @@ OUTLINE_MSG = (
     "zones — إن طلب ثلاثة فثلاثة، وإن طلب أربعين فأربعون. لا تدمج حيّزين ولا "
     "تحذف واحداً ولا تضف من قالب جاهز. السطر لا يتجاوز بضع كلمات: التفاصيل "
     "والمقاسات تأتي في مرحلة تالية.\n"
+    + OWNER_NOTES_ARABIC +
     "طلب العميل:\n\n")
 
 PLAN_CHUNK_MSG = (

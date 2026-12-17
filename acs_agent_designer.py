@@ -527,6 +527,8 @@ script that builds building.json, report.md, program.json, checks.json alike).
    name no room, count, size or width that is not in it. To draw a stair of
    other risers, state them in its room ("stair": {"risers": n}) first.
    Claim no code compliance beyond the checks you actually ran.
+   Every note for the owner, in meta.assumptions as in report.md, is written in
+   plain Arabic; ids and numbers may stay as they are.
 9. Keep the deliverables in step: whenever building.json changes, draw every
    plan, section, render and the model again and bring report.md up to date
    from it (with edits)

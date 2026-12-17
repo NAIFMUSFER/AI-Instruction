@@ -280,6 +280,8 @@ def build():
         ('public/app/ui/reference-consent.mjs', 'initial-module'),
         # What ACS does not do from his request (plan B6), split out under the cap.
         ('public/app/ui/not-done.mjs', 'initial-module'),
+        # The assumptions card and the notes the AI wrote in another language (D3-02).
+        ('public/app/ui/assumption-notes.mjs', 'initial-module'),
         ('public/app/core/plan-review-packet.mjs', 'initial-module'),
         ('public/app/ui/approved-viewer.mjs', 'viewer-route'),
         ('public/app/render/realism.mjs', 'viewer-route'),
