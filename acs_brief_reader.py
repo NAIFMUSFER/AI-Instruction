@@ -58,6 +58,8 @@ FAILURE_MESSAGES = {
     "BRIEF_PROGRAM_INCONSISTENT": "رجع برنامج بأبعاد متعارضة (مبنى أكبر من الأرض أو فراغ أكبر من المبنى)، فلم نعرضه. راجع أرقام وصفك.",
     "ACS_PROVIDER_BUDGET_EXHAUSTED": "احتاجت القراءة أكثر من الطلب الواحد المسموح، فتوقفت دون تكلفة إضافية.",
     "ACS_UPSTREAM_TRUNCATED": "انقطع رد الذكاء الاصطناعي قبل اكتماله. اختصر الوصف ثم أعد المحاولة.",
+    # D4-05 (FB-24): a deploy cut the read; the brief is the owner's, unchanged.
+    "SERVER_RESTART": "توقفت القراءة قبل أن تكتمل لأن الخادم أُعيد تشغيله لتحديثه. وصفك كما هو؛ أعد القراءة الذكية.",
 }
 
 SYSTEM = """You read an owner's building brief for ACS (AI Construction Studio) and return

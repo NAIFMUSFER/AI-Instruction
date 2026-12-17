@@ -67,8 +67,13 @@ def execute_isolated_persisted_chat_edit(
     runner=None,
     request_id: str | None = None,
     timeout_s: float | None = None,
+    after_admit=None,
 ) -> dict:
     """Run one provider-backed chat edit without giving the worker mutation authority.
+
+    ``after_admit(workspace, expected_head, result)`` (FB-35) runs on the admitted,
+    not yet saved head: it may put a better proposal in its place (the free repairs
+    every path is given) and returns the view result of the head to save.
 
     The initial reload proves the provider proposal starts from the exact persisted
     canonical head and validates its revision-bound lock manifest. After provider
@@ -129,6 +134,8 @@ def execute_isolated_persisted_chat_edit(
         actor_id=actor_id,
         candidate=candidate,
     )
+    if after_admit is not None:
+        result = after_admit(current_workspace, expected_head, result) or result
     new_head = current_workspace.head
     if not isinstance(new_head, str) or new_head == expected_head:
         raise PlanError(

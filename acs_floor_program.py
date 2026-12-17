@@ -884,6 +884,65 @@ def _wet_stack(levels, rooms, advisory):
 
 
 
+# ── a wet room over a room people sit or sleep in (readiness D1-25) ──────────
+# A read-only check of the stored villa versions found 19 of the 22 with an upstairs
+# bathroom had one at least half over a majlis, a living or dining room or a bedroom on
+# the storey below, and every one passed review and approval. Told in every review,
+# whatever the building type and however the plan was made (the AI designer, the quick
+# generator, an import, an edit): ACS's own planning note (drains over those rooms), not
+# a code clause, and never blocking. The one number is the GM's: at least half of the
+# wet room's area over the room below.
+WET_OVER_DRY_SHARE = 0.5
+WET_ABOVE_ROLES = frozenset({'bathroom', 'bath', 'wc', 'toilet', 'guest_wc', 'guest_toilet', 'powder',
+                             'powder_room', 'ensuite', 'en_suite', 'shower', 'washroom', 'restroom', 'lavatory',
+                             'ablution', 'laundry', 'kitchen'})
+DRY_BELOW_WORDS = {
+    **dict.fromkeys(('majlis', 'majlis_men', 'majlis_women', 'men_majlis', 'women_majlis', 'guest_majlis',
+                     'diwaniya'), 'المجلس'),
+    **dict.fromkeys(('living', 'living_room', 'family', 'family_room', 'family_living', 'lounge', 'sitting',
+                     'sitting_room', 'salon'), 'الصالة'),
+    **dict.fromkeys(('dining', 'dining_room'), 'غرفة الطعام'),
+    **dict.fromkeys(('bedroom', 'master_bedroom', 'master', 'guest_bedroom'), 'غرفة النوم'),
+}
+WET_OVER_DRY_CODE = 'WET_ROOM_OVER_DRY_ROOM'
+
+
+def wet_over_dry(model):
+    """Advisory notes, one per wet room (bathroom, WC, laundry, kitchen) of a storey with
+    at least WET_OVER_DRY_SHARE of its area over a majlis, a living or dining room or a
+    bedroom of the storey below (rectangles on the wall centrelines). Storeys drawn from
+    one template stack wet room over wet room and are not compared."""
+    from acs_storey_names import floor_name as storey
+    levels = _model_levels(model)
+    out, said = [], set()
+    for below, above in zip(levels, levels[1:]):
+        if below['template'] == above['template']:
+            continue
+        under = [r for r in _rooms(model, below['template']) if _role(r) in DRY_BELOW_WORDS]
+        if not under:
+            continue
+        for room in _rooms(model, above['template']):
+            area = _area(room['rect'])
+            if _role(room) not in WET_ABOVE_ROLES or area <= 1e-9:
+                continue
+            dry = max(under, key=lambda r: _overlap(room['rect'], r['rect']))
+            share = _overlap(room['rect'], dry['rect']) / area
+            if share < WET_OVER_DRY_SHARE - 1e-9:
+                continue
+            name = str(room.get('name') or room.get('id')).strip()[:40]
+            word = DRY_BELOW_WORDS[_role(dry)]
+            text = ('نحو ' + str(int(round(share * 100))) + '٪ من مساحة «' + name + '» في ' + storey(above.get('index'))
+                    + ' فوق «' + str(dry.get('name') or word).strip()[:40] + '» في ' + storey(below.get('index'))
+                    + '؛ يُفضَّل نقل «' + name + '» فوق حمام أو مطبخ أو ممر لتجنّب تمديدات الصرف فوق ' + word
+                    + '. ملاحظة تخطيطية من ACS، وليست بندًا في كود البناء.')
+            if text in said:
+                continue
+            said.add(text)
+            out.append({'code': WET_OVER_DRY_CODE, 'severity': 'advisory',
+                        'room_ref': [above['template'], room.get('id')], 'message': text})
+    return out[:64]
+
+
 DUPLEX_STAIR_MIN_M2 = 1.0   # a stair drawn in both parts of a duplex is one flight when they stack this much
 
 

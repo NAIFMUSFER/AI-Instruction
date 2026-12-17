@@ -19,6 +19,7 @@ export const READ_FAILURES = {
   ACS_UPSTREAM_NOT_CONFIGURED:'خدمة الذكاء الاصطناعي غير متاحة الآن.',
   GENERATION_IN_PROGRESS:'توجد مهمة جارية لهذا المشروع؛ انتظر انتهاءها ثم أعد القراءة.',
   PROVIDER_OUTCOME_UNKNOWN:'توقف الخادم أثناء القراءة.',
+  SERVER_RESTART:'توقفت القراءة قبل أن تكتمل لأن الخادم أُعيد تشغيله لتحديثه. وصفك كما هو؛ أعد القراءة الذكية.',
 };
 
 export function createBriefReader(root, {api, confirmPaid, briefEditor, storageKey, jobKey, localDraftKeys = () => [], onError = () => {}, chosenType = () => null}) {

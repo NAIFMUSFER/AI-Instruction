@@ -33,7 +33,7 @@ import acs_residential_generation as R  # noqa: E402
 import acs_understand as U  # noqa: E402
 import acs_workspace_http as H  # noqa: E402
 from acs_plan_review import PlanError  # noqa: E402
-from test_entrance_door import DONE, GROUND, as_drawn, live, walled_in  # noqa: E402
+from test_entrance_door import DONE, GROUND, as_drawn, entry, live, walled_in  # noqa: E402
 
 BRIEF = "عمارة ثلاثة أدوار في كل دور شقتان"
 KEY = {r["id"]: r for f in live()["floors"].values() for r in f["rooms"]}
@@ -82,7 +82,7 @@ class ReadRoomByRoom(unittest.TestCase):
     def setUpClass(cls):
         cls.whole, asked = run()
         assert len(asked) == 2, "one request a storey when every reply is complete"
-        assert A.detail_issues(cls.whole) == []
+        assert entry(A.detail_issues(cls.whole)) == []   # FB-14: entry() keeps the D1-31 bedrooms out
 
     def test_a_room_the_reply_left_out_is_asked_for_alone_once(self):
         result, asked = run(lambda found, n: found[:-1] if n == 1 else found)
@@ -94,7 +94,7 @@ class ReadRoomByRoom(unittest.TestCase):
         self.assertTrue(all(drawn[i]["doors"] == KEY[i]["doors"] for i in first["requested_ids"][:-1]),
                         "the rooms already drawn are in view, so the doorway can meet its other half")
         self.assertEqual(openings(result), openings(self.whole), "the same plan as a complete reply gives")
-        self.assertEqual(A.detail_issues(result), [])
+        self.assertEqual(entry(A.detail_issues(result)), [])   # FB-14: not the D1-31 bedrooms
         print("PASS: a room an openings reply left out is asked for alone, once, and the plan is finished")
 
     def test_what_a_rule_supplies_costs_no_request(self):
@@ -124,7 +124,7 @@ class ReadRoomByRoom(unittest.TestCase):
             self.assertEqual(room["points"], [], "a light point with no position is not drawn")
             self.assertNotEqual(room.get("name"), "اسم لا يقرؤه هذا الطور")
         self.assertNotIn("not_asked", rooms)
-        self.assertEqual(A.detail_issues(result), [])
+        self.assertEqual(entry(A.detail_issues(result)), [])   # FB-14: not the D1-31 bedrooms
         print("PASS: missing lists, materials, sills and light positions are supplied without a request")
 
     def test_a_room_with_an_opening_no_rule_can_place_is_asked_again(self):

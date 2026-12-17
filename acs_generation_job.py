@@ -408,6 +408,8 @@ class JobRunner(object):
         self.executor = (executor or EXECUTOR).lower()
         self._sem = threading.BoundedSemaphore(self.capacity)
         self._in_flight = {}
+        # D4-05: the workspace jobs a deploy's drain stopped; no further run of them starts.
+        self._stopped_jobs = set()
         self._lock = threading.Lock()
         self._stats = {"submitted": 0, "succeeded": 0, "failed": 0,
                        "timed_out": 0, "rejected": 0, "cancelled": 0}
@@ -457,8 +459,17 @@ class JobRunner(object):
                 on_event(job)
             raise JobRejected("all %d generation slots are busy" % self.capacity)
         with self._lock:
-            self._in_flight[job.id] = job
-            self._stats["submitted"] += 1
+            stopped = job_id is not None and job_id in self._stopped_jobs
+            if not stopped:
+                self._in_flight[job.id] = job
+                self._stats["submitted"] += 1
+        if stopped:
+            self._sem.release()
+            job.state = STATE_REJECTED
+            job.finished_at = time.time()
+            if on_event:
+                on_event(job)
+            raise JobRejected("the server is stopping: workspace job %s starts no worker" % job_id)
         try:
             return self._execute(job, kwargs or {}, on_event, on_progress)
         finally:
@@ -468,6 +479,20 @@ class JobRunner(object):
                 self._sem.release()
             except ValueError:                                  # pragma: no cover
                 pass
+
+    def stop_job(self, job_id):
+        """A deploy's drain (acs_workspace_http.release_on_shutdown): the workers
+        serving workspace job ``job_id`` are stopped, and no further run of it
+        starts. Each stopped run ends as a worker that died (JobError, its exit
+        code the signal's, negative). Returns how many were stopped."""
+        if job_id is None:
+            return 0
+        with self._lock:
+            self._stopped_jobs.add(job_id)
+            jobs = [job for job in self._in_flight.values() if job.job_id == job_id]
+        for job in jobs:
+            job.cancel(STATE_CANCELLED)
+        return len(jobs)
 
     def _execute(self, job, kwargs, on_event, on_progress=None):
         if self.executor == EXECUTOR_THREAD:
@@ -482,6 +507,8 @@ class JobRunner(object):
         job.started_at = time.time()
         job.state = STATE_RUNNING
         proc.start()
+        if job.cancelled and proc.is_alive():
+            proc.terminate()                # stopped (stop_job) before its worker started
         child.close()                       # الأب لا يحتفظ بطرف الكتابة
         answers.close()                     # ولا بطرف قراءة الأجوبة
         # ملاحظة دقيقة: TimeoutError في بايثون ٣ صنف فرعي من OSError. لو رُفِعت
@@ -634,6 +661,12 @@ def default_runner():
         if _DEFAULT is None:
             _DEFAULT = JobRunner()
         return _DEFAULT
+
+
+def stop_job(job_id):
+    """Stop the worker of workspace job ``job_id`` and start none for it again
+    (JobRunner.stop_job). Returns how many were stopped."""
+    return default_runner().stop_job(job_id)
 
 
 def reset_default_runner():
