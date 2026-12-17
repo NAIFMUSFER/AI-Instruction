@@ -1103,22 +1103,26 @@ def type_scope_markdown(scope):
     """«ما لم نفحصه لهذا النوع» as a report section (plan B1): the review's
     "type_scope" (acs_plan_review, from acs_type_scopes.json) with its one line
     naming the building type, then every row the review did not check, in the
-    words the review page shows. "" when there is no such row."""
+    words the review page shows, and the review's access line (readiness D1-18,
+    FB-09). "" when there is neither."""
     if not isinstance(scope, dict):
         return ""
     rows = [r for r in scope.get("rows") or [] if isinstance(r, dict) and r.get("status") == "NOT_CHECKED"
             and isinstance(r.get("label_ar"), str) and r["label_ar"].strip()]
     title = scope.get("title_ar")
-    if not rows or not isinstance(title, str) or not title.strip():
+    access = scope.get("access_ar").strip() if isinstance(scope.get("access_ar"), str) else ""
+    if not (rows or access) or not isinstance(title, str) or not title.strip():
         return ""
     lines = ["## " + title.strip(), ""]
     if isinstance(scope.get("no_type_checks_ar"), str) and scope["no_type_checks_ar"].strip():
         lines += [scope["no_type_checks_ar"].strip() + ".", ""]     # D1-17
-    if isinstance(scope.get("line_ar"), str) and scope["line_ar"].strip():
+    if rows and isinstance(scope.get("line_ar"), str) and scope["line_ar"].strip():
         lines += [scope["line_ar"].strip(), ""]
     for r in rows:
         status = r.get("status_ar") if isinstance(r.get("status_ar"), str) else ""
         lines.append("- " + r["label_ar"].strip() + (" — " + status if status else ""))
+    if access:
+        lines += ([""] if rows else []) + [access + "."]
     return "\n".join(lines + [""])
 
 

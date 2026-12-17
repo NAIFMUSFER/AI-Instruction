@@ -30,7 +30,7 @@ shown in the review («افتراض: ارتداد جانبي (الغرب) 2 م �
 {"streets": ["N", "E"],            // 0–2 distinct sides; empty = unknown → assumed N
  "street_width_m": 15,             // optional, primary street
  "setbacks_m": {"N": 3, "W": 0},   // optional per side; missing = default
- "max_coverage": 0.65,             // optional ratio
+ "max_coverage": 0.65,             // optional ratio (the ground floor's)
  "parking": {"placement": "front_setback" | "pilotis" | "none", "count": 9},
  "landing_entries": true}          // flats open on the stair landing
 ```
@@ -54,17 +54,22 @@ asks for re-confirmation when a value changes.
 
 Source: «اشتراطات إنشاء المباني السكنية», Ministry of Municipalities and Housing,
 July 2024 — <https://momah.gov.sa/sites/default/files/2024-07/ashtratat%20a%27nsha%20almbany%20alsknyt%20almnshwrt%20%60ly%20mwq%60%20alwzart%20.pdf>
-(retrieved 2026-11-26; clause numbers below are that document's).
+(retrieved 2026-11-26; clause numbers below are that document's, written as it prints
+them: section 1-4 is the villas, 2-4 the apartment buildings, and the twelve general
+items at the head of chapter 4 «متطلبات التنظيم المكاني» have no section number of
+their own. The product shows them as «البند 2-4 (4)» and «البند 5 من الفصل 4 (متطلبات
+التنظيم المكاني)». The document has no section four-four; ACS cited one until FB-09,
+readiness D1-61).
 
 | Value | Apartment building (عمارة) | Villa (فيلا) | Source |
 |---|---|---|---|
-| Front (street) setback | 1/5 street width, min 3 m | 1/5 street width, min 3 m; 6 m on streets ≥ 30 m | §4-2-4 (4), §4-1-4 (4–5) |
-| Second street (corner) | 1/5 street width, min 2 m | same | §4-2-4 (4), §4-1-4 (4) |
-| Neighbour (side/rear) | 2 m up to 5 floors, 3 m above | 1.5 m | §4-2-4 (4), §4-1-4 (4) |
-| Coverage | ground 65 % (upper 75 %) | 75 % | §4-2-4 (1–2), §4-1-4 (1–2) |
-| Parking | 1.5 per flat, rounded up | 1 per villa ≤ 400 m² land, 2 above | §4-2-4 (6), §4-1-4 (14) |
-| Parking in the front setback | allowed (front fence may be removed) | allowed | §4-4 (8), §4-1-4 (11) |
-| Ground floor as parking (pilotis) | allowed in multi-storey buildings, ≥ 2.5 m clear | — | §4-4 (5) |
+| Front (street) setback | 1/5 street width, min 3 m | 1/5 street width, min 3 m; 6 m on streets ≥ 30 m | 2-4 (4), 1-4 (4–5) |
+| Second street (corner) | 1/5 street width, min 2 m | same | 2-4 (4), 1-4 (4) |
+| Neighbour (side/rear) | 2 m up to 5 floors, 3 m above | 1.5 m | 2-4 (4), 1-4 (4) |
+| Coverage | ground 65 %, first and typical floors 75 % | ground 75 %, first floor 75 % | 2-4 (1–2), 1-4 (1–2) |
+| Parking | 1.5 per flat, rounded up | 1 per villa ≤ 400 m² land, 2 above | 2-4 (6), 1-4 (14) |
+| Parking in the front setback | allowed (front fence may be removed) | allowed | chapter 4 general item 8, 1-4 (11) |
+| Ground floor as parking (pilotis) | allowed in multi-storey buildings, ≥ 2.5 m clear | — | chapter 4 general item 5 |
 | Street width when unknown | 15 m | 15 m | **unverified** assumption |
 | Stall size | 2.5 × 5.5 m perpendicular | same | **unverified** common practice |
 | Pilotis capacity | 25 m² per stall incl. aisle, 30 m² for lobby/stairs | — | **unverified** planning ratio |
@@ -72,8 +77,18 @@ July 2024 — <https://momah.gov.sa/sites/default/files/2024-07/ashtratat%20a%27
 | Flat area target | option card estimate ±25 % | — | ACS estimate (not a regulation) |
 | Entry ↔ majlis ≤ 5 m, bedroom door ≥ 3 m from entry, landing ≤ 6 m (or a landing hall at most twice as long as wide with the flat door ≤ 6 m from the stair), dead end ≤ 6 m | | | ACS planning assumptions (dead end **unverified** against the fire code) |
 
-Coverage is applied to every floor with the ground-floor ratio (conservative;
-upper floors could take 75 %).
+Each storey's coverage is measured against the ratio its clause gives it
+(`acs_plot_rules.coverage_limit`, FB-09 D1-62): an apartment building's ground floor
+at 65 % (2-4 (1)) and its first and typical floors at 75 % (2-4 (2)); a villa's
+ground and first floors at 75 % (1-4 (1), (2)). The finding cites the clause. A
+storey no clause or plot datum gives a ratio — a basement, a villa storey above the
+first, every storey above the ground under a ratio the user gave — is held to the
+ground ratio, and its finding says that this is an assumption. The upper annex rule
+(70 % of the floor below, 1-4 (3) and 2-4 (3)) is not checked. The buildable
+envelope is one box for every storey, trimmed to the ground ratio (step 5), so a
+generated plan does not use the larger upper ratio; the assumption line says so.
+Old stamped rules without `max_coverage_upper` take it from these defaults when
+their coverage was the default.
 
 ## Envelope algorithm (`acs_plot_rules.resolve`, deterministic)
 

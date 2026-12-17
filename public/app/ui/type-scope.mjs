@@ -10,21 +10,26 @@ export function notChecked(scope){
 }
 
 // Fill ``host`` with the section, or hide it when there is nothing to say. A type ACS has
-// no check of its own for is said first, «لا توجد فحوص خاصة بهذا النوع» (D1-17).
+// no check of its own for is said first, «لا توجد فحوص خاصة بهذا النوع» (D1-17). The
+// review's access line, «لم تُفحص متطلبات ذوي الإعاقة», closes it on every type (D1-18,
+// FB-09); a div, so the section's paragraphs stay the type line and the none line.
 export function typeScope(host,scope){
   if(!host)return;
   const rows=notChecked(scope);
   const none=typeof scope?.no_type_checks_ar==='string'?scope.no_type_checks_ar:'';
+  const access=typeof scope?.access_ar==='string'?scope.access_ar:'';
   host.className='cw-type-scope';
   host.replaceChildren();
-  host.hidden=!rows.length&&!none;
+  host.hidden=!rows.length&&!none&&!access;
   if(host.hidden)return;
   const doc=host.ownerDocument||globalThis.document;
   const add=(tag,text,parent=host)=>{const el=doc.createElement(tag);el.textContent=text;parent.append(el);return el;};
   add('h3',String(scope.title_ar||''));
   if(none)add('p',none).className='cw-type-scope-none';
   if(scope.line_ar&&rows.length)add('p',String(scope.line_ar));
-  if(!rows.length)return;
-  const list=add('ul','');
-  for(const r of rows)add('li',r.label_ar+(r.status_ar?' — '+r.status_ar:''),list);
+  if(rows.length){
+    const list=add('ul','');
+    for(const r of rows)add('li',r.label_ar+(r.status_ar?' — '+r.status_ar:''),list);
+  }
+  if(access)add('div',access).className='cw-type-scope-access';
 }

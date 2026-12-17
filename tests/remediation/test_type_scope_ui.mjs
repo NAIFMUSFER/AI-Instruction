@@ -23,8 +23,12 @@ const scope=JSON.parse(execFileSync(process.env.PYTHON||'python3',['-c',
   const el=host();typeScope(el,scope);
   assert.equal(el.hidden,false);
   assert.equal(el.className,'cw-type-scope');
-  const [h3,p,ul]=el.children;
-  assert.deepEqual([h3.tagName,p.tagName,ul.tagName],['H3','P','UL']);
+  const [h3,p,ul,access]=el.children;
+  assert.deepEqual([h3.tagName,p.tagName,ul.tagName,access.tagName],['H3','P','UL','DIV']);
+  // Readiness D1-18 (FB-09): the access line closes the section, a div so the section's
+  // paragraphs stay the type line and the none line.
+  assert.equal(access.className,'cw-type-scope-access');
+  assert.equal(access.textContent,'لم تُفحص متطلبات ذوي الإعاقة');
   assert.equal(h3.textContent,'ما لم نفحصه لهذا النوع');
   assert.equal(p.textContent,'نوع المبنى: مستشفى. هذه البنود تهمّ هذا النوع ولم تفحصها مراجعتنا لهذه النسخة.');
   const items=ul.children.map(li=>li.textContent);
@@ -34,11 +38,15 @@ const scope=JSON.parse(execFileSync(process.env.PYTHON||'python3',['-c',
   console.log('PASS: a hospital\'s review lists what was not checked, in the review\'s words');
 }
 {
-  // A row whose check ran is not listed; with none left the section hides, and a
-  // later version that sends no type_scope clears what an earlier one showed.
+  // A row whose check ran is not listed; with none left the access line alone is said
+  // (D1-18), with nothing at all to say the section hides, and a later version that
+  // sends no type_scope clears what an earlier one showed.
   const ran={...scope,rows:scope.rows.map(r=>({...r,status:'CHECKED',status_ar:'مفحوص'}))};
   assert.deepEqual(notChecked(ran),[]);
   const el=host();typeScope(el,scope);typeScope(el,ran);
+  assert.equal(el.hidden,false);
+  assert.deepEqual(el.children.map(c=>c.className||c.tagName),['H3','cw-type-scope-access']);
+  typeScope(el,{...ran,access_ar:undefined});
   assert.equal(el.hidden,true);assert.equal(el.children.length,0);
   typeScope(el,scope);typeScope(el,undefined);
   assert.equal(el.hidden,true);assert.equal(el.children.length,0);
@@ -68,7 +76,7 @@ const scope=JSON.parse(execFileSync(process.env.PYTHON||'python3',['-c',
     const ran={...scope,rows:scope.rows.map(r=>({...r,status:'CHECKED'}))};
     typeScope(el,ran);
     assert.equal(el.hidden,false);
-    assert.deepEqual(el.children.map(c=>c.className||c.tagName),['H3','cw-type-scope-none']);
+    assert.deepEqual(el.children.map(c=>c.className||c.tagName),['H3','cw-type-scope-none','cw-type-scope-access']);
   }
   const el=host();typeScope(el,scopes.hospital);
   assert.ok(!el.children.some(c=>c.className==='cw-type-scope-none'),'a type with its own checks does not say it');

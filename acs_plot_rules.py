@@ -47,31 +47,72 @@ SOURCE = {'id': 'momah_residential_2024',
           'url': MOMAH_URL, 'retrieved': '2026-11-26'}
 
 # Defaults by dwelling type. ``ref`` is the clause in SOURCE; ``None`` = unverified.
+# Clause numbers are written as the Ministry text prints them (FB-09, D1-61): the villa
+# section is 1-4 and the apartment section 2-4 (the text itself refers to «البند 1-4»).
+# The general items at the head of chapter 4 have no section number of their own.
+# ``coverage`` is the ground floor's ratio; ``coverage_upper`` the ratio the same section
+# gives the storeys above it (D1-62): 2-4 (2) the first and typical floors of an apartment
+# building, 1-4 (2) a villa's first floor only (``coverage_upper_top`` is that storey).
 DEFAULTS = {
     APARTMENTS: {
-        'front_min_m': 3.0, 'front_ref': '§4-2-4 (4): خمس عرض الشارع ولا يقل عن 3 م',
-        'street_min_m': 2.0, 'street_ref': '§4-2-4 (4): الشوارع الخلفية والجانبية خمس عرض الشارع ولا يقل عن 2 م',
+        'front_min_m': 3.0, 'front_ref': 'البند 2-4 (4): خمس عرض الشارع ولا يقل عن 3 م',
+        'street_min_m': 2.0, 'street_ref': 'البند 2-4 (4): الشوارع الخلفية والجانبية خمس عرض الشارع ولا يقل عن 2 م',
         'neighbor_m': 2.0, 'neighbor_tall_m': 3.0,
-        'neighbor_ref': '§4-2-4 (4): المجاورون 2 م حتى خمسة أدوار و3 م لما زاد',
-        'coverage': 0.65, 'coverage_ref': '§4-2-4 (1): الدور الأرضي حتى 65٪ من مساحة الأرض',
-        'parking_per_unit': 1.5, 'parking_ref': '§4-2-4 (6): 1.5 موقف لكل شقة داخل حدود الملكية',
+        'neighbor_ref': 'البند 2-4 (4): المجاورون 2 م حتى خمسة أدوار و3 م لما زاد',
+        'coverage': 0.65, 'coverage_ref': 'البند 2-4 (1): الدور الأرضي حتى 65٪ من مساحة الأرض',
+        'coverage_upper': 0.75, 'coverage_upper_top': None,
+        'coverage_upper_ref': 'البند 2-4 (2): الدور الأول والأدوار المتكررة حتى 75٪ من مساحة الأرض',
+        'parking_per_unit': 1.5, 'parking_ref': 'البند 2-4 (6): 1.5 موقف لكل شقة داخل حدود الملكية',
     },
     VILLA: {
         'front_min_m': 3.0, 'front_wide_m': 6.0,
-        'front_ref': '§4-1-4 (4، 5): خمس عرض الشارع ولا يقل عن 3 م، و6 م للشوارع 30 م فأكثر',
-        'street_min_m': 2.0, 'street_ref': '§4-1-4 (4): الشوارع الخلفية والجانبية خمس عرض الشارع ولا يقل عن 2 م',
-        'neighbor_m': 1.5, 'neighbor_tall_m': 1.5, 'neighbor_ref': '§4-1-4 (4): جهة المجاورين لا يقل عن 1.5 م',
-        'coverage': 0.75, 'coverage_ref': '§4-1-4 (1): الدور الأرضي حتى 75٪ من مساحة الأرض',
-        'parking_ref': '§4-1-4 (14): موقف لكل فيلا حتى 400 م² وموقفان لما زاد',
+        'front_ref': 'البند 1-4 (4، 5): خمس عرض الشارع ولا يقل عن 3 م، و6 م للشوارع 30 م فأكثر',
+        'street_min_m': 2.0, 'street_ref': 'البند 1-4 (4): الشوارع الخلفية والجانبية خمس عرض الشارع ولا يقل عن 2 م',
+        'neighbor_m': 1.5, 'neighbor_tall_m': 1.5, 'neighbor_ref': 'البند 1-4 (4): جهة المجاورين لا يقل عن 1.5 م',
+        'coverage': 0.75, 'coverage_ref': 'البند 1-4 (1): الدور الأرضي حتى 75٪ من مساحة الأرض',
+        'coverage_upper': 0.75, 'coverage_upper_top': 1,
+        'coverage_upper_ref': 'البند 1-4 (2): الدور الأول حتى 75٪ من مساحة الأرض',
+        'parking_ref': 'البند 1-4 (14): موقف لكل فيلا حتى 400 م² وموقفان لما زاد',
     },
 }
-VILLA_UNITS_REF = ('§4-1-4 (11): يُسمح بعد موافقة الأمانة أو البلدية بفصل أدوار الفيلا بحيث يكون كل دور وحدة '
+VILLA_UNITS_REF = ('البند 1-4 (11): يُسمح بعد موافقة الأمانة أو البلدية بفصل أدوار الفيلا بحيث يكون كل دور وحدة '
                    'سكنية مستقلة لها مدخل مستقل، بشرط موقف لكل وحدة داخل حدود الملكية، وألا يقل عرض القطعة على '
                    'الشارع عن 12 م للفلل المنفصلة و10 م للمتصلة وشبه المتصلة')
-ANNEX_UNIT_REF = '§4-1-4 (3): الملحق العلوي المستخدم وحدة سكنية مستقلة يلزمه موقف إضافي داخل حدود الملكية'
+ANNEX_UNIT_REF = 'البند 1-4 (3): الملحق العلوي المستخدم وحدة سكنية مستقلة يلزمه موقف إضافي داخل حدود الملكية'
 VILLA_UNITS_FRONTAGE_M, VILLA_UNITS_FRONTAGE_ATTACHED_M = 12.0, 10.0
-PILOTIS_REF = '§4-4 (5): يسمح بأن يكون الدور الأرضي مواقف في العمائر متعددة الأدوار بارتفاع لا يقل عن 2.5 م'
-FRONT_PARKING_REF = '§4-4 (8) و§4-1-4 (11): يسمح بإلغاء السور الأمامي لتكون مساحة الارتداد مواقف'
+CHAPTER4_AR = 'من الفصل 4 (متطلبات التنظيم المكاني)'
+PILOTIS_REF = ('البند 5 ' + CHAPTER4_AR + ': يسمح بأن يكون الدور الأرضي مواقف في العمائر متعددة الأدوار '
+               'بارتفاع لا يقل عن 2.5 م')
+FRONT_PARKING_REF = ('البند 8 ' + CHAPTER4_AR + ' والبند 1-4 (11): يسمح بإلغاء السور الأمامي لتكون مساحة '
+                     'الارتداد مواقف')
+def coverage_text(d):
+    """The default ratios with their clauses: «65٪ للدور الأرضي و75٪ … — البند 2-4 (1)…، والبند 2-4 (2)…»."""
+    upper = 'للدور الأول' if d['coverage_upper_top'] == 1 else 'للدور الأول والأدوار المتكررة'
+    return (_fmt(d['coverage'] * 100) + '٪ للدور الأرضي و' + _fmt(d['coverage_upper'] * 100) + '٪ ' + upper
+            + ' — ' + d['coverage_ref'] + '، و' + d['coverage_upper_ref'])
+
+
+def coverage_limit(rules, index):
+    """(ratio, ref) for the storey at ``index``: ref is the clause when the Ministry text
+    gives that storey its ratio, None when the ground ratio is applied as an assumption.
+
+    The user's own ratio is theirs for every storey. A default ratio is the section's:
+    the ground floor's, and the storeys above it the section gives a ratio (D1-62). A
+    stamp written before the upper ratio was stored takes it from the same defaults.
+    """
+    ground = rules['max_coverage']
+    if type(index) is int and index == 0:
+        return ground, 'ground'
+    if rules.get('coverage_source') != 'default' or type(index) is not int or index < 1:
+        return ground, None
+    d = DEFAULTS.get(VILLA if rules.get('dwelling') == VILLA_UNITS else rules.get('dwelling'))
+    if not d:
+        return ground, None
+    upper = rules.get('max_coverage_upper', d['coverage_upper'])
+    if not _num(upper) or (d['coverage_upper_top'] is not None and index > d['coverage_upper_top']):
+        return ground, None
+    return upper, d['coverage_upper_ref']
+
 ASSUMED_STREET_WIDTH_M = 15.0   # unverified: used only when the street width is unknown
 WIDE_STREET_M = 30.0
 STALL_W, STALL_D = 2.5, 5.5     # unverified common stall size, perpendicular to the street
@@ -298,7 +339,7 @@ def villa_units_text(found):
 
 
 def villa_units_frontage_note(frontage):
-    """The frontage told against §4-1-4 (11), or '' when it is 12 m or more."""
+    """The frontage told against clause 1-4 (11), or '' when it is 12 m or more."""
     if frontage >= VILLA_UNITS_FRONTAGE_M - EPS:
         return ''
     return ('عرض الأرض على الشارع ' + _fmt(frontage) + ' م، أقل من ' + _fmt(VILLA_UNITS_FRONTAGE_M)
@@ -598,11 +639,10 @@ def resolve(plot, brief, requirements, option=None, program=None, brief_words=Fa
                    + '؛ عدّله حسب اشتراطات أمانة منطقتك.')
         setbacks[side], sources[side] = round(value, 2), 'default'
     coverage = p['max_coverage']
-    coverage_source = 'user'
+    coverage_source, coverage_upper = 'user', None
     if coverage is None:
-        coverage, coverage_source = d['coverage'], 'default'
-        assume('نسبة البناء القصوى ' + _fmt(coverage * 100) + '٪ — ' + d['coverage_ref']
-               + '. طُبّقت على كل الأدوار احتياطًا؛ عدّلها حسب اشتراطات أمانة منطقتك.')
+        coverage, coverage_source, coverage_upper = d['coverage'], 'default', d['coverage_upper']
+        assume('نسبة البناء القصوى ' + coverage_text(d) + '؛ عدّلها حسب اشتراطات أمانة منطقتك.')
 
     placement = p['parking']['placement']
     if placement == 'front_setback' and _parking_floor(program):
@@ -612,13 +652,13 @@ def resolve(plot, brief, requirements, option=None, program=None, brief_words=Fa
     if kind in (VILLA, VILLA_UNITS):
         regulatory = 1 if W * D <= 400 + 1e-9 else 2
         if with_units is not None:
-            # §4-1-4 (11): a space for every unit; (3): one more for an annex flat.
+            # Clause 1-4 (11): a space for every unit; (3): one more for an annex flat.
             regulatory += with_units['units'] - 1
     else:
         regulatory = math.ceil(d['parking_per_unit'] * units - 1e-9) if units else None
     required = p['parking']['count'] if p['parking']['count'] is not None else regulatory
     required_source = 'user' if p['parking']['count'] is not None else 'default'
-    parking_ref = d['parking_ref'] + ('، و§4-1-4 (11): موقف لكل وحدة سكنية' if with_units is not None else '')
+    parking_ref = d['parking_ref'] + ('، والبند 1-4 (11): موقف لكل وحدة سكنية' if with_units is not None else '')
     if placement == 'none':
         assume('لن يُخصَّص موقف في هذا المقترح بناءً على اختيارك؛ الاشتراط الافتراضي '
                + (str(regulatory) + ' مواقف' if regulatory is not None else 'غير محسوب')
@@ -671,7 +711,10 @@ def resolve(plot, brief, requirements, option=None, program=None, brief_words=Fa
             depth = math.floor(cap / (z1 - z0) * 100) / 100
             if primary == 'W': x1 = x0 + depth
             else: x0 = x1 - depth
-        assumptions.append('قُصّت المساحة القابلة للبناء من الخلف لتبقى ضمن نسبة البناء ' + _fmt(coverage * 100) + '٪.')
+        assumptions.append('قُصّت المساحة القابلة للبناء من الخلف لتبقى ضمن نسبة البناء ' + _fmt(coverage * 100) + '٪'
+                           + ('، وهي نسبة الدور الأرضي ومساحة البناء واحدة لكل الأدوار، فلا يستعمل المقترح نسبة '
+                              + _fmt(coverage_upper * 100) + '٪ المسموحة لما فوقه'
+                              if coverage_upper is not None and coverage_upper > coverage else '') + '.')
     envelope = [round(x0, 2), round(z0, 2), round(x1 - x0, 2), round(z1 - z0, 2)]   # outer faces
     footprint = None
     bw, bd = _confirmed(requirements, 'building_width_m'), _confirmed(requirements, 'building_depth_m')
@@ -720,7 +763,7 @@ def resolve(plot, brief, requirements, option=None, program=None, brief_words=Fa
             assumptions.append('تنبيه: ' + str(with_units['units']) + ' وحدات (' + villa_units_text(with_units) + ') على '
                                + (str(floors) + ' دورًا' if floors > 10 else str(floors) + ' أدوار' if floors > 2 else 'دورين' if floors == 2 else 'دور واحد')
                                + '. يذكر البند أن يكون كل دور وحدة سكنية مستقلة، ولا يذكر تقسيم الدور الواحد إلى أكثر من وحدة؛ '
-                               'تحقق من الأمانة أو البلدية — §4-1-4 (11).')
+                               'تحقق من الأمانة أو البلدية — البند 1-4 (11).')
     if placement == 'front_setback' and required > 0:
         capacity = max(0, int(math.floor((frontage - PATH_W) / stall_w + 1e-9)) - 1)
         if capacity < required:
@@ -768,7 +811,7 @@ def resolve(plot, brief, requirements, option=None, program=None, brief_words=Fa
         'street_width_m': street_width, 'street_width_source': width_source,
         'street_widths_m': widths, 'street_width_sources': width_sources,
         'setbacks_m': setbacks, 'setback_sources': sources, 'window_min_m': neighbor,
-        'max_coverage': coverage, 'coverage_source': coverage_source,
+        'max_coverage': coverage, 'coverage_source': coverage_source, 'max_coverage_upper': coverage_upper,
         'envelope': envelope, 'envelope_faces': faces, 'envelope_wall_t': ENVELOPE_WALL_T,
         'building_footprint': footprint,
         'parking': {'placement': placement, 'required': required, 'required_source': required_source,
@@ -1684,22 +1727,28 @@ def check(building, rules):
                              + ') — داخل الارتدادات: ' + '، '.join(str(r.get('id')) for r in out[:6])
                              + ('…' if len(out) > 6 else '') + '.' + _where(indices)})
     land = rules['land']['w'] * rules['land']['d']
-    # Audit ENG-09: the cited clause (DEFAULTS coverage_ref) limits the ground floor,
-    # and neither it nor the plot's data gives another storey a limit of its own. The
-    # ground floor is measured against the ratio; another storey is held to the same
-    # ratio as before, and its finding names it and says that this is an assumption.
-    cap = rules['max_coverage'] * land + 1e-6
+    # Audit ENG-09, FB-09 (D1-62): each storey is measured against the ratio its clause
+    # gives it: the ground floor's (2-4 (1), 1-4 (1)), the first and typical floors of an
+    # apartment building at 2-4 (2), a villa's first floor at 1-4 (2). A storey no clause
+    # or plot datum gives a ratio (a basement, a villa storey above the first, any storey
+    # under a ratio the user gave for the ground) is held to the ground ratio, and its
+    # finding says that this is an assumption.
     sized = [(sum(_covered(r, rooms) for rooms in [_rooms(building, l['template'])] for r in rooms), l) for l in levels]
     ground = next((s for s in sized if s[1].get('index') == 0), sized[0] if sized else None)
-    over = [s for s in sized if s[0] > cap]
+    over = []
+    for footprint, level in sized:
+        ratio, ref = coverage_limit(rules, 0 if ground is not None and level is ground[1] else level.get('index'))
+        if footprint > ratio * land + 1e-6:
+            over.append((footprint, level, ratio, ref))
     if over:
-        ground_over = any(s is ground for s in over)
-        footprint, level = ground if ground_over else max(over, key=lambda s: s[0])
+        ground_over = [o for o in over if ground is not None and o[1] is ground[1]]
+        footprint, level, ratio, ref = ground_over[0] if ground_over else max(over, key=lambda o: o[0] / land - o[2])
         message = ('مساحة الدور ' + _fmt(footprint) + ' م² = ' + _fmt(footprint / land * 100)
-                   + '٪ من الأرض، أكثر من نسبة البناء ' + _fmt(rules['max_coverage'] * 100) + '٪.')
-        if not ground_over:
-            message += (' لا تذكر بيانات الأرض حدًّا مختلفًا لغير الدور الأرضي، فطُبّقت النسبة نفسها على هذا'
-                        ' الدور احتياطًا؛ راجع ذلك مع أمانة منطقتك.')
+                   + '٪ من الأرض، أكثر من نسبة البناء ' + _fmt(ratio * 100) + '٪'
+                   + (' (' + ref + ')' if ref not in (None, 'ground') else '') + '.')
+        if ref is None:
+            message += (' لا تذكر بيانات الأرض حدًّا مختلفًا لهذا الدور، فطُبّقت عليه نسبة الدور الأرضي'
+                        ' احتياطًا؛ راجع ذلك مع أمانة منطقتك.')
         index = level.get('index')
         blocking.append({'code': 'PLOT_COVERAGE_EXCEEDED', 'severity': 'error',
                          'message': message + (_where([index]) if type(index) is int else '')})
@@ -1831,7 +1880,7 @@ def _parking_note(building, rows):
 
 def _villa_parking_note(building, rules):
     """B10: a villa with rental flats whose stalls do not fit where the defaults put them
-    is told the villa's own count (§4-1-4 (14) and a space for every further unit,
+    is told the villa's own count (clause 1-4 (14) and a space for every further unit,
     (11) and (3)) against the stalls the plan draws, never the 1.5 per flat of an
     apartment building. Never blocking."""
     found = rules.get('villa_units') or {}
@@ -1848,7 +1897,7 @@ def _villa_parking_note(building, rules):
     return [{'code': 'PLOT_PARKING_SHORTFALL', 'severity': 'advisory',
              'message': DEFAULT_NOTE + 'تحتاج الفيلا ' + stalls(required) + ' للسيارات ('
              + ('موقف للفيلا' if base == 1 else 'موقفان للفيلا') + ' وموقف لكل وحدة أخرى: '
-             + villa_units_text(found) + ' — ' + DEFAULTS[VILLA]['parking_ref'] + '، و§4-1-4 (11)'
+             + villa_units_text(found) + ' — ' + DEFAULTS[VILLA]['parking_ref'] + '، والبند 1-4 (11)'
              + ('، و(3) لشقة الملحق' if found.get('annex') else '') + ')، والمرسوم في المخطط '
              + (stalls(drawn) if drawn else 'لا شيء') + '، فينقص ' + stalls(required - drawn)
              + '. لا يمنع ذلك الاعتماد؛ راجعه مع الأمانة قبل طلب الترخيص.'}]
