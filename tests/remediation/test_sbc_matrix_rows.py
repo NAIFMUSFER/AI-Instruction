@@ -52,6 +52,9 @@ def packs_of(type_id):
     industrial = (P.PROGRAMS.get(type_id) or {}).get("domain") == "industrial"
     if type_id not in TR.SPEC["life_safety_skip_types"] and not industrial:
         ran.append("life_safety")
+    # Readiness FB-10 (D1-64): the dead-end measure runs on every type; it gives its code
+    # where a storey above the ground that needs two exits has a common corridor.
+    ran.append("dead_ends")
     if type_id in TR.SPEC["dwelling_types"]:
         ran.append("dwelling_zoning")
     return ran
@@ -137,11 +140,13 @@ class NotChecked(unittest.TestCase):
         self.assertEqual(plot["status"], "CHECKED")
         self.assertIn("لا باشتراطات أرضك", plot["status_ar"])
 
-    def test_dead_ends_and_healthcare_exits_read_not_checked(self):
-        # D1-16: the dead-end code is kept in shadow, so its row is never checked;
-        # D1-18 (refuted in part): clinic and hospital exits read not checked, since
-        # the healthcare pack computes no travel distance.
-        self.assertFalse(can_run("type_dead_ends", "office"))
+    def test_dead_ends_can_read_checked_and_healthcare_exits_read_not_checked(self):
+        # D1-16: the packs' dead-end code is kept in shadow; since readiness FB-10 (D1-64)
+        # acs_life_safety measures the dead ends on every type, so their row can be checked
+        # (the packs' own code still checks no row). D1-18 (refuted in part): clinic and
+        # hospital exits read not checked, since the healthcare pack computes no travel distance.
+        self.assertTrue(can_run("type_dead_ends", "office"))
+        self.assertNotIn("EGRESS_DEAD_END", TR.PACK_CODES["office"] | TR.PACK_CODES["life_safety"])
         self.assertTrue(can_run("type_exits", "office"))
         for type_id in ("clinic", "hospital", "apartment"):
             self.assertFalse(can_run("type_exits", type_id), type_id)

@@ -17,6 +17,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests' / 'remediation'))
+import acs_life_safety as LS
 import acs_plan_chunks as PC
 import acs_understand as U
 import acs_workspace_service as S
@@ -132,9 +133,10 @@ class DockLayout(unittest.TestCase):
         rooms(b)['receiving']['docks'] = [
             {'id': 'dock-n', 'edge': 'N', 'offset': 0.8, 'width': 3.0, 'height': 3.0, 'count': 5, 'pitch': 1.6}]
         found = WP.blocking_findings(b, None, [req('dock_count', 5)])
-        # QA 2026-12-08: the docks on the plot line and the missing personnel door are told too.
+        # QA 2026-12-08: the docks on the plot line are told too. Readiness FB-10: the
+        # missing personnel door blocks (acs_life_safety.RULES); the exits are not this test's.
         self.assertEqual([(f['code'], f['severity']) for f in found if f['severity'] == 'error'],
-                         [('WAREHOUSE_DOCKS_DO_NOT_FIT', 'error')])
+                         [('WAREHOUSE_DOCKS_DO_NOT_FIT', 'error'), ('WAREHOUSE_NO_PERSONNEL_EXIT', 'error')])
         self.assertIn('«receiving» على الواجهة الشمالية (عددها 5) لا يتسع لها جدار طوله 8 م', found[0]['message'])
         ws = PlanWorkspace(verifier=S.existing_geometry_verifier)
         rev = ws.propose(b, brief='synthetic', requirements=[req('dock_count', 5)], expected_head=None, note='t')
@@ -145,7 +147,7 @@ class DockLayout(unittest.TestCase):
         rooms(b)['receiving']['docks'] = [
             {'id': 'dock-n', 'edge': 'N', 'offset': 2.0, 'width': 3.0, 'height': 3.0, 'count': 2, 'pitch': 5.0}]
         def errors(found):
-            return [f['code'] for f in found if f['severity'] == 'error']
+            return [f['code'] for f in found if f['severity'] == 'error' and f.get('topic') != 'egress']
         self.assertEqual(errors(WP.blocking_findings(b, None, [req('dock_count', 2)])), ['WAREHOUSE_DOCKS_DO_NOT_FIT'])
         rooms(b)['receiving']['docks'][0]['pitch'] = 4.0
         self.assertEqual(errors(WP.blocking_findings(b, None, [req('dock_count', 2)])), [])
@@ -270,13 +272,20 @@ class ReviewNotes(unittest.TestCase):
         self.assertNotIn('WAREHOUSE_DOCK_ZONE_INTERIOR', codes(WP.check(b, [])))
 
     def test_egress_lower_bound_only_for_a_deep_single_block(self):
+        # Readiness FB-10: the walk is one of the exit findings ACS's review blocks on
+        # (blocking_findings), no longer a planning note of check().
         big = model(site=(400, 400), rooms=[('storage', [0, 0, 200, 200])])
-        notes = WP.check(big, [])
-        self.assertIn('WAREHOUSE_EGRESS_DISTANCE', codes(notes))
+        self.assertNotIn('WAREHOUSE_EGRESS_DISTANCE', codes(WP.check(big, [])))
+        found = [f for f in WP.blocking_findings(big, None, []) if f['code'] == 'WAREHOUSE_EGRESS_DISTANCE']
+        self.assertEqual([f['severity'] for f in found], ['advisory'], 'one storey with 11 m walls: told up to 122 m')
+        low = model(site=(400, 400), rooms=[('storage', [0, 0, 200, 200])], wall_h=6.0)
+        found = [f for f in WP.blocking_findings(low, None, []) if f['code'] == 'WAREHOUSE_EGRESS_DISTANCE']
+        self.assertEqual([f['severity'] for f in found], ['error'], 'past 76 m with 6 m walls')
+        self.assertIn(LS.CITED_AR, found[0]['message'])
         self.assertGreaterEqual(WP.farthest_from_exterior(big['floors']['ground']['rooms']), 95)
         small = model(site=(400, 400), rooms=[('storage', [0, 0, 140, 300])])
         self.assertLess(WP.farthest_from_exterior(small['floors']['ground']['rooms']), 71)
-        self.assertNotIn('WAREHOUSE_EGRESS_DISTANCE', codes(WP.check(small, [])))
+        self.assertNotIn('WAREHOUSE_EGRESS_DISTANCE', codes(WP.blocking_findings(small, None, [])))
 
     def test_not_a_warehouse_or_not_measurable_gives_nothing(self):
         b = model()
@@ -443,21 +452,25 @@ class Openings(unittest.TestCase):
 
     def test_the_audit_warehouse_had_no_exit_and_five_rooms_without_a_door(self):
         found = WP.blocking_findings(qa_warehouse(), QA_BRIEF, QA_LAND)
+        # Readiness FB-10: no personnel exit blocks (acs_life_safety.RULES, cited to the IBC 2015).
         self.assertEqual([(f['code'], f['severity']) for f in found if f['code'] != 'WAREHOUSE_TRUCKS_OUTSIDE_PLOT'],
-                         [('WAREHOUSE_NO_PERSONNEL_EXIT', 'advisory')] + [('WAREHOUSE_ROOM_NO_DOOR', 'error')] * 5)
+                         [('WAREHOUSE_NO_PERSONNEL_EXIT', 'error')] + [('WAREHOUSE_ROOM_NO_DOOR', 'error')] * 5)
         self.assertEqual([f['room_ref'][1] for f in found if f['code'] == 'WAREHOUSE_ROOM_NO_DOOR'],
                          ['office', 'prayer_room', 'bathroom_1', 'bathroom_2', 'guard_room'])
         self.assertIn('أبواب الأرصفة والشاحنات لا تُعدّ مخرجًا للأفراد', found[1]['message'])
         self.assertIn('«المكتب» غرفة مغلقة الجدران من كل جهة ولا باب لها', found[2]['message'])
         transcribed = WP.blocking_findings(qa_warehouse(), QA_BRIEF, QA_LAND, transcription=True)
-        self.assertEqual({f['severity'] for f in transcribed}, {'advisory'})
+        # A plan read from the owner's file: its docks and doors are told; its exits are held
+        # to the same rules as any plan (readiness FB-01, FB-10).
+        self.assertEqual({(f['code'], f['severity']) for f in transcribed if f['severity'] == 'error'},
+                         {('WAREHOUSE_NO_PERSONNEL_EXIT', 'error')})
         # The review says so: the topology alone stayed NOT_VERIFIED with no word.
         ws = PlanWorkspace(verifier=S.existing_geometry_verifier)
         rev = ws.propose(qa_warehouse(), brief=QA_BRIEF, requirements=QA_LAND, expected_head=None, note='t')
         review = ws.review(rev.id)
         self.assertFalse(review['can_approve'])
-        # FB-01: no personnel exit stops acceptance (the interim exit gate); it is an
-        # issue of the review now, no longer an advisory.
+        # No personnel exit blocks approval (readiness FB-10, which replaced FB-01's interim
+        # exit gate): an issue of the review, not an advisory.
         self.assertLessEqual({'WAREHOUSE_ROOM_NO_DOOR', 'WAREHOUSE_TRUCKS_OUTSIDE_PLOT', 'WAREHOUSE_NO_PERSONNEL_EXIT'},
                              set(codes(review['issues'])))
         self.assertIn('WAREHOUSE_SETBACKS_NOT_STATED', codes(review['advisories']))
@@ -513,11 +526,12 @@ class Openings(unittest.TestCase):
         self.assertNotIn('WAREHOUSE_ROOM_NO_DOOR', codes(found))         # the review traces access itself
         hall = [f for f in found if f['code'] == 'WAREHOUSE_HALL_NO_EXIT']
         self.assertEqual([(f['severity'], f['room_ref']) for f in hall], [('advisory', ['ground', 'storage_hall'])])
-        # A dock or truck door is not a personnel exit.
+        self.assertIn(LS.PLANNING_AR, hall[0]['message'], 'an uncited value: ACS planning note')
+        # A dock or truck door is not a personnel exit; none at all blocks (readiness FB-10).
         rooms(b)['office']['doors'] = [{'id': 'o1', 'edge': 'N', 'offset': 3.0, 'width': 0.9, 'height': 2.1}]
         rooms(b)['storage_hall']['doors'] = [{'id': 'r1', 'edge': 'E', 'offset': 10, 'width': 4.0, 'height': 4.5,
                                               'kind': 'roller'}]
-        self.assertIn(('WAREHOUSE_NO_PERSONNEL_EXIT', 'advisory'),
+        self.assertIn(('WAREHOUSE_NO_PERSONNEL_EXIT', 'error'),
                       [(f['code'], f['severity']) for f in WP.blocking_findings(b, QA_BRIEF, [])])
 
 

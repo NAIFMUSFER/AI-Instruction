@@ -1,0 +1,547 @@
+"""Readiness FB-10 (D1-15, D1-32, D1-64; values D1-21): the exit rules that block.
+
+Replaces FB-01's interim acceptance gate. acs_life_safety.RULES names each exit
+rule's value and the clause it comes from: a rule the repository cites to the
+IBC 2015 (the base code of SBC 201-2018) blocks approval, and its note says the
+value is not yet matched with the Saudi text; a value that is not cited, or that
+depends on what a plan does not state, is checked and told as ACS's planning
+note. Setting a row's "verified" is the one change that makes it block.
+
+- Too few stairs (EXIT_COUNT) and stairs too close (EXIT_SEPARATION) block on
+  every path: quick generation, the AI designer, an uploaded drawing and an AI
+  edit. The plan is still saved and shown as a draft.
+- A warehouse's exits follow the hall's people and the walk to the nearest:
+  none, too few, or a walk past the limit blocks; quick generation places them.
+- The dead-end corridors are measured on every type and stay advisory.
+- The quick generator plans a second stair from four storeys, and the AI
+  designer is asked for one.
+- A version approved before keeps its approval; a re-review may show notes.
+
+Synthetic buildings and short synthetic lines only. No network and no paid call:
+the job runner and the provider entry are fakes.
+Run: ACS_ENV=test PYTHONPATH=.:tests/remediation python3 tests/remediation/test_exit_rules_block.py
+"""
+from __future__ import annotations
+
+import copy
+import importlib
+import json
+import os
+import re
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(HERE))
+os.environ.setdefault("ACS_ENV", "test")
+
+import acs_agent_designer as AD  # noqa: E402
+import acs_designer_workspace as DW  # noqa: E402
+import acs_floor_program as F  # noqa: E402
+import acs_life_safety as LS  # noqa: E402
+import acs_plan_sources as SRC  # noqa: E402
+import acs_plot_rules as P  # noqa: E402
+import acs_type_review as TR  # noqa: E402
+import acs_understand as U  # noqa: E402
+import acs_workspace_service as S  # noqa: E402
+import warehouse_planning as WP  # noqa: E402
+from acs_plan_bridge import existing_geometry_verifier  # noqa: E402
+from acs_plan_lock_binding import PlanLockWorkspace  # noqa: E402
+from acs_plan_persisted_commands import execute_persisted_plan_command  # noqa: E402
+from acs_plan_review import PlanError  # noqa: E402
+from acs_plan_store import SQLitePlanStore  # noqa: E402
+from acs_plan_store_port import SQLitePlanStoreAdapter  # noqa: E402
+from acs_residential_manifest import manifest  # noqa: E402
+from test_chat_edit_launch import provider  # noqa: E402
+from test_trial_type_gate import ACTOR, JOB, PROJECT, SOURCE, Runner, generate, picture, source_row  # noqa: E402
+
+CORPUS = HERE / "fixtures" / "study_182" / "models.json"
+# Written for this test.
+FLATS_BRIEF = "عمارة سكنية من خمسة أدوار فيها درج واحد ومصعد، وفي كل دور شقتان."
+HALL_BRIEF = "مستودع من صالة واحدة 150 × 150 م بارتفاع 8 م، وستة أبواب تحميل على الواجهة الشمالية."
+UPLOAD_BRIEF = "اقرأ مخططي المرفوع كما هو"
+OFFICE_BRIEF = "مبنى مكاتب من ثلاثة أدوار وممر في الوسط."
+
+
+def corpus(case):
+    rows = json.loads(CORPUS.read_text(encoding="utf-8"))["models"]
+    return copy.deepcopy(next(r["model"] for r in rows if r["case"] == case))
+
+
+def five_storey_flats():
+    """The study corpus's three-storey block of flats (one stair; approvable as it
+    is), raised to five storeys by repeating its typical floor."""
+    model = corpus("apartments-11")
+    levels = [level for level in model["levels"] if level.get("kind") != "roof"]
+    top = levels[-1]
+    for index in range(len(levels), 5):
+        level = {k: v for k, v in top.items() if k != "elevation"}
+        level["index"] = index
+        if "id" in level:
+            level["id"] = "L%d" % index
+        levels.append(level)
+    model["levels"] = levels
+    return model
+
+
+def one_hall_warehouse(staff_door=True):
+    doors = [{"id": "staff_door", "edge": "W", "offset": 6.5, "width": 1.0, "height": 2.1,
+              "material": "steel"}] if staff_door else []
+    return {"meta": {"type": "warehouse"}, "site": {"w": 154, "d": 154}, "wall_t": 0.2, "wall_h": 8.0,
+            "floor_height": 8.2, "levels": [{"id": "L0", "index": 0, "name": "الدور الأرضي", "template": "ground"}],
+            "floors": {"ground": {"rooms": [{
+                "id": "hall", "name": "صالة المستودع", "role": "storage", "rect": [2, 2, 150, 150],
+                "doors": doors, "windows": [],
+                "docks": [{"id": "docks_n", "edge": "N", "offset": 5.0, "width": 3.0, "height": 3.0,
+                           "count": 6, "pitch": 9.0}]}]}}}
+
+
+def door(edge, offset, width=1.0):
+    return {"edge": edge, "offset": offset, "width": width, "height": 2.1}
+
+
+def corridor_floor(unit=None, kind="office"):
+    """One 40 x 20 m storey: a 2 m corridor along it with rooms either side, a stair at its
+    west end and one in the middle; its east 18.5 m runs on past both, with doors onto it."""
+    def r(rid, role, rect, **extra):
+        out = {"id": rid, "name": rid, "role": role, "rect": rect, "doors": [], "windows": []}
+        if unit and role not in ("stairs", "corridor"):
+            out["unit_id"] = unit
+        return dict(out, **extra)
+    north = [r("room_n%d" % i, kind, [10 * i, 0, 10, 8]) for i in range(4)]
+    return [r("corridor", "corridor", [0, 8, 40, 2],
+              doors=[door("N", 5), door("N", 15), door("N", 25), door("N", 35),
+                     door("S", 1.5), door("S", 11), door("S", 21.5), door("S", 30)]),
+            r("stair_1", "stairs", [0, 10, 3, 6]), r("room_s1", kind, [3, 10, 17, 10]),
+            r("stair_2", "stairs", [20, 10, 3, 6]), r("room_s2", kind, [23, 10, 17, 10])] + north
+
+
+def corridor_building(kind, storeys, unit=None, room_role="office"):
+    return {"meta": {"type": kind}, "site": {"w": 40, "d": 20}, "floor_height": 3.2, "wall_t": 0.2,
+            "levels": [{"id": "L%d" % i, "index": i, "template": "typ"} for i in range(storeys)],
+            "floors": {"typ": {"rooms": corridor_floor(unit, room_role)}}}
+
+
+def program(model):
+    """(brief, requirements) that confirm the plan's own programme (its room area),
+    so that nothing but its own checks can hold it."""
+    occupied = [level for level in model["levels"] if level.get("kind") != "roof"]
+    area = sum(r["rect"][2] * r["rect"][3] for level in occupied for r in model["floors"][level["template"]]["rooms"])
+    return ("Synthetic total canonical room area %s square metres." % area,
+            [{"id": "area", "metric": "building_target_area_m2", "expected": area, "source": "requested",
+              "evidence": str(area)}])
+
+
+def req(rid, metric, expected, role=None):
+    row = {"id": rid, "metric": metric, "expected": expected, "confirmed": True, "source": "inferred"}
+    if role:
+        row["role"] = role
+    return row
+
+
+def flat_rows(levels, units, per_level=2):
+    out = [req("w", "site_width_m", 20), req("d", "site_depth_m", 25), req("l", "level_count", levels),
+           req("u", "unit_count", units), req("pl", "unit_count_per_level", per_level)]
+    for role, n in (("bedroom", 2), ("living", 1), ("kitchen", 1), ("bathroom", 2), ("majlis", 0)):
+        out += [req("t-" + role, "room_count", n * units, role), req("u-" + role, "room_count_per_unit", n, role)]
+    return out
+
+
+# (name, plan, brief, the blocking codes it must show)
+CASES = (("flats", five_storey_flats, FLATS_BRIEF, {"EXIT_COUNT"}),
+         ("hall", one_hall_warehouse, HALL_BRIEF, {"WAREHOUSE_EXITS_SHORT", "WAREHOUSE_EGRESS_DISTANCE"}),
+         ("hall without a door", lambda: one_hall_warehouse(False), HALL_BRIEF, {"WAREHOUSE_NO_PERSONNEL_EXIT"}))
+# The type the owner chooses before his drawing is read (an upload needs one).
+UPLOAD_TYPE = {"flats": "apartment", "hall": "warehouse", "hall without a door": "warehouse"}
+
+
+class TheRuleTable(unittest.TestCase):
+    def test_each_rule_names_its_value_and_source_and_whether_it_blocks(self):
+        for code, row in LS.RULES.items():
+            with self.subTest(code=code):
+                self.assertTrue(row["value"])
+                self.assertTrue(row.get("source") or row.get("intended_source"))
+                self.assertIs(row["verified"], False, "no value is confirmed against the Saudi text yet (D1-21)")
+                self.assertEqual(bool(row.get("source")), row["cited"], "a cited rule names its clause")
+        blocking = {code for code in LS.RULES if LS.blocks(code)}
+        self.assertEqual(blocking, {"EXIT_COUNT", "EXIT_SEPARATION", "WAREHOUSE_EGRESS_DISTANCE",
+                                    "WAREHOUSE_EXITS_SHORT", "WAREHOUSE_NO_PERSONNEL_EXIT",
+                                    "STAIR_FLIGHT_DISCONTINUOUS"})
+        # FB-12/13's rules in the same table: the stair width and a lift into the stair
+        # room are cited but held; a stair that cannot be walked is a drawing fact.
+        self.assertFalse(LS.blocks("STAIR_MAIN_WIDTH") or LS.blocks("LIFT_OPENS_INTO_STAIR"))
+        self.assertEqual({code for code in LS.RULES if LS.RULES[code].get("fact")}, {"STAIR_FLIGHT_DISCONTINUOUS"})
+        self.assertFalse(LS.blocks("EGRESS_DEAD_END"), "cited, but held: it depends on sprinklers and use")
+        self.assertFalse(LS.blocks("WAREHOUSE_HALL_NO_EXIT"), "not cited")
+        print("PASS: every exit rule names its value and source; cited ones block")
+
+    def test_the_type_rule_file_follows_the_table(self):
+        self.assertLessEqual({"EXIT_COUNT", "EXIT_SEPARATION"}, set(TR.SPEC["blocking"]))
+        self.assertIn("EGRESS_DEAD_END", TR.SPEC["advisory"])
+        self.assertEqual(TR.SPEC["blocking_withheld"], {}, "the stale reason (a reference block not in the product) is gone")
+        for key in ("interim_gate", "interim_gate_note"):
+            self.assertNotIn(key, TR.SPEC, "FB-01's interim gate is replaced")
+        for code in TR.SHOWN & set(LS.RULES):
+            self.assertEqual(code in TR.BLOCKING, LS.blocks(code), code)
+            self.assertEqual(code in TR.SPEC["blocking"], LS.blocks(code), "the file says what the table says: " + code)
+        self.assertFalse(hasattr(TR, "GATE_CODES") or hasattr(TR, "gate_item"))
+        print("PASS: acs_type_review.json agrees with acs_life_safety.RULES")
+
+    def test_each_note_says_where_the_value_comes_from_in_plain_arabic(self):
+        self.assertEqual(LS.note_ar("EXIT_COUNT"), LS.CITED_AR)
+        self.assertEqual(LS.note_ar("EGRESS_DEAD_END"), LS.PLANNING_AR)
+        self.assertEqual(LS.note_ar("STAIR_FIT"), "", "a rule outside the table says nothing more")
+        self.assertIn("ليست بندًا فيه", LS.PLANNING_AR, "never that the Saudi code requires it")
+        self.assertIn("ملاحظة تخطيطية من ACS", LS.PLANNING_AR)
+        self.assertIn("لم يراجعها مكتب هندسي مرخّص", LS.CITED_AR)
+        for text in (LS.CITED_AR, LS.PLANNING_AR, LS.SECOND_STAIR_NOTE, LS.SECOND_STAIR_PROMPT.split("role=")[0]):
+            self.assertNotRegex(text.replace("ACS", ""), r"[A-Za-z]{3,}", text)
+        print("PASS: a blocking rule cites the code it comes from; an advisory one is ACS's planning note")
+
+    def test_one_change_makes_an_advisory_rule_block(self):
+        model = corridor_building("office", 3)
+        self.assertEqual([(f["code"], f["blocking"]) for f in LS.dead_ends(model)], [("EGRESS_DEAD_END", False)])
+        verified = dict(LS.RULES["EGRESS_DEAD_END"], verified=True)
+        try:
+            with patch.dict(LS.RULES, {"EGRESS_DEAD_END": verified}):
+                self.assertTrue(LS.blocks("EGRESS_DEAD_END"))
+                self.assertEqual(LS.note_ar("EGRESS_DEAD_END"), "")
+                self.assertEqual([f["blocking"] for f in LS.dead_ends(model)], [True])
+                importlib.reload(TR)
+                self.assertIn("EGRESS_DEAD_END", TR.BLOCKING)
+                found = TR.review(model, OFFICE_BRIEF)
+                self.assertIn("EGRESS_DEAD_END", [f["code"] for f in found["blocking"]])
+        finally:
+            importlib.reload(TR)
+        self.assertNotIn("EGRESS_DEAD_END", TR.BLOCKING)
+        print("PASS: verified: true is the one change that makes an advisory exit rule block")
+
+
+class Gate(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+
+    def store(self, name):
+        db = SQLitePlanStore(Path(self.temp.name) / (name.replace(" ", "_") + ".sqlite3"))
+        db.create_project(PROJECT, owner_id=ACTOR)
+        return SQLitePlanStoreAdapter(db)
+
+    def approve(self, st, head, **extra):
+        return execute_persisted_plan_command(
+            st, PROJECT, dict({"action": "approve", "expected_head": head, "confirmed": True,
+                               "acknowledge_concept_only": True}, **extra),
+            actor_id=ACTOR, verifier=S.existing_geometry_verifier)
+
+    def assertHeldAsDraft(self, st, head, codes, **approve_extra):
+        """Saved and shown as a draft; each exit finding blocks and ends with where its
+        rule comes from; approval is refused; the version stays a draft."""
+        view = S.view(st, PROJECT, ACTOR)
+        self.assertEqual(view["head"], head, "the plan is saved and is the version shown")
+        self.assertEqual([h["state"] for h in view["history"] if h["revision_id"] == head], ["DRAFT"])
+        self.assertTrue(view["review_packet"], "the draft's review is there to read")
+        self.assertNotIn("acceptance_gate", view, "FB-01's interim gate is replaced")
+        blocking = {f["code"]: f for f in view["review_findings"] if f.get("severity") != "advisory"}
+        self.assertLessEqual(codes, set(blocking), sorted(blocking))
+        for code in codes:
+            self.assertTrue(blocking[code]["message"].endswith(LS.CITED_AR), blocking[code]["message"])
+            self.assertNotRegex(blocking[code]["message"], r"[A-Za-z]{3,}", "plain Arabic, no code names")
+        self.assertFalse(view["authority"]["can_approve_concept"])
+        with self.assertRaises(PlanError) as refused:
+            self.approve(st, head, **approve_extra)
+        self.assertEqual(refused.exception.code, "PLAN_NOT_READY")
+        after = S.view(st, PROJECT, ACTOR)
+        self.assertEqual(after["head"], head)
+        self.assertEqual([h["state"] for h in after["history"]], ["DRAFT"] * len(after["history"]))
+        self.assertIsNone(after["baseline"], "nothing approved")
+
+
+class EveryPathBlocksTheSameExits(Gate):
+    def test_quick_generation(self):
+        for name, build, brief, codes in CASES:
+            with self.subTest(name):
+                st = self.store(name)
+                runner = Runner(build())
+                # Reviewed before it ends, the quick generation ends «needs repair»: the
+                # draft saved, the exit finding in its list.
+                with self.assertRaises(S.PlanNeedsRepair) as needs:
+                    S.generate_and_save(st, PROJECT, ACTOR, generate(brief), runner=runner)
+                head = needs.exception.revision_id
+                self.assertLessEqual(codes, {b["code"] for b in needs.exception.blocking})
+                self.assertEqual(len(runner.calls), 1, "one generation, saved, not retried or discarded")
+                self.assertHeldAsDraft(st, head, codes)
+        print("PASS: quick generation saves the draft and its exit findings block approval")
+
+    def test_the_ai_designer(self):
+        for name, build, brief, codes in CASES:
+            with self.subTest(name):
+                st = self.store(name)
+                row = {"id": JOB, "expected_head": None, "resume_command": {"brief": brief}}
+                head = DW.admit(st, PROJECT, ACTOR, row, AD.normalise_building(build()))
+                self.assertHeldAsDraft(st, head, codes)
+        print("PASS: the AI designer's design is saved as a draft and its exit findings block")
+
+    def test_an_uploaded_drawing(self):
+        for name, build, _brief, codes in CASES:
+            with self.subTest(name):
+                st = self.store(name)
+                with patch.object(SRC, "read_source", return_value=(source_row(), picture())), \
+                        patch.object(SRC, "prior_reading", return_value=None):
+                    head = S.generate_and_save(st, PROJECT, ACTOR,
+                                               generate(UPLOAD_BRIEF, source_id=SOURCE, source_mode="preserve",
+                                                        building_type=UPLOAD_TYPE[name]),
+                                               runner=Runner(build()))
+                self.assertHeldAsDraft(st, head, codes, acknowledge_transcription=True)
+        print("PASS: an uploaded drawing is held to the same exit rules")
+
+    def test_an_ai_edit_of_the_draft(self):
+        import acs_generation_job as JOBS
+
+        def rename(building):
+            for floor in building["floors"].values():
+                for room in floor["rooms"]:
+                    if room.get("id") == "hall":
+                        room["name"] = "صالة التخزين"
+        st = self.store("edit")
+        with self.assertRaises(S.PlanNeedsRepair) as needs:
+            S.generate_and_save(st, PROJECT, ACTOR, generate(HALL_BRIEF), runner=Runner(one_hall_warehouse()))
+        first = needs.exception.revision_id
+        with patch("acs_generation_job.default_runner", return_value=JOBS.JobRunner(executor="thread")), \
+                patch.object(U, "call_llm", side_effect=provider(rename)):
+            head = S.chat_and_save(st, PROJECT, ACTOR, {
+                "action": "chat_edit", "job_id": JOB, "expected_head": first, "confirmed": True,
+                "max_provider_calls": 3, "notes": [{"text": "سمّ الصالة صالة التخزين"}]})
+        self.assertNotEqual(head, first, "the edit is saved as a new version")
+        self.assertEqual(len(S.view(st, PROJECT, ACTOR)["history"]), 2)
+        self.assertHeldAsDraft(st, head, {"WAREHOUSE_EGRESS_DISTANCE"})
+        print("PASS: an AI edit of a held draft is saved; its exit findings block too")
+
+
+class OnlyTheExitRulesHoldThesePlans(Gate):
+    def test_the_exit_finding_is_the_only_thing_that_holds_each_plan(self):
+        for name, build, _brief, codes in CASES:
+            with self.subTest(name):
+                model = build()
+                text, requirements = program(model)
+                ws = PlanLockWorkspace(existing_geometry_verifier)
+                rev = ws.propose(copy.deepcopy(model), brief=text, requirements=requirements,
+                                 expected_head=None, note="t")
+                review = ws.review(rev.id)
+                self.assertFalse(review["can_approve"])
+                self.assertEqual({i["code"] for i in review["issues"]} - codes, set(), review["issues"])
+                with patch.dict(LS.RULES, {code: dict(LS.RULES[code], held="for this test") for code in LS.RULES}), \
+                        patch.object(TR, "BLOCKING", TR.BLOCKING - set(LS.RULES)):
+                    rev = ws.propose(copy.deepcopy(model), brief=text, requirements=requirements,
+                                     expected_head=rev.id, note="t2")
+                    self.assertTrue(ws.review(rev.id)["can_approve"], ws.review(rev.id)["issues"])
+        print("PASS: the exit finding alone holds each plan")
+
+    def test_a_version_approved_before_keeps_its_approval(self):
+        """A version approved before FB-10 is not judged again by it; a re-review
+        tells the rule as a note."""
+        model = five_storey_flats()
+        text, requirements = program(model)
+        ws = PlanLockWorkspace(existing_geometry_verifier)
+        with patch.object(TR, "BLOCKING", TR.BLOCKING - {"EXIT_COUNT"}):
+            rev = ws.propose(model, brief=text, requirements=requirements, expected_head=None, note="t")
+            ws.approve(rev.id, expected_head=rev.id, actor_label="before FB-10", confirmed=True,
+                       acknowledge_concept_only=True)
+        review = ws.review(rev.id)
+        self.assertTrue(review["can_approve"], review["issues"])
+        self.assertIn("EXIT_COUNT", [a["code"] for a in review["advisories"]], "told, never blocking")
+        # A new draft of the same plan is held.
+        rev2 = ws.propose(copy.deepcopy(model), brief=text, requirements=requirements, expected_head=rev.id, note="t2")
+        self.assertIn("EXIT_COUNT", [i["code"] for i in ws.review(rev2.id)["issues"]])
+        print("PASS: a version approved before keeps its approval; a new draft is held")
+
+    def test_one_villa_or_house_may_keep_one_stair(self):
+        """IBC 2015 1006.3.2 item 4 (R-3): the second stair is for a building of flats."""
+        flats = corridor_building("residential", 4, unit="apartment_1", room_role="bedroom")
+        for floor in flats["floors"].values():
+            floor["rooms"] = [r for r in floor["rooms"] if r["id"] != "stair_2"]
+        self.assertEqual([f["code"] for f in LS.check(flats) if f["code"] == "EXIT_COUNT"], ["EXIT_COUNT"])
+        villa = copy.deepcopy(flats)
+        villa["meta"]["type"] = "villa"
+        self.assertNotIn("EXIT_COUNT", [f["code"] for f in LS.check(villa)])
+        villa["floors"]["typ"]["rooms"][-1]["unit_id"] = "apartment_2"
+        self.assertIn("EXIT_COUNT", [f["code"] for f in LS.check(villa)], "two flats on a storey: a building of flats")
+        print("PASS: one villa keeps one stair; a building of flats needs two from the fourth storey")
+
+
+class Warehouses(unittest.TestCase):
+    def test_exits_follow_the_halls_people(self):
+        self.assertEqual([WP.exits_required(n) for n in (1, 49, 50, 500, 501, 1000, 1001)], [1, 1, 2, 2, 3, 3, 4])
+        hall = one_hall_warehouse()["floors"]["ground"]["rooms"]
+        self.assertEqual(WP.occupant_load(hall), 484, "150 x 150 m of storage at 46.5 m2 a person")
+        print("PASS: the exits a hall needs follow its people (46.5 m2 a person in storage)")
+
+    def test_quick_generation_places_enough_exits_and_the_review_passes_them(self):
+        for staff in (True, False):
+            with self.subTest(staff_door=staff):
+                out, notes = WP.place_openings(one_hall_warehouse(staff))
+                rooms = out["floors"]["ground"]["rooms"]
+                exits = WP.personnel_exits_of(rooms)
+                self.assertGreaterEqual(len(exits), WP.exits_required(WP.occupant_load(rooms)))
+                travel, _ = WP.egress_measure(rooms)
+                self.assertLessEqual(travel[0], WP.EGRESS_TRAVEL_ONE_STOREY_M)
+                self.assertFalse([f for f in WP.blocking_findings(out, HALL_BRIEF, [])
+                                  if f["severity"] == "error" and f["topic"] == "egress"])
+                self.assertTrue(any("بعدد يتبع مساحة الصالة ومسافة الهروب" in n for n in notes), notes)
+                self.assertEqual(WP.place_openings(out), (out, []), "deterministic and idempotent")
+        print("PASS: quick generation places as many exits as the hall's people and walk need")
+
+    def test_the_walk_blocks_above_its_limit(self):
+        hall = one_hall_warehouse()
+        found = {f["code"]: f for f in WP.blocking_findings(hall, HALL_BRIEF, [])}
+        self.assertEqual(found["WAREHOUSE_EGRESS_DISTANCE"]["severity"], "error")
+        self.assertIn("والحد 122 م", found["WAREHOUSE_EGRESS_DISTANCE"]["message"], "one storey with 8 m walls")
+        low = one_hall_warehouse()
+        low["wall_h"] = 6.0
+        self.assertIn("والحد 76 م", {f["code"]: f for f in WP.blocking_findings(low, HALL_BRIEF, [])}
+                      ["WAREHOUSE_EGRESS_DISTANCE"]["message"])
+        self.assertEqual(found["WAREHOUSE_EXITS_SHORT"]["severity"], "error")
+        self.assertIn("ويتسع لنحو 484 شخصًا", found["WAREHOUSE_EXITS_SHORT"]["message"])
+        self.assertIn("فيلزمه مخرجان على الأقل", found["WAREHOUSE_EXITS_SHORT"]["message"])
+        self.assertNotIn("WAREHOUSE_EGRESS_DISTANCE", [n["code"] for n in WP.check(hall, [])],
+                         "a finding of the review, no longer a planning note")
+        print("PASS: a walk past 76 m (122 m on one tall storey) blocks")
+
+
+class DeadEnds(unittest.TestCase):
+    def test_measured_on_every_type_above_the_ground_and_advisory(self):
+        cases = (("office", OFFICE_BRIEF, corridor_building("office", 3), "الدور الأول"),
+                 ("school", "مدرسة من ثلاثة أدوار", corridor_building("school", 3, room_role="classroom"),
+                  "الدور الأول"),
+                 ("flats", "عمارة سكنية من خمسة أدوار",
+                  corridor_building("residential", 5, unit="apartment_1", room_role="bedroom"), "الدور الثالث"))
+        for name, brief, model, storey in cases:
+            with self.subTest(name):
+                [item] = LS.dead_ends(model)
+                self.assertFalse(item["blocking"])
+                self.assertIn("«corridor» في %s ممر مسدود الطرف: يمتد نحو 18.5 م" % storey, item["ar"])
+                result = TR.review(model, brief)
+                [shown] = [f for f in result["advisory"] if f["code"] == "EGRESS_DEAD_END"]
+                self.assertTrue(shown["message"].endswith(LS.PLANNING_AR), shown["message"])
+                self.assertNotIn("EGRESS_DEAD_END", [f["code"] for f in result["blocking"]])
+                self.assertIn("type_dead_ends", result["checks"], "its row reads checked")
+        print("PASS: the dead-end corridors are measured on every type, advisory")
+
+    def test_a_warehouses_upper_office_storey_is_measured_too(self):
+        office = corridor_building("office", 2)
+        model = one_hall_warehouse()
+        model["levels"].append({"id": "L1", "index": 1, "template": "offices"})
+        model["floors"]["offices"] = office["floors"]["typ"]
+        ran, found, _ = TR.findings(model, HALL_BRIEF)
+        self.assertIn("dead_ends", ran)
+        self.assertIn("EGRESS_DEAD_END", [f["code"] for f in found])
+        print("PASS: a warehouse's office storey has its dead ends measured")
+
+    def test_what_is_not_measured_reads_not_checked(self):
+        one = corridor_building("office", 1)
+        self.assertEqual(LS.dead_ends(one), [], "the ground storey's ways out are its outside doors")
+        self.assertNotIn("type_dead_ends", TR.review(one, "مبنى مكاتب من دور واحد")["checks"])
+        unmarked = corridor_building("residential", 5, room_role="bedroom")
+        self.assertEqual(LS.dead_ends(unmarked), [], "flats not marked: no common corridor to tell apart")
+        self.assertFalse(LS.dead_ends_measured(unmarked))
+        flat_corridor = corridor_building("residential", 5, unit="apartment_1", room_role="bedroom")
+        for room in flat_corridor["floors"]["typ"]["rooms"]:
+            room["unit_id"] = "apartment_1"
+        self.assertEqual(LS.dead_ends(flat_corridor), [], "a flat's own corridor is never one (plan B7)")
+        three = corridor_building("residential", 3, unit="apartment_1", room_role="bedroom")
+        self.assertEqual(LS.dead_ends(three), [], "a storey with one exit has no dead end to measure")
+        print("PASS: a storey with nothing to measure says so")
+
+    def test_the_old_measures_are_gone(self):
+        self.assertNotIn("PLOT_DEAD_END_CORRIDOR", (ROOT / "acs_plot_rules.py").read_text(encoding="utf-8"))
+        self.assertNotIn("PLOT_DEAD_END_CORRIDOR", (ROOT / "public/app/core/plot-rules.mjs").read_text(encoding="utf-8"))
+        self.assertIn("EGRESS_DEAD_END", TR.REPLACED, "the packs' own count stays in shadow")
+        self.assertNotRegex((ROOT / "acs_life_safety.py").read_text(encoding="utf-8"),
+                            r"(?m)^\s*(?:import|from)\s+acs_typology_", "the sandbox copy keeps to the standard library")
+        print("PASS: the plot rules' and packs' dead-end measures are replaced")
+
+
+class Generation(unittest.TestCase):
+    def test_the_manifest_plans_a_second_stair_from_four_storeys(self):
+        brief = "عمارة سكنية من ٤ أدوار"
+        four = manifest(brief, flat_rows(4, 8))
+        stairs = sorted({z["core_id"] for z in four["zones"] if z["role"] == "stairs"})
+        self.assertEqual(stairs, ["stairs_core", "stairs_core_2"])
+        self.assertIn(LS.SECOND_STAIR_NOTE, four["envelope"]["meta"]["assumptions"])
+        three = manifest("عمارة سكنية من ٣ أدوار", flat_rows(3, 6))
+        self.assertEqual(sorted({z["core_id"] for z in three["zones"] if z["role"] == "stairs"}), ["stairs_core"])
+        self.assertNotIn(LS.SECOND_STAIR_NOTE, three["envelope"]["meta"]["assumptions"])
+        rules = P.resolve({"streets": [], "setbacks_m": {}, "parking": {"placement": "pilotis"},
+                           "landing_entries": False}, brief, flat_rows(4, 6), "A")
+        plotted = manifest(brief, flat_rows(4, 6), rules)
+        by_template = {}
+        for z in plotted["zones"]:
+            if z["role"] == "stairs":
+                by_template.setdefault(z["template"], set()).add(z["core_id"])
+        self.assertTrue(by_template)
+        self.assertTrue(all(cores == {"stairs_core", "stairs_core_2"} for cores in by_template.values()), by_template)
+        self.assertIn(LS.SECOND_STAIR_NOTE, plotted["envelope"]["meta"]["assumptions"])
+        print("PASS: the quick generator's zones carry a second stair from four storeys")
+
+    def test_a_confirmed_floor_program_of_four_storeys_gets_its_second_stair(self):
+        import acs_brief_reader as B
+        fixtures = HERE / "fixtures" / "brief_reader"
+        prog = json.loads((fixtures / "owner_program.json").read_text(encoding="utf-8"))
+        prog["levels"].append(copy.deepcopy(prog["levels"][-1]))
+        prog = B.validate_program(prog)
+        brief = (fixtures / "owner_brief.txt").read_text(encoding="utf-8")
+        rows = [{"id": m, "metric": m, "expected": v, "confirmed": True, "source": "inferred",
+                 "evidence": m + ": " + str(v)}
+                for m, v in (("site_width_m", 20), ("site_depth_m", 25), ("level_count", len(prog["levels"])),
+                             ("building_width_m", 13), ("building_depth_m", 16))] + F.requirement_rows(prog)
+        m = F.manifest(prog, brief, rows)
+        self.assertIsNotNone(m)
+        second = [z for z in m["zones"] if z.get("core_id") == "stairs_core_2"]
+        self.assertEqual(len(second), len({l["template"] for l in m["envelope"]["levels"]}))
+        planned = {r["id"] for _, rooms, _ in m["results"] for r in rooms}
+        self.assertFalse(planned & {z["id"] for z in second}, "the planner places it, away from the first")
+        self.assertIn(LS.SECOND_STAIR_NOTE, m["envelope"]["meta"]["assumptions"])
+        print("PASS: a confirmed floor program of four storeys gets a second stair zone")
+
+    def test_the_planner_prompt_asks_for_it(self):
+        seen = []
+
+        def stop(text, **kw):
+            seen.append(text)
+            raise RuntimeError("stop")
+        for levels, asked in ((4, True), (3, False)):
+            seen.clear()
+            brief = "عمارة سكنية من %d أدوار فيها قبو" % levels   # «قبو»: no manifest, the full outline
+            with patch.object(U, "call_llm", side_effect=stop), self.assertRaises(Exception):
+                S.generate_plan_candidate(brief, flat_rows(levels, 2 * levels), "A", 8)
+            self.assertEqual(LS.SECOND_STAIR_PROMPT in seen[0], asked, levels)
+        self.assertEqual([LS.second_stair_needed(n) for n in (1, 3, 4, 6, "4", None)],
+                         [False, False, True, True, False, False])
+        # With FB-13's named lift: both lines, the lift beside the first stair.
+        import acs_apartment_quality as Q
+        seen.clear()
+        with patch.object(U, "call_llm", side_effect=stop), self.assertRaises(Exception):
+            S.generate_plan_candidate("عمارة سكنية من 5 أدوار فيها قبو ومصعد", flat_rows(5, 10), "A", 8)
+        self.assertIn(LS.SECOND_STAIR_PROMPT, seen[0])
+        self.assertIn(Q.LIFT_NAMED_PROMPT, seen[0])
+        self.assertIn("بجوار الدرج الأول", LS.SECOND_STAIR_PROMPT)
+        print("PASS: the quick generator's prompt asks for a second stair from four storeys, and keeps a named lift")
+
+    def test_the_ai_designer_is_asked_for_it(self):
+        text = re.sub(r"\s+", " ", (ROOT / "acs_agent_designer.py").read_text(encoding="utf-8"))
+        self.assertIn("a building of flats of four storeys or more (the ground counted) needs a second, separate stair", text)
+        self.assertIn("each with its own core_id and the same rect on every floor from the ground up", text)
+        self.assertIn("no point is more than 76 m walk from the nearest", text)
+        self.assertIn("blocking_findings(b, brief, requirements)", text)
+        import acs_apartment_quality as Q
+        self.assertIn("about %.1f x %.1f m on wall centrelines unless the brief gives its size" % Q.LIFT_TARGET_M, text,
+                      "the lift's planning size, as FB-13 gives the quick generator")
+        print("PASS: the AI designer's instruction asks for the second stair, the lift's size and the warehouse exits")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

@@ -774,8 +774,7 @@ function approvalBlocker(){
   if(state.authority?.can_approve_concept===true&&grader)return {text:'الفحوصات التخطيطية جاهزة، لكن المراجع الآلي المستقل '+(grader.verdict==='rejected'?'رفض هذا التصميم':'لم يكمل التحقق من هذا التصميم')+'. اقرأ السبب أدناه، ولا يُعتمد إلا بإقرارك.'};
   if(state.authority?.can_approve_concept===true)return {text:state.authority.source_transcription===true?TRANSCRIPTION.ready:'الفحوصات التخطيطية جاهزة للمراجعة والاعتماد المبدئي.'};
   const findings=(Array.isArray(state.review_findings)?state.review_findings:packet.review?.issues||[]).filter(issue=>issue.severity!=='advisory');
-  // FB-01: a draft the interim gate holds, «غير قابل للاعتماد», says it with any other blocking finding.
-  const line=findingsLine(state.acceptance_gate,findings,autoRoofFinding,issueNames);if(line)return line;
+  const line=findingsLine(findings,autoRoofFinding,issueNames);if(line)return line;
   const scope=['rectangular_geometry','program','topology','vertical_circulation'].find(key=>packet.review?.scopes?.[key]!=='PASS');
   return {text:scope?'يمنع الاعتماد: لم يكتمل فحص '+scopeNames[scope]+'. حدّث المشروع، وإن بقي اطلب المعالجة في المحادثة.':'يمنع الاعتماد: لم تكتمل الفحوصات بعد. حدّث المشروع ثم حاول مجددًا.'};
 }
@@ -878,7 +877,7 @@ function syncApproval() {
 // the findings and assumptions. The plan was redrawn on axis sizes and without its
 // dock doors until a reload. The state of that same version fills what the answer
 // leaves out; what the answer carries (its comparison, its edit notes) stays.
-const VIEW_KEYS=['brief','openings','planning_assumptions','requirements','review_findings','plot_rules','plan_source','room_sizes','plot_input','brief_program','not_done','type_scope','acceptance_gate','repairs','assumptions_other_language'];
+const VIEW_KEYS=['brief','openings','planning_assumptions','requirements','review_findings','plot_rules','plan_source','room_sizes','plot_input','brief_program','not_done','type_scope','repairs','assumptions_other_language'];
 async function withView(data){
   if(!data?.revision_id||!data.review_packet||Object.hasOwn(data,'openings'))return data;
   let view;

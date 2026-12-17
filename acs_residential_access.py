@@ -64,6 +64,17 @@ def approved_context(approved):
         _approved_review.reset(token)
 
 
+def brief_known():
+    """True inside dwelling_context: the review knows the revision's own brief, so
+    dwelling_kind reads it rather than falling back to the apartment rules."""
+    return _dwelling_brief.get() is not None
+
+
+def reviewing_approved():
+    """True inside approved_context(True): what a newer rule finds is told, never blocking."""
+    return bool(_approved_review.get())
+
+
 # Whole words with optional Arabic conjunction/preposition/article prefixes and
 # pronoun suffixes (acs_programs.words_pattern, the visitor page's builder too).
 # Dual and plural houses (فيلتين، فلل، بيوت) are several dwellings and never count

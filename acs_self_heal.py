@@ -5,9 +5,13 @@ a chat edit or the room editor is given the same free, deterministic repairs
 before it is saved, then the same review (acs_workspace_service.review_gate):
 
 1. a lift or shaft put back over its place below (acs_core_align);
-2. a stair door slid onto its landing (acs_residential_generation.land_stair_doors);
-3. floor no room covers joined, made a store or named a light well (acs_plan_voids);
-4. a bathroom across a corridor's end made a bedroom's own (acs_ensuite_repair).
+2. a stair room a few centimetres short of its stair widened by moving the one wall
+   between it and the room beside it, on every storey of its core
+   (acs_residential_generation.widen_stair_rooms, FB-12);
+3. a stair door slid onto its landing, and onto the end of the stair room the flight
+   continues to on the storey it joins (acs_residential_generation.land_stair_doors);
+4. floor no room covers joined, made a store or named a light well (acs_plan_voids);
+5. a bathroom across a corridor's end made a bedroom's own (acs_ensuite_repair).
 
 ``heal`` runs them in that order for at most REPAIR_ROUNDS rounds, stopping as soon
 as a round changes nothing. A step's change is kept only when the review then
@@ -38,10 +42,11 @@ from collections import Counter
 
 REPAIR_ROUNDS = 3
 META_KEY = 'repairs'
-STEPS = ('core', 'stair_door', 'void', 'ensuite')
+STEPS = ('core', 'stair_room', 'stair_door', 'void', 'ensuite')
 # The rule each repair answers, in the owner's words.
 RULES = {
     'core': 'عمود المصعد أو المنور في الموضع نفسه في كل دور',
+    'stair_room': 'غرفة الدرج تتسع لدرج بقلبتين وبسطة دور',
     'stair_door': 'باب الدرج يفتح على بسطة الدور لا على الدرجات',
     'void': 'لا أرض داخل المبنى لا تغطيها غرفة',
     'ensuite': 'غرفة نوم طلبتَ لها حمامًا خاصًّا يُدخل إليه منها',
@@ -50,7 +55,7 @@ RULES = {
     'owner': 'تصحيح طلبتَه من المراجعة',
 }
 # The review finding each repair answers (server only).
-FINDINGS = {'core': 'VERTICAL_CORE_MISMATCH', 'stair_door': 'STAIR_DOOR_ON_FLIGHT',
+FINDINGS = {'core': 'VERTICAL_CORE_MISMATCH', 'stair_room': 'STAIR_ROOM_SHORT', 'stair_door': 'STAIR_DOOR_ON_FLIGHT',
             'void': 'PLAN_INTERIOR_VOID', 'ensuite': 'REQUIREMENT_MISMATCH', 'overlap': 'ROOM_OVERLAP',
             'truck_court': 'WAREHOUSE_TRUCK_COURT'}
 WALLS = {'N': 'الشمالي', 'S': 'الجنوبي', 'E': 'الشرقي', 'W': 'الغربي'}
@@ -72,6 +77,9 @@ def _step(name):
     if name == 'core':
         from acs_core_align import align_cores
         return align_cores
+    if name == 'stair_room':
+        from acs_residential_generation import widen_stair_rooms
+        return widen_stair_rooms
     if name == 'stair_door':
         from acs_residential_generation import land_stair_doors
         return land_stair_doors

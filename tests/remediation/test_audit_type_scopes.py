@@ -238,11 +238,17 @@ class HonestRows(unittest.TestCase):
             self.assertTrue(codes & TR.SHOWN or codes <= shadow, name)
         self.assertNotIn("EGRESS_DEAD_END", TR.SPEC["rows"]["exits"]["codes"])
         self.assertEqual(TR.SPEC["rows"]["dead_ends"]["codes"], ["EGRESS_DEAD_END"])
-        self.assertNotIn("EGRESS_DEAD_END", TR.SHOWN, "still fired falsely (B7): kept in shadow, so not checked")
-        # Every pack ran: the dead ends are computed and hidden, so their row is not checked.
-        everything = TR.checks(building("school"), list(TR.PACK_CODES))
+        # Readiness FB-10 (D1-64): acs_life_safety measures the dead ends on every type and
+        # shows them (advisory); the packs' own count, which fired falsely (B7), is replaced:
+        # its findings stay in shadow and check no row.
+        self.assertIn("EGRESS_DEAD_END", TR.ADVISORY)
+        self.assertIn("EGRESS_DEAD_END", TR.REPLACED)
+        for pack in ("school", "office", "hotel", "retail", "mosque", "life_safety"):
+            self.assertNotIn("EGRESS_DEAD_END", TR.PACK_CODES[pack], pack)
+        everything = TR.checks(building("school"), [p for p in TR.PACK_CODES if p != "dead_ends"])
         self.assertIn("type_exits", everything)
         self.assertNotIn("type_dead_ends", everything)
+        self.assertIn("type_dead_ends", TR.checks(building("school"), ["dead_ends"]))
 
     def test_an_office_reads_its_exits_checked_and_its_dead_ends_not(self):
         result = review(building("office"), "مبنى مكاتب من دور واحد")
