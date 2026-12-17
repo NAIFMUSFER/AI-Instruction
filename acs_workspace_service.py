@@ -12,6 +12,7 @@ import copy
 import hashlib
 import json
 import math
+import re
 from pathlib import Path
 import tempfile
 import threading
@@ -19,7 +20,7 @@ import threading
 from acs_plan_review import EPS, PlanError, canonical, digest, _geometry
 from acs_plan_store_reload import load_workspace
 from acs_plan_commands import _command, _view_result
-from acs_plan_bridge import carry_roof_for_admission, existing_geometry_verifier, owner_assumptions
+from acs_plan_bridge import carry_roof_for_admission, existing_geometry_verifier, owner_assumptions, owner_words
 
 SCHEMA = "acs.connected-workspace/1.0"
 # The quick generator's description limit (the page keeps 58000 for the note it adds).
@@ -70,6 +71,30 @@ class GeneratedVersionConflict(PlanError):
 
     def checkpoint(self):
         return {"kind": GENERATED_VERSION, "building": self.building, "current_head": self.current_head}
+
+
+# FB-15 (D1-26): a quick generation whose saved plan its own review blocks, after the
+# free repairs, never ends SUCCEEDED. The job ends FAILED with this code and the saved
+# draft's revision id: the jobs table knows RUNNING, SUCCEEDED and FAILED only, and a
+# new state would need a database change. The job route names the outcome
+# «needs_repair» with the blocking list (acs_workspace_http._job_view), and the job is
+# not counted against the account's generation limit (acs_workspace_http._repair_allowance).
+NEEDS_REPAIR_CODE = "PLAN_NEEDS_REPAIR"
+NEEDS_REPAIR_OUTCOME = "needs_repair"
+NEEDS_REPAIR_MESSAGE = ("حُفظ المخطط مسودة لا يمكن اعتمادها بعد: وجدت مراجعة ACS فيه ما يمنع اعتماده، "
+                        "وجرّبنا التصحيحات المجانية فلم تكفِ. المسودة في قائمة النسخ، "
+                        "ولم تُحسب هذه المحاولة من حد التوليد.")
+BLOCKING_SHOWN = 12
+
+
+class PlanNeedsRepair(PlanError):
+    """Raised after the draft is saved: its revision id and its blocking list go on the job."""
+
+    def __init__(self, revision_id, blocking, total=None):
+        PlanError.__init__(self, NEEDS_REPAIR_CODE, NEEDS_REPAIR_MESSAGE)
+        self.revision_id, self.blocking = revision_id, blocking
+        # How many findings block it in all; the list shows at most BLOCKING_SHOWN.
+        self.total = total if type(total) is int and total >= len(blocking) else len(blocking)
 
 
 def generated_version(row):
@@ -250,6 +275,7 @@ def geometry_failure_message(code):
         "PLAN_LAYOUT_INCOMPLETE":"لم يكتمل توزيع الغرف بعد محاولة التصحيح. راجع البرنامج والمساحة، أو استأنف بما بقي من طلبات الذكاء الاصطناعي.",
         "PLAN_SOURCE_READ_MALFORMED":"لم يُعد الذكاء الاصطناعي قراءة صالحة للمخطط حتى بعد إعادة واحدة. لم تُحفظ نسخة، والملف محفوظ؛ أعد القراءة لاحقًا.",
         "PLAN_SOURCE_GEOMETRY_INCOMPLETE":"تعذّر استخراج حدود الغرف دون تداخل بعد مراجعة الصورة. راجع وضوح الصفحة والأبعاد المرجعية ثم أعد القراءة؛ الملف الأصلي محفوظ ولم يُعد ترتيب غرفه تلقائيًا.",
+        NEEDS_REPAIR_CODE:NEEDS_REPAIR_MESSAGE,
         CONFLICT_CODE:"حُفظ تعديل أحدث أثناء التوليد، فاحتفظنا بالنسخة المولّدة منفصلة دون أن تستبدل تعديلك. اختر ما تريد اعتماده؛ الخيار الآخر يبقى محفوظًا، ولن يُحسب توليد جديد.",
         "STALE_REVISION":"تغيّرت النسخة الحالية أثناء العملية، فلم تُحفظ نتيجتها فوق النسخة الأحدث. افتح آخر نسخة؛ لن يُعاد الطلب تلقائيًا.",
         "OPENING_IDENTITY_INVALID":"بعض أبواب أو نوافذ هذه النسخة بلا معرّف صالح، فلم يبدأ التعديل ولم يُرسل أي طلب إلى مزود النموذج. نسختك بقيت كما هي.",
@@ -436,12 +462,7 @@ def view(store, project_id, actor_id, revision_id=None):
     stated = {r.get("id"): r for r in rows if isinstance(r, dict)}
     # A stated plot size or floor count the design misses is said with its remedy
     # (mismatch_message); every other mismatch carries its own words (FE-2).
-    findings = [{"code": issue.get("code"),
-                 "message": str(mismatch_message(revision.model, stated.get(
-                     issue.get("requirement_id")), issue.get("code")) or issue.get("message") or "")[:1000],
-                 "requirement_id": issue.get("requirement_id"),
-                 "room_ref": issue.get("room_ref") or issue.get("room")}
-                for issue in report.get("issues", [])[:512]]
+    findings = _finding_rows(revision, report.get("issues", [])[:512], stated)
     for item in findings:
         row = stated.get(item["requirement_id"])
         if item["code"] == "REQUIREMENT_MISMATCH" and isinstance(row, dict) \
@@ -1431,6 +1452,150 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
     return {"building": candidate, "provider_calls": budget["used"], "stage": "PLAN_DRAFT"}
 
 
+def _finding_rows(revision, issues, stated):
+    """Blocking review issues in the owner's words, as the review page shows them: a
+    stated plot size or floor count the design misses with its remedy (mismatch_message),
+    every other finding with its own words (FE-2)."""
+    return [{"code": issue.get("code"),
+             "message": str(mismatch_message(revision.model, stated.get(
+                     issue.get("requirement_id")), issue.get("code")) or issue.get("message") or "")[:1000],
+             "requirement_id": issue.get("requirement_id"),
+             "room_ref": issue.get("room_ref") or issue.get("room")}
+            for issue in issues if isinstance(issue, dict)]
+
+
+def blocking_issues(model, report):
+    """FB-15: the review's issues that stop approval as a defect of the plan. A warehouse
+    draft's vertical values (floor height, wall height and thickness) are unknown by
+    design until its vertical stage (warehouse_vertical_stage_gate): not a defect here."""
+    from warehouse_vertical_stage_gate import draft_geometry_admission
+    issues = [i for i in report.get("issues") or [] if isinstance(i, dict)]
+    return draft_geometry_admission(model, issues)["blocking"]
+
+
+def _plain_finding(text, model):
+    """A finding's words for the job card, without the plan's raw ids: a leading
+    «[template/room]» goes when the words name that room anyway, else it reads as the
+    room's name and a colon (as the review page says it); other ids by owner_words."""
+    text = str(text or "")
+    lead = re.match(r"\[([^\]\s]+)\]\s*", text)
+    if lead:
+        named, rest = owner_words(lead.group(1), model).strip(), text[lead.end():]
+        text = rest if not named or named in rest else named + ": " + rest
+    return owner_words(text, model).strip()
+
+
+def blocking_list(revision, report, every=False):
+    """FB-15: what stops approval of ``revision``, for the job card: each finding's code and
+    its plain Arabic words, without the plan's raw ids (owner_words; the page names a
+    finding without words by its code's title). ``decision`` marks one the owner settles
+    in the review with no new request: a stated value he may take as designed (a
+    proposed room size, a plot or floor count) or a room he may accept as it is.
+
+    At most BLOCKING_SHOWN, each kind of finding first (in the review's order) so none
+    is hidden behind many of another; ``every`` gives the whole list (its length is
+    the total the card states)."""
+    import acs_brief_check as BRIEF
+    rows = BRIEF.current_rows(json.loads(revision.requirements_json), revision.brief)
+    stated = {r.get("id"): r for r in rows if isinstance(r, dict)}
+    issues = blocking_issues(revision.model, report)
+    out = []
+    for item, issue in zip(_finding_rows(revision, issues, stated), issues):
+        code = str(item.get("code") or "")[:80]
+        message = _plain_finding(item["message"], revision.model)[:400]
+        if any(o["code"] == code and o["message"] == message for o in out):
+            continue
+        row = stated.get(item.get("requirement_id"))
+        decision = isinstance(issue.get("accept"), str) or (
+            code == "REQUIREMENT_MISMATCH" and isinstance(row, dict)
+            and designed_value(revision.model, row.get("metric"), row, revision.brief) is not None)
+        out.append({"code": code, "message": message, **({"decision": True} if decision else {})})
+    return out if every else shown_blocking(out)
+
+
+def shown_blocking(items):
+    """The card's list: at most BLOCKING_SHOWN, each kind of finding first."""
+    kinds, first, rest = set(), [], []
+    for item in items:
+        (rest if item["code"] in kinds else first).append(item)
+        kinds.add(item["code"])
+    return (first + rest)[:BLOCKING_SHOWN]
+
+
+def _free_repairs(model, requirements, brief, locked):
+    """FB-15: the free steps a blocked generated plan is given before it is saved, in
+    order, with no provider call: a stair door slid onto its landing
+    (land_stair_doors), interior floor no room covers closed (close_voids), a bathroom
+    across a corridor's end made a bedroom's own (pull_ensuite). Each keeps only what
+    its own review check accepts and says each change in the plan's assumptions.
+    Returns (model, notes); no notes: nothing changed."""
+    from acs_residential_generation import land_stair_doors
+    from acs_plan_voids import close_voids
+    from acs_ensuite_repair import pull_ensuite
+    notes = []
+    for step in (land_stair_doors, close_voids, pull_ensuite):
+        try:
+            changed, more = step(model, requirements, brief, locked=locked)
+        except Exception:
+            continue
+        if more:
+            model, notes = changed, notes + list(more)
+    meta = model.get("meta") if isinstance(model, dict) else None
+    if notes and isinstance(meta, dict) and isinstance(meta.get("acs_layout_unmet"), dict):
+        # FB-41: the kept findings are measured on the rooms as they are saved.
+        from acs_plan_review import layout_digest
+        meta["acs_layout_unmet"]["layout"] = layout_digest(model)
+    return model, notes
+
+
+def _fewer(after, before):
+    """True when ``after`` has fewer blocking findings than ``before`` and none of a kind it had less of."""
+    from collections import Counter
+    a = Counter(str(i.get("code")) for i in after)
+    b = Counter(str(i.get("code")) for i in before)
+    return sum(a.values()) < sum(b.values()) and all(n <= b.get(code, 0) for code, n in a.items())
+
+
+def _admissible(ws, revision):
+    issues, _ = _geometry(revision.model)
+    from warehouse_vertical_stage_gate import draft_geometry_admission
+    if draft_geometry_admission(revision.model, issues)["blocking"]:
+        return False
+    _view_result(ws, "generate", revision.id)
+    return True
+
+
+def review_gate(ws, revision, requirements, brief, note, *, locked=(), repair=False):
+    """FB-15 (D1-26): the full plan review (PlanWorkspace.review, the one the review page
+    and approval use) of a generated revision before it is saved. While it blocks and
+    ``repair`` is set, the free repairs are tried on a second proposal, kept only when
+    it blocks on fewer findings and on none it did not; else the first stands. Returns
+    (revision, report, blocking) for the revision to save."""
+    report = ws.review(revision.id)
+    blocking = blocking_issues(revision.model, report)
+    if not blocking or not repair:
+        return revision, report, blocking
+    model, notes = _free_repairs(revision.model, requirements, brief, locked)
+    if not notes:
+        return revision, report, blocking
+    first = ws.withdraw(revision.id)
+    trial = None
+    try:
+        trial = ws.propose(model, brief=brief, requirements=requirements,
+                           expected_head=first.parent_id, note=note)
+        if _admissible(ws, trial):
+            after = ws.review(trial.id)
+            left = blocking_issues(trial.model, after)
+            if _fewer(left, blocking):
+                return trial, after, left
+    except PlanError:
+        pass
+    if trial is not None and ws.head == trial.id:
+        ws.withdraw(trial.id)
+    ws.restore(first)
+    return revision, report, blocking
+
+
 def unmet_draft(layout, unmet, brief, budget, requirements, rules, floor_program):
     """FB-41: a paid layout kept with the hard findings no repair cleared. Its openings are
     asked for while the budget covers them (whatever they leave stays drawn as it is, for
@@ -1553,26 +1718,37 @@ def generate_and_save(store, project_id, actor_id, command, *, runner=None, on_p
     ws = workspace(store, project_id, actor_id)
     if ws.head != expected:
         raise GeneratedVersionConflict(proposal, ws.head)
+    # FB-15: a quick generation (not a plan read from the owner's file, which is his
+    # drawing) is reviewed in full before it is saved, given the free repairs while it
+    # blocks, and ends «needs repair» when it still does.
+    gate = None if command.get("source_id") else {}
     try:
-        return _admit_generated(store, project_id, actor_id, command, result["building"], ws,
-                                source_receipt=source_receipt, on_progress=on_progress,
-                                note=("مقروء من ملفك" if command.get("source_id") else "البديل " + command["option"])
-                                + " · " + adoption_marker(command["job_id"]))
+        revision_id = _admit_generated(store, project_id, actor_id, command, result["building"], ws,
+                                       source_receipt=source_receipt, on_progress=on_progress,
+                                       note=("مقروء من ملفك" if command.get("source_id") else "البديل " + command["option"])
+                                       + " · " + adoption_marker(command["job_id"]), gate=gate)
     except PlanError as exc:
         if exc.code != "STALE_REVISION":
             raise
         # The head moved between the re-read and the compare-and-swap append.
         raise GeneratedVersionConflict(proposal, None) from None
+    if gate and gate.get("blocking"):
+        raise PlanNeedsRepair(revision_id, gate["blocking"], gate.get("total"))
+    return revision_id
 
 
 def _admit_generated(store, project_id, actor_id, command, building, ws, *, source_receipt, on_progress, note,
-                     fresh_defaults=True, unchanged=None):
+                     fresh_defaults=True, unchanged=None, gate=None):
     """Admit one provider building on top of ``ws.head`` and append it (no provider call).
 
     ``fresh_defaults=False`` keeps an authored building's own stairs and context
     (the ACS Designer draws and checks its cores itself); the roof rules apply.
     ``unchanged(revision)`` true for the admitted revision: nothing is saved and
-    None is returned (a re-import that would repeat the head)."""
+    None is returned (a re-import that would repeat the head).
+
+    ``gate`` (a dict, FB-15): the revision is reviewed in full and given the free
+    repairs before it is saved (review_gate); ``gate["blocking"]`` receives what still
+    stops its approval, in plain Arabic (empty: nothing)."""
     expected = ws.head
     result = {"building": building}
     # The parent re-derives the plot rules from the validated command: the
@@ -1688,6 +1864,13 @@ def _admit_generated(store, project_id, actor_id, command, building, ws, *, sour
     _view_result(ws, "generate", revision.id)  # stage-aware 2D projection admission before write
     if unchanged is not None and unchanged(revision):
         return None
+    if gate is not None:
+        revision, report, blocking = review_gate(
+            ws, revision, requirements, command["brief"], note,
+            locked=_head.locked_rooms if _head is not None else (), repair=True)
+        every = blocking_list(revision, report, every=True) if blocking else []
+        gate["blocking"], gate["total"] = shown_blocking(every), len(every)
+        gate["codes"] = sorted({str(i.get("code")) for i in blocking})
     if on_progress:
         on_progress({"phase":"SAVING"})
     store.save_revision(project_id, actor_id=actor_id, revision=revision, expected_head=expected)

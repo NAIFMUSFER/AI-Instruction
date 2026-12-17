@@ -137,7 +137,11 @@ class RoomLocalOpeningIds(unittest.TestCase):
             db = SQLitePlanStore(Path(directory) / 'plans.sqlite3')
             db.create_project(PROJECT, owner_id=ACTOR)
             store = SQLitePlanStoreAdapter(db)
-            head = S.generate_and_save(store, PROJECT, ACTOR, command(), runner=Runner(designer_plan()))
+            # FB-15: the fixture's 30 m plot misses the stated 20 m, so the quick generation
+            # ends «needs repair» with the draft saved; the written edit starts from it.
+            with self.assertRaises(S.PlanNeedsRepair) as needs:
+                S.generate_and_save(store, PROJECT, ACTOR, command(), runner=Runner(designer_plan()))
+            head = needs.exception.revision_id
             runner = JOBS.JobRunner(executor='thread')
             with patch('acs_generation_job.default_runner', return_value=runner), \
                     patch.object(U, 'call_llm', side_effect=provider(self.p3_reply)):

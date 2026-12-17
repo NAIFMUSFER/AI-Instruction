@@ -752,7 +752,10 @@ class WorkspaceLifecycle(unittest.TestCase):
                 deck = next(r for r in after['floors'][roofs[0]['template']]['rooms'] if r['id'] == 'roof_' + target['id'])
                 self.assertEqual(deck['rect'], rect)
                 self.assertEqual(len([level for level in after['levels'] if level.get('kind') == 'roof']), 1)
-                again = S.generate_and_save(store, PROJECT, ACTOR, dict(command(), expected_head=edited['head']), runner=Runner(model(kind)))
+                # FB-15: a regeneration is reviewed before it ends; model('warehouse') has no
+                # staff exit, so its draft would end «needs repair». The approvable fixture
+                # keeps this test on the roof (needs repair: test_fb15_quickgen_honest).
+                again = S.generate_and_save(store, PROJECT, ACTOR, dict(command(), expected_head=edited['head']), runner=Runner(approvable(kind)))
                 regenerated = S.workspace(store, PROJECT, ACTOR).get(again).model
                 self.assertEqual(len([level for level in regenerated['levels'] if level.get('kind') == 'roof']), 1)
                 # The owner can remove the default roof; later generations respect that, and it can be restored.
@@ -764,7 +767,7 @@ class WorkspaceLifecycle(unittest.TestCase):
                 self.assertIs(bare['meta']['acs_roof']['removed_by_user'], True)
                 with self.assertRaises(PlanError):
                     S.set_roof(store, PROJECT, ACTOR, {'action':'set_roof','expected_head':removed['head'],'enabled':False})
-                third = S.generate_and_save(store, PROJECT, ACTOR, dict(command(), expected_head=removed['head']), runner=Runner(model(kind)))
+                third = S.generate_and_save(store, PROJECT, ACTOR, dict(command(), expected_head=removed['head']), runner=Runner(approvable(kind)))
                 kept = S.workspace(store, PROJECT, ACTOR).get(third).model
                 self.assertFalse([level for level in kept['levels'] if level.get('kind') == 'roof'])
                 self.assertIs(kept['meta']['acs_roof']['removed_by_user'], True)

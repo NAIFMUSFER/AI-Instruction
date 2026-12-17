@@ -326,6 +326,10 @@ def jobs_outcome(jobs, blocking):
                                       and bool(first.get("revision_id")) and clean),
             "after_repair_success": (final.get("state") == "SUCCEEDED" and bool(final.get("revision_id")) and clean
                                      and sum(1 for j in jobs if _resumed(j)) <= 1),
+            # FB-15: jobs that saved a draft their own review blocks («needs repair»):
+            # stored FAILED, so never a success above; counted apart here.
+            "needs_repair": sum(1 for j in jobs if j.get("state") == "FAILED"
+                                and j.get("error_code") == "PLAN_NEEDS_REPAIR"),
             "ai_repair_requests": sum(m["ai_repair_requests"] for m in measures) if recorded else "not recorded",
             # The cost only when every job's cost is whole; otherwise it is "not
             # fully recorded" (a job not measured, or a request with no price).
@@ -375,6 +379,8 @@ def by_type(scores):
             "first_attempt_success": "%d of %d" % (sum(j["first_attempt_success"] for j in timed), len(timed))
             if timed else None,
             "after_repair_success": "%d of %d" % (sum(j["after_repair_success"] for j in timed), len(timed))
+            if timed else None,
+            "needs_repair": "%d of %d" % (sum(1 for j in timed if j.get("needs_repair")), len(timed))
             if timed else None,
             # Means over the plans whose cost is whole; the others are counted apart.
             "cost_usd_mean": _mean(j["cost_usd"] for j in timed if j["cost_recorded"] == "full"),

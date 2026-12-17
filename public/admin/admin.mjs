@@ -341,6 +341,9 @@ const KINDS = {
   design: "تصميم كامل", generate: "توليد سريع", read_plan: "قراءة مخطط", chat_edit: "تعديل بالمحادثة",
   read_brief: "قراءة وصف", other: "أخرى",
 };
+// FB-15: a quick generation whose saved draft its own review blocks ends FAILED with
+// this code: never counted as a finished generation, nor against the account's limit.
+const CODE_NAMES = { PLAN_NEEDS_REPAIR: "مسودة محفوظة تحتاج إصلاحًا، لا تُحسب توليدًا مكتملًا" };
 
 function renderUsage(u, dbError) {
   const nodes = [];
@@ -365,7 +368,7 @@ function renderUsage(u, dbError) {
     ];
     if (r) tiles.push(["تصاميم مرجعية", count(r.example + r.member), "أمثلة ACS: " + count(r.example) + " · من الأعضاء: " + count(r.member)]);
     nodes.push(stats(tiles));
-    const rows = (u.failures_7d || []).map((f) => [KINDS[f.kind] || f.kind, String(f.code), count(f.count)]);
+    const rows = (u.failures_7d || []).map((f) => [KINDS[f.kind] || f.kind, CODE_NAMES[f.code] ? CODE_NAMES[f.code] + " (" + String(f.code) + ")" : String(f.code), count(f.count)]);
     nodes.push(el("h3", null, "الإخفاقات آخر 7 أيام حسب الرمز"));
     nodes.push(rows.length ? table(["النوع", "الرمز", "العدد"], rows) : el("p", "subtle", "لا إخفاقات في آخر 7 أيام."));
   }

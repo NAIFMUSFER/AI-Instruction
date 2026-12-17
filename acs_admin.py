@@ -34,9 +34,9 @@ per surface, the distinct anonymous ids that reached each step of the way
 failure codes, read through public.acs_admin_journey (the same admin list), and
 whether this process can write the steps (its write key, never shown).
 
-Transport: raw HTTPS through httpx, as acs_agent_designer. The production SDK is
-pinned at anthropic==0.40.0 with hashes and has no Admin or Cost API; upgrading
-it would touch every generation call for a read-only report.
+Transport: raw HTTPS through httpx, as acs_agent_designer. The production SDK
+(anthropic==0.125.0, pinned with hashes since FB-15) serves the generation path;
+this read-only report keeps its own small client so it never depends on that pin.
 """
 from __future__ import annotations
 

@@ -17,10 +17,9 @@ Every session carries a hard list-price budget (Managed Agents session
 budgets), and starting a session is refused once the pilot's total would pass
 ACS_DESIGNER_TOTAL_CAP_CENTS (the owner approved $40 for the pilot).
 
-Transport: raw HTTPS through httpx. The production SDK is pinned at
-anthropic==0.40.0 with hashes and predates Managed Agents; upgrading it would
-touch every generation call, so this module keeps its own small client and
-leaves the generation path unchanged. Endpoints, headers and bodies follow the
+Transport: raw HTTPS through httpx. The production SDK (anthropic==0.125.0, pinned
+with hashes since FB-15) serves the generation path on its own API version; this
+module keeps its own small client so its API version and beta header stay its own. Endpoints, headers and bodies follow the
 Managed Agents API reference (anthropic-version 2026-10-21, beta header
 managed-agents-2026-04-01).
 

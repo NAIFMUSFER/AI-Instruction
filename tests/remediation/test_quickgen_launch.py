@@ -279,7 +279,13 @@ class Admission(unittest.TestCase):
             db = SQLitePlanStore(Path(tmp) / 'plans.sqlite3')
             db.create_project(PROJECT, owner_id=ACTOR)
             store = SQLitePlanStoreAdapter(db)
-            S.generate_and_save(store, PROJECT, ACTOR, command(), runner=runner)
+            # FB-15: the proposed sizes await his decision, so the review blocks the draft:
+            # the job ends «needs repair», saved, each proposal listed as his to accept.
+            with self.assertRaises(S.PlanNeedsRepair) as needs:
+                S.generate_and_save(store, PROJECT, ACTOR, command(), runner=runner)
+            proposals = [b for b in needs.exception.blocking if b['message'].startswith('مقاس مقترح — ')]
+            self.assertEqual([(b['code'], b.get('decision')) for b in proposals], [('REQUIREMENT_MISMATCH', True)] * 3)
+            self.assertEqual(S.view(store, PROJECT, ACTOR)['revision_id'], needs.exception.revision_id)
             self.assertEqual([r['metric'] for r in runner.kwargs['requirements']
                               if r['metric'] == 'stated_room_size_m'], ['stated_room_size_m'] * 3,
                              'the worker plans with the stated sizes')

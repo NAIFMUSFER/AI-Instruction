@@ -139,8 +139,16 @@ class Lifecycle(unittest.TestCase):
     def test_backyard_room_with_a_pool_becomes_site_features_disclosed_and_approvable(self):
         rules = P.resolve(REAR_YARD_PLOT, REVIEW_BRIEF, REVIEW_REQUIREMENTS, 'C')
         generated = L.propose(REVIEW_BRIEF, REVIEW_REQUIREMENTS, rules)
-        head = S.generate_and_save(self.store, PROJECT, ACTOR, plot_command(plot=REAR_YARD_PLOT),
-                                   runner=Runner(generated))
+        # FB-15: the draft its own review blocks ends «needs repair», saved, with the two
+        # majlis findings listed in plain words as his to decide (accept the room as it is).
+        with self.assertRaises(S.PlanNeedsRepair) as needs:
+            S.generate_and_save(self.store, PROJECT, ACTOR, plot_command(plot=REAR_YARD_PLOT),
+                                runner=Runner(generated))
+        head = needs.exception.revision_id
+        self.assertEqual([(b['code'], b.get('decision')) for b in needs.exception.blocking],
+                         [('ROOM_TOO_NARROW', True)] * 2)
+        self.assertTrue(all(b['message'].startswith('«مجلس 1 — الشقة ') and '[' not in b['message']
+                            for b in needs.exception.blocking), needs.exception.blocking)
         # B13 (2026-12-10): this floor cannot hold both flats' majlis at the Saudi minimum
         # (11.2 m² clear) beside their living rooms and bedrooms; the owner accepts them.
         small = [f for f in S.view(self.store, PROJECT, ACTOR)['review_findings']
