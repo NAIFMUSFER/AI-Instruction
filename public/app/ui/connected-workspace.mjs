@@ -1863,15 +1863,25 @@ async function showDesignerModel3D(job,origin=null){
   host.scrollIntoView?.({block:'start',behavior:scrollMotion()});
   status(designerModelNote(state,revisionId)+(origin&&!origin.direct?' المجسّم '+beforeEdits(origin):''));
 }
-// Owner 2026-12-17 (one engine): the designer's own draft opens in the studio on this page, said
-// to be a draft (ui/member-studio.mjs); false leaves it to the viewer of step ٤.
-async function draftInStudio(job,origin){
-  const revisionId=state?.revision_id,epoch=revisionEpoch;
-  if(!origin?.direct||state?.history?.some(r=>r.revision_id===revisionId&&r.state==='APPROVED')||!await memberStudio.ready())return false;
-  if(memberStudio.reopen('draft:'+revisionId))return true;
-  const building=await designerBuilding(job,(await api({action:'designer_files',job_id:job})).files||[]);
-  if(revisionEpoch!==epoch||state?.revision_id!==revisionId)return true;
-  return memberStudio.draft({building,revisionId,version:packet?.revision?.version,retry:()=>runFree(async()=>{step(4);await showDesignerModel3D(job,origin);})});
+// Designer geometry is a preview, even when the selected plan is approved.
+async function designerInStudio(job,origin){
+  const revisionId=state?.revision_id,epoch=revisionEpoch,stepAtStart=activeStep;
+  const current=()=>revisionEpoch===epoch&&state?.revision_id===revisionId&&activeStep===stepAtStart;
+  const available=await memberStudio.ready();
+  if(!current())return true;
+  if(!available)return false;
+  const draft=!state?.history?.some(r=>r.revision_id===revisionId&&r.state==='APPROVED');
+  const key=JSON.stringify(['designer',job,revisionId,draft,origin.direct,origin.version]);
+  if(memberStudio.reopen(key))return true;
+  const files=(await api({action:'designer_files',job_id:job})).files||[];
+  if(!current())return true;
+  const building=await designerBuilding(job,files);
+  if(!current())return true;
+  const preview=!origin.direct?'مجسّم المصمم '+beforeEdits(origin):draft?'':'مجسّم المصمم · للعرض فقط، والمرجع هو المخطط المعتمد.';
+  const shown=memberStudio.designer({building,key,preview,draft,revisionId,version:packet?.revision?.version,
+    retry:()=>runFree(async()=>{if(state?.revision_id!==revisionId)return;step(4);await showDesignerModel3D(job,origin);})});
+  if(!shown)memberStudio.close();
+  return shown;
 }
 // The designer's building.json (the last one it delivered), read; null when there is none or it cannot be read.
 async function designerBuilding(job,files){
@@ -1985,7 +1995,7 @@ function fileButtons(list,job,files,origin=null){
     const image=/\.png$/i.test(f.filename||'');
     const label=image?(designImageName(f.filename)||'صورة من التصميم '+(++other)):DESIGN_FILES[f.filename];
     const b=el('button',label+(engineer&&image?' · '+f.filename:''),list);b.type='button';b.dataset.designFile=f.filename;
-    if(origin&&/\.glb$/i.test(f.filename||'')){const v=el('button','عرض المجسّم هنا',list,'cw-primary');v.type='button';v.addEventListener('click',()=>run(async()=>{if(await draftInStudio(job,origin))return;step(4);await showDesignerModel3D(job,origin);}));}
+    if(origin&&/\.glb$/i.test(f.filename||'')){const v=el('button','عرض المجسّم هنا',list,'cw-primary');v.type='button';v.addEventListener('click',()=>run(async()=>{if(await designerInStudio(job,origin))return;step(4);await showDesignerModel3D(job,origin);}));}
     if(origin&&f.filename==='report.md'){
       b.setAttribute('aria-controls','cwReportViewer');
       b.addEventListener('click',()=>run(async()=>{const d=await fetchFile(f);if($('cwDesignFiles')?.dataset.job===job)showReport(new TextDecoder('utf-8').decode(bytes64(d.data_base64)),b,origin.version??null);}));
@@ -2789,11 +2799,11 @@ function mount(){
       // An edited designer version whose approved ACS 3D cannot be built yet:
       // the designer's model, marked as from before the edits.
       if(origin?.job&&/^DOWNSTREAM_/.test(String(error?.code||''))){
-        await showDesignerModel3D(origin.job,origin);
+        if(!studio||!await designerInStudio(origin.job,origin))await showDesignerModel3D(origin.job,origin);
         // Owner 2026-11-29: say why the edits (his pool) are not in it, and the one-press way out.
         if(error.code==='DOWNSTREAM_GEOMETRY_NOT_SPECIFIED'&&$('cwCompleteOpenings')){
           $('cwCompleteOpenings').hidden=false;
-          status('هذا مجسّم المصمم من قبل تعديلاتك، فلا تظهر فيه. مجسّم نسختك نفسها تنقصه قيم: اضغط «إكمال قيم المجسّم» لنحفظ نسخة جديدة تُكمَل فيها قيم الأبواب والنوافذ والأثاث والعناصر الناقصة بقيم افتراضية معلنة، وتُزال العناصر الناقصة التي لا أبعاد لها، ثم اعتمدها واعرض المجسّم.');
+          status((origin.direct?'هذا مجسّم المصمم. ':'هذا مجسّم المصمم من قبل تعديلاتك، فلا تظهر فيه. ')+'مجسّم نسختك نفسها تنقصه قيم: اضغط «إكمال قيم المجسّم» لنحفظ نسخة جديدة تُكمَل فيها قيم الأبواب والنوافذ والأثاث والعناصر الناقصة بقيم افتراضية معلنة، وتُزال العناصر الناقصة التي لا أبعاد لها، ثم اعتمدها واعرض المجسّم.');
         }
         return;
       }
@@ -2806,12 +2816,12 @@ function mount(){
   // «عرض المجسّم» and «عرض المجسّم هنا» open it; a draft with no model before approval is chosen only.
   memberStudio.workspace={view:()=>({state,busy,pending:!!pendingJob,projectId,renders}),download:f=>run(()=>exportFile(f)),
     open:async id=>{await run(async()=>{if(id!==state?.revision_id)await refresh(id,true);step(4);const o=designOrigin(state);
-      if(o?.direct&&!stepsDone()[3]&&!await draftInStudio(o.job,o)){memberStudio.close();await showDesignerModel3D(o.job,o);}});
+      if(o?.job&&!stepsDone()[3]&&!await designerInStudio(o.job,o)){memberStudio.close();await showDesignerModel3D(o.job,o);}});
       if(stepsDone()[3])$('cwShow3D').click();}};
   renders=createRenderGallery(root.querySelector('[data-step-panel="4"]'),{projectId:()=>projectId,poolOf});renders.onError=text=>status(text,true);
   const showApproved=el('button','عرض النسخة المعتمدة (للتحقق)',null,'cw-quiet');showApproved.id='cwShowApproved3D';showApproved.type='button';showApproved.hidden=true;
   $('cwShow3D').after(showApproved);
-  showApproved.addEventListener('click',()=>run(async()=>{showApproved.hidden=true;await exportFile('gltf',true);focusViewer(showApproved);}));
+  showApproved.addEventListener('click',()=>run(async()=>{showApproved.hidden=true;await exportFile('gltf',await memberStudio.ready()?'studio':true);focusViewer(showApproved);}));
   briefEditor=createBriefEditor(root,{storageKey:draftKey,onError:safeError,siteOptional:()=>planUpload?.plotOptional()===true,planBrief,
     // A designer-only example (a clinic, offices…): the quick generator folds away,
     // so «صمّم المشروع بالكامل» under the description is the way on.

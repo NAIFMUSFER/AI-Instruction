@@ -87,9 +87,9 @@ function watchContext(){
 function reopen(key){
   if(broken||!held||held.key!==key)return false;
   const a=A(),state=a.approvedModelState?.();
-  const same=held.view.draft?a.exportModel?.()===held.building:state?.revision_id===key&&state.shown;
+  const same=held.view.designer?a.exportModel?.()===held.building:state?.revision_id===key&&state.shown;
   if(!same){held=null;return false;}
-  Object.assign(member,{version:held.view.version,draft:held.view.draft});
+  Object.assign(member,{version:held.view.version,draft:held.view.draft,preview:held.view.preview});
   show(held.view);
   return true;
 }
@@ -98,13 +98,13 @@ function reopen(key){
 // shown (or nothing is to be shown any more), false when the account's viewer should show it.
 async function approved({bytes,receipt,revisionId,building,version,current=()=>true,retry=null}){
   if(broken)return false;
-  const a=A(),before={version:member.version,draft:member.draft},done=stage('نقرأ ملف النسخة المعتمدة ونرسمه في الاستوديو…');
+  const a=A(),before={version:member.version,draft:member.draft,preview:member.preview},done=stage('نقرأ ملف النسخة المعتمدة ونرسمه في الاستوديو…');
   try{
     if(!receipt||typeof receipt!=='object')throw Object.assign(new Error('receipt'),{code:'APPROVED_RECEIPT_MISSING'});
     const model=await building;
     if(!current())return true;
     if(!model)throw Object.assign(new Error('model'),{code:'APPROVED_BUILDING_MISSING'});
-    Object.assign(member,{version,draft:false});
+    Object.assign(member,{version,draft:false,preview:null});
     const result=await a.setApprovedGLTF({gltf:bytes,receipt,building:model,revisionId});
     if(!result?.shown||!current())return true;
     const view={key:revisionId,revisionId,version,draft:false,retry};
@@ -119,14 +119,14 @@ async function approved({bytes,receipt,revisionId,building,version,current=()=>t
   }
   finally{done();}
 }
-// A designer's draft, from the designer's own model (its building.json), labelled a draft.
-function draft({building,revisionId,version,retry=null}){
+// Keep the source of the geometry separate from approval of the selected plan.
+function designer({building,key,preview,draft,revisionId,version,retry=null}){
   if(broken||!building||typeof building!=='object')return false;
-  const a=A(),before={version:member.version,draft:member.draft};
-  Object.assign(member,{version,draft:true});
+  const a=A(),before={version:member.version,draft:member.draft,preview:member.preview};
+  Object.assign(member,{version,draft,preview});
   try{a.setModel(structuredClone(building));}
   catch(error){Object.assign(member,before);return failed(error,'DRAFT_STUDIO_FAILED');}
-  const view={key:'draft:'+revisionId,revisionId,version,draft:true,retry};
+  const view={key,revisionId,version,draft,designer:true,preview,retry};
   held={key:view.key,building:a.exportModel?.(),view};
   show(view);
   return true;
@@ -177,17 +177,17 @@ function closeHere(){
   if(history.state?.acsStudio)try{history.replaceState({...history.state,acsStudio:false},'');}catch(e){}
 }
 
-function labels({version,draft}){
+function labels({version,draft,preview}){
   const name=projectName();
   member.project_name=name;
-  const state=draft?'النسخة '+version+' · مسودة — قبل الاعتماد':'النسخة '+version+' المعتمدة · للعرض فقط';
+  const state=preview?preview:draft?'النسخة '+version+' · مسودة — قبل الاعتماد':'النسخة '+version+' المعتمدة · للعرض فقط';
   chrome?.notice?.(name);
   if(chrome?.saveStatus)chrome.saveStatus.textContent=state;
   const sub=document.querySelector('#left header .sub');if(sub)sub.textContent=name+' · '+state;
   const note=$('memberStudioNote');
-  if(note)note.textContent=(draft
+  if(note)note.textContent=(preview|| (draft
     ?'هذا مجسّم المصمم لمسودة النسخة '+version+' كما سلّمه، قبل الاعتماد: للعرض والتجوّل فقط، والمرجع هو المخطط بعد مراجعته واعتماده.'
-    :'هذا مجسّم النسخة '+version+' المعتمدة من مشروعك، من ملفها نفسه.')
+    :'هذا مجسّم النسخة '+version+' المعتمدة من مشروعك، من ملفها نفسه.'))
     +' لا يتغيّر شيء في نسختك من هنا ولا يُحفظ شيء على هذا الجهاز: الطبقات والمقاطع والصور على العناصر للعرض فقط. لتغيير التصميم اكتب ملاحظاتك وانقلها إلى «تعديل بالكتابة». المراجعة والنسخ والاعتماد والتعديل والملفات والصورة الواقعية في تبويب «مشروعي».';
   $('memberBack')?.setAttribute('aria-label','العودة إلى خطوات المشروع: المراجعة والنسخ والاعتماد والملفات');
 }
@@ -237,9 +237,9 @@ function attach(ui){
 }
 
 // What the page and its tests read: open, the model held, why the studio was last not used.
-function inspect(){return {open:!!open,draft:!!open?.draft,version:open?.version??null,revision:open?.revisionId??null,held:held?.key??null,broken,failure,panel:panel.inspect()};}
+function inspect(){return {open:!!open,designer:!!open?.designer,preview:open?.preview||null,draft:!!open?.draft,version:open?.version??null,revision:open?.revisionId??null,held:held?.key??null,broken,failure,panel:panel.inspect()};}
 // carry and workspace: set by the workspace (ui/connected-workspace.mjs mount); sync: its approval sync.
-export const memberStudio={ready,reopen,approved,draft,close,closeHere,inspect,carry:null,workspace:null,sync:()=>{if(open)panel.sync();}};
+export const memberStudio={ready,reopen,approved,designer,close,closeHere,inspect,carry:null,workspace:null,sync:()=>{if(open)panel.sync();}};
 if(typeof window!=='undefined'){
   // The Back that closes the studio only closes it: the workspace's own step listener (added
   // later, ui/connected-workspace.mjs) would move to the step the entry below last recorded.
