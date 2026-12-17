@@ -18,11 +18,14 @@
 //
 // No three and no studio module is imported here: ui/local-studio-entry.mjs loads the studio's
 // route (window.ACS.studioRoute) as it does for the visitor, without the visitor's software view.
+// The panel's «مشروعي» (ui/member-studio-panel.mjs) holds the project's own actions meanwhile.
+import {createMemberPanel} from './member-studio-panel.mjs';
 const $=id=>document.getElementById(id);
 const A=()=>window.ACS||(window.ACS={});
 // Who the studio's bar and panel speak of, read by the studio while it shows the member's model.
 const member={project_name:'',version:null,draft:false,attach:ui=>attach(ui)};
 let route=null,broken='',chrome=null,open=null,held=null,failure=null,lastFocus=null,opened=0;
+const panel=createMemberPanel(()=>memberStudio);
 
 const failed=(error,fallback)=>{failure={code:String(error?.code||fallback||'STUDIO_FAILED'),message:String(error?.message||'').slice(0,200)};return false;};
 function projectName(){
@@ -104,11 +107,16 @@ async function approved({bytes,receipt,revisionId,building,version,current=()=>t
     Object.assign(member,{version,draft:false});
     const result=await a.setApprovedGLTF({gltf:bytes,receipt,building:model,revisionId});
     if(!result?.shown||!current())return true;
-    const view={key:revisionId,version,draft:false,retry};
+    const view={key:revisionId,revisionId,version,draft:false,retry};
     held={key:revisionId,view};
     show(view);
     return true;
-  }catch(error){Object.assign(member,before);return failed(error,'APPROVED_STUDIO_FAILED');}
+  }catch(error){
+    Object.assign(member,before);
+    // the account's viewer shows it in the workspace, which comes back on screen for it
+    close();
+    return failed(error,'APPROVED_STUDIO_FAILED');
+  }
   finally{done();}
 }
 // A designer's draft, from the designer's own model (its building.json), labelled a draft.
@@ -118,7 +126,7 @@ function draft({building,revisionId,version,retry=null}){
   Object.assign(member,{version,draft:true});
   try{a.setModel(structuredClone(building));}
   catch(error){Object.assign(member,before);return failed(error,'DRAFT_STUDIO_FAILED');}
-  const view={key:'draft:'+revisionId,version,draft:true,retry};
+  const view={key:'draft:'+revisionId,revisionId,version,draft:true,retry};
   held={key:view.key,building:a.exportModel?.(),view};
   show(view);
   return true;
@@ -136,14 +144,19 @@ function show(view){
     // the phone's Back returns to the workspace too
     try{history.pushState({...(history.state||{}),acsStudio:true},'');}catch(e){}
   }
-  if(innerWidth<=820)a.setProjectPanelOpen?.(false);else $('acsTabModel')?.click();
+  // the workspace's review, versions, approval, edit and files in «مشروعي», the panel's first tab
+  panel.adopt();
+  if(innerWidth<=820)a.setProjectPanelOpen?.(false);
+  // «مشروعي» first, and again when another version opens from it (the model's load shows «النموذج»)
+  if(first||panel.chosen())panel.select();
   try{chrome?.facts?.();chrome?.syncViewButton?.();}catch(e){}
   a.requestGuestRender?.();
-  $('memberBack')?.focus({preventScroll:true});
+  panel.focusAfter(first);
 }
 function close(){
   if(!open)return false;
   open=null;
+  panel.release();
   const body=document.body;
   body.classList.remove('acs-member-open');body.classList.add('acs-connected');
   const ws=$('designWorkspace');if(ws)ws.hidden=false;
@@ -158,6 +171,11 @@ function leave(){
   if(history.state?.acsStudio){history.back();setTimeout(()=>{if(open&&opened===n)close();},600);}
   else close();
 }
+// Closed where the member's action took the workspace (its first steps): that entry is no longer the studio's.
+function closeHere(){
+  if(!close())return;
+  if(history.state?.acsStudio)try{history.replaceState({...history.state,acsStudio:false},'');}catch(e){}
+}
 
 function labels({version,draft}){
   const name=projectName();
@@ -170,7 +188,7 @@ function labels({version,draft}){
   if(note)note.textContent=(draft
     ?'هذا مجسّم المصمم لمسودة النسخة '+version+' كما سلّمه، قبل الاعتماد: للعرض والتجوّل فقط، والمرجع هو المخطط بعد مراجعته واعتماده.'
     :'هذا مجسّم النسخة '+version+' المعتمدة من مشروعك، من ملفها نفسه.')
-    +' لا يتغيّر شيء في نسختك من هنا ولا يُحفظ شيء على هذا الجهاز: الطبقات والمقاطع والصور على العناصر للعرض فقط. لتغيير التصميم اكتب ملاحظاتك وانقلها إلى «تعديل بالكتابة» في مشروعك. ملفات المشروع تجدها في خطوة «ثلاثي الأبعاد والملفات».';
+    +' لا يتغيّر شيء في نسختك من هنا ولا يُحفظ شيء على هذا الجهاز: الطبقات والمقاطع والصور على العناصر للعرض فقط. لتغيير التصميم اكتب ملاحظاتك وانقلها إلى «تعديل بالكتابة». المراجعة والنسخ والاعتماد والتعديل والملفات والصورة الواقعية في تبويب «مشروعي».';
   $('memberBack')?.setAttribute('aria-label','العودة إلى خطوات المشروع: المراجعة والنسخ والاعتماد والملفات');
 }
 
@@ -186,13 +204,15 @@ function attach(ui){
   }
   const heading=document.querySelector('#left header h1');
   if(heading?.firstChild)heading.firstChild.textContent='أدوات المجسّم ';
-  const dock=document.querySelector('#panelToggle .mobile-label');if(dock)dock.textContent='الطبقات والأدوات';
+  const dock=document.querySelector('#panelToggle .mobile-label');if(dock)dock.textContent='مشروعي والأدوات';
   // the visitor's hint offers to colour what is tapped: the member's model is not coloured here
   const tip=$('tip');if(tip)tip.textContent='انقر عنصرًا لتفاصيله · اسحب للتدوير · عجلة للتقريب';
   for(const id of ['acsLocalH','acsSaveState','acsTabState','acsRecoverBox','acsRestoreState','acsLocalNote'])$(id)?.classList.add('acs-member-off');
   for(const id of ['acsSaveNow','acsRestoreBackup','acsClearLocal'])$(id)?.closest('.row')?.classList.add('acs-member-off');
-  const body=document.querySelector('#left .body');
-  if(body&&!$('memberStudioNote')){const note=document.createElement('p');note.id='memberStudioNote';note.className='note';body.prepend(note);}
+  panel.mount();
+  // what the model tools can and cannot do, at the head of their tab
+  const tools=$('acsPanelModel')||document.querySelector('#left .body');
+  if(tools&&!$('memberStudioNote')){const note=document.createElement('p');note.id='memberStudioNote';note.className='note';tools.prepend(note);}
   const finishes=document.querySelector('#doorbox .hintline');
   if(finishes&&!$('memberFinishNote')){
     const note=document.createElement('div');note.id='memberFinishNote';note.className='hintline';
@@ -200,7 +220,7 @@ function attach(ui){
     finishes.after(note);
   }
   // «تنفيذ التعديلات» would ask the AI: from here the pending notes go, as text, to «تعديل
-  // بالكتابة» in the project, where the cost is shown and confirmed before anything is sent.
+  // بالكتابة» in «مشروعي», where the cost is shown and confirmed before anything is sent.
   const apply=$('bNotesApply'),hint=$('notesApplyHint');
   if(apply){
     apply.textContent='انقلها إلى «تعديل بالكتابة» في مشروعي';
@@ -210,16 +230,16 @@ function attach(ui){
       if(!pending.length){$('status').textContent='لا توجد ملاحظات بانتظار التنفيذ. فعّل «وضع التحديد والتعليق» واكتب ملاحظتك على العنصر أولًا.';return;}
       const lines=pending.map((note,i)=>(i+1)+'. '+note.kind+' · '+note.layer+' · الدور '+note.floor+' · '+note.room+': '+note.text);
       const text=('نفّذ ملاحظات المهندس التالية على التصميم، مع الحفاظ على المتطلبات المؤكدة والأقفال وعدم حذف الغرف:\n'+lines.join('\n')).slice(0,4000);
-      close();if(history.state?.acsStudio)try{history.replaceState({...history.state,acsStudio:false},'');}catch(e){}
-      memberStudio.carry?.(text);
+      panel.edit(text);
     };
   }
-  if(hint){hint.textContent='لا يُرسل شيء من هنا. تُنقل ملاحظاتك غير المنفّذة نصًا إلى «تعديل بالكتابة» في مشروعك؛ هناك ترى تكلفة التعديل وتؤكّده قبل إرساله.';hint.hidden=false;}
+  if(hint){hint.textContent='لا يُرسل شيء من هنا. تُنقل ملاحظاتك غير المنفّذة نصًا إلى «تعديل بالكتابة» في تبويب «مشروعي»؛ هناك ترى تكلفة التعديل وتؤكّده قبل إرساله.';hint.hidden=false;}
 }
 
 // What the page and its tests read: open, the model held, why the studio was last not used.
-function inspect(){return {open:!!open,draft:!!open?.draft,version:open?.version??null,held:held?.key??null,broken,failure};}
-export const memberStudio={ready,reopen,approved,draft,close,inspect,carry:null};
+function inspect(){return {open:!!open,draft:!!open?.draft,version:open?.version??null,revision:open?.revisionId??null,held:held?.key??null,broken,failure,panel:panel.inspect()};}
+// carry and workspace: set by the workspace (ui/connected-workspace.mjs mount); sync: its approval sync.
+export const memberStudio={ready,reopen,approved,draft,close,closeHere,inspect,carry:null,workspace:null,sync:()=>{if(open)panel.sync();}};
 if(typeof window!=='undefined'){
   // The Back that closes the studio only closes it: the workspace's own step listener (added
   // later, ui/connected-workspace.mjs) would move to the step the entry below last recorded.

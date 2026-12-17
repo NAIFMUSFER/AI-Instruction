@@ -1270,6 +1270,7 @@ jobs:
             tests/remediation/test_role_tint_viewer.mjs \
             tests/remediation/test_stacked_openings.mjs \
             tests/remediation/test_designer_model_view.mjs \
+            tests/remediation/test_member_studio_panel.mjs \
             tests/remediation/test_design_status.mjs \
             tests/remediation/test_type_scope_ui.mjs \
             tests/remediation/test_type_review_words.mjs \
@@ -1368,7 +1369,8 @@ jobs:
 
   # The 3D viewers' browser suites (the member's model tools, realism, photoreal, stairs,
   # context objects, surface textures, the visitor's roof view and taps, and launch round 4's
-  # signed-in viewers: room taps, interior views, the walks' pace, Esc and sight), run beside delivery-critical so neither reaches its
+  # signed-in viewers: room taps, interior views, the walks' pace, Esc and sight; the member's model in
+  # the studio: its opening, «مشروعي» and the walk's controls), run beside delivery-critical so neither reaches its
   # time limit. The same setup: they build approved models with the backend's Python.
   delivery-critical-viewers:
     name: Delivery critical journeys · 3D viewers
@@ -1384,6 +1386,7 @@ jobs:
       ACS_NAVREAL_VISUAL_OUTPUT: logs/navreal
       ACS_CONTEXT_OUTPUT: logs/context-objects
       ACS_STUDIO_APPROVED_OUTPUT: logs/studio-approved
+      ACS_MEMBER_WALK_OUTPUT: logs/member-walk
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1434,6 +1437,8 @@ jobs:
             tests/remediation/test_guest_tap_gesture.cjs \
             tests/remediation/test_studio_approved_model_browser.cjs \
             tests/remediation/test_member_studio_open_browser.cjs \
+            tests/remediation/test_member_studio_panel_browser.cjs \
+            tests/remediation/test_member_studio_walk_browser.cjs \
             tests/remediation/test_r4_viewers_browser.cjs
       - uses: actions/upload-artifact@v4
         if: always()

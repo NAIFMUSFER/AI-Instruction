@@ -555,7 +555,7 @@ function ownerMessage(code,message,fallback){
   if(typeof message==='string'&&message.trim()&&hasArabic(message))return message;
   return englishServerMessages[code]||fallback;
 }
-function setBusy(on) { busy=on;root.setAttribute('aria-busy',String(on));$('cwRevision').disabled=on;root.querySelectorAll('[data-mutate]').forEach(b=>{b.disabled=on||!!pendingJob||b.dataset.unavailable==='true';});syncNewProjectWhy();syncApproval(); }
+function setBusy(on) { busy=on;root.setAttribute('aria-busy',String(on));$('cwRevision').disabled=on;(root.ownerDocument||root).querySelectorAll('[data-mutate]').forEach(b=>{b.disabled=on||!!pendingJob||b.dataset.unavailable==='true';});syncNewProjectWhy();syncApproval(); }
 // Round 5 (2026-12-07): «إنشاء المشروع» stood greyed out while a design ran, and nothing said
 // why. The reason stands beside it while this project's job runs.
 const NEW_PROJECT_WAIT='يتاح إنشاء مشروع جديد بعد انتهاء العمل الجاري في هذا المشروع. يكمل العمل وإن غادرت الصفحة، ويمكنك الآن فتح مشروع آخر من قائمة «المشروع».';
@@ -851,8 +851,9 @@ function syncApproval() {
   }
   $('cwApprove').disabled=busy||!!pendingJob||!head||!!approvedRow||state?.authority?.can_approve_concept!==true||!$('cwApproveConfirm').checked||(!!grader&&!$('cwGraderAck').checked);
   const approved=!!approvedRow;
-  root.querySelectorAll('[data-format]:not([data-format=review]),#cwShow3D').forEach(b=>{b.disabled=busy||!approved;});
-  root.querySelector('[data-format=review]').disabled=busy||!loaded||!packet;
+  // document: the studio's panel holds the downloads while it is open (ui/member-studio-panel.mjs)
+  (root.ownerDocument||root).querySelectorAll('[data-format]:not([data-format=review]),#cwShow3D').forEach(b=>{b.disabled=busy||!approved;});
+  (root.ownerDocument||root).querySelector('[data-format=review]').disabled=busy||!loaded||!packet;
   $('cwChatSubmit').disabled=busy||!!pendingJob||!head;
   const chatHint=$('cwChatHint');
   if(chatHint){chatHint.textContent=pendingJob?'التعديل بالمحادثة متاح بعد انتهاء المهمة الحالية.':loaded&&!head?'التعديل بالمحادثة يكون على آخر نسخة فقط، حتى لا يضيع ما بعدها. اختر آخر نسخة، أو استعد هذه النسخة كمسودة جديدة ثم عدّلها.':'';chatHint.hidden=!chatHint.textContent;}
@@ -869,6 +870,7 @@ function syncApproval() {
   syncObjectSelection();
   consent?.sync();
   planUpload?.sync();
+  memberStudio.sync();
 }
 // QA 2026-12-08 (FE-7): a command's answer (a resize, a lock, an approval, a restore)
 // carries the version and its review packet but not what the state read adds to
@@ -2800,6 +2802,12 @@ function mount(){
     }finally{if(note)note.hidden=true;focusViewer($('cwShow3D'));}
   }));
   memberStudio.carry=text=>carryNotes(text);
+  // The studio's panel (ui/member-studio-panel.mjs): this state, a file, and a version opened as
+  // «عرض المجسّم» and «عرض المجسّم هنا» open it; a draft with no model before approval is chosen only.
+  memberStudio.workspace={view:()=>({state,busy,pending:!!pendingJob,projectId,renders}),download:f=>run(()=>exportFile(f)),
+    open:async id=>{await run(async()=>{if(id!==state?.revision_id)await refresh(id,true);step(4);const o=designOrigin(state);
+      if(o?.direct&&!stepsDone()[3]&&!await draftInStudio(o.job,o)){memberStudio.close();await showDesignerModel3D(o.job,o);}});
+      if(stepsDone()[3])$('cwShow3D').click();}};
   renders=createRenderGallery(root.querySelector('[data-step-panel="4"]'),{projectId:()=>projectId,poolOf});renders.onError=text=>status(text,true);
   const showApproved=el('button','عرض النسخة المعتمدة (للتحقق)',null,'cw-quiet');showApproved.id='cwShowApproved3D';showApproved.type='button';showApproved.hidden=true;
   $('cwShow3D').after(showApproved);

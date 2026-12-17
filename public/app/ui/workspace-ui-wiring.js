@@ -309,6 +309,23 @@ let lastBuilding=null;
    furnish on the file's own floors, pieces the file's furniture boxes, release() the file's own
    materials. Null while the model shown is compiled here. */
 let approvedShown=null;
+/* The member's panel open over a phone's lower screen (ui/member-studio-panel.mjs, owner
+   2026-12-17): the same picture drawn smaller in the screen above it, the camera where it was, so
+   the model stays in view. {scale, top, base: the view offset framed before}, or null. */
+let guestSqueezed=null;
+function squeezeView(fresh){
+  if(!guestSqueezed||walkState.active)return;
+  if(fresh||guestSqueezed.base===undefined)guestSqueezed.base=camera.view?.enabled?{...camera.view}:null;
+  const width=renderer.domElement.clientWidth||innerWidth,height=renderer.domElement.clientHeight||innerHeight;
+  const b=guestSqueezed.base||{fullWidth:width,fullHeight:height,offsetX:0,offsetY:0,width,height},s=guestSqueezed.scale;
+  camera.setViewOffset(b.fullWidth,b.fullHeight,b.offsetX-b.width*(1-s)/(2*s),b.offsetY-b.height*(guestSqueezed.top/height)*(1-s)/s,b.width/s,b.height/s);
+}
+function unsqueezeView(){
+  const was=guestSqueezed;guestSqueezed=null;
+  if(!was||walkState.active)return was;
+  const b=was.base;if(b)camera.setViewOffset(b.fullWidth,b.fullHeight,b.offsetX,b.offsetY,b.width,b.height);else camera.clearViewOffset();
+  return was;
+}
 function guestIsWarehouse(){return String(lastBuilding?.meta?.type).toLowerCase()==='warehouse';}
 function guestViewState(){
   return {mode:guestCameraMode,floorKey:floorSel==='all'?null:floorSel,focusSource:guestFocusTarget?.source??null,
@@ -347,6 +364,7 @@ function guestFrame(){
   // The front is the drawn street's entrance side where one is drawn (the same side), else as before.
   fitGuestCamera(guestFocusTarget?.box||box,orbit.autoRotate?'tour':guestCameraMode,camera,orbit,guestViewport(),ground?.position.y??0,
     guestStreet?.layout.streets[0]?.side||lastBuilding?.meta?.acs_apartment?.street_edge);
+  squeezeView(true);
   if(guestFocusTarget?.position){
     camera.position.copy(guestFocusTarget.position);orbit.target.copy(guestFocusTarget.target);orbit.update();
   }else if(guestStreet&&guestCameraMode==='street'&&!orbit.autoRotate){
@@ -2194,6 +2212,25 @@ const guestFrames=guestFrameScheduler({
   schedule:fn=>requestAnimationFrame(fn),cancel:id=>cancelAnimationFrame(id)
 });
 window.ACS.requestGuestRender=guestFrames.request;
+/* The member's studio panel (ui/member-studio-panel.mjs). studioStill: the view as it is now for
+   «صورة واقعية» (ui/photoreal.mjs captureStill), drawn as «حفظ صورة العرض» draws it (#bShot), at
+   the pixel ratio asked and whole (not drawn smaller above the panel), then put back.
+   guestSqueeze(top): the picture drawn above a phone's open panel whose top is at «top»; null
+   puts it back. */
+window.ACS.studioStill=(ratio,read)=>{
+  if(renderer.xr.isPresenting)return null;
+  const before=renderer.getPixelRatio(),squeezed=unsqueezeView();
+  try{renderer.setPixelRatio(ratio);renderer.render(scene,camera);return read(renderer.domElement);}
+  finally{renderer.setPixelRatio(before);if(squeezed){guestSqueezed=squeezed;squeezeView(true);}guestFrames.request();}
+};
+window.ACS.guestSqueeze=top=>{
+  unsqueezeView();
+  const view=guestViewport(),free=view.height-view.bottom-view.top;
+  const scale=Number.isFinite(top)&&free>0?Math.max(.35,Math.min(1,(top-8-view.top)/free)):1;
+  if(scale<.97&&!walkState.active){guestSqueezed={scale,top:view.top};squeezeView(true);}
+  guestFrames.request();
+  return scale;
+};
 window.ACS.guestRenderStats=()=>({owner:acsRenderOwner,pending:guestFrames.pending(),
   draws:guestDraws,rendererFrames:renderer.info?.render?.frame??null});
 function syncLegacyRendering(){
