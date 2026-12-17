@@ -163,8 +163,10 @@ class LivableVilla(unittest.TestCase):
         self.assertTrue(result['can_approve'], result['issues'][:4])
         self.assertEqual(result['scopes']['dwelling_program'], 'PASS')
         # FB-14 (D1-25): its upstairs «حمام ١» stands wholly over the dining room, an advisory note.
+        # FB-12: its 0.89 m floor landing is told against the villa stair's planning value (a
+        # landing at least the 0.9 m stair width), a note while that value awaits confirmation.
         self.assertEqual([(i['code'], i['room_ref']) for i in result['advisories']],
-                         [('WET_ROOM_OVER_DRY_ROOM', ['upper', 'bath_1'])])
+                         [('STAIR_MAIN_WIDTH', ['ground', 'stairs_g']), ('WET_ROOM_OVER_DRY_ROOM', ['upper', 'bath_1'])])
         self.assertEqual(VP.confirmed_program(self.case['requirements']),
                          {'bedroom': 4, 'bathroom': 5, 'maid_room': 0, 'driver_room': 0, 'ensuite': 1})
         self.assertEqual(VP.ensuite_bedroom_count(self.case['model']), 1)

@@ -188,7 +188,10 @@ class TheDrawnStair(unittest.TestCase):
         model = flats([8.0, 9.5, 2.4, 5.6], [door("N", 1.2)], {"flight_w": 1.15})
         blocking, notes = L.stair_review(model)
         self.assertEqual(blocking, [])
-        self.assertEqual([n["code"] for n in notes], ["STAIR_FLIGHT_FITTED"])
+        # FB-12: a block of flats' common stair is also told it is under the 1.2 m
+        # planning value for a stair several dwellings share (a note, unverified).
+        self.assertEqual([n["code"] for n in notes], ["STAIR_FLIGHT_FITTED", "STAIR_MAIN_WIDTH"])
+        self.assertEqual({n["severity"] for n in notes}, {"advisory"})
 
 
 def core_pair(stair_door=None, storeys=2):
@@ -352,7 +355,8 @@ class OneMinimum(unittest.TestCase):
     def test_the_page_titles_every_stair_finding(self):
         source = (ROOT / "public/app/core/residential-program.mjs").read_text(encoding="utf-8")
         names = dict(re.findall(r"^\s*([A-Z_]+): '([^']+)'", source, re.M))
-        for code in ("STAIR_ROOM_SHORT", "STAIR_DOOR_ON_FLIGHT", "STAIR_FIT", "STAIR_FLIGHT_FITTED"):
+        for code in ("STAIR_ROOM_SHORT", "STAIR_DOOR_ON_FLIGHT", "STAIR_FIT", "STAIR_FLIGHT_FITTED",
+                     "STAIR_FLIGHT_DISCONTINUOUS", "STAIR_MAIN_WIDTH"):
             self.assertTrue(re.search(r"[؀-ۿ]", names.get(code, "")), code)
 
 

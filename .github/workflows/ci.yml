@@ -180,6 +180,8 @@ jobs:
                    tests/remediation/test_review_latent_engine.py \
                    tests/remediation/test_life_safety.py \
                    tests/remediation/test_stair_review.py \
+                   tests/remediation/test_fb12_stairs.py \
+                   tests/remediation/test_fb13_lifts_voids.py \
                    tests/remediation/test_designer_stair_doors.py \
                    tests/remediation/test_fb15_quickgen_honest.py \
                    tests/remediation/test_fb35_self_healing.py \

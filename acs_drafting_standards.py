@@ -35,6 +35,7 @@ SOURCES = {
     "ISO5455": "ISO 5455 recommended scales 1:2/1:5/1:10 x 10^n",
     "ISO5457": "ISO 5457 sheet sizes and frame (20 mm filing margin)",
     "PRACTICE": "ACS drafting default; adjustable per office standard",
+    "MOMAH2024": "MoMAH residential building requirements, July 2024 (ACS's extraction, not the official file)",
 }
 
 
@@ -94,6 +95,36 @@ STAIR = {
     # Blondel comfort rule 2R + T, used as a soft planning check only.
     "comfort_2r_plus_t_m": _rule([0.60, 0.65], "PRACTICE", "PRACTICE"),
 }
+
+# The main stair and its landings (FB-12, readiness D1-20/D1-62): clause 12-1-5 (2)
+# of the MoMAH residential requirements asks a clear width of 0.9 m for a villa's
+# main stair and landing (R3, SBC 1101), 1.2 m for an apartment building's (R2,
+# SBC 201), and every landing at least as wide as its stair. The values are read
+# from ACS's extraction of the requirements and await the licensed engineer's
+# comparison with the Saudi text (D1-21). Whether their finding blocks is its row in
+# acs_life_safety.RULES (STAIR_MAIN_WIDTH, readiness FB-10's table): unverified and
+# held there, it is a planning note (acs_life_safety.stair_review); setting that
+# row's "verified" True is the one change that makes it block approval. "shared" is
+# a stair that serves more than one dwelling, "villa" one that serves one.
+MAIN_STAIR_WIDTH_MIN_M = {
+    "villa": _rule(0.9, "CODE_REFERENCE", "MOMAH2024", clause="12-1-5 (2)", code="SBC 1101",
+                   note="villa main stair and landing clear width; a landing at least the stair width"),
+    "shared": _rule(1.2, "CODE_REFERENCE", "MOMAH2024", clause="12-1-5 (2)", code="SBC 201",
+                    note="apartment building main stair and landing clear width; a landing at least the stair width"),
+}
+
+# A lift door into a stair room (FB-13, readiness D1-29): IBC 2015 1023.4 limits an
+# interior exit stairway's openings to the ways in from occupied spaces and out of it,
+# and elevators do not open into it. The Saudi text is SBC 201 section 1023, which
+# ACS holds as a locator only (acs_sources.json SBC201-TOC-1023), so the rule awaits
+# the engineer's comparison (D1-21). Whether its finding blocks is its row in
+# acs_life_safety.RULES (LIFT_OPENS_INTO_STAIR): unverified and held there, it is a
+# planning note (acs_life_safety.stair_review); that row's "verified" True makes it
+# block. It covers a stair several dwellings share and any stair of a building that
+# is not a dwelling; a villa's own stair is outside it.
+LIFT_DOOR_INTO_STAIR = _rule("not_allowed", "CODE_REFERENCE", "IBC2015", clause="1023.4", code="SBC 201",
+                             intended="SBC 201 section 1023 (SBC201-TOC-1023)",
+                             note="an elevator does not open into an interior exit stairway")
 
 # The stair ACS draws or authors when the model states none (review 2026-12-01
 # #6: drawings used the code limits themselves, riser 0.188-0.190 and tread 0.254,

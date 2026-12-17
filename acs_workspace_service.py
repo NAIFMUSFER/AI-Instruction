@@ -1389,8 +1389,12 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
                         and not Q.lift_named(brief))
         if assumed_lift:
             prompt += "\n" + Q.LIFT_PROMPT
+        elif not villa and Q.lift_named(brief) and not Q.lift_ruled_out(brief):
+            # A lift the brief names gets the same planning size and door (FB-13, D1-27).
+            prompt += "\n" + Q.LIFT_NAMED_PROMPT
         # Four storeys of flats and more: a second, separate stair (EXIT_COUNT blocks
-        # without it, readiness FB-10); the manifests carry its zone.
+        # without it, readiness FB-10); the manifests carry its zone. A lift, assumed
+        # or named, stays beside the first stair.
         import acs_life_safety as LS
         if not villa and LS.second_stair_needed(confirmed.get('level_count')):
             prompt += "\n" + LS.SECOND_STAIR_PROMPT

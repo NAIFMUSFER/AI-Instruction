@@ -23,6 +23,13 @@ store, and is joined to a neighbour only when no window opens onto it: either wo
 close those openings. It is named «منور» instead, a court open to the sky
 (role "courtyard", acs_validate.COURT_ROLES), and no room changes size.
 
+A void that is not a rectangle (readiness D1-27, FB-13: the owner's failed apartment
+kept a 3.96 m² L-shaped pocket beside its lift the free repair left alone) is cut into
+rectangles along the rooms' edges, by rows or by columns, and every piece is closed as
+above in one change: joined to a neighbour that makes one rectangle with it, else a
+store. The cut with the fewest stores is tried first. A window or door that opens onto
+such a void leaves it to the owner.
+
 A change is kept only when the plan's review then has fewer voids and no other
 blocking note it did not have (the same review the owner reads). Storeys drawn from
 one layout (a stair variant of a typical floor) change together. Generation calls it
@@ -180,9 +187,84 @@ def _voids(model):
         if x1 - x0 <= EPS or z1 - z0 <= EPS:
             continue
         if abs((x1 - x0) * (z1 - z0) - float(item.get('area_m2') or 0)) > 0.02:
-            continue        # not a rectangle: left to the owner
+            continue        # not a rectangle: _shaped_voids
         out.append((ref[0], (x0, z0, x1 - x0, z1 - z0)))
     return out
+
+
+def _shaped_voids(model):
+    """[(template, bounding box, [cuts])] of the interior voids that are not rectangles:
+    each cut is a list of rectangles that together cover the void exactly (by rows, then
+    by columns, along the rooms' edges). A void whose uncovered floor inside its box
+    does not add up to its area (another opening in the box) is left out."""
+    from acs_plan_integrity import interior_voids
+    out = []
+    for item in interior_voids(model):
+        ref, box = item.get('room_ref'), item.get('region_m')
+        if not (isinstance(ref, list) and ref and isinstance(box, list) and len(box) == 4):
+            continue
+        area = float(item.get('area_m2') or 0)
+        if abs(box[2] * box[3] - area) <= 0.02:
+            continue                                # a rectangle: _voids
+        rects = [r for r in (_rect(room) for room in _rooms(model, ref[0])) if r]
+        x0, z0, x1, z1 = box[0], box[1], box[0] + box[2], box[1] + box[3]
+
+        def lines(lo, hi, values):
+            near = sorted({round(v, 6) for v in values if lo - SNAP <= v <= hi + SNAP})
+            return [v for k, v in enumerate(near) if k == 0 or v - near[k - 1] > SNAP]
+        xs = lines(x0, x1, [v for r in rects for v in (r[0], r[0] + r[2])])
+        zs = lines(z0, z1, [v for r in rects for v in (r[1], r[1] + r[3])])
+        if len(xs) < 2 or len(zs) < 2 or len(xs) * len(zs) > 400:
+            continue
+        cells = set()
+        for i in range(len(xs) - 1):
+            for j in range(len(zs) - 1):
+                cx, cz = (xs[i] + xs[i + 1]) / 2, (zs[j] + zs[j + 1]) / 2
+                if not any(r[0] < cx < r[0] + r[2] and r[1] < cz < r[1] + r[3] for r in rects):
+                    cells.add((i, j))
+        covered = sum((xs[i + 1] - xs[i]) * (zs[j + 1] - zs[j]) for i, j in cells)
+        if not cells or abs(covered - area) > 0.02:
+            continue
+        cuts = []
+        for rows in (True, False):
+            cut = _strips(xs, zs, cells, rows)
+            if cut and cut not in cuts:
+                cuts.append(cut)
+        out.append((ref[0], (xs[0], zs[0], round(xs[-1] - xs[0], 6), round(zs[-1] - zs[0], 6)), cuts))
+    return out
+
+
+def _strips(xs, zs, cells, rows):
+    """The cells as rectangles: runs along x in each row merged down the rows (``rows``),
+    or runs along z in each column merged across the columns."""
+    a, b = (len(xs) - 1, len(zs) - 1) if rows else (len(zs) - 1, len(xs) - 1)
+    cell = (lambda u, v: (u, v) in cells) if rows else (lambda u, v: (v, u) in cells)
+    runs = []                                       # (u0, u1, v) half-open runs along u
+    for v in range(b):
+        u = 0
+        while u < a:
+            if not cell(u, v):
+                u += 1
+                continue
+            start = u
+            while u < a and cell(u, v):
+                u += 1
+            runs.append((start, u, v))
+    open_, done = {}, []
+    for u0, u1, v in runs:
+        key = (u0, u1)
+        if key in open_ and open_[key][1] == v:
+            open_[key] = (open_[key][0], v + 1)
+        else:
+            if key in open_:
+                done.append((u0, u1) + open_[key])
+            open_[key] = (v, v + 1)
+    done += [(u0, u1) + span for (u0, u1), span in open_.items()]
+    boxes = []
+    for u0, u1, v0, v1 in sorted(done, key=lambda t: (t[2], t[0])):
+        x0, x1, z0, z1 = (xs[u0], xs[u1], zs[v0], zs[v1]) if rows else (xs[v0], xs[v1], zs[u0], zs[u1])
+        boxes.append((x0, z0, round(x1 - x0, 6), round(z1 - z0, 6)))
+    return sorted(boxes)
 
 
 def _contact(rect, box):
@@ -451,14 +533,15 @@ def _opened_names(model, template, box):
 
 
 def close_voids(model, requirements=None, brief='', *, locked=(), disclose=True):
-    """(model, notes): ``model`` with its rectangular interior voids joined to a
-    neighbour or made stores, and one owner note per change. The model given is
+    """(model, notes): ``model`` with its interior voids joined to a neighbour or
+    made stores (one that is not a rectangle piece by piece, _close_shaped), and one
+    owner note per change. The model given is
     never changed; with nothing to close it is returned as it is, with no notes.
     ``disclose`` writes the notes in meta.assumptions too (a new generation)."""
     if not isinstance(model, dict) or not isinstance(model.get('floors'), dict):
         return model, []
     try:
-        if not _voids(model):
+        if not _voids(model) and not _shaped_voids(model):
             return model, []
     except Exception:
         return model, []
@@ -517,6 +600,7 @@ def close_voids(model, requirements=None, brief='', *, locked=(), disclose=True)
                 current, base = candidate, after
                 notes.append(note)
                 break
+    current, base = _close_shaped(current, base, brief, requirements, confirmed, locked, groups, notes)
     if not notes:
         return model, []
     if disclose:
@@ -524,6 +608,82 @@ def close_voids(model, requirements=None, brief='', *, locked=(), disclose=True)
         if isinstance(meta, dict) and isinstance(meta.setdefault('assumptions', []), list):
             meta['assumptions'].extend(notes)
     return current, notes
+
+
+def _place_cut(model, template, members, cut, confirmed, locked):
+    """(candidate, parts) with every piece of one cut of a void closed, each joined to a
+    neighbour where one makes a rectangle with it, else made a store; or None when a
+    piece has neither. ``parts``: (kind, room, piece, store name or None)."""
+    candidate, parts = copy.deepcopy(model), []
+    for piece in cut:
+        for kind, room, side, lo, hi in _candidates(candidate, template, piece, confirmed, locked):
+            if kind == 'court' or any((t, room.get('id')) in locked for t in members):
+                continue
+            trial, name = copy.deepcopy(candidate), None
+            if kind == 'join':
+                done = _apply_join(trial, members, room.get('id'), side, piece)
+            else:
+                rooms = _rooms(trial, template)
+                taken = {r.get('id') for t in members for r in _rooms(trial, t) if isinstance(r, dict)}
+                name = KITCHEN_STORE_NAME if room.get('role') == 'kitchen' else STORE_NAME
+                numbers = flat_numbers(rooms)
+                if room.get('unit_id') in numbers:
+                    name = flat_name(name, numbers[room['unit_id']])
+                done = _apply_store(trial, members, room.get('id'), side, lo, hi, piece,
+                                    _unique(str(room.get('id')) + '_store', set(taken)), name)
+            if done:
+                candidate = trial
+                parts.append((kind, room, piece, name))
+                break
+        else:
+            return None
+    return candidate, parts
+
+
+def _shaped_note(model, template, members, parts):
+    """The owner's words for a void that was not a rectangle, closed piece by piece."""
+    area = sum(piece[2] * piece[3] for _, _, piece, _ in parts)
+    said = []
+    for kind, room, piece, name in parts:
+        size = _fmt(piece[2]) + ' × ' + _fmt(piece[3]) + ' م'
+        if kind == 'join':
+            grown = next((r for r in _rooms(model, template) if r.get('id') == room.get('id')), None)
+            said.append(size + ' ضُمّ إلى «' + _name(room) + '»'
+                        + (' فصار ' + _fmt(_rect(grown)[2]) + ' × ' + _fmt(_rect(grown)[3]) + ' م' if grown else ''))
+        else:
+            said.append(size + ' صار «' + name + '» بابه من «' + _name(room) + '»')
+    return ('فراغ داخلي غير مستطيل مساحته ' + _fmt(area) + ' م² لم تغطّه أي غرفة في ' + _floors(model, members)
+            + ' قُسّم على حواف الغرف: ' + '، و'.join(said) + '؛ لم يتغير مقاس غرفة ذكرتَ مقاسها.')
+
+
+def _close_shaped(current, base, brief, requirements, confirmed, locked, groups, notes):
+    """close_voids' second pass: the voids that are not rectangles (FB-13, D1-27), each
+    closed in one change, the cut with the fewest stores first. Appends to ``notes``;
+    returns (model, blocking counts) after the changes kept."""
+    tried = set()
+    for _ in range(MAX_STEPS):
+        try:
+            pending = [v for v in _shaped_voids(current) if (v[0], tuple(round(x, 4) for x in v[1])) not in tried]
+        except Exception:
+            break
+        if not pending:
+            break
+        template, box, cuts = pending[0]
+        tried.add((template, tuple(round(x, 4) for x in box)))
+        members = groups.get(template, [template])
+        if any(o['windows'] or o['doors'] for cut in cuts for o in (opened_by(current, template, p) for p in cut)):
+            continue                                # an opening onto it: left to the owner
+        plans = [p for p in (_place_cut(current, template, members, cut, confirmed, locked) for cut in cuts) if p]
+        plans.sort(key=lambda plan: (sum(kind == 'store' for kind, *_ in plan[1]), len(plan[1])))
+        for candidate, parts in plans:
+            if len(members) > 1 and not _remap(candidate, members):
+                continue
+            after = _blocking(candidate, brief, requirements)
+            if _better(base, after):
+                current, base = candidate, after
+                notes.append(_shaped_note(candidate, template, members, parts))
+                break
+    return current, base
 
 
 def _floors(model, members):

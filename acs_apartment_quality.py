@@ -130,8 +130,23 @@ LIFT_NOTE = ('مصعد ركاب بجوار الدرج في كل الأدوار: 
              + ' أدوار فأكثر، لا اشتراط متحقق من «اشتراطات إنشاء المباني السكنية»؛ اطلب حذفه إن لم يلزم.')
 
 
+# The lift's planning size on wall centrelines: the shaft acs_floor_program pre-places
+# (LIFT_W × LIFT_D). An ACS planning size, not a checked rule: no source ACS holds gives
+# a lift's minimum (readiness D1-29 leaves it open).
+LIFT_TARGET_M = (2.0, 2.2)
+_LIFT_SIZE = '%.1f × %.1f م' % LIFT_TARGET_M
+# Where the lift opens (FB-13, D1-29): a lift the planner put into the stair room opened
+# onto the flight on one storey and onto the half landing on the next.
+LIFT_DOOR_PROMPT = 'بابه على بهو الدور أو الممر المشترك، لا داخل غرفة الدرج ولا على درجاتها.'
 LIFT_PROMPT = ('مصعد ركاب role=elevator وcore_id=elevator_core بجوار الدرج بالمستطيل نفسه في كل الأدوار '
-               '(نحو 2.0 × 2.2 م): افتراض تخطيطي معلن لمبنى من ' + str(LIFT_MIN_STOREYS) + ' أدوار فأكثر.')
+               '(نحو ' + _LIFT_SIZE + '): افتراض تخطيطي معلن لمبنى من ' + str(LIFT_MIN_STOREYS)
+               + ' أدوار فأكثر؛ ' + LIFT_DOOR_PROMPT)
+# A lift the brief names reached the planner with no size (FB-13, D1-27: the planner
+# squeezed one in and left an unassigned pocket beside it). Its size is the same
+# planning size, said as such, unless the brief gives one.
+LIFT_NAMED_PROMPT = ('المصعد المذكور في الطلب: role=elevator وcore_id=elevator_core بجوار الدرج بالمستطيل نفسه '
+                     'في كل الأدوار، نحو ' + _LIFT_SIZE + ' على محاور الجدران ما لم يذكر الطلب مقاسه '
+                     '(مقاس تخطيطي من ACS، لا اشتراط متحقق)؛ ' + LIFT_DOOR_PROMPT)
 _LIFT_WORD = re.compile(r'مصعد|\belevator\b|\blift\b', re.I)
 
 

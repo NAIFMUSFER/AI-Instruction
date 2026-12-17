@@ -468,7 +468,11 @@ script that builds building.json, report.md, program.json, checks.json alike).
    ground counted) needs a second, separate stair: two stair rooms, each with
    its own core_id and the same rect on every floor from the ground up, both
    reached from every flat through common circulation, at opposite ends of the
-   floor (one villa or house may keep one stair). Any other storey or room with
+   floor (one villa or house may keep one stair). A lift (3+ storeys, or when the
+   brief asks) stands beside the first stair with the same rect on every floor,
+   about 2.0 x 2.2 m on wall centrelines unless the brief gives its size (ACS's
+   planning size, not a code value), its door on the floor's lobby or common
+   corridor, never into a stair room. Any other storey or room with
    more than 49 people needs two exits (two separate stairs, or two doors out
    of the room). Two exits' doors are at least a third of the floor's diagonal
    apart; each stair room must hold its stair for the floor height. A

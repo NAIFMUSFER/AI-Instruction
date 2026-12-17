@@ -170,7 +170,12 @@ class TheRuleTable(unittest.TestCase):
                 self.assertEqual(bool(row.get("source")), row["cited"], "a cited rule names its clause")
         blocking = {code for code in LS.RULES if LS.blocks(code)}
         self.assertEqual(blocking, {"EXIT_COUNT", "EXIT_SEPARATION", "WAREHOUSE_EGRESS_DISTANCE",
-                                    "WAREHOUSE_EXITS_SHORT", "WAREHOUSE_NO_PERSONNEL_EXIT"})
+                                    "WAREHOUSE_EXITS_SHORT", "WAREHOUSE_NO_PERSONNEL_EXIT",
+                                    "STAIR_FLIGHT_DISCONTINUOUS"})
+        # FB-12/13's rules in the same table: the stair width and a lift into the stair
+        # room are cited but held; a stair that cannot be walked is a drawing fact.
+        self.assertFalse(LS.blocks("STAIR_MAIN_WIDTH") or LS.blocks("LIFT_OPENS_INTO_STAIR"))
+        self.assertEqual({code for code in LS.RULES if LS.RULES[code].get("fact")}, {"STAIR_FLIGHT_DISCONTINUOUS"})
         self.assertFalse(LS.blocks("EGRESS_DEAD_END"), "cited, but held: it depends on sprinklers and use")
         self.assertFalse(LS.blocks("WAREHOUSE_HALL_NO_EXIT"), "not cited")
         print("PASS: every exit rule names its value and source; cited ones block")
@@ -516,7 +521,15 @@ class Generation(unittest.TestCase):
             self.assertEqual(LS.SECOND_STAIR_PROMPT in seen[0], asked, levels)
         self.assertEqual([LS.second_stair_needed(n) for n in (1, 3, 4, 6, "4", None)],
                          [False, False, True, True, False, False])
-        print("PASS: the quick generator's prompt asks for a second stair from four storeys")
+        # With FB-13's named lift: both lines, the lift beside the first stair.
+        import acs_apartment_quality as Q
+        seen.clear()
+        with patch.object(U, "call_llm", side_effect=stop), self.assertRaises(Exception):
+            S.generate_plan_candidate("عمارة سكنية من 5 أدوار فيها قبو ومصعد", flat_rows(5, 10), "A", 8)
+        self.assertIn(LS.SECOND_STAIR_PROMPT, seen[0])
+        self.assertIn(Q.LIFT_NAMED_PROMPT, seen[0])
+        self.assertIn("بجوار الدرج الأول", LS.SECOND_STAIR_PROMPT)
+        print("PASS: the quick generator's prompt asks for a second stair from four storeys, and keeps a named lift")
 
     def test_the_ai_designer_is_asked_for_it(self):
         text = re.sub(r"\s+", " ", (ROOT / "acs_agent_designer.py").read_text(encoding="utf-8"))
@@ -524,7 +537,10 @@ class Generation(unittest.TestCase):
         self.assertIn("each with its own core_id and the same rect on every floor from the ground up", text)
         self.assertIn("no point is more than 76 m walk from the nearest", text)
         self.assertIn("blocking_findings(b, brief, requirements)", text)
-        print("PASS: the AI designer's instruction asks for the second stair and the warehouse exits")
+        import acs_apartment_quality as Q
+        self.assertIn("about %.1f x %.1f m on wall centrelines unless the brief gives its size" % Q.LIFT_TARGET_M, text,
+                      "the lift's planning size, as FB-13 gives the quick generator")
+        print("PASS: the AI designer's instruction asks for the second stair, the lift's size and the warehouse exits")
 
 
 if __name__ == "__main__":

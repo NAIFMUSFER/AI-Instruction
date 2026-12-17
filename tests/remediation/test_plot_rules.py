@@ -462,7 +462,10 @@ class PassingLayouts(unittest.TestCase):
         # QA 2026-12-10 (H1): inside the faces box less half the wall each flat is 124.82 m²,
         # within the option's 102 m² ± 25 % (it was 128 m², just over), so no area note now.
         # B7: the dwelling's own planning notes (scope type_rules) are told too, never blocking.
-        self.assertEqual(codes(layout_notes(review)), {'PLOT_PARKING_NOT_PROVIDED', 'ROOM_NO_EXTERIOR_WINDOW'})
+        # FB-12: the block's shared stair is told against the 1.2 m planning value for a stair
+        # several dwellings share, a note while that value awaits confirmation (D1-21).
+        self.assertEqual(codes(layout_notes(review)),
+                         {'PLOT_PARKING_NOT_PROVIDED', 'ROOM_NO_EXTERIOR_WINDOW', 'STAIR_MAIN_WIDTH'})
         self.assertEqual({a['severity'] for a in review['advisories'] if a.get('scope') == 'type_rules'}, {'advisory'})
         flats = {}
         for room in b['floors']['residential_2']['rooms']:
