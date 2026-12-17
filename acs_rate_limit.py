@@ -1080,7 +1080,18 @@ class RateLimiter(object):
                     % wait_text(wait))
         return global_message(wait)
 
-    def check(self, identity, kind=KIND_GEN, now=None, store=None):
+    def _limits_with(self, allowance):
+        """FB-15: the limits with ``allowance`` ({"gen_hour": n, "gen_day": n}) added for
+        one check: the account's «needs repair» generations given back to the windows
+        they were counted in. Only the two generation limits move."""
+        limits = dict(self.limits)
+        for key in ("gen_hour", "gen_day"):
+            extra = (allowance or {}).get(key)
+            if type(extra) is int and 0 < extra <= 1000:
+                limits[key] += extra
+        return limits
+
+    def check(self, identity, kind=KIND_GEN, now=None, store=None, allowance=None):
         """القرار المُهيكل. `now` يُحقن للحتمية (اختبار بلا نوم).
 
         `store`: مخزن العضو المسجَّل (acs_supabase_plan_store). حين يُمرَّر،
@@ -1097,11 +1108,12 @@ class RateLimiter(object):
         here. (Two members racing between the read and the spend can still be
         refused here after the shared counters counted them: a count of one
         more there, never one less.)"""
+        limits = self._limits_with(allowance)
         if store is None or self.shared is None:
-            return self._check_local(identity, kind, now)
+            return self._check_local(identity, kind, now, limits=limits)
         if now is None:
             now = time.time()
-        probe = self._check_local(identity, kind, now, consume=False)
+        probe = self._check_local(identity, kind, now, consume=False, limits=limits)
         if probe.get("degraded"):
             # The in-process backend did not answer: its decision stands, made
             # once (fail closed refuses; fail open asks the shared counters).
@@ -1109,10 +1121,10 @@ class RateLimiter(object):
                 return probe
         elif not probe["allowed"]:
             # Refused here: the same check, spending as it always has.
-            return self._check_local(identity, kind, now)
+            return self._check_local(identity, kind, now, limits=limits)
         try:
             allowed, wait, scope = self.shared.check(
-                store, identity or UNKNOWN_IDENTITY, kind, self.limits)
+                store, identity or UNKNOWN_IDENTITY, kind, limits)
         except SharedStoreUnavailable:
             allowed = True         # the in-process limits stand, as before
         if not allowed:
@@ -1120,16 +1132,17 @@ class RateLimiter(object):
                                   self._message(scope, wait))
         if probe.get("degraded"):
             return probe
-        return self._check_local(identity, kind, now)
+        return self._check_local(identity, kind, now, limits=limits)
 
-    def _check_local(self, identity, kind, now, consume=True):
+    def _check_local(self, identity, kind, now, consume=True, limits=None):
         """The in-process decision. ``consume=False`` reads every window
         without spending any (the member's path reads before the shared
         counters answer, review 60)."""
         if now is None:
             now = time.time()
+        limits = limits or self.limits
         identity = identity or UNKNOWN_IDENTITY
-        gl = self.limits["global_day"]
+        gl = limits["global_day"]
         try:
             # 1) السقف العام يُفحص بلا استهلاك — زائرٌ مرفوض لا يُطفئ الخدمة
             #    للجميع (هذا الترتيب مقصود في الكود الحالي ومُبقًى كما هو).
@@ -1141,14 +1154,14 @@ class RateLimiter(object):
 
             # 2) حدود الزائر.
             if kind == KIND_GEN:
-                lim = self.limits["gen_hour"]
+                lim = limits["gen_hour"]
                 ok, wait, _ = self._hit(SCOPE_GEN_HOUR, identity, lim,
                                         WINDOW_HOUR, now, consume=consume)
                 if not ok:
                     return self._refusal(
                         SCOPE_GEN_HOUR, identity, wait,
                         self._message(SCOPE_GEN_HOUR, wait), now)
-                lim = self.limits["gen_day"]
+                lim = limits["gen_day"]
                 ok, wait, _ = self._hit(SCOPE_GEN_DAY, identity, lim,
                                         WINDOW_DAY, now, consume=consume)
                 if not ok:
@@ -1156,7 +1169,7 @@ class RateLimiter(object):
                         SCOPE_GEN_DAY, identity, wait,
                         self._message(SCOPE_GEN_DAY, wait), now)
             else:
-                lim = self.limits["edit_hour"]
+                lim = limits["edit_hour"]
                 ok, wait, _ = self._hit(SCOPE_EDIT_HOUR, identity, lim,
                                         WINDOW_HOUR, now, consume=consume)
                 if not ok:

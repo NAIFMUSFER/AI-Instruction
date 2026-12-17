@@ -147,7 +147,8 @@ class Messages047(Messages040):
     def stream(self, *, thinking=None, **kw):
         self._sink.append({"method": "stream", "thinking": thinking,
                            "model": kw.get("model"),
-                           "max_tokens": kw.get("max_tokens")})
+                           "max_tokens": kw.get("max_tokens"),
+                           "output_config": kw.get("output_config")})
         return _Ctx(self._next())
 
 
@@ -209,14 +210,16 @@ def main():
 
 
     # ═══════════════ أ · إعادة إنتاج العطل الإنتاجي بالتوقيع الحقيقي ════════════
-    print("\n== أ · التوقيع الحقيقي لـanthropic==0.40 (المثبّتة في requirements.txt) ==")
+    # FB-15: the pin moved to anthropic==0.125.0, which names thinking and effort. The
+    # 0.40 signature stays tested: a library that cannot name thinking still works.
+    print("\n== أ · التوقيع الحقيقي لـanthropic==0.40 (المثبّتة قبل FB-15، مسار الرجوع) ==")
 
     sink, mod = install(Messages040)
     U = fresh_understand()
 
-    chk("requirements.txt ما زال يثبّت النسخة التي كُتب لها هذا الاختبار",
-        "anthropic==0.40" in io.open(os.path.join(ROOT, "requirements.txt"),
-                                     encoding="utf-8").read())
+    chk("requirements.txt يثبّت anthropic==0.125.0 (FB-15)، وتوقيع 0.40 باقٍ هنا مسارَ رجوع",
+        "anthropic==0.125.0" in io.open(os.path.join(ROOT, "requirements.txt"),
+                                        encoding="utf-8").read())
 
     # البديل نفسه يجب أن يرفض thinking — وإلّا لكان الاختبار عبثياً
     _raw = None
@@ -265,8 +268,14 @@ def main():
         err = exc
     chk("النداء ينجح على النسخة الأحدث أيضاً", err is None,
         "%s: %s" % (type(err).__name__, str(err)[:120]) if err else "")
-    chk("و thinking أُرسل بقيمة disabled صراحةً",
-        bool(sink) and sink[0].get("thinking") == {"type": "disabled"},
+    # FB-15 (D1-34): claude-sonnet-5 is sent adaptive thinking and its default effort
+    # (high) by name: what it ran with before, when the pinned SDK could not name
+    # them. (Before FB-15 this expected thinking disabled, which on a newer SDK
+    # would have turned the model's reasoning off.) The reasoning is streamed as a
+    # summary so the reasoning stop has a signal.
+    chk("و thinking أُرسل صراحةً: adaptive، والجهد الافتراضي (high) باسمه",
+        bool(sink) and sink[0].get("thinking") == {"type": "adaptive", "display": "summarized"}
+        and sink[0].get("output_config") == {"effort": "high"},
         json.dumps(sink[:1]))
     chk("الاستبطان يميّز النسختين فعلاً",
         U._sdk_supports(mod.Anthropic(), "thinking") is True)

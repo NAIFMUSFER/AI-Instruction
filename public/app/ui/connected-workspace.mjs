@@ -21,6 +21,7 @@ import {typeScope} from './type-scope.mjs';
 import {NOT_DONE_LEAD,fillNotDone,notDoneLead,notDoneRows} from './not-done.mjs';
 import {createReferenceConsent} from './reference-consent.mjs';
 import {DESIGN_NOTE,DESIGN_WAIT,DOWNLOAD_KEEP_MS,WHEN,callTimeout,dayText,designDoneText,designOrigin,forgetJob,inLine,modelRefusal,pollDelay,refusedByServer,scrollMotion,transientPoll} from './design-status.mjs';
+import {PLAN_READ_NEXT,REPAIR_TITLE,UNCHANGED_NEXT,UNCHANGED_NEXT_BY,repairCard,repairRecord} from './failure-words.mjs';
 // The 3D viewer, its realism layer, album views and three.js load only when 3D is
 // opened (review 2026-11-30, #22): imported with the page, one failed load of three
 // stopped the whole signed-in workspace. 2D review, approval and every download
@@ -2003,17 +2004,6 @@ const tooLarge=job=>job?.kind==='design'&&SIZE_REFUSALS.has(job.error_code);
 const UNCHANGED='CHAT_EDIT_NO_CHANGE';
 const unchangedEdit=job=>job?.kind==='chat_edit'&&job.error_code===UNCHANGED;
 const UNCHANGED_TITLE='لم يتغيّر المخطط بطلبك الأخير';
-const UNCHANGED_NEXT='لطلب تغيير: اذكر الغرفة ودورها وما تريد فيها بالأرقام، مثل «وسّع المجلس في الدور الأرضي إلى 5 × 6 م» أو «انقل باب المطبخ إلى جداره الشرقي». ما يطابقه المخطط الآن لا يحتاج طلبًا.';
-// What the reply found decides the way on (live QA 2026-12-02, C-4/V-1: the owner
-// had named the room and the size; «اذكر الغرفة والمقاس» repeated them). Without
-// a finding (an older receipt) the general advice stays.
-const UNCHANGED_NEXT_BY={
-  already_done:'الخطوة التالية: لا يلزمك طلب آخر لهذا؛ المخطط فيه ما طلبته بحسب رد الذكاء الاصطناعي. إن رأيت غير ذلك فصف ما تراه ناقصًا في المخطط نفسه: أين هو وما الذي ينقصه.',
-  no_space:'الخطوة التالية: المكان لا يتسع لما طلبته. اطلب مقاسًا أصغر قليلًا، أو اطلب تصغير غرفة مجاورة تسمّيها لتتسع له.',
-  not_possible:'الخطوة التالية: الطلب كما كتبته لا يمكن تنفيذه للسبب المذكور. اطلب بديلًا يتجنبه، مثل موضع آخر أو جدار آخر.',
-  // Launch test round 4 (L4-2): the reply could not tell which room was meant (two
-  // flats' kitchens on one storey). The way on names the room as the plan does.
-  unclear:'الخطوة التالية: سمِّ الغرفة كما تظهر في المخطط وفي «الغرف والمساحات»، ومعها شقتها ودورها، مثل «وسّع مطبخ الشقة 1 في الدور الأول إلى 4 × 3 م». أو اضغط الغرفة في المخطط وغيّر مقاسها مباشرة بلا طلب للذكاء الاصطناعي.'};
 // Launch test round 4 (L4-3): the AI's plan failed the geometry check; the way on.
 const GEOMETRY_NEXT='الخطوة التالية: اطلب تغييرًا واحدًا في كل مرة، وسمِّ الغرفة ودورها وشقتها كما في المخطط. ولتغيير مقاس غرفة بلا طلب للذكاء الاصطناعي اضغطها في المخطط واكتب مقاسها.';
 // «مقاس مقترح» (live QA 2026-12-02, C-4): a room that did not fit at the size asked,
@@ -2031,11 +2021,6 @@ const OPERATOR_PAUSES=new Set(['ACS_PROVIDER_LIMIT','ACS_UPSTREAM_BILLING','DESI
 // run at once), and it is not one of the account's designs of the day.
 const PROVIDER_STOPS=new Set([...OPERATOR_PAUSES,'DESIGNER_PROVIDER_BUSY']);
 const providerStop=job=>PROVIDER_STOPS.has(job?.error_code);
-// A plan read that failed is about the drawing, never the brief (live QA 2026-11-30).
-const PLAN_READ_NEXT={
-  PLAN_SOURCE_GEOMETRY_INCOMPLETE:'الخطوة التالية: المشكلة في قراءة الصورة لا في وصفك. ارفع صورة أوضح للمخطط (مقصوصة على الرسم، بلا أجزاء من صفحات أخرى)، أو اختر «أعرف طول عنصر واحد في الرسم» بطول تعرفه، ثم أعد القراءة.',
-  PLAN_SOURCE_READ_MALFORMED:'الخطوة التالية: المشكلة في قراءة الصورة لا في وصفك. أعد القراءة بعد قليل؛ الملف محفوظ ولا يلزمك رفعه من جديد.',
-};
 let lastFailure=null;
 function failureReason(job){
   const text=typeof job?.error_message==='string'&&job.error_message.length<=600&&hasArabic(job.error_message)?job.error_message:'';
@@ -2081,6 +2066,8 @@ function renderLastFailure(job){
   if(card.hidden){delete card.dataset.job;delete card.dataset.code;return;}
   card.dataset.job=lastFailure.id;card.dataset.code=lastFailure.error_code||'';
   card.classList.toggle('cw-last-notice',unchangedEdit(lastFailure)||proposedEdit(lastFailure));
+  // FB-15: a draft saved for repair has its own card (failure-words.mjs).
+  if(lastFailure.outcome==='needs_repair'&&repairCard(lastFailure,$,el,failureWhen(lastFailure.finished_at),issueNames)){syncFailureBrief();return;}
   $('cwLastFailureTitle').textContent=(unchangedEdit(lastFailure)?UNCHANGED_TITLE:proposedEdit(lastFailure)?PROPOSED_TITLE:FAILED_WHAT[lastFailure.kind])+failureWhen(lastFailure.finished_at);
   if($('cwLastFailureAdopt'))$('cwLastFailureAdopt').hidden=!proposedEdit(lastFailure);
   $('cwLastFailureReason').textContent=failureReason(lastFailure);
@@ -2347,12 +2334,15 @@ async function handleJob(job) {
     // The job's own kind first (live QA 2026-12-02, A-3: an edit followed from
     // another device ended as «لم يكتمل التوليد السريع» with «راجع وصفك»).
     const kind=['design','generate','read_plan','chat_edit'].includes(job.kind)?job.kind:progressState?.kind||'generate';
+    // FB-15: a quick generation whose draft its own review blocks (PLAN_NEEDS_REPAIR):
+    // the draft is saved and opened, the card lists what blocks it; never «تم الحفظ».
+    const repair=job.outcome==='needs_repair';
     journey('failed',{surface:'workspace',code:job.error_code||job.state,project:projectId});tabNotice('! لم تكتمل المهمة');
     stopProgress();clearTimeout(pollTimer);pendingJob=null;try{localStorage.removeItem(jobKey());}catch(e){}
     if(job.state==='FAILED')renderLastFailure({id:job.id,kind,error_code:job.error_code,error_message:job.error_message,finished_at:new Date().toISOString(),
       can_resume:job.can_resume===true,beyond_quick:job.beyond_quick===true,files:job.files===true,brief:null,
       reference_revision_id:typeof job.reference_revision_id==='string'?job.reference_revision_id:null,provider_calls:job.provider_calls,
-      outcome:typeof job.outcome==='string'?job.outcome:null,proposal:job.proposal&&typeof job.proposal==='object'?job.proposal:null});
+      outcome:typeof job.outcome==='string'?job.outcome:null,proposal:job.proposal&&typeof job.proposal==='object'?job.proposal:null,...(repair&&repairRecord(job))});
     failedJob=job.can_resume===true?job.id:null;failedCalls=Number.isInteger(job.provider_calls)?job.provider_calls:0;
     $('cwRecoverJob').hidden=true;$('cwDismissJob').hidden=true;$('cwResumeJob').hidden=!failedJob;
     // Too large for the quick generator: a resume could never finish it.
@@ -2378,10 +2368,11 @@ async function handleJob(job) {
     const card=job.state==='FAILED'&&kind!=='design'&&!$('cwLastFailure').hidden;
     if(card){
       hideToast(false);
-      status((unchanged?UNCHANGED_TITLE:proposed?'لديك '+PROPOSED_TITLE:FAILED_WHAT[kind])+'؛ السبب والخطوة التالية في البطاقة أدناه.',!unchanged&&!proposed,{toast:false});
+      status((unchanged?UNCHANGED_TITLE:proposed?'لديك '+PROPOSED_TITLE:repair?REPAIR_TITLE:FAILED_WHAT[kind])+'؛ السبب والخطوة التالية في البطاقة أدناه.',!unchanged&&!proposed,{toast:false});
       ($('cwStatus').closest('.cw-statusbar')||$('cwLastFailure')).scrollIntoView?.({block:'start',behavior:scrollMotion()});
     }
     else status(job.state==='INTERRUPTED'?'توقف الخادم أثناء المهمة. راجع قائمة النسخ؛ يمكنك إرسال الطلب مرة أخرى إن لم تظهر نسخة جديدة.':reason+kept+next,!unchanged&&!proposed);
+    if(repair)await refresh(job.revision_id).catch(()=>{}); // the draft, opened
     setBusy(false);return;
   }
   if(progressState){

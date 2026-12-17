@@ -541,7 +541,12 @@ class GenerationHandOff(unittest.TestCase):
 
     def test_confirmed_program_reaches_the_worker_and_persists_with_the_revision(self):
         runner = Runner(model())
-        rid = S.generate_and_save(self.store, PROJECT, ACTOR, residential_command(small_program()), runner=runner)
+        # FB-15: model() does not hold the confirmed program, so its own review blocks it:
+        # the job ends «needs repair», the draft saved with the program stamped on it.
+        with self.assertRaises(S.PlanNeedsRepair) as needs:
+            S.generate_and_save(self.store, PROJECT, ACTOR, residential_command(small_program()), runner=runner)
+        rid = needs.exception.revision_id
+        self.assertIn('PROGRAM_LEVEL_ROOMS', {b['code'] for b in needs.exception.blocking})
         sent = runner.calls[0][1]
         self.assertEqual(sent['program']['levels'][0]['name'], 'الدور الأرضي')
         view = S.view(SQLitePlanStoreAdapter(SQLitePlanStore(Path(self.temp.name) / 'plans.sqlite3')), PROJECT, ACTOR)

@@ -469,9 +469,17 @@ def main():
         same)
     anthropic_env()
     chk("ومع المزوّد الوكيل تُقرأ القدرة من البيئة فتعطي النتيجة نفسها",
-        PC.measured_zone_rate(16000, 60, None, visible_chars=0,
-                              completed_zones=0)
+        PC.measured_zone_rate(16000, 60, None)
         == legacy_measured_zone_rate(16000, 60, None))
+    # FB-15 (D1-34): at the proxy provider too, output tokens carry the thinking
+    # tokens, and parts are sized from visible text only. A reply with no visible
+    # text measures nothing: 16000 thinking tokens read as 267 a zone is the
+    # cascade above. (Before FB-15 this call, with visible_chars=0, was expected to
+    # give the legacy 267.)
+    chk("FB-15: ومع الوكيل، ردٌّ بلا نصّ مرئيّ (visible_chars=0) لا يقيس شيئاً",
+        PC.measured_zone_rate(16000, 60, None, visible_chars=0, completed_zones=0)
+        == PC.estimate_plan_zone_tokens()
+        < legacy_measured_zone_rate(16000, 60, None))
     chk("وسلسلة الانهيار نفسها ما زالت تعمل عند الوكيل — لم يُضعَف حارسٌ قائم",
         cascade(lambda t, n, prev: PC.measured_zone_rate(t, n, prev))
         == LIVE_CASCADE)

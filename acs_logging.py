@@ -196,6 +196,9 @@ class StructuredLogger(object):
                    "text_blocks", "nontext_blocks", "text_block_chars",
                    "cache_read_input_tokens", "cache_creation_input_tokens",
                    "reasoning_tokens",
+                   # FB-15: the effort and thinking setting each request sent, the
+                   # reasoning tokens its reply reported, and the reasoning stop.
+                   "effort", "thinking_type", "thinking_tokens", "thinking_guard",
                    # W2-D: محاولةٌ مطابقة بايتاً لم تُرسَل.
                    "retry_skipped_reason", "retries_skipped",
                    # W2-C/W2-E: بأيّ محاسبةٍ وُجّه الطلب، وبأيّ دلالةٍ حُكِم على

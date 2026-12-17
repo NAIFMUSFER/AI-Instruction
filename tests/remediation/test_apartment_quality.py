@@ -315,10 +315,13 @@ class Review(unittest.TestCase):
         fixture = WorkspaceLifecycle()
         fixture.setUp()
         try:
-            S.generate_and_save(fixture.store, PROJECT, ACTOR, {
-                'action': 'generate', 'job_id': '00000000-0000-4000-8000-000000000001', 'brief': BRIEF, 'requirements': ROWS,
-                'option': 'A', 'confirmed': True, 'max_provider_calls': 8, 'expected_head': None, 'plot': PILOTIS},
-                runner=Runner(bad))
+            # FB-15: the rooms left with no door block approval, so the job ends
+            # «needs repair»; the plan is still saved as a draft with its review.
+            with self.assertRaises(S.PlanNeedsRepair):
+                S.generate_and_save(fixture.store, PROJECT, ACTOR, {
+                    'action': 'generate', 'job_id': '00000000-0000-4000-8000-000000000001', 'brief': BRIEF, 'requirements': ROWS,
+                    'option': 'A', 'confirmed': True, 'max_provider_calls': 8, 'expected_head': None, 'plot': PILOTIS},
+                    runner=Runner(bad))
             view = S.view(fixture.store, PROJECT, ACTOR)
         finally:
             fixture.tearDown()

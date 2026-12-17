@@ -27,6 +27,7 @@ max_tokens، فلا يصل الواجهة نموذجٌ صالح ويبقى ال�
 import io
 import json
 import os
+import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -314,14 +315,22 @@ _src = io.open(os.path.join(ROOT, 'acs_understand.py'), encoding='utf-8').read()
 chk('the attempt ladder no longer retries with a SMALLER budget — retrying a '
     'truncation with less room truncates sooner, not later',
     '(16000, OFF)' not in _src and '(8000, None)' not in _src)
+# FB-15: each rung is (max_tokens, thinking, effort, rescue), one ladder per kind of
+# model (DeepSeek or a library that cannot name thinking; adaptive-thinking models;
+# budget-only models; other ids). Every rung keeps the full max_tokens; the only
+# extra rung is the low-effort «rescue», sent only after a reply that spent its
+# cap with no text (thought_out), once per kind of model.
+_rungs = re.findall(r'\(max_tokens, (?:OFF|None|adaptive), '
+                    r'(?:None|"low"|_default_effort\(model\)), (?:True|False)\)', _src)
 chk('the ladder that remains exists only for an empty reply, and is bounded',
-    _src.count('attempts = [') == 1 and _src.count('(max_tokens,') == 3
-    # two declared rungs, plus the one low-effort rung that only a
-    # thinking-only reply (no text) can reach on adaptive-thinking models
-    and _src.count('attempts.append((max_tokens, None, "low"))') == 1
-    and 'if effort is not None and not thought_out and not low_first:' in _src
+    len(_rungs) == 7
+    and len([r for r in _rungs if r.endswith(', True)')]) == 2
+    and _src.count('attempts.append((max_tokens, None, "low", True))') == 1
+    and _src.count('(max_tokens, adaptive, "low", True)') == 1
+    and 'if rescue and not thought_out:' in _src
     # heavy stages send the low-effort rung first and alone
-    and 'attempts = attempts[-1:]' in _src)
+    and 'attempts = [(m, t, e, False) for m, t, e, rescue in attempts if rescue][:1]' in _src,
+    _rungs)
 
 def _single_then_staged():
     """المرحلة الواحدة تنقطع، فتُصعَّد إلى الخطة + التفصيل بلا تدخّل."""

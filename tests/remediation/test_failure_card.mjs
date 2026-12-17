@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {ownerText} from '../../public/app/ui/brief-review.mjs';
+// The card's word tables live in failure-words.mjs (FB-15, the page's size cap); the
+// page imports them, so the card's slice runs with them as the page does.
+import * as failureWords from '../../public/app/ui/failure-words.mjs';
 
 // Live QA 2026-11-30. N-5: a hospital design that failed too large to save
 // (INPUT_LIMIT, from before the save said DESIGNER_BUILDING_TOO_LARGE) offered
@@ -21,7 +24,7 @@ function setup({head='R1',answer=null,agree=true,limit=null,scope}={}){
     classList:{toggle:(name,on)=>{on?classes.add(name):classes.delete(name);},contains:name=>classes.has(name)},
     replaceChildren(){this.children=[];},append(child){this.children.push(child);},focus(){},scrollIntoView(){},dispatchEvent(){}});}
     return nodes.get(id);};
-  const context=vm.createContext({
+  const context=vm.createContext({...failureWords,
     $:node,pendingJob:null,state:{head,revision_id:head,designer_limit_scope:scope},trialLimit:()=>limit,Event:class{constructor(name){this.type=name;}},ownerWords:ownerText,
     hasArabic:text=>/[؀-ۿ]/.test(text),
     el:(tag,text,parent,className)=>{const n={tag,textContent:text,className,dataset:{},childElementCount:0,children:[],listeners:{},setAttribute(){},

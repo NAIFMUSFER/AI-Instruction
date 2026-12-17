@@ -161,10 +161,15 @@ class EveryPathKeepsTheDraftAndRefusesApproval(Gate):
             with self.subTest(name):
                 st = self.store(name)
                 runner = Runner(build())
-                head = S.generate_and_save(st, PROJECT, ACTOR, generate(brief), runner=runner)
+                # FB-15: reviewed before it ends, the quick generation ends «needs repair»,
+                # never a success: the draft saved, the gate's finding in its list.
+                with self.assertRaises(S.PlanNeedsRepair) as needs:
+                    S.generate_and_save(st, PROJECT, ACTOR, generate(brief), runner=runner)
+                head = needs.exception.revision_id
+                self.assertIn(code, {b["code"] for b in needs.exception.blocking})
                 self.assertEqual(len(runner.calls), 1, "one generation, saved, not retried or discarded")
                 self.assertHeldAsDraft(st, head, code)
-        print("PASS: quick generation saves the draft; its approval is refused")
+        print("PASS: quick generation saves the draft, ends «needs repair»; its approval is refused")
 
     def test_the_ai_designer(self):
         for name, build, brief, code in CASES:
@@ -197,7 +202,10 @@ class EveryPathKeepsTheDraftAndRefusesApproval(Gate):
                     if room.get("id") == "hall":
                         room["name"] = "صالة التخزين"
         st = self.store("edit")
-        first = S.generate_and_save(st, PROJECT, ACTOR, generate(HALL_BRIEF), runner=Runner(one_hall_warehouse()))
+        # FB-15: the held quick draft ends «needs repair»; the edit starts from it.
+        with self.assertRaises(S.PlanNeedsRepair) as needs:
+            S.generate_and_save(st, PROJECT, ACTOR, generate(HALL_BRIEF), runner=Runner(one_hall_warehouse()))
+        first = needs.exception.revision_id
         with patch("acs_generation_job.default_runner", return_value=JOBS.JobRunner(executor="thread")), \
                 patch.object(U, "call_llm", side_effect=provider(rename)):
             head = S.chat_and_save(st, PROJECT, ACTOR, {

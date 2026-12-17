@@ -1085,6 +1085,27 @@ class PlanWorkspace:
             self._head = rev.id
             return rev
 
+    def withdraw(self, revision_id: str) -> Revision:
+        """Take back the head proposal ``revision_id`` before it is saved (FB-15: a
+        free repair is tried on a generated plan and the better of the two is kept).
+        The head returns to its parent; the proposal is returned for restore()."""
+        with self._mutex:
+            rev = self._revisions.get(revision_id)
+            if rev is None or self._head != revision_id or revision_id in self._approvals:
+                raise PlanError("STALE_REVISION", "Only the unsaved head proposal can be withdrawn")
+            del self._revisions[revision_id]
+            self._head = rev.parent_id
+            return rev
+
+    def restore(self, rev: Revision) -> Revision:
+        """Put back a proposal withdraw() took, on the head it was made from."""
+        with self._mutex:
+            if self._head != rev.parent_id or rev.id in self._revisions:
+                raise PlanError("STALE_REVISION", "The plan changed; the proposal cannot be restored")
+            self._revisions[rev.id] = rev
+            self._head = rev.id
+            return rev
+
     def _check_locks(self, previous: Revision, model: dict) -> None:
         old = previous.model
         index = _room_index(model)
