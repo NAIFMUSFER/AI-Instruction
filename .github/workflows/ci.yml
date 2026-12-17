@@ -1383,6 +1383,7 @@ jobs:
       ACS_REALISM_VISUAL_OUTPUT: logs/realism
       ACS_NAVREAL_VISUAL_OUTPUT: logs/navreal
       ACS_CONTEXT_OUTPUT: logs/context-objects
+      ACS_STUDIO_APPROVED_OUTPUT: logs/studio-approved
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1431,6 +1432,8 @@ jobs:
             tests/remediation/test_surface_textures_browser.cjs \
             tests/remediation/test_guest_roof_view.cjs \
             tests/remediation/test_guest_tap_gesture.cjs \
+            tests/remediation/test_studio_approved_model_browser.cjs \
+            tests/remediation/test_member_studio_open_browser.cjs \
             tests/remediation/test_r4_viewers_browser.cjs
       - uses: actions/upload-artifact@v4
         if: always()

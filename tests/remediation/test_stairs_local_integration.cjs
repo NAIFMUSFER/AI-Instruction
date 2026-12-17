@@ -5,7 +5,7 @@ const source=APP.stripModuleSyntax(fs.readFileSync('public/app/ui/workspace-ui-w
 const statements=SEG.topLevelStatements(source).map(row=>source.slice(row.start,row.end));
 function fn(name){const value=statements.find(text=>new RegExp('^function '+name+'\\(').test(SEG.head(text)));assert.ok(value,'actual shipped '+name);return value;}
 const ctx={structuredClone,TextEncoder,lastBuilding:null,window:{ACS:{guest:true}},setModel:b=>{ctx.lastBuilding=b;return b;}};vm.createContext(ctx);
-const names=['localGeneratedModel','localModelCounts','assertLocalRoofMutable','applyLocalEdit','localGenerationError','localStairsText','buildLocalStairsDisclosure'];
+const names=['localGeneratedModel','localModelCounts','assertLocalRoofMutable','assertMemberEditable','applyLocalEdit','localGenerationError','localStairsText','buildLocalStairsDisclosure'];
 vm.runInContext(APP.nodeBundle(['core/stairs.mjs','core/context-details.mjs','core/viewer.js','core/standards.js','core/roof.mjs','core/disciplines.js'])+'\n'+names.map(fn).join('\n')+'\nObject.assign(globalThis,{'+names.join(',')+',stairConnections,hasUStairs,removeAutoRoof,roofRemovedByUser});',ctx);
 // A 5 x 5 m core holds the comfortable default stair (review 2026-12-01 #6: 4 x 4 m held the old 1.9 x 3.8 m one).
 const bare={wall_t:.2,wall_h:3,floor_height:3.2,levels:[{index:0,template:'core'},{index:1,template:'core'}],floors:{core:{rooms:[{id:'stairroom',role:'stairs',core_id:'c',rect:[0,0,5,5],doors:[{edge:'N',offset:2,width:1}]}]}}};

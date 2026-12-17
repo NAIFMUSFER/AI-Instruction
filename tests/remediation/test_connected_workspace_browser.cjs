@@ -352,6 +352,10 @@ w.write(sys.argv[1])`,pdfFixture]);
       return route.fulfill({response});
     }
     if(url.origin!==ORIGIN)return route.abort();
+    // «عرض المجسّم» opens the version in the studio on this page where it can run (the member
+    // studio, test_member_studio_open_browser.cjs). Its files are left unreachable here, so the
+    // press shows the account's 3D viewer this suite checks, as it does where the studio cannot run.
+    if(url.pathname==='/app/core/stairs.mjs')return route.abort('failed');
     if(url.pathname.startsWith('/vendor/three@')){threeRequests.push(url.pathname);if(noThree)return route.abort('failed');}
     const f=path.resolve(PUB,'.'+(url.pathname==='/'?'/index.html':url.pathname));
     if(!f.startsWith(PUB+path.sep)||!fs.existsSync(f)||!fs.statSync(f).isFile())return route.fulfill({status:404,body:''});

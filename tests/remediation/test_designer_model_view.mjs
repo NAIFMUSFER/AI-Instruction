@@ -30,23 +30,35 @@ const body=source.slice(start+"$('cwShow3D').addEventListener('click',()=>run(as
 // (walking, AR/VR, floors, roof, cameras) first; the approved model is one press
 // away. An edited designer version keeps the approved 3D first, and falls back to
 // the designer's model marked as from before the edits.
-async function press({error,origin}){
+// Owner 2026-12-17 (one engine): where the studio runs on the page (ui/member-studio.mjs,
+// studio true), the approved version opens there first, a designer version too; the order above
+// holds where it cannot (studio false).
+async function press({error,origin,studio=false}){
   const shown=[],exported=[],said=[],complete={hidden:true},focused=[];
-  const context=vm.createContext({state:{revision_id:'R1'},
-    exportFile:async()=>{exported.push(1);if(error)throw error;},designOrigin:()=>origin,
+  const context=vm.createContext({state:{revision_id:'R1'},memberStudio:{ready:async()=>studio},
+    exportFile:async(format,display)=>{exported.push(display);if(error)throw error;},designOrigin:()=>origin,
     showDesignerModel3D:async(id,o)=>{shown.push([id,o?.direct??null]);},
     // Final a11y audit FX-08: once the model shows, the focus goes on to it.
     focusViewer:button=>focused.push(button),
     $:id=>id==='cwCompleteOpenings'?complete:null,status:text=>said.push(text)});
   const handler=vm.runInContext('(async()=>{'+body+'})',context);
   let thrown=null;try{await handler();}catch(e){thrown=e;}
-  return {shown,thrown,exported:exported.length,said,complete:!complete.hidden,focused:focused.length};
+  return {shown,thrown,exported:exported.length,displays:exported,said,complete:!complete.hidden,focused:focused.length};
 }
 {
   const direct=await press({error:null,origin:{job:'job-1',direct:true,version:3}});
   assert.deepEqual([direct.shown,direct.exported,direct.thrown],[[['job-1',true]],0,null],'a designer version opens the designer model first');
   assert.equal(direct.focused,1,'the focus goes on to the model once it shows (FX-08)');
   console.log('PASS: a designer version opens the designer model (walk, AR/VR) first');
+  const studio=await press({error:null,origin:{job:'job-1',direct:true,version:3},studio:true});
+  assert.deepEqual([studio.shown,studio.displays,studio.thrown],[[],['studio'],null],'with the studio, its approved version opens there');
+  const plainStudio=await press({error:null,origin:null,studio:true});
+  assert.deepEqual([plainStudio.shown,plainStudio.displays],[[],['studio']]);
+  const noStudio=await press({error:null,origin:null});
+  assert.deepEqual(noStudio.displays,[true],'without it, in the account\'s viewer');
+  const downstream=await press({error:{code:'DOWNSTREAM_GEOMETRY_NOT_SPECIFIED'},origin:{job:'job-1',direct:true,version:3},studio:true});
+  assert.deepEqual([downstream.shown,downstream.thrown],[[['job-1',true]],null],'an approved 3D that cannot be built yet: the designer model');
+  console.log('PASS: with the studio on the page, the approved version opens there; without it, as before');
 }
 {
   const edited=await press({error:{code:'DOWNSTREAM_GEOMETRY_NOT_SPECIFIED'},origin:{job:'job-1',direct:false,version:3}});

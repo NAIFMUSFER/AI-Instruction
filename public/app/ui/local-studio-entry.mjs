@@ -1,5 +1,6 @@
 /* One route owner: private project review does not allocate the legacy GPU scene. */
-let loading=null;
+let loading=null,route=null,routeUrls=[],watcher=null;
+const routeSeen=new Set();
 /* The awaits below keep evaluation order, but each one also waited for its own
    network fetch: 25 round trips in series (about 14 s of latency alone on a
    slow mobile link). modulepreload fetches and parses every module of the WebGL
@@ -10,7 +11,7 @@ const LOCAL_ROUTE=['../core/stairs.mjs','../core/apartment-door-pairs.mjs','../c
   '../core/viewer.js','../core/standards.js','../core/roof.mjs','../core/local-apartment.mjs','../core/villa-sample.mjs','../core/site-plan.mjs','../core/plan-import.mjs','../core/disciplines.js','../core/glb-order.mjs',
   '../generated/runtime.js','../generated/authoring.js','../generated/pbr.js','../render/scene.js',
   '../render/warehouse-canonical-identity.js','../render/guest-presentation.mjs','../render/surface-textures.mjs','../render/staging-plan.mjs','../render/furniture-models.mjs','../render/staging.mjs','../render/street-band.mjs','../render/site-band.mjs','../generated/pbr-bridge.js',
-  '../ui/tap-gesture.mjs','../ui/walk-rules.mjs','../ui/workspace-ui-wiring.js','../trust/core.js','../trust/wiring.js','../ui/panels-entry.js',
+  '../ui/tap-gesture.mjs','../ui/walk-rules.mjs','../ui/workspace-ui-wiring.js','../render/approved-in-studio.mjs','../trust/core.js','../trust/wiring.js','../ui/panels-entry.js',
   '../ui/workspace-viewport-selection.js','../ui/workspace-viewport-selection-runtime.js',
   '../ui/residential-quality.js','../ui/generation-jobs.js','../ui/guest-floor-plan.mjs','../ui/guest-room-card.mjs','../ui/guest-tour.mjs',
   '../ui/guest-projects.mjs','../ui/guest-workspace.js'];
@@ -19,15 +20,20 @@ const LOCAL_ROUTE_VENDOR=['three/addons/webxr/VRButton.js','three/addons/webxr/A
 function preloadLocalRoute(){
   const urls=LOCAL_ROUTE.map(spec=>new URL(spec,import.meta.url).href);
   for(const spec of LOCAL_ROUTE_VENDOR){try{urls.push(import.meta.resolve(spec));}catch{}}
+  // The files that have arrived, for the member's real progress line (ui/member-studio.mjs).
+  routeUrls=urls;
+  try{watcher=new globalThis.PerformanceObserver(list=>{for(const entry of list.getEntries())routeSeen.add(entry.name);});watcher.observe({type:'resource',buffered:true});}catch{}
   for(const href of urls){
     const link=document.createElement('link');link.rel='modulepreload';link.href=href;
     document.head.append(link);
   }
 }
-function loadLocalStudio(){
-  if(loading)return loading;
+/* The WebGL route alone, once per page. The visitor's load below adds the software view when
+   it fails; the signed-in member's model (ui/member-studio.mjs) goes to the account's 3D viewer. */
+function webglRoute(){
+  if(route)return route;
   preloadLocalRoute();
-  loading=(async()=>{
+  route=(async()=>{
     await import('../core/stairs.mjs');
     await import('../core/apartment-door-pairs.mjs');
     await import('../core/context-details.mjs');
@@ -56,6 +62,7 @@ function loadLocalStudio(){
     await import('../ui/tap-gesture.mjs');
     await import('../ui/walk-rules.mjs');
     await import('../ui/workspace-ui-wiring.js');
+    await import('../render/approved-in-studio.mjs');
     await import('../trust/core.js');
     await import('../trust/wiring.js');
     await import('../ui/panels-entry.js');
@@ -68,7 +75,14 @@ function loadLocalStudio(){
     await import('../ui/guest-tour.mjs');
     await import('../ui/guest-projects.mjs');
     await import('../ui/guest-workspace.js');
-  })().catch(async error=>{
+  })();
+  const stop=()=>{try{watcher?.disconnect();}catch{}};
+  route.then(stop,stop);
+  return route;
+}
+function loadLocalStudio(){
+  if(loading)return loading;
+  loading=webglRoute().catch(async error=>{
     // Review 13: the visitor at «/» whose browser cannot run the 3D still reaches the
     // design this browser saved for them, in the simplified studio; with nothing saved,
     // the plan sheet below, as before.
@@ -90,5 +104,9 @@ function loadLocalStudio(){
   });
   return loading;
 }
+// Owner 2026-12-17 (one engine): the signed-in member's model opens in this studio on the
+// account's page; ui/member-studio.mjs loads the route through this, and reads its progress.
+(window.ACS=window.ACS||{}).studioRoute={load:webglRoute,
+  progress:()=>({done:routeUrls.filter(url=>routeSeen.has(url)).length,total:routeUrls.length})};
 if(window.ACS?.guest||window.ACS_AUTH?.isLocalTestHost?.())loadLocalStudio().catch(()=>{});
 document.addEventListener('acs:guest',()=>loadLocalStudio().catch(()=>{}));

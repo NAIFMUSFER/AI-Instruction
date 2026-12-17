@@ -136,9 +136,12 @@ chk('لا وحدة مشحونة أخرى تستدعي WS.init أو panel.open �
    test_generation_jobs_shipped_page.js separately measures this layer with
    the actual shipped UI, Three.js and verified model pixels. Panel assertions
    below remain unchanged. */
+/* render/approved-in-studio.mjs reads the approved 3D file with three.js and hands it to the
+   real ui/workspace-ui-wiring.js (stubbed here), like trust/wiring.js and ui/generation-jobs.js;
+   test_studio_approved_model_browser.cjs measures it on the real page. */
 const THREE_DEPENDENT = new Set(['render/scene.js', 'generated/pbr-bridge.js',
   'generated/arch-detail-bridge.js', 'trust/wiring.js', 'ui/generation-jobs.js',
-  'ui/workspace-viewport-selection-runtime.js']);
+  'ui/workspace-viewport-selection-runtime.js', 'render/approved-in-studio.mjs']);
 const GRAPH = ORDER.filter((f) => !THREE_DEPENDENT.has(f));
 // Preserve the production conditional route owner, but apply this fixture's
 // declared GPU exclusions to its dynamic imports as well as the static graph.

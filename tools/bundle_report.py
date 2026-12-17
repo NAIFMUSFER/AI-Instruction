@@ -289,6 +289,8 @@ def build():
         ('public/app/core/plan-review-packet.mjs', 'initial-module'),
         # The delivered files' checks, shared with the studio's approved model (owner 2026-12-17).
         ('public/app/core/approved-files.mjs', 'initial-module'),
+        # The member's model in the visitor's studio on the same page (owner 2026-12-17), split out under the cap.
+        ('public/app/ui/member-studio.mjs', 'initial-module'),
         # The approved file's reading, shared with the studio (owner 2026-12-17).
         ('public/app/core/approved-gltf.mjs', 'viewer-route'),
         ('public/app/ui/approved-viewer.mjs', 'viewer-route'),

@@ -425,6 +425,10 @@ async function designerCase(page,press,context){
      return route.fulfill({response:await route.fetch({url:item.backend+url.pathname+url.search})});
     }
     if(url.origin!==ORIGIN)return route.abort();
+    // «عرض المجسّم» opens the version in the studio on this page where it can run (the member
+    // studio, test_member_studio_open_browser.cjs). Its files are left unreachable here, so the
+    // press shows the account's 3D viewer this suite checks, as it does where the studio cannot run.
+    if(url.pathname==='/app/core/stairs.mjs')return route.abort('failed');
     const file=path.resolve(PUB,'.'+(url.pathname==='/'?'/index.html':url.pathname));
     if(!file.startsWith(PUB+path.sep)||!fs.existsSync(file)||!fs.statSync(file).isFile())return route.fulfill({status:404,body:''});
     return route.fulfill({status:200,headers:{'content-type':MIME[path.extname(file)]||'application/octet-stream','content-security-policy':CSP,'x-content-type-options':'nosniff'},body:fs.readFileSync(file)});
