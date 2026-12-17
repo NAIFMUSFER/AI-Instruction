@@ -92,7 +92,8 @@ function base64ToBytes(text){
 // still over MAX_BYTES (a busy scene) is drawn again smaller; the server checks
 // the same limits.
 export async function captureStill(container,longSide=LONG_SIDE,view=null){
-  const still=view?(ratio,read)=>container?.acsViews?.still?.(view,ratio,read):container?.acsStill,canvas=container?.querySelector?.('canvas');
+  // acsCanvas: a view drawn outside its container (the studio's, ui/member-studio-panel.mjs)
+  const still=view?(ratio,read)=>container?.acsViews?.still?.(view,ratio,read):container?.acsStill,canvas=container?.acsCanvas||container?.querySelector?.('canvas');
   if(typeof still!=='function'||!canvas||(view&&typeof container?.acsViews?.still!=='function'))throw new Error('افتح المجسّم ثلاثي الأبعاد أولًا ثم اضغط الزر.');
   for(const side of [longSide,1280,1024]){
     const size=stillSize(canvas.clientWidth,canvas.clientHeight,side);

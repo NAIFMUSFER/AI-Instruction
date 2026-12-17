@@ -279,7 +279,8 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
   }
   // The quick generator's fields open and close with the root's classes.
   if(typeof MutationObserver==='function')new MutationObserver(plotWords).observe(root,{attributes:true,attributeFilter:['class']});
-  function sync(){plotWords();const blocked=uploading||opening||root.getAttribute('aria-busy')==='true'||!$('cwRecoverJob').hidden;$('cwSaveSource').disabled=blocked||!ready||(!$('cwNotPlan').hidden&&!$('cwNotPlanConfirm').checked);for(const id of ['cwStartMode','cwPlanFile','cwPdfPage','cwSavedSource','cwSourceMode','cwSourceScale','cwSourceNorth','cwScaleLabel','cwScaleMeters','cwDxfUnit','cwPlanReread'])$(id).disabled=blocked;$('cwDeleteSource').disabled=blocked||!selected;}
+  // the status bar may be in the member's studio panel meanwhile (ui/member-studio-panel.mjs): read from the page
+  function sync(){plotWords();const blocked=uploading||opening||root.getAttribute('aria-busy')==='true'||!root.ownerDocument.getElementById('cwRecoverJob').hidden;$('cwSaveSource').disabled=blocked||!ready||(!$('cwNotPlan').hidden&&!$('cwNotPlanConfirm').checked);for(const id of ['cwStartMode','cwPlanFile','cwPdfPage','cwSavedSource','cwSourceMode','cwSourceScale','cwSourceNorth','cwScaleLabel','cwScaleMeters','cwDxfUnit','cwPlanReread'])$(id).disabled=blocked;$('cwDeleteSource').disabled=blocked||!selected;}
   $('cwStartMode').addEventListener('change',()=>{$('cwUploadPanel').hidden=$('cwStartMode').value!=='upload';renderFloors();persist();});
   $('cwLevels')?.addEventListener('input',renderFloors);
   $('cwBrief')?.addEventListener('input',()=>limits());
