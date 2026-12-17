@@ -52,10 +52,24 @@ const stats=async backend=>(await fetch(backend+'/test-stats')).json();
 async function shot(page,name){fs.mkdirSync(OUTPUT,{recursive:true});const file=path.join(OUTPUT,name+'.png');await page.screenshot({path:file});return file;}
 const idle=page=>page.waitForFunction(()=>document.querySelector('#designWorkspace').getAttribute('aria-busy')==='false',null,{timeout:60000});
 
+// Studio step 5 (ui/member-studio.mjs land): a project whose current version is approved or the
+// designer's draft opens in the studio by itself. landed() waits until that has settled; toSteps()
+// takes the studio's way back where a case begins on the steps.
+async function landed(page,timeout=120000){
+ await page.waitForFunction(()=>{const s=window.ACS?.memberStudioState?.();return !!s&&(s.landing==='studio'||s.landing==='steps');},null,{timeout});
+ return page.evaluate(()=>window.ACS.memberStudioState());
+}
+async function toSteps(page,press){
+ if(!(await landed(page)).open)return;
+ await press('#memberBack');
+ await page.waitForFunction(()=>window.ACS.memberStudioState().open===false&&!document.getElementById('designWorkspace').hidden,null,{timeout:15000});
+}
 async function signIn(page,press){
  await page.goto(ORIGIN+'/?signin=1');
  await press('#acsAuthEmailToggle');await page.locator('#lgEmail').fill('fixture@example.test');await page.locator('#lgPassword').fill('fixture-password');await press('#lgGo');
  await statusHas(page,'مشروعك جاهز');
+ // the account's last project may open in the studio (a case before this one): this case begins on the steps
+ await toSteps(page,press);
 }
 async function newProject(page,press,name){
  await press('#cwNewProject');
@@ -80,7 +94,7 @@ async function quickVersion(page,press,name){
  await page.waitForFunction(()=>document.querySelector('#cwJobProgress').hidden&&document.querySelector('#designWorkspace').getAttribute('aria-busy')==='false');
  await page.locator('#cwApproveConfirm').check();await press('#cwApprove');await page.locator('#cwShow3D').waitFor({state:'visible'});await idle(page);
 }
-// An ACS Designer design: the pilot's villa, saved as a draft version.
+// An ACS Designer design: the pilot's villa, saved as a draft version; it opens in the studio by itself (step 5).
 async function designedVersion(page,press,backend,name){
  await newProject(page,press,name);
  await page.locator('#cwDesigner').waitFor({state:'visible'});
@@ -90,7 +104,8 @@ async function designedVersion(page,press,backend,name){
  const answer=await fetch(backend+'/test-designer',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({op:'finish'})});
  assert.ok(answer.ok,'the designer stand-in finished the run');
  await statusHas(page,'اكتمل التصميم الكامل وحُفظ كنسخة جديدة',60000);
- await page.locator('#cwReviewContent').waitFor({state:'visible'});
+ const landing=await landed(page);
+ assert.deepEqual([landing.landing,landing.landingWhy,landing.draft],['studio','opened',true],'the finished design opens in the studio');
  await idle(page);
 }
 async function waitOpen(page,timeout=120000){
@@ -247,8 +262,6 @@ async function walkCase(page,press,ctx){
  if(ctx.source==='designer'){
   await designedVersion(page,press,ctx.backend,name);
   const data=await workspace(page,{action:'state'});version=data.history.find(v=>v.revision_id===data.head).version;
-  await page.locator('button:has-text("عرض المجسّم هنا")').first().scrollIntoViewIfNeeded();
-  await press('button:has-text("عرض المجسّم هنا")');
  }else{
   await quickVersion(page,press,name);
   const data=await workspace(page,{action:'state'});version=data.history.find(v=>v.revision_id===data.head).version;

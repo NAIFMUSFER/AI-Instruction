@@ -2311,7 +2311,7 @@ async function handleJob(job) {
     $('cwRecoverJob').hidden=true;$('cwDismissJob').hidden=true;
     if(job.kind==='generate'||job.kind==='design')journey('plan_drawn',{surface:'workspace',kind:job.kind==='design'?'designer':'quick',project:projectId});
     else if(job.kind==='chat_edit')journey('saved',{surface:'workspace',kind:'save',project:projectId});
-    await refresh(job.revision_id);
+    await refresh(job.revision_id);memberStudio.land();
     // Live QA 2026-12-02 (P-7): this browser kept the id of a job that ended long
     // ago; on reopening it followed that job and opened its version (V2), not the
     // project's latest, and the written edit stayed locked («اختر آخر نسخة»). A
@@ -2569,10 +2569,11 @@ async function exportFile(format, display=false, allLevels=false){
   const levelIndex=allLevels&&['svg','dxf'].includes(format)?'all':packet.projections[Number(picked)||0].level_index;
   if(display)clearViewer();
   const viewEpoch=viewerEpoch;
-  const current=()=>revisionEpoch===epoch&&state?.revision_id===revisionId&&(!display||(viewerEpoch===viewEpoch&&activeStep===4));
+  const current=()=>revisionEpoch===epoch&&state?.revision_id===revisionId&&(!display||(viewerEpoch===viewEpoch&&(activeStep===4||display==='land')));
   // «عرض المجسّم» (owner 2026-12-17, one engine): the approved version in the studio on this page,
   // from this same checked file; the viewer below is its fallback. One held already shows again.
-  const studio=display==='studio';
+  // 'land' (step 5): the version the project opens on, in the studio or not at all (ui/member-studio.mjs land).
+  const studio=display==='studio'||display==='land';
   if(studio&&memberStudio.reopen(revisionId))return;
   const building=studio?approvedBuilding(revisionId,packet.revision,current):null;
   // The file and its receipt, checked against the chosen version; null when the member
@@ -2587,7 +2588,7 @@ async function exportFile(format, display=false, allLevels=false){
   let file=await fetchFile(display&&legacyLayoutRead.has(revisionId)?'legacy':null);
   if(!file)return;
   const {data,bytes}=file;
-  if(studio&&await memberStudio.approved({bytes,receipt:data.receipt,revisionId,building,version:packet.revision.version,current,retry:()=>runFree(()=>exportFile('gltf',true))}))return;
+  if(studio&&await memberStudio.approved({bytes,receipt:data.receipt,revisionId,building,version:packet.revision.version,current,retry:()=>runFree(()=>exportFile('gltf',true))})||display==='land')return;
   if(display){
     const host=$('cwViewer');host.hidden=false;
     // planNorthDeg: the sheets' north (round 5), for the marker in the views from above;
@@ -2807,7 +2808,8 @@ function mount(){
   memberStudio.workspace={view:()=>({state,busy,pending:!!pendingJob,projectId,renders}),download:f=>run(()=>exportFile(f)),
     open:async id=>{await run(async()=>{if(id!==state?.revision_id)await refresh(id,true);step(4);const o=designOrigin(state);
       if(o?.direct&&!stepsDone()[3]&&!await draftInStudio(o.job,o)){memberStudio.close();await showDesignerModel3D(o.job,o);}});
-      if(stepsDone()[3])$('cwShow3D').click();}};
+      if(stepsDone()[3])$('cwShow3D').click();},
+    land:f=>run(async()=>{const o=designOrigin(state);await(stepsDone()[3]?exportFile('gltf','land'):draftInStudio(o?.job,o)).catch(f);})};
   renders=createRenderGallery(root.querySelector('[data-step-panel="4"]'),{projectId:()=>projectId,poolOf});renders.onError=text=>status(text,true);
   const showApproved=el('button','عرض النسخة المعتمدة (للتحقق)',null,'cw-quiet');showApproved.id='cwShowApproved3D';showApproved.type='button';showApproved.hidden=true;
   $('cwShow3D').after(showApproved);
@@ -3105,7 +3107,7 @@ async function start(){
   followRunning();
   if(pendingJob){$('cwRecoverJob').hidden=false;setBusy(false);autoPoll();}
   listGenerated();
-  await openPendingExample();
+  await openPendingExample();memberStudio.land();
 }
 // Audit UXD-02: another tab of this browser started this project's job (its key is
 // this account and project); this tab follows it, so its edits wait too. When that

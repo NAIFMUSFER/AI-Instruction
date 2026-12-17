@@ -45,6 +45,10 @@ async function device(browser,options){
    const request=route.request(),url=new URL(request.url());
    if(url.hostname==='acs-engine.onrender.com')return await route.fulfill({response:await route.fetch({url:BACKEND+url.pathname+url.search})});
    if(url.origin!==ORIGIN)return await route.abort();
+   // Studio step 5: a project whose version is approved or the designer's draft opens in the studio
+   // by itself (test_member_studio_land_browser.cjs). Its files are left unreachable here, so the
+   // project stays on the steps this suite checks, as it does where the studio cannot run.
+   if(url.pathname==='/app/core/stairs.mjs')return await route.abort('failed');
    const f=path.resolve(PUB,'.'+(url.pathname==='/'?'/index.html':url.pathname));
    if(!f.startsWith(PUB+path.sep)||!fs.existsSync(f)||!fs.statSync(f).isFile())return await route.fulfill({status:404,body:''});
    return await route.fulfill({status:200,headers:{'content-type':MIME[path.extname(f)]||'application/octet-stream','content-security-policy':CSP,'x-content-type-options':'nosniff'},body:fs.readFileSync(f)});

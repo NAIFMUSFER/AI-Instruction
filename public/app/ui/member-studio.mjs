@@ -19,13 +19,32 @@
 // No three and no studio module is imported here: ui/local-studio-entry.mjs loads the studio's
 // route (window.ACS.studioRoute) as it does for the visitor, without the visitor's software view.
 // The panel's «مشروعي» (ui/member-studio-panel.mjs) holds the project's own actions meanwhile.
+//
+// Step 5: the studio is the member's main screen (land). The version a project opens on, and
+// the version a finished job saved, opens here by itself on «مشروعي» when it is approved or the
+// designer's own draft. A project with no version, any other draft (its model comes after its
+// approval), a running job, a studio that cannot run here, a member who started on the steps
+// while it loaded, and a project he left the studio from in this visit stay on the steps, as
+// before. «الخطوات التفصيلية» in the bar is the way to them.
 import {createMemberPanel} from './member-studio-panel.mjs';
+import {designOrigin} from './design-status.mjs';
 const $=id=>document.getElementById(id);
 const A=()=>window.ACS||(window.ACS={});
 // Who the studio's bar and panel speak of, read by the studio while it shows the member's model.
 const member={project_name:'',version:null,draft:false,attach:ui=>attach(ui)};
 let route=null,broken='',chrome=null,open=null,held=null,failure=null,lastFocus=null,opened=0;
 const panel=createMemberPanel(()=>memberStudio);
+// The projects the member left the studio for the steps from, in this visit (this tab's storage).
+const STEPS_KEY='acs_member_steps';
+const steps=new Set((()=>{try{const v=JSON.parse(sessionStorage.getItem(STEPS_KEY)||'[]');return Array.isArray(v)?v.filter(id=>typeof id==='string'):[];}catch(e){return [];}})());
+const projectId=()=>memberStudio.workspace?.view?.()?.projectId||A().projectId||'';
+function prefer(on){
+  const id=projectId();if(!id||steps.has(id)===on)return;
+  if(on)steps.add(id);else steps.delete(id);
+  try{sessionStorage.setItem(STEPS_KEY,JSON.stringify([...steps].slice(-20)));}catch(e){}
+}
+// What the last landing did: 'waiting', then 'studio' or 'steps', and why.
+let landing=null,landingWhy='',landingNow=false;
 
 const failed=(error,fallback)=>{failure={code:String(error?.code||fallback||'STUDIO_FAILED'),message:String(error?.message||'').slice(0,200)};return false;};
 function projectName(){
@@ -34,18 +53,22 @@ function projectName(){
 }
 // Where the wait is said: the 3D step's loading line while it is on screen, else the status line.
 const line=()=>{const note=$('cwViewerLoading');return note&&!note.hidden&&note.offsetParent?note:$('cwStatus');};
-// Real progress while the studio's files load: how many of its modules have arrived.
+// Real progress while the studio's files load: how many of its modules have arrived. What the
+// page says meanwhile (a finished job's outcome) is kept: the line is given back only unchanged.
 function progress(){
   const note=line();if(!note)return()=>{};
-  const said=note.textContent;
-  const tick=()=>{const p=A().studioRoute?.progress?.();if(p?.total)note.textContent='نجهّز عرض المجسّم: وصل '+Math.min(p.done,p.total)+' من '+p.total+' ملفًا…';};
+  const said=note.textContent;let mine=null;
+  const tick=()=>{
+    if(mine!==null&&note.textContent!==mine)return;
+    const p=A().studioRoute?.progress?.();if(p?.total)note.textContent=mine='نجهّز عرض المجسّم: وصل '+Math.min(p.done,p.total)+' من '+p.total+' ملفًا…';
+  };
   tick();const timer=setInterval(tick,250);
-  return()=>{clearInterval(timer);note.textContent=said;};
+  return()=>{clearInterval(timer);if(mine!==null&&note.textContent===mine)note.textContent=said;};
 }
 function stage(text){
   const note=line();if(!note)return()=>{};
   const said=note.textContent;note.textContent=text;
-  return()=>{note.textContent=said;};
+  return()=>{if(note.textContent===text)note.textContent=said;};
 }
 
 // The studio, loaded once for this page; false when it cannot be used here (no WebGL, its files
@@ -139,6 +162,7 @@ function show(view){
   labels(view);
   if(first){
     opened++;lastFocus=document.activeElement;
+    if(!landingNow)prefer(false);
     body.classList.add('acs-member-open');body.classList.remove('acs-connected');
     const ws=$('designWorkspace');if(ws)ws.hidden=true;
     // the phone's Back returns to the workspace too
@@ -160,12 +184,14 @@ function close(){
   const body=document.body;
   body.classList.remove('acs-member-open');body.classList.add('acs-connected');
   const ws=$('designWorkspace');if(ws)ws.hidden=false;
-  const back=lastFocus?.isConnected&&lastFocus.offsetParent?lastFocus:$('cwShow3D');
-  lastFocus=null;back?.focus?.({preventScroll:false});
+  // the focus where it was, else on «عرض المجسّم», else on the heading of the step on screen
+  const back=[lastFocus,$('cwShow3D'),document.querySelector('#designWorkspace [data-step-panel]:not([hidden]) h2')].find(n=>n?.isConnected&&n.offsetParent&&n!==document.body);
+  lastFocus=null;if(back?.tagName==='H2')back.tabIndex=-1;back?.focus?.({preventScroll:false});
   return true;
 }
 function leave(){
   if(!open)return;
+  prefer(true);
   // the Back closes it (popstate); this closes it where Back did not, never a later opening
   const n=opened;
   if(history.state?.acsStudio){history.back();setTimeout(()=>{if(open&&opened===n)close();},600);}
@@ -189,7 +215,7 @@ function labels({version,draft}){
     ?'هذا مجسّم المصمم لمسودة النسخة '+version+' كما سلّمه، قبل الاعتماد: للعرض والتجوّل فقط، والمرجع هو المخطط بعد مراجعته واعتماده.'
     :'هذا مجسّم النسخة '+version+' المعتمدة من مشروعك، من ملفها نفسه.')
     +' لا يتغيّر شيء في نسختك من هنا ولا يُحفظ شيء على هذا الجهاز: الطبقات والمقاطع والصور على العناصر للعرض فقط. لتغيير التصميم اكتب ملاحظاتك وانقلها إلى «تعديل بالكتابة». المراجعة والنسخ والاعتماد والتعديل والملفات والصورة الواقعية في تبويب «مشروعي».';
-  $('memberBack')?.setAttribute('aria-label','العودة إلى خطوات المشروع: المراجعة والنسخ والاعتماد والملفات');
+  $('memberBack')?.setAttribute('aria-label','الخطوات التفصيلية للمشروع: الوصف والمراجعة والنسخ والاعتماد والملفات');
 }
 
 // The studio's bar and panel for the member (ui/guest-workspace.js calls this once, when the
@@ -198,7 +224,7 @@ function attach(ui){
   chrome=ui;
   if(!$('memberBack')){
     const back=document.createElement('button');
-    back.id='memberBack';back.type='button';back.textContent='العودة إلى المشروع';
+    back.id='memberBack';back.type='button';back.textContent='الخطوات التفصيلية';
     back.addEventListener('click',leave);
     $('guestStart')?.before(back);
   }
@@ -236,13 +262,46 @@ function attach(ui){
   if(hint){hint.textContent='لا يُرسل شيء من هنا. تُنقل ملاحظاتك غير المنفّذة نصًا إلى «تعديل بالكتابة» في تبويب «مشروعي»؛ هناك ترى تكلفة التعديل وتؤكّده قبل إرساله.';hint.hidden=false;}
 }
 
-// What the page and its tests read: open, the model held, why the studio was last not used.
-function inspect(){return {open:!!open,draft:!!open?.draft,version:open?.version??null,revision:open?.revisionId??null,held:held?.key??null,broken,failure,panel:panel.inspect()};}
+// The workspace opened a project, or a job saved a version (ui/connected-workspace.mjs start,
+// handleJob): its version in the studio, as «عرض المجسّم» opens it (workspace.land), when it is
+// approved or the designer's own draft and nothing keeps the member on the steps. True when shown.
+const stepNow=()=>document.querySelector('#designWorkspace [data-step][aria-current]')?.dataset.step||'';
+const settle=(state,why)=>{landing=state;landingWhy=why;return state==='studio';};
+async function land(){
+  landing='waiting';landingWhy='';
+  const w=memberStudio.workspace,v=w?.view?.(),s=v?.state,id=s?.revision_id;
+  // in the studio already (an edit sent from «مشروعي»): it stays, the new version in its panel
+  if(open)return settle('studio','open');
+  if(typeof w?.land!=='function'||!id)return settle('steps','none');
+  if(v.pending)return settle('steps','job');
+  const approved=!!s.history?.some(r=>r.revision_id===id&&r.state==='APPROVED');
+  if(!approved&&!designOrigin(s)?.direct)return settle('steps','draft');
+  if(steps.has(projectId()))return settle('steps','left');
+  if(broken)return settle('steps','broken');
+  // he started on the steps while the studio loaded: he stays where he went
+  const at=stepNow();let moved=false;
+  const mark=event=>{if(event.isTrusted&&event.target?.closest?.('#designWorkspace'))moved=true;};
+  for(const type of ['pointerdown','keydown'])document.addEventListener(type,mark,true);
+  try{
+    if(!await ready())return settle('steps','broken');
+    await new Promise(done=>{const go=()=>w.view()?.busy?setTimeout(go,150):done();go();});
+    const now=w.view();
+    if(open)return settle('studio','open');
+    if(moved||stepNow()!==at||now.pending||now.state?.revision_id!==id)return settle('steps','moved');
+    landingNow=true;
+    try{await w.land(error=>failed(error,'LANDING_FAILED'));}finally{landingNow=false;}
+    return open?settle('studio','opened'):settle('steps',moved?'moved':'failed');
+  }finally{for(const type of ['pointerdown','keydown'])document.removeEventListener(type,mark,true);}
+}
+
+// What the page and its tests read: open, the model held, why the studio was last not used, the last landing.
+function inspect(){return {open:!!open,draft:!!open?.draft,version:open?.version??null,revision:open?.revisionId??null,held:held?.key??null,broken,failure,landing,landingWhy,steps:steps.has(projectId()),panel:panel.inspect()};}
 // carry and workspace: set by the workspace (ui/connected-workspace.mjs mount); sync: its approval sync.
-export const memberStudio={ready,reopen,approved,draft,close,closeHere,inspect,carry:null,workspace:null,sync:()=>{if(open)panel.sync();}};
+export const memberStudio={ready,reopen,approved,draft,close,closeHere,land,inspect,carry:null,workspace:null,sync:()=>{if(open)panel.sync();}};
 if(typeof window!=='undefined'){
   // The Back that closes the studio only closes it: the workspace's own step listener (added
   // later, ui/connected-workspace.mjs) would move to the step the entry below last recorded.
-  window.addEventListener('popstate',event=>{if(open&&!history.state?.acsStudio){close();event.stopImmediatePropagation();}});
+  // The project stays on the steps from then on in this visit, as with «الخطوات التفصيلية».
+  window.addEventListener('popstate',event=>{if(open&&!history.state?.acsStudio){prefer(true);close();event.stopImmediatePropagation();}});
   A().memberStudioState=inspect;
 }

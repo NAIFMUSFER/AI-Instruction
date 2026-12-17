@@ -1439,6 +1439,7 @@ jobs:
             tests/remediation/test_member_studio_open_browser.cjs \
             tests/remediation/test_member_studio_panel_browser.cjs \
             tests/remediation/test_member_studio_walk_browser.cjs \
+            tests/remediation/test_member_studio_land_browser.cjs \
             tests/remediation/test_r4_viewers_browser.cjs
       - uses: actions/upload-artifact@v4
         if: always()
