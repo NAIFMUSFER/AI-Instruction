@@ -1267,6 +1267,7 @@ jobs:
             tests/remediation/test_role_tint_viewer.mjs \
             tests/remediation/test_stacked_openings.mjs \
             tests/remediation/test_designer_model_view.mjs \
+            tests/remediation/test_member_studio_panel.mjs \
             tests/remediation/test_design_status.mjs \
             tests/remediation/test_type_scope_ui.mjs \
             tests/remediation/test_type_review_words.mjs \
@@ -1429,6 +1430,7 @@ jobs:
             tests/remediation/test_guest_tap_gesture.cjs \
             tests/remediation/test_studio_approved_model_browser.cjs \
             tests/remediation/test_member_studio_open_browser.cjs \
+            tests/remediation/test_member_studio_panel_browser.cjs \
             tests/remediation/test_r4_viewers_browser.cjs
       - uses: actions/upload-artifact@v4
         if: always()

@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict';
+// «مشروعي» in the member's studio (owner 2026-12-17: «ابغى التصميم كامل سهل زي كذا», one engine).
+// The panel's own words and choices, imported from the module the page loads: the six sections
+// in their order, the workspace parts each holds (moved, never copied), what each version offers
+// in the studio, and the line saying what the studio shows and which version the sections act on.
+// The panel in the page, with the workspace's server calls: test_member_studio_panel_browser.cjs.
+import {SECTIONS,ADOPT,ACTION_TEXT,versionRows,studioLine} from '../../public/app/ui/member-studio-panel.mjs';
+
+// The six actions, in the member's words, in this order.
+assert.deepEqual(SECTIONS,[['review','المراجعة'],['versions','النسخ'],['approve','الاعتماد'],['edit','تعديل بالكتابة'],['files','الملفات'],['photo','صورة واقعية']]);
+
+// The workspace's own parts move in: its review notes, its approval box (confirmation and button),
+// its written edit (with its cost confirmation), its downloads; the versions and the photo are the panel's.
+assert.deepEqual(Object.keys(ADOPT),['status','review','approve','edit','files']);
+const ids=Object.values(ADOPT).flat().map(([key])=>key);
+for(const id of ['cwStatus','cwIssues','cwApproveTitle','cwChatForm','cwJobProgress','cwLastFailure','cwExportLevelPick','.cw-downloads','cwReceiptDownload'])
+  assert.ok(ids.includes(id),id+' moves into the panel');
+assert.equal(new Set(ids).size,ids.length,'each part moves once');
+// The approval moves as its whole card: the note that says what blocks it, the box and the button.
+assert.deepEqual(ADOPT.approve,[['cwApproveTitle','section']]);
+// The written edit moves as its card, with the new-draft box an approved version asks for.
+assert.deepEqual(ADOPT.edit.slice(0,2),[['cwEditApprovalNotice'],['cwChatForm','section']]);
+
+// A project's versions as the panel lists them.
+const designerNote='تصميم ACS Designer · task:0b9c1f3e-2d4a-4c6b-8e7f-123456789abc';
+const history=[
+  {revision_id:'r1',version:1,state:'APPROVED',note:''},
+  {revision_id:'r2',version:2,state:'DRAFT',note:'',parent_id:'r1'},
+  {revision_id:'r3',version:3,state:'DRAFT',note:designerNote},
+  {revision_id:'r4',version:4,state:'DRAFT',note:'',parent_id:'r3'},
+  {version:5,state:'DRAFT'},          // no revision id: not listed
+  null,
+];
+const action=(rows,id)=>rows.find(r=>r.id===id).action;
+
+// The approved version 1 in the studio, draft 2 chosen in the workspace.
+let rows=versionRows({history,revision_id:'r2'},{shown:{revision:'r1',version:1,draft:false}});
+assert.deepEqual(rows.map(r=>r.id),['r1','r2','r3','r4'],'every version with an id, as the workspace lists them');
+assert.deepEqual(rows.map(r=>r.action),['shown','selected','designer','review']);
+assert.deepEqual(rows.map(r=>r.short),['النسخة 1 · معتمدة تخطيطيًا','النسخة 2 · مسودة','النسخة 3 · مسودة','النسخة 4 · مسودة']);
+assert.deepEqual(rows.map(r=>r.selected),[false,true,false,false]);
+// A draft edited from a designer's draft is not the designer's: its model comes after approval.
+assert.equal(rows.find(r=>r.id==='r4').designer,false);
+// An approved version not shown opens in the studio.
+rows=versionRows({history,revision_id:'r1'},{shown:{revision:'r3',version:3,draft:true}});
+assert.equal(action(rows,'r1'),'open');assert.equal(action(rows,'r3'),'shown');
+// The designer's model of a version is not the approved model of the same version.
+rows=versionRows({history:[{revision_id:'r1',version:1,state:'APPROVED',note:designerNote}],revision_id:'r1'},{shown:{revision:'r1',version:1,draft:true}});
+assert.equal(action(rows,'r1'),'open','approved since: its approved model opens');
+// Nothing in the studio: nothing is «shown».
+rows=versionRows({history,revision_id:'r2'});
+assert.ok(rows.every(r=>r.action!=='shown'));
+// The workspace's own names for its versions, when its list has them.
+rows=versionRows({history,revision_id:'r2'},{labels:new Map([['r1',{short:'النسخة 1 · معتمدة تخطيطيًا',text:'17 ديسمبر · البديل A'}]])});
+assert.equal(rows[0].more,'17 ديسمبر · البديل A');
+assert.deepEqual(versionRows(null),[]);assert.deepEqual(versionRows({history:'x'}),[]);
+
+// What each offers, in plain words.
+assert.deepEqual(ACTION_TEXT,{open:'اعرضها هنا',designer:'اعرض مجسّم المصمم هنا',review:'اخترها للمراجعة',shown:'معروضة الآن',selected:'مختارة للمراجعة'});
+for(const words of Object.values(ACTION_TEXT))assert.match(words,/^[\u0600-\u06FF ]+$/,'Arabic only: '+words);
+
+// What the studio shows, and the version the sections act on.
+assert.equal(studioLine(null,null),'');
+assert.equal(studioLine({revision:'r1',version:1,draft:false},{id:'r1',version:1,approved:true}),'في الاستوديو: النسخة 1 المعتمدة. الأقسام أدناه لهذه النسخة.');
+assert.equal(studioLine({revision:'r1',version:1,draft:false},{id:'r2',version:2,approved:false}),'في الاستوديو: النسخة 1 المعتمدة. الأقسام أدناه للنسخة 2 المختارة في مشروعك (مسودة).');
+assert.equal(studioLine({revision:'r3',version:3,draft:true},{id:'r3',version:3,approved:false}),'في الاستوديو: مجسّم المصمم لمسودة النسخة 3، قبل الاعتماد. الأقسام أدناه لهذه النسخة.');
+assert.equal(studioLine({revision:'r3',version:3,draft:true},{id:'r1',version:1,approved:true}),'في الاستوديو: مجسّم المصمم لمسودة النسخة 3، قبل الاعتماد. الأقسام أدناه للنسخة 1 المختارة في مشروعك (معتمدة تخطيطيًا).');
+assert.equal(studioLine({revision:'r1',version:1,draft:false},null),'في الاستوديو: النسخة 1 المعتمدة. الأقسام أدناه لهذه النسخة.');
+
+console.log('PASS member studio panel words and versions');

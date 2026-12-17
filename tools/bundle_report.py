@@ -287,6 +287,8 @@ def build():
         ('public/app/core/approved-files.mjs', 'initial-module'),
         # The member's model in the visitor's studio on the same page (owner 2026-12-17), split out under the cap.
         ('public/app/ui/member-studio.mjs', 'initial-module'),
+        # Its panel's «مشروعي»: the project's actions in the studio, the workspace's own parts (owner 2026-12-17).
+        ('public/app/ui/member-studio-panel.mjs', 'initial-module'),
         # The approved file's reading, shared with the studio (owner 2026-12-17).
         ('public/app/core/approved-gltf.mjs', 'viewer-route'),
         ('public/app/ui/approved-viewer.mjs', 'viewer-route'),

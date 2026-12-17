@@ -1,6 +1,11 @@
 body.acs-connected > :not(#designWorkspace):not(#login):not(script):not(link):not(style) { visibility:hidden!important; pointer-events:none!important; }
 #designWorkspace { position:fixed; inset:0; z-index:100; overflow:auto; background:var(--cw-bg); color:var(--cw-text); font:16px/1.65 var(--ui-font,system-ui,sans-serif); padding:24px max(20px,calc((100vw - 1220px)/2)); box-sizing:border-box; text-align:start; }
 #designWorkspace[hidden], #designWorkspace [hidden] { display:none!important; }
+/* The member's studio on this page (ui/member-studio.mjs, owner 2026-12-17): the workspace hides
+   behind it, but its dialogs (the cost confirmations, the realistic photo's) and its notice stay on
+   screen for the actions in the studio's «مشروعي» (ui/member-studio-panel.mjs). */
+body.acs-member-open #designWorkspace[hidden] { display:block!important; position:fixed; inset:auto; width:0; height:0; padding:0; overflow:visible; background:none; }
+body.acs-member-open #designWorkspace[hidden] > :not(dialog):not(#cwToast) { display:none!important; }
 /* Colours: the visitor page's design system. Every --cw-* token reads a shared
    --ui-* token from app.css, so the signed-in workspace is light sand with a
    dark-green primary and follows the phone's light/dark setting exactly as the
