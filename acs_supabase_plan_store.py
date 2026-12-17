@@ -99,6 +99,10 @@ def _bounded_text(value: Any, label: str, *, limit: int = 200) -> str:
 class SupabasePlanStore:
     """PlanStorePort implemented over Supabase PostgREST with user JWT identity."""
 
+    # A subclass's own database refusals (marker -> (code, message)), read after
+    # _ERROR_MAP: the server's finisher of designs (acs_design_finisher).
+    _EXTRA_ERRORS: dict = {}
+
     def __init__(
         self,
         project_url: str,
@@ -210,7 +214,10 @@ class SupabasePlanStore:
                 raise PlanError("ADMIN_JOURNEY_MISSING", "The journey report function is not installed")
             if path == "/rest/v1/rpc/" + JOURNEY_TRIAL_RPC and (status == 404 or err_code == "PGRST202"):
                 raise PlanError("ADMIN_JOURNEY_TRIAL_MISSING", "The trial journey report function is not installed")
-            mapped = _ERROR_MAP.get(marker)
+            if path.startswith("/rest/v1/rpc/acs_finisher_") and (status == 404 or err_code == "PGRST202"):
+                # 20261217120000_acs_design_finisher.sql is not applied yet.
+                raise PlanError("FINISHER_MISSING", "The design finisher functions are not installed")
+            mapped = _ERROR_MAP.get(marker) or self._EXTRA_ERRORS.get(marker)
             if mapped:
                 raise PlanError(mapped[0], mapped[1])
             if status == 409 and marker and RUNNING_JOB_INDEX in marker:
