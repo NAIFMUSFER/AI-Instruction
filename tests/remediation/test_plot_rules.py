@@ -81,6 +81,27 @@ def faces_line(old):
             + ' الارتداد يُقاس إلى الوجه الخارجي للجدار.')
 
 
+def renamed(value):
+    """FB-09 (D1-61, D1-62): an old block's texts as they now read. Clause numbers are
+    written as the Ministry text prints them (1-4 the villas, 2-4 the apartment
+    buildings; chapter 4's general items have no section number), and the default
+    coverage line names the ratio the same section gives the storeys above the ground."""
+    if isinstance(value, dict):
+        return {k: renamed(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [renamed(v) for v in value]
+    if not isinstance(value, str):
+        return value
+    for kind, sec in ((P.APARTMENTS, '2'), (P.VILLA, '1')):
+        d = P.DEFAULTS[kind]
+        pct = P._fmt(d['coverage'] * 100)
+        value = value.replace('نسبة البناء القصوى ' + pct + '٪ — §4-' + sec + '-4 (1): الدور الأرضي حتى ' + pct
+                              + '٪ من مساحة الأرض. طُبّقت على كل الأدوار احتياطًا؛',
+                              'نسبة البناء القصوى ' + P.coverage_text(d) + '؛')
+    return (value.replace('§4-4 (8) و§4-1-4 (11)', 'البند 8 من الفصل 4 (متطلبات التنظيم المكاني) والبند 1-4 (11)')
+            .replace('§4-2-4', 'البند 2-4').replace('§4-1-4', 'البند 1-4'))
+
+
 class Envelope(unittest.TestCase):
     def test_defaults_are_labelled_assumptions_with_the_cited_clause(self):
         rules = P.resolve(NO_PARKING, 'عمارة سكنية', program(), 'C')
@@ -93,7 +114,8 @@ class Envelope(unittest.TestCase):
         self.assertEqual(rules['source']['url'], P.MOMAH_URL)
         text = '\n'.join(rules['assumptions'])
         self.assertIn('افتراض: ارتداد جانبي (الغرب) 2 م', text)
-        self.assertIn('§4-2-4 (4)', text)
+        self.assertIn('البند 2-4 (4)', text)
+        self.assertNotIn('§', text)
         self.assertIn('عدّله حسب اشتراطات أمانة منطقتك', text)
         self.assertIn('عرض الشارع 15 م لأنه غير محدد', text)
 
@@ -212,15 +234,18 @@ class SeveralStreets(unittest.TestCase):
                 # QA 2026-12-10 (H1): the old envelope is now the faces box, the planners'
                 # envelope is that box less half the exterior wall, and the buildable-area
                 # line says the setback is measured to the wall's outer face.
-                old = case['rules']
+                old = renamed(case['rules'])
                 same = [k for k in old if k not in ('envelope', 'assumptions')]
                 self.assertEqual({k: rules[k] for k in same}, {k: old[k] for k in same})
                 self.assertEqual(rules['envelope_faces'], old['envelope'])
                 self.assertEqual(rules['envelope'], inset(old['envelope']))
                 self.assertEqual(rules['assumptions'], old['assumptions'][:-1] + [faces_line(old['assumptions'][-1])])
                 # B10: «villa_units» holds a villa with rental flats' units, None for any other.
+                # FB-09 (D1-62): «max_coverage_upper» the default ratio of the storeys above the ground.
                 self.assertEqual(set(rules) - set(old), {'street_widths_m', 'street_width_sources', 'envelope_faces',
-                                                         'envelope_wall_t', 'villa_units'})
+                                                         'envelope_wall_t', 'villa_units', 'max_coverage_upper'})
+                self.assertEqual(rules['max_coverage_upper'],
+                                 None if old['coverage_source'] == 'user' else 0.75)
                 self.assertIsNone(rules['villa_units'])
                 fx, fz, fw, fd = old['envelope']
                 ex, ez, ew, ed = rules['envelope']
@@ -232,7 +257,7 @@ class SeveralStreets(unittest.TestCase):
                        'كل الأدوار داخل x من ' + f(ex) + ' إلى ' + f(ex + ew) + ' وz من ' + f(ez) + ' إلى '
                        + f(ez + ed) + ' (' + f(ew) + ' × ' + f(ed) + ' م، نصف سماكة الجدار الخارجي داخل خط الارتداد)، ')
                 self.assertEqual(case['prompt'].count(was), 1)
-                self.assertEqual(P.prompt_text(rules), case['prompt'].replace(was, now))
+                self.assertEqual(P.prompt_text(rules), renamed(case['prompt']).replace(was, now))
                 self.assertEqual(rules['street_widths_m'][rules['streets'][0]], rules['street_width_m'])
 
     def test_four_streets_each_set_back_by_its_own_width(self):

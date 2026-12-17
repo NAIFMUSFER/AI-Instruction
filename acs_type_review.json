@@ -237,7 +237,7 @@
   "HC_FLOW_PUBLIC_DIRTY": "no test or evidence shows it firing correctly",
   "HC_STAFF_CORRIDOR_LONG": "no test or evidence shows it firing correctly"
  },
- "rows_note": "A row reads checked when a pack that ran gives one of its shown codes; with needs, a pack that ran also gives each of those codes (the exits row names the escape distance, so storey exits alone do not check it); with roles or role_sets, the plan has a room of one of them (a flow check with no soiled or restricted room, or an entrance check with no flat, looks at nothing).",
+ "rows_note": "A row reads checked when a pack that ran gives one of its shown codes; with needs, a pack that ran also gives each of those codes (the exits row names the escape distance, so storey exits alone do not check it); the dead-end corridors have a row of their own, so the exits row does not read checked while EGRESS_DEAD_END is computed and kept in shadow (readiness D1-16, FB-09); with roles or role_sets, the plan has a room of one of them (a flow check with no soiled or restricted room, or an entrance check with no flat, looks at nothing).",
  "rows": {
   "exits": {
    "check": "type_exits",
@@ -249,13 +249,18 @@
     "EGRESS_EXITS_TOO_CLOSE",
     "EGRESS_TRAVEL_TOO_LONG",
     "EGRESS_STAIR_NARROW",
-    "EGRESS_DEAD_END",
     "EGRESS_NO_PATH",
     "HC_COMPARTMENT_NO_EXIT",
     "HC_COMPARTMENT_TRAVEL"
    ],
    "needs": [
     "EGRESS_TRAVEL_TOO_LONG"
+   ]
+  },
+  "dead_ends": {
+   "check": "type_dead_ends",
+   "codes": [
+    "EGRESS_DEAD_END"
    ]
   },
   "corridors": {
