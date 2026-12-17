@@ -81,7 +81,7 @@ assert.ok(/<section id="cwRenders" class="cw-renders"|'cw-renders'/.test(source)
 // Never an engineering deliverable: the download buttons and the export path do not know it.
 const downloads=workspace.slice(workspace.indexOf('<h3 class="cw-downloads-title">'),workspace.indexOf('</details></section>',workspace.indexOf('<h3 class="cw-downloads-title">')));
 assert.ok(downloads.length>100&&!/photoreal|تخيلية/.test(downloads),'not among the engineering files');
-const exporter=workspace.slice(workspace.indexOf('async function exportFile('),workspace.indexOf('async function verifyArtifactDelivery('));
+const exporter=workspace.slice(workspace.indexOf('async function exportFile('),workspace.indexOf('function showViewerFallback('));
 assert.ok(!/photoreal\(|attachPhotoreal|render_id/.test(exporter.replace("photoreal(host,'approved',revisionId);",'')),'the export path only mounts the button on the 3D view');
 const main=fs.readFileSync('public/app/main.js','utf8');
 assert.ok(main.indexOf("import './ui/photoreal.mjs';")>0&&main.indexOf("import './ui/photoreal.mjs';")<main.indexOf("import './ui/connected-workspace.mjs';"));

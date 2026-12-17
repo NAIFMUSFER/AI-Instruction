@@ -2697,14 +2697,14 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **62,507 B** |
-| first-party JavaScript, all modules | **4,473,466 B in 98 modules** |
-| account/sign-in entry (static modules + boot) | **1,242,298 B** |
-|   of which core modules | **1,147,427 B in 36 modules** |
+| first-party JavaScript, all modules | **4,473,558 B in 100 modules** |
+| account/sign-in entry (static modules + boot) | **1,241,676 B** |
+|   of which core modules | **1,146,805 B in 37 modules** |
 | additional when the local guest studio is entered | **2,353,259 B in 43 modules** |
-| 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **568,092 B in 12 modules** |
+| 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **568,806 B in 13 modules** |
 | optional panels, after local studio entry | **483,624 B in 6 modules** |
 | share of first-party JS deferred from account entry | **72.2 %** |
-| largest single module | **306,798 B of a 307,200 B cap** |
+| largest single module | **303,299 B of a 307,200 B cap** |
 
 Local guest studio modules, in load order:
 
@@ -2765,6 +2765,7 @@ Local guest studio modules, in load order:
 * `public/app/ui/walk-rules.mjs`
 * `public/app/ui/album-views.mjs`
 * `public/app/ui/model-tools.mjs`
+* `public/app/core/approved-gltf.mjs`
 * `public/app/ui/approved-viewer.mjs`
 
 Optional panel modules, in load order:

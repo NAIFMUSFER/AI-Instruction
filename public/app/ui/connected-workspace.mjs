@@ -1,4 +1,6 @@
 import {parseReviewFile} from '../core/plan-review-packet.mjs';
+// The delivered files' checks, shared with the studio's approved model (owner 2026-12-17).
+import {approvedModel,decodeBase64 as bytes64,verifyArtifactDelivery} from '../core/approved-files.mjs';
 import {PLAN_BRIEF,briefLength,createBriefEditor,overLimitText,ownerText as ownerWords} from './brief-review.mjs';
 import {createBuildingType,freeTrialText,trialLimit} from './building-type.mjs';
 import {createPlotRules} from './plot-rules.mjs';
@@ -30,7 +32,7 @@ import {DESIGN_NOTE,DESIGN_WAIT,DOWNLOAD_KEEP_MS,WHEN,callTimeout,dayText,design
 export const VIEWER_UNAVAILABLE='تعذّر تحميل المجسّم الآن. تحقق من الاتصال ثم اضغط «عرض المجسّم» مرة أخرى؛ المراجعة ثنائية الأبعاد والاعتماد وتنزيل الملفات تعمل كما هي.';
 let viewerModule=null;
 async function viewerRoute(){
-  viewerModule=viewerModule||(async()=>{await import('../render/frame-bounds.mjs');await import('../render/north-marker.mjs');await import('../render/realism.mjs');await import('../render/staging-plan.mjs');await import('../render/furniture-models.mjs');await import('../render/staging.mjs');await import('../render/street-band.mjs');await import('./tap-gesture.mjs');await import('./walk-rules.mjs');await import('./album-views.mjs');await import('./model-tools.mjs');return import('./approved-viewer.mjs');})();
+  viewerModule=viewerModule||(async()=>{await import('../render/frame-bounds.mjs');await import('../render/north-marker.mjs');await import('../render/realism.mjs');await import('../render/staging-plan.mjs');await import('../render/furniture-models.mjs');await import('../render/staging.mjs');await import('../render/street-band.mjs');await import('./tap-gesture.mjs');await import('./walk-rules.mjs');await import('./album-views.mjs');await import('./model-tools.mjs');await import('../core/approved-gltf.mjs');return import('./approved-viewer.mjs');})();
   try{return await viewerModule;}
   catch(error){
     viewerModule=null;   // a later press tries again
@@ -2509,14 +2511,6 @@ function clearOfBanner(node){
 // Round 5: the project's own Arabic name where the browser keeps it, else in Latin letters (ui/file-names.mjs).
 function fileProject(){const o=$('cwProject')?.selectedOptions?.[0];return projectName(o?.dataset?.name??o?.textContent??'',projectId);}
 function download(bytes,name,type){const url=URL.createObjectURL(new Blob([bytes],{type}));const a=el('a',null,document.body);a.href=url;a.download=savedFileName(name);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),DOWNLOAD_KEEP_MS);}
-// Audit 2026-11-29 (PERF-01): the native decoder where the browser has one, else a
-// plain loop over the binary string (approved-viewer.mjs decodes embedded buffers the same way).
-function bytes64(str){
-  if(typeof Uint8Array.fromBase64==='function')return Uint8Array.fromBase64(str);
-  const binary=atob(str),out=new Uint8Array(binary.length);
-  for(let i=0;i<binary.length;i++)out[i]=binary.charCodeAt(i);
-  return out;
-}
 // Audit FA-06/PERF-05: a delivered design file never changes, so the page keeps the ones it
 // fetched (by job and file, the same request shared) and the next open or download of the model
 // needs no new transfer. The latest only, up to 64 MB; forgotten on «خروج».
@@ -2542,8 +2536,7 @@ async function approvedBuilding(revisionId,revision,current){
     const bytes=bytes64(data.data_base64);
     await verifyArtifactDelivery(data,bytes,'model',revision,null);
     if(!current())return null;
-    const building=JSON.parse(new TextDecoder().decode(bytes));
-    return building&&typeof building==='object'&&Array.isArray(building.levels)&&building.floors&&typeof building.floors==='object'?building:null;
+    return approvedModel(bytes);
   }catch(error){return null;}
 }
 // QA E-4 (2026-11-29): SVG and DXF also come with every floor in one file
@@ -2631,28 +2624,6 @@ async function exportFile(format, display=false, allLevels=false){
     status('تم تنزيل الملف: '+name+(left.length?' — '+left.join(' '):''));
   }
 }
-async function verifyArtifactDelivery(data, bytes, format, revision, levelIndex) {
-  const mismatch = () => new Error('تعذّر مطابقة ملف التسليم مع النسخة المختارة. أعد فتح النسخة ثم حاول مجددًا.');
-  if(format==='review'){
-    const review = await parseReviewFile(new TextDecoder().decode(bytes));
-    if(review.revision.id!==revision.id || review.revision.model_hash!==revision.model_hash ||
-       review.revision.content_hash!==revision.content_hash)throw mismatch();
-    return;
-  }
-  const receipt=data.receipt;
-  if(data.revision_id!==revision.id || receipt?.revision_id!==revision.id ||
-     receipt.model_hash!==revision.model_hash || receipt.content_hash!==revision.content_hash ||
-     receipt.artifact_bytes!==bytes.byteLength)throw mismatch();
-  if((format==='svg'||format==='dxf') && (receipt.level_index!==levelIndex || receipt.format!==format.toUpperCase()))throw mismatch();
-  const digest=await crypto.subtle.digest('SHA-256',bytes);
-  const sha=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
-  if(sha!==receipt.artifact_sha256)throw mismatch();
-}
-// Owner 2026-12-02: the visitor's studio page («/?studio=1») once held the member's model tools;
-// since 2026-12-10 they are under the model itself (ui/model-tools.mjs). A tab that left for it
-// earlier still comes back here: what it was handed is forgotten.
-const STUDIO_KEY='acs_member_studio_v1',STUDIO_KEYS=[STUDIO_KEY,STUDIO_KEY+':model',STUDIO_KEY+':notes'];
-function forgetStudio(){for(const key of STUDIO_KEYS)try{sessionStorage.removeItem(key);}catch(e){}}
 // Engineer notes arrive as text in «تعديل بالكتابة» (step ٣): nothing is sent until the owner
 // presses send and confirms its cost, as for any written edit.
 function carryNotes(text,back=''){
@@ -2660,22 +2631,6 @@ function carryNotes(text,back=''){
   step(3);
   $('cwChat').value=String(text).trim().slice(0,4000);$('cwChatForm').scrollIntoView({block:'center'});$('cwChat').focus({preventScroll:true});
   status(headRevisionSelected()?back+'النسخة '+version+' كما هي. ملاحظاتك من أدوات المجسّم مكتوبة في «تعديل بالكتابة»: راجعها ثم أرسلها إن أردت؛ لم يُرسل شيء بعد.':back+'النسخة '+version+' كما هي. ملاحظاتك مكتوبة في «تعديل بالكتابة»، والتعديل يكون على آخر نسخة: اخترها ثم أرسل.',false,{toast:true});
-}
-// Back from the tools page: the same version at step ٤, and what was handed over is
-// forgotten. Engineer notes written there arrive as text in «تعديل بالكتابة»: nothing is
-// sent until the owner presses send and confirms its cost, as for any written edit.
-async function returnFromStudio(){
-  let held=null,notes='';
-  try{held=JSON.parse(sessionStorage.getItem(STUDIO_KEY)||'null');notes=sessionStorage.getItem(STUDIO_KEY+':notes')||'';}catch(e){}
-  forgetStudio();
-  if(!held||held.project_id!==projectId||held.user_id!==(window.ACS?.authSession?.user?.id||null)||!state?.history?.some(v=>v.revision_id===held.revision_id))return false;
-  if(state.revision_id!==held.revision_id)await refresh(held.revision_id,true);
-  if(state?.revision_id!==held.revision_id||!packet)return false;
-  const version=packet.revision.version,carried=typeof notes==='string'?notes.trim().slice(0,4000):'';
-  if(carried){carryNotes(carried,'عدت إلى مشروعك، و');return true;}
-  step(4);
-  status('عدت إلى مشروعك. النسخة '+version+' كما هي: ما غيّرته في أدوات المجسّم كان للعرض هناك فقط.',false,{toast:true});
-  return true;
 }
 function showViewerFallback(host,message){
   host.replaceChildren();const panel=el('div',null,host,'cw-viewer-fallback');
@@ -2981,7 +2936,7 @@ function mount(){
   $('cwReviewToDesign').addEventListener('click',()=>{step(1,{record:true});$('cwBrief')?.focus?.();});
   $('cwQuickOptions').addEventListener('click',()=>{const b=$('cwQuickOptions');b.setAttribute('aria-expanded',String(b.getAttribute('aria-expanded')!=='true'));syncDesignDone($('cwStartMode').value==='upload');});
   $('cwCompare').addEventListener('click',()=>run(async()=>{const reference=$('cwCompareRevision').value;if(!reference||reference===state.revision_id)throw new Error('اختر نسخة مرجعية مختلفة للمقارنة.');const data=await api({action:'compare',reference_revision_id:reference,target_revision_id:state.revision_id},true);showComparison(data);status('المقارنة من النسختين المحفوظتين.');}));
-  $('cwLogout').addEventListener('click',()=>{forgetStudio();designerFiles.clear();stopProgress();clearTimeout(pollTimer);revisionEpoch++;clearViewer();state=null;packet=null;root.hidden=true;document.body.classList.remove('acs-connected');$('acsLogout')?.click();});
+  $('cwLogout').addEventListener('click',()=>{designerFiles.clear();stopProgress();clearTimeout(pollTimer);revisionEpoch++;clearViewer();state=null;packet=null;root.hidden=true;document.body.classList.remove('acs-connected');$('acsLogout')?.click();});
   $('cwNewProject').addEventListener('click',()=>{$('cwNewProjectForm').hidden=false;syncNewProjectWhy();$('cwProjectName').focus();});
   $('cwCancelProject').addEventListener('click',()=>{$('cwNewProjectForm').hidden=true;});
   // Audit 2026-11-29 (DB-01): a project, or the whole account, can be deleted.
@@ -3106,9 +3061,7 @@ async function start(){
     // The banner names the project deleted and the one now open.
     let deleted=null;try{deleted=sessionStorage.getItem('acs_project_deleted');sessionStorage.removeItem('acs_project_deleted');}catch(e){}
     const current=$('cwProject').selectedOptions?.[0]?.textContent||'';
-    // Back from «أدوات المجسّم»: the version left is on screen again, and says so.
-    if(await returnFromStudio()){}
-    else if(deleted)status('حُذف المشروع '+(deleted!=='1'?'«'+deleted.slice(0,120)+'» ':'')+'نهائيًا بكل نسخه وملفاته.'+(current?' أنت الآن في مشروع «'+current+'».':''),false,{toast:true});
+    if(deleted)status('حُذف المشروع '+(deleted!=='1'?'«'+deleted.slice(0,120)+'» ':'')+'نهائيًا بكل نسخه وملفاته.'+(current?' أنت الآن في مشروع «'+current+'».':''),false,{toast:true});
     else if(lastFailure&&unchangedEdit(lastFailure))status('فتحنا مشروعك. '+UNCHANGED_TITLE+'؛ ما ذكره الذكاء الاصطناعي وطريقة صياغة التغيير في البطاقة أدناه.');
     else if(lastFailure&&proposedEdit(lastFailure))status('فتحنا مشروعك. لديك '+PROPOSED_TITLE+' في البطاقة أدناه؛ اعتماده لا يحتاج طلبًا جديدًا للذكاء الاصطناعي.');
     // Launch test round 3 (L3-14): the status line, the card and a red banner over the form
@@ -3145,6 +3098,5 @@ window.addEventListener('storage',event=>{
   if(nextUser&&nextUser===window.ACS?.authSession?.user?.id)return;
   revisionEpoch++;clearViewer();state=null;packet=null;root.hidden=true;
 });
-window.addEventListener('pageshow',event=>{if(event.persisted&&root&&!root.hidden&&state&&!starting)returnFromStudio().catch(e=>safeError(e));});
 document.addEventListener('acs:authenticated',()=>{start().catch(e=>{if(root)safeError(e);});});
 if(document.body.classList.contains('acs-entered'))start().catch(e=>{if(root)safeError(e);});
