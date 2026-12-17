@@ -2905,6 +2905,11 @@ def _ease_bedroom_doors(building, plot, dwelling):
     return moved
 
 
+# The leaf a stair door is narrowed to when its own width cannot sit on the floor
+# landing (_stair_landing_moves): 0.9 m, about 0.81 m clear.
+STAIR_DOOR_NARROW_M = 0.9
+
+
 def _stair_landing_moves(building, plot, dwelling, locked=(), accept=None):
     """Slide a stair room's doorway along its wall onto the floor landing.
 
@@ -2980,25 +2985,100 @@ def _stair_landing_moves(building, plot, dwelling, locked=(), accept=None):
                     continue
                 taken = (_door_spans(stair, side, skip=door, kinds=('doors', 'windows'))
                          + _door_spans(other, OPPOSITE[side], skip=mate, kinds=('doors', 'windows')))
-                old = (door['offset'], mate['offset'])
-                steps = int(round((high - low - 2 * half) / 0.05))
-                spots = sorted({round(low + half + k * 0.05, 3) for k in range(steps + 1)} | {round(high - half, 3)},
-                               key=lambda c: abs(c - centre))
-                for c in spots:
-                    if abs(c - centre) <= EPS or any(min(q, c + half) - max(p, c - half) > EPS for p, q in taken):
+                old = (door['offset'], mate['offset'], door.get('width'), mate.get('width'))
+                # The door keeps its width where its wall allows; a door wider than the
+                # floor landing is deep (live 2026-12-17: 1.2 m doors beside a 0.9 m
+                # landing on every floor of a designer villa) is tried at 0.9 m, the
+                # common leaf that still gives the 0.813 m clear opening the drafting
+                # standard asks of a door (acs_drafting_standards.DOOR_CLEAR_WIDTH_MIN_M).
+                for w in [width] + ([STAIR_DOOR_NARROW_M] if width > STAIR_DOOR_NARROW_M + EPS else []):
+                    hw = w / 2
+                    if high - low < w - EPS:
                         continue
-                    door['offset'], mate['offset'] = round(c - lo, 3), round(c - lo2, 3)
-                    if not onto(key) and others(key) <= before and (accept is None or accept()):
-                        moved.append({'template': template, 'stair': named(stair), 'mate': named(other),
-                                      'shift_m': round(abs(c - centre), 2)})
-                        done = True
+                    steps = int(round((high - low - w) / 0.05))
+                    spots = sorted({round(low + hw + k * 0.05, 3) for k in range(steps + 1)} | {round(high - hw, 3)},
+                                   key=lambda c: abs(c - centre))
+                    for c in spots:
+                        if (w == width and abs(c - centre) <= EPS) \
+                                or any(min(q, c + hw) - max(p, c - hw) > EPS for p, q in taken):
+                            continue
+                        door['offset'], mate['offset'] = round(c - lo, 3), round(c - lo2, 3)
+                        if w != width:
+                            door['width'] = mate['width'] = w
+                        if not onto(key) and others(key) <= before and (accept is None or accept()):
+                            moved.append({'template': template, 'stair': named(stair), 'mate': named(other),
+                                          'shift_m': round(abs(c - centre), 2),
+                                          'width_m': (round(width, 2), w) if w != width else None})
+                            done = True
+                            break
+                        door['offset'], mate['offset'] = old[0], old[1]
+                        for d, was in ((door, old[2]), (mate, old[3])):
+                            if was is None:
+                                d.pop('width', None)
+                            else:
+                                d['width'] = was
+                    if done:
                         break
-                    door['offset'], mate['offset'] = old
                 if done:
                     break
             if done:
                 break
+        if not done:
+            _drop_flight_door(stair, rooms, template, key, locked, onto, others, before, accept, named, moved)
     return moved
+
+
+def _drop_flight_door(stair, rooms, template, key, locked, onto, others, before, accept, named, moved):
+    """A stair room with a second door on its floor landing loses the door that opens
+    onto its flights, with the matching door of the room across (live 2026-12-17: a
+    designer villa's main stair opened onto its upper hall and, past the flights, onto
+    a gallery corridor). Kept only when the room keeps a door, its door finding goes,
+    nothing else in the review is new (every room still reached) and ``accept()``
+    agrees. Mutates the rooms; appends one move with ``dropped`` set."""
+    from acs_residential_access import EPS, OPPOSITE, edge
+    doors = [d for d in stair.get('doors') or [] if isinstance(d, dict)]
+    if len(doors) < 2:
+        return
+    for door in doors:
+        side = door.get('edge')
+        if side not in OPPOSITE or not isinstance(door.get('offset'), (int, float)):
+            continue
+        line, lo, _ = edge(stair, side)
+        centre = lo + door['offset']
+        for other in rooms:
+            if other is stair or (template, other.get('id')) in locked:
+                continue
+            line2, lo2, _ = edge(other, OPPOSITE[side])
+            if abs(line - line2) > EPS:
+                continue
+            mate = next((d for d in other.get('doors') or [] if isinstance(d, dict)
+                         and d.get('edge') == OPPOSITE[side] and isinstance(d.get('offset'), (int, float))
+                         and abs(lo2 + d['offset'] - centre) <= EPS + 1e-3), None)
+            if mate is None:
+                continue
+            kept_stair, kept_other = list(stair['doors']), list(other['doors'])
+            stair['doors'] = [d for d in kept_stair if d is not door]
+            other['doors'] = [d for d in kept_other if d is not mate]
+            if not onto(key) and others(key) <= before and (accept is None or accept()):
+                moved.append({'template': template, 'stair': named(stair), 'mate': named(other),
+                              'shift_m': 0.0, 'width_m': None, 'dropped': True})
+                return
+            stair['doors'], other['doors'] = kept_stair, kept_other
+            break
+
+
+def _dropped_note(move, floor=''):
+    """The owner's words for a stair door onto the flights that was taken out."""
+    return ('أُزيل باب «%s»%s المفتوح على درجات القلبة أو بسطة منتصف الدرج، ومعه باب «%s» المقابل؛ بقي '
+            'للدرج باب على بسطة الدور، وبقيت كل الغرف موصولة. لم يتغير مقاس أي غرفة.'
+            % (move['stair'], (' في ' + floor) if floor else '', move['mate']))
+
+
+def _narrowed_note(move):
+    """The owner's words for a stair door narrowed to sit on its floor landing."""
+    was, now = move['width_m']
+    return ('ضُيّق باب «%s» من %s م إلى %s م لأن بسطة الدور أقصر من عرضه؛ يمكنك توسيع غرفة الدرج '
+            'بدلًا من ذلك.' % (move['stair'], _fmt_m(was), _fmt_m(now)))
 
 
 def _stair_landing_doors(building, plot, dwelling):
@@ -3006,11 +3086,16 @@ def _stair_landing_doors(building, plot, dwelling):
     onto its floor landing (_stair_landing_moves), disclosed in meta.assumptions.
     Mutates ``building``; returns the moves kept."""
     moved = _stair_landing_moves(building, plot, dwelling)
+    slid = [m for m in moved if not m.get('dropped')]
     if moved:
         meta = building.setdefault('meta', {})
         if isinstance(meta, dict) and isinstance(meta.setdefault('assumptions', []), list):
-            meta['assumptions'].append('حُرّك باب ' + '، و'.join(dict.fromkeys('«' + m['stair'] + '»' for m in moved))
-                                       + ' على جداره نفسه ليفتح على بسطة الدور لا على درجات القلبة؛ راجع موقعه.')
+            if slid:
+                meta['assumptions'].append('حُرّك باب ' + '، و'.join(dict.fromkeys('«' + m['stair'] + '»' for m in slid))
+                                           + ' على جداره نفسه ليفتح على بسطة الدور لا على درجات القلبة؛ راجع موقعه.')
+            # One line per stair, not per storey (the generation's notes name no storey).
+            meta['assumptions'].extend(dict.fromkeys(_dropped_note(m) for m in moved if m.get('dropped')))
+            meta['assumptions'].extend(dict.fromkeys(_narrowed_note(m) for m in moved if m.get('width_m')))
     return len(moved)
 
 
@@ -3058,9 +3143,11 @@ def land_stair_doors(model, requirements=None, brief='', *, locked=(), disclose=
         return model, []
     if not moved:
         return model, []
-    notes = ['انتقل باب «' + m['stair'] + '» في ' + _floors(candidate, [m['template']])
+    notes = [_dropped_note(m, _floors(candidate, [m['template']])) if m.get('dropped') else
+             'انتقل باب «' + m['stair'] + '» في ' + _floors(candidate, [m['template']])
              + ' ' + _fmt(m['shift_m']) + ' م على جداره نفسه، ومعه باب «' + m['mate']
-             + '» المقابل، ليفتح على بسطة الدور لا على درجات القلبة. لم يتغير مقاس أي غرفة.' for m in moved]
+             + '» المقابل، ليفتح على بسطة الدور لا على درجات القلبة. لم يتغير مقاس أي غرفة.'
+             + (' ' + _narrowed_note(m) if m.get('width_m') else '') for m in moved]
     if disclose:
         meta = candidate.setdefault('meta', {})
         if isinstance(meta, dict) and isinstance(meta.setdefault('assumptions', []), list):

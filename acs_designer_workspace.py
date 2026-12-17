@@ -1355,9 +1355,30 @@ def admit(store, project_id, actor_id, row, building):
     # that fits and why, rides on the owner's row as «مقاس مقترح» (owner 2026-12-01).
     import acs_room_dimensions as RD
     RD.proposals(building, admitted["requirements"])
+    building = _stair_doors(building, admitted, ws)
     return SERVICE._admit_generated(store, project_id, actor_id, admitted, building, ws, source_receipt=None,
                                     on_progress=None, note=NOTE + SERVICE.adoption_marker(row["id"]),
                                     fresh_defaults=False)
+
+
+def _stair_doors(building, admitted, ws):
+    """The design with the free stair-door step a quick generation takes
+    (acs_residential_generation.land_stair_doors): a stair door the designer put
+    beside the flights or on the half landing slides onto the floor landing, is
+    narrowed to fit it, or, when the stair has another door on the landing, is
+    removed with the door across; each change is said in the design's assumptions.
+    A change is kept only when the review then has one stair-door note fewer and
+    nothing new; no room changes size and no locked room changes. The owner's villa
+    review (2026-12-17) showed six such doors on a design, none moved, because the
+    designer path skipped this step. No provider call."""
+    head = ws.get(ws.head) if ws.head else None
+    try:
+        from acs_residential_generation import land_stair_doors
+        fixed, _ = land_stair_doors(building, admitted["requirements"], admitted["brief"],
+                                    locked=head.locked_rooms if head is not None else ())
+    except Exception:
+        return building
+    return fixed
 
 
 def _life_safety_notes(building):
@@ -2707,6 +2728,7 @@ def reimport(store, project_id, actor_id, command):
     TS.refuse_closed_plan(building, brief, original.get("building_type"), read_from_file=False)
     import acs_room_dimensions as RD
     RD.proposals(building, admitted["requirements"])
+    building = _stair_doors(building, admitted, ws)
     head = _comparable(ws.get(expected)) if expected is not None else None
     try:
         revision_id = SERVICE._admit_generated(
