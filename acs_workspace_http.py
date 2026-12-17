@@ -461,11 +461,18 @@ NEEDS_REPAIR_NEXT = ("الخطوة التالية: افتح المسودة وص�
 NEEDS_REPAIR_DECIDE = "وما يقبل قرارك في القائمة (مثل مقاس مقترح) تقبله من ملاحظات المراجعة بلا طلب جديد."
 
 
+# At most this many «needs repair» jobs a UTC day are given back per account. Each one was
+# a paid generation; without a ceiling a brief that always blocks would let one account
+# generate without limit. Beyond it they count like any other generation.
+NEEDS_REPAIR_GIVEBACK_DAY = 2
+
+
 def _repair_allowance(store, actor_id, now=None):
     """FB-15: «needs repair» jobs of this account in the generation windows now open (the
-    clock hour and the UTC day, as the shared counters count them): each is given back
-    to its window, so it is not counted against the account's generation limit. Read
-    through the owner's own RLS; a read that fails gives nothing back."""
+    clock hour and the UTC day, as the shared counters count them): the day's first
+    NEEDS_REPAIR_GIVEBACK_DAY are given back to their windows, so they are not counted
+    against the account's generation limit. Read through the owner's own RLS; a read that
+    fails gives nothing back."""
     now = now or datetime.now(timezone.utc)
     day = now.replace(hour=0, minute=0, second=0, microsecond=0)
     hour = now.replace(minute=0, second=0, microsecond=0)
@@ -486,7 +493,8 @@ def _repair_allowance(store, actor_id, now=None):
             times.append(datetime.fromisoformat(str(row.get("created_at")).replace("Z", "+00:00")))
         except (AttributeError, TypeError, ValueError):
             continue
-    allowance = {"gen_day": sum(1 for t in times if t >= day), "gen_hour": sum(1 for t in times if t >= hour)}
+    given = sorted(t for t in times if t >= day)[:NEEDS_REPAIR_GIVEBACK_DAY]
+    allowance = {"gen_day": len(given), "gen_hour": sum(1 for t in given if t >= hour)}
     return {k: v for k, v in allowance.items() if v > 0}
 
 

@@ -29,7 +29,7 @@ export const PLAN_READ_NEXT={
 export const REPAIR_TITLE='حُفظ المخطط مسودة تحتاج إصلاحًا';
 export const REPAIR_KEPT='المسودة محفوظة نسخةً جديدة في قائمة النسخ ومفتوحة الآن، ولا تُعتمد قبل إصلاح ما في القائمة أدناه.';
 export const REPAIR_NEXT='الخطوة التالية: صحّح ما في القائمة من محرر الغرف أو بتعديل بالكتابة، أو عدّل وصفك وأعد التوليد.';
-export const REPAIR_UNCOUNTED=' لم تُحسب هذه المحاولة من حد التوليد.';
+export const REPAIR_UNCOUNTED=' لا تُحسب من حد التوليد أول محاولتين كهذه في اليوم.';
 // A finding he settles in the review with no new request (a proposed room size, a value he
 // may take as designed, a room he may accept as it is): the server marks it «decision».
 export const REPAIR_DECIDE=' وما يقبل قرارك في القائمة (مثل مقاس مقترح) تقبله من ملاحظات المراجعة بلا طلب جديد.';

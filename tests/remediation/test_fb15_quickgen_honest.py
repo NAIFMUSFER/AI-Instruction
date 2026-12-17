@@ -531,6 +531,16 @@ class Receipt(unittest.TestCase):
         allowance = H._repair_allowance(self.Store(rows), "a", now=now)
         self.assertEqual(allowance, {"gen_hour": 1, "gen_day": 2})
 
+        # A ceiling: only the day's first two are given back, so a brief that always blocks
+        # cannot generate without limit. The third, this hour, counts.
+        many = [{"created_at": (now - timedelta(hours=h)).isoformat(), "state": "FAILED",
+                 "error_code": "PLAN_NEEDS_REPAIR"} for h in (5, 4)]
+        many.append({"created_at": (now - timedelta(minutes=1)).isoformat(), "state": "FAILED",
+                     "error_code": "PLAN_NEEDS_REPAIR"})
+        self.assertEqual(H.NEEDS_REPAIR_GIVEBACK_DAY, 2)
+        self.assertEqual(H._repair_allowance(self.Store(many), "a", now=now), {"gen_day": 2},
+                         "only the day's first two are given back")
+
         class Broken:
             def _request(self, *a, **k):
                 raise RuntimeError("down")
@@ -588,7 +598,7 @@ class Card(unittest.TestCase):
         self.assertIn("ولا تُعتمد قبل إصلاح", card["kept"])
         self.assertTrue(card["next"].startswith("الخطوة التالية: "), card["next"])
         self.assertIn("بلا طلب جديد", card["next"], "a proposal he can accept is said as his decision")
-        self.assertTrue(card["next"].endswith("لم تُحسب هذه المحاولة من حد التوليد."), card["next"])
+        self.assertTrue(card["next"].endswith("لا تُحسب من حد التوليد أول محاولتين كهذه في اليوم."), card["next"])
         self.assertEqual(card["lines"], [b["message"] for b in blocking]
                          + ["و3 ملاحظات أخرى تمنع الاعتماد، كلها في ملاحظات المراجعة."])
         for line in card["lines"] + [card["title"], card["reason"], card["kept"], card["next"]]:

@@ -78,12 +78,12 @@ class GeneratedVersionConflict(PlanError):
 # draft's revision id: the jobs table knows RUNNING, SUCCEEDED and FAILED only, and a
 # new state would need a database change. The job route names the outcome
 # «needs_repair» with the blocking list (acs_workspace_http._job_view), and the job is
-# not counted against the account's generation limit (acs_workspace_http._repair_allowance).
+# not counted against the account's generation limit, up to two a day (acs_workspace_http._repair_allowance).
 NEEDS_REPAIR_CODE = "PLAN_NEEDS_REPAIR"
 NEEDS_REPAIR_OUTCOME = "needs_repair"
 NEEDS_REPAIR_MESSAGE = ("حُفظ المخطط مسودة لا يمكن اعتمادها بعد: وجدت مراجعة ACS فيه ما يمنع اعتماده، "
                         "وجرّبنا التصحيحات المجانية فلم تكفِ. المسودة في قائمة النسخ، "
-                        "ولم تُحسب هذه المحاولة من حد التوليد.")
+                        "ولا تُحسب من حد التوليد أول محاولتين كهذه في اليوم.")
 BLOCKING_SHOWN = 12
 
 
