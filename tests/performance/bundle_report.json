@@ -96,7 +96,7 @@
         "path": "public/app/core/approved-gltf.mjs"
       },
       {
-        "bytes": 253271,
+        "bytes": 253250,
         "gzip_bytes": 85837,
         "loaded": "viewer-route",
         "path": "public/app/ui/approved-viewer.mjs"
@@ -115,7 +115,7 @@
       }
     ],
     "initial_javascript_bytes": 394520,
-    "lazy_javascript_bytes": 345474,
+    "lazy_javascript_bytes": 345453,
     "note": "Additional to the historical javascript/css sections; dependencies already counted in vendor are not counted again."
   },
   "css": {
@@ -558,7 +558,7 @@
     ],
     "first_party_dynamic_import_count": 62,
     "first_party_module_count": 100,
-    "first_party_total_bytes": 4471074,
+    "first_party_total_bytes": 4471053,
     "guest_route_additional_bytes": 2353259,
     "guest_route_modules": [
       "public/app/core/stairs.mjs",
@@ -615,7 +615,7 @@
       "pct_of_first_party_js": 6.79
     },
     "largest_module_pct_of_first_party_js": 6.79,
-    "lazy_bytes": 3231903,
+    "lazy_bytes": 3231882,
     "lazy_declaration_matches_graph": true,
     "lazy_declared": [
       "public/app/generated/workspace-ui.js",
@@ -734,7 +734,7 @@
       "public/app/ui/workspace-viewport-selection-runtime.js",
       "public/app/ui/workspace-viewport-selection.js"
     ],
-    "lazy_note": "Guest-route, 3D-viewer-route and panel-level lazy loading of first-party code is IMPLEMENTED. 56 module(s) totalling 3231903 B are reached by no static import from main.js; declared in tools/frontend_local.txt, frontend_viewer.txt or frontend_lazy.txt and fetched by one dynamic import() in the local route entry (guest/test only), the account workspace when 3D is opened (ui/connected-workspace.mjs), or the panel entry; the staging both the guest and the 3D viewer routes carry, by one in each. The measured set and the declared set agree. 76 dynamic import() call(s) exist in total, 62 of them first-party; the rest target vendored library specifiers (three/addons/*, /vendor/pdfjs@*).",
+    "lazy_note": "Guest-route, 3D-viewer-route and panel-level lazy loading of first-party code is IMPLEMENTED. 56 module(s) totalling 3231882 B are reached by no static import from main.js; declared in tools/frontend_local.txt, frontend_viewer.txt or frontend_lazy.txt and fetched by one dynamic import() in the local route entry (guest/test only), the account workspace when 3D is opened (ui/connected-workspace.mjs), or the panel entry; the staging both the guest and the 3D viewer routes carry, by one in each. The measured set and the declared set agree. 76 dynamic import() call(s) exist in total, 62 of them first-party; the rest target vendored library specifiers (three/addons/*, /vendor/pdfjs@*).",
     "modules": [
       {
         "bytes": 303667,
@@ -761,7 +761,7 @@
         "pct_of_first_party_js": 6.48
       },
       {
-        "bytes": 253271,
+        "bytes": 253250,
         "group": "ui",
         "gzip_bytes": 85837,
         "loaded": "viewer-route",
@@ -1537,7 +1537,7 @@
         "pct_of_first_party_js": 0.01
       }
     ],
-    "viewer_route_bytes": 568827,
+    "viewer_route_bytes": 568806,
     "viewer_route_modules": [
       "public/app/render/frame-bounds.mjs",
       "public/app/render/north-marker.mjs",
@@ -1656,7 +1656,7 @@
     "sha256": "08bc5414e65c2bbb021460a6272876add822bc884e6411ff206ed981f1c515ab",
     "style_element_count": 0
   },
-  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 62507 byte shell and the application JavaScript (4471074 bytes) lives in 100 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
+  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 62507 byte shell and the application JavaScript (4471053 bytes) lives in 100 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
   "vendor": {
     "files": null,
     "present": false,

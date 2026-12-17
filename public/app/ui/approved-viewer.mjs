@@ -24,8 +24,8 @@ import {createNorthMarker,planNorthDeg} from '../render/north-marker.mjs';
 // Round 5: its picture is named as every saved file is (ui/file-names.mjs), not «acs-لقطة.png».
 import {exportFileName} from './file-names.mjs';
 // The approved file's reading (glTF to GLB, node names, object sources), shared with the studio (owner 2026-12-17).
-import {approvedObjectSources,decodeBase64,detailGroupKey,glbFromDocument,nodeIdentity,objectSourceFromExtras} from '../core/approved-gltf.mjs';
-export {approvedObjectSources,decodeBase64,detailGroupKey,embeddedGLB,nodeIdentity,objectSourceFromExtras} from '../core/approved-gltf.mjs';
+import {approvedObjectSources,decodeBase64,detailGroupKey,embeddedGLB,glbFromDocument,nodeIdentity,objectSourceFromExtras} from '../core/approved-gltf.mjs';
+export {approvedObjectSources,decodeBase64,detailGroupKey,embeddedGLB,nodeIdentity,objectSourceFromExtras};
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 // Pictures inside a .glb come as blob: addresses; three reads them with fetch() where the browser
 // has createImageBitmap, and the site's connect-src does not allow blob: (audit FA-03). An <img>
