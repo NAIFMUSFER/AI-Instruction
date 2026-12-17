@@ -1283,7 +1283,13 @@ class PlanWorkspace:
             from acs_plot_rules import back_yard_note
             from acs_site_features import slope_notes, undrawn_notes
             issues.extend(entry_findings(model, transcription))
-            stair_blocking, stair_notes = stair_review(model, transcription)
+            # FB-12: the revision's own brief tells a stair several dwellings share
+            # from a villa's, and a version the owner approved is told what a newer
+            # stair rule finds (acs_residential_access contexts, as the verifier above).
+            from acs_residential_access import approved_context, dwelling_context
+            with dwelling_context(rev.brief, json.loads(rev.requirements_json)), \
+                    approved_context(self.approved(revision_id)):
+                stair_blocking, stair_notes = stair_review(model, transcription)
             issues.extend(stair_blocking)
             ran.append("stair_review")
             advisories = (advisories + stair_notes + back_yard_note(model, rev.brief)

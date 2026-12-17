@@ -1,5 +1,5 @@
 {
- "about": "Synthetic livable villa on the plot of live job bc82d27f (18 x 28 m, street W, parking in the front setback), with the default step-01 villa program: 4 bedrooms with a master en-suite, 5 bathrooms including the guest WC. Admitted like a generation: default stairs, roof and plot rules.",
+ "about": "Synthetic livable villa on the plot of live job bc82d27f (18 x 28 m, street W, parking in the front setback), with the default step-01 villa program: 4 bedrooms with a master en-suite, 5 bathrooms including the guest WC. Admitted like a generation: default stairs, roof and plot rules. FB-12: the first floor's stair door (and the corridor's matching door) sit at the south end, as the ground floor's, so the flight continues between the storeys.",
  "brief": "أبغى فيلا عائلية في جدة. عرض الأرض ١٨ متر وعمق الأرض ٢٨ متر. عدد الأدوار ٢ شاملة الأرضي.\nأبغى مجلس الضيوف قريب من المدخل، وصالة الأسرة تطل على الحديقة. خلّ غرف النوم في الدور العلوي والمطبخ قريب من غرفة الطعام.\n\nنوع المشروع: سكني / عمارة / فيلا\nبرنامج الفيلا: 4 غرف نوم، منها غرفة نوم رئيسية بحمام خاص؛ 5 حمامات ودورات مياه منها دورة مياه للضيوف والحمام الخاص (تلقائي)؛ بدون غرفة خادمة؛ بدون غرفة سائق.\nغرف النوم في الفيلا: 4\nغرف نوم بحمام خاص: 1\nالحمامات ودورات المياه في الفيلا: 5\nتصور الفيلا المختار: فصل الضيوف عن العائلة — يدخل الضيوف إلى المجلس دون المرور بمنطقة الأسرة.\nالمدينة: جدة؛ جهة الشارع: غرب.",
  "model": {
   "floor_height": 3.2,
@@ -950,7 +950,7 @@
         "height": 2.1,
         "id": "spine_d2",
         "material": "wood",
-        "offset": 4.0,
+        "offset": 5.65,
         "width": 0.9
        },
        {
@@ -1065,7 +1065,7 @@
         "height": 2.1,
         "id": "stairs_u_d0",
         "material": "wood",
-        "offset": 2.5,
+        "offset": 4.15,
         "width": 0.9
        }
       ],

@@ -35,6 +35,7 @@ SOURCES = {
     "ISO5455": "ISO 5455 recommended scales 1:2/1:5/1:10 x 10^n",
     "ISO5457": "ISO 5457 sheet sizes and frame (20 mm filing margin)",
     "PRACTICE": "ACS drafting default; adjustable per office standard",
+    "MOMAH2024": "MoMAH residential building requirements, July 2024 (ACS's extraction, not the official file)",
 }
 
 
@@ -93,6 +94,22 @@ STAIR = {
     },
     # Blondel comfort rule 2R + T, used as a soft planning check only.
     "comfort_2r_plus_t_m": _rule([0.60, 0.65], "PRACTICE", "PRACTICE"),
+}
+
+# The main stair and its landings (FB-12, readiness D1-20/D1-62): clause 12-1-5 (2)
+# of the MoMAH residential requirements asks a clear width of 0.9 m for a villa's
+# main stair and landing (R3, SBC 1101), 1.2 m for an apartment building's (R2,
+# SBC 201), and every landing at least as wide as its stair. The values are read
+# from ACS's extraction of the requirements and await the licensed engineer's
+# comparison with the Saudi text (D1-21): ``verified`` False keeps their finding a
+# planning note (acs_life_safety.stair_review, STAIR_MAIN_WIDTH); setting it True
+# is the one change that makes the finding block approval. "shared" is a stair
+# that serves more than one dwelling, "villa" one that serves one.
+MAIN_STAIR_WIDTH_MIN_M = {
+    "villa": _rule(0.9, "CODE_REFERENCE", "MOMAH2024", clause="12-1-5 (2)", code="SBC 1101", verified=False,
+                   note="villa main stair and landing clear width; a landing at least the stair width"),
+    "shared": _rule(1.2, "CODE_REFERENCE", "MOMAH2024", clause="12-1-5 (2)", code="SBC 201", verified=False,
+                    note="apartment building main stair and landing clear width; a landing at least the stair width"),
 }
 
 # The stair ACS draws or authors when the model states none (review 2026-12-01

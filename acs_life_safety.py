@@ -27,6 +27,12 @@ stair_review(building, transcription) -> (blocking, notes) for the plan review: 
 stair ACS draws in each stair room (acs_plan_drafting) below the code minimum or
 without a floor landing (STAIR_ROOM_SHORT), or with a door onto its flights
 (STAIR_DOOR_ON_FLIGHT), blocks; the room notes above stay notes (FE-1, 2026-12-08).
+A stair whose floor landing is at opposite ends on two storeys it joins cannot be
+walked from one to the other and blocks too (STAIR_FLIGHT_DISCONTINUOUS, FB-12).
+The main stair's width and landings against the values of the residential
+requirements (0.9 m for one dwelling, 1.2 m for a stair several dwellings share,
+every landing at least the stair width) are a planning note while those values
+await confirmation against the Saudi text (STAIR_MAIN_WIDTH, FB-12).
 """
 from __future__ import annotations
 
@@ -296,6 +302,12 @@ def stair_advisories(building, skip=()):
 # stays a note (STAIR_FLIGHT_FITTED). On a plan read from the owner's file the
 # room is his and its size blocks too (a way in blocks there as well); the door
 # finding is a note there, since which way his stair runs is his drawing's.
+# FB-12 (D1-62): 0.85 m is ACS's own drawing floor, not a clause: the drafting keeps
+# it (acs_stairs.CODE_MIN_ENTRY_M) and it blocks only a landing the cited rules refuse
+# anyway, since a legal flight is at least 0.914 m wide and IBC 1011.6 asks a landing
+# as deep as its flight. The clause the readiness finding cites (a landing at least
+# the stair width, 0.9 m in a villa and 1.2 m in an apartment building) is
+# STAIR_MAIN_WIDTH below, a planning note until its values are confirmed (D1-21).
 FLOOR_LANDING_MIN_M = 0.85      # acs_stairs.CODE_MIN_ENTRY_M: ACS's own code-minimum stair keeps it
 HALF_LANDING_CAP_M = 1.219      # IBC 1011.6: a landing need not be deeper than 48 in
 DRAFT_TOL_M = 0.0025            # acs_plan_drafting.TOL: the drafting fits to the same tolerance
@@ -437,6 +449,146 @@ def _door_onto(side, u0, u1, role, frame):
     return None
 
 
+# ── FB-12: the main stair's width and landings, and one stair through the storeys ──
+# A building type that names flats: its common stair serves several dwellings.
+APARTMENT_TYPE_WORDS = frozenset({"apartment", "apartments", "flat", "flats", "شقة", "شقق", "عمارة", "عمائر"})
+SINGLE_TYPE_WORDS = frozenset({"villa", "villas", "house", "townhouse", "home", "dwelling", "فيلا", "منزل", "بيت"})
+ENDS_AR = {"W": "الغربي", "E": "الشرقي", "N": "الشمالي", "S": "الجنوبي"}
+# The words that say a value awaits confirmation (FB-14's style): never that the code asks it.
+PLANNING_NOTE = "ملاحظة تخطيطية من ACS تنتظر التحقق منها في نص كود البناء السعودي، وليست بندًا مؤكدًا فيه."
+
+
+def _unit_ids(building):
+    occupied = {lv.get("template") for lv in building.get("levels") or []
+                if isinstance(lv, dict) and lv.get("kind") != "roof"}
+    found = set()
+    for template, floor in (building.get("floors") or {}).items():
+        if template in occupied and isinstance(floor, dict):
+            found |= {r["unit_id"] for r in floor.get("rooms") or []
+                      if isinstance(r, dict) and isinstance(r.get("unit_id"), str) and r["unit_id"]}
+    return found
+
+
+def stair_served(building, room):
+    """"shared" when the stair room serves more than one dwelling, "villa" when it
+    serves one, None when the building is not a dwelling: a stair room inside a unit
+    serves that unit; a common stair room of a building with several units, of a
+    type that names flats, or of a revision whose brief tells flats or a villa with
+    flats (acs_residential_access.dwelling_kind, read only where the review knows the
+    brief) serves several; anything else one."""
+    import acs_drafting_standards as STD
+    kind = (building.get("meta") or {}).get("type", "residential")
+    if not STD.residential_type(kind):
+        return None
+    if isinstance(room.get("unit_id"), str) and room["unit_id"]:
+        return "villa"
+    ids = _unit_ids(building)
+    if len(ids) > 1:
+        return "shared"
+    words = set(re.findall(r"[^\W\d_]+", str(kind).lower()))
+    if words & APARTMENT_TYPE_WORDS:
+        return "shared"
+    try:
+        import acs_residential_access as RA
+        if RA.brief_known():
+            said = RA.dwelling_kind(building)
+            if said == RA.NON_DWELLING:
+                return None
+            return "shared" if said in (RA.APARTMENTS, RA.VILLA_WITH_UNITS) else "villa"
+    except Exception:
+        pass
+    return "villa"
+
+
+def _later_rule():
+    """True when the review is of a version the owner approved: a newer rule is told there."""
+    try:
+        import acs_residential_access as RA
+        return RA.reviewing_approved()
+    except Exception:
+        return False
+
+
+def _main_width(level, room, item, served):
+    """The STAIR_MAIN_WIDTH finding of one drawn stair, or None: its flight, floor
+    landing and half landing against MAIN_STAIR_WIDTH_MIN_M, each landing at least
+    the drawn flight. A note while the rule is unverified (D1-21); a blocking finding
+    once it is verified."""
+    import acs_drafting_standards as STD
+    rule = STD.MAIN_STAIR_WIDTH_MIN_M[served]
+    need = float(rule["value"])
+    frame = item["frame"]
+    fw, a0, mid = item["flight_width_m"], frame["a0"], frame["mid"]
+    landing = max(need, fw)
+    short = []
+    if fw < need - 1e-3:
+        short.append("عرض القلبة %s" % _m(fw))
+    if a0 < landing - DRAFT_TOL_M:
+        short.append("بسطة الدور عند أول الدرج %s" % _m(max(a0, 0.0)))
+    if mid < landing - 1e-3:
+        short.append("بسطة منتصف الدرج %s" % _m(mid))
+    if not short:
+        return None
+    verified = rule.get("verified") is True
+    what = "الدرج المشترك" if served == "shared" else "درج المسكن"
+    who = "درج يخدم أكثر من مسكن" if served == "shared" else "درج يخدم مسكنًا واحدًا"
+    message = ("%s (%s): %s. %s لعرض %s وبسطاته %s، ولا تقل كل بسطة عن عرض القلبة (%s)."
+               % (_room_words(room, level), who, "، و".join(short),
+                  "الحد الأدنى" if verified else "القيمة التخطيطية", what, _m(need), _m(fw)))
+    return {"code": "STAIR_MAIN_WIDTH", "severity": "error" if verified else "advisory",
+            "room_ref": [level.get("template"), room.get("id")], "served": served,
+            "need_m": need, "verified": verified,
+            "message": message if verified else message + " " + PLANNING_NOTE}
+
+
+def _storey_words(level):
+    index = level.get("index")
+    if isinstance(level.get("name"), str) and re.search(r"[؀-ۿ]", level["name"]):
+        return level["name"]
+    return STOREY_NAMES[index] if isinstance(index, int) and 0 <= index < len(STOREY_NAMES) else "الدور %s" % (index,)
+
+
+def _discontinuous(drawn):
+    """STAIR_FLIGHT_DISCONTINUOUS findings (FB-12, D1-30): two storeys one stair joins
+    (acs_plan_drafting.stair_room_links) whose floor landings ACS draws at different
+    ends of the stair room, or with the flights turned, so the flight that leaves one
+    storey does not arrive on the other's floor landing. The finding names the
+    storey whose end the core's other storeys do not share (the upper one on a tie),
+    the one a door move mends (acs_residential_generation._stair_landing_moves)."""
+    from collections import Counter
+    runs = {}
+    for level, room, item, _ in drawn:
+        if item is None or not isinstance(room, dict) or item.get("role") == "none":
+            continue
+        core = room.get("core_id") or tuple(_rect(room) or ())
+        runs.setdefault(core, []).append((level, room, item))
+    out, seen = [], set()
+    for entries in runs.values():
+        way = lambda it: (bool(it["frame"]["along_x"]), it["frame"]["end"])
+        count = Counter(way(item) for _, _, item in entries)
+        by_index = {lv.get("index"): (lv, room, item) for lv, room, item in entries}
+        for low in entries:
+            above = (low[2].get("connects") or {}).get("above")
+            high = by_index.get(above)
+            if high is None or high is low or way(low[2]) == way(high[2]):
+                continue
+            odd = low if count[way(low[2])] < count[way(high[2])] else high
+            ref = [odd[0].get("template"), odd[1].get("id")]
+            if tuple(ref) in seen:
+                continue
+            seen.add(tuple(ref))
+            name = str(odd[1].get("name") or odd[1].get("id") or "").strip()
+            out.append({"code": "STAIR_FLIGHT_DISCONTINUOUS", "severity": "error", "room_ref": ref,
+                        "storeys": [low[0].get("index"), high[0].get("index")],
+                        "message": "الدرج لا يتصل بين %s و%s: بسطة الدور في «%s» عند طرفها %s في %s وعند طرفها %s في %s، "
+                                   "فلا تصل القلبة الصاعدة إلى بسطة الدور التي فوقها. اجعل باب غرفة الدرج في الدورين "
+                                   "عند الطرف نفسه لتتصل القلبات."
+                                   % (_storey_words(low[0]), _storey_words(high[0]), name,
+                                      ENDS_AR.get(low[2]["frame"]["end"], ""), _storey_words(low[0]),
+                                      ENDS_AR.get(high[2]["frame"]["end"], ""), _storey_words(high[0]))})
+    return out
+
+
 def stair_review(building, transcription=False):
     """(blocking issues, advisory notes) for the review: the stair drawn in each
     stair room against the code minimum (risers, treads, flight width, half
@@ -455,7 +607,7 @@ def stair_review(building, transcription=False):
     # occupants elsewhere; 1.118 m beyond that is the room note STAIR_FIT tells.
     wmin = code.get("width_min_small_m", code["width_min_m"])["value"]
     wdraw = code["width_min_m"]["value"]      # the narrowest flight the drafting draws (_room_stair)
-    blocking, sized, doors = [], set(), set()
+    blocking, sized, doors, widths, wide = [], set(), set(), [], set()
     for level, room, item, reason in drawn:
         if not isinstance(room, dict):
             continue
@@ -480,6 +632,12 @@ def stair_review(building, transcription=False):
             # notes (STAIR_FIT) stay notes.
             continue
         frame = item["frame"]
+        served = stair_served(building, room)
+        if served and core not in wide:
+            found = _main_width(level, room, item, served)
+            if found:
+                wide.add(core)
+                widths.append(found)
         fw, tread, riser = item["flight_width_m"], item["tread_m"], item["riser_m"]
         a0, mid, length, span = frame["a0"], frame["mid"], frame["length"], frame["span"]
         if core not in sized:
@@ -510,14 +668,24 @@ def stair_review(building, transcription=False):
                                  "message": "باب %s يفتح على %s لا على بسطة الدور؛ انقل الباب إلى جهة بسطة الدور عند أول الدرج."
                                  % (words, onto)})
                 break
+    blocking += _discontinuous(drawn)
     # The room notes of a core already found short are that finding's words.
     skip = [[lv.get("template"), r.get("id")] for lv, r, _, _ in drawn
             if isinstance(r, dict) and (r.get("core_id") or tuple(_rect(r) or ())) in sized]
     notes = stair_advisories(building, skip=skip)
-    if transcription:
+    later = _later_rule()
+    # A main stair width the rule verifies blocks; on the owner's drawing and on a
+    # version he approved it is told.
+    blocking += [w for w in widths if w["severity"] == "error" and not (transcription or later)]
+    notes += [dict(w, severity="advisory") for w in widths if w["severity"] != "error" or transcription or later]
+    told = ("STAIR_DOOR_ON_FLIGHT", "STAIR_FLIGHT_DISCONTINUOUS") if transcription else \
+        ("STAIR_FLIGHT_DISCONTINUOUS",) if later else ()
+    if told:
         # ACS draws the stair in a room read from the owner's file; which way his
-        # stair runs is his drawing's, so a door onto ACS's flights is told there.
-        moved = [i for i in blocking if i["code"] == "STAIR_DOOR_ON_FLIGHT"]
-        blocking = [i for i in blocking if i["code"] != "STAIR_DOOR_ON_FLIGHT"]
+        # stair runs is his drawing's, so a door onto ACS's flights, or floor landings
+        # at opposite ends, are told there. A version the owner approved never turns
+        # failing for the continuity rule FB-12 added: it is told there too.
+        moved = [i for i in blocking if i["code"] in told]
+        blocking = [i for i in blocking if i["code"] not in told]
         notes = [dict(i, severity="advisory", message="تنبيه درج: " + i["message"]) for i in moved] + notes
     return blocking[:16], notes

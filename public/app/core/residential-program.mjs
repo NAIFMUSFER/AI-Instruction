@@ -115,6 +115,10 @@ export const APARTMENT_ISSUE_NAMES = Object.freeze({
   // FE-1 2026-12-08 (acs_life_safety.stair_review): blocking stair findings of any building.
   STAIR_ROOM_SHORT: 'غرفة الدرج لا تتسع لدرج بقلبتين وبسطة دور بالمقاسات التي تفحصها مراجعتنا',
   STAIR_DOOR_ON_FLIGHT: 'باب غرفة الدرج يفتح على القلبة',
+  // FB-12: a stair whose floor landings are at opposite ends on two storeys (blocks), and
+  // the main stair's width and landings against a planning value awaiting confirmation (a note).
+  STAIR_FLIGHT_DISCONTINUOUS: 'الدرج لا يتصل بين دورين',
+  STAIR_MAIN_WIDTH: 'عرض الدرج أو بسطته أقل من القيمة التخطيطية',
 });
 
 // ── One villa or house: the step-01 villa program ───────────────────────────

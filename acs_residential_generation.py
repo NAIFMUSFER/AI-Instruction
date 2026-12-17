@@ -2918,6 +2918,13 @@ def _ease_bedroom_doors(building, plot, dwelling):
 STAIR_DOOR_NARROW_M = 0.9
 
 
+_LANDING_SAME_END = 'ليفتح على بسطة الدور عند الطرف الذي تصل إليه القلبة من الدور الآخر، فتتصل القلبات'
+# The stair findings a door slid along its wall mends: a door onto the flights, and
+# (FB-12, D1-30) a storey whose floor landing is at the other end of the stair room
+# from the storey it joins, its door at that end.
+STAIR_DOOR_CODES = ('STAIR_DOOR_ON_FLIGHT', 'STAIR_FLIGHT_DISCONTINUOUS')
+
+
 def _stair_landing_moves(building, plot, dwelling, locked=(), accept=None):
     """Slide a stair room's doorway along its wall onto the floor landing.
 
@@ -2944,7 +2951,7 @@ def _stair_landing_moves(building, plot, dwelling, locked=(), accept=None):
             return []
 
     def onto(key):
-        return any(i.get('code') == 'STAIR_DOOR_ON_FLIGHT' and tuple(i.get('room_ref') or ()) == key
+        return any(i.get('code') in STAIR_DOOR_CODES and tuple(i.get('room_ref') or ()) == key
                    for i in held())
 
     def others(key):
@@ -2961,7 +2968,7 @@ def _stair_landing_moves(building, plot, dwelling, locked=(), accept=None):
         return str(room.get('name') or room.get('id')).strip()[:40]
 
     moved = []
-    for finding in [i for i in held() if i.get('code') == 'STAIR_DOOR_ON_FLIGHT' and i.get('room_ref')]:
+    for finding in [i for i in held() if i.get('code') in STAIR_DOOR_CODES and i.get('room_ref')]:
         template, rid = finding['room_ref']
         floor = building['floors'].get(template) if isinstance(building.get('floors'), dict) else None
         rooms = [r for r in (floor or {}).get('rooms') or [] if isinstance(r, dict) and _numeric_rect(r.get('rect'))]
@@ -3016,7 +3023,8 @@ def _stair_landing_moves(building, plot, dwelling, locked=(), accept=None):
                         if not onto(key) and others(key) <= before and (accept is None or accept()):
                             moved.append({'template': template, 'stair': named(stair), 'mate': named(other),
                                           'shift_m': round(abs(c - centre), 2),
-                                          'width_m': (round(width, 2), w) if w != width else None})
+                                          'width_m': (round(width, 2), w) if w != width else None,
+                                          'code': finding['code']})
                             done = True
                             break
                         door['offset'], mate['offset'] = old[0], old[1]
@@ -3123,7 +3131,7 @@ def land_stair_doors(model, requirements=None, brief='', *, locked=(), disclose=
     from acs_plan_voids import _blocking, _floors, _fmt
     from acs_residential_access import dwelling_kind
     try:
-        if transcribed(model) or not any(i.get('code') == 'STAIR_DOOR_ON_FLIGHT' for i in LS.stair_review(model)[0]):
+        if transcribed(model) or not any(i.get('code') in STAIR_DOOR_CODES for i in LS.stair_review(model)[0]):
             return model, []
     except Exception:
         return model, []
@@ -3136,7 +3144,8 @@ def land_stair_doors(model, requirements=None, brief='', *, locked=(), disclose=
 
     def accept():
         after = _blocking(candidate, brief, requirements)
-        if after is None or after['STAIR_DOOR_ON_FLIGHT'] >= state['base']['STAIR_DOOR_ON_FLIGHT'] or any(
+        doors = lambda found: sum(found[code] for code in STAIR_DOOR_CODES)
+        if after is None or doors(after) >= doors(state['base']) or any(
                 n > state['base'][code] for code, n in after.items()):
             return False
         state['base'] = after
@@ -3154,13 +3163,241 @@ def land_stair_doors(model, requirements=None, brief='', *, locked=(), disclose=
     notes = [_dropped_note(m, _floors(candidate, [m['template']])) if m.get('dropped') else
              'انتقل باب «' + m['stair'] + '» في ' + _floors(candidate, [m['template']])
              + ' ' + _fmt(m['shift_m']) + ' م على جداره نفسه، ومعه باب «' + m['mate']
-             + '» المقابل، ليفتح على بسطة الدور لا على درجات القلبة. لم يتغير مقاس أي غرفة.'
+             + '» المقابل، ' + (_LANDING_SAME_END if m.get('code') == 'STAIR_FLIGHT_DISCONTINUOUS'
+                                else 'ليفتح على بسطة الدور لا على درجات القلبة') + '. لم يتغير مقاس أي غرفة.'
              + (' ' + _narrowed_note(m) if m.get('width_m') else '') for m in moved]
     if disclose:
         meta = candidate.setdefault('meta', {})
         if isinstance(meta, dict) and isinstance(meta.setdefault('assumptions', []), list):
             meta['assumptions'].extend(notes)
     return candidate, notes
+
+
+# FB-12 (readiness D1-28): a stair room a few centimetres short of the stair it holds
+# (the owner's failed apartment: 1.90 m clear where the drawn stair needs 1.928 m) was
+# widened only by slicing a strip through the whole plan (prepare_layout), which no
+# line could do there. An architect moves the one wall between the stair room and the
+# room beside it: the stair room grows by what it lacks, the room across gives it, on
+# every storey of the core, and nothing else moves.
+STAIR_WIDEN_MAX_M = 0.30        # a local repair: a few centimetres, never a new plan
+_WALL_EPS = 1e-3
+_WALL_ROOMS_MAX = 8             # rooms one wall move may touch on a storey
+_SIDE_WORDS = {'N': 'الشمالي', 'S': 'الجنوبي', 'E': 'الشرقي', 'W': 'الغربي'}
+_FIXED_ROLES = ('elevator', 'lift', 'shaft', 'duct', 'light_well')
+
+
+def _wall_groups(rooms, seed, side):
+    """(near, far): the rooms whose wall lies on the line of ``seed``'s ``side`` wall on
+    the seed's own side (the seed among them) and across it, gathered along the line
+    until both run between the same two points with no gap, so the line can move as
+    one wall. None when nothing is across (an outside wall), when the two sides never
+    end together, or when more than _WALL_ROOMS_MAX rooms would move."""
+    x, z, w, d = (float(v) for v in seed['rect'])
+    vertical = side in ('W', 'E')
+    line = {'W': x, 'E': x + w, 'N': z, 'S': z + d}[side]
+
+    def span(r):
+        rx, rz, rw, rd = r['rect']
+        return (rz, rz + rd) if vertical else (rx, rx + rw)
+
+    def on(r, own):
+        rx, rz, rw, rd = r['rect']
+        edges = {'W': (rx, rx + rw), 'E': (rx + rw, rx), 'N': (rz, rz + rd), 'S': (rz + rd, rz)}[side]
+        return abs(edges[0 if own else 1] - line) <= _WALL_EPS
+
+    def reach(group):
+        return min(span(r)[0] for r in group), max(span(r)[1] for r in group)
+
+    usable = [r for r in rooms if isinstance(r, dict) and _numeric_rect(r.get('rect'))]
+    near, far = [seed], []
+    while True:
+        lo, hi = reach(near)
+        more_far = [r for r in usable if all(r is not o for o in near + far) and on(r, False)
+                    and min(span(r)[1], hi) - max(span(r)[0], lo) > _WALL_EPS]
+        far += more_far
+        if not far:
+            return None
+        lo, hi = reach(far)
+        more_near = [r for r in usable if all(r is not o for o in near + far) and on(r, True)
+                     and min(span(r)[1], hi) - max(span(r)[0], lo) > _WALL_EPS]
+        near += more_near
+        if len(near) + len(far) > _WALL_ROOMS_MAX:
+            return None
+        if not more_far and not more_near:
+            break
+    (a0, a1), (b0, b1) = reach(near), reach(far)
+    if abs(a0 - b0) > _WALL_EPS or abs(a1 - b1) > _WALL_EPS:
+        return None
+    for group in (near, far):
+        end = a0
+        for lo, hi in sorted(span(r) for r in group):
+            if lo > end + _WALL_EPS:
+                return None
+            end = max(end, hi)
+        if end < a1 - _WALL_EPS:
+            return None
+    return near, far
+
+
+def _shift_openings(room, edges, by, length):
+    """Openings on ``edges`` measured from the edge the room's origin moved: shifted by
+    ``by``; False when one would no longer sit on its wall of ``length``."""
+    for kind in ('doors', 'windows'):
+        for opening in room.get(kind) or []:
+            if not isinstance(opening, dict) or opening.get('edge') not in edges:
+                continue
+            offset, width = opening.get('offset'), opening.get('width', 0.9)
+            if not isinstance(offset, (int, float)) or not isinstance(width, (int, float)):
+                return False
+            offset = round(offset + by, 3)
+            if offset - width / 2 < -_WALL_EPS or offset + width / 2 > length + _WALL_EPS:
+                return False
+            opening['offset'] = offset
+    return True
+
+
+def _move_wall(near, far, side, delta):
+    """Move the wall on ``side`` of the near rooms by ``delta`` toward the far rooms:
+    the near rooms grow, the far ones shrink, every opening stays where it is in the
+    plan. Mutates the rooms; False when an opening would leave its wall or a far room
+    would vanish."""
+    vertical = side in ('W', 'E')
+    along = ('N', 'S') if vertical else ('W', 'E')
+    for room, grow in [(r, True) for r in near] + [(r, False) for r in far]:
+        x, z, w, d = (float(v) for v in room['rect'])
+        size = (w if vertical else d) + (delta if grow else -delta)
+        if size < 0.6:
+            return False
+        # The edge that moves is this room's origin when the room grows toward W/N or
+        # shrinks from its W/N wall (the far rooms of an E/S move).
+        moves_origin = side in ('W', 'N') if grow else side in ('E', 'S')
+        shift = (-delta if grow else delta) if moves_origin else 0.0
+        if vertical:
+            room['rect'] = [round(x + shift, 3), z, round(size, 3), d]
+        else:
+            room['rect'] = [x, round(z + shift, 3), w, round(size, 3)]
+        if not _shift_openings(room, along, -shift, size):
+            return False
+    return True
+
+
+def _core_seeds(model, stair):
+    """{template: room id}: ``stair`` on every storey of its core, and its place on a roof
+    drawn over the top storey (acs_roof mirrors the rooms below as roof decks)."""
+    from acs_plan_drafting import _same_core
+    roofs = {lv.get('template') for lv in model.get('levels') or [] if isinstance(lv, dict) and lv.get('kind') == 'roof'}
+    seeds = {}
+    for template, floor in (model.get('floors') or {}).items():
+        rooms = [r for r in (floor or {}).get('rooms') or [] if isinstance(r, dict) and _numeric_rect(r.get('rect'))]
+        found = next((r for r in rooms if r is stair or _same_core(stair, r)), None)
+        if found is None and template in roofs:
+            found = next((r for r in rooms if all(abs(float(p) - float(q)) <= _WALL_EPS
+                                                  for p, q in zip(r['rect'], stair['rect']))), None)
+        if found is not None:
+            seeds[template] = (found.get('id'), template in roofs)
+    return seeds
+
+
+def widen_stair_rooms(model, requirements=None, brief='', *, locked=(), disclose=True):
+    """(model, notes): every stair room the review finds short of its stair by at most
+    STAIR_WIDEN_MAX_M (STAIR_ROOM_SHORT) widened or lengthened by moving the one wall
+    between it and the rooms beside it, on every storey of its core: the stair room
+    takes what it lacks from the room across, never from outside the building. A move
+    is kept only when the whole review (acs_plan_review) has one stair size finding
+    fewer and nothing new (a room across left below its minimum is new). The model
+    given is never changed. On a plan read from the owner's own file the stair room's
+    size blocks too; acs_self_heal.heal(hold=True) then writes the move as a proposal
+    for his yes, never applied. ``disclose`` writes the notes in meta.assumptions too.
+    No provider call."""
+    if not isinstance(model, dict) or not isinstance(model.get('floors'), dict):
+        return model, []
+    import acs_life_safety as LS
+    from acs_plan_voids import _blocking, _floors, _fmt
+    try:
+        short = [i for i in LS.stair_review(model)[0] if i.get('code') == 'STAIR_ROOM_SHORT'
+                 and isinstance(i.get('clear_m'), list) and isinstance(i.get('need_m'), list) and i.get('room_ref')]
+    except Exception:
+        return model, []
+    if not short:
+        return model, []
+    requirements = requirements if isinstance(requirements, list) else []
+    base = _blocking(model, brief, requirements)
+    if base is None:
+        return model, []
+    locked = {tuple(ref) for ref in locked or () if isinstance(ref, (list, tuple)) and len(ref) == 2}
+    current, notes = model, []
+    for finding in short:
+        template, rid = finding['room_ref']
+        rooms = ((current['floors'].get(template) or {}).get('rooms') or [])
+        stair = next((r for r in rooms if isinstance(r, dict) and r.get('id') == rid
+                      and _numeric_rect(r.get('rect'))), None)
+        if stair is None or (template, rid) in locked:
+            continue
+        (clear_len, clear_span), (need_len, need_span) = finding['clear_m'], finding['need_m']
+        along_x = float(stair['rect'][2]) >= float(stair['rect'][3])
+        try:
+            from acs_plan_drafting import drawn_room_stairs
+            along_x = next((item['frame']['along_x'] for _, r, item, _ in drawn_room_stairs(current)
+                            if item is not None and isinstance(r, dict) and r.get('id') == rid), along_x)
+        except Exception:
+            pass
+        needs = [(axis, math.ceil(gap * 100 - 1e-6) / 100) for axis, gap in
+                 ((('W', 'E') if along_x else ('N', 'S'), need_len - clear_len),
+                  (('N', 'S') if along_x else ('W', 'E'), need_span - clear_span)) if gap > 1e-3]
+        if not needs or any(gap > STAIR_WIDEN_MAX_M for _, gap in needs):
+            continue
+        seeds = _core_seeds(current, stair)
+        combos = [[]]
+        for sides, gap in needs:
+            combos = [c + [(side, gap)] for c in combos for side in sides]
+        for combo in combos:
+            candidate = copy.deepcopy(current)
+            across, ok = [], True
+            for side, gap in combo:
+                for floor_template, (seed_id, roof) in seeds.items():
+                    floor_rooms = [r for r in (candidate['floors'].get(floor_template) or {}).get('rooms') or []
+                                   if isinstance(r, dict)]
+                    seed = next((r for r in floor_rooms if r.get('id') == seed_id), None)
+                    groups = _wall_groups(floor_rooms, seed, side) if seed is not None else None
+                    if groups is None or any((floor_template, r.get('id')) in locked
+                                             or str(r.get('role') or '').lower() in _FIXED_ROLES
+                                             for r in groups[0] + groups[1]) \
+                            or any(r is not seed and str(r.get('role') or '').lower() in LS.STAIR_ROLES
+                                   for r in groups[0] + groups[1]):
+                        if roof:
+                            continue        # a roof deck over the top storey follows the review, not the move
+                        ok = False
+                        break
+                    if not _move_wall(groups[0], groups[1], side, gap):
+                        ok = False
+                        break
+                    if not roof:
+                        across += [(floor_template, r) for r in groups[1]]
+                if not ok:
+                    break
+            if not ok:
+                continue
+            after = _blocking(candidate, brief, requirements)
+            if after is None or after['STAIR_ROOM_SHORT'] >= base['STAIR_ROOM_SHORT'] \
+                    or any(n > base[code] for code, n in after.items()):
+                continue
+            names = list(dict.fromkeys('«' + str(r.get('name') or r.get('id')).strip()[:40] + '»' for _, r in across))
+            storeys = _floors(candidate, sorted({t for t, _ in across}))
+            note = ('وُسّعت «%s» في %s %s لتتسع لدرج بقلبتين وبسطة دور بالمقاسات التي تفحصها مراجعتنا، '
+                    'بنقل جدارها %s على حساب %s.'
+                    % (str(stair.get('name') or rid).strip()[:40], storeys,
+                       ' و'.join(_fmt(gap) + ' م' for _, gap in combo),
+                       ' و'.join(_SIDE_WORDS[side] for side, _ in combo), '، و'.join(names)))
+            notes.append(note)
+            current, base = candidate, after
+            break
+    if not notes:
+        return model, []
+    if disclose:
+        meta = current.setdefault('meta', {})
+        if isinstance(meta, dict) and isinstance(meta.setdefault('assumptions', []), list):
+            meta['assumptions'].extend(notes)
+    return current, notes
 
 
 # Wall-less upper spaces that get a door from the room beside them when the
