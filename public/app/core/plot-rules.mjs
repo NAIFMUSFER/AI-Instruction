@@ -8,9 +8,14 @@ export const SIDES = ['N','E','S','W'];
 export const SIDE_AR = {N:'الشمال',E:'الشرق',S:'الجنوب',W:'الغرب'};
 export const SOURCE_URL = 'https://momah.gov.sa/sites/default/files/2024-07/ashtratat%20a%27nsha%20almbany%20alsknyt%20almnshwrt%20%60ly%20mwq%60%20alwzart%20.pdf';
 export const SOURCE_TITLE = 'اشتراطات إنشاء المباني السكنية — وزارة البلديات والإسكان (2024)';
+// coverage: the ground floor's ratio; coverageUpper: the storeys above it, as the same
+// section gives them (acs_plot_rules DEFAULTS, FB-09 D1-62): 2-4 (1, 2) an apartment
+// building's first and typical floors, 1-4 (1, 2) a villa's first floor.
 const DEFAULTS = {
-  apartments:{frontMin:3,streetMin:2,neighbor:2,neighborTall:3,coverage:.65},
-  villa:{frontMin:3,frontWide:6,streetMin:2,neighbor:1.5,neighborTall:1.5,coverage:.75},
+  apartments:{frontMin:3,streetMin:2,neighbor:2,neighborTall:3,coverage:.65,coverageUpper:.75,
+    coverageWords:'للدور الأرضي و75٪ للدور الأول والأدوار المتكررة (البند 2-4 (1، 2))'},
+  villa:{frontMin:3,frontWide:6,streetMin:2,neighbor:1.5,neighborTall:1.5,coverage:.75,coverageUpper:.75,
+    coverageWords:'للدور الأرضي و75٪ للدور الأول (البند 1-4 (1، 2))'},
 };
 // A plot fronts one to four streets (owner 2026-12-08), the entrance street first.
 export const MAX_STREETS = 4;
@@ -256,13 +261,13 @@ export const villaUnitsText = u => u.split ? 'الفيلا مقسومة '+flatsW
   : u.annex && u.flats === 1 ? 'مسكن المالك وشقة الملحق'
   : 'مسكن المالك و'+flatsWords(u.flats)+(u.annex ? '، منها شقة الملحق' : '');
 export const VILLA_UNITS_FRONTAGE = 12, VILLA_UNITS_FRONTAGE_ATTACHED = 10;
-/** The frontage told against §4-1-4 (11), or '' (acs_plot_rules.villa_units_frontage_note). */
+/** The frontage told against clause 1-4 (11), or '' (acs_plot_rules.villa_units_frontage_note). */
 export function villaUnitsFrontageNote(frontage) {
   if (frontage >= VILLA_UNITS_FRONTAGE - 0.01) return '';
   return 'عرض الأرض على الشارع '+fmt(frontage)+' م، أقل من 12 م التي يشترطها البند لفصل الفيلا المنفصلة إلى وحدات سكنية (10 م للفلل المتصلة وشبه المتصلة)'
     +(frontage >= VILLA_UNITS_FRONTAGE_ATTACHED - 0.01 ? '. هل الفيلا متصلة أو شبه متصلة؟ إن لم تكن فتحقق من الأمانة أو البلدية قبل اعتماد الشقق.'
       : '، وأقل من 10 م للمتصلة؛ قد لا تُقبل الوحدات المستقلة على هذه الأرض، فتحقق من الأمانة أو البلدية قبل اعتماد الشقق.')
-    +' — §4-1-4 (11) من اشتراطات المباني السكنية.';
+    +' — البند 1-4 (11) من اشتراطات المباني السكنية.';
 }
 
 // stall: [width, depth] (a confirmed program may state its own); building: the
@@ -339,7 +344,9 @@ export function preview({villa=false, villaUnits=null, levels=1, units=null, wid
   // Told, never refused: the municipality decides (acs_plot_rules: PLOT_VILLA_UNITS_FRONTAGE).
   if (villaUnits && villaUnitsFrontageNote(frontage)) warnings.push(villaUnitsFrontageNote(frontage));
   if (placement === 'none' && regulatory) warnings.push('اخترت عدم تخصيص مواقف؛ الاشتراط الافتراضي '+regulatory+' مواقف وستظهر ملاحظة في المراجعة.');
-  return {ready:true, setbacks:out, sources, coverage:cov, envelope, area, share:area / (W * D), required, requiredSource, basis, regulatory, capacity,
+  // The default ratios name the upper storeys' ratio too; a ratio the user gave is theirs.
+  const coverageWords = coverage == null ? d.coverageWords : '';
+  return {ready:true, setbacks:out, sources, coverage:cov, coverageUpper:coverage == null ? d.coverageUpper : null, coverageWords, envelope, area, share:area / (W * D), required, requiredSource, basis, regulatory, capacity,
     frontage, warnings, ok:!warnings.some(w => /لا يتسع|تحتاج دورين|لا تترك/.test(w))};
 }
 
@@ -413,7 +420,7 @@ export function summaryText(p, placement) {
   if (!p.ready) return p.warnings.join(' ');
   const [, , w, d] = p.envelope;
   let text = 'المساحة القابلة للبناء ≈ '+fmt(w)+' × '+fmt(d)+' م = '+fmt(p.area)+' م² ('+Math.round(p.share*100)+'٪ من الأرض) بعد الارتدادات'
-    +(p.sources && Object.values(p.sources).includes('default') ? ' (بعضها افتراضي)' : '')+' ونسبة بناء '+Math.round(p.coverage*100)+'٪.';
+    +(p.sources && Object.values(p.sources).includes('default') ? ' (بعضها افتراضي)' : '')+' ونسبة بناء '+Math.round(p.coverage*100)+'٪'+(p.coverageWords ? ' '+p.coverageWords : '')+'.';
   if (placement === 'pilotis') text += ' الدور الأرضي للمواقف والمدخل، والشقق في الأدوار فوقه.';
   // The parking requirement against the capacity, before any paid request. Final audit
   // FA-4: a shortfall's sentence is said once, in the alert above the confirmation
@@ -479,7 +486,7 @@ export const PLOT_ISSUE_NAMES = {
   PLOT_UPPER_TERRACE_DOOR:'باب علوي على سطح الدور الأسفل',
   PLOT_UPPER_ENTRANCE_LOBBY:'بهو المدخل يتكرر في دور علوي',
   PLOT_ENTRANCE_NOT_ON_STREET:'المدخل لا يطل على الشارع',
-  PLOT_VILLA_UNITS_FRONTAGE:'عرض الأرض على الشارع أقل مما يشترطه فصل الفيلا إلى وحدات',   // B10, §4-1-4 (11)
+  PLOT_VILLA_UNITS_FRONTAGE:'عرض الأرض على الشارع أقل مما يشترطه فصل الفيلا إلى وحدات',   // B10, clause 1-4 (11)
   PLOT_BACK_YARD_NO_DOOR:'حوش خلفي بلا باب من المبنى',   // acs_plot_rules.back_yard_note (round 6)
   SITE_RAMP_SLOPE_MISMATCH:'ميل المنحدر المكتوب لا يطابق أبعاده',   // acs_site_features.slope_notes (review 52)
   SITE_ITEM_NOT_DRAWN:'عنصر في الموقع لم يُرسم بعد',   // acs_site_features.undrawn_notes (G-65)

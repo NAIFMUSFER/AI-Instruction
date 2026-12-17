@@ -2087,12 +2087,14 @@ the corpus goes silent or the validator raises on any real model. A validator
 that raises would be worse than a noisy one: `acs_understand` calls it at five
 sites inside the repair loop.
 
-**Proof:** `tests/remediation/test_validate_topology.py` — 28 assertions across
-seven sections: no-false-positives, vertical integrity, topology, malformed
+**Proof:** `tests/remediation/test_validate_topology.py` — 31 assertions across
+eight sections: no-false-positives, vertical integrity, topology, malformed
 input, bounded output (no single check may emit more than `PER_CHECK_CAP`
-issues), determinism and non-mutation of the caller's model, and §7, which fails
+issues), determinism and non-mutation of the caller's model, §7, which fails
 if the words «الكود», `SBC`, `IBC`, `NFPA`, `compliant` or their siblings appear
-in any issue text — the boundary, enforced rather than promised.
+in any issue text — the boundary, enforced rather than promised — and the same
+words, with «نظامي» and a bare «مفحوص», kept out of the life-safety, stair and
+scope texts (FB-09, readiness D1-23).
 
 ---
 
@@ -2695,14 +2697,14 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **62,507 B** |
-| first-party JavaScript, all modules | **4,510,524 B in 102 modules** |
-| account/sign-in entry (static modules + boot) | **1,256,549 B** |
-|   of which core modules | **1,161,678 B in 38 modules** |
+| first-party JavaScript, all modules | **4,511,718 B in 102 modules** |
+| account/sign-in entry (static modules + boot) | **1,257,743 B** |
+|   of which core modules | **1,162,872 B in 38 modules** |
 | additional when the local guest studio is entered | **2,375,352 B in 44 modules** |
 | 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **568,806 B in 13 modules** |
 | optional panels, after local studio entry | **483,624 B in 6 modules** |
 | share of first-party JS deferred from account entry | **72.1 %** |
-| largest single module | **305,463 B of a 307,200 B cap** |
+| largest single module | **305,459 B of a 307,200 B cap** |
 
 Local guest studio modules, in load order:
 
