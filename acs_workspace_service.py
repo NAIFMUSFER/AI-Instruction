@@ -1810,7 +1810,7 @@ def generate_and_save(store, project_id, actor_id, command, *, runner=None, on_p
                                            note=PS.REUSED_READING + " · " + adoption_marker(command["job_id"]),
                                            source_receipt=PS.source_receipt(store, project_id, command))
             except PlanError as exc:
-                if exc.code in ("STALE_REVISION", "TRIAL_TYPE_CLOSED"):
+                if exc.code in REUSE_STOP_CODES:
                     raise
                 # Not savable here (locks, roof preference): the owner's paid read goes ahead.
     if command.get("source_id"):
@@ -2020,6 +2020,14 @@ def _admit_generated(store, project_id, actor_id, command, building, ws, *, sour
         on_progress({"phase":"SAVING"})
     store.save_revision(project_id, actor_id=actor_id, revision=revision, expected_head=expected)
     return revision.id
+
+
+# An ambiguous write may have committed. Do not turn a lost receipt,
+# inaccessible project or refused write into a second paid read.
+REUSE_STOP_CODES = frozenset({
+    "STALE_REVISION", "TRIAL_TYPE_CLOSED", "STORE_UNAVAILABLE", "PROJECT_ACCESS_DENIED",
+    "PROJECT_NOT_FOUND", "STORE_INPUT_LIMIT", "REVISION_EXISTS", "STORED_REVISION_TAMPERED",
+})
 
 
 def admit_prior_reading(store, project_id, actor_id, command, prior, *, note, requirements=None,
@@ -2534,3 +2542,34 @@ def isolated_artifact(store, project_id, actor_id, command):
         error = result["artifact_error"]
         raise PlanError(error["code"], error["message"])
     return result
+
+
+def size_decision(row):
+    """An immutable question derived from the existing terminal edit checkpoint.
+
+    The worker has STOPPED, so its legacy receipt stays terminal. The decision
+    lives until a revision consumes it or the project head moves on. Use only
+    the compact fields that a reopening reads, never expose the candidate model.
+    """
+    kept = proposal_of(row)
+    if not kept or not row.get("expected_head") or row.get("state") != "FAILED":
+        return None
+    proposal = public_proposal(kept["proposal"])
+    if not proposal:
+        return None
+    from decimal import Decimal, ROUND_HALF_UP
+    areas = {}
+    for key in ("requested", "proposed", "before"):
+        sides = proposal.get(key)
+        if sides:
+            if not all(math.isfinite(n) and 0 < n < 1000000 for n in sides):
+                return None
+            proposal[key] = [float(side) for side in sides]
+            area = Decimal(str(sides[0])) * Decimal(str(sides[1]))
+            areas[key + "_area_m2"] = float(area.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+    if "requested_area_m2" in areas:
+        areas["shortfall_m2"] = max(0, round(areas["requested_area_m2"] - areas["proposed_area_m2"], 2))
+    identity = {"job_id": row["id"], "revision_id": row["expected_head"], "kind": "room_size"}
+    return {**identity, **areas, "id": digest([identity, proposal]), "additional_cost_cents": 0,
+            "state": ("RESOLVED" if row.get("adopted_revision_id") else
+                      "SUPERSEDED" if row.get("superseded") else "WAITING_FOR_DECISION")}

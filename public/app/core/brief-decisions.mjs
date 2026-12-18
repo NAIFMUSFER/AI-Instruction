@@ -5,7 +5,8 @@ import {asciiNumberText, analyzeBrief, dimensionMentions, requirementLabel, stat
 const names = {
   frontage:'ضلع الشارع', scope:'نطاق الشقق', dining:'استخدام غرفة الطعام',
   route:'طريق الضيوف', boundary:'حدود الأرض', height:'ارتفاع السور',
-  people:'بوابات المشاة', cars:'بوابات السيارات', docks:'الاستلام والشحن', offices:'توزيع المكاتب'
+  people:'بوابات المشاة', cars:'بوابات السيارات', docks:'الاستلام والشحن', offices:'توزيع المكاتب',
+  forklift:'عدد الرافعات', dimensionScope:'نطاق القياس', measureUnit:'وحدة القياس'
 };
 const prefix = id => names[id] + ': ';
 const plain = s => asciiNumberText(s).replace(/[ً-ْـ]/g,'').replace(/[أإآ]/g,'ا');
@@ -28,13 +29,22 @@ export function splitDecisions(text) {
 export function decide(text,id,value) {
   if (!Object.hasOwn(names,id)) throw new Error('سؤال غير معروف.');
   const {original,answers} = splitDecisions(text);
+  if (id==='forklift' && value) {
+    value=asciiNumberText(value).trim();
+    if(!/^[1-9]\d{0,3}$/.test(value))throw new Error('اكتب عدد الرافعات رقمًا صحيحًا أكبر من صفر.');
+  }
+  if (id==='offices' && /^\d+$/.test(asciiNumberText(value||'').trim())) {
+    const count=asciiNumberText(value).trim();
+    if(!/^[1-9]\d{0,3}$/.test(count))throw new Error('اكتب عدد المكاتب رقمًا صحيحًا أكبر من صفر.');
+    value=count+' مكاتب';
+  }
   if (answers.get(id) !== value) for (const child of children[id] || []) answers.delete(child);
   if (value) answers.set(id,value.replace(/[\r\n]+/g,' ').trim());
   else answers.delete(id);
   return [original,...[...answers].map(([k,v]) => prefix(k)+v+'.')].join('\n');
 }
 
-export function reviewBrief(text,{units,levels}={}) {
+export function reviewBrief(text,{units,unitsScope,levels}={}) {
   const {original,answers} = splitDecisions(text);
   const t=plain(original), questions=[], facts=[], warnings=[];
   const ask=(id,label,why,options,extra={})=>{
@@ -55,31 +65,62 @@ export function reviewBrief(text,{units,levels}={}) {
     if (dims.some(d=>d.quote===c.evidence)) continue;
     facts.push(requirementLabel(c)+' · '+(c.shown || c.evidence)+(c.source==='inferred'?' (تفسير مقترح)':''));
   }
-  const footprint=dims.find(d=>d.scope==='building');
-  const site=dims.find(d=>d.scope==='site');
+  const unknown=dims.filter(d=>d.scope==='unknown');
+  // A single scope decision may only disambiguate one pair, never the next
+  // unrelated room or another pair in a mixed description.
+  const scoped=dims.map(d=>{
+    if(d.scope!=='unknown'||unknown.length!==1)return d;
+    const choice=answers.get('dimensionScope');
+    const scope=choice?.startsWith('الأرض ')?'site':choice?.startsWith('المبنى ')?'building':'unknown';
+    return scope==='unknown'?d:{...d,scope,unit:'m'};
+  });
+  const footprint=scoped.find(d=>d.scope==='building');
+  const site=scoped.find(d=>d.scope==='site');
   let conflict='';
-  if(footprint && site && Boolean(footprint.unit)===Boolean(site.unit)){
-    const area=pair=>pair.sides[0]*pair.sides[1];
-    const round=n=>Number(n.toFixed(3));
-    const diff=area(footprint)-area(site);
-    if(diff>0.000001){
-      const unit=site.unit?' م²':' وحدة مربعة';
-      conflict=(site.unit?'':'إذا كانت القياسات بالوحدة نفسها، ')+'مساحة الأرض '+round(area(site))+unit+
-        ' ومساحة المبنى على الأرض '+round(area(footprint))+unit+'. الزيادة '+round(diff)+unit+
-        ' قبل الارتدادات. عدّل القياسات أو وضّح الوحدة في الوصف. لن نقلّص المبنى تلقائيًا.';
-      warnings.push(conflict);
+  if(footprint && site){
+    const unitAnswer=answers.get('measureUnit');
+    const ambiguous=Boolean(footprint.unit)!==Boolean(site.unit);
+    if(ambiguous){
+      ask('measureUnit','هل القياس غير المسمّى بالمتر؟','لا يمكن مقارنة القياسَين قبل معرفة الوحدة.',
+        [['نعم، بالمتر','القياس غير المسمّى بالمتر']],{required:true});
+      if(!unitAnswer)warnings.push('إذا كانت الوحدة مختلفة فاكتبها بجوار القياس في الوصف.');
+    }
+    if(!ambiguous||unitAnswer){
+      const area=pair=>pair.sides[0]*pair.sides[1];
+      const round=n=>Number(n.toFixed(3));
+      const diff=area(footprint)-area(site);
+      const metric=site.unit||unitAnswer;
+      const unit=metric?' م²':' وحدة مربعة';
+      const caveat=metric?'':'إذا كانت القياسات بالوحدة نفسها، ';
+      if(diff>0.000001)
+        conflict=caveat+'مساحة الأرض '+round(area(site))+unit+' ومساحة المبنى على الأرض '+round(area(footprint))+unit+'. الزيادة '+round(diff)+unit+
+          ' قبل الارتدادات. عدّل القياسات أو وضّح الوحدة في الوصف. لن نقلّص المبنى تلقائيًا.';
+      else if([...footprint.sides].sort((a,b)=>a-b).some((v,i)=>v>[...site.sides].sort((a,b)=>a-b)[i]+1e-6))
+        warnings.push(caveat+'أبعاد المبنى لا تتّسع بمحاذاة أضلاع الأرض حتى بعد تبديل الطول والعرض. راجع اتجاه المبنى وحدود الأرض قبل الرسم.');
+      else if(Math.abs(diff)<1e-6 && /ساحة|حوش|فناء خارجي|truck yard/i.test(t) && !/(?:بدون|دون|بلا) (?:ال)?(?:ساحة|حوش|فناء)/.test(t))
+        conflict=caveat+'يشغل المبنى كامل الأرض ولا تظل مساحة للساحة الخارجية المطلوبة. حدّد أبعادًا مختلفة للمبنى أو راجع طلب الساحة.';
+      if(conflict)warnings.push(conflict);
     }
   }
   const street=t.match(/(?:ال)?شارع\s*(?:من\s*)?(?:ال)?(شرق|غرب|شمال|جنوب)/);
-  const plot=dims.find(d=>d.scope==='site') || dims.find(d=>d.scope==='unknown');
+  const plot=site || scoped.find(d=>d.scope==='unknown');
   if(street && plot && plot.sides[0]!==plot.sides[1] && !/ضلع.{0,16}شارع|واجه[هة].{0,10}\d|شارع.{0,12}ضلع/.test(t)){
     ask('frontage','أي ضلع على الشارع ال'+street[1]+'ي؟','يحدد موقع المدخل واتجاه الواجهة. اختر الطول بالمتر.',
       plot.sides.map(s=>[s+' م','الضلع بطول '+s+' م على الشارع ال'+street[1]+'ي']));
   }
+  if(unknown.length===1){
+    const size=unknown[0].sides.join(' × ')+' م';
+    ask('dimensionScope','قياس '+unknown[0].sides.join(' × ')+' للأرض أو للمبنى؟',
+      'نحتاج نفرّق بين حدود الأرض وما سيشغله المبنى. إذا كانت الوحدة غير المتر، اكتبها في الوصف.',
+      [['الأرض بالمتر','الأرض '+size],['المبنى بالمتر','المبنى '+size]],{required:true});
+  }else if(unknown.length>1){
+    conflict='اكتب بجوار كل قياس هل يخص الأرض أم المبنى، وحدّد الوحدة.';
+    warnings.push(conflict);
+  }
   const flats=[...t.matchAll(/(\d+)\s*(?:شقق|شقة|apartments?\b)/gi)];
   const n=Number(flats[0]?.[1]);
   const floors=Number(analysis.candidates.find(c=>c.metric==='level_count')?.expected || levels);
-  if(flats.length===1 && Number.isSafeInteger(n) && n>0 && (Number(units)!==n || answers.has('scope')) &&
+  if(flats.length===1 && Number.isSafeInteger(n) && n>0 && (Number(units)!==n || !['per_level','total'].includes(unitsScope) || answers.has('scope')) &&
      !/(?:لكل|في كل|بكل|بالدور|لكل من|اجمال|مجموع|كامل المبنى|لكامل|الدور الواحد|شقق في الدور|per floor|total)/i.test(t)){
     ask('scope',n+' شقق للمبنى كله أو لكل دور؟','العدد يغيّر توزيع المساحة والمداخل.',
       [['المبنى كله','عدد الشقق المذكور إجمالي لكامل المبنى','total'],
@@ -99,10 +140,21 @@ export function reviewBrief(text,{units,levels}={}) {
   if(/مستودع|مخزن/.test(t)&&/استلام/.test(t)&&/شحن|تحميل/.test(t)&&!/(?:شحن|استلام).{0,35}(?:منفصل|مشترك|متقابل|نفس الجهة|جهة واحدة|شمال|جنوب|شرق|غرب)/.test(t))
     ask('docks','كيف توزّع الاستلام والشحن؟','يحدد مواقع الأرصفة وحركة الشاحنات.',
       [['مشتركان','ساحة مشتركة للاستلام والشحن'],['منفصلان على جهة واحدة','استلام وشحن منفصلان على جهة واحدة'],['جهتان متقابلتان','ساحتان متقابلتان للاستلام والشحن']]);
-  if(/مكاتب/.test(t)&&!/(?:\d+|ثلاث[ة]?|اربع[ة]?|خمس[ة]?|ست[ة]?|عدة مكاتب مفتوحة)\s*مكاتب|مكاتب\s*(?:مفتوح|عددها|\d)/.test(t))
+  const fleet=/(?:مستودع|مخزن|warehouse)/i.test(t)&&/(?:رافعات|forklifts\b)/i.test(t);
+  const equipment=t.replace(/(?:ممر(?:ات)?|مسار(?:ات)?|شحن|حرك[ةه]|مواقف)\s+(?:ال|لل)?رافعات|forklifts?\s+(?:parking|lanes?|aisles?|charging)/gi,'');
+  if(fleet&&/رافعات|forklifts\b/i.test(equipment)&&
+    !/(?:بدون|بلا|دون|ما ابي|لا اريد|without|no)\s+(?:ال)?(?:رافعات|forklifts)|(?:\d+|ثلاث[ة]?|اربع[ة]?|خمس[ة]?|ست[ة]?|سبع|ثماني|تسع|عشر)\s*(?:رافعات|forklifts)|عدد\s+(?:ال)?رافعات\s*[:=]?\s*\d+/i.test(equipment))
+    ask('forklift','كم رافعة تحتاج داخل المستودع؟','يتغير موضع الوقوف ومساحة المناورة مع العدد. اكتب العدد المطلوب أو عدّل الوصف إن كنت تقصد الممر فقط.',
+      [['رافعة واحدة','1'],['رافعتان','2'],['ثلاث رافعات','3']],{required:true,count:true});
+  if(/مكاتب/.test(t)&&!/(?:بدون|بلا|دون|ما ابي|لا اريد) (?:ال)?مكاتب/.test(t)&&!/(?:\d+|ثلاث[ة]?|اربع[ة]?|خمس[ة]?|ست[ة]?|عدة مكاتب مفتوحة)\s*مكاتب|مكاتب\s*(?:مفتوح|عددها|\d)/.test(t))
     ask('offices','ذكرت مكاتب، كم مكتبًا تحتاج؟','اكتب العدد أو حدّد طريقة توزيع المساحة.',
       [['مساحة مفتوحة','مساحة عمل مفتوحة'],['بحسب الموظفين','اقترح عدد المكاتب بحسب عدد الموظفين']]);
+  if(answers.has('offices')&&!/^\d+ مكاتب$/.test(asciiNumberText(answers.get('offices'))))
+    warnings.push('المسودة السريعة تحتاج عدد المكاتب. اكتب عددًا محددًا أو تابع اختيار التوزيع مع المصمم.');
   const open=/(?:بدون|بلا|دون|ما ابي|ما ابغى|لا اريد) (?:ال)?سور|ارض مفتوحة|دون احاطة/.test(t);
+  if(open && /بواب(?:ة|ه|تين|تان|ات)/.test(t.replace(/(?:بدون|بلا|دون|ما ابي|ما ابغى|لا اريد)\s+(?:ال)?بواب(?:ة|ه|تين|تان|ات)/g,''))){
+    warnings.push('طلبت حدودًا مفتوحة وذكرت بوابات. حدّد موضع البوابات المستقلة أو عدّل الوصف قبل الرسم السريع.');
+  }
   if(open && !t.includes('بدون سور'))facts.push('بدون سور');
   const wall=/سور|اسوار|سياج|محاط بجدار/.test(t);
   if(!open&&!wall&&/(?:فيلا|فيللا|فله|فلة|بيت|منزل مستقل|مستودع|عمارة)/.test(t)&&
@@ -123,9 +175,10 @@ export function reviewBrief(text,{units,levels}={}) {
     warnings.push('ذكرت معرضًا وورشة ومستودعًا. التوليد السريع لا يضمن فصل هذه الأنشطة أو مسارات الزوار. احتفظ بالوصف للمراجعة أو عدّل نطاقه.');
   if(/مشغل خزف|ورشة خزف|pottery studio/i.test(t))
     warnings.push('مشغل الخزف خارج نطاق المولّد السريع. احتفظ بوصف الأنشطة للمراجعة، ولا تعتمد نموذجًا سكنيًا أو مستودعًا بديلًا.');
+  questions.sort((a,b)=>Number(!!b.required)-Number(!!a.required));
   for(const [id,answer] of answers){
     const q=questions.find(item=>item.id===id);
-    if(!q || (id==='frontage' && /^الضلع بطول /.test(answer) && !q.options.some(([,v])=>v===answer))){
+    if(!q || (q.required&&!q.count&&!q.options.some(([,v])=>v===answer)) || (id==='frontage' && /^الضلع بطول /.test(answer) && !q.options.some(([,v])=>v===answer))){
       conflict='تغيّر الوصف وبقي قرار سابق عن «'+names[id]+'». راجع السطر أو احذفه قبل المتابعة.';
       warnings.push(conflict);
       break;

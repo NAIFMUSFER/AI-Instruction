@@ -5,7 +5,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const { stripModuleSyntax } = require('../lib/app_source.js');
-const source = stripModuleSyntax(fs.readFileSync('public/app/ui/guest-workspace.js', 'utf8'), 'guest-workspace');
+// Run the imported review inside the same simulated DOM as the guest page.
+const source = ['brief-decisions.mjs','guest-workspace.js'].map(file =>
+  stripModuleSyntax(fs.readFileSync('public/app/ui/'+file,'utf8'),file)).join('\n');
 
 const IPHONE = { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1', platform: 'iPhone', maxTouchPoints: 5, ar: true };
 const ANDROID = { userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36', platform: 'Linux armv8l', maxTouchPoints: 5, ar: false };
@@ -17,7 +19,7 @@ async function guest(recovery, interact, scope = 'acs_guest_project_v2', device 
     if (nodes.has(id)) return nodes.get(id);
     const listeners = {};
     const node = {
-      dataset: {}, classList: { add() {}, remove() {} },
+      value: '', append() {}, replaceChildren() {}, dataset: {}, classList: { add() {}, remove() {} },
       // Safari on an iPhone or iPad says it opens rel="ar" links (Apple's AR Quick Look).
       relList: { supports: rel => device.ar && rel === 'ar' },
       setAttribute() {}, closest() { return null; }, before() {}, after() {}, focus() {},
@@ -58,7 +60,9 @@ async function guest(recovery, interact, scope = 'acs_guest_project_v2', device 
   const { OTHER_BUILDING } = await import('../../public/app/generated/building-words.mjs');
   // And its reading of a type closed during the trial (FB-01), which a failed generation asks first.
   const { closedRequest, closedMessage } = await import('../../public/app/core/building-type.mjs');
-  vm.runInNewContext(source, { document, window: { addEventListener: (name, callback) => events.set(name, callback), ACS, ACS_AUTH: { storageScope: () => scope } }, navigator: device, innerWidth: 1440, setTimeout, clearTimeout, journey: () => false, OTHER_BUILDING, closedRequest, closedMessage });
+  const { carryGuestBrief } = await import('../../public/app/ui/guest-brief-transfer.mjs');
+  const { decide, reviewBrief, splitDecisions } = await import('../../public/app/core/brief-decisions.mjs');
+  vm.runInNewContext(source, { document, carryGuestBrief, decide, reviewBrief, splitDecisions, window: { history: {state:null}, addEventListener: (name, callback) => events.set(name, callback), ACS, ACS_AUTH: { storageScope: () => scope } }, navigator: device, innerWidth: 1440, setTimeout, clearTimeout, journey: () => false, OTHER_BUILDING, closedRequest, closedMessage });
   const ready = boot();
   if (interact) ACS.guestWorkspace.sample('warehouse');
   release(recovery);

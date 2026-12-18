@@ -1552,7 +1552,7 @@ def prior_reading(store, project_id, actor_id, command, options, kind, options_o
     {project_id, job_id, revision_id, created_at, same_project}. ``options_of``
     reads a stored job command's options (read_options, or the designer's
     plan_options); ``kind`` is "generate" (a quick read) or "design". Reads only;
-    never raises (no prior reading is then found)."""
+    an unavailable history must not silently authorize a new paid read."""
     try:
         rows = [source(store, project_id, f["source_id"]) for f in options["floors"]]
         mine = reading_key(rows, options, command, kind)
@@ -1560,7 +1560,9 @@ def prior_reading(store, project_id, actor_id, command, options, kind, options_o
         if not shas or any(not all(c in "0123456789abcdef" for c in s) for s in shas):
             return None
         found = store._request("GET", TABLE + "?sha256=" + _in(shas) + "&select=id,project_id,sha256,page&limit=200")
-        if not isinstance(found, list) or not found:
+        if not isinstance(found, list):
+            raise PlanError("STORE_UNAVAILABLE", "تعذّر التحقق من القراءات السابقة. حاول لاحقًا.")
+        if not found:
             return None
         by_id = {(r.get("project_id"), r.get("id")): r for r in found if isinstance(r, dict)}
         projects = sorted({p for p, _ in by_id if isinstance(p, str)})
@@ -1569,7 +1571,7 @@ def prior_reading(store, project_id, actor_id, command, options, kind, options_o
                               + "&select=id,project_id,resume_command,revision_id,checkpoint,created_at"
                               + "&order=created_at.desc&limit=%d" % PRIOR_READ_JOBS)
         if not isinstance(jobs, list):
-            return None
+            raise PlanError("STORE_UNAVAILABLE", "تعذّر التحقق من القراءات السابقة. حاول لاحقًا.")
         for job in jobs:
             stored = job.get("resume_command") if isinstance(job, dict) else None
             checkpoint = job.get("checkpoint") if isinstance(job.get("checkpoint"), dict) else {}
@@ -1591,8 +1593,15 @@ def prior_reading(store, project_id, actor_id, command, options, kind, options_o
                 continue
             return {"project_id": job["project_id"], "job_id": job.get("id"), "revision_id": job["revision_id"],
                     "created_at": job.get("created_at"), "same_project": job["project_id"] == project_id}
-    except Exception:
-        return None
+    except PlanError:
+        raise
+    except Exception as exc:
+        # Local PlanStore adapters can lack the optional PostgREST history
+        # endpoint. Real store failures and transport errors always stop.
+        from acs_supabase_plan_store import SupabasePlanStore
+        if not isinstance(store, SupabasePlanStore) and not isinstance(exc, OSError):
+            return None
+        raise PlanError("STORE_UNAVAILABLE", "تعذّر التحقق من القراءات السابقة. حاول لاحقًا.") from None
     return None
 
 

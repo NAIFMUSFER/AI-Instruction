@@ -92,8 +92,11 @@ const stairOf=model=>JSON.stringify(Object.values(model.floors).flatMap(f=>f.roo
   assert.ok(source.includes('apartmentFromBrief(text,{},{fields:false})'),'the studio asks without fields');
   assert.ok(source.includes('<a id="guestSoftwareDesigner" href="/?signin=1">سجّل مجانًا وصمّم بوصفك</a>'));
   const guest=fs.readFileSync('public/app/ui/guest-workspace.js','utf8');
+  const transfer=fs.readFileSync('public/app/ui/guest-brief-transfer.mjs','utf8');
+  assert.ok(transfer.includes("key='acs_carry_brief'")&&transfer.includes('sessionStorage.setItem(key,text)'));
+  assert.ok(!transfer.includes('localStorage.setItem'));
   for(const page of [source,guest]){
-    assert.ok(page.includes("sessionStorage.setItem('acs_carry_brief'"));
+    assert.ok(page.includes('carryGuestBrief(event,'));
     assert.ok(!page.includes("localStorage.setItem('acs_carry_brief'"));
   }
   console.log('PASS C: the studio asks for the size in the description, and its designer link carries the brief');

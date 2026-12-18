@@ -64,6 +64,38 @@ def _rect_area(rect: Any) -> float | None:
     return area if math.isfinite(area) else None
 
 
+def local_warehouse_shell(model: dict, template: str, rooms: list) -> dict | None:
+    """Return the local generator's single enclosing wall rectangle, if
+    demonstrated by the actual geometry. Never suppress a zone by id.
+    Nested objects and lanes on that shell still need their own checks."""
+    meta = model.get("meta")
+    wh = meta.get("acs_warehouse") if isinstance(meta, dict) else None
+    if (template != "ops" or len(rooms) < 2 or not isinstance(wh, dict)
+            or meta.get("source") != "local-from-text" or meta.get("type") != "warehouse"
+            or wh.get("schema") != "acs.local-warehouse/2"):
+        return None
+    import acs_room_shape as RS
+    if any(not isinstance(r, dict) or RS.has_shape(r) or r.get("polygon") is not None for r in rooms):
+        return None
+    shells = [r for r in rooms if r.get("id") == "envelope"]
+    if len(shells) != 1:
+        return None
+    shell = shells[0]
+    bounds = _rect_tuple(wh.get("building_rect"))
+    if (not bounds or shell.get("walls") != "full" or "role" in shell or "name" in shell
+            or _rect_tuple(shell.get("rect")) != bounds):
+        return None
+    x0, z0, sw, sd = bounds
+    for room in rooms:
+        rect = _rect_tuple(room.get("rect"))
+        if rect is None:
+            return None
+        x, z, w, d = rect
+        if x < x0 - EPS or z < z0 - EPS or x + w > x0 + sw + EPS or z + d > z0 + sd + EPS:
+            return None
+    return shell
+
+
 def _site_rect(local_rect: tuple[float, float, float, float] | None,
                owner_rect: tuple[float, float, float, float] | None
                ) -> tuple[float, float, float, float] | None:
@@ -429,6 +461,7 @@ def measure_plan(model: dict) -> dict:
             expansion_lane_overlap_complete = False
             continue
 
+        shell = local_warehouse_shell(model, template, rooms)
         reserve_rects: list[tuple[str | None, tuple[float, float, float, float]]] = []
         for reserve_room in rooms:
             if not isinstance(reserve_room, dict):
@@ -457,7 +490,7 @@ def measure_plan(model: dict) -> dict:
                         continue
                     role = other_room.get("role")
                     normalized_role = role.strip().lower() if isinstance(role, str) and role.strip() else None
-                    if normalized_role == "expansion":
+                    if normalized_role == "expansion" or other_room is shell:
                         continue
                     other_rect = _rect_tuple(other_room.get("rect"))
                     if other_rect is None:
@@ -492,14 +525,14 @@ def measure_plan(model: dict) -> dict:
             normalized_role = role.strip().lower() if isinstance(role, str) and role.strip() else None
             if normalized_role:
                 space_count_by_role[normalized_role] += 1
-            else:
+            elif room is not shell:
                 unclassified_space_count += 1
             owner_rect = _rect_tuple(room.get("rect"))
             area = _rect_area(room.get("rect"))
             if area is None:
                 warnings.append("SPACE_AREA_NOT_MEASURABLE")
                 space_area_known = False
-            else:
+            elif room is not shell:
                 space_area += area
                 if normalized_role:
                     zone_area[normalized_role] += area

@@ -28,7 +28,7 @@
 #guestReturnToModel { position:sticky; inset-inline-start:0; z-index:1; min-height:44px; flex:none; }
 #acsGuestBanner [hidden] { display: none!important; }
 #acsGuestBanner .guest-identity { min-width: 0; }
-#acsGuestBanner .guest-identity strong, #guestSaveStatus {
+#acsGuestBanner .guest-identity strong, #acsGuestBanner #guestSaveStatus {
   display: block;
   overflow: hidden;
   white-space: nowrap;

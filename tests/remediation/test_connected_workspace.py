@@ -173,6 +173,41 @@ class TheSameFileIsReadOnce(unittest.TestCase):
         with self.assertRaises(PlanError):
             S.generation_command(dict(command(), reread=True))   # only with a saved plan
 
+    def test_unavailable_read_history_does_not_start_paid_read(self):
+        runner = Runner(model())
+        request = self.store._request
+
+        def history_down(method, path, *args, **kwargs):
+            if path.startswith('/rest/v1/acs_workspace_jobs?'):
+                raise TimeoutError('synthetic timeout')
+            return request(method, path, *args, **kwargs)
+        with patch.object(self.store, '_request', history_down):
+            with self.assertRaises(PlanError) as refused:
+                self.read(PROJECT, self.SOURCE_B, JOB, runner)
+        self.assertEqual(refused.exception.code, "STORE_UNAVAILABLE")
+        self.assertEqual(runner.calls, [])
+
+    def test_lost_receipt_of_free_reuse_never_starts_another_paid_read(self):
+        import acs_plan_sources as PS
+        runner = Runner(model())
+        self.read(self.OTHER, self.SOURCE_A, '88888888-8888-4888-8888-888888888888', Runner(model()))
+        save = self.store.save_revision
+
+        def lost_reply(*args, **kwargs):
+            save(*args, **kwargs)
+            raise PlanError("STORE_UNAVAILABLE", "synthetic lost response")
+
+        with patch.object(self.store, 'save_revision', lost_reply):
+            with self.assertRaises(PlanError) as refused:
+                self.read(PROJECT, self.SOURCE_B, JOB, runner)
+        self.assertEqual(refused.exception.code, "STORE_UNAVAILABLE")
+        self.assertEqual(runner.calls, [])
+        self.assertIsNotNone(S.workspace(self.store, PROJECT, ACTOR).head)
+        with patch.object(PS, 'prior_reading', return_value={'same_project': True}), \
+                patch.object(S, 'admit_prior_reading', side_effect=refused.exception):
+            with self.assertRaises(PlanError):
+                H._reuse_design_reading(self.store, PROJECT, ACTOR, {}, {}, JOB, 'f' * 64)
+
     def test_a_design_from_a_file_read_before_opens_no_session(self):
         import acs_plan_sources as PS
         import acs_designer_workspace as DW

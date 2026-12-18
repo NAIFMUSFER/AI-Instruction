@@ -548,8 +548,14 @@
       if(apartmentExample&&entryQuery.get("guest")==="1")return "acs_guest_apartment_20x25_"+saved;
       return "acs_guest_project_"+saved;
     }
-    if(localHost())return "acs_local_project";
     var a=window.ACS, uid=a&&a.authSession&&a.authSession.user&&a.authSession.user.id, pid=a&&a.projectId;
+    if(localHost()){
+      // The local editor works without a session. A signed-in local preview must
+      // never share that editor's draft or use a previous account's storage.
+      if(!a||!a.authSession)return "acs_local_project";
+      var current=loadSession();
+      if(!current||current.user.id!==uid)return null;
+    }
     return typeof uid==="string"&&uid&&typeof pid==="string"&&pid ? "acs_local_project:"+uid+":"+pid : null;
   }
   window.ACS_AUTH={contract:"acs-production-auth/1.2",init:authInit,loadSession:loadSession,freshSession:freshSession,storageScope:storageScope,acsFetchJSON:acsFetchJSON,

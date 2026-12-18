@@ -374,6 +374,10 @@ class DesignerRoute(unittest.IsolatedAsyncioTestCase):
     BRIEF = "فيلا دورين على أرض ٢٠×٣٠"
 
     def setUp(self):
+        # Each mock jobs table owns a fresh ledger. The active designer hold
+        # outlives the HTTP response, and both fixtures use the same job id.
+        H.SPEND.MEMORY.reset()
+        self.addCleanup(H.SPEND.MEMORY.reset)
         D._UPLOADED.clear()
         DW._LAST.clear()
         self.api = DesignerAPI()

@@ -207,6 +207,9 @@ def _deducted(low, start):
     said = [m.end() for m in _DEDUCT.finditer(low[clause:start])]
     if not said:
         return False
+    if (re.search(r"(?:باستثناء|ما\s*عدا|عدا)\s*$", low[clause:start])
+            and re.search(r"(?:ابعاد|مقاسات)[^.\n؛]{0,36}(?:محور|صاف)", low[max(0, start-100):start])):
+        return False
     after = clause + said[-1]
     word = start
     while word > after and not low[word - 1].isspace():
@@ -321,6 +324,8 @@ _SIZE_NAMES = (
     ("dining", r"(?:غرفه\s+|صاله\s+)?(?:ال)?(?:طعام|سفره)|(?:ال)?مقلط(?:\s+(?:ال)?(?:رجال|نساء|ضيوف))?", False),
     ("living", r"(?:ال)?صاله(?:\s+(?:ال)?(?:عائليه|معيشه))?|(?:ال)?معيشه", False),
     ("kitchen", r"(?:ال)?مطبخ", False),
+    ("kitchen", r"kitchen\b", False), ("bedroom", r"bedroom\b", False), ("bathroom", r"bathroom\b", False),
+    ("living", r"living\s+room\b", False), ("dining", r"dining\s+room\b", False), ("majlis", r"majlis\b", False),
     ("laundry", r"(?:غرفه\s+)?(?:ال)?غسيل", False),
     ("dressing", r"(?:غرفه\s+)?(?:ال)?(?:ملابس|دريسنج|دريسينج)", False),
     # Live QA 2026-12-10 (H2): «مكتب استقبال 6 × 5»، «مكتب مشرف 4 × 4»، «غرفة استراحة 5 × 4»،
@@ -1104,11 +1109,20 @@ def _sizes(reader):
                 and not _LISTED.search(reader.low[max(0, m.start() - 6):m.start()])):
             pos = m.end("name")
             continue
+        if re.match(r"[a-z]", name) and (
+                not re.fullmatch(r"\s*(?:clear|internal|net|centreline|centerline|dimensions?|size|of|is|[:=])?\s*", m.group("gap"))
+                or re.search(r"\b(?:no|without|except|exclude)\s+(?:a\s+|the\s+)?$", reader.low[max(0, m.start()-25):m.start()])):
+            continue
         a, b = _side(m.group("a")), _side(m.group("b"))
         end, feet = m.end(), _FEET.match(reader.low, m.end())
+        unit, conversion = _METRE_AFTER.match(reader.low, end), ""
         if feet:
-            in_feet = "%s × %s قدم = " % (_f(a), _f(b))
+            conversion = "%s × %s قدم = " % (_f(a), _f(b))
             a, b, end = round(a * FOOT_M, 2), round(b * FOOT_M, 2), feet.end()
+        elif unit and _length_scale(unit.group(1)) != 1:
+            scale = _length_scale(unit.group(1))
+            conversion = "%s × %s %s = " % (_f(a), _f(b), unit.group(1))
+            a, b, end = round(a * scale, 6), round(b * scale, 6), unit.end()
         if not (0.5 <= a <= 60 and 0.5 <= b <= 60):
             continue
         # Owner launch test 2026-12-02 (A-1): «ثلاث غرف نوم منها رئيسية 4.5 × 4 م» is the master
@@ -1123,7 +1137,7 @@ def _sizes(reader):
             count = _count(said.group("n"))
         level = reader.level_at(m.start())
         if family == "pool":
-            reader.add("stated_pool_size_m", m.start(), end, "المسبح", (in_feet if feet else "") + _pair(a, b),
+            reader.add("stated_pool_size_m", m.start(), end, "المسبح", conversion + _pair(a, b),
                        round(a * b, 2), sides=[a, b])
             continue
         label = ("غرفة النوم الرئيسية" if master else "غرفة النوم" if family == "bedroom"
@@ -1137,7 +1151,7 @@ def _sizes(reader):
         if after:
             end = after.end()
         reader.add("stated_room_size_m", m.start(), end, "مقاس " + (title or label),
-                   ("لا يقل عن " if least else "") + (in_feet if feet else "") + _pair(a, b) + " " + BASIS_AR[basis]
+                   ("لا يقل عن " if least else "") + conversion + _pair(a, b) + " " + BASIS_AR[basis]
                    + ("" if count == 1 else "، لكل غرفة من %d" % count),
                    round2(a * b), family=family, master=master or None, sides=[a, b], count=count, level=level,
                    basis=basis, **({"title": title} if title else {}), **({"bound": "min"} if least else {}))
@@ -1885,11 +1899,22 @@ def _docks(reader):
                by_use=dict(uses) if uses else None)
 
 
+_CLEAR_HEIGHT = re.compile(
+    r"(?:ارتفاع(?:ه|ها)?\s+(?:داخلي\s+)?(?:ال)?صافي?|clear\s+height)\s*(?:[:=]|هو|of|لا يقل عن)?\s*"
+    r"(?P<n>\d+(?:[.،,]\d+)?)\s*(?P<u>" + _PLOT_UNIT + r"|قدم|اقدام|ft|feet|foot)" + _E)
+
+
 def _clear_height(reader):
-    m = re.search(r"ارتفاع\S*\s+(?:داخلي\s+)?(?:ال)?صاف\S*\s*(?P<n>" + NUM + r")\s*م(?:تر)?" + _E, reader.low)
-    if m:
-        value = float(m.group("n"))
-        if 2 <= value <= 60:
+    seen = set()
+    for m in _CLEAR_HEIGHT.finditer(reader.low):
+        if reader.negated(m.start()) or re.search(r"(?:بدون|بلا|لا اريد|ما ابي|no|without)\s+(?:ال)?$",
+                                                 reader.low[max(0, m.start()-24):m.start()]):
+            continue
+        u = m.group("u")
+        scale = FOOT_M if _FEET.fullmatch(u) else _length_scale(u)
+        value = round(float(re.sub(r"[،,]", ".", m.group("n"))) * scale, 6)
+        if 2 <= value <= 60 and value not in seen:
+            seen.add(value)
             reader.add("stated_clear_height_m", m.start(), m.end(), "الارتفاع الصافي", _f(value) + " م", value)
 
 
@@ -2059,7 +2084,7 @@ ABSENT_KEPT = "يبقى كما في التصميم"
 # (key, label, words in the brief, kind): acs_room_words.json elements, rooms, majlis, storeys.
 # A generic exclusion («بدون مجلس») applies to any majlis. A men's or women's
 # majlis stays scoped to the corresponding named rule.
-_BARE_MAJLIS = r"(?<!\w)[وبل]?(?:ال)?مجلسا?(?!\w)(?!\s+(?:لل|ال)?(?:رجال|نساء|حريم|سيدات)(?!\w))"
+_BARE_MAJLIS = r"(?<!\w)(?:[وبل]?(?:ال)?مجلسا?|majlis)(?!\w)(?!\s+(?:لل|ال)?(?:رجال|نساء|حريم|سيدات)(?!\w))"
 ABSENT_SPECS = tuple([(e["key"], e["label"], e["brief"], "element") for e in ROOM_WORDS["elements"]]
                      + [(r["key"], r["label"], r["brief"], "room") for r in ROOM_WORDS["rooms"]]
                      + [(r["key"], r["label"], r["brief"], "majlis") for r in ROOM_WORDS["majlis"]]
@@ -4486,15 +4511,18 @@ def _measure(model, row, used, brief):
                                         for use, n, have in wrong), found
         return "ok", "", found
     if metric == "stated_clear_height_m":
+        # An unrelated tall office cannot raise the hall's upper bound.
+        shell = [r["wall_h"] for _, r in _rooms(model) if r.get("id") == "envelope" and _num(r.get("wall_h"))]
         walls = [r.get("wall_h") for _, r in _rooms(model) if _num(r.get("wall_h"))] + \
                 ([model["wall_h"]] if _num(model.get("wall_h")) else [])
         if not walls:
             return "note", "الارتفاع الصافي المطلوب %s غير محدد في التصميم؛ تحقّق منه." % row.get("shown"), None
-        top = max(walls)
+        top = min(shell) if shell else max(walls)
         if top + LENGTH_TOL < expected:
-            return "mismatch", "الارتفاع الصافي: طلبتَ %s، وأعلى جدار في التصميم %s م." % (row.get("shown"), _f(top)), None
-        return "note", ("الارتفاع الصافي المطلوب %s: ارتفاع الجدار في التصميم %s م، وعمق الإنشاء تحت السقف غير محدد، "
-                        "فلم يُتحقق من الصافي؛ أكّده مع المصمم الإنشائي." % (row.get("shown"), _f(top))), None
+            label = "ارتفاع جدار المستودع" if shell else "ارتفاع أعلى جدار في التصميم"
+            return "mismatch", "طلبت ارتفاعًا صافيًا %s. %s %s م فقط." % (row.get("shown"), label, _f(top)), None
+        return "note", ("تعذّر التحقق من الارتفاع الصافي المطلوب %s. ارتفاع الجدار %s م. يلزم قياس الخلوص من "
+                        "الأرضية إلى أدنى عائق إنشائي أو خدمي قبل الاعتماد." % (row.get("shown"), _f(top))), None
     if metric == "stated_units_per_level":
         per = []
         for i, template in _levels_of(model):
@@ -4776,11 +4804,54 @@ def rows_for(requirements, brief, absent=True):
     return with_absent(rows, brief, requirements) if absent else rows
 
 
+_FLEET_COUNT = re.compile(
+    r"(?<![\w.×])[وبل]?(?:(?P<n>\d{1,4}|" + _WORD + r")\s+(?:رافعات|رافعه|forklifts?)"
+    r"|(?P<dual>رافعتين|رافعتان)|عدد\s+(?:ال)?رافعات\s*[:=]?\s*(?P<answer>\d{1,4})"
+    r"|(?P<none>بدون|بلا|ما ابي|لا اريد|no|without)\s+(?:ال)?(?:رافعات|رافعه|forklifts?)"
+    r"(?!\s+(?:الا|عدا|باستثناء|except)))(?!\w)")
+
+
+def _fleet_check(model, brief):
+    """Compare explicit warehouse quantities with equipment instances, not
+    charging points, drawn lanes or the number of parking spaces."""
+    low = plain(brief or "")
+    if not re.search(r"مستودع|warehouse|مخزن", low):
+        return None
+    counts = set()
+    for m in _FLEET_COUNT.finditer(low):
+        if re.search(r"(?:مواقف?|شحن|charging|parking for)\s*$", low[max(0, m.start()-24):m.start()]):
+            continue
+        counts.add(0 if m.group("none") else 2 if m.group("dual") else _count(m.group("n") or m.group("answer")))
+    if not counts:
+        return None
+    row = {"id": "brief-forklift-count"}
+    if len(counts) != 1:
+        return dict(_note(row, "ورد أكثر من عدد للرافعات. حدّد العدد الإجمالي المطلوب قبل الاعتماد."), severity="error")
+    total = 0
+    for _, room in _rooms(model):
+        for obj in room.get("objects") or []:
+            if not isinstance(obj, dict) or str(obj.get("kind") or "").lower() not in ("forklift", "reachtruck"):
+                continue
+            n = obj.get("count", 1)
+            if not _num(n) or int(n) != n or n < 1:
+                return dict(_note(row, "تعذّر التحقق من عدد الرافعات بسبب عدد غير صالح في النموذج."), severity="error")
+            total += int(n)
+    expected = counts.pop()
+    if total != expected:
+        return _mismatch(row, "عدد الرافعات المطلوب %s. وجدنا %d في بيانات النموذج. راجع العدد قبل الاعتماد."
+                         % (expected, total))
+    return None
+
+
 def check(model, requirements, brief, absent=True):
     """(blocking, advisory) findings of the brief's rows against ``model``; ``absent``
     False: only the rows given (an owner's decision on one row), not those with_absent adds."""
     rows = rows_for(requirements if isinstance(requirements, list) else [], brief, absent)
     blocking, advisory, used = [], [], set()
+    if absent:  # a full review, never a decision about a different individual row
+        fleet = _fleet_check(model, brief)
+        if fleet:
+            blocking.append(fleet)
     # The most specific room sizes first: the master bedroom before «غرفتا نوم».
     ordered = sorted(rows, key=lambda r: (0 if r.get("master") else 1, rows.index(r)))
     for row in ordered:
@@ -4798,7 +4869,19 @@ def check(model, requirements, brief, absent=True):
         elif state == "mismatch":
             blocking.append(_mismatch(row, message + " صحّح التصميم أو غيّر طلبك قبل الاعتماد."))
         elif state == "note":
-            advisory.append(_note(row, message))
+            finding = _note(row, message)
+            # Older imported plans without clearance evidence retain their
+            # review note. A local provisional hall or a mandatory minimum
+            # must not pass as measured while the soffit is unknown.
+            if row.get("metric") == "stated_clear_height_m":
+                local = isinstance(model.get("meta"), dict) and model["meta"].get("source") == "local-from-text"
+                mandatory = re.search(r"(?:الزامي|لا يقل عن|حد ادني|minimum|required).{0,16}(?:ارتفاع|clear height)"
+                                      r"|(?:ارتفاع|clear height)[^\n،,؛]{0,28}(?:الزامي|لا يقل عن|حد ادني|minimum|required)",
+                                      plain(brief or ""))
+                if local or mandatory:
+                    blocking.append(dict(finding, severity="error"))
+                    continue
+            advisory.append(finding)
     if absent:
         # GM 2026-12-15: what the owner's words leave unclear is said, on every path.
         advisory.extend({"code": UNCLEAR_CODE, "requirement_id": item[0], "severity": "advisory",

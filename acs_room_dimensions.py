@@ -75,7 +75,7 @@ _CENTRE = re.compile(
     r"cent(?:re|er)[\s-]?lines?|\baxis\b|\baxes\b|\baxial\b|\bc/c\b|cent(?:re|er)\s+to\s+cent(?:re|er)")
 # The word between stays in the clause: «غير صافية. من محور الجدار» says centrelines
 # (acs_brief_check.IN_CLAUSE; room-dimensions.mjs NEGATION mirrors it).
-_NEGATION = re.compile(r"(?:ليس|ليست|غير|لا|بدل|بدلا\s+من|not|non|instead\s+of)[^\S\n]*(?:[^\s.،,؛;:!؟?]+[^\S\n]+)?$")
+_NEGATION = re.compile(r"(?<!\w)و?(?:ليس|ليست|غير|لا|بدل|بدلا\s+من|not|non|instead\s+of)[^\S\n]+(?:[^\s.،,؛;:!؟?]+[^\S\n]+)?$")
 _SIZES_WORD = re.compile(r"مقاس|ابعاد|مساح|sizes?|dimensions?|measurements?")
 
 
@@ -110,13 +110,15 @@ def basis_of(text):
 
 # A centreline instruction for one room must not change another room on the
 # same line. Decimal punctuation stays inside its clause.
-_CLAUSE_END = re.compile(r"[\n؛;!?؟]|(?<!\d)[.،,]|[.،,](?!\d)")
+_CLAUSE_END = re.compile(r"[\n؛;!?؟]|(?<!\d)[.،,]|[.،,](?!\d)|\s+(?=و\s*(?:ال)?(?:مطبخ|مجلس|غرف|صاله|حمام|مقلط|مكتب|ممر|مخزن|دوره)"
+                         r"|and\s+(?:the\s+)?(?:kitchen|bedroom|bathroom|office|hall|living|dining))")
 _CLEAR_WORD = re.compile(r"(?<!\S)(?:ال)?صاف(?:ي[ها]?|ه)?(?!\w)|\bclear\b")
+_BASIS_EXCEPTION = re.compile(r"(?:^|\s)(?:باستثناء|ما\s*عدا|عدا|الا|except(?:\s+for)?)\s+")
 
 
 def declared_basis(text):
     """A statement about all dimensions, separate from individual size requests."""
-    for clause in _CLAUSE_END.split(fold(text)):
+    for clause in (part for segment in _CLAUSE_END.split(fold(text)) for part in _BASIS_EXCEPTION.split(segment)):
         if _SIZES_WORD.search(clause) and not re.search(r"\d", clause) and _centre_said(clause):
             return CENTRELINE
     return CLEAR
@@ -127,13 +129,22 @@ def size_basis(text, start=None, end=None):
     if start is None:
         return basis_of(text)
     folded = fold(text)
-    clause = _CLAUSE_END.split(folded[:start])[-1] + _CLAUSE_END.split(folded[start:], 1)[0]
+    left, right = 0, len(folded)
+    for cut in _CLAUSE_END.finditer(folded):
+        if cut.start() >= start:
+            right = cut.start()
+            break
+        left = cut.end()
+    parts = _BASIS_EXCEPTION.split(folded[left:start])
+    clause = parts[-1] + _BASIS_EXCEPTION.split(folded[start:right], 1)[0]
     if _centre_said(clause):
         return CENTRELINE
+    if _CENTRE.search(clause):
+        return CLEAR
     for found in _CLEAR_WORD.finditer(clause):
         if not _NEGATION.search(clause[max(0, found.start() - 24):found.start()]):
             return CLEAR
-    return declared_basis(folded)
+    return CLEAR if len(parts) > 1 else declared_basis(folded)
 
 
 def fmt(value):

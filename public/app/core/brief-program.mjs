@@ -378,6 +378,8 @@ function qualifiedQuestion(text,quote){
 // «المقلط» and «السفرة» are dining rooms; «5 في 6» is a size (acs_brief_check._BY).
 const TA = '[ةه]';
 const SIZE_NAMES = [
+  ['kitchen','kitchen\\b'], ['bedroom','bedroom\\b'], ['bathroom','bathroom\\b'],
+  ['living','living\\s+room\\b'], ['dining','dining\\s+room\\b'], ['majlis','majlis\\b'],
   ['master_bedroom', `غرف\\S*\\s+(?:ال)?نوم\\s+(?:ال)?(?:ماستر|رئيسي\\S*)|(?:ال)?ماستر|(?:ال)?جناح\\s+(?:ال)?رئيسي\\S*`],
   ['bedroom', `غرفتا\\s+نوم|غرفتي\\s+نوم|غرفتان\\s+نوم|غرفتين\\s+نوم|غرف\\s+(?:ال)?نوم|غرف${TA}\\s+(?:ال)?نوم`],
   ['maid_room', `غرف${TA}\\s+(?:لل|ال)?(?:خادم${TA}|شغال${TA}|عامل${TA})`],
@@ -530,6 +532,10 @@ function deducted(low, start) {
   for (const m of low.slice(0, start).matchAll(CLAUSE_END)) clause = m.index + 1;
   const said = [...low.slice(clause, start).matchAll(DEDUCT)].pop();
   if (!said) return false;
+  // «كل الأبعاد محورية، باستثناء المطبخ» describes how to measure
+  // the kitchen. It is not a deduction from a total floor area.
+  if (/(?:باستثناء|ما\s*عدا|عدا)\s*$/u.test(low.slice(clause,start))
+      && /(?:ابعاد|مقاسات)[^.\n؛]{0,36}(?:محور|صاف)/u.test(low.slice(Math.max(0,start-100),start))) return false;
   const after = clause + said.index + said[0].length;
   let word = start, run = 0;
   while (word > after && !/\s/u.test(low[word - 1])) word--;
@@ -565,7 +571,7 @@ function sizeTitle(brief, m, start, role, name) {
 }
 /** Every room size the brief states, as candidate rows (metric stated_room_size_m). */
 export function roomSizes(brief) {
-  const text = normal(String(brief ?? '')), out = [], plainText = plainMap(String(brief ?? ''));
+  const text = normal(String(brief ?? '')).replace(/[A-Z]/g,c=>c.toLowerCase()), out = [], plainText = plainMap(String(brief ?? ''));
   const lineAt = i => { const a = text.lastIndexOf('\n', i - 1) + 1, b = text.indexOf('\n', i); return text.slice(a, b < 0 ? text.length : b); };
   const folded = fold(text);
   const plainAt = start => { let k = 0; while (k < plainText.where.length && plainText.where[k] < start) k++; return k; };
@@ -594,11 +600,18 @@ export function roomSizes(brief) {
       sizes.lastIndex = start + m[0].indexOf(m.groups.name) + m.groups.name.length;
       continue;
     }
-    let sides = [sideOf(m.groups.a), sideOf(m.groups.b)], inFeet = '';
+    if (/^[a-z]/u.test(name) && (!/^\s*(?:clear|internal|net|centreline|centerline|dimensions?|size|of|is|[:=])?\s*$/u.test(m.groups.gap)
+        || /\b(?:no|without|except|exclude)\s+(?:a\s+|the\s+)?$/u.test(text.slice(Math.max(0,start-25),start)))) continue;
+    let sides = [sideOf(m.groups.a), sideOf(m.groups.b)], conversion = '';
     const feet = FEET.exec(text.slice(end));
+    const unit = new RegExp('^\\s*('+U+')(?![\\p{L}\\p{N}_²])','iu').exec(text.slice(end));
     if (feet) {
-      inFeet = sideText(sides[0]) + ' × ' + sideText(sides[1]) + ' قدم = ';
+      conversion = sideText(sides[0]) + ' × ' + sideText(sides[1]) + ' قدم = ';
       sides = sides.map(v => Math.round(v * FOOT_M * 100) / 100); end += feet[0].length;
+    } else if(unit && factor(unit[1])!==1) {
+      conversion = sides.join(' × ') + ' ' + unit[1] + ' = ';
+      sides = sides.map(v=>Math.round(v*factor(unit[1])*1e6)/1e6);
+      end += unit[0].length;
     }
     if (!sides.every(v => v >= 0.5 && v <= 60)) continue;
     // «ثلاث غرف نوم منها رئيسية 4.5 × 4 م»: the size is the master bedroom's, one room.
@@ -617,7 +630,7 @@ export function roomSizes(brief) {
       ...(master ? {master: true} : {}), sides, basis, count, ...(header ? {level: HEADER_LEVEL[header[1]]} : {}),
       ...(title ? {title} : {}), ...(least ? {bound: 'min'} : {}),
       expected: Math.round(sides[0] * sides[1] * 100) / 100, label: 'مقاس ' + (title || SIZE_LABELS[role]),
-      shown: (least ? 'لا يقل عن ' : '') + inFeet + sizeShown(sides, basis, count),
+      shown: (least ? 'لا يقل عن ' : '') + conversion + sizeShown(sides, basis, count),
       source: 'requested', source_id: 'brief:text', evidence: brief.slice(start, end),
       source_span: {start: cp(brief.slice(0, start)), end: cp(brief.slice(0, end))}, confirmed: false});
   }
@@ -1423,7 +1436,7 @@ export const ABSENT_SHOWN = 'لا يُرسم — كما في وصفك';
 const ABSENT_SPECS = [...roomWords.elements.map(e => [e.key, e.label, e.brief, 'element']),
   ...roomWords.rooms.map(r => [r.key, r.label, r.brief, 'room']), ...roomWords.majlis.map(r => [r.key, r.label, r.brief, 'majlis']),
   // Generic exclusion only. Named exclusions keep their own scope (_BARE_MAJLIS).
-  ['majlis', 'المجلس', String.raw`(?<!\w)[وبل]?(?:ال)?مجلسا?(?!\w)(?!\s+(?:لل|ال)?(?:رجال|نساء|حريم|سيدات)(?!\w))`, 'majlis'],
+  ['majlis', 'المجلس', String.raw`(?<!\w)(?:[وبل]?(?:ال)?مجلسا?|majlis)(?!\w)(?!\s+(?:لل|ال)?(?:رجال|نساء|حريم|سيدات)(?!\w))`, 'majlis'],
   ...roomWords.storeys.map(r => [r.key, r.label, r.brief, 'storey'])].map(([key, label, brief, kind]) =>
   ({key, label, kind, words: wordsRe(brief), whole: new RegExp('^(?:' + jsWords(brief) + ')$', 'u')}));
 const ABSENT_KIND = Object.fromEntries(ABSENT_SPECS.map(s => [s.key, s.kind]));

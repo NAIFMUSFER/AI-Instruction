@@ -731,3 +731,7 @@ body.acs-member-open #designWorkspace[hidden] > :not(dialog):not(#cwToast) { dis
 #designWorkspace #cwClarifications summary{cursor:pointer;padding-block:10px}
 #designWorkspace #cwClarifications ul{padding-inline-start:20px;overflow-wrap:anywhere}
 #designWorkspace #cwClarifications input{width:100%;box-sizing:border-box}
+/* The signed-in project receives a visitor's text only by explicit choice. */
+#designWorkspace #cwGuestTransfer { margin-block-end:12px; overflow-wrap:anywhere; }
+#designWorkspace #cwGuestTransfer p { margin-block:0 12px; }
+#designWorkspace #cwBriefStarters details > textarea { display:block; margin-block:12px; min-height:8rem; }

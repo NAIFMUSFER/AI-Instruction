@@ -694,6 +694,10 @@ def _dining_request(brief):
     # Includes both the explicit card text and the colloquial sentence
     # «أبي الضيوف يروحون للمقلط بممر خاص، ما أبي باب مباشر».
     for line in reversed(re.split(r'[.؛;!؟?\n]', text)):
+        relation = re.search(r'\b(?P<no>no |without (?:a )?)?direct door (?:between|from) (?:the )?majlis '
+                             r'(?:and|to) (?:the )?(?:guest )?(?:dining room|dining|muqallat)\b', line)
+        if relation:
+            return 'forbidden' if relation.group('no') else 'required'
         corridor = (re.search(negatable + private + r'\s+(?:بين|من)\s+' + pair, line)
                     or re.search(r'(?:الضيوف|مجلس)[^،,]{0,40}' + dining + r'\s+ب' + private, line))
         if corridor and corridor.groupdict().get('negative'):
@@ -712,6 +716,26 @@ def _dining_request(brief):
     return None
 
 
+def _wall_doors(room, side):
+    """Doors with a measured height and no overlapping window on this face."""
+    _, origin, _ = T.edge(room, side)
+    for door in room.get('doors') or []:
+        if not isinstance(door, dict) or door.get('edge') != side:
+            continue
+        off, width, height = (door.get(k) for k in ('offset', 'width', 'height'))
+        if not all(T.num(n) and n > T.EPS for n in (off, width, height)):
+            continue
+        if T.num(room.get('wall_h')) and height > room['wall_h'] + T.EPS:
+            continue
+        if any(isinstance(w, dict) and w.get('edge') == side and T.num(w.get('offset'))
+               and T.num(w.get('width')) and w['width'] > 0
+               and abs(w['offset'] - off) < (width + w['width']) / 2 - T.EPS
+               and (not T.num(w.get('sill')) or w['sill'] < height - T.EPS)
+               for w in room.get('windows') or []):
+            continue
+        yield origin + off - width / 2, origin + off + width / 2, height, door.get('id')
+
+
 def _matching_door(a, b):
     """One physical aperture represented on both faces of the same wall.
     T.graph alone also admits one-sided doors and mere adjacency. T.EPS is
@@ -722,12 +746,14 @@ def _matching_door(a, b):
         other = T.OPPOSITE[side]
         if any(isinstance(r.get('walls'), list) and e not in r['walls'] for r, e in ((a, side), (b, other))):
             continue
-        for p, q in T.door_spans(a, side):
+        for p, q, h, first in _wall_doors(a, side):
             if p < lo - T.EPS or q > hi + T.EPS or q - p <= T.EPS:
                 continue
-            for u, v in T.door_spans(b, other):
-                if abs(p - u) <= T.EPS and abs(q - v) <= T.EPS and abs((q - p) - (v - u)) <= T.EPS:
-                    return {'point_m': T.point_on(a, side, (p + q) / 2), 'width_m': q - p, 'edges': [side, other]}
+            for u, v, k, second in _wall_doors(b, other):
+                if (abs(p - u) <= T.EPS and abs(q - v) <= T.EPS and abs((q - p) - (v - u)) <= T.EPS
+                        and abs(h - k) <= T.EPS):
+                    return {'point_m': T.point_on(a, side, (p + q) / 2), 'width_m': q - p, 'height_m': h,
+                            'edges': [side, other], 'door_ids': [first, second]}
     return None
 
 
@@ -735,7 +761,7 @@ def _specified_route(request, rooms, links, majlis, dining, corridors):
     """Return a reason when the requested guest route is not demonstrated."""
     if request == 'required':
         if not any(_matching_door(rooms[m], rooms[dining]) for m in majlis):
-            return 'طلبت بابًا مباشرًا بين المجلس وغرفة الطعام. لا تظهر فتحة متطابقة في الموضع والعرض على جانبي الجدار المشترك.'
+            return 'طلبت بابًا مباشرًا بين المجلس وغرفة الطعام. تعذّر إثبات فتحة متطابقة الموضع والعرض والارتفاع على جانبي الجدار المشترك دون تعارض مع نافذة.'
     elif request in ('private', 'forbidden') and any(T.portal(rooms[m], rooms[dining], True) for m in majlis):
         return 'طلبت عدم وجود باب مباشر بين المجلس وغرفة الطعام. تظهر فتحة على الجدار المشترك، راجعها وافصل المسار.'
     elif request in ('private', 'corridor'):

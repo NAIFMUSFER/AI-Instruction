@@ -1,3 +1,4 @@
+import {bindGuestBrief} from './guest-brief-transfer.mjs';
 import {parseReviewFile} from '../core/plan-review-packet.mjs';
 // The delivered files' checks, shared with the studio's approved model (owner 2026-12-17).
 import {approvedModel,decodeBase64 as bytes64,verifyArtifactDelivery} from '../core/approved-files.mjs';
@@ -697,18 +698,6 @@ function syncOptions(){
 }
 function fillBrief(data,typology=packet?.scorecard?.typology) {
   briefEditor.fill(data,typology);typePick?.fill(typology);residentialOptions?.fill();plotRules?.fill();residentialOptions?.refresh();briefReader?.fill(data);projectCopy();
-  const carried=carriedBrief(),brief=$('cwBrief');
-  if(carried&&brief&&!brief.value.trim()){brief.value=carried;brief.dispatchEvent(new Event('input',{bubbles:true}));}
-  else if(carried&&brief&&carried!==brief.value.trim())briefEditor.offerGuestCopy(carried);
-}
-// Never transfer a different tab's unbound localStorage copy to an account.
-function carriedBrief(){
-  try{localStorage.removeItem('acs_carry_brief');}catch(e){}
-  try{
-    const text=sessionStorage.getItem('acs_carry_brief');
-    sessionStorage.removeItem('acs_carry_brief');
-    return text||'';
-  }catch(e){return '';}
 }
 // A selected option is not authoritative until its matching revision is loaded.
 function loadedRevisionSelected() { return !!state?.revision_id&&$('cwRevision')?.value===state.revision_id; }
@@ -1202,7 +1191,7 @@ function draw({keep=false}={}) {
   // Label sizes follow the scale of the part in view; a room's name and size stay inside it.
   const extent=Math.max(view[2],view[3]),texts=[];
   const canZoom=extent>PLAN_MIN_VIEW_M*1.05;let hiddenNames=0;
-  const outside=p.level_index===0?drawSiteFeatures(p.site,extent,p.primitives.map(item=>item.rect_xz_m)):[];
+  const outside=p.level_index===0?drawSiteFeatures(p.site,extent,p.primitives.map(item=>item.rect_xz_m),p.site_access):[];
   const deck=roofDeck(p);
   for(const item of p.primitives){
     const [x,z,w,d]=item.rect_xz_m;
@@ -1385,7 +1374,7 @@ export function siteFeatures(site){
   const kindOf=(f,fallback)=>{
     const tag=[f.kind,f.role,f.id,f.name].filter(v=>typeof v==='string').join(' ').toLowerCase();
     const own=[f.kind,f.role].filter(v=>typeof v==='string').join(' ').toLowerCase();
-    if(/gate|بوابة/.test(tag)&&f.edge)return 'gate';
+    if(/gate|بوابة/.test(tag)&&(f.edge||(/gate|بوابة/.test(own)&&rect(f.rect))))return 'gate';
     // A ramp or steps is itself (launch test C-2: they were drawn as planting), named
     // by its own kind or role first; «ممر المشاة إلى المنحدر» of kind paving stays paving.
     if(/ramp|منحدر/.test(own))return 'ramp';
@@ -1458,7 +1447,7 @@ function accessMarks(f,site,g){
     fill:'none',stroke,'stroke-width':.06,'data-way-up':dir},g);
   return arrow;
 }
-function drawSiteFeatures(site,extent,rooms=[]){
+function drawSiteFeatures(site,extent,rooms=[],layout=null){
   const plan=$('cwPlan'),kinds=[],order={paving:0,deck:1,green:2,pool:3,ramp:4,steps:4};
   const onPlot=r=>r[0]>=-.01&&r[1]>=-.01&&r[0]+r[2]<=site.w+.01&&r[1]+r[3]<=site.d+.01;
   const items=siteFeatures(site).filter(f=>f.kind==='gate'||onPlot(f.rect));
@@ -1476,7 +1465,7 @@ function drawSiteFeatures(site,extent,rooms=[]){
       ...(at.moved?{'data-label-moved':'true'}:{}),...(vertical?{transform:'rotate(-90 '+at.x+' '+at.y+')'}:{})},g,text);};
   // Painted by kind, and what lies within another after it (V-102: the villa's pool deck was
   // under its garden and its carport under the front yard, so neither was seen).
-  const surfaces=items.filter(f=>f.rect),drawn=paintOrder(surfaces.map(f=>f.rect),surfaces.map(f=>order[f.kind])).map(i=>surfaces[i]);
+  const surfaces=items.filter(f=>f.rect&&f.kind!=='gate'),drawn=paintOrder(surfaces.map(f=>f.rect),surfaces.map(f=>order[f.kind])).map(i=>surfaces[i]);
   for(const [index,f] of drawn.entries()){
     const [x,z,w,d]=f.rect,car=f.kind==='paving'&&parked.has(key(f.name,f.rect)),[fill,stroke]=SITE_STYLE[car?'parking':f.kind]||SITE_STYLE.green;
     const g=svg('g',{class:'cw-site-feature','data-site-feature':car?'parking':f.kind},plan);
@@ -1491,7 +1480,7 @@ function drawSiteFeatures(site,extent,rooms=[]){
       [...drawn.slice(index+1).map(later=>later.rect),...rooms]);
     const kind=car?'parking':f.kind;if(!kinds.includes(kind))kinds.push(kind);
   }
-  for(const p of parking){
+  for(const p of layout?.stalls?.length?[{stalls:layout.stalls,rect:parking.find(p=>p.rect)?.rect}]:parking){
     const stalls=p.stalls.filter(onPlot);if(!stalls.length)continue;
     const g=svg('g',{class:'cw-site-feature','data-site-feature':'parking-stalls'},plan);
     for(const [x,z,w,d] of stalls)svg('rect',{x,y:z,width:w,height:d,fill:'none',stroke:'#7d7a70','stroke-width':.05,'stroke-dasharray':'.3 .2'},g);
@@ -1500,7 +1489,9 @@ function drawSiteFeatures(site,extent,rooms=[]){
     label(g,p.name||'مواقف السيارات',x0,z0,x1-x0,z1-z0,'#3d3b35');
     if(!kinds.includes('parking'))kinds.push('parking');
   }
-  for(const f of items.filter(f=>f.kind==='gate')){
+  for(const {rect:[x,y,width,height]} of layout?.walls||[])
+    svg('rect',{x,y,width,height,fill:'#394855','data-site-feature':'boundary_wall'},plan);
+  for(const f of layout?.gates??items.filter(f=>f.kind==='gate')){
     const half=(Number(f.width)||1)/2,at=Number(f.x);if(!Number.isFinite(at))continue;
     const line={N:[at-half,0,at+half,0],S:[at-half,site.d,at+half,site.d],W:[0,at-half,0,at+half],E:[site.w,at-half,site.w,at+half]}[f.edge];
     if(line)svg('line',{x1:line[0],y1:line[1],x2:line[2],y2:line[3],stroke:'#33463c','stroke-width':.3,'stroke-linecap':'round','data-site-feature':'gate'},plan);
@@ -2197,7 +2188,13 @@ function offerFailureActions(){
 async function adoptProposedSize(){
   const job=lastFailure;if(!proposedEdit(job))return;
   if(!state?.head)throw new Error('افتح آخر نسخة أولًا.');
-  const data=await api({action:'adopt_proposed_size',job_id:job.id,expected_head:state.head,confirmed:true});
+  const ref=job.decision?.revision_id||state.head;
+  if(state.head!==ref){await refresh();throw new Error('تغيّرت النسخة. راجع آخر مقاس قبل الاختيار.');}
+  let data;
+  try{
+    data=await api({action:'adopt_proposed_size',job_id:job.id,expected_head:ref,confirmed:true,
+      ...(job.decision?.id?{question_id:job.decision.id}:{})});
+  }catch(e){if(e?.code==='STALE_REVISION')await refresh();throw e;}
   renderLastFailure(null);await refresh(data.revision_id);
   status('حُفظ المقاس المقترح نسخة جديدة دون طلب جديد للذكاء الاصطناعي. راجعه ثم اعتمده.');
 }
@@ -2386,12 +2383,13 @@ async function handleJob(job) {
     // FB-15: a quick generation whose draft its own review blocks (PLAN_NEEDS_REPAIR):
     // the draft is saved and opened, the card lists what blocks it; never «تم الحفظ».
     const repair=job.outcome==='needs_repair';
-    journey('failed',{surface:'workspace',code:job.error_code||job.state,project:projectId});tabNotice('! لم تكتمل المهمة');
+    if(job.decision?.state==='WAITING_FOR_DECISION')tabNotice('بانتظار اختيار المقاس');
+    else{journey('failed',{surface:'workspace',code:job.error_code||job.state,project:projectId});tabNotice('! لم تكتمل المهمة');}
     stopProgress();clearTimeout(pollTimer);pendingJob=null;try{localStorage.removeItem(jobKey());}catch(e){}
     if(job.state==='FAILED')renderLastFailure({id:job.id,kind,error_code:job.error_code,error_message:job.error_message,finished_at:new Date().toISOString(),
       can_resume:job.can_resume===true,beyond_quick:job.beyond_quick===true,files:job.files===true,brief:null,
       reference_revision_id:typeof job.reference_revision_id==='string'?job.reference_revision_id:null,provider_calls:job.provider_calls,
-      outcome:typeof job.outcome==='string'?job.outcome:null,proposal:job.proposal&&typeof job.proposal==='object'?job.proposal:null,...(repair&&repairRecord(job))});
+      outcome:typeof job.outcome==='string'?job.outcome:null,decision:job.decision,proposal:job.proposal&&typeof job.proposal==='object'?job.proposal:null,...(repair&&repairRecord(job))});
     failedJob=job.can_resume===true?job.id:null;failedCalls=Number.isInteger(job.provider_calls)?job.provider_calls:0;
     $('cwRecoverJob').hidden=true;$('cwDismissJob').hidden=true;$('cwResumeJob').hidden=!failedJob;
     // Too large for the quick generator: a resume could never finish it.
@@ -3104,7 +3102,7 @@ function openFailed(){
 }
 async function start(){
   if(starting||!window.ACS?.projectId||!window.ACS?.authSession)return;
-  starting=true;projectId=window.ACS.projectId;mount();root.classList.add('cw-loading');root.hidden=false;document.body.classList.add('acs-connected');
+  starting=true;projectId=window.ACS.projectId;const offerGuest=bindGuestBrief(projectId);mount();root.classList.add('cw-loading');root.hidden=false;document.body.classList.add('acs-connected');
   status('جارٍ فتح مشروعك ونسخه المحفوظة…');
   try{const data=await api({action:'state'});await renderState(data);
     const attempt=failedAttempt(data);
@@ -3115,6 +3113,7 @@ async function start(){
     syncFailureBrief();offerFailureActions();
     await projectList();
     await readyExamples();
+    offerGuest?.(briefEditor,editRequest);
     // QA 2026-11-29: after a deletion the next project opened with no word of it.
     // The banner names the project deleted and the one now open.
     let deleted=null;try{deleted=sessionStorage.getItem('acs_project_deleted');sessionStorage.removeItem('acs_project_deleted');}catch(e){}

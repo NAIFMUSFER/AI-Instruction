@@ -57,6 +57,7 @@ ADMIN_RPCS = ("acs_admin_report", "acs_admin_set_balance")
 JOURNEY_ADMIN_RPC = "acs_admin_journey"   # 20261208120000_acs_journey_events.sql
 JOURNEY_TRIAL_RPC = "acs_admin_journey_since"   # 20261215120000_acs_admin_journey_trial.sql
 _ERROR_MAP = {
+    "ACS_WRITE_UNAVAILABLE": ("STORE_UNAVAILABLE", "Server write authority is unavailable"),
     "ACS_PROJECT_NOT_FOUND": ("PROJECT_NOT_FOUND", "Project does not exist or is not accessible"),
     "ACS_PROJECT_ACCESS_DENIED": ("PROJECT_ACCESS_DENIED", "Authenticated actor lacks the required project role"),
     "ACS_STALE_REVISION": ("STALE_REVISION", "Persisted project head changed; rebase explicitly"),
@@ -95,6 +96,17 @@ def _bounded_text(value: Any, label: str, *, limit: int = 200) -> str:
     if not isinstance(value, str) or not value.strip() or len(value.strip()) > limit:
         raise PlanError("INVALID_STORED_VALUE", f"{label} must be non-empty and bounded")
     return value.strip()
+
+
+def _write_key() -> str | None:
+    """Use the same server credential and local-only exception as the spend ledger."""
+    import acs_spend_ledger as spend
+    if spend.memory_backend_in_use():
+        return None
+    key, _ = spend.ledger_key()
+    if not 32 <= len(key) <= 256:
+        raise PlanError("STORE_UNAVAILABLE", "Server write authority is unavailable")
+    return key
 
 
 class SupabasePlanStore:
@@ -171,6 +183,12 @@ class SupabasePlanStore:
 
     def _request(self, method: str, path: str, payload: dict | None = None,
                  *, prefer: str | None = None) -> Any:
+        # Workspace, designer and shutdown receipts use the same narrow patch
+        # contract. The finisher has its own job-scoped RPC in its subclass.
+        if method == "PATCH" and path.startswith("/rest/v1/acs_workspace_jobs?"):
+            key = _write_key()
+            if key is not None:
+                return self._patch_job(key, path, payload, prefer)
         body = None
         if payload is not None:
             try:
@@ -244,6 +262,59 @@ class SupabasePlanStore:
         if not isinstance(result, dict):
             raise PlanError("STORE_UNAVAILABLE", "Supabase RPC returned an invalid document")
         return result
+
+    def uses_server_writes(self) -> bool:
+        return _write_key() is not None
+
+    def _plan_write(self, project_id, expected_head, kind, document):
+        params = {"p_project": project_id, "p_expected_head": expected_head}
+        key = _write_key()
+        if key is None:
+            params["p_" + kind] = document
+            return self._rpc("acs_save_plan_" + kind, params)
+        return self._rpc("acs_server_plan_write", dict(
+            params, p_key=key, p_kind=kind, p_document=document))
+
+    def start_job(self, row, limits):
+        self._assert_actor(row["created_by"])
+        params = {
+            "p_project": _uuid(row["project_id"], "project_id"),
+            "p_job": _uuid(row["id"], "job_id"), "p_row": row,
+            "p_limits": limits, "p_key": _write_key(), "p_attempt": str(uuid.uuid4()),
+        }
+        try:
+            return self._rpc("acs_server_start_job", params)
+        except PlanError as exc:
+            if exc.code != "STORE_UNAVAILABLE":
+                raise
+            # Retry one ambiguous delivery with the very same attempt token.
+            # A different HTTP call always gets a distinct token.
+            return self._rpc("acs_server_start_job", params)
+
+    def _patch_job(self, key, path, payload, prefer):
+        # Preserve every filter. Never turn an unrecognized conditional update
+        # into a broader one. The RPC always requires RUNNING and the creator.
+        query = urllib.parse.parse_qs(path.split("?", 1)[1], keep_blank_values=True)
+        if (set(query) - {"project_id", "id", "select", "state"}
+                or query.get("state", ["eq.RUNNING"]) != ["eq.RUNNING"]
+                or query.get("select", ["id,state"]) != ["id,state"]):
+            raise PlanError("STORE_UNAVAILABLE", "Unsupported job filter")
+        params = {"p_key": key, "p_patch": payload}
+        for name, param in (("project_id", "p_project"), ("id", "p_job")):
+            values = query.get(name, [])
+            if len(values) != 1 or not values[0].startswith("eq."):
+                raise PlanError("STORE_UNAVAILABLE", "Missing job identity")
+            params[param] = _uuid(values[0][3:], name)
+        rows = self._rpc("acs_server_patch_job", params).get("rows")
+        if (not isinstance(rows, list) or len(rows) > 1
+                or rows and (not isinstance(rows[0], dict) or rows[0].get("id") != params["p_job"]
+                             or rows[0].get("state") not in ("RUNNING", "SUCCEEDED", "FAILED"))):
+            raise PlanError("STORE_UNAVAILABLE", "Invalid job update receipt")
+        if prefer == "return=representation":
+            return rows
+        if not rows:
+            raise PlanError("PROJECT_ACCESS_DENIED", "Job no longer writable")
+        return None
 
     def create_project(self, *, name: str) -> dict:
         """Create a cloud store aggregate for this authenticated user.
@@ -415,11 +486,7 @@ class SupabasePlanStore:
         doc = revision_document(revision)
         if expected_head is not None:
             _bounded_text(expected_head, "expected_head", limit=160)
-        result = self._rpc("acs_save_plan_revision", {
-            "p_project": project_id,
-            "p_expected_head": expected_head,
-            "p_revision": doc,
-        })
+        result = self._plan_write(project_id, expected_head, "revision", doc)
         _validate_revision_document(result)
         if result != doc:
             raise PlanError("STORED_REVISION_TAMPERED", "Supabase write receipt changed the canonical revision")
@@ -431,11 +498,7 @@ class SupabasePlanStore:
         project_id = _uuid(project_id, "project_id")
         expected_head = _bounded_text(expected_head, "expected_head", limit=160)
         doc = approval_document(approval)
-        result = self._rpc("acs_save_plan_approval", {
-            "p_project": project_id,
-            "p_expected_head": expected_head,
-            "p_approval": doc,
-        })
+        result = self._plan_write(project_id, expected_head, "approval", doc)
         _validate_approval_shape(result)
         if result != doc:
             raise PlanError("STORED_APPROVAL_TAMPERED", "Supabase write receipt changed the approval")

@@ -559,6 +559,21 @@ async function test(name,fn){await fn();passed++;console.log('PASS '+name);}
     local.el('acsAuthForm').emit('submit');await settle();
     assert.equal(local.entered[0].mode,'local');assert.equal(local.navigations.length,0);
   });
+  await test('local test editor and authenticated local projects have separate draft scopes',async()=>{
+    const h=harness(()=>{throw Error('scope check needs no network');},session(),'127.0.0.1');
+    const app=h.ctx.window.ACS;
+    assert.equal(h.auth.storageScope(),'acs_local_project','ordinary offline editor');
+    app.authSession=session();app.projectId='first';
+    assert.equal(h.auth.storageScope(),'acs_local_project:user-a:first');
+    app.projectId='second';
+    assert.equal(h.auth.storageScope(),'acs_local_project:user-a:second');
+    app.authSession=session({user:{id:'user-b'}});
+    assert.equal(h.auth.storageScope(),null,'identity mismatch must not fall back to the local editor');
+    h.map.set(KEY,JSON.stringify(app.authSession));
+    assert.equal(h.auth.storageScope(),'acs_local_project:user-b:second');
+    app.projectId=null;
+    assert.equal(h.auth.storageScope(),null,'an incomplete account cannot address a project');
+  });
   await test('the official link keeps the path on the official origin and drops other parameters',async()=>{
     const h=harness(()=>{throw Error('no network');},null,PREVIEW,'',
       {pathname:'//evil.example/x',search:'?signin=1&next=https%3A%2F%2Fevil.example&refresh_token=leak&example=apartment-20x25'});

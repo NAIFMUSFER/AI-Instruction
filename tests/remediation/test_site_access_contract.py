@@ -1,0 +1,153 @@
+"""Synthetic 20 × 25 m plot, east street. Approval, browser primitives, sheets and glTF."""
+import copy
+import json
+import subprocess
+import unittest
+from pathlib import Path
+
+from acs_plan_bridge import existing_geometry_verifier
+from acs_plan_lock_binding import PlanLockWorkspace
+from acs_plan_projection import project
+from acs_site_features import access_findings, access_layout, survey
+from test_site_features_3d import boxes, compile_gltf, overlap, plan_rect
+from tools.generate_delivery_fixtures import fixtures
+
+BRIEF = "Synthetic total canonical room area 192 square metres. مع سور ٢٫٤ م وبوابتين للمشاة وبوابة سيارات وموقفين"
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def sample():
+    model = fixtures()["villa"]
+    for room in model["floors"]["home"]["rooms"]:
+        room["rect"][0] += 3
+        room["rect"][1] += 4
+    model["site"] = {"w": 20, "d": 25, "streets": ["E"], "boundary_wall": True, "boundary_wall_h": 2.4,
+                     "features": [
+                         {"kind": "gate", "id": "ped1", "name": "بوابة مشاة", "rect": [19.8, 3, .2, 1.2]},
+                         {"kind": "gate", "id": "ped2", "name": "بوابة مشاة", "edge": "E", "span": [9, 10.2]},
+                         {"kind": "gate", "id": "car", "name": "بوابة سيارات", "edge": "E", "x": 20, "width": 5.6},
+                         {"kind": "parking", "name": "موقفان", "id": "lot", "rect": [13.8, 17.2, 5.5, 5.6],
+                          "stalls": [[13.8, 17.2, 5.5, 2.8], [13.8, 20, 5.5, 2.8]]}]}
+    return model
+
+
+def propose(model, brief=BRIEF):
+    ws = PlanLockWorkspace(existing_geometry_verifier)
+    rev = ws.propose(model, brief=brief, requirements=[{"id": "area", "metric": "building_target_area_m2",
+                     "expected": 192, "source": "requested", "evidence": "192"}],
+                     expected_head=None, note="Synthetic boundary fixture")
+    return ws, rev
+
+
+class AccessContract(unittest.TestCase):
+    def test_measured_and_compiled(self):
+        model = sample()
+        before = copy.deepcopy(model)
+        plan = access_layout(model["site"])
+        self.assertEqual(plan["problems"], [])
+        self.assertEqual(len(plan["walls"]), 7)
+        self.assertEqual([g["use"] for g in plan["gates"]], ["pedestrian", "pedestrian", "car"])
+        self.assertEqual(len(plan["stalls"]), 2)
+        self.assertEqual([g["width"] for g in survey(model["site"])[1]], [1.2, 1.2, 5.6])
+        self.assertEqual(model, before)
+        _, doc = compile_gltf(model)
+        parts = boxes(doc)
+        self.assertEqual(doc["scenes"][0]["extras"]["acs_site"]["access"], plan)
+        walls = [box for name, box in parts.items() if name.startswith("SITE|boundary_wall|")]
+        self.assertEqual(len(walls), 7)
+        gates = [box for name, box in parts.items() if name.startswith("SITE|gate|")]
+        self.assertEqual(len(gates), 3)
+        self.assertEqual(sum(name.startswith("SITE|parking_stall|") for name in parts), 8)
+        for wall in walls:
+            self.assertAlmostEqual(wall[1][1]-wall[0][1], 2.4, places=4)
+            self.assertFalse(any(overlap(plan_rect(wall), plan_rect(gate)) for gate in gates))
+        self.assertAlmostEqual(sum(plan_rect(b)[2]*plan_rect(b)[3] for b in walls),
+                               20*25 - 19.6*24.6 - .2*(1.2+1.2+5.6), places=4)
+
+    def test_approval_and_projection(self):
+        model = sample()
+        ws, rev = propose(model)
+        result = ws.review(rev.id)
+        self.assertTrue(result["can_approve"], result["issues"])
+        self.assertTrue(any(f["code"] == "SITE_BOUNDARY_ASSUMPTION" for f in result["advisories"]))
+        self.assertNotIn("site_access", project(rev, 1))
+        p = project(rev, 0)
+        self.assertEqual(p["site_access"], access_layout(model["site"]))
+        marks = json.loads(subprocess.check_output(["node", "--input-type=module", "-e", DRAW],
+                           cwd=ROOT, input=json.dumps(p).encode()))
+        self.assertEqual(marks["stalls"], p["site_access"]["stalls"])
+        self.assertEqual(marks["walls"], [wall["rect"] for wall in p["site_access"]["walls"]])
+        for gate, expected in zip(marks["gates"], [[20, 3, 20, 4.2], [20, 9, 20, 10.2], [20, 17.2, 20, 22.8]], strict=True):
+            self.assertLess(max(abs(a-b) for a, b in zip(gate, expected)), .001)
+        model["site"]["features"][0].update(width=1.5)
+        ws, rev = propose(model)
+        result = ws.review(rev.id)
+        self.assertFalse(result["can_approve"])
+        self.assertIn("SITE_GATE_NOT_MEASURED", [f["code"] for f in result["issues"]])
+
+    def test_no_wall_and_missing_data(self):
+        model = sample()
+        site = model["site"]
+        self.assertTrue(any(f["code"] == "SITE_BOUNDARY_UNWANTED" for f in access_findings(site, "بدون سور")))
+        site["boundary_wall"] = False
+        self.assertFalse(access_layout(site)["walls"])
+        self.assertFalse(access_findings(site, "بدون سور"))
+        _, doc = compile_gltf(model)
+        self.assertFalse(any(n["name"].startswith("SITE|boundary_wall|") for n in doc["nodes"]))
+        missing = {f["code"] for f in access_findings({"w": 20, "d": 25}, BRIEF)}
+        self.assertEqual(missing, {"SITE_BOUNDARY_MISSING", "SITE_GATES_PEDESTRIAN", "SITE_GATES_CAR", "SITE_STALL_COUNT"})
+        site["boundary_wall"] = True
+        site["boundary_wall_h"] = 1.2
+        self.assertIn("SITE_BOUNDARY_MISMATCH", [f["code"] for f in access_findings(site, BRIEF)])
+        self.assertFalse(any(f["severity"] == "error" for f in access_findings(site, BRIEF, advisory_only=True)))
+        del site["boundary_wall_h"]
+        self.assertIn("BOUNDARY_HEIGHT", access_layout(site)["problems"])
+
+    def test_ground_room_obstruction_and_aliases(self):
+        model = sample()
+        gate = model["site"]["features"][2]
+        gate["center"] = gate.pop("x")
+        self.assertEqual(survey(model["site"])[1][2]["a"], [20., 17.2])
+        model["floors"]["home"]["rooms"][0]["rect"] = [12, 14, 8, 8]
+        codes = {f["code"] for f in access_findings(model["site"], BRIEF, model=model)}
+        self.assertIn("SITE_BOUNDARY_ROOM", codes)
+        self.assertIn("SITE_STALL_ROOM", codes)
+        del gate["width"]
+        self.assertEqual(len(survey(model["site"])[1]), 2)
+        self.assertFalse(access_layout(model["site"])["walls"])
+
+    def test_overlaps_and_missing_coordinates(self):
+        for i, delta, code in [(1, {"span": [3.4, 5]}, "GATE_OVERLAP"), (2, {"x": 24}, "GATE_OUTSIDE"),
+                               (1, {"span": [0, 2]}, "GATE_CORNER"), (3, {"stalls": 2}, "STALL_NOT_MEASURED"),
+                               (3, {"stalls": [[13.8, 17.2, 5, 3]]*2}, "STALL_OVERLAP"),
+                               (3, {"stalls": [[14, 22, 5, 4]]}, "STALL_OUTSIDE")]:
+            site = sample()["site"]
+            site["features"][i].update(delta)
+            self.assertIn(code, access_layout(site)["problems"])
+            self.assertIn("SITE_"+code, [f["code"] for f in access_findings(site, BRIEF) if f["severity"] == "error"])
+
+
+DRAW = """
+import fs from 'node:fs';
+import vm from 'node:vm';
+import {clearLabelSpot, paintOrder} from './public/app/core/plan-labels.mjs';
+const code=fs.readFileSync('public/app/ui/connected-workspace.mjs','utf8');
+const source=code.slice(code.indexOf('const SITE_STYLE='),code.indexOf('// The rectangle on the wall centrelines'));
+const marks={walls:[],gates:[],stalls:[]};
+function svg(tag, attrs, parent) {
+  const {x,y,width,height,x1,y1,x2,y2}=attrs;
+  if(attrs['data-site-feature']==='boundary_wall')marks.walls.push([x,y,width,height]);
+  if(attrs['data-site-feature']==='gate')marks.gates.push([x1,y1,x2,y2]);
+  if(parent?.['data-site-feature']==='parking-stalls'&&tag==='rect')marks.stalls.push([x,y,width,height]);
+  return attrs;
+}
+const page=vm.createContext({svg,$:()=>null,clearLabelSpot,paintOrder});
+vm.runInContext(source.replace('export function siteFeatures','function siteFeatures'),page);
+const p=JSON.parse(fs.readFileSync(0,'utf8'));
+page.drawSiteFeatures(p.site,25,p.primitives.map(i=>i.rect_xz_m),p.site_access);
+process.stdout.write(JSON.stringify(marks));
+"""
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

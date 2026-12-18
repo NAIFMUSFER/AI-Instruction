@@ -63,9 +63,10 @@ export function installDecisions(panel,field,{guest=false,context=()=>({}),onSco
     node('p',body,(pending.length?'قرارات قبل التصميم ('+pending.length+'). ':'')+'المراجعة هنا مجانية. غيّر ما كتبته في الوصف أو عدّل اختياراتك هنا.').className='cw-muted';
     let more;
     for(const [i,q] of [...pending,...done].entries()){
-      if(i===3 && pending.length>3){
+      const shown=Math.max(3,pending.filter(q=>q.required).length);
+      if(i===shown && pending.length>shown){
         more=node('details',body);
-        node('summary',more,'بقية الأسئلة ('+(pending.length-3)+')');
+        node('summary',more,'بقية الأسئلة ('+(pending.length-shown)+')');
       }
       const answered=q.answer && q.id!==editing;
       const card=node('article',!answered&&more?more:body);
@@ -85,8 +86,8 @@ export function installDecisions(panel,field,{guest=false,context=()=>({}),onSco
       node('p',card,q.why);
       function apply(value,scope){
         if(field.value!==text){render();return;}
-        const next=decide(text,q.id,value);
-        try{validate(next);}catch(error){errorMessage(error.message);return;}
+        let next;
+        try{next=decide(text,q.id,value);validate(next);}catch(error){errorMessage(error.message);return;}
         history=[...history,{id:q.id,previous:q.answer??null,value}].slice(-40);
         editing=null;
         field.value=next;
@@ -97,11 +98,12 @@ export function installDecisions(panel,field,{guest=false,context=()=>({}),onSco
         focusCard(q.id);
       }
       for(const [label,value,scope] of q.options)button(card,label,()=>apply(value,scope));
-      if(!q.required){
+      if(!q.required||q.count){
         const custom=node('details',card);
         node('summary',custom,'أكتب اختياري');
         const input=node('input',custom);
-        input.type='text';input.maxLength=160;
+        input.type='text';input.maxLength=q.count?4:160;
+        if(q.count)input.inputMode='numeric';
         input.setAttribute('aria-label',q.label);
         const invalid=node('p',custom);
         invalid.setAttribute('role','alert');
@@ -111,7 +113,7 @@ export function installDecisions(panel,field,{guest=false,context=()=>({}),onSco
         };
         input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();save();}});
         button(custom,'استخدام اختياري',save);
-        if(q.id!=='frontage')button(card,'ما عندي تفضيل',()=>apply('ما عندي تفضيل'));
+        if(!q.required&&q.id!=='frontage')button(card,'ما عندي تفضيل',()=>apply('ما عندي تفضيل'));
       }
     }
   }
@@ -135,11 +137,11 @@ export function installDecisions(panel,field,{guest=false,context=()=>({}),onSco
       const {questions,warnings,conflict}=read();
       if(conflict)throw new Error(conflict);
       if(quick && warnings.length)throw new Error(warnings[0]);
-      const missing=questions.find(q=>q.required&&!q.options.some(([,v])=>v===q.answer));
+      const missing=questions.find(q=>q.required&&!(q.count?/^[1-9]\d{0,3}$/.test(q.answer||''):q.options.some(([,v])=>v===q.answer)));
       const scope=questions.find(q=>q.id==='scope');
       if(guest && scope?.answer && (scope.answer===scope.options[1][1] ? scope.n!==2 : scope.floors>0 && scope.n!==2*scope.floors))
         throw new Error('المسودة على جهازك ترسم شقتين في كل دور. لن نغيّر عددك. تابع بعد تسجيل الدخول أو عدّل الوصف.');
-      if(missing){render();throw new Error('حدّد نطاق العدد قبل التصميم. '+missing.label);}
+      if(missing){render();throw new Error((missing.id==='scope'?'حدّد نطاق العدد قبل التصميم. ':'نحتاج قرارك قبل التصميم. ')+missing.label);}
     }
   };
 }

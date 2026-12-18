@@ -1969,9 +1969,9 @@ addEventListener('resize',()=>{globalThis.window?.ACS?.requestGuestRender?.();ca
 let last=performance.now();
 /* ==================================================================
    الواقع الافتراضي — Meta Quest 3 وغيرها عبر WebXR
-   تمشي داخل المبنى بمقياس 1:1 حقيقي: ارتفاعك الفعلي، وأبعاد الغرف بالمتر.
+   معاينة من نقطة ثابتة. لا ينقل المتحكم المشاهد إلى سطح غير متحقق.
    ================================================================== */
-const vr={on:false, mode:'vr', turnCool:0, floorCool:0, snap:true, speed:2.6,
+const vr={on:false, mode:'vr', turnCool:0, snap:true,
           savedDetail:1, savedShadow:true, rays:[], maq:null, arSaved:null};
 
 function vrSetup(){
@@ -1984,7 +1984,7 @@ function vrSetup(){
     const grip=new THREE.Mesh(new THREE.BoxGeometry(0.04,0.04,0.12),
       new THREE.MeshStandardMaterial({color:0x1b1d21,roughness:0.5}));
     grip.position.z=0.03; c.add(grip);
-    c.addEventListener('selectstart',()=>vrTeleport(c));
+    c.addEventListener('selectstart',vrTeleport);
     player.add(c); vr.rays.push(c);
   }
 }
@@ -2000,34 +2000,19 @@ function vrRotate(a){
   player.position.add(c);
   player.rotation.y+=a;
 }
-/* الانتقال الفوري: صوّب بالذراع نحو الأرض واضغط الزناد */
-const vrRay=new THREE.Raycaster();
-function vrTeleport(ctrl){
-  if(!model) return;
-  if(vr.mode==='ar'){                       // في الماكيت: الزناد يعيد وضعه أمامك
-    if(vr.maq){ const c=camWorld();
-      const q=new THREE.Quaternion(); (renderer.xr.getCamera()).getWorldQuaternion(q);
-      const e=new THREE.Euler().setFromQuaternion(q,'YXZ');
-      vr.maq.position.set(c.x-Math.sin(e.y)*0.9, Math.max(c.y-0.85,0.2), c.z-Math.cos(e.y)*0.9); }
-    return;
-  }
-  const m=new THREE.Matrix4().identity().extractRotation(ctrl.matrixWorld);
-  vrRay.ray.origin.setFromMatrixPosition(ctrl.matrixWorld);
-  vrRay.ray.direction.set(0,0,-1).applyMatrix4(m);
-  const hits=vrRay.intersectObjects([model,...(ground?[ground]:[])],true)
-                  .filter(h=>h.object.visible);
-  if(!hits.length) return;
-  const p=hits[0].point, c=camWorld();
-  player.position.x += p.x-c.x;
-  player.position.z += p.z-c.z;
-  player.position.y  = Math.round(p.y*100)/100;      // ارتفاع أرضية نقطة الوصول
+// A mesh hit may be a wall, the roof, furniture or water. The legacy model
+// has no verified walkable surface. Only AR may move the tabletop model.
+function vrTeleport(){
+  if(!model||vr.mode!=='ar'||!vr.maq)return;
+  const c=camWorld(),q=new THREE.Quaternion();
+  renderer.xr.getCamera().getWorldQuaternion(q);
+  const e=new THREE.Euler().setFromQuaternion(q,'YXZ');
+  vr.maq.position.set(c.x-Math.sin(e.y)*.9,Math.max(c.y-.85,.2),c.z-Math.cos(e.y)*.9);
 }
-/* عصا التحكّم: يسار = مشي · يمين = التفاف/طيران · A صعود دور · B نزول دور */
 function vrStep(dt){
-  const s=renderer.xr.getSession(); if(!s) return;
-  const fh=(lastBuilding&&lastBuilding.floor_height)||3.2;
-  vr.turnCool=Math.max(0,vr.turnCool-dt); vr.floorCool=Math.max(0,vr.floorCool-dt);
-  const xc=renderer.xr.getCamera();
+  const s=renderer.xr.getSession(); if(!s||!Number.isFinite(dt)) return;
+  dt=Math.max(0,Math.min(.05,dt));
+  vr.turnCool=Math.max(0,vr.turnCool-dt);
   /* وضع الماكيت: العصي تدير المجسّم وتكبّره بدل أن تحرّكك */
   if(vr.mode==='ar'){
     for(const src of s.inputSources){
@@ -2044,31 +2029,16 @@ function vrStep(dt){
     }
     return;
   }
+  // Rotation about the headset preserves the eye position. No joystick
+  // translation, jumping floors, flight or teleport until there is a navmesh.
   for(const src of s.inputSources){
-    const gp=src.gamepad; if(!gp) continue;
-    const a=gp.axes, ax=(a.length>2?a[2]:a[0])||0, ay=(a.length>3?a[3]:a[1])||0;
-    const dz=v=>Math.abs(v)<0.18?0:v;
-    const sprint=(gp.buttons[1]&&gp.buttons[1].pressed)?2.6:1;
-    if(src.handedness==='left'){
-      const mx=dz(ax), my=dz(ay);
-      if(mx||my){
-        const q=new THREE.Quaternion(); xc.getWorldQuaternion(q);
-        const e=new THREE.Euler().setFromQuaternion(q,'YXZ');
-        const f=new THREE.Vector3(-Math.sin(e.y),0,-Math.cos(e.y));
-        const r=new THREE.Vector3(Math.cos(e.y),0,-Math.sin(e.y));
-        const sp=vr.speed*sprint*dt;
-        player.position.addScaledVector(f,-my*sp);
-        player.position.addScaledVector(r, mx*sp);
-      }
-    }else{
-      const tx=dz(ax), ty=dz(ay);
-      if(vr.snap){ if(Math.abs(tx)>0.7&&vr.turnCool<=0){ vrRotate(-Math.sign(tx)*Math.PI/6); vr.turnCool=0.28; } }
-      else if(tx) vrRotate(-tx*1.6*dt);
-      if(Math.abs(ty)>0.6) player.position.y -= ty*2.2*dt*sprint;   // طيران رأسي
-    }
-    const b=gp.buttons;
-    if(b[4]&&b[4].pressed&&vr.floorCool<=0){ player.position.y+=fh; vr.floorCool=0.35; }
-    if(b[5]&&b[5].pressed&&vr.floorCool<=0){ player.position.y-=fh; vr.floorCool=0.35; }
+    if(src.handedness!=='right'||!src.gamepad)continue;
+    const axes=src.gamepad.axes,tx=axes.length>2?axes[2]:axes[0];
+    if(!Number.isFinite(tx)||Math.abs(tx)<=.18||Math.abs(tx)>1)continue;
+    if(vr.snap){
+      if(Math.abs(tx)>.7&&vr.turnCool<=0){vrRotate(-Math.sign(tx)*Math.PI/6);vr.turnCool=.28;}
+    }else vrRotate(-tx*1.6*dt);
+    break;
   }
 }
 /* وضع الماكيت (Passthrough): المبنى مصغَّر على طاولتك في غرفتك الحقيقية */
@@ -2111,10 +2081,12 @@ function vrEnter(){
     statusEl.textContent='وضع الماكيت (Passthrough) — المبنى مصغّر أمامك في غرفتك · '
       +'العصا اليمنى تدوّره · الزناد يعيد وضعه أمامك.';
   }else{
-    player.position.set(bounds.c.x, 0, bounds.c.z+Math.min(bounds.r*0.55,14));
+    const box=model?new THREE.Box3().setFromObject(model):null;
+    const z=Number.isFinite(box?.max.z)?box.max.z:bounds.c.z+bounds.r;
+    player.position.set(bounds.c.x,0,z+1.5);
+    vr.turnCool=0;
     headLamp.intensity=28;
-    statusEl.textContent='وضع VR فعّال — العصا اليسرى للمشي · اليمنى للالتفاف · '
-      +'الزناد للانتقال · A/B لتغيير الدور.';
+    statusEl.textContent='معاينة ثابتة بالنظّارة. استخدم العصا اليمنى للالتفاف وابق في مكانك.';
   }
 }
 function vrExit(){
@@ -2175,7 +2147,6 @@ function arabicXRButton(button){
     }).catch(()=>{});
   }).catch(()=>{ st.textContent='تعذّر فحص دعم النظارة.'; });
   document.getElementById('vrSnap').onchange=e=>{ vr.snap=e.target.checked; };
-  document.getElementById('vrSpeed').oninput=e=>{ vr.speed=+e.target.value/10; };
 })();
 
 let last2=performance.now();
@@ -4506,4 +4477,4 @@ const lastBuildingRef = () => lastBuilding;
 Object.assign(__ACS_LATE, { camera, lastBuilding, lastBuildingRef, model, modelRef, orbit, setSun });
 
 
-export { ACS_APPLY_CONTRACT, ACS_APPLY_MIN_KEPT, floorLabel, ACS_LAST_APPLY, acsApplyBuilding, acsApplyFirstFrame, acsApplyTicket, _acsErrorSite, _acsStackHead, _acsZonesAsked, ACS_CODE_HINT, ACS_DIAG_KEYS, ACS_ERR_HINT, ACS_FAIL, ACS_LAST_CALL, ACS_LAST_FAILURE, ACS_NET, ACS_TRANSPORT_CLASSES, AR_COLORS, COLOR_SWATCH, EXAMPLE, MEAS_MAT, SRV_OK, TOOL, VIEWS, _acsBuildSha, _acsFin, _acsPixelProbe, _acsRendererName, acsFail, acsGenerateFromServer, addMarker, addMeasurePoint, apiURL, applyAllBtn, applyClip, applyDoorTex, applyFinish, applySunStudy, applyWalkCamera, arRestore, arScale, bounds, buildFloors, buildLayers, buildLocal, camWorld, camera, canvasToBlob, checkServer, clearMeasure, clip, decorateRoom, detectColor, detectSurface, dl, doorMeshes, doorTexture, drawTracer, drop, dxfToBuilding, ensureGround, esc, fileToImage, floorSel, floorsFound, flsInfoCard, fly, flyStep, flyTo, fmt, ground, handleImport, headLamp, infoEl, infoQuickColors, isolateTemplate, keys, last, last2, lastBuilding, loadPdfJs, markView, measure, mepInfoCard, meshesOfRoom, mode, model, mouse, noteMarkers, noteModal, noteMode, notePoint, noteTarget, notes, offerTracer, openNote, openTracer, orbit, pdfFirstPage, pdfPagesToBlobs, pdfText, photoApplied, pickedType, planToLLM, player, ray, real, rebuildMarkers, registry, renderNotes, resetClip, roomOfTag, setClip, setMeasureHUD, setMode, setModel, setSun, showApprovedModel, approvedModelState, setTool, shadeBy, showCoverage, showReport, showTab, srvPill, srvURL, startWalk, stopWalk, structInfoCard, sunAngles, sunStudy, tagOf, texRepeatEl, texTargetEl, tourStep, tourT, trCanvas, trCtx, trImg, trPos, trRooms, trStart, trView, updTrCount, updateVis, useDoorImage, viewPose, vr, vrEnter, vrExit, vrRay, vrRotate, vrSetup, vrStep, vrTeleport, walkHUD, walkLook, walkMove, walkState, walkStep, wrapBuilding };
+export { ACS_APPLY_CONTRACT, ACS_APPLY_MIN_KEPT, floorLabel, ACS_LAST_APPLY, acsApplyBuilding, acsApplyFirstFrame, acsApplyTicket, _acsErrorSite, _acsStackHead, _acsZonesAsked, ACS_CODE_HINT, ACS_DIAG_KEYS, ACS_ERR_HINT, ACS_FAIL, ACS_LAST_CALL, ACS_LAST_FAILURE, ACS_NET, ACS_TRANSPORT_CLASSES, AR_COLORS, COLOR_SWATCH, EXAMPLE, MEAS_MAT, SRV_OK, TOOL, VIEWS, _acsBuildSha, _acsFin, _acsPixelProbe, _acsRendererName, acsFail, acsGenerateFromServer, addMarker, addMeasurePoint, apiURL, applyAllBtn, applyClip, applyDoorTex, applyFinish, applySunStudy, applyWalkCamera, arRestore, arScale, bounds, buildFloors, buildLayers, buildLocal, camWorld, camera, canvasToBlob, checkServer, clearMeasure, clip, decorateRoom, detectColor, detectSurface, dl, doorMeshes, doorTexture, drawTracer, drop, dxfToBuilding, ensureGround, esc, fileToImage, floorSel, floorsFound, flsInfoCard, fly, flyStep, flyTo, fmt, ground, handleImport, headLamp, infoEl, infoQuickColors, isolateTemplate, keys, last, last2, lastBuilding, loadPdfJs, markView, measure, mepInfoCard, meshesOfRoom, mode, model, mouse, noteMarkers, noteModal, noteMode, notePoint, noteTarget, notes, offerTracer, openNote, openTracer, orbit, pdfFirstPage, pdfPagesToBlobs, pdfText, photoApplied, pickedType, planToLLM, player, ray, real, rebuildMarkers, registry, renderNotes, resetClip, roomOfTag, setClip, setMeasureHUD, setMode, setModel, setSun, showApprovedModel, approvedModelState, setTool, shadeBy, showCoverage, showReport, showTab, srvPill, srvURL, startWalk, stopWalk, structInfoCard, sunAngles, sunStudy, tagOf, texRepeatEl, texTargetEl, tourStep, tourT, trCanvas, trCtx, trImg, trPos, trRooms, trStart, trView, updTrCount, updateVis, useDoorImage, viewPose, vr, vrEnter, vrExit, vrRotate, vrSetup, vrStep, vrTeleport, walkHUD, walkLook, walkMove, walkState, walkStep, wrapBuilding };

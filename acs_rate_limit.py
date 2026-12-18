@@ -971,11 +971,16 @@ class SharedWindows(object):
             code = _safe_code(exc)
             raise self._fall_back(SHARED_NOT_INSTALLED if code == SHARED_MISSING_CODE
                                   else SHARED_UNREACHABLE, code) from None
+        return self.record(out)
+
+    def record(self, out, *, job=False):
+        """Record a shared decision, including one returned by atomic job admission."""
         allowed = out.get("allowed") if isinstance(out, dict) else None
         scope = out.get("scope") if isinstance(out, dict) else None
         wait = out.get("retry_after") if isinstance(out, dict) else None
         if type(allowed) is not bool or (not allowed and (
-                scope not in _SHARED_SCOPES or type(wait) is not int or wait < 1)):
+                (scope not in _SHARED_SCOPES and not (job and scope == "edit_day"))
+                or type(wait) is not int or wait < 1)):
             raise self._fall_back(SHARED_UNREACHABLE, "MALFORMED_ANSWER")
         with self._lock:
             self._state = SHARED_ACTIVE
@@ -1090,6 +1095,23 @@ class RateLimiter(object):
             if type(extra) is int and 0 < extra <= 1000:
                 limits[key] += extra
         return limits
+
+    def probe_job(self, identity, kind, allowance):
+        """Probe without spending. The job's INSERT will take the shared windows."""
+        limits = self._limits_with(allowance)
+        return self._check_local(identity, kind, None, consume=False, limits=limits), limits
+
+    def record_job(self, identity, kind, limits, answer):
+        """Only mirror committed jobs locally. A race on the local mirror must
+        never strand a job PostgreSQL already admitted and counted."""
+        allowed, wait, scope = self.shared.record(answer, job=True)
+        if not allowed:
+            return self._decision(False, ACS_RATE_LIMITED, wait, scope, self._message(scope, wait))
+        try:
+            self._check_local(identity, kind, None, limits=limits)
+        except RateLimitError as exc:
+            self._backend_failure(exc)
+        return self._decision(True)
 
     def check(self, identity, kind=KIND_GEN, now=None, store=None, allowance=None):
         """القرار المُهيكل. `now` يُحقن للحتمية (اختبار بلا نوم).

@@ -237,6 +237,8 @@ SITE_LAYERS = {
                     "svg": "#8db27a", "fill": "#e2eed6"},
     "A-SITE-POOL": {"desc": "Site: pools (outline and water)", "aci": 141, "lw": 0.25, "lt": "CONTINUOUS",
                     "svg": "#2b7bb9", "fill": "#cfe6f5"},
+    "A-SITE-WALL": {"desc": "Site: perimeter wall", "aci": 7, "lw": 0.35, "lt": "CONTINUOUS", "svg": "#36495b"},
+    "A-SITE-PARK": {"desc": "Site: parking stalls", "aci": 8, "lw": 0.18, "lt": "CONTINUOUS", "svg": "#5d6670"},
     "A-SITE-GATE": {"desc": "Site: gates on the plot line", "aci": 7, "lw": 0.7, "lt": "CONTINUOUS", "svg": "#33463c"},
     "A-SITE-IDEN": {"desc": "Site: feature names and pool sizes", "aci": 2, "lw": 0.18, "lt": "CONTINUOUS",
                     "svg": "#14507a"},

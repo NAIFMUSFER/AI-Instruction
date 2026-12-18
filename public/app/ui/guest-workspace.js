@@ -1,3 +1,4 @@
+import {carryGuestBrief} from './guest-brief-transfer.mjs';
 import { installDecisions } from './brief-decisions.mjs';
 /* Public, local-only workspace. No auth identity, provider call or cloud upload.
    The design stays on this device; only the anonymous journey steps leave
@@ -718,25 +719,8 @@ async function openGuestWorkspace() {
     $(id)?.addEventListener('input', () => { A.guestFieldPreference = {}; if (!confirmCard.hidden) hideConfirm(); });
   // Review finding 22: the first character the visitor types in the brief, or a file he opens.
   $('descText')?.addEventListener('input', event => { if (event.isTrusted && event.target.value.trim()) journey('brief_started', { surface: 'visitor' }); });
-  // Audit UXF-08: a visitor who wrote a brief and signs up from any sign-in link (the top
-  // «دخول», «تسجيل الدخول», the ways list), not only from the designer's invitation, finds
-  // it in the designer's brief. It stays in this browser, as the invitation's does; a link
-  // that opens an example carries none. The box holds only the visitor's own words.
-  document.addEventListener('click', event => {
-    const link = event.target?.closest?.('a[href^="/?signin=1"]');
-    if (!link) return;
-    const example = /[?&]example=/.test(link.getAttribute('href') || '');
-    const brief = example ? '' : ($('descText')?.value || '').trim();
-    try {
-      sessionStorage.removeItem('acs_carry_brief');
-      if (brief) sessionStorage.setItem('acs_carry_brief', brief);
-    } catch (e) {
-      if (brief) {
-        event.preventDefault();
-        feedbackMessage('تعذّر نقل وصفك. انسخه أولًا ثم افتح الدخول من تبويب جديد.');
-      }
-    }
-  }, true);
+  // Audit UXF-08: the visitor may choose any sign-in link.
+  document.addEventListener('click', event => carryGuestBrief(event,$('descText'),feedbackMessage), true);
   const upload = $('impFile');
   upload.addEventListener('change', () => { if (upload.files?.length) journey('brief_started', { surface: 'visitor' }); });
   upload.accept = '.json,.dxf,application/json';

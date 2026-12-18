@@ -83,24 +83,28 @@ assert.ok(guest.includes("dwelling.textContent = 'عمارة سكنية'"),'the 
 console.log('PASS: the start sheet says what the device draws and where a house is designed');
 
 const workspace=fs.readFileSync('public/app/ui/connected-workspace.mjs','utf8');
-assert.ok(workspace.includes("const carried=carriedBrief(),brief=$('cwBrief');"),'the signed-in page reads the carried brief');
-assert.ok(workspace.includes("if(carried&&brief&&!brief.value.trim()){brief.value=carried;"),'only into an empty description');
-// Only the sign-in tab may carry a description, once. No cross-account local fallback.
-const carryFrom=workspace.indexOf('function carriedBrief(){'),carryTo=workspace.indexOf('\n}\n',carryFrom)+3;
-assert.ok(carryFrom>0&&carryTo>carryFrom,'the carried brief is read in one place');
-const readCarry=({session,local})=>{
-  const stores={session:new Map(session?[['acs_carry_brief',session]]:[]),local:new Map(local?[['acs_carry_brief',local]]:[])};
+assert.ok(workspace.includes('const offerGuest=bindGuestBrief(projectId);'),'the signed-in page claims a transfer for its opening project');
+assert.ok(workspace.includes('offerGuest?.(briefEditor,editRequest);'),'the signed-in page offers the transfer explicitly');
+const transfer=fs.readFileSync('public/app/ui/guest-brief-transfer.mjs','utf8').replaceAll('export function','function');
+const readCarry=({session,local,stamp=JSON.stringify({at:Date.now()}),opener})=>{
+  const stores={session:new Map(session?[['acs_carry_brief',session],['acs_carry_origin',stamp]]:[]),local:new Map(local?[['acs_carry_brief',local]]:[])};
   const storage=map=>({getItem:k=>map.has(k)?map.get(k):null,removeItem:k=>map.delete(k)});
-  const context=vm.createContext({sessionStorage:storage(stores.session),localStorage:storage(stores.local),JSON,Date,Number});
-  vm.runInContext(workspace.slice(carryFrom,carryTo).replace('function carriedBrief','globalThis.carriedBrief=function'),context);
-  return {brief:context.carriedBrief(),left:stores.session.size+stores.local.size};
+  const context=vm.createContext({sessionStorage:storage(stores.session),localStorage:storage(stores.local),JSON,Date,Number,opener});
+  vm.runInContext(transfer,context);
+  const brief=context.takeGuestBrief()?.text||'';
+  assert.equal(context.takeGuestBrief(),null,'cannot replay the same transfer');
+  return {brief,left:stores.session.size+stores.local.size};
 };
+for(const stamp of [null,'{','{}',JSON.stringify({at:Date.now()-16*60*1000}),JSON.stringify({at:Date.now()+60*1000}),JSON.stringify({at:Date.now(),entry:'foreign'})]){
+  assert.deepEqual(readCarry({session:'وصف',stamp}),{brief:'',left:0},'expired, future, unrelated or damaged stamp');
+}
+assert.deepEqual(readCarry({session:'وصف',opener:{}}),{brief:'',left:0},'a copied window cannot use the transfer');
 assert.deepEqual(readCarry({session:'عمارة على أرض ٢٠×٢٥'}),{brief:'عمارة على أرض ٢٠×٢٥',left:0});
 assert.deepEqual(readCarry({local:JSON.stringify({brief:'عمارة على أرض ٢٠×٢٥',at:Date.now()-3600e3})}),{brief:'',left:0},'an unrelated tab must not consume the brief');
 assert.deepEqual(readCarry({local:JSON.stringify({brief:'قديم',at:Date.now()-2*864e5})}),{brief:'',left:0},'a copy older than a day is dropped');
 assert.deepEqual(readCarry({local:'{not json'}),{brief:'',left:0},'a damaged copy is dropped');
 assert.deepEqual(readCarry({}),{brief:'',left:0});
-console.log('PASS: the carried brief fills an empty description once, in this tab or the one a confirmation e-mail opens');
+console.log('PASS: the sign-in tab claims a recent brief only once, without any cross-tab fallback');
 
 // Audit UXF-08: a visitor who wrote a brief and signed up from the top «دخول» or the ways
 // list lost it; only the designer's invitation carried it. Any sign-in link now does, unless
@@ -108,19 +112,24 @@ console.log('PASS: the carried brief fills an empty description once, in this ta
 {
   const from=guest.indexOf('  // Audit UXF-08'),to=guest.indexOf("  const upload = $('impFile');",from);
   assert.ok(from>0&&to>from,'the sign-in carry is found');
-  const run=(brief,href)=>{
+  const run=(brief,href,options={})=>{
     const store=new Map(),kept=new Map();let listener=null;
     const link={getAttribute:()=>href};
-    const context=vm.createContext({Date,JSON,
+    const context=vm.createContext({Date,JSON,feedbackMessage:assert.fail,
       $:id=>id==='descText'?{value:brief}:null,
       sessionStorage:{removeItem:k=>store.delete(k),setItem:(k,v)=>store.set(k,v)},localStorage:{setItem:(k,v)=>kept.set(k,v)},
       document:{addEventListener:(type,fn,capture)=>{assert.equal(type,'click');assert.equal(capture,true,'it runs before the link leaves');listener=fn;}}});
+    vm.runInContext(transfer,context);
     vm.runInContext(guest.slice(from,to),context);
-    listener({target:{closest:selector=>href&&href.startsWith('/?signin=1')&&selector==='a[href^="/?signin=1"]'?link:null}});
+    listener({...options,target:{closest:selector=>href&&href.startsWith('/?signin=1')&&selector==='a[href^="/?signin=1"]'?link:null}});
     return {store,kept};
   };
   const top=run('  فيلا دورين: مجلس رجال ومطبخ مفتوح  ','/?signin=1');
   assert.equal(top.store.get('acs_carry_brief'),'فيلا دورين: مجلس رجال ومطبخ مفتوح');
+  assert.ok(JSON.parse(top.store.get('acs_carry_origin')).at>0,'time-bound');
+  for(const modified of [{ctrlKey:true},{metaKey:true},{shiftKey:true},{button:1},{defaultPrevented:true}]){
+    assert.equal(run('وصف','/?signin=1',modified).store.size,0,'opening another tab leaves no copy in this one');
+  }
   assert.equal(top.kept.size,0,'nothing in shared storage');
   assert.equal(run('عمارة سكنية','/?signin=1&signup=1').store.get('acs_carry_brief'),'عمارة سكنية','«ابدأ مجانًا» carries it too');
   assert.equal(run('عمارة سكنية','/?signin=1&example=apartment-20x25').store.size,0,'a link that opens an example carries none');

@@ -2040,11 +2040,21 @@ function warehouseUnsupported(message){
 }
 function whText(txt){ return normDigits(stripBidi(String(txt||''))); }
 /* الارتفاع الصافي: «الارتفاع الصافي 11 متر» و«بارتفاع صافي ١٠ م» و«clear height 9 m». */
+function whHeights(txt){
+  const t=whText(txt).replace(/[ً-ْـ]/g,''), clear=new Set(), wall=new Set();
+  const pattern=/(?:(?:ارتفاع(?:ه|ها)?\s*(?:داخلي\s+)?(?:ال)?(?:صاف[يى]?|داخلي|clear)?\s*(?:لل[ء-ي]+)?)|clear\s*height)\s*(?:[:=]|هو|حوالي|تقريبا|of)?\s*(\d+(?:[.،,]\d+)?)(?!\d)\s*(مليمتر|سنتيمتر|مم|سم|متر[ا]?|امتار|أمتار|م|mm|cm|met(?:re|er)s?|m|ft|feet|قدم)?(?![\p{L}\p{N}²])/giu;
+  for(const m of t.matchAll(pattern)){
+    if(/(?:بدون|بلا|لا أريد|ما أبي|no|without)\s+(?:ال)?$/i.test(t.slice(Math.max(0,m.index-24),m.index))) continue;
+    const u=m[2]||'';
+    const scale=/^(?:مم|مليمتر|mm)$/i.test(u) ? .001 : /^(?:سم|سنتيمتر|cm)$/i.test(u) ? .01 : /^(?:قدم|ft|feet)$/i.test(u) ? .3048 : 1;
+    const metres=Number(m[1].replace(/[،,]/,'.'))*scale;
+    (/صاف|clear/i.test(m[0])?clear:wall).add(Number(metres.toFixed(6)));
+  }
+  return {clear:[...clear],wall:[...wall]};
+}
 function warehouseClearHeight(txt){
-  const t=whText(txt);
-  const m=t.match(/ارتفاع(?:ه|ها)?\s*(?:ال)?(?:صاف(?:ي|ى|ٍ)?|داخلي|clear)?\s*(?:لل[؀-ۿ]+)?\s*(?:[:=]|هو|حوالي|تقريب(?:اً|ا)?)?\s*(\d{1,2}(?:\.\d+)?)(?!\d)\s*(?:م|متر|m)?(?![\d\u0621-\u064A\u0671-\u06D3])/)
-        ||t.match(/clear\s*height\s*(?:of\s*)?(\d{1,2}(?:\.\d+)?)/i);
-  return m?+m[1]:null;
+  const {clear,wall}=whHeights(txt);
+  return clear[0]??wall[0]??null;
 }
 function whCity(t){
   let best=null;
@@ -2374,6 +2384,32 @@ const WH_CHARGE_RE=/(?:شحن|شواحن|شاحن)(?=\s*(?:لل|ل|ال)?(?:را
 const WH_PARK_RE=new RegExp('(?:مواقف|موقف|ركن)\\s*(?:(?:\\d{1,2}|'+Object.keys(AR_NUM).sort((a,b)=>b.length-a.length).join('|')+')\\s+)?(?:لل|ل|ال)?(?:رافع|فورك)'
   +'|(?:شحن|شواحن|شاحن)\\s*(?:لل|ل|ال)?(?:رافع|بطاري|فورك)|forklifts?\\s+(?:parking|charging)|(?:parking|charging)\\s+(?:for\\s+)?(?:the\\s+)?forklifts?|battery\\s+charging','i');
 function whMaskCharging(t){ return t.replace(WH_CHARGE_RE,m=>' '.repeat(m.length)); }
+// Equipment count belongs to the noun. «ممر الرافعات ٤ م» measures an aisle.
+// An answer appended to the original brief resolves the plural once.
+function whFleet(t,cmap){
+  const counts=new Set(), words=Object.keys(AR_NUM).join('|');
+  const number=new RegExp('(?<![\\p{L}\\p{N}.×])(?:و|ب|ل)?(\\d+(?:\\.\\d+)?|'+words+')\\s*$','u');
+  const names=/(?<![\p{L}\p{N}])(?:و|ب|ل)?(?:ال|ل)?(رافع(?:ة|ه|ات|تان|تين)|forklifts?)(?![\p{L}\p{N}])/giu;
+  let plural=false, excluded=false;
+  for(const m of t.matchAll(names)){
+    const head=t.slice(Math.max(0,m.index-48),m.index), tail=t.slice(m.index+m[0].length,m.index+m[0].length+42);
+    const noun=m[1].toLowerCase(), count=number.exec(head);
+    const except=/(?:إلا|الا|باستثناء|except)\s*(?:\d+\s*)?$/iu.test(head);
+    if (!count && (/(?:ممر(?:ات)?|شحن|شواحن|مسار(?:ات)?|حرك[ةه]|لشحن|aisles? for|charging)\s*$/i.test(head)
+        || /^\s+(?:parking|aisles?|lanes?|charging|routes?)\b/i.test(tail))) continue;
+    if(negatedAt(cmap,m.index)&&!except){ excluded=true; continue; }
+    if(except) excluded=false;
+    const following=/^\s*(?:عددها|بعدد|[:=])?\s*(\d+(?:\.\d+)?)(?!\d|\.\d|\s*(?:طن|متر|م(?![ء-ي])|tons?\b|m\b|[×x]))/iu.exec(tail);
+    if(count) counts.add(AR_NUM[count[1]]??Number(count[1]));
+    else if(following && /(?:عدد|count)\s*$/i.test(head)) counts.add(Number(following[1]));
+    else if(/(?:تين|تان)$/.test(noun)) counts.add(2);
+    else if(noun==='رافعات'||noun==='forklifts') plural=true;
+    else counts.add(1);
+  }
+  const count=counts.size?[...counts][0]:null;
+  const conflict=counts.size>1 || (count!==null&&(excluded||!Number.isInteger(count)||count<1||count>SCENE_LIMITS.max_object_count));
+  return {count,conflict,unknown:plural&&count===null,excluded};
+}
 /* مواقف الرافعات إن طُلبت: عددها الملاصق لها («موقف لرافعتين»، «مواقف ٣ رافعات») أو عدد
    الرافعات المذكور في الوصف، وإلا اثنان افتراضاً معلناً. */
 function whParking(t,cmap){
@@ -2390,7 +2426,8 @@ function whParking(t,cmap){
   let n=count(clause), source='brief';
   if(n==null) for(const s of whClauses(t)){ if(!/رافع|forklift/i.test(s)||negatedAt(cmap,t.indexOf(s))) continue; n=count(s); if(n!=null) break; }
   if(n==null||n<1){ n=2; source='assumption'; }
-  return {count:Math.min(n,20), count_source:source, charging, clause};
+  if(n>20) warehouseAsk('يتّسع التوزيع المحلي لعشرين موقف رافعة كحد أقصى. راجع عدد المواقف أو اطلب توزيعًا خاصًا.',['forklift_parking']);
+  return {count:n, count_source:source, charging, clause};
 }
 /* مسار المناولة (المراجعة ٠٦): أرصفة الاستلام ← الفحص ← التخزين ← الالتقاط وتجهيز الشحن ←
    أرصفة الصادر، ما في المخطط منها بهذا الترتيب. مرحلتان متتاليتان متصلتان إذا تشاركت منطقتان
@@ -2509,6 +2546,9 @@ function warehouseFromText(txt, W, D, opt){
   opt=opt||{}; const t=whText(txt);
   W=acsSpan(W,100,20,'text.site_w'); D=acsSpan(D,60,15,'text.site_d');
   const found=[], excluded=[], cmap=clauseMap(t);
+  const fleet=whFleet(t,cmap);
+  if(fleet.conflict)
+    warehouseAsk('ما العدد الإجمالي للرافعات؟ اكتب عددًا صحيحًا واحدًا أو اكتب «بدون رافعات».',['forklift_count']);
   // «شحن الرافعات» شحن بطارياتها: لا يُقرأ تجهيزاً للشحن ولا جهةً أو أرصفةً للشحن (المراجعة ٠٦)
   const tz=whMaskCharging(t);
   for(const Zd of ZONE_LIB){
@@ -2535,6 +2575,8 @@ function warehouseFromText(txt, W, D, opt){
   const insideYard=/ساح[ةه]\s+داخل\s+(?:ال)?[أا]رض|yard\s+inside\s+(?:the\s+)?plot/i.test(t);
   if(!found.length && insideYard)
     warehouseAsk('طلبت ساحة داخل الأرض. حدّد عمق الساحة وجهتها وأرصفة الاستلام أو الشحن المطلوبة، حتى نحسب المساحة المتاحة للمبنى داخل الأرض.',['yard']);
+  if(!found.length && (fleet.unknown||fleet.count||warehouseClearHeight(t)!=null))
+    warehouseAsk('ما مناطق التشغيل المطلوبة داخل المستودع؟ حدّدها حتى نراجع مساحة المعدات والارتفاع دون الرجوع إلى المثال.',['zones']);
   if(!found.length) return null;
   const cold=found.find(f=>f.id==='cold_storage'), pal=found.find(f=>f.id==='pallet_storage');
   if(cold&&pal&&/مستودع|warehouse/i.test(cold.clause)){ found.splice(found.indexOf(pal),1); cold.ar='تخزين بالتات مبرّد'; }
@@ -2572,13 +2614,25 @@ function warehouseFromText(txt, W, D, opt){
   // (المراجعة ٠٦). والعرض الصافي بين الوجوه المشطّبة: عند جدار يُزاد نصف سماكته (0.25 م).
   const LW=facts.aisle||3.4, face=facts.aisle?0.125:0;
   const parking=whParking(t,cmap);
+  if(fleet.unknown) assume('لم يُحدّد عدد الرافعات. لم نرسم رافعات افتراضية. اكتب عدد الرافعات المطلوب للمسودة.');
+  if(fleet.count) assume('تمثيل الرافعات توضيحي. راجع أبعاد كل رافعة ومناورتها ومسافة الأمان من بيانات المصنّع.');
   if(parking&&parking.excluded) excluded.push('مواقف الرافعات');
   const park=parking&&!parking.excluded?{id:'forklift_parking',ar:parking.charging?'مواقف الرافعات وشحنها':'مواقف الرافعات',
     role:'charging',kind:'park',color:'#84cc16',count:parking.count,clause:parking.clause}:null;
   if(park&&parking.count_source==='assumption') assume('افتراض: موقفان للرافعات لأن عددها لم يُذكر — اذكر عدد الرافعات.');
-  let H=+opt.clear||facts.clear||null;
-  if(!H){ H=WH_DEF.clear_h_m; assume('افتراض: ارتفاع صافٍ '+H+' م لأنه لم يُذكر.'); }
-  if(H<4||H>18){ assume('تنبيه: الارتفاع الصافي '+H+' م خارج المدى المدعوم 4–18 م وقُصّ إليه.'); H=Math.max(4,Math.min(H,18)); }
+  const heights=whHeights(t);
+  if(heights.clear.length>1||heights.wall.length>1||(+opt.clear&&facts.clear!=null&&+opt.clear!==facts.clear))
+    warehouseAsk('ورد أكثر من ارتفاع. ما الارتفاع الصافي المطلوب لصالة المستودع بالمتر؟',['clear_height']);
+  const requestedClear=heights.clear[0]??(heights.wall.length?null:(+opt.clear||null));
+  const H=heights.wall[0]??requestedClear??WH_DEF.clear_h_m;
+  if(H<4||H>18||requestedClear!=null&&(requestedClear<4||requestedClear>18))
+    warehouseAsk('يدعم هذا التوزيع ارتفاعًا من ٤ إلى ١٨ م. راجع الارتفاع المطلوب أو اطلب مراجعة متخصصة. لن نغيّر الارتفاع تلقائيًا.',['clear_height']);
+  if(requestedClear!=null&&H<requestedClear)
+    warehouseAsk('ارتفاع الجدار أقل من الارتفاع الصافي المطلوب. راجع القياسين قبل رسم المستودع.',['clear_height']);
+  if(requestedClear!=null)
+    assume('تعذّر التحقق من الارتفاع الصافي المطلوب '+requestedClear+' م. ارتفاع الجدار في المسودة '+H+' م. يلزم قياس الخلوص من الأرضية إلى أدنى عائق من السقف والإنشاء والخدمات.');
+  else if(!heights.wall.length) assume('افتراض: ارتفاع الجدار '+H+' م. الارتفاع الصافي غير متحقق.');
+  else assume('ارتفاع الجدار '+H+' م. حدّد الارتفاع الصافي المطلوب إذا كان يؤثر على التخزين.');
   const apron=facts.apron!=null?facts.apron:WH_DEF.apron_m;
   if(facts.apron==null&&(hasRecv||hasShip))
     assume('افتراض: ساحة شاحنات بعمق '+apron+' م أمام كل ضلع فيه أرصفة — يحددها مهندس المرور حسب نوع الشاحنة ومناورتها.');
@@ -2944,9 +2998,10 @@ function warehouseFromText(txt, W, D, opt){
       plot_source:dims.plot?dims.plot.source:'derived_from_building', size_note:sizeNote,
       equipment, equipment_source:facts.equipment?'brief':'assumption', rack_aisle_m:A, rack_aisle_source:facts.aisle?'brief':'assumption',
       main_aisle_m:C, forklift_lane_m:LW, forklift_lane_source:facts.aisle?'brief':'assumption', handling_route:route,
-      forklift_parking:park?{zone:park.id,count:park.count,count_source:parking.count_source}:null, rack_block_max_m:WH_DEF.block_max_m, rack_rows:rowsZone?{zone:rowsZone.id,count:rowsZone.rows,source:'brief'}:null, clear_height_m:H, clear_height_source:(+opt.clear||facts.clear)?'brief':'assumption',
+      forklift_parking:park?{zone:park.id,count:park.count,count_source:parking.count_source}:null, rack_block_max_m:WH_DEF.block_max_m, rack_rows:rowsZone?{zone:rowsZone.id,count:rowsZone.rows,source:'brief'}:null,
+      clear_height_m:requestedClear, clear_height_source:requestedClear!=null?'brief':'unstated', clear_height_verified:false,
       personnel_and_exit_doors:doorsInfo.doors.length, assumptions:assumptions.slice(),
-      not_verified:['fire_protection','civil_defense_exits','structural','traffic','setbacks']}};
+      not_verified:['clear_height',...(fleet.unknown?['forklift_count']:[]),'fire_protection','civil_defense_exits','structural','traffic','setbacks']}};
   if(facts.city) meta.city=facts.city;
   return {building:{meta, site:{w:whQ(SW),d:whQ(SD)}, floor_height:H+1, wall_h:H, wall_t:0.25,
     levels:[{index:0,name:'الأرضي',template:'ops'}], floors:{ops:{rooms:placed}}},
@@ -2990,8 +3045,10 @@ function objectsFromText(txt){
   const t = normDigits(stripBidi(txt||''));
   const tl = t.toLowerCase();                 // مطابقة حروف لاتينية بلا حساسية لحالة الأحرف (AMR)
   const cmap = clauseMap(t);
+  const fleet=/مستودع|warehouse/i.test(t)?whFleet(t,cmap):null;
   const matches = [], excluded = [], covered = [];
   for(const ent of _OBJ_ALL_KEYS){
+    if(fleet&&ent.kind==='forklift') continue;
     // المؤنّث المنتهي بـ«ة»: الجمع/المثنّى يبدّل الـة تاءً (سيارة→سيارتان/سيارات، رافعة→رافعتان)
     const fem = /ة$/.test(ent.key);
     const stem = fem ? ent.key.slice(0,-1) : ent.key;
@@ -3023,6 +3080,8 @@ function objectsFromText(txt){
       matches.push({kind:ent.kind, at:at, count:n});
     }
   }
+  if(fleet?.count&&!fleet.conflict) matches.push({kind:'forklift',at:t.search(/رافع|forklift/i),count:fleet.count});
+  if(fleet?.excluded) excluded.push('رافعات');
   // دمج النوع الخاص مع أبيه العامّ المجاور (≤14 حرفاً)
   for(const sp of matches){
     const par = OBJ_PARENT[sp.kind]; if(!par) continue;
@@ -3149,7 +3208,56 @@ function objCoverage(objects){
   // مصدرها نص العميل مباشرةً ⇒ source=user (إثبات مصدر، لا ادّعاء مطابقة كود)
   return (objects||[]).map(o=>({
     req:(o.count>1?o.count+' ':'')+(OBJ_KIND_AR[o.kind]||o.kind),
-    where:'المشهد', how:'مُثِّل كمجسّم ثلاثي الأبعاد بأبعاده وعدده', source:PROV.USER}));
+    where:'المشهد', how:'تمثيل توضيحي. تُراجع الأبعاد والعدد والمواضع في النموذج.', source:PROV.USER}));
+}
+// Unparked demonstrators use empty cells on the open floor, never the
+// envelope's origin (often a dock). The cell covers the front forks, which
+// project 0.45 m past the nominal depth in buildObject. No turning radius
+// or manufacturer's safety clearance is inferred from this placement.
+function whFleetPositions(rooms,objects){
+  const pending=objects.filter(o=>['forklift','reachtruck'].includes(objKind(o)));
+  if(!pending.length) return objects;
+  const count=pending.reduce((s,o)=>s+(o.count||1),0);
+  const openings=[];
+  for(const room of rooms){
+    if(!room.rect) continue;
+    const [x,z,w,d]=room.rect;
+    for(const door of [...(room.doors||[]),...(room.docks||[])]){
+      const horizontal=door.edge==='N'||door.edge==='S';
+      const fixed=horizontal?z+(door.edge==='S'?d:0):x+(door.edge==='E'?w:0);
+      for(let i=0;i<(door.count||1);i++){
+        const pos=(horizontal?x:z)+door.offset+i*(door.pitch||0), half=door.width/2;
+        openings.push(horizontal?[pos-half,fixed-4,2*half,8]:[fixed-4,pos-half,8,2*half]);
+      }
+    }
+  }
+  const candidates=rooms.filter(r=>r.rect&&r.walls==='none'&&r.role!=='expansion'&&r.id!=='unassigned_reserve'
+    &&!r.racks?.length&&!r.stations?.length
+    &&!r.conveyors?.length&&!r.objects?.length&&r.id!=='forklift_parking')
+    .sort((a,b)=>Number(!!a.docks?.length)-Number(!!b.docks?.length));
+  const cells=[];
+  for(const r of candidates){
+    const [rx,rz,w,d]=r.rect;
+    const busy=openings.concat((r.lanes||[]).map(l=>[rx+l.x,rz+l.z,l.w,l.d]));
+    let attempts=0,used=0;
+    for(let z=1;z+4<=d-1&&cells.length<count&&attempts<2000;z+=4){
+      for(let x=1;x+2.4<=w-1&&cells.length<count&&used<SCENE_LIMITS.max_objects_per_room&&attempts++<2000;x+=2.4){
+        const cx=rx+x,cz=rz+z;
+        if(busy.some(([a,b,c,e])=>cx<a+c&&a<cx+2.4&&cz<b+e&&b<cz+4)) continue;
+        cells.push({room:r,x:whQ(x+1.2),z:whQ(z+2)});
+        used++;
+      }
+    }
+    if(cells.length===count) break;
+  }
+  if(cells.length<count)
+    warehouseAsk('تعذّر وضع العدد المطلوب من الرافعات بعيدًا عن الفتحات والممرات في هذا التوزيع. حدّد منطقة مواقف لها أو راجع التوزيع.',['forklift_parking']);
+  let index=0;
+  for(const o of pending) for(let i=0;i<(o.count||1);i++){
+    const {room,x,z}=cells[index++];
+    (room.objects??=[]).push({...o,count:1,x,z});
+  }
+  return objects.filter(o=>!pending.includes(o));
 }
 /* يُرفق العناصر بأكبر غرفة في أوّل مستوى يحوي غرفاً (تُرسَم عبر buildObjects) */
 function attachObjects(building, objects){
@@ -3185,6 +3293,8 @@ function attachObjects(building, objects){
     });
     objects=rest;
   }
+  if(building.meta?.source==='local-from-text'&&building.meta?.type==='warehouse')
+    objects=whFleetPositions(floors.ops?.rooms||[],objects);
   const rd = host.rect[3]; let z = Math.min(2, rd*0.2);
   objects.forEach(o=>{
     host.objects.push(Object.assign({}, o, {x:1.5, z:+Math.min(z, Math.max(1,rd-1)).toFixed(2)}));
