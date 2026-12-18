@@ -1571,14 +1571,21 @@ SITE_ACCESS_MAT = "concrete_m"   # a ramp's and steps' solid (the gate markers' 
 def site_report_extras(report):
     """The scene's acs_site, with its notes in Arabic; None when every site item
     was drawn as itself (no gate, nothing left out: the glTF is unchanged)."""
-    if not report or not (report.get("gates") or report.get("not_drawn")):
+    if not report or not (report.get("gates") or report.get("not_drawn") or report.get("access")):
         return None
     notes = []
+    access = report.get("access") or {}
+    if access.get("walls"):
+        notes.append("ارتفاع السور %g م وسُمكه المفترض ٢٠ سم داخل حدود الأرض." % access["height_m"])
+    if access.get("stalls"):
+        notes.append("رُسمت حدود المواقف وفق مستطيلاتها بالمتر.")
     if report["gates"]:
         notes.append(SITE_NOTES_AR["gates"])
     if report["not_drawn"]:
         notes.append(SITE_NOTES_AR["not_drawn"] % "، ".join(
             "«%s»" % (row["name"] or SITE_KIND_AR.get(row["kind"], row["kind"])) for row in report["not_drawn"][:12]))
+    if access.get("problems"):
+        notes.append("بعض قياسات السور أو الفتحات أو المواقف غير مكتملة. راجع تفاصيل الموقع قبل الاعتماد.")
     return dict(report, schema=SITE_REPORT_SCHEMA, notes_ar=notes)
 
 
@@ -1652,7 +1659,38 @@ def build_site_features(bld, defaults):
             _site_box(bld, s[0] + s[2] / 2.0, ground + height / 2.0, s[1] + s[3] / 2.0, s[2], height, s[3],
                       mat, "%s|%d" % (name, k), source)
     report["gates"] = build_site_gates(bld, gates, ground)
+    access = SITE.access_layout(defaults["site"])
+    if access and (access["walls"] or access["stalls"] or access["problems"] or
+                   defaults["site"].get("boundary_wall") is False):
+        report["access"] = access
+        build_site_boundary(bld, access, ground, plan)
     return len(plan)
+
+
+def build_site_boundary(bld, access, ground, plan):
+    """Independent perimeter solids with real gaps. Parking paint stays inside each stall."""
+    h = access["height_m"]
+    for i, wall in enumerate(access["walls"]):
+        x, z, w, d = wall["rect"]
+        feature = {"kind": "boundary_wall", "id": "wall_%d" % i, "name": "سور الأرض",
+                   "edge": wall["edge"], "height_m": h}
+        _site_box(bld, x+w/2, ground+h/2, z+d/2, w, h, d, "concrete_m",
+                  "SITE|boundary_wall|%s|%d" % (wall["edge"], i), feature)
+    for i, (x, z, w, d) in enumerate(access["stalls"]):
+        t = min(.075, w/4, d/4)
+        feature = {"kind": "parking_stall", "id": "stall_%d" % i, "name": "موقف %d" % (i+1),
+                   "rect": [x, z, w, d]}
+        y = ground
+        for f in plan:
+            if f["kind"] not in SITE_SURFACES:
+                continue
+            a, b, width, depth = f["rect"]
+            if a <= x and b <= z and a+width >= x+w-1e-6 and b+depth >= z+d-1e-6:
+                y = max(y, ground+SITE_SURFACES[f["kind"]][1], f.get("level_m") or ground)
+        for j, (u, v, a, b) in enumerate(((x,z,w,t), (x,z+d-t,w,t),
+                                           (x,z+t,t,d-2*t), (x+w-t,z+t,t,d-2*t))):
+            _site_box(bld, u+a/2, y+.003, v+b/2, a, .006, b, "concrete_m",
+                      "SITE|parking_stall|%d|%d" % (i, j), feature)
 
 
 def build_site_access(bld, f, ground):

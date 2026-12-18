@@ -154,6 +154,12 @@ SECRETS = {
     'api_key': 'sk-' + 'ant-' + 'PRIVATEKEY0123456789',
     'authorization': 'Bearer PRIVATE_AUTH_TOKEN_VALUE',
     'cookie': 'session=PRIVATE_COOKIE_VALUE',
+    'filename': 'TEST-PERSON.pdf',
+    'filename_label': 'TEST-CUSTOMER-1234.pdf',
+    'brief': 'SYNTHETIC_PRIVATE_BRIEF',
+    'resume_command': 'SYNTHETIC_PRIVATE_COMMAND',
+    'checkpoint': 'SYNTHETIC_PRIVATE_CHECKPOINT',
+    'email': 'synthetic@example.invalid',
 }
 
 cap, log = logger()
@@ -186,6 +192,15 @@ c, lg = logger()
 lg.info('case_probe', TEXT='UPPERCASE_LEAK', Api_Key='MIXED_CASE_LEAK')
 chk('the block list is case-insensitive — TEXT and Api_Key are dropped too',
     'UPPERCASE_LEAK' not in c.one() and 'MIXED_CASE_LEAK' not in c.one())
+
+for upload in ('upload_accepted', 'upload_rejected'):
+    c, lg = logger()
+    lg.info(upload, filename_label=SECRETS['filename_label'],
+            detail=[{'Filename': SECRETS['filename'], 'Brief': SECRETS['brief'],
+                     'checkpoint': {'rooms': ['SENSITIVE_ROOM']}, 'pages': 3}])
+    record = json.loads(c.one())
+    chk(upload + ' keeps counts without disclosing filenames or project contents',
+        'filename_label' not in record and record['detail'] == [{'pages': 3}])
 
 # ══════════════════════════════════ ج2) الحجب بالشكل داخل القيم المسموح بها ═
 print('\n── ج2 · تعقيم شكل السرّ داخل قيمة مسموح بها ──')

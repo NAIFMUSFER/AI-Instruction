@@ -2,8 +2,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import * as THREE from 'three';
-import {frameBounds,detailGroupKey,floorFinishUVs,embeddedGLB,labelLevel,declutterLabels,siteFeatureTitle} from '../../public/app/ui/approved-viewer.mjs';
+import {allowIllustrativeWall,frameBounds,detailGroupKey,floorFinishUVs,embeddedGLB,labelLevel,declutterLabels,siteFeatureTitle} from '../../public/app/ui/approved-viewer.mjs';
 let checks=0;
+for(const brief of ['بيت مع بوابة بدون سور','أريد سورًا على حدود الأرض','سور ٢٫٤ م','فيلا بسور وبوابات','No fence','2.4 m perimeter wall']){
+  assert.equal(allowIllustrativeWall(brief),false,brief); checks++;
+}
+assert.equal(allowIllustrativeWall('عمارة في حي السوريات'),true);
+
 for(const [label,min,max] of [
  ['villa',[0,-.1,0],[10,7.4,9]],['warehouse',[0,-.1,0],[20,6,16]],['rack',[2,0,2],[18,4.4,3.2]],
 ])for(const aspect of [1220/522,369/400])for(const direction of [new THREE.Vector3(.95,.72,.95),new THREE.Vector3(0,1,.0001),new THREE.Vector3(.8,0,.6)]){

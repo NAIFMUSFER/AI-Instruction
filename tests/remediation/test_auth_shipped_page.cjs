@@ -125,6 +125,27 @@ async function runAuthShippedPage(){
         return route.fulfill({status:200,headers:{'content-type':MIME[path.extname(f)]||'application/octet-stream',
           'content-security-policy':CSP,'x-content-type-options':'nosniff'},body:fs.readFileSync(f)});
       });
+      if(width===393){
+        // The classic guard and the form are ready before the account modules.
+        // Hold that module graph so the first click cannot race DOMContentLoaded.
+        let release;
+        const waiting=new Promise(resolve=>{release=resolve;});
+        const pause=async route=>{await waiting;await route.fallback();};
+        await page.route('**/app/main.js',pause);
+        try{
+          await page.goto(OFFICIAL+'/?signin=1',{waitUntil:'commit'});
+          await page.waitForFunction(()=>!!window.ACS_AUTH);
+          await page.locator('#acsAuthEmailToggle').click();
+          assert.equal(await page.locator('#lgEmail').isVisible(),true,'first press opens the email form while modules load');
+          assert.equal(await page.evaluate(()=>document.activeElement.id),'lgEmail');
+          assert.equal(await page.locator('#lgGo').isDisabled(),true,'submission waits for authentication handlers');
+        }finally{release();}
+        await page.waitForLoadState('domcontentloaded');
+        await page.unroute('**/app/main.js',pause);
+        assert.equal(await page.locator('#lgEmail').isVisible(),true,'loading preserves the disclosure');
+        assert.equal(await page.locator('#lgGo').isEnabled(),true);
+        assert.equal(calls.some(p=>p.startsWith('/v1/auth/')),false);
+      }
       await page.goto(OFFICIAL+'/?signin=1');
       await page.locator('#acsAuthGoogle').waitFor({state:'visible'});
       assert.equal(await page.evaluate(()=>!!window.ACS_AUTH&&!window.ACS.guest),true);

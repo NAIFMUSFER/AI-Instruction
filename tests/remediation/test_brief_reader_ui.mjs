@@ -321,6 +321,43 @@ await check('confirm fills the existing step-01 fields and requirement rows', as
   assert.doesNotThrow(() => reader.command());
 });
 
+await check('whole-villa total is allocated once, edited and checked without another read', () => {
+  reset();
+  const brief = 'فيلا مساحة ٢٠ في ٢٥\nإجمالي غرف النوم: 4 غرف نوم.';
+  $('cwBrief').value = brief;
+  const villa = copy(VILLA);
+  villa.levels.forEach(level => {level.units[0].rooms = [];});
+  villa.levels[1].units = [];
+  const prev = calls.length;
+  storage.set('draft:program', JSON.stringify({program:villa, confirmed:false, source:'ai', brief}));
+  reader.fill(null);
+  const set = (index, value) => {
+    const field = $('cwBedroomsOnLevel'+index);
+    field.value = value; field.dispatchEvent(new Event('input', {bubbles:true}));
+  };
+  assert.match($('cwProgramSummary').textContent, /0 من 4/);
+  assert.doesNotMatch($('cwProgramSummary').textContent, /إجمالي الشقق|0 حمامات|0 بنود/);
+  $('cwSuggestBedrooms').click();
+  assert.equal(reader.current().confirmed, false);
+  assert.deepEqual([0,1].map(i=>$('cwBedroomsOnLevel'+i).value), ['2','2']);
+  assert.match($('cwProgramSummary').textContent, /4 من 4/);
+  set(0,'٤'); set(1,'٤');
+  assert.match($('cwProgramSummary').textContent, /8 من 4/);
+  $('cwProgramConfirm').click();
+  assert.equal(reader.current().confirmed, false);
+  assert.match($('cwProgramStatus').textContent, /الموزّع على الأدوار 8/);
+  set(0,'١'); set(1,'٣');
+  assert.match($('cwProgramSummary').textContent, /4 من 4/);
+  $('cwProgramConfirm').click();
+  assert.equal(reader.current().confirmed, true);
+  assert.equal($('cwVillaBedrooms').value, '4');
+  assert.deepEqual(reader.command().program.levels.map(l=>l.units[0].rooms[0].count), [1,3]);
+  $('cwVillaBedrooms').value = '8';
+  assert.throws(()=>reader.command(), /تغيّر إجمالي غرف النوم/);
+  assert.equal(calls.length, prev);
+  $('cwProgramDismiss').click();
+});
+
 await check('a single-dwelling program fills the villa fields, not a flat count', async () => {
   reset(); used.length = 0;
   reader.fill({head: 'plan_villa', brief: 'فيلا', requirements: [], brief_program: null, plot_input: null});
@@ -394,6 +431,9 @@ await check('a duplex is one dwelling on the card: named with its floors, two fl
   assert.equal(card.querySelectorAll('input[data-continues]').length, 0,
     'flats that share a name with the floor below are not asked when the brief speaks of no duplex');
   reset(); used.length = 0;
+  $('cwProgramConfirm').click();
+  assert.equal($('cwUnits').value,'','an out-of-date card cannot apply its fields');
+  $('cwBrief').value=corner.brief;
   storage.set('draft:program', JSON.stringify({program: CORNER, confirmed: false, key: null, source: 'ai', brief: corner.brief}));
   reader.fill(null);
   assert.doesNotMatch($('cwProgramSummary').textContent, /إجمالي الشقق|الدوبلكس \(/, 'the stored program predates the flag');
@@ -468,16 +508,14 @@ await check('a brief edited while the read runs: the card belongs to the text th
       globalThis.setTimeout = fn => realTimeout(fn, 0);
       answers = [{job: {id: sent.job_id, state: 'SUCCEEDED', program: PROGRAM}}];
       if (reload) reader.fill(null);   // a reload follows the same job from this device's record
-      for (let i = 0; i < 40 && card.hidden; i++) await new Promise(r => realTimeout(r, 5));
+      for (let i = 0; i < 40 && storage.has('job:read'); i++) await new Promise(r => realTimeout(r, 5));
     } finally { globalThis.setTimeout = realTimeout; }
-    assert.equal(card.hidden, false, 'the read finished' + (reload ? ' after a reload' : ''));
-    assert.equal(JSON.parse(storage.get('draft:program')).brief, BRIEF.trim(), 'the program is kept with the brief that was read');
-    assert.match(card.querySelector('.cw-program-warning')?.textContent || '', /تغيّر وصفك بعد هذه القراءة/,
-      'the card says the brief changed after the read' + (reload ? ' (after a reload)' : ''));
-    $('cwBrief').value = BRIEF; $('cwBrief').dispatchEvent(new Event('input', {bubbles: true}));
-    reader.fill(null);
-    assert.equal(card.querySelector('.cw-program-warning'), null, 'the sent text again: no warning');
-    $('cwProgramDismiss').click();
+    assert.equal(storage.has('job:read'),false);
+    assert.equal(card.hidden,true,'no stale result, including after reload');
+    assert.equal(storage.has('draft:program'),false);
+    assert.equal($('cwBrief').value,NEW);
+    assert.match($('cwProgramStatus').textContent,/وصف سابق/);
+    assert.equal(calls.filter(c=>c.action==='read_brief').length,1);
   }
 });
 

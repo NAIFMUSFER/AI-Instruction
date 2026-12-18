@@ -1,3 +1,5 @@
+import {carryGuestBrief} from './guest-brief-transfer.mjs';
+import { installDecisions } from './brief-decisions.mjs';
 // Loaded only after the full guest renderer fails to initialize.
 import { apartmentConfirmation, apartmentFromBrief, apartmentFromRevision } from '../core/local-apartment.mjs';
 import { carryAutoRoof, roofRemovedByUser, withDefaultRoof } from '../core/roof.mjs';
@@ -56,7 +58,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
   const studio=document.createElement('main');
   studio.id='guestSoftwareStudio';studio.dir='rtl';studio.lang='ar';
   studio.innerHTML=`
-    <header><div><b>ACS · استوديو البناء</b><span>عرض مبسّط</span></div><a href="/?guest=1&amp;new=1" target="_blank" rel="noopener">مشروع جديد ↗</a></header>
+    <header><div><b>ACS · استوديو البناء</b><span>عرض مبسّط</span></div><a href="/?guest=1&amp;new=1" target="_blank" rel="noopener" aria-label="مشروع جديد في تبويب آخر">مشروع جديد</a></header>
     <section id="guestSoftwarePrompt"><h1>صف مبناك</h1><form id="guestSoftwareForm" novalidate>
       <label for="descText">وصف المبنى</label><div id="guestSoftwareInput"></div>
       <p id="guestSoftwareError" role="alert" hidden></p>
@@ -70,6 +72,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
     </section></section>
     <section id="guestSoftwareResult" hidden>
       <div class="gs-heading"><div><h1 id="guestSoftwareTitle">العمارة السكنية</h1><p id="guestSoftwareFacts"></p></div><button id="guestRevise" type="button">تعديل التصميم</button></div>
+      <p id="guestSoftwareViewError" role="alert" hidden></p>
       <div id="guestSoftwareViewport"><canvas id="guestSoftwareCanvas" role="img" aria-label="مجسّم المبنى بحسب وصف المشروع"></canvas></div>
       <div class="gs-tools">
         <label>المشهد <select id="guestSoftwareView"><option value="exterior">الواجهة</option><option value="top">من أعلى</option><option value="cutaway">كشف الدور</option><option value="interior">من الداخل</option><option value="detail">تفاصيل المدخل</option></select></label>
@@ -77,7 +80,11 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
         <button type="button" id="guestPlan">فتح المخطط</button>
         <button type="button" id="guestExport">تنزيل النموذج</button>
       </div></section>
-    <p id="guestSaveStatus" role="status">جارٍ فتح المسودة…</p>
+    <p id="guestSaveStatus" tabindex="-1" role="status">جارٍ فتح المسودة…</p>
+    <section id="guestSaveRecovery" hidden>
+      <button type="button" id="guestRetrySave">إعادة محاولة الحفظ</button>
+      <a id="guestOpenSaved" target="_blank" rel="noopener" hidden>فتح النسخة المحفوظة في تبويب جديد</a>
+    </section>
     <dialog id="guestRevisionDialog" aria-labelledby="guestRevisionTitle">
       <form id="guestRevisionForm" novalidate><h2 id="guestRevisionTitle">تعديل التصميم</h2><label for="guestRevisionText">ماذا تريد أن تغيّر في العمارة؟</label>
       <textarea id="guestRevisionText" required rows="3" placeholder="مثلاً: خلّ المدخل من الجنوب"></textarea>
@@ -108,30 +115,70 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
   const saveStatus=$('guestSaveStatus'), revision=$('guestRevisionDialog');
   function redraw(){
     if(!model || $('guestSoftwareResult').hidden) return;
-    try{drawGuestSoftwareView(canvas,model,{view:view.value,levelIndex:Number(level.value)});}
-    catch{canvas.setAttribute('aria-label','تعذّر رسم المجسم. يمكن فتح مخطط الأدوار.');saveStatus.textContent='تعذّر رسم المجسّم. يمكنك فتح المخطط وتنزيل النموذج.';}
+    const error=$('guestSoftwareViewError');
+    try{
+      drawGuestSoftwareView(canvas,model,{view:view.value,levelIndex:Number(level.value)});
+      canvas.setAttribute('aria-label','مجسّم المبنى بحسب وصف المشروع');
+      error.hidden=true;
+    }catch{
+      // Never leave the previous design visible under the new facts.
+      canvas.width=canvas.width;
+      canvas.setAttribute('aria-label','تعذّر رسم المجسم. يمكن فتح مخطط الأدوار.');
+      error.hidden=false;error.textContent='تعذّر رسم المجسّم. يمكنك فتح المخطط وتنزيل النموذج.';
+    }
   }
   function present(next){
     model=next;
     const meta=model.meta?.acs_apartment;
     // A restored project names what it is: a warehouse is not an apartment building.
     $('guestSoftwareTitle').textContent=meta?'العمارة السكنية':model.meta?.type==='warehouse'?'المستودع':'المبنى';
-    $('guestSoftwareFacts').textContent=meta ? `${meta.width_m} × ${meta.depth_m} م · ${meta.occupied_levels} أدوار · ${meta.units_total} شقق` : 'مشروع محلي محفوظ';
+    const facts=$('guestSoftwareFacts');
+    if(meta){
+      const size=document.createElement('bdi');size.dir='ltr';
+      size.textContent=`${meta.width_m} × ${meta.depth_m}`;
+      facts.replaceChildren(size,` م · ${meta.occupied_levels} أدوار · ${meta.units_total} شقق`);
+    }else facts.textContent='مشروع محلي محفوظ';
     $('guestRevise').hidden=!meta;
     $('guestSoftwarePrompt').hidden=true;
     $('guestSoftwareResult').hidden=false;
+    $('guestSoftwareViewport').before(saveStatus,$('guestSaveRecovery'));
     level.replaceChildren(...model.levels.filter(row=>row.kind!=='roof').map(row=>{
       const option=document.createElement('option');option.value=String(row.index);option.textContent=row.name;return option;
     }));
     view.value='exterior';
     redraw();
   }
+  const recovery=$('guestSaveRecovery'),retry=$('guestRetrySave'),openSaved=$('guestOpenSaved');
+  const draftScope=savedScope||scope();
+  openSaved.href=location.href;
   async function save(next){
-    if(!storage){saveStatus.textContent='تعذّر الحفظ على الجهاز. نزّل النموذج للاحتفاظ به.';return;}
+    if(model!==next)return;
+    recovery.hidden=true;
     saveStatus.textContent='جارٍ الحفظ على هذا الجهاز…';
-    try{await storage.save(next);if(model===next)saveStatus.textContent='محفوظ على هذا الجهاز';journey('saved',{surface:'visitor',kind:'save'});}
-    catch(error){journey('failed',{surface:'visitor',code:error?.message});saveStatus.textContent=error.message==='DRAFT_CHANGED'?'تغيّرت المسودة في علامة تبويب أخرى. نزّل نموذجك قبل فتح النسخة الأخرى.':'تعذّر الحفظ على الجهاز. نزّل النموذج للاحتفاظ به.';}
+    try{
+      if(!storage){
+        const reopened=await openGuestDraft(draftScope);
+        // A failed initial read never authorizes replacing an existing record.
+        if(reopened.model)throw new Error('DRAFT_CHANGED');
+        storage=reopened;
+      }
+      await storage.save(next);
+      if(model===next)saveStatus.textContent='محفوظ على هذا الجهاز';
+      journey('saved',{surface:'visitor',kind:'save'});
+    }catch(error){
+      journey('failed',{surface:'visitor',code:error?.message});
+      if(model!==next)return;
+      const conflict=error?.message==='DRAFT_CHANGED';
+      saveStatus.textContent=conflict?'تغيّرت المسودة في علامة تبويب أخرى. نزّل نموذجك قبل فتح النسخة الأخرى.':'تعذّر الحفظ على الجهاز. أعد المحاولة أو نزّل النموذج للاحتفاظ به.';
+      recovery.hidden=false;retry.hidden=conflict;openSaved.hidden=!conflict;
+    }
   }
+  retry.onclick=()=>{
+    const current=model;
+    recovery.hidden=true;
+    saveQueue=saveQueue.then(()=>save(current));
+    saveStatus.focus();
+  };
   // «فهمنا: …» before a new brief is drawn; «ارسم» draws exactly this model (owner decision 2).
   const card=$('guestConfirm');
   let pendingDraw=null;
@@ -173,16 +220,19 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
   description.addEventListener('input',()=>{pendingDraw=null;card.hidden=true;description.removeAttribute('aria-invalid');});
   // Review finding 22 (core/journey.mjs): the first character the visitor types in the brief.
   description.addEventListener('input',event=>{if(event.isTrusted&&description.value.trim())journey('brief_started',{surface:'visitor'});});
-  // The way on when this free draft cannot draw the request: the AI designer, after a free
-  // sign-up, with the visitor's own brief carried into its description (round 4, C). The
-  // brief stays in this browser: this tab's session storage, and local storage for one day
-  // for the confirmation e-mail that opens a new tab. The designer page reads it once.
   const designerWay=$('guestSoftwareDesignerWay');
-  $('guestSoftwareDesigner').addEventListener('click',()=>{
-    const brief=description.value.trim().slice(0,8000);
-    try{sessionStorage.setItem('acs_carry_brief',brief);}catch(e){}
-    try{localStorage.setItem('acs_carry_brief',JSON.stringify({brief,at:Date.now()}));}catch(e){}
+  description.addEventListener('input',()=>{
+    $('guestSoftwareError').hidden=true;designerWay.hidden=true;
   });
+  const review=document.createElement('section');
+  review.id='guestClarifications';
+  $('guestSoftwareSubmit').before(review);
+  const decisions=installDecisions(review,description,{guest:true});
+  decisions.render();
+  $('guestSoftwareForm').addEventListener('click',event=>carryGuestBrief(event,description,message=>{
+    const error=$('guestSoftwareError');
+    error.hidden=false;error.textContent=message;error.scrollIntoView({block:'nearest'});
+  }),true);
   function submit(text, editing) {
     const field=$(editing?'guestRevisionError':'guestSoftwareError'), input=editing?$('guestRevisionText'):description;
     let result;
@@ -191,6 +241,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
       // Said in the page's own words: the browser's English «Please fill out this field» never shows (round 4, F).
       if(!text.trim()) {input.setAttribute('aria-invalid','true');input.focus();throw new Error(editing?'اكتب التعديل الذي تريده أولاً.':'اكتب وصف مبناك أولاً.');}
       if(model?._authoring_locks && Object.keys(model._authoring_locks).length) throw new Error('لا يمكن تعديل التصميم مع وجود نطاق مقفول.');
+      if(!editing)decisions.check({quick:true});
       const raw=editing?apartmentFromRevision(text,model):apartmentFromBrief(text,{},{fields:false});
       if(!editing){
         if(!raw){const error=new Error('يرسم العرض المبسّط على جهازك العمائر السكنية ذات الشقتين في كل دور. لتصميم هذا المبنى سجّل مجانًا، ويقرأ المصمم بالذكاء الاصطناعي وصفك كما كتبته.');error.designer=true;throw error;}
@@ -202,7 +253,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
       return;
     } catch(error){
       card.hidden=true;pendingDraw=null;
-      field.textContent=error.message;field.hidden=false;
+      field.textContent=error.message;field.hidden=false;field.scrollIntoView({block:'nearest'});
       const designer=!editing&&(error.designer===true||/المصمم بالذكاء الاصطناعي/.test(error.message));
       if(designer) designerWay.hidden=false;
       // An empty field is a prompt, not a failure.
@@ -221,7 +272,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
       saveQueue=saveQueue.then(()=>save(next));
       result={ok:true,building:next};
     } catch(error){
-      field.textContent=error.message;field.hidden=false;
+      field.textContent=error.message;field.hidden=false;field.scrollIntoView({block:'nearest'});
       journey('failed',{surface:'visitor',code:'LOCAL_GENERATION_FAILED'});
       result={ok:false,message:error.message};
     }
@@ -246,7 +297,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
   new ResizeObserver(redraw).observe($('guestSoftwareViewport'));
   window.ACS.exportModel=()=>model;
   try {
-    storage=await openGuestDraft(savedScope||scope());
+    storage=await openGuestDraft(draftScope);
     if(storage.model){present(storage.model);journey('preview_shown',{surface:'visitor'});}
     saveStatus.textContent=storage.model?'استُعيد المشروع من هذا الجهاز':'مسودة محلية جديدة';
   } catch{saveStatus.textContent='تعذّرت قراءة التخزين المحلي. يمكنك التصميم وتنزيل النتيجة.';}

@@ -50,7 +50,8 @@ for(const [name,change,display]of[
 // held to the same version and view as the first, its failure shows the plan panel, and a
 // download never names a layout.
 const unreadable=()=>Object.assign(new Error('تعذّرت قراءة ملف المجسّم لهذه النسخة.'),{code:'MODEL_UNREADABLE'});
-const until=async done=>{for(let turn=0;turn<200&&!done();turn++)await new Promise(resolve=>setImmediate(resolve));assert.ok(done(),'reached');};
+// A crypto digest can still be running after hundreds of idle loop turns.
+const until=async done=>{const limit=Date.now()+5000;while(!done()&&Date.now()<limit)await new Promise(resolve=>setTimeout(resolve,5));assert.ok(done(),'reached');};
 {
  const run=setup(),second=defer(),asked=[];let shows=0;
  run.context.api=command=>{asked.push(command.layout||'default');return asked.length===1?Promise.resolve(response):second.promise;};

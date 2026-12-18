@@ -374,27 +374,121 @@ async function designerCase(page,press,ctx){
  assert.equal(await page.evaluate(()=>!!document.getElementById('cwApprove').closest('#designWorkspace')),true);
 }
 
+// A designer café: a single paid edit in the isolated fixture must display the new
+// draft with the original counter and the added items before any second approval.
+async function cafeCase(page,press,ctx){
+ await page.locator('#cwApproveConfirm').check();await press('#cwApprove');await idle(page);
+ const first=await workspace(page,{action:'state'}),v1=first.head;
+ await press('#cwShow3D');await waitOpen(page);
+ assert.equal((await studio(page)).revision,v1);
+ await page.evaluate(()=>window.ACS.guestView('cutaway','F0'));
+ await delay(800);await shot(page,'cafe-before-'+ctx.width);
+ await section(page,press,ctx,'edit');
+ await page.locator('#cwEditApprovalConfirm').check();
+ await page.locator('#cwChat').fill('أضف للمقهى طاولتين وأربعة كراسي مع الاحتفاظ بالكاونتر');
+ await press('#cwChatSubmit');await press('#cwConfirmGenerate');
+ await statusHas(page,'تم حفظ المخطط',60000);await idle(page);
+ const current=await workspace(page,{action:'state'});
+ const view=await studio(page);
+ assert.notEqual(current.head,v1);assert.equal(view.revision,current.head);
+ assert.equal(view.draft,true);assert.ok(view.edited);assert.equal(view.designer,false);
+ assert.equal(current.baseline,v1);
+ const inspect=()=>page.evaluate(async()=>{
+   const {model}=await import('/app/ui/workspace-ui-wiring.js');
+   const pieces=[];
+   model.traverseVisible(obj=>{if(obj.isMesh&&/^(FURN|OBJ)\|/.test(obj.userData.tag))pieces.push(obj.userData.tag);});
+   return {pieces,mode:window.ACS.guestViewState().mode,text:document.getElementById('cwEditPreview').textContent};
+ });
+ await delay(1200);
+ const after=await inspect();
+ assert.equal(after.mode,'cutaway');assert.match(after.text,/طاولة × 2/);assert.match(after.text,/كرسي × 4/);
+ assert.equal(new Set(after.pieces.filter(name=>name.includes('طاولة'))).size,2);
+ assert.equal(after.pieces.filter(name=>name.includes('كاونتر')).length,1);
+ assert.equal(new Set(after.pieces.filter(name=>name.includes('كرسي'))).size,4);
+ await shot(page,'cafe-after-'+ctx.width);
+ await panelOnScreen(page,press,ctx);
+ assert.equal(await shown(page,'#mpSec-photo'),false);await assertLayout(page,'edited café');
+ await shot(page,'cafe-review-'+ctx.width);
+ await page.reload();await page.locator('#cwEditPreview button').waitFor({state:'visible',timeout:60000});
+ await press('#cwEditPreview button');await waitOpen(page);
+ assert.equal((await studio(page)).revision,current.head);
+ assert.deepEqual((await inspect()).pieces,after.pieces);
+ if(ctx.phone)await press('#mobileToolsToggle');
+ await press('#camBar button[data-view="walk"]');
+ await page.waitForFunction(()=>document.getElementById('walkHUD').classList.contains('on'));
+ await delay(600);
+ assert.deepEqual((await inspect()).pieces,after.pieces,'the walk keeps all seven items visible in the scene');
+ assert.equal((await studio(page)).revision,current.head);
+ // On a phone, actually enter through the door and look right at the seating.
+ if(ctx.phone){
+   const cdp=await page.context().newCDPSession(page);
+   const touch=(type,x,y)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x,y,id:1}]});
+   const position=()=>page.evaluate(async()=>{
+     const w=await import('/app/ui/workspace-ui-wiring.js');
+     const {x,z}=w.camera.position;
+     return {x,z,yaw:w.walkState.yaw};
+   });
+   const pad=await page.locator('#joy').boundingBox(),x=pad.x+pad.width/2,y=pad.y+pad.height/2;
+   const start=await position();
+   await touch('touchStart',x,y);await touch('touchMove',x,y-58);
+   let walked=0;
+   try{
+     for(let i=0;i<60&&walked<3.4;i++){
+       await delay(120);const at=await position();walked=Math.hypot(at.x-start.x,at.z-start.z);
+     }
+   }finally{await touch('touchEnd');}
+   assert.ok(walked>=3,'crossed the doorway');
+   await touch('touchStart',36,360);
+   for(let i=1;i<=8;i++)await touch('touchMove',36+i*39,360+i*8);
+   await touch('touchEnd');await delay(400);
+   assert.ok((await position()).yaw<start.yaw-.5,'turned to the right');
+   assert.deepEqual((await inspect()).pieces,after.pieces);
+   console.log('PASS: entered the café on foot, turned toward the seating',walked.toFixed(2));
+ }
+ await shot(page,'cafe-walk-'+ctx.width);
+ await press('#wExit');
+ await page.waitForFunction(()=>!document.getElementById('walkHUD').classList.contains('on'));
+ assert.equal((await stats(ctx.backend)).chat,1);
+ assert.equal(ctx.workspaceActions.filter(a=>a==='approve').length,1);
+ console.log('PASS: draft, visible geometry and reopen, one edit, no auto-approval',JSON.stringify(after));
+ await section(page,press,ctx,'approve');
+ await page.locator('#cwApproveConfirm').check();await press('#cwApprove');
+ await page.waitForFunction(v=>{const s=window.ACS.memberStudioState();return s.open&&s.revision===v&&!s.draft;},current.head,{timeout:90000});
+ await idle(page);
+ const approved=await studio(page);
+ assert.equal(approved.edited,false);assert.equal(approved.designer,false);
+ assert.equal((await stats(ctx.backend)).chat,1);
+ assert.equal((await workspace(page,{action:'state'})).baseline,current.head);
+ console.log('PASS: explicit approval opened the edited version without fallback');
+}
+
 (async()=>{
  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'acs-member-panel-'));
  const servers=[],logs=[];
- const start=(port,designer)=>{
-  const child=spawn(process.env.PYTHON||'python',['tests/remediation/connected_workspace_browser_server.py','--port',String(port),'--database',path.join(tmp,'plans-'+port+'.sqlite3'),...(designer?['--designer']:[])],
+ const start=(port,designer,cafe=false)=>{
+  const child=spawn(process.env.PYTHON||'python',['tests/remediation/connected_workspace_browser_server.py','--port',String(port),'--database',path.join(tmp,'plans-'+port+'.sqlite3'),...(designer?['--designer']:[]),...(cafe?['--cafe']:[])],
    {cwd:ROOT,stdio:['ignore','pipe','pipe'],env:{...process.env,ACS_RL_GEN_HOUR:'40',ACS_RL_GEN_DAY:'80'}});
   const log={port,text:''};logs.push(log);const append=b=>{log.text=(log.text+String(b)).slice(-8000);};
   child.stdout.on('data',append);child.stderr.on('data',append);servers.push(child);
   return 'http://127.0.0.1:'+port;
  };
+ const only=process.env.ACS_MEMBER_PANEL_CASES?new Set(process.env.ACS_MEMBER_PANEL_CASES.split(',')):null;
  const quickBackend=start(PORT,false),designerBackend=start(PORT+1,true);
+ // Each café case starts from the same approved source in its own SQLite project.
+ const cafes=[393,1440].filter(width=>!only||only.has('cafe-'+width)).map((width,i)=>({
+   key:'cafe-'+width,width,viewport:width===393?PHONE:DESKTOP,phone:width===393,
+   run:cafeCase,backend:start(PORT+2+i,false,true)
+ }));
  const shots=[];
  let browser,activePage,activeCase;
  try{
-  for(const backend of [quickBackend,designerBackend]){
+  for(const backend of [quickBackend,designerBackend,...cafes.map(c=>c.backend)]){
    let ready=false;for(let i=0;i<80;i++){try{if((await fetch(backend+'/health')).ok){ready=true;break;}}catch(e){}await delay(250);}
    assert.ok(ready,'fixture backend did not start: '+JSON.stringify(logs));
   }
   browser=await PW.launch({headless:true,args:['--no-sandbox','--enable-unsafe-swiftshader']});
-  const only=process.env.ACS_MEMBER_PANEL_CASES?new Set(process.env.ACS_MEMBER_PANEL_CASES.split(',')):null;
   const cases=[
+   ...cafes,
    {key:'quick-393',width:393,viewport:PHONE,phone:true,run:quickCase,backend:quickBackend},
    {key:'quick-1440',width:1440,viewport:DESKTOP,phone:false,run:quickCase,backend:quickBackend},
    {key:'designer-393',width:393,viewport:PHONE,phone:true,run:designerCase,backend:designerBackend},
@@ -424,6 +518,8 @@ async function designerCase(page,press,ctx){
      const photo=url.pathname.endsWith('/workspace/photoreal');
      if(body&&/\/(workspace|plan\/commands)$/.test(url.pathname))ctx.workspaceActions.push(body.action);
      if(body&&photo)ctx.photoreal.push(body);
+     // No original archive was produced by the synthetic café seed.
+     if(item.key.startsWith('cafe-')&&body?.action==='designer_files')return route.fulfill({json:{ok:true,files:[],notices:[]}});
      const response=await route.fetch({url:item.backend+url.pathname+url.search});
      // the photo service, on as far as the page can tell (the server has no key: the start is refused)
      if(photo&&body?.action==='list'&&response.ok()){const data=await response.json();return route.fulfill({response,json:{...data,enabled:true,remaining:3,per_day:5}});}

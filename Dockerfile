@@ -51,7 +51,7 @@ COPY acs_plan_review.py acs_brief_check.py acs_plan_bridge.py acs_plan_commands.
 # The command companion returns the same privacy-limited read-only review packet
 # used by the browser reviewer and connected project workspace.
 COPY tools/acs_plan_review_packet.py tools/acs_plan_review_packet.py
-COPY acs_workspace_http.py acs_workspace_service.py acs_provider_budget.py acs_plan_overlap_repair.py acs_plan_sources.py acs_plan_read_repair.py ./
+COPY acs_workspace_http.py acs_workspace_service.py acs_edit_preview.py acs_provider_budget.py acs_plan_overlap_repair.py acs_plan_sources.py acs_plan_read_repair.py ./
 # An owner's plan uploaded as a DXF: checked and drawn with ezdxf (no DWG converter ships here).
 COPY acs_plan_dxf.py ./
 # #155 stage-aware warehouse draft admission; contains policy only, no defaults.
@@ -69,7 +69,7 @@ COPY acs_plot_rules.py acs_plot_layout.py ./
 # Admission net: a pool or garden a candidate drew as a room or room object moves to the site.
 COPY acs_site_admission.py ./
 # Smart brief reading: one bounded provider call, strictly validated program.
-COPY acs_brief_reader.py ./
+COPY acs_brief_reader.py acs_brief_frame.py ./
 # ACS Designer (Managed Agents): the typology and healthcare packs ship as
 # read-only checks the designer agent runs on its own design in its sandbox.
 COPY acs_agent_designer.py acs_designer_workspace.py acs_design_finisher.py acs_typology_common.py acs_typology_office.py acs_typology_retail.py ./

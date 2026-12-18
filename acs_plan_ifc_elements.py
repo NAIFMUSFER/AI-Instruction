@@ -738,6 +738,8 @@ SITE_LOSS_NAMES = {
     "deck": ("deck", "decks", ("سطح خارجي واحد", "سطحان خارجيان", "أسطح خارجية", "سطحًا خارجيًا")),
     "paving": ("paved path or area", "paved paths or areas",
                ("ممر أو رصف واحد", "ممران أو رصفان", "ممرات أو أرصفة", "ممرًا أو رصفًا")),
+    "boundary_wall": ("boundary wall", "boundary walls", ("سور واحد", "سوران", "أسوار", "سورًا")),
+    "parking_stall": ("parking stall", "parking stalls", ("موقف واحد", "موقفان", "مواقف", "موقفًا")),
     "gate": ("gate", "gates", ("بوابة واحدة", "بوابتان", "بوابات", "بوابة")),
 }
 
@@ -753,8 +755,9 @@ def _counted_ar(n, forms):
 
 def site_losses(site) -> list:
     """One UNSUPPORTED_ENTITY loss per kind of site item, with its count."""
-    from acs_site_features import site_features
-    counts = {}
+    from acs_site_features import site_features, access_layout
+    layout = access_layout(site)
+    counts = {"boundary_wall": int(bool(layout.get("walls"))), "parking_stall": len(layout.get("stalls", []))}
     for item in site_features(site):
         counts[item["kind"]] = counts.get(item["kind"], 0) + 1
     out = []

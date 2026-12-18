@@ -36,6 +36,7 @@ ROUTE = re.compile(r"^/v1/projects/([0-9a-f-]+)/workspace(?:(?P<source>/plan-sou
 WORKER_ID = str(uuid.uuid4())
 ACTIVE_JOBS = set()
 ACTIVE_PROJECTS = {}  # project_id -> the one job_id admitted or running for it
+ADMITTING = {}  # (project_id, job_id) -> event, never another caller's receipt
 PAID_TASKS = set()
 # FB-02: a job the money ledger stopped before its next AI request (the day's
 # limit, or the ledger did not answer) keeps what it did, like one stopped at
@@ -310,7 +311,8 @@ def _last_failed_job(store, project_id, actor_id, head):
             except ValueError:
                 proposal = None
         checkpoint.update(proposal=proposal)
-    job = _job_view({"id": row["id"], "state": "FAILED", "error_code": row.get("error_code"),
+    job = _job_view({"id": row["id"], "state": "FAILED", "expected_head": row.get("expected_head"),
+                     "error_code": row.get("error_code"),
                      "revision_id": row.get("revision_id") if repair else None,
                      "checkpoint": checkpoint,
                      "resume_command": {"action": action, "source_id": source_id} if action else None,
@@ -330,6 +332,7 @@ def _last_failed_job(store, project_id, actor_id, head):
         plot = None
     return {"id": row["id"], "kind": kind, "error_code": row.get("error_code"),
             "outcome": job.get("outcome"), "proposal": job.get("proposal"),
+            **({"decision": job["decision"]} if job.get("decision") else {}),
             "error_message": job.get("error_message"), "finished_at": row.get("finished_at") or row.get("created_at"),
             # FB-15: a draft saved for repair is the revision its card is about; the page
             # drops the card once the head moves past it (an edit, another version).
@@ -957,13 +960,55 @@ def _own_dead_job(store, project_id):
     return row if _dead(row, project_id) else None
 
 
-def _insert_job(store, project_id, row):
+def _require_quota(decision):
+    if decision.get("degraded"):
+        raise PlanError("STORE_UNAVAILABLE", "تعذّر التحقق من حصة التوليد. حاول لاحقًا.")
+    if not decision.get("allowed"):
+        wait = decision.get("retry_after", 60)
+        message = edit_day_message(wait) if decision.get("scope") == "edit_day" else RL.refusal_message(decision)
+        raise E.AcsApiError(E.ACS_RATE_LIMITED, message, retryable=True, retry_after=wait)
+
+
+def _job_limits(store, actor_id, kind, allowance):
+    """Return the limits to spend atomically, or check the local development store."""
+    limiter = RL.default_limiter()
+    identity = "actor:" + actor_id
+    if isinstance(store, STORE.SupabasePlanStore) and store.uses_server_writes():
+        decision, limits = limiter.probe_job(identity, kind, allowance)
+        _require_quota(decision)
+        if kind == "edit" and not DESIGNER.unlimited(actor_id):
+            limits["edit_day"] = edit_day_limit()
+        return limits
+    _require_quota(limiter.check(identity, kind, store=store,
+                                 **({"allowance": allowance} if allowance else {})))
+    return None
+
+
+def _server_start_job(store, row, limits):
+    result = store.start_job(row, limits)
+    rows, answer = result.get("rows"), result.get("decision")
+    if rows != [] and rows != [{"id": row["id"], "state": "RUNNING"}]:
+        raise PlanError("STORE_UNAVAILABLE", "لم يصل تأكيد حفظ المهمة.")
+    if limits is not None and (rows or answer is not None):
+        if not isinstance(answer, dict) or answer.get("allowed") is not bool(rows):
+            raise PlanError("STORE_UNAVAILABLE", "لم يصل تأكيد حصة المهمة.")
+        kind = "edit" if row["resume_command"]["action"] in EDIT_ACTIONS else "gen"
+        try:
+            _require_quota(RL.default_limiter().record_job("actor:" + row["created_by"], kind, limits, answer))
+        except RL.SharedStoreUnavailable:
+            raise PlanError("STORE_UNAVAILABLE", "تعذّر التحقق من حصة التوليد. حاول لاحقًا.") from None
+    return rows
+
+
+def _insert_job(store, project_id, row, limits=None):
     """Write a RUNNING job row. The database admits one RUNNING row per project
     across every server instance; a row left by a dead worker is released once
     (at once when the worker was this process's, else after its deadline) and
     the write retried, otherwise the project is busy."""
     for attempt in (0, 1):
         try:
+            if isinstance(store, STORE.SupabasePlanStore) and store.uses_server_writes():
+                return _server_start_job(store, row, limits)
             return store._request("POST", "/rest/v1/acs_workspace_jobs?on_conflict=id", row,
                                   prefer="resolution=ignore-duplicates,return=representation")
         except PlanError as exc:
@@ -996,6 +1041,52 @@ def _read_job(store, project_id, job_id):
     return rows[0] if rows else None
 
 
+def _resume_successor(store, project_id, actor_id, source_id):
+    """Look for a committed child receipt, never a reservation or a denied start.
+    The partial unique index also arbitrates simultaneous inserts by two servers."""
+    rows = store._request("GET", "/rest/v1/acs_workspace_jobs?project_id=eq." + project_id
+                          + "&created_by=eq." + actor_id + "&resume_command->>resume_job_id=eq." + source_id
+                          + "&select=id&limit=1")
+    if not isinstance(rows, list) or (rows and (not isinstance(rows[0], dict) or not rows[0].get("id"))):
+        raise PlanError("STORE_UNAVAILABLE", "تعذّر التحقق من حالة الاستئناف.")
+    return rows[0]["id"] if rows else None
+
+
+async def _current_job_view(store, project_id, actor_id, row):
+    # A replay of the initial command and a poll must show the same saved
+    # decision, including on another worker after a lost response.
+    if SERVICE.proposal_of(row) is not None or SERVICE.generated_version(row) is not None:
+        ws = await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)
+        row = dict(row, adopted_revision_id=_adoption(ws, row["id"]),
+                   superseded=ws.head != row.get("expected_head"))
+    result = _job_view(row)
+    if result["job"]["can_resume"]:
+        child = await asyncio.to_thread(_resume_successor, store, project_id, actor_id, row["id"])
+        if child:
+            result["job"].update(can_resume=False, resumed_by=child,
+                                 error_message="سبق استئناف هذه المهمة. افتح أحدث حالة للمشروع للمتابعة.")
+    return result
+
+
+async def _reattach_job(store, project_id, actor_id, job_id, fingerprint, *, local=True):
+    """A concurrent request may only read its own matching receipt. The first
+    request owns the hold even before it has inserted the job. Sharing that hold
+    could count quota twice or release it while a different worker is spending."""
+    event = ADMITTING.get((project_id, job_id)) if local else None
+    if event is not None:
+        try:
+            await asyncio.wait_for(event.wait(), timeout=5)
+        except asyncio.TimeoutError:
+            pass
+    prior = await asyncio.to_thread(_read_job, store, project_id, job_id)
+    if not prior:
+        raise PlanError("GENERATION_IN_PROGRESS",
+                        "لم يتأكد بدء المهمة الأولى بعد. حدّث حالة المشروع قبل المتابعة. لم يبدأ طلب إضافي.")
+    if prior.get("input_hash") != fingerprint:
+        raise PlanError("STALE_REVISION", "معرّف المهمة مستخدم لطلب مختلف. لم يبدأ طلب إضافي.")
+    return await _current_job_view(store, project_id, actor_id, prior)
+
+
 def _reuse_design_reading(store, project_id, actor_id, command, options, job_id, fingerprint):
     """A designer run that would read a file this owner's earlier run read for the
     same request: that run's saved design, as this project's new revision and a
@@ -1011,8 +1102,8 @@ def _reuse_design_reading(store, project_id, actor_id, command, options, job_id,
             note=SOURCES.REUSED_READING + " · " + SERVICE.adoption_marker(job_id),
             requirements=lambda building: DESIGNER.D.requirements_for(building, stated, command.get("brief") or ""))
     except PlanError as exc:
-        if exc.code in ("STALE_REVISION", "TRIAL_TYPE_CLOSED"):
-            raise                      # a closed type (FB-01): no paid design follows
+        if exc.code in SERVICE.REUSE_STOP_CODES:
+            raise
         return None
     row = {"id": job_id, "project_id": project_id, "created_by": actor_id, "input_hash": fingerprint,
            "expected_head": command.get("expected_head"), "worker_id": WORKER_ID, "state": "RUNNING",
@@ -1079,6 +1170,22 @@ def _job_view(row):
         shown = SERVICE.public_proposal(kept["proposal"])
         if shown is not None:
             view["job"]["proposal"] = dict(shown, adopted_revision_id=row.get("adopted_revision_id"))
+            decision = SERVICE.size_decision(row)
+            if decision:
+                target = view["job"]
+                target.update(decision=decision, can_resume=False)
+                if decision["state"] == "RESOLVED":
+                    target.update(state="SUCCEEDED", revision_id=row["adopted_revision_id"],
+                                  error_code=None, error_message=None)
+                elif decision["state"] == "SUPERSEDED":
+                    target.update(error_code="STALE_REVISION", proposal=None,
+                                  error_message="تغيّرت النسخة بعد عرض هذا المقاس. افتح آخر نسخة لمراجعة التعديل.")
+                elif "requested_area_m2" in decision:
+                    target["error_message"] += (
+                        " مساحة الغرفة المطلوبة %g م² والمقترحة %g م²."
+                        % (decision["requested_area_m2"], decision["proposed_area_m2"]))
+                    if decision["shortfall_m2"]:
+                        target["error_message"] += " النقص %g م²." % decision["shortfall_m2"]
     if reading:
         # A brief read saves no revision: its receipt carries the validated program.
         view["job"]["kind"] = "read_brief"
@@ -1423,7 +1530,7 @@ class WorkspaceMiddleware:
         if prior:
             if prior.get("input_hash") != fingerprint:
                 raise PlanError("STALE_REVISION", "معرّف المهمة مستخدم لطلب مختلف؛ لم يبدأ توليد آخر.")
-            return _job_view(prior)
+            return await _current_job_view(store, project_id, actor_id, prior)
         _refuse_while_draining()      # D4-05: a deploy is stopping this process
         # Its worker runs with this token: before any row, quota or provider call.
         _job_token_check(scope)
@@ -1438,12 +1545,16 @@ class WorkspaceMiddleware:
         # (another tab, a second resume of the same failed job) can never be
         # saved: its provider spend would always be wasted. Check and reserve
         # happen with no await in between, so concurrent requests cannot both
-        # pass. Process-local: valid under the declared single-instance invariant.
+        # pass. The ledger also guards the same job across different processes.
+        if ACTIVE_PROJECTS.get(project_id) == job_id:
+            return await _reattach_job(store, project_id, actor_id, job_id, fingerprint)
         if ACTIVE_PROJECTS.setdefault(project_id, job_id) != job_id:
             raise PlanError("GENERATION_IN_PROGRESS", "توجد مهمة توليد أو تعديل جارية لهذا المشروع. تابعها حتى تنتهي ثم افتح آخر نسخة؛ لم يُرسل أي طلب إلى مزود النموذج.")
+        ADMITTING[project_id, job_id] = asyncio.Event()
         try:
             return await self._admit(store, project_id, actor_id, command, job_id, fingerprint)
         finally:
+            ADMITTING.pop((project_id, job_id)).set()
             if job_id not in ACTIVE_JOBS and ACTIVE_PROJECTS.get(project_id) == job_id:
                 ACTIVE_PROJECTS.pop(project_id, None)
 
@@ -1461,13 +1572,16 @@ class WorkspaceMiddleware:
         if prior:
             if prior.get("input_hash") != fingerprint:
                 raise PlanError("STALE_REVISION", "معرّف المهمة مستخدم لطلب مختلف؛ لم يبدأ تصميم آخر.")
-            return _job_view(prior)
+            return await _current_job_view(store, project_id, actor_id, prior)
         _refuse_while_draining()      # D4-05: a deploy is stopping this process
         before = await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)
         if before.head != command.get("expected_head"):
             raise PlanError("STALE_REVISION", "افتح آخر نسخة قبل التصميم.")
+        if ACTIVE_PROJECTS.get(project_id) == job_id:
+            return await _reattach_job(store, project_id, actor_id, job_id, fingerprint)
         if ACTIVE_PROJECTS.setdefault(project_id, job_id) != job_id:
             raise PlanError("GENERATION_IN_PROGRESS", "توجد مهمة جارية لهذا المشروع. تابعها حتى تنتهي.")
+        ADMITTING[project_id, job_id] = asyncio.Event()
         held, opened = None, False
         try:
             running = await asyncio.to_thread(store._request, "GET",
@@ -1508,17 +1622,11 @@ class WorkspaceMiddleware:
             # first (DESIGNER.raise_paused), and the run's end settles it at its cost.
             held = await asyncio.to_thread(SPEND.reserve, store, SPEND.hold_key("job", job_id), "designer",
                                            actor_id, DESIGNER.first_hold_cents(), job_id)
-            # Counted in this process first, then in the shared counters every
-            # instance reads (acs_rate_limit.SharedWindows, the member's own token).
-            # FB-15: a «needs repair» quick job is given back to these windows too.
+            if held["again"]:
+                return await _reattach_job(store, project_id, actor_id, job_id, fingerprint, local=False)
+            # A refused or duplicate insert spends no shared or local quota.
             allowance = await asyncio.to_thread(_repair_allowance, store, actor_id)
-            decision = await asyncio.to_thread(RL.default_limiter().check, "actor:" + actor_id, "gen",
-                                               store=store, **({"allowance": allowance} if allowance else {}))
-            if decision.get("degraded"):
-                raise PlanError("STORE_UNAVAILABLE", "تعذّر التحقق من حصة التوليد. حاول لاحقًا.")
-            if not decision.get("allowed"):
-                raise E.AcsApiError(E.ACS_RATE_LIMITED, RL.refusal_message(decision), retryable=True,
-                                    retry_after=decision.get("retry_after", 60))
+            limits = await asyncio.to_thread(_job_limits, store, actor_id, "gen", allowance)
             # The library's two nearest reference designs, only while ACS_DESIGN_REFERENCES
             # is "1" and the owner gave no drawing of his own (owner 2026-12-10, option «أ»).
             references = None
@@ -1529,7 +1637,7 @@ class WorkspaceMiddleware:
                    "expected_head": command.get("expected_head"), "worker_id": WORKER_ID, "state": "RUNNING",
                    "resume_command": dict(command, action="design"), "phase": "UNDERSTANDING",
                    "checkpoint": {"kind": DESIGNER.KIND, "session_id": None}, "provider_calls": 0}
-            inserted = await asyncio.to_thread(_insert_job, store, project_id, row)
+            inserted = await asyncio.to_thread(_insert_job, store, project_id, row, limits)
             if not isinstance(inserted, list) or not inserted:
                 raise PlanError("STORE_UNAVAILABLE", "لم يصل تأكيد حفظ المهمة.")
             try:
@@ -1566,12 +1674,27 @@ class WorkspaceMiddleware:
             LOG.info("designer_job_started", request_id=job_id)
             return _job_view(dict(row, **update))
         finally:
+            ADMITTING.pop((project_id, job_id)).set()
             if held is not None and not opened and not held["again"]:
                 await asyncio.to_thread(SPEND.release, store, held["hold"], "designer")
             if ACTIVE_PROJECTS.get(project_id) == job_id:
                 ACTIVE_PROJECTS.pop(project_id, None)
 
     async def _admit(self, store, project_id, actor_id, command, job_id, fingerprint):
+        source = None
+        if "resume_job_id" in command:
+            source_id = _id(command["resume_job_id"])
+            source = await asyncio.to_thread(_read_job, store, project_id, source_id)
+            if not source or not _job_view(source)["job"]["can_resume"]:
+                raise PlanError("INVALID_RESUME", "لا توجد مرحلة محفوظة قابلة للاستئناف.")
+            child = await asyncio.to_thread(_resume_successor, store, project_id, actor_id, source_id)
+            if child == job_id:
+                return await _reattach_job(store, project_id, actor_id, job_id, fingerprint, local=False)
+            if child:
+                raise PlanError("STALE_REVISION", "سبق استئناف هذه المهمة. افتح أحدث حالة للمشروع للمتابعة.")
+            SERVICE.check_resume_binding(source, command)
+            if source.get("provider_calls", 0) >= command["max_provider_calls"]:
+                raise PlanError("INVALID_RESUME", "لم يتبقّ طلب ضمن الحد الذي اخترته للاستئناف.")
         if command.get("source_id"):
             options, rows = SOURCES.read_options(command), []
             for floor in options["floors"]:
@@ -1585,16 +1708,18 @@ class WorkspaceMiddleware:
         path = _spend_path(command)
         held = await asyncio.to_thread(SPEND.reserve, store, SPEND.hold_key("job", job_id), path, actor_id,
                                        SPEND.CEILING_CENTS[path], job_id)
+        if held["again"]:
+            return await _reattach_job(store, project_id, actor_id, job_id, fingerprint, local=False)
         started = False
         try:
-            view = await self._admit_held(store, project_id, actor_id, command, job_id, fingerprint, held)
+            view = await self._admit_held(store, project_id, actor_id, command, job_id, fingerprint, held, source)
             started = view.pop("_started", False)
             return view
         finally:
             if not started and not held["again"]:
                 await asyncio.to_thread(SPEND.release, store, held["hold"], path)
 
-    async def _admit_held(self, store, project_id, actor_id, command, job_id, fingerprint, held):
+    async def _admit_held(self, store, project_id, actor_id, command, job_id, fingerprint, held, source):
         # Reuse the deployment's shared admission limiter. Job reattachment above
         # consumes no generation quota and never creates another provider request.
         # The member's store carries the count to the counters every instance
@@ -1609,33 +1734,21 @@ class WorkspaceMiddleware:
         # FB-15: a «needs repair» job of this account is given back to the generation
         # windows it was counted in: it is not counted against the limit.
         allowance = None if edit else await asyncio.to_thread(_repair_allowance, store, actor_id)
-        decision = await asyncio.to_thread(RL.default_limiter().check, "actor:" + actor_id,
-                                           "edit" if edit else "gen", store=store,
-                                           **({"allowance": allowance} if allowance else {}))
-        if decision.get("degraded"):
-            raise PlanError("STORE_UNAVAILABLE", "تعذّر التحقق من حصة التوليد. حاول لاحقًا.")
-        if not decision.get("allowed"):
-            # Audit AR-10: the limiter's words name the limit that refused (an hour of
-            # generations, of edits, or the service's day) and the wait.
-            raise E.AcsApiError(E.ACS_RATE_LIMITED, RL.refusal_message(decision), retryable=True,
-                                retry_after=decision.get("retry_after", 60))
+        limits = await asyncio.to_thread(_job_limits, store, actor_id, "edit" if edit else "gen", allowance)
         row = {"id": job_id, "project_id": project_id, "created_by": actor_id,
                "input_hash": fingerprint, "expected_head": command.get("expected_head"),
                "worker_id": WORKER_ID, "state": "RUNNING",
                "resume_command": command, "phase":"UNDERSTANDING"}
-        if command.get("resume_job_id"):
-            source = await asyncio.to_thread(_read_job, store, project_id, _id(command["resume_job_id"]))
-            if not source or not _job_view(source)["job"]["can_resume"]:
-                raise PlanError("INVALID_RESUME", "لا توجد مرحلة محفوظة قابلة للاستئناف.")
+        if source is not None:
             row.update(checkpoint=source.get("checkpoint") or {"kind":"start"}, provider_calls=source.get("provider_calls",0), phase=source.get("phase"))
-        inserted = await asyncio.to_thread(_insert_job, store, project_id, row)
+        inserted = await asyncio.to_thread(_insert_job, store, project_id, row, limits)
         if not isinstance(inserted, list):
             raise PlanError("STORE_UNAVAILABLE", "لم يصل تأكيد حفظ المهمة.")
         if not inserted:
             prior = await asyncio.to_thread(_read_job, store, project_id, job_id)
             if not prior or prior.get("input_hash") != fingerprint:
                 raise PlanError("PROJECT_ACCESS_DENIED", "المهمة غير متاحة لهذا المشروع.")
-            return _job_view(prior)
+            return await _current_job_view(store, project_id, actor_id, prior)
         JOB_HOLDS[job_id] = _job_hold(held)
         task = asyncio.create_task(self._finish(store, project_id, actor_id, command))
         self.tasks.add(task)
@@ -1907,10 +2020,7 @@ class WorkspaceMiddleware:
                     row = await asyncio.to_thread(_release_unknown, store, project_id, row) or row
                 if _orphaned(row):
                     row = dict(row, state="INTERRUPTED", error_code="PROVIDER_OUTCOME_UNKNOWN")
-                if SERVICE.generated_version(row) is not None or SERVICE.proposal_of(row) is not None:
-                    ws = await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)
-                    row = dict(row, adopted_revision_id=_adoption(ws, row["id"]))
-                result = _job_view(row)
+                result = await _current_job_view(store, project_id, actor_id, row)
             elif action == "adopt_generated":
                 # Owner's explicit choice. No quota and no provider request: the
                 # version was already paid for by its job.
@@ -1927,14 +2037,28 @@ class WorkspaceMiddleware:
             elif action == "adopt_proposed_size":
                 # «مقاس مقترح»: the owner takes the size a chat edit proposed. No
                 # quota and no provider request: the edit was paid for by its job.
-                SERVICE.checked_command(command, {"job_id", "expected_head", "confirmed"})
+                SERVICE.checked_command(command, {"job_id", "expected_head", "confirmed", "question_id"})
                 if command.get("confirmed") is not True:
                     raise PlanError("EXPLICIT_CONFIRMATION_REQUIRED", "أكد اختيار المقاس المقترح أولًا.")
                 row = await asyncio.to_thread(_read_job, store, project_id, _id(command.get("job_id")))
-                if not row:
+                if not row or row.get("created_by") != actor_id or row.get("project_id") != project_id:
                     raise PlanError("REVISION_NOT_FOUND", "المهمة غير متاحة لهذا الحساب والمشروع.")
-                rid = await asyncio.to_thread(SERVICE.adopt_proposed_size, store, project_id, actor_id,
-                                              row, command.get("expected_head"))
+                decision = SERVICE.size_decision(row)
+                if (not decision or command.get("question_id") != decision["id"]
+                        or command.get("expected_head") != decision["revision_id"]):
+                    raise PlanError("STALE_REVISION", "تغيّر السؤال أو النسخة. حدّث المشروع قبل الاختيار.")
+                try:
+                    rid = await asyncio.to_thread(SERVICE.adopt_proposed_size, store, project_id, actor_id,
+                                                  row, decision["revision_id"])
+                except PlanError as exc:
+                    # Two devices may both validate before the store's head CAS.
+                    # A losing writer can acknowledge only this exact job's saved draft.
+                    if exc.code != "STALE_REVISION":
+                        raise
+                    ws = await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)
+                    rid = _adoption(ws, row["id"])
+                    if not rid:
+                        raise
                 result = await asyncio.to_thread(SERVICE.view, store, project_id, actor_id, rid)
                 result["job"] = _job_view(dict(row, adopted_revision_id=rid))["job"]
             elif action == "generated_versions":

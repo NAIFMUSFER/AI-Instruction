@@ -58,6 +58,8 @@ mode (`postgres --single`):
 
 Then the same cluster runs as a server on a private Unix socket (no TCP):
 
+  * concurrent attempts to resume the same checkpoint commit once, and
+    the receipt remains private even from another editor of the project;
   * 20 reserve calls at once across all six paths, from 20 connections, in
     three rounds where the path limits, the total and the team cap bind: each
     admits exactly what the caps leave, and no sum passes its cap;
@@ -87,6 +89,7 @@ import json
 import os
 from pathlib import Path
 import pwd
+import shlex
 import signal
 import subprocess
 import sys
@@ -335,8 +338,18 @@ def main():
                     print("  PASS", line.split("NOTICE:  PASS ", 1)[1])
             return True
 
-        if not execute(M.SETUP, "synthetic auth/storage setup"):
-            return 1
+        # Bootstrap the fresh cluster in normal server mode. A cluster first
+        # used via --single may give application tables OIDs below 16384.
+        # PostgreSQL treats these as system objects and skips row security.
+        ctl = [str(binary / "pg_ctl"), "-D", str(data), "-w"]
+        options = "-c listen_addresses='' -k %s -p 55447" % shlex.quote(temp)
+        subprocess.run(ctl + ["-l", str(Path(temp) / "init.log"), "-o", options, "start"],
+                       check=True, cwd=temp, **as_owner)
+        try:
+            subprocess.run([str(binary / "psql"), "-X", "-q", "-v", "ON_ERROR_STOP=1", "-U", superuser,
+                            "-h", temp, "-p", "55447", "-d", "postgres"], input=M.SETUP, text=True, check=True)
+        finally:
+            subprocess.run(ctl + ["-m", "fast", "stop"], check=True, cwd=temp, **as_owner)
         paths = list((M.ROOT / "supabase/migrations").glob("*.sql"))
         paths.sort(key=lambda p: (0, M.EARLY.index(p.name)) if p.name in M.EARLY else (1, p.name))
         for path in paths:
@@ -1009,6 +1022,39 @@ def main():
 
             def one(n, actor, h, path, cents, cap, is_team=False):
                 return member_sql(actor, "select (%s)->>'ok';" % reserve(h, path, cents, cap, team=is_team))
+
+            # Verify receipt privacy on real connections. Finish the child
+            # within its insert transaction so the one-RUNNING guard cannot
+            # mask a missing one-resume constraint.
+            import test_one_running_job_postgres as J
+            project, parent = J.OTHER, J.JOBS[0]
+
+            def finish(job):
+                return "update public.acs_workspace_jobs set state='FAILED', finished_at=now() where id=%s;" % q(job)
+
+            owner_value("insert into public.acs_projects(id,owner_id,name) values (%s,%s,'Synthetic');"
+                        "insert into public.acs_project_members(project_id,user_id,role) values "
+                        "(%s,%s,'editor'),(%s,%s,'viewer'); select 1;" %
+                        (q(project), q(OWNER), q(project), q(EDITOR), q(project), q(VIEWER)))
+            owner_value(member_sql(OWNER, J.insert(parent, project, OWNER, J.WORKER_A) + finish(parent)))
+            if owner_value(member_sql(EDITOR, "select row_security_active('public.acs_workspace_jobs');")) != "t":
+                M.fail("the job isolation checks require an RLS-enabled test table")
+            attempts = []
+            for child in J.JOBS[1:]:
+                write = J.insert(child, project, OWNER, J.WORKER_B, resume=parent) + finish(child)
+                attempts.append(member_sql(OWNER,
+                    "do $t$ begin %s exception when unique_violation then "
+                    "if sqlerrm not like '%%acs_workspace_jobs_one_resume%%' then raise; end if; end $t$;"
+                    "select exists(select 1 from public.acs_workspace_jobs where id=%s)::text;" % (write, q(child))))
+            if not at_once(attempts, "only one server commits a successor to a checkpoint", 1):
+                return 1
+            for actor, count in ((OWNER, "1"), (EDITOR, "0"), (VIEWER, "0"), (STRANGER, "0")):
+                M.count += 1
+                seen = owner_value(member_sql(actor, "select count(*) from public.acs_workspace_jobs "
+                    "where project_id=%s and resume_command->>'resume_job_id'=%s;" % (q(project), q(parent))))
+                if seen != count:
+                    M.fail("the successor receipt must be visible only to its creator")
+            print("  PASS owner sees one successor, editor, viewer and non-member see none")
 
             owner_value("delete from acs_private.acs_spend_holds; delete from acs_private.acs_spend_queue; delete from acs_private.acs_spend_alerts; select 1;")
             clear_of_midnight()

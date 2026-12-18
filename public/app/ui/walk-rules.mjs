@@ -118,3 +118,61 @@ export function interiorTop(minY, maxY, storeyTop) {
   return maxY - minY < PERSON_HEIGHT && Number.isFinite(storeyTop) && storeyTop - maxY >= PERSON_HEIGHT
     ? storeyTop : maxY;
 }
+
+// Bind the real headset handlers to the active rig. The model can be replaced after setup.
+export function stationaryControls({THREE, renderer, camera, player, vr, modelRef}){
+  function camWorld(){
+    const v=new THREE.Vector3();
+    (renderer.xr.isPresenting?renderer.xr.getCamera():camera).getWorldPosition(v);
+    return v;
+  }
+  function vrRotate(a){
+    const c=camWorld();
+    player.position.sub(c);
+    player.position.applyAxisAngle(new THREE.Vector3(0,1,0),a);
+    player.position.add(c);
+    player.rotation.y+=a;
+  }
+  // A mesh hit may be a wall, the roof, furniture or water. The legacy model
+  // has no verified walkable surface. Only AR may move the tabletop model.
+  function vrTeleport(){
+    if(!modelRef()||vr.mode!=='ar'||!vr.maq)return;
+    const c=camWorld(),q=new THREE.Quaternion();
+    renderer.xr.getCamera().getWorldQuaternion(q);
+    const e=new THREE.Euler().setFromQuaternion(q,'YXZ');
+    vr.maq.position.set(c.x-Math.sin(e.y)*.9,Math.max(c.y-.85,.2),c.z-Math.cos(e.y)*.9);
+  }
+  function vrStep(dt){
+    const s=renderer.xr.getSession(); if(!s||!Number.isFinite(dt)) return;
+    dt=Math.max(0,Math.min(.05,dt));
+    vr.turnCool=Math.max(0,vr.turnCool-dt);
+    /* وضع الماكيت: العصي تدير المجسّم وتكبّره بدل أن تحرّكك */
+    if(vr.mode==='ar'){
+      for(const src of s.inputSources){
+        const gp=src.gamepad; if(!gp||!vr.maq) continue;
+        const a=gp.axes, ax=(a.length>2?a[2]:a[0])||0, ay=(a.length>3?a[3]:a[1])||0;
+        const dz=v=>Math.abs(v)<0.18?0:v;
+        if(src.handedness==='right'){
+          if(dz(ax)) vr.maq.rotation.y -= dz(ax)*1.4*dt;
+          if(dz(ay)) vr.maq.scale.multiplyScalar(1 - dz(ay)*0.9*dt);
+        }else{
+          if(dz(ay)) vr.maq.position.y -= dz(ay)*0.5*dt;   // ارفع/اخفض الماكيت
+          if(dz(ax)) vr.maq.position.x += dz(ax)*0.5*dt;
+        }
+      }
+      return;
+    }
+    // Rotation about the headset preserves the eye position. No joystick
+    // translation, jumping floors, flight or teleport until there is a navmesh.
+    for(const src of s.inputSources){
+      if(src.handedness!=='right'||!src.gamepad)continue;
+      const axes=src.gamepad.axes,tx=axes.length>2?axes[2]:axes[0];
+      if(!Number.isFinite(tx)||Math.abs(tx)<=.18||Math.abs(tx)>1)continue;
+      if(vr.snap){
+        if(Math.abs(tx)>.7&&vr.turnCool<=0){vrRotate(-Math.sign(tx)*Math.PI/6);vr.turnCool=.28;}
+      }else vrRotate(-tx*1.6*dt);
+      break;
+    }
+  }
+  return {camWorld,vrRotate,vrTeleport,vrStep};
+}

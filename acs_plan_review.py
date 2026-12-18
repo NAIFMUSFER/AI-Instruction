@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 
 import acs_room_shape as RS
-from acs_plan_scorecard import measure_plan
+from acs_plan_scorecard import local_warehouse_shell, measure_plan
 from acs_requirement_metrics import CHECKED_ELSEWHERE, METRICS
 
 SCHEMA = "acs.plan-review/1.0"
@@ -389,6 +389,11 @@ def _geometry(model: dict) -> tuple[list[dict], dict]:
                         box[0] < -EPS or box[1] < -EPS or box[2] > w + EPS or box[3] > d + EPS):
                     issue("FEATURE_OUTSIDE_SITE", ref)
             valid.append(room)
+        # Validate shell bounds above. Its walls enclose the zones, but the
+        # shell itself contributes no occupied area. Use the scorecard's test.
+        shell = local_warehouse_shell(model, template, rooms)
+        if shell is not None:
+            valid = [r for r in valid if r is not shell]
         for i, room in enumerate(valid):
             x, z, rw, rd = room["rect"]
             for other in valid[i + 1:]:
@@ -401,7 +406,7 @@ def _geometry(model: dict) -> tuple[list[dict], dict]:
         areas[template] = sum(r["rect"][2] * r["rect"][3] for r in valid)
         if not _number(areas[template]):
             issue("NON_FINITE_MEASUREMENT", path)
-        room_counts[template] = len(rooms)
+        room_counts[template] = len(rooms) - int(shell is not None)
     if not model["floors"]:
         issue("EMPTY_MODEL", "/floors")
     from acs_stairs import _uses_stair_contract, stair_connections, template_scope_aliases, validate_stair_report
@@ -1283,7 +1288,7 @@ class PlanWorkspace:
             from acs_residential_access import entry_findings
             from acs_life_safety import stair_review
             from acs_plot_rules import back_yard_note
-            from acs_site_features import slope_notes, undrawn_notes
+            from acs_site_features import access_findings, slope_notes, undrawn_notes
             issues.extend(entry_findings(model, transcription))
             # FB-12: the revision's own brief tells a stair several dwellings share
             # from a villa's, and a version the owner approved is told what a newer
@@ -1296,6 +1301,9 @@ class PlanWorkspace:
             ran.append("stair_review")
             advisories = (advisories + stair_notes + back_yard_note(model, rev.brief)
                           + slope_notes(model.get("site")) + undrawn_notes(model.get("site")))
+            access = access_findings(model.get("site"), rev.brief, transcription or self.approved(revision_id), model)
+            issues.extend(row for row in access if row["severity"] == "error")
+            advisories.extend(row for row in access if row["severity"] == "advisory")
         # One villa or house: separate bedrooms, bathrooms per storey, guest WC,
         # kitchen and majlis (acs_villa_program). Apartment revisions are unchanged.
         # Malformed geometry already blocks; the dwelling is then not read.

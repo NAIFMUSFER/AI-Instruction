@@ -49,6 +49,12 @@ class StoreMapping(unittest.TestCase):
             store(409, other)._request("POST", "/rest/v1/acs_workspace_jobs?on_conflict=id", {"id": JOB_A})
         self.assertEqual(refused.exception.code, "STORE_UNAVAILABLE")
 
+    def test_a_second_successor_is_an_expired_resume(self):
+        other = dict(DUPLICATE, message='duplicate key value violates unique constraint "acs_workspace_jobs_one_resume"')
+        with self.assertRaises(PlanError) as refused:
+            store(409, other)._request("POST", "/rest/v1/acs_workspace_jobs?on_conflict=id", {"id": JOB_A})
+        self.assertEqual(refused.exception.code, "STALE_REVISION")
+
 
 class SharedJobsTable(JobsTable):
     """acs_workspace_jobs with the one-running index and the release RPC."""

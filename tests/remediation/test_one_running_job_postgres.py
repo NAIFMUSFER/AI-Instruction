@@ -30,20 +30,21 @@ JOBS = ["aaaaaaaa-aaaa-4aaa-8aaa-%012d" % n for n in range(1, 9)]
 WORKER_A, WORKER_B = "0000000a-0000-4000-8000-00000000000a", "0000000b-0000-4000-8000-00000000000b"
 
 
-def insert(job, project, actor, worker, kind=None):
+def insert(job, project, actor, worker, kind=None, resume=None):
     checkpoint = "'{\"kind\":\"%s\"}'::jsonb" % kind if kind else "null"
-    return ("insert into public.acs_workspace_jobs(id,project_id,created_by,input_hash,worker_id,state,checkpoint) "
-            "values (%s,%s,%s,repeat('a',64),%s,'RUNNING',%s);"
-            % (M.quote(job), M.quote(project), M.quote(actor), M.quote(worker), checkpoint))
+    command = "jsonb_build_object('resume_job_id', %s::text)" % M.quote(resume) if resume else "null"
+    return ("insert into public.acs_workspace_jobs(id,project_id,created_by,input_hash,worker_id,state,checkpoint,resume_command) "
+            "values (%s,%s,%s,repeat('a',64),%s,'RUNNING',%s,%s);"
+            % (M.quote(job), M.quote(project), M.quote(actor), M.quote(worker), checkpoint, command))
 
 
-def refused(sql, label):
-    """Only the one-running-job index may refuse it; any other error fails."""
+def refused(sql, label, index="acs_workspace_jobs_one_running"):
+    """Only the specified index may refuse it. Any other error fails."""
     M.count += 1
     return ("do $t$ declare refused boolean := false; begin begin %s exception when unique_violation then "
-            "if sqlerrm not like '%%acs_workspace_jobs_one_running%%' then raise; end if; refused := true; end; "
+            "if sqlerrm not like '%%%s%%' then raise; end if; refused := true; end; "
             "if not refused then raise exception 'P0-3 REGRESSION: %s'; end if; "
-            "raise notice 'PASS %s'; end $t$;" % (sql, label, label))
+            "raise notice 'PASS %s'; end $t$;" % (sql, index, label, label))
 
 
 def age(job, interval):
@@ -132,6 +133,18 @@ def main():
         sql += M.expect(running + "=1 and (select count(*) from public.acs_workspace_jobs where project_id=%s)=4" % p,
                         "exactly one job runs and no refused write left a row")
         if not execute(sql, "one running job per project"):
+            return 1
+        # A stale device must not resume h again after its successor has failed.
+        def finish(job):
+            return "update public.acs_workspace_jobs set state='FAILED', finished_at=now() where id=%s;" % q(job)
+
+        sql = M.as_user(OWNER, finish(h) + insert(b, PROJECT, OWNER, WORKER_A, resume=h) + finish(b))
+        sql += M.as_user(OWNER, refused(insert(c, PROJECT, OWNER, WORKER_B, resume=h),
+                                        "another server cannot spend an old checkpoint again",
+                                        index="acs_workspace_jobs_one_resume"))
+        sql += M.as_user(OWNER, insert(c, PROJECT, OWNER, WORKER_B, resume=b))
+        sql += M.expect(running + "=1", "the latest failed successor remains resumable")
+        if not execute(sql, "one successor per checkpoint"):
             return 1
         print("ACS one running job per project: PASS (%d assertions; real PostgreSQL, synthetic users)" % M.count)
         return 0

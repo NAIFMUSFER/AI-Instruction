@@ -91,12 +91,14 @@ const stairOf=model=>JSON.stringify(Object.values(model.floors).flatMap(f=>f.roo
   const source=fs.readFileSync('public/app/ui/guest-software-studio.mjs','utf8');
   assert.ok(source.includes('apartmentFromBrief(text,{},{fields:false})'),'the studio asks without fields');
   assert.ok(source.includes('<a id="guestSoftwareDesigner" href="/?signin=1">سجّل مجانًا وصمّم بوصفك</a>'));
-  assert.ok(source.includes("try{localStorage.setItem('acs_carry_brief',JSON.stringify({brief,at:Date.now()}));}catch(e){}"),'the brief is kept in this browser, dated');
   const guest=fs.readFileSync('public/app/ui/guest-workspace.js','utf8');
-  // Both invitations of the 3D page, and since audit UXF-08 any sign-in link, carry it the same way.
-  const carried=guest.match(/localStorage\.setItem\('acs_carry_brief', JSON\.stringify\(\{ brief.*?at: Date\.now\(\) \}\)\)/g)||[];
-  assert.equal((guest.match(/localStorage\.setItem\('acs_carry_brief'/g)||[]).length,3,'the two invitations and the sign-in links');
-  assert.equal(carried.length,3,'each copy is dated the same way');
+  const transfer=fs.readFileSync('public/app/ui/guest-brief-transfer.mjs','utf8');
+  assert.ok(transfer.includes("key='acs_carry_brief'")&&transfer.includes('sessionStorage.setItem(key,text)'));
+  assert.ok(!transfer.includes('localStorage.setItem'));
+  for(const page of [source,guest]){
+    assert.ok(page.includes('carryGuestBrief(event,'));
+    assert.ok(!page.includes("localStorage.setItem('acs_carry_brief'"));
+  }
   console.log('PASS C: the studio asks for the size in the description, and its designer link carries the brief');
 }
 

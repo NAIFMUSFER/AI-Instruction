@@ -500,6 +500,10 @@ def view(store, project_id, actor_id, revision_id=None):
                    "not_done": BRIEF.not_done(rows, revision.model, revision.brief),
                    # What the review did not check for this building type (B1).
                    "type_scope": report.get("type_scope")})
+    from acs_edit_preview import edit_preview
+    preview = edit_preview(ws, revision, result["history"])
+    if preview:
+        result["edit_preview"] = preview
     plot = meta.get("acs_plot_rules") if isinstance(meta, dict) else None
     if plot is not None:
         from acs_plot_rules import summary
@@ -1769,6 +1773,15 @@ def _reject_fresh_stair_authority(model):
                     reject()
 
 
+def check_resume_binding(prior, command):
+    """Check before claiming a checkpoint, and again at execution."""
+    original = prior.get("resume_command") if prior else None
+    bound_keys = ("brief", "requirements", "option", "expected_head", "source_id", "source_mode", "source_read",
+                  "plot", "program", "building_type")
+    if not isinstance(original, dict) or any(canonical(original.get(k)) != canonical(command.get(k)) for k in bound_keys):
+        raise PlanError("INVALID_RESUME", "تغيّر وصف المهمة أو مرجعها. ابدأ طلبًا جديدًا.")
+
+
 def generate_and_save(store, project_id, actor_id, command, *, runner=None, on_progress=None):
     command = generation_command(command)
     expected = command.get("expected_head")
@@ -1801,7 +1814,7 @@ def generate_and_save(store, project_id, actor_id, command, *, runner=None, on_p
                                            note=PS.REUSED_READING + " · " + adoption_marker(command["job_id"]),
                                            source_receipt=PS.source_receipt(store, project_id, command))
             except PlanError as exc:
-                if exc.code in ("STALE_REVISION", "TRIAL_TYPE_CLOSED"):
+                if exc.code in REUSE_STOP_CODES:
                     raise
                 # Not savable here (locks, roof preference): the owner's paid read goes ahead.
     if command.get("source_id"):
@@ -1819,11 +1832,7 @@ def generate_and_save(store, project_id, actor_id, command, *, runner=None, on_p
     if command.get("resume_job_id"):
         from acs_workspace_http import _read_job, _id
         prior = _read_job(store, project_id, _id(command["resume_job_id"]))
-        original = prior.get("resume_command") if prior else None
-        bound_keys = ("brief", "requirements", "option", "expected_head", "source_id", "source_mode", "source_read", "plot", "program",
-                      "building_type")
-        if not original or any(canonical(original.get(k)) != canonical(command.get(k)) for k in bound_keys):
-            raise PlanError("INVALID_RESUME", "تغيّر وصف المهمة أو مرجعها. ابدأ طلبًا جديدًا.")
+        check_resume_binding(prior, command)
         kwargs.update(resume=prior.get("checkpoint"), used_calls=prior.get("provider_calls",0))
         if kwargs["used_calls"] >= command["max_provider_calls"]:
             raise PlanError("ACS_PROVIDER_BUDGET_EXHAUSTED", geometry_failure_message("ACS_PROVIDER_BUDGET_EXHAUSTED"))
@@ -2015,6 +2024,14 @@ def _admit_generated(store, project_id, actor_id, command, building, ws, *, sour
         on_progress({"phase":"SAVING"})
     store.save_revision(project_id, actor_id=actor_id, revision=revision, expected_head=expected)
     return revision.id
+
+
+# An ambiguous write may have committed. Do not turn a lost receipt,
+# inaccessible project or refused write into a second paid read.
+REUSE_STOP_CODES = frozenset({
+    "STALE_REVISION", "TRIAL_TYPE_CLOSED", "STORE_UNAVAILABLE", "PROJECT_ACCESS_DENIED",
+    "PROJECT_NOT_FOUND", "STORE_INPUT_LIMIT", "REVISION_EXISTS", "STORED_REVISION_TAMPERED",
+})
 
 
 def admit_prior_reading(store, project_id, actor_id, command, prior, *, note, requirements=None,
@@ -2529,3 +2546,34 @@ def isolated_artifact(store, project_id, actor_id, command):
         error = result["artifact_error"]
         raise PlanError(error["code"], error["message"])
     return result
+
+
+def size_decision(row):
+    """An immutable question derived from the existing terminal edit checkpoint.
+
+    The worker has STOPPED, so its legacy receipt stays terminal. The decision
+    lives until a revision consumes it or the project head moves on. Use only
+    the compact fields that a reopening reads, never expose the candidate model.
+    """
+    kept = proposal_of(row)
+    if not kept or not row.get("expected_head") or row.get("state") != "FAILED":
+        return None
+    proposal = public_proposal(kept["proposal"])
+    if not proposal:
+        return None
+    from decimal import Decimal, ROUND_HALF_UP
+    areas = {}
+    for key in ("requested", "proposed", "before"):
+        sides = proposal.get(key)
+        if sides:
+            if not all(math.isfinite(n) and 0 < n < 1000000 for n in sides):
+                return None
+            proposal[key] = [float(side) for side in sides]
+            area = Decimal(str(sides[0])) * Decimal(str(sides[1]))
+            areas[key + "_area_m2"] = float(area.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+    if "requested_area_m2" in areas:
+        areas["shortfall_m2"] = max(0, round(areas["requested_area_m2"] - areas["proposed_area_m2"], 2))
+    identity = {"job_id": row["id"], "revision_id": row["expected_head"], "kind": "room_size"}
+    return {**identity, **areas, "id": digest([identity, proposal]), "additional_cost_cents": 0,
+            "state": ("RESOLVED" if row.get("adopted_revision_id") else
+                      "SUPERSEDED" if row.get("superseded") else "WAITING_FOR_DECISION")}

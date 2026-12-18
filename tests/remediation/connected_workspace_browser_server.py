@@ -171,6 +171,9 @@ class FixtureRunner:
         if target.endswith('budgeted_chat_candidate'):
             self.counts['chat']+=1
             candidate=copy.deepcopy(kwargs['building'])
+            if candidate.get('meta',{}).get('type')=='cafe':
+                from test_cafe_edit_preview import furnish
+                return furnish(candidate)
             b=next(room for room in candidate['floors']['ground']['rooms'] if room['id']=='b')
             # Inside a plot envelope B has no free side to widen into; the
             # edit then only renames it, which still appends one revision. The
@@ -459,7 +462,7 @@ def listed(document,query):
     return True
 
 
-def application(database,designer=False):
+def application(database,designer=False,cafe=False):
     os.environ.pop('FAL_KEY',None)     # never a paid render from CI: the button says the service is off
     db=SQLitePlanStore(database)
     try:db.create_project(PROJECT,owner_id=ACTOR)
@@ -609,6 +612,10 @@ def application(database,designer=False):
     if designer:
         import acs_designer_workspace as DW
         DW.object_request=design_object
+    if cafe:
+        from test_cafe_edit_preview import seed_cafe
+        projects[0]['name']='مقهى تجريبي'
+        seed_cafe(Store(db))
     SESSION.authenticated_supabase_plan_store=lambda scope:Store(db)
     G._request=gateway
     JOBS.default_runner=lambda:FixtureRunner(counts)
@@ -681,10 +688,11 @@ def application(database,designer=False):
 
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('--port',type=int,required=True);p.add_argument('--database',required=True)
+    p.add_argument('--cafe',action='store_true',help='seed the synthetic cafe draft')
     p.add_argument('--designer',action='store_true',help='turn the ACS Designer on for the CI identity, offline')
     args=p.parse_args()
     # The browser tests forward the page's requests over kept-alive sockets (Playwright's
     # route.fetch). uvicorn closes one idle for 5 s by default, and a POST sent as it closes
     # is reset (ECONNRESET, CI 2026-12-04, twice, the case without WebGL). Keep them open.
-    uvicorn.run(application(args.database,designer=args.designer),host='127.0.0.1',port=args.port,log_level='warning',
+    uvicorn.run(application(args.database,designer=args.designer,cafe=args.cafe),host='127.0.0.1',port=args.port,log_level='warning',
                 timeout_keep_alive=KEEP_ALIVE_S)

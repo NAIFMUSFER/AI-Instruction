@@ -136,6 +136,8 @@ class El {
   dispatchEvent(event) { event.target ??= this; for (let n = this; n; n = n.parent) { for (const fn of n.listeners[event.type] || []) fn(event); if (!event.bubbles) break; } }
   click() { this.dispatchEvent(new Event('click', {bubbles: true})); }
   focus() {}
+  showModal() { this.open=true; }
+  close() { this.open=false; }
   matches(sel) {
     const m = /^([a-z]+)?(?:#([\w-]+))?(?:\.([\w-]+))?(?:\[([\w-]+)(?:="([^"]*)")?\])?$/.exec(sel);
     if (!m) return false;
@@ -411,26 +413,66 @@ await check('QA17 C: a warehouse keeps its own footprint as well as the lot afte
 
 await check('Clarify a new free-text brief without changing it until a choice is made',()=>{
   const field=$('cwBrief'), panel=$('cwClarifications');
-  function type(text){field.value=text;field.dispatchEvent(new Event('input',{bubbles:true}));}
+  function type(text){field.value=text;field.dispatchEvent(new Event('input',{bubbles:true}));$('cwReadBrief').click();}
+  const card=id=>panel.querySelector('[data-question="'+id+'"]');
+  const dialog=panel.querySelector('dialog');
+  function open(){ panel.querySelector('.cw-ask-start').click();assert.ok(dialog.open); }
+  function pick(label){
+    const b=[...dialog.walk()].find(n=>n.tagName==='BUTTON' && n._text===label);
+    assert.ok(b,label+' in '+dialog.textContent);b.click();
+    assert.ok([...dialog.walk()].filter(n=>n.dataset.question).length<=1);
+  }
   const words='فيلا بمجلس وغرفة طعام ومطبخ';
   type(words);
   assert.equal(field.value,words);
-  assert.equal(panel.hidden,false);
-  panel.querySelector('button').click();
-  assert.ok(field.value.startsWith(words)&&field.value.includes('باب مباشر من المجلس'));
-  assert.match(panel.querySelector('strong').textContent,/حدود الأرض/);
-  panel.querySelector('button').click();
+  assert.equal(panel.hidden,false);assert.ok(!dialog.open);
+  open(); assert.ok(card('dining'));
+  pick('الضيوف');
+  assert.ok(field.value.startsWith(words)&&!field.value.includes('باب مباشر'));
+  pick('باب مباشر');
+  assert.match(field.value,/باب مباشر/);
+  pick('السابق');pick('السابق');pick('العائلة فقط');
+  assert.doesNotMatch(field.value,/باب مباشر|للضيوف/);
+  assert.equal(card('route'),null);assert.ok(card('boundary'));
+  pick('سور وبوابات');
   assert.match(field.value,/سورًا/);
-  assert.equal(panel.hidden,true);
-  assert.equal(JSON.parse(store.get('draft:brief')).brief,field.value);
-  type('مجلس وغرفة طعام للعائلة فقط');assert.equal(panel.hidden,true);
-  type('مستودع للاستلام والشحن');panel.querySelector('button').click();
+  pick('تخطّي');pick('تخطّي');pick('واحدة');
+  assert.match(field.value,/بوابة سيارات واحدة/);
+  pick('السابق');pick('السابق');pick('السابق');pick('السابق');pick('بدون سور');
+  assert.doesNotMatch(field.value,/بوابة|سورًا/);
+  assert.equal(card('cars'),null);
+  assert.ok(dialog.textContent.includes('موجز التصميم'));pick('تم');
+  const saved=JSON.parse(store.get('draft:brief'));
+  assert.equal(saved.brief,field.value);
+  assert.equal(saved.decisions.original,words);
+  assert.match(saved.decisions.history.at(-1).previous,/سورًا/);
+  editor.fill(null);open();assert.ok(dialog.textContent.includes('بدون سور'));pick('تم');
+  type('مجلس وغرفة طعام للعائلة فقط');open();assert.equal(card('dining'),null);pick('تم');
+  type('مستودع للاستلام والشحن');open();pick('مشتركان');
   assert.ok(field.value.includes('ساحة مشتركة'));
-  [...panel.walk()].filter(n=>n.tagName==='BUTTON')[1].click();
-  assert.match(field.value,/بدون سور/);assert.equal(panel.hidden,true);
-  type('فيلا بسور خارجي');assert.equal(panel.hidden,true);
-  $('cwUnits').value='';type('عمارة فيها ٤ شقق');
-  const buttons=[...panel.walk()].filter(n=>n.tagName==='BUTTON');
-  buttons[1].click();assert.equal($('cwUnits').value,'4');assert.equal($('cwUnitsScope').value,'per_level');
+  pick('بدون سور');assert.match(field.value,/بدون سور/);pick('تم');
+  type('فيلا بسور خارجي');open();assert.equal(card('boundary'),null);assert.ok(card('height'));pick('×');
+  $('cwUnits').value='';type('عمارة ٣ أدوار فيها ٦ شقق');
+  assert.throws(()=>editor.checkDesign(),/نطاق العدد/);
+  assert.ok(dialog.open);assert.ok(!dialog.textContent.includes('تخطّي'));
+  assert.match(card('scope').textContent,/18 شقة/);
+  pick('كل دور');assert.equal($('cwUnits').value,'6');assert.equal($('cwUnitsScope').value,'per_level');
+  pick('السابق');assert.match(card('scope').textContent,/6 شقق/);pick('المبنى كله');
+  assert.equal($('cwUnitsScope').value,'total');
+  assert.doesNotMatch(field.value,/لكل دور/);pick('تخطّي');pick('تم');editor.checkDesign();
+  $('cwLevels').value='';
+  type('أرض ٢٠ في ٢٥ أبي عليها فيلا');open();
+  assert.ok(card('dimensionScope'));pick('نعم، بالمتر');
+  pick('دوران');pick('٤ غرف نوم');pick('تخطّي');pick('تم');
+  open();assert.match(dialog.textContent,/موجز التصميم/);pick('تم');
+  assert.doesNotMatch(field.value,/حدود الأرض:/);
+  type(field.value+'\nوأبي مطبخ صافي ٥ × ٤ م');
+  open();assert.ok(card('boundary'));pick('تخطّي');pick('تم');
+  type(field.value.replace('٢٠ في ٢٥','٣٠ في ٢٥'));
+  assert.throws(()=>editor.checkDesign(),/قرار سابق/);
+  const clear=[...panel.walk()].find(n=>n.tagName==='BUTTON' && n._text==='حذف القرار السابق');
+  clear.click();
+  assert.doesNotMatch(field.value,/نطاق القياس:/);assert.match(field.value,/مطبخ صافي/);
+  open();pick('نعم، بالمتر');assert.match(field.value,/الأرض 30 × 25 م/);pick('×');
 });
 console.log('QUICKGEN BRIEF: ' + passed + ' passed');

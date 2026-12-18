@@ -249,7 +249,14 @@ export function installWorkspaceViewportSelection(deps={}) {
     const card = window.ACS && window.ACS.guest ? window.ACS.guestRoomCard : null;
     if (card && typeof card.show === 'function') {
       highlightTarget(selection.target_id);
-      if (card.show(selection, {mesh, clearHighlight, openInspector: () => openInspector(selection)})) return true;
+      // A colour change may detach a repeated storey from its shared template.
+      // Resolve the actual physical room again before opening its project.
+      const inspectHit = () => {
+        const current = canonicalSelectionForMesh(mesh, late.lastBuilding, buildingId());
+        if (!current || current.level_index !== selection.level_index || current.room_id !== selection.room_id) return false;
+        return openInspector(current);
+      };
+      if (card.show(selection, {mesh, clearHighlight, openInspector: inspectHit})) return true;
     }
     return openInspector(selection);
   }
@@ -261,13 +268,13 @@ export function installWorkspaceViewportSelection(deps={}) {
     // exported canonical project before selection; this prevents a new model from
     // being inspected through a stale previous workspace project.
     if (typeof openWorkspace === 'function') {
-      try { await Promise.resolve(openWorkspace()); } catch (e) { return false; }
+      try { if (await Promise.resolve(openWorkspace()) === false) return false; } catch (e) { return false; }
       acs = window.ACS;
     } else if (acs && acs.workspace) {
       try { if (typeof acs.workspace.open === 'function') acs.workspace.open(); } catch (e) {}
     }
     if (!(acs && acs.workspace && typeof acs.workspace.select === 'function')) return false;
-    acs.workspace.select(selection.target_id);
+    acs.workspace.select(selection.target_id, selection.level_index);
     const live = document.getElementById('acsLiveRegion');
     if (live) {
       const qualifier = selection.identity_strength === 'OWNER_SPACE'

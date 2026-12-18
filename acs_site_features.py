@@ -79,11 +79,11 @@ def _rect(r):
     return None
 
 
-def _kind(item: dict, fallback: str) -> str:
+def _kind(item: dict, fallback: str, measured=False) -> str:
     tag = " ".join(v for v in (item.get("kind"), item.get("role"), item.get("id"), item.get("name"))
                    if isinstance(v, str)).lower()
     own = " ".join(v for v in (item.get("kind"), item.get("role")) if isinstance(v, str)).lower()
-    if _GATE.search(tag) and _js_truthy(item.get("edge")):
+    if _GATE.search(tag) and (_js_truthy(item.get("edge")) or (measured and _GATE.search(own) and _rect(item.get("rect")))):
         return "gate"
     if _RAMP.search(own):
         return "ramp"
@@ -113,7 +113,14 @@ def _gate(item) -> dict:
     return gate
 
 
-def _items(site) -> list:
+def _measured_site(site):
+    """An explicit open/closed decision enables measured site exports.
+    Older plans may store a presentation height alone, never an approved perimeter.
+    """
+    return isinstance(site, dict) and isinstance(site.get("boundary_wall"), bool)
+
+
+def _items(site, *, review=False) -> list:
     """[(record, source item)] in the page's order; record is what siteFeatures returns."""
     out = []
     if not isinstance(site, dict):
@@ -123,16 +130,17 @@ def _items(site) -> list:
         value = site.get(key)
         return value if isinstance(value, list) else []
 
+    measured = review or _measured_site(site)
     for f in listed("garden"):
         if isinstance(f, dict) and _rect(f.get("rect")):
-            out.append(({"kind": _kind(f, "green"), "name": _js_text(f.get("name")), "rect": list(f["rect"])}, f))
+            out.append(({"kind": _kind(f, "green", measured), "name": _js_text(f.get("name")), "rect": list(f["rect"])}, f))
     for f in listed("paths"):
         if isinstance(f, dict) and _rect(f.get("rect")):
             out.append(({"kind": "paving", "name": "", "rect": list(f["rect"])}, f))
     for f in listed("features"):
         if not isinstance(f, dict):
             continue
-        kind = _kind(f, "green")
+        kind = _kind(f, "green", measured)
         if kind == "gate" or (not _js_truthy(f.get("rect")) and _js_truthy(f.get("edge"))):
             out.append((_gate(f), f))
         elif _rect(f.get("rect")):
@@ -277,6 +285,54 @@ def undrawn_notes(site) -> list:
     return out[:16]
 
 
+def _gate_measure(source, size):
+    """Resolve an unambiguous gate to side, centre along that side, and opening width.
+    The designer may provide redundant representations. Never let a conflicting
+    rectangle, span or centre carve a spurious opening in a perimeter.
+    """
+    if not isinstance(source, dict):
+        return None, None, None
+    edge = source.get("edge")
+    if isinstance(edge, str):
+        edge = {"NORTH": "N", "EAST": "E", "SOUTH": "S", "WEST": "W"}.get(edge.upper(), edge.upper())
+    rect = _rect(source.get("rect"))
+    if rect:
+        x, z, w, d = rect
+        # Same contact tolerance as the designer's site sheet, in plot metres.
+        sides = [s for s, gap in zip("NSWE", (z, z+d-size[1], x, x+w-size[0])) if abs(gap) <= .35]
+        if not edge and len(sides) == 1:
+            edge = sides[0]
+        if edge not in sides:
+            return None, None, None
+    if edge not in DIRECTIONS:
+        return None, None, None
+    stated = source.get("span")
+    width = source.get("width", source.get("width_m"))
+    centres = [source[k] for k in ("x", "z", "offset", "center", "centre") if _js_finite(source.get(k))]
+    centre = centres[0] if centres else None
+    if centres and max(centres)-min(centres) > .001:
+        return None, None, None
+    if _js_finite(width) and _js_finite(source.get("width_m")) and abs(width-source["width_m"]) > .001:
+        return None, None, None
+    spans = []
+    if stated is not None:
+        if not isinstance(stated, list) or len(stated) != 2 or not all(map(_js_finite, stated)):
+            return None, None, None
+        spans.append(sorted(stated))
+    if rect:
+        spans.append((x, x+w) if edge in ("N", "S") else (z, z+d))
+    if width is not None and (not _js_finite(width) or width <= 0):
+        return None, None, None
+    if not spans:
+        return edge, centre, width
+    a, b = spans[0]
+    if (b <= a or any(max(abs(c-a), abs(d-b)) > .001 for c, d in spans[1:])
+            or (width is not None and abs(width-(b-a)) > .001)
+            or (centre is not None and abs(centre-(a+b)/2) > .001)):
+        return None, None, None
+    return edge, (a+b)/2, b-a
+
+
 def survey(site, ids=False):
     """One pass over the site: (surfaces to draw, gates to draw, items not drawn).
 
@@ -293,14 +349,19 @@ def survey(site, ids=False):
         kind = record["kind"]
         raw = source.get("id") if isinstance(source, dict) else None
         if kind == "gate":
-            edge, at, width = record.get("edge"), record.get("x"), record.get("width")
-            if edge not in ("N", "S", "E", "W") or not _js_finite(at):
+            measured_wall = _measured_site(site)
+            if measured_wall:
+                edge, at, width = _gate_measure(source, size)
+            else:
+                # Preserve the original centre/width marker convention of legacy sheets.
+                edge, at, width = record.get("edge"), record.get("x"), record.get("width")
+            if edge not in DIRECTIONS or not _js_finite(at) or (measured_wall and width is None):
                 not_drawn.append({"kind": kind, "id": _js_text(raw), "name": record["name"], "reason": "GATE_NOT_PLACED"})
                 continue
             width = float(width) if _js_finite(width) and width > 0 else GATE_WIDTH_DEFAULT_M
             span = w if edge in ("N", "S") else d
             u0, u1 = max(0.0, at - width / 2.0), min(span, at + width / 2.0)
-            if u1 - u0 <= 1e-6:
+            if u1 - u0 <= 1e-6 or (measured_wall and u1-u0 < width-1e-6):
                 not_drawn.append({"kind": kind, "id": _js_text(raw), "name": record["name"], "reason": "OUTSIDE_PLOT"})
                 continue
             a, b = {"N": ([u0, 0.0], [u1, 0.0]), "S": ([u0, d], [u1, d]),
@@ -438,3 +499,186 @@ def site_not_drawn(site) -> list:
     than dropping them silently.
     """
     return survey(site)[2]
+
+
+# The designer draws a wall 20 cm inside the plot. Thickness here is disclosed
+# as an assumption, never a customer measurement or a municipal requirement.
+BOUNDARY_T_M = .2
+ACCESS_TOLERANCE_M = .001
+
+
+def _overlap(a, b):
+    return all(min(a[i]+a[i+2], b[i]+b[i+2])-max(a[i], b[i]) > ACCESS_TOLERANCE_M for i in (0, 1))
+
+
+def access_layout(site, *, review=False):
+    """One derived, read-only geometry for the review, drawings and compiler.
+    Only measured stalls and gate openings count. A count is not a set of coordinates.
+    """
+    if not review and not _measured_site(site):
+        return {}
+    size = plot_size(site)
+    if not size:
+        return {}
+    w, d = size
+    t = BOUNDARY_T_M
+    height = site.get("boundary_wall_h")
+    declared = site.get("boundary_wall")
+    requested = declared is True
+    problems, walls, gates, stalls = [], [], [], []
+    by_side = {side: [] for side in DIRECTIONS}
+    def problem(code):
+        if code not in problems:
+            problems.append(code)
+    for record, source in _items(site, review=review):
+        if record["kind"] != "gate":
+            continue
+        side, at, width = _gate_measure(source, size)
+        if side is None or at is None or width is None:
+            problem("GATE_NOT_MEASURED")
+            continue
+        start, end = at-width/2, at+width/2
+        horizontal = side in ("N","S")
+        limit = w if horizontal else d
+        if start < -1e-6 or end > limit+1e-6 or width < .001:
+            problem("GATE_OUTSIDE")
+            continue
+        tag = _words(source, "")
+        use = ("pedestrian" if re.search("pedestrian|walk|مشاة|افراد|راجل", tag) else
+               "car" if re.search("car|vehicle|سيار|مركب", tag) else "unknown")
+        gates.append({"id": _js_text(source.get("id")), "edge": side, "use": use,
+                      "x": at, "width": width, "name": record["name"]})
+        by_side[side].append((start, end))
+    for side in DIRECTIONS:
+        cuts = sorted(by_side[side])
+        if any(left[1] >= right[0] for left, right in zip(cuts, cuts[1:])):
+            problem("GATE_OVERLAP")
+        if requested and any(a < t or b > (w if side in ("N","S") else d)-t for a, b in cuts):
+            problem("GATE_CORNER")
+    if requested:
+        if not _js_finite(height) or not 0 < height <= 6:
+            problem("BOUNDARY_HEIGHT")
+        if not gates:
+            problem("BOUNDARY_NO_GATE")
+        if min(size) <= 2*t:
+            problem("BOUNDARY_TOO_SMALL")
+        if not problems:
+            for side in DIRECTIONS:
+                horizontal = side in ("N", "S")
+                # The N/S runs own the four corners, avoiding doubled solids.
+                at, limit = (0., w) if horizontal else (t, d-t)
+                for a, b in sorted(by_side[side])+[(limit, limit)]:
+                    if a > at:
+                        rect = ([at, 0. if side == "N" else d-t, a-at, t] if horizontal else
+                                [0. if side == "W" else w-t, at, t, a-at])
+                        walls.append({"edge": side, "rect": rect})
+                    at = b
+    for row in parking(site):
+        boxes = row["stalls"] or ([row["rect"]] if row["rect"] and row["bays"] == 1 else [])
+        if row["bays"] and len(boxes) != row["bays"]:
+            problem("STALL_NOT_MEASURED")
+        for box in boxes:
+            if len(stalls) >= 200:
+                problem("STALL_LIMIT")
+                break
+            lot = row["rect"] or [0., 0., w, d]
+            if any(box[i] < max(0., lot[i])-.000001 or
+                   box[i]+box[i+2] > min(size[i], lot[i]+lot[i+2])+.000001 for i in (0,1)):
+                problem("STALL_OUTSIDE")
+                continue
+            if (any(_overlap(box, other) for other in stalls)
+                    or any(_overlap(box, wall["rect"]) for wall in walls)):
+                problem("STALL_OVERLAP")
+                continue
+            stalls.append(box)
+    if not (requested or declared is False or gates or problems or stalls):
+        return {}
+    return {"walls": walls, "height_m": height if walls else None, "thickness_m": t if walls else None,
+            "gates": gates, "stalls": stalls, "problems": problems}
+
+
+_ACCESS_NOTES = {
+    "GATE_NOT_MEASURED": "حدّد ضلع كل بوابة ومركزها وعرضها، أو مستطيلها على الحد. طابق القياسات عند تكرارها.",
+    "GATE_OUTSIDE": "عرض البوابة يتخطى حد الأرض أو لا يكفي لرسم الفتحة.",
+    "GATE_OVERLAP": "تتداخل فتحتان على ضلع واحد أو تتلامسان. افصل بينهما.",
+    "GATE_CORNER": "تتقاطع فتحة البوابة مع ركن السور.",
+    "BOUNDARY_HEIGHT": "يلزم ارتفاع سور بالمتر ضمن مدى الرسم حتى ٦ م.",
+    "BOUNDARY_NO_GATE": "يلزم تحديد موقع فتحة في السور وعرضها للوصول إلى الأرض.",
+    "BOUNDARY_TOO_SMALL": "لا تتسع الأرض للسور المرسوم.",
+    "STALL_NOT_MEASURED": "حدّد مستطيل كل موقف بالمتر. العدد وحده لا يحدد مواقع السيارات.",
+    "STALL_OUTSIDE": "يخرج أحد المواقف عن الأرض أو عن المساحة المخصصة للوقوف.",
+    "STALL_OVERLAP": "يتداخل موقف مع موقف آخر أو مع السور.",
+    "STALL_LIMIT": "تجاوز عدد المواقف حد الرسم. راجع توزيعها قبل الاعتماد.",
+}
+
+
+def access_findings(site, brief, advisory_only=False, model=None):
+    """Check explicit brief clauses against measurable geometry, never municipal rules."""
+    layout = access_layout(site, review=True)
+    text = re.sub(r"[ً-ْ]", "", str(brief or "").lower().translate(_FOLD))
+    text = text.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩٫۰۱۲۳۴۵۶۷۸۹", "0123456789.0123456789"))
+    negative = re.search(r"(?:بدون|بلا|من دون|لا اريد)\s+(?:ال)?سور\b|\b(?:no|without(?: a)?)\s+(?:fence|boundary wall)\b", text)
+    height = re.search(r"(?:^|\W)[وب]?(?:ال)?سور\s*(?:ب?ارتفاع(?:ه)?\s*)?(\d{1,3}(?:\.\d+)?)\s*(?:متر|م|m)\b", text)
+    positive = height or re.search(r"(?:مع|اريد|اضف) (?:ال)?سور(?: ارض| الارض| خارجي|\s*[،,.]|$)", text)
+    findings = []
+
+    def add(code, message, block=True):
+        findings.append({"code": "SITE_"+code, "message": message,
+                         "severity": "error" if block and not advisory_only else "advisory"})
+
+    declared = isinstance(site, dict) and site.get("boundary_wall") is True
+    if negative and declared:
+        add("BOUNDARY_UNWANTED", "طلبت أرضًا بدون سور، والنسخة تتضمن سورًا. احذف السور أو صحّح الوصف.")
+    elif positive and not negative:
+        if not declared:
+            add("BOUNDARY_MISSING", "طلبت سورًا للأرض. حدّد ارتفاع السور ومواضع البوابات وعروضها في المخطط.")
+        elif height and layout.get("height_m") and abs(layout["height_m"]-float(height[1])) > ACCESS_TOLERANCE_M:
+            add("BOUNDARY_MISMATCH", "ارتفاع السور المرسوم يختلف عن الارتفاع المطلوب في الوصف.")
+    if declared and not layout:
+        add("PLOT_SIZE_MISSING", "حدّد أبعاد الأرض بالمتر للتحقق من السور والبوابات.")
+    for problem in layout.get("problems", []):
+        add(problem, _ACCESS_NOTES[problem], bool(declared or positive))
+    if declared and model and layout:
+        floor = next((level.get("template") for level in model.get("levels", []) if level.get("index") == 0), None)
+        rooms = model.get("floors", {}).get(floor, {}).get("rooms", [])
+        occupied = [_rect(room.get("rect")) for room in rooms if room.get("walls") not in ("none", [])]
+        if any(_overlap(rect, wall["rect"]) for rect in occupied if rect for wall in layout["walls"]):
+            add("BOUNDARY_ROOM", "يمر السور داخل مساحة مبنية في الدور الأرضي. راجع حدود المبنى وموضع السور.")
+        if any(_overlap(rect, stall) for rect in occupied if rect for stall in layout["stalls"]):
+            add("STALL_ROOM", "يتداخل موقف خارجي مع مساحة مبنية في الدور الأرضي. راجع مواضع المواقف.")
+    if layout.get("walls"):
+        add("BOUNDARY_ASSUMPTION", "سُمك السور المفترض ٢٠ سم داخل حدود الأرض. تظهر فتحات البوابات بعروضها دون ضلف.", False)
+    # The UI adds a heading to each answer. Only the answer declares a
+    # quantity. A location relative to a gate is not an order for a new gate.
+    clauses = re.sub(r"(?m)^بوابات (?:المشاة|السيارات)\s*:\s*", "", text)
+    for match in re.finditer(r"(?:^|\W)[وب]?(?:(\d{1,3})\s*)?(بوابتين|بوابتان|بوابات|بوابة)\s+(?:لل|ال|ل)?(مشاة|سيارات|سيارة)\b", clauses):
+        count = int(match[1]) if match[1] else (2 if match[2] in ("بوابتين", "بوابتان") else 1)
+        use = "pedestrian" if match[3] == "مشاة" else "car"
+        n = sum(g["use"] == use for g in layout.get("gates", []))
+        before = clauses[max(0, match.start()-35):match.start()].rstrip()
+        if re.search(r"(?:بدون|بلا|دون|لا اريد|ما ابي)$", before):
+            count = 0
+        elif (not match[1] and match[2] == "بوابة" and
+              re.search(r"(?:قريب[ةه]? من|بالقرب من|بجوار|بجانب|مقابل)$", before)):
+            add("GATE_PROXIMITY", "ذُكر موضع بالنسبة إلى بوابة. لم يُتحقق من المسافة إلى المدخل.", False)
+            continue
+        if n != count and (match[2] != "بوابات" or match[1] or not n or not count):
+            add("GATES_"+use.upper(), "عدد فتحات بوابات %s المحددة بالقياس %d، والمطلوب %d." % (match[3], n, count))
+    parking_count = re.search(r"(?:^|\W)[وب]?(?:(\d{1,3})\s*مواقف|موقفين|موقفان)\b(?!\s+ل?(?:ال)?شاحن)", text)
+    if parking_count:
+        count = int(parking_count[1] or "2")
+        n = len(layout.get("stalls", []))
+        # The residential projection can draw the individual bays from the
+        # stamped front setback. Use those rectangles only if there is no
+        # physical parking layout or wall to contradict them. Never substitute
+        # the general capacity estimate, or double-count two representations.
+        if not n and not (positive or declared or layout.get("problems")) and model and not parking(site):
+            import acs_plot_rules as plots
+            meta = model.get("meta")
+            rules = plots.usable(meta.get(plots.META_KEY)) if isinstance(meta, dict) else None
+            if rules and plot_size(site) and all(
+                    abs(a-b) < 1e-6 for a, b in zip(plot_size(site), (rules["land"]["w"], rules["land"]["d"]))):
+                n = len(plots.requested_stalls(model, rules))
+        if n != count:
+            add("STALL_COUNT", "عدد مواقف السيارات المحددة بالقياس %d، والمطلوب %d. ارسم كل موقف داخل الأرض." % (n, count))
+    return findings

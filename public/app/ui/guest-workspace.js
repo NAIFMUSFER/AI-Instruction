@@ -1,3 +1,5 @@
+import {carryGuestBrief} from './guest-brief-transfer.mjs';
+import { installDecisions } from './brief-decisions.mjs';
 /* Public, local-only workspace. No auth identity, provider call or cloud upload.
    The design stays on this device; only the anonymous journey steps leave
    (core/journey.mjs, review finding 22), and none under Do Not Track / GPC. */
@@ -501,6 +503,19 @@ async function openGuestWorkspace() {
   // above the optional sizes: under them it was below the fold on a phone, and on a
   // desktop the status strip cut it.
   ($('impFile')?.closest('label') || $('genLLM')).before(local);
+  const review = document.createElement('section');
+  review.id = 'guestClarifications';
+  review.className = 'cw-brief-review';
+  local.before(review);
+  const decisions = installDecisions(review, $('descText'), { guest: true, context: () => ({levels: $('nFloors').value}) });
+  decisions.render();
+  local.addEventListener('click', event => {
+    try { decisions.check({quick:true}); }
+    catch (error) {
+      event.preventDefault(); event.stopImmediatePropagation();
+      decisions.errorMessage(error.message);
+    }
+  }, true);
   // «فهمنا: …» before anything is drawn (owner decision 2). One tap on «ارسم» draws
   // exactly the model summarised here; «عدّل» returns to the description.
   const confirmCard = document.createElement('section');
@@ -633,11 +648,6 @@ async function openGuestWorkspace() {
       const link = document.createElement('a');
       link.id = 'guestConfirmDesigner'; link.href = '/?signin=1'; link.className = 'guest-invite';
       link.textContent = 'سجّل مجانًا وصمّم بوصفك';
-      link.addEventListener('click', () => {
-        const carried = ($('descText')?.value || '').trim().slice(0, 8000);
-        try { sessionStorage.setItem('acs_carry_brief', carried); } catch (e) {}
-        try { localStorage.setItem('acs_carry_brief', JSON.stringify({ brief: carried, at: Date.now() })); } catch (e) {}
-      });
       item.append(link);
       choices.append(item);
     }
@@ -709,18 +719,8 @@ async function openGuestWorkspace() {
     $(id)?.addEventListener('input', () => { A.guestFieldPreference = {}; if (!confirmCard.hidden) hideConfirm(); });
   // Review finding 22: the first character the visitor types in the brief, or a file he opens.
   $('descText')?.addEventListener('input', event => { if (event.isTrusted && event.target.value.trim()) journey('brief_started', { surface: 'visitor' }); });
-  // Audit UXF-08: a visitor who wrote a brief and signs up from any sign-in link (the top
-  // «دخول», «تسجيل الدخول», the ways list), not only from the designer's invitation, finds
-  // it in the designer's brief. It stays in this browser, as the invitation's does; a link
-  // that opens an example carries none. The box holds only the visitor's own words.
-  document.addEventListener('click', event => {
-    const link = event.target?.closest?.('a[href^="/?signin=1"]');
-    if (!link || /[?&]example=/.test(link.getAttribute('href') || '')) return;
-    const brief = ($('descText')?.value || '').trim().slice(0, 8000);
-    if (!brief) return;
-    try { sessionStorage.setItem('acs_carry_brief', brief); } catch (e) {}
-    try { localStorage.setItem('acs_carry_brief', JSON.stringify({ brief, at: Date.now() })); } catch (e) {}
-  }, true);
+  // Audit UXF-08: the visitor may choose any sign-in link.
+  document.addEventListener('click', event => carryGuestBrief(event,$('descText'),feedbackMessage), true);
   const upload = $('impFile');
   upload.addEventListener('change', () => { if (upload.files?.length) journey('brief_started', { surface: 'visitor' }); });
   upload.accept = '.json,.dxf,application/json';
@@ -811,10 +811,7 @@ async function openGuestWorkspace() {
   }, true);
   const designerInvite = brief => {
     feedbackMessage('يرسم المولّد على جهازك العمائر السكنية والمستودعات فقط. لتصميم هذا المبنى سجّل مجانًا، ويقرأ المصمم بالذكاء الاصطناعي وصفك كما كتبته ويرسم المخططات والمجسّم.');
-    // The brief stays in this browser only: this tab, and for one day the tab a sign-up
-    // confirmation e-mail opens. The designer page reads it once and clears it.
-    try { sessionStorage.setItem('acs_carry_brief', brief.slice(0, 8000)); } catch (e) {}
-    try { localStorage.setItem('acs_carry_brief', JSON.stringify({ brief: brief.slice(0, 8000), at: Date.now() })); } catch (e) {}
+    // Only carry the text when the visitor actually follows the sign-in link.
     const link = document.createElement('a');
     link.id = 'guestDesignerInvite'; link.href = '/?signin=1'; link.className = 'guest-invite';
     link.textContent = 'سجّل مجانًا وصمّم بوصفك';

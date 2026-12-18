@@ -1874,7 +1874,8 @@ def _site(model: dict, level: dict):
     plan, gates, not_drawn = SITE.survey(site)
     skipped = [{"site_item": row["kind"], "id": row["id"], "name": row["name"], "reason": row["reason"]}
                for row in not_drawn]
-    if not plan and not gates:
+    access = SITE.access_layout(site)
+    if not plan and not gates and not access.get("stalls"):
         return None, skipped
     plan = _site_paint_order(plan)
 
@@ -1924,6 +1925,7 @@ def _site(model: dict, level: dict):
                                       "%s %d" % (PARKING_WORD, bays.index(f) + 1) if len(bays) > 1 else PARKING_WORD)
         features.append(entry)
     return {"features": features,
+            **({"access": access} if access.get("walls") or access.get("stalls") else {}),
             "gates": [{"name": g["name"], "edge": g["edge"], "a": [_q(v) for v in g["a"]],
                        "b": [_q(v) for v in g["b"]], "width_m": _q(g["width"])} for g in gates]}, skipped
 
@@ -2206,6 +2208,13 @@ def _site_ops(site, paper: Paper, ops: dict, room_texts: tuple = ()) -> None:
                         text = moved
             text["optional"] = True  # a name the PDF font cannot draw drops its label, never the sheet
             ops["site_texts"].append(text)
+    access = site.get("access", {})
+    for layer, boxes in (("A-SITE-WALL", [wall["rect"] for wall in access.get("walls", [])]),
+                         ("A-SITE-PARK", access.get("stalls", []))):
+        for x, z, w, d in boxes:
+            corners = [[x, z], [x+w, z], [x+w, z+d], [x, z+d]]
+            for a, b in zip(corners, corners[1:]+corners[:1]):
+                ops["site"].append(_line(layer, a, b))
     inward = {"N": (0.0, 1.0), "S": (0.0, -1.0), "W": (1.0, 0.0), "E": (-1.0, 0.0)}
     for gate in site["gates"]:
         nx, nz = inward[gate["edge"]]
@@ -2919,7 +2928,17 @@ def summary(draft: dict, sheet: dict) -> dict:
         if "ramp" in kinds or "steps" in kinds:   # only a sheet that draws them reports them
             out["counts"].update({"site_ramps": kinds.count("ramp"), "site_steps": kinds.count("steps")})
         labelled = site["gates"] or any(f["label"] for f in site["features"])
-        out["site_layers"] = sorted({STD.site_kind_layer(k) for k in kinds}
+        access = site.get("access", {})
+        layers = set()
+        if access.get("walls"):
+            layers.add("A-SITE-WALL")
+            out["counts"]["site_wall_segments"] = len(access["walls"])
+            out["site_wall_height_m"] = access["height_m"]
+            out["site_assumed_wall_thickness_m"] = access["thickness_m"]
+        if access.get("stalls"):
+            layers.add("A-SITE-PARK")
+            out["counts"]["site_stalls"] = len(access["stalls"])
+        out["site_layers"] = sorted({STD.site_kind_layer(k) for k in kinds} | layers
                                     | ({"A-SITE-GATE"} if site["gates"] else set())
                                     | ({"A-SITE-IDEN"} if labelled else set()))
     return out

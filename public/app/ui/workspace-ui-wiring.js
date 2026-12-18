@@ -24,7 +24,7 @@ import { statedShapes, statedFeatures } from '../core/brief-program.mjs';
 import { listContextDetails, withContextDetails } from '../core/context-details.mjs';
 import { autoRoofLevels, carryAutoRoof, isRoofLevel, removeAutoRoof, restoreDefaultRoof, roofDisclosure, roofRemovedByUser, withDefaultRoof } from '../core/roof.mjs';
 import { createTapTracker } from './tap-gesture.mjs';
-import { WALK_SPEED, walkEscape, walkHeading } from './walk-rules.mjs';
+import { WALK_SPEED, walkEscape, walkHeading, stationaryControls } from './walk-rules.mjs';
 import { attachVoiceInput } from './voice-input.mjs';
 import { createNorthMarker, planNorthDeg } from '../render/north-marker.mjs';
 import { buildingFileName, exportFileName } from './file-names.mjs';
@@ -584,7 +584,9 @@ function adoptModel(_next,_prevMats,data,incoming,approved=null){
     disposeGuestJoinery(guestJoinery);
     guestJoinery=guestIsWarehouse()?warehouseDockFinish(model,data):doorCasings(model,data,apartmentJoinery(model,data));scene.add(guestJoinery);
     buildGuestStreet(data,approved);
-    scheduleStaging();
+    // A saved edit must not gain illustrative furniture absent from its revision.
+    if(window.ACS?.memberStudio && data.meta?.acs_edit_preview===true)disposeStaging();
+    else scheduleStaging();
     // a pool (in a court, behind a wall) is seen from above: the first view shows it
     // (an approved file draws its pools itself: the record counts them)
     guestView(guestIsWarehouse()?'cutaway':(approved?approved.pools:guestSite?.counts.pools)?'aerial':'exterior');
@@ -1086,19 +1088,61 @@ function quickColourControls(o){
   const lbl = surf==='wall'?'لوّن جدران هذه الغرفة':(surf==='floor'?'لوّن الأرضية':'لوّن هذا العنصر');
   const wrap=document.createElement('div'); wrap.className='qcl'; wrap.textContent='🎨 '+lbl+':';
   const bar=document.createElement('div'); bar.className='qc';
+  const palette=document.createElement('div'); palette.className='qc-grid';
+  const more=document.createElement('details'), caption=document.createElement('summary');
+  caption.textContent='كل الألوان ('+COLOR_SWATCH.length+')';
+  const extra=document.createElement('div'); extra.className='qc-grid';
+  more.append(caption,extra);
+  const custom=document.createElement('label'); custom.className='qc-custom';
+  const cst=document.createElement('input'); cst.type='color'; cst.className='acs-swatch-btn';
+  cst.setAttribute('aria-label','لون مخصص'); cst.title='لون مخصص';
+  custom.append(cst,'لون مخصص');
+  const code=document.createElement('input'); code.type='text'; code.maxLength=7; code.dir='ltr';
+  code.setAttribute('aria-label','رمز اللون السداسي'); code.autocomplete='off'; code.spellcheck=false;
+  code.placeholder='#AABBCC';
+  const message=document.createElement('span'); message.setAttribute('role','status');
+  message.className='qc-message';
+  const swatches=[];
+  const source=lastBuilding;
+  function indicate(hex){
+    cst.value=hex; code.value=hex;
+    for(const btn of swatches)btn.setAttribute('aria-pressed',String(btn.dataset.hex===hex));
+  }
+  function choose(hex){
+    if(source!==lastBuilding||!bar.isConnected||approvedShown||window.ACS?.memberStudio)return;
+    if(!/^#?[a-f0-9]{6}$/i.test(hex)){
+      message.textContent='أدخل ست خانات من الأرقام أو حروف اللون.'; code.setAttribute('aria-invalid','true'); return;
+    }
+    hex='#'+hex.replace('#','').toLowerCase();
+    const msg=applyFinish(tag,surf,hex,o);
+    statusEl.textContent=msg;
+    message.textContent=msg;
+    if(!msg.includes('✓'))return;
+    code.removeAttribute('aria-invalid');indicate(hex);
+    window.ACS?.guestWorkspace?.modelChanged?.();
+  }
   COLOR_SWATCH.forEach(([nm,hx],ix)=>{
-    /* اللون صنفٌ في ورقة الأنماط لا سمة style: القيم عشرةٌ ثابتة معلنة في
-       COLOR_SWATCH، فلا شيء منها ديناميكيّ يستدعي كتابته في العلامة. */
-    const i=document.createElement('i'); i.className=swatchClass(ix); i.title=nm;
-    i.onclick=ev=>{ ev.stopPropagation();
-      const msg=applyFinish(tag,surf,hx,o); statusEl.textContent=msg; };
-    bar.appendChild(i);
+    const btn=document.createElement('button');btn.type='button';btn.title=nm;
+    btn.setAttribute('aria-label',nm);btn.dataset.hex=hx;
+    const i=document.createElement('i'); i.className=swatchClass(ix);
+    btn.append(i); btn.onclick=ev=>{ev.stopPropagation();choose(hx);};
+    swatches.push(btn);(ix<6?palette:extra).append(btn);
   });
-  const cst=document.createElement('input'); cst.type='color'; cst.value='#22c55e';
-  cst.className='acs-swatch-btn';
-  cst.setAttribute('aria-label','لون آخر'); cst.title='لون آخر';   // final UI/UX audit FU-15
-  cst.oninput=()=>{ statusEl.textContent=applyFinish(tag,surf,cst.value,o); };
-  bar.appendChild(cst);
+  cst.oninput=()=>choose(cst.value);
+  cst.onchange=()=>{ if(cst.value!==code.value)choose(cst.value); };
+  code.onchange=()=>choose(code.value.trim());
+  code.onkeydown=ev=>{
+    ev.stopPropagation();
+    if(ev.key==='Enter'){ev.preventDefault();code.blur();}
+    if(ev.key==='Escape'){code.value=cst.value;code.removeAttribute('aria-invalid');message.textContent='';}
+  };
+  // Looking up a finish must not detach a shared template just by opening a card.
+  const level=source?.levels?.find(l=>'F'+l.index===t[1]);
+  const room=source?.floors?.[level?.template]?.rooms?.find(r=>String(r.id)===t[2]);
+  const saved=surf==='wall'?room?.wall_color:surf==='floor'?room?.floor_color:null;
+  const initial=normHex(saved)||('#'+(o.material?.color?.getHexString?.()||'ffffff'));
+  indicate(initial.toLowerCase());
+  bar.append(palette,more,custom,code,message);
   return [wrap,bar];
 }
 
@@ -1119,11 +1163,16 @@ const AR_COLORS={
   'ترابي':'#a89078','رملي':'#dcc9a6','شمبانيا':'#e8d9bd'
 };
 /* صنفُ اللون المقابل لموضعه في COLOR_SWATCH — معرَّف في
-   public/app/styles/app.css (.acs-sw-01 … .acs-sw-10). وجودُ دالّةٍ واحدة
+   public/app/styles/app.css (.acs-sw-01 … .acs-sw-30). وجودُ دالّةٍ واحدة
    يمنع انحراف الترتيب بين القائمة والأصناف. */
 function swatchClass(ix){ return 'acs-sw-'+String(ix+1).padStart(2,'0'); }
 const COLOR_SWATCH=[['أخضر','#22c55e'],['أزرق','#2563eb'],['رمادي','#8b8f96'],['بيج','#e3d5b8'],
-  ['أبيض','#f5f5f2'],['أصفر','#facc15'],['أحمر','#e11d48'],['بني','#6b4423'],['بنفسجي','#8b5cf6'],['كحلي','#1e293b']];
+  ['أبيض','#f5f5f2'],['أصفر','#facc15'],['أحمر','#e11d48'],['بني','#6b4423'],['بنفسجي','#8b5cf6'],['كحلي','#1e293b'],
+  ['عاجي','#fff8e7'],['كتان','#efe4d2'],['رملي','#dcc9a6'],['طيني','#b96846'],
+  ['ترابي','#a89078'],['جوزي','#533b32'],['فحمي','#34393d'],['أسود','#17181b'],
+  ['فضي','#c0c4cc'],['ضبابي','#d6e0e3'],['رمادي دافئ','#b3aba1'],['ذهبي','#d4af37'],
+  ['زيتوني','#79834e'],['مريمي','#98ad97'],['زمردي','#0f8065'],['فيروزي','#14b8a6'],
+  ['سماوي','#8ecae6'],['بترولي','#24566b'],['وردي غباري','#d4a3a4'],['عنابي','#7b1f2b']];
 
 function detectColor(txt){
   const s=stripBidi(String(txt||''));
@@ -1969,9 +2018,9 @@ addEventListener('resize',()=>{globalThis.window?.ACS?.requestGuestRender?.();ca
 let last=performance.now();
 /* ==================================================================
    الواقع الافتراضي — Meta Quest 3 وغيرها عبر WebXR
-   تمشي داخل المبنى بمقياس 1:1 حقيقي: ارتفاعك الفعلي، وأبعاد الغرف بالمتر.
+   معاينة من نقطة ثابتة. لا ينقل المتحكم المشاهد إلى سطح غير متحقق.
    ================================================================== */
-const vr={on:false, mode:'vr', turnCool:0, floorCool:0, snap:true, speed:2.6,
+const vr={on:false, mode:'vr', turnCool:0, snap:true,
           savedDetail:1, savedShadow:true, rays:[], maq:null, arSaved:null};
 
 function vrSetup(){
@@ -1984,93 +2033,11 @@ function vrSetup(){
     const grip=new THREE.Mesh(new THREE.BoxGeometry(0.04,0.04,0.12),
       new THREE.MeshStandardMaterial({color:0x1b1d21,roughness:0.5}));
     grip.position.z=0.03; c.add(grip);
-    c.addEventListener('selectstart',()=>vrTeleport(c));
+    c.addEventListener('selectstart',vrTeleport);
     player.add(c); vr.rays.push(c);
   }
 }
-function camWorld(){
-  const v=new THREE.Vector3();
-  (renderer.xr.isPresenting?renderer.xr.getCamera():camera).getWorldPosition(v);
-  return v;
-}
-function vrRotate(a){
-  const c=camWorld();
-  player.position.sub(c);
-  player.position.applyAxisAngle(new THREE.Vector3(0,1,0),a);
-  player.position.add(c);
-  player.rotation.y+=a;
-}
-/* الانتقال الفوري: صوّب بالذراع نحو الأرض واضغط الزناد */
-const vrRay=new THREE.Raycaster();
-function vrTeleport(ctrl){
-  if(!model) return;
-  if(vr.mode==='ar'){                       // في الماكيت: الزناد يعيد وضعه أمامك
-    if(vr.maq){ const c=camWorld();
-      const q=new THREE.Quaternion(); (renderer.xr.getCamera()).getWorldQuaternion(q);
-      const e=new THREE.Euler().setFromQuaternion(q,'YXZ');
-      vr.maq.position.set(c.x-Math.sin(e.y)*0.9, Math.max(c.y-0.85,0.2), c.z-Math.cos(e.y)*0.9); }
-    return;
-  }
-  const m=new THREE.Matrix4().identity().extractRotation(ctrl.matrixWorld);
-  vrRay.ray.origin.setFromMatrixPosition(ctrl.matrixWorld);
-  vrRay.ray.direction.set(0,0,-1).applyMatrix4(m);
-  const hits=vrRay.intersectObjects([model,...(ground?[ground]:[])],true)
-                  .filter(h=>h.object.visible);
-  if(!hits.length) return;
-  const p=hits[0].point, c=camWorld();
-  player.position.x += p.x-c.x;
-  player.position.z += p.z-c.z;
-  player.position.y  = Math.round(p.y*100)/100;      // ارتفاع أرضية نقطة الوصول
-}
-/* عصا التحكّم: يسار = مشي · يمين = التفاف/طيران · A صعود دور · B نزول دور */
-function vrStep(dt){
-  const s=renderer.xr.getSession(); if(!s) return;
-  const fh=(lastBuilding&&lastBuilding.floor_height)||3.2;
-  vr.turnCool=Math.max(0,vr.turnCool-dt); vr.floorCool=Math.max(0,vr.floorCool-dt);
-  const xc=renderer.xr.getCamera();
-  /* وضع الماكيت: العصي تدير المجسّم وتكبّره بدل أن تحرّكك */
-  if(vr.mode==='ar'){
-    for(const src of s.inputSources){
-      const gp=src.gamepad; if(!gp||!vr.maq) continue;
-      const a=gp.axes, ax=(a.length>2?a[2]:a[0])||0, ay=(a.length>3?a[3]:a[1])||0;
-      const dz=v=>Math.abs(v)<0.18?0:v;
-      if(src.handedness==='right'){
-        if(dz(ax)) vr.maq.rotation.y -= dz(ax)*1.4*dt;
-        if(dz(ay)) vr.maq.scale.multiplyScalar(1 - dz(ay)*0.9*dt);
-      }else{
-        if(dz(ay)) vr.maq.position.y -= dz(ay)*0.5*dt;   // ارفع/اخفض الماكيت
-        if(dz(ax)) vr.maq.position.x += dz(ax)*0.5*dt;
-      }
-    }
-    return;
-  }
-  for(const src of s.inputSources){
-    const gp=src.gamepad; if(!gp) continue;
-    const a=gp.axes, ax=(a.length>2?a[2]:a[0])||0, ay=(a.length>3?a[3]:a[1])||0;
-    const dz=v=>Math.abs(v)<0.18?0:v;
-    const sprint=(gp.buttons[1]&&gp.buttons[1].pressed)?2.6:1;
-    if(src.handedness==='left'){
-      const mx=dz(ax), my=dz(ay);
-      if(mx||my){
-        const q=new THREE.Quaternion(); xc.getWorldQuaternion(q);
-        const e=new THREE.Euler().setFromQuaternion(q,'YXZ');
-        const f=new THREE.Vector3(-Math.sin(e.y),0,-Math.cos(e.y));
-        const r=new THREE.Vector3(Math.cos(e.y),0,-Math.sin(e.y));
-        const sp=vr.speed*sprint*dt;
-        player.position.addScaledVector(f,-my*sp);
-        player.position.addScaledVector(r, mx*sp);
-      }
-    }else{
-      const tx=dz(ax), ty=dz(ay);
-      if(vr.snap){ if(Math.abs(tx)>0.7&&vr.turnCool<=0){ vrRotate(-Math.sign(tx)*Math.PI/6); vr.turnCool=0.28; } }
-      else if(tx) vrRotate(-tx*1.6*dt);
-      if(Math.abs(ty)>0.6) player.position.y -= ty*2.2*dt*sprint;   // طيران رأسي
-    }
-    const b=gp.buttons;
-    if(b[4]&&b[4].pressed&&vr.floorCool<=0){ player.position.y+=fh; vr.floorCool=0.35; }
-    if(b[5]&&b[5].pressed&&vr.floorCool<=0){ player.position.y-=fh; vr.floorCool=0.35; }
-  }
-}
+const {camWorld,vrRotate,vrTeleport,vrStep}=stationaryControls({THREE,renderer,camera,player,vr,modelRef:()=>model});
 /* وضع الماكيت (Passthrough): المبنى مصغَّر على طاولتك في غرفتك الحقيقية */
 function arScale(){
   if(!model) return;
@@ -2111,10 +2078,12 @@ function vrEnter(){
     statusEl.textContent='وضع الماكيت (Passthrough) — المبنى مصغّر أمامك في غرفتك · '
       +'العصا اليمنى تدوّره · الزناد يعيد وضعه أمامك.';
   }else{
-    player.position.set(bounds.c.x, 0, bounds.c.z+Math.min(bounds.r*0.55,14));
+    const box=model?new THREE.Box3().setFromObject(model):null;
+    const z=Number.isFinite(box?.max.z)?box.max.z:bounds.c.z+bounds.r;
+    player.position.set(bounds.c.x,0,z+1.5);
+    vr.turnCool=0;
     headLamp.intensity=28;
-    statusEl.textContent='وضع VR فعّال — العصا اليسرى للمشي · اليمنى للالتفاف · '
-      +'الزناد للانتقال · A/B لتغيير الدور.';
+    statusEl.textContent='معاينة ثابتة بالنظّارة. استخدم العصا اليمنى للالتفاف وابق في مكانك.';
   }
 }
 function vrExit(){
@@ -2145,12 +2114,12 @@ function arabicXRButton(button){
 (function initVR(){
   const box=document.getElementById('vrbox'); if(!box) return;
   const st=document.getElementById('vrState');
-  if(!navigator.xr){
+  if(!navigator.xr?.isSessionSupported){
     st.innerHTML='هذا المتصفّح لا يشغّل نظّارات الواقع الافتراضي. افتح الرابط نفسه من '
-      +'<b>متصفّح نظّارة ميتا كويست</b> داخل النظارة، وسيظهر زر الدخول هنا.';
+      +'<b>متصفّح نظّارة ميتا كويست</b> لتجربة العرض التجريبي عند توفّره.';
     return;
   }
-  const secure=(location.protocol==='https:'||location.hostname==='localhost'||location.protocol==='file:');
+  const secure=globalThis.isSecureContext;
   if(!secure){
     st.innerHTML='الواقع الافتراضي يحتاج اتصالًا آمنًا بالموقع. افتح الموقع من رابطه الرسمي، '
       +'ثم من <b>متصفّح نظّارة ميتا كويست</b> داخل النظارة.';
@@ -2158,7 +2127,7 @@ function arabicXRButton(button){
   }
   navigator.xr.isSessionSupported('immersive-vr').then(ok=>{
     if(!ok){ st.innerHTML='لم تُكتشف نظارة على هذا الجهاز. افتح الرابط نفسه من '
-      +'<b>متصفّح نظّارة ميتا كويست</b> داخل النظارة، وسيظهر الزر.'; return; }
+      +'<b>متصفّح نظّارة ميتا كويست</b> للتحقق من توفر العرض التجريبي.'; return; }
     // Audit SLC-11: above the buttons that start the headset (VR) and the room model (AR), a
     // word on the room around and the model's scale; the same words as approved-viewer.mjs XR_CARE.
     const care=document.createElement('p');care.id='vrCare';care.className='note';
@@ -2166,7 +2135,7 @@ function arabicXRButton(button){
     box.appendChild(care);
     const b=arabicXRButton(VRButton.createButton(renderer));
     box.appendChild(b);
-    st.innerHTML='✓ النظارة جاهزة: الزر أدناه يدخلك المبنى بمقياسه الحقيقي.';
+    st.textContent='عرض النظارة تجريبي. يسمح المتصفح بطلب الدخول من الزر أدناه.';
     // Quest 3: وضع الماكيت بتمرير الكاميرا (Passthrough)
     navigator.xr.isSessionSupported('immersive-ar').then(ar=>{
       if(!ar) return;
@@ -2175,7 +2144,6 @@ function arabicXRButton(button){
     }).catch(()=>{});
   }).catch(()=>{ st.textContent='تعذّر فحص دعم النظارة.'; });
   document.getElementById('vrSnap').onchange=e=>{ vr.snap=e.target.checked; };
-  document.getElementById('vrSpeed').oninput=e=>{ vr.speed=+e.target.value/10; };
 })();
 
 let last2=performance.now();
@@ -3473,6 +3441,8 @@ document.getElementById('loadWarehouse').onclick=()=>{
       Object.keys(registry||{}).forEach(k=>{ /* حالة عرض فقط */ }); }
     return r; };
   /* المساقط والقطاعات والواجهات — كلّها مشتقّة من الهندسة نفسها */
+  // Use the inspector's current revision, including undo/redo, never the background scene.
+  window.ACS.inspectionPlan=(state,index)=>visFloorPlan(state.arch,index,'TECHNICAL',state.project.building_id);
   window.ACS.floorPlan2D=(levelIndex,style,bid)=>lastBuilding?
     visFloorPlan(compileArchitecture(lastBuilding,bid||'bld_0',null,0),
       (levelIndex===undefined||levelIndex===null)?0:levelIndex,style||null,bid||'bld_0'):null;
@@ -4506,4 +4476,4 @@ const lastBuildingRef = () => lastBuilding;
 Object.assign(__ACS_LATE, { camera, lastBuilding, lastBuildingRef, model, modelRef, orbit, setSun });
 
 
-export { ACS_APPLY_CONTRACT, ACS_APPLY_MIN_KEPT, floorLabel, ACS_LAST_APPLY, acsApplyBuilding, acsApplyFirstFrame, acsApplyTicket, _acsErrorSite, _acsStackHead, _acsZonesAsked, ACS_CODE_HINT, ACS_DIAG_KEYS, ACS_ERR_HINT, ACS_FAIL, ACS_LAST_CALL, ACS_LAST_FAILURE, ACS_NET, ACS_TRANSPORT_CLASSES, AR_COLORS, COLOR_SWATCH, EXAMPLE, MEAS_MAT, SRV_OK, TOOL, VIEWS, _acsBuildSha, _acsFin, _acsPixelProbe, _acsRendererName, acsFail, acsGenerateFromServer, addMarker, addMeasurePoint, apiURL, applyAllBtn, applyClip, applyDoorTex, applyFinish, applySunStudy, applyWalkCamera, arRestore, arScale, bounds, buildFloors, buildLayers, buildLocal, camWorld, camera, canvasToBlob, checkServer, clearMeasure, clip, decorateRoom, detectColor, detectSurface, dl, doorMeshes, doorTexture, drawTracer, drop, dxfToBuilding, ensureGround, esc, fileToImage, floorSel, floorsFound, flsInfoCard, fly, flyStep, flyTo, fmt, ground, handleImport, headLamp, infoEl, infoQuickColors, isolateTemplate, keys, last, last2, lastBuilding, loadPdfJs, markView, measure, mepInfoCard, meshesOfRoom, mode, model, mouse, noteMarkers, noteModal, noteMode, notePoint, noteTarget, notes, offerTracer, openNote, openTracer, orbit, pdfFirstPage, pdfPagesToBlobs, pdfText, photoApplied, pickedType, planToLLM, player, ray, real, rebuildMarkers, registry, renderNotes, resetClip, roomOfTag, setClip, setMeasureHUD, setMode, setModel, setSun, showApprovedModel, approvedModelState, setTool, shadeBy, showCoverage, showReport, showTab, srvPill, srvURL, startWalk, stopWalk, structInfoCard, sunAngles, sunStudy, tagOf, texRepeatEl, texTargetEl, tourStep, tourT, trCanvas, trCtx, trImg, trPos, trRooms, trStart, trView, updTrCount, updateVis, useDoorImage, viewPose, vr, vrEnter, vrExit, vrRay, vrRotate, vrSetup, vrStep, vrTeleport, walkHUD, walkLook, walkMove, walkState, walkStep, wrapBuilding };
+export { ACS_APPLY_CONTRACT, ACS_APPLY_MIN_KEPT, floorLabel, ACS_LAST_APPLY, acsApplyBuilding, acsApplyFirstFrame, acsApplyTicket, _acsErrorSite, _acsStackHead, _acsZonesAsked, ACS_CODE_HINT, ACS_DIAG_KEYS, ACS_ERR_HINT, ACS_FAIL, ACS_LAST_CALL, ACS_LAST_FAILURE, ACS_NET, ACS_TRANSPORT_CLASSES, AR_COLORS, COLOR_SWATCH, EXAMPLE, MEAS_MAT, SRV_OK, TOOL, VIEWS, _acsBuildSha, _acsFin, _acsPixelProbe, _acsRendererName, acsFail, acsGenerateFromServer, addMarker, addMeasurePoint, apiURL, applyAllBtn, applyClip, applyDoorTex, applyFinish, applySunStudy, applyWalkCamera, arRestore, arScale, bounds, buildFloors, buildLayers, buildLocal, camWorld, camera, canvasToBlob, checkServer, clearMeasure, clip, decorateRoom, detectColor, detectSurface, dl, doorMeshes, doorTexture, drawTracer, drop, dxfToBuilding, ensureGround, esc, fileToImage, floorSel, floorsFound, flsInfoCard, fly, flyStep, flyTo, fmt, ground, handleImport, headLamp, infoEl, infoQuickColors, isolateTemplate, keys, last, last2, lastBuilding, loadPdfJs, markView, measure, mepInfoCard, meshesOfRoom, mode, model, mouse, noteMarkers, noteModal, noteMode, notePoint, noteTarget, notes, offerTracer, openNote, openTracer, orbit, pdfFirstPage, pdfPagesToBlobs, pdfText, photoApplied, pickedType, planToLLM, player, ray, real, rebuildMarkers, registry, renderNotes, resetClip, roomOfTag, setClip, setMeasureHUD, setMode, setModel, setSun, showApprovedModel, approvedModelState, setTool, shadeBy, showCoverage, showReport, showTab, srvPill, srvURL, startWalk, stopWalk, structInfoCard, sunAngles, sunStudy, tagOf, texRepeatEl, texTargetEl, tourStep, tourT, trCanvas, trCtx, trImg, trPos, trRooms, trStart, trView, updTrCount, updateVis, useDoorImage, viewPose, vr, vrEnter, vrExit, vrRotate, vrSetup, vrStep, vrTeleport, walkHUD, walkLook, walkMove, walkState, walkStep, wrapBuilding };

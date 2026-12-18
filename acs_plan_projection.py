@@ -230,11 +230,14 @@ def project(revision: Revision, level_index: int) -> dict:
             # every arc the other way, so its bulge changes sign (acs_room_shape.outline_loop).
             primitives[-1]['cad_path_xyb_m'] = [[px, -pz, -b] for px, pz, b in RS.outline_loop(room)]
     from acs_roof import roof_disclosure
+    from acs_site_features import access_layout
+    access = access_layout(model["site"]) if level_index == 0 else None
     return {'scope': SCOPE, 'units': 'm', 'revision_id': revision.id,
             'model_hash': revision.model_hash, 'level_index': level_index,
             'level_kind': level.get('kind'), 'level_auto': level.get('auto') is True,
             'roof_disclosure': roof_disclosure(model, level),
             'site': model['site'], 'primitives': primitives,
+            **({'site_access': access} if access else {}),
             'provenance_schema': provenance['schema'],
             'requirements_hash': provenance['requirements_hash'],
             'provenance_hash': provenance['provenance_hash'],
@@ -351,13 +354,27 @@ def _svg_text(parent, op, place):
     ET.SubElement(parent, 'text', attrs).text = _text(op['text'])
 
 
-def _svg_style(site: bool = False) -> str:
+def _sheet_layers(site):
+    """Omit unused access layers, preserving older sheet styles and DXF handles."""
+    import acs_drafting_standards as STD
+    if not site:
+        return STD.LAYERS
+    access = site.get("access", {}) if isinstance(site, dict) else {}
+    layers = dict(STD.LAYERS, **STD.SITE_LAYERS)
+    if access.get("walls"):
+        layers["A-SITE-WALL"] = STD.MEASURED_SITE_LAYERS["A-SITE-WALL"]
+    if access.get("stalls"):
+        layers["A-SITE-PARK"] = STD.MEASURED_SITE_LAYERS["A-SITE-PARK"]
+    return layers
+
+
+def _svg_style(site=None) -> str:
     """Layer styles; the site layers only when the sheet draws the site (else the same bytes)."""
     import acs_drafting_standards as STD
     rules = ['text{font-family:%s;fill:#111;stroke:none}' % SVG_FONT,
              '.halo{paint-order:stroke;stroke:#fff;stroke-width:0.6px;stroke-linejoin:round}',
              '.sheet{fill:#fff;stroke:none}', '.room-hit{fill:#fff;fill-opacity:0;stroke:none}']
-    layers = dict(STD.LAYERS, **STD.SITE_LAYERS) if site else STD.LAYERS
+    layers = _sheet_layers(site)
     for name, spec in layers.items():
         css = 'fill:none;stroke:%s;stroke-width:%s;stroke-linecap:round;stroke-linejoin:round' % (spec['svg'], spec['lw'])
         dash = STD.LINETYPE_MM[spec['lt']]
@@ -389,7 +406,7 @@ def render_svg(revision: Revision, level_index: int, approval=None) -> dict:
     ET.SubElement(root, 'title', {'id': 'plan-title'}).text = '%s · النسخة %d · ACS' % (title, revision.number)
     ET.SubElement(root, 'desc', {'id': 'plan-description'}).text = _sheet_description(sheet, bool(draft.get('site')), approved)
     ET.SubElement(root, 'metadata').text = json.dumps({k2: v for k2, v in p.items() if k2 != 'primitives'}, ensure_ascii=False)
-    ET.SubElement(root, 'style').text = _svg_style(site=bool(draft.get('site')))
+    ET.SubElement(root, 'style').text = _svg_style(site=draft.get('site'))
     _svg_sheet(root, revision, p, D, sheet, paper, draft, page, approved)
     return {'svg_text': ET.tostring(root, encoding='unicode'), 'drafting': D.summary(draft, sheet)}
 
@@ -550,7 +567,7 @@ def render_svg_set(revision: Revision, approval=None) -> dict:
            'بسماكتها المعتمدة' if approved else 'بسماكتها في المسودة'))
     ET.SubElement(root, 'metadata').text = json.dumps(dict(manifest, levels=[
         {k2: v for k2, v in level.items() if k2 != 'primitives'} for level in manifest['levels']]), ensure_ascii=False)
-    ET.SubElement(root, 'style').text = _svg_style(site=any(s[4].get('site') for s in sheets))
+    ET.SubElement(root, 'style').text = _svg_style(site=next((s[4]['site'] for s in sheets if s[4].get('site')), None))
     summaries = []
     for n, (p, D, sheet, paper, draft, title, page) in enumerate(sheets):
         group = ET.SubElement(root, 'g', {'class': 'acs-sheet', 'data-level-index': str(p['level_index']),
@@ -590,7 +607,7 @@ def _dxf_setup(doc, sheet, site=False, prefixes=('',)):
             doc.linetypes.add(name, [sum(abs(v) for v in elements)] + elements,
                               description='ACS %s at 1:%d' % (name.lower(), scale))
     for prefix in prefixes:
-        for name, spec in (dict(STD.LAYERS, **STD.SITE_LAYERS) if site else STD.LAYERS).items():
+        for name, spec in _sheet_layers(site).items():
             layer = doc.layers.add(prefix + name, color=spec['aci'],
                                    linetype=spec['lt'] if spec['lt'] != 'CONTINUOUS' else 'Continuous',
                                    lineweight=int(round(spec['lw'] * 100)))
@@ -761,7 +778,7 @@ def to_dxf(revision: Revision, level_index: int, approval=None) -> dict:
     ezdxf = _ezdxf()
     D, sheet, paper, draft, _title, page = _drafting(revision, level_index, p)
     doc = ezdxf.new('R2010', units=6)
-    _dxf_setup(doc, sheet, site=bool(draft.get('site')))
+    _dxf_setup(doc, sheet, site=draft.get('site'))
     doc.appids.new('ACS_PLAN')
     space = doc.modelspace()
     low, high = _dxf_sheet(space, revision, p, D, sheet, paper, draft, page, approved)
@@ -783,7 +800,7 @@ def to_dxf_set(revision: Revision, approval=None) -> dict:
         sheets.append((p,) + _drafting(revision, p['level_index'], p))
     _, D, sheet, paper = sheets[0][:4]
     doc = ezdxf.new('R2010', units=6)
-    _dxf_setup(doc, sheet, site=any(s[4].get('site') for s in sheets),
+    _dxf_setup(doc, sheet, site=next((s[4]['site'] for s in sheets if s[4].get('site')), None),
                prefixes=[level_code(p['level_index']) + '-' for p in projections])
     doc.appids.new('ACS_PLAN')
     space = doc.modelspace()

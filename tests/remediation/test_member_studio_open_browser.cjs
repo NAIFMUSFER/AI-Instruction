@@ -281,6 +281,47 @@ async function draftCase(page,press,ctx){
  assert.equal((await workspace(page,{action:'state'})).head,revisionId,'the draft is as it was');
 }
 
+// The draft's GLB arrives unreadable once. A retry must fetch the same designer
+// file, even after context loss, without asking the approved artifact route.
+async function draftRecovery(page,press,ctx){
+ await designedVersion(page,press,ctx.backend,'استرداد مسودة');
+ const before=await workspace(page,{action:'state'}),paid=await stats(ctx.backend);
+ const row=before.history.find(v=>v.revision_id===before.head);
+ assert.equal(row.state,'DRAFT');
+ ctx.workspaceActions.length=0;
+ await press('button:has-text("عرض المجسّم هنا")');
+ const fallback=page.locator('#cwViewer .cw-viewer-fallback');
+ const capture=async(name,selector)=>{
+  await page.locator(selector).first().evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+  ctx.shots.push(await shot(page,name));
+ };
+ const retry=async()=>{
+  await fallback.locator('svg').waitFor({state:'visible'});
+  assert.match(await fallback.innerText(),new RegExp('مسودة النسخة '+row.version));
+  await fallback.getByRole('button',{name:'إعادة محاولة عرض المجسّم'}).tap();
+  await page.waitForFunction(()=>!!document.querySelector('#cwViewer')?.acsDesignerViewer);
+  assert.equal(await page.locator('#cwViewer').getAttribute('data-revision'),before.head);
+  assert.equal(await page.locator('#cwShowApproved3D').isVisible(),false);
+ };
+ await statusHas(page,'تعذّرت قراءة ملف مجسّم المصمم');
+ assert.match(await page.locator('#cwExportNote').innerText(),/دون اعتماد/);
+ await capture('draft-unreadable','.cw-viewer-fallback');
+ await retry();
+ await capture('draft-recovered','#cwViewer canvas');
+ await page.evaluate(()=>{
+  const canvas=document.querySelector('#cwViewer canvas');
+  (canvas.getContext('webgl2')||canvas.getContext('webgl')).getExtension('WEBGL_lose_context').loseContext();
+ });
+ await statusHas(page,'توقف عرض المجسّم');
+ await capture('draft-context-lost','.cw-viewer-fallback');
+ await retry();
+ assert.equal(ctx.workspaceActions.includes('artifact'),false);
+ assert.deepEqual(await stats(ctx.backend),paid,'no regeneration');
+ const after=await workspace(page,{action:'state'});
+ assert.equal(after.head,before.head);
+ assert.equal(after.history.find(v=>v.revision_id===before.head).state,'DRAFT');
+}
+
 async function unreachableCase(page,press,ctx){
  // The studio's files cannot be fetched here: «عرض المجسّم» shows the account's viewer.
  const name='بلا استوديو '+ctx.width;
@@ -327,6 +368,7 @@ async function unreachableCase(page,press,ctx){
    {key:'approved-1440',width:1440,viewport:DESKTOP,phone:false,run:approvedCase,backend:quickBackend,lose:true},
    {key:'draft-393',width:393,viewport:PHONE,phone:true,run:draftCase,backend:designerBackend},
    {key:'draft-1440',width:1440,viewport:DESKTOP,phone:false,run:draftCase,backend:designerBackend},
+   {key:'draft-recovery-393',width:393,viewport:PHONE,phone:true,run:draftRecovery,backend:designerBackend,blocked:/\/app\/core\/stairs\.mjs$/,corruptGLB:true},
    {key:'unreachable-393',width:393,viewport:PHONE,phone:true,run:unreachableCase,backend:quickBackend,blocked:/\/app\/core\/stairs\.mjs$/},
   ].filter(item=>!only||only.has(item.key));
   for(const item of cases){
@@ -360,6 +402,10 @@ async function unreachableCase(page,press,ctx){
      const body=request.method()==='POST'&&url.pathname.endsWith('/workspace')?request.postDataJSON():null;
      if(body)workspaceActions.push(body.action);
      const response=await route.fetch({url:item.backend+url.pathname+url.search});
+     if(item.corruptGLB&&body?.action==='designer_file'&&body.file_id==='file_glb0000001'){
+      item.corruptGLB=false;
+      return route.fulfill({response,json:{...await response.json(),data_base64:'AAEC'}});
+     }
      if(response.status()>=400)refused.push((body?.action||url.pathname)+' '+response.status());
      return route.fulfill({response});
     }

@@ -15,7 +15,7 @@ const CENTRE = new RegExp('محوري|محوريه|محوريا|محاور\\s+(?
   + 'منتصف\\s+(?:ال)?جدا?ر|من\\s+(?:ال)?منتصف|وسط\\s+(?:ال)?جدا?ر|'
   + 'cent(?:re|er)[\\s-]?lines?|\\baxis\\b|\\baxes\\b|\\baxial\\b|\\bc/c\\b|cent(?:re|er)\\s+to\\s+cent(?:re|er)', 'g');
 // The word between stays in the clause: «غير صافية. من محور الجدار» says centrelines (acs_room_dimensions).
-const NEGATION = /(?:ليس|ليست|غير|لا|بدل|بدلا\s+من|not|non|instead\s+of)[^\S\n]*(?:[^\s.،,؛;:!؟?]+[^\S\n]+)?$/;
+const NEGATION = /(?<![\p{L}\p{N}_])و?(?:ليس|ليست|غير|لا|بدل|بدلا\s+من|not|non|instead\s+of)[^\S\n]+(?:[^\s.،,؛;:!؟?]+[^\S\n]+)?$/u;
 const SIZES_WORD = /مقاس|ابعاد|مساح|sizes?|dimensions?|measurements?/;
 
 /** Text compared as written: no marks or tatweel, Western digits, one alef, ي/ى and ه/ة alike. */
@@ -32,18 +32,35 @@ function centreSaid(text) {
 export function saysCentreline(text) { return centreSaid(fold(text)); }
 /** CENTRELINE when the text says its sizes are on the wall centrelines, else CLEAR. */
 export function basisOf(text) { return centreSaid(fold(text)) ? CENTRELINE : CLEAR; }
-/** CENTRELINE when a sentence says the sizes are on the wall centrelines, else CLEAR. */
+// A centreline instruction for one room must not change another room on
+// the same line. Skip decimal punctuation (5.75, ٥،٧٥) when splitting.
+// A conjunction immediately before a new room also ends the preceding size.
+const CLAUSE_END = /[\n؛;!?؟]|(?<![0-9])[.،,]|[.،,](?![0-9])|\s+(?=و\s*(?:ال)?(?:مطبخ|مجلس|غرف|صاله|حمام|مقلط|مكتب|ممر|مخزن|دوره)|and\s+(?:the\s+)?(?:kitchen|bedroom|bathroom|office|hall|living|dining))/u;
+const CLEAR_WORD = /(?:^|\s)(?:ال)?صاف(?:ي[ها]?|ه)?(?![\p{L}])|\bclear\b/gu;
+const BASIS_EXCEPTION = /(?:^|\s)(?:باستثناء|ما\s*عدا|عدا|الا|except(?:\s+for)?)\s+/u;
+/** A statement about all dimensions, separate from individual size requests. */
 export function declaredBasis(text) {
-  for (const sentence of fold(text).split(/[.\n]/))
-    if (SIZES_WORD.test(sentence) && centreSaid(sentence)) return CENTRELINE;
+  for (const clause of fold(text).split(CLAUSE_END).flatMap(c=>c.split(BASIS_EXCEPTION)))
+    if (SIZES_WORD.test(clause) && !/[0-9]/.test(clause) && centreSaid(clause)) return CENTRELINE;
   return CLEAR;
 }
-/** The basis of the size at ``start`` (marks-free position): its line, else a sentence about the sizes. */
+/** The basis at a marks-free position. Local wording overrides the general convention. */
 export function sizeBasis(text, start = null) {
   if (start == null) return basisOf(text);
-  const folded = fold(text), a = folded.lastIndexOf('\n', start - 1) + 1, b = folded.indexOf('\n', start);
-  if (centreSaid(folded.slice(a, b >= 0 ? b : folded.length))) return CENTRELINE;
-  return declaredBasis(text);
+  const folded = fold(text);
+  let left = 0, right = folded.length;
+  for(const cut of folded.matchAll(new RegExp(CLAUSE_END.source,'gu'))){
+    if(cut.index>=start){right=cut.index;break;}
+    left=cut.index+cut[0].length;
+  }
+  const parts = folded.slice(left,start).split(BASIS_EXCEPTION);
+  const clause = parts.at(-1) + folded.slice(start,right).split(BASIS_EXCEPTION,1)[0];
+  if (centreSaid(clause)) return CENTRELINE;
+  if ([...clause.matchAll(CENTRE)].length) return CLEAR;
+  for (const found of clause.matchAll(CLEAR_WORD))
+    if (!NEGATION.test(clause.slice(Math.max(0, found.index - 24), found.index).trimEnd() + ' ')) return CLEAR;
+  if(parts.length>1) return CLEAR;
+  return declaredBasis(folded);
 }
 
 export const fmt = value => (Math.round((Number(value) + 0) * 100) / 100).toFixed(2);

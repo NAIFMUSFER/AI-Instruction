@@ -327,7 +327,15 @@ async function runGuestWorkspaceTests(){
    await page.locator('#guestDesignerInvite').waitFor({state:'visible'});
    assert.match(await page.locator('#guestFeedback').textContent(),/يرسم المولّد على جهازك العمائر السكنية والمستودعات فقط/);
    assert.equal(await page.locator('#guestDesignerInvite').getAttribute('href'),'/?signin=1');
-   assert.equal(await page.evaluate(()=>sessionStorage.getItem('acs_carry_brief')),roomsBrief,'the brief travels to the designer');
+   assert.equal(await page.evaluate(()=>sessionStorage.getItem('acs_carry_brief')),null,'showing an invitation does not transfer a brief');
+   // Keep the guest workspace open for the rest of the journey while exercising
+   // the actual link and its document-level transfer handler.
+   await page.locator('#guestDesignerInvite').evaluate(link=>{
+    link.addEventListener('click',event=>event.preventDefault(),{once:true});
+    link.click();
+   });
+   assert.equal(await page.evaluate(()=>sessionStorage.getItem('acs_carry_brief')),roomsBrief,'following the invitation carries the brief in this tab');
+   assert.equal(await page.evaluate(()=>localStorage.getItem('acs_carry_brief')),null,'no cross-tab copy is written');
    assert.deepEqual(await page.evaluate(()=>window.ACS.exportModel()),beforeRooms,'a list of rooms draws nothing');
    assert.equal(await page.locator('#descText').inputValue(),roomsBrief,'the description stays as written');
    assert.match(await page.locator('#acsGuestStatus').textContent(),/تجريبي/,'the project shown keeps its own name');

@@ -112,6 +112,19 @@ function card({head='R1'}={}){
   vm.runInContext(cardSource+';globalThis.__card={renderLastFailure,adoptProposedSize};',context);
   return {...context.__card,node,requests,statuses};
 }
+await check('the size confirmation identifies the persisted question and its revision',async()=>{
+  const receipt={id:'J9',kind:'chat_edit',error_code:'CHAT_EDIT_PROPOSED_SIZE',
+    proposal:{proposed:[9,9],requested:[10,9]},error_message:'مقاس مقترح.',
+    decision:{id:'Q9',revision_id:'R1',state:'WAITING_FOR_DECISION'}};
+  const c=card();
+  c.renderLastFailure(receipt);
+  await c.adoptProposedSize();
+  ok(c.requests.length===1 && c.requests[0].question_id==='Q9' && c.requests[0].expected_head==='R1','question and head travel together');
+  const stale=card({head:'R3'});
+  stale.renderLastFailure(receipt);
+  await assert.rejects(stale.adoptProposedSize(),/تغيّرت النسخة/);
+  ok(!stale.requests.length,'a newer revision prevents submission');
+});
 await check('the failure card: edits, findings, the proposal taken free',async()=>{
   const c=card();
   c.renderLastFailure({id:'J1',kind:'chat_edit',error_code:'ACS_UPSTREAM_INVALID_JSON',error_message:'أعاد الذكاء الاصطناعي ردًا لا يمكن تطبيقه على مخططك، فلم يُطبّق التعديل.'});

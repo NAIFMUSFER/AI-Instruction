@@ -124,6 +124,7 @@ jobs:
                    tests/remediation/test_design_library.py \
                    tests/remediation/test_brief_requirements.py \
                    tests/remediation/test_brief_counts.py \
+                   tests/remediation/test_brief_frame.py \
                    tests/remediation/test_brief_reader.py \
                    tests/remediation/test_dock_count_by_use.py \
                    tests/remediation/test_setback_words.py \
@@ -772,6 +773,7 @@ jobs:
                    tests/remediation/test_logging.py \
                    tests/remediation/test_ai_cost_measure.py \
                    tests/remediation/test_spend_ledger_wiring.py \
+                   tests/remediation/test_workspace_job_lifecycle.py \
                    tests/remediation/test_designer_spend_steps.py \
                    tests/remediation/test_privacy_boundary.py \
                    tests/remediation/test_build_metadata.py \
@@ -1191,6 +1193,9 @@ jobs:
             tests/remediation/test_plan_read_review.py \
             tests/remediation/test_site_features_chat.py \
             tests/remediation/test_chat_edit_launch.py \
+            tests/remediation/test_cafe_edit_preview.py \
+            tests/remediation/test_pending_size_decision.py \
+            tests/remediation/test_site_access_contract.py \
             tests/remediation/test_chat_edit_building_line.py \
             tests/remediation/test_workspace_recovery.py \
             tests/remediation/test_auth_gateway.py \
@@ -1328,6 +1333,11 @@ jobs:
             tests/remediation/test_review_only_build.cjs \
             tests/remediation/test_auth_fixture_waits.cjs \
             tests/remediation/test_audit_frontend_brief.mjs \
+            tests/remediation/test_quickgen_brief.mjs \
+            tests/remediation/test_audit_dimension_scope.mjs \
+            tests/remediation/test_audit_clearance_constraints.mjs \
+            tests/remediation/test_xr_stationary.mjs \
+            tests/remediation/test_brief_decisions.mjs \
             tests/remediation/test_audit_frontend_guards.js \
             tests/remediation/test_audit_frontend_panels.js \
             tests/remediation/test_audit_frontend_vertical.cjs \
@@ -1348,6 +1358,8 @@ jobs:
             tests/remediation/test_guest_intro.cjs \
             tests/remediation/test_pwa_install.cjs \
             tests/remediation/test_free_draft_honesty_browser.cjs \
+            tests/remediation/test_guest_brief_transfer.cjs \
+            tests/remediation/test_guest_save_recovery.cjs \
             tests/remediation/test_guest_walk.cjs \
             tests/remediation/test_guest_staging_browser.cjs \
             tests/remediation/test_street_band.cjs \

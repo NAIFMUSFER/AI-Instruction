@@ -57,7 +57,7 @@ assert.deepEqual(versionRows(null),[]);assert.deepEqual(versionRows({history:'x'
 
 // What each offers, in plain words.
 assert.match(studioLine({revision:'r4',version:4,preview:'مجسّم المصمم من النسخة 3، قبل تعديلاتك.'},{version:4,id:'r4'}),/النسخة 3، قبل تعديلاتك.*للنسخة 4/);
-assert.deepEqual(ACTION_TEXT,{earlier:'اعرض مجسّم المصمم قبل تعديلاتك',open:'اعرضها هنا',designer:'اعرض مجسّم المصمم هنا',review:'اخترها للمراجعة',shown:'معروضة الآن',selected:'مختارة للمراجعة'});
+assert.deepEqual(ACTION_TEXT,{earlier:'افتح النسخة للمراجعة',edited:'معاينة المسودة بعد التعديل',open:'اعرضها هنا',designer:'اعرض مجسّم المصمم هنا',review:'اخترها للمراجعة',shown:'معروضة الآن',selected:'مختارة للمراجعة'});
 for(const words of Object.values(ACTION_TEXT))assert.match(words,/^[\u0600-\u06FF ]+$/,'Arabic only: '+words);
 
 // What the studio shows, and the version the sections act on.
@@ -69,3 +69,35 @@ assert.equal(studioLine({revision:'r3',version:3,draft:true},{id:'r1',version:1,
 assert.equal(studioLine({revision:'r1',version:1,draft:false},null),'في الاستوديو: النسخة 1 المعتمدة. الأقسام أدناه لهذه النسخة.');
 
 console.log('PASS member studio panel words and versions');
+
+// A draft never borrows a different floor, revision, parent, model or approval.
+{
+  const {draftLayout,fitoutText}=await import('../../public/app/ui/member-studio.mjs');
+  const data={revision_id:'v2',history:[{revision_id:'v2',parent_id:'v1',state:'DRAFT'}],
+    edit_preview:{revision_id:'v2',parent_id:'v1',model_hash:'hash2',read_only:true,
+      additions:2,added:[['طاولة',2]],spaces:[[0,'cafe',{objects:[{name:'طاولة',count:2}]}]]}};
+  const packet={revision:{id:'v2',version:2,model_hash:'hash2'},projections:[
+    {revision_id:'v2',model_hash:'hash2',level_index:0,site:{w:20,d:20},
+      primitives:[{source:{room_id:'cafe',level_index:0},rect_xz_m:[4,3,12,9],label:'مقهى'}]}]};
+  const layout=draftLayout(data,packet);
+  assert.equal(layout.focus,0);
+  assert.equal(layout.building.floors.review_0.rooms[0].objects[0].count,2);
+  assert.match(fitoutText(data.edit_preview),/طاولة × 2/);
+  assert.match(fitoutText({additions:0,removals:0}),/لم نرصد/);
+  assert.match(fitoutText({...data.edit_preview,seating_overlap:true}),/تتداخل حدود/);
+  assert.equal(versionRows(data)[0].action,'edited');
+  assert.equal(versionRows(data,{shown:{revision:'v2',edited:true,draft:true}})[0].action,'shown');
+  for(const change of [
+    d=>d.history[0].state='APPROVED',d=>d.edit_preview.read_only='yes',
+    d=>d.edit_preview.parent_id='another',d=>d.edit_preview.model_hash='other',
+    d=>d.edit_preview.spaces.push(d.edit_preview.spaces[0]),d=>delete d.edit_preview.spaces,
+    (_,p)=>p.revision.id='v1',(_,p)=>p.projections[0].model_hash='old',
+    (_,p)=>p.projections[0].primitives[0].source.room_id='other',
+    (_,p)=>p.projections[0].primitives[0].rect_xz_m=[4,3,0,9],(_,p)=>p.projections[0]=null
+  ]){
+    const [d,p]=structuredClone([data,packet]);
+    change(d,p);
+    assert.equal(draftLayout(d,p),null,String(change));
+  }
+  console.log('PASS: the edited view uses only a matching, complete draft');
+}

@@ -110,7 +110,10 @@ await check('the live refusal says what is short and the one choice to make, in 
 // ── the shipped generate handler, run on stubs ──────────────────────────────
 const source = readFileSync(new URL('../../public/app/ui/connected-workspace.mjs', import.meta.url), 'utf8');
 const start = source.indexOf('function generationCalls(program,requirements){');
-const handler = source.slice(start, source.indexOf('async function handleJob(', start));
+// Stop before the unrelated studio and file viewers are installed.
+const end = source.indexOf('function syncDesignerHint(', start);
+assert.ok(end > start, 'generate handler boundary found');
+const handler = source.slice(start, end);
 assert.ok(start > 0 && handler.includes('async function generation('), 'generate handler found');
 // The shipped reference helper (audit BE-03) runs in the same sandbox.
 const reference = source.match(/^const withReference=.*$/m);

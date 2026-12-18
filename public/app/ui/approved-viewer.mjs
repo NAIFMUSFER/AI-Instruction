@@ -42,6 +42,12 @@ import {realismTier,solarPosition,sunDirection,northFacing,sunLight,fitShadow,cr
 // has one, else a plain loop over the binary string (several times faster).
 // The low wall drawn on the plot line when the site states its gates (presentation only).
 const PLOT_WALL_M=1.2;
+// A gate does not establish a wall. Never add the generic 1.2 m presentation
+// layer over an owner's boundary decision, whether positive or negative.
+export function allowIllustrativeWall(brief){
+  const text=String(brief||'').replace(/[ً-ْـ]/g,'').replace(/[أإآ]/g,'ا');
+  return !/(?:^|[^ء-ي])و?[بلف]?(?:ال)?(?:سور(?:ا)?|اسوار|سياج)(?![ء-ي])|حدود الارض مفتوحة|ارض مفتوحة|دون احاطة|\b(?:fenc(?:e|ing)|(?:perimeter|boundary) wall|open boundary)\b/i.test(text);
+}
 // Audit UX3D-08: bounds of the iPhone AR file, made in the phone's memory and opened by
 // Quick Look. A model past them is offered as a download from the design files instead.
 export const USDZ_MAX_TRIANGLES=1500000,USDZ_MAX_BYTES=64*1024*1024;
@@ -76,7 +82,7 @@ const VIEW_LABELS={exterior:'منظور خارجي',aerial:'من الأعلى',s
 const KIND_LABELS={WALL:'جدار',FLOOR:'أرضية',ROOF:'سقف',DOOR:'باب',WINDOW:'نافذة',FURN:'عنصر',MEP:'خدمة',SITE:'موقع'};
 // A pool, garden, deck or path on the plot (compiler extras acs_site_feature) is
 // named as the owner named it («الحديقة الخلفية»), else by its kind.
-const SITE_FEATURE_WORDS={pool:'مسبح',green:'حديقة',deck:'سطح خارجي',paving:'أرضية مرصوفة',gate:'بوابة',ramp:'منحدر',steps:'درج'};
+const SITE_FEATURE_WORDS={boundary_wall:'سور الأرض',parking_stall:'موقف سيارة',pool:'مسبح',green:'حديقة',deck:'سطح خارجي',paving:'أرضية مرصوفة',gate:'بوابة',ramp:'منحدر',steps:'درج'};
 export function siteFeatureTitle(feature){
   const name=typeof feature?.name==='string'?feature.name.trim().slice(0,80):'';
   return name||(Object.hasOwn(SITE_FEATURE_WORDS,String(feature?.kind))?SITE_FEATURE_WORDS[feature.kind]:'الموقع');
@@ -1059,11 +1065,13 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   // Everything on the site: the plot, its parking, paths and gardens (the top view frames them).
   const siteBox=siteRows.reduce((box,row)=>box.union(row.box),new THREE.Box3());
   const gates=plot?siteRows.filter(row=>row.feature?.kind==='gate').map(row=>gateOnPlot(plot,plan2d(row.box))):[];
-  const plotWall=plot&&meshes.length<=20000?boundaryWall(plot,gates):[];
+  const statedSite=(options.projections||[]).find(p=>p?.revision_id===revisionId&&p?.model_hash===marker.model_hash&&p?.site)?.site||null;
+  const measuredWall=siteRows.find(row=>row.feature?.kind==='boundary_wall');
+  const measuredStalls=new Set(siteRows.filter(row=>row.feature?.kind==='parking_stall').map(row=>row.feature.id));
+  const plotWall=plot&&!measuredWall&&statedSite?.boundary_wall===undefined&&statedSite?.boundary_wall_h==null&&allowIllustrativeWall(options.revisionBrief)&&meshes.length<=20000?boundaryWall(plot,gates):[];
   // The site as the approved model states it: the review packet's projection of this
   // revision and model (its planters' tree counts, parking bays, streets).
-  const statedSite=(options.projections||[]).find(p=>p?.revision_id===revisionId&&p?.model_hash===marker.model_hash&&Array.isArray(p?.site?.features))?.site||null;
-  const stated=new Map((statedSite?.features||[]).filter(f=>f&&typeof f.id==='string').map(f=>[f.id,f]));
+  const stated=new Map((Array.isArray(statedSite?.features)?statedSite.features:[]).filter(f=>f&&typeof f.id==='string').map(f=>[f.id,f]));
   const greens=siteRows.filter(row=>row.feature?.kind==='green'),within=(a,b,t=.05)=>a!==b&&a.min.x>=b.min.x-t&&a.max.x<=b.max.x+t&&a.min.z>=b.min.z-t&&a.max.z<=b.max.z+t;
   const meets=(a,b)=>a.min.x<b.max.x&&a.max.x>b.min.x&&a.min.z<b.max.z&&a.max.z>b.min.z;
   // Details the compiled site hides or does not draw: a bed inside a lawn (same green,
@@ -1085,6 +1093,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     }
     const streets=Array.isArray(statedSite?.streets)?statedSite.streets:[];
     for(const row of siteRows){
+      if(measuredStalls.size)break;
       const f=stated.get(row.feature?.id);if(!f||!(f.kind==='parking'||/parking|موقف/i.test(String(f.role||''))))continue;
       const b=row.box,y=b.max.y+.006,t=.1,line=(x0,z0,x1,z1)=>overlays.push({kind:'paint',box:[x0,y,z0,x1,y+.004,z1]});
       overlays.push({kind:'asphalt',box:[b.min.x,b.max.y,b.min.z,b.max.x,y,b.max.z]});
@@ -1100,7 +1109,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   const gardens=greens.map(row=>({id:String(row.feature.id||'green')+'|'+row.mesh.userData.acsViewerIdentity.name,rect:plan2d(row.box),y:soilTop.get(row)??row.box.max.y,row,
     trees:Number.isInteger(stated.get(row.feature.id)?.trees)?stated.get(row.feature.id).trees:undefined}));
   const nearGardens=box=>gardens.some(({rect:[a,b,c,d]})=>box[0]<c+2&&box[2]>a-2&&box[1]<d+2&&box[3]>b-2);
-  const keepClear=gardens.length?[...siteRows.filter(row=>['pool','paving','deck','gate'].includes(row.feature?.kind)).map(row=>plan2d(row.box)),
+  const keepClear=gardens.length?[...siteRows.filter(row=>['pool','paving','deck','gate','boundary_wall','parking_stall'].includes(row.feature?.kind)).map(row=>plan2d(row.box)),
     ...meshes.filter(mesh=>!['SITE','LIGHT'].includes(mesh.userData.acsViewerIdentity.kind)).map(mesh=>plan2d(mesh.userData.acsBox)),...plotWall].filter(nearGardens):[];
   // Each garden keeps clear of the beds inside it (they are planted on their own).
   const plants={palms:[],trees:[],shrubs:[],cover:[]};
@@ -1212,7 +1221,12 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   const disclosure=element('details',null,shell,'av-evidence');element('summary','حدود العرض',disclosure);
   element('p','الأبعاد من الملف المعتمد. الخامات والإضاءة والسماء وأسماء الغرف وشخصا المقياس للعرض فقط ولا تدخل في التصدير. الملف لا يحدد الشمال، فالظلال ليست دراسة شمسية.',disclosure);
   element('p','«خامات واقعية» مظهر تقريبي للجص والبلاط والزجاج والماء والعشب والأرض حول المبنى، يُرسم في جهازك ولا يغيّر شكل المبنى ولا أبعاده.',disclosure);
-  if(dressed)element('p','النخيل والأشجار (بالعدد الذي يذكره الموقع لكل حوض) والشجيرات والغطاء النباتي في الحدائق، وحواف الأحواض وبلاط الممرات وخطوط مواقف السيارات'+(plotWall.length?'، والسور المنخفض على حد الأرض (مفتوح عند البوابات المذكورة، وارتفاعه '+PLOT_WALL_M.toLocaleString('ar-SA')+' م)':'')+' للعرض فقط: تنسيق تقريبي يُرسم في جهازك ولا يدخل في النسخة المعتمدة ولا في التصدير ولا في الحسابات.',disclosure).dataset.acsLandscapeNote='1';
+  if(measuredWall)element('p','ارتفاع سور الأرض '+(measuredWall.box.max.y-measuredWall.box.min.y).toLocaleString('ar-SA')+' م، وسُمكه المفترض ٢٠ سم. تظهر البوابات كفتحات بعروضها وعلامات أرضية دون ضلف.',disclosure);
+  else if(statedSite?.boundary_wall===false)element('p','حدود الأرض مفتوحة دون سور.',disclosure);
+  else if(statedSite?.boundary_wall_h!=null&&statedSite?.boundary_wall!==true)element('p','تحتوي بيانات الموقع على ارتفاع دون تأكيد وجود السور. لم يُرسم السور في هذه النسخة. أكّد السور ومواضع البوابات قبل الاعتماد.',disclosure);
+  else if(statedSite?.boundary_wall||!allowIllustrativeWall(options.revisionBrief))element('p','ذكرت حدود الأرض في وصفك. لم نضف سورًا توضيحيًا للعرض. تحقّق من السور والبوابات في ملفات النسخة قبل الاعتماد.',disclosure);
+  if(measuredStalls.size)element('p','عدد المواقف المرسومة بحدودها في النسخة '+measuredStalls.size.toLocaleString('ar-SA')+'.',disclosure);
+  if(dressed)element('p','النخيل والأشجار (بالعدد الذي يذكره الموقع لكل حوض) والشجيرات والغطاء النباتي في الحدائق، وحواف الأحواض وبلاط الممرات'+(measuredStalls.size?'':' وخطوط مواقف السيارات')+(plotWall.length?'، والسور المنخفض على حد الأرض (مفتوح عند البوابات المذكورة، وارتفاعه '+PLOT_WALL_M.toLocaleString('ar-SA')+' م)':'')+' للعرض فقط: تنسيق تقريبي يُرسم في جهازك ولا يدخل في النسخة المعتمدة ولا في التصدير ولا في الحسابات.',disclosure).dataset.acsLandscapeNote='1';
   if(street)element('p',streetNote(street.layout.streets),disclosure).dataset.acsStreetNote='1';
   // What happens when the view rests depends on the active tier: the economy tier has no refinement.
   const refineNote=element('p','',disclosure);refineNote.dataset.acsRefineNote='1';
@@ -1421,7 +1435,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     for(const button of Object.values(buttons))button.setAttribute('aria-pressed','false');
     setVisibility();
     // A stair is walked on, not walked into: its treads and landings are floors (below).
-    const standing=meshes.filter(mesh=>['WALL','WINDOW','FURN','OBJ'].includes(mesh.userData.acsViewerIdentity.kind)&&!mesh.userData.acsStair);
+    const standing=meshes.filter(mesh=>mesh.userData.acsSiteFeature?.kind==='boundary_wall'||['WALL','WINDOW','FURN','OBJ'].includes(mesh.userData.acsViewerIdentity.kind)&&!mesh.userData.acsStair);
     // A wall or window at an angle stops a walker where it stands, not over its box (standingCells).
     const fixed=standing.flatMap(mesh=>{
       const box=mesh.userData.acsBox,cells=['WALL','WINDOW'].includes(mesh.userData.acsViewerIdentity.kind)?standingCells(planPoints(mesh),[box.min.x,box.min.z,box.max.x,box.max.z]):null;
@@ -1431,7 +1445,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     // nothing unseen ever stands in the way.
     const planting=[...plotWall.map(([x0,z0,x1,z1])=>new THREE.Box3(new THREE.Vector3(x0,siteTop,z0),new THREE.Vector3(x1,siteTop+PLOT_WALL_M,z1))),
       ...[...plants.palms,...plants.trees].map(p=>new THREE.Box3(new THREE.Vector3(p.x-.2,p.y,p.z-.2),new THREE.Vector3(p.x+.2,p.y+p.height,p.z+.2)))];
-    const under=meshes.filter(mesh=>['FLOOR','SITE'].includes(mesh.userData.acsViewerIdentity.kind)).map(mesh=>({box:mesh.userData.acsBox,water:surfaces.sourceOf(mesh)?.name==='water'}))
+    const under=meshes.filter(mesh=>mesh.userData.acsSiteFeature?.kind!=='boundary_wall'&&['FLOOR','SITE'].includes(mesh.userData.acsViewerIdentity.kind)).map(mesh=>({box:mesh.userData.acsBox,water:surfaces.sourceOf(mesh)?.name==='water'}))
       .concat(stairFloors.map(mesh=>({box:mesh.userData.acsBox,water:false})));
     const fallback=ground.position.y,reach=extent*2.5,groundAt=(x,z,feet)=>groundUnder(x,z,feet,under,fallback);
     const floorAt=(x,z,feet)=>footing((px,pz,f)=>groundAt(px,pz,f).y,x,z,feet);
@@ -2235,12 +2249,14 @@ export function designerCameraLabel(name,index){
 export async function showDesignerModel(container, bytes, options={}) {
   const current=options.isCurrent||(()=>true);
   const data=bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength);
-  const gltf=await glbReader().parseAsync(data,'');
+  let gltf;
+  try{gltf=await glbReader().parseAsync(data,'');}
+  catch(cause){throw Object.assign(new Error('تعذّرت قراءة ملف مجسّم المصمم. أعد تحميله بزر إعادة المحاولة.'),{code:'DESIGNER_MODEL_UNREADABLE',cause});}
   if(!current()){releaseObject(gltf.scene);return()=>{};}
   // The holder lets AR and VR scale and place the model without touching it.
   const scene=new THREE.Scene(),holder=new THREE.Group();holder.add(gltf.scene);scene.add(holder);gltf.scene.updateMatrixWorld(true);
   const bounds=new THREE.Box3().setFromObject(gltf.scene);
-  if(bounds.isEmpty()){releaseObject(gltf.scene);throw new Error('لم يتضمن ملف المصمم عناصر قابلة للعرض.');}
+  if(bounds.isEmpty()){releaseObject(gltf.scene);throw Object.assign(new Error('لم يتضمن ملف المصمم عناصر قابلة للعرض.'),{code:'DESIGNER_MODEL_UNREADABLE'});}
   const center=bounds.getCenter(new THREE.Vector3()),size=bounds.getSize(new THREE.Vector3()),extent=Math.max(size.x,size.y,size.z,1);
   let renderer;
   // alpha: an AR session shows the camera behind the model.
@@ -2883,6 +2899,7 @@ export async function showDesignerModel(container, bytes, options={}) {
     let session;
     try{session=await navigator.xr.requestSession(mode,mode==='immersive-ar'?{optionalFeatures:['local-floor','dom-overlay'],domOverlay:{root:exit}}:{optionalFeatures:['local-floor']});}
     catch(error){exit.remove();throw error;}
+    if(disposed||!current()){exit.remove();await session.end().catch(()=>{});return;}
     leave.onclick=()=>session.end().catch(()=>{});
     const kept={background:scene.background,fog:scene.fog,position:holder.position.clone(),scale:holder.scale.clone()};
     presentation.visible=false;scene.fog=null;
@@ -2892,16 +2909,24 @@ export async function showDesignerModel(container, bytes, options={}) {
       const at=insideCamera?insideCamera.getWorldPosition(new THREE.Vector3()):center;holder.scale.setScalar(1);holder.position.set(-at.x,-floor,-at.z);
     }
     renderer.xr.enabled=true;renderer.xr.setReferenceSpaceType(session.enabledFeatures&&!session.enabledFeatures.includes('local-floor')?'local':'local-floor');
+    let ended=false;
     session.addEventListener('end',()=>{
-      exit.remove();renderer.setAnimationLoop(null);renderer.xr.enabled=false;
+      ended=true;
+      exit.remove();if(disposed)return;
+      renderer.setAnimationLoop(null);renderer.xr.enabled=false;
       scene.background=kept.background;scene.fog=kept.fog;presentation.visible=true;holder.position.copy(kept.position);holder.scale.copy(kept.scale);resize();home();
     });
-    try{await renderer.xr.setSession(session);}catch(error){session.end().catch(()=>{});throw error;}
+    try{await renderer.xr.setSession(session);}catch(error){if(ended)return;session.end().catch(()=>{});throw error;}
+    if(ended)return;
+    if(disposed||!current()){await session.end().catch(()=>{});return;}
     renderer.setAnimationLoop(()=>renderer.render(scene,camera));
   }
-  if(navigator.xr?.isSessionSupported){
+  if(globalThis.isSecureContext&&navigator.xr?.isSessionSupported){
     const offer=(mode,label)=>navigator.xr.isSessionSupported(mode).then(ok=>{
-      if(ok&&!disposed)button(label,()=>xrCare(stage,()=>enterXR(mode).catch(()=>options.onFailure?.(XR_FAILURE[mode]))));
+      if(ok&&!disposed){
+        const start=button(label,()=>xrCare(stage,()=>enterXR(mode).catch(()=>options.onFailure?.(XR_FAILURE[mode]))));
+        if(mode==='immersive-vr')start.after(element('span','عرض النظارة تجريبي',null,'cw-muted'));
+      }
     }).catch(()=>{});
     offer('immersive-ar','ضعه أمامك (AR)');offer('immersive-vr','نظارة الواقع الافتراضي (VR)');
   }
@@ -2918,11 +2943,11 @@ export async function showDesignerModel(container, bytes, options={}) {
     surfaces.dispose();releaseObject(scene);sky.dispose();scene.environment=null;scene.background=null;renderer.renderLists.dispose();renderer.dispose();if(!gl.isContextLost())renderer.forceContextLoss();
     if(container.contains(shell))shell.remove();
   }
-  const contextLost=event=>{event.preventDefault();dispose();options.onFailure?.('توقف عرض المجسّم على هذا الجهاز. أعد فتحه أو نزّل الملف من ملفات التصميم.');};
-  canvas.addEventListener('webglcontextlost',contextLost);
-  if(!current()){dispose();return()=>{};}
+  const contextLost=event=>{event.preventDefault();dispose();(options.onContextLost||options.onFailure)?.('توقف عرض المجسّم على هذا الجهاز. أعد فتحه أو نزّل الملف من ملفات التصميم.');};
   // The water and AO only run while the viewer is on screen.
   const seen=globalThis.IntersectionObserver?new IntersectionObserver(rows=>{visible=rows.some(row=>row.isIntersecting);if(visible)startWater();}):null;
+  canvas.addEventListener('webglcontextlost',contextLost);
+  if(!current()){dispose();return()=>{};}
   container.replaceChildren(shell);observer.observe(stage);seen?.observe(stage);resize();home();
   if(dressing.landscape.group.children.length){
     const group=dressing.landscape.group;group.visible=true;const compiled=renderer.compileAsync?renderer.compileAsync(group,camera,scene):Promise.resolve();group.visible=false;

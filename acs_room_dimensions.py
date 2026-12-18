@@ -75,7 +75,7 @@ _CENTRE = re.compile(
     r"cent(?:re|er)[\s-]?lines?|\baxis\b|\baxes\b|\baxial\b|\bc/c\b|cent(?:re|er)\s+to\s+cent(?:re|er)")
 # The word between stays in the clause: «غير صافية. من محور الجدار» says centrelines
 # (acs_brief_check.IN_CLAUSE; room-dimensions.mjs NEGATION mirrors it).
-_NEGATION = re.compile(r"(?:ليس|ليست|غير|لا|بدل|بدلا\s+من|not|non|instead\s+of)[^\S\n]*(?:[^\s.،,؛;:!؟?]+[^\S\n]+)?$")
+_NEGATION = re.compile(r"(?<!\w)و?(?:ليس|ليست|غير|لا|بدل|بدلا\s+من|not|non|instead\s+of)[^\S\n]+(?:[^\s.،,؛;:!؟?]+[^\S\n]+)?$")
 _SIZES_WORD = re.compile(r"مقاس|ابعاد|مساح|sizes?|dimensions?|measurements?")
 
 
@@ -108,32 +108,45 @@ def basis_of(text):
     return CENTRELINE if _centre_said(fold(text)) else CLEAR
 
 
+# A centreline instruction for one room must not change another room on the
+# same line. Decimal punctuation stays inside its clause.
+_CLAUSE_END = re.compile(r"[\n؛;!?؟]|(?<!\d)[.،,]|[.،,](?!\d)|\s+(?=و\s*(?:ال)?(?:مطبخ|مجلس|غرف|صاله|حمام|مقلط|مكتب|ممر|مخزن|دوره)"
+                         r"|and\s+(?:the\s+)?(?:kitchen|bedroom|bathroom|office|hall|living|dining))")
+_CLEAR_WORD = re.compile(r"(?<!\S)(?:ال)?صاف(?:ي[ها]?|ه)?(?!\w)|\bclear\b")
+_BASIS_EXCEPTION = re.compile(r"(?:^|\s)(?:باستثناء|ما\s*عدا|عدا|الا|except(?:\s+for)?)\s+")
+
+
 def declared_basis(text):
-    """CENTRELINE when a sentence of ``text`` says its sizes are on the wall
-    centrelines («المقاسات المكتوبة على محاور الجدران»), else CLEAR."""
-    folded = fold(text)
-    for sentence in re.split(r"[.\n]", folded):
-        if _SIZES_WORD.search(sentence) and _centre_said(sentence):
+    """A statement about all dimensions, separate from individual size requests."""
+    for clause in (part for segment in _CLAUSE_END.split(fold(text)) for part in _BASIS_EXCEPTION.split(segment)):
+        if _SIZES_WORD.search(clause) and not re.search(r"\d", clause) and _centre_said(clause):
             return CENTRELINE
     return CLEAR
 
 
 def size_basis(text, start=None, end=None):
-    """The basis of one size written in ``text`` at ``start`` (a position in
-    :func:`plain` text): its own line says centreline, else a sentence about the
-    sizes does (:func:`declared_basis`), else CLEAR. Without a position: the
-    whole text. acs_brief_check reads the brief's sizes by the same rule."""
+    """The basis at a marks-free position. Local wording overrides the general convention."""
     if start is None:
         return basis_of(text)
     folded = fold(text)
-    a = folded.rfind("\n", 0, start) + 1
-    b = folded.find("\n", start)
-    if _centre_said(folded[a:b if b >= 0 else len(folded)]):
+    left, right = 0, len(folded)
+    for cut in _CLAUSE_END.finditer(folded):
+        if cut.start() >= start:
+            right = cut.start()
+            break
+        left = cut.end()
+    parts = _BASIS_EXCEPTION.split(folded[left:start])
+    clause = parts[-1] + _BASIS_EXCEPTION.split(folded[start:right], 1)[0]
+    if _centre_said(clause):
         return CENTRELINE
-    return declared_basis(text)
+    if _CENTRE.search(clause):
+        return CLEAR
+    for found in _CLEAR_WORD.finditer(clause):
+        if not _NEGATION.search(clause[max(0, found.start() - 24):found.start()]):
+            return CLEAR
+    return CLEAR if len(parts) > 1 else declared_basis(folded)
 
 
-# ── labels ─────────────────────────────────────────────────────────────────────
 def fmt(value):
     """Metres to two decimals («5.50»), as the sheets write lengths."""
     return "%.2f" % (float(value) + 0.0)

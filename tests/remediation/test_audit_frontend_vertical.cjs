@@ -138,6 +138,8 @@ if(reviewArg!==-1){
   Object.assign(labels,await import(require('node:url').pathToFileURL(path.join(ROOT,'public/app/ui/repair-record.mjs')).href));
   // The repair card has its own suites (test_fb35_self_healing.py, the page's repair checks); here it shows nothing.
   labels.fillRepairs=()=>[];
+  // The fixture is a review packet without an active studio edit. Fail if that changes.
+  labels.studioDrafts=({read})=>({editCard(){assert.ok(!read().state.edit_preview);}});
   let failed=0;
   for(const [name,test] of cases){try{await test();console.log('PASS '+name);}catch(e){failed++;console.error('FAIL '+name+'\n'+e.stack);}}
   console.log('AUDIT VERTICAL DISCLOSURES: '+(cases.length-failed)+' passed, '+failed+' failed');

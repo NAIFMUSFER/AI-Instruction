@@ -8,7 +8,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const { stripModuleSyntax } = require('../lib/app_source.js');
-const source = stripModuleSyntax(fs.readFileSync('public/app/ui/guest-workspace.js', 'utf8'), 'guest-workspace');
+// Run the imported review inside the same simulated DOM as the guest page.
+const source = ['brief-decisions.mjs','guest-workspace.js'].map(file =>
+  stripModuleSyntax(fs.readFileSync('public/app/ui/'+file,'utf8'),file)).join('\n');
 
 const OWN = () => ({ meta: { name: 'بيتي' }, site: { w: 24, d: 30 }, floors: { ground: { rooms: [{ id: 'r1', rect: [0, 0, 5, 4] }] } } });
 const RESIDENTIAL = () => ({ meta: { acs_apartment: { source: 'synthetic_sample' } }, site: { w: 20, d: 25 } });
@@ -25,7 +27,7 @@ async function guest({ recovery, scope = 'acs_guest_project_v2', projectId = nul
     if (nodes.has(id)) return nodes.get(id);
     const listeners = {};
     const node = {
-      id, dataset: {}, classList: { add() {}, remove() {} }, open: false, returnValue: '',
+      id, value: '', dataset: {}, classList: { add() {}, remove() {} }, open: false, returnValue: '',
       setAttribute() {}, before() {}, after() {}, append() {}, replaceChildren() {},
       focus() { focused = id; },
       closest(selector) { return selector.split(',').includes('#' + id) ? node : null; },
@@ -78,7 +80,9 @@ async function guest({ recovery, scope = 'acs_guest_project_v2', projectId = nul
   element('loadExample').onclick = () => ACS.showExample();
   element('loadWarehouse').onclick = () => { drawn.push('warehouse'); ACS.setModel(WAREHOUSE()); };
   element('bJson').onclick = () => { downloads++; };
-  vm.runInNewContext(source, { document, window: { addEventListener() {}, ACS, ACS_AUTH: { storageScope: () => scope, guestProjectId: projectId } }, innerWidth: 1440, setTimeout, clearTimeout,
+  const { carryGuestBrief } = await import('../../public/app/ui/guest-brief-transfer.mjs');
+  const { decide, reviewBrief, splitDecisions } = await import('../../public/app/core/brief-decisions.mjs');
+  vm.runInNewContext(source, { document, carryGuestBrief, decide, reviewBrief, splitDecisions, window: { history: {state:null}, addEventListener() {}, ACS, ACS_AUTH: { storageScope: () => scope, guestProjectId: projectId } }, innerWidth: 1440, setTimeout, clearTimeout,
     journey: () => false });   // core/journey.mjs, an import of the module
   const ready = boot();
   release(recovery);

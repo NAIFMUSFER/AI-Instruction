@@ -168,6 +168,18 @@ class UsedHold(Harness):
         self.assertEqual((code, body["error"]["code"]), (409, SPEND.USED), body)
         self.assertNotIn(JOB, self.table.rows)
 
+    async def test_an_open_hold_before_the_other_workers_receipt_is_not_ours(self):
+        # A second process sees the reservation but the job insert has not
+        # committed yet. It must never spend or release the first one's hold.
+        SPEND.reserve(None, "job:" + JOB, "quick", ACTOR, 260, JOB)
+        with patch.object(H.SERVICE, "generate_and_save", return_value="plan_saved") as run:
+            code, body = await call(self.middleware, command())
+            await asyncio.gather(*list(self.middleware.tasks))
+        self.assertEqual((code, self.limiter.calls, run.call_count), (409, [], 0), body)
+        self.assertEqual(body["error"]["code"], "GENERATION_IN_PROGRESS")
+        self.assertEqual(SPEND.MEMORY.rows["job:" + JOB]["state"], "HELD")
+        self.assertNotIn(JOB, self.table.rows)
+
     def test_only_an_open_hold_of_the_same_path_and_day_is_the_same_request(self):
         m = SPEND.MemoryBackend()
         cap = dict.fromkeys(SPEND.SCOPES, 10 ** 6)
@@ -271,6 +283,55 @@ class Paths(Ledgered):
         with self.assertRaises(PlanError) as caught:
             SERVICE.generation_command(dict(command(), resume_job_id=OLD, max_provider_calls=13))
         self.assertEqual(caught.exception.code, "INVALID_BUDGET", "never above the quick run's 12")
+
+    async def test_resume_has_a_single_successor_even_after_the_successor_fails(self):
+        self.table.rows[OLD] = {"id": OLD, "project_id": PROJECT, "created_by": ACTOR, "state": "FAILED",
+                                "error_code": "PLAN_LAYOUT_INCOMPLETE", "provider_calls": 2,
+                                "checkpoint": {"kind": "start"}, "resume_command": dict(command(), job_id=OLD)}
+        first = {"action": "resume", "job_id": JOB, "resume_job_id": OLD, "confirmed": True,
+                 "max_provider_calls": 3}
+
+        def failed(store, project_id, actor_id, cmd, *, on_progress):
+            self.executed.append(cmd)
+            on_progress(usage(0.12))
+            on_progress({"phase": "LAYOUT", "provider_calls": 3})
+            raise PlanError("PLAN_LAYOUT_INCOMPLETE", "synthetic")
+
+        await self.run_job(first, failed)
+        second = dict(first, job_id="66666666-6666-4666-8666-666666666666")
+        replay = await self.run_job(first)
+        self.assertEqual(replay["job"]["id"], JOB, "same key may retrieve its receipt")
+        self.assertFalse((await self.poll(OLD))["can_resume"])
+        self.assertTrue((await self.poll(JOB))["can_resume"])
+        for stale in (second, dict(command(), job_id=second["job_id"], resume_job_id=OLD)):
+            body = await self.run_job(stale, status=409)
+            self.assertEqual(body["error"]["code"], "STALE_REVISION")
+        self.assertEqual(self.limiter.calls, ["gen"])
+        self.assertEqual(self.ledger.kinds().count("reserve"), 1)
+        self.assertEqual(len(self.executed), 1)
+        await self.run_job(dict(second, resume_job_id=JOB))
+        self.assertEqual(len(self.executed), 2, "the newest checkpoint remains resumable")
+        older = (await self.run_job(first))["job"]
+        self.assertFalse(older["can_resume"], "replayed receipts must match the latest poll")
+        self.assertEqual(older["resumed_by"], second["job_id"])
+        self.assertEqual((await self.poll(JOB))["resumed_by"], second["job_id"])
+
+    async def test_refusal_before_insert_does_not_consume_a_checkpoint(self):
+        self.table.rows[OLD] = {"id": OLD, "project_id": PROJECT, "created_by": ACTOR, "state": "FAILED",
+                                "error_code": "PLAN_LAYOUT_INCOMPLETE", "provider_calls": 2,
+                                "checkpoint": {"kind": "start"}, "resume_command": dict(command(), job_id=OLD)}
+        payload = {"action": "resume", "job_id": JOB, "resume_job_id": OLD, "confirmed": True,
+                   "max_provider_calls": 3}
+        for changed in ({"option": "C"}, {"max_provider_calls": 2}):
+            body = await self.run_job(dict(command(), resume_job_id=OLD, **changed), status=400)
+            self.assertEqual(body["error"]["code"], "INVALID_RESUME")
+        self.assertEqual((self.ledger.calls, self.limiter.calls), ([], []))
+        self.ledger.refuse = "retry"
+        await self.run_job(payload, status=409)
+        self.assertTrue((await self.poll(OLD))["can_resume"])
+        self.ledger.refuse = None
+        await self.run_job(payload)
+        self.assertEqual((len(self.executed), self.limiter.calls), (1, ["gen"]))
 
 
 class FailClosed(Ledgered):
@@ -408,6 +469,17 @@ class Designer(Ledgered):
         self.assertEqual(self.ledger.calls[0], ("reserve", "job:" + JOB, "designer", 500))
         self.assertEqual(len(opened), 1)
         self.assertNotIn("release", self.ledger.kinds())
+
+    async def test_a_second_process_cannot_open_a_session_on_an_existing_hold(self):
+        SPEND.set_backend(SPEND.MEMORY)
+        SPEND.reserve(None, "job:" + JOB, "designer", ACTOR, 500, JOB)
+        opened = []
+        status, body = await self.design(lambda *a, **k: opened.append(a) or
+                                         {"kind": "designer", "session_id": "sesn_1"})
+        self.assertEqual((status, self.limiter.calls, len(opened)), (409, [], 0), body)
+        self.assertEqual(body["error"]["code"], "GENERATION_IN_PROGRESS")
+        self.assertEqual(SPEND.MEMORY.rows["job:" + JOB]["state"], "HELD")
+        self.assertNotIn(JOB, self.table.rows)
 
     async def test_unreachable_or_refused_opens_no_session(self):
         for down, refuse, code in ((True, None, SPEND.UNAVAILABLE), (False, "designer", SPEND.REFUSED)):

@@ -64,6 +64,22 @@ async function run(browser, width) {
     assert.equal(await page.locator('label[for="siteD"]').textContent(), 'عمق الأرض (م)');
     for (const id of fieldIds) assert.equal(await page.locator('#' + id).inputValue(), '', id + ' is not prefilled');
 
+    // Escape dismisses only the current question, even inside the phone drawer.
+    const ask=page.locator('#guestClarifications .cw-ask-start');
+    const modal=page.locator('#guestClarifications dialog');
+    await page.locator('#descText').fill('فيلا مساحة ٢٠ في ٢٥');
+    await ask.click();
+    await modal.getByRole('button',{name:'الأرض بالمتر'}).click();
+    await modal.locator('[data-question=villaLevels]').waitFor();
+    await page.keyboard.press('Escape');
+    await modal.waitFor({state:'hidden'});
+    assert.ok(await ask.isVisible(), 'Escape did not close the underlying drawer');
+    assert.match(await page.locator('#descText').inputValue(),/نطاق القياس: الأرض/);
+    await ask.click();
+    await modal.locator('[data-question=villaLevels]').waitFor();
+    await modal.getByRole('button',{name:'إغلاق',exact:true}).click();
+    assert.equal(await page.evaluate(() => window.ACS.exportModel()), null);
+
     // 1. Missing building size: a short Arabic question, nothing drawn.
     await generate(page, 'أبغى عمارة سكنية ٣ أدوار، شقتين بكل دور');
     const asked = await card(page, 'question');
@@ -209,6 +225,10 @@ async function run(browser, width) {
     // Review 2026-12-09 (D): the way on was only words. One tap now takes the smallest building
     // this draft draws, and «فهمنا» says before drawing that it needs smaller setbacks.
     assert.equal((await page.locator('#guestConfirmProposal').textContent()).trim(), 'اعتمد مبنى 18 × 22 م بارتدادات أصغر');
+    await onScreen(page, '#guestConfirmProposal', viewport);
+    // No late brief review should appear above the focused proposal and move
+    // it below the fold. Recheck after the review's input debounce.
+    await page.locator('#guestClarifications .cw-ask-start').first().waitFor({ state: 'visible' });
     await onScreen(page, '#guestConfirmProposal', viewport);
     await page.locator('#guestConfirmProposal').click();
     summary = await card(page, 'confirm');

@@ -3,7 +3,7 @@
 // All external source offsets are Unicode code points, matching Python slicing.
 import {metricLabels,requirementMetrics,roomWords} from '../generated/requirement-metrics.mjs';
 import {unsupportedWords} from '../generated/unsupported-words.mjs';
-import {saysCentreline,declaredBasis} from './room-dimensions.mjs';
+import {sizeBasis,fold} from './room-dimensions.mjs';
 import {roleName} from './plan-labels.mjs';
 export {metricLabels};
 // Owner launch test 2026-12-02 (A-1): «صالة 5 × 4 م، مطبخ 3.5 × 3 م، ثلاث غرف نوم منها
@@ -157,15 +157,54 @@ const compoundWordCount = (text,match) => {
 
 // The building's own size, separate from the land («عرض المبنى ٢٠ م وعمقه ٢٥ م»، «والمبنى ٢٠×٢٥ م»).
 const building='(?:المبنى|العمار[ةه]|البناء|البناي[ةه])';
-const buildingPair=`(?:ابعاد\\s+${building}|(?<![\\p{L}])و?(?:ال)?مبنى|العمار[ةه]\\s+(?:ابعادها|مقاسها))\\s*[:=]?\\s*(?<n>${N})\\s*[×x]\\s*(?<d>${N})\\s*(?<u>${U})(?![\\p{L}\\p{N}²])`;
-// «أرض 20 × 30 م»، and as it is said aloud, «على أرض مقاسها 20 في 30 م» (acs_brief_check._PLOT_ALOUD).
-const siteSaid=`(?:ابعاد\\s+${site}|${site}\\s+dimensions|${site}(?:\\s+(?:ب|ذات\\s+)?(?:ال)?(?:مقاس|ابعاد)(?:ها|ات)?)?)\\s*[:=]?\\s*`;
+
+// The two numbers of a labelled pair may have been dictated. Keep each match in
+// the original words to preserve the exact quote and offsets sent with the brief.
+const tens = {عشر: 20, ثلاث: 30, اربع: 40, خمس: 50, ست: 60, سبع: 70, ثمان: 80, تسع: 90};
+const tensWord = `(?:${Object.keys(tens).join('|')})(?:ون|ين)`;
+const digitWord = `(?:واحد[ةه]?|اثنان|اثنين|${Object.keys(bedroomWords).filter(k=>bedroomWords[k]<10).join('|')})`;
+const dimensionNumber = `(?:${N}|(?:${digitWord}\\s+و\\s*)?${tensWord}|عشر[هة]?|${digitWord})`;
+function dimensionValue(word) {
+  if (/^[0-9]/u.test(word)) return Number(word);
+  const [a,b] = word.split(/\s+و\s*/u);
+  return (SIZE_COUNT_WORDS[a] || tens[a.slice(0,-2)]) + (b ? tens[b.slice(0,-2)] : 0);
+}
+// «أرضي» is the plot, except in «دور أرضي» or «الطابق الأرضي».
+const mySite = '(?<![\\p{L}\\p{N}])(?<!(?:دور|طابق)\\s{1,8})و?ارضي';
+const siteSaid=`(?:ابعاد\\s+${site}|${site}\\s+dimensions|(?:${site}|${mySite})(?:\\s+(?:ب|ذات\\s+)?(?:ال)?(?:(?:مقاس|ابعاد)(?:ها|ات)?|مساح(?:[ةه]|تها)))?)\\s*[:=]?\\s*`;
+const buildingSaid=`(?:ابعاد\\s+${building}|(?<![\\p{L}])و?(?:(?:ال)?مبنى|مبناه|building|footprint)(?:\\s+ب?مساح(?:[ةه]|ته))?|العمار[ةه]\\s+(?:ابعادها|مقاسها))\\s*[:=]?\\s*`;
+// In «فيلا مساحة ٢٠ في ٢٥», «مساحة» alone does not identify the plot.
+const unknownSaid='(?<![\\p{L}\\p{N}])(?:ال)?(?:بيت|فيل{1,2}ا|فل[ةه]|منزل|house|villa)(?:\\s+(?:ب?مساح(?:[ةه]|ت(?:ها|ه))|مقاس(?:ها|ه)?|ابعاد(?:ها|ه)?))?\\s*[:=]?\\s*';
 const siteBy=`(?:\\s*[×x]\\s*|\\s*(?:م(?:ترا?)?)?\\s+في\\s+)`;
 // A number of floors, rooms or flats after «في» is no side: «أرض 600 في 3 أدوار».
 const notSide=`(?!\\s*(?:%|(?:ال)?(?:دور|ادوار|طابق|طوابق|غرف|غرفه|شقق|شقه|محلات|محل|مكاتب|فصول)(?![\\p{L}])))`;
-const sitePair=`${siteSaid}(?<n>${N})${siteBy}(?<d>${N})\\s*(?<u>${U})(?![\\p{L}\\p{N}²])`;
+const paired=`(?<n>${dimensionNumber})${siteBy}(?<d>${dimensionNumber})`;
+const measured=`${paired}\\s*(?<u>${U})(?![\\p{L}\\p{N}²])`;
+const buildingPair=buildingSaid+measured;
+const sitePair=siteSaid+measured;
 // «أرض 25 في 30» with no unit: asked about (analyzeBrief), never read as metres here.
-const unitlessPair=`(?<![\\p{L}\\p{N}])${siteSaid}(?<n>${N})${siteBy}(?<d>${N})(?![\\p{L}\\p{N}]|\\.[0-9])${notSide}(?!\\s*${U}(?![\\p{L}\\p{N}²]))`;
+const unmeasured=`${paired}(?![\\p{L}\\p{N}]|\\.[0-9]|[,،][0-9]|\\s+و\\s*(?:${tensWord}|نصف|نص|ربع)(?![\\p{L}]))${notSide}(?!\\s*${U}(?![\\p{L}\\p{N}²]))`;
+const unitlessPair=`(?<![\\p{L}\\p{N}])${siteSaid}${unmeasured}`;
+const unitlessBuilding=buildingSaid+unmeasured;
+
+// For review only. «بيت 20×25» says neither land nor building. No unit means
+// the numbers as written. Explicit units are converted to metres for the form.
+export function dimensionMentions(brief) {
+  const raw=String(brief??''), text=normal(raw), mentions=[];
+  for (const [scope,label] of [['site',siteSaid],['building',buildingSaid],['unknown',unknownSaid]]) {
+    for (const pattern of [measured,unmeasured]) for (const m of text.matchAll(new RegExp(label+pattern,'giu'))) {
+      const end=m.index+m[0].length, feet=!m.groups.u && FEET.exec(text.slice(end));
+      const quote=raw.slice(m.index,end+(feet?feet[0].length:0));
+      const sides=[m.groups.n,m.groups.d].map(v=>dimensionValue(v));
+      const unit=feet?'ft':m.groups.u?'m':null;
+      const start=cp(raw.slice(0,m.index));
+      if (sides.every(v=>Number.isFinite(v)&&v>0))
+        mentions.push({scope,unit,quote,source_span:{start,end:start+cp(quote)},
+          sides:sides.map(v=>feet?Math.round(v*FOOT_M*100)/100:v*factor(m.groups.u))});
+    }
+  }
+  return mentions.sort((a,b)=>a.source_span.start-b.source_span.start);
+}
 const buildingSides=[
   ['building_width_m',`عرض\\s+${building}\\s*[:=]?\\s*(?<n>${N})\\s*(?<u>${U})(?![\\p{L}\\p{N}²])`],
   ['building_depth_m',`(?:عمق\\s+${building}|(?<=عرض\\s+${building}[^،.\\n]{0,40})و?عمق(?:ه|ها))\\s*[:=]?\\s*(?<n>${N})\\s*(?<u>${U})(?![\\p{L}\\p{N}²])`],
@@ -340,6 +379,8 @@ function qualifiedQuestion(text,quote){
 // «المقلط» and «السفرة» are dining rooms; «5 في 6» is a size (acs_brief_check._BY).
 const TA = '[ةه]';
 const SIZE_NAMES = [
+  ['kitchen','kitchen\\b'], ['bedroom','bedroom\\b'], ['bathroom','bathroom\\b'],
+  ['living','living\\s+room\\b'], ['dining','dining\\s+room\\b'], ['majlis','majlis\\b'],
   ['master_bedroom', `غرف\\S*\\s+(?:ال)?نوم\\s+(?:ال)?(?:ماستر|رئيسي\\S*)|(?:ال)?ماستر|(?:ال)?جناح\\s+(?:ال)?رئيسي\\S*`],
   ['bedroom', `غرفتا\\s+نوم|غرفتي\\s+نوم|غرفتان\\s+نوم|غرفتين\\s+نوم|غرف\\s+(?:ال)?نوم|غرف${TA}\\s+(?:ال)?نوم`],
   ['maid_room', `غرف${TA}\\s+(?:لل|ال)?(?:خادم${TA}|شغال${TA}|عامل${TA})`],
@@ -492,6 +533,10 @@ function deducted(low, start) {
   for (const m of low.slice(0, start).matchAll(CLAUSE_END)) clause = m.index + 1;
   const said = [...low.slice(clause, start).matchAll(DEDUCT)].pop();
   if (!said) return false;
+  // «كل الأبعاد محورية، باستثناء المطبخ» describes how to measure
+  // the kitchen. It is not a deduction from a total floor area.
+  if (/(?:باستثناء|ما\s*عدا|عدا)\s*$/u.test(low.slice(clause,start))
+      && /(?:ابعاد|مقاسات)[^.\n؛]{0,36}(?:محور|صاف)/u.test(low.slice(Math.max(0,start-100),start))) return false;
   const after = clause + said.index + said[0].length;
   let word = start, run = 0;
   while (word > after && !/\s/u.test(low[word - 1])) word--;
@@ -527,9 +572,9 @@ function sizeTitle(brief, m, start, role, name) {
 }
 /** Every room size the brief states, as candidate rows (metric stated_room_size_m). */
 export function roomSizes(brief) {
-  const text = normal(String(brief ?? '')), out = [], plainText = plainMap(String(brief ?? ''));
+  const text = normal(String(brief ?? '')).replace(/[A-Z]/g,c=>c.toLowerCase()), out = [], plainText = plainMap(String(brief ?? ''));
   const lineAt = i => { const a = text.lastIndexOf('\n', i - 1) + 1, b = text.indexOf('\n', i); return text.slice(a, b < 0 ? text.length : b); };
-  const declared = declaredBasis(brief);
+  const folded = fold(text);
   const plainAt = start => { let k = 0; while (k < plainText.where.length && plainText.where[k] < start) k++; return k; };
   const listedOut = start => deducted(plainText.low, plainAt(start));
   const sizes = new RegExp(ROOM_SIZE.source, ROOM_SIZE.flags);
@@ -556,11 +601,18 @@ export function roomSizes(brief) {
       sizes.lastIndex = start + m[0].indexOf(m.groups.name) + m.groups.name.length;
       continue;
     }
-    let sides = [sideOf(m.groups.a), sideOf(m.groups.b)], inFeet = '';
+    if (/^[a-z]/u.test(name) && (!/^\s*(?:clear|internal|net|centreline|centerline|dimensions?|size|of|is|[:=])?\s*$/u.test(m.groups.gap)
+        || /\b(?:no|without|except|exclude)\s+(?:a\s+|the\s+)?$/u.test(text.slice(Math.max(0,start-25),start)))) continue;
+    let sides = [sideOf(m.groups.a), sideOf(m.groups.b)], conversion = '';
     const feet = FEET.exec(text.slice(end));
+    const unit = new RegExp('^\\s*('+U+')(?![\\p{L}\\p{N}_²])','iu').exec(text.slice(end));
     if (feet) {
-      inFeet = sideText(sides[0]) + ' × ' + sideText(sides[1]) + ' قدم = ';
+      conversion = sideText(sides[0]) + ' × ' + sideText(sides[1]) + ' قدم = ';
       sides = sides.map(v => Math.round(v * FOOT_M * 100) / 100); end += feet[0].length;
+    } else if(unit && factor(unit[1])!==1) {
+      conversion = sides.join(' × ') + ' ' + unit[1] + ' = ';
+      sides = sides.map(v=>Math.round(v*factor(unit[1])*1e6)/1e6);
+      end += unit[0].length;
     }
     if (!sides.every(v => v >= 0.5 && v <= 60)) continue;
     // «ثلاث غرف نوم منها رئيسية 4.5 × 4 م»: the size is the master bedroom's, one room.
@@ -570,7 +622,7 @@ export function roomSizes(brief) {
     const said = SIZE_COUNT_BEFORE.exec(text.slice(Math.max(0, start - 12), start));
     if (!master && said && /^(?:غرف|دورات)\s|^حمامات(?![\p{L}])/u.test(name)) count = Number(said[1]) || SIZE_COUNT_WORDS[said[1]] || count;
     const line = lineAt(start), header = FLOOR_HEADER.exec(line);
-    const basis = saysCentreline(line) || declared === 'centreline' ? 'centreline' : 'clear';
+    const basis = sizeBasis(folded, fold(text.slice(0, start)).length);
     const family = role === 'master_bedroom' ? 'bedroom' : role;
     const title = sizeTitle(String(brief ?? ''), m, start, role, name);
     const after = MIN_AFTER.exec(text.slice(end)), least = MIN_SIZE.test(m.groups.gap) || !!after;
@@ -579,7 +631,7 @@ export function roomSizes(brief) {
       ...(master ? {master: true} : {}), sides, basis, count, ...(header ? {level: HEADER_LEVEL[header[1]]} : {}),
       ...(title ? {title} : {}), ...(least ? {bound: 'min'} : {}),
       expected: Math.round(sides[0] * sides[1] * 100) / 100, label: 'مقاس ' + (title || SIZE_LABELS[role]),
-      shown: (least ? 'لا يقل عن ' : '') + inFeet + sizeShown(sides, basis, count),
+      shown: (least ? 'لا يقل عن ' : '') + conversion + sizeShown(sides, basis, count),
       source: 'requested', source_id: 'brief:text', evidence: brief.slice(start, end),
       source_span: {start: cp(brief.slice(0, start)), end: cp(brief.slice(0, end))}, confirmed: false});
   }
@@ -1384,6 +1436,8 @@ export const ABSENT_METRIC = 'stated_space_absent';
 export const ABSENT_SHOWN = 'لا يُرسم — كما في وصفك';
 const ABSENT_SPECS = [...roomWords.elements.map(e => [e.key, e.label, e.brief, 'element']),
   ...roomWords.rooms.map(r => [r.key, r.label, r.brief, 'room']), ...roomWords.majlis.map(r => [r.key, r.label, r.brief, 'majlis']),
+  // Generic exclusion only. Named exclusions keep their own scope (_BARE_MAJLIS).
+  ['majlis', 'المجلس', String.raw`(?<!\w)(?:[وبل]?(?:ال)?مجلسا?|majlis)(?!\w)(?!\s+(?:لل|ال)?(?:رجال|نساء|حريم|سيدات)(?!\w))`, 'majlis'],
   ...roomWords.storeys.map(r => [r.key, r.label, r.brief, 'storey'])].map(([key, label, brief, kind]) =>
   ({key, label, kind, words: wordsRe(brief), whole: new RegExp('^(?:' + jsWords(brief) + ')$', 'u')}));
 const ABSENT_KIND = Object.fromEntries(ABSENT_SPECS.map(s => [s.key, s.kind]));
@@ -1605,6 +1659,11 @@ function foundItems(low) {
   const found = [];
   for (const spec of ABSENT_SPECS) for (const m of low.matchAll(spec.words)) {
     const start = prefixStart(low, m.index), end = m.index + m[0].length, word = m[0];
+    if (spec.key === 'majlis') {
+      const before = low.slice(wordStart(low, Math.max(0, start - 40)), start), direct = RULED_BEFORE.exec(before);
+      if (!(direct && !direct.groups.gap || RULED_FILLED.test(before)
+        || /(?:^|\s)(?:اضف|ضف|مع|ابي|ابغي|اريد)\s+$/u.test(before))) continue;
+    }
     if (spec.kind === 'storey' && (word.endsWith('ملحق') || word.endsWith('ملاحق')) && (ANNEX_GROUND.test(low.slice(end))
       || ((word === 'ملحق' || word === 'الملحق') && ANNEX_ATTACHED.test(low.slice(Math.max(0, m.index - 12), m.index))))) continue;
     found.push({key: spec.key, start, end, whole: spec.whole});
@@ -2096,6 +2155,11 @@ function analyzeOwnText(brief) {
   if(typeof brief!=='string'||cp(brief)>60000)throw new Error('الوصف يتجاوز الحد المسموح.');
   const candidates=[],questions=[],seen=new Set(),areas=[],listed=new Set(),docks=[],flats=flatSpans(brief),levelsAt=[];
   const chunks=brief.matchAll(/[^\n؛;!?؟]+/gu);
+  // A local decision resolves only the exact labelled pair. A new size,
+  // contradictory rows or a different scope must still be clarified.
+  const scopeRows=brief.split('\n').filter(line=>line.startsWith('نطاق القياس: '));
+  const confirmedPair=(kind,{groups})=>scopeRows.length===1 &&
+    scopeRows[0].trimEnd()==='نطاق القياس: '+kind+' '+dimensionValue(groups.n)+' × '+dimensionValue(groups.d)+' م.';
   let approxPlot=false;
   const add=(metric,n,unit,match,base,source='requested',role)=>{
     if(approxPlot)source='inferred';
@@ -2230,9 +2294,14 @@ function analyzeOwnText(brief) {
       add('level_count',Number(n)+1,null,{index:start,0:text.slice(start,end)},chunk.index);
     };
     for(const [metric,pattern] of buildingSides)for(const match of text.matchAll(new RegExp(pattern,'gu')))add(metric,match.groups.n,match.groups.u,match,chunk.index);
-    for(const match of text.matchAll(new RegExp(buildingPair,'gu'))){
-      add('building_width_m',match.groups.n,match.groups.u,match,chunk.index,'inferred');
-      add('building_depth_m',match.groups.d,match.groups.u,match,chunk.index,'inferred');
+    for(const match of text.matchAll(new RegExp(buildingPair,'giu'))){
+      add('building_width_m',dimensionValue(match.groups.n),match.groups.u,match,chunk.index,'inferred');
+      add('building_depth_m',dimensionValue(match.groups.d),match.groups.u,match,chunk.index,'inferred');
+    }
+    for(const match of text.matchAll(new RegExp(unitlessBuilding,'giu'))){
+      if(confirmedPair('المبنى',match))continue;
+      const said=chunk[0].slice(match.index,match.index+match[0].length);
+      questions.push('أكّد وحدة أبعاد المبنى «'+said+'» وترتيب العرض والعمق، ثم أدخل القيم بالمتر في حقلي المبنى.');
     }
     for(const match of text.matchAll(new RegExp(plotArea,'gu')))
       areas.push({value:Number(match.groups.n.replace(/[,٬]/g,'')),match:{index:match.index,0:match[0]},base:chunk.index});
@@ -2291,11 +2360,12 @@ function analyzeOwnText(brief) {
         if(!spansWord.test(text.slice(Math.max(0,match.index-30),match.index+match[0].length)))levelCount(2,match);
     }
     for(const match of text.matchAll(new RegExp(sitePair,'giu'))){
-      add('site_width_m',match.groups.n,match.groups.u,match,chunk.index,'inferred');
-      add('site_depth_m',match.groups.d,match.groups.u,match,chunk.index,'inferred');
+      add('site_width_m',dimensionValue(match.groups.n),match.groups.u,match,chunk.index,'inferred');
+      add('site_depth_m',dimensionValue(match.groups.d),match.groups.u,match,chunk.index,'inferred');
     }
     // لا نفترض المتر لزوج بلا وحدة. تبقى الإجابة المؤكدة إدخالًا مستقلًا من المستخدم.
     for(const match of text.matchAll(new RegExp(unitlessPair,'giu'))){
+      if(confirmedPair('الأرض',match))continue;
       const quote=chunk[0].slice(match.index,match.index+match[0].length);
       questions.push('أكّد وحدة أبعاد الموقع «'+quote+'» وترتيب العرض والعمق، ثم أدخل القيم بالمتر في الحقول.');
     }
@@ -2434,12 +2504,12 @@ function briefPlots(brief){
   for(const chunk of String(brief??'').matchAll(/[^\n؛;!?؟]+/gu)){
     const text=normal(chunk[0]),quote=m=>chunk[0].slice(m.index,m.index+m[0].length).trim();
     for(const m of text.matchAll(new RegExp(sitePair,'giu'))){
-      const sides=[Number(m.groups.n),Number(m.groups.d)].map(v=>Math.round(v*factor(m.groups.u)*100)/100);
+      const sides=[dimensionValue(m.groups.n),dimensionValue(m.groups.d)].map(v=>Math.round(v*factor(m.groups.u)*100)/100);
       if(sides.every(v=>v>=2&&v<=1000))out.push({readings:[sides],quote:quote(m)});
     }
     for(const m of text.matchAll(new RegExp(unitlessPair,'giu'))){
       // «أرض 60 في 80 قدم»: in feet (acs_brief_check._plot reads it so); no unit: metres or feet.
-      const sides=[Number(m.groups.n),Number(m.groups.d)],inFeet=sides.map(v=>Math.round(v*FOOT_M*100)/100);
+      const sides=[dimensionValue(m.groups.n),dimensionValue(m.groups.d)],inFeet=sides.map(v=>Math.round(v*FOOT_M*100)/100);
       const feet=FEET.exec(text.slice(m.index+m[0].length));
       if(sides.every(v=>v>=2&&v<=1000))out.push({readings:feet?[inFeet]:[sides,inFeet],
         quote:feet?chunk[0].slice(m.index,m.index+m[0].length+feet[0].length).trim():quote(m)});

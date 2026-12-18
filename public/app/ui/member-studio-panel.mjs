@@ -15,7 +15,7 @@ import {designOrigin} from './design-status.mjs';
 export const SECTIONS=[['review','المراجعة'],['versions','النسخ'],['approve','الاعتماد'],['edit','تعديل بالكتابة'],['files','الملفات'],['photo','صورة واقعية']];
 // The workspace's parts each section holds while the studio is open: [id or .class, ancestor moved].
 export const ADOPT={
-  status:[['cwStatus','.cw-statusbar']],
+  status:[['cwStatus','.cw-statusbar'],['cwEditPreview']],
   review:[['cwNotDone'],['cwIssues','section'],['cwAssumptionsCard']],
   approve:[['cwApproveTitle','section']],
   edit:[['cwEditApprovalNotice'],['cwChatForm','section'],['cwChoice'],['cwJobProgress'],['cwLastFailure']],
@@ -33,12 +33,13 @@ export function versionRows(data,{shown=null,labels=new Map()}={}){
     const origin=!approved&&designOrigin({history,revision_id:id});
     const designer=!!origin?.direct;
     const selected=id===data?.revision_id,inStudio=!!shown&&shown.revision===id&&shown.draft===!approved;
-    const action=inStudio?'shown':approved?'open':designer?'designer':origin?.job?'earlier':selected?'selected':'review';
+    const edited=selected&&data.edit_preview?.revision_id===id&&!approved;
+    const action=edited&&!(inStudio&&shown?.edited)?'edited':inStudio?'shown':approved?'open':designer?'designer':origin?.job?'earlier':selected?'selected':'review';
     const label=labels.get(id)||{short:'النسخة '+row.version+' · '+(approved?'معتمدة تخطيطيًا':'مسودة'),text:''};
     return {id,version:row.version,approved,designer,selected,action,short:label.short,more:label.text};
   });
 }
-export const ACTION_TEXT={earlier:'اعرض مجسّم المصمم قبل تعديلاتك',open:'اعرضها هنا',designer:'اعرض مجسّم المصمم هنا',review:'اخترها للمراجعة',shown:'معروضة الآن',selected:'مختارة للمراجعة'};
+export const ACTION_TEXT={earlier:'افتح النسخة للمراجعة',edited:'معاينة المسودة بعد التعديل',open:'اعرضها هنا',designer:'اعرض مجسّم المصمم هنا',review:'اخترها للمراجعة',shown:'معروضة الآن',selected:'مختارة للمراجعة'};
 // What the studio shows, and which version the sections below act on (the workspace's chosen one).
 export function studioLine(shown,selected){
   if(!shown)return '';
@@ -59,7 +60,7 @@ export function createMemberPanel(studio){
   let panel=null,tab=null,moved=[],sections={},stepWatch=null,followed=null,drawn='',photoKey='',photoBar=null,onConfig,scale=1,chosen=false;
   const bridge=()=>studio()?.workspace||null;
   const view=()=>bridge()?.view?.()||null;
-  const shownView=()=>{const s=studio()?.inspect?.();return s?.open?{revision:s.revision,version:s.version,draft:s.draft,designer:s.designer,preview:s.preview}:null;};
+  const shownView=()=>{const s=studio()?.inspect?.();return s?.open?{edited:s.edited,revision:s.revision,version:s.version,draft:s.draft,designer:s.designer,preview:s.preview}:null;};
 
   function mount(){
     if(panel)return;
@@ -161,6 +162,7 @@ export function createMemberPanel(studio){
   }
   function release(){
     stepWatch?.disconnect();stepWatch=null;
+    const card=$('cwEditPreview');if(card)card.hidden=!card.childElementCount;
     for(const [node,mark] of moved.reverse())if(mark.parentNode)mark.replaceWith(node);
     moved=[];followed=null;drawn='';chosen=false;
     if(photoBar){photoBar.bar?.remove();photoBar=null;photoKey='';const g=view()?.renders;if(g)g.onConfig=onConfig;}
@@ -181,10 +183,16 @@ export function createMemberPanel(studio){
     const fix=issues.filter(li=>li.dataset.severity==='fix').length,info=issues.filter(li=>li.dataset.severity==='info').length;
     sections.review.badge.textContent=[fix?'يحتاج إصلاحًا: '+fix:'',info?'للعلم: '+info:''].filter(Boolean).join(' · ');
     const extra=$('mpModelFile');if(extra)extra.disabled=!!v?.busy||!selected?.approved;
+    if(!selected?.approved)followed=null;
     if(shown&&selected?.approved&&!v?.busy&&!v?.pending&&!(shown.revision===selected.id&&!shown.draft)&&followed!==selected.id){
       followed=selected.id;setTimeout(()=>{if(studio()?.inspect?.().open)bridge()?.open?.(selected.id);},0);
     }
-    if(sections.photo.box.open)photoSync();
+    const card=$('cwEditPreview');
+    if(card)card.hidden=!card.childElementCount||!data?.edit_preview||!!(shown?.edited&&shown.revision===selected?.id);
+    if(shown?.edited||shown?.revision!==selected?.id){
+      sections.photo.box.open=false;sections.photo.box.hidden=true;
+      if(photoBar){photoBar.bar?.remove();photoBar=null;photoKey='';const g=view()?.renders;if(g)g.onConfig=onConfig;}
+    }else {sections.photo.box.hidden=false;if(sections.photo.box.open)photoSync();}
   }
   function draw(rows,selected,shown,v){
     $('mpShown').textContent=studioLine(shown,selected);
@@ -194,8 +202,9 @@ export function createMemberPanel(studio){
       if(row.selected)li.setAttribute('aria-current','true');
       const words=el('div',null,li,'mp-version-words');el('strong',row.short,words);if(row.more)el('span',row.more,words,'mp-version-more');
       if(row.action==='shown'||row.action==='selected'){el('span',ACTION_TEXT[row.action],li,'mp-now');continue;}
-      const go=el('button',ACTION_TEXT[row.action],li,row.action==='review'?'':'cw-primary');go.type='button';
-      go.setAttribute('aria-label',ACTION_TEXT[row.action]+': النسخة '+row.version);go.disabled=!!v?.busy;
+      const action=ACTION_TEXT[row.action];
+      const go=el('button',action,li,row.action==='review'?'':'cw-primary');go.type='button';
+      go.setAttribute('aria-label',action+': النسخة '+row.version);go.disabled=!!v?.busy;
       go.addEventListener('click',()=>{followed=row.id;bridge()?.open?.(row.id);});
     }
     sections.versions.badge.textContent=rows.length?'عددها '+rows.length:'';
@@ -210,7 +219,7 @@ export function createMemberPanel(studio){
   // «صورة واقعية»: ui/photoreal.mjs on the studio's own view, opened with its section (it asks
   // the service only then), for the model shown: the approved file's, or the designer's draft.
   function photoSync(){
-    const shown=shownView(),v=view(),host=$('mpPhoto');if(!shown||!host)return;
+    const shown=shownView(),v=view(),host=$('mpPhoto');if(!shown||!host||shown.edited||shown.revision!==v?.state?.revision_id)return;
     const source=shown.designer?'designer':'approved',key=source+':'+shown.revision;
     if(key===photoKey&&photoBar?.bar?.isConnected)return;
     photoKey=key;

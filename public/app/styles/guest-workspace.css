@@ -28,7 +28,7 @@
 #guestReturnToModel { position:sticky; inset-inline-start:0; z-index:1; min-height:44px; flex:none; }
 #acsGuestBanner [hidden] { display: none!important; }
 #acsGuestBanner .guest-identity { min-width: 0; }
-#acsGuestBanner .guest-identity strong, #guestSaveStatus {
+#acsGuestBanner .guest-identity strong, #acsGuestBanner #guestSaveStatus {
   display: block;
   overflow: hidden;
   white-space: nowrap;
@@ -199,6 +199,43 @@ body.acs-member-open :is(#guestExport,#guestPlanDownload,#bGlb,#bJson,#acsLogout
 /* The smallest phones keep sign-in in «•••» and in the first-visit card. */
 @media (max-width: 340px) { #acsGuestBanner .guest-signin-top { display: none; } }
 
+/* A keyboard or a landscape phone leaves too little room between the project
+   bar and the dock for two fixed headers. Keep the tabs and Close on one row,
+   and put the brief first so a viewport resize does not bury the caret. */
+@media (max-width:820px) and (max-height:560px) {
+  body.acs-guest:not(.acs-member-studio) #left.open {
+    display:grid;
+    grid-template-columns:auto minmax(0,1fr);
+    grid-template-rows:auto minmax(44px,1fr) auto;
+    overflow-y:auto;
+  }
+  body.acs-guest:not(.acs-member-studio) #left.open > header { padding:4px 8px; }
+  body.acs-guest:not(.acs-member-studio) #left.open .project-heading { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  body.acs-guest:not(.acs-member-studio) #left.open > .tabs { margin:2px 0 2px 6px; padding:2px; }
+  body.acs-guest:not(.acs-member-studio) #left.open > :is(.body,#status) { grid-column:1/-1; }
+  body.acs-guest:not(.acs-member-studio) #left.open > #status { padding-block:3px; max-height:44px; }
+}
+@media (max-height:560px) {
+  body.acs-guest:not(.acs-member-studio) #acsPanelMake:not(.acs-hidden) { display:flex; flex-direction:column; }
+  body.acs-guest:not(.acs-member-studio) #left .description-label { order:-1; margin:2px 0 4px; }
+  body.acs-guest:not(.acs-member-studio) #left #descText { order:-1; height:76px; min-height:64px; padding-block:6px; margin-bottom:6px; }
+}
+@media (max-width:820px) and (max-height:360px) {
+  body.acs-guest:not(.acs-member-studio) #left .description-label { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  body.acs-guest:not(.acs-member-studio) #left #descText { height:48px; min-height:48px; margin-top:6px; }
+}
+/* At tablet widths the tools otherwise sit on top of the project tabs.
+   Centre them in the space left beside the 360px desktop panel. */
+@media (min-width:821px) and (max-width:1300px) {
+  body.acs-guest #camBar {
+    left:calc(50% - 180px);
+    width:max-content;
+    max-width:calc(100% - 380px);
+    flex-wrap:wrap;
+    justify-content:center;
+  }
+}
+
 /* Classic read-only fallback stays usable if the complete module graph fails. */
 body.acs-guest-fallback-active>:not(#acsGuestFallback):not(#guestIntro):not(script):not(link){visibility:hidden!important;pointer-events:none!important}
 body.acs-guest-fallback-active::after{display:none!important}
@@ -273,6 +310,42 @@ body.acs-guest-fallback-active::after{display:none!important}
 }
 .guest-native-sample::after { content: attr(aria-label); }
 .guest-native-sample img { display: block; width: 62px; height: 44px; object-fit: cover; border-radius: 5px; }
+/* Same review questions as the signed-in editor, in the narrower guest panel. */
+#guestClarifications {
+  margin:12px 0;
+  padding:12px;
+  border-radius:12px;
+  background:var(--ui-primary-soft);
+  color:var(--ui-text);
+  font:15px/1.65 var(--ui-font);
+  overflow-wrap:anywhere;
+}
+#guestClarifications h3 { margin:0; color:var(--ui-text); font-size:17px; }
+#guestClarifications p { margin:6px 0; }
+#guestClarifications :is([role=status],[role=alert]):empty { margin:0; }
+#guestClarifications [role=alert]:not(:empty) { padding:8px; border-radius:8px; color:var(--ui-warn-text); background:var(--ui-warn-bg); }
+#guestClarifications ul { margin:6px 0; padding-inline-start:20px; }
+#guestClarifications .cw-brief-candidate {
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px;
+  margin-top:10px;
+  padding:10px;
+  border-radius:10px;
+  background:var(--ui-surface);
+}
+#guestClarifications article > :is(strong,p,details) { flex:1 0 100%; min-width:0; margin:0; }
+#guestClarifications :is(button,input,summary,a) { min-height:44px; max-width:100%; white-space:normal; font:600 15px/1.5 var(--ui-font); }
+#guestClarifications :is(button,input) { flex:1 1 auto; min-width:0; padding:8px 10px; border:1px solid var(--ui-border-strong); border-radius:10px; background:var(--ui-field); color:var(--ui-text); }
+#guestClarifications input { width:100%; font-size:16px; font-weight:400; }
+#guestClarifications :is(button,summary) { cursor:pointer; }
+#guestClarifications :is(a,summary) { color:var(--ui-link); padding-block:10px; }
+#guestClarifications a { display:inline-block; }
+#guestClarifications button[aria-pressed=true] { background:var(--ui-primary); color:var(--ui-on-primary); border-color:var(--ui-primary); }
+#guestClarifications :focus-visible { outline:3px solid var(--ui-focus); outline-offset:1px; }
+@media (hover:hover) {
+  #guestClarifications button:not([aria-pressed=true]):hover { background:var(--ui-primary-soft); border-color:var(--ui-primary); }
+}
 /* «فهمنا: …» confirmation before a guest brief is drawn. */
 .guest-confirm { margin: 10px 0; padding: 12px; border: 1px solid #c9b98f; border-radius: 10px; background: #fffdf7; color: #1f2a2e; direction: rtl; text-align: right; }
 .guest-confirm[hidden], .guest-confirm [hidden] { display: none; }
@@ -301,31 +374,55 @@ body.acs-guest-fallback-active::after{display:none!important}
 .guest-confirm-sizes td span { display: block; }
 .guest-confirm-choices li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .guest-confirm-choices button { min-height: 44px; padding: 0 12px; border-radius: 8px; border: 1px solid #1f6f5c; background: #fff; color: #1f2a2e; font-size: 14px; cursor: pointer; }
+:root {
+  --inspection-ring:#0b72a0;
+  --inspection-line:#a0b1ab;
+  --inspection-link:#205644;
+  --inspection-choice:#195b49;
+  --inspection-paper:#fff;
+  --inspection-ink:#163c33;
+  --inspection-caption:#bacbda;
+  --inspection-sheet:#fbfaf6;
+  --inspection-hover:#277960;
+  --inspection-focus:#ffd673;
+  --inspection-edge:#94530d;
+  --inspection-text:#213c40;
+  --inspection-dim:#4a5c53;
+  --inspection-label:#34594d;
+  --inspection-border:#c8cbc3;
+  --inspection-shadow:#21393033;
+  --inspection-control:#fffdf8;
+  --inspection-button:#1e383a;
+  --inspection-primary:#234e40;
+}
 /* Room card: sits over a corner of the 3D view; the building stays visible. */
-#guestRoomCard { position:fixed; z-index:26; inset-block-end:16px; inset-inline-end:376px; width:min(320px, calc(100% - 32px)); max-height:42vh; max-height:42dvh; overflow-y:auto; box-sizing:border-box; padding:12px 14px; border:1px solid #c8cbc3; border-radius:12px; background:#fbfaf6; color:#213c40; font:14px/1.5 system-ui,sans-serif; box-shadow:0 7px 22px #21393033; }
+#guestRoomCard { position:fixed; z-index:26; inset-block-end:16px; inset-inline-end:376px; width:min(320px, calc(100% - 32px)); max-height:42vh; max-height:42dvh; overflow-y:auto; box-sizing:border-box; padding:12px 14px; border:1px solid var(--inspection-border); border-radius:12px; background:var(--inspection-sheet); color:var(--inspection-text); font:14px/1.5 system-ui,sans-serif; box-shadow:0 7px 22px var(--inspection-shadow); }
 #guestRoomCard[hidden] { display:none; }
 #guestRoomCard header { display:flex; align-items:center; justify-content:space-between; gap:8px; }
 #guestRoomCard h2 { margin:0; padding:0; border:0; font-size:1.1rem; color:inherit; }
 #guestRoomCard p { margin:2px 0 6px; }
-#guestRoomWhere { color:#34594d; }
-#guestRoomBasis { color:#4a5c53; font-size:12px; }
+#guestRoomWhere { color:var(--inspection-label); }
+#guestRoomBasis { color:var(--inspection-dim); font-size:12px; }
 #guestRoomCard dl { display:flex; gap:16px; margin:4px 0; }
-#guestRoomCard dt { color:#4a5c53; font-size:12px; }
+#guestRoomCard dt { color:var(--inspection-dim); font-size:12px; }
 #guestRoomCard dd { margin:0; font-weight:700; font-size:15px; }
-#guestRoomCard button { min-height:44px; min-width:44px; padding:4px 12px; border:1px solid #a0b1ab; border-radius:8px; background:#fffdf8; color:#1e383a; font:inherit; cursor:pointer; }
-#guestRoomCard #guestRoomPlan { background:#234e40; border-color:#234e40; color:#fff; }
+#guestRoomCard button { min-height:44px; min-width:44px; padding:4px 12px; border:1px solid var(--inspection-line); border-radius:8px; background:var(--inspection-control); color:var(--inspection-button); font:inherit; cursor:pointer; }
+#guestRoomCard #guestRoomPlan { background:var(--inspection-primary); border-color:var(--inspection-primary); color:var(--inspection-paper); }
 #guestRoomCard .guest-room-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
-#guestRoomCard .qcl { margin-top:6px; color:#4a5c53; font-size:12px; }
+#guestRoomCard .qcl { margin-top:6px; color:var(--inspection-dim); font-size:12px; }
 #guestRoomCard .qc { display:flex; flex-wrap:wrap; gap:6px; margin-top:4px; }
-#guestRoomCard .qc i { width:28px; height:28px; border-radius:6px; cursor:pointer; display:block; border:1px solid #0002; }
-#guestRoomCard .qc input[type=color] { width:28px; height:28px; padding:0; border:1px solid #a0b1ab; border-radius:6px; background:none; }
-/* Final UI/UX audit FU-15: the touch rule «input[type=color]{min-height:44px}» drew the custom colour as a
-   lone tall bar; on a touch screen the swatches and that input are 40 px squares instead. */
-#guestRoomCard .qc input[type=color] { min-height:28px; }
+#guestRoomCard .qc { align-items:center; justify-content:space-between; }
+#guestRoomCard .qc .qc-grid button { min-height:32px; min-width:0; padding:0; border:0; background:none; }
+#guestRoomCard .qc input[type=color] { width:32px; height:32px; min-height:32px; padding:0; border:1px solid var(--inspection-line); border-radius:6px; background:none; }
+#guestRoomCard .qc summary { color:var(--inspection-link); }
+#guestRoomCard .qc .qc-grid button[aria-pressed=true] { outline-color:var(--inspection-choice); }
+#guestRoomCard .qc button[aria-pressed=true] i::after { content:'✓'; display:inline-block; margin-top:5px; background:var(--inspection-paper); color:var(--inspection-ink); border-radius:50%; width:20px; line-height:20px; }
 @media (pointer:coarse) {
-  #guestRoomCard .qc i, #guestRoomCard .qc input[type=color] { width:40px; height:40px; min-height:40px; }
+  #guestRoomCard .qc .qc-grid button, #guestRoomCard .qc .qc-grid button i { min-height:40px; }
+  #guestRoomCard .qc input[type=text] { font-size:16px; min-height:40px; width:104px; }
+  #guestRoomCard .qc summary, #guestRoomCard .qc-custom { line-height:40px; }
 }
-#guestRoomCard :focus-visible { outline:3px solid #0b72a0; outline-offset:1px; }
+#guestRoomCard :focus-visible { outline:3px solid var(--inspection-ring); outline-offset:1px; }
 /* Projects on this device. */
 #guestProjectsDialog { width:min(30rem, calc(100% - 24px)); max-height:88dvh; padding:20px; }
 #guestProjectsDialog h2 { margin:0 0 6px; padding:0; border:0; font-size:1.2rem; color:inherit; }
@@ -466,4 +563,35 @@ body.acs-guest-touring #tip { display:none; }
   body.acs-member-open #left { height: min(46vh, calc(100vh - 176px - env(safe-area-inset-bottom,0px))); height: min(46dvh, calc(100dvh - 176px - env(safe-area-inset-bottom,0px))); }
   body.acs-member-open #left > header { padding: 6px 12px; }
   body.acs-member-open #left > .tabs { margin-bottom: 6px; }
+}
+
+/* A revision-bound technical plan occupies the workspace's central viewport. */
+#wsViewHost { display:flex; flex-direction:column; gap:9px; padding:clamp(10px,2vw,24px); overflow:auto; color:var(--ws-txt); }
+#wsViewHost > strong { font-size:18px; line-height:1.45; overflow-wrap:anywhere; }
+.inspection-summary,.inspection-caption { color:var(--inspection-caption); font-size:13px; line-height:1.65; }
+.inspection-tools { display:flex; gap:6px; align-items:stretch; }
+.inspection-tools select { flex:1; min-width:0; max-width:360px; color:var(--ws-txt); background:var(--ws-panel2); border:1px solid var(--ws-line); border-radius:8px; font:inherit; padding:6px; }
+.inspection-drawing { flex:1; min-height:200px; border-radius:10px; overflow:hidden; background:var(--inspection-sheet); }
+.inspection-drawing svg { display:block; width:100%; height:100%; direction:ltr; }
+.inspection-drawing [data-room-key] { cursor:pointer; }
+.inspection-drawing [data-room-key]:hover > :is(path,rect) { stroke:var(--inspection-hover); stroke-width:2; }
+.inspection-drawing .inspection-selected > :is(path,rect) { fill:var(--inspection-focus); stroke:var(--inspection-edge); stroke-width:2; }
+#acsWorkspace .inspection-fields,#acsWorkspace .inspection-dismiss { display:none; }
+@media(max-width:1023px) {
+  #acsWorkspace .inspection-fields,#acsWorkspace .inspection-dismiss { display:inline-flex; min-height:44px; }
+  #acsWorkspace .inspection-dismiss { position:absolute; inset-inline-end:5px; top:3px; justify-content:center; min-width:44px; }
+  #acsWorkspace #wsInspPane h3 { min-height:48px; }
+  .inspection-tools { flex-wrap:wrap; }
+  .inspection-tools select { min-height:44px; min-width:88px; }
+}
+/* Keep tool names legible when the bar scrolls. Closed sheets stay outside the status bar. */
+#acsWorkspace .ws-top > button, #acsWorkspace .ws-status > * { flex-shrink:0; }
+#acsWorkspace .ws-main { overflow:hidden; }
+@media (max-width:767px) {
+  #acsWorkspace .ws-top .ws-proj { display:none; }
+  #guestRoomCard { padding-block:8px; }
+  #guestRoomCard p, #guestRoomCard dl { margin-block:1px; }
+  #guestRoomCard .qc, #guestRoomCard .guest-room-actions { margin-top:3px; }
+  #guestRoomCard .qc { row-gap:3px; }
+  #guestRoomCard .qc summary { line-height:32px; }
 }

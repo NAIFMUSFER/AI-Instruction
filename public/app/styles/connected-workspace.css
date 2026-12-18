@@ -608,6 +608,9 @@ body.acs-member-open #designWorkspace[hidden] > :not(dialog):not(#cwToast) { dis
 #designWorkspace .cw-toast p{flex:1 1 auto;min-width:0;margin:0;padding:9px 0;font-size:15px;font-weight:600;line-height:1.55;overflow-wrap:anywhere}
 #designWorkspace .cw-toast button{flex:none;min-width:44px;min-height:44px;padding:0;border:0;background:transparent;color:inherit;font-size:24px;line-height:1}
 #designWorkspace.cw-toast-open{padding-bottom:calc(var(--cw-toast-space,72px) + 28px + env(safe-area-inset-bottom,0px))}
+@media(max-width:820px){
+  body.acs-member-open #designWorkspace .cw-toast{bottom:calc(86px + env(safe-area-inset-bottom,0px))}
+}
 @keyframes cw-toast-in{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){#designWorkspace .cw-toast{animation:none}}
 /* A phone gives the project name its own row (QA: names were cut at ~8 letters). */
@@ -727,3 +730,65 @@ body.acs-member-open #designWorkspace[hidden] > :not(dialog):not(#cwToast) { dis
 #designWorkspace #cwClarifications .cw-brief-candidate{display:flex;flex-wrap:wrap;gap:8px;margin-block:10px}
 #designWorkspace #cwClarifications strong{flex-basis:100%;margin:0}
 #designWorkspace #cwClarifications button{min-height:44px;flex:1 1 108px;white-space:normal}
+#designWorkspace #cwClarifications :is(p,details){flex-basis:100%;min-width:0;overflow-wrap:anywhere;margin-block:4px}
+#designWorkspace #cwClarifications summary{cursor:pointer;padding-block:10px}
+#designWorkspace #cwClarifications ul{padding-inline-start:20px;overflow-wrap:anywhere}
+#designWorkspace #cwClarifications input{width:100%;box-sizing:border-box}
+/* The signed-in project receives a visitor's text only by explicit choice. */
+#designWorkspace #cwGuestTransfer { margin-block-end:12px; overflow-wrap:anywhere; }
+#designWorkspace #cwGuestTransfer p { margin-block:0 12px; }
+#designWorkspace #cwBriefStarters details > textarea { display:block; margin-block:12px; min-height:8rem; }
+
+/* One question at a time in the native top layer, including in the guest editor.
+   Scroll the middle section independently on short screens or with a keyboard. */
+#guestSoftwareStudio #guestClarifications .cw-ask,
+#guestSoftwareStudio #guestClarifications .cw-ask-start {
+  --ui-primary:var(--gs-review-link); --ui-on-primary:var(--gs-review-paper);
+  --ui-text-2:var(--gs-review-ink); --ui-field:var(--gs-review-paper); --ui-border:var(--gs-review-line);
+}
+:is(#guestClarifications,#cwClarifications) .cw-ask {
+  box-sizing:border-box; width:min(470px,calc(100vw - 28px)); max-width:none;
+  max-height:calc(100vh - 36px); max-height:calc(100dvh - 36px);
+  margin:auto; padding:0; border:none; border-radius:22px; overflow:hidden;
+  color:var(--ui-text); background:var(--ui-surface); box-shadow:var(--ui-shadow);
+  text-align:start; font:16px/1.6 var(--ui-font); overflow-wrap:anywhere;
+}
+.cw-ask[open] { display:flex; flex-direction:column; }
+.cw-ask::backdrop { background:var(--ui-scrim); backdrop-filter:blur(4px); }
+.cw-ask-top,.cw-ask-actions { display:flex; align-items:center; justify-content:space-between; flex:none; gap:10px; padding:12px 20px; }
+.cw-ask-top { font-weight:700; font-size:14px; color:var(--ui-primary); }
+.cw-ask-actions { border-top:1px solid var(--ui-border); }
+.cw-ask-actions[hidden] { display:none; }
+.cw-ask progress { margin:0 20px; width:calc(100% - 40px); height:5px; border:0; border-radius:6px; overflow:hidden; appearance:none; flex:none; background:var(--ui-primary-soft); }
+.cw-ask progress::-webkit-progress-bar { background:var(--ui-primary-soft); }
+.cw-ask progress::-webkit-progress-value { background:var(--ui-primary); border-radius:6px; }
+.cw-ask progress::-moz-progress-bar { background:var(--ui-primary); }
+.cw-ask-content { overflow:auto; overscroll-behavior:contain; padding:20px 20px 24px; }
+:is(#guestClarifications,#cwClarifications) .cw-ask-content h2 { margin:0 0 8px; color:inherit; font-size:clamp(20px,5.5vw,24px); line-height:1.5; outline:none; }
+.cw-ask-content p:not([role=alert]) { font-size:15px; color:var(--ui-text-2); }
+.cw-ask-content [role=alert]:empty,.cw-ask-options:empty { display:none; }
+.cw-ask-options { display:grid; gap:10px; margin-top:20px; }
+:is(#guestClarifications,#cwClarifications) .cw-ask-options button {
+  display:flex; gap:12px; align-items:center; padding:12px; min-height:54px;
+  text-align:start; border-radius:13px; font-size:16px; font-weight:700;
+}
+.cw-ask-options button::after { content:''; width:8px; height:8px; margin-inline: auto 6px; border:solid currentColor; border-width:0 0 2px 2px; transform:rotate(45deg); flex:none; }
+.cw-ask-options button[aria-pressed=true]::after { width:12px; height:6px; transform:rotate(-45deg); }
+.cw-ask-options small { font-weight:400; }
+.cw-ask-options :is(.cw-plot,.cw-building) { order:-1; display:grid; place-items:center; box-sizing:border-box; flex:none; width:38px; height:32px; margin:3px; border-radius:5px; border:2px dashed currentColor; }
+.cw-ask-options .cw-plot { background:var(--ui-primary-soft); color:var(--ui-link); }
+.cw-ask-options .cw-building::before { content:''; width:22px; height:17px; background:currentColor; border-radius:2px; }
+.cw-ask-content details button { margin-top:10px; }
+:is(#designWorkspace,#guestSoftwareStudio,body) :is(#guestClarifications,#cwClarifications) .cw-ask-top button {
+  flex:none; width:44px; height:44px; padding:0; border:none; font:24px/1 system-ui; border-radius:50%; background:var(--ui-primary-soft); color:var(--ui-link);
+}
+:is(#designWorkspace,#guestSoftwareStudio,body) :is(#guestClarifications,#cwClarifications) .cw-ask-actions button { flex:1; }
+:is(#designWorkspace,#guestSoftwareStudio,body) :is(#guestClarifications,#cwClarifications) :is(.cw-ask-start,.cw-ask-primary,.cw-ask button[aria-pressed=true]) {
+  background:var(--ui-primary); color:var(--ui-on-primary); border-color:var(--ui-primary); font-weight:700;
+}
+:is(#guestClarifications,#cwClarifications) button.cw-ask-start { width:100%; min-height:48px; }
+.cw-design-outline { margin:0 0 16px; }
+.cw-design-outline dt { color:var(--ui-primary); font-weight:700; margin-block-start:8px; }
+.cw-design-outline dd { margin:2px 0 8px; white-space:pre-line; line-height:1.6; }
+:is(#guestClarifications,#cwClarifications) .cw-ask-top h2 { margin:0; font-size:20px; color:inherit; outline:none; }
+.cw-ask-top:has(h2) + .cw-ask-content { padding-top:0; }

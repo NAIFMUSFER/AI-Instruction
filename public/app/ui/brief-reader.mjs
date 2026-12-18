@@ -3,7 +3,7 @@
 // owner confirms the card. When the read fails or is unavailable, the free
 // local reader («اقرأ الأرقام من وصفي») runs instead with a clear message.
 // All program text is shown with textContent/value only.
-import {SCHEMA,SIDE_AR,POSITION_AR,ROLE_AR,OUTDOOR_AR,STAIR_AR,OUTPUT_AR,OUTPUT_READY,programChecks,programTextChecks,checkProgram,programFields,levelSummary,dwellingLabel,programKey,clone} from '../core/brief-reader.mjs';
+import {SCHEMA,SIDE_AR,POSITION_AR,ROLE_AR,OUTDOOR_AR,STAIR_AR,OUTPUT_AR,OUTPUT_READY,programChecks,programTextChecks,villaAllocation,checkProgram,programFields,levelSummary,dwellingLabel,programKey,clone} from '../core/brief-reader.mjs';
 import {normalizeNumberText} from '../core/brief-program.mjs';
 import {flatHomes} from '../core/floor-program.mjs';
 
@@ -43,7 +43,9 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
 
   let program = null, confirmed = false, confirmedKey = null, source = null, readBrief = null, jobId = null, startedAt = 0, timer = null, ticker = null;
   // Review 37: the brief the running read was sent; its card belongs to that text, not to the text when it returns.
-  let sentBrief = null;
+  let sentBrief = null, epoch = 0, asking = false;
+  const stale = () => readBrief && readBrief !== value('cwBrief').trim();
+  const changed = 'تغيّر الوصف. راجع النص الحالي قبل أي قراءة أو تصميم جديد.';
   const value = id => $(id)?.value ?? '';
   const number = text => {const t = normalizeNumberText(text); return t === '' ? null : Number(t);};
   const save = () => {if (program) store.set(storageKey(), {program, confirmed, key:confirmedKey, source, brief:readBrief});};
@@ -117,7 +119,7 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
     const row = el('li', null, list, 'cw-program-room');
     const head = el('div', null, row, 'cw-program-room-head');
     const name = el('input', null, head); name.type = 'text'; name.value = room.name; name.maxLength = 40; name.setAttribute('aria-label', 'اسم الفراغ');
-    name.addEventListener('input', () => {room.name = name.value; refreshChecks();});
+    name.addEventListener('input', () => {room.name = name.value; refreshChecks(); refreshSummaries();});
     const role = el('select', null, head); role.setAttribute('aria-label', 'استخدام الفراغ');
     for (const [key, text] of Object.entries(ROLE_AR)) {const o = el('option', text, role); o.value = key;}
     role.value = room.role; role.addEventListener('change', () => {room.role = role.value; refreshChecks(); refreshSummaries();});
@@ -170,7 +172,7 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
         const add = el('button', '+ إضافة فراغ', details); add.type = 'button';
         add.addEventListener('click', () => {unit.rooms.push({role:'other', name:'فراغ جديد', count:1, width_m:null, depth_m:null, approx:false, ensuite:false, note:null}); render(); details.open = true;});
       });
-      if (!level.units.length) el('p', 'لا شقق في هذا الدور.', details, 'cw-muted');
+      if (!level.units.length) el('p', program.building_type === 'villa' ? 'لم تُوزّع الفراغات بعد.' : 'لا شقق في هذا الدور.', details, 'cw-muted');
     });
   }
 
@@ -214,12 +216,13 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
   function refreshChecks() {
     if (!checksBox) return;
     checksBox.replaceChildren();
+    if (program.building_type === 'villa') renderSummary();
     let notes;
     try {notes = programChecks(program);} catch (e) {notes = [];}
     // The card held to the words of the brief it was read from (not a program opened from the cloud).
     try {if (readBrief) notes = [...notes, ...programTextChecks(program, readBrief)].slice(0, 24);} catch (e) {/* the plain checks stay */}
     // The server's note that it fitted odd values of the read (READ_ADJUSTED) stays until the card is confirmed.
-    const adjusted = (Array.isArray(program?.checks) ? program.checks : []).find(c => c?.code === 'READ_ADJUSTED' && typeof c.message === 'string');
+    const adjusted = (Array.isArray(program?.checks) ? program.checks : []).find(c => ['READ_ADJUSTED','ANSWERS_APPLIED'].includes(c?.code) && typeof c.message === 'string');
     if (adjusted && !confirmed) notes = [adjusted, ...notes];
     if (!notes.length) return;
     el('h4', 'تحقق من الأرقام', checksBox);
@@ -235,12 +238,14 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
   // A plain summary of what was read: land, building block, floors, parking.
   function renderSummary(box) {
     const site = program.site, rows = [];
+    const allocation = villaAllocation(program, readBrief);
+    if (allocation) rows.push('غرف النوم الموزّعة في الفيلا '+allocation.count+' من '+allocation.total);
     if (site.width_m != null && site.depth_m != null) rows.push('الأرض ' + site.width_m + ' × ' + site.depth_m + ' م' + (site.street_sides.length ? '، الشارع من ' + site.street_sides.map(s => SIDE_AR[s]).join(' و') : ''));
     if (site.footprint.width_m != null && site.footprint.depth_m != null) rows.push('المبنى ' + site.footprint.width_m + ' × ' + site.footprint.depth_m + ' م');
     program.levels.forEach((level, i) => rows.push(level.name + ': ' + levelSummary(level, i, program)));
     // Review 95: a dwelling over several floors is one flat in the total; B10: a villa owner's own dwelling is none.
     const homes = flatHomes(program);
-    if (homes.length !== program.levels.reduce((n, level) => n + level.units.length, 0)) rows.push('إجمالي الشقق: ' + homes.length);
+    if (program.building_type !== 'villa' && homes.length !== program.levels.reduce((n, level) => n + level.units.length, 0)) rows.push('إجمالي الشقق: ' + homes.length);
     if (program.parking.count != null) rows.push('المواقف: ' + program.parking.count);
     if (!rows.length) return;
     // Without a box: the card's summary again, after the owner changed which flats are one.
@@ -248,6 +253,52 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
     if (!list) return;
     list.id = 'cwProgramSummary'; list.replaceChildren();
     for (const text of rows) el('li', text, list);
+  }
+
+  // Let the owner place unallocated bedrooms without a second paid read.
+  // Detailed rooms stay in the editor. Never overwrite a named room or size.
+  function distributeBedrooms(box) {
+    const allocation = villaAllocation(program, readBrief);
+    if (!allocation?.issue) return;
+    const group = el('div', null, box, 'cw-program-group');
+    el('h4', 'وزّع غرف النوم على الأدوار', group);
+    const hint = el('p', 'لتغيير الغرف المدرجة افتح «تعديل التفاصيل».', group, 'cw-muted');
+    const inputs = [], grid = el('div', null, group, 'cw-program-grid');
+    program.levels.forEach((level, i) => {
+      if (level.units.length > 1 || ['parking','services'].includes(level.use)) return;
+      const unit = level.units[0] ?? {name:'الفيلا', bedrooms:null, bathrooms:null, rooms:[]};
+      if (unit.bedrooms || unit.rooms.some(r => r.role === 'bedroom') || unit.rooms.length >= 40) return;
+      const room = {role:'bedroom', name:'غرفة نوم', count:1, width_m:null, depth_m:null, approx:false, ensuite:false, note:null};
+      inputs.push(field(grid, level.name, null, n => {
+        if (n === 0 || n == null) {
+          unit.rooms = unit.rooms.filter(r => r !== room);
+        } else {
+          if (!level.units.length) level.units.push(unit);
+          room.count = n;
+          if (!unit.rooms.includes(room)) unit.rooms.push(room);
+        }
+        refreshSummaries();
+      }, {kind:'numeric', id:'cwBedroomsOnLevel'+i}));
+    });
+    if (!inputs.length) return;
+    hint.textContent = 'اكتب عدد الغرف في كل دور. '+hint.textContent;
+    // Only offer a draft on entirely unallocated programs, and never apply
+    // it on the owner's behalf. Spare rooms go to the upper floors first.
+    if (allocation.count || allocation.total > 12 * inputs.length) return;
+    const suggest = el('button', 'اقترح توزيعًا قابلًا للتعديل', el('div', null, group, 'cw-actions'));
+    suggest.type = 'button'; suggest.id = 'cwSuggestBedrooms';
+    const hide = () => {suggest.hidden = true;};
+    for (const input of inputs) input.addEventListener('input', hide);
+    suggest.addEventListener('click', () => {
+      if (villaAllocation(program, readBrief)?.count !== 0) return;
+      const per = Math.floor(allocation.total / inputs.length), extra = allocation.total % inputs.length;
+      inputs.forEach((input, i) => {
+        input.value = String(per + Number(i >= inputs.length - extra));
+        input.dispatchEvent(new Event('input', {bubbles:true}));
+      });
+      hint.textContent = 'هذا توزيع مقترح. عدّل الأعداد أو أكّد البطاقة إذا ناسبك.';
+      inputs[0].focus?.();
+    });
   }
 
   function render() {
@@ -268,6 +319,7 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
       el('summary', 'ما لا ينفذه ACS بعد (' + later.length + ')', box);
       const list = el('ul', null, box); for (const text of later) el('li', text, list);
     }
+    distributeBedrooms(card);
     const edit = el('details', null, card, 'cw-program-edit'); edit.id = 'cwProgramEdit';
     el('summary', 'تعديل التفاصيل', edit);
     el('p', confirmed ? 'عدّل ثم أكّد من جديد.' : 'لا تتغير حقولك قبل أن تؤكد.', edit, 'cw-muted');
@@ -326,10 +378,11 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
   }
   function confirmCard() {
     try {
+      if(stale())throw new Error(changed);
       const finite = v => v == null || Number.isFinite(v);
       const bad = JSON.stringify(program, (k, v) => typeof v === 'number' && !finite(v) ? '\u0000' : v).includes('\\u0000');
       if (bad) throw new Error('في البطاقة رقم غير صالح. اكتب الأرقام بالأرقام العربية أو اللاتينية.');
-      checkProgram(program);
+      checkProgram(program, readBrief);
       program.checks = programChecks(program);
       if (value('cwType') !== 'residential') setField('cwType', 'residential', 'change');
       const f = programFields(program), filled = fillFields(f);
@@ -356,6 +409,10 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
     if (!job || job.id !== jobId) {if (jobId) {clearTimeout(timer); timer = setTimeout(poll, POLL_MS);} return;}
     if (job.state === 'SUCCEEDED') {
       const took = elapsed(), sent = sentBrief; finishJob();
+      if (sent == null || sent !== value('cwBrief').trim()) {
+        say('اكتملت قراءة وصف سابق ولم نطبّقها على النص الحالي. لم نرسل طلبًا إضافيًا.', true);
+        return;
+      }
       if (!job.program || job.program.schema !== SCHEMA) return fallback('BRIEF_PROGRAM_INVALID');
       program = clone(job.program); confirmed = false; confirmedKey = null; source = 'ai'; readBrief = sent ?? value('cwBrief').trim();
       save(); render();
@@ -368,8 +425,13 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
   }
   async function poll() {
     if (!jobId) return;
-    try {handle((await api({action:'job', job_id:jobId})).job);}
+    const id = jobId, revision = epoch;
+    try {
+      const response = await api({action:'job', job_id:id});
+      if (epoch === revision && jobId === id) handle(response.job);
+    }
     catch (e) {
+      if (epoch !== revision || jobId !== id) return;
       if (e?.status === 404) return fallback(e.code);
       say('انقطع الاتصال أثناء متابعة القراءة. نعيد المحاولة على الطلب نفسه…', true);
       clearTimeout(timer); timer = setTimeout(poll, POLL_MS * 3);
@@ -377,17 +439,27 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
   }
   async function start() {
     const brief = value('cwBrief').trim();
-    if (jobId) return poll();
+    if (jobId || asking) return;
+    const revision = epoch;
     if (value('cwType') !== 'residential') throw new Error('القراءة الذكية متاحة حاليًا للمشاريع السكنية. للمستودعات استخدم «اقرأ الأرقام من وصفي».');
     if (brief.length < 20) throw new Error('اكتب وصفًا أطول (20 حرفًا على الأقل) قبل القراءة الذكية.');
-    if (!await confirmPaid('سنرسل وصفك إلى الذكاء الاصطناعي في طلب واحد ليستخرج برنامج المشروع: الأرض والارتدادات والأدوار والغرف والمواقف والعناصر الخارجية. يستغرق عادةً من دقيقة إلى ثلاث دقائق، التكلفة: طلب واحد للذكاء الاصطناعي، مجانًا في الفترة التجريبية. لن تتغير حقولك قبل أن تراجع البطاقة وتؤكدها.',
-      'ابدأ القراءة', 'قراءة الوصف بالذكاء الاصطناعي؟')) {say('لم تبدأ القراءة الذكية، ولم يُستخدم أي طلب للذكاء الاصطناعي.'); return;}
+    let approved;
+    asking = true;
+    try { approved = await confirmPaid('سنرسل وصفك إلى الذكاء الاصطناعي في طلب واحد ليستخرج برنامج المشروع: الأرض والارتدادات والأدوار والغرف والمواقف والعناصر الخارجية. يستغرق عادةً من دقيقة إلى ثلاث دقائق، التكلفة: طلب واحد للذكاء الاصطناعي، مجانًا في الفترة التجريبية. لن تتغير حقولك قبل أن تراجع البطاقة وتؤكدها.',
+      'ابدأ القراءة', 'قراءة الوصف بالذكاء الاصطناعي؟'); }
+    finally {if (epoch === revision) asking = false;}
+    if (epoch !== revision || jobId) return;
+    if (brief !== value('cwBrief').trim() || value('cwType') !== 'residential') {say(changed,true);return;}
+    if (!approved) {say('لم تبدأ القراءة الذكية، ولم يُستخدم أي طلب للذكاء الاصطناعي.'); return;}
     jobId = crypto.randomUUID(); startedAt = Date.now(); sentBrief = brief; store.set(jobKey(), {jobId, startedAt, brief});
     reading(true); say('جارٍ إرسال الوصف…');
     // The type the owner chose above the description goes with it, as generation sends it (FB-01).
     const type = chosenType();
-    try {handle((await api({action:'read_brief', job_id:jobId, brief, confirmed:true, max_provider_calls:1, ...(type ? {building_type:type} : {})})).job);}
+    try {const response = await api({action:'read_brief', job_id:jobId, brief, confirmed:true, max_provider_calls:1, ...(type ? {building_type:type} : {})});
+      if (epoch === revision) handle(response.job);
+    }
     catch (e) {
+      if (epoch !== revision) return;
       // A refusal started nothing; an unknown outcome is followed, never resent.
       if (e?.status > 0) return fallback(e.code, e.message);
       say('لم يصل تأكيد الطلب. نتابع الطلب نفسه دون إرسال طلب جديد…', true);
@@ -425,7 +497,9 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
   }
   async function latestRead() {
     let data;
+    const revision = epoch, initial = value('cwBrief');
     try {data = await api({action:'brief_read_latest'});} catch (e) {return;}
+    if (revision !== epoch || initial !== value('cwBrief')) return;
     const read = data?.read;
     if (!read?.program || program || jobId) return;
     const current = value('cwBrief').trim();
@@ -436,6 +510,7 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
 
   return {
     fill(data) {
+      epoch++; asking = false;
       clearTimeout(timer); reading(false); jobId = null; sentBrief = null; program = null; confirmed = false; confirmedKey = null; source = null; readBrief = null; say('');
       const local = hasLocal(), saved = store.get(storageKey());
       if (saved?.program?.schema === SCHEMA) {
@@ -457,6 +532,13 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
     // {program} for a generation from the description; {} when no card is confirmed.
     command() {
       if (!program || !confirmed || value('cwType') !== 'residential') return {};
+      if (stale()) throw new Error(changed);
+      const answer = villaAllocation(program, readBrief);
+      if (answer) {
+        checkProgram(program, readBrief);
+        if (number(value('cwVillaBedrooms')) !== answer.total)
+          throw new Error('تغيّر إجمالي غرف النوم بعد التأكيد. راجع البطاقة أو ألغها قبل التوليد.');
+      }
       const fixed = JSON.parse(confirmedKey || '[]'), now = ['cwWidth', 'cwDepth', 'cwLevels', 'cwBldWidth', 'cwBldDepth'].map(id => number(value(id)));
       if (fixed.some((v, i) => v != null && v !== now[i])) throw new Error('تغيّرت أبعاد الأرض أو المبنى أو عدد الأدوار بعد تأكيد بطاقة البرنامج. أكّد البطاقة من جديد أو ألغها قبل التوليد.');
       const {checks, cannot_do, ...sent} = program;

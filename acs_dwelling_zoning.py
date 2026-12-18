@@ -681,7 +681,104 @@ def _what(room):
     return 'دورة مياه الضيوف %s' % _named(room)
 
 
-def _guest_rules(rooms, own, links, majlis, beds, guests, place, found):
+def _dining_request(brief):
+    """Only a named relationship can turn the ordinary choice of routes into
+    a constraint. A direct door to the street or kitchen says nothing here."""
+    text = _norm(brief)
+    dining = r'(?:مقلط|غرفه (?:ال)?طعام|سفره)'
+    pair = r'(?:ال)?مجلس(?: (?:ال)?(?:رجال|ضيوف))?\s+(?:و|الي |ل)(?:ال|ل)?' + dining
+    direct = r'بابا?\s+مباشر(?:ا)?'
+    private = r'ممر\s+(?:ضيوف\s+)?خاص'
+    negation = r'(?:بدون|بلا|دون|ما\s*(?:ابي|ابغي|نبي)|لا(?: اريد)?)\s+(?:ال)?'
+    negatable = r'(?P<negative>' + negation + r')?'
+    # Includes both the explicit card text and the colloquial sentence
+    # «أبي الضيوف يروحون للمقلط بممر خاص، ما أبي باب مباشر».
+    for line in reversed(re.split(r'[.؛;!؟?\n]', text)):
+        relation = re.search(r'\b(?P<no>no |without (?:a )?)?direct door (?:between|from) (?:the )?majlis '
+                             r'(?:and|to) (?:the )?(?:guest )?(?:dining room|dining|muqallat)\b', line)
+        if relation:
+            return 'forbidden' if relation.group('no') else 'required'
+        corridor = (re.search(negatable + private + r'\s+(?:بين|من)\s+' + pair, line)
+                    or re.search(r'(?:الضيوف|مجلس)[^،,]{0,40}' + dining + r'\s+ب' + private, line))
+        if corridor and corridor.groupdict().get('negative'):
+            corridor = None
+        # Bind the negation to this pair. «المطبخ بدون باب مباشر» in a
+        # separate clause must not reverse a door requested for the majlis.
+        door = (re.search(negatable + direct + r'\s+(?:بين|من)\s+' + pair, line)
+                or re.search(pair + r'[\s،,]+' + negatable + r'ب?' + direct + r'(?!\s+(?:بين|من|الي)\s)', line))
+        if (door and door.group('negative')) or (corridor and re.match(
+                r'[\s،,]+' + negation + direct + r'(?!\s+(?:بين|من|الي)\s)', line[corridor.end():])):
+            return 'private' if corridor else 'forbidden'
+        if door:
+            return 'required'
+        if corridor:
+            return 'corridor'
+    return None
+
+
+def _wall_doors(room, side):
+    """Doors with a measured height and no overlapping window on this face."""
+    _, origin, _ = T.edge(room, side)
+    for door in room.get('doors') or []:
+        if not isinstance(door, dict) or door.get('edge') != side:
+            continue
+        off, width, height = (door.get(k) for k in ('offset', 'width', 'height'))
+        if not all(T.num(n) and n > T.EPS for n in (off, width, height)):
+            continue
+        if T.num(room.get('wall_h')) and height > room['wall_h'] + T.EPS:
+            continue
+        if any(isinstance(w, dict) and w.get('edge') == side and T.num(w.get('offset'))
+               and T.num(w.get('width')) and w['width'] > 0
+               and abs(w['offset'] - off) < (width + w['width']) / 2 - T.EPS
+               and (not T.num(w.get('sill')) or w['sill'] < height - T.EPS)
+               for w in room.get('windows') or []):
+            continue
+        yield origin + off - width / 2, origin + off + width / 2, height, door.get('id')
+
+
+def _matching_door(a, b):
+    """One physical aperture represented on both faces of the same wall.
+    T.graph alone also admits one-sided doors and mere adjacency. T.EPS is
+    the plan kernel's contact tolerance (0.0001 m), not a regulatory limit."""
+    if not (T.enclosed(a) and T.enclosed(b)):
+        return None
+    for side, lo, hi in T.contact(a, b):
+        other = T.OPPOSITE[side]
+        if any(isinstance(r.get('walls'), list) and e not in r['walls'] for r, e in ((a, side), (b, other))):
+            continue
+        for p, q, h, first in _wall_doors(a, side):
+            if p < lo - T.EPS or q > hi + T.EPS or q - p <= T.EPS:
+                continue
+            for u, v, k, second in _wall_doors(b, other):
+                if (abs(p - u) <= T.EPS and abs(q - v) <= T.EPS and abs((q - p) - (v - u)) <= T.EPS
+                        and abs(h - k) <= T.EPS):
+                    return {'point_m': T.point_on(a, side, (p + q) / 2), 'width_m': q - p, 'height_m': h,
+                            'edges': [side, other], 'door_ids': [first, second]}
+    return None
+
+
+def _specified_route(request, rooms, links, majlis, dining, corridors):
+    """Return a reason when the requested guest route is not demonstrated."""
+    if request == 'required':
+        if not any(_matching_door(rooms[m], rooms[dining]) for m in majlis):
+            return 'طلبت بابًا مباشرًا بين المجلس وغرفة الطعام. تعذّر إثبات فتحة متطابقة الموضع والعرض والارتفاع على جانبي الجدار المشترك دون تعارض مع نافذة.'
+    elif request in ('private', 'forbidden') and any(T.portal(rooms[m], rooms[dining], True) for m in majlis):
+        return 'طلبت عدم وجود باب مباشر بين المجلس وغرفة الطعام. تظهر فتحة على الجدار المشترك، راجعها وافصل المسار.'
+    elif request in ('private', 'corridor'):
+        # Only the guest circulation is allowed. An open family hall, an
+        # inaccessible corridor, or two one-sided doors is insufficient.
+        allowed = {i for i in corridors if is_guest_named(rooms[i]) or _role(rooms[i]) in GUEST_ENTRY_ROLES}
+        own = allowed | set(majlis) | {dining}
+        strict = {i: {j for j in links[i] if j in own and _matching_door(rooms[i], rooms[j])} for i in own}
+        # The corridor still has to work when a separate door also exists.
+        for m in majlis:
+            strict[m].discard(dining)
+        path = _path(strict, majlis, dining, allowed)
+        if not path or len(path) < 3:
+            return 'طلبت ممر ضيوف خاصًا. تعذّر إثبات مسار متصل بفتحات متطابقة من المجلس عبر ممر الضيوف إلى غرفة الطعام.'
+
+
+def _guest_rules(rooms, own, links, majlis, beds, guests, place, found, request):
     """B8 (G-20): guests reach the majlis without crossing the family.
 
     GUEST_PATH_THROUGH_BEDROOM, GUEST_PATH_THROUGH_FAMILY: the walk from the guest
@@ -732,16 +829,29 @@ def _guest_rules(rooms, own, links, majlis, beds, guests, place, found):
                     % (what, _names(rooms, through)), [rooms[i] for i in through + tuple(targets)]))
     # A shared wall is not a route. The check also applies to homes with
     # one front door. Without openings T.graph models adjacency only.
-    if doors and majlis:
+    shared = []
+    if (doors or request) and majlis:
         shared = [i for i in own if i not in majlis
                   and (_role(rooms[i]) in ('dining', 'dining_room')
                        or _has(_name(rooms[i]), ('صاله الطعام', 'غرفه الطعام', 'dining room')))
                   and not _has(_name(rooms[i]), ('عائل', 'اسره', 'خاص', 'family', 'private'))]
         corridors = {i for i in inside if is_circulation(rooms[i])
-                     and not _has(_name(rooms[i]), ('عائل', 'اسره', 'خاص', 'خدم', 'نوم',
+                     and ('خاص' not in _name(rooms[i]) or (request in ('private', 'corridor') and is_guest_named(rooms[i])))
+                     and not _has(_name(rooms[i]), ('عائل', 'اسره', 'خدم', 'نوم',
                                                    'private', 'family', 'service', 'bedroom'))
                      and not any(j in beds for j in links[i])}
         for dining in muqallat or shared:
+            if request:
+                reason = _specified_route(request, rooms, links, majlis, dining, corridors)
+                if reason:
+                    found.append(place.finding('MAJLIS_DINING_ACCESS', True, reason,
+                                               [rooms[i] for i in majlis + [dining]], request=request))
+                    continue
+                if request == 'forbidden' and not doors:
+                    found.append(place.finding('MAJLIS_DINING_ACCESS', True,
+                                               'تعذّر التحقق من مسار الضيوف لغياب بيانات الأبواب.',
+                                               [rooms[i] for i in majlis + [dining]], request=request))
+                    continue
             if dining not in inside or _path(links, majlis, dining, corridors):
                 continue
             nearest = min(majlis, key=lambda j: math.dist(T.centre(rooms[dining]), T.centre(rooms[j])))
@@ -750,6 +860,9 @@ def _guest_rules(rooms, own, links, majlis, beds, guests, place, found):
                 'لا يوجد مسار ضيوف داخلي من %s إلى %s. أضف بابًا مباشرًا أو اربطهما ببهو ضيوف '
                 'دون المرور بصالة العائلة أو المطبخ أو جناح النوم.'
                 % (_named(rooms[nearest]), _named(rooms[dining])), [rooms[nearest], rooms[dining]], inferred_dining=not muqallat))
+            if request == 'forbidden':
+                found[-1].update(ar=place.ar + 'اربط المجلس بغرفة الطعام عبر ممر ضيوف دون باب مباشر.',
+                                 inferred_dining=False)
     # Serving: from the kitchen to the مقلط without passing through the majlis.
     for m in muqallat if doors and majlis and kitchens else ():
         if m not in inside or (m in outer and any(k in outer for k in kitchens)):
@@ -765,7 +878,7 @@ def _guest_rules(rooms, own, links, majlis, beds, guests, place, found):
                 'ممر خدمة لا يمر بالمجلس.' % (_named(rooms[path[0]]), _named(rooms[m]), _names(rooms, through)),
                 [rooms[path[0]], rooms[m]] + [rooms[i] for i in through]))
     # The مقلط beside the majlis: a door between them or a shared wall.
-    for m in muqallat if majlis else ():
+    for m in muqallat if majlis and request not in ('private', 'corridor', 'forbidden') else ():
         if any(j in links[m] or T.shared_length(rooms[m], rooms[j]) >= SHARED_WALL_MIN_M - T.EPS for j in majlis):
             continue
         near = min(majlis, key=lambda j: math.dist(T.centre(rooms[m]), T.centre(rooms[j])))
@@ -786,9 +899,10 @@ def _guest_rules(rooms, own, links, majlis, beds, guests, place, found):
             'WOMEN_MAJLIS_NO_WC', False,
             'مجلس النساء %s ليس له دورة مياه خاصة: لا دورة مياه تفتح عليه أو على مدخله، ولا دورة مياه للنساء. أضف '
             'دورة مياه تفتح على مجلس النساء أو على مدخله.' % _named(rooms[w]), [rooms[w]]))
+    return bool(majlis and (muqallat or shared))
 
 
-def _floor(rooms, own, place, wall_t, found):
+def _floor(rooms, own, place, wall_t, found, request=None):
     """The zoning of one dwelling on one floor; what the dwelling's counts need."""
     links = T.graph(rooms)
     nodes, by_room = _nodes(links)
@@ -848,7 +962,7 @@ def _floor(rooms, own, place, wall_t, found):
                     'غرفة النوم %s تشارك المجلس %s جدارًا بطول %s م. افصل بينهما بفراغ آخر (خزانة أو حمام أو '
                     'ممر)، أو اذكر السبب في افتراضات التصميم.' % (_named(rooms[b]), _named(rooms[m]), _fmt(length)),
                     [rooms[b], rooms[m]], shared_m=round(length, 2)))
-    _guest_rules(rooms, own, links, majlis, beds, guests, place, found)
+    has_pair = _guest_rules(rooms, own, links, majlis, beds, guests, place, found, request)
     # A flat's own corridor: rooms of the flat open off it. A villa's or house's
     # corridors, and a common corridor that only leads to the flats' doors, are
     # not measured.
@@ -862,7 +976,7 @@ def _floor(rooms, own, place, wall_t, found):
                     'الممر %s طوله الصافي نحو %s م (أكثر من %s م): ممر طويل يصفّ الغرف صفًا. قصّره، واجعل صالة '
                     'العائلة توزّع الغرف الخاصة.' % (_named(rooms[c]), _fmt(clear), _fmt(CORRIDOR_MAX_M)),
                     [rooms[c]], length_m=round(clear, 2), limit_m=CORRIDOR_MAX_M))
-    return {'beds': [(rooms[b], _ensuite(b, mine, links, rooms), place) for b in beds],
+    return {'has_pair': has_pair, 'beds': [(rooms[b], _ensuite(b, mine, links, rooms), place) for b in beds],
             'living': [(rooms[i], place) for i in own if is_living(rooms[i])],
             'baths': len(baths), 'guest_baths': len(named), 'place': place, 'zoned': bool(beds or majlis)}
 
@@ -884,16 +998,20 @@ def zoning_findings(building, brief=None):
     for level in T.occupied_levels(building):
         by_template[level['template']].append(level)
     found, dwellings = [], defaultdict(list)
+    request = _dining_request(brief)
     for template, levels in by_template.items():
         rooms = T.rooms_of(building, template)
         for unit, own in _groups(rooms, single).items():
             here = []
-            counts = _floor(rooms, own, _Place(template, levels, unit or None, single), wall_t, here)
+            counts = _floor(rooms, own, _Place(template, levels, unit or None, single), wall_t, here, request)
             # A floor read as one dwelling for want of unit_ids is zoned only where
             # someone lives: not a basement car park, nor a lobby floor.
             if single or unit or counts['zoned']:
                 found += here
                 dwellings['house' if single else (template, unit)].append(counts)
+    if request and not any(f['has_pair'] for floors in dwellings.values() for f in floors):
+        found.append({'code': 'MAJLIS_DINING_ACCESS', 'blocking': True, 'request': request, 'rooms': [],
+                      'ar': 'تعذّر التحقق من طلبك. لم نجد المجلس وغرفة طعام الضيوف معًا في الطابق والمسكن نفسيهما.'})
     for floors in dwellings.values():
         beds = [b for counts in floors for b in counts['beds']]
         if not beds:
