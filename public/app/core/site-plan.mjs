@@ -52,7 +52,27 @@ export function siteBandLayout(site, rooms = []) {
   // The plot's own ground inside the wall, under every other surface.
   if (site.boundary_wall === true || out.wallHeight) out.surfaces.push({kind: 'plot', rect: plot.slice(), top: .015, floor: false});
   const order = ['yard', 'paving', 'parking', 'garden', 'porch', 'planter', 'deck', 'pool', 'gate'];
-  const items = features.map(f => ({f, kind: siteKind(f), rect: rectOf(f)}))
+  // The designer also records perimeter openings by side and absolute span
+  // (or centre plus width). Match acs_designer_draw._gate_span without
+  // changing any saved feature or treating a path as a gate.
+  const gateRect = f => {
+    const side=String(f.edge||'').toUpperCase().slice(0,1);
+    if(!/^[NSEW]$/.test(side)) return null;
+    const horizontal=side==='N'||side==='S', limit=horizontal?w:d;
+    const center=[f.x,f.z,f.offset].find(num), width=[f.width,f.width_m].find(num);
+    let a,b;
+    if(Array.isArray(f.span)&&f.span.length===2&&f.span.every(num)){
+      a=Math.min(...f.span); b=Math.max(...f.span);
+    }else if(num(center)&&num(width)&&width>0){
+      a=center-width/2; b=center+width/2;
+    }else return null;
+    if(a<0||b>limit+.001||b-a<.1)return null;
+    return horizontal?[a,side==='N'?0:d-.2,b-a,.2]:[side==='W'?0:w-.2,a,.2,b-a];
+  };
+  const items = features.filter(f=>f?.kind!=='boundary_wall').map(f => {
+    const kind=siteKind(f);
+    return {f,kind,rect:rectOf(f)||(kind==='gate'?gateRect(f):null)};
+  })
     .filter(it => { if (!it.kind || !it.rect) { out.skipped.push(String(it.f?.id || it.f?.name || '?')); return false; } return true; })
     .sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
   const gates = items.filter(it => it.kind === 'gate').map(it => it.rect);
@@ -61,7 +81,10 @@ export function siteBandLayout(site, rooms = []) {
   for (const {f, kind, rect} of items) {
     const [x, z, rw, rd] = rect, floor = onFloor(rect);
     count(kind);
-    if (kind === 'gate') { out.gates.push({id: f.id || null, name: f.name || null, rect: rect.slice()}); continue; }
+    if (kind === 'gate') {
+      out.gates.push({id:f.id||null,name:f.name||null,rect:rect.slice(),
+        ...(!rectOf(f)&&(site.boundary_wall===true||out.wallHeight)?{side:String(f.edge).toUpperCase()[0]}:{})});continue;
+    }
     if (kind === 'pool') {
       out.pools.push({id: f.id || null, name: f.name || null, rect: rect.slice(), floor, coping: .3});
       continue;
@@ -133,7 +156,7 @@ export function siteBandLayout(site, rooms = []) {
     // A gate stands on the edge its outer face touches (within 0.35 m); one inside the plot is left to the plan.
     for (const g of out.gates) {
       const [gx, gz, gw, gd] = g.rect;
-      const e = edges.find(e => e.axis === 'x' ? Math.abs((e.side === 'N' ? gz : gz + gd) - e.fixed) <= .35 : Math.abs((e.side === 'W' ? gx : gx + gw) - e.fixed) <= .35);
+      const e = edges.find(e => e.side===g.side) || edges.find(e => e.axis === 'x' ? Math.abs((e.side === 'N' ? gz : gz + gd) - e.fixed) <= .35 : Math.abs((e.side === 'W' ? gx : gx + gw) - e.fixed) <= .35);
       if (e) Object.assign(g, {side: e.side, axis: e.axis, fixed: e.fixed, a: e.axis === 'x' ? gx : gz, b: e.axis === 'x' ? gx + gw : gz + gd});
     }
     for (const e of edges) {

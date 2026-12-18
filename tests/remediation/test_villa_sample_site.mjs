@@ -172,4 +172,13 @@ check('explicit parking bays take precedence over an inferred car orientation', 
   assert.deepEqual(layout.cars.map(c => [c.along, c.x, c.z]), [['x', 17.25, 12.25], ['x', 17.25, 14.75]]);
 });
 
+check('east gates declared by the designer interrupt the wall at their true spans',()=>{
+  const layout=siteBandLayout({w:25,d:20,boundary_wall_h:2.4,features:[
+    {kind:'gate',edge:'E',x:8.5,width:1.5},{kind:'gate',edge:'E',span:[10.75,12.25]},
+    {kind:'gate',edge:'E',offset:16.65,width_m:5.5},{kind:'gate',edge:'W',x:-2,width:1}]});
+  assert.equal(layout.wallHeight,2.4);
+  assert.equal(layout.gates.length,3);
+  assert.deepEqual(layout.wall.filter(s=>s.side==='E').map(s=>[+s.a.toFixed(2),+s.b.toFixed(2)]),
+    [[0,7.75],[9.25,10.75],[12.25,13.9],[19.4,20]]);
+});
 console.log(`VILLA SAMPLE SITE: ${passed} passed, 0 failed`);
