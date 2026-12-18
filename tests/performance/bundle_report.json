@@ -200,7 +200,7 @@
         "path": "public/app/boot/style-bridge.js"
       }
     ],
-    "core_initial_bytes": 1261478,
+    "core_initial_bytes": 1262283,
     "core_initial_module_count": 45,
     "core_initial_note": "core = public/app/main.js plus everything it reaches through static imports; all of it is parsed and evaluated on first load. The declared boot scripts are loaded on first paint too, but they are classic <script src> elements outside the module graph, so they are counted separately.",
     "dynamic_import_count": 78,
@@ -598,7 +598,7 @@
     ],
     "first_party_dynamic_import_count": 63,
     "first_party_module_count": 109,
-    "first_party_total_bytes": 4648061,
+    "first_party_total_bytes": 4648866,
     "guest_route_additional_bytes": 2409084,
     "guest_route_modules": [
       "public/app/core/stairs.mjs",
@@ -646,7 +646,7 @@
       "public/app/render/guest-software-view.mjs",
       "public/app/ui/guest-software-studio.mjs"
     ],
-    "initial_javascript_bytes": 1357273,
+    "initial_javascript_bytes": 1358078,
     "largest_module": {
       "bytes": 306425,
       "group": "ui",
@@ -801,7 +801,7 @@
         "gzip_bytes": 95948,
         "loaded": "local-route",
         "path": "public/app/ui/workspace-ui-wiring.js",
-        "pct_of_first_party_js": 6.42
+        "pct_of_first_party_js": 6.41
       },
       {
         "bytes": 256331,
@@ -889,7 +889,7 @@
         "gzip_bytes": 30588,
         "loaded": "viewer-route",
         "path": "public/app/render/realism.mjs",
-        "pct_of_first_party_js": 1.87
+        "pct_of_first_party_js": 1.86
       },
       {
         "bytes": 81015,
@@ -905,7 +905,7 @@
         "gzip_bytes": 21528,
         "loaded": "local-route",
         "path": "public/app/generated/runtime.js",
-        "pct_of_first_party_js": 1.67
+        "pct_of_first_party_js": 1.66
       },
       {
         "bytes": 72246,
@@ -1036,9 +1036,9 @@
         "pct_of_first_party_js": 0.9
       },
       {
-        "bytes": 41168,
+        "bytes": 41405,
         "group": "ui",
-        "gzip_bytes": 12942,
+        "gzip_bytes": 12986,
         "loaded": "eager",
         "path": "public/app/ui/brief-reader.mjs",
         "pct_of_first_party_js": 0.89
@@ -1140,12 +1140,12 @@
         "pct_of_first_party_js": 0.48
       },
       {
-        "bytes": 20619,
+        "bytes": 21187,
         "group": "core",
-        "gzip_bytes": 7726,
+        "gzip_bytes": 7867,
         "loaded": "eager",
         "path": "public/app/core/brief-reader.mjs",
-        "pct_of_first_party_js": 0.44
+        "pct_of_first_party_js": 0.46
       },
       {
         "bytes": 19291,
@@ -1153,7 +1153,7 @@
         "gzip_bytes": 6533,
         "loaded": "local-route",
         "path": "public/app/ui/guest-software-studio.mjs",
-        "pct_of_first_party_js": 0.42
+        "pct_of_first_party_js": 0.41
       },
       {
         "bytes": 18298,
@@ -1770,7 +1770,7 @@
     "sha256": "9b613cd572657c46bdb3c5c9cde2fc24c3ad31a1660ac6a70690efd7fd9a7316",
     "style_element_count": 0
   },
-  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 62398 byte shell and the application JavaScript (4648061 bytes) lives in 109 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
+  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 62398 byte shell and the application JavaScript (4648866 bytes) lives in 109 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
   "vendor": {
     "empty": false,
     "file_count": 559,

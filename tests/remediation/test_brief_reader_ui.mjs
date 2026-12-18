@@ -336,6 +336,7 @@ await check('whole-villa total is allocated once, edited and checked without ano
     field.value = value; field.dispatchEvent(new Event('input', {bubbles:true}));
   };
   assert.match($('cwProgramSummary').textContent, /0 من 4/);
+  assert.doesNotMatch($('cwProgramSummary').textContent, /إجمالي الشقق|0 حمامات|0 بنود/);
   $('cwSuggestBedrooms').click();
   assert.equal(reader.current().confirmed, false);
   assert.deepEqual([0,1].map(i=>$('cwBedroomsOnLevel'+i).value), ['2','2']);

@@ -229,10 +229,22 @@ export function dwellingLabel(program, i, u) {
 export function levelSummary(level, index, program) {
   const villa = program?.building_type === 'villa';
   if (!level.units.length) return villa ? 'لم تُوزّع الفراغات بعد' : 'بلا شقق';
+  if (villa) {
+    const rooms = level.units.flatMap(u => u.rooms);
+    const parts = [];
+    for (const [role, words] of [['bedroom', BEDROOMS], ['bathroom', BATHROOMS]]) {
+      const n = level.units.reduce((sum, u) => sum + Math.max(u[role+'s'] ?? 0, counted(u, role)), 0);
+      if (n) parts.push(countWords(n, words));
+    }
+    const other = rooms.filter(r => r.role !== 'bedroom' && r.role !== 'bathroom');
+    parts.push(...other.slice(0, 3).map(r => r.name + (r.count > 1 ? ' × '+r.count : '')));
+    if (other.length > 3) parts.push('…');
+    return parts.join(' · ') || 'لم تُوزّع الفراغات بعد';
+  }
   const spans = program && Number.isInteger(index) ? level.units.map((_, u) => dwellingLabel(program, index, u)) : [];
-  const parts = villa ? [] : spans.some(Boolean) ? [spans.map((label, u) => label || level.units[u].name || 'شقة').join('، ')]
+  const parts = spans.some(Boolean) ? [spans.map((label, u) => label || level.units[u].name || 'شقة').join('، ')]
     : level.units.length === 1 ? ['شقة واحدة'] : [level.units.length === 2 ? 'شقتان' : level.units.length + ' شقق'];
-  const beds = level.units.reduce((n, u) => n + (villa ? Math.max(u.bedrooms ?? 0, bedroomsOf(u)) : bedroomsOf(u)), 0), baths = level.units.reduce((n, u) => n + bathroomsOf(u), 0);
+  const beds = level.units.reduce((n, u) => n + bedroomsOf(u), 0), baths = level.units.reduce((n, u) => n + bathroomsOf(u), 0);
   parts.push(countWords(beds, BEDROOMS), countWords(baths, BATHROOMS), countWords(level.units.reduce((n, u) => n + u.rooms.length, 0), ITEMS));
   return parts.join(' · ');
 }

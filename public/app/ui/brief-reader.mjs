@@ -119,7 +119,7 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
     const row = el('li', null, list, 'cw-program-room');
     const head = el('div', null, row, 'cw-program-room-head');
     const name = el('input', null, head); name.type = 'text'; name.value = room.name; name.maxLength = 40; name.setAttribute('aria-label', 'اسم الفراغ');
-    name.addEventListener('input', () => {room.name = name.value; refreshChecks();});
+    name.addEventListener('input', () => {room.name = name.value; refreshChecks(); refreshSummaries();});
     const role = el('select', null, head); role.setAttribute('aria-label', 'استخدام الفراغ');
     for (const [key, text] of Object.entries(ROLE_AR)) {const o = el('option', text, role); o.value = key;}
     role.value = room.role; role.addEventListener('change', () => {room.role = role.value; refreshChecks(); refreshSummaries();});
@@ -172,7 +172,7 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
         const add = el('button', '+ إضافة فراغ', details); add.type = 'button';
         add.addEventListener('click', () => {unit.rooms.push({role:'other', name:'فراغ جديد', count:1, width_m:null, depth_m:null, approx:false, ensuite:false, note:null}); render(); details.open = true;});
       });
-      if (!level.units.length) el('p', 'لا شقق في هذا الدور.', details, 'cw-muted');
+      if (!level.units.length) el('p', program.building_type === 'villa' ? 'لم تُوزّع الفراغات بعد.' : 'لا شقق في هذا الدور.', details, 'cw-muted');
     });
   }
 
@@ -216,7 +216,7 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
   function refreshChecks() {
     if (!checksBox) return;
     checksBox.replaceChildren();
-    if (villaAllocation(program, readBrief)) renderSummary();
+    if (program.building_type === 'villa') renderSummary();
     let notes;
     try {notes = programChecks(program);} catch (e) {notes = [];}
     // The card held to the words of the brief it was read from (not a program opened from the cloud).
@@ -245,7 +245,7 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
     program.levels.forEach((level, i) => rows.push(level.name + ': ' + levelSummary(level, i, program)));
     // Review 95: a dwelling over several floors is one flat in the total; B10: a villa owner's own dwelling is none.
     const homes = flatHomes(program);
-    if (homes.length !== program.levels.reduce((n, level) => n + level.units.length, 0)) rows.push('إجمالي الشقق: ' + homes.length);
+    if (program.building_type !== 'villa' && homes.length !== program.levels.reduce((n, level) => n + level.units.length, 0)) rows.push('إجمالي الشقق: ' + homes.length);
     if (program.parking.count != null) rows.push('المواقف: ' + program.parking.count);
     if (!rows.length) return;
     // Without a box: the card's summary again, after the owner changed which flats are one.
@@ -285,11 +285,12 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
     // Only offer a draft on entirely unallocated programs, and never apply
     // it on the owner's behalf. Spare rooms go to the upper floors first.
     if (allocation.count || allocation.total > 12 * inputs.length) return;
-    const suggest = el('button', 'اقترح توزيعًا قابلًا للتعديل', group);
+    const suggest = el('button', 'اقترح توزيعًا قابلًا للتعديل', el('div', null, group, 'cw-actions'));
     suggest.type = 'button'; suggest.id = 'cwSuggestBedrooms';
     const hide = () => {suggest.hidden = true;};
     for (const input of inputs) input.addEventListener('input', hide);
     suggest.addEventListener('click', () => {
+      if (villaAllocation(program, readBrief)?.count !== 0) return;
       const per = Math.floor(allocation.total / inputs.length), extra = allocation.total % inputs.length;
       inputs.forEach((input, i) => {
         input.value = String(per + Number(i >= inputs.length - extra));
