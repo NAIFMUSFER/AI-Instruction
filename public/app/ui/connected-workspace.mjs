@@ -394,12 +394,12 @@ function el(tag, text, parent, cls) { const n=document.createElement(tag);if(tex
 // room under its last buttons, and moves up by what the banner would cover.
 // toast: false keeps a message (a poll's repeat) in the status line only.
 let toastTimer=0,toastReturn=null;
-function status(text, bad=false, {toast=null}={}) {
+function status(text, bad=false, {toast=null,submitter}={}) {
   const line=$('cwStatus');line.textContent=text;line.classList.toggle('bad',bad);line.setAttribute('role',bad?'alert':'status');
-  notify(text,bad,toast);
+  notify(text,bad,toast,submitter);
 }
 function inView(node){const r=node?.getBoundingClientRect?.();return !!r&&r.height>0&&r.bottom>0&&r.top<innerHeight;}
-function notify(text,bad,force){
+function notify(text,bad,force,submitter){
   const box=$('cwToast');if(!box)return;
   if(force===false){if(!bad)hideToast(false);return;}   // a repeated error leaves its banner as it is
   clearTimeout(toastTimer);
@@ -414,11 +414,13 @@ function notify(text,bad,force){
   root.style.setProperty('--cw-toast-space',Math.ceil(innerHeight-top)+'px');
   // A control showing at the screen's foot (the one just pressed is often half in view)
   // goes whole above the banner; a large one (a plan room, a long text box) stays.
+  // A wrapping status line can push the submitter entirely below the viewport.
+  // Keep it in the calculation even on touch browsers that do not focus taps.
   let over=0;
   for(const node of root.querySelectorAll('button,a[href],input,select,textarea,summary,[role=button]')){
     if(box.contains(node))continue;
     const r=node.getBoundingClientRect();
-    if(r.width&&r.height&&r.height<=120&&r.bottom>top-8&&r.top<innerHeight)over=Math.max(over,r.bottom-top+8);
+    if(r.width&&r.height&&r.height<=120&&r.bottom>top-8&&(r.top<innerHeight||node===submitter))over=Math.max(over,r.bottom-top+8);
   }
   // A validation alert persists. Clear the tapped button before the first
   // paint, even if focus or a layout update interrupts a smooth scroll.
@@ -538,9 +540,9 @@ function syncRunning(){
 // Audit BE-03: the reference the server logged a refusal or failure under is shown
 // with it, so a member can quote it and the operator finds that exact line.
 const withReference=(text,e)=>typeof e?.requestId==='string'&&/^[A-Za-z0-9_-]{4,64}$/.test(e.requestId)?text+' (رقم المرجع: '+e.requestId+')':text;
-function safeError(e) {
+function safeError(e,submitter) {
   const friendly={APPROVAL_REQUIRED:'اعتمد النسخة المختارة قبل التحويل والتصدير.',STALE_REVISION:'وصل تعديل أحدث لهذا المشروع. افتح آخر نسخة ثم أعد العملية.',LOCK_VIOLATION:'هذا التعديل يمس عنصرًا مقفلًا. عدّل الطلب أو ألغِ قفله أولًا.'};
-  status(withReference(friendly[e?.code]||modelRefusal(e?.code,e?.format)||ownerMessage(e?.code,e?.message,'تعذّر إكمال العملية. حاول مجددًا.'),e),true);
+  status(withReference(friendly[e?.code]||modelRefusal(e?.code,e?.format)||ownerMessage(e?.code,e?.message,'تعذّر إكمال العملية. حاول مجددًا.'),e),true,{submitter});
   // Owner 2026-11-29: the way out of that refusal is one press, not a chat request.
   if(e?.code==='DOWNSTREAM_GEOMETRY_NOT_SPECIFIED'&&$('cwCompleteOpenings'))$('cwCompleteOpenings').hidden=false;
 }
@@ -2882,7 +2884,7 @@ function mount(){
     // Owner QA 2026-11-29 (R-3): parking the server would refuse is said here, in step ١,
     // before any option card is offered, never after one is picked.
     const refused=upfrontRefusal(confirmedProgram);if(refused){backToPlot();status(refusalLine(refused),true);return;}}
-    root.querySelector('.cw-options').hidden=uploaded;sourceGenerate.hidden=!uploaded;planUpload.step2(uploaded);step(2,{record:true});status(uploaded?'ملفك محفوظ. ابدأ قراءة المخطط عندما تكون جاهزًا.':'اختر بديلًا لنبدأ؛ ستراجعه قبل الاعتماد.'+(note?' '+note:''),false,{toast:false});}catch(err){safeError(err);}});
+    root.querySelector('.cw-options').hidden=uploaded;sourceGenerate.hidden=!uploaded;planUpload.step2(uploaded);step(2,{record:true});status(uploaded?'ملفك محفوظ. ابدأ قراءة المخطط عندما تكون جاهزًا.':'اختر بديلًا لنبدأ؛ ستراجعه قبل الاعتماد.'+(note?' '+note:''),false,{toast:false});}catch(err){safeError(err,e.submitter);}});
   const designer=el('section',null,null,'cw-card cw-designer');designer.id='cwDesigner';designer.hidden=true;designer.setAttribute('aria-labelledby','cwDesignerTitle');
   designer.innerHTML='<h2 id="cwDesignerTitle">صمّم بالذكاء الاصطناعي <span class="cw-muted">(تجريبي)</span></h2><ul class="cw-designer-points"><li>يقرأ وصفك كما كتبته، لأي نوع مبنى.</li><li>يرسم المخططات ومقطعًا رأسيًا للمبنى على الأقل والمجسّم ثلاثي الأبعاد وملف AutoCAD.</li><li>يفحص التصميم بمعايير ACS ويكتب تقريرًا بكل افتراض.</li></ul><p class="cw-muted cw-designer-concept">النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص؛ يلزم اعتمادها من مكتب هندسي مرخّص.</p>';
   const designButton=el('button','صمّم المشروع بالكامل',designer,'cw-primary');designButton.id='cwDesignFull';designButton.type='button';designButton.dataset.mutate='';
