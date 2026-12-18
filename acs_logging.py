@@ -58,6 +58,7 @@ FORBIDDEN_FIELDS = frozenset((
     "api_key", "apikey", "anthropic_api_key", "authorization", "auth",
     "token", "secret", "password", "cookie", "set-cookie",
     "text", "description", "prompt", "notes", "user_text", "body",
+    "filename", "filename_label", "email", "brief", "resume_command", "checkpoint",
     "building", "model_json", "image", "image_bytes", "pdf", "pdf_bytes",
     "content", "completion", "response_text", "raw",
 ))
@@ -109,7 +110,9 @@ class StructuredLogger(object):
             rec["version"] = self.version
         for k, v in fields.items():
             key = str(k).lower()
-            if key in FORBIDDEN_FIELDS:
+            # Only the shutdown marker (a boolean) is diagnostic. A checkpoint
+            # object or serialized checkpoint contains the member's project.
+            if key in FORBIDDEN_FIELDS and not (key == "checkpoint" and type(v) is bool):
                 continue
             if v is None:
                 continue

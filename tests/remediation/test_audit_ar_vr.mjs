@@ -54,17 +54,17 @@ console.log('PASS: the iPhone AR file is bounded before and after it is made, an
 // ── Starting AR or VR ──
 const x0=source.indexOf('  async function enterXR(mode){'),x1=source.indexOf('renderer.setAnimationLoop(()=>renderer.render(scene,camera));\n  }',x0)+'renderer.setAnimationLoop(()=>renderer.render(scene,camera));\n  }'.length;
 assert.ok(x0>0&&x1>x0,'the XR start is found');
-const xr=async(mode,{request='ok',setSession='ok',features=['local-floor','dom-overlay']}={})=>{
+const xr=async(mode,{request='ok',setSession='ok',features=['local-floor','dom-overlay'],current=()=>true}={})=>{
   const body=[],asked=[],log=[];let ended=0,endListener=null;
   const el=()=>({style:{},children:[],append(...n){this.children.push(...n);},remove(){const i=body.indexOf(this);if(i>=0)body.splice(i,1);}});
   const session={enabledFeatures:features,end:async()=>{ended++;endListener?.();},addEventListener:(type,fn)=>{if(type==='end')endListener=fn;}};
   const v=()=>({clone(){return v();},copy(){},set(){},setScalar(){}});
-  const context=vm.createContext({mode,walk:null,stopWalk(){},refiner:{pause(){}},insideCamera:null,size:{x:20,z:30},center:{x:0,z:0},floor:0,
+  const context=vm.createContext({mode,current,disposed:false,walk:null,stopWalk(){},refiner:{pause(){}},insideCamera:null,size:{x:20,z:30},center:{x:0,z:0},floor:0,
     presentation:{visible:true},scene:{background:'sky',fog:'fog'},holder:{position:v(),scale:v()},camera:{},
     THREE:{Vector3:class{}},resize(){},home(){log.push('home');},
     document:{createElement:el,body:{append:n=>body.push(n)}},
     navigator:{xr:{requestSession:async(m,o)=>{asked.push([m,o]);if(request!=='ok')throw new Error('NotSupportedError');return session;}}},
-    renderer:{xr:{enabled:false,setReferenceSpaceType:t=>log.push('space:'+t),setSession:async()=>{if(setSession!=='ok')throw new Error('setSession');}},setAnimationLoop:f=>log.push(f?'loop':'stop'),render(){}}});
+    renderer:{xr:{enabled:false,setReferenceSpaceType:t=>log.push('space:'+t),setSession:async()=>{if(setSession==='end')return session.end();if(setSession!=='ok')throw new Error('setSession');}},setAnimationLoop:f=>log.push(f?'loop':'stop'),render(){}}});
   vm.runInContext(source.slice(x0,x1)+'\nglobalThis.enterXR=enterXR;',context);
   let error=null;try{await context.enterXR(mode);}catch(e){error=e;}
   return {error,body,asked,log,session,ended:()=>ended,context};
@@ -86,6 +86,22 @@ const xr=async(mode,{request='ok',setSession='ok',features=['local-floor','dom-o
   const vr=await xr('immersive-vr');
   assert.equal(JSON.stringify(vr.asked[0][1]),JSON.stringify({optionalFeatures:['local-floor']}),'VR asks as before');
   assert.equal(vr.body[0].children[0].textContent,'إنهاء الواقع الافتراضي');
+  vr.context.disposed=true;
+  await vr.session.end();
+  assert.equal(vr.body.length,0);
+  assert.ok(!vr.log.includes('home'),'a disposed viewer is not revived on session end');
+  const early=await xr('immersive-vr',{setSession:'end'});
+  assert.equal(early.error,null);
+  assert.equal(early.ended(),1);
+  assert.ok(!early.log.includes('loop'),'a session ended during setup never restarts rendering');
+  for(const movedAt of [1,2]){
+    let check=0;
+    const stale=await xr('immersive-vr',{current:()=>++check<movedAt});
+    assert.equal(stale.error,null);
+    assert.equal(stale.ended(),1,'a late permission or renderer leaves the session');
+    assert.equal(stale.body.length,0);
+    assert.ok(!stale.log.includes('loop'),'no stale model is rendered');
+  }
 
   const refused=await xr('immersive-ar',{request:'no'});
   assert.ok(refused.error,'a refused start is told');

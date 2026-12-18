@@ -480,9 +480,26 @@
       location.replace("/?signin=1&signed_out=1");
     });header.appendChild(b);
   }
+  // The form is already on screen while the workspace modules delay
+  // DOMContentLoaded. Opening the email fields is local. Keep submission
+  // unavailable until the normal authentication handlers are installed.
+  var emailToggle=byId("acsAuthEmailToggle");
+  function openEmail(){
+    if(busy)return;
+    emailExpanded=true;
+    setMode(mode);
+    if(!onEntry){
+      setBusy(true);
+      setStatus("جارٍ تجهيز تسجيل الدخول…",false);
+    }
+    byId("lgEmail").focus();
+  }
+  if(emailToggle&&!guestEntry&&!officialSignin&&!callbackHash&&!googleCallback&&!hasStoredKey(SESSION_KEY))
+    emailToggle.addEventListener("click",openEmail);
   function authInit(callback){
     onEntry=callback;
     if(guestEntry){onEntry({mode:"guest",name:"ضيف · محلي"});return;}
+    if(emailExpanded){setBusy(false);setStatus("",false);}
     setMode("signin");
     if(entryQuery.get("account_deleted")==="1"){
       setStatus("حُذف حسابك وكل مشاريعه وملفاتها نهائيًا.",false);
@@ -498,7 +515,7 @@
     if(form)form.addEventListener("submit",function(e){e.preventDefault();submit();});
     else byId("lgGo").addEventListener("click",submit);
     var google=byId("acsAuthGoogle");if(google)google.addEventListener("click",startGoogle);
-    var emailToggle=byId("acsAuthEmailToggle");if(emailToggle)emailToggle.addEventListener("click",function(){if(busy)return;emailExpanded=true;setMode(mode);byId("lgEmail").focus();});
+    emailToggle=byId("acsAuthEmailToggle");if(emailToggle)emailToggle.addEventListener("click",openEmail);
     window.addEventListener("pageshow",function(e){
       if(e.persisted&&googleNavigation){googleNavigation=false;forgetGoogle();setBusy(false);setStatus("يمكنك المحاولة باستخدام Google مرة أخرى.",false);}
       if(e.persisted&&officialSignin)setStatus("",false);

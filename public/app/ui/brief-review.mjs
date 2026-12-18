@@ -1,3 +1,4 @@
+import {installDecisions} from './brief-decisions.mjs';
 import {analyzeBrief,asciiNumberText,buildBriefProgram,buildStatedProgram,ENTRANCE_METRIC,metricLabels,normalizeNumberText,requirementKey,requirementLabel,SHAPE_METRIC,SIZE_METRIC,SIZE_LABELS,sizeKinds,sizeText} from '../core/brief-program.mjs';
 import {requirementMetrics} from '../generated/requirement-metrics.mjs';
 
@@ -101,7 +102,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
     cell.append(caption,field);buildingRow.append(cell);
   }
   $('cwLevels').closest('.cw-fields').after(buildingRow);
-  let analysis=null,savedRequirements=[];
+  let analysis=null,savedRequirements=[],guestCopy=null;
   function el(tag,text,parent,cls){const node=document.createElement(tag);if(text!=null)node.textContent=text;if(cls)node.className=cls;if(parent)parent.append(node);return node;}
   const brief=$('cwBrief');
   const starterGroup=el('fieldset',null,null,'cw-brief-starters');
@@ -259,57 +260,19 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
   // Keep decisions in the visible owner text shared by both generators and saved drafts.
   const choices=el('section',null,null,'cw-brief-review');choices.id='cwClarifications';
   read.before(choices);choices.hidden=true;
-  function clarify(){
-    choices.replaceChildren();choices.hidden=true;
-    const t=brief.value.replace(/[ً-ْـ]/g,'').replace(/[أإآ]/g,'ا');
-    function ask(question,answers){
-      if(choices.hidden){
-        choices.hidden=false;
-        el('h3','قبل التصميم',choices);
-        el('p','اختياري. اضغط إجابتك لإضافتها إلى نهاية وصفك، ويمكنك تعديلها هناك.',choices,'cw-muted');
-      }
-      const card=el('article',null,choices,'cw-brief-candidate');
-      el('strong',question,card);
-      for(const [label,answer,scope] of answers){
-        const b=el('button',label,card);b.type='button';
-        b.addEventListener('click',()=>{
-          const next=brief.value+'\n'+answer+'.',limit=briefLimit();
-          if(Number.isInteger(limit)&&briefLength(next)>limit){onError(new Error(overLimitText(briefLength(next),limit)));return;}
-          brief.value=next;
-          brief.dispatchEvent(new Event('input',{bubbles:true}));
-          if(scope&&$('cwUnits')&&$('cwUnitsScope')){
-            $('cwUnits').value=flats[0];$('cwUnitsScope').value=scope;
-            $('cwUnits').dispatchEvent(new Event('change',{bubbles:true}));
-            draft();
-          }
-          brief.focus?.();
-          readBrief();
-        });
-      }
+  const decisions=installDecisions(choices,brief,{
+    context:()=>({units:$('cwUnits')?.value,levels:$('cwLevels')?.value}),
+    onScope(n,scope){
+      if(!$('cwUnits')||!$('cwUnitsScope'))return;
+      $('cwUnits').value=String(n);$('cwUnitsScope').value=scope;
+      $('cwUnits').dispatchEvent(new Event('change',{bubbles:true}));
+    },
+    validate(next){
+      const limit=briefLimit();
+      if(Number.isInteger(limit)&&briefLength(next)>limit)throw new Error(overLimitText(briefLength(next),limit));
     }
-    if(/مجلس/.test(t)&&/سفرة|غرفة (ال)?طعام|صالة (ال)?طعام/.test(t)&&
-        !/مقلط|(?:طعام|سفرة).{0,18}(?:عائل|اسر|ضيوف|رجال|مشترك|مجلس)|مجلس.{0,25}(?:باب|متصل|مباشر|ممر).{0,16}(?:طعام|سفرة)|(?:بدون|لا اريد|دون|بلا|ما ابغى|ما ابي|لا احتاج) (?:ال)?(?:مجلس|سفرة|غرفة طعام|صالة طعام)/.test(t))
-      ask('من يستخدم غرفة الطعام؟',[
-        ['الضيوف','غرفة الطعام للضيوف بباب مباشر من المجلس'],
-        ['العائلة فقط','غرفة الطعام للعائلة فقط واسمها في المخطط سفرة العائلة'],
-        ['مشتركة','غرفة الطعام مشتركة مع مسار من المجلس لا يمر بصالة العائلة']]);
-    if(/مستودع|مخزن/.test(t)&&/استلام/.test(t)&&/شحن|تحميل/.test(t)&&!/(?:منفصل|مشترك|متقابل|نفس الجهة|جهة واحدة|شمال|جنوب|شرق|غرب)/.test(t))
-      ask('كيف توزّع الاستلام والشحن؟',[
-        ['ساحة مشتركة','ساحة مشتركة للاستلام والشحن'],
-        ['ساحتان متقابلتان','ساحتان متقابلتان للاستلام والشحن']]);
-    const flats=Array.from(asciiNumberText(t).matchAll(/(\d+)\s*شقق/g),m=>m[1]);
-    if(flats.length===1&&Number(flats[0])>0&&!$('cwUnits')?.value&&!/(?:لكل|في كل|بالدور|لكل من|اجمال|مجموع|كامل المبنى|لكامل|الدور الواحد|شقق في الدور)/.test(t))
-      ask('عدد الشقق المذكور لأي جزء؟',[
-        ['المبنى كله','عدد الشقق المذكور إجمالي لكامل المبنى','total'],
-        ['كل دور','عدد الشقق المذكور لكل دور','per_level']]);
-    if(/(?:فيلا|فيللا|فله|فلة|بيت مستقل|منزل مستقل|مستودع|عمارة)/.test(t)&&
-        !/(?:سور|اسوار|سياج|محاط بجدار|ارض مفتوحة|دون احاطة)/.test(t)&&
-        !/(?:شقة داخل|داخل عمارة|داخل فيلا|مستودع صغير داخل)/.test(t))
-      ask('كيف تريد حدود الأرض؟',[
-        ['سور وبوابات','أريد سورًا على حدود الأرض مع بوابات عند المداخل، دون إغلاق مسارات المشاة والمركبات'],
-        ['بدون سور','أريد حدود الأرض مفتوحة بدون سور']]);
-  }
-  brief.addEventListener('input',clarify);
+  });
+  const clarify=decisions.render;
   function syncCount(){
     const length=briefLength(brief.value),limit=briefLimit();
     const near=Number.isInteger(limit)&&length>=limit*0.9,over=Number.isInteger(limit)&&length>limit;
@@ -329,7 +292,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
     buildingWidth:$('cwBldWidth').value,buildingDepth:$('cwBldDepth').value,units:$('cwUnits')?.value??'',unitsScope:$('cwUnitsScope')?.value??'',rows:rows(),savedRequirements,siteOptional:siteOptional()===true};}
   function draft(){
     const data=input();
-    try{localStorage.setItem(storageKey(),JSON.stringify({brief:data.brief,type:data.type,w:data.width,d:data.depth,levels:data.levels,bw:$('cwBldWidth').value,bd:$('cwBldDepth').value,rows:data.rows,savedRequirements,starterFields:[...linkedFields],designerExample:routed?.id||null}));}catch(e){}
+    try{localStorage.setItem(storageKey(),JSON.stringify({brief:data.brief,decisions:decisions.snapshot(),type:data.type,w:data.width,d:data.depth,levels:data.levels,bw:$('cwBldWidth').value,bd:$('cwBldDepth').value,rows:data.rows,savedRequirements,starterFields:[...linkedFields],designerExample:routed?.id||null}));}catch(e){}
     $('cwConfirmed').checked=false;
   }
   function add(data={}){
@@ -476,13 +439,23 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
     draft();
   });
   return {
-    program(){try{const data=input();if(!data.brief.trim())data.brief=planBrief()||'';return buildBriefProgram(data);}catch(e){showQuestions();throw e;}},
+    offerGuestCopy(text){
+      const box=guestCopy=el('details',null,starterGroup);
+      el('summary','وصف الزائر متاح للنسخ. احتفظنا بوصف مشروعك الحالي.',box);
+      const copy=el('textarea',null,box);
+      copy.readOnly=true;copy.value=text;copy.setAttribute('aria-label','وصف الزائر للنسخ');
+      const close=el('button','إغلاق وحذف هذه النسخة',box);close.type='button';
+      close.addEventListener('click',()=>box.remove());
+    },
+    checkDesign:decisions.check,
+    program(){try{decisions.check({quick:true});const data=input();if(!data.brief.trim())data.brief=planBrief()||'';return buildBriefProgram(data);}catch(e){showQuestions();throw e;}},
     // The plot and floors the client stated, for a full design (review #1): the brief's
     // explicit numbers, and the step ١ fields when they are shown (``fields``).
     stated(brief,fields){return buildStatedProgram({brief,...(fields?{width:$('cwWidth').value,depth:$('cwDepth').value,levels:$('cwLevels').value}:{})});},
     // Confirmed values from another reader (the smart-reading card): fields or requirement rows.
     useValues(values){for(const value of values)apply(value);},
     fill(data,typology){
+      guestCopy?.remove();guestCopy=null;
       let saved=null;try{saved=JSON.parse(localStorage.getItem(storageKey())||'null');}catch(e){}
       linkedFields=new Set(starterFieldIds.filter(id=>Array.isArray(saved?.starterFields)&&saved.starterFields.includes(id)));
       routed=briefStarters.find(starter=>!starter.type&&starter.id===saved?.designerExample&&typeof saved?.brief==='string'&&saved.brief.trim())||null;
@@ -504,7 +477,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
         if(typology==='warehouse')$('cwType').value='warehouse';
       }
       // Restoring a local draft or cloud revision is not a fresh confirmation.
-      showStarters();syncRoute();syncReady();syncCount();clarify();$('cwConfirmed').checked=false;showQuestions();
+      showStarters();syncRoute();syncReady();syncCount();decisions.restore(saved?.decisions);$('cwConfirmed').checked=false;showQuestions();
     },
     // The examples ACS keeps a ready design for (ids, from the workspace's ``ready_examples``);
     // ``opened``: the labels of those already saved in this project; ``hasDesign``: this

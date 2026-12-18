@@ -727,3 +727,7 @@ body.acs-member-open #designWorkspace[hidden] > :not(dialog):not(#cwToast) { dis
 #designWorkspace #cwClarifications .cw-brief-candidate{display:flex;flex-wrap:wrap;gap:8px;margin-block:10px}
 #designWorkspace #cwClarifications strong{flex-basis:100%;margin:0}
 #designWorkspace #cwClarifications button{min-height:44px;flex:1 1 108px;white-space:normal}
+#designWorkspace #cwClarifications :is(p,details){flex-basis:100%;min-width:0;overflow-wrap:anywhere;margin-block:4px}
+#designWorkspace #cwClarifications summary{cursor:pointer;padding-block:10px}
+#designWorkspace #cwClarifications ul{padding-inline-start:20px;overflow-wrap:anywhere}
+#designWorkspace #cwClarifications input{width:100%;box-sizing:border-box}

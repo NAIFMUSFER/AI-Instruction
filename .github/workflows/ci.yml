@@ -772,6 +772,7 @@ jobs:
                    tests/remediation/test_logging.py \
                    tests/remediation/test_ai_cost_measure.py \
                    tests/remediation/test_spend_ledger_wiring.py \
+                   tests/remediation/test_workspace_job_lifecycle.py \
                    tests/remediation/test_designer_spend_steps.py \
                    tests/remediation/test_privacy_boundary.py \
                    tests/remediation/test_build_metadata.py \
@@ -1328,6 +1329,9 @@ jobs:
             tests/remediation/test_review_only_build.cjs \
             tests/remediation/test_auth_fixture_waits.cjs \
             tests/remediation/test_audit_frontend_brief.mjs \
+            tests/remediation/test_quickgen_brief.mjs \
+            tests/remediation/test_audit_dimension_scope.mjs \
+            tests/remediation/test_brief_decisions.mjs \
             tests/remediation/test_audit_frontend_guards.js \
             tests/remediation/test_audit_frontend_panels.js \
             tests/remediation/test_audit_frontend_vertical.cjs \

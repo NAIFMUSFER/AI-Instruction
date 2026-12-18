@@ -71,8 +71,7 @@ async function studio(){
   await Promise.all([page.waitForURL(url=>new URL(url).searchParams.get('signin')==='1'),designer.click()]);
   const carried=await page.evaluate(()=>({session:sessionStorage.getItem('acs_carry_brief'),local:JSON.parse(localStorage.getItem('acs_carry_brief')||'null')}));
   assert.equal(carried.session,brief,'C: this tab carries the brief to sign-up');
-  assert.equal(carried.local?.brief,brief,'C: and, for the tab a confirmation e-mail opens, this browser keeps a dated copy');
-  assert.ok(Date.now()-carried.local.at<120e3);
+  assert.equal(carried.local,null,'no unbound copy for a different account');
   // F: an empty revision.
   await open();
   await page.locator('#descText').fill(BASE+'بدرج مركزي ومطبخ 5.75 × 5.50 م صافيًا');

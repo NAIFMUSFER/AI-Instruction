@@ -14,6 +14,22 @@ body.acs-guest-software::after { display:none!important; }
 #guestSoftwareStudio h1 { font-size:clamp(22px,3vw,36px); }
 #guestSoftwareStudio h2 { font-size:1.4rem; }
 #guestSoftwareStudio form { display:grid; gap:12px; }
+/* Keep the shared review readable on the software studio's light background
+   even if the guest has chosen a dark device theme. */
+#guestSoftwareStudio #guestClarifications {
+  width:100%;
+  min-width:0;
+  margin-block:0;
+  --ui-primary-soft:#e2eee8;
+  --ui-surface:#faf9f4;
+  --ui-text:#21362e;
+  --ui-link:#255541;
+  --ui-warn-text:#853d26;
+  --ui-warn-bg:#fff4ea;
+  --ui-focus:#367da1;
+}
+#guestSoftwareStudio #guestClarifications :is(button,input) { color:#244038; background:#fffdf6; border-color:#7d8487; }
+#guestSoftwareStudio #guestClarifications p { margin-block:6px; }
 #guestSoftwareStudio label { font-weight:600; }
 #guestSoftwareStudio textarea { box-sizing:border-box; width:100%; min-height:6rem; padding:12px; border:1px solid #8f9b8f; border-radius:8px; background:white; color:#182f29; font:inherit; resize:vertical; }
 #guestSoftwareStudio button,#guestSoftwareStudio select { min-height:44px; padding:7px 13px; border:1px solid #a5afa4; border-radius:8px; background:#fffdf6; font:inherit; color:#244038; cursor:pointer; }

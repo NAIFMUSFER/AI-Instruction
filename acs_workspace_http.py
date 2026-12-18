@@ -36,6 +36,7 @@ ROUTE = re.compile(r"^/v1/projects/([0-9a-f-]+)/workspace(?:(?P<source>/plan-sou
 WORKER_ID = str(uuid.uuid4())
 ACTIVE_JOBS = set()
 ACTIVE_PROJECTS = {}  # project_id -> the one job_id admitted or running for it
+ADMITTING = {}  # (project_id, job_id) -> event, never another caller's receipt
 PAID_TASKS = set()
 # FB-02: a job the money ledger stopped before its next AI request (the day's
 # limit, or the ledger did not answer) keeps what it did, like one stopped at
@@ -996,6 +997,46 @@ def _read_job(store, project_id, job_id):
     return rows[0] if rows else None
 
 
+def _resume_successor(store, project_id, actor_id, source_id):
+    """Look for a committed child receipt, never a reservation or a denied start.
+    The partial unique index also arbitrates simultaneous inserts by two servers."""
+    rows = store._request("GET", "/rest/v1/acs_workspace_jobs?project_id=eq." + project_id
+                          + "&created_by=eq." + actor_id + "&resume_command->>resume_job_id=eq." + source_id
+                          + "&select=id&limit=1")
+    if not isinstance(rows, list) or (rows and (not isinstance(rows[0], dict) or not rows[0].get("id"))):
+        raise PlanError("STORE_UNAVAILABLE", "تعذّر التحقق من حالة الاستئناف.")
+    return rows[0]["id"] if rows else None
+
+
+async def _current_job_view(store, project_id, actor_id, row):
+    result = _job_view(row)
+    if result["job"]["can_resume"]:
+        child = await asyncio.to_thread(_resume_successor, store, project_id, actor_id, row["id"])
+        if child:
+            result["job"].update(can_resume=False, resumed_by=child,
+                                 error_message="سبق استئناف هذه المهمة. افتح أحدث حالة للمشروع للمتابعة.")
+    return result
+
+
+async def _reattach_job(store, project_id, actor_id, job_id, fingerprint, *, local=True):
+    """A concurrent request may only read its own matching receipt. The first
+    request owns the hold even before it has inserted the job. Sharing that hold
+    could count quota twice or release it while a different worker is spending."""
+    event = ADMITTING.get((project_id, job_id)) if local else None
+    if event is not None:
+        try:
+            await asyncio.wait_for(event.wait(), timeout=5)
+        except asyncio.TimeoutError:
+            pass
+    prior = await asyncio.to_thread(_read_job, store, project_id, job_id)
+    if not prior:
+        raise PlanError("GENERATION_IN_PROGRESS",
+                        "لم يتأكد بدء المهمة الأولى بعد. حدّث حالة المشروع قبل المتابعة. لم يبدأ طلب إضافي.")
+    if prior.get("input_hash") != fingerprint:
+        raise PlanError("STALE_REVISION", "معرّف المهمة مستخدم لطلب مختلف. لم يبدأ طلب إضافي.")
+    return await _current_job_view(store, project_id, actor_id, prior)
+
+
 def _reuse_design_reading(store, project_id, actor_id, command, options, job_id, fingerprint):
     """A designer run that would read a file this owner's earlier run read for the
     same request: that run's saved design, as this project's new revision and a
@@ -1423,7 +1464,7 @@ class WorkspaceMiddleware:
         if prior:
             if prior.get("input_hash") != fingerprint:
                 raise PlanError("STALE_REVISION", "معرّف المهمة مستخدم لطلب مختلف؛ لم يبدأ توليد آخر.")
-            return _job_view(prior)
+            return await _current_job_view(store, project_id, actor_id, prior)
         _refuse_while_draining()      # D4-05: a deploy is stopping this process
         # Its worker runs with this token: before any row, quota or provider call.
         _job_token_check(scope)
@@ -1438,12 +1479,16 @@ class WorkspaceMiddleware:
         # (another tab, a second resume of the same failed job) can never be
         # saved: its provider spend would always be wasted. Check and reserve
         # happen with no await in between, so concurrent requests cannot both
-        # pass. Process-local: valid under the declared single-instance invariant.
+        # pass. The ledger also guards the same job across different processes.
+        if ACTIVE_PROJECTS.get(project_id) == job_id:
+            return await _reattach_job(store, project_id, actor_id, job_id, fingerprint)
         if ACTIVE_PROJECTS.setdefault(project_id, job_id) != job_id:
             raise PlanError("GENERATION_IN_PROGRESS", "توجد مهمة توليد أو تعديل جارية لهذا المشروع. تابعها حتى تنتهي ثم افتح آخر نسخة؛ لم يُرسل أي طلب إلى مزود النموذج.")
+        ADMITTING[project_id, job_id] = asyncio.Event()
         try:
             return await self._admit(store, project_id, actor_id, command, job_id, fingerprint)
         finally:
+            ADMITTING.pop((project_id, job_id)).set()
             if job_id not in ACTIVE_JOBS and ACTIVE_PROJECTS.get(project_id) == job_id:
                 ACTIVE_PROJECTS.pop(project_id, None)
 
@@ -1461,13 +1506,16 @@ class WorkspaceMiddleware:
         if prior:
             if prior.get("input_hash") != fingerprint:
                 raise PlanError("STALE_REVISION", "معرّف المهمة مستخدم لطلب مختلف؛ لم يبدأ تصميم آخر.")
-            return _job_view(prior)
+            return await _current_job_view(store, project_id, actor_id, prior)
         _refuse_while_draining()      # D4-05: a deploy is stopping this process
         before = await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)
         if before.head != command.get("expected_head"):
             raise PlanError("STALE_REVISION", "افتح آخر نسخة قبل التصميم.")
+        if ACTIVE_PROJECTS.get(project_id) == job_id:
+            return await _reattach_job(store, project_id, actor_id, job_id, fingerprint)
         if ACTIVE_PROJECTS.setdefault(project_id, job_id) != job_id:
             raise PlanError("GENERATION_IN_PROGRESS", "توجد مهمة جارية لهذا المشروع. تابعها حتى تنتهي.")
+        ADMITTING[project_id, job_id] = asyncio.Event()
         held, opened = None, False
         try:
             running = await asyncio.to_thread(store._request, "GET",
@@ -1508,6 +1556,8 @@ class WorkspaceMiddleware:
             # first (DESIGNER.raise_paused), and the run's end settles it at its cost.
             held = await asyncio.to_thread(SPEND.reserve, store, SPEND.hold_key("job", job_id), "designer",
                                            actor_id, DESIGNER.first_hold_cents(), job_id)
+            if held["again"]:
+                return await _reattach_job(store, project_id, actor_id, job_id, fingerprint, local=False)
             # Counted in this process first, then in the shared counters every
             # instance reads (acs_rate_limit.SharedWindows, the member's own token).
             # FB-15: a «needs repair» quick job is given back to these windows too.
@@ -1566,12 +1616,27 @@ class WorkspaceMiddleware:
             LOG.info("designer_job_started", request_id=job_id)
             return _job_view(dict(row, **update))
         finally:
+            ADMITTING.pop((project_id, job_id)).set()
             if held is not None and not opened and not held["again"]:
                 await asyncio.to_thread(SPEND.release, store, held["hold"], "designer")
             if ACTIVE_PROJECTS.get(project_id) == job_id:
                 ACTIVE_PROJECTS.pop(project_id, None)
 
     async def _admit(self, store, project_id, actor_id, command, job_id, fingerprint):
+        source = None
+        if "resume_job_id" in command:
+            source_id = _id(command["resume_job_id"])
+            source = await asyncio.to_thread(_read_job, store, project_id, source_id)
+            if not source or not _job_view(source)["job"]["can_resume"]:
+                raise PlanError("INVALID_RESUME", "لا توجد مرحلة محفوظة قابلة للاستئناف.")
+            child = await asyncio.to_thread(_resume_successor, store, project_id, actor_id, source_id)
+            if child == job_id:
+                return await _reattach_job(store, project_id, actor_id, job_id, fingerprint, local=False)
+            if child:
+                raise PlanError("STALE_REVISION", "سبق استئناف هذه المهمة. افتح أحدث حالة للمشروع للمتابعة.")
+            SERVICE.check_resume_binding(source, command)
+            if source.get("provider_calls", 0) >= command["max_provider_calls"]:
+                raise PlanError("INVALID_RESUME", "لم يتبقّ طلب ضمن الحد الذي اخترته للاستئناف.")
         if command.get("source_id"):
             options, rows = SOURCES.read_options(command), []
             for floor in options["floors"]:
@@ -1585,16 +1650,18 @@ class WorkspaceMiddleware:
         path = _spend_path(command)
         held = await asyncio.to_thread(SPEND.reserve, store, SPEND.hold_key("job", job_id), path, actor_id,
                                        SPEND.CEILING_CENTS[path], job_id)
+        if held["again"]:
+            return await _reattach_job(store, project_id, actor_id, job_id, fingerprint, local=False)
         started = False
         try:
-            view = await self._admit_held(store, project_id, actor_id, command, job_id, fingerprint, held)
+            view = await self._admit_held(store, project_id, actor_id, command, job_id, fingerprint, held, source)
             started = view.pop("_started", False)
             return view
         finally:
             if not started and not held["again"]:
                 await asyncio.to_thread(SPEND.release, store, held["hold"], path)
 
-    async def _admit_held(self, store, project_id, actor_id, command, job_id, fingerprint, held):
+    async def _admit_held(self, store, project_id, actor_id, command, job_id, fingerprint, held, source):
         # Reuse the deployment's shared admission limiter. Job reattachment above
         # consumes no generation quota and never creates another provider request.
         # The member's store carries the count to the counters every instance
@@ -1623,10 +1690,7 @@ class WorkspaceMiddleware:
                "input_hash": fingerprint, "expected_head": command.get("expected_head"),
                "worker_id": WORKER_ID, "state": "RUNNING",
                "resume_command": command, "phase":"UNDERSTANDING"}
-        if command.get("resume_job_id"):
-            source = await asyncio.to_thread(_read_job, store, project_id, _id(command["resume_job_id"]))
-            if not source or not _job_view(source)["job"]["can_resume"]:
-                raise PlanError("INVALID_RESUME", "لا توجد مرحلة محفوظة قابلة للاستئناف.")
+        if source is not None:
             row.update(checkpoint=source.get("checkpoint") or {"kind":"start"}, provider_calls=source.get("provider_calls",0), phase=source.get("phase"))
         inserted = await asyncio.to_thread(_insert_job, store, project_id, row)
         if not isinstance(inserted, list):
@@ -1635,7 +1699,7 @@ class WorkspaceMiddleware:
             prior = await asyncio.to_thread(_read_job, store, project_id, job_id)
             if not prior or prior.get("input_hash") != fingerprint:
                 raise PlanError("PROJECT_ACCESS_DENIED", "المهمة غير متاحة لهذا المشروع.")
-            return _job_view(prior)
+            return await _current_job_view(store, project_id, actor_id, prior)
         JOB_HOLDS[job_id] = _job_hold(held)
         task = asyncio.create_task(self._finish(store, project_id, actor_id, command))
         self.tasks.add(task)
@@ -1910,7 +1974,7 @@ class WorkspaceMiddleware:
                 if SERVICE.generated_version(row) is not None or SERVICE.proposal_of(row) is not None:
                     ws = await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)
                     row = dict(row, adopted_revision_id=_adoption(ws, row["id"]))
-                result = _job_view(row)
+                result = await _current_job_view(store, project_id, actor_id, row)
             elif action == "adopt_generated":
                 # Owner's explicit choice. No quota and no provider request: the
                 # version was already paid for by its job.

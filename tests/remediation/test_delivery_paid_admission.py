@@ -110,6 +110,9 @@ class DeliveryAdmission(unittest.TestCase):
                  patch.object(WORK.SERVICE, 'workspace', return_value=SimpleNamespace(head=None)), \
                  patch.object(WORK.RL, 'default_limiter') as limiter:
                 for allowed in (False, True):
+                    # Exercise the limiter on a new day, independent of any
+                    # previous job with the same synthetic UUID.
+                    WORK.SPEND.MEMORY.reset()
                     limiter.return_value.check.return_value = {'allowed': allowed, 'degraded': True}
                     with self.assertRaises(PlanError) as ctx:
                         await middleware._start({}, object(), PROJECT, ACTOR, command)

@@ -2530,6 +2530,11 @@ function warehouseFromText(txt, W, D, opt){
     found.splice(at<0?found.length:at,0,Object.assign({},Zd,{clause:whClauseAt(t,m.index),prepOnly:true}));
     break;
   }
+  // A yard requested inside a stated lot cannot silently become an extra
+  // strip outside the lot, or disappear in the caller's example fallback.
+  const insideYard=/ساح[ةه]\s+داخل\s+(?:ال)?[أا]رض|yard\s+inside\s+(?:the\s+)?plot/i.test(t);
+  if(!found.length && insideYard)
+    warehouseAsk('طلبت ساحة داخل الأرض. حدّد عمق الساحة وجهتها وأرصفة الاستلام أو الشحن المطلوبة، حتى نحسب المساحة المتاحة للمبنى داخل الأرض.',['yard']);
   if(!found.length) return null;
   const cold=found.find(f=>f.id==='cold_storage'), pal=found.find(f=>f.id==='pallet_storage');
   if(cold&&pal&&/مستودع|warehouse/i.test(cold.clause)){ found.splice(found.indexOf(pal),1); cold.ar='تخزين بالتات مبرّد'; }
@@ -2581,6 +2586,19 @@ function warehouseFromText(txt, W, D, opt){
   // الاتجاه: يُحسب التخطيط والاستلام شمالاً ثم يُدار إلى جهته الفعلية.
   // The side asked for the offices («والمكاتب في الجهة الشرقية»), read from their own clause
   // (round 4, A: «المكاتب» was not read, and the side was dropped without a word).
+  // A label in ZONE_LIB describes one kind, not one instance. Keep the
+  // count next to its noun, never take a building dimension as that count.
+  const officeCounts=new Set();
+  const officePattern=new RegExp('(?<![\\p{L}\\p{N}.×])و?(?:(\\d+(?:\\.\\d+)?|'+Object.keys(AR_NUM).join('|')+')\\s+(?:مكاتب|offices?)|مكتبين|مكتبان)(?![\\p{L}\\p{N}])','giu');
+  for(const m of t.matchAll(officePattern)){
+    if(negatedAt(cmap,m.index)) continue;
+    officeCounts.add(!m[1]?2:AR_NUM[m[1]]??Number(m[1]));
+  }
+  const officeCount=officeCounts.size?[...officeCounts][0]:1;
+  if(officeCounts.size>1 || !Number.isInteger(officeCount) || officeCount<1)
+    warehouseAsk('ما العدد الإجمالي للمكاتب؟ اكتب عددًا صحيحًا واحدًا، أو اكتب «بدون مكاتب».',['offices']);
+  if(!officeCounts.size && hasZone('inventory_office') && /مكاتب|offices/i.test(t))
+    assume('افتراض: رسمنا مكتبًا واحدًا لأن عدد المكاتب غير محدد. اكتب العدد في الوصف لتغييره.');
   let officeSide=null;
   for(const m of t.matchAll(/(?:ال)?(?:مكاتب|مكتب|إدار[ةه]|ادار[ةه]|offices?)(?![\u0621-\u064A\u0671-\u06D3a-z])/gi)){
     if(negatedAt(cmap,m.index)) continue;
@@ -2607,7 +2625,15 @@ function warehouseFromText(txt, W, D, opt){
   if(Wb<15||Db<15) warehouseUnsupported('الأرض '+SW+'×'+SD+' م لا تتّسع لساحة شاحنات بعمق '+apron+' م أمام الأرصفة ومبنى صالح؛ يتبقّى للمبنى '+Math.max(0,whQ(Wb))+'×'+Math.max(0,whQ(Db))+' م. كبّر الأرض أو اجعل الاستلام والشحن على جهة واحدة أو اذكر عمق الساحة.');
   const odd=turns%2===1, Wc=odd?Db:Wb, Dc=odd?Wb:Db;
   const R=[];
-  const adm=found.filter(f=>f.adm);
+  if(insideYard && !hasShip && !hasRecv && !dims.building)
+    warehouseAsk('ما أبعاد المبنى داخل الأرض؟ اكتب عرض المبنى وعمقه بحيث تبقى مساحة للساحة.',['building_size']);
+  const adminKinds=found.filter(f=>f.adm);
+  // 4 m is needed by this template: the centred 1 m door must not overlap
+  // the window at 0.8 of the wall (its width is 0.35 of the wall).
+  if(officeCount>1 && hasZone('inventory_office') && (adminKinds.length-1+officeCount)*4>Dc)
+    warehouseUnsupported('لا يتّسع الشريط الإداري في هذا التوزيع لـ'+officeCount+' مكاتب مع فتحاتها. عدّل توزيع المكاتب أو أبعاد المبنى.');
+  const adm=adminKinds.flatMap(f=>f.id!=='inventory_office'||officeCount===1?[f]:
+    Array.from({length:officeCount},(_,i)=>({...f,id:f.id+(i?'_'+(i+1):''),ar:'مكتب '+(i+1)})));
   let ops=found.filter(f=>!f.adm);
   const sideCol=(shipCanon==='E'||shipCanon==='W')?shipCanon:null;
   const admSide=sideCol==='E'?'W':'E';
@@ -2836,7 +2862,7 @@ function warehouseFromText(txt, W, D, opt){
                 P('outlet',1.5,hz-0.4,0.40),P('switch',admW*0.3,hz-0.6,1.20)]};
       if(f.id==='it_server_room') ex.points.push(P('server',2,1),P('server',4,1),P('network',1,hz/2,0.40));
       if(f.id==='lockers') ex.stations=[{kind:'locker',x:0.6,z:0.4,count:Math.max(3,Math.floor(admW/0.98)),pitch:0.98,dir:'x'}];
-      if(f.id==='inventory_office'){ ex.stations=[{kind:'desk',x:1,z:1,count:Math.max(2,Math.floor(admW/2.6)),pitch:2.6,dir:'x'}];
+      if(f.role==='office'){ ex.stations=[{kind:'desk',x:1,z:1,count:Math.max(1,Math.floor(admW/2.6)),pitch:2.6,dir:'x'}];
         ex.windows=[{edge:inner,offset:whQ(hz*0.8),width:whQ(Math.min(3,hz*0.35)),sill:0.9,height:1.6}]; }
       const room=Object.assign({id:f.id,name:f.ar,rect:[ax,i*hz,admW,hz].map(whQ),role:f.role},ex);
       R.push(room);
@@ -2976,6 +3002,10 @@ function objectsFromText(txt){
     let m;
     while((m=re.exec(tl))!==null){
       const at = m.index + m[1].length, word = m[2];
+      // «٣ مكاتب» in a warehouse names rooms, already furnished by
+      // the office strip. Do not put three more desks in the loading hall.
+      if(ent.kind==='desk' && /مكاتب|مكتبين|مكتبان/.test(word) && /مستودع|warehouse/i.test(t)
+          && !/^(?:\s+(?:عمل|موظفين|خشب|ادراج|للعمل|للموظفين))/.test(t.slice(at+word.length))) continue;
       if(covered.some(c=> at < c[1] && at+word.length > c[0])) continue;  // موضع مُستهلَك
       covered.push([at, at+word.length]);
       if(negatedAt(cmap, at)){ if(!excluded.includes(ent.key)) excluded.push(ent.key); continue; }

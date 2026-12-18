@@ -1064,12 +1064,10 @@ async def understand_pdf(request: Request, file: UploadFile = File(...),
         checked = await _validate("validate_pdf", data)
     except UPLOAD.UploadRejected as exc:
         LOG.warn("upload_rejected", request_id=rid, endpoint="/v1/understand/pdf",
-                 error_code=exc.code, detail=getattr(exc, "detail", None),
-                 filename_label=UPLOAD.safe_filename_label(file.filename))
+                 error_code=exc.code, detail=getattr(exc, "detail", None))
         raise _upload_error(exc)
     text = checked["text"]
     LOG.info("upload_accepted", request_id=rid, endpoint="/v1/understand/pdf",
-             filename_label=UPLOAD.safe_filename_label(file.filename),
              pages=checked["pages"], chars=len(text),
              truncated=bool(checked.get("truncated")))
     try:

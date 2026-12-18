@@ -811,6 +811,29 @@ _PLOT_WORD = r"[وب]?(?:ال)?(?:ارض(?:ين|ان)?|قطعه\s+(?:ال)?ار�
 # brief-program.mjs sitePair reads a pair only right after the plot's word.
 _SIZE_WORD = r"(?:و|ب|ذات\s+)?(?:ال)?(?:مقاس|ابعاد|مساح)"
 _PLOT_GAP = (r"(?:(?![،,]|(?<![\w])وال(?!تي|ذي|مقاس|ابعاد|مساح))[^\n.؛]|[،,](?=\s*" + _SIZE_WORD + r"))")
+# «أرضي» introduces a dimension pair directly. «دور أرضي» names a storey,
+# never a plot. Keep this out of _PLOT_GAP so no distant room pair is picked up.
+_PLOT_TENS = {"عشر": 20, "ثلاث": 30, "اربع": 40, "خمس": 50, "ست": 60, "سبع": 70, "ثمان": 80, "تسع": 90}
+_TENS = r"(?:" + "|".join(_PLOT_TENS) + r")(?:ون|ين)"
+_PLOT_DIM = r"(?:" + NUM + "|(?:(?:" + _WORD + r")\s+و\s*)?" + _TENS + "|" + _WORD + ")"
+_PLOT_UNIT = r"(?:سم|سنتيمتر|cm|centimet(?:er|re)s?|مم|مليمتر|mm|millimet(?:er|re)s?|م|متر|مترا|امتار|m|met(?:er|re)s?)"
+_METRE_AFTER = re.compile(r"\s*(" + _PLOT_UNIT + r")(?![\w²2])", re.I)
+_DIRECT_PLOT = re.compile(_B + r"(?:و?ارضي|" + _PLOT_WORD + r"|plot|site)" + _E
+                          + r"\s*(?:ب?(?:مقاس|ابعاد)(?:ها|ات)?\s*)?[:=]?\s*(?P<a>" + _PLOT_DIM
+                          + r")\s*(?:م(?:تر)?\s*)?(?:[×x*]|\sفي\s)\s*(?P<b>" + _PLOT_DIM
+                          + r")(?:(?!\w)|(?=(?:" + _PLOT_UNIT + r"|قدم|اقدام|ft|feet|foot)(?!\w)))"
+                          + r"(?![.،,]\d|\s+و\s*(?:" + _TENS + r"|نصف|نص|ربع)(?!\w))"
+                          + r"(?!\s*(?:م\s*(?:2|²)|متر\s*مربع|%|(?:ال)?(?:دور|ادوار|طابق|طوابق|غرف|غرفه|شقق|شقه"
+                          + r"|محلات|محل|مكاتب|فصول)(?!\w)))")
+
+
+def _plot_value(word):
+    if word[:1].isdigit():
+        return float(word)
+    parts = re.split(r"\s+و\s*", word)
+    return sum(_WORDS.get(p) or _PLOT_TENS[p[:-2]] for p in parts)
+
+
 _PLOT = re.compile(_B + _PLOT_WORD + _E
                    + _PLOT_GAP + r"{0,60}?(?P<a>" + NUM + r")\s*(?:م(?:تر)?)?\s*(?:[^\d\n×xX*،.]{0,22})?[×xX*]\s*(?P<b>"
                    + NUM + r")(?!\d|\.\d)")   # «… على أرض 20×30.»: a full stop ends the side
@@ -925,12 +948,22 @@ def _plot(reader, stated):
         by = None
     if by and (m is None or by.start() < m.start()):
         m = by
+    direct = next((pair for pair in _DIRECT_PLOT.finditer(reader.low)
+                   if not re.search(r"(?:دور|طابق)\s+$", reader.low[max(0, pair.start()-16):pair.start()])), None)
+    if direct and (m is None or direct.start() < m.start()):
+        m = direct
     if m:
-        a, b = float(m.group("a")), float(m.group("b"))
+        a, b = _plot_value(m.group("a")), _plot_value(m.group("b"))
         end, feet, said = m.end(), _FEET.match(reader.low, m.end()), ""
         if feet:          # «أرض 60 × 80 قدم» is in feet, not metres (G-59)
             said = "%s × %s قدم = " % (_f(a), _f(b))
             a, b, end = round(a * FOOT_M, 2), round(b * FOOT_M, 2), feet.end()
+        else:
+            unit = _METRE_AFTER.match(reader.low, end)
+            if unit and _length_scale(unit.group(1)) != 1:
+                scale = _length_scale(unit.group(1))
+                said = "%s × %s %s = " % (_f(a), _f(b), unit.group(1))
+                a, b, end = round(a * scale, 6), round(b * scale, 6), unit.end()
         if 2 <= a <= 1000 and 2 <= b <= 1000:
             if trapezoid:     # «أرض شبه منحرف 20 × 30 م»: the pair is the rectangle ACS uses
                 area = _DEED_AREA.search(reader.low)
@@ -949,7 +982,6 @@ def _plot(reader, stated):
 # with no unit in metres or in feet (the page asks which, brief-program.mjs plotConflict).
 # One side alone leaves the brief's plot read, so it must be a side of that reading. Anything
 # else is refused before a design or a generation starts.
-_METRE_AFTER = re.compile(r"\s*(?:م|متر|مترا|امتار|m)(?![\w²2])")
 _SITE_WORDS = {"site_width_m": "عرض الأرض", "site_depth_m": "عمق الأرض"}
 
 
@@ -977,7 +1009,7 @@ def plot_conflict(brief, rows):
     readings = [list(sides)]
     span = plot.get("source_span") or {}
     unitless = "قدم" not in str(plot.get("shown")) and not plot.get("deed_m") \
-        and not re.search(r"\d\s*(?:م|متر|m)(?![\w²2])", plot.get("evidence") or "") \
+        and not re.search(r"\d\s*" + _PLOT_UNIT + r"(?![\w²2])", plot.get("evidence") or "", re.I) \
         and not _METRE_AFTER.match(brief[span.get("end", len(brief)):])
     if unitless:
         readings.append([round(v * FOOT_M, 2) for v in sides])
@@ -1008,18 +1040,11 @@ BASIS_AR = {"clear": "صافٍ بين الوجوه الداخلية للجدرا
 
 
 def _basis(reader, pos, gross=False):
-    """"centreline" when the owner's line (or a sentence about his sizes) says so,
-    in acs_room_dimensions' words, else "clear"."""
-    from acs_room_dimensions import says_centreline
-    start = reader.low.rfind("\n", 0, pos) + 1
-    end = reader.low.find("\n", pos)
-    line = reader.low[start:end if end >= 0 else len(reader.low)]
-    if says_centreline(line) or (gross and _GROSS.search(reader.low)):
+    """Room dimensions share their clause rules with the page. Areas may also include walls."""
+    from acs_room_dimensions import size_basis
+    if gross and _GROSS.search(reader.low):
         return "centreline"
-    for sentence in re.split(r"[.\n]", reader.low):
-        if re.search(r"مقاس|ابعاد|مساح", sentence) and (says_centreline(sentence) or (gross and _GROSS.search(sentence))):
-            return "centreline"
-    return "clear"
+    return size_basis(reader.low, pos)
 
 
 # FB-37 (D3-15): a size row keeps the room's own words — «مقلط 4 × 6» beside «غرفة طعام
@@ -1114,7 +1139,7 @@ def _sizes(reader):
         reader.add("stated_room_size_m", m.start(), end, "مقاس " + (title or label),
                    ("لا يقل عن " if least else "") + (in_feet if feet else "") + _pair(a, b) + " " + BASIS_AR[basis]
                    + ("" if count == 1 else "، لكل غرفة من %d" % count),
-                   round(a * b, 2), family=family, master=master or None, sides=[a, b], count=count, level=level,
+                   round2(a * b), family=family, master=master or None, sides=[a, b], count=count, level=level,
                    basis=basis, **({"title": title} if title else {}), **({"bound": "min"} if least else {}))
 
 
@@ -2032,9 +2057,13 @@ ABSENT_SHOWN = "لا يُرسم — كما في وصفك"
 ABSENT_ASKED = "لا يُرسم — كما في طلبك"
 ABSENT_KEPT = "يبقى كما في التصميم"
 # (key, label, words in the brief, kind): acs_room_words.json elements, rooms, majlis, storeys.
+# A generic exclusion («بدون مجلس») applies to any majlis. A men's or women's
+# majlis stays scoped to the corresponding named rule.
+_BARE_MAJLIS = r"(?<!\w)[وبل]?(?:ال)?مجلسا?(?!\w)(?!\s+(?:لل|ال)?(?:رجال|نساء|حريم|سيدات)(?!\w))"
 ABSENT_SPECS = tuple([(e["key"], e["label"], e["brief"], "element") for e in ROOM_WORDS["elements"]]
                      + [(r["key"], r["label"], r["brief"], "room") for r in ROOM_WORDS["rooms"]]
                      + [(r["key"], r["label"], r["brief"], "majlis") for r in ROOM_WORDS["majlis"]]
+                     + [("majlis", "المجلس", _BARE_MAJLIS, "majlis")]
                      + [(s["key"], s["label"], s["brief"], "storey") for s in ROOM_WORDS["storeys"]])
 _ABSENT_KIND = {key: kind for key, _, _, kind in ABSENT_SPECS}
 _ABSENT_LABEL = {key: label for key, label, _, _ in ABSENT_SPECS}
@@ -2348,6 +2377,14 @@ def _found(low):
             head = _WORD_PREFIX.search(low, max(0, m.start() - 4), m.start())
             start = m.start() - len(head.group(0)) if head else m.start()
             word = m.group(0)
+            # Ignore location references («ورا المجلس») and the next room
+            # after an excluded item («بدون القبو المجلس 6×5»).
+            if key == "majlis":
+                before = low[_word_start(low, max(0, start - 40)):start]
+                direct = _RULED_BEFORE.search(before)
+                if not (direct and not direct.group("gap") or _RULED_FILLED.search(before)
+                        or re.search(r"(?:^|\s)(?:اضف|ضف|مع|ابي|ابغي|اريد)\s+$", before)):
+                    continue
             if kind == "storey" and word.endswith(("ملحق", "ملاحق")) and (
                     _GROUND_ANNEX.match(low, m.end())
                     or (word in ("ملحق", "الملحق") and _ATTACHED.search(low[max(0, m.start() - 12):m.start()]))):
@@ -4211,7 +4248,7 @@ def absent_found(model, key):
         return "%s (%s)" % (label, "، ".join(levels[:4])) if levels else None
     if kind == "majlis":
         named = [r for _, r in _rooms(model) if in_family(r, "majlis")
-                 and re.search(_MAJLIS_NAMED[key]["design"], plain(_name(r)))]
+                 and (key == "majlis" or re.search(_MAJLIS_NAMED[key]["design"], plain(_name(r))))]
         return "%s («%s»)" % (label, _name(named[0]).strip()[:40]) if named else None
     if key == "pool":
         return label if _pools(model) else None
@@ -4472,9 +4509,9 @@ def _measure(model, row, used, brief):
             expected, "، ".join(str(n) for n in per)), (per[0] if len(set(per)) == 1 else None)
     if metric == "stated_space_present":
         key = row.get("key")
-        if key in _MAJLIS_NAMED:          # «مجلس رجال»، «مجلس نساء»: a majlis named for them
+        if key == "majlis" or key in _MAJLIS_NAMED:          # «مجلس رجال»، «مجلس نساء»: a majlis named for them
             majlis = [r for _, r in _rooms(model) if in_family(r, "majlis")]
-            if expected == 0 or any(re.search(_MAJLIS_NAMED[key]["design"], plain(_name(r))) for r in majlis):
+            if expected == 0 or (majlis if key == "majlis" else any(re.search(_MAJLIS_NAMED[key]["design"], plain(_name(r))) for r in majlis)):
                 return "ok", "", 1
             if majlis:
                 n = len(majlis)
@@ -4605,12 +4642,14 @@ def _levels_said(low):
     return {n for _, _, n in _found_levels(low, low)}
 
 
+def _length_scale(unit):
+    unit = unit or ""
+    return _SCALE.get(unit, 0.01 if unit.startswith("centimet") else 0.001 if unit.startswith("millimet") else 1)
+
+
 def _numbers_said(low):
     """The lengths the words ``low`` state, in metres."""
-    def scale(unit):
-        unit = unit or ""
-        return _SCALE.get(unit, 0.01 if unit.startswith("centimet") else 0.001 if unit.startswith("millimet") else 1)
-    return {round(float(m.group("n")) * scale(m.group("u")), 6) for m in _UNIT.finditer(low)}
+    return {round(float(m.group("n")) * _length_scale(m.group("u")), 6) for m in _UNIT.finditer(low)}
 
 
 def evidence_values(row):
@@ -4933,7 +4972,7 @@ def request_rows(text):
         if to:
             a, b = float(to.group("a")), float(to.group("b"))
             if 0.5 <= a <= 1000 and 0.5 <= b <= 1000:
-                row["sides"], row["expected"] = [a, b], round(a * b, 2)
+                row["sides"], row["expected"] = [a, b], round2(a * b)
                 tail = row["shown"].split(" م", 1)[1] if " م" in row["shown"] else ""
                 row["shown"] = _pair(a, b) + tail
     return rows
@@ -4988,7 +5027,13 @@ def _follow_absence(rows, read, low, brief, changes):
     if _ADDS.search(low):
         asked = {r["key"]: r for r in read if r.get("metric") == "stated_space_present"
                  and r.get("key") in _ABSENT_KIND and r["key"] not in ruled}
+        # A bare majlis has no automatic presence row. Only a direct addition
+        # reverses its exclusion, never a passing reference «أضف بابًا قرب المجلس».
         for m in ruled_mentions(low):
+            if m[0] == "majlis" and m[3] == "asked" and m[0] not in ruled and any(
+                    not low[a.end():m[1]].strip() for a in _ADDS.finditer(low, 0, m[1])):
+                asked["majlis"] = {"metric": "stated_space_present", "key": "majlis", "label": "المجلس",
+                                    "expected": 1, "shown": "موجود"}
             if m[3] == "asked" and _ABSENT_KIND[m[0]] == "storey" and m[0] not in ruled:
                 asked.setdefault(m[0], None)
     ids = {r.get("id") for r in rows if isinstance(r, dict)}
@@ -5294,7 +5339,7 @@ def follow_chat_request(before, candidate, brief, requirements, text):
         if bound:                             # «على الأقل 5 غرف نوم»: a minimum still
             new_row["bound"] = bound
         if isinstance(value, list):
-            new_row.update(sides=value, expected=round(value[0] * value[1], 2))
+            new_row.update(sides=value, expected=round2(value[0] * value[1]))
         else:
             new_row["expected"] = value
         rows[index] = new_row

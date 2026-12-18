@@ -40,6 +40,12 @@ class JobsTable:
         job_id = path.rsplit("id=eq.", 1)[-1]
         with self.lock:
             if method == "GET":
+                if "&resume_command->>resume_job_id=eq." in path:
+                    source = path.split("&resume_command->>resume_job_id=eq.", 1)[1].split("&", 1)[0]
+                    project = path.split("project_id=eq.", 1)[1].split("&", 1)[0]
+                    return [{"id": r["id"]} for r in self.rows.values() if r["project_id"] == project
+                            and r["created_by"] == ACTOR
+                            and (r.get("resume_command") or {}).get("resume_job_id") == source][:1]
                 if "order=created_at.desc" in path and "&state=eq." not in path and "error_code=eq." not in path:
                     # The account's latest jobs of the project (acs_workspace_http._last_failed_job).
                     project = path.split("project_id=eq.", 1)[1].split("&", 1)[0]
@@ -323,6 +329,7 @@ class OnePaidJobPerProject(Harness):
         self.assertEqual(first[1]["job"]["id"], second[1]["job"]["id"])
         self.assertEqual(self.started, [JOB])
         await self.drain()
+        self.assertEqual(self.limiter.calls, ["gen"], "same-id retries must not count a second time")
 
     async def test_failed_admission_releases_the_project(self):
         self.workspace = Workspace("someone-else-saved")      # stale tab: refused before any spend

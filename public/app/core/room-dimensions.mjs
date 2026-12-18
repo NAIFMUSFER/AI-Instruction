@@ -32,18 +32,25 @@ function centreSaid(text) {
 export function saysCentreline(text) { return centreSaid(fold(text)); }
 /** CENTRELINE when the text says its sizes are on the wall centrelines, else CLEAR. */
 export function basisOf(text) { return centreSaid(fold(text)) ? CENTRELINE : CLEAR; }
-/** CENTRELINE when a sentence says the sizes are on the wall centrelines, else CLEAR. */
+// A centreline instruction for one room must not change another room on
+// the same line. Skip decimal punctuation (5.75, ٥،٧٥) when splitting.
+const CLAUSE_END = /[\n؛;!?؟]|(?<![0-9])[.،,]|[.،,](?![0-9])/u;
+const CLEAR_WORD = /(?:^|\s)(?:ال)?صاف(?:ي[ها]?|ه)?(?![\p{L}])|\bclear\b/gu;
+/** A statement about all dimensions, separate from individual size requests. */
 export function declaredBasis(text) {
-  for (const sentence of fold(text).split(/[.\n]/))
-    if (SIZES_WORD.test(sentence) && centreSaid(sentence)) return CENTRELINE;
+  for (const clause of fold(text).split(CLAUSE_END))
+    if (SIZES_WORD.test(clause) && !/[0-9]/.test(clause) && centreSaid(clause)) return CENTRELINE;
   return CLEAR;
 }
-/** The basis of the size at ``start`` (marks-free position): its line, else a sentence about the sizes. */
+/** The basis at a marks-free position. Local wording overrides the general convention. */
 export function sizeBasis(text, start = null) {
   if (start == null) return basisOf(text);
-  const folded = fold(text), a = folded.lastIndexOf('\n', start - 1) + 1, b = folded.indexOf('\n', start);
-  if (centreSaid(folded.slice(a, b >= 0 ? b : folded.length))) return CENTRELINE;
-  return declaredBasis(text);
+  const folded = fold(text), before = folded.slice(0, start).split(CLAUSE_END).at(-1);
+  const clause = before + folded.slice(start).split(CLAUSE_END, 1)[0];
+  if (centreSaid(clause)) return CENTRELINE;
+  for (const found of clause.matchAll(CLEAR_WORD))
+    if (!NEGATION.test(clause.slice(Math.max(0, found.index - 24), found.index).trimEnd() + ' ')) return CLEAR;
+  return declaredBasis(folded);
 }
 
 export const fmt = value => (Math.round((Number(value) + 0) * 100) / 100).toFixed(2);

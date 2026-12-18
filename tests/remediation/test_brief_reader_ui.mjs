@@ -394,6 +394,9 @@ await check('a duplex is one dwelling on the card: named with its floors, two fl
   assert.equal(card.querySelectorAll('input[data-continues]').length, 0,
     'flats that share a name with the floor below are not asked when the brief speaks of no duplex');
   reset(); used.length = 0;
+  $('cwProgramConfirm').click();
+  assert.equal($('cwUnits').value,'','an out-of-date card cannot apply its fields');
+  $('cwBrief').value=corner.brief;
   storage.set('draft:program', JSON.stringify({program: CORNER, confirmed: false, key: null, source: 'ai', brief: corner.brief}));
   reader.fill(null);
   assert.doesNotMatch($('cwProgramSummary').textContent, /إجمالي الشقق|الدوبلكس \(/, 'the stored program predates the flag');
@@ -468,16 +471,14 @@ await check('a brief edited while the read runs: the card belongs to the text th
       globalThis.setTimeout = fn => realTimeout(fn, 0);
       answers = [{job: {id: sent.job_id, state: 'SUCCEEDED', program: PROGRAM}}];
       if (reload) reader.fill(null);   // a reload follows the same job from this device's record
-      for (let i = 0; i < 40 && card.hidden; i++) await new Promise(r => realTimeout(r, 5));
+      for (let i = 0; i < 40 && storage.has('job:read'); i++) await new Promise(r => realTimeout(r, 5));
     } finally { globalThis.setTimeout = realTimeout; }
-    assert.equal(card.hidden, false, 'the read finished' + (reload ? ' after a reload' : ''));
-    assert.equal(JSON.parse(storage.get('draft:program')).brief, BRIEF.trim(), 'the program is kept with the brief that was read');
-    assert.match(card.querySelector('.cw-program-warning')?.textContent || '', /تغيّر وصفك بعد هذه القراءة/,
-      'the card says the brief changed after the read' + (reload ? ' (after a reload)' : ''));
-    $('cwBrief').value = BRIEF; $('cwBrief').dispatchEvent(new Event('input', {bubbles: true}));
-    reader.fill(null);
-    assert.equal(card.querySelector('.cw-program-warning'), null, 'the sent text again: no warning');
-    $('cwProgramDismiss').click();
+    assert.equal(storage.has('job:read'),false);
+    assert.equal(card.hidden,true,'no stale result, including after reload');
+    assert.equal(storage.has('draft:program'),false);
+    assert.equal($('cwBrief').value,NEW);
+    assert.match($('cwProgramStatus').textContent,/وصف سابق/);
+    assert.equal(calls.filter(c=>c.action==='read_brief').length,1);
   }
 });
 

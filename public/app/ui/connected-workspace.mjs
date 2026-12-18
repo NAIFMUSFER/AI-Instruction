@@ -40,7 +40,6 @@ async function viewerRoute(){
   try{return await viewerModule;}
   catch(error){
     viewerModule=null;   // a later press tries again
-    const host=$('cwViewer');if(host){host.hidden=false;showViewerFallback(host,VIEWER_UNAVAILABLE);}
     throw Object.assign(new Error(VIEWER_UNAVAILABLE),{code:'VIEWER_UNAVAILABLE'});
   }
 }
@@ -698,20 +697,18 @@ function syncOptions(){
 }
 function fillBrief(data,typology=packet?.scorecard?.typology) {
   briefEditor.fill(data,typology);typePick?.fill(typology);residentialOptions?.fill();plotRules?.fill();residentialOptions?.refresh();briefReader?.fill(data);projectCopy();
-  // A guest who wrote a brief and signed up from the invitation finds it here.
   const carried=carriedBrief(),brief=$('cwBrief');
   if(carried&&brief&&!brief.value.trim()){brief.value=carried;brief.dispatchEvent(new Event('input',{bubbles:true}));}
+  else if(carried&&brief&&carried!==brief.value.trim())briefEditor.offerGuestCopy(carried);
 }
-// The visitor's brief, carried from the guest page in this browser only: this tab's session
-// storage, or local storage for one day when the sign-up confirmation e-mail opened a new tab
-// (round 4, C). Read once: both copies are cleared, used or not.
+// Never transfer a different tab's unbound localStorage copy to an account.
 function carriedBrief(){
-  let carried='';
-  try{carried=sessionStorage.getItem('acs_carry_brief')||'';sessionStorage.removeItem('acs_carry_brief');}catch(e){}
-  try{const kept=JSON.parse(localStorage.getItem('acs_carry_brief')||'null');
-    if(!carried&&typeof kept?.brief==='string'&&Date.now()-Number(kept.at)<864e5)carried=kept.brief;}catch(e){}
   try{localStorage.removeItem('acs_carry_brief');}catch(e){}
-  return carried;
+  try{
+    const text=sessionStorage.getItem('acs_carry_brief');
+    sessionStorage.removeItem('acs_carry_brief');
+    return text||'';
+  }catch(e){return '';}
 }
 // A selected option is not authoritative until its matching revision is loaded.
 function loadedRevisionSelected() { return !!state?.revision_id&&$('cwRevision')?.value===state.revision_id; }
@@ -812,8 +809,8 @@ function approvedOffer(){
     // The badge above the steps already says «معتمدة تخطيطيًا»; this line says what to do (owner 2026-12-10).
     return {note:'اعرض مجسّم النسخة'+name(loaded)+' وأدواته، أو نزّل ملفاتها.'+newer};
   }
-  const shown=$('cwViewer')?.dataset.designerModel==='shown'&&$('cwViewer').dataset.revision===state?.revision_id;
-  if(shown)return {row:latest,note:'مجسّم المصمم معروض أدناه للعرض والتجوّل. مجسّم ACS لهذه المسودة'+(name(loaded)&&' (النسخة'+name(loaded)+')')+' وملفاتها يُتاحان بعد اعتمادها'+
+  const view=$('cwViewer')?.dataset,preview=view?.revision===state?.revision_id&&view?.designerModel;
+  if(preview==='shown'||preview==='failed')return {row:latest,note:(preview==='shown'?'مجسّم المصمم معروض أدناه للعرض والتجوّل. ':'أعد محاولة عرض مجسّم المصمم أدناه دون اعتماد. ')+'مجسّم ACS لهذه المسودة'+(name(loaded)&&' (النسخة'+name(loaded)+')')+' وملفاتها يُتاحان بعد اعتمادها'+
     (latest?'، والنسخة'+name(latest)+' المعتمدة جاهزة بمجسّمها وملفاتها.':'.'),button:latest?'افتح النسخة'+name(latest)+' المعتمدة':''};
   if(!latest)return {note:'اعتمد المخطط أولًا لفتح المجسّم وأدواته والتنزيل.'};
   return {row:latest,note:'النسخة'+name(loaded)+' المعروضة مسودة لم تُعتمد بعد، فمجسّمها وملفاتها مقفلة. النسخة'+name(latest)+' المعتمدة محفوظة وجاهزة: افتحها لعرض مجسّمها وتنزيل ملفاتها'+(loaded.revision_id===state.head?'، أو اعتمد المسودة أولًا.':'.'),
@@ -1692,6 +1689,10 @@ const BRIEF_KEPT_HERE='وصفك محفوظ في هذا المتصفح فقط، �
 const keptHere=brief=>brief?'، و'+BRIEF_KEPT_HERE:'.';
 async function designFull(){
   if(pendingJob)throw new Error('توجد مهمة معلّقة. استعد حالتها أولًا.');
+  const current=()=>JSON.stringify([projectId,revisionEpoch,state?.head,$('cwBrief').value,typePick.chosen(),
+    ...['cwWidth','cwDepth','cwLevels'].map(id=>$(id)?.value)]);
+  const atStart=current();
+  briefEditor.checkDesign();
   const brief=typePick.forDesigner($('cwBrief').value.trim());
   // «عندي مخطط جاهز أرفعه»: the saved drawing goes with the brief (owner 2026-11-29:
   // it was left behind, and a generic villa came out instead of his plan).
@@ -1709,6 +1710,7 @@ async function designFull(){
   const holds=brief||stated.requirements.length?await designHeld(sent,stated.requirements,source):null;
   if(uploaded&&!await confirmPaid('يفتح المصمم مخططك المرفوع نفسه (صورة أو PDF أو ملف أوتوكاد DXF، ويأخذ مقاسات DXF من الملف نفسه) وينقله كما رسمته: الأرض والغرف ومقاساتها والمسبح والحدائق، ثم يكمل ما ينقصه حسب اختيارك ويذكر كل إضافة. يرسم المخططات وملف AutoCAD والمجسم ويكتب تقريرًا. '+PLAN_TO_PROVIDER+' '+BRIEF_TO_PROVIDER+' يستغرق عادةً من 20 إلى 37 دقيقة، '+freeTrialText(state)+' النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص.','ابدأ التصميم من مخططي','تصميم كامل من مخططك المرفوع؟',holds)){status('لم يبدأ التصميم. مخططك المرفوع محفوظ في مشروعك'+keptHere(brief));return;}
   if(!uploaded&&!await confirmPaid('يفهم المصمم وصفك كما كتبته، ويصمم المبنى ويفحصه بمعايير ACS، ويرسم المخططات وملف AutoCAD والمجسم ويكتب تقريرًا بكل افتراض. '+BRIEF_TO_PROVIDER+' يستغرق عادةً من 20 إلى 37 دقيقة، '+freeTrialText(state)+' النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص. يمكنك مغادرة الصفحة والعودة لمتابعته.','ابدأ التصميم الكامل','بدء التصميم الكامل؟',holds)){status('لم يبدأ التصميم. '+BRIEF_KEPT_HERE);return;}
+  if(current()!==atStart||pendingJob)throw new Error('تغيّر المشروع أو الوصف. لم يبدأ التصميم. راجع آخر نسخة ثم أكّد من جديد.');
   const body={action:'design',job_id:crypto.randomUUID(),brief:sent,expected_head:state?.head||null,confirmed:true,...source,
     ...(typePick.chosen()?{building_type:typePick.chosen()}:{}),
     ...(stated.requirements.length?{requirements:stated.requirements}:{})};
@@ -1826,38 +1828,53 @@ const beforeEdits=origin=>origin&&!origin.direct?(origin.version?'من النس�
 // The designer's own model.glb in the viewer, as it delivered it (presentation
 // only). Used for a designer version whose approved ACS 3D cannot be built yet.
 async function showDesignerModel3D(job,origin=null){
-  // Audit FA-12: as the approved model's (exportFile): another view put up meanwhile, or
-  // leaving step 4 that it opened in, drops this one.
-  const revisionId=state?.revision_id,epoch=revisionEpoch,inStep=activeStep===4;let viewEpoch=viewerEpoch;
+  const revisionId=state?.revision_id,epoch=revisionEpoch,inStep=activeStep===4,host=$('cwViewer');
+  clearViewer();
+  const viewEpoch=viewerEpoch;
   const current=()=>revisionEpoch===epoch&&state?.revision_id===revisionId&&viewerEpoch===viewEpoch&&(!inStep||activeStep===4);
-  await viewerRoute();   // before the model is downloaded: a viewer that cannot load says so first
-  const files=(await api({action:'designer_files',job_id:job})).files||[];
-  const glb=files.find(f=>/\.glb$/i.test(f.filename||''));
-  if(!glb)throw new Error('لا يوجد مجسّم من المصمم لهذه النسخة.');
-  status('جارٍ تحميل مجسّم المصمم'+(glb.size_bytes>1048576?' ('+Math.round(glb.size_bytes/1048576)+' ميغابايت)':'')+'…');
-  // Launch round 3 (L3-2, L3-8): the designer's building.json beside its model: the walk
-  // starts at its entrance door and «المدخل» stands on its plot. Without it the model shows as before.
-  const [d,building]=await Promise.all([designerFile(job,glb.file_id),designerBuilding(job,files)]);
-  if(!current())return;
-  clearViewer();viewEpoch=viewerEpoch;const host=$('cwViewer');host.hidden=false;
-  // Round 5: its picture saved as «ACS-<project>-V1-المصمم-لقطة.png» (ui/file-names.mjs), not «acs-لقطة.png».
-  const stillName=designerFileName({name:fileWord('snapshot')+'.png',version:origin?.version??null,project:fileProject()});
-  // The model's tools under it, as on the approved model (exportFile); its file once the version is approved.
-  const sealed=(state?.history||[]).some(r=>r.revision_id===revisionId&&r.state==='APPROVED');
-  const dispose=await showDesignerModel(host,bytes64(d.data_base64),{isCurrent:current,building,stillName,
-    tools:{key:revisionId,city:state?.brief_program?.city,notes:text=>carryNotes(text),download:sealed?()=>run(()=>exportFile('model')):null},
-    onFailure:message=>{if(current()){status(message,true);showViewerFallback(host,message);}}});
+  const row=state?.history?.find(r=>r.revision_id===revisionId),sealed=row?.state==='APPROVED';
+  const label=origin&&!origin.direct?'مجسّم المصمم '+beforeEdits(origin):sealed
+    ?'مجسّم المصمم · للعرض فقط؛ المرجع هو المخطط المعتمد.'
+    :'مجسّم المصمم · مسودة النسخة '+row?.version+' للعرض فقط، لم تُعتمد بعد.';
+  // Keep recovery on the same designer job. The approved artifact route cannot serve drafts.
+  const recover=message=>{
+    if(!current())return;
+    host.hidden=false;host.dataset.revision=revisionId||'';host.dataset.designerModel='failed';
+    if(!sealed)$('cwShow3D').hidden=true;
+    showViewerFallback(host,message,()=>current()&&showDesignerModel3D(job,origin),label);
+    syncApproval();host.scrollIntoView?.({block:'start',behavior:scrollMotion()});
+  };
+  let glb,dispose;
+  try{
+    await viewerRoute();
+    if(!current())return;
+    const files=(await api({action:'designer_files',job_id:job})).files||[];
+    if(!current())return;
+    glb=files.find(f=>/\.glb$/i.test(f.filename||''));
+    if(!glb)throw new Error('لا يوجد مجسّم من المصمم لهذه النسخة.');
+    status('جارٍ تحميل مجسّم المصمم'+(glb.size_bytes>1048576?' ('+Math.round(glb.size_bytes/1048576)+' ميغابايت)':'')+'…');
+    const [d,building]=await Promise.all([designerFile(job,glb.file_id),designerBuilding(job,files)]);
+    if(!current())return;
+    host.hidden=false;
+    const stillName=designerFileName({name:fileWord('snapshot')+'.png',version:origin?.version??null,project:fileProject()});
+    let bytes;
+    try{bytes=bytes64(d.data_base64);}
+    catch(cause){throw Object.assign(new Error('تعذّرت قراءة ملف مجسّم المصمم. أعد تحميله بزر إعادة المحاولة.'),{code:'DESIGNER_MODEL_UNREADABLE',cause});}
+    dispose=await showDesignerModel(host,bytes,{isCurrent:current,building,stillName,
+      tools:{key:revisionId,city:state?.brief_program?.city,notes:text=>carryNotes(text),download:sealed?()=>run(()=>exportFile('model')):null},
+      onFailure:message=>{if(current())status(message,true);},
+      onContextLost:message=>{if(current()){status(message,true);recover(message);}}});
+  }catch(error){
+    if(!current())return;
+    if(glb&&error?.code==='DESIGNER_MODEL_UNREADABLE')designerFiles.delete(job+'/'+glb.file_id);
+    recover(ownerMessage(error?.code,error?.message,'تعذّر فتح مجسّم المصمم. حاول مجددًا.'));
+    throw error;
+  }
   if(!current()){dispose?.();return;}
   viewerDispose=dispose;host.dataset.revision=revisionId||'';$('cwShow3D').hidden=true;photoreal(host,'designer',revisionId);
-  // Review 05: the designer's model from before the edits says so on the model itself,
-  // with its version, for as long as it is on screen (the status line gives way to the
-  // next message; the caption goes with the model when the viewer is cleared).
-  if(origin){const caption=el('p',origin.direct?'مجسّم المصمم · للعرض فقط؛ المرجع هو المخطط المعتمد.':'مجسّم المصمم '+beforeEdits(origin),null,(origin.direct?'cw-muted':'cw-warning')+' cw-model-origin');
+  if(origin){const caption=el('p',label,null,(origin.direct?'cw-muted':'cw-warning')+' cw-model-origin');
     caption.dataset.modelOrigin='designer';caption.setAttribute('role','note');host.prepend(caption);}
-  const approved=$('cwShowApproved3D');if(approved)approved.hidden=false;
-  // Review 2026-12-09: «عرض المجسّم هنا» opened step 4 at the draft's lock note («مجسّمها
-  // وملفاتها مقفلة») with the model below the fold, so it read as a blocked view. The model is
-  // brought into view, and the note says it is the designer's model shown below (syncApproval).
+  const approved=$('cwShowApproved3D');if(approved)approved.hidden=!sealed;
   host.dataset.designerModel='shown';syncApproval();
   host.scrollIntoView?.({block:'start',behavior:scrollMotion()});
   status(designerModelNote(state,revisionId)+(origin&&!origin.direct?' المجسّم '+beforeEdits(origin):''));
@@ -2605,7 +2622,7 @@ async function exportFile(format, display=false, allLevels=false){
     const revision=packet.revision;
     const show=file=>showApprovedGLTF(host,file.bytes,revisionId,{isCurrent:current,projections:packet.projections,planNorthDeg:packet.plan_north_deg,stillName,receipt:file.data.receipt,assumptions:state?.planning_assumptions,streets:state?.plot_rules?.streets,roomSizes:state?.room_sizes?.clear,
       // the plot rules of this revision (current() holds it): the street is drawn only where they state one
-      plotRules:state?.plot_rules,
+      revisionBrief:state?.brief,plotRules:state?.plot_rules,
       // the model's tools under it (ui/model-tools.mjs, owner 2026-12-10), view only: notes go to
       // «تعديل بالكتابة» unsent (carryNotes), and the version's model file downloads as any file
       tools:{key:revisionId,city:state?.brief_program?.city,notes:text=>carryNotes(text),download:()=>run(()=>exportFile('model'))},
@@ -2661,12 +2678,12 @@ function carryNotes(text,back=''){
   $('cwChat').value=String(text).trim().slice(0,4000);$('cwChatForm').scrollIntoView({block:'center'});$('cwChat').focus({preventScroll:true});
   status(headRevisionSelected()?back+'النسخة '+version+' كما هي. ملاحظاتك من أدوات المجسّم مكتوبة في «تعديل بالكتابة»: راجعها ثم أرسلها إن أردت؛ لم يُرسل شيء بعد.':back+'النسخة '+version+' كما هي. ملاحظاتك مكتوبة في «تعديل بالكتابة»، والتعديل يكون على آخر نسخة: اخترها ثم أرسل.',false,{toast:true});
 }
-function showViewerFallback(host,message){
+function showViewerFallback(host,message,retryView=()=>exportFile('gltf',true),source=''){
   host.replaceChildren();const panel=el('div',null,host,'cw-viewer-fallback');
-  el('h3','المخطط محفوظ — عرض المجسّم غير متاح',panel);el('p',message,panel);
+  el('h3','المخطط محفوظ — عرض المجسّم غير متاح',panel);if(source)el('p',source,panel);el('p',message,panel);
   if($('cwPlan')){const plan=$('cwPlan').cloneNode(true);plan.removeAttribute('id');plan.querySelectorAll('[tabindex]').forEach(n=>n.removeAttribute('tabindex'));panel.append(plan);}
   const back=el('button','متابعة المخطط ثنائي الأبعاد',panel);back.type='button';back.addEventListener('click',()=>step(3));
-  const retry=el('button','إعادة محاولة عرض المجسّم',panel);retry.type='button';retry.addEventListener('click',()=>run(()=>exportFile('gltf',true)));
+  const retry=el('button','إعادة محاولة عرض المجسّم',panel);retry.type='button';retry.addEventListener('click',()=>run(retryView));
 }
 // Launch test 2026-12-06 (L3-16): 47 bare names, six the same, no date or state. Each
 // project shows the state of its latest version and the day it last changed; where two

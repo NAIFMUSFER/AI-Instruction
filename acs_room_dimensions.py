@@ -108,32 +108,34 @@ def basis_of(text):
     return CENTRELINE if _centre_said(fold(text)) else CLEAR
 
 
+# A centreline instruction for one room must not change another room on the
+# same line. Decimal punctuation stays inside its clause.
+_CLAUSE_END = re.compile(r"[\n؛;!?؟]|(?<!\d)[.،,]|[.،,](?!\d)")
+_CLEAR_WORD = re.compile(r"(?<!\S)(?:ال)?صاف(?:ي[ها]?|ه)?(?!\w)|\bclear\b")
+
+
 def declared_basis(text):
-    """CENTRELINE when a sentence of ``text`` says its sizes are on the wall
-    centrelines («المقاسات المكتوبة على محاور الجدران»), else CLEAR."""
-    folded = fold(text)
-    for sentence in re.split(r"[.\n]", folded):
-        if _SIZES_WORD.search(sentence) and _centre_said(sentence):
+    """A statement about all dimensions, separate from individual size requests."""
+    for clause in _CLAUSE_END.split(fold(text)):
+        if _SIZES_WORD.search(clause) and not re.search(r"\d", clause) and _centre_said(clause):
             return CENTRELINE
     return CLEAR
 
 
 def size_basis(text, start=None, end=None):
-    """The basis of one size written in ``text`` at ``start`` (a position in
-    :func:`plain` text): its own line says centreline, else a sentence about the
-    sizes does (:func:`declared_basis`), else CLEAR. Without a position: the
-    whole text. acs_brief_check reads the brief's sizes by the same rule."""
+    """The basis at a marks-free position. Local wording overrides the general convention."""
     if start is None:
         return basis_of(text)
     folded = fold(text)
-    a = folded.rfind("\n", 0, start) + 1
-    b = folded.find("\n", start)
-    if _centre_said(folded[a:b if b >= 0 else len(folded)]):
+    clause = _CLAUSE_END.split(folded[:start])[-1] + _CLAUSE_END.split(folded[start:], 1)[0]
+    if _centre_said(clause):
         return CENTRELINE
-    return declared_basis(text)
+    for found in _CLEAR_WORD.finditer(clause):
+        if not _NEGATION.search(clause[max(0, found.start() - 24):found.start()]):
+            return CLEAR
+    return declared_basis(folded)
 
 
-# ── labels ─────────────────────────────────────────────────────────────────────
 def fmt(value):
     """Metres to two decimals («5.50»), as the sheets write lengths."""
     return "%.2f" % (float(value) + 0.0)

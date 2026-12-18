@@ -43,7 +43,9 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
 
   let program = null, confirmed = false, confirmedKey = null, source = null, readBrief = null, jobId = null, startedAt = 0, timer = null, ticker = null;
   // Review 37: the brief the running read was sent; its card belongs to that text, not to the text when it returns.
-  let sentBrief = null;
+  let sentBrief = null, epoch = 0, asking = false;
+  const stale = () => readBrief && readBrief !== value('cwBrief').trim();
+  const changed = 'تغيّر الوصف. راجع النص الحالي قبل أي قراءة أو تصميم جديد.';
   const value = id => $(id)?.value ?? '';
   const number = text => {const t = normalizeNumberText(text); return t === '' ? null : Number(t);};
   const save = () => {if (program) store.set(storageKey(), {program, confirmed, key:confirmedKey, source, brief:readBrief});};
@@ -326,6 +328,7 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
   }
   function confirmCard() {
     try {
+      if(stale())throw new Error(changed);
       const finite = v => v == null || Number.isFinite(v);
       const bad = JSON.stringify(program, (k, v) => typeof v === 'number' && !finite(v) ? '\u0000' : v).includes('\\u0000');
       if (bad) throw new Error('في البطاقة رقم غير صالح. اكتب الأرقام بالأرقام العربية أو اللاتينية.');
@@ -356,6 +359,10 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
     if (!job || job.id !== jobId) {if (jobId) {clearTimeout(timer); timer = setTimeout(poll, POLL_MS);} return;}
     if (job.state === 'SUCCEEDED') {
       const took = elapsed(), sent = sentBrief; finishJob();
+      if (sent == null || sent !== value('cwBrief').trim()) {
+        say('اكتملت قراءة وصف سابق ولم نطبّقها على النص الحالي. لم نرسل طلبًا إضافيًا.', true);
+        return;
+      }
       if (!job.program || job.program.schema !== SCHEMA) return fallback('BRIEF_PROGRAM_INVALID');
       program = clone(job.program); confirmed = false; confirmedKey = null; source = 'ai'; readBrief = sent ?? value('cwBrief').trim();
       save(); render();
@@ -368,8 +375,13 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
   }
   async function poll() {
     if (!jobId) return;
-    try {handle((await api({action:'job', job_id:jobId})).job);}
+    const id = jobId, revision = epoch;
+    try {
+      const response = await api({action:'job', job_id:id});
+      if (epoch === revision && jobId === id) handle(response.job);
+    }
     catch (e) {
+      if (epoch !== revision || jobId !== id) return;
       if (e?.status === 404) return fallback(e.code);
       say('انقطع الاتصال أثناء متابعة القراءة. نعيد المحاولة على الطلب نفسه…', true);
       clearTimeout(timer); timer = setTimeout(poll, POLL_MS * 3);
@@ -377,17 +389,27 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
   }
   async function start() {
     const brief = value('cwBrief').trim();
-    if (jobId) return poll();
+    if (jobId || asking) return;
+    const revision = epoch;
     if (value('cwType') !== 'residential') throw new Error('القراءة الذكية متاحة حاليًا للمشاريع السكنية. للمستودعات استخدم «اقرأ الأرقام من وصفي».');
     if (brief.length < 20) throw new Error('اكتب وصفًا أطول (20 حرفًا على الأقل) قبل القراءة الذكية.');
-    if (!await confirmPaid('سنرسل وصفك إلى الذكاء الاصطناعي في طلب واحد ليستخرج برنامج المشروع: الأرض والارتدادات والأدوار والغرف والمواقف والعناصر الخارجية. يستغرق عادةً من دقيقة إلى ثلاث دقائق، التكلفة: طلب واحد للذكاء الاصطناعي، مجانًا في الفترة التجريبية. لن تتغير حقولك قبل أن تراجع البطاقة وتؤكدها.',
-      'ابدأ القراءة', 'قراءة الوصف بالذكاء الاصطناعي؟')) {say('لم تبدأ القراءة الذكية، ولم يُستخدم أي طلب للذكاء الاصطناعي.'); return;}
+    let approved;
+    asking = true;
+    try { approved = await confirmPaid('سنرسل وصفك إلى الذكاء الاصطناعي في طلب واحد ليستخرج برنامج المشروع: الأرض والارتدادات والأدوار والغرف والمواقف والعناصر الخارجية. يستغرق عادةً من دقيقة إلى ثلاث دقائق، التكلفة: طلب واحد للذكاء الاصطناعي، مجانًا في الفترة التجريبية. لن تتغير حقولك قبل أن تراجع البطاقة وتؤكدها.',
+      'ابدأ القراءة', 'قراءة الوصف بالذكاء الاصطناعي؟'); }
+    finally {if (epoch === revision) asking = false;}
+    if (epoch !== revision || jobId) return;
+    if (brief !== value('cwBrief').trim() || value('cwType') !== 'residential') {say(changed,true);return;}
+    if (!approved) {say('لم تبدأ القراءة الذكية، ولم يُستخدم أي طلب للذكاء الاصطناعي.'); return;}
     jobId = crypto.randomUUID(); startedAt = Date.now(); sentBrief = brief; store.set(jobKey(), {jobId, startedAt, brief});
     reading(true); say('جارٍ إرسال الوصف…');
     // The type the owner chose above the description goes with it, as generation sends it (FB-01).
     const type = chosenType();
-    try {handle((await api({action:'read_brief', job_id:jobId, brief, confirmed:true, max_provider_calls:1, ...(type ? {building_type:type} : {})})).job);}
+    try {const response = await api({action:'read_brief', job_id:jobId, brief, confirmed:true, max_provider_calls:1, ...(type ? {building_type:type} : {})});
+      if (epoch === revision) handle(response.job);
+    }
     catch (e) {
+      if (epoch !== revision) return;
       // A refusal started nothing; an unknown outcome is followed, never resent.
       if (e?.status > 0) return fallback(e.code, e.message);
       say('لم يصل تأكيد الطلب. نتابع الطلب نفسه دون إرسال طلب جديد…', true);
@@ -425,7 +447,9 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
   }
   async function latestRead() {
     let data;
+    const revision = epoch, initial = value('cwBrief');
     try {data = await api({action:'brief_read_latest'});} catch (e) {return;}
+    if (revision !== epoch || initial !== value('cwBrief')) return;
     const read = data?.read;
     if (!read?.program || program || jobId) return;
     const current = value('cwBrief').trim();
@@ -436,6 +460,7 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
 
   return {
     fill(data) {
+      epoch++; asking = false;
       clearTimeout(timer); reading(false); jobId = null; sentBrief = null; program = null; confirmed = false; confirmedKey = null; source = null; readBrief = null; say('');
       const local = hasLocal(), saved = store.get(storageKey());
       if (saved?.program?.schema === SCHEMA) {
@@ -457,6 +482,7 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
     // {program} for a generation from the description; {} when no card is confirmed.
     command() {
       if (!program || !confirmed || value('cwType') !== 'residential') return {};
+      if (stale()) throw new Error(changed);
       const fixed = JSON.parse(confirmedKey || '[]'), now = ['cwWidth', 'cwDepth', 'cwLevels', 'cwBldWidth', 'cwBldDepth'].map(id => number(value(id)));
       if (fixed.some((v, i) => v != null && v !== now[i])) throw new Error('تغيّرت أبعاد الأرض أو المبنى أو عدد الأدوار بعد تأكيد بطاقة البرنامج. أكّد البطاقة من جديد أو ألغها قبل التوليد.');
       const {checks, cannot_do, ...sent} = program;

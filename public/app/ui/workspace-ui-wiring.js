@@ -2145,12 +2145,12 @@ function arabicXRButton(button){
 (function initVR(){
   const box=document.getElementById('vrbox'); if(!box) return;
   const st=document.getElementById('vrState');
-  if(!navigator.xr){
+  if(!navigator.xr?.isSessionSupported){
     st.innerHTML='هذا المتصفّح لا يشغّل نظّارات الواقع الافتراضي. افتح الرابط نفسه من '
-      +'<b>متصفّح نظّارة ميتا كويست</b> داخل النظارة، وسيظهر زر الدخول هنا.';
+      +'<b>متصفّح نظّارة ميتا كويست</b> لتجربة العرض التجريبي عند توفّره.';
     return;
   }
-  const secure=(location.protocol==='https:'||location.hostname==='localhost'||location.protocol==='file:');
+  const secure=globalThis.isSecureContext;
   if(!secure){
     st.innerHTML='الواقع الافتراضي يحتاج اتصالًا آمنًا بالموقع. افتح الموقع من رابطه الرسمي، '
       +'ثم من <b>متصفّح نظّارة ميتا كويست</b> داخل النظارة.';
@@ -2158,7 +2158,7 @@ function arabicXRButton(button){
   }
   navigator.xr.isSessionSupported('immersive-vr').then(ok=>{
     if(!ok){ st.innerHTML='لم تُكتشف نظارة على هذا الجهاز. افتح الرابط نفسه من '
-      +'<b>متصفّح نظّارة ميتا كويست</b> داخل النظارة، وسيظهر الزر.'; return; }
+      +'<b>متصفّح نظّارة ميتا كويست</b> للتحقق من توفر العرض التجريبي.'; return; }
     // Audit SLC-11: above the buttons that start the headset (VR) and the room model (AR), a
     // word on the room around and the model's scale; the same words as approved-viewer.mjs XR_CARE.
     const care=document.createElement('p');care.id='vrCare';care.className='note';
@@ -2166,7 +2166,7 @@ function arabicXRButton(button){
     box.appendChild(care);
     const b=arabicXRButton(VRButton.createButton(renderer));
     box.appendChild(b);
-    st.innerHTML='✓ النظارة جاهزة: الزر أدناه يدخلك المبنى بمقياسه الحقيقي.';
+    st.textContent='عرض النظارة تجريبي. يسمح المتصفح بطلب الدخول من الزر أدناه.';
     // Quest 3: وضع الماكيت بتمرير الكاميرا (Passthrough)
     navigator.xr.isSessionSupported('immersive-ar').then(ar=>{
       if(!ar) return;

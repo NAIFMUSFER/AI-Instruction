@@ -26,7 +26,7 @@ const invite=innerWidth=>{
   const context=vm.createContext({feedback,inviteLink:null,innerWidth,
     A:{setProjectPanelOpen:open=>panel.push(open)},
     feedbackMessage:text=>{context.message=text;},
-    sessionStorage:{setItem:(k,v)=>store.set(k,v)},localStorage:{setItem:(k,v)=>kept.set(k,v)},Date,JSON,
+    sessionStorage:{removeItem:k=>store.delete(k),setItem:(k,v)=>store.set(k,v)},localStorage:{setItem:(k,v)=>kept.set(k,v)},Date,JSON,
     document:{getElementById:()=>null,createElement:tag=>({tag,focus(){focused.push(this.id);}})}});
   vm.runInContext(guest.slice(start,end).replace('const designerInvite','globalThis.designerInvite'),context);
   context.designerInvite('فيلا عائلية: مجلس رجال ومطبخ');
@@ -35,12 +35,7 @@ const invite=innerWidth=>{
 const wide=invite(1440);
 assert.match(wide.context.message,/يرسم المولّد على جهازك العمائر السكنية والمستودعات فقط/);
 assert.ok(!/ROOF|السطح/.test(wide.context.message),'no engine wording');
-assert.equal(wide.store.get('acs_carry_brief'),'فيلا عائلية: مجلس رجال ومطبخ');
-// Round 4, C: a sign-up confirmed from the e-mail opens a new tab, where this tab's session
-// storage is gone; a dated copy in local storage carries the brief there for one day.
-const keptBrief=JSON.parse(wide.kept.get('acs_carry_brief'));
-assert.equal(keptBrief.brief,'فيلا عائلية: مجلس رجال ومطبخ');
-assert.ok(Math.abs(Date.now()-keptBrief.at)<60e3,'the copy is dated');
+assert.equal(wide.store.size+wide.kept.size,0,'no carry until sign-in is actually chosen');
 assert.deepEqual(wide.made.map(n=>[n.id,n.href,n.textContent]),[['guestDesignerInvite','/?signin=1','سجّل مجانًا وصمّم بوصفك']]);
 assert.deepEqual([wide.panel,wide.focused],[[],[]],'beside the model, the project panel stays as it is');
 console.log('PASS: the visitor is invited to sign up, and the brief is kept for the designer');
@@ -49,7 +44,7 @@ console.log('PASS: the visitor is invited to sign up, and the brief is kept for 
 const phone=invite(393);
 assert.deepEqual(phone.panel,[false],'the sheet closes');
 assert.deepEqual(phone.focused,['guestDesignerInvite'],'and the way on takes the focus');
-assert.equal(phone.store.get('acs_carry_brief'),'فيلا عائلية: مجلس رجال ومطبخ');
+assert.equal(phone.store.size+phone.kept.size,0);
 console.log('PASS: on a phone the invitation is shown, not hidden under the project sheet');
 
 // The owner's phone, 2026-12-04: «مجلس 5×4، غرفة نوم 4×4، مطبخ 3×4، حمام 2×3» was drawn as
@@ -90,7 +85,7 @@ console.log('PASS: the start sheet says what the device draws and where a house 
 const workspace=fs.readFileSync('public/app/ui/connected-workspace.mjs','utf8');
 assert.ok(workspace.includes("const carried=carriedBrief(),brief=$('cwBrief');"),'the signed-in page reads the carried brief');
 assert.ok(workspace.includes("if(carried&&brief&&!brief.value.trim()){brief.value=carried;"),'only into an empty description');
-// Round 4, C: read from this tab or, for one day, from the tab a confirmation e-mail opened; read once.
+// Only the sign-in tab may carry a description, once. No cross-account local fallback.
 const carryFrom=workspace.indexOf('function carriedBrief(){'),carryTo=workspace.indexOf('\n}\n',carryFrom)+3;
 assert.ok(carryFrom>0&&carryTo>carryFrom,'the carried brief is read in one place');
 const readCarry=({session,local})=>{
@@ -101,7 +96,7 @@ const readCarry=({session,local})=>{
   return {brief:context.carriedBrief(),left:stores.session.size+stores.local.size};
 };
 assert.deepEqual(readCarry({session:'عمارة على أرض ٢٠×٢٥'}),{brief:'عمارة على أرض ٢٠×٢٥',left:0});
-assert.deepEqual(readCarry({local:JSON.stringify({brief:'عمارة على أرض ٢٠×٢٥',at:Date.now()-3600e3})}),{brief:'عمارة على أرض ٢٠×٢٥',left:0},'the tab opened from the e-mail');
+assert.deepEqual(readCarry({local:JSON.stringify({brief:'عمارة على أرض ٢٠×٢٥',at:Date.now()-3600e3})}),{brief:'',left:0},'an unrelated tab must not consume the brief');
 assert.deepEqual(readCarry({local:JSON.stringify({brief:'قديم',at:Date.now()-2*864e5})}),{brief:'',left:0},'a copy older than a day is dropped');
 assert.deepEqual(readCarry({local:'{not json'}),{brief:'',left:0},'a damaged copy is dropped');
 assert.deepEqual(readCarry({}),{brief:'',left:0});
@@ -118,7 +113,7 @@ console.log('PASS: the carried brief fills an empty description once, in this ta
     const link={getAttribute:()=>href};
     const context=vm.createContext({Date,JSON,
       $:id=>id==='descText'?{value:brief}:null,
-      sessionStorage:{setItem:(k,v)=>store.set(k,v)},localStorage:{setItem:(k,v)=>kept.set(k,v)},
+      sessionStorage:{removeItem:k=>store.delete(k),setItem:(k,v)=>store.set(k,v)},localStorage:{setItem:(k,v)=>kept.set(k,v)},
       document:{addEventListener:(type,fn,capture)=>{assert.equal(type,'click');assert.equal(capture,true,'it runs before the link leaves');listener=fn;}}});
     vm.runInContext(guest.slice(from,to),context);
     listener({target:{closest:selector=>href&&href.startsWith('/?signin=1')&&selector==='a[href^="/?signin=1"]'?link:null}});
@@ -126,11 +121,12 @@ console.log('PASS: the carried brief fills an empty description once, in this ta
   };
   const top=run('  فيلا دورين: مجلس رجال ومطبخ مفتوح  ','/?signin=1');
   assert.equal(top.store.get('acs_carry_brief'),'فيلا دورين: مجلس رجال ومطبخ مفتوح');
-  assert.equal(JSON.parse(top.kept.get('acs_carry_brief')).brief,'فيلا دورين: مجلس رجال ومطبخ مفتوح','a dated copy for the confirmation e-mail tab');
+  assert.equal(top.kept.size,0,'nothing in shared storage');
   assert.equal(run('عمارة سكنية','/?signin=1&signup=1').store.get('acs_carry_brief'),'عمارة سكنية','«ابدأ مجانًا» carries it too');
   assert.equal(run('عمارة سكنية','/?signin=1&example=apartment-20x25').store.size,0,'a link that opens an example carries none');
   assert.equal(run('   ','/?signin=1').store.size,0,'an empty box carries nothing');
   assert.equal(run('عمارة سكنية','/privacy/').store.size,0,'other links are left alone');
-  assert.equal(run('x'.repeat(9000),'/?signin=1').store.get('acs_carry_brief').length,8000,'held to the designer brief size');
+  const long='x'.repeat(9000)+' بدون مسبح';
+  assert.equal(run(long,'/?signin=1').store.get('acs_carry_brief'),long,'the trailing constraint survives sign-in');
   console.log('PASS: a brief written before any sign-in link reaches the designer (audit UXF-08)');
 }

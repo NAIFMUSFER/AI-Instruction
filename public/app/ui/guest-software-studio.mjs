@@ -1,3 +1,4 @@
+import { installDecisions } from './brief-decisions.mjs';
 // Loaded only after the full guest renderer fails to initialize.
 import { apartmentConfirmation, apartmentFromBrief, apartmentFromRevision } from '../core/local-apartment.mjs';
 import { carryAutoRoof, roofRemovedByUser, withDefaultRoof } from '../core/roof.mjs';
@@ -173,15 +174,25 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
   description.addEventListener('input',()=>{pendingDraw=null;card.hidden=true;description.removeAttribute('aria-invalid');});
   // Review finding 22 (core/journey.mjs): the first character the visitor types in the brief.
   description.addEventListener('input',event=>{if(event.isTrusted&&description.value.trim())journey('brief_started',{surface:'visitor'});});
-  // The way on when this free draft cannot draw the request: the AI designer, after a free
-  // sign-up, with the visitor's own brief carried into its description (round 4, C). The
-  // brief stays in this browser: this tab's session storage, and local storage for one day
-  // for the confirmation e-mail that opens a new tab. The designer page reads it once.
   const designerWay=$('guestSoftwareDesignerWay');
-  $('guestSoftwareDesigner').addEventListener('click',()=>{
-    const brief=description.value.trim().slice(0,8000);
-    try{sessionStorage.setItem('acs_carry_brief',brief);}catch(e){}
-    try{localStorage.setItem('acs_carry_brief',JSON.stringify({brief,at:Date.now()}));}catch(e){}
+  description.addEventListener('input',()=>{
+    $('guestSoftwareError').hidden=true;designerWay.hidden=true;
+  });
+  const review=document.createElement('section');
+  review.id='guestClarifications';
+  $('guestSoftwareSubmit').before(review);
+  const decisions=installDecisions(review,description,{guest:true});
+  decisions.render();
+  $('guestSoftwareForm').addEventListener('click',event=>{
+    if(!event.target.closest('a[href^="/?signin=1"]'))return;
+    try {
+      sessionStorage.removeItem('acs_carry_brief');
+      sessionStorage.setItem('acs_carry_brief',description.value.trim());
+    } catch(e) {
+      event.preventDefault();
+      $('guestSoftwareError').hidden=false;
+      $('guestSoftwareError').textContent='تعذّر نقل وصفك. انسخه أولًا ثم افتح الدخول من تبويب جديد.';
+    }
   });
   function submit(text, editing) {
     const field=$(editing?'guestRevisionError':'guestSoftwareError'), input=editing?$('guestRevisionText'):description;
@@ -191,6 +202,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
       // Said in the page's own words: the browser's English «Please fill out this field» never shows (round 4, F).
       if(!text.trim()) {input.setAttribute('aria-invalid','true');input.focus();throw new Error(editing?'اكتب التعديل الذي تريده أولاً.':'اكتب وصف مبناك أولاً.');}
       if(model?._authoring_locks && Object.keys(model._authoring_locks).length) throw new Error('لا يمكن تعديل التصميم مع وجود نطاق مقفول.');
+      if(!editing)decisions.check({quick:true});
       const raw=editing?apartmentFromRevision(text,model):apartmentFromBrief(text,{},{fields:false});
       if(!editing){
         if(!raw){const error=new Error('يرسم العرض المبسّط على جهازك العمائر السكنية ذات الشقتين في كل دور. لتصميم هذا المبنى سجّل مجانًا، ويقرأ المصمم بالذكاء الاصطناعي وصفك كما كتبته.');error.designer=true;throw error;}
@@ -202,7 +214,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
       return;
     } catch(error){
       card.hidden=true;pendingDraw=null;
-      field.textContent=error.message;field.hidden=false;
+      field.textContent=error.message;field.hidden=false;field.scrollIntoView({block:'nearest'});
       const designer=!editing&&(error.designer===true||/المصمم بالذكاء الاصطناعي/.test(error.message));
       if(designer) designerWay.hidden=false;
       // An empty field is a prompt, not a failure.
@@ -221,7 +233,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
       saveQueue=saveQueue.then(()=>save(next));
       result={ok:true,building:next};
     } catch(error){
-      field.textContent=error.message;field.hidden=false;
+      field.textContent=error.message;field.hidden=false;field.scrollIntoView({block:'nearest'});
       journey('failed',{surface:'visitor',code:'LOCAL_GENERATION_FAILED'});
       result={ok:false,message:error.message};
     }

@@ -1769,6 +1769,15 @@ def _reject_fresh_stair_authority(model):
                     reject()
 
 
+def check_resume_binding(prior, command):
+    """Check before claiming a checkpoint, and again at execution."""
+    original = prior.get("resume_command") if prior else None
+    bound_keys = ("brief", "requirements", "option", "expected_head", "source_id", "source_mode", "source_read",
+                  "plot", "program", "building_type")
+    if not isinstance(original, dict) or any(canonical(original.get(k)) != canonical(command.get(k)) for k in bound_keys):
+        raise PlanError("INVALID_RESUME", "تغيّر وصف المهمة أو مرجعها. ابدأ طلبًا جديدًا.")
+
+
 def generate_and_save(store, project_id, actor_id, command, *, runner=None, on_progress=None):
     command = generation_command(command)
     expected = command.get("expected_head")
@@ -1819,11 +1828,7 @@ def generate_and_save(store, project_id, actor_id, command, *, runner=None, on_p
     if command.get("resume_job_id"):
         from acs_workspace_http import _read_job, _id
         prior = _read_job(store, project_id, _id(command["resume_job_id"]))
-        original = prior.get("resume_command") if prior else None
-        bound_keys = ("brief", "requirements", "option", "expected_head", "source_id", "source_mode", "source_read", "plot", "program",
-                      "building_type")
-        if not original or any(canonical(original.get(k)) != canonical(command.get(k)) for k in bound_keys):
-            raise PlanError("INVALID_RESUME", "تغيّر وصف المهمة أو مرجعها. ابدأ طلبًا جديدًا.")
+        check_resume_binding(prior, command)
         kwargs.update(resume=prior.get("checkpoint"), used_calls=prior.get("provider_calls",0))
         if kwargs["used_calls"] >= command["max_provider_calls"]:
             raise PlanError("ACS_PROVIDER_BUDGET_EXHAUSTED", geometry_failure_message("ACS_PROVIDER_BUDGET_EXHAUSTED"))
