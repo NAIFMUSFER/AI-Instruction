@@ -46,7 +46,8 @@ GROUND = [
     ('guest_wc', 'bathroom', 'مغاسل ودورة مياه الضيوف', [10.2, 0, 2.6, 3.0]),
     ('pool_bath', 'bathroom', 'حمام المسبح', [10.2, 3.0, 2.6, 1.5]),
     ('living', 'living', 'الصالة العائلية', [5.8, 4.5, 4.4, 5.0]),
-    ('dining', 'dining', 'السفرة', [10.2, 4.5, 2.6, 4.2]),
+    # Family dining between living and kitchen in this brief, separate from guest reception.
+    ('dining', 'dining', 'السفرة العائلية', [10.2, 4.5, 2.6, 4.2]),
     ('kitchen', 'kitchen', 'المطبخ الرئيسي', [0, 5.0, 4.6, 3.1]),
     ('pantry', 'pantry', 'مستودع المؤن', [0, 8.1, 1.7, 2.0]),
     ('laundry', 'laundry', 'الغسيل والتخزين', [1.7, 8.1, 2.0, 2.0]),
