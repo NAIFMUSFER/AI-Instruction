@@ -294,7 +294,7 @@ export function fitoutText(preview){
   if(preview.additions)changes.push('إضافات الأثاث والعناصر ('+preview.additions+') — '+list(preview.added,preview.additions));
   if(preview.removals)changes.push('لم تعد موجودة بهذه الأسماء ('+preview.removals+') — '+list(preview.removed,preview.removals));
   if(!changes.length)changes.push('لم نرصد قطع أثاث أو عناصر إضافية بالاسم والعدد مقارنةً بالنسخة السابقة.');
-  if(preview.seating_overlap)changes.push('تتداخل حدود بعض الكراسي والطاولات في المسقط. راجع المسافة بينها قبل الاعتماد.');
+  if(preview.seating_overlap)changes.push('تتداخل حدود بعض الكراسي والطاولات في المسقط.');
   return changes.join(' · ');
 }
 
