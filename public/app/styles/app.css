@@ -217,46 +217,84 @@
    آخر إحدى عشرة سمة style في الوثيقة المخدومة: عشرة مربّعات لون ثابتة
    (COLOR_SWATCH) وكانفس كتب three.js أبعاده لأن updateStyle كان ضمنياً true.
    الشرح والقياس في tests/remediation/test_inline_style_sources.py. ===== */
-  .acs-sw-01{background:#22c55e}
-  .acs-sw-02{background:#2563eb}
-  .acs-sw-03{background:#8b8f96}
-  .acs-sw-04{background:#e3d5b8}
-  .acs-sw-05{background:#f5f5f2}
-  .acs-sw-06{background:#facc15}
-  .acs-sw-07{background:#e11d48}
-  .acs-sw-08{background:#6b4423}
-  .acs-sw-09{background:#8b5cf6}
-  .acs-sw-10{background:#1e293b}
-  .acs-sw-11{background:#fff8e7}
-  .acs-sw-12{background:#efe4d2}
-  .acs-sw-13{background:#dcc9a6}
-  .acs-sw-14{background:#b96846}
-  .acs-sw-15{background:#a89078}
-  .acs-sw-16{background:#533b32}
-  .acs-sw-17{background:#34393d}
-  .acs-sw-18{background:#17181b}
-  .acs-sw-19{background:#c0c4cc}
-  .acs-sw-20{background:#d6e0e3}
-  .acs-sw-21{background:#b3aba1}
-  .acs-sw-22{background:#d4af37}
-  .acs-sw-23{background:#79834e}
-  .acs-sw-24{background:#98ad97}
-  .acs-sw-25{background:#0f8065}
-  .acs-sw-26{background:#14b8a6}
-  .acs-sw-27{background:#8ecae6}
-  .acs-sw-28{background:#24566b}
-  .acs-sw-29{background:#d4a3a4}
-  .acs-sw-30{background:#7b1f2b}
+  :root{
+    --finish-01:#22c55e;
+    --finish-02:#2563eb;
+    --finish-03:#8b8f96;
+    --finish-04:#e3d5b8;
+    --finish-05:#f5f5f2;
+    --finish-06:#facc15;
+    --finish-07:#e11d48;
+    --finish-08:#6b4423;
+    --finish-09:#8b5cf6;
+    --finish-10:#1e293b;
+    --finish-11:#fff8e7;
+    --finish-12:#efe4d2;
+    --finish-13:#dcc9a6;
+    --finish-14:#b96846;
+    --finish-15:#a89078;
+    --finish-16:#533b32;
+    --finish-17:#34393d;
+    --finish-18:#17181b;
+    --finish-19:#c0c4cc;
+    --finish-20:#d6e0e3;
+    --finish-21:#b3aba1;
+    --finish-22:#d4af37;
+    --finish-23:#79834e;
+    --finish-24:#98ad97;
+    --finish-25:#0f8065;
+    --finish-26:#14b8a6;
+    --finish-27:#8ecae6;
+    --finish-28:#24566b;
+    --finish-29:#d4a3a4;
+    --finish-30:#7b1f2b;
+    --qc-edge:#0002;
+    --qc-hover:#21967f;
+    --qc-line:#96aaa5;
+    --qc-paper:#fff;
+    --qc-ink:#17372d;
+    --qc-error:#b44425;
+  }
+  .acs-sw-01{background:var(--finish-01)}
+  .acs-sw-02{background:var(--finish-02)}
+  .acs-sw-03{background:var(--finish-03)}
+  .acs-sw-04{background:var(--finish-04)}
+  .acs-sw-05{background:var(--finish-05)}
+  .acs-sw-06{background:var(--finish-06)}
+  .acs-sw-07{background:var(--finish-07)}
+  .acs-sw-08{background:var(--finish-08)}
+  .acs-sw-09{background:var(--finish-09)}
+  .acs-sw-10{background:var(--finish-10)}
+  .acs-sw-11{background:var(--finish-11)}
+  .acs-sw-12{background:var(--finish-12)}
+  .acs-sw-13{background:var(--finish-13)}
+  .acs-sw-14{background:var(--finish-14)}
+  .acs-sw-15{background:var(--finish-15)}
+  .acs-sw-16{background:var(--finish-16)}
+  .acs-sw-17{background:var(--finish-17)}
+  .acs-sw-18{background:var(--finish-18)}
+  .acs-sw-19{background:var(--finish-19)}
+  .acs-sw-20{background:var(--finish-20)}
+  .acs-sw-21{background:var(--finish-21)}
+  .acs-sw-22{background:var(--finish-22)}
+  .acs-sw-23{background:var(--finish-23)}
+  .acs-sw-24{background:var(--finish-24)}
+  .acs-sw-25{background:var(--finish-25)}
+  .acs-sw-26{background:var(--finish-26)}
+  .acs-sw-27{background:var(--finish-27)}
+  .acs-sw-28{background:var(--finish-28)}
+  .acs-sw-29{background:var(--finish-29)}
+  .acs-sw-30{background:var(--finish-30)}
   .qc .qc-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px;width:100%}
   .qc .qc-grid button{padding:0;min-width:0;border:0;background:none;cursor:pointer;border-radius:7px}
   .qc .qc-grid button[aria-pressed=true]{outline:2px solid currentColor;outline-offset:1px}
-  .qc .qc-grid button i{display:block;height:30px;width:100%;border-radius:6px;box-shadow:inset 0 0 0 1px #0002}
-  .qc .qc-grid button:hover i{box-shadow:inset 0 0 0 2px #21967f}
+  .qc .qc-grid button i{display:block;height:30px;width:100%;border-radius:6px;box-shadow:inset 0 0 0 1px var(--qc-edge)}
+  .qc .qc-grid button:hover i{box-shadow:inset 0 0 0 2px var(--qc-hover)}
   .qc details{width:100%;order:3}
   .qc summary,.qc-custom{cursor:pointer;line-height:32px;font-size:13px;font-weight:600}
   .qc-custom{display:flex;align-items:center;gap:6px}
-  .qc input[type=text]{width:94px;min-width:0;min-height:32px;font:14px monospace;padding:3px 7px;border:1px solid #96aaa5;border-radius:6px;background:#fff;color:#17372d}
-  .qc input[aria-invalid=true]{border-color:#b44425}
+  .qc input[type=text]{width:94px;min-width:0;min-height:32px;font:14px monospace;padding:3px 7px;border:1px solid var(--qc-line);border-radius:6px;background:var(--qc-paper);color:var(--qc-ink)}
+  .qc input[aria-invalid=true]{border-color:var(--qc-error)}
   .qc-message:not(:empty){width:100%;font-size:12px;order:2;overflow-wrap:anywhere}
   .qc-message:empty{display:none}
   #info .qc .qc-grid button i{width:100%;height:26px}

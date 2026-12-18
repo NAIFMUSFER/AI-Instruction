@@ -143,23 +143,28 @@ class AccessContract(unittest.TestCase):
 
 
 DRAW = """
-import fs from 'node:fs';
-import vm from 'node:vm';
-import {clearLabelSpot, paintOrder} from './public/app/core/plan-labels.mjs';
-const code=fs.readFileSync('public/app/ui/connected-workspace.mjs','utf8');
-const source=code.slice(code.indexOf('const SITE_STYLE='),code.indexOf('// The rectangle on the wall centrelines'));
 const marks={walls:[],gates:[],stalls:[]};
-function svg(tag, attrs, parent) {
-  const {x,y,width,height,x1,y1,x2,y2}=attrs;
-  if(attrs['data-site-feature']==='boundary_wall')marks.walls.push([x,y,width,height]);
-  if(attrs['data-site-feature']==='gate')marks.gates.push([x1,y1,x2,y2]);
-  if(parent?.['data-site-feature']==='parking-stalls'&&tag==='rect')marks.stalls.push([x,y,width,height]);
-  return attrs;
+class Element {
+  constructor(tag){this.tag=tag;}
+  setAttribute(k,v){this[k]=v;}
+  append(el){
+    const {x,y,width,height,x1,y1,x2,y2}=el;
+    if(el['data-site-feature']==='boundary_wall')marks.walls.push([x,y,width,height].map(Number));
+    if(el['data-site-feature']==='gate')marks.gates.push([x1,y1,x2,y2].map(Number));
+    if(this['data-site-feature']==='parking-stalls'&&el.tag==='rect')marks.stalls.push([x,y,width,height].map(Number));
+  }
 }
-const page=vm.createContext({svg,$:()=>null,clearLabelSpot,paintOrder});
-vm.runInContext(source.replace('export function siteFeatures','function siteFeatures'),page);
-const p=JSON.parse(fs.readFileSync(0,'utf8'));
-page.drawSiteFeatures(p.site,25,p.primitives.map(i=>i.rect_xz_m),p.site_access);
+const plan=new Element('svg');
+globalThis.window=new EventTarget();
+globalThis.document=Object.assign(new EventTarget(),{
+  body:{classList:{contains:()=>false}},getElementById:id=>id==='cwPlan'?plan:null,
+  createElementNS:(_,tag)=>new Element(tag)
+});
+const {drawSiteFeatures}=await import('./public/app/ui/connected-workspace.mjs');
+let input='';
+for await(const chunk of process.stdin.setEncoding('utf8'))input+=chunk;
+const p=JSON.parse(input);
+drawSiteFeatures(p.site,25,p.primitives.map(i=>i.rect_xz_m),p.site_access);
 process.stdout.write(JSON.stringify(marks));
 """
 

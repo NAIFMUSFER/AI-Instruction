@@ -3157,3 +3157,5 @@ window.addEventListener('storage',event=>{
 });
 document.addEventListener('acs:authenticated',()=>{start().catch(e=>{if(root)safeError(e);});});
 if(document.body.classList.contains('acs-entered'))start().catch(e=>{if(root)safeError(e);});
+
+export {drawSiteFeatures};

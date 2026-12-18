@@ -120,7 +120,10 @@ m = re.search(r"const COLOR_SWATCH\s*=\s*\[(.*?)\];", wiring, re.S)
 chk("COLOR_SWATCH is still the single declared palette", m is not None)
 hexes = re.findall(r"'(#[0-9a-fA-F]{6})'", m.group(1)) if m else []
 chk("it declares thirty distinct colours", len(hexes) == len(set(hexes)) == 30, len(hexes))
-classes = re.findall(r"\.acs-sw-(\d\d)\{background:(#[0-9a-fA-F]{6})\}", css)
+tokens = dict(re.findall(r"--finish-(\d\d):(#[0-9a-fA-F]{6});", css))
+mapping = re.findall(r"\.acs-sw-(\d\d)\{background:var\(--finish-(\d\d)\)\}", css)
+chk("each swatch references its own root token", len(tokens) == 30 and all(i == token for i, token in mapping))
+classes = [(i, tokens.get(token)) for i, token in mapping]
 chk("app.css defines exactly one class per declared colour",
     len(classes) == len(hexes), "%d classes / %d colours"
     % (len(classes), len(hexes)))
