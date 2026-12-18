@@ -608,6 +608,9 @@ body.acs-member-open #designWorkspace[hidden] > :not(dialog):not(#cwToast) { dis
 #designWorkspace .cw-toast p{flex:1 1 auto;min-width:0;margin:0;padding:9px 0;font-size:15px;font-weight:600;line-height:1.55;overflow-wrap:anywhere}
 #designWorkspace .cw-toast button{flex:none;min-width:44px;min-height:44px;padding:0;border:0;background:transparent;color:inherit;font-size:24px;line-height:1}
 #designWorkspace.cw-toast-open{padding-bottom:calc(var(--cw-toast-space,72px) + 28px + env(safe-area-inset-bottom,0px))}
+@media(max-width:820px){
+  body.acs-member-open #designWorkspace .cw-toast{bottom:calc(86px + env(safe-area-inset-bottom,0px))}
+}
 @keyframes cw-toast-in{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){#designWorkspace .cw-toast{animation:none}}
 /* A phone gives the project name its own row (QA: names were cut at ~8 letters). */

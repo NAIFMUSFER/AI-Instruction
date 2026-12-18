@@ -584,7 +584,9 @@ function adoptModel(_next,_prevMats,data,incoming,approved=null){
     disposeGuestJoinery(guestJoinery);
     guestJoinery=guestIsWarehouse()?warehouseDockFinish(model,data):doorCasings(model,data,apartmentJoinery(model,data));scene.add(guestJoinery);
     buildGuestStreet(data,approved);
-    scheduleStaging();
+    // A saved edit must not gain illustrative furniture absent from its revision.
+    if(window.ACS?.memberStudio && data.meta?.acs_edit_preview===true)disposeStaging();
+    else scheduleStaging();
     // a pool (in a court, behind a wall) is seen from above: the first view shows it
     // (an approved file draws its pools itself: the record counts them)
     guestView(guestIsWarehouse()?'cutaway':(approved?approved.pools:guestSite?.counts.pools)?'aerial':'exterior');

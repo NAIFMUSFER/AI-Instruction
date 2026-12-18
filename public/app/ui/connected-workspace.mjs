@@ -21,7 +21,7 @@ import {findingsLine,metricNames,unavailableReasons} from './review-words.mjs';
 import {typeScope} from './type-scope.mjs';
 import {NOT_DONE_LEAD,fillNotDone,notDoneLead,notDoneRows} from './not-done.mjs';
 import {createReferenceConsent} from './reference-consent.mjs';
-import {memberStudio} from './member-studio.mjs';
+import {memberStudio,studioDrafts,fitoutText} from './member-studio.mjs';
 import {fillAssumptions,syncMore} from './assumption-notes.mjs';
 import {DESIGN_NOTE,DESIGN_WAIT,DOWNLOAD_KEEP_MS,WHEN,callTimeout,dayText,designDoneText,designOrigin,forgetJob,inLine,modelRefusal,pollDelay,refusedByServer,restartNext,scrollMotion,transientPoll} from './design-status.mjs';
 import {PLAN_READ_NEXT,REPAIR_TITLE,UNCHANGED_NEXT,UNCHANGED_NEXT_BY,repairCard,repairRecord} from './failure-words.mjs';
@@ -863,7 +863,7 @@ function syncApproval() {
 // the findings and assumptions. The plan was redrawn on axis sizes and without its
 // dock doors until a reload. The state of that same version fills what the answer
 // leaves out; what the answer carries (its comparison, its edit notes) stays.
-const VIEW_KEYS=['brief','openings','planning_assumptions','requirements','review_findings','plot_rules','plan_source','room_sizes','plot_input','brief_program','not_done','type_scope','repairs','assumptions_other_language'];
+const VIEW_KEYS=['edit_preview','brief','openings','planning_assumptions','requirements','review_findings','plot_rules','plan_source','room_sizes','plot_input','brief_program','not_done','type_scope','repairs','assumptions_other_language'];
 async function withView(data){
   if(!data?.revision_id||!data.review_packet||Object.hasOwn(data,'openings'))return data;
   let view;
@@ -1012,6 +1012,7 @@ async function renderState(data, {keepStep=false}={}) {
     evidenceText('cwRequirementEvidence',requirementsText(data.requirements||packet.requirements,data.brief));
     evidenceText('cwDiff',data.semantic_diff?diffText(data.semantic_diff):'اختر نسخة مرجعية للمقارنة.');
   }
+  editCard();
   syncAssumptions();
   syncApproval();if(!keepStep)step(packet?3:1);else syncStepsDone();
   consent?.load(data.revision_id);
@@ -1870,26 +1871,6 @@ async function showDesignerModel3D(job,origin=null){
   host.scrollIntoView?.({block:'start',behavior:scrollMotion()});
   status(designerModelNote(state,revisionId)+(origin&&!origin.direct?' المجسّم '+beforeEdits(origin):''));
 }
-// Designer geometry is a preview, even when the selected plan is approved.
-async function designerInStudio(job,origin){
-  const revisionId=state?.revision_id,epoch=revisionEpoch,stepAtStart=activeStep;
-  const current=()=>revisionEpoch===epoch&&state?.revision_id===revisionId&&activeStep===stepAtStart;
-  const available=await memberStudio.ready();
-  if(!current())return true;
-  if(!available)return false;
-  const draft=!state?.history?.some(r=>r.revision_id===revisionId&&r.state==='APPROVED');
-  const key=JSON.stringify(['designer',job,revisionId,draft,origin.direct,origin.version]);
-  if(memberStudio.reopen(key))return true;
-  const files=(await api({action:'designer_files',job_id:job})).files||[];
-  if(!current())return true;
-  const building=await designerBuilding(job,files);
-  if(!current())return true;
-  const preview=!origin.direct?'مجسّم المصمم '+beforeEdits(origin):draft?'':'مجسّم المصمم · للعرض فقط، والمرجع هو المخطط المعتمد.';
-  const shown=memberStudio.designer({building,key,preview,draft,revisionId,version:packet?.revision?.version,
-    retry:()=>runFree(async()=>{if(state?.revision_id!==revisionId)return;step(4);await showDesignerModel3D(job,origin);})});
-  if(!shown)memberStudio.close();
-  return shown;
-}
 // The designer's building.json (the last one it delivered), read; null when there is none or it cannot be read.
 async function designerBuilding(job,files){
   const file=files.filter(f=>/(?:^|\/)building\.json$/i.test(f.filename||'')).pop();
@@ -1897,6 +1878,11 @@ async function designerBuilding(job,files){
   try{const d=await designerFile(job,file.file_id);const value=JSON.parse(new TextDecoder('utf-8').decode(bytes64(d.data_base64)));return value&&typeof value==='object'?value:null;}
   catch(error){return null;}
 }
+const {editCard,showEditedDraft,designerInStudio}=studioDrafts({
+  read:()=>({state,packet,revisionEpoch,activeStep,projectId}),
+  el,run,runFree,status,step,api,designerBuilding,beforeEdits,showDesignerModel3D
+});
+
 // QA 2026-11-29: the list showed «صورة plan_L0», «برنامج المشروع JSON». The renders
 // are named by what they show, the JSON files are for the engineer view, and the
 // report opens as text on the page.
@@ -2002,7 +1988,7 @@ function fileButtons(list,job,files,origin=null){
     const image=/\.png$/i.test(f.filename||'');
     const label=image?(designImageName(f.filename)||'صورة من التصميم '+(++other)):DESIGN_FILES[f.filename];
     const b=el('button',label+(engineer&&image?' · '+f.filename:''),list);b.type='button';b.dataset.designFile=f.filename;
-    if(origin&&/\.glb$/i.test(f.filename||'')){const v=el('button','عرض المجسّم هنا',list,'cw-primary');v.type='button';v.addEventListener('click',()=>run(async()=>{if(await designerInStudio(job,origin))return;step(4);await showDesignerModel3D(job,origin);}));}
+    if(origin&&/\.glb$/i.test(f.filename||'')){const v=el('button',origin.direct?'عرض المجسّم هنا':'عرض مجسّم المصمّم قبل التعديلات',list,'cw-primary');v.type='button';v.addEventListener('click',()=>run(async()=>{if(await designerInStudio(job,origin))return;step(4);await showDesignerModel3D(job,origin);}));}
     if(origin&&f.filename==='report.md'){
       b.setAttribute('aria-controls','cwReportViewer');
       b.addEventListener('click',()=>run(async()=>{const d=await fetchFile(f);if($('cwDesignFiles')?.dataset.job===job)showReport(new TextDecoder('utf-8').decode(bytes64(d.data_base64)),b,origin.version??null);}));
@@ -2343,6 +2329,9 @@ async function handleJob(job) {
       await refresh();
       status('فتحنا آخر نسخة من مشروعك'+(state?.history?.length?' (النسخة '+state.history.length+')':'')+'. المهمة السابقة انتهت وحُفظت نسختها في قائمة النسخ.');setBusy(false);return;
     }
+    if(job.kind==='chat_edit'&&state?.edit_preview&&state.revision_id===job.revision_id&&memberStudio.inspect().open){
+      await showEditedDraft(job.revision_id,true);
+    }
     let comparisonShown=false;
     const comparable=!!referenceType&&referenceType!=='unknown'&&packet?.scorecard?.typology===referenceType;
     if(referenceRevision&&referenceRevision!==job.revision_id&&comparable){
@@ -2361,6 +2350,10 @@ async function handleJob(job) {
     // which rooms it left, and why (the version's first note, written by the server).
     const partial=job.kind==='chat_edit'?(state?.planning_assumptions||[]).find(t=>typeof t==='string'&&t.startsWith('لم يُنفَّذ كل طلبك: ')):null;
     if(partial){status('تم حفظ المخطط سحابيًا، لكن '+partial+' راجعه قبل الاعتماد.'+used);setBusy(false);return;}
+    if(job.kind==='chat_edit'&&state?.edit_preview&&state.revision_id===job.revision_id){
+      status('تم حفظ المخطط كمسودة للنسخة '+packet.revision.version+'. '+fitoutText(state.edit_preview)+' راجعها قبل الاعتماد.'+used);
+      setBusy(false);return;
+    }
     status(job.kind==='design'?(notes.length?'اكتمل التصميم الكامل وحُفظ كنسخة جديدة، وقبل اعتماده انتبه: '+notes.join(' ')+' التفاصيل وملفاته في «ملفات التصميم».':'اكتمل التصميم الكامل وحُفظ كنسخة جديدة. راجعه واعتمده، وملفاته (PDF وAutoCAD والمجسم والتقرير) في «ملفات التصميم».'):(comparisonShown?'تم حفظ المخطط سحابيًا وعرض أثره المقاس من نسخة المصدر الدقيقة. راجعه قبل الاعتماد.':'تم حفظ المخطط سحابيًا. راجعه قبل الاعتماد.')+used);setBusy(false);return;
   }
   if(job.choice&&job.choice.kind==='generated_version'){
@@ -2829,7 +2822,10 @@ function mount(){
   // The studio's panel (ui/member-studio-panel.mjs): this state, a file, and a version opened as
   // «عرض المجسّم» and «عرض المجسّم هنا» open it; a draft with no model before approval is chosen only.
   memberStudio.workspace={view:()=>({state,busy,pending:!!pendingJob,projectId,renders}),download:f=>run(()=>exportFile(f)),
-    open:async id=>{await run(async()=>{if(id!==state?.revision_id)await refresh(id,true);step(4);const o=designOrigin(state);
+    open:async id=>{await run(async()=>{if(id!==state?.revision_id)await refresh(id,true);
+      if(state?.revision_id!==id)return;
+      if(!stepsDone()[3]&&state.edit_preview){await showEditedDraft(id);return;}
+      step(4);const o=designOrigin(state);
       if(o?.job&&!stepsDone()[3]&&!await designerInStudio(o.job,o)){memberStudio.close();await showDesignerModel3D(o.job,o);}});
       if(stepsDone()[3])$('cwShow3D').click();}};
   renders=createRenderGallery(root.querySelector('[data-step-panel="4"]'),{projectId:()=>projectId,poolOf});renders.onError=text=>status(text,true);
@@ -2904,7 +2900,8 @@ function mount(){
   designer.after(quick);
   const designFiles=el('section',null,null,'cw-card');designFiles.id='cwDesignFiles';designFiles.hidden=true;designFiles.setAttribute('aria-labelledby','cwDesignFilesTitle');
   designFiles.innerHTML='<h2 id="cwDesignFilesTitle">ملفات التصميم</h2><p class="cw-muted"><span id="cwDesignFilesWhat">ما سلّمه المصمم لهذه النسخة كما هو</span>: المخططات وملف AutoCAD والمجسم والتقرير والصور. <strong id="cwDesignFilesRef">المرجع بعد الاعتماد هو «مخططات نسختك» في الخطوة 4، لأنها تُرسم من النسخة التي راجعتها واعتمدتها نفسها.</strong> وملفات المصمم هذه هي تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص؛ يلزم اعتمادها من مكتب هندسي مرخّص.</p><h3>رسومات المصمّم (غير مفحوصة)</h3><div id="cwDesignFileList" class="cw-actions" role="group" aria-label="ملفات التصميم"></div><div id="cwDesignReimport" class="cw-design-reimport" hidden></div><section id="cwReportViewer" class="cw-report" hidden aria-labelledby="cwReportTitle"></section>';
-  $('cwReviewContent').prepend(designFiles);
+  const previewCard=el('section',null,null,'cw-card');previewCard.id='cwEditPreview';previewCard.hidden=true;
+  $('cwReviewContent').prepend(previewCard,designFiles);
   $('cwReload').addEventListener('click',()=>run(async()=>{dropSharedState();await refresh();   // «تحديث» asks for the newest copy, never the shared one
   if(followRunning()){status('فتحنا آخر نسخة محفوظة، ونتابع التصميم الجاري.');schedulePoll(0);}else status('فتحنا آخر نسخة محفوظة.');}));
   let hiddenAt=0;

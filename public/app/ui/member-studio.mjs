@@ -87,7 +87,7 @@ function watchContext(){
 function reopen(key){
   if(broken||!held||held.key!==key)return false;
   const a=A(),state=a.approvedModelState?.();
-  const same=held.view.designer?a.exportModel?.()===held.building:state?.revision_id===key&&state.shown;
+  const same=held.view.designer||held.view.edited?a.exportModel?.()===held.building:state?.revision_id===key&&state.shown;
   if(!same){held=null;return false;}
   Object.assign(member,{version:held.view.version,draft:held.view.draft,preview:held.view.preview});
   show(held.view);
@@ -120,13 +120,13 @@ async function approved({bytes,receipt,revisionId,building,version,current=()=>t
   finally{done();}
 }
 // Keep the source of the geometry separate from approval of the selected plan.
-function designer({building,key,preview,draft,revisionId,version,retry=null}){
+function designer({building,key,preview,draft,revisionId,version,retry=null,edited=false}){
   if(broken||!building||typeof building!=='object')return false;
   const a=A(),before={version:member.version,draft:member.draft,preview:member.preview};
   Object.assign(member,{version,draft,preview});
   try{a.setModel(structuredClone(building));}
   catch(error){Object.assign(member,before);return failed(error,'DRAFT_STUDIO_FAILED');}
-  const view={key,revisionId,version,draft,designer:true,preview,retry};
+  const view={key,revisionId,version,draft,designer:!edited,edited,preview,retry};
   held={key:view.key,building:a.exportModel?.(),view};
   show(view);
   return true;
@@ -237,7 +237,7 @@ function attach(ui){
 }
 
 // What the page and its tests read: open, the model held, why the studio was last not used.
-function inspect(){return {open:!!open,designer:!!open?.designer,preview:open?.preview||null,draft:!!open?.draft,version:open?.version??null,revision:open?.revisionId??null,held:held?.key??null,broken,failure,panel:panel.inspect()};}
+function inspect(){return {open:!!open,edited:!!open?.edited,designer:!!open?.designer,preview:open?.preview||null,draft:!!open?.draft,version:open?.version??null,revision:open?.revisionId??null,held:held?.key??null,broken,failure,panel:panel.inspect()};}
 // carry and workspace: set by the workspace (ui/connected-workspace.mjs mount); sync: its approval sync.
 export const memberStudio={ready,reopen,approved,designer,close,closeHere,inspect,carry:null,workspace:null,sync:()=>{if(open)panel.sync();}};
 if(typeof window!=='undefined'){
@@ -245,4 +245,122 @@ if(typeof window!=='undefined'){
   // later, ui/connected-workspace.mjs) would move to the step the entry below last recorded.
   window.addEventListener('popstate',event=>{if(open&&!history.state?.acsStudio){close();event.stopImmediatePropagation();}});
   A().memberStudioState=inspect;
+}
+
+// Combine a bounded visual layer with the room positions of the SAME reviewed revision.
+// This is a client-side sketch. It is never an artifact, receipt or designer attachment.
+export function draftLayout(data,packet){
+  const p=data?.edit_preview,r=packet?.revision;
+  const row=Array.isArray(data?.history)&&data.history.find(v=>v?.revision_id===data.revision_id);
+  if(!p||!r||!row||row.state!=='DRAFT'||p.read_only!==true||!row.parent_id||!r.id||!r.model_hash||
+      p.parent_id!==row.parent_id||p.revision_id!==data.revision_id||r.id!==p.revision_id||
+      p.model_hash!==r.model_hash||!Array.isArray(p.spaces)||!p.spaces.length||p.spaces.length>300||
+      !Array.isArray(packet.projections)||!packet.projections.length)return null;
+  const key=(index,id)=>JSON.stringify([index,id]),parts=new Map();
+  for(const entry of p.spaces){
+    if(!Array.isArray(entry)||entry.length!==3||!entry[2]||typeof entry[2]!=='object'||Array.isArray(entry[2]))return null;
+    parts.set(key(entry[0],entry[1]),entry[2]);
+  }
+  if(parts.size!==p.spaces.length)return null;
+  const floors={},levels=[];
+  let focus=null;
+  for(const level of packet.projections){
+    const index=level?.level_index,template='review_'+index;
+    if(!Number.isInteger(index)||floors[template]||level.revision_id!==r.id||level.model_hash!==r.model_hash||
+        !Array.isArray(level.primitives))return null;
+    const rooms=[];
+    for(const primitive of level.primitives){
+      const id=primitive?.source?.room_id,k=key(index,id),room=parts.get(k);
+      if(!room||typeof id!=='string'||primitive.source.level_index!==index||!Array.isArray(primitive.rect_xz_m)||
+          primitive.rect_xz_m.length!==4||!primitive.rect_xz_m.every(Number.isFinite)||primitive.rect_xz_m.slice(2).some(n=>n<=0))return null;
+      parts.delete(k);
+      if(focus==null&&(room.furniture?.length||room.objects?.length))focus=index;
+      rooms.push({...room,id,name:primitive.label,rect:primitive.rect_xz_m});
+    }
+    floors[template]={rooms};
+    levels.push({index,template,kind:level.level_kind,auto:level.level_auto===true});
+  }
+  if(parts.size)return null;
+  const site=(packet.projections.find(l=>l.level_index===0)||packet.projections[0]).site;
+  if(!site)return null;
+  const building={...p.heights,meta:{acs_edit_preview:true},site,levels,floors};
+  return {building,focus,version:r.version,revisionId:r.id,key:JSON.stringify(['review',r.id,r.model_hash])};
+}
+
+export function fitoutText(preview){
+  const list=(rows,count)=>rows.map(([name,n])=>name+(n>1?' × '+n:'')).join('، ')+
+    (rows.reduce((sum,row)=>sum+row[1],0)<count?'، وغيرها':'');
+  const changes=[];
+  if(preview.additions)changes.push('إضافات الأثاث والعناصر ('+preview.additions+') — '+list(preview.added,preview.additions));
+  if(preview.removals)changes.push('لم تعد موجودة بهذه الأسماء ('+preview.removals+') — '+list(preview.removed,preview.removals));
+  if(!changes.length)changes.push('لم نرصد قطع أثاث أو عناصر إضافية بالاسم والعدد مقارنةً بالنسخة السابقة.');
+  return changes.join(' · ');
+}
+
+// The two preview sources share a studio. Read the live selection again after
+// every async load so an older file cannot replace the selected revision.
+export function studioDrafts({read,el,run,runFree,status,step,api,designerBuilding,beforeEdits,showDesignerModel3D}){
+  // The original designer package is archival. A saved edit has its own floor layout.
+  function editCard(){
+    const {state,packet}=read();
+    const box=$('cwEditPreview');if(!box)return;
+    box.replaceChildren();box.hidden=true;
+    const p=state?.edit_preview,r=packet?.revision;
+    if(!p||!r||p.revision_id!==r.id||p.model_hash!==r.model_hash||state.revision_id!==r.id||state.history?.some(v=>v.revision_id===r.id&&v.state==='APPROVED'))return;
+    box.hidden=false;
+    el('strong','مسودة النسخة '+r.version+' · مقارنة بالنسخة السابقة',box);
+    el('p',fitoutText(p),box);
+    if(draftLayout(state,packet)){
+      const open=el('button','معاينة المسودة بعد التعديل',box,'cw-primary');open.type='button';
+      open.addEventListener('click',()=>run(()=>showEditedDraft(r.id)));
+      el('p','معاينة تقريبية من المخطط المحفوظ. ملفات الاعتماد متاحة بعد المراجعة والاعتماد.',box,'cw-muted');
+    }else el('p','لا تتوفر معاينة دقيقة لهذه المسودة. راجع مخططها أدناه قبل الاعتماد.',box,'cw-muted');
+  }
+  async function showEditedDraft(id,automatic=false){
+    const {state,packet,revisionEpoch:epoch,projectId:project}=read();
+    const layout=draftLayout(state,packet);
+    const current=()=>{const v=read();return v.projectId===project&&v.revisionEpoch===epoch&&v.state?.revision_id===id;};
+    const review=()=>{
+      if(!current())return;
+      memberStudio.closeHere();step(3);
+      const box=$('cwEditPreview');
+      if(box&&!box.hidden)box.scrollIntoView({block:'start'});
+      status('حُفظت المسودة. تعذّرت معاينتها ثلاثيًّا، ففتحنا مخططها للمراجعة.');
+    };
+    if(id!==state?.revision_id)return;
+    if(!layout||layout.revisionId!==id){review();return;}
+    const ready=await memberStudio.ready();
+    if(!current()||(automatic&&!memberStudio.inspect().open))return;
+    if(!ready){review();return;}
+    if(memberStudio.reopen(layout.key))return;
+    const preview='مسودة النسخة '+layout.version+' · معاينة بعد التعديل';
+    if(!memberStudio.designer({...layout,draft:true,edited:true,preview,retry:review})){review();return;}
+    window.ACS?.guestView?.('cutaway',layout.focus==null?undefined:'F'+layout.focus);
+  }
+
+  // Designer geometry remains a preview, even for an approved plan.
+  async function designerInStudio(job,origin){
+    const {state,packet,revisionEpoch,activeStep,projectId}=read();
+    const revisionId=state?.revision_id,epoch=revisionEpoch,stepAtStart=activeStep;
+    const current=()=>{
+      const v=read();
+      return v.projectId===projectId&&v.revisionEpoch===epoch&&v.state?.revision_id===revisionId&&v.activeStep===stepAtStart;
+    };
+    const available=await memberStudio.ready();
+    if(!current())return true;
+    if(!available)return false;
+    const draft=!state?.history?.some(r=>r.revision_id===revisionId&&r.state==='APPROVED');
+    const key=JSON.stringify(['designer',job,revisionId,draft,origin.direct,origin.version]);
+    if(memberStudio.reopen(key))return true;
+    const files=(await api({action:'designer_files',job_id:job})).files||[];
+    if(!current())return true;
+    const building=await designerBuilding(job,files);
+    if(!current())return true;
+    const preview=!origin.direct?'مجسّم المصمم '+beforeEdits(origin):draft?'':'مجسّم المصمم · للعرض فقط، والمرجع هو المخطط المعتمد.';
+    const shown=memberStudio.designer({building,key,preview,draft,revisionId,version:packet?.revision?.version,
+      retry:()=>runFree(async()=>{if(!current())return;step(4);await showDesignerModel3D(job,origin);})});
+    if(!shown)memberStudio.close();
+    return shown;
+  }
+  return {editCard,showEditedDraft,designerInStudio};
 }

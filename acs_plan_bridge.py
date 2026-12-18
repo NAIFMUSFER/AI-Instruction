@@ -1225,6 +1225,46 @@ def _bound_chat_edit_context(workspace, notes: list[dict], expected_head: str):
     return before, parsed_notes
 
 
+def _state_new_seating_defaults(before, candidate):
+    """Give *new* individually placed tables and chairs their explicit display
+    values in the reviewable draft. Never repair a previous piece, guess a
+    footprint, expand a row, or change an approved model at export time."""
+    def pieces(model):
+        floors = model.get('floors')
+        for floor in floors.values() if isinstance(floors, dict) else ():
+            rooms = floor.get('rooms') if isinstance(floor, dict) else None
+            for room in rooms if isinstance(rooms, list) else ():
+                items = room.get('objects') if isinstance(room, dict) else None
+                for item in items if isinstance(items, list) else ():
+                    if isinstance(item, dict):
+                        yield item
+
+    existing = {o['id'] for o in pieces(before) if isinstance(o.get('id'), str)}
+    completed = 0
+    for obj in pieces(candidate):
+        name = obj.get('id')
+        if not isinstance(name, str) or not name.strip() or name in existing:
+            continue
+        if obj.get('kind') not in ('table', 'chair') or 'form' in obj or 'stair_provenance' in obj:
+            continue
+        if obj.get('count', 1) != 1 or obj.get('dir', 'x') not in ('x', 'z'):
+            continue
+        if not all(_number(obj.get(k)) for k in ('x', 'z', 'w', 'd', 'h')) or min(obj['w'], obj['d'], obj['h']) <= 0:
+            continue
+        # The same defaults as the designer import for an individual floor object.
+        defaults = dict(y=0, count=1, dir='x', pitch=obj['d'] if obj.get('dir') == 'z' else obj['w'])
+        if any(key not in obj for key in defaults):
+            for key, value in defaults.items():
+                obj.setdefault(key, value)
+            completed += 1
+    if completed:
+        meta = candidate.setdefault('meta', {})
+        if isinstance(meta, dict):
+            notes = meta.setdefault('assumptions', [])
+            if isinstance(notes, list):
+                notes.append('أكملنا القيم الناقصة لعدد %d من الطاولات والكراسي الجديدة. الافتراضات للقطعة المفردة هي وضعها على الأرض دون تكرار، واتجاه العرض وتباعد بمقاس القطعة في اتجاه الصف.' % completed)
+
+
 def admit_bound_chat_edit_candidate(workspace, notes: list[dict], *,
                                     expected_head: str, candidate: dict):
     """Admit a precomputed chat candidate through canonical revision authority.
@@ -1277,6 +1317,7 @@ def admit_bound_chat_edit_candidate(workspace, notes: list[dict], *,
         detached_candidate, [r for r in acs_brief_check.extract(said) if r.get('metric') == acs_brief_check.SHAPE_METRIC],
         said, brief=before.brief, requirements=json.loads(before.requirements_json), locked=before.locked_rooms)
     reject_unchanged_chat_candidate(before.model, detached_candidate, outcome, said)
+    _state_new_seating_defaults(before.model, detached_candidate)
     reason = (outcome or {}).get('reason') or _new_assumptions(before.model, detached_candidate)
     # A resize that took rooms past the building line or outside the building
     # (FV-2, FA-2): cut back and offered for the owner's yes («مقاس مقترح»), or
