@@ -258,7 +258,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
   $('cwBrief').after(count);$('cwBrief').setAttribute('aria-describedby','cwBriefCount');
   // Keep decisions in the visible owner text shared by both generators and saved drafts.
   const choices=el('section',null,null,'cw-brief-review');choices.id='cwClarifications';
-  brief.after(choices);
+  read.before(choices);
   function clarify(){
     choices.replaceChildren();choices.hidden=true;
     const t=brief.value.replace(/[ً-ْـ]/g,'').replace(/[أإآ]/g,'ا');

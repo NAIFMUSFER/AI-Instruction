@@ -161,7 +161,8 @@ function floorPlan(width,depth,index,storeyHeight) {
     add('foyer','مدخل الشقة','entrance',4.4,5,3.6,2.2);
     add('dining','صالة الطعام','dining',0,7.2,4.4,3.6);
     add('kitchen','مطبخ','kitchen',0,10.8,4.4,4);
-    add('hall','ممر النوم','corridor',4.4,7.2,1.8,12.8);
+    add('guest_link','بهو الضيوف','corridor',4.4,7.2,1.8,1.6);
+    add('hall','ممر النوم','corridor',4.4,8.8,1.8,11.2);
     add('guest_wc','دورة مياه الضيوف','bathroom',6.2,7.2,1.8,2.3);
     add('laundry','غرفة غسيل','laundry',6.2,9.5,1.8,2.5);
     add('store','مخزن','storage',6.2,12,3.8,2);
@@ -173,7 +174,8 @@ function floorPlan(width,depth,index,storeyHeight) {
     add('master','غرفة النوم الرئيسية','bedroom',4.4,20,5.6,5);
     connect(lobby,r.foyer,1.05);
     connect(r.foyer,r.majlis); connect(r.foyer,r.guest_wc,0.8);
-    connect(r.foyer,r.living,1.15); connect(r.foyer,r.hall);
+    connect(r.foyer,r.living,1.15); connect(r.foyer,r.guest_link);
+    connect(r.guest_link,r.dining); connect(r.guest_link,r.hall);
     connect(r.living,r.dining,1.65); connect(r.dining,r.kitchen,1.08);
     for (const id of ['kitchen','laundry','store','bath','bed1','bed2','master']) connect(r.hall,r[id]);
     connect(r.master,r.wardrobe,0.85); connect(r.master,r.ensuite,0.85);
@@ -259,7 +261,9 @@ function courtyardPlan(width,depth,index,storeyHeight,courtyard) {
     add('living','صالة عائلية','living',left,balconyEnd,hallX,foyerEnd);
     add('majlis','مجلس الضيوف','majlis',hallX,top,vx,foyerStart);
     add('foyer','مدخل الشقة','entrance',hallX,foyerStart,vx,foyerEnd);
-    add('hall','ممر النوم','corridor',hallX,foyerEnd,galleryX,coreBack);
+    const linkEnd=round(foyerEnd+Math.min(1.6,diningEnd-foyerEnd));
+    add('guest_link','بهو الضيوف','corridor',hallX,foyerEnd,galleryX,linkEnd);
+    add('hall','ممر النوم','corridor',hallX,linkEnd,galleryX,coreBack);
     add('guest_wc','دورة مياه الضيوف','bathroom',galleryX,foyerEnd,vx,galleryZ);
     add('dining','صالة الطعام','dining',left,foyerEnd,hallX,diningEnd);
     add('kitchen','مطبخ','kitchen',left,diningEnd,hallX,kitchenEnd);
@@ -272,7 +276,8 @@ function courtyardPlan(width,depth,index,storeyHeight,courtyard) {
     add('ensuite','حمام الجناح','bathroom',galleryX,rearBathSplit,width/2,bottom);
     add('master','غرفة النوم الرئيسية','bedroom',left,coreBack,galleryX,bottom);
     connect(lobby,r.foyer,1.05); connect(r.foyer,r.majlis); connect(r.foyer,r.guest_wc,0.8);
-    connect(r.foyer,r.living,1.15); connect(r.foyer,r.hall);
+    connect(r.foyer,r.living,1.15); connect(r.foyer,r.guest_link);
+    connect(r.guest_link,r.dining); connect(r.guest_link,r.hall);
     connect(r.living,r.dining,1.65); connect(r.dining,r.kitchen,1.08);
     for(const id of ['kitchen','bed1','bed2','laundry','store','rear_hall','master']) connect(r.hall,r[id]);
     connect(r.rear_hall,r.bath,0.85); connect(r.master,r.ensuite,0.85);
