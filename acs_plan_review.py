@@ -712,7 +712,7 @@ def _program(model: dict, text: str, requirements: list[dict]) -> list[dict]:
             actual = scorecard.get("metrics", {}).get("space_rect_area_m2")
             valid_expected = _number(expected) and expected > 0
         elif kind == "level_count":
-            from acs_typology_common import is_service_roof
+            from acs_brief_check import is_service_roof
             counted_levels = [lv for lv in levels if not is_service_roof(model, lv)]
             actual = len(counted_levels)
             valid_expected = type(expected) is int and expected > 0

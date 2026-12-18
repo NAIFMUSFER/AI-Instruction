@@ -749,7 +749,7 @@ def _guest_rules(rooms, own, links, majlis, beds, guests, place, found):
                 'MAJLIS_DINING_ACCESS', True,
                 'لا يوجد مسار ضيوف داخلي من %s إلى %s. أضف بابًا مباشرًا أو اربطهما ببهو ضيوف '
                 'دون المرور بصالة العائلة أو المطبخ أو جناح النوم.'
-                % (_named(rooms[nearest]), _named(rooms[dining])), [rooms[nearest], rooms[dining]]))
+                % (_named(rooms[nearest]), _named(rooms[dining])), [rooms[nearest], rooms[dining]], inferred_dining=not muqallat))
     # Serving: from the kitchen to the مقلط without passing through the majlis.
     for m in muqallat if doors and majlis and kitchens else ():
         if m not in inside or (m in outer and any(k in outer for k in kitchens)):
@@ -930,12 +930,12 @@ def zoning_findings(building, brief=None):
                 'حمامًا خاصًا، ولبقية الغرف حمامًا آخر.' % (len(beds), 'حمام واحد فقط' if family == 1 else 'لا حمام'),
                 [b[0] for b in beds], bedrooms=len(beds), bathrooms=family))
     # An uploaded drawing records only the openings visible in the source.
-    # Report a missing guest route there without inventing a door or vetoing
-    # a faithful transcription. Generated designs still require the route.
+    # For unnamed dining only, report the uncertainty without vetoing
+    # a faithful transcription. Explicit guest dining still requires the route.
     from acs_validate import transcribed
     if transcribed(building):
         for item in found:
-            if item['code'] == 'MAJLIS_DINING_ACCESS':
+            if item['code'] == 'MAJLIS_DINING_ACCESS' and item.get('inferred_dining'):
                 item['blocking'] = False
                 item['ar'] = item['ar'].replace('لا يوجد مسار', 'لا يظهر في الرسم المرفوع مسار')
     return [f for f in found if f['blocking']], [f for f in found if not f['blocking']]

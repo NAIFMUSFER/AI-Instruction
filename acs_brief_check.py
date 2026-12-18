@@ -2742,11 +2742,32 @@ def cap_rows(brief, rows=None):
     return reader.rows
 
 
+def is_service_roof(building, level):
+    """A labelled upper roof containing only a stair/lift head and circulation.
+    Keep its geometry for egress, access, area and structural checks. A roof
+    name alone, an empty template or even one occupied room is insufficient.
+    """
+    if not isinstance(level, dict) or not isinstance(level.get('template'), str):
+        return False
+    index = level.get('index')
+    if type(index) is not int or index <= 0:
+        return False
+    labels = {str(level.get(k) or '').strip().lower() for k in ('id', 'name', 'kind', 'template')}
+    if not labels.intersection({'roof', 'roof_access', 'roof_service', 'service_roof', 'السطح', 'سطح', 'بيت الدرج'}):
+        return False
+    floor = (building.get('floors') or {}).get(level['template'])
+    rooms = floor.get('rooms') if isinstance(floor, dict) else None
+    if not isinstance(rooms, list) or not rooms or not all(isinstance(r, dict) and _rect(r) for r in rooms):
+        return False
+    roles = {str(r.get('role') or '').strip().lower() for r in rooms}
+    core = {'stairs', 'elevator', 'service_elevator'}
+    return bool(roles & core) and roles <= core | {'corridor', 'landing', 'roof_deck'}
+
+
 def storeys_drawn(model):
     """The storeys ``model`` draws that a storey count counts (occupied, and neither a
     basement, a mezzanine nor a roof annex: storey_kind), each named as the review names a
     level: «الدور الأول (L1)», its id alone when it has no name."""
-    from acs_typology_common import is_service_roof
     out = []
     for lv in model.get("levels") or []:
         if not (isinstance(lv, dict) and lv.get("kind") != "roof" and isinstance(lv.get("template"), str)
