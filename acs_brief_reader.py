@@ -24,7 +24,7 @@ import re
 import unicodedata
 
 from acs_plan_review import PlanError, canonical
-from acs_brief_frame import frame as brief_frame
+from acs_brief_frame import frame as brief_frame, measurement, villa_bedrooms
 
 SCHEMA = "acs.brief-program/1"
 META_KEY = "acs_brief_program"
@@ -521,6 +521,68 @@ _PAIR = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)(?:\s*(?:م(?:تر)?\s*)?[×xX*]\s
 _READER_KIN = {"store": ("storage", "pantry")}
 
 
+def _villa_count_check(program, brief):
+    """Compare what unit_rooms would actually plan with the whole-villa answer."""
+    total = villa_bedrooms(brief)
+    if total is None or program["building_type"] != "villa":
+        return None
+    count = sum(max(u["bedrooms"] or 0, _counted(u, "bedroom")) for level in program["levels"] for u in level["units"])
+    if count != total:
+        return {"code": "VILLA_BEDROOMS_TOTAL",
+                "message": f"إجمالي غرف النوم المطلوب للفيلا {total}، والموزّع على الأدوار {count}. "
+                           "عدّل غرف النوم في الأدوار قبل تأكيد البطاقة."}
+
+
+def _apply_answers(raw, brief):
+    """Use only complete answer lines. Never derive a plot from a footprint or
+    silently divide a whole-house count between floors. Keep detailed rooms
+    visible and editable even if a model listed too many."""
+    if not isinstance(raw, dict):
+        return False
+    adjusted = False
+    if raw["building_type"] == "villa" and villa_bedrooms(brief) is not None:
+        for level in raw["levels"]:
+            for unit in level["units"]:
+                if unit["bedrooms"] is not None:
+                    # The count field is a per-floor minimum and overrides a
+                    # reduced room list. The owner can edit the list directly.
+                    adjusted |= unit["bedrooms"] > _counted(unit, "bedroom")
+                    unit["bedrooms"] = None
+    choice = measurement(brief)
+    if not choice:
+        return adjusted
+    import acs_brief_check as BC
+    scope, a, b = choice
+    w, d = float(a), float(b)
+    if not (2 <= w <= 200 and 2 <= d <= 200):
+        return adjusted
+    site = raw["site"]
+    plot = scope == "الأرض"
+    target, other = (site, site["footprint"]) if plot else (site["footprint"], site)
+    front = re.findall(r"^ضلع الشارع: الضلع بطول ([0-9]{1,5}(?:\.[0-9]{1,6})?) م على الشارع ال(شرقي|غربي|شمالي|جنوبي)\.$", brief, re.M)
+    if plot and len(front) == 1 and float(front[0][0]) in (w, d):
+        if (float(front[0][0]) == w) != (front[0][1] in ("شمالي", "جنوبي")):
+            w, d = d, w
+    elif (target["width_m"], target["depth_m"]) == (d, w):
+        w, d = d, w
+    if (target["width_m"], target["depth_m"]) != (w, d):
+        target.update(width_m=w, depth_m=d)
+        adjusted = True
+    # Only remove an exact duplicate without independent support. Preserve
+    # separately supplied dimensions, areas and other measured rooms.
+    text = BC.plain(re.sub(r"^نطاق القياس: .*?$", "", brief, flags=re.M))
+    pairs = [sorted((float(x), float(y))) for x, y in _PAIR.findall(text)]
+    if pairs.count(sorted((w, d))) < 2:
+        if (other["width_m"], other["depth_m"]) in ((w, d), (d, w)):
+            other.update(width_m=None, depth_m=None)
+            adjusted = True
+        if not plot and site["area_m2"] is not None and abs(site["area_m2"] - w*d) < 1e-6:
+            if not any(float(n) == site["area_m2"] for n in re.findall(r"\d+(?:\.\d+)?", text)):
+                site["area_m2"] = None
+                adjusted = True
+    return adjusted
+
+
 def text_checks(program, brief):
     """Arabic notes where the program and the brief's own sizes differ (non-blocking)."""
     import acs_brief_check as BC
@@ -529,7 +591,8 @@ def text_checks(program, brief):
     levels = program["levels"]
     rooms = [(i, r) for i, level in enumerate(levels) for unit in level["units"] for r in unit["rooms"]
              if r["width_m"] is not None and r["depth_m"] is not None]
-    notes = []
+    issue = _villa_count_check(program, brief)
+    notes = [issue] if issue else []
     sized = [row for row in BC.extract(brief) if row.get("metric") == "stated_room_size_m"]
     for row in sized:
         level = row.get("level")
@@ -850,6 +913,7 @@ def read_and_check(command, *, runner=None, on_progress=None):
         raise PlanError("BRIEF_READ_INVALID_JSON", FAILURE_MESSAGES["BRIEF_READ_INVALID_JSON"])
     calls = result.get("provider_calls")
     raw, changes = normalize_reply(result.get("program"))
+    adjusted = _apply_answers(raw, command["brief"])
     try:
         program = validate_program(raw)
     except PlanError as exc:
@@ -858,6 +922,8 @@ def read_and_check(command, *, runner=None, on_progress=None):
         LOG.info("brief_read_refused", request_id=command["job_id"], code=exc.code, path=str(exc)[:200])
         raise
     added = [{"code": "READ_ADJUSTED", "message": ADJUSTED_CHECK}] if changes else []
+    if adjusted:
+        added.append({"code": "ANSWERS_APPLIED", "message": "راجعنا القراءة مع إجاباتك. تحقّق من القياسات وتوزيع الغرف قبل التأكيد."})
     program["checks"] = (program["checks"] + added + text_checks(program, command["brief"]))[:24]
     return program, calls if type(calls) is int and 0 <= calls <= 1 else 1
 
@@ -874,6 +940,9 @@ def confirmed_program(program, requirements, brief, building_type=None):
     if not U._is_residential(U.detect_type(brief, building_type)):
         raise PlanError("INVALID_BRIEF_PROGRAM", "برنامج الوصف المقروء مدعوم حاليًا للمشاريع السكنية فقط.")
     program = validate_program(program)
+    issue = _villa_count_check(program, brief)
+    if issue:
+        raise PlanError("BRIEF_PROGRAM_CONFLICT", issue["message"])
     rows = {}
     for r in requirements:
         if isinstance(r, dict) and not r.get("role"):

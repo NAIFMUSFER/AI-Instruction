@@ -80,9 +80,21 @@ const keepsSize = (have, row) => {
   }
   return pairMatch(have, row.sides);
 };
+// The popup asks for a whole-house total. Match the floor planner, which
+// counts named rooms and tops them up to any larger per-floor minimum.
+export function villaAllocation(program, brief) {
+  if (program.building_type !== 'villa' || typeof brief !== 'string' || brief.split('إجمالي غرف النوم:').length !== 2) return null;
+  const answer = /^إجمالي غرف النوم: ([1-9][0-9]{0,3}) (?:غرفة|غرف) نوم\.$/m.exec(brief);
+  if (!answer) return null;
+  const total = Number(answer[1]), count = program.levels.flatMap(l => l.units)
+    .reduce((n, u) => n + Math.max(u.bedrooms ?? 0, bedroomsOf(u)), 0);
+  const message = 'إجمالي غرف النوم المطلوب للفيلا '+total+'، والموزّع على الأدوار '+count+'. عدّل غرف النوم في الأدوار قبل تأكيد البطاقة.';
+  return {total, count, issue:total === count ? null : {code:'VILLA_BEDROOMS_TOTAL', message}};
+}
 export function programTextChecks(program, brief) {
   if (typeof brief !== 'string' || !brief.trim()) return [];
-  const levels = program.levels, notes = [], rooms = [];
+  const issue = villaAllocation(program, brief)?.issue;
+  const levels = program.levels, notes = issue ? [issue] : [], rooms = [];
   levels.forEach((level, i) => level.units.forEach(u => u.rooms.forEach(r => {if (num(r.width_m) && num(r.depth_m)) rooms.push([i, r]);})));
   const sized = roomSizes(brief);
   for (const row of sized) {
@@ -103,7 +115,7 @@ export function programTextChecks(program, brief) {
 }
 
 /** Owner-side preflight in Arabic; the server repeats it (acs_brief_reader.validate_program). */
-export function checkProgram(program) {
+export function checkProgram(program, brief) {
   const range = (v, [lo, hi], label) => {
     if (v == null) return;
     if (!num(v) || v < lo || v > hi) throw new Error(label + ': أدخل رقمًا من ' + lo + ' إلى ' + hi + '.');
@@ -128,6 +140,8 @@ export function checkProgram(program) {
     if ((room.width_m == null) !== (room.depth_m == null)) throw new Error(label + ': أدخل العرض والعمق معًا، أو اتركهما فارغين.');
     if (holder != null && num(room.width_m) && room.width_m * room.depth_m > holder + 0.01) throw new Error(label + ' أكبر من مساحة المبنى.');
   }
+  const issue = villaAllocation(program, brief)?.issue;
+  if (issue) throw new Error(issue.message);
   const parking = program.parking;
   if (parking.count != null && (!Number.isInteger(parking.count) || parking.count < 0 || parking.count > 100)) throw new Error('عدد المواقف: عدد صحيح من 0 إلى 100.');
   range(parking.stall_width_m, LIMITS.stall, 'عرض الموقف'); range(parking.stall_depth_m, LIMITS.stall, 'عمق الموقف');
@@ -213,11 +227,12 @@ export function dwellingLabel(program, i, u) {
 /** A short summary line per level for the card. With the program and the level's
  *  index, the parts of a dwelling over several floors are named (dwellingLabel). */
 export function levelSummary(level, index, program) {
-  if (!level.units.length) return 'بلا شقق';
+  const villa = program?.building_type === 'villa';
+  if (!level.units.length) return villa ? 'لم تُوزّع الفراغات بعد' : 'بلا شقق';
   const spans = program && Number.isInteger(index) ? level.units.map((_, u) => dwellingLabel(program, index, u)) : [];
-  const parts = spans.some(Boolean) ? [spans.map((label, u) => label || level.units[u].name || 'شقة').join('، ')]
+  const parts = villa ? [] : spans.some(Boolean) ? [spans.map((label, u) => label || level.units[u].name || 'شقة').join('، ')]
     : level.units.length === 1 ? ['شقة واحدة'] : [level.units.length === 2 ? 'شقتان' : level.units.length + ' شقق'];
-  const beds = level.units.reduce((n, u) => n + bedroomsOf(u), 0), baths = level.units.reduce((n, u) => n + bathroomsOf(u), 0);
+  const beds = level.units.reduce((n, u) => n + (villa ? Math.max(u.bedrooms ?? 0, bedroomsOf(u)) : bedroomsOf(u)), 0), baths = level.units.reduce((n, u) => n + bathroomsOf(u), 0);
   parts.push(countWords(beds, BEDROOMS), countWords(baths, BATHROOMS), countWords(level.units.reduce((n, u) => n + u.rooms.length, 0), ITEMS));
   return parts.join(' · ');
 }

@@ -93,3 +93,32 @@ assert.deepEqual(questions(villa+' دورين و٤ غرف نوم'),['dimensionSc
 assert.ok(!reviewBrief(villa,{levels:2}).questions.some(q=>q.id==='villaLevels'));
 assert.ok(!reviewBrief('فيلا على أرض مساحتها ٢٠×٢٥ م والمبنى ٢٠×٢٥ م').conflict);
 console.log('PASS one villa program, no duplicate prompts, optional counts read as totals');
+
+for(const request of ['أبغى فيلا على أرض ٢٠×٢٥','أرض ٢٠ في ٢٥ أبي عليها فيلا','تصميم فيلا على أرضي ٢٠ × ٢٥']){
+  const [unit]=reviewBrief(request).questions;
+  assert.ok(unit.required&&unit.unitOnly,request);
+  assert.equal(unit.options.length,1);
+  assert.equal(reviewBrief(request).dimensions.length,0);
+  const metres=choose(request,'dimensionScope');
+  assert.match(reviewBrief(metres).dimensions[0],/الأرض .*500 م²/);
+  assert.equal(analyzeBrief(metres).questions.some(q=>q.includes('وحدة أبعاد')),false);
+  assert.equal(analyzeBrief(metres.replace('٢٥','٣٠')).questions.some(q=>q.includes('وحدة أبعاد')),true);
+  assert.equal(reviewBrief(metres.replace('٢٥','٣٠')).stale.id,'dimensionScope');
+}
+assert.ok(questions(villa+' مع غرفة غسيل').includes('villaBedrooms'));
+assert.ok(!questions('أرض 20×25 م ما أبي فيلا').includes('villaLevels'));
+const side=choose(choose(house,'dimensionScope'),'frontage');
+const footprintOnly=choose(side,'dimensionScope',1);
+assert.equal(reviewBrief(footprintOnly).conflict,'');
+assert.ok(!footprintOnly.includes('الضلع بطول'));
+const later=choose(choose(land,'villaLevels',1),'villaBedrooms',1)+'\nوأبي مجلس بدون مسبح';
+assert.equal(splitDecisions(later).original,villa+'\nوأبي مجلس بدون مسبح');
+assert.deepEqual(reviewBrief(later).questions.filter(q=>!q.answer).map(q=>q.id),['boundary']);
+assert.equal(reviewBrief(later).dimensions.length,1);
+assert.equal(reviewBrief(later).conflict,'');
+const again=choose(later,'villaBedrooms',0);
+assert.equal((again.match(/إجمالي غرف النوم/g)||[]).length,1);
+assert.ok(again.includes('3 غرف نوم')&&again.includes('وأبي مجلس بدون مسبح'));
+assert.match(reviewBrief(again+'\nإجمالي غرف النوم: 4 غرف نوم.').conflict,/تكرر/);
+assert.equal(reviewBrief(land+'\nفيها ٤ غرف نوم').questions.some(q=>q.id==='villaBedrooms'),false);
+console.log('PASS explicit units, changing scope, later free text, conflicting and dependent answers');

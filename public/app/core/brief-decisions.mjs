@@ -16,15 +16,24 @@ const children = {boundary:['height','people','cars'], dining:['route']};
 // Only replace the line identified by the question. Repeated or manually
 // conflicting statements stay visible for the owner to resolve.
 export function splitDecisions(text) {
-  const lines = text.split('\n'), answers = new Map();
-  while (lines.length > 1) {
-    const line = lines.at(-1);
-    const id = Object.keys(names).find(k => line.startsWith(prefix(k)));
-    if (!id || answers.has(id) || !line.endsWith('.')) break;
-    answers.set(id,line.slice(prefix(id).length,-1));
-    lines.pop();
+  // Clients frequently append a new paragraph after answering. Keep complete
+  // rows associated with their questions without swallowing later free text.
+  const lines=text.split('\n'), answers=new Map(), rows=new Map(), repeated=new Set();
+  const byPrefix=new Map(Object.keys(names).map(id=>[prefix(id),id]));
+  for(let i=1;i<lines.length;i++){
+    const line=lines[i].trimEnd();
+    const id=byPrefix.get(line.slice(0,line.indexOf(': ')+2));
+    if(!id||!line.endsWith('.')||line.length<=prefix(id).length+1)continue;
+    if(rows.has(id))repeated.add(id);
+    rows.set(id,i);
   }
-  return {original:lines.join('\n'),answers:new Map([...answers].reverse())};
+  const used=new Set();
+  for(const [id,i] of rows){
+    if(repeated.has(id))continue;
+    answers.set(id,lines[i].trimEnd().slice(prefix(id).length,-1));
+    used.add(i);
+  }
+  return {original:lines.filter((_,i)=>!used.has(i)).join('\n'),answers,repeated};
 }
 
 export function decide(text,id,value) {
@@ -45,6 +54,8 @@ export function decide(text,id,value) {
     if(!/^[1-9]\d{0,3}$/.test(count))throw new Error('اكتب عدد المكاتب رقمًا صحيحًا أكبر من صفر.');
     value=count+' مكاتب';
   }
+  if(id==='dimensionScope' && value?.startsWith('المبنى ') && !dimensionMentions(original).some(d=>d.scope==='site'))
+    answers.delete('frontage');
   if (answers.get(id) !== value) for (const child of children[id] || []) answers.delete(child);
   if (value) answers.set(id,value.replace(/[\r\n]+/g,' ').trim());
   else answers.delete(id);
@@ -52,7 +63,7 @@ export function decide(text,id,value) {
 }
 
 export function reviewBrief(text,{units,unitsScope,levels}={}) {
-  const {original,answers} = splitDecisions(text);
+  const {original,answers,repeated} = splitDecisions(text);
   const t=plain(original), questions=[], facts=[], warnings=[];
   const ask=(id,label,why,options,extra={})=>{
     const answer=answers.get(id);
@@ -75,10 +86,25 @@ export function reviewBrief(text,{units,unitsScope,levels}={}) {
     if (dims.some(d=>d.quote===c.evidence)) continue;
     facts.push(requirementLabel(c)+' · '+(c.shown || c.evidence)+(c.source==='inferred'?' (تفسير مقترح)':''));
   }
+  const villa=/(?:^|[^\p{L}])(?:ال)?(?:فيل{1,2}ا|فل[هة])(?=$|[^\p{L}])/u.test(t) &&
+    !/(?:بدون|بلا|دون|مو|ليس|ما ابي|لا اريد|داخل)\s+(?:ال)?(?:فيل{1,2}ا|فل[هة])|عمارة|شقق|مستودع|دبلكس|فلل/.test(t);
+  // If the plot or footprint was already named, ask only about metres.
+  // Bind the answer to both sides so changing a number invalidates it.
+  const single=villa&&dims.length===1&&dims[0].scope!=='unknown'&&!dims[0].unit?dims[0]:null;
+  let confirmedUnit=false;
+  if(single){
+    const name=single.scope==='site'?'الأرض':'المبنى';
+    const size=single.sides.join(' × ');
+    confirmedUnit=answers.get('dimensionScope')===name+' '+size+' م';
+    ask('dimensionScope','هل أبعاد '+name+' '+size+' بالمتر؟',
+      'ذكرت '+name+' دون وحدة القياس. إذا قصدت وحدة أخرى أضفها إلى وصفك.',
+      [['نعم، بالمتر',name+' '+size+' م']],{required:true,unitOnly:true});
+  }
   const unknown=dims.filter(d=>d.scope==='unknown');
   // A single scope decision may only disambiguate one pair, never the next
   // unrelated room or another pair in a mixed description.
   const scoped=dims.map(d=>{
+    if(single)return confirmedUnit?{...d,unit:'m'}:d;
     if(d.scope!=='unknown'||unknown.length!==1)return d;
     const choice=answers.get('dimensionScope');
     if(!['الأرض','المبنى'].some(name=>choice===name+' '+d.sides.join(' × ')+' م'))return d;
@@ -139,12 +165,11 @@ export function reviewBrief(text,{units,unitsScope,levels}={}) {
   }
   // A short villa request: collect the overall program before asking about
   // the boundary. Never make an optional answer a default or a per-storey count.
-  const villa=/^(?:(?:ابي|ابغى|ابغا|اريد|ودي|صمم|تصميم|لي|بناء)\s+)*(?:ال)?(?:فيل{1,2}ا|فل[هة])(?=\s|$|[،,:])/u.test(t.trim());
-  if(villa&&dims.length&&!/عمارة|شقق|مستودع|دبلكس|فلل/.test(t)){
-    if(!analysis.candidates.some(c=>c.metric==='level_count')&&(!Number(levels)||answers.has('villaLevels'))&&!/دور|طابق|طوابق|ارض[يى]|قبو|ملحق|ادوار/.test(t))
+  if(villa&&dims.length){
+    if(!analysis.candidates.some(c=>c.metric==='level_count')&&(!Number(levels)||answers.has('villaLevels'))&&!/دور(?!ة مياه)|طابق|طوابق|الارض[يى]|قبو|ملحق|ادوار/.test(t))
       ask('villaLevels','كم دورًا تريد للفيلا؟','احسب الدور الأرضي ضمن الإجمالي.',
         [['دور واحد','1'],['دوران','2'],['ثلاثة أدوار','3']],{count:true});
-    if(!/نوم|غرف|اجنحة|جناح|ماستر|bedroom/i.test(t))
+    if(!/نوم|غرف(?:تين|تان)|غرف(?![\p{L}])|اجنحة|جناح|ماستر|bedroom/iu.test(t))
       ask('villaBedrooms','كم غرفة نوم تحتاج؟','اختر العدد الإجمالي في الفيلا، بما فيها الغرفة الرئيسية.',
         [['٣ غرف نوم','3'],['٤ غرف نوم','4'],['٥ غرف نوم','5']],{count:true});
   }
@@ -198,13 +223,20 @@ export function reviewBrief(text,{units,unitsScope,levels}={}) {
   if(/مشغل خزف|ورشة خزف|pottery studio/i.test(t))
     warnings.push('مشغل الخزف خارج نطاق المولّد السريع. احتفظ بوصف الأنشطة للمراجعة، ولا تعتمد نموذجًا سكنيًا أو مستودعًا بديلًا.');
   questions.sort((a,b)=>Number(!!b.required)-Number(!!a.required));
+  let stale=null;
   for(const [id,answer] of answers){
     const q=questions.find(item=>item.id===id);
     if(!q || (q.required&&!q.count&&!q.options.some(([,v])=>v===answer)) || (id==='frontage' && /^الضلع بطول /.test(answer) && !q.options.some(([,v])=>v===answer))){
+      stale={id,label:names[id],answer};
+      if(q){q.answer=undefined;q.selected=undefined;}
       conflict='تغيّر الوصف وبقي قرار سابق عن «'+names[id]+'». راجع السطر أو احذفه قبل المتابعة.';
       warnings.push(conflict);
       break;
     }
+  }
+  if(repeated.size){
+    conflict='تكرر قرار «'+names[[...repeated][0]]+'». أبقِ إجابة واحدة في الوصف ثم تابع.';
+    warnings.push(conflict);
   }
   const dimensions=[];
   for(const [i,d] of scoped.entries()){
@@ -214,13 +246,13 @@ export function reviewBrief(text,{units,unitsScope,levels}={}) {
     const label=d.scope==='site'?'مساحة الأرض':'مساحة مستطيل المبنى';
     const line=label+' · '+d.sides.join(' × ')+' م = '+Number(area.toFixed(3))+' م²';
     dimensions.push(line);
-    if(dims[i].scope==='unknown'){
-      const old=facts.findIndex(item=>item.startsWith('قياس يحتاج تحديد الأرض أو المبنى'));
+    if(dims[i].scope==='unknown'||single){
+      const old=facts.findIndex(item=>item.includes(' · '+dims[i].quote));
       if(old!==-1)facts[old]=line;
     }
   }
   const decisions=conflict?[]:[...answers].map(([id,v])=>names[id]+' — '+v);
-  return {original,villa,questions,conflict,facts:[...new Set(facts)],warnings,dimensions,decisions};
+  return {original,villa,questions,conflict,stale,facts:[...new Set(facts)],warnings,dimensions,decisions};
 }
 
 

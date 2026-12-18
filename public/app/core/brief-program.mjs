@@ -2155,6 +2155,11 @@ function analyzeOwnText(brief) {
   if(typeof brief!=='string'||cp(brief)>60000)throw new Error('الوصف يتجاوز الحد المسموح.');
   const candidates=[],questions=[],seen=new Set(),areas=[],listed=new Set(),docks=[],flats=flatSpans(brief),levelsAt=[];
   const chunks=brief.matchAll(/[^\n؛;!?؟]+/gu);
+  // A local decision resolves only the exact labelled pair. A new size,
+  // contradictory rows or a different scope must still be clarified.
+  const scopeRows=brief.split('\n').filter(line=>line.startsWith('نطاق القياس: '));
+  const confirmedPair=(kind,{groups})=>scopeRows.length===1 &&
+    scopeRows[0].trimEnd()==='نطاق القياس: '+kind+' '+dimensionValue(groups.n)+' × '+dimensionValue(groups.d)+' م.';
   let approxPlot=false;
   const add=(metric,n,unit,match,base,source='requested',role)=>{
     if(approxPlot)source='inferred';
@@ -2294,6 +2299,7 @@ function analyzeOwnText(brief) {
       add('building_depth_m',dimensionValue(match.groups.d),match.groups.u,match,chunk.index,'inferred');
     }
     for(const match of text.matchAll(new RegExp(unitlessBuilding,'giu'))){
+      if(confirmedPair('المبنى',match))continue;
       const said=chunk[0].slice(match.index,match.index+match[0].length);
       questions.push('أكّد وحدة أبعاد المبنى «'+said+'» وترتيب العرض والعمق، ثم أدخل القيم بالمتر في حقلي المبنى.');
     }
@@ -2359,6 +2365,7 @@ function analyzeOwnText(brief) {
     }
     // لا نفترض المتر لزوج بلا وحدة. تبقى الإجابة المؤكدة إدخالًا مستقلًا من المستخدم.
     for(const match of text.matchAll(new RegExp(unitlessPair,'giu'))){
+      if(confirmedPair('الأرض',match))continue;
       const quote=chunk[0].slice(match.index,match.index+match[0].length);
       questions.push('أكّد وحدة أبعاد الموقع «'+quote+'» وترتيب العرض والعمق، ثم أدخل القيم بالمتر في الحقول.');
     }

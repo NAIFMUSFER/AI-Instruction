@@ -3,7 +3,7 @@
 // owner confirms the card. When the read fails or is unavailable, the free
 // local reader («اقرأ الأرقام من وصفي») runs instead with a clear message.
 // All program text is shown with textContent/value only.
-import {SCHEMA,SIDE_AR,POSITION_AR,ROLE_AR,OUTDOOR_AR,STAIR_AR,OUTPUT_AR,OUTPUT_READY,programChecks,programTextChecks,checkProgram,programFields,levelSummary,dwellingLabel,programKey,clone} from '../core/brief-reader.mjs';
+import {SCHEMA,SIDE_AR,POSITION_AR,ROLE_AR,OUTDOOR_AR,STAIR_AR,OUTPUT_AR,OUTPUT_READY,programChecks,programTextChecks,villaAllocation,checkProgram,programFields,levelSummary,dwellingLabel,programKey,clone} from '../core/brief-reader.mjs';
 import {normalizeNumberText} from '../core/brief-program.mjs';
 import {flatHomes} from '../core/floor-program.mjs';
 
@@ -216,12 +216,13 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
   function refreshChecks() {
     if (!checksBox) return;
     checksBox.replaceChildren();
+    if (villaAllocation(program, readBrief)) renderSummary();
     let notes;
     try {notes = programChecks(program);} catch (e) {notes = [];}
     // The card held to the words of the brief it was read from (not a program opened from the cloud).
     try {if (readBrief) notes = [...notes, ...programTextChecks(program, readBrief)].slice(0, 24);} catch (e) {/* the plain checks stay */}
     // The server's note that it fitted odd values of the read (READ_ADJUSTED) stays until the card is confirmed.
-    const adjusted = (Array.isArray(program?.checks) ? program.checks : []).find(c => c?.code === 'READ_ADJUSTED' && typeof c.message === 'string');
+    const adjusted = (Array.isArray(program?.checks) ? program.checks : []).find(c => ['READ_ADJUSTED','ANSWERS_APPLIED'].includes(c?.code) && typeof c.message === 'string');
     if (adjusted && !confirmed) notes = [adjusted, ...notes];
     if (!notes.length) return;
     el('h4', 'تحقق من الأرقام', checksBox);
@@ -237,6 +238,8 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
   // A plain summary of what was read: land, building block, floors, parking.
   function renderSummary(box) {
     const site = program.site, rows = [];
+    const allocation = villaAllocation(program, readBrief);
+    if (allocation) rows.push('غرف النوم الموزّعة في الفيلا '+allocation.count+' من '+allocation.total);
     if (site.width_m != null && site.depth_m != null) rows.push('الأرض ' + site.width_m + ' × ' + site.depth_m + ' م' + (site.street_sides.length ? '، الشارع من ' + site.street_sides.map(s => SIDE_AR[s]).join(' و') : ''));
     if (site.footprint.width_m != null && site.footprint.depth_m != null) rows.push('المبنى ' + site.footprint.width_m + ' × ' + site.footprint.depth_m + ' م');
     program.levels.forEach((level, i) => rows.push(level.name + ': ' + levelSummary(level, i, program)));
@@ -250,6 +253,51 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
     if (!list) return;
     list.id = 'cwProgramSummary'; list.replaceChildren();
     for (const text of rows) el('li', text, list);
+  }
+
+  // Let the owner place unallocated bedrooms without a second paid read.
+  // Detailed rooms stay in the editor. Never overwrite a named room or size.
+  function distributeBedrooms(box) {
+    const allocation = villaAllocation(program, readBrief);
+    if (!allocation?.issue) return;
+    const group = el('div', null, box, 'cw-program-group');
+    el('h4', 'وزّع غرف النوم على الأدوار', group);
+    const hint = el('p', 'لتغيير الغرف المدرجة افتح «تعديل التفاصيل».', group, 'cw-muted');
+    const inputs = [], grid = el('div', null, group, 'cw-program-grid');
+    program.levels.forEach((level, i) => {
+      if (level.units.length > 1 || ['parking','services'].includes(level.use)) return;
+      const unit = level.units[0] ?? {name:'الفيلا', bedrooms:null, bathrooms:null, rooms:[]};
+      if (unit.bedrooms || unit.rooms.some(r => r.role === 'bedroom') || unit.rooms.length >= 40) return;
+      const room = {role:'bedroom', name:'غرفة نوم', count:1, width_m:null, depth_m:null, approx:false, ensuite:false, note:null};
+      inputs.push(field(grid, level.name, null, n => {
+        if (n === 0 || n == null) {
+          unit.rooms = unit.rooms.filter(r => r !== room);
+        } else {
+          if (!level.units.length) level.units.push(unit);
+          room.count = n;
+          if (!unit.rooms.includes(room)) unit.rooms.push(room);
+        }
+        refreshSummaries();
+      }, {kind:'numeric', id:'cwBedroomsOnLevel'+i}));
+    });
+    if (!inputs.length) return;
+    hint.textContent = 'اكتب عدد الغرف في كل دور. '+hint.textContent;
+    // Only offer a draft on entirely unallocated programs, and never apply
+    // it on the owner's behalf. Spare rooms go to the upper floors first.
+    if (allocation.count || allocation.total > 12 * inputs.length) return;
+    const suggest = el('button', 'اقترح توزيعًا قابلًا للتعديل', group);
+    suggest.type = 'button'; suggest.id = 'cwSuggestBedrooms';
+    const hide = () => {suggest.hidden = true;};
+    for (const input of inputs) input.addEventListener('input', hide);
+    suggest.addEventListener('click', () => {
+      const per = Math.floor(allocation.total / inputs.length), extra = allocation.total % inputs.length;
+      inputs.forEach((input, i) => {
+        input.value = String(per + Number(i >= inputs.length - extra));
+        input.dispatchEvent(new Event('input', {bubbles:true}));
+      });
+      hint.textContent = 'هذا توزيع مقترح. عدّل الأعداد أو أكّد البطاقة إذا ناسبك.';
+      inputs[0].focus?.();
+    });
   }
 
   function render() {
@@ -270,6 +318,7 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
       el('summary', 'ما لا ينفذه ACS بعد (' + later.length + ')', box);
       const list = el('ul', null, box); for (const text of later) el('li', text, list);
     }
+    distributeBedrooms(card);
     const edit = el('details', null, card, 'cw-program-edit'); edit.id = 'cwProgramEdit';
     el('summary', 'تعديل التفاصيل', edit);
     el('p', confirmed ? 'عدّل ثم أكّد من جديد.' : 'لا تتغير حقولك قبل أن تؤكد.', edit, 'cw-muted');
@@ -332,7 +381,7 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
       const finite = v => v == null || Number.isFinite(v);
       const bad = JSON.stringify(program, (k, v) => typeof v === 'number' && !finite(v) ? '\u0000' : v).includes('\\u0000');
       if (bad) throw new Error('في البطاقة رقم غير صالح. اكتب الأرقام بالأرقام العربية أو اللاتينية.');
-      checkProgram(program);
+      checkProgram(program, readBrief);
       program.checks = programChecks(program);
       if (value('cwType') !== 'residential') setField('cwType', 'residential', 'change');
       const f = programFields(program), filled = fillFields(f);
@@ -483,6 +532,12 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
     command() {
       if (!program || !confirmed || value('cwType') !== 'residential') return {};
       if (stale()) throw new Error(changed);
+      const answer = villaAllocation(program, readBrief);
+      if (answer) {
+        checkProgram(program, readBrief);
+        if (number(value('cwVillaBedrooms')) !== answer.total)
+          throw new Error('تغيّر إجمالي غرف النوم بعد التأكيد. راجع البطاقة أو ألغها قبل التوليد.');
+      }
       const fixed = JSON.parse(confirmedKey || '[]'), now = ['cwWidth', 'cwDepth', 'cwLevels', 'cwBldWidth', 'cwBldDepth'].map(id => number(value(id)));
       if (fixed.some((v, i) => v != null && v !== now[i])) throw new Error('تغيّرت أبعاد الأرض أو المبنى أو عدد الأدوار بعد تأكيد بطاقة البرنامج. أكّد البطاقة من جديد أو ألغها قبل التوليد.');
       const {checks, cannot_do, ...sent} = program;

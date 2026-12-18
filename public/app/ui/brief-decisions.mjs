@@ -15,7 +15,10 @@ function button(parent,label,click) {
 
 // Shared by the visitor and member. No fetch, project write or paid action.
 export function installDecisions(panel,field,{guest=false,context=()=>({}),onScope=()=>{},validate=()=>{}}={}) {
-  let timer,history=[];
+  let timer,history=[],writing=false;
+  // Skipping is local navigation, never an answer inserted into the prompt.
+  const skipped=new Set();
+  const waiting=q=>!q.answer&&(q.required||!skipped.has(q.id));
   // The in-progress guest text belongs to one history entry, never all projects.
   if(guest){
     const scope=window.ACS_AUTH?.storageScope?.();
@@ -62,6 +65,21 @@ export function installDecisions(panel,field,{guest=false,context=()=>({}),onSco
       node('dd',pairs,content);
     }
   }
+  function update(text,id,value,previous,scope,n){
+    if(field.value!==text){close();render();return;}
+    const next=decide(text,id,value);
+    validate(next);
+    skipped.delete(id);
+    if(next!==text){
+      history=[...history,{id,previous:previous??null,value}].slice(-40);
+      field.value=next;
+      if(id==='scope'&&scope)onScope(n,scope);
+      writing=true;
+      try{field.dispatchEvent(new Event('input',{bubbles:true}));}
+      finally{writing=false;}
+    }
+    return render();
+  }
   function render(){
     clearTimeout(timer);timer=null;
     body.replaceChildren();
@@ -78,7 +96,16 @@ export function installDecisions(panel,field,{guest=false,context=()=>({}),onSco
       const list=node('ul',details);
       for(const fact of facts)node('li',list,fact);
     }
-    const remaining=questions.filter(q=>!q.answer).length;
+    if(model.stale){
+      const {id,label,answer}=model.stale;
+      const text=field.value;
+      node('p',body,label+' · '+answer);
+      button(body,'حذف القرار السابق',()=>{
+        try{update(text,id,'',answer);launch.focus();}
+        catch(e){errorMessage(e.message);}
+      });
+    }
+    const remaining=questions.filter(waiting).length;
     launch.hidden=false;
     launch.textContent=remaining?(remaining===questions.length?'ابدأ الأسئلة':'تابع الأسئلة')+' · '+number(remaining):
       questions.length?'مراجعة الإجابات والموجز':'عرض موجز التصميم';
@@ -93,7 +120,7 @@ export function installDecisions(panel,field,{guest=false,context=()=>({}),onSco
   function start(id){
     const model=render();
     if(!model)return;
-    const first=model.questions.findIndex(q=>id?q.id===id:!q.answer);
+    const first=model.questions.findIndex(q=>id?q.id===id:waiting(q));
     show(model,first<0?model.questions.length:first);
   }
   function show(model,index){
@@ -134,17 +161,9 @@ export function installDecisions(panel,field,{guest=false,context=()=>({}),onSco
       const error=node('p',content);
       error.setAttribute('role','alert');
       function apply(value,scope){
-        if(field.value!==text){close();render();return;}
-        let next;
-        try{next=decide(text,q.id,value);validate(next);}
+        let updated;
+        try{updated=update(text,q.id,value,q.answer,scope,q.n);}
         catch(e){error.textContent=e.message;error.scrollIntoView?.({block:'nearest'});return;}
-        if(next!==text){
-          history=[...history,{id:q.id,previous:q.answer??null,value}].slice(-40);
-          field.value=next;
-          if(q.id==='scope')onScope(q.n,scope);
-          field.dispatchEvent(new Event('input',{bubbles:true}));
-        }
-        const updated=render();
         if(!updated)return;
         // Re-read the live list. Choosing a wall or changing the dining room
         // can insert or remove several follow-up questions in one step.
@@ -165,6 +184,7 @@ export function installDecisions(panel,field,{guest=false,context=()=>({}),onSco
           node('small',choice,'الإجمالي المتوقع '+total+(total>=3&&total<=10?' شقق':' شقة'));
         }
       }
+      if(q.unitOnly)button(actions,'أعدّل الوحدة في الوصف',()=>{close();field.focus();});
       if(!q.required||q.count){
         const custom=node('details',content);
         node('summary',custom,'أكتب اختياري');
@@ -186,7 +206,10 @@ export function installDecisions(panel,field,{guest=false,context=()=>({}),onSco
       }
       if(!q.required && q.answer)button(content,'مسح الاختيار',()=>apply(''));
       if(!q.required || q.answer){
-        button(actions,q.answer?'التالي':'تخطّي',()=>show(model,index+1));
+        button(actions,q.answer?'التالي':'تخطّي',()=>{
+          if(!q.answer){skipped.add(q.id);render();}
+          show(model,index+1);
+        });
       }
     }
     actions.hidden=!actions.children.length;
@@ -196,12 +219,13 @@ export function installDecisions(panel,field,{guest=false,context=()=>({}),onSco
   }
   field.addEventListener('input',()=>{
     clearTimeout(timer);
+    if(!writing){skipped.clear();close();}
     if(!field.value.trim()){history=[];render();return;}
     timer=setTimeout(render,220);
   });
   return {
     render,errorMessage,
-    restore(saved){history=Array.isArray(saved?.history)?saved.history.slice(-40):[];close();render();},
+    restore(saved){skipped.clear();history=Array.isArray(saved?.history)?saved.history.slice(-40):[];close();render();},
     snapshot(){
       const {original,answers}=splitDecisions(field.value);
       return {original,answers:Object.fromEntries(answers),history};

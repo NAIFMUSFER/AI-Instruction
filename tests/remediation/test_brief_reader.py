@@ -187,6 +187,54 @@ class Validator(unittest.TestCase):
         self.assertNotIn('other_requests', json.dumps(data))
 
 
+class VillaAnswers(unittest.TestCase):
+    line = "فيلا مساحة ٢٠ في ٢٥\nنطاق القياس: المبنى 20 × 25 م.\nإجمالي غرف النوم: 4 غرف نوم."
+
+    def read(self, brief, site=None):
+        both = {"width_m": 20, "depth_m": 25, "area_m2": 500, "footprint": {"width_m": 20, "depth_m": 25}}
+        raw = {"building_type": "villa", "site": site or both, "levels": [
+            {"units": [{"bedrooms": 4, "rooms": []}]} for _ in range(2)]}
+
+        class Worker:
+            def run(self, *args, **kw):
+                return {"program": raw, "provider_calls": 1}
+
+        program, calls = B.read_and_check(read_command(brief=brief), runner=Worker())
+        self.assertEqual(calls, 1)
+        return program
+
+    def test_one_pair_only_once_and_total_checked_before_generation(self):
+        p = self.read(self.line)
+        self.assertEqual([p["site"][k] for k in ("width_m", "depth_m", "area_m2")], [None]*3)
+        self.assertEqual(p["site"]["footprint"]["depth_m"], 25)
+        self.assertIn("VILLA_BEDROOMS_TOTAL", [c["code"] for c in p["checks"]])
+        self.assertTrue(all(l["units"][0]["bedrooms"] is None for l in p["levels"]))
+        for a, b in ((0, 0), (4, 4), (1, 3)):
+            for level, count in zip(p["levels"], (a, b)):
+                level["units"][0]["rooms"] = [{"name": "غرفة نوم", "role": "bedroom", "count": count}] if count else []
+            if a+b == 4:
+                self.assertIsNotNone(B.confirmed_program(p, [], self.line))
+            else:
+                with self.assertRaises(PlanError) as err:
+                    B.confirmed_program(p, [], self.line)
+                self.assertEqual(err.exception.code, "BRIEF_PROGRAM_CONFLICT")
+
+    def test_frontage_later_room_and_independent_site(self):
+        plot = self.line.replace("المبنى", "الأرض") + "\nضلع الشارع: الضلع بطول 20 م على الشارع الشرقي.\nمطبخ ٥ × ٤ م"
+        site = self.read(plot)["site"]
+        self.assertEqual((site["width_m"], site["depth_m"], site["footprint"]["width_m"]), (25, 20, None))
+        site = self.read(self.line+"\nعلى أرض ٣٠ × ٤٠ م", {"width_m": 30, "depth_m": 40})["site"]
+        self.assertEqual((site["width_m"], site["depth_m"], site["footprint"]["width_m"]), (30, 40, 20))
+        self.assertEqual(self.read(self.line+"\nمساحة الأرض ٥٠٠ م²")["site"]["area_m2"], 500)
+        self.assertEqual(self.read(self.line+"\nوالأرض ٢٠ × ٢٥ م")["site"]["depth_m"], 25)
+
+    def test_conflicting_or_edited_lines_do_not_become_authoritative(self):
+        p = self.read(self.line+"\n"+self.line)
+        self.assertEqual(p["site"]["width_m"], 20)
+        self.assertEqual(p["levels"][0]["units"][0]["bedrooms"], 4)
+        self.assertNotIn("VILLA_BEDROOMS_TOTAL", [c["code"] for c in p["checks"]])
+
+
 class ReplyAndWorker(unittest.TestCase):
     def test_json_only_reply(self):
         self.assertEqual(B.parse_reply('{"a":1}'), {'a': 1})

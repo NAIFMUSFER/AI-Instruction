@@ -321,6 +321,42 @@ await check('confirm fills the existing step-01 fields and requirement rows', as
   assert.doesNotThrow(() => reader.command());
 });
 
+await check('whole-villa total is allocated once, edited and checked without another read', () => {
+  reset();
+  const brief = 'فيلا مساحة ٢٠ في ٢٥\nإجمالي غرف النوم: 4 غرف نوم.';
+  $('cwBrief').value = brief;
+  const villa = copy(VILLA);
+  villa.levels.forEach(level => {level.units[0].rooms = [];});
+  villa.levels[1].units = [];
+  const prev = calls.length;
+  storage.set('draft:program', JSON.stringify({program:villa, confirmed:false, source:'ai', brief}));
+  reader.fill(null);
+  const set = (index, value) => {
+    const field = $('cwBedroomsOnLevel'+index);
+    field.value = value; field.dispatchEvent(new Event('input', {bubbles:true}));
+  };
+  assert.match($('cwProgramSummary').textContent, /0 من 4/);
+  $('cwSuggestBedrooms').click();
+  assert.equal(reader.current().confirmed, false);
+  assert.deepEqual([0,1].map(i=>$('cwBedroomsOnLevel'+i).value), ['2','2']);
+  assert.match($('cwProgramSummary').textContent, /4 من 4/);
+  set(0,'٤'); set(1,'٤');
+  assert.match($('cwProgramSummary').textContent, /8 من 4/);
+  $('cwProgramConfirm').click();
+  assert.equal(reader.current().confirmed, false);
+  assert.match($('cwProgramStatus').textContent, /الموزّع على الأدوار 8/);
+  set(0,'١'); set(1,'٣');
+  assert.match($('cwProgramSummary').textContent, /4 من 4/);
+  $('cwProgramConfirm').click();
+  assert.equal(reader.current().confirmed, true);
+  assert.equal($('cwVillaBedrooms').value, '4');
+  assert.deepEqual(reader.command().program.levels.map(l=>l.units[0].rooms[0].count), [1,3]);
+  $('cwVillaBedrooms').value = '8';
+  assert.throws(()=>reader.command(), /تغيّر إجمالي غرف النوم/);
+  assert.equal(calls.length, prev);
+  $('cwProgramDismiss').click();
+});
+
 await check('a single-dwelling program fills the villa fields, not a flat count', async () => {
   reset(); used.length = 0;
   reader.fill({head: 'plan_villa', brief: 'فيلا', requirements: [], brief_program: null, plot_input: null});
