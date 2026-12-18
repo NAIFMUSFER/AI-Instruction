@@ -1,5 +1,5 @@
 {
- "about": "Synthetic livable villa on the plot of live job bc82d27f (18 x 28 m, street W, parking in the front setback), with the default step-01 villa program: 4 bedrooms with a master en-suite, 5 bathrooms including the guest WC. Admitted like a generation: default stairs, roof and plot rules. FB-12: the first floor's stair door (and the corridor's matching door) sit at the south end, as the ground floor's, so the flight continues between the storeys.",
+ "about": "Synthetic livable villa on the plot of live job bc82d27f (18 x 28 m, street W, parking in the front setback), with the default step-01 villa program: 4 bedrooms with a master en-suite, 5 bathrooms including the guest WC. Admitted like a generation: default stairs, roof and plot rules. FB-12: the first floor's stair door (and the corridor's matching door) sit at the south end, as the ground floor's, so the flight continues between the storeys. The former entry closet is a guest passage to dining, retaining the room ID.",
  "brief": "أبغى فيلا عائلية في جدة. عرض الأرض ١٨ متر وعمق الأرض ٢٨ متر. عدد الأدوار ٢ شاملة الأرضي.\nأبغى مجلس الضيوف قريب من المدخل، وصالة الأسرة تطل على الحديقة. خلّ غرف النوم في الدور العلوي والمطبخ قريب من غرفة الطعام.\n\nنوع المشروع: سكني / عمارة / فيلا\nبرنامج الفيلا: 4 غرف نوم، منها غرفة نوم رئيسية بحمام خاص؛ 5 حمامات ودورات مياه منها دورة مياه للضيوف والحمام الخاص (تلقائي)؛ بدون غرفة خادمة؛ بدون غرفة سائق.\nغرف النوم في الفيلا: 4\nغرف نوم بحمام خاص: 1\nالحمامات ودورات المياه في الفيلا: 5\nتصور الفيلا المختار: فصل الضيوف عن العائلة — يدخل الضيوف إلى المجلس دون المرور بمنطقة الأسرة.\nالمدينة: جدة؛ جهة الشارع: غرب.",
  "model": {
   "floor_height": 3.2,
@@ -164,10 +164,18 @@
         "material": "wood",
         "offset": 0.75,
         "width": 0.8
+       },
+       {
+        "edge": "E",
+        "height": 2.1,
+        "id": "guest_link_e",
+        "material": "wood",
+        "offset": 0.75,
+        "width": 0.9
        }
       ],
       "id": "coat_store",
-      "name": "مخزن المدخل",
+      "name": "ممر الضيوف",
       "points": [
        {
         "id": "coat_store_light",
@@ -182,7 +190,7 @@
        3.0,
        1.5
       ],
-      "role": "storage",
+      "role": "corridor",
       "unit_id": "villa",
       "wall_h": 3.0,
       "walls": "all",
@@ -329,6 +337,14 @@
         "id": "dining_d1",
         "material": "wood",
         "offset": 1.5,
+        "width": 0.9
+       },
+       {
+        "edge": "W",
+        "height": 2.1,
+        "id": "dining_w",
+        "material": "wood",
+        "offset": 0.75,
         "width": 0.9
        }
       ],

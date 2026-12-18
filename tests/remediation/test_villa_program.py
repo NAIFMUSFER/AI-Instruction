@@ -101,18 +101,18 @@ class LiveVilla(unittest.TestCase):
                 self.assertEqual(result['scopes']['dwelling_program'], 'FAIL')
                 # FE-1 (2026-12-08): the stair room's door, in the middle of its long side,
                 # opens onto the rising flight ACS draws there; that blocks too.
-                self.assertEqual(codes(result['issues']), ['STAIR_DOOR_ON_FLIGHT', 'VILLA_AGGREGATE_ROOM',
+                self.assertEqual(codes(result['issues']), ['MAJLIS_DINING_ACCESS', 'STAIR_DOOR_ON_FLIGHT', 'VILLA_AGGREGATE_ROOM',
                                                            'VILLA_NO_BATHROOM'])
                 merged = next(i for i in result['issues'] if i['code'] == 'VILLA_AGGREGATE_ROOM')
                 self.assertEqual(merged['room_ref'], ['upper', 'bedrooms'])
                 self.assertIn('«غرف النوم»', merged['message'])
                 self.assertIn('77 م²', merged['message'])
                 self.assertTrue(all(i['severity'] == 'error' for i in result['issues']))
-                # Every other scope passed: before this change the plan was approvable.
+                # Guest dining is only accessible through family living or kitchen.
                 self.assertEqual({k: v for k, v in result['scopes'].items() if v != 'NOT_VERIFIED'},
                                  {'rectangular_geometry': 'PASS', 'program': 'PASS', 'topology': 'PASS',
                                   'vertical_circulation': 'PASS', 'plot_rules': 'PASS', 'dwelling_program': 'FAIL',
-                                  'type_rules': 'PASS'})
+                                  'type_rules': 'FAIL'})
 
     def test_why_the_existing_checks_missed_it(self):
         model = self.case['model']
@@ -146,7 +146,7 @@ class LiveVilla(unittest.TestCase):
             view = S.view(store, PROJECT, ACTOR)
         self.assertFalse(view['authority']['can_approve_concept'])
         blocking = [f for f in view['review_findings'] if f.get('severity') != 'advisory']
-        self.assertEqual(codes(blocking), ['STAIR_DOOR_ON_FLIGHT', 'VILLA_AGGREGATE_ROOM', 'VILLA_NO_BATHROOM'])
+        self.assertEqual(codes(blocking), ['MAJLIS_DINING_ACCESS', 'STAIR_DOOR_ON_FLIGHT', 'VILLA_AGGREGATE_ROOM', 'VILLA_NO_BATHROOM'])
         self.assertTrue(all(any('؀' <= c <= 'ۿ' for c in f['message']) for f in blocking))
 
 
