@@ -318,7 +318,7 @@ const BUILD={
     for(let k=0;k<n;k++){const x=-inner/2+sw*(k+.5);
       P.rbox('fabric',mul(col,1.05),x,.37,.1,sw-.015,.14,d-.26,.055);
       P.rbox('fabric',mul(col,1.03),x,.5,z0+.3,sw-.04,.36,.15,.07,{rx:-.2});}
-    if(P.fine&&!chair){P.rbox('fabric',C.accent,-inner/2+.23,.5,z0+.42,.4,.38,.12,.05,{rx:-.32,ry:.3});P.rbox('fabric',C.cushion,inner/2-.23,.5,z0+.42,.4,.38,.12,.05,{rx:-.32,ry:-.3});}
+    if(!chair&&d>=.66){P.rbox('fabric',C.accent,-inner/2+.23,.5,z0+.42,.4,.38,.12,.05,{rx:-.32,ry:.3});P.rbox('fabric',C.cushion,inner/2-.23,.5,z0+.42,.4,.38,.12,.05,{rx:-.32,ry:-.3});}
   },
   coffee(P,i,C,R){
     const w=i.w,d=i.d,h=i.h||.4;
@@ -340,9 +340,16 @@ const BUILD={
     const w=i.w,d=i.d,z0=-d/2,n=Math.max(1,Math.round(w/.85)),sw=w/n;
     P.rbox('fabric',C.majlis,0,0,.02,w,.3,d-.04,.05);P.box('fabric',C.trim,0,.1,d/2-.018,w-.04,.035,.006);P.box('fabric',C.trim,0,.21,d/2-.018,w-.04,.012,.006);
     P.rbox('fabric',mul(C.majlis,1.12),0,.3,.08,w-.03,.06,d-.2,.025);
-    for(let k=0;k<n;k++){const x=-w/2+sw*(k+.5);P.rbox('fabric',C.majlis,x,.34,z0+.14,sw-.03,.44,.18,.07,{rx:-.14});if(P.fine)P.box('fabric',C.trim,x,.52,z0+.24,sw-.12,.03,.012,{rx:-.14});}
+    for(let k=0;k<n;k++){const x=-w/2+sw*(k+.5);P.rbox('fabric',C.majlis,x,.34,z0+.14,sw-.03,.44,.18,.07,{rx:-.14});
+      // Woven band and lozenge, kept inside the seat footprint at both detail levels.
+      if(sw>.38&&d>.35){
+        P.box('fabric',C.trim,x,.538,z0+.235,sw-.13,.028,.012,{rx:-.14});
+        P.box('fabric',C.trim,x,.493,z0+.241,.115,.115,.012,{rx:-.14,rz:Math.PI/4});
+        P.box('fabric',C.majlis,x,.52,z0+.249,.06,.06,.012,{rx:-.14,rz:Math.PI/4});
+      }
+    }
     for(let k=1;k<n;k+=2)P.rbox('fabric',mul(C.majlis,.9),-w/2+sw*k,.36,.02,.2,.2,d-.3,.07);
-    if(P.fine)for(const sx of[-1,1])P.rbox('fabric',C.trim,sx*(w/2-.3),.4,z0+.36,.36,.34,.1,.04,{rx:-.3});
+    if(w>1&&d>.6)for(const sx of[-1,1])P.rbox('fabric',C.trim,sx*(w/2-.3),.4,z0+.36,.36,.34,.1,.04,{rx:-.3});
   },
   dining_table(P,i,C,R){
     const w=i.w,d=i.d,h=i.h||.76;

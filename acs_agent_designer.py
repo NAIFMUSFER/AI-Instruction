@@ -421,6 +421,11 @@ script that builds building.json, report.md, program.json, checks.json alike).
    the sky: the windows of the rooms around it are on a facade, it needs no
    door, and above the ground storey it has no floor. Floor that no room
    covers blocks the owner's approval («فراغ داخل المبنى لا تغطيه أي غرفة»).
+   If a perimeter wall is requested, set site.boundary_wall=true and
+   site.boundary_wall_h in metres. Keep pedestrian, car and truck access
+   open at their actual locations: for each gate give site.features a
+   kind=gate rectangle touching its edge (N/E/S/W), with edge and span
+   [start,end] along that edge in metres. Respect an explicit open plot.
    Plan real circulation: entrance, corridors,
    stairs (and a lift for 3+ storeys or when asked), stacked cores on every
    floor, wet rooms near shafts, daylight to habitable rooms, every room

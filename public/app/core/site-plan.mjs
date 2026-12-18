@@ -15,9 +15,9 @@ const KIND = [
   ['porch', /porch|مصطبة/i], ['yard', /courtyard|yard|فناء|حوش/i], ['paving', /paving|path|walk|ممر|ممشى|بلاط/i],
 ];
 export function siteKind(feature) {
-  const words = String(feature?.kind || '') + ' ' + String(feature?.name || '');
-  for (const [kind, re] of KIND) if (re.test(String(feature?.kind || ''))) return kind;
-  for (const [kind, re] of KIND) if (re.test(words)) return kind;
+  for (const value of [feature?.kind, feature?.role, feature?.name]) {
+    for (const [kind, re] of KIND) if (re.test(String(value || ''))) return kind;
+  }
   return null;
 }
 const inside = ([x, z], [rx, rz, rw, rd]) => x > rx && x < rx + rw && z > rz && z < rz + rd;
@@ -44,11 +44,13 @@ export function siteBandLayout(site, rooms = []) {
   const features = Array.isArray(site?.features) ? site.features : [];
   const out = {plot, wall: [], piers: [], gates: [], surfaces: [], pools: [], trees: [], shrubs: [], cars: [], lines: [], drawn: {}, skipped: []};
   if (!plot) return out;
+  const height=site.boundary_wall_h;
+  if(num(height)&&height>0&&height<=6&&site.boundary_wall!==false)out.wallHeight=height;
   const roomRects = rooms.filter(r => Array.isArray(r) && r.length === 4 && r.every(num));
   const onFloor = r => roomRects.some(room => inside([r[0] + r[2] / 2, r[1] + r[3] / 2], room));
   const count = kind => { out.drawn[kind] = (out.drawn[kind] || 0) + 1; };
   // The plot's own ground inside the wall, under every other surface.
-  if (site.boundary_wall === true) out.surfaces.push({kind: 'plot', rect: plot.slice(), top: .015, floor: false});
+  if (site.boundary_wall === true || out.wallHeight) out.surfaces.push({kind: 'plot', rect: plot.slice(), top: .015, floor: false});
   const order = ['yard', 'paving', 'parking', 'garden', 'porch', 'planter', 'deck', 'pool', 'gate'];
   const items = features.map(f => ({f, kind: siteKind(f), rect: rectOf(f)}))
     .filter(it => { if (!it.kind || !it.rect) { out.skipped.push(String(it.f?.id || it.f?.name || '?')); return false; } return true; })
@@ -69,21 +71,29 @@ export function siteBandLayout(site, rooms = []) {
     if (kind === 'yard') { out.surfaces.push({kind: 'yard', rect: rect.slice(), top: .025, floor}); continue; }
     if (kind === 'paving') { out.surfaces.push({kind: 'paving', rect: rect.slice(), top: .035, floor}); continue; }
     if (kind === 'parking') {
-      const stalls = Math.max(1, Math.min(12, Math.round(Number(f.stalls) || Math.floor(Math.max(rw, rd) / 2.5) || 1)));
+      // Saved site surveys may supply the stall rectangles rather than a count.
+      const bays = Array.isArray(f.stalls) && f.stalls.length && f.stalls.length <= 12 &&
+        f.stalls.every(r => rectOf({rect: r}) && r[0] >= x && r[1] >= z && r[0]+r[2] <= x+rw+.001 && r[1]+r[3] <= z+rd+.001) ? f.stalls : null;
+      const stalls = bays?.length || Math.max(1, Math.min(12, Math.round(Number(f.stalls) || Math.floor(Math.max(rw, rd) / 2.5) || 1)));
       out.surfaces.push({kind: 'parking', id: f.id || null, name: f.name || null, rect: rect.slice(), top: .04, floor, stalls});
       // Cars face the nearest gate: one in a wall running east-west (wider than deep) means cars
       // parked north-south, side by side along x; with no gate, along the longer side.
       const gate = gates.map(g => ({g, far: Math.hypot(g[0] + g[2] / 2 - x - rw / 2, g[1] + g[3] / 2 - z - rd / 2)})).sort((a, b) => a.far - b.far)[0]?.g;
-      const across = gate ? gate[2] >= gate[3] : rw >= rd;
+      const preferred = gate ? gate[2] >= gate[3] : rw >= rd;
+      // A distant pedestrian gate may be perpendicular to the vehicle bays.
+      const fits = across => (across ? rd : rw) >= 3.4 && (across ? rw : rd) / stalls >= 1.6;
+      const across = bays ? bays[0][3] >= bays[0][2] : fits(preferred) || !fits(!preferred) ? preferred : !preferred;
       const span = (across ? rw : rd) / stalls;
       for (let i = 0; i <= stalls; i++) {
         const u = (across ? x : z) + i * span;
         out.lines.push(across ? [u - .05, z + .2, .1, rd - .4] : [x + .2, u - .05, rw - .4, .1]);
       }
       for (let i = 0; i < stalls; i++) {
-        const c = (across ? x : z) + (i + .5) * span, len = Math.min(4.5, (across ? rd : rw) - .4), wide = Math.min(1.85, span - .2);
+        const [bx, bz, bw, bd] = bays?.[i] || (across ? [x+i*span, z, span, rd] : [x, z+i*span, rw, span]);
+        const alongZ = bays ? bd >= bw : across;
+        const len = Math.min(4.5, (alongZ ? bd : bw) - .4), wide = Math.min(1.85, (alongZ ? bw : bd) - .2);
         if (len < 3 || wide < 1.4) continue;
-        out.cars.push({x: across ? c : x + rw / 2, z: across ? z + rd / 2 : c, along: across ? 'z' : 'x', len, wide, tone: i % 2 ? 'car_dark' : 'car_white'});
+        out.cars.push({x: bx + bw / 2, z: bz + bd / 2, along: alongZ ? 'z' : 'x', len, wide, tone: i % 2 ? 'car_dark' : 'car_white'});
       }
       continue;
     }
@@ -115,7 +125,7 @@ export function siteBandLayout(site, rooms = []) {
     }
   }
   // The boundary wall along the four plot edges, open where a gate stands on an edge.
-  if (site.boundary_wall === true) {
+  if (site.boundary_wall === true || out.wallHeight) {
     const edges = [
       {side: 'N', axis: 'x', fixed: 0, from: 0, to: w}, {side: 'S', axis: 'x', fixed: d, from: 0, to: w},
       {side: 'W', axis: 'z', fixed: 0, from: 0, to: d}, {side: 'E', axis: 'z', fixed: w, from: 0, to: d},

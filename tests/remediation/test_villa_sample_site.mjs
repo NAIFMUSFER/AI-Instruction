@@ -154,4 +154,22 @@ check('a roof, an upper storey, or a plot with nothing on it draws no site', () 
   assert.ok(noWall.includes('data-site-kind="plot_edge"') && !noWall.includes('data-site-kind="boundary_wall"'), 'no wall stated, the plot edge is dashed');
 });
 
+check('a saved truck court uses its role and a long staff parking row respects the available depth', () => {
+  const layout = siteBandLayout({w: 60, d: 80, features: [
+    {role: 'paving', rect: [10, 0, 40, 16.5]}, {role: 'gate', rect: [50, 0, 10, .3]},
+    {role: 'parking', rect: [.5, 1.5, 5.5, 15], stalls: 6},
+  ]});
+  assert.deepEqual(layout.drawn, {paving: 1, parking: 1, gate: 1});
+  assert.equal(layout.cars.length, 6);
+  assert.ok(layout.cars.every(c => c.along === 'x'));
+  assert.deepEqual(layout.wall, [], 'a gate alone never implies a physical boundary wall');
+});
+
+check('explicit parking bays take precedence over an inferred car orientation', () => {
+  const layout = siteBandLayout({w: 20, d: 25, features: [
+    {kind: 'parking', rect: [14.5, 11, 5.5, 5], stalls: [[14.5, 11, 5.5, 2.5], [14.5, 13.5, 5.5, 2.5]]},
+  ]});
+  assert.deepEqual(layout.cars.map(c => [c.along, c.x, c.z]), [['x', 17.25, 12.25], ['x', 17.25, 14.75]]);
+});
+
 console.log(`VILLA SAMPLE SITE: ${passed} passed, 0 failed`);

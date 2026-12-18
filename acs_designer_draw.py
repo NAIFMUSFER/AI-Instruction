@@ -1543,13 +1543,27 @@ def _feature_shape(feature):
 
 
 def _feature_kind(feature):
-    return str(feature.get("kind") or feature.get("type") or feature.get("use") or "").strip().lower()
+    return str(feature.get("kind") or feature.get("type") or feature.get("use") or feature.get("role") or "").strip().lower()
+
+
+def _gate_edge(feature, plot):
+    edge = str(feature.get("edge") or "").upper()[:1]
+    if edge in EDGES:
+        return edge
+    rect = _rect(feature)
+    if plot is None or not rect:
+        return None
+    x, z, w, d = rect
+    for side, distance in zip("NSWE", (z-plot[1], z+d-plot[3], x-plot[0], x+w-plot[2])):
+        if abs(distance) <= .35:
+            return side
+    return None
 
 
 def _gate_span(feature, plot):
     """((x0, z0), (x1, z1)) of a gate stated by its plot edge, or None."""
-    edge = str(feature.get("edge") or "").upper()[:1]
-    if plot is None or edge not in EDGES:
+    edge = _gate_edge(feature, plot)
+    if plot is None or not edge or edge not in EDGES:
         return None
     span = feature.get("span")
     if isinstance(span, list) and len(span) == 2 and None not in (_f(span[0]), _f(span[1])):
@@ -1558,8 +1572,13 @@ def _gate_span(feature, plot):
         width = _f(feature.get("width"), _f(feature.get("width_m")))
         centre = _f(feature.get("x"), _f(feature.get("z"), _f(feature.get("offset"))))
         if not width or centre is None:
-            return None
-        a, b = centre - width / 2, centre + width / 2
+            rect = _rect(feature)
+            if not rect:
+                return None
+            x, z, w, d = rect
+            a, b = (x, x+w) if edge in ("N", "S") else (z, z+d)
+        else:
+            a, b = centre - width / 2, centre + width / 2
     x0, z0, x1, z1 = plot
     return {"N": ((a, z0), (b, z0)), "S": ((a, z1), (b, z1)), "W": ((x0, a), (x0, b)), "E": ((x1, a), (x1, b))}[edge]
 
@@ -2043,13 +2062,13 @@ def _site_model(d, model):
             model.box("SITE", "wall_ext", x, y, z, x + w, y + 2.8, z + dd)
         else:
             model.box("SITE", material, x, y, z, x + w, top, z + dd)
-    high = _f(d.site.get("boundary_wall_h"))
-    if d.plot and high and 0 < high <= 6:
+    high = _f(d.site.get("boundary_wall_h"), 2.4 if d.site.get("boundary_wall") is True else None)
+    if d.plot and d.site.get('boundary_wall') is not False and high and 0 < high <= 6:
         gates = {}
         for feature in d.features:
             span = _gate_span(feature, plot) if "gate" in _feature_kind(feature) else None
             if span:
-                edge = str(feature.get("edge")).upper()[:1]
+                edge = _gate_edge(feature, plot)
                 gates.setdefault(edge, []).append((min(span[0][0], span[1][0]), max(span[0][0], span[1][0]))
                                                   if edge in ("N", "S") else (min(span[0][1], span[1][1]), max(span[0][1], span[1][1])))
         for edge in EDGES:
