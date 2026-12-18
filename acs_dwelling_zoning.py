@@ -929,6 +929,15 @@ def zoning_findings(building, brief=None):
                 'عدد غرف النوم في المسكن %d، ولها %s (عدا دورة مياه الضيوف). اجعل لغرفة النوم الرئيسية '
                 'حمامًا خاصًا، ولبقية الغرف حمامًا آخر.' % (len(beds), 'حمام واحد فقط' if family == 1 else 'لا حمام'),
                 [b[0] for b in beds], bedrooms=len(beds), bathrooms=family))
+    # An uploaded drawing records only the openings visible in the source.
+    # Report a missing guest route there without inventing a door or vetoing
+    # a faithful transcription. Generated designs still require the route.
+    from acs_validate import transcribed
+    if transcribed(building):
+        for item in found:
+            if item['code'] == 'MAJLIS_DINING_ACCESS':
+                item['blocking'] = False
+                item['ar'] = item['ar'].replace('لا يوجد مسار', 'لا يظهر في الرسم المرفوع مسار')
     return [f for f in found if f['blocking']], [f for f in found if not f['blocking']]
 
 

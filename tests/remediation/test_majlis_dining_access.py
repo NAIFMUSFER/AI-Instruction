@@ -35,6 +35,16 @@ class MajlisDining(unittest.TestCase):
                            ('corridor', 'ممر العائلة'), ('bedroom', 'غرفة نوم')]:
             self.assertTrue(fails(m, room('h', role, name, 4), d), role)
 
+    def test_recorded_openings_are_not_invented(self):
+        rooms = [room('m', 'majlis', 'مجلس', 0, 'N'), room('d', 'dining', 'غرفة الطعام', 4, 'N')]
+        self.assertTrue(fails(*rooms))
+        model = dict(meta={'type': 'villa', 'acs_plan_source': {'mode': 'preserve'}},
+                     site={'w': 20, 'd': 20}, levels=[dict(id='L0', index=0, template='ground')],
+                     floors={'ground': dict(rooms=rooms)})
+        errors, notes = Z.zoning_findings(model, 'فيلا')
+        self.assertNotIn('MAJLIS_DINING_ACCESS', [f['code'] for f in errors])
+        self.assertIn('MAJLIS_DINING_ACCESS', [f['code'] for f in notes])
+
     def test_before_openings_no_false_proof_of_isolation(self):
         self.assertFalse(fails(room('m', 'majlis', 'مجلس', 0), room('d', 'dining', 'مقلط', 8)))
 
