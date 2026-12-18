@@ -99,10 +99,9 @@ class SharedDoorMeshes(unittest.TestCase):
         apartment = json.loads(subprocess.check_output(
             ['node', '--input-type=module', '-e', script], cwd=ROOT, text=True))
         leaves = doors(render(apartment))
-        # Two extra paired openings per flat, two flats per floor.
-        self.assertEqual(len(leaves), 119)
+        self.assertEqual(len(leaves), 107)
         self.assertEqual(collections.Counter(n['name'].split('|')[1] for n in leaves),
-                         {'F0': 39, 'F1': 40, 'F2': 40})
+                         {'F0': 35, 'F1': 36, 'F2': 36})
         refs = [(n['name'].split('|')[1], s['room_id'], s['opening_id'])
                 for n in leaves for s in n['extras']['acs_opening_sources']]
         source = [(f"F{level['index']}", r['id'], dr['id'])

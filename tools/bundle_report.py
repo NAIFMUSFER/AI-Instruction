@@ -515,6 +515,9 @@ def main():
         fh.write(text)
     s, j, bg = rep["shell"], rep["javascript"], rep["budget"]
     print("wrote %s" % OUT_REL)
+    for module in j["modules"]:
+        if module["path"].endswith("/local-apartment.mjs"):
+            print("Apartment generator: %d bytes, %d gzip" % (module["bytes"], module["gzip_bytes"]))
     print("  index shell         : %d B raw, %d B gzip (brotli %s)"
           % (s["raw_bytes"], s["gzip_bytes"], s["brotli_bytes"]))
     print("                        %d inline executable script(s), %d <style> "
