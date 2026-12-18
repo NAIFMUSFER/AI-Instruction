@@ -1086,19 +1086,61 @@ function quickColourControls(o){
   const lbl = surf==='wall'?'لوّن جدران هذه الغرفة':(surf==='floor'?'لوّن الأرضية':'لوّن هذا العنصر');
   const wrap=document.createElement('div'); wrap.className='qcl'; wrap.textContent='🎨 '+lbl+':';
   const bar=document.createElement('div'); bar.className='qc';
+  const palette=document.createElement('div'); palette.className='qc-grid';
+  const more=document.createElement('details'), caption=document.createElement('summary');
+  caption.textContent='كل الألوان ('+COLOR_SWATCH.length+')';
+  const extra=document.createElement('div'); extra.className='qc-grid';
+  more.append(caption,extra);
+  const custom=document.createElement('label'); custom.className='qc-custom';
+  const cst=document.createElement('input'); cst.type='color'; cst.className='acs-swatch-btn';
+  cst.setAttribute('aria-label','لون مخصص'); cst.title='لون مخصص';
+  custom.append(cst,'لون مخصص');
+  const code=document.createElement('input'); code.type='text'; code.maxLength=7; code.dir='ltr';
+  code.setAttribute('aria-label','رمز اللون السداسي'); code.autocomplete='off'; code.spellcheck=false;
+  code.placeholder='#AABBCC';
+  const message=document.createElement('span'); message.setAttribute('role','status');
+  message.className='qc-message';
+  const swatches=[];
+  const source=lastBuilding;
+  function indicate(hex){
+    cst.value=hex; code.value=hex;
+    for(const btn of swatches)btn.setAttribute('aria-pressed',String(btn.dataset.hex===hex));
+  }
+  function choose(hex){
+    if(source!==lastBuilding||!bar.isConnected||approvedShown||window.ACS?.memberStudio)return;
+    if(!/^#?[a-f0-9]{6}$/i.test(hex)){
+      message.textContent='أدخل ست خانات من الأرقام أو حروف اللون.'; code.setAttribute('aria-invalid','true'); return;
+    }
+    hex='#'+hex.replace('#','').toLowerCase();
+    const msg=applyFinish(tag,surf,hex,o);
+    statusEl.textContent=msg;
+    message.textContent=msg;
+    if(!msg.includes('✓'))return;
+    code.removeAttribute('aria-invalid');indicate(hex);
+    window.ACS?.guestWorkspace?.modelChanged?.();
+  }
   COLOR_SWATCH.forEach(([nm,hx],ix)=>{
-    /* اللون صنفٌ في ورقة الأنماط لا سمة style: القيم عشرةٌ ثابتة معلنة في
-       COLOR_SWATCH، فلا شيء منها ديناميكيّ يستدعي كتابته في العلامة. */
-    const i=document.createElement('i'); i.className=swatchClass(ix); i.title=nm;
-    i.onclick=ev=>{ ev.stopPropagation();
-      const msg=applyFinish(tag,surf,hx,o); statusEl.textContent=msg; };
-    bar.appendChild(i);
+    const btn=document.createElement('button');btn.type='button';btn.title=nm;
+    btn.setAttribute('aria-label',nm);btn.dataset.hex=hx;
+    const i=document.createElement('i'); i.className=swatchClass(ix);
+    btn.append(i); btn.onclick=ev=>{ev.stopPropagation();choose(hx);};
+    swatches.push(btn);(ix<6?palette:extra).append(btn);
   });
-  const cst=document.createElement('input'); cst.type='color'; cst.value='#22c55e';
-  cst.className='acs-swatch-btn';
-  cst.setAttribute('aria-label','لون آخر'); cst.title='لون آخر';   // final UI/UX audit FU-15
-  cst.oninput=()=>{ statusEl.textContent=applyFinish(tag,surf,cst.value,o); };
-  bar.appendChild(cst);
+  cst.oninput=()=>choose(cst.value);
+  cst.onchange=()=>{ if(cst.value!==code.value)choose(cst.value); };
+  code.onchange=()=>choose(code.value.trim());
+  code.onkeydown=ev=>{
+    ev.stopPropagation();
+    if(ev.key==='Enter'){ev.preventDefault();code.blur();}
+    if(ev.key==='Escape'){code.value=cst.value;code.removeAttribute('aria-invalid');message.textContent='';}
+  };
+  // Looking up a finish must not detach a shared template just by opening a card.
+  const level=source?.levels?.find(l=>'F'+l.index===t[1]);
+  const room=source?.floors?.[level?.template]?.rooms?.find(r=>String(r.id)===t[2]);
+  const saved=surf==='wall'?room?.wall_color:surf==='floor'?room?.floor_color:null;
+  const initial=normHex(saved)||('#'+(o.material?.color?.getHexString?.()||'ffffff'));
+  indicate(initial.toLowerCase());
+  bar.append(palette,more,custom,code,message);
   return [wrap,bar];
 }
 
@@ -1119,11 +1161,16 @@ const AR_COLORS={
   'ترابي':'#a89078','رملي':'#dcc9a6','شمبانيا':'#e8d9bd'
 };
 /* صنفُ اللون المقابل لموضعه في COLOR_SWATCH — معرَّف في
-   public/app/styles/app.css (.acs-sw-01 … .acs-sw-10). وجودُ دالّةٍ واحدة
+   public/app/styles/app.css (.acs-sw-01 … .acs-sw-30). وجودُ دالّةٍ واحدة
    يمنع انحراف الترتيب بين القائمة والأصناف. */
 function swatchClass(ix){ return 'acs-sw-'+String(ix+1).padStart(2,'0'); }
 const COLOR_SWATCH=[['أخضر','#22c55e'],['أزرق','#2563eb'],['رمادي','#8b8f96'],['بيج','#e3d5b8'],
-  ['أبيض','#f5f5f2'],['أصفر','#facc15'],['أحمر','#e11d48'],['بني','#6b4423'],['بنفسجي','#8b5cf6'],['كحلي','#1e293b']];
+  ['أبيض','#f5f5f2'],['أصفر','#facc15'],['أحمر','#e11d48'],['بني','#6b4423'],['بنفسجي','#8b5cf6'],['كحلي','#1e293b'],
+  ['عاجي','#fff8e7'],['كتان','#efe4d2'],['رملي','#dcc9a6'],['طيني','#b96846'],
+  ['ترابي','#a89078'],['جوزي','#533b32'],['فحمي','#34393d'],['أسود','#17181b'],
+  ['فضي','#c0c4cc'],['ضبابي','#d6e0e3'],['رمادي دافئ','#b3aba1'],['ذهبي','#d4af37'],
+  ['زيتوني','#79834e'],['مريمي','#98ad97'],['زمردي','#0f8065'],['فيروزي','#14b8a6'],
+  ['سماوي','#8ecae6'],['بترولي','#24566b'],['وردي غباري','#d4a3a4'],['عنابي','#7b1f2b']];
 
 function detectColor(txt){
   const s=stripBidi(String(txt||''));
@@ -3444,6 +3491,8 @@ document.getElementById('loadWarehouse').onclick=()=>{
       Object.keys(registry||{}).forEach(k=>{ /* حالة عرض فقط */ }); }
     return r; };
   /* المساقط والقطاعات والواجهات — كلّها مشتقّة من الهندسة نفسها */
+  // Use the inspector's current revision, including undo/redo, never the background scene.
+  window.ACS.inspectionPlan=(state,index)=>visFloorPlan(state.arch,index,'TECHNICAL',state.project.building_id);
   window.ACS.floorPlan2D=(levelIndex,style,bid)=>lastBuilding?
     visFloorPlan(compileArchitecture(lastBuilding,bid||'bld_0',null,0),
       (levelIndex===undefined||levelIndex===null)?0:levelIndex,style||null,bid||'bld_0'):null;

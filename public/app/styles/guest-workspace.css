@@ -390,13 +390,16 @@ body.acs-guest-fallback-active::after{display:none!important}
 #guestRoomCard .guest-room-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
 #guestRoomCard .qcl { margin-top:6px; color:#4a5c53; font-size:12px; }
 #guestRoomCard .qc { display:flex; flex-wrap:wrap; gap:6px; margin-top:4px; }
-#guestRoomCard .qc i { width:28px; height:28px; border-radius:6px; cursor:pointer; display:block; border:1px solid #0002; }
-#guestRoomCard .qc input[type=color] { width:28px; height:28px; padding:0; border:1px solid #a0b1ab; border-radius:6px; background:none; }
-/* Final UI/UX audit FU-15: the touch rule «input[type=color]{min-height:44px}» drew the custom colour as a
-   lone tall bar; on a touch screen the swatches and that input are 40 px squares instead. */
-#guestRoomCard .qc input[type=color] { min-height:28px; }
+#guestRoomCard .qc { align-items:center; justify-content:space-between; }
+#guestRoomCard .qc .qc-grid button { min-height:32px; min-width:0; padding:0; border:0; background:none; }
+#guestRoomCard .qc input[type=color] { width:32px; height:32px; min-height:32px; padding:0; border:1px solid #a0b1ab; border-radius:6px; background:none; }
+#guestRoomCard .qc summary { color:#205644; }
+#guestRoomCard .qc .qc-grid button[aria-pressed=true] { outline-color:#195b49; }
+#guestRoomCard .qc button[aria-pressed=true] i::after { content:'✓'; display:inline-block; margin-top:5px; background:#fff; color:#163c33; border-radius:50%; width:20px; line-height:20px; }
 @media (pointer:coarse) {
-  #guestRoomCard .qc i, #guestRoomCard .qc input[type=color] { width:40px; height:40px; min-height:40px; }
+  #guestRoomCard .qc .qc-grid button, #guestRoomCard .qc .qc-grid button i { min-height:40px; }
+  #guestRoomCard .qc input[type=text] { font-size:16px; min-height:40px; width:104px; }
+  #guestRoomCard .qc summary, #guestRoomCard .qc-custom { line-height:40px; }
 }
 #guestRoomCard :focus-visible { outline:3px solid #0b72a0; outline-offset:1px; }
 /* Projects on this device. */
@@ -539,4 +542,35 @@ body.acs-guest-touring #tip { display:none; }
   body.acs-member-open #left { height: min(46vh, calc(100vh - 176px - env(safe-area-inset-bottom,0px))); height: min(46dvh, calc(100dvh - 176px - env(safe-area-inset-bottom,0px))); }
   body.acs-member-open #left > header { padding: 6px 12px; }
   body.acs-member-open #left > .tabs { margin-bottom: 6px; }
+}
+
+/* A revision-bound technical plan occupies the workspace's central viewport. */
+#wsViewHost { display:flex; flex-direction:column; gap:9px; padding:clamp(10px,2vw,24px); overflow:auto; color:var(--ws-txt); }
+#wsViewHost > strong { font-size:18px; line-height:1.45; overflow-wrap:anywhere; }
+.inspection-summary,.inspection-caption { color:#bacbda; font-size:13px; line-height:1.65; }
+.inspection-tools { display:flex; gap:6px; align-items:stretch; }
+.inspection-tools select { flex:1; min-width:0; max-width:360px; color:var(--ws-txt); background:var(--ws-panel2); border:1px solid var(--ws-line); border-radius:8px; font:inherit; padding:6px; }
+.inspection-drawing { flex:1; min-height:200px; border-radius:10px; overflow:hidden; background:#fbfaf6; }
+.inspection-drawing svg { display:block; width:100%; height:100%; direction:ltr; }
+.inspection-drawing [data-room-key] { cursor:pointer; }
+.inspection-drawing [data-room-key]:hover > :is(path,rect) { stroke:#277960; stroke-width:2; }
+.inspection-drawing .inspection-selected > :is(path,rect) { fill:#ffd673; stroke:#94530d; stroke-width:2; }
+#acsWorkspace .inspection-fields,#acsWorkspace .inspection-dismiss { display:none; }
+@media(max-width:1023px) {
+  #acsWorkspace .inspection-fields,#acsWorkspace .inspection-dismiss { display:inline-flex; min-height:44px; }
+  #acsWorkspace .inspection-dismiss { position:absolute; inset-inline-end:5px; top:3px; justify-content:center; min-width:44px; }
+  #acsWorkspace #wsInspPane h3 { min-height:48px; }
+  .inspection-tools { flex-wrap:wrap; }
+  .inspection-tools select { min-height:44px; min-width:88px; }
+}
+/* Keep tool names legible when the bar scrolls. Closed sheets stay outside the status bar. */
+#acsWorkspace .ws-top > button, #acsWorkspace .ws-status > * { flex-shrink:0; }
+#acsWorkspace .ws-main { overflow:hidden; }
+@media (max-width:767px) {
+  #acsWorkspace .ws-top .ws-proj { display:none; }
+  #guestRoomCard { padding-block:8px; }
+  #guestRoomCard p, #guestRoomCard dl { margin-block:1px; }
+  #guestRoomCard .qc, #guestRoomCard .guest-room-actions { margin-top:3px; }
+  #guestRoomCard .qc { row-gap:3px; }
+  #guestRoomCard .qc summary { line-height:32px; }
 }

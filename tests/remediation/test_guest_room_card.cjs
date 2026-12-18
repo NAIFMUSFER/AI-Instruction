@@ -51,6 +51,11 @@ async function run(){
    }
    assert.match(await page.locator('#acsLiveRegion').textContent(),new RegExp(facts.name),size.name+': selection is announced in Arabic');
 
+   const colours=card.locator('button[data-hex]');
+   assert.equal(await colours.count(),30);
+   assert.equal(new Set(await colours.evaluateAll(list=>list.map(b=>b.dataset.hex))).size,30);
+   assert.ok(await colours.evaluateAll(list=>list.every(b=>b.getAttribute('aria-label'))));
+   assert.equal(await card.locator('input[aria-label="رمز اللون السداسي"]').count(),1);
    // The plan opens on the same room and agrees on its numbers.
    await L.press(page,size,'#guestRoomPlan');
    await page.locator('#guestPlanDialog').waitFor({state:'visible'});
@@ -62,6 +67,18 @@ async function run(){
    await L.press(page,size,'#guestRoomDetails');
    await page.locator('#acsWorkspace').waitFor({state:'visible'});
    assert.equal(await card.isVisible(),false);
+   // An inspector with working side panels but a blank centre is a broken journey.
+   const host=page.locator('#wsViewHost'), sheet=host.locator('svg');
+   await sheet.waitFor({state:'visible'});
+   assert.equal(await host.getAttribute('data-revision'),await page.locator('#wsRev').textContent());
+   assert.equal(await sheet.getAttribute('data-level-index'),floorKey.slice(1));
+   assert.equal(await sheet.locator('.inspection-selected').count(),1);
+   const detail=await host.innerText();
+   for(const text of [facts.name,facts.area,facts.size])assert.ok(detail.includes(text),text);
+   const box=await sheet.getAttribute('viewBox');
+   await L.press(page,size,'#wsViewHost button[aria-pressed]');
+   assert.notEqual(await sheet.getAttribute('viewBox'),box);
+   assert.equal(await page.evaluate(()=>JSON.stringify(window.ACS.exportModel())),before,'viewing a sheet changes no template');
    await L.press(page,size,'#guestReturnToModel');
    await page.locator('#acsWorkspace').waitFor({state:'hidden'});
 

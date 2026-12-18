@@ -119,7 +119,7 @@ wiring = rd(WIRING)
 m = re.search(r"const COLOR_SWATCH\s*=\s*\[(.*?)\];", wiring, re.S)
 chk("COLOR_SWATCH is still the single declared palette", m is not None)
 hexes = re.findall(r"'(#[0-9a-fA-F]{6})'", m.group(1)) if m else []
-chk("it declares ten colours", len(hexes) == 10, len(hexes))
+chk("it declares thirty distinct colours", len(hexes) == len(set(hexes)) == 30, len(hexes))
 classes = re.findall(r"\.acs-sw-(\d\d)\{background:(#[0-9a-fA-F]{6})\}", css)
 chk("app.css defines exactly one class per declared colour",
     len(classes) == len(hexes), "%d classes / %d colours"
