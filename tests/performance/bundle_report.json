@@ -1004,6 +1004,14 @@
         "pct_of_first_party_js": 0.99
       },
       {
+        "bytes": 45117,
+        "group": "ui",
+        "gzip_bytes": 14478,
+        "loaded": "eager",
+        "path": "public/app/ui/brief-review.mjs",
+        "pct_of_first_party_js": 0.99
+      },
+      {
         "bytes": 45083,
         "group": "ui",
         "gzip_bytes": 16083,
@@ -1026,14 +1034,6 @@
         "loaded": "local-route",
         "path": "public/app/core/plan-import.mjs",
         "pct_of_first_party_js": 0.92
-      },
-      {
-        "bytes": 45117,
-        "group": "ui",
-        "gzip_bytes": 14478,
-        "loaded": "eager",
-        "path": "public/app/ui/brief-review.mjs",
-        "pct_of_first_party_js": 0.99
       },
       {
         "bytes": 36546,
