@@ -846,7 +846,7 @@
       {
         "bytes": 125770,
         "group": "core",
-        "gzip_bytes": 39747,
+        "gzip_bytes": 39856,
         "loaded": "local-route",
         "path": "public/app/core/local-apartment.mjs",
         "pct_of_first_party_js": 2.76
