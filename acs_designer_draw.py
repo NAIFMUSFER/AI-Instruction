@@ -1543,7 +1543,15 @@ def _feature_shape(feature):
 
 
 def _feature_kind(feature):
-    return str(feature.get("kind") or feature.get("type") or feature.get("use") or feature.get("role") or "").strip().lower()
+    return str(feature.get("kind") or feature.get("type") or feature.get("use") or "").strip().lower()
+
+
+def _boundary_gate(feature, site):
+    # Preserve the legacy sheet styles for role-only landscaping. A drawing
+    # that declares a perimeter must cut even a role-only gate through it.
+    return "gate" in _feature_kind(feature) or (
+        feature.get("role") == "gate" and
+        (site.get("boundary_wall") is True or _f(site.get("boundary_wall_h"), 0) > 0))
 
 
 def _gate_edge(feature, plot):
@@ -1691,7 +1699,7 @@ def site_sheet(design, number):
         sheet.dimension(P(plot[0], plot[3] + grow["S"]), P(plot[2], plot[3] + grow["S"]), -8.0, _m(plot[2] - plot[0]))
         sheet.dimension(P(plot[0] - grow["W"], plot[1]), P(plot[0] - grow["W"], plot[3]), -8.0, _m(plot[3] - plot[1]))
         for feature in d.features:
-            span = _gate_span(feature, plot) if "gate" in _feature_kind(feature) else None
+            span = _gate_span(feature, plot) if _boundary_gate(feature, d.site) else None
             if span:
                 sheet.line([P(*span[0]), P(*span[1])], lw=1.0, color="white", z=7)
                 sheet.line([P(*span[0]), P(*span[1])], lw=0.35, color=RED, ls=(0, (1.5, 1)), z=7)
@@ -2066,7 +2074,7 @@ def _site_model(d, model):
     if d.plot and d.site.get('boundary_wall') is not False and high and 0 < high <= 6:
         gates = {}
         for feature in d.features:
-            span = _gate_span(feature, plot) if "gate" in _feature_kind(feature) else None
+            span = _gate_span(feature, plot) if _boundary_gate(feature, d.site) else None
             if span:
                 edge = _gate_edge(feature, plot)
                 gates.setdefault(edge, []).append((min(span[0][0], span[1][0]), max(span[0][0], span[1][0]))
