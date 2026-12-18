@@ -75,6 +75,7 @@ async function reimport(page){
  const fleet=page.locator('[data-question="forklift"]');
  await fleet.getByRole('button',{name:'ثلاث رافعات',exact:true}).click();
  assert.match(await page.locator('#cwBrief').inputValue(),/عدد الرافعات/);
+ await page.locator('#cwClarifications dialog').getByRole('button',{name:'إغلاق',exact:true}).click();
  const answer=page.waitForResponse(r=>r.url().endsWith('/workspace')&&r.request().postDataJSON()?.action==='design');
  await page.locator('#cwDesignFull').click();await page.locator('#cwPaidConfirm').waitFor({state:'visible'});await page.locator('#cwConfirmGenerate').click();
  const {job}=await (await answer).json();

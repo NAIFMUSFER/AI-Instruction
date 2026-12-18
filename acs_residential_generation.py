@@ -7,6 +7,7 @@ from acs_plan_review import PlanError, canonical, _structure, _geometry, _progra
 from acs_residential_access import min_area, min_width
 import acs_api_errors as E
 from acs_workspace_progress import emit
+from acs_brief_frame import frame as brief_frame
 import acs_room_shape as RS
 
 # Output caps for the repair and openings calls. The model thinks before it
@@ -99,6 +100,8 @@ Clear short side unless the brief sizes the room (m): bedroom 2.7, maid/driver
 2.1, living/majlis/dining 3.0, kitchen 2.1, bathroom 1.5 (WC 1.2), corridor 1.2,
 entrance 1.5, laundry/dressing/pantry/store 1.2.
 '''
+
+PLANNING_SYSTEM = brief_frame('layout') + PLANNING_SYSTEM
 
 # A villa or house (acs_plot_rules.dwelling): a livable Saudi family home, not
 # one rectangle per kind of room. The review checks the same rules

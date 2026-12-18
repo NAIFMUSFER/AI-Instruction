@@ -136,6 +136,8 @@ class El {
   dispatchEvent(event) { event.target ??= this; for (let n = this; n; n = n.parent) { for (const fn of n.listeners[event.type] || []) fn(event); if (!event.bubbles) break; } }
   click() { this.dispatchEvent(new Event('click', {bubbles: true})); }
   focus() {}
+  showModal() { this.open=true; }
+  close() { this.open=false; }
   matches(sel) {
     const m = /^([a-z]+)?(?:#([\w-]+))?(?:\.([\w-]+))?(?:\[([\w-]+)(?:="([^"]*)")?\])?$/.exec(sel);
     if (!m) return false;
@@ -413,43 +415,50 @@ await check('Clarify a new free-text brief without changing it until a choice is
   const field=$('cwBrief'), panel=$('cwClarifications');
   function type(text){field.value=text;field.dispatchEvent(new Event('input',{bubbles:true}));$('cwReadBrief').click();}
   const card=id=>panel.querySelector('[data-question="'+id+'"]');
-  function pick(id,label){
-    const b=[...card(id).walk()].find(n=>n.tagName==='BUTTON' && n.textContent===label);
-    assert.ok(b,id+': '+label);b.click();
+  const dialog=panel.querySelector('dialog');
+  function open(){ panel.querySelector('.cw-ask-start').click();assert.ok(dialog.open); }
+  function pick(label){
+    const b=[...dialog.walk()].find(n=>n.tagName==='BUTTON' && n._text===label);
+    assert.ok(b,label+' in '+dialog.textContent);b.click();
+    assert.ok([...dialog.walk()].filter(n=>n.dataset.question).length<=1);
   }
   const words='فيلا بمجلس وغرفة طعام ومطبخ';
   type(words);
   assert.equal(field.value,words);
-  assert.equal(panel.hidden,false);
-  pick('dining','الضيوف');
+  assert.equal(panel.hidden,false);assert.ok(!dialog.open);
+  open(); assert.ok(card('dining'));
+  pick('الضيوف');
   assert.ok(field.value.startsWith(words)&&!field.value.includes('باب مباشر'));
-  pick('route','باب مباشر');
+  pick('باب مباشر');
   assert.match(field.value,/باب مباشر/);
-  pick('dining','تعديل');pick('dining','العائلة فقط');
+  pick('السابق');pick('السابق');pick('العائلة فقط');
   assert.doesNotMatch(field.value,/باب مباشر|للضيوف/);
-  assert.equal(card('route'),null);
-  pick('boundary','سور وبوابات');
+  assert.equal(card('route'),null);assert.ok(card('boundary'));
+  pick('سور وبوابات');
   assert.match(field.value,/سورًا/);
-  pick('cars','واحدة');
-  pick('boundary','تعديل');pick('boundary','بدون سور');
+  pick('تخطّي');pick('تخطّي');pick('واحدة');
+  assert.match(field.value,/بوابة سيارات واحدة/);
+  pick('السابق');pick('السابق');pick('السابق');pick('السابق');pick('بدون سور');
   assert.doesNotMatch(field.value,/بوابة|سورًا/);
   assert.equal(card('cars'),null);
+  assert.ok(dialog.textContent.includes('موجز التصميم'));pick('تم');
   const saved=JSON.parse(store.get('draft:brief'));
   assert.equal(saved.brief,field.value);
   assert.equal(saved.decisions.original,words);
   assert.match(saved.decisions.history.at(-1).previous,/سورًا/);
-  editor.fill(null);assert.ok(card('boundary').textContent.includes('بدون سور'));
-  type('مجلس وغرفة طعام للعائلة فقط');assert.equal(card('dining'),null);
-  type('مستودع للاستلام والشحن');pick('docks','مشتركان');
+  editor.fill(null);open();assert.ok(dialog.textContent.includes('بدون سور'));pick('تم');
+  type('مجلس وغرفة طعام للعائلة فقط');open();assert.equal(card('dining'),null);pick('تم');
+  type('مستودع للاستلام والشحن');open();pick('مشتركان');
   assert.ok(field.value.includes('ساحة مشتركة'));
-  pick('boundary','بدون سور');assert.match(field.value,/بدون سور/);
-  type('فيلا بسور خارجي');assert.equal(card('boundary'),null);assert.ok(card('height'));
+  pick('بدون سور');assert.match(field.value,/بدون سور/);pick('تم');
+  type('فيلا بسور خارجي');open();assert.equal(card('boundary'),null);assert.ok(card('height'));pick('×');
   $('cwUnits').value='';type('عمارة ٣ أدوار فيها ٦ شقق');
   assert.throws(()=>editor.checkDesign(),/نطاق العدد/);
-  pick('scope','كل دور');assert.equal($('cwUnits').value,'6');assert.equal($('cwUnitsScope').value,'per_level');
+  assert.ok(dialog.open);assert.ok(!dialog.textContent.includes('تخطّي'));
   assert.match(card('scope').textContent,/18 شقة/);
-  pick('scope','تعديل');pick('scope','المبنى كله');
-  assert.match(card('scope').textContent,/6 شقق/);assert.equal($('cwUnitsScope').value,'total');
-  assert.doesNotMatch(field.value,/لكل دور/);editor.checkDesign();
+  pick('كل دور');assert.equal($('cwUnits').value,'6');assert.equal($('cwUnitsScope').value,'per_level');
+  pick('السابق');assert.match(card('scope').textContent,/6 شقق/);pick('المبنى كله');
+  assert.equal($('cwUnitsScope').value,'total');
+  assert.doesNotMatch(field.value,/لكل دور/);pick('تخطّي');pick('تم');editor.checkDesign();
 });
 console.log('QUICKGEN BRIEF: ' + passed + ' passed');

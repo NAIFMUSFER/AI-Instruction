@@ -50,3 +50,46 @@ assert.deepEqual([...splitDecisions(without).answers.keys()],['boundary']);
 assert.match(reviewBrief('بيت بدون سور مع بوابة سيارات').warnings.join(' '),/بوابات/);
 assert.equal(reviewBrief('بيت بدون سور بدون بوابة سيارات').warnings.length,0);
 console.log('PASS explicit scope, measurements, yard, gate conflicts, equipment and dependent choices');
+
+const {designOutline}=await import('../../public/app/core/brief-decisions.mjs');
+const villa='فيلا مساحة ٢٠ في ٢٥';
+for(const request of [villa,'أبي فيلا بمساحة 20 في 25 متر','فيلا مساحتها ٢٠×٢٥','فلة مقاسها ٢٠×٢٥','بيت أبعاده 20x25']){
+  const r=reviewBrief(request);
+  assert.equal(r.questions[0].id,'dimensionScope',request);
+  assert.equal(r.questions[0].required,true);
+  assert.deepEqual(r.dimensions,[]);
+  assert.equal(designOutline(r).length,6);
+  assert.equal(designOutline(r)[1][1],request);
+}
+const land=choose(villa,'dimensionScope'),building=choose(villa,'dimensionScope',1);
+assert.equal(reviewBrief(land).dimensions[0],'مساحة الأرض · 20 × 25 م = 500 م²');
+assert.match(designOutline(reviewBrief(land))[3][1],/مسطح البناء غير محدّد/);
+assert.ok(!reviewBrief(land).facts.join(' ').includes('قياس يحتاج'));
+assert.match(designOutline(reviewBrief(building))[3][1],/مساحة الأرض غير محدّدة/);
+assert.equal(reviewBrief(land.replace('٢٥','٣٠')).dimensions.length,0);
+assert.equal(reviewBrief('فيلا مساحة ٥٠٠ م²').questions.some(q=>q.id==='dimensionScope'),false);
+assert.equal(reviewBrief('فيلا مساحة المجلس ٥ × ٦ م').questions.some(q=>q.id==='dimensionScope'),false);
+assert.equal(reviewBrief('فيلا بمساحة ٤ غرف في ٢ دور').dimensions.length,0);
+assert.equal(splitDecisions(land).original,villa);
+console.log('PASS villa scope, client outline, calculated areas, unknowns and exact original');
+for(const s of ['فيلا على أرض مساحتها ٢٠ في ٢٥ م','فيلا أرض بمساحة ٢٠×٢٥ متر','فيلا مساحة الأرض ٢٠ × ٢٥ م']){
+  assert.ok(!questions(s).includes('dimensionScope'),s);
+  assert.deepEqual(reviewBrief(s).dimensions,['مساحة الأرض · 20 × 25 م = 500 م²'],s);
+}
+assert.equal(reviewBrief('فيلا المبنى مساحته ١٠ في ١٥ متر').dimensions[0],'مساحة مستطيل المبنى · 10 × 15 م = 150 م²');
+const {analyzeBrief}=await import('../../public/app/core/brief-program.mjs');
+assert.deepEqual(questions(land),['dimensionScope','villaLevels','villaBedrooms','boundary']);
+for(const n of [1,2,3,4,5]){
+  const result=decide(decide(land,'villaLevels','2'),'villaBedrooms',String(n));
+  const {candidates}=analyzeBrief(result);
+  assert.equal(candidates.find(c=>c.metric==='level_count')?.expected,2);
+  assert.equal(candidates.find(c=>c.role==='bedroom'&&c.metric==='room_count')?.expected,n);
+  assert.equal(splitDecisions(result).original,villa);
+  assert.equal(reviewBrief(result).questions.find(q=>q.id==='villaBedrooms').selected,String(n));
+}
+assert.throws(()=>decide(land,'villaBedrooms','٠'));
+assert.throws(()=>decide(land,'villaLevels','2.5'));
+assert.deepEqual(questions(villa+' دورين و٤ غرف نوم'),['dimensionScope','boundary']);
+assert.ok(!reviewBrief(villa,{levels:2}).questions.some(q=>q.id==='villaLevels'));
+assert.ok(!reviewBrief('فيلا على أرض مساحتها ٢٠×٢٥ م والمبنى ٢٠×٢٥ م').conflict);
+console.log('PASS one villa program, no duplicate prompts, optional counts read as totals');

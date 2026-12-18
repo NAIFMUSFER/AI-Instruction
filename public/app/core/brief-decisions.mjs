@@ -3,6 +3,7 @@
 import {asciiNumberText, analyzeBrief, dimensionMentions, requirementLabel, statedRooms} from './brief-program.mjs';
 
 const names = {
+  villaLevels:'أدوار الفيلا', villaBedrooms:'إجمالي غرف النوم',
   frontage:'ضلع الشارع', scope:'نطاق الشقق', dining:'استخدام غرفة الطعام',
   route:'طريق الضيوف', boundary:'حدود الأرض', height:'ارتفاع السور',
   people:'بوابات المشاة', cars:'بوابات السيارات', docks:'الاستلام والشحن', offices:'توزيع المكاتب',
@@ -29,6 +30,12 @@ export function splitDecisions(text) {
 export function decide(text,id,value) {
   if (!Object.hasOwn(names,id)) throw new Error('سؤال غير معروف.');
   const {original,answers} = splitDecisions(text);
+  if ((id==='villaLevels'||id==='villaBedrooms') && value) {
+    const n=asciiNumberText(value).trim();
+    if(!/^[1-9]\d{0,3}$/.test(n))throw new Error('اكتب عددًا صحيحًا أكبر من صفر.');
+    if(id==='villaLevels')value=n==='1'?'دور واحد':n==='2'?'دوران':n+(Number(n)<=10?' أدوار':' دور');
+    else value=n+(Number(n)>=3&&Number(n)<=10?' غرف نوم':' غرفة نوم');
+  }
   if (id==='forklift' && value) {
     value=asciiNumberText(value).trim();
     if(!/^[1-9]\d{0,3}$/.test(value))throw new Error('اكتب عدد الرافعات رقمًا صحيحًا أكبر من صفر.');
@@ -48,12 +55,15 @@ export function reviewBrief(text,{units,unitsScope,levels}={}) {
   const {original,answers} = splitDecisions(text);
   const t=plain(original), questions=[], facts=[], warnings=[];
   const ask=(id,label,why,options,extra={})=>{
-    questions.push({id,label,why,options,answer:answers.get(id),...extra});
+    const answer=answers.get(id);
+    const selected=id==='villaLevels'||id==='villaBedrooms'?
+      (answer==='دور واحد'?'1':answer==='دوران'?'2':answer?.split(' ')[0]):answer;
+    questions.push({id,label,why,options,answer,selected,...extra});
   };
   const analysis=analyzeBrief(original);
   // Preserve the owner's constraint, with its negation. A quote isn't a measurement.
   for(const clause of original.split(/[،,؛\n]/u)) {
-    if(/بواب|موقف|سور|صاف.{0,6}[٠-٩0-9]+\s*م|شحن|استلام|رافعات|ساحة|مشغل|مسبح|أضف مجلس|أضف.*مجلس|بدون مجلس/.test(clause) && clause.trim().length<=160)
+    if(/بواب|موقف|سور|صاف.{0,6}[٠-٩0-9]+\s*م|شحن|استلام|رافعات|(?<!م)ساحة|مشغل|مسبح|أضف مجلس|أضف.*مجلس|بدون مجلس/.test(clause) && clause.trim().length<=160)
       facts.push('«'+clause.trim()+'»');
   }
   const dims=dimensionMentions(original);
@@ -71,6 +81,7 @@ export function reviewBrief(text,{units,unitsScope,levels}={}) {
   const scoped=dims.map(d=>{
     if(d.scope!=='unknown'||unknown.length!==1)return d;
     const choice=answers.get('dimensionScope');
+    if(!['الأرض','المبنى'].some(name=>choice===name+' '+d.sides.join(' × ')+' م'))return d;
     const scope=choice?.startsWith('الأرض ')?'site':choice?.startsWith('المبنى ')?'building':'unknown';
     return scope==='unknown'?d:{...d,scope,unit:'m'};
   });
@@ -97,7 +108,7 @@ export function reviewBrief(text,{units,unitsScope,levels}={}) {
           ' قبل الارتدادات. عدّل القياسات أو وضّح الوحدة في الوصف. لن نقلّص المبنى تلقائيًا.';
       else if([...footprint.sides].sort((a,b)=>a-b).some((v,i)=>v>[...site.sides].sort((a,b)=>a-b)[i]+1e-6))
         warnings.push(caveat+'أبعاد المبنى لا تتّسع بمحاذاة أضلاع الأرض حتى بعد تبديل الطول والعرض. راجع اتجاه المبنى وحدود الأرض قبل الرسم.');
-      else if(Math.abs(diff)<1e-6 && /ساحة|حوش|فناء خارجي|truck yard/i.test(t) && !/(?:بدون|دون|بلا) (?:ال)?(?:ساحة|حوش|فناء)/.test(t))
+      else if(Math.abs(diff)<1e-6 && /(?<!م)ساحة|حوش|فناء خارجي|truck yard/i.test(t) && !/(?:بدون|دون|بلا) (?:ال)?(?:ساحة|حوش|فناء)/.test(t))
         conflict=caveat+'يشغل المبنى كامل الأرض ولا تظل مساحة للساحة الخارجية المطلوبة. حدّد أبعادًا مختلفة للمبنى أو راجع طلب الساحة.';
       if(conflict)warnings.push(conflict);
     }
@@ -125,6 +136,17 @@ export function reviewBrief(text,{units,unitsScope,levels}={}) {
     ask('scope',n+' شقق للمبنى كله أو لكل دور؟','العدد يغيّر توزيع المساحة والمداخل.',
       [['المبنى كله','عدد الشقق المذكور إجمالي لكامل المبنى','total'],
        ['كل دور','عدد الشقق المذكور لكل دور','per_level']],{n,floors,required:true});
+  }
+  // A short villa request: collect the overall program before asking about
+  // the boundary. Never make an optional answer a default or a per-storey count.
+  const villa=/^(?:(?:ابي|ابغى|ابغا|اريد|ودي|صمم|تصميم|لي|بناء)\s+)*(?:ال)?(?:فيل{1,2}ا|فل[هة])(?=\s|$|[،,:])/u.test(t.trim());
+  if(villa&&dims.length&&!/عمارة|شقق|مستودع|دبلكس|فلل/.test(t)){
+    if(!analysis.candidates.some(c=>c.metric==='level_count')&&(!Number(levels)||answers.has('villaLevels'))&&!/دور|طابق|طوابق|ارض[يى]|قبو|ملحق|ادوار/.test(t))
+      ask('villaLevels','كم دورًا تريد للفيلا؟','احسب الدور الأرضي ضمن الإجمالي.',
+        [['دور واحد','1'],['دوران','2'],['ثلاثة أدوار','3']],{count:true});
+    if(!/نوم|غرف|اجنحة|جناح|ماستر|bedroom/i.test(t))
+      ask('villaBedrooms','كم غرفة نوم تحتاج؟','اختر العدد الإجمالي في الفيلا، بما فيها الغرفة الرئيسية.',
+        [['٣ غرف نوم','3'],['٤ غرف نوم','4'],['٥ غرف نوم','5']],{count:true});
   }
   const guests=/مقلط|(?:طعام|سفرة).{0,18}(?:ضيوف|رجال|مشترك|مجلس)/.test(t);
   const family=/(?:طعام|سفرة).{0,18}(?:عائل|اسر)/.test(t);
@@ -184,5 +206,40 @@ export function reviewBrief(text,{units,unitsScope,levels}={}) {
       break;
     }
   }
-  return {original,questions,conflict,facts:[...new Set(facts)],warnings};
+  const dimensions=[];
+  for(const [i,d] of scoped.entries()){
+    if(d.scope==='unknown'||!d.unit||conflict)continue;
+    const area=d.sides[0]*d.sides[1];
+    if(!Number.isFinite(area)||area<.01)continue;
+    const label=d.scope==='site'?'مساحة الأرض':'مساحة مستطيل المبنى';
+    const line=label+' · '+d.sides.join(' × ')+' م = '+Number(area.toFixed(3))+' م²';
+    dimensions.push(line);
+    if(dims[i].scope==='unknown'){
+      const old=facts.findIndex(item=>item.startsWith('قياس يحتاج تحديد الأرض أو المبنى'));
+      if(old!==-1)facts[old]=line;
+    }
+  }
+  const decisions=conflict?[]:[...answers].map(([id,v])=>names[id]+' — '+v);
+  return {original,villa,questions,conflict,facts:[...new Set(facts)],warnings,dimensions,decisions};
+}
+
+
+// A plain-language preview of the server's brief. Never append examples, derived
+// areas or role instructions to the client's text or persist them as requirements.
+export function designOutline({original,villa,questions,conflict,dimensions,decisions}) {
+  const required=questions.filter(q=>q.required&&!q.answer).map(q=>q.label);
+  const pending=conflict?[conflict]:required;
+  const constraints=[...dimensions,...decisions.filter(v=>!v.startsWith('نطاق القياس')||!dimensions.length)];
+  if(dimensions.some(v=>v.startsWith('مساحة الأرض'))&&!dimensions.some(v=>v.startsWith('مساحة مستطيل المبنى')))
+    constraints.push('مسطح البناء غير محدّد بهذا القياس.');
+  if(dimensions.some(v=>v.startsWith('مساحة مستطيل المبنى'))&&!dimensions.some(v=>v.startsWith('مساحة الأرض')))
+    constraints.push('مساحة الأرض غير محدّدة بهذا القياس.');
+  return [
+    ['المهمة',pending.length?'استكمال المعلومات قبل إنشاء التصميم المبدئي.':villa?'إعداد تصميم مبدئي لفيلا وفق وصفك وقراراتك.':'إعداد تصميم مبدئي وفق وصفك وقراراتك.'],
+    ['السياق',original.trim()],
+    ['الدور','مصمّم معماري يراعي توزيع الفراغات والحركة والخصوصية.'],
+    ['الشروط والقيود',[...constraints,...pending,'الحفاظ على الأعداد وما استبعدته. توضيح أي افتراض إضافي.'].join('\n')],
+    ['شكل النتيجة','مخطط ومجسّم من النسخة نفسها، مع توضيح ما تعذّر تنفيذه.'],
+    ['أمثلة للتوضيح فقط','عبارة «في كل دور» تعني أن العدد يتكرر، و«بدون» تستبعد العنصر. لا تُضاف أمثلة إلى طلبك.']
+  ];
 }

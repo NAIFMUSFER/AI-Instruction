@@ -212,7 +212,7 @@ async function run(browser, width) {
     await onScreen(page, '#guestConfirmProposal', viewport);
     // No late brief review should appear above the focused proposal and move
     // it below the fold. Recheck after the review's input debounce.
-    await page.locator('#guestClarifications article').first().waitFor({ state: 'visible' });
+    await page.locator('#guestClarifications .cw-ask-start').first().waitFor({ state: 'visible' });
     await onScreen(page, '#guestConfirmProposal', viewport);
     await page.locator('#guestConfirmProposal').click();
     summary = await card(page, 'confirm');

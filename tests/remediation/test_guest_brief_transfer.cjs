@@ -76,9 +76,21 @@ async function run(){
     await p.goto(origin+'/?guest=1&new=1',{waitUntil:'commit'});
     await p.locator('#guestSoftwareStudio[data-recovery=complete]').waitFor();
     await p.locator('#descText').fill(text);
-    await p.locator('[data-question=frontage] > button').last().tap();
+    const modal=p.locator('#guestClarifications dialog');
+    const launch=p.locator('#guestClarifications .cw-ask-start');
+    await launch.waitFor();
+    assert.equal(await modal.isVisible(),false,'no interruption while typing');
+    await launch.tap();
+    assert.equal(await modal.locator('[data-question]').count(),1);
+    assert.equal(await modal.getAttribute('open'),'');
+    await modal.getByRole('button',{name:'الأرض بالمتر'}).tap();
+    await modal.locator('[data-question=frontage] .cw-ask-options button').last().tap();
+    assert.equal(await modal.locator('dt').count(),6);
+    assert.match(await modal.innerText(),/500 م²/);
+    await modal.getByRole('button',{name:'تم',exact:true}).tap();
+    assert.equal(await modal.isVisible(),false);
     const original=await p.locator('#descText').inputValue();
-    assert.ok(original.includes('25 م'));
+    assert.ok(original.includes('الضلع بطول 25 م')&&original.includes('نطاق القياس: الأرض'));
     await session(p,'visitor');
     await p.locator('#guestClarifications a').tap();
     await p.waitForURL('**/?signin=1',{waitUntil:'commit'});
@@ -99,6 +111,21 @@ async function run(){
     await shot('03-accepted');
     await p.reload({waitUntil:'commit'});await ready('one');
     check('cwBrief.reloaded',await input.inputValue()===original&&!await p.locator('#cwGuestTransfer').count());
+    // The same one-question dialog in the signed-in workspace. Backtracking
+    // replaces only the edited answer; a skipped optional count stays absent.
+    const modal=p.locator('#cwClarifications dialog');
+    const press=name=>modal.getByRole('button',{name,exact:true}).tap({timeout:8000});
+    await input.fill('فيلا مساحة ٢٠ في ٢٥');
+    await p.locator('#cwClarifications .cw-ask-start').filter({hasText:'ابدأ الأسئلة'}).tap({timeout:8000});
+    check('cwClarifications.one-at-a-time',await modal.locator('[data-question]').count()===1);
+    await press('الأرض بالمتر');
+    if(await modal.locator('[data-question=villaLevels]').count())await press('دوران');
+    await press('٤ غرف نوم');await press('السابق');await press('٣ غرف نوم');
+    await press('تخطّي');
+    check('cwClarifications.review-six',await modal.locator('dt').count()===6&&/500 م²/.test(await modal.innerText()));
+    await press('تم');
+    const decision=await input.inputValue();
+    check('cwClarifications.edit-skip',decision.includes('3 غرف نوم')&&!/4 غرف نوم|حدود الأرض/.test(decision));
     await input.fill('وصف المالك السابق');
     await begin();await ready('one');
     await p.locator('#cwUseGuestBrief').tap();

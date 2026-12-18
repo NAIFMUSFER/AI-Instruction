@@ -171,9 +171,10 @@ function dimensionValue(word) {
 }
 // «أرضي» is the plot, except in «دور أرضي» or «الطابق الأرضي».
 const mySite = '(?<![\\p{L}\\p{N}])(?<!(?:دور|طابق)\\s{1,8})و?ارضي';
-const siteSaid=`(?:ابعاد\\s+${site}|${site}\\s+dimensions|(?:${site}|${mySite})(?:\\s+(?:ب|ذات\\s+)?(?:ال)?(?:مقاس|ابعاد)(?:ها|ات)?)?)\\s*[:=]?\\s*`;
-const buildingSaid=`(?:ابعاد\\s+${building}|(?<![\\p{L}])و?(?:(?:ال)?مبنى|مبناه|building|footprint)|العمار[ةه]\\s+(?:ابعادها|مقاسها))\\s*[:=]?\\s*`;
-const unknownSaid='(?<![\\p{L}\\p{N}])(?:ال)?(?:بيت|فيلا|منزل|house|villa)\\s*[:=]?\\s*';
+const siteSaid=`(?:ابعاد\\s+${site}|${site}\\s+dimensions|(?:${site}|${mySite})(?:\\s+(?:ب|ذات\\s+)?(?:ال)?(?:(?:مقاس|ابعاد)(?:ها|ات)?|مساح(?:[ةه]|تها)))?)\\s*[:=]?\\s*`;
+const buildingSaid=`(?:ابعاد\\s+${building}|(?<![\\p{L}])و?(?:(?:ال)?مبنى|مبناه|building|footprint)(?:\\s+ب?مساح(?:[ةه]|ته))?|العمار[ةه]\\s+(?:ابعادها|مقاسها))\\s*[:=]?\\s*`;
+// In «فيلا مساحة ٢٠ في ٢٥», «مساحة» alone does not identify the plot.
+const unknownSaid='(?<![\\p{L}\\p{N}])(?:ال)?(?:بيت|فيل{1,2}ا|فل[ةه]|منزل|house|villa)(?:\\s+(?:ب?مساح(?:[ةه]|ت(?:ها|ه))|مقاس(?:ها|ه)?|ابعاد(?:ها|ه)?))?\\s*[:=]?\\s*';
 const siteBy=`(?:\\s*[×x]\\s*|\\s*(?:م(?:ترا?)?)?\\s+في\\s+)`;
 // A number of floors, rooms or flats after «في» is no side: «أرض 600 في 3 أدوار».
 const notSide=`(?!\\s*(?:%|(?:ال)?(?:دور|ادوار|طابق|طوابق|غرف|غرفه|شقق|شقه|محلات|محل|مكاتب|فصول)(?![\\p{L}])))`;
