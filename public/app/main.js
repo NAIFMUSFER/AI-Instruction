@@ -30,6 +30,7 @@ import './core/building-type.mjs';
 import './core/brief-program.mjs';
 import './core/brief-decisions.mjs';
 import './ui/brief-decisions.mjs';
+import './ui/guest-brief-transfer.mjs';
 import './core/residential-program.mjs';
 import './core/plot-rules.mjs';
 import './core/floor-program.mjs';

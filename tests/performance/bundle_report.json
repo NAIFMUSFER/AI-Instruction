@@ -200,7 +200,7 @@
         "path": "public/app/boot/style-bridge.js"
       }
     ],
-    "core_initial_bytes": 1237378,
+    "core_initial_bytes": 1237418,
     "core_initial_module_count": 45,
     "core_initial_note": "core = public/app/main.js plus everything it reaches through static imports; all of it is parsed and evaluated on first load. The declared boot scripts are loaded on first paint too, but they are classic <script src> elements outside the module graph, so they are counted separately.",
     "dynamic_import_count": 78,
@@ -598,7 +598,7 @@
     ],
     "first_party_dynamic_import_count": 63,
     "first_party_module_count": 109,
-    "first_party_total_bytes": 4611838,
+    "first_party_total_bytes": 4611878,
     "guest_route_additional_bytes": 2397255,
     "guest_route_modules": [
       "public/app/core/stairs.mjs",
@@ -646,7 +646,7 @@
       "public/app/render/guest-software-view.mjs",
       "public/app/ui/guest-software-studio.mjs"
     ],
-    "initial_javascript_bytes": 1333173,
+    "initial_javascript_bytes": 1333213,
     "largest_module": {
       "bytes": 306580,
       "group": "ui",
@@ -1516,9 +1516,9 @@
         "pct_of_first_party_js": 0.09
       },
       {
-        "bytes": 3880,
+        "bytes": 3920,
         "group": "(root)",
-        "gzip_bytes": 1606,
+        "gzip_bytes": 1617,
         "loaded": "eager",
         "path": "public/app/main.js",
         "pct_of_first_party_js": 0.08
@@ -1770,7 +1770,7 @@
     "sha256": "9b613cd572657c46bdb3c5c9cde2fc24c3ad31a1660ac6a70690efd7fd9a7316",
     "style_element_count": 0
   },
-  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 62398 byte shell and the application JavaScript (4611838 bytes) lives in 109 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
+  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 62398 byte shell and the application JavaScript (4611878 bytes) lives in 109 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
   "vendor": {
     "empty": false,
     "file_count": 559,
