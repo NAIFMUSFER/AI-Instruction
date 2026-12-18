@@ -636,16 +636,37 @@ def access_findings(site, brief, advisory_only=False, model=None):
             add("STALL_ROOM", "يتداخل موقف خارجي مع مساحة مبنية في الدور الأرضي. راجع مواضع المواقف.")
     if layout.get("walls"):
         add("BOUNDARY_ASSUMPTION", "سُمك السور المفترض ٢٠ سم داخل حدود الأرض. تظهر فتحات البوابات بعروضها دون ضلف.", False)
-    for match in re.finditer(r"(?:^|\W)[وب]?(?:(\d{1,3})\s*)?(بوابتين|بوابتان|بوابات|بوابة)\s+(?:لل|ال|ل)?(مشاة|سيارات|سيارة)\b", text):
+    # The UI adds a heading to each answer. Only the answer declares a
+    # quantity. A location relative to a gate is not an order for a new gate.
+    clauses = re.sub(r"(?m)^بوابات (?:المشاة|السيارات)\s*:\s*", "", text)
+    for match in re.finditer(r"(?:^|\W)[وب]?(?:(\d{1,3})\s*)?(بوابتين|بوابتان|بوابات|بوابة)\s+(?:لل|ال|ل)?(مشاة|سيارات|سيارة)\b", clauses):
         count = int(match[1]) if match[1] else (2 if match[2] in ("بوابتين", "بوابتان") else 1)
         use = "pedestrian" if match[3] == "مشاة" else "car"
         n = sum(g["use"] == use for g in layout.get("gates", []))
-        if n != count and (match[2] != "بوابات" or match[1] or not n):
+        before = clauses[max(0, match.start()-35):match.start()].rstrip()
+        if re.search(r"(?:بدون|بلا|دون|لا اريد|ما ابي)$", before):
+            count = 0
+        elif (not match[1] and match[2] == "بوابة" and
+              re.search(r"(?:قريب[ةه]? من|بالقرب من|بجوار|بجانب|مقابل)$", before)):
+            add("GATE_PROXIMITY", "ذُكر موضع بالنسبة إلى بوابة. لم يُتحقق من المسافة إلى المدخل.", False)
+            continue
+        if n != count and (match[2] != "بوابات" or match[1] or not n or not count):
             add("GATES_"+use.upper(), "عدد فتحات بوابات %s المحددة بالقياس %d، والمطلوب %d." % (match[3], n, count))
     parking_count = re.search(r"(?:^|\W)[وب]?(?:(\d{1,3})\s*مواقف|موقفين|موقفان)\b(?!\s+ل?(?:ال)?شاحن)", text)
     if parking_count:
         count = int(parking_count[1] or "2")
         n = len(layout.get("stalls", []))
+        # The residential projection can draw the individual bays from the
+        # stamped front setback. Use those rectangles only if there is no
+        # physical parking layout or wall to contradict them. Never substitute
+        # the general capacity estimate, or double-count two representations.
+        if not n and not (positive or declared or layout.get("problems")) and model and not parking(site):
+            import acs_plot_rules as plots
+            meta = model.get("meta")
+            rules = plots.usable(meta.get(plots.META_KEY)) if isinstance(meta, dict) else None
+            if rules and plot_size(site) and all(
+                    abs(a-b) < 1e-6 for a, b in zip(plot_size(site), (rules["land"]["w"], rules["land"]["d"]))):
+                n = len(plots.requested_stalls(model, rules))
         if n != count:
             add("STALL_COUNT", "عدد مواقف السيارات المحددة بالقياس %d، والمطلوب %d. ارسم كل موقف داخل الأرض." % (n, count))
     return findings

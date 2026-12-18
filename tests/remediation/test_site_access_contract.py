@@ -103,6 +103,21 @@ class AccessContract(unittest.TestCase):
         del site["boundary_wall_h"]
         self.assertIn("BOUNDARY_HEIGHT", access_layout(site)["problems"])
 
+    def test_reference_gate_and_projected_rows_are_not_new_site_items(self):
+        from test_floor_program import owner_model, rules
+        from acs_plot_rules import stamp
+        model = stamp(owner_model(), rules())
+        site = model['site']
+        report = access_findings(site, "موقفان متجاوران، المدخل قريب من بوابة المشاة", model=model)
+        self.assertEqual([(r["code"], r["severity"]) for r in report], [("SITE_GATE_PROXIMITY", "advisory")])
+        for brief, code in [("٣ مواقف", "SITE_STALL_COUNT"), ("بوابة مشاة", "SITE_GATES_PEDESTRIAN"),
+                            ("سور ٢٫٤ م وموقفان", "SITE_STALL_COUNT")]:
+            self.assertIn(code, [r["code"] for r in access_findings(site, brief, model=model)
+                                 if r["severity"] == "error"])
+        none = "بوابات السيارات: بدون بوابة سيارات."
+        self.assertEqual(access_findings(site, none), [])
+        self.assertIn("SITE_GATES_CAR", [r["code"] for r in access_findings(sample()["site"], none)])
+
     def test_ground_room_obstruction_and_aliases(self):
         model = sample()
         gate = model["site"]["features"][2]
