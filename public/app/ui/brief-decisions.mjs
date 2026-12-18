@@ -45,6 +45,9 @@ export function installDecisions(panel,field,{guest=false,context=()=>({}),onSco
   const dialog=node('dialog',panel);
   dialog.className='cw-ask';
   dialog.dir='rtl';
+  // Keep native Escape (including focus restoration) local to this dialog.
+  // The mobile project drawer also listens for Escape on document.
+  dialog.addEventListener('keydown',event=>{if(event.key==='Escape')event.stopPropagation();});
   dialog.addEventListener('close',()=>{if(!dialog.open)dialog.replaceChildren();});
   dialog.setAttribute('aria-labelledby',panel.id+'Prompt');
   const number=n=>String(n).replace(/[0-9]/g,d=>'٠١٢٣٤٥٦٧٨٩'[d]);
