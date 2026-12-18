@@ -26,6 +26,7 @@ Layout (x east, z south, z=0 north):
   4 m of it per door (min 3.66 m), and are 16-20 m deep for staging.
 - Leave a truck court >= 35 m deep inside the site before each dock wall unless
   confirmed building dimensions make the site the building.
+- Reserve BOTH opposing yards first. Report shortfalls in meta.assumptions.
 - Storage: few large rectangles between staging and picking, long side along the
   rack runs. Office, staff, it: one compact block at the personnel entrance, away
   from docks and trucks; walls "full" or "glass", wall_h 3-4 m. Upper levels or

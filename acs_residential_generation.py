@@ -129,6 +129,8 @@ wall. Every storey with bedrooms has at least one bathroom. Bedrooms without an
 en-suite share a bathroom entered from that storey's corridor or hall, never only
 the master's en-suite. Every room touches a corridor, hall, living room or lobby
 of the house itself, never only a bathroom or WC (a bathroom is no passage). The ground storey has
+a distinct family entrance (role entrance) on an exterior wall, linked to a family
+corridor. A private guest door in the majlis does not replace that entrance. Include
 a guest WC (role bathroom) next to the majlis or the entrance lobby, and the
 majlis is next to the entrance. The kitchen lies on an exterior wall. Upstairs, put
 each bathroom, kitchen and laundry over a wet room or corridor below where the plan
@@ -1927,6 +1929,55 @@ def _window_wall_findings(building):
 FREE_WINDOW = {'width': 1.2, 'height': 1.2, 'sill': 0.9}   # OPENINGS_SYSTEM's habitable window
 
 
+def _fit_generated_windows(building, plot, brief):
+    """Keep sizes and identities. Move only invalid generated offsets to clear exterior runs."""
+    import acs_plot_rules as P
+    from acs_plan_review import _number
+    from acs_residential_access import edge, enclosed, wall
+    moved = []
+    for template in _storey_templates(building):
+        floor = building['floors'].get(template) or {}
+        rooms = [r for r in floor.get('rooms') or [] if isinstance(r, dict) and _numeric_rect(r.get('rect'))]
+        for room in rooms:
+            if not enclosed(room):
+                continue
+            for win in room.get('windows') or []:
+                if not isinstance(win, dict) or win.get('edge') not in ('N','E','S','W'):
+                    continue
+                old, offset, width = win['edge'], win.get('offset'), win.get('width')
+                if not (_number(offset) and _number(width) and width > 0):
+                    continue
+                _, start, end = edge(room, old)
+                if width/2 <= offset <= end-start-width/2:
+                    continue
+                candidates = []
+                for side in dict.fromkeys((old, 'N', 'E', 'S', 'W')):
+                    if not wall(room, side) or (side != old and _brief_places_a_side(brief)):
+                        continue
+                    _, origin, _ = edge(room, side)
+                    runs = _exterior_runs(room, rooms, side)
+                    for lo, hi in _door_spans(room, side, skip=win, kinds=('doors','windows')):
+                        runs = [piece for a,b in runs for piece in ((a,min(b,lo)),(max(a,hi),b))
+                                if piece[1] > piece[0]]
+                    for a,b in runs:
+                        if b-a >= width+0.2-1e-8:
+                            center = round((a+b)/2-origin, 5)
+                            candidates.append((side != old, a-b, side, center))
+                for _, _, side, center in sorted(candidates):
+                    before = P.opening_findings(building, plot) if plot is not None else []
+                    win.update(edge=side, offset=center)
+                    if plot is not None and any(item not in before for item in P.opening_findings(building, plot)):
+                        win.update(edge=old, offset=offset)
+                        continue
+                    moved.append(str(room.get('name') or room.get('id'))[:40])
+                    break
+    if moved:
+        meta = building.setdefault('meta', {})
+        if isinstance(meta, dict) and isinstance(meta.setdefault('assumptions', []), list):
+            meta['assumptions'].append('نُقلت نافذة تجاوزت حدود الجدار إلى موضع خارجي متاح دون تغيير مقاسها. راجع موضعها في ' + '، '.join(moved[:8]))
+    return moved
+
+
 def _free_windows(building, plot):
     """A bedroom, living room or majlis of a flat left without a window that looks out
     gets one, for free, centred on the longest free stretch of an exterior wall (no
@@ -2711,6 +2762,23 @@ REACH_WET_DOOR_W = 0.8
 REACH_CLEAR_M = 0.1          # from the end of the shared wall and from another opening
 
 
+def _family_halls(rooms, ground):
+    """Only corridors connected through family circulation to an actual entrance or stair."""
+    from acs_residential_access import shared, enclosed, portals, OPPOSITE
+    def outside(r):
+        return any(lo >= a and hi <= b for side in OPPOSITE
+                   for lo, hi in portals(r, side) for a, b in _exterior_runs(r, rooms, side))
+    clean = [r for r in rooms if enclosed(r) and r.get('role') in ('entrance','lobby','stairs','stair','landing','corridor')
+             and not re.search('ضيف|ضيوف|رجال|مجلس|guest|majlis', str(r.get('name'))+' '+r['id'], re.I)]
+    reached = [r for r in clean if (r.get('role') in ('entrance','lobby') and outside(r) if ground
+                                    else r.get('role') in ('stairs','stair'))]
+    for parent in reached:
+        for other in clean:
+            if other not in reached and shared(parent, other, True):
+                reached.append(other)
+    return {r['id'] for r in reached if r.get('role') == 'corridor'}
+
+
 def _reach_doors(building, plot, dwelling):
     """Open a room the openings left cut off onto the circulation it touches, for free.
 
@@ -2734,8 +2802,10 @@ def _reach_doors(building, plot, dwelling):
     import acs_plot_rules as P
     from acs_residential_access import (EPS, OPPOSITE, SINGLE_DWELLING, detail_issues, dwelling_kind, edge, scoped,
                                         wall, wall_less, _one_centre)
-    if not scoped(building) or (dwelling or dwelling_kind(building)) == SINGLE_DWELLING:
+    if not scoped(building):
         return False
+    single = (dwelling or dwelling_kind(building)) == SINGLE_DWELLING
+    ground = _storey_templates(building)[0] if single and building.get('levels') else None
 
     def others():
         # A room reached at last may stand behind a bathroom, the kitchen or a bedroom of its
@@ -2753,11 +2823,18 @@ def _reach_doors(building, plot, dwelling):
     def role(room):
         return str(room.get('role') or '').lower()
 
-    def rank(room, parent, cut, template):
+    def rank(room, parent, cut, template, rooms):
         """Preference of ``parent`` as the room's way in, or None when it is not one."""
         unit, other = room.get('unit_id'), parent.get('unit_id')
         if (template, parent['id']) in cut or wall_less(parent):
             return None
+        if single:
+            # Never connect through bedrooms, bathrooms, living rooms or guest circulation.
+            if role(room) != 'bedroom' or role(parent) != 'corridor' or unit != other:
+                return None
+            if re.search('ضيف|ضيوف|guest', str(room.get('name'))+' '+room['id'], re.I):
+                return None
+            return 0 if parent['id'] in _family_halls(rooms, template == ground) else None
         if unit and other == unit:
             if role(parent) in REACH_PARENT_ROLES:
                 return REACH_PARENT_ROLES.index(role(parent))
@@ -2800,7 +2877,7 @@ def _reach_doors(building, plot, dwelling):
             for parent in rooms:
                 if parent is room:
                     continue
-                order = rank(room, parent, cut, template)
+                order = rank(room, parent, cut, template, rooms)
                 if order is None:
                     continue
                 for side, back in OPPOSITE.items():
@@ -3757,6 +3834,16 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
     # slides along its own wall onto the floor landing.
     if _stair_landing_doors(building, plot, dwelling):
         checkpoint()
+    if _fit_generated_windows(building, plot, brief):
+        checkpoint()
+    if dwelling == SINGLE_DWELLING:
+        ground = next(iter(_storey_templates(building)), None)
+        rooms = building['floors'].get(ground, {}).get('rooms', [])
+        if rooms and not any(r.get('role') in ('entrance', 'lobby') for r in rooms):
+            notes = building.setdefault('meta', {}).setdefault('assumptions', [])
+            note = 'أضف بهو مدخل للعائلة على واجهة خارجية واربطه بممر غرف النوم. باب المجلس الخارجي وحده لا يكفي للوصول إلى الغرف.'
+            if isinstance(notes, list) and note not in notes:
+                notes.append(note)
     # One bounded corrective pass. Completed geometry and unaffected groups
     # remain available if the provider fails or the original budget runs out.
     from acs_residential_access import scoped, detail_issues
@@ -3804,6 +3891,8 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
                                     | bool(_stair_landing_doors(building, plot, dwelling))):
             checkpoint()
         if _guest_doors(building, brief, plot, dwelling):
+            checkpoint()
+        if (findings or extra) and _fit_generated_windows(building, plot, brief):
             checkpoint()
         # Free: a flat's bedroom or living room the openings left windowless beside an
         # exterior wall gets its window (A-5; quick generation's per-flat cards), and so does

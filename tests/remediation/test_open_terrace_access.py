@@ -59,7 +59,7 @@ def codes_for(model, rid):
 
 
 class LiveOwnerPlan(unittest.TestCase):
-    def test_the_live_plan_is_held_only_by_its_windowless_rooms_and_stair_door(self):
+    def test_the_live_plan_blocks_guest_dining_windows_width_and_stairs(self):
         # FE-1 (2026-12-08): on the first and second floors the stair room's east door
         # (0.9-1.9 m from its north wall) reaches 0.53 m past the top riser of the flight
         # ACS draws going down from 1.37 m. That blocks; the terrace and the pump room,
@@ -67,12 +67,13 @@ class LiveOwnerPlan(unittest.TestCase):
         model = copy.deepcopy(LIVE['model'])
         held = review(model)
         stair = [('STAIR_DOOR_ON_FLIGHT', [t, t + '_stairs']) for t in ('level_1', 'level_2')]
+        held_routes = stair + [('MAJLIS_DINING_ACCESS', ['level_0', 'level_0_majlis_1'])]
         self.assertEqual([(i['code'], i['room_ref']) for i in held['issues']],
                          [('ROOM_TOO_NARROW', ref) for ref in SMALL]
-                         + [('ROOM_NO_EXTERIOR_WINDOW', ref) for ref in WINDOWLESS] + stair)
+                         + [('ROOM_NO_EXTERIOR_WINDOW', ref) for ref in WINDOWLESS] + held_routes)
         result = review(model, [('ROOM_NO_EXTERIOR_WINDOW', ref) for ref in WINDOWLESS]
                         + [('ROOM_TOO_NARROW', ref) for ref in SMALL])
-        self.assertEqual([(i['code'], i['room_ref']) for i in result['issues']], stair)
+        self.assertEqual([(i['code'], i['room_ref']) for i in result['issues']], held_routes)
         self.assertFalse(result['can_approve'])
         self.assertEqual(result['scopes']['topology'], 'PASS')
         self.assertEqual(result['scopes']['brief_program'], 'PASS')

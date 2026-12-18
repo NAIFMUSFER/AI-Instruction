@@ -712,7 +712,9 @@ def _program(model: dict, text: str, requirements: list[dict]) -> list[dict]:
             actual = scorecard.get("metrics", {}).get("space_rect_area_m2")
             valid_expected = _number(expected) and expected > 0
         elif kind == "level_count":
-            actual = len(levels)
+            from acs_brief_check import is_service_roof
+            counted_levels = [lv for lv in levels if not is_service_roof(model, lv)]
+            actual = len(counted_levels)
             valid_expected = type(expected) is int and expected > 0
             # FB-05 (D1-39): «مبنى مكاتب 4 أدوار وقبو» is four storeys and a basement, «3 أدوار
             # وميزانين» three and a mezzanine. The brief check counts the storeys without them
@@ -720,7 +722,7 @@ def _program(model: dict, text: str, requirements: list[dict]) -> list[dict]:
             # Either count that is the confirmed one holds.
             if valid_expected and actual != expected:
                 from acs_brief_check import storey_kind
-                above = [lv for lv in levels if storey_kind(model, lv) not in ("basement", "mezzanine")]
+                above = [lv for lv in counted_levels if storey_kind(model, lv) not in ("basement", "mezzanine")]
                 if len(above) == expected:
                     actual = len(above)
         elif kind in {"unit_count", "unit_count_per_level"}:

@@ -298,6 +298,11 @@ def exterior_door(room, rooms):
 
 
 # ── storeys ─────────────────────────────────────────────────────────────────
+def is_service_roof(building, level):
+    from acs_brief_check import is_service_roof as service_only
+    return service_only(building, level)
+
+
 def occupied_levels(building):
     levels = building.get('levels') if isinstance(building, dict) else None
     out = [l for l in levels or [] if isinstance(l, dict) and l.get('kind') != 'roof'

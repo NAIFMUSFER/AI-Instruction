@@ -87,6 +87,8 @@ class Provider:
                           'doors': [{'id': rid + '_door', 'edge': 'N', 'offset': w / 2, 'width': .9,
                                      'height': 2.1, 'material': 'wood'}],
                           'points': [{'id': rid + '_light', 'type': 'light', 'x': w / 2, 'z': d / 2}]})
+            if rid == 'guest_link':
+                rooms[-1]['doors'].append(dict(rooms[-1]['doors'][0], id='link_dining', edge='S'))
         return json.dumps({'rooms': rooms})
 
 
@@ -172,7 +174,13 @@ class SavedVillaRegression(unittest.TestCase):
         self.assertEqual(room(result, 'villa_upper', 'stairs_upper')['unit_id'], 'villa_upper_unit')
 
     def test_the_signed_in_job_resumed_from_this_layout_reaches_an_approvable_review(self):
-        provider = Provider(aligned_floors())
+        floors = aligned_floors()
+        # The repair must also keep guests out of family living on their way to dining.
+        ground = floors['villa_ground']['rooms']
+        living = next(r for r in ground if r['id'] == 'family_living')
+        living['rect'] = [5.8, 6, 9.2, 10]
+        ground.append(dict(living, id='guest_link', name='ممر الضيوف', role='corridor', rect=[4.2, 6, 1.6, 10]))
+        provider = Provider(floors)
         with patch.object(U, 'call_llm', side_effect=provider):
             out = S.generate_plan_candidate(BRIEF, requirements(), 'A', 6,
                                             resume={'kind': 'layout', 'building': saved()}, used_calls=3)

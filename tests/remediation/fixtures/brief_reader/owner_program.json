@@ -15,7 +15,7 @@
        {"role": "bathroom", "name": "مغاسل ودورة مياه الضيوف", "count": 1, "width_m": null, "depth_m": null, "approx": false, "ensuite": false, "note": "خلف انعطافة قصيرة"},
        {"role": "entrance", "name": "ردهة مدخل الضيوف", "count": 1, "width_m": null, "depth_m": null, "approx": false, "ensuite": false, "note": "تفتح على المجلس وتحجب الصالة وغرف النوم"},
        {"role": "living", "name": "الصالة العائلية", "count": 1, "width_m": 4.2, "depth_m": 4.8, "approx": false, "ensuite": false, "note": "على الواجهة الشرقية بباب سحاب على الجلسة"},
-       {"role": "dining", "name": "السفرة", "count": 1, "width_m": 3, "depth_m": 3.4, "approx": false, "ensuite": false, "note": "بين الصالة والمطبخ لطاولة 6–8 أشخاص"},
+       {"role": "dining", "name": "السفرة العائلية", "count": 1, "width_m": 3, "depth_m": 3.4, "approx": false, "ensuite": false, "note": "بين الصالة والمطبخ لطاولة 6–8 أشخاص"},
        {"role": "kitchen", "name": "المطبخ الرئيسي", "count": 1, "width_m": 3.4, "depth_m": 4, "approx": false, "ensuite": false, "note": "غربًا بباب خدمة للمقاضي"},
        {"role": "pantry", "name": "مستودع المؤن", "count": 1, "width_m": 1.5, "depth_m": 1.8, "approx": false, "ensuite": false, "note": "يدخل إليه من المطبخ"},
        {"role": "bedroom", "name": "غرفة النوم الرئيسية", "count": 1, "width_m": 3.8, "depth_m": 4, "approx": false, "ensuite": true, "note": "في طرف هادئ مع خزانة ملابس وحمام خاص بدش"},

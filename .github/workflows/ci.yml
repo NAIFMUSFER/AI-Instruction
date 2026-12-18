@@ -1154,6 +1154,11 @@ jobs:
         run: |
           set -euo pipefail
           bash tools/ci_run.sh --log logs/delivery-python.log --label "delivery critical Python" --runner python3 \
+            tests/remediation/test_dock_service_yard.py \
+            tests/remediation/test_generated_window_fit.py \
+            tests/remediation/test_guest_bedroom_total.py \
+            tests/remediation/test_majlis_dining_access.py \
+            tests/remediation/test_service_roof.py \
             tests/remediation/test_delivery_paid_admission.py \
             tests/remediation/test_delivery_ingress.py \
             tests/remediation/test_delivery_release_safety.py \

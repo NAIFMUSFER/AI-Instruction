@@ -193,7 +193,18 @@ function validate(model,w,d,n) {
 
 assert.equal(exact.meta.acs_apartment.source,'local_brief');
 assert.equal(sample.meta.acs_apartment.source,'synthetic_sample');
-assert.deepEqual(exact.floors,sample.floors);
+// Requests use the new guest passage, including requests matching the demo's dimensions.
+for(const [key,floor] of Object.entries(exact.floors)){
+  const old=sample.floors[key].rooms;
+  assert.equal(floor.rooms.length,old.length+2);
+  for(const side of ['west','east']){
+    const passage=floor.rooms.find(r=>r.id===side+'_guest_link');
+    assert.deepEqual(passage.doors.map(d=>d.acs_door_pair.peer_room_id).sort(),
+      ['dining','foyer','hall'].map(id=>side+'_'+id));
+  }
+  for(const r of old.filter(r=>! /_(foyer|hall|kitchen|dining|laundry|bed1|bed2|master|bath|store)$/.test(r.id)))
+    assert.deepEqual(floor.rooms.find(v=>v.id===r.id),r);
+}
 assert.deepEqual(exact.levels.map(l=>l.elevation),[0,3.4,6.8]);
 for(const m of [sample,exact]) validate(m,20,25,3);
 const variants=[
