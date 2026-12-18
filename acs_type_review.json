@@ -94,6 +94,7 @@
   "EXIT_COUNT",
   "EXIT_SEPARATION",
   "GUEST_PATH_THROUGH_BEDROOM",
+  "MAJLIS_DINING_ACCESS",
   "ROOM_EXITS"
  ],
  "advisory": [
@@ -189,6 +190,7 @@
  "blocking_withheld": {},
  "life_safety_rules_note": "Readiness FB-10 (D1-15, D1-32, D1-64, D1-21): the exit rules' verdict follows acs_life_safety.RULES, where each names its value and the clause it comes from. A rule the repository cites to a clause of the IBC 2015 (the base code of SBC 201-2018), or where the case is unambiguous, blocks: EXIT_COUNT and EXIT_SEPARATION are in \"blocking\" (a building of flats of four storeys or more with one stair, or two stairs too close, cannot be approved on any path; one villa or house may keep one stair; the visitor page's free draft of four storeys or more has one stair and says so, public/app/core/local-apartment.mjs). A value no licensed engineer has yet compared with the Saudi text (verified false) that is not cited, or depends on what a plan does not state (held), is checked and told: EGRESS_DEAD_END is \"advisory\", and setting its row's verified to true makes it block (review() reads acs_life_safety.blocks). Each finding ends with acs_life_safety.note_ar: the international code behind the Saudi code for a blocking rule, ACS's planning note for an advisory one. The warehouse's exit findings (warehouse_planning.blocking_findings) follow the same table. This replaces readiness FB-01's interim acceptance gate, which held these findings as «غير قابل للاعتماد» until this full rule.",
  "owner_rule_codes": {
+  "MAJLIS_DINING_ACCESS": "Owner design requirement: connect the majlis to guest or shared dining through real guest-safe openings. No regulatory threshold.",
   "GUEST_PATH_THROUGH_BEDROOM": "Blocks by the owner's rule (plan B8, gap G-20): only guests walking through a bedroom blocks. It states what the doors drawn give, names no limit and claims no regulation, so it carries no assumption note. Over the evidence models it never fired. The corpus case with a guest entrance beside another way in passes it (villas-15), as do the designer's villas with one (villa_v3, designer_villa_pilot); ACS's quick generators draw flats with one door, which it never judges."
  },
  "shadow_reasons": {
@@ -572,7 +574,8 @@
   ],
   "dwelling_zoning": [
    "BEDROOM_IN_GUEST_ZONE",
-   "BEDROOM_WALL_MAJLIS",
+   "MAJLIS_DINING_ACCESS",
+  "BEDROOM_WALL_MAJLIS",
    "GUEST_PATH_THROUGH_BEDROOM",
    "GUEST_PATH_THROUGH_FAMILY",
    "GUEST_WC_FAR",

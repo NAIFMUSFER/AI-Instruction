@@ -271,8 +271,8 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
     return !!r&&typeof r==='object'&&tableMetric(r.metric)&&!DERIVED_SOURCES.has(r.source_id)&&!r.program_room;
   }
   function rows(){return [...$('cwRequirements').children].map(row=>({metric:row.querySelector('select').value,role:row.querySelector('[data-role]').value,expected:row.querySelector('[data-value]').value}));}
-  function input(){const residential=$('cwType').value==='residential';return {brief:$('cwBrief').value,type:$('cwType').value,width:$('cwWidth').value,depth:$('cwDepth').value,levels:$('cwLevels').value,
-    buildingWidth:residential?$('cwBldWidth').value:'',buildingDepth:residential?$('cwBldDepth').value:'',units:$('cwUnits')?.value??'',unitsScope:$('cwUnitsScope')?.value??'',rows:rows(),savedRequirements,siteOptional:siteOptional()===true};}
+  function input(){return {brief:$('cwBrief').value,type:$('cwType').value,width:$('cwWidth').value,depth:$('cwDepth').value,levels:$('cwLevels').value,
+    buildingWidth:$('cwBldWidth').value,buildingDepth:$('cwBldDepth').value,units:$('cwUnits')?.value??'',unitsScope:$('cwUnitsScope')?.value??'',rows:rows(),savedRequirements,siteOptional:siteOptional()===true};}
   function draft(){
     const data=input();
     try{localStorage.setItem(storageKey(),JSON.stringify({brief:data.brief,type:data.type,w:data.width,d:data.depth,levels:data.levels,bw:$('cwBldWidth').value,bd:$('cwBldDepth').value,rows:data.rows,savedRequirements,starterFields:[...linkedFields],designerExample:routed?.id||null}));}catch(e){}
@@ -321,7 +321,8 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
   function showQuestions(){
     const items=[...(analysis?.questions||[])];
     const residential=$('cwType').value==='residential';
-    $('cwBuildingFields').hidden=!residential;
+    // Explicit building sizes are distinct from the land for warehouses too.
+    $('cwBuildingFields').hidden=false;
     // An empty new project shows no questions until the owner starts describing it.
     const started=!!$('cwBrief').value.trim()||Object.values(fields).some(id=>$(id).value!=='');
     // Owner launch test 2026-12-02 (A-8): «ما عرض الموقع (م)؟ القيمة غير محددة.» beside a card that

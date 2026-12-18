@@ -392,4 +392,20 @@ await check('FE-5: a warehouse office typed as «6 × 5» is a size row; «ال�
   assert.deepEqual(errors, []);
 });
 
+await check('QA17 C: a warehouse keeps its own footprint as well as the lot after use-all and restore', () => {
+  store.clear(); editor.fill(null);
+  $('cwType').value = 'warehouse'; $('cwType').dispatchEvent(new Event('change', {bubbles:true}));
+  $('cwBrief').value = 'مستودع قطع غيار في الرياض على أرض 60 × 80 م، عرض المبنى 40 م وعمقه 54 م، دور واحد بارتفاع صاف 9 م.';
+  $('cwBrief').dispatchEvent(new Event('input', {bubbles:true}));
+  $('cwReadBrief').click();
+  $('cwUseAllBrief').click();
+  for(const restore of [false,true]){
+    if(restore)editor.fill(null);
+    assert.equal($('cwBuildingFields').hidden,false);
+    const metrics=Object.fromEntries(editor.program().requirements.map(r=>[r.metric,r.expected]));
+    assert.deepEqual([metrics.site_width_m,metrics.site_depth_m,metrics.building_width_m,metrics.building_depth_m,metrics.level_count],[60,80,40,54,1]);
+  }
+  assert.deepEqual(errors, []);
+});
+
 console.log('QUICKGEN BRIEF: ' + passed + ' passed');

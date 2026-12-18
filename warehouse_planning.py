@@ -176,7 +176,13 @@ def exterior_runs(room, others, edge):
 
 
 def _longest_run(room, others, edge):
-    runs = exterior_runs(room, others, edge)
+    # Only dock layout/review uses this helper. A designated open loading
+    # apron is outside the hall. Ordinary open-plan rooms, pedestrian paths,
+    # enclosed yards and rooms merely named "yard" still occupy the frontage.
+    neighbours = [other for other in others if not (
+        isinstance(other, dict) and _role(other) in ('truck_court', 'loading_yard', 'loading_apron')
+        and other.get('walls') == 'none')]
+    runs = exterior_runs(room, neighbours, edge)
     return max(runs, key=lambda r: (r[1] - r[0], -r[0])) if runs else None
 
 
@@ -1583,7 +1589,7 @@ def check(model, requirements=None, brief=None, topics=None):
             frontage += _capacity(run[1] - run[0]) if run else 0
             if run is None:
                 notes.append(_note('WAREHOUSE_DOCK_ON_INTERIOR_WALL',
-                                   'أرصفة «%s» على الواجهة %s، وهي جدار يلاصق فراغًا آخر لا واجهة خارجية.'
+                                   'أرصفة «%s» على الواجهة %s، وهي جدار يلاصق فراغًا آخر لا واجهة خارجية. انقل الأرصفة إلى جدار يفتح على ساحة الشاحنات وتحقق من مسار الدخول والخروج.'
                                    % (name, SIDE_AR[edge]), 'dock', ref))
                 continue
             depth = _rect(room)[3] if edge in ('N', 'S') else _rect(room)[2]
@@ -1598,7 +1604,7 @@ def check(model, requirements=None, brief=None, topics=None):
                 notes.append(_note('WAREHOUSE_TRUCK_COURT_SHALLOW',
                                    'ساحة الشاحنات أمام الواجهة %s لـ«%s» عمقها %s م داخل الأرض. تقف %s عند الرصيف '
                                    'داخل الأرض، لكن دورانها ورجوعها إلى الرصيف يحتاجان نحو %s م (ضعف طول الشاحنة '
-                                   'وهامش 2 م)، فستناور جزئيًا خارج الأرض. وسّع الساحة إن أمكن.'
+                                   'وهامش 2 م)، وقد تمتد المناورة خارج الأرض. راجع مسار الدوران والرجوع مع مختص قبل اعتماد التشغيل.'
                                    % (SIDE_AR[edge], name, _fmt(court), truck['name'], _fmt(truck['court'])), None, ref))
         for d in docks:
             if type(d.get('count')) is int and d['count'] > 1 and _num(d.get('pitch')) and d['pitch'] + 1e-6 < DOCK_PITCH_MIN:

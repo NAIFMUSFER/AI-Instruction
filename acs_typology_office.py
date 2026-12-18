@@ -196,7 +196,9 @@ def check(building, options=None):
                              fix='add open_office or office rooms', role='open_office'))
     out += C.table_findings(building, ROOM_TABLE)
     out += C.core_findings(building)
-    storeys = C.storeys(building)
+    # QA17 G: a roof stair and its service passage are not an office storey.
+    occupied = [lv for lv in C.occupied_levels(building) if not C.is_service_roof(building, lv)]
+    storeys = C.storeys(dict(building, levels=occupied))
     total = 0
     nia = 0.0
     for template, index, n in storeys:
@@ -215,7 +217,7 @@ def check(building, options=None):
             out.append(C.finding('OFFICE_STOREY_WITHOUT_TOILETS', 'advisory', C.floor_name(index)
                 + ' بلا دورات مياه. في مباني المكاتب تكون دورات المياه في كل دور.', 'practice', 'SA_PRACTICE',
                 template=template, storey=index, fix='add male and female toilets on this storey'))
-    levels = len(C.occupied_levels(building))
+    levels = len(occupied)
     if levels >= 3 and not any(C.role(r) == 'elevator' for t, _, _ in storeys for r in C.rooms_of(building, t)):
         out.append(C.finding('OFFICE_NO_ELEVATOR', 'advisory', 'مبنى من ' + str(levels)
             + ' أدوار بلا مصعد. أضف مصعدًا يخدم كل الأدوار.', 'practice', 'ISO8100_32', fix='add an elevator core'))

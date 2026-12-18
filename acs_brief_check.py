@@ -1450,6 +1450,11 @@ def _total_said(low, g):
                 or _TOTAL_HEADS.search(low[max(0, g.start - 48):g.start]))
 
 
+# A singular guest *bedroom* with its own bath on another storey is
+# additional to that storey's numbered bedrooms. A majlis is not a bedroom.
+_GUEST_SLEEP = re.compile(r"(?<![\w])[وب]?(?:ال)?غرفه\s+(?:ال)?ضيف\s+(?:بحمام(?:ها)?|مع\s+حمام)(?![\w])")
+
+
 def _bedrooms(reader, level, groups):
     low = reader.low
     more = [g for g in groups if _OTHER_QUAL.match(low[g.end:g.end + 30])]          # «… أخرى»
@@ -1487,6 +1492,18 @@ def _bedrooms(reader, level, groups):
     else:
         return None
     total, start, end, bound = group.n, group.start, group.end, _bound(low, group.start, group.end)
+    # Only disjoint explicit floor clauses. A whole-house total, an
+    # included room («منها»), or a repeated description must not be inflated.
+    if len(counts) == 1 and floors[0] and not _total_said(low, group):
+        guest = _named(reader, level, _GUEST_SLEEP,
+                       lambda m: not _not_the_buildings(reader, m.start(), m.end(), sized=False))
+        if len(guest) == 1:
+            m = guest[0]
+            floor = _inline_floor(low, m.start())
+            gap = low[min(group.end, m.end()):max(group.start, m.start())]
+            if (floor and floor != floors[0] and "علوي" not in (floor, floors[0])
+                    and not (_INSIDE_BEFORE.search(gap) or _INSIDE_AFTER.search(gap))):
+                total, start, end = total + 1, min(start, m.start()), max(end, m.end())
     open_ = False
     for g in counts[1:] if counts and apart else ():      # each floor's own, added up
         total, start, end = total + g.n, min(start, g.start), max(end, g.end)
@@ -2729,10 +2746,11 @@ def storeys_drawn(model):
     """The storeys ``model`` draws that a storey count counts (occupied, and neither a
     basement, a mezzanine nor a roof annex: storey_kind), each named as the review names a
     level: «الدور الأول (L1)», its id alone when it has no name."""
+    from acs_typology_common import is_service_roof
     out = []
     for lv in model.get("levels") or []:
         if not (isinstance(lv, dict) and lv.get("kind") != "roof" and isinstance(lv.get("template"), str)
-                and storey_kind(model, lv) is None):
+                and storey_kind(model, lv) is None and not is_service_roof(model, lv)):
             continue
         name, lid = str(lv.get("name") or "").strip(), str(lv.get("id") or "").strip()
         out.append("%s (%s)" % (name, lid) if name and lid and name != lid else name or lid or lv["template"])

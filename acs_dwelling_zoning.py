@@ -24,6 +24,10 @@ not zoned. The stair, the lift and a common lobby (rooms without a unit_id on a
 floor whose flats carry one) belong to no dwelling.
 
 Blocking:
+- MAJLIS_DINING_ACCESS: where openings are supplied, a guest dining room
+  (or shared dining when no dedicated guest dining is drawn) needs a door
+  from the majlis or a route through guest circulation in the same dwelling.
+  Explicitly family-only dining remains private.
 - GUEST_WC_FAR: the guest WC's door is more than GUEST_WC_MAX_M from the
   majlis door. The guest WC is a bathroom named for guests («ضيوف») or for a
   majlis («دورة مياه المجلس», «الرجال», «النساء»: each majlis is measured to the
@@ -726,6 +730,26 @@ def _guest_rules(rooms, own, links, majlis, beds, guests, place, found):
                     'يصل الضيف من مدخل الضيوف إلى %s مرورًا بـ%s، وهي من فراغات العائلة. اجعل طريق الضيوف من '
                     'مدخلهم إلى المجلس والمقلط ودورة مياه الضيوف لا يمر بصالة العائلة أو المطبخ.'
                     % (what, _names(rooms, through)), [rooms[i] for i in through + tuple(targets)]))
+    # A shared wall is not a route. The check also applies to homes with
+    # one front door. Without openings T.graph models adjacency only.
+    if doors and majlis:
+        shared = [i for i in own if i not in majlis
+                  and (_role(rooms[i]) in ('dining', 'dining_room')
+                       or _has(_name(rooms[i]), ('صاله الطعام', 'غرفه الطعام', 'dining room')))
+                  and not _has(_name(rooms[i]), ('عائل', 'اسره', 'خاص', 'family', 'private'))]
+        corridors = {i for i in inside if is_circulation(rooms[i])
+                     and not _has(_name(rooms[i]), ('عائل', 'اسره', 'خاص', 'خدم', 'نوم',
+                                                   'private', 'family', 'service', 'bedroom'))
+                     and not any(j in beds for j in links[i])}
+        for dining in muqallat or shared:
+            if dining not in inside or _path(links, majlis, dining, corridors):
+                continue
+            nearest = min(majlis, key=lambda j: math.dist(T.centre(rooms[dining]), T.centre(rooms[j])))
+            found.append(place.finding(
+                'MAJLIS_DINING_ACCESS', True,
+                'لا يوجد مسار ضيوف داخلي من %s إلى %s. أضف بابًا مباشرًا أو اربطهما ببهو ضيوف '
+                'دون المرور بصالة العائلة أو المطبخ أو جناح النوم.'
+                % (_named(rooms[nearest]), _named(rooms[dining])), [rooms[nearest], rooms[dining]]))
     # Serving: from the kitchen to the مقلط without passing through the majlis.
     for m in muqallat if doors and majlis and kitchens else ():
         if m not in inside or (m in outer and any(k in outer for k in kitchens)):

@@ -298,6 +298,27 @@ def exterior_door(room, rooms):
 
 
 # ── storeys ─────────────────────────────────────────────────────────────────
+def is_service_roof(building, level):
+    """A labelled upper roof containing only a stair/lift head and circulation.
+    Keep its geometry for egress, access, area and structural checks. A roof
+    name alone, an empty template or even one occupied room is insufficient.
+    """
+    if not isinstance(level, dict) or not isinstance(level.get('template'), str):
+        return False
+    index = level.get('index')
+    if type(index) is not int or index <= 0:
+        return False
+    labels = {str(level.get(k) or '').strip().lower() for k in ('id', 'name', 'kind', 'template')}
+    if not labels.intersection({'roof', 'roof_access', 'roof_service', 'service_roof', 'السطح', 'سطح', 'بيت الدرج'}):
+        return False
+    floor = (building.get('floors') or {}).get(level['template'])
+    rooms = floor.get('rooms') if isinstance(floor, dict) else None
+    if not isinstance(rooms, list) or not rooms or not all(isinstance(r, dict) and valid_rect(r) for r in rooms):
+        return False
+    roles = {role(r) for r in rooms}
+    return bool(roles & CORE_ROLES) and roles <= CORE_ROLES | {'corridor', 'landing', 'roof_deck'}
+
+
 def occupied_levels(building):
     levels = building.get('levels') if isinstance(building, dict) else None
     out = [l for l in levels or [] if isinstance(l, dict) and l.get('kind') != 'roof'

@@ -439,6 +439,12 @@ script that builds building.json, report.md, program.json, checks.json alike).
    - The kitchen sits beside the family living or dining area, on an exterior
      wall. It is not placed between the guest zone and the bedrooms as a
      pass-through.
+   - Connect the majlis to the مقلط or shared صالة الطعام on its floor
+     with an actual door in their shared wall, or doors onto a short guest
+     lobby. Draw the openings in building.json and check the route both ways.
+     No trip outdoors or through family circulation, bedrooms, bathrooms or
+     kitchen. Keep explicitly family-only dining private. Provide a separate
+     serving route from the kitchen. Check every dwelling independently.
    - A مقلط (the guests' dining room) sits beside the majlis, and the kitchen
      serves it without passing through the majlis. A women's majlis beside
      the men's has a WC of its own.

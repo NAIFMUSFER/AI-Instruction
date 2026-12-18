@@ -2880,7 +2880,12 @@ function mount(){
   // With the designer, step 1 is the brief and one action; the quick generator
   // (reading the numbers, fields, alternatives) waits behind «متقدم».
   const quick=el('button','التوليد السريع وتعديل الأرقام بنفسك (متقدم)',null,'cw-quiet cw-quick-toggle');quick.id='cwQuickToggle';quick.type='button';quick.hidden=true;quick.setAttribute('aria-expanded','false');
-  quick.addEventListener('click',()=>quickOpen(!root.classList.contains('cw-quick-open')));
+  quick.addEventListener('click',()=>{
+    const opening=!root.classList.contains('cw-quick-open');
+    // Chips and examples already explain the route. A free-text brief needs that guidance before entering numbers.
+    if(opening&&!typePick.chosen()&&!briefEditor.designerExample()&&exampleToDesigner())return;
+    quickOpen(opening);
+  });
   designer.after(quick);
   const designFiles=el('section',null,null,'cw-card');designFiles.id='cwDesignFiles';designFiles.hidden=true;designFiles.setAttribute('aria-labelledby','cwDesignFilesTitle');
   designFiles.innerHTML='<h2 id="cwDesignFilesTitle">ملفات التصميم</h2><p class="cw-muted"><span id="cwDesignFilesWhat">ما سلّمه المصمم لهذه النسخة كما هو</span>: المخططات وملف AutoCAD والمجسم والتقرير والصور. <strong id="cwDesignFilesRef">المرجع بعد الاعتماد هو «مخططات نسختك» في الخطوة 4، لأنها تُرسم من النسخة التي راجعتها واعتمدتها نفسها.</strong> وملفات المصمم هذه هي تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص؛ يلزم اعتمادها من مكتب هندسي مرخّص.</p><h3>رسومات المصمّم (غير مفحوصة)</h3><div id="cwDesignFileList" class="cw-actions" role="group" aria-label="ملفات التصميم"></div><div id="cwDesignReimport" class="cw-design-reimport" hidden></div><section id="cwReportViewer" class="cw-report" hidden aria-labelledby="cwReportTitle"></section>';
