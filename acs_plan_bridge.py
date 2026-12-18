@@ -1226,43 +1226,98 @@ def _bound_chat_edit_context(workspace, notes: list[dict], expected_head: str):
 
 
 def _state_new_seating_defaults(before, candidate):
-    """Give *new* individually placed tables and chairs their explicit display
-    values in the reviewable draft. Never repair a previous piece, guess a
-    footprint, expand a row, or change an approved model at export time."""
-    def pieces(model):
-        floors = model.get('floors')
-        for floor in floors.values() if isinstance(floors, dict) else ():
-            rooms = floor.get('rooms') if isinstance(floor, dict) else None
-            for room in rooms if isinstance(rooms, list) else ():
-                items = room.get('objects') if isinstance(room, dict) else None
-                for item in items if isinstance(items, list) else ():
-                    if isinstance(item, dict):
-                        yield item
+    """Prepare new, explicitly placed pieces for review, never at export time.
 
-    existing = {o['id'] for o in pieces(before) if isinstance(o.get('id'), str)}
-    completed = 0
-    for obj in pieces(candidate):
-        name = obj.get('id')
-        if not isinstance(name, str) or not name.strip() or name in existing:
+    A chat reply may omit nested ids or draw a table as a box. Only complete
+    additions when every previous item in the room is still accounted for.
+    An ambiguous replacement must go through the usual identity/lock checks.
+    """
+    def rooms(model):
+        floors = model.get('floors')
+        for template, floor in floors.items() if isinstance(floors, dict) else ():
+            rows = floor.get('rooms') if isinstance(floor, dict) else None
+            for room in rows if isinstance(rows, list) else ():
+                if isinstance(room, dict) and isinstance(room.get('id'), str):
+                    yield (template, room['id']), room
+
+    def placed(item):
+        return (all(_number(item.get(k)) for k in ('x', 'z', 'w', 'd', 'h'))
+                and min(item['w'], item['d'], item['h']) > 0)
+
+    def identity(obj):
+        value = obj.get('id')
+        return value if isinstance(value, str) and value.strip() else None
+
+    original = dict(rooms(before))
+    labels = {'طاولة':'table', 'كرسي':'chair', 'table':'table', 'chair':'chair'}
+    assigned = converted = completed = 0
+    for key, room in rooms(candidate):
+        was = original.get(key, {})
+        collections = ('furniture', 'objects')
+        if any(not isinstance(r.get(k, []), list) for r in (was, room) for k in collections):
             continue
-        if obj.get('kind') not in ('table', 'chair') or 'form' in obj or 'stair_provenance' in obj:
+        old = [o for k in collections for o in was.get(k, [])]
+        new = [o for k in collections for o in room.get(k, [])]
+        if len(new) <= len(old) or not all(isinstance(o, dict) for o in old + new):
             continue
-        if obj.get('count', 1) != 1 or obj.get('dir', 'x') not in ('x', 'z'):
+        existing = {identity(o) for o in old}
+        taken = {identity(o) for o in new}
+        if None in existing or not existing.issubset(taken):
             continue
-        if not all(_number(obj.get(k)) for k in ('x', 'z', 'w', 'd', 'h')) or min(obj['w'], obj['d'], obj['h']) <= 0:
-            continue
-        # The same defaults as the designer import for an individual floor object.
-        defaults = dict(y=0, count=1, dir='x', pitch=obj['d'] if obj.get('dir') == 'z' else obj['w'])
-        if any(key not in obj for key in defaults):
-            for key, value in defaults.items():
-                obj.setdefault(key, value)
-            completed += 1
-    if completed:
-        meta = candidate.setdefault('meta', {})
-        if isinstance(meta, dict):
-            notes = meta.setdefault('assumptions', [])
-            if isinstance(notes, list):
-                notes.append('أكملنا القيم الناقصة لعدد %d من الطاولات والكراسي الجديدة. الافتراضات للقطعة المفردة هي وضعها على الأرض دون تكرار، واتجاه العرض وتباعد بمقاس القطعة في اتجاه الصف.' % completed)
+        # Use the designer import's room-local naming scheme, reserving all
+        # supplied IDs first. Never assign a source link or touch a prior ID.
+        for collection in collections:
+            serial = 0
+            for obj in room.get(collection, []):
+                if (identity(obj) is not None or not placed(obj) or 'form' in obj
+                        or 'stair_provenance' in obj or obj.get('id') not in (None, '')):
+                    continue
+                while True:
+                    serial += 1
+                    name = '%s_%s_%d' % (key[1][:100], collection, serial)
+                    if name not in taken:
+                        break
+                obj['id'] = name
+                taken.add(name)
+                assigned += 1
+        # A generic furniture block otherwise stays a solid cuboid in 3D.
+        # Only an unambiguous plain table/chair is read as its library kind.
+        kept = []
+        object_ids = {identity(o) for o in room.get('objects', [])}
+        for piece in room.get('furniture', []):
+            kind = labels.get(str(piece.get('name', '')).strip().lower())
+            if (kind and identity(piece) and identity(piece) not in existing and placed(piece)
+                    and identity(piece) not in object_ids and piece.get('mat', 'furn') == 'furn'
+                    and set(piece) <= {'id', 'name', 'x', 'z', 'w', 'd', 'h', 'mat'}):
+                room.setdefault('objects', []).append(dict(piece, kind=kind))
+                converted += 1
+            else:
+                kept.append(piece)
+        if 'furniture' in room:
+            room['furniture'] = kept
+        for obj in room.get('objects', []):
+            if not identity(obj) or identity(obj) in existing or not placed(obj):
+                continue
+            if obj.get('kind') not in ('table', 'chair') or 'form' in obj or 'stair_provenance' in obj:
+                continue
+            if obj.get('count', 1) != 1 or obj.get('dir', 'x') not in ('x', 'z'):
+                continue
+            defaults = dict(y=0, count=1, dir='x', pitch=obj['d'] if obj.get('dir') == 'z' else obj['w'])
+            if any(k not in obj for k in defaults):
+                for field, value in defaults.items():
+                    obj.setdefault(field, value)
+                completed += 1
+    if not (assigned or converted or completed):
+        return
+    meta = candidate.setdefault('meta', {})
+    notes = meta.setdefault('assumptions', []) if isinstance(meta, dict) else None
+    if isinstance(notes, list):
+        if assigned:
+            notes.append('أُعطيت %d من القطع الجديدة معرّفات ثابتة لربطها بالمجسّم.' % assigned)
+        if converted:
+            notes.append('حُوّلت %d من قطع الأثاث إلى طاولات أو كراسٍ حسب أسمائها بنفس الأبعاد والمواقع.' % converted)
+        if completed:
+            notes.append('أكملنا القيم الناقصة لعدد %d من الطاولات والكراسي الجديدة. الافتراضات للقطعة المفردة هي وضعها على الأرض دون تكرار، واتجاه العرض وتباعد بمقاس القطعة في اتجاه الصف.' % completed)
 
 
 def admit_bound_chat_edit_candidate(workspace, notes: list[dict], *,

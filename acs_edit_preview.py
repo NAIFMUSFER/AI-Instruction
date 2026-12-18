@@ -45,6 +45,25 @@ def _counts(model):
     return counts
 
 
+def _seating_overlap(data):
+    """Screen axis-aligned single chairs/tables in plan only. A chair may
+    tuck under a table, so this is a review note, never a collision verdict."""
+    def single(o):
+        return (o.get('count', 1) == 1 and not o.get('rot')
+                and o.get('w', 0) > 0 and o.get('d', 0) > 0)
+
+    pieces = [o for o in data.get('objects', []) if single(o)]
+    tables = [o for o in pieces if o.get('kind') == 'table']
+    for chair in pieces:
+        if chair.get('kind') != 'chair':
+            continue
+        for table in tables:
+            if all(abs(table[axis]-chair[axis])+.001 < (table[size]+chair[size])/2
+                   for axis, size in (('x','w'), ('z','d'))):
+                return True
+    return False
+
+
 def edit_preview(ws, revision, history):
     """Project the saved revision, never the originating designer attachment."""
     if not revision.parent_id:
@@ -112,6 +131,8 @@ def edit_preview(ws, revision, history):
                     items.append(item)
                 if items:
                     data[collection] = items
+            if _seating_overlap(data):
+                result['seating_overlap'] = True
             spaces.append([level['index'],room['id'],data])
             if len(spaces) > 300:
                 return result

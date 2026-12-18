@@ -70,6 +70,7 @@ class CafeEdit(unittest.TestCase):
         self.assertEqual(dict(preview['added']),{'طاولة':2,'كرسي':4})
         self.assertEqual(len(preview['spaces'][0][2]['furniture']),1)
         self.assertEqual(len(preview['spaces'][0][2]['objects']),6)
+        self.assertNotIn('seating_overlap',preview)
         self.assertNotIn('edit_preview',service.view(self.store,PROJECT,ACTOR,self.base.id))
         self.assertEqual(service.view(self.store,PROJECT,ACTOR)['edit_preview'],preview)
         with self.assertRaises(PlanError):
@@ -114,6 +115,38 @@ class CafeEdit(unittest.TestCase):
         self.assertEqual(row['count'],3)
         self.assertNotIn('pitch',row)
         self.assertTrue(any('الطاولات والكراسي' in a for a in rev.model['meta']['assumptions']))
+
+    def test_new_anonymous_chairs_and_named_table_block_export(self):
+        def anonymous(b):
+            room=b['floors']['ground']['rooms'][0]
+            room['furniture'].append(dict(id='a_objects_1',name='طاولة',mat='furn',
+                                          x=8,z=5,w=1.2,d=.8,h=.75))
+            room['objects']=[dict(kind='chair',name='كرسي',x=8,z=z,w=.45,d=.45,h=.9)
+                             for z in (4.4,5.6)]
+            return b
+        rev,data=self.change(anonymous)
+        room=rev.model['floors']['ground']['rooms'][0]
+        self.assertEqual(room['furniture'],self.base.model['floors']['ground']['rooms'][0]['furniture'])
+        self.assertEqual(len({o['id'] for o in room['objects']}),3)
+        self.assertEqual([o['kind'] for o in room['objects']],['chair','chair','table'])
+        self.assertEqual(room['objects'][2]['id'],'a_objects_1')
+        self.assertEqual([o['z'] for o in room['objects']],[4.4,5.6,5])
+        self.assertTrue(data['edit_preview']['seating_overlap'])
+        self.assertEqual(data['edit_preview']['additions'],3)
+        execute_persisted_plan_command(self.store, PROJECT, dict(action='approve',expected_head=rev.id,
+            confirmed=True,acknowledge_concept_only=True), actor_id=ACTOR, verifier=service.existing_geometry_verifier)
+        self.assertTrue(service.artifact(self.store,PROJECT,ACTOR,dict(action='artifact',
+            format='gltf',revision_id=rev.id))['data_base64'])
+
+    def test_lost_previous_identity_is_not_reassigned(self):
+        from acs_plan_bridge import _state_new_seating_defaults
+        after=furnish(copy.deepcopy(self.base.model))
+        room=after['floors']['ground']['rooms'][0]
+        del room['furniture'][0]['id']
+        del room['objects'][1]['id']
+        original=copy.deepcopy(after)
+        _state_new_seating_defaults(self.base.model,after)
+        self.assertEqual(after,original)
 
     def test_no_arbitrary_metadata(self):
         def change(b):

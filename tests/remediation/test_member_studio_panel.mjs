@@ -84,6 +84,7 @@ console.log('PASS member studio panel words and versions');
   assert.equal(layout.building.floors.review_0.rooms[0].objects[0].count,2);
   assert.match(fitoutText(data.edit_preview),/طاولة × 2/);
   assert.match(fitoutText({additions:0,removals:0}),/لم نرصد/);
+  assert.match(fitoutText({...data.edit_preview,seating_overlap:true}),/تتداخل حدود/);
   assert.equal(versionRows(data)[0].action,'edited');
   assert.equal(versionRows(data,{shown:{revision:'v2',edited:true,draft:true}})[0].action,'shown');
   for(const change of [
