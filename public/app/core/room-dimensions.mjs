@@ -122,6 +122,39 @@ function subtract(u0, u1, blocks) {
   if (cursor < u1 - TOL) out.push([cursor, u1]);
   return out.filter(([a, b]) => b - a > TOL);
 }
+// Rectangular open-plan envelope, as drawn by acs_plan_drafting._envelope_pieces.
+// No room or site rectangle is generated. A truck court exposes the recessed dock edge.
+export function warehouseEnvelope(rooms) {
+  const enclosed = rooms.filter(r => Array.isArray(r?.rect) && r.rect.length === 4 &&
+    r.rect.every(num) && r.rect[2] > 0 && r.rect[3] > 0 && !openAir(r));
+  const spans = new Map(), claimed = new Map();
+  if (enclosed.some(r => r.id === 'envelope')) return spans;
+  for (const room of enclosed) {
+    for (const edge of wallEdges(room, true)) {
+      const [axis, fixed, a, b] = line(edge, room.rect), id = key(axis, fixed);
+      if (!claimed.has(id)) claimed.set(id, []);
+      claimed.get(id).push([a, b]);
+    }
+  }
+  for (const room of enclosed) {
+    if (Array.isArray(room.walls) || wallEdges(room, true).length) continue;
+    const runs = [];
+    for (const edge of EDGES) {
+      const [axis, fixed, a, b] = line(edge, room.rect), id = key(axis, fixed);
+      const blocks = enclosed.filter(r => r !== room).map(r => outside(edge, fixed, r.rect))
+        .filter(span => span && span[1] > a + TOL && span[0] < b - TOL);
+      if (!claimed.has(id)) claimed.set(id, []);
+      const drawn = claimed.get(id);
+      for (const [start, end] of subtract(a, b, blocks.concat(drawn))) {
+        drawn.push([start, end]);
+        runs.push({edge, axis, fixed, start, end});
+      }
+    }
+    if (runs.length) spans.set(room, runs);
+  }
+  return spans;
+}
+
 const key = (axis, fixed) => axis + ':' + (Math.round(fixed * 1000) / 1000);
 const thick = (...values) => values.find(v => num(v) && v > 0 && v < 2);
 /** The wall thicknesses of a room as the model states them (acs_room_dimensions.thicknesses). */

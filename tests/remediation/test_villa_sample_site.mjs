@@ -154,4 +154,31 @@ check('a roof, an upper storey, or a plot with nothing on it draws no site', () 
   assert.ok(noWall.includes('data-site-kind="plot_edge"') && !noWall.includes('data-site-kind="boundary_wall"'), 'no wall stated, the plot edge is dashed');
 });
 
+check('a saved truck court uses its role and a long staff parking row respects the available depth', () => {
+  const layout = siteBandLayout({w: 60, d: 80, features: [
+    {role: 'paving', rect: [10, 0, 40, 16.5]}, {role: 'gate', rect: [50, 0, 10, .3]},
+    {role: 'parking', rect: [.5, 1.5, 5.5, 15], stalls: 6},
+  ]});
+  assert.deepEqual(layout.drawn, {paving: 1, parking: 1, gate: 1});
+  assert.equal(layout.cars.length, 6);
+  assert.ok(layout.cars.every(c => c.along === 'x'));
+  assert.deepEqual(layout.wall, [], 'a gate alone never implies a physical boundary wall');
+});
+
+check('explicit parking bays take precedence over an inferred car orientation', () => {
+  const layout = siteBandLayout({w: 20, d: 25, features: [
+    {kind: 'parking', rect: [14.5, 11, 5.5, 5], stalls: [[14.5, 11, 5.5, 2.5], [14.5, 13.5, 5.5, 2.5]]},
+  ]});
+  assert.deepEqual(layout.cars.map(c => [c.along, c.x, c.z]), [['x', 17.25, 12.25], ['x', 17.25, 14.75]]);
+});
+
+check('east gates declared by the designer interrupt the wall at their true spans',()=>{
+  const layout=siteBandLayout({w:25,d:20,boundary_wall_h:2.4,features:[
+    {kind:'gate',edge:'E',x:8.5,width:1.5},{kind:'gate',edge:'E',span:[10.75,12.25]},
+    {kind:'gate',edge:'E',offset:16.65,width_m:5.5},{kind:'gate',edge:'W',x:-2,width:1}]});
+  assert.equal(layout.wallHeight,2.4);
+  assert.equal(layout.gates.length,3);
+  assert.deepEqual(layout.wall.filter(s=>s.side==='E').map(s=>[+s.a.toFixed(2),+s.b.toFixed(2)]),
+    [[0,7.75],[9.25,10.75],[12.25,13.9],[19.4,20]]);
+});
 console.log(`VILLA SAMPLE SITE: ${passed} passed, 0 failed`);

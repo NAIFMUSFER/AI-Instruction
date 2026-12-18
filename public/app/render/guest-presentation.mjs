@@ -220,7 +220,7 @@ export function visibleInGuestCut(name,warehouse){
   const [layer,,room,part='']=name.split('|');
   if(layer==='FLOOR'&&/^ceil\d*$/.test(part))return false;
   // This northwest quarter opens the actual logistics shell for inspection.
-  return !(warehouse&&layer==='WALL'&&room==='envelope'&&/^w[NW]s\d+$/.test(part));
+  return !(warehouse&&layer==='WALL'&&((room==='envelope'&&/^w[NW]s\d+$/.test(part))||/^env[NW]\d+s\d+$/.test(part)));
 }
 
 export function fitGuestCamera(box,mode,camera,orbit,viewport,groundY,streetEdge='N'){

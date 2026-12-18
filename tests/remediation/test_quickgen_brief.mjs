@@ -418,11 +418,17 @@ await check('Clarify a new free-text brief without changing it until a choice is
   assert.equal(panel.hidden,false);
   panel.querySelector('button').click();
   assert.ok(field.value.startsWith(words)&&field.value.includes('باب مباشر من المجلس'));
+  assert.match(panel.querySelector('strong').textContent,/حدود الأرض/);
+  panel.querySelector('button').click();
+  assert.match(field.value,/سورًا/);
   assert.equal(panel.hidden,true);
   assert.equal(JSON.parse(store.get('draft:brief')).brief,field.value);
   type('مجلس وغرفة طعام للعائلة فقط');assert.equal(panel.hidden,true);
   type('مستودع للاستلام والشحن');panel.querySelector('button').click();
-  assert.ok(field.value.includes('ساحة مشتركة'));assert.equal(panel.hidden,true);
+  assert.ok(field.value.includes('ساحة مشتركة'));
+  [...panel.walk()].filter(n=>n.tagName==='BUTTON')[1].click();
+  assert.match(field.value,/بدون سور/);assert.equal(panel.hidden,true);
+  type('فيلا بسور خارجي');assert.equal(panel.hidden,true);
   $('cwUnits').value='';type('عمارة فيها ٤ شقق');
   const buttons=[...panel.walk()].filter(n=>n.tagName==='BUTTON');
   buttons[1].click();assert.equal($('cwUnits').value,'4');assert.equal($('cwUnitsScope').value,'per_level');

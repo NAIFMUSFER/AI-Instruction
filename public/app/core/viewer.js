@@ -8,7 +8,7 @@ import { __ACS_LATE } from '../late-bindings.js';
 import { apartmentDoorPairs } from './apartment-door-pairs.mjs';
 import { hasStairForms, resolveStairGeometry, stairConnections } from './stairs.mjs';
 import * as RoomShape from './room-shape.mjs';
-import { openAir } from './room-dimensions.mjs';
+import { openAir, warehouseEnvelope } from './room-dimensions.mjs';
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -694,6 +694,11 @@ function buildRoom(group,room,fkey,baseY,def){
   if(wallsMode==='none'||wallsMode==='line'){
     /* حدّ المنطقة: شريط دهان أرضي بلون الوظيفة + لوحة اسم المنطقة
        (في المستودع وحده؛ في غيره بلون مطلوب أو بتشطيب الأرضية) */
+    // Clip all doors, windows and docks to each run before wallSolids groups coincident cuts.
+    def.outline?.forEach(({edge,axis,fixed,start,end},k)=>{
+      const cuts=per[edge].filter(([u,width])=>u+width/2>start&&u-width/2<end);
+      wallOpenings(group,axis,fixed,start,end,baseY,H,t,cuts,fkey,name,'env'+edge+k,null,false);
+    });
     const zc=wcol||(def.industrial?roleTint||'#2563eb':null), zm=zc?'paint_zone':'floor';
     for(const e of['N','S','E','W']){
       const[axis,fixed,u0,u1]=edgeGeom(e,rect);
@@ -1499,8 +1504,10 @@ function compile(data){
     const ceilingHoles=physicalStairs.filter(c=>c.source_level_index===li).map(c=>c.opening);
     const doorPairs=data.meta?.acs_apartment?.schema==='acs.local-apartment/1'?apartmentDoorPairs(rooms):null;
     const host=industrial?rooms.find(r=>r?.id==='envelope'):null;
+    // The studio reads a saved warehouse as the plan does. Local samples already own their shell.
+    const outline=industrial&&!host&&!shaped&&lvl.kind!=='roof'&&globalThis.ACS?.guest?warehouseEnvelope(rooms):null;
     const shapeOthers=shaped?rooms.filter(r=>r&&typeof r==='object'&&!openAir(r)):null;
-    rooms.forEach(r=>buildRoom(grp,r,fkey,baseY,{...def,holes,ceilingHoles,doorPairs,hostedDocks:host&&r===host?hostedDockCuts(host,rooms):null,
+    rooms.forEach(r=>buildRoom(grp,r,fkey,baseY,{...def,holes,ceilingHoles,doorPairs,outline: outline?.get(r),hostedDocks:host&&r===host?hostedDockCuts(host,rooms):null,
       ...(shapeOthers?{shapeOthers}:{})}));
   });
   /* طبقة العرض الإنشائي — منفصلة ومخفيّة افتراضياً. أبعادها قد تكون احتياط عرض،

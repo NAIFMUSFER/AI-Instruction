@@ -258,7 +258,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
   $('cwBrief').after(count);$('cwBrief').setAttribute('aria-describedby','cwBriefCount');
   // Keep decisions in the visible owner text shared by both generators and saved drafts.
   const choices=el('section',null,null,'cw-brief-review');choices.id='cwClarifications';
-  read.before(choices);
+  read.before(choices);choices.hidden=true;
   function clarify(){
     choices.replaceChildren();choices.hidden=true;
     const t=brief.value.replace(/[ً-ْـ]/g,'').replace(/[أإآ]/g,'ا');
@@ -302,6 +302,12 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
       ask('عدد الشقق المذكور لأي جزء؟',[
         ['المبنى كله','عدد الشقق المذكور إجمالي لكامل المبنى','total'],
         ['كل دور','عدد الشقق المذكور لكل دور','per_level']]);
+    if(/(?:فيلا|فيللا|فله|فلة|بيت مستقل|منزل مستقل|مستودع|عمارة)/.test(t)&&
+        !/(?:سور|اسوار|سياج|محاط بجدار|ارض مفتوحة|دون احاطة)/.test(t)&&
+        !/(?:شقة داخل|داخل عمارة|داخل فيلا|مستودع صغير داخل)/.test(t))
+      ask('كيف تريد حدود الأرض؟',[
+        ['سور وبوابات','أريد سورًا على حدود الأرض مع بوابات عند المداخل، دون إغلاق مسارات المشاة والمركبات'],
+        ['بدون سور','أريد حدود الأرض مفتوحة بدون سور']]);
   }
   brief.addEventListener('input',clarify);
   function syncCount(){
@@ -519,7 +525,11 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
     syncCount,
     // The AI designer on or off for this account (workspace state): designer-only
     // examples are offered with it alone.
-    setDesigner(on){if(designer===(on===true))return;designer=on===true;showStarters();syncRoute();},
+    setDesigner(on){if(designer===(on===true))return;designer=on===true;
+      // Put decisions above the paid action without separating the microphone from the input.
+      const submit=$('cwDesignFull');
+      if(designer&&submit)submit.before(choices);else read.before(choices);
+      showStarters();syncRoute();},
     // The designer-only example the description came from ({id,label}), or null.
     designerExample(){return routed&&designer?{id:routed.id,label:routed.label}:null;},
   };

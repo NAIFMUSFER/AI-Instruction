@@ -723,3 +723,7 @@ body.acs-member-open #designWorkspace[hidden] > :not(dialog):not(#cwToast) { dis
 #designWorkspace .cw-steps button[data-done=true] .cw-step-n{border:4px double CanvasText}
 #designWorkspace .cw-status.bad,#designWorkspace .cw-toast.bad{border:2px solid CanvasText;padding-inline:8px}
 }
+
+#designWorkspace #cwClarifications .cw-brief-candidate{display:flex;flex-wrap:wrap;gap:8px;margin-block:10px}
+#designWorkspace #cwClarifications strong{flex-basis:100%;margin:0}
+#designWorkspace #cwClarifications button{min-height:44px;flex:1 1 108px;white-space:normal}

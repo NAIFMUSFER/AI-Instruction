@@ -18,11 +18,96 @@ export const WALL_H = 2.4, WALL_T = .2, GATE_H = 2.2;
 // Surface colours: render/realism.mjs PBR_PRESETS where it has the surface (paving, coping,
 // wood_deck, water, grass), so the two viewers agree.
 export const SITE_SURFACES = {
+  plot_edge: '#36766e',
   plot: '#e4d9c4', yard: '#cdbfa5', paving: '#d3c9b5', porch: '#e6ddcc', parking: '#b8b1a5',
   lawn: '#7da35a', soil: '#6b4f35', kerb: '#cfc3ad', coping: '#ece5d6', wood: '#9c6d47',
   water: '#3fa2c2', wall: '#e8dcc6', cap: '#d4c3a6', gate: '#3b3530', line: '#f4f3ee',
   trunk: '#7d6248', leaf: '#4d7a3a', shrub: '#5f8f45', car_white: '#eeeeec', car_dark: '#40474f', glass: '#26323b', tyre: '#1f1f1f',
 };
+// Shared meshes, not separate draw calls for wheels, glass or fronds. Cars fit
+// the site plan's stall envelope; the site data is never written back.
+function colouredShape(draw) {
+  const xyz = [], rgb = [], tint = new THREE.Color();
+  draw((hex, a, b, c, d) => {
+    tint.set(hex);
+    for (const p of d ? [a, b, c, a, c, d] : [a, b, c]) {
+      xyz.push(...p); rgb.push(tint.r, tint.g, tint.b);
+    }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(rgb, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+function saloon(paint) {
+  return colouredShape(face => {
+    const trim = '#212932', silver = '#aeb9c1', glass = '#304456';
+    // Chamfered section at each height, from undertray to roof.
+    const ring = (w, y, back, front, inset) => [
+      [-w + inset, y, back], [w - inset, y, back], [w, y, back + inset], [w, y, front - inset],
+      [w - inset, y, front], [-w + inset, y, front], [-w, y, front - inset], [-w, y, back + inset],
+    ];
+    let last = ring(.80,.22,-2.12,2.11,.15);
+    const band = (colour, next, pillars = false) => {
+      for (let i = 0; i < 8; i++) {
+        const j = (i + 1) % 8;
+        face(pillars && i % 2 ? paint : colour, last[i], next[i], next[j], last[j]);
+      }
+      last = next;
+    };
+    band(trim, ring(.85,.31,-2.20,2.20,.16));
+    band(paint, ring(.88,.68,-2.23,2.23,.16));
+    band(paint, ring(.86,.80,-2.19,2.15,.17));
+    band(paint, ring(.82,.88,-1.52,1.24,.13));
+    band(glass, ring(.68,1.34,-.94,.55,.12), true);
+    band(paint, ring(.63,1.39,-.87,.48,.11));
+    for (let k = 0; k < 8; k++) face(paint,[0,1.42,-.2],last[(k+1)%8],last[k]);
+    for (const sign of [-1, 1]) {
+      for (const z of [-.80,.12]) face(silver, [sign*.87,.765,z], [sign*.87,.765,z+.18],
+        [sign*.873,.735,z+.18], [sign*.873,.735,z]);
+      face(trim,[sign*.785,.93,.92],[sign*.923,.93,.9],[sign*.917,1.005,.89],[sign*.78,1,.91]);
+      face(trim,[sign*.824,.88,-.25],[sign*.824,.88,-.15],[sign*.684,1.34,-.15],[sign*.684,1.34,-.25]);
+      for (const end of [-1,1]) {
+        const z = end * 1.44;
+        const arc = (i,r,x) => [sign*x,.333+Math.cos(i*Math.PI/7)*r,z+Math.sin(i*Math.PI/7)*r];
+        for (let i = 0; i < 14; i++) {
+          const strip = (c,r,x,s,y) => face(c,arc(i,r,x),arc(i+1,r,x),arc(i+1,s,y),arc(i,s,y));
+          strip('#171a1d',.333,.70,.333,.915);
+          strip('#202325',.333,.915,.216,.925);
+          strip(silver,.216,.925,.18,.925);
+          face(i%2 ? '#495059' : silver,arc(i,.18,.925),arc(i+1,.18,.925),arc(i,.0,.925));
+        }
+        face(end>0 ? '#edfbff' : '#ba2423',
+          [sign*.37,.63,end*2.247],[sign*.72,.61,end*2.247],
+          [sign*.70,.745,end*2.234],[sign*.37,.72,end*2.234]);
+      }
+    }
+    face(trim,[-.40,.39,2.237],[.40,.39,2.237],[.33,.72,2.237],[-.33,.72,2.237]);
+    for(const end of [-1,1]) face('#d4d9d9',[-.19,.44,2.244*end],[.19,.44,2.244*end],[.19,.53,2.25*end],[-.19,.53,2.25*end]);
+  });
+}
+
+function palmCrown() {
+  return colouredShape(face => {
+    for (let i = 0; i < 15; i++) {
+      const a = i * 2.4, x = Math.cos(a), z = Math.sin(a), tier = i % 3;
+      const p = (t,w) => {
+        const r = t*(1-.19*tier);
+        return [x*r-z*w, t*(1.55+.42*tier-1.97*t)-Math.abs(w)*.52, z*r+x*w];
+      };
+      for(let j=0;j<6;j++){
+        const t=j/6, u=(j+1)/6;
+        for(const side of [-1,1]){
+          const s=side*.114;
+          face(['#436333','#547e40','#789541'][tier],p(t,0),p(u,0),p(u,s*Math.sin(Math.PI*u)),p(t,s*Math.sin(Math.PI*t)));
+        }
+      }
+    }
+  });
+}
+
 /** The band itself: {group, counts, triangles, layout, dispose()}. ground: the ground's top
  *  (the viewer's ground plane), floor: the lowest storey's floor top. */
 export function createSiteBand(layout, {ground = -.1, floor = 0} = {}) {
@@ -32,7 +117,7 @@ export function createSiteBand(layout, {ground = -.1, floor = 0} = {}) {
   tag(root);
   const owned = [], mats = new Map(), matrix = new THREE.Matrix4(), q = new THREE.Quaternion();
   const mat = (key, extra = {}) => {
-    if (!mats.has(key)) { const m = new THREE.MeshStandardMaterial({color: SITE_SURFACES[key], roughness: .85, metalness: 0, ...extra}); mats.set(key, m); owned.push(m); }
+    if (!mats.has(key)) { const m = new THREE.MeshStandardMaterial({color: SITE_SURFACES[key] ?? 0xffffff, roughness: .85, metalness: 0, ...extra}); mats.set(key, m); owned.push(m); }
     return mats.get(key);
   };
   const boxes = new Map();   // material key -> [[cx, cy, cz, sx, sy, sz, rotY]]
@@ -58,36 +143,43 @@ export function createSiteBand(layout, {ground = -.1, floor = 0} = {}) {
     box('coping', x + w / 2, y0 + .085, z - c / 2, w + 2 * c, .05, c); box('coping', x + w / 2, y0 + .085, z + d + c / 2, w + 2 * c, .05, c);
     box('coping', x - c / 2, y0 + .085, z + d / 2, c, .05, d); box('coping', x + w + c / 2, y0 + .085, z + d / 2, c, .05, d);
   }
+  // Match the plan's dashed plot edge. No wall or guessed gate, no change to the model.
+  if (layout.plot && !layout.wall.length) {
+    const [x, z, w, d] = layout.plot;
+    const stroke = Math.min(.30, Math.max(.09, Math.max(w, d) / 280), w / 8, d / 8);
+    const pitch = Math.max(1, Math.max(w, d) / 32);
+    for (const horizontal of [true, false]) {
+      const length = horizontal ? w : d, steps = Math.max(2, Math.round(length / pitch));
+      for (let i = 0; i < steps; i++) {
+        const mid = (i + .5) * length / steps, dash = .62 * length / steps;
+        for (const inset of [stroke / 2, (horizontal ? d : w) - stroke / 2]) {
+          const cx = x + (horizontal ? mid : inset), cz = z + (horizontal ? inset : mid);
+          const sx = horizontal ? dash : stroke, sz = horizontal ? stroke : dash;
+          if (layout.gates.some(({rect: [a, b, u, v]}) =>
+            cx + sx / 2 > a && cx - sx / 2 < a + u && cz + sz / 2 > b && cz - sz / 2 < b + v)) continue;
+          box('plot_edge', cx, ground + .052, cz, sx, .008, sz);
+        }
+      }
+    }
+  }
+  const wallHeight=layout.wallHeight||WALL_H, gateHeight=Math.min(GATE_H,wallHeight*.92);
   for (const seg of layout.wall) {
     const len = seg.b - seg.a, mid = (seg.a + seg.b) / 2, inward = seg.side === 'S' || seg.side === 'E' ? -WALL_T / 2 : WALL_T / 2;
     const [cx, cz, sx, sz] = seg.axis === 'x' ? [mid, seg.fixed + inward, len, WALL_T] : [seg.fixed + inward, mid, WALL_T, len];
-    box('wall', cx, ground + WALL_H / 2, cz, sx, WALL_H, sz);
-    box('cap', cx, ground + WALL_H + .03, cz, seg.axis === 'x' ? sx : sx + .1, .06, seg.axis === 'x' ? sz + .1 : sz);
+    box('wall', cx, ground + wallHeight / 2, cz, sx, wallHeight, sz);
+    box('cap', cx, ground + wallHeight + .03, cz, seg.axis === 'x' ? sx : sx + .1, .06, seg.axis === 'x' ? sz + .1 : sz);
   }
   for (const p of layout.piers) {
     const inward = p.side === 'S' || p.side === 'E' ? -WALL_T / 2 : WALL_T / 2;
     const [cx, cz] = p.axis === 'x' ? [p.at, p.fixed + inward] : [p.fixed + inward, p.at];
-    box('cap', cx, ground + (WALL_H + .15) / 2, cz, .36, WALL_H + .15, .36);
+    box('cap', cx, ground + (wallHeight + .15) / 2, cz, .36, wallHeight + .15, .36);
   }
   for (const g of layout.gates) {
     if (!g.side) continue;   // a gate inside the plot is drawn on the plan only
     const len = g.b - g.a, mid = (g.a + g.b) / 2, inward = g.side === 'S' || g.side === 'E' ? -WALL_T / 2 : WALL_T / 2;
     const [cx, cz, sx, sz] = g.axis === 'x' ? [mid, g.fixed + inward, len - .1, .08] : [g.fixed + inward, mid, .08, len - .1];
-    box('gate', cx, ground + .05 + GATE_H / 2, cz, sx, GATE_H, sz);
-    box('cap', cx, ground + GATE_H + .1, cz, g.axis === 'x' ? sx : .14, .08, g.axis === 'x' ? .14 : sz);
-  }
-  for (const car of layout.cars) {
-    const rot = car.along === 'z' ? 0 : Math.PI / 2, y = ground + .04;
-    const along = (u, v) => car.along === 'z' ? [car.x + v, car.z + u] : [car.x + u, car.z + v];
-    box(car.tone, car.x, y + .5, car.z, car.wide, .62, car.len, rot);
-    // the cabin: a band of glass under a roof in the body's colour
-    const [gx, gz] = along(-.1, 0);
-    box('glass', gx, y + .96, gz, car.wide - .18, .3, car.len * .5, rot);
-    box(car.tone, gx, y + 1.14, gz, car.wide - .26, .07, car.len * .44, rot);
-    for (const [u, v] of [[-.32, -.5], [-.32, .5], [.32, -.5], [.32, .5]]) {
-      const [wx, wz] = along(u * car.len, v * (car.wide - .1));
-      box('tyre', wx, y + .33, wz, .24, .66, .66, rot);
-    }
+    box('gate', cx, ground + .05 + gateHeight / 2, cz, sx, gateHeight, sz);
+    box('cap', cx, ground + gateHeight + .1, cz, g.axis === 'x' ? sx : .14, .08, g.axis === 'x' ? .14 : sz);
   }
   for (const [key, list] of boxes) {
     const geometry = new THREE.BoxGeometry(1, 1, 1), material = key === 'glass' ? mat(key, {roughness: .2, metalness: .3}) : mat(key);
@@ -95,7 +187,7 @@ export function createSiteBand(layout, {ground = -.1, floor = 0} = {}) {
     list.forEach(([cx, cy, cz, sx, sy, sz, rot], i) => mesh.setMatrixAt(i, matrix.compose(new THREE.Vector3(cx, cy, cz),
       q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rot), new THREE.Vector3(Math.max(1e-3, sx), Math.max(1e-3, sy), Math.max(1e-3, sz)))));
     mesh.instanceMatrix.needsUpdate = true;
-    mesh.name = 'PQ_SITE_' + key.toUpperCase(); mesh.castShadow = !['line', 'plot', 'yard', 'paving', 'parking', 'lawn'].includes(key); mesh.receiveShadow = true; mesh.frustumCulled = false;
+    mesh.name = 'PQ_SITE_' + key.toUpperCase(); mesh.castShadow = !['line', 'plot_edge', 'plot', 'yard', 'paving', 'parking', 'lawn'].includes(key); mesh.receiveShadow = true; mesh.frustumCulled = false;
     tag(mesh); mesh.userData.sitePart = key;
     owned.push(geometry); root.add(mesh); triangles += 12 * list.length;
   }
@@ -119,21 +211,30 @@ export function createSiteBand(layout, {ground = -.1, floor = 0} = {}) {
       owned.push(geometry); root.add(mesh); triangles += 2;
     }
   }
-  // Trees and shrubs: a trunk and a crown each, instanced.
-  const plants = [
-    ['trunk', new THREE.CylinderGeometry(.12, .2, 1, 6), layout.trees.map(t => [t.x, ground + t.h * (t.palm ? .5 : .35), t.z, 1, t.h * (t.palm ? 1 : .7), 1])],
-    ['leaf', new THREE.IcosahedronGeometry(1, 0), layout.trees.map(t => [t.x, ground + t.h, t.z, t.crown * (t.palm ? 1.25 : 1), t.crown * (t.palm ? .45 : .9), t.crown * (t.palm ? 1.25 : 1)])],
-    ['shrub', new THREE.IcosahedronGeometry(1, 0), layout.shrubs.map(s => [s.x, ground + .3 + s.r * .7, s.z, s.r, s.r * .8, s.r])],
-  ];
-  for (const [key, geometry, list] of plants) {
-    if (!list.length) { geometry.dispose(); continue; }
-    const mesh = new THREE.InstancedMesh(geometry, mat(key, {flatShading: key !== 'trunk'}), list.length);
-    list.forEach(([cx, cy, cz, sx, sy, sz], i) => mesh.setMatrixAt(i, matrix.compose(new THREE.Vector3(cx, cy, cz), q.identity(), new THREE.Vector3(sx, sy, sz))));
+  const instances = (key, geometry, material, list) => {
+    const mesh = new THREE.InstancedMesh(geometry, material, list.length);
+    list.forEach(([x,y,z,sx,sy,sz,angle=0], i) => mesh.setMatrixAt(i,
+      matrix.compose(new THREE.Vector3(x,y,z), q.setFromAxisAngle(new THREE.Vector3(0,1,0), angle), new THREE.Vector3(sx,sy,sz))));
     mesh.instanceMatrix.needsUpdate = true;
     mesh.name = 'PQ_SITE_' + key.toUpperCase(); mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false;
     tag(mesh); mesh.userData.sitePart = key;
     owned.push(geometry); root.add(mesh); triangles += (geometry.index ? geometry.index.count : geometry.attributes.position.count) / 3 * list.length;
+  };
+  for (const tone of ['car_white','car_dark']) {
+    const cars = layout.cars.filter(c => c.tone === tone);
+    if (cars.length) instances(tone, saloon(SITE_SURFACES[tone]),
+      mat('vehicle',{color:0xffffff, vertexColors:true, metalness:.25, roughness:.32, side:THREE.DoubleSide}),
+      cars.map(c => [c.x, ground+.04, c.z, c.wide/1.85, Math.min(1,c.len/4.5), c.len/4.5, c.along==='z'?0:Math.PI/2]));
   }
+  const palms = layout.trees.filter(t=>t.palm), trees = layout.trees.filter(t=>!t.palm);
+  if (palms.length) instances('palm', palmCrown(), mat('palm',{color:0xffffff, vertexColors:true, side:THREE.DoubleSide}),
+    palms.map((t,i)=>[t.x, ground+t.h, t.z, t.crown*1.25, t.crown, t.crown*1.25, i*2.4]));
+  if (layout.trees.length) instances('trunk', new THREE.CylinderGeometry(.12,.2,1,8), mat('trunk'),
+    layout.trees.map(t=>[t.x, ground+t.h*(t.palm?.5:.35), t.z, 1, t.h*(t.palm?1:.7), 1]));
+  if (trees.length) instances('leaf', new THREE.IcosahedronGeometry(1,1), mat('leaf'),
+    trees.map(t=>[t.x, ground+t.h, t.z, t.crown, t.crown*.9, t.crown]));
+  if (layout.shrubs.length) instances('shrub', new THREE.IcosahedronGeometry(1,1), mat('shrub'),
+    layout.shrubs.map(s=>[s.x, ground+.3+s.r*.7, s.z, s.r, s.r*.8, s.r]));
   const counts = siteCounts(layout);
   root.userData.acs_site_band = {...counts, drawn: {...layout.drawn}, skipped: layout.skipped.slice(), triangles: Math.round(triangles)};
   return {group: root, counts, triangles: Math.round(triangles), layout,
