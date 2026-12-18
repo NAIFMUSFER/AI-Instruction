@@ -256,6 +256,54 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
   // says both numbers (the workspace refuses to send it then, with the same words).
   const count=el('p','',null,'cw-muted cw-brief-count');count.id='cwBriefCount';
   $('cwBrief').after(count);$('cwBrief').setAttribute('aria-describedby','cwBriefCount');
+  // Keep decisions in the visible owner text shared by both generators and saved drafts.
+  const choices=el('section',null,null,'cw-brief-review');choices.id='cwClarifications';
+  brief.after(choices);
+  function clarify(){
+    choices.replaceChildren();choices.hidden=true;
+    const t=brief.value.replace(/[ً-ْـ]/g,'').replace(/[أإآ]/g,'ا');
+    function ask(question,answers){
+      if(choices.hidden){
+        choices.hidden=false;
+        el('h3','قبل التصميم',choices);
+        el('p','اختياري. اضغط إجابتك لإضافتها إلى نهاية وصفك، ويمكنك تعديلها هناك.',choices,'cw-muted');
+      }
+      const card=el('article',null,choices,'cw-brief-candidate');
+      el('strong',question,card);
+      for(const [label,answer,scope] of answers){
+        const b=el('button',label,card);b.type='button';
+        b.addEventListener('click',()=>{
+          const next=brief.value+'\n'+answer+'.',limit=briefLimit();
+          if(Number.isInteger(limit)&&briefLength(next)>limit){onError(new Error(overLimitText(briefLength(next),limit)));return;}
+          brief.value=next;
+          brief.dispatchEvent(new Event('input',{bubbles:true}));
+          if(scope&&$('cwUnits')&&$('cwUnitsScope')){
+            $('cwUnits').value=flats[0];$('cwUnitsScope').value=scope;
+            $('cwUnits').dispatchEvent(new Event('change',{bubbles:true}));
+            draft();
+          }
+          brief.focus?.();
+          readBrief();
+        });
+      }
+    }
+    if(/مجلس/.test(t)&&/سفرة|غرفة (ال)?طعام|صالة (ال)?طعام/.test(t)&&
+        !/مقلط|(?:طعام|سفرة).{0,18}(?:عائل|اسر|ضيوف|رجال|مشترك|مجلس)|مجلس.{0,25}(?:باب|متصل|مباشر|ممر).{0,16}(?:طعام|سفرة)|(?:بدون|لا اريد|دون|بلا|ما ابغى|ما ابي|لا احتاج) (?:ال)?(?:مجلس|سفرة|غرفة طعام|صالة طعام)/.test(t))
+      ask('من يستخدم غرفة الطعام؟',[
+        ['الضيوف','غرفة الطعام للضيوف بباب مباشر من المجلس'],
+        ['العائلة فقط','غرفة الطعام للعائلة فقط واسمها في المخطط سفرة العائلة'],
+        ['مشتركة','غرفة الطعام مشتركة مع مسار من المجلس لا يمر بصالة العائلة']]);
+    if(/مستودع|مخزن/.test(t)&&/استلام/.test(t)&&/شحن|تحميل/.test(t)&&!/(?:منفصل|مشترك|متقابل|نفس الجهة|جهة واحدة|شمال|جنوب|شرق|غرب)/.test(t))
+      ask('كيف توزّع الاستلام والشحن؟',[
+        ['ساحة مشتركة','ساحة مشتركة للاستلام والشحن'],
+        ['ساحتان متقابلتان','ساحتان متقابلتان للاستلام والشحن']]);
+    const flats=Array.from(asciiNumberText(t).matchAll(/(\d+)\s*شقق/g),m=>m[1]);
+    if(flats.length===1&&Number(flats[0])>0&&!$('cwUnits')?.value&&!/(?:لكل|في كل|بالدور|لكل من|اجمال|مجموع|كامل المبنى|لكامل|الدور الواحد|شقق في الدور)/.test(t))
+      ask('عدد الشقق المذكور لأي جزء؟',[
+        ['المبنى كله','عدد الشقق المذكور إجمالي لكامل المبنى','total'],
+        ['كل دور','عدد الشقق المذكور لكل دور','per_level']]);
+  }
+  brief.addEventListener('input',clarify);
   function syncCount(){
     const length=briefLength(brief.value),limit=briefLimit();
     const near=Number.isInteger(limit)&&length>=limit*0.9,over=Number.isInteger(limit)&&length>limit;
@@ -372,6 +420,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
     draft();showQuestions();notice.textContent='أضفنا القيمة. راجع البقية ثم أكّد.';
   }
   function readBrief(){
+    clarify();
     try{
       analysis=analyzeBrief($('cwBrief').value.trim());cards.replaceChildren();
       for(const c of analysis.candidates){
@@ -449,7 +498,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
         if(typology==='warehouse')$('cwType').value='warehouse';
       }
       // Restoring a local draft or cloud revision is not a fresh confirmation.
-      showStarters();syncRoute();syncReady();syncCount();$('cwConfirmed').checked=false;showQuestions();
+      showStarters();syncRoute();syncReady();syncCount();clarify();$('cwConfirmed').checked=false;showQuestions();
     },
     // The examples ACS keeps a ready design for (ids, from the workspace's ``ready_examples``);
     // ``opened``: the labels of those already saved in this project; ``hasDesign``: this

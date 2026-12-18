@@ -200,7 +200,7 @@
         "path": "public/app/boot/style-bridge.js"
       }
     ],
-    "core_initial_bytes": 1197627,
+    "core_initial_bytes": 1201136,
     "core_initial_module_count": 42,
     "core_initial_note": "core = public/app/main.js plus everything it reaches through static imports; all of it is parsed and evaluated on first load. The declared boot scripts are loaded on first paint too, but they are classic <script src> elements outside the module graph, so they are counted separately.",
     "dynamic_import_count": 78,
@@ -598,7 +598,7 @@
     ],
     "first_party_dynamic_import_count": 63,
     "first_party_module_count": 106,
-    "first_party_total_bytes": 4549587,
+    "first_party_total_bytes": 4553096,
     "guest_route_additional_bytes": 2378466,
     "guest_route_modules": [
       "public/app/core/stairs.mjs",
@@ -646,7 +646,7 @@
       "public/app/render/guest-software-view.mjs",
       "public/app/ui/guest-software-studio.mjs"
     ],
-    "initial_javascript_bytes": 1292498,
+    "initial_javascript_bytes": 1296007,
     "largest_module": {
       "bytes": 306003,
       "group": "ui",
@@ -655,7 +655,7 @@
       "path": "public/app/ui/connected-workspace.mjs",
       "pct_of_first_party_js": 6.73
     },
-    "largest_module_pct_of_first_party_js": 6.73,
+    "largest_module_pct_of_first_party_js": 6.72,
     "lazy_bytes": 3257089,
     "lazy_declaration_matches_graph": true,
     "lazy_declared": [
@@ -785,7 +785,7 @@
         "gzip_bytes": 99342,
         "loaded": "eager",
         "path": "public/app/ui/connected-workspace.mjs",
-        "pct_of_first_party_js": 6.73
+        "pct_of_first_party_js": 6.72
       },
       {
         "bytes": 298622,
@@ -809,7 +809,7 @@
         "gzip_bytes": 85837,
         "loaded": "viewer-route",
         "path": "public/app/ui/approved-viewer.mjs",
-        "pct_of_first_party_js": 5.57
+        "pct_of_first_party_js": 5.56
       },
       {
         "bytes": 230828,
@@ -841,7 +841,7 @@
         "gzip_bytes": 53003,
         "loaded": "local-route",
         "path": "public/app/render/scene.js",
-        "pct_of_first_party_js": 3.9
+        "pct_of_first_party_js": 3.89
       },
       {
         "bytes": 125120,
@@ -889,7 +889,7 @@
         "gzip_bytes": 30588,
         "loaded": "viewer-route",
         "path": "public/app/render/realism.mjs",
-        "pct_of_first_party_js": 1.91
+        "pct_of_first_party_js": 1.9
       },
       {
         "bytes": 81015,
@@ -977,7 +977,7 @@
         "gzip_bytes": 17078,
         "loaded": "eager",
         "path": "public/app/ui/plan-upload.mjs",
-        "pct_of_first_party_js": 1.09
+        "pct_of_first_party_js": 1.08
       },
       {
         "bytes": 46640,
@@ -985,7 +985,7 @@
         "gzip_bytes": 13104,
         "loaded": "eager",
         "path": "public/app/core/room-shape.mjs",
-        "pct_of_first_party_js": 1.03
+        "pct_of_first_party_js": 1.02
       },
       {
         "bytes": 46169,
@@ -1028,12 +1028,12 @@
         "pct_of_first_party_js": 0.92
       },
       {
-        "bytes": 41608,
+        "bytes": 45117,
         "group": "ui",
-        "gzip_bytes": 13456,
+        "gzip_bytes": 14478,
         "loaded": "eager",
         "path": "public/app/ui/brief-review.mjs",
-        "pct_of_first_party_js": 0.91
+        "pct_of_first_party_js": 0.99
       },
       {
         "bytes": 36546,
@@ -1747,7 +1747,7 @@
     "sha256": "08bc5414e65c2bbb021460a6272876add822bc884e6411ff206ed981f1c515ab",
     "style_element_count": 0
   },
-  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 62507 byte shell and the application JavaScript (4549587 bytes) lives in 106 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
+  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 62507 byte shell and the application JavaScript (4553096 bytes) lives in 106 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
   "vendor": {
     "files": null,
     "present": false,
