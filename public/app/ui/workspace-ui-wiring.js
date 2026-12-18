@@ -486,6 +486,8 @@ function adoptModel(_next,_prevMats,data,incoming,approved=null){
   // Reset the floor filter only for a new model; null is a presentation rebuild.
   if(data) floorSel='all';
   if(data){
+    // Measurement marks and hints belong to the previous scene, not the incoming project.
+    if(lastBuilding&&lastBuilding!==data&&document.getElementById('measHUD')?.style.display==='block')setTool('none');
     lastBuilding=data;
     if(approvedShown&&approvedShown!==approved){ try{ approvedShown.release(); }catch(e){} }
     approvedShown=approved;

@@ -525,7 +525,11 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
     syncCount,
     // The AI designer on or off for this account (workspace state): designer-only
     // examples are offered with it alone.
-    setDesigner(on){if(designer===(on===true))return;designer=on===true;showStarters();syncRoute();},
+    setDesigner(on){if(designer===(on===true))return;designer=on===true;
+      // Put decisions above the paid action without separating the microphone from the input.
+      const submit=$('cwDesignFull');
+      if(designer&&submit)submit.before(choices);else read.before(choices);
+      showStarters();syncRoute();},
     // The designer-only example the description came from ({id,label}), or null.
     designerExample(){return routed&&designer?{id:routed.id,label:routed.label}:null;},
   };

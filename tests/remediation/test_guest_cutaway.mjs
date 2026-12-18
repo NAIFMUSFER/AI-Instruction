@@ -485,3 +485,36 @@ assert.ok(!fittedBlocked(fv.position.x,fv.position.z));
 const hall=guestFocus(new THREE.Group(),fittedHome,'interior',false,{floor:'F0',room:'west_hall',blocked:fittedBlocked,furniture:f=>f==='F0'?fittedHeld:[]});
 assert.ok(hall&&!hall.counters,'a room that is not a kitchen is entered as before');
 console.log('PASS kitchen fitted by its design seen across to the middle of its fittings');
+
+// A saved open warehouse is not an outdoor yard. Give only its exposed edges
+// a shell, including the recessed truck court, with the two declared dock cuts.
+{
+  const {warehouseEnvelope}=await import('../../public/app/core/room-dimensions.mjs');
+  const dockZone={id:'dock_zone',role:'shipping',walls:'none',rect:[5,0,10,8],
+    doors:[{edge:'S',offset:3,width:3,height:3}],
+    docks:[{edge:'S',offset:3,count:2,pitch:4,width:3,height:3}]};
+  const store={id:'store',role:'storage',walls:'none',rect:[0,0,5,12]};
+  const court={id:'yard',role:'truck_court',walls:'none',rect:[5,8,10,4]};
+  const spans=warehouseEnvelope([dockZone,store,court]);
+  assert.ok(!spans.has(court));
+  assert.deepEqual(spans.get(store).filter(r=>r.edge==='E'),[{edge:'E',axis:'z',fixed:5,start:8,end:12}]);
+  assert.ok(!spans.get(dockZone).some(r=>r.edge==='W'));
+  assert.equal(warehouseEnvelope([dockZone,store,court,{id:'envelope',walls:'full',rect:[0,0,15,12]}]).size,0);
+  const geometry=[];
+  const cut=src.slice(src.indexOf('function dockOpenings('),src.indexOf('// The authored shell'));
+  const run=vm.runInNewContext(openingMath+'\n'+cut+'\n'+build+'\nbuildRoom',{
+    ...context,acsCount:n=>n,buildDocks(){},addBox:(g,x,y,z,w,h,d,mat,id)=>{
+      if(id.startsWith('WALL|'))geometry.push({x,y,z,w,h,d,id});
+    }});
+  run({},dockZone,'F0',0,{industrial:true,wall_h:9,wall_t:.2,outline:spans.get(dockZone)});
+  const front=geometry.filter(r=>r.id.includes('|envS'));
+  assert.equal(front.length,5);
+  for(const door of [8,12]){
+    assert.ok(front.some(w=>Math.abs(w.x-door)<.001&&Math.abs(w.y-w.h/2-3)<.001));
+    assert.ok(!front.some(w=>w.y-w.h/2<3&&Math.abs(w.x-door)<(w.w+3)/2-.001));
+  }
+  const north=geometry.find(w=>w.id.includes('|envN'));
+  assert.equal(visibleInGuestCut(north.id,true),false);
+  assert.equal(visibleInGuestCut(north.id,false),true);
+  assert.equal(visibleInGuestCut(front[0].id,true),true);
+}
