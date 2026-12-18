@@ -79,11 +79,11 @@ def _rect(r):
     return None
 
 
-def _kind(item: dict, fallback: str) -> str:
+def _kind(item: dict, fallback: str, measured=False) -> str:
     tag = " ".join(v for v in (item.get("kind"), item.get("role"), item.get("id"), item.get("name"))
                    if isinstance(v, str)).lower()
     own = " ".join(v for v in (item.get("kind"), item.get("role")) if isinstance(v, str)).lower()
-    if _GATE.search(tag) and (_js_truthy(item.get("edge")) or (_GATE.search(own) and _rect(item.get("rect")))):
+    if _GATE.search(tag) and (_js_truthy(item.get("edge")) or (measured and _GATE.search(own) and _rect(item.get("rect")))):
         return "gate"
     if _RAMP.search(own):
         return "ramp"
@@ -113,7 +113,14 @@ def _gate(item) -> dict:
     return gate
 
 
-def _items(site) -> list:
+def _measured_site(site):
+    """An explicit open/closed decision enables measured site exports.
+    Older plans may store a presentation height alone, never an approved perimeter.
+    """
+    return isinstance(site, dict) and isinstance(site.get("boundary_wall"), bool)
+
+
+def _items(site, *, review=False) -> list:
     """[(record, source item)] in the page's order; record is what siteFeatures returns."""
     out = []
     if not isinstance(site, dict):
@@ -123,16 +130,17 @@ def _items(site) -> list:
         value = site.get(key)
         return value if isinstance(value, list) else []
 
+    measured = review or _measured_site(site)
     for f in listed("garden"):
         if isinstance(f, dict) and _rect(f.get("rect")):
-            out.append(({"kind": _kind(f, "green"), "name": _js_text(f.get("name")), "rect": list(f["rect"])}, f))
+            out.append(({"kind": _kind(f, "green", measured), "name": _js_text(f.get("name")), "rect": list(f["rect"])}, f))
     for f in listed("paths"):
         if isinstance(f, dict) and _rect(f.get("rect")):
             out.append(({"kind": "paving", "name": "", "rect": list(f["rect"])}, f))
     for f in listed("features"):
         if not isinstance(f, dict):
             continue
-        kind = _kind(f, "green")
+        kind = _kind(f, "green", measured)
         if kind == "gate" or (not _js_truthy(f.get("rect")) and _js_truthy(f.get("edge"))):
             out.append((_gate(f), f))
         elif _rect(f.get("rect")):
@@ -341,9 +349,12 @@ def survey(site, ids=False):
         kind = record["kind"]
         raw = source.get("id") if isinstance(source, dict) else None
         if kind == "gate":
-            edge, at, width = _gate_measure(source, size)
-            measured_wall = site.get("boundary_wall") is True or (
-                site.get("boundary_wall") is not False and site.get("boundary_wall_h") is not None)
+            measured_wall = _measured_site(site)
+            if measured_wall:
+                edge, at, width = _gate_measure(source, size)
+            else:
+                # Preserve the original centre/width marker convention of legacy sheets.
+                edge, at, width = record.get("edge"), record.get("x"), record.get("width")
             if edge not in DIRECTIONS or not _js_finite(at) or (measured_wall and width is None):
                 not_drawn.append({"kind": kind, "id": _js_text(raw), "name": record["name"], "reason": "GATE_NOT_PLACED"})
                 continue
@@ -500,10 +511,12 @@ def _overlap(a, b):
     return all(min(a[i]+a[i+2], b[i]+b[i+2])-max(a[i], b[i]) > ACCESS_TOLERANCE_M for i in (0, 1))
 
 
-def access_layout(site):
+def access_layout(site, *, review=False):
     """One derived, read-only geometry for the review, drawings and compiler.
     Only measured stalls and gate openings count. A count is not a set of coordinates.
     """
+    if not review and not _measured_site(site):
+        return {}
     size = plot_size(site)
     if not size:
         return {}
@@ -511,13 +524,13 @@ def access_layout(site):
     t = BOUNDARY_T_M
     height = site.get("boundary_wall_h")
     declared = site.get("boundary_wall")
-    requested = declared is True or (declared is not False and height is not None)
+    requested = declared is True
     problems, walls, gates, stalls = [], [], [], []
     by_side = {side: [] for side in DIRECTIONS}
     def problem(code):
         if code not in problems:
             problems.append(code)
-    for record, source in _items(site):
+    for record, source in _items(site, review=review):
         if record["kind"] != "gate":
             continue
         side, at, width = _gate_measure(source, size)
@@ -601,7 +614,7 @@ _ACCESS_NOTES = {
 
 def access_findings(site, brief, advisory_only=False, model=None):
     """Check explicit brief clauses against measurable geometry, never municipal rules."""
-    layout = access_layout(site)
+    layout = access_layout(site, review=True)
     text = re.sub(r"[ً-ْ]", "", str(brief or "").lower().translate(_FOLD))
     text = text.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩٫۰۱۲۳۴۵۶۷۸۹", "0123456789.0123456789"))
     negative = re.search(r"(?:بدون|بلا|من دون|لا اريد)\s+(?:ال)?سور\b|\b(?:no|without(?: a)?)\s+(?:fence|boundary wall)\b", text)
@@ -613,8 +626,7 @@ def access_findings(site, brief, advisory_only=False, model=None):
         findings.append({"code": "SITE_"+code, "message": message,
                          "severity": "error" if block and not advisory_only else "advisory"})
 
-    declared = isinstance(site, dict) and (site.get("boundary_wall") is True or (
-        site.get("boundary_wall") is not False and site.get("boundary_wall_h") is not None))
+    declared = isinstance(site, dict) and site.get("boundary_wall") is True
     if negative and declared:
         add("BOUNDARY_UNWANTED", "طلبت أرضًا بدون سور، والنسخة تتضمن سورًا. احذف السور أو صحّح الوصف.")
     elif positive and not negative:

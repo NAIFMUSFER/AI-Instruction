@@ -8,6 +8,8 @@ the revision store is SQLite. The fixture is the villa the pilot designed on
 import asyncio
 import base64
 import copy
+from contextlib import contextmanager
+import hashlib
 import json
 import threading
 from pathlib import Path
@@ -1862,7 +1864,32 @@ class Http(unittest.IsolatedAsyncioTestCase):
     PNG = b"\x89PNG\r\n\x1a\n" + b"owner plan" * 20
     PDF = b"%PDF-1.7 two floors"
 
-    def saved(self, rows):
+    @contextmanager
+    def source_store(self, originals, read_source, *, history_available=True):
+        """Serve metadata and history separately from downloads, as the real store does."""
+        metadata = {sid: dict(row, id=sid, project_id=PROJECT, sha256=hashlib.sha256(raw).hexdigest())
+                    for sid, (row, raw) in originals.items()}
+        request = self.table._request
+
+        def with_sources(method, path, *args, **kwargs):
+            if method == "GET" and path.startswith(PS.TABLE + "?project_id=eq." + PROJECT + "&id=eq."):
+                sid = path.rsplit("&id=eq.", 1)[1]
+                return [metadata[sid]] if sid in metadata else []
+            if method == "GET" and path.startswith(PS.TABLE + "?sha256=in.("):
+                return [row for row in metadata.values() if row["sha256"] in path]
+            if method == "GET" and path.startswith("/rest/v1/acs_workspace_jobs?created_by=eq." + ACTOR
+                                                    + "&state=eq.SUCCEEDED&project_id=in.(" + PROJECT + ")"):
+                if not history_available:
+                    raise PlanError("STORE_UNAVAILABLE", "synthetic history outage")
+                return [copy.deepcopy(row) for row in self.table.rows.values()
+                        if row.get("created_by") == ACTOR and row.get("project_id") == PROJECT
+                        and row.get("state") == "SUCCEEDED"]
+            return request(method, path, *args, **kwargs)
+
+        with patch.object(PS, "read_source", read_source), patch.object(self.table, "_request", with_sources):
+            yield
+
+    def saved(self, rows, *, history_available=True):
         """acs_plan_sources.read_source over saved rows; records what was read."""
         self.read = []
 
@@ -1871,7 +1898,7 @@ class Http(unittest.IsolatedAsyncioTestCase):
             if source_id not in rows:
                 raise PlanError("PLAN_SOURCE_UNAVAILABLE", "المخطط غير متاح لهذا المشروع.")
             return rows[source_id]
-        return patch.object(PS, "read_source", read_source)
+        return self.source_store(rows, read_source, history_available=history_available)
 
     def plan(self, **extra):
         # An upload names its type first, from the page's type picker (FB-01 re-review):
@@ -1880,6 +1907,15 @@ class Http(unittest.IsolatedAsyncioTestCase):
                 "source_read": {"scale": {"kind": "written"}, "north": "right"}}
         body.update(extra)
         return self.design(**body)
+
+    async def test_unavailable_read_history_stops_before_download_upload_or_session(self):
+        row = {"id": self.SOURCE, "media_type": "image/png", "page": 1}
+        with self.saved({self.SOURCE: (row, self.PNG)}, history_available=False):
+            status, body = await self.plan()
+        self.assertEqual((status, body["error"]["code"]), (503, "STORE_UNAVAILABLE"))
+        self.assertEqual((self.limiter.calls, H.SPEND.MEMORY.rows), ([], {}))
+        self.assertEqual((self.read, self.table.rows, self.api.posted("/v1/sessions"), self.api.uploads),
+                         ([], {}, [], 0))
 
     async def test_an_uploaded_drawing_goes_into_the_session_and_the_design_is_held_to_it(self):
         row = {"id": self.SOURCE, "media_type": "image/png", "page": 1}
@@ -1960,7 +1996,9 @@ class Http(unittest.IsolatedAsyncioTestCase):
             with self.subTest(result=result):
                 self.api.deleted.clear()
                 with self.saved({self.SOURCE: (row, self.PNG)}):
-                    status, body = await self.plan(job_id=JOB if result == "satisfied" else JOB2)
+                    # Exercise a fresh upload on the second, deliberately failed run.
+                    status, body = await self.plan(job_id=JOB if result == "satisfied" else JOB2,
+                                                   **({"reread": True} if result == "failed" else {}))
                 job = JOB if result == "satisfied" else JOB2
                 uploaded = self.table.rows[job]["checkpoint"]["plan_files"]
                 self.assertEqual(len(uploaded), 1)
@@ -2050,7 +2088,8 @@ class Http(unittest.IsolatedAsyncioTestCase):
             if (source_id, part) not in rows:
                 raise PlanError("PLAN_SOURCE_UNAVAILABLE", "المخطط غير متاح لهذا المشروع.")
             return rows[(source_id, part)]
-        return patch.object(PS, "read_source", read_source)
+        originals = {sid: pair for (sid, part), pair in rows.items() if part == "original"}
+        return self.source_store(originals, read_source)
 
     async def test_a_dxf_goes_in_as_the_file_and_its_drawn_parts_and_rules_every_size(self):
         dxf, rows = self.dxf_rows()

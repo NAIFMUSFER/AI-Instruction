@@ -210,6 +210,10 @@ async function run(browser, width) {
     // this draft draws, and «فهمنا» says before drawing that it needs smaller setbacks.
     assert.equal((await page.locator('#guestConfirmProposal').textContent()).trim(), 'اعتمد مبنى 18 × 22 م بارتدادات أصغر');
     await onScreen(page, '#guestConfirmProposal', viewport);
+    // No late brief review should appear above the focused proposal and move
+    // it below the fold. Recheck after the review's input debounce.
+    await page.locator('#guestClarifications article').first().waitFor({ state: 'visible' });
+    await onScreen(page, '#guestConfirmProposal', viewport);
     await page.locator('#guestConfirmProposal').click();
     summary = await card(page, 'confirm');
     assert.match(summary.rows.building.text, /عرض 18 م × عمق 22 م/);

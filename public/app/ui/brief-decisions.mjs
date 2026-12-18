@@ -38,7 +38,7 @@ export function installDecisions(panel,field,{guest=false,context=()=>({}),onSco
     status.scrollIntoView?.({block:'nearest'});
   }
   function render() {
-    clearTimeout(timer);
+    clearTimeout(timer);timer=null;
     const text=field.value;
     body.replaceChildren();
     panel.hidden=!text.trim();
@@ -134,6 +134,9 @@ export function installDecisions(panel,field,{guest=false,context=()=>({}),onSco
       return {original,answers:Object.fromEntries(answers),history};
     },
     check({quick=false}={}){
+      // A quick submit can beat the input debounce. Settle the panel above
+      // the confirmation first, so it cannot push the focused choice away.
+      if(timer!=null)render();
       const {questions,warnings,conflict}=read();
       if(conflict)throw new Error(conflict);
       if(quick && warnings.length)throw new Error(warnings[0]);

@@ -4365,6 +4365,14 @@ def design_value(model, row, brief=""):
         return None
 
 
+def _mandatory_clearance(model, brief):
+    local = isinstance(model.get("meta"), dict) and model["meta"].get("source") == "local-from-text"
+    mandatory = re.search(r"(?:الزامي|لا يقل عن|حد ادني|minimum|required).{0,16}(?:ارتفاع|clear height)"
+                          r"|(?:ارتفاع|clear height)[^\n،,؛]{0,28}(?:الزامي|لا يقل عن|حد ادني|minimum|required)",
+                          plain(brief or ""))
+    return local or bool(mandatory)
+
+
 def _measure(model, row, used, brief):
     """(state, message, design value): state is "ok", "mismatch" or "note"."""
     metric, expected = row.get("metric"), row.get("expected")
@@ -4521,6 +4529,9 @@ def _measure(model, row, used, brief):
         if top + LENGTH_TOL < expected:
             label = "ارتفاع جدار المستودع" if shell else "ارتفاع أعلى جدار في التصميم"
             return "mismatch", "طلبت ارتفاعًا صافيًا %s. %s %s م فقط." % (row.get("shown"), label, _f(top)), None
+        if not _mandatory_clearance(model, brief):
+            return "note", ("الارتفاع الصافي المطلوب %s: ارتفاع الجدار في التصميم %s م، وعمق الإنشاء تحت السقف غير محدد، "
+                            "فلم يُتحقق من الصافي؛ أكّده مع المصمم الإنشائي." % (row.get("shown"), _f(top))), None
         return "note", ("تعذّر التحقق من الارتفاع الصافي المطلوب %s. ارتفاع الجدار %s م. يلزم قياس الخلوص من "
                         "الأرضية إلى أدنى عائق إنشائي أو خدمي قبل الاعتماد." % (row.get("shown"), _f(top))), None
     if metric == "stated_units_per_level":
@@ -4815,13 +4826,23 @@ def _fleet_check(model, brief):
     """Compare explicit warehouse quantities with equipment instances, not
     charging points, drawn lanes or the number of parking spaces."""
     low = plain(brief or "")
-    if not re.search(r"مستودع|warehouse|مخزن", low):
+    # A parts store in a repair shop is not a warehouse. Its lifts can
+    # be vehicle hoists. Only explicit warehouse or forklift wording
+    # gives a bare «رافعتين» the meaning of material-handling equipment.
+    if not re.search(r"مستودع|\bwarehouse\b|\bforklifts?\b|رافع(?:ه|ات|تين|تان)\s+شوكي|^\s*(?:ال)?مخزن\b", low):
         return None
     counts = set()
+    breakdown_end = 0
     for m in _FLEET_COUNT.finditer(low):
-        if re.search(r"(?:مواقف?|شحن|charging|parking for)\s*$", low[max(0, m.start()-24):m.start()]):
+        if m.start() < breakdown_end or re.search(r"(?:مواقف|موقف|شحن|charging|parking for)\s*$",
+                                                  low[max(0, m.start()-24):m.start()]):
             continue
         counts.add(0 if m.group("none") else 2 if m.group("dual") else _count(m.group("n") or m.group("answer")))
+        # A breakdown between a colon and the end of the same sentence
+        # describes the stated total. A new sentence can still contradict it.
+        tail = re.match(r"\s*(?:فقط|اجمالا|in total)?\s*:\s*([^\n.؛;]{1,160})", low[m.end():])
+        if tail and re.search(r"ريتش|شوكي|متوازن|reach[ -]?truck|counterbalance", tail.group(1)):
+            breakdown_end = m.end() + tail.end()
     if not counts:
         return None
     row = {"id": "brief-forklift-count"}
@@ -4829,8 +4850,11 @@ def _fleet_check(model, brief):
         return dict(_note(row, "ورد أكثر من عدد للرافعات. حدّد العدد الإجمالي المطلوب قبل الاعتماد."), severity="error")
     total = 0
     for _, room in _rooms(model):
-        for obj in room.get("objects") or []:
-            if not isinstance(obj, dict) or str(obj.get("kind") or "").lower() not in ("forklift", "reachtruck"):
+        # Both canonical room collections hold located equipment. The
+        # metadata inventory is a summary and cannot prove any placement.
+        for obj in (o for key in ("objects", "furniture") if isinstance(room.get(key), list) for o in room[key]):
+            if not isinstance(obj, dict) or str(obj.get("kind") or "").lower() not in (
+                    "forklift", "reachtruck", "reach_truck", "counterbalance_forklift"):
                 continue
             n = obj.get("count", 1)
             if not _num(n) or int(n) != n or n < 1:
@@ -4873,14 +4897,9 @@ def check(model, requirements, brief, absent=True):
             # Older imported plans without clearance evidence retain their
             # review note. A local provisional hall or a mandatory minimum
             # must not pass as measured while the soffit is unknown.
-            if row.get("metric") == "stated_clear_height_m":
-                local = isinstance(model.get("meta"), dict) and model["meta"].get("source") == "local-from-text"
-                mandatory = re.search(r"(?:الزامي|لا يقل عن|حد ادني|minimum|required).{0,16}(?:ارتفاع|clear height)"
-                                      r"|(?:ارتفاع|clear height)[^\n،,؛]{0,28}(?:الزامي|لا يقل عن|حد ادني|minimum|required)",
-                                      plain(brief or ""))
-                if local or mandatory:
-                    blocking.append(dict(finding, severity="error"))
-                    continue
+            if row.get("metric") == "stated_clear_height_m" and _mandatory_clearance(model, brief):
+                blocking.append(dict(finding, severity="error"))
+                continue
             advisory.append(finding)
     if absent:
         # GM 2026-12-15: what the owner's words leave unclear is said, on every path.

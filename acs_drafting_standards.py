@@ -237,8 +237,6 @@ SITE_LAYERS = {
                     "svg": "#8db27a", "fill": "#e2eed6"},
     "A-SITE-POOL": {"desc": "Site: pools (outline and water)", "aci": 141, "lw": 0.25, "lt": "CONTINUOUS",
                     "svg": "#2b7bb9", "fill": "#cfe6f5"},
-    "A-SITE-WALL": {"desc": "Site: perimeter wall", "aci": 7, "lw": 0.35, "lt": "CONTINUOUS", "svg": "#36495b"},
-    "A-SITE-PARK": {"desc": "Site: parking stalls", "aci": 8, "lw": 0.18, "lt": "CONTINUOUS", "svg": "#5d6670"},
     "A-SITE-GATE": {"desc": "Site: gates on the plot line", "aci": 7, "lw": 0.7, "lt": "CONTINUOUS", "svg": "#33463c"},
     "A-SITE-IDEN": {"desc": "Site: feature names and pool sizes", "aci": 2, "lw": 0.18, "lt": "CONTINUOUS",
                     "svg": "#14507a"},
@@ -248,6 +246,12 @@ SITE_LAYERS = {
                     "svg": "#8a6a3c", "fill": "#efe2c8"},
     "A-SITE-STRS": {"desc": "Site: steps (outline, treads and the way up)", "aci": 33, "lw": 0.25, "lt": "CONTINUOUS",
                     "svg": "#6e5a3e", "fill": "#e9dfcf"},
+}
+# Unlike the standard site table these layers are added only for measured
+# geometry, preserving existing sheets' styles, DXF layer order and handles.
+MEASURED_SITE_LAYERS = {
+    "A-SITE-WALL": {"desc": "Site: perimeter wall", "aci": 7, "lw": 0.35, "lt": "CONTINUOUS", "svg": "#36495b"},
+    "A-SITE-PARK": {"desc": "Site: parking stalls", "aci": 8, "lw": 0.18, "lt": "CONTINUOUS", "svg": "#5d6670"},
 }
 SITE_KIND_LAYERS = {"paving": "A-SITE-PAVE", "deck": "A-SITE-DECK", "green": "A-SITE-PLNT", "pool": "A-SITE-POOL"}
 SITE_ACCESS_LAYERS = {"ramp": "A-SITE-RAMP", "steps": "A-SITE-STRS"}
@@ -260,6 +264,8 @@ def site_kind_layer(kind: str) -> str:
 
 def layer_spec(name: str) -> dict:
     """The drawing layer ``name``: a standard layer, else a site layer."""
+    if name in MEASURED_SITE_LAYERS:
+        return MEASURED_SITE_LAYERS[name]
     return LAYERS[name] if name in LAYERS else SITE_LAYERS[name]
 
 

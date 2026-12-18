@@ -1374,7 +1374,7 @@ export function siteFeatures(site){
   const kindOf=(f,fallback)=>{
     const tag=[f.kind,f.role,f.id,f.name].filter(v=>typeof v==='string').join(' ').toLowerCase();
     const own=[f.kind,f.role].filter(v=>typeof v==='string').join(' ').toLowerCase();
-    if(/gate|بوابة/.test(tag)&&(f.edge||(/gate|بوابة/.test(own)&&rect(f.rect))))return 'gate';
+    if(/gate|بوابة/.test(tag)&&(f.edge||(typeof site?.boundary_wall==='boolean'&&/gate|بوابة/.test(own)&&rect(f.rect))))return 'gate';
     // A ramp or steps is itself (launch test C-2: they were drawn as planting), named
     // by its own kind or role first; «ممر المشاة إلى المنحدر» of kind paving stays paving.
     if(/ramp|منحدر/.test(own))return 'ramp';

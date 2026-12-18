@@ -1223,7 +1223,8 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   element('p','«خامات واقعية» مظهر تقريبي للجص والبلاط والزجاج والماء والعشب والأرض حول المبنى، يُرسم في جهازك ولا يغيّر شكل المبنى ولا أبعاده.',disclosure);
   if(measuredWall)element('p','ارتفاع سور الأرض '+(measuredWall.box.max.y-measuredWall.box.min.y).toLocaleString('ar-SA')+' م، وسُمكه المفترض ٢٠ سم. تظهر البوابات كفتحات بعروضها وعلامات أرضية دون ضلف.',disclosure);
   else if(statedSite?.boundary_wall===false)element('p','حدود الأرض مفتوحة دون سور.',disclosure);
-  else if(statedSite?.boundary_wall||statedSite?.boundary_wall_h!=null||!allowIllustrativeWall(options.revisionBrief))element('p','ذكرت حدود الأرض في وصفك. لم نضف سورًا توضيحيًا للعرض. تحقّق من السور والبوابات في ملفات النسخة قبل الاعتماد.',disclosure);
+  else if(statedSite?.boundary_wall_h!=null&&statedSite?.boundary_wall!==true)element('p','تحتوي بيانات الموقع على ارتفاع دون تأكيد وجود السور. لم يُرسم السور في هذه النسخة. أكّد السور ومواضع البوابات قبل الاعتماد.',disclosure);
+  else if(statedSite?.boundary_wall||!allowIllustrativeWall(options.revisionBrief))element('p','ذكرت حدود الأرض في وصفك. لم نضف سورًا توضيحيًا للعرض. تحقّق من السور والبوابات في ملفات النسخة قبل الاعتماد.',disclosure);
   if(measuredStalls.size)element('p','عدد المواقف المرسومة بحدودها في النسخة '+measuredStalls.size.toLocaleString('ar-SA')+'.',disclosure);
   if(dressed)element('p','النخيل والأشجار (بالعدد الذي يذكره الموقع لكل حوض) والشجيرات والغطاء النباتي في الحدائق، وحواف الأحواض وبلاط الممرات'+(measuredStalls.size?'':' وخطوط مواقف السيارات')+(plotWall.length?'، والسور المنخفض على حد الأرض (مفتوح عند البوابات المذكورة، وارتفاعه '+PLOT_WALL_M.toLocaleString('ar-SA')+' م)':'')+' للعرض فقط: تنسيق تقريبي يُرسم في جهازك ولا يدخل في النسخة المعتمدة ولا في التصدير ولا في الحسابات.',disclosure).dataset.acsLandscapeNote='1';
   if(street)element('p',streetNote(street.layout.streets),disclosure).dataset.acsStreetNote='1';
