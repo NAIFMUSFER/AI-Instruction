@@ -297,10 +297,24 @@ async function run(browser,dir,width){
   // With no plan saved yet, the refusal asks for the plan (not the scale), in a banner
   // inside the screen that covers neither the button pressed nor the page's end.
   await page.locator('#cwLevels').fill('2');   // as the description says («من دورين»)
-  await page.locator('#cwConfirmed').check();await page.locator('#cwBriefForm button[type=submit]').click();
+  await page.locator('#cwConfirmed').check();
+  // Measure in the submit event after validation, before a smooth scroll could
+  // advance. The toast animates from below its final layout position.
+  await page.locator('#cwBriefForm').evaluate(form=>{
+    // A tap at the foot of the viewport must remain accessible on any font.
+    form.querySelector('button[type=submit]').scrollIntoView({block:'end',behavior:'instant'});
+    form.addEventListener('submit',event=>{
+      const toast=document.getElementById('cwToast');
+      const button=event.submitter.getBoundingClientRect();
+      window.uploadRefusalGap=toast.hidden?null:toast.offsetTop-button.bottom;
+    },{once:true});
+  });
+  await page.locator('#cwBriefForm button[type=submit]').click();
   await page.waitForFunction(()=>document.querySelector('#cwStatus')?.textContent.includes('احفظ المخطط أو اختر ملفًا محفوظًا أولًا'));
   await page.waitForFunction(()=>{const box=document.querySelector('#cwToast');return !box.hidden&&box.textContent.includes('احفظ المخطط أو اختر ملفًا محفوظًا أولًا');});
-  // The page's own move above the banner (smooth unless reduced motion) settles first.
+  const gap=await page.evaluate(()=>window.uploadRefusalGap);
+  ok(Number.isFinite(gap)&&gap>=0,'the refusal clears «التالي» immediately at '+width+'px, gap '+gap);
+  // Confirm it stays clear after the banner animation and any layout changes.
   for(let last=-1,now=0;last!==now;){last=now;await delay(250);now=await page.evaluate(()=>document.querySelector('#designWorkspace').scrollTop);}
   const banner=await page.evaluate(()=>{const box=document.querySelector('#cwToast'),r=box.getBoundingClientRect(),b=document.querySelector('#cwBriefForm button[type=submit]').getBoundingClientRect();
     return {role:box.getAttribute('role'),top:r.top,bottom:r.bottom,left:r.left,right:r.right,h:innerHeight,w:innerWidth,button:{top:b.top,bottom:b.bottom}};});

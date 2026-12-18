@@ -420,7 +420,9 @@ function notify(text,bad,force){
     const r=node.getBoundingClientRect();
     if(r.width&&r.height&&r.height<=120&&r.bottom>top-8&&r.top<innerHeight)over=Math.max(over,r.bottom-top+8);
   }
-  if(over>0)root.scrollBy?.({top:Math.ceil(over),behavior:scrollMotion()});
+  // A validation alert persists. Clear the tapped button before the first
+  // paint, even if focus or a layout update interrupts a smooth scroll.
+  if(over>0)root.scrollBy?.({top:Math.ceil(over),behavior:bad?'instant':scrollMotion()});
   if(!bad)toastTimer=setTimeout(()=>hideToast(false),7000);
 }
 function hideToast(returnFocus){
