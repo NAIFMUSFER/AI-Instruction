@@ -214,3 +214,20 @@ for(const text of ['٦ شقق بالمجموع','٦ شقق لكل دور','٦ ش
   'إجمالي ٦ شقق','٦ شقق لكامل المبنى','بدون ٦ شقق','٣ إلى ٦ شقق','٦٫٥ شقق'])
   assert.ok(!questions('عمارة ٣ أدوار، '+text).includes('scope'),text);
 console.log('PASS only a flat-count qualifier resolves scope, with totals in the final decisions');
+
+const partial=choose('بيت','boundary',2);
+for(const s of [partial,'بيت بسور من ثلاث جهات','فيلا بدون سور أمامي','سياج على جهتين','partial boundary wall']){
+  const r=reviewBrief(s);
+  assert.equal(r.partial,true,s);
+  assert.ok(!r.facts.includes('بدون سور'),s);
+  assert.match(r.warnings.join(' '),/رسمًا منفصلًا/,s);
+  assert.match(designOutline(r)[3][1],/لن يظهر السور الجزئي/,s);
+}
+assert.ok(!questions('بيت بسور على ثلاث جهات بارتفاع ٢٫٤ م').includes('height'));
+for(const s of [choose(partial,'boundary'),choose(partial,'boundary',1),'بيت بسور كامل و٣ بوابات',
+  'بيت دون سور','بيت ما أبي سور جزئي، أبي سور كامل','سور حول المسبح']){
+  const r=reviewBrief(s);
+  assert.equal(r.partial,false,s);
+  assert.ok(!r.warnings.some(v=>v.includes('السور الجزئي')),s);
+}
+console.log('PASS partial perimeter limitations shown before generation and removed after a change of choice');

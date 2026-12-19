@@ -66,6 +66,22 @@ class BriefFrameTests(unittest.TestCase):
                      'عمارة ٦ شقق في كل دور'+total, 'لا أريد ٦ شقق'+total):
             self.assertIsNone(check.flat_decision(text), text)
 
+    def test_both_designers_keep_partial_walls_distinct(self):
+        import acs_openai_design as OD
+        for text in ('فيلا\nحدود الأرض: أريد سورًا جزئيًا.', 'بيت بسور من ثلاث جهات', 'بيت بدون سور أمامي'):
+            request = OD.request(text)
+            for prompt in (D._task(text), request['input']):
+                self.assertIn('site.boundary_wall=false', prompt)
+                self.assertIn('السور الجزئي لم يُرسم', prompt)
+                self.assertEqual(prompt.count(text), 1)
+            for rules in (D.SYSTEM, D.system_prompt(True), request['instructions']):
+                instructions = ' '.join(rules.split())
+                self.assertIn('partial boundary', instructions)
+                self.assertIn('Never substitute a full enclosure', instructions)
+                self.assertIn('2.4 m perimeter', instructions)
+        for text in ('فيلا', 'بدون سور', 'سور كامل مع ٣ بوابات', 'ما أبي سور جزئي، أبي سور كامل'):
+            self.assertNotIn('site.boundary_wall=false', frame('design', text))
+
     def test_disabled_uses_plain_original(self):
         with patch.dict(os.environ,{'ACS_BRIEF_FRAME':'0'}):
             self.assertEqual(frame('design'),'')

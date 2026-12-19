@@ -170,6 +170,24 @@ class AccessContract(unittest.TestCase):
             self.assertEqual(errors(text), [], text)
             self.assertEqual(errors(text, {}), [], text)
 
+    def test_partial_boundary_cannot_be_met_by_a_full_perimeter(self):
+        model = sample()
+        site = model["site"]
+        for request in ("حدود الأرض: أريد سورًا جزئيًا.", "سور على ثلاث جهات", "سياج على جهتين",
+                        "من غير سور أمامي", "partial boundary wall"):
+            with self.subTest(request=request):
+                ws, rev = propose(model, "Synthetic total canonical room area 192 square metres.\n" + request)
+                report = ws.review(rev.id)
+                self.assertFalse(report["can_approve"])
+                self.assertIn("SITE_BOUNDARY_PARTIAL_FULL", [r["code"] for r in report["issues"]])
+                self.assertFalse(any(r["severity"] == "error" for r in access_findings(site, request, True)))
+                pending = access_findings(dict(site, boundary_wall=False), request)
+                self.assertEqual([(r["code"], r["severity"]) for r in pending],
+                                 [("SITE_BOUNDARY_PARTIAL_PENDING", "advisory")])
+        for request in ("سور كامل", "ما أبي سور جزئي، أبي سور كامل", "مع سور و٣ بوابات"):
+            self.assertFalse(any(r["severity"] == "error" for r in access_findings(site, request)))
+            self.assertIn("SITE_BOUNDARY_MISSING", [r["code"] for r in access_findings({}, request)])
+
     def test_ground_room_obstruction_and_aliases(self):
         model = sample()
         gate = model["site"]["features"][2]

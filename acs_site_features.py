@@ -620,9 +620,17 @@ _BOUNDARY = r"(?:سور|سياج)ا?(?![ء-ي])"
 _LOCAL_RAIL = re.compile(
     rf"{_BOUNDARY}(?=\s+(?:(?:حول|على|عند)\s+)?(?:ال|لل|ل)?(?:مسبح|سطح|درج|شرف[ةه]|سلم|بلكون[ةه])\b)")
 _BOUNDARY_PLACE = r"(?:\s+(?:ال)?خارجي)?(?:\s+(?:على حدود|حول|محيط)\s+(?:ال)?ارض)?"
+_PARTIAL_SIDES = (r"(?:(?:من|على)\s+)?(?:(?:3|ثلاث[ةه]?)\s+(?:جهات|اضلاع)|جهتين|جهتان|ضلعين|ضلعان"
+                  r"|جه[ةه] واحد[ةه]|ضلع واحد|(?:ال)?(?:جانبين|جوانب)(?: والخلف)? فقط)")
+_NO_PARTIAL = re.compile(rf"(?:^|\W)و?{_WITHOUT}\s+(?:ال)?{_BOUNDARY}\s+(?:ال)?جزئيا?\b")
+_PARTIAL = re.compile(
+    rf"(?:^|\W)و?ب?(?:ال)?{_BOUNDARY}{_BOUNDARY_PLACE}\s+(?:(?:ال)?جزئيا?|{_PARTIAL_SIDES})\b"
+    rf"|(?:^|\W)و?{_WITHOUT}\s+(?:ال)?{_BOUNDARY}\s+(?:ال)?(?:امامي|خلفي|جانبي)\b"
+    r"|\b(?:partial (?:boundary wall|fence)|(?:no|without a) front (?:boundary wall|fence))\b")
+_HEIGHT_SUBJECT = rf"{_BOUNDARY}{_BOUNDARY_PLACE}(?:\s+(?:(?:ال)?جزئيا?|{_PARTIAL_SIDES}|كاملا?))?"
 _HEIGHT = re.compile(
-    rf"(?:^|\W)(?:و?ب?(?:ال)?{_BOUNDARY}{_BOUNDARY_PLACE}\s*(?:ب?ارتفاع(?:ه)?\s*)?"
-    rf"|و?ارتفاع\s+(?:ال)?{_BOUNDARY}{_BOUNDARY_PLACE}\s*"
+    rf"(?:^|\W)(?:و?ب?(?:ال)?{_HEIGHT_SUBJECT}\s*(?:ب?ارتفاع(?:ه)?\s*)?"
+    rf"|و?ارتفاع\s+(?:ال)?{_HEIGHT_SUBJECT}\s*"
     r"|(?:boundary wall|fence)\s+(?:height\s*)?)"
     r"[:=]?\s*(\d{1,4}(?:[.،,]\d+)?)\s*(متر|مترا|امتار|م|m|سم|cm|مم|mm)\b"
 )
@@ -642,23 +650,37 @@ def _boundary_heights(text):
             [metres(number, "م") for number in _HEIGHT_ANSWER.findall(text)])
 
 
+def _brief_text(brief):
+    text = re.sub(r"[ً-ْ]", "", str(brief or "").lower().translate(_FOLD))
+    return text.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩٫۰۱۲۳۴۵۶۷۸۹", "0123456789.0123456789"))
+
+
+def _boundary_text(text):
+    # «ما أبي سور جزئي» does not forbid a full enclosure. A rail around
+    # the swimming pool, roof or stairs describes only that feature.
+    return _NO_PARTIAL.sub(" ", _LOCAL_RAIL.sub("", re.sub(r"[ \t]+", " ", text)))
+
+
+def partial_boundary(brief):
+    """A wall on selected sides cannot be represented by boundary_wall=True."""
+    return bool(_PARTIAL.search(_boundary_text(_brief_text(brief))))
+
+
 def access_findings(site, brief, advisory_only=False, model=None):
     """Check explicit brief clauses against measurable geometry, never municipal rules."""
     layout = access_layout(site, review=True)
-    text = re.sub(r"[ً-ْ]", "", str(brief or "").lower().translate(_FOLD))
-    text = text.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩٫۰۱۲۳۴۵۶۷۸۹", "0123456789.0123456789"))
-    # A rail around the swimming pool, roof or stairs describes that feature
-    # alone. It does not require, or rule out, a wall around the land.
-    boundary_text = _LOCAL_RAIL.sub("", re.sub(r"[ \t]+", " ", text))
-    negative = re.search(
+    text = _brief_text(brief)
+    boundary_text = _boundary_text(text)
+    partial = _PARTIAL.search(boundary_text)
+    negative = not partial and re.search(
         rf"(?:^|\W)و?{_WITHOUT}\s+(?:(?:ال)?{_BOUNDARY}|احاطة\b)"
         r"|(?:^|\W)(?:ال)?ارض مفتوح[ةه](?=\s*(?:[،,.؛]|$))"
         r"|\b(?:no|without(?: a)?)\s+(?:fence|boundary wall)\b", boundary_text)
     heights = _boundary_heights(boundary_text)
     # A relative distance («متر جهة السور») does not request a new wall.
-    positive = not negative and (heights or re.search(
+    positive = not (partial or negative) and (heights or re.search(
         rf"(?:^|[^ء-ي])و?(?:(?:(?:مع|اريد|ابي|ابغى|اضف|ضع|انشاء|بناء)\s+(?:ال)?|ب){_BOUNDARY}"
-        rf"|{_BOUNDARY}(?=\s*(?:على حدود|حول|محيط|خارجي|بارتفاع|الارض|ارض|مع بوابات|وبواب|[،,.]|$)))",
+        rf"|{_BOUNDARY}(?=\s*(?:على حدود|حول|محيط|خارجي|كامل|بارتفاع|الارض|ارض|مع بوابات|وبواب|[،,.]|$)))",
         boundary_text))
     findings = []
 
@@ -667,7 +689,12 @@ def access_findings(site, brief, advisory_only=False, model=None):
                          "severity": "error" if block and not advisory_only else "advisory"})
 
     declared = isinstance(site, dict) and site.get("boundary_wall") is True
-    if negative and declared:
+    if partial:
+        if declared:
+            add("BOUNDARY_PARTIAL_FULL", "طلبت سورًا جزئيًا. السور المرسوم يحيط بالأرض من الجهات الأربع. راجع الحدود قبل الاعتماد.")
+        else:
+            add("BOUNDARY_PARTIAL_PENDING", "لم يُرسم السور الجزئي. راجع الأضلاع المطلوبة وفتحاتها مع المصمّم.", False)
+    elif negative and declared:
         add("BOUNDARY_UNWANTED", "طلبت أرضًا بدون سور، والنسخة تتضمن سورًا. احذف السور أو صحّح الوصف.")
     elif positive:
         if not declared:

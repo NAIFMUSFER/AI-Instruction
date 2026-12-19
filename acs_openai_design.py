@@ -49,8 +49,10 @@ width of at least 2.5 m and depth of at least 5.5 m perpendicular to the street.
 Use the full available setback when needed. Keep the approach clear of other
 stalls, gates that swing inward, exterior steps and pedestrian routes. A gate needs edge
 and span as well as rect. For a standalone plot, propose boundary_wall:true with
-boundary_wall_h:2.4 unless a different height, an open site or direct open
-frontage is stated, or access cannot be preserved. Document assumptions.
+boundary_wall_h:2.4 unless a different height, an open site, a partial boundary
+or direct open frontage is stated, or access cannot be preserved. For a partial
+boundary set boundary_wall:false, omit boundary_wall_h and disclose the undrawn
+sides in Arabic. Never substitute a full enclosure. Document assumptions.
 Include measured kind=gate openings on the street with matching edge, span
 and rect at pedestrian and vehicle access. Leave the full width of parking and
 delivery approaches accessible. Include pedestrian paths. For requested shade use kind

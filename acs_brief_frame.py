@@ -8,6 +8,7 @@ import os
 import re
 
 from acs_brief_check import flat_decision, villa_bedrooms
+from acs_site_features import partial_boundary
 
 _STAGES = {
     'read': ('استخرج المتطلبات الصريحة وأسئلة الاستيضاح من الوصف.',
@@ -68,6 +69,10 @@ def frame(stage, brief=''):
     task, role, output = _STAGES[stage]
     total = villa_bedrooms(brief)
     extra = f' إجمالي غرف النوم للفيلا كلها {total}، ولا يتكرر لكل دور.' if total else ''
+    if stage == 'design' and partial_boundary(brief):
+        extra += (' السور المطلوب جزئي. تجنّب إحاطة الأرض بسور كامل أو إضافة ارتفاع افتراضي.'
+                  ' ضع site.boundary_wall=false. سجّل الأضلاع المطلوبة في الافتراضات ووضّح أن السور الجزئي لم يُرسم.'
+                  ' حافظ على المداخل والفتحات المطلوبة ومواقعها.')
     apartments = flat_decision(brief)
     if apartments:
         n, scope = apartments
