@@ -30,14 +30,18 @@ import {REPAIR_ASK,REPAIR_DONE,REPAIR_KEPT,REPAIR_STALE,fillRepairs} from './rep
 // opened (review 2026-11-30, #22): imported with the page, one failed load of three
 // stopped the whole signed-in workspace. 2D review, approval and every download
 // never wait on it; a failed load says so in the viewer and can be tried again.
-// The only loader of the route: one import() per module, in the order that
-// tools/frontend_viewer.txt declares. The staging (furniture shown in the designer's
-// model, presentation only) is part of the route, never imported by this module; so is the
-// street beside the plot (render/street-band.mjs, presentation only).
+// Request the full route together, once. ESM dependencies order evaluation.
+// The final entry in tools/frontend_viewer.txt exports both viewer functions.
 export const VIEWER_UNAVAILABLE='تعذّر تحميل المجسّم الآن. تحقق من الاتصال ثم اضغط «عرض المجسّم» مرة أخرى؛ المراجعة ثنائية الأبعاد والاعتماد وتنزيل الملفات تعمل كما هي.';
 let viewerModule=null;
 async function viewerRoute(){
-  viewerModule=viewerModule||(async()=>{await import('../render/frame-bounds.mjs');await import('../render/north-marker.mjs');await import('../render/realism.mjs');await import('../render/staging-plan.mjs');await import('../render/furniture-models.mjs');await import('../render/staging.mjs');await import('../render/street-band.mjs');await import('./tap-gesture.mjs');await import('./walk-rules.mjs');await import('./album-views.mjs');await import('./model-tools.mjs');await import('../core/approved-gltf.mjs');return import('./approved-viewer.mjs');})();
+  viewerModule=viewerModule||Promise.all([
+    import('../render/frame-bounds.mjs'),import('../render/north-marker.mjs'),import('../render/realism.mjs'),
+    import('../render/staging-plan.mjs'),import('../render/furniture-models.mjs'),import('../render/staging.mjs'),
+    import('../render/street-band.mjs'),import('./tap-gesture.mjs'),import('./walk-rules.mjs'),
+    import('./album-views.mjs'),import('./model-tools.mjs'),import('../core/approved-gltf.mjs'),
+    import('./approved-viewer.mjs')
+  ]).then(modules=>modules[modules.length-1]);
   try{return await viewerModule;}
   catch(error){
     viewerModule=null;   // a later press tries again
