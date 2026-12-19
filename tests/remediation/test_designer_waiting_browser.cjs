@@ -140,9 +140,9 @@ const inView=(page,selector)=>page.locator(selector).evaluate(n=>{const r=n.getB
   await shot(other,'desktop-step3-running');
   // 4. It finishes: both devices leave the waiting state.
   await designer('finish');
-  await statusHas(page,'اكتمل التصميم الكامل وحُفظ كنسخة جديدة',60000);
-  await other.locator('#cwRecoverJob').click();
-  await statusHas(other,'اكتمل التصميم الكامل وحُفظ كنسخة جديدة',60000);
+  // Both devices poll automatically. The desktop can finish first and
+  // hide its refresh button before the phone has observed completion.
+  await Promise.all([page,other].map(devicePage=>statusHas(devicePage,'اكتمل التصميم الكامل وحُفظ كنسخة جديدة',60000)));
   assert.equal(await other.locator('#designWorkspace').evaluate(n=>n.classList.contains('cw-job-running')),false);
   await other.locator('#cwNewProject').click();
   await other.waitForFunction(()=>!document.querySelector('#cwNewProjectForm button[type=submit]').disabled);

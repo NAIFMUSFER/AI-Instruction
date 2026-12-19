@@ -363,7 +363,7 @@ def design_command(command):
     if "openai_max_cents" in out:
         limit = out["openai_max_cents"]
         if type(limit) is not int or not 1 <= limit <= 80 or out.get("source_id") is not None:
-            raise PlanError("INVALID_PLAN_COMMAND", "حد تكلفة طلب OpenAI غير صالح.")
+            raise PlanError("INVALID_PLAN_COMMAND", "حد تكلفة طلب التصميم غير صالح.")
     if "reread" in out and (out["reread"] is not True or out.get("source_id") is None):
         raise PlanError("INVALID_PLAN_SOURCE", "«اقرأ الملف من جديد» يكون مع مخطط محفوظ.")
     # The page never sends it: how the owner's and QA's accounts asked for one

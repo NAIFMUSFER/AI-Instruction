@@ -193,8 +193,9 @@ class Page(unittest.TestCase):
 
     def test_a_design_from_the_description_says_where_it_goes(self):
         notice = re.search(r"export const BRIEF_TO_PROVIDER='([^']+)';", WORKSPACE_UI).group(1)
-        self.assertIn("Anthropic", notice)
-        self.assertIn("وتبقى جلسة التصميم", notice)
+        self.assertIn("خدمة ذكاء اصطناعي خارجية", notice)
+        self.assertIn("خدمة بديلة تحتفظ بجلسة التصميم", notice)
+        self.assertNotRegex(notice.lower(), "openai|anthropic|claude")
         self.assertIn("أما جلسة التصميم نفسها (وصفك وما يكتبه المصمم من ملفات) فتبقى عند Anthropic", PRIVACY,
                       "the privacy page says the same")
         self.assertEqual(WORKSPACE_UI.count("'+BRIEF_TO_PROVIDER+'"), 2, "in both confirmations: from a description and from a drawing")

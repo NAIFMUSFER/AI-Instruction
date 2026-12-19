@@ -93,8 +93,15 @@ class PageWording(unittest.TestCase):
         read, design, described = {'read': True}, {'design': True}, {}
         self.assertEqual(phase_lines([[read, 'LAYOUT'], [design, 'LAYOUT'], [described, 'LAYOUT'],
                                       [read, 'REVIEW'], [design, 'REVIEW']]),
-                         ['قراءة المخطط', 'المصمم يفهم طلبك ويصمم ويرسم ويفحص', 'توزيع الغرف على الأدوار',
+                         ['قراءة المخطط', 'تصميمك يتشكّل الآن… نوزّع الغرف ونحدّد مواقع الأبواب والنوافذ.', 'توزيع الغرف على الأدوار',
                           'مراجعة المخطط', 'مقيّم مستقل يراجع التصميم وقد يعيده للتحسين'])
+
+    def test_design_progress_is_about_the_building_on_both_routes(self):
+        for provider in ('openai', 'anthropic'):
+            lines = phase_lines([[{'design': True, 'provider': provider}, phase]
+                                 for phase in ('LAYOUT', 'REVIEW', 'SAVING', 'RECONNECTING')])
+            self.assertEqual(lines[0], 'تصميمك يتشكّل الآن… نوزّع الغرف ونحدّد مواقع الأبواب والنوافذ.')
+            self.assertNotRegex(' '.join(lines).lower(), r'openai|anthropic|claude|fal\.ai')
 
     def test_step_two_dialog_progress_and_errors_speak_of_reading(self):
         page = (ROOT / 'public/app/ui/plan-upload.mjs').read_text(encoding='utf-8')

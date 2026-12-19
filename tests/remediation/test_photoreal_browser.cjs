@@ -119,7 +119,7 @@ const stillPixels=page=>page.evaluate(async()=>{
   assert.equal(await bar.locator('[data-lighting=day]').getAttribute('aria-checked'),'true','نهار is chosen first');
   assert.equal(await bar.locator('.pr-go').textContent(),'صورة واقعية بالذكاء الاصطناعي');
   const note=await bar.locator('.pr-note').textContent();
-  assert.ok(note.includes('fal.ai')&&note.includes('متبقٍّ لك اليوم: 5 من 5'),note);
+  assert.ok(note.includes('خدمة خارجية لمعالجة الصور')&&!note.includes('fal.ai')&&note.includes('متبقٍّ لك اليوم: 5 من 5'),note);
   const fits=()=>page.evaluate(()=>({page:document.querySelector('#designWorkspace').scrollWidth<=innerWidth&&document.documentElement.scrollWidth<=innerWidth,
     controls:[...document.querySelectorAll('.pr-bar button, .pr-bar .pr-note')].every(n=>{const r=n.getBoundingClientRect();return r.left>=-1&&r.right<=innerWidth+1&&r.width>0;}),
     tappable:[...document.querySelectorAll('.pr-bar button')].every(n=>n.getBoundingClientRect().height>=44)}));
@@ -259,7 +259,7 @@ const stillPixels=page=>page.evaluate(async()=>{
     return {note:await bar.locator('.pr-note').textContent(),disabled:await bar.locator('.pr-go').isDisabled()};
   };
   const open=await noted(1000,null);
-  assert.ok(open.note.includes('fal.ai')&&!open.note.includes('متبقٍّ')&&!open.note.includes('من ٥')&&!open.note.includes('من 5')&&!open.disabled,JSON.stringify(open));
+  assert.ok(open.note.includes('خدمة خارجية لمعالجة الصور')&&!open.note.includes('fal.ai')&&!open.note.includes('متبقٍّ')&&!open.note.includes('من ٥')&&!open.note.includes('من 5')&&!open.disabled,JSON.stringify(open));
   assert.ok((await noted(3,2)).note.endsWith(' متبقٍّ لك اليوم: 2 من 3.'),'a limit in force is said with its own number');
   const spent=await noted(3,0);
   assert.ok(spent.note.endsWith(' استخدمت صور اليوم كلها (3)؛ تتاح صورة جديدة بعد 24 ساعة من أقدمها.')&&spent.disabled,JSON.stringify(spent));

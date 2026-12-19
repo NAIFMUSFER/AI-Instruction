@@ -110,9 +110,10 @@ class WhatTheDesignerSends(unittest.TestCase):
 
     def test_the_workspace_says_the_same_before_the_design_starts(self):
         notice = re.search(r"export const PLAN_TO_PROVIDER='([^']+)';", WORKSPACE_UI).group(1)
-        for words in ("تُرسل الصفحة المختارة لكل دور إلى Anthropic", "من ملف PDF الصفحة المختارة وحدها لا الملف كله",
-                      "وملف DXF كاملًا مع صورة الجزء المختار", "وتُحذف من Anthropic بعد انتهاء التصميم"):
+        for words in ("نرسل المخطط إلى خدمة خارجية للتصميم", "من ملف PDF الصفحة المختارة وحدها لكل دور",
+                      "وملف DXF كاملًا مع صورة الجزء المختار", "نحذف الملفات المرفوعة من هذه الخدمة بعد انتهاء التصميم"):
             self.assertIn(words, notice)
+        self.assertNotRegex(notice.lower(), "openai|anthropic|claude")
         self.assertIn("'+PLAN_TO_PROVIDER+'", WORKSPACE_UI, "shown in the confirmation of a design from a drawing")
 
 
