@@ -773,6 +773,8 @@ def _levels(reader, stated):
     # later description of a wing, annex or room.
     if not found and not reader.steps:
         plot = next((r for r in reader.rows if r["metric"] == "stated_plot_m"), None)
+        if not plot and {"site_width_m", "site_depth_m"} <= set(stated):
+            plot = brief_plot(reader.brief)
         if plot and not plot.get("not_rectangle"):
             from bisect import bisect_left
             at = bisect_left(reader.where, plot["source_span"]["end"])
