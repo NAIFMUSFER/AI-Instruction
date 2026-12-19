@@ -635,6 +635,9 @@ class HotelViolations(unittest.TestCase):
         F.connect(u, 'bath_s0', 'corridor', 0.8)
         found = codes(HOTEL, b, self.OPT)[0]
         self.assertNotIn('HOTEL_BATHROOM_SHARED', found)
+        self.assertEqual(bath['role'], 'bathroom')
+        self.assertFalse(any(f['code'] == 'ROOM_NOT_CONNECTED' and tuple(f.get('room_ref') or ()) == ('guest', 'bath_s0')
+                             for f in HOTEL.check(b, self.OPT)[0]))
         self.assertIn('HOTEL_ROOM_NO_BATHROOM', found)
         bath['unit_id'] = 's0'
         self.assertIn('HOTEL_BATHROOM_SHARED', codes(HOTEL, b, self.OPT)[0])
