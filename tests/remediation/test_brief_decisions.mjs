@@ -170,3 +170,37 @@ assert.match(formal,/«بدون سور»/);
 assert.match(designOutline(reviewBrief('ما أبي باب مباشر ولا مرور بالصالة'))[3][1],/«ما أبي باب مباشر ولا مرور بالصالة»/);
 assert.equal(splitDecisions(side).original,house);
 console.log('PASS measured wall height, gate answers, related rails and exact owner conditions in the design outline');
+
+for(const text of [
+  'فيلا على أرض عرضها ٢٠ م وعمقها ٢٥ م والمبنى ٢٥×٣٠ م',
+  'فيلا أرض ٢٠×٢٥ م، عرض المبنى ٢٥ م وعمقه ٣٠ م',
+  'عرض الأرض ٢٠ م وعمقها ٢٥ م، المبنى ٢٥×٣٠ م',
+  'أرضي عرضها ٢٠ م وعمقها ٢٥ م، المبنى ٢٥×٣٠ م',
+  'عرض المبنى ٢٥ م وعمقه ٣٠ م وأرضي عرضها ٢٠ م وعمقها ٢٥ م',
+  'أرضي عمقها ٢٥ م وعرضها ٢٠ م والمبنى عرضه ٢٥ م وعمقه ٣٠ م',
+  'مستودع على أرض ٢٠×٢٥ م، مبناه عرضه ٢٥ م وعمقه ٣٠ م',
+]){
+  const result=reviewBrief(text);
+  assert.match(result.conflict,/500 م².*750 م².*250 م²/,text);
+  assert.deepEqual(result.dimensions,[],text);
+  assert.match(designOutline(result)[0][1],/استكمال/,text);
+}
+const fits='فيلا على أرض عرضها ٢٠ م وعمقها ٢٥ م، عرض المبنى ١٥ م وعمقه ٢٠ م';
+assert.deepEqual(reviewBrief(fits).dimensions,['مساحة الأرض · 20 × 25 م = 500 م²','مساحة مستطيل المبنى · 15 × 20 م = 300 م²']);
+assert.equal(reviewBrief(fits+'\nنطاق القياس: الأرض 20 × 25 م.').conflict,'');
+assert.equal(reviewBrief(fits+'\nنطاق القياس: الأرض 21 × 25 م.').stale.id,'dimensionScope');
+const measure=choose('أرض ٢٠×٢٥ م والمبنى ١٥×٢٠','measureUnit');
+assert.deepEqual(reviewBrief(measure).dimensions,reviewBrief(fits).dimensions);
+assert.ok(!reviewBrief(measure).facts.join('').includes('الوحدة غير مذكورة'));
+assert.match(reviewBrief('بيت على أرض مساحتها ٢٠٠م²، عرض المبنى ٢٥ م وعمقه ٣٠ م').conflict,/550 م²/);
+assert.match(reviewBrief('أرض ٢٠×٢٥ م مساحة الأرض ٦٠٠ م²').conflict,/600 م².*500 م²/);
+assert.equal(reviewBrief('أرض غير منتظمة مساحتها ٢٠٠م²، المبنى ٢٥×٣٠ م على شكل حرف L').conflict,'');
+const withScope='فيلا ١٥×٢٠ م على أرض ٢٠×٢٥ م';
+assert.match(reviewBrief(choose(withScope,'dimensionScope')).conflict,/نطاق القياس/);
+assert.equal(reviewBrief(choose(withScope,'dimensionScope',1)).conflict,'');
+const english='Villa 20x25, entrance facing east, no fence, two bedrooms';
+assert.equal(reviewBrief(english).villa,true);
+assert.deepEqual(questions(english),['dimensionScope','villaLevels']);
+assert.equal(reviewBrief('A renovation inside a villa 20x25').villa,false);
+assert.equal(reviewBrief('Warehouse beside a villa 20x25').villa,false);
+console.log('PASS separate plot and building sizes, area disagreements, confirmed units and English villa questions');

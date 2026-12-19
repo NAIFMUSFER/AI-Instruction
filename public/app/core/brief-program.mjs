@@ -130,8 +130,9 @@ const normal = s => s.replace(/[٠-٩۰-۹أإآ]/g,c=>{
 }).replace(/٫/g,'.').replace(ZERO_WIDTH,' ');
 const cp = s => Array.from(s).length;
 const N = '[0-9]+(?:\\.[0-9]+)?';
-const U = '(?:millimeters?|centimeters?|metres?|meters?|mm|cm|m|مليمتر|سنتيمتر|امتار|مترا?|سم|مم|م)';
-const site = '(?:الموقع|الارض|موقع|ارض|site|plot)';
+const U = '(?:millimeters?|centimeters?|metres?|meters?|mm|cm|m|مليمتر|سنتيمتر|امتار|متر(?:ًا|اً?)?|سم|مم|م)';
+// «معارض ٨٠×٦٠» ends with the letters for land, but does not state a plot.
+const site = '(?<![\\p{L}\\p{N}])(?:و?ب?(?:الموقع|الارض|موقع|ارض)|site|plot)';
 const factor = u => /^(?:mm|millimeter|مم|مليمتر)/i.test(u)?0.001:/^(?:cm|centimeter|سم|سنتيمتر)/i.test(u)?0.01:1;
 const ambiguous = /(?:\b(?:if|or|not|about|around|approximately|per|each)\b|(?:^|\s)و?(?:لا|ليس|بدون|اذا|ان|او)(?:\s|$)|تقريب|حوالي|نحو\s*[0-9]|تقارب|قراب[ةه]|لكل|كل\s+(?:دور|طابق|شقه|شقة)|[بل]الدور|[بل]الطابق|في\s+(?:الدور|الطابق)|(?:هذا|ذلك)\s+(?:الدور|الطابق)|[-−]\s*[0-9]|[0-9]\s*(?:[-–—/]|الى|to)\s*[0-9]|[0-9][,٬][0-9])/iu;
 const bounded = /(?:على\s+(?:الاقل|الاكثر)|حد\s+(?:ادنى|اقصى)|at\s+(?:least|most)|minimum|maximum|less\s+than|more\s+than|[<>])/iu;
@@ -205,14 +206,32 @@ export function dimensionMentions(brief) {
   }
   return mentions.sort((a,b)=>a.source_span.start-b.source_span.start);
 }
-const buildingSides=[
-  ['building_width_m',`عرض\\s+${building}\\s*[:=]?\\s*(?<n>${N})\\s*(?<u>${U})(?![\\p{L}\\p{N}²])`],
-  ['building_depth_m',`(?:عمق\\s+${building}|(?<=عرض\\s+${building}[^،.\\n]{0,40})و?عمق(?:ه|ها))\\s*[:=]?\\s*(?<n>${N})\\s*(?<u>${U})(?![\\p{L}\\p{N}²])`],
-];
-const plotSideSite = site+'(?:\\s+مستطيل[ةه])?';
+
+// An unlabelled «وعمقها» belongs only to the width that directly precedes
+// it, never a different room or the site mentioned earlier in the sentence.
+// Keep each side's exact span for editing, even when the depth comes first.
+const plotSideSite=`(?:${site}|${mySite}|القطع[ةه])(?:\\s+مستطيل[ةه])?`;
+const sideValue=`\\s*[:=]?\\s*(?<n>${N})\\s*(?<u>${U})(?![\\p{L}\\p{N}²]|\\s*مربع)`;
+function namedSides(scope,width,depth,suffix) {
+  function next(previous,name){
+    const token=`(?:و[ \\t]{0,8})?${name}${suffix}`;
+    const gap='[ \\t]{0,8}';
+    const value=`${gap}(?:[:=]${gap})?${N}${gap}${U}(?:${gap}[،,])?${gap}`;
+    return `(?=${token})(?<=${previous}${value})${token}`;
+  }
+  return [
+    [scope+'_width_m',`(?:${width}|${next(depth,'عرض')})${sideValue}`],
+    [scope+'_depth_m',`(?:${depth}|${next(width,'عمق')})${sideValue}`],
+  ];
+}
+const envelope=`(?:${building}|مبناه)`;
+const buildingSides=namedSides('building',
+  `(?:عرض\\s+${envelope}|${envelope}\\s+ب?عرض(?:ها?)?)`,
+  `(?:عمق\\s+${envelope}|${envelope}\\s+ب?عمق(?:ها?)?)`,'ها?');
 const patterns=[
-  ['site_width_m',`(?:عرض\\s+${site}|${plotSideSite}\\s+(?:ب?عرض(?:ها)?|width))\\s*[:=]?\\s*(?<n>${N})\\s*(?<u>${U})(?![\\p{L}\\p{N}²])`],
-  ['site_depth_m',`(?:عمق\\s+${site}|${plotSideSite}\\s+(?:ب?عمق(?:ها)?|depth)|(?<=${plotSideSite}\\s+عرضها[^،.\\n]{0,25})و?عمقها)\\s*[:=]?\\s*(?<n>${N})\\s*(?<u>${U})(?![\\p{L}\\p{N}²])`],
+  ...namedSides('site',
+    `(?:عرض\\s+${site}|${plotSideSite}\\s+(?:ب?عرض(?:ها)?|width))`,
+    `(?:عمق\\s+${site}|${plotSideSite}\\s+(?:ب?عمق(?:ها)?|depth))`,'ها'),
   ['level_count',`عدد\\s+(?:الادوار|الطوابق)\\s*[:=]?\\s*(?<n>${N})(?![0-9.])`],
   ['level_count',`(?<![\\p{L}\\p{N}.])(?:و)?(?<n>${N})\\s*(?:ادوار|طوابق|floors?|storeys?|stories)(?![\\p{L}\\p{N}])`],
   // «برج سكني 46 دور»: a count from eleven up takes the singular (acs_brief_check._LEVELS_SAID).

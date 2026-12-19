@@ -968,16 +968,16 @@ def deed_sides(brief):
 
 
 # Keep width first even when the client says the depth first. Both
-# dimensions must belong to the same plot and explicitly be in metres.
+# dimensions must belong to the same plot and carry explicit length units.
+_NAMED_LAND = r"(?:و?ارضي|و?ب?(?:(?:ال)?ارض|القطعه|قطعه الارض))(?:\s+مستطيله)?"
 _LABELLED_PLOTS = tuple(re.compile(
-    _B + prefix + r"\s*(?P<" + first + ">" + NUM + r")\s*(?:متر|م)\s*[،,]?\s*و\s*"
-    + second + r"\s*(?P<" + ("b" if first == "a" else "a") + ">" + NUM
-    + r")\s*(?:متر|م)(?![\w²]|\s*مربع)")
-    for prefix, first, second in (
-        (r"(?:(?:ال)?ارض|القطعه|قطعه الارض)(?:\s+مستطيله)?\s+عرضها", "a", "عمقها"),
-        (r"(?:(?:ال)?ارض|القطعه|قطعه الارض)(?:\s+مستطيله)?\s+عمقها", "b", "عرضها"),
-        (r"عرض (?:الارض|القطعه)", "a", "عمقها"),
-        (r"عمق (?:الارض|القطعه)", "b", "عرضها"),
+    rf"{_B}{prefix}\s*[:=]?\s*(?P<{first}>{NUM})\s*(?P<{first}_unit>{_PLOT_UNIT})"
+    rf"\s*[،,]?\s*و\s*{second}\s*[:=]?\s*(?P<{last}>{NUM})\s*(?P<{last}_unit>{_PLOT_UNIT})(?![\w²]|\s*مربع)")
+    for prefix, first, second, last in (
+        (_NAMED_LAND + r"\s+ب?عرضها", "a", "عمقها", "b"),
+        (_NAMED_LAND + r"\s+ب?عمقها", "b", "عرضها", "a"),
+        (r"عرض (?:الارض|القطعه)", "a", "عمقها", "b"),
+        (r"عمق (?:الارض|القطعه)", "b", "عرضها", "a"),
     ))
 
 
@@ -1000,18 +1000,24 @@ def _plot(reader, stated):
         by = None
     if by and (m is None or by.start() < m.start()):
         m = by
-    direct = next((pair for pair in _DIRECT_PLOT.finditer(reader.low)
-                   if not re.search(r"(?:دور|طابق)\s+$", reader.low[max(0, pair.start()-16):pair.start()])), None)
+    def ground_floor(pair):
+        return re.search(r"(?:دور|طابق)\s+$", reader.low[max(0, pair.start()-16):pair.start()])
+
+    direct = next((pair for pair in _DIRECT_PLOT.finditer(reader.low) if not ground_floor(pair)), None)
     if direct and (m is None or direct.start() < m.start()):
         m = direct
     for pattern in _LABELLED_PLOTS:
-        labelled = pattern.search(reader.low)
-        if labelled and not reader.negated(labelled.start()) and (not m or labelled.start() < m.start()):
+        labelled = next((pair for pair in pattern.finditer(reader.low)
+                         if not ground_floor(pair) and not reader.negated(pair.start())), None)
+        if labelled and (not m or labelled.start() < m.start()):
             m = labelled
     if m:
         a, b = _plot_value(m.group("a")), _plot_value(m.group("b"))
         end, feet, said = m.end(), _FEET.match(reader.low, m.end()), ""
-        if feet:          # «أرض 60 × 80 قدم» is in feet, not metres (G-59)
+        if m.re in _LABELLED_PLOTS:
+            a = round(a * _length_scale(m.group("a_unit")), 6)
+            b = round(b * _length_scale(m.group("b_unit")), 6)
+        elif feet:          # «أرض 60 × 80 قدم» is in feet, not metres (G-59)
             said = "%s × %s قدم = " % (_f(a), _f(b))
             a, b, end = round(a * FOOT_M, 2), round(b * FOOT_M, 2), feet.end()
         else:
