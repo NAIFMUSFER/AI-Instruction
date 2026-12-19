@@ -250,11 +250,38 @@ def designer_session_cents():
         return 2000
 
 
+def comparison_accounts():
+    """Temporary team accounts for identical briefs on both design paths.
+
+    Server configuration only. Unix expiry followed by comma-separated
+    account=provider entries. No wildcard, client field or profile attribute.
+    An invalid configuration grants no access.
+    """
+    raw = os.environ.get("ACS_DESIGNER_QA_ROUTES", "")
+    if not raw:
+        return {}
+    expires, *entries = raw.split(",")
+    routes = {}
+    try:
+        if not time.time() < int(expires) <= time.time() + 86400:
+            return {}
+        for entry in entries:
+            actor, provider = entry.split("=")
+            if (str(uuid.UUID(actor)) != actor or actor in routes
+                    or provider not in ("openai", "anthropic")):
+                return {}
+            routes[actor] = provider
+    except ValueError:
+        return {}
+    return routes
+
+
 def team(actor_id):
     """The owner and QA accounts: named one by one in ACS_DESIGNER_USER_IDS («*»
     opens the designer to all and names nobody)."""
     listed = {v.strip() for v in os.environ.get("ACS_DESIGNER_USER_IDS", "").split(",") if v.strip()}
-    return isinstance(actor_id, str) and bool(actor_id) and actor_id != "*" and actor_id in listed
+    return isinstance(actor_id, str) and bool(actor_id) and actor_id != "*" and (
+        actor_id in listed or actor_id in comparison_accounts())
 
 
 def _models():

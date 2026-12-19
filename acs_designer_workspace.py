@@ -140,7 +140,8 @@ def failure_message(code):
 
 
 def _listed():
-    return {v.strip() for v in os.environ.get("ACS_DESIGNER_USER_IDS", "").split(",") if v.strip()}
+    regular = {v.strip() for v in os.environ.get("ACS_DESIGNER_USER_IDS", "").split(",") if v.strip()}
+    return regular | set(SPEND.comparison_accounts())
 
 
 def enabled(actor_id):
@@ -865,6 +866,8 @@ def begin(project_id, job_id, brief, client=None, actor_id=None, per_account=Non
             meta = {"project": project_id, "job": job_id}
             if isinstance(actor_id, str) and actor_id:
                 meta["actor"] = actor_id
+                if actor_id in SPEND.comparison_accounts():
+                    meta["fixed_budget"] = "1"  # never auto-extend a comparison session
             listed = _listed() - {"*"}
             # FB-02: the day's money is the ledger's (acs_spend_ledger). The session's
             # cap is its first hold (round 3): it grows a step at a time, each step
@@ -1943,6 +1946,8 @@ def raise_paused(store, job_id, session_id, status, client=None, project_id=None
     ledger or the provider did not answer: asked again at the next poll). A cap
     the provider refuses as not above the session's spend is set again from the
     spend read afresh, never skipped."""
+    if status.get("fixed_budget"):
+        return "final"
     hold = _hold(job_id)
     for attempt in range(SET_TRIES):
         spent = _spent(status)

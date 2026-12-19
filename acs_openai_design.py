@@ -98,7 +98,7 @@ def _update(store, row, **values):
             time.sleep(0.5 * (attempt + 1))
 
 
-def start(store, row, references):
+def start(store, row, references, *, pinned=False):
     """Called once, only after ledger reservation and the atomic job insert."""
     brief = row["resume_command"]["brief"]
     actor = row["created_by"]
@@ -113,6 +113,8 @@ def start(store, row, references):
                 raise DW._refuse("DESIGNER_ACCOUNT_DAILY_LIMIT")
             checkpoint = {"kind": DW.KIND, "session_id": SESSION_PREFIX + row["id"].replace("-", ""),
                           "provider": "openai", "model": OA.MODEL, "files": 0, "draw_kit": True}
+            if pinned:
+                checkpoint["pinned"] = True
             _update(store, row, checkpoint=checkpoint, phase="LAYOUT")
         threading.Thread(target=_run, args=(store, dict(row), body, references),
                          name="acs-text-design", daemon=True).start()
@@ -151,6 +153,9 @@ def _run(store, row, body, references):
         try:
             result = OA.respond(body)
         except OA.Unavailable as exc:
+            if row["checkpoint"].get("pinned"):
+                cost = 0
+                raise DW._refuse("DESIGNER_START_FAILED") from None
             # A session can continue remotely after we return. Its own
             # watcher, not this worker, must then settle the original hold.
             try:

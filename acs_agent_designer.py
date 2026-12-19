@@ -1395,6 +1395,7 @@ def status(session_id, client=None, *, tag=PILOT_TAG, project_id=None):
     usage = s.get("usage") or {}
     return {
         "session_id": s["id"], "title": s.get("title"), "status": s.get("status"),
+        **({"fixed_budget": True} if meta.get("fixed_budget") == "1" else {}),
         "cost_cents": _cents(usage.get("list_cost")),
         "budget_cents": _cents(((s.get("budget") or {}).get("max_list_cost"))),
         "active_seconds": usage.get("active_seconds"),
