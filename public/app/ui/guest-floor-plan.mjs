@@ -304,7 +304,7 @@ function siteSummary(layout) {
   if (stalls) parts.push(stallWords(stalls));
   return parts.join(' · ');
 }
-export function renderGuestFloorSVG(packet, model, {schedule = true, landscape = false, selected = ''} = {}) {
+export function renderGuestFloorSVG(packet, model, {schedule = true, landscape = false, selected = '', board = null} = {}) {
   const {level,spaces,hasUnits,courtyards} = floorData(packet,model);
   if (!spaces.length) throw new Error('لا توجد فراغات مستطيلة قابلة للرسم في هذا الدور.');
   const walls = packet.walls.filter(segmentIsFinite);
@@ -337,11 +337,20 @@ export function renderGuestFloorSVG(packet, model, {schedule = true, landscape =
   const x = value => left+(value-view.x0)*scale, y = value => top+(value-view.z0)*scale;
   const siteLayers = site ? siteDrawing(site, x, y, scale) : null;
   const groups=[],labels=[];
+  const mark=(id,x,z,span)=>{
+    const n=board.numbers.get(String(id));
+    if(!n)return;
+    const radius=Math.max(9,Math.min(16,span*.32));
+    labels.push(`<circle cx="${q(x)}" cy="${q(z)}" r="${q(radius)}" fill="#18473f" stroke="#ffffff"/>`+
+      label(x,z+radius*.34,n,radius*1.1,{dir:'ltr',weight:700,color:'#ffffff'}));
+    board.drawn.add(n);
+  };
   for(const court of courtyards) {
     const [cx,cz,cw,cd]=court.drawRect;
     const title=court.name || 'فناء مفتوح للسماء';
     const center=x(cx+cw/2), middle=y(cz+cd/2);
     groups.push(`<g data-courtyard-id="${esc(court.id)}" data-courtyard-width-m="${q(cw)}" data-courtyard-depth-m="${q(cd)}"><title>${esc(title)}</title><rect x="${q(x(cx))}" y="${q(y(cz))}" width="${q(cw*scale)}" height="${q(cd*scale)}" fill="#eff3e4"/></g>`);
+    if(board){mark(court.id,center,middle,Math.min(cw,cd)*scale);continue;}
     labels.push(label(center,middle-3,court.roof?'فناء مفتوح':'فناء',14,{color:'#41624c',weight:700})+
       label(center,middle+12,court.roof?'حاجز على كل حوافه':'مفتوح للسماء',11,{color:'#41624c'}));
   }
@@ -355,7 +364,13 @@ export function renderGuestFloorSVG(packet, model, {schedule = true, landscape =
     const size=Number.isFinite(room.clearW)?`${fmt(room.clearW)} × ${fmt(room.clearD)}`:'', showSize=showName && size && rh>58 && rw>74;
     const font=rw>90 && rh>44?14:12, lift=showSize?8:0;
     groups.push(`<g data-room-key="${esc(room.id)}" data-unit="${esc(room.unit)}"${showName?'':' data-name-hidden="true"'}><title>${esc(display)} · ${esc(roomMeasure(room))}</title>${room.shape?`<path d="${svgPath(outlineLoop(room.shape),scale,x(room.x-room.shape.rect[0]),y(room.z-room.shape.rect[1]))}"`:`<rect x="${q(x(room.x))}" y="${q(y(room.z))}" width="${q(rw)}" height="${q(rh)}"`} fill="${room.id===selected?'#d0ae6d':hasUnits?units[room.unit].fill:'#e7eeeb'}"/></g>`);
-    if(!room.container)labels.push(`<g pointer-events="none">${label(cx,cy+(showName?-2-lift:5),String(number),font,{weight:700})}${showName?label(cx,cy+14-lift,display,12):''}${showSize?label(cx,cy+29-lift,size,11,{dir:'ltr',color:'#4d6161'}):''}</g>`);
+    if(board){
+      const id=String(room.name);
+      for(const [a,b,w,d] of board.items.get(id)||[]){
+        groups.push(`<rect x="${q(x(a))}" y="${q(y(b))}" width="${q(w*scale)}" height="${q(d*scale)}" fill="#d1bc9e" stroke="#80684b" stroke-width="0.6"/>`);
+      }
+      mark(id,cx,cy,Math.min(rw,rh));
+    }else if(!room.container)labels.push(`<g pointer-events="none">${label(cx,cy+(showName?-2-lift:5),String(number),font,{weight:700})}${showName?label(cx,cy+14-lift,display,12):''}${showSize?label(cx,cy+29-lift,size,11,{dir:'ltr',color:'#4d6161'}):''}</g>`);
   });
   const wallsById = new Map(walls.map(w => [w.id,w]));
   const wallWidth = w => Number.isFinite(w.thickness_m)&&w.thickness_m>0?Math.max(1,w.thickness_m*scale):2;

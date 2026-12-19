@@ -599,7 +599,7 @@ async function api(body, commands=false) {
 // Journey events (core/journey.mjs): a version saved by a command, a version approved,
 // and a save or a job start the server refused, by its error code; nothing of the body.
 const SAVE_ACTIONS=new Set(['accept_design_value','accept_room_finding','adopt_generated','adopt_proposed_size','clear_sizes_version',
-  'close_voids','complete_openings','edit_geometry','ensuite_version','remove_object','restore','set_roof','set_room_lock','reimport_design',
+  'close_voids','complete_openings','edit_geometry','add_boundary','ensuite_version','remove_object','restore','set_roof','set_room_lock','reimport_design',
   'stair_door_version','accept_repair']);
 function journeyOf(body,error){
   const action=body?.action;
@@ -2831,7 +2831,7 @@ function mount(){
   memberStudio.carry=text=>carryNotes(text);
   // The studio's panel (ui/member-studio-panel.mjs): this state, a file, and a version opened as
   // «عرض المجسّم» and «عرض المجسّم هنا» open it; a draft with no model before approval is chosen only.
-  memberStudio.workspace={view:()=>({state,busy,pending:!!pendingJob,projectId,renders}),download:f=>run(()=>exportFile(f)),
+  memberStudio.workspace={boundary:f=>run(()=>f(api,renderState,showEditedDraft,status)),view:()=>({state,busy,pending:!!pendingJob,projectId,renders}),download:f=>run(()=>exportFile(f)),
     open:async id=>{await run(async()=>{if(id!==state?.revision_id)await refresh(id,true);
       if(state?.revision_id!==id)return;
       if(!stepsDone()[3]&&state.edit_preview){await showEditedDraft(id);return;}

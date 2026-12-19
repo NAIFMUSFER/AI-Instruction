@@ -2141,6 +2141,96 @@ def adopt_proposed_size(store, project_id, actor_id, row, expected_head):
     return ws.head
 
 
+def add_boundary(store, project_id, actor_id, command):
+    """Append a measured perimeter to an open plot. The client supplies
+    openings only. Keep existing gates, the source file and all prior versions."""
+    import acs_site_features as site_tools
+    command = checked_command(command, {"expected_head", "height", "gates", "confirmed"})
+    ws = workspace(store, project_id, actor_id)
+    expected = command.get("expected_head")
+    if not expected or ws.head != expected:
+        raise PlanError("STALE_REVISION", "افتح آخر نسخة قبل إضافة السور.")
+    before = ws.get(expected)
+    model = before.model
+    site = model.get("site")
+    size = site_tools.plot_size(site)
+    if not size or min(size) <= .4 or model.get("meta", {}).get("acs_plan_source"):
+        raise PlanError("INVALID_GEOMETRY", "يلزم تصميم بأبعاد أرض واضحة. المخططات المنقولة تبقى كما رُفعت.")
+    if site.get("boundary_wall") is True or (site.get("boundary_wall") is not False and site.get("boundary_wall_h")):
+        raise PlanError("INVALID_GEOMETRY", "تتضمن النسخة سورًا بالفعل.")
+    height, gates = command.get("height"), command.get("gates")
+    def number(n):
+        return type(n) in (int, float) and math.isfinite(n) and 0 < n <= 100000
+    if (command.get("confirmed") is not True or not number(height) or height > 6
+            or not isinstance(gates, list) or len(gates) > 16):
+        raise PlanError("INVALID_PLAN_COMMAND", "راجع ارتفاع السور بالمتر وفتحات البوابات وأكّد إنشاء المسودة.")
+    features = site.setdefault("features", [])
+    if not isinstance(features, list):
+        raise PlanError("INVALID_GEOMETRY", "تعذّرت قراءة عناصر الموقع.")
+    w, d = size
+    names = {"person": "بوابة مشاة", "vehicle": "بوابة سيارات", "service": "بوابة خدمة"}
+    existing = {str(f.get("id")) for f in features if isinstance(f, dict)}
+    for i, gate in enumerate(gates):
+        if (not isinstance(gate, dict) or set(gate) != {"edge", "start", "width", "use"}
+                or gate["edge"] not in ("N", "E", "S", "W") or gate["use"] not in tuple(names)
+                or not number(gate["start"]) or not number(gate["width"])):
+            raise PlanError("INVALID_GEOMETRY", "حدّد الضلع وبداية كل فتحة وعرضها بالمتر.")
+        side, a, width = gate["edge"], gate["start"], gate["width"]
+        rect = ([a, 0 if side == "N" else d-.2, width, .2] if side in ("N", "S")
+                else [0 if side == "W" else w-.2, a, .2, width])
+        key = "perimeter_gate_" + str(i+1)
+        while key in existing:
+            key += "_"
+        features.append(dict(kind="gate", id=key, name=names[gate["use"]], edge=side,
+                             span=[a, a+width], rect=rect))
+    site.update(boundary_wall=True, boundary_wall_h=height)
+    issues = site_tools.access_findings(site, "", model=model)
+    for issue in issues:
+        if issue["severity"] == "error":
+            raise PlanError("INVALID_GEOMETRY", issue["message"])
+    layout = site_tools.access_layout(site)
+    if not layout.get("walls") or not layout.get("gates"):
+        raise PlanError("INVALID_GEOMETRY", "لا يمكن حفظ سور مغلق دون فتحة واضحة على الحد.")
+    streets = site.get("streets")
+    fronts = {str(s.get("side") if isinstance(s, dict) else s).upper()[:1]
+              for s in streets} if isinstance(streets, list) else set()
+    for f in features:
+        if not isinstance(f, dict) or f.get("kind") not in ("path","walkway","driveway","footpath","truck_court","apron"):
+            continue
+        rect = site_tools._rect(f.get("rect"))
+        if not rect:
+            continue
+        if f["kind"] in ("truck_court", "apron"):
+            # A wide court may have several narrower entries. At least one
+            # non-pedestrian opening must reach it on a recorded street.
+            x, z, dx, dz = rect
+            sides = {e: (a, a+length) for e, gap, a, length in (
+                ("N", z, x, dx), ("S", d-z-dz, x, dx), ("E", w-x-dx, z, dz), ("W", x, z, dz))
+                if e in fronts and abs(gap) <= site_tools.BOUNDARY_T_M + 1e-6}
+            if sides and not any(g["use"] != "pedestrian" and g["edge"] in sides
+                                 and sides[g["edge"]][0] < g["x"] < sides[g["edge"]][1]
+                                 for g in layout["gates"]):
+                raise PlanError("INVALID_GEOMETRY", "السور يغلق ساحة المركبات. أضف فتحة للمركبات أو الخدمة على الشارع بمحاذاة الساحة.")
+            continue
+        # Only the end of an approach directed at the boundary, not a
+        # sidewalk parallel to it. The width of that end must remain clear.
+        for wall in layout["walls"]:
+            end = rect[3] >= rect[2] if wall["edge"] in ("N", "S") else rect[2] >= rect[3]
+            if end and site_tools._overlap(rect, wall["rect"]):
+                raise PlanError("INVALID_GEOMETRY", "السور يغلق ممرًا عند حدود الأرض. حدّد فتحة بعرض الممر.")
+    for record in site_tools.site_features(site):
+        rect = record.get("rect")
+        if record["kind"] in ("pool", "deck") and rect and any(
+                site_tools._overlap(rect, wall["rect"]) for wall in layout["walls"]):
+            raise PlanError("INVALID_GEOMETRY", "يتداخل السور مع المسبح أو منصته. راجع موضعهما أولًا.")
+    note = "إضافة سور بارتفاع %g م وعدد فتحات %d" % (height, len(layout["gates"]))
+    revision = ws.propose(model, brief=before.brief, requirements=json.loads(before.requirements_json),
+                          expected_head=expected, note=note)
+    result = _view_result(ws, "add_boundary", revision.id, reference_revision_id=expected)
+    store.save_revision(project_id, actor_id=actor_id, revision=revision, expected_head=expected)
+    return result
+
+
 def set_roof(store, project_id, actor_id, command):
     """Remove or restore the automatic default roof as a new draft revision.
 

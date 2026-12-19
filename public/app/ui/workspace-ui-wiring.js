@@ -3,6 +3,7 @@
    مُستخرَج من public/index.html بـ tools/frontend_split.js (F-09).
    لا تحرّره يدوياً إن كان مولَّداً — حرّر المولّد وأعِد التوليد.
    ============================================================ */
+import { openPresentationBoard, boardShot, boardFurnishings } from './presentation-board.mjs';
 import { __ACS_SHARED } from '../shared-state.js';
 import { __ACS_LATE } from '../late-bindings.js';
 import { apartmentJoinery, disposeGuestJoinery, doorCasings, fitGuestCamera, guestEntrance, guestFocus, guestFrameScheduler, guestKeepSight, guestPaving, guestWalkBand, guestWalkStart, guestWalkStep, GUEST_WALK_BODY, keepGuestAboveGrade, visibleInGuestCut, warehouseDockFinish } from '../render/guest-presentation.mjs';
@@ -2187,6 +2188,30 @@ window.ACS.requestGuestRender=guestFrames.request;
    the pixel ratio asked and whole (not drawn smaller above the panel), then put back.
    guestSqueeze(top): the picture drawn above a phone's open panel whose top is at «top»; null
    puts it back. */
+// A separate camera renders the current geometry without moving the owner or adding staged furniture.
+window.ACS.openPresentationBoard=options=>openPresentationBoard(window.ACS,options,(...args)=>{
+  if(!model||renderer.xr.isPresenting||walkState.active||guestContextLost)throw new Error('اخرج من المشي وافتح المجسّم قبل إعداد اللوحة.');
+  const [level,room,,rows]=args;
+  let detail=null;
+  const previous={floorSel,guestCameraMode,stagingOn,ratio:renderer.getPixelRatio(),size:renderer.getSize(new THREE.Vector2())};
+  try{
+    floorSel=room?'all':'F'+level.index;
+    guestCameraMode=room?'interior':'top';
+    stagingOn=false;
+    updateVis();
+    if(!approvedShown){
+      const y=Number.isFinite(level.elevation)?level.elevation:level.index===0?0:level.index*lastBuilding.floor_height;
+      if(Number.isFinite(y))detail=boardFurnishings(level,rows,y,registry.FURN?.meshes||[],createStaging);
+      if(detail)scene.add(detail.group);
+    }
+    return boardShot(THREE,scene,renderer,lastBuilding,...args);
+  }finally{
+    detail?.dispose();
+    floorSel=previous.floorSel;guestCameraMode=previous.guestCameraMode;stagingOn=previous.stagingOn;
+    renderer.setPixelRatio(previous.ratio);renderer.setSize(previous.size.x,previous.size.y,false);
+    updateVis();guestFrames.request();
+  }
+});
 window.ACS.studioStill=(ratio,read)=>{
   if(renderer.xr.isPresenting)return null;
   const before=renderer.getPixelRatio(),squeezed=unsqueezeView();

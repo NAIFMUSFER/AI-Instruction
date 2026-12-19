@@ -553,7 +553,7 @@ def access_layout(site, *, review=False):
         cuts = sorted(by_side[side])
         if any(left[1] >= right[0] for left, right in zip(cuts, cuts[1:])):
             problem("GATE_OVERLAP")
-        if requested and any(a < t or b > (w if side in ("N","S") else d)-t for a, b in cuts):
+        if requested and any(a < t-1e-6 or b > (w if side in ("N","S") else d)-t+1e-6 for a, b in cuts):
             problem("GATE_CORNER")
     if requested:
         if not _js_finite(height) or not 0 < height <= 6:
@@ -617,9 +617,12 @@ def access_findings(site, brief, advisory_only=False, model=None):
     layout = access_layout(site, review=True)
     text = re.sub(r"[ً-ْ]", "", str(brief or "").lower().translate(_FOLD))
     text = text.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩٫۰۱۲۳۴۵۶۷۸۹", "0123456789.0123456789"))
-    negative = re.search(r"(?:بدون|بلا|من دون|لا اريد)\s+(?:ال)?سور\b|\b(?:no|without(?: a)?)\s+(?:fence|boundary wall)\b", text)
-    height = re.search(r"(?:^|\W)[وب]?(?:ال)?سور\s*(?:ب?ارتفاع(?:ه)?\s*)?(\d{1,3}(?:\.\d+)?)\s*(?:متر|م|m)\b", text)
-    positive = height or re.search(r"(?:مع|اريد|اضف) (?:ال)?سور(?: ارض| الارض| خارجي|\s*[،,.]|$)", text)
+    negative = re.search(r"(?:بدون|بلا|دون|لا اريد|ما ابي|ما ابغى)\s+(?:ال)?سور(?:ا)?\b|\b(?:no|without(?: a)?)\s+(?:fence|boundary wall)\b", text)
+    height = re.search(r"(?:^|\W)[وب]?(?:ال)?سور(?:ا)?\s*(?:ب?ارتفاع(?:ه)?\s*)?(\d{1,3}(?:\.\d+)?)\s*(?:متر|م|m)\b", text)
+    # A relative distance («متر جهة السور») does not request a new wall.
+    positive = height or re.search(
+        r"(?:^|[^ء-ي])(?:(?:مع|اريد|ابي|ابغى|اضف|ضع|انشاء|بناء)\s+(?:ال)?|و?ب|و?(?=سور))"
+        r"سور(?:ا)?(?=\s*(?:على حدود|حول|محيط|خارجي|بارتفاع|الارض|ارض|مع بوابات|وبواب|[،,.]|$))", text)
     findings = []
 
     def add(code, message, block=True):

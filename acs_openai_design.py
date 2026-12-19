@@ -47,7 +47,12 @@ stall must be its OWN kind "parking" with bays:1 and measured rect. Plan a clear
 width of at least 2.5 m and depth of at least 5.5 m perpendicular to the street.
 Use the full available setback when needed. Keep the approach clear of other
 stalls, gates that swing inward, exterior steps and pedestrian routes. A gate needs edge
-and span as well as rect. Include pedestrian paths. For requested shade use kind
+and span as well as rect. For a standalone plot, propose boundary_wall:true with
+boundary_wall_h:2.4 unless a different height, an open site or direct open
+frontage is stated, or access cannot be preserved. Document assumptions.
+Include measured kind=gate openings on the street with matching edge, span
+and rect at pedestrian and vehicle access. Leave the full width of parking and
+delivery approaches accessible. Include pedestrian paths. For requested shade use kind
 "canopy" over the deck, away from doors. No features inside the building.
 Check all coordinates, door access and the number of requested rooms before responding.
 Do not claim checks passed, regulatory approval or that files were generated.

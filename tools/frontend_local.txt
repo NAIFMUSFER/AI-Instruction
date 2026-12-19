@@ -27,6 +27,8 @@ render/site-band.mjs
 generated/pbr-bridge.js
 ui/tap-gesture.mjs
 ui/walk-rules.mjs
+ui/guest-floor-plan.mjs
+ui/presentation-board.mjs
 ui/workspace-ui-wiring.js
 render/approved-in-studio.mjs
 trust/core.js
@@ -36,7 +38,6 @@ ui/workspace-viewport-selection.js
 ui/workspace-viewport-selection-runtime.js
 ui/residential-quality.js
 ui/generation-jobs.js
-ui/guest-floor-plan.mjs
 ui/guest-room-card.mjs
 ui/guest-tour.mjs
 ui/guest-projects.mjs

@@ -104,6 +104,7 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
   const section=node('section');section.className='cw-source';section.id='cwSource';
   section.innerHTML=`<label for="cwStartMode">كيف تبدأ؟</label><select id="cwStartMode"><option value="describe">أصف مشروعي</option><option value="upload">عندي مخطط جاهز أرفعه</option></select>
   <div id="cwUploadPanel" hidden><p id="cwPlotNote" class="cw-muted">في وضع رفع المخطط ننقل مخططك كما رسمته، لذلك أخفينا قسم الأرض والارتدادات والمواقف. عرض الأرض وعمقها يبقيان للمقياس.</p><p class="cw-muted">صورة أو PDF أو ملف أوتوكاد DXF حتى 5 ميغابايت. نصغّر الصور الكبيرة ونحذف بيانات الكاميرا والموقع على جهازك قبل الرفع. ملف DWG احفظه أولًا بصيغة DXF أو PDF من أوتوكاد.</p>
+  <p class="cw-muted">للمخطط المفروش، اختر التصميم الكامل من مخططك ثم راجع الأبعاد والفتحات ومواضع الأثاث مقابل الأصل. القراءة السريعة تنقل الفراغات والفتحات دون الأثاث. بعد فتح المجسّم تجد «لوحة عرض معمارية» ضمن «صورة واقعية».</p>
   <label for="cwPlanFile">ملف المخطط</label><input id="cwPlanFile" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.dxf,.dwg,application/pdf,image/png,image/jpeg,image/webp,image/vnd.dxf,application/dxf,image/vnd.dwg" data-mutate>
   <div id="cwPdfPagePanel" hidden><label id="cwPdfPageLabel" for="cwPdfPage">الصفحة المطلوب استخدامها</label><select id="cwPdfPage" data-mutate></select></div>
   <img id="cwSourcePreview" alt="معاينة صفحة المخطط المختارة" hidden><p id="cwDxfUnits" class="cw-muted" hidden></p>

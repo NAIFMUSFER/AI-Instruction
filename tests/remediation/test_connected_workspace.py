@@ -360,6 +360,40 @@ class WorkspaceLifecycle(unittest.TestCase):
         self.assertGreaterEqual(WORKSPACE_JOB_TIMEOUT_S, 1800)
         return rid
 
+    def test_free_boundary_draft_retains_rooms_and_checks_gates(self):
+        from acs_site_features import access_layout
+        from test_site_access_contract import sample
+        base = sample()
+        base['site'] = {'w':20, 'd':25, 'streets':['E'], 'features':[{'kind':'path','id':'walk','rect':[17,3,3,1.4]},
+                {'kind':'truck_court','id':'delivery','rect':[16,10,4,9]}], 'boundary_wall':False}
+        first = S.generate_and_save(self.store, PROJECT, ACTOR, command(), runner=Runner(base))
+        orig = S.workspace(self.store,PROJECT,ACTOR).get(first).model
+        ped = dict(edge='E',start=3,width=1.4,use='person')
+        car = dict(edge='E',start=12,width=5,use='vehicle')
+        cmd = dict(action='add_boundary',height=2.4,expected_head=first,confirmed=True,gates=[ped,car])
+        def save(**kw):
+            return S.add_boundary(self.store,PROJECT,ACTOR,dict(cmd,**kw))
+        for kwargs in [dict(gates=[]),dict(gates=[car]),dict(gates=[ped]),
+                       dict(gates=[ped,dict(car,use='person')]),dict(gates=[ped,dict(car,start=5,width=2)]),
+                       dict(confirmed=False),dict(height=True),dict(height=7),
+                       dict(gates=[ped,ped]),dict(gates=[dict(car,start=23)]),dict(gates=[dict(ped,fake=1)])]:
+            with self.assertRaises(S.PlanError):
+                save(**kwargs)
+            self.assertEqual(S.workspace(self.store,PROJECT,ACTOR).head,first)
+        result=save()
+        ws=S.workspace(self.store,PROJECT,ACTOR)
+        self.assertNotEqual(ws.head,first)
+        self.assertEqual(result["head"],ws.head)
+        self.assertEqual(ws.get(first).model,orig)
+        new=ws.get(ws.head).model
+        self.assertEqual(new["floors"],orig["floors"])
+        layout=access_layout(new["site"])
+        self.assertEqual([len(layout["walls"]),len(layout["gates"]),layout["height_m"]],[6,2,2.4])
+        self.assertFalse(ws.approved(ws.head))
+        for head in (first,ws.head):
+            with self.assertRaises(S.PlanError):
+                save(expected_head=head)
+
     def test_fresh_generation_stairs_are_canonical_before_approval_without_extra_provider_work(self):
         original = stair_core_model()
         runner = Runner(original)

@@ -155,6 +155,26 @@ async function photoCase(page,press,ctx,{source,revision,width}){
  await page.locator('#mpPhoto .pr-bar').waitFor({state:'visible'});
  // the service asked first (faked on): what it costs is said before the button
  await page.waitForFunction(()=>{const b=document.querySelector('#mpPhoto .pr-go');return b&&!b.disabled&&/وتؤكدها قبل الإرسال/.test(document.querySelector('#mpPhoto .pr-note')?.textContent||'');},null,{timeout:20000});
+ if(ctx.phone&&source==='designer'){
+  await press('#mpPhoto .pr-board');
+  const board=page.locator('#acsPresentationBoard[open]');
+  await board.waitFor();
+  const canvas=board.locator(':scope > canvas');
+  await page.waitForFunction(()=>{const b=document.querySelector('#acsPresentationBoard');return b&&(!b.querySelector(':scope > canvas').hidden||!b.querySelector('[role=status]').textContent.startsWith('جارٍ'));});
+  assert.ok(await canvas.isVisible(),await board.locator('[role=status]').textContent());
+  assert.deepEqual(await canvas.evaluate(c=>[c.width,c.height]),[2160,3840]);
+  assert.ok(await board.evaluate(b=>b.scrollWidth<=b.clientWidth+1),'fits the phone');
+  assert.ok(await board.locator('[aria-label="الفراغ"] option').count()>1);
+  await board.locator('[aria-label="زاوية التصوير"]').selectOption('B');
+  assert.match(await board.locator('[role=status]').textContent(),/ B /);
+  await board.getByText('صورة تخيلية للمنظور',{exact:true}).click();
+  await board.getByText('إلغاء',{exact:true}).click();
+  assert.deepEqual(ctx.photoreal.filter(b=>b.action!=='list'),[],'the board and cancellation are free');
+  const [file]=await Promise.all([page.waitForEvent('download'),board.getByText('حفظ اللوحة PNG',{exact:true}).click()]);
+  await file.saveAs(path.join(OUTPUT,'board.png'));
+  assert.ok(fs.statSync(path.join(OUTPUT,'board.png')).size>80000);
+  await board.getByText('إغلاق',{exact:true}).click();
+ }
  await press('#mpPhoto .pr-go');
  const dialog=page.locator('dialog.pr-confirm[open]');await dialog.waitFor({state:'visible'});
  assert.match(await dialog.locator('.pr-cost').textContent(),/^التكلفة التقريبية: نحو .+ للصورة، مجانًا في الفترة التجريبية\.$/);
@@ -368,6 +388,30 @@ async function designerCase(page,press,ctx){
  ctx.shots.push(await shot(page,'designer-photo-'+width));
  assert.deepEqual(ctx.workspaceActions.filter(a=>!READS.has(a)),[],'nothing written');
  assert.deepEqual(await stats(ctx.backend),paid,'nothing paid started');
+ if(ctx.phone){
+  await press('#mpBoundary');
+  const editor=page.locator('#mpBoundaryEditor');
+  assert.ok(await editor.evaluate(d=>d.scrollWidth<=d.clientWidth+1));
+  if(!await editor.locator('fieldset').count())await editor.getByText('+ فتحة بوابة').tap();
+  const gate=editor.locator('fieldset').first();
+  await gate.locator('select[aria-label="ضلع البوابة"]').selectOption('N');
+  await gate.locator('input').first().fill('999');
+  const submit=editor.getByText('حفظ السور في مسودة جديدة');
+  assert.ok(await submit.isDisabled());
+  await gate.locator('input').first().fill('3');
+  assert.ok(await submit.isEnabled());
+  ctx.shots.push(await shot(page,'wall-preview-'+width));
+  await submit.tap();
+  await page.waitForFunction(id=>window.ACS?.memberStudioState?.().revision!==id&&window.ACS?.memberStudioState?.().edited,revision,{timeout:40000});
+  const after=await workspace(page,{action:'state'});
+  assert.notEqual(after.head,revision);
+  const current=await page.evaluate(()=>window.ACS.exportModel().site);
+  assert.ok(current.boundary_wall&&current.boundary_wall_h===2.4);
+  assert.ok(current.features.some(g=>g.kind==='gate'&&g.edge==='N'&&g.span[0]===3));
+  assert.deepEqual(ctx.workspaceActions.filter(a=>!READS.has(a)),['add_boundary']);
+  assert.deepEqual(await stats(ctx.backend),paid,'the new perimeter needs no paid call');
+  ctx.shots.push(await shot(page,'wall-draft-'+width));
+ }
  if(ctx.phone)await page.evaluate(()=>window.ACS.setProjectPanelOpen(false));
  await press('#memberBack');
  await page.waitForFunction(()=>window.ACS.memberStudioState().open===false&&!document.getElementById('designWorkspace').hidden);

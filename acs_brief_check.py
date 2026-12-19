@@ -4003,6 +4003,11 @@ def in_family(room, family, master=False):
     member = role in roles or (unnamed and bool(re.search(words, name)))
     if family == "guest_room" and role in FAMILIES["bedroom"][0] and re.search(words, name):
         member = True                     # «غرفة الضيوف» drawn as a bedroom
+    # Hotels may encode a numbered guest unit as a bedroom. Do not count
+    # its vestibule, bathroom or staff quarters, or infer it from unit_id alone.
+    if (family == "hotel_room" and role == "bedroom" and isinstance(room.get("unit_id"), str)
+            and room["unit_id"].strip() and re.search(r"^غرفه (?:ال)?(?:نزلاء|نزيل|فندقيه)(?!\w)", name)):
+        member = True
     if family == "living" and re.search(_DINING, name) and role != "living":
         member = False
     staff = staff_role(room)

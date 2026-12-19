@@ -92,6 +92,11 @@ class AccessContract(unittest.TestCase):
         site["boundary_wall"] = False
         self.assertFalse(access_layout(site)["walls"])
         self.assertFalse(access_findings(site, "بدون سور"))
+        self.assertFalse(access_findings(site, "ما أبي سور"))
+        for words in ("سور خارجي", "أريد سورًا على حدود الأرض مع بوابات عند المداخل", "بسور حول الأرض"):
+            self.assertIn("SITE_BOUNDARY_MISSING", [v["code"] for v in access_findings(site, words)])
+        for words in ("جسور خارجية", "مع ممشى ١ م جهة السور.", "مسبح بمحاذاة السور"):
+            self.assertFalse(access_findings(site, words))
         _, doc = compile_gltf(model)
         self.assertFalse(any(n["name"].startswith("SITE|boundary_wall|") for n in doc["nodes"]))
         missing = {f["code"] for f in access_findings({"w": 20, "d": 25}, BRIEF)}

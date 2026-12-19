@@ -479,6 +479,8 @@ export function attachPhotoreal(host,{projectId,revisionId=null,source='approved
     event.preventDefault();const at=LIGHTING.findIndex(([value])=>value===lighting),next=choices[(at+step+choices.length)%choices.length];
     lighting=next.dataset.lighting;sync();next.focus();});
   const go=el('button','صورة واقعية بالذكاء الاصطناعي',bar,'cw-primary pr-go');go.type='button';
+  const board=host.acsBoard?el('button','لوحة عرض معمارية · 9×16',bar,'pr-board'):null;
+  if(board)board.type='button';
   const albumButton=typeof host.acsViews?.still==='function'?el('button',ALBUM_LABEL,el('div',null,bar,'pr-more'),'pr-album-go'):null;if(albumButton)albumButton.type='button';
   // «الالتقاط من»: the model the stills are drawn from, the approved one unless the owner chose.
   const MODEL_NAMES={approved:'النسخة المعتمدة',designer:'مجسّم المصمم'};
@@ -496,6 +498,7 @@ export function attachPhotoreal(host,{projectId,revisionId=null,source='approved
   function sync(){
     for(const b of choices){const on=b.dataset.lighting===lighting;b.setAttribute('aria-checked',String(on));b.tabIndex=on?0:-1;}
     go.disabled=working||enabled===false||remaining===0;
+    if(board)board.disabled=working;
     if(albumButton)albumButton.disabled=working||enabled===false||albumsLeft===0;
     lights.querySelectorAll('button').forEach(b=>{b.disabled=working||enabled===false;});
     if(sourceButton)sourceButton.disabled=working;
@@ -555,6 +558,31 @@ export function attachPhotoreal(host,{projectId,revisionId=null,source='approved
     sync();await refreshed();
     return done;
   }
+  // A board is a free local export. Only its explicit, priced confirmation
+  // submits one camera frame. Never attach a different job's image to a room.
+  board?.addEventListener('click',async()=>{
+    if(working)return;
+    const owner=project();
+    try{
+      await host.acsBoard({
+        price:()=>enabled&&remaining!==0?money(prices.image):null,lighting:LIGHT_NAMES[lighting],
+        enhance:async blob=>{
+          if(!bar.isConnected||owner!==project()||!enabled||remaining===0||working||following.has(owner)
+            ||!revisionId||!blob||blob.size>MAX_BYTES)throw new Error('تعذّر بدء الصورة. راجع المشروع والرّصيد المتاح.');
+          working=true;sync();
+          try{
+            const id=newId(),capture=bytesToBase64(new Uint8Array(await blob.arrayBuffer()));
+            if(!bar.isConnected||owner!==project())throw new Error('تغيّر المشروع. أعد فتح اللوحة.');
+            const data=await request({action:'start',render_id:id,lighting,view_source:source,revision_id:revisionId,capture_base64:capture},START_TIMEOUT_MS);
+            const done=await follow(owner,request,data.render);
+            if(owner!==project()||done?.id!==id||done.state!=='SUCCEEDED'||done.revision_id!==revisionId)
+              throw new Error('لم تكتمل الصورة لهذه النسخة. راجع صور المشروع قبل المحاولة من جديد.');
+            return await fetchFile(request,done);
+          }finally{working=false;sync();if(bar.isConnected&&owner===project())await refreshed();}
+        }
+      });
+    }catch(e){say(ownerError(e),true);}
+  });
   async function single(){
     say('جارٍ التقاط العرض…');
     const shot=await captureStill(host);
