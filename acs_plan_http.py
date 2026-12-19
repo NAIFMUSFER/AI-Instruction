@@ -129,7 +129,7 @@ _SIGN_IN = "انتهت جلسة الدخول. سجّل الدخول مجددًا
 SERVER_RESTART_MESSAGE = ("يُحدَّث الخادم الآن، فلم يبدأ طلبك ولم يُرسل أي طلب للذكاء الاصطناعي ولم يُحتسب عليك شيء. "
                           "أرسله مرة أخرى بعد دقيقة؛ وصفك وعملك محفوظان.")
 # The refusals a person may send again as they are, unchanged («retryable» in the envelope).
-RETRYABLE_PLAN_CODES = frozenset({"SERVER_RESTART"})
+RETRYABLE_PLAN_CODES = frozenset({"SERVER_RESTART", "GENERATION_BUSY"})
 PLAN_ERROR_ARABIC: dict[str, str] = {
     "AMBIGUOUS_PROVENANCE_TARGET": "عنصر داخل أحد الفراغات بلا معرّف ثابت، فتعذّر ربطه بمتطلباتك." + _KEPT,
     "AMBIGUOUS_ROOM_ID": "في هذه النسخة فراغ بلا معرّف أو بمعرّف مكرّر، فتعذّر إكمال العملية." + _KEPT,

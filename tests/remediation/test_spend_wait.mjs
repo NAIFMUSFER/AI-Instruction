@@ -105,6 +105,7 @@ await test('the ledger\'s two refusals are clean refusals whatever their status 
   assert.equal(refusedByServer(Object.assign(new Error('x'),{code:'SPEND_LEDGER_UNAVAILABLE',status:0})),false,
     'no answer from the server is never a refusal');
   assert.equal(refusedByServer(Object.assign(new Error('x'),{code:'SPEND_LEDGER_UNAVAILABLE'})),false);
+  assert.equal(refusedByServer(Object.assign(new Error('x'),{code:'GENERATION_BUSY',status:503})),true,'full before admission, no job to follow');
   assert.equal(refusedByServer(Object.assign(new Error('x'),{code:'GENERATION_BUSY',status:409})),true,'a 4xx as before');
   assert.equal(refusedByServer(Object.assign(new Error('x'),{code:'ACS_TIMEOUT',status:408})),false,'408 as before');
   assert.equal(status.inLine,inLine,'the page imports the line with its design-status helpers');

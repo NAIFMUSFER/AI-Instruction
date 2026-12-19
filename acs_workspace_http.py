@@ -38,6 +38,9 @@ ACTIVE_JOBS = set()
 ACTIVE_PROJECTS = {}  # project_id -> the one job_id admitted or running for it
 ADMITTING = {}  # (project_id, job_id) -> event, never another caller's receipt
 PAID_TASKS = set()
+# Hold strong references from the project lock through the job insert and
+# provider handoff, independently of the lifetime of the HTTP request.
+ADMISSIONS = {}  # admission task -> whether it starts a designer session
 # FB-02: a job the money ledger stopped before its next AI request (the day's
 # limit, or the ledger did not answer) keeps what it did, like one stopped at
 # its request limit.
@@ -893,9 +896,15 @@ async def release_on_shutdown(tasks, grace=None, release_wait=None):
         _drain_started()
     if grace is None:
         grace = SHUTDOWN_GRACE_S - (time.monotonic() - DRAIN["since"])
-    pending = [task for task in list(tasks) if not task.done()]
-    if pending and grace > 0:
-        await asyncio.wait(pending, timeout=grace)
+    # An admission that outlived its HTTP request can hand off to a worker
+    # while we wait. Re-read the task set within the same grace period.
+    deadline = time.monotonic() + grace
+    while True:
+        pending = [task for task in (*ADMISSIONS, *tasks) if not task.done()]
+        left = deadline - time.monotonic()
+        if not pending or left <= 0:
+            break
+        await asyncio.wait(pending, timeout=left)
     cut = [job_id for job_id in list(RUNNING_RECEIPTS) if job_id not in CUT_JOBS]
     for job_id in cut:
         CUT_JOBS[job_id] = None
@@ -1542,23 +1551,44 @@ class WorkspaceMiddleware:
             raise PlanError("STALE_REVISION", "افتح آخر نسخة قبل التوليد.")
         if command.get("action") == "chat_edit":
             SERVICE.refuse_closed_head(before)     # FB-01: before any row, quota or paid call
-        # One paid job per project at a time. Every job is checked against the
-        # same head and saved by compare-and-swap, so a second concurrent job
-        # (another tab, a second resume of the same failed job) can never be
-        # saved: its provider spend would always be wasted. Check and reserve
-        # happen with no await in between, so concurrent requests cannot both
-        # pass. The ledger also guards the same job across different processes.
+        return await self._admit_once(store, project_id, actor_id, command, job_id, fingerprint, design=False)
+
+    async def _admit_once(self, store, project_id, actor_id, command, job_id, fingerprint, *, design):
+        """Take a project and process slot together, before any hold, quota or job write.
+
+        The worker pool runs quick jobs. Designer sessions have their own
+        workers and the same bound here only while opening. Reattaching never
+        takes a slot, even when full. The database still arbitrates replicas.
+        """
         if ACTIVE_PROJECTS.get(project_id) == job_id:
             return await _reattach_job(store, project_id, actor_id, job_id, fingerprint)
-        if ACTIVE_PROJECTS.setdefault(project_id, job_id) != job_id:
-            raise PlanError("GENERATION_IN_PROGRESS", "توجد مهمة توليد أو تعديل جارية لهذا المشروع. تابعها حتى تنتهي ثم افتح آخر نسخة؛ لم يُرسل أي طلب إلى مزود النموذج.")
-        ADMITTING[project_id, job_id] = asyncio.Event()
-        try:
-            return await self._admit(store, project_id, actor_id, command, job_id, fingerprint)
-        finally:
+        if project_id in ACTIVE_PROJECTS:
+            raise PlanError("GENERATION_IN_PROGRESS", "توجد مهمة جارية لهذا المشروع. تابعها حتى تنتهي.")
+        used = sum(kind == design and not task.done() for task, kind in ADMISSIONS.items())
+        if not design:
+            used += len(self.tasks)
+        if used >= JOB_CAPACITY:
+            raise PlanError("GENERATION_BUSY", "كل مسارات التوليد مشغولة حاليًا. لم يبدأ طلبك ولم يُحتسب عليك شيء. حاول بعد قليل.")
+
+        def finished(task):
+            ADMISSIONS.pop(task, None)
             ADMITTING.pop((project_id, job_id)).set()
             if job_id not in ACTIVE_JOBS and ACTIVE_PROJECTS.get(project_id) == job_id:
                 ACTIVE_PROJECTS.pop(project_id, None)
+            # Retrieve any exception even if the HTTP waiter went away.
+            if not task.cancelled():
+                task.exception()
+
+        ACTIVE_PROJECTS[project_id] = job_id
+        ADMITTING[project_id, job_id] = asyncio.Event()
+        admit = self._admit_design if design else self._admit
+        task = asyncio.create_task(admit(store, project_id, actor_id, command, job_id, fingerprint))
+        ADMISSIONS[task] = design
+        task.add_done_callback(finished)
+        # Cancelling a to_thread waiter cannot stop a ledger transaction,
+        # database insert or provider call already running in its thread.
+        # Let admission finish and own its hold through that entire interval.
+        return await asyncio.shield(task)
 
     async def _start_design(self, store, project_id, actor_id, command):
         """Open an ACS Designer run for this project (beta accounts only).
@@ -1579,11 +1609,9 @@ class WorkspaceMiddleware:
         before = await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)
         if before.head != command.get("expected_head"):
             raise PlanError("STALE_REVISION", "افتح آخر نسخة قبل التصميم.")
-        if ACTIVE_PROJECTS.get(project_id) == job_id:
-            return await _reattach_job(store, project_id, actor_id, job_id, fingerprint)
-        if ACTIVE_PROJECTS.setdefault(project_id, job_id) != job_id:
-            raise PlanError("GENERATION_IN_PROGRESS", "توجد مهمة جارية لهذا المشروع. تابعها حتى تنتهي.")
-        ADMITTING[project_id, job_id] = asyncio.Event()
+        return await self._admit_once(store, project_id, actor_id, command, job_id, fingerprint, design=True)
+
+    async def _admit_design(self, store, project_id, actor_id, command, job_id, fingerprint):
         held, opened = None, False
         try:
             running = await asyncio.to_thread(store._request, "GET",
@@ -1650,15 +1678,8 @@ class WorkspaceMiddleware:
                 if plan is None and pinned != "anthropic" and OA.enabled():
                     import acs_openai_design as OD
                     try:
-                        task = asyncio.create_task(asyncio.to_thread(
-                            OD.start, store, row, references, **({"pinned": True} if pinned else {})))
-                        try:
-                            started = await asyncio.shield(task)
-                        except asyncio.CancelledError:
-                            # Once launched the worker owns this hold, even
-                            # if the submitting browser disconnected.
-                            opened = bool(await task)
-                            raise
+                        started = await asyncio.to_thread(
+                            OD.start, store, row, references, **({"pinned": True} if pinned else {}))
                     except OA.Unavailable:
                         if pinned:  # Never silently compare a provider with itself.
                             raise DESIGNER._refuse("DESIGNER_START_FAILED") from None
@@ -1669,6 +1690,11 @@ class WorkspaceMiddleware:
                     DESIGNER.begin, project_id, job_id, command["brief"], None, actor_id,
                     None if DESIGNER.unlimited(actor_id) else DESIGNER.per_account_limit(), plan,
                     command.get("draw_kit") is True, **({"references": references} if references else {}))
+            except asyncio.CancelledError:
+                # The process itself stopped after its drain deadline. A launch
+                # in a thread may still succeed. Let reconciliation settle it.
+                opened = True
+                raise
             except PlanError as exc:
                 if getattr(exc, "may_have_run", False) and held is not None and not held["again"]:
                     # FB-02 round 4: the provider answered, so a session may run unseen:
@@ -1698,11 +1724,8 @@ class WorkspaceMiddleware:
             LOG.info("designer_job_started", request_id=job_id)
             return _job_view(dict(row, **update))
         finally:
-            ADMITTING.pop((project_id, job_id)).set()
             if held is not None and not opened and not held["again"]:
                 await asyncio.to_thread(SPEND.release, store, held["hold"], "designer")
-            if ACTIVE_PROJECTS.get(project_id) == job_id:
-                ACTIVE_PROJECTS.pop(project_id, None)
 
     async def _admit(self, store, project_id, actor_id, command, job_id, fingerprint):
         source = None
@@ -1724,8 +1747,6 @@ class WorkspaceMiddleware:
             for floor in options["floors"]:
                 rows.append(await asyncio.to_thread(SOURCES.source, store, project_id, floor["source_id"]))
             SOURCES.check_file_scale(rows, options["scale"])
-        if len(self.tasks) >= 8:
-            raise PlanError("STORE_UNAVAILABLE", "التوليد مشغول حاليًا. حاول لاحقًا.")
         # FB-02: the path's ceiling is held in the money ledger before the request
         # is counted, the job written or any provider called; refused, or the
         # ledger silent, nothing starts. Released if the job does not start here.
