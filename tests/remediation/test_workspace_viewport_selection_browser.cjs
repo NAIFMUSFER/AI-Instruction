@@ -14,7 +14,7 @@ const CSS = `html,body{margin:0}#c{display:block;width:100vw;height:80vh}#acsLiv
 const JS = `
 import {installWorkspaceViewportSelection} from '/app/ui/workspace-viewport-selection.js';
 class Vector2 { constructor(){this.x=0;this.y=0;} }
-class Raycaster { setFromCamera(){} intersectObject(){return window.__hitMesh ? [{object:window.__hitMesh}] : [];} }
+class Raycaster { setFromCamera(){} intersectObject(){if(window.__hits)return window.__hits;return window.__hitMesh ? [{object:window.__hitMesh}] : [];} }
 class BoxHelper { constructor(mesh,color){this.source=mesh;this.color=color;this.name='';this.userData={};this.geometry={dispose(){}};this.material={dispose(){}};} }
 const THREE={Vector2,Raycaster,BoxHelper};
 const canvas=document.getElementById('c');
@@ -85,6 +85,27 @@ window.__bridge=installWorkspaceViewportSelection({THREE,renderer:{domElement:ca
         await page.evaluate(()=>window.ACS.workspace.select('bld_0.upper.bed1'));
         ok(name+' tree/inspector selection drives the same viewport highlight identity',await page.evaluate(()=>window.__scene.items.length===1&&window.__scene.items[0].source===window.__fixture.upper));
 
+        const slab = await page.evaluate(async()=>{
+          const top={object:{name:'FLOOR|F1|slab|9',parent:{worldToLocal:({x,z})=>({x:x-10,z})}},
+                     point:{clone:()=>({x:12,z:2})},face:{normal:{y:1}}};
+          window.__hits=[top,{object:window.__fixture.door}];
+          window.ACS.guest=true;
+          let card;
+          window.ACS.guestRoomCard={show:(selection,actions)=>{card={selection,actions};return true;}};
+          await window.__bridge.hitAt(50,50);
+          window.ACS.workspace.selected=null;
+          await card.actions.openInspector();
+          const inspected=window.ACS.workspace.selected;
+          top.point.clone=()=>({x:15,z:2});
+          const gap=await window.__bridge.hitAt(50,50);
+          top.face.normal.y=-1;
+          top.point.clone=()=>({x:12,z:2});
+          const underside=await window.__bridge.hitAt(50,50);
+          delete window.__hits;window.ACS.guest=false;
+          return {inspected,space:card.selection.room_id,level:card.selection.level_index,gap,underside};
+        });
+        ok(name+' upper slab opens its bedroom card and inspector',slab.inspected==='bld_0.upper.bed1'&&slab.level===1&&slab.space==='bed1');
+        ok(name+' a slab gap or underside cannot select the downstairs door',slab.gap===null&&slab.underside===null);
         await page.evaluate(()=>{window.__hitMesh=window.__fixture.visual;});
         const visualResult=await page.evaluate(()=>window.__bridge.hitAt(50,50));
         ok(name+' visual-only hit fails closed',visualResult===null);

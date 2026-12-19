@@ -11,6 +11,7 @@ import {
   canonicalWarehouseIdentityForMesh,
   parseWarehouseMeshAddress,
 } from '../render/warehouse-canonical-identity.js';
+import { covers } from '../core/room-shape.mjs';
 import { createTapTracker } from './tap-gesture.mjs';
 
 const OWNER_TYPES = new Set([
@@ -181,6 +182,17 @@ function collectMeshes(root) {
   return out;
 }
 
+// An unfinished floor uses one shared slab per storey. Its mesh has no
+// room id. Resolve the top face in plan coordinates and stop at this slab
+// even if the point is ambiguous, so a downstairs window cannot win the tap.
+function slabOwner(tag, point, building, bid) {
+  const level = levelForToken(building, tag.level_token);
+  const rooms = building?.floors?.[level?.template]?.rooms;
+  if (!level || !Array.isArray(rooms) || !Number.isFinite(point.x) || !Number.isFinite(point.z)) return null;
+  const owners = rooms.filter(r => r && asId(r.id) && covers(r, point.x, point.z));
+  return owners.length === 1 ? ownerSpaceSelection(tag, level, owners[0], bid) : null;
+}
+
 function visibleInHierarchy(obj) {
   let p = obj;
   while (p) { if (p.visible === false) return false; p = p.parent; }
@@ -244,7 +256,7 @@ export function installWorkspaceViewportSelection(deps={}) {
 
   // A guest gets a plain room card over the still-visible building; the
   // engineering inspector stays one explicit button away («تفاصيل هندسية»).
-  async function selectInWorkspace(selection, mesh) {
+  async function selectInWorkspace(selection, mesh, resolve) {
     if (!selection) return false;
     const card = window.ACS && window.ACS.guest ? window.ACS.guestRoomCard : null;
     if (card && typeof card.show === 'function') {
@@ -252,7 +264,7 @@ export function installWorkspaceViewportSelection(deps={}) {
       // A colour change may detach a repeated storey from its shared template.
       // Resolve the actual physical room again before opening its project.
       const inspectHit = () => {
-        const current = canonicalSelectionForMesh(mesh, late.lastBuilding, buildingId());
+        const current = resolve(late.lastBuilding, buildingId());
         if (!current || current.level_index !== selection.level_index || current.room_id !== selection.room_id) return false;
         return openInspector(current);
       };
@@ -297,9 +309,21 @@ export function installWorkspaceViewportSelection(deps={}) {
     const hits = raycaster.intersectObject(root, true) || [];
     for (const hit of hits) {
       if (!hit || !hit.object || !visibleInHierarchy(hit.object)) continue;
-      const selection = canonicalSelectionForMesh(hit.object, building, buildingId());
+      const tag = parseMeshTag(hit.object);
+      if (tag?.hit_kind === 'FLOOR' && tag.room_id === 'slab' && /^(?:shape_)?\d+$/.test(tag.tail[0])
+          && !effectivelyPresentationOnly(hit.object)) {
+        if (!(hit.face?.normal?.y > 0.99) || !hit.point?.clone || !hit.object.parent?.worldToLocal) return null;
+        const point = hit.object.parent.worldToLocal(hit.point.clone());
+        const resolve = (model, bid) => slabOwner(tag, point, model, bid);
+        const selection = resolve(building, buildingId());
+        // A shared slab must never receive a single room's colour change.
+        if (selection) await selectInWorkspace(selection, null, resolve);
+        return selection;
+      }
+      const resolve = (model, bid) => canonicalSelectionForMesh(hit.object, model, bid);
+      const selection = resolve(building, buildingId());
       if (!selection) continue;
-      await selectInWorkspace(selection, hit.object);
+      await selectInWorkspace(selection, hit.object, resolve);
       return selection;
     }
     return null;

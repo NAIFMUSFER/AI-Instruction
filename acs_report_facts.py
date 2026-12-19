@@ -653,7 +653,7 @@ def _room_rows(report):
             yield cells[name_col], values, floor
 
 
-_REQUIREMENT = ("ادني", "الحد", "لا يقل", "لا تقل", "يجب", "يلزم", "مطلوب", "يشترط", "اشتراط", "الكود",
+_REQUIREMENT = ("ادني", "لا يقل", "لا تقل", "يجب", "يلزم", "مطلوب", "يشترط", "اشتراط", "الكود",
                 "على الاقل", "علي الاقل", "كحد", "متطلب", "minimum", "at least")
 
 
@@ -668,7 +668,10 @@ def _clause(text, start, end):
 
 
 def _requirement(text, start, end):
-    return any(w in _clause(text, start, end) for w in _REQUIREMENT)
+    # «الحديقة» can be part of a room name. Only «الحد» as a word
+    # (or its dual/plural) states a limit.
+    clause = _clause(text, start, end)
+    return bool(re.search(r"الحد(?:ود|ين|ان)?\b", clause)) or any(w in clause for w in _REQUIREMENT)
 
 
 # A stair limit the report quotes («لا يزيد ارتفاع القائمة عن 19.6 سم») is not the stair drawn.
@@ -860,6 +863,14 @@ def mismatches(report, building):
         clause = _clause(text, match.start(), match.end())
         before = clause[:max(0, clause.find(match.group(0)))]
         if _requirement(text, match.start(), match.end()) or _stems(before) & _NOT_A_ROOM:
+            continue
+        # A room may be named «الصالة المطلة على الحديقة». The shared noun
+        # is not evidence that a depth stated for the garden is a room size.
+        # Keep checking explicit rooms in the same clause, including ones
+        # described by the garden they face.
+        if not (_stems(before) & _ROOM_WORDS) and re.search(
+                r"(?:^|\s)(?:ال)?(?:حديقه|فناء|حوش)(?: (?:ال)?(?:خلفي|امامي|جانبي)ه?)?$",
+                _name(before)):
             continue
         if not (_stems(before) & _ROOM_WORDS or tokens(before) & names):
             continue

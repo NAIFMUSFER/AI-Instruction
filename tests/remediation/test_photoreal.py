@@ -434,6 +434,16 @@ class Base(unittest.TestCase):
 
 
 class RequestToFal(Base):
+    def test_single_and_album_prompts_preserve_plain_window_views_without_assuming_a_pool(self):
+        for light in P.TIME_OF_DAY:
+            for reference in (False, True):
+                with self.subTest(light=light, reference=reference):
+                    text = P.prompt(light, reference=reference)
+                    self.assertNotIn("the pool", text)
+                    self.assertIn("Where a window has a plain background, keep it plain", text)
+                    self.assertIn("Never invent a landscape, skyline, neighboring structure, body of water or swimming pool", text)
+                    self.assertIn("Retain water features only where they are clearly visible in the source view", text)
+
     def test_the_view_goes_to_nano_banana_2_as_a_short_lived_signed_url_with_the_fixed_prompt(self):
         out = self.start()
         self.assertEqual(out["render"]["state"], "RUNNING")
@@ -456,7 +466,7 @@ class RequestToFal(Base):
         self.assertEqual((body["aspect_ratio"], body["sync_mode"], body["enable_web_search"]), ("16:9", False, False),
                          "1536 x 864 keeps its 16:9 framing; no paid web search")
         for words in ("exactly this building", "camera position, angle, lens and framing exactly",
-                      "number and position of the floors, windows, doors and stairs", "the pool and every site element",
+                      "number and position of the floors, windows, doors and stairs", "every site element exactly as shown",
                       "do not add, remove, move or resize anything", "materials, lighting, sky, vegetation and reflections",
                       "Preserve the exact roofline", "Never invent roof railings",
                       "Saudi Arabia and the Gulf", "golden-hour sunset", "Do not add any other buildings, people, text, "

@@ -250,6 +250,16 @@ class ReportFacts(unittest.TestCase):
                     self.assertAlmostEqual(fact["w"], w, places=3, msg=room["id"])
                     self.assertAlmostEqual(fact["d"], d, places=3, msg=room["id"])
 
+    def test_garden_depth_is_not_a_room_depth(self):
+        building = warehouse()
+        building["floors"]["level_0"]["rooms"][0]["name"] = "الصالة العائلية المطلة على الحديقة"
+        report = "تقصير العمق لتوفير حديقة خلفية بعمق ٦ م."
+        self.assertEqual(R.mismatches(report, building), [])
+        for subject in ("غرفة مطلة على الحديقة", "الصالة العائلية", "غرف الحديقة الخلفية"):
+            with self.subTest(subject=subject):
+                issues = R.mismatches(report + " " + subject + " بعمق 6.10 م.", building)
+                self.assertEqual([(i["kind"], i["stated"]) for i in issues], [("depth", "6.10")])
+
     def test_the_live_stale_report_is_caught_point_by_point(self):
         found = {(m["kind"], str(m["stated"]), str(m["actual"])) for m in R.mismatches(STALE_REPORT, warehouse())}
         self.assertEqual(found, {
