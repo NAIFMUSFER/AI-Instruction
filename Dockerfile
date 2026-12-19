@@ -72,6 +72,7 @@ COPY acs_site_admission.py ./
 COPY acs_brief_reader.py acs_brief_frame.py ./
 # ACS Designer (Managed Agents): the typology and healthcare packs ship as
 # read-only checks the designer agent runs on its own design in its sandbox.
+COPY acs_openai.py acs_openai_design.py acs_openai_draw.py ./
 COPY acs_agent_designer.py acs_designer_workspace.py acs_design_finisher.py acs_typology_common.py acs_typology_office.py acs_typology_retail.py ./
 COPY acs_typology_school.py acs_typology_mosque.py acs_typology_hotel.py acs_healthcare_program.py ./
 # Life-safety checks: uploaded to the designer and run on every import (audit ENG-01).

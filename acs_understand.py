@@ -1499,6 +1499,14 @@ def _call_llm_impl(description, model=None, max_tokens=None, truncate=True,
     # منه إلى ثالث ولا يعود إلى الأوّل. لا حلقة، ولا عودٌ ذاتيّ، ولا تصعيد.
     primary_cfg = PROV.primary()
     tel["fallback_attempted"] = False
+    import acs_openai as OA
+    if content is None and OA.enabled() and primary_cfg.provider == "anthropic":
+        import acs_ai_usage as USAGE
+        try:
+            return OA.text_request(sys_p, msgs[0]["content"], max_tokens, timeout_s, tel, USAGE.bill)
+        except OA.Unavailable as exc:
+            tel.update(fallback_attempted=True, fallback_reason=str(exc), fallback_provider="anthropic")
+            return _attempt(primary_cfg)
     try:
         return _attempt(primary_cfg)
     except E.AcsApiError as err:

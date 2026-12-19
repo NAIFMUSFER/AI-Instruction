@@ -1200,6 +1200,8 @@ def _job_view(row):
         # it: as many as the run's end counted (live QA 2026-11-30: «files: true»
         # with an empty list); a job from before that count says it had a session.
         checkpoint = row.get("checkpoint") or {}
+        if checkpoint.get("provider") in ("openai", "anthropic"):
+            view["job"]["provider"] = checkpoint["provider"]
         counted = checkpoint.get("files")
         view["job"]["files"] = counted > 0 if type(counted) is int else bool(checkpoint.get("session_id"))
         if DESIGNER.files_withheld(row):
@@ -1641,6 +1643,23 @@ class WorkspaceMiddleware:
             if not isinstance(inserted, list) or not inserted:
                 raise PlanError("STORE_UNAVAILABLE", "لم يصل تأكيد حفظ المهمة.")
             try:
+                import acs_openai as OA
+                if plan is None and OA.enabled():
+                    import acs_openai_design as OD
+                    try:
+                        task = asyncio.create_task(asyncio.to_thread(OD.start, store, row, references))
+                        try:
+                            started = await asyncio.shield(task)
+                        except asyncio.CancelledError:
+                            # Once launched the worker owns this hold, even
+                            # if the submitting browser disconnected.
+                            opened = bool(await task)
+                            raise
+                    except OA.Unavailable:
+                        pass  # local preflight only, no network request yet
+                    else:
+                        opened = True
+                        return _job_view(started)
                 checkpoint = await asyncio.to_thread(
                     DESIGNER.begin, project_id, job_id, command["brief"], None, actor_id,
                     None if DESIGNER.unlimited(actor_id) else DESIGNER.per_account_limit(), plan,
@@ -1955,7 +1974,9 @@ class WorkspaceMiddleware:
             elif action == "state":
                 SERVICE.checked_command(command, {"revision_id"})
                 result = await asyncio.to_thread(SERVICE.view, store, project_id, actor_id, command.get("revision_id"))
+                import acs_openai as OA
                 result["designer_enabled"] = DESIGNER.enabled(actor_id)
+                result["designer_text_provider"] = "openai" if OA.enabled() else "anthropic"
                 # The listed accounts (the owner, QA) have no daily limit; the page
                 # tells the limit only to the accounts it holds (QA 2026-11-29).
                 result["designer_unlimited"] = DESIGNER.unlimited(actor_id)

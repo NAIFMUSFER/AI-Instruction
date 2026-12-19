@@ -121,6 +121,9 @@ services:
       #                                          ANTHROPIC_API_KEY أعلاه)
       # التحويل عند عطل الرصيد معطّل افتراضياً — فعّله صراحةً إن أردته:
       #     ACS_LLM_FALLBACK_ON_BILLING = 1
+      # Text and full designs use OPENAI_API_KEY (Render secret) first in production.
+      # ACS_TEXT_PROVIDER=anthropic rolls back text traffic without a code change.
+      # The Anthropic-compatible provider below handles fallback and uploaded plans.
       - key: ACS_LLM_PROVIDER
         value: anthropic
       - key: ACS_LLM_MODEL

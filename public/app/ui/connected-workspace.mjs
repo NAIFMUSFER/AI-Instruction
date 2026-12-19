@@ -52,7 +52,7 @@ async function showDesignerModel(...args){return (await viewerRoute()).showDesig
 export const PLAN_TO_PROVIDER='تُرسل الصفحة المختارة لكل دور إلى Anthropic (مزوّد الذكاء الاصطناعي) للتصميم: من ملف PDF الصفحة المختارة وحدها لا الملف كله، والصورة كما هي، وملف DXF كاملًا مع صورة الجزء المختار؛ وتُحذف من Anthropic بعد انتهاء التصميم.';
 // Audit PDPL-05: a design from the description alone said nothing of where it goes.
 // public/privacy.html (section 2) says the same: the session stays at the provider.
-export const BRIEF_TO_PROVIDER='يُرسل وصفك إلى Anthropic (مزوّد الذكاء الاصطناعي) ليصمّم منه، وتبقى جلسة التصميم (وصفك وما يكتبه المصمم) عند Anthropic.';
+export const BRIEF_TO_PROVIDER='يُرسل وصفك النصّي إلى OpenAI. عند تعذّر بدء الطلب أو عند إرفاق مخطط يُستخدم Anthropic، وتبقى جلسة التصميم لديه عند استخدامه.';
 
 const $ = id => document.getElementById(id);
 // Live QA 2026-12-10: the project a tab opens stays that tab's on refresh (sessionStorage),
