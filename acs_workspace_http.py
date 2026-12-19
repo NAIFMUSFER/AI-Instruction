@@ -693,8 +693,9 @@ def _deliver_lost(store, project_id, row):
 # - a receipt still unwritten RELEASE_WAIT_S later is written here, what
 #   acs_release_dead_job would write, with the job's own member's token and only
 #   while its row is still RUNNING, so the next process finds the project free.
-# A design is never cut: its run lives in its Managed Agents session, which the next
-# process's polls and finisher advance (FB-23); it is not in RUNNING_RECEIPTS.
+# Remote design sessions continue across deployments. Locally running text
+# designs share the shutdown grace and never replay an interrupted request.
+# Neither is in RUNNING_RECEIPTS, which is for killable worker processes.
 # The worst case, with no signal seen (the drain begins at the lifespan shutdown):
 # HTTP_DRAIN_S + SHUTDOWN_GRACE_S + RELEASE_WAIT_S + RELEASE_WRITE_S, under
 # RENDER_SHUTDOWN_DELAY_S (tests/remediation/test_fb24_deploy_drain.py reads both files).
@@ -905,6 +906,12 @@ async def release_on_shutdown(tasks, grace=None, release_wait=None):
         if not pending or left <= 0:
             break
         await asyncio.wait(pending, timeout=left)
+    # A design may have launched in one of the admissions above. Wait only
+    # for the remaining grace. A timeout must never cancel a paid response.
+    import acs_openai_design as OD
+    designs = OD.pending()
+    if designs and left > 0:
+        await asyncio.wait([asyncio.wrap_future(job) for job in designs], timeout=left)
     cut = [job_id for job_id in list(RUNNING_RECEIPTS) if job_id not in CUT_JOBS]
     for job_id in cut:
         CUT_JOBS[job_id] = None
@@ -923,7 +930,7 @@ async def release_on_shutdown(tasks, grace=None, release_wait=None):
                                for job_id, (store, project_id) in left))
     marked = sum(1 for job_id in set(cut) | {job_id for job_id, _ in left} if CUT_JOBS.get(job_id))
     LOG.info("workspace_drain_finished", by=DRAIN["by"], cut=len(cut), marked=marked,
-             unwritten=len(RUNNING_RECEIPTS), seconds=round(time.monotonic() - DRAIN["since"], 1))
+             local_designs=len(OD.pending()), unwritten=len(RUNNING_RECEIPTS), seconds=round(time.monotonic() - DRAIN["since"], 1))
     return marked
 
 

@@ -14,6 +14,7 @@ import sys
 import tempfile
 import threading
 import time
+from concurrent.futures import Future
 from datetime import datetime, timezone
 
 import acs_openai as OA
@@ -103,6 +104,47 @@ def _update(store, row, **values):
             time.sleep(0.5 * (attempt + 1))
 
 
+# Unlike remote sessions these paid calls and their results live on this
+# process. Expose completion to the ASGI drain without blocking its event loop
+# or tying the worker to a browser connection.
+_ACTIVE = {}  # completion -> local job id
+_ACTIVE_LOCK = threading.Lock()
+
+
+def pending():
+    with _ACTIVE_LOCK:
+        return tuple(_ACTIVE)
+
+
+def running(job_id):
+    with _ACTIVE_LOCK:
+        return job_id in _ACTIVE.values()
+
+
+def _launch(store, row, body, references):
+    done = Future()
+    done.set_running_or_notify_cancel()
+
+    def finish():
+        with _ACTIVE_LOCK:
+            _ACTIVE.pop(done, None)
+        done.set_result(None)
+
+    def run():
+        try:
+            _run(store, row, body, references)
+        finally:
+            finish()
+
+    with _ACTIVE_LOCK:
+        _ACTIVE[done] = row["id"]
+    try:
+        threading.Thread(target=run, name="acs-text-design", daemon=True).start()
+    except Exception:
+        finish()
+        raise
+
+
 def start(store, row, references, *, pinned=False):
     """Called once, only after ledger reservation and the atomic job insert."""
     brief = row["resume_command"]["brief"]
@@ -121,8 +163,7 @@ def start(store, row, references, *, pinned=False):
             if pinned:
                 checkpoint["pinned"] = True
             _update(store, row, checkpoint=checkpoint, phase="LAYOUT")
-        threading.Thread(target=_run, args=(store, dict(row), body, references),
-                         name="acs-text-design", daemon=True).start()
+        _launch(store, dict(row), body, references)
     except Exception as exc:
         _SLOTS.release()
         if isinstance(exc, PlanError):
@@ -248,10 +289,38 @@ def deliver(store, row, text):
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         raise DW._refuse("DESIGNER_OUTPUT_INVALID") from None
     DW._life_safety_notes(building)
-    revision = DW.admit(store, project, actor, row, building)
-    _update(store, row, phase="SAVING", checkpoint=dict(row["checkpoint"], saved_revision=revision))
-    checkpoint = _render(store, row, revision, program, obj["report"])
-    _finish(store, row, state="SUCCEEDED", revision_id=revision, checkpoint=checkpoint, error_code=None)
+    try:
+        revision = DW.admit(store, project, actor, row, building)
+    except PlanError as exc:
+        if exc.code != "STORE_UNAVAILABLE":
+            raise
+        # The append could have committed before the store reply was lost.
+        # Only the job marker on this member's immutable revision proves it.
+        try:
+            revision = DW._saved_by_job(store, project, actor, row["id"])
+        except PlanError:
+            DW._warn("openai_design_append_unconfirmed", request_id=row["id"])
+            return  # a later poll checks again, without replaying the prompt
+        if not revision:
+            raise
+
+    # After the append, neither a missing drawing nor a lost receipt can
+    # turn the saved draft into a failed design. Rebuild files from the
+    # immutable revision on demand if the intermediate checkpoint was lost.
+    checkpoint = dict(row["checkpoint"], saved_revision=revision)
+    try:
+        _update(store, row, phase="SAVING", checkpoint=checkpoint)
+        checkpoint = _render(store, row, revision, program, obj["report"])
+    except Exception as exc:
+        checkpoint["files_error"] = True
+        DW._warn("openai_design_files_deferred", request_id=row["id"], cause=type(exc).__name__)
+    try:
+        _finish(store, row, state="SUCCEEDED", phase="SAVING", revision_id=revision,
+                checkpoint=checkpoint, error_code=None)
+    except Exception as exc:
+        # A later authenticated poll can recover by marker even if the last
+        # durable job phase was REVIEW (interrupted).
+        DW._warn("openai_design_end_deferred", request_id=row["id"], cause=type(exc).__name__)
 
 
 def _render(store, row, revision, program, report):
@@ -300,7 +369,7 @@ def interrupted(store, row):
     if not revision:
         return None
     checkpoint = dict(row["checkpoint"], files_error=True, saved_revision=revision)
-    update = dict(state="SUCCEEDED", revision_id=revision, checkpoint=checkpoint,
+    update = dict(state="SUCCEEDED", phase="SAVING", revision_id=revision, checkpoint=checkpoint,
                   finished_at=datetime.now(timezone.utc).isoformat(), error_code=None)
     DW._settle(store, DW._hold(job), checkpoint.get("cost_cents"))
     DW._patch(store, project, job, update)

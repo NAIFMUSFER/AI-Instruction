@@ -1723,7 +1723,14 @@ def advance(store, project_id, actor_id, row, client=None, now=None, reread=None
             from acs_workspace_http import WORKER_ID
             age = _age_s(row) or 0
             lost_worker = row.get("worker_id") and row["worker_id"] != WORKER_ID
-            if row.get("phase") == "SAVING" and (age > OD.MAX_AGE or (lost_worker and age > 180)):
+            # A local worker may have saved the revision but lost the last
+            # store reply. Look for its immutable job marker once it exits,
+            # even if the last checkpoint was REVIEW. A worker on another
+            # server may still be rendering so keep its recovery deadlines.
+            local_ended = row.get("worker_id") == WORKER_ID and not OD.running(job_id)
+            phase = row.get("phase")
+            if phase in ("SAVING", "REVIEW") and (local_ended or age > OD.MAX_AGE
+                                                    or (phase == "SAVING" and lost_worker and age > 180)):
                 saved = OD.interrupted(store, row)
                 if saved:
                     return saved
