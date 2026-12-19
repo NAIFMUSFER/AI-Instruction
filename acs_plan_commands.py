@@ -205,7 +205,7 @@ def _grader(workspace: PlanLockWorkspace, revision_id: str) -> dict | None:
 
 
 def _view_result(workspace: PlanLockWorkspace, action: str, revision_id: str,
-                 *, reference_revision_id: str | None = None) -> dict:
+                 *, reference_revision_id: str | None = None, state_packet=None) -> dict:
     report = workspace.review(revision_id)
     result = {
         "schema": SCHEMA,
@@ -224,7 +224,9 @@ def _view_result(workspace: PlanLockWorkspace, action: str, revision_id: str,
             # A design the independent grader rejected or did not finish (#2, 2026-12-01).
             **({"grader": grader} if (grader := _grader(workspace, revision_id)) else {}),
         },
-        "review_packet": build_review_packet(workspace, revision_id),
+        "review_packet": (state_packet(workspace, revision_id, report)
+                          if action == "state" and state_packet is not None
+                          else build_review_packet(workspace, revision_id)),
         "object_actions": _object_actions(workspace, revision_id),
     }
     if reference_revision_id is not None:
