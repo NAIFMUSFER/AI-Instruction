@@ -1275,6 +1275,7 @@ jobs:
             tests/remediation/test_warehouse_rooms_exceed.mjs \
             tests/remediation/test_dock_words.mjs \
             tests/remediation/test_setback_words.mjs \
+            tests/remediation/test_setback_paragraphs.mjs \
             tests/remediation/test_brief_plot.mjs \
             tests/remediation/test_brief_clauses.mjs \
             tests/remediation/test_brief_reader_ui.mjs \
