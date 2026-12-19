@@ -603,6 +603,16 @@ factory. Roles: use the role names of the matching ACS pack (bedroom,
 bathroom, living, majlis, dining, kitchen, corridor, entrance, lobby, stairs,
 elevator, office, open_office, meeting, classroom, prayer_hall, ward, consult,
 storage, parking, terrace, ...). Every repeated floor may share a template.
+For apartments assign every private room its flat's unit_id. Keep common
+spaces outside those units. Each flat opens independently to the shared
+landing. Size a shared stair with clear landings at least as deep as its
+flight is wide. Keep owner-requested stalls distinct from extra proposals.
+A room name or capacity by itself is not a layout. Draw requested items to
+scale in their rooms with aisles, including seats, service counters, display
+vehicles and work bays when requested. For a mosque allow shoe storage
+outside prayer rows. Report capacity that cannot be demonstrated as unverified.
+State street_width_m and the street side. When the frontage runs north to
+south, explain how frontage and depth map to x and z in meta.assumptions.
 Every room carries a "doors" list and a "windows" list (empty when it has none).
 A stair or lift room carries "core_id": the same id and the same rect on every
 floor it serves. In a warehouse or factory every room states "walls": "full" for

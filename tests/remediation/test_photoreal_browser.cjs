@@ -131,6 +131,19 @@ const stillPixels=page=>page.evaluate(async()=>{
   const before=await camera();
   await bar.locator('[data-lighting=sunset]').click();
   assert.equal(await bar.locator('[data-lighting=sunset]').getAttribute('aria-checked'),'true');
+  // Changing a cutaway to an exterior is a camera choice, never consent to spend.
+  await page.evaluate(()=>{
+    const host=document.getElementById('cwViewer');
+    host.acsCutaway=()=>true;
+    host.acsExterior=()=>{window.checkedExterior=true;return true;};
+  });
+  await bar.locator('.pr-go').click();
+  const cut=page.locator('dialog.pr-confirm[open]');
+  assert.ok((await cut.innerText()).includes('الدور مكشوف الآن'));
+  await cut.locator('button',{hasText:'اعرض الواجهة أولًا'}).click();
+  await page.waitForFunction(()=>window.checkedExterior===true);
+  assert.equal(await page.evaluate(()=>window.fake.calls.filter(c=>c.action==='start').length),0);
+  await page.evaluate(()=>{const host=document.getElementById('cwViewer');delete host.acsCutaway;delete host.acsExterior;});
   // Rule 5 (live QA 2026-12-02): the single image starts only once confirmed with its cost.
   await bar.locator('.pr-go').click();
   const sure=page.locator('dialog.pr-confirm[open]');await sure.waitFor();

@@ -165,6 +165,15 @@ check('a saved truck court uses its role and a long staff parking row respects t
   assert.deepEqual(layout.wall, [], 'a gate alone never implies a physical boundary wall');
 });
 
+check('a single measured parking stall stays one in the plan and in 3D', () => {
+  const layout = siteBandLayout({w: 24, d: 28, features: [
+    {kind: 'parking', rect: [.5, 0, 2.75, 5.5], bays: 1},
+    {kind: 'parking', rect: [18.5, 10, 5.5, 2.75], bays: 1},
+  ]});
+  assert.deepEqual(layout.surfaces.map(f => f.stalls), [1, 1]);
+  assert.deepEqual(layout.cars.map(c => [c.along, c.x, c.z]), [['z', 1.875, 2.75], ['x', 21.25, 11.375]]);
+});
+
 check('explicit parking bays take precedence over an inferred car orientation', () => {
   const layout = siteBandLayout({w: 20, d: 25, features: [
     {kind: 'parking', rect: [14.5, 11, 5.5, 5], stalls: [[14.5, 11, 5.5, 2.5], [14.5, 13.5, 5.5, 2.5]]},

@@ -97,7 +97,10 @@ export function siteBandLayout(site, rooms = []) {
       // Saved site surveys may supply the stall rectangles rather than a count.
       const bays = Array.isArray(f.stalls) && f.stalls.length && f.stalls.length <= 12 &&
         f.stalls.every(r => rectOf({rect: r}) && r[0] >= x && r[1] >= z && r[0]+r[2] <= x+rw+.001 && r[1]+r[3] <= z+rd+.001) ? f.stalls : null;
-      const stalls = bays?.length || Math.max(1, Math.min(12, Math.round(Number(f.stalls) || Math.floor(Math.max(rw, rd) / 2.5) || 1)));
+      // A designer may supply a single measured stall as bays:1. Dividing
+      // its 5.5 m depth by 2.5 produced two half spaces and no visible car.
+      const count = Number.isInteger(f.bays) && f.bays > 0 ? f.bays : 0;
+      const stalls = bays?.length || Math.max(1, Math.min(12, Math.round(count || Number(f.stalls) || Math.floor(Math.max(rw, rd) / 2.5) || 1)));
       out.surfaces.push({kind: 'parking', id: f.id || null, name: f.name || null, rect: rect.slice(), top: .04, floor, stalls});
       // Cars face the nearest gate: one in a wall running east-west (wider than deep) means cars
       // parked north-south, side by side along x; with no gate, along the longer side.

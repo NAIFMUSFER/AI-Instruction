@@ -581,16 +581,24 @@ export function attachPhotoreal(host,{projectId,revisionId=null,source='approved
   go.addEventListener('click',async()=>{
     if(working||enabled===false)return;
     const elsewhere=!!switchSource&&preferred!==source;
+    const openFloor=host.acsCutaway?.()===true;
+    const alternative=elsewhere?{label:'افتح '+MODEL_NAMES[preferred]+' أولًا',value:'move'}:
+      openFloor?{label:'اعرض الواجهة أولًا',value:'exterior'}:null;
     const choice=await confirmDialog('صورة واقعية بالذكاء الاصطناعي',dialog=>{
       el('p','تُرسل لقطة العرض كما تراه الآن إلى خدمة خارجية لمعالجة الصور لتصير صورة واقعية للعرض فقط، ولا يتغيّر تصميمك.',dialog);
+      if(openFloor)el('p','الدور مكشوف الآن. قد تضيف الصورة سقفًا من عندها. لصورة خارجية اعرض الواجهة أولًا، ثم راجع الزاوية قبل الإرسال.',dialog,'pr-line');
       if(elsewhere)el('p','تراه الآن من '+MODEL_NAMES[source]+'، والالتقاط المختار من '+MODEL_NAMES[preferred]+'. ابدأ الصورة مما تراه الآن، أو افتح '+MODEL_NAMES[preferred]+' أولًا لتضع الكاميرا فيه (لا يُرسل شيء).',dialog,'pr-line');
       el('p','الإضاءة: '+(LIGHT_NAMES[lighting]||''),dialog,'pr-line');
       el('p','التكلفة التقريبية: نحو '+money(prices.image)+' للصورة، '+FREE+'.',dialog,'pr-line pr-cost');
       if(!unlimited&&Number.isInteger(remaining))el('p','متبقٍّ لك اليوم: '+String(remaining)+(perDay?' من '+String(perDay):'')+' صورة.',dialog,'pr-line');
       return ()=>'here';
-    },'ابدأ الصورة',elsewhere?{label:'افتح '+MODEL_NAMES[preferred]+' أولًا',value:'move'}:null);
+    },'ابدأ الصورة',alternative);
     if(!choice||working)return;
     if(choice==='move'){await moveTo('single');return;}
+    if(choice==='exterior'){
+      say(host.acsExterior?.()?'راجع الواجهة ثم اضغط زر الصورة حين تكون جاهزًا.':'تعذّر فتح الواجهة. لم تُرسل أي لقطة.');
+      return;
+    }
     working=true;sync();
     try{await single();}catch(e){refused(e);}
   });

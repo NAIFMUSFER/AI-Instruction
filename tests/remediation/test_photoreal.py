@@ -440,6 +440,7 @@ class RequestToFal(Base):
                 with self.subTest(light=light, reference=reference):
                     text = P.prompt(light, reference=reference)
                     self.assertNotIn("the pool", text)
+                    self.assertIn("An open cutaway is intentional", text)
                     self.assertIn("Where a window has a plain background, keep it plain", text)
                     self.assertIn("Never invent a landscape, skyline, neighboring structure, body of water or swimming pool", text)
                     self.assertIn("Retain water features only where they are clearly visible in the source view", text)
