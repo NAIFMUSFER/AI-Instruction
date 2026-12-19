@@ -850,6 +850,14 @@ a:focus,button:focus,input:focus,select:focus,textarea:focus{outline-color:var(-
   border-radius:6px;color:var(--ws-txt);padding:3px 7px;font:inherit}
 .ws-tag{font-size:12px;padding:2px 5px;border-radius:4px;border:1px solid var(--ws-line);
   color:var(--ws-dim);flex:0 0 auto;white-space:nowrap}
+/* القيم المنسوخة من النموذج تظل كاملة وقابلة للتحديد حتى في لوحة الهاتف. */
+#wsInsp .ws-sec h4{letter-spacing:normal;text-transform:none;color:var(--ws-txt);font-size:14px}
+#wsInsp .ws-f{grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:6px 10px;line-height:1.5;padding:5px 0}
+#wsInsp .ws-f .v{flex-wrap:wrap;gap:3px 6px;justify-content:flex-start}
+#wsInsp .ws-f .k,#wsInsp .ws-f .v span,#wsInsp .ws-note-dim{
+  min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;overflow:visible}
+#wsInsp .ws-f .v>span:first-child{user-select:text;unicode-bidi:isolate;font-variant-numeric:tabular-nums}
+#wsInsp .ws-f[data-ws-key="id"] .v,#wsInsp [data-ws-field="model_hash"] .v{font-size:12px}
 .ws-tag.derived{border-color:#3b3f7a;color:#a5b4fc}
 .ws-tag.unknown{border-color:#5b4a1f;color:#fcd34d}
 .ws-tag.display{border-color:#3f5b4a;color:#86efac}

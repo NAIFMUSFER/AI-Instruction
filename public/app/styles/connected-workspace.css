@@ -782,8 +782,7 @@ body.acs-member-open #designWorkspace[hidden] > :not(dialog):not(#cwToast) { dis
 
 /* One question at a time in the native top layer, including in the guest editor.
    Scroll the middle section independently on short screens or with a keyboard. */
-#guestSoftwareStudio #guestClarifications .cw-ask,
-#guestSoftwareStudio #guestClarifications .cw-ask-start {
+#guestSoftwareStudio :is(#guestClarifications,#guestSoftwareSubmit) {
   --ui-primary:var(--gs-review-link); --ui-on-primary:var(--gs-review-paper);
   --ui-text-2:var(--gs-review-ink); --ui-field:var(--gs-review-paper); --ui-border:var(--gs-review-line);
 }
@@ -836,7 +835,11 @@ body.acs-member-open #designWorkspace[hidden] > :not(dialog):not(#cwToast) { dis
 
 /* The same next action for a guest in either renderer. Hidden by the
    review state, not a destructive change to the local submit control. */
-#guestClarifications[data-account] ~ :is(#genText,#guestSoftwareSubmit) { display:none!important; }
+#guestClarifications[data-account]:not([data-building-only]) ~ :is(#genText,#guestSoftwareSubmit) { display:none!important; }
+:is(body,#guestSoftwareStudio) #guestClarifications[data-building-only] ~ :is(#genText,#guestSoftwareSubmit) {
+  color:var(--ui-primary); border:1px solid currentColor; background:var(--ui-field);
+}
+#guestClarifications .cw-guest-limit { padding:8px 12px; border-inline-start:3px solid currentColor; font-weight:600; }
 :is(body,#guestSoftwareStudio) #guestClarifications a.cw-guest-continue {
   display:flex; align-items:center; justify-content:center; min-height:48px; margin-block:10px 0; padding:8px;
   border-radius:10px; color:var(--ui-link); font-weight:700; text-align:center; text-underline-offset:4px;

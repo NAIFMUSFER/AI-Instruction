@@ -527,7 +527,7 @@ def row_ends(rows,weights,width,start,stop,floors,wall_t=0.2,digits=None):
     return ends_of([fixed[i] if i in fixed else rest*weights[i]/share for i in range(len(rows))])
 
 
-def clear_size(building,room):
+def clear_size(building,room,*,_walls_by_template=None):
     """(w, d, True): a room's sides clear between the finished inside faces of its
     walls (acs_room_dimensions), the size acs_room_minimums.json is a floor for;
     (w, d, False) its wall-centreline sides when its walls cannot be read."""
@@ -538,7 +538,7 @@ def clear_size(building,room):
         except ImportError:
             cw,cd=_clear_in_sandbox(building,room)
         else:
-            cw,cd=RD.clear_room_size(room,building)
+            cw,cd=RD.clear_room_size(room,building,_walls_by_template=_walls_by_template)
         mine=min(cw,cd)
         if not (math.isfinite(cw) and math.isfinite(cd) and 0<mine<=min(w,d)+EPS):raise ValueError('clear side')
         return cw,cd,True
@@ -574,7 +574,7 @@ def too_narrow(building,room,minimum):
     return short_side(building,room)[0]<minimum-EPS
 
 
-def below_minimum(building,room,row=None):
+def below_minimum(building,room,row=None,*,_walls_by_template=None):
     """(narrow, small, clear w, clear d, clear?) of a room below its row of
     acs_room_minimums.json (minimum_of): its clear short side under the row's width,
     its clear area (to the centimetre² the note states) under the row's area; None
@@ -585,7 +585,7 @@ def below_minimum(building,room,row=None):
     width,area=row.get('min_width_m'),row.get('min_area_m2')
     floor=max(width or 0,math.sqrt(area) if area else 0)
     if min(room['rect'][2],room['rect'][3])>=floor+2:return None
-    w,d,clear=clear_size(building,room)
+    w,d,clear=clear_size(building,room,_walls_by_template=_walls_by_template)
     narrow=width is not None and min(w,d)<width-EPS
     small=area is not None and round(w*d,2)<area-EPS
     return (narrow,small,w,d,clear) if narrow or small else None
@@ -647,6 +647,7 @@ def narrow_rooms(building):
     corridor ...) below their row of acs_room_minimums.json; a habitable room is
     room_quality's (#7, it blocks)."""
     out=[]
+    walls_by_template={}
     for template,floor in (building.get('floors') or {}).items():
         for room in (floor.get('rooms') or []) if isinstance(floor,dict) else []:
             if not isinstance(room,dict):continue
@@ -654,7 +655,7 @@ def narrow_rooms(building):
             row=minimum_of(room)
             if row is None or role in HABITABLE_WIDTH or not isinstance(rect,list) or len(rect)!=4 \
                     or not all(isinstance(v,(int,float)) and math.isfinite(v) for v in rect):continue
-            short=below_minimum(building,room,row)
+            short=below_minimum(building,room,row,_walls_by_template=walls_by_template)
             if short:
                 name=room.get('name') if isinstance(room.get('name'),str) and room['name'].strip() else room.get('id')
                 out.append({'code':'ROOM_TOO_NARROW','room_ref':[template,room.get('id')],'severity':'advisory',
@@ -751,6 +752,7 @@ def room_quality(building,accepted=frozenset(),transcription=False):
     blocking,advisory=[],[]
     if not residential(building):
         return blocking,advisory
+    walls_by_template={}
     for template,rooms in _rooms_of(building):
         for room in rooms:
             role=str(room.get('role') or '').lower();rid=str(room.get('id'))
@@ -776,7 +778,7 @@ def room_quality(building,accepted=frozenset(),transcription=False):
                         '؛ أضف نافذة.' if role in WINDOW_REQUIRED else ' (ملاحظة: المطبخ والطعام يُفضَّل لهما ضوء وتهوية طبيعيان).',
                         role in WINDOW_REQUIRED)
             row=minimum_of(room) if role in HABITABLE_WIDTH else None
-            short=below_minimum(building,room,row) if row else None
+            short=below_minimum(building,room,row,_walls_by_template=walls_by_template) if row else None
             if short:
                 later=(_approved_review.get() and ('ROOM_TOO_NARROW',template,rid) not in accepted
                        and not held_before(building,room))

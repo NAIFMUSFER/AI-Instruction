@@ -601,7 +601,8 @@ def serialise_ifc(exchange, generated_at=None, extension=None):
 
     ``extension`` (optional) writes further products before the storey
     relations: ``extension.write(f, refs)``. ``refs["contained"]`` holds the
-    physical elements of each storey, never a space. A space may carry
+    physical elements of each storey, never a space. Site products may use
+    the site and site_placement references for their own containment. A space may carry
     ``base_offset`` (its floor above the storey) and ``floor_elevation``; both
     are absent from build_exchange's own output, so its bytes do not change.
 
@@ -863,6 +864,7 @@ def serialise_ifc(exchange, generated_at=None, extension=None):
 
     if extension is not None:
         extension.write(f, {"guid": guid, "owner": owner, "context": ctx, "building": bldg,
+                            "site": site, "site_placement": site_pl,
                             "storey_placements": dict(storey_pl), "contained": contained,
                             "spaces": dict(space_refs)})
 

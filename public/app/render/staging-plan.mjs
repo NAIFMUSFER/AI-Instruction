@@ -1096,3 +1096,41 @@ export function stageBuilding(building,{lightsOnly=false}={}){
   const illustrative=rooms.some(r=>r.items.some(i=>i.illustrative));
   return{version:STAGING_PLAN_VERSION,buildingType,rooms,illustrative,site:lightsOnly?[]:stageSite(building?.site?.features||[])};
 }
+
+// A pool in some villas is a source space, not a second site feature.
+// Match the spelling in acs_plan_drafting. Names often describe the view
+// from the lounge, and roof_deck is a storey, not poolside timber.
+
+export const surfaceColours = {pool:'#bfe3ee',deck:'#e3cfae'};
+
+export function roomSurface(room){
+  const walls=room?.walls;
+  if(!(walls==='none'||Array.isArray(walls)&&!walls.length)||room.bays?.length||room.chamfers?.length)return null;
+  const role=String(room.role??'').trim().toLowerCase().replace(/[ -]/g,'_');
+  if(role==='pool'||role==='swimming_pool')return 'pool';
+  if(role==='deck'||role==='pool_deck')return 'deck';
+  return null;
+}
+
+export function surfaceOverlap([x,z,w,d],[a,b,u,v]){
+  return Math.max(x,a)<Math.min(x+w,a+u)-.0025&&Math.max(z,b)<Math.min(z+d,b+v)-.0025;
+}
+const measuredSurface=r=>Array.isArray(r)&&r.length===4&&r.every(Number.isFinite)&&r[2]>0&&r[3]>0;
+export function openSurfaces(model,{includeCustom=false,siteKind=f=>f.kind||f.role}={}){
+  const ground=model?.levels?.find?.(l=>l?.index===0&&l.kind!=='roof');
+  const rooms=model?.floors?.[ground?.template]?.rooms;
+  if(!ground||!Array.isArray(rooms))return [];
+  const items=[];
+  for(const r of rooms){
+    const kind=roomSurface(r);
+    if(!kind||!measuredSurface(r.rect)||r.id==null)continue;
+    const custom=Boolean(r.floor_color||r.floor_finish||r.floor_material);
+    if(custom&&!includeCustom)continue;
+    // The site's own basin or deck already has a finish at this location.
+    if(['features','garden'].some(key=>Array.isArray(model.site?.[key])&&model.site[key].some(f=>
+      measuredSurface(f?.rect)&&siteKind(f)===kind&&surfaceOverlap(f.rect,r.rect))))continue;
+    if(!items.some(other=>other.kind===kind&&surfaceOverlap(other.rect,r.rect)))
+      items.push({id:String(r.id),kind,rect:r.rect.slice(),custom});
+  }
+  return items;
+}

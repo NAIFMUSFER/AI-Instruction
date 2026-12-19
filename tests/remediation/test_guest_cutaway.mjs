@@ -198,7 +198,7 @@ change(pairLeaves[0].name,'self','#906c46',pairLeaves[0]);
 assert.equal(pairA.doors[0].color,'#906c46');assert.equal(pairB.doors[0].color,'#906c46');
 console.log('PASS selected physical leaf finish persists on both matched canonical host records');
 
-const {guestFrameScheduler}=await import('../../public/app/render/guest-presentation.mjs');
+const {guestFrameScheduler,guestRenderLoop}=await import('../../public/app/render/guest-presentation.mjs');
 assert.equal(typeof guestFrameScheduler,'function','a static public model must stop submitting frames');
 {
  let available=true,moving=false,drawn=0,sequence=0,damping=0;
@@ -252,7 +252,7 @@ function orbitIdleFixture(width,pointerType,frameMs,oldDamping=false){
   orbit.target.set(10,5.475,12.5);orbit.update();
   // Round 5: the frame also turns the north marker of the view from above (render/north-marker.mjs);
   // this camera looks across, so it is never made here.
-  const state={orbit,camera,guestFrameScheduler,keepGuestAboveGrade,createNorthMarker,planNorthDeg,lastBuilding:null,
+  const state={orbit,camera,guestFrameScheduler,guestRenderLoop,keepGuestAboveGrade,createNorthMarker,planNorthDeg,lastBuilding:null,
     guestViewport:()=>({top:0,height}),
     performance:{now:()=>clock},window:{ACS:{guest:true}},
     document:{hidden:false,querySelector:()=>null,body:{classList:{contains:name=>classes.has(name)}}},

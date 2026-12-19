@@ -68,6 +68,46 @@ ASKED = [
     ("a villa with a domed majlis, a gable roof, a double-height living room and an L-shaped staircase",
      [("domed", "dome"), ("gable roof", "pitched_roof"), ("double-height", "double_height"),
       ("L-shaped staircase", "stair_form")]),
+    # Independent owner descriptions. Assert the quoted text, including digits,
+    # combining marks, joining letters and order, on both sides of the API.
+    ("🌿 بيت ريفي بردهة رئيسية بارتفاع ٤ طوابق وكُوّةٍ سقفيّةٍ فوق الدرج",
+     [("ردهة رئيسية بارتفاع ٤ طوابق", "interstorey_void"), ("كُوّةٍ سقفيّةٍ", "roof_window")]),
+    ("صالة الجلوس العائلية بارتفاع طابقين فوقها نوافذ في السقف",
+     [("صالة الجلوس العائلية بارتفاع طابقين", "double_height"), ("نوافذ في السقف", "roof_window")]),
+    ("سلالم زجاجية معلقة عند البهو، وفوق القاعة سقف معدني منشاري",
+     [("سلالم زجاجية معلقة", "stair_form"), ("سقف معدني منشاري", "folded_roof")]),
+    ("مسبح تحته مخزن، ومعه شلّال صغير وبيرغولا، وبالمدخل نافورتان",
+     [("شلّال", "waterfall"), ("بيرغولا", "pergola"), ("نافورتان", "fountain")]),
+    ("الجناح بتسقيف زجاجي مع كواسر الشمس وأشرعة تظليل",
+     [("تسقيف زجاجي", "glass_roof"), ("كواسر الشمس", "sun_breaker"), ("أشرعة تظليل", "tensile_shade")]),
+    ("سوق فيه سلم كهربائي وفواصل خشبية قابلة للطي وجسر للمشاة",
+     [("سلم كهربائي", "escalator"), ("فواصل خشبية قابلة للطي", "moving_partition"), ("جسر للمشاة", "footbridge")]),
+    ("مسرح بمقاعد متدرجة وحديقة عمودية مع زراعة الأسطح",
+     [("مقاعد متدرجة", "tiered_seating"), ("حديقة عمودية", "living_wall"), ("زراعة الأسطح", "green_roof")]),
+    ("على موقع منحدر من الشمال مع ساتر ترابي عند الحد",
+     [("موقع منحدر", "site_slope"), ("ساتر ترابي", "earth_berm")]),
+    ("أحتاج تفاصيل التسليح ومخططات السباكة مع توزيع غرف البيت",
+     [("تفاصيل التسليح", "structural_design"), ("مخططات السباكة", "services_design")]),
+    ("بدون: نافورة، جسر مشاة، قبة. والمطلوب برجولة فقط", [("برجولة", "pergola")]),
+    ("ما أبي غير شلال بدلاً من نافورة", [("شلال", "waterfall")]),
+    ("ما نحتاج درج معلق لكن نبي شباك سقفي", [("شباك سقفي", "roof_window")]),
+    ("أبي نافورة بالحوش، والمدخل بدون نافورة", [("نافورة", "fountain")]),
+    ("أبي نافورة بالحوش، لكن بدون نافورة عند المدخل", [("نافورة", "fountain")]),
+    ("أبي نافورة، وشلال مستقبلاً", [("نافورة", "fountain")]),
+    ("تصميم بحديقة وببرجولة وبدرج طاير", [("برجولة", "pergola"), ("درج طاير", "stair_form")]),
+    ("أبغى جدران خضراء مزروعة بالزهور، وسطح أخضر مشجر",
+     [("جدران خضراء مزروعة", "living_wall"), ("سطح أخضر مشجر", "green_roof")]),
+    ("فرق مناسيب الموقع كبير، وبهو استقبالي بارتفاع طابقين",
+     [("فرق مناسيب الموقع", "site_slope"), ("بهو استقبالي بارتفاع طابقين", "double_height")]),
+    ("قبة ودرج مستقيم", [("قبة", "dome"), ("درج مستقيم", "stair_form")]),
+    ("لا تنسى السلم الكهربائي", [("السلم الكهربائي", "escalator")]),
+    ("بدون حذف البرجولة", [("البرجولة", "pergola")]),
+    ("No skylights but a floating staircase and a roof window",
+     [("floating staircase", "stair_form"), ("roof window", "roof_window")]),
+    ("Do not remove the pergola. Add a garden fountain instead of a waterfall.",
+     [("pergola", "pergola"), ("garden fountain", "fountain")]),
+    ("Use a saw-tooth roof with solar fins and operable glass partitions",
+     [("saw-tooth roof", "folded_roof"), ("solar fins", "sun_breaker"), ("operable glass partitions", "moving_partition")]),
 ]
 # Ruled out, or not the element at all.
 NOT_ASKED = [
@@ -84,6 +124,40 @@ NOT_ASKED = [
     "فيلا بقبو ومسبح وحديقة وميزانين",            # drawn: a basement, a pool, a garden, a mezzanine
     "سقف مزدوج للعزل",
     "فيلا بدرج حلزوني",                           # a shape (stated_shape), not listed twice
+    "مبنى سكني بارتفاع أربعة أدوار، الدور الأول مفتوح",
+    "أرض عشرين في خمسة وعشرين وحديقة بفناء داخلي مفتوح للسماء ومنور",
+    "مسبح داخلي ضحل ومسبح بالحوش وقبو مواقف ومنحدر للسيارات وميزانين",
+    "أحتاج سور ببوابة وموقف مع مظلة سيارات ودرجات للمدخل ومنحدر للكراسي",
+    "مجلس منخفض وجلسة غائرة، ومكتب عائلي مع حديقة خارجية",
+    "مسجد باتجاه القبلة، بهو ومدخلان وأبواب زجاجية منزلقة",
+    "قاعة محاضرات كبيرة وكراسي عادية، والمدرج في البرنامج خمسون طالبًا",
+    "درج بقلبتين متعاكستين ومصعد، وأبواب قابلة للطي وقواطع ثابتة",
+    "أبي سقف أبيض وجدار أخضر ودهان السطح أخضر فاتح وحديقة بالوسط",
+    "مصنع وفيه سير ناقل، مستودع وباب متحرك وسلة معلقة",
+    "غرفة كهرباء وغرفة تكييف على السطح، ومخطط معماري مع توزيع الأثاث",
+    "مخزن أدوات السباكة وبلكونة مطلة على مصلى ذي جدار زجاجي",
+    "منحدر المدخل مناسب للوصول، والأرض مستوية",
+    "ما ودي ببرجولة ولا نوافير",
+    "ما نحتاج درج خشبي معلق",
+    "لا أحتاج فتحة سقفية",
+    "ما أبي نافورة أو شلال",
+    "كل شيء إلا الحديقة العمودية",
+    "بدون:\n- كاسرات شمس\n- جسر مشاة\n- فتحات سقفية",
+    "مظلة قماش غير مطلوبة",
+    "نافورة ثم ألغ النافورة",
+    "أريد نافورة ولكن لا أريد نافورة",
+    "أبي برجولة، بل بدون البرجولة",
+    "بدون جسر مشاة أو درج خشبي معلق أو شلال أو نافورة",
+    "فتحات بين الأدوار للمصعد، وفتحات كبيرة بين الأدوار للسلالم",
+    "برجولة مستقبلاً إن أمكن",
+    "حط نافذة عادية بدل القبة",
+    "a two-storey building, with a ramp, a gate and a carport",
+    "sliding glass doors, a green wall colour, ordinary lighting and stairs",
+    "avoid a pergola or a waterfall",
+    "remove the roof window",
+    "A pergola. Delete the pergola.",
+    "do not add an escalator",
+    "no structural drawings or electrical plans",
 ]
 
 
@@ -146,7 +220,11 @@ class TheOwnerAsksForAnElement(unittest.TestCase):
 
     def test_the_words_say_what_is_drawn_instead_in_plain_arabic(self):
         self.assertEqual([f["key"] for f in BC.UNSUPPORTED_WORDS],
-                         ["dome", "pitched_roof", "double_height", "mashrabiya", "glass_roof", "stair_form"])
+                         ["dome", "pitched_roof", "double_height", "mashrabiya", "glass_roof", "stair_form",
+                          "interstorey_void", "roof_window", "folded_roof", "pergola", "tensile_shade", "sun_breaker",
+                          "escalator", "moving_partition", "tiered_seating", "green_roof", "living_wall", "site_slope",
+                          "earth_berm", "fountain", "waterfall", "footbridge", "structural_design", "services_design"])
+        self.assertEqual(set(SHOWN), {key for _, pairs in ASKED for _, key in pairs})
         for f in BC.UNSUPPORTED_WORDS:
             for text in (f["shown"], f["note"], f["name"]):
                 with self.subTest(text=text):
@@ -182,6 +260,67 @@ class TheOwnerAsksForAnElement(unittest.TestCase):
 
 
 class ThePageReadsTheSameWords(unittest.TestCase):
+    def test_each_feature_in_requests_exclusions_and_lists(self):
+        # Exercise just the shared scope reader across the full matrix. The
+        # owner examples above and the mixed project below use full extract().
+        words = ["قبة", "سقف جملون", "بهو وسطي بارتفاع ثلاثة أدوار", "صالة معيشة بارتفاع دورين",
+                 "مشربيات", "سكاي لايت", "سلم معلق", "جسور مشاة", "ساتر ترابي", "أرض فيها انحدار",
+                 "سقف مزروع", "حديقة عمودية", "سلم كهربائي", "جدار متحرك", "أشرعة تظليل", "سقف منحوت",
+                 "مقاعد مدرجة", "مخطط إنشائي", "تصميم السباكة", "فتحة سقفية", "شلال", "نافورة",
+                 "برجولة", "كاسرات شمس"]
+        excluded = [
+            "بدون {}", "لا نبي {}", "لا أريد {}", "ما ودي ب{}", "لا تضيف {}", "لا تسوي لي {}",
+            "مو لازم {}", "ما أبي {}", "أريد الحديقة بدل {}", "ما أبي في الموقع أي {}",
+            "بدون: {}, قبو", "استغنينا عن {}", "احذف {}", "شيل {}", "خل البيت من دون {}",
+            "كل شي إلا {}", "{} مو ضروري", "{} غير مطلوبة", "{} لاحقًا", "مَـا\u200cأَبِي {}",
+            "ما نبغى مصعد أو مسبح أو قبو أو {}", "المطلوب حديقة بدلاً من {}",
+        ]
+        requested = [
+            "أبي {}", "فيلا مع {}", "بدون قبو، نحتاج {}", "بدون قبو ومع {}", "ما أبي إلا {}",
+            "لا تنسى {}", "لا مانع من {}", "لا بد من {}", "لا أبي مسبح وأبي {}",
+            "بدون قبو لكن مع {}", "حديقة من غير مواقف وأضف {}", "بيت خلفه حديقة وبه {}، ومصعد مستقبلاً",
+            "ما نحتاج موقف أو قبو ومع {}", "🧱 مـا نبي: قبو، ومطلوب {}", "🏠 بيت على أرض ١٨ × ٣٢٫٥ متر، و{}",
+        ]
+        briefs, rows = [], []
+        for asked, templates in [(False, excluded), (True, requested)]:
+            for template in templates:
+                for word in words:
+                    text = template.format(word)
+                    reader = BC._Reader(text)
+                    BC._features(reader)
+                    self.assertEqual([r["label"] for r in reader.rows], [word] if asked else [], text)
+                    briefs.append(text)
+                    rows.append(reader.rows)
+        self.assertEqual({r["expected"] for group in rows for r in group}, set(SHOWN))
+        form = {"brief": VILLA, "type": "residential", "width": "20", "depth": "20", "levels": "1", "rows": []}
+        browser = node(PAGE, {"briefs": briefs, "form": form})["rows"]
+        self.assertEqual(len(browser), len(rows))
+        for text, page, server in zip(briefs, browser, rows):
+            self.assertEqual(page, server, text)
+
+    def test_mixed_scope_at_confirmation_and_review(self):
+        base = "فيلا على أرض ٢٠ × ٢٥ م، دورين، سور وبوابة، مسبح وحديقة"
+        text = base + "، مع مظلة قماش ونافورة، بدون شلال"
+        form = {"brief": text, "type": "residential", "width": "20", "depth": "25", "levels": "2", "rows": []}
+        page = node(PAGE, {"briefs": [text], "form": form})
+        rows = BC.extract(text)
+        expected = [{"label": "مظلة قماش", "shown": SHOWN["tensile_shade"]},
+                    {"label": "نافورة", "shown": SHOWN["fountain"]}]
+        self.assertEqual(page["rows"][0], features(rows))
+        self.assertEqual(page["notDone"], expected)
+        held = DW.held_rows({"action": "design_rows", "brief": text})
+        self.assertEqual([x for x in held if x.get("advisory")], [dict(x, advisory=True) for x in expected])
+        self.assertEqual(BC.not_done(rows, drawing=True), expected)
+        self.assertEqual([r for r in rows if r["metric"] != BC.FEATURE_METRIC], BC.extract(base))
+        self.assertEqual(BC.not_done(BC.extract(base)), [])
+        model = house()
+        before = copy.deepcopy(model)
+        blocking, notes = BC.check(model, rows, text)
+        self.assertEqual(model, before)
+        self.assertEqual(blocking, BC.check(model, BC.extract(base), base)[0])
+        self.assertEqual([n["severity"] for n in notes if n["code"] == BC.FEATURE_CODE],
+                         ["advisory", "advisory"])
+
     def test_the_generated_module_is_the_servers_list(self):
         built = subprocess.run([sys.executable, "tools/build_unsupported_words.py", "--check"], cwd=ROOT)
         self.assertEqual(built.returncode, 0, "public/app/generated/unsupported-words.mjs is the server's list")

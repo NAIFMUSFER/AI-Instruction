@@ -191,6 +191,10 @@ def ground_level(site):
 
 
 DEFAULT_GROUND_TOP = -0.1   # the approved 3D's ground top when the site states none (acs_compiler)
+# Material and surface height above the ground. The compiler and IFC marking
+# exporter must agree on the surface that carries the parking paint.
+SITE_SURFACES = {"paving": ("paving", 0.02), "deck": ("deck_wood", 0.03), "green": ("grass", 0.04)}
+STALL_PAINT_H_M = 0.006
 
 
 def ground_top(site):
@@ -595,6 +599,25 @@ def access_layout(site, *, review=False):
         return {}
     return {"walls": walls, "height_m": height if walls else None, "thickness_m": t if walls else None,
             "gates": gates, "stalls": stalls, "problems": problems}
+
+
+def stall_paint(stall, ground, plan):
+    """Base elevation and four disjoint paint strips inside a measured stall.
+
+    Use the highest enclosing surface, including an explicit +0.00 landing
+    over lower ground. Paint thickness is a drawing convention.
+    """
+    x, z, w, d = stall
+    t = min(.075, w / 4, d / 4)
+    base = ground
+    for surface in plan:
+        if surface["kind"] not in SITE_SURFACES:
+            continue
+        a, b, width, depth = surface["rect"]
+        if a <= x and b <= z and a + width >= x + w - 1e-6 and b + depth >= z + d - 1e-6:
+            base = max(base, ground + SITE_SURFACES[surface["kind"]][1], surface.get("level_m", ground))
+    return base, ((x, z, w, t), (x, z + d - t, w, t),
+                  (x, z + t, t, d - 2*t), (x + w - t, z + t, t, d - 2*t))
 
 
 _ACCESS_NOTES = {

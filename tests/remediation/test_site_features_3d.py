@@ -251,6 +251,20 @@ class SiteFeaturesIn3D(unittest.TestCase):
         self.assertEqual({row["reason"] for row in doc["scenes"][0]["extras"]["acs_site"]["not_drawn"]}, {"NO_PLOT_SIZE"})
         print("PASS: a malformed site adds nothing; an off-plot item adds no geometry and is listed; gates add markers")
 
+    def test_stall_markings_sit_on_the_pavement_even_at_explicit_zero(self):
+        for level in (-.25, 0, .15):
+            site = {"w": 20, "d": 25, "boundary_wall": False, "ground_level_m": -.45,
+                    "features": [{"id": "lot", "kind": "parking", "rect": [2, .5, 2.5, 5],
+                                  "elev": level, "bays": 1}]}
+            _, doc = compile_gltf(building(site))
+            parts = boxes(doc)
+            self.assertAlmostEqual(parts["SITE|paving|lot|0"][1][1], level, places=6)
+            paint = [p for name, p in parts.items() if name.startswith("SITE|parking_stall|")]
+            self.assertEqual(len(paint), 4)
+            for lo, hi, _, _ in paint:
+                self.assertAlmostEqual(lo[1], level, places=6)
+                self.assertAlmostEqual(hi[1], level + .006, places=6)
+
     def test_pool_depth_and_the_pilot_deck(self):
         for depth, expected in (({}, S.POOL_DEPTH_DEFAULT_M), ({"depth": 2.1}, 2.1), ({"depth_m": 0.9, "depth": 3}, 0.9),
                                 ({"depth_m": "deep"}, S.POOL_DEPTH_DEFAULT_M), ({"depth": 40}, S.POOL_DEPTH_DEFAULT_M),

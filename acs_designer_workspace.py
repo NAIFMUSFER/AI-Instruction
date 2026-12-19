@@ -258,6 +258,9 @@ def account_limit_message(limit=None, scope=None):
             "يمكنك التصميم من جديد بعد 24 ساعة من " + oldest + ".")
 
 
+_NO_SESSION_ERRORS = frozenset({SESSION_GONE, "DESIGNER_START_FAILED"})
+
+
 def _provider_stopped(row):
     """A design the provider stopped (its credit, usage limit, key or load, at the
     start or mid-run), or whose session no longer answers there (SESSION_GONE,
@@ -267,7 +270,7 @@ def _provider_stopped(row):
     # A local worker writes its session marker before thread launch. A
     # confirmed start failure never consumes a trial design, even on an old
     # receipt with that marker. Unknown outcomes remain counted.
-    if row.get("error_code") in (SESSION_GONE, "DESIGNER_START_FAILED"):
+    if row.get("error_code") in _NO_SESSION_ERRORS:
         return True
     stopped = row.get("provider_failure")
     if stopped is None and isinstance(row.get("checkpoint"), dict):
@@ -293,12 +296,24 @@ def counts_as_design(row):
     return isinstance(checkpoint.get("session_id"), str) and bool(checkpoint["session_id"]) and not _provider_stopped(row)
 
 
+def _trial_since(now):
+    return limit_window_start(now).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def trial_admission(now=None):
+    """Server-only policy for the atomic job insert. Share the read-side
+    exclusions and time window so a refunded session never takes a slot."""
+    return {"limit": per_account_limit(), "since": _trial_since(now),
+            "skip_errors": sorted(D.PROVIDER_FAILURES | _NO_SESSION_ERRORS),
+            "skip_failures": sorted(D.PROVIDER_FAILURES)}
+
+
 def designs_counted(store, actor_id, now=None):
     """Designs this account opened in its window (limit_window_start: the trial,
     or the last 24 h). A start the provider refused opened no session and is not
     counted, nor a run the provider stopped on its side (live 2026-11-30, credit
     ran out after 915 s). Read through the owner's own RLS."""
-    since = limit_window_start(now).strftime("%Y-%m-%dT%H:%M:%SZ")
+    since = _trial_since(now)
     # A page full of provider stops cannot hide a later accepted session.
     # Scan in stable primary-key order only until the allowance is exhausted.
     query = ("/rest/v1/acs_workspace_jobs?created_by=eq." + actor_id

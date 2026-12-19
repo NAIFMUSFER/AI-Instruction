@@ -1,5 +1,6 @@
 import {carryGuestBrief} from './guest-brief-transfer.mjs';
 import { installDecisions } from './brief-decisions.mjs';
+import { closedRequest, closedMessage } from '../core/building-type.mjs';
 // Loaded only after the full guest renderer fails to initialize.
 import { apartmentConfirmation, apartmentFromBrief, apartmentFromRevision } from '../core/local-apartment.mjs';
 import { carryAutoRoof, roofRemovedByUser, withDefaultRoof } from '../core/roof.mjs';
@@ -235,13 +236,19 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
   }),true);
   function submit(text, editing) {
     const field=$(editing?'guestRevisionError':'guestSoftwareError'), input=editing?$('guestRevisionText'):description;
-    let result;
+    let result,closed;
     designerWay.hidden=true;input.removeAttribute('aria-invalid');
     try {
       // Said in the page's own words: the browser's English «Please fill out this field» never shows (round 4, F).
       if(!text.trim()) {input.setAttribute('aria-invalid','true');input.focus();throw new Error(editing?'اكتب التعديل الذي تريده أولاً.':'اكتب وصف مبناك أولاً.');}
       if(model?._authoring_locks && Object.keys(model._authoring_locks).length) throw new Error('لا يمكن تعديل التصميم مع وجود نطاق مقفول.');
-      if(!editing)decisions.check({quick:true});
+      if(!editing){
+        // Match the full guest studio. A closed building type cannot be
+        // requested by signing in, even when the 3D renderer is unavailable.
+        closed=closedRequest(text);
+        if(closed)throw new Error(closedMessage(text,closed));
+        decisions.check({quick:true});
+      }
       const raw=editing?apartmentFromRevision(text,model):apartmentFromBrief(text,{},{fields:false});
       if(!editing){
         if(!raw){const error=new Error('يرسم العرض المبسّط على جهازك العمائر السكنية ذات الشقتين في كل دور. لتصميم هذا المبنى سجّل مجانًا، ويقرأ المصمم بالذكاء الاصطناعي وصفك كما كتبته.');error.designer=true;throw error;}
@@ -254,7 +261,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
     } catch(error){
       card.hidden=true;pendingDraw=null;
       field.textContent=error.message;field.hidden=false;field.scrollIntoView({block:'nearest'});
-      const designer=!editing&&(error.designer===true||/المصمم بالذكاء الاصطناعي/.test(error.message));
+      const designer=!editing&&!closed&&(error.designer===true||/المصمم بالذكاء الاصطناعي/.test(error.message));
       if(designer) designerWay.hidden=false;
       // An empty field is a prompt, not a failure.
       if(text.trim()&&error.question!==true)journey('failed',{surface:'visitor',code:designer?'LOCAL_PROGRAM_UNSUPPORTED':'LOCAL_GENERATION_FAILED'});

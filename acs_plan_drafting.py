@@ -1561,7 +1561,7 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
         return None
 
     # Room tags, open-edge separation lines and lifts.
-    tags, lifts, separations = [], [], {}
+    tags, lifts, separations, surface_roles = [], [], {}, []
     by_id = {}
     for room in rooms:
         by_id.setdefault(room.get("id"), room)
@@ -1616,6 +1616,16 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
             "axis_area_m2": _q(w * d), "walls_present": [e for e in EDGES if present[e]],
             "role": str((room or {}).get("role") or ""),
         })
+        # Some approved villas record the basin and its deck as wall-free
+        # spaces. Keep the same space, number, label and area. The site
+        # layers add only the tone of this space's actual footprint.
+        if room and not shape and room.get("walls") in ("none", []):
+            role = tags[-1]["role"].strip().lower().replace("-", "_").replace(" ", "_")
+            kind = {"pool": "pool", "swimming_pool": "pool", "deck": "deck", "pool_deck": "deck"}.get(role)
+            if kind:
+                source = primitive["source_id"]
+                surface_roles.append({"room_id": room["id"], "kind": kind, "rect": tags[-1]["rect"],
+                                      "name": primitive["label"], "source_id": source, "id": "room-" + source})
         if shape:
             tags[-1]["shape"] = {"words": RD.shape_label(room, model), "area_parts": RS.area_words(parts),
                                  "outline": _q_loops([RS.outline_loop(room)])[0]}
@@ -1698,7 +1708,7 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
         geometry["walls"]["features"] = [{k: v for k, v in wall.items() if k != "outer_area_m2"}
                                          for wall in feature_walls]
         geometry["feature_openings"] = feature_openings
-    site, site_skipped = _site(model, level)
+    site, site_skipped = _site(model, level, surface_roles)
     if site is not None:  # a sheet without site features keeps its exact content and hash
         geometry["site"] = site
     skipped.extend(site_skipped)
@@ -1866,12 +1876,21 @@ def parking_words(n: int) -> str:
     return "موقفان" if n == 2 else "%d مواقف" % n if 3 <= n <= 10 else "%d موقفًا" % n
 
 
-def _site(model: dict, level: dict):
+def _site(model: dict, level: dict, surface_roles=()):
     """(site drawing or None, skipped rows) for one level; only the ground floor shows the site."""
     if level.get("index") != 0 or level.get("kind") == "roof":
         return None, []
     site = model.get("site")
     plan, gates, not_drawn = SITE.survey(site)
+    # Reuse the normal paint order, including holes over basins. A second
+    # record of a basin already in the site survey cannot add a second pool.
+    for surface in surface_roles:
+        x, z, w, d = surface["rect"]
+        if any(max(x, a) < min(x + w, a + u) - TOL and max(z, b) < min(z + d, b + v) - TOL
+               for item in plan if item["kind"] == surface["kind"]
+               for a, b, u, v in [item["rect"]]):
+            continue
+        plan.append(surface)
     skipped = [{"site_item": row["kind"], "id": row["id"], "name": row["name"], "reason": row["reason"]}
                for row in not_drawn]
     access = SITE.access_layout(site)
@@ -1909,7 +1928,10 @@ def _site(model: dict, level: dict):
                  "label": label if label and w * d >= SITE_LABEL_MIN_AREA_M2 else "",
                  "label_at": [_q((band[0] + band[2]) / 2), _q((band[1] + band[3]) / 2)],
                  "label_fit_w_m": _q(band[2] - band[0])}
-        if f["kind"] == "pool":
+        if "room_id" in f:
+            entry["room_id"] = f["room_id"]
+            entry["label"] = ""   # the original numbered space already carries its name
+        elif f["kind"] == "pool":
             entry["depth_m"] = _q(f["depth"])
         if f["kind"] in SITE.ACCESS_KINDS:
             entry.update({"from_m": f["from_m"], "to_m": f["to_m"], "direction": f["direction"]})
@@ -2351,6 +2373,61 @@ def _dim_text_boxes(dims: list, paper: Paper) -> list:
     return [_text_box(part, paper) for op in dims for part in expand_dim(op, paper) if part["op"] == "text"]
 
 
+def _clear_site_dimensions(site, ops: dict, paper: Paper, taken: list) -> None:
+    """Keep site names and the crossing dimension figures legible.
+
+    Move only a conflicting name, within the same exposed surface. The
+    numbered rooms, gate markers, dimension chains and geometry stay fixed.
+    """
+    labels = ops["site_texts"]
+    if not labels or not ops["dims"]:
+        return
+    dims = _dim_text_boxes(ops["dims"], paper)
+    boxes = [_text_box(t, paper) for t in labels]
+    occupied = taken + [_text_box(t, paper) for t in ops["texts"]] + dims
+    features = site["features"]
+    # _site_ops emits the named features in paint order, then the gates.
+    indexed = [(i, f) for i, f in enumerate(features) if f.get("label")]
+    for j, box in enumerate(boxes):
+        if not any(_overlaps(box, b) for b in dims):
+            continue
+        avoid = occupied + boxes[:j] + boxes[j + 1:]
+        if j < len(indexed):
+            i, feature = indexed[j]
+            if feature["kind"] not in ("green", "deck", "pool"):
+                continue
+            x, z, w, d = feature["rect"]
+            x0, y0 = paper.to_paper((x, z))
+            x1, y1 = paper.to_paper((x + w, z + d))
+            for other in features[i + 1:]:
+                a, b, u, v = other["rect"]
+                avoid.append((*paper.to_paper((a, b)), *paper.to_paper((a + u, b + v))))
+        else:
+            # A gate name can slide along its own opening only.
+            gate = site["gates"][j - len(indexed)]
+            (ax, ay), (bx, by) = paper.to_paper(gate["a"]), paper.to_paper(gate["b"])
+            if gate["edge"] in ("W", "E"):
+                x0, y0, x1, y1 = box[0], min(ay, by), box[2], max(ay, by)
+            else:
+                x0, y0, x1, y1 = min(ax, bx), box[1], max(ax, bx), box[3]
+        cx, cy = paper.to_paper(labels[j]["at"])
+        # Bounded paper-space search. No grid proportional to the plot area.
+        for step in range(1, 31):
+            r = step * .5
+            for dx, dy in [(0, -r), (0, r), (-r, 0), (r, 0)]:
+                moved = (box[0] + dx, box[1] + dy, box[2] + dx, box[3] + dy)
+                if moved[0] < x0 or moved[1] < y0 or moved[2] > x1 or moved[3] > y1:
+                    continue
+                if any(_overlaps(moved, b, TAG_GAP_MM) for b in avoid):
+                    continue
+                labels[j]["at"] = paper.to_model((cx + dx, cy + dy))
+                boxes[j] = moved
+                break
+            else:
+                continue
+            break
+
+
 def _plot_dim_ops(draft: dict, paper: Paper) -> list:
     """The plot's width and depth (J3-9), each one chain beyond the building's own
     chains on its side, kept to the plan's part of the sheet."""
@@ -2508,6 +2585,7 @@ def plan_ops(draft: dict, paper: Paper) -> dict:
     for chain in draft["chains"]:
         ops["dims"].extend(dim_ops(chain, paper))
     ops["dims"].extend(_plot_dim_ops(draft, paper))
+    _clear_site_dimensions(draft.get("site"), ops, paper, taken)
     _parking_labels(draft, paper, ops, taken)
     ops["rooms"] = room_ops
     return ops

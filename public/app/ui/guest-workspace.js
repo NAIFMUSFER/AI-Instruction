@@ -507,7 +507,9 @@ async function openGuestWorkspace() {
   }
   const local = $('genText');
   local.textContent = 'إنشاء التصميم على جهازي';
-  local.classList.remove('acs-u-05');
+  // The original ghost hover style leaves white text on a pale background
+  // after a tap, including when scrolling back from the confirmation card.
+  local.classList.remove('acs-u-05', 'ghost');
   local.classList.add('btn', 'g');
   // Final audit 524 (UX-2): the visitor's one action sits under the description he writes,
   // above the optional sizes: under them it was below the fold on a phone, and on a
@@ -517,7 +519,9 @@ async function openGuestWorkspace() {
   review.id = 'guestClarifications';
   review.className = 'cw-brief-review';
   local.before(review);
-  const decisions = installDecisions(review, $('descText'), { guest: true, guestSubmit: local, context: () => ({levels: $('nFloors').value}) });
+  const guestFields = ['bldW','bldD','siteW','siteD','nFloors'].map(id => $(id));
+  const decisions = installDecisions(review, $('descText'), { guest: true, guestSubmit: local, guestFields, context: () => ({levels: $('nFloors').value}) });
+  $('nFloors').addEventListener('input', decisions.render);
   decisions.render();
   local.addEventListener('click', event => {
     try { decisions.check({quick:true}); }
@@ -542,9 +546,14 @@ async function openGuestWorkspace() {
     + '<div class="guest-confirm-actions"><button id="guestConfirmDraw" type="button">ارسم</button><button id="guestConfirmEdit" type="button">عدّل</button></div>';
   local.after(confirmCard);
   let pendingDraw = null, askedFields = [];
+  const briefGuide = 'اكتب وصف المبنى ثم راجع الموجز قبل الرسم.';
   function hideConfirm() {
     confirmCard.hidden = true;
     pendingDraw = null;
+  }
+  function editConfirm() {
+    hideConfirm();
+    $('status').textContent = briefGuide;
   }
   function showConfirm(summary, draw) {
     pendingDraw = draw;
@@ -721,12 +730,12 @@ async function openGuestWorkspace() {
   });
   $('guestConfirmEdit').addEventListener('click', () => {
     const target = askedFields.includes('width') ? 'bldW' : askedFields.includes('depth') ? 'bldD' : askedFields.includes('levels') ? 'nFloors' : 'descText';
-    hideConfirm();
+    editConfirm();
     $(target).focus();
   });
   // A summary of an earlier description is never drawn after the visitor changes it.
   for (const id of ['descText','bldW','bldD','siteW','siteD','nFloors','bType'])
-    $(id)?.addEventListener('input', () => { A.guestFieldPreference = {}; if (!confirmCard.hidden) hideConfirm(); });
+    $(id)?.addEventListener('input', () => { A.guestFieldPreference = {}; if (!confirmCard.hidden) editConfirm(); });
   // Review finding 22: the first character the visitor types in the brief, or a file he opens.
   $('descText')?.addEventListener('input', event => { if (event.isTrusted && event.target.value.trim()) journey('brief_started', { surface: 'visitor' }); });
   // Audit UXF-08: the visitor may choose any sign-in link.
@@ -918,6 +927,7 @@ async function openGuestWorkspace() {
     const recovery = A.persistence.recover();
     if (namedDraft) {
       notice('مشروع محلي');
+      $('status').textContent = briefGuide;
       facts();
       openPanel('acsTabMake');
     } else {

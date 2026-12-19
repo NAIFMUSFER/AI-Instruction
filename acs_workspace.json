@@ -509,6 +509,426 @@
     "t_project": {
       "ar": "مشروع",
       "en": "Project"
+    },
+    "detail.IDENTITY": {
+      "ar": "تعريف العنصر",
+      "en": "Element"
+    },
+    "detail.GEOMETRY": {
+      "ar": "الموقع والأبعاد",
+      "en": "Geometry"
+    },
+    "detail.PROPERTIES": {
+      "ar": "الخصائص",
+      "en": "Properties"
+    },
+    "detail.RELATIONSHIPS": {
+      "ar": "العناصر المرتبطة",
+      "en": "Related elements"
+    },
+    "detail.ISSUES": {
+      "ar": "الملاحظات",
+      "en": "Issues"
+    },
+    "detail.PROVENANCE": {
+      "ar": "مصادر البيانات",
+      "en": "Data sources"
+    },
+    "detail.OPERATIONS": {
+      "ar": "خيارات التعديل",
+      "en": "Editing tools"
+    },
+    "detail.id": {
+      "ar": "معرّف العنصر",
+      "en": "Element ID"
+    },
+    "detail.kind": {
+      "ar": "النوع",
+      "en": "Type"
+    },
+    "detail.discipline": {
+      "ar": "التخصص",
+      "en": "Discipline"
+    },
+    "detail.level": {
+      "ar": "رقم الدور",
+      "en": "Level index"
+    },
+    "detail.locked": {
+      "ar": "مقفل",
+      "en": "Locked"
+    },
+    "detail.lock_reason": {
+      "ar": "سبب القفل",
+      "en": "Reason for lock"
+    },
+    "detail.true": {
+      "ar": "نعم",
+      "en": "Yes"
+    },
+    "detail.false": {
+      "ar": "لا",
+      "en": "No"
+    },
+    "detail.space.id": {
+      "ar": "معرّف الفراغ",
+      "en": "Space ID"
+    },
+    "detail.space.name": {
+      "ar": "اسم الفراغ",
+      "en": "Space name"
+    },
+    "detail.space.rect": {
+      "ar": "الموضع ثم العرض والعمق (م)",
+      "en": "Position, width and depth (m)"
+    },
+    "detail.space.area_m2": {
+      "ar": "مساحة المستطيل (م²)",
+      "en": "Rectangle area (m²)"
+    },
+    "detail.space.boundary_basis": {
+      "ar": "أساس الحدود",
+      "en": "Boundary basis"
+    },
+    "detail.rectangle_edges": {
+      "ar": "حواف المستطيل",
+      "en": "Rectangle edges"
+    },
+    "detail.space.wall_height_m": {
+      "ar": "ارتفاع الجدار (م)",
+      "en": "Wall height (m)"
+    },
+    "detail.opening.id": {
+      "ar": "معرّف الفتحة",
+      "en": "Opening ID"
+    },
+    "detail.opening.edge": {
+      "ar": "ضلع الفتحة",
+      "en": "Opening edge"
+    },
+    "detail.opening.offset": {
+      "ar": "إزاحة الفتحة",
+      "en": "Opening offset"
+    },
+    "detail.opening.width_m": {
+      "ar": "عرض الفتحة (م)",
+      "en": "Opening width (m)"
+    },
+    "detail.opening.height_m": {
+      "ar": "ارتفاع الفتحة (م)",
+      "en": "Opening height (m)"
+    },
+    "detail.opening.sill_m": {
+      "ar": "ارتفاع جلسة النافذة (م)",
+      "en": "Sill height (m)"
+    },
+    "detail.opening.host_wall_id": {
+      "ar": "معرّف الجدار الحاضن",
+      "en": "Host wall ID"
+    },
+    "detail.opening.clear_width_m": {
+      "ar": "العرض الصافي (م)",
+      "en": "Clear width (m)"
+    },
+    "detail.opening.swing_direction": {
+      "ar": "اتجاه الفتح",
+      "en": "Swing direction"
+    },
+    "detail.object.kind": {
+      "ar": "نوع العنصر",
+      "en": "Object type"
+    },
+    "detail.object.x": {
+      "ar": "الإحداثي السيني (م)",
+      "en": "X position (m)"
+    },
+    "detail.object.z": {
+      "ar": "الإحداثي على محور العمق (م)",
+      "en": "Z position (m)"
+    },
+    "detail.object.count": {
+      "ar": "العدد",
+      "en": "Count"
+    },
+    "detail.level.index": {
+      "ar": "رقم الدور",
+      "en": "Level index"
+    },
+    "detail.level.template": {
+      "ar": "قالب الدور",
+      "en": "Level template"
+    },
+    "detail.level.name": {
+      "ar": "اسم الدور",
+      "en": "Level name"
+    },
+    "detail.level.elevation_m": {
+      "ar": "المنسوب (م)",
+      "en": "Elevation (m)"
+    },
+    "detail.site.w": {
+      "ar": "عرض الأرض (م)",
+      "en": "Plot width (m)"
+    },
+    "detail.site.d": {
+      "ar": "عمق الأرض (م)",
+      "en": "Plot depth (m)"
+    },
+    "detail.building.position": {
+      "ar": "موضع المبنى",
+      "en": "Building position"
+    },
+    "detail.building.rotation_deg": {
+      "ar": "زاوية الدوران (°)",
+      "en": "Rotation (°)"
+    },
+    "detail.wall.id": {
+      "ar": "معرّف الجدار",
+      "en": "Wall ID"
+    },
+    "detail.wall.start": {
+      "ar": "نقطة البداية",
+      "en": "Start point"
+    },
+    "detail.wall.end": {
+      "ar": "نقطة النهاية",
+      "en": "End point"
+    },
+    "detail.wall.length_m": {
+      "ar": "الطول (م)",
+      "en": "Length (m)"
+    },
+    "detail.wall.axis": {
+      "ar": "المحور",
+      "en": "Axis"
+    },
+    "detail.wall.thickness_m": {
+      "ar": "السماكة (م)",
+      "en": "Thickness (m)"
+    },
+    "detail.wall.exposure": {
+      "ar": "تعرّض الجدار",
+      "en": "Wall exposure"
+    },
+    "detail.model_hash": {
+      "ar": "بصمة النموذج المختصرة",
+      "en": "Short model hash"
+    },
+    "detail.visual.material": {
+      "ar": "خامة العرض",
+      "en": "Display material"
+    },
+    "detail.HOSTS_DOOR": {
+      "ar": "باب في الفراغ",
+      "en": "Door in space"
+    },
+    "detail.HOSTS_WINDOW": {
+      "ar": "نافذة في الفراغ",
+      "en": "Window in space"
+    },
+    "detail.CONTAINS_OBJECT": {
+      "ar": "عنصر في الفراغ",
+      "en": "Object in space"
+    },
+    "detail.HOSTED_BY_SPACE": {
+      "ar": "الفراغ الحاضن",
+      "en": "Host space"
+    },
+    "detail.HOSTED_BY_WALL": {
+      "ar": "الجدار الحاضن",
+      "en": "Host wall"
+    },
+    "detail.CONTAINED_BY_SPACE": {
+      "ar": "الفراغ المحيط",
+      "en": "Containing space"
+    },
+    "detail.PROJECT": {
+      "ar": "مشروع",
+      "en": "Project"
+    },
+    "detail.BUILDING": {
+      "ar": "مبنى",
+      "en": "Building"
+    },
+    "detail.WALL": {
+      "ar": "جدار",
+      "en": "Wall"
+    },
+    "detail.SPACE": {
+      "ar": "فراغ",
+      "en": "Space"
+    },
+    "detail.DOOR": {
+      "ar": "باب",
+      "en": "Door"
+    },
+    "detail.WINDOW": {
+      "ar": "نافذة",
+      "en": "Window"
+    },
+    "detail.OBJECT": {
+      "ar": "عنصر",
+      "en": "Object"
+    },
+    "detail.STAIR": {
+      "ar": "درج",
+      "en": "Stair"
+    },
+    "detail.LEVEL": {
+      "ar": "دور",
+      "en": "Level"
+    },
+    "detail.SITE": {
+      "ar": "الموقع",
+      "en": "Site"
+    },
+    "detail.ARCHITECTURE": {
+      "ar": "العمارة",
+      "en": "Architecture"
+    },
+    "detail.STRUCTURE": {
+      "ar": "الإنشاء",
+      "en": "Structure"
+    },
+    "detail.MEP": {
+      "ar": "أنظمة الخدمات",
+      "en": "MEP"
+    },
+    "detail.FLS": {
+      "ar": "سلامة الأرواح والحريق",
+      "en": "Fire safety"
+    },
+    "detail.VISUAL": {
+      "ar": "العرض المرئي",
+      "en": "Visual"
+    },
+    "detail.COORDINATION": {
+      "ar": "التنسيق",
+      "en": "Coordination"
+    },
+    "detail.MODEL_INTEGRITY": {
+      "ar": "سلامة النموذج",
+      "en": "Model integrity"
+    },
+    "detail.INFO": {
+      "ar": "معلومة",
+      "en": "Info"
+    },
+    "detail.WARNING": {
+      "ar": "تحذير",
+      "en": "Warning"
+    },
+    "detail.ERROR": {
+      "ar": "خطأ",
+      "en": "Error"
+    },
+    "detail.RESIZE_SPACE": {
+      "ar": "تعديل أبعاد الفراغ",
+      "en": "Resize space"
+    },
+    "detail.RENAME_SPACE": {
+      "ar": "تعديل اسم الفراغ",
+      "en": "Rename space"
+    },
+    "detail.ADD_DOOR": {
+      "ar": "إضافة باب",
+      "en": "Add door"
+    },
+    "detail.ADD_WINDOW": {
+      "ar": "إضافة نافذة",
+      "en": "Add window"
+    },
+    "detail.ADD_OBJECT": {
+      "ar": "إضافة عنصر",
+      "en": "Add object"
+    },
+    "detail.ADD_STAIR": {
+      "ar": "إضافة درج",
+      "en": "Add stair"
+    },
+    "detail.DELETE_SPACE": {
+      "ar": "حذف الفراغ",
+      "en": "Delete space"
+    },
+    "detail.LOCK_ELEMENT": {
+      "ar": "قفل العنصر",
+      "en": "Lock element"
+    },
+    "detail.MOVE_DOOR": {
+      "ar": "نقل الباب",
+      "en": "Move door"
+    },
+    "detail.CHANGE_DOOR_PROPERTIES": {
+      "ar": "تعديل خصائص الباب",
+      "en": "Edit door"
+    },
+    "detail.DELETE_DOOR": {
+      "ar": "حذف الباب",
+      "en": "Delete door"
+    },
+    "detail.MOVE_WINDOW": {
+      "ar": "نقل النافذة",
+      "en": "Move window"
+    },
+    "detail.CHANGE_WINDOW_PROPERTIES": {
+      "ar": "تعديل خصائص النافذة",
+      "en": "Edit window"
+    },
+    "detail.DELETE_WINDOW": {
+      "ar": "حذف النافذة",
+      "en": "Delete window"
+    },
+    "detail.MOVE_OBJECT": {
+      "ar": "نقل العنصر",
+      "en": "Move object"
+    },
+    "detail.DELETE_OBJECT": {
+      "ar": "حذف العنصر",
+      "en": "Delete object"
+    },
+    "detail.MOVE_STAIR": {
+      "ar": "نقل الدرج",
+      "en": "Move stair"
+    },
+    "detail.DELETE_STAIR": {
+      "ar": "حذف الدرج",
+      "en": "Delete stair"
+    },
+    "detail.CHANGE_LEVEL_HEIGHT": {
+      "ar": "تعديل ارتفاع الدور",
+      "en": "Change level height"
+    },
+    "detail.DELETE_LEVEL": {
+      "ar": "حذف الدور",
+      "en": "Delete level"
+    },
+    "detail.CHANGE_SITE_DIMENSIONS": {
+      "ar": "تعديل أبعاد الأرض",
+      "en": "Change plot dimensions"
+    },
+    "detail.CHANGE_BUILDING_POSITION": {
+      "ar": "تغيير موضع المبنى",
+      "en": "Move building"
+    },
+    "detail.CHANGE_BUILDING_ROTATION": {
+      "ar": "تدوير المبنى",
+      "en": "Rotate building"
+    },
+    "detail.MOVE_WALL": {
+      "ar": "نقل الجدار",
+      "en": "Move wall"
+    },
+    "detail.PROMOTE_VISUAL_OBJECT": {
+      "ar": "تحويل عنصر العرض إلى عنصر في النموذج",
+      "en": "Add visual object to model"
+    },
+    "detail.TARGET_LOCKED": {
+      "ar": "العنصر مقفل",
+      "en": "Element is locked"
+    },
+    "detail.COMMAND_NOT_IMPLEMENTED": {
+      "ar": "هذا التعديل غير متاح حاليًا",
+      "en": "This edit is unavailable"
     }
   },
   "derived_label": {

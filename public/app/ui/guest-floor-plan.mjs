@@ -2,6 +2,7 @@
 // level. Colours, index labels and scale annotations belong only to the drawing.
 import { hasUStairs, resolveStairGeometry, stairConnections } from '../core/stairs.mjs';
 import { clearRoomSize, roomCardLines, thicknesses } from '../core/room-dimensions.mjs';
+import {roomSurface,surfaceColours} from '../render/staging-plan.mjs';
 import { areaParts, bounds as shapeBounds, featureOpenings, featureSpans, featureWallPaths, hasShape, outlineLoop, svgPath } from '../core/room-shape.mjs';
 import { spaceName } from '../core/plan-labels.mjs';
 import { gradeLevel, groundRooms, siteBandLayout } from '../core/site-plan.mjs';
@@ -58,6 +59,7 @@ function floorData(packet, model) {
       // A bay or a chamfer (core/room-shape.mjs): the room's own outline and its area with them.
       const shaped = clear && hasShape(source) ? {shape: source, shapeArea: areaParts(source, thicknesses(model, source).exterior, clear[0] * clear[1]).total} : {};
       return { ...room, displayName: spaceName(source.name, source.id ?? room.name ?? room.space_id, source.role), unit,
+        surface:level?.index===0&&level.kind!=='roof'?roomSurface(source):null,
         ...(clear ? {clearW: clear[0], clearD: clear[1]} : {}), ...shaped };
     });
   // A space that holds the others (the warehouse hall around its zones) is the
@@ -234,8 +236,20 @@ function haloLabel(x, y, content, size, color = '#4f4636', weight = 400) {
   return `<text x="${q(x)}" y="${q(y)}" font-size="${size}" direction="rtl" text-anchor="middle" fill="${color}" font-weight="${weight}" paint-order="stroke" stroke="#fffdf8" stroke-width="3" stroke-linejoin="round">${esc(content)}</text>`;
 }
 const stallWords = n => n === 1 ? 'موقف سيارة' : n === 2 ? 'موقفان' : n <= 10 ? `${fmt(n)} مواقف` : `${fmt(n)} موقفًا`;
-function siteDrawing(layout, x, y, scale) {
+function siteDrawing(layout, x, y, scale, spaces) {
   const under = [], plants = [], over = [], marks = [];
+  // Place optional captions within their own measured width. On a small
+  // plan, a car bay beside a gate used to put two names at the same point.
+  // The feature and its SVG title survive when there is no room to label it.
+  const occupied=spaces.map(r=>[x(r.x),y(r.z),x(r.x+r.w),y(r.z+r.d)]);
+  function caption(kind,cx,cy,maxWidth,name,size,color,weight=400){
+    const half=name.length*size*.34+3;
+    if(half*2>maxWidth)return;
+    const left=cx-half,right=cx+half,top=cy-size-2,bottom=cy+size*.4+2;
+    if(occupied.some(([a,b,c,d])=>right>a&&left<c&&bottom>b&&top<d))return;
+    occupied.push([left,top,right,bottom]);
+    marks.push(`<g data-site-caption="${kind}">${haloLabel(cx,cy,name,size,color,weight)}</g>`);
+  }
   const inside = ([px, pz], [rx, rz, rw, rd]) => px >= rx && px <= rx + rw && pz >= rz && pz <= rz + rd;
   const box = ([rx, rz, rw, rd], fill, edge = '', width = 1) =>
     `<rect x="${q(x(rx))}" y="${q(y(rz))}" width="${q(rw * scale)}" height="${q(rd * scale)}" fill="${fill}"${edge ? ` stroke="${edge}" stroke-width="${width}"` : ''}/>`;
@@ -257,7 +271,7 @@ function siteDrawing(layout, x, y, scale) {
   for (const pool of layout.pools) {
     const [px, pz, pw, pd] = pool.rect, k = pool.coping || 0;
     (pool.floor ? over : under).push(`<g data-site-kind="pool"${pool.id ? ` data-site-id="${esc(pool.id)}"` : ''} data-width-m="${q(pw)}" data-depth-m="${q(pd)}"><title>${esc(siteName(pool.name, 'مسبح'))} · ${esc(fmt(pw))} × ${esc(fmt(pd))} م</title>${box([px - k, pz - k, pw + 2 * k, pd + 2 * k], '#efe9dc', '#b9ad97')}${box(pool.rect, '#bfe3ee', '#3f8fae', 1.6)}</g>`);
-    marks.push(haloLabel(x(px + pw / 2), y(pz + pd + k) + 14, `${siteName(pool.name, 'مسبح')} ${fmt(pw)} × ${fmt(pd)} م`, 12, '#25607a', 700));
+    caption('pool',x(px+pw/2),y(pz+pd+k)+14,pw*scale,`${siteName(pool.name, 'مسبح')} ${fmt(pw)} × ${fmt(pd)} م`,12,'#25607a',700);
   }
   for (const t of layout.trees) {
     const r = Math.max(4, Math.min(t.crown, 1.6) * .8 * scale), cx = x(t.x), cy = y(t.z);
@@ -284,15 +298,16 @@ function siteDrawing(layout, x, y, scale) {
     walls.push(`<g data-site-kind="gate" data-side="${g.side}"><title>${esc(name)} · ${esc(fmt(g.b - g.a))} م</title>${line(...ends, '#93611c', 2, 'stroke-dasharray="6 3"')}</g>`);
     const mid = (g.a + g.b) / 2, out = 13;
     const at = g.side === 'S' ? [x(mid), y(g.fixed) + out] : g.side === 'N' ? [x(mid), y(g.fixed) - out + 9] : g.side === 'W' ? [x(g.fixed) - out, y(mid)] : [x(g.fixed) + out, y(mid)];
-    if (g.axis === 'x' && (g.b - g.a) * scale >= name.length * 5.2) marks.push(haloLabel(at[0], at[1], name, 11, '#7a5418'));
+    if (g.axis === 'x') caption('gate',at[0],at[1],(g.b-g.a)*scale,name,11,'#7a5418');
   }
   for (const s of parkings) {
-    const [px, pz, pw] = s.rect;
-    marks.push(haloLabel(x(px + pw / 2), y(pz) - 5, stallWords(s.stalls || 1), 12, '#4f4636', 700));
+    const [px, pz, pw, pd] = s.rect;
+    const word=(s.stalls||1)===1&&pw*scale<95?'موقف':stallWords(s.stalls||1);
+    if(pd*scale>=28)caption('parking',x(px+pw/2),y(pz+pd)-9,pw*scale,word,12,'#4f4636',700);
   }
   for (const s of layout.surfaces.filter(s => s.kind === 'lawn' && s.rect[2] * s.rect[3] >= 12)) {
     const [px, pz, pw, pd] = s.rect;
-    marks.push(haloLabel(x(px + pw / 2), y(pz + pd / 2) + 4, siteName(s.name, 'حديقة'), 12, '#3f5f2c', 700));
+    if(pd*scale>=24)caption('lawn',x(px+pw/2),y(pz+pd/2)+4,pw*scale,siteName(s.name,'حديقة'),12,'#3f5f2c',700);
   }
   return {under: under.join('') + plants.join(''), over: over.join(''), walls: walls.join(''), marks: marks.join('')};
 }
@@ -367,7 +382,7 @@ export function renderGuestFloorSVG(packet, model, {schedule = true, landscape =
   const dw = view.width*scale, dh = view.depth*scale;
   const left=(720-dw)/2, top=schedule?106:64, bottom=top+dh;
   const x = value => left+(value-view.x0)*scale, y = value => top+(value-view.z0)*scale;
-  const siteLayers = site ? siteDrawing(site, x, y, scale) : null;
+  const siteLayers = site ? siteDrawing(site, x, y, scale, spaces) : null;
   const groups=[],labels=[],anchors=[];
   const mark=(id,x,z,span)=>{
     const n=board.numbers.get(String(id));
@@ -393,7 +408,7 @@ export function renderGuestFloorSVG(packet, model, {schedule = true, landscape =
     // The clear size under the name, where it fits (owner 2026-12-01: clear sizes by default).
     const size=Number.isFinite(room.clearW)?`${fmt(room.clearW)} × ${fmt(room.clearD)}`:'', showSize=showName && size && rh>58 && rw>74;
     const font=rw>90 && rh>44?14:12, lift=showSize?8:0;
-    groups.push(`<g data-room-key="${esc(room.id)}" data-unit="${esc(room.unit)}"${showName?'':' data-name-hidden="true"'}><title>${esc(display)} · ${esc(roomMeasure(room))}</title>${room.shape?`<path d="${svgPath(outlineLoop(room.shape),scale,x(room.x-room.shape.rect[0]),y(room.z-room.shape.rect[1]))}"`:`<rect x="${q(x(room.x))}" y="${q(y(room.z))}" width="${q(rw)}" height="${q(rh)}"`} fill="${room.id===selected?'#d0ae6d':hasUnits?units[room.unit].fill:'#e7eeeb'}"/></g>`);
+    groups.push(`<g data-room-key="${esc(room.id)}" data-unit="${esc(room.unit)}"${room.surface?` data-room-surface="${room.surface}"`:''}${showName?'':' data-name-hidden="true"'}><title>${esc(display)} · ${esc(roomMeasure(room))}</title>${room.shape?`<path d="${svgPath(outlineLoop(room.shape),scale,x(room.x-room.shape.rect[0]),y(room.z-room.shape.rect[1]))}"`:`<rect x="${q(x(room.x))}" y="${q(y(room.z))}" width="${q(rw)}" height="${q(rh)}"`} fill="${room.id===selected?'#d0ae6d':room.surface?surfaceColours[room.surface]:hasUnits?units[room.unit].fill:'#e7eeeb'}"/></g>`);
     if(board){
       const id=String(room.name);
       for(const [a,b,w,d] of board.items.get(id)||[]){

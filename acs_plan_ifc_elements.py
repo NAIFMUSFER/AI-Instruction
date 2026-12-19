@@ -28,6 +28,9 @@ so the IFC and the sheets show one building:
   building (launch test 2026-12-02, C-2: the clinic's ramp and entrance steps
   were missing from its IFC), on the ground storey from the natural ground up to
   the floor or landing they reach, as the approved 3D and the sheets draw them.
+* IfcSite contains the approved perimeter's separate IfcWall segments, with
+  full-height gaps, and the measured parking paint (IfcBuildingElementProxy).
+  No gate leaf, parking capacity or unmeasured perimeter is inferred.
 * Qto_SpaceBaseQuantities on every IfcSpace: net floor area between wall faces
   (the sheets' figure) and gross area to the wall centre lines (the room
   rectangle, or its outline when it has bays or chamfers), its height and perimeter; ACS_SpaceSize gives its clear size
@@ -606,9 +609,10 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
         out["levels"].append({"index": index, "id": lid, "walls": walls, "openings": openings, "slabs": slabs,
                               "stairs": stairs, "columns": _columns(rooms, lid, offsets, fh)})
     out["site_access"] = site_access(model)
+    plot = out["site_geometry"] = site_geometry(model.get("site"))
     _summary_losses(model, out, split_levels, slab_t)
     out["counts"] = {
-        "walls": sum(len(lv["walls"]) for lv in out["levels"]),
+        "walls": sum(len(lv["walls"]) for lv in out["levels"]) + len(plot["walls"]),
         "doors": sum(1 for lv in out["levels"] for o in lv["openings"] if o["kind"] in ("door", "dock")),
         "windows": sum(1 for lv in out["levels"] for o in lv["openings"] if o["kind"] == "window"),
         "passages": sum(1 for lv in out["levels"] for o in lv["openings"] if o["kind"] == "passage"),
@@ -621,6 +625,9 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
     }
     if out["site_access"]:   # only a plan whose site states them reports them
         out["counts"]["ramps"] = sum(1 for a in out["site_access"] if a["kind"] == "ramp")
+    if plot["walls"] or plot["paint"]:
+        out["counts"].update(boundary_wall_segments=len(plot["walls"]), gate_gaps=len(plot["gaps"]),
+                             parking_stall_markings=len(plot["paint"]))
     if out["counts"]["columns"]:
         losses.append(_loss("PROPERTY_LOSS", "INFO", None,
                             "%d column(s) are exported as IfcColumn at the model's concept positions and section; "
@@ -684,6 +691,37 @@ def site_access(model: dict) -> list:
     return out
 
 
+def site_geometry(site) -> dict:
+    """One explicit, unambiguous site layout, using the approved 3D's datum.
+
+    access_layout deliberately ignores legacy heights without a wall decision.
+    Reject incomplete sets, including the valid-looking subset of an overlapping
+    parking layout. Avoid degenerate solids below IFC's context precision.
+    """
+    import acs_site_features as SITE
+    layout = SITE.access_layout(site)
+    problems = list(layout.get("problems", []))
+    empty = {"walls": [], "gaps": [], "paint": [], "problems": problems}
+    if not layout:
+        if isinstance(site, dict) and (site.get("boundary_wall") is True or
+                                      (site.get("boundary_wall") is False and SITE.parking(site))):
+            problems.append("PLOT_SIZE_MISSING")
+        return empty
+    if problems:
+        return empty
+    walls = layout["walls"]
+    ground = SITE.ground_top(site)
+    plan = SITE.site_plan(site) if layout["stalls"] else []
+    paint = [SITE.stall_paint(stall, ground, plan) for stall in layout["stalls"]]
+    if ((walls and layout["height_m"] <= 1e-5)
+            or any(min(wall["rect"][2:]) <= 1e-5 for wall in walls)
+            or any(min(w, d) <= 1e-5 for _, strips in paint for _, _, w, d in strips)):
+        problems.append("BELOW_IFC_PRECISION")
+        return empty
+    return {"walls": walls, "height_m": layout["height_m"], "ground": ground,
+            "gaps": layout["gates"] if walls else [], "paint": paint, "problems": []}
+
+
 def _summary_losses(model: dict, out: dict, split_levels: list, slab_t: float) -> None:
     """What the IFC does not carry, stated once each (never an empty list)."""
     losses = out["losses"]
@@ -723,11 +761,10 @@ def _summary_losses(model: dict, out: dict, split_levels: list, slab_t: float) -
     if other_objects:
         losses.append(_loss("UNSUPPORTED_ENTITY", "WARNING", None,
                             "%d room objects other than stairs are not exported to IFC" % other_objects))
-    losses.extend(site_losses(model.get("site")))
+    losses.extend(site_losses(model.get("site"), out["site_geometry"]))
 
 
-# What the plot holds outside the building is not an IFC element here. Review
-# 2026-11-30 (#11): only site.features was checked, so a site written as garden /
+# Review 2026-11-30 (#11): only site.features was checked, so a site written as garden /
 # paths / gates (the designer's form) left the IFC without a word. The site is read
 # in all four forms (acs_site_features) and each kind is one loss with its count,
 # in English for the manifest and in Arabic for the owner.
@@ -738,8 +775,6 @@ SITE_LOSS_NAMES = {
     "deck": ("deck", "decks", ("سطح خارجي واحد", "سطحان خارجيان", "أسطح خارجية", "سطحًا خارجيًا")),
     "paving": ("paved path or area", "paved paths or areas",
                ("ممر أو رصف واحد", "ممران أو رصفان", "ممرات أو أرصفة", "ممرًا أو رصفًا")),
-    "boundary_wall": ("boundary wall", "boundary walls", ("سور واحد", "سوران", "أسوار", "سورًا")),
-    "parking_stall": ("parking stall", "parking stalls", ("موقف واحد", "موقفان", "مواقف", "موقفًا")),
     "gate": ("gate", "gates", ("بوابة واحدة", "بوابتان", "بوابات", "بوابة")),
 }
 
@@ -753,14 +788,32 @@ def _counted_ar(n, forms):
     return "%d %s" % (n, few if 3 <= n <= 10 else many)
 
 
-def site_losses(site) -> list:
-    """One UNSUPPORTED_ENTITY loss per kind of site item, with its count."""
-    from acs_site_features import site_features, access_layout
-    layout = access_layout(site)
-    counts = {"boundary_wall": int(bool(layout.get("walls"))), "parking_stall": len(layout.get("stalls", []))}
+def site_losses(site, plot=None) -> list:
+    """Disclose excluded site items, partial representations and assumptions."""
+    from acs_site_features import site_features, BOUNDARY_T_M
+    if plot is None:
+        plot = site_geometry(site)
+    counts = {}
     for item in site_features(site):
         counts[item["kind"]] = counts.get(item["kind"], 0) + 1
     out = []
+    if plot["problems"]:
+        loss = _loss("GEOMETRY_LOSS", "WARNING", None,
+                     "Site wall, gate gaps and parking markings omitted. Check the site measurements.")
+        loss.update(kind="site_access", count=len(plot["problems"]), problem_codes=plot["problems"],
+                    message_ar="لم يُصدّر السور أو فتحات البوابات أو خطوط المواقف. راجع قياسات الموقع.")
+        out.append(loss)
+    if plot["walls"]:
+        loss = _loss("PROPERTY_LOSS", "INFO", None,
+                     "Site wall thickness (%.2f m inside the plot) is an assumed drawing dimension." % BOUNDARY_T_M)
+        loss["message_ar"] = "سُمك السور مفترض في الرسم بمقدار %.2f م داخل حدود الأرض." % BOUNDARY_T_M
+        out.append(loss)
+    if plot["paint"]:
+        loss = _loss("PROPERTY_LOSS", "INFO", None,
+                     "Only measured stall markings are exported. Paint thickness is illustrative. "
+                     "Parking surfaces, vehicles and canopies are omitted.")
+        loss["message_ar"] = "يُظهر الملف خطوط المواقف المحددة بالقياس بسُمك توضيحي، دون الرصف والسيارات والمظلات."
+        out.append(loss)
     for kind, (single, plural, forms) in SITE_LOSS_NAMES.items():
         n = counts.get(kind)
         if not n:
@@ -771,6 +824,10 @@ def site_losses(site) -> list:
         loss["kind"] = "site_" + kind
         loss["count"] = n
         loss["message_ar"] = "لا يحمل ملف IFC من عناصر الموقع: %s. الموقع مرسوم في المخططات." % _counted_ar(n, forms)
+        if kind == "gate" and plot["gaps"]:
+            loss["message"] = "The site wall shows %d measured gate %s. Gate leaves and hardware are omitted." % (
+                n, "opening" if n == 1 else "openings")
+            loss["message_ar"] = "يُظهر السور فتحات البوابات بعروضها المحددة دون الضلف والمفصلات."
         out.append(loss)
     return out
 
@@ -987,6 +1044,7 @@ class Writer:
                 counts["IFCCOLUMN"] += 1
                 pset(column["id"], "ACS_ElementSource", [ref], [("Basis", label("MODEL_COLUMN_OBJECT_CONCEPT_POSITION"))])
         self._site_access(f, refs, counts, body, box, pset, label)
+        self._site_geometry(f, refs, counts, body, box, pset, label)
         for cid, ref in sorted(refs["spaces"].items()):
             if cid in getattr(self, "room_ids", {}):
                 pset(cid, "ACS_SpaceSource", [ref], [("RoomId", "IFCIDENTIFIER(%s)" % s(self.room_ids[cid]))])
@@ -1011,6 +1069,64 @@ class Writer:
             f.add("IFCRELDEFINESBYPROPERTIES", "'%s',%s,$,$,(%s),%s" % (guid(cid + ":qto:link"), owner, ref, qset))
             counts["IFCELEMENTQUANTITY"] += 1
         self.written = counts
+
+    def _site_geometry(self, f, refs, counts, body, box, pset, label) -> None:
+        """Site-local measured products, independent of any storey's elevation.
+
+        The gate is negative space between wall ends. No door, filling or void
+        is attached to either neighbouring segment. The site's gap schedule
+        uses plan edges and positive offsets from the west or north end.
+        """
+        import acs_bim as B
+        from acs_site_features import STALL_PAINT_H_M
+        plot = self.elements.get("site_geometry")
+        if not plot or not (plot["walls"] or plot["paint"]):
+            return
+        guid, owner, s = refs["guid"], refs["owner"], B.step_string
+        parent = refs["site_placement"]
+        contained = []
+        for i, wall in enumerate(plot["walls"]):
+            x, z, w, d = wall["rect"]
+            cid = "site:wall:%d" % i
+            pl = f.placement(parent, x + w / 2, B._ifc_y(z + d / 2), plot["ground"])
+            solid = box(w, d, plot["height_m"], centred=True)
+            name = "سور الأرض %s %d" % (wall["edge"], i + 1)
+            ref = f.add("IFCWALL", "'%s',%s,%s,$,'BOUNDARY_WALL',%s,%s,%s,.USERDEFINED." % (
+                guid(cid), owner, s(name), pl, body(solid), s("wall_%d" % i)))
+            contained.append(ref)
+            counts["IFCWALL"] += 1
+            pset(cid, "Pset_WallCommon", [ref], [("IsExternal", "IFCBOOLEAN(.T.)")])
+            pset(cid, "ACS_ElementSource", [ref], [("Basis", label("SITE_BOUNDARY_ASSUMED_THICKNESS")),
+                                                  ("PlanEdge", label(wall["edge"]))])
+        if plot["gaps"]:
+            props = []
+            for i, gap in enumerate(plot["gaps"], 1):
+                key = "Gap%02d" % i
+                props.extend([(key + "PlanEdge", label(gap["edge"])),
+                              (key + "Use", label(gap["use"])),
+                              (key + "Centre", "IFCLENGTHMEASURE(%s)" % f.real(gap["x"])),
+                              (key + "Width", "IFCLENGTHMEASURE(%s)" % f.real(gap["width"]))])
+                # Retain the plan's label even when use is unknown (e.g. a
+                # truck entrance). The 60-unit site text limit can bisect a
+                # surrogate pair, which must not produce invalid STEP text.
+                for attr, suffix in (("id", "SourceId"), ("name", "Name")):
+                    value = gap[attr].encode("utf-8", "replace").decode("utf-8")
+                    if value:
+                        props.append((key + suffix, label(value)))
+            pset("site", "ACS_BoundaryOpenings", [refs["site"]], props)
+        for i, (base, strips) in enumerate(plot["paint"]):
+            cid = "site:stall:%d" % i
+            x, z = strips[0][:2]
+            pl = f.placement(parent, x, B._ifc_y(z), base)
+            solids = [box(w, d, STALL_PAINT_H_M, u - x + w / 2, B._ifc_y(v - z + d / 2), centred=True)
+                      for u, v, w, d in strips]
+            ref = f.add("IFCBUILDINGELEMENTPROXY", "'%s',%s,%s,$,'PARKING_STALL_MARKING',%s,%s,%s,.USERDEFINED." % (
+                guid(cid), owner, s("خطوط موقف %d" % (i + 1)), pl, body(*solids), s("stall_%d" % i)))
+            contained.append(ref)
+            counts["IFCBUILDINGELEMENTPROXY"] = counts.get("IFCBUILDINGELEMENTPROXY", 0) + 1
+            pset(cid, "ACS_ElementSource", [ref], [("Basis", label("MEASURED_STALL_ILLUSTRATIVE_PAINT"))])
+        f.add("IFCRELCONTAINEDINSPATIALSTRUCTURE", "'%s',%s,$,$,(%s),%s" % (
+            guid("contain:site"), owner, ",".join(contained), refs["site"]))
 
     def _site_access(self, f, refs, counts, body, box, pset, label) -> None:
         """The site's ramps (IfcRamp) and steps (IfcStair) on the ground storey."""

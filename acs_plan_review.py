@@ -379,7 +379,9 @@ def _geometry(model: dict) -> tuple[list[dict], dict]:
                 issue("UNRESOLVED_SPACE", ref)
             if room.get("polygon") is not None:
                 issue("UNSUPPORTED_NON_RECTANGULAR_SPACE", ref, non_rectangular_message(room))
-            if RS.has_shape(room):
+            # Record the shape flag with each room before checking its neighbours.
+            shaped = RS.has_shape(room)
+            if shaped:
                 # Bays and chamfers: the validator's own findings (acs_validate).
                 from acs_validate import room_feature_issues
                 if room_feature_issues(template, room["id"], room, model):
@@ -388,22 +390,22 @@ def _geometry(model: dict) -> tuple[list[dict], dict]:
                 if good_site and not outside and box is not None and (
                         box[0] < -EPS or box[1] < -EPS or box[2] > w + EPS or box[3] > d + EPS):
                     issue("FEATURE_OUTSIDE_SITE", ref)
-            valid.append(room)
+            valid.append((room, shaped))
         # Validate shell bounds above. Its walls enclose the zones, but the
         # shell itself contributes no occupied area. Use the scorecard's test.
         shell = local_warehouse_shell(model, template, rooms)
         if shell is not None:
-            valid = [r for r in valid if r is not shell]
-        for i, room in enumerate(valid):
+            valid = [(r, flag) for r, flag in valid if r is not shell]
+        for i, (room, shaped) in enumerate(valid):
             x, z, rw, rd = room["rect"]
-            for other in valid[i + 1:]:
+            for other, other_shaped in valid[i + 1:]:
                 ox, oz, ow, od = other["rect"]
                 if (min(x + rw, ox + ow) - max(x, ox) > EPS
                         and min(z + rd, oz + od) - max(z, oz) > EPS):
                     issue("ROOM_OVERLAP", [template, room["id"], other["id"]])
-                elif (RS.has_shape(room) or RS.has_shape(other)) and RS.bay_overlap(room, other, EPS) > 0:
+                elif (shaped or other_shaped) and RS.bay_overlap(room, other, EPS) > 0:
                     issue("FEATURE_OVERLAP", [template, room["id"], other["id"]])
-        areas[template] = sum(r["rect"][2] * r["rect"][3] for r in valid)
+        areas[template] = sum(r["rect"][2] * r["rect"][3] for r, _ in valid)
         if not _number(areas[template]):
             issue("NON_FINITE_MEASUREMENT", path)
         room_counts[template] = len(rooms) - int(shell is not None)

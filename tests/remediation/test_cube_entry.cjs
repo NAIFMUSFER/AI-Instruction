@@ -82,6 +82,39 @@ async function run(browser){
   await el(review+' .cw-guest-continue').waitFor({state:'detached'});
   assert.equal(await el('#guestSoftwareSubmit').isVisible(),true);
   console.log('PASS account handoff, explicit review and local warehouse');
+  const scope='عمارة ٣ أدوار فيها ٦ شقق، بدون سور';
+  await brief.fill(scope);
+  await el(review+' .cw-ask-start').tap();
+  await dialog.locator('[data-question=scope] .cw-ask-options button').last().tap();
+  assert.match(await dialog.innerText(),/شقتين في كل دور/);
+  await dialog.getByRole('button',{name:'تم',exact:true}).tap();
+  await visible(p,review+' .cw-guest-continue');
+  assert.equal(await el('#guestSoftwareSubmit').isVisible(),false);
+  assert.match(await brief.inputValue(),/عدد الشقق المذكور لكل دور/);
+  // Returning to six apartments in total restores local drawing.
+  await el(review+' .cw-ask-start').tap();
+  await dialog.getByRole('button',{name:'السابق',exact:true}).tap();
+  await dialog.locator('[data-question=scope] .cw-ask-options button').first().tap();
+  await dialog.getByRole('button',{name:'تم',exact:true}).tap();
+  await visible(p,'#guestSoftwareSubmit');
+  assert.equal(await el(review+' .cw-guest-continue').count(),0);
+  assert.match(await brief.inputValue(),/إجمالي لكامل المبنى/);
+  await brief.fill('مستودع فيه تخزين ومكتب وسور ببوابة شاحنات');
+  await el(review+' .cw-guest-continue').waitFor();
+  assert.equal(await el('#guestSoftwareSubmit').isVisible(),false);
+  await brief.fill('مستودع على أرض 60×40 م، بوابة تفريغ واحدة ومكتب، بدون سور');
+  await el(review+' .cw-guest-continue').waitFor({state:'detached'});
+  assert.equal(await el('#guestSoftwareSubmit').isVisible(),true);
+  await brief.fill('عمارة سكنية عرض المبنى ٢٠ م وعمقه ٢٥ م، ٧ أدوار، شقتين في كل دور، بدون سور');
+  await el('#guestSoftwareSubmit').tap();
+  assert.match(await el('#guestSoftwareError').innerText(),/ستة أدوار/);
+  assert.equal(await el('#guestSoftwareDesignerWay').isVisible(),true);
+  await brief.fill('عيادة أسنان من دورين على أرض 20 × 30 م مع سور');
+  await el('#guestSoftwareSubmit').tap();
+  assert.match(await el('#guestSoftwareError').innerText(),/غير متاح في الفترة التجريبية/);
+  assert.equal(await el('#guestSoftwareDesignerWay').isVisible(),false);
+  assert.equal(await el(review+' .cw-guest-continue').count(),0);
+  console.log('PASS choice of total or repeated apartment count, perimeter route and dock exception');
   await p.evaluate(()=>localStorage.setItem('acs_supabase_session_v1',JSON.stringify({
     user:{id:'visitor'},access_token:'local',refresh_token:'local',expires_at:Math.floor(Date.now()/1000)+1200
   })));

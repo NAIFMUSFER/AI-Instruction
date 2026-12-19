@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { SECOND_STAIR_FROM, SECOND_STAIR_LINE, apartmentConfirmation, apartmentDoorPairs, apartmentFromBrief, apartmentFromRevision, apartmentSample } from '../../public/app/core/local-apartment.mjs';
 import { unclearItems, unclearQuestion } from '../../public/app/core/brief-program.mjs';
+import { decide, reviewBrief } from '../../public/app/core/brief-decisions.mjs';
 import { stairConnections, validateStairReport } from '../../public/app/core/stairs.mjs';
 import { withDefaultRoof, carryAutoRoof } from '../../public/app/core/roof.mjs';
 import { withContextDetails } from '../../public/app/core/context-details.mjs';
@@ -14,6 +15,29 @@ const sample=apartmentSample();
 const original=JSON.stringify(sample);
 const exact=apartmentFromBrief(fixture);
 const near=(a,b)=>Math.abs(a-b)<0.003;
+{
+  const request='عمارة سكنية عرض المبنى ٢٠ م وعمقه ٢٥ م، ٣ أدوار، شقتان في كل دور على أرض 30 × 35 م';
+  const boundary=reviewBrief(request).questions.find(q=>q.id==='boundary');
+  const fenced=decide(request,'boundary',boundary.options[0][1]);
+  const positive=decide(decide(decide(fenced,'height','٢٫٤'),'people','2'),'cars','0');
+  const open=decide(positive,'boundary',boundary.options[1][1]);
+  for(const [brief,requested] of [[positive,'السور والبوابات'],[request+'، أبغى سور','السور'],[request+'، بوابة مشاة','بوابات الأرض']]){
+    const made=apartmentFromBrief(brief);
+    assert.equal(made.site.boundary_wall,undefined);
+    assert.equal(made.meta.acs_apartment.brief,brief);
+    assert.ok(apartmentConfirmation(made).notDrawn.some(s=>s.includes(requested)),brief);
+  }
+  for(const brief of [open,request+'، بدون سور',request+'، بدون سور وبدون بوابة سيارات']){
+    assert.ok(!apartmentConfirmation(apartmentFromBrief(brief)).notDrawn.some(s=>/السور|بوابة/.test(s)),brief);
+  }
+  const demo=apartmentSample({withSite:true});
+  for(const edit of ['خل المدخل من الشرق واحذف السور','خل المدخل من الشرق وأضف بوابة مشاة'])
+    assert.throws(()=>apartmentFromRevision(edit,demo),/السور أو البوابات/);
+  assert.equal(demo.site.boundary_wall,true);
+  assert.throws(()=>apartmentFromBrief('عمارة ٢٠×٢٥ م، ثلاث أدوار، إجمالي ٨ شقق'),err=>err.designer===true&&/إجمالاً/.test(err.message));
+  assert.throws(()=>apartmentFromBrief('عمارة ٢٠×٢٥ م، سبعة أدوار، شقتين في كل دور'),err=>err.designer===true);
+  assert.throws(()=>apartmentFromBrief('عمارة ٢٠×٢٥ م، ٠ أدوار'),err=>!err.designer);
+}
 {
   // Rooms declare the ceiling light the approval gate requires, and the
   // largest supported design still fits the context-details resource bound.

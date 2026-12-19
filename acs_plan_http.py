@@ -85,7 +85,7 @@ def _error_status(code: str) -> int:
         "EXAMPLE_PROJECT_NOT_EMPTY", "PLAN_SOURCE_DAILY_LIMIT", "REFERENCE_NOT_APPROVED", "REFERENCE_UNUSABLE",
     }:
         return 409
-    if code in {"GENERATION_BUSY", "STORE_UNAVAILABLE", "SPEND_LEDGER_UNAVAILABLE", "SERVER_RESTART",
+    if code in {"GENERATION_BUSY", "UPLOAD_BUSY", "STORE_UNAVAILABLE", "SPEND_LEDGER_UNAVAILABLE", "SERVER_RESTART",
                 "PHOTOREAL_NOT_CONFIGURED", "PHOTOREAL_PAUSED",
                 "PHOTOREAL_PROVIDER_KEY", "PHOTOREAL_PROVIDER_CREDIT", "PHOTOREAL_PROVIDER_BUSY",
                 "PHOTOREAL_STORE_UNAVAILABLE", "PHOTOREAL_TIMEOUT", "PHOTOREAL_UPSTREAM_REJECTED",
@@ -132,7 +132,7 @@ _SIGN_IN = "انتهت جلسة الدخول. سجّل الدخول مجددًا
 SERVER_RESTART_MESSAGE = ("يُحدَّث الخادم الآن، فلم يبدأ طلبك ولم يُرسل أي طلب للذكاء الاصطناعي ولم يُحتسب عليك شيء. "
                           "أرسله مرة أخرى بعد دقيقة؛ وصفك وعملك محفوظان.")
 # The refusals a person may send again as they are, unchanged («retryable» in the envelope).
-RETRYABLE_PLAN_CODES = frozenset({"SERVER_RESTART", "GENERATION_BUSY"})
+RETRYABLE_PLAN_CODES = frozenset({"SERVER_RESTART", "GENERATION_BUSY", "UPLOAD_BUSY"})
 PLAN_ERROR_ARABIC: dict[str, str] = {
     "AMBIGUOUS_PROVENANCE_TARGET": "عنصر داخل أحد الفراغات بلا معرّف ثابت، فتعذّر ربطه بمتطلباتك." + _KEPT,
     "AMBIGUOUS_ROOM_ID": "في هذه النسخة فراغ بلا معرّف أو بمعرّف مكرّر، فتعذّر إكمال العملية." + _KEPT,

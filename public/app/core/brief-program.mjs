@@ -682,7 +682,7 @@ const MAIN_ENTRANCE = new RegExp(`(?<!${WORD})[وف]?(?<entry>`
 const GUEST_WORD = /ضيف|ضيوف|مجلس/gu;
 const GUEST_SIDE_ROW = /(?:ضيف|ضيوف|مجلس)(?<gap>[^\n.]{0,25}?)من\s+(?:ال)?(?<side>شمال|شرق|جنوب|غرب)/uy;
 const GUEST_GAP = new RegExp(`[،,؛;]|عائل|اسر|اهل|رئيسي|تدخل|[يت]طل|مطل|[يت]شرف|(?<!${WORD})و?(?:ال)?(?:مدخل|باب)(?!${WORD})`, 'u');
-const ENTRY_NEGATED = new RegExp(String.raw`(?:^|\s)(?:` + NEGATION + String.raw`|دون|غير)[^\S\n]+(?:(?!` + GAP_ENDS + ')' + IN_CLAUSE + String.raw`){0,1}$`, 'u');
+const ENTRY_NEGATED = new RegExp(String.raw`(?:^|\s)(?:` + NEGATION + String.raw`|دون|غير)[^\S\n]+(?<gap>(?!` + GAP_ENDS + ')' + IN_CLAUSE + String.raw`){0,1}$`, 'u');
 // The words after an item stay in its clause: «مع مسبح، مو لازم مصعد» asks for the pool (acs_brief_check._NOT_NEEDED).
 const ENTRY_NOT_NEEDED = new RegExp(String.raw`^[^\p{L}\p{N}_.،,؛;!؟?\n]{0,3}(?:` + IN_CLAUSE + String.raw`){0,1}` + NOT_NEEDED + `(?!${WORD})`, 'u');
 const ENTRY_LATER = /^[^\p{L}\p{N}_]{0,3}(?:\S+\s+){0,2}(?:مستقبل|لاحق|اختياري|ان\s+امكن)/u;
@@ -897,15 +897,23 @@ function shapeNounAfter(tokens, bay) {
 }
 // acs_brief_check._shape_ruled_out: the words that rule a shape or an element out, over its
 // own clause; ``original(a, b)`` is the brief's own text of the plain span [a, b).
-function shapeRuledOut(low, original, {start, end, cs, toNew}) {
-  const at = Math.max(cs, start - 18), before = low.slice(at, start), after = low.slice(end, end + 30), clause = low.slice(cs, start);
+function shapeRuledOut(low, original, {start, end, cs, toNew, feature = false}) {
+  const at = Math.max(cs, start - 18), before = low.slice(at, start), clause = low.slice(cs, start);
+  let after = low.slice(end, end + 30);
   let said = ENTRY_NEGATED.exec(before);
   const verb = SHAPE_BARE_GHAYR.exec(before);
   if (said && verb && verb.index === said.index) {
     const ghayr = at + before.indexOf('غير', verb.index);
     if (original(ghayr, ghayr + 3).includes('ّ') || toNew) said = null;
   }
-  return Boolean(said || ENTRY_LATER.test(after) || ENTRY_NOT_NEEDED.test(after) || MADE_STRAIGHT.test(after)
+  if (feature) {
+    if (EXCEPT_BEFORE.test(clause) || FEATURE_INSTEAD.test(clause)) return true;
+    if (ONLY_BEFORE.test(clause) || FEATURE_KEEP.test(clause) || (said && GAP_CHANGE.test(said.groups.gap || ''))) return false;
+    if (FEATURE_REMOVED.test(clause) || FEATURE_LIST.test(clause) || RULED_FILLED.test(clause)) return true;
+    const cut = after.search(SHAPE_CLAUSE);
+    if (cut >= 0) after = after.slice(0, cut);
+  }
+  return Boolean(said || ENTRY_LATER.test(after) || ENTRY_NOT_NEEDED.test(after) || (!feature && MADE_STRAIGHT.test(after))
     || SHAPE_LIST_NEGATED.test(clause) || SHAPE_EN_NEGATED.test(clause) || SHAPE_WISH_NEGATED.test(clause));
 }
 // acs_brief_check.shape_drawn (room shapes stage 4, 2026-12-12): what the server draws of a
@@ -994,7 +1002,7 @@ export function statedShapes(brief) {
 // ── an element the owner asks for that ACS does not draw yet (B6, 2026-12-10) ─
 // «مجلس بقبة»، «سقف جملون»، «صالة دبل هايت»، «مشربيات»، «سكاي لايت»، «درج على شكل L»: ACS drew
 // none of them and said nothing. Each is a row in the owner's own words (stated_unsupported),
-// one per element (its first mention not ruled out), in the order he wrote them, as
+// one per element (its first mention still requested), in the order he wrote them, as
 // acs_brief_check._features reads them: the same list (acs_brief_check.UNSUPPORTED_WORDS,
 // written here by tools/build_unsupported_words.py) over the same plain() text (test_brief_not_done).
 export const FEATURE_METRIC = 'stated_unsupported';
@@ -1002,28 +1010,51 @@ export const FEATURE_METRIC = 'stated_unsupported';
 export const NOT_DONE_METRICS = Object.freeze([SHAPE_METRIC, FEATURE_METRIC]);
 const FEATURES = unsupportedWords.map(feature => ({feature,
   // «بقبة»، «والقبة»، «للقبة»: the joining letters before it are not his element's words.
-  ar: new RegExp(`(?<!${WORD})(?:[وبف]|لل)?(?<w>(?:ال)?(?:${feature.ar}))(?!${WORD})`, 'gu'),
+  ar: new RegExp(`(?<!${WORD})[وف]?(?:ب|لل)?(?<w>(?:ال)?(?:${feature.ar}))(?!${WORD})`, 'gu'),
   en: new RegExp(`(?<![\\p{L}\\p{N}_-])(?<w>${feature.en})(?![\\p{L}\\p{N}_-])`, 'gu')}));
 /** Rows for the elements the brief asks for that ACS does not draw yet (metric
  *  stated_unsupported), as acs_brief_check.extract makes them. */
 // «احذف القبة»، «remove the skylight»: the element named to be taken away is not asked for.
-const FEATURE_REMOVED = /(?:^|[\s،.؛])[وف]?(?:احذف|ازل|الغ|شيل|remove|delete|drop)\s+(?:\S+\s+)?$/u;
+const FEATURE_REMOVED = /(?:^|\s)[وف]?(?:احذف|ازل|الغ|الغي|شيل|remove|delete|drop)\s+(?:(?:لي|لنا|the|a|an)\s+)?$/u;
+const FEATURE_INSTEAD = /(?:^|\s)(?:بدل(?:ا)?(?:\s+من)?|بدال|عوضا?\s+عن|باستثناء|instead\s+of|rather\s+than|except)\s+(?:(?:the|a|an)\s+)?$/u;
+const FEATURE_LIST = new RegExp(String.raw`(?:^|\s)(?:` + NEGATION + String.raw`|دون|never|avoid|nor|do\s+not|don't|dont)\s+`
+  + String.raw`(?:\S+\s+){1,10}(?:او|ولا|or|nor)\s+(?:(?:a|an|the)\s+)?$`, 'u');
+const FEATURE_KEEP = /(?:^|\s)(?:do\s+not|don't|dont|never)\s+(?:remove|delete|drop)\s+(?:the\s+)?$/u;
+const FEATURE_NEW = new RegExp(String.raw`(?:^|\s)(?:و?(?:لكن|بل|بس|اضف|ضيف)|و` + TAIL_NEW + String.raw`|but|however|instead\s+add)\s+`, 'gu');
+const FEATURE_CORRECTION = new RegExp(String.raw`(?:^|\s)(?:و?(?:لكن|بل|بس|ثم)|but|however)\s+(?:` + NEGATION
+  + String.raw`|دون)\s+(?:(?:اريد|نريد|a|an|the)\s+)?$`, 'u');
+const FEATURE_END = /^\s*(?:$|[،,؛;:\n!؟?().])/u;
 export function statedFeatures(brief) {
   const text = String(brief ?? ''), {low, where} = plainMap(text), chars = Array.from(text), first = [];
-  const cuts = [...low.matchAll(SHAPE_CLAUSE)].map(c => c.index + c[0].length);
-  const clauseStart = at => { let p = 0; for (const c of cuts) if (c <= at) p = c; return p; };
+  const heads = listHeads(low);
+  const cuts = [...low.matchAll(SHAPE_CLAUSE), ...low.matchAll(FEATURE_NEW)]
+    .map(c => c.index + c[0].length).sort((a, b) => a - b);
   const original = (start, end) => end > start ? chars.slice(where[start], where[end - 1] + 1).join('') : '';
   const throughMarks = b => { while (b < chars.length && /[ً-ْٰـ]/u.test(chars[b])) b++; return b; };
   for (const {feature, ar, en} of FEATURES) {
     const found = [...low.matchAll(ar), ...low.matchAll(en)].sort((a, b) => a.index - b.index);
+    let selected, nextCut = 0;
     for (const m of found) {
       const end = m.index + m[0].length, start = end - m.groups.w.length;
-      const cs = clauseStart(m.index);
-      if (shapeRuledOut(low, original, {start: m.index, end, cs, toNew: false})
-          || FEATURE_REMOVED.test(low.slice(Math.max(cs, m.index - 24), m.index))) continue;
-      const a = where[start], b = throughMarks(where[end - 1] + 1), evidence = chars.slice(a, b).join('');
-      if (evidence.trim()) { first.push({start, a, b, evidence, feature}); break; }
+      while (nextCut < cuts.length && cuts[nextCut] <= m.index) nextCut++;
+      const cs = Math.max(nextCut ? cuts[nextCut - 1] : 0, m.index - 128);
+      if (selected) {
+        if (!FEATURE_END.test(low.slice(end))) continue;
+        if (low.slice(start, end).replace(/^ال/u, '') !== low.slice(selected.start, selected.end).replace(/^ال/u, '')) continue;
+        if (!FEATURE_REMOVED.test(low.slice(cs, m.index))
+          && !FEATURE_CORRECTION.test(low.slice(Math.max(0, m.index - 48), m.index))) continue;
+      }
+      if (heads.some(([, a, b]) => a <= m.index && m.index < b)) continue;
+      if (shapeRuledOut(low, original, {start: m.index, end, cs, toNew: false, feature: true})) {
+        selected = undefined;
+        continue;
+      }
+      if (!selected) {
+        const a = where[start], b = throughMarks(where[end - 1] + 1), evidence = chars.slice(a, b).join('');
+        if (evidence.trim()) selected = {start, end, a, b, evidence, feature};
+      }
     }
+    if (selected) first.push(selected);
   }
   return first.sort((x, y) => x.start - y.start).map(({a, b, evidence, feature}, i) => ({
     id: 'brief-unsupported' + (i ? '-' + (i + 1) : ''), metric: FEATURE_METRIC, source: 'requested',

@@ -10,6 +10,7 @@
 // real pieces (render/furniture-models.mjs) and passes them as `models`, a piece stands in for
 // the drawn shape of some items, in the same place and box (one instanced mesh per piece part).
 import * as THREE from 'three';
+import {openSurfaces,surfaceOverlap} from './staging-plan.mjs';
 import {modelFor,fitScale,plantScale,piecesFor,pendantGlobes} from './furniture-models.mjs';
 
 export const STAGING_VERSION='acs-staging/1';
@@ -940,4 +941,133 @@ export function createStaging(plan,{seed=1,detail=1,clippingPlanes=null,name='PQ
     },
   };
   return api;
+}
+
+// Paint only the upward faces already present at the recorded footprints.
+// One slab strip can run through a bedroom, the deck and a pool. Changing
+// the strip's material wholesale would recolour all three. Neither the
+// geometry, spatial identity nor the approved file is modified.
+
+// A villa with its pool drawn as a room has a garden behind the floor
+// outline. Keep both ends of the wall in the cutaway on a phone.
+export function fitPoolPlot(box,site){
+  const {w,d,boundary_wall_h:h}=site||{};
+  if(!site?.boundary_wall||![w,d,h].every(n=>Number.isFinite(n)&&n>0))return;
+  const size=box.getSize(new THREE.Vector3());
+  if(w>size.x*2||d>size.z*2||h>6)return; // no framing by a distant plot outlier
+  box.expandByPoint(new THREE.Vector3(0,0,0));box.expandByPoint(new THREE.Vector3(w,h,d));
+}
+
+const surfaceShader=`
+  vec3 acsUp = normalize(mat3(viewMatrix)*vec3(0.,1.,0.));
+  vec2 acsPoint = vAcsFinish.xz;
+  float acsPixel = max(.001,max(length(dFdx(acsPoint)),length(dFdy(acsPoint))));
+  if(dot(normal,acsUp)>.72){
+    for(int i=0;i<ACS_OPEN_COUNT;i++){
+      vec4 rect=acsOpenRect[i];
+      vec2 p=acsPoint-rect.xy;
+      float y=vAcsFinish.y-acsOpenLevel[i].x;
+      // Slab top, the existing 12 mm zone outline and its 17 mm label.
+      if(y < -.001 || y > .018 || any(lessThan(p,vec2(0.))) || any(greaterThan(p,rect.zw))) continue;
+      if(acsOpenLevel[i].y > .5){
+        vec2 edge=min(p,rect.zw-p);
+        float rim=smoothstep(0.,.38,min(edge.x,edge.y));
+        float wave=sin(18.*p.y+sin(7.*p.x))*.35+sin(9.*p.y-3.*p.x)*.65;
+        float ripple=wave*(1.-smoothstep(.05,.28,acsPixel));
+        diffuseColor.rgb=mix(vec3(.18,.57,.57),vec3(.016,.23,.31),rim)*(1.+.08*ripple);
+        normal=normalize(acsUp+mat3(viewMatrix)*vec3(.03*ripple,0.,.025*wave));
+        metalnessFactor=0.;roughnessFactor=.21;
+      }else{
+        vec2 timber=rect.z>rect.w?p:p.yx;
+        float strip=floor(timber.y/.16);
+        float joint=abs(fract(timber.y/.16+.5)-.5)*.16;
+        float grain=sin(2.2*timber.x+sin(4.3*timber.x)+99.*timber.y);
+        float fine=1.-smoothstep(.04,.17,acsPixel);
+        float shadow=(1.-smoothstep(.001,.003+acsPixel*.3,joint))*.23;
+        diffuseColor.rgb=vec3(.41,.225,.116)*(1.+fine*(.045*grain+.065*sin(strip*23.33)-shadow));
+        metalnessFactor=0.;roughnessFactor=.74;
+      }
+    }
+  }
+`;
+
+function paintMaterial(material,areas){
+  const prior=material.onBeforeCompile,previousKey=material.customProgramCacheKey;
+  const key=previousKey.call(material)+'|acs-open-1-'+areas.length;
+  const rect=areas.map(a=>new THREE.Vector4(...a.rect));
+  const level=areas.map(a=>new THREE.Vector2(a.y,a.kind==='pool'?1:0));
+  function paint(shader,renderer){
+    prior.call(this,shader,renderer);
+    const vertex='#include <project_vertex>',light='#include <lights_physical_fragment>';
+    if(!shader.vertexShader.includes(vertex)||!shader.fragmentShader.includes(light))return;
+    const varying='varying vec3 vAcsFinish;\n';
+    shader.vertexShader=varying+shader.vertexShader.replace(vertex,
+      vertex+'\nvAcsFinish=(modelMatrix*vec4(transformed,1.)).xyz;');
+    shader.uniforms.acsOpenRect={value:rect};
+    shader.uniforms.acsOpenLevel={value:level};
+    shader.fragmentShader=varying+'#define ACS_OPEN_COUNT '+areas.length+'\n'+
+      'uniform vec4 acsOpenRect[ACS_OPEN_COUNT]; uniform vec2 acsOpenLevel[ACS_OPEN_COUNT];\n'+
+      shader.fragmentShader.replace(light,surfaceShader+light);
+  }
+  material.onBeforeCompile=paint;
+  material.customProgramCacheKey=()=>key;
+  material.needsUpdate=true;
+  return ()=>{
+    if(material.onBeforeCompile!==paint)return;
+    material.onBeforeCompile=prior;
+    material.customProgramCacheKey=previousKey;
+    material.needsUpdate=true;
+  };
+}
+
+export function showRoomSurfaces(building,meshes,siteKind){
+  const areas=openSurfaces(building,{includeCustom:true,siteKind});
+  if(!areas.length)return null;
+  const ids=new Set(areas.map(a=>a.id)),floor=[];
+  for(const mesh of meshes){
+    const name=mesh.userData?.acsViewerIdentity?.name||mesh.userData?.acs_approved?.name||mesh.name;
+    if(typeof name!=='string')continue;
+    // The approved file can contain a site feature that was recorded
+    // using a localized name alone. Respect its measured footprint.
+    if(/^SITE\|(pool|deck)\|/.test(name)){
+      const {min,max}=mesh.userData.acsBox??new THREE.Box3().setFromObject(mesh);
+      for(const area of areas)if(area.kind===name.split('|')[1]&&
+        surfaceOverlap(area.rect,[min.x,min.z,max.x-min.x,max.z-min.z]))area.inFile=true;
+      continue;
+    }
+    if(!name.startsWith('FLOOR|F0|'))continue;
+    const [,,owner,part]=name.split('|');
+    if(owner==='slab'&&/^(?:shape_)?\d+$/.test(part)){
+      const box=mesh.userData.acsBox??new THREE.Box3().setFromObject(mesh);
+      const {min,max}=box;
+      const matches=areas.filter(a=>surfaceOverlap(a.rect,[min.x,min.z,max.x-min.x,max.z-min.z]));
+      if(!matches.length)continue;
+      for(const a of matches)a.y=Math.max(a.y??-Infinity,max.y);
+    }else if(!ids.has(owner)||!/^(?:zone[NSEW]|label)$/.test(part))continue;
+    floor.push(mesh);
+  }
+  const recorded=areas.filter(a=>Number.isFinite(a.y)&&!a.inFile);
+  // The shader uses two uniform vectors per surface in addition to the
+  // standard material and lights. Fall back to the source on dense sheets.
+  if(!recorded.length)return null;
+  const finish=recorded.filter(a=>!a.custom);
+  const basins=recorded.filter(a=>a.kind==='pool');
+  const restore=new Map();
+  const refresh=()=>{
+    if(!finish.length||finish.length>32)return;
+    for(const {material} of floor)if(material?.isMeshStandardMaterial&&!restore.has(material))
+      restore.set(material,paintMaterial(material,finish));
+  };
+  refresh();
+  return {
+    pools:basins.length,
+    decks:recorded.filter(a=>a.kind==='deck').length,
+    // Only the water face at this level. A tangential step on the deck,
+    // a bridge and an upper floor remain available to a walker.
+    waterAt(x,z,y){
+      return basins.some(({rect:[a,b,w,d],y:top})=>x>a&&x<a+w&&z>b&&z<b+d&&y>=top-.001&&y<=top+.025);
+    },
+    refresh,
+    dispose(){for(const reset of restore.values())reset();restore.clear();}
+  };
 }

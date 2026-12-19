@@ -181,7 +181,7 @@ console.log('\n== review 46 — a repeated floor: the clicked row is the one sel
       sel.length===1&&sel[0].getAttribute('data-ws-level')==='1',
       sel.map(r=>r.getAttribute('data-ws-level')).join());
   const lv=qa('#wsInsp [data-ws-section="IDENTITY"] .ws-f')
-    .filter(el=>el.querySelector('.k').textContent==='level')[0];
+    .filter(el=>el.getAttribute('data-ws-key')==='level')[0];
   chk('the inspector reports the clicked floor', !!lv&&lv.querySelector('.v').textContent.trim()==='1',
       lv&&lv.querySelector('.v').textContent);
   chk('there is still one selection identity in the UI state',
@@ -428,6 +428,16 @@ console.log('\n== §63/§64 — LANGUAGE AND DIRECTION ==');
       &&WS.ui().selected_id===sel);
   chk('switching language does not reload the project',
       ar.project_reloaded===false&&WS.project().current_revision===rev);
+  const fieldLabel=field=>q('#wsInsp [data-ws-field="'+field+'"] .k')?.textContent;
+  chk('Arabic: the room geometry headings, units and property names are readable',
+      q('#wsInsp [data-ws-section="GEOMETRY"] h4')?.textContent==='الموقع والأبعاد'
+      &&fieldLabel('space.name')==='اسم الفراغ'&&fieldLabel('space.area_m2')?.includes('م²'));
+  chk('Arabic: no translation is applied to the selected model ID',
+      q('#wsInsp [data-ws-key="id"] .v')?.textContent===sel);
+  chk('Arabic: coordinate arrays keep the model order',
+      q('#wsInsp [data-ws-field="space.rect"] .v span')?.getAttribute('dir')==='ltr');
+  chk('Arabic: discipline filter is translated without changing its key',
+      q('#wsTreeFilters [data-ws-filter="ARCHITECTURE"]')?.textContent==='العمارة');
   const arUnknown=qa('#wsInsp [data-ws-unknown]');
   chk('unknown values render in Arabic',
       arUnknown.length===0||arUnknown.every(el=>el.textContent==='غير محدد'));
@@ -443,6 +453,10 @@ console.log('\n== §63/§64 — LANGUAGE AND DIRECTION ==');
       misread($('wsModal')).length===0, misread($('wsModal')).slice(0,4).join(' | '));
   WS.closeModal();
   const en=WS.setLanguage('en');
+  chk('English: the same inspector and filters switch language in place',
+      fieldLabel('space.name')==='Space name'
+      &&q('#wsInsp [data-ws-key="level"] .k')?.textContent==='Level index'
+      &&q('#wsTreeFilters [data-ws-filter="ARCHITECTURE"]')?.textContent==='Architecture');
   chk('English: the workspace is lang="en" dir="ltr", with its dialog and announcements',
       ['acsWorkspace','wsModal','wsToasts'].every(id=>$(id).getAttribute('lang')==='en'
         &&$(id).getAttribute('dir')==='ltr'));

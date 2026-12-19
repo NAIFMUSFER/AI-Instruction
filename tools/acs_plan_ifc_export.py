@@ -12,8 +12,10 @@ reference zones (IfcSpatialZone), and the building elements the approved
 sheets draw (:mod:`acs_plan_ifc_elements`): IfcWall from the same wall pieces
 as the drafting outlines, IfcDoor/IfcWindow in IfcOpeningElements (an opening
 without a leaf is its IfcOpeningElement alone, counted in passage_count), IfcSlab per
-level (the approved 3D's plate) and IfcStair. Split-level rooms stand at their
-stated floor. The general exporter's own wall/slab/stair paths, which use
+level (the approved 3D's plate) and IfcStair. Measured site walls are included
+in wall_count. Gate gaps are spaces between segments, never doors. Each measured
+stall's paint is a single proxy. Split-level rooms stand at their stated floor.
+The general exporter's own wall/slab/stair paths, which use
 placeholder geometry when a property is absent, are still never used: its
 exchange stays SPACES_ONLY. Whatever the IFC does not carry is listed in the
 receipt's ``losses``, never an empty list. Roof references are not storeys,
@@ -31,6 +33,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 
 from acs_plan_lock_binding import PlanLockWorkspace
@@ -45,6 +48,22 @@ CONTENT_SCOPE = "SPACES_PLAN_ELEMENTS_AND_UNOCCUPIED_ROOF_REFERENCES"
 LEGACY = {"acs.plan-ifc-export/1.1": "SPACES_ONLY"}
 ELEMENT_ENTITIES = {"wall_count": "IFCWALL", "door_count": "IFCDOOR", "window_count": "IFCWINDOW",
                     "slab_count": "IFCSLAB", "stair_count": "IFCSTAIR"}
+SITE_COUNTS = {"boundary_wall_segment_count": "boundary_wall_segments",
+               "gate_gap_count": "gate_gaps", "parking_stall_marking_count": "parking_stall_markings"}
+
+
+def _site_counts_match(text, manifest):
+    """Count only the controlled STEP records in this exporter's own output.
+
+    A gap is represented by wall endpoints and one entry in the site's gap
+    schedule. Older receipt 1.2 artifacts have no site counts or such records.
+    """
+    return (len(re.findall(r"^#\d+=IFCWALL\(.*?,\$,'BOUNDARY_WALL',#", text, re.M))
+            == manifest.get("boundary_wall_segment_count", 0)
+            and len(re.findall(r"^#\d+=IFCPROPERTYSINGLEVALUE\('Gap\d+Width',\$,IFCLENGTHMEASURE\(", text, re.M))
+            == manifest.get("gate_gap_count", 0)
+            and len(re.findall(r"^#\d+=IFCBUILDINGELEMENTPROXY\(", text, re.M))
+            == manifest.get("parking_stall_marking_count", 0))
 
 
 def _artifact_sha(path: Path) -> str:
@@ -113,13 +132,12 @@ def export_approved_ifc(
     *,
     overwrite: bool = False,
 ) -> dict:
-    """Export exact approved space geometry through the existing IFC4 exporter.
+    """Export approved geometry through the existing IFC4 exporter.
 
     Drafts fail before ``acs_bim`` is imported.  The exporter receives a detached
     copy of the exact approved canonical Building and may not change its hash.
     Publication is atomic and accompanied by a hash-bound provenance receipt.
-    Non-space geometry is deliberately excluded until every exported dimension is
-    backed by an exact canonical contract rather than an exporter placeholder.
+    Only approved plan elements are added to the general exporter's spaces.
     """
     if not isinstance(workspace, PlanLockWorkspace):
         raise PlanError("INVALID_WORKSPACE", "IFC export requires a PlanLockWorkspace")
@@ -196,7 +214,7 @@ def export_approved_ifc(
         "passage_count": counts["passages"],
         "space_quantity_count": written["IFCELEMENTQUANTITY"],
         "object_count": manifest["object_count"] + sum(written.get(k, 0) for k in (
-            "IFCWALL", "IFCDOOR", "IFCWINDOW", "IFCSLAB", "IFCSTAIR", "IFCRAMP")),
+            "IFCWALL", "IFCDOOR", "IFCWINDOW", "IFCSLAB", "IFCSTAIR", "IFCRAMP", "IFCBUILDINGELEMENTPROXY")),
         "element_source": acs_plan_ifc_elements.SCHEMA,
         "split_level_spaces": len(elements["space_floors"]),
         "losses": losses,
@@ -205,6 +223,10 @@ def export_approved_ifc(
         if written["IFCRAMP"] != counts.get("ramps"):
             raise PlanError("INVALID_IFC_ARTIFACT", "IFC ramps do not match the approved plan's site")
         manifest["ramp_count"] = written["IFCRAMP"]
+    if "boundary_wall_segments" in counts:
+        manifest.update({key: counts[name] for key, name in SITE_COUNTS.items()})
+        if not _site_counts_match(text, manifest):
+            raise PlanError("INVALID_IFC_ARTIFACT", "IFC site elements do not match the approved plan")
 
     receipt = {
         "schema": SCHEMA,
@@ -213,8 +235,8 @@ def export_approved_ifc(
         "ifc_content_scope": manifest["content_scope"],
         "ifc_elements": {k: manifest[k] for k in (
             "space_count", "wall_count", "door_count", "window_count", "opening_count", "passage_count",
-            "slab_count", "stair_count", "space_quantity_count", "split_level_spaces")
-            if k in manifest} | ({"ramp_count": manifest["ramp_count"]} if "ramp_count" in manifest else {}),
+            "slab_count", "stair_count", "space_quantity_count", "split_level_spaces", "ramp_count", *SITE_COUNTS)
+            if k in manifest},
         "losses": losses,
         "roof_reference_policy": manifest["roof_policy"],
         "roof_reference_height_policy": manifest["roof_reference_height_policy"],
@@ -328,7 +350,12 @@ def verify_ifc_export(out_path: str | os.PathLike[str], receipt: dict | None = N
             if text.count("=%s(" % entity) != manifest.get(key):
                 raise PlanError("ARTIFACT_CHANGED", "IFC building elements no longer match the receipt")
         if text.count("=IFCRAMP(") != manifest.get("ramp_count", 0):
-                raise PlanError("ARTIFACT_CHANGED", "IFC building elements no longer match the receipt")
+            raise PlanError("ARTIFACT_CHANGED", "IFC building elements no longer match the receipt")
+        if not _site_counts_match(text, manifest):
+            raise PlanError("ARTIFACT_CHANGED", "IFC site elements no longer match the receipt")
+        summary = receipt.get("ifc_elements") or {}
+        if not isinstance(summary, dict) or any(summary.get(k) != manifest.get(k) for k in SITE_COUNTS):
+            raise PlanError("INVALID_BASELINE_RECEIPT", "IFC site counts differ from the manifest")
         if (not isinstance(receipt.get("losses"), list) or not receipt["losses"]
                 or receipt["losses"] != manifest.get("losses")):
             raise PlanError("INVALID_BASELINE_RECEIPT", "IFC receipt must state what the IFC does not carry")

@@ -29,6 +29,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -129,6 +130,28 @@ class Agreement(unittest.TestCase):
                 self.assertEqual(flagged(model, self.base), (rooms, pairs))
                 self.assertEqual(reviewed(model), (rooms, pairs))
 
+    def test_plain_rooms_do_not_repeat_shape_detection_for_every_pair(self):
+        rooms = [{"id": f"r{i}", "rect": [4 * i, 0, 4, 4]} for i in range(24)]
+        model = {"site": {"w": 100, "d": 10}, "wall_t": .2, "wall_h": 3, "floor_height": 3.2,
+                 "floors": {"g": {"rooms": rooms}}, "levels": [{"template": "g", "index": 0}]}
+        for check in (V.review_building, PR._geometry):
+            with self.subTest(check=check.__name__), patch.object(RS, "has_shape", wraps=RS.has_shape) as detect:
+                check(model)
+                self.assertLessEqual(detect.call_count, 3 * len(rooms))
+
+    def test_overlap_flag_belongs_to_the_room_even_when_an_id_is_repeated(self):
+        model = self.cases()["into a neighbour"][0]
+        rooms = model["floors"]["level_0"]["rooms"]
+        duplicate = {"id": "level_0_majlis_1", "rect": [0, 0, 1, 1]}
+        rooms.append(duplicate)
+        for ordered in (rooms, list(reversed(rooms))):
+            model["floors"]["level_0"]["rooms"] = ordered
+            issues = V.review_building(model)[0]
+            self.assertTrue(any("المعرّف مكرّر" in msg for msg in issues))
+            self.assertTrue(any("بروز يتداخل" in msg and "level_0_majlis_1" in msg
+                                and "level_0_bathroom_4" in msg for msg in issues))
+            self.assertEqual(reviewed(model)[1], {("level_0_bathroom_4", "level_0_majlis_1")})
+
     def test_a_plan_without_features_reports_nothing_new(self):
         model = villa()
         for r in model["floors"]["level_0"]["rooms"]:
@@ -183,6 +206,16 @@ class Walls(unittest.TestCase):
         self.assertEqual(V._edge_neighbours(rect, "E", others, None, me, rooms), ["c"])
         self.assertEqual(V._edge_neighbours(rect, "E", others, (3.0, 4.0), me, rooms), ["c"])
         self.assertEqual(V._edge_neighbours(rect, "E", others, (0.5, 1.0), me, rooms), [])
+
+    def test_only_the_touching_side_needs_its_chamfer_legs(self):
+        rect = (0., 0., 5., 5.)
+        me = {"id": "a", "rect": list(rect), "chamfers": [{"id": "c", "corner": "NE", "size": 1.}]}
+        for edge, (dx, dz) in {"N": (0, -1), "E": (1, 0), "S": (0, 1), "W": (-1, 0)}.items():
+            others = [(name, (dx * (5 + gap), dz * (5 + gap), 5., 5.))
+                      for name, gap in (("far", 2 * V.GEOM_TOL), ("near", V.GEOM_TOL / 2))]
+            with self.subTest(edge=edge), patch.object(RS, "legs", wraps=RS.legs) as legs:
+                self.assertEqual(V._edge_neighbours(rect, edge, others, (2., 3.), me), ["near"])
+                self.assertEqual(legs.call_count, 1)
 
     def test_a_door_on_a_bay_is_a_way_in(self):
         def model(door_on_bay):

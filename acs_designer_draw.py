@@ -1051,8 +1051,20 @@ class Sheet:
         self.fig.savefig(path, dpi=PNG_WIDTH_PX / (PAGE_MM[0] / 25.4))
 
 
-def room_fill(floor, room):
+def _room_surface(room):
+    """A measured wall-free pool or deck. A room name may mention a different space."""
+    if room.get("walls") not in ("none", []) or room.get("bays") or room.get("chamfers"):
+        return None
+    role = str(room.get("role") or "").strip().lower().replace("-", "_").replace(" ", "_")
+    return {"pool": "pool", "swimming_pool": "pool", "deck": "deck",
+            "pool_deck": "deck"}.get(role)
+
+
+def room_fill(floor, room, at_grade=True):
     role = RF._role(room)
+    surface = _room_surface(room)
+    if surface and at_grade:
+        return SITE_STYLE[surface][0]
     if id(room) in floor.open_air:
         return FILLS["air"]
     if role in RF.STAIR_ROLES or role in RF.LIFT_ROLES or "shaft" in role or "duct" in role:
@@ -1563,7 +1575,8 @@ def plan_sheet(design, level, cuts, number):
     for r in floor.rooms:
         x, z, w, dd = r["rect"]
         open_zone = not RF._wall_edges(r, d.industrial)
-        style = {"fill": room_fill(floor, r), "edge": LIGHT if open_zone else "none", "lw": 0.13, "z": 1,
+        style = {"fill": room_fill(floor, r, level["index"] == 0 and level.get("kind") != "roof"),
+                 "edge": LIGHT if open_zone else "none", "lw": 0.13, "z": 1,
                  "ls": DASH if open_zone else "-"}
         RS = _shape(r)
         if RS is not None:                       # its own outline: the bays out, the chamfers off
@@ -2046,7 +2059,10 @@ def build_model(design, camera_rooms=()):
             for r in floor.rooms:                     # a terrace or court on the ground: its paving
                 if id(r) in floor.open_air:
                     x, z, w, dd = r["rect"]
-                    model.box(node, "paving", x, d.ground, z, x + w, elev - 0.01, z + dd)
+                    surface = _room_surface(r)
+                    material = SITE_STYLE[surface][1] if surface and not (
+                        r.get("floor_color") or r.get("floor_finish") or r.get("floor_material")) else "paving"
+                    model.box(node, material, x, d.ground, z, x + w, elev - 0.01, z + dd)
         for w in floor.walls:
             height = d.wall_h(w, level)
             if height <= 0:

@@ -6,6 +6,7 @@ import json
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from acs_plan_lock_binding import PlanLockWorkspace
@@ -62,6 +63,41 @@ class ReviewPacketTests(unittest.TestCase):
         self.assertEqual(delivered['geometry'], source['geometry'])
         self.assertEqual(delivered['physical_traversal'], 'NOT_VERIFIED')
         self.assertNotIn('missing_geometry', delivered)
+
+    def test_all_levels_keep_their_own_exact_rows_with_one_whole_plan_pass(self):
+        import acs_plan_projection as projections
+
+        ws, first = workspace()
+        model = first.model
+        model['levels'].extend([{'index': i, 'template': 'ground'} for i in (1, 2)])
+        draft = ws.propose(model, brief=first.brief, requirements=json.loads(first.requirements_json),
+                           expected_head=first.id, note='three instances, including nested items')
+        expected = []
+        for level in model['levels']:
+            sheet = project(draft, level['index'])
+            rows = [entry for entry in sheet['source_map']
+                    if entry['source']['level_index'] == level['index']]
+            self.assertTrue(any(e['source']['kind'] == 'element' for e in rows))
+            self.assertGreater(len(sheet['source_map']), len(rows), 'CAD retains the whole source map')
+            expected.append(dict(sheet, source_map=rows))
+        with patch.object(projections, '_geometry', wraps=projections._geometry) as geometry, \
+                patch.object(projections, 'provenance_map', wraps=projections.provenance_map) as source:
+            actual = payload(build_review_packet(ws, draft.id))['projections']
+        self.assertEqual(actual, expected)
+        self.assertEqual((geometry.call_count, source.call_count), (1, 1))
+
+    def test_duplicate_nested_identity_on_a_later_level_still_refuses_the_whole_packet(self):
+        ws, first = workspace()
+        model = first.model
+        model['levels'].append({'index': 1, 'template': 'upper'})
+        model['floors']['upper'] = copy.deepcopy(model['floors']['ground'])
+        docks = model['floors']['upper']['rooms'][0]['docks']
+        docks.append(dict(docks[0], offset=14.0))
+        draft = ws.propose(model, brief=first.brief, requirements=json.loads(first.requirements_json),
+                           expected_head=first.id, note='duplicate nested item')
+        with self.assertRaises(PlanError) as got:
+            build_review_packet(ws, draft.id)
+        self.assertEqual(got.exception.code, 'AMBIGUOUS_PROVENANCE_TARGET')
 
     def test_receipt_hash_uses_exact_utf8_payload_bytes(self):
         ws, r = workspace(); packet=build_review_packet(ws,r.id)

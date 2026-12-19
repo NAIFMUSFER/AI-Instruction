@@ -92,6 +92,20 @@ def approved_workspace(model, *, semantic_locks=None):
     return ws, rev
 
 
+def measured_site_model():
+    model = residential_model()
+    for room in model["floors"]["ground"]["rooms"]:
+        room["rect"][0] += 3
+        room["rect"][1] += 7
+    model["site"].update(boundary_wall=True, boundary_wall_h=2.4, ground_level_m=-0.45, features=[
+        {"id": "car", "kind": "gate", "name": "بوابة سيارات", "edge": "N", "span": [2, 8]},
+        {"id": "entry", "kind": "gate", "name": "بوابة مشاة", "edge": "E", "x": 10, "width": 1.5},
+        {"id": "parking", "kind": "parking", "rect": [2.5, .3, 5, 5.5], "elev": 0, "bays": 2,
+         "stalls": [[2.5, .3, 2.5, 5.5], [5, .3, 2.5, 5.5]]},
+    ])
+    return model
+
+
 class ApprovedIfcExportTests(unittest.TestCase):
     def assertCode(self, code, fn):
         with self.assertRaises(PlanError) as got:
@@ -226,6 +240,80 @@ class ApprovedIfcExportTests(unittest.TestCase):
             X.export_approved_ifc(ws, rev.id, out)
             out.write_text(out.read_text(encoding="utf-8") + "\n", encoding="utf-8")
             self.assertCode("ARTIFACT_CHANGED", lambda: X.verify_ifc_export(out))
+
+    def test_site_counts_are_bound_and_gate_leaves_stay_excluded(self):
+        model = measured_site_model()
+        ws, rev = approved_workspace(model)
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "site.ifc"
+            receipt = X.export_approved_ifc(ws, rev.id, out)
+            self.assertEqual(ws.get(rev.id).revision.model, model)
+            self.assertTrue(X.verify_ifc_export(out)["ok"])
+            self.assertEqual(receipt, X.export_approved_ifc(ws, rev.id, out, overwrite=True))
+            counts = receipt["ifc_elements"]
+            self.assertEqual(counts["boundary_wall_segment_count"], 6)
+            self.assertEqual(counts["gate_gap_count"], 2)
+            self.assertEqual(counts["parking_stall_marking_count"], 2)
+            self.assertEqual(out.read_text().count("=IFCWALL("), counts["wall_count"])
+            self.assertEqual(counts["door_count"], 0)
+            self.assertEqual(counts["opening_count"], 0)
+            losses = {v.get("kind"): v for v in receipt["losses"]}
+            self.assertEqual(losses["site_gate"]["count"], 2)
+            self.assertIn("الضلف", losses["site_gate"]["message_ar"])
+            self.assertEqual(losses["site_paving"]["count"], 1)
+            self.assertNotIn("site_boundary_wall", losses)
+            self.assertNotIn("site_parking_stall", losses)
+            for key in X.SITE_COUNTS:
+                changed = copy.deepcopy(receipt)
+                changed["ifc_elements"][key] += 1
+                self.assertCode("INVALID_BASELINE_RECEIPT", lambda: X.verify_ifc_export(out, changed))
+                changed["ifc_manifest"][key] += 1
+                changed["ifc_manifest_hash"] = X.digest(changed["ifc_manifest"])
+                self.assertCode("ARTIFACT_CHANGED", lambda: X.verify_ifc_export(out, changed))
+
+    def test_open_site_can_have_markings_but_a_legacy_height_never_enables_site_export(self):
+        model = measured_site_model()
+        model["site"]["features"] = model["site"]["features"][-1:]
+        with tempfile.TemporaryDirectory() as td:
+            for mode in ("open", "legacy"):
+                if mode == "open":
+                    model["site"]["boundary_wall"] = False
+                else:
+                    del model["site"]["boundary_wall"]
+                ws, rev = approved_workspace(model)
+                out = Path(td) / (mode + ".ifc")
+                receipt = X.export_approved_ifc(ws, rev.id, out)
+                self.assertTrue(X.verify_ifc_export(out)["ok"])
+                self.assertNotIn("BOUNDARY_WALL", out.read_text())
+                self.assertNotIn("ACS_BoundaryOpenings", out.read_text())
+                if mode == "open":
+                    self.assertEqual(receipt["ifc_elements"]["parking_stall_marking_count"], 2)
+                else:
+                    self.assertFalse(set(X.SITE_COUNTS).intersection(receipt["ifc_elements"]))
+                    self.assertNotIn("PARKING_STALL_MARKING", out.read_text())
+
+    def test_incomplete_or_ambiguous_site_is_reported_and_never_filled_in(self):
+        import acs_plan_ifc_elements as elements
+        for problem in ("STALL_NOT_MEASURED", "STALL_OVERLAP", "GATE_CORNER",
+                        "BOUNDARY_HEIGHT", "PLOT_SIZE_MISSING", "BELOW_IFC_PRECISION"):
+            site = measured_site_model()["site"]
+            lot = site["features"][-1]
+            if problem == "STALL_NOT_MEASURED":
+                del lot["stalls"]
+            elif problem == "STALL_OVERLAP":
+                lot["stalls"][1] = lot["stalls"][0]
+            elif problem == "GATE_CORNER":
+                site["features"][0]["span"] = [0, 2]
+            elif problem == "BOUNDARY_HEIGHT":
+                del site["boundary_wall_h"]
+            elif problem == "PLOT_SIZE_MISSING":
+                del site["w"]
+            else:
+                site["boundary_wall_h"] = 1e-8
+            plot = elements.site_geometry(site)
+            self.assertIn(problem, plot["problems"])
+            self.assertFalse(plot["walls"] or plot["gaps"] or plot["paint"])
+            self.assertIn(problem, elements.site_losses(site)[0]["problem_codes"])
 
     def test_existing_output_is_not_overwritten_implicitly(self):
         ws, rev = approved_workspace(residential_model())

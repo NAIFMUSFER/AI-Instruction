@@ -6,16 +6,16 @@
 import { openPresentationBoard, boardShot, boardFurnishings, furnitureDetails } from './presentation-board.mjs';
 import { __ACS_SHARED } from '../shared-state.js';
 import { __ACS_LATE } from '../late-bindings.js';
-import { apartmentJoinery, disposeGuestJoinery, doorCasings, fitGuestCamera, guestEntrance, guestFocus, guestFrameScheduler, guestKeepSight, guestPaving, guestWalkBand, guestWalkStart, guestWalkStep, GUEST_WALK_BODY, keepGuestAboveGrade, visibleInGuestCut, warehouseDockFinish } from '../render/guest-presentation.mjs';
+import { apartmentJoinery, disposeGuestJoinery, doorCasings, fitGuestCamera, guestEntrance, guestFloorWalker, guestFocus, guestKeepSight, guestPaving, guestRenderLoop, guestWalkBand, guestWalkStart, guestWalkStep, GUEST_WALK_BODY, keepGuestAboveGrade, visibleInGuestCut, warehouseDockFinish } from '../render/guest-presentation.mjs';
 import { createSurfaceTextures } from '../render/surface-textures.mjs';
 import { glbInImageOrder } from '../core/glb-order.mjs';
 import { _sMaterialName, archDoorConnectsConfirmed, archElementById, archSharedWallBetween, archSummary, compileArchitecture, compileFls, compileMep, compileStructure, flsAudit, flsEgressFacts, flsElementById, flsRenderItems, flsRuleInputs, flsSummary, mepElementById, mepInterferences, mepRenderItems, mepRuleInputs, mepSummary, mepSystemById, structElementById, structGridToWorld, structRenderItems, structRuleInputs, structSummary, suggestStructuralGrid } from '../core/disciplines.js';
 import { activeOccupancyPacks, addOccupancyClassification, aggregateRuleResults, allRules, assessCandidate, auditOccupancy, canonicalBuilding, canonicalProject, checkResultIntegrity, declareOccupancy, evaluateProject, evaluateRule, evaluateRuleSet, exportOccupancy, exportSnapshot, fragmentsOf, ingCandidate, ingRulePack, ingestAuditExport, ingestStoreIssues, modelHash, modelRevision, occClassification, occPack, occPacks, occupancyIndex, occupancyIssues, regulatoryRuleCount, resolveActiveRules, resolveOccupancy, resolveSubject, revisionDiff, ruleDefinitionHash, ruleIssues, ruleMatches, ruleSetById, ruleSets, ruleSources, snapshotResult, staleResults, suggestOccupancyFromProgram, validateRule, verifyCandidate, verifyOccupancy, verifyOccupancyPack, verifyPack } from '../core/standards.js';
 import { ACS_PROJECT_CODE_CONTEXT, RoomEnvironment, ARButton, SCENE_LIMITS, acsBuildDefect, acsBuildDefects, acsCompileSummary, acsFloorIndex, acsFloorName, acsFloorOrder, acsRenderLevel, GLTFExporter, LAYER_NAMES, LAYER_ORDER, OrbitControls, THREE, VRButton, activeBuilding, addBox, attachObjects, auditEgress, buildNavGraph, buildRelationships, classifyReport, compile, detectMeta, distanceSummary, egressSummary, extractExits, findEgress, findPath, getMat, isProjectModel, knownSpaces, matCache, measurePath, navIssues, normDigits, normHex, objCoverage, objectsFromText, parseDescription, pathSummary, projectEnvelope, relationshipSummary, stampMeta, stripBidi, toProject, validateExits, validateMeasurement, validateRelationships, warehouseClearHeight, warehouseFromText, warehouseModel } from '../core/viewer.js';
 import { givenKind, seedOf, stageBuilding } from '../render/staging-plan.mjs';
-import { createStaging } from '../render/staging.mjs';
+import { createStaging, fitPoolPlot, showRoomSurfaces } from '../render/staging.mjs';
 import { createStreetBand, sidewalkEye, statedStreets, streetBandLayout } from '../render/street-band.mjs';
-import { createSiteBand, groundRooms, siteBandLayout } from '../render/site-band.mjs';
+import { createSiteBand, groundRooms, siteBandLayout, siteKind } from '../render/site-band.mjs';
 import { furnitureFor } from '../render/furniture-models.mjs';
 import { hasUStairs, stairConnections, validateStairReport, withDefaultStairs } from '../core/stairs.mjs';
 import { apartmentFromBrief, apartmentFromRevision, apartmentSample } from '../core/local-apartment.mjs';
@@ -77,7 +77,7 @@ function walkMove(dt){
   // so a long frame never carries the walker across a thin wall.
   // A model redrawn mid-walk: its own walls stop the walker.
   if(walkState.solid&&walkState.model!==model){walkState.solid=walkSetup().solid;walkState.model=model;updateVis();}
-  // Each 10 cm step also finds the floor there: a stair is climbed riser by riser (walkOnto).
+  // Each 10 cm step also finds the floor there: a stair is climbed riser by riser (guestFooting.step).
   // The eye stays a step back from what rises above it ahead (L3-9, guestKeepSight).
   const tall=list=>list&&list.filter(b=>b.max.y>walkState.feet+walkState.eye);
   let boxes=walkState.solid?walkState.solid(walkState.feet):null,sight=tall(boxes);const steps=Math.max(1,Math.ceil(Math.hypot(dx,dz)/0.1)),flying=Boolean(walkState.vy);
@@ -85,15 +85,15 @@ function walkMove(dt){
     const to={x:camera.position.x+dx/steps,z:camera.position.z+dz/steps};
     const aim=sight?guestKeepSight(camera.position,to,walkState.yaw,sight):to;
     const next=boxes?guestWalkStep(camera.position,aim,boxes):aim;
-    const placed=flying?{x:next.x,z:next.z,feet:walkState.feet}:walkOnto(camera.position,next);
+    const placed=flying?{x:next.x,z:next.z,feet:walkState.feet}:guestFooting.step(camera.position,next,walkState);
     camera.position.x=placed.x; camera.position.z=placed.z;
     if(placed.feet!==walkState.feet){walkState.feet=placed.feet;boxes=walkState.solid?walkState.solid(walkState.feet):null;sight=tall(boxes);}
   }
   if(flying){walkState.feet += walkState.vy*sp;walkState.landed=false;}
   else if(!walkState.landed){
     // Let go of ▲ / ▼ (or the walk's first frame): on to a floor within reach below, else it stays.
-    const y=walkFooting(camera.position.x,camera.position.z,walkState.feet);
-    if(y!==null&&y>=walkState.feet-WALK_DROP){walkState.feet=y;walkState.landed=true;}
+    const y=guestFooting.landing(camera.position.x,camera.position.z,walkState.feet);
+    if(y!==null){walkState.feet=y;walkState.landed=true;}
   }
   // The eye: 1.6 m (the slider) above the feet; on a stair it rises and falls to it smoothly.
   const want=walkState.feet+walkState.eye,gap=want-camera.position.y;
@@ -258,7 +258,7 @@ function scheduleStaging(){
    on the sides the design states (its plot rules, its site's streets, or the entrance side the
    visitor's own words named), never on an assumed one. It stands in the scene beside the model,
    never in it: never selected, counted or exported. */
-let guestStreet=null,guestSite=null;
+let guestStreet=null,guestSite=null,guestRoomSurfaces=null;
 function disposeGuestStreet(){guestStreet?.dispose();guestStreet=null;guestSite?.dispose();guestSite=null;}
 function buildGuestStreet(data,approved=null){
   disposeGuestStreet();
@@ -378,6 +378,7 @@ function guestFrame(){
     }
   }
   if(box.isEmpty())return;
+  if(guestRoomSurfaces?.pools&&guestCameraMode==='cutaway'&&floorSel==='F0'&&!orbit.autoRotate)fitPoolPlot(box,lastBuilding?.site);
   // «جولة تلقائية» turns round the whole building (guestTour below)
   guestFramedBox=guestFocusTarget?.box||box;
   // The front is the drawn street's entrance side where one is drawn (the same side), else as before.
@@ -505,6 +506,7 @@ function adoptModel(_next,_prevMats,data,incoming,approved=null){
   // The inspector can own a highlight after the card has closed. Its
   // wireframe belongs to the old project and sits outside the model.
   window.__ACS_VIEWPORT_SELECTION?.clearHighlight?.();
+  guestRoomSurfaces?.dispose();guestRoomSurfaces=null;
   // Reset the floor filter only for a new model; null is a presentation rebuild.
   if(data) floorSel='all';
   if(data){
@@ -606,12 +608,16 @@ function adoptModel(_next,_prevMats,data,incoming,approved=null){
     disposeGuestJoinery(guestJoinery);
     guestJoinery=guestIsWarehouse()?warehouseDockFinish(model,data):doorCasings(model,data,apartmentJoinery(model,data));scene.add(guestJoinery);
     buildGuestStreet(data,approved);
+    guestRoomSurfaces=showRoomSurfaces(data,registry.FLOOR?.meshes||[],siteKind);
     // A saved edit must not gain illustrative furniture absent from its revision.
     if(window.ACS?.memberStudio && data.meta?.acs_edit_preview===true)disposeStaging();
     else scheduleStaging();
     // a pool (in a court, behind a wall) is seen from above: the first view shows it
     // (an approved file draws its pools itself: the record counts them)
-    guestView(guestIsWarehouse()?'cutaway':(approved?approved.pools:guestSite?.counts.pools)?'aerial':'exterior');
+    const pools=approved?approved.pools:guestSite?.counts.pools;
+    // A rear basin recorded in the floor is hidden behind the roof even
+    // from the high front angle. Open its own ground-floor cutaway.
+    guestView(guestIsWarehouse()?'cutaway':pools?'aerial':guestRoomSurfaces?.pools?'cutaway':'exterior');
     // After this build's first frame: photographs in place of the generated surface patterns.
     surfaceTextures??=createSurfaceTextures({renderer,scene,requestRender:()=>window.ACS?.requestGuestRender?.()});
     window.ACS.surfaceTextures=surfaceTextures;
@@ -1775,14 +1781,14 @@ function walkSetup(){
   const boxes=[];
   const shut=doorMeshes.filter(mesh=>/^dock/.test(String(mesh.name).split('|')[3]||''));   // a loading dock's door stays shut
   for(const layer of [...WALK_SOLID_LAYERS,'DOCK']){const r=layer==='DOCK'?{visible:registry.DOOR?.visible,meshes:shut}:registry[layer];if(!r||!r.visible)continue;
-    for(const mesh of r.meshes){if(walkStairPart(mesh))continue;   // a stair is walked on (walkOnto), not a wall
+    for(const mesh of r.meshes){if(walkStairPart(mesh))continue;   // a stair is walked on (guestFooting.step), not a wall
       if((layer==='OBJ'||layer==='FURN')&&stagingOn&&guestStaging&&stagingHidden.has(mesh.name))continue;   // drawn by the staging: its own box stands below
       const box=new THREE.Box3().setFromObject(mesh);if(!box.isEmpty()&&Number.isFinite(box.min.x+box.max.x+box.min.z+box.max.z))boxes.push(box);}}
   // the staged furniture stops a step as the model's own does (rugs and low mats do not)
   if(stagingOn&&guestStaging)for(const c of guestStaging.colliders)if(c.maxY-c.minY>.25)boxes.push(new THREE.Box3(new THREE.Vector3(c.minX,c.minY,c.minZ),new THREE.Vector3(c.maxX,c.maxY,c.maxZ)));
   let cache=null,cacheFeet=NaN;
   const solid=at=>{if(cache&&Math.abs(at-cacheFeet)<0.05)return cache;cacheFeet=at;return (cache=guestWalkBand(boxes,at));};
-  const blocked=(x,z)=>solid(feet).some(b=>x+GUEST_WALK_BODY>b.min.x&&x-GUEST_WALK_BODY<b.max.x&&z+GUEST_WALK_BODY>b.min.z&&z-GUEST_WALK_BODY<b.max.z);
+  const blocked=(x,z)=>guestRoomSurfaces?.waterAt(x,z,feet)||solid(feet).some(b=>x+GUEST_WALK_BODY>b.min.x&&x-GUEST_WALK_BODY<b.max.x&&z+GUEST_WALK_BODY>b.min.z&&z-GUEST_WALK_BODY<b.max.z);
   const rooms=(storey&&lastBuilding?.floors?.[storey.template]?.rooms)||[];
   const industrial=/warehouse|industrial|factory|logistic/.test(String(lastBuilding?.meta?.type||'').toLowerCase());
   const walled=room=>Array.isArray(room?.rect)&&room.rect.length===4&&room.rect.every(Number.isFinite)&&
@@ -1948,7 +1954,7 @@ function stopWalk(){ walkState.active=false; walkState.solid=null; walkRest(); h
    would; the walls stop it as before (walkSetup). While ▲ or ▼ is held the walker
    flies, as before; let go, it lands on a floor within that drop, or stays where it is.
    The approved viewer's walk follows the same rules (ui/approved-viewer.mjs). */
-const WALK_STEP_UP=.45, WALK_DROP=.9, WALK_FOOT=.15;
+const WALK_STEP_UP=.45;
 let walkFloors=null;
 /* A tread, landing or rail of a stair: an object named a stair (stairs_…, درج, سلم). */
 function walkStairPart(o){const parts=String(o?.name||'').split('|');return parts[0]==='OBJ'&&/stair|درج|سلم/i.test(parts.slice(3).join('|'));}
@@ -1977,31 +1983,10 @@ function walkFloorAt(x,z,feet){
   }
   return best;
 }
-/* A foot bridges a gap narrower than a stride (a drawn opening past a flight's top riser). */
-function walkFooting(x,z,feet){
-  const here=walkFloorAt(x,z,feet);if(here!==null&&here>=feet-WALK_DROP)return here;
-  let best=here;
-  for(const [dx,dz] of [[WALK_FOOT,0],[-WALK_FOOT,0],[0,WALK_FOOT],[0,-WALK_FOOT]]){const y=walkFloorAt(x+dx,z+dz,feet);if(y!==null&&(best===null||y>best))best=y;}
-  return best;
-}
-/* The stair parts' boxes (rails too): a riser too high to step (30 cm) or a flight
-   overhead below the head stops the walker within 10 cm, as in the approved walk. */
-function walkStairClear(x,z,feet){
-  for(const b of walkSurfaces().stairs)
-    if(x+.1>b.min.x&&x-.1<b.max.x&&z+.1>b.min.z&&z-.1<b.max.z&&b.max.y>feet+.3&&b.min.y<feet+1.75)return false;
-  return true;
-}
-/* One 10 cm step on to the floor there (a tread a riser up or down): {x,z,feet}. A
-   stairwell's or landing's edge, a riser too high or a flight overhead stops it, and
-   the walker slides along it. Not standing on a floor (flown with ▲ / ▼), it moves
-   freely in plan. */
-function walkOnto(from,to){
-  const feet=walkState.feet;
-  if(!walkState.landed)return {x:to.x,z:to.z,feet};
-  const at=(x,z)=>{const y=walkFooting(x,z,feet);return y!==null&&y>=feet-WALK_DROP&&walkStairClear(x,z,feet)?y:null;};
-  for(const [x,z] of [[to.x,to.z],[to.x,from.z],[from.x,to.z]]){const y=at(x,z);if(y!==null)return {x,z,feet:y};}
-  return {x:from.x,z:from.z,feet};
-}
+const guestFooting=guestFloorWalker({
+  floorAt:walkFloorAt,stairs:()=>walkSurfaces().stairs,
+  waterAt:(x,z,y)=>guestRoomSurfaces?.waterAt(x,z,y)
+});
 function walkStep(dt){
   const f=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0), s=(keys.KeyD?1:0)-(keys.KeyA?1:0);
   // The left and right arrows turn, as in the approved model's walk.
@@ -2178,7 +2163,7 @@ function acsLegacyFrame(){
   const now=performance.now(),elapsed=(now-last2)/1000,dt=Math.min(elapsed,0.1); last2=now;
   // OrbitControls r160 damps per update. Use elapsed time for guest inertia so a
   // software GPU also stops drawing when a gesture has visibly settled.
-  if(acsRenderOwner==='guest'||acsRenderOwner==='guest-xr')orbit.dampingFactor=1-Math.exp(-Math.min(elapsed,.35)/.12);
+  if(guestFrames.isGuest())orbit.dampingFactor=1-Math.exp(-Math.min(elapsed,.35)/.12);
   if(renderer.xr.isPresenting){
     vrStep(dt);
     headLamp.position.copy(camWorld());
@@ -2196,11 +2181,16 @@ function acsLegacyFrame(){
 
 /* The local route owns this loop. CSS-hidden work and background tabs do not
    keep submitting frames; private workspace entry does not import this route. */
-let acsRenderOwner='hidden',guestSuspended=false,guestContextLost=false,guestDraws=0,guestOrbitDamping=null;
-const guestFrames=guestFrameScheduler({
-  available:()=>acsRenderOwner==='guest',
-  moving:()=>(walkState.active&&walkMoving())||fly.on||mode==='tour'||orbit.autoRotate,
-  paint:()=>{acsLegacyFrame();guestDraws++;},
+let guestSuspended=false,guestContextLost=false;
+const guestFrames=guestRenderLoop({
+  document,host:window,orbit,paint:acsLegacyFrame,
+  engine:{
+    presenting:()=>renderer.xr.isPresenting,
+    frameNumber:()=>renderer.info?.render?.frame??null,
+    setLoop:fn=>renderer.setAnimationLoop(fn)
+  },
+  moving:()=>(walkState.active&&walkMoving())||fly.on||mode==='tour',
+  reset:()=>{if(walkState.active)walkRest();}, // A walk's clock stops with its frames.
   schedule:fn=>requestAnimationFrame(fn),cancel:id=>cancelAnimationFrame(id)
 });
 window.ACS.requestGuestRender=guestFrames.request;
@@ -2209,10 +2199,15 @@ window.ACS.requestGuestRender=guestFrames.request;
    the pixel ratio asked and whole (not drawn smaller above the panel), then put back.
    guestSqueeze(top): the picture drawn above a phone's open panel whose top is at «top»; null
    puts it back. */
-// A separate camera renders the current geometry without moving the owner or adding staged furniture.
+// The board may borrow the live illustrative layer only on request in a
+// truly empty model. A file's own furniture always takes precedence.
+// Illustrative rack arrays are a capacity study, outside this option.
+const boardStaging=()=>stagingIllustrative||registry.FURN?.meshes?.length||
+  registry.OBJ?.meshes?.some(m=>!walkStairPart(m))?null:guestStaging;
 window.ACS.openPresentationBoard=options=>openPresentationBoard(window.ACS,options,(...args)=>{
   if(!model||renderer.xr.isPresenting||walkState.active||guestContextLost)throw new Error('اخرج من المشي وافتح المجسّم قبل إعداد اللوحة.');
-  const [level,room,,rows]=args;
+  const [level,room,,rows,illustration]=args;
+  if(illustration&&illustration!==boardStaging())throw new Error('تغيّر عرض الأثاث أثناء التصوير. أعد المحاولة لمطابقة جميع اللقطات.');
   let detail=null;
   const highlights=scene.children.filter(m=>m.visible&&m.userData.acs_selection_highlight);
   const previous={floorSel,guestCameraMode,stagingOn,ratio:renderer.getPixelRatio(),size:renderer.getSize(new THREE.Vector2())};
@@ -2220,9 +2215,9 @@ window.ACS.openPresentationBoard=options=>openPresentationBoard(window.ACS,optio
     for(const h of highlights)h.visible=false;
     floorSel=room?'all':'F'+level.index;
     guestCameraMode=room?'interior':'top';
-    stagingOn=false;
+    stagingOn=!!illustration;
     updateVis();
-    if(!approvedShown){
+    if(!illustration&&!approvedShown){
       const y=Number.isFinite(level.elevation)?level.elevation:level.index===0?0:level.index*lastBuilding.floor_height;
       if(Number.isFinite(y))detail=boardFurnishings(level,rows,y,registry.FURN?.meshes||[],createStaging);
       if(detail)scene.add(detail.group);
@@ -2237,7 +2232,7 @@ window.ACS.openPresentationBoard=options=>openPresentationBoard(window.ACS,optio
     renderer.setSize(previous.size.x,previous.size.y,false);renderer.setPixelRatio(previous.ratio);
     updateVis();guestFrames.request();
   }
-});
+},boardStaging);
 window.ACS.studioStill=(ratio,read)=>{
   if(renderer.xr.isPresenting)return null;
   const before=renderer.getPixelRatio(),squeezed=unsqueezeView();
@@ -2272,26 +2267,9 @@ window.ACS.guestSqueeze=(top,room=false)=>{
   guestFrames.request();
   return guestSqueezed?.scale??1;
 };
-window.ACS.guestRenderStats=()=>({owner:acsRenderOwner,pending:guestFrames.pending(),
-  draws:guestDraws,rendererFrames:renderer.info?.render?.frame??null});
-function syncLegacyRendering(){
-  const guestCovered=window.ACS.guest&&(document.body.classList.contains('acs-guest-fallback-active')||document.querySelector('#guestPlanDialog[open]'));
-  const active=!guestCovered&&!guestSuspended&&!guestContextLost&&!document.hidden&&document.body.classList.contains('acs-entered')&&!document.body.classList.contains('acs-connected');
-  const owner=!active?'hidden':window.ACS.guest?(renderer.xr.isPresenting?'guest-xr':'guest'):'legacy';
-  const guestOwner=owner==='guest'||owner==='guest-xr';
-  // Guest frame timing temporarily owns the factor, not the legacy preference.
-  if(guestOwner&&guestOrbitDamping===null)guestOrbitDamping=orbit.dampingFactor;
-  if(!guestOwner&&guestOrbitDamping!==null){orbit.dampingFactor=guestOrbitDamping;guestOrbitDamping=null;}
-  if(owner===acsRenderOwner)return;
-  guestFrames.stop();acsRenderOwner=owner;if(walkState.active)walkRest();   // a walk's clock stops with its frames
-  renderer.setAnimationLoop(owner==='legacy'||owner==='guest-xr'?acsLegacyFrame:null);
-  window.ACS.legacyRenderActive=active;
-  if(owner==='guest')guestFrames.request();
-}
-const acsLegacyVisibility=new MutationObserver(syncLegacyRendering);
-acsLegacyVisibility.observe(document.body,{attributes:true,attributeFilter:['class']});
-const guestDialogVisibility=new MutationObserver(syncLegacyRendering);
-guestDialogVisibility.observe(document.body,{subtree:true,attributes:true,attributeFilter:['open']});
+window.ACS.guestRenderStats=guestFrames.stats;
+function syncLegacyRendering(){guestFrames.sync(guestSuspended,guestContextLost);}
+const acsLegacyVisibility=guestFrames.observe(MutationObserver,syncLegacyRendering);
 document.addEventListener('visibilitychange',syncLegacyRendering);
 window.addEventListener('pagehide',()=>{guestSuspended=true;syncLegacyRendering();});
 window.addEventListener('pageshow',()=>{guestSuspended=false;syncLegacyRendering();});
@@ -2300,7 +2278,7 @@ renderer.domElement.addEventListener('webglcontextrestored',()=>{guestContextLos
 renderer.xr.addEventListener('sessionstart',syncLegacyRendering);
 renderer.xr.addEventListener('sessionend',syncLegacyRendering);
 orbit.addEventListener?.('start',()=>{
-  if(acsRenderOwner==='guest'||acsRenderOwner==='guest-xr'){last2=performance.now();orbit.dampingFactor=.12;}
+  if(guestFrames.isGuest()){last2=performance.now();orbit.dampingFactor=.12;}
 });
 orbit.addEventListener?.('change',guestFrames.request);
 for(const event of ['input','change','click','pointerdown','pointerup','keydown','keyup']){

@@ -151,5 +151,83 @@ class Transfers(Harness):
                 await asyncio.gather(*list(self.middleware.tasks))
 
 
+class LargeInputs(Harness):
+    def setUp(self):
+        super().setUp()
+        self.enterContext(patch.object(H.SOURCES, "list_sources", return_value=[]))
+        self.enterContext(patch.object(H.PHOTOREAL, "member", return_value=True))
+        self.enterContext(patch.object(H, "LARGE_BODY_SLOTS", 1))
+        self.enterContext(patch.object(H, "LARGE_BODY_WAIT_S", .05))
+
+    async def post(self, length, receive, photo=False):
+        route = "photoreal" if photo else "plan-source"
+        headers = [] if length is None else [(b"content-length", str(length).encode())]
+        scope = {"type": "http", "path": f"/v1/projects/{PROJECT}/workspace/{route}", "method": "POST",
+                 "headers": headers, "state": {}, "client": ("127.0.0.1", 1)}
+        events = []
+        async def send(message):
+            events.append(message)
+        await self.middleware(scope, receive, send)
+        return events[0]["status"], json.loads(b"".join(e["body"] for e in events[1:]))
+
+    async def test_declared_size_is_checked_before_receiving_large_inputs(self):
+        reads = []
+        async def receive():
+            reads.append(True)
+            return {"type": "http.request", "body": b'{"action":"list"}'}
+        for photo, limit in ((False, H.SOURCES.MAX_BODY), (True, H.PHOTOREAL.MAX_BODY)):
+            status, _ = await self.post(limit + 1, receive, photo)
+            self.assertEqual(status, 413)
+        self.assertEqual(reads, [])
+
+    async def test_large_and_chunked_requests_are_bounded_without_blocking_small_reads(self):
+        blocked, release = asyncio.Event(), asyncio.Event()
+        small = b'{"action":"list"}'
+        large = small + b" " * H.HTTP.MAX_BODY_BYTES
+        reads = []
+        async def slow():
+            blocked.set()
+            await release.wait()
+            return {"type": "http.request", "body": large}
+        async def quick():
+            reads.append(True)
+            return {"type": "http.request", "body": small}
+        first = asyncio.create_task(self.post(len(large), slow))
+        try:
+            await asyncio.wait_for(blocked.wait(), 2)
+            for size in (len(large), None):
+                status, response = await self.post(size, quick)
+                self.assertEqual(status, 503)
+                self.assertEqual(response["error"]["code"], "UPLOAD_BUSY")
+                self.assertTrue(response["error"]["retryable"])
+            self.assertEqual(reads, [], "queued uploads should not buffer their bodies")
+            self.assertEqual((await self.post(len(small), quick))[0], 200)
+            self.assertEqual(len(reads), 1)
+        finally:
+            release.set()
+            self.assertEqual((await first)[0], 200)
+        self.assertEqual((await self.post(None, quick))[0], 200)
+
+    async def test_large_capture_keeps_its_permit_if_the_request_waiter_disconnects(self):
+        capture = json.dumps({"action": "start", "capture_base64": "A" * H.HTTP.MAX_BODY_BYTES}).encode()
+        async def receive():
+            return {"type": "http.request", "body": capture}
+        render = Block(lambda *a: {"ok": True})
+        with patch.object(H.PHOTOREAL, "handle", render):
+            first = asyncio.create_task(self.post(len(capture), receive, True))
+            try:
+                await asyncio.wait_for(render.entered.wait(), 2)
+                first.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await first
+                with patch.object(H.PHOTOREAL, "handle", return_value={"ok": True}) as second:
+                    self.assertEqual((await self.post(len(capture), receive, True))[0], 503)
+                    second.assert_not_called()
+            finally:
+                render.release.set()
+        with patch.object(H.PHOTOREAL, "handle", return_value={"ok": True}):
+            self.assertEqual((await self.post(len(capture), receive, True))[0], 200)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -70,10 +70,27 @@ export function boardPlan(packet,model,rows){
   return svg;
 }
 
-export function roomCamera(room,angle){
+// A source drawing or any recorded furnishing on any floor rules out an
+// alternative layout, even if the selected room itself happens to be empty.
+const hasDrawing=(model,reported)=>!!(reported||model?.meta?.acs_plan_source||model?.meta?.plan_source||model?.plan_source);
+export function canIllustrateBoard(model,fromDrawing){
+  if(!model?.floors||hasDrawing(model,fromDrawing)||model.meta?.acs_edit_preview)return false;
+  const recorded=row=>['furnished','furniture','furnishings','objects','stations','racks','equipment','fixtures']
+    .some(key=>Array.isArray(row?.[key])?row[key].length:!!row?.[key]);
+  return !recorded(model)&&!model.levels?.some(recorded)&&!Object.values(model.floors).some(f=>recorded(f)||
+    [...(f?.rooms||[]),...(f?.courtyards||[])].some(recorded));
+}
+
+export function roomCamera(room,angle,illustration=null,index=0){
   const [x,z,w,d]=room.rect;
   if(Math.min(w,d)<1.2)return null;
   const items=footprints(room);
+  // Keep the eye out of the pieces visible in this local preview. The
+  // printed plan still reads only the source model via footprints().
+  for(const c of illustration?.colliders||[]){
+    if(c.floor!=='F'+index||c.minX>=x+w||c.minZ>=z+d||c.maxX<=x||c.maxZ<=z)continue;
+    items.push([c.minX,c.minZ,c.maxX-c.minX,c.maxZ-c.minZ]);
+  }
   const available=([a,b])=>!items.some(([i,j,u,v])=>a>i-.15&&a<i+u+.15&&b>j-.15&&b<j+v+.15);
   const corners=[[.12,.12],[.88,.88],[.12,.88],[.88,.12]].map(([i,j])=>[x+w*i,z+d*j]);
   const axial=w>d?[[x+.4,z+d/2],[x+w-.4,z+d/2]]:[[x+w/2,z+.4],[x+w/2,z+d-.4]];
@@ -161,14 +178,14 @@ export function boardFurnishings(level,rows,y,meshes,build){
 }
 
 // Capture on a separate camera. The caller restores the live viewer synchronously.
-export function boardShot(T,scene,renderer,model,level,room,angle,rows){
+export function boardShot(T,scene,renderer,model,level,room,angle,rows,illustration){
   const y=finite(level.elevation)?level.elevation:level.index===0?0:level.index*model.floor_height;
   const h=model.wall_h||model.floor_height;
   if(!finite(y)||!finite(h)||h<1.6)throw new Error('راجع منسوب الدور وارتفاع الجدران في النموذج.');
   const w=room?1440:1920,d=room?960:1250;
   let camera;
   if(room){
-    const view=roomCamera(room,angle);
+    const view=roomCamera(room,angle,illustration,level.index);
     if(!view)throw new Error('لم يتوفر موضع كاميرا واضح في هذا الفراغ. اختر فراغًا أكبر.');
     camera=new T.PerspectiveCamera(57,w/d,.04,2000);
     camera.setViewOffset(w,d,0,Math.round(d*.07),w,d); // less ceiling, verticals stay parallel
@@ -231,7 +248,7 @@ function fit(c,img,x,y,w,h){
   const iw=img.naturalWidth||img.width,ih=img.naturalHeight||img.height,s=Math.min(w/iw,h/ih);
   c.drawImage(img,x+(w-s*iw)/2,y+(h-s*ih)/2,iw*s,ih*s);
 }
-function paint(canvas,title,floor,plan,iso,stills){
+function paint(canvas,title,floor,plan,iso,stills,illustrated){
   const c=canvas.getContext('2d');c.setTransform(2,0,0,2,0,0);
   c.fillStyle=paper;c.fillRect(0,0,1080,1920);
   const rule=y=>{c.fillStyle='#cdc9be';c.fillRect(52,y,976,1);};
@@ -262,6 +279,10 @@ function paint(canvas,title,floor,plan,iso,stills){
   rule(947);
   label(c,'02    ISOMETRIC',52,990,21,220,'left',ink,true);
   label(c,'المناظير الداخلية',1028,992,23,260,'right',ink,true);
+  if(illustrated){
+    c.fillStyle='#f1e3cc';c.fillRect(285,959,465,41);
+    label(c,'الأثاث مقترح للعرض فقط',517,988,21,430,'center','#684220',true);
+  }
   fit(c,iso,52,1010,636,520);
   label(c,'مجسّم مكشوف   /   الأرقام تطابق دليل الفراغات',370,1556,18,590,'center');
   label(c,'A  ·  مستوى العين     /     B  ·  من الزاوية',370,1585,16,590,'center',accent);
@@ -273,7 +294,7 @@ function paint(canvas,title,floor,plan,iso,stills){
     fit(c,source,706,y,322,height-43);
     label(c,room.number+'  '+angle,710,y+height-14,17,59,'left',accent,true);
     label(c,room.name,1028,y+height-14,17,148);
-    label(c,photo?'تخيلية':'المجسّم',861,y+height-14,14,78,'right',accent);
+    label(c,photo?'تخيلية':illustrated?'مقترح':'المجسّم',861,y+height-14,14,78,'right',accent);
   });
   rule(1602);label(c,'03    FINISHES',52,1642,20,250,'left',ink,true);
   label(c,'مقترح خامات وألوان معاصرة',1028,1643,22,510,'right',ink,true);
@@ -283,7 +304,8 @@ function paint(canvas,title,floor,plan,iso,stills){
     label(c,ar,x+76,1759,17,148,'center');label(c,en+'  '+hex,x,1788,14,151,'left');
   });
   rule(1816);
-  label(c,stills.some(s=>s.photo)?'الصور التخيلية للعرض فقط. المرجع هو المخطط الأصلي.':'للعرض فقط. الأبعاد والفتحات تُراجع في المخطط الأصلي.',52,1874,17,685,'left');
+  label(c,illustrated?'الأثاث تصوّر اختياري. المرجع هو المخطط الأصلي.':stills.some(s=>s.photo)?
+    'الصور التخيلية للعرض فقط. المرجع هو المخطط الأصلي.':'للعرض فقط. الأبعاد والفتحات تُراجع في المخطط الأصلي.',52,1874,17,685,'left');
   label(c,'توقيع المصمّم  ___________',1028,1874,17,290);
 }
 
@@ -311,7 +333,7 @@ function release(source){
   if(source?.tagName==='CANVAS'){source.width=1;source.height=1;}
 }
 
-export async function openPresentationBoard(acs,options,shot){
+export async function openPresentationBoard(acs,options,shot,localStaging=()=>null){
   const model=acs.exportModel(),floors=boardFloors(model);
   const dialog=element('dialog',document.body);dialog.dir='rtl';dialog.id='acsPresentationBoard';
   dialog.setAttribute('aria-label','لوحة عرض معمارية');
@@ -337,7 +359,17 @@ export async function openPresentationBoard(acs,options,shot){
   const close=button(header,'إغلاق',()=>dialog.close());
   const info=element('p',dialog,'اختر لقطات الدور واحفظ لوحتك مجانًا قبل الإغلاق. تفاصيل الأثاث والخامات تصوّرية.');
   style(info,{fontSize:'14px',margin:'6px 0',lineHeight:'1.6'});
-  const reference=model.meta?.acs_plan_source||options.fromDrawing;
+  const reference=hasDrawing(model,options.fromDrawing);
+  const offer=canIllustrateBoard(model,reference)&&localStaging()?.colliders?.length;
+  const choice=offer?element('label',dialog):null;
+  const stage=choice?element('input',choice):null;
+  if(stage){
+    stage.type='checkbox';stage.checked=false;
+    stage.setAttribute('aria-label','إظهار أثاث مقترح');
+    style(stage,{width:'20px',height:'20px',verticalAlign:'middle',accentColor:ink});
+    style(choice,{display:'block',padding:'10px',background:'#eeeade',borderRadius:'10px',fontSize:'14px'});
+    choice.append(' إظهار أثاث مقترح في المجسّم والمناظير. معاينة محلية مجانية، ويبقى المخطط كما هو.');
+  }
   const confirm=reference?element('label',dialog):null;
   const compared=confirm?element('input',confirm):null;
   if(compared){
@@ -354,7 +386,9 @@ export async function openPresentationBoard(acs,options,shot){
   const floorBox=field(setup,'الدور');floors.forEach((f,i)=>floorBox.add(new window.Option(f.name,i)));
   const initial=floors.findIndex(f=>'F'+f.level.index===acs.guestViewState?.()?.floorKey);
   floorBox.selectedIndex=Math.max(0,initial);
-  const bar=row(split),roomBox=field(bar,'الفراغ'),angleBox=field(bar,'زاوية التصوير');
+  // Keep the two angle names legible on a phone, even with native select arrows.
+  const bar=row('repeat(auto-fit,minmax(min(158px,100%),1fr))');
+  const roomBox=field(bar,'الفراغ'),angleBox=field(bar,'زاوية التصوير');
   angleBox.add(new window.Option('A · مستوى العين','A'));angleBox.add(new window.Option('B · من الزاوية','B'));
   const msg=element('p',dialog);msg.setAttribute('role','status');
   style(msg,{margin:'8px 0',lineHeight:'1.5',fontSize:'14px',overflowWrap:'anywhere'});
@@ -374,7 +408,7 @@ export async function openPresentationBoard(acs,options,shot){
   let pending=false,ready=false,current,slots=[],view,chosen,stamp=0;
   const id=()=>roomBox.value+'-'+angleBox.value;
   const cleared=()=>!compared||compared.checked;
-  const photoFor=key=>originals.has(key)?null:photos.get(key);
+  const photoFor=key=>current?.illustration||originals.has(key)?null:photos.get(key);
   const message=(text,problem=false)=>{
     msg.style.color=problem?'#8f3e20':ink;msg.textContent=text;
   };
@@ -393,8 +427,9 @@ export async function openPresentationBoard(acs,options,shot){
     roomBox.disabled=angleBox.disabled=pending||!ready;
     floorBox.disabled=pending;
     if(compared)compared.disabled=pending;
-    enhance.disabled=blocked||!view||!options.price()||photos.has(id());
-    enhance.hidden=!options.price()||photos.has(id());
+    if(stage)stage.disabled=pending;
+    enhance.hidden=!!current?.illustration||!options.price()||photos.has(id());
+    enhance.disabled=blocked||!view||enhance.hidden;
     saveView.disabled=blocked||!view;
     saveBoard.disabled=blocked;
     preview.disabled=!ready;
@@ -403,7 +438,7 @@ export async function openPresentationBoard(acs,options,shot){
   const redraw=()=>{
     if(!ready||!validNow())return;
     const stills=slots.map(key=>({...cache.get(key),source:photoFor(key)||cache.get(key).source,photo:!!photoFor(key)}));
-    paint(board,title.value.trim()||'دراسة معمارية',current.floor,current.plan,current.iso,stills);
+    paint(board,title.value.trim()||'دراسة معمارية',current.floor,current.plan,current.iso,stills,!!current.illustration);
     drawSlots();
   };
   function drawSlots(){
@@ -428,7 +463,7 @@ export async function openPresentationBoard(acs,options,shot){
   const capture=(room,angle)=>{
     const key=room.number+'-'+angle;
     if(!cache.has(key)){
-      const img=shot(current.floor.level,room,angle,current.floor.rooms);
+      const img=shot(current.floor.level,room,angle,current.floor.rooms,current.illustration);
       cache.set(key,{source:img,room,angle});
     }
     return cache.get(key).source;
@@ -444,9 +479,10 @@ export async function openPresentationBoard(acs,options,shot){
       style(live,{width:'100%',maxWidth:'490px',height:'auto',display:'block',margin:'auto'});
       live.setAttribute('aria-label',chosen.name+' · '+angleBox.selectedOptions[0].textContent);
       screen.append(live);
-      message(chosen.number+'  '+angleBox.value+'  ·  '+chosen.name+'  /  '+chosen.en+(photo?'  ·  صورة تخيلية':'  ·  لقطة المجسّم'));
+      message(chosen.number+'  '+angleBox.value+'  ·  '+chosen.name+'  /  '+chosen.en+
+        (current.illustration?'  ·  أثاث مقترح للعرض فقط':photo?'  ·  صورة تخيلية':'  ·  لقطة المجسّم'));
       // Restoring the model is a display choice, never a second paid request.
-      if(photos.has(key)){
+      if(!current.illustration&&photos.has(key)){
         const swap=button(price,photo?'استرجع لقطة المجسّم':'عرض الصورة التخيلية المحفوظة',()=>{
           if(photo)originals.add(key);else originals.delete(key);
           switchView();redraw();
@@ -467,27 +503,34 @@ export async function openPresentationBoard(acs,options,shot){
   const saveView=button(actions,'حفظ المنظور',async()=>{
     if(!cleared()||!view||pending||!validNow())return;
     const key=id(),photo=photoFor(key),img=photo||view,out=document.createElement('canvas');
-    out.width=img.naturalWidth||img.width;out.height=(img.naturalHeight||img.height)+88;
+    const badge=current.illustration?52:0;
+    out.width=img.naturalWidth||img.width;out.height=(img.naturalHeight||img.height)+88+badge;
     const ctx=out.getContext('2d');
     if(!ctx){error(new Error('تعذّر حفظ المنظور. أعد فتح اللوحة لتوفير الذاكرة.'));return;}
     ctx.fillStyle=paper;ctx.fillRect(0,0,out.width,out.height);ctx.drawImage(img,0,0);
-    label(ctx,key+'   /   '+chosen.en,24,out.height-33,25,out.width*.44,'left',ink,true);
-    label(ctx,chosen.name+(photo?' · صورة تخيلية للعرض':' · المجسّم'),out.width-24,out.height-32,26,out.width*.46);
-    await save(out,'ACS-'+key+(photo?'-AI':'')+'.png');release(out);
+    const base=out.height-badge;
+    label(ctx,key+'   /   '+chosen.en,24,base-33,25,out.width*.44,'left',ink,true);
+    label(ctx,chosen.name+(current.illustration?'':photo?' · صورة تخيلية للعرض':' · المجسّم'),out.width-24,base-32,26,out.width*.46);
+    if(badge){
+      ctx.fillStyle='#f1e3cc';ctx.fillRect(0,base,out.width,badge);
+      label(ctx,'أثاث مقترح للعرض فقط',out.width/2,base+35,25,out.width-48,'center','#684220',true);
+    }
+    await save(out,'ACS-'+key+(current.illustration?'-Illustration':photo?'-AI':'')+'.png');release(out);
   });
   const preview=button(saves,'معاينة اللوحة',()=>board.scrollIntoView({block:'center'}));
   const saveBoard=button(saves,'حفظ اللوحة PNG',()=>{
-    if(current&&cleared()&&!pending&&validNow())return save(board,'ACS-Board-'+current.floor.level.index+'.png');
+    if(ready&&current&&cleared()&&!pending&&validNow())return save(board,'ACS-Board-'+current.floor.level.index+
+      (current.illustration?'-Illustration':'')+'.png');
   });
   const enhance=button(actions,'صورة تخيلية للمنظور',()=>{
-    if(!cleared()||!view||pending||!validNow()||!options.price()||photos.has(id()))return;
+    if(current?.illustration||!cleared()||!view||pending||!validNow()||!options.price()||photos.has(id()))return;
     const key=id(),cost=options.price(),source=view;
     price.replaceChildren();
     const note=element('p',price,'سيُرسل هذا المنظور وحده ('+key+') إلى خدمة خارجية. إضاءة '+options.lighting+'، والتكلفة التقريبية '+cost+' للصورة. مجانًا في الفترة التجريبية. قد تختلف الصورة عن المجسّم.');
     style(note,{gridColumn:'1 / -1',fontSize:'14px',margin:0,padding:'10px',background:'#f1e8d7',borderRadius:'10px'});
     const cancel=button(price,'إلغاء',()=>{price.replaceChildren();enhance.focus();});
     button(price,'تأكيد صورة واحدة',async()=>{
-      if(!cleared()||!validNow()||pending||key!==id()||source!==view||photos.has(key))return;
+      if(current?.illustration||!cleared()||!validNow()||pending||key!==id()||source!==view||photos.has(key))return;
       if(cost!==options.price()){
         price.replaceChildren();update();message('تغيّرت التكلفة أو الإتاحة. راجع العرض قبل التأكيد.',true);return;
       }
@@ -517,9 +560,14 @@ export async function openPresentationBoard(acs,options,shot){
   }
   async function showFloor(){
     const run=++stamp;
-    if(ready)layouts.set(current.floor.level.index,{slots:slots.slice(),room:roomBox.value,angle:angleBox.value});
+    if(ready)layouts.set(current.layout,{slots:slots.slice(),room:roomBox.value,angle:angleBox.value});
     clearFloor();
-    const floor=floors[floorBox.selectedIndex],saved=layouts.get(floor.level.index);
+    const floor=floors[floorBox.selectedIndex],index=floor.level.index;
+    const preview=stage&&localStaging();
+    const available=preview?.colliders?.some(c=>c.floor==='F'+index);
+    if(choice)choice.style.display=available?'block':'none';
+    const illustration=stage?.checked&&available?preview:null;
+    const layout=index+(illustration?'-suggested':'-source'),saved=layouts.get(layout);
     const active=()=>run===stamp&&validNow();
     price.replaceChildren();shots.replaceChildren();screen.replaceChildren();roomBox.replaceChildren();
     board.hidden=placement.hidden=true;slots=[];update();
@@ -531,13 +579,13 @@ export async function openPresentationBoard(acs,options,shot){
       if(!active())return;
       message('جارٍ التقاط المجسّم المرقّم…');progress.value=1;await frame();
       if(!active())return;
-      const iso=shot(floor.level,null,null,floor.rooms);
-      current={floor,plan,iso};progress.value=2;
+      const iso=shot(floor.level,null,null,floor.rooms,illustration);
+      current={floor,plan,iso,illustration,layout};progress.value=2;
       floor.rooms.forEach(r=>roomBox.add(new window.Option(r.number+' · '+r.name,r.number)));
-      const secondary=r=>Number(/Courtyard|Terrace|Garden|Bathroom|WC|Stairs|Lift|Corridor|Lobby|Plant|Wash|Storage|Yard|Parking|Balcony/.test(r.en));
-      const largest=floor.rooms.filter(r=>roomCamera(r,'A')).sort((a,b)=>secondary(a)-secondary(b)||b.rect[2]*b.rect[3]-a.rect[2]*a.rect[3]);
+      const secondary=r=>Number(/Courtyard|Terrace|Garden|Pool|Deck|Bathroom|WC|Stairs|Lift|Corridor|Lobby|Plant|Wash|Storage|Yard|Parking|Balcony/.test(r.en));
+      const largest=floor.rooms.filter(r=>roomCamera(r,'A',illustration,index)).sort((a,b)=>secondary(a)-secondary(b)||b.rect[2]*b.rect[3]-a.rect[2]*a.rect[3]);
       const targets=saved?.slots||largest.slice(0,3).map(r=>r.number+'-A');
-      if(!saved&&targets.length<3&&largest.length&&roomCamera(largest[0],'B'))targets.push(largest[0].number+'-B');
+      if(!saved&&targets.length<3&&largest.length&&roomCamera(largest[0],'B',illustration,index))targets.push(largest[0].number+'-B');
       progress.max=targets.length+2;
       for(const key of targets){
         const [number,angle]=key.split('-'),room=floor.rooms.find(r=>r.number===number);
@@ -555,6 +603,7 @@ export async function openPresentationBoard(acs,options,shot){
     }finally{if(run===stamp)progress.hidden=true;}
   }
   if(compared)compared.onchange=()=>{price.replaceChildren();update();};
+  if(stage)stage.onchange=()=>{if(!pending&&validNow())showFloor();};
   style(saveBoard,{background:ink,color:'white',fontWeight:700});
   roomBox.onchange=angleBox.onchange=switchView;title.onchange=redraw;floorBox.onchange=showFloor;
   dialog.addEventListener('close',()=>{stamp++;clearFloor();release(board);photos.clear();dialog.remove();},{once:true});

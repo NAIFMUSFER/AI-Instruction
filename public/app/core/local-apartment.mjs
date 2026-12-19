@@ -5,7 +5,7 @@ import { withDefaultStairs } from './stairs.mjs';
 import { withContextDetails } from './context-details.mjs';
 import { withDefaultRoof } from './roof.mjs';
 import { apartmentDoorPairs } from './apartment-door-pairs.mjs';
-import { confirmedFlats } from './brief-decisions.mjs';
+import { confirmedFlats, localAccessRequest } from './brief-decisions.mjs';
 import { preview as plotPreview, statedSetbacks } from './plot-rules.mjs';
 import { NEGATION, NOT_NEEDED, flatRooms, roomSizes, statedShapes, statedFeatures, ruledOutWords, floorsKept, briefLevelCap,
   levelCapQuestion, unclearItems, unclearQuestion } from './brief-program.mjs';
@@ -20,9 +20,10 @@ const wallThickness=0.18;
 const levelsAr = ['الأرضي', 'الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس'];
 const opposite = { N: 'S', S: 'N', E: 'W', W: 'E' };
 
-function unsupported(message) {
+function unsupported(message,designer=false) {
   const error = new Error(message);
   error.code = 'LOCAL_APARTMENT_UNSUPPORTED';
+  if(designer)error.designer=true;
   throw error;
 }
 
@@ -385,9 +386,7 @@ const DESIGNER_WAY='صمّمه مع المصمم بالذكاء الاصطناع
 function sizeOutOfRange(width,depth) {
   const known=value=>value!==undefined;
   const asked=known(width)&&known(depth)?metresAr(width)+' × '+metresAr(depth)+' م':known(width)?'بعرض '+metresAr(width)+' م':'بعمق '+metresAr(depth)+' م';
-  const error=new Error('يرسم المولّد على جهازك عمارة بشقتين في كل دور، عرضها بين 18 و32 م وعمقها بين 22 و36 م، فلا يرسم مبنى '+asked+'. '+DESIGNER_WAY);
-  error.code='LOCAL_APARTMENT_UNSUPPORTED';error.designer=true;
-  throw error;
+  unsupported('يرسم المولّد على جهازك عمارة بشقتين في كل دور، عرضها بين 18 و32 م وعمقها بين 22 و36 م، فلا يرسم مبنى '+asked+'. '+DESIGNER_WAY,true);
 }
 // Each stated value is checked against the supported range; undefined values are left for a question.
 function supportedEnvelope(width,depth,levels,height) {
@@ -397,7 +396,7 @@ function supportedEnvelope(width,depth,levels,height) {
   if((known(width)&&(width<SIZE_RANGE.width[0]||width>SIZE_RANGE.width[1]))||(known(depth)&&(depth<SIZE_RANGE.depth[0]||depth>SIZE_RANGE.depth[1])))
     sizeOutOfRange(width,depth);
   if(known(levels)&&(!Number.isInteger(levels)||levels<1||levels>6))
-    unsupported('يدعم مخطط الشقق المحلي من دور سكني واحد إلى ستة أدوار شاملة الأرضي.');
+    unsupported('يدعم مخطط الشقق المحلي من دور سكني واحد إلى ستة أدوار شاملة الأرضي.',Number.isInteger(levels)&&levels>6);
   if(known(height)&&(!Number.isFinite(height)||height<2.8||height>3.6))
     unsupported('يدعم الدرج المحلي ارتفاع دور موحّداً بين 2.8 و3.6 م.');
 }
@@ -1225,9 +1224,7 @@ function buildRequestedApartment(t,form,options) {
   if(perFloor.some(n=>n!==2)) {
     const counts=[...new Set(perFloor)];
     const asked=counts.length>1?'أعداداً مختلفة من الشقق بين الأدوار':(counts[0]===1?'شقة واحدة':counts[0]+(counts[0]<=10?' شقق':' شقة'))+' في الدور';
-    const error=new Error('ذكرت '+asked+'، ويرسم المولّد على جهازك شقتين في كل دور بما فيه الأرضي. '+DESIGNER_WAY);
-    error.code='LOCAL_APARTMENT_UNSUPPORTED';error.designer=true;
-    throw error;
+    unsupported('ذكرت '+asked+'، ويرسم المولّد على جهازك شقتين في كل دور بما فيه الأرضي. '+DESIGNER_WAY,true);
   }
   // «فيها ٢ شقق» is ambiguous until answered. Do not count it again as
   // a building total after the owner explicitly chose «كل دور».
@@ -1235,7 +1232,7 @@ function buildRequestedApartment(t,form,options) {
   const unitsStated=totalsStated.length>0||perFloor.length>0;
   const total=levels===undefined?undefined:totalsStated.find(n=>n!==2*levels);
   if(total!==undefined)
-    unsupported('ذكرت '+total+' شقق إجمالاً، وتضع هذه المسودة المجانية شقتين في كل دور ('+2*levels+' شقق في '+levels+' أدوار). حدّد عدد الأدوار أو العدد الإجمالي الصحيح، أو اطلب توزيعاً آخر.');
+    unsupported('ذكرت '+total+' شقق إجمالاً، وتضع هذه المسودة المجانية شقتين في كل دور ('+2*levels+' شقق في '+levels+' أدوار). حدّد عدد الأدوار أو العدد الإجمالي الصحيح، أو اطلب توزيعاً آخر.',true);
   // Any stated bedroom count («أربع غرف نوم», «كل شقة فيها ٤ غرف نوم») is compared with the plan's three.
   const bedroomCounts=[...t.matchAll(new RegExp('(?<![ء-ي\\d])و?'+count+'\\s*غرف(?:ه)?\\s*(?:ال)?نوم','g'))].map(m=>asCount(m[1]));
   // «غرفة نوم رئيسية … وأضف غرفتي نوم» states three bedrooms, as the plan draws them: «فهمنا» said
@@ -1328,10 +1325,16 @@ function buildRequestedApartment(t,form,options) {
   if(/مدخل\s+(?:منفصل|مستقل|خاص|خارجي)\s+(?:لكل|ل)\s*(?:شقه|الشقق|شقه)|(?:لكل|كل)\s+شقه\s+(?:لها\s+)?مدخل\s+(?:منفصل|مستقل|خارجي)|مداخل\s+(?:منفصله|مستقله)\s+للشقق/.test(positive))
     cannotDraw('separate_entrances','مدخل منفصل لكل شقة: تجعل المسودة المجانية باب كل شقة على بهو ودرج مشتركين، لا على مدخل خارجي مستقل',
       'تجعل المسودة المجانية باب كل شقة على بهو ودرج مشتركين؛ المدخل الخارجي المستقل لكل شقة يحتاج إلى توزيع آخر.');
+  // The editable sample has its own plot. Never regenerate it unchanged and
+  // claim that an entrance edit also added or removed a wall or gate.
+  const access=localAccessRequest(options.said??t);
+  if(!brief&&access.mentioned)
+    unsupported('تعديل المدخل والفناء لا يغيّر السور أو البوابات. افصل طلب تعديل الحدود عن تعديل المبنى.');
+  if(brief&&access.label)notDrawn.push({key:'site_access',text:access.label+' خارج نطاق مسودة المبنى على جهازك.'});
   // Catch-all: a recognised requirement word that maps to no field of the local plan is reported, not dropped.
   const unmapped=[[/(?<![ء-ي])(?:و|ب|ل)?(?:ال)?(?:مواقف|باركنج|كراج|جراج)(?![ء-ي])/,'مواقف السيارات'],[setbacksStated.length?/(?!)/:/ارتداد/,'الارتدادات'],
     [/(?<![ء-ي])(?:و|ب|ل)?(?:ال)?حديق[هة](?![ء-ي])/,'الحديقة'],[/(?<![ء-ي])(?:و|ب|ل)?(?:ال)?مصلى(?![ء-ي])/,'المصلى'],
-    [/(?<![ء-ي])(?:و|ب|ل)?(?:ال)?(?:حارس|غرفه\s+(?:ال)?حارس)(?![ء-ي])/,'غرفة الحارس'],[/(?<![ء-ي])(?:و|ب|ل)?(?:ال)?سور(?![ء-ي])/,'السور'],
+    [/(?<![ء-ي])(?:و|ب|ل)?(?:ال)?(?:حارس|غرفه\s+(?:ال)?حارس)(?![ء-ي])/,'غرفة الحارس'],
     [/تشطيب|رخام|بورسلان|جرانيت|حجر\s+(?:محلي\s+)?(?:فاتح|طبيعي|رياض|محلي)|كسو[هة]\s+حجري[هة]|برونزي/,'التشطيبات والمواد'],[/تكييف|مكيفات|سبليت/,'التكييف'],
     [/(?:الواح|طاقه)\s+شمسيه/,'الطاقة الشمسية'],[/(?<![ء-ي])(?:و|ب|ل)?(?:ال)?خزان(?:ات)?(?![ء-ي])/,'الخزانات'],
     // The entrance canopy is drawn on the ground floor: only another canopy is not applied (AE-6).

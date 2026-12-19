@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {decide,reviewBrief,splitDecisions} from '../../public/app/core/brief-decisions.mjs';
+import {decide,localAccessRequest,reviewBrief,splitDecisions} from '../../public/app/core/brief-decisions.mjs';
 const house='بيت ٢٠×٢٥ الشارع شرق، مجلس ومقلط بباب مباشر، بدون سور';
 const questions=s=>reviewBrief(s).questions.map(q=>q.id);
 assert.deepEqual(questions(house),['dimensionScope','frontage']);
@@ -49,6 +49,7 @@ const without=choose(choose(choose(withWall,'cars'),'people'),'boundary',1);
 assert.deepEqual([...splitDecisions(without).answers.keys()],['boundary']);
 assert.match(reviewBrief('بيت بدون سور مع بوابة سيارات').warnings.join(' '),/بوابات/);
 assert.equal(reviewBrief('بيت بدون سور بدون بوابة سيارات').warnings.length,0);
+assert.equal(reviewBrief('مستودع بدون سور مع بوابة تفريغ').warnings.length,0);
 console.log('PASS explicit scope, measurements, yard, gate conflicts, equipment and dependent choices');
 
 const {designOutline}=await import('../../public/app/core/brief-decisions.mjs');
@@ -231,3 +232,34 @@ for(const s of [choose(partial,'boundary'),choose(partial,'boundary',1),'بيت 
   assert.ok(!r.warnings.some(v=>v.includes('السور الجزئي')),s);
 }
 console.log('PASS partial perimeter limitations shown before generation and removed after a change of choice');
+
+// Human descriptions and the answers written by the dialog must take the
+// same guest route. A loading door is not a gate in the plot perimeter.
+const fenced=choose('عمارة ٣ أدوار','boundary');
+for(const text of [fenced,wall,'أريد سورًا وبوابتين للمشاة','سياج وبوابة سيارات',
+  'a perimeter wall and pedestrian gate',decide(decide(fenced,'cars','0'),'people','1')])
+  assert.equal(localAccessRequest(text).label,'السور والبوابات',text);
+for(const text of [partial,'أريد سورًا','عمارة بسور','سور ٢٫٤ م','سياج حول الأرض','أرض مسوّرة','لا تنسى السور','ما يكون بدون سور',
+  'مع سور وبدون بوابة سيارات','سور مع بوابات تحميل','fence','boundary wall'])
+  assert.equal(localAccessRequest(text).label,'السور',text);
+for(const text of ['بوابة للمشاة','بوابتان للسيارات','مستودع مع بوابة شاحنات',
+  'بدون سور مع بوابة سيارات','بوابات المشاة: ٢.','بوابات المشاة: واحدة.','site gate'])
+  assert.equal(localAccessRequest(text).label,'بوابات الأرض',text);
+for(const text of [choose(fenced,'boundary',1),house,'بدون السور','ما أبي سياج','ما أبغى بوابة سيارات',
+  'السور مو لازم','أرض مفتوحة بدون سور','لا أريد سورًا','بدون بوابتين للمشاة','السور غير مطلوب',
+  'سور حول المسبح','سور الشرفة','بجوار بوابة المشاة','مستودع ببوابة تحميل',
+  'بوابات التفريغ','بوابات السيارات: بدون بوابة سيارات.','بوابات المشاة: ٠.','No fence',
+  'لا أريد بوابة سيارات أو بوابة للمشاة','بوابة السيارة غير مطلوبة','بوابات المشاة: لا توجد.',
+  'without a boundary wall','بوابة استلام واحدة ومكتب','المدخل عند السور','السوريات'])
+  assert.equal(localAccessRequest(text).label,'',text);
+for(const text of ['السور مو لازم','ما أحتاج سور','لا نحتاج سور','السور غير مطلوب','لا حاجة لسور',
+  'بدون سور وبوابات','لا أريد السور أو البوابات','ما أبي سور ولا بوابة سيارات','مفتوح بدون أسوار']){
+  const brief='عمارة ثلاثة أدوار، '+text;
+  assert.equal(localAccessRequest(brief).label,'',brief);
+  assert.deepEqual(questions(brief),[],brief);
+  assert.equal(reviewBrief(brief).warnings.length,0,brief);
+}
+assert.ok(questions('عمارة لا تنسى السور').includes('height'));
+assert.ok(questions('عمارة ما يكون بدون سور').includes('height'));
+assert.deepEqual(questions('عمارة المدخل جهة السور'),['boundary']);
+console.log('PASS guest perimeter requests, exclusions, structured choices, loading doors and reference locations');

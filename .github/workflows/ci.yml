@@ -1183,6 +1183,7 @@ jobs:
             tests/remediation/test_bim_space_precision.py \
             tests/remediation/test_roof_ifc_semantics.py \
             tests/remediation/test_stair_ifc_reader.py \
+            tests/remediation/test_plan_ifc_export.py \
             tests/remediation/test_ifc_space_aggregation.py \
             tests/remediation/test_approved_exports_complete.py \
             tests/remediation/test_approved_3d_matches_drawings.py \
@@ -1198,7 +1199,9 @@ jobs:
             tests/remediation/test_pending_size_decision.py \
             tests/remediation/test_site_access_contract.py \
             tests/remediation/test_presentation_site.py \
+            tests/remediation/test_room_surfaces.py \
             tests/remediation/test_design_delivery_resilience.py \
+            tests/remediation/test_design_trial_admission.py \
             tests/remediation/test_workspace_admission_resilience.py \
             tests/remediation/test_workspace_state_packets.py \
             tests/remediation/test_workspace_transfers.py \
@@ -1291,6 +1294,8 @@ jobs:
             tests/remediation/test_designer_model_view.mjs \
             tests/remediation/test_member_studio_panel.mjs \
             tests/remediation/test_presentation_integrity.mjs \
+            tests/remediation/test_guest_visibility.mjs \
+            tests/remediation/test_room_surfaces.mjs \
             tests/remediation/test_guest_floor_plan.mjs \
             tests/remediation/test_guest_cutaway.mjs \
             tests/remediation/test_design_status.mjs \
@@ -1404,9 +1409,13 @@ jobs:
   # the studio: its opening, «مشروعي» and the walk's controls), run beside delivery-critical so neither reaches its
   # time limit. The same setup: they build approved models with the backend's Python.
   delivery-critical-viewers:
-    name: Delivery critical journeys · 3D viewers
+    name: Delivery critical journeys · 3D viewers · ${{ matrix.suite }}
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [scene, studio]
     runs-on: ubuntu-24.04
-    # about 23 minutes on a usual runner (2026-12-06)
+    # Keep both halves required. The combined browser run took 47 minutes on 19 December.
     timeout-minutes: 55
     env:
       PYTHONPATH: .
@@ -1451,11 +1460,11 @@ jobs:
           bash tools/vendor.sh
           npx playwright install --with-deps chromium
       - name: Real Chromium approved-model, realism and photoreal views
-        if: ${{ !cancelled() && steps.delivery_browser.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.delivery_browser.outcome == 'success' && matrix.suite == 'scene' }}
         shell: bash
         run: |
           set -euo pipefail
-          bash tools/ci_run.sh --log logs/delivery-viewers-browser.log --label "delivery critical 3D viewers Chromium" --runner node \
+          bash tools/ci_run.sh --log logs/delivery-viewers-scene.log --label "delivery critical 3D viewers Chromium" --runner node \
             tests/remediation/test_member_model_tools_browser.cjs \
             tests/remediation/test_realism_browser.cjs \
             tests/remediation/test_navigable_realism_browser.cjs \
@@ -1463,7 +1472,13 @@ jobs:
             tests/remediation/test_photoreal_album_video_browser.cjs \
             tests/remediation/test_stairs_approved_browser.cjs \
             tests/remediation/test_context_objects_browser.cjs \
-            tests/remediation/test_surface_textures_browser.cjs \
+            tests/remediation/test_surface_textures_browser.cjs
+      - name: Real Chromium guest and member studio navigation
+        if: ${{ !cancelled() && steps.delivery_browser.outcome == 'success' && matrix.suite == 'studio' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash tools/ci_run.sh --log logs/delivery-viewers-studio.log --label "delivery critical 3D viewers Chromium" --runner node \
             tests/remediation/test_guest_roof_view.cjs \
             tests/remediation/test_guest_tap_gesture.cjs \
             tests/remediation/test_studio_approved_model_browser.cjs \
@@ -1474,7 +1489,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: log-delivery-critical-viewers
+          name: log-delivery-critical-viewers-${{ matrix.suite }}
           path: logs/
           if-no-files-found: error
           retention-days: 30
