@@ -232,8 +232,11 @@ class TheVilla(Drawn):
         # reads Arabic. It names the studio in Arabic; only the brand keeps its letters. The
         # small English stamp under the Arabic one stays: the designer's prompt promises it.
         from pypdf import PdfReader
-        self.assertEqual(K.BRAND_AR, "ACS · استوديو البناء")
-        text = "".join(page.extract_text() for page in PdfReader(self.path("plans.pdf")).pages)
+        self.assertEqual(K.BRAND_AR, "ACS Cube · استوديو البناء")
+        self.assertLess(K.text_width(K.BRAND_AR, 1.9), K.STRIP_MM - 8, "the printed brand fits the title strip")
+        pdf = PdfReader(self.path("plans.pdf"))
+        self.assertEqual(pdf.metadata.creator, "ACS Cube")
+        text = "".join(page.extract_text() for page in pdf.pages)
         self.assertNotIn("AI Construction Studio", text)
         self.assertNotIn("Construction Studio", text)
         report = TEXT.pdf_report(self.path("plans.pdf"))

@@ -403,7 +403,7 @@ def render_svg(revision: Revision, level_index: int, approval=None) -> dict:
         'data-acs-drafting': D.SCHEMA, 'data-acs-drafting-hash': draft['drafting_hash'],
         'data-acs-scale': '1:%d' % sheet['scale'], 'data-acs-paper': sheet['paper']})
     # The tab title and the description a screen reader reads, in Arabic (round 5).
-    ET.SubElement(root, 'title', {'id': 'plan-title'}).text = '%s · النسخة %d · ACS' % (title, revision.number)
+    ET.SubElement(root, 'title', {'id': 'plan-title'}).text = '%s · النسخة %d · ACS Cube' % (title, revision.number)
     ET.SubElement(root, 'desc', {'id': 'plan-description'}).text = _sheet_description(sheet, bool(draft.get('site')), approved)
     ET.SubElement(root, 'metadata').text = json.dumps({k2: v for k2, v in p.items() if k2 != 'primitives'}, ensure_ascii=False)
     ET.SubElement(root, 'style').text = _svg_style(site=draft.get('site'))
@@ -558,7 +558,7 @@ def render_svg_set(revision: Revision, approval=None) -> dict:
         'role': 'img', 'aria-labelledby': 'plan-title plan-description',
         'data-acs-drafting': D.SCHEMA, 'data-acs-levels': ' '.join(str(i) for i in manifest['level_indices']),
         'data-acs-scale': '1:%d' % sheet['scale'], 'data-acs-paper': sheet['paper']})
-    ET.SubElement(root, 'title', {'id': 'plan-title'}).text = 'مخططات كل الأدوار · النسخة %d · ACS' % revision.number
+    ET.SubElement(root, 'title', {'id': 'plan-title'}).text = 'مخططات كل الأدوار · النسخة %d · ACS Cube' % revision.number
     ET.SubElement(root, 'desc', {'id': 'plan-description'}).text = (
         'لوحات المخططات المعمارية المفاهيمية لهذه النسخة%s، وعددها %d، بمقياس 1:%d على ورق %s، لوحة تحت أخرى '
         '(وحدة SVG = 1 مم على الورق). كل لوحة هي لوحة دورها في ملفه المنفرد وصفحتها في ملف PDF: الجدران '

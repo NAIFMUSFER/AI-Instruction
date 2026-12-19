@@ -51,7 +51,8 @@ STAMP_AR = "تصميم مبدئي للدراسة - ليس للتنفيذ أو ا
 STAMP_EN = "CONCEPT DESIGN - NOT FOR CONSTRUCTION OR PERMIT"
 # The title strip's first line, in Arabic as on the approved sheets (round 5: it read
 # «ACS · AI Construction Studio»); only the brand keeps its letters.
-BRAND_AR = "ACS · استوديو البناء"
+BRAND = "ACS Cube"
+BRAND_AR = BRAND + " · استوديو البناء"
 # The two overall dimensions of a floor run from the outer face of its walls, on the
 # PDF sheet and in the DXF block alike (review 94: the DXF gave the wall lines).
 OUTER_DIMS_NOTE = "البعدان الخارجيان من الوجه الخارجي للجدران."
@@ -547,7 +548,7 @@ class Design:
             self.access = access_layout(site)
             self.features = [dict(f, kind=f.get("kind") or f.get("role") or f.get("type"))
                              for f in self.features if f.get("kind") != "boundary_wall"]
-        self.name = _text(self.meta.get("name") or self.meta.get("title") or self.meta.get("project") or "مشروع ACS", 70)
+        self.name = _text(self.meta.get("name") or self.meta.get("title") or self.meta.get("project") or "مشروع " + BRAND, 70)
         self.ground = min(0.0, min(l["elev"] for l in self.levels if l["index"] >= 0) if any(
             l["index"] >= 0 for l in self.levels) else 0.0) - 0.15
 
@@ -1959,7 +1960,7 @@ def draw_sheets(design, outputs, cuts):
         made.append(("plan_" + level["node"], plan_sheet(design, level, cuts, "A-1%02d" % (i + 1))))
     for i, cut in enumerate(cuts):
         made.append(("section_%d" % (i + 1), section_sheet(design, cut, "A-2%02d" % (i + 1))))
-    with PdfPages(os.path.join(outputs, "plans.pdf"), metadata={"Title": design.name, "Creator": "ACS Designer"}) as pdf:
+    with PdfPages(os.path.join(outputs, "plans.pdf"), metadata={"Title": design.name, "Creator": BRAND}) as pdf:
         for name, sheet in made:
             pdf.savefig(sheet.fig)
             sheet.png(os.path.join(renders, name + ".png"))
