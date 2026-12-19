@@ -1644,10 +1644,14 @@ class WorkspaceMiddleware:
                 raise PlanError("STORE_UNAVAILABLE", "لم يصل تأكيد حفظ المهمة.")
             try:
                 import acs_openai as OA
-                if plan is None and OA.enabled():
+                pinned = SPEND.comparison_accounts().get(actor_id) if plan is None else None
+                if pinned == "openai" and not OA.enabled():
+                    raise DESIGNER._refuse("DESIGNER_START_FAILED")
+                if plan is None and pinned != "anthropic" and OA.enabled():
                     import acs_openai_design as OD
                     try:
-                        task = asyncio.create_task(asyncio.to_thread(OD.start, store, row, references))
+                        task = asyncio.create_task(asyncio.to_thread(
+                            OD.start, store, row, references, **({"pinned": True} if pinned else {})))
                         try:
                             started = await asyncio.shield(task)
                         except asyncio.CancelledError:
@@ -1656,7 +1660,8 @@ class WorkspaceMiddleware:
                             opened = bool(await task)
                             raise
                     except OA.Unavailable:
-                        pass  # local preflight only, no network request yet
+                        if pinned:  # Never silently compare a provider with itself.
+                            raise DESIGNER._refuse("DESIGNER_START_FAILED") from None
                     else:
                         opened = True
                         return _job_view(started)
@@ -1976,7 +1981,8 @@ class WorkspaceMiddleware:
                 result = await asyncio.to_thread(SERVICE.view, store, project_id, actor_id, command.get("revision_id"))
                 import acs_openai as OA
                 result["designer_enabled"] = DESIGNER.enabled(actor_id)
-                result["designer_text_provider"] = "openai" if OA.enabled() else "anthropic"
+                result["designer_text_provider"] = SPEND.comparison_accounts().get(actor_id) or (
+                    "openai" if OA.enabled() else "anthropic")
                 # The listed accounts (the owner, QA) have no daily limit; the page
                 # tells the limit only to the accounts it holds (QA 2026-11-29).
                 result["designer_unlimited"] = DESIGNER.unlimited(actor_id)

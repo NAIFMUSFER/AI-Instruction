@@ -97,6 +97,47 @@ class Design(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(responder.call_count, 1)
         return self.table.rows[fixture.JOB]
 
+    def route(self, provider):
+        return patch.dict("os.environ", {
+            "ACS_DESIGNER_USER_IDS": "*",
+            "ACS_DESIGNER_QA_ROUTES": f"{int(time.time())+3600},{fixture.ACTOR}={provider}"})
+
+    async def test_comparison_is_temporary_explicit_and_charged_to_team(self):
+        sp = OD.DW.SPEND
+        with self.route("anthropic"):
+            self.assertTrue(sp.team(fixture.ACTOR))
+            self.assertTrue(OD.DW.unlimited(fixture.ACTOR))
+            self.assertFalse(sp.team(fixture.PROJECT))
+            self.assertFalse(OD.DW.unlimited(fixture.PROJECT))
+            with patch.object(sp.time, "time", return_value=time.time() + 4000):
+                self.assertFalse(sp.team(fixture.ACTOR))
+                self.assertFalse(OD.DW.unlimited(fixture.ACTOR))
+        for item in ("*=openai", "bad=anthropic", fixture.ACTOR+"=invalid",
+                     fixture.ACTOR+"=openai,"+fixture.ACTOR+"=anthropic"):
+            with patch.dict("os.environ", {"ACS_DESIGNER_QA_ROUTES": f"{int(time.time())+300},{item}"}):
+                self.assertEqual(sp.comparison_accounts(), {})
+        with self.assertRaises(OD.PlanError):
+            OD.DW.design_command({"brief": "عمارة", "confirmed": True, "provider": "anthropic"})
+
+    async def test_pinned_does_not_fall_back_on_refusal(self):
+        with self.route("openai"):
+            row = await self.run_job(OA.Unavailable("http_429"))
+        self.assertEqual(row["error_code"], "DESIGNER_START_FAILED")
+        self.assertEqual(self.api.sent, [])
+
+    async def test_managed_comparison_cannot_raise_its_first_hold(self):
+        with self.route("anthropic"), patch.object(OA, "enabled", return_value=True), \
+                patch.object(OD, "start") as text:
+            status, body = await self.design()
+            self.assertEqual(status, 202, body)
+            text.assert_not_called()
+        session, = self.api.posted("/v1/sessions")
+        self.assertEqual(session["metadata"]["fixed_budget"], "1")
+        with patch.object(OD.DW.SPEND, "extend") as extend:
+            self.assertEqual(OD.DW.raise_paused(None, fixture.JOB, "s",
+                {"cost_cents": 500, "fixed_budget": True}), "final")
+            extend.assert_not_called()
+
     async def test_refused_start_hands_off_same_job_once(self):
         row = await self.run_job(OA.Unavailable("http_429"))
         self.assertEqual(row["checkpoint"]["provider"], "anthropic")
