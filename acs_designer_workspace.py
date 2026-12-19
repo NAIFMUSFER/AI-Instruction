@@ -472,7 +472,7 @@ def held_rows(command):
     # words: it reaches the designer as written, and the review does not hold the design to it.
     seen = {BC.plain(r["label"]) for r in rows}
     rows += [{"label": item["label"][:120], "shown": item["shown"][:120], "advisory": True, "unread": True}
-             for item in BC.unread_items(brief, read) if BC.plain(item["label"]) not in seen]
+             for item in BC.unread_items(brief, read) + BC.unread_exclusions(brief, read) if BC.plain(item["label"]) not in seen]
     return held_listed(rows, BC.left_unread(brief, stated))
 
 

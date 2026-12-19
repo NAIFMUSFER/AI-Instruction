@@ -458,6 +458,7 @@ class RequestToFal(Base):
         for words in ("exactly this building", "camera position, angle, lens and framing exactly",
                       "number and position of the floors, windows, doors and stairs", "the pool and every site element",
                       "do not add, remove, move or resize anything", "materials, lighting, sky, vegetation and reflections",
+                      "Preserve the exact roofline", "Never invent roof railings",
                       "Saudi Arabia and the Gulf", "golden-hour sunset", "Do not add any other buildings, people, text, "
                       "logos or watermarks", "interior render if the view is inside"):
             self.assertIn(words, body["prompt"])

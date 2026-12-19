@@ -85,7 +85,8 @@
     { "id": "residential", "name_ar": "سكني", "domain": "generic", "categories": "residential",
       "strong": ["سكني", "residential", "منزل", "بيت"],
       "weak": ["مجلس", "غرفة نوم", "غرف نوم", "مطبخ", "حمام", "صالة", "دورة مياه", "بلكونة", "خادمة", "bedroom", "kitchen", "living room"],
-      "guards": { "منزل": { "not_followed_by": ["ق"] },
+      "guards": { "سكني": { "not_preceded_by": ["ردهة ", "ردهه ", "الردهة ال", "الردهه ال"] },
+                  "منزل": { "not_followed_by": ["ق"] },
                   "بيت": { "not_followed_by": [" الدرج", " درج", " السلم", " سلم", " المصعد", " مصعد", " الشعر", " شعر", " الخلاء", " لبيت"],
                            "not_preceded_by": ["كل ", "بيت ل"] } } },
 
