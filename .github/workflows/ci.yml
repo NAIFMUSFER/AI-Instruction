@@ -119,6 +119,7 @@ jobs:
                    tests/remediation/test_room_shape_drawings.py \
                    tests/remediation/test_room_shape_3d.py \
                    tests/remediation/test_agent_designer.py \
+                   tests/remediation/test_openai_design.py \
                    tests/remediation/test_designer_workspace.py \
                    tests/remediation/test_ready_examples.py \
                    tests/remediation/test_design_library.py \

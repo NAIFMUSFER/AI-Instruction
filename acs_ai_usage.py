@@ -91,6 +91,10 @@ def list_price(model):
     if not isinstance(model, str):
         return None
     name = model.strip()
+    import acs_openai as OA
+    if name == OA.MODEL:
+        return {"input": OA.INPUT_USD_M, "output": OA.OUTPUT_USD_M, "cache_read": OA.INPUT_USD_M,
+                "cache_write": OA.INPUT_USD_M}
     if name in LIST_PRICES:
         return LIST_PRICES[name]
     dated = _DATED.match(name)

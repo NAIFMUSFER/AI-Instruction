@@ -25,6 +25,7 @@
 <main>
 <section class="card">
   <h2>1 · ما يُرسل إلى مزوّد الذكاء الاصطناعي</h2>
+  <p>يستخدم الموقع OpenAI افتراضيًا لقراءة الأوصاف وتصميم المباني منها والتعديلات النصية. نطلب تعطيل حفظ الاستجابة عبر واجهة البرمجة، وتبقى سياسات احتفاظ المزوّد سارية. عند تعذّر بدء الطلب يُستخدم Anthropic احتياطيًا. يُعالج Anthropic المخططات المرفوعة مباشرة.</p>
   <p>هذه المنصّة تحوّل وصفاً بلغة طبيعية إلى نموذج مبنى. لإتمام ذلك يُرسل ما يلي
      إلى <strong>مزوّد الذكاء الاصطناعي الذي تختاره ACS</strong> لقراءة الوصف وتصميم المبنى:</p>
   <ul>
@@ -69,7 +70,7 @@
   <p>ما يخرج من متصفّحك إلى المزوّد لا يمكن استرجاعه من هنا، إلا ملفات المخطط التي
      يرسلها «التصميم الكامل» إلى Anthropic (القسم 3): تحذفها المنصّة من Anthropic بعد
      انتهاء التصميم. أما جلسة التصميم نفسها (وصفك وما يكتبه المصمم من ملفات) فتبقى عند
-     Anthropic. هذا الحدّ تقني لا تحذيري: لما عدا تلك الملفات لا تملك المنصّة مسار حذف
+     Anthropic عند استخدامه. هذا الحدّ تقني لا تحذيري: لما عدا تلك الملفات لا تملك المنصّة مسار حذف
      داخل نظام المزوّد.</p>
 </section>
 
@@ -159,6 +160,7 @@
      The Arabic text above is the primary version; this is a faithful summary.</p>
 
   <h3>What is sent to the AI provider</h3>
+  <p>OpenAI is the default for text briefs, designs from text and text edits. We request that responses not be stored. Provider retention policies still apply. Anthropic handles uploaded drawings and acts as a backup when a text request cannot start.</p>
   <p>Your description text, any edit notes, any plan images or PDF files you upload,
      and — when you request an edit — the current building model. Nothing is sent
      until you press a button that asks for it: generate, “صمّم المشروع بالكامل” (design
@@ -194,7 +196,7 @@
      client material, or personal data about other people that you are not
      authorised to share. Once content reaches the provider, this platform has no
      path to recall or delete it, with one exception: the drawing files the full designer sends
-     to Anthropic (below) are deleted from Anthropic by this platform once the design ends. The
+     to Anthropic (below) are deleted from Anthropic by this platform once the design ends. When Anthropic is used, the
      design session itself (your description and the files the designer writes) stays at Anthropic.</p>
 
   <h3>Where project data lives</h3>

@@ -38,7 +38,8 @@ export const DESIGN_WAIT='يستغرق عادةً من 20 إلى 37 دقيقة �
 // Above the brief, before the owner writes: the trial and the designer's usual time.
 export function trialNote(state){
   const n=trialLimit(state);
-  return (n?'مجاني في الفترة التجريبية: '+designsText(n)+perAccount(state)+'.':'مجاني في الفترة التجريبية.')+afterTrial(state)+' '+DESIGN_WAIT;
+  const wait=state?.designer_text_provider==='openai'?'يستمر التصميم إذا غادرت الصفحة. يمكنك متابعة تقدّمه عند العودة إلى مشروعك.':DESIGN_WAIT;
+  return (n?'مجاني في الفترة التجريبية: '+designsText(n)+perAccount(state)+'.':'مجاني في الفترة التجريبية.')+afterTrial(state)+' '+wait;
 }
 
 // The chips, each with a short example brief it fills into an empty description. The
