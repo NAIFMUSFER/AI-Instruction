@@ -1,6 +1,7 @@
 """A paid text worker may outlive the submitting request and lose a store reply."""
 import asyncio
 import json
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -48,6 +49,39 @@ class Delivery(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.admitted), 1)
         self.assertEqual(self.api.sent, [])
         return self.table.rows[fixture.JOB]
+
+    async def test_saturated_local_pool_refuses_before_money_quota_job_or_remote_fallback(self):
+        gate = threading.BoundedSemaphore(1)
+        with patch.object(OD, "_SLOTS", gate), gate:
+            status, response = await self.design()
+        self.assertEqual(status, 503)
+        self.assertEqual((response["error"]["code"], response["error"]["retryable"]), ("GENERATION_BUSY", True))
+        self.assertEqual((self.table.rows, self.limiter.calls, H.SPEND.MEMORY.rows), ({}, [], {}))
+        self.assertEqual(self.api.sent, [])
+        self.paid.assert_not_called()
+
+    async def test_rejected_hold_gives_back_the_reserved_worker(self):
+        gate = threading.BoundedSemaphore(1)
+        def stop(*args):
+            self.assertFalse(gate.acquire(blocking=False))
+            raise H.PlanError("SPEND_DAILY_CAP_REACHED", "synthetic limit")
+        with patch.object(OD, "_SLOTS", gate), patch.object(H.SPEND, "reserve", stop):
+            status, response = await self.design()
+        self.assertEqual((status, response["error"]["code"]), (409, "SPEND_DAILY_CAP_REACHED"))
+        self.assertTrue(gate.acquire(blocking=False))
+        self.assertEqual((self.table.rows, self.limiter.calls, self.api.sent), ({}, [], []))
+        self.paid.assert_not_called()
+
+    async def test_worker_launch_failure_releases_capacity_and_hold_without_fallback(self):
+        gate = threading.BoundedSemaphore(1)
+        with patch.object(OD, "_SLOTS", gate), patch.object(OD, "_launch", side_effect=RuntimeError):
+            _, response = await self.design()
+        self.assertEqual(response["error"]["code"], "DESIGNER_START_FAILED")
+        self.assertEqual(self.table.rows[fixture.JOB]["state"], "FAILED")
+        self.assertEqual(H.SPEND.MEMORY.rows[H.SPEND.hold_key("job", fixture.JOB)]["state"], "RELEASED")
+        self.assertTrue(gate.acquire(blocking=False))
+        self.assertEqual(self.api.sent, [])
+        self.paid.assert_not_called()
 
     async def test_deploy_waits_for_the_accepted_local_design_within_its_deadline(self):
         response = Block(lambda *a: self.reply)

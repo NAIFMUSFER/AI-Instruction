@@ -1619,7 +1619,7 @@ class WorkspaceMiddleware:
         return await self._admit_once(store, project_id, actor_id, command, job_id, fingerprint, design=True)
 
     async def _admit_design(self, store, project_id, actor_id, command, job_id, fingerprint):
-        held, opened = None, False
+        held, opened, release_worker = None, False, None
         try:
             running = await asyncio.to_thread(store._request, "GET",
                 "/rest/v1/acs_workspace_jobs?project_id=eq." + project_id
@@ -1653,6 +1653,15 @@ class WorkspaceMiddleware:
             # brief (owner 2026-11-29: it was left behind and a generic villa came out).
             plan = await asyncio.to_thread(DESIGNER.read_plan, store, project_id, options) if options else None
             _refuse_while_draining()  # asked again after the reads above, before the hold
+            # Local capacity is independent of provider availability. A busy
+            # worker pool must never divert a request to a paid backup.
+            import acs_openai as OA
+            pinned = SPEND.comparison_accounts().get(actor_id) if plan is None else None
+            if plan is None and pinned != "anthropic" and OA.enabled():
+                import acs_openai_design as OD
+                release_worker = OD.reserve_worker()
+            elif pinned == "openai":
+                raise DESIGNER._refuse("DESIGNER_START_FAILED")
             # FB-02: the design's first hold is taken in the money ledger before the
             # generation is counted and the job written (audit V-04). Its session is
             # capped at the same figure; each further step is granted by the ledger
@@ -1678,15 +1687,12 @@ class WorkspaceMiddleware:
             if not isinstance(inserted, list) or not inserted:
                 raise PlanError("STORE_UNAVAILABLE", "لم يصل تأكيد حفظ المهمة.")
             try:
-                import acs_openai as OA
-                pinned = SPEND.comparison_accounts().get(actor_id) if plan is None else None
-                if pinned == "openai" and not OA.enabled():
-                    raise DESIGNER._refuse("DESIGNER_START_FAILED")
-                if plan is None and pinned != "anthropic" and OA.enabled():
-                    import acs_openai_design as OD
+                if release_worker is not None:
+                    # From here the worker returns its slot on every outcome.
+                    release, release_worker = release_worker, None
                     try:
                         started = await asyncio.to_thread(
-                            OD.start, store, row, references, **({"pinned": True} if pinned else {}))
+                            OD.start, store, row, references, release_worker=release, pinned=bool(pinned))
                     except OA.Unavailable:
                         if pinned:  # Never silently compare a provider with itself.
                             raise DESIGNER._refuse("DESIGNER_START_FAILED") from None
@@ -1731,6 +1737,8 @@ class WorkspaceMiddleware:
             LOG.info("designer_job_started", request_id=job_id)
             return _job_view(dict(row, **update))
         finally:
+            if release_worker is not None:
+                release_worker()
             if held is not None and not opened and not held["again"]:
                 await asyncio.to_thread(SPEND.release, store, held["hold"], "designer")
 

@@ -121,7 +121,14 @@ def running(job_id):
         return job_id in _ACTIVE.values()
 
 
-def _launch(store, row, body, references):
+def reserve_worker():
+    """Claim capacity before any money, account quota or durable job is spent."""
+    if not _SLOTS.acquire(blocking=False):
+        raise PlanError("GENERATION_BUSY", "كل مسارات التصميم مشغولة حاليًا. لم يبدأ طلبك ولم يُحتسب عليك شيء. حاول بعد قليل.")
+    return _SLOTS.release
+
+
+def _launch(store, row, body, references, release_worker):
     done = Future()
     done.set_running_or_notify_cancel()
 
@@ -134,6 +141,7 @@ def _launch(store, row, body, references):
         try:
             _run(store, row, body, references)
         finally:
+            release_worker()
             finish()
 
     with _ACTIVE_LOCK:
@@ -145,14 +153,13 @@ def _launch(store, row, body, references):
         raise
 
 
-def start(store, row, references, *, pinned=False):
-    """Called once, only after ledger reservation and the atomic job insert."""
-    brief = row["resume_command"]["brief"]
-    actor = row["created_by"]
-    body = request(brief, references, row["resume_command"].get("openai_max_cents"))
-    if not _SLOTS.acquire(blocking=False):
-        raise OA.Unavailable("capacity")
+def start(store, row, references, *, release_worker=None, pinned=False):
+    """Take ownership of a worker reserved before the atomic job insert."""
+    release_worker = release_worker or reserve_worker()
     try:
+        brief = row["resume_command"]["brief"]
+        actor = row["created_by"]
+        body = request(brief, references, row["resume_command"].get("openai_max_cents"))
         # Keep the lock only across the account recheck and checkpoint.
         # Mark the job before any paid network traffic or thread creation.
         with DW._START:
@@ -163,10 +170,10 @@ def start(store, row, references, *, pinned=False):
             if pinned:
                 checkpoint["pinned"] = True
             _update(store, row, checkpoint=checkpoint, phase="LAYOUT")
-        _launch(store, dict(row), body, references)
+        _launch(store, dict(row), body, references, release_worker)
     except Exception as exc:
-        _SLOTS.release()
-        if isinstance(exc, PlanError):
+        release_worker()
+        if isinstance(exc, (PlanError, OA.Unavailable)):
             raise
         raise DW._refuse("DESIGNER_START_FAILED") from None
     return row
@@ -234,7 +241,6 @@ def _run(store, row, body, references):
         except Exception:
             DW._warn("openai_design_end_deferred", request_id=row["id"])
     finally:
-        _SLOTS.release()
         if not hold_transferred_or_settled:
             DW._settle(store, DW._hold(row["id"]), cost)
 
