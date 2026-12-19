@@ -199,7 +199,10 @@ try {
     assert.equal(layout.cars.length,bays);
     for(const edge of ['N','E','S','W']){
       const spans=[...layout.wall,...layout.gates].filter(x=>x.side===edge).sort((a,b)=>a.a-b.a);
-      assert.ok(near(spans[0].a,0)&&near(spans.at(-1).b,'NS'.includes(edge)?site.w:site.d));
+      // The north and south runs own each 20 cm corner (acs_site_features).
+      // Count the solid corners exactly once, as in the approved model.
+      const [start,end]='NS'.includes(edge)?[0,site.w]:[.2,site.d-.2];
+      assert.ok(near(spans[0].a,start)&&near(spans.at(-1).b,end),edge+' spans its measured length');
       spans.forEach((s,i)=>assert.ok(s.a<s.b&&(!i||near(spans[i-1].b,s.a)),'continuous wall except at gates'));
     }
     for(const f of site.features) {
