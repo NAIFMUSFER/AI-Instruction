@@ -608,7 +608,7 @@ spaces outside those units. Each flat opens independently to the shared
 landing. Size a shared stair with clear landings at least as deep as its
 flight is wide. Keep owner-requested stalls distinct from extra proposals.
 A room name or capacity by itself is not a layout. Draw requested items to
-scale in their rooms with aisles, including seats, service counters, display
+scale in their rooms, clear of door swings and aisles. Include seats, service counters, display
 vehicles and work bays when requested. For a mosque allow shoe storage
 outside prayer rows. Report capacity that cannot be demonstrated as unverified.
 In schools distinguish toilet_staff from toilet_students with separate rooms.
@@ -750,7 +750,7 @@ DRAW_KIT_STEP = """6. Draw: ACS draws for you. Run
      «%(stamp_ar)s» and "%(stamp_en)s";
    - plans.dxf (R2018, metres): one block a floor laid side by side, on the
      layers A-WALL, A-DOOR, A-GLAZ, A-STAIR, A-AREA-IDEN, A-ANNO-DIMS,
-     A-ANNO-TEXT and A-SITE, each block stamped;
+     A-ANNO-TEXT, A-FURN, A-EQPM and A-SITE, each block stamped;
    - model.glb: walls with their door and window openings, slabs, the roof,
      the stairs and the site, in the nodes L0, L1, L2 ... (B1 for a basement),
      ROOF and SITE, with the named cameras the owner walks from: CAM_01_من أعلى,

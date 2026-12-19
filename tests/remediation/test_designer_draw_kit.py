@@ -108,6 +108,56 @@ def glb(path):
     return doc, raw[28 + size:]
 
 
+class RoomLocalItems(unittest.TestCase):
+    def setUp(self):
+        rooms = pair()
+        self.room = rooms[0]
+        self.room["furniture"] = [{"x": 2, "z": 1.5, "w": 2, "d": 1, "h": 0.75, "kind": "table"}]
+        self.room["racks"] = [{"x": 1, "z": 3, "w": 1.5, "d": 0.5}]
+        self.b = tiny(rooms)
+        self.b["meta"]["acs_item_anchor"] = "centre"
+        self.design = K.Design(self.b)
+        self.floor = self.design.floor(self.design.levels[0])
+
+    def test_swing_is_a_quarter_circle_and_respects_door_side(self):
+        o = {"kind": "door", "style": "single", "edge": "N", "axis": "x", "fixed": 2,
+             "a": 2.5, "b": 3.5, "w": 1, "room": self.room, "item": {}}
+        self.assertTrue(K.crosses_swing((2.6, 2.2, .2, .2), o, .2))
+        self.assertFalse(K.crosses_swing((3.3, 2.9, .2, .2), o, .2))
+        self.assertFalse(K.crosses_swing((2.6, 1.5, .2, .2), o, .2))
+        o["item"]["swing_into"] = "out"
+        self.assertTrue(K.crosses_swing((2.6, 1.5, .2, .2), o, .2))
+        o["style"] = "sliding"
+        self.assertFalse(K.crosses_swing((2.6, 1.5, .2, .2), o, .2))
+
+    def test_shared_world_boxes_and_plan(self):
+        from unittest.mock import Mock
+        sheet = Mock()
+        K.nested_items(sheet, self.floor)
+        self.assertEqual([c.args for c in sheet.box.call_args_list], [(3, 5, 4.5, 5.5), (3, 3, 5, 4)])
+        model = K.build_model(self.design)
+        self.assertTrue(any(b[1] == "furn" and b[2:3] == (3,) and b[4:6] == (3, 5) and b[7] == 4
+                            for b in model.boxes))
+        self.assertTrue(any(b[1] == "rack" and b[2] == 3 and b[4] == 5 for b in model.boxes))
+
+    def test_corners_absolute_rect_rotation_and_invalid(self):
+        items = self.room["furniture"]
+        items.extend([{"rect": [2.5, 2.5, 1, 1]}, None, {"x": 3, "z": 2}, dict(items[0], x=90)])
+        boxes = lambda: [box for _, box in K.item_boxes(self.floor, self.room, "furniture")]
+        items[0]["rot"] = 90
+        self.assertEqual(boxes(), [(3.5, 2.5, 1, 2), (2.5, 2.5, 1, 1)])
+        items[0].pop("rot")
+        self.b["meta"].pop("acs_item_anchor")
+        self.assertEqual(boxes(), [(4, 3.5, 2, 1), (2.5, 2.5, 1, 1)])
+
+    @drawn
+    def test_dxf_uses_same_geometry_on_separate_layers(self):
+        entities = block_of(self.b)
+        for layer, start in (("A-FURN", (3, -3)), ("A-EQPM", (3, -5))):
+            item, = [e for e in entities if e.dxf.layer == layer]
+            self.assertEqual(tuple(item[0][:2]), start)
+
+
 class Packages(unittest.TestCase):
     def test_where_drawings_are_checked_every_package_is_installed(self):
         if REQUIRED:

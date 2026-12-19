@@ -1139,6 +1139,12 @@ def label_room(sheet, floor, room, short=False, swings=()):
         return out
 
     tries = [(free, back)] + ([([full], True)] if blocked else [])
+    # Prefer a clear part of the room to masking a table or seat with its name.
+    # Bound the rectangle search for dense layouts and keep the door-only fallback.
+    obstacles = [(a, b, a + w, b + depth) for key in ("furniture", "objects", "stations", "racks")
+                 for _, (a, b, w, depth) in item_boxes(floor, room, key)]
+    if obstacles and len(obstacles) + len(blocked) <= 48:
+        tries.insert(0, (free_boxes(full, blocked + obstacles), False))
     for caps_tried in ((2.6, 2.3, 2.0, 1.8, 1.6), (1.4, 1.25, 1.1)):   # readable sizes first, wherever they fit
         for boxes, ground in tries:
             for cap in caps_tried:
@@ -1371,16 +1377,76 @@ def stair_words(design, level, floor):
     return out
 
 
+def item_boxes(floor, room, key):
+    """Yield each item's world footprint, as used by the plans and the GLB.
+
+    Kit input may have absolute rects. ACS imports convert these to room-local
+    coordinates. Furniture and objects in the saved revision are centre based,
+    while racks, lanes and workstation runs start at their north-west corner.
+    """
+    rx, rz, rw, rd = room["rect"]
+    for item in room.get(key) if isinstance(room.get(key), list) else []:
+        if not isinstance(item, dict):
+            continue
+        if "rect" in item:
+            rect = _rect(item)
+            if rect:
+                yield item, rect
+            continue
+        if key == "docks" or item.get("form") or item.get("stair_provenance"):
+            continue
+        x, z, w, d = (_f(item.get(k)) for k in ("x", "z", "w", "d"))
+        if None in (x, z, w, d) or min(w, d) <= TOL:
+            continue
+        rot = _f(item.get("rot", 0))
+        if rot is None or rot % 90:
+            continue   # a diagonal object has no axis-aligned footprint
+        if key in ("furniture", "objects") and floor.d.meta.get("acs_item_anchor") == "centre":
+            if rot % 180:
+                w, d = d, w
+            x, z = x - w / 2, z - d / 2
+        elif rot:
+            continue
+        pitch = _f(item.get("pitch"), 0) if key == "stations" else 0
+        count = int(_f(item.get("count"), 1)) if pitch > 0 else 1
+        for i in range(max(1, min(count, 60))):
+            a, b = (x, z + i * pitch) if item.get("dir") == "z" else (x + i * pitch, z)
+            if a < -TOL or b < -TOL or a + w > rw + TOL or b + d > rd + TOL:
+                continue
+            yield item, (rx + a, rz + b, w, d)
+
+
+def crosses_swing(rect, opening, thickness):
+    """Positive area inside a drawn quarter-disc, not just its bounding square."""
+    x, z, w, depth = rect
+    a, b, c, e = (x, x + w, z, z + depth) if opening["axis"] == "x" else (z, z + depth, x, x + w)
+    for hinge, along, radius, into in door_leaves(opening):
+        jamb = opening["fixed"] + into * thickness / 2
+        u0, u1 = sorted(((a - hinge) * along, (b - hinge) * along))
+        v0, v1 = sorted(((c - jamb) * into, (e - jamb) * into))
+        if u1 > TOL and v1 > TOL and math.hypot(max(0, u0), max(0, v0)) < radius - TOL:
+            return True
+    return False
+
+
 def nested_items(sheet, floor):
     """Racks, lanes, stations, furniture and objects: light outlines under the labels."""
+    collisions = 0
+    doors = [o for o in floor.openings if door_leaves(o)]
     for room in floor.rooms:
         for key, fill, edge, ls in (("lanes", "none", LIGHT, DASH), ("racks", "#dfe8f1", GREY, "-"),
-                                    ("stations", "#f1ece1", GREY, "-"), ("furniture", "#f3f3f3", LIGHT, "-"),
-                                    ("objects", "#f3f3f3", LIGHT, "-"), ("docks", "#eeeeee", GREY, "-")):
-            for item in room.get(key) if isinstance(room.get(key), list) else []:
-                r = _rect(item)
-                if r:
-                    sheet.box(r[0], r[1], r[0] + r[2], r[1] + r[3], fill=fill, edge=edge, lw=0.13, z=2, ls=ls)
+                                    ("stations", "#f1ece1", GREY, "-"), ("furniture", "#e6efec", GREY, "-"),
+                                    ("objects", "#f3f3f3", GREY, "-"), ("docks", "#eeeeee", GREY, "-")):
+            for _, r in item_boxes(floor, room, key):
+                warning = key in ("furniture", "racks", "stations") and any(
+                    crosses_swing(r, o, floor.d.t) for o in doors)
+                if warning:
+                    collisions += 1
+                sheet.box(r[0], r[1], r[0] + r[2], r[1] + r[3], fill=fill, edge=RED if warning else edge,
+                          lw=0.35 if warning else 0.13, z=2, ls=ls)
+    if collisions:
+        sheet.notes.append("تنبيه للحركة. عدد العناصر المحددة بالأحمر داخل مسار فتح باب وفق الرسم %d. "
+                           "راجع موضعها واتجاه الفتح." % collisions)
 
 
 def section_marks(sheet, cuts, box, reach=(8.0, 8.0, 8.0, 8.0)):
@@ -1988,15 +2054,25 @@ def build_model(design, camera_rooms=()):
                     model.box(node, "stair", u0, elev + top - 0.15, v0, u1, elev + top, v1)
         for r in floor.rooms:
             for key, material, usual in ITEMS:
-                for item in r.get(key) if isinstance(r.get(key), list) else []:
-                    rect = _rect(item)
-                    if not rect:
-                        continue
+                for item, rect in item_boxes(floor, r, key):
                     h = _f(item.get("h"), _f(item.get("height"), _f(item.get("height_m"))))
                     if not h or h <= 0:
                         h = usual or max(1.5, min(d.room_h(r) - 1.0, 9.0))
                     h = max(0.1, min(h, d.room_h(r) - 0.05))
-                    model.box(node, material, rect[0], elev, rect[1], rect[0] + rect[2], elev + h, rect[1] + rect[3])
+                    x, z, w, depth = rect
+                    y = elev + max(0, _f(item.get("y"), 0))
+                    if y >= elev + d.room_h(r):
+                        continue
+                    if (item.get("kind") in ("table", "dining_table", "desk", "chair")
+                            and min(w, depth) > 0.25 and h > 0.2):
+                        # Keep the specified footprint and a clear space below the top.
+                        leg = min(0.065, w / 8, depth / 8)
+                        model.box(node, material, x, y + h - leg, z, x + w, y + h, z + depth)
+                        for a in (x, x + w - leg):
+                            for b in (z, z + depth - leg):
+                                model.box(node, material, a, y, b, a + leg, y + h - leg, b + leg)
+                    else:
+                        model.box(node, material, x, y, z, x + w, y + h, z + depth)
         upper = d.above(level)
         over = d.floor(upper).footprint(t / 2, d.floor(upper).rooms) if upper else []
         heights = {}
@@ -2312,7 +2388,7 @@ def d_levels(design):
 
 # ── plans.dxf ────────────────────────────────────────────────────────────────
 DXF_LAYERS = (("A-WALL", 7), ("A-DOOR", 30), ("A-GLAZ", 5), ("A-STAIR", 8), ("A-AREA-IDEN", 3),
-              ("A-ANNO-DIMS", 2), ("A-ANNO-TEXT", 1), ("A-SITE", 94))
+              ("A-ANNO-DIMS", 2), ("A-ANNO-TEXT", 1), ("A-SITE", 94), ("A-FURN", 8), ("A-EQPM", 5))
 DXF_GAP_M = 6.0            # between two floors' blocks on the drawing
 
 
@@ -2436,6 +2512,10 @@ def write_dxf(design, path):
         for x0, z0, x1, z1 in floor.wall_rects():
             loop(block, x0, z0, x1, z1, "A-WALL")
         feature_dxf(block, floor, text)
+        for room in floor.rooms:
+            for key, _, _ in ITEMS:
+                for _, (x, z, w, depth) in item_boxes(floor, room, key):
+                    loop(block, x, z, x + w, z + depth, "A-EQPM" if key in ("racks", "stations") else "A-FURN")
         for o in floor.openings:
             along_x = o["axis"] == "x"
             a, b, f = o["a"], o["b"], o["fixed"]
