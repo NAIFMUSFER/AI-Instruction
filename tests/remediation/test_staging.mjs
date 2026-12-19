@@ -287,9 +287,11 @@ for(const name of['render/staging-plan.mjs','render/staging.mjs']){
 // frames (options.loadBuilding): beside the approved meshes, never among them.
 const viewerRoute=read('tools/frontend_viewer.txt').split('\n').map(l=>l.trim()).filter(l=>l&&!l.startsWith('#'));
 const workspace=read('public/app/ui/connected-workspace.mjs'),viewerSource=read('public/app/ui/approved-viewer.mjs');
+const lazyViewerImports=workspace.match(/viewerModule=viewerModule\|\|Promise\.all\(\[([\s\S]*?)\]\)/)?.[1];
+assert.ok(lazyViewerImports,'loading the viewer starts the imports in parallel');
 for(const name of['render/staging-plan.mjs','render/staging.mjs']){
   assert.ok(viewerRoute.includes(name)&&viewerRoute.indexOf(name)<viewerRoute.indexOf('ui/approved-viewer.mjs'),name+' is in the 3D viewer route, before the viewer');
-  assert.ok(workspace.includes(`await import('../${name}')`),name+' is fetched by the workspace\'s 3D route loader');
+  assert.ok(lazyViewerImports.includes(`import('../${name}')`),name+' is fetched by the workspace\'s 3D route loader');
   assert.ok(!new RegExp(`from '\\.\\./${name.replace('.','\\.')}'`).test(workspace),name+' is never imported statically by the workspace');
 }
 const approvedAt=viewerSource.indexOf('export async function showApprovedGLTF'),approvedViewer=viewerSource.slice(approvedAt,viewerSource.indexOf('\n}\n',approvedAt)+2);
