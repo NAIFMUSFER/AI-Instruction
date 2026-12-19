@@ -1,6 +1,9 @@
 {
   "_source": "Live job f5637e48 (2026-12-11): the street and setbacks a brief states never reached a quick generation's plot rules. acs_plot_rules.brief_streets/_from_brief and public/app/core/plot-rules.mjs briefStreets/briefPlot read these alike (test_brief_plot.py, test_brief_plot.mjs).",
   "streets": [
+    {"brief": "أرض مستطيلة، شمالها شارع ١٨ م", "sides": ["N"], "widths": {"N": 18}, "loose": null},
+    {"brief": "مستودع، شارع جنوبي ٢٤ م", "sides": ["S"], "widths": {"S": 24}, "loose": null},
+    {"brief": "ارتداد الشارع الشرقي ٦ م", "sides": ["E"], "widths": {}, "loose": null},
     {
       "brief": "فيلا دورين على أرض 20 × 30 م، والمدخل من الشمال على شارع بعرض 15 م. الارتداد 6 م من الشارع و2 م من الجوانب والخلف. بدون قبو.",
       "sides": [

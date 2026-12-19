@@ -224,6 +224,8 @@ export function createMemberPanel(studio){
     if(key===photoKey&&photoBar?.bar?.isConnected)return;
     photoKey=key;
     host.acsStill=(ratio,read)=>A().studioStill?.(ratio,read)??null;
+    host.acsCutaway=()=>['cutaway','top'].includes(A().guestViewState?.()?.mode);
+    host.acsExterior=()=>A().guestView?.('exterior');
     host.acsCanvas=document.querySelector('#app canvas');
     if(v?.renders&&!photoBar)onConfig=v.renders.onConfig;
     photoBar=attachPhotoreal(host,{projectId:()=>view()?.projectId||'',revisionId:shown.revision,source,gallery:v?.renders||null});

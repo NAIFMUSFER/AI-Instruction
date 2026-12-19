@@ -21,6 +21,9 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1]))
 sys.path.insert(0, str(HERE))
 
+import acs_brief_check as brief
+import acs_designer_workspace as designer
+import acs_programs as programs
 import acs_plot_rules as P  # noqa: E402
 import acs_workspace_service as S  # noqa: E402
 from acs_plan_review import PlanError  # noqa: E402
@@ -114,6 +117,61 @@ class BriefPlot(unittest.TestCase):
                       "فيلا. ارتداد الشارع 6 م.", "فيلا على شارعين"):
             with self.subTest(brief=brief):
                 self.assertEqual(P.brief_streets(brief)[0], [])
+
+
+class BusinessBriefs(unittest.TestCase):
+    def test_explicit_cold_storage_wins_over_loading_dock(self):
+        for text in ("مستودع تبريد أغذية مع رصيف تحميل وغرفة تجميد",
+                     "مستودع مبرد فيه رصيف تحميل"):
+            self.assertEqual(programs.read_type(text)["type"], "cold_store")
+        self.assertEqual(programs.read_type("مستودع عام برصيف تحميل")["type"], "warehouse")
+
+    def test_labelled_rectangle_has_width_first_and_real_evidence(self):
+        for text in ("مستودع على أرض مستطيلة عرضها ٣٢ م وعمقها ٤٥ م",
+                     "مستودع على أرض عمقها ٤٥ م وعرضها ٣٢ م"):
+            row = brief.brief_plot(text)
+            self.assertEqual(row["sides"], [32, 45])
+            a = row["source_span"]
+            self.assertEqual(row["evidence"], text[a["start"]:a["end"]])
+        for text in ("صالة مستطيلة عرضها ٣٢ م وعمقها ٤٥ م", "أرض عرضها ٣٢ م ومخزن عمقه ٤٥ م"):
+            self.assertIsNone(brief.brief_plot(text))
+
+    def test_offices_scope_and_approval(self):
+        text = ("مبنى مكاتب دورين. الأرضي استقبال وقاعة اجتماعات ومكتبان مغلقان وحمام مهيأ. "
+                "الأول مساحة عمل مفتوحة ومكتب مدير.")
+        row, = [r for r in brief.extract(text) if r.get("family") == "office"]
+        self.assertEqual(row["level"], 0)
+        self.assertIn({"label": "عدد المكاتب في الدور الأرضي", "shown": "2"},
+                      designer.held_rows({"action": "design_rows", "brief": text}))
+        room = {"role": "office", "name": "مكتب", "rect": [0, 0, 5, 5]}
+        b = {"levels": [{"index": 0, "template": "g"}, {"index": 1, "template": "f"}],
+             "floors": {"g": {"rooms": [room, room]}, "f": {"rooms": [room]}}}
+        self.assertEqual(brief._measure(b, row, set(), text), ("ok", "", 2))
+        b["floors"]["g"]["rooms"].pop()
+        self.assertEqual(brief._measure(b, row, set(), text)[0], "mismatch")
+        for s, level in (("مبنى مكاتب فيه مكتبان", None), ("الأول مكتبان", 1),
+                         ("الأرضي استقبال، والإجمالي مكتبان", None)):
+            r, = [r for r in brief.extract(s) if r.get("family") == "office"]
+            self.assertEqual(r.get("level"), level)
+
+    def test_site_apron_alone_is_not_a_loading_door(self):
+        row = {"metric": "stated_dock_count", "expected": 1}
+        b = {"site": {"features": [{"kind": "dock", "rect": [11, 9, 6, 3]}]}}
+        status, message, count = brief._measure(b, row, set(), "")
+        self.assertEqual((status, count), ("mismatch", 0))
+        self.assertIn("باب تحميل", message)
+        self.assertNotIn("باب تحميل", brief._measure({}, row, set(), "")[1])
+
+    def test_single_floor_after_the_plot_or_street(self):
+        for text in ("فرع بنك على أرض عرضها ٢٤ م وعمقها ٢٩ م، شارع شرقي ٢٠ م. دور أرضي.",
+                     "معرض سيارات على أرض ٣٢ × ٣٨ م والشارع جنوبي بعرض ٣٠ م. دور أرضي بواجهة زجاجية.",
+                     "مستودع تبريد على أرض 28 × 38 م، شارع شمالي ٢٤ م. دور أرضي بارتفاع ٦ م."):
+            rows = designer.held_rows({"action": "design_rows", "brief": text})
+            self.assertIn({"label": "عدد الأدوار", "shown": "1"}, rows)
+        for text in ("مبنى على أرض ٢٤ × ٢٩ م. دور أرضي. والدور الأول مكاتب.",
+                     "مبنى على أرض ٢٤ × ٢٩ م. للجناح دور أرضي.",
+                     "مبنى على أرض ٢٤ × ٢٩ م. دور أرضي ودوران علويان."):
+            self.assertFalse([r for r in brief.extract(text) if r["metric"] == "level_count" and r["expected"] == 1])
 
 
 if __name__ == "__main__":

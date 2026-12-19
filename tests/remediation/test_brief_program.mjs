@@ -11,6 +11,11 @@ const evidence = program => {
   }
 };
 const cases = [
+  ['The plot has both labelled sides after an explicit shape', () => {
+    const brief='مستودع على أرض مستطيلة عرضها ٣٢ م وعمقها ٤٥ م. شارع جنوبي ٢٤ م. دور واحد.';
+    assert.deepEqual(analyzeBrief(brief).candidates.map(c=>[c.metric,c.expected]),
+      [['site_width_m',32],['site_depth_m',45],['level_count',1]]);
+  }],
   ['Standalone Arabic dimensions and dual floors keep exact reviewable evidence', () => {
     const brief='🏡 عمارة سكنية\n٢٠ متر في ٢٥ متر\nدورين';
     const a=analyzeBrief(brief);

@@ -603,6 +603,21 @@ factory. Roles: use the role names of the matching ACS pack (bedroom,
 bathroom, living, majlis, dining, kitchen, corridor, entrance, lobby, stairs,
 elevator, office, open_office, meeting, classroom, prayer_hall, ward, consult,
 storage, parking, terrace, ...). Every repeated floor may share a template.
+For apartments assign every private room its flat's unit_id. Keep common
+spaces outside those units. Each flat opens independently to the shared
+landing. Size a shared stair with clear landings at least as deep as its
+flight is wide. Keep owner-requested stalls distinct from extra proposals.
+A room name or capacity by itself is not a layout. Draw requested items to
+scale in their rooms, clear of door swings and aisles. Include seats, service counters, display
+vehicles and work bays when requested. For a mosque allow shoe storage
+outside prayer rows. Report capacity that cannot be demonstrated as unverified.
+In schools distinguish toilet_staff from toilet_students with separate rooms.
+For a requested loading dock include a matching exterior dock in the receiving
+or shipping room's docks list (id, edge, offset, width, height, count, use).
+A site apron alone is not a loading door. Keep the truck court clear and
+explain any height allowance between clear storage and the roof structure.
+State street_width_m and the street side. When the frontage runs north to
+south, explain how frontage and depth map to x and z in meta.assumptions.
 Every room carries a "doors" list and a "windows" list (empty when it has none).
 A stair or lift room carries "core_id": the same id and the same rect on every
 floor it serves. In a warehouse or factory every room states "walls": "full" for
@@ -735,7 +750,7 @@ DRAW_KIT_STEP = """6. Draw: ACS draws for you. Run
      «%(stamp_ar)s» and "%(stamp_en)s";
    - plans.dxf (R2018, metres): one block a floor laid side by side, on the
      layers A-WALL, A-DOOR, A-GLAZ, A-STAIR, A-AREA-IDEN, A-ANNO-DIMS,
-     A-ANNO-TEXT and A-SITE, each block stamped;
+     A-ANNO-TEXT, A-FURN, A-EQPM and A-SITE, each block stamped;
    - model.glb: walls with their door and window openings, slabs, the roof,
      the stairs and the site, in the nodes L0, L1, L2 ... (B1 for a basement),
      ROOF and SITE, with the named cameras the owner walks from: CAM_01_من أعلى,

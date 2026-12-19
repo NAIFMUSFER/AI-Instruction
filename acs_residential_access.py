@@ -1010,9 +1010,14 @@ def _unreached(building):
             entered=entered or bool(roots)
         else:
             roots={r['id'] for r in rooms if str(r.get('role') or '').lower() in STAIR_ROLES}
-        reached=reachable(roots,{r['id'] for r in rooms},graph)
+        # As in the apartment walk, a court or light well is open to
+        # the sky, not an occupied room needing an entrance. There is
+        # no slab across it upstairs, even if its edges have doors.
+        courts={r['id'] for r in rooms if str(r.get('role') or '').lower() in COURT_ROLES}
+        walkable={r['id'] for r in rooms}
+        reached=reachable(roots,walkable if at_ground else walkable-courts,graph)
         for room in rooms:
-            if room['id'] in reached or not enclosed(room) or (at_ground and open_air(room,rooms)):continue
+            if room['id'] in courts or room['id'] in reached or not enclosed(room) or (at_ground and open_air(room,rooms)):continue
             out.append({'code':'RESIDENTIAL_ACCESS_DISCONNECTED','room_ref':[template,room['id']],'severity':'error',
                         'message':'['+template+'/'+room['id']+'] '+('اربط هذا الفراغ بمدخل المبنى أو بباب خارجي'
                         if at_ground else 'اربط هذا الفراغ بدرج هذا الدور أو مصعده')+' عبر أبواب الفراغات وممراته.'})

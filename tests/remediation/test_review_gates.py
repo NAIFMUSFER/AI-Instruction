@@ -325,6 +325,29 @@ class Doors(unittest.TestCase):
         self.assertEqual(evidence["scopes"]["topology"], "FAIL")
         self.assertIn("[g/store_b]", " ".join(i["message"] for i in evidence["issues"]))
 
+    def test_open_sky_is_neither_a_locked_room_nor_an_upper_floor_route(self):
+        for role in ("courtyard", "light_well"):
+            model = one_sided()
+            rooms = model["floors"]["g"]["rooms"]
+            rooms[3]["role"] = role
+            self.assertEqual(A.issues_as_drawn(model), [])
+            import copy
+            upper = copy.deepcopy(rooms)
+            model["levels"].append({"id": "L1", "index": 1, "template": "f"})
+            model["floors"]["f"] = {"rooms": upper}
+            upper[0]["role"] = "stairs"
+            upper[2]["role"] = role
+            upper[0]["doors"].append({"id": "z", "edge": "N", "offset": 7.5,
+                                      "width": .9, "height": 2.1})
+            upper[3]["role"] = "storage"
+            upper[3]["doors"] = [{"id": "store", "edge": "W", "offset": 1.5,
+                                  "width": .9, "height": 2.1}]
+            self.assertEqual(A.issues_as_drawn(model), [])
+            upper[0]["doors"].pop()
+            self.assertEqual([i["room_ref"] for i in A.issues_as_drawn(model)], [["f", "zone"]])
+            rooms[3]["role"] = "bedroom"
+            self.assertIn(["g", "zone"], [i["room_ref"] for i in A.issues_as_drawn(model)])
+
     def test_a_twin_a_few_centimetres_off_still_passes(self):
         model = one_sided()
         rooms = model["floors"]["g"]["rooms"]

@@ -38,7 +38,7 @@ Every enclosed room must own at least one door record, including each lobby, sta
 corridor and WC. Shared doors must be in the same position in both rooms if repeated.
 Save ample space for door jambs. Every exterior window must face open air. Include
 daylight in living rooms and give a room light as points:[{"id":"p1","type":"light",
-"x":1.5,"z":1.5}] located WITHIN that room relative to its corner. Keep furniture sparse.
+"x":1.5,"z":1.5}] located WITHIN that room relative to its corner. Prioritize explicitly counted equipment over decoration.
 Align upper bathrooms above bathrooms and service spaces. Keep all floors supported.
 For stairs set stair.floor_landing_end to the end wall carrying the door on BOTH floors.
 Site: include streets:["N"] (use actual sides), street_width_m, setbacks_m by N,E,S,W,

@@ -423,12 +423,14 @@ _STREET_THEN_SIDE = re.compile(
 # «المدخل من الشمال على شارع», «الواجهة الشمالية على الشارع».
 _SIDE_THEN_STREET = re.compile(r'(?<![ء-ي])[وب]?(?:ال)?' + _SIDE_NAMED + r'\s+(?:(?:مطل\S*|يطل|تطل)\s+)?(?:علي|على)\s+'
                                + _STREET_WORD)
+# A direct boundary description, e.g. «شمالها شارع ١٨ م».
+_BOUNDARY_STREET = re.compile(r'(?<![ء-ي])[و]?(?P<side>شمال|جنوب|شرق|غرب)ها\s+' + _STREET_WORD)
 # The street's width: «شارع بعرض 15 م», «الشارع جنوب الأرض بعرض 15 متر» (a few words of where
 # it runs first, as local-apartment.mjs withoutStreetWidth reads them), «شارع 15 م».
 _STREET_WIDTH = re.compile(
     _STREET_WORD + r'(?P<where>(?:\s+(?!(?:ال)?(?:مبني|عماره|بناء|بنايه)(?![ء-ي])|(?:ب|و)?عرض)[ء-ي]+){0,4})\s+'
     + _STREET_SAID + r'(?P<n>\d+(?:\.\d+)?)\s*' + _STREET_UNIT + r'?')
-_STREET_BARE_WIDTH = re.compile(_STREET_WORD + r'\s+(?P<n>\d+(?:\.\d+)?)\s*' + _STREET_UNIT + r'(?![\d²])')
+_STREET_BARE_WIDTH = re.compile(_STREET_WORD + r'(?:\s+(?:ال)?(?:شمال|جنوب|شرق|غرب)ي)?\s+(?P<n>\d+(?:\.\d+)?)\s*' + _STREET_UNIT + r'(?![\d²])')
 
 
 def _street_token(match, last=False):
@@ -449,7 +451,7 @@ def brief_streets(brief):
     from acs_brief_check import plain
     low = plain(brief)
     named = []
-    for pattern, last in ((_STREET_THEN_SIDE, False), (_SIDE_THEN_STREET, True)):
+    for pattern, last in ((_STREET_THEN_SIDE, False), (_SIDE_THEN_STREET, True), (_BOUNDARY_STREET, True)):
         for m in pattern.finditer(low):
             named.append((m.start(), _street_token(m, last), _SIDE_WORD[m.group('side')]))
     sides, at = [], {}
