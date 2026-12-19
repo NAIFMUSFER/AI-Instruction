@@ -1126,7 +1126,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   // site's streets), never on an assumed side; at the plot's level, down to the sand around it.
   // Not in `meshes`: never selectable, counted, hashed, compared or exported.
   const streetRows=plot?statedStreets({site:streetSite,rules:options.plotRules}):[];
-  const street=streetRows.length?createStreetBand(streetBandLayout(plot,streetRows),{level:siteTop,bottom:ground.position.y,look:surfaces,group:'site',clippingPlanes:clipPlanes}):null;
+  const street=streetRows.length?createStreetBand(streetBandLayout(plot,streetRows,gates),{level:siteTop,bottom:ground.position.y,look:surfaces,group:'site',clippingPlanes:clipPlanes}):null;
   if(street)scene.add(street.group);
   // The first view is the building; the planting follows once its shader programs are
   // compiled in the background (where the browser compiles in parallel), so it does

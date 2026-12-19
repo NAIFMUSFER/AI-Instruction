@@ -96,6 +96,10 @@ const eastOf=([x0],[,,px1])=>x0>=px1-eps;
    const named=await scene(page);
    assert.deepEqual(named.state.sides,['N']);
    assert.deepEqual(named.plot,[0,0,30,35]);
+   const spans=await page.evaluate(()=>window.ACS.exportModel().site.features.filter(f=>f.kind==='gate').map(f=>f.span));
+   const poles=named.boxes.filter(({part,b})=>part==='lamp'&&b[4]-b[1]>1);
+   assert.ok(spans.length===3&&poles.length===2);
+   assert.ok(poles.every(({b})=>spans.every(([a,c])=>b[3]<=a-.7||b[0]>=c+.7)),size.name+': clear access at all gates');
    // Keep the original check on an assumed entrance, without a stated street.
    await show(page,{streets:[]});
    const example=await scene(page);

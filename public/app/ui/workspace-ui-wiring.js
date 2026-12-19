@@ -264,7 +264,9 @@ function buildGuestStreet(data,approved=null){
   disposeGuestStreet();
   // The plot inside its wall (render/site-band.mjs, owner 2026-12-11): the design's own site
   // features, its wall and gates, presentation only like the street.
+  let gates=[];
   try{let layout=siteBandLayout(data?.site,groundRooms(data));
+    gates=layout.gates; // keep the measured spans even when the approved file already draws the gates
     // An approved file draws the plot, its surfaces, pools and gates itself (SITE|…): the band adds
     // only what it does not draw (the wall the site states, its piers, the cars, the planting and
     // the bay lines), standing on the file's ground.
@@ -280,7 +282,7 @@ function buildGuestStreet(data,approved=null){
   const streets=statedStreets({site:data?.site,rules:data?.meta?.acs_plot_rules,apartment:data?.meta?.acs_apartment});
   if(!streets.length||!(w>0&&d>0))return;
   // a street must never cost the visitor the model: a fault leaves the view without it
-  try{guestStreet=createStreetBand(streetBandLayout([0,0,w,d],streets),{level:ground?.position.y??0});scene.add(guestStreet.group);}
+  try{guestStreet=createStreetBand(streetBandLayout([0,0,w,d],streets,gates),{level:ground?.position.y??0});scene.add(guestStreet.group);}
   catch(error){console.warn('ACS street skipped:',error?.message||error);disposeGuestStreet();}
 }
 function siteState(){
