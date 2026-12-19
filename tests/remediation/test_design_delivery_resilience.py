@@ -3,6 +3,7 @@ import asyncio
 import json
 import threading
 import unittest
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 import acs_openai as OA
@@ -132,6 +133,53 @@ class Delivery(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(OD.DW.designs_counted(self.table, fixture.ACTOR), 1)
         self.paid.assert_not_called()
         self.assertEqual((len(self.table.rows), len(H.SPEND.MEMORY.rows), self.limiter.calls), (1, 1, ["gen"]))
+
+    async def test_lost_backup_checkpoint_reattaches_the_existing_managed_session_without_spending_twice(self):
+        self.paid.side_effect = OA.Unavailable("http_429")
+        original = OD._update
+        def drop_session_id(store, row, **changes):
+            checkpoint = changes.get("checkpoint", {})
+            if str(checkpoint.get("session_id")).startswith("sesn_"):
+                raise H.PlanError("STORE_UNAVAILABLE", "lost backup checkpoint")
+            return original(store, row, **changes)
+        with patch.object(OD, "_update", drop_session_id):
+            self.assertEqual((await self.design())[0], 202)
+            await asyncio.wait_for(self.ended.wait(), 3)
+        row = self.table.rows[fixture.JOB]
+        self.assertEqual(row["state"], "RUNNING")
+        self.assertTrue(OD.DW.unconfirmed(row))
+        self.assertEqual(OD.DW.designs_counted(self.table, fixture.ACTOR), 1)
+        self.assertEqual(H.SPEND.MEMORY.rows[H.SPEND.hold_key("job", fixture.JOB)]["state"], "HELD")
+        # The first provider spent over five minutes before a definite refusal.
+        # The new session needs a full discovery window of its own.
+        row["created_at"] = (datetime.now(timezone.utc) - timedelta(minutes=8)).isoformat()
+        with patch.object(OD.DW, "find_session", return_value=None):
+            self.assertEqual((await self.poll())[1]["job"]["state"], "RUNNING")
+        self.assertEqual((await self.design())[0], 202)
+        self.assertEqual((await self.poll())[1]["job"]["state"], "RUNNING")
+        self.assertFalse(OD.DW.unconfirmed(row))
+        self.assertEqual(row["checkpoint"]["session_id"], next(iter(self.api.sessions)))
+        self.assertEqual(row["checkpoint"]["provider"], "anthropic")
+        self.assertEqual(len(self.api.posted("/v1/sessions")), 1)
+        self.assertEqual(self.paid.call_count, 1)
+        self.assertEqual(self.limiter.calls, ["gen"])
+
+    async def test_backup_cannot_start_before_its_recovery_marker_is_durable(self):
+        self.paid.side_effect = OA.Unavailable("http_429")
+        original = OD._update
+        def drop_intent(store, row, **changes):
+            if changes.get("phase") == "START_UNCONFIRMED":
+                raise H.PlanError("STORE_UNAVAILABLE", "missing handoff marker")
+            return original(store, row, **changes)
+        with patch.object(OD, "_update", drop_intent):
+            self.assertEqual((await self.design())[0], 202)
+            await asyncio.wait_for(self.ended.wait(), 3)
+        self.assertEqual(self.api.sent, [])
+        row = self.table.rows[fixture.JOB]
+        self.assertEqual((row["state"], row["error_code"]), ("FAILED", "STORE_UNAVAILABLE"))
+        self.assertFalse(OD.DW.counts_as_design(row))
+        self.assertEqual(OD.DW.designs_counted(self.table, fixture.ACTOR), 0)
+        self.assertEqual(H.SPEND.MEMORY.rows[H.SPEND.hold_key("job", fixture.JOB)]["spent"], 0)
 
     async def test_deploy_waits_for_the_accepted_local_design_within_its_deadline(self):
         response = Block(lambda *a: self.reply)

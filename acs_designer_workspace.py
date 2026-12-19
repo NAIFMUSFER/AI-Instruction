@@ -945,7 +945,7 @@ def _unconfirmed_start(job_id, client, began, exc):
 def unconfirmed(row):
     checkpoint = row.get("checkpoint") if isinstance(row, dict) else None
     return isinstance(checkpoint, dict) and checkpoint.get("start") == UNCONFIRMED_START \
-        and not checkpoint.get("session_id")
+        and (not checkpoint.get("session_id") or bool(checkpoint.get("handoff_started_at")))
 
 
 # ── polling ──────────────────────────────────────────────────────────────────
@@ -1209,9 +1209,18 @@ def reconcile(store, project_id, row, client=None, now=None):
         return row
     checkpoint = row.get("checkpoint") if isinstance(row.get("checkpoint"), dict) else {}
     lost = unconfirmed(row)
-    if checkpoint.get("session_id") or not (lost or age > STALE_START_S):
+    if not lost and (checkpoint.get("session_id") or age <= STALE_START_S):
         return row
     if lost:
+        handoff = SPEND.instant(checkpoint.get("handoff_started_at"))
+        if handoff is not None:
+            # The first provider may already have used the original five
+            # minutes. The backup has its own discovery window, and remains
+            # reserved while the local thread is actually opening it.
+            import acs_openai_design as OD
+            if OD.running(row["id"]):
+                return row
+            age = min(age, ((now or datetime.now(timezone.utc)) - handoff).total_seconds())
         # Looked for at most once per POLL_EVERY_S while young (a poll every few seconds).
         moment = time.monotonic()
         key = "find:" + str(row["id"])
@@ -1225,7 +1234,7 @@ def reconcile(store, project_id, row, client=None, now=None):
             return row                         # the provider will answer later
         found = None
     if found:                                  # the paid run is kept and followed
-        checkpoint = {k: v for k, v in checkpoint.items() if k != "start"}
+        checkpoint = {k: v for k, v in checkpoint.items() if k not in ("start", "handoff_started_at")}
         checkpoint["session_id"] = found
         update = {"checkpoint": checkpoint}
         if lost:
@@ -1696,7 +1705,7 @@ def advance(store, project_id, actor_id, row, client=None, now=None, reread=None
     call holds the job's lock (FB-23): a poll and the server's finisher each
     read the row before they take the lock, and the other may have ended the
     job meanwhile. A job no longer running is returned as it is, untouched."""
-    if row.get("state") != "RUNNING" or not is_designer(row):
+    if row.get("state") != "RUNNING" or not is_designer(row) or unconfirmed(row):
         return row
     job_id = row["id"]
     lock = _lock(job_id)
@@ -1715,7 +1724,7 @@ def advance(store, project_id, actor_id, row, client=None, now=None, reread=None
             if not isinstance(fresh, dict):
                 return row
             if fresh.get("state") != "RUNNING" or not is_designer(fresh) \
-                    or not fresh["checkpoint"].get("session_id"):
+                    or not fresh["checkpoint"].get("session_id") or unconfirmed(fresh):
                 return fresh                         # ended meanwhile (or not this path's): left as it is
             row = fresh
         session_id = row["checkpoint"]["session_id"]

@@ -182,16 +182,31 @@ def start(store, row, references, *, release_worker=None, pinned=False):
 def _handoff(store, row, reason, references):
     actor = row["created_by"]
     command = row["resume_command"]
-    cp = DW.begin(row["project_id"], row["id"], command["brief"], actor_id=actor,
-                  per_account=None if DW.unlimited(actor) else DW.per_account_limit(),
-                  draw_kit=command.get("draw_kit") is True, references=references)
+    # Persist intent *before* the second service can accept this job.
+    # Keep the original local session marker until its replacement is
+    # confirmed, so an in-flight handoff still occupies one trial design.
+    intent = dict(kind=DW.KIND, session_id=row["checkpoint"]["session_id"],
+                  provider="anthropic", fallback_reason=reason, start=DW.UNCONFIRMED_START,
+                  handoff_started_at=datetime.now(timezone.utc).isoformat())
+    _update(store, row, checkpoint=intent, phase="START_UNCONFIRMED")
+    try:
+        cp = DW.begin(row["project_id"], row["id"], command["brief"], actor_id=actor,
+                      per_account=None if DW.unlimited(actor) else DW.per_account_limit(),
+                      draw_kit=command.get("draw_kit") is True, references=references)
+    except PlanError as exc:
+        if not getattr(exc, "may_have_run", False):
+            raise
+        DW._warn("designer_handoff_unconfirmed", request_id=row["id"])
+        return
+    if DW.unconfirmed({"checkpoint": cp}):
+        return  # find by job id on a later poll, never initiate a second session
     cp.update(provider="anthropic", fallback_reason=reason)
     try:
-        _update(store, row, checkpoint=cp,
-                phase="START_UNCONFIRMED" if DW.unconfirmed({"checkpoint": cp}) else "LAYOUT")
-    except PlanError as exc:
-        exc.may_have_run = True
-        raise
+        _update(store, row, checkpoint=cp, phase="LAYOUT")
+    except Exception as exc:
+        # The remote session is spending. Its watcher or authenticated poll
+        # will recover by the job marker and settle the original hold.
+        DW._warn("designer_handoff_checkpoint_lost", request_id=row["id"], cause=type(exc).__name__)
 
 
 def _finish(store, row, **values):
@@ -237,7 +252,11 @@ def _run(store, row, body, references):
         DW._warn("openai_design_failed", request_id=row["id"], error_code=str(code)[:80],
                  cause=type(err).__name__)
         try:
-            _finish(store, row, state="FAILED", error_code=str(code)[:80])
+            failure = {"state": "FAILED", "error_code": str(code)[:80]}
+            if cost == 0 and not row.get("provider_calls"):
+                # A definite primary refusal with no accepted backup.
+                failure["checkpoint"] = {"kind": DW.KIND, "session_id": None}
+            _finish(store, row, **failure)
         except Exception:
             DW._warn("openai_design_end_deferred", request_id=row["id"])
     finally:
