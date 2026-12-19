@@ -300,7 +300,7 @@ w.write(sys.argv[1])`,pdfFixture]);
    // On the slow mobile path, keep a dependency back until the main viewer
    // request arrives. A serial waterfall cannot pass this barrier. Never use a
    // wall-clock speed threshold as the pass condition on a shared CI runner.
-   let viewerRequested;
+   let viewerRequested, parallelObserved=false;
    const viewerStarted=new Promise(resolve=>{viewerRequested=resolve;});
    const checkParallel=width===393&&!limited;
    const workspaceActions=[];
@@ -362,12 +362,15 @@ w.write(sys.argv[1])`,pdfFixture]);
     // studio, test_member_studio_open_browser.cjs). Its files are left unreachable here, so the
     // press shows the account's 3D viewer this suite checks, as it does where the studio cannot run.
     if(url.pathname==='/app/core/stairs.mjs')return route.abort('failed');
-    if(checkParallel&&url.pathname==='/app/ui/approved-viewer.mjs')viewerRequested(true);
-    if(checkParallel&&url.pathname==='/app/ui/album-views.mjs'){
+    // Observe module requests in the browser, independently of the bytes being served.
+    const uiModule=path.posix.dirname(url.pathname)==='/app/ui'?path.posix.basename(url.pathname):'';
+    if(checkParallel&&uiModule==='approved-viewer.mjs')viewerRequested(true);
+    if(checkParallel&&uiModule==='album-views.mjs'){
      let timeout;
      try{
       assert.equal(await Promise.race([viewerStarted,new Promise(resolve=>{timeout=setTimeout(()=>resolve(false),10000);})]),
        true,'opening the viewer requests its modules in parallel on mobile');
+      parallelObserved=true;
      }finally{clearTimeout(timeout);}
     }
     if(url.pathname.startsWith('/vendor/three@')){threeRequests.push(url.pathname);if(noThree)return route.abort('failed');}
@@ -707,6 +710,7 @@ w.write(sys.argv[1])`,pdfFixture]);
     const names=await page.locator('#cwViewer .av-label').allTextContents();assert.ok(names.includes('A')&&names.includes('B'),'the connected viewer uses exact review-packet labels, not lowercase artifact room IDs');
    }
    if(limited)assert.deepEqual(modelRequests,['default'],'no WebGL or no three.js is not a file the loader could not read: nothing is asked for again');
+   if(checkParallel)assert.ok(parallelObserved,'the phone exercised the real module request barrier');
    watchModel=false;
    assert.equal(await page.evaluate(()=>document.querySelector('#designWorkspace').scrollWidth>innerWidth),false);
    const revisionsBeforeChat=await page.locator('#cwRevision option').count();

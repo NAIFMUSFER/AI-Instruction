@@ -149,10 +149,10 @@
     "note": "Additional to the historical javascript/css sections; dependencies already counted in vendor are not counted again."
   },
   "css": {
-    "gzip_bytes": 23719,
+    "gzip_bytes": 23751,
     "note": "this file is the former inline <style> block plus the generated .acs-u-NN utility classes that replaced every style=\"…\" attribute in the markup.",
     "path": "public/app/styles/app.css",
-    "raw_bytes": 96612
+    "raw_bytes": 96803
   },
   "determinism_note": "No timestamp and no absolute path is written. gzip uses mtime=0. Two consecutive runs produce byte-identical output; tests/remediation/test_bundle_report.py asserts exactly that.",
   "deterministic": true,
@@ -200,7 +200,7 @@
         "path": "public/app/boot/style-bridge.js"
       }
     ],
-    "core_initial_bytes": 1297799,
+    "core_initial_bytes": 1297955,
     "core_initial_module_count": 45,
     "core_initial_note": "core = public/app/main.js plus everything it reaches through static imports; all of it is parsed and evaluated on first load. The declared boot scripts are loaded on first paint too, but they are classic <script src> elements outside the module graph, so they are counted separately.",
     "dynamic_import_count": 79,
@@ -603,7 +603,7 @@
     ],
     "first_party_dynamic_import_count": 64,
     "first_party_module_count": 110,
-    "first_party_total_bytes": 4751035,
+    "first_party_total_bytes": 4751191,
     "guest_route_additional_bytes": 2473057,
     "guest_route_modules": [
       "public/app/core/stairs.mjs",
@@ -652,7 +652,7 @@
       "public/app/render/guest-software-view.mjs",
       "public/app/ui/guest-software-studio.mjs"
     ],
-    "initial_javascript_bytes": 1395254,
+    "initial_javascript_bytes": 1395410,
     "largest_module": {
       "bytes": 306771,
       "group": "ui",
@@ -1316,12 +1316,12 @@
         "pct_of_first_party_js": 0.28
       },
       {
-        "bytes": 12912,
+        "bytes": 13068,
         "group": "ui",
-        "gzip_bytes": 4847,
+        "gzip_bytes": 4915,
         "loaded": "eager",
         "path": "public/app/ui/brief-decisions.mjs",
-        "pct_of_first_party_js": 0.27
+        "pct_of_first_party_js": 0.28
       },
       {
         "bytes": 12910,
@@ -1786,7 +1786,7 @@
     "sha256": "a8e308f58182ca98ec5b14dd2b50428ba077673c4a7edd9505f2e437a038e1ea",
     "style_element_count": 0
   },
-  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 62623 byte shell and the application JavaScript (4751035 bytes) lives in 110 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
+  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 62623 byte shell and the application JavaScript (4751191 bytes) lives in 110 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
   "vendor": {
     "empty": false,
     "file_count": 559,

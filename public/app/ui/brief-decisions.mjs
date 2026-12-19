@@ -263,12 +263,14 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,conte
       if(timer!=null)render();
       const {questions,warnings,conflict}=read();
       if(conflict)throw new Error(conflict);
-      if(quick && warnings.length)throw new Error(warnings[0]);
       const missing=questions.find(q=>q.required&&!(q.count?/^[1-9]\d{0,3}$/.test(q.answer||''):q.options.some(([,v])=>v===q.answer)));
       const scope=questions.find(q=>q.id==='scope');
       if(guest && scope?.answer && (scope.answer===scope.options[1][1] ? scope.n!==2 : scope.floors>0 && scope.n!==2*scope.floors))
         throw new Error('المسودة على جهازك ترسم شقتين في كل دور. لن نغيّر عددك. تابع بعد تسجيل الدخول أو عدّل الوصف.');
       if(missing){start(missing.id);throw new Error((missing.id==='scope'?'حدّد نطاق العدد قبل التصميم. ':'نحتاج قرارك قبل التصميم. ')+missing.label);}
+      // A unit question can resolve its own warning. Ask it before showing
+      // a non-actionable warning, then re-check on the next deliberate submit.
+      if(quick && warnings.length)throw new Error(warnings[0]);
     }
   };
 }
