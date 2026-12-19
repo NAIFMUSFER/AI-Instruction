@@ -12,7 +12,23 @@ def draw(path):
     import acs_life_safety as life
     import acs_plan_integrity as plan
     building = json.loads((path / "building.json").read_bytes())
-    result = kit.draw(str(path))
+    # A 512 MiB service shares RAM with the HTTP process. The hosted
+    # drawing kit normally renders 6.4 million supersampled pixels per view.
+    # Keep vector sheets, DXF and GLB unchanged. Only PNG previews are smaller.
+    kit.VIEW_PX = (960, 600)
+    kit.VIEW_SAMPLES = 1
+    kit.PNG_WIDTH_PX = 1400
+    try:
+        result = kit.draw(str(path))
+    except MemoryError:
+        # Optional perspective previews are last. Preserve the vector plans
+        # and model if only those previews exhausted the child process.
+        if not all((path / name).is_file() for name in ("plans.pdf", "plans.dxf", "model.glb")):
+            raise
+        for png in (path / "renders").glob("view_*.png"):
+            png.unlink()
+        design = kit.Design(building)
+        result = {"openings_not_drawn": any(design.floor(level).skipped for level in design.levels)}
     if result["openings_not_drawn"]:
         raise ValueError("Undrawn opening")
     checks = []
@@ -31,5 +47,5 @@ if __name__ == "__main__":
     import resource
     resource.setrlimit(resource.RLIMIT_CPU, (135, 150))
     resource.setrlimit(resource.RLIMIT_FSIZE, (40 << 20, 40 << 20))
-    resource.setrlimit(resource.RLIMIT_AS, (1500 << 20, 1500 << 20))
+    resource.setrlimit(resource.RLIMIT_AS, (320 << 20, 320 << 20))
     draw(Path(sys.argv[1]))

@@ -359,7 +359,11 @@ def design_command(command):
     from acs_workspace_service import checked_command
     out = checked_command(command, {"job_id", "brief", "expected_head", "confirmed",
                                     "source_id", "source_mode", "source_read", "requirements", "reread",
-                                    "draw_kit", "building_type"})
+                                    "draw_kit", "building_type", "openai_max_cents"})
+    if "openai_max_cents" in out:
+        limit = out["openai_max_cents"]
+        if type(limit) is not int or not 1 <= limit <= 80 or out.get("source_id") is not None:
+            raise PlanError("INVALID_PLAN_COMMAND", "حد تكلفة طلب OpenAI غير صالح.")
     if "reread" in out and (out["reread"] is not True or out.get("source_id") is None):
         raise PlanError("INVALID_PLAN_SOURCE", "«اقرأ الملف من جديد» يكون مع مخطط محفوظ.")
     # The page never sends it: how the owner's and QA's accounts asked for one
@@ -1710,8 +1714,15 @@ def advance(store, project_id, actor_id, row, client=None, now=None, reread=None
         if str(session_id).startswith("oai_"):
             # Only the originating thread may run a Responses request. A
             # restart must not silently replay it or send it to another vendor.
-            from acs_openai_design import MAX_AGE
-            if (_age_s(row) or 0) > MAX_AGE:
+            import acs_openai_design as OD
+            from acs_workspace_http import WORKER_ID
+            age = _age_s(row) or 0
+            lost_worker = row.get("worker_id") and row["worker_id"] != WORKER_ID
+            if row.get("phase") == "SAVING" and (age > OD.MAX_AGE or (lost_worker and age > 180)):
+                saved = OD.interrupted(store, row)
+                if saved:
+                    return saved
+            if age > OD.MAX_AGE:
                 return _fail(store, project_id, row, "PROVIDER_OUTCOME_UNKNOWN")
             return row
         try:
@@ -2544,6 +2555,10 @@ def files(project_id, row, client=None, store=None):
     stored = _stored_list(store, project_id, row)
     if stored is not None:
         return [{"file_id": e["file_id"], "filename": e["filename"], "size_bytes": e["size"]} for e in stored]
+    if store is not None and row.get("project_id") == project_id:
+        import acs_openai_design as OD
+        if OD.rebuild(store, row):
+            raise PlanError("STORE_UNAVAILABLE", "نعيد رسم ملفات النسخة المحفوظة دون تكلفة. افتح الملفات بعد قليل.")
     listed = _provider_files(project_id, row, client)
     if store is not None:
         mirror_later(store, project_id, row, client)
