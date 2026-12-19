@@ -1,0 +1,22 @@
+-- Three ACS-owned demonstration plans, for future opens only. A revision
+-- already saved by a member must keep its exact approved file and site.
+-- Guards bind the patch to the reviewed example models. Empty catalogs,
+-- replacement models and a second application are all no-ops.
+-- Keep buildings, briefs, rooms, openings and requirements unchanged.
+with layouts(example_id, reviewed_version, assumption, features) as (
+  values
+    ('poolvilla', '8e86e3c708041bf462b4062e3e8686fd', 'افتراض للمثال فقط. سور بارتفاع ٢٫٤ م وفتحتان شمالًا للسيارات والمشاة. الممران يقابلان الموقفين والمدخل.', '[{"id":"parking_1","kind":"paving","name":"موقف سيارة 1","rect":[4.75,0,2.5,5.5],"bays":1,"stalls":[[4.75,0,2.5,5.5]]},{"id":"parking_2","kind":"paving","name":"موقف سيارة 2","rect":[7.25,0,2.5,5.5],"bays":1,"stalls":[[7.25,0,2.5,5.5]]},{"id":"path_main","kind":"paving","name":"ممر المدخل","rect":[10.15,0,1.5,5.5]},{"id":"front_green_w","kind":"green","name":"حديقة أمامية","rect":[0,0,4.75,5.5]},{"id":"front_green_e","kind":"green","name":"حديقة أمامية","rect":[11.65,0,13.35,5.5]},{"id":"side_w","kind":"green","name":"ارتداد جانبي مزروع","rect":[0,5.5,2,22.5]},{"id":"side_e","kind":"paving","name":"ممر خدمة جانبي","rect":[23,5.5,2,22.5]},{"id":"rear","kind":"green","name":"ارتداد خلفي مزروع","rect":[0,28,25,2]},{"id":"front_car","kind":"gate","name":"بوابة سيارات","edge":"N","span":[4.6,9.9],"rect":[4.6,0,5.3,0.2]},{"id":"front_entry","kind":"gate","name":"بوابة مشاة","edge":"N","span":[10.15,11.65],"rect":[10.15,0,1.5,0.2]}]'::jsonb),
+    ('apartments', 'f13b1ccfc92a5990e85cdf1e3440d691', 'افتراض للمثال فقط. سور بارتفاع ٢٫٤ م. تتوسط بوابة المشاة فتحتي المواقف الستة على الشارع الشمالي.', '[{"id":"parking_w","bays":3,"kind":"parking","name":"مواقف","rect":[1.35,0,7.5,5.5],"stalls":[[1.35,0,2.5,5.5],[3.85,0,2.5,5.5],[6.35,0,2.5,5.5]]},{"id":"parking_e","bays":3,"kind":"parking","name":"مواقف","rect":[11.15,0,7.5,5.5],"stalls":[[11.15,0,2.5,5.5],[13.65,0,2.5,5.5],[16.15,0,2.5,5.5]]},{"id":"entry_path","kind":"paving","name":"ممر المشاة إلى المدخل","rect":[9.25,0,1.5,5.5]},{"id":"front_car_w","kind":"gate","name":"بوابة سيارات غربية","edge":"N","span":[1.2,9],"rect":[1.2,0,7.8,0.2]},{"id":"front_entry","kind":"gate","name":"بوابة مشاة","edge":"N","span":[9.25,10.75],"rect":[9.25,0,1.5,0.2]},{"id":"front_car_e","kind":"gate","name":"بوابة سيارات شرقية","edge":"N","span":[11,18.8],"rect":[11,0,7.8,0.2]}]'::jsonb),
+    ('foodstore', '0ca8037cd5d07ec0f48136b33d160cc4', 'افتراض للمثال فقط. سور بارتفاع ٢٫٤ م ومداخل منفصلة للمشاة والسيارات والشاحنات شمالًا. يلزم التحقق من مسار مركبات الإطفاء ودوران الشاحنات.', '[{"id":"f-court","use":"truck_court","kind":"paving","name":"ساحة الشاحنات والمناورة","rect":[26.5,0,30.5,36]},{"id":"f-cars","use":"parking","kind":"paving","name":"مواقف السيارات","rect":[6.5,28.5,20,5.5],"stalls":[[6.5,28.5,2.5,5.5],[9.0,28.5,2.5,5.5],[11.5,28.5,2.5,5.5],[14.0,28.5,2.5,5.5],[16.5,28.5,2.5,5.5],[19.0,28.5,2.5,5.5],[21.5,28.5,2.5,5.5],[24.0,28.5,2.5,5.5]],"stall_m":[2.5,5.5],"bays":8},{"id":"f-walk","use":"walkway","kind":"paving","name":"ممر مشاة","rect":[6.1,34,20.4,2]},{"id":"f-trucks","use":"parking","kind":"paving","name":"مواقف الشاحنات","rect":[57,2,12,18],"stalls":3,"stall_m":[4,18]},{"id":"f-gate","kind":"gate","name":"البوابة الرئيسية للشاحنات","rect":[33,0,12,0.3],"width_m":12,"edge":"N","span":[33,45]},{"id":"f-tank","kind":"tank","name":"خزان مياه الحريق (أرضي)","rect":[6.5,57,4.3,8],"underground":true},{"id":"f-lane","use":"fire_lane","kind":"paving","name":"طريق الدفاع المدني حول المبنى","width_m":6},{"id":"entry_walk","kind":"paving","name":"ممر المشاة من البوابة إلى المدخل","rect":[4.6,0,1.5,36]},{"id":"north_entry","kind":"gate","name":"بوابة مشاة","edge":"N","span":[4.6,6.1],"rect":[4.6,0,1.5,0.2]},{"id":"north_car","kind":"gate","name":"بوابة سيارات","edge":"N","span":[13,19],"rect":[13,0,6,0.2]}]'::jsonb)
+)
+update public.acs_ready_examples e
+   set model = jsonb_set(
+       jsonb_set(e.model, '{site}', (e.model->'site') || jsonb_build_object(
+           'boundary_wall', true, 'boundary_wall_h', 2.4, 'features', l.features)),
+       '{meta,assumptions}', (e.model #> '{meta,assumptions}') || jsonb_build_array(l.assumption)),
+       updated_at = now()
+  from layouts l
+ where e.id = l.example_id
+   and md5(e.model::text) = l.reviewed_version
+   and jsonb_typeof(e.model #> '{meta,assumptions}') = 'array'
+   and not (e.model->'site' ? 'boundary_wall');
