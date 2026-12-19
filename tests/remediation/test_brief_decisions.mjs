@@ -143,3 +143,30 @@ for(const type of ['استراحة','مسجد','مدرسة','فندق','فرع �
 }
 assert.ok(!questions('مطعم داخل مجمع تجاري').includes('boundary'));
 console.log('PASS perimeter choice for standalone plots across the building catalogue');
+
+for(const s of ['بسور و٣ مواقف سيارات','مع سور وارتفاع صافٍ ١٠ م','بسور مع بوابة سيارات عرضها ٣ م',
+  'مع سور، المدخل على بعد ٣ م من السور','مع سور و٣ بوابات مشاة'])
+  assert.ok(questions('بيت '+s).includes('height'),s);
+for(const s of ['بسور خارجي بارتفاع ٣ م','بسور على حدود الأرض بارتفاع ٢٫٤ مترًا','بسياج ارتفاعه ٢٤٠ سم',
+  'ارتفاع السور: ٣ م.','boundary wall height 3 m'])
+  assert.ok(!questions('بيت '+s).includes('height'),s);
+for(const s of ['سور السطح بارتفاع ١ م','بدون سياج للمسبح','سور حول الدرج','أرض مفتوحة على شارعين'])
+  assert.ok(questions('بيت '+s).includes('boundary'),s);
+for(const s of ['من غير سياج','ما أبغى سور','مابي سور','بدون سور','أرض مفتوحة'])
+  assert.deepEqual(questions('بيت '+s),[],s);
+assert.ok(questions('بيت بسور وبوابة مشاة وموقف سيارات').includes('cars'));
+const height=decide(withWall,'height','٢٫٤');
+const gates=decide(decide(height,'people','٢'),'cars','٠');
+assert.deepEqual([...splitDecisions(gates).answers.values()].slice(-3),['2.4 م','بوابتان للمشاة','بدون بوابة سيارات']);
+assert.equal(reviewBrief(gates).conflict,'');
+assert.deepEqual(reviewBrief(gates).questions.filter(q=>!q.answer),[]);
+assert.equal(splitDecisions(decide(gates,'height','٢،٥')).answers.get('height'),'2.5 م');
+assert.equal(splitDecisions(decide(gates,'cars','٣')).answers.get('cars'),'3 بوابات سيارات');
+for(const [id,value] of [['height','٧'],['height','٠'],['cars','١٫٥'],['people','-١']])
+  assert.throws(()=>decide(withWall,id,value),/ارتفاع السور|عدد البوابات/);
+const formal=designOutline(reviewBrief(side))[3][1];
+assert.match(formal,/«مجلس ومقلط بباب مباشر»/);
+assert.match(formal,/«بدون سور»/);
+assert.match(designOutline(reviewBrief('ما أبي باب مباشر ولا مرور بالصالة'))[3][1],/«ما أبي باب مباشر ولا مرور بالصالة»/);
+assert.equal(splitDecisions(side).original,house);
+console.log('PASS measured wall height, gate answers, related rails and exact owner conditions in the design outline');

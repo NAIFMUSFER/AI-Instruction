@@ -612,17 +612,54 @@ _ACCESS_NOTES = {
 }
 
 
+# Match only a height attached to the site boundary. The quantity in «سور و٣
+# مواقف», a warehouse clear height, or the width of a gate is not wall height.
+# Keep this vocabulary in sync with the optional brief-decisions questions.
+_WITHOUT = r"(?:بدون|بلا|دون|من غير|لا اريد|مابي|مابغى|ما\s*(?:ابي|ابغى|نبي))"
+_BOUNDARY = r"(?:سور|سياج)ا?(?![ء-ي])"
+_LOCAL_RAIL = re.compile(
+    rf"{_BOUNDARY}(?=\s+(?:(?:حول|على|عند)\s+)?(?:ال|لل|ل)?(?:مسبح|سطح|درج|شرف[ةه]|سلم|بلكون[ةه])\b)")
+_BOUNDARY_PLACE = r"(?:\s+(?:ال)?خارجي)?(?:\s+(?:على حدود|حول|محيط)\s+(?:ال)?ارض)?"
+_HEIGHT = re.compile(
+    rf"(?:^|\W)(?:و?ب?(?:ال)?{_BOUNDARY}{_BOUNDARY_PLACE}\s*(?:ب?ارتفاع(?:ه)?\s*)?"
+    rf"|و?ارتفاع\s+(?:ال)?{_BOUNDARY}{_BOUNDARY_PLACE}\s*"
+    r"|(?:boundary wall|fence)\s+(?:height\s*)?)"
+    r"[:=]?\s*(\d{1,4}(?:[.،,]\d+)?)\s*(متر|مترا|امتار|م|m|سم|cm|مم|mm)\b"
+)
+# Early versions of the “height in metres” card stored just the number.
+# A bare number elsewhere in the brief carries no implicit unit.
+_HEIGHT_ANSWER = re.compile(r"^ارتفاع السور:[ \t]*(\d{1,3}(?:[.،,]\d+)?)[ \t]*\.[ \t]*$", re.M)
+_GATE_ANSWER = re.compile(
+    r"^(?:عدد )?بوابات (?:ال)?(مشاة|سيارات)[ \t]*[:=][ \t]*(\d{1,4})[ \t]*\.?[ \t]*$", re.M)
+
+
+def _boundary_heights(text):
+    def metres(value, unit):
+        factor = 100 if unit in ("سم", "cm") else 1000 if unit in ("مم", "mm") else 1
+        return float(value.replace("،", ".").replace(",", ".")) / factor
+
+    return ([metres(number, unit) for number, unit in _HEIGHT.findall(text)] +
+            [metres(number, "م") for number in _HEIGHT_ANSWER.findall(text)])
+
+
 def access_findings(site, brief, advisory_only=False, model=None):
     """Check explicit brief clauses against measurable geometry, never municipal rules."""
     layout = access_layout(site, review=True)
     text = re.sub(r"[ً-ْ]", "", str(brief or "").lower().translate(_FOLD))
     text = text.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩٫۰۱۲۳۴۵۶۷۸۹", "0123456789.0123456789"))
-    negative = re.search(r"(?:بدون|بلا|دون|لا اريد|ما ابي|ما ابغى)\s+(?:ال)?سور(?:ا)?\b|\b(?:no|without(?: a)?)\s+(?:fence|boundary wall)\b", text)
-    height = re.search(r"(?:^|\W)[وب]?(?:ال)?سور(?:ا)?\s*(?:ب?ارتفاع(?:ه)?\s*)?(\d{1,3}(?:\.\d+)?)\s*(?:متر|م|m)\b", text)
+    # A rail around the swimming pool, roof or stairs describes that feature
+    # alone. It does not require, or rule out, a wall around the land.
+    boundary_text = _LOCAL_RAIL.sub("", re.sub(r"[ \t]+", " ", text))
+    negative = re.search(
+        rf"(?:^|\W)و?{_WITHOUT}\s+(?:(?:ال)?{_BOUNDARY}|احاطة\b)"
+        r"|(?:^|\W)(?:ال)?ارض مفتوح[ةه](?=\s*(?:[،,.؛]|$))"
+        r"|\b(?:no|without(?: a)?)\s+(?:fence|boundary wall)\b", boundary_text)
+    heights = _boundary_heights(boundary_text)
     # A relative distance («متر جهة السور») does not request a new wall.
-    positive = height or re.search(
-        r"(?:^|[^ء-ي])(?:(?:مع|اريد|ابي|ابغى|اضف|ضع|انشاء|بناء)\s+(?:ال)?|و?ب|و?(?=سور))"
-        r"سور(?:ا)?(?=\s*(?:على حدود|حول|محيط|خارجي|بارتفاع|الارض|ارض|مع بوابات|وبواب|[،,.]|$))", text)
+    positive = not negative and (heights or re.search(
+        rf"(?:^|[^ء-ي])و?(?:(?:(?:مع|اريد|ابي|ابغى|اضف|ضع|انشاء|بناء)\s+(?:ال)?|ب){_BOUNDARY}"
+        rf"|{_BOUNDARY}(?=\s*(?:على حدود|حول|محيط|خارجي|بارتفاع|الارض|ارض|مع بوابات|وبواب|[،,.]|$)))",
+        boundary_text))
     findings = []
 
     def add(code, message, block=True):
@@ -632,10 +669,10 @@ def access_findings(site, brief, advisory_only=False, model=None):
     declared = isinstance(site, dict) and site.get("boundary_wall") is True
     if negative and declared:
         add("BOUNDARY_UNWANTED", "طلبت أرضًا بدون سور، والنسخة تتضمن سورًا. احذف السور أو صحّح الوصف.")
-    elif positive and not negative:
+    elif positive:
         if not declared:
             add("BOUNDARY_MISSING", "طلبت سورًا للأرض. حدّد ارتفاع السور ومواضع البوابات وعروضها في المخطط.")
-        elif height and layout.get("height_m") and abs(layout["height_m"]-float(height[1])) > ACCESS_TOLERANCE_M:
+        elif layout.get("height_m") and any(abs(layout["height_m"]-h) > ACCESS_TOLERANCE_M for h in heights):
             add("BOUNDARY_MISMATCH", "ارتفاع السور المرسوم يختلف عن الارتفاع المطلوب في الوصف.")
     if declared and not layout:
         add("PLOT_SIZE_MISSING", "حدّد أبعاد الأرض بالمتر للتحقق من السور والبوابات.")
@@ -651,22 +688,27 @@ def access_findings(site, brief, advisory_only=False, model=None):
             add("STALL_ROOM", "يتداخل موقف خارجي مع مساحة مبنية في الدور الأرضي. راجع مواضع المواقف.")
     if layout.get("walls"):
         add("BOUNDARY_ASSUMPTION", "سُمك السور المفترض ٢٠ سم داخل حدود الأرض. تظهر فتحات البوابات بعروضها دون ضلف.", False)
-    # The UI adds a heading to each answer. Only the answer declares a
-    # quantity. A location relative to a gate is not an order for a new gate.
-    clauses = re.sub(r"(?m)^بوابات (?:المشاة|السيارات)\s*:\s*", "", text)
-    for match in re.finditer(r"(?:^|\W)[وب]?(?:(\d{1,3})\s*)?(بوابتين|بوابتان|بوابات|بوابة)\s+(?:لل|ال|ل)?(مشاة|سيارات|سيارة)\b", clauses):
-        count = int(match[1]) if match[1] else (2 if match[2] in ("بوابتين", "بوابتان") else 1)
-        use = "pedestrian" if match[3] == "مشاة" else "car"
+    def check_gates(label, count, explicit=True):
+        use = "pedestrian" if label in ("مشاة", "مشاه") else "car"
         n = sum(g["use"] == use for g in layout.get("gates", []))
+        if n != count and (explicit or not n):
+            add("GATES_"+use.upper(), "عدد فتحات بوابات %s المحددة بالقياس %d، والمطلوب %d." % (label, n, count))
+
+    # Read a numeric answer before removing its heading. A heading is not
+    # itself a request for a gate (e.g. «بوابات السيارات: بدون بوابة سيارات.»).
+    for label, number in _GATE_ANSWER.findall(text):
+        check_gates(label, int(number))
+    clauses = re.sub(r"(?m)^(?:عدد )?بوابات (?:ال)?(?:مشاة|سيارات)[ \t]*[:=][ \t]*", "", text)
+    for match in re.finditer(r"(?:^|\W)و?ب?(?:(\d{1,4})\s*)?(بوابتين|بوابتان|بوابات|بواب[ةه])\s+(?:لل|ال|ل)?(مشا[ةه]|سيارات|سيار[ةه]|مركبات)\b", clauses):
+        count = int(match[1]) if match[1] else (2 if match[2] in ("بوابتين", "بوابتان") else 1)
         before = clauses[max(0, match.start()-35):match.start()].rstrip()
-        if re.search(r"(?:بدون|بلا|دون|لا اريد|ما ابي)$", before):
+        if re.search(_WITHOUT + "$", before):
             count = 0
-        elif (not match[1] and match[2] == "بوابة" and
+        elif (not match[1] and match[2] in ("بوابة", "بوابه") and
               re.search(r"(?:قريب[ةه]? من|بالقرب من|بجوار|بجانب|مقابل)$", before)):
             add("GATE_PROXIMITY", "ذُكر موضع بالنسبة إلى بوابة. لم يُتحقق من المسافة إلى المدخل.", False)
             continue
-        if n != count and (match[2] != "بوابات" or match[1] or not n or not count):
-            add("GATES_"+use.upper(), "عدد فتحات بوابات %s المحددة بالقياس %d، والمطلوب %d." % (match[3], n, count))
+        check_gates(match[3], count, match[2] != "بوابات" or bool(match[1]) or not count)
     parking_count = re.search(r"(?:^|\W)[وب]?(?:(\d{1,3})\s*مواقف|موقفين|موقفان)\b(?!\s+ل?(?:ال)?شاحن)", text)
     if parking_count:
         count = int(parking_count[1] or "2")

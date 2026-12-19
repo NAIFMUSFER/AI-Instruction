@@ -13,6 +13,19 @@ const prefix = id => names[id] + ': ';
 const plain = s => asciiNumberText(s).replace(/[ً-ْـ]/g,'').replace(/[أإآ]/g,'ا');
 const children = {boundary:['height','people','cars'], dining:['route']};
 
+// As in acs_site_features, a parking count or the width of a nearby gate
+// must never answer the question about the height of the boundary.
+const boundaryNoun='(?:سور|سياج)ا?(?![ء-ي])';
+const localRail=new RegExp(boundaryNoun+'(?=\\s+(?:(?:حول|على|عند)\\s+)?(?:ال|لل|ل)?(?:مسبح|سطح|درج|شرف[ةه]|سلم|بلكون[ةه])(?![ء-ي]))','g');
+const boundaryPlace='(?:\\s+(?:ال)?خارجي)?(?:\\s+(?:على حدود|حول|محيط)\\s+(?:ال)?ارض)?';
+const boundaryHeight=new RegExp(
+  '(?:^|[^ء-يa-z0-9])(?:و?ب?(?:ال)?'+boundaryNoun+boundaryPlace+'\\s*(?:ب?ارتفاع(?:ه)?\\s*)?'+
+  '|و?ارتفاع\\s+(?:ال)?'+boundaryNoun+boundaryPlace+'\\s*|(?:boundary wall|fence)\\s+(?:height\\s*)?)'+
+  '[:=]?\\s*\\d{1,4}(?:[.،,]\\d+)?\\s*(?:مترا?|امتار|م|m|سم|cm|مم|mm)(?![\\p{L}\\p{N}²])','iu');
+const without='(?:بدون|بلا|دون|من غير|لا اريد|مابي|مابغى|ما\\s*(?:ابي|ابغى|نبي))';
+const noBoundary=new RegExp('(?:^|[^ء-ي])و?'+without+'\\s+(?:(?:ال)?'+boundaryNoun+'|احاطة(?![ء-ي]))'+
+  '|(?:^|[^ء-ي])(?:ال)?ارض مفتوح[ةه](?=\\s*(?:[،,.؛]|$))|\\b(?:no|without(?: a)?)\\s+(?:fence|boundary wall)\\b','i');
+
 // Only replace the line identified by the question. Repeated or manually
 // conflicting statements stay visible for the owner to resolve.
 export function splitDecisions(text) {
@@ -54,6 +67,23 @@ export function decide(text,id,value) {
     if(!/^[1-9]\d{0,3}$/.test(count))throw new Error('اكتب عدد المكاتب رقمًا صحيحًا أكبر من صفر.');
     value=count+' مكاتب';
   }
+  if(value && ['height','people','cars'].includes(id)){
+    // Keep detailed descriptions as written. Give a number typed on its
+    // own a unit or a noun so both designers and the plan review read it.
+    const n=asciiNumberText(value).trim().replace(/[,،]/g,'.');
+    if(/^[+-]?[\d.]+$/.test(n)){
+      if(id==='height'){
+        if(!/^\d+(?:\.\d+)?$/.test(n)||!(Number(n)>0&&Number(n)<=6))
+          throw new Error('اكتب ارتفاع السور بالمتر. يدعم الرسم ارتفاعًا أكبر من صفر وحتى ٦ أمتار.');
+        value=Number(n)+' م';
+      }else{
+        if(!/^\d{1,4}$/.test(n))throw new Error('اكتب عدد البوابات رقمًا صحيحًا، أو صفرًا إذا لم ترد بوابة.');
+        const noun=id==='people'?'مشاة':'سيارات';
+        value=Number(n)===0?'بدون بوابة '+noun:Number(n)===1?'بوابة '+noun+' واحدة':
+          Number(n)===2?'بوابتان لل'+noun:Number(n)+' بوابات '+noun;
+      }
+    }
+  }
   if(id==='dimensionScope' && value?.startsWith('المبنى ') && !dimensionMentions(original).some(d=>d.scope==='site'))
     answers.delete('frontage');
   if (answers.get(id) !== value) for (const child of children[id] || []) answers.delete(child);
@@ -64,7 +94,7 @@ export function decide(text,id,value) {
 
 export function reviewBrief(text,{units,unitsScope,levels}={}) {
   const {original,answers,repeated} = splitDecisions(text);
-  const t=plain(original), questions=[], facts=[], warnings=[];
+  const t=plain(original), questions=[], facts=[], warnings=[], conditions=[];
   const ask=(id,label,why,options,extra={})=>{
     const answer=answers.get(id);
     const selected=id==='villaLevels'||id==='villaBedrooms'?
@@ -73,9 +103,15 @@ export function reviewBrief(text,{units,unitsScope,levels}={}) {
   };
   const analysis=analyzeBrief(original);
   // Preserve the owner's constraint, with its negation. A quote isn't a measurement.
-  for(const clause of original.split(/[،,؛\n]/u)) {
-    if(/بواب|موقف|سور|صاف.{0,6}[٠-٩0-9]+\s*م|شحن|استلام|رافعات|(?<!م)ساحة|مشغل|مسبح|أضف مجلس|أضف.*مجلس|بدون مجلس/.test(clause) && clause.trim().length<=160)
-      facts.push('«'+clause.trim()+'»');
+  for(const clause of original.split(/(?<!\p{N})[،,]|[،,](?!\p{N})|[؛\n]/u)) {
+    if(clause.trim().length>160)continue;
+    const quote='«'+clause.trim()+'»';
+    // Preserve the whole clause including «ما أبي» and «بدون». These are
+    // verbatim owner statements for the summary, not inferred requirements.
+    const explicit=/بواب|موقف|(?:^|[^ء-ي])و?ب?(?:ال)?(?:سور|سياج)|مقلط|باب مباشر|ممر (?:ضيوف )?خاص|بدون (?:ال)?(?:مجلس|مسبح)|\b(?:fence|boundary wall)\b/i.test(clause);
+    if(explicit)conditions.push(quote);
+    if(explicit||/صاف.{0,6}[٠-٩0-9]+\s*م|شحن|استلام|رافعات|(?<!م)ساحة|مشغل|مسبح|أضف مجلس|أضف.*مجلس/.test(clause))
+      facts.push(quote);
   }
   const dims=dimensionMentions(original);
   // A saved scope line can coexist with «أرض عرضها … وعمقها …».
@@ -208,22 +244,23 @@ export function reviewBrief(text,{units,unitsScope,levels}={}) {
       [['مساحة مفتوحة','مساحة عمل مفتوحة'],['بحسب الموظفين','اقترح عدد المكاتب بحسب عدد الموظفين']]);
   if(answers.has('offices')&&!/^\d+ مكاتب$/.test(asciiNumberText(answers.get('offices'))))
     warnings.push('المسودة السريعة تحتاج عدد المكاتب. اكتب عددًا محددًا أو تابع اختيار التوزيع مع المصمم.');
-  const open=/(?:بدون|بلا|دون|ما ابي|ما ابغى|لا اريد) (?:ال)?(?:سور|سياج)|ارض مفتوحة|دون احاطة|\b(?:no|without(?: a)?) (?:fence|boundary wall)\b/i.test(t);
-  if(open && /بواب(?:ة|ه|تين|تان|ات)/.test(t.replace(/(?:بدون|بلا|دون|ما ابي|ما ابغى|لا اريد)\s+(?:ال)?بواب(?:ة|ه|تين|تان|ات)/g,''))){
+  const boundaryText=t.replace(/[ \t]+/g,' ').replace(localRail,'');
+  const open=noBoundary.test(boundaryText);
+  if(open && /بواب(?:ة|ه|تين|تان|ات)/.test(t.replace(new RegExp(without+'\\s+(?:ال)?بواب(?:ة|ه|تين|تان|ات)','g'),''))){
     warnings.push('طلبت حدودًا مفتوحة وذكرت بوابات. حدّد موضع البوابات المستقلة أو عدّل الوصف قبل الرسم السريع.');
   }
   if(open && !t.includes('بدون سور'))facts.push('بدون سور');
-  const wall=/(?:^|[^ء-ي])(?:و?[بفل]?)?(?:ال)?(?:سور(?:ا)?|اسوار|سياج)(?![ء-ي])|محاط بجدار|\b(?:fence|boundary wall)\b/i.test(t);
+  const wall=/(?:^|[^ء-ي])و?[بفل]?(?:ال)?(?:(?:سور|سياج)ا?|اسوار)(?![ء-ي])|محاط بجدار|\b(?:fence|boundary wall)\b/i.test(boundaryText);
   if(!open&&!wall&&/(?:فيلا|فيللا|فله|فلة|بيت|منزل مستقل|مستودع|عمارة|استراحة|مدرسة|مسجد|قاعة مناسبات|فندق|فرع بنك|معرض سيارات|ورشة (?:صيانة|سيارات)|مبنى مكاتب|مطعم|مصنع)/.test(t)&&
     !/(?:شقة داخل|داخل (?:عمارة|فيلا|مبنى|مجمع|مول|مركز تجاري)|مستودع صغير داخل)/.test(t))
     ask('boundary','كيف تريد حدود الأرض؟','نقترح سورًا بارتفاع ٢٫٤ م للأرض المستقلة إذا سمحت المداخل. يمكنك اختيار أرض مفتوحة أو تحديد الارتفاع والبوابات.',
       [['سور وبوابات','أريد سورًا على حدود الأرض مع بوابات عند المداخل'],['بدون سور','أريد حدود الأرض مفتوحة بدون سور'],['سور جزئي','أريد سورًا جزئيًا']]);
   if(!open && (wall || /^أريد سور/.test(answers.get('boundary')||''))){
-    if(!/سور.{0,15}\d|ارتفاع.{0,5}\d.{0,8}سور/.test(t))
+    if(!boundaryHeight.test(boundaryText))
       ask('height','كم ارتفاع السور؟','اكتب الارتفاع بالمتر وحدّد الأجزاء المختلفة إن وجدت.',[]);
-    if(!/بواب.{0,15}مشاة|مدخل (?:ال)?مشاة/.test(t))
+    if(!/(?:بواب(?:[ةه]|تين|تان|ات)|مدخل)\s+(?:لل|ال|ل)?مشا[ةه]/.test(t))
       ask('people','كم بوابة للمشاة؟','تحدد مسارات الدخول سيرًا.',[['واحدة','بوابة مشاة واحدة'],['اثنتان','بوابتان للمشاة']]);
-    if(!/بواب.{0,15}(?:سيار|مركب)|مدخل (?:ال)?سيار/.test(t))
+    if(!/(?:بواب(?:[ةه]|تين|تان|ات)|مدخل)\s+(?:لل|ال|ل)?(?:سيار|مركب)/.test(t))
       ask('cars','كم بوابة للسيارات؟','تحدد مداخل المواقف.',[['واحدة','بوابة سيارات واحدة'],['لا توجد','بدون بوابة سيارات']]);
   }
   for(const r of statedRooms(original))if(!facts.some(f=>f.includes(r.evidence)))facts.push(r.evidence);
@@ -279,16 +316,16 @@ export function reviewBrief(text,{units,unitsScope,levels}={}) {
     }
   }
   const decisions=conflict?[]:[...answers].map(([id,v])=>names[id]+' — '+v);
-  return {original,villa,questions,conflict,stale,facts:[...new Set(facts)],warnings,dimensions,decisions};
+  return {original,villa,questions,conflict,stale,facts:[...new Set(facts)],warnings,dimensions,decisions,conditions:[...new Set(conditions)]};
 }
 
 
 // A plain-language preview of the server's brief. Never append examples, derived
 // areas or role instructions to the client's text or persist them as requirements.
-export function designOutline({original,villa,questions,conflict,dimensions,decisions}) {
+export function designOutline({original,villa,questions,conflict,dimensions,decisions,conditions=[]}) {
   const required=questions.filter(q=>q.required&&!q.answer).map(q=>q.label);
   const pending=conflict?[conflict]:required;
-  const constraints=[...dimensions,...decisions.filter(v=>!v.startsWith('نطاق القياس')||!dimensions.length)];
+  const constraints=[...dimensions,...decisions.filter(v=>!v.startsWith('نطاق القياس')||!dimensions.length),...conditions];
   if(dimensions.some(v=>v.startsWith('مساحة الأرض'))&&!dimensions.some(v=>v.startsWith('مساحة مستطيل المبنى')))
     constraints.push('مسطح البناء غير محدّد بهذا القياس.');
   if(dimensions.some(v=>v.startsWith('مساحة مستطيل المبنى'))&&!dimensions.some(v=>v.startsWith('مساحة الأرض')))
