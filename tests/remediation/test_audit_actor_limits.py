@@ -132,6 +132,7 @@ class ThroughTheRoute(unittest.IsolatedAsyncioTestCase):
                   patch.object(H, "_export_gates", {}), patch.object(H, "_export_actors", {}),
                   # The account's own limit is under test, not the server's slots (3 on
                   # Render leaves one export slot): every slot an account may hold, and one more.
+                  patch.object(H, "JOB_CAPACITY", H.EXPORT_PER_ACTOR + 1),
                   patch.object(H, "EXPORT_SLOTS", H.EXPORT_PER_ACTOR + 1)):
             p.start()
             self.addCleanup(p.stop)

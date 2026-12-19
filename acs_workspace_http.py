@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+from contextlib import AsyncExitStack
 import json
 import math
 from datetime import datetime, timedelta, timezone
@@ -68,17 +70,45 @@ BEYOND_QUICK_MESSAGE = "هذا المشروع أكبر مما يرسمه الت�
 RUNNING_KINDS = {"design": "design", "generate": "generate", "resume": "generate", "chat_edit": "chat_edit"}
 
 
-# Audit SC-03/V-01: a designer file (up to 40 MB) is held, then base64-encoded inside JSON:
-# three to four times its size for each request, on one 512 MB process. A few members
-# opening the warehouse model at once could run it out of memory. At most two files are
-# read and encoded at a time; a third waits up to 20 s for a slot, then is told to retry.
+# SC-03/V-01: a designer file can weigh 40 MiB. Bound the number in
+# memory from the initial read through the final byte to a slow client.
 DESIGNER_FILE_SLOTS = 2
 DESIGNER_FILE_WAIT_S = 20.0
 DESIGNER_FILE_BUSY = "تُنزَّل ملفات تصميم كثيرة الآن. حاول بعد دقيقة."
 _designer_file_gates = {}
+_detached_transfers = set()
 
 
-class _designer_file_slot:
+class _transfer_slot:
+    detached = False
+
+    async def run(self, function, *args):
+        # Cancelling an ASGI request does not stop a running thread. Its
+        # permit stays occupied until the read or compilation really ends.
+        task = asyncio.create_task(asyncio.to_thread(function, *args))
+        try:
+            return await asyncio.shield(task)
+        except asyncio.CancelledError:
+            self.detached = True
+            _detached_transfers.add(task)
+            task.add_done_callback(self._finished)
+            raise
+
+    def _finished(self, task):
+        _detached_transfers.discard(task)
+        if not task.cancelled():
+            task.exception()
+        self._release()
+
+    def _release(self):
+        self.gate.release()
+
+    async def __aexit__(self, *exc):
+        if not self.detached:
+            self._release()
+
+
+class _designer_file_slot(_transfer_slot):
     """One gate per event loop (the server runs one; tests run several)."""
 
     async def __aenter__(self):
@@ -92,10 +122,6 @@ class _designer_file_slot:
         except asyncio.TimeoutError:
             raise PlanError("STORE_UNAVAILABLE", DESIGNER_FILE_BUSY) from None
         return self
-
-    async def __aexit__(self, *exc):
-        self.gate.release()
-        return False
 
 
 # Audit BE-05/BE-06: the requests that cost this server memory or a worker but no
@@ -131,9 +157,17 @@ EXPORT_BUSY = "تجهيز الملفات مشغول الآن. حاول بعد د
 EXPORT_ACTOR_BUSY = "لديك ملفات قيد التجهيز الآن. انتظر انتهاءها ثم حاول مجددًا."
 _export_gates = {}
 _export_actors = {}
+_compiling = set()
 
 
-class _export_slot:
+def _workers_in_use():
+    # Exports and quick generations share one process pool. Downloading a
+    # completed artifact only holds memory, so its worker can be reused.
+    admitting = sum(not designer and not task.done() for task, designer in ADMISSIONS.items())
+    return len(PAID_TASKS) + admitting + len(_compiling)
+
+
+class _export_slot(_transfer_slot):
     """One gate per event loop, as _designer_file_slot."""
 
     def __init__(self, actor_id):
@@ -165,16 +199,64 @@ class _export_slot:
         else:
             _export_actors.pop(self.actor, None)
 
-    async def __aexit__(self, *exc):
+    async def run(self, function, *args):
+        if _workers_in_use() >= JOB_CAPACITY:
+            raise PlanError("STORE_UNAVAILABLE", EXPORT_BUSY)
+        _compiling.add(self)
+        try:
+            return await super().run(function, *args)
+        finally:
+            if not self.detached:
+                _compiling.discard(self)
+
+    def _release(self):
+        _compiling.discard(self)
         self.gate.release()
         self._leave()
-        return False
 
 
-def _designer_file_base64(project_id, row, file_id, store):
-    import base64
-    name, data = DESIGNER.file(project_id, row, file_id, None, store)
-    return name, base64.b64encode(data).decode("ascii")
+# Multiples of 3 input bytes prevent intermediate padding in base64.
+FILE_BLOCK = 3 * 64 * 1024
+FILE_STALL_S = 30.0
+
+
+async def _send_download(scope, send, payload, raw=None):
+    """Keep the JSON contract without building additional file-sized copies."""
+    metadata = dict(payload)
+    encoded = metadata.pop("data_base64", None)
+    if raw is not None:
+        data = memoryview(raw)
+        step = FILE_BLOCK
+        length = ((len(data) + 2) // 3) * 4
+    elif isinstance(encoded, str) and re.fullmatch(r"[a-zA-Z0-9+/=]*", encoded):
+        # Already encoded in an isolated export worker or the image service.
+        data = encoded
+        step = FILE_BLOCK * 4 // 3
+        length = len(data)
+    else:
+        # Never interpolate arbitrary text into JSON.
+        return await asyncio.wait_for(HTTP._send_json(scope, send, 200, payload), FILE_STALL_S)
+
+    if len(data) <= step:
+        if raw is not None:
+            payload = dict(metadata, data_base64=base64.b64encode(data).decode("ascii"))
+        return await asyncio.wait_for(HTTP._send_json(scope, send, 200, payload), FILE_STALL_S)
+
+    prefix = json.dumps(metadata, ensure_ascii=False, separators=(",", ":")).encode("utf-8")[:-1]
+    prefix += (b"," if metadata else b"") + b'"data_base64":"'
+    suffix = b'"}'
+    headers = HTTP._json_headers(scope, len(prefix) + length + len(suffix))
+
+    async def body(chunk, more=True):
+        await asyncio.wait_for(send({"type": "http.response.body", "body": chunk, "more_body": more}),
+                               FILE_STALL_S)
+
+    await asyncio.wait_for(send({"type": "http.response.start", "status": 200, "headers": headers}), FILE_STALL_S)
+    await body(prefix)
+    for start in range(0, len(data), step):
+        chunk = data[start:start + step]
+        await body(base64.b64encode(chunk) if raw is not None else chunk.encode("ascii"))
+    await body(suffix, more=False)
 
 
 def _running_job(store, project_id):
@@ -1571,9 +1653,8 @@ class WorkspaceMiddleware:
             return await _reattach_job(store, project_id, actor_id, job_id, fingerprint)
         if project_id in ACTIVE_PROJECTS:
             raise PlanError("GENERATION_IN_PROGRESS", "توجد مهمة جارية لهذا المشروع. تابعها حتى تنتهي.")
-        used = sum(kind == design and not task.done() for task, kind in ADMISSIONS.items())
-        if not design:
-            used += len(self.tasks)
+        used = (sum(is_design and not task.done() for task, is_design in ADMISSIONS.items())
+                if design else _workers_in_use())
         if used >= JOB_CAPACITY:
             raise PlanError("GENERATION_BUSY", "كل مسارات التوليد مشغولة حاليًا. لم يبدأ طلبك ولم يُحتسب عليك شيء. حاول بعد قليل.")
 
@@ -1845,6 +1926,11 @@ class WorkspaceMiddleware:
             return await HTTP._send_json(scope, send, 405, {"ok": False, "error": {"code": "METHOD_NOT_ALLOWED", "message": "POST فقط."}})
         if not await AUTH.authorize_asgi(scope, send):
             return None
+        async with AsyncExitStack() as slots:
+            return await self._authorized_request(scope, receive, send, matched, slots)
+
+    async def _authorized_request(self, scope, receive, send, matched, slots):
+        raw_file = None
         try:
             project_id = _id(matched.group(1))
             actor_id = (scope.get("state") or {}).get("authenticated_user_id")
@@ -1868,7 +1954,11 @@ class WorkspaceMiddleware:
             action = command.get("action")
             if photoreal_route:
                 # AI photoreal stills of the 3D view (acs_photoreal): presentation only.
-                result = await asyncio.to_thread(PHOTOREAL.handle, store, project_id, actor_id, command)
+                if action == "file":
+                    slot = await slots.enter_async_context(_designer_file_slot())
+                    result = await slot.run(PHOTOREAL.handle, store, project_id, actor_id, command)
+                else:
+                    result = await asyncio.to_thread(PHOTOREAL.handle, store, project_id, actor_id, command)
             elif source_route:
                 if action == "upload":
                     import acs_cpu_pool as CPU
@@ -1887,11 +1977,11 @@ class WorkspaceMiddleware:
                     SERVICE.checked_command(command, set())
                     result = {"ok": True, "sources": await asyncio.to_thread(SOURCES.list_sources, store, project_id)}
                 elif action == "download":
-                    import base64
                     SERVICE.checked_command(command, {"source_id"})
                     _actor_hour(actor_id, "file")
-                    row, raw = await asyncio.to_thread(SOURCES.read_source, store, project_id, command.get("source_id"))
-                    result = {"ok": True, "name": row["name"], "media_type": row["media_type"], "data_base64": base64.b64encode(raw).decode("ascii")}
+                    slot = await slots.enter_async_context(_designer_file_slot())
+                    row, raw_file = await slot.run(SOURCES.read_source, store, project_id, command.get("source_id"))
+                    result = {"ok": True, "name": row["name"], "media_type": row["media_type"]}
                 elif action == "preview":
                     SERVICE.checked_command(command, {"source_id"})
                     result = await asyncio.to_thread(SOURCES.preview_of, store, project_id, command.get("source_id"))
@@ -1940,10 +2030,9 @@ class WorkspaceMiddleware:
                               "reimport": await asyncio.to_thread(DESIGNER.reimport_ready, store, project_id, row)}
                 else:
                     _actor_hour(actor_id, "file")
-                    async with _designer_file_slot():
-                        name, encoded = await asyncio.to_thread(_designer_file_base64, project_id, row,
-                                                                command.get("file_id"), store)
-                    result = {"ok": True, "name": name, "data_base64": encoded}
+                    slot = await slots.enter_async_context(_designer_file_slot())
+                    name, raw_file = await slot.run(DESIGNER.file, project_id, row, command.get("file_id"), None, store)
+                    result = {"ok": True, "name": name}
             elif action == "reimport_design":
                 # A saved design imported again from its stored building.json with the
                 # current importer (owner 2026-12-01): no provider call and no quota.
@@ -2162,12 +2251,11 @@ class WorkspaceMiddleware:
             elif action == "artifact":
                 _actor_hour(actor_id, "export")
                 from acs_generation_job import JobRejected
-                async with _export_slot(actor_id):
-                    try:
-                        result = await asyncio.to_thread(SERVICE.isolated_artifact, store, project_id, actor_id, command)
-                    except JobRejected:
-                        # Every worker busy: said as such, not «تعذّر فتح مساحة المشروع».
-                        raise PlanError("STORE_UNAVAILABLE", EXPORT_BUSY) from None
+                slot = await slots.enter_async_context(_export_slot(actor_id))
+                try:
+                    result = await slot.run(SERVICE.isolated_artifact, store, project_id, actor_id, command)
+                except JobRejected:
+                    raise PlanError("STORE_UNAVAILABLE", EXPORT_BUSY) from None
                 if command.get("layout") == "legacy":
                     _log_legacy_layout(scope, locals())
             else:
@@ -2186,4 +2274,8 @@ class WorkspaceMiddleware:
             return await HTTP._send_json(scope, send, 503, {"ok": False, "error": {"code": "WORKSPACE_UNAVAILABLE", "message": "تعذّر فتح مساحة المشروع. حاول مجددًا؛ نسخك المحفوظة لم تُحذف.",
                                                                      "request_id": HTTP._request_id(scope), "retryable": True, "upstream": None},
                                                          "contract": E.ERROR_CONTRACT_VERSION})
+        # Outside the exception-to-JSON conversion: a disconnected transport
+        # must never receive a second set of headers after delivery started.
+        if raw_file is not None or isinstance(result, dict) and "data_base64" in result:
+            return await _send_download(scope, send, result, raw_file)
         return await HTTP._send_json(scope, send, 202 if action in {"generate", "chat_edit", "resume", "read_brief", "design"} else 200, result)

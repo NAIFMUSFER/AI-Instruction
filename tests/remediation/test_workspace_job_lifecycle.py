@@ -119,7 +119,7 @@ async def call(middleware, payload):
         events.append(message)
 
     await middleware(scope, receive, send)
-    return events[0]["status"], json.loads(events[1]["body"])
+    return events[0]["status"], json.loads(b"".join(event["body"] for event in events[1:]))
 
 
 async def authorize(scope, send):

@@ -98,17 +98,20 @@ def _error_status(code: str) -> int:
     return 400
 
 
-async def _send_json(scope: dict[str, Any], send, status: int, payload: dict) -> None:
+def _json_headers(scope: dict[str, Any], length: int):
     rid = _request_id(scope)
-    body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    headers = [
+    return [
         (b"content-type", b"application/json; charset=utf-8"),
         (b"cache-control", b"no-store, private"),
         (b"x-content-type-options", b"nosniff"),
         (b"x-request-id", rid.encode("ascii", "ignore")),
-        (b"content-length", str(len(body)).encode("ascii")),
+        (b"content-length", str(length).encode("ascii")),
     ]
-    await send({"type": "http.response.start", "status": status, "headers": headers})
+
+
+async def _send_json(scope: dict[str, Any], send, status: int, payload: dict) -> None:
+    body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    await send({"type": "http.response.start", "status": status, "headers": _json_headers(scope, len(body))})
     await send({"type": "http.response.body", "body": body, "more_body": False})
 
 
