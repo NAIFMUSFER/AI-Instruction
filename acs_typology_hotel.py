@@ -189,12 +189,45 @@ def program_text(options=None):
     return '\n'.join(lines)
 
 
+def _review_roles(building):
+    """Read explicitly fitted service rooms without editing the saved plan.
+    Use the same role in the dimension, connectivity and provision checks."""
+    floors = dict(building.get('floors') or {})
+    for t, _, _ in C.storeys(building):
+        rooms = C.rooms_of(building, t)
+        if not any(C.role(r) in ('bathroom', 'storage') and not r.get('unit_id') for r in rooms):
+            continue
+        doors = C.has_doors(rooms)
+        links = C.graph(rooms) if doors else {}
+        normalized = list(rooms)
+        for k, r in enumerate(rooms):
+            if r.get('unit_id'):
+                continue
+            # Never use a public WC to satisfy a guest room's private bathroom.
+            if (C.role(r) == 'bathroom' and doors and links[k]
+                    and str(r.get('name', '')).strip() in ('دورة مياه عامة', 'دورة مياه عامة مهيأة',
+                                                           'دورة مياه البهو', 'حمام البهو')
+                    and all(C.role(rooms[j]) in ('lobby', 'corridor', 'reception')
+                            and not rooms[j].get('unit_id') for j in links[k])):
+                normalized[k] = dict(r, role='toilet')
+            elif (C.role(r) == 'storage'
+                  and r.get('name') in ('غرفة البياضات', 'مخزن البياضات', 'غرفة بياضات')
+                  and isinstance(r.get('furniture'), list)
+                  and any(isinstance(v, dict) and v.get('kind') in ('shelf', 'linen_shelves')
+                          for v in r['furniture'])):
+                normalized[k] = dict(r, role='linen_room')
+        floors[t] = dict(floors[t], rooms=normalized)
+    return dict(building, floors=floors)
+
+
 def check(building, options=None):
     """(blocking, advisory) findings. ``options``: {'stars': 1..5,
     'room_min_m2': m2, 'rooms': n, 'sprinklered': bool|None}."""
     options = options or {}
+    building = _review_roles(building)
     out = C.required_role_findings(building, {'lobby': 1, 'reception': 1}, ROOM_TABLE)
-    out += C.table_findings(building, ROOM_TABLE)
+    public_wc = dict(ROOM_TABLE['toilet_male'], ar='دورة مياه عامة', adjacent_to=_CIRC + ('reception',))
+    out += C.table_findings(building, dict(ROOM_TABLE, toilet=public_wc))
     out += C.core_findings(building)
     minimum = room_min_m2(options)
     storeys = C.storeys(building)

@@ -434,6 +434,10 @@ script that builds building.json, report.md, program.json, checks.json alike).
    open at their actual locations: for each gate give site.features a
    kind=gate rectangle touching its edge (N/E/S/W), with edge and span
    [start,end] along that edge in metres. Respect an explicit open plot.
+   Never overlap or touch separate gate spans. Keep a solid return between
+   openings and at the corners. Plan the pedestrian path and vehicle bays
+   with that gap from the start, preserving their full clear width.
+   Check sorted spans against the street length before finishing.
    Plan real circulation: entrance, corridors,
    stairs (and a lift for 3+ storeys or when asked), stacked cores on every
    floor, wet rooms near shafts, daylight to habitable rooms, every room
@@ -622,8 +626,10 @@ outside prayer rows. Report capacity that cannot be demonstrated as unverified.
 In schools distinguish toilet_staff from toilet_students with separate rooms.
 In hotels use guest_room or suite for guest accommodation, not bedroom.
 Give each guest room and its private bathroom the same unique unit_id,
-with a direct connecting door. Use toilet_male or toilet_female for public
-WCs as appropriate. Give the entry lobby a real exterior pedestrian door.
+with a direct connecting door. Use linen_room for hotel linen stores and
+connect them to a service route. Give public WCs separate roles (toilet,
+toilet_male or toilet_female) with no guest unit_id. Give the entry lobby
+a real exterior pedestrian door.
 For public buildings plan independent separated pedestrian exits. Vehicle
 doors do not count. Bank service counters are furniture at a staffed
 interface, never windows in internal walls.
