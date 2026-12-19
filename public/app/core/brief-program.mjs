@@ -209,9 +209,10 @@ const buildingSides=[
   ['building_width_m',`عرض\\s+${building}\\s*[:=]?\\s*(?<n>${N})\\s*(?<u>${U})(?![\\p{L}\\p{N}²])`],
   ['building_depth_m',`(?:عمق\\s+${building}|(?<=عرض\\s+${building}[^،.\\n]{0,40})و?عمق(?:ه|ها))\\s*[:=]?\\s*(?<n>${N})\\s*(?<u>${U})(?![\\p{L}\\p{N}²])`],
 ];
+const plotSideSite = site+'(?:\\s+مستطيل[ةه])?';
 const patterns=[
-  ['site_width_m',`(?:عرض\\s+${site}|${site}\\s+(?:ب?عرض(?:ها)?|width))\\s*[:=]?\\s*(?<n>${N})\\s*(?<u>${U})(?![\\p{L}\\p{N}²])`],
-  ['site_depth_m',`(?:عمق\\s+${site}|${site}\\s+(?:ب?عمق(?:ها)?|depth)|(?<=${site}\\s+عرضها[^،.\\n]{0,25})و?عمقها)\\s*[:=]?\\s*(?<n>${N})\\s*(?<u>${U})(?![\\p{L}\\p{N}²])`],
+  ['site_width_m',`(?:عرض\\s+${site}|${plotSideSite}\\s+(?:ب?عرض(?:ها)?|width))\\s*[:=]?\\s*(?<n>${N})\\s*(?<u>${U})(?![\\p{L}\\p{N}²])`],
+  ['site_depth_m',`(?:عمق\\s+${site}|${plotSideSite}\\s+(?:ب?عمق(?:ها)?|depth)|(?<=${plotSideSite}\\s+عرضها[^،.\\n]{0,25})و?عمقها)\\s*[:=]?\\s*(?<n>${N})\\s*(?<u>${U})(?![\\p{L}\\p{N}²])`],
   ['level_count',`عدد\\s+(?:الادوار|الطوابق)\\s*[:=]?\\s*(?<n>${N})(?![0-9.])`],
   ['level_count',`(?<![\\p{L}\\p{N}.])(?:و)?(?<n>${N})\\s*(?:ادوار|طوابق|floors?|storeys?|stories)(?![\\p{L}\\p{N}])`],
   // «برج سكني 46 دور»: a count from eleven up takes the singular (acs_brief_check._LEVELS_SAID).

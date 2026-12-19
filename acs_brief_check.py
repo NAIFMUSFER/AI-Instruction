@@ -784,6 +784,15 @@ def _levels(reader, stated):
                 found.extend((at + clause.start(1) + a, at + clause.start(1) + b, n)
                              for a, b, n in _found_levels(reader.low, floor)
                              if a == 0 and floor[b:].strip() in ("", "فقط"))
+            # A bare ground floor in its own sentence after the plot or
+            # its frontage is common for single-storey businesses. Never
+            # infer it from a room on the ground or a list with upper floors.
+            if not found and not re.search(r"(?<!\w)و?(?:ال)?(?:اول|ثاني|علوي|ادوار|طوابق|دورين|طابقين|ملحق|قبو)(?!\w)|\+", tail):
+                ground = re.match(
+                    r"\s*(?:م(?:تر)?|بالمتر)?\s*(?:(?:[،,.؛]\s*و?|و)ب?(?:ال)?شارع\s+[^.،,؛\n]{1,45})?"
+                    r"[.،,؛\n]\s*((?:دور|طابق)\s+ارضي)(?=\s*(?:[.،,؛\n]|$)|\s+(?:بارتفاع|بواجهه)(?!\w))", tail)
+                if ground:
+                    found.append((at + ground.start(1), at + ground.end(1), 1))
     # The villa question is appended after the entire description. Other
     # sentences can describe a guest wing rather than the building.
     if not reader.steps and reader.brief.count("أدوار الفيلا:") == 1:
@@ -965,8 +974,8 @@ _LABELLED_PLOTS = tuple(re.compile(
     + second + r"\s*(?P<" + ("b" if first == "a" else "a") + ">" + NUM
     + r")\s*(?:متر|م)(?![\w²]|\s*مربع)")
     for prefix, first, second in (
-        (r"(?:الارض|القطعه|قطعه الارض)\s+عرضها", "a", "عمقها"),
-        (r"(?:الارض|القطعه|قطعه الارض)\s+عمقها", "b", "عرضها"),
+        (r"(?:(?:ال)?ارض|القطعه|قطعه الارض)(?:\s+مستطيله)?\s+عرضها", "a", "عمقها"),
+        (r"(?:(?:ال)?ارض|القطعه|قطعه الارض)(?:\s+مستطيله)?\s+عمقها", "b", "عرضها"),
         (r"عرض (?:الارض|القطعه)", "a", "عمقها"),
         (r"عمق (?:الارض|القطعه)", "b", "عرضها"),
     ))

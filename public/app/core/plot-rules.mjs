@@ -112,9 +112,10 @@ const STREET_SAID = '(?:بعرض|عرضه|عرضها|عرض)\\s*[:=]?\\s*';
 const STREET_THEN_SIDE = new RegExp(STREET_WORD+'(?:\\s+(?:'+STREET_SAID+'\\d+(?:\\.\\d+)?\\s*'+STREET_UNIT+'?|\\d+(?:\\.\\d+)?\\s*'+STREET_UNIT
   +'))?(?:\\s*[:：]\\s*|\\s+)(?:(?:من|في|علي|على|عند)\\s+)?(?:(?:ال)?(?:جهه|ناحيه)\\s+)?(?:ال)?'+SIDE_WORD, 'g');
 const SIDE_THEN_STREET = new RegExp('(?<![ء-ي])[وب]?(?:ال)?'+SIDE_WORD+'\\s+(?:(?:مطل\\S*|يطل|تطل)\\s+)?(?:علي|على)\\s+'+STREET_WORD, 'g');
+const BOUNDARY_STREET = new RegExp('(?<![ء-ي])و?(?<side>شمال|جنوب|شرق|غرب)ها\\s+'+STREET_WORD, 'g');
 const STREET_WIDTH = new RegExp(STREET_WORD+'(?<where>(?:\\s+(?!(?:ال)?(?:مبني|عماره|بناء|بنايه)(?![ء-ي])|(?:ب|و)?عرض)[ء-ي]+){0,4})\\s+'
   +STREET_SAID+'(?<n>\\d+(?:\\.\\d+)?)\\s*'+STREET_UNIT+'?', 'g');
-const STREET_BARE_WIDTH = new RegExp(STREET_WORD+'\\s+(?<n>\\d+(?:\\.\\d+)?)\\s*'+STREET_UNIT+'(?![\\d²])', 'g');
+const STREET_BARE_WIDTH = new RegExp(STREET_WORD+'(?:\\s+(?:ال)?(?:شمال|جنوب|شرق|غرب)ي)?\\s+(?<n>\\d+(?:\\.\\d+)?)\\s*'+STREET_UNIT+'(?![\\d²])', 'g');
 const streetToken = (m, last = false) => m.index + (last ? m[0].lastIndexOf('شارع') : m[0].indexOf('شارع'));
 /** {sides, widths, loose} the brief states for the land's streets: the sides in the order
  *  first named (the first is the entrance street), {side: metres} said with a side, and the
@@ -123,7 +124,7 @@ export function briefStreets(brief) {
   const text = String(brief ?? '');
   if (!text.trim()) return {sides:[], widths:{}, loose:null};
   const low = plainText(text), named = [];
-  for (const [pattern, last] of [[STREET_THEN_SIDE, false], [SIDE_THEN_STREET, true]])
+  for (const [pattern, last] of [[STREET_THEN_SIDE, false], [SIDE_THEN_STREET, true], [BOUNDARY_STREET, true]])
     for (const m of low.matchAll(pattern)) named.push([m.index, streetToken(m, last), SIDE_KEY[m.groups.side]]);
   named.sort((a, b) => a[0] - b[0] || a[1] - b[1] || (a[2] < b[2] ? -1 : a[2] > b[2] ? 1 : 0));
   const sides = [], at = new Map(), said = new Map();
