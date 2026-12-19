@@ -499,7 +499,7 @@ export function renderGuestFloorSVG(packet, model, {schedule = true, landscape =
     if(clearRooms&&wallT>0){end+=22;index+=label(360,end,`سماكة الجدران المفترضة ${fmt(wallT)} م، وتتغير المقاسات الصافية إن تغيرت.`,13,{color:'#4d6161'});}
     end+=20;index+=label(360,end,docks.length?'الخط المتقطع باب، والخط الأزرق نافذة، والخطان المتقطعان على وجهي الجدار باب رصيف تحميل.':site?.gates.some(g=>g.side)?'الخط المتقطع باب، والخط الأزرق نافذة، والمتقطع البني في السور بوابة.':'الخط المتقطع باب، والخط الأزرق نافذة.',14);end+=22;
     // Final audit 2026-12-11 (P3-2): a downloaded sheet says what it is, as the member's PDF does.
-    end+=24;index+=label(360,end,'مسودة من ACS · تصميم مبدئي للدراسة، ليست للتنفيذ، ويعتمدها مكتب هندسي مرخّص',13,{weight:700,color:'#7a3412'});
+    end+=24;index+=label(360,end,'مسودة من ACS Cube · تصميم مبدئي للدراسة، ليست للتنفيذ، ويعتمدها مكتب هندسي مرخّص',13,{weight:700,color:'#7a3412'});
     end+=10;
   }
   const spread = landscape && schedule;
