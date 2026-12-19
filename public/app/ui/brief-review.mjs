@@ -182,6 +182,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
       linkedFields.add('cwUnits');linkedFields.add('cwUnitsScope');
     }
     if($('cwCity')&&!$('cwCity').value)linkedFields.add('cwCity');
+    brief.dispatchEvent(new Event('cw:starter'));
     brief.value=starter.text;
     brief.dispatchEvent(new Event('input',{bubbles:true}));
     brief.focus();

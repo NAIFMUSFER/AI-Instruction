@@ -57,10 +57,11 @@ DOC.feed(PAGE)
 class NotFound(unittest.TestCase):
     def test_it_is_arabic_and_right_to_left(self):
         self.assertEqual((DOC.attrs["html"].get("lang"), DOC.attrs["html"].get("dir")), ("ar", "rtl"))
-        self.assertEqual(DOC.title, "الصفحة غير موجودة · ACS · استوديو البناء")
+        self.assertEqual(DOC.title, "الصفحة غير موجودة · ACS Cube · استوديو البناء")
         self.assertIn("<h1>لم نجد هذه الصفحة</h1>", PAGE)
         text = re.sub(r"<[^>]+>|<!--.*?-->", " ", PAGE.split("<body>", 1)[1], flags=re.S)
-        self.assertEqual(re.findall(r"\b(?!ACS\b)[A-Za-z]{3,}\b", text), [], "no English words a visitor reads")
+        self.assertIn("ACS Cube", text)
+        self.assertEqual(re.findall(r"\b(?!ACS\b)[A-Za-z]{3,}\b", text.replace("ACS Cube", "")), [], "only the brand is in English")
 
     def test_it_leads_home_and_into_the_studio_without_an_account(self):
         self.assertIn(("/?guest=1", "جرّب بدون حساب"), DOC.anchors)

@@ -103,7 +103,13 @@
   function error(message,code,status){var e=new Error(message);e.code=code;e.status=status||0;return e;}
   function setStatus(text,bad,unavailable,retryGoogle){
     var status=byId("acsAuthStatus"),login=byId("login"),googleLabel=byId("acsAuthGoogleLabel");
-    if(status){status.setAttribute("role",bad?"alert":"status");status.textContent=text||"";status.classList.toggle("bad",!!bad);}
+    if(status){
+      if(!bad&&status.classList.contains("bad"))markInvalid(null);
+      status.setAttribute("role",bad?"alert":"status");
+      status.setAttribute("aria-live",bad?"assertive":"polite");
+      status.textContent=text||"";
+      status.classList.toggle("bad",!!bad);
+    }
     if(login)login.classList.toggle("auth-outage",!!unavailable);
     if(googleLabel)googleLabel.textContent=retryGoogle?"إعادة المحاولة باستخدام Google":"المتابعة باستخدام Google";
   }
@@ -112,7 +118,12 @@
   var AUTH_FIELDS=["lgName","lgEmail","lgPassword","lgPasswordConfirm","lgProject"];
   function markInvalid(id){
     AUTH_FIELDS.forEach(function(f){var e=byId(f);if(e)e.setAttribute("aria-invalid",String(f===id));});
-    var bad=id&&byId(id);if(bad&&bad.focus)bad.focus();
+    // Keep the one, already-described message with its input when a phone
+    // keyboard covers the top of the form. Service notices use the header.
+    var bad=id&&byId(id),status=byId("acsAuthStatus");
+    var target=bad?bad.closest&&bad.closest("#acsAuthEmailField,#acsAuthPasswordField,#acsAuthProjectField,#acsAuthConfirmField"):byId("acsAuthMessages");
+    if(status&&target&&status.parentElement!==target)target.appendChild(status);
+    if(bad&&bad.focus)bad.focus();
   }
   function showAuthError(failure,fallback,retryGoogle){
     var unavailable=failure.code==="AUTH_UPSTREAM_UNAVAILABLE"||failure.code==="AUTH_NETWORK"||failure.code==="AUTH_NOT_CONFIGURED";
@@ -120,6 +131,11 @@
     if(unavailable&&retryGoogle)message="تعذّر الاتصال بخدمة الحسابات لإكمال الدخول باستخدام Google. أعد المحاولة بعد قليل.";
     if(failure.code==="AUTH_NETWORK")message=failure.blocked?failure.message:"تعذّر الاتصال بخدمة الحسابات. تحقّق من اتصالك ثم أعد المحاولة.";
     setStatus(message,true,unavailable,retryGoogle);
+    revealAuthStatus();
+  }
+  function revealAuthStatus(){
+    var status=byId("acsAuthStatus");
+    if(status&&status.scrollIntoView)status.scrollIntoView({block:"nearest"});
   }
   function setBusy(value){
     busy=!!value;
@@ -127,6 +143,7 @@
     var form=byId("acsAuthForm");if(form)form.setAttribute("aria-busy",String(busy));
   }
   function setMode(next){
+    markInvalid(null);
     mode=next;
     var google=byId("acsAuthGoogleField");if(google)google.hidden=next!=="signin"&&next!=="signup";
     var local=localHost(), signup=next==="signup", project=next==="project", resume=next==="resume";
@@ -145,7 +162,7 @@
     var ef=byId("acsAuthEmailField"),pf=byId("acsAuthPasswordField"),cf=byId("acsAuthConfirmField");
     if(ef)ef.hidden=update;if(pf)pf.hidden=recover||confirm;if(cf)cf.hidden=!update;
     var title=byId("acsAuthTitle");if(title)title.textContent=resume?"العودة إلى مشروعك":project?"أنشئ مشروعك الأول":signup?"حساب جديد":"تسجيل الدخول";
-    var lead=byId("acsAuthLead");if(lead)lead.textContent=resume||project||recover||confirm||update?"":signup?"أنشئ حسابًا بالبريد الإلكتروني.":"احفظ تصاميمك وافتحها من أي جهاز.";
+    var lead=byId("acsAuthLead");if(lead)lead.textContent=resume||project||recover||confirm||update?"":signup?"سجّل مجانًا لحفظ مشاريعك ومتابعتها من أي جهاز.":"تابع مشاريعك وافتح تصاميمك من أي جهاز.";
     var go=byId("lgGo");if(go)go.textContent=resume?"إعادة المحاولة":project?"فتح المشروع":signup?"إنشاء الحساب":"تسجيل الدخول";
     var back=byId("lgSignup");if(back)back.textContent=project||resume?"استخدام حساب آخر":signup?"لديّ حساب — تسجيل الدخول":"إنشاء حساب جديد";
     var pw=byId("lgPassword");if(pw){pw.autocomplete=signup?"new-password":"current-password";pw.placeholder=signup?"8 أحرف على الأقل":"كلمة المرور";}
@@ -408,7 +425,8 @@
       try{var current=await freshSession();if(!current){setMode("signin");throw error("انتهت الجلسة. سجّل الدخول مجددًا.","AUTH_REQUIRED",401);}await finishSession(current,v.project);}
       catch(e){showAuthError(e,"تعذّر إكمال الطلب.");}finally{setBusy(false);}return;
     }
-    if(!v.email||!byId("lgEmail").validity.valid||!v.password){setStatus("أدخل بريدًا إلكترونيًا صحيحًا وكلمة المرور.",true);markInvalid(!v.email||!byId("lgEmail").validity.valid?"lgEmail":"lgPassword");return;}
+    if(!v.email||!byId("lgEmail").validity.valid){setStatus("أدخل بريدًا إلكترونيًا صحيحًا.",true);markInvalid("lgEmail");return;}
+    if(!v.password){setStatus("أدخل كلمة المرور.",true);markInvalid("lgPassword");return;}
     if(mode==="signup"&&v.password.length<8){setStatus("كلمة المرور يجب أن تكون 8 أحرف على الأقل.",true);markInvalid("lgPassword");return;}
     markInvalid(null);
     setBusy(true);setStatus(mode==="signup"?"جارٍ إنشاء الحساب…":"جارٍ تسجيل الدخول…",false);
@@ -422,7 +440,7 @@
         clearPassword();setMode("signin");setStatus("إذا كان الحساب يحتاج تأكيدًا، افتح رسالة التأكيد في البريد نفسه. إذا كان لديك حساب، سجّل الدخول أو استخدم استعادة كلمة المرور.",false);return;
       }
       clearPassword();await finishSession(session,v.project,v.name);
-    }catch(e){if(loadSession()&&(e.status===0||e.status>=500))setMode("resume");if(e.code==="invalid_credentials")setStatus("تحقّق من البريد وكلمة المرور، أو اختر استعادة كلمة المرور.",true);else showAuthError(e,"تعذّر تسجيل الدخول.");}finally{setBusy(false);}
+    }catch(e){if(loadSession()&&(e.status===0||e.status>=500))setMode("resume");if(e.code==="invalid_credentials"){setStatus("تحقّق من البريد وكلمة المرور، أو اختر استعادة كلمة المرور.",true);revealAuthStatus();}else showAuthError(e,"تعذّر تسجيل الدخول.");}finally{setBusy(false);}
   }
   async function acceptEmailCallback(){
     var googleResult=acceptGoogleCallback();if(googleResult){await googleResult;return;}
@@ -520,8 +538,22 @@
       if(e.persisted&&googleNavigation){googleNavigation=false;forgetGoogle();setBusy(false);setStatus("يمكنك المحاولة باستخدام Google مرة أخرى.",false);}
       if(e.persisted&&officialSignin)setStatus("",false);
     });
-    byId("lgSignup").addEventListener("click",function(){if(busy)return;if(mode==="project"||mode==="resume"||mode==="update"){clearSession();clearPassword();}setStatus("",false);setMode(mode==="signin"?"signup":"signin");});
+    byId("lgSignup").addEventListener("click",function(){
+      if(busy)return;
+      if(mode==="project"||mode==="resume"||mode==="update")clearSession();
+      clearPassword();byId("lgPasswordConfirm").value="";
+      setStatus("",false);setMode(mode==="signin"?"signup":"signin");
+      byId("acsAuthTitle").focus();
+    });
     [["acsAuthRecover","recover"],["acsAuthResend","confirm"]].forEach(function(pair){var b=byId(pair[0]);if(b)b.addEventListener("click",function(){if(busy)return;clearPassword();setMode(pair[1]);setStatus("استخدم البريد نفسه الذي أنشأت به حسابك.",false);byId("lgEmail").focus();});});
+    // Remove only a stale validation notice for the field being corrected.
+    // Connectivity, service and account messages remain available.
+    AUTH_FIELDS.forEach(function(id){
+      var field=byId(id);
+      if(field)field.addEventListener("input",function(){
+        if(!busy&&field.getAttribute("aria-invalid")==="true")setStatus("",false);
+      });
+    });
     var toggle=byId("acsPasswordToggle");if(toggle)toggle.addEventListener("click",function(){var pw=byId("lgPassword"),show=pw.type==="password";pw.type=show?"text":"password";toggle.textContent=show?"إخفاء":"إظهار";toggle.setAttribute("aria-label",show?"إخفاء كلمة المرور":"إظهار كلمة المرور");toggle.setAttribute("aria-pressed",String(show));});
     window.addEventListener("storage",function(e){
       if(e.key!==SESSION_KEY && e.key!==null)return;

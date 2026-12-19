@@ -93,18 +93,38 @@ export function createBuildingType(root,{storageKey,onAsk=()=>{}}){
   const buttons=el('div',null,group,'cw-starter-buttons');
   const note=el('p','',group,'cw-muted cw-starter-route');note.id='cwTypeRoute';note.setAttribute('role','status');note.hidden=true;
   // The designer's trial and usual time (it was on the designer's card): said before the owner writes.
-  const trial=el('p','',group,'cw-muted cw-designer-time');trial.hidden=true;
+  const limits=el('details',null,group,'cw-trial');limits.hidden=true;
+  const line=el('summary','',limits);
+  const trial=el('p','',limits,'cw-muted cw-designer-time');
   const ask=el('div',null,group,'cw-card cw-notice cw-type-ask');ask.id='cwTypeAsk';ask.setAttribute('role','group');ask.hidden=true;
   const askText=el('p','',ask);askText.id='cwTypeAskText';ask.setAttribute('aria-labelledby',askText.id);
   const answers=el('div',null,ask,'cw-starter-buttons');
-  ($('cwBriefStarters')||root.querySelector('label[for="cwBrief"]')).before(group);
-  let chosen=null,designer=false,expanded=false,state=null;
+  const starters=$('cwBriefStarters');
+  (starters||root.querySelector('label[for="cwBrief"]')).before(group);
+  // Type presets already provide one easy starting point. Keep the full
+  // examples below the writer, but surface a chosen example's route and
+  // free ready design with the text, before the paid action.
+  if(starters){
+    group.append($('cwStarterRoute'),$('cwStarterReady'));
+    $('cwBriefCount').after(starters);
+    const browse=el('button','تصفّح الأمثلة',null,'cw-quiet');
+    browse.type='button';browse.id='cwBrowseExamples';browse.setAttribute('aria-controls',starters.id);
+    browse.addEventListener('click',()=>{
+      starters.scrollIntoView({block:'start'});
+      starters.querySelector('[data-brief-starter]:not([hidden])')?.focus({preventScroll:true});
+    });
+    root.querySelector('#cwBriefForm > h2').before(browse);
+  }
+  let chosen=null,designer=false,expanded=false,state=null,example='';
   const key=()=>storageKey()+':type';
   function keep(){try{chosen?localStorage.setItem(key(),chosen):localStorage.removeItem(key());}catch(e){}}
   function sync(){
     for(const button of buttons.querySelectorAll('[data-type]'))button.setAttribute('aria-pressed',String(button.dataset.type===chosen));
     note.hidden=!chosen;note.textContent=chosen?routeText(chosen,designer):'';
-    trial.hidden=!designer;trial.textContent=designer?trialNote(state):'';
+    limits.hidden=!designer;
+    const n=trialLimit(state);
+    line.textContent=n?('التجربة المجانية · '+designsText(n)+perAccount(state)):'مجاني خلال الفترة التجريبية · التفاصيل';
+    trial.textContent=designer?trialNote(state):'';
   }
   // The form's «نوع المبنى» follows a type the quick generator draws, as an example sets it.
   function follow(id){
@@ -118,7 +138,12 @@ export function createBuildingType(root,{storageKey,onAsk=()=>{}}){
     if(chosen){follow(chosen);
       const chip=typeChips.find(c=>c.id===chosen);
       // Not over an uploaded plan: the drawing is the request, and the example's plot would be held against it.
-      if(fill&&chip&&!brief.value.trim()&&$('cwStartMode')?.value!=='upload'){brief.value=chip.text;brief.dispatchEvent(new Event('input',{bubbles:true}));}}
+      // Switching presets may replace only our own untouched example.
+      if(fill&&chip&&(!brief.value.trim()||brief.value===example)&&$('cwStartMode')?.value!=='upload'){
+        example=brief.value=chip.text;
+        brief.dispatchEvent(new Event('input',{bubbles:true}));
+      }
+    }
     keep();sync();
   }
   function show(){
@@ -139,9 +164,17 @@ export function createBuildingType(root,{storageKey,onAsk=()=>{}}){
   }
   // A change of «نوع المبنى» made by the owner (not by an example) is his choice.
   select?.addEventListener('change',event=>{if(event.isTrusted)choose(select.value);});
+  // An explicitly loaded full example supersedes a different preset. A
+  // restored draft keeps the owner's chosen type even for similar text.
+  brief.addEventListener('cw:starter',()=>{if(chosen)choose(null);});
   // A question already shown goes away once the words settle the type.
-  brief.addEventListener('input',()=>{if(!ask.hidden&&!typeToAsk(brief.value,chosen))ask.hidden=true;});
-  brief.addEventListener('change',()=>{if(!chosen&&typeToAsk(brief.value,chosen))open();});
+  brief.addEventListener('input',event=>{
+    if(event.isTrusted||brief.value!==example)example='';
+    if(!ask.hidden&&!typeToAsk(brief.value,chosen))ask.hidden=true;
+  });
+  // Both submit paths call ask() before any request. Do not insert this
+  // fieldset on textarea blur. It moves the pressed action between pointerdown
+  // and click, so the first tap after writing can disappear on a phone.
   function open(quick=false){
     const reading=typeToAsk(brief.value,chosen,quick);
     if(!reading){ask.hidden=true;return false;}
@@ -181,6 +214,7 @@ export function createBuildingType(root,{storageKey,onAsk=()=>{}}){
     },
     // A project opened: the choice kept with its draft, else the type of its saved version.
     fill(typology){
+      example='';
       let kept=null;try{kept=localStorage.getItem(storageKey())?localStorage.getItem(key()):null;}catch(e){}
       chosen=programOf(kept)?kept:programOf(typology)&&typology!=='residential'?String(typology):null;
       ask.hidden=true;sync();

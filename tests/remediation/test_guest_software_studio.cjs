@@ -31,7 +31,7 @@ async function run(){
     await page.locator(loaded).waitFor();
     const initialUrl=page.url();
     // Round 5: the header said «AI Construction Studio» to a visitor reading Arabic.
-    assert.equal((await page.locator('#guestSoftwareStudio header b').textContent()).trim(),'ACS · استوديو البناء','the studio\'s name in the header');
+    assert.equal((await page.locator('#guestSoftwareStudio header b').textContent()).trim(),'ACS Cube · استوديو البناء','the studio\'s name in the header');
     report.checkedBuild=await page.evaluate(()=>window.ACS_BUILD_INFO?.git_sha||null);
     assert.equal(report.checkedBuild,sourceSHA,'fallback runs against the exact candidate or published source SHA');
     assert.match(initialUrl,/project=[a-f0-9-]{36}/);

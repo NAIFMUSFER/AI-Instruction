@@ -32,11 +32,15 @@
   // A signed-in customer's model tools (?studio=1) are left to engine-guard.js.
   var guest=query.get("guest")==="1"||(!callback&&query.get("signin")!=="1"&&query.get("studio")!=="1"
     &&!local&&!hasKey(SESSION_KEY)&&!hasKey(RECOVERY_KEY));
-  var keys=0;query.forEach(function(){keys++;});
+  // Shared campaign links are home visits. Ignore *only* attribution keys,
+  // never a deep link, project ID, member session or authentication callback.
+  var keys=0;query.forEach(function(_,key){
+    if(!/^(?:utm_[a-z0-9_]+|gclid|fbclid|msclkid|ttclid|wbraid|gbraid)$/i.test(key))keys++;
+  });
   var preview=query.get("intro")==="1";
   var landing=guest&&(preview||(!keys&&!leftThisVisit()&&!(stored(INTRO_KEY)&&stored(PROJECT_HINT)!=="0")));
   if(guest)html.classList.add("acs-guest-boot");
-  var state=window.ACS_LANDING={pending:null,adopt:function(){}};
+  var state=window.ACS_LANDING={hasRoute:keys>0,pending:null,adopt:function(){}};
   // A picture that does not arrive leaves the words and the actions, not a hole (before
   // the studio opens too: an error event is not kept for a listener added later).
   document.addEventListener("error",function(e){
@@ -61,7 +65,7 @@
     var picture=document.createElement("link");
     picture.rel="preload";picture.as="image";picture.href="/showcase/villa-aerial-640.jpg";
     picture.setAttribute("imagesrcset","/showcase/villa-aerial-640.jpg 640w, /showcase/villa-aerial-1080.jpg 1080w");
-    picture.setAttribute("imagesizes","(max-width: 820px) 100vw, 330px");
+    picture.setAttribute("imagesizes","(max-width: 820px) and (orientation: landscape) and (max-height: 520px) 40vw, (max-width: 820px) 100vw, 380px");
     picture.setAttribute("fetchpriority","high");
     document.head.appendChild(picture);
   }catch(e){}
