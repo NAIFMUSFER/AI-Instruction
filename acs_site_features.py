@@ -619,7 +619,10 @@ def access_findings(site, brief, advisory_only=False, model=None):
     text = text.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩٫۰۱۲۳۴۵۶۷۸۹", "0123456789.0123456789"))
     negative = re.search(r"(?:بدون|بلا|دون|لا اريد|ما ابي|ما ابغى)\s+(?:ال)?سور(?:ا)?\b|\b(?:no|without(?: a)?)\s+(?:fence|boundary wall)\b", text)
     height = re.search(r"(?:^|\W)[وب]?(?:ال)?سور(?:ا)?\s*(?:ب?ارتفاع(?:ه)?\s*)?(\d{1,3}(?:\.\d+)?)\s*(?:متر|م|m)\b", text)
-    positive = height or re.search(r"(?:^|[^ء-ي])(?:و?[بفل]?)?(?:ال)?سور(?:ا)?(?=\s*(?:على حدود|حول|محيط|خارجي|بارتفاع|الارض|ارض|مع بوابات|وبواب|[،,.]|$))", text)
+    # A relative distance («متر جهة السور») does not request a new wall.
+    positive = height or re.search(
+        r"(?:^|[^ء-ي])(?:(?:مع|اريد|ابي|ابغى|اضف|ضع|انشاء|بناء)\s+(?:ال)?|و?ب|و?(?=سور))"
+        r"سور(?:ا)?(?=\s*(?:على حدود|حول|محيط|خارجي|بارتفاع|الارض|ارض|مع بوابات|وبواب|[،,.]|$))", text)
     findings = []
 
     def add(code, message, block=True):
