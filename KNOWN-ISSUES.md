@@ -2716,13 +2716,13 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **62,398 B** |
-| first-party JavaScript, all modules | **4,657,999 B in 109 modules** |
-| account/sign-in entry (static modules + boot) | **1,364,837 B** |
-|   of which core modules | **1,269,042 B in 45 modules** |
-| additional when the local guest studio is entered | **2,411,458 B in 44 modules** |
+| first-party JavaScript, all modules | **4,687,859 B in 110 modules** |
+| account/sign-in entry (static modules + boot) | **1,367,550 B** |
+|   of which core modules | **1,271,755 B in 45 modules** |
+| additional when the local guest studio is entered | **2,438,605 B in 45 modules** |
 | 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **574,722 B in 13 modules** |
 | optional panels, after local studio entry | **483,624 B in 6 modules** |
-| share of first-party JS deferred from account entry | **70.7 %** |
+| share of first-party JS deferred from account entry | **70.8 %** |
 | largest single module | **307,032 B of a 307,200 B cap** |
 
 Local guest studio modules, in load order:
@@ -2754,6 +2754,8 @@ Local guest studio modules, in load order:
 * `public/app/generated/pbr-bridge.js`
 * `public/app/ui/tap-gesture.mjs`
 * `public/app/ui/walk-rules.mjs`
+* `public/app/ui/guest-floor-plan.mjs`
+* `public/app/ui/presentation-board.mjs`
 * `public/app/ui/workspace-ui-wiring.js`
 * `public/app/render/approved-in-studio.mjs`
 * `public/app/trust/core.js`
@@ -2763,7 +2765,6 @@ Local guest studio modules, in load order:
 * `public/app/ui/workspace-viewport-selection-runtime.js`
 * `public/app/ui/residential-quality.js`
 * `public/app/ui/generation-jobs.js`
-* `public/app/ui/guest-floor-plan.mjs`
 * `public/app/ui/guest-room-card.mjs`
 * `public/app/ui/guest-tour.mjs`
 * `public/app/ui/guest-projects.mjs`

@@ -11,9 +11,9 @@ const LOCAL_ROUTE=['../core/stairs.mjs','../core/apartment-door-pairs.mjs','../c
   '../core/viewer.js','../core/standards.js','../core/roof.mjs','../core/local-apartment.mjs','../core/villa-sample.mjs','../core/site-plan.mjs','../core/plan-import.mjs','../core/disciplines.js','../core/glb-order.mjs',
   '../generated/runtime.js','../generated/authoring.js','../generated/pbr.js','../render/scene.js',
   '../render/warehouse-canonical-identity.js','../render/guest-presentation.mjs','../render/surface-textures.mjs','../render/staging-plan.mjs','../render/furniture-models.mjs','../render/staging.mjs','../render/street-band.mjs','../render/site-band.mjs','../generated/pbr-bridge.js',
-  '../ui/tap-gesture.mjs','../ui/walk-rules.mjs','../ui/workspace-ui-wiring.js','../render/approved-in-studio.mjs','../trust/core.js','../trust/wiring.js','../ui/panels-entry.js',
+  '../ui/tap-gesture.mjs','../ui/walk-rules.mjs','../ui/guest-floor-plan.mjs','../ui/presentation-board.mjs','../ui/workspace-ui-wiring.js','../render/approved-in-studio.mjs','../trust/core.js','../trust/wiring.js','../ui/panels-entry.js',
   '../ui/workspace-viewport-selection.js','../ui/workspace-viewport-selection-runtime.js',
-  '../ui/residential-quality.js','../ui/generation-jobs.js','../ui/guest-floor-plan.mjs','../ui/guest-room-card.mjs','../ui/guest-tour.mjs',
+  '../ui/residential-quality.js','../ui/generation-jobs.js','../ui/guest-room-card.mjs','../ui/guest-tour.mjs',
   '../ui/guest-projects.mjs','../ui/guest-workspace.js'];
 const LOCAL_ROUTE_VENDOR=['three/addons/webxr/VRButton.js','three/addons/webxr/ARButton.js',
   'three/addons/exporters/GLTFExporter.js','three/addons/objects/Sky.js'];
@@ -61,6 +61,8 @@ function webglRoute(){
     await import('../generated/pbr-bridge.js');
     await import('../ui/tap-gesture.mjs');
     await import('../ui/walk-rules.mjs');
+    await import('../ui/guest-floor-plan.mjs');
+    await import('../ui/presentation-board.mjs');
     await import('../ui/workspace-ui-wiring.js');
     await import('../render/approved-in-studio.mjs');
     await import('../trust/core.js');
@@ -70,7 +72,6 @@ function webglRoute(){
     await import('../ui/workspace-viewport-selection-runtime.js');
     await import('../ui/residential-quality.js');
     await import('../ui/generation-jobs.js');
-    await import('../ui/guest-floor-plan.mjs');
     await import('../ui/guest-room-card.mjs');
     await import('../ui/guest-tour.mjs');
     await import('../ui/guest-projects.mjs');

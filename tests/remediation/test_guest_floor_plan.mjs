@@ -269,3 +269,56 @@ console.log('PASS apartment JSON and every-floor courtyard plans preserve source
   assert.ok(plain.includes('data-width-m="9.2" data-depth-m="4.2"'));
 }
 console.log('PASS a bay on the visitor plan: outline, cut wall, arc on its centreline, window, overall size and area');
+
+// Room numbers span physical storeys even when a template repeats. A missing
+// or ambiguous reference cannot become a plausible-looking presentation.
+{
+  const {boardFloors,boardPlan,roomCamera}=await import('../../public/app/ui/presentation-board.mjs');
+  const source={...model,meta:{acs_item_anchor:'centre'},levels:[level,{...level,index:3},{index:4,kind:'roof'}],
+    floors:{same:{rooms:[
+      {id:'a',name:'غرفة نوم',role:'bedroom',rect:[7,2,3,4],furniture:[{x:1.5,z:2,w:2,d:1,rot:90}]},
+      {id:'b',name:'مدخل',role:'entrance',rect:[10,2,5,6]}
+    ]}}};
+  const original=structuredClone(source),floors=boardFloors(source);
+  assert.deepEqual(floors.map(f=>f.rooms.map(r=>[r.number,r.en])),[
+    [['01','Entrance'],['02','Bedroom']],[['03','Entrance'],['04','Bedroom']]]);
+  const sheet=boardPlan(packet,source,floors[0].rooms);
+  for(const word of ['>01<','>02<','data-opening-id="a.exit"','data-opening-id="a.glazing"','#d1bc9e'])assert.ok(sheet.includes(word));
+  const room=floors[0].rooms[1];
+  const a=roomCamera(room,'A'),b=roomCamera(room,'B');
+  assert.notDeepEqual(a.pos,b.pos);
+  for(const [x,z] of [a.pos,b.pos]){
+    assert.ok(7<x&&x<10&&2<z&&z<6);
+    assert.ok(x<=8||x>=9||z<=3||z>=5,'camera clears the rotated bed');
+  }
+  assert.deepEqual(source,original);
+  assert.throws(()=>boardPlan({...packet,spaces:packet.spaces.slice(1)},source,floors[0].rooms),/مطابقة/);
+  source.floors.same.rooms[1].rect[2]=NaN;
+  assert.throws(()=>boardFloors(source),/أبعاد/);
+  source.floors.same.rooms[1].rect[2]=5;
+  source.floors.same.rooms[1].id='a';
+  assert.throws(()=>boardFloors(source),/معرّفات/);
+  console.log('PASS distinct storeys, stable bilingual pins, camera clearance, source preservation and missing geometry');
+}
+{
+  const {boardFurnishings}=await import('../../public/app/ui/presentation-board.mjs');
+  const sofa={name:'seat',kind:'sofa',x:1,z:2,w:.8,d:3,h:.9};
+  const rows=[{id:'l',centred:true,rect:[3,4,5,6],furniture:[sofa]}];
+  const target={name:'FURN|F0|l|seat0',visible:true,userData:{}};
+  let made=0;
+  const build=plan=>{
+    made++;
+    assert.equal(plan.rooms.length,1);
+    const [item]=plan.rooms[0].items;
+    assert.deepEqual([item.kind,item.x,item.z,item.d,item.w,item.rot],['sofa',1,2,.8,3,Math.PI/2]);
+    return {stats:{items:1}};
+  };
+  assert.equal(boardFurnishings(level,rows,0,[target],build),null);
+  assert.equal(boardFurnishings({index:0},rows,0,[{...target,userData:{acs_approved:{}}}],build),null);
+  assert.equal(boardFurnishings({index:0},[{...rows[0],furniture:[]}],0,[target],build),null);
+  assert.equal(made,0);
+  assert.ok(boardFurnishings({index:0},rows,0,[target],build));
+  assert.equal(made,1);assert.equal(target.visible,false);
+  assert.equal(sofa.w,.8);
+  console.log('PASS approved files, empty rooms and unmatched floors have no replacement furniture');
+}

@@ -227,6 +227,11 @@ export function createMemberPanel(studio){
     host.acsCutaway=()=>['cutaway','top'].includes(A().guestViewState?.()?.mode);
     host.acsExterior=()=>A().guestView?.('exterior');
     host.acsCanvas=document.querySelector('#app canvas');
+    host.acsBoard=typeof A().openPresentationBoard==='function'?options=>A().openPresentationBoard({
+      ...options,fromDrawing:!!v.state?.plan_source,project:$('cwProject')?.selectedOptions?.[0]?.dataset?.name,
+      current:()=>photoKey===key&&shownView()?.revision===shown.revision&&!shownView()?.edited
+        &&view()?.projectId===v.projectId&&view()?.state?.revision_id===shown.revision
+    }):null;
     if(v?.renders&&!photoBar)onConfig=v.renders.onConfig;
     photoBar=attachPhotoreal(host,{projectId:()=>view()?.projectId||'',revisionId:shown.revision,source,gallery:v?.renders||null});
   }
