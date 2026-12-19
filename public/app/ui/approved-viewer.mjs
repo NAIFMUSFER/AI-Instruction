@@ -1289,7 +1289,11 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
       realism:{tier:tier.name,reason:tier.reason,materials:true,kinds:{...surfaces.kinds},sky:true,light:'sky',shadowMap:sun.shadow.mapSize.x,ao:false,grid:false,still:'idle'}}};
   container.acsViewer=telemetry;container.dataset.revision=revisionId;
   // One still of the view as the owner placed it (ui/photoreal.mjs): drawn at `ratio`, handed to `read` in the same task, then drawn as it was.
-  container.acsStill=(ratio,read)=>{if(disposed||lost)return null;refiner?.pause();const before=renderer.getPixelRatio();try{renderer.setPixelRatio(ratio);light();drawAtScale(camera,bounds,()=>renderer.render(scene,camera));return read(canvas);}finally{renderer.setPixelRatio(before);render();}};
+  container.acsStill=(ratio,read)=>{if(disposed||lost)return null;refiner?.pause();const before=renderer.getPixelRatio();
+    return drawAtScale(camera,bounds,()=>{
+      try{renderer.setPixelRatio(ratio);light();renderer.render(scene,camera);return read(canvas);}finally{renderer.setPixelRatio(before);render();}
+    });
+  };
   // «ألبوم صور واقعية» (ui/album-views.mjs): six views set and drawn once each; the owner's camera, floor, grid and lamp put back.
   // Its front is the street side the site states, when it states one (live QA 2026-12-02:
   // «الواجهة الأمامية» showed the rear), and its entrance a door on that side.
@@ -2989,7 +2993,11 @@ export async function showDesignerModel(container, bytes, options={}) {
     realism:{tier:tier.name,reason:tier.reason,pixelRatio:renderer.getPixelRatio(),shadowMap:sun.shadow.mapSize.x,ao:!!ao,water:!!water,waterSurfaces:surfaces.waterMeshes().length,
       kinds:{...surfaces.kinds},sky:scene.background===sky.texture,coping:presentation.children.filter(o=>o.userData.acsCoping).length,degraded,still:still?.rendering?'rendering':still?.active?'done':'idle'}})};
   // One still of the view as the owner placed it (ui/photoreal.mjs), as the approved viewer draws one.
-  container.acsStill=(ratio,read)=>{if(disposed||renderer.xr.isPresenting)return null;refiner.pause();const before=renderer.getPixelRatio();try{renderer.setPixelRatio(ratio);drawAtScale(camera,bounds,()=>renderer.render(scene,camera));return read(canvas);}finally{renderer.setPixelRatio(before);render();}};
+  container.acsStill=(ratio,read)=>{if(disposed||renderer.xr.isPresenting)return null;refiner.pause();const before=renderer.getPixelRatio();
+    return drawAtScale(camera,bounds,()=>{
+      try{renderer.setPixelRatio(ratio);renderer.render(scene,camera);return read(canvas);}finally{renderer.setPixelRatio(before);render();}
+    });
+  };
   // «ألبوم صور واقعية» (ui/album-views.mjs), as the approved viewer: the whole building (no cut, the roof shown) for each view.
   // Its front is the side the designer's street lies on (SITE_street), and its entrance
   // the plot's gate (SITE_gate); the sunny side only when the model has no street.
