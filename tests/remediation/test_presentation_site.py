@@ -36,6 +36,16 @@ def solids(design, material):
 
 
 class PerimeterPresentation(unittest.TestCase):
+    def test_backyard_deck_never_conceals_the_water_face(self):
+        model = building()
+        model["site"]["features"].append({"kind": "pool_deck", "rect": [4, 15, 7, 5]})
+        design = kit.Design(model)
+        deck, = solids(design, "deck")
+        water, = solids(design, "water")
+        self.assertGreater(water[4], deck[4])
+        self.assertEqual(water[0::3], (5, 10))
+        self.assertEqual(water[2::3], (16, 19))
+
     def test_renderer_uses_contract_and_preserves_original(self):
         model = building()
         original = copy.deepcopy(model)

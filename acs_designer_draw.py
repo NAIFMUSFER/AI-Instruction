@@ -86,7 +86,9 @@ SITE_STYLE = {      # kind -> (fill, material in the model, height above the yar
     "parking": ("#d2d2d2", "asphalt", 0.02), "parking_aisle": ("#c6c6c6", "asphalt", 0.02),
     "truck_lane": ("#c6c6c6", "asphalt", 0.02), "waiting_bay": ("#d2d2d2", "asphalt", 0.02),
     "green": ("#cfe3bf", "grass", 0.03), "garden": ("#cfe3bf", "grass", 0.03), "planter": ("#cfe3bf", "grass", 0.25),
-    "pool": ("#a9d6ee", "water", -0.1), "deck": ("#e3cfae", "deck", 0.05), "ramp": ("#dcdcdc", "paving", 0.04),
+    # The displayed water face clears its deck. This isn't an excavation
+    # depth. Match pool_deck as timber before matching pool as water.
+    "deck": ("#e3cfae", "deck", 0.05), "pool": ("#a9d6ee", "water", 0.06), "ramp": ("#dcdcdc", "paving", 0.04),
     "steps": ("#dcdcdc", "paving", 0.04), "tank": ("#d9e2ea", "paving", 0.02), "canopy": ("#eeeeee", "canopy", 0.0),
     "guard_house": ("#d9d2c5", "wall_ext", 0.0), "service": ("#d9d2c5", "wall_ext", 0.0),
     "expansion_reserve": ("#f3efe4", None, 0.0), "assembly_point": ("#dff0d8", None, 0.0),
@@ -1806,8 +1808,10 @@ def site_sheet(design, number):
             if 0 < len(d.access["gates"]) <= 10:
                 sides = {"N": "شمال", "S": "جنوب", "W": "غرب", "E": "شرق"}
                 for i, g in enumerate(d.access["gates"], 1):
-                    sheet.notes.append("%02d  %s · %s · عرض %s م" % (
-                        i, _text(g.get("name"), 23) or "بوابة", sides[g["edge"]], _m(g["width"])))
+                    origin = "الغرب" if g["edge"] in ("N", "S") else "الشمال"
+                    sheet.notes.append("%02d  %s · %s · عرض %s م. المركز على بعد %s م من %s." % (
+                        i, _text(g.get("name"), 23) or "بوابة", sides[g["edge"]], _m(g["width"]),
+                        _m(g["x"]), origin))
         for span in _site_openings(d):
             sheet.line([P(*span[0]), P(*span[1])], lw=1.0, color="white", z=7)
             sheet.line([P(*span[0]), P(*span[1])], lw=0.35, color=RED, ls=(0, (1.5, 1)), z=7)
