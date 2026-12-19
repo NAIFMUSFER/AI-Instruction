@@ -168,6 +168,15 @@ const stillPixels=page=>page.evaluate(async()=>{
   assert.equal(await dialog.locator('figcaption').textContent(),CAPTION);
   assert.equal(await dialog.locator('figure img').evaluate(img=>img.complete&&img.naturalWidth>0),true);
   assert.equal(await dialog.locator('button',{hasText:'إغلاق الشرح'}).count(),0,'the caption has no close button');
+  const compare=dialog.locator('.pr-compare');
+  const originalUrl=await dialog.locator('figure img').getAttribute('src');
+  await compare.click();
+  await dialog.locator('button',{hasText:'العودة للصورة التخيلية'}).waitFor();
+  assert.notEqual(await dialog.locator('figure img').getAttribute('src'),originalUrl);
+  assert.match(await dialog.locator('figcaption').textContent(),/اللقطة الأصلية/);
+  await compare.click();
+  assert.equal(await dialog.locator('figure img').getAttribute('src'),originalUrl);
+  assert.equal(await dialog.locator('figcaption').textContent(),CAPTION);
   const [download]=await Promise.all([page.waitForEvent('download'),dialog.locator('button',{hasText:'تنزيل الصورة'}).click()]);
   // Live 2026-11-30: the Arabic name came out as «download», no extension. ASCII, saying AI-render.
   assert.equal(download.suggestedFilename(),'ACS-11111111-AI-render-image-sunset-2026-11-30-1200.png');

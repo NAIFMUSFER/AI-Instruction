@@ -2233,7 +2233,14 @@ orbit.addEventListener?.('start',()=>{
 });
 orbit.addEventListener?.('change',guestFrames.request);
 for(const event of ['input','change','click','pointerdown','pointerup','keydown','keyup']){
-  document.addEventListener(event,guestFrames.request,{capture:true,passive:true});
+  document.addEventListener(event,e=>{
+    // Opening a menu does not change the model. A software GPU can spend
+    // seconds repainting the canvas on each down, up and click. Controls that
+    // replace a project or alter the view still wake the scheduler.
+    if(e.target?.closest?.('#guestTools,#guestStart,#guestStartClose,#guestSignin,#guestSigninTop,#guestIntroClose'))return;
+    if((e.type==='pointerdown'||e.type==='pointerup')&&e.target?.closest?.('#guestStartDialog'))return;
+    guestFrames.request();
+  },{capture:true,passive:true});
 }
 // Late image/texture loads arrive after their initiating control event.
 if(THREE.DefaultLoadingManager){

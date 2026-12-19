@@ -3772,6 +3772,20 @@ def unread_items(brief, rows=()):
 _EXCLUSION = re.compile(r"(?<!\w)لا\s+تضف\s+[^.،,؛;!؟\n]{1,100}(?=[.،,؛;!؟\n]|$)")
 
 
+def mixed_floor_clauses(brief):
+    """Short verbatim floor clauses, never inferred uses, counts or partial sentences."""
+    found = []
+    for sentence in re.split(r"(?<!\d)\.|\.(?!\d)|[؛;!?؟\n]", brief):
+        text = sentence.strip()
+        if not text or len(text) > 120 or text in found:
+            continue
+        if re.search(r"(?<!\w)و?(?:ب|ل)?(?:الارضي|الاول|الثاني|الثالث|(?:ال)?دور (?:علوي|ارضي)|الادوار العلويه)(?!\w)", plain(text)):
+            found.append(text)
+            if len(found) == 6:
+                break
+    return found
+
+
 def unread_exclusions(brief, rows):
     """Surface an explicit exclusion that isn't covered by an absence rule.
     This is advisory only and cannot make a brief eligible for paid design."""

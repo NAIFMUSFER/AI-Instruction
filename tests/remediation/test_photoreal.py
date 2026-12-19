@@ -865,6 +865,19 @@ class Route(Base):
         status, body = self.http({"action": "file", "render_id": RENDER})
         self.assertEqual((status, base64.b64decode(body["data_base64"])), (200, RESULT))
 
+    def test_original_view_is_read_only_and_scoped_like_the_finished_image(self):
+        self.http(command())
+        req = {"action": "file", "render_id": RENDER, "capture": True}
+        self.assertEqual(self.http(req)[0], 404)
+        self.fal.statuses = [(200, {"status": "COMPLETED"})]
+        self.http({"action": "status", "render_id": RENDER})
+        status, image = self.http(req)
+        self.assertEqual((status, base64.b64decode(image["data_base64"])), (200, CAPTURE))
+        self.assertEqual(self.http(dict(req, capture="yes"))[0], 400)
+        self.store.rows[RENDER]["capture_path"] = PROJECT + "/" + OTHER + "/capture"
+        self.assertEqual(self.http(req)[0], 404)
+        self.assertEqual(len(self.fal.of("submit")), 1)
+
     def test_refusals_carry_their_status_and_arabic_only(self):
         with patch.dict("os.environ", {"FAL_KEY": ""}):
             status, body = self.http(command())

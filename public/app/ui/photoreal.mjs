@@ -177,8 +177,8 @@ function saveBlob(blob,name,parent){
   const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=asciiFileName(name,'ACS-AI-render');parent.append(a);a.click();a.remove();
   setTimeout(()=>URL.revokeObjectURL(url),2000);
 }
-async function fetchFile(request,render){
-  const data=await request({action:'file',render_id:render.id},FILE_TIMEOUT_MS);
+async function fetchFile(request,render,capture=false){
+  const data=await request({action:'file',render_id:render.id,...(capture?{capture:true}:{})},FILE_TIMEOUT_MS);
   const type=typeof data.media_type==='string'?data.media_type:'image/png';
   return new Blob([base64ToBytes(data.data_base64)],{type});
 }
@@ -201,6 +201,43 @@ function openModal(dialog,focus,cleanup){
 }
 const NOTE='أُعدّت بالذكاء الاصطناعي من لقطة المجسّم للعرض فقط؛ قد تختلف فيها تفاصيل عن التصميم. ليست من ملفات التسليم الهندسية.';
 
+// Load the exact frame sent for this render only on request. A later
+// camera move or edit must never become the reference for an old image.
+function compareFrame(request,render,img,figure,save){
+  const button=el('button','عرض لقطة المجسّم',null,'pr-compare');
+  button.type='button';save.before(button);
+  const caption=figure.querySelector('figcaption'),rendered=img.src,description=img.alt;
+  const dialog=figure.closest('dialog');
+  let original=null,showing=false,closed=false;
+  dialog.addEventListener('close',()=>{closed=true;if(original)URL.revokeObjectURL(original);},{once:true});
+  caption.setAttribute('aria-live','polite');
+  button.addEventListener('click',async()=>{
+    if(button.disabled||closed)return;
+    button.disabled=true;
+    try{
+      if(!original){
+        button.textContent='جارٍ تحميل اللقطة…';
+        const blob=await fetchFile(request,render,true);
+        if(closed||!dialog.open)return;
+        const url=URL.createObjectURL(blob),probe=new Image();
+        probe.src=url;
+        try{await probe.decode();}catch(e){URL.revokeObjectURL(url);throw e;}
+        if(closed||!dialog.open){URL.revokeObjectURL(url);return;}
+        original=url;
+      }
+      showing=!showing;
+      img.src=showing?original:rendered;
+      img.alt=showing?'لقطة المجسّم الأصلية قبل توليد الصورة':description;
+      caption.textContent=showing?'اللقطة الأصلية قبل التوليد. قارن الفتحات والسقف والمظلات.':CAPTION;
+      button.textContent=showing?'العودة للصورة التخيلية':'عرض لقطة المجسّم';
+      save.hidden=showing;
+    }catch{
+      button.textContent='إعادة تحميل اللقطة';
+      caption.textContent=CAPTION+' • تعذّر تحميل اللقطة الأصلية.';
+    }finally{button.disabled=false;}
+  });
+}
+
 // The image with its caption, in a dialog.
 export async function showRender(request,render,{project=''}={}){
   const blob=await fetchFile(request,render),url=URL.createObjectURL(blob);
@@ -213,6 +250,7 @@ export async function showRender(request,render,{project=''}={}){
   const actions=el('div',null,dialog,'cw-actions');
   const save=el('button','تنزيل الصورة',actions,'cw-primary');save.type='button';
   const close=el('button','إغلاق',actions);close.type='button';
+  compareFrame(request,render,img,figure,save);
   const name=renderFileName(render,project);
   save.addEventListener('click',async()=>{save.disabled=true;try{const file=await withCaption(blob);notSaved(failure,file?'':CAPTION_FAILED);if(file)saveBlob(file,name,dialog);}finally{save.disabled=false;}});
   close.addEventListener('click',()=>dialog.close());
@@ -284,6 +322,7 @@ export async function showAlbum(request,album,{project='',pool=null}={}){
       slide.url=URL.createObjectURL(slide.blob);
       const img=el('img',null,null);img.alt='صورة تخيلية واقعية للمبنى: '+viewLabel(slide.item.view_name,pool)+'، '+(LIGHT_NAMES[slide.item.lighting]||'');img.src=slide.url;
       slide.wait.replaceWith(img);slide.save.disabled=false;all.disabled=false;
+      compareFrame(request,slide.item,img,slide.figure,slide.save);
     }catch(e){slide.wait.textContent=ownerError(e);}
   }
   return dialog;
