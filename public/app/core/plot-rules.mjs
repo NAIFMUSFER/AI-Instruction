@@ -72,9 +72,13 @@ const setbackSideBefore=new RegExp('(?:^|(?<=[\\s،,:؛]))(?:و?ال|و)?(اما
   '\\s*[:：]?\\s*'+SETBACK_NUMBER+SETBACK_METRE,'gu');
 export function statedSetbacks(text) {
   const low=setbackText(text).replace(/ى/g,'ي').replace(/ٱ/g,'ا'), out=[];
-  // A sentence ends at a full stop, not at the point of «1.5».
-  for(const sentence of low.matchAll(/(?:[^.\n]|(?<=\d)\.(?=\d))*ارتداد(?:[^.\n]|(?<=\d)\.(?=\d))*/g)) {
-    const words=sentence[0], found=[];
+  // Read each sentence once (keep the decimal point in «1.5»). Searching
+  // for «ارتداد» inside a greedy match retried every suffix of long briefs
+  // with no setbacks, blocking the editor on every keystroke.
+  if(!low.includes('ارتداد'))return out;
+  for(const [words] of low.matchAll(/(?:[^.\n]|(?<=\d)\.(?=\d))+/g)) {
+    if(!words.includes('ارتداد'))continue;
+    const found=[];
     for(const m of words.matchAll(setbackNumberFirst)) {
       const sides=[];
       for(const [word,side] of setbackSideWords) if(m[2].includes(word)&&!sides.includes(side)) sides.push(side);
