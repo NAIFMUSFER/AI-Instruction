@@ -101,6 +101,14 @@ class VillaConfirmation(unittest.TestCase):
         reading = acs_programs.read_type("مبنى متعدد الاستخدامات. ردهة سكنية ومحلات وحمام.")
         self.assertEqual(reading["type"], "mixed_use")
 
+    def test_mixed_use_keeps_the_two_floor_scopes_separate(self):
+        text = 'مبنى متعدد الاستخدامات. محلان بالأرضي فقط. وفي كل دور علوي شقتان. لا تضف مسبح.'
+        self.assertEqual(check.mixed_floor_clauses(text), ['محلان بالأرضي فقط', 'وفي كل دور علوي شقتان'])
+        self.assertIn('الأرضي مرة واحدة', D._task(text))
+        self.assertNotIn('الأرضي مرة واحدة', D._task(VILLA))
+        self.assertEqual(check.mixed_floor_clauses('في الأرضي محل ٣.٥ م. في الأرضي محل ٣.٥ م.'), ['في الأرضي محل ٣.٥ م'])
+        self.assertFalse(check.mixed_floor_clauses('في الأول ' + 'غرفة ' * 30))
+
     def test_separate_sizes(self):
         rows = check.extract("أريد مجلس ٦ × ٥ م ومغاسل ٢ × ٣ م.")
         self.assertEqual([r["family"] for r in rows if r["metric"] == "stated_room_size_m"], ["majlis", "basin_room"])

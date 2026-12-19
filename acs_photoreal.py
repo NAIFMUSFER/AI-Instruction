@@ -378,6 +378,8 @@ def prompt(lighting, reference=False):
             "of the floors, windows, doors and stairs, the pool and every site element exactly as shown; do not "
             "add, remove, move or resize anything. Preserve the exact roofline, parapet height and gate "
             "openings. Never invent roof railings, glass balustrades, balconies or extra openings. "
+            "Never supply a missing canopy, pergola, gate leaf, screen, column or external staircase. "
+            "Retain any existing shade structure, including its exact supports. Leave empty areas empty. "
             "Only make the materials, lighting, sky, vegetation and "
             "reflections realistic: real stone, plaster, concrete, glass and metal finishes of contemporary "
             "architecture in Saudi Arabia and the Gulf, and regional planting such as date palms only where "
@@ -1583,17 +1585,27 @@ def listing(store, project_id, actor_id, command):
 
 def file(store, project_id, actor_id, command):
     import acs_designer_workspace as DW
-    command = _checked(command, {"render_id"})
+    command = _checked(command, {"render_id", "capture"})
+    if type(command.get("capture", False)) is not bool:
+        raise refusal("PHOTOREAL_INVALID")
     render_id = _render_id(command.get("render_id"))
     row = read(store, project_id, render_id)
     name = object_name(project_id, render_id, "render")
     if not shown(row) or row.get("state") != "SUCCEEDED" or row.get("result_path") != name:
         raise refusal("PHOTOREAL_NOT_FOUND")
+    # A comparison is another read of this completed image. Neither the
+    # client nor the record can point to a different project's private file.
+    if command.get("capture"):
+        name = object_name(project_id, render_id, "capture")
+        if row.get("capture_path") != name:
+            raise refusal("PHOTOREAL_NOT_FOUND")
     try:
         data = _object(store, "GET", name)
     except DW.StoredMissing:
         raise refusal("PHOTOREAL_NOT_FOUND") from None
     media = image_media(data)
+    if command.get("capture") and (media != "image/png" or not png_size(data)):
+        raise refusal("PHOTOREAL_NOT_FOUND")
     return {"ok": True, "media_type": media or "application/octet-stream",
             "data_base64": base64.b64encode(data).decode("ascii"), "render": view(row)}
 

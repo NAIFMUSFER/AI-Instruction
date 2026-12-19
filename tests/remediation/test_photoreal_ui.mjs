@@ -99,6 +99,9 @@ console.log('PASS: the privacy page names fal.ai and what is sent to it');
   class FakeNode{
     constructor(tag){Object.assign(this,{tagName:tag.toUpperCase(),children:[],listeners:{},attrs:{},textContent:'',disabled:false,hidden:false,className:'',dataset:{}});}
     append(...nodes){for(const n of nodes){n.parent=this;this.children.push(n);}}
+    before(node){node.parent=this.parent;this.parent.children.splice(this.parent.children.indexOf(this),0,node);}
+    closest(tag){return this.tagName===tag.toUpperCase()?this:this.parent?.closest(tag);}
+    querySelector(tag){return this.children.find(c=>c.tagName===tag.toUpperCase());}
     remove(){} replaceWith(){} focus(){} scrollIntoView(){} showModal(){this.open=true;}
     close(){for(const f of this.listeners.close||[])f();}
     setAttribute(k,v){this.attrs[k]=String(v);}
@@ -116,12 +119,25 @@ console.log('PASS: the privacy page names fal.ai and what is sent to it');
   URL.createObjectURL=blob=>{const url='blob:'+objects.size;objects.set(url,blob);return url;};
   URL.revokeObjectURL=()=>{};
   globalThis.createImageBitmap=async blob=>{if(refuse.has(await blob.text()))throw new Error('decode');return {width:40,height:30,close(){}};};
-  const request=async ask=>({media_type:'image/png',data_base64:Buffer.from('RAW-'+ask.render_id).toString('base64')});
+  const captures=[];
+  globalThis.Image=class{async decode(){assert.ok(objects.has(this.src));}};
+  const request=async ask=>{
+    if(ask.capture)captures.push(ask.render_id);
+    return {media_type:'image/png',data_base64:Buffer.from((ask.capture?'FRAME-':'RAW-')+ask.render_id).toString('base64')};
+  };
   const saved=async()=>Promise.all(downloads.map(d=>d.blob.text()));
 
   refuse=new Set(['RAW-one']);
   const single=await showRender(request,{id:'one',lighting:'day',created_at:'2026-12-01T10:00:00Z'},{project:'abc'});
-  const save=single.find('cw-actions').children[0],line=single.find('pr-save-error');
+  const save=single.find('cw-primary'),line=single.find('pr-save-error'),compare=single.find('pr-compare');
+  assert.deepEqual(captures,[],'the original is loaded only on demand');
+  await compare.press();
+  assert.equal(save.hidden,true);
+  assert.match(single.find('pr-caption').textContent,/اللقطة الأصلية/);
+  await compare.press();
+  assert.equal(save.hidden,false);
+  assert.equal(single.find('pr-caption').textContent,CAPTION);
+  assert.deepEqual(captures,['one']);
   await save.press();
   assert.deepEqual(downloads,[],'a picture without its band is not saved');
   assert.equal(line.hidden,false);
@@ -139,6 +155,12 @@ console.log('PASS: the privacy page names fal.ai and what is sent to it');
     {id:'b',state:'SUCCEEDED',kind:'album_item',album_index:1,view_name:'rear',lighting:'day'}];
   const album=await showAlbum(request,{items},{project:'abc'});
   const albumLine=album.find('pr-save-error'),slides=album.find('pr-strip').children;
+  await slides[1].find('pr-compare').press();
+  assert.equal(slides[0].find('pr-save').hidden,false);
+  assert.equal(slides[1].find('pr-save').hidden,true);
+  await slides[1].find('pr-compare').press();
+  assert.deepEqual(captures,['one','b']);
+  assert.equal(slides[1].find('pr-save').hidden,false);
   await slides[1].find('pr-save').press();
   assert.deepEqual(downloads,[],'an album picture without its band is not saved');
   assert.match(albumLine.textContent,/فلم تُنزَّل/);

@@ -206,6 +206,22 @@ assert.equal(typeof guestFrameScheduler,'function','a static public model must s
 }
 console.log('PASS guest frame ownership, idle, damping, animation and visibility recovery');
 
+// Opening the project sheet cannot change a mesh or camera. A sample click
+// still schedules a frame, and canvas gestures continue to render.
+{
+ const start=wiring.indexOf("for(const event of ['input'");
+ const handlers={},document={addEventListener:(name,fn)=>{handlers[name]=fn;}};
+ let paints=0;
+ vm.runInNewContext(wiring.slice(start,wiring.indexOf('// Late image/texture',start)),{document,guestFrames:{request:()=>paints++}});
+ const fire=(type,id)=>handlers[type]({type,target:{closest:s=>s.split(',').includes('#'+id)}});
+ for(const id of ['guestTools','guestStart','guestStartClose'])for(const type of ['pointerdown','pointerup','click'])fire(type,id);
+ assert.equal(paints,0);
+ for(const type of ['pointerdown','pointerup','click'])fire(type,'guestStartDialog');
+ assert.equal(paints,1);
+ fire('click','guestViewToggle');fire('pointerdown','canvas');assert.equal(paints,3);
+}
+console.log('PASS guest menu avoids redundant paints and view controls still invalidate');
+
 // Exercise the actual frame handler, ownership transitions, scheduler and
 // pinned OrbitControls. The negative witness restores fixed per-frame damping;
 // the corrected path must settle by elapsed time at both fast and slow rates.

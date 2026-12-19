@@ -473,6 +473,16 @@ def held_rows(command):
     seen = {BC.plain(r["label"]) for r in rows}
     rows += [{"label": item["label"][:120], "shown": item["shown"][:120], "advisory": True, "unread": True}
              for item in BC.unread_items(brief, read) + BC.unread_exclusions(brief, read) if BC.plain(item["label"]) not in seen]
+    # Quote the owner's per-floor clauses for mixed-use projects. No number
+    # from an unverified clause becomes a requirement or unlocks a paid call.
+    if not out.get("source_id") and len(rows) < HELD_LISTED:
+        import acs_programs
+        if acs_programs.read_type(brief)["type"] == "mixed_use":
+            for clause in BC.mixed_floor_clauses(brief):
+                if len(rows) >= HELD_LISTED:
+                    break
+                rows.append({"label": clause, "shown": "راجع توزيع الاستخدامات على هذا الدور في المخطط.",
+                             "advisory": True, "unread": True})
     return held_listed(rows, BC.left_unread(brief, stated))
 
 
