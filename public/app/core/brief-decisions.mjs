@@ -26,6 +26,35 @@ const without='(?:بدون|بلا|دون|من غير|لا اريد|مابي|ما
 const noBoundary=new RegExp('(?:^|[^ء-ي])و?'+without+'\\s+(?:(?:ال)?'+boundaryNoun+'|احاطة(?![ء-ي]))'+
   '|(?:^|[^ء-ي])(?:ال)?ارض مفتوح[ةه](?=\\s*(?:[،,.؛]|$))|\\b(?:no|without(?: a)?)\\s+(?:fence|boundary wall)\\b','i');
 
+const flatScopeOptions=[
+  ['المبنى كله','عدد الشقق المذكور إجمالي لكامل المبنى','total'],
+  ['كل دور','عدد الشقق المذكور لكل دور','per_level'],
+];
+function flatQuantity(text){
+  const counts=[...text.matchAll(/(\d+)[ \t]*(?:شقق|شق[ةه]|apartments?)(?![\p{L}\p{N}])/giu)];
+  if(counts.length!==1)return null;
+  const [count]=counts;
+  const before=text.slice(Math.max(0,count.index-50),count.index).trimEnd();
+  const after=text.slice(count.index+count[0].length).trimStart();
+  if(count[1].length>4||/(?:\d[.،,]|[-–—/−]|الى|الي|او|حوالي|تقريبا|بين|بدون|ما ابي|ما ابغى|لا اريد)$/.test(before))return null;
+  // «٦ شقق، لكل شقة ...» says nothing about how often six repeats.
+  // Apply only the scope attached to the flat count itself.
+  if(/(?:(?:في\s*كل|بكل|لكل|كل)\s+(?:دور|طابق)(?:\s+(?:فيها?|بها?))?|ب(?:الدور|الطابق)|(?:اجمالي|مجموع)(?: عدد)?(?: الشقق)?|total|per (?:floor|storey))\s*[:=]?$/i.test(before)||
+     /^(?:(?:في\s*كل|بكل|لكل|كل)\s+(?:دور|طابق)|(?:في |ب|ل)?ال(?:دور|طابق)|ب?(?:ال)?(?:اجمال|مجموع)|(?:ل|في )?كامل المبنى|بالمبنى كله|per (?:floor|storey)|total)/i.test(after))
+    return null;
+  return Number(count[1]);
+}
+
+// A restored brief can be passed to the on-device apartment builder
+// without the dialog. Honour the same explicit choice on that path too.
+export function confirmedFlats(text){
+  if(!text?.includes(prefix('scope')))return null;
+  const {original,answers,repeated}=splitDecisions(text);
+  const scope=flatScopeOptions.find(([,v])=>v===answers.get('scope'))?.[2];
+  const n=flatQuantity(plain(original));
+  return !repeated.has('scope')&&scope&&n?{scope,n}:{invalid:true};
+}
+
 // Only replace the line identified by the question. Repeated or manually
 // conflicting statements stay visible for the owner to resolve.
 export function splitDecisions(text) {
@@ -227,14 +256,11 @@ export function reviewBrief(text,{units,unitsScope,levels}={}) {
     conflict='اكتب بجوار كل قياس هل يخص الأرض أم المبنى، وحدّد الوحدة.';
     warnings.push(conflict);
   }
-  const flats=[...t.matchAll(/(\d+)\s*(?:شقق|شقة|apartments?\b)/gi)];
-  const n=Number(flats[0]?.[1]);
+  const n=flatQuantity(t);
   const floors=Number(analysis.candidates.find(c=>c.metric==='level_count')?.expected || levels);
-  if(flats.length===1 && Number.isSafeInteger(n) && n>0 && (Number(units)!==n || !['per_level','total'].includes(unitsScope) || answers.has('scope')) &&
-     !/(?:لكل|في كل|بكل|بالدور|لكل من|اجمال|مجموع|كامل المبنى|لكامل|الدور الواحد|شقق في الدور|per floor|total)/i.test(t)){
+  if(n>0 && (Number(units)!==n || !['per_level','total'].includes(unitsScope) || answers.has('scope'))){
     ask('scope',n+' شقق للمبنى كله أو لكل دور؟','العدد يغيّر توزيع المساحة والمداخل.',
-      [['المبنى كله','عدد الشقق المذكور إجمالي لكامل المبنى','total'],
-       ['كل دور','عدد الشقق المذكور لكل دور','per_level']],{n,floors,required:true});
+      flatScopeOptions,{n,floors,required:true});
   }
   // A short villa request: collect the overall program before asking about
   // the boundary. Never make an optional answer a default or a per-storey count.
@@ -346,7 +372,13 @@ export function reviewBrief(text,{units,unitsScope,levels}={}) {
       if(old!==-1)facts[old]=line;
     }
   }
-  const decisions=conflict?[]:[...answers].map(([id,v])=>names[id]+' — '+v);
+  const decisions=conflict?[]:[...answers].map(([id,v])=>{
+    if(id!=='scope')return names[id]+' — '+v;
+    const perLevel=flatScopeOptions[1][1]===v;
+    if(!perLevel)return 'إجمالي الشقق في المبنى — '+n;
+    const total=Number.isInteger(floors)&&floors>0?'، الإجمالي المتوقع '+(n*floors)+' إذا كانت جميع الأدوار سكنية':'';
+    return 'عدد الشقق في كل دور — '+n+total;
+  });
   return {original,villa,questions,conflict,stale,facts:[...new Set(facts)],warnings,dimensions,decisions,conditions:[...new Set(conditions)]};
 }
 

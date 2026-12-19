@@ -204,3 +204,13 @@ assert.deepEqual(questions(english),['dimensionScope','villaLevels']);
 assert.equal(reviewBrief('A renovation inside a villa 20x25').villa,false);
 assert.equal(reviewBrief('Warehouse beside a villa 20x25').villa,false);
 console.log('PASS separate plot and building sizes, area disagreements, confirmed units and English villa questions');
+
+for(const text of ['عمارة ٣ أدوار فيها ٦ شقق','عمارة ٣ أدوار فيها ٦ شقق، لكل شقة مطبخ','عمارة فيها ٦ شقق في كل شقة غرفتا نوم']){
+  assert.ok(questions(text).includes('scope'),text);
+  assert.match(designOutline(reviewBrief(choose(text,'scope')))[3][1],/إجمالي الشقق في المبنى — 6/);
+}
+assert.match(designOutline(reviewBrief(choose('عمارة ٣ أدوار فيها ٦ شقق','scope',1)))[3][1],/كل دور — 6.*18/);
+for(const text of ['٦ شقق بالمجموع','٦ شقق لكل دور','٦ شقق في كل دور','في كل دور ٦ شقق','٦ شقق إجمالًا',
+  'إجمالي ٦ شقق','٦ شقق لكامل المبنى','بدون ٦ شقق','٣ إلى ٦ شقق','٦٫٥ شقق'])
+  assert.ok(!questions('عمارة ٣ أدوار، '+text).includes('scope'),text);
+console.log('PASS only a flat-count qualifier resolves scope, with totals in the final decisions');

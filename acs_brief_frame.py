@@ -7,7 +7,7 @@ from decimal import Decimal
 import os
 import re
 
-from acs_brief_check import villa_bedrooms
+from acs_brief_check import flat_decision, villa_bedrooms
 
 _STAGES = {
     'read': ('استخرج المتطلبات الصريحة وأسئلة الاستيضاح من الوصف.',
@@ -68,6 +68,15 @@ def frame(stage, brief=''):
     task, role, output = _STAGES[stage]
     total = villa_bedrooms(brief)
     extra = f' إجمالي غرف النوم للفيلا كلها {total}، ولا يتكرر لكل دور.' if total else ''
+    apartments = flat_decision(brief)
+    if apartments:
+        n, scope = apartments
+        if scope == 'unit_count':
+            extra += f' إجمالي الشقق للمبنى بأكمله {n}. وزّع العدد على الأدوار ولا تكرره في كل دور.'
+        else:
+            extra += f' عدد الشقق في كل دور سكني {n}. كرّر العدد في كل دور سكني كما طلب العميل.'
+        if stage == 'design':
+            extra += ' ميّز كل شقة بمعرّف unit_id على جميع غرفها، واترك الأجزاء المشتركة دون معرّف شقة.'
     if isinstance(brief, str) and re.search(
             r'متعدد (?:الاستخدامات|الاستعمالات)|استخدام مختلط|محلات وشقق|تجاري وسكني|mixed[ -]use', brief, re.I):
         extra += (' افصل الاستعمالات بحسب الدور. احسب الأرضي مرة واحدة ضمن العدد الإجمالي للأدوار.'

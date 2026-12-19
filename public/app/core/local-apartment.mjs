@@ -5,6 +5,7 @@ import { withDefaultStairs } from './stairs.mjs';
 import { withContextDetails } from './context-details.mjs';
 import { withDefaultRoof } from './roof.mjs';
 import { apartmentDoorPairs } from './apartment-door-pairs.mjs';
+import { confirmedFlats } from './brief-decisions.mjs';
 import { preview as plotPreview, statedSetbacks } from './plot-rules.mjs';
 import { NEGATION, NOT_NEEDED, flatRooms, roomSizes, statedShapes, statedFeatures, ruledOutWords, floorsKept, briefLevelCap,
   levelCapQuestion, unclearItems, unclearQuestion } from './brief-program.mjs';
@@ -1217,7 +1218,10 @@ function buildRequestedApartment(t,form,options) {
   const totals=new RegExp('(?:ب?اجمالي|مجموع(?:ها)?|المبنى يضم|العماره تضم|(?<![ء-ي])(?<!(?:دور|طابق)(?:\\s+[ء-ي]+)?\\s+)(?:فيها|تضم))\\s*[:=]?\\s*('+unitAmount+')','g');
   // Re-verify 2026-12-09 (N6): «في كل دور شقة واحدة» was told «when the count differs between
   // floors», which it does not; the count asked is named, with the way to a design that has it.
+  const choice=confirmedFlats(options.said);
+  if(choice?.invalid)unsupported('راجع عدد الشقق ونطاقه في الوصف. يلزم اختيار واحد للمبنى كله أو لكل دور.');
   const perFloor=distributions.flatMap(re=>[...t.matchAll(re)].map(m=>numberOfUnits(m[1])));
+  if(choice?.scope==='per_level')perFloor.push(choice.n);
   if(perFloor.some(n=>n!==2)) {
     const counts=[...new Set(perFloor)];
     const asked=counts.length>1?'أعداداً مختلفة من الشقق بين الأدوار':(counts[0]===1?'شقة واحدة':counts[0]+(counts[0]<=10?' شقق':' شقة'))+' في الدور';
@@ -1225,8 +1229,10 @@ function buildRequestedApartment(t,form,options) {
     error.code='LOCAL_APARTMENT_UNSUPPORTED';error.designer=true;
     throw error;
   }
-  const totalsStated=[...t.matchAll(totals)].map(m=>numberOfUnits(m[1]));
-  const unitsStated=totalsStated.length>0||distributions.some(re=>[...t.matchAll(re)].length>0);
+  // «فيها ٢ شقق» is ambiguous until answered. Do not count it again as
+  // a building total after the owner explicitly chose «كل دور».
+  const totalsStated=choice?(choice.scope==='total'?[choice.n]:[]):[...t.matchAll(totals)].map(m=>numberOfUnits(m[1]));
+  const unitsStated=totalsStated.length>0||perFloor.length>0;
   const total=levels===undefined?undefined:totalsStated.find(n=>n!==2*levels);
   if(total!==undefined)
     unsupported('ذكرت '+total+' شقق إجمالاً، وتضع هذه المسودة المجانية شقتين في كل دور ('+2*levels+' شقق في '+levels+' أدوار). حدّد عدد الأدوار أو العدد الإجمالي الصحيح، أو اطلب توزيعاً آخر.');

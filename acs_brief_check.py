@@ -2018,7 +2018,54 @@ _UNITS_FLOOR_FIRST = re.compile(
     + r"(?!\s*(?:[-–—/−]|(?:الي|الى|حتي|او)" + _E + r"))")
 
 
-def _units(reader):
+# The question card labels a quantity already in the owner's text. Keep
+# the original digits as evidence, and use the exact approved answer to
+# distinguish a building total from a count on each occupied storey.
+_SCOPE_ANSWER = re.compile(
+    r"^نطاق الشقق: عدد الشقق المذكور (?:(?P<all>اجمالي لكامل المبني)|لكل دور)\.[ \t]*$", re.M)
+_FLAT_QUANTITY = re.compile(r"(\d+)[ \t]*(?:شقق|شقه|apartments?)" + _E)
+
+
+def _flat_decision(reader):
+    if reader.low.count("نطاق الشقق:") != 1:
+        return None
+    answer = _SCOPE_ANSWER.search(reader.low)
+    counts = list(_FLAT_QUANTITY.finditer(reader.low[:reader.owner_end]))
+    if not answer or len(counts) != 1:
+        return None
+    count = counts[0]
+    before, after = reader.low[max(0, count.start()-50):count.start()], reader.low[count.end():count.end()+50]
+    # A direct clause written later supersedes a stale card. Do not turn
+    # the old answer into a new requirement against the owner's words.
+    if re.search(r"(?:(?:في\s*كل|بكل|لكل|كل)\s+(?:دور|طابق)(?:\s+(?:فيها?|بها?))?"
+                 r"|(?:اجمالي|مجموع)(?: عدد)?(?: الشقق)?|total|per (?:floor|storey))\s*[:=]?\s*$", before) or \
+            re.match(r"\s*(?:(?:في\s*كل|بكل|لكل|كل)\s+(?:دور|طابق)|(?:في |ب|ل)?ال(?:دور|طابق)"
+                     r"|ب?(?:ال)?(?:اجمال|مجموع)|(?:ل|في )?كامل المبني|per (?:floor|storey)|total)", after):
+        return None
+    if (len(count[1]) > 4 or int(count[1]) < 1 or reader.negated(count.start(), count.end())
+            or re.search(r"(?:\d[.,،]|[-–—/−]|(?:الي|او|حوالي|تقريبا|بين)\s+)\s*$", before)):
+        return None
+    return count, "unit_count" if answer["all"] else "unit_count_per_level"
+
+
+def flat_decision(brief):
+    """A number and scope for the designer, never a copied client instruction."""
+    if not isinstance(brief, str) or "نطاق الشقق:" not in brief:
+        return None
+    choice = _flat_decision(_Reader(brief))
+    return (int(choice[0][1]), choice[1]) if choice else None
+
+
+def _units(reader, stated):
+    choice = _flat_decision(reader)
+    if choice:
+        count, metric = choice
+        # Quick generation may already carry the user's confirmed form
+        # counts. The full designer receives the decision in the text.
+        if not stated.intersection(("unit_count", "unit_count_per_level")):
+            label = "إجمالي الشقق" if metric == "unit_count" else "الشقق في كل دور"
+            reader.add(metric, count.start(), count.end(), label, str(int(count[1])), int(count[1]))
+        return
     m = re.search(_B + r"[وب]?(?:(?P<two>شقتين|شقتان)|" + COUNT + r"\s+شقق)\s+(?:في|ب|ل)?\s*كل\s+(?:دور|طابق)" + _E,
                   reader.low) or _UNITS_FLOOR_FIRST.search(reader.low)
     if m:
@@ -3905,7 +3952,7 @@ def _read(brief, stated=(), steps=False):
     _parking(reader)
     _docks(reader)
     _clear_height(reader)
-    _units(reader)
+    _units(reader, said)
     _presence(reader)
     _named_rooms(reader)
     _absent(reader)

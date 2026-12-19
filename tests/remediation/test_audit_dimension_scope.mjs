@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {analyzeBrief, dimensionMentions, plotConflict, roomSizes, statedRooms} from '../../public/app/core/brief-program.mjs';
 import {objectsFromText, warehouseFromText} from '../../public/app/core/viewer.js';
+import {decide,reviewBrief} from '../../public/app/core/brief-decisions.mjs';
+import {apartmentFromBrief} from '../../public/app/core/local-apartment.mjs';
 
 const house = 'بيت ٢٠×٢٥ الشارع شرق، مجلس ومقلط بباب مباشر، بدون سور';
 const privatePath = 'أبي الضيوف يروحون للمقلط بممر خاص، ما أبي باب مباشر ولا مرور بالصالة';
@@ -52,13 +54,69 @@ assert.throws(()=>draw(yard), e=>e.question && e.missing.includes('yard'));
 assert.throws(()=>draw(factory+'، الأرض ٨٠×٦٠ م'), /لا يترك/);
 console.log('PASS warehouse office geometry, capacity, furniture and yard decisions');
 
+const flats='عمارة ٣ أدوار فيها ٦ شقق';
+const [total,each]=reviewBrief(flats).questions.find(q=>q.id==='scope').options.map(([,value])=>decide(flats,'scope',value));
+const local=text=>apartmentFromBrief(text,{width:24,depth:28});
+const six=local(total);
+assert.equal(six.meta.acs_apartment.units_total,6);
+assert.throws(()=>local(each),error=>error.designer&&/6 شقق في الدور/.test(error.message));
+assert.equal(local(each.replace('٦ شقق','٢ شقق')).meta.acs_apartment.units_total,6);
+assert.throws(()=>local(total.replace('٦ شقق','٢ شقق')),/إجمال/);
+assert.throws(()=>local(total+'\n'+each.split('\n')[1]),/نطاق/);
+
 const script = `
 import json, sys
 from copy import deepcopy
 import acs_brief_check as B
 import acs_dwelling_zoning as Z
+import acs_agent_designer as D
+import acs_designer_workspace as DW
+import acs_plan_review as review
 from test_dwelling_zoning import guest_villa, door
-house, private, mixed, spoken, absent, yard = json.load(sys.stdin)
+from test_site_access_contract import sample
+house, private, mixed, spoken, absent, yard, total, each, six = json.load(sys.stdin)
+
+# Count-only counterexample: the same geometry with three identifiers
+# assigned per original dwelling. It is not an 18-flat design proposal.
+eighteen = deepcopy(six)
+for floor in eighteen["floors"].values():
+    for uid in ("west", "east"):
+        units = [r for r in floor["rooms"] if r.get("unit_id")==uid]
+        assert len(units)>=3
+        for i,room in enumerate(units):
+            room["unit_id"]=uid+str(i%3)
+for text,metric,label,match,mismatch in [
+    (total,"unit_count","إجمالي الشقق",six,eighteen),
+    (each,"unit_count_per_level","الشقق في كل دور",eighteen,six)
+]:
+    rows=D.requirements_for(None, brief=text)
+    count,=[r for r in rows if r["metric"]==metric]
+    assert count["expected"]==6 and count["evidence"]=="٦ شقق"
+    assert {"label":label,"shown":"6"} in DW.held_rows({"action":"design_rows","brief":text})
+    assert not review._program(match,text,rows)
+    issue,=review._program(mismatch,text,rows)
+    assert issue["code"]=="REQUIREMENT_MISMATCH" and issue["requirement_id"]==count["id"]
+print("PASS confirmed apartment scope reaches local builder, paid confirmation and unit-count review")
+
+old=sample()
+old['floors']['top']=deepcopy(old['floors']['home'])
+old['levels'][1]['template']='top'
+kitchen=dict(id='k1',name='مطبخ',role='kitchen',rect=[3,12,5.95,5.70],wall_t=.2,doors=[],windows=[])
+old['floors']['home']['rooms'].append(kitchen)
+words='فيلا دورين فيها مطبخ صافي ٥٫٧٥ × ٥٫٥٠، بدون مسبح'
+original=B.extract(words)
+before=deepcopy(original)
+new=deepcopy(old)
+new['site']['features'].append(dict(id='pool',name='مسبح',kind='pool',rect=[10,13,3,4]))
+assert B.clear_room_size(kitchen,old)==(5.75,5.5)
+assert not B.check(old,original,words)[0] and B.check(new,original,words)[0]
+edit,rows,changes=B.follow_chat_request(old,new,words,original,'أضف مسبحاً فقط ولا تغير المطبخ')
+assert len(changes)==1 and before==original and rows[:2]==original[:2]
+assert not B.check(new,rows,edit)[0]
+new['floors']['home']['rooms'][-1]['rect'][2:]=[5.75,5.5]
+issue,=B.check(new,rows,edit)[0]
+assert issue['requirement_id']==rows[1]['id'] and '5.55 × 5.3' in issue['message']
+print("PASS clear kitchen size, original pool exclusion, scoped edit and thickness counterexample")
 assert B.brief_plot(spoken)["sides"] == [20,25]
 assert B.brief_plot(yard)["sides"] == [80,60]
 for text in ("أرضي ٢٠×٢٥م", "plot 20x25m", "plot 2000x2500 cm", "أرض ٢٠٠٠٠×٢٥٠٠٠ مم"):
@@ -122,7 +180,7 @@ assert not any(r['metric']==B.ABSENT_METRIC for r in B.rows_for(after,new_text))
 print('PASS server evidence, door pair, private path, retained bedroom count and revision identity')
 `;
 const result=spawnSync('python3',['-c',script],{
-  input:JSON.stringify([house,privatePath,mixed,spoken,absent,yard]),encoding:'utf8',
+  input:JSON.stringify([house,privatePath,mixed,spoken,absent,yard,total,each,six]),encoding:'utf8',
   cwd:new URL('../../',import.meta.url),env:{...process.env,ACS_ENV:'test',PYTHONPATH:'.:tests/remediation'}
 });
 assert.equal(result.status,0,result.stderr);
