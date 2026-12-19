@@ -7,6 +7,8 @@ from decimal import Decimal
 import os
 import re
 
+from acs_brief_check import villa_bedrooms
+
 _STAGES = {
     'read': ('استخرج المتطلبات الصريحة وأسئلة الاستيضاح من الوصف.',
              'قارئ متطلبات، دون توليد تصميم.',
@@ -18,17 +20,6 @@ _STAGES = {
 
 
 _DECISION = re.compile(r'^نطاق القياس: (الأرض|المبنى) ([0-9]{1,5}(?:\.[0-9]{1,6})?) × ([0-9]{1,5}(?:\.[0-9]{1,6})?) م\.$', re.M)
-
-
-_BEDROOMS = re.compile(r'^إجمالي غرف النوم: ([1-9][0-9]{0,3}) (?:غرفة|غرف) نوم\.$', re.M)
-
-
-def villa_bedrooms(brief):
-    """Only a single, intact answer from the whole-villa question."""
-    if not isinstance(brief, str) or brief.count('إجمالي غرف النوم:') != 1:
-        return None
-    match = _BEDROOMS.search(brief)
-    return int(match[1]) if match else None
 
 
 def measurement(brief):

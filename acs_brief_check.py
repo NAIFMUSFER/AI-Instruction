@@ -22,7 +22,6 @@ import math
 import re
 from pathlib import Path
 
-from acs_brief_frame import villa_bedrooms
 from acs_site_features import NOT_CAR_WORDS, PARKING_WORDS
 
 # Everyday Saudi words for rooms, counts and capacity (G-33, G-04): «مشب»، «مغاسل»، «مطبخ
@@ -1535,6 +1534,17 @@ def _total_said(low, g):
 # A singular guest *bedroom* with its own bath on another storey is
 # additional to that storey's numbered bedrooms. A majlis is not a bedroom.
 _GUEST_SLEEP = re.compile(r"(?<![\w])[وب]?(?:ال)?غرفه\s+(?:ال)?ضيف\s+(?:بحمام(?:ها)?|مع\s+حمام)(?![\w])")
+
+
+_BEDROOMS = re.compile(r'^إجمالي غرف النوم: ([1-9][0-9]{0,3}) (?:غرفة|غرف) نوم\.$', re.M)
+
+
+def villa_bedrooms(brief):
+    """Only a single, intact answer from the whole-villa question."""
+    if not isinstance(brief, str) or brief.count('إجمالي غرف النوم:') != 1:
+        return None
+    match = _BEDROOMS.search(brief)
+    return int(match[1]) if match else None
 
 
 def _bedrooms(reader, level, groups):
