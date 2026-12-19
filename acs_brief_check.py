@@ -1259,8 +1259,15 @@ def _counted(reader):
                     continue
                 if family in ("bedroom", "majlis", "kitchen", "living") and words:
                     words = []    # «غرف نوم للأبناء»: the family is counted whole
+                level = reader.level_at(m.start())
+                # A continuous brief may introduce each floor in its own clause.
+                # Two offices downstairs do not exclude a manager's office upstairs.
+                if family == "office":
+                    clause = reader.low[_sentence_of(reader.low, m.start())[0]:m.start()]
+                    if not re.search(r"اجمالي|مجموع|في المبني|المبني كله", clause):
+                        level = dict(_HEADERS).get(_inline_floor(reader.low, m.start()), level)
                 reader.add("stated_room_count", m.start(), m.end("noun") if wide else m.end(), _PLURAL[family], str(n), n,
-                           marks=wide, family=family, level=reader.level_at(m.start()))
+                           marks=wide, family=family, level=level)
 
 
 # ── kitchens named apart (plan B8, G-20) ─────────────────────────────────────
@@ -4627,6 +4634,13 @@ def _measure(model, row, used, brief):
                             "حدّد العدد الذي تريده؛ هذه ملاحظة لا تمنع الاعتماد." % (
                                 expected, sum(uses.values()), _dock_split(uses), found)), found
         if found != expected:
+            site = model.get("site")
+            if not found and isinstance(site, dict) and any(
+                    isinstance(item, dict) and item.get("kind") == "dock" and _rect(item)
+                    for item in site.get("features") or []):
+                return "mismatch", ("أرصفة التحميل: طلبتَ %s. يظهر رصيف في مخطط الموقع، لكن لا يوجد "
+                                    "باب تحميل مسجّل له في المبنى. اربط الرصيف بباب التحميل." %
+                                    (dock_shown(expected, uses) if uses else expected)), found
             return "mismatch", "أرصفة التحميل: طلبتَ %s، وفي التصميم %d." % (
                 dock_shown(expected, uses) if uses else expected, found), found
         built = docks_by_use(model) if uses else None

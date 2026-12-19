@@ -136,6 +136,32 @@ class BusinessBriefs(unittest.TestCase):
         for text in ("صالة مستطيلة عرضها ٣٢ م وعمقها ٤٥ م", "أرض عرضها ٣٢ م ومخزن عمقه ٤٥ م"):
             self.assertIsNone(brief.brief_plot(text))
 
+    def test_offices_scope_and_approval(self):
+        text = ("مبنى مكاتب دورين. الأرضي استقبال وقاعة اجتماعات ومكتبان مغلقان وحمام مهيأ. "
+                "الأول مساحة عمل مفتوحة ومكتب مدير.")
+        row, = [r for r in brief.extract(text) if r.get("family") == "office"]
+        self.assertEqual(row["level"], 0)
+        self.assertIn({"label": "عدد المكاتب في الدور الأرضي", "shown": "2"},
+                      designer.held_rows({"action": "design_rows", "brief": text}))
+        room = {"role": "office", "name": "مكتب", "rect": [0, 0, 5, 5]}
+        b = {"levels": [{"index": 0, "template": "g"}, {"index": 1, "template": "f"}],
+             "floors": {"g": {"rooms": [room, room]}, "f": {"rooms": [room]}}}
+        self.assertEqual(brief._measure(b, row, set(), text), ("ok", "", 2))
+        b["floors"]["g"]["rooms"].pop()
+        self.assertEqual(brief._measure(b, row, set(), text)[0], "mismatch")
+        for s, level in (("مبنى مكاتب فيه مكتبان", None), ("الأول مكتبان", 1),
+                         ("الأرضي استقبال، والإجمالي مكتبان", None)):
+            r, = [r for r in brief.extract(s) if r.get("family") == "office"]
+            self.assertEqual(r.get("level"), level)
+
+    def test_site_apron_alone_is_not_a_loading_door(self):
+        row = {"metric": "stated_dock_count", "expected": 1}
+        b = {"site": {"features": [{"kind": "dock", "rect": [11, 9, 6, 3]}]}}
+        status, message, count = brief._measure(b, row, set(), "")
+        self.assertEqual((status, count), ("mismatch", 0))
+        self.assertIn("باب تحميل", message)
+        self.assertNotIn("باب تحميل", brief._measure({}, row, set(), "")[1])
+
     def test_single_floor_after_the_plot_or_street(self):
         for text in ("فرع بنك على أرض عرضها ٢٤ م وعمقها ٢٩ م، شارع شرقي ٢٠ م. دور أرضي.",
                      "معرض سيارات على أرض ٣٢ × ٣٨ م والشارع جنوبي بعرض ٣٠ م. دور أرضي بواجهة زجاجية.",

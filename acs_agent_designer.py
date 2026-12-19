@@ -611,6 +611,11 @@ A room name or capacity by itself is not a layout. Draw requested items to
 scale in their rooms with aisles, including seats, service counters, display
 vehicles and work bays when requested. For a mosque allow shoe storage
 outside prayer rows. Report capacity that cannot be demonstrated as unverified.
+In schools distinguish toilet_staff from toilet_students with separate rooms.
+For a requested loading dock include a matching exterior dock in the receiving
+or shipping room's docks list (id, edge, offset, width, height, count, use).
+A site apron alone is not a loading door. Keep the truck court clear and
+explain any height allowance between clear storage and the roof structure.
 State street_width_m and the street side. When the frontage runs north to
 south, explain how frontage and depth map to x and z in meta.assumptions.
 Every room carries a "doors" list and a "windows" list (empty when it has none).

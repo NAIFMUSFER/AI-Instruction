@@ -40,7 +40,8 @@ class Transport(unittest.TestCase):
     def test_job_can_only_reduce_the_openai_allowance(self):
         brief = "أريد فيلا من دورين على أرض ٢٠ × ٢٥"
         instructions = OD.request(brief)["instructions"]
-        for rule in ("5.5 m perpendicular", "unit_id", "clear landings", "shoe storage", "counted equipment"):
+        for rule in ("5.5 m perpendicular", "unit_id", "clear landings", "shoe storage", "counted equipment",
+                     "toilet_staff", "docks list"):
             self.assertIn(rule, instructions)
         limited = OD.request(brief, max_cents=53)
         self.assertLessEqual((len(OA.encode(limited)) + 2048)*8 + limited["max_output_tokens"]*40, 530000)

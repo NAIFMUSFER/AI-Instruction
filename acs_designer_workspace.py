@@ -467,6 +467,8 @@ def held_rows(command):
             shown = "%g" % row["expected"] + ("" if metric == "level_count" else " م")
         else:
             label, shown = str(row.get("label") or "").strip(), str(row.get("shown") or "").strip()
+        if metric == "stated_room_count" and row.get("family") == "office" and type(row.get("level")) is int:
+            label += " في " + BC._floor_name(row["level"])
         if label and shown:
             # A curved or angled shape is drawn straight, and an element ACS does not draw
             # yet is not drawn (acs_brief_check._shapes, _features); neither holds the design
