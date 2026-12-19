@@ -1367,6 +1367,7 @@ jobs:
             tests/remediation/test_guest_dxf_import.cjs \
             tests/remediation/test_guest_intro.cjs \
             tests/remediation/test_cube_entry.cjs \
+            tests/remediation/test_presentation_board_browser.cjs \
             tests/remediation/test_pwa_install.cjs \
             tests/remediation/test_free_draft_honesty_browser.cjs \
             tests/remediation/test_guest_brief_transfer.cjs \
