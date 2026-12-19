@@ -1290,6 +1290,8 @@ jobs:
             tests/remediation/test_designer_model_view.mjs \
             tests/remediation/test_member_studio_panel.mjs \
             tests/remediation/test_presentation_integrity.mjs \
+            tests/remediation/test_guest_floor_plan.mjs \
+            tests/remediation/test_guest_cutaway.mjs \
             tests/remediation/test_design_status.mjs \
             tests/remediation/test_type_scope_ui.mjs \
             tests/remediation/test_type_review_words.mjs \
