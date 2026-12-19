@@ -270,7 +270,7 @@ async function runNoBrief(browser,dir,width){
 }
 
 async function run(browser,dir,width){
-  const {context,page,errors,bodies,snap}=await signIn(browser,width,'قراءة مخطط '+width);
+  const {context,page,errors,bodies,sources,snap}=await signIn(browser,width,'قراءة مخطط '+width);
   await page.locator('#cwType').selectOption('residential');
   await page.locator('#cwBrief').fill('قراءة مخطط فيلا سكنية من دورين من ملفي.');
   await page.locator('#cwWidth').fill('20');await page.locator('#cwDepth').fill('25');await page.locator('#cwLevels').fill('1');
@@ -428,6 +428,30 @@ async function run(browser,dir,width){
   // The length as the page keeps it once typed (its digits written in Latin).
   ok(await page.locator('#cwSourceScale').inputValue()==='known'&&['٥٫٥','5.5'].includes(await page.locator('#cwScaleMeters').inputValue())
      &&await page.locator('#cwScaleKnown').getAttribute('hidden')===null,'the known length comes back with its kind after a reload');
+  await page.locator('#cwSavedSource option').nth(1).waitFor({state:'attached'});
+  const keptPages=await page.locator("#cwSavedSource option").evaluateAll(opts=>opts.map(el=>el.value).sort());
+  // Saved pages are optional for a text project. A list outage is recoverable
+  // locally and must not erase a saved scale or force a second upload.
+  let drops=0;
+  await page.route('**/workspace/plan-source',route=>{
+    const q=route.request();
+    if(q.method()==='POST'&&q.postDataJSON()?.action==='list'&&drops++===0)return route.abort();
+    return route.fallback();
+  });
+  await page.reload();
+  await page.locator('[data-step="1"]').click();
+  await page.locator('#cwRetrySources').waitFor({state:'visible'});
+  ok((await page.locator('#cwScaleLabel').inputValue())==='عرض المجلس'&&await page.locator('#cwSourceNorth').inputValue()==='arrow',
+     'a second reload keeps the dimensions and north even if the list is offline');
+  ok(!(await page.locator('#cwStatus').innerText()).includes('تعذّر'),'the entire project is not reported as failed');
+  await page.locator('#cwScaleLabel').fill('عرض المجلس بعد المراجعة');
+  const priorWrites=sources.length;
+  await page.locator('#cwRetrySources').click();
+  await page.locator('#cwRetrySources').waitFor({state:'hidden'});
+  const recovered=await page.locator('#cwSavedSource option').evaluateAll(opts=>opts.map(el=>el.value).sort());
+  ok(drops===2&&sources.length===priorWrites&&JSON.stringify(keptPages)===JSON.stringify(recovered),
+    'a single retry recovers only the remaining saved files without writing');
+  ok(await page.locator('#cwScaleLabel').inputValue()==='عرض المجلس بعد المراجعة','retry preserves newer input');
   ok(errors.length===0,'no page errors: '+errors.join(' | '));
   await context.close();
 }
