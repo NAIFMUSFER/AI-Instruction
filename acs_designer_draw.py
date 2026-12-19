@@ -2388,7 +2388,8 @@ def d_levels(design):
 
 # ── plans.dxf ────────────────────────────────────────────────────────────────
 DXF_LAYERS = (("A-WALL", 7), ("A-DOOR", 30), ("A-GLAZ", 5), ("A-STAIR", 8), ("A-AREA-IDEN", 3),
-              ("A-ANNO-DIMS", 2), ("A-ANNO-TEXT", 1), ("A-SITE", 94), ("A-FURN", 8), ("A-EQPM", 5))
+              ("A-ANNO-DIMS", 2), ("A-ANNO-TEXT", 1), ("A-SITE", 94))
+ITEM_LAYERS = {"A-FURN": 8, "A-EQPM": 5}
 DXF_GAP_M = 6.0            # between two floors' blocks on the drawing
 
 
@@ -2515,7 +2516,11 @@ def write_dxf(design, path):
         for room in floor.rooms:
             for key, _, _ in ITEMS:
                 for _, (x, z, w, depth) in item_boxes(floor, room, key):
-                    loop(block, x, z, x + w, z + depth, "A-EQPM" if key in ("racks", "stations") else "A-FURN")
+                    layer = "A-EQPM" if key in ("racks", "stations") else "A-FURN"
+                    # Empty layers change every later DXF handle, even on an unfurnished plan.
+                    if layer not in doc.layers:
+                        doc.layers.add(layer, color=ITEM_LAYERS[layer])
+                    loop(block, x, z, x + w, z + depth, layer)
         for o in floor.openings:
             along_x = o["axis"] == "x"
             a, b, f = o["a"], o["b"], o["fixed"]
