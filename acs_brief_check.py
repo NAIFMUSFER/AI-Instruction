@@ -22,6 +22,7 @@ import math
 import re
 from pathlib import Path
 
+from acs_brief_frame import villa_bedrooms
 from acs_site_features import NOT_CAR_WORDS, PARKING_WORDS
 
 # Everyday Saudi words for rooms, counts and capacity (G-33, G-04): «مشب»، «مغاسل»، «مطبخ
@@ -357,7 +358,7 @@ _LISTED = re.compile(r"[،,:؛;\n]\s*$|\n\s*[-•*]\s*$")
 # FV-1 follow-up, 2026-12-09).
 # Likewise «صالة عائلية ودرج 4.1 × 3.4 م» is the stair's size and «مطبخ وطاولة خدمة وغسيل
 # 2.2 × 1.8 م» the laundry's (study corpus 2026-12-10), and «ومطبخ ومسبح 5×10» the pool's (FB-05, D1-08).
-_GAP_JOINS_ROOM = (r"\sو\s*(?:[^\s\d]+\s+)?(?:غرف|مجلس|مجالس|صال|مطبخ|مقلط|جناح|ماستر|مكتب|مستودع|مخزن"
+_GAP_JOINS_ROOM = (r"\s(?:مع\s+|و\s*)(?:ال)?مغاسل(?!\w)|\sو\s*(?:[^\s\d]+\s+)?(?:غرف|مجلس|مجالس|صال|مطبخ|مقلط|جناح|ماستر|مكتب|مستودع|مخزن"
                    r"|دور(?:ه|تا|تي|تان|تين|ات)\s+(?:ال)?مياه|حمام|درج|ممر|غسيل|مسبح)")
 # «صالة معيشة وطعام لـ8 أشخاص 8 × 5 م»: who a room seats is no size (study corpus 2026-12-10).
 _SEATS = r"ل\s*\d{1,3}\s+(?:اشخاص|شخص|افراد|فرد)(?![\w])"
@@ -767,6 +768,28 @@ def _levels(reader, stated):
     if extra_level(reader.low, above=True):
         return
     found = _found_levels(reader.low, reader.low[start:end])
+    # A short project title often precedes the lot and floor count. Only
+    # consider a floor clause directly after the measured site, never a
+    # later description of a wing, annex or room.
+    if not found and not reader.steps:
+        plot = next((r for r in reader.rows if r["metric"] == "stated_plot_m"), None)
+        if plot and not plot.get("not_rectangle"):
+            from bisect import bisect_left
+            at = bisect_left(reader.where, plot["source_span"]["end"])
+            tail = reader.low[at:]
+            clause = re.match(r"\s*(?:م(?:تر)?|بالمتر)?\s*[،,؛]\s*([^،,؛.\n]{1,40})", tail)
+            if clause:
+                floor = clause[1].strip()
+                found.extend((at + clause.start(1) + a, at + clause.start(1) + b, n)
+                             for a, b, n in _found_levels(reader.low, floor)
+                             if a == 0 and floor[b:].strip() in ("", "فقط"))
+    # The villa question is appended after the entire description. Other
+    # sentences can describe a guest wing rather than the building.
+    if not reader.steps and reader.brief.count("أدوار الفيلا:") == 1:
+        answer = re.search(r"^ادوار الفيلا: (دور واحد|دوران|[1-9][0-9]{0,3} (?:ادوار|دور))\.$", reader.low, re.M)
+        if answer:
+            found.extend((answer.start(1) - start + a, answer.start(1) - start + b, n)
+                         for a, b, n in _found_levels(reader.low, answer[1]))
     if found and len({n for _, _, n in found}) == 1:
         s, e, n = min(found)
         reader.add("level_count", start + s, start + e, "عدد الأدوار", str(n), n)
@@ -934,6 +957,20 @@ def deed_sides(brief):
             "evidence": brief[where[first]:where[last - 1] + 1]}
 
 
+# Keep width first even when the client says the depth first. Both
+# dimensions must belong to the same plot and explicitly be in metres.
+_LABELLED_PLOTS = tuple(re.compile(
+    _B + prefix + r"\s*(?P<" + first + ">" + NUM + r")\s*(?:متر|م)\s*[،,]?\s*و\s*"
+    + second + r"\s*(?P<" + ("b" if first == "a" else "a") + ">" + NUM
+    + r")\s*(?:متر|م)(?![\w²]|\s*مربع)")
+    for prefix, first, second in (
+        (r"(?:الارض|القطعه|قطعه الارض)\s+عرضها", "a", "عمقها"),
+        (r"(?:الارض|القطعه|قطعه الارض)\s+عمقها", "b", "عرضها"),
+        (r"عرض (?:الارض|القطعه)", "a", "عمقها"),
+        (r"عمق (?:الارض|القطعه)", "b", "عرضها"),
+    ))
+
+
 def _plot(reader, stated):
     # Both sides held (the step ١ fields, plot_conflict keeping them to the brief's plot):
     # nothing to read. One side alone leaves the plot to be read, so its other side is held.
@@ -957,6 +994,10 @@ def _plot(reader, stated):
                    if not re.search(r"(?:دور|طابق)\s+$", reader.low[max(0, pair.start()-16):pair.start()])), None)
     if direct and (m is None or direct.start() < m.start()):
         m = direct
+    for pattern in _LABELLED_PLOTS:
+        labelled = pattern.search(reader.low)
+        if labelled and not reader.negated(labelled.start()) and (not m or labelled.start() < m.start()):
+            m = labelled
     if m:
         a, b = _plot_value(m.group("a")), _plot_value(m.group("b"))
         end, feet, said = m.end(), _FEET.match(reader.low, m.end()), ""
@@ -1496,6 +1537,22 @@ _GUEST_SLEEP = re.compile(r"(?<![\w])[وب]?(?:ال)?غرفه\s+(?:ال)?ضيف\
 
 def _bedrooms(reader, level, groups):
     low = reader.low
+    # The villa answer is a building total. A smaller count in a floor
+    # description is a subset. Competing whole-building numbers still need
+    # clarification. Keep evidence anchored to the actual answer.
+    if level is None and not reader.steps:
+        total = villa_bedrooms(reader.brief)
+        if total:
+            answer = next((g for g in groups if g.n == total and low[:g.start].endswith("اجمالي غرف النوم: ")), None)
+            if answer:
+                partial = [g for g in groups if g is not answer]
+                def on_floor(g):
+                    line = low[_sentence_of(low, g.start)[0]:g.start]
+                    return _inline_floor(low, g.start) or re.search(
+                        r"(?<!\w)و?في (?:ال(?:دور|طابق) )?ال(?:ارضي|اول|ثاني|ثالث|علوي)(?!\w)", line)
+                if (sum(g.n for g in partial) <= total and
+                        all(on_floor(g) and not _total_said(low, g) for g in partial)):
+                    return total, None, answer.start, answer.end
     more = [g for g in groups if _OTHER_QUAL.match(low[g.end:g.end + 30])]          # «… أخرى»
     counts = [g for g in groups if g not in more]
     # A bedroom named inside a numbered group, even one set aside as a stated size's
@@ -3700,6 +3757,31 @@ def unread_items(brief, rows=()):
     return out[:UNREAD_LISTED]
 
 
+_EXCLUSION = re.compile(r"(?<!\w)لا\s+تضف\s+[^.،,؛;!؟\n]{1,100}(?=[.،,؛;!؟\n]|$)")
+
+
+def unread_exclusions(brief, rows):
+    """Surface an explicit exclusion that isn't covered by an absence rule.
+    This is advisory only and cannot make a brief eligible for paid design."""
+    if not isinstance(brief, str) or not brief or not rows:
+        return []
+    spans = [r["source_span"] for r in rows if isinstance(r, dict)
+             and r.get("metric") == ABSENT_METRIC and isinstance(r.get("source_span"), dict)]
+    out = []
+    for m in _EXCLUSION.finditer(brief):
+        if any(isinstance(s.get("start"), int) and isinstance(s.get("end"), int)
+               and m.start() <= s["start"] < s["end"] <= m.end()
+               and not brief[s["end"]:m.end()].strip() for s in spans):
+            continue
+        item = {"label": m.group().strip(), "unread": True,
+                "shown": "يصل هذا الاستثناء إلى المصمم. راجع غياب العنصر في المخطط يدويًا قبل الاعتماد."}
+        if item not in out:
+            out.append(item)
+        if len(out) >= UNREAD_LISTED:
+            break
+    return out
+
+
 def not_done(rows, model=None, brief="", drawing=False):
     """What ACS will not do from the owner's request, in his words: [{"label", "shown"}],
     once per element, from requirement rows (a shape drawn straight, an element not drawn).
@@ -3709,7 +3791,7 @@ def not_done(rows, model=None, brief="", drawing=False):
     With ``brief``, the sizes and areas no row read follow (unread_items)."""
     out = _not_done(rows, model, brief, drawing)
     seen = {plain(r["label"]) for r in out}
-    for item in unread_items(brief, rows):
+    for item in unread_items(brief, rows) + unread_exclusions(brief, rows):
         if plain(item["label"]) not in seen and len(out) < 16:
             out.append(item)
     return out
