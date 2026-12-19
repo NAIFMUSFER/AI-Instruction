@@ -201,6 +201,15 @@ class StatedCounts(unittest.TestCase):
             "REQUIREMENT_MISMATCH", "عدد الغرف الفندقية: طلبتَ 80، والمرسوم في التصميم 0 من 80؛ ينقص 80. "
                                     "صحّح التصميم أو غيّر طلبك قبل الاعتماد.")])
 
+    def test_named_guest_bedrooms_are_counted_once_per_room(self):
+        hotel = [dict(room(i, "bedroom", "غرفة النزلاء ١٠١ المهيأة", 3 * i), unit_id="R" + str(i))
+                 for i in range(3)]
+        hotel.extend([dict(room(3, "entrance", "مدخل غرفة النزلاء", 9), unit_id="R0"),
+                      dict(room(4, "bedroom", "غرفة العاملين", 12), unit_id="staff"),
+                      room(5, "bedroom", "غرفة النزلاء", 15)])
+        self.assertEqual(findings("فندق 3 غرف فندقية", hotel), [])
+        self.assertTrue(findings("فندق 4 غرف فندقية", hotel))
+
     def test_the_designers_role_names_are_counted(self):
         hotel = [room(1, "guest_room", "غرفة 101"), room(2, "suite", "جناح", 3), room(3, "hotel_room", "غرفة", 6)]
         self.assertEqual(findings("فندق 3 غرف فندقية", hotel), [])

@@ -620,12 +620,21 @@ scale in their rooms, clear of door swings and aisles. Include seats, service co
 vehicles and work bays when requested. For a mosque allow shoe storage
 outside prayer rows. Report capacity that cannot be demonstrated as unverified.
 In schools distinguish toilet_staff from toilet_students with separate rooms.
+In hotels use guest_room or suite for guest accommodation, not bedroom.
+Give each guest room and its private bathroom the same unique unit_id,
+with a direct connecting door. Use toilet_male or toilet_female for public
+WCs as appropriate. Give the entry lobby a real exterior pedestrian door.
+For public buildings plan independent separated pedestrian exits. Vehicle
+doors do not count. Bank service counters are furniture at a staffed
+interface, never windows in internal walls.
 For a requested loading dock include a matching exterior dock in the receiving
 or shipping room's docks list (id, edge, offset, width, height, count, use).
 A site apron alone is not a loading door. Keep the truck court clear and
 explain any height allowance between clear storage and the roof structure.
-State street_width_m and the street side. When the frontage runs north to
-south, explain how frontage and depth map to x and z in meta.assumptions.
+State street_width_m and the street side. Explicit plot width (عرض الأرض)
+is site.w along x, explicit depth (عمق الأرض) is site.d along z. Do not
+swap those values for an east or west street. If only frontage is given,
+map that street length to its actual axis. Explain in meta.assumptions.
 Every room carries a "doors" list and a "windows" list (empty when it has none).
 A stair or lift room carries "core_id": the same id and the same rect on every
 floor it serves. In a warehouse or factory every room states "walls": "full" for
