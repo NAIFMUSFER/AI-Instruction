@@ -1,7 +1,8 @@
 // Local, revision-bound presentation. Geometry and room identities always come from the model.
 // AI stills, if individually confirmed, replace only the corresponding presentation photograph.
 import {roleName} from '../core/plan-labels.mjs';
-import {renderGuestFloorSVG} from './guest-floor-plan.mjs';
+import {boardPins,renderGuestFloorSVG} from './guest-floor-plan.mjs';
+import {gradeLevel} from '../core/site-plan.mjs';
 
 const roles={
   entrance:'Entrance',lobby:'Lobby',foyer:'Foyer',reception:'Reception',living:'Living Room',living_room:'Living Room',
@@ -78,17 +79,18 @@ export function roomCamera(room,angle){
   const axial=w>d?[[x+.4,z+d/2],[x+w-.4,z+d/2]]:[[x+w/2,z+.4],[x+w/2,z+d-.4]];
   const extra=[];
   for(const i of [.21,.35,.5,.65,.79])for(const j of [.21,.35,.5,.65,.79])extra.push([x+w*i,z+d*j]);
-  const a=[...axial,...corners,...extra].find(available);
+  const focus=items.slice().sort((p,q)=>q[2]*q[3]-p[2]*p[3])[0];
+  const target=focus?[focus[0]+focus[2]/2,focus[1]+focus[3]/2]:[x+w/2,z+d/2];
+  const distance=([i,j])=>Math.hypot(i-target[0],j-target[1]);
+  // Compare both ends before picking an axis. Facing the largest item
+  // from its nearest side can leave the lens looking at a blank panel.
+  const a=[...axial.sort((p,q)=>distance(q)-distance(p)),...corners.sort((p,q)=>distance(q)-distance(p)),...extra].find(available);
   if(!a)return null;
   const length=([i,j])=>Math.hypot(i-a[0],j-a[1]);
   const pos=angle==='B'?[...corners,...extra].filter(p=>available(p)&&length(p)>.5).sort((p,q)=>length(q)-length(p))[0]:a;
   if(!pos)return null;
-  const focus=items.slice().sort((p,q)=>q[2]*q[3]-p[2]*p[3])[0];
   let center=[x+w/2,z+d/2];
-  if(angle==='A'&&focus){
-    const target=[focus[0]+focus[2]/2,focus[1]+focus[3]/2];
-    if(length(target)>.8)center=target;
-  }
+  if(angle==='A'&&focus&&length(target)>.8)center=target;
   if(Math.hypot(pos[0]-center[0],pos[1]-center[1])<.2)center=corners[0];
   return {pos,center};
 }
@@ -96,33 +98,62 @@ export function roomCamera(room,angle){
 // A saved designer item can be a plain cuboid in the viewer. Detail only
 // recognised existing items. Never generate a room layout, move a centre,
 // fill a gap or touch the geometry of an approved file.
-export function boardFurnishings(level,rows,y,meshes,build){
-  const lookup=new Map(meshes.filter(m=>m.visible).map(m=>[m.name,m]));
+export function furnitureDetails(level,rows,y,meshes,visibleOnly=true){
+  const lookup=new Map();
+  for(const mesh of meshes){
+    // A duplicate name cannot safely identify a piece to hide.
+    lookup.set(mesh.name,lookup.has(mesh.name)?null:mesh);
+  }
   const hide=[],rooms=[];
   for(const r of rows){
-    if(!r.centred)continue;
+    if(!r.centred||!valid(r.rect)||!Array.isArray(r.furniture)||!finite(y))continue;
     const [x,z,w,d]=r.rect,items=[];
-    for(const [i,item] of (r.furniture||[]).entries()){
+    const tables=r.furniture.filter(a=>a&&['table','desk','dining_table','counter'].includes(a.kind)&&finite(a.x)&&finite(a.z));
+    for(const [i,item] of r.furniture.entries()){
+      if(!item||item.rot||item.form||item.rect||![item.x,item.z,item.w,item.d,item.h].every(finite))continue;
       const mesh=lookup.get('FURN|F'+level.index+'|'+r.id+'|'+(item.name||'obj')+i);
-      if(!mesh||mesh.userData.acs_approved||item.rot||![item.x,item.z,item.w,item.d,item.h].every(finite))continue;
+      if(!mesh||visibleOnly&&!mesh.visible||mesh.userData?.acs_approved)continue;
       let {w:width,d:depth,h,kind}=item;
       if(Math.min(width,depth,h)<.22||Math.max(width,depth,h)>8)continue;
+      if(item.x<width/2-.001||item.z<depth/2-.001||item.x+width/2>w+.001||item.z+depth/2>d+.001)continue;
+      const pos=mesh.position,box=mesh.geometry?.parameters;
+      if(pos&&Math.max(Math.abs(pos.x-x-item.x),Math.abs(pos.z-z-item.z),Math.abs(pos.y-y-h/2))>.001)continue;
+      if(box&&Math.max(Math.abs(box.width-width),Math.abs(box.depth-depth),Math.abs(box.height-h))>.001)continue;
       let rot=0;
       if(kind==='sofa'){
         if(width<depth){[width,depth]=[depth,width];rot=item.x<w/2?Math.PI/2:-Math.PI/2;}
         else if(item.z>d/2)rot=Math.PI;
-        if(width<.7||depth<.56)continue;
-      }else if(kind==='bed'||kind==='bed_single'){
+        if(width<.7||depth<.56||h<.38)continue;
+      }else if(['bed','bed_single','single_bed','double_bed'].includes(kind)){
+        if(depth<1.6&&width>=1.6){[width,depth]=[depth,width];rot=item.x<w/2?Math.PI/2:-Math.PI/2;}
+        else if(item.z>d/2)rot=Math.PI;
         if(depth<1.6||width<.85)continue;
-        kind='bed';width-=.14; // allow for the headboard inside the saved width
-        if(item.z>d/2)rot=Math.PI;
-      }else if(['table','coffee_table','dining_table'].includes(kind))kind='table';
+        kind='bed';
+      }else if(kind==='chair'){
+        // Infer the front only if the source has no orientation. A quarter
+        // turn must swap the local dimensions so the world footprint stays put.
+        const nearest=tables.reduce((best,t)=>!best||Math.hypot(t.x-item.x,t.z-item.z)<Math.hypot(best.x-item.x,best.z-item.z)?t:best,null);
+        if(item.rot==null&&nearest){
+          const dx=nearest.x-item.x,dz=nearest.z-item.z;
+          if(Math.abs(dx)>Math.abs(dz)){rot=Math.sign(dx)*Math.PI/2;[width,depth]=[depth,width];}
+          else if(dz<0)rot=Math.PI;
+        }
+        kind='measured_chair';
+      }else if(['table','coffee_table','dining_table','desk','workbench','prep_table'].includes(kind))kind='table';
+      else if(['counter','reception_counter','buffet_counter','prep_counter','cabinet','wardrobe','nightstand'].includes(kind))kind='measured_case';
+      else if(kind==='bench'&&h>=.28)kind='bench';
       else continue;
-      hide.push(mesh);items.push({kind,x:item.x,z:item.z,w:width,d:depth,h,rot,given:true});
+      hide.push(mesh);items.push({kind,x:item.x,z:item.z,w:width,d:depth,h,rot,given:true,measured:true});
+      if(hide.length>180)return null;
     }
     if(items.length)rooms.push({room:{id:r.id,level:level.index,x,y,z,w,d},items});
   }
-  if(!hide.length||hide.length>180)return null;
+  return hide.length?{rooms,hide}:null;
+}
+export function boardFurnishings(level,rows,y,meshes,build){
+  const details=furnitureDetails(level,rows,y,meshes);
+  if(!details)return null;
+  const {rooms,hide}=details;
   const detail=build({rooms,site:[]},{seed:23,detail:1,scheme:'warm'});
   if(detail.stats.items!==hide.length){detail.dispose();return null;}
   for(const m of hide)m.visible=false;
@@ -140,6 +171,7 @@ export function boardShot(T,scene,renderer,model,level,room,angle,rows){
     const view=roomCamera(room,angle);
     if(!view)throw new Error('لم يتوفر موضع كاميرا واضح في هذا الفراغ. اختر فراغًا أكبر.');
     camera=new T.PerspectiveCamera(57,w/d,.04,2000);
+    camera.setViewOffset(w,d,0,Math.round(d*.07),w,d); // less ceiling, verticals stay parallel
     camera.position.set(view.pos[0],y+1.5,view.pos[1]);
     camera.lookAt(view.center[0],y+1.5,view.center[1]);
   }else{
@@ -147,8 +179,14 @@ export function boardShot(T,scene,renderer,model,level,room,angle,rows){
     for(const {rect:[x,z,b,c]} of rows){
       box.expandByPoint(new T.Vector3(x,y,z));box.expandByPoint(new T.Vector3(x+b,y+h,z+c));
     }
+    const site=model.site;
+    if(level.index===gradeLevel(model)?.index&&finite(site?.w)&&finite(site.d)&&site.w>0&&site.d>0&&
+        (site.boundary_wall||site.boundary_wall_h||site.features?.length||site.gates?.length||site.garden?.length||site.paths?.length)){
+      const wall=site.boundary_wall!==false&&finite(site.boundary_wall_h)&&site.boundary_wall_h<=6?site.boundary_wall_h:0;
+      box.expandByPoint(new T.Vector3(0,y,0));box.expandByPoint(new T.Vector3(site.w,y+Math.max(h,wall),site.d));
+    }
     const center=box.getCenter(new T.Vector3()),size=box.getSize(new T.Vector3());
-    const width=(size.x+size.z)/Math.SQRT2,height=(size.x+size.z+2*h)/Math.sqrt(6);
+    const width=(size.x+size.z)/Math.SQRT2,height=(size.x+size.z+2*size.y)/Math.sqrt(6);
     const half=Math.max(width*d/w,height)*.55,span=half*w/d;
     camera=new T.OrthographicCamera(-span,span,half,-half,.01,half*30);
     camera.position.copy(center).addScalar(half*3);camera.lookAt(center);
@@ -158,18 +196,21 @@ export function boardShot(T,scene,renderer,model,level,room,angle,rows){
   const out=document.createElement('canvas');out.width=w;out.height=d;
   const ctx=out.getContext('2d');ctx.drawImage(renderer.domElement,0,0,w,d);
   if(room)return out;
-  const pins=rows.map(r=>{
+  const pins=boardPins(rows.map(r=>{
     const [x,z,a,b]=r.rect;
     const p=new T.Vector3(x+a/2,y+h*.46,z+b/2).project(camera);
-    return {cx:(1+p.x)*w/2,cy:(1-p.y)*d/2,number:r.number};
-  });
+    return {x:(1+p.x)*w/2,y:(1-p.y)*d/2,number:r.number,radius:Math.max(20,Math.min(36,Math.min(a,b)*w*.27/(camera.right-camera.left)))};
+  }),[5,5,w-5,d-5],19);
+  for(const pin of pins)if(pin.leader){
+    ctx.beginPath();ctx.moveTo(pin.x,pin.y);ctx.lineTo(pin.cx,pin.cy);
+    ctx.lineWidth=6;ctx.strokeStyle='white';ctx.stroke();
+    ctx.lineWidth=3;ctx.strokeStyle='#174e42';ctx.stroke();
+  }
   for(const pin of pins){
-    const {cx,cy,number}=pin;
-    const radius=Math.min(37,...pins.filter(q=>q!==pin).map(q=>Math.hypot(q.cx-cx,q.cy-cy)*.46));
-    if(radius<12)throw new Error('تتداخل أرقام المجسّم. راجع حدود الفراغات قبل التصدير.');
+    const {cx,cy,number,radius}=pin;
     ctx.fillStyle='#174e42';ctx.strokeStyle='white';ctx.lineWidth=3;
     ctx.beginPath();ctx.arc(cx,cy,radius,0,2*Math.PI);ctx.fill();ctx.stroke();
-    ctx.fillStyle='white';ctx.font='bold '+radius+'px sans-serif';ctx.textAlign='center';ctx.fillText(number,cx,cy+radius*.34);
+    ctx.fillStyle='white';ctx.font='bold '+radius+'px sans-serif';ctx.textAlign='center';ctx.fillText(number,cx,cy+radius*.34,radius*1.6);
   }
   return out;
 }

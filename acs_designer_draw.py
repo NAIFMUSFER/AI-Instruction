@@ -532,6 +532,21 @@ class Design:
         w, dd = _f(site.get("w")), _f(site.get("d"))
         self.plot = (0.0, 0.0, w, dd) if w and dd and w > 0 and dd > 0 else None
         self.features = [f for f in site.get("features") or [] if isinstance(f, dict)]
+        # Earlier edits saved gardens, paths and gates alongside "features".
+        # Preserve the original records for other consumers of building.json.
+        self.access = None
+        if any(site.get(key) for key in ("garden", "paths", "gates")):
+            from acs_site_features import site_features
+            self.features += site_features({key: site.get(key) for key in ("garden", "paths")})
+            self.features += [dict(g, kind="gate") for g in site.get("gates") or [] if isinstance(g, dict)]
+        if self.plot and (site.get("boundary_wall") is False or
+                          (site.get("boundary_wall") is True and site.get("boundary_wall_h") is not None)):
+            # The checker, compiler and approval sheets already use this
+            # contract. The drawing kit must make the exact same openings.
+            from acs_site_features import access_layout
+            self.access = access_layout(site)
+            self.features = [dict(f, kind=f.get("kind") or f.get("role") or f.get("type"))
+                             for f in self.features if f.get("kind") != "boundary_wall"]
         self.name = _text(self.meta.get("name") or self.meta.get("title") or self.meta.get("project") or "مشروع ACS", 70)
         self.ground = min(0.0, min(l["elev"] for l in self.levels if l["index"] >= 0) if any(
             l["index"] >= 0 for l in self.levels) else 0.0) - 0.15
@@ -1644,7 +1659,8 @@ def _gate_span(feature, plot):
         a, b = sorted((float(span[0]), float(span[1])))
     else:
         width = _f(feature.get("width"), _f(feature.get("width_m")))
-        centre = _f(feature.get("x"), _f(feature.get("z"), _f(feature.get("offset"))))
+        centre = next((_f(feature.get(k)) for k in ("x", "z", "offset", "center", "centre")
+                       if _f(feature.get(k)) is not None), None)
         if not width or centre is None:
             rect = _rect(feature)
             if not rect:
@@ -1655,6 +1671,15 @@ def _gate_span(feature, plot):
             a, b = centre - width / 2, centre + width / 2
     x0, z0, x1, z1 = plot
     return {"N": ((a, z0), (b, z0)), "S": ((a, z1), (b, z1)), "W": ((x0, a), (x0, b)), "E": ((x1, a), (x1, b))}[edge]
+
+
+def _site_openings(design):
+    """Gate segments on the plot edge, in metres, for the site sheet and DXF."""
+    for feature in design.access["gates"] if design.access else design.features:
+        if design.access or _boundary_gate(feature, design.site):
+            segment = _gate_span(feature, design.plot)
+            if segment:
+                yield segment
 
 
 def site_sheet(design, number):
@@ -1764,11 +1789,27 @@ def site_sheet(design, number):
                     "%s %s" % ({"N": "شمال", "S": "جنوب", "E": "شرق", "W": "غرب"}[e], _m(v)) for e, v in backs.items()) + " م.")
         sheet.dimension(P(plot[0], plot[3] + grow["S"]), P(plot[2], plot[3] + grow["S"]), -8.0, _m(plot[2] - plot[0]))
         sheet.dimension(P(plot[0] - grow["W"], plot[1]), P(plot[0] - grow["W"], plot[3]), -8.0, _m(plot[3] - plot[1]))
-        for feature in d.features:
-            span = _gate_span(feature, plot) if _boundary_gate(feature, d.site) else None
-            if span:
-                sheet.line([P(*span[0]), P(*span[1])], lw=1.0, color="white", z=7)
-                sheet.line([P(*span[0]), P(*span[1])], lw=0.35, color=RED, ls=(0, (1.5, 1)), z=7)
+        if d.access:
+            for x, z, w, depth in d.access["stalls"]:
+                sheet.box(x, z, x + w, z + depth, edge=GREY, lw=.24, z=5)
+            for wall in d.access["walls"]:
+                x, z, w, depth = wall["rect"]
+                sheet.box(x, z, x + w, z + depth, fill=INK, edge="none", z=6)
+            if d.access["walls"]:
+                sheet.notes.append("ارتفاع السور %s م. الفتحات الحمراء المتقطعة مواضع البوابات." %
+                                   _m(d.access["height_m"]))
+            elif d.site.get("boundary_wall") is True:
+                sheet.notes.append("لم يُرسم السور. راجع ارتفاعه ومواضع البوابات وعروضها.")
+            if d.access["stalls"]:
+                sheet.notes.append("عدد المواقف ذات الأبعاد المحددة %d." % len(d.access["stalls"]))
+            if 0 < len(d.access["gates"]) <= 10:
+                sides = {"N": "شمال", "S": "جنوب", "W": "غرب", "E": "شرق"}
+                for i, g in enumerate(d.access["gates"], 1):
+                    sheet.notes.append("%02d  %s · %s · عرض %s م" % (
+                        i, _text(g.get("name"), 23) or "بوابة", sides[g["edge"]], _m(g["width"])))
+        for span in _site_openings(d):
+            sheet.line([P(*span[0]), P(*span[1])], lw=1.0, color="white", z=7)
+            sheet.line([P(*span[0]), P(*span[1])], lw=0.35, color=RED, ls=(0, (1.5, 1)), z=7)
     entrance = d.main_entrance()
     if entrance:
         _, o, out = entrance
@@ -2146,6 +2187,11 @@ def _site_model(d, model):
             model.box("SITE", "wall_ext", x, y, z, x + w, y + 2.8, z + dd)
         else:
             model.box("SITE", material, x, y, z, x + w, top, z + dd)
+    if d.access:
+        for wall in d.access["walls"]:
+            x, z, w, depth = wall["rect"]
+            model.box("SITE", "boundary", x, y, z, x + w, y + d.access["height_m"], z + depth)
+        return
     high = _f(d.site.get("boundary_wall_h"), 2.4 if d.site.get("boundary_wall") is True else None)
     if d.plot and d.site.get('boundary_wall') is not False and high and 0 < high <= 6:
         gates = {}
@@ -2502,6 +2548,17 @@ def write_dxf(design, path):
         label = _text(feature.get("name") or feature.get("label") or "", 40)
         if label and kind != "line":
             text(site, label, sum(q[0] for q in points) / len(points), sum(q[1] for q in points) / len(points), 0.3, "A-SITE")
+    if d.access:
+        for layer, rects, colour in (("A-SITE-WALL", [w["rect"] for w in d.access["walls"]], 7),
+                                      ("A-SITE-PARKING", d.access["stalls"], 8)):
+            if rects:
+                doc.layers.add(layer, color=colour)
+                for x, z, w, depth in rects:
+                    loop(site, x, z, x + w, z + depth, layer)
+        if d.access["gates"]:
+            doc.layers.add("A-SITE-GATE", color=1)
+            for (x0, z0), (x1, z1) in _site_openings(d):
+                site.add_line((x0, -z0), (x1, -z1), dxfattribs={"layer": "A-SITE-GATE"})
     stamp(site, box[0], box[3] + 2.4, "الموقع العام - " + d.name)
     space.add_blockref("SITE", (cursor, 0.0))
     names.append("SITE")

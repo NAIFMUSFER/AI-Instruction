@@ -144,7 +144,7 @@ export function createSiteBand(layout, {ground = -.1, floor = 0} = {}) {
     box('coping', x - c / 2, y0 + .085, z + d / 2, c, .05, d); box('coping', x + w + c / 2, y0 + .085, z + d / 2, c, .05, d);
   }
   // Match the plan's dashed plot edge. No wall or guessed gate, no change to the model.
-  if (layout.plot && !layout.wall.length) {
+  if (layout.plot && !layout.wall.length && layout.plotEdge!==false) {
     const [x, z, w, d] = layout.plot;
     const stroke = Math.min(.30, Math.max(.09, Math.max(w, d) / 280), w / 8, d / 8);
     const pitch = Math.max(1, Math.max(w, d) / 32);
@@ -167,19 +167,32 @@ export function createSiteBand(layout, {ground = -.1, floor = 0} = {}) {
     const len = seg.b - seg.a, mid = (seg.a + seg.b) / 2, inward = seg.side === 'S' || seg.side === 'E' ? -WALL_T / 2 : WALL_T / 2;
     const [cx, cz, sx, sz] = seg.axis === 'x' ? [mid, seg.fixed + inward, len, WALL_T] : [seg.fixed + inward, mid, WALL_T, len];
     box('wall', cx, ground + wallHeight / 2, cz, sx, wallHeight, sz);
-    box('cap', cx, ground + wallHeight + .03, cz, seg.axis === 'x' ? sx : sx + .1, .06, seg.axis === 'x' ? sz + .1 : sz);
+    box('cap', cx, ground + wallHeight + .03, cz, sx, .06, sz);
   }
   for (const p of layout.piers) {
     const inward = p.side === 'S' || p.side === 'E' ? -WALL_T / 2 : WALL_T / 2;
     const [cx, cz] = p.axis === 'x' ? [p.at, p.fixed + inward] : [p.fixed + inward, p.at];
-    box('cap', cx, ground + (wallHeight + .15) / 2, cz, .36, wallHeight + .15, .36);
+    box('cap', cx, ground + (wallHeight + .15) / 2, cz, p.axis==='x'?.32:WALL_T, wallHeight + .15, p.axis==='x'?WALL_T:.32);
   }
   for (const g of layout.gates) {
     if (!g.side) continue;   // a gate inside the plot is drawn on the plan only
     const len = g.b - g.a, mid = (g.a + g.b) / 2, inward = g.side === 'S' || g.side === 'E' ? -WALL_T / 2 : WALL_T / 2;
+    if(!layout.wall.length||len<=.12){
+      const [x,z,w,d]=g.rect;
+      box('gate',x+w/2,ground+.06,z+d/2,w,.01,d);
+      continue;
+    }
     const [cx, cz, sx, sz] = g.axis === 'x' ? [mid, g.fixed + inward, len - .1, .08] : [g.fixed + inward, mid, .08, len - .1];
     box('gate', cx, ground + .05 + gateHeight / 2, cz, sx, gateHeight, sz);
     box('cap', cx, ground + gateHeight + .1, cz, g.axis === 'x' ? sx : .14, .08, g.axis === 'x' ? .14 : sz);
+    // Slim vertical joints distinguish a gate from a solid wall. They
+    // stay inside the opening and share the existing instanced material.
+    const count=Math.min(32,Math.floor((len-.1)/.26));
+    for(let i=1;i<count;i++){
+      const offset=(len-.1)*(i/count-.5),along=g.axis==='x';
+      box('cap',cx+(along?offset:0),ground+.05+gateHeight/2,cz+(along?0:offset),
+        along?.013:.086,gateHeight*.96,along?.086:.013);
+    }
   }
   for (const [key, list] of boxes) {
     const geometry = new THREE.BoxGeometry(1, 1, 1), material = key === 'glass' ? mat(key, {roughness: .2, metalness: .3}) : mat(key);

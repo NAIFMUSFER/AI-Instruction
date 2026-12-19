@@ -3,7 +3,7 @@
    مُستخرَج من public/index.html بـ tools/frontend_split.js (F-09).
    لا تحرّره يدوياً إن كان مولَّداً — حرّر المولّد وأعِد التوليد.
    ============================================================ */
-import { openPresentationBoard, boardShot, boardFurnishings } from './presentation-board.mjs';
+import { openPresentationBoard, boardShot, boardFurnishings, furnitureDetails } from './presentation-board.mjs';
 import { __ACS_SHARED } from '../shared-state.js';
 import { __ACS_LATE } from '../late-bindings.js';
 import { apartmentJoinery, disposeGuestJoinery, doorCasings, fitGuestCamera, guestEntrance, guestFocus, guestFrameScheduler, guestKeepSight, guestPaving, guestWalkBand, guestWalkStart, guestWalkStep, GUEST_WALK_BODY, keepGuestAboveGrade, visibleInGuestCut, warehouseDockFinish } from '../render/guest-presentation.mjs';
@@ -189,6 +189,17 @@ function buildStaging(building,models=null){
   (building.levels||[]).forEach((level,i)=>{
     if(level?.kind==='roof')return;
     const li=Number.isInteger(level?.index)?level.index:i;
+    // Detail only the exact FURN boxes of this draft. The approved file
+    // owns all its meshes. Turning staging off restores the source boxes.
+    if(!approvedShown&&building.meta?.acs_item_anchor==='centre'&&registry.FURN?.meshes?.length){
+      const rows=(building.floors?.[level.template]?.rooms||[]).map(r=>({...r,centred:true}));
+      const y=Number.isFinite(level.elevation)?level.elevation:li*(building.floor_height||3.2);
+      const detail=furnitureDetails({index:li},rows,y,registry.FURN.meshes,false);
+      if(detail&&hidden.size+detail.hide.length<=360){
+        plan.rooms.push(...detail.rooms);
+        for(const mesh of detail.hide)hidden.add(mesh.name);
+      }
+    }
     for(const room of building.floors?.[level.template]?.rooms||[]){
       if(!given.has(li+'|'+(room.id||null)))continue;
       (room.objects||[]).forEach((o,oi)=>{
@@ -257,9 +268,12 @@ function buildGuestStreet(data,approved=null){
     // An approved file draws the plot, its surfaces, pools and gates itself (SITE|…): the band adds
     // only what it does not draw (the wall the site states, its piers, the cars, the planting and
     // the bay lines), standing on the file's ground.
-    if(approved)layout={...layout,surfaces:[],pools:[],gates:[]};
+    if(approved){
+      const fileWall=approved.parts?.some(p=>p.mesh?.userData?.acs_approved?.name?.startsWith('SITE|boundary_wall|'));
+      layout={...layout,surfaces:[],pools:[],gates:[],...(fileWall?{wall:[],piers:[],plotEdge:false}:{})};
+    }
     const drawn=approved?layout.wall.length||layout.piers.length||layout.cars.length||layout.trees.length||layout.shrubs.length||layout.lines.length
-      :layout.surfaces.length||layout.pools.length||layout.wall.length;
+      :layout.surfaces.length||layout.pools.length||layout.wall.length||layout.gates.length;
     if(layout.plot&&drawn){guestSite=createSiteBand(layout,{ground:approved?approved.siteTop:ground?.position.y??-.1,floor:0});scene.add(guestSite.group);}}
   catch(error){console.warn('ACS site skipped:',error?.message||error);guestSite?.dispose();guestSite=null;}
   const w=Number(data?.site?.w)||0,d=Number(data?.site?.d)||0;
@@ -895,7 +909,7 @@ function updateVis(){globalThis.window?.ACS?.requestGuestRender?.();
   // a store's shell opens its two near sides to a view from the side, not from above
   const cut=guestCut,warehouse=cut&&guestCameraMode==='cutaway'&&guestIsWarehouse();
   const walking=walkState.active&&l==='DOOR';   // walking, the doorways stand open (a loading dock's door stays shut)
-  const staged=l==='OBJ'&&stagingOn&&guestStaging&&stagingHidden.size>0;   // furniture the staging draws in its place
+  const staged=(l==='OBJ'||l==='FURN')&&stagingOn&&guestStaging&&stagingHidden.size>0;   // furniture the staging draws in its place
   // the design's light points the staging draws as fittings: their plain markers step aside
   // for as long as the ceiling they hang from is drawn (an opened view shows the markers)
   const fitted=l==='LIGHT'&&stagingOn&&guestStaging&&stagingLights.size>0&&!opened;
@@ -1755,7 +1769,7 @@ function walkSetup(){
   const shut=doorMeshes.filter(mesh=>/^dock/.test(String(mesh.name).split('|')[3]||''));   // a loading dock's door stays shut
   for(const layer of [...WALK_SOLID_LAYERS,'DOCK']){const r=layer==='DOCK'?{visible:registry.DOOR?.visible,meshes:shut}:registry[layer];if(!r||!r.visible)continue;
     for(const mesh of r.meshes){if(walkStairPart(mesh))continue;   // a stair is walked on (walkOnto), not a wall
-      if(layer==='OBJ'&&stagingOn&&guestStaging&&stagingHidden.has(mesh.name))continue;   // drawn by the staging: its own box stands below
+      if((layer==='OBJ'||layer==='FURN')&&stagingOn&&guestStaging&&stagingHidden.has(mesh.name))continue;   // drawn by the staging: its own box stands below
       const box=new THREE.Box3().setFromObject(mesh);if(!box.isEmpty()&&Number.isFinite(box.min.x+box.max.x+box.min.z+box.max.z))boxes.push(box);}}
   // the staged furniture stops a step as the model's own does (rugs and low mats do not)
   if(stagingOn&&guestStaging)for(const c of guestStaging.colliders)if(c.maxY-c.minY>.25)boxes.push(new THREE.Box3(new THREE.Vector3(c.minX,c.minY,c.minZ),new THREE.Vector3(c.maxX,c.maxY,c.maxZ)));
