@@ -2,12 +2,30 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import * as THREE from 'three';
+import {drawAtScale} from '../../public/app/render/frame-bounds.mjs';
 import {allowIllustrativeWall,frameBounds,detailGroupKey,floorFinishUVs,embeddedGLB,labelLevel,declutterLabels,siteFeatureTitle} from '../../public/app/ui/approved-viewer.mjs';
 let checks=0;
 for(const brief of ['بيت مع بوابة بدون سور','أريد سورًا على حدود الأرض','سور ٢٫٤ م','فيلا بسور وبوابات','No fence','2.4 m perimeter wall']){
   assert.equal(allowIllustrativeWall(brief),false,brief); checks++;
 }
 assert.equal(allowIllustrativeWall('عمارة في حي السوريات'),true);
+
+{
+ const camera=new THREE.PerspectiveCamera(43,369/512,.015,4000);
+ const bounds=new THREE.Box3(new THREE.Vector3(),new THREE.Vector3(100,12,80));
+ const original=camera.projectionMatrix.clone();
+ camera.position.set(20,1.5,20);
+ assert.equal(drawAtScale(camera,bounds,()=>camera.near),.015,'walk retains a centimetre-scale near plane');
+ camera.position.set(100,80,300);
+ const depths=()=>[250,250.004].map(d=>Math.round((new THREE.Vector3(0,0,-d)
+   .applyMatrix4(camera.projectionMatrix).z+1)*.5*(2**24-1)));
+ const [a,b]=drawAtScale(camera,bounds,depths);
+ assert.ok(b>a,'24-bit far view separates the measured asphalt and paint');
+ assert.ok(original.equals(camera.projectionMatrix));
+ assert.throws(()=>drawAtScale(camera,bounds,()=>{throw Error('lost')}),/lost/);
+ assert.equal(camera.near,.015);
+ assert.ok(original.equals(camera.projectionMatrix));checks+=6;
+}
 
 for(const [label,min,max] of [
  ['villa',[0,-.1,0],[10,7.4,9]],['warehouse',[0,-.1,0],[20,6,16]],['rack',[2,0,2],[18,4.4,3.2]],
