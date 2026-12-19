@@ -1,6 +1,6 @@
 // Locally derived questions only. The plain answer lines travel with the existing
 // brief through sign-in, draft recovery and both generators. Never infer compliance.
-import {asciiNumberText, analyzeBrief, dimensionMentions, requirementLabel, statedRooms} from './brief-program.mjs';
+import {asciiNumberText, analyzeBrief, dimensionMentions, requirementLabel, splitBedroomTotal, statedRooms} from './brief-program.mjs';
 
 const names = {
   villaLevels:'أدوار الفيلا', villaBedrooms:'إجمالي غرف النوم',
@@ -78,6 +78,16 @@ export function reviewBrief(text,{units,unitsScope,levels}={}) {
       facts.push('«'+clause.trim()+'»');
   }
   const dims=dimensionMentions(original);
+  // A saved scope line can coexist with «أرض عرضها … وعمقها …».
+  // Keep the order of the sides and require two explicit metric readings.
+  const stated=metric=>analysis.candidates.filter(c=>c.metric===metric&&c.source==='requested');
+  if(!dims.length){
+    const widths=stated('site_width_m'),depths=stated('site_depth_m');
+    if(widths.length===1&&depths.length===1){
+      const [w,d]=[widths[0],depths[0]];
+      dims.push({scope:'site',unit:'m',sides:[w.expected,d.expected],quote:w.evidence+' '+d.evidence});
+    }
+  }
   for(const dim of dims) {
     const name={site:'الأرض',building:'المبنى',unknown:'قياس يحتاج تحديد الأرض أو المبنى'}[dim.scope];
     facts.push(name+' · '+dim.quote+(dim.unit?'':' (الوحدة غير مذكورة)'));
@@ -141,7 +151,7 @@ export function reviewBrief(text,{units,unitsScope,levels}={}) {
   }
   const street=t.match(/(?:ال)?شارع\s*(?:من\s*)?(?:ال)?(شرق|غرب|شمال|جنوب)/);
   const plot=site || scoped.find(d=>d.scope==='unknown');
-  if(street && plot && plot.sides[0]!==plot.sides[1] && !/ضلع.{0,16}شارع|واجه[هة].{0,10}\d|شارع.{0,12}ضلع/.test(t)){
+  if(street && plot && plot.sides[0]!==plot.sides[1] && !/ضلع.{0,16}شارع|واجه[هة].{0,10}\d|شارع.{0,12}ضلع|على الضلع\s+\d/.test(t)){
     ask('frontage','أي ضلع على الشارع ال'+street[1]+'ي؟','يحدد موقع المدخل واتجاه الواجهة. اختر الطول بالمتر.',
       plot.sides.map(s=>[s+' م','الضلع بطول '+s+' م على الشارع ال'+street[1]+'ي']));
   }
@@ -226,6 +236,23 @@ export function reviewBrief(text,{units,unitsScope,levels}={}) {
   let stale=null;
   for(const [id,answer] of answers){
     const q=questions.find(item=>item.id===id);
+    // An edited brief may now say the same thing as an earlier answer.
+    // A contrary figure, changed unit, or change of building type still blocks.
+    if(!q&&villa){
+      if(id==='dimensionScope'&&dims.length===1&&dims[0].unit==='m'&&dims[0].scope!=='unknown'&&
+         answer===(dims[0].scope==='site'?'الأرض ':'المبنى ')+dims[0].sides.join(' × ')+' م')continue;
+      if(id==='villaLevels'){
+        const n=answer==='دور واحد'?1:answer==='دوران'?2:Number(answer.split(' ')[0]);
+        const counts=stated('level_count');
+        if(counts.length&&counts.every(c=>c.expected===n))continue;
+      }
+      if(id==='villaBedrooms'&&dims.length&&/^[1-9]\d{0,3} غرف(?:ة)? نوم$/.test(answer)){
+        const n=Number(answer.split(' ')[0]);
+        const counts=stated('room_count').filter(c=>c.role==='bedroom');
+        const split=splitBedroomTotal(t);
+        if(counts.every(c=>c.expected===n)&&(split===null?counts.length:split===n))continue;
+      }
+    }
     if(!q || (q.required&&!q.count&&!q.options.some(([,v])=>v===answer)) || (id==='frontage' && /^الضلع بطول /.test(answer) && !q.options.some(([,v])=>v===answer))){
       stale={id,label:names[id],answer};
       if(q){q.answer=undefined;q.selected=undefined;}
