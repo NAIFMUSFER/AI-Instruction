@@ -264,7 +264,10 @@ def _models():
     listed price)."""
     try:
         import acs_provider as PROV
+        import acs_openai as OA
         models = [str(PROV.primary().model or "")]
+        if OA.enabled():
+            models.append(OA.MODEL)
         fallback = PROV.fallback()
         if fallback.ok:
             models.append(str(fallback.model or ""))

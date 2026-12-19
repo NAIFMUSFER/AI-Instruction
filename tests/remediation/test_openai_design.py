@@ -1,0 +1,131 @@
+"""No external API calls. Exercise the signed-in route, provider choice and failure boundaries."""
+import asyncio
+import json
+import sys
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import httpx
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE.parents[1]), str(HERE)]
+import acs_ai_usage as usage
+import acs_openai as OA
+import acs_openai_design as OD
+import acs_understand as U
+import test_designer_workspace as fixture
+
+
+class Transport(unittest.TestCase):
+    def test_production_default_and_rollback(self):
+        with patch.dict("os.environ", {"ACS_ENV": "production", "OPENAI_API_KEY": "fake"}, clear=True):
+            self.assertTrue(OA.enabled())
+            with patch.dict("os.environ", {"ACS_TEXT_PROVIDER": "anthropic"}):
+                self.assertFalse(OA.enabled())
+            with patch.dict("os.environ", {"OPENAI_API_KEY": ""}):
+                self.assertFalse(OA.enabled())
+
+    def test_request_and_price_bound(self):
+        body = OD.request("أريد فيلا ٢٠ في ٢٥")
+        self.assertIn("فيلا ٢٠ في ٢٥", body["input"])
+        self.assertFalse(body["store"])
+        self.assertNotIn("tools", body)
+        self.assertLessEqual((len(OA.encode(body)) + 2048)*8 + body["max_output_tokens"]*40, 800000)
+        self.assertEqual(usage.list_price(OA.MODEL)["output"], 40)
+        with self.assertRaises(OA.Unavailable):
+            OD.request("س" * 60000)
+
+    def test_deltas_do_not_duplicate_content(self):
+        data = {"status": "completed", "usage": {"input_tokens": 124, "output_tokens": 68},
+                "output": [{"type": "message", "content": [{"type": "output_text", "text": "{}"}]}]}
+        stream = ('data: {"type":"response.output_text.delta","delta":"{}"}\n\ndata: ' +
+                  json.dumps({"type": "response.completed", "response": data}))
+        result = OA._read(httpx.Response(200, text=stream), time.monotonic()+30)
+        self.assertEqual((result.text, result.micro_usd), ("{}", 124*8 + 68*40))
+
+    def test_no_replay_on_partial_stream_or_policy_refusal(self):
+        for status, outcome in ((200, OA.Interrupted), (403, OA.Interrupted), (502, OA.Interrupted),
+                                (401, OA.Unavailable), (429, OA.Unavailable)):
+            with self.assertRaises(outcome):
+                OA._read(httpx.Response(status, text='data: {"type":"response.created"}'), time.monotonic()+1)
+
+    def test_text_usage(self):
+        tel = {"_billed": {}}
+        with patch.object(OA, "enabled", return_value=True), patch.object(OA, "respond",
+                return_value=OA.Result('{"ok":true}', 250, 100, "end_turn")):
+            self.assertEqual(U._call_llm_impl("فيلا", telemetry=tel), '{"ok":true}')
+        self.assertEqual(tel["provider"], "openai")
+        self.assertEqual(tel["_billed"][OA.MODEL]["requests"], 1)
+        self.assertAlmostEqual(usage.estimate_billed(tel["_billed"])[0], .006)
+
+
+class Design(unittest.IsolatedAsyncioTestCase):
+    setUp = fixture.Http.setUp
+    design = fixture.Http.design
+    poll = fixture.Http.poll
+    load = fixture.Http.load
+
+    async def run_job(self, reply):
+        done = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        original = OD._run
+        def finish(*args):
+            try:
+                original(*args)
+            finally:
+                loop.call_soon_threadsafe(done.set)
+        with patch.object(OA, "enabled", return_value=True), patch.object(OD, "_run", finish), \
+                patch.object(OA, "respond", side_effect=[reply]) as responder:
+            status, body = await self.design()
+            self.assertEqual(status, 202, body)
+            self.assertEqual(body["job"]["provider"], "openai")
+            await asyncio.wait_for(done.wait(), timeout=5)
+            self.assertEqual(responder.call_count, 1)
+        return self.table.rows[fixture.JOB]
+
+    async def test_refused_start_hands_off_same_job_once(self):
+        row = await self.run_job(OA.Unavailable("http_429"))
+        self.assertEqual(row["checkpoint"]["provider"], "anthropic")
+        self.assertEqual(len(self.api.posted("/v1/sessions")), 1)
+        self.assertEqual(len(self.table.rows), 1)
+
+    async def test_connection_loss_and_poll_never_replay(self):
+        row = await self.run_job(OA.Interrupted())
+        self.assertEqual(row["error_code"], "PROVIDER_OUTCOME_UNKNOWN")
+        await self.poll()
+        self.assertEqual(self.api.sent, [])
+
+    async def test_invalid_paid_output_does_not_trigger_second_charge(self):
+        row = await self.run_job(OA.Result("{}", 125, 82, "end_turn"))
+        self.assertEqual(row["state"], "FAILED")
+        self.assertEqual(row["checkpoint"]["cost_cents"], .428)
+        self.assertEqual(self.api.sent, [])
+
+    async def test_design_admitted_even_if_plotter_unavailable(self):
+        body = json.dumps({"program": {}, "building": json.loads(fixture.VILLA), "report": "مقترح"})
+        with patch.object(OD, "_draw", side_effect=RuntimeError):
+            row = await self.run_job(OA.Result(body, 120, 750, "end_turn"))
+        self.assertEqual(row["revision_id"], "plan_designed")
+        self.assertTrue(row["checkpoint"]["files_error"])
+        self.assertEqual(self.api.sent, [])
+
+    async def test_storage_round_trip(self):
+        objects = {}
+        def storage(store, method, name, raw=None, media=None):
+            if method == "POST":
+                objects[name] = raw
+            return objects[name]
+        row = {"id": fixture.JOB, "project_id": fixture.PROJECT, "state": "SUCCEEDED",
+               "checkpoint": {"kind": "designer", "session_id": "oai_123"}}
+        with patch.object(OD.DW, "object_request", storage):
+            OD._keep(self.table, row, {"plans.pdf": b"%PDF-test"})
+            entry, = OD.DW.stored_manifest(self.table, fixture.PROJECT, fixture.JOB)
+            self.assertEqual(OD.DW._file(fixture.PROJECT, row, entry["file_id"], store=self.table),
+                             ("plans.pdf", b"%PDF-test"))
+        self.assertEqual(self.api.sent, [])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

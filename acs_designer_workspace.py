@@ -1475,8 +1475,6 @@ def review_deliverables(session_id, project_id, building, client):
     None, with "pdf_unread": True, when no section image was delivered and the
     plans.pdf that was could not be read (review 57): unknown, not absent. Never
     raises: a design is saved whatever its files hold."""
-    import acs_drawing_text as TEXT
-    import acs_report_facts as FACTS
     out = {"report": None, "drawings": None, "section": None}
     try:
         listed = D.outputs(session_id, client, tag=D.PRODUCT_TAG, project_id=project_id, deliverables=True)
@@ -1498,6 +1496,14 @@ def review_deliverables(session_id, project_id, building, client):
         if len(raw) > limit:
             raise ValueError("too large to review")
         return raw
+    return audit_files(building, read, section, session_id)
+
+
+def audit_files(building, read, section, session_id):
+    """Review the same files regardless of which designer supplied the model."""
+    import acs_drawing_text as TEXT
+    import acs_report_facts as FACTS
+    out = {"report": None, "drawings": None, "section": None}
     try:
         raw = read("report.md", REPORT_MAX_BYTES)
         found = FACTS.mismatches(raw.decode("utf-8", "replace"), building) if raw is not None else []
@@ -1577,6 +1583,8 @@ def notices(row):
         from acs_plan_sources import reused_note
         return [reused_note(reused)]      # the same file read before: that reading (review 2026-12-01 #12)
     review = checkpoint.get("review") if isinstance(checkpoint, dict) else None
+    if is_designer(row) and row.get("state") == "SUCCEEDED" and checkpoint.get("files_error"):
+        return ["حُفظ التصميم ويمكنك مراجعته وفتح المجسّم، لكن تعذّر تجهيز ملفات التنزيل."]
     if not is_designer(row) or row.get("state") != "SUCCEEDED" or not isinstance(review, dict):
         return []
     why = review.get("unconfirmed")
@@ -1699,6 +1707,13 @@ def advance(store, project_id, actor_id, row, client=None, now=None, reread=None
                 return fresh                         # ended meanwhile (or not this path's): left as it is
             row = fresh
         session_id = row["checkpoint"]["session_id"]
+        if str(session_id).startswith("oai_"):
+            # Only the originating thread may run a Responses request. A
+            # restart must not silently replay it or send it to another vendor.
+            from acs_openai_design import MAX_AGE
+            if (_age_s(row) or 0) > MAX_AGE:
+                return _fail(store, project_id, row, "PROVIDER_OUTCOME_UNKNOWN")
+            return row
         try:
             status = D.status(session_id, client, tag=D.PRODUCT_TAG, project_id=project_id)
         except D.DesignerError as exc:
@@ -2419,7 +2434,8 @@ def _kept(row):
     and its session is known. A run still going, or a start that opened no
     session, has nothing to keep."""
     return (is_designer(row) and row.get("state") in ("SUCCEEDED", "FAILED") and not files_withheld(row)
-            and isinstance(row["checkpoint"].get("session_id"), str) and bool(row["checkpoint"]["session_id"]))
+            and isinstance(row["checkpoint"].get("session_id"), str) and bool(row["checkpoint"]["session_id"])
+            and not row["checkpoint"]["session_id"].startswith("oai_"))
 
 
 _MIRRORING: set = set()
@@ -2502,7 +2518,7 @@ def _stored_file(store, project_id, row, entry):
 
 def _provider_files(project_id, row, client):
     session_id = row["checkpoint"].get("session_id")
-    if not isinstance(session_id, str) or not session_id:
+    if not isinstance(session_id, str) or not session_id or session_id.startswith("oai_"):
         # A start that opened no session (refused before it ran) wrote no files.
         raise PlanError("REVISION_NOT_FOUND", "لا توجد ملفات تصميم لهذه المهمة.")
     try:

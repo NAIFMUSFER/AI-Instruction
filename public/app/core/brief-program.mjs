@@ -1041,6 +1041,24 @@ const TB = `(?<![\\p{L}\\p{N}_.])`, TE = `(?!${W})`;
 const COUNT_WORD = Object.keys(SIZE_COUNT_WORDS).sort((a, b) => b.length - a.length).join('|');
 const TCOUNT = `(?<n>[0-9]{1,3}|${COUNT_WORD})`;
 const countOf = v => /^[0-9]+$/.test(v) ? Number(v) : SIZE_COUNT_WORDS[v];
+// Check a saved total against an explicit split, such as «واحدة في الأرضي وثلاث في الأول».
+// Never turn an ambiguous split into a new client requirement.
+export function splitBedroomTotal(text) {
+  const clause=text.match(/غرف النوم\s*(?:بواقع|:|،)?\s*([^،؛.\n]{1,150})/u)?.[1];
+  if(!clause)return null;
+  const parts=clause.trim().split(/\s+و\s*/u);
+  if(parts.length<2)return null;
+  const floors=new Set();
+  let total=0;
+  for(const part of parts){
+    const m=part.match(/^(\S+)\s+في\s+(?:الدور\s+)?(الارضي|الاول|الثاني|الثالث|الرابع|الخامس)$/u);
+    if(!m||floors.has(m[2]))return null;
+    const n=countOf(m[1]);
+    if(!Number.isSafeInteger(n)||n<1)return null;
+    total+=n;floors.add(m[2]);
+  }
+  return total;
+}
 const TNUM = '[0-9]+(?:\\.[0-9]+)?', TBY = '(?:\\s*(?:م(?:تر)?\\s*)?[×xX*]\\s*|\\s+(?:م(?:تر)?\\s+)?في\\s+)';
 const re = (s, f = 'u') => new RegExp(s, f);
 export const STAFF_WORDS = `سائق|سواق|خادم|(?<!${W})(?:ال|لل)?خدم(?!${W})|(?<![مت])عامل|شغال|حارس|ناطور|مربي|\\b(?:maid|driver|guard|nanny|staff|servant)`;

@@ -122,3 +122,17 @@ assert.ok(again.includes('3 غرف نوم')&&again.includes('وأبي مجلس �
 assert.match(reviewBrief(again+'\nإجمالي غرف النوم: 4 غرف نوم.').conflict,/تكرر/);
 assert.equal(reviewBrief(land+'\nفيها ٤ غرف نوم').questions.some(q=>q.id==='villaBedrooms'),false);
 console.log('PASS explicit units, changing scope, later free text, conflicting and dependent answers');
+
+{
+  const text='أبغى فيلا من دورين على أرض عرضها ٢٠ م وعمقها ٢٥ م.\nنطاق القياس: الأرض 20 × 25 م.\nأدوار الفيلا: دوران.\nإجمالي غرف النوم: 4 غرف نوم.\nالشارع شمالي عرضه ١٥ م على الضلع ٢٠ م. وزّع غرف النوم بواقع واحدة في الأرضي وثلاث في الأول.';
+  const result=reviewBrief(text);
+  assert.equal(result.conflict,'');
+  assert.deepEqual(result.dimensions,['مساحة الأرض · 20 × 25 م = 500 م²']);
+  assert.deepEqual(result.questions.map(q=>q.id),['boundary']);
+  assert.equal(reviewBrief(text.replace('٢٥','٢٨')).stale.id,'dimensionScope');
+  assert.equal(reviewBrief(text.replace('الأرض 20','المبنى 20')).stale.id,'dimensionScope');
+  assert.equal(reviewBrief(text.replace('دورين','3 أدوار')).stale.id,'villaLevels');
+  assert.equal(reviewBrief(text.replace(/وزّع.*/,'أبغى 5 غرف نوم')).stale.id,'villaBedrooms');
+  assert.equal(reviewBrief(text.replace('وثلاث','وأربع')).stale.id,'villaBedrooms');
+  assert.equal(reviewBrief(text.replace('فيلا','عمارة')).conflict.includes('قرار سابق'),true);
+}

@@ -357,7 +357,8 @@ async function journey(page,width,actions){
  assert.equal(await page.locator('#cwPaidConfirmTitle').textContent(),'بدء التصميم الكامل؟');
  const dialogText=await page.locator('#cwPaidConfirmText').textContent();
  // Launch test 2026-12-02: the dialog said «١٥ إلى ٣٠» and the progress card «15 إلى 30»; one digit style now.
- for(const part of ['20 إلى 37 دقيقة','مجاني في الفترة التجريبية','ليست للتنفيذ أو الترخيص','يُرسل وصفك إلى Anthropic'])assert.ok(dialogText.includes(part),'the confirmation states «'+part+'»: '+dialogText);
+ for(const part of ['20 إلى 37 دقيقة','مجاني في الفترة التجريبية','ليست للتنفيذ أو الترخيص','يُرسل وصفك النصّي إلى OpenAI.',
+  'عند تعذّر بدء الطلب أو عند إرفاق مخطط يُستخدم Anthropic','وتبقى جلسة التصميم لديه عند استخدامه.'])assert.ok(dialogText.includes(part),'the confirmation states «'+part+'»: '+dialogText);
  assert.doesNotMatch(dialogText,/[٠-٩]/,'one digit style in the confirmation: '+dialogText);
  assert.ok(!dialogText.includes('تصميمان كاملان'),'nor in the confirmation: '+dialogText);
  assert.equal(await page.locator('#cwConfirmGenerate').textContent(),'ابدأ التصميم الكامل');
