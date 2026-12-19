@@ -357,8 +357,10 @@ async function journey(page,width,actions){
  assert.equal(await page.locator('#cwPaidConfirmTitle').textContent(),'بدء التصميم الكامل؟');
  const dialogText=await page.locator('#cwPaidConfirmText').textContent();
  // Launch test 2026-12-02: the dialog said «١٥ إلى ٣٠» and the progress card «15 إلى 30»; one digit style now.
- for(const part of ['20 إلى 37 دقيقة','مجاني في الفترة التجريبية','ليست للتنفيذ أو الترخيص','يُرسل وصفك النصّي إلى OpenAI.',
-  'عند تعذّر بدء الطلب أو عند إرفاق مخطط يُستخدم Anthropic','وتبقى جلسة التصميم لديه عند استخدامه.'])assert.ok(dialogText.includes(part),'the confirmation states «'+part+'»: '+dialogText);
+ for(const part of ['20 إلى 37 دقيقة','مجاني في الفترة التجريبية','ليست للتنفيذ أو الترخيص','نرسل وصفك إلى خدمة ذكاء اصطناعي خارجية.',
+  'عند إرفاق مخطط أو تعذّر بدء الطلب','نستخدم خدمة بديلة تحتفظ بجلسة التصميم.'])assert.ok(dialogText.includes(part),'the confirmation states «'+part+'»: '+dialogText);
+ assert.doesNotMatch(dialogText,/OpenAI|Anthropic|Claude|fal\.ai/i);
+ assert.equal(await page.locator('#cwPaidConfirmText a').getAttribute('href'),'/privacy.html');
  assert.doesNotMatch(dialogText,/[٠-٩]/,'one digit style in the confirmation: '+dialogText);
  assert.ok(!dialogText.includes('تصميمان كاملان'),'nor in the confirmation: '+dialogText);
  assert.equal(await page.locator('#cwConfirmGenerate').textContent(),'ابدأ التصميم الكامل');
@@ -425,7 +427,7 @@ async function journey(page,width,actions){
  assert.equal(opened.length,1,'one session for the job');assert.equal(opened[0].status,'running');
  // The phases advance as the session does.
  await phaseIs(page,'LAYOUT');
- assert.equal(await page.locator('#cwJobPhase').textContent(),'المصمم يفهم طلبك ويصمم ويرسم ويفحص');
+ assert.equal(await page.locator('#cwJobPhase').textContent(),'تصميمك يتشكّل الآن… نوزّع الغرف ونحدّد مواقع الأبواب والنوافذ.');
  assert.equal(await page.locator('#cwRecoverJob').isVisible(),true);
  assert.equal(await page.locator('#cwDesignFull').isDisabled(),true,'no second design while one runs');
  await designer('review');

@@ -49,10 +49,10 @@ async function showDesignerModel(...args){return (await viewerRoute()).showDesig
 // What leaves for the provider when the design starts from the owner's drawing (review
 // 2026-11-30, #3): acs_designer_workspace.read_plan cuts a PDF to the chosen page, and
 // purge_now deletes the files when the run ends; public/privacy.html says the same.
-export const PLAN_TO_PROVIDER='تُرسل الصفحة المختارة لكل دور إلى Anthropic (مزوّد الذكاء الاصطناعي) للتصميم: من ملف PDF الصفحة المختارة وحدها لا الملف كله، والصورة كما هي، وملف DXF كاملًا مع صورة الجزء المختار؛ وتُحذف من Anthropic بعد انتهاء التصميم.';
+export const PLAN_TO_PROVIDER='نرسل المخطط إلى خدمة خارجية للتصميم. نرسل من ملف PDF الصفحة المختارة وحدها لكل دور، والصورة كما هي، وملف DXF كاملًا مع صورة الجزء المختار. نحذف الملفات المرفوعة من هذه الخدمة بعد انتهاء التصميم.';
 // Audit PDPL-05: a design from the description alone said nothing of where it goes.
 // public/privacy.html (section 2) says the same: the session stays at the provider.
-export const BRIEF_TO_PROVIDER='يُرسل وصفك النصّي إلى OpenAI. عند تعذّر بدء الطلب أو عند إرفاق مخطط يُستخدم Anthropic، وتبقى جلسة التصميم لديه عند استخدامه.';
+export const BRIEF_TO_PROVIDER='نرسل وصفك إلى خدمة ذكاء اصطناعي خارجية. عند إرفاق مخطط أو تعذّر بدء الطلب، نستخدم خدمة بديلة تحتفظ بجلسة التصميم.';
 
 const $ = id => document.getElementById(id);
 // Live QA 2026-12-10: the project a tab opens stays that tab's on refresh (sessionStorage),
@@ -489,11 +489,10 @@ function progressTick(){
 }
 function progressPhase(phase,confirmed=false){
   if(!progressState)return;
-  const labels={SUBMITTING:'جارٍ إرسال الطلب…',CHECKING:'جارٍ التحقق من حالة المهمة…',QUEUED:'المهمة في قائمة الانتظار',RUNNING:'الخادم يعالج المخطط',UNDERSTANDING:progressState.kind==='chat_edit'?'الذكاء الاصطناعي يطبّق تعديلك على المخطط (عادةً من دقيقتين إلى خمس دقائق)':'فهم برنامج المشروع',LAYOUT:progressState.design?'المصمم يفهم طلبك ويصمم ويرسم ويفحص':progressState.read?'قراءة المخطط':'توزيع الغرف على الأدوار',ROOM_DETAILS:'تفصيل الأبواب والنوافذ',REVIEW:progressState.design?'مقيّم مستقل يراجع التصميم وقد يعيده للتحسين':'مراجعة المخطط',SAVING:'حفظ النسخة',START_UNCONFIRMED:'بدء غير مؤكد: لم يصل رد مزوّد الذكاء الاصطناعي على طلب بدء التصميم. نبحث عن جلسة التصميم لدى المزوّد، ولن يُفتح تصميم ثانٍ لهذه المهمة.',RECONNECTING:'جارٍ إعادة الاتصال بالخادم… مغادرة الصفحة لا توقف المهمة.',OFFLINE:'لا نصل إلى الخادم الآن. نعيد المحاولة تلقائيًا؛ مغادرة الصفحة لا توقف المهمة.',UNKNOWN:'تعذّر التحقق من الحالة. اضغط متابعة المهمة عند عودة الاتصال.'};
+  const labels={SUBMITTING:'جارٍ إرسال الطلب…',CHECKING:'جارٍ التحقق من حالة المهمة…',QUEUED:'المهمة في قائمة الانتظار',RUNNING:'الخادم يعالج المخطط',UNDERSTANDING:progressState.kind==='chat_edit'?'الذكاء الاصطناعي يطبّق تعديلك على المخطط (عادةً من دقيقتين إلى خمس دقائق)':'فهم برنامج المشروع',LAYOUT:progressState.design?'تصميمك يتشكّل الآن… نوزّع الغرف ونحدّد مواقع الأبواب والنوافذ.':progressState.read?'قراءة المخطط':'توزيع الغرف على الأدوار',ROOM_DETAILS:'تفصيل الأبواب والنوافذ',REVIEW:progressState.design?'مقيّم مستقل يراجع التصميم وقد يعيده للتحسين':'مراجعة المخطط',SAVING:'حفظ النسخة',START_UNCONFIRMED:'بدء غير مؤكد: لم يصل رد مزوّد الذكاء الاصطناعي على طلب بدء التصميم. نبحث عن جلسة التصميم لدى المزوّد، ولن يُفتح تصميم ثانٍ لهذه المهمة.',RECONNECTING:'جارٍ إعادة الاتصال بالخادم… مغادرة الصفحة لا توقف المهمة.',OFFLINE:'لا نصل إلى الخادم الآن. نعيد المحاولة تلقائيًا؛ مغادرة الصفحة لا توقف المهمة.',UNKNOWN:'تعذّر التحقق من الحالة. اضغط متابعة المهمة عند عودة الاتصال.'};
   if(progressState.provider==='openai')Object.assign(labels,{
-    LAYOUT:'يصمّم OpenAI توزيع الغرف والفتحات',
-    REVIEW:'يفحص ACS التصميم ويطابقه مع وصفك',
-    SAVING:'يجهّز ACS المخططات والمجسّم وملفات التنزيل'
+    REVIEW:'نراجع تفاصيل تصميمك ونتحقّق من مطابقتها لوصفك.',
+    SAVING:'نجهّز مخططاتك ومجسّمك للعرض والتنزيل.'
   });
   const text=labels[phase]||labels.CHECKING;
   if($('cwJobPhase').textContent!==text)$('cwJobPhase').textContent=text;
@@ -1539,6 +1538,11 @@ async function refresh(rid, keepStep=false) {
 // hold the design to, one line each; notDone (B6): what ACS will not do, with «تعديل الطلب».
 function confirmPaid(text,go,title='بدء توليد بالذكاء الاصطناعي؟',held=null,notDone=held?.notDone||[]){
   const dialog=$('cwPaidConfirm');$('cwPaidConfirmTitle').textContent=title;$('cwPaidConfirmText').textContent=text;$('cwConfirmGenerate').textContent=go;
+  if(text.includes(BRIEF_TO_PROVIDER)){
+    const link=el('a','سياسة الخصوصية', $('cwPaidConfirmText'));
+    link.href='/privacy.html';link.target='_blank';link.rel='noopener';
+    link.before(' ');
+  }
   const box=$('cwPaidConfirmHeld'),list=$('cwPaidConfirmList');box.hidden=!held;list.replaceChildren();
   $('cwPaidConfirmHeldLead').textContent=held?.lead||'';$('cwPaidConfirmHeldLead').hidden=!held?.lead;
   for(const item of held?.items||[])el('li',item,list);

@@ -448,6 +448,8 @@ function confirmDialog(title,build,startLabel,alt=null){
   return new Promise(resolve=>{
     const dialog=newDialog(title,'pr-confirm');let chosen=null;
     const read=build(dialog);
+    const privacy=el('a','سياسة الخصوصية',dialog);
+    privacy.href='/privacy.html';privacy.target='_blank';privacy.rel='noopener';
     const actions=el('div',null,dialog,'cw-actions');
     const go=el('button',startLabel,actions,'cw-primary pr-start');go.type='button';
     if(alt){const other=el('button',alt.label,actions,'pr-alt');other.type='button';other.addEventListener('click',()=>{chosen=alt.value;dialog.close();});}
@@ -501,7 +503,7 @@ export function attachPhotoreal(host,{projectId,revisionId=null,source='approved
   function idle(){
     if(enabled===false){say('الخدمة غير مفعّلة بعد.');return;}
     const left=unlimited?'':leftToday(remaining,perDay);
-    say('تُرسل لقطة هذا العرض كما تراه إلى خدمة fal.ai لتصير صورة واقعية للعرض فقط (نحو '+money(prices.image)+' للصورة، '+FREE+'، وتؤكدها قبل الإرسال).'+left,remaining===0&&!unlimited);
+    say('تُرسل لقطة هذا العرض كما تراه إلى خدمة خارجية لمعالجة الصور لتصير صورة واقعية للعرض فقط (نحو '+money(prices.image)+' للصورة، '+FREE+'، وتؤكدها قبل الإرسال).'+left,remaining===0&&!unlimited);
   }
   function apply(data){
     enabled=data.enabled===true;unlimited=data.unlimited===true;remaining=Number.isInteger(data.remaining)?data.remaining:null;
@@ -580,7 +582,7 @@ export function attachPhotoreal(host,{projectId,revisionId=null,source='approved
     if(working||enabled===false)return;
     const elsewhere=!!switchSource&&preferred!==source;
     const choice=await confirmDialog('صورة واقعية بالذكاء الاصطناعي',dialog=>{
-      el('p','تُرسل لقطة العرض كما تراه الآن إلى خدمة fal.ai لتصير صورة واقعية للعرض فقط، ولا يتغيّر تصميمك.',dialog);
+      el('p','تُرسل لقطة العرض كما تراه الآن إلى خدمة خارجية لمعالجة الصور لتصير صورة واقعية للعرض فقط، ولا يتغيّر تصميمك.',dialog);
       if(elsewhere)el('p','تراه الآن من '+MODEL_NAMES[source]+'، والالتقاط المختار من '+MODEL_NAMES[preferred]+'. ابدأ الصورة مما تراه الآن، أو افتح '+MODEL_NAMES[preferred]+' أولًا لتضع الكاميرا فيه (لا يُرسل شيء).',dialog,'pr-line');
       el('p','الإضاءة: '+(LIGHT_NAMES[lighting]||''),dialog,'pr-line');
       el('p','التكلفة التقريبية: نحو '+money(prices.image)+' للصورة، '+FREE+'.',dialog,'pr-line pr-cost');
@@ -646,7 +648,7 @@ export function attachPhotoreal(host,{projectId,revisionId=null,source='approved
       el('p','التكلفة التقريبية: نحو '+money(prices.album)+' (6 × '+money(prices.image)+').',dialog,'pr-line pr-cost');
       el('p','وهي '+FREE+'؛ لا يُخصم منك شيء.',dialog,'pr-line');
       if(!unlimited&&albumsLeft!=null)el('p','متبقٍّ لك اليوم: '+String(albumsLeft)+(albumsPerDay?' من '+String(albumsPerDay):'')+' ألبوم.',dialog,'pr-line');
-      el('p','تُرسل اللقطات الست إلى خدمة fal.ai لتصير صورًا واقعية للعرض فقط.',dialog,'cw-muted');
+      el('p','تُرسل اللقطات الست إلى خدمة خارجية لمعالجة الصور لتصير صورًا واقعية للعرض فقط.',dialog,'cw-muted');
       return ()=>true;
     },'ابدأ الألبوم');
     if(!ok||working)return;

@@ -75,7 +75,7 @@ def request(brief, references=None, max_cents=None):
         available = max_cents * 10000 - (len(OA.encode(body)) + 2048) * OA.INPUT_USD_M
         limit = min(body["max_output_tokens"], available // OA.OUTPUT_USD_M)
         if limit < 8192:
-            raise PlanError("INVALID_PLAN_COMMAND", "حد تكلفة طلب OpenAI أقل من اللازم لهذا الوصف.")
+            raise PlanError("INVALID_PLAN_COMMAND", "حد تكلفة طلب التصميم أقل من اللازم لهذا الوصف.")
         body["max_output_tokens"] = limit
     return body
 
