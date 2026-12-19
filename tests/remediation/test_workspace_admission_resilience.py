@@ -1,6 +1,7 @@
 """Exercise client disconnects and overload against the in-memory job table and ledger."""
 import asyncio
 import threading
+import unittest
 from unittest.mock import patch
 
 import acs_openai as OA
@@ -120,3 +121,7 @@ class Admission(Harness):
                 await first
                 await self.drain()
         self.assertEqual(self.execute.call_count, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

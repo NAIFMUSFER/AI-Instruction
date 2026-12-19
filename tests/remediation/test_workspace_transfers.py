@@ -2,6 +2,7 @@
 import asyncio
 import base64
 import json
+import unittest
 from unittest.mock import patch
 
 import acs_workspace_http as H
@@ -148,3 +149,7 @@ class Transfers(Harness):
                 compile_file.release.set()
                 await first
                 await asyncio.gather(*list(self.middleware.tasks))
+
+
+if __name__ == "__main__":
+    unittest.main()

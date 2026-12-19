@@ -218,3 +218,7 @@ class Delivery(unittest.IsolatedAsyncioTestCase):
         marker.assert_called_once_with(self.table, fixture.PROJECT, fixture.ACTOR, fixture.JOB)
         self.assertEqual(settle.call_args.args[-1], 28)
         self.paid.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -75,3 +75,7 @@ class StatePackets(unittest.TestCase):
                 self.open(actor)
                 self.assertEqual(len(S._packet_cache), 1)
         self.assertEqual(self.build.call_count, 4)
+
+
+if __name__ == "__main__":
+    unittest.main()
