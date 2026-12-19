@@ -205,6 +205,15 @@ def check(building, options=None):
         doors = C.has_doors(rooms)
         units = {}
         for k, r in enumerate(rooms):
+            # A labelled public WC with only public access is not an
+            # en-suite. Keep table, fixture and accessibility checks and
+            # never use it to satisfy a guest room's private bathroom.
+            if (C.role(r) == 'bathroom' and not r.get('unit_id') and doors and links[k]
+                    and str(r.get('name', '')).strip() in ('دورة مياه عامة', 'دورة مياه عامة مهيأة',
+                                                           'دورة مياه البهو', 'حمام البهو')
+                    and all(C.role(rooms[j]) in ('lobby', 'corridor', 'reception')
+                            and not rooms[j].get('unit_id') for j in links[k])):
+                continue
             if C.role(r) in GUEST_ROLES + ('bathroom',):
                 units.setdefault(r.get('unit_id') if isinstance(r.get('unit_id'), str) else None, []).append(k)
         guests = [k for k, r in enumerate(rooms) if C.role(r) in GUEST_ROLES]
@@ -241,7 +250,16 @@ def check(building, options=None):
                     out.append(C.finding('HOTEL_BATHROOM_SHARED', 'error', C.label(t, rooms[b]) + 'حمام الغرفة يجب أن '
                         'يُدخل إليه من غرفته وحدها وبنفس unit_id.', 'program', 'MT_HOTEL_CRITERIA', template=t,
                         room=rooms[b], fix='en-suite bathroom opens only into its own room'))
-        if guests and i > 0 and not any(C.role(r) == 'linen_room' for r in rooms):
+        # Shelved storage explicitly named for linen counts for provision.
+        # An unlabelled store alone cannot meet this requirement.
+        if guests and i > 0 and not any(
+                C.role(r) == 'linen_room' or (
+                    C.role(r) == 'storage' and not r.get('unit_id')
+                    and r.get('name') in ('غرفة البياضات', 'مخزن البياضات', 'غرفة بياضات')
+                    and isinstance(r.get('furniture'), list)
+                    and any(isinstance(v, dict) and v.get('kind') in ('shelf', 'linen_shelves')
+                            for v in r['furniture']))
+                for r in rooms):
             out.append(C.finding('HOTEL_NO_LINEN_ROOM', 'advisory', C.floor_name(i) + ' دور نزلاء بلا غرفة بياضات.',
                 'practice', 'HOTEL_PRACTICE', template=t, storey=i, fix='add a linen_room on each guest floor'))
         for r in rooms:

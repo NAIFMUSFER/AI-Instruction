@@ -614,6 +614,31 @@ class HotelViolations(unittest.TestCase):
         self.assertTrue({'HOTEL_NO_ELEVATOR', 'HOTEL_ROOM_COUNT'} <= blocking)
         self.assertTrue({'HOTEL_NO_LINEN_ROOM', 'HOTEL_CORRIDOR_NARROW'} <= advisory)
 
+    def test_explicit_linen_store_requires_fittings(self):
+        b = F.hotel()
+        linen = rooms(b, 'guest')['linen']
+        linen.update(role='storage', name='غرفة البياضات', furniture=[])
+        self.assertIn('HOTEL_NO_LINEN_ROOM', codes(HOTEL, b, self.OPT)[1])
+        linen['furniture'] = [{'kind':'shelf'}]
+        self.assertNotIn('HOTEL_NO_LINEN_ROOM', codes(HOTEL, b, self.OPT)[1])
+        linen['name'] = 'مستودع'
+        self.assertIn('HOTEL_NO_LINEN_ROOM', codes(HOTEL, b, self.OPT)[1])
+
+    def test_public_wc_requires_public_only_access_and_never_serves_a_guest_room(self):
+        b = F.hotel()
+        u = rooms(b, 'guest')
+        bath = u['bath_s0']
+        bath.update(name='دورة مياه عامة مهيأة', unit_id=None)
+        self.assertIn('HOTEL_BATHROOM_SHARED', codes(HOTEL, b, self.OPT)[0])
+        bath['doors'] = []
+        u['room_s0']['doors'] = []
+        F.connect(u, 'bath_s0', 'corridor', 0.8)
+        found = codes(HOTEL, b, self.OPT)[0]
+        self.assertNotIn('HOTEL_BATHROOM_SHARED', found)
+        self.assertIn('HOTEL_ROOM_NO_BATHROOM', found)
+        bath['unit_id'] = 's0'
+        self.assertIn('HOTEL_BATHROOM_SHARED', codes(HOTEL, b, self.OPT)[0])
+
     def test_guest_room_without_a_window_wall(self):
         b = no_doors(F.hotel())
         rooms(b, 'guest')['room_n2']['rect'] = [15.4, 4.6, 3.6, 4.0]
