@@ -63,13 +63,14 @@ export function arrivalOpenings(site){
   for(const f of site.features||[]){
     if(!Array.isArray(f?.rect)||f.rect.length!==4||!f.rect.every(Number.isFinite))continue;
     const [x,z,w,d]=f.rect,kind=String(f.kind||'').toLowerCase();
-    const use=/^(parking|parking_stall|carport|driveway)$/.test(kind)?'vehicle':/^(path|footpath|walkway)$/.test(kind)?'person':null;
+    const use=/^(parking|parking_stall|carport|driveway)$/.test(kind)?'vehicle':
+      /^(truck_court|apron)$/.test(kind)?'service':/^(path|footpath|walkway)$/.test(kind)?'person':null;
     if(!use||w<=0||d<=0)continue;
     const edges=[['N',z,x,w],['S',site.d-z-d,x,w],['W',x,z,d],['E',site.w-x-w,z,d]]
-      .filter(([e,gap])=>sides.has(e)&&Math.abs(gap)<=.2);
+      .filter(([e,gap])=>sides.has(e)&&Math.abs(gap)<=.200001);
     if(edges.length!==1)continue;
     const [edge,,start,length]=edges[0],limit=/^[NS]$/.test(edge)?site.w:site.d;
-    if(start<.2||start+length>limit-.2)continue;
+    if(start<.2||start+length>limit-.2+1e-6)continue;
     parts.push({edge,start,end:start+length,use});
   }
   const result=[];
@@ -112,7 +113,7 @@ function boundaryEditor(model,revision,workspace){
   const canvas=el('canvas',null,dialog);canvas.width=780;canvas.height=468;
   Object.assign(canvas.style,{width:'100%',height:'auto',background:'#f5f3ed',borderRadius:'12px'});
   canvas.setAttribute('aria-label','معاينة السور والبوابات على حدود الأرض');
-  el('p','الأخضر للسور والبرتقالي للفتحات. الرمادي للمبنى والأزرق للمواقف والبنفسجي للممرات. تُحفظ البوابات القائمة.',dialog);
+  el('p','الأخضر للسور والبرتقالي للفتحات. الرمادي للمبنى والأزرق للمواقف والبنفسجي للممرات وساحات الوصول. تُحفظ البوابات القائمة.',dialog);
   const number=(box,title,value)=>{
     const label=el('label',title,box),input=field('input',label);
     input.type='number';input.inputMode='decimal';input.min='.01';input.step='.01';input.value=String(value);input.dir='ltr';
@@ -140,7 +141,7 @@ function boundaryEditor(model,revision,workspace){
     for(const room of model.floors?.[level?.template]?.rooms||[])fill(room.rect,'#cac9c2');
     for(const f of site.features||[]){
       if(/parking|موقف/i.test(f.kind+' '+f.name))fill(f.rect,'#bdd9f0');
-      if(/^(path|walkway|footpath)$/.test(f.kind))fill(f.rect,'#d7c7e4');
+      if(/^(path|walkway|footpath|truck_court|driveway|apron)$/.test(f.kind))fill(f.rect,'#d7c7e4');
     }
     c.strokeStyle='#22574c';c.lineWidth=9;c.strokeRect(x,z,w*s,d*s);
     c.textAlign='center';c.font='26px sans-serif';
@@ -162,7 +163,7 @@ function boundaryEditor(model,revision,workspace){
     }
     for(const g of inserted()){
       const {edge,start,width}=g;
-      if(!Object.hasOwn(sides,edge)||!Number.isFinite(start+width)||width<=0||start<.2||start+width>(/^[NS]$/.test(edge)?w:d)-.2){
+      if(!Object.hasOwn(sides,edge)||!Number.isFinite(start+width)||width<=0||start<.2||start+width>(/^[NS]$/.test(edge)?w:d)-.2+1e-6){
         problem='حدّد الضلع والعرض واترك ٢٠ سم على الأقل عند كل ركن.';continue;
       }
       if(placed.some(p=>p.edge===edge&&p.start<=start+width&&start<=p.start+p.width))problem='اترك مسافة بين فتحات البوابات.';
@@ -200,7 +201,7 @@ function boundaryEditor(model,revision,workspace){
   add.onclick=()=>gate();
   const proposed=original.length?[]:arrivalOpenings(site);
   if(proposed.length){
-    el('small','اقترحنا فتحات بمحاذاة المواقف والممرات على الشارع. أضف مدخل المشاة أو الخدمة إن لم يظهر.',holder);
+    el('small','اقترحنا فتحات بمحاذاة مسارات الوصول والمواقف على الشارع. أضف مدخل المشاة أو الخدمة إن لم يظهر.',holder);
     proposed.forEach(gate);
   }else if(!original.length)gate();else draw();
   save.onclick=()=>{

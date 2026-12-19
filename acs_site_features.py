@@ -553,7 +553,7 @@ def access_layout(site, *, review=False):
         cuts = sorted(by_side[side])
         if any(left[1] >= right[0] for left, right in zip(cuts, cuts[1:])):
             problem("GATE_OVERLAP")
-        if requested and any(a < t or b > (w if side in ("N","S") else d)-t for a, b in cuts):
+        if requested and any(a < t-1e-6 or b > (w if side in ("N","S") else d)-t+1e-6 for a, b in cuts):
             problem("GATE_CORNER")
     if requested:
         if not _js_finite(height) or not 0 < height <= 6:

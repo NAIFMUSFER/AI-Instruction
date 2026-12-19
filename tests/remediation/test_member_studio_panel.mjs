@@ -111,6 +111,9 @@ console.log('PASS member studio panel words and versions');
  const orig=structuredClone(site);
  assert.deepEqual(arrivalOpenings(site),[{edge:'E',start:2,width:5.2,use:'vehicle'},{edge:'E',start:10.5,width:1.5,use:'person'}]);
  assert.deepEqual(arrivalOpenings({...site,streets:[]}),[]);
+ assert.deepEqual(arrivalOpenings({w:28,d:38,streets:['N'],features:[
+   {kind:'truck_court',rect:[8.5,0,12,9]},{kind:'path',rect:[26.2,0,1.6,35]}]}),
+   [{edge:'N',start:8.5,width:12,use:'service'},{edge:'N',start:26.2,width:1.6,use:'person'}]);
  assert.deepEqual(site,orig);
  console.log('PASS perimeter suggestions follow the stated street and measured approach widths');
 }

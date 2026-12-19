@@ -364,7 +364,8 @@ class WorkspaceLifecycle(unittest.TestCase):
         from acs_site_features import access_layout
         from test_site_access_contract import sample
         base = sample()
-        base['site'] = {'w':20, 'd':25, 'streets':['E'], 'features':[{'kind':'path','id':'walk','rect':[17,3,3,1.4]}], 'boundary_wall':False}
+        base['site'] = {'w':20, 'd':25, 'streets':['E'], 'features':[{'kind':'path','id':'walk','rect':[17,3,3,1.4]},
+                {'kind':'truck_court','id':'delivery','rect':[16,10,4,9]}], 'boundary_wall':False}
         first = S.generate_and_save(self.store, PROJECT, ACTOR, command(), runner=Runner(base))
         orig = S.workspace(self.store,PROJECT,ACTOR).get(first).model
         ped = dict(edge='E',start=3,width=1.4,use='person')
@@ -372,7 +373,9 @@ class WorkspaceLifecycle(unittest.TestCase):
         cmd = dict(action='add_boundary',height=2.4,expected_head=first,confirmed=True,gates=[ped,car])
         def save(**kw):
             return S.add_boundary(self.store,PROJECT,ACTOR,dict(cmd,**kw))
-        for kwargs in [dict(gates=[]),dict(gates=[car]),dict(confirmed=False),dict(height=True),dict(height=7),
+        for kwargs in [dict(gates=[]),dict(gates=[car]),dict(gates=[ped]),
+                       dict(gates=[ped,dict(car,use='person')]),dict(gates=[ped,dict(car,start=5,width=2)]),
+                       dict(confirmed=False),dict(height=True),dict(height=7),
                        dict(gates=[ped,ped]),dict(gates=[dict(car,start=23)]),dict(gates=[dict(ped,fake=1)])]:
             with self.assertRaises(S.PlanError):
                 save(**kwargs)

@@ -2191,11 +2191,26 @@ def add_boundary(store, project_id, actor_id, command):
     layout = site_tools.access_layout(site)
     if not layout.get("walls") or not layout.get("gates"):
         raise PlanError("INVALID_GEOMETRY", "لا يمكن حفظ سور مغلق دون فتحة واضحة على الحد.")
+    streets = site.get("streets")
+    fronts = {str(s.get("side") if isinstance(s, dict) else s).upper()[:1]
+              for s in streets} if isinstance(streets, list) else set()
     for f in features:
-        if not isinstance(f, dict) or f.get("kind") not in ("path","walkway","driveway","footpath"):
+        if not isinstance(f, dict) or f.get("kind") not in ("path","walkway","driveway","footpath","truck_court","apron"):
             continue
         rect = site_tools._rect(f.get("rect"))
         if not rect:
+            continue
+        if f["kind"] in ("truck_court", "apron"):
+            # A wide court may have several narrower entries. At least one
+            # non-pedestrian opening must reach it on a recorded street.
+            x, z, dx, dz = rect
+            sides = {e: (a, a+length) for e, gap, a, length in (
+                ("N", z, x, dx), ("S", d-z-dz, x, dx), ("E", w-x-dx, z, dz), ("W", x, z, dz))
+                if e in fronts and abs(gap) <= site_tools.BOUNDARY_T_M + 1e-6}
+            if sides and not any(g["use"] != "pedestrian" and g["edge"] in sides
+                                 and sides[g["edge"]][0] < g["x"] < sides[g["edge"]][1]
+                                 for g in layout["gates"]):
+                raise PlanError("INVALID_GEOMETRY", "السور يغلق ساحة المركبات. أضف فتحة للمركبات أو الخدمة على الشارع بمحاذاة الساحة.")
             continue
         # Only the end of an approach directed at the boundary, not a
         # sidewalk parallel to it. The width of that end must remain clear.
