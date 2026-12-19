@@ -242,7 +242,7 @@ await check('round 4 (L3-14): a fresh failure is said once, in its card, with no
   const quiet=jobSetup({card:true});
   await quiet.context.handleJob({id:'J1',kind:'chat_edit',state:'FAILED',error_code:'CHAT_EDIT_NO_CHANGE',outcome:'unclear',provider_calls:1,choice:null,error_message:'لم يتغيّر المخطط.'});
   ok(quiet.statuses.at(-1)[0]==='info'&&quiet.statuses.at(-1)[1].startsWith('لم يتغيّر المخطط بطلبك الأخير؛'),quiet.statuses.at(-1)[1]);
-  const step2=slice("planUpload.step2(uploaded);step(2,{record:true});status(","catch(err){safeError(err);}");
+  const step2=slice("planUpload.step2(uploaded);step(2,{record:true});status(","catch(err){safeError(err,e.submitter);}");
   ok(step2.includes(",false,{toast:false})"),'step 2 says «اختر بديلًا» in its line, not in a banner over the first option: '+step2);
 });
 await check('round 4 (L4-2, L4-3): the card says what to do after an unclear reply or a failed geometry check',async()=>{

@@ -277,7 +277,19 @@ await check('a refusal carries the reference the server logged it under (audit B
     await other.context.generation('A');
     assert.ok(!other.t.statuses.at(-1)[1].includes('رقم المرجع'), 'no reference for ' + JSON.stringify(odd));
   }
-  assert.ok(source.includes("status(withReference(friendly[e?.code]||modelRefusal(e?.code,e?.format)||ownerMessage(e?.code,e?.message,'تعذّر إكمال العملية. حاول مجددًا.'),e),true);"), 'every other error the page shows carries it too');
+  // Run the shipped validation handler too. Its error must retain the
+  // reference as well as the control that needs to clear the banner.
+  const safe = source.match(/^function safeError\([^)]*\)\s*\{[\s\S]*?^\}/m);
+  assert.ok(safe, 'validation handler found');
+  const submitter = {id:'upload-next'};
+  let alert;
+  context.modelRefusal = () => null;
+  context.status = (text,bad,options) => {alert = {text,bad,options};};
+  vm.runInContext(safe[0], context);
+  context.safeError(answer, submitter);
+  assert.equal(alert.text, answer.message+' (رقم المرجع: req_0123456789abcdef)');
+  assert.equal(alert.bad, true);
+  assert.equal(alert.options.submitter, submitter);
 });
 
 await check('a loss after sending (no answer, or a 5xx) keeps the recovery flow on the same job', async () => {
