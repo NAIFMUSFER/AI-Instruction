@@ -634,6 +634,7 @@ class SheetTests(unittest.TestCase):
             english = [t for t in texts if latin_word.search(t) and not arabic.search(t)
                        and t != (model["meta"].get("name") or "")]
             self.assertEqual(english, [], "a title-block line in English")
+            self.assertIn("ACS Cube · استوديو البناء", texts)
             self.assertIn("ش", texts, "north is «ش»")
             self.assertNotIn("N", texts)
             self.assertIn("المقياس 1:%d" % sheet["scale"], texts, "the scale under the drawing")
@@ -641,7 +642,7 @@ class SheetTests(unittest.TestCase):
             self.assertTrue(any(re.fullmatch(r"\d+ م", t) for t in texts), "the scale bar in metres, «م»")
         svg = to_svg(rev, 0)
         title = ET.fromstring(svg).find(SVG + "title").text
-        self.assertEqual(title, "مخطط الدور الأرضي · النسخة %d · ACS" % rev.number, "the tab title")
+        self.assertEqual(title, "مخطط الدور الأرضي · النسخة %d · ACS Cube" % rev.number, "the tab title")
         for english in ("floor plan", "Scale ", "Dimensions in", "NOT FOR CONSTRUCTION", "Revision ", "Provenance",
                         "Drafting ", "Arrow: plan north", "ACS plan", "Concept floor plan", ">N<"):
             self.assertNotIn(english, svg)

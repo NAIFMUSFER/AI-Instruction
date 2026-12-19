@@ -143,3 +143,91 @@ for(const type of ['استراحة','مسجد','مدرسة','فندق','فرع �
 }
 assert.ok(!questions('مطعم داخل مجمع تجاري').includes('boundary'));
 console.log('PASS perimeter choice for standalone plots across the building catalogue');
+
+for(const s of ['بسور و٣ مواقف سيارات','مع سور وارتفاع صافٍ ١٠ م','بسور مع بوابة سيارات عرضها ٣ م',
+  'مع سور، المدخل على بعد ٣ م من السور','مع سور و٣ بوابات مشاة'])
+  assert.ok(questions('بيت '+s).includes('height'),s);
+for(const s of ['بسور خارجي بارتفاع ٣ م','بسور على حدود الأرض بارتفاع ٢٫٤ مترًا','بسياج ارتفاعه ٢٤٠ سم',
+  'ارتفاع السور: ٣ م.','boundary wall height 3 m'])
+  assert.ok(!questions('بيت '+s).includes('height'),s);
+for(const s of ['سور السطح بارتفاع ١ م','بدون سياج للمسبح','سور حول الدرج','أرض مفتوحة على شارعين'])
+  assert.ok(questions('بيت '+s).includes('boundary'),s);
+for(const s of ['من غير سياج','ما أبغى سور','مابي سور','بدون سور','أرض مفتوحة'])
+  assert.deepEqual(questions('بيت '+s),[],s);
+assert.ok(questions('بيت بسور وبوابة مشاة وموقف سيارات').includes('cars'));
+const height=decide(withWall,'height','٢٫٤');
+const gates=decide(decide(height,'people','٢'),'cars','٠');
+assert.deepEqual([...splitDecisions(gates).answers.values()].slice(-3),['2.4 م','بوابتان للمشاة','بدون بوابة سيارات']);
+assert.equal(reviewBrief(gates).conflict,'');
+assert.deepEqual(reviewBrief(gates).questions.filter(q=>!q.answer),[]);
+assert.equal(splitDecisions(decide(gates,'height','٢،٥')).answers.get('height'),'2.5 م');
+assert.equal(splitDecisions(decide(gates,'cars','٣')).answers.get('cars'),'3 بوابات سيارات');
+for(const [id,value] of [['height','٧'],['height','٠'],['cars','١٫٥'],['people','-١']])
+  assert.throws(()=>decide(withWall,id,value),/ارتفاع السور|عدد البوابات/);
+const formal=designOutline(reviewBrief(side))[3][1];
+assert.match(formal,/«مجلس ومقلط بباب مباشر»/);
+assert.match(formal,/«بدون سور»/);
+assert.match(designOutline(reviewBrief('ما أبي باب مباشر ولا مرور بالصالة'))[3][1],/«ما أبي باب مباشر ولا مرور بالصالة»/);
+assert.equal(splitDecisions(side).original,house);
+console.log('PASS measured wall height, gate answers, related rails and exact owner conditions in the design outline');
+
+for(const text of [
+  'فيلا على أرض عرضها ٢٠ م وعمقها ٢٥ م والمبنى ٢٥×٣٠ م',
+  'فيلا أرض ٢٠×٢٥ م، عرض المبنى ٢٥ م وعمقه ٣٠ م',
+  'عرض الأرض ٢٠ م وعمقها ٢٥ م، المبنى ٢٥×٣٠ م',
+  'أرضي عرضها ٢٠ م وعمقها ٢٥ م، المبنى ٢٥×٣٠ م',
+  'عرض المبنى ٢٥ م وعمقه ٣٠ م وأرضي عرضها ٢٠ م وعمقها ٢٥ م',
+  'أرضي عمقها ٢٥ م وعرضها ٢٠ م والمبنى عرضه ٢٥ م وعمقه ٣٠ م',
+  'مستودع على أرض ٢٠×٢٥ م، مبناه عرضه ٢٥ م وعمقه ٣٠ م',
+]){
+  const result=reviewBrief(text);
+  assert.match(result.conflict,/500 م².*750 م².*250 م²/,text);
+  assert.deepEqual(result.dimensions,[],text);
+  assert.match(designOutline(result)[0][1],/استكمال/,text);
+}
+const fits='فيلا على أرض عرضها ٢٠ م وعمقها ٢٥ م، عرض المبنى ١٥ م وعمقه ٢٠ م';
+assert.deepEqual(reviewBrief(fits).dimensions,['مساحة الأرض · 20 × 25 م = 500 م²','مساحة مستطيل المبنى · 15 × 20 م = 300 م²']);
+assert.equal(reviewBrief(fits+'\nنطاق القياس: الأرض 20 × 25 م.').conflict,'');
+assert.equal(reviewBrief(fits+'\nنطاق القياس: الأرض 21 × 25 م.').stale.id,'dimensionScope');
+const measure=choose('أرض ٢٠×٢٥ م والمبنى ١٥×٢٠','measureUnit');
+assert.deepEqual(reviewBrief(measure).dimensions,reviewBrief(fits).dimensions);
+assert.ok(!reviewBrief(measure).facts.join('').includes('الوحدة غير مذكورة'));
+assert.match(reviewBrief('بيت على أرض مساحتها ٢٠٠م²، عرض المبنى ٢٥ م وعمقه ٣٠ م').conflict,/550 م²/);
+assert.match(reviewBrief('أرض ٢٠×٢٥ م مساحة الأرض ٦٠٠ م²').conflict,/600 م².*500 م²/);
+assert.equal(reviewBrief('أرض غير منتظمة مساحتها ٢٠٠م²، المبنى ٢٥×٣٠ م على شكل حرف L').conflict,'');
+const withScope='فيلا ١٥×٢٠ م على أرض ٢٠×٢٥ م';
+assert.match(reviewBrief(choose(withScope,'dimensionScope')).conflict,/نطاق القياس/);
+assert.equal(reviewBrief(choose(withScope,'dimensionScope',1)).conflict,'');
+const english='Villa 20x25, entrance facing east, no fence, two bedrooms';
+assert.equal(reviewBrief(english).villa,true);
+assert.deepEqual(questions(english),['dimensionScope','villaLevels']);
+assert.equal(reviewBrief('A renovation inside a villa 20x25').villa,false);
+assert.equal(reviewBrief('Warehouse beside a villa 20x25').villa,false);
+console.log('PASS separate plot and building sizes, area disagreements, confirmed units and English villa questions');
+
+for(const text of ['عمارة ٣ أدوار فيها ٦ شقق','عمارة ٣ أدوار فيها ٦ شقق، لكل شقة مطبخ','عمارة فيها ٦ شقق في كل شقة غرفتا نوم']){
+  assert.ok(questions(text).includes('scope'),text);
+  assert.match(designOutline(reviewBrief(choose(text,'scope')))[3][1],/إجمالي الشقق في المبنى — 6/);
+}
+assert.match(designOutline(reviewBrief(choose('عمارة ٣ أدوار فيها ٦ شقق','scope',1)))[3][1],/كل دور — 6.*18/);
+for(const text of ['٦ شقق بالمجموع','٦ شقق لكل دور','٦ شقق في كل دور','في كل دور ٦ شقق','٦ شقق إجمالًا',
+  'إجمالي ٦ شقق','٦ شقق لكامل المبنى','بدون ٦ شقق','٣ إلى ٦ شقق','٦٫٥ شقق'])
+  assert.ok(!questions('عمارة ٣ أدوار، '+text).includes('scope'),text);
+console.log('PASS only a flat-count qualifier resolves scope, with totals in the final decisions');
+
+const partial=choose('بيت','boundary',2);
+for(const s of [partial,'بيت بسور من ثلاث جهات','فيلا بدون سور أمامي','سياج على جهتين','partial boundary wall']){
+  const r=reviewBrief(s);
+  assert.equal(r.partial,true,s);
+  assert.ok(!r.facts.includes('بدون سور'),s);
+  assert.match(r.warnings.join(' '),/رسمًا منفصلًا/,s);
+  assert.match(designOutline(r)[3][1],/لن يظهر السور الجزئي/,s);
+}
+assert.ok(!questions('بيت بسور على ثلاث جهات بارتفاع ٢٫٤ م').includes('height'));
+for(const s of [choose(partial,'boundary'),choose(partial,'boundary',1),'بيت بسور كامل و٣ بوابات',
+  'بيت دون سور','بيت ما أبي سور جزئي، أبي سور كامل','سور حول المسبح']){
+  const r=reviewBrief(s);
+  assert.equal(r.partial,false,s);
+  assert.ok(!r.warnings.some(v=>v.includes('السور الجزئي')),s);
+}
+console.log('PASS partial perimeter limitations shown before generation and removed after a change of choice');

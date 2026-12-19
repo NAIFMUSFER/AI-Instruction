@@ -15,7 +15,10 @@ const LOCAL_ROUTE=['../core/stairs.mjs','../core/apartment-door-pairs.mjs','../c
   '../ui/workspace-viewport-selection.js','../ui/workspace-viewport-selection-runtime.js',
   '../ui/residential-quality.js','../ui/generation-jobs.js','../ui/guest-room-card.mjs','../ui/guest-tour.mjs',
   '../ui/guest-projects.mjs','../ui/guest-workspace.js'];
-const LOCAL_ROUTE_VENDOR=['three/addons/webxr/VRButton.js','three/addons/webxr/ARButton.js',
+// Preload the renderer's static dependencies only on this route. Missing
+// import.meta.resolve falls back to the browser's normal ESM discovery.
+const LOCAL_ROUTE_VENDOR=['three','three/addons/controls/OrbitControls.js',
+  'three/addons/environments/RoomEnvironment.js','three/addons/webxr/VRButton.js','three/addons/webxr/ARButton.js',
   'three/addons/exporters/GLTFExporter.js','three/addons/objects/Sky.js'];
 function preloadLocalRoute(){
   const urls=LOCAL_ROUTE.map(spec=>new URL(spec,import.meta.url).href);

@@ -429,7 +429,10 @@ script that builds building.json, report.md, program.json, checks.json alike).
    Keep access clear across every front parking bay, pedestrian path, service
    entrance and fire exit. A wall without measured access is unacceptable.
    If that cannot be done, explain the missing access in meta.assumptions.
-   If a perimeter wall is requested, set site.boundary_wall=true and
+   For a partial boundary request, set site.boundary_wall=false, omit
+   boundary_wall_h and disclose the undrawn sides in Arabic. Never
+   substitute a full enclosure. Preserve measured gates and paths.
+   If a full perimeter wall is requested, set site.boundary_wall=true and
    site.boundary_wall_h in metres. Keep pedestrian, car and truck access
    open at their actual locations: for each gate give site.features a
    kind=gate rectangle touching its edge (N/E/S/W), with edge and span

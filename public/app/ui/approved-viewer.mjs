@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {frameBounds} from '../render/frame-bounds.mjs';
+import {drawAtScale,frameBounds} from '../render/frame-bounds.mjs';
 import {arabicDigits,floorLabel as storeyName,roofName,roomNameFromId} from '../core/plan-labels.mjs';
 export {frameBounds};
 import {attachAlbumViews} from './album-views.mjs';
@@ -1126,7 +1126,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   // site's streets), never on an assumed side; at the plot's level, down to the sand around it.
   // Not in `meshes`: never selectable, counted, hashed, compared or exported.
   const streetRows=plot?statedStreets({site:streetSite,rules:options.plotRules}):[];
-  const street=streetRows.length?createStreetBand(streetBandLayout(plot,streetRows),{level:siteTop,bottom:ground.position.y,look:surfaces,group:'site',clippingPlanes:clipPlanes}):null;
+  const street=streetRows.length?createStreetBand(streetBandLayout(plot,streetRows,gates),{level:siteTop,bottom:ground.position.y,look:surfaces,group:'site',clippingPlanes:clipPlanes}):null;
   if(street)scene.add(street.group);
   // The first view is the building; the planting follows once its shader programs are
   // compiled in the background (where the browser compiles in parallel), so it does
@@ -1289,7 +1289,11 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
       realism:{tier:tier.name,reason:tier.reason,materials:true,kinds:{...surfaces.kinds},sky:true,light:'sky',shadowMap:sun.shadow.mapSize.x,ao:false,grid:false,still:'idle'}}};
   container.acsViewer=telemetry;container.dataset.revision=revisionId;
   // One still of the view as the owner placed it (ui/photoreal.mjs): drawn at `ratio`, handed to `read` in the same task, then drawn as it was.
-  container.acsStill=(ratio,read)=>{if(disposed||lost)return null;refiner?.pause();const before=renderer.getPixelRatio();try{renderer.setPixelRatio(ratio);light();renderer.render(scene,camera);return read(canvas);}finally{renderer.setPixelRatio(before);render();}};
+  container.acsStill=(ratio,read)=>{if(disposed||lost)return null;refiner?.pause();const before=renderer.getPixelRatio();
+    return drawAtScale(camera,bounds,()=>{
+      try{renderer.setPixelRatio(ratio);light();renderer.render(scene,camera);return read(canvas);}finally{renderer.setPixelRatio(before);render();}
+    });
+  };
   // «ألبوم صور واقعية» (ui/album-views.mjs): six views set and drawn once each; the owner's camera, floor, grid and lamp put back.
   // Its front is the street side the site states, when it states one (live QA 2026-12-02:
   // «الواجهة الأمامية» showed the rear), and its entrance a door on that side.
@@ -1351,7 +1355,9 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     const start=performance.now();
     // Water moves with time on every drawn frame; there is no idle loop for it.
     surfaces.tick(start);
-    if(moving)preview.draw(renderer,scene,camera);else if(ao)ao.render();else renderer.render(scene,camera);
+    drawAtScale(camera,bounds,()=>{
+      if(moving)preview.draw(renderer,scene,camera);else if(ao)ao.render();else renderer.render(scene,camera);
+    });
     northMarker.update(camera);telemetry.presentation.north=northMarker.state();
     const ms=performance.now()-start;telemetry.renderCalls++;
     telemetry.lastFrame={mode:moving?'motion-preview':'settled',pixelRatio:ratio,width:canvas.width,height:canvas.height,drawCalls:renderer.info.render.calls,planting:dressed?landscape.group.visible:null};
@@ -1616,8 +1622,10 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     if(walker)stopWalk(null);if(!VIEW_LABELS[name])name='exterior';
     currentPreset=name;setVisibility();dress();for(const [key,button]of Object.entries(buttons))button.setAttribute('aria-pressed',String(key===name));
     const box=chosenBounds().clone();if(name==='cutaway')box.max.y=Math.min(box.max.y,clipPlane.constant);
-    // From above, all floors: the plot with its parking, paths and gardens, not the building alone.
-    if(name==='aerial'&&floors.value==='all'&&!siteBox.isEmpty())box.union(siteBox);
+    // Include the measured frontage and gates in the first exterior view.
+    // A blank plot alone should not shrink the building on a phone.
+    const showSite=name==='aerial'||name==='exterior'&&siteRows.some(row=>row.feature);
+    if(showSite&&floors.value==='all'&&!siteBox.isEmpty())box.union(siteBox);
     framedBounds=box.clone();
     lamp.intensity=0;
     const fov=name==='interior'?64:43;if(camera.fov!==fov){camera.fov=fov;camera.updateProjectionMatrix();}
@@ -2343,9 +2351,11 @@ export async function showDesignerModel(container, bytes, options={}) {
     const ratio=moving?Math.min(fullRatio,.65,Math.sqrt(60000/Math.max(1,stage.clientWidth*stage.clientHeight))):fullRatio;
     if(renderer.getPixelRatio()!==ratio)renderer.setPixelRatio(ratio);
     const start=performance.now();
-    if(moving){preview.draw(renderer,scene,camera);previewFrames++;}
-    else if(ao&&settled&&!walk?.moving)ao.render();
-    else{renderer.render(scene,camera);if(samples.length<12){samples.push(performance.now()-start);settledMs=samples.reduce((a,b)=>a+b,0)/samples.length;}}
+    drawAtScale(camera,bounds,()=>{
+      if(moving){preview.draw(renderer,scene,camera);previewFrames++;}
+      else if(ao&&settled&&!walk?.moving)ao.render();
+      else{renderer.render(scene,camera);if(samples.length<12){samples.push(performance.now()-start);settledMs=samples.reduce((a,b)=>a+b,0)/samples.length;}}
+    });
     northMarker.update(camera);
     lastFrame={mode:moving?'motion-preview':'settled',pixelRatio:ratio,width:renderer.domElement.width,height:renderer.domElement.height,planting:dressing.landscape.group.visible};
     if(live&&settled&&!walk?.moving)refiner.schedule();
@@ -2983,7 +2993,11 @@ export async function showDesignerModel(container, bytes, options={}) {
     realism:{tier:tier.name,reason:tier.reason,pixelRatio:renderer.getPixelRatio(),shadowMap:sun.shadow.mapSize.x,ao:!!ao,water:!!water,waterSurfaces:surfaces.waterMeshes().length,
       kinds:{...surfaces.kinds},sky:scene.background===sky.texture,coping:presentation.children.filter(o=>o.userData.acsCoping).length,degraded,still:still?.rendering?'rendering':still?.active?'done':'idle'}})};
   // One still of the view as the owner placed it (ui/photoreal.mjs), as the approved viewer draws one.
-  container.acsStill=(ratio,read)=>{if(disposed||renderer.xr.isPresenting)return null;refiner.pause();const before=renderer.getPixelRatio();try{renderer.setPixelRatio(ratio);renderer.render(scene,camera);return read(canvas);}finally{renderer.setPixelRatio(before);render();}};
+  container.acsStill=(ratio,read)=>{if(disposed||renderer.xr.isPresenting)return null;refiner.pause();const before=renderer.getPixelRatio();
+    return drawAtScale(camera,bounds,()=>{
+      try{renderer.setPixelRatio(ratio);renderer.render(scene,camera);return read(canvas);}finally{renderer.setPixelRatio(before);render();}
+    });
+  };
   // «ألبوم صور واقعية» (ui/album-views.mjs), as the approved viewer: the whole building (no cut, the roof shown) for each view.
   // Its front is the side the designer's street lies on (SITE_street), and its entrance
   // the plot's gate (SITE_gate); the sunny side only when the model has no street.

@@ -108,6 +108,43 @@ function palmCrown() {
   });
 }
 
+// A small, deterministic olive canopy. The forks, shaded inner foliage
+// and sunlit tips share one vertex-coloured instanced mesh for every tree.
+function broadleaf(shrub=false){
+  const hull=new THREE.IcosahedronGeometry(1,0);
+  const points=hull.getAttribute('position');
+  const geometry=colouredShape(face=>{
+    const colours=shrub?['#49663b','#668048','#819850']:['#365339','#4d6b3f','#68834f','#849a58'];
+    const n=shrub?5:8;
+    for(let i=0;i<=n;i++){
+      const top=i===n,angle=i*2.4,radial=top?0:.48+(i%3)*.04;
+      const x=Math.cos(angle)*radial,z=Math.sin(angle)*radial;
+      const y=top?.36:-.28+(i%3)*.22;
+      const size=top?.55:.42-(i%2)*.04;
+      if(!shrub){
+        const branch=(at,k)=>{
+          const a=k*Math.PI*2/5,r=at?.028:.048;
+          return [at*x+r*Math.cos(a),-.72+at*(y+.72),at*z+r*Math.sin(a)];
+        };
+        for(let k=0;k<5;k++)face('#72503b',branch(0,k),branch(1,k),branch(1,k+1),branch(0,k+1));
+      }
+      const point=k=>{
+        const px=points.getX(k),py=points.getY(k),pz=points.getZ(k);
+        const r=size*(1+.12*Math.sin(13*px+4*py+2*pz+i));
+        return [x+r*px,y+r*py*1.15,z+r*pz];
+      };
+      for(let k=0;k<points.count;k+=3){
+        const a=point(k),b=point(k+1),c=point(k+2);
+        const shade=(a[1]+b[1]+c[1])/3+.12*Math.sin(k+i);
+        const tone=Math.max(0,Math.min(colours.length-1,Math.floor((shade+.65)*2.4)));
+        face(colours[tone],a,b,c);
+      }
+    }
+  });
+  hull.dispose();
+  return geometry;
+}
+
 /** The band itself: {group, counts, triangles, layout, dispose()}. ground: the ground's top
  *  (the viewer's ground plane), floor: the lowest storey's floor top. */
 export function createSiteBand(layout, {ground = -.1, floor = 0} = {}) {
@@ -124,6 +161,19 @@ export function createSiteBand(layout, {ground = -.1, floor = 0} = {}) {
   const box = (key, cx, cy, cz, sx, sy, sz, rot = 0) => { if (!boxes.has(key)) boxes.set(key, []); boxes.get(key).push([cx, cy, cz, sx, sy, sz, rot]); };
   const base = f => f ? floor : ground;
   let triangles = 0;
+  // The deck datum is the room floor, even on the plot where ground is
+  // lower. Position each basin and its rim together against its own deck.
+  // Otherwise the opaque slab can completely hide the water in a rear yard.
+  const decks = layout.surfaces.filter(s => s.kind === 'wood');
+  const waterline = new Map(layout.pools.map(p => {
+    const [x,z,w,d] = p.rect;
+    let y = base(p.floor) + .075;
+    for (const deck of decks) {
+      const [a,b,u,v] = deck.rect;
+      if (x < a+u-.001 && z < b+v-.001 && x+w > a+.001 && z+d > b+.001) y = Math.max(y,deck.top+.004);
+    }
+    return [p,y];
+  }));
   for (const s of layout.surfaces) {
     const [x, z, w, d] = s.rect, y0 = base(s.floor), key = {plot: 'plot', yard: 'yard', paving: 'paving', porch: 'porch', parking: 'parking', lawn: 'lawn', wood: 'wood', planter: 'kerb'}[s.kind];
     if (s.kind === 'planter') {
@@ -139,12 +189,12 @@ export function createSiteBand(layout, {ground = -.1, floor = 0} = {}) {
   }
   for (const [x, z, w, d] of layout.lines) box('line', x + w / 2, ground + .046, z + d / 2, w, .012, d);
   for (const p of layout.pools) {
-    const [x, z, w, d] = p.rect, y0 = base(p.floor), c = p.coping;
-    box('coping', x + w / 2, y0 + .085, z - c / 2, w + 2 * c, .05, c); box('coping', x + w / 2, y0 + .085, z + d + c / 2, w + 2 * c, .05, c);
-    box('coping', x - c / 2, y0 + .085, z + d / 2, c, .05, d); box('coping', x + w + c / 2, y0 + .085, z + d / 2, c, .05, d);
+    const [x, z, w, d] = p.rect, rim = waterline.get(p) + .01, c = p.coping;
+    box('coping', x + w / 2, rim, z - c / 2, w + 2 * c, .05, c); box('coping', x + w / 2, rim, z + d + c / 2, w + 2 * c, .05, c);
+    box('coping', x - c / 2, rim, z + d / 2, c, .05, d); box('coping', x + w + c / 2, rim, z + d / 2, c, .05, d);
   }
   // Match the plan's dashed plot edge. No wall or guessed gate, no change to the model.
-  if (layout.plot && !layout.wall.length) {
+  if (layout.plot && !layout.wall.length && layout.plotEdge!==false) {
     const [x, z, w, d] = layout.plot;
     const stroke = Math.min(.30, Math.max(.09, Math.max(w, d) / 280), w / 8, d / 8);
     const pitch = Math.max(1, Math.max(w, d) / 32);
@@ -167,19 +217,32 @@ export function createSiteBand(layout, {ground = -.1, floor = 0} = {}) {
     const len = seg.b - seg.a, mid = (seg.a + seg.b) / 2, inward = seg.side === 'S' || seg.side === 'E' ? -WALL_T / 2 : WALL_T / 2;
     const [cx, cz, sx, sz] = seg.axis === 'x' ? [mid, seg.fixed + inward, len, WALL_T] : [seg.fixed + inward, mid, WALL_T, len];
     box('wall', cx, ground + wallHeight / 2, cz, sx, wallHeight, sz);
-    box('cap', cx, ground + wallHeight + .03, cz, seg.axis === 'x' ? sx : sx + .1, .06, seg.axis === 'x' ? sz + .1 : sz);
+    box('cap', cx, ground + wallHeight + .03, cz, sx, .06, sz);
   }
   for (const p of layout.piers) {
     const inward = p.side === 'S' || p.side === 'E' ? -WALL_T / 2 : WALL_T / 2;
     const [cx, cz] = p.axis === 'x' ? [p.at, p.fixed + inward] : [p.fixed + inward, p.at];
-    box('cap', cx, ground + (wallHeight + .15) / 2, cz, .36, wallHeight + .15, .36);
+    box('cap', cx, ground + (wallHeight + .15) / 2, cz, p.axis==='x'?.32:WALL_T, wallHeight + .15, p.axis==='x'?WALL_T:.32);
   }
   for (const g of layout.gates) {
     if (!g.side) continue;   // a gate inside the plot is drawn on the plan only
     const len = g.b - g.a, mid = (g.a + g.b) / 2, inward = g.side === 'S' || g.side === 'E' ? -WALL_T / 2 : WALL_T / 2;
+    if(!layout.wall.length||len<=.12){
+      const [x,z,w,d]=g.rect;
+      box('gate',x+w/2,ground+.06,z+d/2,w,.01,d);
+      continue;
+    }
     const [cx, cz, sx, sz] = g.axis === 'x' ? [mid, g.fixed + inward, len - .1, .08] : [g.fixed + inward, mid, .08, len - .1];
     box('gate', cx, ground + .05 + gateHeight / 2, cz, sx, gateHeight, sz);
     box('cap', cx, ground + gateHeight + .1, cz, g.axis === 'x' ? sx : .14, .08, g.axis === 'x' ? .14 : sz);
+    // Slim vertical joints distinguish a gate from a solid wall. They
+    // stay inside the opening and share the existing instanced material.
+    const count=Math.min(32,Math.floor((len-.1)/.26));
+    for(let i=1;i<count;i++){
+      const offset=(len-.1)*(i/count-.5),along=g.axis==='x';
+      box('cap',cx+(along?offset:0),ground+.05+gateHeight/2,cz+(along?0:offset),
+        along?.013:.086,gateHeight*.96,along?.086:.013);
+    }
   }
   for (const [key, list] of boxes) {
     const geometry = new THREE.BoxGeometry(1, 1, 1), material = key === 'glass' ? mat(key, {roughness: .2, metalness: .3}) : mat(key);
@@ -206,7 +269,7 @@ export function createSiteBand(layout, {ground = -.1, floor = 0} = {}) {
     for (const p of layout.pools) {
       const [x, z, w, d] = p.rect, geometry = new THREE.PlaneGeometry(w, d);
       const mesh = new THREE.Mesh(geometry, water);
-      mesh.rotation.x = -Math.PI / 2; mesh.position.set(x + w / 2, base(p.floor) + .075, z + d / 2);
+      mesh.rotation.x = -Math.PI / 2; mesh.position.set(x + w / 2, waterline.get(p), z + d / 2);
       mesh.name = 'PQ_SITE_WATER'; mesh.receiveShadow = true; tag(mesh); mesh.userData.sitePart = 'water';
       owned.push(geometry); root.add(mesh); triangles += 2;
     }
@@ -229,12 +292,15 @@ export function createSiteBand(layout, {ground = -.1, floor = 0} = {}) {
   const palms = layout.trees.filter(t=>t.palm), trees = layout.trees.filter(t=>!t.palm);
   if (palms.length) instances('palm', palmCrown(), mat('palm',{color:0xffffff, vertexColors:true, side:THREE.DoubleSide}),
     palms.map((t,i)=>[t.x, ground+t.h, t.z, t.crown*1.25, t.crown, t.crown*1.25, i*2.4]));
-  if (layout.trees.length) instances('trunk', new THREE.CylinderGeometry(.12,.2,1,8), mat('trunk'),
-    layout.trees.map(t=>[t.x, ground+t.h*(t.palm?.5:.35), t.z, 1, t.h*(t.palm?1:.7), 1]));
-  if (trees.length) instances('leaf', new THREE.IcosahedronGeometry(1,1), mat('leaf'),
-    trees.map(t=>[t.x, ground+t.h, t.z, t.crown, t.crown*.9, t.crown]));
-  if (layout.shrubs.length) instances('shrub', new THREE.IcosahedronGeometry(1,1), mat('shrub'),
-    layout.shrubs.map(s=>[s.x, ground+.3+s.r*.7, s.z, s.r, s.r*.8, s.r]));
+  if (layout.trees.length) instances('trunk', new THREE.CylinderGeometry(.09,.16,1,8), mat('trunk'),
+    layout.trees.map(t=>{
+      const height=t.palm?t.h:t.h-t.crown*.62;
+      return [t.x,ground+height/2,t.z,1,height,1];
+    }));
+  if (trees.length) instances('leaf', broadleaf(), mat('leaf',{color:0xffffff,vertexColors:true}),
+    trees.map((t,i)=>[t.x,ground+t.h,t.z,t.crown,t.crown*.9,t.crown,i*2.4]));
+  if (layout.shrubs.length) instances('shrub', broadleaf(true), mat('shrub',{color:0xffffff,vertexColors:true}),
+    layout.shrubs.map((s,i)=>[s.x,ground+.3+s.r*.56,s.z,s.r,s.r*.8,s.r,i*2.4]));
   const counts = siteCounts(layout);
   root.userData.acs_site_band = {...counts, drawn: {...layout.drawn}, skipped: layout.skipped.slice(), triangles: Math.round(triangles)};
   return {group: root, counts, triangles: Math.round(triangles), layout,

@@ -304,12 +304,22 @@ async function openGuestWorkspace() {
     const apartment = model?.meta?.acs_apartment;
     const villa = model?.meta?.acs_sample?.kind === 'villa' ? model : null;
     const region = $('guestFacts');
-    region.hidden = !apartment && !villa;
+    const warehouse = model?.meta?.acs_warehouse;
+    const site = model?.site;
+    const demo = (apartment?.example_plot || warehouse?.example_plot) && site?.boundary_wall === true;
+    region.hidden = !apartment && !villa && !demo;
     // Review 2026-12-08 (FM-17): «1 أدوار» and «12 شقق»; the numbers agree with their nouns.
     const count = (k, [one, two, few, many]) => k === 1 ? one : k === 2 ? two : k % 100 >= 3 && k % 100 <= 10 ? k + ' ' + few : k + ' ' + many;
     region.textContent = apartment
       ? `المبنى ${apartment.width_m} × ${apartment.depth_m} م · ${count(apartment.occupied_levels, ['دور واحد', 'دوران', 'أدوار', 'دورًا'])} · ${count(apartment.units_total, ['شقة واحدة', 'شقتان', 'شقق', 'شقة'])}`
       : villa ? villaFacts(villa, count) : '';
+    if (demo) {
+      if (warehouse?.example_plot && Array.isArray(warehouse.building_rect)) {
+        const [, , w, d] = warehouse.building_rect;
+        region.textContent = `صالة التشغيل ${w} × ${d} م · التحميل للمركبات الخفيفة فقط`;
+      }
+      region.textContent += ` · أرض افتراضية للمثال ${site.w} × ${site.d} م مع سور وبوابات ومواقف`;
+    }
     $('guestCreate').hidden = namedDraft && Boolean(apartment);
     $('guestNewDraft').hidden = !$('guestCreate').hidden;
     $('guestRevise').hidden = !namedDraft || !apartment;
@@ -507,7 +517,7 @@ async function openGuestWorkspace() {
   review.id = 'guestClarifications';
   review.className = 'cw-brief-review';
   local.before(review);
-  const decisions = installDecisions(review, $('descText'), { guest: true, context: () => ({levels: $('nFloors').value}) });
+  const decisions = installDecisions(review, $('descText'), { guest: true, guestSubmit: local, context: () => ({levels: $('nFloors').value}) });
   decisions.render();
   local.addEventListener('click', event => {
     try { decisions.check({quick:true}); }
@@ -733,7 +743,7 @@ async function openGuestWorkspace() {
   const sub = document.querySelector('#left header .sub');
   if (sub) sub.textContent = 'يبقى كل شيء على جهازك';
   const firstNote = document.querySelector('#acsPanelMake > .note');
-  if (firstNote) firstNote.textContent = 'اكتب وصف عمارتك السكنية أو مستودعك، ونرسم لك على جهازك مخططًا أوليًا ومجسّمًا. البيت والفيلا وبقية المباني يصمّمها المصمم بالذكاء الاصطناعي بعد تسجيل مجاني.';
+  if (firstNote) firstNote.textContent = 'ارسم عمارة أو مستودعًا على جهازك. لتصميم فيلا، اكتب وصفك ثم سجّل مجانًا.';
 
   function sample(kind, initial = false) {
     hideConfirm();
@@ -1103,7 +1113,7 @@ function introCard() {
   // need it. «intro=1» shows it on any of them, for a preview.
   const query = new URLSearchParams(location.search);
   const preview = query.get('intro') === '1';
-  const away = !preview && ([...query.keys()].length || leftThisVisit() || (stored(INTRO_KEY) && stored(PROJECT_HINT) !== '0'));
+  const away = !preview && ((early?.hasRoute ?? [...query.keys()].length) || leftThisVisit() || (stored(INTRO_KEY) && stored(PROJECT_HINT) !== '0'));
   if (!card || away) { card?.remove(); shown(false); return; }
   shown(true);
   // Closed from inside the card (✕, the second button, Escape), focus goes on to
@@ -1134,7 +1144,15 @@ function introCard() {
     close();
     if (writeBrief) writeBrief(); else $('descText')?.focus();
   });
-  card.addEventListener('keydown', e => { if (e.key === 'Escape') close(true); });
+  card.addEventListener('keydown', e => {
+    if (e.key === 'Escape') return close(true);
+    // The welcome now covers the desktop, too. After the last link return
+    // to Close rather than putting focus on an invisible tool underneath.
+    if (e.key === 'Tab' && !e.shiftKey && matchMedia('(min-width: 821px)').matches) {
+      const last = [...card.querySelectorAll('button,a[href]')].filter(item => item.offsetParent).pop();
+      if (last === e.target) { e.preventDefault(); $('guestIntroClose').focus(); }
+    }
+  });
   // Final audit 2026-12-11 (A-1): at 820 px or less the card covers the page, so a Tab past
   // its last control reached buttons under it that nobody could see. Focus that leaves the
   // card there closes it, as a touch outside it does.

@@ -342,13 +342,16 @@ async function run(browser,size){
  assert.doesNotMatch(await again.page.locator('#guestIntroSample').textContent(),/المثال/,size.name+': the walk is not offered as the pictured villa\'s');
  assert.deepEqual(again.errors,[]);
  await again.page.close();
- // A fresh visitor who leaves it: touching the model beside the card on a
- // desktop; on a phone the landing is the whole page, so by its ✕.
+ // The welcome now fills the screen at both sizes. A click in the
+ // desktop header must not pass through to the underlying model.
  const fresh=await G.guestContext(browser,size,ORIGIN);
  const second=await G.openGuest(fresh.context,ORIGIN,'',{landing:true});
  await second.page.locator('#guestIntro').waitFor({state:'visible'});
- if(size.isMobile)await G.press(second.page,size,'#guestIntroClose');
- else await G.tapAt(second.page,size,Math.round(vp.width/2),60);
+ if(!size.isMobile){
+  await G.tapAt(second.page,size,Math.round(vp.width/2),60);
+  assert.ok(await second.page.locator('#guestIntro').isVisible(),'the desktop welcome covers the model');
+ }
+ await G.press(second.page,size,'#guestIntroClose');
  await second.page.locator('#guestIntro').waitFor({state:'detached'});
  await ownProject(browser,size);
  await savedDraftComesBack(browser,size);
@@ -389,7 +392,7 @@ async function widths(browser){
 // Final audit 2026-12-11 (A-1): at 820 px or less the card covers the page, so a Tab
 // past its last control reached buttons under it that nobody could see. Focus that
 // leaves the card there closes it, and the focus stands on a control in view. On a
-// computer the card is not the whole page, and Tab past it leaves it open.
+// computer Tab wraps to the visible Close button and keeps the welcome open.
 async function tabPastTheCard(browser){
  const last=page=>page.locator('#guestIntro').evaluate(card=>{
   const all=[...card.querySelectorAll('a[href],button:not([disabled]),input,select,textarea,[tabindex]:not([tabindex="-1"])')].filter(n=>n.offsetParent);
@@ -420,6 +423,7 @@ async function tabPastTheCard(browser){
  await page.keyboard.press('Tab');
  await page.waitForTimeout(300);
  assert.equal(await page.locator('#guestIntro').count(),1,'1280px: Tab past the card leaves it open');
+ assert.equal(await page.evaluate(()=>document.activeElement.id),'guestIntroClose','desktop focus returns to the visible Close button');
  await context.close();
  console.log('PASS 360-820px: a Tab past the card\'s last control closes it and the focus is on a control in view; a computer keeps it open');
 }

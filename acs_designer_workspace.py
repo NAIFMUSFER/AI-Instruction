@@ -264,7 +264,10 @@ def _provider_stopped(row):
     FB-23): ours, so it is not one of the account's designs of the day."""
     if not isinstance(row, dict):
         return False
-    if row.get("error_code") == SESSION_GONE:
+    # A local worker writes its session marker before thread launch. A
+    # confirmed start failure never consumes a trial design, even on an old
+    # receipt with that marker. Unknown outcomes remain counted.
+    if row.get("error_code") in (SESSION_GONE, "DESIGNER_START_FAILED"):
         return True
     stopped = row.get("provider_failure")
     if stopped is None and isinstance(row.get("checkpoint"), dict):
@@ -296,13 +299,27 @@ def designs_counted(store, actor_id, now=None):
     counted, nor a run the provider stopped on its side (live 2026-11-30, credit
     ran out after 915 s). Read through the owner's own RLS."""
     since = limit_window_start(now).strftime("%Y-%m-%dT%H:%M:%SZ")
-    rows = store._request("GET", "/rest/v1/acs_workspace_jobs?created_by=eq." + actor_id
-                          + "&checkpoint->>kind=eq." + KIND + "&checkpoint->>session_id=not.is.null"
-                          + "&created_at=gte." + since
-                          + "&select=id,error_code,provider_failure:checkpoint->>provider_failure&limit=50")
-    if not isinstance(rows, list):
-        raise PlanError("STORE_UNAVAILABLE", "تعذّر التحقق من حصة التصميم. حاول لاحقًا.")
-    return sum(1 for r in rows if not _provider_stopped(r))
+    # A page full of provider stops cannot hide a later accepted session.
+    # Scan in stable primary-key order only until the allowance is exhausted.
+    query = ("/rest/v1/acs_workspace_jobs?created_by=eq." + actor_id
+             + "&checkpoint->>kind=eq." + KIND + "&checkpoint->>session_id=not.is.null"
+             + "&created_at=gte." + since
+             + "&select=id,error_code,provider_failure:checkpoint->>provider_failure&order=id.asc&limit=50")
+    used, cap, after = 0, per_account_limit(), ""
+    while True:
+        rows = store._request("GET", query + ("&id=gt." + after if after else ""))
+        if not isinstance(rows, list) or any(not isinstance(r, dict) for r in rows):
+            raise PlanError("STORE_UNAVAILABLE", "تعذّر التحقق من حصة التصميم. حاول لاحقًا.")
+        used += sum(1 for r in rows if not _provider_stopped(r))
+        if len(rows) < 50 or used >= cap:
+            return used
+        try:
+            cursor = str(uuid.UUID(str(rows[-1].get("id"))))
+            if cursor <= after:
+                raise ValueError()
+        except ValueError:
+            raise PlanError("STORE_UNAVAILABLE", "تعذّر التحقق من حصة التصميم. حاول لاحقًا.") from None
+        after = cursor
 
 
 def session_budget_cents():
@@ -942,7 +959,7 @@ def _unconfirmed_start(job_id, client, began, exc):
 def unconfirmed(row):
     checkpoint = row.get("checkpoint") if isinstance(row, dict) else None
     return isinstance(checkpoint, dict) and checkpoint.get("start") == UNCONFIRMED_START \
-        and not checkpoint.get("session_id")
+        and (not checkpoint.get("session_id") or bool(checkpoint.get("handoff_started_at")))
 
 
 # ── polling ──────────────────────────────────────────────────────────────────
@@ -1206,9 +1223,18 @@ def reconcile(store, project_id, row, client=None, now=None):
         return row
     checkpoint = row.get("checkpoint") if isinstance(row.get("checkpoint"), dict) else {}
     lost = unconfirmed(row)
-    if checkpoint.get("session_id") or not (lost or age > STALE_START_S):
+    if not lost and (checkpoint.get("session_id") or age <= STALE_START_S):
         return row
     if lost:
+        handoff = SPEND.instant(checkpoint.get("handoff_started_at"))
+        if handoff is not None:
+            # The first provider may already have used the original five
+            # minutes. The backup has its own discovery window, and remains
+            # reserved while the local thread is actually opening it.
+            import acs_openai_design as OD
+            if OD.running(row["id"]):
+                return row
+            age = min(age, ((now or datetime.now(timezone.utc)) - handoff).total_seconds())
         # Looked for at most once per POLL_EVERY_S while young (a poll every few seconds).
         moment = time.monotonic()
         key = "find:" + str(row["id"])
@@ -1222,7 +1248,7 @@ def reconcile(store, project_id, row, client=None, now=None):
             return row                         # the provider will answer later
         found = None
     if found:                                  # the paid run is kept and followed
-        checkpoint = {k: v for k, v in checkpoint.items() if k != "start"}
+        checkpoint = {k: v for k, v in checkpoint.items() if k not in ("start", "handoff_started_at")}
         checkpoint["session_id"] = found
         update = {"checkpoint": checkpoint}
         if lost:
@@ -1693,7 +1719,7 @@ def advance(store, project_id, actor_id, row, client=None, now=None, reread=None
     call holds the job's lock (FB-23): a poll and the server's finisher each
     read the row before they take the lock, and the other may have ended the
     job meanwhile. A job no longer running is returned as it is, untouched."""
-    if row.get("state") != "RUNNING" or not is_designer(row):
+    if row.get("state") != "RUNNING" or not is_designer(row) or unconfirmed(row):
         return row
     job_id = row["id"]
     lock = _lock(job_id)
@@ -1712,7 +1738,7 @@ def advance(store, project_id, actor_id, row, client=None, now=None, reread=None
             if not isinstance(fresh, dict):
                 return row
             if fresh.get("state") != "RUNNING" or not is_designer(fresh) \
-                    or not fresh["checkpoint"].get("session_id"):
+                    or not fresh["checkpoint"].get("session_id") or unconfirmed(fresh):
                 return fresh                         # ended meanwhile (or not this path's): left as it is
             row = fresh
         session_id = row["checkpoint"]["session_id"]
@@ -1723,7 +1749,14 @@ def advance(store, project_id, actor_id, row, client=None, now=None, reread=None
             from acs_workspace_http import WORKER_ID
             age = _age_s(row) or 0
             lost_worker = row.get("worker_id") and row["worker_id"] != WORKER_ID
-            if row.get("phase") == "SAVING" and (age > OD.MAX_AGE or (lost_worker and age > 180)):
+            # A local worker may have saved the revision but lost the last
+            # store reply. Look for its immutable job marker once it exits,
+            # even if the last checkpoint was REVIEW. A worker on another
+            # server may still be rendering so keep its recovery deadlines.
+            local_ended = row.get("worker_id") == WORKER_ID and not OD.running(job_id)
+            phase = row.get("phase")
+            if phase in ("SAVING", "REVIEW") and (local_ended or age > OD.MAX_AGE
+                                                    or (phase == "SAVING" and lost_worker and age > 180)):
                 saved = OD.interrupted(store, row)
                 if saved:
                     return saved

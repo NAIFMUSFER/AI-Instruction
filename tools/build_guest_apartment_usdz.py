@@ -76,7 +76,7 @@ def from_canonical():
     from acs_roof import with_default_roof
     from acs_stairs import with_default_stairs
     script = """import {apartmentSample} from './public/app/core/local-apartment.mjs';
-                console.log(JSON.stringify(apartmentSample()));"""
+                console.log(JSON.stringify(apartmentSample({withSite:true})));"""
     model = json.loads(subprocess.check_output(['node', '--input-type=module', '-e', script], cwd=ROOT))
     for derive in (with_default_stairs, with_default_roof, with_context_details):
         model, _, error = derive(model)

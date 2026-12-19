@@ -196,9 +196,9 @@ CSS = r""":root{
 .ws-row[data-ws-node]{padding-inline-start:var(--ws-indent, 6px)}
 """
 
-DOM = r"""<div id="acsWorkspace" role="application" lang="ar" dir="rtl" aria-label="ACS · استوديو البناء">
+DOM = r"""<div id="acsWorkspace" role="application" lang="ar" dir="rtl" aria-label="ACS Cube · استوديو البناء">
   <div class="ws-top" role="toolbar" aria-label="@@toolbar@@">
-    <span class="ws-brand" lang="en">ACS</span>
+    <span class="ws-brand" lang="en">ACS Cube</span>
     <span class="ws-proj" id="wsProjName" data-ws="project-name">—</span>
     <span class="ws-rev" id="wsRevBox" data-ws="revision" title="@@current_rev@@"><span id="wsRev" lang="en">—</span></span>
     <span class="ws-sp"></span>

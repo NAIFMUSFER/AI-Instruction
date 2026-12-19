@@ -110,6 +110,10 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
   <img id="cwSourcePreview" alt="معاينة صفحة المخطط المختارة" hidden><p id="cwDxfUnits" class="cw-muted" hidden></p>
   <div id="cwDxfUnitPick" hidden><label for="cwDxfUnit">وحدة الرسم في ملف DXF</label><select id="cwDxfUnit" data-mutate><option value="mm">مليمتر</option><option value="cm">سنتيمتر</option><option value="m">متر</option><option value="in">بوصة</option><option value="ft">قدم</option></select></div><div id="cwNotPlan" class="cw-warning" role="alert" hidden><p>لا يبدو هذا الملف مخططًا: ألوانه كثيرة وخطوطه قليلة الاستقامة. قراءة المخطط تستخدم طلبات للذكاء الاصطناعي، فتأكد أنه مخطط قبل المتابعة.</p><label class="cw-check"><input id="cwNotPlanConfirm" type="checkbox" data-mutate>تأكدت أن الملف مخطط وأريد حفظه وقراءته</label></div><p id="cwSourceStatus" role="status" aria-live="polite"></p>
   <button id="cwSaveSource" type="button" class="cw-primary" data-mutate disabled>حفظ المخطط في المشروع</button>
+  <div id="cwSourceListIssue" class="cw-warning" role="status" hidden>
+    <span id="cwSourceListText"></span>
+    <button type="button" id="cwRetrySources">أعد تحميل قائمة المخططات</button>
+  </div>
   <label for="cwSavedSource">مخطط محفوظ في هذا المشروع</label><select id="cwSavedSource" data-mutate><option value="">اختر مخططًا</option></select><button id="cwDownloadSource" type="button" disabled>تنزيل الملف الأصلي</button><button id="cwDeleteSource" type="button" data-mutate disabled>حذف الملف من المشروع</button>
   <div id="cwUploadLimits" class="cw-warning" role="status" hidden></div>
   <div id="cwFloorMap" class="cw-floor-map" hidden><h3>أي مخطط لكل دور؟</h3><p class="cw-muted">أكدت أكثر من دور: اختر لكل دور صفحة أو صورة أو جزءًا محفوظًا من رسم DXF، بدءًا من الدور الأرضي. يُقرأ كل دور مرة واحدة ضمن الطلب نفسه.</p><p id="cwFloorWhole" class="cw-muted" hidden>وإن كانت الأدوار كلها في صورة واحدة فاضغط «صمّم المشروع من مخططي المرفوع»: يقرأ المصمم الأدوار كلها منها.</p><div id="cwFloorRows"></div><button id="cwSaveAllPages" type="button" data-mutate hidden>حفظ صفحات الملف وربطها بالأدوار بالترتيب</button></div>
@@ -126,9 +130,12 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
     const session=await window.ACS_AUTH.freshSession();if(!session)throw new Error('انتهت جلسة الدخول. أعد الدخول قبل رفع الملف.');
     return window.ACS_AUTH.acsFetchJSON('/v1/projects/'+window.ACS.projectId+'/workspace/plan-source',body,session.access_token,90000);
   }
+  // A slow list fetch must not replace a newly chosen file, or make an
+  // unrelated edit wipe the saved floor mapping before we can validate it.
+  let pendingChoice=null,listGeneration=0;
   function persist(){
     $('cwConfirmed').checked=false;
-    try{localStorage.setItem(storageKey(),JSON.stringify({id:selected,floors:floorMap,mode:$('cwStartMode').value,policy:$('cwSourceMode').value,scale:$('cwSourceScale').value,scaleLabel:$('cwScaleLabel').value.slice(0,80),scaleMeters:$('cwScaleMeters').value.slice(0,16),north:$('cwSourceNorth').value,unit:unitPicked?$('cwDxfUnit').value:null}));}catch(e){}
+    try{localStorage.setItem(storageKey(),JSON.stringify({id:pendingChoice?pendingChoice.id:selected,floors:pendingChoice?pendingChoice.floors:floorMap,mode:$('cwStartMode').value,policy:$('cwSourceMode').value,scale:$('cwSourceScale').value,scaleLabel:$('cwScaleLabel').value.slice(0,80),scaleMeters:$('cwScaleMeters').value.slice(0,16),north:$('cwSourceNorth').value,unit:unitPicked?$('cwDxfUnit').value:null}));}catch(e){}
   }
   function selectSource(id){selected=rows.some(r=>r.id===id)?id:null;$('cwSavedSource').value=selected||'';$('cwDownloadSource').disabled=!selected;armDelete(false);showCad();}
   // The DXF in use: the file just chosen (before it is saved), else the saved part(s) the read will use.
@@ -198,6 +205,7 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
     }finally{canvas.width=canvas.height=0;page.cleanup();sync();}
   }
   async function chooseFile(){
+    pendingChoice=null;
     ++epoch;ready=false;uploadId=null;preview64=null;cad=null;dxfData=null;unitPicked=false;cadPages.clear();file=null;selectSource(null);persist();releasePreview();$('cwNotPlan').hidden=true;sync();
     if(pdf){await pdf.destroy();pdf=null;}$('cwPdfPagePanel').hidden=true;$('cwPdfPageLabel').textContent='الصفحة المطلوب استخدامها';$('cwPdfPage').replaceChildren();renderFloors();
     if($('cwSourceScale').value==='file'){$('cwSourceScale').value='';persist();}   // a DXF chosen next takes it again
@@ -433,8 +441,57 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
       for(const item of info.suggested_changes)node('li',ownerText(item),ul);   // «bath-small-1: أضيف باب S» reads as room and wall
     }else list?.remove();
   }
+  async function listSaved(){
+    const generation=++listGeneration,prior=rows,scope=storageKey();
+    const current=()=>generation===listGeneration&&storageKey()===scope;
+    const hint=$('cwSourceListIssue'),retry=$('cwRetrySources');
+    retry.disabled=true;
+    $('cwSourceListText').textContent='جارٍ تحميل المخططات المحفوظة…';
+    try{
+      const data=await api({action:'list'});
+      if(!current())return;
+      if(!Array.isArray(data?.sources))throw new Error('INVALID_SOURCE_LIST');
+      // An upload/delete completed while fetching. Ask for the current list
+      // once the write is visible instead of undoing it in this tab.
+      if(rows!==prior)return listSaved();
+      rows=data.sources;
+      if(pendingChoice){
+        selected=pendingChoice.id;
+        floorMap=pendingChoice.floors;
+        pendingChoice=null;
+      }
+      renderRows();sync();
+      hint.hidden=true;
+    }catch(e){
+      if(!current())return;
+      if(e?.status===401||e?.status===403||e?.code==='AUTH_REQUIRED')throw e;
+      $('cwSourceListText').textContent='تعذّر تحميل قائمة المخططات المحفوظة. أعد المحاولة قبل رفع الملف نفسه.';
+      hint.hidden=false;
+    }finally{if(current())retry.disabled=false;}
+  }
+  $('cwRetrySources').addEventListener('click',()=>listSaved().catch(onError));
+  function restore(){
+    let saved;
+    try{saved=JSON.parse(localStorage.getItem(storageKey())||'null');}catch{}
+    // The mode change persists the form. Restore the scale, north and page
+    // choices first so a second reload keeps them even on an offline phone.
+    pendingChoice={id:saved?.id||null,floors:Array.isArray(saved?.floors)?saved.floors:[]};
+    if(['revise','complete'].includes(saved?.policy))$('cwSourceMode').value=saved.policy;
+    if(saved?.scale)$('cwSourceScale').value=saved.scale;
+    if(typeof saved?.scaleLabel==='string')$('cwScaleLabel').value=saved.scaleLabel.slice(0,80);
+    if(typeof saved?.scaleMeters==='string')$('cwScaleMeters').value=saved.scaleMeters.slice(0,16);
+    $('cwScaleKnown').hidden=$('cwSourceScale').value!=='known';
+    if(saved?.north)$('cwSourceNorth').value=saved.north;
+    if(UNIT_AR[saved?.unit]){$('cwDxfUnit').value=saved.unit;unitPicked=true;}
+    if(saved?.mode==='upload'){
+      $('cwStartMode').value='upload';
+      $('cwStartMode').dispatchEvent(new Event('change'));
+    }
+    showCad();sync();
+    return listSaved();
+  }
   return {
-    sync,step2,confirm,review,
+    sync,step2,confirm,review,restore,
     isRead(){return $('cwStartMode').value==='upload';},
     // ``whole``: the designer's start. Live QA 2026-12-11: one picture holding every floor,
     // with «عدد الأدوار» 2, could go nowhere: each floor needed its own page. The designer
@@ -461,6 +518,5 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
     // and depth are not needed (acs_plan_sources._scale asks for them only for «extent»).
     plotOptional(){return $('cwStartMode').value==='upload'&&$('cwSourceScale').value!=='extent';},
     calls(){const n=$('cwStartMode').value==='upload'?levels():0;return n?Math.min(12,2*n):null;},
-    async restore(){const data=await api({action:'list'});rows=data.sources;let saved;try{saved=JSON.parse(localStorage.getItem(storageKey())||'null');}catch(e){}selected=saved?.id;floorMap=Array.isArray(saved?.floors)?saved.floors:[];renderRows();if(saved?.mode==='upload'){$('cwStartMode').value='upload';$('cwStartMode').dispatchEvent(new Event('change'));}if(['revise','complete'].includes(saved?.policy))$('cwSourceMode').value=saved.policy;if(saved?.scale)$('cwSourceScale').value=saved.scale;if(typeof saved?.scaleLabel==='string')$('cwScaleLabel').value=saved.scaleLabel.slice(0,80);if(typeof saved?.scaleMeters==='string')$('cwScaleMeters').value=saved.scaleMeters.slice(0,16);$('cwScaleKnown').hidden=$('cwSourceScale').value!=='known';if(saved?.north)$('cwSourceNorth').value=saved.north;if(UNIT_AR[saved?.unit]){$('cwDxfUnit').value=saved.unit;unitPicked=true;}showCad();sync();},
   };
 }

@@ -156,6 +156,16 @@ assert.ok(Math.abs(wallBounds.min.x)+Math.abs(wallBounds.min.z)<1e-5);
 for(const mode of ['interior','detail'])assert.ok(guestFocus(rendered,sample,mode,false)?.source);
 const authoredTrim=apartmentJoinery(rendered,sample);
 assert.ok(authoredTrim.children.filter(o=>o.name.endsWith('|stone')).length>=3,'all three original storeys have hosted sill/cornice detail');
+// Rebuild the same three floors after setting the example back from the
+// lot boundary. The same windows must retain their sills and exterior heads.
+const plotted=apartmentSample({withSite:true}),plottedModel=new THREE.Group();
+for(const level of plotted.levels){
+  const rooms=plotted.floors[level.template].rooms,doorPairs=apartmentDoorPairs(rooms);
+  for(const r of rooms)actualRoom(plottedModel,r,'F'+level.index,level.elevation,{wall_t:plotted.wall_t,wall_h:plotted.wall_h,doorPairs});
+}
+const plottedTrim=apartmentJoinery(plottedModel,plotted);
+assert.deepEqual(plottedTrim.children.map(o=>[o.name,o.count]),authoredTrim.children.map(o=>[o.name,o.count]));
+disposeGuestJoinery(plottedTrim);
 console.log('PASS actual browser-built wall faces span '+footprint.x.toFixed(3)+' m × '+footprint.z.toFixed(3)+' m and all occupied floors retain hosted trim');
 const pairA={id:'a',rect:[0,0,3,4],walls:'full',doors:[{id:'a_to_b',edge:'E',offset:2,width:1,height:2.2}]};
 const pairB={id:'b',rect:[3,0,3,4],walls:'full',doors:[{id:'b_to_a',edge:'W',offset:2,width:1,height:2.2}]};
@@ -338,6 +348,31 @@ assert.equal(shutters.children.length,3,'one batched sheet, seams and guide prof
 assert.ok(shutters.children.every(o=>o.userData.sourceLayer==='DOOR'&&o.userData.floor==='F0'));
 assert.equal(shutters.children.find(o=>o.name.endsWith('|shutter')).count,1);
 assert.equal(warehouseDockFinish(new THREE.Group(),{site:{}}).children.length,0);
+// The warehouse's dock faces are 12 m inside both ends of the lot. A
+// door inside the hall or at the plot fence must get no roll-up profile.
+const {warehouseModel}=await import('../../public/app/core/viewer.js');
+const warehouseDemo=warehouseModel(120,80,{exampleSite:true,clear:12});
+const dockHall=new THREE.Group();
+for(const room of warehouseDemo.floors.ops.rooms)for(const dock of room.docks||[])for(let i=0;i<dock.count;i++){
+  const gate=new THREE.Mesh(new THREE.BoxGeometry(dock.width,dock.height,.1),glass);
+  gate.position.set(room.rect[0]+dock.offset+dock.pitch*i,dock.height/2,room.rect[1]+(dock.edge==='N'?0:room.rect[3]));
+  gate.name='DOOR|F0|'+room.id+'|dock0_'+i;dockHall.add(gate);
+}
+const dockCount=dockHall.children.length;
+assert.ok(dockCount>0);
+for(const z of [0,22,80]){
+  const gate=dockHall.children[0].clone();gate.position.z=z;dockHall.add(gate);
+}
+const doorFinish=warehouseDockFinish(dockHall,warehouseDemo);
+const shutter=doorFinish.children.find(o=>o.name.endsWith('|shutter'));
+assert.equal(shutter.count,dockCount);
+for(let i=0;i<shutter.count;i++){
+  const matrix=new THREE.Matrix4();shutter.getMatrixAt(i,matrix);
+  const z=new THREE.Vector3().setFromMatrixPosition(matrix).z;
+  assert.ok((z<12&&z>11.90)||(z>68&&z<68.10),'shutter is on the exterior face of a hosted dock');
+}
+disposeGuestJoinery(doorFinish);
+console.log('PASS translated apartment trim and warehouse dock shutters outside the hall');
 const phone=new THREE.PerspectiveCamera(52,393/852,.01,400),controller={target:new THREE.Vector3(),update(){}};
 const viewport={width:393,height:852,right:0,top:79,bottom:76},roomBounds=new THREE.Box3(new THREE.Vector3(0,0,0),new THREE.Vector3(4,3,7));
 fitGuestCamera(roomBounds,'interior',phone,controller,viewport,-.1);

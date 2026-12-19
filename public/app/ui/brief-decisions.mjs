@@ -1,5 +1,18 @@
 import {decide, designOutline, reviewBrief, splitDecisions} from '../core/brief-decisions.mjs';
 
+import { closedRequest, readBuildingType, unplaced } from '../core/building-type.mjs';
+import { OTHER_BUILDING } from '../generated/building-words.mjs';
+
+// The guest can draw apartment buildings and warehouses without an account.
+// A warehouse with offices is still a warehouse. An out-of-trial request
+// keeps the local explanation instead of sending someone to sign up.
+function needsAccount({villa,original}){
+  if(!villa&&!OTHER_BUILDING.test(unplaced(original))&&!/(?:فيللا|مشغل خزف|ورشة خزف|pottery studio)/i.test(original))return false;
+  if(closedRequest(original))return false;
+  const reading=readBuildingType(original);
+  return villa||!reading.confident||!['apartment','warehouse','cold_store','logistics'].includes(reading.type);
+}
+
 function node(tag,parent,text) {
   const e=document.createElement(tag);
   if(text!=null)e.textContent=text;
@@ -14,7 +27,7 @@ function button(parent,label,click) {
 }
 
 // Shared by the visitor and member. No fetch, project write or paid action.
-export function installDecisions(panel,field,{guest=false,context=()=>({}),onScope=()=>{},validate=()=>{}}={}) {
+export function installDecisions(panel,field,{guest=false,guestSubmit=null,context=()=>({}),onScope=()=>{},validate=()=>{}}={}) {
   let timer,history=[],writing=false;
   // Skipping is local navigation, never an answer inserted into the prompt.
   const skipped=new Set();
@@ -83,12 +96,14 @@ export function installDecisions(panel,field,{guest=false,context=()=>({}),onSco
   function render(){
     clearTimeout(timer);timer=null;
     body.replaceChildren();
+    delete panel.dataset.review;
+    if(guest)delete panel.dataset.account;
     panel.hidden=!field.value.trim();
     status.textContent='';
     if(panel.hidden){close();return;}
     let model;
     try{model=read();}catch(e){close();launch.hidden=true;status.textContent=e.message;return;}
-    const {facts,questions,warnings,original}=model;
+    const {facts,questions,warnings}=model;
     for(const message of warnings)node('p',body,message).setAttribute('role','alert');
     if(facts.length){
       const details=node('details',body);
@@ -106,15 +121,17 @@ export function installDecisions(panel,field,{guest=false,context=()=>({}),onSco
       });
     }
     const remaining=questions.filter(waiting).length;
+    panel.dataset.review=remaining?'pending':'ready';
     launch.hidden=false;
     launch.textContent=remaining?(remaining===questions.length?'ابدأ الأسئلة':'تابع الأسئلة')+' · '+number(remaining):
       questions.length?'مراجعة الإجابات والموجز':'عرض موجز التصميم';
-    node('p',body,'مراجعة مجانية قبل التصميم').className='cw-muted';
-    if(guest && /(?:فيلا|فيللا|فلة|فله|بيت|منزل|خزف)/.test(original)){
-      node('p',body,'لتصميم مشروعك انقل الوصف بعد الدخول. الرسم على جهازك للعمائر السكنية والمستودعات فقط.');
-      node('a',body,'دخول لمتابعة الوصف').href='/?signin=1';
-    }
-    if(guest)node('p',body,'لمتابعة وصفك بعد الدخول ارجع لهذا التبويب.').className='cw-muted';
+    if(guest&&needsAccount(model)){
+      panel.dataset.account=remaining?'pending':'ready';
+      node('p',body,'تصميم هذا المبنى يحتاج حسابًا مجانيًا. بعد الدخول اختر «استخدام وصف الزائر» في مشروعك.');
+      const link=node('a',body,'دخول لمتابعة الوصف');
+      link.href='/?signin=1';
+      link.className='cw-guest-continue';
+    }else node('p',body,'مراجعة مجانية قبل التصميم').className='cw-muted';
     return model;
   }
   function start(id){
@@ -152,7 +169,17 @@ export function installDecisions(panel,field,{guest=false,context=()=>({}),onSco
     if(!q){
       outline(content,model);
       if(questions.length)button(content,'مراجعة الأسئلة من البداية',()=>show(model,0));
-      button(actions,'تم',close).className='cw-ask-primary';
+      button(actions,'تم',()=>{
+        close();
+        // Finish the review without drawing, signing in or spending anything.
+        // A deliberate press of the next action is still required. Escape and
+        // × keep their normal focus return to the question launcher.
+        const next=guest?body.querySelector('.cw-guest-continue')||guestSubmit:
+          panel.closest('#cwDesigner')?.querySelector('#cwDesignFull');
+        if(!next||next.disabled||!next.getClientRects().length)return;
+        next.focus({preventScroll:true});
+        next.scrollIntoView({block:'center'});
+      }).className='cw-ask-primary';
     }else{
       content.dataset.question=q.id;
       node('p',content,q.why);
@@ -236,12 +263,14 @@ export function installDecisions(panel,field,{guest=false,context=()=>({}),onSco
       if(timer!=null)render();
       const {questions,warnings,conflict}=read();
       if(conflict)throw new Error(conflict);
-      if(quick && warnings.length)throw new Error(warnings[0]);
       const missing=questions.find(q=>q.required&&!(q.count?/^[1-9]\d{0,3}$/.test(q.answer||''):q.options.some(([,v])=>v===q.answer)));
       const scope=questions.find(q=>q.id==='scope');
       if(guest && scope?.answer && (scope.answer===scope.options[1][1] ? scope.n!==2 : scope.floors>0 && scope.n!==2*scope.floors))
         throw new Error('المسودة على جهازك ترسم شقتين في كل دور. لن نغيّر عددك. تابع بعد تسجيل الدخول أو عدّل الوصف.');
       if(missing){start(missing.id);throw new Error((missing.id==='scope'?'حدّد نطاق العدد قبل التصميم. ':'نحتاج قرارك قبل التصميم. ')+missing.label);}
+      // A unit question can resolve its own warning. Ask it before showing
+      // a non-actionable warning, then re-check on the next deliberate submit.
+      if(quick && warnings.length)throw new Error(warnings[0]);
     }
   };
 }

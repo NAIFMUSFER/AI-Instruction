@@ -2774,7 +2774,7 @@ def sheet_ops(draft: dict, sheet: dict, paper: Paper, *, model: dict, page_numbe
         ops.append(_line("A-ANNO-TTLB", (tb0, y), (fx1, y), space="paper"))
         y += 1.6
 
-    row("ACS · استوديو البناء", T["title"])
+    row("ACS Cube · استوديو البناء", T["title"])
     row("مخطط معماري مفاهيمي من النموذج المعتمد" if approved else DRAFT_SHEET_AR, T["note"])
     rule()
     project_name = str((model.get("meta") or {}).get("name") or "").strip()

@@ -65,7 +65,11 @@ const eq = (actual, expected, message) => { assert.equal(actual, expected, messa
   ok(/telemetry\.presentation\.realism\.light=chosen/.test(light), 'and says which (inspect().presentation.realism.light)');
   const paint = body(viewer, 'function paint(moving){', 'refiner.schedule();');
   ok(paint.indexOf('light();') >= 0 && paint.indexOf('light();') < paint.indexOf('renderer.render(scene,camera)'), 'every frame chooses its light before it is drawn');
-  ok(/container\.acsStill=\(ratio,read\)=>\{[^\n]*light\(\);renderer\.render\(scene,camera\);/.test(viewer), 'the one-frame still (photoreal, album) too');
+  const still = body(viewer, 'container.acsStill=(ratio,read)=>{', '\n  };');
+  ok(still.includes('drawAtScale(camera,bounds,') &&
+    still.includes('light();renderer.render(scene,camera);return read(canvas);') &&
+    still.includes('finally{renderer.setPixelRatio(before);render();}'),
+    'the still uses the room light at capture scale, then restores the view');
   ok(/onStart:\(\)=>\{refiner\.pause\(\);stopWalk\(null\);[^\n]*light\(\);/.test(viewer), '«لقطة عالية الجودة» after the walk it ends');
   ok(/if\(skyToo\)\{sky\.update\(direction\);light\(\);\}/.test(viewer), 'a new sun hour keeps the light the view is in');
   ok(/layer\.userData\.indoors=\{y0:floorTop-\.3,y1:top\+\.3,rects:\[\.\.\.boxes\.map\(box=>\[box\.min\.x,box\.min\.z,box\.max\.x,box\.max\.z\]\),\.\.\.arriving\.map\(v=>v\.slice\(0,4\)\)\]\};/.test(viewer),

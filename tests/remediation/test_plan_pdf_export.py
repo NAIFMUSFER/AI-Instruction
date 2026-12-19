@@ -158,7 +158,7 @@ class ApprovedPdfExportTests(unittest.TestCase):
             # names the plan; the revision id stays in the Subject with the hashes.
             title = re.search(rb"/Title <FEFF([0-9A-F]+)>", raw)
             self.assertTrue(title, "the title is a UTF-16 string")
-            self.assertTrue(bytes.fromhex(title.group(1).decode("ascii")).decode("utf-16-be").startswith("ACS · "))
+            self.assertTrue(bytes.fromhex(title.group(1).decode("ascii")).decode("utf-16-be").startswith("ACS Cube · "))
             self.assertNotIn(b"Frozen Baseline", raw)
             self.assertIn(b"/Subject (revision=" + rev.id.encode("ascii") + b";model=", raw)
 

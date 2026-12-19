@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+from contextlib import AsyncExitStack
 import json
 import math
 from datetime import datetime, timedelta, timezone
@@ -38,6 +40,9 @@ ACTIVE_JOBS = set()
 ACTIVE_PROJECTS = {}  # project_id -> the one job_id admitted or running for it
 ADMITTING = {}  # (project_id, job_id) -> event, never another caller's receipt
 PAID_TASKS = set()
+# Hold strong references from the project lock through the job insert and
+# provider handoff, independently of the lifetime of the HTTP request.
+ADMISSIONS = {}  # admission task -> (designer, actor_id)
 # FB-02: a job the money ledger stopped before its next AI request (the day's
 # limit, or the ledger did not answer) keeps what it did, like one stopped at
 # its request limit.
@@ -65,17 +70,45 @@ BEYOND_QUICK_MESSAGE = "هذا المشروع أكبر مما يرسمه الت�
 RUNNING_KINDS = {"design": "design", "generate": "generate", "resume": "generate", "chat_edit": "chat_edit"}
 
 
-# Audit SC-03/V-01: a designer file (up to 40 MB) is held, then base64-encoded inside JSON:
-# three to four times its size for each request, on one 512 MB process. A few members
-# opening the warehouse model at once could run it out of memory. At most two files are
-# read and encoded at a time; a third waits up to 20 s for a slot, then is told to retry.
+# SC-03/V-01: a designer file can weigh 40 MiB. Bound the number in
+# memory from the initial read through the final byte to a slow client.
 DESIGNER_FILE_SLOTS = 2
 DESIGNER_FILE_WAIT_S = 20.0
 DESIGNER_FILE_BUSY = "تُنزَّل ملفات تصميم كثيرة الآن. حاول بعد دقيقة."
 _designer_file_gates = {}
+_detached_transfers = set()
 
 
-class _designer_file_slot:
+class _transfer_slot:
+    detached = False
+
+    async def run(self, function, *args):
+        # Cancelling an ASGI request does not stop a running thread. Its
+        # permit stays occupied until the read or compilation really ends.
+        task = asyncio.create_task(asyncio.to_thread(function, *args))
+        try:
+            return await asyncio.shield(task)
+        except asyncio.CancelledError:
+            self.detached = True
+            _detached_transfers.add(task)
+            task.add_done_callback(self._finished)
+            raise
+
+    def _finished(self, task):
+        _detached_transfers.discard(task)
+        if not task.cancelled():
+            task.exception()
+        self._release()
+
+    def _release(self):
+        self.gate.release()
+
+    async def __aexit__(self, *exc):
+        if not self.detached:
+            self._release()
+
+
+class _designer_file_slot(_transfer_slot):
     """One gate per event loop (the server runs one; tests run several)."""
 
     async def __aenter__(self):
@@ -89,10 +122,6 @@ class _designer_file_slot:
         except asyncio.TimeoutError:
             raise PlanError("STORE_UNAVAILABLE", DESIGNER_FILE_BUSY) from None
         return self
-
-    async def __aexit__(self, *exc):
-        self.gate.release()
-        return False
 
 
 # Audit BE-05/BE-06: the requests that cost this server memory or a worker but no
@@ -128,9 +157,17 @@ EXPORT_BUSY = "تجهيز الملفات مشغول الآن. حاول بعد د
 EXPORT_ACTOR_BUSY = "لديك ملفات قيد التجهيز الآن. انتظر انتهاءها ثم حاول مجددًا."
 _export_gates = {}
 _export_actors = {}
+_compiling = set()
 
 
-class _export_slot:
+def _workers_in_use():
+    # Exports and quick generations share one process pool. Downloading a
+    # completed artifact only holds memory, so its worker can be reused.
+    admitting = sum(not designer and not task.done() for task, (designer, _) in ADMISSIONS.items())
+    return len(PAID_TASKS) + admitting + len(_compiling)
+
+
+class _export_slot(_transfer_slot):
     """One gate per event loop, as _designer_file_slot."""
 
     def __init__(self, actor_id):
@@ -162,16 +199,64 @@ class _export_slot:
         else:
             _export_actors.pop(self.actor, None)
 
-    async def __aexit__(self, *exc):
+    async def run(self, function, *args):
+        if _workers_in_use() >= JOB_CAPACITY:
+            raise PlanError("STORE_UNAVAILABLE", EXPORT_BUSY)
+        _compiling.add(self)
+        try:
+            return await super().run(function, *args)
+        finally:
+            if not self.detached:
+                _compiling.discard(self)
+
+    def _release(self):
+        _compiling.discard(self)
         self.gate.release()
         self._leave()
-        return False
 
 
-def _designer_file_base64(project_id, row, file_id, store):
-    import base64
-    name, data = DESIGNER.file(project_id, row, file_id, None, store)
-    return name, base64.b64encode(data).decode("ascii")
+# Multiples of 3 input bytes prevent intermediate padding in base64.
+FILE_BLOCK = 3 * 64 * 1024
+FILE_STALL_S = 30.0
+
+
+async def _send_download(scope, send, payload, raw=None):
+    """Keep the JSON contract without building additional file-sized copies."""
+    metadata = dict(payload)
+    encoded = metadata.pop("data_base64", None)
+    if raw is not None:
+        data = memoryview(raw)
+        step = FILE_BLOCK
+        length = ((len(data) + 2) // 3) * 4
+    elif isinstance(encoded, str) and re.fullmatch(r"[a-zA-Z0-9+/=]*", encoded):
+        # Already encoded in an isolated export worker or the image service.
+        data = encoded
+        step = FILE_BLOCK * 4 // 3
+        length = len(data)
+    else:
+        # Never interpolate arbitrary text into JSON.
+        return await asyncio.wait_for(HTTP._send_json(scope, send, 200, payload), FILE_STALL_S)
+
+    if len(data) <= step:
+        if raw is not None:
+            payload = dict(metadata, data_base64=base64.b64encode(data).decode("ascii"))
+        return await asyncio.wait_for(HTTP._send_json(scope, send, 200, payload), FILE_STALL_S)
+
+    prefix = json.dumps(metadata, ensure_ascii=False, separators=(",", ":")).encode("utf-8")[:-1]
+    prefix += (b"," if metadata else b"") + b'"data_base64":"'
+    suffix = b'"}'
+    headers = HTTP._json_headers(scope, len(prefix) + length + len(suffix))
+
+    async def body(chunk, more=True):
+        await asyncio.wait_for(send({"type": "http.response.body", "body": chunk, "more_body": more}),
+                               FILE_STALL_S)
+
+    await asyncio.wait_for(send({"type": "http.response.start", "status": 200, "headers": headers}), FILE_STALL_S)
+    await body(prefix)
+    for start in range(0, len(data), step):
+        chunk = data[start:start + step]
+        await body(base64.b64encode(chunk) if raw is not None else chunk.encode("ascii"))
+    await body(suffix, more=False)
 
 
 def _running_job(store, project_id):
@@ -576,22 +661,21 @@ IN_PROGRESS_MESSAGE = ("توجد مهمة توليد أو تعديل جارية 
 # token that outlives the worker deadline and the receipt written after it. The
 # page renews its session before a start, so this refusal is the defence: the
 # page renews and sends the same start once more, and the owner never sees it.
-# A design is not refused: its run lives in its Managed Agents session, and each
-# poll advances it with that poll's own token (or, with no page open, the
-# server's finisher with its own identity: acs_design_finisher, FB-23).
+# Local text designs use the same protection. Remote sessions continue
+# independently and each poll advances them with the current token.
 JOB_TOKEN_MARGIN_S = 120
 SESSION_REFRESH_CODE = "SESSION_REFRESH_REQUIRED"
 SESSION_REFRESH_MESSAGE = ("تنتهي جلسة دخولك قبل أن تكتمل هذه المهمة، فلم نبدأها ولم يُرسل أي طلب. "
                            "أعد تحميل الصفحة ثم أرسل الطلب مرة أخرى.")
 
 
-def _job_token_check(scope, now=None):
+def _job_token_check(scope, now=None, *, worker_s=None):
     """Refuse a job start whose bearer token ends before its worker could."""
     from acs_generation_job import WORKSPACE_JOB_TIMEOUT_S
     exp, iat = AUTH.bearer_times(scope)
     if exp is None:
         return                  # not a JWT (the test identity): nothing to read
-    need = WORKSPACE_JOB_TIMEOUT_S + JOB_TOKEN_MARGIN_S
+    need = (WORKSPACE_JOB_TIMEOUT_S if worker_s is None else worker_s) + JOB_TOKEN_MARGIN_S
     if exp - (time.time() if now is None else now) >= need:
         return
     if iat is not None and exp - iat < need:
@@ -690,8 +774,9 @@ def _deliver_lost(store, project_id, row):
 # - a receipt still unwritten RELEASE_WAIT_S later is written here, what
 #   acs_release_dead_job would write, with the job's own member's token and only
 #   while its row is still RUNNING, so the next process finds the project free.
-# A design is never cut: its run lives in its Managed Agents session, which the next
-# process's polls and finisher advance (FB-23); it is not in RUNNING_RECEIPTS.
+# Remote design sessions continue across deployments. Locally running text
+# designs share the shutdown grace and never replay an interrupted request.
+# Neither is in RUNNING_RECEIPTS, which is for killable worker processes.
 # The worst case, with no signal seen (the drain begins at the lifespan shutdown):
 # HTTP_DRAIN_S + SHUTDOWN_GRACE_S + RELEASE_WAIT_S + RELEASE_WRITE_S, under
 # RENDER_SHUTDOWN_DELAY_S (tests/remediation/test_fb24_deploy_drain.py reads both files).
@@ -893,9 +978,21 @@ async def release_on_shutdown(tasks, grace=None, release_wait=None):
         _drain_started()
     if grace is None:
         grace = SHUTDOWN_GRACE_S - (time.monotonic() - DRAIN["since"])
-    pending = [task for task in list(tasks) if not task.done()]
-    if pending and grace > 0:
-        await asyncio.wait(pending, timeout=grace)
+    # An admission that outlived its HTTP request can hand off to a worker
+    # while we wait. Re-read the task set within the same grace period.
+    deadline = time.monotonic() + grace
+    while True:
+        pending = [task for task in (*ADMISSIONS, *tasks) if not task.done()]
+        left = deadline - time.monotonic()
+        if not pending or left <= 0:
+            break
+        await asyncio.wait(pending, timeout=left)
+    # A design may have launched in one of the admissions above. Wait only
+    # for the remaining grace. A timeout must never cancel a paid response.
+    import acs_openai_design as OD
+    designs = OD.pending()
+    if designs and left > 0:
+        await asyncio.wait([asyncio.wrap_future(job) for job in designs], timeout=left)
     cut = [job_id for job_id in list(RUNNING_RECEIPTS) if job_id not in CUT_JOBS]
     for job_id in cut:
         CUT_JOBS[job_id] = None
@@ -914,7 +1011,7 @@ async def release_on_shutdown(tasks, grace=None, release_wait=None):
                                for job_id, (store, project_id) in left))
     marked = sum(1 for job_id in set(cut) | {job_id for job_id, _ in left} if CUT_JOBS.get(job_id))
     LOG.info("workspace_drain_finished", by=DRAIN["by"], cut=len(cut), marked=marked,
-             unwritten=len(RUNNING_RECEIPTS), seconds=round(time.monotonic() - DRAIN["since"], 1))
+             local_designs=len(OD.pending()), unwritten=len(RUNNING_RECEIPTS), seconds=round(time.monotonic() - DRAIN["since"], 1))
     return marked
 
 
@@ -1542,25 +1639,54 @@ class WorkspaceMiddleware:
             raise PlanError("STALE_REVISION", "افتح آخر نسخة قبل التوليد.")
         if command.get("action") == "chat_edit":
             SERVICE.refuse_closed_head(before)     # FB-01: before any row, quota or paid call
-        # One paid job per project at a time. Every job is checked against the
-        # same head and saved by compare-and-swap, so a second concurrent job
-        # (another tab, a second resume of the same failed job) can never be
-        # saved: its provider spend would always be wasted. Check and reserve
-        # happen with no await in between, so concurrent requests cannot both
-        # pass. The ledger also guards the same job across different processes.
+        return await self._admit_once(store, project_id, actor_id, command, job_id, fingerprint, design=False)
+
+    async def _admit_once(self, store, project_id, actor_id, command, job_id, fingerprint, *, design, scope=None):
+        """Take a project and process slot together, before any hold, quota or job write.
+
+        The worker pool runs quick jobs. Designer sessions have their own
+        workers and the same bound here only while opening. Reattaching never
+        takes a slot, even when full. The database still arbitrates replicas.
+        """
         if ACTIVE_PROJECTS.get(project_id) == job_id:
             return await _reattach_job(store, project_id, actor_id, job_id, fingerprint)
-        if ACTIVE_PROJECTS.setdefault(project_id, job_id) != job_id:
-            raise PlanError("GENERATION_IN_PROGRESS", "توجد مهمة توليد أو تعديل جارية لهذا المشروع. تابعها حتى تنتهي ثم افتح آخر نسخة؛ لم يُرسل أي طلب إلى مزود النموذج.")
-        ADMITTING[project_id, job_id] = asyncio.Event()
-        try:
-            return await self._admit(store, project_id, actor_id, command, job_id, fingerprint)
-        finally:
-            ADMITTING.pop((project_id, job_id)).set()
-            if job_id not in ACTIVE_JOBS and ACTIVE_PROJECTS.get(project_id) == job_id:
-                ACTIVE_PROJECTS.pop(project_id, None)
+        if project_id in ACTIVE_PROJECTS:
+            raise PlanError("GENERATION_IN_PROGRESS", "توجد مهمة جارية لهذا المشروع. تابعها حتى تنتهي.")
+        # Until the first session checkpoint is durable, an upload and a
+        # text design on different projects could both see the same final
+        # trial allowance. Allow one such admission per limited account.
+        if design and not DESIGNER.unlimited(actor_id) and any(
+                kind and actor == actor_id and not task.done() for task, (kind, actor) in ADMISSIONS.items()):
+            raise PlanError("GENERATION_BUSY", "يجري بدء تصميم آخر لحسابك. لم يُحتسب هذا الطلب. حاول بعد قليل.")
+        used = (sum(kind and not task.done() for task, (kind, _) in ADMISSIONS.items())
+                if design else _workers_in_use())
+        if used >= JOB_CAPACITY:
+            raise PlanError("GENERATION_BUSY", "كل مسارات التوليد مشغولة حاليًا. لم يبدأ طلبك ولم يُحتسب عليك شيء. حاول بعد قليل.")
 
-    async def _start_design(self, store, project_id, actor_id, command):
+        def finished(task):
+            ADMISSIONS.pop(task, None)
+            ADMITTING.pop((project_id, job_id)).set()
+            # A worker for the same UUID on another project cannot own
+            # this project's admission or keep it busy after a refusal.
+            owner = RUNNING_RECEIPTS.get(job_id)
+            if (not owner or owner[1] != project_id) and ACTIVE_PROJECTS.get(project_id) == job_id:
+                ACTIVE_PROJECTS.pop(project_id, None)
+            # Retrieve any exception even if the HTTP waiter went away.
+            if not task.cancelled():
+                task.exception()
+
+        ACTIVE_PROJECTS[project_id] = job_id
+        ADMITTING[project_id, job_id] = asyncio.Event()
+        args = store, project_id, actor_id, command, job_id, fingerprint
+        task = asyncio.create_task(self._admit_design(*args, scope=scope) if design else self._admit(*args))
+        ADMISSIONS[task] = (design, actor_id)
+        task.add_done_callback(finished)
+        # Cancelling a to_thread waiter cannot stop a ledger transaction,
+        # database insert or provider call already running in its thread.
+        # Let admission finish and own its hold through that entire interval.
+        return await asyncio.shield(task)
+
+    async def _start_design(self, store, project_id, actor_id, command, *, scope=None):
         """Open an ACS Designer run for this project (beta accounts only).
 
         The job row is written first, then the session is opened and recorded in
@@ -1579,12 +1705,11 @@ class WorkspaceMiddleware:
         before = await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)
         if before.head != command.get("expected_head"):
             raise PlanError("STALE_REVISION", "افتح آخر نسخة قبل التصميم.")
-        if ACTIVE_PROJECTS.get(project_id) == job_id:
-            return await _reattach_job(store, project_id, actor_id, job_id, fingerprint)
-        if ACTIVE_PROJECTS.setdefault(project_id, job_id) != job_id:
-            raise PlanError("GENERATION_IN_PROGRESS", "توجد مهمة جارية لهذا المشروع. تابعها حتى تنتهي.")
-        ADMITTING[project_id, job_id] = asyncio.Event()
-        held, opened = None, False
+        return await self._admit_once(store, project_id, actor_id, command, job_id, fingerprint,
+                                      design=True, scope=scope)
+
+    async def _admit_design(self, store, project_id, actor_id, command, job_id, fingerprint, *, scope):
+        held, opened, release_worker = None, False, None
         try:
             running = await asyncio.to_thread(store._request, "GET",
                 "/rest/v1/acs_workspace_jobs?project_id=eq." + project_id
@@ -1618,6 +1743,16 @@ class WorkspaceMiddleware:
             # brief (owner 2026-11-29: it was left behind and a generic villa came out).
             plan = await asyncio.to_thread(DESIGNER.read_plan, store, project_id, options) if options else None
             _refuse_while_draining()  # asked again after the reads above, before the hold
+            # Local capacity is independent of provider availability. A busy
+            # worker pool must never divert a request to a paid backup.
+            import acs_openai as OA
+            pinned = SPEND.comparison_accounts().get(actor_id) if plan is None else None
+            if plan is None and pinned != "anthropic" and OA.enabled():
+                import acs_openai_design as OD
+                _job_token_check(scope or {}, worker_s=OD.MAX_AGE)
+                release_worker = OD.reserve_worker()
+            elif pinned == "openai":
+                raise DESIGNER._refuse("DESIGNER_START_FAILED")
             # FB-02: the design's first hold is taken in the money ledger before the
             # generation is counted and the job written (audit V-04). Its session is
             # capped at the same figure; each further step is granted by the ledger
@@ -1643,22 +1778,12 @@ class WorkspaceMiddleware:
             if not isinstance(inserted, list) or not inserted:
                 raise PlanError("STORE_UNAVAILABLE", "لم يصل تأكيد حفظ المهمة.")
             try:
-                import acs_openai as OA
-                pinned = SPEND.comparison_accounts().get(actor_id) if plan is None else None
-                if pinned == "openai" and not OA.enabled():
-                    raise DESIGNER._refuse("DESIGNER_START_FAILED")
-                if plan is None and pinned != "anthropic" and OA.enabled():
-                    import acs_openai_design as OD
+                if release_worker is not None:
+                    # From here the worker returns its slot on every outcome.
+                    release, release_worker = release_worker, None
                     try:
-                        task = asyncio.create_task(asyncio.to_thread(
-                            OD.start, store, row, references, **({"pinned": True} if pinned else {})))
-                        try:
-                            started = await asyncio.shield(task)
-                        except asyncio.CancelledError:
-                            # Once launched the worker owns this hold, even
-                            # if the submitting browser disconnected.
-                            opened = bool(await task)
-                            raise
+                        started = await asyncio.to_thread(
+                            OD.start, store, row, references, release_worker=release, pinned=bool(pinned))
                     except OA.Unavailable:
                         if pinned:  # Never silently compare a provider with itself.
                             raise DESIGNER._refuse("DESIGNER_START_FAILED") from None
@@ -1669,6 +1794,11 @@ class WorkspaceMiddleware:
                     DESIGNER.begin, project_id, job_id, command["brief"], None, actor_id,
                     None if DESIGNER.unlimited(actor_id) else DESIGNER.per_account_limit(), plan,
                     command.get("draw_kit") is True, **({"references": references} if references else {}))
+            except asyncio.CancelledError:
+                # The process itself stopped after its drain deadline. A launch
+                # in a thread may still succeed. Let reconciliation settle it.
+                opened = True
+                raise
             except PlanError as exc:
                 if getattr(exc, "may_have_run", False) and held is not None and not held["again"]:
                     # FB-02 round 4: the provider answered, so a session may run unseen:
@@ -1698,11 +1828,10 @@ class WorkspaceMiddleware:
             LOG.info("designer_job_started", request_id=job_id)
             return _job_view(dict(row, **update))
         finally:
-            ADMITTING.pop((project_id, job_id)).set()
+            if release_worker is not None:
+                release_worker()
             if held is not None and not opened and not held["again"]:
                 await asyncio.to_thread(SPEND.release, store, held["hold"], "designer")
-            if ACTIVE_PROJECTS.get(project_id) == job_id:
-                ACTIVE_PROJECTS.pop(project_id, None)
 
     async def _admit(self, store, project_id, actor_id, command, job_id, fingerprint):
         source = None
@@ -1724,8 +1853,6 @@ class WorkspaceMiddleware:
             for floor in options["floors"]:
                 rows.append(await asyncio.to_thread(SOURCES.source, store, project_id, floor["source_id"]))
             SOURCES.check_file_scale(rows, options["scale"])
-        if len(self.tasks) >= 8:
-            raise PlanError("STORE_UNAVAILABLE", "التوليد مشغول حاليًا. حاول لاحقًا.")
         # FB-02: the path's ceiling is held in the money ledger before the request
         # is counted, the job written or any provider called; refused, or the
         # ledger silent, nothing starts. Released if the job does not start here.
@@ -1809,6 +1936,11 @@ class WorkspaceMiddleware:
             return await HTTP._send_json(scope, send, 405, {"ok": False, "error": {"code": "METHOD_NOT_ALLOWED", "message": "POST فقط."}})
         if not await AUTH.authorize_asgi(scope, send):
             return None
+        async with AsyncExitStack() as slots:
+            return await self._authorized_request(scope, receive, send, matched, slots)
+
+    async def _authorized_request(self, scope, receive, send, matched, slots):
+        raw_file = None
         try:
             project_id = _id(matched.group(1))
             actor_id = (scope.get("state") or {}).get("authenticated_user_id")
@@ -1832,7 +1964,11 @@ class WorkspaceMiddleware:
             action = command.get("action")
             if photoreal_route:
                 # AI photoreal stills of the 3D view (acs_photoreal): presentation only.
-                result = await asyncio.to_thread(PHOTOREAL.handle, store, project_id, actor_id, command)
+                if action == "file":
+                    slot = await slots.enter_async_context(_designer_file_slot())
+                    result = await slot.run(PHOTOREAL.handle, store, project_id, actor_id, command)
+                else:
+                    result = await asyncio.to_thread(PHOTOREAL.handle, store, project_id, actor_id, command)
             elif source_route:
                 if action == "upload":
                     import acs_cpu_pool as CPU
@@ -1851,11 +1987,11 @@ class WorkspaceMiddleware:
                     SERVICE.checked_command(command, set())
                     result = {"ok": True, "sources": await asyncio.to_thread(SOURCES.list_sources, store, project_id)}
                 elif action == "download":
-                    import base64
                     SERVICE.checked_command(command, {"source_id"})
                     _actor_hour(actor_id, "file")
-                    row, raw = await asyncio.to_thread(SOURCES.read_source, store, project_id, command.get("source_id"))
-                    result = {"ok": True, "name": row["name"], "media_type": row["media_type"], "data_base64": base64.b64encode(raw).decode("ascii")}
+                    slot = await slots.enter_async_context(_designer_file_slot())
+                    row, raw_file = await slot.run(SOURCES.read_source, store, project_id, command.get("source_id"))
+                    result = {"ok": True, "name": row["name"], "media_type": row["media_type"]}
                 elif action == "preview":
                     SERVICE.checked_command(command, {"source_id"})
                     result = await asyncio.to_thread(SOURCES.preview_of, store, project_id, command.get("source_id"))
@@ -1881,7 +2017,7 @@ class WorkspaceMiddleware:
             elif action in {"generate", "chat_edit", "read_brief"}:
                 result = await self._start(scope, store, project_id, actor_id, command)
             elif action == "design":
-                result = await self._start_design(store, project_id, actor_id, command)
+                result = await self._start_design(store, project_id, actor_id, command, scope=scope)
             elif action == "design_rows":
                 # The rows the review will hold the design to, listed in the owner's
                 # confirmation before the start (round 5, 2026-12-07). No job, no provider request.
@@ -1904,10 +2040,9 @@ class WorkspaceMiddleware:
                               "reimport": await asyncio.to_thread(DESIGNER.reimport_ready, store, project_id, row)}
                 else:
                     _actor_hour(actor_id, "file")
-                    async with _designer_file_slot():
-                        name, encoded = await asyncio.to_thread(_designer_file_base64, project_id, row,
-                                                                command.get("file_id"), store)
-                    result = {"ok": True, "name": name, "data_base64": encoded}
+                    slot = await slots.enter_async_context(_designer_file_slot())
+                    name, raw_file = await slot.run(DESIGNER.file, project_id, row, command.get("file_id"), None, store)
+                    result = {"ok": True, "name": name}
             elif action == "reimport_design":
                 # A saved design imported again from its stored building.json with the
                 # current importer (owner 2026-12-01): no provider call and no quota.
@@ -2126,12 +2261,11 @@ class WorkspaceMiddleware:
             elif action == "artifact":
                 _actor_hour(actor_id, "export")
                 from acs_generation_job import JobRejected
-                async with _export_slot(actor_id):
-                    try:
-                        result = await asyncio.to_thread(SERVICE.isolated_artifact, store, project_id, actor_id, command)
-                    except JobRejected:
-                        # Every worker busy: said as such, not «تعذّر فتح مساحة المشروع».
-                        raise PlanError("STORE_UNAVAILABLE", EXPORT_BUSY) from None
+                slot = await slots.enter_async_context(_export_slot(actor_id))
+                try:
+                    result = await slot.run(SERVICE.isolated_artifact, store, project_id, actor_id, command)
+                except JobRejected:
+                    raise PlanError("STORE_UNAVAILABLE", EXPORT_BUSY) from None
                 if command.get("layout") == "legacy":
                     _log_legacy_layout(scope, locals())
             else:
@@ -2150,4 +2284,8 @@ class WorkspaceMiddleware:
             return await HTTP._send_json(scope, send, 503, {"ok": False, "error": {"code": "WORKSPACE_UNAVAILABLE", "message": "تعذّر فتح مساحة المشروع. حاول مجددًا؛ نسخك المحفوظة لم تُحذف.",
                                                                      "request_id": HTTP._request_id(scope), "retryable": True, "upstream": None},
                                                          "contract": E.ERROR_CONTRACT_VERSION})
+        # Outside the exception-to-JSON conversion: a disconnected transport
+        # must never receive a second set of headers after delivery started.
+        if raw_file is not None or isinstance(result, dict) and "data_base64" in result:
+            return await _send_download(scope, send, result, raw_file)
         return await HTTP._send_json(scope, send, 202 if action in {"generate", "chat_edit", "resume", "read_brief", "design"} else 200, result)

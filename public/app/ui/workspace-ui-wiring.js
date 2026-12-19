@@ -3,7 +3,7 @@
    مُستخرَج من public/index.html بـ tools/frontend_split.js (F-09).
    لا تحرّره يدوياً إن كان مولَّداً — حرّر المولّد وأعِد التوليد.
    ============================================================ */
-import { openPresentationBoard, boardShot, boardFurnishings } from './presentation-board.mjs';
+import { openPresentationBoard, boardShot, boardFurnishings, furnitureDetails } from './presentation-board.mjs';
 import { __ACS_SHARED } from '../shared-state.js';
 import { __ACS_LATE } from '../late-bindings.js';
 import { apartmentJoinery, disposeGuestJoinery, doorCasings, fitGuestCamera, guestEntrance, guestFocus, guestFrameScheduler, guestKeepSight, guestPaving, guestWalkBand, guestWalkStart, guestWalkStep, GUEST_WALK_BODY, keepGuestAboveGrade, visibleInGuestCut, warehouseDockFinish } from '../render/guest-presentation.mjs';
@@ -189,6 +189,17 @@ function buildStaging(building,models=null){
   (building.levels||[]).forEach((level,i)=>{
     if(level?.kind==='roof')return;
     const li=Number.isInteger(level?.index)?level.index:i;
+    // Detail only the exact FURN boxes of this draft. The approved file
+    // owns all its meshes. Turning staging off restores the source boxes.
+    if(!approvedShown&&building.meta?.acs_item_anchor==='centre'&&registry.FURN?.meshes?.length){
+      const rows=(building.floors?.[level.template]?.rooms||[]).map(r=>({...r,centred:true}));
+      const y=Number.isFinite(level.elevation)?level.elevation:li*(building.floor_height||3.2);
+      const detail=furnitureDetails({index:li},rows,y,registry.FURN.meshes,false);
+      if(detail&&hidden.size+detail.hide.length<=360){
+        plan.rooms.push(...detail.rooms);
+        for(const mesh of detail.hide)hidden.add(mesh.name);
+      }
+    }
     for(const room of building.floors?.[level.template]?.rooms||[]){
       if(!given.has(li+'|'+(room.id||null)))continue;
       (room.objects||[]).forEach((o,oi)=>{
@@ -253,20 +264,25 @@ function buildGuestStreet(data,approved=null){
   disposeGuestStreet();
   // The plot inside its wall (render/site-band.mjs, owner 2026-12-11): the design's own site
   // features, its wall and gates, presentation only like the street.
+  let gates=[];
   try{let layout=siteBandLayout(data?.site,groundRooms(data));
+    gates=layout.gates; // keep the measured spans even when the approved file already draws the gates
     // An approved file draws the plot, its surfaces, pools and gates itself (SITE|…): the band adds
     // only what it does not draw (the wall the site states, its piers, the cars, the planting and
     // the bay lines), standing on the file's ground.
-    if(approved)layout={...layout,surfaces:[],pools:[],gates:[]};
+    if(approved){
+      const fileWall=approved.parts?.some(p=>p.mesh?.userData?.acs_approved?.name?.startsWith('SITE|boundary_wall|'));
+      layout={...layout,surfaces:[],pools:[],gates:[],...(fileWall?{wall:[],piers:[],plotEdge:false}:{})};
+    }
     const drawn=approved?layout.wall.length||layout.piers.length||layout.cars.length||layout.trees.length||layout.shrubs.length||layout.lines.length
-      :layout.surfaces.length||layout.pools.length||layout.wall.length;
+      :layout.surfaces.length||layout.pools.length||layout.wall.length||layout.gates.length;
     if(layout.plot&&drawn){guestSite=createSiteBand(layout,{ground:approved?approved.siteTop:ground?.position.y??-.1,floor:0});scene.add(guestSite.group);}}
   catch(error){console.warn('ACS site skipped:',error?.message||error);guestSite?.dispose();guestSite=null;}
   const w=Number(data?.site?.w)||0,d=Number(data?.site?.d)||0;
   const streets=statedStreets({site:data?.site,rules:data?.meta?.acs_plot_rules,apartment:data?.meta?.acs_apartment});
   if(!streets.length||!(w>0&&d>0))return;
   // a street must never cost the visitor the model: a fault leaves the view without it
-  try{guestStreet=createStreetBand(streetBandLayout([0,0,w,d],streets),{level:ground?.position.y??0});scene.add(guestStreet.group);}
+  try{guestStreet=createStreetBand(streetBandLayout([0,0,w,d],streets,gates),{level:ground?.position.y??0});scene.add(guestStreet.group);}
   catch(error){console.warn('ACS street skipped:',error?.message||error);disposeGuestStreet();}
 }
 function siteState(){
@@ -313,13 +329,14 @@ let approvedShown=null;
 /* The member's panel open over a phone's lower screen (ui/member-studio-panel.mjs, owner
    2026-12-17): the same picture drawn smaller in the screen above it, the camera where it was, so
    the model stays in view. {scale, top, base: the view offset framed before}, or null. */
-let guestSqueezed=null;
+let guestSqueezed=null,guestFramedBox=null;
 function squeezeView(fresh){
   if(!guestSqueezed||walkState.active)return;
   if(fresh||guestSqueezed.base===undefined)guestSqueezed.base=camera.view?.enabled?{...camera.view}:null;
   const width=renderer.domElement.clientWidth||innerWidth,height=renderer.domElement.clientHeight||innerHeight;
   const b=guestSqueezed.base||{fullWidth:width,fullHeight:height,offsetX:0,offsetY:0,width,height},s=guestSqueezed.scale;
-  camera.setViewOffset(b.fullWidth,b.fullHeight,b.offsetX-b.width*(1-s)/(2*s),b.offsetY-b.height*(guestSqueezed.top/height)*(1-s)/s,b.width/s,b.height/s);
+  const shift=guestSqueezed.shift??(-(guestSqueezed.top/height)*(1-s)/s);
+  camera.setViewOffset(b.fullWidth,b.fullHeight,b.offsetX-b.width*(1-s)/(2*s),b.offsetY+b.height*shift,b.width/s,b.height/s);
 }
 function unsqueezeView(){
   const was=guestSqueezed;guestSqueezed=null;
@@ -362,6 +379,7 @@ function guestFrame(){
   }
   if(box.isEmpty())return;
   // «جولة تلقائية» turns round the whole building (guestTour below)
+  guestFramedBox=guestFocusTarget?.box||box;
   // The front is the drawn street's entrance side where one is drawn (the same side), else as before.
   fitGuestCamera(guestFocusTarget?.box||box,orbit.autoRotate?'tour':guestCameraMode,camera,orbit,guestViewport(),ground?.position.y??0,
     guestStreet?.layout.streets[0]?.side||lastBuilding?.meta?.acs_apartment?.street_edge);
@@ -484,6 +502,9 @@ function adoptModel(_next,_prevMats,data,incoming,approved=null){
   const retiredInfo=document.getElementById('info');
   if(retiredInfo){retiredInfo.replaceChildren();retiredInfo.style.display='none';}
   window.ACS?.guestRoomCard?.retire?.();
+  // The inspector can own a highlight after the card has closed. Its
+  // wireframe belongs to the old project and sits outside the model.
+  window.__ACS_VIEWPORT_SELECTION?.clearHighlight?.();
   // Reset the floor filter only for a new model; null is a presentation rebuild.
   if(data) floorSel='all';
   if(data){
@@ -895,7 +916,7 @@ function updateVis(){globalThis.window?.ACS?.requestGuestRender?.();
   // a store's shell opens its two near sides to a view from the side, not from above
   const cut=guestCut,warehouse=cut&&guestCameraMode==='cutaway'&&guestIsWarehouse();
   const walking=walkState.active&&l==='DOOR';   // walking, the doorways stand open (a loading dock's door stays shut)
-  const staged=l==='OBJ'&&stagingOn&&guestStaging&&stagingHidden.size>0;   // furniture the staging draws in its place
+  const staged=(l==='OBJ'||l==='FURN')&&stagingOn&&guestStaging&&stagingHidden.size>0;   // furniture the staging draws in its place
   // the design's light points the staging draws as fittings: their plain markers step aside
   // for as long as the ceiling they hang from is drawn (an opened view shows the markers)
   const fitted=l==='LIGHT'&&stagingOn&&guestStaging&&stagingLights.size>0&&!opened;
@@ -1755,7 +1776,7 @@ function walkSetup(){
   const shut=doorMeshes.filter(mesh=>/^dock/.test(String(mesh.name).split('|')[3]||''));   // a loading dock's door stays shut
   for(const layer of [...WALK_SOLID_LAYERS,'DOCK']){const r=layer==='DOCK'?{visible:registry.DOOR?.visible,meshes:shut}:registry[layer];if(!r||!r.visible)continue;
     for(const mesh of r.meshes){if(walkStairPart(mesh))continue;   // a stair is walked on (walkOnto), not a wall
-      if(layer==='OBJ'&&stagingOn&&guestStaging&&stagingHidden.has(mesh.name))continue;   // drawn by the staging: its own box stands below
+      if((layer==='OBJ'||layer==='FURN')&&stagingOn&&guestStaging&&stagingHidden.has(mesh.name))continue;   // drawn by the staging: its own box stands below
       const box=new THREE.Box3().setFromObject(mesh);if(!box.isEmpty()&&Number.isFinite(box.min.x+box.max.x+box.min.z+box.max.z))boxes.push(box);}}
   // the staged furniture stops a step as the model's own does (rugs and low mats do not)
   if(stagingOn&&guestStaging)for(const c of guestStaging.colliders)if(c.maxY-c.minY>.25)boxes.push(new THREE.Box3(new THREE.Vector3(c.minX,c.minY,c.minZ),new THREE.Vector3(c.maxX,c.maxY,c.maxZ)));
@@ -2193,8 +2214,10 @@ window.ACS.openPresentationBoard=options=>openPresentationBoard(window.ACS,optio
   if(!model||renderer.xr.isPresenting||walkState.active||guestContextLost)throw new Error('اخرج من المشي وافتح المجسّم قبل إعداد اللوحة.');
   const [level,room,,rows]=args;
   let detail=null;
+  const highlights=scene.children.filter(m=>m.visible&&m.userData.acs_selection_highlight);
   const previous={floorSel,guestCameraMode,stagingOn,ratio:renderer.getPixelRatio(),size:renderer.getSize(new THREE.Vector2())};
   try{
+    for(const h of highlights)h.visible=false;
     floorSel=room?'all':'F'+level.index;
     guestCameraMode=room?'interior':'top';
     stagingOn=false;
@@ -2207,8 +2230,11 @@ window.ACS.openPresentationBoard=options=>openPresentationBoard(window.ACS,optio
     return boardShot(THREE,scene,renderer,lastBuilding,...args);
   }finally{
     detail?.dispose();
+    for(const h of highlights)h.visible=true;
     floorSel=previous.floorSel;guestCameraMode=previous.guestCameraMode;stagingOn=previous.stagingOn;
-    renderer.setPixelRatio(previous.ratio);renderer.setSize(previous.size.x,previous.size.y,false);
+    // Restore the viewport before DPR so a phone doesn't allocate another
+    // 1920 x 1250 capture buffer at the full screen's device pixel ratio.
+    renderer.setSize(previous.size.x,previous.size.y,false);renderer.setPixelRatio(previous.ratio);
     updateVis();guestFrames.request();
   }
 });
@@ -2218,13 +2244,33 @@ window.ACS.studioStill=(ratio,read)=>{
   try{renderer.setPixelRatio(ratio);renderer.render(scene,camera);return read(renderer.domElement);}
   finally{renderer.setPixelRatio(before);if(squeezed){guestSqueezed=squeezed;squeezeView(true);}guestFrames.request();}
 };
-window.ACS.guestSqueeze=top=>{
+window.ACS.guestSqueeze=(top,room=false)=>{
+  if(room&&guestSqueezed&&!guestSqueezed.room)return 1;
   unsqueezeView();
   const view=guestViewport(),free=view.height-view.bottom-view.top;
   const scale=Number.isFinite(top)&&free>0?Math.max(.35,Math.min(1,(top-8-view.top)/free)):1;
-  if(scale<.97&&!walkState.active){guestSqueezed={scale,top:view.top};squeezeView(true);}
+  if(scale<.97&&!walkState.active){
+    guestSqueezed={scale,top:view.top,room};
+    // A phone's room card obscures the lower half of a centred model.
+    // Shift the visible building up and shrink only when it cannot fit.
+    if(room&&guestFramedBox&&guestCameraMode!=='interior'){
+      const {min,max}=guestFramedBox,ys=[];
+      camera.updateMatrixWorld();
+      for(const x of [min.x,max.x])for(const y of [min.y,max.y])for(const z of [min.z,max.z]){
+        const p=new THREE.Vector3(x,y,z).project(camera);
+        if(Math.abs(p.z)<=1)ys.push((1-p.y)*view.height/2);
+      }
+      const first=Math.max(view.top,Math.min(...ys)),last=Math.min(view.top+free,Math.max(...ys));
+      if(ys.length===8&&last>first){
+        const s=Math.max(.35,Math.min(1,(top-view.top-16)/(last-first)));
+        guestSqueezed.scale=s;
+        guestSqueezed.shift=((first+last)-(view.top+top-8)/s)/(2*view.height);
+      }
+    }
+    squeezeView(true);
+  }
   guestFrames.request();
-  return scale;
+  return guestSqueezed?.scale??1;
 };
 window.ACS.guestRenderStats=()=>({owner:acsRenderOwner,pending:guestFrames.pending(),
   draws:guestDraws,rendererFrames:renderer.info?.render?.frame??null});
@@ -3059,7 +3105,7 @@ async function acsGenerateFromServer(){
 }
 document.getElementById('genLLM').onclick=acsGenerateFromServer;
 function showResidentialExample(){
-  const example=window.ACS.guest?apartmentSample():EXAMPLE;
+  const example=window.ACS.guest?apartmentSample({withSite:true}):EXAMPLE;
   return setModel(localGeneratedModel(example,{freshSample:true}));
 }
 // The visitor's first sample (owner 2026-12-11): the courtyard villa with its plot, wall,
@@ -3070,12 +3116,12 @@ function showVillaExample(){
 // A fresh copy of a sample as it is drawn, without showing it: an untouched sample saved on
 // this device is told apart from the visitor's own design by being equal to it.
 function sampleCopy(kind){
-  return localGeneratedModel(kind==='villa'?villaSample():apartmentSample(),{freshSample:true});
+  return localGeneratedModel(kind==='villa'?villaSample():apartmentSample({withSite:true}),{freshSample:true});
 }
 document.getElementById('loadExample').onclick=showResidentialExample;
 document.getElementById('loadWarehouse').onclick=()=>{
   statusEl.textContent='بناء مستودع تجارة إلكترونية 120×80 م…';
-  setModel(localGeneratedModel(warehouseModel(120,80,{clear:12}),{freshSample:true}));
+  setModel(localGeneratedModel(warehouseModel(120,80,{clear:12,exampleSite:Boolean(globalThis.ACS?.guest)}),{freshSample:true}));
 };
 
 /* لوحة الجوال: زر إظهار/إخفاء */

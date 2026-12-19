@@ -11,6 +11,24 @@ const evidence = program => {
   }
 };
 const cases = [
+  ['Labelled sides keep their own dimensions and evidence in either order', () => {
+    for(const text of [
+      'أرضي عمقها ٢٥ م، وعرضها ٢٠ م والمبنى عرضه ١٥ م وعمقه ٢٠ م',
+      'عرض المبنى ١٥ م وعمقه ٢٠ م وأرضي عرضها ٢٠ م وعمقها ٢٥ م',
+      '🏡 أرض عرضها ٢٠٠٠ سم وعمقها ٢٥ م، عمق المبنى ٢٠ م وعرضه ١٥ م',
+    ]){
+      const pairs=analyzeBrief(text).candidates;
+      assert.deepEqual(pairs.map(c=>[c.metric,c.expected]),[
+        ['building_width_m',15],['building_depth_m',20],['site_width_m',20],['site_depth_m',25]],text);
+      for(const c of pairs)
+        assert.equal(Array.from(text).slice(c.source_span.start,c.source_span.end).join(''),c.evidence);
+    }
+    for(const text of ['أرض عرضها ٢٠ م وصالة عرضها ٦ م وعمقها ٤ م','عرض المبنى ٢٥ م وصالة عرضها ٦ م وعمقها ٤ م'])
+      assert.equal(analyzeBrief(text).candidates.some(r=>r.metric.endsWith('_depth_m')),false,text);
+    for(const text of ['دور أرضي عرضها ٢٠ م وعمقها ٢٥ م','الطابق الأرضي عرضه ٢٠ م وعمقه ٢٥ م',
+      'معارض عرضها ٥ م وعمقها ٦ م','معارض ٥×٦ م','website 30×40 m'])
+      assert.equal(analyzeBrief(text).candidates.some(r=>r.metric.startsWith('site_')),false,text);
+  }],
   ['The plot has both labelled sides after an explicit shape', () => {
     const brief='مستودع على أرض مستطيلة عرضها ٣٢ م وعمقها ٤٥ م. شارع جنوبي ٢٤ م. دور واحد.';
     assert.deepEqual(analyzeBrief(brief).candidates.map(c=>[c.metric,c.expected]),

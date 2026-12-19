@@ -19,6 +19,9 @@ import * as THREE from 'three';
 export const SIDEWALK_M = 2, KERB_M = .15, KERB_STONE_M = .15, FAR_SIDEWALK_M = 1, MIN_CARRIAGEWAY_M = 3;
 export const ASSUMED_STREET_WIDTH_M = 15, LAMP_EVERY_M = 25, RUN_ON_M = 8, DASH_M = 3, GAP_M = 3, LINE_M = .15;
 export const MAX_STREETS = 4;
+// Keep the pole (radius .07 m) and its base away from any stated entrance.
+// These distances are visual clearances, not turning or utility standards.
+export const LAMP_CLEAR_M = .8;
 const ASPHALT_TOP = .03, PAINT_TOP = ASPHALT_TOP + .006, POLE_M = 6, ARM_M = 1.5;
 const SIDES = ['N', 'E', 'S', 'W'];
 const NORMAL = {N: [0, -1], S: [0, 1], W: [-1, 0], E: [1, 0]};
@@ -96,10 +99,41 @@ function strip(plot, s, a0, a1, d0, d1) {
 const ENDS = {N: ['W', 'E'], S: ['W', 'E'], W: ['N', 'S'], E: ['N', 'S']};
 const box = ([x0, z0, x1, z1], y0, y1) => [x0, y0, z0, x1, y1, z1];
 
+// The public site plan calls the measurement side / a / b. An approved
+// GLTF uses gateOnPlot's edge / from / to. Both are in world metres. Merge
+// adjoining clearances so a thin pier never becomes a post location.
+function lampExclusions(gates, street, lo, hi) {
+  const spans = [];
+  for (const gate of Array.isArray(gates) ? gates : []) {
+    if (side(gate?.side ?? gate?.edge) !== street) continue;
+    const a = gate.a ?? gate.from, b = gate.b ?? gate.to;
+    if (!num(a) || !num(b)) continue;
+    const x = Math.max(lo, Math.min(a, b)), y = Math.min(hi, Math.max(a, b));
+    if (y > x) spans.push([x - LAMP_CLEAR_M, y + LAMP_CLEAR_M]);
+  }
+  const merged = [];
+  for (const span of spans.sort((a, b) => a[0] - b[0])) {
+    const prev = merged.at(-1);
+    if (prev && span[0] <= prev[1]) prev[1] = Math.max(prev[1], span[1]);
+    else merged.push(span);
+  }
+  return merged;
+}
+
+// Stick to each lamp's own interval with at least 4 m to the next lamp.
+// Omit the lamp if every possible position in its interval blocks a gate.
+function lampPosition(target, step, blocked) {
+  const span = blocked.find(([a, b]) => a < target && target < b);
+  if (!span) return target;
+  const [left, right] = span;
+  const closest = target - left <= right - target ? left : right;
+  return Math.abs(closest - target) <= step / 2 - 2 ? closest : null;
+}
+
 /** The street band of a plot [x0,z0,x1,z1] (metres) for the stated streets
  *  ([{side, width}], statedStreets()): boxes by surface, heights from the street level
  *  (0) up, and what was laid out. Pure: no three.js object is made. */
-export function streetBandLayout(plot, streets) {
+export function streetBandLayout(plot, streets, gates = []) {
   const boxes = Object.fromEntries(KINDS.map(k => [k, []]));
   const layout = {plot, streets: [], bands: [], junctions: [], lamps: [], dashes: 0, boxes};
   if (!Array.isArray(plot) || plot.length !== 4 || !plot.every(num) || !(plot[2] > plot[0] && plot[3] > plot[1])) return layout;
@@ -136,8 +170,10 @@ export function streetBandLayout(plot, streets) {
     }
     // Street lamps on the near sidewalk by the kerb, their arms over the carriageway.
     const run = a1 - a0, count = Math.max(1, Math.round(run / LAMP_EVERY_M)), step = run / count;
+    const blocked = lampExclusions(gates, s, lo, hi);
     for (let k = 0; k < count; k++) {
-      const a = a0 + step * (k + .5), at = SIDEWALK_M - .45;
+      const a = lampPosition(a0 + step * (k + .5), step, blocked), at = SIDEWALK_M - .45;
+      if (a === null) continue;
       boxes.lamp.push(box(strip(plot, s, a - .07, a + .07, at - .07, at + .07), KERB_M, KERB_M + POLE_M));
       boxes.lamp.push(box(strip(plot, s, a - .05, a + .05, at, at + ARM_M), KERB_M + POLE_M - .1, KERB_M + POLE_M));
       boxes.light.push(box(strip(plot, s, a - .14, a + .14, at + ARM_M - .5, at + ARM_M), KERB_M + POLE_M - .2, KERB_M + POLE_M - .08));
@@ -179,6 +215,13 @@ export function createStreetBand(layout, {level = 0, bottom = null, look = null,
     if (!list.length) continue;
     const surface = STREET_SURFACES[kind];
     const material = new THREE.MeshStandardMaterial({color: surface.color, roughness: surface.roughness, metalness: surface.metalness});
+    // At the long framing distance of a warehouse the 3 cm asphalt,
+    // 6 mm lines and ground can share one depth value. Separate the depth
+    // tests only. Preserve world elevations for walks, cuts and exports.
+    if (GROUNDED.has(kind) || kind === 'paint') {
+      material.polygonOffset = true;
+      material.polygonOffsetUnits = kind === 'paint' ? -6 : -3;
+    }
     if (surface.emissive) { material.emissive.set(surface.emissive); material.emissiveIntensity = .6; }
     if (clippingPlanes) { material.clippingPlanes = clippingPlanes; material.clipShadows = true; }
     const geometry = new THREE.BoxGeometry(1, 1, 1);

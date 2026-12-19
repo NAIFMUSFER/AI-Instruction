@@ -1,6 +1,28 @@
 import * as THREE from 'three';
 import {frameBounds} from './frame-bounds.mjs';
 
+// The named demos have space between the building and its plot wall. Use
+// the measured facade axes of the occupied floor, so front and rear profiles
+// stay on their panes and shutters as the entrance rotates. Older local
+// buildings retain their original plot-aligned presentation convention.
+function facadeEdges(building){
+  const site=[0,0,Number(building?.site?.w),Number(building?.site?.d)];
+  const meta=building?.meta;
+  if(!meta?.acs_apartment?.example_plot&&!meta?.acs_warehouse?.example_plot)return site;
+  if(!Array.isArray(building.levels))return site;
+  const base=building.levels.find(level=>level?.index===0);
+  const rooms=building.floors?.[base?.template]?.rooms;
+  if(!Array.isArray(rooms)||!rooms.length)return site;
+  let x0=Infinity,z0=Infinity,x1=-Infinity,z1=-Infinity;
+  for(const room of rooms){
+    const r=room?.rect;
+    if(!Array.isArray(r)||r.length!==4||!r.every(Number.isFinite)||r[2]<=0||r[3]<=0)return site;
+    x0=Math.min(x0,r[0]);z0=Math.min(z0,r[1]);
+    x1=Math.max(x1,r[0]+r[2]);z1=Math.max(z1,r[1]+r[3]);
+  }
+  return [x0,z0,x1,z1];
+}
+
 // Presentation lives in the scene, outside BUILDING and its GLB/export tree.
 // The authored local apartment discloses assumed finishes; every frame below
 // is fitted to an actual pane. Imported, incomplete geometry is left alone.
@@ -11,7 +33,7 @@ export function apartmentJoinery(model,building){
   if(building?.meta?.acs_apartment?.schema!=='acs.local-apartment/1')return group;
   const buckets=new Map();
   const origin=new THREE.Vector3(),size=new THREE.Vector3(),pose=new THREE.Matrix4(),identity=new THREE.Quaternion();
-  const width=Number(building.site?.w),depth=Number(building.site?.d);
+  const [x0,z0,x1,z1]=facadeEdges(building);
   // Both early drafts (axis at gross boundary) and measured new apartments
   // (exterior face at gross boundary) are valid local presentation anchors.
   const perimeterTolerance=.012+Math.min(.25,Math.max(0,Number(building.wall_t)||.15)/2);
@@ -26,10 +48,10 @@ export function apartmentJoinery(model,building){
     const alongX=size.x>size.z;
     const span=alongX?size.x:size.z;
     const fixed=alongX?origin.z:origin.x;
-    const far=alongX?depth:width;
+    const near=alongX?z0:x0,far=alongX?z1:x1;
     // Recessed glazed openings get joinery on the pane. Only perimeter
     // windows and street entrances receive projecting exterior profiles.
-    const side=Math.abs(fixed)<=perimeterTolerance?-1:Math.abs(fixed-far)<=perimeterTolerance?1:0;
+    const side=Math.abs(fixed-near)<=perimeterTolerance?-1:Math.abs(fixed-far)<=perimeterTolerance?1:0;
     function piece(finish,along,y,normal,w,h,d){
       const key=[floor,layer,finish].join('|');
       if(!buckets.has(key))buckets.set(key,[]);
@@ -64,13 +86,14 @@ export function warehouseDockFinish(model,building){
   group.userData.presentation_context=true;
   const buckets=new Map(),box=new THREE.Box3(),center=new THREE.Vector3(),size=new THREE.Vector3();
   model.updateMatrixWorld(true);
+  const [x0,z0,x1,z1]=facadeEdges(building);
   for(const gate of model.children){
     const [layer,floor,,part='']=gate.name.split('|');
     if(!gate.isMesh||layer!=='DOOR'||!/^dock\d+_\d+$/.test(part))continue;
     box.setFromObject(gate);box.getCenter(center);box.getSize(size);
     const alongX=size.x>size.z,span=alongX?size.x:size.z;
-    const fixed=alongX?center.z:center.x,far=alongX?building.site?.d:building.site?.w;
-    const sign=Math.abs(fixed)<.02?-1:Math.abs(fixed-far)<.02?1:0;
+    const fixed=alongX?center.z:center.x,near=alongX?z0:x0,far=alongX?z1:x1;
+    const sign=Math.abs(fixed-near)<.02?-1:Math.abs(fixed-far)<.02?1:0;
     if(!sign||span<.4||size.y<.5)continue;
     function piece(finish,along,y,normal,w,h,d){
       const key=[floor,layer,finish].join('|');

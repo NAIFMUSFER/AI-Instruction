@@ -516,9 +516,19 @@ class DesignerFileSlotTests(unittest.TestCase):
 
     def test_the_file_is_encoded_inside_the_slot(self):
         import acs_workspace_http as H
+        async def transfer():
+            parts = []
+            async def send(message):
+                if message["type"] == "http.response.body":
+                    parts.append(message["body"])
+            async with H._designer_file_slot() as slot:
+                name, raw = await slot.run(H.DESIGNER.file, "p", {"id": "j"}, "f1", None, "store")
+                await H._send_download({}, send, {"name": name}, raw)
+            return json.loads(b"".join(parts))
+
         with patch.object(H.DESIGNER, "file", return_value=("model.glb", b"\x00glTF")) as read:
-            self.assertEqual(H._designer_file_base64("p", {"id": "j"}, "f1", "store"),
-                             ("model.glb", base64.b64encode(b"\x00glTF").decode("ascii")))
+            self.assertEqual(asyncio.run(transfer()),
+                             {"name": "model.glb", "data_base64": base64.b64encode(b"\x00glTF").decode("ascii")})
         read.assert_called_once_with("p", {"id": "j"}, "f1", None, "store")
 
 if __name__ == "__main__":

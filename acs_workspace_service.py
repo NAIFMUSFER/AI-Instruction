@@ -13,6 +13,7 @@ import hashlib
 import json
 import math
 import re
+import sys
 from pathlib import Path
 import tempfile
 import threading
@@ -444,12 +445,60 @@ def cached_reviews(ws):
     return ws
 
 
+# Keep only read-only projections. The full response (membership, head,
+# history, authority, object actions) is rebuilt from a fresh snapshot.
+# Bound both account count and retained payload memory on the small host.
+PACKET_CACHE_MAX = 32
+PACKET_CACHE_BYTES = 8 * 1024 * 1024
+_packet_cache: OrderedDict = OrderedDict()
+_packet_lock = threading.Lock()
+_packet_builders = tuple(threading.Lock() for _ in range(32))
+
+
+def _state_packet(ws, revision_id, report, project_id, actor_id):
+    from tools.acs_plan_review_packet import build_review_packet
+    key = _review_key(ws, revision_id)
+    # A failed verifier is retried on the next open. Match the exact review
+    # rendered, including the parent, semantic locks and approval context.
+    with _review_cache_lock:
+        cacheable = key is not None and key in _review_cache
+    if not cacheable or not _keep_review(report):
+        return build_review_packet(ws, revision_id)
+    revision = ws.get(revision_id)
+    try:
+        key = (project_id, actor_id, key, revision.number, digest(report))
+    except PlanError:
+        return build_review_packet(ws, revision_id)
+
+    # Serialize duplicate projections across tabs, never the store read or
+    # authorization. Fixed stripes avoid an unbounded lock per project.
+    with _packet_builders[hash(key) % len(_packet_builders)]:
+        with _packet_lock:
+            packet = _packet_cache.get(key)
+            if packet is not None:
+                _packet_cache.move_to_end(key)
+                return dict(packet)  # schema, JSON and SHA-256 are immutable strings
+        packet = build_review_packet(ws, revision_id)
+        size = sys.getsizeof(packet["payload_json"])
+        if size <= PACKET_CACHE_BYTES and PACKET_CACHE_MAX > 0:
+            with _packet_lock:
+                _packet_cache[key] = dict(packet)
+                total = sum(sys.getsizeof(p["payload_json"]) for p in _packet_cache.values())
+                while len(_packet_cache) > PACKET_CACHE_MAX or total > PACKET_CACHE_BYTES:
+                    _, older = _packet_cache.popitem(last=False)
+                    total -= sys.getsizeof(older["payload_json"])
+        return packet
+
+
 def view(store, project_id, actor_id, revision_id=None):
     ws = cached_reviews(workspace(store, project_id, actor_id))
     rid = revision_id or ws.head
     if rid is None:
         return {"schema": SCHEMA, "ok": True, "head": None, "baseline": None, "history": [], "revision_id": None}
-    result = _view_result(ws, "state", rid)
+    def packet(current, selected, report):
+        return _state_packet(current, selected, report, project_id, actor_id)
+
+    result = _view_result(ws, "state", rid, state_packet=packet)
     revision = ws.get(rid)
     meta = revision.model.get('meta')
     assumptions = meta.get('assumptions', []) if isinstance(meta,dict) else []

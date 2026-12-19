@@ -30,14 +30,18 @@ import {REPAIR_ASK,REPAIR_DONE,REPAIR_KEPT,REPAIR_STALE,fillRepairs} from './rep
 // opened (review 2026-11-30, #22): imported with the page, one failed load of three
 // stopped the whole signed-in workspace. 2D review, approval and every download
 // never wait on it; a failed load says so in the viewer and can be tried again.
-// The only loader of the route: one import() per module, in the order that
-// tools/frontend_viewer.txt declares. The staging (furniture shown in the designer's
-// model, presentation only) is part of the route, never imported by this module; so is the
-// street beside the plot (render/street-band.mjs, presentation only).
+// Request the full route together, once. ESM dependencies order evaluation.
+// The final entry in tools/frontend_viewer.txt exports both viewer functions.
 export const VIEWER_UNAVAILABLE='تعذّر تحميل المجسّم الآن. تحقق من الاتصال ثم اضغط «عرض المجسّم» مرة أخرى؛ المراجعة ثنائية الأبعاد والاعتماد وتنزيل الملفات تعمل كما هي.';
 let viewerModule=null;
 async function viewerRoute(){
-  viewerModule=viewerModule||(async()=>{await import('../render/frame-bounds.mjs');await import('../render/north-marker.mjs');await import('../render/realism.mjs');await import('../render/staging-plan.mjs');await import('../render/furniture-models.mjs');await import('../render/staging.mjs');await import('../render/street-band.mjs');await import('./tap-gesture.mjs');await import('./walk-rules.mjs');await import('./album-views.mjs');await import('./model-tools.mjs');await import('../core/approved-gltf.mjs');return import('./approved-viewer.mjs');})();
+  viewerModule=viewerModule||Promise.all([
+    import('../render/frame-bounds.mjs'),import('../render/north-marker.mjs'),import('../render/realism.mjs'),
+    import('../render/staging-plan.mjs'),import('../render/furniture-models.mjs'),import('../render/staging.mjs'),
+    import('../render/street-band.mjs'),import('./tap-gesture.mjs'),import('./walk-rules.mjs'),
+    import('./album-views.mjs'),import('./model-tools.mjs'),import('../core/approved-gltf.mjs'),
+    import('./approved-viewer.mjs')
+  ]).then(modules=>modules[modules.length-1]);
   try{return await viewerModule;}
   catch(error){
     viewerModule=null;   // a later press tries again
@@ -1736,7 +1740,6 @@ function designerFirst(on){
   const card=$('cwDesigner'),quick=$('cwQuickToggle'),brief=$('cwBrief');
   if(!card||!quick||!brief||!root?.classList)return;   // not mounted (yet)
   root.classList.toggle('cw-designer-first',on);
-  // the card under the description, its length and its microphone (when the browser offers one)
   const under=$('cwBriefVoiceNote')||$('cwBriefCount')||brief;
   if(on&&card.previousElementSibling!==under){under.after(card);card.after(quick);}
   if(!on&&card.parentElement===brief.parentElement){$('cwBriefForm').after(card);card.after(quick);root.classList.remove('cw-quick-open');}
@@ -2733,7 +2736,7 @@ function mount(){
   root=el('main',null,document.body);root.id='designWorkspace';root.setAttribute('aria-label','مساحة تصميم المشروع');
   root.innerHTML=`
   <a id="cwSkip" class="acs-skip" href="#designWorkspace">تخطّي إلى الخطوة الحالية</a>
-  <header class="cw-top"><div><span class="cw-brand" lang="en">ACS</span><div class="cw-muted">استوديو البناء</div></div><div class="cw-toolbar"><label for="cwProject">المشروع</label><select id="cwProject" aria-label="المشروع الحالي"></select><button id="cwNewProject" type="button">مشروع جديد</button><button id="cwLogout" type="button">خروج</button><button id="cwSettingsToggle" type="button" aria-expanded="false" aria-controls="cwSettings" aria-label="بياناتك: نسخة منها أو حذفها" title="بياناتك: نسخة منها أو حذفها">⋯</button></div></header>
+  <header class="cw-top"><div><span class="cw-brand" lang="en">ACS Cube</span><div class="cw-muted">استوديو البناء</div></div><div class="cw-toolbar"><label for="cwProject">المشروع</label><select id="cwProject" aria-label="المشروع الحالي"></select><button id="cwNewProject" type="button">مشروع جديد</button><button id="cwLogout" type="button">خروج</button><button id="cwSettingsToggle" type="button" aria-expanded="false" aria-controls="cwSettings" aria-label="بياناتك: نسخة منها أو حذفها" title="بياناتك: نسخة منها أو حذفها">⋯</button></div></header>
   <p id="cwLoading" class="cw-loading-note" role="status">جارٍ فتح مشروعك ونسخه المحفوظة…</p>
   <form id="cwNewProjectForm" hidden class="cw-card"><label for="cwProjectName">اسم المشروع الجديد</label><input id="cwProjectName" maxlength="200" required><div class="cw-actions"><button type="submit" data-mutate class="cw-primary" aria-describedby="cwNewProjectWhy">إنشاء المشروع</button><button id="cwCancelProject" type="button">إلغاء</button></div><p id="cwNewProjectWhy" class="cw-muted" role="status" hidden></p></form>
   <section id="cwSettings" hidden class="cw-card cw-settings" aria-labelledby="cwSettingsTitle"><h2 id="cwSettingsTitle">بياناتك: نسخة منها أو حذفها</h2><div><h3>نسخة من بياناتك</h3><p class="cw-muted">ملف واحد بحسابك ومشاريعك ونسخها واعتماداتها. الملفات المرفوعة والرسومات والصور تُنزَّل من صفحة كل مشروع.</p><button id="cwExportData" type="button">نزّل نسخة من بياناتي</button></div><p class="cw-muted">لا شيء يُحذف إلا بعد تأكيدك في الخانة الخاصة به.</p>
@@ -2892,7 +2895,7 @@ function mount(){
     const refused=upfrontRefusal(confirmedProgram);if(refused){backToPlot();status(refusalLine(refused),true);return;}}
     root.querySelector('.cw-options').hidden=uploaded;sourceGenerate.hidden=!uploaded;planUpload.step2(uploaded);step(2,{record:true});status(uploaded?'ملفك محفوظ. ابدأ قراءة المخطط عندما تكون جاهزًا.':'اختر بديلًا لنبدأ؛ ستراجعه قبل الاعتماد.'+(note?' '+note:''),false,{toast:false});}catch(err){safeError(err,e.submitter);}});
   const designer=el('section',null,null,'cw-card cw-designer');designer.id='cwDesigner';designer.hidden=true;designer.setAttribute('aria-labelledby','cwDesignerTitle');
-  designer.innerHTML='<h2 id="cwDesignerTitle">صمّم بالذكاء الاصطناعي <span class="cw-muted">(تجريبي)</span></h2><ul class="cw-designer-points"><li>يقرأ وصفك كما كتبته، لأي نوع مبنى.</li><li>يرسم المخططات ومقطعًا رأسيًا للمبنى على الأقل والمجسّم ثلاثي الأبعاد وملف AutoCAD.</li><li>يفحص التصميم بمعايير ACS ويكتب تقريرًا بكل افتراض.</li></ul><p class="cw-muted cw-designer-concept">النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص؛ يلزم اعتمادها من مكتب هندسي مرخّص.</p>';
+  designer.innerHTML='<details><summary id="cwDesignerTitle">صمّم بالذكاء الاصطناعي · ماذا ستحصل عليه؟</summary><ul class="cw-designer-points"><li>يرسم المخططات ومقطعًا رأسيًا للمبنى على الأقل والمجسّم ثلاثي الأبعاد وملف AutoCAD.</li><li>يراجع التصميم ويوضّح افتراضاته في تقرير.</li></ul></details><p class="cw-muted cw-designer-concept">النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص؛ يلزم اعتمادها من مكتب هندسي مرخّص.</p>';
   const designButton=el('button','صمّم المشروع بالكامل',designer,'cw-primary');designButton.id='cwDesignFull';designButton.type='button';designButton.dataset.mutate='';
   designButton.addEventListener('click',()=>run(designFull));
   const designLabel=()=>{designButton.textContent=$('cwStartMode')?.value==='upload'?'صمّم المشروع من مخططي المرفوع':'صمّم المشروع بالكامل';};

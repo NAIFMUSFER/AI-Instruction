@@ -422,12 +422,12 @@ def _pdf_info_text(value: Any) -> str:
 
 
 def _document_title(model: dict) -> str:
-    """«ACS · <plan name>» (QA 2026-11-29: the title read «ACS Frozen Baseline plan_…»).
+    """«ACS Cube · <plan name>» (QA 2026-11-29: the title read «ACS Frozen Baseline plan_…»).
     The revision id stays in the Subject with the hashes."""
     meta = model.get("meta") if isinstance(model, dict) and isinstance(model.get("meta"), dict) else {}
     name = meta.get("name")
     name = " ".join(name.split())[:120] if isinstance(name, str) and name.strip() else "مخطط معتمد"
-    return "ACS · " + name
+    return "ACS Cube · " + name
 
 
 def _build_pdf(page_streams: list[bytes], *, revision_id: str, model_hash: str,

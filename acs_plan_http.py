@@ -98,17 +98,20 @@ def _error_status(code: str) -> int:
     return 400
 
 
-async def _send_json(scope: dict[str, Any], send, status: int, payload: dict) -> None:
+def _json_headers(scope: dict[str, Any], length: int):
     rid = _request_id(scope)
-    body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    headers = [
+    return [
         (b"content-type", b"application/json; charset=utf-8"),
         (b"cache-control", b"no-store, private"),
         (b"x-content-type-options", b"nosniff"),
         (b"x-request-id", rid.encode("ascii", "ignore")),
-        (b"content-length", str(len(body)).encode("ascii")),
+        (b"content-length", str(length).encode("ascii")),
     ]
-    await send({"type": "http.response.start", "status": status, "headers": headers})
+
+
+async def _send_json(scope: dict[str, Any], send, status: int, payload: dict) -> None:
+    body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    await send({"type": "http.response.start", "status": status, "headers": _json_headers(scope, len(body))})
     await send({"type": "http.response.body", "body": body, "more_body": False})
 
 
@@ -129,7 +132,7 @@ _SIGN_IN = "انتهت جلسة الدخول. سجّل الدخول مجددًا
 SERVER_RESTART_MESSAGE = ("يُحدَّث الخادم الآن، فلم يبدأ طلبك ولم يُرسل أي طلب للذكاء الاصطناعي ولم يُحتسب عليك شيء. "
                           "أرسله مرة أخرى بعد دقيقة؛ وصفك وعملك محفوظان.")
 # The refusals a person may send again as they are, unchanged («retryable» in the envelope).
-RETRYABLE_PLAN_CODES = frozenset({"SERVER_RESTART"})
+RETRYABLE_PLAN_CODES = frozenset({"SERVER_RESTART", "GENERATION_BUSY"})
 PLAN_ERROR_ARABIC: dict[str, str] = {
     "AMBIGUOUS_PROVENANCE_TARGET": "عنصر داخل أحد الفراغات بلا معرّف ثابت، فتعذّر ربطه بمتطلباتك." + _KEPT,
     "AMBIGUOUS_ROOM_ID": "في هذه النسخة فراغ بلا معرّف أو بمعرّف مكرّر، فتعذّر إكمال العملية." + _KEPT,

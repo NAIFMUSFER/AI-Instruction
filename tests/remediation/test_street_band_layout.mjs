@@ -88,6 +88,27 @@ eq(four.junctions.map(j => j.corner), ['NW', 'NE', 'SW', 'SE'], 'a plot on four 
 eq(S.streetBandLayout(plot, []).bands, [], 'no street, no band');
 eq(S.streetBandLayout([0, 0, 0, 10], streets).bands, [], 'no plot, no band');
 
+// The pool villa has adjacent vehicle and pedestrian gates. A decorative
+// post at the centre of the street would obstruct the pedestrian access.
+const entrances = [{side:'N',a:4.6,b:9.9},{side:'N',a:10.15,b:11.65}];
+const front = [{side:'N',width:15}];
+const named = S.streetBandLayout(plot, front, entrances);
+ok(named.lamps.length === 1 && named.lamps[0].x >= 11.65 + S.LAMP_CLEAR_M - eps, 'pole clears both approaches');
+eq(named.lamps, S.streetBandLayout(plot, front, [{edge:'N',from:11.65,to:10.15},{edge:'N',from:4.6,to:9.9}]).lamps, 'approved file gives identical clearance');
+eq(S.streetBandLayout(plot, front, [null,{edge:'N',from:1,to:NaN},{side:'N',a:4,b:-3},{edge:'W',from:0,to:22}]).lamps,
+   S.streetBandLayout(plot, front).lamps, 'bad, unrelated or distant measurements never displace a light');
+for(const side of ['N','E','S','W']){
+  const horizontal=side==='N'||side==='S';
+  const start=horizontal?10:36, end=start+20;
+  const gates=[{edge:side,from:start+1.2,to:start+9.0},{edge:side,from:start+9.25,to:start+10.75},{edge:side,from:start+11,to:end-1.2}];
+  const one=S.streetBandLayout([10,36,30,56],[{side,width:15}],gates);
+  const coordinate=horizontal?one.lamps[0]?.x:one.lamps[0]?.z;
+  ok(one.lamps.length===1 && gates.every(g=>coordinate<=g.from-S.LAMP_CLEAR_M+eps||coordinate>=g.to+S.LAMP_CLEAR_M-eps),
+     side+' on a translated lot avoids all residential gates');
+}
+const full=S.streetBandLayout([0,0,20,20],['N','S','W','E'].map(side=>({side,width:15})),[{side:'E',a:0,b:20}]);
+eq(full.lamps.map(l=>l.side),['N','S','W'],'skip the obstructed lamp where no safe space remains');
+
 // 4. The three.js band: one instanced draw a surface, tagged as presentation, a few thousand triangles.
 const look = {assigned: [], assign(mesh, kind, options) { this.assigned.push([mesh.name, kind, options.group]); return true; }};
 const planes = [new THREE.Plane(new THREE.Vector3(0, -1, 0), 100)];
@@ -101,6 +122,10 @@ ok(band.triangles < 4000 && band.triangles === 12 * meshes.reduce((n, m) => n + 
 eq(look.assigned.map(([, kind, group]) => kind + '/' + group).sort(), ['asphalt/site', 'coping/site', 'paving/site', 'steel_painted/site'], 'the realism look dresses the street');
 eq(band.group.userData.acs_street_band, {sides: ['S', 'E'], widths: {S: 20, E: 12}, sources: {S: 'user', E: 'user'}, junctions: ['SE'], lamps: 2, triangles: band.triangles});
 const asphalt = meshes.find(m => m.name === 'PQ_STREET_ASPHALT'), m4 = new THREE.Matrix4(), box = new THREE.Box3();
+const paint=meshes.find(m=>m.name==='PQ_STREET_PAINT');
+ok(asphalt.material.polygonOffset && asphalt.material.polygonOffsetUnits < 0
+  && paint.material.polygonOffset && paint.material.polygonOffsetUnits < asphalt.material.polygonOffsetUnits,
+  'road layers stay separate in distant warehouse views without changing true heights');
 asphalt.getMatrixAt(0, m4);box.set(new THREE.Vector3(-.5, -.5, -.5), new THREE.Vector3(.5, .5, .5)).applyMatrix4(m4);
 ok(Math.abs(box.min.y + .1) < 1e-6 && Math.abs(box.max.y - .23) < 1e-6, 'the street stands at its level and reaches down to the ground below it');
 band.dispose();

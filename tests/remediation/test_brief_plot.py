@@ -128,12 +128,17 @@ class BusinessBriefs(unittest.TestCase):
 
     def test_labelled_rectangle_has_width_first_and_real_evidence(self):
         for text in ("مستودع على أرض مستطيلة عرضها ٣٢ م وعمقها ٤٥ م",
-                     "مستودع على أرض عمقها ٤٥ م وعرضها ٣٢ م"):
+                     "مستودع على أرض عمقها ٤٥ م وعرضها ٣٢ م",
+                     "مستودع وأرضي عمقها ٤٥ م، وعرضها ٣٢ م",
+                     "🏡 أرضي عرضها ٣٢٠٠ سم وعمقها ٤٥ م",
+                     "عرض المبنى ٣٠ م وعمقه ٤٠ م وأرضي عرضها ٣٢ مترًا وعمقها ٤٥٠٠٠ مم"):
             row = brief.brief_plot(text)
             self.assertEqual(row["sides"], [32, 45])
             a = row["source_span"]
             self.assertEqual(row["evidence"], text[a["start"]:a["end"]])
-        for text in ("صالة مستطيلة عرضها ٣٢ م وعمقها ٤٥ م", "أرض عرضها ٣٢ م ومخزن عمقه ٤٥ م"):
+        for text in ("صالة مستطيلة عرضها ٣٢ م وعمقها ٤٥ م", "أرض عرضها ٣٢ م ومخزن عمقه ٤٥ م",
+                     "دور أرضي عرضها ٣٢ م وعمقها ٤٥ م", "معارض عرضها ٣٢ م وعمقها ٤٥ م",
+                     "الطابق الأرضي عرضه ٣٢ م وعمقه ٤٥ م", "أرضي عرضها ٣٢ م وعمقها ٤٥ م²"):
             self.assertIsNone(brief.brief_plot(text))
 
     def test_offices_scope_and_approval(self):

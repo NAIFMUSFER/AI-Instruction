@@ -202,7 +202,7 @@ body.acs-member-open :is(#guestExport,#guestPlanDownload,#bGlb,#bJson,#acsLogout
 /* A keyboard or a landscape phone leaves too little room between the project
    bar and the dock for two fixed headers. Keep the tabs and Close on one row,
    and put the brief first so a viewport resize does not bury the caret. */
-@media (max-width:820px) and (max-height:560px) {
+@media (max-width:820px) and (max-height:640px) {
   body.acs-guest:not(.acs-member-studio) #left.open {
     display:grid;
     grid-template-columns:auto minmax(0,1fr);
@@ -215,7 +215,7 @@ body.acs-member-open :is(#guestExport,#guestPlanDownload,#bGlb,#bJson,#acsLogout
   body.acs-guest:not(.acs-member-studio) #left.open > :is(.body,#status) { grid-column:1/-1; }
   body.acs-guest:not(.acs-member-studio) #left.open > #status { padding-block:3px; max-height:44px; }
 }
-@media (max-height:560px) {
+@media (max-height:640px) {
   body.acs-guest:not(.acs-member-studio) #acsPanelMake:not(.acs-hidden) { display:flex; flex-direction:column; }
   body.acs-guest:not(.acs-member-studio) #left .description-label { order:-1; margin:2px 0 4px; }
   body.acs-guest:not(.acs-member-studio) #left #descText { order:-1; height:76px; min-height:64px; padding-block:6px; margin-bottom:6px; }
@@ -310,6 +310,18 @@ body.acs-guest-fallback-active::after{display:none!important}
 }
 .guest-native-sample::after { content: attr(aria-label); }
 .guest-native-sample img { display: block; width: 62px; height: 44px; object-fit: cover; border-radius: 5px; }
+/* Keep the brief, voice disclosure and question launcher together in the
+   project drawer. On very short screens the drawer already has a compact header. */
+@media (max-width:820px) and (min-height:561px) and (max-height:820px) {
+  body.acs-guest:not(.acs-member-studio) #left #descText { height:clamp(76px,13dvh,106px); min-height:76px; padding-block:7px; }
+  body.acs-guest #left .acs-voice-note { font-size:13px; line-height:1.5; margin-block-start:4px; }
+  body.acs-guest #left .acs-voice-row { margin-block-start:4px; }
+  body.acs-guest #left .acs-voice-button { padding-block:4px; }
+  body.acs-guest #guestClarifications { margin-block:8px; padding:8px; }
+}
+@media (max-width:820px) and (max-height:694px) {
+  body.acs-guest #acsPanelMake:has(#descText:not(:placeholder-shown)) > .note:first-child { display:none; }
+}
 /* Same review questions as the signed-in editor, in the narrower guest panel. */
 #guestClarifications {
   margin:12px 0;

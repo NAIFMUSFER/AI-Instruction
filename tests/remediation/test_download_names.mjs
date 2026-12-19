@@ -234,9 +234,9 @@ console.log('PASS: the visitor\'s plan, still, model and project files are named
 
 // ── round 5: «AI Construction Studio» where a visitor reads or hears it ─────
 // The visitor studio's header and the workspace a screen reader announces said
-// «AI Construction Studio»; they now say «ACS · استوديو البناء» (the AI prompts and the
+// «AI Construction Studio»; they now say «ACS Cube · استوديو البناء» (the AI prompts and the
 // IFC's own metadata keep the English name).
-const BRAND='ACS · استوديو البناء';
+const BRAND='ACS Cube · استوديو البناء';
 assert.ok(studio.includes('<b>'+BRAND+'</b>'),'the visitor studio\'s header');
 assert.ok(!studio.includes('AI Construction Studio'),'no English name in the visitor studio');
 const index=fs.readFileSync('public/index.html','utf8');
@@ -248,16 +248,16 @@ assert.equal(JSON.parse(fs.readFileSync('acs_workspace.json','utf8')).ui_labels.
 console.log('PASS: the visitor studio, the workspace\'s spoken name and the site name say «'+BRAND+'»');
 
 // Review 2026-12-08 (FM-14): the product was named four ways («ACS», «ACS استوديو التصميم»,
-// «ACS · استوديو البناء», «AI Construction Studio»). One name wherever a product name is shown:
+// «ACS Cube · استوديو البناء», «AI Construction Studio»). One name wherever a product name is shown:
 // every page's tab title, the sign-in card, the signed-in header. «مصمّم ACS الذكي» stays the
 // name of the AI designer, a feature, not the product.
 for(const page of ['public/index.html','public/privacy.html','public/terms.html','public/install/index.html','public/plan-review/index.html','public/admin/index.html','public/guest-plans/apartment-iphone.html','public/404.html']){
   const title=/<title>([^<]*)<\/title>/.exec(fs.readFileSync(page,'utf8'))?.[1]||'';
   assert.ok(title.endsWith(' · '+BRAND),page+': the tab title ends with the product\'s name, not «'+title+'»');
 }
-assert.ok(index.includes('<span><span lang="en" dir="ltr">ACS</span> · استوديو البناء</span>'),'the sign-in card');
+assert.ok(index.includes('<span><span lang="en" dir="ltr">ACS Cube</span> · استوديو البناء</span>'),'the sign-in card');
 const signedIn=fs.readFileSync('public/app/ui/connected-workspace.mjs','utf8');
-assert.ok(signedIn.includes('<span class="cw-brand" lang="en">ACS</span><div class="cw-muted">استوديو البناء</div>'),'the signed-in header');
+assert.ok(signedIn.includes('<span class="cw-brand" lang="en">ACS Cube</span><div class="cw-muted">استوديو البناء</div>'),'the signed-in header');
 for(const [source,text] of [['public/app/ui/connected-workspace.mjs',signedIn],['public/index.html',index]])
   assert.ok(!text.includes('استوديو التصميم'),source+': no «استوديو التصميم»');
 console.log('PASS: every page title, the sign-in card and the signed-in header say «'+BRAND+'»');

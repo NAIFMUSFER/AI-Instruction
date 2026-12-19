@@ -208,8 +208,27 @@ function chairAt(P,C,x,z,ry,col){
 // --------------------------------------------------------------- builders ----
 // Each draws one item of the plan: (pen at the item's origin, item, colours, rng).
 const BUILD={
+  // The chair and counter replace plain boxes in a measured design. Even
+  // handles and upholstery stay inside the recorded bounding box.
+  measured_chair(P,i,C){
+    const {w,d,h}=i,seat=h*.51,t=Math.min(.04,w*.09,d*.09);
+    legs(P,'wood',C.woodDark,w,d,seat-t,t*1.6,t);
+    P.rbox('fabric',C.sofa,0,seat-t,0,w,t*1.9,d,.025);
+    P.rbox('fabric',C.accentSoft,0,seat+t*.9,-d/2+t,w*.96,h-seat-t*.9,t*2,.026);
+  },
+  measured_case(P,i,C){
+    const {w,d,h}=i,cover=Math.min(.05,h*.1),along=w>=d,n=Math.min(24,Math.ceil(Math.max(w,d)/.5));
+    P.box('wood',C.woodDark,0,0,0,w-.08,.06,d-.08);
+    P.rbox('wood',C.wood,0,.06,0,w-.04,h-.06-cover,d-.04,.009);
+    P.rbox('stone',h>1.4?C.cabinet:C.stone,0,h-cover,0,w,cover,d,.008);
+    for(let k=1;k<n;k++){
+      const f=k/n-.5;
+      P.box('wood',C.woodDark,along?w*f:0,.06,along?0:d*f,along?.009:w-.034,h-.06-cover,along?d-.034:.009);
+    }
+  },
   bed(P,i,C){
-    const w=i.w,d=i.d,z0=-d/2,clin=i.clinical,hb=i.master?1.3:1.08,frame=clin?C.steel:C.woodDark;
+    const w=i.w-(i.measured?.14:0),d=i.d,z0=-d/2,clin=i.clinical,hb=i.master?1.3:1.08,frame=clin?C.steel:C.woodDark;
+    if(i.measured)P.base.scale(_s.set(1,i.h/(hb+.04),1));
     if(clin){P.box('metal',C.steel,0,.25,z0+.03,w,.65,.04);P.box('metal',C.steel,0,.25,d/2-.03,w,.4,.04);}
     else P.rbox(i.master?'fabric':'wood',i.master?C.accentSoft:C.wood,0,.04,z0+.05,w+.14,hb,.1,.04);
     P.box(clin?'metal':'wood',frame,0,0,.05,w-.14,.12,d-.24);
@@ -311,6 +330,7 @@ const BUILD={
     P.box('screen',C.black,0,1.25-h/2,.01,w,h,.045);P.box('screen',C.screen,0,1.25-h/2+.015,.034,w-.03,h-.03,.004);
   },
   sofa(P,i,C){
+    if(i.measured)P.base.scale(_s.set(1,i.h/.9,1));
     const w=i.w,d=i.d,chair=w<1.3,arm=chair?.14:.2,z0=-d/2,inner=w-2*arm,n=Math.max(1,Math.round(inner/.8)),sw=inner/n,col=chair?C.accentSoft:C.sofa;
     legs(P,'wood',C.woodDark,w,d,.1,.09,.05);
     P.rbox('fabric',col,0,.1,0,w,.28,d,.05);P.rbox('fabric',col,0,.1,z0+.12,w,.72,.24,.09);

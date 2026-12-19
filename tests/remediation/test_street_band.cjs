@@ -2,7 +2,7 @@
 // The street beside the plot (render/street-band.mjs; owner 2026-12-08: «إذا أرض العميل على شارع
 // أو شارعين أو أكثر، كيف نضيف الشارع مثل الفيديو؟»), in a real browser served like production
 // (real CSP, every backend request aborted), on a phone and on a desktop:
-//  - the example, whose entrance is assumed, has no street; plot rules that assume their street
+//  - the sample has one named street. The building without one draws none. Rules that assume their street
 //    draw none either, whatever the site lists;
 //  - a plot on two stated streets (south 20 m, east 12 m) gets a band on exactly those two sides,
 //    each as wide as its street, outside the plot, with a junction at their shared corner and
@@ -89,10 +89,19 @@ const eastOf=([x0],[,,px1])=>x0>=px1-eps;
    const {context}=await G.guestContext(browser,size,ORIGIN,size.name==='desktop'?{deviceScaleFactor:1}:{});
    context.setDefaultTimeout(90000);
    const {page,errors}=await G.openGuest(context,ORIGIN,'?guest=1');
-   await G.showResidential(page);   // the residential building, its assumed entrance
+   await G.showResidential(page);
    page.on('console',m=>{if(m.type()==='error'&&!/Failed to load resource|net::ERR_FAILED/.test(m.text()))errors.push(m.text());});
 
-   // 1. The example: its entrance is assumed, so no street is drawn.
+   // 1. A hypothetical plot is explicit in the named example only.
+   const named=await scene(page);
+   assert.deepEqual(named.state.sides,['N']);
+   assert.deepEqual(named.plot,[0,0,30,35]);
+   const spans=await page.evaluate(()=>window.ACS.exportModel().site.features.filter(f=>f.kind==='gate').map(f=>f.span));
+   const poles=named.boxes.filter(({part,b})=>part==='lamp'&&b[4]-b[1]>1);
+   assert.ok(spans.length===3&&poles.length===2);
+   assert.ok(poles.every(({b})=>spans.every(([a,c])=>b[3]<=a-.7||b[0]>=c+.7)),size.name+': clear access at all gates');
+   // Keep the original check on an assumed entrance, without a stated street.
+   await show(page,{streets:[]});
    const example=await scene(page);
    assert.equal(example.inScene,false,`${size.name}: the example's assumed entrance draws no street`);
    assert.deepEqual(example.state.sides,[]);
@@ -154,7 +163,7 @@ const eastOf=([x0],[,,px1])=>x0>=px1-eps;
    assert.deepEqual(software,[['S','E'],['S','E'],[]],`${size.name}: the software view draws them (none in the cut view)`);
 
    // 6. The visitor's own words named the entrance side: that one street.
-   await show(page,{rules:null,entrance:'E'});
+   await show(page,{rules:null,entrance:'E',streets:[]});
    const typed=await scene(page);
    assert.deepEqual([typed.state.sides,typed.state.junctions],[['E'],[]],`${size.name}: the entrance his words named is the street`);
    assert.ok(!typed.boxes.some(({b})=>onPlot(b,plot))&&typed.boxes.every(({b})=>eastOf(b,plot)),`${size.name}: only east of the plot`);

@@ -21,7 +21,7 @@ def node(script, payload=None):
 def generate(landscape=False, previews=False):
     model = json.loads(node("""
         import {apartmentSample} from './public/app/core/local-apartment.mjs';
-        console.log(JSON.stringify(apartmentSample()));
+        console.log(JSON.stringify(apartmentSample({withSite:true})));
     """))
     arch = compile_architecture(model)
     drawings = {}

@@ -13,6 +13,56 @@ const prefix = id => names[id] + ': ';
 const plain = s => asciiNumberText(s).replace(/[ً-ْـ]/g,'').replace(/[أإآ]/g,'ا');
 const children = {boundary:['height','people','cars'], dining:['route']};
 
+// As in acs_site_features, a parking count or the width of a nearby gate
+// must never answer the question about the height of the boundary.
+const boundaryNoun='(?:سور|سياج)ا?(?![ء-ي])';
+const localRail=new RegExp(boundaryNoun+'(?=\\s+(?:(?:حول|على|عند)\\s+)?(?:ال|لل|ل)?(?:مسبح|سطح|درج|شرف[ةه]|سلم|بلكون[ةه])(?![ء-ي]))','g');
+const boundaryPlace='(?:\\s+(?:ال)?خارجي)?(?:\\s+(?:على حدود|حول|محيط)\\s+(?:ال)?ارض)?';
+const without='(?:بدون|بلا|دون|من غير|لا اريد|مابي|مابغى|ما\\s*(?:ابي|ابغى|نبي))';
+const partialSides='(?:(?:من|على)\\s+)?(?:(?:3|ثلاث[ةه]?)\\s+(?:جهات|اضلاع)|جهتين|جهتان|ضلعين|ضلعان'+
+  '|جه[ةه] واحد[ةه]|ضلع واحد|(?:ال)?(?:جانبين|جوانب)(?: والخلف)? فقط)';
+const notPartial=new RegExp('(?:^|[^ء-ي])و?'+without+'\\s+(?:ال)?'+boundaryNoun+'\\s+(?:ال)?جزئيا?(?![ء-ي])','g');
+const partialBoundary=new RegExp('(?:^|[^ء-ي])و?ب?(?:ال)?'+boundaryNoun+boundaryPlace+'\\s+(?:(?:ال)?جزئيا?|'+partialSides+')(?![ء-ي])'+
+  '|(?:^|[^ء-ي])و?'+without+'\\s+(?:ال)?'+boundaryNoun+'\\s+(?:ال)?(?:امامي|خلفي|جانبي)(?![ء-ي])'+
+  '|\\b(?:partial (?:boundary wall|fence)|(?:no|without a) front (?:boundary wall|fence))\\b','i');
+const partialNote='السور الجزئي يحتاج رسمًا منفصلًا. يبقى طلبك في الوصف، ولن يظهر السور الجزئي في المخطط أو المجسّم.';
+const heightSubject=boundaryNoun+boundaryPlace+'(?:\\s+(?:(?:ال)?جزئيا?|'+partialSides+'|كاملا?))?';
+const boundaryHeight=new RegExp(
+  '(?:^|[^ء-يa-z0-9])(?:و?ب?(?:ال)?'+heightSubject+'\\s*(?:ب?ارتفاع(?:ه)?\\s*)?'+
+  '|و?ارتفاع\\s+(?:ال)?'+heightSubject+'\\s*|(?:boundary wall|fence)\\s+(?:height\\s*)?)'+
+  '[:=]?\\s*\\d{1,4}(?:[.،,]\\d+)?\\s*(?:مترا?|امتار|م|m|سم|cm|مم|mm)(?![\\p{L}\\p{N}²])','iu');
+const noBoundary=new RegExp('(?:^|[^ء-ي])و?'+without+'\\s+(?:(?:ال)?'+boundaryNoun+'|احاطة(?![ء-ي]))'+
+  '|(?:^|[^ء-ي])(?:ال)?ارض مفتوح[ةه](?=\\s*(?:[،,.؛]|$))|\\b(?:no|without(?: a)?)\\s+(?:fence|boundary wall)\\b','i');
+
+const flatScopeOptions=[
+  ['المبنى كله','عدد الشقق المذكور إجمالي لكامل المبنى','total'],
+  ['كل دور','عدد الشقق المذكور لكل دور','per_level'],
+];
+function flatQuantity(text){
+  const counts=[...text.matchAll(/(\d+)[ \t]*(?:شقق|شق[ةه]|apartments?)(?![\p{L}\p{N}])/giu)];
+  if(counts.length!==1)return null;
+  const [count]=counts;
+  const before=text.slice(Math.max(0,count.index-50),count.index).trimEnd();
+  const after=text.slice(count.index+count[0].length).trimStart();
+  if(count[1].length>4||/(?:\d[.،,]|[-–—/−]|الى|الي|او|حوالي|تقريبا|بين|بدون|ما ابي|ما ابغى|لا اريد)$/.test(before))return null;
+  // «٦ شقق، لكل شقة ...» says nothing about how often six repeats.
+  // Apply only the scope attached to the flat count itself.
+  if(/(?:(?:في\s*كل|بكل|لكل|كل)\s+(?:دور|طابق)(?:\s+(?:فيها?|بها?))?|ب(?:الدور|الطابق)|(?:اجمالي|مجموع)(?: عدد)?(?: الشقق)?|total|per (?:floor|storey))\s*[:=]?$/i.test(before)||
+     /^(?:(?:في\s*كل|بكل|لكل|كل)\s+(?:دور|طابق)|(?:في |ب|ل)?ال(?:دور|طابق)|ب?(?:ال)?(?:اجمال|مجموع)|(?:ل|في )?كامل المبنى|بالمبنى كله|per (?:floor|storey)|total)/i.test(after))
+    return null;
+  return Number(count[1]);
+}
+
+// A restored brief can be passed to the on-device apartment builder
+// without the dialog. Honour the same explicit choice on that path too.
+export function confirmedFlats(text){
+  if(!text?.includes(prefix('scope')))return null;
+  const {original,answers,repeated}=splitDecisions(text);
+  const scope=flatScopeOptions.find(([,v])=>v===answers.get('scope'))?.[2];
+  const n=flatQuantity(plain(original));
+  return !repeated.has('scope')&&scope&&n?{scope,n}:{invalid:true};
+}
+
 // Only replace the line identified by the question. Repeated or manually
 // conflicting statements stay visible for the owner to resolve.
 export function splitDecisions(text) {
@@ -54,6 +104,23 @@ export function decide(text,id,value) {
     if(!/^[1-9]\d{0,3}$/.test(count))throw new Error('اكتب عدد المكاتب رقمًا صحيحًا أكبر من صفر.');
     value=count+' مكاتب';
   }
+  if(value && ['height','people','cars'].includes(id)){
+    // Keep detailed descriptions as written. Give a number typed on its
+    // own a unit or a noun so both designers and the plan review read it.
+    const n=asciiNumberText(value).trim().replace(/[,،]/g,'.');
+    if(/^[+-]?[\d.]+$/.test(n)){
+      if(id==='height'){
+        if(!/^\d+(?:\.\d+)?$/.test(n)||!(Number(n)>0&&Number(n)<=6))
+          throw new Error('اكتب ارتفاع السور بالمتر. يدعم الرسم ارتفاعًا أكبر من صفر وحتى ٦ أمتار.');
+        value=Number(n)+' م';
+      }else{
+        if(!/^\d{1,4}$/.test(n))throw new Error('اكتب عدد البوابات رقمًا صحيحًا، أو صفرًا إذا لم ترد بوابة.');
+        const noun=id==='people'?'مشاة':'سيارات';
+        value=Number(n)===0?'بدون بوابة '+noun:Number(n)===1?'بوابة '+noun+' واحدة':
+          Number(n)===2?'بوابتان لل'+noun:Number(n)+' بوابات '+noun;
+      }
+    }
+  }
   if(id==='dimensionScope' && value?.startsWith('المبنى ') && !dimensionMentions(original).some(d=>d.scope==='site'))
     answers.delete('frontage');
   if (answers.get(id) !== value) for (const child of children[id] || []) answers.delete(child);
@@ -64,7 +131,7 @@ export function decide(text,id,value) {
 
 export function reviewBrief(text,{units,unitsScope,levels}={}) {
   const {original,answers,repeated} = splitDecisions(text);
-  const t=plain(original), questions=[], facts=[], warnings=[];
+  const t=plain(original), questions=[], facts=[], warnings=[], conditions=[];
   const ask=(id,label,why,options,extra={})=>{
     const answer=answers.get(id);
     const selected=id==='villaLevels'||id==='villaBedrooms'?
@@ -73,31 +140,44 @@ export function reviewBrief(text,{units,unitsScope,levels}={}) {
   };
   const analysis=analyzeBrief(original);
   // Preserve the owner's constraint, with its negation. A quote isn't a measurement.
-  for(const clause of original.split(/[،,؛\n]/u)) {
-    if(/بواب|موقف|سور|صاف.{0,6}[٠-٩0-9]+\s*م|شحن|استلام|رافعات|(?<!م)ساحة|مشغل|مسبح|أضف مجلس|أضف.*مجلس|بدون مجلس/.test(clause) && clause.trim().length<=160)
-      facts.push('«'+clause.trim()+'»');
+  for(const clause of original.split(/(?<!\p{N})[،,]|[،,](?!\p{N})|[؛\n]/u)) {
+    if(clause.trim().length>160)continue;
+    const quote='«'+clause.trim()+'»';
+    // Preserve the whole clause including «ما أبي» and «بدون». These are
+    // verbatim owner statements for the summary, not inferred requirements.
+    const explicit=/بواب|موقف|(?:^|[^ء-ي])و?ب?(?:ال)?(?:سور|سياج)|مقلط|باب مباشر|ممر (?:ضيوف )?خاص|بدون (?:ال)?(?:مجلس|مسبح)|\b(?:fence|boundary wall)\b/i.test(clause);
+    if(explicit)conditions.push(quote);
+    if(explicit||/صاف.{0,6}[٠-٩0-9]+\s*م|شحن|استلام|رافعات|(?<!م)ساحة|مشغل|مسبح|أضف مجلس|أضف.*مجلس/.test(clause))
+      facts.push(quote);
   }
   const dims=dimensionMentions(original);
-  // A saved scope line can coexist with «أرض عرضها … وعمقها …».
-  // Keep the order of the sides and require two explicit metric readings.
+  // An owner may give the plot as «عرضها … وعمقها …» and the footprint
+  // as a pair, or vice versa. Read the two scopes independently. Never
+  // construct a rectangle from a single side or from different scopes.
   const stated=metric=>analysis.candidates.filter(c=>c.metric===metric&&c.source==='requested');
-  if(!dims.length){
-    const widths=stated('site_width_m'),depths=stated('site_depth_m');
-    if(widths.length===1&&depths.length===1){
-      const [w,d]=[widths[0],depths[0]];
-      dims.push({scope:'site',unit:'m',sides:[w.expected,d.expected],quote:w.evidence+' '+d.evidence});
-    }
+  const named=new Set();
+  for(const scope of ['site','building']){
+    if(dims.some(d=>d.scope===scope))continue;
+    const widths=stated(scope+'_width_m'),depths=stated(scope+'_depth_m');
+    if(widths.length!==1||depths.length!==1)continue;
+    const [w,d]=[widths[0],depths[0]];
+    if(!(w.expected>0&&d.expected>0))continue;
+    const refs=[w,d].sort((a,b)=>a.source_span.start-b.source_span.start);
+    const quote=[...new Set(refs.map(c=>c.evidence))].join(' · ');
+    dims.push({scope,unit:'m',sides:[w.expected,d.expected],quote});
+    named.add(w);
+    named.add(d);
   }
   for(const dim of dims) {
     const name={site:'الأرض',building:'المبنى',unknown:'قياس يحتاج تحديد الأرض أو المبنى'}[dim.scope];
     facts.push(name+' · '+dim.quote+(dim.unit?'':' (الوحدة غير مذكورة)'));
   }
   for(const c of analysis.candidates) {
-    if (dims.some(d=>d.quote===c.evidence)) continue;
+    if (named.has(c)||dims.some(d=>d.quote===c.evidence)) continue;
     facts.push(requirementLabel(c)+' · '+(c.shown || c.evidence)+(c.source==='inferred'?' (تفسير مقترح)':''));
   }
-  const villa=/(?:^|[^\p{L}])(?:ال)?(?:فيل{1,2}ا|فل[هة])(?=$|[^\p{L}])/u.test(t) &&
-    !/(?:بدون|بلا|دون|مو|ليس|ما ابي|لا اريد|داخل)\s+(?:ال)?(?:فيل{1,2}ا|فل[هة])|عمارة|شقق|مستودع|دبلكس|فلل/.test(t);
+  const villa=/(?:^|[^\p{L}])(?:ال)?(?:فيل{1,2}ا|فل[هة]|villa)(?=$|[^\p{L}])/iu.test(t) &&
+    !/(?:بدون|بلا|دون|مو|ليس|ما ابي|لا اريد|داخل)\s+(?:ال)?(?:فيل{1,2}ا|فل[هة])|عمارة|شقق|مستودع|دبلكس|فلل|\b(?:inside|within|without|not|no) (?:a |the )?villa\b|\b(?:apartments?|warehouse|duplex|villas)\b/i.test(t);
   // If the plot or footprint was already named, ask only about metres.
   // Bind the answer to both sides so changing a number invalidates it.
   const single=villa&&dims.length===1&&dims[0].scope!=='unknown'&&!dims[0].unit?dims[0]:null;
@@ -124,7 +204,29 @@ export function reviewBrief(text,{units,unitsScope,levels}={}) {
   const footprint=scoped.find(d=>d.scope==='building');
   const site=scoped.find(d=>d.scope==='site');
   let conflict='';
-  if(footprint && site){
+  const area=pair=>pair.sides[0]*pair.sides[1];
+  const round=n=>Number(n.toFixed(3));
+  const statedArea=analysis.site_area_m2?.value;
+  const chosen=scoped.find((d,i)=>dims[i].scope==='unknown'&&d.scope!=='unknown');
+  if(chosen&&scoped.some(d=>d!==chosen&&d.scope===chosen.scope&&d.unit&&
+    [...d.sides].sort((a,b)=>a-b).some((v,i)=>Math.abs(v-[...chosen.sides].sort((a,b)=>a-b)[i])>1e-6))){
+    conflict='اخترت قياسًا آخر '+(chosen.scope==='site'?'للأرض':'للمبنى')+' يختلف عن الوصف. راجع نطاق القياس أو عدّل الأبعاد قبل التصميم.';
+    warnings.push(conflict);
+  }
+  if(statedArea>0){
+    facts.push('مساحة الأرض · '+analysis.site_area_m2.evidence);
+    let areaWarning='';
+    if(site?.unit&&Math.abs(area(site)-statedArea)>Math.max(.5,statedArea*.01))
+      areaWarning='مساحة الأرض المذكورة '+statedArea+' م²، لكن أبعادها تعطي '+round(area(site))+' م². راجع المساحة والأبعاد قبل التصميم.';
+    else if(!site&&footprint?.unit&&area(footprint)>statedArea+1e-6)
+      areaWarning='مساحة الأرض '+statedArea+' م² ومساحة مستطيل المبنى '+round(area(footprint))+' م². الزيادة '+round(area(footprint)-statedArea)+' م² قبل الارتدادات. راجع القياسات أو وضّح شكل المبنى.';
+    if(areaWarning){
+      warnings.push(areaWarning);
+      // The bounding rectangle of an irregular site need not be its area.
+      if(!/شبه منحرف|غير منتظم|على شكل|مشطوف|مثلث|irregular|trapezoid/i.test(t))conflict||=areaWarning;
+    }
+  }
+  if(!conflict && footprint && site){
     const unitAnswer=answers.get('measureUnit');
     const ambiguous=Boolean(footprint.unit)!==Boolean(site.unit);
     if(ambiguous){
@@ -133,8 +235,6 @@ export function reviewBrief(text,{units,unitsScope,levels}={}) {
       if(!unitAnswer)warnings.push('إذا كانت الوحدة مختلفة فاكتبها بجوار القياس في الوصف.');
     }
     if(!ambiguous||unitAnswer){
-      const area=pair=>pair.sides[0]*pair.sides[1];
-      const round=n=>Number(n.toFixed(3));
       const diff=area(footprint)-area(site);
       const metric=site.unit||unitAnswer;
       const unit=metric?' م²':' وحدة مربعة';
@@ -164,19 +264,16 @@ export function reviewBrief(text,{units,unitsScope,levels}={}) {
     conflict='اكتب بجوار كل قياس هل يخص الأرض أم المبنى، وحدّد الوحدة.';
     warnings.push(conflict);
   }
-  const flats=[...t.matchAll(/(\d+)\s*(?:شقق|شقة|apartments?\b)/gi)];
-  const n=Number(flats[0]?.[1]);
+  const n=flatQuantity(t);
   const floors=Number(analysis.candidates.find(c=>c.metric==='level_count')?.expected || levels);
-  if(flats.length===1 && Number.isSafeInteger(n) && n>0 && (Number(units)!==n || !['per_level','total'].includes(unitsScope) || answers.has('scope')) &&
-     !/(?:لكل|في كل|بكل|بالدور|لكل من|اجمال|مجموع|كامل المبنى|لكامل|الدور الواحد|شقق في الدور|per floor|total)/i.test(t)){
+  if(n>0 && (Number(units)!==n || !['per_level','total'].includes(unitsScope) || answers.has('scope'))){
     ask('scope',n+' شقق للمبنى كله أو لكل دور؟','العدد يغيّر توزيع المساحة والمداخل.',
-      [['المبنى كله','عدد الشقق المذكور إجمالي لكامل المبنى','total'],
-       ['كل دور','عدد الشقق المذكور لكل دور','per_level']],{n,floors,required:true});
+      flatScopeOptions,{n,floors,required:true});
   }
   // A short villa request: collect the overall program before asking about
   // the boundary. Never make an optional answer a default or a per-storey count.
   if(villa&&dims.length){
-    if(!analysis.candidates.some(c=>c.metric==='level_count')&&(!Number(levels)||answers.has('villaLevels'))&&!/دور(?!ة مياه)|طابق|طوابق|الارض[يى]|قبو|ملحق|ادوار/.test(t))
+    if(!analysis.candidates.some(c=>c.metric==='level_count')&&(!Number(levels)||answers.has('villaLevels'))&&!/دور(?!ة مياه)|طابق|طوابق|الارض[يى]|قبو|ملحق|ادوار|\b(?:floors?|storeys?|stories|story|basement)\b/i.test(t))
       ask('villaLevels','كم دورًا تريد للفيلا؟','احسب الدور الأرضي ضمن الإجمالي.',
         [['دور واحد','1'],['دوران','2'],['ثلاثة أدوار','3']],{count:true});
     if(!/نوم|غرف(?:تين|تان)|غرف(?![\p{L}])|اجنحة|جناح|ماستر|bedroom/iu.test(t))
@@ -208,22 +305,25 @@ export function reviewBrief(text,{units,unitsScope,levels}={}) {
       [['مساحة مفتوحة','مساحة عمل مفتوحة'],['بحسب الموظفين','اقترح عدد المكاتب بحسب عدد الموظفين']]);
   if(answers.has('offices')&&!/^\d+ مكاتب$/.test(asciiNumberText(answers.get('offices'))))
     warnings.push('المسودة السريعة تحتاج عدد المكاتب. اكتب عددًا محددًا أو تابع اختيار التوزيع مع المصمم.');
-  const open=/(?:بدون|بلا|دون|ما ابي|ما ابغى|لا اريد) (?:ال)?(?:سور|سياج)|ارض مفتوحة|دون احاطة|\b(?:no|without(?: a)?) (?:fence|boundary wall)\b/i.test(t);
-  if(open && /بواب(?:ة|ه|تين|تان|ات)/.test(t.replace(/(?:بدون|بلا|دون|ما ابي|ما ابغى|لا اريد)\s+(?:ال)?بواب(?:ة|ه|تين|تان|ات)/g,''))){
+  const boundaryText=t.replace(/[ \t]+/g,' ').replace(localRail,'').replace(notPartial,' ');
+  const partial=partialBoundary.test(boundaryText)||partialBoundary.test(plain(answers.get('boundary')));
+  const open=!partial&&noBoundary.test(boundaryText);
+  if(partial)warnings.push(partialNote);
+  if(open && /بواب(?:ة|ه|تين|تان|ات)/.test(t.replace(new RegExp(without+'\\s+(?:ال)?بواب(?:ة|ه|تين|تان|ات)','g'),''))){
     warnings.push('طلبت حدودًا مفتوحة وذكرت بوابات. حدّد موضع البوابات المستقلة أو عدّل الوصف قبل الرسم السريع.');
   }
   if(open && !t.includes('بدون سور'))facts.push('بدون سور');
-  const wall=/(?:^|[^ء-ي])(?:و?[بفل]?)?(?:ال)?(?:سور(?:ا)?|اسوار|سياج)(?![ء-ي])|محاط بجدار|\b(?:fence|boundary wall)\b/i.test(t);
-  if(!open&&!wall&&/(?:فيلا|فيللا|فله|فلة|بيت|منزل مستقل|مستودع|عمارة|استراحة|مدرسة|مسجد|قاعة مناسبات|فندق|فرع بنك|معرض سيارات|ورشة (?:صيانة|سيارات)|مبنى مكاتب|مطعم|مصنع)/.test(t)&&
+  const wall=/(?:^|[^ء-ي])و?[بفل]?(?:ال)?(?:(?:سور|سياج)ا?|اسوار)(?![ء-ي])|محاط بجدار|\b(?:fence|boundary wall)\b/i.test(boundaryText);
+  if(!open&&!wall&&(villa||/(?:فيلا|فيللا|فله|فلة|بيت|منزل مستقل|مستودع|عمارة|استراحة|مدرسة|مسجد|قاعة مناسبات|فندق|فرع بنك|معرض سيارات|ورشة (?:صيانة|سيارات)|مبنى مكاتب|مطعم|مصنع)/.test(t))&&
     !/(?:شقة داخل|داخل (?:عمارة|فيلا|مبنى|مجمع|مول|مركز تجاري)|مستودع صغير داخل)/.test(t))
-    ask('boundary','كيف تريد حدود الأرض؟','نقترح سورًا بارتفاع ٢٫٤ م للأرض المستقلة إذا سمحت المداخل. يمكنك اختيار أرض مفتوحة أو تحديد الارتفاع والبوابات.',
+    ask('boundary','كيف تريد حدود الأرض؟','نقترح سورًا بارتفاع ٢٫٤ م للأرض المستقلة إذا سمحت المداخل. السور الجزئي يحتاج رسمًا منفصلًا.',
       [['سور وبوابات','أريد سورًا على حدود الأرض مع بوابات عند المداخل'],['بدون سور','أريد حدود الأرض مفتوحة بدون سور'],['سور جزئي','أريد سورًا جزئيًا']]);
   if(!open && (wall || /^أريد سور/.test(answers.get('boundary')||''))){
-    if(!/سور.{0,15}\d|ارتفاع.{0,5}\d.{0,8}سور/.test(t))
+    if(!boundaryHeight.test(boundaryText))
       ask('height','كم ارتفاع السور؟','اكتب الارتفاع بالمتر وحدّد الأجزاء المختلفة إن وجدت.',[]);
-    if(!/بواب.{0,15}مشاة|مدخل (?:ال)?مشاة/.test(t))
+    if(!/(?:بواب(?:[ةه]|تين|تان|ات)|مدخل)\s+(?:لل|ال|ل)?مشا[ةه]/.test(t))
       ask('people','كم بوابة للمشاة؟','تحدد مسارات الدخول سيرًا.',[['واحدة','بوابة مشاة واحدة'],['اثنتان','بوابتان للمشاة']]);
-    if(!/بواب.{0,15}(?:سيار|مركب)|مدخل (?:ال)?سيار/.test(t))
+    if(!/(?:بواب(?:[ةه]|تين|تان|ات)|مدخل)\s+(?:لل|ال|ل)?(?:سيار|مركب)/.test(t))
       ask('cars','كم بوابة للسيارات؟','تحدد مداخل المواقف.',[['واحدة','بوابة سيارات واحدة'],['لا توجد','بدون بوابة سيارات']]);
   }
   for(const r of statedRooms(original))if(!facts.some(f=>f.includes(r.evidence)))facts.push(r.evidence);
@@ -239,8 +339,9 @@ export function reviewBrief(text,{units,unitsScope,levels}={}) {
     // An edited brief may now say the same thing as an earlier answer.
     // A contrary figure, changed unit, or change of building type still blocks.
     if(!q&&villa){
-      if(id==='dimensionScope'&&dims.length===1&&dims[0].unit==='m'&&dims[0].scope!=='unknown'&&
-         answer===(dims[0].scope==='site'?'الأرض ':'المبنى ')+dims[0].sides.join(' × ')+' م')continue;
+      if(id==='dimensionScope'&&dims.some(d=>d.unit==='m'&&d.scope!=='unknown'&&
+         dims.filter(other=>other.scope===d.scope).length===1&&
+         answer===(d.scope==='site'?'الأرض ':'المبنى ')+d.sides.join(' × ')+' م'))continue;
       if(id==='villaLevels'){
         const n=answer==='دور واحد'?1:answer==='دوران'?2:Number(answer.split(' ')[0]);
         const counts=stated('level_count');
@@ -266,29 +367,39 @@ export function reviewBrief(text,{units,unitsScope,levels}={}) {
     warnings.push(conflict);
   }
   const dimensions=[];
+  if(statedArea>0&&!site&&!conflict)dimensions.push('مساحة الأرض · '+statedArea+' م²، أبعادها غير مكتملة.');
+  const unitsConfirmed=questions.some(q=>q.id==='measureUnit'&&q.answer===q.options[0][1]);
   for(const [i,d] of scoped.entries()){
-    if(d.scope==='unknown'||!d.unit||conflict)continue;
-    const area=d.sides[0]*d.sides[1];
-    if(!Number.isFinite(area)||area<.01)continue;
+    const measured=d.unit||unitsConfirmed&&(d===footprint||d===site);
+    if(d.scope==='unknown'||!measured||conflict)continue;
+    const size=area(d);
+    if(!Number.isFinite(size)||size<.01)continue;
     const label=d.scope==='site'?'مساحة الأرض':'مساحة مستطيل المبنى';
-    const line=label+' · '+d.sides.join(' × ')+' م = '+Number(area.toFixed(3))+' م²';
+    const line=label+' · '+d.sides.join(' × ')+' م = '+round(size)+' م²';
     dimensions.push(line);
-    if(dims[i].scope==='unknown'||single){
+    if(dims[i].scope==='unknown'||single||!d.unit){
       const old=facts.findIndex(item=>item.includes(' · '+dims[i].quote));
       if(old!==-1)facts[old]=line;
     }
   }
-  const decisions=conflict?[]:[...answers].map(([id,v])=>names[id]+' — '+v);
-  return {original,villa,questions,conflict,stale,facts:[...new Set(facts)],warnings,dimensions,decisions};
+  const decisions=conflict?[]:[...answers].map(([id,v])=>{
+    if(id!=='scope')return names[id]+' — '+v;
+    const perLevel=flatScopeOptions[1][1]===v;
+    if(!perLevel)return 'إجمالي الشقق في المبنى — '+n;
+    const total=Number.isInteger(floors)&&floors>0?'، الإجمالي المتوقع '+(n*floors)+' إذا كانت جميع الأدوار سكنية':'';
+    return 'عدد الشقق في كل دور — '+n+total;
+  });
+  return {original,villa,questions,conflict,stale,facts:[...new Set(facts)],warnings,dimensions,decisions,conditions:[...new Set(conditions)],partial};
 }
 
 
 // A plain-language preview of the server's brief. Never append examples, derived
 // areas or role instructions to the client's text or persist them as requirements.
-export function designOutline({original,villa,questions,conflict,dimensions,decisions}) {
+export function designOutline({original,villa,questions,conflict,dimensions,decisions,conditions=[],partial=false}) {
   const required=questions.filter(q=>q.required&&!q.answer).map(q=>q.label);
   const pending=conflict?[conflict]:required;
-  const constraints=[...dimensions,...decisions.filter(v=>!v.startsWith('نطاق القياس')||!dimensions.length)];
+  const constraints=[...dimensions,...decisions.filter(v=>!v.startsWith('نطاق القياس')||!dimensions.length),...conditions];
+  if(partial)constraints.push(partialNote);
   if(dimensions.some(v=>v.startsWith('مساحة الأرض'))&&!dimensions.some(v=>v.startsWith('مساحة مستطيل المبنى')))
     constraints.push('مسطح البناء غير محدّد بهذا القياس.');
   if(dimensions.some(v=>v.startsWith('مساحة مستطيل المبنى'))&&!dimensions.some(v=>v.startsWith('مساحة الأرض')))

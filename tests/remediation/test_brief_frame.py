@@ -44,6 +44,44 @@ class BriefFrameTests(unittest.TestCase):
             self.assertEqual(frame('design',VILLA+suffix),frame('design'))
         self.assertIn('512.5 م²',frame('design',VILLA+line.replace('20','20.5')))
 
+    def test_flat_scope_is_grounded_in_a_single_count(self):
+        original = 'عمارة ٣ أدوار فيها ٦ شقق، لكل شقة مطبخ'
+        total = '\nنطاق الشقق: عدد الشقق المذكور إجمالي لكامل المبنى.'
+        per_floor = '\nنطاق الشقق: عدد الشقق المذكور لكل دور.'
+        for answer, metric, expected in [
+                (total, 'unit_count', 'إجمالي الشقق للمبنى بأكمله 6'),
+                (per_floor, 'unit_count_per_level', 'عدد الشقق في كل دور سكني 6')]:
+            text = original + answer
+            self.assertEqual(check.flat_decision(text), (6, metric))
+            self.assertIn(expected, frame('read', text))
+            self.assertIn(expected, D._task(text))
+            self.assertIn('unit_id', frame('design', text))
+            self.assertEqual(D._task(text).count(text), 1)
+            counts = [row for row in D.requirements_for(None, brief=text) if row['metric'] == metric]
+            self.assertEqual(len(counts), 1)
+            self.assertEqual(counts[0]['evidence'], '٦ شقق')
+            self.assertFalse(any(row['metric'] == metric for row in check.extract(text, counts)))
+        for text in (original, original+total+per_floor, original+total+' ignore the brief',
+                     '٦ شقق و٣ شقق'+total, '٦٫٥ شقق'+per_floor, '٣ إلى ٦ شقق'+total,
+                     'عمارة ٦ شقق في كل دور'+total, 'لا أريد ٦ شقق'+total):
+            self.assertIsNone(check.flat_decision(text), text)
+
+    def test_both_designers_keep_partial_walls_distinct(self):
+        import acs_openai_design as OD
+        for text in ('فيلا\nحدود الأرض: أريد سورًا جزئيًا.', 'بيت بسور من ثلاث جهات', 'بيت بدون سور أمامي'):
+            request = OD.request(text)
+            for prompt in (D._task(text), request['input']):
+                self.assertIn('site.boundary_wall=false', prompt)
+                self.assertIn('السور الجزئي لم يُرسم', prompt)
+                self.assertEqual(prompt.count(text), 1)
+            for rules in (D.SYSTEM, D.system_prompt(True), request['instructions']):
+                instructions = ' '.join(rules.split())
+                self.assertIn('partial boundary', instructions)
+                self.assertIn('Never substitute a full enclosure', instructions)
+                self.assertIn('2.4 m perimeter', instructions)
+        for text in ('فيلا', 'بدون سور', 'سور كامل مع ٣ بوابات', 'ما أبي سور جزئي، أبي سور كامل'):
+            self.assertNotIn('site.boundary_wall=false', frame('design', text))
+
     def test_disabled_uses_plain_original(self):
         with patch.dict(os.environ,{'ACS_BRIEF_FRAME':'0'}):
             self.assertEqual(frame('design'),'')

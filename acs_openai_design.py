@@ -14,6 +14,7 @@ import sys
 import tempfile
 import threading
 import time
+from concurrent.futures import Future
 from datetime import datetime, timezone
 
 import acs_openai as OA
@@ -48,8 +49,10 @@ width of at least 2.5 m and depth of at least 5.5 m perpendicular to the street.
 Use the full available setback when needed. Keep the approach clear of other
 stalls, gates that swing inward, exterior steps and pedestrian routes. A gate needs edge
 and span as well as rect. For a standalone plot, propose boundary_wall:true with
-boundary_wall_h:2.4 unless a different height, an open site or direct open
-frontage is stated, or access cannot be preserved. Document assumptions.
+boundary_wall_h:2.4 unless a different height, an open site, a partial boundary
+or direct open frontage is stated, or access cannot be preserved. For a partial
+boundary set boundary_wall:false, omit boundary_wall_h and disclose the undrawn
+sides in Arabic. Never substitute a full enclosure. Document assumptions.
 Include measured kind=gate openings on the street with matching edge, span
 and rect at pedestrian and vehicle access. Leave the full width of parking and
 delivery approaches accessible. Include pedestrian paths. For requested shade use kind
@@ -103,14 +106,62 @@ def _update(store, row, **values):
             time.sleep(0.5 * (attempt + 1))
 
 
-def start(store, row, references, *, pinned=False):
-    """Called once, only after ledger reservation and the atomic job insert."""
-    brief = row["resume_command"]["brief"]
-    actor = row["created_by"]
-    body = request(brief, references, row["resume_command"].get("openai_max_cents"))
+# Unlike remote sessions these paid calls and their results live on this
+# process. Expose completion to the ASGI drain without blocking its event loop
+# or tying the worker to a browser connection.
+_ACTIVE = {}  # completion -> local job id
+_ACTIVE_LOCK = threading.Lock()
+
+
+def pending():
+    with _ACTIVE_LOCK:
+        return tuple(_ACTIVE)
+
+
+def running(job_id):
+    with _ACTIVE_LOCK:
+        return job_id in _ACTIVE.values()
+
+
+def reserve_worker():
+    """Claim capacity before any money, account quota or durable job is spent."""
     if not _SLOTS.acquire(blocking=False):
-        raise OA.Unavailable("capacity")
+        raise PlanError("GENERATION_BUSY", "كل مسارات التصميم مشغولة حاليًا. لم يبدأ طلبك ولم يُحتسب عليك شيء. حاول بعد قليل.")
+    return _SLOTS.release
+
+
+def _launch(store, row, body, references, release_worker):
+    done = Future()
+    done.set_running_or_notify_cancel()
+
+    def finish():
+        with _ACTIVE_LOCK:
+            _ACTIVE.pop(done, None)
+        done.set_result(None)
+
+    def run():
+        try:
+            _run(store, row, body, references)
+        finally:
+            release_worker()
+            finish()
+
+    with _ACTIVE_LOCK:
+        _ACTIVE[done] = row["id"]
     try:
+        threading.Thread(target=run, name="acs-text-design", daemon=True).start()
+    except Exception:
+        finish()
+        raise
+
+
+def start(store, row, references, *, release_worker=None, pinned=False):
+    """Take ownership of a worker reserved before the atomic job insert."""
+    release_worker = release_worker or reserve_worker()
+    try:
+        brief = row["resume_command"]["brief"]
+        actor = row["created_by"]
+        body = request(brief, references, row["resume_command"].get("openai_max_cents"))
         # Keep the lock only across the account recheck and checkpoint.
         # Mark the job before any paid network traffic or thread creation.
         with DW._START:
@@ -121,11 +172,10 @@ def start(store, row, references, *, pinned=False):
             if pinned:
                 checkpoint["pinned"] = True
             _update(store, row, checkpoint=checkpoint, phase="LAYOUT")
-        threading.Thread(target=_run, args=(store, dict(row), body, references),
-                         name="acs-text-design", daemon=True).start()
+        _launch(store, dict(row), body, references, release_worker)
     except Exception as exc:
-        _SLOTS.release()
-        if isinstance(exc, PlanError):
+        release_worker()
+        if isinstance(exc, (PlanError, OA.Unavailable)):
             raise
         raise DW._refuse("DESIGNER_START_FAILED") from None
     return row
@@ -134,16 +184,31 @@ def start(store, row, references, *, pinned=False):
 def _handoff(store, row, reason, references):
     actor = row["created_by"]
     command = row["resume_command"]
-    cp = DW.begin(row["project_id"], row["id"], command["brief"], actor_id=actor,
-                  per_account=None if DW.unlimited(actor) else DW.per_account_limit(),
-                  draw_kit=command.get("draw_kit") is True, references=references)
+    # Persist intent *before* the second service can accept this job.
+    # Keep the original local session marker until its replacement is
+    # confirmed, so an in-flight handoff still occupies one trial design.
+    intent = dict(kind=DW.KIND, session_id=row["checkpoint"]["session_id"],
+                  provider="anthropic", fallback_reason=reason, start=DW.UNCONFIRMED_START,
+                  handoff_started_at=datetime.now(timezone.utc).isoformat())
+    _update(store, row, checkpoint=intent, phase="START_UNCONFIRMED")
+    try:
+        cp = DW.begin(row["project_id"], row["id"], command["brief"], actor_id=actor,
+                      per_account=None if DW.unlimited(actor) else DW.per_account_limit(),
+                      draw_kit=command.get("draw_kit") is True, references=references)
+    except PlanError as exc:
+        if not getattr(exc, "may_have_run", False):
+            raise
+        DW._warn("designer_handoff_unconfirmed", request_id=row["id"])
+        return
+    if DW.unconfirmed({"checkpoint": cp}):
+        return  # find by job id on a later poll, never initiate a second session
     cp.update(provider="anthropic", fallback_reason=reason)
     try:
-        _update(store, row, checkpoint=cp,
-                phase="START_UNCONFIRMED" if DW.unconfirmed({"checkpoint": cp}) else "LAYOUT")
-    except PlanError as exc:
-        exc.may_have_run = True
-        raise
+        _update(store, row, checkpoint=cp, phase="LAYOUT")
+    except Exception as exc:
+        # The remote session is spending. Its watcher or authenticated poll
+        # will recover by the job marker and settle the original hold.
+        DW._warn("designer_handoff_checkpoint_lost", request_id=row["id"], cause=type(exc).__name__)
 
 
 def _finish(store, row, **values):
@@ -189,11 +254,14 @@ def _run(store, row, body, references):
         DW._warn("openai_design_failed", request_id=row["id"], error_code=str(code)[:80],
                  cause=type(err).__name__)
         try:
-            _finish(store, row, state="FAILED", error_code=str(code)[:80])
+            failure = {"state": "FAILED", "error_code": str(code)[:80]}
+            if cost == 0 and not row.get("provider_calls"):
+                # A definite primary refusal with no accepted backup.
+                failure["checkpoint"] = {"kind": DW.KIND, "session_id": None}
+            _finish(store, row, **failure)
         except Exception:
             DW._warn("openai_design_end_deferred", request_id=row["id"])
     finally:
-        _SLOTS.release()
         if not hold_transferred_or_settled:
             DW._settle(store, DW._hold(row["id"]), cost)
 
@@ -248,10 +316,38 @@ def deliver(store, row, text):
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         raise DW._refuse("DESIGNER_OUTPUT_INVALID") from None
     DW._life_safety_notes(building)
-    revision = DW.admit(store, project, actor, row, building)
-    _update(store, row, phase="SAVING", checkpoint=dict(row["checkpoint"], saved_revision=revision))
-    checkpoint = _render(store, row, revision, program, obj["report"])
-    _finish(store, row, state="SUCCEEDED", revision_id=revision, checkpoint=checkpoint, error_code=None)
+    try:
+        revision = DW.admit(store, project, actor, row, building)
+    except PlanError as exc:
+        if exc.code != "STORE_UNAVAILABLE":
+            raise
+        # The append could have committed before the store reply was lost.
+        # Only the job marker on this member's immutable revision proves it.
+        try:
+            revision = DW._saved_by_job(store, project, actor, row["id"])
+        except PlanError:
+            DW._warn("openai_design_append_unconfirmed", request_id=row["id"])
+            return  # a later poll checks again, without replaying the prompt
+        if not revision:
+            raise
+
+    # After the append, neither a missing drawing nor a lost receipt can
+    # turn the saved draft into a failed design. Rebuild files from the
+    # immutable revision on demand if the intermediate checkpoint was lost.
+    checkpoint = dict(row["checkpoint"], saved_revision=revision)
+    try:
+        _update(store, row, phase="SAVING", checkpoint=checkpoint)
+        checkpoint = _render(store, row, revision, program, obj["report"])
+    except Exception as exc:
+        checkpoint["files_error"] = True
+        DW._warn("openai_design_files_deferred", request_id=row["id"], cause=type(exc).__name__)
+    try:
+        _finish(store, row, state="SUCCEEDED", phase="SAVING", revision_id=revision,
+                checkpoint=checkpoint, error_code=None)
+    except Exception as exc:
+        # A later authenticated poll can recover by marker even if the last
+        # durable job phase was REVIEW (interrupted).
+        DW._warn("openai_design_end_deferred", request_id=row["id"], cause=type(exc).__name__)
 
 
 def _render(store, row, revision, program, report):
@@ -300,7 +396,7 @@ def interrupted(store, row):
     if not revision:
         return None
     checkpoint = dict(row["checkpoint"], files_error=True, saved_revision=revision)
-    update = dict(state="SUCCEEDED", revision_id=revision, checkpoint=checkpoint,
+    update = dict(state="SUCCEEDED", phase="SAVING", revision_id=revision, checkpoint=checkpoint,
                   finished_at=datetime.now(timezone.utc).isoformat(), error_code=None)
     DW._settle(store, DW._hold(job), checkpoint.get("cost_cents"))
     DW._patch(store, project, job, update)

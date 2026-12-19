@@ -1868,16 +1868,66 @@ function warehouseModel(W,D,opt){
   opt=opt||{};
   W=acsSpan(W,120,30,'warehouse.site_w'); D=acsSpan(D,80,25,'warehouse.site_d');
   const apron=D-2*WH_DEF.apron_m>=25?WH_DEF.apron_m:0;
-  const b=warehouseTemplate(W,D-2*apron,opt), rooms=b.floors.ops.rooms;
+  const inset=opt.exampleSite===true&&W===120&&D===80?4:0;
+  const b=warehouseTemplate(W-inset*2,D-2*apron,opt), rooms=b.floors.ops.rooms;
   b.site={w:W,d:D};
-  for(const r of rooms) r.rect=[r.rect[0],whQ(r.rect[1]+apron),r.rect[2],r.rect[3]];
-  const env=rooms.find(r=>r.id==='envelope'), info=whShellDoors(env,rooms,null);
+  for(const r of rooms) r.rect=[inset?whQ(r.rect[0]+inset):r.rect[0],whQ(r.rect[1]+apron),r.rect[2],r.rect[3]];
+  const entrance=inset?{edge:'N',room:rooms.find(r=>r.id==='qc_inspection')}:null;
+  const env=rooms.find(r=>r.id==='envelope'), info=whShellDoors(env,rooms,entrance);
   env.doors=info.doors;
   env.points=(env.points||[]).filter(p=>p.type!=='exit').concat(info.signs);
   b.meta.acs_warehouse={schema:'acs.local-warehouse/2',sample:true,truck_yard_m:{N:apron,E:0,S:apron,W:0},
     building_rect:env.rect.slice(),personnel_and_exit_doors:info.doors.length,
     assumptions:['نموذج تجريبي: ساحة شاحنات '+apron+' م شمالاً وجنوباً، ومواقع الأبواب والمخارج افتراضية يحددها مختص الدفاع المدني.']};
+  if(inset)warehouseExampleSite(b,env,rooms);
   return b;
+}
+// The fixed guest example has a separate wall, loading yards and walkways.
+// The raw template and typed requests do not acquire a hypothetical site.
+function warehouseExampleSite(model,env,rooms) {
+  const {w,d}=model.site,[x,z,width,depth]=env.rect;
+  const site=model.site, features=[];
+  Object.assign(site,{boundary_wall:true,boundary_wall_h:2.4,streets:['N','S'],features});
+  const add=(kind,id,name,rect,details={})=>features.push({kind,id,name,rect:rect.map(whQ),...details});
+  function gate(edge,id,name,access,a,b) {
+    add('gate',id,name,[a,edge==='N'?0:d-.2,b-a,.2],{edge,span:[whQ(a),whQ(b)],access});
+  }
+  // Straight reversing movements by light commercial vehicles only. An
+  // opening spans at most two dock doors and never the exit between them.
+  for(const room of rooms) for(const dock of room.docks||[]) {
+    const {edge,count,offset,pitch}=dock;
+    const stop=env.doors.filter(o=>o.edge===edge).map(o=>x+o.offset);
+    for(let i=0;i<count;) {
+      const centre=room.rect[0]+offset+i*pitch;
+      const pair=i+1<count&&!stop.some(at=>at>centre&&at<centre+pitch);
+      const lo=centre-dock.width/2, hi=centre+dock.width/2+(pair?pitch:0);
+      const id=room.id+'_'+i;
+      gate(edge,'gate_'+id,'بوابة مركبات التحميل','truck',lo,hi);
+      add('paving','apron_'+id,'مسار تحميل',[lo,edge==='N' ? .2 : z+depth,hi-lo,z-.2]);
+      i+=pair?2:1;
+    }
+  }
+  for(const door of env.doors) {
+    // Side exits walk to the nearer street along the side setback.
+    const alongSide=door.edge==='E'||door.edge==='W';
+    const north=alongSide?door.offset<depth/2:door.edge==='N';
+    const centre=alongSide?(door.edge==='E'?w-x/2:x/2):x+door.offset;
+    const half=alongSide||door.id==='personnel_entrance'?1.2:.8;
+    const reach=alongSide?z+Math.min(door.offset,depth-door.offset)+half:z;
+    gate(north?'N':'S','gate_'+door.id,'بوابة مشاة','pedestrian',centre-half,centre+half);
+    add('path','path_'+door.id,'ممر مشاة',[centre-half,north ? .2 : d-reach,2*half,reach-.2]);
+    if(alongSide) add('path','link_'+door.id,'مسار الخروج',
+      [door.edge==='E'?x+width:centre+half,z+door.offset-half,x/2-half,2*half]);
+  }
+  // Dedicated employee parking away from dock lanes and emergency exits.
+  gate('N','staff_cars','بوابة السيارات','car',52,60.8);
+  add('paving','car_lane','مدخل السيارات',[52.2,.2,8.4,5.8]);
+  add('parking','staff_parking','مواقف الموظفين',[52.2,6,8.4,5.2],
+    {bays:3,stalls:[52.2,55,57.8].map(left=>[left,6,2.8,5.2])});
+  add('garden','staff_garden','حديقة المدخل',[68,1.5,8,5.7]);
+  add('planter','south_bed','حوض زرع',[14,d-3,69,2]);
+  model.meta.acs_warehouse.example_plot='acs.warehouse-example-site/1';
+  model.meta.acs_warehouse.assumptions.push('أرض افتراضية للمثال 120 × 80 م، صالة تشغيل 112 × 56 م، وممر جانبي بعرض 4 م على كل جانب. السور بارتفاع 2.4 م. البوابات تقابل أرصفة التحميل لحركة مستقيمة لمركبات خفيفة. دوران الشاحنات ومتطلبات السلامة تحتاج إلى دراسة مختص.');
 }
 /* ==================================================================
    مولّد صناعي **مقاد بالوصف** — لا قالب محفوظ.

@@ -968,16 +968,16 @@ def deed_sides(brief):
 
 
 # Keep width first even when the client says the depth first. Both
-# dimensions must belong to the same plot and explicitly be in metres.
+# dimensions must belong to the same plot and carry explicit length units.
+_NAMED_LAND = r"(?:و?ارضي|و?ب?(?:(?:ال)?ارض|القطعه|قطعه الارض))(?:\s+مستطيله)?"
 _LABELLED_PLOTS = tuple(re.compile(
-    _B + prefix + r"\s*(?P<" + first + ">" + NUM + r")\s*(?:متر|م)\s*[،,]?\s*و\s*"
-    + second + r"\s*(?P<" + ("b" if first == "a" else "a") + ">" + NUM
-    + r")\s*(?:متر|م)(?![\w²]|\s*مربع)")
-    for prefix, first, second in (
-        (r"(?:(?:ال)?ارض|القطعه|قطعه الارض)(?:\s+مستطيله)?\s+عرضها", "a", "عمقها"),
-        (r"(?:(?:ال)?ارض|القطعه|قطعه الارض)(?:\s+مستطيله)?\s+عمقها", "b", "عرضها"),
-        (r"عرض (?:الارض|القطعه)", "a", "عمقها"),
-        (r"عمق (?:الارض|القطعه)", "b", "عرضها"),
+    rf"{_B}{prefix}\s*[:=]?\s*(?P<{first}>{NUM})\s*(?P<{first}_unit>{_PLOT_UNIT})"
+    rf"\s*[،,]?\s*و\s*{second}\s*[:=]?\s*(?P<{last}>{NUM})\s*(?P<{last}_unit>{_PLOT_UNIT})(?![\w²]|\s*مربع)")
+    for prefix, first, second, last in (
+        (_NAMED_LAND + r"\s+ب?عرضها", "a", "عمقها", "b"),
+        (_NAMED_LAND + r"\s+ب?عمقها", "b", "عرضها", "a"),
+        (r"عرض (?:الارض|القطعه)", "a", "عمقها", "b"),
+        (r"عمق (?:الارض|القطعه)", "b", "عرضها", "a"),
     ))
 
 
@@ -1000,18 +1000,24 @@ def _plot(reader, stated):
         by = None
     if by and (m is None or by.start() < m.start()):
         m = by
-    direct = next((pair for pair in _DIRECT_PLOT.finditer(reader.low)
-                   if not re.search(r"(?:دور|طابق)\s+$", reader.low[max(0, pair.start()-16):pair.start()])), None)
+    def ground_floor(pair):
+        return re.search(r"(?:دور|طابق)\s+$", reader.low[max(0, pair.start()-16):pair.start()])
+
+    direct = next((pair for pair in _DIRECT_PLOT.finditer(reader.low) if not ground_floor(pair)), None)
     if direct and (m is None or direct.start() < m.start()):
         m = direct
     for pattern in _LABELLED_PLOTS:
-        labelled = pattern.search(reader.low)
-        if labelled and not reader.negated(labelled.start()) and (not m or labelled.start() < m.start()):
+        labelled = next((pair for pair in pattern.finditer(reader.low)
+                         if not ground_floor(pair) and not reader.negated(pair.start())), None)
+        if labelled and (not m or labelled.start() < m.start()):
             m = labelled
     if m:
         a, b = _plot_value(m.group("a")), _plot_value(m.group("b"))
         end, feet, said = m.end(), _FEET.match(reader.low, m.end()), ""
-        if feet:          # «أرض 60 × 80 قدم» is in feet, not metres (G-59)
+        if m.re in _LABELLED_PLOTS:
+            a = round(a * _length_scale(m.group("a_unit")), 6)
+            b = round(b * _length_scale(m.group("b_unit")), 6)
+        elif feet:          # «أرض 60 × 80 قدم» is in feet, not metres (G-59)
             said = "%s × %s قدم = " % (_f(a), _f(b))
             a, b, end = round(a * FOOT_M, 2), round(b * FOOT_M, 2), feet.end()
         else:
@@ -1867,8 +1873,12 @@ def setback_words(low):
     are shared in tests/remediation/fixtures/brief_check/setback_words.json)."""
     out = []
     # A sentence ends at a full stop, not at the point of «1.5».
-    for sentence in re.finditer(r"(?:[^.\n]|(?<=\d)\.(?=\d))*ارتداد(?:[^.\n]|(?<=\d)\.(?=\d))*", low):
+    # Match each sentence once. Searching for the keyword inside the greedy
+    # pattern retried every suffix of a long unpunctuated description.
+    for sentence in re.finditer(r"(?:[^.\n]|(?<=\d)\.(?=\d))+", low):
         text, base, found = sentence.group(0), sentence.start(), []
+        if "ارتداد" not in text:
+            continue
         for m in re.finditer(r"(?P<n>" + NUM + r")\s*م(?:تر)?\s+(?:من\s+جهه|علي|من|في|عند|جهه|لل|ل)\s*(?P<sides>(?:(?:ال|و|وال|و\s*ال|من\s+ال)?(?:امام|خلف|جانبين|جانب|جوانب|شمال|جنوب|شرق|غرب|واجهه|شارع)\S*\s*(?:،|و)?\s*)+)", text):
             sides = []
             for word, key in _SIDE_WORDS:
@@ -2012,7 +2022,54 @@ _UNITS_FLOOR_FIRST = re.compile(
     + r"(?!\s*(?:[-–—/−]|(?:الي|الى|حتي|او)" + _E + r"))")
 
 
-def _units(reader):
+# The question card labels a quantity already in the owner's text. Keep
+# the original digits as evidence, and use the exact approved answer to
+# distinguish a building total from a count on each occupied storey.
+_SCOPE_ANSWER = re.compile(
+    r"^نطاق الشقق: عدد الشقق المذكور (?:(?P<all>اجمالي لكامل المبني)|لكل دور)\.[ \t]*$", re.M)
+_FLAT_QUANTITY = re.compile(r"(\d+)[ \t]*(?:شقق|شقه|apartments?)" + _E)
+
+
+def _flat_decision(reader):
+    if reader.low.count("نطاق الشقق:") != 1:
+        return None
+    answer = _SCOPE_ANSWER.search(reader.low)
+    counts = list(_FLAT_QUANTITY.finditer(reader.low[:reader.owner_end]))
+    if not answer or len(counts) != 1:
+        return None
+    count = counts[0]
+    before, after = reader.low[max(0, count.start()-50):count.start()], reader.low[count.end():count.end()+50]
+    # A direct clause written later supersedes a stale card. Do not turn
+    # the old answer into a new requirement against the owner's words.
+    if re.search(r"(?:(?:في\s*كل|بكل|لكل|كل)\s+(?:دور|طابق)(?:\s+(?:فيها?|بها?))?"
+                 r"|(?:اجمالي|مجموع)(?: عدد)?(?: الشقق)?|total|per (?:floor|storey))\s*[:=]?\s*$", before) or \
+            re.match(r"\s*(?:(?:في\s*كل|بكل|لكل|كل)\s+(?:دور|طابق)|(?:في |ب|ل)?ال(?:دور|طابق)"
+                     r"|ب?(?:ال)?(?:اجمال|مجموع)|(?:ل|في )?كامل المبني|per (?:floor|storey)|total)", after):
+        return None
+    if (len(count[1]) > 4 or int(count[1]) < 1 or reader.negated(count.start(), count.end())
+            or re.search(r"(?:\d[.,،]|[-–—/−]|(?:الي|او|حوالي|تقريبا|بين)\s+)\s*$", before)):
+        return None
+    return count, "unit_count" if answer["all"] else "unit_count_per_level"
+
+
+def flat_decision(brief):
+    """A number and scope for the designer, never a copied client instruction."""
+    if not isinstance(brief, str) or "نطاق الشقق:" not in brief:
+        return None
+    choice = _flat_decision(_Reader(brief))
+    return (int(choice[0][1]), choice[1]) if choice else None
+
+
+def _units(reader, stated):
+    choice = _flat_decision(reader)
+    if choice:
+        count, metric = choice
+        # Quick generation may already carry the user's confirmed form
+        # counts. The full designer receives the decision in the text.
+        if not stated.intersection(("unit_count", "unit_count_per_level")):
+            label = "إجمالي الشقق" if metric == "unit_count" else "الشقق في كل دور"
+            reader.add(metric, count.start(), count.end(), label, str(int(count[1])), int(count[1]))
+        return
     m = re.search(_B + r"[وب]?(?:(?P<two>شقتين|شقتان)|" + COUNT + r"\s+شقق)\s+(?:في|ب|ل)?\s*كل\s+(?:دور|طابق)" + _E,
                   reader.low) or _UNITS_FLOOR_FIRST.search(reader.low)
     if m:
@@ -3899,7 +3956,7 @@ def _read(brief, stated=(), steps=False):
     _parking(reader)
     _docks(reader)
     _clear_height(reader)
-    _units(reader)
+    _units(reader, said)
     _presence(reader)
     _named_rooms(reader)
     _absent(reader)

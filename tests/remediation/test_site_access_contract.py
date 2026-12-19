@@ -123,6 +123,71 @@ class AccessContract(unittest.TestCase):
         self.assertEqual(access_findings(site, none), [])
         self.assertIn("SITE_GATES_CAR", [r["code"] for r in access_findings(sample()["site"], none)])
 
+    def test_numeric_cards_reach_approval_with_their_units_and_gate_types(self):
+        # Generate the actual plain-text card answers, including older saved
+        # answers with just a number. Change one requirement at a time.
+        script = """
+        import {decide} from './public/app/core/brief-decisions.mjs';
+        const choice=(height,people,cars)=>[['boundary','أريد سورًا على حدود الأرض مع بوابات عند المداخل'],
+          ['height',height],['people',people],['cars',cars]].reduce((s,[k,v])=>decide(s,k,v),
+          'Synthetic total canonical room area 192 square metres.');
+        console.log(JSON.stringify([choice('٢٫٤','۲','١'),choice('٣','٢','١'),
+          choice('٢،٤','١','١'),choice('٢٫٤','٢','٠')]));
+        """
+        valid, taller, fewer, none = json.loads(subprocess.check_output(
+            ["node", "--input-type=module", "-e", script], cwd=ROOT))
+        for brief, issue in [
+            (valid, None), (taller, "SITE_BOUNDARY_MISMATCH"), (fewer, "SITE_GATES_PEDESTRIAN"),
+            (none, "SITE_GATES_CAR"), (valid.replace("2.4 م", "٣"), "SITE_BOUNDARY_MISMATCH"),
+            (valid.replace("بوابتان للمشاة", "١"), "SITE_GATES_PEDESTRIAN"),
+            (valid.replace("بوابة سيارات واحدة", "٢"), "SITE_GATES_CAR"),
+        ]:
+            with self.subTest(brief=brief):
+                ws, rev = propose(sample(), brief)
+                report = ws.review(rev.id)
+                self.assertEqual(report["can_approve"], not issue, report["issues"])
+                self.assertEqual([f["code"] for f in report["issues"]], [issue] if issue else [])
+
+    def test_boundary_wording_and_unrelated_measurements(self):
+        site = sample()["site"]
+        def errors(brief, plot=site):
+            return [r["code"] for r in access_findings(plot, brief) if r["severity"] == "error"]
+
+        for text in ("سور خارجي بارتفاع ٣ م", "أبي سورًا على حدود الأرض بارتفاع ٣ م",
+                     "ارتفاع السور: ٣ م.", "سياج ارتفاعه ٣٠٠ سم", "boundary wall height 3 m"):
+            self.assertEqual(errors(text), ["SITE_BOUNDARY_MISMATCH"], text)
+        for text in ("بيت بدون سياج", "ما أبي سور", "مابي سور", "ما أبغى سياج", "من غير سور", "أرض مفتوحة"):
+            self.assertEqual(errors(text), ["SITE_BOUNDARY_UNWANTED"], text)
+        for text in ("بيت ما أبغى بوابة سيارات", "بدون بوابه للمركبات", "عدد بوابات السيارات: ٢"):
+            self.assertEqual(errors(text), ["SITE_GATES_CAR"], text)
+        for text in ("بيت بسور و٣ مواقف", "فيلا مع سياج وموقفين"):
+            self.assertIn("SITE_BOUNDARY_MISSING", errors(text, {}), text)
+        for text in ("سور ٢٤٠٠ مم", "ارتفاع السور ٢٫٤ مترًا", "سور على حدود الأرض بارتفاع ٢٤٠ سم",
+                     "سور مع بوابة سيارات عرضها ٣ م", "مستودع بسور وارتفاع صافٍ ١٠ م",
+                     "المسبح على بعد ٣ م من السور", "أرض مفتوحة على شارعين"):
+            self.assertEqual(errors(text), [], text)
+        for text in ("بدون سياج للمسبح", "سور حول المسبح", "سور السطح بارتفاع ١ م", "سور حول الدرج"):
+            self.assertEqual(errors(text), [], text)
+            self.assertEqual(errors(text, {}), [], text)
+
+    def test_partial_boundary_cannot_be_met_by_a_full_perimeter(self):
+        model = sample()
+        site = model["site"]
+        for request in ("حدود الأرض: أريد سورًا جزئيًا.", "سور على ثلاث جهات", "سياج على جهتين",
+                        "من غير سور أمامي", "partial boundary wall"):
+            with self.subTest(request=request):
+                ws, rev = propose(model, "Synthetic total canonical room area 192 square metres.\n" + request)
+                report = ws.review(rev.id)
+                self.assertFalse(report["can_approve"])
+                self.assertIn("SITE_BOUNDARY_PARTIAL_FULL", [r["code"] for r in report["issues"]])
+                self.assertFalse(any(r["severity"] == "error" for r in access_findings(site, request, True)))
+                pending = access_findings(dict(site, boundary_wall=False), request)
+                self.assertEqual([(r["code"], r["severity"]) for r in pending],
+                                 [("SITE_BOUNDARY_PARTIAL_PENDING", "advisory")])
+        for request in ("سور كامل", "ما أبي سور جزئي، أبي سور كامل", "مع سور و٣ بوابات"):
+            self.assertFalse(any(r["severity"] == "error" for r in access_findings(site, request)))
+            self.assertIn("SITE_BOUNDARY_MISSING", [r["code"] for r in access_findings({}, request)])
+
     def test_ground_room_obstruction_and_aliases(self):
         model = sample()
         gate = model["site"]["features"][2]

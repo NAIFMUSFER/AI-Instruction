@@ -58,7 +58,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
   const studio=document.createElement('main');
   studio.id='guestSoftwareStudio';studio.dir='rtl';studio.lang='ar';
   studio.innerHTML=`
-    <header><div><b>ACS · استوديو البناء</b><span>عرض مبسّط</span></div><a href="/?guest=1&amp;new=1" target="_blank" rel="noopener" aria-label="مشروع جديد في تبويب آخر">مشروع جديد</a></header>
+    <header><div><b>ACS Cube · استوديو البناء</b><span>عرض مبسّط</span></div><a href="/?guest=1&amp;new=1" target="_blank" rel="noopener" aria-label="مشروع جديد في تبويب آخر">مشروع جديد</a></header>
     <section id="guestSoftwarePrompt"><h1>صف مبناك</h1><form id="guestSoftwareForm" novalidate>
       <label for="descText">وصف المبنى</label><div id="guestSoftwareInput"></div>
       <p id="guestSoftwareError" role="alert" hidden></p>
@@ -227,7 +227,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
   const review=document.createElement('section');
   review.id='guestClarifications';
   $('guestSoftwareSubmit').before(review);
-  const decisions=installDecisions(review,description,{guest:true});
+  const decisions=installDecisions(review,description,{guest:true,guestSubmit:$('guestSoftwareSubmit')});
   decisions.render();
   $('guestSoftwareForm').addEventListener('click',event=>carryGuestBrief(event,description,message=>{
     const error=$('guestSoftwareError');

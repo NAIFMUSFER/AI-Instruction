@@ -5,6 +5,7 @@ import { withDefaultStairs } from './stairs.mjs';
 import { withContextDetails } from './context-details.mjs';
 import { withDefaultRoof } from './roof.mjs';
 import { apartmentDoorPairs } from './apartment-door-pairs.mjs';
+import { confirmedFlats } from './brief-decisions.mjs';
 import { preview as plotPreview, statedSetbacks } from './plot-rules.mjs';
 import { NEGATION, NOT_NEEDED, flatRooms, roomSizes, statedShapes, statedFeatures, ruledOutWords, floorsKept, briefLevelCap,
   levelCapQuestion, unclearItems, unclearQuestion } from './brief-program.mjs';
@@ -446,8 +447,57 @@ function design(width,depth,levels,height,source,{entrance='N',courtyard=null}={
   return result;
 }
 
-export function apartmentSample() {
-  return design(20,25,3,3.4,'synthetic_sample');
+// Only the interactive sample has this hypothetical lot. The bare 20 × 25 m
+// shell remains available for existing projects and building-only previews.
+// All positions on the lot are absolute. Openings, lights, stairs and furniture
+// already use local room coordinates and must move exactly once with the room.
+const samplePlotVersion='acs.apartment-example-site/1';
+function placeApartmentSample(model) {
+  const a=model.meta.acs_apartment;
+  const w=30,d=35,front=7.5,back=2.5,side=5,edge=a.street_edge;
+  const turns=cardinalEdges.indexOf(edge), horizontal=turns%2===0;
+  const [dx,dz]={N:[side,front],E:[back,side],S:[side,back],W:[front,side]}[edge];
+  const move=r=>[round(r[0]+dx),round(r[1]+dz),r[2],r[3]];
+  for(const floor of Object.values(model.floors)) {
+    for(const room of floor.rooms) room.rect=move(room.rect);
+    for(const c of floor.courtyards||[]) {
+      c.rect=move(c.rect);
+      c.clear_rect=move(c.clear_rect);
+    }
+  }
+  if(a.courtyard) {
+    a.courtyard.rect_m=move(a.courtyard.rect_m);
+    a.courtyard.footprint_void_m=move(a.courtyard.footprint_void_m);
+  }
+  // Frontage follows the example's entrance on revision, leaving the lot's
+  // cardinal width/depth unchanged. Each three-bay bank has straight access.
+  const [width,depth]=horizontal?[w,d]:[d,w], mid=width/2;
+  const rect=(x,z,u,v)=>orientedRect([x,z,u,v],turns,width,depth);
+  const features=[];
+  function gate(id,name,x,length) {
+    const opening=rect(x,0,length,.2);
+    const i=horizontal?0:1, start=opening[i];
+    features.push({kind:'gate',id,name,rect:opening,edge,span:[start,round(start+length)]});
+  }
+  gate('pedestrian','بوابة المشاة',mid-1.2,2.4);
+  features.push({kind:'path',id:'walk',name:'ممشى المدخل',rect:rect(mid-1.2,.2,2.4,front-.2)});
+  for(const [i,x] of [mid-10.65,mid+2.25].entries()) {
+    gate('cars_'+i,'بوابة سيارات',x-.2,8.8);
+    features.push({kind:'parking',id:'parking_'+i,name:'مواقف السكان',rect:rect(x,.9,8.4,5.1),
+      bays:3,stalls:[0,1,2].map(n=>rect(x+2.8*n,.9,2.8,5.1))});
+    features.push({kind:'planter',id:'bed_'+i,name:'تشجير',
+      rect:rect(i?width-2.6:.6,1,2,depth-2)});
+  }
+  features.push({kind:'garden',id:'garden',name:'حديقة',rect:rect(3.5,depth-2.25,width-7,1.9)});
+  model.site={w,d,streets:[edge],boundary_wall:true,boundary_wall_h:2.4,features};
+  a.example_plot=samplePlotVersion;
+  a.assumptions.push('أرض افتراضية للمثال 30 × 35 م، عليها عمارة 20 × 25 م وسور بارتفاع 2.4 م وستة مواقف. الأبعاد للتوضيح وتخضع لمراجعة مختص.');
+  return model;
+}
+
+export function apartmentSample({withSite=false}={}) {
+  const model=design(20,25,3,3.4,'synthetic_sample');
+  return withSite?placeApartmentSample(model):model;
 }
 
 function normalize(text) {
@@ -1168,7 +1218,10 @@ function buildRequestedApartment(t,form,options) {
   const totals=new RegExp('(?:ب?اجمالي|مجموع(?:ها)?|المبنى يضم|العماره تضم|(?<![ء-ي])(?<!(?:دور|طابق)(?:\\s+[ء-ي]+)?\\s+)(?:فيها|تضم))\\s*[:=]?\\s*('+unitAmount+')','g');
   // Re-verify 2026-12-09 (N6): «في كل دور شقة واحدة» was told «when the count differs between
   // floors», which it does not; the count asked is named, with the way to a design that has it.
+  const choice=confirmedFlats(options.said);
+  if(choice?.invalid)unsupported('راجع عدد الشقق ونطاقه في الوصف. يلزم اختيار واحد للمبنى كله أو لكل دور.');
   const perFloor=distributions.flatMap(re=>[...t.matchAll(re)].map(m=>numberOfUnits(m[1])));
+  if(choice?.scope==='per_level')perFloor.push(choice.n);
   if(perFloor.some(n=>n!==2)) {
     const counts=[...new Set(perFloor)];
     const asked=counts.length>1?'أعداداً مختلفة من الشقق بين الأدوار':(counts[0]===1?'شقة واحدة':counts[0]+(counts[0]<=10?' شقق':' شقة'))+' في الدور';
@@ -1176,8 +1229,10 @@ function buildRequestedApartment(t,form,options) {
     error.code='LOCAL_APARTMENT_UNSUPPORTED';error.designer=true;
     throw error;
   }
-  const totalsStated=[...t.matchAll(totals)].map(m=>numberOfUnits(m[1]));
-  const unitsStated=totalsStated.length>0||distributions.some(re=>[...t.matchAll(re)].length>0);
+  // «فيها ٢ شقق» is ambiguous until answered. Do not count it again as
+  // a building total after the owner explicitly chose «كل دور».
+  const totalsStated=choice?(choice.scope==='total'?[choice.n]:[]):[...t.matchAll(totals)].map(m=>numberOfUnits(m[1]));
+  const unitsStated=totalsStated.length>0||perFloor.length>0;
   const total=levels===undefined?undefined:totalsStated.find(n=>n!==2*levels);
   if(total!==undefined)
     unsupported('ذكرت '+total+' شقق إجمالاً، وتضع هذه المسودة المجانية شقتين في كل دور ('+2*levels+' شقق في '+levels+' أدوار). حدّد عدد الأدوار أو العدد الإجمالي الصحيح، أو اطلب توزيعاً آخر.');
@@ -1451,6 +1506,12 @@ export function apartmentFromRevision(text,currentModel) {
   // every descendant is still generated. User metadata is carried below.
   let baseline=design(existing.width,existing.depth,existing.levels,existing.height,prior.source,
     {courtyard:oldCourt,entrance:prior.street_edge});
+  if(prior.example_plot===samplePlotVersion && existing.width===20 && existing.depth===25) {
+    // Rebuild both sides of the manual-edit guard with the same authored lot.
+    // A hand-edited wall or gate still fails the strict comparison below.
+    placeApartmentSample(baseline);
+    placeApartmentSample(model);
+  }
   const roofLevels=currentModel.levels.filter(level=>level.kind==='roof');
   if(roofLevels.length) {
     if(roofLevels.some(level=>!level.auto)) unsupported('يتضمن المشروع سطحاً مؤلفاً يدوياً. احتفظ به أو ابدأ وصفاً جديداً للتوزيع.');

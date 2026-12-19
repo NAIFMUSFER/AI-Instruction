@@ -42,8 +42,8 @@ export function designDoneText(data){
 // FB-02: the money ledger answers before any job is written, so its two refusals are
 // clean whatever their status: the day's limit reached (409) and the ledger not
 // answering (503) start nothing and send nothing to the AI.
-// D4-05 (FB-24): neither does a start refused while a deploy stops the server (503).
-const CLEAN_REFUSALS=new Set(['SPEND_DAILY_CAP_REACHED','SPEND_LEDGER_UNAVAILABLE','SERVER_RESTART']);
+// A server draining or already at capacity refuses before reserving a job (503).
+const CLEAN_REFUSALS=new Set(['SPEND_DAILY_CAP_REACHED','SPEND_LEDGER_UNAVAILABLE','SERVER_RESTART','GENERATION_BUSY']);
 export const refusedByServer=e=>Number.isInteger(e?.status)&&typeof e?.code==='string'&&!!e.code
   &&(CLEAN_REFUSALS.has(e.code)&&e.status>0||e.status>=400&&e.status<500&&e.status!==408);
 // D4-05 (FB-24): a job a deploy cut (SERVER_RESTART) was not the owner's doing. Without

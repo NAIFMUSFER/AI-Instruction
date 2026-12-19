@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {WALK_SPEED,walkEscape} from '../../public/app/ui/walk-rules.mjs';
+import {guestRoomFacts} from '../../public/app/ui/guest-floor-plan.mjs';
 import {roomCardLines,clearRoomSize} from '../../public/app/core/room-dimensions.mjs';
 import {roomAtTap,roomViewpoint,VIEW_CLEAR,SIDE_SPREAD,SIDE_OPEN,keepSight,WALK_SIGHT} from '../../public/app/ui/approved-viewer.mjs';
 
@@ -65,7 +66,9 @@ let passed=0;const pass=label=>{passed++;console.log('PASS '+label);};
   const building={wall_t:.2,floors:{f:{rooms:[{id:'a',rect:[0,0,4,3],walls:['N','S','E','W']},{id:'b',rect:[4,0,3,3],walls:['N','S','E','W']}]}}};
   const clear=clearRoomSize(building.floors.f.rooms[0],building.floors.f.rooms,building);
   assert.deepEqual(clear.map(v=>+v.toFixed(3)),[3.8,2.8]);
-  assert.match(source('ui/guest-floor-plan.mjs'),/\.\.\.roomCardLines\(w,d,clear\)/,'the visitor\'s card writes the same lines');
+  const card=guestRoomFacts({exportModel:()=>({...building,levels:[{index:0,template:'f'}]})},0,'a');
+  assert.deepEqual({area:card.area,size:card.size,basis:card.basis},roomCardLines(4,3,clear));
+  assert.deepEqual(card.rectangle,roomCardLines(4,3),'the inspector also retains the centreline rectangle');
   pass('room tap: the room under a tap (the tapper\'s side of a wall, the room behind an outside wall), and the visitor\'s card lines');
 }
 

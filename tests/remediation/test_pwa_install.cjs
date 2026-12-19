@@ -55,7 +55,7 @@ function watch(page){
 (async()=>{
  // ---- the files -------------------------------------------------------------
  const manifest=JSON.parse(fs.readFileSync(path.join(PUB,'manifest.webmanifest'),'utf8'));
- assert.equal(manifest.short_name,'ACS');
+ assert.equal(manifest.short_name,'ACS Cube');
  assert.ok(/ACS/.test(manifest.name)&&manifest.lang==='ar'&&manifest.dir==='rtl','an Arabic, right-to-left app named ACS');
  assert.equal(manifest.start_url,'/');assert.equal(manifest.scope,'/');assert.equal(manifest.display,'standalone');
  assert.match(manifest.theme_color,/^#[0-9a-f]{6}$/i);assert.match(manifest.background_color,/^#[0-9a-f]{6}$/i);
