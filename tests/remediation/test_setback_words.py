@@ -40,6 +40,11 @@ class SetbackWords(unittest.TestCase):
             with self.subTest(brief=case["brief"]):
                 self.assertEqual([[row["side"], row["expected"]] for row in rows(case["brief"])], case["setbacks"])
 
+    def test_long_unrelated_sentence_keeps_offsets_and_decimal_points(self):
+        brief = "حوش " * 4500 + "امامي 9 م.\nالارتداد الجانبي 1.5 م. خلفي 7 م"
+        self.assertEqual([(brief[a:b], side, n) for a, b, side, n in B.setback_words(brief)],
+                         [("الجانبي 1.5 م", "sides", 1.5)])
+
     def test_each_row_quotes_its_own_words(self):
         brief = "عمارة سكنية على أرض 24 × 30 متر. الارتداد الأمامي 4 متر والخلفي 2 متر والجانبي 2 متر."
         self.assertEqual([row["evidence"] for row in rows(brief)], ["الأمامي 4 متر", "والخلفي 2 متر", "والجانبي 2 متر"])

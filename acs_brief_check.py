@@ -1873,8 +1873,12 @@ def setback_words(low):
     are shared in tests/remediation/fixtures/brief_check/setback_words.json)."""
     out = []
     # A sentence ends at a full stop, not at the point of «1.5».
-    for sentence in re.finditer(r"(?:[^.\n]|(?<=\d)\.(?=\d))*ارتداد(?:[^.\n]|(?<=\d)\.(?=\d))*", low):
+    # Match each sentence once. Searching for the keyword inside the greedy
+    # pattern retried every suffix of a long unpunctuated description.
+    for sentence in re.finditer(r"(?:[^.\n]|(?<=\d)\.(?=\d))+", low):
         text, base, found = sentence.group(0), sentence.start(), []
+        if "ارتداد" not in text:
+            continue
         for m in re.finditer(r"(?P<n>" + NUM + r")\s*م(?:تر)?\s+(?:من\s+جهه|علي|من|في|عند|جهه|لل|ل)\s*(?P<sides>(?:(?:ال|و|وال|و\s*ال|من\s+ال)?(?:امام|خلف|جانبين|جانب|جوانب|شمال|جنوب|شرق|غرب|واجهه|شارع)\S*\s*(?:،|و)?\s*)+)", text):
             sides = []
             for word, key in _SIDE_WORDS:
