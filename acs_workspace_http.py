@@ -42,7 +42,7 @@ ADMITTING = {}  # (project_id, job_id) -> event, never another caller's receipt
 PAID_TASKS = set()
 # Hold strong references from the project lock through the job insert and
 # provider handoff, independently of the lifetime of the HTTP request.
-ADMISSIONS = {}  # admission task -> whether it starts a designer session
+ADMISSIONS = {}  # admission task -> (designer, actor_id)
 # FB-02: a job the money ledger stopped before its next AI request (the day's
 # limit, or the ledger did not answer) keeps what it did, like one stopped at
 # its request limit.
@@ -163,7 +163,7 @@ _compiling = set()
 def _workers_in_use():
     # Exports and quick generations share one process pool. Downloading a
     # completed artifact only holds memory, so its worker can be reused.
-    admitting = sum(not designer and not task.done() for task, designer in ADMISSIONS.items())
+    admitting = sum(not designer and not task.done() for task, (designer, _) in ADMISSIONS.items())
     return len(PAID_TASKS) + admitting + len(_compiling)
 
 
@@ -661,22 +661,21 @@ IN_PROGRESS_MESSAGE = ("توجد مهمة توليد أو تعديل جارية 
 # token that outlives the worker deadline and the receipt written after it. The
 # page renews its session before a start, so this refusal is the defence: the
 # page renews and sends the same start once more, and the owner never sees it.
-# A design is not refused: its run lives in its Managed Agents session, and each
-# poll advances it with that poll's own token (or, with no page open, the
-# server's finisher with its own identity: acs_design_finisher, FB-23).
+# Local text designs use the same protection. Remote sessions continue
+# independently and each poll advances them with the current token.
 JOB_TOKEN_MARGIN_S = 120
 SESSION_REFRESH_CODE = "SESSION_REFRESH_REQUIRED"
 SESSION_REFRESH_MESSAGE = ("تنتهي جلسة دخولك قبل أن تكتمل هذه المهمة، فلم نبدأها ولم يُرسل أي طلب. "
                            "أعد تحميل الصفحة ثم أرسل الطلب مرة أخرى.")
 
 
-def _job_token_check(scope, now=None):
+def _job_token_check(scope, now=None, *, worker_s=None):
     """Refuse a job start whose bearer token ends before its worker could."""
     from acs_generation_job import WORKSPACE_JOB_TIMEOUT_S
     exp, iat = AUTH.bearer_times(scope)
     if exp is None:
         return                  # not a JWT (the test identity): nothing to read
-    need = WORKSPACE_JOB_TIMEOUT_S + JOB_TOKEN_MARGIN_S
+    need = (WORKSPACE_JOB_TIMEOUT_S if worker_s is None else worker_s) + JOB_TOKEN_MARGIN_S
     if exp - (time.time() if now is None else now) >= need:
         return
     if iat is not None and exp - iat < need:
@@ -1642,7 +1641,7 @@ class WorkspaceMiddleware:
             SERVICE.refuse_closed_head(before)     # FB-01: before any row, quota or paid call
         return await self._admit_once(store, project_id, actor_id, command, job_id, fingerprint, design=False)
 
-    async def _admit_once(self, store, project_id, actor_id, command, job_id, fingerprint, *, design):
+    async def _admit_once(self, store, project_id, actor_id, command, job_id, fingerprint, *, design, scope=None):
         """Take a project and process slot together, before any hold, quota or job write.
 
         The worker pool runs quick jobs. Designer sessions have their own
@@ -1653,7 +1652,13 @@ class WorkspaceMiddleware:
             return await _reattach_job(store, project_id, actor_id, job_id, fingerprint)
         if project_id in ACTIVE_PROJECTS:
             raise PlanError("GENERATION_IN_PROGRESS", "توجد مهمة جارية لهذا المشروع. تابعها حتى تنتهي.")
-        used = (sum(is_design and not task.done() for task, is_design in ADMISSIONS.items())
+        # Until the first session checkpoint is durable, an upload and a
+        # text design on different projects could both see the same final
+        # trial allowance. Allow one such admission per limited account.
+        if design and not DESIGNER.unlimited(actor_id) and any(
+                kind and actor == actor_id and not task.done() for task, (kind, actor) in ADMISSIONS.items()):
+            raise PlanError("GENERATION_BUSY", "يجري بدء تصميم آخر لحسابك. لم يُحتسب هذا الطلب. حاول بعد قليل.")
+        used = (sum(kind and not task.done() for task, (kind, _) in ADMISSIONS.items())
                 if design else _workers_in_use())
         if used >= JOB_CAPACITY:
             raise PlanError("GENERATION_BUSY", "كل مسارات التوليد مشغولة حاليًا. لم يبدأ طلبك ولم يُحتسب عليك شيء. حاول بعد قليل.")
@@ -1669,16 +1674,16 @@ class WorkspaceMiddleware:
 
         ACTIVE_PROJECTS[project_id] = job_id
         ADMITTING[project_id, job_id] = asyncio.Event()
-        admit = self._admit_design if design else self._admit
-        task = asyncio.create_task(admit(store, project_id, actor_id, command, job_id, fingerprint))
-        ADMISSIONS[task] = design
+        args = store, project_id, actor_id, command, job_id, fingerprint
+        task = asyncio.create_task(self._admit_design(*args, scope=scope) if design else self._admit(*args))
+        ADMISSIONS[task] = (design, actor_id)
         task.add_done_callback(finished)
         # Cancelling a to_thread waiter cannot stop a ledger transaction,
         # database insert or provider call already running in its thread.
         # Let admission finish and own its hold through that entire interval.
         return await asyncio.shield(task)
 
-    async def _start_design(self, store, project_id, actor_id, command):
+    async def _start_design(self, store, project_id, actor_id, command, *, scope=None):
         """Open an ACS Designer run for this project (beta accounts only).
 
         The job row is written first, then the session is opened and recorded in
@@ -1697,9 +1702,10 @@ class WorkspaceMiddleware:
         before = await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)
         if before.head != command.get("expected_head"):
             raise PlanError("STALE_REVISION", "افتح آخر نسخة قبل التصميم.")
-        return await self._admit_once(store, project_id, actor_id, command, job_id, fingerprint, design=True)
+        return await self._admit_once(store, project_id, actor_id, command, job_id, fingerprint,
+                                      design=True, scope=scope)
 
-    async def _admit_design(self, store, project_id, actor_id, command, job_id, fingerprint):
+    async def _admit_design(self, store, project_id, actor_id, command, job_id, fingerprint, *, scope):
         held, opened, release_worker = None, False, None
         try:
             running = await asyncio.to_thread(store._request, "GET",
@@ -1740,6 +1746,7 @@ class WorkspaceMiddleware:
             pinned = SPEND.comparison_accounts().get(actor_id) if plan is None else None
             if plan is None and pinned != "anthropic" and OA.enabled():
                 import acs_openai_design as OD
+                _job_token_check(scope or {}, worker_s=OD.MAX_AGE)
                 release_worker = OD.reserve_worker()
             elif pinned == "openai":
                 raise DESIGNER._refuse("DESIGNER_START_FAILED")
@@ -2007,7 +2014,7 @@ class WorkspaceMiddleware:
             elif action in {"generate", "chat_edit", "read_brief"}:
                 result = await self._start(scope, store, project_id, actor_id, command)
             elif action == "design":
-                result = await self._start_design(store, project_id, actor_id, command)
+                result = await self._start_design(store, project_id, actor_id, command, scope=scope)
             elif action == "design_rows":
                 # The rows the review will hold the design to, listed in the owner's
                 # confirmation before the start (round 5, 2026-12-07). No job, no provider request.

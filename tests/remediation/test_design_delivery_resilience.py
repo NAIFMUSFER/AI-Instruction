@@ -9,6 +9,7 @@ import acs_openai as OA
 import acs_openai_design as OD
 import acs_workspace_http as H
 import test_designer_workspace as fixture
+import test_job_token_lifetime as session
 from test_workspace_admission_resilience import Block
 
 
@@ -78,10 +79,59 @@ class Delivery(unittest.IsolatedAsyncioTestCase):
             _, response = await self.design()
         self.assertEqual(response["error"]["code"], "DESIGNER_START_FAILED")
         self.assertEqual(self.table.rows[fixture.JOB]["state"], "FAILED")
+        self.assertFalse(OD.DW.counts_as_design(self.table.rows[fixture.JOB]))
+        self.assertEqual(OD.DW.designs_counted(self.table, fixture.ACTOR), 0)
         self.assertEqual(H.SPEND.MEMORY.rows[H.SPEND.hold_key("job", fixture.JOB)]["state"], "RELEASED")
         self.assertTrue(gate.acquire(blocking=False))
         self.assertEqual(self.api.sent, [])
         self.paid.assert_not_called()
+
+    async def test_unknown_provider_outcome_is_never_refunded_as_a_launch_failure(self):
+        self.paid.side_effect = OA.Interrupted()
+        self.assertEqual((await self.design())[0], 202)
+        await asyncio.wait_for(self.ended.wait(), 3)
+        row = self.table.rows[fixture.JOB]
+        self.assertEqual(row["error_code"], "PROVIDER_OUTCOME_UNKNOWN")
+        self.assertTrue(OD.DW.counts_as_design(row))
+        self.assertEqual(OD.DW.designs_counted(self.table, fixture.ACTOR), 1)
+
+    async def test_local_worker_renews_an_expiring_session_before_spend_but_reattaches_without_it(self):
+        payload = dict(action="design", brief="فيلا على أرض ٢٠ في ٢٥", confirmed=True,
+                       expected_head=None, job_id=fixture.JOB)
+        status, response = await session.call(self.middleware, payload, session.minutes_left(3))
+        self.assertEqual(status, 401)
+        self.assertEqual(response["error"]["code"], "SESSION_REFRESH_REQUIRED")
+        self.assertEqual((self.table.rows, self.limiter.calls, H.SPEND.MEMORY.rows), ({}, [], {}))
+        self.paid.assert_not_called()
+        self.assertEqual((await session.call(self.middleware, payload, session.minutes_left(59)))[0], 202)
+        await asyncio.wait_for(self.ended.wait(), 3)
+        status, response = await session.call(self.middleware, payload, session.minutes_left(1))
+        self.assertEqual((status, response["job"]["state"]), (202, "SUCCEEDED"))
+        self.assertEqual(self.paid.call_count, 1)
+
+    async def test_two_projects_cannot_spend_the_same_last_trial_design_on_different_providers(self):
+        second = dict(action="design", brief="فيلا على أرض ٢٠ في ٢٥", confirmed=True,
+                      expected_head=None, job_id="77777777-7777-4777-8777-777777777777")
+        other = "88888888-8888-4888-8888-888888888888"
+        blocked = Block(lambda *a, **kw: dict(kind="designer", session_id="sesn_not_real"))
+        with patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*", "ACS_DESIGNER_PER_ACCOUNT": "1"}), \
+                patch.object(OD.DW, "begin", blocked):
+            with patch.object(OA, "enabled", return_value=False):
+                first = asyncio.create_task(self.design())
+                await asyncio.wait_for(blocked.entered.wait(), 3)
+            try:
+                with self.assertRaises(H.PlanError) as waiting:
+                    await self.middleware._start_design(self.table, other, fixture.ACTOR, second)
+                self.assertEqual(waiting.exception.code, "GENERATION_BUSY")
+            finally:
+                blocked.release.set()
+                self.assertEqual((await first)[0], 202)
+            with self.assertRaises(H.PlanError) as refused:
+                await self.middleware._start_design(self.table, other, fixture.ACTOR, second)
+            self.assertEqual(refused.exception.code, "DESIGNER_ACCOUNT_DAILY_LIMIT")
+            self.assertEqual(OD.DW.designs_counted(self.table, fixture.ACTOR), 1)
+        self.paid.assert_not_called()
+        self.assertEqual((len(self.table.rows), len(H.SPEND.MEMORY.rows), self.limiter.calls), (1, 1, ["gen"]))
 
     async def test_deploy_waits_for_the_accepted_local_design_within_its_deadline(self):
         response = Block(lambda *a: self.reply)

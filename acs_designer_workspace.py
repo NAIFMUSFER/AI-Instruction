@@ -264,7 +264,10 @@ def _provider_stopped(row):
     FB-23): ours, so it is not one of the account's designs of the day."""
     if not isinstance(row, dict):
         return False
-    if row.get("error_code") == SESSION_GONE:
+    # A local worker writes its session marker before thread launch. A
+    # confirmed start failure never consumes a trial design, even on an old
+    # receipt with that marker. Unknown outcomes remain counted.
+    if row.get("error_code") in (SESSION_GONE, "DESIGNER_START_FAILED"):
         return True
     stopped = row.get("provider_failure")
     if stopped is None and isinstance(row.get("checkpoint"), dict):
