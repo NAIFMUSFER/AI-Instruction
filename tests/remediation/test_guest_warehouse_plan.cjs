@@ -25,6 +25,9 @@ async function run(browser,size){
   key:document.querySelector('#guestPlanKey p')?.textContent||'',
   rooms:[...document.querySelectorAll('#guestPlanRoom option')].map(o=>o.textContent).slice(1),
   floors:[...document.querySelectorAll('#guestPlanFloor option')].map(o=>o.textContent),
+  site:window.ACS.siteState(),facts:document.getElementById('guestFacts').textContent,
+  wallCount:document.querySelectorAll('#guestPlanViewport [data-site-kind=boundary_wall]').length,
+  gateCount:document.querySelectorAll('#guestPlanViewport [data-site-kind=gate]').length,
  }));
  // Launch round 3 (L3-20): the plan's storey list said «صالة التشغيل» while the tour said
  // «الدور الأرضي»; the storey has one name.
@@ -40,7 +43,11 @@ async function run(browser,size){
  assert.ok(!read.drawing.includes('صالة المستودع'),size.name+': the hall is not named over the zones');
  // Round 5: «القياس العام بين حدود شبكة الفراغات» meant nothing to an owner; the overall
  // size says what it measures, in plain words.
- assert.ok(read.drawing.includes('القياس العام: طول المساحات المرسومة وعرضها من حافة إلى حافة'),size.name+': the overall size in plain words: '+read.drawing.filter(t=>t.includes('القياس')).join(' / '));
+ assert.ok(read.site.shown&&read.site.wall>0&&read.site.gates>0,'warehouse has a gated perimeter');
+ assert.deepEqual([read.wallCount,read.gateCount],[read.site.wall,read.site.gates],'sheet and 3D show the same perimeter');
+ assert.match(read.facts,/صالة التشغيل 112 × 56 م.*أرض افتراضية للمثال 120 × 80 م/);
+ assert.ok(read.drawing.includes('الأرض 120 م')&&read.drawing.includes('الأرض 80 م'));
+ assert.ok(read.drawing.includes('القياس العام: حدود الأرض · امتداد البناء 112 × 56 م'),size.name+': the overall size in plain words: '+read.drawing.filter(t=>t.includes('القياس')).join(' / '));
  assert.ok(!read.drawing.some(t=>t.includes('شبكة')),size.name+': no «شبكة الفراغات» on the plan');
  // Round 5: the visitor's plan was saved «apartment-floor-0.svg», a warehouse's too. It is
  // named for the warehouse and its floor, as the signed-in sheets are (ui/file-names.mjs):

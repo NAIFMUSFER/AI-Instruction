@@ -8,6 +8,8 @@ import {apartmentFromBrief,apartmentFromRevision,apartmentSample} from '../../pu
 import {resolveStairGeometry,stairConnections} from '../../public/app/core/stairs.mjs';
 import {renderGuestFloorSVG} from '../../public/app/ui/guest-floor-plan.mjs';
 import {withDefaultRoof} from '../../public/app/core/roof.mjs';
+import {warehouseModel} from '../../public/app/core/viewer.js';
+import {groundRooms,siteBandLayout} from '../../public/app/core/site-plan.mjs';
 import {areaParts} from '../../public/app/core/room-shape.mjs';
 import {clearRoomSize,thicknesses} from '../../public/app/core/room-dimensions.mjs';
 
@@ -115,6 +117,8 @@ const apartment = apartmentSample();
 for(const floor of apartment.levels) {
   const sheet=readFileSync(new URL(`../../public/guest-plans/apartment-floor-${floor.index}.svg`,import.meta.url),'utf8');
   assert.ok(sheet.includes('data-width-m="20" data-depth-m="25"'));
+  assert.equal(sheet.includes('data-plot-width-m="30" data-plot-depth-m="35"'),floor.index===0,
+    'the static ground sheet distinguishes the demo plot from the building');
   assert.ok(sheet.includes('data-grid-width-m="19.82" data-grid-depth-m="24.82"'));
   assert.ok(sheet.includes('data-dimension-basis="outer_wall_faces"'));
   assert.ok(sheet.includes('المستطيل المحيط بالجدران 500 م²'));
@@ -175,6 +179,95 @@ try {
     const arch=api.compileArchitecture(building,'bld_0',null,0);
     return renderGuestFloorSVG(api.visFloorPlan(arch,1,'TECHNICAL','bld_0'),building);
   }
+  // The interactive demos alone acquire an illustrative plot. Verify real exported
+  // geometry and SVG via the same compiler as the browser, including each physical
+  // opening in the boundary. No site is added to a typed brief or an old model.
+  assert.deepEqual(apartment.site,{w:20,d:25});
+  assert.deepEqual(selected.site,{w:20,d:25});
+  assert.deepEqual(warehouseModel(120,80,{clear:12}).site,{w:120,d:80});
+  const demo=apartmentSample({withSite:true});
+  const warehouse=warehouseModel(120,80,{clear:12,exampleSite:true});
+  const inside=(g,a,b)=>g.a<=a+1e-6&&g.b>=b-1e-6;
+  const near=(a,b)=>Math.abs(a-b)<1e-6;
+  const layoutOf=building=>siteBandLayout(building.site,groundRooms(building));
+  for(const [building,width,depth,gates,bays] of [[demo,20,25,3,6],[warehouse,112,56,19,3]]){
+    const {site}=building, before=JSON.stringify(building);
+    const layout=layoutOf(building);
+    assert.equal(layout.wallHeight,2.4);
+    assert.deepEqual(layout.skipped,[]);
+    assert.equal(layout.gates.length,gates);
+    assert.equal(layout.cars.length,bays);
+    for(const edge of ['N','E','S','W']){
+      const spans=[...layout.wall,...layout.gates].filter(x=>x.side===edge).sort((a,b)=>a.a-b.a);
+      assert.ok(near(spans[0].a,0)&&near(spans.at(-1).b,'NS'.includes(edge)?site.w:site.d));
+      spans.forEach((s,i)=>assert.ok(s.a<s.b&&(!i||near(spans[i-1].b,s.a)),'continuous wall except at gates'));
+    }
+    for(const f of site.features) {
+      const [x,z,w,d]=f.rect;
+      assert.ok(x>=0&&z>=0&&x+w<=site.w+1e-6&&z+d<=site.d+1e-6,f.id);
+      if(f.kind==='gate'){
+        const gate=layout.gates.find(g=>g.id===f.id);
+        assert.ok(gate.side===f.edge&&near(gate.a,f.span[0])&&near(gate.b,f.span[1]),f.id);
+      }
+    }
+    const exportCopy=JSON.parse(JSON.stringify(api.projectEnvelope(building)));
+    assert.deepEqual(exportCopy.site,site,'project JSON retains each feature and gate');
+    const plan=api.visFloorPlan(api.compileArchitecture(exportCopy,'bld_0',null,0),0,'TECHNICAL','bld_0');
+    const sheet=renderGuestFloorSVG(plan,exportCopy);
+    assert.ok(sheet.includes(`data-width-m="${width}" data-depth-m="${depth}"`));
+    assert.ok(sheet.includes(`data-plot-width-m="${site.w}" data-plot-depth-m="${site.d}"`));
+    for(const [kind,n] of [['boundary_wall',layout.wall.length],['gate',gates],['car',bays]])
+      assert.equal(sheet.split('data-site-kind="'+kind+'"').length-1,n,kind);
+    assert.equal(JSON.stringify(building),before,'drawing or exporting does not mutate a demo');
+  }
+  // Room-relative equipment and stair geometry are retained on all storeys.
+  for(const [floor,source] of Object.entries(apartment.floors)){
+    const recentered=structuredClone(demo.floors[floor]);
+    for(const r of recentered.rooms) {
+      r.rect[0]=+(r.rect[0]-5).toFixed(3);
+      r.rect[1]=+(r.rect[1]-7.5).toFixed(3);
+    }
+    assert.deepEqual(recentered,source);
+  }
+  const changed=structuredClone(demo);
+  changed.site.features[0].name='بوابتي';
+  assert.throws(()=>apartmentFromRevision('ضع المدخل غرباً',changed),/تعديلات يدوية/);
+  for(const direction of ['شمالاً','شرقاً','جنوباً','غرباً']){
+    const revised=apartmentFromRevision('ضع المدخل '+direction,demo);
+    const layout=layoutOf(revised), edge=revised.meta.acs_apartment.street_edge;
+    const porch=revised.floors.level_0.rooms.find(r=>r.role==='porch');
+    const i='NS'.includes(edge)?0:1;
+    const centre=porch.rect[i]+porch.rect[i+2]/2;
+    assert.deepEqual(revised.site.streets,[edge]);
+    assert.ok(layout.gates.some(g=>g.id==='pedestrian'&&g.side===edge&&inside(g,centre-.95,centre+.95)));
+    for(const car of layout.cars){
+      const u=i?car.z:car.x;
+      assert.ok(layout.gates.some(g=>g.id.startsWith('cars_')&&g.side===edge&&inside(g,u-1.1,u+1.1)));
+    }
+  }
+  const courtyard=apartmentFromRevision('أضف فناء داخلي',demo);
+  assert.deepEqual(courtyard.meta.acs_apartment.courtyard.rect_m,courtyard.floors.level_0.courtyards[0].clear_rect);
+  // A straight approach only, not a turning-radius or road approval check.
+  const ops=warehouse.floors.ops.rooms, shell=ops.find(r=>r.id==='envelope');
+  assert.deepEqual(shell.rect,[4,12,112,56]);
+  const truckPlot=layoutOf(warehouse);
+  const gatesFor=(access,edge)=>truckPlot.gates.filter(g=>g.side===edge&&warehouse.site.features.some(f=>f.id===g.id&&f.access===access));
+  for(const room of ops)for(const dock of room.docks||[])for(let n=0;n<dock.count;n++){
+    const axis=room.rect[0]+dock.offset+n*dock.pitch;
+    assert.ok(gatesFor('truck',dock.edge).some(g=>inside(g,axis-dock.width/2,axis+dock.width/2)),room.id);
+    for(const f of warehouse.site.features.filter(f=>['garden','parking','planter','path'].includes(f.kind))){
+      const [x,z,w,d]=f.rect;
+      if(dock.edge==='N'?z<12:z+d>68)assert.ok(axis+1.3<=x||axis-1.3>=x+w,'clear 2.6 m path from gate to dock');
+    }
+  }
+  for(const door of shell.doors){
+    const side='EW'.includes(door.edge);
+    const edge=side?(door.offset<28?'N':'S'):door.edge;
+    const axis=side?(door.edge==='E'?118:2):shell.rect[0]+door.offset;
+    assert.ok(gatesFor('pedestrian',edge).some(g=>g.id==='gate_'+door.id&&inside(g,axis-.6,axis+.6)),door.id);
+    if(side)assert.ok(warehouse.site.features.some(f=>f.id==='link_'+door.id&&near(f.rect[1]+f.rect[3]/2,12+door.offset)));
+  }
+  console.log('PASS sample plots, safe revision, doors and docks aligned with 3D and exported plans');
   for(const authored of [false,true]){
     if(authored)selected.floors.level_1.rooms[0].space_id='authored-lobby';
     const serialized=JSON.stringify(selected);

@@ -304,12 +304,22 @@ async function openGuestWorkspace() {
     const apartment = model?.meta?.acs_apartment;
     const villa = model?.meta?.acs_sample?.kind === 'villa' ? model : null;
     const region = $('guestFacts');
-    region.hidden = !apartment && !villa;
+    const warehouse = model?.meta?.acs_warehouse;
+    const site = model?.site;
+    const demo = (apartment?.example_plot || warehouse?.example_plot) && site?.boundary_wall === true;
+    region.hidden = !apartment && !villa && !demo;
     // Review 2026-12-08 (FM-17): «1 أدوار» and «12 شقق»; the numbers agree with their nouns.
     const count = (k, [one, two, few, many]) => k === 1 ? one : k === 2 ? two : k % 100 >= 3 && k % 100 <= 10 ? k + ' ' + few : k + ' ' + many;
     region.textContent = apartment
       ? `المبنى ${apartment.width_m} × ${apartment.depth_m} م · ${count(apartment.occupied_levels, ['دور واحد', 'دوران', 'أدوار', 'دورًا'])} · ${count(apartment.units_total, ['شقة واحدة', 'شقتان', 'شقق', 'شقة'])}`
       : villa ? villaFacts(villa, count) : '';
+    if (demo) {
+      if (warehouse?.example_plot && Array.isArray(warehouse.building_rect)) {
+        const [, , w, d] = warehouse.building_rect;
+        region.textContent = `صالة التشغيل ${w} × ${d} م · التحميل للمركبات الخفيفة فقط`;
+      }
+      region.textContent += ` · أرض افتراضية للمثال ${site.w} × ${site.d} م مع سور وبوابات ومواقف`;
+    }
     $('guestCreate').hidden = namedDraft && Boolean(apartment);
     $('guestNewDraft').hidden = !$('guestCreate').hidden;
     $('guestRevise').hidden = !namedDraft || !apartment;

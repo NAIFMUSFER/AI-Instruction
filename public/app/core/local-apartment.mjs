@@ -446,8 +446,57 @@ function design(width,depth,levels,height,source,{entrance='N',courtyard=null}={
   return result;
 }
 
-export function apartmentSample() {
-  return design(20,25,3,3.4,'synthetic_sample');
+// Only the interactive sample has this hypothetical lot. The bare 20 × 25 m
+// shell remains available for existing projects and building-only previews.
+// All positions on the lot are absolute. Openings, lights, stairs and furniture
+// already use local room coordinates and must move exactly once with the room.
+const samplePlotVersion='acs.apartment-example-site/1';
+function placeApartmentSample(model) {
+  const a=model.meta.acs_apartment;
+  const w=30,d=35,front=7.5,back=2.5,side=5,edge=a.street_edge;
+  const turns=cardinalEdges.indexOf(edge), horizontal=turns%2===0;
+  const [dx,dz]={N:[side,front],E:[back,side],S:[side,back],W:[front,side]}[edge];
+  const move=r=>[round(r[0]+dx),round(r[1]+dz),r[2],r[3]];
+  for(const floor of Object.values(model.floors)) {
+    for(const room of floor.rooms) room.rect=move(room.rect);
+    for(const c of floor.courtyards||[]) {
+      c.rect=move(c.rect);
+      c.clear_rect=move(c.clear_rect);
+    }
+  }
+  if(a.courtyard) {
+    a.courtyard.rect_m=move(a.courtyard.rect_m);
+    a.courtyard.footprint_void_m=move(a.courtyard.footprint_void_m);
+  }
+  // Frontage follows the example's entrance on revision, leaving the lot's
+  // cardinal width/depth unchanged. Each three-bay bank has straight access.
+  const [width,depth]=horizontal?[w,d]:[d,w], mid=width/2;
+  const rect=(x,z,u,v)=>orientedRect([x,z,u,v],turns,width,depth);
+  const features=[];
+  function gate(id,name,x,length) {
+    const opening=rect(x,0,length,.2);
+    const i=horizontal?0:1, start=opening[i];
+    features.push({kind:'gate',id,name,rect:opening,edge,span:[start,round(start+length)]});
+  }
+  gate('pedestrian','بوابة المشاة',mid-1.2,2.4);
+  features.push({kind:'path',id:'walk',name:'ممشى المدخل',rect:rect(mid-1.2,.2,2.4,front-.2)});
+  for(const [i,x] of [mid-10.65,mid+2.25].entries()) {
+    gate('cars_'+i,'بوابة سيارات',x-.2,8.8);
+    features.push({kind:'parking',id:'parking_'+i,name:'مواقف السكان',rect:rect(x,.9,8.4,5.1),
+      bays:3,stalls:[0,1,2].map(n=>rect(x+2.8*n,.9,2.8,5.1))});
+    features.push({kind:'planter',id:'bed_'+i,name:'تشجير',
+      rect:rect(i?width-2.6:.6,1,2,depth-2)});
+  }
+  features.push({kind:'garden',id:'garden',name:'حديقة',rect:rect(3.5,depth-2.25,width-7,1.9)});
+  model.site={w,d,streets:[edge],boundary_wall:true,boundary_wall_h:2.4,features};
+  a.example_plot=samplePlotVersion;
+  a.assumptions.push('أرض افتراضية للمثال 30 × 35 م، عليها عمارة 20 × 25 م وسور بارتفاع 2.4 م وستة مواقف. الأبعاد للتوضيح وتخضع لمراجعة مختص.');
+  return model;
+}
+
+export function apartmentSample({withSite=false}={}) {
+  const model=design(20,25,3,3.4,'synthetic_sample');
+  return withSite?placeApartmentSample(model):model;
 }
 
 function normalize(text) {
@@ -1451,6 +1500,12 @@ export function apartmentFromRevision(text,currentModel) {
   // every descendant is still generated. User metadata is carried below.
   let baseline=design(existing.width,existing.depth,existing.levels,existing.height,prior.source,
     {courtyard:oldCourt,entrance:prior.street_edge});
+  if(prior.example_plot===samplePlotVersion && existing.width===20 && existing.depth===25) {
+    // Rebuild both sides of the manual-edit guard with the same authored lot.
+    // A hand-edited wall or gate still fails the strict comparison below.
+    placeApartmentSample(baseline);
+    placeApartmentSample(model);
+  }
   const roofLevels=currentModel.levels.filter(level=>level.kind==='roof');
   if(roofLevels.length) {
     if(roofLevels.some(level=>!level.auto)) unsupported('يتضمن المشروع سطحاً مؤلفاً يدوياً. احتفظ به أو ابدأ وصفاً جديداً للتوزيع.');

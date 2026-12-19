@@ -3073,7 +3073,7 @@ async function acsGenerateFromServer(){
 }
 document.getElementById('genLLM').onclick=acsGenerateFromServer;
 function showResidentialExample(){
-  const example=window.ACS.guest?apartmentSample():EXAMPLE;
+  const example=window.ACS.guest?apartmentSample({withSite:true}):EXAMPLE;
   return setModel(localGeneratedModel(example,{freshSample:true}));
 }
 // The visitor's first sample (owner 2026-12-11): the courtyard villa with its plot, wall,
@@ -3084,12 +3084,12 @@ function showVillaExample(){
 // A fresh copy of a sample as it is drawn, without showing it: an untouched sample saved on
 // this device is told apart from the visitor's own design by being equal to it.
 function sampleCopy(kind){
-  return localGeneratedModel(kind==='villa'?villaSample():apartmentSample(),{freshSample:true});
+  return localGeneratedModel(kind==='villa'?villaSample():apartmentSample({withSite:true}),{freshSample:true});
 }
 document.getElementById('loadExample').onclick=showResidentialExample;
 document.getElementById('loadWarehouse').onclick=()=>{
   statusEl.textContent='بناء مستودع تجارة إلكترونية 120×80 م…';
-  setModel(localGeneratedModel(warehouseModel(120,80,{clear:12}),{freshSample:true}));
+  setModel(localGeneratedModel(warehouseModel(120,80,{clear:12,exampleSite:Boolean(globalThis.ACS?.guest)}),{freshSample:true}));
 };
 
 /* لوحة الجوال: زر إظهار/إخفاء */

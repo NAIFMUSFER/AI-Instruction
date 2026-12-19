@@ -152,6 +152,22 @@ function inspectApartment(model,spec=CASES[0]){
   return {physicalUnits,levels:levelData,courtyard};
 }
 
+// The named example alone places the same shell on an illustrative lot.
+// First assert its plot and offsets, then use the full building-only owner
+// brief checks in local coordinates. A typed brief never takes this path.
+function inspectIllustrativeApartment(model){
+  const {site,meta:{acs_apartment:apartment}}=model;
+  assert.deepEqual([site.w,site.d,site.boundary_wall,site.boundary_wall_h],[30,35,true,2.4]);
+  assert.equal(site.features.filter(f=>f.kind==='gate').length,3);
+  assert.deepEqual([apartment.example_plot,apartment.width_m,apartment.depth_m],['acs.apartment-example-site/1',20,25]);
+  const shell=structuredClone(model);
+  shell.site={w:apartment.width_m,d:apartment.depth_m};
+  for(const floor of Object.values(shell.floors))for(const room of floor.rooms||[]){
+    room.rect[0]-=5;room.rect[1]-=7.5;
+  }
+  return inspectApartment(shell);
+}
+
 async function serve(context, denied){
   // The journey steps (public/app/core/journey.mjs) leave only from the official origin,
   // which the live run is: this browser sends Global Privacy Control, so the page sends
@@ -677,7 +693,7 @@ async function checkedViewport(browser,width,spec){
     if(spec.baseline){
       step('separate_example');await page.goto(origin+'/?guest=1&example=apartment-20x25');await ready(page);
       assert.equal(await page.evaluate(()=>window.ACS_AUTH.storageScope()),'acs_guest_apartment_20x25_v2');
-      inspectApartment(await page.evaluate(()=>window.ACS.exportModel()));
+      inspectIllustrativeApartment(await page.evaluate(()=>window.ACS.exportModel()));
     }
     assert.deepEqual(denied,[]);assert.deepEqual(errors,[]);
     report.forbiddenRequests=denied.length;report.result='PASS';return report;
