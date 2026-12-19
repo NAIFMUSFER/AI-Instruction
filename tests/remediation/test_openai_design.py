@@ -37,6 +37,18 @@ class Transport(unittest.TestCase):
         with self.assertRaises(OA.Unavailable):
             OD.request("س" * 60000)
 
+    def test_job_can_only_reduce_the_openai_allowance(self):
+        brief = "أريد فيلا من دورين على أرض ٢٠ × ٢٥"
+        self.assertIn("5.5 m perpendicular", OD.request(brief)["instructions"])
+        limited = OD.request(brief, max_cents=53)
+        self.assertLessEqual((len(OA.encode(limited)) + 2048)*8 + limited["max_output_tokens"]*40, 530000)
+        self.assertLess(limited["max_output_tokens"], OD.request(brief)["max_output_tokens"])
+        with self.assertRaises(OD.PlanError):
+            OD.request(brief, max_cents=2)
+        for invalid in (True, 81, "80", 0):
+            with self.assertRaises(OD.PlanError):
+                OD.DW.design_command({"brief": brief, "openai_max_cents": invalid, "confirmed": True})
+
     def test_deltas_do_not_duplicate_content(self):
         data = {"status": "completed", "usage": {"input_tokens": 124, "output_tokens": 68},
                 "output": [{"type": "message", "content": [{"type": "output_text", "text": "{}"}]}]}
@@ -110,6 +122,28 @@ class Design(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(row["revision_id"], "plan_designed")
         self.assertTrue(row["checkpoint"]["files_error"])
         self.assertEqual(self.api.sent, [])
+
+    async def test_restart_preserves_a_saved_revision_and_does_not_replay_payment(self):
+        row = {"id": fixture.JOB, "project_id": fixture.PROJECT, "created_by": fixture.ACTOR,
+               "state": "RUNNING", "worker_id": "old", "phase": "SAVING",
+               "checkpoint": {"kind": "designer", "session_id": "oai_old", "cost_cents": 27}}
+        with patch.object(OD.DW, "_age_s", return_value=321), patch.object(OD.DW, "_patch"), \
+                patch.object(OD.DW, "_saved_by_job", return_value="plan_saved"), \
+                patch.object(OD.DW, "_settle") as settle, patch.object(OA, "respond") as paid:
+            current = OD.DW.advance(self.table, fixture.PROJECT, fixture.ACTOR, row)
+            self.assertEqual(current["revision_id"], "plan_saved")
+            self.assertTrue(current["checkpoint"]["files_error"])
+            self.assertEqual(settle.call_args.args[-1], 27)
+            paid.assert_not_called()
+        self.assertEqual(self.api.sent, [])
+
+    async def test_rebuild_requires_a_job_owned_revision(self):
+        row = {"id": fixture.JOB, "project_id": fixture.PROJECT, "created_by": fixture.ACTOR,
+               "state": "FAILED", "phase": "SAVING", "error_code": "PROVIDER_OUTCOME_UNKNOWN",
+               "checkpoint": {"kind": "designer", "session_id": "oai_old"}}
+        with patch.object(OD.DW, "_saved_by_job", return_value=None), patch.object(OD, "_render") as render:
+            self.assertFalse(OD.rebuild(self.table, row))
+            render.assert_not_called()
 
     async def test_storage_round_trip(self):
         objects = {}
