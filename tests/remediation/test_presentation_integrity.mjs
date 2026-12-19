@@ -4,6 +4,7 @@ import * as T from 'three';
 import {boardPins} from '../../public/app/ui/guest-floor-plan.mjs';
 import {boardFurnishings,furnitureDetails} from '../../public/app/ui/presentation-board.mjs';
 import {createStaging} from '../../public/app/render/staging.mjs';
+import {createSiteBand} from '../../public/app/render/site-band.mjs';
 import {gradeLevel,siteBandLayout} from '../../public/app/core/site-plan.mjs';
 
 const anchors=[
@@ -46,10 +47,34 @@ for(const gate of [{edge:'E',span:[8,9]},{edge:'E',span:[16,26]},{edge:'E',x:13,
   assert.equal(bad.wall.length,0);
 }
 assert.deepEqual(site,saved);
+const terraced=siteBandLayout({w:20,d:25,features:[
+  {kind:'deck',rect:[2,16,12,8]},{kind:'pool',rect:[3,17,8,4]},
+  {kind:'deck',rect:[1,1,3,3],h:.45},{kind:'planter',rect:[15,5,3,6]}
+]});
+const band=createSiteBand(terraced,{ground:-.15});
+const part=k=>band.group.children.find(c=>c.userData.sitePart===k);
+const top=(k,i)=>{const m=new T.Matrix4();part(k).getMatrixAt(i,m);return m.elements[13]+m.elements[5]/2;};
+const water=part('water');
+assert.ok(water.position.y>top('wood',0)&&water.position.y<top('coping',0),'water visible above its deck, below rim');
+assert.ok(water.position.y<top('wood',1),'unrelated raised deck does not lift water');
+assert.deepEqual([water.position.x,water.position.z,water.geometry.parameters.width,water.geometry.parameters.height],[7,19,8,4]);
+assert.equal(part('leaf').count,1);
+assert.ok(part('leaf').material.vertexColors&&part('leaf').geometry.getAttribute('color').count>100);
+assert.ok(band.triangles<2000);
+band.dispose();
+console.log('PASS rear pool remains visible above its original deck, foliage stays instanced');
 const lot=siteBandLayout({w:20,d:25,features:[{kind:'parking',rect:[1,1,6,5],
   stalls:[[1,1,3.5,5],[4.5,1,2.5,5]]}]});
 assert.deepEqual(lot.lines.map(r=>r[0]+.05),[1,4.5,7]);
 assert.deepEqual(lot.cars.map(c=>c.x),[2.75,5.75]);
+const paved=siteBandLayout({w:20,d:25,features:[
+  {kind:'paving',name:'موقف سيارة',rect:[1,1,2.5,5.5],stalls:[[1,1,2.5,5.5]]},
+  {kind:'paving',name:'مواقف السيارات',rect:[5,1,2.5,5.5],stalls:[{rect:[5,1,2.5,5.5]}]},
+  {kind:'paving',name:'مواقف الشاحنات',rect:[8,1,12,18],use:'parking',stalls:3},
+  {kind:'paving',name:'ممشى إلى موقف السيارة',rect:[1,7,1,4]}
+]});
+assert.deepEqual(paved.cars.map(c=>c.x),[2.25,6.25]);
+assert.equal(paved.drawn.paving,2);
 assert.deepEqual(siteBandLayout({w:20,d:25,features:[{kind:'pedestrian',name:'وصلة الموقف',rect:[3,20,6,1.5]}]}).drawn,{paving:1});
 console.log('PASS the gate spans, paths and planted areas of older drawings survive; no piers block an opening');
 

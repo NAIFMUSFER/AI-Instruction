@@ -15,8 +15,15 @@ const KIND = [
   ['porch', /porch|مصطبة/i], ['yard', /courtyard|yard|truck_court|فناء|حوش/i], ['paving', /paving|path|walk|pedestrian|driveway|ممر|ممشى|بلاط/i],
 ];
 export function siteKind(feature) {
+  // A measured bay can sit on a paved feature. Read the same parking
+  // and exclusion words as acs_site_features.parking before the finish.
+  const tag=[feature?.kind,feature?.type,feature?.role,feature?.name,feature?.id,feature?.use]
+    .filter(v=>typeof v==='string').join(' ').replace(/[أإآٱ]/g,'ا').replaceAll('ـ','');
+  const vehicle=/park|carport|garage|stall|موقف|مواقف|كراج|جراج/i.test(tag);
+  const excluded=/شاحن|truck|lorry|رافع|forklift|charg|شحن|انتظار|aisle|drive|lane/i.test(tag);
+  if(vehicle&&!excluded&&(Array.isArray(feature?.stalls)&&feature.stalls.length||feature?.bays===1))return 'parking';
   for (const value of [feature?.kind, feature?.role, feature?.name, feature?.id]) {
-    for (const [kind, re] of KIND) if (re.test(String(value || ''))) return kind;
+    for (const [kind, re] of KIND) if (re.test(String(value || ''))) return kind==='parking'&&excluded?'paving':kind;
   }
   return null;
 }
@@ -52,6 +59,7 @@ export function siteBandLayout(site, rooms = []) {
     ...list('garden').filter(f=>rectOf(f)&&!/fountain|tank|نافور|خزان/i.test([f.kind,f.role,f.name].join(' ')))
       .map(f=>({...f,kind:siteKind(f)||'garden'})),
     ...list('paths').map(f=>({...f,kind:'paving'})),...list('features'),
+    ...list('parking').map(f=>({...f,kind:'parking'})),
     ...list('gates').map(f=>({...f,kind:'gate'}))
   ];
   const out = {plot, wall: [], piers: [], gates: [], surfaces: [], pools: [], trees: [], shrubs: [], cars: [], lines: [], drawn: {}, skipped: []};
@@ -128,8 +136,9 @@ export function siteBandLayout(site, rooms = []) {
     if (kind === 'paving') { out.surfaces.push({kind: 'paving', rect: rect.slice(), top: .035, floor}); continue; }
     if (kind === 'parking') {
       // Saved site surveys may supply the stall rectangles rather than a count.
-      const bays = Array.isArray(f.stalls) && f.stalls.length && f.stalls.length <= 200 &&
-        f.stalls.every(r => rectOf({rect: r}) && r[0] >= x && r[1] >= z && r[0]+r[2] <= x+rw+.001 && r[1]+r[3] <= z+rd+.001) ? f.stalls : null;
+      const boxes=Array.isArray(f.stalls)&&f.stalls.length<=200?f.stalls.map(s=>s?.rect??s):[];
+      const bays = boxes.length && boxes.every(r => rectOf({rect: r}) &&
+        r[0] >= x-1e-6 && r[1] >= z-1e-6 && r[0]+r[2] <= x+rw+1e-6 && r[1]+r[3] <= z+rd+1e-6) ? boxes : null;
       if(Array.isArray(f.stalls)&&f.stalls.length&&!bays){
         out.skipped.push(String(f.id||f.name||'parking'));
         continue;
