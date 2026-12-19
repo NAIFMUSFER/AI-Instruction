@@ -421,6 +421,14 @@ script that builds building.json, report.md, program.json, checks.json alike).
    the sky: the windows of the rooms around it are on a facade, it needs no
    door, and above the ground storey it has no floor. Floor that no room
    covers blocks the owner's approval («فراغ داخل المبنى لا تغطيه أي غرفة»).
+   On a new standalone building with its own plot, propose a 2.4 m perimeter
+   wall by default when there is space and safe street access. State this
+   design assumption in Arabic. Respect a stated height, an open plot, an
+   open storefront or forecourt, and existing drawings. Never apply a default
+   wall to an uploaded drawing, an interior fit-out or a unit in a larger building.
+   Keep access clear across every front parking bay, pedestrian path, service
+   entrance and fire exit. A wall without measured access is unacceptable.
+   If that cannot be done, explain the missing access in meta.assumptions.
    If a perimeter wall is requested, set site.boundary_wall=true and
    site.boundary_wall_h in metres. Keep pedestrian, car and truck access
    open at their actual locations: for each gate give site.features a

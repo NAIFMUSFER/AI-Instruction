@@ -55,6 +55,170 @@ const el=(tag,text,parent,cls)=>{const n=document.createElement(tag);if(text!=nu
 const phone=()=>innerWidth<=820;
 const find=([key,up])=>{const n=key.startsWith('.')?document.querySelector('#designWorkspace '+key):$(key);return up?n?.closest(up):n;};
 
+// Only suggest openings where a measured arrival actually meets a stated
+// street. Contiguous parking stalls share one clear opening. Keep gaps.
+export function arrivalOpenings(site){
+  const sides=new Set((Array.isArray(site.streets)?site.streets:[]).map(v=>String(v?.side||v).toUpperCase()[0]));
+  const parts=[];
+  for(const f of site.features||[]){
+    if(!Array.isArray(f?.rect)||f.rect.length!==4||!f.rect.every(Number.isFinite))continue;
+    const [x,z,w,d]=f.rect,kind=String(f.kind||'').toLowerCase();
+    const use=/^(parking|parking_stall|carport|driveway)$/.test(kind)?'vehicle':/^(path|footpath|walkway)$/.test(kind)?'person':null;
+    if(!use||w<=0||d<=0)continue;
+    const edges=[['N',z,x,w],['S',site.d-z-d,x,w],['W',x,z,d],['E',site.w-x-w,z,d]]
+      .filter(([e,gap])=>sides.has(e)&&Math.abs(gap)<=.2);
+    if(edges.length!==1)continue;
+    const [edge,,start,length]=edges[0],limit=/^[NS]$/.test(edge)?site.w:site.d;
+    if(start<.2||start+length>limit-.2)continue;
+    parts.push({edge,start,end:start+length,use});
+  }
+  const result=[];
+  for(const p of parts.sort((a,b)=>a.edge.localeCompare(b.edge)||a.start-b.start)){
+    const prev=result.at(-1);
+    if(prev?.edge===p.edge&&prev.end+.001>=p.start){
+      prev.end=Math.max(prev.end,p.end);
+      if(p.use!==prev.use)prev.use='service';
+    }else result.push(p);
+  }
+  return result.slice(0,16).map(({edge,start,end,use})=>({edge,start:Math.floor(start*100+.0001)/100,
+    width:(Math.ceil(end*100-.0001)-Math.floor(start*100+.0001))/100,use}));
+}
+
+// The existing design stays untouched until the member confirms a new draft.
+// Positions are offsets on the actual plot, measured from west or north.
+function boundaryEditor(model,revision,workspace){
+  const site=model.site,w=Number(site.w),d=Number(site.d);
+  const dialog=el('dialog','',document.body);dialog.dir='rtl';dialog.id='mpBoundaryEditor';
+  dialog.setAttribute('aria-label','إضافة سور للأرض');
+  Object.assign(dialog.style,{width:'min(530px,95vw)',maxWidth:'95vw',boxSizing:'border-box',border:'1px solid #a3b6ad',borderRadius:'18px',
+    padding:'16px',background:'#fffdf8',color:'#193c36',margin:'auto',maxHeight:'92dvh',overflow:'auto'});
+  function row(parent){
+    const div=el('div',null,parent);
+    Object.assign(div.style,{display:'flex',alignItems:'center',flexWrap:'wrap',justifyContent:'space-between',gap:'8px',marginBottom:'10px'});
+    return div;
+  }
+  function field(tag,parent,text){
+    const node=el(tag,text,parent);
+    Object.assign(node.style,{background:'#fff',color:'#193c36',padding:'7px',border:'1px solid #b7c8c1',borderRadius:'10px',minHeight:'44px',maxWidth:'100%'});
+    if(tag==='button')node.type='button';
+    return node;
+  }
+  const header=row(dialog);
+  el('strong','سور الأرض والبوابات',header);
+  const close=field('button',header,'إغلاق');close.onclick=()=>dialog.close();
+  const sides={N:'الشمال',S:'الجنوب',E:'الشرق',W:'الغرب'};
+  const street=(Array.isArray(site.streets)?site.streets:[]).map(v=>String(v?.side||v).toUpperCase()[0]).find(s=>Object.hasOwn(sides,s));
+  el('p','أرض '+w+' × '+d+' م. السور داخل حدودها بسماكة ٢٠ سم. راجع القيم المقترحة ومسارات الدخول قبل الحفظ.',dialog);
+  const canvas=el('canvas',null,dialog);canvas.width=780;canvas.height=468;
+  Object.assign(canvas.style,{width:'100%',height:'auto',background:'#f5f3ed',borderRadius:'12px'});
+  canvas.setAttribute('aria-label','معاينة السور والبوابات على حدود الأرض');
+  el('p','الأخضر للسور والبرتقالي للفتحات. الرمادي للمبنى والأزرق للمواقف والبنفسجي للممرات. تُحفظ البوابات القائمة.',dialog);
+  const number=(box,title,value)=>{
+    const label=el('label',title,box),input=field('input',label);
+    input.type='number';input.inputMode='decimal';input.min='.01';input.step='.01';input.value=String(value);input.dir='ltr';
+    Object.assign(input.style,{display:'block',width:'86px'});input.oninput=draw;return input;
+  };
+  const top=row(dialog),height=number(top,'ارتفاع السور بالمتر',2.4);height.max='6';
+  const add=field('button',top,'+ فتحة بوابة');
+  const holder=el('div',null,dialog),entries=[];
+  const message=el('p','',dialog);message.setAttribute('role','status');
+  const bottom=row(dialog),save=field('button',bottom,'حفظ السور في مسودة جديدة');
+  Object.assign(save.style,{background:'#174e42',color:'white',width:'100%'});
+  const original=[...(site.features||[]).filter(f=>/gate|بوابة/i.test(f.kind+' '+f.name)),...(site.gates||[])];
+  function inserted(){
+    return entries.map(e=>({edge:e.side.value,use:e.use.value,start:e.start.valueAsNumber,width:e.width.valueAsNumber}));
+  }
+  function draw(){
+    const c=canvas.getContext('2d'),s=Math.min(610/w,350/d),x=(780-w*s)/2,z=(468-d*s)/2;
+    c.clearRect(0,0,780,468);
+    function fill(rect,colour){
+      if(!Array.isArray(rect)||rect.length!==4||!rect.every(Number.isFinite))return;
+      c.fillStyle=colour;c.fillRect(x+rect[0]*s,z+rect[1]*s,rect[2]*s,rect[3]*s);
+    }
+    fill([0,0,w,d],'white');
+    const level=model.levels?.find(l=>l.index===0);
+    for(const room of model.floors?.[level?.template]?.rooms||[])fill(room.rect,'#cac9c2');
+    for(const f of site.features||[]){
+      if(/parking|موقف/i.test(f.kind+' '+f.name))fill(f.rect,'#bdd9f0');
+      if(/^(path|walkway|footpath)$/.test(f.kind))fill(f.rect,'#d7c7e4');
+    }
+    c.strokeStyle='#22574c';c.lineWidth=9;c.strokeRect(x,z,w*s,d*s);
+    c.textAlign='center';c.font='26px sans-serif';
+    for(const [key,a,b] of [['N',390,34],['S',390,449],['W',x-47,244],['E',780-x+47,244]]){
+      c.fillStyle=key===street?'#96541f':'#245a4c';c.fillText(sides[key]+(key===street?' · شارع':''),a,b,a===390?330:80);
+    }
+    const line=(edge,start,width)=>{
+      const horizontal=edge==='N'||edge==='S',a=x+(edge==='E'?w:horizontal?start:0)*s,b=z+(edge==='S'?d:horizontal?0:start)*s;
+      c.strokeStyle='#d58234';c.lineWidth=14;c.beginPath();c.moveTo(a,b);c.lineTo(a+(horizontal?width*s:0),b+(horizontal?0:width*s));c.stroke();
+    };
+    const placed=[];
+    let problem='';
+    for(const g of original){
+      const r=g.rect,edge=String(g.edge||'').toUpperCase()[0];
+      if(!Object.hasOwn(sides,edge))continue;
+      const j=edge==='N'||edge==='S'?0:1;
+      const start=g.span?.[0]??r?.[j]??(g.x??g.z??g.offset)-(g.width??g.width_m)/2,width=g.span?g.span[1]-start:r?.[j+2]??g.width??g.width_m;
+      if(Number.isFinite(start+width)){line(edge,start,width);placed.push({edge,start,width});}
+    }
+    for(const g of inserted()){
+      const {edge,start,width}=g;
+      if(!Object.hasOwn(sides,edge)||!Number.isFinite(start+width)||width<=0||start<.2||start+width>(/^[NS]$/.test(edge)?w:d)-.2){
+        problem='حدّد الضلع والعرض واترك ٢٠ سم على الأقل عند كل ركن.';continue;
+      }
+      if(placed.some(p=>p.edge===edge&&p.start<=start+width&&start<=p.start+p.width))problem='اترك مسافة بين فتحات البوابات.';
+      placed.push(g);line(edge,start,width);
+    }
+    if(!height.checkValidity()||!(height.valueAsNumber>0))problem='أدخل ارتفاعًا أكبر من صفر وحتى ٦ م.';
+    if(!entries.length&&!original.length)problem='أضف بوابة للوصول من الشارع.';
+    message.textContent=problem||'مجاني. ستبقى النسخة الحالية محفوظة، وتحتاج المسودة مراجعة واعتمادًا.';
+    save.disabled=!!problem;
+    add.disabled=entries.length>=16;
+  }
+  function gate(proposed){
+    const box=el('fieldset',null,holder);Object.assign(box.style,{padding:'8px',minWidth:'0',border:'1px solid #d6ded8',borderRadius:'12px',marginBottom:'10px'});
+    const pick=(p,name,options)=>{
+      const select=field('select',p);select.setAttribute('aria-label',name);
+      for(const [value,label]of Object.entries(options)){const opt=el('option',label,select);opt.value=value;}
+      select.onchange=draw;return select;
+    };
+    const line=row(box),use=pick(line,'نوع البوابة',{person:'مشاة',vehicle:'سيارات',service:'خدمة'});
+    const side=pick(line,'ضلع البوابة',{'':'اختر الضلع',...sides});side.value=street||'';
+    const remove=field('button',line,'حذف');
+    const coords=row(box),start=number(coords,'بداية الفتحة (م)',''),width=number(coords,'عرض الفتحة (م)',1.5);
+    if(proposed){use.value=proposed.use;side.value=proposed.edge;start.value=proposed.start;width.value=proposed.width;}
+    const hint=el('small','',box);
+    function explain(){
+      hint.textContent=side.value?(/^[NS]$/.test(side.value)?'قِس البداية من الركن الغربي باتجاه الشرق.':'قِس البداية من الركن الشمالي باتجاه الجنوب.'):'اختر جهة الدخول أولًا.';
+      draw();
+    }
+    const data={use,side,start,width};entries.push(data);
+    remove.onclick=()=>{entries.splice(entries.indexOf(data),1);box.remove();draw();};
+    side.onchange=explain;
+    use.onchange=()=>{width.value=use.value==='person'?'1.5':'4';draw();};
+    explain();
+  }
+  add.onclick=()=>gate();
+  const proposed=original.length?[]:arrivalOpenings(site);
+  if(proposed.length){
+    el('small','اقترحنا فتحات بمحاذاة المواقف والممرات على الشارع. أضف مدخل المشاة أو الخدمة إن لم يظهر.',holder);
+    proposed.forEach(gate);
+  }else if(!original.length)gate();else draw();
+  save.onclick=()=>{
+    draw();if(save.disabled)return;
+    const body={action:'add_boundary',expected_head:revision,confirmed:true,height:height.valueAsNumber,gates:inserted()};
+    const v=workspace.view();
+    if(v.busy||v.pending||v.state?.head!==revision||v.state?.revision_id!==revision||model!==A().exportModel())return;
+    dialog.close();
+    workspace.boundary(async(api,render,show,status)=>{
+      const data=await api(body);
+      await render(data);
+      status('حُفظ السور في مسودة جديدة. راجع مسارات المشاة والسيارات والفتحات قبل الاعتماد.');
+      await show(data.head);
+    });
+  };
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});dialog.showModal();close.focus();
+}
+
 // studio(): the member's studio (ui/member-studio.mjs memberStudio), read when it is used.
 export function createMemberPanel(studio){
   let panel=null,tab=null,moved=[],sections={},stepWatch=null,followed=null,drawn='',photoKey='',photoBar=null,onConfig,scale=1,chosen=false;
@@ -78,6 +242,9 @@ export function createMemberPanel(studio){
     body.prepend(panel);
     const line=el('p','',panel,'note mp-shown');line.id='mpShown';line.tabIndex=-1;
     el('div',null,panel,'mp-status').id='mpStatus';
+    const boundary=el('button','إضافة سور وبوابات',panel,'cw-quiet');
+    boundary.id='mpBoundary';boundary.type='button';boundary.hidden=true;
+    boundary.onclick=()=>boundaryEditor(A().exportModel(),shownView().revision,bridge());
     for(const [key,title] of SECTIONS){
       const box=el('details',null,panel,'mp-sec');box.dataset.sec=key;box.id='mpSec-'+key;box.setAttribute('name','acsMember');
       const summary=el('summary',null,box);el('span',title,summary,'mp-title');
@@ -182,6 +349,12 @@ export function createMemberPanel(studio){
     const issues=[...($('cwIssues')?.children||[])];
     const fix=issues.filter(li=>li.dataset.severity==='fix').length,info=issues.filter(li=>li.dataset.severity==='info').length;
     sections.review.badge.textContent=[fix?'يحتاج إصلاحًا: '+fix:'',info?'للعلم: '+info:''].filter(Boolean).join(' · ');
+    const model=A().exportModel?.(),site=model?.site;
+    const boundary=$('mpBoundary');
+    boundary.hidden=!(shown&&shown.revision===selected?.id&&shown.revision===data?.head&&site?.w>0&&site?.d>0
+      &&!data?.plan_source&&!model.meta?.acs_plan_source&&site.boundary_wall!==true
+      &&(!site.boundary_wall_h||site.boundary_wall===false)&&bridge()?.boundary);
+    boundary.disabled=!!v?.busy||!!v?.pending;
     const extra=$('mpModelFile');if(extra)extra.disabled=!!v?.busy||!selected?.approved;
     if(!selected?.approved)followed=null;
     if(shown&&selected?.approved&&!v?.busy&&!v?.pending&&!(shown.revision===selected.id&&!shown.draft)&&followed!==selected.id){

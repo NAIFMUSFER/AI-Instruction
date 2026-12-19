@@ -136,3 +136,10 @@ console.log('PASS explicit units, changing scope, later free text, conflicting a
   assert.equal(reviewBrief(text.replace('وثلاث','وأربع')).stale.id,'villaBedrooms');
   assert.equal(reviewBrief(text.replace('فيلا','عمارة')).conflict.includes('قرار سابق'),true);
 }
+
+for(const type of ['استراحة','مسجد','مدرسة','فندق','فرع بنك','معرض سيارات','ورشة سيارات','مبنى مكاتب','مطعم','قاعة مناسبات']){
+  assert.ok(questions(type+' على أرض ٣٠ × ٤٠ م').includes('boundary'),type);
+  assert.ok(!questions(type+' على أرض مفتوحة بدون سور').includes('boundary'));
+}
+assert.ok(!questions('مطعم داخل مجمع تجاري').includes('boundary'));
+console.log('PASS perimeter choice for standalone plots across the building catalogue');

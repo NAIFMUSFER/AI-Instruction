@@ -85,7 +85,7 @@ def edit_preview(ws, revision, history):
     current, previous = _counts(model), _counts(old)
     if current is None or previous is None:
         return None
-    if not designer and current == previous and not _FITOUT.search(str(revision.note)):
+    if not designer and current == previous and not _FITOUT.search(str(revision.note)) and not str(revision.note).startswith("إضافة سور "):
         return None
     added, removed = current - previous, previous - current
     result = dict(revision_id=revision.id, model_hash=revision.model_hash,

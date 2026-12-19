@@ -2102,6 +2102,9 @@ class WorkspaceMiddleware:
             elif action == "edit_geometry":
                 _actor_hour(actor_id, "edit")
                 result = await asyncio.to_thread(SERVICE.edit_geometry, store, project_id, actor_id, command)
+            elif action == "add_boundary":
+                _actor_hour(actor_id, "edit")
+                result = await asyncio.to_thread(SERVICE.add_boundary, store, project_id, actor_id, command)
             elif action == "set_roof":
                 result = await asyncio.to_thread(SERVICE.set_roof, store, project_id, actor_id, command)
             elif action == "complete_openings":

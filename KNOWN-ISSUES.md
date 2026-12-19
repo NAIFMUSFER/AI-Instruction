@@ -2716,14 +2716,14 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **62,398 B** |
-| first-party JavaScript, all modules | **4,687,859 B in 110 modules** |
-| account/sign-in entry (static modules + boot) | **1,367,550 B** |
-|   of which core modules | **1,271,755 B in 45 modules** |
+| first-party JavaScript, all modules | **4,699,567 B in 110 modules** |
+| account/sign-in entry (static modules + boot) | **1,379,258 B** |
+|   of which core modules | **1,283,463 B in 45 modules** |
 | additional when the local guest studio is entered | **2,438,605 B in 45 modules** |
 | 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **574,722 B in 13 modules** |
 | optional panels, after local studio entry | **483,624 B in 6 modules** |
-| share of first-party JS deferred from account entry | **70.8 %** |
-| largest single module | **307,032 B of a 307,200 B cap** |
+| share of first-party JS deferred from account entry | **70.7 %** |
+| largest single module | **307,110 B of a 307,200 B cap** |
 
 Local guest studio modules, in load order:
 

@@ -25,7 +25,7 @@ MAX_OBJECT_ACTIONS = 256
 _REMOVABLE_OBJECT_KINDS = frozenset({"column", "railing", "plant", "planter"})
 _OPTIONAL_TYPOLOGY_COMPARISON_ACTIONS = frozenset({
     "remove_object", "set_room_lock", "replace_semantic_locks", "restore",
-    "chat_edit", "edit_geometry", "set_roof", "complete_openings", "accept_design_value",
+    "chat_edit", "edit_geometry", "add_boundary", "set_roof", "complete_openings", "accept_design_value",
     "accept_room_finding", "clear_sizes_version", "close_voids", "ensuite_version",
     "stair_door_version", "accept_repair",
 })

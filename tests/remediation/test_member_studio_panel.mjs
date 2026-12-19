@@ -101,3 +101,16 @@ console.log('PASS member studio panel words and versions');
   }
   console.log('PASS: the edited view uses only a matching, complete draft');
 }
+
+{
+ const {arrivalOpenings}=await import('../../public/app/ui/member-studio-panel.mjs');
+ const site={w:24,d:29,streets:[{side:'E'}],features:[
+  {kind:'parking',rect:[18.5,2,5.5,2.6]},{kind:'parking',rect:[18.5,4.6,5.5,2.6]},
+  {kind:'path',rect:[19,10.5,5,1.5]},{kind:'path',rect:[.3,3,5,2]},
+  {kind:'parking',rect:[3,0,2.7,5.5]},{kind:'path',rect:[23.5,0,.5,1.5]}]};
+ const orig=structuredClone(site);
+ assert.deepEqual(arrivalOpenings(site),[{edge:'E',start:2,width:5.2,use:'vehicle'},{edge:'E',start:10.5,width:1.5,use:'person'}]);
+ assert.deepEqual(arrivalOpenings({...site,streets:[]}),[]);
+ assert.deepEqual(site,orig);
+ console.log('PASS perimeter suggestions follow the stated street and measured approach widths');
+}

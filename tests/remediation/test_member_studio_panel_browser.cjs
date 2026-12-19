@@ -388,6 +388,30 @@ async function designerCase(page,press,ctx){
  ctx.shots.push(await shot(page,'designer-photo-'+width));
  assert.deepEqual(ctx.workspaceActions.filter(a=>!READS.has(a)),[],'nothing written');
  assert.deepEqual(await stats(ctx.backend),paid,'nothing paid started');
+ if(ctx.phone){
+  await press('#mpBoundary');
+  const editor=page.locator('#mpBoundaryEditor');
+  assert.ok(await editor.evaluate(d=>d.scrollWidth<=d.clientWidth+1));
+  if(!await editor.locator('fieldset').count())await editor.getByText('+ فتحة بوابة').tap();
+  const gate=editor.locator('fieldset').first();
+  await gate.locator('select[aria-label="ضلع البوابة"]').selectOption('N');
+  await gate.locator('input').first().fill('999');
+  const submit=editor.getByText('حفظ السور في مسودة جديدة');
+  assert.ok(await submit.isDisabled());
+  await gate.locator('input').first().fill('3');
+  assert.ok(await submit.isEnabled());
+  ctx.shots.push(await shot(page,'wall-preview-'+width));
+  await submit.tap();
+  await page.waitForFunction(id=>window.ACS?.memberStudioState?.().revision!==id&&window.ACS?.memberStudioState?.().edited,revision,{timeout:40000});
+  const after=await workspace(page,{action:'state'});
+  assert.notEqual(after.head,revision);
+  const current=await page.evaluate(()=>window.ACS.exportModel().site);
+  assert.ok(current.boundary_wall&&current.boundary_wall_h===2.4);
+  assert.ok(current.features.some(g=>g.kind==='gate'&&g.edge==='N'&&g.span[0]===3));
+  assert.deepEqual(ctx.workspaceActions.filter(a=>!READS.has(a)),['add_boundary']);
+  assert.deepEqual(await stats(ctx.backend),paid,'the new perimeter needs no paid call');
+  ctx.shots.push(await shot(page,'wall-draft-'+width));
+ }
  if(ctx.phone)await page.evaluate(()=>window.ACS.setProjectPanelOpen(false));
  await press('#memberBack');
  await page.waitForFunction(()=>window.ACS.memberStudioState().open===false&&!document.getElementById('designWorkspace').hidden);
