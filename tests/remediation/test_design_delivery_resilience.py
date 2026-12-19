@@ -3,6 +3,7 @@ import asyncio
 import json
 import threading
 import unittest
+import uuid
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
@@ -133,6 +134,18 @@ class Delivery(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(OD.DW.designs_counted(self.table, fixture.ACTOR), 1)
         self.paid.assert_not_called()
         self.assertEqual((len(self.table.rows), len(H.SPEND.MEMORY.rows), self.limiter.calls), (1, 1, ["gen"]))
+
+    def test_failed_starts_cannot_hide_counted_trial_designs_after_the_first_page(self):
+        stopped = [{"id": str(uuid.UUID(int=i)), "error_code": "DESIGNER_START_FAILED"} for i in range(1, 51)]
+        counted = [{"id": str(uuid.UUID(int=i)), "error_code": None} for i in (51, 52)]
+        with patch.object(self.table, "_request", side_effect=[stopped, counted]) as read:
+            self.assertEqual(OD.DW.designs_counted(self.table, fixture.ACTOR), 2)
+        self.assertIn("order=id.asc", read.call_args_list[0].args[1])
+        self.assertIn("&id=gt." + stopped[-1]["id"], read.call_args_list[1].args[1])
+        with patch.object(self.table, "_request", side_effect=[stopped, stopped]):
+            with self.assertRaises(H.PlanError) as refused:
+                OD.DW.designs_counted(self.table, fixture.ACTOR)
+        self.assertEqual(refused.exception.code, "STORE_UNAVAILABLE")
 
     async def test_lost_backup_checkpoint_reattaches_the_existing_managed_session_without_spending_twice(self):
         self.paid.side_effect = OA.Unavailable("http_429")

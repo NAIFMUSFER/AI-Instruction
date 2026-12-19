@@ -299,13 +299,27 @@ def designs_counted(store, actor_id, now=None):
     counted, nor a run the provider stopped on its side (live 2026-11-30, credit
     ran out after 915 s). Read through the owner's own RLS."""
     since = limit_window_start(now).strftime("%Y-%m-%dT%H:%M:%SZ")
-    rows = store._request("GET", "/rest/v1/acs_workspace_jobs?created_by=eq." + actor_id
-                          + "&checkpoint->>kind=eq." + KIND + "&checkpoint->>session_id=not.is.null"
-                          + "&created_at=gte." + since
-                          + "&select=id,error_code,provider_failure:checkpoint->>provider_failure&limit=50")
-    if not isinstance(rows, list):
-        raise PlanError("STORE_UNAVAILABLE", "تعذّر التحقق من حصة التصميم. حاول لاحقًا.")
-    return sum(1 for r in rows if not _provider_stopped(r))
+    # A page full of provider stops cannot hide a later accepted session.
+    # Scan in stable primary-key order only until the allowance is exhausted.
+    query = ("/rest/v1/acs_workspace_jobs?created_by=eq." + actor_id
+             + "&checkpoint->>kind=eq." + KIND + "&checkpoint->>session_id=not.is.null"
+             + "&created_at=gte." + since
+             + "&select=id,error_code,provider_failure:checkpoint->>provider_failure&order=id.asc&limit=50")
+    used, cap, after = 0, per_account_limit(), ""
+    while True:
+        rows = store._request("GET", query + ("&id=gt." + after if after else ""))
+        if not isinstance(rows, list) or any(not isinstance(r, dict) for r in rows):
+            raise PlanError("STORE_UNAVAILABLE", "تعذّر التحقق من حصة التصميم. حاول لاحقًا.")
+        used += sum(1 for r in rows if not _provider_stopped(r))
+        if len(rows) < 50 or used >= cap:
+            return used
+        try:
+            cursor = str(uuid.UUID(str(rows[-1].get("id"))))
+            if cursor <= after:
+                raise ValueError()
+        except ValueError:
+            raise PlanError("STORE_UNAVAILABLE", "تعذّر التحقق من حصة التصميم. حاول لاحقًا.") from None
+        after = cursor
 
 
 def session_budget_cents():

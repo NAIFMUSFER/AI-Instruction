@@ -1666,7 +1666,10 @@ class WorkspaceMiddleware:
         def finished(task):
             ADMISSIONS.pop(task, None)
             ADMITTING.pop((project_id, job_id)).set()
-            if job_id not in ACTIVE_JOBS and ACTIVE_PROJECTS.get(project_id) == job_id:
+            # A worker for the same UUID on another project cannot own
+            # this project's admission or keep it busy after a refusal.
+            owner = RUNNING_RECEIPTS.get(job_id)
+            if (not owner or owner[1] != project_id) and ACTIVE_PROJECTS.get(project_id) == job_id:
                 ACTIVE_PROJECTS.pop(project_id, None)
             # Retrieve any exception even if the HTTP waiter went away.
             if not task.cancelled():

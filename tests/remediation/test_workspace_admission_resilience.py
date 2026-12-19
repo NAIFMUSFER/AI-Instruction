@@ -85,6 +85,28 @@ class Admission(Harness):
         self.assertEqual(self.table.rows, {})
         self.execute.assert_not_called()
 
+    async def test_reusing_the_job_id_on_a_different_project_never_pins_that_project(self):
+        self.addCleanup(H.ACTIVE_PROJECTS.pop, OTHER, None)
+        original = H._read_job
+        def scoped(store, project, job):
+            row = original(store, project, job)
+            return row if row and row["project_id"] == project else None
+        worker = Block(lambda *a, **kw: "saved")
+        with patch.object(H, "_read_job", scoped), patch.object(H.SERVICE, "generate_and_save", worker):
+            self.assertEqual((await call(self.middleware, command()))[0], 202)
+            try:
+                await asyncio.wait_for(worker.entered.wait(), 3)
+                with self.assertRaises(H.PlanError):
+                    await self.middleware._start({}, self.table, OTHER, ACTOR, command())
+                self.assertEqual(H.ACTIVE_PROJECTS, {PROJECT: JOB})
+                self.assertEqual(self.limiter.calls, ["gen"])
+            finally:
+                worker.release.set()
+                await asyncio.gather(*list(self.middleware.tasks))
+        accepted = await self.middleware._start({}, self.table, OTHER, ACTOR, dict(command(), job_id=OTHER))
+        self.assertEqual(accepted["job"]["id"], OTHER)
+        await self.drain()
+
     async def test_full_worker_pool_allows_reconnect_and_refuses_new_starts_cleanly(self):
         execute = Block(lambda *a, **kw: "saved")
         with patch.object(H, "JOB_CAPACITY", 1), patch.object(H.SERVICE, "generate_and_save", execute):
