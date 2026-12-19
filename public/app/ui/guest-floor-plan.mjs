@@ -531,11 +531,17 @@ export function guestRoomFacts(acs, levelIndex, roomId) {
   if(!clear&&rect){try{clear=clearRoomSize(room,model.floors[level.template].rooms,model);}catch{}}
   const roof=level.kind==='roof';
   // The card's lines (area, size, basis) as the 3D viewers' room cards write them (roomCardLines).
+  const lines=roomCardLines(w,d,clear);
+  const shaped=Number.isFinite(space?.shapeArea);
+  if(shaped){
+    lines.area=fmt(space.shapeArea)+' م²';
+    lines.basis='المساحة تراعي شكل الجدار. الأبعاد للمستطيل الأساسي بين أوجه الجدران.';
+  }
   return {
     name:space?.displayName||String(room.name||room.id),
     unit:space&&info?.hasUnits&&space.unit!=='shared'?unitName(model,space.unit):null,
     floor:roof?'السطح':levelLabel(level),levelIndex,roomId:String(room.id),spaceId:space?.id||null,
-    ...roomCardLines(w,d,clear),
+    ...lines,hasClearSize:!!clear,shaped,rectangle:roomCardLines(w,d),
   };
 }
 function element(tag, text, id) {

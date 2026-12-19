@@ -329,13 +329,14 @@ let approvedShown=null;
 /* The member's panel open over a phone's lower screen (ui/member-studio-panel.mjs, owner
    2026-12-17): the same picture drawn smaller in the screen above it, the camera where it was, so
    the model stays in view. {scale, top, base: the view offset framed before}, or null. */
-let guestSqueezed=null;
+let guestSqueezed=null,guestFramedBox=null;
 function squeezeView(fresh){
   if(!guestSqueezed||walkState.active)return;
   if(fresh||guestSqueezed.base===undefined)guestSqueezed.base=camera.view?.enabled?{...camera.view}:null;
   const width=renderer.domElement.clientWidth||innerWidth,height=renderer.domElement.clientHeight||innerHeight;
   const b=guestSqueezed.base||{fullWidth:width,fullHeight:height,offsetX:0,offsetY:0,width,height},s=guestSqueezed.scale;
-  camera.setViewOffset(b.fullWidth,b.fullHeight,b.offsetX-b.width*(1-s)/(2*s),b.offsetY-b.height*(guestSqueezed.top/height)*(1-s)/s,b.width/s,b.height/s);
+  const shift=guestSqueezed.shift??(-(guestSqueezed.top/height)*(1-s)/s);
+  camera.setViewOffset(b.fullWidth,b.fullHeight,b.offsetX-b.width*(1-s)/(2*s),b.offsetY+b.height*shift,b.width/s,b.height/s);
 }
 function unsqueezeView(){
   const was=guestSqueezed;guestSqueezed=null;
@@ -378,6 +379,7 @@ function guestFrame(){
   }
   if(box.isEmpty())return;
   // «جولة تلقائية» turns round the whole building (guestTour below)
+  guestFramedBox=guestFocusTarget?.box||box;
   // The front is the drawn street's entrance side where one is drawn (the same side), else as before.
   fitGuestCamera(guestFocusTarget?.box||box,orbit.autoRotate?'tour':guestCameraMode,camera,orbit,guestViewport(),ground?.position.y??0,
     guestStreet?.layout.streets[0]?.side||lastBuilding?.meta?.acs_apartment?.street_edge);
@@ -500,6 +502,9 @@ function adoptModel(_next,_prevMats,data,incoming,approved=null){
   const retiredInfo=document.getElementById('info');
   if(retiredInfo){retiredInfo.replaceChildren();retiredInfo.style.display='none';}
   window.ACS?.guestRoomCard?.retire?.();
+  // The inspector can own a highlight after the card has closed. Its
+  // wireframe belongs to the old project and sits outside the model.
+  window.__ACS_VIEWPORT_SELECTION?.clearHighlight?.();
   // Reset the floor filter only for a new model; null is a presentation rebuild.
   if(data) floorSel='all';
   if(data){
@@ -2209,8 +2214,10 @@ window.ACS.openPresentationBoard=options=>openPresentationBoard(window.ACS,optio
   if(!model||renderer.xr.isPresenting||walkState.active||guestContextLost)throw new Error('اخرج من المشي وافتح المجسّم قبل إعداد اللوحة.');
   const [level,room,,rows]=args;
   let detail=null;
+  const highlights=scene.children.filter(m=>m.visible&&m.userData.acs_selection_highlight);
   const previous={floorSel,guestCameraMode,stagingOn,ratio:renderer.getPixelRatio(),size:renderer.getSize(new THREE.Vector2())};
   try{
+    for(const h of highlights)h.visible=false;
     floorSel=room?'all':'F'+level.index;
     guestCameraMode=room?'interior':'top';
     stagingOn=false;
@@ -2223,8 +2230,11 @@ window.ACS.openPresentationBoard=options=>openPresentationBoard(window.ACS,optio
     return boardShot(THREE,scene,renderer,lastBuilding,...args);
   }finally{
     detail?.dispose();
+    for(const h of highlights)h.visible=true;
     floorSel=previous.floorSel;guestCameraMode=previous.guestCameraMode;stagingOn=previous.stagingOn;
-    renderer.setPixelRatio(previous.ratio);renderer.setSize(previous.size.x,previous.size.y,false);
+    // Restore the viewport before DPR so a phone doesn't allocate another
+    // 1920 x 1250 capture buffer at the full screen's device pixel ratio.
+    renderer.setSize(previous.size.x,previous.size.y,false);renderer.setPixelRatio(previous.ratio);
     updateVis();guestFrames.request();
   }
 });
@@ -2234,13 +2244,33 @@ window.ACS.studioStill=(ratio,read)=>{
   try{renderer.setPixelRatio(ratio);renderer.render(scene,camera);return read(renderer.domElement);}
   finally{renderer.setPixelRatio(before);if(squeezed){guestSqueezed=squeezed;squeezeView(true);}guestFrames.request();}
 };
-window.ACS.guestSqueeze=top=>{
+window.ACS.guestSqueeze=(top,room=false)=>{
+  if(room&&guestSqueezed&&!guestSqueezed.room)return 1;
   unsqueezeView();
   const view=guestViewport(),free=view.height-view.bottom-view.top;
   const scale=Number.isFinite(top)&&free>0?Math.max(.35,Math.min(1,(top-8-view.top)/free)):1;
-  if(scale<.97&&!walkState.active){guestSqueezed={scale,top:view.top};squeezeView(true);}
+  if(scale<.97&&!walkState.active){
+    guestSqueezed={scale,top:view.top,room};
+    // A phone's room card obscures the lower half of a centred model.
+    // Shift the visible building up and shrink only when it cannot fit.
+    if(room&&guestFramedBox&&guestCameraMode!=='interior'){
+      const {min,max}=guestFramedBox,ys=[];
+      camera.updateMatrixWorld();
+      for(const x of [min.x,max.x])for(const y of [min.y,max.y])for(const z of [min.z,max.z]){
+        const p=new THREE.Vector3(x,y,z).project(camera);
+        if(Math.abs(p.z)<=1)ys.push((1-p.y)*view.height/2);
+      }
+      const first=Math.max(view.top,Math.min(...ys)),last=Math.min(view.top+free,Math.max(...ys));
+      if(ys.length===8&&last>first){
+        const s=Math.max(.35,Math.min(1,(top-view.top-16)/(last-first)));
+        guestSqueezed.scale=s;
+        guestSqueezed.shift=((first+last)-(view.top+top-8)/s)/(2*view.height);
+      }
+    }
+    squeezeView(true);
+  }
   guestFrames.request();
-  return scale;
+  return guestSqueezed?.scale??1;
 };
 window.ACS.guestRenderStats=()=>({owner:acsRenderOwner,pending:guestFrames.pending(),
   draws:guestDraws,rendererFrames:renderer.info?.render?.frame??null});

@@ -26,11 +26,18 @@ export function installGuestRoomCard(A) {
   document.body.append(card);
   const $ = id => card.querySelector('#' + id);
   let current = null;
+  const frame=()=>A.guestSqueeze?.(!card.hidden&&innerWidth<=820&&card.offsetHeight?card.getBoundingClientRect().top:null,true);
+  const sizeWatch=typeof ResizeObserver==='function'?new ResizeObserver(frame):null;
+  const hide=()=>{
+    sizeWatch?.disconnect();
+    card.hidden=true;
+    frame();
+    $('guestRoomColours').replaceChildren();
+  };
 
   function close() {
     if (card.hidden) return;
-    card.hidden = true;
-    $('guestRoomColours').replaceChildren();
+    hide();
     current?.clearHighlight?.();
     current = null;
   }
@@ -49,6 +56,7 @@ export function installGuestRoomCard(A) {
     $('guestRoomDetails').hidden = typeof openInspector !== 'function';
     card.hidden = false;
     card.scrollTop = 0;
+    frame();sizeWatch?.observe(card);
     const live = document.getElementById('acsLiveRegion');
     if (live) live.textContent = `اخترت ${facts.name} في ${facts.floor}: ${facts.area}.`;
     return true;
@@ -65,11 +73,7 @@ export function installGuestRoomCard(A) {
     button.disabled = true;
     try {
       if (await source.openInspector() === false) throw new Error('Inspector unavailable');
-      if (current === source) {
-        card.hidden = true;
-        $('guestRoomColours').replaceChildren();
-        current = null;
-      }
+      if (current === source) close();
     } catch {
       if (current === source) {
         $('guestRoomWhere').textContent = 'تعذّر فتح التفاصيل. يمكنك فتح الغرفة في المخطط أو إعادة المحاولة.';
@@ -119,6 +123,31 @@ function installInspectionPlan(A) {
   roomChoice.onchange = () => choose(roomChoice.value);
   drawing.onclick = e => choose(e.target.closest('[data-room-key]')?.getAttribute('data-room-key'));
   const text = (ar,en) => root.lang === 'en' ? en : ar;
+  // The inspector's derived space.area_m2 is the model rectangle. Show
+  // the card's clear measurement beside it without rewriting any field.
+  function showAreaBasis(facts) {
+    const area=fields.querySelector('[data-ws-field="space.area_m2"]');
+    if(!area)return;
+    fields.querySelector('[data-area-basis]')?.remove();
+    if(!facts)return;
+    const block=node('div');
+    Object.assign(block.style,{padding:'8px',marginTop:'5px',lineHeight:'1.75',fontSize:'13px',
+      border:'1px solid var(--ws-line)',borderRadius:'8px',background:'var(--ws-bg)'});
+    block.dataset.areaBasis='rectangle';
+    const rectangle=text('مستطيل النموذج','Model rectangle');
+    const basis=facts.hasClearSize?text('مستطيل محاور الجدران','Wall centreline rectangle'):rectangle;
+    const measurement=value=>root.lang==='en'?value.replace('م','m'):value;
+    const detail=(name,values)=>{
+      const row=node('div',name+' · ');
+      const metric=value=>{const part=node('bdi',measurement(value));part.dir=root.lang==='en'?'ltr':'rtl';return part;};
+      row.append(metric(values.size),' · ',metric(values.area));block.append(row);
+    };
+    detail(basis,facts.rectangle);
+    if(facts.hasClearSize)detail(text('الصافي بين أوجه الجدران','Clear between wall faces'),facts);
+    if(facts.shaped)block.append(node('div',text('المساحة الصافية تراعي شكل الجدار والأبعاد للمستطيل الأساسي.',
+      'The clear area follows the wall profile. Dimensions describe the base rectangle.')));
+    area.after(block);
+  }
   function magnify(enabled) {
     if (!sheet) return;
     if (enabled && focused) {
@@ -164,6 +193,7 @@ function installInspectionPlan(A) {
       roomChoice.value = selected?.id || '';
       roomChoice.setAttribute('aria-label', text('الغرفة في المخطط','Room on plan'));
       const facts = selected && guestRoomFacts({exportModel:()=>model, floorPlan2D:()=>packet},level.index,selected.name);
+      showAreaBasis(facts);
       const heading = text('مخطط الدور','Floor plan');
       title.textContent = facts ? [facts.name, facts.floor].join(' · ') : heading + ' ' + level.index;
       summary.textContent = facts ? [facts.size,facts.area,facts.basis].filter(Boolean).join(' · ')

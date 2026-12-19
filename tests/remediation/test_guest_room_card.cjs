@@ -17,10 +17,22 @@ async function run(){
    await page.waitForFunction(()=>window.ACS.guestViewState().mode==='cutaway');
    const point=await L.roomPoint(page);assert.ok(point,size.name+': a room is under the pointer');
    const [,floorKey,roomId]=point.tag.split('|');
+   const hit=await page.evaluate(async({x,y})=>{
+    const {model,camera}=await import('/app/ui/workspace-ui-wiring.js');
+    const {Raycaster,Vector2}=await import('three'),ray=new Raycaster();
+    ray.setFromCamera(new Vector2(x/innerWidth*2-1,1-y/innerHeight*2),camera);
+    return ray.intersectObject(model,true).find(h=>h.object.visible).point.toArray();
+   },point);
    const before=await page.evaluate(()=>JSON.stringify(window.ACS.exportModel()));
    await L.tapAt(page,size,point.x,point.y);
    const card=page.locator('#guestRoomCard');
    await card.waitFor({state:'visible'});
+   if(size.hasTouch)assert.ok(await page.evaluate(async point=>{
+    const {camera}=await import('/app/ui/workspace-ui-wiring.js');
+    const {Vector3}=await import('three');
+    const y=(1-new Vector3().fromArray(point).project(camera).y)*innerHeight/2;
+    return y>0&&y<document.getElementById('guestRoomCard').getBoundingClientRect().top;
+   },hit),'the tapped room stays visible above its card');
 
    // The building stays: no full-screen inspector, the canvas keeps most of the screen.
    assert.equal(await page.locator('#acsWorkspace').isVisible(),false,size.name+': the inspector does not cover the building');
@@ -75,6 +87,9 @@ async function run(){
    assert.equal(await sheet.locator('.inspection-selected').count(),1);
    const detail=await host.innerText();
    for(const text of [facts.name,facts.area,facts.size])assert.ok(detail.includes(text),text);
+   const areaNote=await page.locator('#wsInsp [data-area-basis]').textContent();
+   assert.ok(areaNote.includes('محاور الجدران')&&areaNote.includes('الصافي بين أوجه الجدران'));
+   assert.ok(areaNote.includes(facts.area)&&areaNote.includes(facts.size),'inspector retains the card basis alongside its model rectangle');
    const box=await sheet.getAttribute('viewBox');
    await L.press(page,size,'#wsViewHost button[aria-pressed]');
    assert.notEqual(await sheet.getAttribute('viewBox'),box);
@@ -111,6 +126,10 @@ async function run(){
    await L.tapAt(page,size,last.x,last.y);await card.waitFor({state:'visible'});
    await page.evaluate(()=>window.ACS.guestWorkspace.sample('warehouse'));
    await page.waitForFunction(()=>window.ACS.exportModel().site.w===120);
+   assert.equal(await page.evaluate(async()=>{
+    const {model}=await import('/app/ui/workspace-ui-wiring.js');
+    return !!model.parent.getObjectByName('ACS_SELECTION_HIGHLIGHT');
+   }),false,'a different project never inherits the room highlight');
    assert.equal(await card.isVisible(),false,size.name+': a new model retires the card');
    assert.equal(await page.locator('#guestRoomColours').evaluate(el=>el.childElementCount),0);
    assert.notEqual(await page.evaluate(()=>JSON.stringify(window.ACS.exportModel())),before);
