@@ -1197,6 +1197,11 @@ jobs:
             tests/remediation/test_cafe_edit_preview.py \
             tests/remediation/test_pending_size_decision.py \
             tests/remediation/test_site_access_contract.py \
+            tests/remediation/test_presentation_site.py \
+            tests/remediation/test_design_delivery_resilience.py \
+            tests/remediation/test_workspace_admission_resilience.py \
+            tests/remediation/test_workspace_state_packets.py \
+            tests/remediation/test_workspace_transfers.py \
             tests/remediation/test_chat_edit_building_line.py \
             tests/remediation/test_workspace_recovery.py \
             tests/remediation/test_auth_gateway.py \
@@ -1284,6 +1289,7 @@ jobs:
             tests/remediation/test_stacked_openings.mjs \
             tests/remediation/test_designer_model_view.mjs \
             tests/remediation/test_member_studio_panel.mjs \
+            tests/remediation/test_presentation_integrity.mjs \
             tests/remediation/test_design_status.mjs \
             tests/remediation/test_type_scope_ui.mjs \
             tests/remediation/test_type_review_words.mjs \
@@ -1357,6 +1363,7 @@ jobs:
             tests/remediation/test_guest_workspace.cjs \
             tests/remediation/test_guest_dxf_import.cjs \
             tests/remediation/test_guest_intro.cjs \
+            tests/remediation/test_cube_entry.cjs \
             tests/remediation/test_pwa_install.cjs \
             tests/remediation/test_free_draft_honesty_browser.cjs \
             tests/remediation/test_guest_brief_transfer.cjs \
