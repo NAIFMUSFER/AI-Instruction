@@ -13,6 +13,7 @@ from test_workspace_job_lifecycle import ACTOR, OTHER, Harness, call
 
 KEY = "synthetic-" * 5
 ORIGIN = "https://synthetic.invalid"
+TESTER_RPC = ORIGIN + "/rest/v1/rpc/acs_project_tester_unlimited"
 
 
 def member(transport):
@@ -33,6 +34,8 @@ class Balance(Harness):
             if request["method"] == "GET":
                 return 200, b"[]"
             calls.append(request)
+            if request["url"] == TESTER_RPC:
+                return 200, b"false"
             return 200, b'{"used":1,"pending":1}'
 
         self.table = member(api)
@@ -44,8 +47,13 @@ class Balance(Harness):
         self.assertEqual(status, 200)
         self.assertEqual((state["designer_remaining"], state["designer_pending"]), (1, 1))
         self.assertNotIn(KEY, str(state))
-        self.assertEqual(len(calls), 1)
-        request = calls[0]
+        self.assertFalse(state["designer_unlimited"])
+        access, request = calls
+        self.assertEqual(access["url"], TESTER_RPC)
+        self.assertEqual(json.loads(access["body"]), {})
+        self.assertEqual(access["timeout"], H.STORE.TRIAL_PREVIEW_TIMEOUT_S)
+        self.assertEqual(access["headers"]["Authorization"], "Bearer synthetic")
+        self.assertNotIn(KEY, str(access["headers"]))
         self.assertEqual(request["url"], ORIGIN + "/rest/v1/rpc/acs_server_design_usage")
         self.assertEqual(json.loads(request["body"]), {"p_key": KEY, "p_trial": H.DESIGNER.trial_admission()})
         self.assertEqual(request["timeout"], H.STORE.TRIAL_PREVIEW_TIMEOUT_S)
@@ -54,7 +62,8 @@ class Balance(Harness):
         self.assertEqual(H.DESIGNER.designs_counted(self.table, ACTOR), 1)  # own pending row is not yet used
         with self.assertRaises(H.PlanError):
             H.DESIGNER.designs_counted(self.table, OTHER)
-        self.assertEqual(len(calls), 2)
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(calls[-1]["url"], request["url"])
 
     async def test_omits_totals_for_unlimited_and_disabled_accounts(self):
         api = Mock()
@@ -109,12 +118,14 @@ class Balance(Harness):
         with patch.object(H.SERVICE, "view", return_value={"ok": True, "head": None}):
             status, state = await call(self.middleware, {"action": "state"})
         self.assertEqual(status, 200)
+        self.assertFalse(state["designer_unlimited"])
+        self.assertEqual(state["designer_daily_limit"], 3)
         self.assertIsNone(state["designer_remaining"])
         self.assertNotIn("designer_pending", state)
         with self.assertRaises(H.PlanError) as error:
             H.DESIGNER.designs_counted(self.table, ACTOR)
         self.assertEqual(error.exception.code, "STORE_UNAVAILABLE")
-        self.assertEqual(requests, [ORIGIN + "/rest/v1/rpc/acs_server_design_usage"] * 2)
+        self.assertEqual(requests, [TESTER_RPC] + [ORIGIN + "/rest/v1/rpc/acs_server_design_usage"] * 2)
 
 
 class Cleanup(unittest.TestCase):
