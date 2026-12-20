@@ -106,6 +106,20 @@
         left.tabIndex=-1;left.focus();ev.preventDefault();
       }
     },true);
+    // Keep the login/registration form in place in standalone browsers. The
+    // ordinary link still opens the contact section without dialog support.
+    var help=document.getElementById('acsContact'),openHelp=document.getElementById('acsContactOpen');
+    var helpBack=document.getElementById('acsContactBack');
+    if(help&&openHelp&&helpBack&&typeof help.showModal==='function'){
+      openHelp.setAttribute('aria-haspopup','dialog');
+      openHelp.addEventListener('click',function(ev){
+        if(ev.ctrlKey||ev.metaKey||ev.altKey||ev.shiftKey||ev.button>0)return;
+        ev.preventDefault();help.showModal();helpBack.focus();
+      });
+      helpBack.addEventListener('click',function(){help.close();});
+      help.addEventListener('close',function(){if(openHelp.getClientRects().length)openHelp.focus({preventScroll:true});});
+      help.addEventListener('keydown',function(ev){if(ev.key==='Tab')trap(help,ev);});
+    }
     // Native showModal handles Escape, focus return and the inert background.
     // At either end Tab can still move into the browser toolbar.
     document.addEventListener('keydown',function(ev){

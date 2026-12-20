@@ -174,6 +174,27 @@ const studioReady=page=>page.waitForFunction(()=>window.ACS?.guestWorkspaceReady
         return valid('siteW','20.5') && valid('siteD','25.25') && !valid('nFloors','1.5') && valid('nFloors','2');
       }));
       assert.equal(await page.locator('#guestIntro').count(),0,'a customer\'s page drops the visitor\'s landing');
+      // Standalone apps have no browser Back button. Contact must not open
+      // another page or discard what the visitor typed in either mode.
+      await page.locator('#login[data-auth-mode="signin"]').waitFor();
+      await page.locator('#acsAuthEmailToggle').click();
+      await page.fill('#lgEmail','visitor@example.test');
+      for(const mode of ['signin','signup']){
+        if(mode==='signup')await page.locator('#lgSignup').click();
+        const url=page.url();
+        await page.locator('#acsContactOpen').click();
+        const help=page.getByRole('dialog',{name:'تواصل معنا'});
+        await help.waitFor({state:'visible'});
+        assert.equal(await page.evaluate(()=>document.activeElement.id),'acsContactBack');
+        assert.equal(context.pages().length,1);
+        if(mode==='signup')await page.keyboard.press('Escape');
+        else await page.locator('#acsContactBack').tap();
+        await help.waitFor({state:'hidden'});
+        await page.waitForFunction(()=>document.activeElement?.id==='acsContactOpen');
+        assert.equal(await page.locator('#lgEmail').inputValue(),'visitor@example.test');
+        assert.equal(await page.locator('#login').getAttribute('data-auth-mode'),mode);
+        assert.equal(page.url(),url);
+      }
       assert.equal(await page.evaluate(()=>document.documentElement.classList.contains('acs-guest-boot')),false);
       await context.close();
       console.log('PASS ?signin=1 draws the sign-in card, with no landing');

@@ -195,7 +195,15 @@ class WhoRunsAcsAndHowToReachIt(unittest.TestCase):
 
     def test_the_contact_links_reach_section_7(self):
         link = '<a href="/privacy.html#contact" target="_blank" rel="noopener">تواصل معنا</a>'
-        self.assertIn(link, (ROOT / "public/index.html").read_text(encoding="utf-8"))
+        entry = (ROOT / "public/index.html").read_text(encoding="utf-8")
+        self.assertIn('<a id="acsContactOpen" href="/privacy.html#contact">تواصل معنا</a>', entry)
+        self.assertIn('href="mailto:%s"' % self.MAIL, entry)
+        for page in ("terms.html", "privacy.html", "install/index.html"):
+            html = (ROOT / "public" / page).read_text(encoding="utf-8")
+            nav = html.split('<nav class="return-nav"', 1)[1].split('</nav>', 1)[0]
+            self.assertIn('href="/?signin=1"', nav)
+            self.assertIn('href="/"', nav)
+            self.assertNotIn('target="_blank"', nav)
         self.assertIn(link, WORKSPACE_UI)
         self.assertIn('<a href="/privacy.html#contact">تواصل معنا</a>',
                       (ROOT / "public/404.html").read_text(encoding="utf-8"))

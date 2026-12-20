@@ -141,6 +141,18 @@
     border-top:1px solid var(--ui-border);padding-top:8px;text-align:center;font-size:13px;line-height:1.45;color:var(--ui-text-2)}
   #login .auth-privacy a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;color:var(--ui-text-2);text-underline-offset:3px}
   #login a{color:var(--ui-link)}
+  #acsContact{width:min(390px,calc(100% - 28px));max-height:85vh;max-height:85dvh;
+    margin:auto;padding:0 20px 20px;border:1px solid var(--ui-border);border-radius:var(--ui-radius-lg);
+    background:var(--ui-surface);color:var(--ui-text);box-shadow:var(--ui-shadow);line-height:1.7;text-align:start}
+  #acsContact::backdrop{background:var(--ui-scrim)}
+  #acsContact .contact-head{display:flex;align-items:center;flex-wrap:wrap;gap:12px;
+    position:sticky;top:0;background:var(--ui-surface);padding:16px 0 12px}
+  #acsContact h2{font-size:20px;color:var(--ui-text);margin:0;border:0;padding:0}
+  #acsContactBack{display:inline-flex;gap:8px;align-items:center;justify-content:center;
+    min-height:44px;padding:6px 16px;border:0;border-radius:var(--ui-radius);background:var(--ui-primary);color:var(--ui-on-primary)}
+  #acsContact a{display:flex;scroll-margin-block:80px 12px;align-items:center;justify-content:center;min-height:48px;margin:14px 0;
+    background:var(--ui-primary-soft);border-radius:var(--ui-radius);font-weight:700;overflow-wrap:anywhere;user-select:all}
+  #acsContact p:last-child{font-size:14px;color:var(--ui-text-2)}
   @media (prefers-color-scheme:dark){
     #login .auth-google{background:#131314;color:#e3e3e3;border-color:#8e918f}
     #login .auth-google:hover{background:#1d1e20}

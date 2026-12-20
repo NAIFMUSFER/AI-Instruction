@@ -278,7 +278,7 @@
     if(workspace)workspace.hidden=true;
     document.body.classList.remove("acs-connected","acs-entered");
     var login=byId("login");
-    if(login)login.classList.remove("acs-hidden");
+    if(login){login.setAttribute("role","main");login.classList.remove("acs-hidden");}
   }
   function clearSession(){
     if(guestEntry)return;
@@ -574,6 +574,7 @@
       try{var mark=s?"acs_local_project:"+s.user.id+":":null;for(var i=localStorage.length-1;mark&&i>=0;i--){var k=localStorage.key(i);if(k&&k.indexOf(mark)>=0)localStorage.removeItem(k);}}catch(e){}
       // Hide the current project immediately, even when the network is offline.
       document.body.classList.remove("acs-entered");
+      byId("login").setAttribute("role","main");
       byId("login").classList.remove("acs-hidden");
       setStatus("جارٍ تسجيل الخروج…",false);
       try{if(s)await acsFetchJSON("/v1/auth/signout",{},s.access_token);}catch(e){}
@@ -914,6 +915,9 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
       window.ACS.project=identity.project;
       window.ACS.projectId=identity.project.id||null;
     }
+    var contact=byId('acsContact');
+    if(contact&&contact.open)contact.close();
+    byId('login').removeAttribute('role');
     byId('login').classList.add('acs-hidden');
     byId('left').classList.remove('acs-hidden');
     byId('who').textContent=nm;

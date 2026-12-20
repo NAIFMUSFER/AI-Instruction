@@ -161,7 +161,21 @@
     </form>
     <div class="auth-or" aria-hidden="true">أو</div>
     <p class="auth-guest-option"><a id="acsAuthGuestLink" href="/?guest=1">متابعة بدون حساب</a></p>
-    <nav class="auth-privacy" aria-label="المساعدة وسياسات الموقع"><a href="/terms.html" target="_blank" rel="noopener">شروط الاستخدام</a><a href="/privacy.html" target="_blank" rel="noopener">الخصوصية وحفظ البيانات</a><a href="/privacy.html#contact" target="_blank" rel="noopener">تواصل معنا</a><a href="/install/">ثبّت التطبيق على جوالك</a></nav>
+    <nav class="auth-privacy" aria-label="المساعدة وسياسات الموقع">
+      <a href="/terms.html">شروط الاستخدام</a>
+      <a href="/privacy.html">الخصوصية وحفظ البيانات</a>
+      <a id="acsContactOpen" href="/privacy.html#contact">تواصل معنا</a>
+      <a href="/install/">ثبّت التطبيق على جوالك</a>
+    </nav>
+    <dialog id="acsContact" aria-labelledby="acsContactTitle">
+      <div class="contact-head">
+        <button type="button" id="acsContactBack" autofocus><span aria-hidden="true">→</span> رجوع</button>
+        <h2 id="acsContactTitle">تواصل معنا</h2>
+      </div>
+      <p>راسل فريق <bdi lang="en">ACS Cube</bdi> إذا احتجت مساعدة في حسابك أو مشروعك.</p>
+      <a href="mailto:whili9070@gmail.com" dir="ltr">whili9070@gmail.com</a>
+      <p>لحماية حسابك، لا ترسل كلمة المرور أو رمز التحقق.</p>
+    </dialog>
     <noscript><p role="alert">فعّل JavaScript لاستخدام تسجيل الدخول والاستوديو.</p></noscript>
   </div>
 </div>
