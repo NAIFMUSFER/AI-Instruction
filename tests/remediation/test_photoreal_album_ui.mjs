@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import * as THREE from 'three';
 import * as photorealModule from '../../public/app/ui/photoreal.mjs';
 import {ALBUM_LABEL,CAPTION,NO_POOL,VIEW_NAMES,groupRenders,money,photoCount,renderFileName,shownRenders,viewLabel} from '../../public/app/ui/photoreal.mjs';
+import {stagedAlbumInterior} from '../../public/app/ui/approved-viewer.mjs';
 import {ALBUM_VIEWS,albumCameras,attachAlbumViews,fillFrame,livingRoom} from '../../public/app/ui/album-views.mjs';
 import {frameBounds} from '../../public/app/render/frame-bounds.mjs';
 
@@ -105,6 +106,21 @@ const bare=albumCameras({built,front,ground:0,pools:[],rooms:[]},1).find(c=>c.na
 assert.ok(built.containsPoint(bare.position),'across the ground floor when nothing else is known');
 assert.equal(livingRoom(rooms).name,'majlis مجلس','a room named for living on the lowest storey, before a larger bedroom');
 assert.equal(livingRoom(rooms.filter(r=>!/majlis/.test(r.name))).name,'bedroom_1 غرفة نوم','else the largest room there');
+// The album captures the living space identified in the designer's model,
+// at that room's real floor height, clear of even low staged seating.
+{
+  const lounge={kind:'living',room:{x:1,y:.22,z:2,w:5,d:4,h:3,level:0}};
+  const bedroom={kind:'bedroom',room:{...lounge.room,w:9}};
+  assert.deepEqual(stagedAlbumInterior([bedroom],[]),{},'no staged lounge keeps the original camera fallback');
+  const seat={floor:'F0',minX:1,minZ:2,maxX:2.4,maxZ:3.4,minY:.22,maxY:1};
+  const staged=stagedAlbumInterior([bedroom,lounge],[seat]);
+  const view=albumCameras({...scene,...staged},.8).find(c=>c.name==='living');
+  assert.equal(staged.rooms.length,1);
+  assert.ok(staged.rooms[0].box.containsPoint(view.position)&&Math.abs(view.position.y-1.82)<1e-6);
+  assert.ok(view.position.x>seat.maxX+.28||view.position.z>seat.maxZ+.28,'photo taken from a place a person can stand');
+  const basement={level:-1,name:'parking',box:built},hall={level:0,name:'entrance_hall مدخل',box:built};
+  assert.equal(livingRoom([basement,hall,...staged.rooms]).name,'living');
+}
 console.log('PASS: the six views: the front three-quarters and raised, filling the frame, the entrance close from eye level on the door up to the roof (else the gate, else the entrance side), the rear, over the pool, from above, inside the majlis; fallbacks');
 
 // ── the hook puts the owner's camera back ──────────────────────────────────

@@ -2,7 +2,7 @@
 // builder draws for it. Pure Node: no browser, no network, a model written here.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {STAGING_PLAN_VERSION,stageBuilding,stageRoom,spaceKind,isIndustrial,givenKind,roomsOfModel} from '../../public/app/render/staging-plan.mjs';
+import {Plan,footprint,STAGING_PLAN_VERSION,stageBuilding,stageRoom,spaceKind,isIndustrial,givenKind,roomsOfModel} from '../../public/app/render/staging-plan.mjs';
 import {STAGING_VERSION,createStaging} from '../../public/app/render/staging.mjs';
 
 const door=(edge,offset,width=.9)=>({edge,offset,width});
@@ -81,6 +81,64 @@ assert.ok(older.items.length&&older.items.every(i=>i.soft&&(i.ceiling||i.wall||i
 const quarter=i=>Math.abs(Math.sin(i.rot||0))>.7,square=i=>Math.abs(Math.sin(2*(i.rot||0)))<1e-6;
 const foot=i=>{const hx=(quarter(i)?i.d:i.w)/2,hz=(quarter(i)?i.w:i.d)/2;return[i.x-hx,i.z-hz,i.x+hx,i.z+hz];};
 const cross=(a,b,gap=.01)=>a[0]<b[2]-gap&&b[0]<a[2]-gap&&a[1]<b[3]-gap&&b[1]<a[3]-gap;
+// Small homes: test the body of each chair, front access and the first full
+// step through the door. Rugs, lights and curtains remain non-blocking.
+{
+  const solids=items=>items.filter(i=>!i.soft&&!i.wall&&!i.ceiling&&i.w&&i.d);
+  const testRoom=(role,w,d,doors,name='')=>{
+    const r={role,w,d,doors,name},p=new Plan(r),{items}=stageRoom(r,{buildingType:'villa'});
+    const seen=[];
+    for(const item of solids(items)){
+      const b=footprint(item);
+      assert.ok(p.inside(b)&&!p.keep.some(k=>cross(k,b,.0001)),role+': '+item.kind+' stays clear of the entry');
+      assert.ok(!seen.some(other=>cross(other,b,.0001)),role+': '+item.kind+' has its own footprint');
+      seen.push(b);
+    }
+    return items;
+  };
+  for(const role of ['bathroom','powder_room'])for(const [w,d]of [[1.45,1.7],[1.8,2.2],[2.2,2.5],[2.8,3.2]])
+    for(const edge of ['N','W','E','S']){
+      const items=testRoom(role,w,d,[door(edge,.55,.8)]);
+      for(const kind of ['wc','vanity']){
+        const fixture=items.find(i=>i.kind===kind);
+        assert.ok(fixture,role+' '+w+' × '+d+' includes '+kind);
+        const {x,z,w:width,d:depth,rot}=fixture;
+        const front=footprint({x:x+Math.sin(rot)*(depth/2+.25),z:z+Math.cos(rot)*(depth/2+.25),w:Math.min(.6,width),d:.5,rot});
+        assert.ok(!solids(items).some(i=>cross(front,footprint(i),.0001)),kind+' can be approached');
+      }
+      if(role==='powder_room')assert.ok(!items.some(i=>['shower','bathtub'].includes(i.kind)));
+      else if(w>=2.2)assert.ok(items.some(i=>i.kind==='shower'&&i.walls.includes(i.entry)));
+    }
+  for(const [w,d]of [[2.4,2.4],[2.4,3.2],[3.2,2.4],[4.6,4.2]]){
+    const items=testRoom('dining',w,d,[door('N',.55,.8)]);
+    const table=items.find(i=>i.kind==='dining_table'),chairs=items.filter(i=>i.kind==='chair');
+    assert.ok(table&&chairs.length>=2&&chairs.every(i=>!i.soft),'a usable set in '+w+' × '+d);
+    assert.ok(items.some(i=>i.kind==='pendant'&&i.x===table.x&&i.z===table.z));
+  }
+  const compact=testRoom('office',2,2.5,[door('N',.55,.8)]);
+  assert.ok(solids(compact).some(i=>i.kind==='office_chair'));
+  assert.ok(testRoom('office',2,2,[door('N',1,.8)]).some(i=>i.kind==='desk'&&i.standing));
+  assert.ok(testRoom('bedroom',2.2,2.6,[door('N',1.1,.8)]).some(i=>i.kind==='bed'&&i.single));
+  const beds=testRoom('bedroom',4,4.2,[door('S',1)],'غرفة نوم بسريرين').filter(i=>i.kind==='bed');
+  assert.ok(beds.length===2&&beds.every(i=>i.single)&&Math.hypot(beds[0].x-beds[1].x,beds[0].z-beds[1].z)>=1.8);
+  const given={kind:'bed',x:1.4,z:1.8,w:1,d:2,h:.7,rot:45};
+  const furnished=stageRoom({role:'bedroom',name:'غرفة نوم بسريرين',w:4,d:4,objects:[given]}).items.filter(i=>i.kind==='bed');
+  assert.ok(furnished.length===1&&furnished[0].given&&furnished[0].rot===-Math.PI/4);
+  assert.ok(Math.abs(footprint(furnished[0])[0]-(1.4-1.5/Math.sqrt(2)))<1e-6,'rotated bounds');
+  // A 56 cm wide visitor must be able to walk from one door to the other.
+  for(const role of ['living','dining','bedroom','office','kitchen']){
+    const pieces=solids(testRoom(role,3.2,3.8,[door('N',1.6),door('S',1.6)])).map(footprint);
+    assert.ok(pieces.length);
+    const stack=[[16,5]],seen=new Set();
+    while(stack.length){
+      const [x,z]=stack.pop(),key=x*100+z;
+      if(x<4||z<4||x>28||z>34||seen.has(key))continue;
+      if(pieces.some(b=>cross([x/10-.28,z/10-.28,x/10+.28,z/10+.28],b,.0001)))continue;
+      seen.add(key);stack.push([x+1,z],[x-1,z],[x,z+1],[x,z-1]);
+    }
+    assert.ok(seen.has(1633),'unbroken path through '+role);
+  }
+}
 const STACKED=new Set(['tv','tv_stand','mirror','art','table']);   // stand on, hang over or tuck under another piece
 let solids=0;
 for(const{room:r,items}of plan.rooms){

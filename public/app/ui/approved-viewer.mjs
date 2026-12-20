@@ -2222,6 +2222,20 @@ export function roofCutFloor(levels){
   const area=({box})=>(box.max.x-box.min.x)*(box.max.z-box.min.z),top=levels.at(-1),under=levels.at(-2);
   return under&&area(top)<.5*area(under)?under.floor:top.floor;
 }
+// The designer's album uses the very rooms that were fitted to this GLB,
+// including their floor heights. If no staged lounge exists we retain the
+// file's own interior camera. Hidden furniture must not affect a photograph.
+export function stagedAlbumInterior(rooms,colliders){
+  const living=rooms.filter(({kind})=>kind==='living'||kind==='majlis').map(({room,kind})=>{
+    const {x,y,z,w,h,d,level}=room;
+    return {name:kind,level,box:new THREE.Box3(new THREE.Vector3(x,y,z),new THREE.Vector3(x+w,y+h,z+d))};
+  });
+  if(!living.length)return {};
+  const obstacles=colliders.map(c=>({level:Number(c.floor.slice(1)),
+    box:new THREE.Box3(new THREE.Vector3(c.minX,c.minY,c.minZ),new THREE.Vector3(c.maxX,c.maxY,c.maxZ))}));
+  return {rooms:living,obstacles};
+}
+
 // The designer's storeys and their rooms in words («وصف» of the model's tools), from its
 // building.json: each room's clear size where the rooms beside it give one, as its card does.
 function designerStoreys(building){
@@ -2339,7 +2353,7 @@ export async function showDesignerModel(container, bytes, options={}) {
   let disposed=false,ao=null,settleTimer=0,water=null,lastInput=performance.now(),visible=true,degraded=false,still=null,walk=null;
   // The rooms' furniture (designerStaging, built after the first frames, below): shown or
   // hidden by «أثاث (للعرض)», its lamps under the model's ceilings, its pieces a walker stops at.
-  let staging=null,stagingOn=true,stagingCeilings=[],furniture=[],stagingMs=null;
+  let staging=null,stagingOn=true,stagingCeilings=[],furniture=[],stagingMs=null,albumRooms=[];
   // The idle refinement (render/realism.mjs createRefiner), as in the approved viewer.
   const refiner=createRefiner({renderer,scene,camera,sun,bounds:lightBounds,lights:[hemisphere],
     tier:()=>tier.refine&&options.refine?{...tier,refine:{...tier.refine,...options.refine}}:tier,
@@ -2354,6 +2368,14 @@ export async function showDesignerModel(container, bytes, options={}) {
   // The planting and the coping stay (a walker sees what is there); the soft shadows under the plants wait.
   const parts=[];gltf.scene.traverse(object=>{if(object.isMesh)parts.push(object);});
   const preview=orbitPreview(parts,[dressing.landscape.blobs]),samples=[];let settledMs=null,previewFrames=0,lastFrame=null;
+  // Album stills move the camera without going through draw(). Use the
+  // same ceiling and room light in both paths, restoring the sky outdoors.
+  const syncCeilings=()=>{
+    for(const ceiling of ceilings){const p=camera.position,c=ceiling.userData.acsStorey;ceiling.visible=cutAt==null&&p.y>c.floor&&p.y<c.top&&c.inside(p.x,p.z);}
+    // What hangs from the rooms' ceilings goes with the roof, as on the tour (never over a cut floor).
+    for(const mesh of stagingCeilings)mesh.visible=cutAt==null&&roofShown;
+    scene.environment=ceilings.some(c=>c.visible)?sky.indoor():sky.environment;
+  };
   // A frame: water time, then AO only for a settled view (never while walking or
   // dragging), so moving stays as fast as it was. live: a new view (it replaces any
   // refined image; settled, it schedules the refinement); the water's own frames are not.
@@ -2361,9 +2383,7 @@ export async function showDesignerModel(container, bytes, options={}) {
   const draw=(settled,live=true,stepping=false)=>{
     if(disposed||still?.active||renderer.xr.isPresenting)return;
     if(live)refiner.invalidate();
-    for(const ceiling of ceilings){const p=camera.position,c=ceiling.userData.acsStorey;ceiling.visible=cutAt==null&&p.y>c.floor&&p.y<c.top&&c.inside(p.x,p.z);}
-    // What hangs from the rooms' ceilings goes with the roof, as on the tour (never over a cut floor).
-    for(const mesh of stagingCeilings)mesh.visible=cutAt==null&&roofShown;
+    syncCeilings();
     surfaces.tick(performance.now());
     const moving=stepping&&(software||settledMs>45);
     const ratio=moving?Math.min(fullRatio,.65,Math.sqrt(60000/Math.max(1,stage.clientWidth*stage.clientHeight))):fullRatio;
@@ -2752,6 +2772,7 @@ export async function showDesignerModel(container, bytes, options={}) {
       staging.group.traverse(object=>{if(object.isMesh&&object.userData.ceiling)stagingCeilings.push(object);});
       for(const mesh of stagingCeilings)mesh.visible=cutAt==null&&roofShown;
       furniture=staging.colliders.filter(c=>c.maxY-c.minY>.25);
+      albumRooms=set.rooms.filter(entry=>entry.kind==='living'||entry.kind==='majlis');
       if(before){renderer.shadowMap.needsUpdate=true;render();return;}
       furnitureNote.textContent=staging.illustrative?'الأثاث والمعدات والرفوف المعروضة للتوضيح فقط: ليست من التصميم ولا تدخل في ملفاته، ولا تمثل سعة تخزين.'
         :'الأثاث والتشطيبات المعروضة للتوضيح فقط: ليست من التصميم ولا تدخل في ملفاته.';
@@ -3013,7 +3034,7 @@ export async function showDesignerModel(container, bytes, options={}) {
   // One still of the view as the owner placed it (ui/photoreal.mjs), as the approved viewer draws one.
   container.acsStill=(ratio,read)=>{if(disposed||renderer.xr.isPresenting)return null;refiner.pause();const before=renderer.getPixelRatio();
     return drawAtScale(camera,bounds,()=>{
-      try{renderer.setPixelRatio(ratio);renderer.render(scene,camera);return read(canvas);}finally{renderer.setPixelRatio(before);render();}
+      try{renderer.setPixelRatio(ratio);syncCeilings();renderer.render(scene,camera);return read(canvas);}finally{renderer.setPixelRatio(before);render();}
     });
   };
   // «ألبوم صور واقعية» (ui/album-views.mjs), as the approved viewer: the whole building (no cut, the roof shown) for each view.
@@ -3025,6 +3046,7 @@ export async function showDesignerModel(container, bytes, options={}) {
   attachAlbumViews(container,{camera,render,scene:()=>{
     return {built:built.clone(),front:streetFront({street:nodeBox(streetNode),built})||new THREE.Vector3(homeDirection.x,0,homeDirection.z),gate:nodeBox(gateNode),
     ground:floor,fov:45,pools:surfaces.waterMeshes().map(mesh=>new THREE.Box3().setFromObject(mesh)),
+    ...stagedAlbumInterior(albumRooms,stagingOn?furniture:[]),
     inside:insideCamera?{position:insideCamera.getWorldPosition(new THREE.Vector3()),direction:insideCamera.getWorldDirection(new THREE.Vector3())}:null};},
     prepare:()=>{const kept={cut:cutAt,roof:roofShown};setCut(null);setRoof(true);return()=>{setCut(kept.cut);setRoof(kept.roof);};}});
   return dispose;

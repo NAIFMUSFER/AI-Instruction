@@ -10,7 +10,7 @@
 // real pieces (render/furniture-models.mjs) and passes them as `models`, a piece stands in for
 // the drawn shape of some items, in the same place and box (one instanced mesh per piece part).
 import * as THREE from 'three';
-import {openSurfaces,surfaceOverlap} from './staging-plan.mjs';
+import {footprint,openSurfaces,surfaceOverlap} from './staging-plan.mjs';
 import {modelFor,fitScale,plantScale,piecesFor,pendantGlobes} from './furniture-models.mjs';
 
 export const STAGING_VERSION='acs-staging/1';
@@ -228,10 +228,10 @@ const BUILD={
     }
   },
   bed(P,i,C){
-    const w=i.w-(i.measured?.14:0),d=i.d,z0=-d/2,clin=i.clinical,hb=i.master?1.3:1.08,frame=clin?C.steel:C.woodDark;
+    const w=i.w-(i.measured?.14:.07),d=i.d,z0=-d/2,clin=i.clinical,hb=i.master?1.3:1.08,frame=clin?C.steel:C.woodDark;
     if(i.measured)P.base.scale(_s.set(1,i.h/(hb+.04),1));
     if(clin){P.box('metal',C.steel,0,.25,z0+.03,w,.65,.04);P.box('metal',C.steel,0,.25,d/2-.03,w,.4,.04);}
-    else P.rbox(i.master?'fabric':'wood',i.master?C.accentSoft:C.wood,0,.04,z0+.05,w+.14,hb,.1,.04);
+    else P.rbox(i.master?'fabric':'wood',i.master?C.accentSoft:C.wood,0,.04,z0+.05,i.w,hb,.1,.04);
     P.box(clin?'metal':'wood',frame,0,0,.05,w-.14,.12,d-.24);
     P.rbox(clin?'metal':'fabric',clin?C.steel:mix(C.sofa,C.woodDark,.25),0,.1,.05,w,.2,d-.1,.03);
     P.rbox('fabric',C.white,0,.3,.05,w-.03,.22,d-.13,.07);
@@ -466,7 +466,11 @@ const BUILD={
   shower(P,i,C){
     const s=i.w,wl=i.walls||['N','W'],gx=wl.includes('W')?1:-1,gz=wl.includes('N')?1:-1,h=1.95;
     P.rbox('ceramic',C.ceramic,0,0,0,s,.05,s,.015);P.box('ceramic',mul(C.ceramic,.86),0,.05,0,s-.12,.004,s-.12);
-    P.box('glass',C.glass,gx*(s/2-.008),.05,0,.012,h,s-.02);P.box('glass',C.glass,-gx*.22,.05,gz*(s/2-.008),s-.46,h,.012);
+    // Leave the approach selected by the layout open, with a full-height
+    // pane on the other side. The top rail spans both sides.
+    const side=i.entry===wl[1],opening=.6;
+    P.box('glass',C.glass,gx*(s/2-.008),.05,side?-gz*opening/2:0,.012,h,side?s-opening:s-.02);
+    P.box('glass',C.glass,side?0:-gx*opening/2,.05,gz*(s/2-.008),side?s-.02:s-opening,h,.012);
     P.box('chrome',C.chrome,gx*(s/2-.008),h+.05,0,.02,.02,s);P.box('chrome',C.chrome,0,h+.05,gz*(s/2-.008),s,.02,.02);
     P.cyl('chrome',C.chrome,-gx*(s/2-.07),.9,-gz*(s/2-.07),.012,.012,1.2,6);P.cyl('chrome',C.chrome,-gx*(s/2-.2),2.06,-gz*(s/2-.2),.11,.11,.015,12);
     P.box('chrome',C.chrome,-gx*(s/2-.135),2.085,-gz*(s/2-.135),.02,.02,.2,{ry:gx*gz>0?Math.PI/4:-Math.PI/4});
@@ -479,7 +483,8 @@ const BUILD={
     const w=i.w,d=i.d,zb=-d/2;
     P.box('wood',C.wood,0,.3,0,w,.5,d-.02);drawers(P,C,-w/2+.02,w/2-.02,.32,.46,d/2-.008,2,w>1?2:1);
     P.rbox('stone',C.stone,0,.8,0,w+.01,.035,d+.01,.008);
-    P.rbox('ceramic',C.ceramic,0,.835,.02,Math.min(.46,w-.14),.12,.32,.05);P.rbox('ceramic',mul(C.ceramic,.82),0,.94,.02,Math.min(.36,w-.24),.018,.22,.006);tap(P,C,0,.835,-.19);
+    const bowl=Math.min(.32,d-.14);
+    P.rbox('ceramic',C.ceramic,0,.835,.04,Math.min(.46,w-.14),.12,bowl,.05);P.rbox('ceramic',mul(C.ceramic,.82),0,.94,.04,Math.min(.36,w-.24),.018,bowl-.1,.006);tap(P,C,0,.835,zb+.06);
     P.box('metal',C.black,0,1.08,zb+.012,w-.04,.84,.02);P.box('mirror',C.mirror,0,1.095,zb+.024,w-.07,.81,.006);P.box('glow',C.lightOff,0,1.95,zb+.03,w-.2,.035,.04);
     P.glow(0,0,.9,[.42,.4,.36],.86);
   },
@@ -878,8 +883,8 @@ export function createStaging(plan,{seed=1,detail=1,clippingPlanes=null,name='PQ
       const P=item.ceiling?l.pc:l.pf;P.at(room.x+item.x,room.y,room.z+item.z,item.rot||0);
       if(!piece(P,item,C,'F'+room.level)&&!draw(P,item,C,rng))continue;
       if(!item.soft&&!item.wall&&!item.ceiling&&item.w&&item.d){
-        const quarter=Math.abs(Math.sin(item.rot||0))>.7,hx=(quarter?item.d:item.w)/2,hz=(quarter?item.w:item.d)/2,x=room.x+item.x,z=room.z+item.z;
-        colliders.push({floor:'F'+room.level,kind:item.kind,rot:item.rot||0,minX:x-hx,maxX:x+hx,minZ:z-hz,maxZ:z+hz,minY:room.y,maxY:room.y+(item.h||1)});
+        const [x0,z0,x1,z1]=footprint(item);
+        colliders.push({floor:'F'+room.level,kind:item.kind,rot:item.rot||0,minX:room.x+x0,maxX:room.x+x1,minZ:room.z+z0,maxZ:room.z+z1,minY:room.y,maxY:room.y+(item.h||1)});
       }
     }
   }

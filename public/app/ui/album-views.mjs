@@ -26,19 +26,21 @@ export const ALBUM_VIEWS=[['front','الواجهة الأمامية'],['rear','�
   ['aerial','منظر جوي'],['living','الصالة والمجلس'],['entrance','المدخل من الشارع']];
 const NO_POOL='الفناء الجانبي';
 const EYE=1.65;
-const LIVING=/living|majlis|majles|salon|lounge|family|hall|صالة|مجلس|معيشة|جلوس/i;
+const LIVING=/living|majlis|majles|salon|lounge|family|صالة|مجلس|معيشة|جلوس/i;
+const SERVICE=/corridor|entrance|circulation|stair|bath|toilet|garage|parking|ممر|مدخل|درج|حمام|مياه|مواقف/i;
 
 const boxOf=items=>{const box=new THREE.Box3();for(const b of items)box.union(b);return box;};
 
 // The main living space: on the lowest storey, a room named for living, else the
-// largest room there.
+// largest room there. Prefer above-ground rooms to a basement garage.
 export function livingRoom(rooms){
   const usable=(rooms||[]).filter(r=>r?.box&&!r.box.isEmpty());if(!usable.length)return null;
-  const lowest=Math.min(...usable.map(r=>Number.isFinite(r.level)?r.level:0));
+  const levels=usable.map(r=>Number.isFinite(r.level)?r.level:0);
+  const lowest=levels.some(n=>n>=0)?Math.min(...levels.filter(n=>n>=0)):Math.min(...levels);
   const here=usable.filter(r=>(Number.isFinite(r.level)?r.level:0)===lowest);
   const area=r=>{const s=r.box.getSize(new THREE.Vector3());return s.x*s.z;};
-  const named=here.filter(r=>LIVING.test(String(r.name||''))).sort((a,b)=>area(b)-area(a));
-  return named[0]||here.sort((a,b)=>area(b)-area(a))[0];
+  const rank=r=>SERVICE.test(r.name)?0:LIVING.test(r.name)?3:/hall/i.test(r.name)?2:1;
+  return here.sort((a,b)=>rank(b)-rank(a)||area(b)-area(a))[0];
 }
 
 // frameBounds keeps its target in the middle of the frame, so a raised three-quarter
@@ -108,14 +110,26 @@ export function albumCameras(scene,aspect){
   // Inside the main living space (the viewer's interior view: a corner clear of furniture, a wide lens).
   const room=livingRoom(scene.rooms);
   if(room){
-    const r=room.box,rs=r.getSize(new THREE.Vector3()),target=r.getCenter(new THREE.Vector3());target.y=r.min.y+Math.min(1.45,Math.max(.2,rs.y*.5));
+    const r=room.box,rs=r.getSize(new THREE.Vector3()),target=r.getCenter(new THREE.Vector3());
     const height=r.min.y+Math.min(1.6,Math.max(.25,rs.y*.6)),inside=(scene.obstacles||[]).filter(o=>o.level===room.level&&o.box.intersectsBox(r));
+    // A camera floating above a low chair is clear at eye height but the
+    // viewer cannot stand there. Check the same floor footprint as the walk.
+    // Prefer a diagonal with space at the lens over an empty patch of wall.
     let best=null;
-    for(const [fx,fz]of [[.16,.16],[.84,.16],[.16,.84],[.84,.84],[.5,.16],[.5,.84],[.16,.5],[.84,.5]]){
-      const spot=new THREE.Vector3(r.min.x+rs.x*fx,height,r.min.z+rs.z*fz),clear=inside.reduce((n,o)=>Math.min(n,o.box.distanceToPoint(spot)),Infinity);
-      if(!best||clear>best.clear+.05)best={spot,clear,fx,fz};
+    for(const [fx,fz]of [[.16,.16],[.84,.16],[.16,.84],[.84,.84],[.5,.16],[.5,.84],[.16,.5],[.84,.5],
+      [.3,.3],[.7,.3],[.3,.7],[.7,.7],[.5,.3],[.5,.7],[.3,.5],[.7,.5]]){
+      const spot=new THREE.Vector3(r.min.x+rs.x*fx,height,r.min.z+rs.z*fz);
+      let clear=Infinity,eye=Infinity;
+      for(const {box:b}of inside){
+        eye=Math.min(eye,b.distanceToPoint(spot));
+        if(b.max.y<=r.min.y+.3||b.min.y>=height+.15)continue;
+        clear=Math.min(clear,Math.max(b.min.x-spot.x,spot.x-b.max.x,b.min.z-spot.z,spot.z-b.max.z,0));
+      }
+      const score=(eye>.25?4:0)+(clear>.28?2:0)+Math.min(clear,.6)+Math.min(eye,.6)+Math.hypot(.5-fx,.5-fz);
+      if(!best||score>best.score)best={spot,score,fx,fz};
     }
     target.x=r.min.x+rs.x*(1-best.fx*.6-.2);target.z=r.min.z+rs.z*(1-best.fz*.6-.2);
+    target.y=r.min.y+Math.min(1.15,Math.max(.2,rs.y*.4));
     const middle=r.getCenter(new THREE.Vector3());
     add('living',ALBUM_VIEWS[4][1],{position:best.spot,target},64,{position:new THREE.Vector3(middle.x,r.min.y+rs.y*.82,middle.z),intensity:1.6*rs.y*rs.y+.12*rs.x*rs.z});
   }else if(scene.inside){
