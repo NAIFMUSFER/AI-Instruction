@@ -59,6 +59,61 @@ const studioReady=page=>page.waitForFunction(()=>window.ACS?.guestWorkspaceReady
 (async()=>{
   const browser=await PW.launch();
   try{
+    // The welcome, guest sheets and legacy dialog handlers must work without
+    // the 3D engine. Use the shipped markup with no external calls.
+    {
+      const read=file=>fs.readFileSync(path.join(G.ROOT,'public',file),'utf8');
+      const page=await browser.newPage({viewport:{width:1280,height:800}});
+      const errors=[];
+      page.on('pageerror',error=>errors.push(error.message));
+      await page.route('**/*',route=>route.abort());
+      await page.setContent('<button id="opener">Open</button><style>#tracer,.ws-modal{display:none}.ws-modal.on{display:flex}</style>');
+      const start=read('app/ui/guest-workspace.js').match(/<dialog id="guestStartDialog"[\s\S]*?<\/dialog>/)[0];
+      await page.evaluate(({index,start})=>{
+        const root=new DOMParser().parseFromString(index,'text/html');
+        for(const id of ['guestIntro','tracer','wsModal'])document.body.append(root.getElementById(id));
+        document.body.insertAdjacentHTML('beforeend',start);
+        const el=id=>document.getElementById(id);
+        el('trClose').onclick=()=>{el('tracer').style.display='none';};
+        el('wsModalBody').innerHTML='<input hidden><input id="first"><input disabled>';
+        el('wsModalActions').innerHTML='<button data-ws-action="commit" id="commit">Commit</button><button data-ws-action="cancel" id="cancel">Cancel</button>';
+        el('cancel').onclick=()=>{el('wsModal').classList.remove('on');window.cancelled=true;};
+        el('commit').onclick=()=>{window.committed=true;};
+      },{index:read('index.html'),start});
+      await page.addScriptTag({content:read('app/boot/a11y-baseline.js')});
+      const focused=()=>page.evaluate(()=>document.activeElement.id);
+      const key=async(k,id)=>{await page.keyboard.press(k);assert.equal(await focused(),id,k+' to '+id);};
+      await page.focus('#guestIntroClose');
+      await page.keyboard.press('Shift+Tab');
+      assert.ok(await page.evaluate(()=>document.getElementById('guestIntro').contains(document.activeElement)));
+      await key('Tab','guestIntroClose');
+      for(const [id,first,last] of [['wsModal','first','cancel'],['tracer','trW','trClose']]){
+        const sheet=page.locator('#'+id);
+        assert.equal(await sheet.getAttribute('aria-hidden'),'true');
+        await page.focus('#opener');
+        await sheet.evaluate(el=>{if(el.id==='tracer')el.style.display='flex';else el.classList.add('on');});
+        assert.equal(await sheet.getAttribute('aria-hidden'),null);
+        assert.equal(await focused(),first);
+        await key('Shift+Tab',last);await key('Tab',first);
+        if(id==='wsModal'){
+          await page.locator('#wsModalBody').evaluate(el=>el.replaceChildren());
+          assert.equal(await focused(),'cancel','do not focus Commit on preview');
+        }
+        await key('Escape','opener');
+        assert.equal(await sheet.getAttribute('aria-hidden'),'true');
+      }
+      assert.ok(await page.evaluate(()=>window.cancelled&&!window.committed));
+      await page.focus('#opener');
+      await page.locator('#guestStartDialog').evaluate(dialog=>dialog.showModal());
+      await page.focus('#guestStartClose');
+      await page.keyboard.press('Shift+Tab');
+      assert.ok(await page.evaluate(()=>document.getElementById('guestStartDialog').contains(document.activeElement)));
+      await key('Tab','guestStartClose');
+      await key('Escape','opener');
+      assert.deepEqual(errors,[]);
+      await page.close();
+      console.log('PASS desktop welcome and guest, preview, and tracer dialogs cycle Tab, escape safely and return focus');
+    }
     // A first visit: the landing is the first thing drawn, and stays until the studio.
     {
       const {context,page,errors}=await open(browser,'');
@@ -112,6 +167,12 @@ const studioReady=page=>page.waitForFunction(()=>window.ACS?.guestWorkspaceReady
     {
       const {context,page}=await open(browser,'?signin=1');
       await page.locator('#login .card').waitFor({state:'visible'});
+      assert.equal(await page.getByRole('main').count(),1);
+      assert.equal(await page.getByRole('navigation',{name:'المساعدة وسياسات الموقع'}).count(),1);
+      assert.ok(await page.evaluate(()=>{
+        const valid=(id,value)=>{const n=document.getElementById(id);n.value=value;return n.validity.valid;};
+        return valid('siteW','20.5') && valid('siteD','25.25') && !valid('nFloors','1.5') && valid('nFloors','2');
+      }));
       assert.equal(await page.locator('#guestIntro').count(),0,'a customer\'s page drops the visitor\'s landing');
       assert.equal(await page.evaluate(()=>document.documentElement.classList.contains('acs-guest-boot')),false);
       await context.close();

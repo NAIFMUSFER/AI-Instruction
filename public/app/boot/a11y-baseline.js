@@ -63,16 +63,92 @@
     }
     /* الحوارات: Escape يغلق، وTab محبوس داخل الحوار، والتركيز يعود لفاتحه.
        مكتوب هنا بلا وحدات حتى يبقى صالحاً في المسار المتدهور. */
-    var FOCUSABLE='a[href],button:not([disabled]),input:not([disabled]),'
-      +'select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+    function stops(el){
+      var all=el.querySelectorAll('a[href],button,input,select,textarea,summary,[tabindex],[contenteditable="true"]');
+      return Array.prototype.filter.call(all,function(item){
+        return item.tabIndex>=0&&!item.matches(':disabled')&&!item.closest('[hidden],[inert]')&&
+          item.getClientRects().length>0&&getComputedStyle(item).visibility==='visible';
+      });
+    }
     function trap(el,ev){
-      var items=[],all=el.querySelectorAll(FOCUSABLE),i;
-      for(i=0;i<all.length;i++) if(all[i].offsetParent!==null) items.push(all[i]);
-      if(!items.length) return;
+      if(ev.defaultPrevented||ev.altKey||ev.ctrlKey||ev.metaKey) return;
+      var items=stops(el);
+      if(!items.length){ ev.preventDefault(); el.focus(); return; }
       var f=items[0], l=items[items.length-1];
-      if(ev.shiftKey&&document.activeElement===f){ ev.preventDefault(); l.focus(); }
+      if(items.indexOf(document.activeElement)<0){ ev.preventDefault(); (ev.shiftKey?l:f).focus(); }
+      else if(ev.shiftKey&&document.activeElement===f){ ev.preventDefault(); l.focus(); }
       else if(!ev.shiftKey&&document.activeElement===l){ ev.preventDefault(); f.focus(); }
     }
+    // The desktop welcome covers the studio before and after it loads.
+    // Phones intentionally dismiss this card when focus moves outside it.
+    var intro=document.getElementById('guestIntro');
+    if(intro) intro.addEventListener('keydown',function(ev){
+      if(ev.key!=='Tab'||ev.defaultPrevented||ev.altKey||ev.ctrlKey||ev.metaKey)return;
+      if(window.matchMedia('(min-width: 821px)').matches)return trap(intro,ev);
+      // The project bar is hidden until dismissal. Move focus there explicitly
+      // once it is ready, instead of waiting for focusout to a hidden control.
+      if(!ev.shiftKey&&document.getElementById('guestStart')){
+        var links=stops(intro);
+        if(document.activeElement===links[links.length-1]){
+          ev.preventDefault();document.getElementById('guestIntroClose').click();
+        }
+      }
+    });
+    document.addEventListener('click',function(ev){
+      var link=ev.target.closest&&ev.target.closest('a.acs-skip');
+      if(!link)return;
+      var close=document.getElementById('guestIntroClose');
+      if(close)close.click();
+      if(link.getAttribute('href')==='#left'){
+        var left=document.getElementById('left');
+        if(!left)return;
+        if(window.innerWidth<=820&&window.ACS&&window.ACS.setProjectPanelOpen)window.ACS.setProjectPanelOpen(true);
+        left.tabIndex=-1;left.focus();ev.preventDefault();
+      }
+    },true);
+    // Native showModal handles Escape, focus return and the inert background.
+    // At either end Tab can still move into the browser toolbar.
+    document.addEventListener('keydown',function(ev){
+      if(ev.key!=='Tab'||!ev.target.closest)return;
+      var sheet=ev.target.closest('dialog[open]');
+      if(sheet&&/^guest(Start|Revision|Replace|Plan|Projects)Dialog$/.test(sheet.id)) trap(sheet,ev);
+    });
+    // The legacy editors open via a CSS class or inline display. Observe their
+    // existing lifecycle, including replacement of a form by its preview.
+    function editor(id,visible,cancel){
+      var el=document.getElementById(id),back=null,opened=false;
+      if(!el||typeof MutationObserver==='undefined')return;
+      el.tabIndex=-1;
+      function update(){
+        if(!visible(el)){
+          if(opened&&back&&back.isConnected&&!el.contains(back)&&
+            (el.contains(document.activeElement)||document.activeElement===document.body)) back.focus();
+          opened=false;back=null;
+          el.setAttribute('aria-hidden','true');
+          return;
+        }
+        if(!opened){back=document.activeElement;opened=true;}
+        el.removeAttribute('aria-hidden');
+        if(!el.contains(document.activeElement)||document.activeElement===el){
+          var items=stops(el);
+          // Avoid initially selecting a destructive or commit button.
+          var field=items.find(function(n){return n.matches('input,select,textarea');});
+          var dismiss=items.find(function(n){return n.matches(cancel);});
+          (field||dismiss||items[0]||el).focus();
+        }
+      }
+      dialog(el,function(){
+        var button=el.querySelector(cancel);
+        if(button)button.click();
+        else el.classList.remove('on');
+      });
+      update();
+      new MutationObserver(update).observe(el,{attributes:true,attributeFilter:['class','style']});
+      if(id==='wsModal')new MutationObserver(update).observe(el,{childList:true,subtree:true});
+    }
+    editor('wsModal',function(el){return el.classList.contains('on');},
+      '[data-ws-action="cancel"],[data-ws-action="close"]');
+    editor('tracer',function(el){return el.style.display==='flex';},'#trClose');
     function dialog(el, close){
       if(!el) return;
       el.setAttribute('data-acs-dialog','1');

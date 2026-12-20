@@ -70,7 +70,7 @@
      stylesheet shows the pictures first on a phone. Review 2026-12-08 (FM-6): the card sells
      a villa; what the no-account trial draws (and that a villa needs a free account) is said
      under «جرّب بدون حساب», before it is pressed. -->
-<section id="guestIntro" class="guest-intro" aria-labelledby="guestIntroTitle">
+<main id="guestIntro" class="guest-intro" aria-labelledby="guestIntroTitle">
   <button id="guestIntroClose" class="guest-intro-close" type="button" aria-label="إغلاق المقدمة والذهاب إلى الاستوديو" title="الانتقال إلى الاستوديو"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg><span>الاستوديو</span></button>
   <div class="guest-intro-brand"><span class="cube-wordmark" lang="en" dir="ltr">ACS Cube</span><span>استوديو البناء</span></div>
   <div class="guest-intro-body">
@@ -82,12 +82,14 @@
         <li><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10"/></svg>مجسّم ثلاثي الأبعاد</li>
         <li><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m3 18 5-5 3 3 5-6 5 6"/></svg>صور للتنزيل</li>
       </ul>
-      <div class="guest-intro-actions">
-        <a id="guestIntroStart" class="guest-intro-primary" href="/?signin=1&amp;signup=1">ابدأ مجانًا<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H4m7-7-7 7 7 7"/></svg></a>
-        <button id="guestIntroTry" type="button" aria-describedby="guestIntroTrial">جرّب بدون حساب</button>
-      </div>
-      <p id="guestIntroTrial" class="guest-intro-note guest-intro-trial">جرّب عمارة سكنية أو مستودعًا على جهازك. لتصميم بيت أو فيلا، أنشئ حسابًا مجانيًا.</p>
-      <button id="guestIntroSample" class="guest-intro-tour" type="button"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m10 8 6 4-6 4z" fill="currentColor" stroke="none"/></svg>تجوّل في الفيلا التجريبية</button>
+      <nav aria-label="خيارات بدء المشروع">
+        <div class="guest-intro-actions">
+          <a id="guestIntroStart" class="guest-intro-primary" href="/?signin=1&amp;signup=1">ابدأ مجانًا<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H4m7-7-7 7 7 7"/></svg></a>
+          <button id="guestIntroTry" type="button" aria-describedby="guestIntroTrial">جرّب بدون حساب</button>
+        </div>
+        <p id="guestIntroTrial" class="guest-intro-note guest-intro-trial">جرّب عمارة سكنية أو مستودعًا على جهازك. لتصميم بيت أو فيلا، أنشئ حسابًا مجانيًا.</p>
+        <button id="guestIntroSample" class="guest-intro-tour" type="button"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m10 8 6 4-6 4z" fill="currentColor" stroke="none"/></svg>تجوّل في الفيلا التجريبية</button>
+      </nav>
     </div>
     <div class="guest-intro-foot">
       <p class="guest-intro-note">مجاني خلال الإطلاق التجريبي · التصميم مبدئي ويحتاج اعتماد مكتب هندسي مرخّص قبل التنفيذ.</p>
@@ -109,7 +111,7 @@
     </figure>
     <button id="guestIntroSwap" class="guest-intro-swap" type="button" aria-label="عرض المخطط بدل الصورة">المخطط</button>
   </div>
-</section>
+</main>
 <!-- ===== END THE VISITOR'S LANDING ===== -->
 <div id="acsLiveRegion" class="acs-sr" role="status" aria-live="polite"
      aria-atomic="true"></div>
@@ -122,7 +124,7 @@
 <button id="mobileToolsToggle" type="button" title="أدوات العرض والقياس" aria-label="أدوات العرض والقياس" aria-expanded="false" aria-controls="camBar"><span aria-hidden="true">◈</span><span>أدوات العرض</span></button>
 
 <!-- شاشة الدخول -->
-<div id="login">
+<div id="login" role="main" aria-labelledby="acsAuthTitle">
   <div class="card">
     <div class="auth-brand cube-wordmark"><span><span lang="en" dir="ltr">ACS Cube</span> · استوديو البناء</span></div>
     <h1 id="acsAuthTitle" tabindex="-1">تسجيل الدخول</h1>
@@ -141,7 +143,7 @@
       <!-- البريد وكلمة المرور خلف زرّ واحد: مسار Google هو الأساسي. -->
       <button id="acsAuthEmailToggle" class="auth-email-toggle" type="button" aria-expanded="false" aria-controls="acsAuthEmailBox">الدخول بالبريد الإلكتروني</button>
       <div id="acsAuthEmailBox" class="auth-email" hidden>
-        <div id="acsAuthNameField" hidden><label for="lgName">الاسم (اختياري، يظهر لك فقط)</label><input id="lgName" autocomplete="name" maxlength="160" placeholder="اسمك" /></div>
+        <div id="acsAuthNameField" hidden><label for="lgName">الاسم (اختياري، يظهر لك فقط)</label><input id="lgName" type="text" autocomplete="name" maxlength="160" placeholder="اسمك" /></div>
         <div id="acsAuthCredentials">
           <div id="acsAuthEmailField"><label for="lgEmail">البريد الإلكتروني</label><input aria-describedby="acsAuthStatus" id="lgEmail" type="email" autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false" maxlength="320" dir="ltr" placeholder="you@example.com" /></div>
           <div id="acsAuthPasswordField">
@@ -150,7 +152,7 @@
           </div>
           <div id="acsAuthConfirmField" hidden><label for="lgPasswordConfirm">تأكيد كلمة المرور الجديدة</label><input aria-describedby="acsAuthStatus" id="lgPasswordConfirm" type="password" autocomplete="new-password" maxlength="256" /></div>
         </div>
-        <div id="acsAuthProjectField" hidden><label for="lgProject">اسم المشروع</label><input aria-describedby="acsAuthStatus" id="lgProject" maxlength="200" placeholder="مثال: فيلا الرياض" /></div>
+        <div id="acsAuthProjectField" hidden><label for="lgProject">اسم المشروع</label><input aria-describedby="acsAuthStatus" id="lgProject" type="text" maxlength="200" placeholder="مثال: فيلا الرياض" /></div>
         <button id="lgGo" type="submit">تسجيل الدخول</button>
         <div class="auth-help"><button id="acsAuthRecover" class="auth-text-button" type="button">نسيت كلمة المرور؟</button><button id="acsAuthResend" class="auth-text-button" type="button">إعادة إرسال رسالة التأكيد</button></div>
       </div>
@@ -159,7 +161,7 @@
     </form>
     <div class="auth-or" aria-hidden="true">أو</div>
     <p class="auth-guest-option"><a id="acsAuthGuestLink" href="/?guest=1">متابعة بدون حساب</a></p>
-    <p class="auth-privacy"><a href="/terms.html" target="_blank" rel="noopener">شروط الاستخدام</a><a href="/privacy.html" target="_blank" rel="noopener">الخصوصية وحفظ البيانات</a><a href="/privacy.html#contact" target="_blank" rel="noopener">تواصل معنا</a><a href="/install/">ثبّت التطبيق على جوالك</a></p>
+    <nav class="auth-privacy" aria-label="المساعدة وسياسات الموقع"><a href="/terms.html" target="_blank" rel="noopener">شروط الاستخدام</a><a href="/privacy.html" target="_blank" rel="noopener">الخصوصية وحفظ البيانات</a><a href="/privacy.html#contact" target="_blank" rel="noopener">تواصل معنا</a><a href="/install/">ثبّت التطبيق على جوالك</a></nav>
     <noscript><p role="alert">فعّل JavaScript لاستخدام تسجيل الدخول والاستوديو.</p></noscript>
   </div>
 </div>
@@ -198,9 +200,9 @@
       <div id="impInfo" class="note acs-u-04" role="status" aria-live="polite"></div>
 
       <div class="fld">
-        <div><label for="siteW">عرض الأرض (م)</label><input id="siteW" type="number" value="22"></div>
-        <div><label for="siteD">عمق الأرض (م)</label><input id="siteD" type="number" value="16"></div>
-        <div><label for="nFloors">عدد الأدوار</label><input id="nFloors" type="number" value="3"></div>
+        <div><label for="siteW">عرض الأرض (م)</label><input id="siteW" type="number" min="0" step="any" inputmode="decimal" value="22"></div>
+        <div><label for="siteD">عمق الأرض (م)</label><input id="siteD" type="number" min="0" step="any" inputmode="decimal" value="16"></div>
+        <div><label for="nFloors">عدد الأدوار</label><input id="nFloors" type="number" min="1" step="1" inputmode="numeric" value="3"></div>
       </div>
       <div class="fld"><div><label for="bType">نوع المبنى</label>
         <select id="bType">
@@ -229,7 +231,7 @@
           <label class="nm" for="strictMode">التزم بوصفي حرفياً — لا تُضِف عنصراً لم أذكره <span lang="en" dir="ltr">· Follow my description literally</span></label></div>
         <button class="ghost acs-u-05" id="genText">توليد محلي فوري (بلا ذكاء)</button>
         <div class="fld acs-u-06 acs-dev-only"><div><label for="llmURL">خادم المحرّك — تجاوز يدوي</label>
-          <input id="llmURL" placeholder="يُستخدم الخادم المدمج تلقائياً"></div></div>
+          <input id="llmURL" type="url" inputmode="url" autocapitalize="none" spellcheck="false" placeholder="يُستخدم الخادم المدمج تلقائياً"></div></div>
       </details>
     </div>
 
@@ -586,7 +588,7 @@
 <div id="drop">أفلِت صورة باب</div>
 
 <!-- محرّر رسم الغرف فوق المخطط -->
-<div id="tracer" role="dialog" aria-modal="true" aria-label="رسم الغرف على المخطط">
+<div id="tracer" role="dialog" aria-modal="true" aria-hidden="true" tabindex="-1" aria-label="رسم الغرف على المخطط">
   <div class="tbar">
     <b class="acs-u-27">رسم الغرف على المخطط</b>
     <span class="thint">اسحب لرسم مستطيل = غرفة</span>

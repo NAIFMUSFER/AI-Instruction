@@ -197,6 +197,14 @@
     var go=byId("lgGo");if(go)go.textContent=resume?"إعادة المحاولة":project?"فتح المشروع":signup?"إنشاء الحساب":"تسجيل الدخول";
     var back=byId("lgSignup");if(back)back.textContent=project||resume?"استخدام حساب آخر":signup?"لديّ حساب — تسجيل الدخول":"إنشاء حساب جديد";
     var pw=byId("lgPassword");if(pw){pw.autocomplete=signup?"new-password":"current-password";pw.placeholder=signup?"8 أحرف على الأقل":"كلمة المرور";}
+    // Screen readers should announce only the fields required for this step.
+    // The development entry can open locally without credentials.
+    var credentials=emailOpen&&!project&&!resume&&(!local||signup||update||confirm||recover);
+    var email=byId("lgEmail"),repeat=byId("lgPasswordConfirm"),projectName=byId("lgProject");
+    if(email)email.required=credentials&&!update;
+    if(pw){pw.required=credentials&&!recover&&!confirm;pw.minLength=signup||update?8:0;}
+    if(repeat){repeat.required=update;repeat.minLength=update?8:0;}
+    if(projectName)projectName.required=project;
     if(recover||confirm||update){
       if(title)title.textContent=update?"اختر كلمة مرور جديدة":confirm?"تأكيد البريد الإلكتروني":"استعادة الحساب";
       if(go)go.textContent=update?"حفظ كلمة المرور":confirm?"إرسال رسالة التأكيد":"إرسال رابط الاستعادة";
