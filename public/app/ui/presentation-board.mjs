@@ -167,12 +167,47 @@ export function furnitureDetails(level,rows,y,meshes,visibleOnly=true){
   }
   return hide.length?{rooms,hide}:null;
 }
-export function boardFurnishings(level,rows,y,meshes,build){
+// The guest compiler's bed is three boxes sharing one OBJ name. Its
+// default panel is at -Z even when the opposite end is against the wall.
+// Detail the existing bed only when all three boxes can be matched and
+// the designer did not specify a direction. Keep the same outer envelope.
+function boardObjectBeds(level,rows,y,meshes){
+  const parts=new Map(),rooms=[],hide=[];
+  for(const m of meshes){
+    if(!parts.has(m.name))parts.set(m.name,[]);
+    parts.get(m.name).push(m);
+  }
+  for(const r of rows){
+    if(!r.centred||!valid(r.rect)||!Array.isArray(r.objects)||!finite(y))continue;
+    const [x,z,w,d]=r.rect,items=[];
+    for(const [i,o] of r.objects.entries()){
+      if(!['bed','bed_single'].includes(o?.kind)||o.rot!=null||o.form||o.rect||(o.count??1)!==1||(o.y??0)!==0)continue;
+      if(![o.x,o.z,o.w,o.d].every(finite)||o.w<.85||o.d<1.6||o.d>2.5||o.w>2.5)continue;
+      const north=o.z-o.d/2,south=d-o.z-o.d/2;
+      if(o.x<o.w/2||o.x+o.w/2>w||Math.min(north,south)<0||Math.min(north,south)>.65||Math.abs(north-south)<.6)continue;
+      const pieces=parts.get('OBJ|F'+level.index+'|'+r.id+'|'+(o.name||o.kind)+(i*1000));
+      if(pieces?.length!==3||pieces.some(m=>!m.visible||m.userData?.acs_approved||m.rotation?.y))continue;
+      const match=(dz,dy,width,height,depth)=>pieces.some(m=>{
+        const p=m.position,b=m.geometry?.parameters;
+        return p&&b&&Math.max(Math.abs(p.x-x-o.x),Math.abs(p.z-z-o.z-dz),Math.abs(p.y-y-dy),
+          Math.abs(b.width-width),Math.abs(b.height-height),Math.abs(b.depth-depth))<.001;
+      });
+      if(!match(0,.18,o.w,.36,o.d)||!match(0,.44,o.w*.98,.20,o.d*.94)||!match(-o.d*.44,.72,o.w,.85,.10))continue;
+      items.push({kind:'bed',x:o.x,z:o.z,w:o.w,d:o.d,h:.72+.85/2,rot:south<north?Math.PI:0,given:true,measured:true});
+      hide.push(...pieces);
+      if(hide.length>180)return null;
+    }
+    if(items.length)rooms.push({room:{id:r.id,level:level.index,x,y,z,w,d},items});
+  }
+  return rooms.length?{rooms,hide}:null;
+}
+export function boardFurnishings(level,rows,y,meshes,build,objects=[]){
   const details=furnitureDetails(level,rows,y,meshes);
-  if(!details)return null;
-  const {rooms,hide}=details;
+  const beds=objects.length?boardObjectBeds(level,rows,y,objects):null;
+  if(!details&&!beds)return null;
+  const rooms=[...(details?.rooms||[]),...(beds?.rooms||[])],hide=[...(details?.hide||[]),...(beds?.hide||[])];
   const detail=build({rooms,site:[]},{seed:23,detail:1,scheme:'warm'});
-  if(detail.stats.items!==hide.length){detail.dispose();return null;}
+  if(detail.stats.items!==rooms.reduce((n,r)=>n+r.items.length,0)){detail.dispose();return null;}
   for(const m of hide)m.visible=false;
   return detail;
 }
@@ -187,7 +222,10 @@ export function boardShot(T,scene,renderer,model,level,room,angle,rows,illustrat
   if(room){
     const view=roomCamera(room,angle,illustration,level.index);
     if(!view)throw new Error('لم يتوفر موضع كاميرا واضح في هذا الفراغ. اختر فراغًا أكبر.');
-    camera=new T.PerspectiveCamera(57,w/d,.04,2000);
+    // Keep a little more depth precision at room scale. With a 4 cm
+    // near plane the distant boundary cap could bleed through closed
+    // walls and doors in a first-floor still on software WebGL.
+    camera=new T.PerspectiveCamera(57,w/d,.06,2000);
     camera.setViewOffset(w,d,0,Math.round(d*.07),w,d); // less ceiling, verticals stay parallel
     camera.position.set(view.pos[0],y+1.5,view.pos[1]);
     camera.lookAt(view.center[0],y+1.5,view.center[1]);

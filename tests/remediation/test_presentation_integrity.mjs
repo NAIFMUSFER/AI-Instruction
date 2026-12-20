@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import * as T from 'three';
 import {boardPins} from '../../public/app/ui/guest-floor-plan.mjs';
-import {boardFurnishings,furnitureDetails,canIllustrateBoard,roomCamera} from '../../public/app/ui/presentation-board.mjs';
+import {boardShot,boardFurnishings,furnitureDetails,canIllustrateBoard,roomCamera} from '../../public/app/ui/presentation-board.mjs';
 import {createStaging} from '../../public/app/render/staging.mjs';
 import {createSiteBand} from '../../public/app/render/site-band.mjs';
 import {gradeLevel,siteBandLayout} from '../../public/app/core/site-plan.mjs';
@@ -121,3 +121,45 @@ for(const [kind,w,d,h] of [['chair',.48,.54,.9],['table',1.8,.8,.75],['desk',1.8
   detail.dispose();
 }
 console.log('PASS nine types of measured furnishings retain location, footprint, collision envelope and source data');
+
+{
+  const level={index:1},o={kind:'bed',w:1.9,d:2.1,x:2.85,z:3.5,h:.55,count:1};
+  const rows=[{id:'suite',centred:true,rect:[13.5,13,4.5,5],objects:[o]}];
+  const piece=(dz,dy,width,height,depth)=>({name:'OBJ|F1|suite|bed0',visible:true,
+    position:{x:13.5+o.x,z:13+o.z+dz,y:3.2+dy},geometry:{parameters:{width,height,depth}}});
+  const pieces=[piece(0,.18,o.w,.36,o.d),piece(0,.44,o.w*.98,.2,o.d*.94),piece(-o.d*.44,.72,o.w,.85,.1)];
+  const render=(m=pieces)=>boardFurnishings(level,rows,3.2,[],createStaging,m);
+  assert.equal(render(pieces.slice(1)),null);
+  assert.equal(render([...pieces,pieces[2]]),null);
+  assert.equal(render([{...pieces[0],userData:{acs_approved:true}},...pieces.slice(1)]),null);
+  o.rot=0;assert.equal(render(),null);delete o.rot;
+  const source=structuredClone(rows),detail=render();
+  assert.equal(detail.stats.items,1);assert.ok(pieces.every(p=>!p.visible));
+  assert.deepEqual(rows,source);
+  const c=detail.colliders[0];
+  assert.equal(c.rot,Math.PI);
+  for(const [value,want] of [[c.minX,15.4],[c.maxX,17.3],[c.minZ,15.45],[c.maxZ,17.55],[c.maxY,4.345]])
+    assert.ok(Math.abs(value-want)<.001,'same source envelope');
+  const ray=new T.Raycaster(new T.Vector3(16.35,4.15,14),new T.Vector3(0,0,1));
+  detail.group.updateMatrixWorld(true);
+  const hit=ray.intersectObject(detail.group,true)[0];
+  assert.ok(hit&&hit.point.z>17.4&&hit.point.z<=17.551,'the headboard is behind the pillows, near the wall');
+  detail.dispose();
+}
+console.log('PASS a source bed with unspecified orientation faces into the room in the board, with its original envelope');
+
+{
+  // At a 4 cm near plane a boundary cap behind the villa could show
+  // across the first-floor door. Maintain separation in projected depth
+  // without sacrificing eye height or cropping nearby furnishings.
+  const room={centred:true,rect:[13.5,13,4.5,5],objects:[
+    {x:2.85,z:3.5,w:1.9,d:2.1},{x:2.9,z:.6,w:2.5,d:.6}]};
+  let cam;
+  const renderer={setPixelRatio(){},setSize(){},render(_,c){cam=c;},getContext:()=>({isContextLost:()=>true})};
+  assert.throws(()=>boardShot(T,{},renderer,{floor_height:3.2},{index:1},room,'A',[room]),/توقّف/);
+  assert.ok(cam.isPerspectiveCamera&&cam.near<=.1);
+  assert.equal(cam.position.y,4.7);
+  const eyeDepth=(x,y,z)=>new T.Vector3(x,y,z).project(cam).z;
+  const gap=(eyeDepth(15.369,2.341,24.8)-eyeDepth(14.559,3.78,17.97))/2;
+  assert.ok(gap>.007,'separate the exterior cap from the bedroom door');
+}
