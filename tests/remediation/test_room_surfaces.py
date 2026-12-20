@@ -3,6 +3,7 @@ import copy
 import unittest
 from xml.etree import ElementTree as ET
 
+import acs_brief_check as brief
 import acs_designer_draw as kit
 import acs_plan_drafting as draft
 from test_site_features_drawings import approved, project, to_svg, villa
@@ -104,6 +105,29 @@ class RoomSurfaces(unittest.TestCase):
         self.assertEqual([n.attrib["data-site-feature"] for n in svg.iter() if "data-site-feature" in n.attrib],
                          ["deck", "pool"])
         self.assertEqual(model, original)
+
+    def test_pool_size_cannot_be_met_by_the_lounge_or_the_deck(self):
+        model = study()
+        rooms = model["floors"]["home"]["rooms"]
+        pool = rooms.pop()
+        self.assertFalse(brief._present(model, "pool"))
+        model["site"]["features"] = [
+            {"kind": "pool", "rect": [4, 18, 10, 4]},
+            {"kind": "path", "name": "ممشى المسبح", "rect": [4, 22, 10, 1]},
+        ]
+        self.assertEqual(brief._pools(model), [[4, 18, 10, 4]])
+        for sides, state in [([8, 8], "mismatch"), ([12, 2], "mismatch"),
+                             ([10, 1], "mismatch"), ([4, 10], "ok")]:
+            row = {"metric": "stated_pool_size_m", "sides": sides, "shown": " × ".join(map(str, sides))}
+            self.assertEqual(brief._measure(model, row, set(), "")[0], state)
+        model["site"]["features"] = []
+        rooms.append(pool)
+        for role in ["pool", "swimming_pool", "room", ""]:
+            pool["role"] = role
+            self.assertEqual(brief._pools(model), [pool["rect"]])
+        for name in ["صالة مطلة على المسبح", "سطح المسبح", "دورة مياه المسبح"]:
+            pool["name"] = name
+            self.assertFalse(brief._present(model, "pool"))
 
     def test_existing_site_record_has_priority(self):
         model = study()

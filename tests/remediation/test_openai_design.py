@@ -19,6 +19,15 @@ import test_designer_workspace as fixture
 
 
 class Transport(unittest.TestCase):
+    def test_both_designers_distinguish_exit_rooms_from_door_counts(self):
+        prompts = [OD.request("فندق بوتيك على أرض ٢٦ × ٣٤")["instructions"]]
+        prompts.extend(OD.D.system_prompt(kit) for kit in (True, False))
+        for prompt in prompts:
+            words = " ".join(prompt.split())
+            self.assertIn("counts each ground-floor space once, even with several exterior doors", words)
+            self.assertIn("independent exits through distinct connected spaces in new designs", words)
+            self.assertIn("Preserve uploaded plans and flag unresolved routes", words)
+
     def test_production_default_and_rollback(self):
         with patch.dict("os.environ", {"ACS_ENV": "production", "OPENAI_API_KEY": "fake"}, clear=True):
             self.assertTrue(OA.enabled())

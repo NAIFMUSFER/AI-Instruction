@@ -29,17 +29,54 @@ export const trialLimit=state=>state?.designer_unlimited!==true&&Number.isIntege
 const AFTER_TRIAL='بعد انتهاء الفترة التجريبية يصبح كل تصميم مدفوعًا بسعر نعلنه قبلها.';
 const afterTrial=state=>state?.designer_unlimited===true?'':' '+AFTER_TRIAL;
 const perAccount=state=>state?.designer_limit_scope==='day'?' لكل حساب يوميًا':' لكل حساب';
+const trialClosedForAccount=state=>state?.designer_daily_limit===0&&state?.designer_unlimited!==true;
+const NO_TRIAL_DESIGNS='التصميم الكامل غير متاح لحسابك حاليًا في الفترة التجريبية.';
+const DESIGNER_KEYS=['designer_enabled','designer_unlimited','designer_daily_limit','designer_limit_scope','designer_brief_max_chars','designer_text_provider'];
+export function fillDesignerFields(out,source){
+  // A full state may omit the balance (unlimited, disabled, or unavailable).
+  // Only a command without account data may inherit the previous pair.
+  if(!Object.hasOwn(out,'designer_daily_limit')&&!Object.hasOwn(out,'designer_remaining')&&!Object.hasOwn(out,'designer_pending')){
+    for(const key of ['designer_remaining','designer_pending'])if(Object.hasOwn(source,key))out[key]=source[key];
+  }
+  for(const key of DESIGNER_KEYS)if(!Object.hasOwn(out,key)&&Object.hasOwn(source,key))out[key]=source[key];
+}
+export function resetTrialBalance(state){
+  const next={...state,designer_remaining:null};
+  delete next.designer_pending;
+  return next;
+}
+function trialBalance(state){
+  const limit=trialLimit(state), left=state?.designer_remaining;
+  if(!limit||left===undefined)return '';
+  if(!Number.isInteger(left)||left<0||left>limit)return ' نتحقق من رصيدك عند إرسال الطلب.';
+  const pending=state.designer_pending;
+  return ' رصيدك المتاح عند آخر تحديث '+left+' من '+limit+'.'+
+    (pending===1?' حُجزت محاولة مؤقتًا لطلب قيد التحقق.':
+     Number.isInteger(pending)&&pending>1?' توجد محاولات محجوزة مؤقتًا لطلبات قيد التحقق.':'');
+}
 // In the paid confirmation: «… وهو مجاني في الفترة التجريبية (تصميمان كاملان لكل حساب).»
-export const freeTrialText=state=>{const n=trialLimit(state);return (n?'وهو مجاني في الفترة التجريبية ('+designsText(n)+perAccount(state)+').':'وهو مجاني في الفترة التجريبية.')+afterTrial(state);};
+export function freeTrialText(state){
+  if(trialClosedForAccount(state))return NO_TRIAL_DESIGNS;
+  const n=trialLimit(state);
+  return (n?'وهو مجاني في الفترة التجريبية ('+designsText(n)+perAccount(state)+').':'وهو مجاني في الفترة التجريبية.')+trialBalance(state)+afterTrial(state);
+}
+// A drawing and a written brief have different turnaround and disclosure copy.
+// Keep the trial balance and the conceptual status in both confirmations.
+export function designConfirmation(state,briefNotice,planNotice=''){
+  const allowance=freeTrialText(state)+(trialLimit(state)?' تُحسب المحاولة حتى لو احتاج المخطط إلى تصحيح قبل الاعتماد.':'');
+  if(planNotice)return 'يفتح المصمم مخططك المرفوع نفسه ويقرأ مقاسات DXF من الملف. يضيف ما تختاره ويعدّ المخططات والمجسم وملف AutoCAD وتقريرًا. راجع المقاسات والفتحات، خصوصًا عند استخدام صورة أو PDF. '+planNotice+' '+briefNotice+' يستغرق عادةً من 20 إلى 37 دقيقة، '+allowance+' النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص.';
+  return 'يحوّل المصمم وصفك إلى مخططات ومجسم وملف AutoCAD، ويعرض الافتراضات ونتائج الفحص في التقرير. '+briefNotice+' '+(state?.designer_text_provider==='openai'?'':'يستغرق عادةً من 20 إلى 37 دقيقة، ')+allowance+' النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص. يمكنك مغادرة الصفحة والعودة لمتابعته.';
+}
 // The designer's usual time and how the owner learns it ended (final audit UX-3, P3-3):
 // a background tab that follows the job is retitled «✓ اكتملت المهمة» (tabNotice in
 // connected-workspace.mjs); a closed one finds the design in the project.
 export const DESIGN_WAIT='يستغرق عادةً من 20 إلى 37 دقيقة ويستمر إن غادرت الصفحة: إن بقي التبويب مفتوحًا صار عنوانه «✓ اكتملت المهمة» عند الانتهاء، وإلا تجد التصميم في مشروعك عند عودتك.';
 // Above the brief, before the owner writes: the trial and the designer's usual time.
 export function trialNote(state){
+  if(trialClosedForAccount(state))return NO_TRIAL_DESIGNS;
   const n=trialLimit(state);
   const wait=state?.designer_text_provider==='openai'?'يستمر التصميم إذا غادرت الصفحة. يمكنك متابعة تقدّمه عند العودة إلى مشروعك.':DESIGN_WAIT;
-  return (n?'مجاني في الفترة التجريبية: '+designsText(n)+perAccount(state)+'.':'مجاني في الفترة التجريبية.')+afterTrial(state)+' '+wait;
+  return (n?'مجاني في الفترة التجريبية: '+designsText(n)+perAccount(state)+'.':'مجاني في الفترة التجريبية.')+trialBalance(state)+afterTrial(state)+' '+wait;
 }
 
 // The chips, each with a short example brief it fills into an empty description. The

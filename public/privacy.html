@@ -18,8 +18,8 @@
   <h1>الخصوصية واستخدام البيانات</h1>
   <p class="sub"><span lang="en" dir="ltr">ACS Cube</span> · استوديو البناء — هذه الصفحة تصف ما يحدث لبياناتك فعلًا،
      بلا وعود لا نملك إثباتها.</p>
-  <p class="sub">آخر تحديث: <time datetime="2026-12-11">11 ديسمبر 2026</time><br>
-     <span lang="en" dir="ltr">Last updated 11 December 2026</span></p>
+  <p class="sub">آخر تحديث: <time datetime="2026-12-19">19 ديسمبر 2026</time><br>
+     <span lang="en" dir="ltr">Last updated 19 December 2026</span></p>
 </header>
 
 <main>
@@ -77,6 +77,11 @@
 <section class="card">
   <h2>3 · أين تُخزَّن بيانات مشروعك</h2>
   <ul>
+    <li><strong>حصة التصميم.</strong> تُحسب الحصة على مستوى حسابك. عند حذف مشروع يسجّل عدّاد الحصة
+        معرّف الحساب ووقت بدء كل تصميم استُخدم فيه رصيد. قد يشمل السجل تصاميم أقدم من فترة الحصة الحالية،
+        ويُحتسب من رصيدك ما يقع داخل الفترة فقط. لا يتضمّن السجل معرّف المشروع أو وصفه أو ملفاته.
+        نزيل السجل عند إغلاق التجربة. إذا كانت الحصة يومية، نزيل كل استخدام في أول دورة تنظيف بعد مرور 24 ساعة من بدئه.
+        ويُحذف مباشرة عند حذف الحساب.</li>
     <li><strong>في متصفّحك.</strong> تُحفظ مسودة الوصف غير المرسلة، وبيانات متابعة المهمة، والنسخ المحلية القديمة في تخزين المتصفّح على جهازك. مسحُ بيانات الموقع يمسح هذه النسخ المحلية.</li>
     <li><strong>الحساب واسم المشروع.</strong> يُحفظ حسابك واسم مشروعك في Supabase، وتُتحقق صلاحية الدخول عبر خادم ACS. يمر البريد وكلمة المرور إلى خدمة المصادقة عند الدخول؛ لا تسجّل ACS كلمة المرور ولا ترسلها إلى مزوّد توليد المباني.</li>
     <li><strong>الاسم والدخول باستخدام Google.</strong> خانة «الاسم» عند إنشاء حساب بالبريد اختيارية؛
@@ -201,6 +206,12 @@
 
   <h3>Where project data lives</h3>
   <ul>
+    <li>Design allowances apply to your account. When a project is deleted, the allowance record keeps
+        only the account identifier and the start time of each design that used a credit. The record can
+        include earlier designs. Only designs within the current allowance period count toward its limit.
+        It contains no project identifier, brief or files. We remove the record when the trial closes.
+        For daily allowances we remove each entry at the first cleanup after 24 hours from its start.
+        Deleting the account removes this record immediately.</li>
     <li>Unsent brief drafts, job recovery identifiers and older device-local backups are kept in browser storage; clearing site data removes these local copies.</li>
     <li>Your account and project name are stored in Supabase. ACS forwards your email and password to its authentication service during sign-in, without logging the password or sending it to the building-generation provider.</li>
     <li>The “الاسم” (name) field of an email sign-up is optional; if you fill it, the name is kept with your account at the authentication service, shown in your account and included in your data copy. With “المتابعة باستخدام Google”, the authentication service asks Google for the basic sign-in scopes alone (openid, email and profile): your name, email and profile picture, and keeps them with your account; ACS keeps no Google access token, only its own sign-in session.</li>

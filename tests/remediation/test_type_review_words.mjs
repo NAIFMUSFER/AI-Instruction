@@ -28,6 +28,8 @@ console.log('PASS: the scope reads «قواعد نوع المبنى»');
   const overlap = {code: 'ROOM_OVERLAP'}, narrow = {code: 'ROOM_TOO_NARROW'}, roofNote = {code: 'ROOF_PARAPET_MISSING'};
   const roof = issue => issue.code.startsWith('ROOF_');
   const names = {ROOM_TOO_NARROW: 'غرفة أضيق من الحد العملي', ...TYPE_ISSUE_NAMES};
+  assert.match(findingsLine([{code:'EGRESS_EXITS_SHORT'}], roof, names).text, /تعذّر التحقق من كفاية مخارج الدور/);
+  assert.match(names.HOTEL_BATHROOM_SHARED, /خصوصية حمّام النزيل/);
   assert.deepEqual(findingsLine([escape], roof, names),
     {text: 'يمنع الاعتماد: ملاحظة واحدة — ' + TYPE_ISSUE_NAMES.EXIT_COUNT + '. راجعها في «ملاحظات المراجعة».'});
   assert.equal(findingsLine([escape, roofNote, overlap], roof, names).text,

@@ -134,11 +134,30 @@ class EveryMismatchHasWords(unittest.TestCase):
         row = {"id": "levels", "metric": "level_count", "expected": 2, "source": "requested"}
         remedy = WS.mismatch_message(warehouse(), row, "REQUIREMENT_MISMATCH")
         self.assertIn("صحّح التصميم أو غيّر طلبك", remedy)
-        source = (HERE.parents[1] / "acs_workspace_service.py").read_text(encoding="utf-8")
-        self.assertIn('"message": str(mismatch_message(revision.model, stated.get(\n'
-                      '                     issue.get("requirement_id")), issue.get("code")) or issue.get("message") or "")',
-                      source, "the remedy wording comes first; the review's own words follow")
-        print("PASS: a stated plot size or floor count still offers its remedy")
+        issues = [{"code": "REQUIREMENT_MISMATCH", "requirement_id": "levels", "message": "عدد الأدوار"},
+                  {"code": "REQUIREMENT_MISMATCH", "requirement_id": "rooms", "message": "عدد الغرف"},
+                  {"code": "OTHER", "message": "ملاحظة"}]
+        findings = WS._finding_rows(warehouse(), issues, {"levels": row})
+        self.assertEqual([f["message"] for f in findings], [remedy, "عدد الغرف", "ملاحظة"])
+
+    def test_a_job_card_decodes_the_revision_once_and_keeps_all_findings(self):
+        class Revision:
+            requirements_json = "[]"
+            brief = BRIEF
+            reads = 0
+
+            @property
+            def model(self):
+                self.reads += 1
+                return warehouse()
+
+        revision = Revision()
+        issues = [{"code": "OTHER", "message": "ملاحظة %d" % i} for i in range(20)]
+        report = {"issues": issues + [issues[0]]}
+        self.assertEqual(WS.blocking_list(revision, report, every=True), issues)
+        self.assertEqual(revision.reads, 1)
+        self.assertEqual(WS.blocking_list(revision, report), WS.shown_blocking(issues))
+        self.assertEqual(revision.reads, 2)
 
 
 if __name__ == "__main__":

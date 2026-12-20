@@ -1561,7 +1561,13 @@ SITE_REPORT_SCHEMA = "acs.site-3d/1"
 SITE_NOTES_AR = {
     "gates": "البوابات مرسومة علامةً منخفضة على حد الأرض في موضعها وبعرضها، لا بوابةً بارتفاعها: "
              "ارتفاعها وشكلها غير محددين في المخطط.",
-    "not_drawn": "عناصر في الموقع لم تُرسم في المجسّم لأن موضعها غير محدد أو خارج الأرض: %s.",
+    "not_drawn": "عناصر الموقع %s لم تُرسم في المجسّم.",
+}
+SITE_OMISSION_AR = {
+    "NOT_DRAWN_YET": "عناصر الموقع %s لم تُرسم في المجسّم لأن عرضها غير مدعوم حاليًا.",
+    "OUTSIDE_PLOT": "عناصر الموقع %s لم تُرسم في المجسّم لأنها تتجاوز حدود الأرض.",
+    "GATE_NOT_PLACED": "البوابات %s لم تُرسم في المجسّم لتعذّر تحديد موضعها أو عرضها.",
+    "NO_PLOT_SIZE": "عناصر الموقع %s لم تُرسم في المجسّم لعدم توفّر أبعاد صالحة للأرض.",
 }
 SITE_KIND_AR = {"pool": "مسبح", "green": "مساحة خضراء", "deck": "سطح خارجي", "paving": "ممر أو رصف",
                 "gate": "بوابة", "ramp": "منحدر", "steps": "درج"}
@@ -1581,9 +1587,15 @@ def site_report_extras(report):
         notes.append("رُسمت حدود المواقف وفق مستطيلاتها بالمتر.")
     if report["gates"]:
         notes.append(SITE_NOTES_AR["gates"])
-    if report["not_drawn"]:
-        notes.append(SITE_NOTES_AR["not_drawn"] % "، ".join(
-            "«%s»" % (row["name"] or SITE_KIND_AR.get(row["kind"], row["kind"])) for row in report["not_drawn"][:12]))
+    # Keep the full machine-readable list in order. Group the Arabic summary
+    # by reason so an unsupported canopy never inherits an off-plot diagnosis.
+    omissions = {}
+    for row in report["not_drawn"]:
+        labels = omissions.setdefault(row.get("reason"), [])
+        if len(labels) < 12:
+            labels.append("«%s»" % (row["name"] or SITE_KIND_AR.get(row["kind"], "عنصر غير مسمّى")))
+    for reason, labels in omissions.items():
+        notes.append(SITE_OMISSION_AR.get(reason, SITE_NOTES_AR["not_drawn"]) % "، ".join(labels))
     if access.get("problems"):
         notes.append("بعض قياسات السور أو الفتحات أو المواقف غير مكتملة. راجع تفاصيل الموقع قبل الاعتماد.")
     return dict(report, schema=SITE_REPORT_SCHEMA, notes_ar=notes)

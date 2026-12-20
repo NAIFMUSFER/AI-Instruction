@@ -84,6 +84,14 @@ LARGE_BODY_WAIT_S = 15.0
 UPLOAD_BUSY = "توجد ملفات كثيرة قيد الرفع الآن. لم يبدأ طلبك ولم يُحتسب عليك شيء. حاول بعد قليل."
 _large_body_gates = {}
 
+# Retrieving and projecting a full plan can occupy the default executor
+# throughout a burst of opens. Leave threads for job receipts, authentication
+# and the deadlines of running work. The browser waits 20 s for a state read.
+STATE_READ_SLOTS = 4
+STATE_READ_WAIT_S = 14.0
+STATE_BUSY = "تُفتح مشاريع كثيرة الآن. أعد المحاولة بعد قليل."
+_state_read_gates = {}
+
 
 class _transfer_slot:
     detached = False
@@ -1115,6 +1123,22 @@ def _designer_job_limits(store, actor_id, allowance):
     return limits
 
 
+async def _trial_balance(store, actor_id, enabled, limit):
+    """Best-effort display only. A slow counter cannot block opening a plan."""
+    if not enabled or limit is None:
+        return {}
+    try:
+        usage = await asyncio.wait_for(
+            asyncio.to_thread(DESIGNER.trial_usage, store, actor_id, preview=True), STORE.TRIAL_PREVIEW_TIMEOUT_S)
+    except (PlanError, TimeoutError) as exc:
+        LOG.warn("trial_balance_unavailable", error_code=getattr(exc, "code", "PREVIEW_TIMEOUT"))
+        return {"designer_remaining": None}
+    if usage is None:
+        return {}
+    return {"designer_remaining": max(0, limit - usage["used"] - usage["pending"]),
+            "designer_pending": usage["pending"]}
+
+
 _DESIGN_OPENING = "يجري بدء تصميم آخر لحسابك. لم يُحتسب هذا الطلب. حاول بعد قليل."
 
 
@@ -1441,7 +1465,7 @@ def _log_refusal(scope, names, code, status):
     """One line per refused or failed workspace request (audit 2026-11-29: the
     designer start that failed at 23:48 left only the access line). A client's
     own mistake is info; anything the operator must look at is warn or error."""
-    if code in {"GENERATION_BUSY", "UPLOAD_BUSY"}:
+    if code in {"GENERATION_BUSY", "UPLOAD_BUSY", "STATE_BUSY"}:
         level = "warn"
     else:
         level = "error" if status >= 500 else "warn" if status in (401, 403, 409, 429) else "info"
@@ -2168,7 +2192,9 @@ class WorkspaceMiddleware:
                 result = await self._start(scope, store, project_id, actor_id, resumed)
             elif action == "state":
                 SERVICE.checked_command(command, {"revision_id"})
-                result = await asyncio.to_thread(SERVICE.view, store, project_id, actor_id, command.get("revision_id"))
+                async with _limited_transfer(_state_read_gates, STATE_READ_SLOTS, STATE_READ_WAIT_S,
+                                             "STATE_BUSY", STATE_BUSY) as slot:
+                    result = await slot.run(SERVICE.view, store, project_id, actor_id, command.get("revision_id"))
                 import acs_openai as OA
                 result["designer_enabled"] = DESIGNER.enabled(actor_id)
                 result["designer_text_provider"] = SPEND.comparison_accounts().get(actor_id) or (
@@ -2184,9 +2210,11 @@ class WorkspaceMiddleware:
                 result["designer_limit_scope"] = DESIGNER.limit_scope()
                 # The description's limit for a design, for the counter under it.
                 result["designer_brief_max_chars"] = DESIGNER.D.BRIEF_MAX_CHARS
-                result["running_job"], result["last_failed_job"] = await asyncio.gather(
+                result["running_job"], result["last_failed_job"], balance = await asyncio.gather(
                     asyncio.to_thread(_running_job, store, project_id),
-                    asyncio.to_thread(_last_failed_job, store, project_id, actor_id, result.get("head")))
+                    asyncio.to_thread(_last_failed_job, store, project_id, actor_id, result.get("head")),
+                    _trial_balance(store, actor_id, result["designer_enabled"], result["designer_daily_limit"]))
+                result.update(balance)
             elif action == "research":
                 SERVICE.checked_command(command, {"city", "building_type"})
                 await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)

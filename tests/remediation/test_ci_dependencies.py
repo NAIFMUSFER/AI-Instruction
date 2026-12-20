@@ -8,6 +8,7 @@
 # local source and must never be mistaken for PyPI distributions.
 # ==============================================================================
 import ast
+from functools import cache
 import os
 import re
 import sys
@@ -166,12 +167,15 @@ def _names_for_import_node(node, path):
     return names
 
 
+# Each audit runs against one checkout. Parse each file only once across
+# workflow targets. The transitive walk and per-job dependency checks stay separate.
+@cache
 def imports_of(path):
     """Return ``(required, optional)`` absolute module names imported by path."""
     try:
         tree = ast.parse(rd(path), path)
     except Exception:  # noqa: BLE001
-        return set(), set()
+        return frozenset(), frozenset()
 
     guarded = set()
     for node in ast.walk(tree):
@@ -203,7 +207,7 @@ def imports_of(path):
     for node in ast.walk(tree):
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             every |= _names_for_import_node(node, path)
-    return every - guarded, guarded
+    return frozenset(every - guarded), frozenset(guarded)
 
 
 def closure(target):

@@ -151,6 +151,53 @@ class Transfers(Harness):
                 await asyncio.gather(*list(self.middleware.tasks))
 
 
+class StateReads(Harness):
+    def setUp(self):
+        super().setUp()
+        self.enterContext(patch.object(H, "STATE_READ_SLOTS", 1))
+        self.enterContext(patch.object(H, "STATE_READ_WAIT_S", .05))
+        self.enterContext(patch.object(H, "_state_read_gates", {}))
+        self.enterContext(patch.object(H.DESIGNER, "enabled", return_value=False))
+
+    async def test_stalled_projection_keeps_job_polls_available_and_times_out_only_waiters(self):
+        self.table.rows[JOB] = {"id": JOB, "project_id": PROJECT, "state": "SUCCEEDED", "revision_id": "saved"}
+        slow = Block(lambda *args: {"ok": True, "head": None})
+        with patch.object(H.SERVICE, "view", slow):
+            first = asyncio.create_task(call(self.middleware, {"action": "state"}))
+            try:
+                await asyncio.wait_for(slow.entered.wait(), 2)
+                with patch.object(H.SERVICE, "view") as queued:
+                    status, body = await call(self.middleware, {"action": "state"})
+                    self.assertEqual(status, 503)
+                    self.assertEqual(body["error"]["code"], "STATE_BUSY")
+                    self.assertTrue(body["error"]["retryable"])
+                    self.assertEqual(body["error"]["message"], H.STATE_BUSY)
+                    self.assertEqual((await self.poll())["state"], "SUCCEEDED")
+                    queued.assert_not_called()
+            finally:
+                slow.release.set()
+                self.assertEqual((await first)[0], 200)
+        self.assertEqual((H.SPEND.MEMORY.rows, self.limiter.calls), ({}, []))
+
+    async def test_cancelled_open_keeps_its_permit_until_the_worker_finishes(self):
+        slow = Block(lambda *args: {"ok": True, "head": None})
+        with patch.object(H.SERVICE, "view", slow):
+            first = asyncio.create_task(call(self.middleware, {"action": "state"}))
+            try:
+                await asyncio.wait_for(slow.entered.wait(), 2)
+                first.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await first
+                with patch.object(H.SERVICE, "view") as queued:
+                    self.assertEqual((await call(self.middleware, {"action": "state"}))[0], 503)
+                    queued.assert_not_called()
+            finally:
+                slow.release.set()
+                await asyncio.gather(*list(H._detached_transfers))
+        with patch.object(H.SERVICE, "view", return_value={"ok": True, "head": None}):
+            self.assertEqual((await call(self.middleware, {"action": "state"}))[0], 200)
+
+
 class LargeInputs(Harness):
     def setUp(self):
         super().setUp()
@@ -179,6 +226,30 @@ class LargeInputs(Harness):
             status, _ = await self.post(limit + 1, receive, photo)
             self.assertEqual(status, 413)
         self.assertEqual(reads, [])
+
+    async def test_open_queue_leaves_authenticated_uploads_available(self):
+        import acs_cpu_pool as CPU
+        raw = b'{"action":"upload"}' + b" " * H.HTTP.MAX_BODY_BYTES
+
+        async def receive():
+            return {"type": "http.request", "body": raw}
+
+        slow = Block(lambda *args: {"ok": True, "head": None})
+        with patch.object(H, "STATE_READ_SLOTS", 1), patch.object(H.SERVICE, "view", slow), \
+                patch.object(H, "_ACTOR_WINDOWS", H.RL.MemoryBackend(max_keys=32)):
+            first = asyncio.create_task(call(self.middleware, {"action": "state"}))
+            try:
+                await asyncio.wait_for(slow.entered.wait(), 2)
+                with patch.object(H.AUTH, "authorize_asgi", wraps=H.AUTH.authorize_asgi) as authorize, \
+                        patch.object(CPU, "run", return_value={}), \
+                        patch.object(H.SOURCES, "save_source", return_value={"id": "saved"}) as store:
+                    status, response = await self.post(len(raw), receive)
+                    self.assertEqual((status, response["source"]["id"]), (200, "saved"))
+                    authorize.assert_awaited_once()
+                    store.assert_called_once()
+            finally:
+                slow.release.set()
+                self.assertEqual((await first)[0], 200)
 
     async def test_large_and_chunked_requests_are_bounded_without_blocking_small_reads(self):
         blocked, release = asyncio.Event(), asyncio.Event()

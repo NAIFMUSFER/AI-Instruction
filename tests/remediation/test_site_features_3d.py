@@ -37,6 +37,28 @@ PILOT_SITE = {"w": 20, "d": 30, "features": [
     {"id": "pool_deck", "name": "سطح المسبح", "role": "deck", "rect": [4.5, 22, 11, 6]},
     {"id": "parking", "name": "موقف سيارتين (مظلة)", "role": "parking", "rect": [12.6, 0.4, 5.2, 5.3]},
     {"id": "gate_main", "name": "بوابة رئيسية", "role": "gate", "edge": "N", "x": 10.2, "width": 1.2}]}
+# A destination in a caption does not change what occupies the rectangle.
+# The canopy and seating share a deck. Their footprints are not extra slabs.
+CAPTION_SITE = {"w": 20, "d": 25, "boundary_wall": False, "features": [
+    {"id": "pool", "kind": "pool", "name": "مسبح قرب التراس", "rect": [1, 18, 8, 4]},
+    {"id": "deck", "kind": "deck", "name": "أرضية الجلسة الخارجية", "rect": [10, 18, 5, 5]},
+    {"id": "shade", "kind": "canopy", "name": "مظلة الجلسة الخشبية", "rect": [10, 18, 5, 5], "h": 2.8},
+    {"id": "seat1", "kind": "seating", "name": "جلسة خارجية مطلة على المسبح", "rect": [10.5, 19, 4, 3]},
+    {"id": "walkN", "kind": "path", "name": "ممشى المسبح", "rect": [2, 22, 7, 1]},
+    {"id": "walkL", "role": "path", "name": "ربط التراس بالجلسة", "rect": [9, 22, 1, 1]},
+    {"id": "garden", "kind": "garden", "name": "حديقة المسبح", "rect": [1, 23, 9, 1]},
+    {"id": "drop", "kind": "dropoff", "name": "جيب إنزال", "rect": [1, 1, 2, 5]},
+    {"id": "yard", "kind": "playground", "name": "فناء لعب مكشوف", "rect": [4, 1, 4, 4]},
+    {"id": "shade5", "kind": "canopy", "name": "مظلة نوافذ دورات المياه", "rect": [9, 1, 4.6, .8]},
+    {"id": "wall", "kind": "screen", "name": "حاجب رؤية المسبح", "rect": [0, 21, .1, 4]},
+    {"id": "wg", "type": "path", "name": "ممشى البوابة", "rect": [14, 0, 1, 4], "edge": "N"},
+]}
+WAREHOUSE_SITE = {"w": 34, "d": 45, "features": [
+    {"id": "truck_court", "kind": "truck_lane", "name": "ساحة مناورة الشاحنات", "rect": [2, 24, 30, 21]},
+    {"id": "walk_barrier", "kind": "barrier", "name": "حاجز فاصل", "rect": [1.8, 24, .2, 21]},
+    {"id": "cars", "role": "vehicle_lane", "name": "طريق المواقف", "rect": [0, 24, 1.8, 21]},
+    {"id": "lane", "type": "traffic_lane", "name": "طريق المسبح", "rect": [32, 24, 2, 21]},
+]}
 MALFORMED = {"garden": [{"name": "x", "rect": [0, 0, -1, 2]}, None, "pool"], "features": "no"}
 
 # Edge cases for the differential check against the page's own reader.
@@ -130,10 +152,18 @@ class SiteReaderTwin(unittest.TestCase):
                          [{"name": "", "edge": "E", "a": [20.0, 23.8], "b": [20.0, 25.0], "width": 1.2}])
         print("PASS: the Python reader reads the owner's and the pilot's sites as the plan does; «سطح المسبح» is the deck")
 
+    def test_a_path_or_canopy_on_an_edge_does_not_cut_the_boundary(self):
+        site = {"w": 20, "d": 25, "boundary_wall": True, "boundary_wall_h": 2.4, "features": [
+            {"edge": "W", "x": 4, "width": 2},
+            {"kind": "canopy", "edge": "N", "x": 5, "width": 2},
+            {"kind": "path", "name": "ممشى البوابة", "edge": "E", "x": 6, "width": 2}]}
+        self.assertEqual([g["edge"] for g in S.site_gates(site)], ["W"])
+        self.assertEqual([g["edge"] for g in S.access_layout(site)["gates"]], ["W"])
+
     def test_matches_the_page_reader(self):
         node = shutil.which("node")
         self.assertIsNotNone(node, "node runs the page's own siteFeatures()")
-        cases = [OWNER_SITE, PILOT_SITE, MALFORMED] + ODD_SITES
+        cases = [OWNER_SITE, PILOT_SITE, MALFORMED, CAPTION_SITE, WAREHOUSE_SITE] + ODD_SITES
         result = subprocess.run([node, "--input-type=module", "-e", JS_READER], cwd=ROOT, check=True,
                                 input=json.dumps(cases).encode(), stdout=subprocess.PIPE)
         page = json.loads(result.stdout)
@@ -144,6 +174,36 @@ class SiteReaderTwin(unittest.TestCase):
 
 
 class SiteFeaturesIn3D(unittest.TestCase):
+    def test_pool_captions_and_unsupported_structures_do_not_add_basins_or_grass(self):
+        model = building(CAPTION_SITE)
+        before = copy.deepcopy(model)
+        plan, gates, omitted = S.survey(model["site"])
+        self.assertEqual({r["id"]: r["kind"] for r in plan}, {
+            "pool": "pool", "deck": "deck", "garden": "green", "walkN": "paving",
+            "walkL": "paving", "drop": "paving", "yard": "paving", "wg": "paving"})
+        self.assertEqual(gates, [])
+        self.assertEqual([r["id"] for r in omitted], ["shade", "seat1", "shade5", "wall"])
+        self.assertTrue(all(r["reason"] == "NOT_DRAWN_YET" for r in omitted))
+        notes = S.undrawn_notes(model["site"])
+        self.assertEqual(len(notes), len(omitted))
+        for note, row in zip(notes, omitted):
+            self.assertEqual((note["severity"], note["code"]), ("advisory", "SITE_ITEM_NOT_DRAWN"))
+            self.assertIn(row["name"], note["message"])
+        _, doc = compile_gltf(model)
+        report = doc["scenes"][0]["extras"]["acs_site"]
+        self.assertEqual(report["not_drawn"], omitted)
+        self.assertEqual(len(report["notes_ar"]), 1)
+        self.assertIn("غير مدعوم", report["notes_ar"][0])
+        self.assertNotIn("الأرض", report["notes_ar"][0])
+        for row in omitted:
+            self.assertIn(row["name"], report["notes_ar"][0])
+        got = boxes(doc)
+        self.assertEqual([n for n in got if n.startswith("SITE|pool|") and n.endswith("|water")],
+                         ["SITE|pool|pool|water"])
+        self.assertEqual([n for n in got if n.startswith("SITE|green|")], ["SITE|green|garden|0"])
+        self.assertEqual(plan_rect(got["SITE|paving|walkN|0"]), [2, 22, 7, 1])
+        self.assertEqual(model, before)
+
     def test_owner_pool_gardens_and_path(self):
         model = building(OWNER_SITE)
         before = copy.deepcopy(model)
@@ -222,6 +282,42 @@ class SiteFeaturesIn3D(unittest.TestCase):
         self.assertEqual(house, {n: b for n, b in boxes(bare).items() if not n.startswith("SITE|")})
         print("PASS: the owner's pool (1.4 m basin, water below ground), both gardens and the path are in the 3D")
 
+    def test_warehouse_traffic_lanes_are_paved_without_parking_or_planting(self):
+        model = building(WAREHOUSE_SITE)
+        plan, _, omitted = S.survey(model["site"])
+        self.assertEqual([(f["id"], f["kind"]) for f in plan],
+                         [("truck_court", "paving"), ("cars", "paving"), ("lane", "paving")])
+        self.assertFalse(any(f.get("parking") for f in plan))
+        self.assertFalse(S.parking(model["site"]))
+        self.assertEqual([f["id"] for f in omitted], ["walk_barrier"])
+        _, doc = compile_gltf(model)
+        got = boxes(doc)
+        court = got["SITE|paving|truck_court|0"]
+        self.assertEqual(plan_rect(court), [2, 24, 30, 21])
+        self.assertEqual(court[2], "paving")
+        self.assertFalse(any(name.startswith(("SITE|green|", "SITE|pool|")) for name in got))
+
+    def test_site_omission_notes_describe_only_their_own_reason(self):
+        site = {"w": 20, "d": 25, "features": [
+            {"kind": "pool", "name": "مسبح بعيد", "rect": [19, 20, 4, 3]},
+            {"kind": "canopy", "name": "مظلة", "rect": [1, 2, 3, 4]},
+            {"kind": "gate", "name": "بوابة غربية", "edge": "W"},
+            {"kind": "barrier", "rect": [0, 4, 1, 3]}]}
+        _, doc = compile_gltf(building(site))
+        report = doc["scenes"][0]["extras"]["acs_site"]
+        self.assertEqual(report["not_drawn"], S.site_not_drawn(site))
+        outside, unsupported, gate = report["notes_ar"]
+        self.assertIn("«مسبح بعيد»", outside)
+        self.assertIn("تتجاوز حدود الأرض", outside)
+        self.assertIn("«مظلة»", unsupported)
+        self.assertIn("«عنصر غير مسمّى»", unsupported)
+        self.assertIn("غير مدعوم", unsupported)
+        self.assertIn("«بوابة غربية»", gate)
+        self.assertIn("تحديد موضعها", gate)
+        self.assertNotIn("مظلة", outside + gate)
+        self.assertNotIn("الأرض", unsupported)
+        self.assertNotIn("موضع", unsupported)
+
     def test_malformed_or_off_plot_site_adds_nothing(self):
         # Review 2026-11-30 (#12) changed this test's intent in two cases: a gates-only
         # site now adds its gate markers, and an item off the plot adds no geometry but
@@ -249,6 +345,7 @@ class SiteFeaturesIn3D(unittest.TestCase):
         _, doc = compile_gltf(building({"w": 0, "d": 0, "garden": OWNER_SITE["garden"]}))
         self.assertFalse([n["name"] for n in doc["nodes"] if n["name"].startswith("SITE|")], "no plot, no site")
         self.assertEqual({row["reason"] for row in doc["scenes"][0]["extras"]["acs_site"]["not_drawn"]}, {"NO_PLOT_SIZE"})
+        self.assertIn("أبعاد صالحة للأرض", doc["scenes"][0]["extras"]["acs_site"]["notes_ar"][0])
         print("PASS: a malformed site adds nothing; an off-plot item adds no geometry and is listed; gates add markers")
 
     def test_stall_markings_sit_on_the_pavement_even_at_explicit_zero(self):

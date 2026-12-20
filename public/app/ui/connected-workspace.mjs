@@ -3,7 +3,7 @@ import {parseReviewFile} from '../core/plan-review-packet.mjs';
 // The delivered files' checks, shared with the studio's approved model (owner 2026-12-17).
 import {approvedModel,decodeBase64 as bytes64,verifyArtifactDelivery} from '../core/approved-files.mjs';
 import {PLAN_BRIEF,briefLength,createBriefEditor,overLimitText,ownerText as ownerWords} from './brief-review.mjs';
-import {createBuildingType,freeTrialText,trialLimit} from './building-type.mjs';
+import {createBuildingType,designConfirmation,trialLimit,fillDesignerFields,resetTrialBalance} from './building-type.mjs';
 import {createPlotRules} from './plot-rules.mjs';
 import {createPlanUpload,TRANSCRIPTION} from './plan-upload.mjs';
 import {createResidentialOptions} from './residential-options.mjs';
@@ -872,6 +872,16 @@ function syncApproval() {
 // dock doors until a reload. The state of that same version fills what the answer
 // leaves out; what the answer carries (its comparison, its edit notes) stays.
 const VIEW_KEYS=['edit_preview','brief','openings','planning_assumptions','requirements','review_findings','plot_rules','plan_source','room_sizes','plot_input','brief_program','not_done','type_scope','repairs','assumptions_other_language'];
+let designerScope=null;
+function currentDesignerScope(){
+  const user=window.ACS?.authSession?.user?.id;
+  return user&&projectId&&window.ACS.projectId===projectId?user+'|'+projectId:null;
+}
+function invalidateTrialBalance(){
+  if(!state||!Object.hasOwn(state,'designer_remaining'))return;
+  state=resetTrialBalance(state);
+  dropSharedState();typePick?.update(state);
+}
 async function withView(data){
   if(!data?.revision_id||!data.review_packet||Object.hasOwn(data,'openings'))return data;
   let view;
@@ -879,6 +889,7 @@ async function withView(data){
   if(!view||view.revision_id!==data.revision_id)return data;
   const out={...data};
   for(const key of VIEW_KEYS)if(!Object.hasOwn(out,key)&&Object.hasOwn(view,key))out[key]=view[key];
+  fillDesignerFields(out,view);
   return out;
 }
 async function renderState(data, {keepStep=false}={}) {
@@ -894,8 +905,9 @@ async function renderState(data, {keepStep=false}={}) {
   if(epoch!==revisionEpoch)return;
   // A command's answer (approve, lock, a resize) carries no account flags: they stay
   // as the last state read said, so the designer card does not leave and come back.
-  for(const key of ['designer_enabled','designer_unlimited'])if(typeof data[key]!=='boolean'&&typeof state?.[key]==='boolean')data[key]=state[key];
-  for(const key of ['designer_daily_limit','designer_limit_scope','designer_brief_max_chars','designer_text_provider'])if(!Object.hasOwn(data,key)&&state&&Object.hasOwn(state,key))data[key]=state[key];
+  const scope=currentDesignerScope();
+  if(scope&&scope===designerScope&&state)fillDesignerFields(data,state);
+  designerScope=scope;
   state=data;packet=parsed;selected=null;syncProjectOption();syncReadyExamples();
   // The workspace state carries the last failed job; any other answer that moved
   // the head (an edit, an approval) is a newer revision, so the failure is past.
@@ -1377,32 +1389,44 @@ const lengthText=v=>typeof v==='number'&&Number.isFinite(v)?String(Math.round(v*
 // site holds outside the building: pools, gardens, decks, paving and gates.
 // Designers write them as site.garden/paths/gates or as site.features.
 const SITE_STYLE={pool:['#cfe6f5','#2b7bb9'],green:['#e2eed6','#8db27a'],deck:['#efe6d6','#b8a27e'],paving:['#ecebe6','#b5b2a8'],parking:['#d9d7cf','#8f8b80'],ramp:['#efe2c8','#8a6a3c'],steps:['#e9dfcf','#6e5a3e']};
+const SITE_STRUCTURE=/canopy|pergola|awning|screen|barrier|seating|مظلة|حاجز|حاجب|جلسة/;
 export function siteFeatures(site){
   const out=[],text=v=>typeof v==='string'?v.slice(0,60):'';
   const rect=r=>Array.isArray(r)&&r.length===4&&r.every(Number.isFinite)&&r[2]>0&&r[3]>0?r:null;
+  // Keep in step with acs_site_features._kind. A caption can name a
+  // destination («ممشى المسبح») without changing the feature's own kind.
+  const deck=/deck|terrace|patio|(?:^|[^م])سطح|تراس/,paving=/path|paving|walk|ممر|ممشى|park|موقف|drop[ _-]?off|playground|driveway/;
+  const unsupported=/fountain|tank|cistern|نافور|نوافير|خزان/;
   const kindOf=(f,fallback)=>{
-    const tag=[f.kind,f.role,f.id,f.name].filter(v=>typeof v==='string').join(' ').toLowerCase();
-    const own=[f.kind,f.role].filter(v=>typeof v==='string').join(' ').toLowerCase();
-    if(/gate|بوابة/.test(tag)&&(f.edge||(typeof site?.boundary_wall==='boolean'&&/gate|بوابة/.test(own)&&rect(f.rect))))return 'gate';
-    // A ramp or steps is itself (launch test C-2: they were drawn as planting), named
-    // by its own kind or role first; «ممر المشاة إلى المنحدر» of kind paving stays paving.
-    if(/ramp|منحدر/.test(own))return 'ramp';
-    if(/step|stair|درج/.test(own))return 'steps';
-    if(/deck|terrace|سطح|تراس/.test(tag))return 'deck';     // «سطح المسبح» is the deck, not the pool
+    for(const value of [f.kind,f.role,f.type]){
+      if(typeof value!=='string')continue;
+      const own=value.toLowerCase();
+      if(/gate|بوابة/.test(own)&&(f.edge||(typeof site?.boundary_wall==='boolean'&&rect(f.rect))))return 'gate';
+      if(/ramp|منحدر/.test(own))return 'ramp';
+      if(/step|stair|درج/.test(own))return 'steps';
+      if(unsupported.test(own)||SITE_STRUCTURE.test(own))return 'undrawn';
+      if(deck.test(own))return 'deck';
+      if(paving.test(own)||/^(?:truck|vehicle|traffic|drive|car|service|fire|loading)[ _-]?lanes?$/.test(own.trim()))return 'paving';
+      if(/garden|green|lawn|grass|planting|حديق|عشب|زرع/.test(own))return 'green';
+      if(/pool|مسبح/.test(own))return 'pool';
+    }
+    const tag=[f.id,f.name].filter(v=>typeof v==='string').join(' ').toLowerCase();
+    if(/gate|بوابة/.test(tag)&&f.edge)return 'gate';
+    if(deck.test(tag))return 'deck';
+    if(SITE_STRUCTURE.test(tag))return 'undrawn';
+    if(paving.test(tag))return 'paving';
     if(/pool|مسبح/.test(tag))return 'pool';
-    if(/path|paving|walk|ممر|park|موقف/.test(tag))return 'paving';
     if(/ramp|منحدر/.test(tag))return 'ramp';
     if(/step|stair|درج/.test(tag))return 'steps';
-    // A fountain or tank is not drawn yet, never planted (acs_site_features.undrawn_notes).
-    if(/fountain|tank|cistern|نافور|نوافير|خزان/.test(tag)&&!/garden|green|lawn|grass|planting|حديق|عشب|زرع/.test(own))return 'undrawn';
+    if(unsupported.test(tag))return 'undrawn';
     return fallback;};
   for(const f of Array.isArray(site?.garden)?site.garden:[]){const kind=f&&typeof f==='object'&&rect(f.rect)?kindOf(f,'green'):'undrawn';if(kind!=='undrawn')out.push({kind,name:text(f.name),rect:f.rect});}
   for(const f of Array.isArray(site?.paths)?site.paths:[])if(f&&typeof f==='object'&&rect(f.rect))out.push({kind:'paving',name:'',rect:f.rect});
   for(const f of Array.isArray(site?.features)?site.features:[]){
     if(!f||typeof f!=='object')continue;
-    const kind=kindOf(f,'green');
-    if(kind==='gate'||(!f.rect&&f.edge))out.push({kind:'gate',name:text(f.name),edge:f.edge,x:f.x,width:f.width});
-    else if(rect(f.rect)&&kind!=='undrawn')out.push({kind,name:text(f.name),rect:f.rect});
+    const kind=kindOf(f,'');
+    if(kind==='gate'||(!kind&&!f.rect&&f.edge))out.push({kind:'gate',name:text(f.name),edge:f.edge,x:f.x,width:f.width});
+    else if(rect(f.rect)&&kind!=='undrawn')out.push({kind:kind||'green',name:text(f.name),rect:f.rect});
   }
   for(const g of Array.isArray(site?.gates)?site.gates:[])if(g&&typeof g==='object')out.push({kind:'gate',name:text(g.name),edge:g.edge,x:g.x,width:g.width});
   return out;
@@ -1422,6 +1446,10 @@ function siteParking(site){
       if(!f||typeof f!=='object'||Array.isArray(f))continue;
       const tag=[f.kind,f.type,f.role,f.name,f.id,key].filter(v=>typeof v==='string').join(' ').toLowerCase().replace(/[أإآٱ]/g,'ا').replace(/ـ/g,'');
       if(!PARKING_WORDS.test(tag)||NOT_CAR_WORDS.test(tag))continue;
+      // Never count the footprint of a parking canopy or footpath as extra stalls.
+      const kind=([f.kind,f.role,f.type].find(v=>typeof v==='string'&&v.trim())||'').trim().toLowerCase();
+      if(!(Array.isArray(f.stalls)&&f.stalls.length)&&![f.bays,f.stalls,f.spaces,f.count].some(n=>Number.isFinite(n)&&n>0)
+          &&(SITE_STRUCTURE.test(kind)||/path|walk|pedestrian|ممر|ممشى/.test(kind)))continue;
       const own=rect(f.rect),stalls=(Array.isArray(f.stalls)?f.stalls:[]).map(s=>s&&typeof s==='object'&&!Array.isArray(s)?rect(s.rect):rect(s)).filter(Boolean).map(r=>[...r]);
       if(!own&&!stalls.length)continue;
       const bays=['bays','stalls','spaces','count'].map(k=>f[k]).find(v=>Number.isInteger(v)&&v>0)??null;
@@ -1583,6 +1611,7 @@ const RUNNING_REFUSALS=new Set(['GENERATION_IN_PROGRESS','DESIGNER_IN_PROGRESS']
 // tab's job: another tab may have written its own job there since (UXD-02 follows it).
 function forgetOwnJob(id){try{forgetJob(localStorage,jobKey(),id);}catch(err){}}
 async function refusedGeneration(e,what='التوليد',outcome=' لم يبدأ '+what+'، ولم يُرسل أي طلب إلى الذكاء الاصطناعي، ومدخلاتك كما هي.'){
+  if(e.code==='DESIGNER_ACCOUNT_DAILY_LIMIT')invalidateTrialBalance();
   stopProgress();clearTimeout(pollTimer);forgetOwnJob(pendingJob);pendingJob=null;
   $('cwRecoverJob').hidden=true;$('cwDismissJob').hidden=true;
   if(RUNNING_REFUSALS.has(e.code)){
@@ -1713,8 +1742,8 @@ async function designFull(){
   const stated=briefEditor.stated(brief||(uploaded?PLAN_BRIEF:''),shown),sent=stated.requirements.length?stated.brief:brief;
   // A drawing sent without a description: the drawing is the request, nothing to list.
   const holds=brief||stated.requirements.length?await designHeld(sent,stated.requirements,source):null;
-  if(uploaded&&!await confirmPaid('يفتح المصمم مخططك المرفوع نفسه (صورة أو PDF أو ملف أوتوكاد DXF، ويأخذ مقاسات DXF من الملف نفسه) وينقله كما رسمته: الأرض والغرف ومقاساتها والمسبح والحدائق، ثم يكمل ما ينقصه حسب اختيارك ويذكر كل إضافة. يرسم المخططات وملف AutoCAD والمجسم ويكتب تقريرًا. '+PLAN_TO_PROVIDER+' '+BRIEF_TO_PROVIDER+' يستغرق عادةً من 20 إلى 37 دقيقة، '+freeTrialText(state)+' النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص.','ابدأ التصميم من مخططي','تصميم كامل من مخططك المرفوع؟',holds)){status('لم يبدأ التصميم. مخططك المرفوع محفوظ في مشروعك'+keptHere(brief));return;}
-  if(!uploaded&&!await confirmPaid('يفهم المصمم وصفك كما كتبته، ويصمم المبنى ويفحصه بمعايير ACS، ويرسم المخططات وملف AutoCAD والمجسم ويكتب تقريرًا بكل افتراض. '+BRIEF_TO_PROVIDER+' '+(state?.designer_text_provider==='openai'?'':'يستغرق عادةً من 20 إلى 37 دقيقة، ')+freeTrialText(state)+' النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص. يمكنك مغادرة الصفحة والعودة لمتابعته.','ابدأ التصميم الكامل','بدء التصميم الكامل؟',holds)){status('لم يبدأ التصميم. '+BRIEF_KEPT_HERE);return;}
+  if(uploaded&&!await confirmPaid(designConfirmation(state,BRIEF_TO_PROVIDER,PLAN_TO_PROVIDER),'ابدأ التصميم من مخططي','تصميم كامل من مخططك المرفوع؟',holds)){status('لم يبدأ التصميم. مخططك المرفوع محفوظ في مشروعك'+keptHere(brief));return;}
+  if(!uploaded&&!await confirmPaid(designConfirmation(state,BRIEF_TO_PROVIDER),'ابدأ التصميم الكامل','بدء التصميم الكامل؟',holds)){status('لم يبدأ التصميم. '+BRIEF_KEPT_HERE);return;}
   if(current()!==atStart||pendingJob)throw new Error('تغيّر المشروع أو الوصف. لم يبدأ التصميم. راجع آخر نسخة ثم أكّد من جديد.');
   const body={action:'design',job_id:crypto.randomUUID(),brief:sent,expected_head:state?.head||null,confirmed:true,...source,
     ...(typePick.chosen()?{building_type:typePick.chosen()}:{}),
@@ -2385,6 +2414,9 @@ async function handleJob(job) {
     // The job's own kind first (live QA 2026-12-02, A-3: an edit followed from
     // another device ended as «لم يكتمل التوليد السريع» with «راجع وصفك»).
     const kind=['design','generate','read_plan','chat_edit'].includes(job.kind)?job.kind:progressState?.kind||'generate';
+    // A withheld result may consume the request and a refused start may
+    // release it. Never show the pre-job balance as currently available.
+    if(kind==='design'&&state?.designer_remaining!==undefined)invalidateTrialBalance();
     // FB-15: a quick generation whose draft its own review blocks (PLAN_NEEDS_REPAIR):
     // the draft is saved and opened, the card lists what blocks it; never «تم الحفظ».
     const repair=job.outcome==='needs_repair';
@@ -3108,7 +3140,7 @@ async function openPendingExample(){
 // the saved versions are safe, instead of a page that only says why.
 function openFailed(){
   const again=$('cwRetryOpen');again.hidden=false;again.onclick=()=>{again.hidden=true;start();};
-  status('تعذّر فتح مشروعك الآن، ونسخك المحفوظة كما هي. '+$('cwStatus').textContent+' اضغط «أعد فتح المشروع».',true);
+  hideToast(false);status('تعذّر فتح مشروعك الآن، ونسخك المحفوظة كما هي. '+$('cwStatus').textContent+' اضغط «أعد فتح المشروع».',true,{toast:false});
 }
 async function start(){
   if(starting||!window.ACS?.projectId||!window.ACS?.authSession)return;

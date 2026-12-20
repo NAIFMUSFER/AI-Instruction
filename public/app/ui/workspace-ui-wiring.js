@@ -362,27 +362,38 @@ function guestViewport(){
     top:Math.min(banner?.bottom||0,height*.24),bottom:Math.max(0,Math.min(under,height*.4))};
 }
 function guestFrame(){
-  const box=new THREE.Box3(),part=new THREE.Box3();
+  const box=new THREE.Box3(),part=new THREE.Box3(),viewport=guestViewport();
+  // On a phone the villa can fill the width before either end of its wall is visible.
+  // Fit only the boundary delivered with the approved model, not the context street,
+  // an empty site plane or a garden. Retain the full height of the visible building.
+  const fitWall=approvedShown&&viewport.width<=820&&!orbit.autoRotate&&!guestFocusTarget&&
+    (guestCameraMode==='exterior'||guestCameraMode==='aerial'||guestCameraMode==='cutaway'&&floorSel==='F0');
+  const wall=fitWall?new THREE.Box3():null;
   model.updateMatrixWorld(true);
   for(const layer of Object.values(registry)){
     if(!layer.visible)continue;
     for(const mesh of layer.meshes){
       if(!mesh.visible)continue;
-      // an approved file's plot and site features frame no view: the building does, as here
-      if(mesh.userData.acs_approved?.site)continue;
+      const approved=mesh.userData.acs_approved;
+      if(approved?.site&&!(wall&&approved.name?.startsWith('SITE|boundary_wall|')))continue;
       part.setFromObject(mesh);
       if(!Number.isFinite(part.min.x+part.min.y+part.min.z+part.max.x+part.max.y+part.max.z))continue;
       // A rejected bounds outlier must not regain control via a preset.
       if(part.distanceToPoint(bounds.c)>bounds.r*1.5)continue;
-      box.union(part);
+      if(approved?.site)wall.union(part);else box.union(part);
     }
   }
   if(box.isEmpty())return;
   if(guestRoomSurfaces?.pools&&guestCameraMode==='cutaway'&&floorSel==='F0'&&!orbit.autoRotate)fitPoolPlot(box,lastBuilding?.site);
+  if(wall&&!wall.isEmpty()){
+    // A stray long wall must not zoom the scene out past twice the building diagonal.
+    const size=new THREE.Vector3(),diagonal=box.getSize(size).length();
+    if(wall.union(box).getSize(size).length()<=2*diagonal)box.copy(wall);
+  }
   // «جولة تلقائية» turns round the whole building (guestTour below)
   guestFramedBox=guestFocusTarget?.box||box;
   // The front is the drawn street's entrance side where one is drawn (the same side), else as before.
-  fitGuestCamera(guestFocusTarget?.box||box,orbit.autoRotate?'tour':guestCameraMode,camera,orbit,guestViewport(),ground?.position.y??0,
+  fitGuestCamera(guestFocusTarget?.box||box,orbit.autoRotate?'tour':guestCameraMode,camera,orbit,viewport,ground?.position.y??0,
     guestStreet?.layout.streets[0]?.side||lastBuilding?.meta?.acs_apartment?.street_edge);
   squeezeView(true);
   if(guestFocusTarget?.position){

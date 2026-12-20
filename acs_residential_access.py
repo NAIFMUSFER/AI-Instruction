@@ -1087,11 +1087,26 @@ def reachable(roots,allowed,graph):
             if item in allowed and item not in seen:seen.add(item);pending.append(item)
     return seen
 
+def _hotel_wording(building):
+    """Some hotels use bedroom + unit_id, so the apartment walk also runs on them.
+    Keep that walk and its blockers. Name the guest unit correctly in the guidance."""
+    meta = building.get('meta')
+    declared = meta.get('type') if isinstance(meta, dict) else None
+    label = declared.strip().lower() if isinstance(declared, str) else ''
+    if label in P.PROGRAMS:
+        return P.treated_as(label) == 'hotel'
+    brief = _dwelling_brief.get()
+    if not label and brief and isinstance(brief[0], str):
+        label = brief[0]
+    return bool(label) and P.detect_type(label) == 'hotel'
+
+
 def issues(building,doors=True,dwelling=None,every=False):
     """Rooms not reached from the entrance (or a storey's stair). ``every``: any
     building, not only one whose bedrooms carry a unit_id (#10)."""
     if not every and not scoped(building):return []
     single=(dwelling or dwelling_kind(building))==SINGLE_DWELLING
+    hotel=not single and _hotel_wording(building)
     out=[]
     # A declared roof deck is unoccupied; this check proves apartment/common
     # circulation only, not roof access. Keep checking templates also used by
@@ -1140,10 +1155,13 @@ def issues(building,doors=True,dwelling=None,every=False):
                     return best is not None and best[2]-best[1]>=ENTRANCE_RUN_M-EPS
                 rid=sorted(declared,key=lambda r:(not fits(r),by_id[r].get('role')!='entrance',r))[0]
                 best=entrance_wall(by_id[rid],rooms)
-                issue(rid,'لا باب لهذا المدخل على الخارج: باب الدخول الرئيسي يجب أن يقع كله على جدار خارجي لا يلامسه فراغ آخر.'
-                      +('' if not enclosed(by_id[rid])
-                        else ' الحافة '+best[0]+' من هذا الفراغ خارجية بطول '+_metres(best[2]-best[1])+' م وتتسع له.' if fits(rid)
-                        else ' لا جدار خارجي لهذا الفراغ يتسع لباب ('+_metres(ENTRANCE_RUN_M)+' م)، فانقله إلى واجهة المبنى ثم افتح بابه عليها.'))
+                if hotel:
+                    issue(rid,'تعذّر التحقق من مدخل الفندق. حدّد المدخل الفعلي في المخطط وتأكد من أن بابه يفتح بكامل عرضه على الخارج.')
+                else:
+                    issue(rid,'لا باب لهذا المدخل على الخارج: باب الدخول الرئيسي يجب أن يقع كله على جدار خارجي لا يلامسه فراغ آخر.'
+                          +('' if not enclosed(by_id[rid])
+                            else ' الحافة '+best[0]+' من هذا الفراغ خارجية بطول '+_metres(best[2]-best[1])+' م وتتسع له.' if fits(rid)
+                            else ' لا جدار خارجي لهذا الفراغ يتسع لباب ('+_metres(ENTRANCE_RUN_M)+' م)، فانقله إلى واجهة المبنى ثم افتح بابه عليها.'))
                 out[-1]['no_way_in']=True
                 roots=declared
         access=reachable(roots,common,graph)
@@ -1192,10 +1210,14 @@ def issues(building,doors=True,dwelling=None,every=False):
                           and opens_outside(by_id[rid],rooms)}
             for rid in sorted(own-reachable(entries,own,graph)):
                 if outside(rid):continue
-                issue(rid,'أكمل مسار الدخول من الممر المشترك إلى هذه الشقة ثم غرفها، دون المرور بشقة أخرى'+('؛ يجب أن تتقابل الأبواب على الجدار المشترك.' if doors else '.'))
+                if hotel:
+                    issue(rid,'تعذّر التحقق من مسار الدخول إلى وحدة النزيل. راجع تصنيف غرفة النزلاء واتصالها بالممر المشترك وبحمامها الخاص دون المرور بوحدة أخرى.'
+                          +(' طابق مواضع الأبواب على جانبي الجدار المشترك.' if doors else ''))
+                else:
+                    issue(rid,'أكمل مسار الدخول من الممر المشترك إلى هذه الشقة ثم غرفها، دون المرور بشقة أخرى'+('؛ يجب أن تتقابل الأبواب على الجدار المشترك.' if doors else '.'))
             # Readiness D1-31: the villa's rule inside each flat (a room reached only through a
             # bathroom), and a bedroom reached only through the kitchen or another bedroom.
-            _not_a_passage(by_id,graph,entries,own,doors,outside,issue,'مدخل الشقة',flat=True)
+            _not_a_passage(by_id,graph,entries,own,doors,outside,issue,'مدخل وحدة النزيل' if hotel else 'مدخل الشقة',flat=True)
     return out[:128]
 
 def opening_collisions(building):

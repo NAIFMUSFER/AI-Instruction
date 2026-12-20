@@ -308,11 +308,24 @@ def trial_admission(now=None):
             "skip_failures": sorted(D.PROVIDER_FAILURES)}
 
 
+def trial_usage(store, actor_id, now=None, *, preview=False):
+    from acs_supabase_plan_store import SupabasePlanStore
+    if not isinstance(store, SupabasePlanStore) or getattr(store, "acs_server", False) is True:
+        return None
+    return store.design_trial_usage(actor_id, trial_admission(now), preview=preview)
+
+
 def designs_counted(store, actor_id, now=None):
     """Designs this account opened in its window (limit_window_start: the trial,
     or the last 24 h). A start the provider refused opened no session and is not
     counted, nor a run the provider stopped on its side (live 2026-11-30, credit
-    ran out after 915 s). Read through the owner's own RLS."""
+    ran out after 915 s). The keyed aggregate includes uses after the project
+    or membership is gone. Older stores see only their RLS-readable jobs."""
+    usage = trial_usage(store, actor_id, now)
+    if usage is not None:
+        # The second check just before launching a worker sees that worker's
+        # own pending row. Pending slots are guarded by the insert transaction.
+        return usage["used"]
     since = _trial_since(now)
     # A page full of provider stops cannot hide a later accepted session.
     # Scan in stable primary-key order only until the allowance is exhausted.

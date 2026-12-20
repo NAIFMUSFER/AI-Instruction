@@ -101,6 +101,8 @@ async function run(){
     const original=await begin();
     await p.locator('#cwRetryOpen').waitFor();
     check('cwRetryOpen.failed-no-transfer',!(await input.inputValue())&&!await p.locator('#cwGuestTransfer').count());
+    check('cwRetryOpen.single-alert',await p.locator('#cwToast').isHidden()&&
+      await p.locator('#cwStatus').getAttribute('role')==='alert'&&/أعد فتح المشروع/.test(await p.locator('#cwStatus').innerText()));
     await shot('01-failed');
     failed=false;await p.locator('#cwRetryOpen').tap();await ready('one');
     check('cwRetryOpen.recovered',await p.locator('#cwGuestTransfer').isVisible());

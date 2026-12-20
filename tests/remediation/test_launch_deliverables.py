@@ -171,6 +171,23 @@ class ClinicRampAndSteps(unittest.TestCase):
         self.assertTrue(pdf_has(self.out / "plans.pdf", "درجات المدخل، 3 قوائم"))
         print("PASS C-2: SVG, DXF and PDF draw the ramps and steps on their own layers, named with slope and risers")
 
+    def test_access_labels_leave_the_horizontal_and_vertical_dimension_figures_legible(self):
+        import acs_plan_drafting as D
+        from acs_plan_projection import project
+        p = project(self.rev, 0)
+        draft = D.level_drafting(self.rev.model, 0, p["primitives"], p["source_map"])
+        paper = D.Paper(D.sheet_for(self.rev.model))
+        ops = D.plan_ops(draft, paper)
+        dims = D._dim_text_boxes(ops["dims"], paper)
+        access = [t for t in ops["site_texts"] if t["role"] in ("site_ramp", "site_steps")]
+        self.assertEqual(len(access), 3)
+        self.assertEqual({t["rotate"] for t in access}, {0, 90})
+        self.assertTrue({"0.60", "7.25"} <= {op["text"] for op in ops["dims"]})
+        for t in access:
+            self.assertFalse(any(D._overlaps(D._text_box(t, paper), d, 0.3) for d in dims), t["text"])
+        for i, box in enumerate(dims):
+            self.assertFalse(any(D._overlaps(box, other, 0.3) for other in dims[:i]))
+
     def test_ifc_carries_the_ramps_and_steps(self):
         import ifcopenshell
         import ifcopenshell.geom

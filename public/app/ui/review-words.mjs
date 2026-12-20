@@ -31,7 +31,7 @@ export const unavailableReasons={
 // shows (acs_type_review.json blocking and advisory). The shadow codes are never shown.
 export const TYPE_SCOPE_NAMES={type_rules:'قواعد نوع المبنى'};
 export const TYPE_ISSUE_NAMES={
-  EGRESS_EXITS_SHORT:'مخارج الدور أقل من حاجة شاغليه',EXIT_COUNT:'دور بلا درج كافٍ للهروب',ROOM_EXITS:'قاعة مزدحمة تحتاج بابين',
+  EGRESS_EXITS_SHORT:'تعذّر التحقق من كفاية مخارج الدور',EXIT_COUNT:'دور بلا درج كافٍ للهروب',ROOM_EXITS:'قاعة مزدحمة تحتاج بابين',
   GUEST_PATH_THROUGH_BEDROOM:'طريق الضيوف يمر بغرفة نوم',
   MAJLIS_DINING_ACCESS:'لا يوجد مسار ضيوف مستقل بين المجلس وصالة الطعام',BEDROOM_IN_GUEST_ZONE:'غرفة نوم في جناح الضيوف',BEDROOM_WALL_MAJLIS:'غرفة نوم تلاصق المجلس',EGRESS_CORRIDOR_NARROW:'ممر أضيق من حاجة شاغلي الدور',
   EGRESS_EXITS_TOO_CLOSE:'مخرجان متقاربان',EGRESS_STAIR_NARROW:'بيت درج أضيق من حاجة الهروب',EGRESS_TRAVEL_TOO_LONG:'مسافة الهروب إلى المخرج طويلة',
@@ -45,7 +45,7 @@ export const TYPE_ISSUE_NAMES={
   HC_ISOLATION_ENTRY:'مدخل غرفة العزل',HC_LIFT_MISSING:'لا مصعد ركاب في منشأة متعددة الأدوار',HC_OR_SUITE_DOOR:'باب جناح العمليات',
   HC_PATIENT_ROOM_INTERIOR:'غرفة مريض بلا جدار خارجي',HC_RECOVERY_CAPACITY:'أسرّة الإفاقة أقل من حاجة غرف العمليات',HC_REFUGE_SMALL:'ممرات منطقة الحريق لا تسع أسرّتها',
   HC_ROOM_TOO_NARROW:'غرفة طبية أضيق من الحد',HC_ROOM_UNDERSIZED:'غرفة طبية أصغر من الحد',HC_STOREY_SUPPORT_MISSING:'غرف مساندة ناقصة في الدور',
-  HC_WINDOW_AREA:'نوافذ غرفة المريض صغيرة',HOTEL_BATHROOM_SHARED:'دورة مياه مشتركة بين غرف النزلاء',HOTEL_CORRIDOR_NARROW:'ممر غرف النزلاء ضيق',
+  HC_WINDOW_AREA:'نوافذ غرفة المريض صغيرة',HOTEL_BATHROOM_SHARED:'خصوصية حمّام النزيل تحتاج مراجعة',HOTEL_CORRIDOR_NARROW:'ممر غرف النزلاء ضيق',
   HOTEL_NO_ELEVATOR:'فندق متعدد الأدوار بلا مصعد',HOTEL_NO_LINEN_ROOM:'لا غرفة بياضات',HOTEL_ROOM_COUNT:'عدد غرف النزلاء يخالف المطلوب',
   HOTEL_ROOM_NO_BATHROOM:'غرفة نزيل بلا دورة مياه',HOTEL_ROOM_NO_UNIT:'غرفة نزيل لا تُربط بحمامها',HOTEL_ROOM_SMALL:'غرفة نزيل أصغر من الحد',
   LIVING_SMALLER_THAN_MASTER:'الصالة أصغر من غرفة النوم الرئيسية',LONG_CORRIDOR:'ممر طويل يصفّ الغرف',

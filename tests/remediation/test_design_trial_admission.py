@@ -30,6 +30,7 @@ class Trial(Harness):
         self.table = Mock(spec=H.STORE.SupabasePlanStore)
         self.table._request = self.local._request
         self.table.uses_server_writes.return_value = True
+        self.table.design_trial_usage.return_value = None
 
     async def refused(self, scope, code):
         self.table.start_job.return_value = {"rows": [], "decision": {"allowed": False, "scope": scope}}

@@ -277,7 +277,8 @@ FAMILIES = {
     "maid_room": ({"maid_room"}, r"خادم|شغال(?:ه|ات)|عامله", "غرفة الخادمة"),
     "driver_room": ({"driver_room"}, r"سائق|سواق", "غرفة السائق"),
     "bathroom": ({"bathroom", "toilet", "wc", "toilet_male", "toilet_female", "public_toilet",
-                  "accessible_toilet", "toilet_accessible", "ensuite"}, r"حمام|دور\S*\s+(?:ال)?مياه", "الحمامات"),
+                  "accessible_toilet", "toilet_accessible", "ensuite", "toilet_students",
+                  "toilet_staff", "staff_toilet", "guest_wc", "guest_toilet"}, r"حمام|دور\S*\s+(?:ال)?مياه", "الحمامات"),
     "office": ({"office", "study"}, r"مكتب|اوفيس", "المكتب"),
     "laundry": ({"laundry"}, r"غسيل", "غرفة الغسيل"),
     "dressing": ({"dressing", "closet"}, r"ملابس|دريس(?:ي)?نج", "غرفة الملابس"),
@@ -400,6 +401,7 @@ _COUNTED = (
     ("clinic", r"عيادات", r"عيادتا|عيادتي|عيادتين|عيادتان"),
 )
 _PLURAL = {"bedroom": "عدد غرف النوم", "bathroom": "عدد الحمامات ودورات المياه", "majlis": "عدد المجالس",
+           "visitor_wc": "عدد دورات مياه الزوار", "staff_wc": "عدد دورات مياه الموظفين",
            "kitchen": "عدد المطابخ", "living": "عدد الصالات"}
 # ROOM_WORDS' counted kinds: «مقلطين» (two dining rooms), «15 فصلاً»، «80 غرفة فندقية»، «170
 # سريرًا»، «14 مكتبًا»، «5 غرف عمليات»، «218 محلًا». A number from 11 up takes the singular
@@ -1392,6 +1394,69 @@ _BATH_PLURAL = re.compile(r"(?<![\w])[وب]?(?:حمامات|دورات\s+(?:ال
 _NOT_A_BATHROOM_AFTER = re.compile(r"^\s+(?:ال)?(?:سباحه|بخار|مغربي|تركي)")
 _QUALIFIED_BATH = re.compile(r"مشترك|خاص|ضيوف|ماستر|رئيسي")
 
+# «دورتا مياه للزوار إحداهما مهيأة» does not cap the building's WCs.
+# Only a direct qualifier identifies the users. «للزوار والموظفين»
+# gives a joint count and makes no claim about either group's share.
+# Mirrored in brief-program.mjs (wcUse, wcCounts).
+_VISITORS = r"زوار|ضيوف|عملاء|زبائن"
+_EMPLOYEES = r"موظفين|موظفات|عاملين|عاملات|عمال|طاقم"
+_WC_USER = r"(?:لل|ال|ل)?(?:(?P<visitor_wc>" + _VISITORS + r")|(?P<staff_wc>" + _EMPLOYEES + r"))(?!\w)"
+_WC_FOR = re.compile(r"[ \t]+" + _WC_USER)
+_WC_SHARED = re.compile(r"[ \t]*(?:و|او|/)[ \t]*" + _WC_USER)
+_WC_FOR_ACCESS = r"لذوي[ \t]+(?:ال)?(?:اعاقه|احتياجات[ \t]+(?:ال)?خاصه)"
+_WC_ACCESS = r"(?:(?:مهياه?|مهيئه?)(?:[ \t]+" + _WC_FOR_ACCESS + r")?|(?:مخصصه?[ \t]+)?" + _WC_FOR_ACCESS + r")"
+_WC_ONE = re.compile(r"[ \t]*[،,]?[ \t]*(?:احداهما|احداها|احدهما|احدها|من(?:[ \t]+ضمن)?ه(?:ا|ما)[ \t]+واحده?|واحده?[ \t]+منه(?:ا|ما))"
+                     r"[ \t]+" + _WC_ACCESS + r"(?!\w)")
+_WC_NOT_WANTED = re.compile(r"[ \t]+(?:غير|مو|مب|مش|ليستا|ليسا)[ \t]+(?:مطلوب|ضروري|لازم)ت?(?:ان|ين)(?!\w)")
+_WC_FAMILIES = {"visitor_wc", "staff_wc"}
+_WC_ACCESS_SHOWN = "، مطلوب تحديد واحدة مهيأة. يلزم فحص سهولة الوصول هندسيًا"
+
+
+def _wc_use(low, end):
+    user = _WC_FOR.match(low, end)
+    if user and not _WC_SHARED.match(low, user.end()):
+        access = _WC_ONE.match(low, user.end())
+        return user.lastgroup, (access or user).end(), bool(access)
+    return None
+
+
+def _wc_excluded(reader, start, stop):
+    # A following item can be optional independently («للزوار، ومخزن اختياري»).
+    after = re.split(r"[،,.;؛!؟?\n]|[ \t]+و(?=\w)", reader.low[stop:stop + 30], maxsplit=1)[0]
+    return (_NOT_NEEDED.match(after) or _LATER.match(after) or _WC_NOT_WANTED.match(after)
+            or re.search(r"(?<!\w)لم[ \t]+(?:اطلب|نطلب)[ \t]+$", reader.low[max(0, start - 16):start]))
+
+
+def _wc_counts(reader, level, groups):
+    """Keep a numbered audience separate from the whole and from the other audience.
+    Include its explicit counterpart («ودورة مياه للعاملين»), never an unqualified WC."""
+    low, uses = reader.low, {}
+
+    def keep(start, end, n, use):
+        family, stop, access = use
+        bound = _bound(low, start, stop) or _bound(low, start, end)
+        uses.setdefault(family, []).append((start, stop, n, bound, access))
+
+    for g in groups:
+        if g.wc:
+            keep(g.start, g.end, g.n, g.wc)
+    if not uses:
+        return
+    numbered = set(uses)
+    for m in _named(reader, level, _BATH_ONE, lambda m: not _not_the_buildings(reader, m.start(), m.end(), sized=False)):
+        use = _wc_use(low, m.end())
+        if use and use[0] not in numbered and not _definite(m.group("w")) and not _wc_excluded(reader, m.start(), use[1]):
+            keep(m.start(), m.end(), 1, use)
+    for family, items in uses.items():
+        if len({item[2] for item in items}) > 1:
+            reader.conflicts.append((family, level, [(a, b) for a, b, *_ in items]))
+            continue
+        start, end, n, bound, access = max(items, key=lambda item: item[4])
+        shown = "نحو %d" % n if bound == "about" else "%d على الأقل" % n if bound == "min" else str(n)
+        label = _PLURAL[family] + (" في " + _floor_name(level) if level is not None else "")
+        reader.add("stated_room_count", start, end, label, shown + (_WC_ACCESS_SHOWN if access else ""),
+                   n, family=family, level=level, bound=bound, accessible_one=access or None, marks=True)
+
 
 def _sentence_of(low, pos):
     start = max((m.end() for m in _SENTENCE.finditer(low, 0, pos)), default=0)
@@ -1436,8 +1501,9 @@ def _in_a_flat(low, start, end):
 
 
 class _Group:
-    def __init__(self, start, end, n, joined, qual):
+    def __init__(self, start, end, n, joined, qual, wc=None):
         self.start, self.end, self.n, self.joined, self.qual = start, end, n, joined, qual
+        self.wc = wc
 
 
 class _One:
@@ -1467,7 +1533,9 @@ def _groups(reader, family):
         for m in pattern.finditer(low):
             n = two or _count(m.group("n"))
             if n and not _not_the_buildings(reader, m.start(), m.end()):
-                out.append(_Group(m.start(), m.end(), n, m.group("p") == "و", _qual(low, m.end())))
+                use = _wc_use(low, m.end()) if family == "bathroom" else None
+                if not use or not _wc_excluded(reader, m.start(), use[1]):
+                    out.append(_Group(m.start(), m.end(), n, m.group("p") == "و", _qual(low, m.end()), use))
     if family == "bedroom":
         named = [m for m in _BED_ONE.finditer(low) if _bedroom_named(reader, m)]
         for m in _BED_BARE.finditer(low):
@@ -1514,6 +1582,8 @@ def _totals(reader):
                 continue
             by_level.setdefault(reader.level_at(g.start), []).append(g)
         for level, groups in by_level.items():
+            if family == "bathroom":
+                _wc_counts(reader, level, groups)
             found = read(reader, level, groups)
             if found is None:
                 continue
@@ -1653,10 +1723,16 @@ def _bedrooms(reader, level, groups):
 
 def _bathrooms(reader, level, groups):
     low = reader.low
-    counts = [g for g in groups if not (_QUALIFIED_BATH.search(g.qual) or _OTHER_QUAL.match(low[g.end:g.end + 30]))]
-    if not counts:
-        return None                      # «حمامين للضيوف» alone: not the building's total
-    said_total = [g for g in counts if _total_said(low, g)]
+    counts = [g for g in groups if not (g.wc or (_QUALIFIED_BATH.search(g.qual) and not _WC_FOR.match(low, g.end))
+                                        or _OTHER_QUAL.match(low[g.end:g.end + 30]))]
+    # A further unnamed WC still matters («دورتا مياه للزوار وحمام آخر»).
+    # It sets a minimum, never a ceiling on all the building's WCs.
+    partial = not counts
+    if partial:
+        if len(groups) != 1 or not groups[0].wc:
+            return None
+        counts = groups
+    said_total = [g for g in counts if not partial and _total_said(low, g)]
     if said_total:                       # «إجمالي الحمامات: 6»، «المجموع 6 حمامات»، «و6 دورات مياه بالمجموع»
         if len({g.n for g in said_total}) > 1:
             reader.conflicts.append(("bathroom", level, [(g.start, g.end) for g in said_total]))
@@ -1665,7 +1741,7 @@ def _bathrooms(reader, level, groups):
         return g.n, _bound(low, g.start, g.end), g.start, g.end
     # «حمامين … وثلاث حمامات»: the same count said twice, or the counts of two floors. The
     # larger is the least the brief asks for.
-    open_ = len(counts) > 1
+    open_ = partial or len(counts) > 1
     group = max(counts, key=lambda g: g.n)
     bound = next((b for b in (_bound(low, g.start, g.end) for g in counts) if b), None)
     # A count followed in its sentence by «منها …»، «بما فيها …»، «: …» holds what is named after it.
@@ -1683,6 +1759,8 @@ def _bathrooms(reader, level, groups):
     for m in _named(reader, level, _BATH_ONE, lambda m: not any(g.start <= m.start() < g.end for g in groups)
                     and not _NOT_A_BATHROOM_AFTER.match(low[m.end():m.end() + 12])
                     and not _not_the_buildings(reader, m.start(), m.end(), sized=False) and not held(m.start())):
+        if partial and _wc_use(low, m.end()):
+            continue  # The expressly named counterpart is checked independently.
         if _EACH_ROOM.search(low[max(_sentence_of(low, m.start())[0], m.start() - 28):m.start()]):
             open_ = True                 # «كل غرفة بحمام»: as many as the rooms
             continue
@@ -1690,6 +1768,8 @@ def _bathrooms(reader, level, groups):
         if how == "added":
             total, start, end = total + 1, min(start, m.start()), max(end, m.end())
         open_ = open_ or how == "open"
+    if partial and total == group.n:
+        return None
     open_ = open_ or bool(_named(reader, level, _BATH_PLURAL, lambda m: not any(
         g.start <= m.start() < g.end for g in groups) and not held(m.start()) and not reader.negated(m.start())))
     return total, bound or ("min" if open_ else None), start, end
@@ -2187,7 +2267,7 @@ def _named_rooms(reader):
 
 
 _EVERY_PATH_KEYS = {w["key"] for w in ROOM_WORDS["rooms"] + ROOM_WORDS["majlis"]} | {LIFT_SHAFT_KEY}
-_EVERY_PATH_FAMILIES = {c["family"] for c in ROOM_WORDS["counts"]}
+_EVERY_PATH_FAMILIES = {c["family"] for c in ROOM_WORDS["counts"]} | _WC_FAMILIES
 _BED_FAMILIES = {c["family"] for c in ROOM_WORDS["counts"] if c.get("beds")}
 COUNT_SHORT = "%s: طلبتَ %s%s، والمرسوم في التصميم %d من %d؛ ينقص %d."
 # Each inpatient, isolation or intensive-care room holds one bed, as acs_healthcare_program counts them.
@@ -4554,8 +4634,16 @@ def _stalls(model):
 def _pools(model):
     import acs_site_features as SITE
     out = [f["rect"] for f in SITE.site_plan(model.get("site")) if f.get("kind") == "pool"]
-    out += [_rect(r) for _, r in _rooms(model) if _role(r) in ("pool", "swimming_pool")
-            or re.search(r"(?<![\w])(?:ال)?مسبح(?![\w])", plain(_name(r))) and not re.search(r"حمام|دور", plain(_name(r)))]
+    # «صالة مطلة على المسبح» and «سطح المسبح» describe a view or an
+    # adjacent surface. Their dimensions cannot fulfil a requested pool size.
+    for _, room in _rooms(model):
+        role = _role(room)
+        if role in ("pool", "swimming_pool"):
+            out.append(_rect(room))
+        elif role in _UNNAMED_ROLES:
+            name = plain(_name(room)).strip()
+            if re.match(r"(?:ال)?مسبح(?!\w)", name) and not re.search(r"حمام|دور", name):
+                out.append(_rect(room))
     return [r for r in out if r]
 
 
@@ -4783,6 +4871,55 @@ def _mandatory_clearance(model, brief):
     return local or bool(mandatory)
 
 
+_WC_VISITOR_NAME = re.compile(r"(?<!\w)(?:و?(?:ال|لل|ل)?(?:" + _VISITORS + r")|visitors?|guests?|customers?|public)(?!\w)")
+_WC_STAFF_NAME = re.compile(r"(?<!\w)(?:و?(?:ال|لل|ل)?(?:" + _EMPLOYEES + r")|staff|employees?)(?!\w)")
+_WC_DESIGNATION = re.compile(r"(?<!\w)(?:(?:ال)?" + _WC_ACCESS + r"|accessible)(?!\w)")
+_WC_DENIAL = r"(?:ل?غير|ليست?|لا|بدون|مو|مب|مش|ما[ \t]*ه[وي])"
+_WC_UNCONFIRMED = re.compile(r"[؟?]|(?<!\w)(?:" + _WC_DENIAL + r"|جزئي\S*|ربما|مقترح\S*|مستقبل\S*|لاحق\S*|"
+                             r"not|non|inaccessible|partial(?:ly)?|proposed|future)(?!\w)")
+_WC_EXCLUDES = re.compile(r"(?<!\w)" + _WC_DENIAL + r"[ \t]+(?:مخصصه?[ \t]+)?" + _WC_USER)
+
+
+def _wc_description(room):
+    """What a WC is expressly labelled for, never inferred from IDs, size or position.
+    A conflicting label is no evidence for either count. A designation is not proof
+    of an accessible route, clear door width or turning space."""
+    name = plain(room["name"]) if isinstance(room.get("name"), str) else ""
+    role = _role(room)
+    visitors = role in ("public_toilet", "guest_wc", "guest_toilet") or bool(_WC_VISITOR_NAME.search(name))
+    staff = role in ("staff", "toilet_staff", "staff_toilet") or bool(_WC_STAFF_NAME.search(name))
+    if visitors == staff or _WC_EXCLUDES.search(name) or role in ("ensuite", "toilet_students"):
+        return None, False
+    designated = role in ("toilet_accessible", "accessible_toilet") or bool(_WC_DESIGNATION.search(name))
+    return ("visitor_wc" if visitors else "staff_wc"), designated and not _WC_UNCONFIRMED.search(name)
+
+
+def _measure_wc(model, row, level):
+    expected, family, bound = row["expected"], row["family"], row.get("bound")
+    assignments = [_wc_description(r) for _, r in _rooms(model, level) if in_family(r, "bathroom")]
+    matching = [designated for audience, designated in assignments if audience == family]
+    actual = len(matching)
+    where = " في " + _floor_name(level) if level is not None else ""
+    text = "%s%s" % (_PLURAL[family], where)
+    designated = row.get("accessible_one") is True
+    if actual != expected and not (bound == "min" and actual > expected):
+        want = "نحو %d" % expected if bound == "about" else "%d على الأقل" % expected if bound == "min" else str(expected)
+        text += "، طلبتَ %s، والمحدد في التصميم %d." % (want, actual)
+        if bound != "about":
+            if designated and not any(matching):
+                text += " لم تُحدَّد بينها دورة مياه مهيأة."
+            return "mismatch", text + " راجع العدد وتسمية كل دورة مياه حسب مستخدميها.", None if designated else actual
+    else:
+        text += " في التصميم %d." % actual
+    if designated:
+        if not any(matching):
+            return "mismatch", text + " لم تُحدَّد بينها دورة مياه مهيأة. حدّدها في التصميم وراجع سهولة الوصول.", None
+        return "note", text + " وُصفت إحداها بأنها مهيأة. التسمية لا تثبت المطابقة. راجع مسار الوصول وعرض الباب ومساحة الدوران مع مختص.", actual
+    if bound == "about" and actual != expected:
+        return "note", text + " راجع العدد مع المصمم.", actual
+    return "ok", "", actual
+
+
 def _measure(model, row, used, brief):
     """(state, message, design value): state is "ok", "mismatch" or "note"."""
     metric, expected = row.get("metric"), row.get("expected")
@@ -4832,6 +4969,8 @@ def _measure(model, row, used, brief):
             row.get("label"), want, where,
             _listing([r for r in candidates if r not in fits] or candidates, model, basis)), None
     if metric == "stated_room_count":
+        if row.get("family") in _WC_FAMILIES:
+            return _measure_wc(model, row, level)
         if row.get("family") in FAMILIES:
             # «مطبخ رئيسي ومطبخ خارجي»: the outdoor kitchen drawn as one is one of them (_named_kitchens).
             kin = [row["family"]] + [f for f in row.get("also") or () if isinstance(f, str) and f in FAMILIES]
@@ -5401,6 +5540,8 @@ def _changes(new, row):
     use it states («اجعلها 3 للاستلام و1 للشحن» of four docks)."""
     if _value_of(new) != _value_of(row):
         return True
+    if row.get("family") in _WC_FAMILIES and new.get("accessible_one") and not row.get("accessible_one"):
+        return True
     if row.get("metric") == "stated_room_size_m" and new.get("basis_said"):
         return new.get("basis", "clear") != (row.get("basis") if row.get("basis") in BASIS_AR else "clear")
     return row.get("metric") == "stated_dock_count" and bool(dock_uses(new)) and dock_uses(new) != dock_uses(row)
@@ -5821,6 +5962,12 @@ def follow_chat_request(before, candidate, brief, requirements, text):
                 shown_now = new.get("shown")
                 if row.get("metric") == "stated_room_size_m":
                     row = dict(row, basis=new.get("basis", "clear"))
+                elif row.get("family") in _WC_FAMILIES:
+                    # A change of count does not waive an existing accessibility request.
+                    if new.get("accessible_one"):
+                        row = dict(row, accessible_one=True)
+                    elif row.get("accessible_one"):
+                        shown_now += _WC_ACCESS_SHOWN
         elif not found and changing and _count_named(row, low, adding):
             try:
                 was, now = _design_count(before, row), _design_count(candidate, row)

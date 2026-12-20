@@ -1202,6 +1202,8 @@ jobs:
             tests/remediation/test_room_surfaces.py \
             tests/remediation/test_design_delivery_resilience.py \
             tests/remediation/test_design_trial_admission.py \
+            tests/remediation/test_account_trial_balance.py \
+            tests/remediation/test_scoped_wc_counts.py \
             tests/remediation/test_workspace_admission_resilience.py \
             tests/remediation/test_workspace_state_packets.py \
             tests/remediation/test_workspace_transfers.py \
@@ -1295,6 +1297,8 @@ jobs:
             tests/remediation/test_member_studio_panel.mjs \
             tests/remediation/test_presentation_integrity.mjs \
             tests/remediation/test_guest_visibility.mjs \
+            tests/remediation/test_account_trial_note.mjs \
+            tests/remediation/test_account_trial_workspace.mjs \
             tests/remediation/test_room_surfaces.mjs \
             tests/remediation/test_guest_floor_plan.mjs \
             tests/remediation/test_guest_cutaway.mjs \

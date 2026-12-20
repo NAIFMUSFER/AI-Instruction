@@ -498,6 +498,45 @@ class AnnotationTests(unittest.TestCase):
         self.assertEqual(D.fmt_length(4.0), "4.00")
         self.assertEqual(D.fmt_area(27.8449), "27.84 م²")
 
+    def test_short_window_and_wall_share_no_ink_on_the_approved_plan(self):
+        model = home()
+        model["site"]["d"] = 24
+        model["floors"]["g"]["rooms"][1]["windows"] = [
+            {"id": "east", "edge": "E", "offset": 2.5, "width": 0.7, "sill": 0.8, "height": 1.5}]
+        _, _, draft = drafting(model)
+        paper = D.Paper(D.sheet_for(model))
+        before = [op for c in draft["chains"] if c["side"] == "E" for op in D.dim_ops(c, paper)]
+        after = [op for op in D.plan_ops(draft, paper)["dims"] if op["side"] == "E"]
+        by_value = {op["text"]: box for op, box in zip(before, D._dim_text_boxes(before, paper))}
+        self.assertTrue(D._overlaps(by_value["0.70"], by_value["5.10"]))
+        # A flipped figure never moves or resizes the measured geometry.
+        self.assertEqual([dict(d, flip=False) for d in after], [dict(d, flip=False) for d in before])
+        for old, new in zip(before, after):
+            was, now = D.expand_dim(old, paper), D.expand_dim(new, paper)
+            self.assertEqual(was[:-1], now[:-1])
+            self.assertEqual(now[-1]["size"], 2.5)
+            self.assertEqual(now[-1]["at"][1], (new["a"] + new["b"]) / 2)
+        boxes = D._dim_text_boxes(after, paper)
+        for i, box in enumerate(boxes):
+            self.assertFalse(any(D._overlaps(box, b, 0.4) for b in boxes[:i]))
+
+    def test_tight_opening_chain_is_staggered_together_or_left_intact(self):
+        paper = D.Paper({"scale": 200, "mm_per_m": 5, "extents_m": [0, 0, 20, 20], "origin_mm": [40, 40]})
+        chain = dict(side="N", kind="openings", face=8, rank=0, points=[6, 9.9, 10.9, 12, 13.8, 14.6, 15.8, 16.4])
+        original = D.dim_ops(chain, paper)
+        dims = copy.deepcopy(original)
+        D._separate_dim_figures(dims, paper, [])
+        self.assertGreaterEqual(sum(a["flip"] != b["flip"] for a, b in zip(original, dims)), 2)
+        boxes = D._dim_text_boxes(dims, paper)
+        for i, box in enumerate(boxes):
+            self.assertFalse(any(D._overlaps(box, b, 0.4) for b in boxes[:i]))
+        again = copy.deepcopy(dims)
+        D._separate_dim_figures(again, paper, [])
+        self.assertEqual(again, dims)
+        blocked = copy.deepcopy(original)
+        D._separate_dim_figures(blocked, paper, [(0, 0, 200, 200)])
+        self.assertEqual(blocked, original)
+
     def test_gross_area_is_measured_to_outer_faces(self):
         _, _, d = drafting(home())
         # Walled footprint 10.2 x 6.7. The porch only meets the corridor's south wall:
@@ -555,6 +594,41 @@ class AnnotationTests(unittest.TestCase):
 
 
 class SheetTests(unittest.TestCase):
+    def test_compass_clears_dividers_without_an_explicit_north_note(self):
+        rev, _, draft = drafting(home())
+        sheet = D.sheet_for(rev.model)
+        ops = D.sheet_ops(draft, sheet, D.Paper(sheet), model=rev.model, page_number=1, page_count=1,
+                          revision_id="r", model_hash="m", provenance_hash="p", schedule=True)
+        circle = next(op for op in ops if op["op"] == "circle" and op["layer"] == "A-ANNO-SYMB")
+        cx, cy = circle["c"]
+        rules = [op["a"][1] for op in ops if op["op"] == "line" and op["layer"] == "A-ANNO-TTLB"
+                 and op["a"][0] < cx < op["b"][0] and op["a"][1] == op["b"][1]]
+        self.assertGreater(min(abs(cy - y) for y in rules), circle["r"] + 0.5)
+        self.assertNotIn(D.PLAN_NORTH_NOTE_AR, [op.get("text") for op in ops])
+
+    def test_long_arabic_schedule_entry_keeps_its_number_words_and_both_areas(self):
+        model = home()
+        name = "مصلى الرجال — ٨٠ مصلّيًا — القبلة ٢٤٤° تقريبًا"
+        model["floors"]["g"]["rooms"][0]["name"] = name
+        revision, _, draft = drafting(model)
+        sheet = D.sheet_for(revision.model)
+        paper = D.Paper(sheet)
+        ops = D.sheet_ops(draft, sheet, paper, model=revision.model, page_number=1, page_count=1,
+                          revision_id="r", model_hash="m", provenance_hash="p", schedule=True)
+        texts = [op for op in ops if op["op"] == "text"]
+        names = [t for t in texts if t.get("role") == "schedule_name"]
+        tags = D.schedule_tags(draft)
+        self.assertEqual(" ".join(t["text"] for t in names), " ".join(t["label"] for t in tags))
+        self.assertEqual(len(names), len(tags) + 1)
+        first = tags[0]
+        number = next(t for t in texts if t["text"] == first["number"])
+        areas = [t for t in texts if t["at"][1] == number["at"][1] and t is not number]
+        self.assertEqual([t["text"] for t in areas], [D.fmt_area(first[k]) for k in ("net_area_m2", "axis_area_m2")])
+        for line in names[:2]:
+            self.assertGreaterEqual(line["size"], 1.8)
+            for other in [number, *areas]:
+                self.assertFalse(D._overlaps(D._text_box(line, paper), D._text_box(other, paper), 0.4))
+
     def test_standard_paper_and_scale_choice(self):
         self.assertEqual({k: STD.choose_sheet(20, 25)[k] for k in ("paper", "scale")}, {"paper": "A2", "scale": 100})
         self.assertEqual({k: STD.choose_sheet(18, 15)[k] for k in ("paper", "scale")}, {"paper": "A3", "scale": 100})

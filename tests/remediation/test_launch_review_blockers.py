@@ -108,6 +108,21 @@ class V1CarportIsParking(unittest.TestCase):
                          "«لا توجد مواقف مرسومة» no longer blocks this villa")
         self.assertEqual(blocking, [], "nothing of this brief blocks V1")
 
+    def test_carport_canopy_and_path_do_not_add_parking(self):
+        site = {"w": 20, "d": 25, "features": [
+            {"kind": "parking", "name": "موقف مظلل لسيارتين", "rect": [0, 0, 6, 6],
+             "stalls": [[0, 0, 3, 6], [3, 0, 3, 6]]},
+            {"kind": "canopy", "id": "carport_canopy", "name": "مظلة", "rect": [0, 0, 6, 6]},
+            {"kind": "path", "name": "ممشى المواقف", "rect": [6, 0, 3, 6]}]}
+        self.assertEqual(BC._stalls({"site": site, "levels": [], "floors": {}}), (2, 2, []))
+        self.assertEqual(len(SITE.parking(site)), 1)
+        self.assertEqual(run_page(PAGE, {"sites": [site]})["parking"], [SITE.parking(site)])
+        self.assertFalse(SITE.site_plan(site)[1].get("parking"))
+        # A measured stall still participates in the existing overlap checks.
+        site["boundary_wall"] = False
+        site["features"][1]["stalls"] = [[0, 0, 3, 6]]
+        self.assertIn("STALL_OVERLAP", SITE.access_layout(site)["problems"])
+
     def test_stalls_too_small_for_their_surface_still_say_so(self):
         site = {"w": 20, "d": 30, "features": [{"id": "carport", "kind": "paving", "name": "موقف",
                                                 "rect": [0, 0, 5.0, 5.0], "stalls": [[0, 0, 2.5, 5.0], [2.5, 0, 2.5, 5.0]]}]}

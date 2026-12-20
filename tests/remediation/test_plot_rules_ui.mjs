@@ -270,6 +270,18 @@ check('step-01 module wiring: placement, defaults shown, Arabic digits, re-confi
   const issueNames = {OTHER: 'x'}, scopeNames = {};
   const plot = createPlotRules(root, {storageKey: () => 'draft:plot', issueNames, scopeNames});
   assert.equal(issueNames.PLOT_UPPER_EXTERIOR_DOOR, 'باب خارجي في دور علوي');
+  const siteCodes = python(`
+from acs_site_features import access_findings, _ACCESS_NOTES
+site = dict(w=26,d=34,boundary_wall=True,boundary_wall_h=2.4,
+            features=[dict(kind="gate",edge="W",span=[11.8,15.4]),dict(kind="gate",edge="W",span=[15.4,20])])
+seen = {"SITE_"+c for c in _ACCESS_NOTES}
+for brief in ("بوابة مشاة وبوابة سيارات", "بدون سور", "موقفين", "سور جزئي"):
+    seen.update(f["code"] for f in access_findings(site, brief))
+print(json.dumps(sorted(seen)))`, null);
+  for (const code of siteCodes) assert.match(issueNames[code], /[ء-ي]/u, code);
+  assert.match(issueNames.SITE_GATE_OVERLAP, /تلامس أو تداخل بين بوابتين/);
+  assert.match(issueNames.SITE_BOUNDARY_ASSUMPTION, /المفترضة/);
+  assert.match(issueNames.RESIDENTIAL_ACCESS_DISCONNECTED, /مسار الدخول/);
   assert.equal(issueNames.OTHER, 'x');
   assert.ok(scopeNames.plot_rules);
   assert.equal($('cwResidential').next.id, 'cwPlot');

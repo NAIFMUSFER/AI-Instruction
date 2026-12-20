@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import {fillDesignerFields} from '../../public/app/ui/building-type.mjs';
 
 // Audit 2026-11-29: one page open read the same 370 KB project state three times
 // (the workspace, «تحديث» and the locks panel), so a phone waited 7 s on 4G. A
@@ -82,13 +83,14 @@ function page(){
   const stop=source.indexOf('async function renderState(');
   assert.ok(begin>0&&stop>begin,'the command answer filler is found');
   const calls=[];let answer=null,fail=false;
-  const context=vm.createContext({Object,
+  const context=vm.createContext({Object,fillDesignerFields,
     api:async body=>{calls.push(body);if(fail)throw new Error('offline');return answer;}});
   vm.runInContext(source.slice(begin,stop)+';globalThis.withView=withView;',context);
   const command={revision_id:'R2',head:'R2',review_packet:{},semantic_diff:{changes:1},edit_notes:['n']};
   answer={revision_id:'R2',head:'R2',review_packet:{},semantic_diff:null,openings:[{kind:'dock'}],
     room_sizes:{clear:{'g/hall':[39.6,57.6]}},review_findings:[{code:'X'}],planning_assumptions:['a'],
-    brief:'مستودع',requirements:[],last_failed_job:{id:'J'}};
+    brief:'مستودع',requirements:[],last_failed_job:{id:'J'},
+    designer_daily_limit:3,designer_remaining:1,designer_pending:1};
   const filled=await context.withView(command);
   assert.equal(JSON.stringify(calls),JSON.stringify([{action:'state',revision_id:'R2'}]),'the same version is read, by its id');
   assert.deepEqual(filled.openings,[{kind:'dock'}],'the dock doors come back');
@@ -96,6 +98,8 @@ function page(){
   assert.equal(filled.review_findings.length,1);assert.deepEqual(filled.planning_assumptions,['a']);
   assert.deepEqual(filled.semantic_diff,{changes:1},'what the command answered stays');
   assert.deepEqual(filled.edit_notes,['n']);
+  assert.deepEqual([filled.designer_daily_limit,filled.designer_remaining,filled.designer_pending],[3,1,1],
+    'the balance and pending count come from the fresh state of the same revision');
   assert.ok(!Object.hasOwn(filled,'last_failed_job'),'a past failure is not brought back by the fill');
   calls.length=0;
   assert.equal(await context.withView(answer),answer,'a state read is drawn as it is');

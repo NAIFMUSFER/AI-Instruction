@@ -17,9 +17,14 @@ import math
 import re
 
 _GATE = re.compile(r"gate|بوابة")
-_DECK = re.compile(r"deck|terrace|سطح|تراس")   # «سطح المسبح» is the deck, not the pool
+_DECK = re.compile(r"deck|terrace|patio|(?:^|[^م])سطح|تراس")   # «سطح المسبح» is the deck, not the pool
 _POOL = re.compile(r"pool|مسبح")
-_PAVING = re.compile(r"path|paving|walk|ممر|park|موقف")
+_PAVING = re.compile(r"path|paving|walk|ممر|ممشى|park|موقف|drop[ _-]?off|playground|driveway")
+# The warehouse designer marks its manoeuvring court as truck_lane.
+_TRAFFIC_LANE = re.compile(r"^(?:truck|vehicle|traffic|drive|car|service|fire|loading)[ _-]?lanes?$")
+# Structures and furniture do not describe the surface underneath them. A
+# separate deck or parking record at these coordinates keeps its own finish.
+_NON_SURFACE = re.compile(r"canopy|pergola|awning|screen|barrier|seating|مظلة|حاجز|حاجب|جلسة")
 # A paved surface that is a car parking bay (owner journey J3-9: the sheets drew the
 # two bays as plain paving). Read from the same words, for the sheets' «موقف» label.
 _PARKING = re.compile(r"park|garage|carport|موقف|مواقف|كراج|جراج")
@@ -80,28 +85,61 @@ def _rect(r):
 
 
 def _kind(item: dict, fallback: str, measured=False) -> str:
-    tag = " ".join(v for v in (item.get("kind"), item.get("role"), item.get("id"), item.get("name"))
-                   if isinstance(v, str)).lower()
-    own = " ".join(v for v in (item.get("kind"), item.get("role")) if isinstance(v, str)).lower()
-    if _GATE.search(tag) and (_js_truthy(item.get("edge")) or (measured and _GATE.search(own) and _rect(item.get("rect")))):
+    # A path can lead to a pool, a deck or a gate. Its destination is not
+    # what it is. Use the first recognised declaration before ids or captions.
+    edge = _js_truthy(item.get("edge"))
+    for key in ("kind", "role", "type"):
+        value = item.get(key)
+        if not isinstance(value, str):
+            continue
+        own = value.lower()
+        if _GATE.search(own) and (edge or (measured and _rect(item.get("rect")))):
+            return "gate"
+        if _RAMP.search(own):
+            return "ramp"
+        if _STEPS.search(own):
+            return "steps"
+        if _UNDRAWN.search(own) or _NON_SURFACE.search(own):
+            return UNDRAWN
+        if _DECK.search(own):
+            return "deck"
+        if _PAVING.search(own) or _TRAFFIC_LANE.search(own.strip()):
+            return "paving"
+        if _GARDEN_OWN.search(own):
+            return "green"
+        if _POOL.search(own):
+            return "pool"
+    tag = " ".join(v for v in (item.get("id"), item.get("name")) if isinstance(v, str)).lower()
+    if _GATE.search(tag) and edge:
         return "gate"
-    if _RAMP.search(own):
-        return "ramp"
-    if _STEPS.search(own):
-        return "steps"
     if _DECK.search(tag):
         return "deck"
-    if _POOL.search(tag):
-        return "pool"
+    if _NON_SURFACE.search(tag):
+        return UNDRAWN
     if _PAVING.search(tag):
         return "paving"
+    if _POOL.search(tag):
+        return "pool"
     if _RAMP.search(tag):
         return "ramp"
     if _STEPS.search(tag):
         return "steps"
-    if _UNDRAWN.search(tag) and not _GARDEN_OWN.search(own):
+    if _UNDRAWN.search(tag):
         return UNDRAWN
     return fallback
+
+
+def _parking_reference(item):
+    """A canopy above parked cars or a walk to them is not a stall itself.
+    Preserve any explicit stall geometry or stated bay count for review."""
+    own = next((item[k].strip().lower() for k in ("kind", "role", "type")
+                if isinstance(item.get(k), str) and item[k].strip()), "")
+    if _TRAFFIC_LANE.search(own):
+        return True  # Never label a traffic lane as a bay (also excluded by NOT_CAR_WORDS).
+    if ((isinstance(item.get("stalls"), list) and item["stalls"])
+            or any(_js_finite(item.get(k)) and item[k] > 0 for k in PARKING_BAY_KEYS)):
+        return False
+    return bool(_NON_SURFACE.search(own) or re.search(r"path|walk|pedestrian|ممر|ممشى", own))
 
 
 def _gate(item) -> dict:
@@ -140,11 +178,13 @@ def _items(site, *, review=False) -> list:
     for f in listed("features"):
         if not isinstance(f, dict):
             continue
-        kind = _kind(f, "green", measured)
-        if kind == "gate" or (not _js_truthy(f.get("rect")) and _js_truthy(f.get("edge"))):
+        kind = _kind(f, "", measured)
+        # Only an untyped edge marker may stand for a legacy gate. A path
+        # or a canopy with no rectangle cannot cut a hole in the perimeter.
+        if kind == "gate" or (not kind and not _js_truthy(f.get("rect")) and _js_truthy(f.get("edge"))):
             out.append((_gate(f), f))
         elif _rect(f.get("rect")):
-            out.append(({"kind": kind, "name": _js_text(f.get("name")), "rect": list(f["rect"])}, f))
+            out.append(({"kind": kind or "green", "name": _js_text(f.get("name")), "rect": list(f["rect"])}, f))
     for g in listed("gates"):
         if isinstance(g, (dict, list)):
             out.append((_gate(g), g))
@@ -156,7 +196,7 @@ def site_features(site) -> list:
 
     Kinds are pool / green / deck / paving / ramp / steps / gate. The deck test comes
     before the pool test, so «سطح المسبح» (the pool deck) is a deck, not a second pool.
-    A ramp or steps is named by its own kind or role first, then by its id or name.
+    A recognised kind, role or type has priority over descriptive words in an id or name.
     Malformed items (a bad rect, a non-object) are skipped; nothing is invented. A
     fountain or a tank is not drawn (undrawn_notes tells the owner).
     """
@@ -391,7 +431,7 @@ def survey(site, ids=False):
         used.add(node_id)
         entry = {"kind": kind, "id": node_id, "source_id": _js_text(raw), "name": record["name"],
                  "rect": [x, z, rw, rd]}
-        if kind == "paving" and isinstance(source, dict) and _PARKING.search(" ".join(
+        if kind == "paving" and isinstance(source, dict) and not _parking_reference(source) and _PARKING.search(" ".join(
                 v for v in (source.get("kind"), source.get("role"), source.get("id"), source.get("name"))
                 if isinstance(v, str)).lower()):
             entry["parking"] = True
@@ -481,7 +521,7 @@ def parking(site) -> list:
             if not isinstance(item, dict):
                 continue
             tag = _words(item, key)
-            if not PARKING_WORDS.search(tag) or NOT_CAR_WORDS.search(tag):
+            if not PARKING_WORDS.search(tag) or NOT_CAR_WORDS.search(tag) or _parking_reference(item):
                 continue
             rect = _rect(item.get("rect"))
             listed = item.get("stalls") if isinstance(item.get("stalls"), list) else []
@@ -635,6 +675,25 @@ _ACCESS_NOTES = {
 }
 
 
+def _gate_conflict_words(gates):
+    """Locate the first conflict already reported by access_layout on a requested wall.
+    Use the measured spans so gates with missing or repeated names remain distinguishable.
+    """
+    def metres(value):
+        return ("%.3f" % max(0., value)).rstrip("0").rstrip(".")
+
+    for side, label in (("N", "الشمالي"), ("S", "الجنوبي"), ("E", "الشرقي"), ("W", "الغربي")):
+        spans = sorted((g["x"] - g["width"]/2, g["x"] + g["width"]/2) for g in gates if g["edge"] == side)
+        for (a, b), (c, d) in zip(spans, spans[1:]):
+            if b < c:
+                continue
+            start = "الغربي" if side in ("N", "S") else "الشمالي"
+            return (f"تعذّر رسم السور بالقياسات الحالية. على الضلع {label} تتلامس فتحتان أو تتداخلان. "
+                    f"الأولى من {metres(a)} إلى {metres(b)} م والثانية من {metres(c)} إلى {metres(d)} م "
+                    f"بالقياس من الطرف {start}. اترك جزءًا من السور بينهما مع الحفاظ على عرض كل مدخل.")
+    return _ACCESS_NOTES["GATE_OVERLAP"]
+
+
 # Match only a height attached to the site boundary. The quantity in «سور و٣
 # مواقف», a warehouse clear height, or the width of a gate is not wall height.
 # Keep this vocabulary in sync with the optional brief-decisions questions.
@@ -727,7 +786,8 @@ def access_findings(site, brief, advisory_only=False, model=None):
     if declared and not layout:
         add("PLOT_SIZE_MISSING", "حدّد أبعاد الأرض بالمتر للتحقق من السور والبوابات.")
     for problem in layout.get("problems", []):
-        add(problem, _ACCESS_NOTES[problem], bool(declared or positive))
+        note = _gate_conflict_words(layout["gates"]) if declared and problem == "GATE_OVERLAP" else _ACCESS_NOTES[problem]
+        add(problem, note, bool(declared or positive))
     if declared and model and layout:
         floor = next((level.get("template") for level in model.get("levels", []) if level.get("index") == 0), None)
         rooms = model.get("floors", {}).get(floor, {}).get("rooms", [])

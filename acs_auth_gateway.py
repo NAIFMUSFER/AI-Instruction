@@ -701,6 +701,8 @@ _DELETE_REFUSALS = {
     "ACS_PROJECT_ACCESS_DENIED": (403, "يحذف المشروعَ مالكُه فقط؛ لم يُحذف شيء."),
     "ACS_PROJECT_FILES_REMAIN": (503, "تعذّر حذف ملفات المشروع المحفوظة الآن، فلم يُحذف المشروع. حاول بعد قليل."),
     "ACS_ACCOUNT_HAS_PROJECTS": (409, "بقي مشروع لم يُحذف، فلم يُحذف الحساب. حاول مرة أخرى."),
+    "ACS_ACCOUNT_BUSY": (409, "حسابك قيد التحديث. أعد محاولة حذف الحساب بعد قليل."),
+    "ACS_ACCOUNT_JOB_RUNNING": (409, "أحد طلبات حسابك ما زال قيد التنفيذ. أعد محاولة حذف الحساب عند انتهاء الطلب أو بعد مرور ٣ ساعات من بدئه أو انتهاء فترة الانتظار اليومية إن وُجدت."),
     # Review 2026-11-30 (#3): the drawings a design run left at the AI provider go first.
     "ACS_PROJECT_PROVIDER_FILES_REMAIN": (503, "تعذّر الآن حذف مخططاتك التي أُرسلت إلى مزوّد الذكاء الاصطناعي للتصميم، "
                                                 "فلم يُحذف المشروع. حاول بعد قليل."),
@@ -728,8 +730,11 @@ def _account_partly_deleted(refused: tuple[int, dict], deleted: int, owned: int)
     """The refusal of one project, said with what the account's deletion already did."""
     status, body = refused
     error = dict(body.get("error") or {}) if isinstance(body, dict) else {}
+    reason = ACCOUNT_PARTLY_REASONS.get(error.get("code"), ACCOUNT_PARTLY_RETRY)
+    if error.get("code") == "PROJECT_BUSY" and body.get("files_processed"):
+        reason = "قد حُذفت بعض ملفات المشروع الجاري. " + reason
     error["message"] = ACCOUNT_PARTLY_MESSAGE % (deleted, owned, owned - deleted,
-                                                 ACCOUNT_PARTLY_REASONS.get(error.get("code"), ACCOUNT_PARTLY_RETRY))
+                                                 reason)
     return status, {"ok": False, "error": error, "account_deleted": False,
                     "projects_deleted": deleted, "projects_left": owned - deleted}
 
@@ -798,7 +803,14 @@ def _delete_project_rows(token: str, project_id: str) -> tuple[int, dict] | None
                 return _delete_refusal(503, {"message": "ACS_PROJECT_FILES_REMAIN"})
     status, done = _request("POST", "/rest/v1/rpc/acs_delete_project", payload={"p_project": project_id}, token=token)
     if status >= 400:
-        return _delete_refusal(status, done)
+        code_status, refusal = _delete_refusal(status, done)
+        if refusal["error"]["code"] == "PROJECT_BUSY" and names:
+            # A request can start between the two RPCs. The storage API has
+            # already processed the file list even though the project survives.
+            refusal["files_processed"] = True
+            refusal["error"]["message"] = ("هناك عملية جارية الآن. بقي المشروع، وقد حُذفت بعض ملفاته. "
+                                           "أعد محاولة حذف المشروع بعد انتهاء العملية.")
+        return code_status, refusal
     return None
 
 
@@ -937,7 +949,10 @@ def _projects(token: str, body: dict) -> tuple[int, dict]:
         if status >= 400:
             code_status, refusal = _delete_refusal(status, done)
             if owned:
-                refusal["error"].update(code="ACCOUNT_DELETE_INCOMPLETE", message=ACCOUNT_LEFT_MESSAGE % len(owned))
+                message = ACCOUNT_LEFT_MESSAGE % len(owned)
+                if refusal["error"]["code"] == "ACCOUNT_JOB_RUNNING":
+                    message = f"حُذفت مشاريعك ({len(owned)}) وبقي الحساب. " + refusal["error"]["message"]
+                refusal["error"].update(code="ACCOUNT_DELETE_INCOMPLETE", message=message)
                 refusal["projects_deleted"] = len(owned)
             return code_status, refusal
         return 200, {"ok": True, "account_deleted": True, "projects_deleted": len(owned)}

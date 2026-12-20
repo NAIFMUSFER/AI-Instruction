@@ -509,6 +509,23 @@ def storey_diagonal(rooms):
     return math.hypot(max(xs) - min(xs), max(zs) - min(zs)) if rooms else 0.0
 
 
+def _exit_short_words(index, load, need, provided, rooms):
+    """Say what exits() counted. Several outside doors in one hall still count once."""
+    lead = (floor_name(index) + '، الإشغال التقديري ' + str(load)
+            + ' شخصًا. الحد الأدنى للمخارج في هذا الفحص ' + str(need) + '. ')
+    if index != 0:
+        return lead + 'عدد أدراج الهروب المرصودة ' + str(provided) + '. راجع مسارات الخروج ووفّر أدراج هروب مستقلة ومتباعدة.'
+    if not has_doors(rooms):
+        return (lead + 'عدد الفراغات المرشّحة للخروج ' + str(provided)
+                + '. حدّد مخارج المشاة على الواجهات واربطها بمسارات مستقلة.')
+    if not provided:
+        return lead + 'لم يرصد الفحص فراغًا له باب خارجي. راجع مسارات الخروج وحدّد أبواب المشاة على الواجهات.'
+    counted = ('رصد الفحص فراغًا واحدًا له باب خارجي.' if provided == 1
+               else 'عدد الفراغات ذات الأبواب الخارجية ' + str(provided) + '.')
+    return (lead + counted + ' تُحسب أبواب الفراغ الواحد معًا. راجع استقلال مسارات الخروج '
+            + 'ووزّع مخارج المشاة على فراغات متباعدة.')
+
+
 def egress_findings(building, loads, limits, options=None):
     """Exits per storey, exit separation, travel distance, corridor and stair widths.
 
@@ -536,9 +553,7 @@ def egress_findings(building, loads, limits, options=None):
         found = exits(rooms, at_ground, ground_roles)
         if need and len(found) < need:
             out.append(finding('EGRESS_EXITS_SHORT', 'error',
-                floor_name(index) + ': حمل الإشغال التقديري ' + str(load) + ' شخصًا يحتاج ' + str(need)
-                + ' مخرجين على الأقل ' + ('(أبواب خارجية أو مداخل على الواجهة)' if at_ground else '(أدراج هروب)')
-                + ' والمتوفر ' + str(len(found)) + '. أضف مخرجًا أو درجًا مستقلًا متباعدًا.',
+                _exit_short_words(index, load, need, len(found), rooms),
                 'code', 'IBC2015_T1006.3.1', fix='add independent exits: ' + str(need) + ' needed for load '
                 + str(load), template=template, storey=index, occupant_load=load, required=need,
                 provided=len(found)))
