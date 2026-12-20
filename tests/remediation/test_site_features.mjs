@@ -71,6 +71,16 @@ console.log('PASS: site.features are read too, and «سطح المسبح» is th
   ]};
   assert.deepEqual(Array.from(context.siteFeatures(warehouse),f=>f.kind),['paving','paving','paving']);
   assert.deepEqual(warehouse.features.map(f=>siteKind(f)),['paving',null,'paving','paving']);
+  const docks={w:34,d:45,features:[
+    {id:'dk1',kind:'dock',rect:[1,24,4,3]},
+    {id:'dk2',type:'loading_dock',name:'رصيف بجوار المواقف',rect:[8,24,4,3]},
+    {id:'dk3',role:'رصيف التحميل',rect:[15,24,4,3]}
+  ]};
+  assert.deepEqual(Array.from(context.siteFeatures(docks),f=>f.kind),Array(3).fill('paving'));
+  assert.deepEqual(docks.features.map(siteKind),Array(3).fill('paving'));
+  assert.deepEqual(siteBandLayout(docks).drawn,{paving:3});
+  assert.deepEqual(stageSite(docks.features),[]);
+  assert.equal(siteKind({kind:'garden',name:'Garden near loading dock'}),'garden');
   const court=siteBandLayout(warehouse);
   assert.deepEqual(court.drawn,{paving:3});
   assert.deepEqual(court.surfaces[0].rect,[2,24,30,21]);

@@ -20,8 +20,8 @@ _GATE = re.compile(r"gate|بوابة")
 _DECK = re.compile(r"deck|terrace|patio|(?:^|[^م])سطح|تراس")   # «سطح المسبح» is the deck, not the pool
 _POOL = re.compile(r"pool|مسبح")
 _PAVING = re.compile(r"path|paving|walk|ممر|ممشى|park|موقف|drop[ _-]?off|playground|driveway")
-# The warehouse designer marks its manoeuvring court as truck_lane.
-_TRAFFIC_LANE = re.compile(r"^(?:truck|vehicle|traffic|drive|car|service|fire|loading)[ _-]?lanes?$")
+# Paved industrial surfaces are neither planting nor car parking.
+_PAVED_ACCESS = re.compile(r"^(?:(?:truck|vehicle|traffic|drive|car|service|fire|loading)[ _-]?lanes?|(?:loading[ _-]?)?docks?|رصيف (?:ال)?تحميل)$")
 # Structures and furniture do not describe the surface underneath them. A
 # separate deck or parking record at these coordinates keeps its own finish.
 _NON_SURFACE = re.compile(r"canopy|pergola|awning|screen|barrier|seating|مظلة|حاجز|حاجب|جلسة")
@@ -103,7 +103,7 @@ def _kind(item: dict, fallback: str, measured=False) -> str:
             return UNDRAWN
         if _DECK.search(own):
             return "deck"
-        if _PAVING.search(own) or _TRAFFIC_LANE.search(own.strip()):
+        if _PAVING.search(own) or _PAVED_ACCESS.search(own.strip()):
             return "paving"
         if _GARDEN_OWN.search(own):
             return "green"
@@ -134,7 +134,7 @@ def _parking_reference(item):
     Preserve any explicit stall geometry or stated bay count for review."""
     own = next((item[k].strip().lower() for k in ("kind", "role", "type")
                 if isinstance(item.get(k), str) and item[k].strip()), "")
-    if _TRAFFIC_LANE.search(own):
+    if _PAVED_ACCESS.search(own):
         return True  # Never label a traffic lane as a bay (also excluded by NOT_CAR_WORDS).
     if ((isinstance(item.get("stalls"), list) and item["stalls"])
             or any(_js_finite(item.get(k)) and item[k] > 0 for k in PARKING_BAY_KEYS)):

@@ -1011,7 +1011,7 @@ export function stageSite(features=[]){
     const label=[f.id,f.name].filter(v=>typeof v==='string').join(' ');
     for(const value of [f.kind,f.role,f.type,label]){
       if(typeof value!=='string')continue;
-      if(/^(?:truck|vehicle|traffic|drive|car|service|fire|loading)[ _-]?lanes?$/i.test(value.trim()))break;
+      if(/^(?:(?:truck|vehicle|traffic|drive|car|service|fire|loading)[ _-]?lanes?|(?:loading[ _-]?)?docks?|رصيف (?:ال)?تحميل)$/i.test(value.trim()))break;
       if(/canopy|seating|screen|barrier|pergola|awning|tank|cistern|fountain|مظلة|حاجب|حاجز|نافور|خزان/i.test(value))break;
       if(/deck|terrace|patio|(?:^|[^م])سطح|تراس/i.test(value)){decks.push(f);break;}
       if(/garden|green|grass|lawn|plant|path|paving|walk|drive|park|gate|drop[ _-]?off|playground|step|stair|ramp|جلسة|حديق|ممر|ممشى|بوابة|موقف|درج|منحدر/i.test(value))break;

@@ -26,7 +26,7 @@ function bandKind(feature,fallback) {
   const measured=vehicle&&!excluded&&(Array.isArray(feature?.stalls)&&feature.stalls.length||feature?.bays===1);
   for (const value of [feature?.kind, feature?.role, feature?.type, feature?.name, feature?.id]) {
     if(typeof value!=='string')continue;
-    if(/^(?:truck|vehicle|traffic|drive|car|service|fire|loading)[ _-]?lanes?$/i.test(value.trim()))return 'paving';
+    if(/^(?:(?:truck|vehicle|traffic|drive|car|service|fire|loading)[ _-]?lanes?|(?:loading[ _-]?)?docks?|رصيف (?:ال)?تحميل)$/i.test(value.trim()))return 'paving';
     if(NON_SURFACE.test(value)||/ramp|step|stair|منحدر|درج/i.test(value))return null;
     for (const [kind, re] of KIND) if (re.test(value)) {
       if(kind==='parking'&&excluded)return 'paving';

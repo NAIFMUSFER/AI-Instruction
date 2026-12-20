@@ -1406,7 +1406,7 @@ export function siteFeatures(site){
       if(/step|stair|درج/.test(own))return 'steps';
       if(unsupported.test(own)||SITE_STRUCTURE.test(own))return 'undrawn';
       if(deck.test(own))return 'deck';
-      if(paving.test(own)||/^(?:truck|vehicle|traffic|drive|car|service|fire|loading)[ _-]?lanes?$/.test(own.trim()))return 'paving';
+      if(paving.test(own)||/^(?:(?:truck|vehicle|traffic|drive|car|service|fire|loading)[ _-]?lanes?|(?:loading[ _-]?)?docks?|رصيف (?:ال)?تحميل)$/.test(own.trim()))return 'paving';
       if(/garden|green|lawn|grass|planting|حديق|عشب|زرع/.test(own))return 'green';
       if(/pool|مسبح/.test(own))return 'pool';
     }
