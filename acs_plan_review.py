@@ -1071,7 +1071,7 @@ class PlanWorkspace:
             if not tester_edits or self._history_reservation is None:
                 raise PlanError("HISTORY_LIMIT", "Archive this workspace before adding revisions")
             if len(self._revisions) >= self._history_reservation:
-                raise PlanError("HISTORY_LIMIT", "بلغ سجل هذا المشروع حد الحجم الآمن. احتفظ بنسخه وابدأ مشروعًا جديدًا.")
+                raise PlanError("HISTORY_LIMIT", "بلغ سجل هذا المشروع حد الحجم الآمن. نسخك محفوظة. تواصل معنا إذا احتجت إلى مساحة إضافية.")
 
     def propose(self, model: dict, *, brief: str, requirements: list[dict],
                 expected_head: str | None, note: str) -> Revision:
