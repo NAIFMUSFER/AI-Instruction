@@ -272,10 +272,12 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
         const result=review(draft);
         const lines=Object.entries(draft);
         if(!lines.length)node('p',content,'لم تضف أي تفضيلات للأسرة.');
-        if(result.rooms.length){
+        if(result.complete&&result.rooms.length){
           node('p',content,result.rooms.join(' + '));
           node('strong',content,'عدد غرف النوم في اختياراتك · '+number(result.total));
         }
+        if(!result.complete&&lines.length)
+          node('p',content,'التوزيع جزئي. راجع عدد الغرف في وصفك مع احتساب أي غرف مذكورة مسبقًا.');
         if(result.fixed)node('p',content,'الإجمالي المحدّد في وصفك · '+number(result.fixed)+'، ويشمل غرف الأسرة والضيوف.');
         if(result.conflict){
           warn(result.conflict);

@@ -40,11 +40,15 @@ export function householdInterview(original,answers,count,canSetTotal){
   const t=normalize(original);
   const saved=Object.fromEntries(Object.keys(householdNames).filter(k=>answers.has(k)).map(k=>[k,answers.get(k)]));
   const initial=members(saved.household)||suggestion(t);
-  const elderMention=/اجداد|الجد(?:ه|ة|ين|ان)?(?![ء-ي])|جدتي|كبار السن|والدت[يى]|والدي|grandparents?|elderly/i.test(t);
+  const elderMention=/اجداد|(?:ال|لل)جد(?:ه|ة|ين|ان)?(?![ء-ي])|جدتي|كبار السن|مسنين|والدت[يى]|والدي|grandparents?|elderly|senior (?:bed)?room/i.test(t);
   const visitorMention=/مبيت|(?:غرف[هة]|جناح)(?: نوم)? (?:لل|ال)?ضيوف|(?:بدون|بلا|دون|ما ابي|لا اريد) (?:ال)?ضيوف|guest ?(?:room|bedroom|suite)/i.test(t);
   const distribution=/لكل (?:واحد|فرد)|غرف[هة] مشترك[هة]|يتشارك|منفصل[هة] لكل/.test(t);
   const adultMention=distribution||/غرف[هة] (?:للكبار|للوالدين|للبالغين|الوالدين)|لكل بالغ/.test(t);
-  const childMention=distribution||/غرف[هة] (?:للاولاد|للبنات|للابناء|للاطفال|الاطفال)|لكل (?:ولد|بنت|طفل|ابن)/.test(t);
+  const childMention=distribution||/غرف(?:[هة]|تان|تين)?(?: نوم)? (?:لل|ال|ل)?(?:اولاد|بنات|ابناء|اطفال|ولدين|بنتين|بنت|ولد|طفل)|لكل (?:ولد|بنت|طفل|ابن)|(?:kids?|children)('?s)? (?:bed)?rooms?/i.test(t);
+  // A bathroom count doesn't specify the route to it. Only an actual
+  // access/privacy preference makes this question redundant.
+  const routeMention=/ممر|خصوصي|مسار|مدخل مستقل|(?:حمام(?:ات)?|دور[هة] مياه) (?:خاص|داخل|قريب|ملاصق|مشترك|يفتح|يطل|لكل)|corridor|privacy|en[- ]?suite/i.test(t);
+  const explicitRooms=elderMention||visitorMention||adultMention||childMention;
   const fixed=Number(answers.get('villaBedrooms')?.split(' ')[0])||
     (/غرف(?:تان|تين) (?:ال)?نوم/.test(t)?2:/غرف[هة] (?:ال)?نوم واحد[هة]/.test(t)?1:count);
   const questions=draft=>{
@@ -71,7 +75,7 @@ export function householdInterview(original,answers,count,canSetTotal){
         ['غرفة في الدور الأرضي',1],['لا حاجة لغرفة للأجداد',0]]});
     if(!visitorMention)steps.push({id:'visitors',label:'هل يبيت الضيوف عندكم؟',why:'المجلس للزيارة ولا يُحسب غرفة نوم.',options:[
       ['غرفة مستقلة قريبة من المدخل',1],['زيارات نهارية فقط بلا مبيت',0]]});
-    if(!/ممر|خصوصي|حمام|دور[هة] مياه|bathroom|corridor/i.test(t))
+    if(!routeMention)
       steps.push({id:'circulation',label:'ما الأهم في توزيع الممرات والحمامات؟',why:'اختر الأولوية من دون تغيير عدد الحمامات.',options:[
         ['ممر خاص يربط غرف الأسرة بحمام قريب بعيدًا عن مسار الضيوف'],
         ['تقليل طول الممرات مع حجب أبواب الحمامات عن الصالة والمدخل']]});
@@ -80,7 +84,7 @@ export function householdInterview(original,answers,count,canSetTotal){
   function review(draft){
     let total=0;
     const rooms=[];
-    let complete=!!members(draft.household)&&!elderMention&&!visitorMention&&!adultMention&&!childMention;
+    let complete=!!members(draft.household)&&!explicitRooms;
     for(const {id,options} of questions(draft)){
       if(id==='household'||id==='circulation')continue;
       const n=options.find(([value])=>value===draft[id])?.[1];
@@ -89,7 +93,7 @@ export function householdInterview(original,answers,count,canSetTotal){
       total+=n;
     }
     const conflict=fixed&&total>fixed?'اختياراتك تحتاج '+digits(total)+' غرف نوم على الأقل، والعدد المحدد '+digits(fixed)+'. راجع التوزيع أو عدّل العدد في الوصف.':'';
-    return {rooms,total,fixed,conflict,setTotal:!!(total&&complete&&canSetTotal&&!fixed)};
+    return {rooms,total,fixed,conflict,complete,setTotal:!!(total&&complete&&canSetTotal&&!fixed)};
   }
   // Free edits can supersede an earlier choice (e.g. adding "بدون مبيت").
   // Surface the old line for removal before sending conflicting instructions.

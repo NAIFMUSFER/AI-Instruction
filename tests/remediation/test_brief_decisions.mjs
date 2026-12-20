@@ -294,6 +294,12 @@ assert.ok(!fixed.conflict&&!fixed.setTotal);
 const specific=interview(household+'، غرفة للأجداد، بدون مبيت، حمام خاص لكل غرفة');
 assert(!specific.questions(home).some(q=>['elders','visitors','circulation'].includes(q.id)));
 assert.equal(specific.review(home).setTotal,false);
+for(const note of ['٤ حمامات','٣ دورات مياه','4 bathrooms'])
+  assert(interview(household+'، '+note).questions(home).some(q=>q.id==='circulation'));
+for(const note of ['غرفة نوم للضيوف','غرفة للجدين','غرفة نوم للأولاد','غرفتين للأطفال']){
+  const result=interview(household+'، '+note).review(home);
+  assert.ok(!result.complete&&!result.setTotal,note);
+}
 const withFamily=Object.entries(home).reduce((s,[k,v])=>decide(s,k,v),household);
 const confirmed=decide(withFamily,'villaBedrooms',String(size.total));
 assert.equal(splitDecisions(confirmed).original,household);
