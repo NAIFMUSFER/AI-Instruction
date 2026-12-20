@@ -1,9 +1,10 @@
 # =============================================================================
-# Uptime and operator alerts — the LIVE service, every 10 minutes.
+# Uptime and operator alerts — the LIVE service, scheduled every 10 minutes.
 #
 # Audit 2026-11-29 (RO-01): outages, an exhausted AI credit or a bad key reached
 # nobody. This job asks the live API for /health (retrying through a cold start)
-# and the site for its page. When either is down, or /health lists an operator
+# plus /ready/auth, / and /?signin=1. If a probe fails twice (three times for
+# cold starts on /health), or /health lists an operator
 # alert from the last 24 hours (alerts: AI credit or usage limit, bad key, the
 # designer's daily cap), it opens ONE issue labelled acs-alert; GitHub mails the
 # owner. When everything is healthy again it closes the open alert issue with a
@@ -36,37 +37,69 @@ jobs:
     env:
       API: https://acs-engine.onrender.com
       SITE: https://acscube.com
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
     steps:
       - name: Check the API, the site and the operator alerts
         id: probe
         run: |
           set -u
           problem=""
-          health=""
-          for attempt in 1 2 3; do
-            health=$(curl -fsS --max-time 45 "$API/health" || true)
-            if [ -n "$health" ] && echo "$health" | jq -e '.ok == true' >/dev/null 2>&1; then break; fi
-            health=""; sleep 20
-          done
-          if [ -z "$health" ]; then
-            problem="الخادم لا يستجيب: $API/health لم يرد بنجاح في ٣ محاولات خلال دقيقتين."
-          else
-            alerts=$(echo "$health" | jq -r '(.alerts // []) | map("\(.code) (قبل \(.minutes_ago) دقيقة)") | join("، ")')
+          body=$(mktemp)
+          trap 'rm -f -- "$body"' EXIT
+
+          # Keep failures visible even if the retry succeeds. Never log a response
+          # body, an arbitrary header or a redirected URL, including on HTTP 200.
+          probe() {
+            local url=$1 kind=$2 attempts=$3 pause=$4 timeout=$5 attempt meta reason details
+            local -a fields
+            for ((attempt=1; attempt<=attempts; attempt++)); do
+              meta=$(curl -s --max-time "$timeout" --max-filesize 2097152 -H 'Cache-Control: no-cache' \
+                -o "$body" -w '%{http_code}\n%{content_type}\n%header{x-nf-request-id}\n%header{cf-ray}\n%header{age}\n%header{retry-after}' \
+                "$url") || meta=000
+              mapfile -t fields <<< "$meta"$'\n'
+              reason="HTTP ${fields[0]}"
+              if [[ ${fields[0]} == 200 ]]; then
+                case "$kind" in
+                  html)
+                    if [[ ${fields[1]%%;*} == text/html ]] &&
+                       grep -Fq 'id="guestIntro"' "$body" && grep -Fq 'id="acsAuthForm"' "$body"; then return 0; fi ;;
+                  auth)
+                    if jq -se 'length == 1 and .[0].ok == true and .[0].ready == true' "$body" >/dev/null 2>&1; then return 0; fi ;;
+                  health)
+                    if jq -se 'length == 1 and (.[0] | .ok == true and ((.alerts // []) | type == "array" and
+                      all(.[]; (.code | test("^[A-Z][A-Z0-9_]{0,63}\\z")) and (.minutes_ago | type == "number"))))' \
+                      "$body" >/dev/null 2>&1; then return 0; fi ;;
+                esac
+                reason="HTTP 200 invalid-$kind"
+              fi
+              details="$(date -u +%FT%TZ) $url $reason"
+              if [[ ${fields[2]-} =~ ^[A-Z0-9]{26}$ ]]; then details+=" x-nf-request-id=${fields[2]}"; fi
+              if [[ ${fields[3]-} =~ ^[a-fA-F0-9]{16}-[A-Z]{3}$ ]]; then details+=" cf-ray=${fields[3]}"; fi
+              if [[ ${fields[4]-} =~ ^[0-9]{1,10}$ ]]; then details+=" age=${fields[4]}"; fi
+              if [[ ${fields[5]-} =~ ^[0-9]{1,6}$ ]]; then details+=" retry-after=${fields[5]}"; fi
+              echo "::warning::Attempt $attempt/$attempts $details"
+              if ((attempt < attempts)); then sleep "$pause"; fi
+            done
+            problem="${problem:+$problem }تعذّر التحقق بعد $attempts محاولات. $details"
+            return 1
+          }
+
+          if probe "$API/health" health 3 20 45; then
+            alerts=$(jq -r '(.alerts // []) | map("\(.code) (قبل \(.minutes_ago) دقيقة)") | join("، ")' "$body")
             if [ -n "$alerts" ]; then
               problem="الخادم يعمل لكنه سجّل تنبيهًا يحتاج تدخلك: $alerts. DESIGNER_PROVIDER_CREDIT أو ACS_UPSTREAM_BILLING يعني أن رصيد الذكاء الاصطناعي نفد؛ ACS_PROVIDER_LIMIT أو DESIGNER_PROVIDER_LIMIT يعني أن حساب الذكاء الاصطناعي بلغ حد الاستخدام المضبوط له (ارفعه من لوحة المزود؛ سطر ACS_ALERT في السجل يذكر موعد عودة الوصول)؛ DESIGNER_NOT_CONFIGURED يعني مشكلة في المفتاح. PHOTOREAL_PROVIDER_CREDIT يعني أن رصيد fal.ai للصور الواقعية نفد، وPHOTOREAL_PROVIDER_KEY مشكلة في مفتاح FAL_KEY (تتوقف الصور الجديدة ١٠ دقائق بعد كل منهما)، وPHOTOREAL_PROVIDER_BUSY أو PHOTOREAL_TIMEOUT أن fal.ai مزدحم أو بطيء، وPHOTOREAL_UPSTREAM_REJECTED أن fal.ai رفض شكل الطلب. DESIGNER_DAILY_CAP_REACHED يعني أن إنفاق المصمم الذكي في آخر ٢٤ ساعة بلغ السقف اليومي فتوقفت التصاميم الجديدة (ACS_DESIGNER_DAILY_CAP_CENTS في Render)، وDESIGNER_LIST_INCOMPLETE أن الخادم لم يستطع قراءة إنفاق اليوم من Anthropic فأوقفها احتياطًا."
             fi
           fi
-          site=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "$SITE/" || echo 000)
-          if [ "$site" != "200" ]; then
-            problem="${problem:+$problem }الموقع $SITE ردّ بالرمز $site."
-          fi
+          probe "$SITE/" html 2 5 20 || true
+          probe "$SITE/?signin=1" html 2 5 20 || true
+          # The sign-in upstream result is cached for 30 seconds by the API.
+          probe "$API/ready/auth" auth 2 35 20 || true
           echo "problem=$problem" >> "$GITHUB_OUTPUT"
           echo "${problem:-all healthy}"
 
       - name: Open or close the alert issue
         env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           PROBLEM: ${{ steps.probe.outputs.problem }}
         run: |
           set -u
@@ -79,7 +112,8 @@ jobs:
               gh issue create --label acs-alert --title "تنبيه تشغيل ACS: $now" \
                 --body "$problem
 
-          فحص آلي كل ١٠ دقائق (uptime-alert.yml). يُغلق هذا التنبيه تلقائيًا حين يعود كل شيء سليمًا."
+          فحص مجدول عبر GitHub Actions. يُغلق هذا التنبيه تلقائيًا عندما ينجح الفحص مجددًا.
+          $GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID"
             else
               echo "alert issue #$open already open"
             fi

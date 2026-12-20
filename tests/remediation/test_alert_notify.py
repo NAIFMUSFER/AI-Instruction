@@ -1,16 +1,22 @@
 """Owner 2026-12-09 «وين يجيني التنبيه»: an AI credit that runs out, or the designer's
 daily cap, reaches the owner at once (acs_alert_notify), not when GitHub gets to
-the scheduled uptime workflow (about twice a day). No network: GitHub is a stand-in.
+the scheduled uptime workflow (about twice a day). Loopback only. GitHub is a stand-in.
 """
 from __future__ import annotations
 
 import io
 import json
 import os
+import shutil
+import subprocess
 import sys
+import tempfile
+import textwrap
+import threading
 import unittest
 import urllib.error
 from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
@@ -185,6 +191,88 @@ class RaisedAtOnce(unittest.TestCase):
         with self.assertRaises(D.DesignerError):
             D.start("فيلا", client=client, tag=D.PILOT_TAG, since="2026-12-09T00:00:00", cap_cents=10000)
         self.assertEqual(LOGGING.recent_alerts(), [], "the admin pilot's own cap is no alert")
+
+
+@unittest.skipUnless(sys.platform.startswith("linux") and shutil.which("jq") and shutil.which("curl"),
+                     "the alert probe runs on Ubuntu with curl and jq")
+class PublicProbe(unittest.TestCase):
+    """Run the workflow's actual probe against a loopback site. No GitHub token or issue step."""
+
+    def probe(self, overrides):
+        defaults = {
+            "/": (200, (ROOT / "public/index.html").read_text(encoding="utf-8")),
+            "/ready/auth": (200, '{"ok":true,"ready":true}'),
+            "/health": (200, '{"ok":true,"alerts":[]}'),
+        }
+        defaults["/?signin=1"] = defaults["/"]
+        calls = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                calls.append(self.path)
+                replies = overrides.get(self.path)
+                status, data = replies.pop(0) if replies else defaults[self.path]
+                self.send_response(status)
+                self.send_header("Content-Type", "text/html; charset=utf-8" if self.path.startswith("/?") or
+                                 self.path == "/" else "application/json")
+                self.send_header("Set-Cookie", "session=PRIVATE")
+                self.send_header("X-NF-Request-ID", "A" * 26)
+                self.send_header("CF-Ray", "PRIVATE@invalid")
+                self.send_header("Age", "17")
+                self.send_header("Retry-After", "20")
+                self.end_headers()
+                self.wfile.write(data.encode())
+
+        yaml = (ROOT / ".github/workflows/uptime-alert.yml").read_text(encoding="utf-8")
+        probe = yaml.split("id: probe", 1)[1].split("run: |", 1)[1].split("\n      - name:", 1)[0]
+        with HTTPServer(("127.0.0.1", 0), Handler) as server, tempfile.TemporaryDirectory() as tmp:
+            url = "http://127.0.0.1:" + str(server.server_port)
+            out = Path(tmp, "output")
+            env = dict(PATH=os.environ["PATH"], SITE=url, API=url, GITHUB_OUTPUT=str(out), HOME=tmp)
+            thread = threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True)
+            thread.start()
+            try:
+                result = subprocess.run(["bash", "-ec", "sleep() { :; }\n" + textwrap.dedent(probe)],
+                                        env=env, capture_output=True, text=True, timeout=20, check=True)
+            finally:
+                server.shutdown()
+                thread.join()
+            output = out.read_text(encoding="utf-8")
+            self.assertNotIn("PRIVATE", output + result.stdout + result.stderr)
+            self.assertEqual(len(output.splitlines()), 1)
+            return calls, output.strip(), result.stdout
+
+    def test_transient_503_preserves_diagnostics_and_recovers_without_paging(self):
+        calls, output, log = self.probe({"/?signin=1": [(503, "PRIVATE")]})
+        self.assertEqual(calls, ["/health", "/", "/?signin=1", "/?signin=1", "/ready/auth"])
+        self.assertEqual(output, "problem=")
+        self.assertIn("/?signin=1 HTTP 503 x-nf-request-id=" + "A" * 26, log)
+        self.assertIn("age=17 retry-after=20", log)
+
+    def test_persistent_503_and_bad_200_responses_preserve_operator_alerts(self):
+        calls, output, _ = self.probe({
+            "/health": [(200, '{"ok":true,"alerts":[{"code":"PHOTOREAL_TIMEOUT","minutes_ago":6}]}')],
+            "/": [(200, "<html>PRIVATE</html>")] * 2,
+            "/?signin=1": [(503, "PRIVATE")] * 2,
+            "/ready/auth": [(200, '{"ok":true,"ready":false}')] * 2,
+        })
+        self.assertEqual(len(calls), 7)
+        self.assertIn("PHOTOREAL_TIMEOUT (قبل 6", output)
+        self.assertIn("/ HTTP 200 invalid-html", output)
+        self.assertIn("/?signin=1 HTTP 503", output)
+        self.assertIn("/ready/auth HTTP 200 invalid-auth", output)
+
+    def test_missing_form_and_bad_health_payload_do_not_clear_an_alert(self):
+        calls, output, _ = self.probe({
+            "/health": [(200, '{"ok":true,"alerts":[{"code":"PRIVATE@invalid","minutes_ago":1}]}')] * 3,
+            "/?signin=1": [(200, '<section id="guestIntro">')] * 2,
+        })
+        self.assertEqual(calls.count("/health"), 3)
+        self.assertIn("/health HTTP 200 invalid-health", output)
+        self.assertIn("/?signin=1 HTTP 200 invalid-html", output)
 
 
 class Surfaces(unittest.TestCase):

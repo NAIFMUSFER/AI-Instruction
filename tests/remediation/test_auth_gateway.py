@@ -7,6 +7,7 @@ import sys
 import asyncio
 import json
 import unittest
+import uuid
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -368,7 +369,46 @@ class AuthGatewayTests(unittest.TestCase):
         self.assertEqual((status, result['projects'][0]['state']), (200, 'APPROVED'))
         self.assertEqual(request.call_args_list[1].args[1], path)
 
-    def test_a_project_shared_to_view_is_not_offered_and_one_shared_to_edit_says_so(self):
+    def test_membership_index_lists_owned_and_editable_projects_in_one_caller_read(self):
+        me, other, mine, edit = (str(uuid.uuid4()) for _ in range(4))
+        members = [
+            {'user_id': me, 'role': 'editor', 'project': {'id': edit, 'owner_id': other, 'name': 'مشترك',
+                                                         'head_revision_id': 'rev_a', 'baseline_revision_id': 'rev_a'}},
+            {'user_id': me, 'role': 'owner', 'project': {'id': mine, 'owner_id': me, 'name': 'مشروعي',
+                                                        'head_revision_id': 'rev_b', 'baseline_revision_id': None}},
+        ]
+        with patch.object(G, '_request', side_effect=[(200, {'id': me}), (200, members)]) as request:
+            status, result = G._projects('session', {'action': 'list', 'user_id': other})
+        self.assertEqual(status, 200)
+        self.assertEqual(request.call_count, 2)
+        path = request.call_args.args[1]
+        self.assertEqual(request.call_args.kwargs['token'], 'session')
+        self.assertTrue(path.startswith('/rest/v1/acs_project_members?select=user_id,role,project:acs_projects!inner('))
+        self.assertIn('&user_id=eq.' + me + '&role=in.(owner,editor)', path)
+        self.assertIn('&order=project(created_at).desc&limit=200', path)
+        self.assertNotIn(other, path)
+        self.assertEqual([(r['id'], r.get('shared'), r['state']) for r in result['projects']],
+                         [(edit, True, 'APPROVED'), (mine, None, 'DRAFT')])
+        self.assertNotIn(other, str(result))
+        self.assertNotIn(me, str(result))
+
+    def test_invalid_memberships_and_transient_errors_do_not_expand_to_a_full_scan_or_create(self):
+        me, other, pid = (str(uuid.uuid4()) for _ in range(3))
+        valid = {'user_id': me, 'role': 'owner', 'project': {'id': pid, 'owner_id': me}}
+        for bad in (None, {}, {'project': None}, dict(valid, user_id=other), dict(valid, role='viewer'),
+                    dict(valid, project={'id': pid, 'owner_id': other})):
+            with self.subTest(bad=bad), patch.object(G, '_delete_project_rows', return_value=None), \
+                    patch.object(G, '_request', side_effect=[(200, {'id': me}), (200, [bad])]) as request:
+                status, result = G._projects('session', {'action': 'delete', 'project_id': pid})
+                self.assertEqual((status, result['error']['code']), (502, 'AUTH_UPSTREAM_INVALID_RESPONSE'))
+                self.assertEqual(request.call_count, 2)
+        for failure in (401, 403, 429, 503):
+            with self.subTest(failure=failure), patch.object(
+                    G, '_request', side_effect=[(200, {'id': me}), (failure, {})]) as request:
+                self.assertGreaterEqual(G._projects('session', {'action': 'list'})[0], 400)
+                self.assertEqual(request.call_count, 2)
+
+    def test_legacy_schema_still_filters_view_only_shares_and_marks_editors(self):
         # Owner's phone 2026-12-08: his list showed «رحلة مخطط المالك 30-11», a project the QA
         # account owns and shared with him to view only. It opened on nothing (the workspace
         # is for its owner and editors) and its delete answered «يحذف المشروعَ مالكُه فقط».
@@ -383,6 +423,8 @@ class AuthGatewayTests(unittest.TestCase):
             calls.append(path)
             if path == '/auth/v1/user':
                 return 200, {'id': ME}
+            if 'acs_projects!inner' in path:
+                return 400, {'code': 'PGRST200'}
             if path.startswith('/rest/v1/acs_projects?'):
                 return 200, rows
             if path.startswith('/rest/v1/acs_project_members?'):
@@ -393,17 +435,19 @@ class AuthGatewayTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual([(p['id'], p.get('shared')) for p in result['projects']], [(MINE, None), (EDIT, True)])
         self.assertTrue(all('owner_id' not in p for p in result['projects']), 'owner ids stay on the server')
-        members = [c for c in calls if c.startswith('/rest/v1/acs_project_members?')]
+        members = [c for c in calls if c.startswith('/rest/v1/acs_project_members?select=project_id,role')]
         self.assertEqual(len(members), 1)
         self.assertIn('user_id=eq.' + ME, members[0])
         self.assertIn('project_id=in.(' + VIEW + ',' + EDIT + ')', members[0])
-        # A list of the account's own projects reads no membership.
+        # Legacy lists of the account's own projects need no extra role lookup.
         calls.clear()
         with patch.object(G, '_request', side_effect=lambda m, p, **k: (200, {'id': ME}) if p == '/auth/v1/user'
+                          else (400, {'code': 'PGRST118'}) if 'acs_projects!inner' in p
                           else (200, rows[:1])):
             self.assertEqual([p['id'] for p in G._projects('session', {'action': 'list'})[1]['projects']], [MINE])
         # A membership that cannot be read keeps the project, marked shared: the database decides.
         with patch.object(G, '_request', side_effect=lambda m, p, **k: (200, {'id': ME}) if p == '/auth/v1/user'
+                          else (400, {'code': 'PGRST200'}) if 'acs_projects!inner' in p
                           else (503, {}) if p.startswith('/rest/v1/acs_project_members?') else (200, rows)):
             self.assertEqual(len(G._projects('session', {'action': 'list'})[1]['projects']), 3)
 

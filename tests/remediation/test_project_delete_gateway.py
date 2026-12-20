@@ -49,6 +49,9 @@ class Upstream:
             return 200, {"deleted": payload["p_project"], "revisions": 2}
         if method == "GET" and path.startswith("/rest/v1/acs_projects?select=id&owner_id=eq." + UID):
             return 200, [{"id": P}, {"id": Q}]
+        if method == "GET" and path.startswith("/rest/v1/acs_project_members?"):
+            return 200, [{"user_id": UID, "role": "owner", "project": {"owner_id": UID, **row}}
+                         for row in self.remaining]
         if method == "GET" and path.startswith("/rest/v1/acs_projects?"):
             return 200, self.remaining
         if method == "POST" and path == "/rest/v1/acs_projects":
@@ -85,6 +88,28 @@ class DeleteProject(unittest.TestCase):
         status, body = call(up, {"action": "delete", "project_id": P})
         self.assertEqual((status, body["projects"][0]["name"]), (200, "مشروعي"))
         self.assertEqual(up.calls[-1][2], {"owner_id": UID, "name": "مشروعي"}, "owned by the verified user")
+
+    def test_newer_shares_cannot_trigger_a_spurious_replacement(self):
+        members = [{"user_id": UID, "role": "editor",
+                    "project": {"id": f"aaaaaaaa-aaaa-4aaa-8aaa-{i:012d}", "owner_id": P}}
+                   for i in range(200)]
+        responses = [(200, {"id": UID}), (200, members), (200, [{"id": Q, "owner_id": UID}])]
+        with patch.object(G, "_delete_project_rows", return_value=None), \
+                patch.object(G, "_request", side_effect=responses) as request:
+            status, body = G._projects("session", {"action": "delete", "project_id": P})
+        self.assertEqual(status, 200)
+        self.assertEqual(len(body["projects"]), 200)
+        self.assertEqual(body["projects"][0]["id"], Q)
+        self.assertIn("&owner_id=eq." + UID + "&order=created_at.desc&limit=1", request.call_args.args[1])
+        self.assertTrue(all(call.args[0] == "GET" for call in request.call_args_list))
+
+    def test_failed_owner_lookup_never_triggers_a_replacement(self):
+        for reply in [(503, {}), (200, None), (200, [{"id": Q, "owner_id": P}])]:
+            with self.subTest(reply=reply), patch.object(G, "_delete_project_rows", return_value=None), \
+                    patch.object(G, "_request", side_effect=[(200, {"id": UID}), (200, []), reply]) as request:
+                status, _ = G._projects("session", {"action": "delete", "project_id": P})
+                self.assertGreaterEqual(status, 500)
+                self.assertTrue(all(call.args[0] == "GET" for call in request.call_args_list))
 
     def test_a_refusal_stops_before_anything_is_deleted(self):
         up = Upstream(busy={P})

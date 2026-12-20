@@ -934,8 +934,42 @@ def _owned_project_ids(token: str, uid: str) -> list[str] | None:
 # the state of its latest version, from the project row itself: its head is the latest
 # version and its baseline the approved one (the plan store moves both), so no
 # revision is read.
-PROJECT_LIST = ("/rest/v1/acs_projects?select=id,name,owner_id,created_at,updated_at,head_revision_id,baseline_revision_id"
-                "&order=created_at.desc&limit=200")
+_LIST_FIELDS = PROJECT_FIELDS + ",head_revision_id,baseline_revision_id"
+PROJECT_LIST = "/rest/v1/acs_projects?select=" + _LIST_FIELDS + "&order=created_at.desc&limit=200"
+
+
+def _project_rows(token: str, uid: str) -> tuple[int, Any]:
+    """List openable projects in one account-scoped read under the caller's RLS.
+
+    A projects-first scan runs the membership predicate on every account's
+    projects. Start instead at acs_project_members_user_idx. The database seeds
+    an immutable owner membership in the same transaction as project creation.
+    Filter before the limit so viewer-only shares don't displace editable rows.
+    """
+    if _uuid_text(uid):
+        path = ("/rest/v1/acs_project_members?select=user_id,role,project:acs_projects!inner(" + _LIST_FIELDS + ")"
+                "&user_id=eq." + uid + "&role=in.(owner,editor)&order=project(created_at).desc&limit=200")
+        status, members = _request("GET", path, token=token)
+        if status == 200 and isinstance(members, list):
+            projects = []
+            for member in members:
+                row = member.get("project") if isinstance(member, dict) else None
+                if (not isinstance(row, dict) or member.get("user_id") != uid
+                        or not _uuid_text(row.get("id")) or not _uuid_text(row.get("owner_id"))
+                        or member.get("role") != ("owner" if row["owner_id"] == uid else "editor")):
+                    return 502, {"error": "AUTH_UPSTREAM_INVALID_RESPONSE"}
+                projects.append(row)
+            return status, projects
+        # Older PostgREST versions or a stale relationship cache can reject
+        # embedding or related ordering. Do not retry a throttle or outage.
+        if not (status in (300, 400, 404) and isinstance(members, dict)
+                and members.get("code") in ("PGRST100", "PGRST118", "PGRST200", "PGRST201", "PGRST205")):
+            return (status, members) if status >= 400 else (502, {"error": "AUTH_UPSTREAM_INVALID_RESPONSE"})
+    status, rows = _request("GET", PROJECT_LIST, token=token)
+    if status < 400 and isinstance(rows, list):
+        roles = _shared_roles(token, uid, rows)
+        rows = [row for row in rows if not isinstance(row, dict) or _can_open(row, uid, roles)]
+    return status, rows
 
 
 def _listed(row: dict, uid: str = "") -> dict:
@@ -962,7 +996,7 @@ def _projects(token: str, body: dict) -> tuple[int, dict]:
         return _safe_auth_error(502, {})
     action = body.get("action", "list")
     if action == "list":
-        status, rows = _request("GET", PROJECT_LIST, token=token)
+        status, rows = _project_rows(token, user["id"])
     elif action == "create":
         name = body.get("name")
         if not isinstance(name, str) or not 1 <= len(name.strip()) <= 200:
@@ -979,9 +1013,22 @@ def _projects(token: str, body: dict) -> tuple[int, dict]:
         refused = _delete_project_rows(token, project_id)
         if refused:
             return refused
-        status, rows = _request("GET", PROJECT_LIST, token=token)
+        status, rows = _project_rows(token, user["id"])
         if status < 400 and isinstance(rows, list) and not any(
                 isinstance(r, dict) and r.get("owner_id") in (None, user["id"]) for r in rows):
+            # Only after a delete, check ownership directly before creating a
+            # replacement. 200 newer shares could hide a perfectly good project.
+            if _uuid_text(user["id"]):
+                check, owned = _request("GET", "/rest/v1/acs_projects?select=" + _LIST_FIELDS
+                                        + _owned_filter(user["id"]) + "&order=created_at.desc&limit=1", token=token)
+                if check >= 400:
+                    return _safe_auth_error(check, owned)
+                if (check != 200 or not isinstance(owned, list) or len(owned) > 1
+                        or any(not isinstance(r, dict) or not _uuid_text(r.get("id"))
+                               or r.get("owner_id") != user["id"] for r in owned)):
+                    return _safe_auth_error(502, {"error": "AUTH_UPSTREAM_INVALID_RESPONSE"})
+                if owned:
+                    return 200, {"ok": True, "projects": [_listed(r, user["id"]) for r in owned + rows[:199]]}
             # Signing in opens a project: the last one deleted is replaced by an empty one
             # (projects others shared with this account are not its own to open first).
             status, rows = _request("POST", "/rest/v1/acs_projects", token=token,
@@ -1006,7 +1053,7 @@ def _projects(token: str, body: dict) -> tuple[int, dict]:
         if not isinstance(renamed, list) or len(renamed) != 1:
             return 404, {"ok": False, "error": {"code": "PROJECT_RENAME_NOT_OWNER",
                                                 "message": "يغيّر اسمَ المشروع مالكُه فقط."}}
-        status, rows = _request("GET", PROJECT_LIST, token=token)
+        status, rows = _project_rows(token, user["id"])
     elif action == "export":
         # Audit PDPL-04: a copy of the member's own data (_export_account, _export_project).
         return _export_project(token, user["id"], body) if "project_id" in body else _export_account(token, user)
@@ -1047,8 +1094,7 @@ def _projects(token: str, body: dict) -> tuple[int, dict]:
     if action == "create" and len(rows) != 1:
         return _safe_auth_error(502, {})
     if action in ("list", "delete", "rename"):
-        roles = _shared_roles(token, user["id"], rows)
-        rows = [_listed(row, user["id"]) for row in rows if _can_open(row, user["id"], roles)]
+        rows = [_listed(row, user["id"]) for row in rows]
     return 200, {"ok": True, "projects": rows}
 
 
@@ -1257,7 +1303,9 @@ async def maybe_handle(scope, receive, send) -> bool:
         elif path == "/v1/auth/update-password":
             status, payload = await ADMISSION.run(scope, _update_password, token, body)
         elif path == "/v1/auth/projects":
-            status, payload = await ADMISSION.run(scope, _projects, token, body)
+            status, payload = await ADMISSION.run(
+                scope, _projects, token, body,
+                queue_read=bool(token) and body.get("action", "list") == "list")
         elif path == "/v1/auth/google/start":
             status, payload = await ADMISSION.run(scope, _google_start, body, origin=origin)
         elif path == "/v1/auth/google/exchange":
