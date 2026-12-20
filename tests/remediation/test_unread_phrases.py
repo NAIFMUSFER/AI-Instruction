@@ -62,6 +62,25 @@ class PlotSaidAsArea(unittest.TestCase):
 
 
 class UnreadItems(unittest.TestCase):
+    def test_answered_plot_is_not_also_shown_as_unread(self):
+        answer = "\nنطاق القياس: الأرض 20 × 25 م."
+        for original in ("فيلا مساحة ٢٠ في ٢٥", "فلة بمساحة 20x25", "أبي فيلا 20*25 متر", "20 × 25"):
+            text = original + answer + "\nأدوار الفيلا: دوران.\nإجمالي غرف النوم: 3 غرف نوم."
+            self.assertEqual(plot_rows(text)[0]["sides"], [20, 25])
+            self.assertEqual(BC.unread_items(text), [])
+            self.assertFalse(any(r.get("unread") for r in BC.not_done(BC.extract(text), brief=text)))
+        self.assertEqual(BC.unread_items("فلة بمساحة ٢٠٫٥×٢٥" + answer.replace("20", "20.5")), [])
+        self.assertEqual(labels(BC.unread_items("فيلا مساحة ٢٠ في ٢٥، غرفة عمال 20 × 25 م" + answer)),
+                         ["غرفة عمال 20 × 25 م"])
+
+    def test_scope_does_not_hide_a_separate_or_unverified_measurement(self):
+        original = "فيلا مساحة ٢٠ في ٢٥"
+        answer = "\nنطاق القياس: الأرض 20 × 25 م."
+        for suffix in ("", answer * 2, answer.replace("الأرض", "المبنى"),
+                       answer.replace("20", "22"), answer.replace("20 × 25", "25 × 20")):
+            self.assertIn(original, labels(BC.unread_items(original + suffix)))
+        self.assertIn("غرفة عمال 20 × 25 م", labels(BC.unread_items("غرفة عمال 20 × 25 م" + answer)))
+
     def test_staff_room_and_plot_area_are_listed(self):
         items = BC.unread_items(STAFF)
         self.assertEqual(labels(items), ["فيلا دورين على أرض 400 م²", "فيها غرفة عمال 3 × 4 م"])
@@ -108,6 +127,13 @@ class NotDone(unittest.TestCase):
 
 
 class DesignRows(unittest.TestCase):
+    def test_confirmed_villa_dimensions_appear_once_in_the_paid_summary(self):
+        text = ("فيلا مساحة ٢٠ في ٢٥\nنطاق القياس: الأرض 20 × 25 م.\nأدوار الفيلا: دوران."
+                "\nإجمالي غرف النوم: 3 غرف نوم.\nارتفاع السور: 2.4 م.")
+        held = DW.held_rows({"action": "design_rows", "brief": text})
+        self.assertEqual([r["shown"] for r in held if r["label"] == "أبعاد الأرض"], ["20 × 25 م"])
+        self.assertFalse(any(r.get("unread") for r in held))
+
     def test_confirmation_lists_them_with_what_acs_will_not_do(self):
         held = DW.held_rows({"action": "design_rows", "brief": STAFF})
         unread = [r for r in held if r.get("unread")]

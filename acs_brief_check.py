@@ -4112,6 +4112,38 @@ _UNREAD_WORDS = 4
 _UNREAD_AFTER_NUMBER = re.compile(r"^.*[0-9\u0660-\u0669\u06f0-\u06f9](?:\s*(?:م²|م2|م(?:تر)?)(?!\w))?", re.S)
 
 
+# A dimension decision repeats the owner's opening size as a separate,
+# labelled answer. Only the answer normally has a requirement source span.
+_OPENING_SIZE = re.compile(
+    r"\s*(?:(?:ابي|ابغي|اريد|احتاج|صمم|تصميم)\s+(?:لي\s+)?)?"
+    r"(?:(?:ال)?(?:فيل{1,2}ا|فله|بيت|منزل|عماره(?:\s+سكنيه)?|مستودع|مبني)\s+)?"
+    r"(?:ب?مساح(?:ه|تها|ته)\s+)?"
+    r"(" + NUM + r")" + _BY + r"(" + NUM + r")(?:\s*م(?:تر)?)?\s*")
+
+
+def _answered_plot(brief, extracted):
+    """Return the exact first size covered by a *reviewed* plot answer."""
+    if "نطاق القياس:" not in brief:
+        return None
+    from acs_brief_frame import measurement
+    choice = measurement(brief)
+    if not choice or choice[0] != "الأرض":
+        return None
+    sides = [float(v) for v in choice[1:]]
+    start = brief.index("نطاق القياس:")
+    if not all(2 <= side <= 200 for side in sides) or not any(
+            r.get("metric") == "stated_plot_m" and r.get("sides") == sides
+            and r.get("source_span", {}).get("start", -1) >= start for r in extracted):
+        return None
+    clause = _UNREAD_CLAUSE.match(brief)
+    if not clause or clause.end() > start:
+        return None
+    match = _OPENING_SIZE.fullmatch(plain(clause.group()))
+    if match and [float(v) for v in match.groups()] == sides:
+        return clause.span()
+    return None
+
+
 def unread_items(brief, rows=()):
     """The sizes and areas of ``brief`` no row of ``rows`` read: [{"label", "shown", "unread"}], in
     the order he wrote them, at most UNREAD_LISTED. ``label`` is his words: up to four words
@@ -4123,10 +4155,14 @@ def unread_items(brief, rows=()):
         return []
     rows = [r for r in rows if isinstance(r, dict)] if isinstance(rows, (list, tuple)) else []
     # What the reader reads is read, held by the rows given or another way (a quick run's table).
-    rows = rows + extract(brief)
+    extracted = extract(brief)
+    rows = rows + extracted
     spans = [(r["source_span"].get("start"), r["source_span"].get("end")) for r in rows
              if isinstance(r.get("source_span"), dict)]
     spans = [(s, e) for s, e in spans if isinstance(s, int) and isinstance(e, int)]
+    answered = _answered_plot(brief, extracted)
+    if answered:
+        spans.append(answered)
     plot_held = any(r.get("metric") in ("stated_plot_m", "site_width_m", "site_depth_m") for r in rows)
     out, seen = [], set()
     for clause in _UNREAD_CLAUSE.finditer(brief):
