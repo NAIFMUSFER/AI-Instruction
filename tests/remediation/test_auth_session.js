@@ -305,6 +305,20 @@ async function test(name,fn){await fn();passed++;console.log('PASS '+name);}
     h.init();h.auth.clearSession();resolve(response(session()));await settle();
     assert.equal(h.auth.loadSession(),null);assert.equal(h.entered.length,0);
   });
+  await test('required fields follow the account step, including when email is collapsed',async()=>{
+    const h=harness(()=>response({}));h.init();
+    const required=()=>['lgName','lgEmail','lgPassword','lgPasswordConfirm','lgProject'].filter(id=>h.el(id).required);
+    assert.deepEqual(required(),[]);
+    h.el('acsAuthEmailToggle').emit('click');
+    assert.deepEqual(required(),['lgEmail','lgPassword']);
+    assert.equal(h.el('lgPassword').minLength,0);
+    h.el('lgSignup').emit('click');
+    assert.deepEqual(required(),['lgEmail','lgPassword']);
+    assert.equal(h.el('lgPassword').minLength,8);
+    h.el('lgSignup').emit('click');h.el('acsAuthRecover').emit('click');
+    assert.deepEqual(required(),['lgEmail']);
+    assert.equal(h.calls.length,0);
+  });
   await test('recovery sends only the selected email and never a saved password',async()=>{
     const h=harness(()=>response({ok:true,message:'Check email'}));h.init();
     h.el('lgEmail').value='a@example.test';h.el('lgPassword').value='old-fixture-password';
@@ -341,6 +355,8 @@ async function test(name,fn){await fn();passed++;console.log('PASS '+name);}
     let h;h=harness(path=>{assert.equal(h.ctx.location.hash,'');return path.endsWith('refresh')?response(session()):response({ok:true});},null,'acs.example.test','#type=recovery&refresh_token=fixture-link-refresh');
     assert.equal(h.ctx.location.hash,'');h.init();await settle();
     assert.equal(h.el('acsAuthTitle').textContent,'اختر كلمة مرور جديدة');assert.equal(h.entered.length,0);
+    assert.equal(h.el('lgEmail').required,false);
+    assert.equal(h.el('lgPassword').required,true);assert.equal(h.el('lgPasswordConfirm').required,true);
     h.el('lgPassword').value='replacement-fixture';h.el('lgPasswordConfirm').value='different';
     h.el('acsAuthForm').emit('submit');await settle();assert.equal(h.calls.length,1);
     h.el('lgPasswordConfirm').value='replacement-fixture';h.el('acsAuthForm').emit('submit');await settle();

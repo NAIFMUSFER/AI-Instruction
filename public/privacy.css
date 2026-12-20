@@ -53,3 +53,16 @@
           --accent:#0969da;--ok:#1a7f37;--warn:#8a5a00;
           --warn-line:#e6cf9a;--warn-bg:#fff8e8;--code-bg:#eef1f4}
   }
+
+/* Installed apps do not have the browser's back button. Keep both routes
+   reachable even when arriving at the middle of a long policy via #contact. */
+html{scroll-padding-top:calc(74px + env(safe-area-inset-top,0px))}
+.return-nav{position:sticky;top:0;z-index:1;background:var(--bg);border-bottom:1px solid var(--line);
+  display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;
+  padding:max(6px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right),(100% - 980px)/2 + 20px)
+    6px max(14px,env(safe-area-inset-left),(100% - 980px)/2 + 20px)}
+.return-nav a{display:inline-flex;gap:7px;align-items:center;justify-content:center;min-height:44px;
+  color:var(--accent);font-size:15px;font-weight:700;text-decoration:underline;text-underline-offset:4px}
+.return-nav a:first-child{padding:4px 10px;border:1px solid currentColor;border-radius:10px;text-decoration:none}
+.return-nav a:focus-visible{outline:3px solid currentColor;outline-offset:2px}
+@media(max-height:300px){.return-nav{position:static}}

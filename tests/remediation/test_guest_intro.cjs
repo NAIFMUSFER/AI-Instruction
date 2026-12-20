@@ -58,6 +58,19 @@ async function keyboard(page,size){
  await page.keyboard.press('Escape');
  await page.locator('#guestIntro').waitFor({state:'detached'});
  assert.equal(await page.evaluate(()=>document.activeElement?.id),'guestStart',size.name+': Escape hands focus on to the project bar');
+ // Open the actual new-project sheet from the focused button. Check both
+ // tab boundaries and restoration without copying a UI template into a fixture.
+ await page.keyboard.press('Enter');
+ const sheet=page.locator('#guestStartDialog');
+ await sheet.waitFor({state:'visible'});
+ await page.focus('#guestStartClose');
+ await page.keyboard.press('Shift+Tab');
+ assert.ok(await sheet.evaluate(el=>el.contains(document.activeElement)&&document.activeElement.id!=='guestStartClose'));
+ await page.keyboard.press('Tab');
+ assert.equal(await page.evaluate(()=>document.activeElement.id),'guestStartClose');
+ await page.keyboard.press('Escape');
+ await sheet.waitFor({state:'hidden'});
+ assert.equal(await page.evaluate(()=>document.activeElement.id),'guestStart');
 }
 
 // The picture and the plan of the same design: both arrive, both are in view, and
@@ -316,10 +329,9 @@ async function run(browser,size){
  assert.equal(await page.locator('#guestIntroTrial').isVisible(),true,size.name+': and on the screen');
  // Final UI/UX audit FU-03: «ابدأ مجانًا» asks for the new-account card, not sign-in.
  assert.equal(await page.locator('#guestIntroStart').getAttribute('href'),'/?signin=1&signup=1');
- // «دخول» is in the bar wherever the labels still fit beside it (always on a
- // desktop); otherwise it stays in «•••». It never cuts a label.
- if(!size.isMobile)assert.equal(await page.locator('#guestSigninTop').isVisible(),true,size.name+': «دخول» is visible without opening «•••»');
- if(await page.locator('#guestSigninTop').isVisible())assert.deepEqual(await cutLabels(page),[],size.name+': «دخول» cuts no label');
+ assert.equal(await page.locator('#guestSigninTop').isVisible(),false,'the project bar is hidden behind the welcome');
+ assert.equal(await page.getByRole('main').count(),1);
+ assert.equal(await page.getByRole('navigation',{name:'خيارات بدء المشروع'}).count(),1);
  assert.equal(await page.locator('#guestSigninTop').getAttribute('href'),'/?signin=1');
  assert.equal(await page.locator('#guestSignin').getAttribute('href'),'/?signin=1','sign-in is always in «•••»');
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,size.name+': no sideways scroll');
@@ -330,6 +342,10 @@ async function run(browser,size){
  await G.press(page,size,'#guestIntroSample');
  await intro.waitFor({state:'detached'});
  await page.waitForFunction(()=>window.ACS.guestRenderStats().owner==='guest'&&window.ACS.guestRenderStats().draws>0);
+ // «دخول» is in the bar wherever the labels still fit beside it (always on a
+ // desktop); otherwise it stays in «•••». It never cuts a label.
+ if(!size.isMobile)assert.equal(await page.locator('#guestSigninTop').isVisible(),true,size.name+': «دخول» is visible without opening «•••»');
+ if(await page.locator('#guestSigninTop').isVisible())assert.deepEqual(await cutLabels(page),[],size.name+': «دخول» cuts no label');
  // The untouched example is saved like any draft; it does not count as a project.
  assert.equal((await page.evaluate(()=>window.ACS.persistence.save('GUEST_TEST'))).ok,true);
  // Left once, it stays away for the rest of this tab's visit: a reload returns to the model.
@@ -427,11 +443,13 @@ async function tabPastTheCard(browser){
  const {context}=await G.guestContext(browser,size,ORIGIN);
  const {page}=await G.openGuest(context,ORIGIN,'?guest=1&intro=1',{landing:true});
  await page.locator('#guestIntro').waitFor({state:'visible'});
- await last(page);
+ const end=await last(page);
  await page.keyboard.press('Tab');
  await page.waitForTimeout(300);
  assert.equal(await page.locator('#guestIntro').count(),1,'1280px: Tab past the card leaves it open');
  assert.equal(await page.evaluate(()=>document.activeElement.id),'guestIntroClose','desktop focus returns to the visible Close button');
+ await page.keyboard.press('Shift+Tab');
+ assert.equal(await page.evaluate(()=>document.activeElement.id||document.activeElement.className),end,'desktop reverse Tab returns to the last visible action');
  await context.close();
  console.log('PASS 360-820px: a Tab past the card\'s last control closes it and the focus is on a control in view; a computer keeps it open');
 }

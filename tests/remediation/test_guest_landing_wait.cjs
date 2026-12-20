@@ -35,7 +35,8 @@ async function landing(browser,{slowMs,noWebGL=false}){
  });
  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
  const seen=[];const t0=Date.now();
- page.goto(ORIGIN+'/').catch(()=>{});
+ // Inspect the studio directly. Its text is hidden behind a first-visit welcome.
+ page.goto(ORIGIN+'/?guest=1').catch(()=>{});
  // What a visitor sees, every 200 ms, until the 3D studio is open.
  for(;;){
   const now=await page.evaluate(()=>{const card=document.getElementById('acsGuestFallback');

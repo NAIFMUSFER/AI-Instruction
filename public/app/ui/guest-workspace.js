@@ -373,7 +373,7 @@ async function openGuestWorkspace() {
   try { installGuestTour(A, { message: text => { if (text || A.guestRecoveryReadable) feedbackMessage(text); } }); } catch { A.guestTour = null; }
   const showProjects = () => openGuestProjectsDialog(A, A_AUTH_SCOPE()).catch(() => feedbackMessage('تعذّر عرض المشاريع المحفوظة على هذا الجهاز.'));
   $('guestProjects').addEventListener('click', () => {
-    closeOptions();
+    closeOptions(true); // the menu item itself will be hidden when the dialog closes
     showProjects();
   });
   // «مشروع جديد»: the ways to begin, then the visitor's own projects on this device.
@@ -790,7 +790,7 @@ async function openGuestWorkspace() {
   const revisionText = $('guestRevisionText');
   const revisionError = $('guestRevisionError');
   for (const id of ['guestRevise','guestReviseExisting']) $(id).addEventListener('click', () => {
-    closeOptions();
+    closeOptions(true);
     facts();
     $('guestRevisionFacts').textContent = $('guestFacts').textContent;
     revisionText.value = '';
@@ -1160,12 +1160,6 @@ function introCard() {
   });
   card.addEventListener('keydown', e => {
     if (e.key === 'Escape') return close(true);
-    // The welcome now covers the desktop, too. After the last link return
-    // to Close rather than putting focus on an invisible tool underneath.
-    if (e.key === 'Tab' && !e.shiftKey && matchMedia('(min-width: 821px)').matches) {
-      const last = [...card.querySelectorAll('button,a[href]')].filter(item => item.offsetParent).pop();
-      if (last === e.target) { e.preventDefault(); $('guestIntroClose').focus(); }
-    }
   });
   // Final audit 2026-12-11 (A-1): at 820 px or less the card covers the page, so a Tab past
   // its last control reached buttons under it that nobody could see. Focus that leaves the

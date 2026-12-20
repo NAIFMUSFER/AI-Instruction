@@ -44,6 +44,11 @@ async function run(){
    await L.press(page,size,'#guestProjects');
    const dialog=page.locator('#guestProjectsDialog');await dialog.waitFor({state:'visible'});
    await page.waitForFunction(()=>document.getElementById('guestProjectsList').getAttribute('aria-busy')==='false');
+   await page.keyboard.press('Escape');
+   await dialog.waitFor({state:'detached'});
+   assert.equal(await page.evaluate(()=>document.activeElement.id),'guestTools','return to the visible menu trigger');
+   await L.press(page,size,'#guestTools');await L.press(page,size,'#guestProjects');
+   await page.waitForFunction(()=>document.getElementById('guestProjectsList')?.getAttribute('aria-busy')==='false');
    const rows=await page.locator('#guestProjectsList > li').evaluateAll(items=>items.map(li=>({text:li.innerText,current:li.getAttribute('aria-current'),href:li.querySelector('a')?.getAttribute('href')||null})));
    assert.equal(rows.length,2,size.name+': both local projects are listed '+JSON.stringify(rows));
    assert.equal(rows[0].current,'true');assert.match(rows[0].text,/المشروع المفتوح الآن/);assert.match(rows[0].text,/الفيلا التجريبية/);
