@@ -373,12 +373,14 @@
         return;
       }
       var callback=new URL(out.redirect_to), dest=new URL(out.url);
-      if(callback.protocol!=="https:"||callback.origin!==location.origin||callback.search||callback.hash){
+      if(callback.protocol!=="https:"||callback.origin!==location.origin||callback.search||callback.hash||
+         callback.username||callback.password||(out.redirect_to!==callback.href&&out.redirect_to!==callback.origin)){
         throw error("افتح الموقع الرسمي لـ ACS لإكمال الدخول باستخدام Google.","GOOGLE_CALLBACK_ORIGIN");
       }
       if(dest.protocol!=="https:"||dest.username||dest.password||dest.pathname!=="/auth/v1/authorize"||dest.hash||
         dest.searchParams.get("provider")!=="google"||dest.searchParams.get("code_challenge")!==challenge||
-        dest.searchParams.get("code_challenge_method")!=="s256"||dest.searchParams.get("redirect_to")!==callback.href){
+        dest.searchParams.get("code_challenge_method")!=="s256"||dest.searchParams.getAll("redirect_to").length!==1||
+        dest.searchParams.get("redirect_to")!==out.redirect_to){
         throw error("تعذّر بدء الدخول باستخدام Google. حاول لاحقًا.","AUTH_INVALID_RESPONSE",502);
       }
       pending.redirect_to=callback.href;sessionStorage.setItem(GOOGLE_KEY,JSON.stringify(pending));

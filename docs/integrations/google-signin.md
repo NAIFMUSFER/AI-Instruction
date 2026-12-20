@@ -25,7 +25,11 @@ with that verified reference. Never use another application's project.
 | Authorized JavaScript origins | `https://acscube.com` (the primary address), `https://www.acscube.com`, `https://sprightly-selkie-d906c3.netlify.app` |
 | Authorized redirect URI in Google | `https://<project-ref>.supabase.co/auth/v1/callback` |
 | Supabase Site URL | `https://acscube.com/` |
-| Supabase allowed app redirects | `https://acscube.com/`, `https://www.acscube.com/`, `https://sprightly-selkie-d906c3.netlify.app/` |
+| Supabase allowed app redirects | `https://acscube.com/`, `https://www.acscube.com`, `https://sprightly-selkie-d906c3.netlify.app` |
+
+   Match the exact strings above. The secondary entries are registered
+   without a trailing slash. The browser normalizes the root path to
+   `/` after the provider has validated the redirect.
 
    Keep the existing Netlify application and preserve the old redirect
    entries during migration. Verify DNS, certificate coverage, Google

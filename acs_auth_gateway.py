@@ -465,6 +465,12 @@ def _auth_site_url(origin: str | None = None) -> str:
     netloc = parsed.netloc
     if origin is not None and origin in OFFICIAL_ORIGINS:
         netloc = urllib.parse.urlsplit(origin).netloc
+        # These exact secondary origins are registered without a trailing
+        # slash in the provider allowlist. Appending it silently falls back
+        # to the Site URL and loses the browser's origin-bound Google proof.
+        if (origin in ("https://sprightly-selkie-d906c3.netlify.app", "https://www.acscube.com")
+                and parsed.path in ("", "/") and not parsed.query):
+            return origin
     return urllib.parse.urlunsplit((parsed.scheme, netloc, parsed.path or "/", parsed.query, ""))
 
 

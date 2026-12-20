@@ -187,14 +187,27 @@ async function test(name,fn){await fn();passed++;console.log('PASS '+name);}
     await h.el('acsAuthGoogle').emit('click');
     assert.deepEqual(h.navigations,[alias+'/?signin=1&start_google=1']);
     assert.equal(h.tab.has(GOOGLE),false);
-    const g=harness((path,opts)=>googleStart(opts,alias+'/'),null,host,'',{...options,search:'?signin=1&start_google=1'});
+    const g=harness((path,opts)=>googleStart(opts,alias),null,host,'',{...options,search:'?signin=1&start_google=1'});
     await g.init();
     assert.equal(g.ctx.location.search,'?signin=1');
     assert.equal(g.calls.length,1);
     assert.notEqual(JSON.parse(h.calls[0].opts.body).code_challenge,JSON.parse(g.calls[0].opts.body).code_challenge);
     assert.equal(JSON.parse(g.tab.get(GOOGLE)).redirect_to,alias+'/');
+    assert.equal(new URL(g.navigations[0]).searchParams.get('redirect_to'),alias);
     const loop=harness(()=>response({google_entry:'netlify'}),null,host,'',options);
     loop.init();await loop.el('acsAuthGoogle').emit('click');assert.deepEqual(loop.navigations,[]);
+  });
+  await test('the registered bare alias returns to the same browser origin and exchanges the code once',async()=>{
+    const host='sprightly-selkie-d906c3.netlify.app',alias='https://'+host;
+    const opts={officialOrigin:OFFICIAL,officialOrigins:[OFFICIAL,alias]};
+    const start=harness((path,body)=>googleStart(body,alias),null,host,'',opts);
+    start.init();await start.el('acsAuthGoogle').emit('click');
+    const returned=harness((path,body)=>path==='/v1/auth/google/exchange'?response(session()):
+      response({project:{id:'project-a'},user:{id:'user-a'}}),null,host,'',{...opts,tab:start.tab,search:'?code='+CODE});
+    returned.init();await settle();
+    assert.equal(returned.entered[0].mode,'supabase');
+    assert.equal(returned.calls.filter(r=>r.url.endsWith('/google/exchange')).length,1);
+    assert.equal(returned.tab.has(GOOGLE),false);
   });
   await test('Google uses a fresh PKCE proof and recovers from browser Back',async()=>{
     const h=harness((path,opts)=>{assert.equal(path,'/v1/auth/google/start');return googleStart(opts);});h.init();

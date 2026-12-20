@@ -45,7 +45,7 @@ class AuthGatewayTests(unittest.TestCase):
                 patch.object(G, '_request', return_value=(200, {'external': {'google': True}})) as request:
             self.assertEqual(G._google_start(body, origin=site), (200, {'google_entry': 'netlify'}))
             request.assert_not_called()
-            self.assertEqual(G._google_start(body, origin=alias)[1]['redirect_to'], alias + '/')
+            self.assertEqual(G._google_start(body, origin=alias)[1]['redirect_to'], alias)
             with patch.object(G, 'OFFICIAL_ORIGINS', (site,)):
                 self.assertEqual(G._google_start(body, origin=site)[1]['redirect_to'], site + '/')
             with patch.dict(G.os.environ, {'ACS_GOOGLE_USE_NETLIFY': '0'}):
@@ -223,9 +223,15 @@ class AuthGatewayTests(unittest.TestCase):
                           'https://preview.acscube.com', 'https://acscube.com.invalid', 'https://acscube.com:8443']
                 for origin in official + others:
                     expected = (origin if origin in official else primary) + '/'
+                    if origin in (netlify, www):
+                        expected = origin
                     status, result = G._google_start({'code_challenge': 'a' * 43}, origin=origin)
                     self.assertEqual((status, result['redirect_to']), (200, expected), origin)
+                    query = G.urllib.parse.parse_qs(G.urllib.parse.urlsplit(result['url']).query)
+                    self.assertEqual(query['redirect_to'], [expected])
                     self.assertEqual(G.urllib.parse.parse_qs(G._email_redirect(origin)[1:]), {'redirect_to': [expected]})
+                with patch.dict(G.os.environ, {'ACS_AUTH_SITE_URL': primary + '/custom'}):
+                    self.assertEqual(G._auth_site_url(netlify), netlify + '/custom')
         finally:
             G.OFFICIAL_ORIGINS = saved
 
