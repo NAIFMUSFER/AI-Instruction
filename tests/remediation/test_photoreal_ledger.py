@@ -28,6 +28,7 @@ The database's own rules are tested on PostgreSQL in
 test_photoreal_ledger_postgres.py.
 """
 import copy
+import threading
 from pathlib import Path
 import sys
 import unittest
@@ -57,6 +58,71 @@ def restart():
     P._SIZES.clear()
     P._FOLLOWING.clear()
     P._OPENED_ALBUMS.clear()
+
+
+class WorkerCapacity(T.Base):
+    def test_refuse_new_work_before_reserving_and_keep_retries_idempotent(self):
+        with patch.object(P, "_FOLLOW_WATERMARK", 0), patch.object(P.SPEND, "reserve") as reserve:
+            self.refused("PHOTOREAL_PROVIDER_BUSY")
+            reserve.assert_not_called()
+        self.assertEqual(self.store.rows, {})
+        self.assertEqual(self.fal.calls, [])
+        self.start()
+        with patch.object(P, "_FOLLOW_WATERMARK", 0):
+            self.assertEqual(self.start()["render"]["id"], RENDER)
+        self.assertEqual(len(self.fal.of("submit")), 1)
+
+    def test_backpressure_defers_only_download(self):
+        self.start()
+        self.poll()
+        self.poll()
+        with patch.object(P, "_COLLECTIONS", threading.BoundedSemaphore(0)):
+            self.assertEqual(self.poll()["state"], "RUNNING")
+            self.assertEqual(len(self.fal.of("download")), 0)
+        self.assertEqual(self.poll()["state"], "SUCCEEDED")
+        self.assertEqual(len(self.fal.of("submit")), 1)
+        self.assertEqual(len(self.fal.of("download")), 1)
+
+    def test_poll_history_is_pruned_without_forgetting_recent_rows(self):
+        self.start()
+        now = P.time.monotonic()
+        P._LAST.update({str(i): now - 5000 for i in range(1024)})
+        P._LAST[NEXT] = now
+        P.handle(self.store, PROJECT, ACTOR, {"action": "status", "render_id": RENDER})
+        self.assertEqual(set(P._LAST), {NEXT, RENDER})
+        lock = P._lock(RENDER)
+        self.assertIs(P._lock(RENDER), lock)
+        self.assertTrue(lock.acquire(False))
+        self.assertFalse(P._lock(RENDER).acquire(False))
+        lock.release()
+
+
+class FollowThreads(unittest.TestCase):
+    def test_followers_release_capacity_on_exit_and_launch_error(self):
+        finish = threading.Event()
+        with patch.object(P, "_FOLLOWERS", set()):
+            thread = P._spawn(lambda: finish.wait(5))
+            try:
+                self.assertEqual(len(P._FOLLOWERS), 1)
+            finally:
+                finish.set()
+                thread.join(5)
+            self.assertFalse(P._FOLLOWERS)
+            with patch.object(threading.Thread, "start", side_effect=RuntimeError):
+                self.assertRaises(RuntimeError, P._spawn, lambda: None)
+            self.assertFalse(P._FOLLOWERS)
+
+
+class AlbumCapacity(AV.Base):
+    def test_an_admitted_album_keeps_its_places_when_followers_busy(self):
+        with patch.object(P, "_FOLLOW_WATERMARK", 0), patch.object(P.SPEND, "reserve") as reserve:
+            self.refused("PHOTOREAL_PROVIDER_BUSY", self.view, 0)
+            reserve.assert_not_called()
+        self.view(0)
+        with patch.object(P, "_FOLLOW_WATERMARK", 0):
+            self.view(1)
+        self.assertEqual(len(self.store.rows), 2)
+        self.assertEqual(len(self.spawned), 1)
 
 
 class Writes(T.Base):
