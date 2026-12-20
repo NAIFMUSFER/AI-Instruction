@@ -507,11 +507,13 @@ const STAGERS={
       if(bed)break;
     }
     if(!bed){
-      // A shorter single can turn across a box room with a central door.
-      for(const e of order){
-        const u=p.span(e,.96,1.95,{windows:'ok'});if(u===null)continue;
-        bed=p.put('bed',e,u,.96,1.95,{h:.6,single:true});
-        break;
+      // A shorter single can turn across a box room. An 80 cm single
+      // also fits between a wall and two aligned central doors.
+      const sizes=o.kind==='single_bedroom'?[[.96,1.95],[.8,2]]:[[.96,1.95]];
+      compact:for(const [width,length]of sizes)for(const e of order){
+        const u=p.span(e,width,length,{windows:'ok'});if(u===null)continue;
+        bed=p.put('bed',e,u,width,length,{h:.6,single:true});
+        break compact;
       }
     }
     if(bed&&!paired){

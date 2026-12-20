@@ -119,6 +119,8 @@ const cross=(a,b,gap=.01)=>a[0]<b[2]-gap&&b[0]<a[2]-gap&&a[1]<b[3]-gap&&b[1]<a[3
   assert.ok(solids(compact).some(i=>i.kind==='office_chair'));
   assert.ok(testRoom('office',2,2,[door('N',1,.8)]).some(i=>i.kind==='desk'&&i.standing));
   assert.ok(testRoom('bedroom',2.2,2.6,[door('N',1.1,.8)]).some(i=>i.kind==='bed'&&i.single));
+  const boxRoom=testRoom('maid_room',3,3,[door('N',1.5),door('S',1.5,.8)]);
+  assert.ok(boxRoom.some(i=>i.kind==='bed'&&i.single&&i.w>=.8&&i.d===2));
   const beds=testRoom('bedroom',4,4.2,[door('S',1)],'غرفة نوم بسريرين').filter(i=>i.kind==='bed');
   assert.ok(beds.length===2&&beds.every(i=>i.single)&&Math.hypot(beds[0].x-beds[1].x,beds[0].z-beds[1].z)>=1.8);
   const given={kind:'bed',x:1.4,z:1.8,w:1,d:2,h:.7,rot:45};
