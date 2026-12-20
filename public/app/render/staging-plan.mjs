@@ -616,7 +616,22 @@ const STAGERS={
     const cx=p.w/2,cz=p.d/2;
     p.rug(cx,cz,Math.max(1.6,p.w-2.4),Math.max(1.6,p.d-2.4),0,{tone:'accent'});
     const long=p.w>=p.d;
-    for(const s of runs&&Math.max(p.w,p.d)>=4.4?[-.55,.55]:[0])p.float('coffee',cx+(long?s:0),cz+(long?0:s),.7,.7,0,{h:.36,square:true});
+    const table=(x,z)=>p.float('coffee',x,z,.7,.7,0,{h:.36,square:true});
+    let served=false;
+    for(const s of runs&&Math.max(p.w,p.d)>=4.4?[-.55,.55]:[0]){
+      if(table(cx+(long?s:0),cz+(long?0:s)))served=true;
+    }
+    // A passage across the centre can displace both tables. Try one by
+    // the longest seating run, preserving a half metre of legroom. float
+    // still checks the reserved route, every doorway and all other pieces.
+    if(runs&&!served){
+      const seats=p.items.filter(i=>i.kind==='majlis').sort((a,b)=>b.w-a.w);
+      for(const seat of seats){
+        const u=seat.edge==='N'||seat.edge==='S'?seat.x:seat.z;
+        const [x,z]=p.at(seat.edge,u,p.m+seat.d+.5+.35);
+        if(table(x,z))break;
+      }
+    }
     plant(p,.5);
   },
   dining(p){

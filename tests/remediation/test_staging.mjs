@@ -145,6 +145,20 @@ const cross=(a,b,gap=.01)=>a[0]<b[2]-gap&&b[0]<a[2]-gap&&a[1]<b[3]-gap&&b[1]<a[3
     assert.ok(seen.has(1633),'unbroken path through '+role);
   }
 }
+// A majlis with a dining link and two entries needs a usable coffee
+// table by the seating even when the centre is reserved for circulation.
+{
+  const majlis={role:'majlis',w:6.2,d:5.2,doors:[door('S',3.1,1.2),door('N',5.35),door('E',1.2)],
+    windows:[win('W',2.6,2),win('S',1.4,1.2),win('S',4.9,1.2)]};
+  const {items}=stageRoom(majlis,{buildingType:'villa'});
+  const tables=items.filter(i=>i.kind==='coffee');
+  assert.equal(tables.length,1);
+  const seats=items.filter(i=>i.kind==='majlis').map(i=>footprint(i));
+  const top=footprint(tables[0]), clear=new Plan(majlis).keep;
+  assert.ok(seats.length>=3&&!seats.some(b=>cross(b,top,.0001)));
+  assert.ok(!clear.some(b=>cross(b,top,.0001)),'doorways stay open');
+  assert.ok(!cross([2.75,2.25,3.45,4.7],top)&&!cross([2.75,2.25,6.05,2.95],top),'centre passage stays open');
+}
 // The version's actual interview rows drive the preview. Plural names,
 // unnamed rooms or a request from a different revision do not supply counts.
 {
