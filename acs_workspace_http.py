@@ -76,6 +76,7 @@ DESIGNER_FILE_SLOTS = 2
 DESIGNER_FILE_WAIT_S = 20.0
 DESIGNER_FILE_BUSY = "تُنزَّل ملفات تصميم كثيرة الآن. حاول بعد دقيقة."
 _designer_file_gates = {}
+_booklet_gates = {}
 _detached_transfers = set()
 # Plan sources reach 10 MiB and captures 6 MiB before parsing. Bound them
 # together before reading their bodies, independently of small state polls.
@@ -145,6 +146,60 @@ class _limited_transfer(_transfer_slot):
 def _designer_file_slot():
     return _limited_transfer(_designer_file_gates, DESIGNER_FILE_SLOTS, DESIGNER_FILE_WAIT_S,
                              "STORE_UNAVAILABLE", DESIGNER_FILE_BUSY)
+
+
+def _designer_booklet(store, project_id, row):
+    """One transient export. The server resolves every file from the authorized job."""
+    from acs_building_booklet import compose
+    if row.get("project_id") != project_id or not row.get("revision_id"):
+        raise PlanError("REVISION_NOT_FOUND", "تعذّر ربط ملفات التصميم بنسخة محفوظة من المشروع.")
+    deadline = time.monotonic() + 50
+    entries = DESIGNER.files(project_id, row, None, store)
+    by_name = {entry["filename"]: entry for entry in entries}
+    if len(by_name) != len(entries) or "plans.pdf" not in by_name:
+        raise PlanError("REVISION_NOT_FOUND", "تعذّر تحديد مخططات هذه النسخة. افتح الملفات المنفصلة.")
+
+    def read(name, limit):
+        item = by_name[name]
+        if (item.get("size_bytes") or 0) > limit:
+            raise PlanError("ARTIFACT_TOO_LARGE", "حجم الملف كبير. استخدم الملفات المنفصلة.")
+        actual, data = DESIGNER.file(project_id, row, item["file_id"], None, store)
+        if actual != name or len(data) > limit:
+            raise PlanError("REVISION_NOT_FOUND", "تعذّر التحقق من ملف في هذه النسخة.")
+        return data
+
+    plans = read("plans.pdf", 12 * 1024**2)
+    report = read("report.md", DESIGNER.REPORT_MAX_BYTES) if "report.md" in by_name else None
+    revision = row.get("revision_id") or ""
+    title = "تصميم المشروع"
+    try:
+        projects = store._request("GET", "/rest/v1/acs_projects?id=eq." + project_id + "&select=id,name&limit=1")
+        if projects and projects[0].get("id") == project_id and projects[0].get("name"):
+            title = str(projects[0]["name"])[:100]
+    except Exception as exc:
+        LOG.warn("booklet_title_unavailable", error_class=type(exc).__name__)
+    try:
+        photos = PHOTOREAL.booklet_photos(store, project_id, revision, deadline)
+    except Exception as exc:
+        LOG.warn("booklet_gallery_unavailable", error_class=type(exc).__name__)
+        photos = []
+    previews = []
+    left = 32 * 1024**2 - sum(len(data) for _, _, data in photos)
+    for name in sorted(by_name):
+        if len(previews) == 6 or left <= 0 or time.monotonic() >= deadline:
+            break
+        if re.fullmatch(r"(?:view|perspective|render)[_-]?[0-9]+[.](?:png|jpe?g)", name, re.I):
+            try:
+                data = read(name, min(left, 8 * 1024**2))
+            except PlanError:
+                continue
+            previews.append((name, data))
+            left -= len(data)
+    try:
+        return compose(revision_id=revision, title=title, plans_pdf=plans,
+                       report=report, previews=previews, photos=photos)
+    except ValueError:
+        raise PlanError("STORE_UNAVAILABLE", "تعذّر تجميع الكتيّب. يمكنك تنزيل الملفات منفصلة.") from None
 
 
 def _needs_large_input(scope, maximum):
@@ -2121,7 +2176,7 @@ class WorkspaceMiddleware:
                 rows = DESIGNER.held_rows(command)
                 await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)
                 result = {"ok": True, "rows": rows}
-            elif action in {"designer_files", "designer_file"}:
+            elif action in {"designer_files", "designer_file", "designer_booklet"}:
                 SERVICE.checked_command(command, {"job_id", "file_id"} if action == "designer_file" else {"job_id"})
                 await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)
                 row = await asyncio.to_thread(_read_job, store, project_id, _id(command.get("job_id")))
@@ -2133,6 +2188,12 @@ class WorkspaceMiddleware:
                               "notices": DESIGNER.notices(row),
                               # «أعد استيراد التصميم» is offered for a saved design whose building.json we keep.
                               "reimport": await asyncio.to_thread(DESIGNER.reimport_ready, store, project_id, row)}
+                elif action == "designer_booklet":
+                    _actor_hour(actor_id, "file")
+                    slot = await slots.enter_async_context(_limited_transfer(
+                        _booklet_gates, 1, 8.0, "STORE_UNAVAILABLE", "يجري تجهيز كتيّب آخر. أعد المحاولة بعد قليل."))
+                    raw_file = await slot.run(_designer_booklet, store, project_id, row)
+                    result = {"ok": True, "name": "booklet.pdf"}
                 else:
                     _actor_hour(actor_id, "file")
                     slot = await slots.enter_async_context(_designer_file_slot())

@@ -129,6 +129,53 @@ class DeliveryAdmission(unittest.TestCase):
         self.assertEqual(caught.exception.status,429)
         self.assertEqual(len(gate.peers),1)
 
+    def test_burst_of_lists_waits_once_without_holding_workers_or_double_counting(self):
+        import acs_request_admission as admission
+        gate = admission.AdmissionGate(concurrency=1, per_minute=5)
+        req = scope('/v1/auth/projects')
+        async def exercise():
+            release = gate.acquire(req)
+            seen = []
+            reads = [asyncio.create_task(admission.run(req, seen.append, n, queue_read=True))
+                     for n in range(4)]
+            await asyncio.sleep(0)
+            self.assertEqual((len(gate.waiting), gate.active, seen), (4, 1, []))
+            release()
+            await asyncio.gather(*reads)
+            self.assertEqual(seen, list(range(4)))
+            self.assertEqual((gate.global_count, gate.active, len(gate.waiting)), (5, 0, 0))
+            with self.assertRaises(admission.AdmissionRejected) as refused:
+                await gate.acquire_read(req)
+            self.assertEqual(refused.exception.status, 429)
+        with patch.object(admission, 'GATE', gate):
+            asyncio.run(exercise())
+
+    def test_list_queue_is_bounded_and_cancelled_or_expired_reads_do_no_work(self):
+        import acs_request_admission as admission
+        gate = admission.AdmissionGate(concurrency=1, read_queue=1, read_timeout=.03)
+        req = scope('/v1/auth/projects')
+        async def exercise():
+            seen = []
+            release = gate.acquire(req)
+            queued = asyncio.create_task(admission.run(req, seen.append, 1, queue_read=True))
+            await asyncio.sleep(0)
+            with self.assertRaises(admission.AdmissionRejected) as full:
+                await gate.acquire_read(req)
+            self.assertEqual(full.exception.status, 503)
+            queued.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await queued
+            self.assertFalse(gate.waiting)
+            with self.assertRaises(admission.AdmissionRejected) as expired:
+                await admission.run(req, seen.append, 2, queue_read=True)
+            self.assertEqual(expired.exception.status, 503)
+            self.assertEqual((seen, gate.active, len(gate.waiting)), ([], 1, 0))
+            release()
+            await admission.run(req, seen.append, 3, queue_read=True)
+            self.assertEqual((seen, gate.active), ([3], 0))
+        with patch.object(admission, 'GATE', gate):
+            asyncio.run(exercise())
+
     def test_disconnected_auth_caller_does_not_release_running_outbound_slot(self):
         import acs_request_admission as admission
         gate=admission.AdmissionGate(concurrency=1)

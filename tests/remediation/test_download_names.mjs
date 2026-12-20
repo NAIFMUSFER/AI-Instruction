@@ -55,6 +55,7 @@ assert.equal(exportFileName({format:'ifc',version:2,level:0,ext:'.ifc',project:v
 assert.notEqual(exportFileName({format:'pdf',version:1,ext:'.pdf',project:projectSlug('إطلاق2-مستودع')}),
   exportFileName({format:'pdf',version:1,ext:'.pdf',project:villa}),'two projects never share a name');
 // The designer's own files (step ٣) say «designer», so they are never taken for the approved set.
+assert.equal(designerFileName({name:'booklet.pdf',version:1,project:villa}),'ACS-qyas-alada-fila-3-V1-designer-booklet.pdf');
 assert.equal(designerFileName({name:'plans.pdf',version:1,project:villa}),'ACS-qyas-alada-fila-3-V1-designer-plans.pdf');
 assert.equal(designerFileName({name:'plans.dxf',version:1,project:villa}),'ACS-qyas-alada-fila-3-V1-designer-plans.dxf');
 assert.equal(designerFileName({name:'model.glb',version:1,project:villa}),'ACS-qyas-alada-fila-3-V1-designer-model.glb');
@@ -124,6 +125,7 @@ assert.equal(exportFileName({format:'svg',version:1,level:0,ext:'.svg',project:a
 assert.equal(exportFileName({format:'dxf',version:2,level:'all',ext:'.dxf',project:arabicVilla,arabic:true}),'ACS-فيلا-العدة-3-V2-مخطط-كل-الأدوار.dxf');
 assert.equal(exportFileName({format:'ifc',version:2,level:0,ext:'.ifc',project:arabicVilla,arabic:true}),'ACS-فيلا-العدة-3-V2.ifc');
 assert.equal(exportFileName({format:'review',version:2,level:0,ext:'.json',project:arabicVilla,arabic:true}),'ACS-فيلا-العدة-3-V2-ملف-المراجعة.json');
+assert.equal(designerFileName({name:'booklet.pdf',version:1,project:arabicVilla,arabic:true}),'ACS-فيلا-العدة-3-V1-المصمم-كتيّب-البناء.pdf');
 assert.equal(designerFileName({name:'plans.pdf',version:1,project:arabicVilla,arabic:true}),'ACS-فيلا-العدة-3-V1-المصمم-المخططات.pdf');
 assert.equal(designerFileName({name:'report.txt',version:1,project:arabicVilla,arabic:true}),'ACS-فيلا-العدة-3-V1-المصمم-التقرير.txt');
 assert.equal(designerFileName({name:'مخطط.pdf',project:arabicVilla,arabic:true}),'ACS-فيلا-العدة-3-المصمم-مخطط.pdf','an Arabic file name, kept');

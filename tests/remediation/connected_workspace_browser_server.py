@@ -538,6 +538,15 @@ def application(database,designer=False,cafe=False):
         if path=='/rest/v1/acs_projects' and method=='POST':
             project={'id':str(uuid.uuid4()),'name':kwargs['payload']['name'],'owner_id':ACTOR}
             db.create_project(project['id'],owner_id=ACTOR);projects.append(project);return 201,[project]
+        if method=='GET' and path.startswith('/rest/v1/acs_project_members?'):
+            # The signed-in fixture owns each project. Mirror the account-scoped
+            # PostgREST embedding used by the gateway, newest projects first.
+            query=urllib.parse.parse_qs(urllib.parse.urlsplit(path).query)
+            assert query['select'][0].startswith('user_id,role,project:acs_projects!inner(')
+            assert query['user_id']==['eq.'+ACTOR] and query['role']==['in.(owner,editor)']
+            assert query['order']==['project(created_at).desc']
+            rows=[{'user_id':ACTOR,'role':'owner','project':p} for p in reversed(projects) if p['owner_id']==ACTOR]
+            return 200,rows[:int(query['limit'][0])]
         if path.startswith('/rest/v1/acs_projects?') and method=='PATCH':
             # Audit UXAD-09: an owner renames a project; the name is the only column written.
             query=urllib.parse.parse_qs(urllib.parse.urlsplit(path).query)

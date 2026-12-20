@@ -11,7 +11,8 @@ before it is saved, then the same review (acs_workspace_service.review_gate):
 3. a stair door slid onto its landing, and onto the end of the stair room the flight
    continues to on the storey it joins (acs_residential_generation.land_stair_doors);
 4. floor no room covers joined, made a store or named a light well (acs_plan_voids);
-5. a bathroom across a corridor's end made a bedroom's own (acs_ensuite_repair).
+5. a bathroom across a corridor's end made a bedroom's own (acs_ensuite_repair);
+6. on a new designer draft with a hall junction, slide the obstructed bedroom leaf.
 
 ``heal`` runs them in that order for at most REPAIR_ROUNDS rounds, stopping as soon
 as a round changes nothing. A step's change is kept only when the review then
@@ -42,7 +43,7 @@ from collections import Counter
 
 REPAIR_ROUNDS = 3
 META_KEY = 'repairs'
-STEPS = ('core', 'stair_room', 'stair_door', 'void', 'ensuite')
+STEPS = ('core', 'stair_room', 'stair_door', 'void', 'ensuite', 'door_junction')
 # The rule each repair answers, in the owner's words.
 RULES = {
     'core': 'عمود المصعد أو المنور في الموضع نفسه في كل دور',
@@ -52,12 +53,13 @@ RULES = {
     'ensuite': 'غرفة نوم طلبتَ لها حمامًا خاصًّا يُدخل إليه منها',
     'overlap': 'لا تتداخل غرفتان',
     'truck_court': 'ساحة الشاحنات أمام أبواب التحميل',
+    'door_junction': 'عرض باب غرفة النوم خالٍ من تقاطعات الممر',
     'owner': 'تصحيح طلبتَه من المراجعة',
 }
 # The review finding each repair answers (server only).
 FINDINGS = {'core': 'VERTICAL_CORE_MISMATCH', 'stair_room': 'STAIR_ROOM_SHORT', 'stair_door': 'STAIR_DOOR_ON_FLIGHT',
             'void': 'PLAN_INTERIOR_VOID', 'ensuite': 'REQUIREMENT_MISMATCH', 'overlap': 'ROOM_OVERLAP',
-            'truck_court': 'WAREHOUSE_TRUCK_COURT'}
+            'truck_court': 'WAREHOUSE_TRUCK_COURT', 'door_junction': 'BEDROOM_DOOR_JUNCTION'}
 WALLS = {'N': 'الشمالي', 'S': 'الجنوبي', 'E': 'الشرقي', 'W': 'الغربي'}
 STATUS_WORDS = {'applied': 'صُحّح', 'proposed': 'ينتظر موافقتك', 'not_possible': 'لم يُصحَّح'}
 # Why every change to a plan read from his file waits for him.
@@ -83,6 +85,9 @@ def _step(name):
     if name == 'stair_door':
         from acs_residential_generation import land_stair_doors
         return land_stair_doors
+    if name == 'door_junction':
+        from acs_door_junction import slide
+        return slide
     if name == 'void':
         from acs_plan_voids import close_voids
         return close_voids
@@ -418,6 +423,8 @@ def heal(model, requirements, brief, *, locked=(), rounds=REPAIR_ROUNDS, hold=Fa
     for round_ in range(1, max(0, int(rounds)) + 1):
         used, changed = round_, False
         for name, step in steps():
+            if name == 'door_junction' and not base.get(FINDINGS[name]):
+                continue
             kwargs = {'locked': locked, 'disclose': False}
             if name == 'core':
                 kwargs['keep'] = keep

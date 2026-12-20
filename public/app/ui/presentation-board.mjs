@@ -46,18 +46,28 @@ export function boardFloors(model){
   });
 }
 
+const eyeHeight=1.5,roomFov=57,roomWidth=1440,roomHeight=960;
+const halfView=Math.tan(roomFov*Math.PI/360)*roomWidth/roomHeight;
+// A shower's glass enclosure occupies floor area but is not a solid cabinet.
+const blocksEye=(kind,base,top,eye)=>kind!=='shower'&&finite(base)&&finite(top)&&base<=eye&&top>=eye;
+
 // Imported ACS furniture is centred. Rack and workstation origins, like rooms, start at the corner.
-function footprints(r){
+function footprints(r,blockers=null){
   const list=[];
+  const add=(a,rect)=>{
+    list.push(rect);
+    const y=a.y??0;
+    if(blockers&&finite(a.h)&&blocksEye(a.kind,y,y+a.h,eyeHeight))blockers.push(rect);
+  };
   for(const key of ['furniture','objects','stations','racks']){
     for(const a of r[key]||[]){
-      if(valid(a?.rect)){list.push(a.rect);continue;}
+      if(valid(a?.rect)){add(a,a.rect);continue;}
       if(!a||a.form||a.stair_provenance||![a.x,a.z,a.w,a.d,a.rot??0].every(finite)||a.w<=0||a.d<=0||a.rot%90)continue;
       const [w,d]=a.rot%180?[a.d,a.w]:[a.w,a.d],middle=r.centred&&(key==='objects'||key==='furniture');
       if(!middle&&a.rot)continue;
       const pitch=key==='stations'&&finite(a.pitch)&&a.pitch>0?a.pitch:0;
       for(let i=0;i<(pitch?Math.min(60,a.count||1):1);i++)
-        list.push([r.rect[0]+a.x-(middle?w/2:0)+(a.dir==='z'?0:i*pitch),r.rect[1]+a.z-(middle?d/2:0)+(a.dir==='z'?i*pitch:0),w,d]);
+        add(a,[r.rect[0]+a.x-(middle?w/2:0)+(a.dir==='z'?0:i*pitch),r.rect[1]+a.z-(middle?d/2:0)+(a.dir==='z'?i*pitch:0),w,d]);
     }
   }
   return list;
@@ -81,17 +91,40 @@ export function canIllustrateBoard(model,fromDrawing){
     [...(f?.rooms||[]),...(f?.courtyards||[])].some(recorded));
 }
 
-export function roomCamera(room,angle,illustration=null,index=0){
+// A free place to stand can still have a wardrobe filling half the frame.
+// Sample the actual level camera's horizontal field over the nearest two
+// metres. The intended subject itself is not an obstruction.
+function obstruction([x,z],[tx,tz],blockers){
+  if(!blockers.length)return 0;
+  const dx=tx-x,dz=tz-z,depth=2/Math.hypot(dx,dz);
+  let penalty=0;
+  for(const offset of [0,-.25,.25,-.5,.5,-.75,.75,-1,1]){
+    const u=dx-offset*halfView*dz,v=dz+offset*halfView*dx;
+    const hit=blockers.some(([i,j,w,d])=>{
+      if(tx>=i&&tx<=i+w&&tz>=j&&tz<=j+d)return false;
+      if((!u&&(x<i||x>i+w))||(!v&&(z<j||z>j+d)))return false;
+      const x1=u?(i-x)/u:-Infinity,x2=u?(i+w-x)/u:Infinity;
+      const z1=v?(j-z)/v:-Infinity,z2=v?(j+d-z)/v:Infinity;
+      return Math.max(0,Math.min(x1,x2),Math.min(z1,z2))<=Math.min(depth,Math.max(x1,x2),Math.max(z1,z2));
+    });
+    if(hit)penalty+=offset===0?30:Math.abs(offset)===1?1:3;
+  }
+  return penalty;
+}
+
+export function roomCamera(room,angle,illustration=null,index=0,elevation=0){
   const [x,z,w,d]=room.rect;
   if(Math.min(w,d)<1.2)return null;
-  const items=footprints(room);
+  const blockers=[],items=footprints(room,blockers);
   // Keep the eye out of the pieces visible in this local preview. The
   // printed plan still reads only the source model via footprints().
   for(const c of illustration?.colliders||[]){
     if(c.floor!=='F'+index||c.minX>=x+w||c.minZ>=z+d||c.maxX<=x||c.maxZ<=z)continue;
-    items.push([c.minX,c.minZ,c.maxX-c.minX,c.maxZ-c.minZ]);
+    const rect=[c.minX,c.minZ,c.maxX-c.minX,c.maxZ-c.minZ];
+    items.push(rect);
+    if(blocksEye(c.kind,c.minY,c.maxY,elevation+eyeHeight))blockers.push(rect);
   }
-  const available=([a,b])=>!items.some(([i,j,u,v])=>a>i-.15&&a<i+u+.15&&b>j-.15&&b<j+v+.15);
+  const available=([a,b],gap=.15)=>!items.some(([i,j,u,v])=>a>i-gap&&a<i+u+gap&&b>j-gap&&b<j+v+gap);
   const corners=[[.12,.12],[.88,.88],[.12,.88],[.88,.12]].map(([i,j])=>[x+w*i,z+d*j]);
   const axial=w>d?[[x+.4,z+d/2],[x+w-.4,z+d/2]]:[[x+w/2,z+.4],[x+w/2,z+d-.4]];
   const extra=[];
@@ -101,15 +134,32 @@ export function roomCamera(room,angle,illustration=null,index=0){
   const distance=([i,j])=>Math.hypot(i-target[0],j-target[1]);
   // Compare both ends before picking an axis. Facing the largest item
   // from its nearest side can leave the lens looking at a blank panel.
-  const a=[...axial.sort((p,q)=>distance(q)-distance(p)),...corners.sort((p,q)=>distance(q)-distance(p)),...extra].find(available);
+  const a=[...axial.sort((p,q)=>distance(q)-distance(p)),...corners.sort((p,q)=>distance(q)-distance(p)),...extra].find(p=>available(p));
   if(!a)return null;
   const length=([i,j])=>Math.hypot(i-a[0],j-a[1]);
-  const pos=angle==='B'?[...corners,...extra].filter(p=>available(p)&&length(p)>.5).sort((p,q)=>length(q)-length(p))[0]:a;
-  if(!pos)return null;
-  let center=[x+w/2,z+d/2];
-  if(angle==='A'&&focus&&length(target)>.8)center=target;
-  if(Math.hypot(pos[0]-center[0],pos[1]-center[1])<.2)center=corners[0];
-  return {pos,center};
+  const middle=[x+w/2,z+d/2];
+  // Retain the original angle whenever clear. Search from that same side
+  // first, including the aisles between beds and full-height storage.
+  function pick(pos,center,other=null){
+    if(Math.hypot(pos[0]-center[0],pos[1]-center[1])<.2)center=corners[0];
+    const separate=([i,j])=>!other||Math.hypot(i-other[0],j-other[1])>.5;
+    let best=separate(pos)?{pos,center}:null;
+    let penalty=best?obstruction(pos,center,blockers):Infinity;
+    if(penalty<=2)return best;
+    const candidates=[];
+    for(let i=2;i<=10;i++)for(let j=2;j<=10;j++)candidates.push([x+w*i/12,z+d*j/12]);
+    const shift=([i,j])=>Math.hypot(i-pos[0],j-pos[1]);
+    for(const p of candidates.concat(corners,extra).sort((p,q)=>shift(p)-shift(q))){
+      if(!available(p,.2)||!separate(p)||Math.hypot(p[0]-center[0],p[1]-center[1])<.8)continue;
+      const score=obstruction(p,center,blockers);
+      if(score<penalty){best={pos:p,center};penalty=score;if(!score)break;}
+    }
+    return best;
+  }
+  const first=pick(a,focus&&length(target)>.8?target:middle);
+  if(angle!=='B')return first;
+  const b=[...corners,...extra].filter(p=>available(p)&&length(p)>.5).sort((p,q)=>length(q)-length(p))[0];
+  return b?pick(b,middle,first.pos):null;
 }
 
 // A saved designer item can be a plain cuboid in the viewer. Detail only
@@ -217,18 +267,18 @@ export function boardShot(T,scene,renderer,model,level,room,angle,rows,illustrat
   const y=finite(level.elevation)?level.elevation:level.index===0?0:level.index*model.floor_height;
   const h=model.wall_h||model.floor_height;
   if(!finite(y)||!finite(h)||h<1.6)throw new Error('راجع منسوب الدور وارتفاع الجدران في النموذج.');
-  const w=room?1440:1920,d=room?960:1250;
+  const w=room?roomWidth:1920,d=room?roomHeight:1250;
   let camera;
   if(room){
-    const view=roomCamera(room,angle,illustration,level.index);
+    const view=roomCamera(room,angle,illustration,level.index,y);
     if(!view)throw new Error('لم يتوفر موضع كاميرا واضح في هذا الفراغ. اختر فراغًا أكبر.');
     // Keep a little more depth precision at room scale. With a 4 cm
     // near plane the distant boundary cap could bleed through closed
     // walls and doors in a first-floor still on software WebGL.
-    camera=new T.PerspectiveCamera(57,w/d,.06,2000);
+    camera=new T.PerspectiveCamera(roomFov,w/d,.06,2000);
     camera.setViewOffset(w,d,0,Math.round(d*.07),w,d); // less ceiling, verticals stay parallel
-    camera.position.set(view.pos[0],y+1.5,view.pos[1]);
-    camera.lookAt(view.center[0],y+1.5,view.center[1]);
+    camera.position.set(view.pos[0],y+eyeHeight,view.pos[1]);
+    camera.lookAt(view.center[0],y+eyeHeight,view.center[1]);
   }else{
     const box=new T.Box3();
     for(const {rect:[x,z,b,c]} of rows){

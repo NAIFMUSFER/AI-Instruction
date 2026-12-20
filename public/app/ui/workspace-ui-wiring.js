@@ -4,6 +4,7 @@
    لا تحرّره يدوياً إن كان مولَّداً — حرّر المولّد وأعِد التوليد.
    ============================================================ */
 import { COLOR_SWATCH, swatchClass } from './finish-palette.mjs';
+import { attachAlbumViews, streetFront } from './album-views.mjs';
 import { openPresentationBoard, boardShot, boardFurnishings, furnitureDetails } from './presentation-board.mjs';
 import { __ACS_SHARED } from '../shared-state.js';
 import { __ACS_LATE } from '../late-bindings.js';
@@ -2239,6 +2240,73 @@ window.ACS.studioStill=(ratio,read)=>{
   const before=renderer.getPixelRatio(),squeezed=unsqueezeView();
   try{renderer.setPixelRatio(ratio);renderer.render(scene,camera);return read(renderer.domElement);}
   finally{renderer.setPixelRatio(before);if(squeezed){guestSqueezed=squeezed;squeezeView(true);}guestFrames.request();}
+};
+// Use the studio's own geometry, never a second copy of the project. A separate
+// lens leaves OrbitControls, the phone's view offset and a focused room alone.
+window.ACS.studioAlbum=current=>{
+  const building=lastBuilding;
+  if(!model||!building||!window.ACS.memberStudio)return null;
+  const built=new THREE.Box3(),rooms=[],pools=[],obstacles=[];
+  const box=([x,z,w,d],y,h)=>new THREE.Box3(new THREE.Vector3(x,y,z),new THREE.Vector3(x+w,y+h,z+d));
+  model.updateMatrixWorld(true);
+  for(const layer of ['WALL','FLOOR','ROOF'])for(const mesh of registry[layer]?.meshes||[]){
+    if(mesh.userData.acs_approved?.site)continue;
+    const part=new THREE.Box3().setFromObject(mesh);
+    if(!part.isEmpty()&&part.distanceToPoint(bounds.c)<=bounds.r*1.5)built.union(part);
+  }
+  if(built.isEmpty()||![...built.min,...built.max].every(Number.isFinite))return null;
+  const level=building.levels?.find(l=>l.index===0)||building.levels?.find(l=>l.index>=0);
+  if(!level)return null;
+  const ground=Number.isFinite(level.elevation)?level.elevation:level.index*(Number(building.floor_height)||3.2);
+  for(const r of building.floors?.[level.template]?.rooms||[]){
+    if(!Array.isArray(r?.rect)||r.rect.length!==4||!r.rect.every(Number.isFinite))continue;
+    const kind=siteKind(r);
+    if(kind==='pool')pools.push(box(r.rect,ground,.1));
+    if(kind||['terrace','balcony','courtyard'].includes(r.role))continue;
+    const h=Number(r.wall_h)||Number(building.wall_h)||3;
+    rooms.push({level:level.index,name:[r.role,r.name].join(' '),box:box(r.rect,ground,h)});
+  }
+  if(!rooms.length)return null;
+  const site=siteBandLayout(building.site,groundRooms(building));
+  for(const pool of site?.pools||[])pools.push(box(pool.rect,ground,.1));
+  const streets=guestStreet?.layout?.streets?.map(s=>s.side)||[];
+  const gates=site?.gates||[];
+  const gate=gates.find(g=>g.side===streets[0]&&/مشاة|pedestrian/i.test(g.name))||gates.find(g=>g.side===streets[0]);
+  const front=streetFront({streets})||new THREE.Vector3(0,0,1);
+  const lens=new THREE.PerspectiveCamera(43,camera.aspect,.05,Math.max(camera.far,bounds.r*20));
+  const valid=()=>current()&&lastBuilding===building&&model&&!guestContextLost;
+  let active;
+  const views=attachAlbumViews({acsStill(ratio,read){
+    if(!valid()||renderer.xr.isPresenting||walkState.active)return null;
+    const previous={floorSel,guestCameraMode,roofViewHidden,ratio:renderer.getPixelRatio(),
+      lamp:headLamp.intensity,at:headLamp.position.clone()};
+    const highlights=scene.children.filter(m=>m.visible&&m.userData.acs_selection_highlight);
+    try{
+      for(const h of highlights)h.visible=false;
+      floorSel='all';roofViewHidden=false;guestCameraMode=active.name==='living'?'interior':'exterior';
+      updateVis();
+      headLamp.intensity=active.lamp?.intensity||0;
+      if(active.lamp)headLamp.position.copy(active.lamp.position);
+      renderer.setPixelRatio(ratio);renderer.render(scene,lens);
+      return read(renderer.domElement);
+    }finally{
+      for(const h of highlights)h.visible=true;
+      floorSel=previous.floorSel;roofViewHidden=previous.roofViewHidden;guestCameraMode=previous.guestCameraMode;
+      headLamp.intensity=previous.lamp;headLamp.position.copy(previous.at);
+      renderer.setPixelRatio(previous.ratio);updateVis();guestFrames.request();
+    }
+  }},{camera:lens,render:()=>{},prepare:view=>{active=view;},scene:()=>{
+    obstacles.length=0;
+    for(const pieces of [stagingOn&&guestStaging?.colliders,approvedShown?.pieces])for(const c of pieces||[]){
+      if(c.floor==='F'+level.index)obstacles.push({level:level.index,box:new THREE.Box3(
+        new THREE.Vector3(c.minX,c.minY,c.minZ),new THREE.Vector3(c.maxX,c.maxY,c.maxZ))});
+    }
+    return {built,front,ground,pools,rooms,obstacles,gate:gate&&box(gate.rect,ground,2.4)};
+  }});
+  return {list:()=>valid()?views.list():[],still(name,ratio,read){
+    lens.aspect=camera.aspect;
+    return valid()?views.still(name,ratio,read):null;
+  }};
 };
 window.ACS.guestSqueeze=(top,room=false)=>{
   if(room&&guestSqueezed&&!guestSqueezed.room)return 1;

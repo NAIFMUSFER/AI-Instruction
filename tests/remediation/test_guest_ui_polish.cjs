@@ -142,7 +142,7 @@ async function run(){
    assert.ok(shown.svg[0]>=shown.view[0]-1&&shown.svg[1]<=shown.view[1]+1&&shown.svg[2]>100,width+': the whole floor is in view '+JSON.stringify(shown));
    assert.ok(shown.textFits&&shown.textAbove,width+': the plan\'s note is whole and above the buttons '+JSON.stringify(shown));
    assert.match(shown.key,/^أسماء الفراغات المرقّمة \(\d+\)/,width+': one line names the key');assert.equal(shown.open,false);
-   assert.ok(/(^|· )12 الدرج المشترك( ·|$)/.test(shown.keyText),width+': the stair, numbered only on the drawing, is named in the key: '+shown.keyText);
+   assert.ok(/(^|· )S2 الدرج المشترك( ·|$)/.test(shown.keyText),width+': the stair, numbered only on the drawing, is named in the key: '+shown.keyText);
    await page.locator('#guestPlanKey summary').click();shown=await layout();
    assert.equal(shown.open,true);assert.ok(shown.svg[0]>=shown.view[0]-1&&shown.svg[1]<=shown.view[1]+1,width+': opened, the floor still fits '+JSON.stringify(shown));
    await page.locator('#guestPlanClose').click();

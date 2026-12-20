@@ -23,14 +23,16 @@ class AdmissionRejected(Exception):
 
 class AdmissionGate:
     def __init__(self, *, concurrency=16, per_minute=120, global_per_minute=1200,
-                 max_peers=4096, clock=time.monotonic):
+                 max_peers=4096, clock=time.monotonic, read_queue=96, read_timeout=3.5):
         self.concurrency, self.per_minute = concurrency, per_minute
         self.global_per_minute, self.max_peers = global_per_minute, max_peers
         self.clock, self.lock = clock, threading.Lock()
         self.peers, self.active = OrderedDict(), 0
         self.global_window, self.global_count = clock(), 0
+        self.read_queue, self.read_timeout = read_queue, read_timeout
+        self.waiting = OrderedDict()
 
-    def acquire(self, scope):
+    def acquire(self, scope, *, ticket=None):
         peer = identity(scope)
         with self.lock:
             now = self.clock()
@@ -49,10 +51,39 @@ class AdmissionGate:
             if not count:
                 self.peers.move_to_end(peer)
             self.global_count += 1
-            if self.active >= self.concurrency:
+            if self.active >= self.concurrency or (ticket is not None and self.waiting):
+                if (ticket is not None and len(self.waiting) < self.read_queue
+                        and sum(p == peer for p in self.waiting.values()) < 8):
+                    self.waiting[ticket] = peer
+                    return None
                 raise AdmissionRejected(503)
             self.active += 1
         return self.release
+
+    async def acquire_read(self, scope):
+        """Absorb short project-list bursts without recharging the rate limit.
+
+        Wait outside the thread pool. Sign-in and other operations retain
+        immediate admission and can take a free slot before a queued read.
+        """
+        ticket = object()
+        release = self.acquire(scope, ticket=ticket)
+        if release is not None:
+            return release
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self.read_timeout
+        try:
+            while True:
+                await asyncio.sleep(0.01)
+                if loop.time() >= deadline:
+                    raise AdmissionRejected(503)
+                with self.lock:
+                    if self.active < self.concurrency and next(iter(self.waiting)) is ticket:
+                        self.active += 1
+                        return self.release
+        finally:
+            with self.lock:
+                self.waiting.pop(ticket)
 
     def release(self):
         with self.lock:
@@ -73,9 +104,9 @@ def identity(scope):
 GATE = AdmissionGate()
 
 
-async def run(scope, function, *args, **kwargs):
+async def run(scope, function, *args, queue_read=False, **kwargs):
     """A cancelled HTTP task cannot release a still-running outbound slot."""
-    release = GATE.acquire(scope)
+    release = await GATE.acquire_read(scope) if queue_read else GATE.acquire(scope)
     def worker():
         try:
             return function(*args, **kwargs)

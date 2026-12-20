@@ -37,7 +37,9 @@ class Upstream:
         if method == "GET" and path.startswith("/rest/v1/acs_projects?"):
             return 200, [{"id": P, "name": "فيلا العائلة", "owner_id": UID, "created_at": "2026-12-09T00:00:00Z"}]
         if method == "GET" and path.startswith("/rest/v1/acs_project_members?"):
-            return 200, []
+            return 200, [{"user_id": UID, "role": "owner",
+                          "project": {"id": P, "name": "فيلا العائلة", "owner_id": UID,
+                                      "created_at": "2026-12-09T00:00:00Z"}}]
         raise AssertionError("unexpected call %s %s" % (method, path))
 
 

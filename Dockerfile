@@ -41,7 +41,7 @@ COPY acs_plan_integrity.py ./
 COPY acs_storey_names.py acs_flat_names.py acs_plan_voids.py acs_ensuite_repair.py ./
 # FB-35: the same free repairs on every path, each one recorded (acs_self_heal), and a lift
 # or shaft put back over its place below (acs_core_align, also a designer check).
-COPY acs_self_heal.py acs_core_align.py ./
+COPY acs_self_heal.py acs_core_align.py acs_door_junction.py ./
 # Room sizes are clear between wall faces unless the owner says centreline (owner 2026-12-01).
 COPY acs_room_dimensions.py ./
 # The scorecard reads the program registry to measure a registered industrial type
@@ -83,7 +83,7 @@ COPY acs_dwelling_zoning.py ./
 # and read by ACS against every imported design's plans.pdf and report.md.
 COPY acs_drawing_text.py acs_report_facts.py ./
 # The designer's drawing kit: uploaded to the sandbox of a session that draws with it.
-COPY acs_designer_draw.py ./
+COPY acs_designer_draw.py acs_building_booklet.py ./
 # AI photoreal stills of the 3D view (fal.ai queue; FAL_KEY in Render's environment).
 COPY acs_photoreal.py ./
 # Owner 2026-12-09: an example's ready design opens free in an empty project (no provider call, no job).

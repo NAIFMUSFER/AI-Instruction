@@ -599,5 +599,82 @@ class Page(unittest.TestCase):
             self.assertNotRegex(line.replace('ACS', ''), LATIN, line)
 
 
+
+class BedroomDoorJunction(Store):
+    """The 20 × 25 villa had a 95 cm leaf split by the landing's end wall."""
+
+    def setUp(self):
+        super().setUp()
+        import acs_door_junction as junction
+        self.junction = junction
+        self.leaf = {'id': 'bed-door', 'edge': 'E', 'offset': 1.25, 'width': .95, 'height': 2.2}
+        self.bed = {'id': 'bed', 'role': 'bedroom', 'rect': [2, 10, 5.5, 4], 'name': 'غرفة نوم',
+                    'doors': [self.leaf], 'windows': []}
+        self.hall = {'id': 'landing', 'role': 'lobby', 'rect': [7.5, 11, 3.5, 3], 'doors': [], 'windows': []}
+        self.model = {'wall_t': .2, 'levels': [{'index': 0, 'template': 'level'}],
+                      'floors': {'level': {'rooms': [self.bed, self.hall]}}}
+
+    def test_prior_reviews_stay_frozen_but_new_designer_drafts_are_repaired(self):
+        from acs_plan_bridge import existing_geometry_verifier
+        self.model.update(meta={'type': 'villa'}, site={'w': 20, 'd': 25},
+                          floor_height=3.2, wall_h=3.0)
+        self.hall['doors'] = [dict(self.leaf, id='entry', edge='E', offset=1.5)]
+        self.bed['windows'] = [dict(self.leaf, id='window', edge='W', sill=.8, height=1.2)]
+        supplied = D.normalise_building(copy.deepcopy(self.model))
+        before = existing_geometry_verifier(supplied)
+        self.assertNotIn(self.junction.CODE, [i['code'] for i in before['issues'] + before['advisories']])
+        fresh = self.junction.start_review(supplied)
+        self.assertIn(self.junction.CODE, [i['code'] for i in existing_geometry_verifier(fresh)['issues']])
+        self.assertEqual(existing_geometry_verifier(supplied), before)
+        self.assertFalse(self.junction.enabled(DW._without_authority(copy.deepcopy(fresh))))
+        rid = DW.admit(self.store, PROJECT, ACTOR, {'id': DESIGN_JOB, 'expected_head': None,
+                       'resume_command': {'brief': 'فيلا سكنية', 'requirements': []}}, supplied)
+        saved = self.saved(rid)
+        self.assertTrue(self.junction.enabled(saved))
+        self.assertFalse(self.junction.findings(saved))
+        self.assertIn('door_junction', [r['step'] for r in SH.rows(saved)])
+
+    def test_unpaired_bedroom_leaf_clears_the_finished_wall_and_stays_on_its_hall(self):
+        original = copy.deepcopy(self.model)
+        self.assertEqual([r['room_ref'] for r in self.junction.findings(self.model)], [['level', 'bed']])
+        fixed, notes = self.junction.slide(self.model, [], '')
+        self.assertEqual(self.model, original)
+        self.assertEqual(len(notes), 1)
+        leaf = fixed['floors']['level']['rooms'][0]['doors'][0]
+        self.assertEqual(leaf, dict(self.leaf, offset=1.625))
+        self.assertGreater(10 + leaf['offset'] - .95 / 2, 11 + .1)
+        self.assertEqual(self.junction.findings(fixed), [])
+        self.assertIs(self.junction.slide(fixed, [], '')[0], fixed)
+
+    def test_95cm_leaf_just_clipping_a_20cm_wall_keeps_both_sides_aligned(self):
+        self.leaf['offset'] = 1.55
+        self.hall['doors'] = [dict(self.leaf, edge='W', id='other', offset=.55)]
+        fixed, notes = self.junction.slide(self.model, [], '')
+        self.assertEqual(len(notes), 1)
+        bed, hall = fixed['floors']['level']['rooms']
+        self.assertEqual(10 + bed['doors'][0]['offset'], 11 + hall['doors'][0]['offset'])
+        self.assertEqual(hall['doors'][0]['width'], .95)
+        self.assertEqual(self.junction.findings(fixed), [])
+
+    def test_no_slide_into_another_opening_furniture_or_a_locked_room(self):
+        for name in ('bed', 'landing'):
+            self.assertIs(self.junction.slide(self.model, [], '', locked=(('level', name),))[0], self.model)
+        self.hall['windows'] = [dict(self.leaf, edge='W', offset=1.2, width=.4)]
+        self.assertIs(self.junction.slide(self.model, [], '')[0], self.model)
+        self.hall['windows'] = []
+        self.bed['objects'] = [dict(kind='desk', x=5.1, z=2, w=.5, d=.5)]
+        self.assertIs(self.junction.slide(self.model, [], '')[0], self.model)
+
+    def test_open_passage_open_zone_and_too_short_run(self):
+        self.hall['rect'][3] = 1.
+        self.assertTrue(self.junction.findings(self.model))
+        self.assertIs(self.junction.slide(self.model, [], '')[0], self.model)
+        self.leaf['kind'] = 'opening'
+        self.assertFalse(self.junction.findings(self.model))
+        self.leaf.pop('kind')
+        self.hall['walls'] = ['W']
+        self.assertFalse(self.junction.findings(self.model))
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

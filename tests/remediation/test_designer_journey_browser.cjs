@@ -481,10 +481,13 @@ async function journey(page,width,actions){
  // 2. The designer's deliverables, without ACS's own checks or the agent's scripts.
  await page.locator('#cwDesignFiles').waitFor({state:'visible'});
  await page.waitForFunction(()=>document.querySelectorAll('#cwDesignFileList button').length>=8);
- // QA 2026-11-29: «صورة view_1», «صورة plan_L0», «نموذج المبنى JSON». The renders are
- // named by what they show (plans first), and the JSON is for the engineer view.
- assert.deepEqual(await page.locator('#cwDesignFileList > button').allTextContents(),
-  ['المخططات PDF','المجسم GLB','عرض المجسّم هنا','تقرير التصميم','مخطط الدور الأرضي (صورة)','مقطع 1','منظور 1','بديل: مخطط الدور الأرضي (صورة)']);
+ const ownerActions=['تنزيل كتيّب البناء PDF','عرض المجسّم هنا'];
+ const originals=['المخططات PDF','المجسم GLB','تقرير التصميم','مخطط الدور الأرضي (صورة)','مقطع 1','منظور 1','بديل: مخطط الدور الأرضي (صورة)','ملف المبنى'];
+ const booklet=page.locator('#cwDesignerBooklet');
+ assert.deepEqual(await page.locator('#cwDesignFileList > button').allTextContents(),ownerActions);
+ assert.equal(await booklet.isVisible(),true);
+ assert.equal(await fits(page),true,'the two actions and disclosure fit');
+ assert.ok(!actions.includes('designer_booklet'),'no eager booklet request');
  // Final audit 2026-12-11 (P2-4): the start card promises a section; step 4 says where the designer's is.
  assert.equal(await page.locator('#cwSectionsNote').textContent(),'المقاطع والواجهات: لا تشملها هذه الملفات بعد؛ مقاطع المصمم وواجهاته (لم نراجعها) في «ملفات التصميم».');
  // Round 5 (2026-12-07): the report names «ملف المبنى», «برنامج الطلب» and «ملف الفحوص»; the
@@ -492,8 +495,9 @@ async function journey(page,width,actions){
  const data=page.locator('#cwDesignFileList details.cw-design-data');
  assert.equal(await data.locator('summary').textContent(),'ملفات للمهندس');
  assert.equal(await data.evaluate(d=>d.open),false,'closed in the owner view');
- assert.deepEqual(await data.locator('button').allTextContents(),['ملف المبنى'],'the building file this design delivered');
- assert.ok(!/[A-Za-z]/.test(await data.textContent()),'in plain Arabic: '+await data.textContent());
+ assert.deepEqual(await data.locator('button').allTextContents(),originals,'all original files are kept');
+ assert.equal(await data.locator('button:visible').count(),0,'no individual file competes with the booklet');
+ assert.ok(!/\.json|\.md/.test(await data.textContent()),'no technical filenames in the owner view');
  // Launch test 2026-12-06 (L3-15): two sets of files (these, and the approved ones of step ٤) and
  // nothing said which is the reference. This one says the approved set is.
  assert.equal(await page.locator('#cwDesignFilesRef').textContent(),'المرجع بعد الاعتماد هو «مخططات نسختك» في الخطوة 4، لأنها تُرسم من النسخة التي راجعتها واعتمدتها نفسها.');
@@ -523,16 +527,21 @@ async function journey(page,width,actions){
    await page.waitForFunction(()=>{const b=document.querySelector('#cwDesignFileList button[data-retry="design-files"]');return b&&!b.disabled;});
    assert.equal(asked,first+1,'one press asks once');
    refuse=false;await retry.click();await askedReaches(first+2);
-   await page.waitForFunction(()=>document.querySelectorAll('#cwDesignFileList > button').length>=8);
+   await booklet.waitFor({state:'visible'});
    assert.equal(await retry.count(),0,'the retry goes once the files show');
-   assert.deepEqual(await page.locator('#cwDesignFileList > button').allTextContents(),
-    ['المخططات PDF','المجسم GLB','عرض المجسّم هنا','تقرير التصميم','مخطط الدور الأرضي (صورة)','مقطع 1','منظور 1','بديل: مخطط الدور الأرضي (صورة)'],'the same files as before the outage');
+   assert.deepEqual(await page.locator('#cwDesignFileList > button').allTextContents(),ownerActions);
+   assert.deepEqual(await data.locator('button').allTextContents(),originals,'the same files as before the outage');
   }finally{await page.unroute('**/workspace',refuseFiles);}
  }
  if(width===393&&SHOTS){
   await page.locator('#cwDesignFiles').scrollIntoViewIfNeeded();
   fs.mkdirSync(SHOTS,{recursive:true});await page.locator('#cwDesignFiles').screenshot({path:path.join(SHOTS,'design-files-393.png')});
  }
+ // Cancelling the booklet does not send a request or waive consent for the individual files.
+ await booklet.click();await sayConcept(page,true);
+ await statusHas(page,'لم يُنزَّل الملف.');
+ assert.ok(!actions.includes('designer_booklet'));
+ await data.locator('summary').click();
  // The report opens as text on the page: headings, a list and a table, no Markdown marks.
  await page.locator('#cwDesignFileList button').filter({hasText:'تقرير التصميم'}).click();
  await page.locator('#cwReportViewer').waitFor({state:'visible'});
@@ -565,7 +574,10 @@ async function journey(page,width,actions){
  // The engineer view adds the JSON and the report as written.
  await page.evaluate(()=>{document.querySelector('#cwMore').open=true;});
  await page.locator('#cwEngineerIds').check();
- await page.waitForFunction(()=>[...document.querySelectorAll('#cwDesignFileList details.cw-design-data[open] button')].some(b=>b.textContent==='ملف المبنى · building.json'));
+ await page.waitForFunction(()=>[...document.querySelectorAll('#cwDesignFileList details.cw-design-data button')].some(b=>b.textContent==='ملف المبنى · building.json'));
+ assert.equal(await data.evaluate(d=>d.open),false,'technical file names do not expand all downloads');
+ await data.locator('summary').click();
+ await data.locator('button').filter({hasText:'ملف المبنى · building.json'}).waitFor({state:'visible'});
  await page.locator('#cwEngineerIds').uncheck();
  await page.waitForFunction(()=>![...document.querySelectorAll('#cwDesignFileList button')].some(b=>/json/i.test(b.textContent)));
  {const json=page.waitForEvent('download');await page.locator('#cwDesignFileList details.cw-design-data summary').click();
@@ -596,6 +608,35 @@ async function journey(page,width,actions){
  await statusHas(page,'نُزّل الملف');
  assert.ok(((await designObjects()).reads[folder+'file_pdf0000001']||0)>(fromStorage[folder+'file_pdf0000001']||0),'the PDF came from storage');
  assert.equal((await providerReads()).file_pdf0000001,fromProvider.file_pdf0000001,'the provider was not asked for the PDF');
+ // The fixture's original PDF intentionally contains only its marker above.
+ // Stub just the booklet to test download, freshness and an unavailable release.
+ {
+  const sent=[];
+  const reply=async route=>{
+   if(!isWorkspace(route.request(),'designer_booklet'))return route.fallback();
+   sent.push(route.request().postDataJSON());
+   const body=sent.length===1?{ok:false,error:{code:'UNKNOWN_ACTION'}}:
+     {ok:true,name:'booklet.pdf',data_base64:Buffer.from('%PDF-1.7\n'+sent.length+'\n%%EOF').toString('base64')};
+   return route.fulfill({status:body.ok?200:400,headers:{'access-control-allow-origin':ORIGIN,'access-control-allow-credentials':'true'},json:body});
+  };
+  await page.route('**/workspace',reply);
+  try{
+   await data.locator('summary').click();
+   assert.equal(await data.evaluate(d=>d.open),false);
+   await booklet.click();await statusHas(page,'تعذّر إعداد الكتيّب الآن');
+   assert.equal(await data.evaluate(d=>d.open),true,'originals immediately accessible on failure');
+   assert.equal(await booklet.isEnabled(),true);
+   for(const attempt of [2,3]){
+    const take=page.waitForEvent('download');
+    await booklet.click();
+    const file=await take;
+    assert.match(file.suggestedFilename(),new RegExp('^ACS-tsmim-kaml-'+width+'-V\\d+-designer-booklet\\.pdf$'));
+    assert.equal(fs.readFileSync(await file.path(),'latin1'),'%PDF-1.7\n'+attempt+'\n%%EOF');
+    await statusHas(page,'نُزّل كتيّب البناء.');
+   }
+   assert.deepEqual(sent,Array.from({length:3},()=>({action:'designer_booklet',job_id:job.id})));
+  }finally{await page.unroute('**/workspace',reply);}
+ }
  // QA 2026-11-29: after a command (approval, a lock, a resize) the «متقدم» toggle read
  // «إخفاء التوليد السريع» over a closed section. It is opened here and checked after the approval.
  await page.locator('[data-step="1"]').click();
@@ -889,6 +930,7 @@ async function filesDisagree(page){
  assert.equal(await page.locator('#cwDesignNotices').getAttribute('role'),'note');
  assert.equal(await fits(page),true,'the notice fits at 393px');
  if(SHOTS){await page.locator('#cwDesignFiles').scrollIntoViewIfNeeded();await page.locator('#cwDesignFiles').screenshot({path:path.join(SHOTS,'design-notices-393.png')});}
+ await page.locator('#cwDesignFileList details.cw-design-data summary').click();
  // The report opens with ACS's notice and each difference, then the designer's report as written.
  mark('files disagree: the report');
  await page.locator('#cwDesignFileList button').filter({hasText:'تقرير التصميم'}).click();

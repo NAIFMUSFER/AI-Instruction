@@ -1519,6 +1519,9 @@ def existing_geometry_verifier(building: dict) -> dict:
         else:
             coded += access
         coded += opening_collisions(building)
+        import acs_door_junction as junction
+        if not transcription and junction.enabled(building):
+            coded += junction.findings(building)
     # Vertical circulation is verified between occupied storeys. An explicit roof
     # level is an unoccupied deck: it needs no stair core to be a valid concept,
     # and nothing here claims that the roof is accessible.

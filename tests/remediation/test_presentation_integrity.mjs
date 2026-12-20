@@ -28,6 +28,46 @@ import {gradeLevel,siteBandLayout} from '../../public/app/core/site-plan.mjs';
 }
 console.log('PASS optional board furniture excludes reference and furnished plans and keeps the camera clear');
 
+{
+  // Upstairs twin room. Both old positions clear the cupboard's footprint,
+  // but its near side hid most of one bed and half the window from angle B.
+  const beds=[.875,4.475].map(x=>({kind:'bed_single',x,z:1.425,w:1.05,d:2.05,h:.5}));
+  const cabinet={kind:'wardrobe',x:2.4,z:3.45,w:2.5,d:.6,h:2.3};
+  const room={rect:[2,6,5.5,4],centred:true,objects:[...beds,cabinet]};
+  const before=structuredClone(room),box=new T.Box3(new T.Vector3(3.15,0,9.15),new T.Vector3(5.65,2.3,9.75));
+  const blocked=({pos,center})=>{
+    const camera=new T.PerspectiveCamera(57,1440/960,.06,2000);
+    camera.position.set(pos[0],1.5,pos[1]);camera.lookAt(center[0],1.5,center[1]);camera.updateMatrixWorld();
+    const ray=new T.Raycaster();
+    let hits=0;
+    for(let i=-100;i<=100;i++){
+      ray.setFromCamera(new T.Vector2(i/100,0),camera);
+      if(ray.ray.intersectsBox(box))hits++;
+    }
+    return hits;
+  };
+  const low={...room,objects:[...beds,{...cabinet,h:.9}]};
+  const rotated={...room,objects:[...beds,{...cabinet,w:.6,d:2.5,rot:90}]};
+  const stage={colliders:[{floor:'F1',kind:'wardrobe',minY:3.2,maxY:5.5,minX:3.15,maxX:5.65,minZ:9.15,maxZ:9.75}]};
+  const angles=[];
+  for(const angle of ['A','B']){
+    const old=roomCamera(low,angle),view=roomCamera(room,angle);
+    assert.deepEqual(old.pos,angle==='A'?[6.84,9.52]:[2.66,9.52],'low pieces keep the clear original angle');
+    assert.ok(blocked(old)>70,'raising the same cabinet blocks the old view');
+    assert.equal(blocked(view),0,'no near wardrobe panel across the frame');
+    assert.deepEqual(view.center,old.center,'keep the bed or room centre as the subject');
+    assert.ok(view.pos[1]>8.6&&view.pos[1]<9,'stand in the aisle facing the beds');
+    assert.deepEqual(roomCamera(rotated,angle),view);
+    const emptyAisle={...room,objects:beds};
+    assert.deepEqual(roomCamera(emptyAisle,angle,stage,1,3.2),view,'use the elevated preview colliders');
+    assert.deepEqual(roomCamera(emptyAisle,angle,stage,0,0),roomCamera(emptyAisle,angle),'ignore another floor');
+    angles.push(view.pos);
+  }
+  assert.ok(angles[0][0]-angles[1][0]>1,'two distinct directions');
+  assert.deepEqual(room,before,'recorded furniture remains in place');
+}
+console.log('PASS both twin-room angles clear the wardrobe and preserve the bed positions');
+
 const anchors=[
   {x:100,y:100,number:'01',radius:18},
   {x:100,y:100,number:'02',radius:13},

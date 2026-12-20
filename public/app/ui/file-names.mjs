@@ -169,7 +169,7 @@ export function designerFileName({name,version=null,project='',arabic=keepsArabi
 
 // The designer's own file names (acs_designer_draw: plans, model, report, program,
 // building, site_plan, plan_L0, section_1, view_1) in Arabic; any other name is kept.
-const DESIGNER_FILES={plans:'المخططات',model:'المجسم',report:'التقرير',program:'برنامج-المشروع',building:'نموذج-المبنى',site_plan:'مخطط-الموقع'};
+const DESIGNER_FILES={booklet:'كتيّب-البناء',plans:'المخططات',model:'المجسم',report:'التقرير',program:'برنامج-المشروع',building:'نموذج-المبنى',site_plan:'مخطط-الموقع'};
 export function designerWhat(stem){
   const base=String(stem??'').replace(/^.*\//,'').toLowerCase();
   if(Object.hasOwn(DESIGNER_FILES,base))return DESIGNER_FILES[base];

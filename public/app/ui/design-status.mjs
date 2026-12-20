@@ -73,7 +73,7 @@ export function pollDelay(job,hidden=false,now=Date.now()){
 
 // How long one workspace call may take. A file is read whole; a design's start opens
 // the designer's session before the server answers (audit UXD-13: 20 s was too short).
-export const callTimeout=action=>action==='artifact'||action==='designer_file'?90000:action==='design'?60000:20000;
+export const callTimeout=action=>action==='artifact'||action==='designer_file'||action==='designer_booklet'?90000:action==='design'?60000:20000;
 
 // Audit FA-10: the job key this browser's tabs share is cleared only while it still
 // names this tab's job; another tab may have written its own job there since.
