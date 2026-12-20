@@ -80,6 +80,13 @@ def store_for(query, actor):
         assert method == "POST" and KEY not in url and KEY not in str(headers)
         assert headers["Authorization"] == "Bearer synthetic"
         name = url.split("/")[-1]
+        if name in {"acs_project_tester", "acs_project_tester_unlimited"}:
+            # The self RPC receives no actor ID and PostgREST returns JSON
+            # booleans, not the t/f spelling of a raw psql column.
+            assert json.loads(body) == {}
+            result = query(M.as_user(actor, f"select to_json(public.{name}());"))
+            assert result in {"true", "false"}
+            return 200, result.encode()
         assert name in {"acs_server_start_job", "acs_server_patch_job", "acs_server_plan_write",
                         "acs_server_design_usage"}
         payload = json.loads(body)

@@ -69,3 +69,7 @@ class PilotDesignerStart(unittest.TestCase):
         with patch.dict("os.environ", ACS_DESIGNER_USER_IDS=ACTOR):
             self.assertTrue(DW.design_trial_exempt(None, ACTOR))
             self.assertTrue(DW.SPEND.team(ACTOR))
+
+
+if __name__ == "__main__":
+    unittest.main()
