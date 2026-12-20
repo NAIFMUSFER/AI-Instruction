@@ -2231,7 +2231,7 @@ window.ACS.openPresentationBoard=options=>openPresentationBoard(window.ACS,optio
     updateVis();
     if(!illustration&&!approvedShown){
       const y=Number.isFinite(level.elevation)?level.elevation:level.index===0?0:level.index*lastBuilding.floor_height;
-      if(Number.isFinite(y))detail=boardFurnishings(level,rows,y,registry.FURN?.meshes||[],createStaging);
+      if(Number.isFinite(y))detail=boardFurnishings(level,rows,y,registry.FURN?.meshes||[],createStaging,registry.OBJ?.meshes||[]);
       if(detail)scene.add(detail.group);
     }
     return boardShot(THREE,scene,renderer,lastBuilding,...args);
