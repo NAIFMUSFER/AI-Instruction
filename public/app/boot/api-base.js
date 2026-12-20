@@ -10,11 +10,10 @@
      (acs_understand_api._DEFAULT_ORIGIN). نسخ المعاينة في Netlify
      (*--…netlify.app) تُحجب عن خدمة الحسابات، فتحيل boot/engine-guard.js
      تسجيل الدخول منها إلى هذا العنوان. */
-  var OFFICIAL_ORIGIN = "https://naifmusfer.com";
-  /* عنوانان رسميان آخران للموقع نفسه: www (يحيله Netlify إلى النطاق الأساسي)
-     وعنوان Netlify الأصلي الذي يبقى يعمل. يسمح الخادم بالثلاثة
-     (ACS_ALLOWED_ORIGINS). */
-  var OTHER_OFFICIAL_ORIGINS = ["https://www.naifmusfer.com", "https://sprightly-selkie-d906c3.netlify.app"];
+  var OFFICIAL_ORIGIN = "https://acscube.com";
+  /* عناوين الموقع الإضافية تطابق ACS_ALLOWED_ORIGINS، دون نطاقات المعاينة. */
+  var OTHER_OFFICIAL_ORIGINS = ["https://www.acscube.com", "https://sprightly-selkie-d906c3.netlify.app",
+                                "https://naifmusfer.com", "https://www.naifmusfer.com"];
 
   function norm(u){ return String(u||"").trim().replace(/\/+$/,""); }
 

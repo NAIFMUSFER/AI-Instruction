@@ -11,4 +11,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://naifmusfer.com/sitemap.xml
+Sitemap: https://acscube.com/sitemap.xml

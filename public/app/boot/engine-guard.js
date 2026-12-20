@@ -345,6 +345,7 @@
     if(link)link.setAttribute("href",officialSignin);
     if(notice)notice.hidden=false;
   }
+  var googleAlias="https://sprightly-selkie-d906c3.netlify.app";
   async function startGoogle(){
     if(busy||(mode!=="signin"&&mode!=="signup"))return;
     if(officialSignin){openOfficialSite();return;}
@@ -363,6 +364,14 @@
       if(!pendingGoogle())throw error("اسمح بتخزين بيانات الموقع ثم حاول مرة أخرى.","GOOGLE_STORAGE_UNAVAILABLE");
       var out=await acsFetchJSON("/v1/auth/google/start",{code_challenge:challenge});
       if(epoch!==sessionEpoch){forgetGoogle();return;}
+      if(out.google_entry==="netlify"&&location.origin!==googleAlias&&
+          Array.isArray(window.ACS_API.officialOrigins)&&window.ACS_API.officialOrigins.includes(googleAlias)){
+        // Discard this proof. Start a new flow on the registered callback
+        // origin. No form field, query, token or proof travels with the user.
+        forgetGoogle();
+        location.assign(googleAlias+"/?signin=1&start_google=1");googleNavigation=true;
+        return;
+      }
       var callback=new URL(out.redirect_to), dest=new URL(out.url);
       if(callback.protocol!=="https:"||callback.origin!==location.origin||callback.search||callback.hash){
         throw error("افتح الموقع الرسمي لـ ACS لإكمال الدخول باستخدام Google.","GOOGLE_CALLBACK_ORIGIN");
@@ -639,6 +648,12 @@
       }
     });
     if(officialSignin)showOfficialSite();
+    else if(location.origin===googleAlias&&location.search==="?signin=1&start_google=1"&&
+            !location.hash&&!googleCallback&&!callbackHash&&!hasStoredKey(SESSION_KEY)&&
+            !hasStoredKey(RECOVERY_KEY)&&!pendingGoogle()){
+      history.replaceState(null,"","/?signin=1");
+      return startGoogle();
+    }
     else acceptEmailCallback();
   }
   function storageScope(){

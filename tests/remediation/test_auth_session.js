@@ -178,6 +178,24 @@ async function test(name,fn){await fn();passed++;console.log('PASS '+name);}
     const h=harness(()=>response({project:{id:'project-a'},user:{id:'user-a'}}),session(),'acs.example.test','',{search:''});
     h.init();await settle();assert.equal(h.entered[0].mode,'supabase');assert.equal(h.calls.length,1);
   });
+  await test('a domain migration starts a fresh Google flow on the pinned alias with no secrets in transit',async()=>{
+    const site='https://acscube.com', host='sprightly-selkie-d906c3.netlify.app', alias='https://'+host;
+    const options={officialOrigin:site,officialOrigins:[site,alias]};
+    const h=harness(()=>response({google_entry:'netlify',url:'https://untrusted.invalid/'}),null,'acscube.com','',
+      {...options,search:'?signin=1&example=private'});
+    h.init();h.el('lgEmail').value='fixture@example.test';
+    await h.el('acsAuthGoogle').emit('click');
+    assert.deepEqual(h.navigations,[alias+'/?signin=1&start_google=1']);
+    assert.equal(h.tab.has(GOOGLE),false);
+    const g=harness((path,opts)=>googleStart(opts,alias+'/'),null,host,'',{...options,search:'?signin=1&start_google=1'});
+    await g.init();
+    assert.equal(g.ctx.location.search,'?signin=1');
+    assert.equal(g.calls.length,1);
+    assert.notEqual(JSON.parse(h.calls[0].opts.body).code_challenge,JSON.parse(g.calls[0].opts.body).code_challenge);
+    assert.equal(JSON.parse(g.tab.get(GOOGLE)).redirect_to,alias+'/');
+    const loop=harness(()=>response({google_entry:'netlify'}),null,host,'',options);
+    loop.init();await loop.el('acsAuthGoogle').emit('click');assert.deepEqual(loop.navigations,[]);
+  });
   await test('Google uses a fresh PKCE proof and recovers from browser Back',async()=>{
     const h=harness((path,opts)=>{assert.equal(path,'/v1/auth/google/start');return googleStart(opts);});h.init();
     h.el('lgPassword').value='existing-password';
@@ -573,16 +591,14 @@ async function test(name,fn){await fn();passed++;console.log('PASS '+name);}
     assert.equal(p.el('acsAuthOfficialLink').getAttribute('href'),OFFICIAL+'/?signin=1');
     assert.equal(p.calls.length,0);
   });
-  // boot/api-base.js as shipped: the owner's domain is the primary address, and the
-  // Netlify address keeps serving the same site as an official address. Sign-in on
-  // either talks to the account service; a Netlify branch copy goes to the owner's domain.
-  await test('shipped addresses: the owner domain is primary and the Netlify address stays official',async()=>{
+  await test('shipped aliases keep sign-in on the same host and previews point to the existing primary',async()=>{
     const boot={window:{},URL};
     vm.runInNewContext(fs.readFileSync('public/app/boot/api-base.js','utf8'),boot);
-    const api=boot.window.ACS_API, PRIMARY='https://naifmusfer.com', NETLIFY='sprightly-selkie-d906c3.netlify.app';
+    const api=boot.window.ACS_API, PRIMARY='https://acscube.com', NETLIFY='sprightly-selkie-d906c3.netlify.app';
     assert.equal(api.officialOrigin,PRIMARY);
-    assert.deepEqual(Array.from(api.officialOrigins),[PRIMARY,'https://www.naifmusfer.com','https://'+NETLIFY]);
-    for(const host of ['naifmusfer.com',NETLIFY]){
+    const hosts=['acscube.com','www.acscube.com',NETLIFY,'naifmusfer.com','www.naifmusfer.com'];
+    assert.deepEqual(Array.from(api.officialOrigins),hosts.map(host=>'https://'+host));
+    for(const host of hosts){
       const h=harness(path=>path==='/v1/auth/signin'?response(session()):problem('NOPE',404),null,host,'',{api});
       h.init();await settle();
       assert.equal(h.el('acsAuthOfficialLink').getAttribute('href'),undefined,'no official-site notice on '+host);
@@ -591,11 +607,13 @@ async function test(name,fn){await fn();passed++;console.log('PASS '+name);}
       assert.ok(h.calls.some(c=>new URL(c.url).pathname==='/v1/auth/signin'),'the account service is called from '+host);
       assert.equal(h.navigations.length,0,'nothing leaves '+host);
     }
-    const p=harness(()=>{throw Error('a Netlify branch copy must not call account services');},null,'main--'+NETLIFY,'',{api});
-    p.init();await settle();
-    assert.equal(p.el('acsAuthOfficial').hidden,false);
-    assert.equal(p.el('acsAuthOfficialLink').getAttribute('href'),PRIMARY+'/?signin=1');
-    assert.equal(p.calls.length,0);
+    for(const host of ['main--'+NETLIFY,'preview.naifmusfer.com','naifmusfer.com.invalid','naifmusfer.com:8443']){
+      const p=harness(()=>{throw Error('unexpected account request from '+host);},null,host,'',{api});
+      p.init();await settle();
+      assert.equal(p.el('acsAuthOfficial').hidden,false);
+      assert.equal(p.el('acsAuthOfficialLink').getAttribute('href'),PRIMARY+'/?signin=1');
+      assert.equal(p.calls.length,0);
+    }
   });
   await test('a preview copy uses no Google return, pending proof or stored session',async()=>{
     const h=harness(()=>{throw Error('no account request from a preview copy');},session({expires_at:1}),PREVIEW,'',

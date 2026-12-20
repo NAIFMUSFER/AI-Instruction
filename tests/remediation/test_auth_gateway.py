@@ -35,6 +35,22 @@ class AuthGatewayTests(unittest.TestCase):
             'scopes': ['openid email profile'], 'prompt': ['select_account']})
         self.assertNotIn('code_verifier', result['url'])
 
+    def test_domain_migration_starts_google_only_on_an_official_callback_origin(self):
+        site = 'https://acscube.com'
+        alias = 'https://sprightly-selkie-d906c3.netlify.app'
+        body = {'code_challenge': 'a' * 43, 'google_entry': 'untrusted'}
+        with patch.dict(G.os.environ, {'ACS_AUTH_SUPABASE_URL': 'https://fixture.supabase.co',
+                                       'ACS_GOOGLE_USE_NETLIFY': '1'}), \
+                patch.object(G, 'OFFICIAL_ORIGINS', (site, alias)), \
+                patch.object(G, '_request', return_value=(200, {'external': {'google': True}})) as request:
+            self.assertEqual(G._google_start(body, origin=site), (200, {'google_entry': 'netlify'}))
+            request.assert_not_called()
+            self.assertEqual(G._google_start(body, origin=alias)[1]['redirect_to'], alias + '/')
+            with patch.object(G, 'OFFICIAL_ORIGINS', (site,)):
+                self.assertEqual(G._google_start(body, origin=site)[1]['redirect_to'], site + '/')
+            with patch.dict(G.os.environ, {'ACS_GOOGLE_USE_NETLIFY': '0'}):
+                self.assertEqual(G._google_start(body, origin=site)[1]['redirect_to'], site + '/')
+
     def test_google_start_handles_unavailable_provider_without_redirecting(self):
         with patch.dict(G.os.environ, {'ACS_AUTH_SUPABASE_URL': 'https://fixture.supabase.co'}):
             for settings in [{}, {'external': {'google': False}}]:
@@ -154,6 +170,7 @@ class AuthGatewayTests(unittest.TestCase):
                         'headers': [(b'origin', o.encode()) for o in origins]}
             self.assertEqual(G._request_origin(scope(own)), own)
             self.assertEqual(G._request_origin(scope(own + '/')), own)
+            self.assertIsNone(G._request_origin(scope('https://naifmusfer.com')), 'an explicit allow-list replaces defaults')
             self.assertIsNone(G._request_origin(scope('https://untrusted.invalid')))
             self.assertIsNone(G._request_origin(scope(own, other)), 'two Origin headers choose nothing')
             self.assertIsNone(G._request_origin(scope()))
@@ -178,31 +195,37 @@ class AuthGatewayTests(unittest.TestCase):
         # The owner's domain is the site's primary address.
         with patch.dict(G.os.environ, {'ACS_AUTH_SITE_URL': ''}):
             query = G.urllib.parse.parse_qs(G._email_redirect()[1:])
-        self.assertEqual(query, {'redirect_to': ['https://naifmusfer.com/']})
+        self.assertEqual(query, {'redirect_to': ['https://acscube.com/']})
 
-    def test_the_owner_domain_is_primary_and_the_netlify_address_stays_official(self):
+    def test_official_aliases_keep_same_origin_callbacks_and_the_existing_primary(self):
         # The server's default allow-list, evaluated from acs_understand_api's own
-        # assignments (this suite runs without FastAPI): the owner's domain first,
-        # then www and the Netlify address, which keeps serving the same site.
-        src = (Path(__file__).resolve().parents[2] / 'acs_understand_api.py').read_text(encoding='utf-8')
+        # assignments (this suite runs without FastAPI).
+        root = Path(__file__).resolve().parents[2]
+        src = (root / 'acs_understand_api.py').read_text(encoding='utf-8')
         wanted = {'_DEFAULT_ORIGIN', '_DEFAULT_ORIGINS'}
         body = [node for node in ast.parse(src).body if isinstance(node, ast.Assign)
                 and any(isinstance(t, ast.Name) and t.id in wanted for t in node.targets)]
         defaults = {}
         exec(compile(ast.Module(body=body, type_ignores=[]), 'acs_understand_api.py', 'exec'), {'__builtins__': {}}, defaults)
-        primary, www, netlify = 'https://naifmusfer.com', 'https://www.naifmusfer.com', 'https://sprightly-selkie-d906c3.netlify.app'
+        primary, www, netlify = 'https://acscube.com', 'https://www.acscube.com', 'https://sprightly-selkie-d906c3.netlify.app'
+        official = [primary, www, netlify, 'https://naifmusfer.com', 'https://www.naifmusfer.com']
         self.assertEqual(defaults['_DEFAULT_ORIGIN'], primary)
-        self.assertEqual(defaults['_DEFAULT_ORIGINS'].split(','), [primary, www, netlify])
+        self.assertEqual(defaults['_DEFAULT_ORIGINS'].split(','), official)
+        render = ' '.join((root / 'render.yaml').read_text(encoding='utf-8').split())
+        self.assertIn('key: ACS_ALLOWED_ORIGINS value: "' + ','.join(official) + '"', render)
+        self.assertIn('ACS_ALLOWED_ORIGINS=' + ','.join(official), (root / '.env.example').read_text(encoding='utf-8').splitlines())
         saved = G.OFFICIAL_ORIGINS
         try:
             G.set_official_origins(defaults['_DEFAULT_ORIGINS'].split(','))
             env = {'ACS_AUTH_SUPABASE_URL': 'https://fixture.supabase.co', 'ACS_AUTH_SITE_URL': ''}
             with patch.dict(G.os.environ, env), patch.object(G, '_request', return_value=(200, {'external': {'google': True}})):
-                for origin, expected in [(None, primary + '/'), (primary, primary + '/'), (www, www + '/'),
-                                         (netlify, netlify + '/'),
-                                         ('https://main--sprightly-selkie-d906c3.netlify.app', primary + '/')]:
+                others = [None, 'https://main--sprightly-selkie-d906c3.netlify.app', 'http://acscube.com',
+                          'https://preview.acscube.com', 'https://acscube.com.invalid', 'https://acscube.com:8443']
+                for origin in official + others:
+                    expected = (origin if origin in official else primary) + '/'
                     status, result = G._google_start({'code_challenge': 'a' * 43}, origin=origin)
                     self.assertEqual((status, result['redirect_to']), (200, expected), origin)
+                    self.assertEqual(G.urllib.parse.parse_qs(G._email_redirect(origin)[1:]), {'redirect_to': [expected]})
         finally:
             G.OFFICIAL_ORIGINS = saved
 

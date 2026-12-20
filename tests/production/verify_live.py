@@ -73,7 +73,7 @@ SHELL_MAX_BYTES = 200000
 #   render.yaml                      → ACS_ALLOWED_ORIGINS = نطاق المالك أولاً
 #   acs_understand_api._DEFAULT_ORIGIN → نطاق المالك، عنوان الموقع الأساسي
 #   public/index.html CONFIGURED_BASE → نطاق Render
-DEFAULT_FRONTEND = "https://naifmusfer.com"
+DEFAULT_FRONTEND = "https://acscube.com"
 DEFAULT_BACKEND = "https://acs-engine.onrender.com"
 
 PASS = "PASS"

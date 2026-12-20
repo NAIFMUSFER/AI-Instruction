@@ -138,7 +138,7 @@ rendering an actual model in actual pixels — cannot run in this sandbox: there
 vendored Three.js (npm registry blocked) and no network egress to the deployment
 (`ERR_TUNNEL_CONNECTION_FAILED`). Run on any networked machine:
 
-    node tests/deploy/verify_page_boot.js https://naifmusfer.com/
+    node tests/deploy/verify_page_boot.js https://acscube.com/
 
 It prints BOOT and VISUAL MODEL as two separate verdicts and, on failure, names the
 responsible layer through the mode matrix and `window.ACS.renderDiagnostics()`.
@@ -313,7 +313,7 @@ each transition, and it fails if any state turns the viewport black. It cannot r
 the deployed URL:
 
     sh tools/vendor.sh && node tests/deploy/verify_page_boot.js
-    node tests/deploy/verify_page_boot.js https://naifmusfer.com/
+    node tests/deploy/verify_page_boot.js https://acscube.com/
 
 That single command produces the STATE | MESHES | CALLS | TRIANGLES | FRUSTUM | NEAR/FAR |
 PIXEL | RESULT table §4 asks for, with real numbers.
@@ -2715,9 +2715,9 @@ and is not expected to track the present.
 
 | | |
 |---|---|
-| index shell (`public/index.html`) | **62,623 B** |
-| first-party JavaScript, all modules | **4,850,677 B in 111 modules** |
-| account/sign-in entry (static modules + boot) | **1,449,374 B** |
+| index shell (`public/index.html`) | **62,617 B** |
+| first-party JavaScript, all modules | **4,851,478 B in 111 modules** |
+| account/sign-in entry (static modules + boot) | **1,450,175 B** |
 |   of which core modules | **1,347,513 B in 46 modules** |
 | additional when the local guest studio is entered | **2,505,719 B in 45 modules** |
 | 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **602,620 B in 13 modules** |

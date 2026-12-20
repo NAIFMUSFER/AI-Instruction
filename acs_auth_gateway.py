@@ -458,7 +458,7 @@ def _auth_site_url(origin: str | None = None) -> str:
     # another of the server's own official addresses, such as the Netlify address,
     # returns there (same path), so Google sign-in and email links stay on the
     # address the person is using.
-    url = _env("ACS_AUTH_SITE_URL") or "https://naifmusfer.com/"
+    url = _env("ACS_AUTH_SITE_URL") or "https://acscube.com/"
     parsed = urllib.parse.urlsplit(url)
     if parsed.scheme != "https" or not parsed.netloc or parsed.username is not None or parsed.fragment:
         raise ValueError("invalid configured auth callback")
@@ -484,6 +484,13 @@ def _google_start(body: dict, *, origin: str | None = None) -> tuple[int, dict]:
             or parsed.path or parsed.query or parsed.fragment
             or urllib.parse.urlsplit(callback).query):
         return _safe_auth_error(503, {"error": "AUTH_NOT_CONFIGURED"})
+    # During a domain migration Supabase may accept the site's Netlify URL
+    # only. Restart *before* OAuth on that site. Never relay a callback code,
+    # session or PKCE verifier between origins, or accept a client destination.
+    if (_env("ACS_GOOGLE_USE_NETLIFY") == "1" and origin in OFFICIAL_ORIGINS
+            and origin in ("https://acscube.com", "https://www.acscube.com")
+            and "https://sprightly-selkie-d906c3.netlify.app" in OFFICIAL_ORIGINS):
+        return 200, {"google_entry": "netlify"}
     status, settings = _request("GET", "/auth/v1/settings")
     if status >= 400:
         return _safe_auth_error(status, settings)

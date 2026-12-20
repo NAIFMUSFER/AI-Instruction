@@ -7,22 +7,22 @@
 -->
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
-    <loc>https://naifmusfer.com/</loc>
+    <loc>https://acscube.com/</loc>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
   </url>
   <url>
-    <loc>https://naifmusfer.com/install/</loc>
+    <loc>https://acscube.com/install/</loc>
     <changefreq>monthly</changefreq>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://naifmusfer.com/terms.html</loc>
+    <loc>https://acscube.com/terms.html</loc>
     <changefreq>monthly</changefreq>
     <priority>0.5</priority>
   </url>
   <url>
-    <loc>https://naifmusfer.com/privacy.html</loc>
+    <loc>https://acscube.com/privacy.html</loc>
     <changefreq>monthly</changefreq>
     <priority>0.5</priority>
   </url>

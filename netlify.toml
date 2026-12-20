@@ -65,13 +65,13 @@
   for = '/'
   [headers.values]
     X-Robots-Tag = "index, follow"
-    Link = '<https://naifmusfer.com/>; rel="canonical"'
+    Link = '<https://acscube.com/>; rel="canonical"'
 
 [[headers]]
   for = '/index.html'
   [headers.values]
     X-Robots-Tag = "index, follow"
-    Link = '<https://naifmusfer.com/>; rel="canonical"'
+    Link = '<https://acscube.com/>; rel="canonical"'
 
 # ── صفحة المالك الخاصة (public/admin/) ─────────────────────────────────────
 # لا تُفهرس ولا تُخبَّأ، ولا تشير إليها أي صفحة. الخادم يجيب 404 لكل من ليس
