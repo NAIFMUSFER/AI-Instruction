@@ -58,6 +58,19 @@ async function keyboard(page,size){
  await page.keyboard.press('Escape');
  await page.locator('#guestIntro').waitFor({state:'detached'});
  assert.equal(await page.evaluate(()=>document.activeElement?.id),'guestStart',size.name+': Escape hands focus on to the project bar');
+ // Open the actual new-project sheet from the focused button. Check both
+ // tab boundaries and restoration without copying a UI template into a fixture.
+ await page.keyboard.press('Enter');
+ const sheet=page.locator('#guestStartDialog');
+ await sheet.waitFor({state:'visible'});
+ await page.focus('#guestStartClose');
+ await page.keyboard.press('Shift+Tab');
+ assert.ok(await sheet.evaluate(el=>el.contains(document.activeElement)&&document.activeElement.id!=='guestStartClose'));
+ await page.keyboard.press('Tab');
+ assert.equal(await page.evaluate(()=>document.activeElement.id),'guestStartClose');
+ await page.keyboard.press('Escape');
+ await sheet.waitFor({state:'hidden'});
+ assert.equal(await page.evaluate(()=>document.activeElement.id),'guestStart');
 }
 
 // The picture and the plan of the same design: both arrive, both are in view, and

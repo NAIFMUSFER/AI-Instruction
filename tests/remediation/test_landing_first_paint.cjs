@@ -59,7 +59,7 @@ const studioReady=page=>page.waitForFunction(()=>window.ACS?.guestWorkspaceReady
 (async()=>{
   const browser=await PW.launch();
   try{
-    // The welcome, guest sheets and legacy dialog handlers must work without
+    // The welcome and legacy dialog handlers must work without
     // the 3D engine. Use the shipped markup with no external calls.
     {
       const read=file=>fs.readFileSync(path.join(G.ROOT,'public',file),'utf8');
@@ -68,18 +68,16 @@ const studioReady=page=>page.waitForFunction(()=>window.ACS?.guestWorkspaceReady
       page.on('pageerror',error=>errors.push(error.message));
       await page.route('**/*',route=>route.abort());
       await page.setContent('<button id="opener">Open</button><style>#tracer,.ws-modal{display:none}.ws-modal.on{display:flex}</style>');
-      const start=read('app/ui/guest-workspace.js').match(/<dialog id="guestStartDialog"[\s\S]*?<\/dialog>/)[0];
-      await page.evaluate(({index,start})=>{
+      await page.evaluate(({index})=>{
         const root=new DOMParser().parseFromString(index,'text/html');
         for(const id of ['guestIntro','tracer','wsModal'])document.body.append(root.getElementById(id));
-        document.body.insertAdjacentHTML('beforeend',start);
         const el=id=>document.getElementById(id);
         el('trClose').onclick=()=>{el('tracer').style.display='none';};
         el('wsModalBody').innerHTML='<input hidden><input id="first"><input disabled>';
         el('wsModalActions').innerHTML='<button data-ws-action="commit" id="commit">Commit</button><button data-ws-action="cancel" id="cancel">Cancel</button>';
         el('cancel').onclick=()=>{el('wsModal').classList.remove('on');window.cancelled=true;};
         el('commit').onclick=()=>{window.committed=true;};
-      },{index:read('index.html'),start});
+      },{index:read('index.html')});
       await page.addScriptTag({content:read('app/boot/a11y-baseline.js')});
       const focused=()=>page.evaluate(()=>document.activeElement.id);
       const key=async(k,id)=>{await page.keyboard.press(k);assert.equal(await focused(),id,k+' to '+id);};
@@ -103,16 +101,9 @@ const studioReady=page=>page.waitForFunction(()=>window.ACS?.guestWorkspaceReady
         assert.equal(await sheet.getAttribute('aria-hidden'),'true');
       }
       assert.ok(await page.evaluate(()=>window.cancelled&&!window.committed));
-      await page.focus('#opener');
-      await page.locator('#guestStartDialog').evaluate(dialog=>dialog.showModal());
-      await page.focus('#guestStartClose');
-      await page.keyboard.press('Shift+Tab');
-      assert.ok(await page.evaluate(()=>document.getElementById('guestStartDialog').contains(document.activeElement)));
-      await key('Tab','guestStartClose');
-      await key('Escape','opener');
       assert.deepEqual(errors,[]);
       await page.close();
-      console.log('PASS desktop welcome and guest, preview, and tracer dialogs cycle Tab, escape safely and return focus');
+      console.log('PASS desktop welcome, preview and tracer dialogs cycle Tab, escape safely and return focus');
     }
     // A first visit: the landing is the first thing drawn, and stays until the studio.
     {
