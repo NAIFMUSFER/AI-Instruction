@@ -7,8 +7,10 @@ admin credential or new dependency is required by this change.
 
 ## Provider setup before release
 
-The ACS Supabase project is **AAA**, reference `hbahakzhrnpmgwkoyyhm`.
-The Tadawee project is separate and must not be used for ACS authentication.
+Use the production Auth host configured in Render for ACS. Confirm its project
+reference in the Supabase dashboard and compare the host with the public
+authorization URL from `/v1/auth/google/start`. Replace `<project-ref>` below
+with that verified reference. Never use another application's project.
 
 1. In [Google Auth Platform](https://console.cloud.google.com/auth/overview),
    select the Google Cloud project you own. The existing Firebase-linked
@@ -16,17 +18,33 @@ The Tadawee project is separate and must not be used for ACS authentication.
 2. Configure audience, branding and a support email. Use an External audience
    for public users. If the app is in Testing, add the intended test account;
    complete Google's production requirements before public rollout.
-3. Create an OAuth client of type **Web application**. Use these exact values:
+3. Configure the existing OAuth client or create an OAuth client of type **Web application**. Use these exact values:
 
 | Setting | Value |
 | --- | --- |
-| Authorized JavaScript origins | `https://naifmusfer.com` (the primary address), `https://www.naifmusfer.com`, `https://sprightly-selkie-d906c3.netlify.app` |
-| Authorized redirect URI in Google | `https://hbahakzhrnpmgwkoyyhm.supabase.co/auth/v1/callback` |
-| Supabase Site URL | `https://naifmusfer.com/` |
-| Supabase allowed app redirects | `https://naifmusfer.com/`, `https://www.naifmusfer.com/`, `https://sprightly-selkie-d906c3.netlify.app/` |
+| Authorized JavaScript origins | `https://acscube.com` (the primary address), `https://www.acscube.com`, `https://sprightly-selkie-d906c3.netlify.app` |
+| Authorized redirect URI in Google | `https://<project-ref>.supabase.co/auth/v1/callback` |
+| Supabase Site URL | `https://acscube.com/` |
+| Supabase allowed app redirects | `https://acscube.com/`, `https://www.acscube.com`, `https://sprightly-selkie-d906c3.netlify.app` |
+
+   Match the exact strings above. The secondary entries are registered
+   without a trailing slash. The browser normalizes the root path to
+   `/` after the provider has validated the redirect.
+
+   Keep the existing Netlify application and preserve the old redirect
+   entries during migration. Verify DNS, certificate coverage, Google
+   return routing and email recovery for the new site. An explicit Render
+   `ACS_ALLOWED_ORIGINS` replaces the defaults.
+
+   If Supabase still returns Google attempts to the Netlify address, set
+   `ACS_GOOGLE_USE_NETLIFY=1` on the gateway during the transition. Google
+   starts on the registered alias with a fresh proof. Both origins must
+   remain official. Set it to `0` once Supabase accepts the primary callback
+   and verify a complete sign-in on each address. Email delivery requires
+   [production SMTP](auth-email/README.md) separately.
 
 4. Enable Google under **Authentication → Sign In / Providers** in the
-   [ACS Supabase dashboard](https://supabase.com/dashboard/project/hbahakzhrnpmgwkoyyhm/auth/providers).
+   [ACS Supabase dashboard](https://supabase.com/dashboard/projects).
    Enter the Google Client ID and Client Secret there. Never put the Client
    Secret in the frontend, a commit or a chat message.
 5. Grant only `openid`, email and profile scopes. This integration does not
@@ -34,7 +52,7 @@ The Tadawee project is separate and must not be used for ACS authentication.
 
 The gateway uses its existing `ACS_AUTH_SUPABASE_URL` and
 `ACS_AUTH_SUPABASE_PUBLISHABLE_KEY`. `ACS_AUTH_SITE_URL` selects a server-owned
-HTTPS app callback (default: the Site URL above, `https://naifmusfer.com/`). A
+HTTPS app callback (default: the Site URL above, `https://acscube.com/`). A
 sign-in begun on another of the site's official addresses (`ACS_ALLOWED_ORIGINS`)
 returns to that address on the same path, so each official address is an allowed
 app redirect in Supabase. The frontend requires

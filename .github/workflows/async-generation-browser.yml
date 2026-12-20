@@ -83,6 +83,7 @@ jobs:
         run: |
           set -o pipefail
           node tests/remediation/test_auth_shipped_page.cjs 2>&1 | tee logs/auth-shipped.log
+          node tests/remediation/test_auth_email_browser.cjs 2>&1 | tee logs/auth-email.log
       - name: Complete mobile UI to model recovery under production CSP
         run: |
           set -o pipefail

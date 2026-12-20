@@ -525,7 +525,7 @@ treats it as absent.
 | --- | --- | --- |
 | `ACS_LLM_MODEL` | `claude-sonnet-5` | Model id used for generation. |
 | `ACS_ALLOWED_MODELS` | `claude-sonnet-5,claude-haiku-4-5` | Comma-separated allowlist of models a caller may request. |
-| `ACS_ALLOWED_ORIGINS` | `https://naifmusfer.com,https://www.naifmusfer.com,https://sprightly-selkie-d906c3.netlify.app` | Comma-separated CORS allowlist: the site's official addresses, its primary address first. Never `*` in production. |
+| `ACS_ALLOWED_ORIGINS` | `https://acscube.com,https://www.acscube.com,https://sprightly-selkie-d906c3.netlify.app,https://naifmusfer.com,https://www.naifmusfer.com` | Comma-separated origins, primary first. Never use `*` in production. |
 | `ACS_TRUSTED_PROXIES` | `1` | Trusted proxy hops when deriving the client IP (clamped 0–16). |
 | `ACS_TRUST_X_REAL_IP` | `false` | Whether `X-Real-IP` is read at all. |
 
@@ -650,7 +650,7 @@ size derived from the budget and re-derived from measured output.
 `ACS_PARITY_WORKSPACE_PY` (paths for the Python side of a parity comparison),
 `ACS_JOB_TEST_MARKER` (cancellation-proof marker file), and
 `ACS_FRONTEND_ORIGIN` (origin used by `tests/deploy/verify_backend_live.py`,
-default `https://naifmusfer.com`). None are read by
+default `https://acscube.com`). None are read by
 production code paths.
 
 ---
@@ -760,17 +760,18 @@ The two deployments are joined on each side: the frontend's `CONFIGURED_BASE` /
 CSP `connect-src` (`https://acs-engine.onrender.com`) and the backend's
 `ACS_ALLOWED_ORIGINS` / `_DEFAULT_ORIGINS`, the site's official addresses:
 
-- `https://naifmusfer.com`, the owner's domain and the site's primary address
+- `https://acscube.com`, the owner's domain and the site's primary address
   (`_DEFAULT_ORIGIN`, and Netlify's primary domain);
-- `https://www.naifmusfer.com`, which Netlify redirects to the primary address;
-- `https://sprightly-selkie-d906c3.netlify.app`, the Netlify address, which
-  still serves the same deploy.
+- `https://www.acscube.com`, which Netlify redirects to the primary address;
+- `https://sprightly-selkie-d906c3.netlify.app`, the Netlify address.
+- `https://naifmusfer.com` and `https://www.naifmusfer.com` as legacy origins during migration
+  after [domain and sign-in setup](docs/integrations/google-signin.md).
 
-The frontend names the primary address in `OFFICIAL_ORIGIN` and the other two in
-`OTHER_OFFICIAL_ORIGINS` (`public/app/boot/api-base.js`). Sign-in works on every
-official address. Google and email links return to the official address the
+The frontend names the primary address in `OFFICIAL_ORIGIN` and the others in
+`OTHER_OFFICIAL_ORIGINS` (`public/app/boot/api-base.js`).
+Google and email links return to the official address the
 sign-in began on; any other request gets `ACS_AUTH_SITE_URL` (default
-`https://naifmusfer.com/`). A Netlify deploy preview or branch deploy
+`https://acscube.com/`). A Netlify deploy preview or branch deploy
 (`*--sprightly-selkie-d906c3.netlify.app`) is a different origin, and the
 backend's CORS refuses it. On such a copy the sign-in screen shows a short
 notice, and Google, email sign-in and sign-up open the sign-in on the primary
@@ -810,10 +811,10 @@ applied in a different order than their files sort. Therefore:
 
 ### CORS allowlist
 
-`acs_understand_api.py` builds `_origins` from `ACS_ALLOWED_ORIGINS`, falling back
-to `_DEFAULT_ORIGINS` (the primary address `_DEFAULT_ORIGIN = "https://naifmusfer.com"`,
-then `https://www.naifmusfer.com` and `https://sprightly-selkie-d906c3.netlify.app`),
-and never to `*`. `tests/security/test_security.py` check S1 asserts that `allow_origins`
+`acs_understand_api.py` uses `_DEFAULT_ORIGINS` when `ACS_ALLOWED_ORIGINS` is
+unset. The same list appears in `.env.example`. A configured list replaces
+the defaults for both CORS and sign-in. An empty list allows only the primary
+address. `tests/security/test_security.py` check S1 asserts that `allow_origins`
 contains no `"*"`.
 
 ### Content Security Policy
@@ -1096,7 +1097,7 @@ needs network egress; none of it has been executed from this sandbox.
 
 | Target | URL | Declared in |
 | --- | --- | --- |
-| Frontend | `https://naifmusfer.com` (primary address; `https://sprightly-selkie-d906c3.netlify.app` serves the same deploy) | `netlify.toml` (publishes `public/`), `.env.example` and `render.yaml` (`ACS_ALLOWED_ORIGINS`), `acs_understand_api._DEFAULT_ORIGIN`, `OFFICIAL_ORIGIN` in `public/app/boot/api-base.js` |
+| Frontend | `https://acscube.com` (primary address; `https://sprightly-selkie-d906c3.netlify.app` serves the same deploy) | `netlify.toml` (publishes `public/`), `.env.example` and `render.yaml` (`ACS_ALLOWED_ORIGINS`), `acs_understand_api._DEFAULT_ORIGIN`, `OFFICIAL_ORIGIN` in `public/app/boot/api-base.js` |
 | Backend | `https://acs-engine.onrender.com` | `render.yaml` (service `acs-engine`, `healthCheckPath: /health`), the CSP `connect-src` in `netlify.toml`, `CONFIGURED_BASE` in `public/index.html` |
 
 ### Procedure
@@ -1106,7 +1107,7 @@ you believe is deployed:
 
 ```sh
 sh tests/production/run_all.sh                     # once it exists
-sh tests/production/run_all.sh https://naifmusfer.com
+sh tests/production/run_all.sh https://acscube.com
 ```
 
 What such a run must establish, in this order:
@@ -1132,7 +1133,7 @@ What such a run must establish, in this order:
    with all 21 required files at the pinned versions, and `three.module.js`
    reports `REVISION = '160'`.
 5. **Real pixels.**
-   `node tests/deploy/verify_page_boot.js https://naifmusfer.com/`
+   `node tests/deploy/verify_page_boot.js https://acscube.com/`
    — it prints BOOT and VISUAL MODEL as two separate verdicts and walks the
    A–J render-state matrix (base, PBR off/on, post-processing, arch detail,
    context) for every fixture, calling `ACS.renderDiagnostics()`,

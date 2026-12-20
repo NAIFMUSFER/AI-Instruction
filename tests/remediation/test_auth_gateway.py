@@ -14,6 +14,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import acs_auth_gateway as G
 
 
+PENDING = {'ok': True, 'pending_confirmation': True, 'user': {'id': 'pending'}, 'session': None}
+SESSION = {'access_token': 'a', 'refresh_token': 'r', 'user': {'id': 'u'}}
+
+
 class AuthGatewayTests(unittest.TestCase):
     def test_google_start_uses_the_configured_project_and_callback(self):
         env = {'ACS_AUTH_SUPABASE_URL': 'https://fixture.supabase.co',
@@ -30,6 +34,22 @@ class AuthGatewayTests(unittest.TestCase):
             'code_challenge': ['a' * 43], 'code_challenge_method': ['s256'],
             'scopes': ['openid email profile'], 'prompt': ['select_account']})
         self.assertNotIn('code_verifier', result['url'])
+
+    def test_domain_migration_starts_google_only_on_an_official_callback_origin(self):
+        site = 'https://acscube.com'
+        alias = 'https://sprightly-selkie-d906c3.netlify.app'
+        body = {'code_challenge': 'a' * 43, 'google_entry': 'untrusted'}
+        with patch.dict(G.os.environ, {'ACS_AUTH_SUPABASE_URL': 'https://fixture.supabase.co',
+                                       'ACS_GOOGLE_USE_NETLIFY': '1'}), \
+                patch.object(G, 'OFFICIAL_ORIGINS', (site, alias)), \
+                patch.object(G, '_request', return_value=(200, {'external': {'google': True}})) as request:
+            self.assertEqual(G._google_start(body, origin=site), (200, {'google_entry': 'netlify'}))
+            request.assert_not_called()
+            self.assertEqual(G._google_start(body, origin=alias)[1]['redirect_to'], alias)
+            with patch.object(G, 'OFFICIAL_ORIGINS', (site,)):
+                self.assertEqual(G._google_start(body, origin=site)[1]['redirect_to'], site + '/')
+            with patch.dict(G.os.environ, {'ACS_GOOGLE_USE_NETLIFY': '0'}):
+                self.assertEqual(G._google_start(body, origin=site)[1]['redirect_to'], site + '/')
 
     def test_google_start_handles_unavailable_provider_without_redirecting(self):
         with patch.dict(G.os.environ, {'ACS_AUTH_SUPABASE_URL': 'https://fixture.supabase.co'}):
@@ -85,18 +105,30 @@ class AuthGatewayTests(unittest.TestCase):
             with self.subTest(identities=identities), patch.object(G, '_request', return_value=(200, user)):
                 status, result = G._signup({'email': 'fixture@example.test', 'password': 'fixture-password'})
             self.assertEqual(status, 200)
-            self.assertEqual(result, {'user': user, 'session': None})
+            self.assertEqual(result, PENDING)
             self.assertNotIn('access_token', result)
             self.assertNotIn('refresh_token', result)
 
-    def test_signup_receipt_does_not_normalize_partial_tokens_or_signin(self):
-        for partial in [{'access_token': 'incomplete'}, {'refresh_token': 'incomplete'}]:
-            upstream = {'id': 'fixture-user', **partial}
-            with patch.object(G, '_request', return_value=(200, upstream)):
-                self.assertEqual(G._signup({'email': 'a@example.test', 'password': 'fixture-password'})[1], upstream)
-        user = {'id': 'fixture-user', 'email': 'a@example.test'}
-        with patch.object(G, '_request', return_value=(200, user)):
-            self.assertEqual(G._signin({'email': 'a@example.test', 'password': 'fixture-password'})[1], user)
+    def test_repeated_signup_never_reveals_account_or_identity(self):
+        for code in ('email_exists', 'user_already_exists', 'user_repeated_signup'):
+            with self.subTest(code=code), patch.object(G, '_request', return_value=(422, {'error_code': code})):
+                self.assertEqual(G._signup({'email': 'a@example.test', 'password': 'fixture-password'}), (200, PENDING))
+
+    def test_partial_tokens_or_malformed_success_do_not_authenticate_or_issue_receipts(self):
+        body = {'email': 'a@example.test', 'password': 'fixture-password', 'refresh_token': 'old'}
+        for method in (G._signup, G._signin, G._refresh):
+            for upstream in (None, [], {}, {'id': 'u', 'access_token': 'incomplete'},
+                             {'id': 'u', 'refresh_token': 'incomplete'}, {'id': 'u', 'error': 'private'},
+                             {**SESSION, 'error_code': 'private'}, {**SESSION, 'user': {'id': ' '}}):
+                with self.subTest(method=method, upstream=upstream), patch.object(G, '_request', return_value=(200, upstream)):
+                    status, result = method(body)
+                    self.assertEqual((status, result['error']['code']), (502, 'AUTH_UPSTREAM_INVALID_RESPONSE'))
+                    self.assertNotIn('incomplete', str(result))
+                    self.assertNotIn('private', str(result))
+            with patch.object(G, '_request', return_value=(200, {**SESSION, 'provider_token': 'private'})):
+                self.assertEqual(method(body), (200, SESSION))
+        with patch.object(G, '_request', return_value=(200, {'id': 'u'})):
+            self.assertEqual(G._signin(body)[0], 502)
 
     def test_raw_signup_receipt_crosses_http_gateway_without_project_creation(self):
         user = {'id': '11111111-1111-4111-8111-111111111111', 'email': 'fixture@example.test'}
@@ -111,7 +143,7 @@ class AuthGatewayTests(unittest.TestCase):
                 'path': '/v1/auth/signup', 'headers': []}, receive, send))
         self.assertTrue(handled)
         self.assertEqual(messages[0]['status'], 200)
-        self.assertEqual(json.loads(messages[1]['body']), {'user': user, 'session': None})
+        self.assertEqual(json.loads(messages[1]['body']), PENDING)
         self.assertEqual(request.call_count, 1)
         self.assertTrue(request.call_args.args[1].startswith('/auth/v1/signup?'))
 
@@ -138,6 +170,7 @@ class AuthGatewayTests(unittest.TestCase):
                         'headers': [(b'origin', o.encode()) for o in origins]}
             self.assertEqual(G._request_origin(scope(own)), own)
             self.assertEqual(G._request_origin(scope(own + '/')), own)
+            self.assertIsNone(G._request_origin(scope('https://naifmusfer.com')), 'an explicit allow-list replaces defaults')
             self.assertIsNone(G._request_origin(scope('https://untrusted.invalid')))
             self.assertIsNone(G._request_origin(scope(own, other)), 'two Origin headers choose nothing')
             self.assertIsNone(G._request_origin(scope()))
@@ -162,31 +195,43 @@ class AuthGatewayTests(unittest.TestCase):
         # The owner's domain is the site's primary address.
         with patch.dict(G.os.environ, {'ACS_AUTH_SITE_URL': ''}):
             query = G.urllib.parse.parse_qs(G._email_redirect()[1:])
-        self.assertEqual(query, {'redirect_to': ['https://naifmusfer.com/']})
+        self.assertEqual(query, {'redirect_to': ['https://acscube.com/']})
 
-    def test_the_owner_domain_is_primary_and_the_netlify_address_stays_official(self):
+    def test_official_aliases_keep_same_origin_callbacks_and_the_existing_primary(self):
         # The server's default allow-list, evaluated from acs_understand_api's own
-        # assignments (this suite runs without FastAPI): the owner's domain first,
-        # then www and the Netlify address, which keeps serving the same site.
-        src = (Path(__file__).resolve().parents[2] / 'acs_understand_api.py').read_text(encoding='utf-8')
+        # assignments (this suite runs without FastAPI).
+        root = Path(__file__).resolve().parents[2]
+        src = (root / 'acs_understand_api.py').read_text(encoding='utf-8')
         wanted = {'_DEFAULT_ORIGIN', '_DEFAULT_ORIGINS'}
         body = [node for node in ast.parse(src).body if isinstance(node, ast.Assign)
                 and any(isinstance(t, ast.Name) and t.id in wanted for t in node.targets)]
         defaults = {}
         exec(compile(ast.Module(body=body, type_ignores=[]), 'acs_understand_api.py', 'exec'), {'__builtins__': {}}, defaults)
-        primary, www, netlify = 'https://naifmusfer.com', 'https://www.naifmusfer.com', 'https://sprightly-selkie-d906c3.netlify.app'
+        primary, www, netlify = 'https://acscube.com', 'https://www.acscube.com', 'https://sprightly-selkie-d906c3.netlify.app'
+        official = [primary, www, netlify, 'https://naifmusfer.com', 'https://www.naifmusfer.com']
         self.assertEqual(defaults['_DEFAULT_ORIGIN'], primary)
-        self.assertEqual(defaults['_DEFAULT_ORIGINS'].split(','), [primary, www, netlify])
+        self.assertEqual(defaults['_DEFAULT_ORIGINS'].split(','), official)
+        render = ' '.join((root / 'render.yaml').read_text(encoding='utf-8').split())
+        self.assertIn('key: ACS_ALLOWED_ORIGINS value: "' + ','.join(official) + '"', render)
+        self.assertIn('ACS_ALLOWED_ORIGINS=' + ','.join(official), (root / '.env.example').read_text(encoding='utf-8').splitlines())
         saved = G.OFFICIAL_ORIGINS
         try:
             G.set_official_origins(defaults['_DEFAULT_ORIGINS'].split(','))
             env = {'ACS_AUTH_SUPABASE_URL': 'https://fixture.supabase.co', 'ACS_AUTH_SITE_URL': ''}
             with patch.dict(G.os.environ, env), patch.object(G, '_request', return_value=(200, {'external': {'google': True}})):
-                for origin, expected in [(None, primary + '/'), (primary, primary + '/'), (www, www + '/'),
-                                         (netlify, netlify + '/'),
-                                         ('https://main--sprightly-selkie-d906c3.netlify.app', primary + '/')]:
+                others = [None, 'https://main--sprightly-selkie-d906c3.netlify.app', 'http://acscube.com',
+                          'https://preview.acscube.com', 'https://acscube.com.invalid', 'https://acscube.com:8443']
+                for origin in official + others:
+                    expected = (origin if origin in official else primary) + '/'
+                    if origin in (netlify, www):
+                        expected = origin
                     status, result = G._google_start({'code_challenge': 'a' * 43}, origin=origin)
                     self.assertEqual((status, result['redirect_to']), (200, expected), origin)
+                    query = G.urllib.parse.parse_qs(G.urllib.parse.urlsplit(result['url']).query)
+                    self.assertEqual(query['redirect_to'], [expected])
+                    self.assertEqual(G.urllib.parse.parse_qs(G._email_redirect(origin)[1:]), {'redirect_to': [expected]})
+                with patch.dict(G.os.environ, {'ACS_AUTH_SITE_URL': primary + '/custom'}):
+                    self.assertEqual(G._auth_site_url(netlify), netlify + '/custom')
         finally:
             G.OFFICIAL_ORIGINS = saved
 
@@ -199,6 +244,56 @@ class AuthGatewayTests(unittest.TestCase):
                 self.assertTrue(request.call_args.args[1].startswith(path))
                 self.assertNotIn('untrusted', request.call_args.args[1])
                 self.assertEqual(request.call_args.kwargs['payload'], {'email': 'a@example.test', **({'type': 'signup'} if confirmation else {})})
+
+    def test_email_action_receipt_does_not_disclose_accounts_or_per_address_cooldowns(self):
+        body = {'email': 'a@example.test'}
+        with patch.object(G, '_request', return_value=(200, {})):
+            receipt = G._email_action(body)
+        self.assertEqual((receipt[0], receipt[1]['ok']), (200, True))
+        for confirmation in (False, True):
+            for reply in ((200, {'message_id': 'private'}), (204, {}), (404, {'error_code': 'user_not_found'}),
+                          (422, {'code': 'email_already_confirmed'}), (403, {'error': 'user_banned'}),
+                          (429, {'error_code': 'over_email_send_rate_limit'})):
+                with self.subTest(reply=reply, confirmation=confirmation), patch.object(G, '_request', return_value=reply):
+                    self.assertEqual(G._email_action(body, confirmation=confirmation), receipt)
+
+    def test_delivery_throttle_is_observable_without_identifying_the_recipient(self):
+        body = {'email': 'private@example.test'}
+        with patch.object(G, '_request', return_value=(429, {'error_code': 'over_email_send_rate_limit',
+                                                              'msg': 'private error details'})), \
+                patch('acs_logging.LOG.error') as log:
+            status, result = G._email_action(body)
+        self.assertEqual(status, 200)
+        self.assertIn("حدّ الإرسال", result["message"])
+        log.assert_called_once_with("ACS_ALERT auth_email_unavailable", status=429, error_code="email_limit")
+        self.assertNotIn('private', str(result))
+
+    def test_email_service_errors_are_actionable_and_never_claim_success(self):
+        body = {'email': 'a@example.test', 'password': 'fixture-password'}
+        for method in (G._signup, G._email_action, lambda data: G._email_action(data, confirmation=True)):
+            for status, upstream, code in (
+                (422, {'error_code': 'email_address_not_authorized'}, 'email_address_not_authorized'),
+                (429, {'error_code': 'over_request_rate_limit'}, 'over_request_rate_limit'),
+                (500, {'error_code': 'unexpected_failure', 'msg': 'private SMTP host'}, 'AUTH_EMAIL_UNAVAILABLE'),
+                (500, {'code': 500, 'error': 'private SMTP error'}, 'AUTH_EMAIL_UNAVAILABLE'),
+                (503, {'error': 'AUTH_UPSTREAM_UNAVAILABLE'}, 'AUTH_UPSTREAM_UNAVAILABLE'),
+            ):
+                with self.subTest(method=method, code=code), patch.object(G, '_request', return_value=(status, upstream)):
+                    response_status, result = method(body)
+                    self.assertEqual((response_status, result['ok'], result['error']['code']), (status, False, code))
+                    self.assertNotIn('private', str(result))
+        with patch.object(G, '_request', return_value=(429, {'error_code': 'over_email_send_rate_limit'})):
+            self.assertEqual(G._signup(body)[0], 429)
+
+    def test_email_and_password_changes_reject_upstream_error_envelopes_on_success(self):
+        for reply in ((200, []), (200, None), (200, {'ok': False}), (200, {'message': 'private'}),
+                      (200, {'error': {'code': 'private'}, 'id': 'u'}), (200, {'code': 500, 'id': 'u'}), (302, {})):
+            with self.subTest(reply=reply), patch.object(G, '_request', return_value=reply):
+                for confirmation in (True, False):
+                    status, result = G._email_action({'email': 'a@example.test'}, confirmation=confirmation)
+                    self.assertEqual((status, result['error']['code']), (502, 'AUTH_UPSTREAM_INVALID_RESPONSE'))
+                    self.assertNotIn('private', str(result))
+                self.assertEqual(G._update_password('verified-session', {'password': 'new-fixture-password'})[0], 502)
 
     def test_password_update_cannot_select_another_user(self):
         with patch.object(G, '_request', return_value=(200, {'id': 'verified-user'})) as request:
@@ -502,7 +597,7 @@ class AuthGatewayTests(unittest.TestCase):
         self.assertNotIn('ACS_SUPABASE_SERVICE_ROLE', text)
 
     def test_signin_accepts_existing_short_password_but_signup_keeps_minimum(self):
-        with patch.object(G, '_request', return_value=(200, {})) as request:
+        with patch.object(G, '_request', return_value=(200, SESSION)) as request:
             self.assertEqual(G._signin({'email': 'n@example.com', 'password': 'legacy'})[0], 200)
             self.assertEqual(request.call_args.kwargs['payload']['password'], 'legacy')
         with self.assertRaises(ValueError):
@@ -527,6 +622,17 @@ class AuthGatewayTests(unittest.TestCase):
         self.assertIn('مؤقتًا', payload['error']['message'])
         self.assertEqual(G._safe_auth_error(400, {'error_code': 'invalid_credentials'})[1]['error']['message'],
                          'البريد الإلكتروني أو كلمة المرور غير صحيحة.')
+        for key in ('code', 'error_code', 'error'):
+            self.assertNotIn('private', str(G._safe_auth_error(400, {key: 'private@example.test'})))
+
+    def test_credential_failures_remain_indistinguishable_and_count_toward_lockout(self):
+        body = {'email': 'a@example.test', 'password': 'fixture-password'}
+        for reply in ((400, {'error_code': 'invalid_credentials'}), (404, {'code': 'user_not_found'}),
+                      (400, {'code': 400, 'error': 'invalid_grant'})):
+            with patch.object(G, '_request', return_value=reply):
+                self.assertEqual(G._signin(body), G._safe_auth_error(400, {'error_code': 'invalid_credentials'}))
+        with patch.object(G, '_request', return_value=(400, {'error_code': 'email_not_confirmed'})):
+            self.assertEqual(G._signin(body)[1]['error']['code'], 'email_not_confirmed')
 
     def test_project_permission_failure_is_not_reported_as_failed_google_login(self):
         for responses in (
@@ -621,7 +727,7 @@ class SigninGuardTests(unittest.TestCase):
         guard = G.SigninGuard(clock=clock)
         self._route(guard, 7)
         clock.now += 61
-        self.assertEqual(self._route(guard, 1, reply=(200, {'access_token': 't'}))[0][0][0], 200)
+        self.assertEqual(self._route(guard, 1, reply=(200, SESSION))[0][0][0], 200)
         clock.now += 61
         results, sent = self._route(guard, 8)
         self.assertEqual(([status for status, _ in results], sent), ([400] * 8, 8))

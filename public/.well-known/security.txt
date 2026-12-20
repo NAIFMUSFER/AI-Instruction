@@ -3,5 +3,5 @@
 Contact: mailto:whili9070@gmail.com
 Expires: 2027-12-01T00:00:00.000Z
 Preferred-Languages: ar, en
-Canonical: https://naifmusfer.com/.well-known/security.txt
-Policy: https://naifmusfer.com/privacy.html#contact
+Canonical: https://acscube.com/.well-known/security.txt
+Policy: https://acscube.com/privacy.html#contact

@@ -178,6 +178,37 @@ async function test(name,fn){await fn();passed++;console.log('PASS '+name);}
     const h=harness(()=>response({project:{id:'project-a'},user:{id:'user-a'}}),session(),'acs.example.test','',{search:''});
     h.init();await settle();assert.equal(h.entered[0].mode,'supabase');assert.equal(h.calls.length,1);
   });
+  await test('a domain migration starts a fresh Google flow on the pinned alias with no secrets in transit',async()=>{
+    const site='https://acscube.com', host='sprightly-selkie-d906c3.netlify.app', alias='https://'+host;
+    const options={officialOrigin:site,officialOrigins:[site,alias]};
+    const h=harness(()=>response({google_entry:'netlify',url:'https://untrusted.invalid/'}),null,'acscube.com','',
+      {...options,search:'?signin=1&example=private'});
+    h.init();h.el('lgEmail').value='fixture@example.test';
+    await h.el('acsAuthGoogle').emit('click');
+    assert.deepEqual(h.navigations,[alias+'/?signin=1&start_google=1']);
+    assert.equal(h.tab.has(GOOGLE),false);
+    const g=harness((path,opts)=>googleStart(opts,alias),null,host,'',{...options,search:'?signin=1&start_google=1'});
+    await g.init();
+    assert.equal(g.ctx.location.search,'?signin=1');
+    assert.equal(g.calls.length,1);
+    assert.notEqual(JSON.parse(h.calls[0].opts.body).code_challenge,JSON.parse(g.calls[0].opts.body).code_challenge);
+    assert.equal(JSON.parse(g.tab.get(GOOGLE)).redirect_to,alias+'/');
+    assert.equal(new URL(g.navigations[0]).searchParams.get('redirect_to'),alias);
+    const loop=harness(()=>response({google_entry:'netlify'}),null,host,'',options);
+    loop.init();await loop.el('acsAuthGoogle').emit('click');assert.deepEqual(loop.navigations,[]);
+  });
+  await test('the registered bare alias returns to the same browser origin and exchanges the code once',async()=>{
+    const host='sprightly-selkie-d906c3.netlify.app',alias='https://'+host;
+    const opts={officialOrigin:OFFICIAL,officialOrigins:[OFFICIAL,alias]};
+    const start=harness((path,body)=>googleStart(body,alias),null,host,'',opts);
+    start.init();await start.el('acsAuthGoogle').emit('click');
+    const returned=harness((path,body)=>path==='/v1/auth/google/exchange'?response(session()):
+      response({project:{id:'project-a'},user:{id:'user-a'}}),null,host,'',{...opts,tab:start.tab,search:'?code='+CODE});
+    returned.init();await settle();
+    assert.equal(returned.entered[0].mode,'supabase');
+    assert.equal(returned.calls.filter(r=>r.url.endsWith('/google/exchange')).length,1);
+    assert.equal(returned.tab.has(GOOGLE),false);
+  });
   await test('Google uses a fresh PKCE proof and recovers from browser Back',async()=>{
     const h=harness((path,opts)=>{assert.equal(path,'/v1/auth/google/start');return googleStart(opts);});h.init();
     h.el('lgPassword').value='existing-password';
@@ -282,6 +313,29 @@ async function test(name,fn){await fn();passed++;console.log('PASS '+name);}
     h.el('acsAuthForm').emit('submit');await settle();
     assert.equal(h.calls[0].url,'https://api.example.test/v1/auth/recover');
     assert.deepEqual(JSON.parse(h.calls[0].opts.body),{email:'a@example.test'});assert.equal(h.entered.length,0);
+    assert.match(h.el('acsAuthStatus').textContent,/إذا كان البريد مرتبطًا بحساب.*البريد غير الهام/);
+    assert.match(h.el('acsAuthStatus').textContent,/حدّ الإرسال.*تواصل معنا/);
+    assert.doesNotMatch(h.el('acsAuthStatus').textContent,/Check email/);
+  });
+  await test('failed or malformed mail replies never become receipts or discard the email',async()=>{
+    for(const action of ['acsAuthRecover','acsAuthResend']){
+      for(const [reply,copy] of [
+        [problem('AUTH_EMAIL_UNAVAILABLE'),/تعذّر إرسال رسالة/],
+        [problem('email_address_not_authorized',400),/تواصل معنا/],
+        [problem('over_email_send_rate_limit',429),/انتظر قليلًا/],
+        [problem('AUTH_UPSTREAM_INVALID_RESPONSE',502),/تعذّر التحقق/],
+        [response({ok:false,message:'private'}),/تعذّر التحقق/],
+        [response({message:'private'}),/تعذّر التحقق/]
+      ]){
+        const h=harness(()=>reply);h.init();h.el('acsAuthEmailToggle').emit('click');
+        h.el('lgEmail').value='fixture@example.test';h.el(action).emit('click');
+        h.el('acsAuthForm').emit('submit');await settle();
+        assert.equal(h.calls.length,1);assert.deepEqual(JSON.parse(h.calls[0].opts.body),{email:'fixture@example.test'});
+        assert.equal(h.el('lgEmail').value,'fixture@example.test');assert.equal(h.el('lgGo').disabled,false);
+        assert.equal(h.el('acsAuthStatus').attrs.role,'alert');assert.match(h.el('acsAuthStatus').textContent,copy);
+        assert.doesNotMatch(h.el('acsAuthStatus').textContent,/private|message-/);assert.equal(h.auth.loadSession(),null);
+      }
+    }
   });
   await test('recovery callback is verified and stripped before the password form opens',async()=>{
     let h;h=harness(path=>{assert.equal(h.ctx.location.hash,'');return path.endsWith('refresh')?response(session()):response({ok:true});},null,'acs.example.test','#type=recovery&refresh_token=fixture-link-refresh');
@@ -292,6 +346,26 @@ async function test(name,fn){await fn();passed++;console.log('PASS '+name);}
     h.el('lgPasswordConfirm').value='replacement-fixture';h.el('acsAuthForm').emit('submit');await settle();
     assert.equal(h.calls[1].url,'https://api.example.test/v1/auth/update-password');assert.equal(h.calls[1].opts.headers.authorization,'Bearer access-a');
     assert.equal(h.auth.loadSession(),null);assert.equal(h.el('lgPassword').value,'');assert.equal(h.el('lgPasswordConfirm').value,'');assert.equal(h.entered.length,0);
+    assert.equal(h.el('acsAuthEmailBox').hidden,false);assert.equal(h.el('lgEmail').value,'a@example.test');
+  });
+  await test('a missing update receipt is retryable and switching accounts cancels recovery',async()=>{
+    const h=harness(()=>response({}),session(),'acs.example.test','',{recovery:'user-a'});h.init();await settle();
+    h.el('lgPassword').value=h.el('lgPasswordConfirm').value='new-fixture-password';
+    h.el('acsAuthForm').emit('submit');await settle();
+    assert.equal(h.calls.length,1);assert.equal(h.el('acsAuthStatus').attrs.role,'alert');
+    assert.equal(h.el('login').attrs['data-auth-mode'],'update');assert.equal(h.auth.loadSession().user.id,'user-a');
+    h.map.set(KEY,JSON.stringify(session({user:{id:'user-b'}})));h.listeners.storage({key:KEY});
+    assert.equal(h.el('login').attrs['data-auth-mode'],'signin');assert.equal(h.el('lgPassword').value,'');
+    assert.equal(h.el('lgPasswordConfirm').value,'');assert.equal(h.auth.loadSession().user.id,'user-b');
+    h.el('acsAuthForm').emit('submit');await settle();assert.equal(h.calls.length,1);
+  });
+  await test('an expired recovery session offers another request and clears both new password fields',async()=>{
+    const h=harness(()=>problem('reauthentication_needed',403),session(),'acs.example.test','',{recovery:'user-a'});
+    h.init();await settle();h.el('lgPassword').value=h.el('lgPasswordConfirm').value='fixture-password';
+    h.el('acsAuthForm').emit('submit');await settle();
+    assert.equal(h.auth.loadSession(),null);assert.equal(h.el('lgPassword').value,'');assert.equal(h.el('lgPasswordConfirm').value,'');
+    assert.equal(h.el('acsAuthEmailBox').hidden,false);assert.equal(h.el('acsAuthRecover').hidden,false);
+    assert.match(h.el('acsAuthStatus').textContent,/رابط جديد/);
   });
   await test('a sign-in error marks its own field invalid and moves the focus there (FU-17)',async()=>{
     const h=harness(()=>response(session()));h.init();let focused=null;
@@ -308,6 +382,15 @@ async function test(name,fn){await fn();passed++;console.log('PASS '+name);}
   await test('invalid email link cannot retain a previously signed-in account',async()=>{
     const h=harness(()=>{throw Error('no network');},session(),'acs.example.test','#error=access_denied&error_description=private');h.init();await settle();
     assert.equal(h.auth.loadSession(),null);assert.equal(h.entered.length,0);assert.ok(!h.el('acsAuthStatus').textContent.includes('private'));
+    assert.equal(h.el('acsAuthEmailBox').hidden,false);assert.equal(h.el('acsAuthResend').hidden,false);
+  });
+  await test('partial and ambiguous email links are stripped before offering a new request',async()=>{
+    for(const fragment of ['#access_token=fixture&type=recovery','#refresh_token=x&refresh_token=y']){
+      const h=harness(()=>{throw Error('must not fetch');},null,'acs.example.test',fragment,{search:''});
+      assert.equal(h.ctx.location.hash,'');h.init();await settle();
+      assert.equal(h.calls.length,0);assert.equal(h.entered.length,0);assert.equal(h.el('acsAuthStatus').attrs.role,'alert');
+      assert.equal(h.el('acsAuthEmailBox').hidden,false);assert.equal(h.el('acsAuthRecover').hidden,false);
+    }
   });
   await test('existing session stays usable without a refresh request',async()=>{
     const h=harness(()=>{throw Error('unexpected network');},session());
@@ -376,11 +459,30 @@ async function test(name,fn){await fn();passed++;console.log('PASS '+name);}
     assert.equal(h.el('lgPassword').value,'');assert.equal(h.el('acsAuthTitle').textContent,'تسجيل الدخول');
     assert.equal(h.el('acsAuthStatus').attrs.role,'status');assert.equal(h.el('acsAuthResend').hidden,false);
     assert.match(h.el('acsAuthStatus').textContent,/إذا كان الحساب يحتاج تأكيدًا/);
+    assert.equal(h.el('acsAuthEmailBox').hidden,false);assert.equal(h.el('lgEmail').value,'a@example.test');
+  });
+  await test('direct signup shows one neutral receipt and manual help for new or existing accounts',async()=>{
+    const notices=new Set();
+    for(const reply of [response({ok:true,pending_confirmation:true,user:{id:'pending'},session:null}),
+      response({ok:true,pending_confirmation:true,session:null}),problem('email_exists',400),
+      problem('user_already_exists',400),problem('user_repeated_signup',422)]){
+      const h=harness(()=>reply,null,'acs.example.test','',{search:'?signin=1&signup=1'});h.init();await settle();
+      h.el('lgEmail').value='fixture@example.test';h.el('lgPassword').value='fixture-password';
+      h.el('acsAuthForm').emit('submit');await settle();
+      notices.add(h.el('acsAuthStatus').textContent);
+      assert.match(h.el('acsAuthStatus').textContent,/أحدث رابط.*Google/);
+      assert.equal(h.el('acsAuthEmailToggle').attrs['aria-expanded'],'true');assert.equal(h.el('acsAuthRecover').hidden,false);
+      assert.equal(h.el('lgPassword').value,'');assert.equal(h.el('lgEmail').value,'fixture@example.test');
+      h.el('acsAuthResend').emit('click');assert.equal(h.calls.length,1,'no automatic resend');
+      assert.equal(h.auth.loadSession(),null);assert.equal(h.entered.length,0);
+    }
+    assert.equal(notices.size,1);
   });
   await test('partial sessions and malformed users cannot become confirmation receipts',async()=>{
     for(const raw of [{user:{id:'pending-user'},access_token:'incomplete'},
       {user:{id:'pending-user'},refresh_token:'incomplete'}, {user:'unexpected',session:null},
-      {user:{},session:null}, {user:{id:'pending-user'}}]){
+      {user:{},session:null}, {user:{id:'pending-user'}}, {ok:false,user:{id:'pending'},session:null},
+      {ok:true,pending_confirmation:true,session:null,access_token:'incomplete'}]){
       const h=harness(()=>response(raw));h.init();h.el('lgSignup').emit('click');
       h.el('lgEmail').value='a@example.test';h.el('lgPassword').value='fixture-password';
       h.el('acsAuthForm').emit('submit');await settle();
@@ -502,16 +604,14 @@ async function test(name,fn){await fn();passed++;console.log('PASS '+name);}
     assert.equal(p.el('acsAuthOfficialLink').getAttribute('href'),OFFICIAL+'/?signin=1');
     assert.equal(p.calls.length,0);
   });
-  // boot/api-base.js as shipped: the owner's domain is the primary address, and the
-  // Netlify address keeps serving the same site as an official address. Sign-in on
-  // either talks to the account service; a Netlify branch copy goes to the owner's domain.
-  await test('shipped addresses: the owner domain is primary and the Netlify address stays official',async()=>{
+  await test('shipped aliases keep sign-in on the same host and previews point to the existing primary',async()=>{
     const boot={window:{},URL};
     vm.runInNewContext(fs.readFileSync('public/app/boot/api-base.js','utf8'),boot);
-    const api=boot.window.ACS_API, PRIMARY='https://naifmusfer.com', NETLIFY='sprightly-selkie-d906c3.netlify.app';
+    const api=boot.window.ACS_API, PRIMARY='https://acscube.com', NETLIFY='sprightly-selkie-d906c3.netlify.app';
     assert.equal(api.officialOrigin,PRIMARY);
-    assert.deepEqual(Array.from(api.officialOrigins),[PRIMARY,'https://www.naifmusfer.com','https://'+NETLIFY]);
-    for(const host of ['naifmusfer.com',NETLIFY]){
+    const hosts=['acscube.com','www.acscube.com',NETLIFY,'naifmusfer.com','www.naifmusfer.com'];
+    assert.deepEqual(Array.from(api.officialOrigins),hosts.map(host=>'https://'+host));
+    for(const host of hosts){
       const h=harness(path=>path==='/v1/auth/signin'?response(session()):problem('NOPE',404),null,host,'',{api});
       h.init();await settle();
       assert.equal(h.el('acsAuthOfficialLink').getAttribute('href'),undefined,'no official-site notice on '+host);
@@ -520,11 +620,13 @@ async function test(name,fn){await fn();passed++;console.log('PASS '+name);}
       assert.ok(h.calls.some(c=>new URL(c.url).pathname==='/v1/auth/signin'),'the account service is called from '+host);
       assert.equal(h.navigations.length,0,'nothing leaves '+host);
     }
-    const p=harness(()=>{throw Error('a Netlify branch copy must not call account services');},null,'main--'+NETLIFY,'',{api});
-    p.init();await settle();
-    assert.equal(p.el('acsAuthOfficial').hidden,false);
-    assert.equal(p.el('acsAuthOfficialLink').getAttribute('href'),PRIMARY+'/?signin=1');
-    assert.equal(p.calls.length,0);
+    for(const host of ['main--'+NETLIFY,'preview.naifmusfer.com','naifmusfer.com.invalid','naifmusfer.com:8443']){
+      const p=harness(()=>{throw Error('unexpected account request from '+host);},null,host,'',{api});
+      p.init();await settle();
+      assert.equal(p.el('acsAuthOfficial').hidden,false);
+      assert.equal(p.el('acsAuthOfficialLink').getAttribute('href'),PRIMARY+'/?signin=1');
+      assert.equal(p.calls.length,0);
+    }
   });
   await test('a preview copy uses no Google return, pending proof or stored session',async()=>{
     const h=harness(()=>{throw Error('no account request from a preview copy');},session({expires_at:1}),PREVIEW,'',

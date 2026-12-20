@@ -50,6 +50,7 @@ assert.deepEqual(decide(site + '?signin=1'), {guest: false, landing: false, prel
 assert.deepEqual(decide(site + '?studio=1'), {guest: false, landing: false, preload: ''}, 'a customer\'s model tools are left to engine-guard.js');
 assert.deepEqual(decide(site + '?code=abc'), {guest: false, landing: false, preload: ''}, 'a Google sign-in callback');
 assert.deepEqual(decide(site + '#refresh_token=x'), {guest: false, landing: false, preload: ''}, 'an e-mail link callback');
+assert.deepEqual(decide(site + '#access_token=x'), {guest: false, landing: false, preload: ''}, 'an incomplete e-mail link opens account help');
 assert.deepEqual(decide(site, {local: {acs_supabase_session_v1: '{}'}}), {guest: false, landing: false, preload: ''}, 'a signed-in customer');
 assert.deepEqual(decide(site, {local: {acs_password_recovery_v1: '{}'}}), {guest: false, landing: false, preload: ''});
 assert.deepEqual(decide('http://localhost:8080/'), {guest: false, landing: false, preload: ''}, 'local development');
