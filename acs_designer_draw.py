@@ -2172,6 +2172,82 @@ def build_model(design, camera_rooms=()):
     return model
 
 
+def _level_approach(d, shaped):
+    """A declared level walk straight from a measured gate to the main door.
+
+    The yard is drawn below the slab and successive surface markers get a
+    small height offset. Neither is a surveyed level. Replace the two markers
+    by one flush surface only when the plan describes that whole route.
+    """
+    if not d.access or d.access["problems"] or not d.access["walls"]:
+        return None
+    def level_walk(f):
+        if _feature_kind(f) not in ("path", "walkway", "paving"):
+            return False
+        if "step_free" in f:
+            return f["step_free"] is True
+        name = str(f.get("name", ""))
+        if re.search(r"غير|منحدر|درجتين|\b(?:not|ramp|slope|stairs)\b", name, re.I):
+            return False
+        return re.search(r"(?:^|\s)(?:ال)?مستو(?:ي|ية)\b|دون درجات|بدون درجات|"
+                         r"\bstep[ -]free\b|\blevel (?:walk|path)", name, re.I)
+
+    walks = {id(f): f for _, _, f, (form, _) in shaped if form == "rect" and level_walk(f)}
+    entry = d.main_entrance() if walks else None
+    if not entry:
+        return None
+    level, door, outward = entry
+    if level["index"] != 0 or level["elev"] != 0 or door["sill"] != 0:
+        return None
+    edge = door["edge"]
+    if OUTWARD[edge] != outward:
+        return None
+    along_x = edge in ("N", "S")
+    limit = d.plot[3] if along_x else d.plot[2]
+    face = door["fixed"] + (outward[1] if along_x else outward[0]) * d.t / 2
+    thickness = d.access["thickness_m"]
+
+    def strip(start, width, a, b):
+        # a and b are measured inward from the plot edge.
+        if edge in ("S", "E"):
+            a, b = limit - b, limit - a
+        return (start, a, width, b - a) if along_x else (a, start, b - a, width)
+
+    def matches(f, expected):
+        return (not any(k in f for k in ("elevation", "elevation_m", "slope", "rise", "height_m", "y"))
+                and all(abs(a - b) <= TOL for a, b in zip(_rect(f), expected)))
+
+    depth = limit - face if edge in ("S", "E") else face
+    if not thickness < depth <= limit:
+        return None
+    for gate in d.access["gates"]:
+        if gate["edge"] != edge or gate["use"] != "pedestrian":
+            continue
+        width = gate["width"]
+        start = gate["x"] - width / 2
+        if door["a"] < start - TOL or door["b"] > start + width + TOL:
+            continue
+        path = strip(start, width, thickness, depth)
+        if not any(matches(f, path) for f in walks.values()):
+            continue
+        gate_rect = strip(start, width, 0, thickness)
+        route = strip(start, width, 0, depth)
+        replaced = set()
+        for _, _, feature, (form, value) in shaped:
+            if form != "rect":
+                return None
+            if ((id(feature) in walks and matches(feature, path)) or
+                    (_boundary_gate(feature, d.site) and matches(feature, gate_rect))):
+                replaced.add(id(feature))
+            elif _overlap(route, value) > 1e-8:
+                return None  # crossing another feature needs individual grading
+        for x0, z0, x1, z1 in d.floor(level).footprint():
+            if _overlap(route, (x0, z0, x1 - x0, z1 - z0)) > 1e-8:
+                return None
+        return route, replaced
+    return None
+
+
 def _site_model(d, model):
     plot = d.plot or (d.box[0] - 4.0, d.box[1] - 4.0, d.box[2] + 4.0, d.box[3] + 4.0)
     y = d.ground
@@ -2189,7 +2265,13 @@ def _site_model(d, model):
         if shape and shape[0] != "line":
             area = shape[1][2] * shape[1][3] if shape[0] == "rect" else 1e9
             shaped.append((-area, len(shaped), feature, shape))
+    approach = _level_approach(d, shaped)
+    if approach:
+        (x, z, width, depth), replaced = approach
+        model.box("SITE", "paving", x, y, z, x + width, 0.0, z + depth)
     for rank, (_, _, feature, (form, value)) in enumerate(sorted(shaped, key=lambda item: item[:2])):
+        if approach and id(feature) in replaced:
+            continue
         kind = _feature_kind(feature)
         style = next((s for word, s in SITE_STYLE.items() if word in kind), ("", "paving", 0.02))
         material = style[1]

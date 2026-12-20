@@ -593,6 +593,53 @@ class TheStairArrivesOnAFloor(unittest.TestCase):
         self.assertEqual(climbed, {1, 2}, "a stair of two flights and one of one flight were climbed")
 
 
+@drawn
+class LevelApproach(unittest.TestCase):
+    def building(self, edge="N"):
+        room = {"id": "entry", "name": "مدخل", "role": "entrance", "rect": [6, 6, 8, 8],
+                "doors": [{"id": "e1", "edge": edge, "offset": 4.15, "width": 1.2}]}
+        def strip(a, b):
+            if edge in ("S", "E"):
+                a, b = 20 - b, 20 - a
+            return [9.35, a, 1.8, b-a] if edge in ("N", "S") else [a, 9.35, b-a, 1.8]
+
+        gate = {"id": "gp", "kind": "gate", "edge": edge, "name": "بوابة المشاة",
+                "span": [9.35, 11.15], "rect": strip(0, .2)}
+        walk = {"kind": "path", "name": "مسار المشاة المستوي", "rect": strip(.2, 5.9)}
+        return tiny([room], site={"w": 20, "d": 20, "boundary_wall": True, "boundary_wall_h": 2.4,
+                                  "features": [gate, walk]})
+
+    def paving(self, building):
+        return [b[2:] for b in K.build_model(K.Design(building)).boxes if b[:2] == ("SITE", "paving")]
+
+    def test_one_flush_strip_replaces_both_markers_at_all_four_frontages(self):
+        for edge, rect in {"N": (9.35, 0, 11.15, 5.9), "S": (9.35, 14.1, 11.15, 20),
+                           "W": (0, 9.35, 5.9, 11.15), "E": (14.1, 9.35, 20, 11.15)}.items():
+            with self.subTest(edge=edge):
+                building = self.building(edge)
+                [(x0, base, z0, x1, top, z1)] = self.paving(building)
+                self.assertEqual((base, top), (-.15, 0))
+                self.assertEqual(tuple(round(v, 4) for v in (x0, z0, x1, z1)), rect)
+                self.assertEqual(building, self.building(edge))
+
+    def test_no_invented_grade_at_car_gates_disconnected_paths_or_explicit_levels(self):
+        for who, change in [(0, {"name": "بوابة السيارات"}), (1, {"name": "garden path"}),
+                            (1, {"rect": [9.35, .2, 1.8, 5.1]}), (1, {"kind": "ramp"}),
+                            (1, {"step_free": False}), (1, {"elevation_m": -.08}),
+                            (1, {"name": "ممر غير مستوي"}), (1, {"name": "not a level path"})]:
+            with self.subTest(change=change):
+                building = self.building()
+                building["site"]["features"][who].update(change)
+                paving = self.paving(building)
+                self.assertEqual(len(paving), 2)
+                self.assertTrue(all(box[4] < 0 for box in paving))
+
+    def test_measured_step_in_route_is_never_paved_over(self):
+        building = self.building()
+        building["site"]["features"].append({"kind": "steps", "rect": [9.35, 4, 1.8, .6]})
+        self.assertTrue(all(box[4] < 0 for box in self.paving(building)))
+
+
 class EachStreetItsOwnWidth(unittest.TestCase):
     """Owner 2026-12-08: a land on two streets or more, each with its own width. The site
     sheet labels «شارع عرض W م» per street and the model's asphalt band is that wide; a

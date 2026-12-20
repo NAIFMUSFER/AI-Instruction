@@ -42,7 +42,7 @@ from collections import Counter
 
 REPAIR_ROUNDS = 3
 META_KEY = 'repairs'
-STEPS = ('core', 'stair_room', 'stair_door', 'void', 'ensuite')
+STEPS = ('core', 'stair_room', 'stair_door', 'void', 'ensuite', 'door_junction')
 # The rule each repair answers, in the owner's words.
 RULES = {
     'core': 'عمود المصعد أو المنور في الموضع نفسه في كل دور',
@@ -52,12 +52,13 @@ RULES = {
     'ensuite': 'غرفة نوم طلبتَ لها حمامًا خاصًّا يُدخل إليه منها',
     'overlap': 'لا تتداخل غرفتان',
     'truck_court': 'ساحة الشاحنات أمام أبواب التحميل',
+    'door_junction': 'عرض باب غرفة النوم خالٍ من تقاطعات الممر',
     'owner': 'تصحيح طلبتَه من المراجعة',
 }
 # The review finding each repair answers (server only).
 FINDINGS = {'core': 'VERTICAL_CORE_MISMATCH', 'stair_room': 'STAIR_ROOM_SHORT', 'stair_door': 'STAIR_DOOR_ON_FLIGHT',
             'void': 'PLAN_INTERIOR_VOID', 'ensuite': 'REQUIREMENT_MISMATCH', 'overlap': 'ROOM_OVERLAP',
-            'truck_court': 'WAREHOUSE_TRUCK_COURT'}
+            'truck_court': 'WAREHOUSE_TRUCK_COURT', 'door_junction': 'BEDROOM_DOOR_JUNCTION'}
 WALLS = {'N': 'الشمالي', 'S': 'الجنوبي', 'E': 'الشرقي', 'W': 'الغربي'}
 STATUS_WORDS = {'applied': 'صُحّح', 'proposed': 'ينتظر موافقتك', 'not_possible': 'لم يُصحَّح'}
 # Why every change to a plan read from his file waits for him.
@@ -83,6 +84,9 @@ def _step(name):
     if name == 'stair_door':
         from acs_residential_generation import land_stair_doors
         return land_stair_doors
+    if name == 'door_junction':
+        from acs_door_junction import slide
+        return slide
     if name == 'void':
         from acs_plan_voids import close_voids
         return close_voids
