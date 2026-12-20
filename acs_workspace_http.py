@@ -1103,6 +1103,9 @@ def _require_quota(decision):
 
 def _job_limits(store, actor_id, kind, allowance):
     """Return the limits to spend atomically, or check the local development store."""
+    # SIGTERM may have arrived while reserving money or reading allowances.
+    # The local path below consumes quota immediately.
+    _refuse_while_draining()
     limiter = RL.default_limiter()
     identity = "actor:" + actor_id
     if isinstance(store, STORE.SupabasePlanStore) and store.uses_server_writes():
@@ -1171,6 +1174,11 @@ def _insert_job(store, project_id, row, limits=None):
     (at once when the worker was this process's, else after its deadline) and
     the write retried, otherwise the project is busy."""
     for attempt in (0, 1):
+        # The shared path only spends quota at the insert. Check here even on
+        # retry after a stale lease, as the probe and reference reads took time.
+        # A reused reading already saved its revision and must keep its receipt.
+        if limits is not None:
+            _refuse_while_draining()
         try:
             if isinstance(store, STORE.SupabasePlanStore) and store.uses_server_writes():
                 return _server_start_job(store, row, limits)

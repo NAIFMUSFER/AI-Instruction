@@ -73,6 +73,28 @@ async function run(){
    await page.locator('#guestPlanDialog').waitFor({state:'visible'});
    const plan=await page.locator('#guestPlanDetails').textContent();
    assert.ok(plan.includes(facts.size)&&plan.includes(facts.area),size.name+': plan and card agree: '+plan);
+   const choices=(await page.locator('#guestPlanRoom option').allTextContents()).slice(1);
+   assert.ok(choices.length>1);
+   // The room at the far corner is outside the phone's scrollport if zoom
+   // simply increases image width. Test both zoom and a subsequent menu pick.
+   const ordered=await page.locator('#guestPlanViewport [data-room-key]').evaluateAll(nodes=>nodes.map(node=>{
+    const b=node.getBoundingClientRect();
+    return {id:node.dataset.roomKey,position:b.left+b.top};
+   }).sort((a,b)=>a.position-b.position));
+   const centreVisible=()=>page.evaluate(()=>{
+    const vp=document.getElementById('guestPlanViewport'),bounds=vp.getBoundingClientRect();
+    const key=document.getElementById('guestPlanRoom').value;
+    const room=[...vp.querySelectorAll('[data-room-key]')].find(node=>node.dataset.roomKey===key);
+    const box=room.getBoundingClientRect(),cx=box.left+box.width/2,cy=box.top+box.height/2;
+    return cx>=bounds.left&&cx<=bounds.right&&cy>=bounds.top&&cy<=bounds.bottom;
+   });
+   await page.selectOption('#guestPlanRoom',ordered.at(-1).id);
+   await L.press(page,size,'#guestPlanZoom');
+   assert.ok(await centreVisible(),size.name+': zoom keeps selected room in view');
+   await page.selectOption('#guestPlanRoom',ordered[0].id);
+   assert.ok(await centreVisible(),size.name+': selecting another room moves the zoomed drawing');
+   await page.selectOption('#guestPlanFloor',{index:1});
+   assert.equal(await page.getAttribute('#guestPlanZoom','aria-pressed'),'false','another floor starts fitted');
    await L.press(page,size,'#guestPlanClose');
 
    // The engineering inspector is one explicit step away.
@@ -85,6 +107,8 @@ async function run(){
    assert.equal(await host.getAttribute('data-revision'),await page.locator('#wsRev').textContent());
    assert.equal(await sheet.getAttribute('data-level-index'),floorKey.slice(1));
    assert.equal(await sheet.locator('.inspection-selected').count(),1);
+   assert.deepEqual((await host.locator('select option').allTextContents()).slice(1),choices,
+     'the inspector preserves plan numbers and apartment labels');
    const detail=await host.innerText();
    for(const text of [facts.name,facts.area,facts.size])assert.ok(detail.includes(text),text);
    const areaNote=await page.locator('#wsInsp [data-area-basis]').textContent();

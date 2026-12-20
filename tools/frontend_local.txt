@@ -27,6 +27,7 @@ render/site-band.mjs
 generated/pbr-bridge.js
 ui/tap-gesture.mjs
 ui/walk-rules.mjs
+ui/finish-palette.mjs
 ui/guest-floor-plan.mjs
 ui/presentation-board.mjs
 ui/workspace-ui-wiring.js

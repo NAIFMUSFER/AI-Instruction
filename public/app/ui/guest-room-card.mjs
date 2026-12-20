@@ -2,7 +2,7 @@
    an owner asks first (name, floor, area, dimensions). The engineering
    inspector is one explicit button away («تفاصيل هندسية»). Presentation only:
    nothing here writes to the model. */
-import { guestRoomFacts, openGuestFloorPlan, renderGuestFloorSVG } from './guest-floor-plan.mjs';
+import { guestPlanChoices, guestRoomFacts, openGuestFloorPlan, renderGuestFloorSVG } from './guest-floor-plan.mjs';
 
 export function installGuestRoomCard(A) {
   const card = document.createElement('section');
@@ -180,14 +180,13 @@ function installInspectionPlan(A) {
       level = levels.find(l => l.index === (index ?? meta?.level_index)) ||
         levels.find(l => state.arch.spaces.some(r => r.level_index === l.index && r.space_id === id)) || levels[0];
       const packet = A.inspectionPlan(state, level.index);
-      entries = packet.spaces.filter(s => s.boundary_basis === 'rectangle_edges' && s.w > 0 && s.d > 0);
+      entries = guestPlanChoices(packet,model).spaces;
       const selected = entries.find(s => s.space_id === id) ||
         entries.find(s => meta?.space_id && s.name === meta.space_id);
-      const names = new Map(model.floors[level.template].rooms.map(r => [r.id,r.name || r.id]));
       const option = node('option', text('اختر غرفة','Choose room')); option.value = '';
       roomChoice.replaceChildren(option);
       for (const entry of entries) {
-        const opt = node('option',names.get(entry.name) || entry.name);
+        const opt = node('option',entry.choiceLabel);
         opt.value = entry.id; roomChoice.append(opt);
       }
       roomChoice.value = selected?.id || '';
@@ -213,6 +212,8 @@ function installInspectionPlan(A) {
       focused = [...sheet.querySelectorAll('[data-room-key]')].find(g => g.getAttribute('data-room-key') === selected?.id);
       if (focused) focused.classList.add('inspection-selected');
       zoom.disabled = !focused;
+      // The fallback borrows this button. Put it back when a floor loads again.
+      if (inspect.parentNode !== tools) tools.append(inspect);
       if (host.firstChild !== title) host.replaceChildren(title, summary, tools, drawing, caption);
       host.dataset.revision = String(project.current_revision);
       magnify(false);

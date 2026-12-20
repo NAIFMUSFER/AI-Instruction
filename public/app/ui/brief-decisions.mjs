@@ -254,7 +254,8 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
     const draft={...saved};
     let countsEntered=initial;
     const exit=returnTo||close;
-    function step(index){
+    const summary=()=>step(questions(draft).length);
+    function step(index,editing=false){
       const steps=questions(draft),q=steps[index];
       const {content,actions,present}=frame(steps,index,'توزيع غرف الأسرة','احتياجات الأسرة');
       const error=node('p',content);
@@ -281,15 +282,15 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
           resume(updated);
         }catch(e){warn(e.message);}
       }
-      if(index>0)button(actions,'السابق',()=>step(index-1));
+      if(editing)button(actions,'رجوع',summary);
+      else if(index>0)button(actions,'السابق',()=>step(index-1));
       else if(returnTo)button(actions,'رجوع',exit);
       if(!q){
         const result=review(draft);
         const lines=Object.entries(draft);
         if(!lines.length)node('p',content,'لم تضف أي تفضيلات للأسرة.');
         if(result.complete&&result.rooms.length){
-          node('p',content,result.rooms.join(' + '));
-          node('strong',content,'عدد غرف النوم في اختياراتك · '+number(result.total));
+          node('strong',content,'عدد غرف النوم في اختياراتك · '+number(result.total)).className='cw-family-total';
         }
         if(!result.complete&&lines.length)
           node('p',content,'التوزيع جزئي. راجع عدد الغرف في وصفك مع احتساب أي غرف مذكورة مسبقًا.');
@@ -307,19 +308,35 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
             button(actions,label,()=>save(result.setTotal)).className='cw-ask-primary';
           }else button(actions,'رجوع للأسئلة',exit);
         }
-        const list=node('ul',content);
-        for(const [id,value] of lines)node('li',list,householdNames[id]+' — '+value);
+        // Each choice can be revised here without replaying the rest of the
+        // interview. Keep the draft private until the final confirmation.
+        if(lines.length){
+          const list=node('dl',content);
+          list.className='cw-family-review';
+          steps.forEach(({id,options},i)=>{
+            const row=node('div',list);
+            const rooms=options?.find(([label])=>label===draft[id])?.[1];
+            const count=rooms&&result.complete?' · '+number(rooms):'';
+            node('dt',row,householdNames[id]+count);
+            const value=node('dd',row);
+            node('span',value,draft[id]?number(draft[id]):'لم تحدّد');
+            const edit=button(value,draft[id]?'تعديل':'إضافة',()=>step(i,true));
+            edit.setAttribute('aria-label',edit.textContent+' '+householdNames[id]);
+          });
+        }
       }else{
         content.dataset.question=q.id;
         node('p',content,q.why);
         const answer=value=>{
-          if(q.id==='household'&&draft.household!==value){
+          const changedCounts=q.id==='household'&&draft.household!==value;
+          if(changedCounts){
             delete draft.adults;
             delete draft.children;
           }
           if(value)draft[q.id]=value;
           else delete draft[q.id];
-          step(index+1);
+          if(editing&&!changedCounts)summary();
+          else step(index+1);
         };
         if(q.id==='household'){
           if(compositionIssue&&draft.household===saved.household)warn(compositionIssue);
@@ -343,7 +360,21 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
           for(const input of fields)input.addEventListener('keydown',event=>{
             if(event.key==='Enter'){event.preventDefault();proceed();}
           });
-          node('p',content,'مثال لأم وأب وولدين وبنت، اكتب ٢ للبالغين و٢ للأولاد و١ للبنات.');
+          const total=node('p',content);
+          total.setAttribute('role','status');
+          const preview=()=>{
+            const values=fields.map(input=>input.value.trim());
+            if(!values.some(Boolean)){
+              total.textContent='مثال لأم وأب وولدين وبنت، اكتب ٢ للبالغين و٢ للأولاد و١ للبنات.';
+              return;
+            }
+            // Share validation with the saved answer. Invalid drafts must not
+            // show a stale total or silently count a fractional entry.
+            try{total.textContent='إجمالي أفراد الأسرة · '+number(familySize(values).split(' ')[0]);}
+            catch{total.textContent='';}
+          };
+          for(const input of fields)input.addEventListener('input',preview);
+          preview();
           if(Object.keys(saved).length)button(content,'مسح تفضيلات الأسرة ومراجعة التغيير',()=>{
             for(const key of Object.keys(draft))delete draft[key];
             countsEntered=null;

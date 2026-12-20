@@ -165,6 +165,41 @@ class NewJobsAreRefused(Drained):
         self.assertEqual(hold()["state"], "RELEASED")
         self.assertEqual((self.table.rows, self.limiter.calls, H.ACTIVE_PROJECTS), ({}, [], {}))
 
+    async def test_shutdown_during_design_reservation_returns_capacity_and_money(self):
+        import acs_openai as OA
+        import acs_openai_design as OD
+        reserve = H.SPEND.reserve
+
+        def pause(*args, **kwargs):
+            held = reserve(*args, **kwargs)
+            H.begin_drain("sigterm")
+            return held
+
+        slots = threading.BoundedSemaphore(1)
+        with patch.dict(os.environ, {"ACS_DESIGNER_USER_IDS": ACTOR}), \
+                patch.object(H.SPEND, "reserve", pause), patch.object(H.LIB, "enabled", return_value=False), \
+                patch.object(OA, "enabled", return_value=True), patch.object(OD, "_SLOTS", slots), \
+                patch.object(OD, "start", return_value={"id": JOB, "state": "RUNNING"}) as start, \
+                patch.object(H.DESIGNER, "begin") as fallback:
+            self.assert_refused(*await call(self.middleware, dict(action="design", job_id=JOB,
+                expected_head=None, brief="فيلا من دورين", confirmed=True)))
+        self.assertEqual(hold()["state"], "RELEASED")
+        self.assertTrue(slots.acquire(blocking=False))
+        self.assertEqual((self.table.rows, self.limiter.calls, H.ACTIVE_PROJECTS), ({}, [], {}))
+        start.assert_not_called()
+        fallback.assert_not_called()
+
+    async def test_shutdown_during_quota_probe_skips_atomic_job_insert(self):
+        def probe(*args):
+            H.begin_drain("sigterm")
+            return dict(H.RL.DEFAULT_LIMITS)
+
+        with patch.object(H, "_job_limits", probe), patch.object(H.SERVICE, "generate_and_save") as run:
+            self.assert_refused(*await call(self.middleware, command()))
+        self.assertEqual(hold()["state"], "RELEASED")
+        self.assertEqual((self.table.rows, self.limiter.calls, H.ACTIVE_PROJECTS), ({}, [], {}))
+        run.assert_not_called()
+
     async def test_a_running_job_is_still_followed_and_its_start_sent_again_reattaches(self):
         gate = threading.Event()
         self.addCleanup(gate.set)

@@ -3,6 +3,7 @@
    مُستخرَج من public/index.html بـ tools/frontend_split.js (F-09).
    لا تحرّره يدوياً إن كان مولَّداً — حرّر المولّد وأعِد التوليد.
    ============================================================ */
+import { COLOR_SWATCH, swatchClass } from './finish-palette.mjs';
 import { openPresentationBoard, boardShot, boardFurnishings, furnitureDetails } from './presentation-board.mjs';
 import { __ACS_SHARED } from '../shared-state.js';
 import { __ACS_LATE } from '../late-bindings.js';
@@ -1202,18 +1203,6 @@ const AR_COLORS={
   'بنفسجي':'#8b5cf6','موف':'#a78bfa','purple':'#8b5cf6','ليلكي':'#c4b5fd',
   'ترابي':'#a89078','رملي':'#dcc9a6','شمبانيا':'#e8d9bd'
 };
-/* صنفُ اللون المقابل لموضعه في COLOR_SWATCH — معرَّف في
-   public/app/styles/app.css (.acs-sw-01 … .acs-sw-30). وجودُ دالّةٍ واحدة
-   يمنع انحراف الترتيب بين القائمة والأصناف. */
-function swatchClass(ix){ return 'acs-sw-'+String(ix+1).padStart(2,'0'); }
-const COLOR_SWATCH=[['أخضر','#22c55e'],['أزرق','#2563eb'],['رمادي','#8b8f96'],['بيج','#e3d5b8'],
-  ['أبيض','#f5f5f2'],['أصفر','#facc15'],['أحمر','#e11d48'],['بني','#6b4423'],['بنفسجي','#8b5cf6'],['كحلي','#1e293b'],
-  ['عاجي','#fff8e7'],['كتان','#efe4d2'],['رملي','#dcc9a6'],['طيني','#b96846'],
-  ['ترابي','#a89078'],['جوزي','#533b32'],['فحمي','#34393d'],['أسود','#17181b'],
-  ['فضي','#c0c4cc'],['ضبابي','#d6e0e3'],['رمادي دافئ','#b3aba1'],['ذهبي','#d4af37'],
-  ['زيتوني','#79834e'],['مريمي','#98ad97'],['زمردي','#0f8065'],['فيروزي','#14b8a6'],
-  ['سماوي','#8ecae6'],['بترولي','#24566b'],['وردي غباري','#d4a3a4'],['عنابي','#7b1f2b']];
-
 function detectColor(txt){
   const s=stripBidi(String(txt||''));
   const hx=s.match(/#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b/);

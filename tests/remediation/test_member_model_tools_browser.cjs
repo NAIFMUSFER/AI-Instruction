@@ -116,9 +116,16 @@ async function reachableTools(page){
   for(const tab of tabs){
    const said=check(tab);if(said!=='ok')fails.push(tab.textContent+': '+said);
    tab.click();
-   for(const control of document.getElementById(tab.getAttribute('aria-controls')).querySelectorAll('button,input,select,textarea')){
+   const body=document.getElementById(tab.getAttribute('aria-controls'));
+   const folded=[...body.querySelectorAll('details:not([open]) > summary')];
+   for(const summary of folded){
+    const result=check(summary);if(result!=='ok')fails.push(tab.textContent+' › '+summary.textContent+': '+result);
+    summary.click();
+   }
+   for(const control of body.querySelectorAll('button,input,select,textarea')){
     const result=check(control);if(result!=='ok')fails.push(tab.textContent+' › '+(control.textContent||control.getAttribute('aria-label')||control.dataset.axis||control.dataset.sun||control.dataset.layer||control.tagName)+': '+result);
    }
+   for(const summary of folded)summary.click();
   }
   tabs[0].click();
   const wide=Math.max(document.querySelector('#designWorkspace').scrollWidth,document.documentElement.scrollWidth)>innerWidth;
@@ -233,6 +240,16 @@ async function modelWithTools(page,press,{kind,phone,width,backend,workspaceActi
   const blue=await picture(page);assert.ok(!blue.equals(before),'the colour shows on the model');
   await press('#cwViewer [data-tool="colours"] button[data-colour="بيج"]');
   assert.equal((await tools(page)).colours.sample[key],0xe3d5b8,'a second colour replaces the first');
+  const palette=page.locator('#cwViewer [data-tool="colours"]');
+  assert.equal(await palette.locator('button[data-colour]').count(),30);
+  await press('#cwViewer [data-tool="colours"] summary');
+  await press('#cwViewer [data-tool="colours"] button[data-colour="عنابي"]');
+  assert.equal((await tools(page)).colours.sample[key],0x7b1f2b,'extended palette matches the visitor palette');
+  const custom=palette.locator('input[type=color]');
+  assert.equal(await custom.inputValue(),'#7b1f2b');
+  await custom.evaluate(input=>{input.value='#119922';input.dispatchEvent(new Event('change'));});
+  assert.equal((await tools(page)).colours.sample[key],0x119922,'custom paint works on preview materials');
+  assert.equal(await palette.locator('button[aria-pressed=true]').count(),0);
   await press('#cwViewer [data-tool="colours"] button >> text="الألوان الأصلية"');
   painted=(await tools(page)).colours;
   assert.deepEqual(painted.painted,{});assert.equal(painted.sample[key],tint.sample[key],'the model\'s own colour is back');

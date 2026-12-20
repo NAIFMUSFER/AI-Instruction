@@ -565,6 +565,16 @@ function element(tag, text, id) {
   if(id)node.id=id;
   return node;
 }
+// Keep the inspector and plan in the order numbered in the drawing. Names
+// alone are ambiguous for repeated bedrooms and units on the same level.
+export function guestPlanChoices(packet, model) {
+  const info=floorData(packet,model);
+  info.spaces.forEach((room,i)=>{
+    const unit=info.hasUnits?' · '+unitName(model,room.unit):'';
+    room.choiceLabel=`${i+1}. ${room.displayName}${unit}`;
+  });
+  return info;
+}
 // The saved plan of one floor, named as the signed-in sheets are (round 5: every visitor's
 // plan was «apartment-floor-N.svg», a warehouse's and a villa's too): the building's name, or
 // what it is, and the floor: «ACS-مستودع-مخطط-الدور-الأرضي.svg», «ACS-عمارة-تجريبية-مخطط-السطح.svg»
@@ -604,11 +614,27 @@ export function openGuestFloorPlan(acs, initialLevel=0, initialRoom='') {
   zoom.setAttribute('aria-pressed','false');footer.append(zoom,download);
   dialog.append(header,controls,viewport,key,details,footer);document.body.append(dialog);
   let packet, info;
+  function showSelection(){
+    if(!viewport.classList.contains('guest-plan-enlarged'))return;
+    const id=roomChoice.value;
+    const room=[...viewport.querySelectorAll('[data-room-key]')].find(node=>node.dataset.roomKey===id);
+    // Pan only the drawing: scrolling the dialog can push its controls off screen.
+    const frame=viewport.getBoundingClientRect(),box=room?.getBoundingClientRect();
+    viewport.scrollLeft=box?viewport.scrollLeft+box.left+box.width/2-frame.left-frame.width/2:(viewport.scrollWidth-viewport.clientWidth)/2;
+    viewport.scrollTop=box?viewport.scrollTop+box.top+box.height/2-frame.top-frame.height/2:(viewport.scrollHeight-viewport.clientHeight)/2;
+  }
+  function setZoom(enlarged){
+    viewport.classList.toggle('guest-plan-enlarged',enlarged);
+    zoom.setAttribute('aria-pressed',String(enlarged));
+    zoom.textContent=enlarged?'ملاءمة المخطط':'تكبير المخطط';
+    if(enlarged)showSelection();
+    else viewport.scrollLeft=viewport.scrollTop=0;
+  }
   function sameModel() {
     if (acs.exportModel()===model) return true;
     viewport.replaceChildren();key.hidden=true;
     details.textContent='تغيّر النموذج. أغلق المخطط وافتحه لعرض النسخة الحالية.';
-    download.disabled=true;
+    download.disabled=zoom.disabled=roomChoice.disabled=true;
     return false;
   }
   function draw(){
@@ -629,22 +655,22 @@ export function openGuestFloorPlan(acs, initialLevel=0, initialRoom='') {
   }
   function changeFloor(){
     if (!sameModel()) return;
+    setZoom(false);
     try {
-      packet=acs.floorPlan2D(Number(floor.value),'TECHNICAL');info=floorData(packet,model);
+      packet=acs.floorPlan2D(Number(floor.value),'TECHNICAL');info=guestPlanChoices(packet,model);
       roomChoice.replaceChildren(element('option','كل الفراغات'));roomChoice.firstChild.value='';
-      info.spaces.forEach((r,i)=>{const opt=element('option',`${i+1}. ${r.displayName}${info.hasUnits?' · '+unitName(model,r.unit):''}`);opt.value=r.id;roomChoice.append(opt);});
-      draw();download.disabled=false;
+      info.spaces.forEach(r=>{const opt=element('option',r.choiceLabel);opt.value=r.id;roomChoice.append(opt);});
+      draw();download.disabled=zoom.disabled=roomChoice.disabled=false;
     } catch {
       viewport.replaceChildren();key.hidden=true;
       details.textContent='تعذّر عرض مساحات هذا الدور. اختر دورًا آخر.';
-      roomChoice.replaceChildren();download.disabled=true;
+      roomChoice.replaceChildren();download.disabled=zoom.disabled=roomChoice.disabled=true;
     }
   }
-  floor.addEventListener('change',changeFloor);roomChoice.addEventListener('change',draw);
+  floor.addEventListener('change',changeFloor);
+  roomChoice.addEventListener('change',()=>{draw();showSelection();});
   viewport.addEventListener('click',event=>{const id=event.target.closest('[data-room-key]')?.getAttribute('data-room-key');if(id){roomChoice.value=id;draw();}});
-  zoom.addEventListener('click',()=>{
-    const enlarged=viewport.classList.toggle('guest-plan-enlarged');zoom.setAttribute('aria-pressed',String(enlarged));zoom.textContent=enlarged?'ملاءمة المخطط':'تكبير المخطط';
-  });
+  zoom.addEventListener('click',()=>setZoom(!viewport.classList.contains('guest-plan-enlarged')));
   download.addEventListener('click',()=>{
     if (!sameModel()) return;
     const url=URL.createObjectURL(new Blob([renderGuestFloorSVG(packet,model)],{type:'image/svg+xml;charset=utf-8'}));

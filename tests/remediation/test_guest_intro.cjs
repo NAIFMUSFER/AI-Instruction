@@ -80,6 +80,10 @@ async function showcase(page,size,vp){
   assert.equal(at.swap,null,size.name+': side by side, nothing to swap');
   assert.ok(at.picture.h>=380&&at.plan.h>=380,size.name+': both figures are large ('+at.picture.h+', '+at.plan.h+')');
   assert.ok(Math.abs(at.picture.y-at.plan.y)<2&&at.picture.x>at.plan.x+at.plan.w,size.name+': the picture stands before its plan');
+  assert.equal(await page.locator('#guestIntroSheet').evaluate(link=>{
+    const r=document.querySelector('.guest-intro-plan img').getBoundingClientRect();
+    return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('a')===link;
+  }),true,'the full drawing opens from the plan itself');
   assert.ok(at.sheet,size.name+': the full sheet opens from the plan\'s caption');
   return;
  }
@@ -305,7 +309,7 @@ async function run(browser,size){
  for(const words of ['مخطط كل دور','ثلاثي الأبعاد','مجاني خلال الإطلاق التجريبي','مكتب هندسي مرخّص'])
   assert.ok(text.includes(words),size.name+': the card says '+words);
  // Review 2026-12-08 (FM-6): the card shows a villa; what the trial draws is said before it is pressed.
- assert.equal(await page.locator('#guestIntroTrial').textContent(),'بدون حساب نرسم من وصفك على جهازك العمائر السكنية والمستودعات؛ تصميم فيلا أو بيت من وصفك يحتاج حسابًا مجانيًا.');
+ assert.equal(await page.locator('#guestIntroTrial').textContent(),'جرّب عمارة سكنية أو مستودعًا على جهازك. لتصميم بيت أو فيلا، أنشئ حسابًا مجانيًا.');
  assert.equal(await page.locator('#guestIntroTry').getAttribute('aria-describedby'),'guestIntroTrial','read with «جرّب بدون حساب»');
  assert.equal(await page.locator('#guestIntroTrial').isVisible(),true,size.name+': and on the screen');
  // Final UI/UX audit FU-03: «ابدأ مجانًا» asks for the new-account card, not sign-in.

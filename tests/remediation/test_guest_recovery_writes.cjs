@@ -105,6 +105,7 @@ function verifyWarehouseSelection() {
   // A click or rejected build must not relabel the existing sample as generated.
   const studio = await guest({ ok: false, code: 'NO_RECORDS' }, false, 'acs_guest_apartment_20x25_v2');
   assert.equal(studio.element('guestSignin').href, '/?signin=1&example=apartment-20x25');
+  assert.equal(studio.element('guestSigninTop').href, studio.element('guestSignin').href, 'same apartment after either sign-in link');
   assert.equal(studio.element('guestStorageNote').hidden, false);
   // Native Quick Look always serves a fixed file. A copied marker or retained link
   // cannot authorize a changed room/width, even between opening the menu and tapping.

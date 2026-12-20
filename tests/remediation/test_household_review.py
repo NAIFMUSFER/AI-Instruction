@@ -120,6 +120,57 @@ class HouseholdReview(unittest.TestCase):
                       room('own', 'bathroom', 'حمام خاص', [4, 4, 2, 2], ('W', 1))])
         self.assertFalse(notes(model(floor), STEP_FREE, FAMILY))
 
+    def test_service_or_sleeping_room_wc_cannot_stand_in_for_a_guest_toilet(self):
+        from acs_ensuite_repair import _shared_baths
+        for use in ('driver_room', 'maid_room', 'guest_room', 'guest_bedroom'):
+            with self.subTest(use=use):
+                floor = suite()
+                floor[1].update(role=use, name='غرفة خاصة')
+                building = model(floor)
+                blocking, _ = V.check(building, 'فيلا مع دورة مياه للضيوف', [], plot={})
+                self.assertIn('VILLA_GUEST_WC_MISSING', {i['code'] for i in blocking})
+                self.assertFalse(_shared_baths(floor, None))
+                blocking, advisory = V.check(building, 'فيلا', [], plot={})
+                self.assertFalse(blocking)
+                self.assertIn('VILLA_GUEST_WC_MISSING', {i['code'] for i in advisory})
+
+    def test_bath_shared_by_two_bedrooms_does_not_serve_a_third_or_the_entrance(self):
+        left = room('a', 'bedroom', 'غرفة أ', [0, 0, 4, 4], ('E', 1))
+        bath = room('b', 'bathroom', 'حمام', [4, 0, 2, 4], ('W', 1), ('E', 1))
+        right = room('c', 'bedroom', 'غرفة ب', [6, 0, 4, 4], ('W', 1))
+        hall = room('h', 'corridor', 'ممر', [0, 4, 10, 2], ('S', 2))
+        third = room('d', 'bedroom', 'غرفة ج', [0, 6, 4, 4], ('N', 2))
+        floor = [left, bath, right, hall, third]
+        beds = [left, right, third]
+        self.assertEqual(V.unserved_bedrooms(beds, [bath], floor), [third])
+        self.assertEqual(V.ensuite_bedroom_count(model(floor)), 0)
+        requirements = [dict(metric='room_count', role=use, confirmed=True, expected=n)
+                        for use, n in [('bedroom', 3), ('bathroom', 1)]]
+        for findings in (V.check(model(floor), 'فيلا', requirements, plot={})[0],
+                         V.layout_findings(model(floor), requirements)):
+            codes = {i['code']: i for i in findings}
+            self.assertIn('VILLA_GUEST_WC_MISSING', codes)
+            self.assertEqual(codes['VILLA_FLOOR_WITHOUT_SHARED_BATHROOM']['room_ref'], ['g', 'd'])
+        bath['doors'].append(dict(edge='S', offset=1., width=.9))
+        hall['doors'].append(dict(edge='N', offset=5., width=.9))
+        self.assertEqual(V.shared_baths([bath], floor), [bath])
+        self.assertFalse(V.unserved_bedrooms(beds, [bath], floor))
+
+    def test_private_dressing_link_and_an_unfinished_door_schedule(self):
+        floor = suite()
+        bed, closet, bath = floor
+        closet.update(role='dressing', name='غرفة الملابس')
+        other = room('other', 'bedroom', 'غرفة ثانية', [0, 4, 4, 4])
+        floor.append(other)
+        self.assertEqual(V.unserved_bedrooms([bed, other], [bath], floor), [other])
+        self.assertFalse(V.private_bedroom(bath, floor))
+        closet['doors'].append(dict(edge='S', offset=1., width=.9))
+        floor.append(room('hall', 'corridor', 'ممر', [4, 1.5, 4, 2], ('N', 1)))
+        self.assertEqual(V.shared_baths([bath], floor), [bath])
+        for r in floor:
+            r['doors'].clear()
+        self.assertFalse(V.unserved_bedrooms([bed, other], [bath], floor))
+
     def test_guest_bed_is_separate_from_majlis_and_near_entry(self):
         floor = suite()
         floor[0].update(name='مجلس الضيوف', role='majlis')

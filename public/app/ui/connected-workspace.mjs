@@ -38,7 +38,7 @@ async function viewerRoute(){
   viewerModule=viewerModule||Promise.all([
     import('../render/frame-bounds.mjs'),import('../render/north-marker.mjs'),import('../render/realism.mjs'),
     import('../render/staging-plan.mjs'),import('../render/furniture-models.mjs'),import('../render/staging.mjs'),
-    import('../render/street-band.mjs'),import('./tap-gesture.mjs'),import('./walk-rules.mjs'),
+    import('../render/street-band.mjs'),import('./tap-gesture.mjs'),import('./walk-rules.mjs'),import('./finish-palette.mjs'),
     import('./album-views.mjs'),import('./model-tools.mjs'),import('../core/approved-gltf.mjs'),
     import('./approved-viewer.mjs')
   ]).then(modules=>modules[modules.length-1]);

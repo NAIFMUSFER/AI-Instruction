@@ -16,6 +16,7 @@
 //   تنزيل    the version's model data file, as every other file is downloaded.
 // Everything here is view only: no version changes, nothing calls the AI or any paid service,
 // nothing is saved. The viewer hands an adapter (approved-viewer.mjs) and inserts .element.
+import { COLOR_SWATCH, swatchClass } from './finish-palette.mjs';
 import * as THREE from 'three';
 import {solarPosition,sunDirection} from '../render/realism.mjs';
 
@@ -72,9 +73,6 @@ export function planArea(points){
   let sum=0;for(let i=0;i<points.length;i++){const a=points[i],b=points[(i+1)%points.length];sum+=a.x*b.z-b.x*a.z;}
   return Math.abs(sum)/2;
 }
-// The visitor's ten colours (workspace-ui-wiring.js COLOR_SWATCH, shown by app.css .acs-sw-01…10).
-const SWATCHES=[['أخضر',0x22c55e],['أزرق',0x2563eb],['رمادي',0x8b8f96],['بيج',0xe3d5b8],['أبيض',0xf5f5f2],
-  ['أصفر',0xfacc15],['أحمر',0xe11d48],['بني',0x6b4423],['بنفسجي',0x8b5cf6],['كحلي',0x1e293b]];
 const NOTE_HEAD='نفّذ ملاحظات المهندس التالية على التصميم، مع الحفاظ على المتطلبات المؤكدة والأقفال وعدم حذف الغرف:\n';
 const kept=new Map();   // the notes of a version while this page is open (a.key)
 let serial=0;
@@ -149,25 +147,42 @@ export function attachModelTools(a){
       own.set(mesh,[mesh.material,copy]);mesh.material=copy;
     }
   }
-  let surface=SURFACES[0]?.[0]||null,swatches=[],colourOut=null;
+  let surface=SURFACES[0]?.[0]||null,swatches=[],colourOut=null,custom=null;
   if(!surface)make('p','لا توجد في هذا المجسّم جدران أو أرضيات معروفة النوع لتلوينها.',colours,'mt-muted');
   else{
     const field=make('label','السطح',colours,'mt-field'),pick=make('select',null,field);
     for(const [key,label] of SURFACES){const option=make('option',label,pick);option.value=key;}
     pick.addEventListener('change',()=>{surface=pick.value;markColours();});
+    function choose(hex){
+      paint(surface,Number.parseInt(hex.slice(1),16));
+      painted.set(surface,COLOR_SWATCH.find(([,value])=>value===hex)?.[0]||hex);
+      markColours();changed();
+    }
     const row=make('div',null,colours,'mt-swatches');row.setAttribute('role','group');row.setAttribute('aria-label','الألوان المتاحة');
-    swatches=SWATCHES.map(([name,hex],i)=>{
-      const b=button('',row,()=>{paint(surface,hex);painted.set(surface,name);markColours();changed();},false);
-      b.setAttribute('aria-label',name);b.title=name;b.dataset.colour=name;make('i',null,b,'acs-sw-'+String(i+1).padStart(2,'0')).setAttribute('aria-hidden','true');
+    const more=make('details',null,colours),summary=make('summary','كل الألوان ('+COLOR_SWATCH.length+')',more);
+    summary.style.minHeight='44px';
+    const extra=make('div',null,more,'mt-swatches');
+    swatches=COLOR_SWATCH.map(([name,hex],i)=>{
+      const b=button('',i<10?row:extra,()=>choose(hex),false);
+      b.setAttribute('aria-label',name);b.title=name;b.dataset.colour=name;make('i',null,b,swatchClass(i)).setAttribute('aria-hidden','true');
       return b;
     });
+    const customLabel=make('label','لون مخصص',colours,'mt-field');
+    custom=make('input',null,customLabel);custom.type='color';custom.style.minHeight='44px';
+    custom.addEventListener('change',()=>choose(custom.value));
     colourOut=make('p','',colours,'mt-out');colourOut.setAttribute('aria-live','polite');
     button('الألوان الأصلية',make('div',null,colours,'mt-row'),()=>{for(const [key] of SURFACES)paint(key,null);painted.clear();markColours();changed();});
     make('p','الألوان للعرض فقط ولا تدخل في ملفات التصميم. لتغيير لون في التصميم اكتبه في «ملاحظات».',colours,'mt-muted');
     markColours();
   }
   function markColours(){
-    for(const b of swatches)b.setAttribute('aria-pressed',String(painted.get(surface)===b.dataset.colour));
+    const selected=painted.get(surface);
+    for(const b of swatches)b.setAttribute('aria-pressed',String(selected===b.dataset.colour));
+    if(custom){
+      const material=a.parts.find(part=>layerKey(a.kindOf(part))===surface)?.material;
+      const initial=[].concat(material)[0]?.color?.getHexString?.()||'ffffff';
+      custom.value=COLOR_SWATCH.find(([name])=>name===selected)?.[1]||selected||'#'+initial;
+    }
     if(colourOut)colourOut.textContent=painted.size?SURFACES.filter(([key])=>painted.has(key)).map(([key,label])=>label+': '+painted.get(key)).join(' · '):'ألوان المجسّم الأصلية.';
   }
 
