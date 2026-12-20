@@ -73,6 +73,39 @@ class Trial(Harness):
             self.assertIsNone(H._designer_job_limits(self.table, ACTOR, None))
             self.assertIsNone(H._designer_job_limits(self.local, ACTOR, None))
 
+    def test_project_tester_is_a_self_lookup_not_a_client_flag(self):
+        store = H.STORE.SupabasePlanStore("https://db.example.test", "public", "token", actor_id=ACTOR)
+        with patch.object(store, "uses_server_writes", return_value=True), patch.object(store, "_request") as call:
+            call.return_value = True
+            for action in ("design", "generate", "read_brief", "resume"):
+                self.assertFalse(H._is_tester_edit(store, ACTOR, action))
+            call.assert_not_called()
+            self.assertTrue(H._is_tester_edit(store, ACTOR, "chat_edit"))
+            self.assertEqual(call.call_args.args, ("POST", "/rest/v1/rpc/acs_project_tester", {}))
+            for invalid in (None, "true", 1, [True], {"tester": True}, False):
+                call.return_value = invalid
+                self.assertFalse(H._is_tester_edit(store, ACTOR, "chat_edit"))
+            call.side_effect = H.PlanError("STORE_UNAVAILABLE", "offline")
+            self.assertFalse(H._is_tester_edit(store, ACTOR, "chat_edit"))
+            with self.assertRaises(H.PlanError):
+                store.is_project_tester("99999999-9999-4999-8999-999999999999")
+
+    def test_project_tester_chat_keeps_platform_limit_and_design_trial(self):
+        self.limiter.limits.update(edit_hour=1, global_day=3)
+        self.assertIn("design_trial", H._designer_job_limits(self.table, ACTOR, None))
+        def spend(edit):
+            limits = H._job_limits(self.table, ACTOR, "edit", None, tester_edit=edit)
+            self.assertEqual(limits["edit_day"], H.edit_day_limit())
+            self.limiter.record_job("actor:" + ACTOR, "edit", limits, {"allowed": True})
+        spend(True)
+        spend(False)
+        with self.assertRaises(H.E.AcsApiError):
+            spend(False)
+        spend(True)
+        self.assertEqual(self.limiter.peek("edit_hour", "actor:" + ACTOR), 1)
+        with self.assertRaises(H.E.AcsApiError):
+            spend(True)
+
     def test_fixed_and_rolling_policy_match_the_read_side(self):
         now = datetime(2026, 12, 20, 3, 2, 1, tzinfo=timezone.utc)
         for setting, since in (("24h", "2026-12-19T03:02:01Z"),

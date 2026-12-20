@@ -1040,6 +1040,9 @@ class PlanWorkspace:
         self._approvals: dict[str, Approval] = {}
         self._head: str | None = None
         self._baseline: str | None = None
+        # Only authenticated store recovery may grant a larger workspace.
+        # The reservation covers unsaved documents and is recomputed on reload.
+        self._history_reservation: int | None = None
         self._mutex = threading.RLock()
 
     @property
@@ -1061,13 +1064,21 @@ class PlanWorkspace:
         was approved under, acs_residential_access.approved_context)."""
         return revision_id in self._approvals
 
+    def ensure_history_capacity(self, *, tester_edits: bool = True) -> None:
+        with self._mutex:
+            if len(self._revisions) < MAX_REVISIONS:
+                return
+            if not tester_edits or self._history_reservation is None:
+                raise PlanError("HISTORY_LIMIT", "Archive this workspace before adding revisions")
+            if len(self._revisions) >= self._history_reservation:
+                raise PlanError("HISTORY_LIMIT", "بلغ سجل هذا المشروع حد الحجم الآمن. احتفظ بنسخه وابدأ مشروعًا جديدًا.")
+
     def propose(self, model: dict, *, brief: str, requirements: list[dict],
                 expected_head: str | None, note: str) -> Revision:
         with self._mutex:
             if expected_head != self._head:
                 raise PlanError("STALE_REVISION", "The plan changed; rebase the proposal explicitly")
-            if len(self._revisions) >= MAX_REVISIONS:
-                raise PlanError("HISTORY_LIMIT", "Archive this workspace before adding revisions")
+            self.ensure_history_capacity()
             if not isinstance(brief, str) or not brief.strip() or not isinstance(note, str) or not note.strip():
                 raise PlanError("DESCRIPTION_REQUIRED", "Brief and explicit change note are required")
             if not isinstance(requirements, list):

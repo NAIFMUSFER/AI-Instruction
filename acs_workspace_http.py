@@ -1156,7 +1156,12 @@ def _require_quota(decision):
         raise E.AcsApiError(E.ACS_RATE_LIMITED, message, retryable=True, retry_after=wait)
 
 
-def _job_limits(store, actor_id, kind, allowance):
+def _is_tester_edit(store, actor_id, action):
+    return (action == "chat_edit" and isinstance(store, STORE.SupabasePlanStore)
+            and store.is_project_tester(actor_id) is True)
+
+
+def _job_limits(store, actor_id, kind, allowance, *, tester_edit=False):
     """Return the limits to spend atomically, or check the local development store."""
     # SIGTERM may have arrived while reserving money or reading allowances.
     # The local path below consumes quota immediately.
@@ -1164,7 +1169,7 @@ def _job_limits(store, actor_id, kind, allowance):
     limiter = RL.default_limiter()
     identity = "actor:" + actor_id
     if isinstance(store, STORE.SupabasePlanStore) and store.uses_server_writes():
-        decision, limits = limiter.probe_job(identity, kind, allowance)
+        decision, limits = limiter.probe_job(identity, kind, allowance, tester_edit=tester_edit)
         _require_quota(decision)
         if kind == "edit" and not DESIGNER.unlimited(actor_id):
             limits["edit_day"] = edit_day_limit()
@@ -1771,6 +1776,9 @@ class WorkspaceMiddleware:
         before = await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)
         if not reading and before.head != command.get("expected_head"):
             raise PlanError("STALE_REVISION", "افتح آخر نسخة قبل التوليد.")
+        if not reading:
+            await asyncio.to_thread(SERVICE.ensure_history_capacity, before,
+                                    tester_edits=command.get("action") == "chat_edit")
         if command.get("action") == "chat_edit":
             SERVICE.refuse_closed_head(before)     # FB-01: before any row, quota or paid call
         return await self._admit_once(store, project_id, actor_id, command, job_id, fingerprint, design=False)
@@ -1839,6 +1847,7 @@ class WorkspaceMiddleware:
         before = await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)
         if before.head != command.get("expected_head"):
             raise PlanError("STALE_REVISION", "افتح آخر نسخة قبل التصميم.")
+        await asyncio.to_thread(SERVICE.ensure_history_capacity, before, tester_edits=False)
         return await self._admit_once(store, project_id, actor_id, command, job_id, fingerprint,
                                       design=True, scope=scope)
 
@@ -2021,13 +2030,16 @@ class WorkspaceMiddleware:
         # (a refusal here releases the hold: _admit).
         _refuse_while_draining()
         edit = command["action"] in EDIT_ACTIONS
-        wait = await asyncio.to_thread(_edit_day_wait, store, actor_id) if edit else None
+        tester_edit = (command["action"] == "chat_edit" and
+                       await asyncio.to_thread(_is_tester_edit, store, actor_id, command["action"]))
+        wait = await asyncio.to_thread(_edit_day_wait, store, actor_id) if edit and not tester_edit else None
         if wait:
             raise E.AcsApiError(E.ACS_RATE_LIMITED, edit_day_message(wait), retryable=True, retry_after=wait)
         # FB-15: a «needs repair» job of this account is given back to the generation
         # windows it was counted in: it is not counted against the limit.
         allowance = None if edit else await asyncio.to_thread(_repair_allowance, store, actor_id)
-        limits = await asyncio.to_thread(_job_limits, store, actor_id, "edit" if edit else "gen", allowance)
+        limits = await asyncio.to_thread(_job_limits, store, actor_id, "edit" if edit else "gen", allowance,
+                                         tester_edit=tester_edit)
         row = {"id": job_id, "project_id": project_id, "created_by": actor_id,
                "input_hash": fingerprint, "expected_head": command.get("expected_head"),
                "worker_id": WORKER_ID, "state": "RUNNING",

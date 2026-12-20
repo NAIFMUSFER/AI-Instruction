@@ -17,6 +17,7 @@ from typing import Callable
 from acs_plan_lock_binding import BoundApproval, PlanLockWorkspace
 from acs_plan_review import (
     Approval,
+    MAX_BYTES,
     MAX_REVISIONS,
     PlanError,
     Revision,
@@ -25,8 +26,32 @@ from acs_plan_review import (
     _validate_provenance_links,
     canonical,
 )
-from acs_plan_store import _id, _validate_approval_shape, _validate_revision_document
+from acs_plan_store import MAX_STORE_BYTES, _id, _json, _validate_approval_shape, _validate_revision_document
 from acs_plan_store_port import PlanStorePort, SNAPSHOT_SCHEMA, as_plan_store_port
+
+
+# Existing projects retain their first MAX_REVISIONS unconditionally. Extra
+# history has a single bounded memory allowance per project, not per actor.
+# Charge a fixed overhead as well as each document's actual encoded size so
+# many tiny plans cannot force unbounded metadata pagination or object graphs.
+EXTRA_HISTORY_BYTES = 4 * MAX_BYTES
+HISTORY_ROW_OVERHEAD = 16 * 1024
+
+
+def check_extra_history(used: int) -> int:
+    if used > EXTRA_HISTORY_BYTES:
+        raise PlanError("HISTORY_LIMIT", "تجاوز حجم سجل المشروع حد القراءة الآمن.")
+    return used
+
+
+def account_extra_revision(used: int, document: dict) -> int:
+    return check_extra_history(used + HISTORY_ROW_OVERHEAD + len(_json(document).encode("utf-8")))
+
+
+def ensure_history_capacity(workspace: PlanLockWorkspace, *, tester_edits: bool = True) -> None:
+    """Preflight a paid operation. propose() rechecks on the actual write."""
+    if isinstance(workspace, PlanLockWorkspace):
+        workspace._workspace.ensure_history_capacity(tester_edits=tester_edits)
 
 
 def _validate_locked_rooms(doc: dict) -> tuple[tuple[str, str], ...]:
@@ -70,8 +95,8 @@ def load_workspace(store: PlanStorePort, project_id: str, *, actor_id: str,
     approval_rows = snapshot.get("approvals")
     if not isinstance(revision_docs, list) or not isinstance(approval_rows, list):
         raise PlanError("INVALID_STORE_SNAPSHOT", "Persistence snapshot history is malformed")
-    if len(revision_docs) > MAX_REVISIONS:
-        raise PlanError("HISTORY_LIMIT", "Persisted workspace exceeds the revision boundary")
+    extra_bytes = 0
+    check_extra_history(max(0, len(revision_docs) - MAX_REVISIONS) * HISTORY_ROW_OVERHEAD)
 
     by_id: dict[str, dict] = {}
     checked = []
@@ -79,6 +104,8 @@ def load_workspace(store: PlanStorePort, project_id: str, *, actor_id: str,
     for expected_number, doc in enumerate(revision_docs, start=1):
         if not isinstance(doc, dict):
             raise PlanError("INVALID_STORED_REVISION", "Stored revision receipt is malformed")
+        if expected_number > MAX_REVISIONS:
+            extra_bytes = account_extra_revision(extra_bytes, doc)
         model_json, requirements_json = _validate_revision_document(doc)
         rid = _id(doc.get("revision_id"), "revision_id")
         if rid in by_id:
@@ -186,4 +213,14 @@ def load_workspace(store: PlanStorePort, project_id: str, *, actor_id: str,
     if baseline is not None:
         # Re-run the exact lock-bound handoff receipt check before returning.
         workspace.handoff(baseline)
+    # Verify the signed-in subject only after role and integrity checks. Never
+    # trust a command or snapshot field. Losing tester access changes writes
+    # only: all versions remain readable and all existing receipts remain valid.
+    if len(revision_docs) >= MAX_REVISIONS and not getattr(backend, "acs_finisher", False):
+        verify = getattr(backend, "is_project_tester", None)
+        if callable(verify) and verify(actor_id) is True:
+            # Reserve a full legal document before spending. Reload replaces the
+            # reservation with its actual size. Even a maximal write still fits.
+            slots = (EXTRA_HISTORY_BYTES - extra_bytes) // (MAX_STORE_BYTES + HISTORY_ROW_OVERHEAD)
+            workspace._workspace._history_reservation = len(revision_docs) + slots
     return workspace
