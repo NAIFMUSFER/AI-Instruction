@@ -28,9 +28,9 @@ async function saved(browser,windows){
   if(url.origin!==ORIGIN)return route.abort();
   if(url.pathname==='/')return route.fulfill({status:200,headers:{'content-type':'text/html; charset=utf-8'},body:PAGE});
   // The naming modules and what they import (file-names.mjs reads the floor's name from
-  // core/plan-labels.mjs; guest-floor-plan.mjs draws the visitor's plan).
+  // core/plan-labels.mjs; guest-floor-plan.mjs also imports render/staging-plan.mjs).
   const file=path.join(PUB,path.normalize(url.pathname));
-  if(/^\/app\/(?:ui|core)\/[\w-]+\.mjs$/.test(url.pathname)&&file.startsWith(PUB+path.sep)&&fs.existsSync(file))
+  if(/^\/app\/(?:ui|core|render)\/[\w-]+\.mjs$/.test(url.pathname)&&file.startsWith(PUB+path.sep)&&fs.existsSync(file))
    return route.fulfill({status:200,headers:{'content-type':'text/javascript; charset=utf-8'},body:fs.readFileSync(file)});
   return route.fulfill({status:404,body:''});
  });
