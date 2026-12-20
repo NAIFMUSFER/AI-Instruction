@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {apartmentFromBrief,apartmentFromRevision,apartmentSample} from '../../public/app/core/local-apartment.mjs';
 import {resolveStairGeometry,stairConnections} from '../../public/app/core/stairs.mjs';
-import {renderGuestFloorSVG} from '../../public/app/ui/guest-floor-plan.mjs';
+import {guestPlanChoices,renderGuestFloorSVG} from '../../public/app/ui/guest-floor-plan.mjs';
 import {withDefaultRoof} from '../../public/app/core/roof.mjs';
 import {warehouseModel} from '../../public/app/core/viewer.js';
 import {groundRooms,siteBandLayout} from '../../public/app/core/site-plan.mjs';
@@ -64,6 +64,44 @@ assert.ok(outside.includes('data-grid-width-m="9.82" data-grid-depth-m="11.82"')
 assert.ok(outside.includes('data-dimension-basis="outer_wall_faces"'));
 assert.ok(outside.includes('محاور الجدران'));
 console.log('PASS guest physical floor instance, footprint, source names, apertures, unit labels, safe SVG and source preservation');
+
+// Synthetic 26-space floor. The third and sixth spaces in screen order are
+// the fourth and tenth source rooms, respectively, as in the mobile review.
+// The projection sorts IDs independently. The PDF enumerates template.rooms.
+{
+  const order=[1,2,4,5,8,10,3,6,7,11,9,...Array.from({length:15},(_,i)=>i+12)];
+  const rooms=Array.from({length:26},(_,i)=>{
+    const pos=order.indexOf(i+1);
+    return {id:'r'+(i+1),name:i===3?'غرفة الأولاد':'غرفة نوم',rect:[.1+pos%6*3.3,2+Math.floor(pos/6)*4.92,3.3,4.92]};
+  });
+  const floor={levels:[{index:0,template:'g'}],floors:{g:{rooms}},wall_t:.2,
+    site:{w:20,d:30,features:[{kind:'garden',id:'yard',rect:[0,0,20,1.9]}]}};
+  const spaces=rooms.map(({id,rect:[x,z,w,d]})=>({id:id+'@0',name:id,x,z,w,d,area_m2:w*d,boundary_basis:'rectangle_edges'})).reverse();
+  const walls=[[.1,2,19.9,2],[.1,26.6,19.9,26.6],[.1,2,.1,26.6],[19.9,2,19.9,21.68]]
+    .map(([x1,z1,x2,z2],i)=>({id:'wall'+i,x1,z1,x2,z2,thickness_m:.2}));
+  const plan={level_index:0,spaces,walls,openings:[]},original=structuredClone([plan,floor]);
+  const choices=guestPlanChoices(plan,floor).spaces;
+  assert.deepEqual(choices.map(r=>r.planCode),order.map(i=>'S'+i));
+  assert.equal(choices[2].choiceLabel,'S4. غرفة الأولاد');
+  for(const schedule of [false,true]){
+    const sheet=renderGuestFloorSVG(plan,floor,{schedule,selected:'r4@0'});
+    assert.ok(sheet.includes('data-width-m="19.8" data-depth-m="24.6"'));
+    assert.ok(sheet.includes('data-dimension-basis="wall_centrelines"'));
+    assert.ok(sheet.includes('امتداد محاور الجدران 19.8 × 24.6 م'));
+    assert.ok(!sheet.includes('بين الوجوه الخارجية'));
+    for(const [i,r] of rooms.entries()){
+      assert.ok(sheet.includes('data-room-key="'+r.id+'@0" data-unit="shared" data-room-code="S'+(i+1)+'"'));
+      assert.equal(sheet.split('>S'+(i+1)+'</text>').length-1,schedule?2:1);
+    }
+  }
+  assert.deepEqual([plan,floor],original);
+  const incomplete={...plan,spaces:spaces.slice(1)};
+  assert.ok(renderGuestFloorSVG(incomplete,floor).includes('data-room-code="S25"'),'missing rooms do not shift source codes');
+  const unlinked={...plan,spaces:[{...spaces[0],name:'unknown'}]};
+  assert.ok(!renderGuestFloorSVG(unlinked,floor).includes('data-room-code="S'),'no invented sheet code');
+  assert.ok(!renderGuestFloorSVG({...plan,walls:walls.slice(1)},floor).includes('امتداد محاور الجدران'),'unconfirmed axes');
+  console.log('PASS 26 drawing and schedule codes match source order, picker and explicit wall-axis extents.');
+}
 
 // Round 5 (owner's words): the visitor's warehouse plan said «القياس العام بين حدود شبكة
 // الفراغات», which an owner cannot read. A plan without measured walls says in plain words
@@ -379,6 +417,7 @@ console.log('PASS a bay on the visitor plan: outline, cut wall, arc on its centr
   assert.deepEqual(floors.map(f=>f.rooms.map(r=>[r.number,r.en])),[
     [['01','Entrance'],['02','Bedroom']],[['03','Entrance'],['04','Bedroom']]]);
   const sheet=boardPlan(packet,source,floors[0].rooms);
+  assert.doesNotMatch(sheet,/data-room-code=|>S[0-9]+<\/text>/,'the presentation board has an independent numbered legend');
   for(const word of ['>01<','>02<','data-opening-id="a.exit"','data-opening-id="a.glazing"','#d1bc9e'])assert.ok(sheet.includes(word));
   const room=floors[0].rooms[1];
   const a=roomCamera(room,'A'),b=roomCamera(room,'B');
