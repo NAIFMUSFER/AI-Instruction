@@ -4,11 +4,14 @@
     python tests/performance/workspace_loopback.py --mode smoke
     python tests/performance/workspace_loopback.py --mode admission
     python tests/performance/workspace_loopback.py --mode full --store-ms 20
+    python tests/performance/workspace_loopback.py --mode portfolio --store-ms 20
 
 Outputs JSON lines. There is no remote target option. The client owns a temporary
 Uvicorn process, a private ephemeral listener, synthetic identities, a temporary
 SQLite plan store, in-memory job rows and a fake finisher. No external service
 or generation model is used. Use this for regressions, never as a production SLA.
+Portfolio tests 1,000 distinct empty projects and job receipts in groups of 50,
+then saved-project reads with competing polls. This is not 1,000 concurrent opens.
 """
 from __future__ import annotations
 
@@ -107,8 +110,10 @@ def setup(path, latency, mode, secret):
     lock = threading.Lock()
     release = asyncio.Event()
     stats = Counter()
-    users = {f'Bearer local-{n}'.encode(): actor(n) for n in range(MEMBERS)}
-    owners = {project(n): actor(n) for n in range(MEMBERS)}
+    # Reserve identities 0-63 for the loaded fixture and admissions.
+    identities = MEMBERS + 64 if mode == 'portfolio' else MEMBERS
+    users = {f'Bearer local-{n}'.encode(): actor(n) for n in range(identities)}
+    owners = {project(n): actor(n) for n in range(identities)}
 
     class LocalStore(SQLitePlanStoreAdapter):
         def __init__(self, member):
@@ -187,7 +192,7 @@ def setup(path, latency, mode, secret):
     http.WorkspaceMiddleware._finish = idle
 
     # Empty and saved projects use the real ACL, stored revision checks and review logic.
-    for n in range(128):
+    for n in range(identities if mode == 'portfolio' else 128):
         db.create_project(project(n), owner_id=actor(n))
     revs = {}
     if mode != 'admission':
@@ -297,6 +302,8 @@ def check(mode, n, status, body, revs):
     if mode == 'villa':
         if result['brief'] != f'مشروع سكني {n}':
             return 'incorrect-project'
+        if not (result.get('room_sizes') or {}).get('clear'):
+            return 'missing-room-sizes'
         packet = result['review_packet']
         if hashlib.sha256(packet['payload_json'].encode()).hexdigest() != packet['payload_sha256']:
             return 'incorrect-review-packet'
@@ -384,6 +391,22 @@ async def scenario(args, listener, conn, secret, revs):
             issues.append(a[0])
         return outcomes
 
+    if args.mode == 'portfolio':
+        await case('four_tabs_one_revision', 4, 'villa', lambda i, j: 0)
+        await case('distinct_cold_villas', SAVED - 1, 'villa', lambda i, j: i + 1)
+        await case('warm_villas', 8, 'villa', lambda i, j: (i + 8 * j) % SAVED, rounds=8)
+        await case('1000_empty_projects', 50, 'empty', lambda i, j: 64 + i + 50 * j, rounds=20)
+        await case('1000_receipts', 50, 'poll', lambda i, j: i + 50 * j, rounds=20)
+        mixed = await asyncio.gather(
+            run_case(address, secret, revs, 'competing_villas', 4, 'villa',
+                     lambda i, j: (i + j * 4) % SAVED, rounds=16),
+            run_case(address, secret, revs, 'competing_polls', 20, 'poll',
+                     lambda i, j: i + 20 * j, rounds=50))
+        if mixed != [{'200': 64}, {'200': 1000}]:
+            issues.append('mixed-read')
+        send_result(final_state=control('stop'), issues=issues)
+        return bool(issues)
+
     full = args.mode == 'full'
     if args.mode != 'admission':
         await case('health', 4, 'health', lambda i, j: i, rounds=20 if full else 1)
@@ -432,7 +455,7 @@ async def scenario(args, listener, conn, secret, revs):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--mode', choices=['admission', 'smoke', 'full'], default='smoke')
+    parser.add_argument('--mode', choices=['admission', 'smoke', 'full', 'portfolio'], default='smoke')
     parser.add_argument('--store-ms', type=int, choices=[0, 5, 20, 50], default=0)
     args = parser.parse_args()
     isolate()

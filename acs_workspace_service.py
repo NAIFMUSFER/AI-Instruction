@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 from collections import OrderedDict
+from contextlib import nullcontext
 import copy
 import hashlib
 import json
@@ -397,6 +398,9 @@ def workspace(store, project_id, actor_id):
 REVIEW_CACHE_MAX = 64
 _review_cache: OrderedDict = OrderedDict()
 _review_cache_lock = threading.Lock()
+# Concurrent tabs can all miss the same cold entry. Serialize just that build,
+# with bounded lock storage. Packet builders call review, so use separate locks.
+_review_builders = tuple(threading.Lock() for _ in range(64))
 
 
 def _review_key(ws, revision_id):
@@ -424,22 +428,34 @@ def cached_reviews(ws):
     Each caller gets its own copy, so no caller can change what another reads."""
     compute = ws.review
 
+    def cached(key):
+        with _review_cache_lock:
+            kept = _review_cache.get(key)
+            if kept is not None:
+                _review_cache.move_to_end(key)
+        return kept
+
     def review(revision_id):
         key = _review_key(ws, revision_id)
-        if key is not None:
-            with _review_cache_lock:
-                kept = _review_cache.get(key)
-                if kept is not None:
+        if key is None:
+            return compute(revision_id)
+        # A ready item never waits for an unrelated cold build on its stripe.
+        kept = cached(key)
+        if kept is not None:
+            return copy.deepcopy(kept)
+        with _review_builders[hash(key) % len(_review_builders)]:
+            kept = cached(key)
+            if kept is not None:
+                return copy.deepcopy(kept)
+            report = compute(revision_id)
+            if _keep_review(report):
+                detached = copy.deepcopy(report)
+                with _review_cache_lock:
+                    _review_cache[key] = detached
                     _review_cache.move_to_end(key)
-                    return copy.deepcopy(kept)
-        report = compute(revision_id)
-        if key is not None and _keep_review(report):
-            with _review_cache_lock:
-                _review_cache[key] = copy.deepcopy(report)
-                _review_cache.move_to_end(key)
-                while len(_review_cache) > REVIEW_CACHE_MAX:
-                    _review_cache.popitem(last=False)
-        return report
+                    while len(_review_cache) > REVIEW_CACHE_MAX:
+                        _review_cache.popitem(last=False)
+            return report
 
     ws.review = review
     return ws
@@ -455,39 +471,69 @@ _packet_lock = threading.Lock()
 _packet_builders = tuple(threading.Lock() for _ in range(32))
 
 
-def _state_packet(ws, revision_id, report, project_id, actor_id):
+def _state_projection(ws, revision_id, report, project_id, actor_id, model):
     from tools.acs_plan_review_packet import build_review_packet
+
+    def build():
+        packet = build_review_packet(ws, revision_id)
+        # The dimensions, like the sheet, depend on this immutable revision.
+        # As before, losing the optional measurement cannot hide the plan.
+        try:
+            import acs_room_dimensions as RD
+            sizes = RD.view(model)
+        except Exception:
+            sizes = None
+        return packet, sizes
+
     key = _review_key(ws, revision_id)
     # A failed verifier is retried on the next open. Match the exact review
     # rendered, including the parent, semantic locks and approval context.
     with _review_cache_lock:
         cacheable = key is not None and key in _review_cache
     if not cacheable or not _keep_review(report):
-        return build_review_packet(ws, revision_id)
+        return build()
     revision = ws.get(revision_id)
     try:
         key = (project_id, actor_id, key, revision.number, digest(report))
     except PlanError:
-        return build_review_packet(ws, revision_id)
+        return build()
 
-    # Serialize duplicate projections across tabs, never the store read or
-    # authorization. Fixed stripes avoid an unbounded lock per project.
-    with _packet_builders[hash(key) % len(_packet_builders)]:
+    def read():
         with _packet_lock:
-            packet = _packet_cache.get(key)
-            if packet is not None:
+            cached = _packet_cache.get(key)
+            if cached is not None:
                 _packet_cache.move_to_end(key)
-                return dict(packet)  # schema, JSON and SHA-256 are immutable strings
-        packet = build_review_packet(ws, revision_id)
-        size = sys.getsizeof(packet["payload_json"])
+        if cached is not None:
+            packet, raw_sizes, _ = cached
+            return dict(packet), json.loads(raw_sizes)
+        return None
+
+    # Serialize duplicate cold builds across tabs, never the store read,
+    # authorization, or the warm path. Recheck after acquiring a stripe.
+    hit = read()
+    if hit is not None:
+        return hit
+    with _packet_builders[hash(key) % len(_packet_builders)]:
+        hit = read()
+        if hit is not None:
+            return hit
+        packet, sizes = build()
+        if sizes is None:
+            return packet, sizes
+        from acs_room_dimensions import complete_view
+        if not complete_view(model, sizes):
+            return packet, sizes
+        # Store only immutable values, charged to the same 8 MiB budget.
+        raw_sizes = json.dumps(sizes, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        size = sys.getsizeof(packet["payload_json"]) + sys.getsizeof(raw_sizes)
         if size <= PACKET_CACHE_BYTES and PACKET_CACHE_MAX > 0:
             with _packet_lock:
-                _packet_cache[key] = dict(packet)
-                total = sum(sys.getsizeof(p["payload_json"]) for p in _packet_cache.values())
+                _packet_cache[key] = (dict(packet), raw_sizes, size)
+                total = sum(entry[2] for entry in _packet_cache.values())
                 while len(_packet_cache) > PACKET_CACHE_MAX or total > PACKET_CACHE_BYTES:
                     _, older = _packet_cache.popitem(last=False)
-                    total -= sys.getsizeof(older["payload_json"])
-        return packet
+                    total -= older[2]
+        return packet, sizes
 
 
 def view(store, project_id, actor_id, revision_id=None):
@@ -495,20 +541,30 @@ def view(store, project_id, actor_id, revision_id=None):
     rid = revision_id or ws.head
     if rid is None:
         return {"schema": SCHEMA, "ok": True, "head": None, "baseline": None, "history": [], "revision_id": None}
-    def packet(current, selected, report):
-        return _state_packet(current, selected, report, project_id, actor_id)
-
-    result = _view_result(ws, "state", rid, state_packet=packet)
     revision = ws.get(rid)
-    # revision.model decodes the entire snapshot. Reuse it for the read-only findings.
+    # revision.model decodes the entire snapshot. Share one detached model
+    # among the read-only projections within this call only.
     review_model = revision.model
+    room_sizes = None
+
+    def packet(current, selected, report):
+        nonlocal room_sizes
+        review_packet, room_sizes = _state_projection(current, selected, report, project_id, actor_id, review_model)
+        return review_packet
+
+    wall_pass = nullcontext()
+    if len(revision.revision.model_json) <= 65536:
+        from acs_room_dimensions import read_only_wall_pass
+        wall_pass = read_only_wall_pass()
+    with wall_pass:
+        result = _view_result(ws, "state", rid, state_packet=packet)
     meta = review_model.get('meta')
     assumptions = meta.get('assumptions', []) if isinstance(meta,dict) else []
     assumptions = [v[:1000] for v in assumptions if isinstance(v,str)][:64] if isinstance(assumptions,list) else []
     # A line the AI wrote in another language is sent apart, as written, and opened from
     # its count line (D3-02): nothing the AI noted is dropped.
-    assumptions, other_language = owner_notes(assumptions, revision.model)
-    openings = plan_openings(revision.model)
+    assumptions, other_language = owner_notes(assumptions, review_model)
+    openings = plan_openings(review_model)
     report = ws.review(rid)
     # The rows as the review holds them: a brief row read again from this version's
     # brief stands for its stored reading (acs_brief_check.current_rows). Shown only;
@@ -548,7 +604,7 @@ def view(store, project_id, actor_id, revision_id=None):
                    # B6: what ACS did not do from his request, in his words, pinned on the
                    # result card (a shape drawn straight, an element not drawn yet). A shape ACS
                    # draws (stage 4) is listed only where this plan does not have it.
-                   "not_done": BRIEF.not_done(rows, revision.model, revision.brief),
+                   "not_done": BRIEF.not_done(rows, review_model, revision.brief),
                    # What the review did not check for this building type (B1).
                    "type_scope": report.get("type_scope")})
     from acs_edit_preview import edit_preview
@@ -558,20 +614,16 @@ def view(store, project_id, actor_id, revision_id=None):
     plot = meta.get("acs_plot_rules") if isinstance(meta, dict) else None
     if plot is not None:
         from acs_plot_rules import summary
-        result["plot_rules"] = summary(revision.model, plot)
+        result["plot_rules"] = summary(review_model, plot)
     if isinstance(meta, dict) and isinstance(meta.get("acs_plan_source"), dict):
         from acs_plan_sources import review_view
         result["plan_source"] = review_view(meta)  # original beside the draft, suggested changes
     # Every room's clear size between the wall faces, as the sheets give it (owner 2026-12-01).
-    try:
-        import acs_room_dimensions as RD
-        result["room_sizes"] = RD.view(revision.model)
-    except Exception:
-        result["room_sizes"] = None
+    result["room_sizes"] = room_sizes
     # Step-01 inputs travel with the revision, so another device restores them.
     # FB-35: what ACS repaired by itself when this version was made, in plain Arabic.
     import acs_self_heal as SH
-    result["repairs"] = SH.view_rows(revision.model)
+    result["repairs"] = SH.view_rows(review_model)
     import acs_brief_reader as BRIEF
     result["plot_input"] = BRIEF.plot_input(plot)
     result["brief_program"] = BRIEF.usable(meta.get(BRIEF.META_KEY)) if isinstance(meta, dict) and BRIEF.META_KEY in meta else None

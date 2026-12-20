@@ -1,8 +1,10 @@
 """Cached view projections are immutable, scoped and never grant authority."""
 import concurrent.futures
+import copy
 import unittest
 from unittest.mock import patch
 
+import acs_room_dimensions as RD
 import acs_workspace_service as S
 import test_audit_review_cache as fixture
 from tools import acs_plan_review_packet as packet
@@ -62,8 +64,59 @@ class StatePackets(unittest.TestCase):
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
             results = list(executor.map(self.open, [ACTOR] * 4))
         self.assertEqual(self.build.call_count, 1)
+        self.assertEqual(self.reviews, [self.rid])
+        self.assertEqual(len({id(r["room_sizes"]) for r in results}), 4)
         self.assertEqual(len({id(r["review_packet"]) for r in results}), 4)
         self.assertTrue(all(r == results[0] for r in results))
+
+    def test_cached_sizes_are_detached_and_actor_scoped(self):
+        with patch.object(RD, "view", wraps=RD.view) as measure:
+            opened = self.open()
+            expected = copy.deepcopy(opened["room_sizes"])
+            self.assertTrue(expected["clear"])
+            opened["room_sizes"]["clear"].clear()
+            self.assertEqual(self.open()["room_sizes"], expected)
+            self.assertEqual(measure.call_count, 1)
+            self.store._store.grant_role(PROJECT, by_actor_id=ACTOR, actor_id=MEMBER, role="editor")
+            self.assertEqual(self.open(MEMBER)["room_sizes"], expected)
+            self.assertEqual(measure.call_count, 2)
+
+    def test_warm_entries_do_not_take_cold_build_locks(self):
+        expected = self.open()
+        # Simulate an occupied stripe. A warm entry should use neither lock.
+        with patch.object(S, "_packet_builders", (None,)), patch.object(S, "_review_builders", (None,)):
+            self.assertEqual(self.open(), expected)
+
+    def test_optional_measurement_failure_is_retried(self):
+        with patch.object(RD, "view", side_effect=RuntimeError("temporary error")):
+            self.assertIsNone(self.open()["room_sizes"])
+        with patch.object(RD, "view", return_value={"clear": {}}):
+            self.assertEqual(self.open()["room_sizes"], {"clear": {}})
+        self.assertEqual(len(S._packet_cache), 0)
+        self.assertTrue(self.open()["room_sizes"]["clear"])
+
+    def test_size_bytes_are_billed_against_the_packet_limit(self):
+        view = RD.view
+        with patch.object(RD, "view", side_effect=lambda model: dict(view(model), metadata="x" * 500000)), \
+                patch.object(S, "PACKET_CACHE_BYTES", 500000):
+            self.assertLess(len(self.open()["review_packet"]["payload_json"]), 100000)
+        self.assertEqual(len(S._packet_cache), 0)
+
+    def test_read_only_wall_pass_compares_complete_inputs_and_expires(self):
+        model = {"floors": {"g": {"rooms": [{"id": "r", "rect": [0, 0, 4, 5]}]}}}
+        with patch.object(RD, "_classify_walls", wraps=RD._classify_walls) as classify:
+            with RD.read_only_wall_pass():
+                walls = RD.floor_walls(model, "g")
+                expected = copy.deepcopy(walls)
+                walls["r"].clear()
+                self.assertEqual(RD.floor_walls(copy.deepcopy(model), "g"), expected)
+                self.assertEqual(classify.call_count, 1)
+                RD.floor_walls(model, "g", {"template": "g"})
+                model["floors"]["g"]["rooms"][0]["rect"][2] += 2
+                RD.floor_walls(model, "g")
+                self.assertEqual(classify.call_count, 3)
+            RD.floor_walls(model, "g")
+            self.assertEqual(classify.call_count, 4)
 
     def test_memory_and_entry_limits_are_both_enforced(self):
         with patch.object(S, "PACKET_CACHE_BYTES", 1):
