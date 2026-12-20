@@ -72,7 +72,11 @@ async function run(){
     blank.on('pageerror',error=>errors2.push(error.name+': '+error.message));
     blank.setDefaultTimeout(60000);
     await blank.goto(origin+'/');
-    await blank.locator('#acsGuestFallback #guestFallbackTitle').waitFor();
+    const sheetTitle=blank.locator('#acsGuestFallback #guestFallbackTitle');
+    await sheetTitle.waitFor({state:'attached'});
+    assert.equal(await sheetTitle.isVisible(),false,'the first visit still shows the welcome');
+    await blank.locator('#guestIntroClose').click();
+    await sheetTitle.waitFor({state:'visible'});
     assert.equal(await blank.locator('#guestSoftwareStudio').count(),0);
     assert.ok(!(await blank.evaluate(async()=>(await indexedDB.databases()).map(row=>row.name))).includes(DEFAULT),
       'looking for a saved design does not create one');
