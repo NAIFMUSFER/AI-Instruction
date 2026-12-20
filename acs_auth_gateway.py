@@ -399,7 +399,7 @@ def _auth_site_url(origin: str | None = None) -> str:
     # another of the server's own official addresses, such as the Netlify address,
     # returns there (same path), so Google sign-in and email links stay on the
     # address the person is using.
-    url = _env("ACS_AUTH_SITE_URL") or "https://naifmusfer.com/"
+    url = _env("ACS_AUTH_SITE_URL") or "https://acscube.com/"
     parsed = urllib.parse.urlsplit(url)
     if parsed.scheme != "https" or not parsed.netloc or parsed.username is not None or parsed.fragment:
         raise ValueError("invalid configured auth callback")

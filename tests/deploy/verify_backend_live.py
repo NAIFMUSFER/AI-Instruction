@@ -388,7 +388,7 @@ def main():
 
     # ── CORS ────────────────────────────────────────────────────────────────
     print("\n── CORS for the deployed frontend ──")
-    origin = os.environ.get("ACS_FRONTEND_ORIGIN", "https://naifmusfer.com")
+    origin = os.environ.get("ACS_FRONTEND_ORIGIN", "https://acscube.com")
     st, hd, tx, err = request(base, "/v1/understand", method="OPTIONS", headers={
         "Origin": origin,
         "Access-Control-Request-Method": "POST",

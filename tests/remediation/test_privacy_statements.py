@@ -186,7 +186,7 @@ class WhoRunsAcsAndHowToReachIt(unittest.TestCase):
         fields = dict(line.split(": ", 1) for line in self.SECURITY.splitlines()
                       if line and not line.startswith("#"))
         self.assertEqual(fields["Contact"], "mailto:" + self.MAIL)
-        self.assertEqual(fields["Canonical"], "https://naifmusfer.com/.well-known/security.txt")
+        self.assertEqual(fields["Canonical"], "https://acscube.com/.well-known/security.txt")
         self.assertTrue(fields["Policy"].endswith("/privacy.html#contact"))
         from datetime import datetime, timezone
         expires = datetime.strptime(fields["Expires"], "%Y-%m-%dT%H:%M:%S.000Z").replace(tzinfo=timezone.utc)
