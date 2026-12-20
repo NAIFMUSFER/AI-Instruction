@@ -114,6 +114,27 @@ class FollowThreads(unittest.TestCase):
 
 
 class AlbumCapacity(AV.Base):
+    def test_delayed_album_poll_does_not_resubmit_a_completed_view(self):
+        self.view(0)
+        self.view(1)
+        stale = copy.deepcopy(self.store.rows[AV.ITEMS[1]])
+        self.follow_album()
+        self.assertEqual(len(self.fal.of("submit")), 2)
+        self.assertNotIn(stale["id"], P._REQUESTS)
+        out = P.advance(self.store, PROJECT, stale, force=True)
+        self.assertEqual(out["state"], "SUCCEEDED")
+        self.assertEqual(len(self.fal.of("submit")), 2)
+
+    def test_missing_or_unreadable_view_cannot_trigger_payment(self):
+        self.view(0)
+        self.view(1)
+        stale = copy.deepcopy(self.store.rows[AV.ITEMS[1]])
+        lead = self.store.rows[AV.ITEMS[0]]
+        with patch.object(P, "read", side_effect=[None, PlanError("STORE_UNAVAILABLE", "offline")]):
+            for _ in range(2):
+                P._send_view(self.store, PROJECT, stale, T.KEY, lead, (1024, 768))
+        self.assertEqual(len(self.fal.of("submit")), 1)
+
     def test_an_admitted_album_keeps_its_places_when_followers_busy(self):
         with patch.object(P, "_FOLLOW_WATERMARK", 0), patch.object(P.SPEND, "reserve") as reserve:
             self.refused("PHOTOREAL_PROVIDER_BUSY", self.view, 0)

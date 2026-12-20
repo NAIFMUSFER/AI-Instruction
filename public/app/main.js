@@ -28,6 +28,7 @@ import './generated/unsupported-words.mjs';
 import './generated/building-words.mjs';
 import './core/building-type.mjs';
 import './core/brief-program.mjs';
+import './core/household.mjs';
 import './core/brief-decisions.mjs';
 import './ui/brief-decisions.mjs';
 import './ui/guest-brief-transfer.mjs';

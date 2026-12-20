@@ -1393,8 +1393,8 @@ const SITE_STRUCTURE=/canopy|pergola|awning|screen|barrier|seating|مظلة|حا
 export function siteFeatures(site){
   const out=[],text=v=>typeof v==='string'?v.slice(0,60):'';
   const rect=r=>Array.isArray(r)&&r.length===4&&r.every(Number.isFinite)&&r[2]>0&&r[3]>0?r:null;
-  // Keep in step with acs_site_features._kind. A caption can name a
-  // destination («ممشى المسبح») without changing the feature's own kind.
+  // Mirror acs_site_features._kind. A caption can name a
+  // destination without changing a surface.
   const deck=/deck|terrace|patio|(?:^|[^م])سطح|تراس/,paving=/path|paving|walk|ممر|ممشى|park|موقف|drop[ _-]?off|playground|driveway/;
   const unsupported=/fountain|tank|cistern|نافور|نوافير|خزان/;
   const kindOf=(f,fallback)=>{

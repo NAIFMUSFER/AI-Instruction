@@ -1225,6 +1225,19 @@ def _send_view(store, project_id, row, key, lead, size):
     when the first succeeded; only a view of an album this server opened
     (_album_trusted), never one of an album opened around it. The row as it
     stands (FAILED when fal refused, or when the album is not the server's)."""
+    # Both callers hold the per-render lock, but may have read the row
+    # long before acquiring it. Another follower may even have completed
+    # this view and dropped the in-memory request ID in the meantime.
+    try:
+        current = read(store, project_id, row["id"])
+    except PlanError:
+        return row  # Retry the read on a later poll, never send unchecked.
+    if not current:
+        return row
+    if (current.get("state") != "RUNNING" or current.get("fal_request_id")
+            or _REQUESTS.get(row["id"]) or current.get("album_id") != row.get("album_id")):
+        return current
+    row = current
     trusted = _album_trusted(store, project_id, row, lead, key)
     if not trusted:
         age = _age_s(row)
