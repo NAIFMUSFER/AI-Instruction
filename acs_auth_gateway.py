@@ -308,25 +308,44 @@ def _email_password(body: dict, *, signup: bool = False) -> tuple[str, str]:
     return email.strip(), password
 
 
+def _auth_code(payload: Any) -> str:
+    if isinstance(payload, dict):
+        for field in ("error_code", "code", "error"):
+            code = payload.get(field)
+            if isinstance(code, str) and code:
+                return code
+    return ""
+
+
+def _valid_auth_response(status: int, payload: Any) -> bool:
+    return (200 <= status < 300 and isinstance(payload, dict)
+            and not any(key in payload for key in ("error", "error_code", "error_description", "code"))
+            and payload.get("ok", True) is True)
+
+
 def _safe_auth_error(status: int, payload: Any) -> tuple[int, dict]:
     if status < 400:
-        return status, payload if isinstance(payload, dict) else {}
-    code = "AUTH_FAILED"
+        status, payload = 502, {"error": "AUTH_UPSTREAM_INVALID_RESPONSE"}
     message = "تعذّر إكمال تسجيل الدخول. تحقّق من البيانات وحاول مجدداً."
-    if isinstance(payload, dict):
-        upstream_code = payload.get("error_code") or payload.get("code") or payload.get("error")
-        if isinstance(upstream_code, str) and len(upstream_code) <= 80:
-            code = upstream_code
     messages = {
         "invalid_credentials": "البريد الإلكتروني أو كلمة المرور غير صحيحة.",
         "email_not_confirmed": "أكد بريدك الإلكتروني من الرسالة المرسلة إليك، ثم سجّل الدخول.",
-        "email_address_not_authorized": "تعذّر إرسال البريد لهذا العنوان. خدمة البريد تحتاج إعدادًا من إدارة الموقع.",
+        "email_address_not_authorized": "تعذّر إرسال الرسالة لهذا العنوان حاليًا. تواصل مع الدعم أو استخدم Google.",
+        "email_address_invalid": "تحقّق من كتابة عنوان البريد الإلكتروني.",
+        "email_provider_disabled": "الدخول بالبريد الإلكتروني غير متاح حاليًا. يمكنك استخدام Google.",
+        "signup_disabled": "إنشاء الحسابات غير متاح حاليًا. حاول لاحقًا.",
+        "AUTH_EMAIL_UNAVAILABLE": "تعذّر إتمام طلب الرسالة حاليًا. حاول لاحقًا أو تواصل مع الدعم.",
+        "AUTH_UPSTREAM_INVALID_RESPONSE": "استجابة خدمة الدخول غير مكتملة. حاول مجددًا بعد قليل.",
+        "AUTH_UPSTREAM_RESPONSE_TOO_LARGE": "تعذّر قراءة استجابة خدمة الدخول. حاول مجددًا بعد قليل.",
+        "session_not_found": "انتهت جلستك. سجّل الدخول مجددًا.",
+        "refresh_token_not_found": "انتهت جلستك. سجّل الدخول مجددًا.",
+        "refresh_token_already_used": "انتهت جلستك. سجّل الدخول مجددًا.",
         "same_password": "اختر كلمة مرور جديدة تختلف عن الحالية.",
         "otp_expired": "انتهت صلاحية رابط التأكيد أو الاستعادة. اطلب رسالة جديدة.",
         "reauthentication_needed": "انتهت صلاحية جلسة تغيير كلمة المرور. اطلب رابط استعادة جديدًا.",
-        "user_already_exists": "يوجد حساب بهذا البريد. استخدم تسجيل الدخول.",
         "weak_password": "اختر كلمة مرور أقوى من 8 أحرف على الأقل.",
         "over_email_send_rate_limit": "أُرسلت رسائل كثيرة مؤخرًا. انتظر قليلًا ثم حاول مجددًا.",
+        "over_request_rate_limit": "محاولات كثيرة خلال وقت قصير. انتظر قليلًا ثم حاول مجددًا.",
         "AUTH_NOT_CONFIGURED": "خدمة الدخول غير جاهزة حاليًا. حاول لاحقًا.",
         "AUTH_UPSTREAM_UNAVAILABLE": "تعذّر الاتصال بخدمة الدخول. حاول مجددًا بعد قليل.",
         "GOOGLE_NOT_CONFIGURED": "الدخول باستخدام Google غير متاح حاليًا. يمكنك استخدام البريد الإلكتروني.",
@@ -334,12 +353,48 @@ def _safe_auth_error(status: int, payload: Any) -> tuple[int, dict]:
         "flow_state_not_found": "لم تكتمل محاولة الدخول باستخدام Google. ابدأ من جديد.",
         "bad_code_verifier": "تعذّر تأكيد محاولة الدخول باستخدام Google. ابدأ من جديد.",
     }
+    # The provider can put free-form text (including an address) in `error`.
+    # Only public codes with a local message may leave the gateway.
+    code = _auth_code(payload)
+    if code not in messages:
+        code = "AUTH_FAILED"
     if status >= 500:
         message = "خدمة الدخول غير متاحة مؤقتًا. حاول مجددًا؛ لا تحتاج إلى تغيير كلمة المرور."
     elif status == 429:
         message = "محاولات كثيرة خلال وقت قصير. انتظر قليلًا ثم حاول مجددًا."
     message = messages.get(code, message)
     return status, {"ok": False, "error": {"code": code, "message": message}}
+
+
+def _observe_email_failure(status: int, payload: Any) -> None:
+    # Recovery can be throttled only for a real address. Report the failure
+    # operationally without logging addresses, links, IDs or provider text.
+    rate = status == 429 and _auth_code(payload) == "over_email_send_rate_limit"
+    if not rate and status < 500 and _auth_code(payload) != "email_address_not_authorized":
+        return
+    try:
+        import acs_logging
+        acs_logging.LOG.error("ACS_ALERT auth_email_unavailable", status=status,
+                              error_code="email_limit" if rate else "email_unavailable")
+    except Exception:
+        pass
+
+
+def _email_error(status: int, payload: Any) -> tuple[int, dict]:
+    # GoTrue reports failed SMTP sends as a generic 500 unexpected_failure.
+    # Neither provider diagnostics nor a suggestion to change a password helps.
+    status, result = _safe_auth_error(status, payload)
+    _observe_email_failure(status, payload)
+    if status >= 500 and result["error"]["code"] == "AUTH_FAILED":
+        return _safe_auth_error(status, {"error": "AUTH_EMAIL_UNAVAILABLE"})
+    return status, result
+
+
+_DUPLICATE_SIGNUP = {"email_exists", "user_already_exists", "user_repeated_signup"}
+_NEUTRAL_EMAIL_ERRORS = _DUPLICATE_SIGNUP | {
+    "user_not_found", "email_already_confirmed", "email_not_confirmed",
+    "user_banned", "over_email_send_rate_limit",
+}
 
 
 def _signup(body: dict, *, origin: str | None = None) -> tuple[int, dict]:
@@ -351,14 +406,18 @@ def _signup(body: dict, *, origin: str | None = None) -> tuple[int, dict]:
         "password": password,
         "data": data,
     })
-    # GoTrue REST returns a bare User for pending confirmation or an obfuscated
-    # repeated signup. It is a receipt, never an authenticated session. Preserve
-    # that distinction in the browser contract without creating tokens/projects.
-    if (200 <= status < 300 and isinstance(payload, dict)
-            and isinstance(payload.get("id"), str) and payload["id"]
-            and "access_token" not in payload and "refresh_token" not in payload):
-        return status, {"user": payload, "session": None}
-    return _safe_auth_error(status, payload)
+    # New and repeated signups can return bare Users with different identities
+    # or a duplicate-address error. Never expose that distinction to a caller.
+    duplicate = 400 <= status < 500 and _auth_code(payload) in _DUPLICATE_SIGNUP
+    if not duplicate and not _valid_auth_response(status, payload):
+        return _email_error(status, payload)
+    if duplicate or (isinstance(payload.get("id"), str) and payload["id"].strip()
+                     and "access_token" not in payload and "refresh_token" not in payload
+                     and payload.get("session") is None):
+        # Older clients require a nonempty user.id on pending receipts. This
+        # fixed marker is never a real account ID or an authenticated session.
+        return 200, {"ok": True, "pending_confirmation": True, "user": {"id": "pending"}, "session": None}
+    return _session_result(status, payload)
 
 
 # The official site's own addresses, as the server allows them (acs_understand_api
@@ -449,13 +508,16 @@ def _google_exchange(body: dict) -> tuple[int, dict]:
     status, payload = _request("POST", "/auth/v1/token?grant_type=pkce", payload={
         "auth_code": code, "code_verifier": verifier,
     })
-    if status >= 400:
+    return _session_result(status, payload)
+
+
+def _session_result(status: int, payload: Any) -> tuple[int, dict]:
+    if not _valid_auth_response(status, payload):
         return _safe_auth_error(status, payload)
-    if (not isinstance(payload, dict)
-            or any(not isinstance(payload.get(k), str) or not payload[k]
-                   for k in ("access_token", "refresh_token"))
+    if (any(not isinstance(payload.get(k), str) or not payload[k].strip()
+            for k in ("access_token", "refresh_token"))
             or not isinstance(payload.get("user"), dict)
-            or not isinstance(payload["user"].get("id"), str) or not payload["user"]["id"]):
+            or not isinstance(payload["user"].get("id"), str) or not payload["user"]["id"].strip()):
         return _safe_auth_error(502, {"error": "AUTH_UPSTREAM_INVALID_RESPONSE"})
     # ACS consumes only the Supabase session. Google API tokens have no purpose
     # here and must not be returned to, or stored by, this application.
@@ -473,10 +535,15 @@ def _email_action(body: dict, *, confirmation: bool = False, origin: str | None 
         payload["type"] = "signup"
     path = "/auth/v1/resend" if confirmation else "/auth/v1/recover"
     status, result = _request("POST", path + _email_redirect(origin), payload=payload)
-    if status >= 400:
-        return _safe_auth_error(status, result)
-    # Keep the same receipt whether an address exists or needs confirmation.
-    return 200, {"ok": True, "message": "إذا كان البريد مسجلاً ويحتاج هذه الخطوة، ستصلك رسالة. تحقق أيضًا من البريد غير المرغوب فيه."}
+    # Per-address cooldowns may only occur for actual accounts. They must
+    # produce the same receipt as unknown accounts and accepted requests.
+    neutral = 400 <= status < 500 and _auth_code(result) in _NEUTRAL_EMAIL_ERRORS
+    if neutral:
+        _observe_email_failure(status, result)
+    if not neutral and (not _valid_auth_response(status, result)
+                        or not set(result) <= {"message_id"}):
+        return _email_error(status, result)
+    return 200, {"ok": True, "message": "إذا كان البريد مسجّلًا ويحتاج هذه الخطوة، تحقّق من الوارد والبريد غير المرغوب فيه. قد يمنع حدّ الإرسال وصول الرسالة. حاول لاحقًا أو تواصل معنا."}
 
 
 def _update_password(token: str, body: dict) -> tuple[int, dict]:
@@ -488,9 +555,9 @@ def _update_password(token: str, body: dict) -> tuple[int, dict]:
     # GoTrue verifies the bearer and changes only its user's password. Never
     # accept an email, user id, role or metadata in this update payload.
     status, result = _request("PUT", "/auth/v1/user", token=token, payload={"password": password})
-    if status >= 400:
+    if not _valid_auth_response(status, result):
         return _safe_auth_error(status, result)
-    if not isinstance(result, dict) or not isinstance(result.get("id"), str):
+    if not isinstance(result.get("id"), str) or not result["id"].strip():
         return _safe_auth_error(502, {"error": "AUTH_UPSTREAM_INVALID_RESPONSE"})
     return 200, {"ok": True}
 
@@ -501,7 +568,9 @@ def _signin(body: dict) -> tuple[int, dict]:
         "POST", "/auth/v1/token?grant_type=password",
         payload={"email": email, "password": password},
     )
-    return _safe_auth_error(status, payload)
+    if 400 <= status < 500 and _auth_code(payload) in ("invalid_grant", "user_not_found"):
+        return _safe_auth_error(400, {"error": "invalid_credentials"})
+    return _session_result(status, payload)
 
 
 def _refresh(body: dict) -> tuple[int, dict]:
@@ -512,7 +581,7 @@ def _refresh(body: dict) -> tuple[int, dict]:
         "POST", "/auth/v1/token?grant_type=refresh_token",
         payload={"refresh_token": refresh},
     )
-    return _safe_auth_error(status, payload)
+    return _session_result(status, payload)
 
 
 def _signout(token: str) -> tuple[int, dict]:

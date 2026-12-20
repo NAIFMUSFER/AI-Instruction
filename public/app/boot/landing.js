@@ -28,7 +28,7 @@
   var query,hash;
   try{query=new URLSearchParams(location.search||"");hash=new URLSearchParams((location.hash||"").slice(1));}catch(e){return;}
   var local=["127.0.0.1","localhost","::1","[::1]"].indexOf(location.hostname)>=0;
-  var callback=query.has("code")||query.has("error")||hash.has("refresh_token")||hash.has("error");
+  var callback=query.has("code")||query.has("error")||hash.has("refresh_token")||hash.has("access_token")||hash.has("error");
   // A signed-in customer's model tools (?studio=1) are left to engine-guard.js.
   var guest=query.get("guest")==="1"||(!callback&&query.get("signin")!=="1"&&query.get("studio")!=="1"
     &&!local&&!hasKey(SESSION_KEY)&&!hasKey(RECOVERY_KEY));
