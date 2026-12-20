@@ -827,6 +827,10 @@ body.acs-member-open #designWorkspace[hidden] > :not(dialog):not(#cwToast) { dis
   background:var(--ui-primary); color:var(--ui-on-primary); border-color:var(--ui-primary); font-weight:700;
 }
 :is(#guestClarifications,#cwClarifications) button.cw-ask-start { width:100%; min-height:48px; }
+:is(#guestClarifications,#cwClarifications) button.cw-family-start { width:100%; min-height:46px; margin-block:8px; }
+.cw-family-counts { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin-block:12px; }
+.cw-family-counts label { min-width:0; font-size:15px; }
+.cw-family-counts input { display:block; box-sizing:border-box; min-height:44px; margin-top:5px; text-align:center; }
 .cw-design-outline { margin:0 0 16px; }
 .cw-design-outline dt { color:var(--ui-primary); font-weight:700; margin-block-start:8px; }
 .cw-design-outline dd { margin:2px 0 8px; white-space:pre-line; line-height:1.6; }

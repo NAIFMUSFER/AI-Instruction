@@ -263,3 +263,45 @@ assert.ok(questions('عمارة لا تنسى السور').includes('height'));
 assert.ok(questions('عمارة ما يكون بدون سور').includes('height'));
 assert.deepEqual(questions('عمارة المدخل جهة السور'),['boundary']);
 console.log('PASS guest perimeter requests, exclusions, structured choices, loading doors and reference locations');
+
+const {familySize}=await import('../../public/app/core/household.mjs');
+const household='فيلا على أرض ٢٠×٢٥ م، أنا وزوجتي وولدين وبنت';
+const interview=s=>reviewBrief(s).household;
+assert.equal(interview('عمارة فيها ست شقق'),undefined);
+assert.deepEqual(interview(household).initial,[2,2,1]);
+assert.deepEqual(interview(household.replace('وولدين وبنت','وبنتين وولد، بدون سور')).initial,[2,1,2]);
+assert.deepEqual(interview(household.replace('أنا وزوجتي','أم وأب')).initial,[2,2,1]);
+assert.equal(interview(villa).initial,undefined);
+const home={household:familySize(['٢','٢','١'])};
+for(const values of [['','',''],['١٫٥','٠','٢'],['-١','١','١'],['٢','abc','١']])
+  assert.throws(()=>familySize(values));
+assert(!interview(villa).questions({household:familySize(['۲','',''])}).some(q=>q.id==='children'));
+for(const q of interview(household).questions(home).slice(1))
+  home[q.id]=q.options[q.id==='children'?1:0][0];
+const size=interview(household).review(home);
+assert.equal(size.total,5);
+assert.ok(size.setTotal&&!size.conflict);
+assert.equal(interview(household).review({...home,visitors:undefined}).setTotal,false);
+const day=interview(household).questions(home).find(q=>q.id==='visitors').options[1][0];
+const noElders=interview(household).questions(home).find(q=>q.id==='elders').options[2][0];
+assert.equal(interview(household).review({...home,visitors:day,elders:noElders}).total,3);
+for(const text of [household+'، ٣ غرف نوم',household+'، ثلاث غرف نوم',decide(household,'villaBedrooms','٢')]){
+  const result=interview(text).review(home);
+  assert.ok(result.conflict&&!result.setTotal);
+}
+const fixed=interview(household+'، ٦ غرف نوم').review(home);
+assert.ok(!fixed.conflict&&!fixed.setTotal);
+const specific=interview(household+'، غرفة للأجداد، بدون مبيت، حمام خاص لكل غرفة');
+assert(!specific.questions(home).some(q=>['elders','visitors','circulation'].includes(q.id)));
+assert.equal(specific.review(home).setTotal,false);
+const withFamily=Object.entries(home).reduce((s,[k,v])=>decide(s,k,v),household);
+const confirmed=decide(withFamily,'villaBedrooms',String(size.total));
+assert.equal(splitDecisions(confirmed).original,household);
+assert.deepEqual(interview(confirmed).saved,home);
+assert.equal(reviewBrief(confirmed+'\nبدون مبيت').stale?.id,'visitors');
+assert.equal(reviewBrief(confirmed).conflict,'');
+assert.match(reviewBrief(decide(confirmed,'villaBedrooms','3')).conflict,/العدد المحدد/);
+assert.match(reviewBrief(confirmed.replace('فيلا','عمارة')).conflict,/قرار سابق/);
+assert.deepEqual(analyzeBrief(confirmed).candidates.filter(c=>c.role==='bedroom').map(c=>c.expected),[5]);
+assert.match(designOutline(reviewBrief(confirmed))[3][1],/قرب حمام مهيأ/);
+console.log('PASS optional household interview, sharing, overnight guests, skipped answers, explicit totals and program handoff');

@@ -1,8 +1,10 @@
 // Locally derived questions only. The plain answer lines travel with the existing
 // brief through sign-in, draft recovery and both generators. Never infer compliance.
 import {asciiNumberText, analyzeBrief, dimensionMentions, NEGATION, NOT_NEEDED, requirementLabel, splitBedroomTotal, statedRooms} from './brief-program.mjs';
+import {householdInterview,householdNames} from './household.mjs';
 
 const names = {
+  ...householdNames,
   villaLevels:'أدوار الفيلا', villaBedrooms:'إجمالي غرف النوم',
   frontage:'ضلع الشارع', scope:'نطاق الشقق', dining:'استخدام غرفة الطعام',
   route:'طريق الضيوف', boundary:'حدود الأرض', height:'ارتفاع السور',
@@ -373,12 +375,20 @@ export function reviewBrief(text,{units,unitsScope,levels}={}) {
   if(/مشغل خزف|ورشة خزف|pottery studio/i.test(t))
     warnings.push('مشغل الخزف خارج نطاق المولّد السريع. احتفظ بوصف الأنشطة للمراجعة، ولا تعتمد نموذجًا سكنيًا أو مستودعًا بديلًا.');
   questions.sort((a,b)=>Number(!!b.required)-Number(!!a.required));
-  let stale=null;
+  let stale=null, household;
+  if(villa&&!repeated.size){
+    const counts=stated('room_count').filter(c=>c.role==='bedroom');
+    const fixed=splitBedroomTotal(t)??(counts.length===1?counts[0].expected:0);
+    household=householdInterview(original,answers,fixed,questions.some(q=>q.id==='villaBedrooms'));
+    const issue=household.review(household.saved).conflict;
+    if(issue&&!conflict){conflict=issue;warnings.push(issue);}
+  }
   for(const [id,answer] of answers){
     const q=questions.find(item=>item.id===id);
     // An edited brief may now say the same thing as an earlier answer.
     // A contrary figure, changed unit, or change of building type still blocks.
     if(!q&&villa){
+      if(Object.hasOwn(householdNames,id)&&household?.superseded!==id)continue;
       if(id==='dimensionScope'&&dims.some(d=>d.unit==='m'&&d.scope!=='unknown'&&
          dims.filter(other=>other.scope===d.scope).length===1&&
          answer===(d.scope==='site'?'الأرض ':'المبنى ')+d.sides.join(' × ')+' م'))continue;
@@ -406,6 +416,7 @@ export function reviewBrief(text,{units,unitsScope,levels}={}) {
     conflict='تكرر قرار «'+names[[...repeated][0]]+'». أبقِ إجابة واحدة في الوصف ثم تابع.';
     warnings.push(conflict);
   }
+  if(stale)household=undefined;
   const dimensions=[];
   if(statedArea>0&&!site&&!conflict)dimensions.push('مساحة الأرض · '+statedArea+' م²، أبعادها غير مكتملة.');
   const unitsConfirmed=questions.some(q=>q.id==='measureUnit'&&q.answer===q.options[0][1]);
@@ -429,7 +440,7 @@ export function reviewBrief(text,{units,unitsScope,levels}={}) {
     const total=Number.isInteger(floors)&&floors>0?'، الإجمالي المتوقع '+(n*floors)+' إذا كانت جميع الأدوار سكنية':'';
     return 'عدد الشقق في كل دور — '+n+total;
   });
-  return {original,villa,questions,conflict,stale,facts:[...new Set(facts)],warnings,dimensions,decisions,conditions:[...new Set(conditions)],partial};
+  return {original,villa,household,questions,conflict,stale,facts:[...new Set(facts)],warnings,dimensions,decisions,conditions:[...new Set(conditions)],partial};
 }
 
 
