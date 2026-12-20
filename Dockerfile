@@ -83,7 +83,7 @@ COPY acs_dwelling_zoning.py ./
 # and read by ACS against every imported design's plans.pdf and report.md.
 COPY acs_drawing_text.py acs_report_facts.py ./
 # The designer's drawing kit: uploaded to the sandbox of a session that draws with it.
-COPY acs_designer_draw.py ./
+COPY acs_designer_draw.py acs_building_booklet.py ./
 # AI photoreal stills of the 3D view (fal.ai queue; FAL_KEY in Render's environment).
 COPY acs_photoreal.py ./
 # Owner 2026-12-09: an example's ready design opens free in an empty project (no provider call, no job).

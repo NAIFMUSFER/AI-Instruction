@@ -396,6 +396,73 @@ class AfterTheDesignIsSaved(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((status, body["error"]["code"]), (404, "REVISION_NOT_FOUND"))
         self.assertEqual(self.api.sent, [], "no provider call once the files are ours")
 
+    async def test_booklet_keeps_originals_and_downloads_only_the_same_projects_designer_photos(self):
+        from pypdf import PdfReader
+        from PIL import Image
+
+        pdf = (HERE / "fixtures" / "designer" / "drawing_text" / "shaped.pdf").read_bytes()
+        original = self.api.finish
+
+        def finish(sid):
+            original(sid)
+            self.api.files[sid][1]["size_bytes"] = len(pdf)
+            self.api.contents["file_pdf0000001"] = pdf
+            self.api.files[sid].append({"id": "file_rep0000001", "filename": "report.md", "size_bytes": len(REPORT)})
+            self.api.contents["file_rep0000001"] = REPORT
+
+        self.api.finish = finish
+        await self.finish_design()
+        for thread in self.threads:
+            await asyncio.to_thread(thread.join, 10)
+        self.api.sent.clear()
+        cmd = {"action": "designer_booklet", "job_id": JOB}
+        revision = self.table.rows[JOB]["revision_id"]
+        self.assertTrue(revision)
+        photo = H.PHOTOREAL
+        rid = "77777777-7777-4777-8777-777777777777"
+        obj = photo.object_name(PROJECT, rid, "render")
+        row = dict(project_id=PROJECT, id=rid, result_path=obj, kind="image", view_source="designer",
+                   revision_id=revision, state="SUCCEEDED")
+        stream = io.BytesIO()
+        Image.new("RGB", (640, 480), "indigo").save(stream, format="PNG")
+        read = self.table._request
+
+        def gallery(method, path, *args, **kwargs):
+            if path.startswith(photo.TABLE + "?"):
+                self.assertEqual(method, "GET")
+                self.assertIn("project_id=eq." + PROJECT, path)
+                return [dict(row, project_id="other"), dict(row, revision_id="old"), dict(row, view_source="edited"),
+                        dict(row, result_path="other"), row, row]
+            return read(method, path, *args, **kwargs)
+
+        with patch.object(self.table, "_request", gallery), patch.object(photo, "_object", return_value=stream.getvalue()) as image:
+            status, denied = await call(self.middleware, dict(cmd, revision_id="other"))
+            self.assertFalse(denied["ok"])
+            image.assert_not_called()
+            status, result = await call(self.middleware, cmd)
+            self.assertEqual(status, 200, result.get("error"))
+            self.assertEqual(result["name"], "booklet.pdf")
+            doc = PdfReader(io.BytesIO(base64.b64decode(result["data_base64"])))
+            self.assertGreaterEqual(len(doc.pages), len(PdfReader(io.BytesIO(pdf)).pages) + 3)
+            self.assertEqual(doc.pages[1].mediabox, PdfReader(io.BytesIO(pdf)).pages[0].mediabox)
+            image.assert_called_once_with(self.table, "GET", obj)
+            self.assertEqual(self.api.sent, [])
+            image.reset_mock()
+            with patch.object(DW, "files_withheld", return_value=True):
+                status, denied = await call(self.middleware, cmd)
+                self.assertEqual((status, denied["error"]["code"]), (404, "REVISION_NOT_FOUND"))
+            image.assert_not_called()
+
+    async def test_damaged_plan_has_no_invented_booklet_and_original_remains_available(self):
+        await self.finish_design()
+        for thread in self.threads:
+            await asyncio.to_thread(thread.join, 10)
+        status, error = await call(self.middleware, {"action": "designer_booklet", "job_id": JOB})
+        self.assertFalse(error["ok"])
+        self.assertNotIn("data_base64", error)
+        status, doc = await call(self.middleware, {"action": "designer_file", "job_id": JOB, "file_id": "file_pdf0000001"})
+        self.assertEqual(base64.b64decode(doc["data_base64"]), b"%PDF-1.7 plans")
+
 
 class Response:
     def __init__(self, data):

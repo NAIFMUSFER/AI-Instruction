@@ -60,7 +60,9 @@ body.acs-member-open #designWorkspace[hidden] > :not(dialog):not(#cwToast) { dis
 #designWorkspace .cw-design-notices p { margin:0 0 6px; font-weight:600; }
 #designWorkspace .cw-design-notices ul { margin:0; padding-inline-start:20px; }
 #designWorkspace .cw-design-reimport { margin-top:12px; padding-top:12px; border-top:1px solid var(--cw-line); }
-#designWorkspace .cw-design-data { flex-basis:100%; }
+#designWorkspace .cw-design-data, #designWorkspace #cwBookletIncludes { flex-basis:100%; }
+#designWorkspace #cwDesignFileList > button { flex:1 1 15rem; }
+#designWorkspace #cwDesignerBooklet { font-weight:700; }
 #designWorkspace .cw-design-data .cw-muted { margin:8px 0 0; }
 #designWorkspace .cw-design-reimport p { margin:0 0 8px; }
 #designWorkspace .cw-source-axes { border:1px solid var(--cw-line); border-radius:9px; padding:4px 12px 12px; margin:12px 0; min-width:0; }

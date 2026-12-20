@@ -193,6 +193,50 @@ async function press({error,origin,studio=false,canPreview=true}){
   console.log('PASS: an edited version\'s files card names the designer version the files came from');
 }
 
+// A booklet belongs to the original job, even when the card is opened
+// from an edited revision. A reply after another selection must not download.
+{
+  const start=source.indexOf('async function saveBooklet('),end=source.indexOf('\nfunction fileButtons(',start);
+  assert.ok(start>0&&end>start);
+  async function attempt(change,reply={}){
+    const origin={job:'job-1',direct:false,version:1},more={open:false};
+    const button={isConnected:true,disabled:false,textContent:'PDF',setAttribute(){},removeAttribute(){}};
+    const notices=[],downloads=[];
+    let selected='P',session='user|P';
+    const ctx=vm.createContext({
+      state:{},projectId:'P',designerScope:session,revisionEpoch:5,loadedRevisionSelected:()=>true,
+      currentDesignerScope:()=>session,designOrigin:()=>origin,$:()=>({value:selected}),conceptFiles:async()=>true,
+      api:async body=>{
+        assert.equal(body.job_id,'job-1');assert.equal(body.action,'designer_booklet');
+        assert.equal(button.disabled,true);
+        if(change==='revision')ctx.revisionEpoch++;
+        if(change==='account')session='another|P';
+        if(change==='project')selected='Q';
+        if(change==='job')origin.job='job-2';
+        return {ok:true,name:'booklet.pdf',data_base64:'%PDF-1.7\n%%EOF',...reply};
+      },
+      bytes64:value=>new TextEncoder().encode(value),TextDecoder,fileProject:()=>selected,
+      designerFileName:({name,version,project})=>project+'-V'+version+'-'+name,
+      download:(bytes,name,type)=>downloads.push([name,type]),status:message=>notices.push(message),
+      beforeEdits:o=>'من النسخة '+o.version+'، قبل تعديلاتك.'
+    });
+    await vm.runInContext('('+source.slice(start,end)+')',ctx)(button,more,origin.job,origin);
+    assert.equal(button.disabled,false);assert.equal(button.textContent,'PDF');
+    return {notices,downloads,open:more.open};
+  }
+  const ok=await attempt(null);
+  assert.deepEqual(ok.downloads,[['P-V1-booklet.pdf','application/pdf']]);
+  assert.match(ok.notices[0],/من النسخة 1، قبل تعديلاتك/);
+  for(const change of ['revision','project','account','job']){
+    assert.deepEqual(await attempt(change),{notices:[],downloads:[],open:false},change);
+  }
+  for(const bad of [{name:'plans.pdf'},{job_id:'other'},{data_base64:'%PDF-1.7'},{ok:false}]){
+    const result=await attempt(null,bad);
+    assert.deepEqual(result.downloads,[]);assert.equal(result.open,true);assert.match(result.notices[0],/ملفات للمهندس/);
+  }
+  console.log('PASS: delayed, incomplete or wrong-job booklets never download');
+}
+
 // Audit V-02: when the files could not be fetched the card said «حاول لاحقًا» with nothing to
 // press. It offers «إعادة المحاولة», which asks again; the files then show.
 {

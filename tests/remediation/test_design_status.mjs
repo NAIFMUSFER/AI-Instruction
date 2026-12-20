@@ -102,6 +102,7 @@ check('a design is asked about every 15 s after its first minute; a hidden tab o
 check('a design\'s start may take 60 s; a file 90 s; any other call 20 s (audit UXD-13)', () => {
   assert.equal(callTimeout('design'),60000);
   assert.equal(callTimeout('artifact'),90000);assert.equal(callTimeout('designer_file'),90000);
+  assert.equal(callTimeout('designer_booklet'),90000);
   for(const action of ['state','job','generate','chat_edit','resume',undefined])assert.equal(callTimeout(action),20000,String(action));
 });
 

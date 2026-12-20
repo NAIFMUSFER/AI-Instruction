@@ -251,9 +251,19 @@ async function draftCase(page,press,ctx){
  assert.notEqual(before.history.find(v=>v.revision_id===revisionId).state,'APPROVED','a draft');
  const paid=await stats(ctx.backend);
  const step=await stepOnScreen(page);
- await page.locator('button:has-text("عرض المجسّم هنا")').first().scrollIntoViewIfNeeded();
+ // The draft should open directly even though the separate GLB download is collapsed.
+ const files='#cwDesignFileList details.cw-design-data',summary=files+' > summary';
+ const raw=page.locator(files+' button[data-design-file="model.glb"]');
+ await page.locator(summary).waitFor({state:'visible'});
+ assert.equal(await raw.count(),1,'the original GLB remains available');
+ assert.equal(await raw.isVisible(),false,'the raw file starts collapsed');
  ctx.workspaceActions.length=0;
- await press('button:has-text("عرض المجسّم هنا")');
+ await press(summary);await raw.waitFor({state:'visible'});
+ await press(summary);await raw.waitFor({state:'hidden'});
+ assert.deepEqual(ctx.workspaceActions.filter(a=>a!=='state'),[],'expanding files does not fetch them');
+ const viewButton='#cwDesignFileList button:has-text("عرض المجسّم هنا")';
+ await page.locator(viewButton).scrollIntoViewIfNeeded();
+ await press(viewButton);
  await waitOpen(page);
  const view=await studioView(page);
  assert.equal(view.open,true);assert.equal(view.connected,false);assert.equal(view.workspaceHidden,true);

@@ -165,6 +165,7 @@ jobs:
                    tests/remediation/test_privacy_statements.py \
                    tests/remediation/test_designer_item_forms.py \
                    tests/remediation/test_designer_files_storage.py \
+                   tests/remediation/test_building_booklet.py \
                    tests/remediation/test_designer_reimport.py \
                    tests/remediation/test_failures_visible.py \
                    tests/remediation/test_fb23_server_finisher.py \

@@ -1704,6 +1704,43 @@ def listing(store, project_id, actor_id, command):
     return out
 
 
+def booklet_photos(store, project_id, revision_id, deadline):
+    """Read only completed designer views of the exact job revision, newest six.
+    Never advance, start or resolve a render while a member is downloading a PDF.
+    """
+    if not isinstance(revision_id, str) or not REVISION_ID.fullmatch(revision_id):
+        return []
+    rows = store._request("GET", TABLE + "?project_id=eq." + project_id
+                          + "&revision_id=eq." + urllib.parse.quote(revision_id, safe="")
+                          + "&state=eq.SUCCEEDED&view_source=eq.designer"
+                          + "&select=id,project_id,revision_id,state,view_source,kind,view_name,result_path"
+                          + "&order=created_at.desc,id.desc&limit=6")
+    photos, seen, size = [], set(), 0
+    for r in (rows[:6] if isinstance(rows, list) else []):
+        if time.monotonic() >= deadline:
+            break
+        if (not shown(r) or r.get("project_id") != project_id or r.get("revision_id") != revision_id
+                or r.get("view_source") != "designer" or r.get("state") != "SUCCEEDED"):
+            continue
+        rid = r.get("id")
+        if not _uuid_text(rid) or rid in seen:
+            continue
+        name = object_name(project_id, rid, "render")
+        if r.get("result_path") != name:
+            continue
+        seen.add(rid)
+        try:
+            data = _object(store, "GET", name)
+        except Exception as exc:
+            _log("warn", "booklet_photo_unavailable", exc, request_id=rid)
+            continue
+        if (len(data) > 8 * 1024**2 or size + len(data) > 24 * 1024**2 or not image_media(data)):
+            continue
+        size += len(data)
+        photos.append((revision_id, r.get("view_name") or "", data))
+    return list(reversed(photos))
+
+
 def file(store, project_id, actor_id, command):
     import acs_designer_workspace as DW
     command = _checked(command, {"render_id", "capture"})

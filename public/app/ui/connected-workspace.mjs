@@ -1946,7 +1946,9 @@ function sectionsNote(designed){
 async function renderDesignFiles(data){
   const host=$('cwDesignFiles');if(!host)return;
   const origin=designOrigin(data),job=origin?.job||null;
-  if(host.dataset.job!==(job||''))closeReport();
+  if(host.dataset.job!==(job||'')||host.dataset.revision!==data.revision_id)closeReport();
+  host.dataset.revision=data.revision_id||'';
+  const current=()=>host.dataset.job===job&&host.dataset.revision===(data.revision_id||'');
   host.hidden=!job;host.dataset.job=job||'';
   const list=$('cwDesignFileList');list.replaceChildren();
   sectionsNote(false);
@@ -1959,8 +1961,8 @@ async function renderDesignFiles(data){
   $('cwDesignFilesWhat').textContent=earlier?'ما سلّمه المصمم '+(from?'للنسخة '+origin.version:'لنسخته الأصلية')+' كما هو، قبل تعديلاتك':'ما سلّمه المصمم لهذه النسخة كما هو';
   if(earlier)el('p','هذه ملفات المصمم '+beforeEdits(origin),list,'cw-muted cw-design-files-origin');
   const again=$('cwDesignReimport');again.replaceChildren();again.hidden=true;
-  let files=[],notes=[],reimport=false;try{const d=await api({action:'designer_files',job_id:job});files=d.files||[];notes=designNotices(d.notices);reimport=d.reimport===true;}catch(e){el('p','تعذّر جلب ملفات التصميم الآن. ملفاتك محفوظة؛ اضغط «إعادة المحاولة».',list,'cw-muted');const again=el('button','إعادة المحاولة',list,'cw-secondary');again.type='button';again.dataset.retry='design-files';again.onclick=()=>{again.disabled=true;renderDesignFiles(data).catch(()=>{});};return;}
-  if(host.dataset.job!==job)return;
+  let files=[],notes=[],reimport=false;try{const d=await api({action:'designer_files',job_id:job});files=d.files||[];notes=designNotices(d.notices);reimport=d.reimport===true;}catch(e){if(!current())return;el('p','تعذّر جلب ملفات التصميم الآن. ملفاتك محفوظة؛ اضغط «إعادة المحاولة».',list,'cw-muted');const again=el('button','إعادة المحاولة',list,'cw-secondary');again.type='button';again.dataset.retry='design-files';again.onclick=()=>{again.disabled=true;renderDesignFiles(data).catch(()=>{});};return;}
+  if(!current())return;
   if(reimport){again.replaceChildren();reimportButton(again,job);}
   // Live QA 2026-11-29 (E-6/E-7/E-12): what ACS found in these files, above them, never only in the assumptions.
   if(notes.length){const box=el('div',null,list,'cw-warning cw-design-notices');box.id='cwDesignNotices';box.setAttribute('role','note');el('p','قبل الاعتماد، انتبه:',box);const ul=el('ul',null,box);for(const n of notes)el('li',n,ul);}
@@ -1990,10 +1992,9 @@ async function reimportDesign(job){
   await refresh(data.head);
   status('أُعيد استيراد التصميم وحُفظ نسخة جديدة؛ راجعها قبل الاعتماد.'+(later.length?' لم تُنقل إليها تعديلاتك اللاحقة ('+lost+')؛ أعد ما تريده منها بالتعديل بالكتابة.':'')+' لم يُستدعَ مزود ذكاء اصطناعي.');
 }
-// One button per deliverable, named for the owner: plans first, images by what
-// they show, the data files (JSON) under «ملفات للمهندس». With ``origin`` (a saved design
-// version) its model opens in the viewer here and its report in the reader beside
-// the list; for a failed design (the failure card) every file downloads.
+// The booklet and model viewer are the two owner actions. Keep the designer's
+// original files together under one disclosure. A failed run has no version
+// for a booklet: keep its recovery downloads directly available.
 // Audit SLC-03: the designer's files are a concept for study. The first download of
 // a design's files in this tab asks the member to say so, as approval does.
 const conceptSaid=new Set();
@@ -2001,6 +2002,34 @@ const CONCEPT_FILES='ملفات هذا التصميم مبدئية للدراس�
 async function conceptFiles(job){
   if(!conceptSaid.has(job)&&await confirmPaid(CONCEPT_FILES,'أفهم، نزّل الملف','ملفات تصميم مبدئي'))conceptSaid.add(job);
   return conceptSaid.has(job);
+}
+async function saveBooklet(button,more,job,origin){
+  const scope=designerScope,epoch=revisionEpoch;
+  const current=()=>scope&&scope===currentDesignerScope()&&$('cwProject')?.value===projectId&&
+    button.isConnected&&epoch===revisionEpoch&&loadedRevisionSelected()&&designOrigin(state)?.job===job;
+  if(!current()){status('اختر النسخة المطلوبة من جديد لتنزيل كتيّبها.',true);return;}
+  if(!await conceptFiles(job)){status('لم يُنزَّل الملف.');return;}
+  if(!current())return;
+  const label=button.textContent;
+  button.disabled=true;button.textContent='جارٍ إعداد الكتيّب…';button.setAttribute('aria-busy','true');
+  try{
+    // Photos may have finished since the last download. Never reuse a prior PDF.
+    const d=await api({action:'designer_booklet',job_id:job});
+    if(!current())return;
+    const bytes=bytes64(d.data_base64);
+    if(!d.ok||d.name!=='booklet.pdf'||(d.job_id&&d.job_id!==job)||
+       new TextDecoder().decode(bytes.subarray(0,5))!=='%PDF-'||
+       !new TextDecoder().decode(bytes.subarray(-1024)).includes('%%EOF'))throw new Error('Invalid booklet');
+    const name=designerFileName({name:d.name,version:origin.version,project:fileProject()});
+    download(bytes,name,'application/pdf');
+    status(origin.direct?'نُزّل كتيّب البناء.':'نُزّل كتيّب البناء '+beforeEdits(origin));
+  }catch{
+    if(!current())return;
+    more.open=true;
+    status('تعذّر إعداد الكتيّب الآن. أعد المحاولة أو نزّل المخططات من «ملفات للمهندس».',true);
+  }finally{
+    button.textContent=label;button.disabled=false;button.removeAttribute('aria-busy');
+  }
 }
 function fileButtons(list,job,files,origin=null){
   const engineer=engineerIds();
@@ -2012,23 +2041,39 @@ function fileButtons(list,job,files,origin=null){
   // version, and «designer», apart from the approved set of step ٤.
   const save=async f=>{if(!await conceptFiles(job)){status('لم يُنزَّل الملف.');return;}const d=await fetchFile(f);const type=/\.pdf$/i.test(d.name)?'application/pdf':/\.png$/i.test(d.name)?'image/png':/\.json$/i.test(d.name)?'application/json':'application/octet-stream';
     const name=designerFileName({name:d.name,version:origin?.version??null,project:fileProject()});download(bytes64(d.data_base64),name,type);status('نُزّل الملف '+name+'.');};
+  const data=files.filter(f=>ENGINEER_FILES[f.filename]).sort((a,b)=>Object.keys(ENGINEER_FILES).indexOf(a.filename)-Object.keys(ENGINEER_FILES).indexOf(b.filename));
+  if(!named.length&&!images.length&&!data.length)return;
+  let more;
+  if(origin&&named.some(f=>f.filename==='plans.pdf')){
+    const note=el('span','يجمع الكتيّب المخططات والصور المتاحة وتقرير التصميم إن وُجد.',list,'cw-muted');
+    note.id='cwBookletIncludes';
+    const b=el('button',origin.direct?'تنزيل كتيّب البناء PDF':'تنزيل كتيّب البناء PDF قبل التعديلات',list,'cw-primary');
+    b.type='button';b.id='cwDesignerBooklet';b.setAttribute('aria-describedby','cwBookletIncludes cwDesignFilesWhat cwDesignFilesRef');
+    b.addEventListener('click',()=>run(()=>saveBooklet(b,more,job,origin)));
+  }
+  if(origin&&named.some(f=>f.filename==='model.glb')){
+    const v=el('button',origin.direct?'عرض المجسّم هنا':'عرض مجسّم المصمّم قبل التعديلات',list);
+    v.type='button';v.addEventListener('click',()=>run(async()=>{if(await designerInStudio(job,origin))return;step(4);await showDesignerModel3D(job,origin);}));
+  }
+  if(origin||data.length){
+    more=el('details',null,list,'cw-more cw-design-data');more.open=engineer&&!origin;
+    el('summary','ملفات للمهندس',more);
+    if(origin)el('p','رسومات المصمّم الأصلية غير مفحوصة. راجعها مع مهندس مرخّص.',more,'cw-muted');
+  }
+  const originals=origin?el('div',null,more,'cw-actions'):list;
   for(const f of [...named,...images]){
     const image=/\.png$/i.test(f.filename||'');
     const label=image?(designImageName(f.filename)||'صورة من التصميم '+(++other)):DESIGN_FILES[f.filename];
-    const b=el('button',label+(engineer&&image?' · '+f.filename:''),list);b.type='button';b.dataset.designFile=f.filename;
-    if(origin&&/\.glb$/i.test(f.filename||'')){const v=el('button',origin.direct?'عرض المجسّم هنا':'عرض مجسّم المصمّم قبل التعديلات',list,'cw-primary');v.type='button';v.addEventListener('click',()=>run(async()=>{if(await designerInStudio(job,origin))return;step(4);await showDesignerModel3D(job,origin);}));}
+    const b=el('button',label+(engineer&&image?' · '+f.filename:''),originals);b.type='button';b.dataset.designFile=f.filename;
     if(origin&&f.filename==='report.md'){
       b.setAttribute('aria-controls','cwReportViewer');
       b.addEventListener('click',()=>run(async()=>{const d=await fetchFile(f);if($('cwDesignFiles')?.dataset.job===job)showReport(new TextDecoder('utf-8').decode(bytes64(d.data_base64)),b,origin.version??null);}));
-      if(engineer){const raw=el('button','report.md (الملف كما كتبه المصمم)',list);raw.type='button';raw.addEventListener('click',()=>run(()=>save(f)));}
+      if(engineer){const raw=el('button','report.md (الملف كما كتبه المصمم)',originals);raw.type='button';raw.addEventListener('click',()=>run(()=>save(f)));}
       continue;
     }
     b.addEventListener('click',()=>run(()=>save(f)));
   }
-  const data=files.filter(f=>ENGINEER_FILES[f.filename]).sort((a,b)=>Object.keys(ENGINEER_FILES).indexOf(a.filename)-Object.keys(ENGINEER_FILES).indexOf(b.filename));
   if(data.length){
-    const more=el('details',null,list,'cw-more cw-design-data');more.open=engineer;
-    el('summary','ملفات للمهندس',more);
     el('p','ملفات بيانات التصميم يقرؤها المهندس أو برامج التصميم، بالأسماء التي يذكرها تقرير التصميم.',more,'cw-muted');
     const row=el('div',null,more,'cw-actions');
     for(const f of data){const b=el('button',ENGINEER_FILES[f.filename]+(engineer?' · '+f.filename:''),row);b.type='button';b.dataset.designFile=f.filename;b.addEventListener('click',()=>run(()=>save(f)));}
@@ -2931,7 +2976,7 @@ function mount(){
   });
   designer.after(quick);
   const designFiles=el('section',null,null,'cw-card');designFiles.id='cwDesignFiles';designFiles.hidden=true;designFiles.setAttribute('aria-labelledby','cwDesignFilesTitle');
-  designFiles.innerHTML='<h2 id="cwDesignFilesTitle">ملفات التصميم</h2><p class="cw-muted"><span id="cwDesignFilesWhat">ما سلّمه المصمم لهذه النسخة كما هو</span>: المخططات وملف AutoCAD والمجسم والتقرير والصور. <strong id="cwDesignFilesRef">المرجع بعد الاعتماد هو «مخططات نسختك» في الخطوة 4، لأنها تُرسم من النسخة التي راجعتها واعتمدتها نفسها.</strong> وملفات المصمم هذه هي تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص؛ يلزم اعتمادها من مكتب هندسي مرخّص.</p><h3>رسومات المصمّم (غير مفحوصة)</h3><div id="cwDesignFileList" class="cw-actions" role="group" aria-label="ملفات التصميم"></div><div id="cwDesignReimport" class="cw-design-reimport" hidden></div><section id="cwReportViewer" class="cw-report" hidden aria-labelledby="cwReportTitle"></section>';
+  designFiles.innerHTML='<h2 id="cwDesignFilesTitle">ملفات التصميم</h2><p class="cw-muted"><span id="cwDesignFilesWhat">ما سلّمه المصمم لهذه النسخة كما هو</span>. <strong id="cwDesignFilesRef">المرجع بعد الاعتماد هو «مخططات نسختك» في الخطوة 4، لأنها تُرسم من النسخة التي راجعتها واعتمدتها نفسها.</strong> هذه الملفات هي تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص؛ يلزم اعتمادها من مكتب هندسي مرخّص.</p><div id="cwDesignFileList" class="cw-actions" role="group" aria-label="ملفات التصميم"></div><div id="cwDesignReimport" class="cw-design-reimport" hidden></div><section id="cwReportViewer" class="cw-report" hidden aria-labelledby="cwReportTitle"></section>';
   const previewCard=el('section',null,null,'cw-card');previewCard.id='cwEditPreview';previewCard.hidden=true;
   $('cwReviewContent').prepend(previewCard,designFiles);
   $('cwReload').addEventListener('click',()=>run(async()=>{dropSharedState();await refresh();   // «تحديث» asks for the newest copy, never the shared one
