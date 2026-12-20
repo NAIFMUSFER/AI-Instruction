@@ -176,7 +176,7 @@ export function reviewBrief(text,{units,unitsScope,levels}={}) {
   const ask=(id,label,why,options,extra={})=>{
     const answer=answers.get(id);
     const selected=id==='villaLevels'||id==='villaBedrooms'?
-      (answer==='دور واحد'?'1':answer==='دوران'?'2':answer?.split(' ')[0]):answer;
+      (answer==='دور واحد'?'1':answer==='دوران'?'2':answer?asciiNumberText(answer).trim().split(/\s+/)[0]:undefined):answer;
     questions.push({id,label,why,options,answer,selected,...extra});
   };
   const analysis=analyzeBrief(original);
@@ -393,12 +393,12 @@ export function reviewBrief(text,{units,unitsScope,levels}={}) {
          dims.filter(other=>other.scope===d.scope).length===1&&
          answer===(d.scope==='site'?'الأرض ':'المبنى ')+d.sides.join(' × ')+' م'))continue;
       if(id==='villaLevels'){
-        const n=answer==='دور واحد'?1:answer==='دوران'?2:Number(answer.split(' ')[0]);
+        const n=answer==='دور واحد'?1:answer==='دوران'?2:Number(asciiNumberText(answer).trim().split(/\s+/)[0]);
         const counts=stated('level_count');
         if(counts.length&&counts.every(c=>c.expected===n))continue;
       }
-      if(id==='villaBedrooms'&&dims.length&&/^[1-9]\d{0,3} غرف(?:ة)? نوم$/.test(answer)){
-        const n=Number(answer.split(' ')[0]);
+      if(id==='villaBedrooms'&&dims.length&&/^[1-9]\d{0,3} غرف(?:ة)? نوم$/.test(asciiNumberText(answer))){
+        const n=Number(asciiNumberText(answer).trim().split(/\s+/)[0]);
         const counts=stated('room_count').filter(c=>c.role==='bedroom');
         const split=splitBedroomTotal(t);
         if(counts.every(c=>c.expected===n)&&(split===null?counts.length:split===n))continue;

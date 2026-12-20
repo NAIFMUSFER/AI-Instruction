@@ -240,7 +240,7 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
   }
   function askHousehold(model,returnIndex){
     const text=field.value;
-    const {saved,initial,questions,review}=model.household;
+    const {saved,initial,questions,review,compositionIssue}=model.household;
     const draft={...saved};
     let countsEntered=initial;
     const exit=()=>returnIndex==null?close():show(model,returnIndex);
@@ -305,7 +305,8 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
           step(index+1);
         };
         if(q.id==='household'){
-          if(initial&&!draft.household)node('p',content,'هذه قراءتنا لوصفك. صحّح الأعداد قبل المتابعة.');
+          if(compositionIssue&&draft.household===saved.household)warn(compositionIssue);
+          if(initial&&(!draft.household||compositionIssue))node('p',content,'هذه قراءتنا لوصفك. صحّح الأعداد قبل المتابعة.');
           const counts=node('div',content);
           counts.className='cw-family-counts';
           const fields=['البالغون','الأولاد','البنات'].map((label,i)=>{

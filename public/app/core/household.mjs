@@ -18,7 +18,7 @@ export function familySize(values){
 }
 
 function members(value){
-  return value?.match(/\(بالغون (\d{1,2})، أولاد (\d{1,2})، بنات (\d{1,2})\)$/)?.slice(1).map(Number);
+  return asciiNumberText(value).match(/\(بالغون (\d{1,2})، أولاد (\d{1,2})، بنات (\d{1,2})\)$/)?.slice(1).map(Number);
 }
 // Suggest a familiar phrase only as an editable, unconfirmed starting point.
 // Do not mine names, ages or ambiguous partial mentions from longer stories.
@@ -39,7 +39,19 @@ function suggestion(t){
 export function householdInterview(original,answers,count,canSetTotal){
   const t=normalize(original);
   const saved=Object.fromEntries(Object.keys(householdNames).filter(k=>answers.has(k)).map(k=>[k,answers.get(k)]));
-  const initial=members(saved.household)||suggestion(t);
+  const stated=suggestion(t);
+  // Prefer a clear, current owner statement to a stale survey. Keep both
+  // visible and require a resolution instead of sending contradictory counts.
+  const initial=stated||members(saved.household);
+  function compositionConflict(value){
+    if(!value)return '';
+    const counts=members(value);
+    if(!counts||!counts.some(Boolean)||asciiNumberText(value)!==familySize(counts))
+      return 'راجع تكوين الأسرة. تأكد من أن عدد الأفراد يساوي مجموع البالغين والأولاد والبنات.';
+    if(!stated||stated.every((n,i)=>n===counts[i]))return '';
+    const describe=([adults,boys,girls])=>'البالغون '+digits(adults)+'، الأولاد '+digits(boys)+'، البنات '+digits(girls);
+    return 'في الوصف '+describe(stated)+'. في الإجابات '+describe(counts)+'. حافظنا على وصفك. صحّح الإجابات أو عدّل الوصف قبل التصميم.';
+  }
   const elderMention=/اجداد|(?:ال|لل)جد(?:ه|ة|ين|ان)?(?![ء-ي])|جدتي|كبار السن|مسنين|والدت[يى]|والدي|grandparents?|elderly|senior (?:bed)?room/i.test(t);
   const visitorMention=/مبيت|(?:غرف[هة]|جناح)(?: نوم)? (?:لل|ال)?ضيوف|(?:بدون|بلا|دون|ما ابي|لا اريد) (?:ال)?ضيوف|guest ?(?:room|bedroom|suite)/i.test(t);
   const distribution=/لكل (?:واحد|فرد)|غرف[هة] مشترك[هة]|يتشارك|منفصل[هة] لكل/.test(t);
@@ -49,7 +61,7 @@ export function householdInterview(original,answers,count,canSetTotal){
   // access/privacy preference makes this question redundant.
   const routeMention=/ممر|خصوصي|مسار|مدخل مستقل|(?:حمام(?:ات)?|دور[هة] مياه) (?:خاص|داخل|قريب|ملاصق|مشترك|يفتح|يطل|لكل)|corridor|privacy|en[- ]?suite/i.test(t);
   const explicitRooms=elderMention||visitorMention||adultMention||childMention;
-  const fixed=Number(answers.get('villaBedrooms')?.split(' ')[0])||
+  const fixed=Number(asciiNumberText(answers.get('villaBedrooms')).trim().split(/\s+/)[0])||
     (/غرف(?:تان|تين) (?:ال)?نوم/.test(t)?2:/غرف[هة] (?:ال)?نوم واحد[هة]/.test(t)?1:count);
   const questions=draft=>{
     const [adults,boys,girls]=members(draft.household)||[0,0,0];
@@ -92,12 +104,12 @@ export function householdInterview(original,answers,count,canSetTotal){
       if(n)rooms.push(householdNames[id]+' · '+digits(n));
       total+=n;
     }
-    const conflict=fixed&&total>fixed?'اختياراتك تحتاج '+digits(total)+' غرف نوم على الأقل، والعدد المحدد '+digits(fixed)+'. راجع التوزيع أو عدّل العدد في الوصف.':'';
-    return {rooms,total,fixed,conflict,complete,setTotal:!!(total&&complete&&canSetTotal&&!fixed)};
+    const conflict=compositionConflict(draft.household)||(fixed&&total>fixed?'اختياراتك تحتاج '+digits(total)+' غرف نوم على الأقل، والعدد المحدد '+digits(fixed)+'. راجع التوزيع أو عدّل العدد في الوصف.':'');
+    return {rooms,total,fixed,conflict,complete,setTotal:!!(total&&complete&&canSetTotal&&!fixed&&!conflict)};
   }
   // Free edits can supersede an earlier choice (e.g. adding "بدون مبيت").
   // Surface the old line for removal before sending conflicting instructions.
   const active=questions(saved);
   const superseded=Object.keys(saved).find(id=>!active.some(q=>q.id===id));
-  return {initial,saved,questions,review,superseded};
+  return {initial,saved,questions,review,superseded,compositionIssue:compositionConflict(saved.household)};
 }

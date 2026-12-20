@@ -311,3 +311,28 @@ assert.match(reviewBrief(confirmed.replace('فيلا','عمارة')).conflict,/�
 assert.deepEqual(analyzeBrief(confirmed).candidates.filter(c=>c.role==='bedroom').map(c=>c.expected),[5]);
 assert.match(designOutline(reviewBrief(confirmed))[3][1],/قرب حمام مهيأ/);
 console.log('PASS optional household interview, sharing, overnight guests, skipped answers, explicit totals and program handoff');
+
+// A manual phone edit must resolve against the same quantities as a button
+// press. The original remains authoritative until the owner changes it.
+for(const n of ['٣','۳','3']){
+  const reduced=confirmed.replace('5 غرف نوم',n+' غرف نوم');
+  assert.equal(interview(reduced).review(home).fixed,3);
+  assert.match(reviewBrief(reduced).conflict,/العدد المحدد ٣/);
+  assert.equal(reviewBrief(reduced).questions.find(q=>q.id==='villaBedrooms').selected,'3');
+}
+const arabicDigits=confirmed.replace(/[0-9]/g,d=>'٠١٢٣٤٥٦٧٨٩'[d]);
+assert.equal(reviewBrief(arabicDigits).conflict,'');
+assert.deepEqual(interview(arabicDigits).initial,[2,2,1]);
+const differingFamily={...home,household:familySize(['٢','٠','١'])};
+const draftReview=interview(household).review(differingFamily);
+assert.match(draftReview.conflict,/في الوصف.*الأولاد ٢.*في الإجابات.*الأولاد ٠/);
+assert.equal(draftReview.setTotal,false);
+const changedFamily=confirmed.replace('وولدين وبنت','وبنت');
+assert.match(reviewBrief(changedFamily).conflict,/صحّح الإجابات/);
+assert.deepEqual(interview(changedFamily).initial,[2,0,1]);
+assert.equal(splitDecisions(changedFamily).original,household.replace('وولدين وبنت','وبنت'));
+assert.match(reviewBrief(confirmed.replace('5 من أفراد الأسرة','٤ من أفراد الأسرة')).conflict,/مجموع البالغين/);
+const reconciled=decide(decide(changedFamily,'household',differingFamily.household),'children','غرفة مستقلة لكل طفل');
+assert.equal(reviewBrief(reconciled).conflict,'');
+assert.equal(splitDecisions(reconciled).original,splitDecisions(changedFamily).original);
+console.log('PASS manually edited household composition, original precedence and Arabic/Persian bedroom totals');
