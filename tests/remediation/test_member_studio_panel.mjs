@@ -72,7 +72,7 @@ console.log('PASS member studio panel words and versions');
 
 // A draft never borrows a different floor, revision, parent, model or approval.
 {
-  const {draftLayout,fitoutText}=await import('../../public/app/ui/member-studio.mjs');
+  const {draftLayout,fitoutText,draftSummary}=await import('../../public/app/ui/member-studio.mjs');
   const data={revision_id:'v2',history:[{revision_id:'v2',parent_id:'v1',state:'DRAFT'}],
     edit_preview:{revision_id:'v2',parent_id:'v1',model_hash:'hash2',read_only:true,
       additions:2,added:[['طاولة',2]],spaces:[[0,'cafe',{objects:[{name:'طاولة',count:2}]}]]}};
@@ -85,6 +85,30 @@ console.log('PASS member studio panel words and versions');
   assert.match(fitoutText(data.edit_preview),/طاولة × 2/);
   assert.match(fitoutText({additions:0,removals:0}),/لم نرصد/);
   assert.match(fitoutText({...data.edit_preview,seating_overlap:true}),/تتداخل حدود/);
+  assert.equal(draftSummary(data,packet),fitoutText(data.edit_preview));
+  const [wall,plan]=structuredClone([data,packet]);
+  const note='إضافة سور بارتفاع 2.4 م وعدد فتحات 1';
+  wall.history[0].note=note;
+  Object.assign(wall.edit_preview,{additions:0,removals:0,added:[]});
+  Object.assign(plan.projections[0].site,{boundary_wall:true,boundary_wall_h:2.4});
+  plan.projections[0].site_access={height_m:2.4,walls:[{edge:'S',rect:[0,19.8,20,.2]}],
+    gates:[{edge:'N',x:4,width:2}],problems:[]};
+  assert.equal(draftSummary(wall,plan),'أُضيف سور بارتفاع 2.4 م. إجمالي الفتحات 1. راجع المداخل قبل الاعتماد.');
+  for(const change of [
+    d=>d.history[0].note='تعديل آخر',d=>d.history[0].note=note+' من الوصف',
+    d=>d.history[0].state='APPROVED',d=>d.edit_preview.parent_id='other',
+    (_,g)=>g.model_hash='other',(_,g)=>g.revision_id='v1',(_,g)=>g.site.boundary_wall=false,
+    (_,g)=>g.site.boundary_wall_h=3,(_,g)=>delete g.site_access,(_,g)=>g.site_access.walls=[],
+    (_,g)=>g.site_access.problems.push('GATE_OVERLAP'),(_,g)=>g.site_access.gates.push({edge:'W',x:2,width:2})
+  ]){
+    const [d,p]=structuredClone([wall,plan]);
+    change(d,p.projections[0]);
+    assert.equal(draftSummary(d,p),fitoutText(d.edit_preview),String(change));
+  }
+  wall.history[0].note='إضافة سور بارتفاع 2.4 م وعدد فتحات 2';
+  plan.projections[0].site_access.gates.push({edge:'W',x:4,width:1.5});
+  assert.match(draftSummary(wall,plan),/إجمالي الفتحات 2/);
+  console.log('PASS perimeter summaries use the measured gates of the matching draft only');
   assert.equal(versionRows(data)[0].action,'edited');
   assert.equal(versionRows(data,{shown:{revision:'v2',edited:true,draft:true}})[0].action,'shown');
   for(const change of [

@@ -298,6 +298,27 @@ export function fitoutText(preview){
   return changes.join(' · ');
 }
 
+// A perimeter edit preserves the room inventory. Bind the saved add_boundary
+// note to the same draft's measured ground plan, including any earlier gates.
+// Never display the note itself or infer a new wall from an unchanged site.
+export function draftSummary(state,packet){
+  const p=state.edit_preview,r=packet.revision;
+  if(p.additions!==0||p.removals!==0||p.seating_overlap||p.read_only!==true)return fitoutText(p);
+  const row=state.history?.find(v=>v?.revision_id===r.id);
+  if(row?.state!=='DRAFT'||!row.parent_id||p.parent_id!==row.parent_id||
+     r.id!==state.revision_id||p.revision_id!==r.id||p.model_hash!==r.model_hash)return fitoutText(p);
+  const ground=packet.projections?.find(v=>v?.level_index===0);
+  if(!ground||ground.revision_id!==r.id||ground.model_hash!==r.model_hash||
+     ground.site?.boundary_wall!==true)return fitoutText(p);
+  const access=ground.site_access,height=access?.height_m;
+  if(!Number.isFinite(height)||height<=0||height>6||height!==ground.site.boundary_wall_h||
+     !Array.isArray(access.walls)||!access.walls.length||!Array.isArray(access.gates)||!access.gates.length||
+     !Array.isArray(access.problems)||access.problems.length)return fitoutText(p);
+  const count=access.gates.length;
+  if(row.note!=='إضافة سور بارتفاع '+height+' م وعدد فتحات '+count)return fitoutText(p);
+  return 'أُضيف سور بارتفاع '+height+' م. إجمالي الفتحات '+count+'. راجع المداخل قبل الاعتماد.';
+}
+
 // The two preview sources share a studio. Read the live selection again after
 // every async load so an older file cannot replace the selected revision.
 export function studioDrafts({read,el,run,runFree,status,step,api,designerBuilding,beforeEdits,showDesignerModel3D}){
@@ -310,7 +331,7 @@ export function studioDrafts({read,el,run,runFree,status,step,api,designerBuildi
     if(!p||!r||p.revision_id!==r.id||p.model_hash!==r.model_hash||state.revision_id!==r.id||state.history?.some(v=>v.revision_id===r.id&&v.state==='APPROVED'))return;
     box.hidden=false;
     el('strong','مسودة النسخة '+r.version+' · مقارنة بالنسخة السابقة',box);
-    el('p',fitoutText(p),box);
+    el('p',draftSummary(state,packet),box);
     if(draftLayout(state,packet)){
       const open=el('button','معاينة المسودة بعد التعديل',box,'cw-primary');open.type='button';
       open.addEventListener('click',()=>run(()=>showEditedDraft(r.id)));
