@@ -397,17 +397,22 @@ export function createMemberPanel(studio){
     const source=shown.designer?'designer':'approved',key=source+':'+shown.revision;
     if(key===photoKey&&photoBar?.bar?.isConnected)return;
     photoKey=key;
-    host.acsStill=(ratio,read)=>A().studioStill?.(ratio,read)??null;
+    const current=()=>photoKey===key&&host.acsStill===still&&shownView()?.revision===shown.revision&&!shownView()?.edited
+      &&view()?.projectId===v.projectId&&view()?.state?.revision_id===shown.revision;
+    const still=(ratio,read)=>current()?A().studioStill?.(ratio,read)??null:null;
+    host.acsStill=still;
+    host.acsViews=null;
+    try{host.acsViews=A().studioAlbum?.(current)??null;}
+    catch{/* A model without usable album geometry still has the single view and the board. */}
     host.acsCutaway=()=>['cutaway','top'].includes(A().guestViewState?.()?.mode);
     host.acsExterior=()=>A().guestView?.('exterior');
     host.acsCanvas=document.querySelector('#app canvas');
     host.acsBoard=typeof A().openPresentationBoard==='function'?options=>A().openPresentationBoard({
       ...options,fromDrawing:!!v.state?.plan_source,project:$('cwProject')?.selectedOptions?.[0]?.dataset?.name,
-      current:()=>photoKey===key&&shownView()?.revision===shown.revision&&!shownView()?.edited
-        &&view()?.projectId===v.projectId&&view()?.state?.revision_id===shown.revision
+      current
     }):null;
     if(v?.renders&&!photoBar)onConfig=v.renders.onConfig;
-    photoBar=attachPhotoreal(host,{projectId:()=>view()?.projectId||'',revisionId:shown.revision,source,gallery:v?.renders||null});
+    photoBar=attachPhotoreal(host,{projectId:()=>current()?v.projectId:'',revisionId:shown.revision,source,gallery:v?.renders||null});
   }
   // Notes carried from the model tools: written in «تعديل بالكتابة» here, nothing sent.
   function edit(text){

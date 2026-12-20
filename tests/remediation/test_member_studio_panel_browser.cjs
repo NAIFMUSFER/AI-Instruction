@@ -182,6 +182,43 @@ async function photoCase(page,press,ctx,{source,revision,width}){
  await dialog.locator('button',{hasText:'إلغاء'}).click();
  await delay(300);
  assert.deepEqual(ctx.photoreal.filter(b=>b.action!=='list'),[],'cancelled: nothing sent');
+ if(source==='designer'){
+  // Test the actual member panel, not the account viewer used when studio loading fails.
+  const album='#mpPhoto .pr-album-go';
+  await page.locator(album).waitFor({state:'visible'});
+  await assertLayout(page,'six-view album');
+  await press('#mpPhoto [data-lighting=sunset]');
+  await press(album);await dialog.waitFor();
+  assert.match(await dialog.innerText(),/غروب/);
+  assert.match(await dialog.innerText(),/0\.48/);
+  await dialog.getByText('إلغاء',{exact:true}).click();
+  assert.equal(ctx.photoreal.filter(b=>b.action==='album').length,0);
+  const state=()=>page.evaluate(()=>{
+    const {mode,floorKey,focusSource,night,cameraY,targetY}=window.ACS.guestViewState();
+    return {mode,floorKey,focusSource,night,y:cameraY.toFixed(3),target:targetY.toFixed(3)};
+  });
+  await page.evaluate(()=>window.ACS.guestView('cutaway','F0'));
+  await delay(500);
+  const before=await state();
+  assert.equal(before.mode,'cutaway');
+  await press(album);await dialog.waitFor();
+  await dialog.getByText('ابدأ الألبوم',{exact:true}).click();
+  await page.waitForFunction(()=>!document.querySelector('#mpPhoto .pr-album-go')?.disabled&&
+    document.querySelector('#mpPhoto .pr-note')?.textContent.includes('تعذّر إعداد الألبوم'),null,{timeout:150000});
+  const sent=ctx.photoreal.filter(b=>b.action==='album');
+  assert.deepEqual(sent.map(b=>b.view),['front','rear','pool','aerial','living','entrance']);
+  assert.equal(new Set(sent.map(b=>b.album_id)).size,1);
+  assert.equal(new Set(sent.map(b=>b.render_id)).size,6);
+  assert.equal(new Set(sent.map(b=>b.capture_base64)).size,6,'six different pictures');
+  for(const [i,b] of sent.entries()){
+   assert.equal(b.index,i);assert.equal(b.view_source,source);assert.equal(b.revision_id,revision);
+   assert.equal(b.lighting,'sunset');assert.match(b.capture_base64,/^iVBORw0KGgo/);
+   assert.ok(b.capture_base64.length>2000);
+  }
+  assert.deepEqual(await state(),before,'the album leaves the same storey, cut, focus and camera');
+  await page.evaluate(()=>window.ACS.guestView('exterior'));
+  await press('#mpPhoto [data-lighting=day]');
+ }
  await press('#mpPhoto .pr-go');await dialog.waitFor({state:'visible'});
  await dialog.locator('.pr-start').click();
  await page.waitForFunction(()=>document.querySelector('#mpPhoto .pr-note')?.textContent==='الخدمة غير مفعّلة بعد.',null,{timeout:30000});
@@ -562,11 +599,17 @@ async function cafeCase(page,press,ctx){
      const photo=url.pathname.endsWith('/workspace/photoreal');
      if(body&&/\/(workspace|plan\/commands)$/.test(url.pathname))ctx.workspaceActions.push(body.action);
      if(body&&photo)ctx.photoreal.push(body);
+     // Intercept locally before even the fixture server. Exercise the entire capture
+     // and submission loop, then end the simulated job without producing paid images.
+     if(photo&&['album','album_status'].includes(body?.action)){
+      const album={id:body.album_id,state:body.action==='album'?'RUNNING':'FAILED',items:[]};
+      return route.fulfill({headers:{'Access-Control-Allow-Origin':ORIGIN},json:{ok:true,album}});
+     }
      // No original archive was produced by the synthetic café seed.
      if(item.key.startsWith('cafe-')&&body?.action==='designer_files')return route.fulfill({json:{ok:true,files:[],notices:[]}});
      const response=await route.fetch({url:item.backend+url.pathname+url.search});
      // the photo service, on as far as the page can tell (the server has no key: the start is refused)
-     if(photo&&body?.action==='list'&&response.ok()){const data=await response.json();return route.fulfill({response,json:{...data,enabled:true,remaining:3,per_day:5}});}
+     if(photo&&body?.action==='list'&&response.ok()){const data=await response.json();return route.fulfill({response,json:{...data,enabled:true,remaining:3,per_day:5,albums_remaining:1}});}
      // a file that does not match its version (one byte changed)
      if(body?.action==='artifact'&&body.format===ctx.tamper&&response.ok()){
       const data=await response.json();const bytes=Buffer.from(data.data_base64,'base64');bytes[bytes.length>>1]^=1;
