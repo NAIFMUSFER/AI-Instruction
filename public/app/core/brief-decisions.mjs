@@ -1,11 +1,11 @@
 // Locally derived questions only. The plain answer lines travel with the existing
 // brief through sign-in, draft recovery and both generators. Never infer compliance.
 import {asciiNumberText, analyzeBrief, dimensionMentions, NEGATION, NOT_NEEDED, requirementLabel, splitBedroomTotal, statedRooms} from './brief-program.mjs';
-import {householdInterview,householdNames} from './household.mjs';
+import {householdBasis,householdInterview,householdNames} from './household.mjs';
 
 const names = {
   ...householdNames,
-  villaLevels:'أدوار الفيلا', villaBedrooms:'إجمالي غرف النوم',
+  villaLevels:'أدوار الفيلا', villaBedrooms:'إجمالي غرف النوم', bedroomBasis:'أساس عدد الغرف',
   frontage:'ضلع الشارع', scope:'نطاق الشقق', dining:'استخدام غرفة الطعام',
   route:'طريق الضيوف', boundary:'حدود الأرض', height:'ارتفاع السور',
   people:'بوابات المشاة', cars:'بوابات السيارات', docks:'الاستلام والشحن', offices:'توزيع المكاتب',
@@ -162,6 +162,9 @@ export function decide(text,id,value) {
       }
     }
   }
+  // A direct count selection pins the total, even when the new value
+  // happens to match the family's previous calculation.
+  if(id==='villaBedrooms')answers.delete('bedroomBasis');
   if(id==='dimensionScope' && value?.startsWith('المبنى ') && !dimensionMentions(original).some(d=>d.scope==='site'))
     answers.delete('frontage');
   if (answers.get(id) !== value) for (const child of children[id] || []) answers.delete(child);
@@ -388,6 +391,7 @@ export function reviewBrief(text,{units,unitsScope,levels}={}) {
     // An edited brief may now say the same thing as an earlier answer.
     // A contrary figure, changed unit, or change of building type still blocks.
     if(!q&&villa){
+      if(id==='bedroomBasis'&&answer===householdBasis&&answers.has('villaBedrooms')&&answers.has('household'))continue;
       if(Object.hasOwn(householdNames,id)&&household?.superseded!==id)continue;
       if(id==='dimensionScope'&&dims.some(d=>d.unit==='m'&&d.scope!=='unknown'&&
          dims.filter(other=>other.scope===d.scope).length===1&&

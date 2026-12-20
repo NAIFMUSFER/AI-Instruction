@@ -2,6 +2,9 @@
 // the complete change. Only these ordinary Arabic answers travel with the brief.
 import {asciiNumberText} from './brief-program.mjs';
 
+// Only text crosses the guest/member handoff. Keep the calculation source
+// visible and separate from the exact bedroom count line used by both readers.
+export const householdBasis='توزيع الأسرة المعتمد';
 export const householdNames={
   household:'تكوين الأسرة', adults:'غرف البالغين', children:'غرف الأبناء',
   elders:'إقامة الأجداد', visitors:'مبيت الضيوف', circulation:'حركة الأسرة'
@@ -93,7 +96,7 @@ export function householdInterview(original,answers,count,canSetTotal){
         ['تقليل طول الممرات مع حجب أبواب الحمامات عن الصالة والمدخل']]});
     return steps;
   };
-  function review(draft){
+  function allocation(draft){
     let total=0;
     const rooms=[];
     let complete=!!members(draft.household)&&!explicitRooms;
@@ -104,8 +107,20 @@ export function householdInterview(original,answers,count,canSetTotal){
       if(n)rooms.push(householdNames[id]+' · '+digits(n));
       total+=n;
     }
-    const conflict=compositionConflict(draft.household)||(fixed&&total>fixed?'اختياراتك تحتاج '+digits(total)+' غرف نوم على الأقل، والعدد المحدد '+digits(fixed)+'. راجع التوزيع أو عدّل العدد في الوصف.':'');
-    return {rooms,total,fixed,conflict,complete,setTotal:!!(total&&complete&&canSetTotal&&!fixed&&!conflict)};
+    return {rooms,total,complete};
+  }
+  // A manual edit or an explicit number in the description always wins,
+  // even when a previous survey's calculation source is still in the text.
+  const previous=allocation(saved);
+  const calculated=canSetTotal&&!count&&answers.get('bedroomBasis')===householdBasis&&
+    previous.complete&&previous.total===fixed;
+  function review(draft){
+    const {rooms,total,complete}=allocation(draft);
+    const offer=!!(complete&&total&&canSetTotal&&(!fixed||calculated&&total!==fixed));
+    const conflict=compositionConflict(draft.household)||(fixed&&total>fixed&&!offer?
+      'اختياراتك تحتاج '+digits(total)+' غرف نوم على الأقل، والعدد المحدد '+digits(fixed)+'. راجع التوزيع أو عدّل العدد في الوصف.':'');
+    return {rooms,total,fixed,conflict,complete,setTotal:offer&&!conflict,
+      keepBasis:calculated&&complete&&total===fixed};
   }
   // Free edits can supersede an earlier choice (e.g. adding "بدون مبيت").
   // Surface the old line for removal before sending conflicting instructions.

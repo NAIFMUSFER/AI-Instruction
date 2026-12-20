@@ -1,6 +1,6 @@
 import {decide, designOutline, localAccessRequest, reviewBrief, splitDecisions} from '../core/brief-decisions.mjs';
 
-import {familySize,householdNames} from '../core/household.mjs';
+import {familySize,householdBasis,householdNames} from '../core/household.mjs';
 import { closedRequest, readBuildingType, unplaced } from '../core/building-type.mjs';
 import { OTHER_BUILDING } from '../generated/building-words.mjs';
 
@@ -188,9 +188,19 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
   function start(id){
     const model=render();
     if(!model)return;
-    const first=model.questions.findIndex(q=>id?q.id===id:waiting(q));
+    if(!id){resume(model);return;}
+    const first=model.questions.findIndex(q=>q.id===id);
     show(model,first<0?model.questions.length:first);
   }
+  // Freeze only answers already completed before this pass. Back still
+  // reaches choices made during the pass, including dependent questions.
+  // A full review from the outline deliberately includes every answer.
+  function resume(model){
+    const done=new Set(model.questions.filter(q=>!waiting(q)).map(q=>q.id));
+    if(done.size===model.questions.length)show(model,model.questions.length);
+    else show(model,0,done);
+  }
+  const visible=(model,done)=>done?model.questions.filter(q=>!done.has(q.id)||waiting(q)):model.questions;
   function frame(questions,index,heading,section){
     const q=questions[index];
     dialog.replaceChildren();
@@ -223,7 +233,7 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
     }
     return {content,actions,present};
   }
-  function inviteHousehold(parent,model,returnIndex){
+  function inviteHousehold(parent,model,returnTo){
     const family=model.household;
     if(!family)return;
     const saved=Object.keys(family.saved).length;
@@ -233,17 +243,17 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
       // project's survey or create a second dialog over an existing question.
       let current;
       try{current=read();}catch(e){errorMessage(e.message);return;}
-      if(current.household)askHousehold(current,returnIndex);
+      if(current.household)askHousehold(current,returnTo);
     });
     open.className='cw-family-start';
     open.setAttribute('aria-haspopup','dialog');
   }
-  function askHousehold(model,returnIndex){
+  function askHousehold(model,returnTo){
     const text=field.value;
     const {saved,initial,questions,review,compositionIssue}=model.household;
     const draft={...saved};
     let countsEntered=initial;
-    const exit=()=>returnIndex==null?close():show(model,returnIndex);
+    const exit=returnTo||close;
     function step(index){
       const steps=questions(draft),q=steps[index];
       const {content,actions,present}=frame(steps,index,'توزيع غرف الأسرة','احتياجات الأسرة');
@@ -257,17 +267,22 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
         for(const id of Object.keys(householdNames)){
           if(saved[id]!==draft[id])changes.push({id,previous:saved[id]??null,value:draft[id]||''});
         }
-        if(setTotal&&result.setTotal)changes.push({id:'villaBedrooms',previous:null,value:String(result.total)});
+        const {answers}=splitDecisions(text);
+        if(setTotal&&result.setTotal){
+          changes.push({id:'villaBedrooms',previous:answers.get('villaBedrooms')??null,value:String(result.total)});
+          changes.push({id:'bedroomBasis',previous:answers.get('bedroomBasis')??null,value:householdBasis});
+        }else if(!result.keepBasis&&answers.has('bedroomBasis')){
+          changes.push({id:'bedroomBasis',previous:answers.get('bedroomBasis'),value:''});
+        }
         try{
           const next=changes.reduce((brief,{id,value})=>decide(brief,id,value),text);
           const updated=write(text,next,changes);
           if(!updated)return;
-          const nextIndex=updated.questions.findIndex(waiting);
-          show(updated,nextIndex<0?updated.questions.length:nextIndex);
+          resume(updated);
         }catch(e){warn(e.message);}
       }
       if(index>0)button(actions,'السابق',()=>step(index-1));
-      else if(returnIndex!=null)button(actions,'رجوع',exit);
+      else if(returnTo)button(actions,'رجوع',exit);
       if(!q){
         const result=review(draft);
         const lines=Object.entries(draft);
@@ -278,15 +293,17 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
         }
         if(!result.complete&&lines.length)
           node('p',content,'التوزيع جزئي. راجع عدد الغرف في وصفك مع احتساب أي غرف مذكورة مسبقًا.');
-        if(result.fixed)node('p',content,'الإجمالي المحدّد في وصفك · '+number(result.fixed)+'، ويشمل غرف الأسرة والضيوف.');
+        const replacing=result.fixed&&result.setTotal;
+        if(replacing)node('p',content,'سيتغيّر إجمالي غرف النوم من '+number(result.fixed)+' إلى '+number(result.total)+' عند الاعتماد.');
+        else if(result.fixed)node('p',content,'الإجمالي المحدّد في وصفك · '+number(result.fixed)+'، ويشمل غرف الأسرة والضيوف.');
         if(result.conflict){
           warn(result.conflict);
           button(content,'أراجع توزيع الغرف',()=>step(0));
           button(content,'أعدّل الوصف دون حفظ الإجابات',()=>{close();field.focus();});
         }else{
-          const label=result.setTotal?'اعتمد التوزيع والإجمالي':'اعتمد التفضيلات';
+          const label=replacing?'حدّث الإجمالي إلى '+number(result.total):result.setTotal?'اعتمد التوزيع والإجمالي':'اعتمد التفضيلات';
           if(lines.length||Object.keys(saved).length){
-            node('p',content,result.setTotal?'الإجمالي يشمل غرف المبيت المختارة. راجع التفاصيل قبل إضافتها للوصف.':'لن يتغيّر عدد غرف النوم في وصفك.');
+            if(!replacing)node('p',content,result.setTotal?'الإجمالي يشمل غرف المبيت المختارة. راجع التفاصيل قبل إضافتها للوصف.':'لن يتغيّر عدد غرف النوم في وصفك.');
             button(actions,label,()=>save(result.setTotal)).className='cw-ask-primary';
           }else button(actions,'رجوع للأسئلة',exit);
         }
@@ -347,16 +364,17 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
     }
     step(0);
   }
-  function show(model,index){
+  function show(model,index,done){
     const text=field.value;
-    const {questions}=model;
+    const questions=visible(model,done);
+    const returnTo=()=>show(model,index,done);
     const q=questions[index];
     const {content,actions,present}=frame(questions,index,'موجز التصميم من وصفك','السؤال');
-    if(index>0)button(actions,'السابق',()=>show(model,index-1));
+    if(index>0)button(actions,'السابق',()=>show(model,index-1,done));
     if(!q){
       outline(content,model);
-      inviteHousehold(content,model,index);
-      if(questions.length)button(content,'مراجعة الأسئلة من البداية',()=>show(model,0));
+      inviteHousehold(content,model,returnTo);
+      if(model.questions.length)button(content,'مراجعة الأسئلة من البداية',()=>show(model,0));
       button(actions,'تم',()=>{
         close();
         // Finish the review without drawing, signing in or spending anything.
@@ -371,7 +389,7 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
     }else{
       content.dataset.question=q.id;
       node('p',content,q.why);
-      if(q.id==='villaBedrooms')inviteHousehold(content,model,index);
+      if(q.id==='villaBedrooms')inviteHousehold(content,model,returnTo);
       const choices=node('div',content);
       choices.className='cw-ask-options';
       const error=node('p',content);
@@ -383,9 +401,10 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
         if(!updated)return;
         // Re-read the live list. Choosing a wall or changing the dining room
         // can insert or remove several follow-up questions in one step.
-        const current=updated.questions.findIndex(item=>item.id===q.id);
+        const nextQuestions=visible(updated,done);
+        const current=nextQuestions.findIndex(item=>item.id===q.id);
         const target=current<0?index:current+1;
-        show(updated,Math.min(target,updated.questions.length));
+        show(updated,Math.min(target,nextQuestions.length),done);
       }
       for(const [label,value,scope] of q.options){
         const choice=button(choices,label,()=>apply(value,scope));
@@ -424,7 +443,7 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
       if(!q.required || q.answer){
         button(actions,q.answer?'التالي':'تخطّي',()=>{
           if(!q.answer){skipped.add(q.id);render();}
-          show(model,index+1);
+          show(model,index+1,done);
         });
       }
     }
