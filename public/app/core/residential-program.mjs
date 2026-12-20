@@ -288,6 +288,14 @@ export function villaOptions(program, {levels = 1, buildable = null, guests = 's
 }
 // Arabic names of the villa review findings (acs_villa_program.py) and scope.
 export const VILLA_ISSUE_NAMES = Object.freeze({
+  VILLA_ELDER_ROOM: 'غرفة الأجداد في الدور الأرضي',
+  VILLA_ELDER_BATH_ROUTE: 'طريق الأجداد إلى الحمام',
+  VILLA_ELDER_BATH_FAR: 'الحمام بعيد عن غرفة الأجداد',
+  VILLA_ELDER_CORRIDOR: 'عرض الممر إلى حمام الأجداد',
+  VILLA_OVERNIGHT_ROOM: 'غرفة مستقلة لمبيت الضيوف',
+  VILLA_OVERNIGHT_ENTRY: 'طريق الضيوف إلى غرفة المبيت',
+  VILLA_FAMILY_BATH_ROUTE: 'خصوصية مسار غرف النوم إلى الحمام',
+  VILLA_BATH_PRIVACY: 'خصوصية باب الحمام',
   VILLA_AGGREGATE_ROOM: 'فراغ واحد يجمع عدة غرف',
   VILLA_BEDROOM_OVERSIZED: 'غرفة نوم أكبر من المعتاد',
   VILLA_BEDROOM_SMALL: 'غرفة نوم أصغر من المعتاد',
