@@ -53,7 +53,7 @@
   html:not(.acs-dev) :is(#left,#acsA11yAlt,#noteModal,#walkHUD,#tracer) [lang="en"]{display:none!important}
   #notesApplyHint[hidden]{display:none}
   /* ---- شاشة الدخول: Google أولاً، ثم «متابعة بدون حساب»؛ البريد خلف زرّ ---- */
-  #login{position:fixed;inset:0;z-index:50;display:flex;justify-content:center;align-items:safe center;
+  #login{position:absolute;inset:0;max-height:100dvh;z-index:50;display:flex;justify-content:center;align-items:safe center;
     overflow-y:auto;overscroll-behavior:contain;background:var(--ui-bg);color:var(--ui-text);
     padding:max(24px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom))}
   #login [hidden]{display:none!important}
@@ -141,6 +141,18 @@
     border-top:1px solid var(--ui-border);padding-top:8px;text-align:center;font-size:13px;line-height:1.45;color:var(--ui-text-2)}
   #login .auth-privacy a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;color:var(--ui-text-2);text-underline-offset:3px}
   #login a{color:var(--ui-link)}
+  #acsContact{width:min(390px,calc(100% - 28px));max-height:85vh;max-height:85dvh;
+    margin:auto;padding:0 20px 20px;border:1px solid var(--ui-border);border-radius:var(--ui-radius-lg);
+    background:var(--ui-surface);color:var(--ui-text);box-shadow:var(--ui-shadow);line-height:1.7;text-align:start}
+  #acsContact::backdrop{background:var(--ui-scrim)}
+  #acsContact .contact-head{display:flex;align-items:center;flex-wrap:wrap;gap:12px;
+    position:sticky;top:0;background:var(--ui-surface);padding:16px 0 12px}
+  #acsContact h2{font-size:20px;color:var(--ui-text);margin:0;border:0;padding:0}
+  #acsContactBack{display:inline-flex;gap:8px;align-items:center;justify-content:center;
+    min-height:44px;padding:6px 16px;border:0;border-radius:var(--ui-radius);background:var(--ui-primary);color:var(--ui-on-primary)}
+  #acsContact a{display:flex;scroll-margin-block:80px 12px;align-items:center;justify-content:center;min-height:48px;margin:14px 0;
+    background:var(--ui-primary-soft);border-radius:var(--ui-radius);font-weight:700;overflow-wrap:anywhere;user-select:all}
+  #acsContact p:last-child{font-size:14px;color:var(--ui-text-2)}
   @media (prefers-color-scheme:dark){
     #login .auth-google{background:#131314;color:#e3e3e3;border-color:#8e918f}
     #login .auth-google:hover{background:#1d1e20}
@@ -689,7 +701,7 @@ a:focus,button:focus,input:focus,select:focus,textarea:focus{outline-color:var(-
 #left header .sub{color:var(--ui-text-2);font-size:13px;line-height:1.6}
 #left .pill{background:var(--ui-surface-2);border-color:var(--ui-border);color:var(--ui-text-2);font-size:12px}
 #left>.tabs{padding:4px;margin:4px 12px 10px;gap:4px;border:1px solid var(--ui-border);border-radius:12px;background:var(--ui-surface-2)}
-#left>.tabs button{min-height:40px;border:0;border-radius:9px;background:transparent;color:var(--ui-text-2);font:600 14px/1.4 var(--ui-font)}
+#left>.tabs button{min-height:44px;border:0;border-radius:9px;background:transparent;color:var(--ui-text-2);font:600 14px/1.4 var(--ui-font)}
 #left>.tabs button.active{background:var(--ui-surface);color:var(--ui-text);font-weight:700;box-shadow:0 1px 3px rgb(0 0 0/14%)}
 #left>.body{padding:4px 16px 16px}
 #left h2{color:var(--ui-text);font-size:15px;font-weight:700;border-top-color:var(--ui-border);margin:20px 0 8px;padding-top:14px}
@@ -701,6 +713,12 @@ a:focus,button:focus,input:focus,select:focus,textarea:focus{outline-color:var(-
 #left textarea{font-size:15px;padding:12px}
 #left :is(textarea,input,select):focus{outline:3px solid var(--ui-focus);outline-offset:1px}
 #left .fld label{color:var(--ui-text-2);font-size:13px}
+@media (min-width:821px){
+  #left .fld :is(input[type=number],select){min-height:44px}
+}
+@media (min-width:1280px){
+  #camBar button{min-width:44px;min-height:44px}
+}
 #left .btn,#left .btn.g{background:var(--ui-primary);color:var(--ui-on-primary);border-radius:12px;font-size:16px;font-weight:700;min-height:48px}
 #left .btn:hover{background:var(--ui-primary-hover)}
 #left .ghost{background:var(--ui-surface);color:var(--ui-text);border:1px solid var(--ui-border-strong);border-radius:10px;font-size:14px}
@@ -1298,6 +1316,11 @@ html:not(.acs-landing) #guestIntro{display:none!important}
 html.acs-guest-boot body:not(.acs-entered)>#login{display:none}
 /* Above the loading card (#acsGuestFallback, z-index 45) until the studio removes it. */
 body.acs-guest-fallback-active>#guestIntro{z-index:46}
+/* The welcome fills the viewport. Keep the studio laid out for its first frame,
+   but out of the accessibility tree until it is uncovered. Skip links enter it. */
+html.acs-landing body > :not(#guestIntro,.acs-skip,script,link){
+  visibility:hidden!important;pointer-events:none!important
+}
 /* One folded, three-face cube. The mark scales with its wordmark and needs
    no external font, image request, inline style or JavaScript. */
 .cube-wordmark, #designWorkspace .cw-brand {
@@ -1313,7 +1336,7 @@ body.acs-guest-fallback-active>#guestIntro{z-index:46}
 }
 .guest-intro {
   --intro-gutter: max(4vw, (100vw - 1280px)/2);
-  position: fixed; z-index: 40; inset: 0; box-sizing: border-box;
+  position: absolute; z-index: 40; inset: 0; max-height: 100dvh; box-sizing: border-box;
   display: grid; grid-template-columns: minmax(320px,.86fr) minmax(0,1.14fr) auto;
   grid-template-rows: auto 1fr auto; align-items: center; gap: 16px;
   padding: clamp(14px,3vh,32px) var(--intro-gutter) max(12px,env(safe-area-inset-bottom));

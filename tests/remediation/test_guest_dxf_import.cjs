@@ -45,7 +45,8 @@ const near=(a,b)=>Math.abs(a-b)<1e-6;
       return route.fulfill({body:fs.readFileSync(file),headers:{'content-type':MIME[path.extname(file)]||'application/octet-stream','content-security-policy':CSP}});
     });
     const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
-    await page.goto(ORIGIN+'/');
+    // Inspect the studio directly. Its text is hidden behind a first-visit welcome.
+    await page.goto(ORIGIN+'/?guest=1');
     await page.waitForFunction(()=>window.ACS?.exportModel?.()&&document.querySelector('#acsGuestBanner')?.dataset.recovery==='complete',null,{timeout:60000});
     async function importDxf(name,text){
       await page.locator('#impFile').setInputFiles({name,mimeType:'application/dxf',buffer:Buffer.from(text,'utf8')});

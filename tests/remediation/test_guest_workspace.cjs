@@ -731,12 +731,14 @@ async function runGuestWorkspaceTests(){
    fallbackCalls.push(url.pathname);return route.abort();
   });
   await fallback.goto(fallbackOrigin+'/');
-  await fallback.locator('#acsGuestFallback').waitFor({state:'visible'});
+  await fallback.locator('#acsGuestFallback').waitFor({state:'attached'});
+  assert.equal(await fallback.locator('#acsGuestFallback').isVisible(),false,'the covered schematic is not exposed to assistive technology');
   // FM-5: a first visit draws the landing before anything else, in a browser without
   // the 3D too. It sits over the schematic until the visitor closes it.
   await fallback.locator('#guestIntro').waitFor({state:'visible'});
   await fallback.locator('#guestIntroClose').click();
   await fallback.locator('#guestIntro').waitFor({state:'detached'});
+  await fallback.locator('#acsGuestFallback').waitFor({state:'visible'});
   assert.equal(await fallback.evaluate(()=>window.ACS_AUTH.isLocalTestHost()),false,'fallback must preserve the production auth boundary');
   await fallback.waitForFunction(()=>document.getElementById('acsGuestFallback')?.dataset.engineState==='unavailable');
   assert.deepEqual(await fallback.locator('#guestFallbackFloor option').allTextContents(),['الأرضي','الأول','الثاني']);
