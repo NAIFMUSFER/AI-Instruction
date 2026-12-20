@@ -2,8 +2,8 @@
 """«ألبوم صور واقعية» and «جولة فيديو» on real PostgreSQL (owner 2026-11-30, acs_photoreal).
 
 Applies every migration in supabase/migrations, including
-20261130210000_acs_photoreal_album_video.sql and
-20261130231500_acs_photoreal_ledger.sql, to an isolated socket-less cluster
+20261130210000_acs_photoreal_album_video.sql, 20261130231500_acs_photoreal_ledger.sql
+and 20261220130000_acs_photoreal_claim_view.sql, to an isolated socket-less cluster
 with the synthetic auth/storage stubs of test_plan_rpc_membership_postgres,
 then starts albums and videos as synthetic members through
 acs_photoreal_begin and moves them through acs_photoreal_record: an album’s six
@@ -108,6 +108,58 @@ def age(render, interval):
     return P.age(render, interval)
 
 
+def claim_checks():
+    """Only the creator may claim a later album view, once and before dispatch.
+
+    Roll back these synthetic jobs so the daily spend and deletion fixtures
+    below start with their original rows and no prior dispatches.
+    """
+    def claim(render, project=PROJECT):
+        return "public.acs_photoreal_claim_view(p_project => %s::uuid, p_render => %s::uuid)" % (
+            q(project), q(render))
+
+    lead, first, second, sent, timed, closed, image, owner_lead, owner_view = R[29:38]
+    sql = "begin;"
+    sql += M.as_user(OWNER, P.started(P.begin(OTHER, image), "a standalone image starts"))
+    sql += M.as_user(OWNER, M.expect(claim(image, OTHER) + " is false", "a single image cannot be claimed"))
+    sql += M.as_user(OWNER, fail_row(image, OTHER, sent=False))
+    for index, render in enumerate((lead, first, second, sent, timed, closed)):
+        sql += M.as_user(EDITOR, P.run(open_view(render, PROJECT, ALBUM, index)))
+    sql += M.expect("(select count(*)=6 and count(album_dispatch_at)=0 from public.acs_photoreal_renders "
+                    "where album_id=%s and state='RUNNING')" % q(ALBUM), "all six views begin unclaimed")
+    sql += M.as_user("", M.denied(claim(first), "anonymous access to claim RPC denied"), role="anon")
+    sql += M.as_user("", M.denied(claim(first), "a missing user claim is denied"))
+    sql += M.as_user(STRANGER, M.denied(claim(first), "a nonmember cannot claim a pending view"))
+    sql += M.as_user(VIEWER, M.denied(claim(first), "a read-only member cannot dispatch a view"))
+    sql += M.as_user(OWNER, M.expect(claim(first) + " is false", "an owner cannot claim an editor’s view"))
+    sql += M.as_user(EDITOR, M.expect(claim(first, OTHER) + " is false", "a view is scoped to its own project"))
+    sql += M.as_user(EDITOR, M.expect(claim(lead) + " is false", "the album lead has a separate dispatch path"))
+    sql += M.as_user(EDITOR, M.expect(claim(first) + " is true", "the creator claims the first follow-up"))
+    sql += M.expect("(select album_dispatch_at is not null and state='RUNNING' and fal_request_id is null "
+                    "and submitted_at is null from public.acs_photoreal_renders where id=%s)" % q(first),
+                    "dispatch is durable without pretending a provider accepted the request")
+    sql += M.as_user(EDITOR, P.refused("update public.acs_photoreal_renders set album_dispatch_at=null where id=%s;"
+                                       % q(first), "members cannot reset a dispatch directly"))
+    sql += M.as_user(EDITOR, M.expect(claim(first) + " is false", "retry before provider response is not reclaimed"))
+    sql += M.as_user(EDITOR, M.expect(claim(second) + " is true", "a sibling view has an independent claim"))
+    # Check each dispatch guard separately. A normal submitted event writes both markers.
+    sql += "update public.acs_photoreal_renders set fal_request_id='req-12345678' where id=%s;" % q(sent)
+    sql += "update public.acs_photoreal_renders set submitted_at=now() where id=%s;" % q(timed)
+    sql += M.as_user(EDITOR, M.expect(claim(sent) + " is false", "a provider request ID already exists"))
+    sql += M.as_user(EDITOR, M.expect(claim(timed) + " is false", "a submission time already exists"))
+    sql += M.as_user(EDITOR, fail_row(closed, PROJECT, sent=False))
+    sql += M.as_user(EDITOR, M.expect(claim(closed) + " is false", "a failed unsent view is terminal"))
+    sql += M.as_user(EDITOR, finish(first, PROJECT))
+    sql += M.as_user(EDITOR, M.expect(claim(first) + " is false", "a completed view stays closed"))
+    sql += M.expect("(select count(album_dispatch_at)=2 from public.acs_photoreal_renders where album_id=%s)"
+                    % q(ALBUM), "rejected claims did not mark other views")
+    sql += M.as_user(OWNER, P.run(open_view(owner_lead, OTHER, ALBUM2, 0)))
+    sql += M.as_user(OWNER, P.run(open_view(owner_view, OTHER, ALBUM2, 1)))
+    sql += M.as_user(EDITOR, M.expect(claim(owner_view, OTHER) + " is false", "an editor cannot claim the owner’s view"))
+    sql += M.as_user(OWNER, M.expect(claim(owner_view, OTHER) + " is true", "an owner can claim their own view"))
+    return sql + "rollback;"
+
+
 def main():
     binary = M.bindir()
     owner = M.cluster_owner()
@@ -146,6 +198,8 @@ def main():
         assert "20261130210000_acs_photoreal_album_video.sql" in names
         assert names.index("20261130210000_acs_photoreal_album_video.sql") > names.index(
             "20261130180000_acs_photoreal_renders.sql"), "applied after the renders table"
+        assert names.index("20261220130000_acs_photoreal_claim_view.sql") > names.index(
+            "20261130231500_acs_photoreal_ledger.sql"), "claim after the photoreal ledger"
         for path in paths:
             if not execute(path.read_text(encoding="utf-8"), path.name):
                 return 1
@@ -155,6 +209,8 @@ def main():
             fixtures += ("insert into public.acs_project_members(project_id,user_id,role) values (%s,%s,'editor'),(%s,%s,'viewer');"
                          % (q(project), q(EDITOR), q(project), q(VIEWER)))
         if not execute(fixtures, "synthetic fixtures"):
+            return 1
+        if not execute(claim_checks(), "photoreal album dispatch claims"):
             return 1
         v = R[:6]                      # the album’s six views
         img, img2, vid, vid2, vid3 = R[6:11]

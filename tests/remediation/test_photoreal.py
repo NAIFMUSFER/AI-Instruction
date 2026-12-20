@@ -115,7 +115,7 @@ class Store:
                "fal_request_id": request_id, "capture_path": project + "/" + render_id + "/capture",
                "result_path": project + "/" + render_id + "/render" if state == "SUCCEEDED" else None,
                "error_code": failed_code if state in ("FAILED", "UNCERTAIN") else None, "created_at": iso(age_s),
-               "submitted_at": iso(age_s) if sent else None,
+               "submitted_at": iso(age_s) if sent else None, "album_dispatch_at": None,
                "finished_at": iso(age_s) if state not in ("RUNNING",) else None,
                "kind": kind, "album_id": album_id, "album_index": album_index,
                "view_name": VIEWS[album_index] if album_index is not None else None, "duration_s": duration,
@@ -171,6 +171,17 @@ class Store:
                         "videos": self.own(self.actor, "video")}
             if split.path == "/rest/v1/rpc/acs_photoreal_begin":
                 return self._begin(payload)
+            if split.path == "/rest/v1/rpc/acs_photoreal_claim_view":
+                assert method == "POST" and set(payload) == {"p_project", "p_render"}
+                self._writer(payload["p_project"])
+                r = self.rows.get(payload["p_render"])
+                if (not r or r["project_id"] != payload["p_project"] or r["created_by"] != self.actor
+                        or r["kind"] != "album_item" or not r["album_id"] or r["album_index"] not in range(1, 6)
+                        or r["state"] != "RUNNING" or r["fal_request_id"] or r["submitted_at"]
+                        or r["album_dispatch_at"] is not None):
+                    return False
+                r["album_dispatch_at"] = iso()
+                return True
             if split.path == "/rest/v1/rpc/acs_photoreal_record":
                 return self._record(payload)
             if split.path == "/rest/v1/rpc/acs_photoreal_release_stale":
@@ -287,7 +298,7 @@ class Store:
                "unit_price_usd": price, "lighting": lighting, "view_source": source, "state": "RUNNING",
                "fal_request_id": None, "capture_path": None if kind == "video" else project + "/" + rid + "/capture",
                "result_path": None, "error_code": None, "created_at": iso(), "submitted_at": None,
-               "finished_at": None, "kind": kind, "album_id": album, "album_index": index,
+               "finished_at": None, "album_dispatch_at": None, "kind": kind, "album_id": album, "album_index": index,
                "view_name": a["p_view_name"], "duration_s": a["p_duration"], "source_render_id": a["p_source"],
                "end_render_id": a["p_end"]}
         self.rows[rid] = row
