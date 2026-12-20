@@ -66,8 +66,13 @@ console.log('PASS: the request, the route, the CSP-safe DOM, the permanent capti
 const viewer=fs.readFileSync('public/app/ui/approved-viewer.mjs','utf8');
 assert.equal((viewer.match(/container\.acsStill=\(ratio,read\)=>/g)||[]).length,2,'both viewers: the approved model and the designer model');
 assert.equal((viewer.match(/delete container\.acsStill/g)||[]).length,2,'both drop it on dispose');
-assert.ok(/renderer\.setPixelRatio\(ratio\);renderer\.render\(scene,camera\);return read\(canvas\);\}finally\{renderer\.setPixelRatio\(before\);render\(\);\}/.test(viewer),
-  'one frame from the same camera, then the view as it was');
+// A still needs the same lighting as the walk camera, even when the album
+// moved indoors without drawing an interactive frame first.
+for (const light of ['light()', 'syncCeilings()']) {
+  const still = 'try{renderer.setPixelRatio(ratio);'+light+';renderer.render(scene,camera);return read(canvas);}'
+    +'finally{renderer.setPixelRatio(before);render();}';
+  assert.equal(viewer.split(still).length - 1, 1, light+': one lit frame from the same camera, then restore the view');
+}
 console.log('PASS: both 3D viewers draw one still from the owner\'s camera and restore their view');
 
 // The workspace mounts the button on both viewers and lists the renders apart.
