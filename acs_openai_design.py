@@ -162,10 +162,11 @@ def start(store, row, references, *, release_worker=None, pinned=False):
         brief = row["resume_command"]["brief"]
         actor = row["created_by"]
         body = request(brief, references, row["resume_command"].get("openai_max_cents"))
+        trial_exempt = DW.design_trial_exempt(store, actor)
         # Keep the lock only across the account recheck and checkpoint.
         # Mark the job before any paid network traffic or thread creation.
         with DW._START:
-            if not DW.unlimited(actor) and DW.designs_counted(store, actor) >= DW.per_account_limit():
+            if not trial_exempt and DW.designs_counted(store, actor) >= DW.per_account_limit():
                 raise DW._refuse("DESIGNER_ACCOUNT_DAILY_LIMIT")
             checkpoint = {"kind": DW.KIND, "session_id": SESSION_PREFIX + row["id"].replace("-", ""),
                           "provider": "openai", "model": OA.MODEL, "files": 0, "draw_kit": True}
@@ -193,7 +194,7 @@ def _handoff(store, row, reason, references):
     _update(store, row, checkpoint=intent, phase="START_UNCONFIRMED")
     try:
         cp = DW.begin(row["project_id"], row["id"], command["brief"], actor_id=actor,
-                      per_account=None if DW.unlimited(actor) else DW.per_account_limit(),
+                      per_account=None if DW.design_trial_exempt(store, actor) else DW.per_account_limit(),
                       draw_kit=command.get("draw_kit") is True, references=references)
     except PlanError as exc:
         if not getattr(exc, "may_have_run", False):

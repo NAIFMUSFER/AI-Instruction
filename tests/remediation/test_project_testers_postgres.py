@@ -10,6 +10,7 @@ from test_server_writes_postgres import M
 
 TESTERS = "acs_private.acs_project_testers"
 CHECK = "select public.acs_project_tester();"
+UNLIMITED = "select public.acs_project_tester_unlimited();"
 FULL = "ACS_PROJECT_TEST_LIMIT"
 
 
@@ -56,6 +57,52 @@ def projects(query):
     print("PASS private tester role, ownership, shares, third project, transfer, deletion, 8-way race")
 
 
+def unlimited_projects(query):
+    # Existing testers keep ordinary limits and cannot grant this to themselves.
+    actor = M.VIEWER
+    query(f"insert into {TESTERS}(actor,unlimited_access) values ('{actor}',true);")
+    query(M.as_user(actor, UNLIMITED, "anon"), "permission denied")
+    query(M.as_user(M.EDITOR, f"update {TESTERS} set unlimited_access=true;"), "permission denied")
+    assert query(M.as_user("", UNLIMITED)) == "f"
+    assert query(M.as_user(M.EDITOR, UNLIMITED)) == "f"
+    assert query(M.as_user(M.OWNER, UNLIMITED)) == "f"
+    assert query(M.as_user(actor, UNLIMITED)) == "t"
+    assert query(M.as_user(actor, CHECK)) == "t"
+    create = "insert into public.acs_projects(owner_id,name) values (auth.uid(),'Next');"
+    query(M.as_user(actor, "insert into public.acs_projects(owner_id,name) "
+                           "select auth.uid(),'Pilot '||i from generate_series(1,30) i;"))
+    query(M.as_user(actor, create))
+    query(f"update {TESTERS} set unlimited_access=false where actor='{actor}';")
+    assert query(M.as_user(actor, UNLIMITED)) == "f"
+    query(M.as_user(actor, create), "ACS_PROJECT_DAILY_LIMIT")
+    query(f"update public.acs_projects set created_at=now()-interval '2 days' where owner_id='{actor}';")
+    query(M.as_user(actor, create), FULL)
+    assert query(f"select count(*) from public.acs_projects where owner_id='{actor}';") == "31"
+    print("PASS self-only unlimited status, project 31, downgrade restores both caps and preserves projects")
+
+
+def unlimited_windows(query):
+    # A rolled-back transaction keeps all calls in the same clock window.
+    def hit(kind, scope=None, ceiling=99):
+        call = f"public.acs_rate_limit_check('{kind}',1,1,1,{ceiling})"
+        check = f"({call}->>'scope')='{scope}'" if scope else f"({call}->>'allowed')::boolean"
+        return M.as_user(M.VIEWER, M.expect(check, kind + " " + (scope or "accepted")))
+
+    query("begin; update acs_private.acs_rate_limit_settings set global_day=6;"
+          + hit("gen") + hit("gen", "gen_hour") + hit("edit") + hit("edit", "edit_hour")
+          + f"update {TESTERS} set unlimited_access=true where actor='{M.VIEWER}';"
+          + hit("gen", "global_day", ceiling=2)
+          + hit("gen") + hit("gen") + hit("edit")
+          + f"update {TESTERS} set unlimited_access=false where actor='{M.VIEWER}';"
+          + hit("gen", "gen_hour") + hit("edit", "edit_hour")
+          + f"update {TESTERS} set unlimited_access=true where actor='{M.VIEWER}';"
+          + hit("edit") + hit("gen", "global_day") + hit("edit", "global_day")
+          + M.expect("(select jsonb_object_agg(limit_name,hits) from acs_private.acs_rate_limit_windows)"
+                     """ = '{"global_day":6,"gen_hour":1,"gen_day":1,"edit_hour":1}'::jsonb""",
+                     "personal counters paused while global caps hold") + "rollback;")
+    print("PASS grant and revocation, daily and hourly counters, both global ceilings retained")
+
+
 def edits(query):
     client = W.store_for(query, M.OWNER)
     limits = dict(gen_hour=8, gen_day=25, edit_hour=1, edit_day=1, global_day=10)
@@ -93,5 +140,7 @@ if __name__ == "__main__":
     with patch.dict(os.environ, {"ACS_ENV": "test", "ACS_SPEND_LEDGER_KEY": W.KEY}), W.cluster() as query:
         W.receipts(query)
         projects(query)
+        unlimited_projects(query)
+        unlimited_windows(query)
         W.S.clear_of_midnight(30)
         edits(query)

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -286,6 +287,25 @@ class SupabasePlanStore:
                                    timeout_s=TRIAL_PREVIEW_TIMEOUT_S)
         except PlanError:
             return False
+        return result is True
+
+    def is_unlimited_project_tester(self, actor_id: str) -> bool:
+        """Verified self only. Reuse the answer briefly on this request's store,
+        never across accounts, and fall back to regular limits on RPC failure."""
+        self._assert_actor(actor_id)
+        if getattr(self, "acs_finisher", False) or not self.uses_server_writes():
+            return False
+        now = time.monotonic()
+        cached = getattr(self, "_tester_access", None)
+        if cached and 0 <= now - cached[0] < 5:
+            return cached[1]
+        try:
+            result = self._request("POST", "/rest/v1/rpc/acs_project_tester_unlimited", {},
+                                   timeout_s=TRIAL_PREVIEW_TIMEOUT_S)
+        except PlanError:
+            return False
+        if isinstance(result, bool):
+            self._tester_access = (now, result)
         return result is True
 
     def design_trial_usage(self, actor_id, policy, *, preview=False):

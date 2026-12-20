@@ -106,6 +106,65 @@ class Trial(Harness):
         with self.assertRaises(H.E.AcsApiError):
             spend(True)
 
+    def test_personal_exemption_is_a_typed_self_check_and_expires(self):
+        store = H.STORE.SupabasePlanStore("https://db.example.test", "public", "token", actor_id=ACTOR)
+        with patch.object(store, "uses_server_writes", return_value=True), patch.object(store, "_request") as rpc:
+            for malformed in ("true", 1, None, [True], {"unlimited": True}):
+                rpc.return_value = malformed
+                self.assertFalse(store.is_unlimited_project_tester(ACTOR))
+            rpc.side_effect = H.PlanError("STORE_UNAVAILABLE", "offline")
+            self.assertFalse(store.is_unlimited_project_tester(ACTOR))
+            rpc.side_effect = (True, False)
+            with patch.object(H.STORE.time, "monotonic", side_effect=(100, 101, 106)):
+                self.assertTrue(store.is_unlimited_project_tester(ACTOR))
+                self.assertEqual(rpc.call_args.args, ("POST", "/rest/v1/rpc/acs_project_tester_unlimited", {}))
+                self.assertTrue(store.is_unlimited_project_tester(ACTOR))
+                with self.assertRaises(H.PlanError):
+                    store.is_unlimited_project_tester("99999999-9999-4999-8999-999999999999")
+                self.assertFalse(store.is_unlimited_project_tester(ACTOR))
+
+    def test_unrestricted_pilot_never_uses_paying_account_exemption(self):
+        self.table.is_unlimited_project_tester.return_value = True
+        self.limiter.limits.update(gen_hour=1, gen_day=1, edit_hour=1, global_day=4)
+        self.assertFalse(H.DESIGNER.unlimited(ACTOR))
+        self.assertIsNone(H._edit_day_wait(self.table, ACTOR))
+        for kind in ("gen", "edit", "edit", "gen"):
+            limits = H._designer_job_limits(self.table, ACTOR, None) if kind == "gen" else H._job_limits(
+                self.table, ACTOR, kind, None)
+            self.assertNotIn("design_trial", limits)
+            self.assertNotIn("edit_day", limits)
+            self.assertEqual(limits["global_day"], 4)
+            self.limiter.record_job("actor:" + ACTOR, kind, limits, {"allowed": True})
+        for window in ("gen_hour", "gen_day", "edit_hour"):
+            self.assertEqual(self.limiter.peek(window, "actor:" + ACTOR), 0)
+        with self.assertRaises(H.E.AcsApiError):
+            H._designer_job_limits(self.table, ACTOR, None)
+
+    async def test_unrestricted_pilot_state_hides_trial_balance(self):
+        self.table.is_unlimited_project_tester.return_value = True
+        with patch.object(H.SERVICE, "view", return_value={"ok": True, "head": None}):
+            status, state = await call(self.middleware, {"action": "state"})
+        self.assertEqual(status, 200)
+        self.assertTrue(state["designer_enabled"])
+        self.assertTrue(state["designer_unlimited"])
+        self.assertIsNone(state["designer_daily_limit"])
+        self.assertNotIn("designer_remaining", state)
+        self.table.design_trial_usage.assert_not_called()
+
+    async def test_unrestricted_pilot_still_reserves_money_and_respects_global_denial(self):
+        self.table.is_unlimited_project_tester.return_value = True
+        self.table.start_job.return_value = {"rows": [], "decision": {
+            "allowed": False, "scope": "global_day", "retry_after": 60}}
+        with patch.object(H.DESIGNER, "designs_counted", return_value=100) as counter:
+            status, response = await call(self.middleware, dict(
+                action="design", brief="فيلا على أرض ٢٠ في ٢٥", confirmed=True, expected_head=None, job_id=JOB))
+        self.assertEqual(status, 429)
+        counter.assert_not_called()
+        self.assertNotIn("design_trial", self.table.start_job.call_args.args[1])
+        self.assertEqual(H.SPEND.MEMORY.rows[H.SPEND.hold_key("job", JOB)]["state"], "RELEASED")
+        self.primary.assert_not_called()
+        self.backup.assert_not_called()
+
     def test_fixed_and_rolling_policy_match_the_read_side(self):
         now = datetime(2026, 12, 20, 3, 2, 1, tzinfo=timezone.utc)
         for setting, since in (("24h", "2026-12-19T03:02:01Z"),

@@ -158,6 +158,18 @@ def unlimited(actor_id):
     return isinstance(actor_id, str) and actor_id in _listed()
 
 
+def design_trial_exempt(store, actor_id):
+    """The pilot's design allowance leaves shared spending, holds, queue
+    capacity and the limits on pictures in force."""
+    if unlimited(actor_id):
+        return True
+    from acs_supabase_plan_store import SupabasePlanStore
+    if not isinstance(store, SupabasePlanStore):
+        return False
+    verify = getattr(store, "is_unlimited_project_tester", None)
+    return callable(verify) and verify(actor_id) is True
+
+
 PER_ACCOUNT = 2             # owner 2026-11-29 (a day), 2026-12-09 (the whole trial)
 
 
