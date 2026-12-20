@@ -20,10 +20,15 @@
 // route (window.ACS.studioRoute) as it does for the visitor, without the visitor's software view.
 // The panel's «مشروعي» (ui/member-studio-panel.mjs) holds the project's own actions meanwhile.
 import {createMemberPanel} from './member-studio-panel.mjs';
+import {confirmedChildBeds} from '../core/household.mjs';
 const $=id=>document.getElementById(id);
 const A=()=>window.ACS||(window.ACS={});
 // Who the studio's bar and panel speak of, read by the studio while it shows the member's model.
-const member={project_name:'',version:null,draft:false,attach:ui=>attach(ui)};
+// Staging is deferred until after the model's first frames. Bind only
+// confirmed bed counts to the exact model held by the studio. No family
+// answer is written to the geometry or carried to a different revision.
+const member={project_name:'',version:null,draft:false,attach:ui=>attach(ui),
+  childBedsFor:building=>held?.building===building?held?.childBeds:null};
 let route=null,broken='',chrome=null,open=null,held=null,failure=null,lastFocus=null,opened=0;
 const panel=createMemberPanel(()=>memberStudio);
 
@@ -96,7 +101,7 @@ function reopen(key){
 // An approved version: its 3D file (bytes, checked) and receipt, its own model (building, a
 // promise of it), its version; current() false once the member has moved on. True when it is
 // shown (or nothing is to be shown any more), false when the account's viewer should show it.
-async function approved({bytes,receipt,revisionId,building,version,current=()=>true,retry=null}){
+async function approved({bytes,receipt,revisionId,building,version,revisionBrief,current=()=>true,retry=null}){
   if(broken)return false;
   const a=A(),before={version:member.version,draft:member.draft,preview:member.preview},done=stage('نقرأ ملف النسخة المعتمدة ونرسمه في الاستوديو…');
   try{
@@ -108,7 +113,7 @@ async function approved({bytes,receipt,revisionId,building,version,current=()=>t
     const result=await a.setApprovedGLTF({gltf:bytes,receipt,building:model,revisionId});
     if(!result?.shown||!current())return true;
     const view={key:revisionId,revisionId,version,draft:false,retry};
-    held={key:revisionId,view};
+    held={key:revisionId,view,building:a.exportModel?.(),childBeds:confirmedChildBeds(revisionBrief)};
     show(view);
     return true;
   }catch(error){
@@ -120,14 +125,14 @@ async function approved({bytes,receipt,revisionId,building,version,current=()=>t
   finally{done();}
 }
 // Keep the source of the geometry separate from approval of the selected plan.
-function designer({building,key,preview,draft,revisionId,version,retry=null,edited=false}){
+function designer({building,key,preview,draft,revisionId,version,revisionBrief,retry=null,edited=false}){
   if(broken||!building||typeof building!=='object')return false;
   const a=A(),before={version:member.version,draft:member.draft,preview:member.preview};
   Object.assign(member,{version,draft,preview});
   try{a.setModel(structuredClone(building));}
   catch(error){Object.assign(member,before);return failed(error,'DRAFT_STUDIO_FAILED');}
   const view={key,revisionId,version,draft,designer:!edited,edited,preview,retry};
-  held={key:view.key,building:a.exportModel?.(),view};
+  held={key:view.key,building:a.exportModel?.(),view,childBeds:confirmedChildBeds(revisionBrief)};
   show(view);
   return true;
 }
@@ -380,6 +385,7 @@ export function studioDrafts({read,el,run,runFree,status,step,api,designerBuildi
     if(!current())return true;
     const preview=!origin.direct?'مجسّم المصمم '+beforeEdits(origin):draft?'':'مجسّم المصمم · للعرض فقط، والمرجع هو المخطط المعتمد.';
     const shown=memberStudio.designer({building,key,preview,draft,revisionId,version:packet?.revision?.version,
+      revisionBrief:origin.direct?state?.brief:null,
       retry:()=>runFree(async()=>{if(!current())return;step(4);await showDesignerModel3D(job,origin);})});
     if(!shown)memberStudio.close();
     return shown;

@@ -7,6 +7,7 @@ import {eyeLevelFrame,streetFront} from './album-views.mjs';
 // The visitor's staging (furniture shown for presentation), carried by the 3D viewer route
 // since launch round 3 (L3-8) for the designer's model; the approved model's viewer draws none.
 import {footprint,seedOf,stageBuilding} from '../render/staging-plan.mjs';
+import {confirmedChildBeds} from '../core/household.mjs';
 import {createStaging,showRoomSurfaces} from '../render/staging.mjs';
 import {furnitureFor} from '../render/furniture-models.mjs';
 // 2026-12-08: the street beside the plot, on the sides the design states (presentation only).
@@ -1554,7 +1555,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
         // The file's floor under a room (its top face), and the first ceiling, slab or roof over it.
         const floorAt=(x,z,y)=>{probe.set(from.set(x,y+1.5,z),down);probe.far=6;for(const hit of probe.intersectObjects(slabs,false))if(hit.face&&normal.copy(hit.face.normal).transformDirection(hit.object.matrixWorld).y>.5)return hit.point.y;return null;};
         const ceilingAt=(x,z,y)=>{probe.set(from.set(x,y+1.5,z),up);probe.far=30;const hit=probe.intersectObjects(over,false)[0];return hit?hit.point.y:null;};
-        set=approvedStaging(building,{floorAt,ceilingAt,built:[built.min.x,built.min.z,built.max.x,built.max.z]});
+        set=approvedStaging(building,{floorAt,ceilingAt,childBeds:confirmedChildBeds(options.revisionBrief),built:[built.min.x,built.min.z,built.max.x,built.max.z]});
         if(!set.rooms.length)return;
       }
       // A house-sized set is built in full on every device, as on the tour; a larger one lighter.
@@ -1577,6 +1578,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
       if(!before){
         furnitureNote.textContent=staging.illustrative?'الأثاث والمعدات والرفوف المعروضة للتوضيح فقط: ليست من النسخة المعتمدة ولا تدخل في ملفاتها ولا في التصدير، ولا تمثل سعة تخزين.'
           :'الأثاث المعروض للتوضيح فقط: ليس من النسخة المعتمدة ولا يدخل في ملفاتها ولا في التصدير.';
+        if(staging.bedNote)furnitureNote.textContent+=' '+staging.bedNote;
         furnitureButton.hidden=false;
       }
       stageShown();render();
@@ -2162,8 +2164,8 @@ export function designerPlan(building,levels=[],bounds=null){
 //  - each room stands on the model's floor there (floorAt(x,z,y), near the plan's height)
 //    and what hangs from a ceiling hangs from the model's own (ceilingAt(x,z,y)).
 // Racking drawn where a store holds none is marked illustrative, as on the tour.
-export function designerStaging(building,{floorAt=null,ceilingAt=null,albumRoom=null}={}){
-  const plan=stageBuilding(building),rooms=[];
+export function designerStaging(building,{floorAt=null,ceilingAt=null,albumRoom=null,childBeds=null}={}){
+  const plan=stageBuilding(building,{childBeds}),rooms=[];
   const own=room=>room.furnished||[room.furniture,room.objects,room.racks,room.stations].some(list=>Array.isArray(list)&&list.length);
   for(const entry of plan.rooms){
     const room=entry.room,provided=own(room),lounge=albumRoom&&(entry.kind==='living'||entry.kind==='majlis');
@@ -2191,8 +2193,8 @@ export function designerStaging(building,{floorAt=null,ceilingAt=null,albumRoom=
 //  - only rooms that lie on the model (built: [x0,z0,x1,z1] in plan, the file's x and z are the
 //    plan's), so another version's model never furnishes this one.
 // Presentation only: nothing here is the approved version.
-export function approvedStaging(building,{floorAt=null,ceilingAt=null,built=null}={}){
-  const set=designerStaging(building,{floorAt,ceilingAt}),rooms=[];
+export function approvedStaging(building,{floorAt=null,ceilingAt=null,built=null,childBeds=null}={}){
+  const set=designerStaging(building,{floorAt,ceilingAt,childBeds}),rooms=[];
   const over=room=>!built||room.x>=built[0]-.5&&room.z>=built[1]-.5&&room.x+room.w<=built[2]+.5&&room.z+room.d<=built[3]+.5;
   for(const entry of set.rooms){
     if(!over(entry.room))continue;
@@ -2766,7 +2768,7 @@ export async function showDesignerModel(container, bytes, options={}) {
       const lift=new THREE.Raycaster(),from=new THREE.Vector3(),up=new THREE.Vector3(0,1,0);
       const ceilingAt=(x,z,y)=>{lift.set(from.set(x,y+1.5,z),up);lift.far=30;const hit=lift.intersectObjects([...parts,...ceilings],false)[0];return hit?hit.point.y:null;};
       const lounges=[];
-      set=designerStaging(options.building,{floorAt:(x,z,y)=>floorBelow(x,z,y+1.5),ceilingAt,albumRoom:entry=>lounges.push(entry)});
+      set=designerStaging(options.building,{childBeds:confirmedChildBeds(options.revisionBrief),floorAt:(x,z,y)=>floorBelow(x,z,y+1.5),ceilingAt,albumRoom:entry=>lounges.push(entry)});
       albumRooms=lounges;
       if(!set.rooms.length)return;
       // A house-sized set is built in full on every device, as on the tour; a larger one lighter.
@@ -2788,6 +2790,7 @@ export async function showDesignerModel(container, bytes, options={}) {
       if(before){renderer.shadowMap.needsUpdate=true;render();return;}
       furnitureNote.textContent=staging.illustrative?'الأثاث والمعدات والرفوف المعروضة للتوضيح فقط: ليست من التصميم ولا تدخل في ملفاته، ولا تمثل سعة تخزين.'
         :'الأثاث والتشطيبات المعروضة للتوضيح فقط: ليست من التصميم ولا تدخل في ملفاته.';
+      if(staging.bedNote)furnitureNote.textContent+=' '+staging.bedNote;
       furnitureButton=button('أثاث (للعرض)',toggleFurniture,stagingOn);furnitureNote.hidden=!stagingOn;
       renderer.shadowMap.needsUpdate=true;render();
       // then the real pieces, as on the tour: fetched after the first frames, built in place

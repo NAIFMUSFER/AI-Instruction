@@ -1880,6 +1880,7 @@ async function showDesignerModel3D(job,origin=null){
     try{bytes=bytes64(d.data_base64);}
     catch(cause){throw Object.assign(new Error('تعذّرت قراءة ملف مجسّم المصمم. أعد تحميله بزر إعادة المحاولة.'),{code:'DESIGNER_MODEL_UNREADABLE',cause});}
     dispose=await showDesignerModel(host,bytes,{isCurrent:current,building,stillName,
+      revisionBrief:origin?.direct?state?.brief:null,
       tools:{key:revisionId,city:state?.brief_program?.city,notes:text=>carryNotes(text),download:sealed?()=>run(()=>exportFile('model')):null},
       onFailure:message=>{if(current())status(message,true);},
       onContextLost:message=>{if(current()){status(message,true);recover(message);}}});
@@ -2635,7 +2636,7 @@ async function exportFile(format, display=false, allLevels=false){
   let file=await fetchFile(display&&legacyLayoutRead.has(revisionId)?'legacy':null);
   if(!file)return;
   const {data,bytes}=file;
-  if(studio&&await memberStudio.approved({bytes,receipt:data.receipt,revisionId,building,version:packet.revision.version,current,retry:()=>runFree(()=>exportFile('gltf',true))}))return;
+  if(studio&&await memberStudio.approved({bytes,receipt:data.receipt,revisionId,building,revisionBrief:state?.brief,version:packet.revision.version,current,retry:()=>runFree(()=>exportFile('gltf',true))}))return;
   if(display){
     const host=$('cwViewer');host.hidden=false;
     // planNorthDeg: the sheets' north (round 5), for the marker in the views from above;

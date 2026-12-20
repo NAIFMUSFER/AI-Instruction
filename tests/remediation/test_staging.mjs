@@ -145,6 +145,75 @@ const cross=(a,b,gap=.01)=>a[0]<b[2]-gap&&b[0]<a[2]-gap&&a[1]<b[3]-gap&&b[1]<a[3
     assert.ok(seen.has(1633),'unbroken path through '+role);
   }
 }
+// The version's actual interview rows drive the preview. Plural names,
+// unnamed rooms or a request from a different revision do not supply counts.
+{
+  const {confirmedChildBeds,familySize,householdInterview}=await import('../../public/app/core/household.mjs');
+  const {decide}=await import('../../public/app/core/brief-decisions.mjs');
+  const {approvedStaging,designerStaging}=await import('../../public/app/ui/approved-viewer.mjs');
+  const base='فيلا في الرياض على أرض ٢٠×٢٥ م، أنا وزوجتي وولدين وبنت';
+  function choices(text,boys,girls,index){
+    const household=familySize([2,boys,girls]);
+    const options=householdInterview(text,new Map(),0,true).questions({household}).find(q=>q.id==='children').options;
+    return decide(decide(text,'household',household),'children',options[index][0]);
+  }
+  const brief=choices(base,2,1,1),childBeds=confirmedChildBeds(brief);
+  assert.deepEqual(childBeds,{mode:'groups',boys:2,girls:1});
+  for(const s of [base,brief.replace('5 من أفراد','4 من أفراد'),brief.replace('وولدين وبنت','وبنت'),brief+'\n'+brief,brief.replace('سرير لكل طفل','')])
+    assert.equal(confirmedChildBeds(s),null,'a partial, conflicting or duplicate answer is not a bed count');
+  assert.deepEqual(confirmedChildBeds(brief.replace(/[0-9]/g,d=>'٠١٢٣٤٥٦٧٨٩'[d])),childBeds);
+  const home={meta:{type:'villa'},levels:[{index:0,template:'G'}],floors:{G:{rooms:[
+    room('a','غرفة نوم الولدين','bedroom',[0,0,3.6,4.4],[door('W',2.2),door('E',2.2)]),
+    room('b','غرفة نوم البنت','bedroom',[0,4.4,4.5,4.5],[door('W',1)]),
+    room('c','غرفة نوم الوالدين','bedroom',[4.5,4.4,4.5,4.5],[door('S',1)]),
+    room('d','حمام الأولاد','bathroom',[3.6,0,2.3,4.4],[door('W',2.2)])
+  ]}}};
+  const stored=JSON.stringify(home),find=(s,id)=>s.rooms.find(r=>r.room.roomId===id);
+  const beds=(s,id)=>find(s,id)?.items.filter(i=>i.kind==='bed')||[];
+  const defaults=stageBuilding(home);
+  assert.equal(beds(defaults,'a').length,1);
+  for(const render of [stageBuilding,designerStaging,approvedStaging]){
+    const model=render(home,{childBeds});
+    assert.equal(beds(model,'a').length,2);
+    assert.equal(beds(model,'b').length,1);
+    assert.ok([...beds(model,'a'),...beds(model,'b')].every(i=>i.single&&i.w===1&&i.d===2));
+    assert.ok(!beds(model,'c')[0].single);
+    assert.equal(beds(model,'d').length,0);
+    const plan=new Plan(find(model,'a').room);
+    for(const piece of find(model,'a').items.filter(i=>!i.soft&&!i.wall&&!i.ceiling)){
+      const body=footprint(piece);
+      assert.ok(plan.free(body),'own footprint and clear of both doors');
+      assert.ok(!cross(body,[0,1.85,3.6,2.55]),'70 cm aisle to the bathroom');
+      plan.solid.push(body);
+    }
+    assert.equal(JSON.stringify(home),stored,'no furniture written into the source model');
+  }
+  const copy=structuredClone(home),[boys,girls]=copy.floors.G.rooms;
+  boys.name='غرفة نوم الأولاد';girls.name='غرفة نوم البنات';
+  assert.deepEqual(['a','b'].map(id=>beds(stageBuilding(copy,{childBeds}),id).length),[2,1]);
+  const switched=confirmedChildBeds(choices('فيلا',1,2,1));
+  assert.deepEqual(['a','b'].map(id=>beds(stageBuilding(copy,{childBeds:switched}),id).length),[1,2]);
+  assert.equal(beds(stageBuilding(copy,{childBeds,lightsOnly:true}),'a').length,0);
+  copy.floors.G.rooms.push({...boys,id:'e',rect:[10,0,4,4]});
+  assert.equal(beds(stageBuilding(copy,{childBeds}),'a').length,1,'do not duplicate a shared assignment across two rooms');
+  const separate=confirmedChildBeds(choices('فيلا',2,1,0));
+  for(const id of ['a','b','e'])assert.ok(beds(stageBuilding(copy,{childBeds:separate}),id)[0].single);
+  copy.floors.G.rooms.pop();
+  boys.objects=[{kind:'bed',x:1.2,z:1.3,w:1.6,d:2}];
+  const source=beds(stageBuilding(copy,{childBeds}),'a');
+  assert.equal(source.length,1);assert.ok(source[0].given&&source[0].w===1.6);
+  assert.ok(!find(approvedStaging(copy,{childBeds}),'a'),'a supplied room stays part of the approved file only');
+  boys.objects=[{kind:'custom_bunk'}];
+  assert.equal(beds(stageBuilding(copy,{childBeds}),'a').length,0,'unrecognised supplied furniture is not overwritten');
+  delete boys.objects;
+  boys.name='غرفة نوم الأطفال';
+  const together=confirmedChildBeds(choices('فيلا',1,1,1));
+  assert.equal(beds(stageBuilding(copy,{childBeds:together}),'a').length,2);
+  boys.name='غرفة نوم الأولاد';boys.rect=[0,0,2.1,3.2];boys.doors=[door('S',1.2)];
+  const tight=stageBuilding(copy,{childBeds});
+  assert.ok(find(tight,'a').bedShortfall&&beds(tight,'a').every(i=>i.single));
+  const preview=createStaging(tight);assert.match(preview.bedNote,/تعذّر عرض/);preview.dispose();
+}
 const STACKED=new Set(['tv','tv_stand','mirror','art','table']);   // stand on, hang over or tuck under another piece
 let solids=0;
 for(const{room:r,items}of plan.rooms){
@@ -361,7 +430,7 @@ for(const name of['render/staging-plan.mjs','render/staging.mjs']){
 const approvedAt=viewerSource.indexOf('export async function showApprovedGLTF'),approvedViewer=viewerSource.slice(approvedAt,viewerSource.indexOf('\n}\n',approvedAt)+2);
 assert.ok(approvedViewer.length>20000&&/\n  container\.acsViewer=telemetry;/.test(approvedViewer),'the approved model\'s viewer is read whole');
 assert.ok(!/stageBuilding|designerStaging\(|PQ_DESIGNER_STAGING/.test(approvedViewer),'the approved model\'s viewer stages by its own rule (approvedStaging), under its own name');
-assert.match(approvedViewer,/set=approvedStaging\(building,\{floorAt,ceilingAt,built:\[built\.min\.x,built\.min\.z,built\.max\.x,built\.max\.z\]\}\);/,'its rooms only, each on the file\'s floor and under its ceiling');
+assert.match(approvedViewer,/set=approvedStaging\(building,\{floorAt,ceilingAt,childBeds:confirmedChildBeds\(options\.revisionBrief\),built:\[built\.min\.x,built\.min\.z,built\.max\.x,built\.max\.z\]\}\);/,'its rooms only, each on the file\'s floor and under its ceiling');
 assert.match(approvedViewer,/made=createStaging\(set,\{seed:seedOf\(building\?\.meta\?\.name\|\|''\),detail,clippingPlanes:clipPlanes,name:'PQ_APPROVED_STAGING',models\}\);/,'cut with the approved model\'s own clipping plane');
 assert.match(approvedViewer,/if\(typeof options\.loadBuilding==='function'\)requestAnimationFrame\(\(\)=>requestAnimationFrame\(\(\)=>\{\n\s*if\(disposed\|\|lost\|\|!current\(\)\)return;\n\s*Promise\.resolve\(\)\.then\(\(\)=>options\.loadBuilding\(\)\)/,'the version\'s model is asked for only after the first frames: the model never waits on it');
 assert.equal((approvedViewer.match(/options\.loadBuilding\(/g)||[]).length,1,'and called nowhere else');

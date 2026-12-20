@@ -927,6 +927,8 @@ export function createStaging(plan,{seed=1,detail=1,clippingPlanes=null,name='PQ
   let night=0,pools=false;
   const api={
     version:STAGING_VERSION,group,materials,colliders,stats,scheme:scheme.name,
+    bedNote:plan?.rooms?.some(r=>r.bedShortfall)?
+      'تعذّر عرض كل أسرّة الأبناء مع إبقاء الممرات مفتوحة. راجع أبعاد الغرف ومواقع الأبواب.':'',
     floors:()=>[...levels.keys()],
     // 0 = day, 1 = night: lamps and downlights glow and throw a pool of light on the floor.
     setNight(t){

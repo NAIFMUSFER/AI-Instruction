@@ -39,6 +39,30 @@ function suggestion(t){
   return totals;
 }
 
+// Reuse only the complete interview rows saved in this version. Do not
+// reinterpret free prose or reuse the current, possibly edited input box.
+const BY_GROUP='غرفة للأولاد وأخرى للبنات، سرير لكل طفل';
+const TWO_SHARING='غرفة مشتركة بسريرين';
+const OWN_ROOMS='غرفة مستقلة لكل طفل';
+export function confirmedChildBeds(brief){
+  if(typeof brief!=='string')return null;
+  const lines=asciiNumberText(brief).split(/\r?\n/).map(line=>line.trim());
+  const answer=id=>{
+    const heading=householdNames[id]+':';
+    const found=lines.filter(line=>line.startsWith(heading));
+    return found.length===1&&found[0].endsWith('.')?found[0].slice(heading.length,-1).trim():null;
+  };
+  const composition=answer('household'),sharing=answer('children'),counts=members(composition);
+  if(!counts||!counts.some(Boolean)||familySize(counts)!==composition)return null;
+  const stated=suggestion(normalize(brief));
+  if(stated&&stated.some((n,i)=>n!==counts[i]))return null;
+  const [,boys,girls]=counts;
+  if(sharing===BY_GROUP&&boys&&girls&&Math.max(boys,girls)===2)return {mode:'groups',boys,girls};
+  if(sharing===TWO_SHARING&&boys+girls===2)return {mode:'together',boys,girls};
+  if(sharing===OWN_ROOMS&&boys+girls)return {mode:'separate',boys,girls};
+  return null;
+}
+
 export function householdInterview(original,answers,count,canSetTotal){
   const t=normalize(original);
   const saved=Object.fromEntries(Object.keys(householdNames).filter(k=>answers.has(k)).map(k=>[k,answers.get(k)]));
@@ -77,9 +101,9 @@ export function householdInterview(original,answers,count,canSetTotal){
       steps.push({id:'adults',label:'كيف نوزّع غرف البالغين؟',why:'عدد البالغين '+digits(adults)+'، اختر ما يناسبكم أو تخطَّ السؤال.',options});
     }
     if(kids&&!childMention){
-      const options=[['غرفة مستقلة لكل طفل',kids]];
-      if(boys&&girls&&Math.max(boys,girls)===2)options.push(['غرفة للأولاد وأخرى للبنات، سرير لكل طفل',2]);
-      if(kids===2)options.push(['غرفة مشتركة بسريرين',1]);
+      const options=[[OWN_ROOMS,kids]];
+      if(boys&&girls&&Math.max(boys,girls)===2)options.push([BY_GROUP,2]);
+      if(kids===2)options.push([TWO_SHARING,1]);
       if(kids>2)options.push(['غرفة لكل طفلين وسرير لكل طفل، وغرفة منفردة إن بقي طفل',Math.ceil(kids/2)]);
       if(kids===1&&adults)options.push(['سرير للطفل في غرفة أحد البالغين',0]);
       steps.push({id:'children',label:'كيف يفضّل الأبناء النوم؟',why:'عدد الأبناء '+digits(kids)+'، سنحسب الغرف بحسب اختيارك.',options});

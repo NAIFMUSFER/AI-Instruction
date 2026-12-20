@@ -217,6 +217,7 @@ async function openGuestWorkspace() {
     $('guestStagingNote').textContent = state?.illustrative
       ? 'الأثاث والمعدات والرفوف المعروضة للتوضيح فقط: ليست من التصميم ولا تدخل في ملفاته، ولا تمثل سعة تخزين.'
       : 'الأثاث والتشطيبات المعروضة للتوضيح فقط: ليست من التصميم ولا تدخل في ملفاته.';
+    if(state?.bedNote)$('guestStagingNote').textContent+=' '+state.bedNote;
     stagingToggle.setAttribute('aria-pressed', String(Boolean(state?.on)));
     stagingToggle.textContent = state?.on ? 'إخفاء الأثاث' : 'إظهار الأثاث';
   }
