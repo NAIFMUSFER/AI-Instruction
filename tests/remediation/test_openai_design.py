@@ -91,7 +91,7 @@ class Design(unittest.IsolatedAsyncioTestCase):
     poll = fixture.Http.poll
     load = fixture.Http.load
 
-    async def run_job(self, reply):
+    async def run_job(self, reply, **extra):
         done = asyncio.Event()
         loop = asyncio.get_running_loop()
         original = OD._run
@@ -102,7 +102,7 @@ class Design(unittest.IsolatedAsyncioTestCase):
                 loop.call_soon_threadsafe(done.set)
         with patch.object(OA, "enabled", return_value=True), patch.object(OD, "_run", finish), \
                 patch.object(OA, "respond", side_effect=[reply]) as responder:
-            status, body = await self.design()
+            status, body = await self.design(**extra)
             self.assertEqual(status, 202, body)
             self.assertEqual(body["job"]["provider"], "openai")
             await asyncio.wait_for(done.wait(), timeout=5)
@@ -135,6 +135,31 @@ class Design(unittest.IsolatedAsyncioTestCase):
         with self.route("openai"):
             row = await self.run_job(OA.Unavailable("http_429"))
         self.assertEqual(row["error_code"], "DESIGNER_START_FAILED")
+        self.assertEqual(self.api.sent, [])
+
+    async def test_explicit_ceiling_blocks_handoff_after_launch_and_bounds_hold(self):
+        with patch.object(OD.DW.SPEND, "reserve", wraps=OD.DW.SPEND.reserve) as reserve:
+            row = await self.run_job(OA.Unavailable("http_429"), openai_max_cents=70)
+        self.assertEqual(reserve.call_args.args[4], 70)
+        self.assertEqual(row["error_code"], "DESIGNER_START_FAILED")
+        self.assertEqual(self.api.sent, [])
+
+    async def test_explicit_ceiling_does_not_start_a_managed_session(self):
+        with patch.object(OA, "enabled", return_value=False):
+            status, body = await self.design(openai_max_cents=80)
+        self.assertGreaterEqual(status, 400, body)
+        with self.route("anthropic"), patch.object(OA, "enabled", return_value=True):
+            status, body = await self.design(openai_max_cents=80)
+        self.assertGreaterEqual(status, 400, body)
+        self.assertEqual(self.table.rows, {})
+        self.assertEqual(self.api.sent, [])
+
+    async def test_explicit_ceiling_also_blocks_handoff_at_start(self):
+        with patch.object(OA, "enabled", return_value=True), patch.object(
+                OD, "request", side_effect=OA.Unavailable("unavailable")):
+            status, body = await self.design(openai_max_cents=80)
+        self.assertGreaterEqual(status, 400, body)
+        self.assertEqual(self.table.rows[fixture.JOB]["error_code"], "DESIGNER_START_FAILED")
         self.assertEqual(self.api.sent, [])
 
     async def test_managed_comparison_cannot_raise_its_first_hold(self):
