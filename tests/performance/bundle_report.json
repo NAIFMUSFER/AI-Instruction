@@ -149,10 +149,10 @@
     "note": "Additional to the historical javascript/css sections; dependencies already counted in vendor are not counted again."
   },
   "css": {
-    "gzip_bytes": 24595,
+    "gzip_bytes": 24726,
     "note": "this file is the former inline <style> block plus the generated .acs-u-NN utility classes that replaced every style=\"…\" attribute in the markup.",
     "path": "public/app/styles/app.css",
-    "raw_bytes": 100408
+    "raw_bytes": 101145
   },
   "determinism_note": "No timestamp and no absolute path is written. gzip uses mtime=0. Two consecutive runs produce byte-identical output; tests/remediation/test_bundle_report.py asserts exactly that.",
   "deterministic": true,

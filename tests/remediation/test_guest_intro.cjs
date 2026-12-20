@@ -63,6 +63,10 @@ async function keyboard(page,size){
 // The picture and the plan of the same design: both arrive, both are in view, and
 // the picture says in the product's own words that it is not the reference.
 async function showcase(page,size,vp){
+ const checkDrawingLink=async()=>assert.equal(await page.locator('#guestIntroSheet').evaluate(link=>{
+  const r=document.querySelector('.guest-intro-plan img').getBoundingClientRect();
+  return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('a')===link;
+  }),true,'the full drawing opens from the plan itself');
  await page.waitForFunction(()=>[...document.querySelectorAll('#guestIntro img')].every(i=>i.complete&&i.naturalWidth>0));
  const at=await page.evaluate(()=>{
   const box=q=>{const n=document.querySelector(q);if(!n||!n.offsetParent)return null;const b=n.getBoundingClientRect();return {x:b.x,y:b.y,w:b.width,h:b.height};};
@@ -80,10 +84,7 @@ async function showcase(page,size,vp){
   assert.equal(at.swap,null,size.name+': side by side, nothing to swap');
   assert.ok(at.picture.h>=380&&at.plan.h>=380,size.name+': both figures are large ('+at.picture.h+', '+at.plan.h+')');
   assert.ok(Math.abs(at.picture.y-at.plan.y)<2&&at.picture.x>at.plan.x+at.plan.w,size.name+': the picture stands before its plan');
-  assert.equal(await page.locator('#guestIntroSheet').evaluate(link=>{
-    const r=document.querySelector('.guest-intro-plan img').getBoundingClientRect();
-    return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('a')===link;
-  }),true,'the full drawing opens from the plan itself');
+  await checkDrawingLink();
   assert.ok(at.sheet,size.name+': the full sheet opens from the plan\'s caption');
   return;
  }
@@ -95,6 +96,7 @@ async function showcase(page,size,vp){
   return {main:document.querySelector('.guest-intro-gallery').dataset.main,plan:b('.guest-intro-plan img').height,picture:b('.guest-intro-picture img').width,
    sheet:!!document.getElementById('guestIntroSheet').offsetParent,label:document.getElementById('guestIntroSwap').textContent};});
  assert.deepEqual([swapped.main,swapped.label,swapped.sheet],['plan','الصورة',true],size.name+': pressing the small picture shows the plan');
+ await checkDrawingLink();
  assert.ok(swapped.plan>=vp.height*0.4&&swapped.picture<120,size.name+': the plan takes the picture\'s place');
  await G.press(page,size,'#guestIntroSwap');
  assert.equal(await page.evaluate(()=>document.querySelector('.guest-intro-gallery').dataset.main),'picture');

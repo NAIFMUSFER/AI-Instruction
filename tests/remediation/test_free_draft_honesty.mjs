@@ -143,7 +143,8 @@ const stairOf=model=>JSON.stringify(Object.values(model.floors).flatMap(f=>f.roo
   // FM-5: the landing is written in index.html (drawn with the first paint); FM-6: the
   // trial's scope is read with the button.
   const shell=fs.readFileSync('public/index.html','utf8');
-  assert.match(shell,/<a id="guestIntroStart"[^>]*>ابدأ مجانًا<\/a>\s*<button id="guestIntroTry" type="button" aria-describedby="guestIntroTrial">جرّب بدون حساب<\/button>/);
+  const labels = shell.replace(/<svg aria-hidden="true"[^>]*>[^]*?<\/svg>/g, '');
+  assert.match(labels,/<a id="guestIntroStart"[^>]*>ابدأ مجانًا<\/a>\s*<button id="guestIntroTry" type="button" aria-describedby="guestIntroTrial">جرّب بدون حساب<\/button>/);
   console.log('PASS G: «جرّب بدون حساب» stands beside «ابدأ مجانًا»');
 }
 
