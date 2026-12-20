@@ -94,6 +94,14 @@ CSS = r""":root{
   border-radius:6px;color:var(--ws-txt);padding:3px 7px;font:inherit}
 .ws-tag{font-size:12px;padding:2px 5px;border-radius:4px;border:1px solid var(--ws-line);
   color:var(--ws-dim);flex:0 0 auto;white-space:nowrap}
+/* القيم المنسوخة من النموذج تظل كاملة وقابلة للتحديد حتى في لوحة الهاتف. */
+#wsInsp .ws-sec h4{letter-spacing:normal;text-transform:none;color:var(--ws-txt);font-size:14px}
+#wsInsp .ws-f{grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:6px 10px;line-height:1.5;padding:5px 0}
+#wsInsp .ws-f .v{flex-wrap:wrap;gap:3px 6px;justify-content:flex-start}
+#wsInsp .ws-f .k,#wsInsp .ws-f .v span,#wsInsp .ws-note-dim{
+  min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;overflow:visible}
+#wsInsp .ws-f .v>span:first-child{user-select:text;unicode-bidi:isolate;font-variant-numeric:tabular-nums}
+#wsInsp .ws-f[data-ws-key="id"] .v,#wsInsp [data-ws-field="model_hash"] .v{font-size:12px}
 .ws-tag.derived{border-color:#3b3f7a;color:#a5b4fc}
 .ws-tag.unknown{border-color:#5b4a1f;color:#fcd34d}
 .ws-tag.display{border-color:#3f5b4a;color:#86efac}
@@ -962,6 +970,12 @@ const WS = (function(){
       r.revision_id===S.project.current_revision)[0]:null;
     $('wsBtnRedo').disabled=!(cur&&cur.reverts_revision_id); }
 
+  /* نترجم عناوين الفاحص ورموزه الثابتة فقط. تبقى أسماء المشروع والمعرّفات
+     كما هي، وكذلك مفاتيح الأوامر وحقول النموذج في سمات البيانات. */
+  function detail(key){
+    const name='detail.'+key;
+    return Object.prototype.hasOwnProperty.call(ACS_WORKSPACE_SPEC.ui_labels,name)
+      ?t(name):String(key); }
   function renderTree(){
     const host=$('wsTree'); if(!host) return;
     if(!S.project){ host.innerHTML='<div class="ws-empty">'+esc(t('noproject'))+'</div>';
@@ -981,7 +995,7 @@ const WS = (function(){
         ' data-acs-style="--ws-indent:'+(6+r.depth*13)+'px">'+
         '<span class="tw">'+tw+'</span>'+
         '<span class="nm">'+esc(r.name)+'</span>'+
-        '<span class="kd">'+esc(r.kind)+'</span></div>'); });
+        '<span class="kd">'+esc(detail(r.kind))+'</span></div>'); });
     host.innerHTML=parts.join(''); wsMarkLang(host);
     /* F-30 · KI-13: إزاحة عمق الشجرة تُطبَّق عبر CSSOM بعد الإدراج — سمة style
        يحجبها `style-src 'self'` حتى داخل innerHTML. */
@@ -992,12 +1006,15 @@ const WS = (function(){
         if(el.querySelector('.tw').textContent) toggleNode(id);
         select(id,lv===null?null:Number(lv)); }; });
     const ft=$('wsTreeFilters');
-    if(ft&&!ft.getAttribute('data-built')){
-      ft.setAttribute('data-built','1');
+    if(ft&&ft.getAttribute('data-built')!==S.ui.language){
+      ft.textContent='';
+      ft.setAttribute('data-built',S.ui.language);
       WS_TREE_DISCIPLINES.forEach(d=>{
         const b=document.createElement('button');
-        b.className='ws-chip'; b.textContent=d; wsSetLang(b); b.setAttribute('data-ws-filter',d);
-        b.setAttribute('aria-pressed','false');
+        const active=S.ui.discipline_filter.indexOf(d)>=0;
+        b.className='ws-chip'+(active?' on':''); b.textContent=detail(d);
+        wsSetLang(b); b.setAttribute('data-ws-filter',d);
+        b.setAttribute('aria-pressed',active?'true':'false');
         b.onclick=()=>{ const i=S.ui.discipline_filter.indexOf(d);
           if(i>=0) S.ui.discipline_filter.splice(i,1);
           else S.ui.discipline_filter.push(d);
@@ -1015,12 +1032,14 @@ const WS = (function(){
       DISPLAY_ONLY:'display',READ_ONLY:'readonly'}[f.editability]||'readonly';
     const lbl={EDITABLE:t('editable'),DERIVED:t('derived'),UNKNOWN:t('unknown'),
       DISPLAY_ONLY:t('display'),READ_ONLY:t('readonly')}[f.editability]||'';
-    const val=f.display.known?esc(f.display.text)
+    const formatted=f.field==='space.boundary_basis'?detail(f.display.text):f.display.text;
+    const dir=Array.isArray(f.display.raw)||typeof f.display.raw==='number'?'ltr':'auto';
+    const val=f.display.known?esc(formatted)
       :'<span class="ws-unknown" data-ws-unknown="1">'+esc(f.display.text)+'</span>';
     return '<div class="ws-f" data-ws-field="'+esc(f.field)+'"'+
       ' data-ws-editability="'+esc(f.editability)+'">'+
-      '<span class="k">'+esc(f.field)+'</span>'+
-      '<span class="v"><span>'+val+'</span>'+
+      '<span class="k">'+esc(detail(f.field))+'</span>'+
+      '<span class="v"><span dir="'+dir+'">'+val+'</span>'+
       '<span class="ws-tag '+cls+'">'+esc(lbl)+'</span></span></div>'; }
 
   function renderInspector(){
@@ -1032,47 +1051,49 @@ const WS = (function(){
     if(!m.valid){
       host.innerHTML='<div class="ws-empty">'+esc(t('empty'))+'</div>'; return; }
     const p=[];
-    p.push('<div class="ws-sec" data-ws-section="IDENTITY"><h4>IDENTITY</h4>');
+    p.push('<div class="ws-sec" data-ws-section="IDENTITY"><h4>'+esc(detail('IDENTITY'))+'</h4>');
     Object.keys(m.identity).forEach(k=>{
       const v=m.identity[k];
-      p.push('<div class="ws-f"><span class="k">'+esc(k)+'</span><span class="v"><span>'+
+      const value=(k==='locked'||k==='kind'||k==='discipline')?detail(v):String(v);
+      p.push('<div class="ws-f" data-ws-key="'+esc(k)+'"><span class="k">'+
+        esc(detail(k))+'</span><span class="v"><span dir="auto">'+
         (v===null||v===undefined
           ?'<span class="ws-unknown" data-ws-unknown="1">'+esc(t('unknown'))+'</span>'
-          :esc(String(v)))+'</span></span></div>'); });
+          :esc(value))+'</span></span></div>'); });
     p.push('</div>');
     ['GEOMETRY','PROPERTIES'].forEach(sec=>{
       const list=m.sections[sec]||[];
       if(!list.length) return;
-      p.push('<div class="ws-sec" data-ws-section="'+sec+'"><h4>'+sec+'</h4>');
+      p.push('<div class="ws-sec" data-ws-section="'+sec+'"><h4>'+esc(detail(sec))+'</h4>');
       list.forEach(f=>p.push(fieldRow(f)));
       p.push('</div>'); });
     const rel=m.sections.RELATIONSHIPS||[];
     if(rel.length){
-      p.push('<div class="ws-sec" data-ws-section="RELATIONSHIPS"><h4>RELATIONSHIPS</h4>');
-      rel.forEach(r=>p.push('<div class="ws-f"><span class="k">'+esc(r.relation)+
-        '</span><span class="v"><span>'+(r.resolved?esc(String(r.target_id))
+      p.push('<div class="ws-sec" data-ws-section="RELATIONSHIPS"><h4>'+esc(detail('RELATIONSHIPS'))+'</h4>');
+      rel.forEach(r=>p.push('<div class="ws-f"><span class="k">'+esc(detail(r.relation))+
+        '</span><span class="v"><span dir="auto">'+(r.resolved?esc(String(r.target_id))
           :'<span class="ws-unknown" data-ws-unknown="1">'+esc(t('unknown'))+'</span>')+
         '</span></span></div>'));
       p.push('</div>'); }
     const iss=m.sections.ISSUES||[];
-    p.push('<div class="ws-sec" data-ws-section="ISSUES"><h4>ISSUES ('+iss.length+')</h4>');
+    p.push('<div class="ws-sec" data-ws-section="ISSUES"><h4>'+esc(detail('ISSUES'))+' ('+iss.length+')</h4>');
     if(!iss.length) p.push('<div class="k ws-dim">—</div>');
-    iss.forEach(i=>p.push('<div class="ws-f"><span class="k">'+esc(i.category)+
-      '</span><span class="v"><span>'+esc(i.code)+' · '+esc(i.severity)+
+    iss.forEach(i=>p.push('<div class="ws-f"><span class="k">'+esc(detail(i.category))+
+      '</span><span class="v"><span>'+esc(i.code)+' · '+esc(detail(i.severity))+
       '</span></span></div>'));
     p.push('</div>');
-    p.push('<div class="ws-sec" data-ws-section="PROVENANCE"><h4>PROVENANCE</h4>');
+    p.push('<div class="ws-sec" data-ws-section="PROVENANCE"><h4>'+esc(detail('PROVENANCE'))+'</h4>');
     (m.sections.PROVENANCE||[]).slice(0,14).forEach(x=>p.push(
-      '<div class="ws-f"><span class="k">'+esc(x.field)+'</span>'+
+      '<div class="ws-f"><span class="k">'+esc(detail(x.field))+'</span>'+
       '<span class="v"><span data-ws-provenance="1">'+esc(x.label)+'</span></span></div>'));
     p.push('</div>');
     if(S.ui.ui_mode==='EDIT'){
-      p.push('<div class="ws-sec" data-ws-section="OPERATIONS"><h4>OPERATIONS</h4>');
+      p.push('<div class="ws-sec" data-ws-section="OPERATIONS"><h4>'+esc(detail('OPERATIONS'))+'</h4>');
       m.operations.forEach(op=>{
         if(op.operation==='INSPECT') return;
         p.push('<button class="ws-btn ws-btn-block"'+
           ' data-ws-op="'+esc(op.operation)+'"'+(op.enabled?'':' disabled')+
-          ' title="'+esc(op.reason||'')+'">'+esc(op.operation)+'</button>'); });
+          ' title="'+esc(detail(op.reason||''))+'">'+esc(detail(op.operation))+'</button>'); });
       p.push('</div>'); }
     /* نصوص الإفصاح التعاقدي تُعرض بالإنجليزية القانونية في اللغتين ولا تُترجَم:
        ترجمتها قد تُزحزح معناها الهندسي. تُوسَم صراحةً كي لا تُحسب خلطاً لغوياً. */

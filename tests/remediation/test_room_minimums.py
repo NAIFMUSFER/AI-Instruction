@@ -97,6 +97,29 @@ class Table(unittest.TestCase):
 
 
 class Review(unittest.TestCase):
+    def test_floor_walls_are_measured_once_per_template_in_one_read_only_pass(self):
+        import acs_room_dimensions as RD
+
+        model = with_room("kitchen", "المطبخ", [8, 0, 2.0, 2.6], windows=())
+        ground = model["floors"]["g"]
+        ground["rooms"].append(dict(ground["rooms"][-1], id="second", rect=[8, 3, 1.7, 3]))
+        first = model["floors"]["f"] = copy.deepcopy(ground)
+        model["levels"].extend([{"id": "L1", "index": 1, "template": "f"},
+                                {"id": "L2", "index": 2, "template": "f"}])
+        # Same room keys, different walls. The next pass must see the changes too.
+        for walls in ("none", ["N", "S", "E", "W"]):
+            for room in first["rooms"]:
+                room["walls"] = walls
+            for read in (A.room_quality, A.narrow_rooms):
+                before = copy.deepcopy(model)
+                measure = RD.clear_room_size
+                with patch.object(RD, "clear_room_size", side_effect=lambda room, building, **kw: measure(room, building)):
+                    expected = read(model)
+                with patch.object(RD, "floor_walls", wraps=RD.floor_walls) as wall_calls:
+                    self.assertEqual(read(model), expected)
+                    self.assertCountEqual([call.args[1] for call in wall_calls.call_args_list], ["g", "f"])
+                self.assertEqual(model, before)
+
     def test_a_majlis_below_its_area_waits_for_the_owner(self):
         model = with_room("majlis", "المجلس", [8, 6, 3.2, 3.6])      # 3.0 x 3.4 = 10.2 m² clear
         blocking, _ = A.room_quality(model)

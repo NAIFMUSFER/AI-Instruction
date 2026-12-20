@@ -277,7 +277,8 @@ FAMILIES = {
     "maid_room": ({"maid_room"}, r"خادم|شغال(?:ه|ات)|عامله", "غرفة الخادمة"),
     "driver_room": ({"driver_room"}, r"سائق|سواق", "غرفة السائق"),
     "bathroom": ({"bathroom", "toilet", "wc", "toilet_male", "toilet_female", "public_toilet",
-                  "accessible_toilet", "toilet_accessible", "ensuite"}, r"حمام|دور\S*\s+(?:ال)?مياه", "الحمامات"),
+                  "accessible_toilet", "toilet_accessible", "ensuite", "toilet_students",
+                  "toilet_staff", "staff_toilet", "guest_wc", "guest_toilet"}, r"حمام|دور\S*\s+(?:ال)?مياه", "الحمامات"),
     "office": ({"office", "study"}, r"مكتب|اوفيس", "المكتب"),
     "laundry": ({"laundry"}, r"غسيل", "غرفة الغسيل"),
     "dressing": ({"dressing", "closet"}, r"ملابس|دريس(?:ي)?نج", "غرفة الملابس"),
@@ -400,6 +401,7 @@ _COUNTED = (
     ("clinic", r"عيادات", r"عيادتا|عيادتي|عيادتين|عيادتان"),
 )
 _PLURAL = {"bedroom": "عدد غرف النوم", "bathroom": "عدد الحمامات ودورات المياه", "majlis": "عدد المجالس",
+           "visitor_wc": "عدد دورات مياه الزوار", "staff_wc": "عدد دورات مياه الموظفين",
            "kitchen": "عدد المطابخ", "living": "عدد الصالات"}
 # ROOM_WORDS' counted kinds: «مقلطين» (two dining rooms), «15 فصلاً»، «80 غرفة فندقية»، «170
 # سريرًا»، «14 مكتبًا»، «5 غرف عمليات»، «218 محلًا». A number from 11 up takes the singular
@@ -1392,6 +1394,69 @@ _BATH_PLURAL = re.compile(r"(?<![\w])[وب]?(?:حمامات|دورات\s+(?:ال
 _NOT_A_BATHROOM_AFTER = re.compile(r"^\s+(?:ال)?(?:سباحه|بخار|مغربي|تركي)")
 _QUALIFIED_BATH = re.compile(r"مشترك|خاص|ضيوف|ماستر|رئيسي")
 
+# «دورتا مياه للزوار إحداهما مهيأة» does not cap the building's WCs.
+# Only a direct qualifier identifies the users. «للزوار والموظفين»
+# gives a joint count and makes no claim about either group's share.
+# Mirrored in brief-program.mjs (wcUse, wcCounts).
+_VISITORS = r"زوار|ضيوف|عملاء|زبائن"
+_EMPLOYEES = r"موظفين|موظفات|عاملين|عاملات|عمال|طاقم"
+_WC_USER = r"(?:لل|ال|ل)?(?:(?P<visitor_wc>" + _VISITORS + r")|(?P<staff_wc>" + _EMPLOYEES + r"))(?!\w)"
+_WC_FOR = re.compile(r"[ \t]+" + _WC_USER)
+_WC_SHARED = re.compile(r"[ \t]*(?:و|او|/)[ \t]*" + _WC_USER)
+_WC_FOR_ACCESS = r"لذوي[ \t]+(?:ال)?(?:اعاقه|احتياجات[ \t]+(?:ال)?خاصه)"
+_WC_ACCESS = r"(?:(?:مهياه?|مهيئه?)(?:[ \t]+" + _WC_FOR_ACCESS + r")?|(?:مخصصه?[ \t]+)?" + _WC_FOR_ACCESS + r")"
+_WC_ONE = re.compile(r"[ \t]*[،,]?[ \t]*(?:احداهما|احداها|احدهما|احدها|من(?:[ \t]+ضمن)?ه(?:ا|ما)[ \t]+واحده?|واحده?[ \t]+منه(?:ا|ما))"
+                     r"[ \t]+" + _WC_ACCESS + r"(?!\w)")
+_WC_NOT_WANTED = re.compile(r"[ \t]+(?:غير|مو|مب|مش|ليستا|ليسا)[ \t]+(?:مطلوب|ضروري|لازم)ت?(?:ان|ين)(?!\w)")
+_WC_FAMILIES = {"visitor_wc", "staff_wc"}
+_WC_ACCESS_SHOWN = "، مطلوب تحديد واحدة مهيأة. يلزم فحص سهولة الوصول هندسيًا"
+
+
+def _wc_use(low, end):
+    user = _WC_FOR.match(low, end)
+    if user and not _WC_SHARED.match(low, user.end()):
+        access = _WC_ONE.match(low, user.end())
+        return user.lastgroup, (access or user).end(), bool(access)
+    return None
+
+
+def _wc_excluded(reader, start, stop):
+    # A following item can be optional independently («للزوار، ومخزن اختياري»).
+    after = re.split(r"[،,.;؛!؟?\n]|[ \t]+و(?=\w)", reader.low[stop:stop + 30], maxsplit=1)[0]
+    return (_NOT_NEEDED.match(after) or _LATER.match(after) or _WC_NOT_WANTED.match(after)
+            or re.search(r"(?<!\w)لم[ \t]+(?:اطلب|نطلب)[ \t]+$", reader.low[max(0, start - 16):start]))
+
+
+def _wc_counts(reader, level, groups):
+    """Keep a numbered audience separate from the whole and from the other audience.
+    Include its explicit counterpart («ودورة مياه للعاملين»), never an unqualified WC."""
+    low, uses = reader.low, {}
+
+    def keep(start, end, n, use):
+        family, stop, access = use
+        bound = _bound(low, start, stop) or _bound(low, start, end)
+        uses.setdefault(family, []).append((start, stop, n, bound, access))
+
+    for g in groups:
+        if g.wc:
+            keep(g.start, g.end, g.n, g.wc)
+    if not uses:
+        return
+    numbered = set(uses)
+    for m in _named(reader, level, _BATH_ONE, lambda m: not _not_the_buildings(reader, m.start(), m.end(), sized=False)):
+        use = _wc_use(low, m.end())
+        if use and use[0] not in numbered and not _definite(m.group("w")) and not _wc_excluded(reader, m.start(), use[1]):
+            keep(m.start(), m.end(), 1, use)
+    for family, items in uses.items():
+        if len({item[2] for item in items}) > 1:
+            reader.conflicts.append((family, level, [(a, b) for a, b, *_ in items]))
+            continue
+        start, end, n, bound, access = max(items, key=lambda item: item[4])
+        shown = "نحو %d" % n if bound == "about" else "%d على الأقل" % n if bound == "min" else str(n)
+        label = _PLURAL[family] + (" في " + _floor_name(level) if level is not None else "")
+        reader.add("stated_room_count", start, end, label, shown + (_WC_ACCESS_SHOWN if access else ""),
+                   n, family=family, level=level, bound=bound, accessible_one=access or None, marks=True)
+
 
 def _sentence_of(low, pos):
     start = max((m.end() for m in _SENTENCE.finditer(low, 0, pos)), default=0)
@@ -1436,8 +1501,9 @@ def _in_a_flat(low, start, end):
 
 
 class _Group:
-    def __init__(self, start, end, n, joined, qual):
+    def __init__(self, start, end, n, joined, qual, wc=None):
         self.start, self.end, self.n, self.joined, self.qual = start, end, n, joined, qual
+        self.wc = wc
 
 
 class _One:
@@ -1467,7 +1533,9 @@ def _groups(reader, family):
         for m in pattern.finditer(low):
             n = two or _count(m.group("n"))
             if n and not _not_the_buildings(reader, m.start(), m.end()):
-                out.append(_Group(m.start(), m.end(), n, m.group("p") == "و", _qual(low, m.end())))
+                use = _wc_use(low, m.end()) if family == "bathroom" else None
+                if not use or not _wc_excluded(reader, m.start(), use[1]):
+                    out.append(_Group(m.start(), m.end(), n, m.group("p") == "و", _qual(low, m.end()), use))
     if family == "bedroom":
         named = [m for m in _BED_ONE.finditer(low) if _bedroom_named(reader, m)]
         for m in _BED_BARE.finditer(low):
@@ -1514,6 +1582,8 @@ def _totals(reader):
                 continue
             by_level.setdefault(reader.level_at(g.start), []).append(g)
         for level, groups in by_level.items():
+            if family == "bathroom":
+                _wc_counts(reader, level, groups)
             found = read(reader, level, groups)
             if found is None:
                 continue
@@ -1653,10 +1723,16 @@ def _bedrooms(reader, level, groups):
 
 def _bathrooms(reader, level, groups):
     low = reader.low
-    counts = [g for g in groups if not (_QUALIFIED_BATH.search(g.qual) or _OTHER_QUAL.match(low[g.end:g.end + 30]))]
-    if not counts:
-        return None                      # «حمامين للضيوف» alone: not the building's total
-    said_total = [g for g in counts if _total_said(low, g)]
+    counts = [g for g in groups if not (g.wc or (_QUALIFIED_BATH.search(g.qual) and not _WC_FOR.match(low, g.end))
+                                        or _OTHER_QUAL.match(low[g.end:g.end + 30]))]
+    # A further unnamed WC still matters («دورتا مياه للزوار وحمام آخر»).
+    # It sets a minimum, never a ceiling on all the building's WCs.
+    partial = not counts
+    if partial:
+        if len(groups) != 1 or not groups[0].wc:
+            return None
+        counts = groups
+    said_total = [g for g in counts if not partial and _total_said(low, g)]
     if said_total:                       # «إجمالي الحمامات: 6»، «المجموع 6 حمامات»، «و6 دورات مياه بالمجموع»
         if len({g.n for g in said_total}) > 1:
             reader.conflicts.append(("bathroom", level, [(g.start, g.end) for g in said_total]))
@@ -1665,7 +1741,7 @@ def _bathrooms(reader, level, groups):
         return g.n, _bound(low, g.start, g.end), g.start, g.end
     # «حمامين … وثلاث حمامات»: the same count said twice, or the counts of two floors. The
     # larger is the least the brief asks for.
-    open_ = len(counts) > 1
+    open_ = partial or len(counts) > 1
     group = max(counts, key=lambda g: g.n)
     bound = next((b for b in (_bound(low, g.start, g.end) for g in counts) if b), None)
     # A count followed in its sentence by «منها …»، «بما فيها …»، «: …» holds what is named after it.
@@ -1683,6 +1759,8 @@ def _bathrooms(reader, level, groups):
     for m in _named(reader, level, _BATH_ONE, lambda m: not any(g.start <= m.start() < g.end for g in groups)
                     and not _NOT_A_BATHROOM_AFTER.match(low[m.end():m.end() + 12])
                     and not _not_the_buildings(reader, m.start(), m.end(), sized=False) and not held(m.start())):
+        if partial and _wc_use(low, m.end()):
+            continue  # The expressly named counterpart is checked independently.
         if _EACH_ROOM.search(low[max(_sentence_of(low, m.start())[0], m.start() - 28):m.start()]):
             open_ = True                 # «كل غرفة بحمام»: as many as the rooms
             continue
@@ -1690,6 +1768,8 @@ def _bathrooms(reader, level, groups):
         if how == "added":
             total, start, end = total + 1, min(start, m.start()), max(end, m.end())
         open_ = open_ or how == "open"
+    if partial and total == group.n:
+        return None
     open_ = open_ or bool(_named(reader, level, _BATH_PLURAL, lambda m: not any(
         g.start <= m.start() < g.end for g in groups) and not held(m.start()) and not reader.negated(m.start())))
     return total, bound or ("min" if open_ else None), start, end
@@ -2187,7 +2267,7 @@ def _named_rooms(reader):
 
 
 _EVERY_PATH_KEYS = {w["key"] for w in ROOM_WORDS["rooms"] + ROOM_WORDS["majlis"]} | {LIFT_SHAFT_KEY}
-_EVERY_PATH_FAMILIES = {c["family"] for c in ROOM_WORDS["counts"]}
+_EVERY_PATH_FAMILIES = {c["family"] for c in ROOM_WORDS["counts"]} | _WC_FAMILIES
 _BED_FAMILIES = {c["family"] for c in ROOM_WORDS["counts"] if c.get("beds")}
 COUNT_SHORT = "%s: طلبتَ %s%s، والمرسوم في التصميم %d من %d؛ ينقص %d."
 # Each inpatient, isolation or intensive-care room holds one bed, as acs_healthcare_program counts them.
@@ -3473,7 +3553,7 @@ def _shape_noun_after(tokens, bay):
     return None
 
 
-def _shape_ruled_out(reader, cs, start, end, to_new):
+def _shape_ruled_out(reader, cs, start, end, to_new, *, feature=False):
     """Whether the shape row [start, end) of the clause from ``cs`` is ruled out, as
     _Reader.negated reads it but over its own clause only («بدون قبو، مجلس دائري»
     asks for the round majlis), or in a list after the words that rule it out («بلا
@@ -3488,7 +3568,22 @@ def _shape_ruled_out(reader, cs, start, end, to_new):
         ghayr = at + before.index("غير", verb.start())
         if "\u0651" in reader.original(ghayr, ghayr + 3) or to_new:
             said = None                       # «غيّر المجلس إلى دائري»: the verb «غيّر»
-    return bool(said or _LATER.match(after) or _NOT_NEEDED.match(after) or _MADE_STRAIGHT.match(after)
+    # «قبة ودرج مستقيم» requests both. A straightening instruction
+    # concerns a shape only, never an unrelated preceding feature.
+    if feature:
+        if _EXCEPT_BEFORE.search(clause) or _FEATURE_INSTEAD.search(clause):
+            return True
+        if (_ONLY_BEFORE.search(clause) or _FEATURE_KEEP.search(clause)
+                or (said and _GAP_CHANGE.match(said.group("gap") or ""))):
+            return False
+        if _FEATURE_REMOVED.search(clause) or _FEATURE_LIST.search(clause) or _RULED_FILLED.search(clause):
+            return True
+        # Only the feature's own clause can postpone it. In «نافورة، وشلال
+        # مستقبلاً» the fountain still belongs to the present design.
+        cut = _SHAPE_CLAUSE.search(after)
+        if cut:
+            after = after[:cut.start()]
+    return bool(said or _LATER.match(after) or _NOT_NEEDED.match(after) or (not feature and _MADE_STRAIGHT.match(after))
                 or _SHAPE_LIST_NEGATED.search(clause) or _SHAPE_EN_NEGATED.search(clause)
                 or _SHAPE_WISH_NEGATED.search(clause))
 
@@ -3670,7 +3765,7 @@ def drawn_note(row, placed):
 # «مجلس بقبة»، «سقف جملون»، «صالة دبل هايت»، «مشربيات»، «سكاي لايت»، «درج على شكل L»: ACS
 # drew none of them and said nothing (owner rule: never drop a stated requirement
 # silently). Each is a row in the owner's own words (stated_unsupported), one per element
-# (the first mention not ruled out): before a run it is listed among what ACS will not do
+# (the first mention still requested after corrections): before a run it is listed among what ACS will not do
 # from his request, and after one the review says what was drawn instead in an advisory
 # note (FEATURE_CODE) that never blocks approval. The words are UNSUPPORTED_WORDS below;
 # the page reads the same list (brief-program.mjs statedFeatures, generated by
@@ -3682,13 +3777,22 @@ FEATURE_CODE = "STATED_FEATURE_NOT_DRAWN"
 # run, the result card and report.md): a shape drawn straight and an element not drawn.
 NOT_DONE_METRICS = (SHAPE_METRIC, FEATURE_METRIC)
 # Each pattern is read over plain() text, lower case: no tashkeel or tatweel, ة as ه, ى as
-# ي, every alef as ا, ASCII digits. It uses only groups, alternation, \s and letter classes,
-# so Python and the browser read it alike; _feature_patterns adds the joining letters (و ب
+# ي, every alef as ا, ASCII digits. Patterns use regex syntax shared by Python and JS.
+# _feature_patterns adds the joining letters (و ب
 # ف، ال، لل) and the word boundaries. "shown" is what the design does instead (the list
 # before a run, the result card, report.md); "note" ends the review's note. Curved and
 # angled shapes are _shapes'; what ACS draws (a pool, a garden, a mezzanine, a basement,
 # a sunken room, a court open to the sky) is not listed. Kept here, not in a data file, so
 # the designer's sandbox, which mounts this module alone, reads the same words.
+# A height needs a *room* as subject. A building «بارتفاع دورين» is a normal
+# two-storey building. Limit intervening words to room qualifiers, never a
+# free-text gap across a negation, a building name, a size or a second request.
+_TALL_ROOM = (r"(?:فراغ|سقف|صال(?:ه|ون)|بهو|مدخل|مجلس|استقبال|ردهه|قاعه|لوبي|اتريوم|غرفه)"
+              r"(?:\s+(?:ال)?(?:معيشه|جلوس|استقبال(?:يه?)?|عرض|طعام|مناسبات|احتفالات|محاضرات|متعدده\s+(?:ال)?اغراض"
+              r"|مفتوحه?|مغلقه?|رئيسيه?|داخليه?|وسطيه?|مركزيه?|عائليه?|كبيره?)){0,2}\s+")
+_ROOM_HEIGHT = _TALL_ROOM + r"(?:ب|ذو\s+|ذات\s+)?ارتفاع\s+(?:ال)?"
+_ROOF = r"(?:سقف|اسقف|سقوف)"
+_STAIR = r"(?:درج|سلم|سلالم|ادراج)"
 UNSUPPORTED_WORDS = (
     {
         "key": "dome",
@@ -3709,7 +3813,8 @@ UNSUPPORTED_WORDS = (
     {
         "key": "double_height",
         "name": "الفراغ بارتفاع دورين",
-        "ar": r"دبل\s*-?\s*ه(?:ا)?يت(?:س)?|ارتفاع\s+مزدوج|مزدوج(?:ه)?\s+(?:ال)?ارتفاع|فراغ(?:ات)?\s+مزدوج(?:ه)?|(?:فراغ|سقف|صال(?:ه|ون)|بهو|مدخل|مجلس|استقبال)\s+(?:ب|ذو\s+|ذات\s+)?ارتفاع\s+(?:ال)?(?:دورين|طابقين)",
+        "ar": (r"دبل\s*-?\s*ه(?:ا)?يت(?:س)?|ارتفاع\s+مزدوج|مزدوج(?:ه)?\s+(?:ال)?ارتفاع|فراغ(?:ات)?\s+مزدوج(?:ه)?|"
+               + _ROOM_HEIGHT + r"(?:دورين|طابقين|2\s+(?:ادوار|طوابق))"),
         "en": r"double[\s-]+(?:height|volume)|open\s+to\s+below",
         "shown": "يُرسم كل دور بسقفه — الفراغ بارتفاع دورين غير مدعوم بعد",
         "note": "ولا يرسم ACS بعد فراغًا بارتفاع دورين، فرُسم لكل دور سقفه.",
@@ -3725,18 +3830,188 @@ UNSUPPORTED_WORDS = (
     {
         "key": "glass_roof",
         "name": "السقف الزجاجي",
-        "ar": r"(?:سقف|اسقف|سقوف)\s+(?:من\s+)?(?:ال)?(?:زجاجي(?:ه)?|زجاج|شفاف(?:ه)?)|سكاي\s*-?\s*لايت(?:س)?",
+        "ar": (_ROOF + r"\s+(?:من\s+)?(?:ال)?(?:زجاجي(?:ه)?|زجاج|شفاف(?:ه)?)|سكاي\s*-?\s*لايت(?:س)?"
+               r"|مسقوفه?\s+ب(?:ال)?زجاج|تسقيف\s+(?:ب)?(?:ال)?زجاجي?"),
         "en": r"skylights?|roof\s*lights?|(?:glass|glazed)\s+roofs?",
-        "shown": "يُرسم السقف مصمتًا — السقف الزجاجي غير مدعوم بعد",
-        "note": "ولا يرسم ACS بعد سقفًا زجاجيًا أو فتحة في السقف، فرُسم السقف مصمتًا.",
+        "shown": "تظهر الأسقف دون تزجيج، فالسقف الزجاجي غير مدعوم",
+        "note": "ولا يظهر تزجيج السقف في النموذج.",
     },
     {
         "key": "stair_form",
         "name": "شكل الدرج",
-        "ar": r"(?:درج|سلم)\s+(?:(?:علي\s+)?(?:شكل\s+)?(?:حرف\s+)?l|مستقيم|بقلبه\s+واحده|بمشوار\s+واحد)",
-        "en": r"l[\s-]?shaped\s+stair(?:s|case|cases|way|ways)?|straight(?:[\s-]run)?\s+stair(?:s|case|cases|way|ways)?|single[\s-]flight\s+stair(?:s|case|cases)?",
+        "ar": (_STAIR + r"\s+(?:(?:علي\s+)?(?:شكل\s+)?(?:حرف\s+)?l|مستقيم|بقلبه\s+واحده|بمشوار\s+واحد"
+               r"|(?:(?:ال)?(?:خشبي|رخامي?|معدني|حديدي?|زجاجي|خرساني|داخلي|خارجي)ه?\s+)?(?:ال)?(?:معلق|طائر|طاير|كابولي)ه?)"),
+        "en": (r"(?:l[\s-]?shaped|straight(?:[\s-]run)?|single[\s-]flight|floating|suspended|cantilevered)"
+               r"\s+stair(?:s|case|cases|way|ways)?"),
         "shown": "يُرسم درج بقلبتين متعاكستين — شكل الدرج المطلوب غير مدعوم بعد",
         "note": "ويرسم ACS حاليًا الدرج بقلبتين متعاكستين فقط، فرُسم الدرج كذلك.",
+    },
+    {
+        "key": "interstorey_void",
+        "name": "الفراغ المفتوح بين الأدوار",
+        "ar": (_ROOM_HEIGHT + r"(?:(?:[3-9]|[1-9][0-9]|ثلاثه?|اربعه?|خمسه?|سته?|سبعه?|ثمانيه?|تسعه?|عشره?|عده)\s+"
+               r"(?:ادوار|طوابق|دورا?|طابقا?))|" + _TALL_ROOM + r"بكامل\s+الارتفاع"
+               # The model already cuts service openings for stairs and lifts.
+               r"|(?:فراغ(?:ات)?\s+(?:(?:ال)?(?:مفتوحه?|راسيه?)\s+)?|فتح(?:ه|ات)\s+(?:ال)?(?:كبيره|واسعه)\s+)"
+               r"بين\s+(?:ال)?(?:ادوار|طوابق)(?!\s+ل(?:ل)?(?:درج|سلم|مصعد|سلالم|مصاعد|منور|مناور))"),
+        "en": r"triple[\s-]+(?:height|volume)|(?:multi|three|four)[\s-]*stor(?:e?y|ied)\s+(?:void|atrium|lobby|hall)",
+        "shown": "يظهر كل دور على حدة، وفتح الفراغ بين الأدوار غير مدعوم",
+        "note": "ويظهر كل دور على حدة دون فتح الفراغ المطلوب بين الأدوار.",
+    },
+    {
+        "key": "roof_window",
+        "name": "الفتحات السقفية",
+        "ar": (r"(?:فتحه|فتحات|نافذه|نوافذ|شباك|شبابيك|كوه|كوات)\s+(?:ال)?سقفيه?"
+               r"|(?:نافذه|نوافذ|شباك|شبابيك|كوه|كوات|فتح(?:ات|ه)\s+(?:ال)?اضاءه)\s+"
+               r"(?:في\s+|ب)(?:ال)?" + _ROOF),
+        "en": r"roof[\s-]+(?:windows?|openings?)|sky[\s-]+lights?",
+        "shown": "الفتحة السقفية غير مدعومة. يمكنك طلب منور مفتوح للسماء إن ناسبك",
+        "note": "ولا تظهر فتحات الإضاءة السقفية في النموذج.",
+    },
+    {
+        "key": "folded_roof",
+        "name": "السقف المطوي أو المنحوت",
+        "ar": (_ROOF + r"\s+(?:(?:ال)?(?:معدني|خرساني|المنيوم|الومنيوم)ه?\s+)?(?:ال)?(?:منشاري|مطوي|منحوت|متموج)ه?"),
+        "en": r"(?:saw[\s-]?tooth|folded(?:[\s-]plate)?|sculpted|undulating)\s+roofs?",
+        "shown": "يظهر السقف مستويًا، وتشكيل السقف المطلوب غير مدعوم",
+        "note": "ويظهر السقف مستويًا دون الطيّات أو التشكيل المطلوب.",
+    },
+    # The designer draws a plain canopy with posts. A carport, a porch and
+    # ordinary shade remain available. Only the requested detail is missing.
+    {
+        "key": "pergola",
+        "name": "البرجولة",
+        "ar": r"(?:برجول|برغول|بيرجول|بيرغول)(?:ه|ا|ات)",
+        "en": r"pergolas?",
+        "shown": "عوارض البرجولة المتباعدة غير مدعومة. يمكنك طلب مظلة بسيطة إن ناسبتك",
+        "note": "ولا تظهر عوارض البرجولة المتباعدة في النموذج.",
+    },
+    {
+        "key": "tensile_shade",
+        "name": "المظلات والأسقف القماشية",
+        "ar": (r"(?:مظله|مظلات|سقف|اسقف|سقوف)\s+(?:من\s+)?(?:ال)?(?:شد|شديه?|مشدوده?|قماش(?:يه?)?(?:\s+مشدوده?)?)"
+               r"|اشرعه\s+(?:ال)?تظليل"),
+        "en": r"(?:tensile|tensioned|fabric|membrane)\s+(?:canop(?:y|ies)|roofs?)|shade\s+sails?",
+        "shown": "تشكيل القماش المشدود غير مدعوم. يمكنك طلب غطاء مستوٍ إن ناسبك",
+        "note": "ولا يظهر شكل القماش المشدود أو تفاصيل تثبيته.",
+    },
+    {
+        "key": "sun_breaker",
+        "name": "كاسرات الشمس",
+        "ar": r"(?:كاسر|كواسر|كاسرات)\s+(?:ال)?شمس|شرائح\s+(?:ال)?تظليل",
+        "en": r"brise[\s-]soleil|solar\s+(?:fins?|louvers?|louvres?)",
+        "shown": "تظهر الواجهة دون شرائح التظليل، فتفصيل كاسرات الشمس غير مدعوم",
+        "note": "ولا تظهر شرائح كاسرات الشمس على الواجهة.",
+    },
+    {
+        "key": "escalator",
+        "name": "السلم الكهربائي",
+        "ar": _STAIR + r"\s+(?:ال)?(?:كهربائي|متحرك)ه?",
+        "en": r"escalators?|moving\s+staircases?",
+        "shown": "يتوفر الدرج الثابت، والسلم الكهربائي غير مدعوم",
+        "note": "ويقتصر النموذج على السلالم الثابتة.",
+    },
+    {
+        "key": "moving_partition",
+        "name": "القواطع المتحركة",
+        "ar": (r"(?:جدار|جدران|حائط|حوائط|قاطع|قواطع|فاصل|فواصل)\s+"
+               r"(?:(?:ال)?(?:زجاجي|خشبي|صوتي|داخلي)ه?\s+)?(?:ال)?(?:متحركه?|قابله?\s+للطي|منزلقه?)"),
+        "en": r"(?:move?able|operable|sliding|folding)\s+(?:glass\s+)?(?:partitions?|walls?)",
+        "shown": "يظهر تقسيم ثابت للغرف، وتحريك القواطع وطيّها غير مدعوم",
+        "note": "ويظهر تقسيم الغرف في وضع واحد دون تحريك القواطع أو طيّها.",
+    },
+    {
+        "key": "tiered_seating",
+        "name": "المقاعد المتدرجة",
+        "ar": (r"(?:مقاعد|جلسات|صفوف\s+(?:ال)?مقاعد)\s+(?:ال)?(?:مدرجه|متدرجه)"
+               r"|مدرج(?:ات)?\s+(?:ال)?(?:جلوس|جمهور|متفرجين)"),
+        "en": r"(?:tiered|raked|stadium)\s+seating|bleachers",
+        "shown": "يمكن تخصيص مساحة للجلوس، وتدرّج ارتفاع صفوف المقاعد غير مدعوم",
+        "note": "ولا يظهر تدرّج ارتفاع صفوف المقاعد في النموذج.",
+    },
+    # Colour alone («جدار أخضر»، «طلاء السطح أخضر») is not a planting request.
+    {
+        "key": "green_roof",
+        "name": "السطح المزروع",
+        "ar": (r"(?:سطح|اسطح|سطوح|سقف|اسقف)\s+(?:(?:ال)?(?:اخضر|خضراء)\s+)?(?:ال)?(?:مزروع|مشجر|نباتي)ه?"
+               r"|زراعه\s+(?:ال)?(?:سطح|اسطح|سطوح)"),
+        "en": r"(?:planted|vegetated|living)\s+roofs?|green\s+roof\s+systems?",
+        "shown": "يظهر السطح، وتمثيل طبقات الزراعة فوقه غير مدعوم",
+        "note": "ولا تظهر طبقات الزراعة فوق السطح.",
+    },
+    {
+        "key": "living_wall",
+        "name": "الحديقة العمودية",
+        "ar": (r"(?:جدار|جدران|حائط|حوائط|واجهه|واجهات)\s+(?:(?:ال)?(?:اخضر|خضراء)\s+)?(?:ال)?(?:نباتي|مزروع)ه?"
+               r"|(?:حديقه|حدائق)\s+(?:ال)?(?:عموديه|راسيه)"),
+        "en": r"living\s+walls?|vertical\s+gardens?",
+        "shown": "يظهر الجدار، وتغطيته بالنباتات الحيّة غير مدعومة",
+        "note": "ولا تظهر الزراعة العمودية على الجدار.",
+    },
+    # Site drawings use one ground level. Access ramps and individual steps
+    # have their own rise and run (acs_site_features) and are supported.
+    {
+        "key": "site_slope",
+        "name": "انحدار الأرض",
+        "ar": (r"(?:ارض|قطعه|قطعه\s+الارض|تضاريس|موقع)\s+(?:(?:صخريه?|مرتفعه?|فيها?|ذات|ذو)\s+){0,2}"
+               r"(?:ال)?(?:منحدره?|انحدار|فرق\s+(?:ال)?مناسيب)"
+               r"|(?:انحدار|فرق\s+(?:ال)?مناسيب)\s+(?:في\s+)?(?:ال)?(?:ارض|موقع|تضاريس)"),
+        "en": r"(?:sloping|sloped|steep|hilly)\s+(?:plots?|sites?|land|terrain)|(?:site|terrain)\s+slope",
+        "shown": "تظهر الأرض مستوية. تمثيل الانحدار غير مدعوم، فراجع المناسيب مع مسّاح",
+        "note": "وتظهر الأرض بمنسوب واحد، فتحتاج مناسيب الموقع إلى مراجعة مسّاح.",
+    },
+    {
+        "key": "earth_berm",
+        "name": "الساتر الترابي",
+        "ar": r"(?:ساتر|سواتر)\s+(?:ال)?ترابيه?",
+        "en": r"earth(?:en)?\s+berms?",
+        "shown": "تظهر الأرض مستوية، وتشكيل السواتر الترابية غير مدعوم",
+        "note": "ولا يظهر تشكيل الساتر الترابي في الموقع.",
+    },
+    # Decorative water jets and cascades are not plain swimming pools.
+    {
+        "key": "fountain",
+        "name": "النافورة",
+        "ar": r"نافوره|نافورت(?:ان|ين)|نوافير",
+        "en": r"(?:ornamental|decorative|garden|outdoor)\s+fountains?",
+        "shown": "يظهر الموقع دون نافورة، فرسم نوافير الزينة غير مدعوم",
+        "note": "ولا تظهر نوافير الزينة في الموقع.",
+    },
+    {
+        "key": "waterfall",
+        "name": "الشلال",
+        "ar": r"شلال(?:ا|ات|ان|ين)?",
+        "en": r"waterfalls?",
+        "shown": "رسم الشلال غير مدعوم. يمكنك إبقاء المسبح أو الحديقة ضمن طلبك",
+        "note": "ولا يظهر الشلال في النموذج.",
+    },
+    {
+        "key": "footbridge",
+        "name": "جسر المشاة",
+        "ar": r"(?:جسر|جسور|كوبري)\s+(?:(?:ال)?(?:زجاجي|معلق|معدني)ه?\s+)?(?:ال|لل)?مشاه",
+        "en": r"foot[\s-]?bridges?|pedestrian\s+bridges?|sky[\s-]?bridges?",
+        "shown": "تتوفر ممرات أرضية، وجسر المشاة المرتفع غير مدعوم",
+        "note": "ولا يظهر جسر المشاة المرتفع في النموذج.",
+    },
+    # The engineering layers retain supplied elements. They do not calculate
+    # reinforcement, size services or produce construction documents.
+    {
+        "key": "structural_design",
+        "name": "التصميم الإنشائي",
+        "ar": (r"(?:تصميم|تحليل|حسابات|مخطط(?:ات)?|رسومات)\s+(?:ال)?انشائيه?"
+               r"|(?:تفاصيل|مخطط|مخططات|حساب)\s+(?:ال)?تسليح|حساب\s+(?:ال)?احمال\s+(?:ال)?انشائيه"),
+        "en": r"structural\s+(?:design|analysis|calculations|drawings|plans)|reinforcement\s+(?:drawings|details)",
+        "shown": "المخطط معماري مبدئي. حساب التسليح غير مدعوم، فاستعن بمهندس إنشائي",
+        "note": "ويحتاج التصميم الإنشائي والتسليح إلى مهندس إنشائي.",
+    },
+    {
+        "key": "services_design",
+        "name": "مخططات التمديدات",
+        "ar": (r"(?:مخطط|مخططات|رسومات|تصميم)\s+(?:ال)?(?:كهربائيه?|ميكانيكيه?|كهرباء|سباكه|تكييف|تمديدات)"
+               r"|حساب\s+(?:ال)?احمال\s+(?:ال)?(?:كهربائيه|حراريه)"),
+        "en": r"(?:electrical|plumbing|hvac|mep)\s+(?:design|drawings|plans|load\s+calculations)",
+        "shown": "تصميم شبكات الخدمات غير مدعوم. راجع المخطط المعماري مع مهندس مختص",
+        "note": "وتحتاج مخططات التمديدات وحساب الأحمال إلى مهندس مختص.",
     },
 )
 
@@ -3745,7 +4020,7 @@ def _feature_patterns():
     out = []
     for feature in UNSUPPORTED_WORDS:
         # «بقبة»، «والقبة»، «للقبة»: the joining letters before it are not his element's words.
-        ar = re.compile(r"(?<![\w])(?:[وبف]|لل)?(?P<w>(?:ال)?(?:" + feature["ar"] + r"))(?![\w])")
+        ar = re.compile(r"(?<![\w])[وف]?(?:ب|لل)?(?P<w>(?:ال)?(?:" + feature["ar"] + r"))(?![\w])")
         en = re.compile(r"(?<![\w-])(?P<w>" + feature["en"] + r")(?![\w-])")
         out.append((feature, ar, en))
     return tuple(out)
@@ -3756,27 +4031,56 @@ FEATURE_BY_KEY = {f["key"]: f for f, _, _ in FEATURES}
 
 
 # «احذف القبة»، «remove the skylight»: the element named to be taken away is not asked for.
-_FEATURE_REMOVED = re.compile(r"(?:^|[\s،.؛])[وف]?(?:احذف|ازل|الغ|شيل|remove|delete|drop)\s+(?:\S+\s+)?$")
+_FEATURE_REMOVED = re.compile(r"(?:^|\s)[وف]?(?:احذف|ازل|الغ|الغي|شيل|remove|delete|drop)\s+(?:(?:لي|لنا|the|a|an)\s+)?$")
+_FEATURE_INSTEAD = re.compile(r"(?:^|\s)(?:بدل(?:ا)?(?:\s+من)?|بدال|عوضا?\s+عن|باستثناء|instead\s+of|rather\s+than|except)\s+(?:(?:the|a|an)\s+)?$")
+_FEATURE_LIST = re.compile(r"(?:^|\s)(?:" + NEGATION + r"|دون|never|avoid|nor|do\s+not|don't|dont)\s+"
+                           r"(?:\S+\s+){1,10}(?:او|ولا|or|nor)\s+(?:(?:a|an|the)\s+)?$")
+_FEATURE_KEEP = re.compile(r"(?:^|\s)(?:do\s+not|don't|dont|never)\s+(?:remove|delete|drop)\s+(?:the\s+)?$")
+# A new affirmative request ends the reach of «ما نبي» or «no». Keep
+# «لا تضف» and «do not add» intact. An explicit retraction cancels only
+# the same unqualified item, never one ruled out in a different location.
+_FEATURE_NEW = re.compile(r"(?:^|\s)(?:و?(?:لكن|بل|بس|اضف|ضيف)|و" + TAIL_NEW + r"|but|however|instead\s+add)\s+")
+_FEATURE_CORRECTION = re.compile(r"(?:^|\s)(?:و?(?:لكن|بل|بس|ثم)|but|however)\s+(?:" + NEGATION
+                                 + r"|دون)\s+(?:(?:اريد|نريد|a|an|the)\s+)?$")
+_FEATURE_END = re.compile(r"\s*(?:$|[،,؛;:\n!؟?().])")
 
 
 def _features(reader):
     """One row per element of UNSUPPORTED_WORDS the brief asks for."""
     low = reader.low
-    after_cut = [m.end() for m in _SHAPE_CLAUSE.finditer(low)]
-    clause_start = lambda at: next((p for p in reversed(after_cut) if p <= at), 0)
+    heads = _list_heads(low)
+    after_cut = sorted(m.end() for cut in (_SHAPE_CLAUSE, _FEATURE_NEW) for m in cut.finditer(low))
     first = []
     for feature, ar, en in FEATURES:
         found = sorted(list(ar.finditer(low)) + list(en.finditer(low)), key=lambda m: m.start())
+        selected = None
+        next_cut = 0
         for m in found:
-            cs = clause_start(m.start())
-            if (_shape_ruled_out(reader, cs, m.start(), m.end(), False)
-                    or _FEATURE_REMOVED.search(low[max(cs, m.start() - 24):m.start()])):
-                continue
             start, end = m.start("w"), m.end("w")
-            label = reader.brief[reader.where[start]:reader.through_marks(reader.where[end - 1] + 1)].strip()
-            if label:
-                first.append((start, end, label, feature))
-                break
+            # Mentions are in source order. Advance through each clause once
+            # and re-read a repeated item only for an explicit cancellation.
+            while next_cut < len(after_cut) and after_cut[next_cut] <= m.start():
+                next_cut += 1
+            cs = max(after_cut[next_cut - 1] if next_cut else 0, m.start() - 128)
+            if selected:
+                if not _FEATURE_END.match(low, end):
+                    continue
+                if low[start:end].removeprefix("ال") != low[selected[0]:selected[1]].removeprefix("ال"):
+                    continue
+                if not (_FEATURE_REMOVED.search(low[cs:m.start()])
+                        or _FEATURE_CORRECTION.search(low[max(0, m.start() - 48):m.start()])):
+                    continue
+            if any(a <= m.start() < b for _, a, b in heads):
+                continue
+            if _shape_ruled_out(reader, cs, m.start(), end, False, feature=True):
+                selected = None
+                continue
+            if not selected:
+                label = reader.brief[reader.where[start]:reader.through_marks(reader.where[end - 1] + 1)].strip()
+                if label:
+                    selected = (start, end, label, feature)
+        if selected:
+            first.append(selected)
     for start, end, label, feature in sorted(first, key=lambda f: f[0]):   # in the order he wrote them
         reader.add(FEATURE_METRIC, start, end, label, feature["shown"], feature["key"], marks=True)
 
@@ -3808,6 +4112,38 @@ _UNREAD_WORDS = 4
 _UNREAD_AFTER_NUMBER = re.compile(r"^.*[0-9\u0660-\u0669\u06f0-\u06f9](?:\s*(?:م²|م2|م(?:تر)?)(?!\w))?", re.S)
 
 
+# A dimension decision repeats the owner's opening size as a separate,
+# labelled answer. Only the answer normally has a requirement source span.
+_OPENING_SIZE = re.compile(
+    r"\s*(?:(?:ابي|ابغي|اريد|احتاج|صمم|تصميم)\s+(?:لي\s+)?)?"
+    r"(?:(?:ال)?(?:فيل{1,2}ا|فله|بيت|منزل|عماره(?:\s+سكنيه)?|مستودع|مبني)\s+)?"
+    r"(?:ب?مساح(?:ه|تها|ته)\s+)?"
+    r"(" + NUM + r")" + _BY + r"(" + NUM + r")(?:\s*م(?:تر)?)?\s*")
+
+
+def _answered_plot(brief, extracted):
+    """Return the exact first size covered by a *reviewed* plot answer."""
+    if "نطاق القياس:" not in brief:
+        return None
+    from acs_brief_frame import measurement
+    choice = measurement(brief)
+    if not choice or choice[0] != "الأرض":
+        return None
+    sides = [float(v) for v in choice[1:]]
+    start = brief.index("نطاق القياس:")
+    if not all(2 <= side <= 200 for side in sides) or not any(
+            r.get("metric") == "stated_plot_m" and r.get("sides") == sides
+            and r.get("source_span", {}).get("start", -1) >= start for r in extracted):
+        return None
+    clause = _UNREAD_CLAUSE.match(brief)
+    if not clause or clause.end() > start:
+        return None
+    match = _OPENING_SIZE.fullmatch(plain(clause.group()))
+    if match and [float(v) for v in match.groups()] == sides:
+        return clause.span()
+    return None
+
+
 def unread_items(brief, rows=()):
     """The sizes and areas of ``brief`` no row of ``rows`` read: [{"label", "shown", "unread"}], in
     the order he wrote them, at most UNREAD_LISTED. ``label`` is his words: up to four words
@@ -3819,10 +4155,14 @@ def unread_items(brief, rows=()):
         return []
     rows = [r for r in rows if isinstance(r, dict)] if isinstance(rows, (list, tuple)) else []
     # What the reader reads is read, held by the rows given or another way (a quick run's table).
-    rows = rows + extract(brief)
+    extracted = extract(brief)
+    rows = rows + extracted
     spans = [(r["source_span"].get("start"), r["source_span"].get("end")) for r in rows
              if isinstance(r.get("source_span"), dict)]
     spans = [(s, e) for s, e in spans if isinstance(s, int) and isinstance(e, int)]
+    answered = _answered_plot(brief, extracted)
+    if answered:
+        spans.append(answered)
     plot_held = any(r.get("metric") in ("stated_plot_m", "site_width_m", "site_depth_m") for r in rows)
     out, seen = [], set()
     for clause in _UNREAD_CLAUSE.finditer(brief):
@@ -4330,8 +4670,16 @@ def _stalls(model):
 def _pools(model):
     import acs_site_features as SITE
     out = [f["rect"] for f in SITE.site_plan(model.get("site")) if f.get("kind") == "pool"]
-    out += [_rect(r) for _, r in _rooms(model) if _role(r) in ("pool", "swimming_pool")
-            or re.search(r"(?<![\w])(?:ال)?مسبح(?![\w])", plain(_name(r))) and not re.search(r"حمام|دور", plain(_name(r)))]
+    # «صالة مطلة على المسبح» and «سطح المسبح» describe a view or an
+    # adjacent surface. Their dimensions cannot fulfil a requested pool size.
+    for _, room in _rooms(model):
+        role = _role(room)
+        if role in ("pool", "swimming_pool"):
+            out.append(_rect(room))
+        elif role in _UNNAMED_ROLES:
+            name = plain(_name(room)).strip()
+            if re.match(r"(?:ال)?مسبح(?!\w)", name) and not re.search(r"حمام|دور", name):
+                out.append(_rect(room))
     return [r for r in out if r]
 
 
@@ -4559,6 +4907,55 @@ def _mandatory_clearance(model, brief):
     return local or bool(mandatory)
 
 
+_WC_VISITOR_NAME = re.compile(r"(?<!\w)(?:و?(?:ال|لل|ل)?(?:" + _VISITORS + r")|visitors?|guests?|customers?|public)(?!\w)")
+_WC_STAFF_NAME = re.compile(r"(?<!\w)(?:و?(?:ال|لل|ل)?(?:" + _EMPLOYEES + r")|staff|employees?)(?!\w)")
+_WC_DESIGNATION = re.compile(r"(?<!\w)(?:(?:ال)?" + _WC_ACCESS + r"|accessible)(?!\w)")
+_WC_DENIAL = r"(?:ل?غير|ليست?|لا|بدون|مو|مب|مش|ما[ \t]*ه[وي])"
+_WC_UNCONFIRMED = re.compile(r"[؟?]|(?<!\w)(?:" + _WC_DENIAL + r"|جزئي\S*|ربما|مقترح\S*|مستقبل\S*|لاحق\S*|"
+                             r"not|non|inaccessible|partial(?:ly)?|proposed|future)(?!\w)")
+_WC_EXCLUDES = re.compile(r"(?<!\w)" + _WC_DENIAL + r"[ \t]+(?:مخصصه?[ \t]+)?" + _WC_USER)
+
+
+def _wc_description(room):
+    """What a WC is expressly labelled for, never inferred from IDs, size or position.
+    A conflicting label is no evidence for either count. A designation is not proof
+    of an accessible route, clear door width or turning space."""
+    name = plain(room["name"]) if isinstance(room.get("name"), str) else ""
+    role = _role(room)
+    visitors = role in ("public_toilet", "guest_wc", "guest_toilet") or bool(_WC_VISITOR_NAME.search(name))
+    staff = role in ("staff", "toilet_staff", "staff_toilet") or bool(_WC_STAFF_NAME.search(name))
+    if visitors == staff or _WC_EXCLUDES.search(name) or role in ("ensuite", "toilet_students"):
+        return None, False
+    designated = role in ("toilet_accessible", "accessible_toilet") or bool(_WC_DESIGNATION.search(name))
+    return ("visitor_wc" if visitors else "staff_wc"), designated and not _WC_UNCONFIRMED.search(name)
+
+
+def _measure_wc(model, row, level):
+    expected, family, bound = row["expected"], row["family"], row.get("bound")
+    assignments = [_wc_description(r) for _, r in _rooms(model, level) if in_family(r, "bathroom")]
+    matching = [designated for audience, designated in assignments if audience == family]
+    actual = len(matching)
+    where = " في " + _floor_name(level) if level is not None else ""
+    text = "%s%s" % (_PLURAL[family], where)
+    designated = row.get("accessible_one") is True
+    if actual != expected and not (bound == "min" and actual > expected):
+        want = "نحو %d" % expected if bound == "about" else "%d على الأقل" % expected if bound == "min" else str(expected)
+        text += "، طلبتَ %s، والمحدد في التصميم %d." % (want, actual)
+        if bound != "about":
+            if designated and not any(matching):
+                text += " لم تُحدَّد بينها دورة مياه مهيأة."
+            return "mismatch", text + " راجع العدد وتسمية كل دورة مياه حسب مستخدميها.", None if designated else actual
+    else:
+        text += " في التصميم %d." % actual
+    if designated:
+        if not any(matching):
+            return "mismatch", text + " لم تُحدَّد بينها دورة مياه مهيأة. حدّدها في التصميم وراجع سهولة الوصول.", None
+        return "note", text + " وُصفت إحداها بأنها مهيأة. التسمية لا تثبت المطابقة. راجع مسار الوصول وعرض الباب ومساحة الدوران مع مختص.", actual
+    if bound == "about" and actual != expected:
+        return "note", text + " راجع العدد مع المصمم.", actual
+    return "ok", "", actual
+
+
 def _measure(model, row, used, brief):
     """(state, message, design value): state is "ok", "mismatch" or "note"."""
     metric, expected = row.get("metric"), row.get("expected")
@@ -4608,6 +5005,8 @@ def _measure(model, row, used, brief):
             row.get("label"), want, where,
             _listing([r for r in candidates if r not in fits] or candidates, model, basis)), None
     if metric == "stated_room_count":
+        if row.get("family") in _WC_FAMILIES:
+            return _measure_wc(model, row, level)
         if row.get("family") in FAMILIES:
             # «مطبخ رئيسي ومطبخ خارجي»: the outdoor kitchen drawn as one is one of them (_named_kitchens).
             kin = [row["family"]] + [f for f in row.get("also") or () if isinstance(f, str) and f in FAMILIES]
@@ -5177,6 +5576,8 @@ def _changes(new, row):
     use it states («اجعلها 3 للاستلام و1 للشحن» of four docks)."""
     if _value_of(new) != _value_of(row):
         return True
+    if row.get("family") in _WC_FAMILIES and new.get("accessible_one") and not row.get("accessible_one"):
+        return True
     if row.get("metric") == "stated_room_size_m" and new.get("basis_said"):
         return new.get("basis", "clear") != (row.get("basis") if row.get("basis") in BASIS_AR else "clear")
     return row.get("metric") == "stated_dock_count" and bool(dock_uses(new)) and dock_uses(new) != dock_uses(row)
@@ -5597,6 +5998,12 @@ def follow_chat_request(before, candidate, brief, requirements, text):
                 shown_now = new.get("shown")
                 if row.get("metric") == "stated_room_size_m":
                     row = dict(row, basis=new.get("basis", "clear"))
+                elif row.get("family") in _WC_FAMILIES:
+                    # A change of count does not waive an existing accessibility request.
+                    if new.get("accessible_one"):
+                        row = dict(row, accessible_one=True)
+                    elif row.get("accessible_one"):
+                        shown_now += _WC_ACCESS_SHOWN
         elif not found and changing and _count_named(row, low, adding):
             try:
                 was, now = _design_count(before, row), _design_count(candidate, row)

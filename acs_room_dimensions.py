@@ -312,11 +312,13 @@ def clear_sizes(model, thickness=None):
     return out
 
 
-def clear_room_size(room, model, rooms=None, thickness=None):
+def clear_room_size(room, model, rooms=None, thickness=None, *, _walls_by_template=None):
     """(clear w, clear d) of one room of ``model``: between the finished inside
     faces of its walls, from the model's wall thicknesses, walled as the sheets
     wall it. ``rooms``: the room's floor when the caller has it (else the
-    template holding the room; a room in none is measured by its own walls)."""
+    template holding the room; a room in none is measured by its own walls).
+    A read-only pass over one model can supply an initially empty dictionary
+    for the shared wall classifications. Never retain it across edits."""
     floors = model.get("floors") if isinstance(model.get("floors"), dict) else {}
     template = next((name for name, floor in floors.items() if isinstance(floor, dict)
                      and isinstance(floor.get("rooms"), list) and (rooms is None or floor["rooms"] is rooms)
@@ -325,8 +327,14 @@ def clear_room_size(room, model, rooms=None, thickness=None):
         template = next((name for name, floor in floors.items() if isinstance(floor, dict) and any(
             isinstance(r, dict) and r.get("id") == room.get("id") for r in floor.get("rooms") or [])), None)
     if template is not None:
-        level = next((lv for t, lv in _templates(model) if t == template), {"template": template})
-        walls = floor_walls(model, template, level).get(room.get("id"))
+        if _walls_by_template is not None and template in _walls_by_template:
+            floor_map = _walls_by_template[template]
+        else:
+            level = next((lv for t, lv in _templates(model) if t == template), {"template": template})
+            floor_map = floor_walls(model, template, level)
+            if _walls_by_template is not None:
+                _walls_by_template[template] = floor_map
+        walls = floor_map.get(room.get("id"))
     else:
         walls = None
     if walls is None:

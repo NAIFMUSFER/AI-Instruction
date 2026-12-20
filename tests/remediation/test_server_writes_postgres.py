@@ -36,7 +36,7 @@ q = M.quote
 
 
 @contextmanager
-def cluster():
+def cluster(*, include_psql=False):
     binary, owner = M.bindir(), M.cluster_owner()
     run_as = {} if owner is None else {"user": owner.pw_uid, "group": owner.pw_gid, "extra_groups": []}
     user = pwd.getpwuid(os.geteuid()).pw_name if owner is None else owner.pw_name
@@ -68,7 +68,9 @@ def cluster():
                            key=lambda p: (0, M.EARLY.index(p.name)) if p.name in M.EARLY else (1, p.name))
             query("\n".join(migration.read_text() for migration in files))
             print("PASS applied all", len(files), "migrations to private Unix socket PostgreSQL")
-            yield query
+            # A few admission tests need a second transaction held open at
+            # an exact statement boundary. Use the same private socket.
+            yield (query, cmd) if include_psql else query
         finally:
             subprocess.run(ctl + ["-m", "fast", "stop"], **opts)
 
@@ -78,7 +80,8 @@ def store_for(query, actor):
         assert method == "POST" and KEY not in url and KEY not in str(headers)
         assert headers["Authorization"] == "Bearer synthetic"
         name = url.split("/")[-1]
-        assert name in {"acs_server_start_job", "acs_server_patch_job", "acs_server_plan_write"}
+        assert name in {"acs_server_start_job", "acs_server_patch_job", "acs_server_plan_write",
+                        "acs_server_design_usage"}
         payload = json.loads(body)
         assert all(k.startswith("p_") and k.replace("_", "").isalpha() for k in payload)
 

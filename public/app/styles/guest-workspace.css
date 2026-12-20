@@ -408,7 +408,9 @@ body.acs-guest-fallback-active::after{display:none!important}
   --inspection-primary:#234e40;
 }
 /* Room card: sits over a corner of the 3D view; the building stays visible. */
-#guestRoomCard { position:fixed; z-index:26; inset-block-end:16px; inset-inline-end:376px; width:min(320px, calc(100% - 32px)); max-height:42vh; max-height:42dvh; overflow-y:auto; box-sizing:border-box; padding:12px 14px; border:1px solid var(--inspection-border); border-radius:12px; background:var(--inspection-sheet); color:var(--inspection-text); font:14px/1.5 system-ui,sans-serif; box-shadow:0 7px 22px var(--inspection-shadow); }
+/* Paint the solid sheet as a background image. Mobile Chromium can extend
+   a background colour past the scrollport over WebGL when the palette grows. */
+#guestRoomCard { position:fixed; z-index:26; inset-block-end:16px; inset-inline-end:376px; width:min(320px, calc(100% - 32px)); max-height:42vh; max-height:42dvh; overflow-y:auto; box-sizing:border-box; padding:12px 14px; border:1px solid var(--inspection-border); border-radius:12px; background:linear-gradient(var(--inspection-sheet),var(--inspection-sheet)); color:var(--inspection-text); font:14px/1.5 system-ui,sans-serif; box-shadow:0 7px 22px var(--inspection-shadow); }
 #guestRoomCard[hidden] { display:none; }
 #guestRoomCard header { display:flex; align-items:center; justify-content:space-between; gap:8px; }
 #guestRoomCard h2 { margin:0; padding:0; border:0; font-size:1.1rem; color:inherit; }

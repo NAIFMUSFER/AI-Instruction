@@ -11,6 +11,7 @@ revision and engineer approval receipts cross this boundary.
 """
 from __future__ import annotations
 
+import http.client
 import json
 import urllib.error
 import urllib.parse
@@ -56,6 +57,8 @@ DEAD_JOB_RPC = "acs_release_dead_job"
 ADMIN_RPCS = ("acs_admin_report", "acs_admin_set_balance")
 JOURNEY_ADMIN_RPC = "acs_admin_journey"   # 20261208120000_acs_journey_events.sql
 JOURNEY_TRIAL_RPC = "acs_admin_journey_since"   # 20261215120000_acs_admin_journey_trial.sql
+TRIAL_USAGE_RPC = "acs_server_design_usage"
+TRIAL_PREVIEW_TIMEOUT_S = 1.5
 _ERROR_MAP = {
     "ACS_WRITE_UNAVAILABLE": ("STORE_UNAVAILABLE", "Server write authority is unavailable"),
     "ACS_PROJECT_NOT_FOUND": ("PROJECT_NOT_FOUND", "Project does not exist or is not accessible"),
@@ -182,7 +185,7 @@ class SupabasePlanStore:
             raise PlanError("STORE_UNAVAILABLE", "Supabase plan store is unavailable") from exc
 
     def _request(self, method: str, path: str, payload: dict | None = None,
-                 *, prefer: str | None = None) -> Any:
+                 *, prefer: str | None = None, timeout_s: float | None = None) -> Any:
         # Workspace, designer and shutdown receipts use the same narrow patch
         # contract. The finisher has its own job-scoped RPC in its subclass.
         if method == "PATCH" and path.startswith("/rest/v1/acs_workspace_jobs?"):
@@ -196,13 +199,18 @@ class SupabasePlanStore:
                                   separators=(",", ":"), allow_nan=False).encode("utf-8")
             except (TypeError, ValueError, OverflowError, RecursionError) as exc:
                 raise PlanError("INVALID_STORED_VALUE", "Supabase payload is not valid JSON") from exc
-        status, raw = self._transport(
-            method=method,
-            url=self._base + path,
-            headers=self._headers(prefer=prefer),
-            body=body,
-            timeout=self._timeout_s,
-        )
+        try:
+            status, raw = self._transport(
+                method=method,
+                url=self._base + path,
+                headers=self._headers(prefer=prefer),
+                body=body,
+                timeout=self._timeout_s if timeout_s is None else min(timeout_s, self._timeout_s),
+            )
+        except (http.client.HTTPException, OSError) as exc:
+            # A truncated chunked success *or* error response may raise
+            # IncompleteRead. Never parse a partial receipt or retry a write.
+            raise PlanError("STORE_UNAVAILABLE", "Supabase plan store is unavailable") from exc
         if len(raw) > _MAX_RESPONSE_BYTES:
             raise _ResponseTooLarge("STORE_UNAVAILABLE", "Supabase response exceeded the bounded store contract")
         self._last_response_bytes = len(raw)
@@ -233,6 +241,8 @@ class SupabasePlanStore:
                 raise PlanError("ADMIN_JOURNEY_MISSING", "The journey report function is not installed")
             if path == "/rest/v1/rpc/" + JOURNEY_TRIAL_RPC and (status == 404 or err_code == "PGRST202"):
                 raise PlanError("ADMIN_JOURNEY_TRIAL_MISSING", "The trial journey report function is not installed")
+            if path == "/rest/v1/rpc/" + TRIAL_USAGE_RPC and err_code == "PGRST202":
+                raise PlanError("TRIAL_USAGE_MISSING", "The design allowance function is not installed")
             if path.startswith("/rest/v1/rpc/acs_finisher_") and (status == 404 or err_code == "PGRST202"):
                 # 20261217120000_acs_design_finisher.sql is not applied yet.
                 raise PlanError("FINISHER_MISSING", "The design finisher functions are not installed")
@@ -265,6 +275,26 @@ class SupabasePlanStore:
 
     def uses_server_writes(self) -> bool:
         return _write_key() is not None
+
+    def design_trial_usage(self, actor_id, policy, *, preview=False):
+        """Read only this authenticated subject's totals. Older databases
+        have no aggregate RPC and continue to use their project-visible count."""
+        self._assert_actor(actor_id)
+        key = _write_key()
+        if key is None:
+            return None
+        try:
+            result = self._request("POST", "/rest/v1/rpc/" + TRIAL_USAGE_RPC,
+                                   {"p_key": key, "p_trial": policy},
+                                   timeout_s=TRIAL_PREVIEW_TIMEOUT_S if preview else None)
+        except PlanError as exc:
+            if exc.code == "TRIAL_USAGE_MISSING":
+                return None
+            raise
+        if (not isinstance(result, dict) or set(result) != {"used", "pending"}
+                or any(type(n) is not int or n < 0 for n in result.values())):
+            raise PlanError("STORE_UNAVAILABLE", "Unable to verify design allowance")
+        return result
 
     def _plan_write(self, project_id, expected_head, kind, document):
         params = {"p_project": project_id, "p_expected_head": expected_head}

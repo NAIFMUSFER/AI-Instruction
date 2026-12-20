@@ -634,7 +634,11 @@ connect them to a service route. Give public WCs separate roles (toilet,
 toilet_male or toilet_female) with no guest unit_id. Give the entry lobby
 a real exterior pedestrian door.
 For public buildings plan independent separated pedestrian exits. Vehicle
-doors do not count. Bank service counters are furniture at a staffed
+doors do not count. In offices, retail, showrooms, schools, mosques and
+hotels the storey check counts each ground-floor space once, even with
+several exterior doors. Route independent exits through distinct connected
+spaces in new designs. Preserve uploaded plans and flag unresolved routes.
+Bank service counters are furniture at a staffed
 interface, never windows in internal walls.
 For a requested loading dock include a matching exterior dock in the receiving
 or shipping room's docks list (id, edge, offset, width, height, count, use).

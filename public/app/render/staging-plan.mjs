@@ -1002,9 +1002,22 @@ export function stageRoom(room,{buildingType='',lightsOnly=false}={}){
 // Outdoor dressing from the site's features: loungers on a deck beside a pool, a seating
 // group on a free deck. Items are in SITE coordinates (x east, z south, y from the ground).
 export function stageSite(features=[]){
-  const items=[],rect=f=>Array.isArray(f?.rect)&&f.rect.length===4&&f.rect.every(Number.isFinite)?f.rect:null;
-  const pools=features.filter(f=>/pool|مسبح/i.test(String(f.kind||'')+' '+String(f.name||''))&&rect(f));
-  const decks=features.filter(f=>/deck|terrace|patio/i.test(String(f.kind||''))&&rect(f));
+  const items=[],rect=f=>Array.isArray(f?.rect)&&f.rect.length===4&&f.rect.every(Number.isFinite)&&f.rect[2]>0&&f.rect[3]>0?f.rect:null;
+  // Match the site's declarations before references in names. A poolside
+  // path or a deck called «جلسة المسبح» must never acquire a ladder.
+  const pools=[],decks=[];
+  for(const f of features){
+    if(!rect(f))continue;
+    const label=[f.id,f.name].filter(v=>typeof v==='string').join(' ');
+    for(const value of [f.kind,f.role,f.type,label]){
+      if(typeof value!=='string')continue;
+      if(/^(?:truck|vehicle|traffic|drive|car|service|fire|loading)[ _-]?lanes?$/i.test(value.trim()))break;
+      if(/canopy|seating|screen|barrier|pergola|awning|tank|cistern|fountain|مظلة|حاجب|حاجز|نافور|خزان/i.test(value))break;
+      if(/deck|terrace|patio|(?:^|[^م])سطح|تراس/i.test(value)){decks.push(f);break;}
+      if(/garden|green|grass|lawn|plant|path|paving|walk|drive|park|gate|drop[ _-]?off|playground|step|stair|ramp|جلسة|حديق|ممر|ممشى|بوابة|موقف|درج|منحدر/i.test(value))break;
+      if(/pool|مسبح/i.test(value)){pools.push(f);break;}
+    }
+  }
   const used=new Set();
   // a raised deck (its own height, as a design gives one) carries its pieces on its top
   const deckTop=deck=>Number.isFinite(deck?.h)&&deck.h>.06&&deck.h<=1.2?{y:deck.h}:{};
@@ -1095,4 +1108,42 @@ export function stageBuilding(building,{lightsOnly=false}={}){
   // racking drawn where the design holds none: the page says it is no storage capacity
   const illustrative=rooms.some(r=>r.items.some(i=>i.illustrative));
   return{version:STAGING_PLAN_VERSION,buildingType,rooms,illustrative,site:lightsOnly?[]:stageSite(building?.site?.features||[])};
+}
+
+// A pool in some villas is a source space, not a second site feature.
+// Match the spelling in acs_plan_drafting. Names often describe the view
+// from the lounge, and roof_deck is a storey, not poolside timber.
+
+export const surfaceColours = {pool:'#bfe3ee',deck:'#e3cfae'};
+
+export function roomSurface(room){
+  const walls=room?.walls;
+  if(!(walls==='none'||Array.isArray(walls)&&!walls.length)||room.bays?.length||room.chamfers?.length)return null;
+  const role=String(room.role??'').trim().toLowerCase().replace(/[ -]/g,'_');
+  if(role==='pool'||role==='swimming_pool')return 'pool';
+  if(role==='deck'||role==='pool_deck')return 'deck';
+  return null;
+}
+
+export function surfaceOverlap([x,z,w,d],[a,b,u,v]){
+  return Math.max(x,a)<Math.min(x+w,a+u)-.0025&&Math.max(z,b)<Math.min(z+d,b+v)-.0025;
+}
+const measuredSurface=r=>Array.isArray(r)&&r.length===4&&r.every(Number.isFinite)&&r[2]>0&&r[3]>0;
+export function openSurfaces(model,{includeCustom=false,siteKind=f=>f.kind||f.role}={}){
+  const ground=model?.levels?.find?.(l=>l?.index===0&&l.kind!=='roof');
+  const rooms=model?.floors?.[ground?.template]?.rooms;
+  if(!ground||!Array.isArray(rooms))return [];
+  const items=[];
+  for(const r of rooms){
+    const kind=roomSurface(r);
+    if(!kind||!measuredSurface(r.rect)||r.id==null)continue;
+    const custom=Boolean(r.floor_color||r.floor_finish||r.floor_material);
+    if(custom&&!includeCustom)continue;
+    // The site's own basin or deck already has a finish at this location.
+    if(['features','garden'].some(key=>Array.isArray(model.site?.[key])&&model.site[key].some(f=>
+      measuredSurface(f?.rect)&&siteKind(f)===kind&&surfaceOverlap(f.rect,r.rect))))continue;
+    if(!items.some(other=>other.kind===kind&&surfaceOverlap(other.rect,r.rect)))
+      items.push({id:String(r.id),kind,rect:r.rect.slice(),custom});
+  }
+  return items;
 }

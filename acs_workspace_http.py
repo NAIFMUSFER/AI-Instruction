@@ -77,6 +77,20 @@ DESIGNER_FILE_WAIT_S = 20.0
 DESIGNER_FILE_BUSY = "تُنزَّل ملفات تصميم كثيرة الآن. حاول بعد دقيقة."
 _designer_file_gates = {}
 _detached_transfers = set()
+# Plan sources reach 10 MiB and captures 6 MiB before parsing. Bound them
+# together before reading their bodies, independently of small state polls.
+LARGE_BODY_SLOTS = 2
+LARGE_BODY_WAIT_S = 15.0
+UPLOAD_BUSY = "توجد ملفات كثيرة قيد الرفع الآن. لم يبدأ طلبك ولم يُحتسب عليك شيء. حاول بعد قليل."
+_large_body_gates = {}
+
+# Retrieving and projecting a full plan can occupy the default executor
+# throughout a burst of opens. Leave threads for job receipts, authentication
+# and the deadlines of running work. The browser waits 20 s for a state read.
+STATE_READ_SLOTS = 4
+STATE_READ_WAIT_S = 14.0
+STATE_BUSY = "تُفتح مشاريع كثيرة الآن. أعد المحاولة بعد قليل."
+_state_read_gates = {}
 
 
 class _transfer_slot:
@@ -108,20 +122,41 @@ class _transfer_slot:
             self._release()
 
 
-class _designer_file_slot(_transfer_slot):
+class _limited_transfer(_transfer_slot):
     """One gate per event loop (the server runs one; tests run several)."""
+
+    def __init__(self, gates, size, timeout, code, message):
+        self.gates, self.size, self.timeout = gates, size, timeout
+        self.code, self.message = code, message
 
     async def __aenter__(self):
         loop = asyncio.get_running_loop()
-        self.gate = _designer_file_gates.get(loop)
+        self.gate = self.gates.get(loop)
         if self.gate is None:
-            _designer_file_gates.clear()
-            self.gate = _designer_file_gates[loop] = asyncio.Semaphore(DESIGNER_FILE_SLOTS)
+            self.gates.clear()
+            self.gate = self.gates[loop] = asyncio.Semaphore(self.size)
         try:
-            await asyncio.wait_for(self.gate.acquire(), DESIGNER_FILE_WAIT_S)
+            await asyncio.wait_for(self.gate.acquire(), self.timeout)
         except asyncio.TimeoutError:
-            raise PlanError("STORE_UNAVAILABLE", DESIGNER_FILE_BUSY) from None
+            raise PlanError(self.code, self.message) from None
         return self
+
+
+def _designer_file_slot():
+    return _limited_transfer(_designer_file_gates, DESIGNER_FILE_SLOTS, DESIGNER_FILE_WAIT_S,
+                             "STORE_UNAVAILABLE", DESIGNER_FILE_BUSY)
+
+
+def _needs_large_input(scope, maximum):
+    # A chunked body has no declared size. Malformed or oversized lengths
+    # are refused by bounded_body before receive, without taking a slot.
+    lengths = [v for k, v in scope.get("headers", []) if k.lower() == b"content-length"]
+    if not lengths:
+        return True
+    try:
+        return len(lengths) == 1 and HTTP.MAX_BODY_BYTES < int(lengths[0]) <= maximum
+    except (TypeError, ValueError):
+        return False
 
 
 # Audit BE-05/BE-06: the requests that cost this server memory or a worker but no
@@ -1081,6 +1116,32 @@ def _job_limits(store, actor_id, kind, allowance):
     return None
 
 
+def _designer_job_limits(store, actor_id, allowance):
+    limits = _job_limits(store, actor_id, "gen", allowance)
+    if limits is not None and not DESIGNER.unlimited(actor_id):
+        limits["design_trial"] = DESIGNER.trial_admission()
+    return limits
+
+
+async def _trial_balance(store, actor_id, enabled, limit):
+    """Best-effort display only. A slow counter cannot block opening a plan."""
+    if not enabled or limit is None:
+        return {}
+    try:
+        usage = await asyncio.wait_for(
+            asyncio.to_thread(DESIGNER.trial_usage, store, actor_id, preview=True), STORE.TRIAL_PREVIEW_TIMEOUT_S)
+    except (PlanError, TimeoutError) as exc:
+        LOG.warn("trial_balance_unavailable", error_code=getattr(exc, "code", "PREVIEW_TIMEOUT"))
+        return {"designer_remaining": None}
+    if usage is None:
+        return {}
+    return {"designer_remaining": max(0, limit - usage["used"] - usage["pending"]),
+            "designer_pending": usage["pending"]}
+
+
+_DESIGN_OPENING = "يجري بدء تصميم آخر لحسابك. لم يُحتسب هذا الطلب. حاول بعد قليل."
+
+
 def _server_start_job(store, row, limits):
     result = store.start_job(row, limits)
     rows, answer = result.get("rows"), result.get("decision")
@@ -1089,6 +1150,13 @@ def _server_start_job(store, row, limits):
     if limits is not None and (rows or answer is not None):
         if not isinstance(answer, dict) or answer.get("allowed") is not bool(rows):
             raise PlanError("STORE_UNAVAILABLE", "لم يصل تأكيد حصة المهمة.")
+        if not rows and "design_trial" in limits and row["resume_command"]["action"] == "design":
+            # The transaction refused the insert before spending a rate window.
+            # An unconfirmed start can still fail and return its slot.
+            if answer.get("scope") == "design_pending":
+                raise PlanError("GENERATION_BUSY", _DESIGN_OPENING)
+            if answer.get("scope") == "design_trial":
+                raise PlanError("DESIGNER_ACCOUNT_DAILY_LIMIT", DESIGNER.message("DESIGNER_ACCOUNT_DAILY_LIMIT"))
         kind = "edit" if row["resume_command"]["action"] in EDIT_ACTIONS else "gen"
         try:
             _require_quota(RL.default_limiter().record_job("actor:" + row["created_by"], kind, limits, answer))
@@ -1397,7 +1465,10 @@ def _log_refusal(scope, names, code, status):
     """One line per refused or failed workspace request (audit 2026-11-29: the
     designer start that failed at 23:48 left only the access line). A client's
     own mistake is info; anything the operator must look at is warn or error."""
-    level = "error" if status >= 500 else "warn" if status in (401, 403, 409, 429) else "info"
+    if code in {"GENERATION_BUSY", "UPLOAD_BUSY", "STATE_BUSY"}:
+        level = "warn"
+    else:
+        level = "error" if status >= 500 else "warn" if status in (401, 403, 409, 429) else "info"
     getattr(LOG, level)("workspace_refused", request_id=HTTP._request_id(scope), action=_action_of(names),
                         project=str(names.get("project_id") or "")[:8] or None, error_code=str(code)[:80], status=status)
 
@@ -1657,7 +1728,7 @@ class WorkspaceMiddleware:
         # trial allowance. Allow one such admission per limited account.
         if design and not DESIGNER.unlimited(actor_id) and any(
                 kind and actor == actor_id and not task.done() for task, (kind, actor) in ADMISSIONS.items()):
-            raise PlanError("GENERATION_BUSY", "يجري بدء تصميم آخر لحسابك. لم يُحتسب هذا الطلب. حاول بعد قليل.")
+            raise PlanError("GENERATION_BUSY", _DESIGN_OPENING)
         used = (sum(kind and not task.done() for task, (kind, _) in ADMISSIONS.items())
                 if design else _workers_in_use())
         if used >= JOB_CAPACITY:
@@ -1763,7 +1834,7 @@ class WorkspaceMiddleware:
                 return await _reattach_job(store, project_id, actor_id, job_id, fingerprint, local=False)
             # A refused or duplicate insert spends no shared or local quota.
             allowance = await asyncio.to_thread(_repair_allowance, store, actor_id)
-            limits = await asyncio.to_thread(_job_limits, store, actor_id, "gen", allowance)
+            limits = await asyncio.to_thread(_designer_job_limits, store, actor_id, allowance)
             # The library's two nearest reference designs, only while ACS_DESIGN_REFERENCES
             # is "1" and the owner gave no drawing of his own (owner 2026-12-10, option «أ»).
             references = None
@@ -1952,10 +2023,15 @@ class WorkspaceMiddleware:
                 await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)
             elif photoreal_route:
                 await asyncio.to_thread(PHOTOREAL.member, store, project_id)
+            limit = SOURCES.MAX_BODY if source_route else PHOTOREAL.MAX_BODY if photoreal_route else HTTP.MAX_BODY_BYTES
+            intake = None
+            if limit > HTTP.MAX_BODY_BYTES and _needs_large_input(scope, limit):
+                intake = await slots.enter_async_context(_limited_transfer(
+                    _large_body_gates, LARGE_BODY_SLOTS, LARGE_BODY_WAIT_S, "UPLOAD_BUSY", UPLOAD_BUSY))
             try:
                 command = await HTTP._read_json(
-                    receive, max_body_bytes=SOURCES.MAX_BODY if source_route else PHOTOREAL.MAX_BODY if photoreal_route
-                    else HTTP.MAX_BODY_BYTES, file_fields=("data_base64", "preview_base64") if source_route
+                    receive, scope=scope, max_body_bytes=limit if intake else HTTP.MAX_BODY_BYTES,
+                    file_fields=("data_base64", "preview_base64") if source_route
                     else ("capture_base64",) if photoreal_route else ())
             except PlanError as exc:
                 if photoreal_route and exc.code == "PLAN_COMMAND_BODY_TOO_LARGE":
@@ -1967,6 +2043,8 @@ class WorkspaceMiddleware:
                 if action == "file":
                     slot = await slots.enter_async_context(_designer_file_slot())
                     result = await slot.run(PHOTOREAL.handle, store, project_id, actor_id, command)
+                elif intake is not None:
+                    result = await intake.run(PHOTOREAL.handle, store, project_id, actor_id, command)
                 else:
                     result = await asyncio.to_thread(PHOTOREAL.handle, store, project_id, actor_id, command)
             elif source_route:
@@ -1974,7 +2052,8 @@ class WorkspaceMiddleware:
                     import acs_cpu_pool as CPU
                     _actor_hour(actor_id, "upload")
                     checked = await CPU.run("validate_plan_source", args=(command,))
-                    result = {"ok": True, "source": await asyncio.to_thread(SOURCES.save_source, store, project_id, actor_id, checked)}
+                    save = intake.run if intake is not None else asyncio.to_thread
+                    result = {"ok": True, "source": await save(SOURCES.save_source, store, project_id, actor_id, checked)}
                 elif action == "inspect":
                     # A DXF's parts and one drawn, before saving: nothing stored, no paid call.
                     import acs_cpu_pool as CPU
@@ -2113,7 +2192,9 @@ class WorkspaceMiddleware:
                 result = await self._start(scope, store, project_id, actor_id, resumed)
             elif action == "state":
                 SERVICE.checked_command(command, {"revision_id"})
-                result = await asyncio.to_thread(SERVICE.view, store, project_id, actor_id, command.get("revision_id"))
+                async with _limited_transfer(_state_read_gates, STATE_READ_SLOTS, STATE_READ_WAIT_S,
+                                             "STATE_BUSY", STATE_BUSY) as slot:
+                    result = await slot.run(SERVICE.view, store, project_id, actor_id, command.get("revision_id"))
                 import acs_openai as OA
                 result["designer_enabled"] = DESIGNER.enabled(actor_id)
                 result["designer_text_provider"] = SPEND.comparison_accounts().get(actor_id) or (
@@ -2129,9 +2210,11 @@ class WorkspaceMiddleware:
                 result["designer_limit_scope"] = DESIGNER.limit_scope()
                 # The description's limit for a design, for the counter under it.
                 result["designer_brief_max_chars"] = DESIGNER.D.BRIEF_MAX_CHARS
-                result["running_job"], result["last_failed_job"] = await asyncio.gather(
+                result["running_job"], result["last_failed_job"], balance = await asyncio.gather(
                     asyncio.to_thread(_running_job, store, project_id),
-                    asyncio.to_thread(_last_failed_job, store, project_id, actor_id, result.get("head")))
+                    asyncio.to_thread(_last_failed_job, store, project_id, actor_id, result.get("head")),
+                    _trial_balance(store, actor_id, result["designer_enabled"], result["designer_daily_limit"]))
+                result.update(balance)
             elif action == "research":
                 SERVICE.checked_command(command, {"city", "building_type"})
                 await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)

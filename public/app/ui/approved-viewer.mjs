@@ -7,7 +7,7 @@ import {eyeLevelFrame,streetFront} from './album-views.mjs';
 // The visitor's staging (furniture shown for presentation), carried by the 3D viewer route
 // since launch round 3 (L3-8) for the designer's model; the approved model's viewer draws none.
 import {seedOf,stageBuilding} from '../render/staging-plan.mjs';
-import {createStaging} from '../render/staging.mjs';
+import {createStaging,showRoomSurfaces} from '../render/staging.mjs';
 import {furnitureFor} from '../render/furniture-models.mjs';
 // 2026-12-08: the street beside the plot, on the sides the design states (presentation only).
 import {createStreetBand,sidewalkEye,statedStreets,streetBandLayout,streetNote} from '../render/street-band.mjs';
@@ -1043,7 +1043,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   // Realistic surfaces (render/realism.mjs), reversible and in groups: walls follow
   // «ألوان الجدران», floor slabs the tile choice, the rest «خامات واقعية». The
   // approved meshes keep their geometry; only the material shown on them changes.
-  const surfaces=createLook({tier,maxAnisotropy:renderer.capabilities.getMaxAnisotropy()}),floorSlabs=[];let eligibleWalls=0;
+  const surfaces=createLook({tier,maxAnisotropy:renderer.capabilities.getMaxAnisotropy()}),floorSlabs=[];let eligibleWalls=0,roomSurfaces=null;
   for(const mesh of meshes){
     const identity=mesh.userData.acsViewerIdentity,material=mesh.material,roofLevel=roofLevels.has(identity.level);
     if(Array.isArray(material)||!material?.isMeshStandardMaterial)continue;
@@ -1458,11 +1458,17 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     // The furniture shown stops a walker too (as on the designer's model and the tour): its
     // pieces taller than 25 cm, as boxes (stagingBoxes), read at each step (it may come mid-walk).
     const body=feet=>(landscapeOn&&landscapeReady?fixed.concat(planting):fixed).concat(staging&&stagingOn?stagingBoxes:[]).filter(b=>b.max.y>feet+.3&&b.min.y<feet+1.75);
-    const away=(x,z,feet)=>groundAt(x,z,feet).water||Math.hypot(x-center.x,z-center.z)>reach;
+    const away=(x,z,feet,from=null)=>{
+      const at=groundAt(x,z,feet);
+      // The room data can arrive when a walk has already started.
+      // Keep a walker who was inside the basin free to walk back out.
+      return at.water||Math.hypot(x-center.x,z-center.z)>reach||
+        roomSurfaces?.waterAt(x,z,at.y)&&!(from&&roomSurfaces.waterAt(from.x,from.z,feet));
+    };
     // Inside the plot when there is one (the walk starts on the owner's land).
     const clearAt=(x,z,feet)=>(!plot||x>plot[0]+.5&&x<plot[2]-.5&&z>plot[1]+.5&&z<plot[3]-.5)&&!away(x,z,feet)&&!body(feet).some(b=>x+.28>b.min.x&&x-.28<b.max.x&&z+.28>b.min.z&&z-.28<b.max.z);
     let start=null,yaw=Math.atan2(front.x,front.z),door=null;
-    if(from==='interior'){const look=camera.getWorldDirection(new THREE.Vector3());start=camera.position.clone();start.y-=WALK_EYE;yaw=Math.atan2(-look.x,-look.z);}
+    if(from==='interior'&&!roomSurfaces?.waterAt(camera.position.x,camera.position.z,camera.position.y-WALK_EYE)){const look=camera.getWorldDirection(new THREE.Vector3());start=camera.position.clone();start.y-=WALK_EYE;yaw=Math.atan2(-look.x,-look.z);}
     else if((door=entranceDoor())){
       // In front of the entrance door, however far it is set back, facing it: on open
       // ground (not in a planter's soil or among its trees) from which the way through
@@ -1482,7 +1488,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     start.y=groundAt(start.x,start.z,start.y+.2).y;
     camera.fov=camera.aspect<1?70:60;camera.updateProjectionMatrix();controls.enabled=false;
     walker=createWalker({camera,stage,canvas,start,yaw,speed:WALK_SPEED,
-      collide:(feet,to)=>walkStep(feet,to,body(feet.y),.28,(x,z)=>away(x,z,feet.y)||!stairClear(x,z,feet.y,stairs,floorAt(x,z,feet.y))),ground:floorAt,pick:pickGround,
+      collide:(feet,to)=>walkStep(feet,to,body(feet.y),.28,(x,z)=>away(x,z,feet.y,feet)||!stairClear(x,z,feet.y,stairs,floorAt(x,z,feet.y))),ground:floorAt,pick:pickGround,
       ahead:(feet,dx,dz,far)=>boxAhead(feet.x,feet.z,dx,dz,body(feet.y),far),
       sight:(feet,dx,dz,far)=>boxAhead(feet.x,feet.z,dx,dz,body(feet.y).filter(b=>b.max.y>feet.y+WALK_EYE),far),exit:()=>stopWalk(),
       onFrame:()=>paint(software||slowDevice||measuredMs>45),onRest:()=>render()});
@@ -1514,7 +1520,8 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     if(!hit)return null;
     // A stair's tread or landing is a floor: a tap on one walks up (or down) to it.
     const kind=hit.object===ground?'SITE':hit.object.userData.acsViewerIdentity.kind;
-    if(!(['FLOOR','SITE'].includes(kind)||stairFloors.includes(hit.object))||surfaces.sourceOf(hit.object)?.name==='water')return null;
+    if(!(['FLOOR','SITE'].includes(kind)||stairFloors.includes(hit.object))||surfaces.sourceOf(hit.object)?.name==='water'||
+       roomSurfaces?.waterAt(hit.point.x,hit.point.z,hit.point.y))return null;
     const normal=hit.face?.normal?.clone().transformDirection(hit.object.matrixWorld);
     return normal&&normal.y<.6?null:hit.point;
   }
@@ -1813,10 +1820,12 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   finishButton.addEventListener('click',()=>{
     const on=finishButton.getAttribute('aria-pressed')!=='true';
     for(const [mesh,keepColor] of floorSlabs)surfaces.assign(mesh,on?'ceramic_tile':'concrete_polished',{group:'floors',keepColor});
+    if(realOn)roomSurfaces?.refresh();
     finishButton.setAttribute('aria-pressed',String(on));telemetry.presentation.floorFinishShown=on;telemetry.presentation.realism.kinds={...surfaces.kinds};render();
   });
   realButton.addEventListener('click',()=>{
     realOn=!realOn;for(const group of ['site','floors','other'])surfaces.setGroup(group,realOn);edgeOpacity(realOn);
+    if(realOn)roomSurfaces?.refresh();else roomSurfaces?.dispose();
     realButton.setAttribute('aria-pressed',String(realOn));telemetry.presentation.realism.materials=realOn;renderer.shadowMap.needsUpdate=true;render();
   });
   gridButton.addEventListener('click',()=>{
@@ -1832,6 +1841,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     if(disposed)return;disposed=true;tools?.dispose();clearTimeout(cardTimer);stopWalk(null);stopTour();stopMotion();motion.cancel();refiner.dispose();unbindRefine();landscape.dispose();street?.dispose();staging?.dispose();staging=null;contactLayers.forEach(layer=>layer.userData.dispose());ceilingLayers[0]?.material.dispose();preview.dispose();observer.disconnect();controls.dispose();document.removeEventListener('visibilitychange',visibility);
     if(current())options.onSelectObject?.(null);
     canvas.removeEventListener('pointerdown',pointerDown);taps.destroy();roomCard.dispose();canvas.removeEventListener('keydown',keydown);canvas.removeEventListener('webglcontextlost',contextLost);canvas.removeEventListener('webglcontextrestored',contextRestored);
+    roomSurfaces?.dispose();
     still?.dispose();ao?.dispose();ao=null;surfaces.dispose();releaseObject(scene);Object.values(detailMaterials).forEach(material=>material.dispose());unitBox.dispose();sky.dispose();scene.background=null;scene.environment=null;sun.shadow.map?.dispose();renderer.renderLists.dispose();renderer.dispose();renderer.forceContextLoss();shell.remove();if(container.acsViewer===telemetry){delete container.acsViewer;delete container.acsStill;}
   }
   const contextLost=event=>{event.preventDefault();lost=true;stopMotion();dispose();options.onFailure?.('توقف عرض المجسّم على هذا الجهاز. المخطط ثنائي الأبعاد متاح؛ اضغط «إعادة محاولة عرض المجسّم» لاستعادة العرض.');};
@@ -1848,6 +1858,14 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     if(disposed||lost||!current())return;
     Promise.resolve().then(()=>options.loadBuilding()).then(building=>{
       if(!building||typeof building!=='object'||disposed||lost||!current())return;
+      // Only the model loaded for this exact revision can identify a
+      // pool drawn as a room. A name in an unrelated plan cannot.
+      roomSurfaces=showRoomSurfaces(building,meshes);
+      if(roomSurfaces){
+        const {pools,decks}=roomSurfaces;
+        telemetry.presentation.roomSurfaces={pools,decks};
+        if(realOn)render();else roomSurfaces.dispose();
+      }
       // Called with the model only: an idle callback is handed an IdleDeadline, which is not a set of pieces.
       if(typeof globalThis.requestIdleCallback==='function')globalThis.requestIdleCallback(()=>furnishRooms(building),{timeout:1200});else setTimeout(()=>furnishRooms(building),160);
     },()=>{});

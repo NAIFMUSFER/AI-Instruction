@@ -198,7 +198,55 @@ change(pairLeaves[0].name,'self','#906c46',pairLeaves[0]);
 assert.equal(pairA.doors[0].color,'#906c46');assert.equal(pairB.doors[0].color,'#906c46');
 console.log('PASS selected physical leaf finish persists on both matched canonical host records');
 
-const {guestFrameScheduler}=await import('../../public/app/render/guest-presentation.mjs');
+// Exercise the studio's real framing path: the approved site is a layer separate
+// from the building. Only its measured wall belongs in a phone's opening shot.
+{
+ const code=wiring.slice(wiring.indexOf('function guestFrame()'),wiring.indexOf('function guestView('));
+ const viewport={width:393,height:852,right:0,top:87,bottom:141};
+ const camera=new THREE.PerspectiveCamera(52,1,.05,2000),model=new THREE.Group();
+ const orbit={target:new THREE.Vector3(),update(){camera.lookAt(this.target);camera.updateMatrixWorld();}};
+ function piece(name,x,y,z,w,h,d){
+  const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d));mesh.position.set(x+w/2,y+h/2,z+d/2);
+  mesh.userData.acs_approved={name,site:name.startsWith('SITE|')};model.add(mesh);return mesh;
+ }
+ const home=piece('WALL|F0|hall',2,0,5,21,8,19);
+ const north=piece('SITE|boundary_wall|N|0',0,0,0,25,2.4,.2);
+ const south=piece('SITE|boundary_wall|S|1',0,0,29.8,25,2.4,.2);
+ piece('SITE|GROUND|plane|0',-5,-.1,-5,35,.1,40);
+ piece('SITE|green|garden|0',-4,0,-4,33,.1,38);
+ const ctx={THREE,model,registry:{layer:{visible:true,meshes:model.children}},guestViewport:()=>viewport,
+  approvedShown:{},bounds:{c:new THREE.Vector3(12,4,15),r:24},guestCameraMode:'exterior',floorSel:'F0',
+  fitGuestCamera,orbit,camera,guestStreet:null,guestFocusTarget:null,guestRoomSurfaces:null,lastBuilding:null,ground:null,squeezeView(){}};
+ const reframe=vm.runInNewContext(code+'\nguestFrame',ctx);
+ const buildingOnly=()=>{reframe();assert.ok(ctx.guestFramedBox.equals(new THREE.Box3().setFromObject(home)),ctx.guestCameraMode);};
+ model.updateMatrixWorld(true);const before=JSON.stringify(model.toJSON());
+ for(const mode of ['exterior','aerial','cutaway']){
+  ctx.guestCameraMode=mode;ctx.floorSel=mode==='cutaway'?'F0':'all';reframe();
+  const xs=[];
+  for(const x of [0,25])for(const y of [0,8])for(const z of [0,30]){
+   const p=new THREE.Vector3(x,y,z).project(camera),py=(1-p.y)*viewport.height/2;
+   assert.ok(Math.abs(p.x)<.92&&py>viewport.top&&py<viewport.height-viewport.bottom&&Math.abs(p.z)<1,mode+' fits wall and roof');
+   xs.push(p.x);
+  }
+  assert.ok(Math.max(...xs)-Math.min(...xs)>1.5,mode+' still fills the phone');
+ }
+ assert.equal(JSON.stringify(model.toJSON()),before,'fitting a wall cannot edit the model');
+ ctx.floorSel='F1';buildingOnly();
+ for(const mode of ['street','top','interior','detail']){ctx.guestCameraMode=mode;buildingOnly();}
+ ctx.guestCameraMode='exterior';ctx.floorSel='all';orbit.autoRotate=true;buildingOnly();orbit.autoRotate=false;
+ viewport.width=1440;buildingOnly();viewport.width=393;
+ ctx.approvedShown=null;buildingOnly();ctx.approvedShown={};
+ north.visible=south.visible=false;buildingOnly();
+ north.visible=true;north.scale.x=2000;buildingOnly();north.scale.x=1;south.visible=true;
+ home.scale.y=14;home.position.y=56;reframe();
+ for(const x of [2,23])for(const z of [5,24]){
+  const roof=new THREE.Vector3(x,112,z).project(camera);
+  assert.ok((1-roof.y)*viewport.height/2>viewport.top&&Math.abs(roof.x)<1&&Math.abs(roof.z)<1,'a tall roof stays below the toolbar');
+ }
+ console.log('PASS approved phone exterior, aerial and ground cutaway keep the measured wall with a margin');
+}
+
+const {guestFrameScheduler,guestRenderLoop}=await import('../../public/app/render/guest-presentation.mjs');
 assert.equal(typeof guestFrameScheduler,'function','a static public model must stop submitting frames');
 {
  let available=true,moving=false,drawn=0,sequence=0,damping=0;
@@ -252,7 +300,7 @@ function orbitIdleFixture(width,pointerType,frameMs,oldDamping=false){
   orbit.target.set(10,5.475,12.5);orbit.update();
   // Round 5: the frame also turns the north marker of the view from above (render/north-marker.mjs);
   // this camera looks across, so it is never made here.
-  const state={orbit,camera,guestFrameScheduler,keepGuestAboveGrade,createNorthMarker,planNorthDeg,lastBuilding:null,
+  const state={orbit,camera,guestFrameScheduler,guestRenderLoop,keepGuestAboveGrade,createNorthMarker,planNorthDeg,lastBuilding:null,
     guestViewport:()=>({top:0,height}),
     performance:{now:()=>clock},window:{ACS:{guest:true}},
     document:{hidden:false,querySelector:()=>null,body:{classList:{contains:name=>classes.has(name)}}},

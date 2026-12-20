@@ -23,6 +23,7 @@ import ifcopenshell
 import ifcopenshell.geom
 import ifcopenshell.util.element
 import ifcopenshell.util.placement
+import ifcopenshell.util.shape
 import ifcopenshell.util.unit
 import ifcopenshell.validate
 
@@ -313,6 +314,73 @@ class DesignerWarehouseIfcReader(unittest.TestCase):
         props = ifcopenshell.util.element.get_psets(stairs[0])['Pset_StairCommon']
         self.assertEqual((props['NumberOfRiser'], props['TreadLength']), (23, 0.279))
         self.assertTrue(receipt['losses'])
+
+
+class MeasuredSiteIfcReader(unittest.TestCase):
+    """World-space checks against the input dimensions, without the site layout helper."""
+
+    def test_perimeter_gaps_and_paint_are_the_only_site_products(self):
+        from test_plan_ifc_export import approved_workspace, measured_site_model
+        model = measured_site_model()
+        model['meta']['acs_plan_source'] = {'north': 'right'}
+        model['site']['features'].extend([
+            {'kind': 'gate', 'edge': 'S', 'span': [2, 4.5]},
+            {'kind': 'gate', 'edge': 'W', 'span': [10, 14]},
+        ])
+        ws, rev = approved_workspace(model)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'site.ifc'
+            receipt = export_approved_ifc(ws, rev.id, path)
+            parsed = ifcopenshell.open(str(path))
+        logger = ifcopenshell.validate.json_logger()
+        ifcopenshell.validate.validate(parsed, logger)
+        self.assertEqual(logger.statements, [])
+        self.assertEqual(ifcopenshell.util.unit.calculate_unit_scale(parsed), 1.0)
+        site, = parsed.by_type('IfcSite')
+        relation, = site.ContainsElements
+        self.assertEqual(len(relation.RelatedElements), 10)
+        context, = parsed.by_type('IfcGeometricRepresentationContext')
+        self.assertEqual(context.TrueNorth.DirectionRatios, (1., 0.))
+        self.assertEqual(len(parsed.by_type('IfcWall')), receipt['ifc_elements']['wall_count'])
+        self.assertFalse(parsed.by_type('IfcDoor') or parsed.by_type('IfcOpeningElement'))
+        gaps = ifcopenshell.util.element.get_psets(site)['ACS_BoundaryOpenings']
+        self.assertEqual((gaps['Gap01PlanEdge'], gaps['Gap01Centre'], gaps['Gap01Width']), ('N', 5, 6))
+        self.assertEqual((gaps['Gap02PlanEdge'], gaps['Gap02Centre'], gaps['Gap02Width']), ('E', 10, 1.5))
+        self.assertEqual((gaps['Gap02Name'], gaps['Gap02SourceId']), ('بوابة مشاة', 'entry'))
+        self.assertEqual((gaps['Gap03PlanEdge'], gaps['Gap03Centre'], gaps['Gap03Width']), ('S', 3.25, 2.5))
+        self.assertEqual((gaps['Gap04PlanEdge'], gaps['Gap04Centre'], gaps['Gap04Width']), ('W', 12, 4))
+        settings = ifcopenshell.geom.settings()
+        settings.set(settings.USE_WORLD_COORDS, True)
+
+        def bounds(mesh):
+            xyz = mesh.verts
+            self.assertTrue(xyz and all(math.isfinite(v) for v in xyz))
+            return tuple(round(v, 6) for axis in (0, 1, 2)
+                         for v in (min(xyz[axis::3]), max(xyz[axis::3])))
+
+        walls, paint = set(), set()
+        for product in relation.RelatedElements:
+            self.assertEqual(product.ObjectPlacement.PlacementRelTo, site.ObjectPlacement)
+            shape = ifcopenshell.geom.create_shape(settings, product)
+            if product.is_a('IfcWall'):
+                self.assertEqual(product.ObjectType, 'BOUNDARY_WALL')
+                self.assertTrue(ifcopenshell.util.element.get_psets(product)['Pset_WallCommon']['IsExternal'])
+                walls.add(bounds(shape.geometry))
+            else:
+                self.assertTrue(product.is_a('IfcBuildingElementProxy'))
+                self.assertEqual(product.ObjectType, 'PARKING_STALL_MARKING')
+                self.assertEqual(len(product.Representation.Representations[0].Items), 4)
+                self.assertAlmostEqual(ifcopenshell.util.shape.get_volume(shape.geometry),
+                                       (2.5 * 5.5 - 2.35 * 5.35) * .006, places=8)
+                paint.add(bounds(shape.geometry))
+        # IFC Y is -plan Z. All four cuts pass through the full height.
+        # Plan N/S own the corners. The plot is at -0.45 m.
+        self.assertEqual(walls, {(0, 2, -.2, 0, -.45, 1.95), (8, 20, -.2, 0, -.45, 1.95),
+                                 (0, 2, -20, -19.8, -.45, 1.95), (4.5, 20, -20, -19.8, -.45, 1.95),
+                                 (0, .2, -10, -.2, -.45, 1.95), (0, .2, -19.8, -14, -.45, 1.95),
+                                 (19.8, 20, -9.25, -.2, -.45, 1.95), (19.8, 20, -19.8, -10.75, -.45, 1.95)})
+        # The explicit +0.00 pavement carries only the perimeter paint.
+        self.assertEqual(paint, {(2.5, 5, -5.8, -.3, 0, .006), (5, 7.5, -5.8, -.3, 0, .006)})
 
 
 if __name__ == '__main__':

@@ -81,11 +81,20 @@ const view={lastBuilding:previous,model:null,floorSel:'F9',matCache:{},registry:
   localModelCounts:()=>({occupied_rooms:1,occupied_levels:1,roof_levels:0}),acsCompileSummary:()=>({degraded:false}),statusEl:{},
   document:{getElementById:()=>null,querySelectorAll:()=>[]},window:{ACS:{}},showTab(){}};
 vm.createContext(view);vm.runInContext(statements.find(s=>/^let approvedShown\b/.test(s.trim())),view);
+// adoptModel also owns the previous room-surface hooks. Load their
+// production state declaration and check their retirement on success.
+vm.runInContext(statements.find(s=>/^let guestStreet\b/.test(s.trim())),view);
+let retired=0;
+view.previousFinish={dispose:()=>retired++};
+vm.runInContext('guestRoomSurfaces=previousFinish',view);
 // setModel hands the built model to adoptModel (studio steps 2-3): both are the shipped functions.
 vm.runInContext(fn('arCount')+'\n'+fn('adoptModel')+'\n'+fn('setModel')+';globalThis.applyActual=setModel;',view);
 view.applyActual(replacement);assert.equal(view.floorSel,'all','explicit replacement clears an old selected roof');assert.equal(view.lastBuilding,replacement);
+assert.equal(retired,1);assert.equal(vm.runInContext('guestRoomSurfaces',view),null);
 view.floorSel='F0';view.applyActual(null);assert.equal(view.floorSel,'F0','presentation-only rebuild preserves selected floor');
+vm.runInContext('guestRoomSurfaces=previousFinish',view);
 view.floorSel='F7';const oldView=view.model;view.compile=()=>{throw new Error('compile refused');};assert.throws(()=>view.applyActual(previous),/compile refused/);assert.equal(view.floorSel,'F7');assert.equal(view.lastBuilding,replacement);assert.equal(view.model,oldView);
+assert.equal(retired,1);assert.equal(vm.runInContext('guestRoomSurfaces',view),view.previousFinish,'a failed build preserves the existing finish');
 // The roof command must obey the same atomicity, including its own pre-setter work.
 view.lastBuilding=fresh;view.floorSel='F2';
 Object.assign(view,{removeAutoRoof:context.removeAutoRoof,SCENE_LIMITS:vm.runInContext('SCENE_LIMITS',context)});

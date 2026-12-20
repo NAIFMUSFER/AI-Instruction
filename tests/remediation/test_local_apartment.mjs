@@ -3,9 +3,11 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { SECOND_STAIR_FROM, SECOND_STAIR_LINE, apartmentConfirmation, apartmentDoorPairs, apartmentFromBrief, apartmentFromRevision, apartmentSample } from '../../public/app/core/local-apartment.mjs';
 import { unclearItems, unclearQuestion } from '../../public/app/core/brief-program.mjs';
+import { decide, reviewBrief } from '../../public/app/core/brief-decisions.mjs';
 import { stairConnections, validateStairReport } from '../../public/app/core/stairs.mjs';
 import { withDefaultRoof, carryAutoRoof } from '../../public/app/core/roof.mjs';
 import { withContextDetails } from '../../public/app/core/context-details.mjs';
+import { auOpeningIdentityIssues } from '../../public/app/generated/authoring.js';
 import { pqPlateRect } from '../../public/app/generated/pbr.js';
 import { compileArchitecture } from '../../public/app/core/disciplines.js';
 
@@ -14,6 +16,29 @@ const sample=apartmentSample();
 const original=JSON.stringify(sample);
 const exact=apartmentFromBrief(fixture);
 const near=(a,b)=>Math.abs(a-b)<0.003;
+{
+  const request='عمارة سكنية عرض المبنى ٢٠ م وعمقه ٢٥ م، ٣ أدوار، شقتان في كل دور على أرض 30 × 35 م';
+  const boundary=reviewBrief(request).questions.find(q=>q.id==='boundary');
+  const fenced=decide(request,'boundary',boundary.options[0][1]);
+  const positive=decide(decide(decide(fenced,'height','٢٫٤'),'people','2'),'cars','0');
+  const open=decide(positive,'boundary',boundary.options[1][1]);
+  for(const [brief,requested] of [[positive,'السور والبوابات'],[request+'، أبغى سور','السور'],[request+'، بوابة مشاة','بوابات الأرض']]){
+    const made=apartmentFromBrief(brief);
+    assert.equal(made.site.boundary_wall,undefined);
+    assert.equal(made.meta.acs_apartment.brief,brief);
+    assert.ok(apartmentConfirmation(made).notDrawn.some(s=>s.includes(requested)),brief);
+  }
+  for(const brief of [open,request+'، بدون سور',request+'، بدون سور وبدون بوابة سيارات']){
+    assert.ok(!apartmentConfirmation(apartmentFromBrief(brief)).notDrawn.some(s=>/السور|بوابة/.test(s)),brief);
+  }
+  const demo=apartmentSample({withSite:true});
+  for(const edit of ['خل المدخل من الشرق واحذف السور','خل المدخل من الشرق وأضف بوابة مشاة'])
+    assert.throws(()=>apartmentFromRevision(edit,demo),/السور أو البوابات/);
+  assert.equal(demo.site.boundary_wall,true);
+  assert.throws(()=>apartmentFromBrief('عمارة ٢٠×٢٥ م، ثلاث أدوار، إجمالي ٨ شقق'),err=>err.designer===true&&/إجمالاً/.test(err.message));
+  assert.throws(()=>apartmentFromBrief('عمارة ٢٠×٢٥ م، سبعة أدوار، شقتين في كل دور'),err=>err.designer===true);
+  assert.throws(()=>apartmentFromBrief('عمارة ٢٠×٢٥ م، ٠ أدوار'),err=>!err.designer);
+}
 {
   // Rooms declare the ceiling light the approval gate requires, and the
   // largest supported design still fits the context-details resource bound.
@@ -49,7 +74,34 @@ const near=(a,b)=>Math.abs(a-b)<0.003;
 // Re-pinned (final audit 2026-12-11, AE-10): only the second assumption changed, saying the
 // lift's size is set with its supplier before the flats' walls are fixed. No room or opening
 // moved: the stored USDZ passes tools/build_guest_apartment_usdz.py --check unchanged.
-assert.equal(createHash('sha256').update(original).digest('hex'),'7b6bc2ef9097b0e9165d27cdef97e88bdacc5fa77f77bd3acfceb093df91b29b',
+// Check both serializations. The original geometry pin must still match
+// after removing exactly the template qualifiers added to upper openings.
+assert.equal(createHash('sha256').update(original).digest('hex'),'fe1d2aecc1385735233cdc2e6b0faa8dcbcf6e8ced51b4bbea266e5c0c002f27');
+function legacyOpeningNames(model) {
+  const copy=structuredClone(model);
+  for(const level of copy.levels.filter(l=>l.index>0)){
+    const prefix=level.template+'_';
+    for(const room of copy.floors[level.template].rooms)
+      for(const op of [...room.doors,...room.windows]){
+        assert.ok(op.id.startsWith(prefix));
+        op.id=op.id.slice(prefix.length);
+      }
+  }
+  return copy;
+}
+for(const model of [sample,apartmentSample({withSite:true}),exact]){
+  assert.deepEqual(auOpeningIdentityIssues(model,'bld_0'),[]);
+  const old=legacyOpeningNames(model),saved=JSON.stringify(old);
+  assert.ok(auOpeningIdentityIssues(old,'bld_0').some(i=>i.code==='ID_COLLISION'));
+  const updated=apartmentFromRevision('خل المدخل من الشرق',old);
+  assert.deepEqual(auOpeningIdentityIssues(updated,'bld_0'),[]);
+  assert.equal(JSON.stringify(old),saved,'no historical records changed');
+  const partial=structuredClone(model);
+  const upper=partial.floors.level_1.rooms.find(r=>r.doors.length);
+  upper.doors[0].id=upper.doors[0].id.slice('level_1_'.length);
+  assert.throws(()=>apartmentFromRevision('خل المدخل من الشرق',partial),/تعديلات يدوية/);
+}
+assert.equal(createHash('sha256').update(JSON.stringify(legacyOpeningNames(sample))).digest('hex'),'7b6bc2ef9097b0e9165d27cdef97e88bdacc5fa77f77bd3acfceb093df91b29b',
   'the shipped sample and its prebuilt drawings/USDZ must retain their original source geometry');
 
 function outside(room,opening,step) {

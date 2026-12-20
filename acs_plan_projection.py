@@ -190,9 +190,7 @@ def provenance_map(revision: Revision) -> dict:
     return json.loads(canonical(payload))
 
 
-def project(revision: Revision, level_index: int) -> dict:
-    if type(level_index) is not int:
-        raise PlanError('INVALID_LEVEL', 'An explicit integer level index is required')
+def _admitted_model(revision):
     model = revision.model
     issues, _ = _geometry(model)
     # This projector is also the read-only 2D review surface. Warehouse drafts
@@ -202,14 +200,52 @@ def project(revision: Revision, level_index: int) -> dict:
     admission = draft_geometry_admission(model, issues)
     if admission['blocking']:
         raise PlanError('INVALID_GEOMETRY', 'Resolve blocking geometry issues before 2D projection')
-    level = next((v for v in model['levels'] if v['index'] == level_index), None)
-    if level is None:
-        raise PlanError('LEVEL_NOT_FOUND', 'Requested level is absent')
+    return model
+
+
+def _projection_sources(revision):
     provenance = provenance_map(revision)
     space_sources = {
         (e['source']['level_index'], e['source']['template'], e['source']['room_id']): e
         for e in provenance['entries'] if e['source']['kind'] == 'space'
     }
+    return provenance, space_sources
+
+
+def project(revision: Revision, level_index: int) -> dict:
+    if type(level_index) is not int:
+        raise PlanError('INVALID_LEVEL', 'An explicit integer level index is required')
+    model = _admitted_model(revision)
+    level = next((v for v in model['levels'] if v['index'] == level_index), None)
+    if level is None:
+        raise PlanError('LEVEL_NOT_FOUND', 'Requested level is absent')
+    provenance, space_sources = _projection_sources(revision)
+    return _project_level(revision, model, level, provenance, space_sources)
+
+
+def review_projections(revision: Revision) -> list[dict]:
+    """Project all floors of one immutable revision for its read-only packet.
+
+    Geometry admission and provenance validate the *whole* revision, including
+    every nested identity. Build them once here. Each floor in the packet only
+    carries its own entries, in their original order. Single-sheet project()
+    continues to carry the full source map for CAD and export consumers.
+    """
+    model = _admitted_model(revision)
+    provenance, space_sources = _projection_sources(revision)
+    by_level = {}
+    for entry in provenance['entries']:
+        by_level.setdefault(entry['source']['level_index'], []).append(entry)
+    projections = []
+    for level in model['levels']:
+        view = _project_level(revision, model, level, provenance, space_sources)
+        view['source_map'] = by_level.get(level['index'], [])
+        projections.append(view)
+    return projections
+
+
+def _project_level(revision, model, level, provenance, space_sources):
+    level_index = level['index']
     primitives = []
     for room in model['floors'][level['template']]['rooms']:
         key = (level_index, level['template'], room['id'])
@@ -501,7 +537,7 @@ def _svg_sheet(root, revision: Revision, p: dict, D, sheet: dict, paper, draft: 
     sheet_ops = D.sheet_ops(draft, sheet, paper, model=revision.model, page_number=page[0], page_count=page[1],
                             revision_id=revision.id, model_hash=revision.model_hash,
                             provenance_hash=p['provenance_hash'], schedule=True, approved=approved,
-                            brief=revision.brief)
+                            brief=revision.brief, crowded_dimensions=ops.get('crowded_dimensions', False))
     pen = _SvgPen(root, place_paper)
     for op in sheet_ops:
         if op['op'] == 'line':
@@ -746,7 +782,7 @@ def _dxf_sheet(space, revision: Revision, p: dict, D, sheet: dict, paper, draft:
     sheet_ops = D.sheet_ops(draft, sheet, paper, model=revision.model, page_number=page[0], page_count=page[1],
                             revision_id=revision.id, model_hash=revision.model_hash,
                             provenance_hash=p['provenance_hash'], schedule=False, approved=approved,
-                            brief=revision.brief)
+                            brief=revision.brief, crowded_dimensions=ops.get('crowded_dimensions', False))
     for op in sheet_ops:
         if op['op'] == 'circle':
             op = dict(op, _k=1.0 / paper.k)

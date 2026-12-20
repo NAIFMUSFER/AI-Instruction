@@ -1530,7 +1530,7 @@ SITE_GROUND_TOP = SITE.DEFAULT_GROUND_TOP   # top face of SITE|GROUND|plane (cen
 site_ground_top = SITE.ground_top
 # kind -> (material, thickness above the ground top). Distinct heights keep an
 # overlap readable in the plan's order: paving, then deck, then green on top.
-SITE_SURFACES = {"paving": ("paving", 0.02), "deck": ("deck_wood", 0.03), "green": ("grass", 0.04)}
+SITE_SURFACES = SITE.SITE_SURFACES
 POOL_DEPTH_DEFAULT_M = SITE.POOL_DEPTH_DEFAULT_M   # when the site gives no usable depth_m / depth
 POOL_WALL_M = 0.2               # basin wall, inside the pool rect
 POOL_FLOOR_M = 0.15             # basin floor slab, under the stated depth
@@ -1561,7 +1561,13 @@ SITE_REPORT_SCHEMA = "acs.site-3d/1"
 SITE_NOTES_AR = {
     "gates": "البوابات مرسومة علامةً منخفضة على حد الأرض في موضعها وبعرضها، لا بوابةً بارتفاعها: "
              "ارتفاعها وشكلها غير محددين في المخطط.",
-    "not_drawn": "عناصر في الموقع لم تُرسم في المجسّم لأن موضعها غير محدد أو خارج الأرض: %s.",
+    "not_drawn": "عناصر الموقع %s لم تُرسم في المجسّم.",
+}
+SITE_OMISSION_AR = {
+    "NOT_DRAWN_YET": "عناصر الموقع %s لم تُرسم في المجسّم لأن عرضها غير مدعوم حاليًا.",
+    "OUTSIDE_PLOT": "عناصر الموقع %s لم تُرسم في المجسّم لأنها تتجاوز حدود الأرض.",
+    "GATE_NOT_PLACED": "البوابات %s لم تُرسم في المجسّم لتعذّر تحديد موضعها أو عرضها.",
+    "NO_PLOT_SIZE": "عناصر الموقع %s لم تُرسم في المجسّم لعدم توفّر أبعاد صالحة للأرض.",
 }
 SITE_KIND_AR = {"pool": "مسبح", "green": "مساحة خضراء", "deck": "سطح خارجي", "paving": "ممر أو رصف",
                 "gate": "بوابة", "ramp": "منحدر", "steps": "درج"}
@@ -1581,9 +1587,15 @@ def site_report_extras(report):
         notes.append("رُسمت حدود المواقف وفق مستطيلاتها بالمتر.")
     if report["gates"]:
         notes.append(SITE_NOTES_AR["gates"])
-    if report["not_drawn"]:
-        notes.append(SITE_NOTES_AR["not_drawn"] % "، ".join(
-            "«%s»" % (row["name"] or SITE_KIND_AR.get(row["kind"], row["kind"])) for row in report["not_drawn"][:12]))
+    # Keep the full machine-readable list in order. Group the Arabic summary
+    # by reason so an unsupported canopy never inherits an off-plot diagnosis.
+    omissions = {}
+    for row in report["not_drawn"]:
+        labels = omissions.setdefault(row.get("reason"), [])
+        if len(labels) < 12:
+            labels.append("«%s»" % (row["name"] or SITE_KIND_AR.get(row["kind"], "عنصر غير مسمّى")))
+    for reason, labels in omissions.items():
+        notes.append(SITE_OMISSION_AR.get(reason, SITE_NOTES_AR["not_drawn"]) % "، ".join(labels))
     if access.get("problems"):
         notes.append("بعض قياسات السور أو الفتحات أو المواقف غير مكتملة. راجع تفاصيل الموقع قبل الاعتماد.")
     return dict(report, schema=SITE_REPORT_SCHEMA, notes_ar=notes)
@@ -1676,20 +1688,13 @@ def build_site_boundary(bld, access, ground, plan):
                    "edge": wall["edge"], "height_m": h}
         _site_box(bld, x+w/2, ground+h/2, z+d/2, w, h, d, "concrete_m",
                   "SITE|boundary_wall|%s|%d" % (wall["edge"], i), feature)
-    for i, (x, z, w, d) in enumerate(access["stalls"]):
-        t = min(.075, w/4, d/4)
+    for i, stall in enumerate(access["stalls"]):
         feature = {"kind": "parking_stall", "id": "stall_%d" % i, "name": "موقف %d" % (i+1),
-                   "rect": [x, z, w, d]}
-        y = ground
-        for f in plan:
-            if f["kind"] not in SITE_SURFACES:
-                continue
-            a, b, width, depth = f["rect"]
-            if a <= x and b <= z and a+width >= x+w-1e-6 and b+depth >= z+d-1e-6:
-                y = max(y, ground+SITE_SURFACES[f["kind"]][1], f.get("level_m") or ground)
-        for j, (u, v, a, b) in enumerate(((x,z,w,t), (x,z+d-t,w,t),
-                                           (x,z+t,t,d-2*t), (x+w-t,z+t,t,d-2*t))):
-            _site_box(bld, u+a/2, y+.003, v+b/2, a, .006, b, "concrete_m",
+                   "rect": list(stall)}
+        base, strips = SITE.stall_paint(stall, ground, plan)
+        h = SITE.STALL_PAINT_H_M
+        for j, (u, v, a, b) in enumerate(strips):
+            _site_box(bld, u+a/2, base+h/2, v+b/2, a, h, b, "concrete_m",
                       "SITE|parking_stall|%d|%d" % (i, j), feature)
 
 

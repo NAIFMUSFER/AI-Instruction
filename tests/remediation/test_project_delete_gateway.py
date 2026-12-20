@@ -165,6 +165,45 @@ class DeleteProject(unittest.TestCase):
 
 
 class DeleteAccount(unittest.TestCase):
+    def test_account_activity_is_retryable_without_private_project_details(self):
+        for step, reason in (("acs_account_delete_blockers", "ACS_ACCOUNT_JOB_RUNNING"),
+                             ("acs_delete_my_account", "ACS_ACCOUNT_BUSY"),
+                             ("acs_delete_my_account", "ACS_ACCOUNT_JOB_RUNNING")):
+            with self.subTest(step=step, reason=reason):
+                up = Upstream()
+                def request(method, path, **kwargs):
+                    if path.endswith("/" + step):
+                        return 400, {"message": reason, "detail": P}
+                    return up(method, path, **kwargs)
+                status, body = call(request, {"action": "delete_account", "confirm": "delete-my-account"})
+                self.assertEqual(status, 409)
+                self.assertNotIn(P, str(body))
+                if reason == "ACS_ACCOUNT_JOB_RUNNING":
+                    self.assertIn("٣ ساعات", body["error"]["message"])
+                if step == "acs_account_delete_blockers":
+                    self.assertFalse(any("delete" in path for path in up.paths()))
+                else:
+                    self.assertEqual(body["projects_deleted"], 2)
+                    self.assertIn("حُذفت مشاريعك (2)", body["error"]["message"])
+
+    def test_project_busy_after_storage_reports_partial_file_deletion(self):
+        up = Upstream()
+        def request(method, path, **kwargs):
+            if path.endswith("/acs_delete_project"):
+                return 400, {"message": "ACS_PROJECT_BUSY"}
+            return up(method, path, **kwargs)
+        status, body = call(request, {"action": "delete", "project_id": P})
+        self.assertEqual((status, body["error"]["code"]), (409, "PROJECT_BUSY"))
+        self.assertNotIn("لم يُحذف شيء", body["error"]["message"])
+        self.assertIn("بعض ملفاته", body["error"]["message"])
+        def second_project(method, path, **kwargs):
+            if path.endswith("/acs_delete_project") and kwargs["payload"]["p_project"] == Q:
+                return 400, {"message": "ACS_PROJECT_BUSY"}
+            return up(method, path, **kwargs)
+        status, body = call(second_project, {"action": "delete_account", "confirm": "delete-my-account"})
+        self.assertEqual((status, body["projects_deleted"]), (409, 1))
+        self.assertIn("بعض ملفات", body["error"]["message"])
+
     def test_each_owned_project_goes_first_then_the_account(self):
         up = Upstream()
         status, body = call(up, {"action": "delete_account", "confirm": "delete-my-account"})

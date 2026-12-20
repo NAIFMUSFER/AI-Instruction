@@ -16,7 +16,7 @@ async function run(){
   report.version=browser.version();
   if(out)fs.mkdirSync(out,{recursive:true});
   const c=await browser.newContext({viewport:{width:393,height:852},locale:'ar-SA',hasTouch:true,isMobile:true,serviceWorkers:'block'});
-  let failed=false,shared=false;
+  let failed=false,shared=false,designer=false;
   await c.route('**/*',route=>{
     const req=route.request(),url=new URL(req.url()),pathname=url.pathname;
     const block=()=>{report.unexpected.push(req.method()+' '+pathname);return route.abort();};
@@ -34,7 +34,7 @@ async function run(){
       if(pathname.endsWith('/plan-source') && action==='list')return route.fulfill({json:{ok:true,sources:[]}});
       if(pathname.endsWith('/workspace')){
         if(action==='state' && failed)return route.fulfill({status:503,json:{error:{code:'UNAVAILABLE'}}});
-        const responses={state:{head:null,baseline:null,history:[],revision_id:null},ready_examples:{examples:[]},generated_versions:{versions:[]},brief_read_latest:{read:null}};
+        const responses={state:{head:null,baseline:null,history:[],revision_id:null,designer_enabled:designer},ready_examples:{examples:[]},generated_versions:{versions:[]},brief_read_latest:{read:null}};
         if(Object.hasOwn(responses,action))return route.fulfill({json:{ok:true,...responses[action]}});
       }
       return block();
@@ -101,6 +101,8 @@ async function run(){
     const original=await begin();
     await p.locator('#cwRetryOpen').waitFor();
     check('cwRetryOpen.failed-no-transfer',!(await input.inputValue())&&!await p.locator('#cwGuestTransfer').count());
+    check('cwRetryOpen.single-alert',await p.locator('#cwToast').isHidden()&&
+      await p.locator('#cwStatus').getAttribute('role')==='alert'&&/أعد فتح المشروع/.test(await p.locator('#cwStatus').innerText()));
     await shot('01-failed');
     failed=false;await p.locator('#cwRetryOpen').tap();await ready('one');
     check('cwRetryOpen.recovered',await p.locator('#cwGuestTransfer').isVisible());
@@ -178,6 +180,41 @@ async function run(){
     await p.locator('#cwReload').tap();
     await p.waitForFunction(()=>document.querySelector('#cwStatus')?.textContent.includes('آخر نسخة محفوظة'));
     check('cwReload.current',await p.locator('#cwProject').inputValue()==='one'&&!await input.inputValue());
+
+    // A positive boundary decision survives the handoff, including the exact
+    // height and a zero-car-gate decision. The optional local draft can leave
+    // the perimeter out only after its explicit explanation and confirmation.
+    await other.close();
+    await p.goto(origin+'/?guest=1&new=1',{waitUntil:'commit'});
+    await p.locator('#guestSoftwareStudio[data-recovery=complete]').waitFor();
+    const desc=p.locator('#descText'),panel=p.locator('#guestClarifications');
+    const dialog=panel.locator('dialog'),local=p.locator('#guestSoftwareSubmit');
+    const choice=name=>dialog.getByRole('button',{name,exact:true}).tap();
+    const request='عمارة سكنية عرض المبنى ٢٠ م وعمقه ٢٥ م، ٣ أدوار، شقتان في كل دور على أرض 30 × 35 م';
+    await desc.fill(request);
+    await panel.locator('.cw-ask-start').tap();
+    await choice('سور وبوابات');
+    await dialog.locator('[data-question=height] input').fill('٢٫٤');
+    await choice('استخدام اختياري');await choice('واحدة');await choice('لا توجد');
+    check('guest.site-in-review',/لا تشمل السور والبوابات/.test(await dialog.innerText()));
+    await shot('08-site-outline');
+    await choice('تم');
+    const siteText=await desc.inputValue();
+    check('guest.site-values',siteText.startsWith(request)&&siteText.includes('2.4 م')&&siteText.includes('بوابة مشاة واحدة')&&siteText.includes('بدون بوابة سيارات'));
+    check('guest.site-offer',await p.evaluate(()=>document.activeElement.classList.contains('cw-guest-continue'))&&await local.isVisible()&&/المبنى فقط/.test(await local.innerText()));
+    await shot('09-site-choices');
+    await local.tap();
+    await p.locator('#guestConfirmUnsupported:not([hidden])').waitFor();
+    check('guest.site-confirm',/السور والبوابات/.test(await p.locator('#guestConfirmUnsupported').innerText()));
+    await shot('10-site-limits');
+    await p.locator('#guestConfirmEdit').tap();
+    check('guest.site-unmodified',await desc.inputValue()===siteText&&await p.evaluate(()=>!window.ACS.exportModel()));
+    designer=true;
+    await panel.locator('.cw-guest-continue').tap();await ready('one');
+    await p.locator('#cwUseGuestBrief').tap();
+    check('member.site-handoff',await input.inputValue()===siteText);
+    check('member.site-awaits-approval',await p.locator('#cwDesignFull').isVisible()&&!await p.locator('#cwClarifications [role=alert]').count());
+    await shot('11-site-handoff');
     assert.deepEqual(report.errors,[]);assert.deepEqual(report.unexpected,[]);
   }catch(e){
     console.error(await p.evaluate(()=>[document.querySelector('#cwStatus')?.textContent,document.querySelector('#acsAuthStatus')?.textContent,document.body.className]).catch(()=>null));

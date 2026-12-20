@@ -500,7 +500,9 @@ def view(store, project_id, actor_id, revision_id=None):
 
     result = _view_result(ws, "state", rid, state_packet=packet)
     revision = ws.get(rid)
-    meta = revision.model.get('meta')
+    # revision.model decodes the entire snapshot. Reuse it for the read-only findings.
+    review_model = revision.model
+    meta = review_model.get('meta')
     assumptions = meta.get('assumptions', []) if isinstance(meta,dict) else []
     assumptions = [v[:1000] for v in assumptions if isinstance(v,str)][:64] if isinstance(assumptions,list) else []
     # A line the AI wrote in another language is sent apart, as written, and opened from
@@ -516,11 +518,11 @@ def view(store, project_id, actor_id, revision_id=None):
     stated = {r.get("id"): r for r in rows if isinstance(r, dict)}
     # A stated plot size or floor count the design misses is said with its remedy
     # (mismatch_message); every other mismatch carries its own words (FE-2).
-    findings = _finding_rows(revision, report.get("issues", [])[:512], stated)
+    findings = _finding_rows(review_model, report.get("issues", [])[:512], stated)
     for item in findings:
         row = stated.get(item["requirement_id"])
         if item["code"] == "REQUIREMENT_MISMATCH" and isinstance(row, dict) \
-                and designed_value(revision.model, row.get("metric"), row, revision.brief) is not None:
+                and designed_value(review_model, row.get("metric"), row, revision.brief) is not None:
             item["accept_design_value"] = True     # the owner may take the design's value instead (#1)
     for item, issue in zip(findings, report.get("issues", [])[:512]):
         if isinstance(issue.get("accept"), str):
@@ -1623,12 +1625,12 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
     return {"building": candidate, "provider_calls": budget["used"], "stage": "PLAN_DRAFT"}
 
 
-def _finding_rows(revision, issues, stated):
+def _finding_rows(model, issues, stated):
     """Blocking review issues in the owner's words, as the review page shows them: a
     stated plot size or floor count the design misses with its remedy (mismatch_message),
     every other finding with its own words (FE-2)."""
     return [{"code": issue.get("code"),
-             "message": str(mismatch_message(revision.model, stated.get(
+             "message": str(mismatch_message(model, stated.get(
                      issue.get("requirement_id")), issue.get("code")) or issue.get("message") or "")[:1000],
              "requirement_id": issue.get("requirement_id"),
              "room_ref": issue.get("room_ref") or issue.get("room")}
@@ -1669,17 +1671,18 @@ def blocking_list(revision, report, every=False):
     import acs_brief_check as BRIEF
     rows = BRIEF.current_rows(json.loads(revision.requirements_json), revision.brief)
     stated = {r.get("id"): r for r in rows if isinstance(r, dict)}
-    issues = blocking_issues(revision.model, report)
+    model = revision.model
+    issues = blocking_issues(model, report)
     out = []
-    for item, issue in zip(_finding_rows(revision, issues, stated), issues):
+    for item, issue in zip(_finding_rows(model, issues, stated), issues):
         code = str(item.get("code") or "")[:80]
-        message = _plain_finding(item["message"], revision.model)[:400]
+        message = _plain_finding(item["message"], model)[:400]
         if any(o["code"] == code and o["message"] == message for o in out):
             continue
         row = stated.get(item.get("requirement_id"))
         decision = isinstance(issue.get("accept"), str) or (
             code == "REQUIREMENT_MISMATCH" and isinstance(row, dict)
-            and designed_value(revision.model, row.get("metric"), row, revision.brief) is not None)
+            and designed_value(model, row.get("metric"), row, revision.brief) is not None)
         out.append({"code": code, "message": message, **({"decision": True} if decision else {})})
     return out if every else shown_blocking(out)
 

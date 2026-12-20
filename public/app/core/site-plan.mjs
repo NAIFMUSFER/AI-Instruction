@@ -9,24 +9,33 @@ export const PIER_EVERY_M = 4;
 const num = v => typeof v === 'number' && Number.isFinite(v);
 const rectOf = f => Array.isArray(f?.rect) && f.rect.length === 4 && f.rect.every(num) && f.rect[2] > 0 && f.rect[3] > 0 ? f.rect : null;
 // The kinds the band draws, by the words a design uses for them.
+const NON_SURFACE=/canopy|pergola|awning|screen|barrier|seating|مظلة|حاجز|حاجب|جلسة|fountain|tank|cistern|نافور|نوافير|خزان/i;
 const KIND = [
-  ['deck', /deck|terrace|patio|سطح خشبي|سطح المسبح|جلسة/i], ['pool', /pool|مسبح/i], ['parking', /parking|car_?park|موقف|مواقف/i],
-  ['gate', /gate|بوابة/i], ['garden', /garden|lawn|green|landscape|حديقة|عشب/i], ['planter', /planter|tree|حوض|تشجير/i],
-  ['porch', /porch|مصطبة/i], ['yard', /courtyard|yard|truck_court|فناء|حوش/i], ['paving', /paving|path|walk|pedestrian|driveway|ممر|ممشى|بلاط/i],
+  ['deck', /deck|terrace|patio|(?:^|[^م])سطح|تراس/i], ['parking', /parking|car_?park|موقف|مواقف/i],
+  ['gate', /gate|بوابة/i], ['paving', /paving|path|walk|pedestrian|driveway|drop[ _-]?off|playground|ممر|ممشى|بلاط/i],
+  ['garden', /garden|lawn|green|landscape|grass|planting|حديق|عشب|زرع/i], ['pool', /pool|مسبح/i],
+  ['planter', /planter|tree|حوض|تشجير/i], ['porch', /porch|مصطبة/i], ['yard', /courtyard|yard|truck_court|فناء|حوش/i],
 ];
-export function siteKind(feature) {
-  // A measured bay can sit on a paved feature. Read the same parking
-  // and exclusion words as acs_site_features.parking before the finish.
+function bandKind(feature,fallback) {
+  // The model can put a canopy or a seating zone over a separate deck. It
+  // cannot be another lawn, deck or basin just because of its caption.
   const tag=[feature?.kind,feature?.type,feature?.role,feature?.name,feature?.id,feature?.use]
     .filter(v=>typeof v==='string').join(' ').replace(/[أإآٱ]/g,'ا').replaceAll('ـ','');
   const vehicle=/park|carport|garage|stall|موقف|مواقف|كراج|جراج/i.test(tag);
   const excluded=/شاحن|truck|lorry|رافع|forklift|charg|شحن|انتظار|aisle|drive|lane/i.test(tag);
-  if(vehicle&&!excluded&&(Array.isArray(feature?.stalls)&&feature.stalls.length||feature?.bays===1))return 'parking';
-  for (const value of [feature?.kind, feature?.role, feature?.name, feature?.id]) {
-    for (const [kind, re] of KIND) if (re.test(String(value || ''))) return kind==='parking'&&excluded?'paving':kind;
+  const measured=vehicle&&!excluded&&(Array.isArray(feature?.stalls)&&feature.stalls.length||feature?.bays===1);
+  for (const value of [feature?.kind, feature?.role, feature?.type, feature?.name, feature?.id]) {
+    if(typeof value!=='string')continue;
+    if(/^(?:truck|vehicle|traffic|drive|car|service|fire|loading)[ _-]?lanes?$/i.test(value.trim()))return 'paving';
+    if(NON_SURFACE.test(value)||/ramp|step|stair|منحدر|درج/i.test(value))return null;
+    for (const [kind, re] of KIND) if (re.test(value)) {
+      if(kind==='parking'&&excluded)return 'paving';
+      return kind==='paving'&&measured?'parking':kind;
+    }
   }
-  return null;
+  return measured?'parking':fallback;
 }
+export function siteKind(feature) { return bandKind(feature,null); }
 const inside = ([x, z], [rx, rz, rw, rd]) => x > rx && x < rx + rw && z > rz && z < rz + rd;
 
 /** The floor template of the storey at grade: the level whose elevation is nearest 0. */
@@ -56,8 +65,7 @@ export function siteBandLayout(site, rooms = []) {
   // The same saved layouts as acs_site_features._items. Editing an older
   // drawing can add a gate in site.gates beside existing site.features.
   const features=[
-    ...list('garden').filter(f=>rectOf(f)&&!/fountain|tank|نافور|خزان/i.test([f.kind,f.role,f.name].join(' ')))
-      .map(f=>({...f,kind:siteKind(f)||'garden'})),
+    ...list('garden').filter(f=>rectOf(f)).map(f=>({...f,kind:bandKind(f,'garden')})).filter(f=>f.kind),
     ...list('paths').map(f=>({...f,kind:'paving'})),...list('features'),
     ...list('parking').map(f=>({...f,kind:'parking'})),
     ...list('gates').map(f=>({...f,kind:'gate'}))
@@ -107,7 +115,7 @@ export function siteBandLayout(site, rooms = []) {
     return {rect,side,axis:horizontal?'x':'z',fixed,a,b};
   };
   const items = features.filter(f=>f?.kind!=='boundary_wall').map(f => {
-    const kind=siteKind(f)||(!f.rect&&f.edge?'gate':null);
+    const kind=bandKind(f,!f.rect&&f.edge?'gate':null);
     if(kind==='gate'){
       const cut=gate(f);
       if(!cut&&measured)out.invalidAccess=true;

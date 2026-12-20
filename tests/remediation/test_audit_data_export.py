@@ -198,7 +198,8 @@ class Page(unittest.TestCase):
         self.assertNotRegex(notice.lower(), "openai|anthropic|claude")
         self.assertIn("أما جلسة التصميم نفسها (وصفك وما يكتبه المصمم من ملفات) فتبقى عند Anthropic", PRIVACY,
                       "the privacy page says the same")
-        self.assertEqual(WORKSPACE_UI.count("'+BRIEF_TO_PROVIDER+'"), 2, "in both confirmations: from a description and from a drawing")
+        self.assertIn("confirmPaid(designConfirmation(state,BRIEF_TO_PROVIDER),", WORKSPACE_UI)
+        self.assertIn("confirmPaid(designConfirmation(state,BRIEF_TO_PROVIDER,PLAN_TO_PROVIDER),", WORKSPACE_UI)
 
     def test_the_first_download_of_a_design_asks_once(self):
         files = WORKSPACE_UI[WORKSPACE_UI.index("function fileButtons("):]

@@ -1,16 +1,31 @@
-import {decide, designOutline, reviewBrief, splitDecisions} from '../core/brief-decisions.mjs';
+import {decide, designOutline, localAccessRequest, reviewBrief, splitDecisions} from '../core/brief-decisions.mjs';
 
 import { closedRequest, readBuildingType, unplaced } from '../core/building-type.mjs';
 import { OTHER_BUILDING } from '../generated/building-words.mjs';
 
-// The guest can draw apartment buildings and warehouses without an account.
-// A warehouse with offices is still a warehouse. An out-of-trial request
-// keeps the local explanation instead of sending someone to sign up.
-function needsAccount({villa,original}){
-  if(!villa&&!OTHER_BUILDING.test(unplaced(original))&&!/(?:فيللا|مشغل خزف|ورشة خزف|pottery studio)/i.test(original))return false;
-  if(closedRequest(original))return false;
+function differentDistribution(questions){
+  const q=questions.find(item=>item.id==='scope');
+  if(!q?.answer)return false;
+  if(q.answer===q.options[1][1])return q.n!==2;
+  return q.n%2!==0||q.n>12||(q.floors>0&&q.n!==2*q.floors);
+}
+const flatLimit='المسودة على جهازك ترسم شقتين في كل دور حتى ٦ أدوار. احتفظ بالعدد الذي طلبته وتابع في حسابك، أو عدّل الوصف.';
+
+// Only the requested building can be drawn locally. The apartment path also
+// shows a confirmation of everything it cannot draw. The warehouse has no
+// such confirmation, so never silently drop a requested gate there.
+function guestOffer({villa,original,questions,warnings},text){
+  const site=localAccessRequest(text).label;
+  const flats=differentDistribution(questions);
+  if(!site&&!flats&&!villa&&!OTHER_BUILDING.test(unplaced(original))&&!/(?:فيللا|مشغل خزف|ورشة خزف|pottery studio)/i.test(original))return null;
+  if(closedRequest(original))return null;
   const reading=readBuildingType(original);
-  return villa||!reading.confident||!['apartment','warehouse','cold_store','logistics'].includes(reading.type);
+  const local=!villa&&reading.confident&&['apartment','warehouse','cold_store','logistics'].includes(reading.type);
+  if(!site&&!flats&&local)return null;
+  const notes=[];
+  if(flats)notes.push(flatLimit);
+  if(site&&local)notes.push('مسودة المبنى على جهازك لا تشمل '+site+'.');
+  return {note:notes.join(' '),buildingOnly:site&&local&&reading.type==='apartment'&&!flats&&!warnings.length};
 }
 
 function node(tag,parent,text) {
@@ -27,8 +42,9 @@ function button(parent,label,click) {
 }
 
 // Shared by the visitor and member. No fetch, project write or paid action.
-export function installDecisions(panel,field,{guest=false,guestSubmit=null,context=()=>({}),onScope=()=>{},validate=()=>{}}={}) {
+export function installDecisions(panel,field,{guest=false,guestSubmit=null,guestFields=[],context=()=>({}),onScope=()=>{},validate=()=>{}}={}) {
   let timer,history=[],writing=false;
+  const submitLabel=guestSubmit?.textContent;
   // Skipping is local navigation, never an answer inserted into the prompt.
   const skipped=new Set();
   const waiting=q=>!q.answer&&(q.required||!skipped.has(q.id));
@@ -58,6 +74,19 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,conte
   launch.className='cw-ask-start';
   launch.setAttribute('aria-haspopup','dialog');
   const body=node('div',panel);
+  // Only the description travels through sign-in. Do not silently combine
+  // separate measurements with text that may say something different.
+  const fieldsHint=guest&&guestFields.length?document.createElement('p'):null;
+  if(fieldsHint){
+    fieldsHint.id=panel.id+'Fields';
+    const sync=()=>{
+      const active=guestFields.some(input=>input.value.trim());
+      fieldsHint.hidden=!active;
+      fieldsHint.textContent=active?'ينتقل نص الوصف فقط. تأكّد من ذكر المقاسات وعدد الأدوار فيه قبل الدخول.':'';
+    };
+    for(const input of guestFields)input.addEventListener('input',sync);
+    sync();
+  }
   const dialog=node('dialog',panel);
   dialog.className='cw-ask';
   dialog.dir='rtl';
@@ -71,6 +100,8 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,conte
     if(dialog.open)dialog.close();
   }
   function outline(parent,model){
+    const note=guest&&guestOffer(model,field.value)?.note;
+    if(note)node('p',parent,note).className='cw-guest-limit';
     const pairs=node('dl',parent);
     pairs.className='cw-design-outline';
     for(const [title,content] of designOutline(model)){
@@ -97,7 +128,13 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,conte
     clearTimeout(timer);timer=null;
     body.replaceChildren();
     delete panel.dataset.review;
-    if(guest)delete panel.dataset.account;
+    if(guest){
+      delete panel.dataset.account;
+      if(panel.dataset.buildingOnly){
+        delete panel.dataset.buildingOnly;
+        guestSubmit.textContent=submitLabel;
+      }
+    }
     panel.hidden=!field.value.trim();
     status.textContent='';
     if(panel.hidden){close();return;}
@@ -125,10 +162,18 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,conte
     launch.hidden=false;
     launch.textContent=remaining?(remaining===questions.length?'ابدأ الأسئلة':'تابع الأسئلة')+' · '+number(remaining):
       questions.length?'مراجعة الإجابات والموجز':'عرض موجز التصميم';
-    if(guest&&needsAccount(model)){
+    const offer=guest&&guestOffer(model,field.value);
+    if(offer){
       panel.dataset.account=remaining?'pending':'ready';
-      node('p',body,'تصميم هذا المبنى يحتاج حسابًا مجانيًا. بعد الدخول اختر «استخدام وصف الزائر» في مشروعك.');
+      if(offer.note)node('p',body,offer.note).className='cw-guest-limit';
+      if(offer.buildingOnly&&!remaining&&guestSubmit){
+        panel.dataset.buildingOnly='true';
+        guestSubmit.textContent='رسم المبنى فقط على جهازي';
+      }
+      if(fieldsHint)body.append(fieldsHint);
+      node('p',body,(offer.note?'':'تصميم هذا المبنى يحتاج حسابًا مجانيًا. ')+'بعد الدخول اختر «استخدام وصف الزائر» في مشروعك.');
       const link=node('a',body,'دخول لمتابعة الوصف');
+      if(fieldsHint)link.setAttribute('aria-describedby',fieldsHint.id);
       link.href='/?signin=1';
       link.className='cw-guest-continue';
     }else node('p',body,'مراجعة مجانية قبل التصميم').className='cw-muted';
@@ -264,13 +309,13 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,conte
       const {questions,warnings,conflict}=read();
       if(conflict)throw new Error(conflict);
       const missing=questions.find(q=>q.required&&!(q.count?/^[1-9]\d{0,3}$/.test(q.answer||''):q.options.some(([,v])=>v===q.answer)));
-      const scope=questions.find(q=>q.id==='scope');
-      if(guest && scope?.answer && (scope.answer===scope.options[1][1] ? scope.n!==2 : scope.floors>0 && scope.n!==2*scope.floors))
-        throw new Error('المسودة على جهازك ترسم شقتين في كل دور. لن نغيّر عددك. تابع بعد تسجيل الدخول أو عدّل الوصف.');
+      if(guest&&differentDistribution(questions))throw new Error(flatLimit);
       if(missing){start(missing.id);throw new Error((missing.id==='scope'?'حدّد نطاق العدد قبل التصميم. ':'نحتاج قرارك قبل التصميم. ')+missing.label);}
       // A unit question can resolve its own warning. Ask it before showing
       // a non-actionable warning, then re-check on the next deliberate submit.
       if(quick && warnings.length)throw new Error(warnings[0]);
+      if(guest&&panel.dataset.account&&!panel.dataset.buildingOnly)
+        throw new Error('تابع بوصفك في حسابك أو عدّل الوصف قبل الرسم على جهازك.');
     }
   };
 }

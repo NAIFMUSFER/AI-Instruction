@@ -211,6 +211,29 @@ class AccessContract(unittest.TestCase):
             self.assertIn(code, access_layout(site)["problems"])
             self.assertIn("SITE_"+code, [f["code"] for f in access_findings(site, BRIEF) if f["severity"] == "error"])
 
+    def test_conflict_message_locates_the_two_spans_without_moving_them(self):
+        for side, label, start in (("W", "الغربي", "الشمالي"), ("E", "الشرقي", "الشمالي"),
+                                   ("N", "الشمالي", "الغربي"), ("S", "الجنوبي", "الغربي")):
+            with self.subTest(side=side):
+                site = {"w": 26, "d": 34, "boundary_wall": True, "boundary_wall_h": 2.4,
+                        "features": [{"kind": "gate", "edge": side, "span": span, "name": "same_name"}
+                                     for span in ([15.4, 20], [3.5, 8.5], [11.8, 15.4])]}
+                before = copy.deepcopy(site)
+                self.assertFalse(access_layout(site)["walls"])
+                note, = access_findings(site, "")
+                self.assertEqual((note["code"], note["severity"]), ("SITE_GATE_OVERLAP", "error"))
+                self.assertIn("الضلع " + label, note["message"])
+                self.assertIn("الطرف " + start, note["message"])
+                self.assertIn("من 11.8 إلى 15.4 م والثانية من 15.4 إلى 20 م", note["message"])
+                self.assertNotIn("same_name", note["message"])
+                self.assertEqual(access_findings(site, "", True)[0]["severity"], "advisory")
+                self.assertEqual(site, before)
+                site["features"][0]["span"] = [15, 20]
+                self.assertIn("الثانية من 15 إلى 20 م", access_findings(site, "")[0]["message"])
+                site["features"][0]["span"] = [16, 20]
+                self.assertTrue(access_layout(site)["walls"])
+                self.assertNotIn("SITE_GATE_OVERLAP", [f["code"] for f in access_findings(site, "")])
+
 
 DRAW = """
 const marks={walls:[],gates:[],stalls:[]};

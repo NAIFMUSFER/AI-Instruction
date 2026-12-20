@@ -235,44 +235,35 @@ def _edge_neighbours(rect, edge, others, opening_span=None, room=None, rooms=Non
     x, z, w, d = rect
     hits = []
     opposite = {"N": "S", "S": "N", "W": "E", "E": "W"}
+    shaped = RS.has_shape(room)
+    horizontal = edge in ("N", "S")
     for rid, o in others:
         ox, oz, ow, od = o
+        # A chamfer can only shorten an edge. Check contact before evaluating
+        # either room's chamfers, using the same tolerance and side as before.
+        if horizontal:
+            touch = abs((oz + od - z) if edge == "N" else (z + d - oz)) <= GEOM_TOL
+        else:
+            touch = abs((ox + ow - x) if edge == "W" else (x + w - ox)) <= GEOM_TOL
+        if not touch:
+            continue
+        origin, extent, other_origin, other_extent = ((x, w, ox, ow) if horizontal else (z, d, oz, od))
+        lo, hi = max(origin, other_origin), min(origin + extent, other_origin + other_extent)
         other = (rooms or {}).get(rid)
-        if RS.has_shape(room) or RS.has_shape(other):
-            if edge in ("N", "S"):
-                touch = abs((oz + od - z) if edge == "N" else (z + d - oz)) <= GEOM_TOL
-                lo, hi = max(x, ox), min(x + w, ox + ow)
-            else:
-                touch = abs((ox + ow - x) if edge == "W" else (x + w - ox)) <= GEOM_TOL
-                lo, hi = max(z, oz), min(z + d, oz + od)
+        if shaped or RS.has_shape(other):
             lo, hi = _legs_span(lo, hi, rect, edge, room)
             lo, hi = _legs_span(lo, hi, o, opposite[edge], other)
-            if touch and hi - lo > GEOM_TOL:
+            if hi - lo > GEOM_TOL:
                 if opening_span is not None:
-                    origin = x if edge in ("N", "S") else z
                     if min(origin + opening_span[1], hi) - max(origin + opening_span[0], lo) <= GEOM_TOL:
                         continue
                 hits.append(rid)
             continue
-        if edge == "N":
-            touch = abs(oz + od - z) <= GEOM_TOL
-            ov = min(x + w, ox + ow) - max(x, ox)
-        elif edge == "S":
-            touch = abs(z + d - oz) <= GEOM_TOL
-            ov = min(x + w, ox + ow) - max(x, ox)
-        elif edge == "W":
-            touch = abs(ox + ow - x) <= GEOM_TOL
-            ov = min(z + d, oz + od) - max(z, oz)
-        else:                                    # E
-            touch = abs(x + w - ox) <= GEOM_TOL
-            ov = min(z + d, oz + od) - max(z, oz)
-        if touch and ov > GEOM_TOL:
+        if hi - lo > GEOM_TOL:
             if opening_span is not None:
                 # الجار الجزئي لا يحوّل بقية الواجهة إلى جدار داخلي.
-                origin, other_origin, extent = ((x, ox, ow) if edge in ("N", "S")
-                                                else (z, oz, od))
                 lo, hi = opening_span
-                aperture_overlap = min(origin + hi, other_origin + extent) - max(
+                aperture_overlap = min(origin + hi, other_origin + other_extent) - max(
                     origin + lo, other_origin)
                 if aperture_overlap <= GEOM_TOL:
                     continue
@@ -440,7 +431,7 @@ def review_building(b):
             issues.append("القالب '%s' بلا غرف — أضِف غرفه." % tmpl)
             continue
 
-        rects, rect_rooms = [], []
+        rects = []
         for r in rooms:
             rid = r.get("id", "?")
             rect = r.get("rect")
@@ -462,17 +453,18 @@ def review_building(b):
             tmpl_rooms[tmpl][rid] = r
             area = w * d
 
+            shaped = RS.has_shape(r)
             # داخل حدود الأرض
             if x < -0.01 or z < -0.01 or x + w > W + 0.01 or z + d > D + 0.01:
                 issues.append("[%s/%s] خارج مسطح البناء (%.1f×%.1f): rect=%s — أعِد وضعها بالداخل."
                               % (tmpl, rid, W, D, [round(v, 2) for v in (x, z, w, d)]))
-            elif RS.has_shape(r):
+            elif shaped:
                 box = RS.bounds(r)
                 if box and (box[0] < -0.01 or box[1] < -0.01 or box[2] > W + 0.01 or box[3] > D + 0.01):
                     issues.append("[%s/%s] بروزها يخرج عن مسطح البناء (%.1f×%.1f): حدود الغرفة مع بروزها "
                                   "من (%.2f، %.2f) إلى (%.2f، %.2f) — قلّل عمق البروز أو أزِح الغرفة."
                                   % (tmpl, rid, W, D, box[0], box[1], box[2], box[3]))
-            if RS.has_shape(r):
+            if shaped:
                 issues.extend(room_feature_issues(tmpl, rid, r, b))
             if area < MIN_ROOM_AREA:
                 issues.append("[%s/%s] مساحتها %.1f م² صغيرة جداً." % (tmpl, rid, area))
@@ -571,30 +563,27 @@ def review_building(b):
                                       "(أعلى الفتحة %.2f م، الجدار %.2f م)."
                                       % (tmpl, rid, vertical[1], float(wall_h)))
 
-            rects.append((rid, (x, z, w, d)))
-            rect_rooms.append(r)
             tmpl_rects[tmpl].append((rid, (x, z, w, d)))
+            # Keep the flag with this room, even when an invalid plan repeats an id.
+            if not _is_envelope(rid):
+                rects.append((rid, (x, z, w, d), r, shaped))
 
         # التداخل — (الغلاف الخارجي يحتوي بقية الأحياز فنستثنيه)
-        kept = [k for k, rc in enumerate(rects) if not _is_envelope(rc[0])]
-        rects, rect_rooms = [rects[k] for k in kept], [rect_rooms[k] for k in kept]
         seen = 0
-        for i in range(len(rects)):
+        for i, (rid, rect, room, shaped) in enumerate(rects):
             for j in range(i + 1, len(rects)):
-                if _overlap(rects[i][1], rects[j][1]):
+                other_id, other_rect, other, other_shaped = rects[j]
+                if _overlap(rect, other_rect):
                     issues.append("[%s] تداخل بين '%s' و'%s' — أزِح إحداهما."
-                                  % (tmpl, rects[i][0], rects[j][0]))
-                    seen += 1
-                    if seen >= 12:
-                        break
-                elif (RS.has_shape(rect_rooms[i]) or RS.has_shape(rect_rooms[j])) \
-                        and RS.bay_overlap(rect_rooms[i], rect_rooms[j], GEOM_TOL) > 0:
+                                  % (tmpl, rid, other_id))
+                elif (shaped or other_shaped) and (shared := RS.bay_overlap(room, other, GEOM_TOL)) > 0:
                     issues.append("[%s] بروز يتداخل بين '%s' و'%s' (%.2f م²) — قلّل البروز أو أزِح إحدى الغرفتين."
-                                  % (tmpl, rects[i][0], rects[j][0],
-                                     RS.bay_overlap(rect_rooms[i], rect_rooms[j], GEOM_TOL)))
-                    seen += 1
-                    if seen >= 12:
-                        break
+                                  % (tmpl, rid, other_id, shared))
+                else:
+                    continue
+                seen += 1
+                if seen >= 12:
+                    break
             if seen >= 12:
                 break
 

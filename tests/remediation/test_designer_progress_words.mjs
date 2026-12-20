@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import {spawnSync} from 'node:child_process';
 // The trial's words moved beside the type chips that say them (public/app/ui/building-type.mjs).
-import {designsText, trialNote} from '../../public/app/ui/building-type.mjs';
+import {designsText, trialNote, designConfirmation} from '../../public/app/ui/building-type.mjs';
 import {DESIGN_WAIT} from '../../public/app/ui/spend-wait.mjs';
 
 // Live 2026-11-29 (QA): a hospital design ran 35-40 minutes while its card still
@@ -45,7 +45,9 @@ assert.equal(designerNote(15, 15 * 60), ' مضت 15 دقيقة من عمل ال�
 assert.equal(designerNote(37, 37 * 60), ' مضت 37 دقيقة من عمل المصمم، والمعتاد ' + usual + '.', 'at 37 it is still the usual');
 // Every other line of the page that says the usual time says the same range.
 // The trial note above the brief (it was on the designer card) says it too, for every account.
-const promised = [...(source.match(/عادةً من \d+ إلى \d+ دقيقة/g) || []),
+const confirmations = [designConfirmation({}, 'وصف'), designConfirmation({}, 'وصف', 'مخطط')];
+for (const notice of confirmations) assert.ok(notice.includes('عادةً من ' + usual));
+const promised = [...([source,...confirmations].join(' ').match(/عادةً من \d+ إلى \d+ دقيقة/g) || []),
   ...[{}, {designer_daily_limit: 2}, {designer_unlimited: true}].flatMap(state => trialNote(state).match(/عادةً من \d+ إلى \d+ دقيقة/g) || [])];
 assert.ok(promised.length >= 5, 'the waiting card, the review note, both confirmations and the trial note');
 assert.deepEqual([...new Set(promised)], ['عادةً من ' + usual], 'one range, the measured one');

@@ -531,7 +531,9 @@ class ConceptOnly(unittest.TestCase):
     def test_the_page_says_concept_only_on_the_card_the_confirmation_and_the_files(self):
         page = (ROOT / "public" / "app" / "ui" / "connected-workspace.mjs").read_text(encoding="utf-8")
         self.assertIn('<p class="cw-muted cw-designer-concept">النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص؛ يلزم اعتمادها من مكتب هندسي مرخّص.</p>', page)
-        self.assertIn("النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص. يمكنك مغادرة الصفحة", page)
+        # test_account_trial_workspace.mjs checks both rendered messages and the return path.
+        self.assertIn("confirmPaid(designConfirmation(state,BRIEF_TO_PROVIDER),", page)
+        self.assertIn("confirmPaid(designConfirmation(state,BRIEF_TO_PROVIDER,PLAN_TO_PROVIDER),", page)
         self.assertIn("هي تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص؛ يلزم اعتمادها من مكتب هندسي مرخّص.</p>", page)
 
 

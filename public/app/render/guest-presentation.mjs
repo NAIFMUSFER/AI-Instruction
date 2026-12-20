@@ -454,6 +454,39 @@ export const GUEST_WALK_BODY=.28;          // half the walker's width in plan (m
 const WALK_KNEE=.3,WALK_HEAD=1.75;         // what stops a step: knee to head above the feet
 // The boxes (THREE.Box3) that stop a walker whose feet are at `feet`.
 export function guestWalkBand(boxes,feet){return boxes.filter(b=>b.max.y>feet+WALK_KNEE&&b.min.y<feet+WALK_HEAD);}
+// A grounded step consults the current scene through these three lookups.
+// The same landing check is used when releasing the vertical controls.
+export function guestFloorWalker({floorAt,waterAt,stairs}){
+  const drop=.9,foot=.15;
+  function landing(x,z,feet){
+    const here=floorAt(x,z,feet);
+    if(here!==null&&waterAt(x,z,here))return null;
+    if(here!==null&&here>=feet-drop)return here;
+    // A foot can bridge a narrow gap past the top riser of a flight.
+    let best=here;
+    for(const [dx,dz] of [[foot,0],[-foot,0],[0,foot],[0,-foot]]){
+      const y=floorAt(x+dx,z+dz,feet);
+      if(y!==null&&(best===null||y>best))best=y;
+    }
+    return best!==null&&best>=feet-drop?best:null;
+  }
+  // Include rails and higher flights that would strike the walker's head.
+  function stairClear(x,z,feet){
+    for(const b of stairs())
+      if(x+.1>b.min.x&&x-.1<b.max.x&&z+.1>b.min.z&&z-.1<b.max.z&&b.max.y>feet+.3&&b.min.y<feet+1.75)return false;
+    return true;
+  }
+  function step(from,to,{feet,landed}){
+    if(!landed)return {x:to.x,z:to.z,feet};
+    // Try both axes separately before stopping against an edge.
+    for(const [x,z] of [[to.x,to.z],[to.x,from.z],[from.x,to.z]]){
+      const y=landing(x,z,feet);
+      if(y!==null&&stairClear(x,z,feet))return {x,z,feet:y};
+    }
+    return {x:from.x,z:from.z,feet};
+  }
+  return {landing,step};
+}
 // One step against axis-aligned boxes in plan: each axis moves on its own, so a
 // wall stops the step across it and the walker slides along it. A box the walker
 // already stands in does not hold it. Twin of walkStep in ui/approved-viewer.mjs
@@ -552,4 +585,44 @@ export function guestFrameScheduler({available,moving,paint,schedule,cancel}){
   }
   function stop(){if(frame!==null)cancel(frame);frame=null;}
   return {request,stop,pending:()=>frame!==null};
+}
+
+// The regular viewer, XR and the manual guest scheduler share a single
+// renderer. Only its current owner may submit animation frames.
+export function guestRenderLoop({document,host,engine,orbit,paint,moving,reset,schedule,cancel}){
+  let owner='hidden',draws=0,damping=null;
+  const frames=guestFrameScheduler({
+    available:()=>owner==='guest',
+    moving:()=>moving()||orbit.autoRotate,
+    paint:()=>{paint();draws++;},
+    schedule,cancel
+  });
+  function sync(suspended=false,contextLost=false){
+    // Full-screen sheets intercept input. Explicit board captures still
+    // use their own camera, independent of this animation loop.
+    const guest=host.ACS.guest,classes=document.body.classList;
+    const covered=guest&&(classes.contains('acs-guest-fallback-active')||
+      document.querySelector('#guestPlanDialog[open],#acsPresentationBoard[open],#acsWorkspace.on'));
+    const active=!covered&&!suspended&&!contextLost&&!document.hidden&&classes.contains('acs-entered')&&!classes.contains('acs-connected');
+    const next=!active?'hidden':guest?(engine.presenting()?'guest-xr':'guest'):'legacy';
+    const guestOwner=next==='guest'||next==='guest-xr';
+    if(guestOwner&&damping===null)damping=orbit.dampingFactor;
+    if(!guestOwner&&damping!==null){orbit.dampingFactor=damping;damping=null;}
+    if(next===owner)return;
+    frames.stop();owner=next;reset();
+    engine.setLoop(owner==='legacy'||owner==='guest-xr'?paint:null);
+    host.ACS.legacyRenderActive=active;
+    if(owner==='guest')frames.request();
+  }
+  function observe(Observer,onChange){
+    const panels=new Observer(onChange);
+    panels.observe(document.body,{attributes:true,attributeFilter:['class']});
+    const engineering=document.getElementById('acsWorkspace');
+    if(engineering)panels.observe(engineering,{attributes:true,attributeFilter:['class']});
+    const dialogs=new Observer(onChange);
+    dialogs.observe(document.body,{subtree:true,attributes:true,attributeFilter:['open']});
+    return {panels,dialogs};
+  }
+  const stats=()=>({owner,pending:frames.pending(),draws,rendererFrames:engine.frameNumber()});
+  return {sync,observe,stats,request:frames.request,isGuest:()=>owner==='guest'||owner==='guest-xr'};
 }

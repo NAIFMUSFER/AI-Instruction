@@ -19,6 +19,7 @@ const fieldIds = ['bldW', 'bldD', 'siteW', 'siteD', 'nFloors'];
 async function open(page) {
   await page.goto(origin + '/?guest=1&new=1');
   await page.locator('#acsGuestBanner[data-recovery="complete"]').waitFor();
+  assert.doesNotMatch(await page.locator('#status').textContent(),/«توليد»/,'the guest has no button called «توليد»');
   assert.equal(await page.evaluate(() => window.ACS.exportModel()), null, 'a new guest project starts empty');
 }
 async function generate(page, text, fields = {}) {
@@ -64,6 +65,19 @@ async function run(browser, width) {
     assert.equal(await page.locator('label[for="siteD"]').textContent(), 'عمق الأرض (م)');
     for (const id of fieldIds) assert.equal(await page.locator('#' + id).inputValue(), '', id + ' is not prefilled');
 
+    // A touch can leave the button in the hover state until the next tap.
+    const create=page.locator('#genText');
+    await create.hover();
+    const contrast=await create.evaluate(button=>{
+      const light=css=>css.match(/[\d.]+/g).slice(0,3).reduce((sum,v,i)=>{
+        const c=Number(v)/255;
+        return sum+[.2126,.7152,.0722][i]*(c<=.04045?c/12.92:((c+.055)/1.055)**2.4);
+      },.05);
+      const style=getComputedStyle(button),a=light(style.color),b=light(style.backgroundColor);
+      return Math.max(a,b)/Math.min(a,b);
+    });
+    assert.ok(contrast>=4.5,'local draw button hover contrast '+contrast.toFixed(2));
+
     // Escape dismisses only the current question, even inside the phone drawer.
     const ask=page.locator('#guestClarifications .cw-ask-start');
     const modal=page.locator('#guestClarifications dialog');
@@ -80,6 +94,26 @@ async function run(browser, width) {
     await modal.getByRole('button',{name:'إغلاق',exact:true}).click();
     assert.equal(await page.evaluate(() => window.ACS.exportModel()), null);
 
+    // A guest may supply the floor count in its own field. Changing it
+    // re-evaluates whether the requested total can be drawn on this device.
+    const desc=page.locator('#descText'), levels=page.locator('#nFloors');
+    const account=page.locator('#guestClarifications .cw-guest-continue');
+    await desc.fill('عمارة فيها ٦ شقق، بدون سور');
+    await levels.fill('3');
+    await ask.click();
+    await modal.getByRole('button',{name:/المبنى كله/}).click();
+    await modal.getByRole('button',{name:'تم',exact:true}).click();
+    assert.equal(await account.count(),0);
+    await levels.fill('4');
+    await account.waitFor();
+    assert.match(await page.locator('#guestClarificationsFields').innerText(),/ينتقل نص الوصف فقط/);
+    assert.equal(await page.locator('#genText').isVisible(),false);
+    await levels.fill('3');
+    assert.equal(await account.count(),0);
+    assert.equal(await page.locator('#genText').isVisible(),true);
+    assert.match(await desc.inputValue(),/إجمالي لكامل المبنى/);
+    await desc.fill('');
+
     // 1. Missing building size: a short Arabic question, nothing drawn.
     await generate(page, 'أبغى عمارة سكنية ٣ أدوار، شقتين بكل دور');
     const asked = await card(page, 'question');
@@ -87,6 +121,7 @@ async function run(browser, width) {
     assert.equal(asked.draw, false, 'a question offers no «ارسم»');
     assert.equal(await page.evaluate(() => window.ACS.exportModel()), null, 'no 20 x 25 x 3 default was drawn');
     await page.locator('#guestConfirmEdit').click();
+    assert.doesNotMatch(await page.locator('#status').textContent(),/البطاقة|«ارسم/,'editing dismisses instructions about the hidden card too');
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'bldW', '«عدّل» goes to the missing building width');
     report.checks.push({ question: asked.question });
 

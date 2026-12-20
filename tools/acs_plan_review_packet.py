@@ -15,7 +15,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from acs_plan_review import PlanError
 from acs_geometry_contract import plan_north_deg
-from acs_plan_projection import project
+from acs_plan_projection import review_projections
 from acs_plan_scorecard import measure_plan
 
 FILE_SCHEMA = 'acs.plan-review-file/1.0'
@@ -28,18 +28,6 @@ MAX_FILE_BYTES = 5 * 1024 * 1024
 MAX_PRIMITIVES = 10000
 
 
-def _level_rows(projection):
-    """The projection with the provenance rows of its own level only.
-
-    Each projection of acs_plan_projection.project carries the whole building's
-    source map, so a packet grew with levels x rooms: a six-storey hospital of
-    1,080 rooms passed 4 MB though its model was 0.5 MB. The browser checks each
-    primitive against its own level's rows and gathers element targets across
-    projections, so the union is the whole map, once. A one-level projection is
-    unchanged."""
-    level = projection['level_index']
-    return dict(projection, source_map=[e for e in projection['source_map']
-                                        if (e.get('source') or {}).get('level_index') == level])
 REQUIREMENT_FIELDS = ('id', 'source', 'source_id', 'source_span', 'metric',
                       'expected', 'by_use', 'role', 'edge', 'kind', 'room', 'template', 'confirmed')
 
@@ -186,7 +174,7 @@ def build_review_packet(workspace, revision_id: str) -> dict:
     if (report.get('revision_id') != rev.id or report.get('model_hash') != rev.model_hash
             or report.get('content_hash') != rev.content_hash):
         raise PlanError('REVIEW_REVISION_CHANGED', 'Review does not match the selected revision')
-    projections = [_level_rows(project(rev, level['index'])) for level in rev.model['levels']]
+    projections = review_projections(rev)
     stored, rows = json.loads(rev.requirements_json), _held_rows(rev)
     if rows != stored:
         projections = _refs_now(projections, rows)

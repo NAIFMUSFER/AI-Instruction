@@ -146,6 +146,13 @@ class FinisherStore(SupabasePlanStore):
             raise PlanError("STORE_UNAVAILABLE", "The finisher's release answered without a count")
         return released
 
+    def prune_trial(self):
+        """Only rolling-day accounts have a moving expiration boundary."""
+        if DW.limit_scope() == "day":
+            result = self._call("acs_finisher_prune_trial", {})
+            if not isinstance(result, dict) or result.get("ok") is not True:
+                raise PlanError("STORE_UNAVAILABLE", "Trial cleanup was not confirmed")
+
     # ── the store bound to one job ─────────────────────────────────────────
     def reread(self):
         """The job's row as the database holds it now, or None."""
@@ -257,6 +264,11 @@ def finish_once(store=None, client=None):
     except Exception as exc:                                    # noqa: BLE001 — the designs go on
         release_error = _code(exc)
         DW._warn("design_finisher_release_failed", error_code=release_error)
+    if isinstance(store, FinisherStore):
+        try:
+            store.prune_trial()
+        except Exception as exc:                                # never block the delivery loop
+            DW._warn("design_trial_cleanup_failed", error_code=_code(exc))
     try:
         rows = store.designs()
         if rows and client is None:

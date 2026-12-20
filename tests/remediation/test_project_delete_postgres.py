@@ -286,8 +286,11 @@ def main():
         # The account: refused while it owns a project, then deleted.
         sql += M.as_user(OWNER, refused("public.acs_delete_my_account()", "ACS_ACCOUNT_HAS_PROJECTS",
                                         "an account that still owns a project is kept"))
+        sql += M.as_user(OWNER, refused("public.acs_account_delete_blockers()", "ACS_ACCOUNT_JOB_RUNNING",
+                                        "a live shared render delays self-service deletion before deleting any projects"))
+        sql += "update public.acs_photoreal_renders set state='FAILED',finished_at=now() where id=%s;" % q(RENDER)
         sql += M.as_user(OWNER, M.expect("public.acs_account_delete_blockers() = '{}'::text[]",
-                                         "#14 its render in another project does not hold the account"))
+                                         "#14 its completed render in another project does not hold the account"))
         # Anything that would still hold an account is named before anything is deleted.
         sql += ("create table public.acs_hold_probe(id int, user_id uuid references auth.users(id));"
                 "insert into public.acs_hold_probe values (1, %s);" % q(STRANGER))

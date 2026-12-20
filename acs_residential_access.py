@@ -527,7 +527,7 @@ def row_ends(rows,weights,width,start,stop,floors,wall_t=0.2,digits=None):
     return ends_of([fixed[i] if i in fixed else rest*weights[i]/share for i in range(len(rows))])
 
 
-def clear_size(building,room):
+def clear_size(building,room,*,_walls_by_template=None):
     """(w, d, True): a room's sides clear between the finished inside faces of its
     walls (acs_room_dimensions), the size acs_room_minimums.json is a floor for;
     (w, d, False) its wall-centreline sides when its walls cannot be read."""
@@ -538,7 +538,7 @@ def clear_size(building,room):
         except ImportError:
             cw,cd=_clear_in_sandbox(building,room)
         else:
-            cw,cd=RD.clear_room_size(room,building)
+            cw,cd=RD.clear_room_size(room,building,_walls_by_template=_walls_by_template)
         mine=min(cw,cd)
         if not (math.isfinite(cw) and math.isfinite(cd) and 0<mine<=min(w,d)+EPS):raise ValueError('clear side')
         return cw,cd,True
@@ -574,7 +574,7 @@ def too_narrow(building,room,minimum):
     return short_side(building,room)[0]<minimum-EPS
 
 
-def below_minimum(building,room,row=None):
+def below_minimum(building,room,row=None,*,_walls_by_template=None):
     """(narrow, small, clear w, clear d, clear?) of a room below its row of
     acs_room_minimums.json (minimum_of): its clear short side under the row's width,
     its clear area (to the centimetre² the note states) under the row's area; None
@@ -585,7 +585,7 @@ def below_minimum(building,room,row=None):
     width,area=row.get('min_width_m'),row.get('min_area_m2')
     floor=max(width or 0,math.sqrt(area) if area else 0)
     if min(room['rect'][2],room['rect'][3])>=floor+2:return None
-    w,d,clear=clear_size(building,room)
+    w,d,clear=clear_size(building,room,_walls_by_template=_walls_by_template)
     narrow=width is not None and min(w,d)<width-EPS
     small=area is not None and round(w*d,2)<area-EPS
     return (narrow,small,w,d,clear) if narrow or small else None
@@ -647,6 +647,7 @@ def narrow_rooms(building):
     corridor ...) below their row of acs_room_minimums.json; a habitable room is
     room_quality's (#7, it blocks)."""
     out=[]
+    walls_by_template={}
     for template,floor in (building.get('floors') or {}).items():
         for room in (floor.get('rooms') or []) if isinstance(floor,dict) else []:
             if not isinstance(room,dict):continue
@@ -654,7 +655,7 @@ def narrow_rooms(building):
             row=minimum_of(room)
             if row is None or role in HABITABLE_WIDTH or not isinstance(rect,list) or len(rect)!=4 \
                     or not all(isinstance(v,(int,float)) and math.isfinite(v) for v in rect):continue
-            short=below_minimum(building,room,row)
+            short=below_minimum(building,room,row,_walls_by_template=walls_by_template)
             if short:
                 name=room.get('name') if isinstance(room.get('name'),str) and room['name'].strip() else room.get('id')
                 out.append({'code':'ROOM_TOO_NARROW','room_ref':[template,room.get('id')],'severity':'advisory',
@@ -751,6 +752,7 @@ def room_quality(building,accepted=frozenset(),transcription=False):
     blocking,advisory=[],[]
     if not residential(building):
         return blocking,advisory
+    walls_by_template={}
     for template,rooms in _rooms_of(building):
         for room in rooms:
             role=str(room.get('role') or '').lower();rid=str(room.get('id'))
@@ -776,7 +778,7 @@ def room_quality(building,accepted=frozenset(),transcription=False):
                         '؛ أضف نافذة.' if role in WINDOW_REQUIRED else ' (ملاحظة: المطبخ والطعام يُفضَّل لهما ضوء وتهوية طبيعيان).',
                         role in WINDOW_REQUIRED)
             row=minimum_of(room) if role in HABITABLE_WIDTH else None
-            short=below_minimum(building,room,row) if row else None
+            short=below_minimum(building,room,row,_walls_by_template=walls_by_template) if row else None
             if short:
                 later=(_approved_review.get() and ('ROOM_TOO_NARROW',template,rid) not in accepted
                        and not held_before(building,room))
@@ -1085,11 +1087,26 @@ def reachable(roots,allowed,graph):
             if item in allowed and item not in seen:seen.add(item);pending.append(item)
     return seen
 
+def _hotel_wording(building):
+    """Some hotels use bedroom + unit_id, so the apartment walk also runs on them.
+    Keep that walk and its blockers. Name the guest unit correctly in the guidance."""
+    meta = building.get('meta')
+    declared = meta.get('type') if isinstance(meta, dict) else None
+    label = declared.strip().lower() if isinstance(declared, str) else ''
+    if label in P.PROGRAMS:
+        return P.treated_as(label) == 'hotel'
+    brief = _dwelling_brief.get()
+    if not label and brief and isinstance(brief[0], str):
+        label = brief[0]
+    return bool(label) and P.detect_type(label) == 'hotel'
+
+
 def issues(building,doors=True,dwelling=None,every=False):
     """Rooms not reached from the entrance (or a storey's stair). ``every``: any
     building, not only one whose bedrooms carry a unit_id (#10)."""
     if not every and not scoped(building):return []
     single=(dwelling or dwelling_kind(building))==SINGLE_DWELLING
+    hotel=not single and _hotel_wording(building)
     out=[]
     # A declared roof deck is unoccupied; this check proves apartment/common
     # circulation only, not roof access. Keep checking templates also used by
@@ -1138,10 +1155,13 @@ def issues(building,doors=True,dwelling=None,every=False):
                     return best is not None and best[2]-best[1]>=ENTRANCE_RUN_M-EPS
                 rid=sorted(declared,key=lambda r:(not fits(r),by_id[r].get('role')!='entrance',r))[0]
                 best=entrance_wall(by_id[rid],rooms)
-                issue(rid,'لا باب لهذا المدخل على الخارج: باب الدخول الرئيسي يجب أن يقع كله على جدار خارجي لا يلامسه فراغ آخر.'
-                      +('' if not enclosed(by_id[rid])
-                        else ' الحافة '+best[0]+' من هذا الفراغ خارجية بطول '+_metres(best[2]-best[1])+' م وتتسع له.' if fits(rid)
-                        else ' لا جدار خارجي لهذا الفراغ يتسع لباب ('+_metres(ENTRANCE_RUN_M)+' م)، فانقله إلى واجهة المبنى ثم افتح بابه عليها.'))
+                if hotel:
+                    issue(rid,'تعذّر التحقق من مدخل الفندق. حدّد المدخل الفعلي في المخطط وتأكد من أن بابه يفتح بكامل عرضه على الخارج.')
+                else:
+                    issue(rid,'لا باب لهذا المدخل على الخارج: باب الدخول الرئيسي يجب أن يقع كله على جدار خارجي لا يلامسه فراغ آخر.'
+                          +('' if not enclosed(by_id[rid])
+                            else ' الحافة '+best[0]+' من هذا الفراغ خارجية بطول '+_metres(best[2]-best[1])+' م وتتسع له.' if fits(rid)
+                            else ' لا جدار خارجي لهذا الفراغ يتسع لباب ('+_metres(ENTRANCE_RUN_M)+' م)، فانقله إلى واجهة المبنى ثم افتح بابه عليها.'))
                 out[-1]['no_way_in']=True
                 roots=declared
         access=reachable(roots,common,graph)
@@ -1190,10 +1210,14 @@ def issues(building,doors=True,dwelling=None,every=False):
                           and opens_outside(by_id[rid],rooms)}
             for rid in sorted(own-reachable(entries,own,graph)):
                 if outside(rid):continue
-                issue(rid,'أكمل مسار الدخول من الممر المشترك إلى هذه الشقة ثم غرفها، دون المرور بشقة أخرى'+('؛ يجب أن تتقابل الأبواب على الجدار المشترك.' if doors else '.'))
+                if hotel:
+                    issue(rid,'تعذّر التحقق من مسار الدخول إلى وحدة النزيل. راجع تصنيف غرفة النزلاء واتصالها بالممر المشترك وبحمامها الخاص دون المرور بوحدة أخرى.'
+                          +(' طابق مواضع الأبواب على جانبي الجدار المشترك.' if doors else ''))
+                else:
+                    issue(rid,'أكمل مسار الدخول من الممر المشترك إلى هذه الشقة ثم غرفها، دون المرور بشقة أخرى'+('؛ يجب أن تتقابل الأبواب على الجدار المشترك.' if doors else '.'))
             # Readiness D1-31: the villa's rule inside each flat (a room reached only through a
             # bathroom), and a bedroom reached only through the kitchen or another bedroom.
-            _not_a_passage(by_id,graph,entries,own,doors,outside,issue,'مدخل الشقة',flat=True)
+            _not_a_passage(by_id,graph,entries,own,doors,outside,issue,'مدخل وحدة النزيل' if hotel else 'مدخل الشقة',flat=True)
     return out[:128]
 
 def opening_collisions(building):

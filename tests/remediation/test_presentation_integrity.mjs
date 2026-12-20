@@ -2,10 +2,31 @@
 import assert from 'node:assert/strict';
 import * as T from 'three';
 import {boardPins} from '../../public/app/ui/guest-floor-plan.mjs';
-import {boardFurnishings,furnitureDetails} from '../../public/app/ui/presentation-board.mjs';
+import {boardFurnishings,furnitureDetails,canIllustrateBoard,roomCamera} from '../../public/app/ui/presentation-board.mjs';
 import {createStaging} from '../../public/app/render/staging.mjs';
 import {createSiteBand} from '../../public/app/render/site-band.mjs';
 import {gradeLevel,siteBandLayout} from '../../public/app/core/site-plan.mjs';
+
+{
+  const empty={levels:[{index:0},{index:1}],floors:{ground:{rooms:[{id:'a',rect:[0,0,4,4]}]},upper:{rooms:[{id:'b'}]}}};
+  assert.equal(canIllustrateBoard(empty),true);
+  assert.equal(canIllustrateBoard(empty,true),false);
+  assert.equal(canIllustrateBoard({...empty,plan_source:{}}),false);
+  for(const meta of [{acs_plan_source:true},{acs_edit_preview:true},{plan_source:{}}]){
+    assert.equal(canIllustrateBoard({...empty,meta}),false);
+  }
+  for(const key of ['objects','racks','furniture','furnishings','stations','equipment','fixtures','furnished']){
+    const other=structuredClone(empty);other.floors.upper.rooms[0][key]=key==='furnished'?true:[{}];
+    assert.equal(canIllustrateBoard(other),false,'recorded '+key+' on an upper floor');
+  }
+  const room=empty.floors.ground.rooms[0];
+  const base=roomCamera(room,'A'),[x,z]=base.pos;
+  const stage={colliders:[{floor:'F0',minX:x-.2,maxX:x+.2,minZ:z-.4,maxZ:z+.4}]};
+  assert.notDeepEqual(roomCamera(room,'A',stage,0).pos,base.pos);
+  assert.deepEqual(roomCamera(room,'A',stage,1),base);
+  assert.deepEqual(roomCamera(room,'A'),base);
+}
+console.log('PASS optional board furniture excludes reference and furnished plans and keeps the camera clear');
 
 const anchors=[
   {x:100,y:100,number:'01',radius:18},

@@ -155,6 +155,32 @@ class DxfStandardsTests(unittest.TestCase):
 
 
 class PdfSheetTests(unittest.TestCase):
+    def test_warning_only_for_unresolved_figure_conflicts_on_the_same_paper_scale(self):
+        from test_plan_drafting import door
+        for crowded in (True, False):
+            with self.subTest(crowded=crowded), tempfile.TemporaryDirectory() as td:
+                model = home()
+                model["site"]["d"] = 105
+                if not crowded:
+                    room = model["floors"]["g"]["rooms"][0]
+                    model["floors"]["g"]["rooms"] = [dict(room, rect=[0.1, 0.1, 10, 13],
+                        doors=[door("entry", "N", 5)], windows=[])]
+                ws, rev = approved(model)
+                pdf, svg, dxf = (Path(td) / ("sheet." + ext) for ext in ("pdf", "svg", "dxf"))
+                receipt = export_approved_pdf(ws, rev.id, pdf)
+                export_approved_cad(ws, rev.id, 0, svg)
+                export_approved_cad(ws, rev.id, 0, dxf)
+                self.assertEqual(receipt["sheet"]["scale"], 500)
+                self.assertEqual(receipt["sheet"]["paper"], "A1")
+                note = D.CROWDED_DIMENSIONS_AR
+                content = PdfReader(pdf).pages[0].get_contents().get_data()
+                encoded = ("\ufeff" + note).encode("utf-16-be").hex().upper().encode()
+                self.assertEqual(encoded in content, crowded)
+                self.assertEqual(note in svg.read_text(encoding="utf-8"), crowded)
+                msp = ezdxf.readfile(dxf).modelspace()
+                self.assertEqual(note in {t.dxf.text for t in msp.query("TEXT")}, crowded)
+                self.assertEqual(len(msp.query("DIMENSION")), 20 if crowded else 9)
+
     def test_pdf_pages_are_iso_sheets_at_a_standard_scale(self):
         ws, rev = approved(stair_home())
         with tempfile.TemporaryDirectory() as td:

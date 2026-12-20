@@ -1561,7 +1561,7 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
         return None
 
     # Room tags, open-edge separation lines and lifts.
-    tags, lifts, separations = [], [], {}
+    tags, lifts, separations, surface_roles = [], [], {}, []
     by_id = {}
     for room in rooms:
         by_id.setdefault(room.get("id"), room)
@@ -1616,6 +1616,16 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
             "axis_area_m2": _q(w * d), "walls_present": [e for e in EDGES if present[e]],
             "role": str((room or {}).get("role") or ""),
         })
+        # Some approved villas record the basin and its deck as wall-free
+        # spaces. Keep the same space, number, label and area. The site
+        # layers add only the tone of this space's actual footprint.
+        if room and not shape and room.get("walls") in ("none", []):
+            role = tags[-1]["role"].strip().lower().replace("-", "_").replace(" ", "_")
+            kind = {"pool": "pool", "swimming_pool": "pool", "deck": "deck", "pool_deck": "deck"}.get(role)
+            if kind:
+                source = primitive["source_id"]
+                surface_roles.append({"room_id": room["id"], "kind": kind, "rect": tags[-1]["rect"],
+                                      "name": primitive["label"], "source_id": source, "id": "room-" + source})
         if shape:
             tags[-1]["shape"] = {"words": RD.shape_label(room, model), "area_parts": RS.area_words(parts),
                                  "outline": _q_loops([RS.outline_loop(room)])[0]}
@@ -1698,7 +1708,7 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
         geometry["walls"]["features"] = [{k: v for k, v in wall.items() if k != "outer_area_m2"}
                                          for wall in feature_walls]
         geometry["feature_openings"] = feature_openings
-    site, site_skipped = _site(model, level)
+    site, site_skipped = _site(model, level, surface_roles)
     if site is not None:  # a sheet without site features keeps its exact content and hash
         geometry["site"] = site
     skipped.extend(site_skipped)
@@ -1866,12 +1876,21 @@ def parking_words(n: int) -> str:
     return "موقفان" if n == 2 else "%d مواقف" % n if 3 <= n <= 10 else "%d موقفًا" % n
 
 
-def _site(model: dict, level: dict):
+def _site(model: dict, level: dict, surface_roles=()):
     """(site drawing or None, skipped rows) for one level; only the ground floor shows the site."""
     if level.get("index") != 0 or level.get("kind") == "roof":
         return None, []
     site = model.get("site")
     plan, gates, not_drawn = SITE.survey(site)
+    # Reuse the normal paint order, including holes over basins. A second
+    # record of a basin already in the site survey cannot add a second pool.
+    for surface in surface_roles:
+        x, z, w, d = surface["rect"]
+        if any(max(x, a) < min(x + w, a + u) - TOL and max(z, b) < min(z + d, b + v) - TOL
+               for item in plan if item["kind"] == surface["kind"]
+               for a, b, u, v in [item["rect"]]):
+            continue
+        plan.append(surface)
     skipped = [{"site_item": row["kind"], "id": row["id"], "name": row["name"], "reason": row["reason"]}
                for row in not_drawn]
     access = SITE.access_layout(site)
@@ -1909,7 +1928,10 @@ def _site(model: dict, level: dict):
                  "label": label if label and w * d >= SITE_LABEL_MIN_AREA_M2 else "",
                  "label_at": [_q((band[0] + band[2]) / 2), _q((band[1] + band[3]) / 2)],
                  "label_fit_w_m": _q(band[2] - band[0])}
-        if f["kind"] == "pool":
+        if "room_id" in f:
+            entry["room_id"] = f["room_id"]
+            entry["label"] = ""   # the original numbered space already carries its name
+        elif f["kind"] == "pool":
             entry["depth_m"] = _q(f["depth"])
         if f["kind"] in SITE.ACCESS_KINDS:
             entry.update({"from_m": f["from_m"], "to_m": f["to_m"], "direction": f["direction"]})
@@ -2142,16 +2164,19 @@ def expand_dim(op: dict, paper: Paper) -> list:
                          pt(u + h, line - h) if axis == "x" else [line + h, u - h]))
     over = m(dim["line_overrun_mm"])
     ops.append(_line("A-ANNO-DIMS", pt(a - over, line), pt(b + over, line)))
-    size = dim_text_size()
-    gap = m(dim["text_gap_mm"])
-    mid = (a + b) / 2
-    if axis == "x":
-        at = [mid, line + gap + m(size)] if op["flip"] else [mid, line - gap]
-        ops.append(_text("A-ANNO-DIMS", op["text"], at, size, halo=True))
-    else:
-        at = [line + gap + m(size), mid] if op["flip"] else [line - gap, mid]
-        ops.append(_text("A-ANNO-DIMS", op["text"], at, size, rotate=90.0, halo=True))
+    ops.append(_dim_figure(op, paper))
     return ops
+
+
+def _dim_figure(op: dict, paper: Paper) -> dict:
+    """The figure stays centred between its own extension lines on either side of the chain."""
+    size = dim_text_size()
+    gap = paper.m(STD.DIMENSION["text_gap_mm"])
+    mid = (op["a"] + op["b"]) / 2
+    offset = op["line"] + gap + paper.m(size) if op["flip"] else op["line"] - gap
+    if op["axis"] == "x":
+        return _text("A-ANNO-DIMS", op["text"], [mid, offset], size, halo=True)
+    return _text("A-ANNO-DIMS", op["text"], [offset, mid], size, rotate=90.0, halo=True)
 
 
 def _site_ops(site, paper: Paper, ops: dict, room_texts: tuple = ()) -> None:
@@ -2348,7 +2373,143 @@ def _fit_label(label: str, preferred, room: tuple | None, taken: list, paper: Pa
 
 
 def _dim_text_boxes(dims: list, paper: Paper) -> list:
-    return [_text_box(part, paper) for op in dims for part in expand_dim(op, paper) if part["op"] == "text"]
+    return [_text_box(_dim_figure(op, paper), paper) for op in dims]
+
+
+def _separate_dim_figures(dims: list, paper: Paper, fixed: list, access: tuple = ()) -> bool:
+    """Stagger crowded figures without shifting, shrinking or dropping a measurement.
+
+    Two neighbouring chains can each fit on their own while a short segment's
+    decimal is covered by a figure on the next chain. Try each side of that
+    conflict. Flipping one figure may require flipping its neighbour too.
+    Commit the smaller successful set together, leaving unrelated labels alone.
+    Return True if the sheet still needs a warning about crowded figures.
+    """
+    if len(dims) < 2 and not access:
+        return False
+    boxes = _dim_text_boxes(dims, paper)
+    other = _dim_text_boxes([dict(d, flip=not d["flip"]) for d in dims], paper)
+    # A small paper-space index covers both positions and their white margins.
+    # No grid is allocated for empty parts of the sheet.
+    nearby = [[] for _ in dims]
+    cells, dense = {}, set()
+    for i, (a, b) in enumerate(zip(boxes, other)):
+        def band(k):
+            lo = min(a[k], b[k]) - TAG_GAP_MM
+            hi = max(a[k + 2], b[k + 2]) + TAG_GAP_MM
+            return range(math.floor(lo / 10), math.floor(hi / 10) + 1)
+        seen = set()
+        for x in band(0):
+            for y in band(1):
+                cell = cells.setdefault((x, y), [])
+                # Do not build a quadratic graph for hundreds of figures
+                # condensed into 10 mm. Neither side can fit that many.
+                if len(cell) >= 32:
+                    dense.update(cell)
+                    dense.add(i)
+                    continue
+                seen.update(cell)
+                cell.append(i)
+        for j in sorted(seen):
+            nearby[i].append(j)
+            nearby[j].append(i)
+
+    def try_flip(start):
+        pending, moved = [start], {start}
+        while pending:
+            i = pending.pop()
+            if i in dense or len(moved) > 32:
+                return None
+            box = other[i]
+            area = paper.area
+            if area and not (area[0] <= box[0] and area[1] <= box[1] and box[2] <= area[2] and box[3] <= area[3]):
+                return None
+            if any(_overlaps(box, b, TAG_GAP_MM) for b in fixed):
+                return None
+            if any(_overlaps(box, b, STAIR_LABEL_GAP_MM) for b in access):
+                return None
+            for j in nearby[i]:
+                if j in moved:
+                    if _overlaps(box, other[j], TAG_GAP_MM):
+                        return None
+                elif _overlaps(box, boxes[j], TAG_GAP_MM):
+                    moved.add(j)
+                    pending.append(j)
+        return moved
+
+    def flip(indices):
+        for k in indices:
+            dims[k]["flip"] = not dims[k]["flip"]
+            boxes[k], other[k] = other[k], boxes[k]
+
+    for i, near in enumerate(nearby):
+        # The number of risers and the measured slope belong on the
+        # entrance itself. Reserve the label before shifting the figure.
+        if any(_overlaps(boxes[i], b, STAIR_LABEL_GAP_MM) for b in access):
+            flip(try_flip(i) or ())
+        for j in near:
+            if i <= j or not _overlaps(boxes[i], boxes[j], TAG_GAP_MM):
+                continue
+            choices = [s for s in (try_flip(i), try_flip(j)) if s]
+            if choices:
+                flip(min(choices, key=len))
+    return bool(dense) or any(_overlaps(boxes[i], boxes[j]) for i, near in enumerate(nearby)
+                              for j in near if j < i)
+
+
+def _clear_site_dimensions(site, ops: dict, paper: Paper, taken: list) -> None:
+    """Keep site names and the crossing dimension figures legible.
+
+    Move only a conflicting name, within the same exposed surface. The
+    numbered rooms, gate markers, dimension chains and geometry stay fixed.
+    """
+    labels = ops["site_texts"]
+    if not labels or not ops["dims"]:
+        return
+    dims = _dim_text_boxes(ops["dims"], paper)
+    boxes = [_text_box(t, paper) for t in labels]
+    occupied = taken + [_text_box(t, paper) for t in ops["texts"]] + dims
+    features = site["features"]
+    # _site_ops emits the named features in paint order, then the gates.
+    indexed = [(i, f) for i, f in enumerate(features) if f.get("label")]
+    for j, box in enumerate(boxes):
+        if not any(_overlaps(box, b) for b in dims):
+            continue
+        avoid = occupied + boxes[:j] + boxes[j + 1:]
+        if j < len(indexed):
+            i, feature = indexed[j]
+            if feature["kind"] not in ("green", "deck", "pool", "ramp", "steps"):
+                continue
+            x, z, w, d = feature["rect"]
+            x0, y0 = paper.to_paper((x, z))
+            x1, y1 = paper.to_paper((x + w, z + d))
+            for other in features[i + 1:]:
+                a, b, u, v = other["rect"]
+                avoid.append((*paper.to_paper((a, b)), *paper.to_paper((a + u, b + v))))
+        else:
+            # A gate name can slide along its own opening only.
+            gate = site["gates"][j - len(indexed)]
+            (ax, ay), (bx, by) = paper.to_paper(gate["a"]), paper.to_paper(gate["b"])
+            if gate["edge"] in ("W", "E"):
+                x0, y0, x1, y1 = box[0], min(ay, by), box[2], max(ay, by)
+            else:
+                x0, y0, x1, y1 = min(ax, bx), box[1], max(ax, bx), box[3]
+        cx, cy = paper.to_paper(labels[j]["at"])
+        # Bounded paper-space search. No grid proportional to the plot area.
+        for step in range(1, 31):
+            r = step * .5
+            for dx, dy in [(0, -r), (0, r), (-r, 0), (r, 0)]:
+                moved = (box[0] + dx, box[1] + dy, box[2] + dx, box[3] + dy)
+                if moved[0] < x0 or moved[1] < y0 or moved[2] > x1 or moved[3] > y1:
+                    continue
+                if any(_overlaps(moved, b, TAG_GAP_MM) for b in avoid):
+                    continue
+                labels[j]["at"] = paper.to_model((cx + dx, cy + dy))
+                boxes[j] = moved
+                break
+            else:
+                continue
+            break
 
 
 def _plot_dim_ops(draft: dict, paper: Paper) -> list:
@@ -2508,6 +2669,10 @@ def plan_ops(draft: dict, paper: Paper) -> dict:
     for chain in draft["chains"]:
         ops["dims"].extend(dim_ops(chain, paper))
     ops["dims"].extend(_plot_dim_ops(draft, paper))
+    access = tuple(_text_box(t, paper) for t in ops["site_texts"] if t.get("role") in ("site_steps", "site_ramp"))
+    if _separate_dim_figures(ops["dims"], paper, taken + [_text_box(t, paper) for t in ops["texts"]], access):
+        ops["crowded_dimensions"] = True
+    _clear_site_dimensions(draft.get("site"), ops, paper, taken)
     _parking_labels(draft, paper, ops, taken)
     ops["rooms"] = room_ops
     return ops
@@ -2715,9 +2880,12 @@ def title_lines(text: str, room_mm: float, top: float, least: float) -> tuple[li
 DRAFT_SHEET_AR = "مخطط معماري مفاهيمي من مسودة لم تُعتمد بعد"
 
 
+CROWDED_DIMENSIONS_AR = "قد تتداخل أرقام الأبعاد. راجع القياسات رقميًا قبل الطباعة."
+
+
 def sheet_ops(draft: dict, sheet: dict, paper: Paper, *, model: dict, page_number: int, page_count: int,
               revision_id: str, model_hash: str, provenance_hash: str, schedule: bool, title_en: str = "",
-              approved: bool = True, brief: str = "") -> list:
+              approved: bool = True, brief: str = "", crowded_dimensions: bool = False) -> list:
     """Border, drawing title, north arrow, scale bar and the right-hand title block (paper mm).
 
     Every line of it is Arabic (round 5: the owner read «Level 0 floor plan», «Scale 1:100 at
@@ -2796,11 +2964,13 @@ def sheet_ops(draft: dict, sheet: dict, paper: Paper, *, model: dict, page_numbe
     beside_arrow = rx - lx - 20.0  # keep the drawing title clear of the north arrow
     row(title_ar, T["title"], room=beside_arrow)
     row("لوحة %d من %d · A-%d" % (page_number, page_count, 100 + page_number), T["dimension"], room=beside_arrow)
+    # Reserve the full compass, including on the canonical sheet, where
+    # there is no explanatory line to keep the divider below its circle.
+    lowest = max([op["at"][1] for op in arrow if op["op"] == "text"]
+                 + [p[1] for op in arrow if op["op"] == "poly" for p in op["pts"]]
+                 + [op["c"][1] + op["r"] for op in arrow if op["op"] == "circle"])
+    y = max(y, lowest + 0.5)
     if north_deg is not None:
-        lowest = max([op["at"][1] for op in arrow if op["op"] == "text"]
-                     + [p[1] for op in arrow if op["op"] == "poly" for p in op["pts"]]
-                     + [op["c"][1] + op["r"] for op in arrow if op["op"] == "circle"])
-        y = max(y, lowest + 0.5)
         row(PLAN_NORTH_NOTE_AR, T["note"])
     rule()
     row("المقياس %s على ورق %s" % (scale_text, sheet["paper"]), T["subtitle"])
@@ -2829,21 +2999,40 @@ def sheet_ops(draft: dict, sheet: dict, paper: Paper, *, model: dict, page_numbe
             by_number = [t for t in rows if tag_name_fit(t, paper)[2]]
             listed = {id(t) for t in (by_number + [t for t in rows if not any(t is b for b in by_number)])[:room]}
             shown = [t for t in rows if id(t) in listed]
+        # The numeric columns are right aligned. A very long Arabic name can
+        # still run into the net area at minimum lettering. Use spare rows for
+        # whole words, never at the expense of a room number or another space.
+        spare = max(0, int(available // pitch) - len(shown) - int(len(shown) < len(rows)))
+        name_column = cols[1] - cols[2]
         for tag in shown:
             y += pitch
             name = tag["label"]
-            name_size = size
-            room_w = (cols[1] - cols[2]) - 12.0  # keep clear of the right-aligned area figure
-            if text_width_mm(name, name_size) > room_w:
-                name_size = max(1.5, name_size * room_w / text_width_mm(name, name_size))
+            lines = [name]
+            while spare:
+                longest = max(lines, key=lambda line: text_width_mm(line, 1.5))
+                if text_width_mm(longest, 1.5) <= name_column - 2.0:
+                    break
+                pair = _two_lines(longest)
+                if not pair:
+                    break
+                index = lines.index(longest)
+                lines[index:index + 1] = pair
+                spare -= 1
+            width = max(text_width_mm(line, size) for line in lines)
+            room_w = name_column - (4.0 if len(lines) > 1 else 12.0)
+            name_size = max(1.5, size * room_w / width) if width > room_w else size
+            row_y = y + pitch * (len(lines) - 1) / 2
             # A merged roof deck's «S1–S26» keeps clear of the name column beside it.
             number_size = size
             if text_width_mm(tag["number"], size) > cols[0] - cols[1] - 1.0:
                 number_size = max(1.4, size * (cols[0] - cols[1] - 1.0) / text_width_mm(tag["number"], size))
-            ops.append(_text("A-ANNO-TEXT", tag["number"], (cols[0], y), round(number_size, 3), anchor="end", space="paper"))
-            ops.append(_text("A-ANNO-TEXT", name, (cols[1], y), name_size, anchor="end", space="paper", role="schedule_name"))
-            ops.append(_text("A-ANNO-TEXT", fmt_area(tag["net_area_m2"]), (cols[2], y), size, anchor="end", space="paper"))
-            ops.append(_text("A-ANNO-TEXT", fmt_area(tag["axis_area_m2"]), (cols[3], y), size, anchor="end", space="paper"))
+            ops.append(_text("A-ANNO-TEXT", tag["number"], (cols[0], row_y), round(number_size, 3), anchor="end", space="paper"))
+            for n, line in enumerate(lines):
+                ops.append(_text("A-ANNO-TEXT", line, (cols[1], y + n * pitch), name_size,
+                                 anchor="end", space="paper", role="schedule_name"))
+            ops.append(_text("A-ANNO-TEXT", fmt_area(tag["net_area_m2"]), (cols[2], row_y), size, anchor="end", space="paper"))
+            ops.append(_text("A-ANNO-TEXT", fmt_area(tag["axis_area_m2"]), (cols[3], row_y), size, anchor="end", space="paper"))
+            y += pitch * (len(lines) - 1)
         if len(shown) < len(rows):
             y += pitch
             ops.append(_text("A-ANNO-TEXT", "+%d فراغات أخرى في ملف الإيصال" % (len(rows) - len(shown)),
@@ -2867,6 +3056,8 @@ def sheet_ops(draft: dict, sheet: dict, paper: Paper, *, model: dict, page_numbe
              "اتجاه فتح الأبواب وجهة المفصلات افتراض رسم",
              "بلا شبكة محاور إنشائية أو أعمدة أو تمديدات"]
     # Only a sheet that uses one of these conventions states it (others keep their bytes).
+    if crowded_dimensions:
+        notes.append(CROWDED_DIMENSIONS_AR)
     if "envelope_wall_on_open_plan_outline" in draft["drafting_defaults"]:
         notes.append("محيط المبنى جدار؛ الفراغات المفتوحة بلا جدران داخلية")
     if "stair_room_flights_from_drafting_standards" in draft["drafting_defaults"]:

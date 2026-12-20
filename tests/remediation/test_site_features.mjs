@@ -34,6 +34,56 @@ const pilot = {w: 20, d: 30, features: [
 assert.deepEqual(JSON.parse(JSON.stringify(context.siteFeatures(pilot).map(f => f.kind))), ['pool', 'deck', 'paving', 'gate']);
 console.log('PASS: site.features are read too, and «سطح المسبح» is the deck');
 
+// One pool, even when nearby features refer to it. Unrendered structures
+// stay in the source and never acquire a lawn or a ladder.
+{
+  const {siteKind,siteBandLayout} = await import('../../public/app/core/site-plan.mjs');
+  const {stageSite} = await import('../../public/app/render/staging-plan.mjs');
+  const site={w:20,d:25,boundary_wall:false,features:[
+    {kind:'pool',id:'pool',name:'مسبح قرب التراس',rect:[1,18,8,4]},
+    {kind:'deck',id:'deck',name:'أرضية الجلسة الخارجية',rect:[10,18,5,5]},
+    {kind:'canopy',id:'shade',name:'مظلة الجلسة الخشبية',rect:[10,18,5,5]},
+    {kind:'seating',id:'seat1',name:'جلسة خارجية مطلة على المسبح',rect:[10.5,19,4,3]},
+    {kind:'path',id:'walkN',name:'ممشى المسبح',rect:[2,22,7,1]},
+    {role:'path',id:'walkL',name:'ربط التراس بالجلسة',rect:[9,22,1,1]},
+    {kind:'garden',id:'garden',name:'حديقة المسبح',rect:[1,23,9,1]},
+    {kind:'dropoff',id:'drop',name:'جيب إنزال',rect:[1,1,2,5]},
+    {kind:'playground',id:'yard',name:'فناء لعب مكشوف',rect:[4,1,4,4]},
+    {kind:'canopy',id:'shade5',name:'مظلة نوافذ دورات المياه',rect:[9,1,4.6,.8]},
+    {kind:'screen',id:'wall',name:'حاجب رؤية المسبح',rect:[0,21,.1,4]},
+    {type:'path',id:'wg',name:'ممشى البوابة',rect:[14,0,1,4],edge:'N'}
+  ]};
+  const original=JSON.stringify(site);
+  assert.deepEqual(Array.from(context.siteFeatures(site),f=>f.kind),['pool','deck','paving','paving','green','paving','paving','paving']);
+  assert.deepEqual(site.features.map(f=>siteKind(f)),['pool','deck',null,null,'paving','paving','garden','paving','paving',null,null,'paving']);
+  const layout=siteBandLayout(site);
+  assert.deepEqual(layout.drawn,{paving:5,garden:1,deck:1,pool:1});
+  assert.deepEqual(layout.skipped,['shade','seat1','shade5','wall']);
+  assert.deepEqual(layout.pools.map(p=>p.rect),[[1,18,8,4]]);
+  assert.deepEqual(stageSite(site.features).filter(f=>f.kind==='pool_ladder').length,1);
+  assert.deepEqual(stageSite(site.features.slice(1)).filter(f=>f.kind==='pool_ladder'),[]);
+  assert.equal(JSON.stringify(site),original);
+  const warehouse={w:34,d:45,features:[
+    {id:'truck_court',kind:'truck_lane',name:'ساحة مناورة الشاحنات',rect:[2,24,30,21]},
+    {id:'walk_barrier',kind:'barrier',name:'حاجز فاصل',rect:[1.8,24,.2,21]},
+    {id:'cars',role:'vehicle_lane',name:'طريق المواقف',rect:[0,24,1.8,21]},
+    {id:'lane',type:'traffic_lane',name:'طريق المسبح',rect:[32,24,2,21]}
+  ]};
+  assert.deepEqual(Array.from(context.siteFeatures(warehouse),f=>f.kind),['paving','paving','paving']);
+  assert.deepEqual(warehouse.features.map(f=>siteKind(f)),['paving',null,'paving','paving']);
+  const court=siteBandLayout(warehouse);
+  assert.deepEqual(court.drawn,{paving:3});
+  assert.deepEqual(court.surfaces[0].rect,[2,24,30,21]);
+  assert.deepEqual(court.skipped,['walk_barrier']);
+  assert.deepEqual(stageSite(warehouse.features),[]);
+  const markers={w:20,d:25,boundary_wall:true,boundary_wall_h:2.4,features:[
+    {edge:'W',x:4,width:2}, {kind:'canopy',edge:'N',x:5,width:2},
+    {kind:'path',name:'ممشى البوابة',edge:'E',x:6,width:2}
+  ]};
+  assert.deepEqual(Array.from(context.siteFeatures(markers),g=>g.edge),['W']);
+  assert.deepEqual(siteBandLayout(markers).gates.map(g=>g.side),['W']);
+}
+
 // Nothing is invented from a malformed site.
 assert.deepEqual(JSON.parse(JSON.stringify(context.siteFeatures({garden: [{name: 'x', rect: [0, 0, -1, 2]}, null, 'pool'], features: 'no'}))), []);
 assert.deepEqual(JSON.parse(JSON.stringify(context.siteFeatures(undefined))), []);

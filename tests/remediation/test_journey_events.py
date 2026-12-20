@@ -580,7 +580,10 @@ class CallSites(unittest.TestCase):
         succeeded = handle[handle.index("if(job.state==='SUCCEEDED')"):handle.index("if(job.choice&&")]
         self.assertIn("journey('plan_drawn',{surface:'workspace',kind:job.kind==='design'?'designer':'quick'", succeeded)
         failed = handle[handle.index("if(['FAILED','INTERRUPTED'].includes(job.state))"):]
-        self.assertIn("journey('failed',{surface:'workspace',code:job.error_code||job.state", failed[:1200])
+        # Bound this to the failed-job branch, independent of comment length.
+        before_stop = failed[:failed.index("stopProgress();")]
+        self.assertIn("if(job.decision?.state==='WAITING_FOR_DECISION')", before_stop)
+        self.assertIn("else{journey('failed',{surface:'workspace',code:job.error_code||job.state,project:projectId});", before_stop)
         api = workspace[workspace.index("async function api(body, commands=false)"):workspace.index("function dropSharedState")]
         self.assertIn("journeyOf(body,e);throw e;", api, "a refused save or start, then the error as before")
         self.assertIn("'approve'", workspace[workspace.index("function journeyOf"):][:900])

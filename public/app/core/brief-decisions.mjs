@@ -1,6 +1,6 @@
 // Locally derived questions only. The plain answer lines travel with the existing
 // brief through sign-in, draft recovery and both generators. Never infer compliance.
-import {asciiNumberText, analyzeBrief, dimensionMentions, requirementLabel, splitBedroomTotal, statedRooms} from './brief-program.mjs';
+import {asciiNumberText, analyzeBrief, dimensionMentions, NEGATION, NOT_NEEDED, requirementLabel, splitBedroomTotal, statedRooms} from './brief-program.mjs';
 
 const names = {
   villaLevels:'أدوار الفيلا', villaBedrooms:'إجمالي غرف النوم',
@@ -33,6 +33,45 @@ const boundaryHeight=new RegExp(
   '[:=]?\\s*\\d{1,4}(?:[.،,]\\d+)?\\s*(?:مترا?|امتار|م|m|سم|cm|مم|mm)(?![\\p{L}\\p{N}²])','iu');
 const noBoundary=new RegExp('(?:^|[^ء-ي])و?'+without+'\\s+(?:(?:ال)?'+boundaryNoun+'|احاطة(?![ء-ي]))'+
   '|(?:^|[^ء-ي])(?:ال)?ارض مفتوح[ةه](?=\\s*(?:[،,.؛]|$))|\\b(?:no|without(?: a)?)\\s+(?:fence|boundary wall)\\b','i');
+
+// The on-device generators draw the requested building, without a perimeter.
+// Keep the guest handoff and the saved "not drawn" list in agreement. Ignore a
+// decision's heading («بوابات السيارات: بدون بوابة سيارات.»), railings,
+// loading doors and mentions of an existing gate used to locate something.
+const boundaryContext=text=>text.replace(/[ \t]+/g,' ').replace(localRail,' ').replace(notPartial,' ');
+const siteNoun=/(?<![\p{L}\p{N}])و?(?:لل|[بل]?(?:ال)?)(?:(?<wall>سورا?|سياجا?|اسوار|مسور[ةه]?|محاط[ةه]? بجدار)|بواب(?:[ةه]|تين|تان|ات))(?![\p{L}\p{N}])|\b(?:(?<fence>fence|(?:perimeter|boundary) wall)|(?:pedestrian|vehicle|car|site|entrance) gates?)\b/giu;
+const gateUse=/^ (?:لل|ال|ل)?(?:مشا[ةه]|سيار(?:ات|[ةه])|مركبات|شاحنات|ارض|سور|خارجي[ةه]|رئيسي[ةه])(?![ء-ي])/;
+const loadingDoor=/^ (?:لل|ال|ل)?(?:تحميل|تفريغ|شحن|استلام|تنزيل)/;
+const nearby=/(?:بالقرب من|قريب[ةه]? من|بجانب|بجوار|مقابل|جه[ةه]|عند|عن|near|beside|opposite) *(?:ال|the)?$/i;
+const negatedSite=new RegExp('(?<![\\p{L}\\p{N}])(?:'+NEGATION+'|دون|و?لا (?:اريد|نريد|ابي|نبي|احتاج|نحتاج|حاج[ةه]|داعي)|ولا|0)(?: (?:اي|a|the))?$','iu');
+const excludedSite=new RegExp('^ *[:=]? *(?:'+NOT_NEEDED+'|0(?![.,][0-9]))(?![ء-ي0-9])','iu');
+export function localAccessRequest(text){
+  const t=boundaryContext(plain(text))
+    .replace(/^(?:عدد )?بوابات (?:ال)?(?:مشا[ةه]|سيارات) *[:=] *(?=بدون|بواب)/gm,'');
+  let wall=partialBoundary.test(t),gate=false,mentioned=wall,excludedWall=false,excludedEnd=-1;
+  for(const match of t.matchAll(siteNoun)){
+    const before=t.slice(Math.max(0,match.index-48),match.index).trimEnd();
+    if(nearby.test(before))continue;
+    const end=match.index+match[0].length;
+    const tail=t.slice(end,end+48);
+    const boundary=match.groups.wall||match.groups.fence;
+    const after=boundary?tail:tail.replace(gateUse,'');
+    if(!boundary&&loadingDoor.test(after))continue;
+    mentioned=true;
+    // «بدون سور وبوابات» excludes both. «بدون سور مع بوابة» asks
+    // for a separate gate. Do not carry the negation across a new clause.
+    const joined=excludedEnd>=0&&match.index-excludedEnd<=6&&
+      (match[0].startsWith('و')?/^ *$/:/^ (?:او|و) $/).test(t.slice(excludedEnd,match.index));
+    if(joined||negatedSite.test(before)||excludedSite.test(after.replace(/ة/g,'ه'))){
+      if(boundary)excludedWall=true;
+      excludedEnd=end+tail.length-after.length;
+      continue;
+    }
+    if(boundary)wall=true;
+    else gate=true;
+  }
+  return {mentioned,wall,gate,excludedWall,label:wall?(gate?'السور والبوابات':'السور'):(gate?'بوابات الأرض':'')};
+}
 
 const flatScopeOptions=[
   ['المبنى كله','عدد الشقق المذكور إجمالي لكامل المبنى','total'],
@@ -305,15 +344,16 @@ export function reviewBrief(text,{units,unitsScope,levels}={}) {
       [['مساحة مفتوحة','مساحة عمل مفتوحة'],['بحسب الموظفين','اقترح عدد المكاتب بحسب عدد الموظفين']]);
   if(answers.has('offices')&&!/^\d+ مكاتب$/.test(asciiNumberText(answers.get('offices'))))
     warnings.push('المسودة السريعة تحتاج عدد المكاتب. اكتب عددًا محددًا أو تابع اختيار التوزيع مع المصمم.');
-  const boundaryText=t.replace(/[ \t]+/g,' ').replace(localRail,'').replace(notPartial,' ');
+  const boundaryText=boundaryContext(t);
   const partial=partialBoundary.test(boundaryText)||partialBoundary.test(plain(answers.get('boundary')));
-  const open=!partial&&noBoundary.test(boundaryText);
+  const access=localAccessRequest(original);
+  const open=!partial&&!access.wall&&(access.excludedWall||noBoundary.test(boundaryText));
   if(partial)warnings.push(partialNote);
-  if(open && /بواب(?:ة|ه|تين|تان|ات)/.test(t.replace(new RegExp(without+'\\s+(?:ال)?بواب(?:ة|ه|تين|تان|ات)','g'),''))){
+  if(open && access.gate){
     warnings.push('طلبت حدودًا مفتوحة وذكرت بوابات. حدّد موضع البوابات المستقلة أو عدّل الوصف قبل الرسم السريع.');
   }
   if(open && !t.includes('بدون سور'))facts.push('بدون سور');
-  const wall=/(?:^|[^ء-ي])و?[بفل]?(?:ال)?(?:(?:سور|سياج)ا?|اسوار)(?![ء-ي])|محاط بجدار|\b(?:fence|boundary wall)\b/i.test(boundaryText);
+  const wall=access.wall;
   if(!open&&!wall&&(villa||/(?:فيلا|فيللا|فله|فلة|بيت|منزل مستقل|مستودع|عمارة|استراحة|مدرسة|مسجد|قاعة مناسبات|فندق|فرع بنك|معرض سيارات|ورشة (?:صيانة|سيارات)|مبنى مكاتب|مطعم|مصنع)/.test(t))&&
     !/(?:شقة داخل|داخل (?:عمارة|فيلا|مبنى|مجمع|مول|مركز تجاري)|مستودع صغير داخل)/.test(t))
     ask('boundary','كيف تريد حدود الأرض؟','نقترح سورًا بارتفاع ٢٫٤ م للأرض المستقلة إذا سمحت المداخل. السور الجزئي يحتاج رسمًا منفصلًا.',
