@@ -303,12 +303,8 @@ async function press({error,origin,studio=false,canPreview=true}){
 // the heartbeat «مضت 6 دقيقة». The renders are named by what they show, and the
 // minutes are counted in Arabic.
 {
-  const {floorLabel}=await import('../../public/app/core/plan-labels.mjs');
-  const fStart=source.indexOf('const isEngineerFile='),fEnd=source.indexOf('async function renderDesignFiles(',fStart);
-  assert.ok(fStart>0&&fEnd>fStart,'the design image names are found');
-  const ctx=vm.createContext({floorLabel,String,Number});
-  vm.runInContext(source.slice(fStart,fEnd)+';globalThis.names={designImageName,isEngineerFile,imageRank};',ctx);
-  const {designImageName,isEngineerFile}=ctx.names;
+  const {designImageName,isEngineerFile,imageRank}=await import('../../public/app/core/plan-labels.mjs');
+  assert.deepEqual(['plan_L0.png','section_1.png','view_2.png','variant_2.png','mystery.png'].map(imageRank),[0,1,2,3,4]);
   assert.deepEqual(['plan_L0.png','plan_L1.png','plan_B1.png','plan_ROOF.png','view_1.png','view_3.png','variant_plan_L0.png','variant_2.png','section_A.png','elevation_N.png','mystery.png'].map(designImageName),
     ['مخطط الدور الأرضي (صورة)','مخطط الدور الأول (صورة)','مخطط القبو (صورة)','مخطط السطح (صورة)','منظور 1','منظور 3','بديل: مخطط الدور الأرضي (صورة)','بديل 2','مقطع A','الواجهة الشمالية',null]);
   assert.deepEqual(['program.json','building.json','report.md','plans.pdf'].map(isEngineerFile),[true,true,false,false],'the JSON files are for the engineer view');

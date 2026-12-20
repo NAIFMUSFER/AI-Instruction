@@ -10,7 +10,7 @@ import {createResidentialOptions} from './residential-options.mjs';
 import {createBriefReader} from './brief-reader.mjs';
 import {attachPhotoreal,createRenderGallery} from './photoreal.mjs';
 import {designerFileName,exportFileName,fileWord,projectName,savedFileName} from './file-names.mjs';
-import {EXIT_WORDS,PLAN_MIN_VIEW_M,STAIR_ROW,STAIR_WALK_DRAWN,arabicDigits,clearLabelSpot,exitLabelAt,findingPlace,floorLabel,paintOrder,panView,planFitView,placedTitles,planRoomName,roleName,roofName,roomLabelLayout,stairLinks,stairText,requirementPlace,stairWalkReason,stairsDrawn,storeyFacts,wholePlotView,zoomView} from '../core/plan-labels.mjs';
+import {EXIT_WORDS,PLAN_MIN_VIEW_M,STAIR_ROW,STAIR_WALK_DRAWN,arabicDigits,clearLabelSpot,designImageName,exitLabelAt,findingPlace,floorLabel,imageRank,isEngineerFile,paintOrder,panView,planFitView,placedTitles,planRoomName,roleName,roofName,roomLabelLayout,stairLinks,stairText,requirementPlace,stairWalkReason,stairsDrawn,storeyFacts,wholePlotView,zoomView} from '../core/plan-labels.mjs';
 import {requirementLabel,statedText} from '../core/brief-program.mjs';
 import {sizeLabel} from '../core/room-dimensions.mjs';
 import {svgPath} from '../core/room-shape.mjs';
@@ -1911,31 +1911,6 @@ const {editCard,showEditedDraft,designerInStudio}=studioDrafts({
   el,run,runFree,status,step,api,designerBuilding,beforeEdits,showDesignerModel3D
 });
 
-// QA 2026-11-29: the list showed «صورة plan_L0», «برنامج المشروع JSON». The renders
-// are named by what they show, the JSON files are for the engineer view, and the
-// report opens as text on the page.
-const isEngineerFile=name=>/\.json$/i.test(name||'');
-function designImageName(filename){
-  const stem=String(filename||'').replace(/^.*\//,'').replace(/\.png$/i,'').toLowerCase();
-  const variant=/^(?:variant|alt|alternative|option)[_-]?(.*)$/.exec(stem);
-  if(variant){
-    const inner=variant[1]?designImageWhat(variant[1]):null;
-    return 'بديل'+(inner?': '+inner:/^[a-z]?\d+$/.test(variant[1])?' '+variant[1].replace(/\D/g,''):'');
-  }
-  return designImageWhat(stem);
-}
-function designImageWhat(stem){
-  let m;
-  if((m=/^(?:floor_?)?plan[_-]?(?:l|level|floor)?[_-]?(\d+)$/.exec(stem)))return 'مخطط '+floorLabel(Number(m[1]))+' (صورة)';
-  if((m=/^plan[_-]?b(\d+)$/.exec(stem)))return 'مخطط '+floorLabel(-Number(m[1]))+' (صورة)';
-  if(/^plan[_-]?(?:roof|r)$/.test(stem))return 'مخطط السطح (صورة)';
-  if(/^(?:plan[_-]?)?site(?:[_-]?plan)?$/.test(stem))return 'مخطط الموقع (صورة)';
-  if((m=/^(?:view|render|perspective|3d)[_-]?(\d+)$/.exec(stem)))return 'منظور '+m[1];
-  if((m=/^section[_-]?([a-z]|\d+)$/.exec(stem)))return 'مقطع '+m[1].toUpperCase();
-  if((m=/^elevation[_-]?(n|s|e|w|north|south|east|west)$/.exec(stem)))return 'الواجهة '+{n:'الشمالية',s:'الجنوبية',e:'الشرقية',w:'الغربية'}[m[1][0]];
-  return null;
-}
-const imageRank=name=>{const what=designImageName(name)||'';return /^مخطط/.test(what)?0:/^مقطع|^الواجهة/.test(what)?1:/^منظور/.test(what)?2:/^بديل/.test(what)?3:4;};
 // Final audit 2026-12-11 (P2-4): the designer card promises a section, and step 4 said without
 // condition that sections were not available. The checked files of step 4 hold none; where
 // the designer drew sections or elevations, step 4 says where they are.
