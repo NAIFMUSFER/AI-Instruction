@@ -460,6 +460,23 @@ class Rules(unittest.TestCase):
 class Prompts(unittest.TestCase):
     KEYS = ('site.garden', 'site.paths', 'site.gates')
 
+    def test_indoor_corridor_edit_is_distinct_from_a_site_path(self):
+        request = 'وسّع الممر الداخلي لغرفة الأجداد وحافظ على السريرين'
+        with patch.object(U, 'call_llm', side_effect=RuntimeError('offline')) as call:
+            with self.assertRaisesRegex(RuntimeError, 'offline'):
+                U.apply_notes(model(), [{'text': request}])
+        self.assertEqual(call.call_count, 1)
+        self.assertEqual(call.call_args.kwargs['stage'], 'edit')
+        prompt = call.call_args.args[0]
+        self.assertEqual(prompt.count(request), 1)
+        for rule in ('role=corridor', 'ممر خارجي', 'عرض المرور الصافي', 'مجال فتحها',
+                     'دون عبور غرفة نوم أخرى', 'عدد الأسرّة', 'bed_single'):
+            self.assertIn(rule, prompt)
+        system = U.system_prompt('villa')
+        self.assertIn('جهة الشارع الفعلية', system)
+        self.assertIn('ممر داخلي (role=corridor)', system)
+        self.assertIn('الممرات الخارجية', system)
+
     def test_chat_edit_prompt_and_schema_name_the_site_keys(self):
         sent = []
 
@@ -487,6 +504,7 @@ class Prompts(unittest.TestCase):
         for program in (R.ROOM_PROGRAM, R.ROOM_PROGRAM_PLOT):
             self.assertTrue(program.endswith(R.SITE_FEATURES))
         text = ' '.join(R.SITE_FEATURES.split())
+        self.assertIn('الممرات الخارجية', text)
         for key in self.KEYS:
             self.assertIn(key, text)
         self.assertIn('لا غرف ولا zones ولا objects', text)

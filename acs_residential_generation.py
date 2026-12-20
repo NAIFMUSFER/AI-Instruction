@@ -25,7 +25,7 @@ UNREAD_REPLY = E.CEILING_CODES | {E.ACS_UPSTREAM_EMPTY_RESPONSE, E.ACS_UPSTREAM_
 # Pools and gardens are drawn only from the site (siteFeatures in the page,
 # acs_site_admission at admission): the quick generator is told so with the room
 # program, not in PLANNING_SYSTEM, whose size every planning call pays.
-SITE_FEATURES = '''المسبح وسطحه والحديقة والفناء الخلفي وساحة اللعب والممرات والمواقف المكشوفة والبوابات
+SITE_FEATURES = '''المسبح وسطحه والحديقة والفناء الخلفي وساحة اللعب والممرات الخارجية والمواقف المكشوفة والبوابات
 عناصر موقع لا غرف ولا zones ولا objects: اكتبها في site.garden / site.paths / site.gates بمستطيل
 [x,z,w,d] بإحداثيات الأرض كمستطيلات الغرف وخارجها. الفناء الداخلي المحاط بالمبنى وحده غرفة.
 '''
@@ -122,7 +122,19 @@ VILLA_ROOM_PROGRAM = '''
 بجوار المجلس أو بهو المدخل، يصلها الضيوف دون عبور منطقة الأسرة. المجلس بجوار المدخل،
 والمطبخ على جدار خارجي (لنافذة وتهوية) قريبًا من غرفة الطعام. غرفة الخادمة role=maid_room
 وغرفة السائق role=driver_room فقط إذا طُلبتا، ولكل منهما دورة مياه محسوبة ضمن عدد الحمامات.
+اعتمد مشاركة الغرف كما حددتها الأسرة. إجمالي الاستبيان يشمل غرف الأجداد ومبيت الضيوف المختارة،
+فلا تكررها. خصص لكل طفل موضع سرير حتى في الغرفة المشتركة. الزيارة النهارية لا تستدعي غرفة نوم.
 استخدم unit_id واحدًا لكل غرف المسكن.
+'''
+
+_HOUSEHOLD_FIT = '''
+Keep confirmed sleeping groups and totals. Only when requested use
+غرفة نوم الأجداد (id grandparents) or غرفة نوم الضيوف (id guest_bedroom)
+within that total, role bedroom. Reserve space for each bed and
+wardrobe without drawing them. Allow 1.20 m clear main corridors after walls.
+Keep a private path from bedrooms to a same-floor bath outside guest traffic.
+For requested step-free access link entrance, bedroom and bath without stairs
+and allow a 1.50 m turning circle clear of fixtures.
 '''
 
 SINGLE_DWELLING_PLANNING = '''
@@ -145,7 +157,7 @@ each bathroom, kitchen and laundry over a wet room or corridor below where the p
 allows, not over the majlis, a living or dining room or a bedroom. Use role
 maid_room and driver_room only for confirmed service rooms. Match every confirmed
 room count exactly.
-'''
+''' + _HOUSEHOLD_FIT
 
 
 def villa_program_text(requirements):
@@ -314,7 +326,7 @@ its corridor or hall, move a room touching the house only at a bathroom or WC
 onto a corridor, hall or living room, put a guest WC
 (role bathroom) on the ground storey beside the majlis or entrance, place a
 bathroom against the master bedroom as its en-suite and the kitchen on an
-exterior wall. Service rooms use role maid_room or driver_room.'''
+exterior wall. Service rooms use role maid_room or driver_room.''' + _HOUSEHOLD_FIT
 
 SINGLE_DWELLING_OPENINGS = '''\nThis building is ONE single-family dwelling (a villa or house), not an
 apartment building, so it has no COMMON corridor between apartments. Connect the
@@ -325,7 +337,11 @@ bedroom (matching doors on their shared wall), never into a corridor. The guest
 WC opens to the majlis, the entrance lobby or a guest corridor. No room's only
 door is into a bathroom, a WC or a service room: the kitchen opens onto a
 corridor, hall, dining or living room. Give the kitchen a window on its exterior
-wall, and every bedroom, living room and majlis a window on an exterior wall.'''
+wall, and every bedroom, living room and majlis a window on an exterior wall.
+Trace each bedroom's path to a same-floor bath without crossing another bedroom
+or the majlis. Offset WC doors from dining and entry sightlines. Keep door
+swing arcs clear of other leaves and through routes. On a requested accessible
+route aim for 0.90 m clear passage at doors, including the bathroom.'''
 
 
 def _numeric_rect(rect):

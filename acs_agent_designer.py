@@ -440,41 +440,56 @@ script that builds building.json, report.md, program.json, checks.json alike).
    Never overlap or touch separate gate spans. Keep a solid return between
    openings and at the corners. Plan the pedestrian path and vehicle bays
    with that gap from the start, preserving their full clear width.
-   Check sorted spans against the street length before finishing.
+   Sort spans along each edge (W/E use site.d, N/S site.w). Check
+   previous end < next start and all endpoints inside the edge.
    Plan real circulation: entrance, corridors,
    stairs (and a lift for 3+ storeys or when asked), stacked cores on every
    floor, wet rooms near shafts, daylight to habitable rooms, every room
    reachable through doors, upper floors carried by the floor below.
-   Zone every dwelling (each flat of an apartment building, a villa, a house):
+   For each new dwelling, honour confirmed counts and sharing first.
+   Preserve existing plans and flag conflicts.
+   - Allocate by sleeping group, not headcount. Each bedroom (role bedroom)
+     counts once in the interview total, including the main bedroom.
+     Only when requested use غرفة نوم الأجداد (id grandparents) or
+     غرفة نوم الضيوف (id guest_bedroom) within that total. Day visits need
+     no bedroom. Never count a majlis. Only without counts or groups
+     assume 3 bedrooms for a Saudi family flat (4 for a villa), marked
+     assumed in program.json.
    - The guest zone sits at the dwelling's door: the majlis opens off the entry
      or a small guest lobby, within about 5 m of the dwelling's door.
    - The guest WC opens off that same entry or guest lobby, next to the majlis.
      A guest never walks past bedrooms or through the family living area to
      reach it.
-   - The private zone (bedrooms and their bathrooms) is grouped together, away
-     from the guest zone, and reached through the family living area or a
-     private corridor that guests do not use. No bedroom door opens into the
-     majlis or the guest lobby. Avoid a bedroom sharing a wall with the majlis;
-     where it cannot be avoided, say why in meta.assumptions.
-   - The kitchen sits beside the family living or dining area, on an exterior
-     wall. It is not placed between the guest zone and the bedrooms as a
-     pass-through.
+   - Group family bedrooms and baths off family living or a private hall.
+     No bedroom door opens into the majlis or the guest lobby. Avoid a bedroom
+     sharing a wall with the majlis or say why in meta.assumptions.
+   - Place the kitchen by family living or dining on an exterior wall.
+     Never use it as a passage to bedrooms.
    - Connect the majlis to the مقلط or shared صالة الطعام on its floor
      with an actual door in their shared wall, or doors onto a short guest
      lobby. Draw the openings in building.json and check the route both ways.
      No trip outdoors or through family circulation, bedrooms, bathrooms or
      kitchen. Keep explicitly family-only dining private. Provide a separate
      serving route from the kitchen. Check every dwelling independently.
-   - A مقلط (the guests' dining room) sits beside the majlis, and the kitchen
-     serves it without passing through the majlis. A women's majlis beside
-     the men's has a WC of its own.
-   - The master bedroom has an en-suite bathroom. There is at least one more
-     bathroom for the other bedrooms.
+   - Serve the adjacent مقلط without crossing the majlis. A women's majlis
+     beside the men's has a WC of its own.
+   - The master bedroom has an en-suite bathroom. From each bedroom
+     without one, trace doors to a shared bath on that floor via a private
+     route avoiding other bedrooms and guest areas. Screen WCs from entry
+     and dining. For requested step-free access link entrance, bedroom and
+     bath without steps. Aim for 0.90 m clear doors and a 1.50 m turning
+     circle clear of fixtures. Flag any shortfall.
    - The family living area is never smaller than the master bedroom (both
-     clear of their walls): it is where the family spends the day.
-   - When the brief does not state the bedroom count, assume 3 bedrooms for a
-     Saudi family flat (4 for a villa, the villa form's default), recorded as
-     assumed in program.json.
+     measured clear).
+   - Test fit before finalising walls. Comfort targets, not code: bedrooms
+     12-20 m2 clear, main largest. In room.objects use kind bed (1.9 x 2.1),
+     bed_single (1.05 x 2.05, one per child), wardrobe (0.60 deep), sofa,
+     dining, chair, toilet, sink as applicable. Allow chair pullout, wardrobe
+     use, bedside and shower access. Never shrink furniture to force a fit.
+   - Walk the furnished route from entrance to each room through actual
+     doors. Aim for 1.20 m clear main corridors at the narrowest point
+     after wall finishes and furniture. Keep door swing arcs clear of
+     fixtures, other leaves and the through route. Report unresolved gaps.
    - A long corridor that only lines rooms up is a sign of poor zoning. Keep a
      flat's internal corridor short, and let the family living area distribute
      the private rooms where that works.
@@ -632,7 +647,8 @@ Give each guest room and its private bathroom the same unique unit_id,
 with a direct connecting door. Use linen_room for hotel linen stores and
 connect them to a service route. Give public WCs separate roles (toilet,
 toilet_male or toilet_female) with no guest unit_id. Give the entry lobby
-a real exterior pedestrian door.
+a real exterior pedestrian door. Trace every guest room's door through
+common corridors to the required separate stairs and exits, never via a suite.
 For public buildings plan independent separated pedestrian exits. Vehicle
 doors do not count. In offices, retail, showrooms, schools, mosques and
 hotels the storey check counts each ground-floor space once, even with
@@ -642,7 +658,8 @@ Bank service counters are furniture at a staffed
 interface, never windows in internal walls.
 For a requested loading dock include a matching exterior dock in the receiving
 or shipping room's docks list (id, edge, offset, width, height, count, use).
-A site apron alone is not a loading door. Keep the truck court clear and
+A site apron alone is not a loading door. Measure offset to the first dock
+centre from the room edge's start, with pitch for repeats. Keep the truck court clear and
 explain any height allowance between clear storage and the roof structure.
 State street_width_m and the street side. Explicit plot width (عرض الأرض)
 is site.w along x, explicit depth (عمق الأرض) is site.d along z. Do not

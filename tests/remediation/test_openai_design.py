@@ -19,6 +19,53 @@ import test_designer_workspace as fixture
 
 
 class Transport(unittest.TestCase):
+    def test_household_answers_reach_both_designers_once_as_data(self):
+        brief = ("فيلا في الرياض على أرض ٢٠ في ٢٥ من دورين.\n"
+                 "تكوين الأسرة: 5 من أفراد الأسرة (بالغون 2، أولاد 2، بنات 1).\n"
+                 "غرف البالغين: غرفة مشتركة للبالغين.\n"
+                 "غرف الأبناء: غرفة للأولاد وأخرى للبنات، سرير لكل طفل.\n"
+                 "إقامة الأجداد: غرفة في الدور الأرضي قرب حمام مهيأ مع وصول دون درجات.\n"
+                 "مبيت الضيوف: غرفة مستقلة قريبة من المدخل.\n"
+                 "حركة الأسرة: ممر خاص يربط غرف الأسرة بحمام قريب بعيدًا عن مسار الضيوف.\n"
+                 "إجمالي غرف النوم: 5 غرف نوم.")
+        request = OD.request(brief)
+        for task in (request["input"], OD.D._task(brief)):
+            self.assertEqual(task.count(brief), 1)
+            self.assertIn("إجمالي غرف النوم للفيلا كلها 5", task)
+        rows = OD.D.requirements_for(None, brief=brief)
+        self.assertEqual([r["expected"] for r in rows if r.get("family") == "bedroom"], [5])
+        for prompt in (request["instructions"], OD.D.system_prompt(True), OD.D.system_prompt(False)):
+            self.assertNotIn(brief, prompt)
+            words = " ".join(prompt.split())
+            for rule in ("sleeping group", "Only when requested use غرفة نوم الأجداد",
+                         "غرفة نوم الضيوف (id guest_bedroom)", "Day visits need no bedroom", "1.20 m clear main corridors",
+                         "door swing arcs", "shared bath on that floor", "1.50 m turning circle",
+                         "bed_single", "one per child", "Never shrink furniture"):
+                self.assertIn(rule, words)
+
+    def test_day_visitors_and_declined_elder_room_do_not_raise_the_total(self):
+        brief = ("فيلا على أرض ٢٠ في ٢٥.\n"
+                 "تكوين الأسرة: 5 من أفراد الأسرة (بالغون 2، أولاد 2، بنات 1).\n"
+                 "غرف البالغين: غرفة مشتركة للبالغين.\n"
+                 "غرف الأبناء: غرفة للأولاد وأخرى للبنات، سرير لكل طفل.\n"
+                 "إقامة الأجداد: لا حاجة لغرفة للأجداد.\n"
+                 "مبيت الضيوف: زيارات نهارية فقط بلا مبيت.\n"
+                 "إجمالي غرف النوم: 3 غرف نوم.")
+        rooms = [r for r in OD.D.requirements_for(None, brief=brief) if r["metric"] == "stated_room_count"]
+        self.assertEqual([(r["family"], r["expected"]) for r in rooms], [("bedroom", 3)])
+        for task in (OD.request(brief)["input"], OD.D._task(brief)):
+            self.assertEqual(task.count(brief), 1)
+            self.assertIn("إجمالي غرف النوم للفيلا كلها 3", task)
+
+    def test_sorted_gates_room_access_and_dock_measurements(self):
+        request = OD.request("فندق بوتيك على أرض ٢٦ × ٣٤")
+        for prompt in (request["instructions"], OD.D.system_prompt(True), OD.D.system_prompt(False)):
+            words = " ".join(prompt.split())
+            for rule in ("W/E use site.d", "previous end < next start", "through common corridors",
+                         "never windows in internal walls", "Do not swap those values",
+                         "first dock centre from the room edge's start"):
+                self.assertIn(rule, words)
+
     def test_both_designers_distinguish_exit_rooms_from_door_counts(self):
         prompts = [OD.request("فندق بوتيك على أرض ٢٦ × ٣٤")["instructions"]]
         prompts.extend(OD.D.system_prompt(kit) for kit in (True, False))

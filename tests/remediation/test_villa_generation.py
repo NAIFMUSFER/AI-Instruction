@@ -92,6 +92,9 @@ class VillaGeneration(unittest.TestCase):
             self.assertIn(text, prompt)
         self.assertTrue(policy.startswith(R.PLANNING_SYSTEM + R.SINGLE_DWELLING_PLANNING))
         self.assertIn('Every bedroom is its own room', policy)
+        self.assertIn('خصص لكل طفل موضع سرير', prompt)
+        self.assertIn('1.20 m clear main corridors', policy)
+        self.assertIn('same-floor bath outside guest traffic', policy)
 
     def test_apartment_prompts_are_unchanged(self):
         rows = [{'id': m, 'metric': m, 'expected': v, 'confirmed': True, 'source': 'inferred'}
@@ -115,7 +118,10 @@ class VillaGeneration(unittest.TestCase):
         found = {f['code'] for f in context['findings']}
         self.assertTrue({'VILLA_AGGREGATE_ROOM', 'VILLA_NO_BATHROOM', 'REQUIREMENT_MISMATCH'} <= found, found)
         self.assertIn('Correct every VILLA_* finding', provider.calls[0][2])
+        self.assertIn('Keep confirmed sleeping groups', provider.calls[0][2])
         self.assertIn('en-suite bathroom opens only into the master', provider.calls[1][2])
+        self.assertIn('0.90 m clear passage at doors', provider.calls[1][2])
+        self.assertIn('Offset WC doors', provider.calls[1][2])
         result = review(out['building'], brief, rows)
         self.assertTrue(result['can_approve'], result['issues'][:4])
 
