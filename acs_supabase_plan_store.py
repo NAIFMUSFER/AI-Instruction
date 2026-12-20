@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -276,6 +277,37 @@ class SupabasePlanStore:
     def uses_server_writes(self) -> bool:
         return _write_key() is not None
 
+    def is_project_tester(self, actor_id: str) -> bool:
+        """A narrow, authenticated self-check. Missing policy means regular limits."""
+        self._assert_actor(actor_id)
+        if getattr(self, "acs_finisher", False) or not self.uses_server_writes():
+            return False
+        try:
+            result = self._request("POST", "/rest/v1/rpc/acs_project_tester", {},
+                                   timeout_s=TRIAL_PREVIEW_TIMEOUT_S)
+        except PlanError:
+            return False
+        return result is True
+
+    def is_unlimited_project_tester(self, actor_id: str) -> bool:
+        """Verified self only. Reuse the answer briefly on this request's store,
+        never across accounts, and fall back to regular limits on RPC failure."""
+        self._assert_actor(actor_id)
+        if getattr(self, "acs_finisher", False) or not self.uses_server_writes():
+            return False
+        now = time.monotonic()
+        cached = getattr(self, "_tester_access", None)
+        if cached and 0 <= now - cached[0] < 5:
+            return cached[1]
+        try:
+            result = self._request("POST", "/rest/v1/rpc/acs_project_tester_unlimited", {},
+                                   timeout_s=TRIAL_PREVIEW_TIMEOUT_S)
+        except PlanError:
+            return False
+        if isinstance(result, bool):
+            self._tester_access = (now, result)
+        return result is True
+
     def design_trial_usage(self, actor_id, policy, *, preview=False):
         """Read only this authenticated subject's totals. Older databases
         have no aggregate RPC and continue to use their project-visible count."""
@@ -400,6 +432,7 @@ class SupabasePlanStore:
         return rows[0]
 
     def project_state(self, project_id: str, *, actor_id: str) -> dict:
+        from acs_plan_store_reload import check_extra_history, HISTORY_ROW_OVERHEAD
         self._assert_actor(actor_id)
         project_id = _uuid(project_id, "project_id")
         history = []
@@ -422,7 +455,7 @@ class SupabasePlanStore:
                     raise PlanError("INVALID_REVISION_CHAIN", "Revision metadata chain is inconsistent")
                 history.append(item)
             if len(history) > MAX_REVISIONS:
-                raise PlanError("HISTORY_LIMIT", "Persisted history exceeds its admitted revision limit")
+                check_extra_history((len(history) - MAX_REVISIONS) * HISTORY_ROW_OVERHEAD)
             if len(page) < 25:
                 break
         if head != (history[-1]["revision_id"] if history else None):
@@ -431,11 +464,13 @@ class SupabasePlanStore:
                 "head_revision_id": head, "baseline_revision_id": baseline, "revisions": history}
 
     def workspace_snapshot(self, project_id: str, *, actor_id: str) -> dict:
+        from acs_plan_store_reload import account_extra_revision
         state = self.project_state(project_id, actor_id=actor_id)
         project_id = state["project_id"]
         if state["role"] not in {"editor", "owner"}:
             raise PlanError("PROJECT_ACCESS_DENIED", "Writable recovery requires editor membership")
         revisions, approvals = [], []
+        extra_bytes = 0
         items, position, size = state["revisions"], 0, 1
         while position < len(items):
             batch = items[position:position + size]
@@ -456,6 +491,8 @@ class SupabasePlanStore:
                 found.setdefault(number, []).append(row)
             for item in batch:
                 doc, approval = self._revision_row(project_id, found.get(item["number"], []), item)
+                if len(revisions) >= MAX_REVISIONS:
+                    extra_bytes = account_extra_revision(extra_bytes, doc)
                 revisions.append(doc)
                 if approval is not None:
                     approvals.append(approval)

@@ -1156,7 +1156,17 @@ def _require_quota(decision):
         raise E.AcsApiError(E.ACS_RATE_LIMITED, message, retryable=True, retry_after=wait)
 
 
-def _job_limits(store, actor_id, kind, allowance):
+def _unlimited_tester(store, actor_id):
+    return (isinstance(store, STORE.SupabasePlanStore)
+            and store.is_unlimited_project_tester(actor_id) is True)
+
+
+def _is_tester_edit(store, actor_id, action):
+    return (action == "chat_edit" and isinstance(store, STORE.SupabasePlanStore)
+            and store.is_project_tester(actor_id) is True)
+
+
+def _job_limits(store, actor_id, kind, allowance, *, tester_edit=False):
     """Return the limits to spend atomically, or check the local development store."""
     # SIGTERM may have arrived while reserving money or reading allowances.
     # The local path below consumes quota immediately.
@@ -1164,9 +1174,12 @@ def _job_limits(store, actor_id, kind, allowance):
     limiter = RL.default_limiter()
     identity = "actor:" + actor_id
     if isinstance(store, STORE.SupabasePlanStore) and store.uses_server_writes():
-        decision, limits = limiter.probe_job(identity, kind, allowance)
+        pilot = _unlimited_tester(store, actor_id)
+        _refuse_while_draining()
+        decision, limits = limiter.probe_job(identity, kind, allowance, tester_edit=tester_edit,
+                                             unlimited_tester=pilot)
         _require_quota(decision)
-        if kind == "edit" and not DESIGNER.unlimited(actor_id):
+        if kind == "edit" and not pilot and not DESIGNER.unlimited(actor_id):
             limits["edit_day"] = edit_day_limit()
         return limits
     _require_quota(limiter.check(identity, kind, store=store,
@@ -1176,7 +1189,7 @@ def _job_limits(store, actor_id, kind, allowance):
 
 def _designer_job_limits(store, actor_id, allowance):
     limits = _job_limits(store, actor_id, "gen", allowance)
-    if limits is not None and not DESIGNER.unlimited(actor_id):
+    if limits is not None and not DESIGNER.design_trial_exempt(store, actor_id):
         limits["design_trial"] = DESIGNER.trial_admission()
     return limits
 
@@ -1551,7 +1564,7 @@ def _edit_day_wait(store, actor_id, now=None):
     RLS), as the designer's daily count is. Returns the seconds to wait, or None.
     When the rows cannot be read, the hourly and server limits stand alone, as they
     do when the shared counters do not answer."""
-    if DESIGNER.unlimited(actor_id):
+    if DESIGNER.unlimited(actor_id) or _unlimited_tester(store, actor_id):
         return None
     limit, now = edit_day_limit(), now or datetime.now(timezone.utc)
     since = (now - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -1771,6 +1784,10 @@ class WorkspaceMiddleware:
         before = await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)
         if not reading and before.head != command.get("expected_head"):
             raise PlanError("STALE_REVISION", "افتح آخر نسخة قبل التوليد.")
+        if not reading:
+            await asyncio.to_thread(SERVICE.ensure_history_capacity, before,
+                                    tester_edits=(command.get("action") == "chat_edit" or
+                                                  await asyncio.to_thread(_unlimited_tester, store, actor_id)))
         if command.get("action") == "chat_edit":
             SERVICE.refuse_closed_head(before)     # FB-01: before any row, quota or paid call
         return await self._admit_once(store, project_id, actor_id, command, job_id, fingerprint, design=False)
@@ -1782,6 +1799,9 @@ class WorkspaceMiddleware:
         workers and the same bound here only while opening. Reattaching never
         takes a slot, even when full. The database still arbitrates replicas.
         """
+        # Resolve the entitlement before checking slots. Do not yield between
+        # checking the in-flight dictionaries and registering the admission.
+        exempt = design and await asyncio.to_thread(DESIGNER.design_trial_exempt, store, actor_id)
         if ACTIVE_PROJECTS.get(project_id) == job_id:
             return await _reattach_job(store, project_id, actor_id, job_id, fingerprint)
         if project_id in ACTIVE_PROJECTS:
@@ -1789,7 +1809,7 @@ class WorkspaceMiddleware:
         # Until the first session checkpoint is durable, an upload and a
         # text design on different projects could both see the same final
         # trial allowance. Allow one such admission per limited account.
-        if design and not DESIGNER.unlimited(actor_id) and any(
+        if design and not exempt and any(
                 kind and actor == actor_id and not task.done() for task, (kind, actor) in ADMISSIONS.items()):
             raise PlanError("GENERATION_BUSY", _DESIGN_OPENING)
         used = (sum(kind and not task.done() for task, (kind, _) in ADMISSIONS.items())
@@ -1839,6 +1859,8 @@ class WorkspaceMiddleware:
         before = await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)
         if before.head != command.get("expected_head"):
             raise PlanError("STALE_REVISION", "افتح آخر نسخة قبل التصميم.")
+        await asyncio.to_thread(SERVICE.ensure_history_capacity, before,
+                                tester_edits=await asyncio.to_thread(_unlimited_tester, store, actor_id))
         return await self._admit_once(store, project_id, actor_id, command, job_id, fingerprint,
                                       design=True, scope=scope)
 
@@ -1870,7 +1892,8 @@ class WorkspaceMiddleware:
             # Free for users while payments are off (owner 2026-11-29): a few designs
             # per account, over the whole trial (owner 2026-12-09), so one account
             # cannot spend the day's cap for all.
-            if not DESIGNER.unlimited(actor_id) and \
+            exempt = await asyncio.to_thread(DESIGNER.design_trial_exempt, store, actor_id)
+            if not exempt and \
                     await asyncio.to_thread(DESIGNER.designs_counted, store, actor_id) >= DESIGNER.per_account_limit():
                 raise PlanError("DESIGNER_ACCOUNT_DAILY_LIMIT", DESIGNER.message("DESIGNER_ACCOUNT_DAILY_LIMIT"))
             # Upload mode: the owner's saved drawing goes to the designer with the
@@ -1934,7 +1957,7 @@ class WorkspaceMiddleware:
                         return _job_view(started)
                 checkpoint = await asyncio.to_thread(
                     DESIGNER.begin, project_id, job_id, command["brief"], None, actor_id,
-                    None if DESIGNER.unlimited(actor_id) else DESIGNER.per_account_limit(), plan,
+                    None if exempt else DESIGNER.per_account_limit(), plan,
                     command.get("draw_kit") is True, **({"references": references} if references else {}))
             except asyncio.CancelledError:
                 # The process itself stopped after its drain deadline. A launch
@@ -2021,13 +2044,16 @@ class WorkspaceMiddleware:
         # (a refusal here releases the hold: _admit).
         _refuse_while_draining()
         edit = command["action"] in EDIT_ACTIONS
-        wait = await asyncio.to_thread(_edit_day_wait, store, actor_id) if edit else None
+        tester_edit = (command["action"] == "chat_edit" and
+                       await asyncio.to_thread(_is_tester_edit, store, actor_id, command["action"]))
+        wait = await asyncio.to_thread(_edit_day_wait, store, actor_id) if edit and not tester_edit else None
         if wait:
             raise E.AcsApiError(E.ACS_RATE_LIMITED, edit_day_message(wait), retryable=True, retry_after=wait)
         # FB-15: a «needs repair» job of this account is given back to the generation
         # windows it was counted in: it is not counted against the limit.
         allowance = None if edit else await asyncio.to_thread(_repair_allowance, store, actor_id)
-        limits = await asyncio.to_thread(_job_limits, store, actor_id, "edit" if edit else "gen", allowance)
+        limits = await asyncio.to_thread(_job_limits, store, actor_id, "edit" if edit else "gen", allowance,
+                                         tester_edit=tester_edit)
         row = {"id": job_id, "project_id": project_id, "created_by": actor_id,
                "input_hash": fingerprint, "expected_head": command.get("expected_head"),
                "worker_id": WORKER_ID, "state": "RUNNING",
@@ -2278,12 +2304,13 @@ class WorkspaceMiddleware:
                     "openai" if OA.enabled() else "anthropic")
                 # The listed accounts (the owner, QA) have no daily limit; the page
                 # tells the limit only to the accounts it holds (QA 2026-11-29).
-                result["designer_unlimited"] = DESIGNER.unlimited(actor_id)
+                result["designer_unlimited"] = await asyncio.to_thread(
+                    DESIGNER.design_trial_exempt, store, actor_id)
                 # The designs this account is told it has, or None: listed, or a limit
                 # of 100 or more (owner 2026-11-30: open to everyone, 1000 a day). The
                 # key keeps its first name; designer_limit_scope says whether they are
                 # the trial's (owner 2026-12-09) or a day's.
-                result["designer_daily_limit"] = DESIGNER.account_limit(actor_id)
+                result["designer_daily_limit"] = None if result["designer_unlimited"] else DESIGNER.account_limit(actor_id)
                 result["designer_limit_scope"] = DESIGNER.limit_scope()
                 # The description's limit for a design, for the counter under it.
                 result["designer_brief_max_chars"] = DESIGNER.D.BRIEF_MAX_CHARS

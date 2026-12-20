@@ -68,9 +68,10 @@ server writes them through SECURITY DEFINER functions with the member's own
 token: acs_photoreal_begin (the database sets the model and the price, counts
 the account's own renders, and checks the platform's spend against the cap
 without ever returning it) and acs_photoreal_record (RUNNING -> SUCCEEDED |
-FAILED | UNCERTAIN, fal's request id written once). In that spend no account
-counts for more than its own day's allowance, and the exempt accounts are the
-database's own list (acs_private.acs_photoreal_settings), never the caller's.
+FAILED | UNCERTAIN, fal's request id written once). An unlimited project
+tester skips the personal limits only. Its images and albums count fully
+against the day's spend even after a downgrade. Other accounts count up
+to their normal allowances, excluding the database's own exempt list.
 acs_photoreal_usage returns the caller's own counts only.
 
 A start whose answer from fal was lost (a timeout) is UNCERTAIN in the
@@ -292,6 +293,12 @@ def exempt(actor_id):
     (acs_private.acs_photoreal_settings.exempt_accounts), set to the same ids."""
     import acs_designer_workspace as DESIGNER
     return DESIGNER.unlimited(actor_id)
+
+
+def _unlimited_photos(store, actor_id):
+    """An authenticated personal allowance, independent of any cap exemption."""
+    from acs_supabase_plan_store import SupabasePlanStore
+    return isinstance(store, SupabasePlanStore) and store.is_unlimited_project_tester(actor_id) is True
 
 
 def told_daily_limit(kind="image"):
@@ -755,12 +762,12 @@ def _used(counted, actor_id, kind):
     return None if value is None else max(value, LEDGER.account(actor_id, kind))
 
 
-def _check_limits(actor_id, price, kind="image"):
+def _check_limits(actor_id, price, kind="image", *, unlimited=False):
     """What this process sent, whatever the rows say (a project deleted takes
     its renders with it): the account's own count and the day's spend. The
     database checks its own counts again in acs_photoreal_begin, under one lock
     for every start, and they survive a restart of this process."""
-    if LEDGER.account(actor_id, kind) >= daily_limit(kind):
+    if not unlimited and LEDGER.account(actor_id, kind) >= daily_limit(kind):
         raise refusal(LIMIT_CODES[kind])
     if LEDGER.spend() + price > daily_cap_usd() + 1e-9:
         _log("warn", "photoreal_daily_cap_reached", spend_usd=round(LEDGER.spend(), 2), source="process")
@@ -799,12 +806,11 @@ _BEGIN_REFUSALS = frozenset({"PHOTOREAL_INVALID", "PHOTOREAL_ALBUM_CLOSED", "PHO
 _ALLOWANCE = {"image": "image", "album_item": "album"}
 
 
-def _begin(store, project_id, actor_id, render_id, kind, free, **fields):
+def _begin(store, project_id, actor_id, render_id, kind, free, *, unlimited=False, **fields):
     """Record a render RUNNING (acs_photoreal_begin): the database writes the
     row for this member, sets its model and price from its own settings,
     counts the account's renders of this kind against ``p_limit`` and the
-    platform's spend (the exempt accounts of its own list left out, every
-    account counted for at most its allowance) against the day's cap, and
+    platform's spend (including the unlimited tester's full spend) against the day's cap, and
     answers only whether the start fits. ``kind``: image or album_item (a
     video is never begun). ``fields``: lighting, view_source, revision,
     album_id, index, view_name. Returns (row, created): created False when the
@@ -815,10 +821,10 @@ def _begin(store, project_id, actor_id, render_id, kind, free, **fields):
                "p_album_index": fields.get("index"), "p_view_name": fields.get("view_name"),
                # The video columns of acs_photoreal_begin (schema unchanged): never a tour.
                "p_duration": None, "p_source": None, "p_end": None,
-               # The exempt accounts are held to no limit and no cap (as from the designer's free tier).
-               "p_limit": None if free else daily_limit(_ALLOWANCE[kind]),
+               # Only legacy exempt accounts skip the platform cap.
+               "p_limit": None if free or unlimited else daily_limit(_ALLOWANCE[kind]),
                "p_cap_usd": None if free else daily_cap_usd(),
-               # Every account's allowance: no account weighs on the cap for more than it.
+               # Per-kind allowances for ordinary accounts in the shared spend calculation.
                "p_images": per_account_daily(), "p_albums": albums_per_account_daily(),
                "p_videos": VIDEOS_PER_ACCOUNT_DAILY}
     try:
@@ -1005,18 +1011,19 @@ def start(store, project_id, actor_id, command):
         raise refusal(held)
     revision = known_revision(store, project_id, command.get("revision_id"))
     free, price = exempt(actor_id), image_price()
+    unlimited = not free and _unlimited_photos(store, actor_id)
     capture_name = object_name(project_id, render_id, "capture")
     held = None
     try:
         with _START:
             _make_room(store, project_id)
             if not free:
-                _check_limits(actor_id, price)
+                _check_limits(actor_id, price, unlimited=unlimited)
             # FB-02: the image's price is held in the money ledger before the row is
             # written or anything sent; refused, or the ledger silent, nothing starts.
             held = _spend_reserve(store, SPEND.hold_key("photo", render_id), actor_id, price * 100)
-            row, created = _begin(store, project_id, actor_id, render_id, "image", free, lighting=lighting,
-                                  view_source=source, revision=revision)
+            row, created = _begin(store, project_id, actor_id, render_id, "image", free, unlimited=unlimited,
+                                  lighting=lighting, view_source=source, revision=revision)
             if not created:                                    # written by a twin of this request
                 return {"ok": True, "render": view(row)}
             LEDGER.add(render_id, actor_id, _price(row, price), free)
@@ -1085,6 +1092,7 @@ def _album_open(store, project_id, actor_id, key, command, album_id, render_id, 
     lighting, source = command.get("lighting", "day"), command["view_source"]
     revision = known_revision(store, project_id, command.get("revision_id"))
     free, price = exempt(actor_id), image_price()
+    unlimited = not free and _unlimited_photos(store, actor_id)
     capture_name = object_name(project_id, render_id, "capture")
     held = None
     try:
@@ -1093,13 +1101,13 @@ def _album_open(store, project_id, actor_id, key, command, album_id, render_id, 
             if album_rows(store, project_id, album_id):          # an album id is opened once
                 raise refusal("PHOTOREAL_INVALID")
             if not free:
-                _check_limits(actor_id, album_price(), "album")
+                _check_limits(actor_id, album_price(), "album", unlimited=unlimited)
             # FB-02: the whole album (its six views) is held in the money ledger before
             # its row is written or anything sent, and kept at that price once its
             # first view is sent: its later views are sent from it, never reserved again.
             held = _spend_reserve(store, SPEND.hold_key("album", album_id), actor_id, ALBUM_SIZE * price * 100)
-            row, created = _begin(store, project_id, actor_id, render_id, "album_item", free, lighting=lighting,
-                                  view_source=source, revision=revision, album_id=album_id, index=0,
+            row, created = _begin(store, project_id, actor_id, render_id, "album_item", free, unlimited=unlimited,
+                                  lighting=lighting, view_source=source, revision=revision, album_id=album_id, index=0,
                                   view_name=view_name)
             if not created:
                 return _album_reply(store, project_id, album_id)
@@ -1682,7 +1690,7 @@ def listing(store, project_id, actor_id, command):
                           + "&order=created_at.desc&limit=60")
     if not isinstance(rows, list):
         raise PlanError("STORE_UNAVAILABLE", "تعذّر قراءة الصور التخيلية. حاول لاحقًا.")
-    free, enabled = exempt(actor_id), configured()
+    free, enabled = exempt(actor_id) or _unlimited_photos(store, actor_id), configured()
     out = {"ok": True, "enabled": enabled, "unlimited": free, "per_day": per_account_daily(), "remaining": None,
            "albums_per_day": albums_per_account_daily(), "albums_remaining": None,
            "prices": prices(), "album_views": list(ALBUM_VIEWS), "renders": [view(r) for r in rows if shown(r)]}

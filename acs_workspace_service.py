@@ -20,7 +20,7 @@ import tempfile
 import threading
 
 from acs_plan_review import EPS, PlanError, canonical, digest, _geometry
-from acs_plan_store_reload import load_workspace
+from acs_plan_store_reload import ensure_history_capacity, load_workspace
 from acs_plan_commands import _command, _view_result
 from acs_plan_bridge import carry_roof_for_admission, existing_geometry_verifier, owner_notes, owner_words
 
@@ -1892,6 +1892,7 @@ def generate_and_save(store, project_id, actor_id, command, *, runner=None, on_p
     before = workspace(store, project_id, actor_id)
     if before.head != expected:
         raise PlanError("STALE_REVISION", "تغيّرت النسخة. افتح آخر نسخة قبل التوليد.")
+    ensure_history_capacity(before, tester_edits=False)
     if runner is None:
         from acs_generation_job import default_runner
         runner = default_runner()

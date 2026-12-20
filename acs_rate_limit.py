@@ -1096,9 +1096,15 @@ class RateLimiter(object):
                 limits[key] += extra
         return limits
 
-    def probe_job(self, identity, kind, allowance):
+    def probe_job(self, identity, kind, allowance, *, tester_edit=False, unlimited_tester=False):
         """Probe without spending. The job's INSERT will take the shared windows."""
         limits = self._limits_with(allowance)
+        # A local mirror hint only. PostgreSQL verifies the actor and action
+        # again at insertion and never authorizes from this flag.
+        if unlimited_tester is True:
+            limits["unlimited_tester"] = True
+        elif tester_edit and kind == KIND_EDIT:
+            limits["tester_edit"] = True
         return self._check_local(identity, kind, None, consume=False, limits=limits), limits
 
     def record_job(self, identity, kind, limits, answer):
@@ -1175,7 +1181,9 @@ class RateLimiter(object):
                                       SCOPE_GLOBAL_DAY, global_message(wait))
 
             # 2) حدود الزائر.
-            if kind == KIND_GEN:
+            if limits.get("unlimited_tester") is True:
+                pass  # global_day is still probed and consumed
+            elif kind == KIND_GEN:
                 lim = limits["gen_hour"]
                 ok, wait, _ = self._hit(SCOPE_GEN_HOUR, identity, lim,
                                         WINDOW_HOUR, now, consume=consume)
@@ -1190,7 +1198,7 @@ class RateLimiter(object):
                     return self._refusal(
                         SCOPE_GEN_DAY, identity, wait,
                         self._message(SCOPE_GEN_DAY, wait), now)
-            else:
+            elif kind != KIND_EDIT or limits.get("tester_edit") is not True:
                 lim = limits["edit_hour"]
                 ok, wait, _ = self._hit(SCOPE_EDIT_HOUR, identity, lim,
                                         WINDOW_HOUR, now, consume=consume)

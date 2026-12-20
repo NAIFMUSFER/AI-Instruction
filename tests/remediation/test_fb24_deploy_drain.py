@@ -190,7 +190,8 @@ class NewJobsAreRefused(Drained):
         fallback.assert_not_called()
 
     async def test_shutdown_during_quota_probe_skips_atomic_job_insert(self):
-        def probe(*args):
+        def probe(*args, tester_edit=False):
+            self.assertFalse(tester_edit)
             H.begin_drain("sigterm")
             return dict(H.RL.DEFAULT_LIMITS)
 

@@ -333,6 +333,44 @@ class AuthGatewayTests(unittest.TestCase):
             self.assertEqual(G._projects('session', {'action': 'create', 'name': 'Second', 'owner_id': 'other'})[0], 200)
             self.assertEqual(request.call_args.kwargs['payload'], {'owner_id': 'verified', 'name': 'Second'})
 
+    def test_two_project_limit_is_a_conflict_only_on_project_insert(self):
+        uid, pid = str(uuid.uuid4()), str(uuid.uuid4())
+        user = (200, {'id': uid})
+        denied = (400, {'code': 'P0001', 'message': 'ACS_PROJECT_TEST_LIMIT', 'details': 'private SQL detail'})
+        for action, before, call, body in (
+            ('create', [user], G._projects, {'action': 'create', 'name': 'Third'}),
+            ('bootstrap', [user, (200, [])], G._bootstrap_project, {}),
+            ('replacement', [user, (200, []), (200, [])], G._projects, {'action': 'delete', 'project_id': pid}),
+        ):
+            with self.subTest(action=action), patch.object(G, '_delete_project_rows', return_value=None), \
+                    patch.object(G, '_request', side_effect=before + [denied]) as request:
+                status, data = call('session', body)
+                self.assertEqual(request.call_args.args, ('POST', '/rest/v1/acs_projects'))
+                self.assertEqual((status, data['ok'], data['error']['code']), (409, False, 'PROJECT_TEST_LIMIT'))
+                self.assertIn('المشروعين', data['error']['message'])
+                self.assertIn('لتعديله', data['error']['message'])
+                self.assertNotIn('private', str(data))
+        with patch.object(G, '_request', side_effect=[user, denied]):
+            self.assertEqual(G._bootstrap_project('session', {}), G._safe_project_error(400))
+        for message in ('ACS_PROJECT_TEST_LIMIT_OTHER', 'ACS_PROJECT_DAILY_LIMIT', 'permission denied'):
+            failure = (400, {'code': 'P0001', 'message': message})
+            with self.subTest(message=message), patch.object(G, '_request', side_effect=[user, failure]):
+                status, data = G._projects('session', {'action': 'create', 'name': 'Another'})
+                if message == 'ACS_PROJECT_DAILY_LIMIT':
+                    self.assertEqual((status, data['error']['code']), (429, 'PROJECT_DAILY_LIMIT'))
+                else:
+                    self.assertEqual((status, data), G._safe_auth_error(*failure))
+
+    def test_last_project_deletion_still_creates_an_empty_owned_replacement(self):
+        uid, pid, replacement = (str(uuid.uuid4()) for _ in range(3))
+        replies = [(200, {'id': uid}), (200, []), (200, []), (201, [{'id': replacement, 'owner_id': uid}])]
+        with patch.object(G, '_delete_project_rows', return_value=None) as delete, \
+                patch.object(G, '_request', side_effect=replies) as request:
+            status, data = G._projects('session', {'action': 'delete', 'project_id': pid})
+            delete.assert_called_once_with('session', pid)
+            self.assertEqual(request.call_args.kwargs['payload'], {'owner_id': uid, 'name': G.DEFAULT_PROJECT_NAME})
+            self.assertEqual((status, data['projects'][0]['id'], data['projects'][0]['state']), (200, replacement, 'EMPTY'))
+
     def test_project_list_gives_each_project_its_state_and_last_change(self):
         # Launch test 2026-12-06 (L3-16): the list was 47 bare names, six of them the same
         # («QA عمارة الزاوية»), with no date or state. Each row now says when the project last

@@ -610,12 +610,16 @@ def _signout(token: str) -> tuple[int, dict]:
 
 
 PROJECT_DAILY_MESSAGE = "أنشأت 30 مشروعًا خلال 24 ساعة، وهو حد اليوم. افتح أحد مشاريعك أو احذف ما لا تحتاجه، أو أنشئ مشروعًا جديدًا غدًا."
+PROJECT_TEST_MESSAGE = "استخدمت المشروعين المتاحين لهذا الحساب في التجربة. افتح أحدهما من قائمة «المشروع» لتعديله."
 
 
 def _project_cap_refusal(status, rows):
-    """Audit SEC-02: the database refuses a 31st project in 24 h
-    (20261209200000_acs_daily_caps.sql); the member is told so in Arabic."""
-    if status >= 400 and isinstance(rows, dict) and rows.get("message") == "ACS_PROJECT_DAILY_LIMIT":
+    """Translate only known insert refusals. A tester's project cap is not a daily throttle."""
+    if status < 400 or not isinstance(rows, dict):
+        return None
+    if rows.get("message") == "ACS_PROJECT_TEST_LIMIT":
+        return 409, {"ok": False, "error": {"code": "PROJECT_TEST_LIMIT", "message": PROJECT_TEST_MESSAGE}}
+    if rows.get("message") == "ACS_PROJECT_DAILY_LIMIT":
         return 429, {"ok": False, "error": {"code": "PROJECT_DAILY_LIMIT", "message": PROJECT_DAILY_MESSAGE}}
     return None
 
@@ -765,7 +769,7 @@ def _bootstrap_project(token: str, body: dict) -> tuple[int, dict]:
         prefer="return=representation",
     )
     if c_status >= 400:
-        return _safe_project_error(c_status)
+        return _project_cap_refusal(c_status, created) or _safe_project_error(c_status)
     row = created[0] if isinstance(created, list) and created else created
     if not isinstance(row, dict) or not isinstance(row.get("id"), str) or not row["id"]:
         return _safe_auth_error(502, {"error": "AUTH_UPSTREAM_INVALID_RESPONSE"})
@@ -1033,6 +1037,9 @@ def _projects(token: str, body: dict) -> tuple[int, dict]:
             # (projects others shared with this account are not its own to open first).
             status, rows = _request("POST", "/rest/v1/acs_projects", token=token,
                                     payload={"owner_id": user["id"], "name": DEFAULT_PROJECT_NAME}, prefer="return=representation")
+            refused = _project_cap_refusal(status, rows)
+            if refused:
+                return refused
     elif action == "rename":
         # Audit UXAD-09: the owner renames a project. The database lets an owner change the
         # name column only (grant update (name), policy acs_projects_update_owner); the filter

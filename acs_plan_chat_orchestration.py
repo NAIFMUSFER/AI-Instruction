@@ -19,7 +19,7 @@ from acs_plan_chat_job import run_isolated_chat_candidate
 from acs_plan_commands import admit_plan_chat_candidate, validate_plan_chat_command
 from acs_plan_review import PlanError
 from acs_plan_store_port import PlanStorePort, as_plan_store_port
-from acs_plan_store_reload import load_workspace
+from acs_plan_store_reload import ensure_history_capacity, load_workspace
 
 
 SCHEMA = "acs.plan-persisted-command-result/1.0"
@@ -100,6 +100,7 @@ def execute_isolated_persisted_chat_edit(
         verifier=verifier,
     )
     _assert_loaded_state(before_workspace, before_state, expected_head=expected_head)
+    ensure_history_capacity(before_workspace)
     before_revision = before_workspace.get(expected_head)
 
     candidate = run_isolated_chat_candidate(
