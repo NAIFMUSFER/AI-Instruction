@@ -123,6 +123,10 @@ const cross=(a,b,gap=.01)=>a[0]<b[2]-gap&&b[0]<a[2]-gap&&a[1]<b[3]-gap&&b[1]<a[3
   assert.ok(boxRoom.some(i=>i.kind==='bed'&&i.single&&i.w>=.8&&i.d===2));
   const beds=testRoom('bedroom',4,4.2,[door('S',1)],'غرفة نوم بسريرين').filter(i=>i.kind==='bed');
   assert.ok(beds.length===2&&beds.every(i=>i.single)&&Math.hypot(beds[0].x-beds[1].x,beds[0].z-beds[1].z)>=1.8);
+  for(const role of ['guest_room','hotel_room']){
+    const hotel=testRoom(role,5,5,[door('S',1)],'غرفة نوم بسريرين');
+    assert.equal(hotel.filter(i=>i.kind==='bed'&&i.single).length,2);
+  }
   const given={kind:'bed',x:1.4,z:1.8,w:1,d:2,h:.7,rot:45};
   const furnished=stageRoom({role:'bedroom',name:'غرفة نوم بسريرين',w:4,d:4,objects:[given]}).items.filter(i=>i.kind==='bed');
   assert.ok(furnished.length===1&&furnished[0].given&&furnished[0].rot===-Math.PI/4);

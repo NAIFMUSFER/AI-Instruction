@@ -6,7 +6,7 @@ import {attachAlbumViews} from './album-views.mjs';
 import {eyeLevelFrame,streetFront} from './album-views.mjs';
 // The visitor's staging (furniture shown for presentation), carried by the 3D viewer route
 // since launch round 3 (L3-8) for the designer's model; the approved model's viewer draws none.
-import {seedOf,stageBuilding} from '../render/staging-plan.mjs';
+import {footprint,seedOf,stageBuilding} from '../render/staging-plan.mjs';
 import {createStaging,showRoomSurfaces} from '../render/staging.mjs';
 import {furnitureFor} from '../render/furniture-models.mjs';
 // 2026-12-08: the street beside the plot, on the sides the design states (presentation only).
@@ -2162,14 +2162,19 @@ export function designerPlan(building,levels=[],bounds=null){
 //  - each room stands on the model's floor there (floorAt(x,z,y), near the plan's height)
 //    and what hangs from a ceiling hangs from the model's own (ceilingAt(x,z,y)).
 // Racking drawn where a store holds none is marked illustrative, as on the tour.
-export function designerStaging(building,{floorAt=null,ceilingAt=null}={}){
+export function designerStaging(building,{floorAt=null,ceilingAt=null,albumRoom=null}={}){
   const plan=stageBuilding(building),rooms=[];
   const own=room=>room.furnished||[room.furniture,room.objects,room.racks,room.stations].some(list=>Array.isArray(list)&&list.length);
   for(const entry of plan.rooms){
-    const room=entry.room;if(own(room))continue;
+    const room=entry.room,provided=own(room),lounge=albumRoom&&(entry.kind==='living'||entry.kind==='majlis');
+    if(provided&&!lounge)continue;
     const cx=room.x+room.w/2,cz=room.z+room.d/2,found=floorAt?.(cx,cz,room.y);
     const y=Number.isFinite(found)&&Math.abs(found-room.y)<1.2?found:room.y,top=ceilingAt?.(cx,cz,y);
     const h=Number.isFinite(top)&&top-y>1.8?top-y:room.h;
+    // A living room fitted out in the original file remains a camera
+    // candidate even though the preview must never add furniture to it.
+    if(lounge)albumRoom({kind:entry.kind,room:{...room,y,h},given:entry.items.filter(i=>i.given&&!i.soft&&i.w&&i.d)});
+    if(provided)continue;
     const items=entry.items.filter(item=>item.kind!=='ceiling')
       .map(item=>!item.ceiling?item:{...item,y:['downlight','ceiling_lamp'].includes(item.kind)?h-.012:h-(room.h-item.y)});
     if(items.length)rooms.push({...entry,room:{...room,y,h},items});
@@ -2233,6 +2238,12 @@ export function stagedAlbumInterior(rooms,colliders){
   if(!living.length)return {};
   const obstacles=colliders.map(c=>({level:Number(c.floor.slice(1)),
     box:new THREE.Box3(new THREE.Vector3(c.minX,c.minY,c.minZ),new THREE.Vector3(c.maxX,c.maxY,c.maxZ))}));
+  for(const {room,given}of rooms)for(const item of given||[]){
+    const [x0,z0,x1,z1]=footprint(item);
+    obstacles.push({level:room.level,box:new THREE.Box3(
+      new THREE.Vector3(room.x+x0,room.y,room.z+z0),
+      new THREE.Vector3(room.x+x1,room.y+item.h,room.z+z1))});
+  }
   return {rooms:living,obstacles};
 }
 
@@ -2754,7 +2765,9 @@ export async function showDesignerModel(container, bytes, options={}) {
     try{
       const lift=new THREE.Raycaster(),from=new THREE.Vector3(),up=new THREE.Vector3(0,1,0);
       const ceilingAt=(x,z,y)=>{lift.set(from.set(x,y+1.5,z),up);lift.far=30;const hit=lift.intersectObjects([...parts,...ceilings],false)[0];return hit?hit.point.y:null;};
-      set=designerStaging(options.building,{floorAt:(x,z,y)=>floorBelow(x,z,y+1.5),ceilingAt});
+      const lounges=[];
+      set=designerStaging(options.building,{floorAt:(x,z,y)=>floorBelow(x,z,y+1.5),ceilingAt,albumRoom:entry=>lounges.push(entry)});
+      albumRooms=lounges;
       if(!set.rooms.length)return;
       // A house-sized set is built in full on every device, as on the tour; a larger one lighter.
       const count=set.rooms.reduce((n,r)=>n+r.items.length,0);detail=count<=320?1:.5;
@@ -2772,7 +2785,6 @@ export async function showDesignerModel(container, bytes, options={}) {
       staging.group.traverse(object=>{if(object.isMesh&&object.userData.ceiling)stagingCeilings.push(object);});
       for(const mesh of stagingCeilings)mesh.visible=cutAt==null&&roofShown;
       furniture=staging.colliders.filter(c=>c.maxY-c.minY>.25);
-      albumRooms=set.rooms.filter(entry=>entry.kind==='living'||entry.kind==='majlis');
       if(before){renderer.shadowMap.needsUpdate=true;render();return;}
       furnitureNote.textContent=staging.illustrative?'الأثاث والمعدات والرفوف المعروضة للتوضيح فقط: ليست من التصميم ولا تدخل في ملفاته، ولا تمثل سعة تخزين.'
         :'الأثاث والتشطيبات المعروضة للتوضيح فقط: ليست من التصميم ولا تدخل في ملفاته.';

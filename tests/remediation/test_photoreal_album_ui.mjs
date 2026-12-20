@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import * as THREE from 'three';
 import * as photorealModule from '../../public/app/ui/photoreal.mjs';
 import {ALBUM_LABEL,CAPTION,NO_POOL,VIEW_NAMES,groupRenders,money,photoCount,renderFileName,shownRenders,viewLabel} from '../../public/app/ui/photoreal.mjs';
-import {stagedAlbumInterior} from '../../public/app/ui/approved-viewer.mjs';
+import {designerStaging,stagedAlbumInterior} from '../../public/app/ui/approved-viewer.mjs';
 import {ALBUM_VIEWS,albumCameras,attachAlbumViews,fillFrame,livingRoom} from '../../public/app/ui/album-views.mjs';
 import {frameBounds} from '../../public/app/render/frame-bounds.mjs';
 
@@ -118,6 +118,16 @@ assert.equal(livingRoom(rooms.filter(r=>!/majlis/.test(r.name))).name,'bedroom_1
   assert.equal(staged.rooms.length,1);
   assert.ok(staged.rooms[0].box.containsPoint(view.position)&&Math.abs(view.position.y-1.82)<1e-6);
   assert.ok(view.position.x>seat.maxX+.28||view.position.z>seat.maxZ+.28,'photo taken from a place a person can stand');
+  const rooms=[],model={levels:[{index:0,template:'G'}],floors:{G:{rooms:[
+    {role:'living',rect:[1,2,5,4],objects:[{kind:'sofa',x:.7,z:.7,w:1.4,d:1.4,h:1}]}
+  ]}}};
+  const native=designerStaging(model,{floorAt:()=>.22,albumRoom:r=>rooms.push(r)});
+  assert.equal(native.rooms.length,0,'a room furnished by its designer receives no preview pieces');
+  const own=stagedAlbumInterior(rooms,[]);
+  assert.equal(own.rooms.length,1);
+  assert.equal(own.obstacles.length,1,'a real sofa still blocks the camera when preview furniture is hidden');
+  const camera=albumCameras({...scene,...own},.8).find(c=>c.name==='living');
+  assert.ok(camera.position.x>seat.maxX+.28||camera.position.z>seat.maxZ+.28);
   const basement={level:-1,name:'parking',box:built},hall={level:0,name:'entrance_hall مدخل',box:built};
   assert.equal(livingRoom([basement,hall,...staged.rooms]).name,'living');
 }

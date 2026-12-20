@@ -759,8 +759,8 @@ const STAGERS={
     STAGERS.wc_room(p);
   },
   // a hotel room: the bed, a desk with a chair, a screen facing the bed
-  guest_room(p){
-    STAGERS.bedroom(p,{kind:'bedroom'});
+  guest_room(p,o){
+    STAGERS.bedroom(p,{kind:'bedroom',room:o.room});
     const bed=p.items.find(i=>i.kind==='bed');
     deskSet(p,p.walls(x=>(x===bed?.edge?-4:0)+(p.windows(x).length?.5:0)-(p.hasDoor(x)?1:0)),[1.1],.55,false);
     if(bed){const e=OPPOSITE[bed.edge],u=bed.edge==='N'||bed.edge==='S'?bed.x:bed.z;p.hang('tv',e,u,1.25,1.1,.64);}
