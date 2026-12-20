@@ -63,6 +63,10 @@ async function keyboard(page,size){
 // The picture and the plan of the same design: both arrive, both are in view, and
 // the picture says in the product's own words that it is not the reference.
 async function showcase(page,size,vp){
+ const checkDrawingLink=async()=>assert.equal(await page.locator('#guestIntroSheet').evaluate(link=>{
+  const r=document.querySelector('.guest-intro-plan img').getBoundingClientRect();
+  return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('a')===link;
+  }),true,'the full drawing opens from the plan itself');
  await page.waitForFunction(()=>[...document.querySelectorAll('#guestIntro img')].every(i=>i.complete&&i.naturalWidth>0));
  const at=await page.evaluate(()=>{
   const box=q=>{const n=document.querySelector(q);if(!n||!n.offsetParent)return null;const b=n.getBoundingClientRect();return {x:b.x,y:b.y,w:b.width,h:b.height};};
@@ -80,6 +84,7 @@ async function showcase(page,size,vp){
   assert.equal(at.swap,null,size.name+': side by side, nothing to swap');
   assert.ok(at.picture.h>=380&&at.plan.h>=380,size.name+': both figures are large ('+at.picture.h+', '+at.plan.h+')');
   assert.ok(Math.abs(at.picture.y-at.plan.y)<2&&at.picture.x>at.plan.x+at.plan.w,size.name+': the picture stands before its plan');
+  await checkDrawingLink();
   assert.ok(at.sheet,size.name+': the full sheet opens from the plan\'s caption');
   return;
  }
@@ -91,6 +96,7 @@ async function showcase(page,size,vp){
   return {main:document.querySelector('.guest-intro-gallery').dataset.main,plan:b('.guest-intro-plan img').height,picture:b('.guest-intro-picture img').width,
    sheet:!!document.getElementById('guestIntroSheet').offsetParent,label:document.getElementById('guestIntroSwap').textContent};});
  assert.deepEqual([swapped.main,swapped.label,swapped.sheet],['plan','الصورة',true],size.name+': pressing the small picture shows the plan');
+ await checkDrawingLink();
  assert.ok(swapped.plan>=vp.height*0.4&&swapped.picture<120,size.name+': the plan takes the picture\'s place');
  await G.press(page,size,'#guestIntroSwap');
  assert.equal(await page.evaluate(()=>document.querySelector('.guest-intro-gallery').dataset.main),'picture');
@@ -305,7 +311,7 @@ async function run(browser,size){
  for(const words of ['مخطط كل دور','ثلاثي الأبعاد','مجاني خلال الإطلاق التجريبي','مكتب هندسي مرخّص'])
   assert.ok(text.includes(words),size.name+': the card says '+words);
  // Review 2026-12-08 (FM-6): the card shows a villa; what the trial draws is said before it is pressed.
- assert.equal(await page.locator('#guestIntroTrial').textContent(),'بدون حساب نرسم من وصفك على جهازك العمائر السكنية والمستودعات؛ تصميم فيلا أو بيت من وصفك يحتاج حسابًا مجانيًا.');
+ assert.equal(await page.locator('#guestIntroTrial').textContent(),'جرّب عمارة سكنية أو مستودعًا على جهازك. لتصميم بيت أو فيلا، أنشئ حسابًا مجانيًا.');
  assert.equal(await page.locator('#guestIntroTry').getAttribute('aria-describedby'),'guestIntroTrial','read with «جرّب بدون حساب»');
  assert.equal(await page.locator('#guestIntroTrial').isVisible(),true,size.name+': and on the screen');
  // Final UI/UX audit FU-03: «ابدأ مجانًا» asks for the new-account card, not sign-in.
@@ -319,9 +325,11 @@ async function run(browser,size){
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,size.name+': no sideways scroll');
  const box=await intro.boundingBox(),vp=page.viewportSize();
  assert.ok(box.y>=0&&box.y+box.height<=vp.height&&box.x>=0&&box.x+box.width<=vp.width,size.name+': the card fits the screen');
+ assert.equal(await page.evaluate(()=>window.ACS.guestRenderStats().owner),'hidden',size.name+': the welcome page covers the canvas');
  await showcase(page,size,vp);
  await G.press(page,size,'#guestIntroSample');
  await intro.waitFor({state:'detached'});
+ await page.waitForFunction(()=>window.ACS.guestRenderStats().owner==='guest'&&window.ACS.guestRenderStats().draws>0);
  // The untouched example is saved like any draft; it does not count as a project.
  assert.equal((await page.evaluate(()=>window.ACS.persistence.save('GUEST_TEST'))).ok,true);
  // Left once, it stays away for the rest of this tab's visit: a reload returns to the model.

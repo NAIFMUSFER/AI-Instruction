@@ -33,6 +33,7 @@ render/staging.mjs
 render/street-band.mjs
 ui/tap-gesture.mjs
 ui/walk-rules.mjs
+ui/finish-palette.mjs
 ui/album-views.mjs
 ui/model-tools.mjs
 core/approved-gltf.mjs

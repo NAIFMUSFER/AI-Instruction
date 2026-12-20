@@ -45,10 +45,23 @@ export function resetTrialBalance(state){
   delete next.designer_pending;
   return next;
 }
+function hasBalance(state){
+  const left=state?.designer_remaining;
+  return Number.isInteger(left)&&left>=0&&left<=trialLimit(state);
+}
+// Show the last known allowance before expanding details. A zero limit closes
+// the trial for the account. A zero balance may include pending reservations.
+export function trialSummary(state){
+  if(trialClosedForAccount(state))return NO_TRIAL_DESIGNS;
+  const n=trialLimit(state);
+  if(!n)return 'مجاني خلال الفترة التجريبية · التفاصيل';
+  if(!hasBalance(state))return 'التجربة المجانية · '+designsText(n)+perAccount(state);
+  return 'المتاح عند آخر تحديث · '+state.designer_remaining+' من '+n+(state.designer_limit_scope==='day'?' اليوم':' خلال التجربة');
+}
 function trialBalance(state){
   const limit=trialLimit(state), left=state?.designer_remaining;
   if(!limit||left===undefined)return '';
-  if(!Number.isInteger(left)||left<0||left>limit)return ' نتحقق من رصيدك عند إرسال الطلب.';
+  if(!hasBalance(state))return ' نتحقق من رصيدك عند إرسال الطلب.';
   const pending=state.designer_pending;
   return ' رصيدك المتاح عند آخر تحديث '+left+' من '+limit+'.'+
     (pending===1?' حُجزت محاولة مؤقتًا لطلب قيد التحقق.':
@@ -159,8 +172,7 @@ export function createBuildingType(root,{storageKey,onAsk=()=>{}}){
     for(const button of buttons.querySelectorAll('[data-type]'))button.setAttribute('aria-pressed',String(button.dataset.type===chosen));
     note.hidden=!chosen;note.textContent=chosen?routeText(chosen,designer):'';
     limits.hidden=!designer;
-    const n=trialLimit(state);
-    line.textContent=n?('التجربة المجانية · '+designsText(n)+perAccount(state)):'مجاني خلال الفترة التجريبية · التفاصيل';
+    line.textContent=trialSummary(state);
     trial.textContent=designer?trialNote(state):'';
   }
   // The form's «نوع المبنى» follows a type the quick generator draws, as an example sets it.

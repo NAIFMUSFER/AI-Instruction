@@ -348,7 +348,10 @@ async function openGuestWorkspace() {
   const bootSample = exampleDraft ? 'residential' : 'villa';
   const SAMPLE_NAMES = { villa: 'فيلا تجريبية', residential: 'عمارة تجريبية', warehouse: 'مستودع تجريبي' };
   $('guestStorageNote').hidden = !exampleDraft;
-  if (exampleDraft) $('guestSignin').href = '/?signin=1&example=apartment-20x25';
+  // Both routes must return to the same draft, even when the bar collapses.
+  if (exampleDraft) {
+    for (const id of ['guestSignin', 'guestSigninTop']) $(id).href = '/?signin=1&example=apartment-20x25';
+  }
   document.addEventListener('click', event => {
     if (options.open && !options.contains(event.target)) closeOptions();
   });
@@ -1170,15 +1173,9 @@ function introCard() {
   card.addEventListener('focusout', e => {
     if (e.relatedTarget && !card.contains(e.relatedTarget) && matchMedia('(max-width: 820px)').matches) close();
   });
-  // On a phone one figure fills the top of the page and the other is a small
-  // picture in its corner; pressing it swaps the two.
+  // Keep the same visual and accessible toggle before and after studio startup.
   const gallery = card.querySelector('.guest-intro-gallery'), swap = card.querySelector('#guestIntroSwap');
-  swap.addEventListener('click', () => {
-    const plan = gallery.dataset.main !== 'plan';
-    gallery.dataset.main = plan ? 'plan' : 'picture';
-    swap.textContent = plan ? 'الصورة' : 'المخطط';
-    swap.setAttribute('aria-label', plan ? 'عرض الصورة بدل المخطط' : 'عرض المخطط بدل الصورة');
-  });
+  swap.addEventListener('click', () => early.swap(card, swap));
   // A picture that does not arrive leaves the words and the two actions, not a hole
   // (one that failed before now was caught by boot/landing.js).
   for (const image of gallery.querySelectorAll('img')) {

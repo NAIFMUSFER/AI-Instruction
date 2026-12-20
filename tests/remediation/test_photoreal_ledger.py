@@ -28,6 +28,7 @@ The database's own rules are tested on PostgreSQL in
 test_photoreal_ledger_postgres.py.
 """
 import copy
+from concurrent.futures import ThreadPoolExecutor
 import threading
 from pathlib import Path
 import sys
@@ -114,6 +115,116 @@ class FollowThreads(unittest.TestCase):
 
 
 class AlbumCapacity(AV.Base):
+    def waiting(self):
+        self.view(0)
+        self.view(1)
+        P.advance(self.store, PROJECT, self.store.rows[AV.ITEMS[0]], force=True)
+        self.assertEqual(self.store.rows[AV.ITEMS[0]]["state"], "SUCCEEDED")
+        return self.store.rows[AV.ITEMS[1]]
+
+    def test_two_workers_past_the_last_read_only_one_sends(self):
+        row = self.waiting()
+        barrier, request = threading.Barrier(2), self.store._request
+
+        def racing(method, path, payload=None, prefer=None):
+            if path == P.CLAIM_VIEW_RPC:
+                barrier.wait(timeout=5)  # both have read RUNNING and neither has an id in memory
+            return request(method, path, payload, prefer)
+
+        # Direct calls bypass process-local locks, as on independent instances.
+        with patch.object(self.store, "_request", racing), ThreadPoolExecutor(max_workers=2) as workers:
+            jobs = [workers.submit(P._send_view, self.store, PROJECT, dict(row), T.KEY,
+                                   self.store.rows[AV.ITEMS[0]], (1024, 768)) for _ in range(2)]
+            for job in jobs:
+                job.result(timeout=8)
+        self.assertEqual(self.store.calls.count(("POST", P.CLAIM_VIEW_RPC)), 2)
+        self.assertEqual(len(self.fal.of("submit")), 2, "only the lead and one paid view")
+        self.assertTrue(row["fal_request_id"])
+
+    def test_missing_or_malformed_claim_reply_never_sends(self):
+        row = self.waiting()
+        request = self.store._request
+        for answer in (None, False, "true", 1, {"ok": True}, PlanError("STORE_UNAVAILABLE", "missing rpc")):
+            def broken(method, path, payload=None, prefer=None):
+                if path != P.CLAIM_VIEW_RPC:
+                    return request(method, path, payload, prefer)
+                if isinstance(answer, Exception):
+                    raise answer
+                return answer
+            with patch.object(self.store, "_request", broken):
+                P.advance(self.store, PROJECT, dict(row), force=True)
+            self.assertEqual(len(self.fal.of("submit")), 1)
+            self.assertIsNone(row["album_dispatch_at"])
+
+    def test_lost_claim_reply_cannot_authorize_a_second_worker(self):
+        row = self.waiting()
+        request = self.store._request
+
+        def lose_reply(method, path, payload=None, prefer=None):
+            answer = request(method, path, payload, prefer)
+            if path == P.CLAIM_VIEW_RPC:
+                raise PlanError("STORE_UNAVAILABLE", "response lost after commit")
+            return answer
+
+        with patch.object(self.store, "_request", lose_reply):
+            P.advance(self.store, PROJECT, dict(row), force=True)
+        restart()
+        self.assertTrue(row["album_dispatch_at"])
+        self.poll_album()
+        row["album_dispatch_at"] = T.iso(P.START_GRACE_S + 1)
+        self.poll_album()
+        self.assertEqual(row["state"], "UNCERTAIN")
+        self.assertEqual(len(self.fal.of("submit")), 1)
+
+    def test_crash_after_post_never_retries_dispatch(self):
+        row = self.waiting()
+        with patch.object(P, "_record_request", side_effect=RuntimeError("worker exited")):
+            with self.assertRaises(RuntimeError):
+                P.advance(self.store, PROJECT, dict(row), force=True)
+        restart()
+        self.assertTrue(row["album_dispatch_at"])
+        self.assertIsNone(row["fal_request_id"])
+        row["created_at"] = T.iso(P.ALBUM_ITEM_RUN_LIMIT_S + 10)
+        with patch.object(P, "paused", return_value="PHOTOREAL_PROVIDER_BUSY"):
+            P.advance(self.store, PROJECT, dict(row), force=True)
+            self.assertEqual(row["state"], "RUNNING", "grace starts at claim, not creation")
+            row["album_dispatch_at"] = T.iso(P.START_GRACE_S + 1)
+            P.advance(self.store, PROJECT, dict(row), force=True)
+        self.assertEqual(row["state"], "UNCERTAIN")
+        self.assertAlmostEqual(self.store.spend(), 0.16)
+        self.assertEqual(len(self.fal.of("submit")), 2)
+
+    def test_stale_claim_expiry_or_paused_poll_cannot_fail_a_submitted_view(self):
+        row = self.waiting()
+        before = dict(row)
+        row["album_dispatch_at"] = T.iso(P.START_GRACE_S + 1)
+        pending = dict(row)
+        P._record(self.store, PROJECT, row["id"], "submitted", request_id="req-remote-01")
+        with patch.object(P, "paused", return_value="PHOTOREAL_PROVIDER_BUSY"):
+            for stale in (before, pending):
+                P.advance(self.store, PROJECT, stale, force=True)
+                self.assertEqual(row["state"], "RUNNING")
+        self.assertEqual(len(self.fal.of("submit")), 1)
+
+    def test_submit_timeout_retains_the_claim_and_cost(self):
+        row = self.waiting()
+        self.fal.unreachable["submit"] = P.Unreachable(timeout=True)
+        P.advance(self.store, PROJECT, dict(row), force=True)
+        restart()
+        self.poll_album()
+        self.assertTrue(row["album_dispatch_at"])
+        self.assertEqual(row["state"], "UNCERTAIN")
+        self.assertAlmostEqual(self.store.spend(), 0.16)
+        self.assertEqual(len(self.fal.of("submit")), 2)
+
+    def test_expired_unsent_view_never_dispatches_after_the_lead_finishes(self):
+        row = self.waiting()
+        row["created_at"] = T.iso(P.ALBUM_ITEM_RUN_LIMIT_S + 1)
+        self.poll_album()
+        self.assertEqual((row["state"], row["error_code"]), ("FAILED", "PHOTOREAL_TIMEOUT"))
+        self.assertAlmostEqual(self.store.spend(), 0.08)
+        self.assertEqual(len(self.fal.of("submit")), 1)
+
     def test_delayed_album_poll_does_not_resubmit_a_completed_view(self):
         self.view(0)
         self.view(1)

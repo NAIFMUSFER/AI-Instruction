@@ -155,9 +155,9 @@ const firstParty = edges.filter(e => e[0] !== ENTRY);
 // of the staging: staging.mjs imports it, so both routes carry it, before the staging.
 // 2026-12-08 (deliberate): the street beside the plot (render/street-band.mjs, presentation only)
 // joins them, so the visitor's tour and the approved viewer draw the same street.
-const SHARED_STAGING=['render/staging-plan.mjs','render/furniture-models.mjs','render/staging.mjs','render/street-band.mjs','ui/tap-gesture.mjs','ui/walk-rules.mjs'];
+const SHARED_STAGING=['render/staging-plan.mjs','render/furniture-models.mjs','render/staging.mjs','render/street-band.mjs','ui/tap-gesture.mjs','ui/walk-rules.mjs','ui/finish-palette.mjs'];
 const viewerDeclared=new Set(APP.viewerOrder());
-chk('the local and 3D viewer routes share the staging, the street band, the tap rule and the walk rules, and nothing else',
+chk('the local and 3D viewer routes share the staging, the street band, the tap and walk rules and the finish palette, and nothing else',
     JSON.stringify(local.filter(f=>viewerDeclared.has(f)))===JSON.stringify(SHARED_STAGING),
     JSON.stringify(local.filter(f=>viewerDeclared.has(f))));
 const localLeaks=edges.filter(([a,b])=>LOCAL.has(b)&&!LOCAL.has(a)&&!LAZY.has(a)&&!(viewerDeclared.has(a)&&viewerDeclared.has(b)));
@@ -181,7 +181,7 @@ const viewerImports=[...mods['ui/connected-workspace.mjs'].matchAll(/import\('(\
 // thirteen since 2026-12-17: the approved file's reading (core/approved-gltf.mjs), shared with the
 // visitor studio, before the viewer that imports it.
 chk('3D viewer route declaration matches the workspace import() calls in order',
-    viewer.length===13&&viewer.indexOf('core/approved-gltf.mjs')>=0&&viewer.indexOf('core/approved-gltf.mjs')<viewer.indexOf('ui/approved-viewer.mjs')&&viewer.indexOf('ui/model-tools.mjs')>=0&&viewer.indexOf('ui/model-tools.mjs')<viewer.indexOf('ui/approved-viewer.mjs')&&viewer.indexOf('render/furniture-models.mjs')>=0&&viewer.indexOf('render/furniture-models.mjs')<viewer.indexOf('render/staging.mjs')&&viewer.indexOf('render/north-marker.mjs')>=0&&viewer.indexOf('render/north-marker.mjs')<viewer.indexOf('ui/approved-viewer.mjs')&&['render/staging.mjs','render/street-band.mjs','ui/tap-gesture.mjs','ui/walk-rules.mjs'].every(f=>viewer.indexOf(f)>=0&&viewer.indexOf(f)<viewer.indexOf('ui/approved-viewer.mjs'))&&JSON.stringify(viewerImports)===JSON.stringify(viewer),JSON.stringify(viewerImports));
+    viewer.length===14&&viewer.indexOf('ui/finish-palette.mjs')<viewer.indexOf('ui/model-tools.mjs')&&viewer.indexOf('core/approved-gltf.mjs')>=0&&viewer.indexOf('core/approved-gltf.mjs')<viewer.indexOf('ui/approved-viewer.mjs')&&viewer.indexOf('ui/model-tools.mjs')>=0&&viewer.indexOf('ui/model-tools.mjs')<viewer.indexOf('ui/approved-viewer.mjs')&&viewer.indexOf('render/furniture-models.mjs')>=0&&viewer.indexOf('render/furniture-models.mjs')<viewer.indexOf('render/staging.mjs')&&viewer.indexOf('render/north-marker.mjs')>=0&&viewer.indexOf('render/north-marker.mjs')<viewer.indexOf('ui/approved-viewer.mjs')&&['render/staging.mjs','render/street-band.mjs','ui/tap-gesture.mjs','ui/walk-rules.mjs','ui/finish-palette.mjs'].every(f=>viewer.indexOf(f)>=0&&viewer.indexOf(f)<viewer.indexOf('ui/approved-viewer.mjs'))&&JSON.stringify(viewerImports)===JSON.stringify(viewer),JSON.stringify(viewerImports));
 const viewerLeaks=edges.filter(([a,b])=>VIEWER.has(b)&&(EAGER.has(a)||a===ENTRY));
 chk('no account module, main.js included, statically imports the 3D viewer route',viewerLeaks.length===0,JSON.stringify(viewerLeaks));
 const threeImporters=Object.keys(astOf).filter(f=>astOf[f].program.body.some(st=>

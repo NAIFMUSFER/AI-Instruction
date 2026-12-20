@@ -40,7 +40,7 @@
   var preview=query.get("intro")==="1";
   var landing=guest&&(preview||(!keys&&!leftThisVisit()&&!(stored(INTRO_KEY)&&stored(PROJECT_HINT)!=="0")));
   if(guest)html.classList.add("acs-guest-boot");
-  var state=window.ACS_LANDING={hasRoute:keys>0,pending:null,adopt:function(){}};
+  var state=window.ACS_LANDING={hasRoute:keys>0,pending:null,swap:swap,adopt:function(){}};
   // A picture that does not arrive leaves the words and the actions, not a hole (before
   // the studio opens too: an error event is not kept for a listener added later).
   document.addEventListener("error",function(e){

@@ -226,6 +226,12 @@ async function run(){
     await panel.locator('.cw-family-start').tap({timeout:10000});
     check('family.one-question',await dialog.locator('[data-question]').count()===1);
     assert.deepEqual(await dialog.locator('input').evaluateAll(nodes=>nodes.map(n=>n.value)),['٢','٢','١']);
+    const total=dialog.locator('.cw-ask-content [role=status]');
+    const boys=dialog.getByLabel('الأولاد',{exact:true});
+    assert.match(await total.innerText(),/٥/);
+    await boys.fill('٣');assert.match(await total.innerText(),/٦/);
+    await boys.fill('١٫٥');assert.equal(await total.textContent(),'');
+    await boys.fill('٢');assert.match(await total.innerText(),/٥/);
     check('family.mobile-layout',await dialog.evaluate(node=>node.scrollWidth<=node.clientWidth+1&&node.scrollHeight<=node.clientHeight+1));
     await shot('12-household');
     await choice('متابعة');await choice('غرفة مشتركة للبالغين');
@@ -239,6 +245,14 @@ async function run(){
     await choice('ممر خاص يربط غرف الأسرة بحمام قريب بعيدًا عن مسار الضيوف');
     check('family.review-before-save',await desc.inputValue()===villa&&/اختياراتك · ٥/.test(await dialog.innerText()));
     await shot('13-family-review');
+    // Change a single answer, keep the rest, and return straight to the
+    // summary. Even a completed edit cannot mutate the brief before saving.
+    await choice('تعديل مبيت الضيوف');
+    await choice('زيارات نهارية فقط بلا مبيت');
+    check('family.review-amended',await desc.inputValue()===villa&&/اختياراتك · ٤/.test(await dialog.innerText()));
+    await choice('تعديل مبيت الضيوف');
+    await choice('غرفة مستقلة قريبة من المدخل');
+    check('family.review-restored',await desc.inputValue()===villa&&/اختياراتك · ٥/.test(await dialog.innerText()));
     await choice('اعتمد التوزيع والإجمالي');
     const reviewed=await desc.inputValue();
     check('family.confirmed',reviewed.startsWith(villa)&&reviewed.includes('إجمالي غرف النوم: 5 غرف نوم.'));

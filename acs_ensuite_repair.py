@@ -121,9 +121,9 @@ def _private(rooms):
 
 
 def _shared_baths(rooms, unit):
-    """Bathrooms of one dwelling that no bedroom holds as its own."""
-    return [r for r in rooms if V.role(r) in V.BATH_ROLES and r.get('unit_id') == unit
-            and V.private_bedroom(r, rooms) is None]
+    """Protect the same shared bathrooms the villa review counts."""
+    baths = [r for r in rooms if V.role(r) in V.BATH_ROLES and r.get('unit_id') == unit]
+    return V.shared_baths(baths, rooms)
 
 
 def _master_waits(model):

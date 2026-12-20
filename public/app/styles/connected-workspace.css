@@ -393,15 +393,38 @@ body.acs-member-open #designWorkspace[hidden] > :not(dialog):not(#cwToast) { dis
 #designWorkspace #cwSource:has(#cwUploadPanel[hidden]) > label{margin:0;flex:none;font-size:14px}
 #designWorkspace #cwSource:has(#cwUploadPanel[hidden]) > select{min-width:0}
 #designWorkspace #cwTypeChips{margin:12px 0 4px;clear:both}
+#designWorkspace #cwTypeChips .cw-trial{margin:6px 0 0;padding-inline:10px;border-radius:10px;background:var(--cw-surface-2)}
+#designWorkspace #cwTypeChips .cw-trial[open]{padding-bottom:6px}
 #designWorkspace #cwTypeChips>.cw-starter-buttons{display:flex;flex-wrap:wrap;gap:6px}
-#designWorkspace #cwTypeChips>.cw-starter-buttons button{min-width:44px;padding-inline:10px;border-radius:12px}
+#designWorkspace #cwTypeChips>.cw-starter-buttons button{flex:1 0 auto;max-width:100%;min-width:44px;padding-inline:10px;border-radius:12px}
+#designWorkspace #cwTypeChips button[aria-pressed=true]{color:var(--cw-accent-ink);background:var(--cw-accent);border-color:var(--cw-accent)}
+/* Keep examples beside the editor when there is room, in the same keyboard
+   order as the narrow layout. Advanced controls and file uploads stay full-width. */
+@media(min-width:1060px){
+ #designWorkspace.cw-designer-first:not(.cw-quick-open) #cwBriefForm:has(#cwUploadPanel[hidden]){
+   display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,30%);column-gap:28px;
+   max-width:none;align-items:start;padding:24px;
+ }
+ #designWorkspace #cwBriefForm > *{grid-column:1;min-width:0}
+ #designWorkspace #cwBriefForm > h2{grid-row:1;justify-self:start}
+ #designWorkspace #cwBriefForm > #cwBrowseExamples{grid-row:1;justify-self:end}
+ #designWorkspace #cwBriefForm #cwBriefStarters{
+   grid-column:2;grid-row:1/span 12;align-self:start;margin:0;padding-inline-start:22px;
+   border-top:none;border-inline-start:1px solid var(--cw-line);
+ }
+ #designWorkspace #cwBriefStarters legend{min-height:44px;padding-block:8px;font-size:18px;font-weight:700}
+ #designWorkspace #cwBriefStarters .cw-starter-buttons{display:grid;gap:8px}
+ #designWorkspace #cwBriefStarters .cw-starter-buttons button{
+   border-radius:12px;padding:12px 18px;text-align:start;overflow-wrap:anywhere;
+ }
+}
 #designWorkspace .cw-trial > summary,#designWorkspace #cwDesignerTitle{min-height:44px;padding:8px 0;line-height:1.5;font-weight:600;font-size:14px;color:var(--cw-link);cursor:pointer}
 #designWorkspace .cw-trial > summary{margin-top:4px}
 #designWorkspace #cwBriefForm > label[for=cwBrief]{margin-top:4px}
 #designWorkspace #cwBrief{display:block;min-height:106px;height:7.3em;line-height:1.65}
 #designWorkspace #cwBriefStarters{border-top:1px solid var(--cw-line);scroll-margin-block:14px}
 #designWorkspace #cwBriefStarters legend{padding-inline-end:12px}
-#designWorkspace #cwBriefVoiceRow{margin-top:0}
+#designWorkspace #cwBriefVoiceRow{margin-top:8px}
 #designWorkspace #cwBriefVoiceRow .acs-voice-button{padding-block:4px}
 #designWorkspace #cwBriefVoiceNote{margin-top:4px;font-size:13px;line-height:1.55}
 #designWorkspace .cw-designer-concept{font-size:14px;line-height:1.55}
@@ -831,6 +854,20 @@ body.acs-member-open #designWorkspace[hidden] > :not(dialog):not(#cwToast) { dis
 .cw-family-counts { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin-block:12px; }
 .cw-family-counts label { min-width:0; font-size:15px; }
 .cw-family-counts input { display:block; box-sizing:border-box; min-height:44px; margin-top:5px; text-align:center; }
+/* Household review stays in the same dialog on both sides of sign-in. */
+:is(#guestClarifications,#cwClarifications) .cw-family-total {
+  display:block; border-inline-start:3px solid var(--ui-primary); padding:10px 12px;
+  border-radius:8px; background:var(--ui-primary-soft); color:var(--ui-text);
+}
+:is(#guestClarifications,#cwClarifications) .cw-family-review { margin:12px 0 0; }
+.cw-family-review > div { border-block-start:1px solid var(--ui-border); padding-block:10px; }
+.cw-family-review dt { font-weight:700; font-size:14px; color:var(--ui-primary); }
+.cw-family-review dd { margin:0; display:flex; align-items:center; gap:8px; font-size:15px; }
+.cw-family-review dd span { min-width:0; flex:1; }
+:is(#designWorkspace,#guestSoftwareStudio,body) :is(#guestClarifications,#cwClarifications) .cw-family-review button {
+  flex:none; min-width:54px; min-height:44px; padding:6px; font-size:14px; font-weight:700;
+  text-decoration:underline; text-underline-offset:.2em; color:var(--ui-link); background:transparent; border-color:transparent;
+}
 .cw-design-outline { margin:0 0 16px; }
 .cw-design-outline dt { color:var(--ui-primary); font-weight:700; margin-block-start:8px; }
 .cw-design-outline dd { margin:2px 0 8px; white-space:pre-line; line-height:1.6; }

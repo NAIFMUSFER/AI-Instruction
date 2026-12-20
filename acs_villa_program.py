@@ -23,7 +23,7 @@ import math
 import re
 
 import acs_plot_rules as P
-from acs_residential_access import OPPOSITE, drawn_passage, edge, enclosed, reachable, shared
+from acs_residential_access import OPPOSITE, drawn_passage, edge, enclosed, reachable, shared, wall
 
 VILLA_PROGRAM_SOURCE = 'brief:villa-program'
 BEDROOM_MAX_M2 = 30.0          # assumption: one bedroom; its bath and closet are separate rooms
@@ -271,61 +271,70 @@ def _doors(room):
     return [d for d in room.get('doors') or [] if isinstance(d, dict) and d.get('edge') in OPPOSITE]
 
 
-def private_bedroom(bath, rooms):
-    """The bedroom an en-suite bathroom opens into, and nothing else; or None."""
-    doors = _doors(bath)
-    if not doors:
-        return None
-    across = set()
-    for door in doors:
-        other, _ = P._across(rooms, bath, door)
+def _door_neighbours(room, rooms):
+    """Distinct rooms beyond the doors, or [] for an exterior door or missing schedule."""
+    across = {}
+    for door in _doors(room):
+        other, _ = P._across(rooms, room, door)
         if other is None:
-            return None
-        across.add(id(other))
-    if len(across) != 1:
-        return None
-    bed = next(r for r in rooms if id(r) in across)
-    return bed if role(bed) in BED_ROLES and shared(bath, bed, True) else None
-
-
-SERVICE_ROLES = {'maid_room', 'driver_room'}
+            return []
+        across[id(other)] = other
+    return list(across.values())
 
 
 def _only_room(bath, rooms):
     """The one room every door of ``bath`` opens into; None for none, several or the outside."""
-    doors = _doors(bath)
-    if not doors:
-        return None
-    across = set()
-    for door in doors:
-        other, _ = P._across(rooms, bath, door)
-        if other is None:
-            return None
-        across.add(id(other))
-    return next((r for r in rooms if id(r) in across), None) if len(across) == 1 else None
+    across = _door_neighbours(bath, rooms)
+    return across[0] if len(across) == 1 else None
+
+
+def private_bedroom(bath, rooms):
+    """The bedroom an en-suite bathroom opens into, and nothing else; or None."""
+    bed = _only_room(bath, rooms)
+    return bed if bed is not None and role(bed) in BED_ROLES and shared(bath, bed, True) else None
+
+
+SERVICE_ROLES = {'maid_room', 'driver_room'}
+DRESSING_ROLES = {'dressing', 'closet', 'walk_in_closet', 'wardrobe'}
+_SLEEPING = BED_ROLES | SERVICE_ROLES | {'guest_bedroom', 'guest_room'}
+
+
+def _restricted_bath_users(bath, rooms):
+    """Bedrooms served when all doors are private, including a two-bedroom bath.
+
+    An enclosed dressing room can be the only way into the bathroom. Follow
+    its drawn doors back to the suite. A hall door, an open zone or a missing
+    schedule is insufficient evidence to reject shared access. This does not
+    change the confirmed en-suite count, which requires a direct paired door.
+    """
+    users = {}
+    for room in _door_neighbours(bath, rooms):
+        if role(room) in DRESSING_ROLES and all(wall(room, side) for side in OPPOSITE):
+            entries = [r for r in _door_neighbours(room, rooms) if r is not bath]
+            if not entries:
+                return []
+        else:
+            entries = [room]
+        for entry in entries:
+            if role(entry) not in _SLEEPING:
+                return []
+            users[id(entry)] = entry
+    return list(users.values())
 
 
 def shared_baths(baths, rooms):
-    """The bathrooms of a storey anyone on it can reach: not entered only from one
-    bedroom (an en-suite) or from a maid's or driver's room (their own WC)."""
-    out = []
-    for bath in baths:
-        inner = _only_room(bath, rooms)
-        if inner is None or role(inner) not in BED_ROLES | SERVICE_ROLES:
-            out.append(bath)
-    return out
+    """Bathrooms not reserved for specific bedrooms or service staff."""
+    return [bath for bath in baths if not _restricted_bath_users(bath, rooms)]
 
 
 def unserved_bedrooms(beds, baths, rooms):
-    """The bedrooms of a storey with no private bathroom of their own and no shared one.
-
-    Live re-verify 2026-12-09 (N1): a villa's upper floor had the master bedroom and
-    its en-suite, and bedrooms 2-4 with no bathroom they could reach; the review
-    passed «برنامج الفيلا وصلاحية السكن» because the floor had a bathroom."""
-    if shared_baths(baths, rooms):
-        return []
-    served = {id(b) for b in (private_bedroom(x, rooms) for x in baths) if b is not None}
-    served |= {id(r) for r in (_only_room(x, rooms) for x in baths) if r is not None and role(r) in BED_ROLES}
+    """Bedrooms with neither their own bathroom nor one shared by the storey."""
+    served = set()
+    for bath in baths:
+        users = _restricted_bath_users(bath, rooms)
+        if not users:
+            return []
+        served.update(id(r) for r in users)
     return [b for b in beds if id(b) not in served]
 
 
@@ -369,7 +378,6 @@ def _bath_adjacent(bed, rooms):
     return any(role(r) in BATH_ROLES and shared(bed, r, False) for r in rooms if r is not bed)
 
 
-DRESSING_ROLES = {'dressing', 'closet', 'walk_in_closet', 'wardrobe'}
 DRESSING_WORDS = ('ملابس', 'دولاب', 'خزانة', 'dressing', 'closet', 'wardrobe')
 
 
@@ -793,20 +801,21 @@ def check(building, brief, requirements, plot=None, unit=None):
                 continue
             left = unserved_bedrooms(beds[t], baths[t], rooms[t])
             if left:
-                owners = list(dict.fromkeys(_name(r) for r in (_only_room(x, rooms[t]) for x in baths[t]) if r is not None))
+                owners = list(dict.fromkeys(_name(r) for bath in baths[t]
+                                            for r in _restricted_bath_users(bath, rooms[t])))
                 add(program is not None, _finding('VILLA_FLOOR_WITHOUT_SHARED_BATHROOM', '', _label(t, left[0])
                     + ''.join('و«' + _name(b) + '» ' for b in left[1:4]) + ('وغيرها ' if len(left) > 4 else '')
                     + 'في ' + _floor_name(first[t]) + ' بلا حمام تصل إليه: '
                     + ('حمام هذا الدور لا يُدخل إليه إلا من ' + ' أو '.join('«' + n + '»' for n in owners[:3])
                        if owners else 'لا حمام في هذا الدور يُدخل إليه من الممر')
                     + '. أضف حمامًا مشتركًا يُدخل إليه من الممر أو الصالة.', t, left[0]))
-        guest = [b for b in baths[ground] if private_bedroom(b, rooms[ground]) is None]
+        guest = shared_baths(baths[ground], rooms[ground])
         # The owner's dwelling drawn only upstairs has no ground floor of its own to ask of.
         if not guest and ground == building_ground:
             # The confirmed bathroom count includes the guest WC (villa form).
             asked = program is not None or guest_wc_requested(brief)
             add(asked, _finding('VILLA_GUEST_WC_MISSING', '', 'لا توجد دورة مياه للضيوف في الدور الأرضي '
-                '(حمام لا يُدخل إليه من غرفة نوم). أضفها قرب المجلس أو بهو المدخل حتى لا يعبر الضيوف منطقة الأسرة.'
+                '(حمام يمكن دخوله دون المرور بغرفة نوم أو غرفة السائق أو العاملة). أضفها قرب المجلس أو بهو المدخل حتى لا يعبر الضيوف منطقة الأسرة.'
                 + ('' if asked else ' لم يذكرها الوصف صراحة، فهي ملاحظة لا تمنع الاعتماد.')))
     if plot is None:
         hard = P.zoning_requested(brief)
@@ -865,7 +874,7 @@ def layout_findings(building, requirements, brief=None):
                 out.append({'code': 'VILLA_FLOOR_WITHOUT_SHARED_BATHROOM', 'room_ref': [t, left[0].get('id')],
                             'fix': 'a shared bathroom (role bathroom) entered from the corridor or hall of this '
                                    'storey, for the bedrooms without their own'})
-        if templates and not baths[templates[0]]:
+        if templates and not shared_baths(baths[templates[0]], rooms[templates[0]]):
             out.append({'code': 'VILLA_GUEST_WC_MISSING', 'template': templates[0],
                         'fix': 'guest WC (role bathroom) on the ground storey beside the majlis or the entrance'})
         if program.get('ensuite') and not any(_bath_adjacent(b, rooms[t]) for t in templates for b in beds[t]):

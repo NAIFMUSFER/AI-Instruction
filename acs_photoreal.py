@@ -126,6 +126,7 @@ MODEL = {"id": "fal-ai/nano-banana-2/edit", "unit_price_usd": 0.08}
 QUEUE = "https://queue.fal.run"
 TABLE = "/rest/v1/acs_photoreal_renders"     # read only: the rows are written by the RPCs below
 BEGIN_RPC = "/rest/v1/rpc/acs_photoreal_begin"
+CLAIM_VIEW_RPC = "/rest/v1/rpc/acs_photoreal_claim_view"
 RECORD_RPC = "/rest/v1/rpc/acs_photoreal_record"
 USAGE_RPC = "/rest/v1/rpc/acs_photoreal_usage"
 RELEASE_RPC = "/rest/v1/rpc/acs_photoreal_release_stale"
@@ -660,13 +661,13 @@ def _ledger_key(row):
 
 # ── the records (acs_photoreal_renders, with the signed-in member's token) ──
 # The member reads the rows; the server writes them only through
-# acs_photoreal_begin and acs_photoreal_record (20261130231500).
+# acs_photoreal_begin, acs_photoreal_claim_view and acs_photoreal_record.
 def _now():
     return datetime.now(timezone.utc).isoformat()
 
 
-def _age_s(row, now=None):
-    value = row.get("created_at")
+def _age_s(row, now=None, *, field="created_at"):
+    value = row.get(field)
     if not isinstance(value, str):
         return None
     try:
@@ -1170,7 +1171,7 @@ def _album_join(store, project_id, actor_id, key, album_id, render_id, index, vi
             _object(store, "POST", capture_name, raw, "image/png")
         except Exception as exc:
             _log("error", "photoreal_capture_unstored", exc, request_id=render_id)
-            _end(store, project_id, row, "PHOTOREAL_STORE_UNAVAILABLE", spent=False)
+            _fail_waiting_view(store, project_id, row, "PHOTOREAL_STORE_UNAVAILABLE")
             return _album_reply(store, project_id, album_id)
         try:
             lead = read(store, project_id, lead["id"]) or lead
@@ -1220,6 +1221,43 @@ def _album_trusted(store, project_id, row, lead, key):
     return None
 
 
+def _claim_view(store, project_id, row):
+    """Only the database can arbitrate between followers on different workers.
+    A lost reply may have committed. Never send without a definite win."""
+    try:
+        return store._request("POST", CLAIM_VIEW_RPC, {"p_project": project_id, "p_render": row["id"]}) is True
+    except Exception as exc:
+        _log("error", "photoreal_view_claim_unavailable", exc, request_id=row["id"])
+        return False
+
+
+def _claimed_view(store, project_id, row):
+    """A dispatch is never leased out again, even on worker death. Allow time
+    to submit and persist the request id, then retain its cost as uncertain."""
+    elapsed = _age_s(row, field="album_dispatch_at")
+    if elapsed is None or elapsed <= START_GRACE_S:
+        return row
+    # Unlike _end, never fall back to 'failed' if another worker recorded
+    # the id between this read and the conditional 'uncertain' transition.
+    try:
+        updated = _record(store, project_id, row["id"], "uncertain", error_code="PHOTOREAL_TIMEOUT")
+        if not updated:
+            return read(store, project_id, row["id"]) or row
+    except PlanError as exc:
+        _log("error", "photoreal_view_claim_unsettled", exc, request_id=row["id"])
+        return row
+    LEDGER.failed(_ledger_key(row), spent=True)
+    _SIZES.pop(row["id"], None)
+    return updated
+
+
+def _fail_waiting_view(store, project_id, row, code):
+    # A stale poll must not mark a concurrent dispatch as unsent.
+    if not _claim_view(store, project_id, row):
+        return row
+    return _end(store, project_id, row, code, spent=False)
+
+
 def _send_view(store, project_id, row, key, lead, size):
     """Send one later view of an album, with the first render as its reference
     when the first succeeded; only a view of an album this server opened
@@ -1238,13 +1276,20 @@ def _send_view(store, project_id, row, key, lead, size):
             or _REQUESTS.get(row["id"]) or current.get("album_id") != row.get("album_id")):
         return current
     row = current
+    if row.get("album_dispatch_at") is not None:
+        return _claimed_view(store, project_id, row)
+    held = paused()
+    if held:
+        return _fail_waiting_view(store, project_id, row, held)
     trusted = _album_trusted(store, project_id, row, lead, key)
+    age = _age_s(row)
     if not trusted:
-        age = _age_s(row)
         if trusted is False or (age is not None and age > ALBUM_ITEM_RUN_LIMIT_S):
             _log("warn", "photoreal_album_unverified", request_id=row["id"], album=row.get("album_id"))
-            return _end(store, project_id, row, "PHOTOREAL_ALBUM_UNVERIFIED", spent=False)
+            return _fail_waiting_view(store, project_id, row, "PHOTOREAL_ALBUM_UNVERIFIED")
         return row                                   # fal cannot say now: never sent unchecked
+    if age is None or age > ALBUM_ITEM_RUN_LIMIT_S:
+        return _fail_waiting_view(store, project_id, row, "PHOTOREAL_TIMEOUT")
     try:
         url = signed_url(store, row["capture_path"])
         reference = None
@@ -1252,6 +1297,8 @@ def _send_view(store, project_id, row, key, lead, size):
             reference = signed_url(store, lead["result_path"])
     except Exception as exc:
         _log("error", "photoreal_capture_unsigned", exc, request_id=row["id"])
+        return row
+    if not _claim_view(store, project_id, row):
         return row
     try:
         request_id = submit(key, request_body(url, row["lighting"], size, reference))
@@ -1386,22 +1433,24 @@ def advance(store, project_id, row, force=False):
 def _waiting_view(store, project_id, row, age):
     """A later album view not sent yet: sent once the first view is finished
     (inside this render's lock); never sent past the album's limit."""
+    if row.get("album_dispatch_at") is not None:
+        return _claimed_view(store, project_id, row)
     try:
         lead = _lead(store, project_id, row["album_id"])
     except PlanError:
         return row
     if lead is not None and lead.get("state") == "RUNNING":
         if age is not None and age > ALBUM_ITEM_RUN_LIMIT_S:
-            return _end(store, project_id, row, "PHOTOREAL_TIMEOUT", spent=False)
+            return _fail_waiting_view(store, project_id, row, "PHOTOREAL_TIMEOUT")
         return row
     held = paused()
     if held:
-        return _end(store, project_id, row, held, spent=False)
+        return _fail_waiting_view(store, project_id, row, held)
     key = _key()
     size = _capture_size(store, project_id, row) if key else None
     if key is None or size is None:
         if age is not None and age > START_GRACE_S + RUN_LIMIT_S:
-            return _end(store, project_id, row, "PHOTOREAL_FAILED", spent=False)
+            return _fail_waiting_view(store, project_id, row, "PHOTOREAL_FAILED")
         return row
     return _send_view(store, project_id, row, key, lead, size)
 

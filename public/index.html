@@ -71,21 +71,26 @@
      a villa; what the no-account trial draws (and that a villa needs a free account) is said
      under «جرّب بدون حساب», before it is pressed. -->
 <section id="guestIntro" class="guest-intro" aria-labelledby="guestIntroTitle">
-  <button id="guestIntroClose" class="guest-intro-close" type="button" aria-label="إغلاق المقدمة والذهاب إلى الاستوديو" title="إغلاق المقدمة">✕</button>
+  <button id="guestIntroClose" class="guest-intro-close" type="button" aria-label="إغلاق المقدمة والذهاب إلى الاستوديو" title="الانتقال إلى الاستوديو"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg><span>الاستوديو</span></button>
   <div class="guest-intro-brand"><span class="cube-wordmark" lang="en" dir="ltr">ACS Cube</span><span>استوديو البناء</span></div>
   <div class="guest-intro-body">
     <div class="guest-intro-text">
-      <h1 id="guestIntroTitle">صِف مبناك بكلماتك، ونصمّمه لك</h1>
-      <p class="guest-intro-lead">من وصفك بالعربي، احصل على مخطط كل دور ومجسّم ثلاثي الأبعاد وصور للتنزيل.</p>
+      <h1 id="guestIntroTitle">صِف مبناك بكلماتك، <span>ونصمّمه لك</span></h1>
+      <p class="guest-intro-lead">اكتب فكرتك بالعربية وراجع التفاصيل قبل بدء التصميم.</p>
+      <ul class="guest-intro-outputs" aria-label="مخرجات التصميم">
+        <li><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h18v18H3zM3 10h6m4 0h8m-7 0v5m0 4v2M9 3v7"/></svg>مخطط كل دور</li>
+        <li><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10"/></svg>مجسّم ثلاثي الأبعاد</li>
+        <li><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m3 18 5-5 3 3 5-6 5 6"/></svg>صور للتنزيل</li>
+      </ul>
       <div class="guest-intro-actions">
-        <a id="guestIntroStart" class="guest-intro-primary" href="/?signin=1&amp;signup=1">ابدأ مجانًا</a>
+        <a id="guestIntroStart" class="guest-intro-primary" href="/?signin=1&amp;signup=1">ابدأ مجانًا<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H4m7-7-7 7 7 7"/></svg></a>
         <button id="guestIntroTry" type="button" aria-describedby="guestIntroTrial">جرّب بدون حساب</button>
       </div>
-      <p id="guestIntroTrial" class="guest-intro-note guest-intro-trial">بدون حساب نرسم من وصفك على جهازك العمائر السكنية والمستودعات؛ تصميم فيلا أو بيت من وصفك يحتاج حسابًا مجانيًا.</p>
-      <button id="guestIntroSample" class="guest-intro-tour" type="button">تجوّل في الفيلا التجريبية</button>
+      <p id="guestIntroTrial" class="guest-intro-note guest-intro-trial">جرّب عمارة سكنية أو مستودعًا على جهازك. لتصميم بيت أو فيلا، أنشئ حسابًا مجانيًا.</p>
+      <button id="guestIntroSample" class="guest-intro-tour" type="button"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m10 8 6 4-6 4z" fill="currentColor" stroke="none"/></svg>تجوّل في الفيلا التجريبية</button>
     </div>
     <div class="guest-intro-foot">
-      <p class="guest-intro-note">مجاني خلال الإطلاق التجريبي · تصميم مبدئي للدراسة، يعتمده مكتب هندسي مرخّص قبل التنفيذ.</p>
+      <p class="guest-intro-note">مجاني خلال الإطلاق التجريبي · التصميم مبدئي ويحتاج اعتماد مكتب هندسي مرخّص قبل التنفيذ.</p>
       <a id="guestIntroInstall" href="/install/">ثبّت التطبيق على جوالك</a>
     </div>
   </div>
@@ -100,7 +105,7 @@
     <figure class="guest-intro-shot guest-intro-plan">
       <img src="/showcase/villa-plan-preview.svg" width="296" height="458" loading="lazy" decoding="async"
         alt="مخطط الدور الأرضي للفيلا نفسها بأسماء الغرف ومقاساتها">
-      <figcaption>مخطط الدور الأرضي للتصميم نفسه · <a id="guestIntroSheet" href="/showcase/villa-plan.svg" target="_blank" rel="noopener">فتح اللوحة كاملة</a></figcaption>
+      <figcaption>مخطط الدور الأرضي للتصميم نفسه · <a id="guestIntroSheet" href="/showcase/villa-plan.svg" target="_blank" rel="noopener">فتح اللوحة كاملة<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 5H5v14h14v-5m-7-2 8-8m-7 0h7v7"/></svg></a></figcaption>
     </figure>
     <button id="guestIntroSwap" class="guest-intro-swap" type="button" aria-label="عرض المخطط بدل الصورة">المخطط</button>
   </div>
@@ -154,7 +159,7 @@
     </form>
     <div class="auth-or" aria-hidden="true">أو</div>
     <p class="auth-guest-option"><a id="acsAuthGuestLink" href="/?guest=1">متابعة بدون حساب</a></p>
-    <p class="auth-privacy"><a href="/terms.html" target="_blank" rel="noopener">شروط الاستخدام</a> · <a href="/privacy.html" target="_blank" rel="noopener">الخصوصية وحفظ البيانات</a> · <a href="/privacy.html#contact" target="_blank" rel="noopener">تواصل معنا</a> · <a href="/install/">ثبّت التطبيق على جوالك</a></p>
+    <p class="auth-privacy"><a href="/terms.html" target="_blank" rel="noopener">شروط الاستخدام</a><a href="/privacy.html" target="_blank" rel="noopener">الخصوصية وحفظ البيانات</a><a href="/privacy.html#contact" target="_blank" rel="noopener">تواصل معنا</a><a href="/install/">ثبّت التطبيق على جوالك</a></p>
     <noscript><p role="alert">فعّل JavaScript لاستخدام تسجيل الدخول والاستوديو.</p></noscript>
   </div>
 </div>
