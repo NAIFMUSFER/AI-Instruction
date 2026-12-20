@@ -18,10 +18,12 @@ Every threshold below is a stated planning assumption, not a regulation, and
 nothing here claims code compliance.
 """
 from collections import Counter
+import heapq
+import math
 import re
 
 import acs_plot_rules as P
-from acs_residential_access import OPPOSITE, edge, enclosed, shared
+from acs_residential_access import OPPOSITE, drawn_passage, edge, enclosed, reachable, shared
 
 VILLA_PROGRAM_SOURCE = 'brief:villa-program'
 BEDROOM_MAX_M2 = 30.0          # assumption: one bedroom; its bath and closet are separate rooms
@@ -563,56 +565,64 @@ def _bed_label(room):
     return _norm(_name(room) + ' ' + str(room.get('id', ''))).replace('_', ' ')
 
 
-def _household_links(floor):
-    """Use only passable openings. T.graph alone also admits one-sided doors or,
-    before openings exist, adjacency. Follow the residential review's tolerance
-    for the two faces of each door, including wall-less passages."""
-    from acs_residential_access import _shared_drawn
-    import acs_typology_common as T
+_ENTRY = {'entrance', 'entry', 'lobby', 'foyer', 'guest_lobby', 'vestibule'}
+_HALL = _ENTRY | {'hall', 'hallway', 'corridor', 'passage', 'landing', 'distributor', 'circulation', 'reception'}
+_FAMILY_LIVING = (LIVING_ROLES - {'majlis'}) | {'family_room', 'family_living', 'living_room', 'lounge'}
 
+
+def _household_links(floor):
+    """Only open passages and aligned door pairs join the rooms."""
     links = {i: {} for i in range(len(floor))}
     for i, a in enumerate(floor):
         for j in range(i + 1, len(floor)):
-            b = floor[j]
-            if not _shared_drawn(a, b):
-                continue
-            point = T.portal(a, b, True)
-            if point is None:  # both sides of the passage are open
-                side, lo, hi = T.contact(a, b)[0]
-                point = T.point_on(a, side, (lo + hi) / 2)
-            links[i][j] = links[j][i] = point
+            point = drawn_passage(a, floor[j])
+            if point is not None:
+                links[i][j] = links[j][i] = point
     return links
+
+
+def _nearest(links, starts, targets, passage):
+    """Shortest door-to-door walk, straight inside each permitted room.
+    Two doors entering the same room are different points in the search."""
+    queue = [(0., i, point, ()) for i, point in starts]
+    heapq.heapify(queue)
+    visited = set()
+    while queue:
+        distance, i, point, path = heapq.heappop(queue)
+        if i in targets:
+            return distance, i, path
+        if i not in passage or (i, point) in visited:
+            continue
+        visited.add((i, point))
+        for j, door in links[i].items():
+            if j in targets or j in passage:
+                heapq.heappush(queue, (distance + math.dist(point, door), j, door, path + (i,)))
 
 
 def _elder_route(building, t, floor, links, bed, baths, passage):
     """Walk from the bedroom door to a bath door on the same level. Neither
     furniture nor thresholds are measured, so a short walk never certifies access."""
-    import acs_dwelling_zoning as Z
     from acs_residential_access import short_side
 
-    nodes, by_room = Z._nodes(links)
     room = floor[bed]
-    starts = [(bed, nodes[k]) for k in by_room[bed]]
-    walks = [(Z._walk(nodes, by_room, starts, b, passage), b) for b in sorted(baths)]
-    near = min(((d, b) for d, b in walks if d is not None), default=None)
+    near = _nearest(links, links[bed].items(), baths, passage)
     if near is None:
         return _finding('VILLA_ELDER_BATH_ROUTE', '', _label(t, room) +
             'لا يظهر طريق داخلي إلى حمام في الدور نفسه عبر الممر أو الصالة. اجعل الحمام ملاصقًا للغرفة أو '
             'اربطهما بممر قصير دون عبور المطبخ أو غرفة نوم أخرى.', t, room)
-    distance, bath = near
+    distance, bath, path = near
     if distance > NEAR_DOOR_M + EPS:
         return _finding('VILLA_ELDER_BATH_FAR', '', _label(t, room) +
             'المسار إلى باب «' + _name(floor[bath]) + '» نحو ' + _fmt(distance) +
             ' م بين الأبواب. نقترح تقريب الحمام إلى ' + _fmt(NEAR_DOOR_M) + ' م أو أقل لراحة الأجداد.', t, room)
     # Flag a narrow corridor only when *every* allowed way to a bath needs it.
     # A second, wider route takes precedence over a narrow shortcut.
-    path = Z._path(links, [bed], bath, passage)
-    for i in (path or [])[1:-1]:
-        if not Z.is_corridor(floor[i]):
+    for i in path:
+        if role(floor[i]) not in {'corridor', 'hallway', 'passage'}:
             continue
         width, clear = short_side(building, floor[i])
-        if clear and width < ELDER_CORRIDOR_M - EPS and not any(
-                Z._path(links, [bed], b, passage - {i}) for b in baths):
+        if clear and width < ELDER_CORRIDOR_M - EPS and not baths.intersection(
+                reachable([bed], (passage - {i}) | baths | {bed}, links)):
             return _finding('VILLA_ELDER_CORRIDOR', '', _label(t, floor[i]) +
                 'عرض الممر الصافي على طريق الأجداد إلى الحمام ' + _fmt(width) +
                 ' م. نقترح توسيعه إلى ' + _fmt(ELDER_CORRIDOR_M) + ' م على الأقل لسهولة الحركة، '
@@ -621,17 +631,14 @@ def _elder_route(building, t, floor, links, bed, baths, passage):
 
 def _overnight_route(t, floor, links, guests, halls):
     """One independent overnight room near an entry fulfils this preference."""
-    import acs_dwelling_zoning as Z
-    if not guests or any(Z._exterior_doors(floor[i], floor) for i in guests):
+    indices = {id(room): i for i, room in enumerate(floor)}
+    exterior = [(indices[id(r)], point) for _, r, point, _ in P._entries(floor, single=True)]
+    entries = [(i, point) for i, point in exterior if i in halls]
+    if not entries or any(i in guests for i, _ in exterior):
         return
-    entries = [(i, p) for i in sorted(halls) for p in Z._exterior_doors(floor[i], floor)]
-    if not entries:
+    near = _nearest(links, entries, set(guests), halls)
+    if near is not None and near[0] <= NEAR_DOOR_M + EPS:
         return
-    nodes, by_room = Z._nodes(links)
-    for i in guests:
-        walk = Z._walk(nodes, by_room, entries, i, halls)
-        if walk is not None and walk <= NEAR_DOOR_M + EPS:
-            return
     room = floor[guests[0]]
     return _finding('VILLA_OVERNIGHT_ENTRY', '', _label(t, room) +
         'راجع طريق الضيوف من المدخل إلى غرفة المبيت. نقترح ممرًا مستقلًا بطول ' +
@@ -643,11 +650,8 @@ def _household_advice(building, brief, templates, rooms):
     wanted = household_preferences(brief)
     if not wanted:
         return
-    import acs_dwelling_zoning as Z
-    import acs_typology_common as T
-
-    ground = next((level['template'] for level in P._occupied(building)
-                   if Z.level_kind(building, level) == 'storey'), None)
+    from acs_site_admission import ground_template
+    ground = ground_template(building)
     for t in templates:
         if t != ground and not wanted.intersection(('private_corridor', 'screened_baths')):
             continue
@@ -674,11 +678,11 @@ def _household_advice(building, brief, templates, rooms):
         elder_route = t == ground and 'step_free' in wanted and elders and baths
         guest_route = t == ground and 'overnight' in wanted and overnight
         family_route = baths and wanted.intersection(('private_corridor', 'screened_baths'))
-        if not (elder_route or guest_route or family_route) or not T.has_doors(floor):
+        if not (elder_route or guest_route or family_route) or not any(_doors(r) for r in floor):
             continue
         links = _household_links(floor)
-        halls = {i for i, use in enumerate(roles) if use in Z.CIRCULATION_ROLES}
-        living = {i for i, use in enumerate(roles) if use in Z.LIVING_ROLES}
+        halls = {i for i, use in enumerate(roles) if use in _HALL}
+        living = {i for i, use in enumerate(roles) if use in _FAMILY_LIVING}
         dressing = {i for i, use in enumerate(roles) if use in DRESSING_ROLES}
         if elder_route:
             note = _elder_route(building, t, floor, links, elders[0], baths, halls | living | dressing)
@@ -689,10 +693,12 @@ def _household_advice(building, brief, templates, rooms):
             if note:
                 yield note
         if 'private_corridor' in wanted and baths:
-            private = {i for i in halls if roles[i] not in Z.ENTRY_ROLES and not Z.is_guest_named(floor[i])
-                       and not any(roles[j] in Z.MAJLIS_ROLES for j in links[i])}
-            family = {b for b in baths if not Z.is_guest_named(floor[b])}
-            reached = T.reachable(family, family | private | dressing, links)
+            guest_zone = {i for i in halls | baths if roles[i].startswith('guest')
+                          or _VISITOR.search(_norm(_name(floor[i]))) or 'مجلس' in _name(floor[i])}
+            private = {i for i in halls - guest_zone if roles[i] not in _ENTRY
+                       and not any(roles[j].startswith('majlis') for j in links[i])}
+            family = baths - guest_zone
+            reached = reachable(family, family | private | dressing, links)
             for i in bedrooms:
                 if i not in guests and not reached.intersection(links[i]):
                     yield _finding('VILLA_FAMILY_BATH_ROUTE', '', _label(t, floor[i]) +
