@@ -7,6 +7,7 @@ import { decide, reviewBrief } from '../../public/app/core/brief-decisions.mjs';
 import { stairConnections, validateStairReport } from '../../public/app/core/stairs.mjs';
 import { withDefaultRoof, carryAutoRoof } from '../../public/app/core/roof.mjs';
 import { withContextDetails } from '../../public/app/core/context-details.mjs';
+import { auOpeningIdentityIssues } from '../../public/app/generated/authoring.js';
 import { pqPlateRect } from '../../public/app/generated/pbr.js';
 import { compileArchitecture } from '../../public/app/core/disciplines.js';
 
@@ -73,7 +74,34 @@ const near=(a,b)=>Math.abs(a-b)<0.003;
 // Re-pinned (final audit 2026-12-11, AE-10): only the second assumption changed, saying the
 // lift's size is set with its supplier before the flats' walls are fixed. No room or opening
 // moved: the stored USDZ passes tools/build_guest_apartment_usdz.py --check unchanged.
-assert.equal(createHash('sha256').update(original).digest('hex'),'7b6bc2ef9097b0e9165d27cdef97e88bdacc5fa77f77bd3acfceb093df91b29b',
+// Check both serializations. The original geometry pin must still match
+// after removing exactly the template qualifiers added to upper openings.
+assert.equal(createHash('sha256').update(original).digest('hex'),'fe1d2aecc1385735233cdc2e6b0faa8dcbcf6e8ced51b4bbea266e5c0c002f27');
+function legacyOpeningNames(model) {
+  const copy=structuredClone(model);
+  for(const level of copy.levels.filter(l=>l.index>0)){
+    const prefix=level.template+'_';
+    for(const room of copy.floors[level.template].rooms)
+      for(const op of [...room.doors,...room.windows]){
+        assert.ok(op.id.startsWith(prefix));
+        op.id=op.id.slice(prefix.length);
+      }
+  }
+  return copy;
+}
+for(const model of [sample,apartmentSample({withSite:true}),exact]){
+  assert.deepEqual(auOpeningIdentityIssues(model,'bld_0'),[]);
+  const old=legacyOpeningNames(model),saved=JSON.stringify(old);
+  assert.ok(auOpeningIdentityIssues(old,'bld_0').some(i=>i.code==='ID_COLLISION'));
+  const updated=apartmentFromRevision('خل المدخل من الشرق',old);
+  assert.deepEqual(auOpeningIdentityIssues(updated,'bld_0'),[]);
+  assert.equal(JSON.stringify(old),saved,'no historical records changed');
+  const partial=structuredClone(model);
+  const upper=partial.floors.level_1.rooms.find(r=>r.doors.length);
+  upper.doors[0].id=upper.doors[0].id.slice('level_1_'.length);
+  assert.throws(()=>apartmentFromRevision('خل المدخل من الشرق',partial),/تعديلات يدوية/);
+}
+assert.equal(createHash('sha256').update(JSON.stringify(legacyOpeningNames(sample))).digest('hex'),'7b6bc2ef9097b0e9165d27cdef97e88bdacc5fa77f77bd3acfceb093df91b29b',
   'the shipped sample and its prebuilt drawings/USDZ must retain their original source geometry');
 
 function outside(room,opening,step) {

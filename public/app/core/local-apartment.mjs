@@ -323,6 +323,22 @@ function withCeilingLights(floor) {
 // paired-door centres differ from today's baseline only by those conventions.
 function withLegacyConventions(current,baseline) {
   const copy=structuredClone(current);
+  // Older local apartments reused opening IDs on every level. Only compare
+  // against that convention if *all* upper storeys match the old names.
+  // A single changed ID must still trip the manual-edit guard. Never rewrite
+  // the saved version or change door pairs, which are local to each template.
+  const legacy=[];
+  for(const [key,floor] of Object.entries(baseline.floors||{})) {
+    if(!/^level_[1-9]\d*$/.test(key)) continue;
+    const rooms=copy.floors?.[key]?.rooms;
+    for(const [i,room] of floor.rooms.entries())for(const group of ['doors','windows']){
+      for(const [j,op] of (room[group]||[]).entries()){
+        legacy.push([rooms?.[i]?.[group]?.[j],key+'_',op.id]);
+      }
+    }
+  }
+  if(legacy.every(([op,prefix,id])=>typeof op?.id==='string'&&prefix+op.id===id))
+    for(const [op,,id] of legacy) op.id=id;
   for(const [key,floor] of Object.entries(copy.floors||{})) {
     const reference=new Map((baseline.floors?.[key]?.rooms||[]).map(room=>[room.id,room]));
     for(const room of floor.rooms||[]) {
@@ -438,6 +454,10 @@ function design(width,depth,levels,height,source,{entrance='N',courtyard=null}={
     const template='level_'+i;
     model.levels.push({index:i,name:levelsAr[i],elevation:round(i*height),template});
     const floor=planCourtyard?courtyardPlan(planWidth,planDepth,i,height,planCourtyard):floorPlan(planWidth,planDepth,i,height,source==='synthetic_sample');
+    // Each floor has a distinct template. Opening identity is global, even
+    // when a room has the same name and dimensions on two different floors.
+    if(i>0)for(const room of floor.rooms)
+      for(const op of [...room.doors,...room.windows]) op.id=template+'_'+op.id;
     model.floors[template]=withCeilingLights(orientFloor(floor,turns,planWidth,planDepth));
   }
   if(levels===1) return model;
