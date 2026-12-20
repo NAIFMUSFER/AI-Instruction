@@ -1399,6 +1399,10 @@ def _without_authority(building):
     if isinstance(meta, dict) and "acs_plan_source" in meta:
         del meta["acs_plan_source"]
         dropped.append("meta.acs_plan_source")
+    from acs_door_junction import VERSION_KEY
+    if isinstance(meta, dict) and VERSION_KEY in meta:
+        del meta[VERSION_KEY]
+        dropped.append("meta." + VERSION_KEY)
     if isinstance(meta, dict) and "repairs" in meta:
         del meta["repairs"]             # FB-35: only ACS writes what it repaired (acs_self_heal)
         dropped.append("meta.repairs")
@@ -1448,6 +1452,11 @@ def admit(store, project_id, actor_id, row, building):
     import acs_room_dimensions as RD
     RD.proposals(building, admitted["requirements"])
     building = _stair_doors(building, admitted, ws)
+    # A fresh paid description is reviewed under today's opening rules. Do
+    # not opt an owner drawing or an older revision into a new review on read.
+    if command.get("source_id") is None:
+        from acs_door_junction import start_review
+        building = start_review(building)
     # FB-35 (D1-63): the same free repairs and full review as a quick generation
     # (review_gate); a design that still blocks is saved as its draft with its review.
     try:

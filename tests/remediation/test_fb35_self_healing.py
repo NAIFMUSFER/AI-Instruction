@@ -600,10 +600,11 @@ class Page(unittest.TestCase):
 
 
 
-class BedroomDoorJunction(unittest.TestCase):
+class BedroomDoorJunction(Store):
     """The 20 × 25 villa had a 95 cm leaf split by the landing's end wall."""
 
     def setUp(self):
+        super().setUp()
         import acs_door_junction as junction
         self.junction = junction
         self.leaf = {'id': 'bed-door', 'edge': 'E', 'offset': 1.25, 'width': .95, 'height': 2.2}
@@ -612,6 +613,26 @@ class BedroomDoorJunction(unittest.TestCase):
         self.hall = {'id': 'landing', 'role': 'lobby', 'rect': [7.5, 11, 3.5, 3], 'doors': [], 'windows': []}
         self.model = {'wall_t': .2, 'levels': [{'index': 0, 'template': 'level'}],
                       'floors': {'level': {'rooms': [self.bed, self.hall]}}}
+
+    def test_prior_reviews_stay_frozen_but_new_designer_drafts_are_repaired(self):
+        from acs_plan_bridge import existing_geometry_verifier
+        self.model.update(meta={'type': 'villa'}, site={'w': 20, 'd': 25},
+                          floor_height=3.2, wall_h=3.0)
+        self.hall['doors'] = [dict(self.leaf, id='entry', edge='E', offset=1.5)]
+        self.bed['windows'] = [dict(self.leaf, id='window', edge='W', sill=.8, height=1.2)]
+        supplied = D.normalise_building(copy.deepcopy(self.model))
+        before = existing_geometry_verifier(supplied)
+        self.assertNotIn(self.junction.CODE, [i['code'] for i in before['issues'] + before['advisories']])
+        fresh = self.junction.start_review(supplied)
+        self.assertIn(self.junction.CODE, [i['code'] for i in existing_geometry_verifier(fresh)['issues']])
+        self.assertEqual(existing_geometry_verifier(supplied), before)
+        self.assertFalse(self.junction.enabled(DW._without_authority(copy.deepcopy(fresh))))
+        rid = DW.admit(self.store, PROJECT, ACTOR, {'id': DESIGN_JOB, 'expected_head': None,
+                       'resume_command': {'brief': 'فيلا سكنية', 'requirements': []}}, supplied)
+        saved = self.saved(rid)
+        self.assertTrue(self.junction.enabled(saved))
+        self.assertFalse(self.junction.findings(saved))
+        self.assertIn('door_junction', [r['step'] for r in SH.rows(saved)])
 
     def test_unpaired_bedroom_leaf_clears_the_finished_wall_and_stays_on_its_hall(self):
         original = copy.deepcopy(self.model)

@@ -11,8 +11,26 @@ import acs_residential_access as access
 import acs_room_shape as shape
 
 CODE = 'BEDROOM_DOOR_JUNCTION'
+VERSION_KEY = 'acs_bedroom_door_review'
+VERSION = 'acs.bedroom-door/1'
 HALL = ('corridor', 'hallway', 'hall', 'lobby', 'entrance')
 EPS = access.EPS
+
+
+def enabled(model):
+    meta = model.get('meta')
+    return isinstance(meta, dict) and meta.get(VERSION_KEY) == VERSION
+
+
+def start_review(model):
+    """Opt in only at admission of a newly generated, affected designer draft.
+
+    A saved plan's review is also its export contract. Reopening an earlier
+    revision must not silently change approval, geometry or its review packet.
+    """
+    if next(_conflicts(model), None) is None:
+        return model
+    return dict(model, meta={**(model.get('meta') or {}), VERSION_KEY: VERSION})
 
 
 def _conflicts(model):

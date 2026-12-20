@@ -11,7 +11,8 @@ before it is saved, then the same review (acs_workspace_service.review_gate):
 3. a stair door slid onto its landing, and onto the end of the stair room the flight
    continues to on the storey it joins (acs_residential_generation.land_stair_doors);
 4. floor no room covers joined, made a store or named a light well (acs_plan_voids);
-5. a bathroom across a corridor's end made a bedroom's own (acs_ensuite_repair).
+5. a bathroom across a corridor's end made a bedroom's own (acs_ensuite_repair);
+6. on a new designer draft with a hall junction, slide the obstructed bedroom leaf.
 
 ``heal`` runs them in that order for at most REPAIR_ROUNDS rounds, stopping as soon
 as a round changes nothing. A step's change is kept only when the review then
@@ -422,6 +423,8 @@ def heal(model, requirements, brief, *, locked=(), rounds=REPAIR_ROUNDS, hold=Fa
     for round_ in range(1, max(0, int(rounds)) + 1):
         used, changed = round_, False
         for name, step in steps():
+            if name == 'door_junction' and not base.get(FINDINGS[name]):
+                continue
             kwargs = {'locked': locked, 'disclose': False}
             if name == 'core':
                 kwargs['keep'] = keep
