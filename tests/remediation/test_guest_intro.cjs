@@ -325,9 +325,11 @@ async function run(browser,size){
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,size.name+': no sideways scroll');
  const box=await intro.boundingBox(),vp=page.viewportSize();
  assert.ok(box.y>=0&&box.y+box.height<=vp.height&&box.x>=0&&box.x+box.width<=vp.width,size.name+': the card fits the screen');
+ assert.equal(await page.evaluate(()=>window.ACS.guestRenderStats().owner),'hidden',size.name+': the welcome page covers the canvas');
  await showcase(page,size,vp);
  await G.press(page,size,'#guestIntroSample');
  await intro.waitFor({state:'detached'});
+ await page.waitForFunction(()=>window.ACS.guestRenderStats().owner==='guest'&&window.ACS.guestRenderStats().draws>0);
  // The untouched example is saved like any draft; it does not count as a project.
  assert.equal((await page.evaluate(()=>window.ACS.persistence.save('GUEST_TEST'))).ok,true);
  // Left once, it stays away for the rest of this tab's visit: a reload returns to the model.

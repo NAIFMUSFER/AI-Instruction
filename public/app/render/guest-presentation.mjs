@@ -601,7 +601,10 @@ export function guestRenderLoop({document,host,engine,orbit,paint,moving,reset,s
     // Full-screen sheets intercept input. Explicit board captures still
     // use their own camera, independent of this animation loop.
     const guest=host.ACS.guest,classes=document.body.classList;
-    const covered=guest&&(classes.contains('acs-guest-fallback-active')||
+    // The first-visit page covers the entire canvas. Do not compete with
+    // its controls by submitting the hidden villa to the GPU.
+    const covered=guest&&(document.documentElement?.classList.contains('acs-landing')||
+      classes.contains('acs-guest-fallback-active')||
       document.querySelector('#guestPlanDialog[open],#acsPresentationBoard[open],#acsWorkspace.on'));
     const active=!covered&&!suspended&&!contextLost&&!document.hidden&&classes.contains('acs-entered')&&!classes.contains('acs-connected');
     const next=!active?'hidden':guest?(engine.presenting()?'guest-xr':'guest'):'legacy';
@@ -617,6 +620,7 @@ export function guestRenderLoop({document,host,engine,orbit,paint,moving,reset,s
   function observe(Observer,onChange){
     const panels=new Observer(onChange);
     panels.observe(document.body,{attributes:true,attributeFilter:['class']});
+    if(document.documentElement)panels.observe(document.documentElement,{attributes:true,attributeFilter:['class']});
     const engineering=document.getElementById('acsWorkspace');
     if(engineering)panels.observe(engineering,{attributes:true,attributeFilter:['class']});
     const dialogs=new Observer(onChange);
