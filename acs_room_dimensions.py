@@ -51,6 +51,9 @@ Deterministic, no provider call, no I/O.
 from __future__ import annotations
 
 import copy
+from contextlib import contextmanager
+from contextvars import ContextVar
+import json
 import math
 import re
 
@@ -247,7 +250,43 @@ def _templates(model):
     return out
 
 
+_wall_pass = ContextVar("acs_room_wall_pass", default=None)
+
+
+@contextmanager
+def read_only_wall_pass():
+    """Share wall classifications within one small plan's read-only review.
+
+    The verifier, review sheet and clear-size list each work with detached
+    JSON models. No measurements survive this request or reach a later edit.
+    """
+    token = _wall_pass.set({})
+    try:
+        yield
+    finally:
+        _wall_pass.reset(token)
+
+
 def floor_walls(model, template, level=None):
+    kept = _wall_pass.get()
+    if kept is None:
+        return _classify_walls(model, template, level)
+    # Compare complete inputs, including level kind and wall defaults. Avoid
+    # object-id keys (different consumers get different decoded snapshots).
+    try:
+        key = json.dumps([template, level, model], ensure_ascii=False, allow_nan=False,
+                         separators=(",", ":")).encode("utf-8")
+    except (TypeError, ValueError, UnicodeError, RecursionError):
+        return _classify_walls(model, template, level)
+    if key in kept:
+        return {room: dict(edges) for room, edges in kept[key].items()}
+    walls = _classify_walls(model, template, level)
+    if len(kept) < 8 and len(key) <= 65536:
+        kept[key] = {room: dict(edges) for room, edges in walls.items()}
+    return walls
+
+
+def _classify_walls(model, template, level=None):
     """{room id: {edge: "exterior" | "interior" | None}} of one floor template,
     walled as the sheets wall it (acs_plan_drafting: declared walls, the
     envelope of an open plan, an edge at least half covered is walled)."""
@@ -644,6 +683,16 @@ def area_label(room, model, clear=None, thickness=None):
     """«38.50 م² + بروز 2.95 م² − شطف 2.20 م² = 39.25 م²», or "" for a rectangle."""
     parts = area_parts(room, model, clear, thickness)
     return RS.area_words(parts) if parts else ""
+
+
+def complete_view(model, sizes):
+    """clear_sizes may skip a failed floor. Keep that result retryable."""
+    clear = sizes.get("clear") if isinstance(sizes, dict) else None
+    return isinstance(clear, dict) and all(
+        "%s/%s" % (template, room.get("id")) in clear
+        for template, _ in _templates(model)
+        for room in model["floors"][template].get("rooms") or []
+        if isinstance(room, dict))
 
 
 def view(model):

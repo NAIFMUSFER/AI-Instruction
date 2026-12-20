@@ -212,6 +212,29 @@ def extent(model, prefix):
 
 
 class TheDesignersRectIsReadAsTheDrawingPutsIt(unittest.TestCase):
+    def test_shared_bedroom_retains_both_single_beds_and_the_clear_gap_in_3d(self):
+        import acs_compiler as C
+        room = {"id": "boys", "name": "غرفة نوم الأولاد", "role": "bedroom", "rect": [3, 6, 4, 4.5],
+                "doors": [{"id": "d1", "edge": "S", "offset": 3, "width": .9, "height": 2.1}],
+                "windows": [{"id": "w1", "edge": "N", "offset": 2, "width": 1.2, "height": 1.4, "sill": .9}],
+                "objects": [{"id": "b1", "kind": "bed_single", "rect": [3.2, 6.2, 1.05, 2.05], "h": .5},
+                            {"id": "b2", "kind": "bed_single", "rect": [5.75, 6.2, 1.05, 2.05], "h": .5},
+                            {"id": "w", "kind": "wardrobe", "rect": [3.2, 9.7, 2, .6], "h": 2.3}]}
+        model = D.normalise_building({"site": {"w": 20, "d": 25}, "wall_t": .2, "wall_h": 3, "floor_height": 3.2,
+                                      "levels": [{"index": 0, "template": "ground"}], "meta": {"type": "villa"},
+                                      "floors": {"ground": {"rooms": [room]}}})
+        builder = C.Builder()
+        count = {"requested": 0, "generated": 0, "by_kind": {}, "generic_box": []}
+        C.build_objects(builder, rooms_of(model)["boys"], "ground", 0, count)
+        self.assertEqual(count["by_kind"], {"bed_single": 2, "wardrobe": 1})
+        self.assertEqual(count["generated"], 3)
+        beds = {}
+        for vertices, *_, label in builder.parts:
+            if "bed_single" in label:
+                beds.setdefault(label, []).extend(vertices[:, 0])
+        left, right = sorted((min(xs), max(xs)) for xs in beds.values())
+        self.assertAlmostEqual(right[0] - left[1], 1.5, places=5)
+
     def test_nothing_is_removed_and_every_item_stays_where_it_is_drawn(self):
         raw = qa_warehouse()
         drawn = drawn_rects(raw)

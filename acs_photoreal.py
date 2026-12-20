@@ -105,6 +105,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+import weakref
 from datetime import datetime, timezone
 
 from acs_plan_review import PlanError
@@ -616,7 +617,16 @@ class Ledger:
 LEDGER = Ledger()
 _START = threading.Lock()            # the checks and the reservation, one start at a time
 _GUARD = threading.Lock()
-_LOCKS: dict = {}
+# A completed render needs no dedicated lock. Any holder or waiter keeps a
+# strong reference to its lock until it leaves the critical section.
+_LOCKS = weakref.WeakValueDictionary()
+# An admission watermark, not a reservation: already admitted submissions
+# (including album joins) must keep being followed, even during a burst.
+_FOLLOW_WATERMARK = 24
+_FOLLOWERS = set()
+# Downloading and storing a result can each require up to 16 MiB. Share
+# these two slots between all background followers and foreground polls.
+_COLLECTIONS = threading.BoundedSemaphore(2)
 _LAST: dict = {}
 _REQUESTS: dict = {}                 # render id -> fal request id, kept if its row write is lost
 _SIZES: dict = {}                    # album view -> its capture's (width, height), for its later request
@@ -764,6 +774,10 @@ def _make_room(store, project_id, album_id=None):
     """One job at a time per project (an album's six views are one job): a
     running one refuses, unless every one is past its deadline (released by
     acs_photoreal_release_stale)."""
+    if album_id is None:
+        with _GUARD:
+            if len(_FOLLOWERS) >= _FOLLOW_WATERMARK:
+                raise refusal("PHOTOREAL_PROVIDER_BUSY")
     rows = store._request("GET", TABLE + "?project_id=eq." + project_id + "&state=eq.RUNNING&select=" + FIELDS
                           + "&limit=" + str(ALBUM_SIZE + 2))
     if not isinstance(rows, list):
@@ -916,6 +930,7 @@ def _end(store, project_id, row, code, spent):
         _log("error", "photoreal_fail_unrecorded", exc, request_id=row["id"], error_code=code)
     LEDGER.failed(_ledger_key(row), spent)
     _REQUESTS.pop(row["id"], None)
+    _SIZES.pop(row["id"], None)
     _log("warn", "photoreal_render_failed", request_id=row["id"], error_code=code, kind=kind_of(row),
          uncertain=event == "uncertain")
     return dict(row, **updated) if updated else dict(row, **payload)
@@ -1210,6 +1225,19 @@ def _send_view(store, project_id, row, key, lead, size):
     when the first succeeded; only a view of an album this server opened
     (_album_trusted), never one of an album opened around it. The row as it
     stands (FAILED when fal refused, or when the album is not the server's)."""
+    # Both callers hold the per-render lock, but may have read the row
+    # long before acquiring it. Another follower may even have completed
+    # this view and dropped the in-memory request ID in the meantime.
+    try:
+        current = read(store, project_id, row["id"])
+    except PlanError:
+        return row  # Retry the read on a later poll, never send unchecked.
+    if not current:
+        return row
+    if (current.get("state") != "RUNNING" or current.get("fal_request_id")
+            or _REQUESTS.get(row["id"]) or current.get("album_id") != row.get("album_id")):
+        return current
+    row = current
     trusted = _album_trusted(store, project_id, row, lead, key)
     if not trusted:
         age = _age_s(row)
@@ -1301,7 +1329,14 @@ def advance(store, project_id, row, force=False):
         moment = time.monotonic()
         if not force and moment - _LAST.get(render_id, -1e9) < POLL_EVERY_S:
             return row
-        _LAST[render_id] = moment
+        # Keep recent times even after completion: a stale concurrent poll
+        # must still respect the interval. Do not retain every historical ID.
+        with _GUARD:
+            if len(_LAST) >= 1024:
+                for old in [k for k, at in _LAST.items() if moment - at > ALBUM_ITEM_RUN_LIMIT_S]:
+                    _LAST.pop(old, None)
+                    _SIZES.pop(old, None)
+            _LAST[render_id] = moment
         request_id = row.get("fal_request_id") or _REQUESTS.get(render_id)
         age = _age_s(row)
         if not request_id:
@@ -1338,7 +1373,12 @@ def advance(store, project_id, row, force=False):
             text = (str(doc.get("error_type") or "") + " " + str(doc.get("error") or "")).lower()
             code = "PHOTOREAL_REFUSED" if "content_policy" in text else "PHOTOREAL_FAILED"
             return _end(store, project_id, row, code, spent=True)
-        return _collect(store, project_id, row, request_id, key)
+        if not _COLLECTIONS.acquire(blocking=False):
+            return row  # Retry collection on the next poll, never resubmit.
+        try:
+            return _collect(store, project_id, row, request_id, key)
+        finally:
+            _COLLECTIONS.release()
     finally:
         lock.release()
 
@@ -1411,6 +1451,7 @@ def _collect(store, project_id, row, request_id, key):
     if updated is None:
         return read(store, project_id, row["id"]) or row
     _REQUESTS.pop(row["id"], None)
+    _SIZES.pop(row["id"], None)
     _log("info", "photoreal_render_saved", request_id=row["id"], bytes=len(body), kind=kind_of(row))
     return dict(row, **updated)
 
@@ -1420,8 +1461,26 @@ def _sleep(seconds):
 
 
 def _spawn(target):
-    thread = threading.Thread(target=target, name="acs-photoreal", daemon=True)
-    thread.start()
+    token = object()
+
+    def clear():
+        with _GUARD:
+            _FOLLOWERS.discard(token)
+
+    def run():
+        try:
+            target()
+        finally:
+            clear()
+
+    thread = threading.Thread(target=run, name="acs-photoreal", daemon=True)
+    with _GUARD:
+        _FOLLOWERS.add(token)
+    try:
+        thread.start()
+    except Exception:
+        clear()
+        raise
     return thread
 
 
@@ -1537,18 +1596,21 @@ def follow_album(store, project_id, album_id):
         for i in range(ALBUM_SIZE):
             if i not in present:
                 LEDGER.failed(_slot(album_id, i), spent=False)
-        _FOLLOWING.discard(album_id)
+        with _GUARD:
+            _FOLLOWING.discard(album_id)
     return rows
 
 
 def follow_album_later(store, project_id, album_id):
-    if album_id in _FOLLOWING:
-        return None
-    _FOLLOWING.add(album_id)
+    with _GUARD:
+        if album_id in _FOLLOWING:
+            return None
+        _FOLLOWING.add(album_id)
     try:
         return _spawn(lambda: follow_album(store, project_id, album_id))
     except Exception as exc:
-        _FOLLOWING.discard(album_id)
+        with _GUARD:
+            _FOLLOWING.discard(album_id)
         _log("error", "photoreal_follow_unstarted", exc, request_id=album_id)
         return None
 

@@ -74,11 +74,12 @@ def load_workspace(store: PlanStorePort, project_id: str, *, actor_id: str,
         raise PlanError("HISTORY_LIMIT", "Persisted workspace exceeds the revision boundary")
 
     by_id: dict[str, dict] = {}
+    checked = []
     previous_id: str | None = None
     for expected_number, doc in enumerate(revision_docs, start=1):
         if not isinstance(doc, dict):
             raise PlanError("INVALID_STORED_REVISION", "Stored revision receipt is malformed")
-        _validate_revision_document(doc)
+        model_json, requirements_json = _validate_revision_document(doc)
         rid = _id(doc.get("revision_id"), "revision_id")
         if rid in by_id:
             raise PlanError("INVALID_REVISION_CHAIN", "Persisted revision identity is duplicated")
@@ -89,7 +90,7 @@ def load_workspace(store: PlanStorePort, project_id: str, *, actor_id: str,
         _structure(doc["model"])
         _validate_provenance_links(doc["model"], doc["requirements"])
         canonical({"brief": doc["brief"], "note": doc["note"]})
-        _validate_locked_rooms(doc)
+        checked.append((doc, model_json, requirements_json, _validate_locked_rooms(doc)))
         by_id[rid] = doc
         previous_id = rid
 
@@ -132,14 +133,13 @@ def load_workspace(store: PlanStorePort, project_id: str, *, actor_id: str,
 
     # This restores already validated immutable receipts, not an admission bypass
     # for new content.  New changes still go through propose().
-    for doc in revision_docs:
-        locks = _validate_locked_rooms(doc)
+    for doc, model_json, requirements_json, locks in checked:
         revision = Revision(
             id=doc["revision_id"],
             number=doc["number"],
             parent_id=doc["parent_id"],
-            model_json=canonical(doc["model"]),
-            requirements_json=canonical(doc["requirements"]),
+            model_json=model_json,
+            requirements_json=requirements_json,
             brief=doc["brief"],
             note=doc["note"],
             locked_rooms=locks,

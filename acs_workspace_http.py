@@ -1818,6 +1818,14 @@ class WorkspaceMiddleware:
             # worker pool must never divert a request to a paid backup.
             import acs_openai as OA
             pinned = SPEND.comparison_accounts().get(actor_id) if plan is None else None
+            # A caller-specified text budget cannot fund a managed session.
+            # Pin before admission so both immediate and worker-side failures
+            # respect that ceiling. Uncapped requests retain normal failover.
+            text_limit = command.get("openai_max_cents")
+            if text_limit is not None:
+                if pinned == "anthropic" or plan is not None:
+                    raise PlanError("INVALID_PLAN_COMMAND", "لا يتوافق حد التكلفة مع طريقة التصميم المطلوبة.")
+                pinned = "openai"
             if plan is None and pinned != "anthropic" and OA.enabled():
                 import acs_openai_design as OD
                 _job_token_check(scope or {}, worker_s=OD.MAX_AGE)
@@ -1829,7 +1837,7 @@ class WorkspaceMiddleware:
             # capped at the same figure; each further step is granted by the ledger
             # first (DESIGNER.raise_paused), and the run's end settles it at its cost.
             held = await asyncio.to_thread(SPEND.reserve, store, SPEND.hold_key("job", job_id), "designer",
-                                           actor_id, DESIGNER.first_hold_cents(), job_id)
+                                           actor_id, text_limit or DESIGNER.first_hold_cents(), job_id)
             if held["again"]:
                 return await _reattach_job(store, project_id, actor_id, job_id, fingerprint, local=False)
             # A refused or duplicate insert spends no shared or local quota.
@@ -1856,7 +1864,7 @@ class WorkspaceMiddleware:
                         started = await asyncio.to_thread(
                             OD.start, store, row, references, release_worker=release, pinned=bool(pinned))
                     except OA.Unavailable:
-                        if pinned:  # Never silently compare a provider with itself.
+                        if pinned:  # Fixed comparisons and explicit cost limits.
                             raise DESIGNER._refuse("DESIGNER_START_FAILED") from None
                     else:
                         opened = True

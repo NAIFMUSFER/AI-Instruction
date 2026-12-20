@@ -172,6 +172,12 @@ const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 const face=(x,z,tx,tz)=>Math.atan2(tx-x,tz-z);
 const overlaps=(a,b,pad=0)=>a[0]<b[2]-EPS+pad&&a[2]>b[0]+EPS-pad&&a[1]<b[3]-EPS+pad&&a[3]>b[1]+EPS-pad;
 
+// Keep the plan, camera and walk colliders on the same rotated footprint.
+export function footprint({x,z,w,d,rot=0}){
+  const c=Math.abs(Math.cos(rot)),s=Math.abs(Math.sin(rot)),hx=(w*c+d*s)/2,hz=(d*c+w*s)/2;
+  return [x-hx,z-hz,x+hx,z+hz];
+}
+
 export class Plan{
   constructor(room){
     this.w=room.w;this.d=room.d;this.h=room.h||3;this.m=room.inset??.12;
@@ -241,9 +247,7 @@ export class Plan{
   }
   // Put an item anywhere, if its footprint is free (soft items only need to be inside).
   float(kind,x,z,w,d,rot=0,extra={}){
-    const quarter=Math.abs(Math.sin(rot))>.99,square=Math.abs(Math.sin(2*rot))<.02;
-    const hx=square?(quarter?d:w)/2:Math.hypot(w,d)/2*.8,hz=square?(quarter?w:d)/2:hx;
-    const b=[x-hx,z-hz,x+hx,z+hz];
+    const b=footprint({x,z,w,d,rot});
     if(extra.soft?!this.inside(b,.02):!this.free(b))return null;
     const item={kind,x,z,w,d,rot,...extra};this.items.push(item);
     if(!extra.soft)this.solid.push([...b,extra.h??1]);
@@ -319,14 +323,215 @@ function curtains(p){
 }
 function plant(p,size=.5,extra={}){const c=p.corner(size);if(c)p.float('plant',c[0],c[1],size,size,0,{h:1.5,...extra});}
 
+// Sample each free span at its centre and either end. A front approach may
+// share walking space with another approach or an entrance, never a fixture.
+function wallOptions(p,edges,w,d,wall,reach=.6){
+  const out=[];
+  for(const e of edges){
+    if(p.depth(e)<2*p.m+d+reach-EPS)continue;
+    for(const[a,b]of p.intervals(e,d,wall)){
+      if(b-a<w-EPS)continue;
+      for(const u of new Set([(a+b)/2,a+w/2,b-w/2])){
+        const front=p.box(e,u,p.m+d+reach/2,Math.min(w,.62),reach);
+        if(p.solid.some(s=>overlaps(front,s)))continue;
+        out.push({e,u,w,d,box:p.box(e,u,p.m+d/2,w,d),front});
+      }
+    }
+  }
+  return out;
+}
+const compatible=(a,b)=>!overlaps(a.box,b.box)&&!overlaps(a.front,b.box)&&!overlaps(b.front,a.box);
+
+function showerOptions(p){
+  const k=p.keep[0],cx=k?(k[0]+k[2])/2:p.w/2,cz=k?(k[1]+k[3])/2:p.d/2,out=[];
+  for(const s of [.95,.85]){
+    const m=p.m+s/2;
+    for(const a of ['N','S'])for(const b of ['W','E']){
+      const x=b==='W'?m:p.w-m,z=a==='N'?m:p.d-m,box=footprint({x,z,w:s,d:s});
+      if(!p.free(box)||!p.wallClear(a,x-s/2,x+s/2,{windows:'ok'})||!p.wallClear(b,z-s/2,z+s/2,{windows:'ok'}))continue;
+      // The renderer leaves a 60 cm opening at the outer corner. Try
+      // access from either side before giving up on this corner.
+      for(const e of [a,b]){
+        const u=e===a?(b==='W'?p.m+s-.3:p.w-p.m-s+.3):(a==='N'?p.m+s-.3:p.d-p.m-s+.3);
+        const front=p.box(e,u,p.m+s+.3,.6,.6);
+        if(p.inside(front))out.push({x,z,s,walls:[a,b],entry:e,box,front,rank:Math.hypot(x-cx,z-cz)+s*2});
+      }
+    }
+  }
+  return out.sort((a,b)=>b.rank-a.rank);
+}
+
+function bathroomSet(p,bath){
+  const area=p.w*p.d;
+  const toilets=wallOptions(p,p.walls(e=>(p.hasDoor(OPPOSITE[e])?-.6:0)+(p.hasDoor(e)?-1:0)+p.len(e)*.1),
+    .78,.7,{windows:'under',height:.85},clamp(Math.min(p.w,p.d)-2*p.m-.7,.5,.6));
+  const edges=p.walls(e=>(p.windows(e).length?-2:0)+p.len(e)*.2-(p.hasDoor(e)?.5:0));
+  const wide=bath?clamp(Math.max(p.w,p.d)*.42,.7,1.3):.7;
+  const basins=[...new Set([wide,.7,.55])].flatMap(w=>wallOptions(p,edges,w,.5,{windows:'avoid'}));
+  if(Math.min(p.w,p.d)<1.6)basins.push(...wallOptions(p,edges,.42,.42,{windows:'avoid'}));
+  const showers=bath&&area>=3?showerOptions(p):[];
+  // Find a working WC and basin together. Prefer a smaller basin over
+  // losing the shower. Only look for a bathtub after the essentials fit.
+  let pair=null,shower=null;
+  search:for(const v of basins)for(const wc of toilets){
+    if(!compatible(v,wc))continue;
+    pair??={wc,v};
+    if(!showers.length)break search;
+    shower=showers.find(s=>compatible(v,s)&&compatible(wc,s));
+    if(shower){pair={wc,v};break search;}
+  }
+  const {wc,v}=pair||{wc:toilets[0],v:toilets.length?null:basins[0]};
+  if(wc)p.put('wc',wc.e,wc.u,wc.w,wc.d,{h:.8});
+  if(v){
+    const basin=p.put('vanity',v.e,v.u,v.w,v.d,{h:.96});
+    if(bath){
+      const [x,z]=p.at(v.e,v.u,p.m+v.d+.3);
+      p.float('mat',x,z,Math.min(.62,v.w),.5,basin.rot,{soft:true});
+    }
+  }
+  if(shower){
+    const {x,z,s,walls,entry}=shower;
+    p.float('shower',x,z,s,s,0,{h:2,walls,entry});
+  }
+  if(bath&&pair&&area>=7){
+    const tub=wallOptions(p,p.walls(e=>-Math.abs(p.len(e)-2.2)),1.72,.78,{windows:'under',height:.6})
+      .find(t=>compatible(t,wc)&&compatible(t,v)&&(!shower||compatible(t,shower)));
+    if(tub)p.put('bathtub',tub.e,tub.u,tub.w,tub.d,{h:.58});
+  }
+}
+
+// Chair centres are measured in the table's own frame. Reserve 80 cm from
+// a seated edge of the table to the wall (70 cm for a two-person set).
+// Reduce seating before compromising an entrance.
+function diningSet(p){
+  const area=p.w*p.d,limit=area>=16&&Math.max(p.w,p.d)>=4.4?8:area>=9.5?6:4;
+  const sets=[[8,2.3,1.05,true],[6,1.8,.95,true],[6,1.9,.9,false],[4,1.25,.85,true],[4,1.25,.8,false],[2,.8,.75,false]];
+  for(const [n,w,d,ends]of sets){
+    if(n>limit)continue;
+    const per=(n-(ends?2:0))/2,positions=[];
+    for(let k=0;k<per;k++){
+      const lx=(k-(per-1)/2)*(w-(ends?.5:0))/per;
+      positions.push([lx,-d/2-.28,0],[lx,d/2+.28,Math.PI]);
+    }
+    if(ends)positions.push([-w/2-.28,0,Math.PI/2],[w/2+.28,0,-Math.PI/2]);
+    for(const along of [p.w>=p.d,p.w<p.d]){
+      const rot=along?0:Math.PI/2,rx=w/2+(ends?.8:.15),rz=d/2+(n===2?.7:.8);
+      const dx=p.w/2-p.m-(along?rx:rz),dz=p.d/2-p.m-(along?rz:rx);
+      if(dx<-EPS||dz<-EPS)continue;
+      // Search the middle first, then shift toward each available edge.
+      for(const [sx,sz]of [[0,0],[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]]){
+        const x=p.w/2+sx*dx,z=p.d/2+sz*dz;
+        const table={x,z,w,d,rot};
+        if(!p.free(footprint(table)))continue;
+        const chairs=positions.map(([lx,lz,r])=>({x:x+(along?lx:lz),z:z+(along?lz:-lx),w:.46,d:.52,rot:r+rot}));
+        if(chairs.every(seat=>p.free(footprint(seat))))return {table,chairs};
+      }
+    }
+  }
+  return null;
+}
+
+function deskSet(p,edges,widths,depth,monitor){
+  for(const w of widths){
+    const desks=wallOptions(p,edges,w,depth,{windows:'under',height:.76},.86);
+    for(const {e,u}of desks){
+      const [x,z]=p.at(e,u,p.m+depth+.37);
+      if(!p.free(footprint({x,z,w:.62,d:.62})))continue;
+      const desk=p.put('desk',e,u,w,depth,{h:.76,monitor});
+      p.float('office_chair',x,z,.62,.62,desk.rot+Math.PI,{h:1.06});
+      return;
+    }
+  }
+}
+
+// A door clearance alone can still leave two entrances on opposite sides
+// of a sofa. For a through-room, try a straight, L or U-shaped 70 cm aisle
+// between all entrance pads. Prefer the route that keeps the main pieces.
+// Only re-stage a blocked layout, once. Never move the model's own items.
+const THROUGH_ROOMS=new Set(['living','majlis','entrance','lobby','bedroom','single_bedroom','master','dining','kitchen','dressing','office']);
+function* aisleOptions(p){
+  const r=.35,low=p.m+r,x1=p.w-low,z1=p.d-low;
+  const pads=p.keep.map(([a,b,c,d])=>[clamp((a+c)/2,low,x1),clamp((b+d)/2,low,z1)]);
+  for(const along of [true,false]){
+    const points=along?pads:pads.map(([x,z])=>[z,x]);
+    const hi=along?z1:x1,locations=points.map(([u])=>u);
+    const left=Math.min(...locations),right=Math.max(...locations);
+    const rect=(a,b,c,d)=>along?[a-r,b-r,c+r,d+r]:[b-r,a-r,d+r,c+r];
+    for(const t of new Set([points[0][1],points[1][1],low,hi,(low+hi)/2])){
+      yield [rect(left,t,right,t),...points.map(([u,v])=>rect(u,Math.min(t,v),u,Math.max(t,v)))];
+    }
+  }
+}
+function throughAisle(p){
+  if(p.keep.length<2||!p.solid.length)return null;
+  const furniture=p.items.filter(i=>!i.soft&&!i.wall&&!i.ceiling&&i.w&&i.d).map(i=>({
+    box:footprint(i),cost:['bed','sofa','majlis','dining_table','kitchen_run','desk'].includes(i.kind)?10:1
+  }));
+  let best=null;
+  for(const aisle of aisleOptions(p)){
+    let cost=0;
+    for(const f of furniture)if(aisle.some(b=>overlaps(b,f.box)))cost+=f.cost;
+    if(!cost)return null;
+    if(!best||cost<best.cost)best={cost,aisle};
+  }
+  return best?.aisle;
+}
+
+// A bathroom doorway can interrupt a common headboard. Try two distinct
+// positions before falling back to a single. Each needs a usable side and
+// neither the mattress nor the other furniture may obstruct that side.
+function separateBeds(p,order,routes){
+  const positions=[];
+  for(const bed of wallOptions(p,order,1,2,{windows:'ok'},.55)){
+    for(const side of [-1,1]){
+      const aisle=p.box(bed.e,bed.u+side*.85,p.m+1.2,.7,1.5);
+      if(p.inside(aisle))positions.push({...bed,front:aisle});
+    }
+  }
+  for(const a of positions)for(const b of positions){
+    if(!compatible(a,b))continue;
+    const path=routes.find(route=>route.every(k=>!overlaps(k,a.box)&&!overlaps(k,b.box)));
+    if(!path)continue;
+    p.keep.push(...path,a.front,b.front);
+    p.put('bed',a.e,a.u,1,2,{h:.6,single:true});
+    return p.put('bed',b.e,b.u,1,2,{h:.6,single:true});
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------- stagers ----
 const STAGERS={
   bedroom(p,o){
-    const area=p.w*p.d,master=o.kind==='master',single=o.kind==='single_bedroom'||area<9.5||Math.min(p.w,p.d)<2.75;
+    const area=p.w*p.d,master=o.kind==='master';
+    const twin=!master&&(o.singles===2||/(?:^|[^a-z])(?:twin(?:[ _-]+beds?)?|two[ _-]+(?:single[ _-]+)?beds?)(?:$|[^a-z])|سرير(?:ين|ان)|(?:^|[^0-9٠-٩])[2٢]\s*(?:سرير|أسرة)/i.test(o.room?.name||''));
+    const single=twin||o.singles===1||o.kind==='single_bedroom'||area<9.5||Math.min(p.w,p.d)<2.75;
     const bw=single?1.0:master||area>=17?1.9:1.6,bl=single?1.92:2.1,dep=bl+.08;
     const order=p.walls(e=>(p.hasDoor(e)?-2:0)+(p.windows(e).length?-1.2:0)+(p.depth(e)>=dep+.8?3:-6)+(p.hasDoor(OPPOSITE[e])?.4:0)+Math.min(p.len(e),5)*.1);
+    const entryCount=p.keep.length;
     let bed=null;
-    for(const e of order){
+    if(twin){
+      // During a re-plan the through route is already in p.keep.
+      const routes=entryCount>=2&&!o.reserved?[...aisleOptions(p)]:[[]];
+      // A shared lamp between two full singles. In a narrower room
+      // reduce the central aisle to 72 cm before giving up a bed.
+      pair:for(const gap of [.85,.72])for(const e of order){
+        if(p.depth(e)<2*p.m+2.65)continue;
+        const u=p.span(e,2+gap,2,{windows:'ok'});if(u===null)continue;
+        const unit=p.box(e,u,p.m+1,2+gap,2);
+        const path=routes.find(route=>route.every(k=>!overlaps(k,unit)));
+        if(!path)continue;
+        p.keep.push(...path);
+        for(const side of [-1,1])bed=p.put('bed',e,u+side*(1+gap)/2,1,2,{h:.6,single:true});
+        p.put('nightstand',e,u,.5,.42,{h:.5,lamp:true});
+        const [x,z]=p.at(e,u,p.m+1.55);
+        p.rug(x,z,2.65,1.4,ROT[e],{tone:'accent'});
+        p.keep.push(p.box(e,u,p.m+1.55,gap,2.2));
+        break pair;
+      }
+      if(!bed)bed=separateBeds(p,order,routes);
+    }
+    const paired=Boolean(bed);
+    if(!paired)for(const e of order){
       // a table each side of the bed where the wall allows, one where it does not, none last
       for(const tables of single?[1,0]:[2,1,0]){
         const u=p.span(e,bw+tables*.56,dep,{windows:'ok'});if(u===null)continue;
@@ -338,11 +543,22 @@ const STAGERS={
       }
       if(bed)break;
     }
-    if(bed){
+    if(!bed){
+      // A shorter single can turn across a box room. An 80 cm single
+      // also fits between a wall and two aligned central doors.
+      const sizes=o.kind==='single_bedroom'?[[.96,1.95],[.8,2]]:[[.96,1.95]];
+      compact:for(const [width,length]of sizes)for(const e of order){
+        const u=p.span(e,width,length,{windows:'ok'});if(u===null)continue;
+        bed=p.put('bed',e,u,width,length,{h:.6,single:true});
+        break compact;
+      }
+    }
+    if(bed&&!paired){
+      const bw=bed.w,dep=bed.d,bl=dep-.08;
       const e=bed.edge,ns=e==='N'||e==='S',u=ns?bed.x:bed.z,[rx,rz]=p.at(e,u,p.m+dep*.68);
       p.rug(rx,rz,bw+1.3,bl*.8,bed.rot,{tone:'accent'});
       if(!p.windows(e).length)p.hang('art',e,u,1.62,Math.min(1.2,bw*.7),.5);
-      if(master){const q=p.m+dep+.32,[x,z]=p.at(e,u,q);p.float('bench',x,z,bw*.75,.42,bed.rot,{h:.45});}
+      if(bed.master&&p.depth(e)-2*p.m-dep>=1.25){const q=p.m+dep+.32,[x,z]=p.at(e,u,q);p.float('bench',x,z,bw*.75,.42,bed.rot,{h:.45});}
     }
     const head=bed?.edge;
     for(const e of p.walls(x=>(x===head?-3:0)+(p.windows(x).length?-2:0)+p.len(x)*.1)){
@@ -352,9 +568,10 @@ const STAGERS={
     }
     if(!single&&area>=14){for(const e of p.walls(x=>(x===head?-3:0)+p.len(x)*.1)){const u=p.span(e,1.2,.45,{windows:'under',height:.8,front:.4});if(u!==null){p.put('dresser',e,u,1.2,.45,{h:.8});break;}}}
     // a reading corner where a large room would otherwise stand empty
-    if(!single&&area>=22){const c=p.corner(.9);if(c){const chair=p.float('armchair',c[0],c[1],.84,.84,face(c[0],c[1],p.w/2,p.d/2),{h:.8});
+    if(!single&&area>=22){const c=p.corner(1.2);if(c){const chair=p.float('armchair',c[0],c[1],.84,.84,face(c[0],c[1],p.w/2,p.d/2),{h:.8});
       if(chair){const lx=c[0]+(c[0]<p.w/2?-.05:.05),lz=c[1]+(c[1]<p.d/2?.75:-.75);p.float('floorlamp',lx,lz,.36,.36,0,{h:1.6});}}}
     if(area>=11)plant(p);
+    p.keep.length=entryCount;  // throughAisle connects only real doors
   },
   living(p){
     const tvWalls=p.walls(e=>(p.hasDoor(e)?-1.5:0)+(p.windows(e).length?-2.5:0)+(p.depth(e)>=2.7?1:-4)+Math.min(p.len(e),6)*.15);
@@ -368,7 +585,7 @@ const STAGERS={
       if(su===null)continue;
       p.put('tvunit',e,u,unit,.42,{h:.5});p.hang('tv',e,u,1.22,Math.min(1.35,unit*.72),.74);
       {const[x,z]=p.at(e,su,qs);p.float('sofa',x,z,sofaW,sd,facing,{h:.82});}
-      const qt=qs-sd/2-.52,[tx,tz]=p.at(e,su,qt);
+      const qt=qs-sd/2-.72,[tx,tz]=p.at(e,su,qt);
       p.float('coffee',tx,tz,Math.min(1.15,sofaW*.5),.6,facing,{h:.4});
       {const[x,z]=p.at(e,su,(qs+p.m+.42)/2+.1);p.rug(x,z,sofaW+.9,Math.min(2.6,back-.7),facing,{tone:'main'});}
       // an armchair at each end of the table, turned to it
@@ -379,8 +596,14 @@ const STAGERS={
     }
     // no wall for a screen: a sofa on the longest free wall, a table and a rug before it
     for(const e of p.walls(x=>p.len(x)-(p.hasDoor(x)?2:0))){
-      const w=clamp(p.len(e)-1,1.6,2.4),u=p.span(e,w,.94,{windows:'under',height:.82});if(u===null)continue;
-      p.put('sofa',e,u,w,.94,{h:.82});const[x,z]=p.at(e,u,p.m+.94+.5);p.float('coffee',x,z,1,.55,ROT[e],{h:.4});p.rug(x,z,w+.6,2,ROT[e],{tone:'main'});break;
+      const span=p.intervals(e,.82,{windows:'under',height:.82}).sort(([a,b],[c,d])=>(d-c)-(b-a))[0];
+      if(!span||span[1]-span[0]<1.4)continue;
+      const w=Math.min(2.4,span[1]-span[0]),u=(span[1]+span[0])/2;
+      p.put('sofa',e,u,w,.82,{h:.82});
+      const[x,z]=p.at(e,u,p.m+.82+.7);
+      p.float('coffee',x,z,1,.55,ROT[e],{h:.4});
+      p.rug(x,z,w+.6,2,ROT[e],{tone:'main'});
+      break;
     }
     plant(p,.55);
   },
@@ -393,27 +616,38 @@ const STAGERS={
     const cx=p.w/2,cz=p.d/2;
     p.rug(cx,cz,Math.max(1.6,p.w-2.4),Math.max(1.6,p.d-2.4),0,{tone:'accent'});
     const long=p.w>=p.d;
-    for(const s of runs&&Math.max(p.w,p.d)>=4.4?[-.55,.55]:[0])p.float('coffee',cx+(long?s:0),cz+(long?0:s),.7,.7,0,{h:.36,square:true});
+    const table=(x,z)=>p.float('coffee',x,z,.7,.7,0,{h:.36,square:true});
+    let served=false;
+    for(const s of runs&&Math.max(p.w,p.d)>=4.4?[-.55,.55]:[0]){
+      if(table(cx+(long?s:0),cz+(long?0:s)))served=true;
+    }
+    // A passage across the centre can displace both tables. Try one by
+    // the longest seating run, preserving a half metre of legroom. float
+    // still checks the reserved route, every doorway and all other pieces.
+    if(runs&&!served){
+      const seats=p.items.filter(i=>i.kind==='majlis').sort((a,b)=>b.w-a.w);
+      for(const seat of seats){
+        const u=seat.edge==='N'||seat.edge==='S'?seat.x:seat.z;
+        const [x,z]=p.at(seat.edge,u,p.m+seat.d+.5+.35);
+        if(table(x,z))break;
+      }
+    }
     plant(p,.5);
   },
   dining(p){
-    const area=p.w*p.d,seats=area>=16&&Math.max(p.w,p.d)>=4.4?8:area>=9.5?6:4,[tl,tw]={8:[2.3,1.05],6:[1.8,.95],4:[1.25,.85]}[seats];
-    const along=p.w>=p.d,rot=along?0:Math.PI/2;let c=null;
-    for(const[dx,dz]of[[0,0],[.3,0],[-.3,0],[0,.3],[0,-.3],[.5,.5],[-.5,-.5]]){
-      // the table clear of the ways through the room; its chairs only clear of furniture
-      const x=p.w/2+dx,z=p.d/2+dz,tx=(along?tl:tw)/2,tz=(along?tw:tl)/2,seat=[x-tx-.55,z-tz-.55,x+tx+.55,z+tz+.55];
-      if(p.free([x-tx-.08,z-tz-.08,x+tx+.08,z+tz+.08])&&p.inside(seat)&&!p.solid.some(s=>overlaps(seat,s))){c=[x,z];break;}
+    const set=diningSet(p);if(!set)return;
+    const {x,z,w,d,rot}=set.table;
+    p.rug(x,z,w+1.5,d+1.5,rot,{tone:'main'});
+    p.float('dining_table',x,z,w,d,rot,{h:.76});
+    for(const seat of set.chairs)p.float('chair',seat.x,seat.z,seat.w,seat.d,seat.rot,{h:.92});
+    p.items.push({kind:'pendant',x,z,y:p.h,w:Math.min(1.2,w*.55),rot,ceiling:true,soft:true});
+    for(const e of p.walls(q=>p.len(q)-(p.hasDoor(q)?1:0))){
+      const u=p.span(e,1.6,.45,{windows:'under',height:.85,front:.6});
+      if(u===null)continue;
+      p.put('sideboard',e,u,1.6,.45,{h:.82});
+      if(!p.windows(e).length)p.hang('art',e,u,1.6,.9,.6);
+      break;
     }
-    if(!c)return;
-    const[x,z]=c;p.rug(x,z,(along?tl:tw)+1.5,(along?tw:tl)+1.5,0,{tone:'main'});
-    p.float('dining_table',x,z,tl,tw,rot,{h:.76});
-    // chairs: in the table's own frame (lx along it, lz across), each turned to the table
-    const per=(seats-2)/2,pitch=(tl-.5)/per,co=Math.cos(rot),si=Math.sin(rot);
-    const place=(lx,lz)=>{const cx=x+lx*co+lz*si,cz=z-lx*si+lz*co;p.float('chair',cx,cz,.46,.5,face(cx,cz,x+lx*co*(lz?1:0),z-lx*si*(lz?1:0)),{h:.9,soft:true});};
-    for(let i=0;i<per;i++){const lx=(i-(per-1)/2)*pitch;place(lx,-(tw/2+.14));place(lx,tw/2+.14);}
-    place(-(tl/2+.14),0);place(tl/2+.14,0);
-    p.items.push({kind:'pendant',x,z,y:p.h,w:Math.min(1.2,tl*.55),rot,ceiling:true,soft:true});
-    for(const e of p.walls(q=>p.len(q)-(p.hasDoor(q)?1:0))){const u=p.span(e,1.6,.45,{windows:'under',height:.85});if(u!==null){p.put('sideboard',e,u,1.6,.45,{h:.82});if(!p.windows(e).length)p.hang('art',e,u,1.6,.9,.6);break;}}
   },
   kitchen(p){
     const opt={windows:'under',height:.92},longest=e=>p.intervals(e,.62,opt).sort((a,b)=>(b[1]-b[0])-(a[1]-a[0]))[0];
@@ -444,22 +678,7 @@ const STAGERS={
     if(Math.min(p.w,p.d)>=3.7){const along=p.w>=p.d,x=p.w/2,z=p.d/2,iw=1.8,id=.9,hx=(along?iw:id)/2+.75,hz=(along?id:iw)/2+.75;
       if(p.free([x-hx,z-hz,x+hx,z+hz]))p.float('island',x,z,iw,id,along?0:Math.PI/2,{h:.92,stools:3});}
   },
-  bathroom(p){
-    const area=p.w*p.d,door=p.keep[0],dc=door?[(door[0]+door[2])/2,(door[1]+door[3])/2]:[p.w/2,p.d/2];
-    if(area>=3){
-      const s=Math.min(.95,Math.min(p.w,p.d)-2*p.m-.75>=.95?.95:.85),m=p.m+s/2;
-      const corners=[[m,m,'N','W'],[p.w-m,m,'N','E'],[m,p.d-m,'S','W'],[p.w-m,p.d-m,'S','E']].sort((a,b)=>Math.hypot(b[0]-dc[0],b[1]-dc[1])-Math.hypot(a[0]-dc[0],a[1]-dc[1]));
-      if(area>=7){for(const e of p.walls(x=>-Math.abs(p.len(x)-2.2))){const u=p.span(e,1.72,.78,{windows:'under',height:.6});if(u!==null){p.put('bathtub',e,u,1.72,.78,{h:.58});break;}}}
-      // a shower in the corner farthest from the door, where neither wall has a door in it
-      for(const[x,z,a,b]of corners){
-        if(!p.wallClear(a,x-s/2,x+s/2,{windows:'ok'})||!p.wallClear(b,z-s/2,z+s/2,{windows:'ok'}))continue;
-        if(p.float('shower',x,z,s,s,0,{h:2,walls:[a,b]}))break;
-      }
-    }
-    const vw=area<3?.55:clamp(Math.max(p.w,p.d)*.42,.7,1.3);
-    for(const e of p.walls(x=>(p.windows(x).length?-2:0)+p.len(x)*.2-(p.hasDoor(x)?.5:0))){const u=p.span(e,vw,.5,{windows:'avoid'});if(u!==null){const v=p.put('vanity',e,u,vw,.5,{h:.86});const[x,z]=p.at(e,u,p.m+.5+.36);p.float('mat',x,z,Math.min(.8,vw),.5,v.rot,{soft:true});break;}}
-    for(const e of p.walls(x=>(p.hasDoor(OPPOSITE[x])?-.6:0)+(p.hasDoor(x)?-1:0)+p.len(x)*.1)){const u=p.span(e,.78,.7,{windows:'under',height:.85});if(u!==null){p.put('wc',e,u,.78,.7,{h:.8});break;}}
-  },
+  bathroom(p){bathroomSet(p,true);},
   laundry(p){
     for(const e of p.walls(x=>p.len(x)-(p.hasDoor(x)?1:0))){
       const iv=p.intervals(e,.62,{windows:'under',height:.92}).sort((a,b)=>(b[1]-b[0])-(a[1]-a[0]))[0];
@@ -492,9 +711,13 @@ const STAGERS={
     if(W>=1.2&&L>=3)p.rug(p.w/2,p.d/2,along?L-1.2:Math.min(.9,W-.5),along?Math.min(.9,W-.5):L-1.2,0,{tone:'runner'});
   },
   office(p){
-    for(const e of p.walls(x=>(p.windows(x).length?1:0)+p.len(x)*.1-(p.hasDoor(x)?1:0))){
-      const u=p.span(e,1.5,.72,{windows:'under',height:.76,gap:0});if(u===null)continue;
-      const desk=p.put('desk',e,u,1.5,.72,{h:.76,monitor:true});const[x,z]=p.at(e,u,p.m+.72+.42);p.float('office_chair',x,z,.6,.6,desk.rot+Math.PI,{h:1,soft:true});break;
+    const walls=p.walls(x=>(p.windows(x).length?1:0)+p.len(x)*.1-(p.hasDoor(x)?1:0));
+    deskSet(p,walls,[1.5,1.2],.72,true);
+    if(!p.items.some(i=>i.kind==='desk'))deskSet(p,walls,[1.05],.55,true);
+    // A standing workstation in a tiny office where a chair blocks the door.
+    if(!p.items.some(i=>i.kind==='desk')){
+      const desk=wallOptions(p,walls,1.05,.55,{windows:'under',height:1.05})[0];
+      if(desk)p.put('desk',desk.e,desk.u,desk.w,desk.d,{h:1.05,monitor:true,standing:true});
     }
     for(const e of p.walls(x=>p.len(x)-(p.windows(x).length?3:0))){const u=p.span(e,.96,.36,{windows:'avoid'});if(u!==null){p.put('bookshelf',e,u,.96,.36,{h:2});break;}}
     plant(p);
@@ -522,7 +745,7 @@ const STAGERS={
     for(const u of[L/2,p.m+1.2,L-p.m-1.2]){
       const[x,z]=at(u),b=along?[x-1.1,z-.33,x+1.1,z+.33]:[x-.33,z-1.1,x+.33,z+1.1];if(!p.free(b))continue;
       p.float('outdoor_table',x,z,.6,.6,0,{h:.5});
-      for(const k of[-1,1]){const[cx,cz]=at(u+k*.78);p.float('outdoor_chair',cx,cz,.62,.62,face(cx,cz,x,z),{h:.75,soft:true});}
+      for(const k of[-1,1]){const[cx,cz]=at(u+k*.78);p.float('outdoor_chair',cx,cz,.62,.62,face(cx,cz,x,z),{h:.75});}
       set=true;break;
     }
     // no room for the set beside the door: a chair at each end, turned to the middle
@@ -561,7 +784,7 @@ const STAGERS={
   },
   patient(p){
     for(const e of p.walls(x=>(p.hasDoor(x)?-2:0)+(p.depth(x)>=3?2:-3))){const u=p.span(e,1.05+.56,2.2,{windows:'ok'});if(u!==null){p.put('bed',e,u-.28,1.05,2.2,{h:.6,single:true,clinical:true});p.put('nightstand',e,u+1.05/2+.02,.5,.42,{h:.5});break;}}
-    const c=p.corner(.85);if(c)p.float('armchair',c[0],c[1],.84,.84,Math.atan2(p.w/2-c[0],p.d/2-c[1]),{h:.8});
+    const c=p.corner(1.2);if(c)p.float('armchair',c[0],c[1],.84,.84,Math.atan2(p.w/2-c[0],p.d/2-c[1]),{h:.8});
   },
   prayer(p){p.rug(p.w/2,p.d/2,p.w-.6,p.d-.6,0,{tone:'prayer',rows:Math.max(1,Math.floor((p.d-.6)/1.2))});},
   retail(p){
@@ -570,12 +793,7 @@ const STAGERS={
     const door=p.keep[0];if(door){const x=clamp((door[0]+door[2])/2+1.6,p.m+.9,p.w-p.m-.9),z=clamp((door[1]+door[3])/2,p.m+.5,p.d-p.m-.5);p.float('counter',x,z,1.6,.6,0,{h:1});}
   },
   // a basin and a WC, nothing to bathe in
-  wc_room(p){
-    // the WC first: it needs the most room; the basin takes what is left
-    const vw=p.w*p.d<3.2?.55:.7;
-    for(const e of p.walls(x=>(p.hasDoor(OPPOSITE[x])?-.6:0)+(p.hasDoor(x)?-1:0)+p.len(x)*.1)){const u=p.span(e,.78,.7,{windows:'under',height:.85});if(u!==null){p.put('wc',e,u,.78,.7,{h:.8});break;}}
-    for(const e of p.walls(x=>(p.windows(x).length?-2:0)+p.len(x)*.2-(p.hasDoor(x)?.5:0))){const u=p.span(e,vw,.5,{windows:'avoid'});if(u!==null){p.put('vanity',e,u,vw,.5,{h:.86});break;}}
-  },
+  wc_room(p){bathroomSet(p,false);},
   // a row of cubicles along the longest wall, basins facing them
   public_toilet(p){
     const longest=(e,dep,opt)=>p.intervals(e,dep,opt).sort((a,b)=>(b[1]-b[0])-(a[1]-a[0]))[0];
@@ -594,13 +812,10 @@ const STAGERS={
     STAGERS.wc_room(p);
   },
   // a hotel room: the bed, a desk with a chair, a screen facing the bed
-  guest_room(p){
-    STAGERS.bedroom(p,{kind:'bedroom'});
+  guest_room(p,o){
+    STAGERS.bedroom(p,{kind:'bedroom',room:o.room});
     const bed=p.items.find(i=>i.kind==='bed');
-    for(const e of p.walls(x=>(x===bed?.edge?-4:0)+(p.windows(x).length?.5:0)-(p.hasDoor(x)?1:0))){
-      const u=p.span(e,1.1,.55,{windows:'under',height:.76,front:.7});if(u===null)continue;
-      p.put('desk',e,u,1.1,.55,{h:.76,chair:true});break;
-    }
+    deskSet(p,p.walls(x=>(x===bed?.edge?-4:0)+(p.windows(x).length?.5:0)-(p.hasDoor(x)?1:0)),[1.1],.55,false);
     if(bed){const e=OPPOSITE[bed.edge],u=bed.edge==='N'||bed.edge==='S'?bed.x:bed.z;p.hang('tv',e,u,1.25,1.1,.64);}
   },
   // a front desk with the staff behind it, facing whoever comes in; seats to wait on
@@ -956,9 +1171,8 @@ function given(p,room){
       const x=(o.x!=null?+o.x:room.w/2)+(o.dir==='z'?0:pitch*i),z=(o.z!=null?+o.z:room.d/2)+(o.dir==='z'?pitch*i:0);
       if(![x,z,w,d,h].every(Number.isFinite))continue;
       const kind=key==='table'&&h<.56?'coffee':GIVEN_KIND[key];
-      const quarter=Math.abs(Math.sin(rot))>.7,hx=(quarter?d:w)/2,hz=(quarter?w:d)/2;
       p.items.push({kind,x,z,w,d,h,rot,given:true,single:key==='bed_single',soft:key==='rug'});
-      if(key!=='rug')p.solid.push([x-hx,z-hz,x+hx,z+hz,h]);n++;
+      if(key!=='rug')p.solid.push([...footprint({x,z,w,d,rot}),h]);n++;
     }
   }
   return n;
@@ -969,15 +1183,16 @@ const CURTAINED=new Set(['living','majlis','dining','bedroom','master','single_b
 const LIGHT_SPACING={corridor:2.4,dining:2.6,parking:5,prayer:3,restaurant:2.6,classroom:2.4,library:2.6,lab:2.4,computer_lab:2.4};
 // The staging of one room: `{kind, items}`; items in the room's own frame.
 // room: {id,name,role,w,d,h,doors,windows,objects,inset,open,racks,lanes,docks,stations}
-export function stageRoom(room,{buildingType='',lightsOnly=false}={}){
+export function stageRoom(room,{buildingType='',lightsOnly=false,singles=null}={}){
   let kind=spaceKind(room,buildingType);
   // a zone of a hall too small to work in is a store room, or stays as drawn
   if(kind?.startsWith('hall_')&&room.w*room.d<40)kind=kind==='hall_storage'||kind==='hall_cold'?'storage':null;
   // a room that is not a rectangle keeps the model's drawing: its rect is only its bounds
   if(!kind||room.irregular||!(room.w>=1.1&&room.d>=1.1))return{kind:kind||null,items:[]};
-  const p=new Plan(room),hall=kind.startsWith('hall_');
+  let p=new Plan(room);
+  const hall=kind.startsWith('hall_');
   if(hall)hallObstacles(p,room);
-  const had=given(p,room),o={kind,room,type:buildingType,homelike:isHomelike(buildingType)};
+  const had=given(p,room),o={kind,room,singles,type:buildingType,homelike:isHomelike(buildingType)};
   let mode;
   if(had&&lightsOnly){
     // the model's own pieces stand as drawn; nothing is added to them
@@ -989,13 +1204,21 @@ export function stageRoom(room,{buildingType='',lightsOnly=false}={}){
     if(!p.items.some(i=>i.kind==='rug')&&(seat||table)){const a=table||seat;p.rug(seat&&table?(seat.x+table.x)/2:a.x,seat&&table?(seat.z+table.z)/2:a.z,Math.max(a.w,seat?.w||0)+1.1,2.2,a.rot,{tone:'main'});}
     if(kind==='dining'&&table)p.items.push({kind:'pendant',x:table.x,z:table.z,y:p.h,w:Math.min(1.2,table.w*.55),rot:table.rot,ceiling:true,soft:true});
     if(p.w*p.d>=10)plant(p);
-  }else if(!lightsOnly&&!room.furnished){mode=STAGERS[kind]?.(p,o);}
+  }else if(!lightsOnly&&!room.furnished&&!(kind==='bedroom'&&room.objects?.length)){
+    mode=STAGERS[kind]?.(p,o);
+    const aisle=o.homelike&&THROUGH_ROOMS.has(kind)&&throughAisle(p);
+    if(aisle){
+      p=new Plan(room);p.keep.push(...aisle);
+      mode=STAGERS[kind](p,{...o,reserved:true});
+    }
+  }
   // a hall is lit from its roof and has no ceiling of its own; open-air spaces have no
   // ceiling to light and no windows to curtain
   let own=[];
   if(hall)own=hallLights(p,room.lightPoints,kind);
   else if(mode!=='none'){finishes(p,kind,isIndustrial(buildingType));own=ownLights(p,room.lightPoints);lights(p,LIGHT_SPACING[kind]||2,own);if(CURTAINED.has(kind))curtains(p);}
-  return{kind,items:p.items,given:had,...(own.length?{lights:own.map(l=>({index:l.index,type:l.type}))}:{})};
+  const shortfall=singles&&!lightsOnly&&!had&&p.items.filter(i=>i.kind==='bed'&&i.single).length<singles;
+  return{kind,items:p.items,given:had,...(shortfall?{bedShortfall:true}:{}),...(own.length?{lights:own.map(l=>({index:l.index,type:l.type}))}:{})};
 }
 
 // ------------------------------------------------------------------- site ----
@@ -1011,7 +1234,7 @@ export function stageSite(features=[]){
     const label=[f.id,f.name].filter(v=>typeof v==='string').join(' ');
     for(const value of [f.kind,f.role,f.type,label]){
       if(typeof value!=='string')continue;
-      if(/^(?:truck|vehicle|traffic|drive|car|service|fire|loading)[ _-]?lanes?$/i.test(value.trim()))break;
+      if(/^(?:(?:truck|vehicle|traffic|drive|car|service|fire|loading)[ _-]?lanes?|(?:loading[ _-]?)?docks?|رصيف (?:ال)?تحميل)$/i.test(value.trim()))break;
       if(/canopy|seating|screen|barrier|pergola|awning|tank|cistern|fountain|مظلة|حاجب|حاجز|نافور|خزان/i.test(value))break;
       if(/deck|terrace|patio|(?:^|[^م])سطح|تراس/i.test(value)){decks.push(f);break;}
       if(/garden|green|grass|lawn|plant|path|paving|walk|drive|park|gate|drop[ _-]?off|playground|step|stair|ramp|جلسة|حديق|ممر|ممشى|بوابة|موقف|درج|منحدر/i.test(value))break;
@@ -1101,10 +1324,47 @@ export function roomsOfModel(building){
   return out;
 }
 
+// A plural room name identifies a group, never the number of beds. Use
+// the confirmed split only where this model uniquely identifies the room.
+// A furnished room remains part of the count but keeps its own layout.
+function childBedAssignments(rooms,type,hint){
+  const result=new Map();
+  if(!hint||type&&!DWELLING.test(type)||isIndustrial(type))return result;
+  const groups={boys:[],girls:[],children:[]};
+  for(const room of rooms){
+    if(spaceKind(room,type)!=='bedroom')continue;
+    const title=[room.name,room.roomId].join(' ').replace(/[أإآ]/g,'ا').replace(/[ً-ْـ]/g,'');
+    if(/حمام|مياه|ممر|ملابس|ضيوف|اجداد|والدين|رئيسي|bath|toilet|corridor|dressing|guest|parent|master/i.test(title))continue;
+    const boys=/(?:^|[^a-zء-ي])(?:(?:ال|لل|ل)?(?:ولد(?:ين|ان)?|اولاد|بنين)|boys?|sons?)(?![a-zء-ي])/i.test(title);
+    const girls=/(?:^|[^a-zء-ي])(?:(?:ال|لل|ل)?(?:بنت(?:ين|ان)?|بنات)|girls?|daughters?)(?![a-zء-ي])/i.test(title);
+    if(boys!==girls)groups[boys?'boys':'girls'].push(room);
+    else if(boys||room.role==='kids_bedroom'||/اطفال|ابناء|طفلين|kids?|children/i.test(title))groups.children.push(room);
+  }
+  const assign=(group,count)=>{
+    if(!count||!group.length)return;
+    const separate=hint.mode==='separate';
+    if(group.length!==(separate?count:1))return;
+    for(const r of group){
+      if(r.furnished||r.irregular||r.objects?.length||r.racks?.length||r.stations?.length)continue;
+      result.set(r,separate?1:count);
+    }
+  };
+  if(hint.mode==='groups'||hint.mode==='separate'){
+    assign(groups.boys,hint.boys);
+    assign(groups.girls,hint.girls);
+    if(hint.mode==='separate'&&!groups.boys.length&&!groups.girls.length)assign(groups.children,hint.boys+hint.girls);
+  }else if(hint.mode==='together'){
+    const matching=[...groups.children,...(!hint.girls?groups.boys:[]),...(!hint.boys?groups.girls:[])];
+    assign(matching,2);
+  }
+  return result;
+}
+
 // The whole plan of a building: per room `{room, kind, items}` plus the site's items.
-export function stageBuilding(building,{lightsOnly=false}={}){
+export function stageBuilding(building,{lightsOnly=false,childBeds=null}={}){
   const buildingType=String(building?.meta?.type||building?.meta?.building_type||'');
-  const rooms=roomsOfModel(building).map(room=>({room,...stageRoom(room,{buildingType,lightsOnly})})).filter(r=>r.items.length);
+  const all=roomsOfModel(building),beds=childBedAssignments(all,buildingType,childBeds);
+  const rooms=all.map(room=>({room,...stageRoom(room,{buildingType,lightsOnly,singles:beds.get(room)})})).filter(r=>r.items.length);
   // racking drawn where the design holds none: the page says it is no storage capacity
   const illustrative=rooms.some(r=>r.items.some(i=>i.illustrative));
   return{version:STAGING_PLAN_VERSION,buildingType,rooms,illustrative,site:lightsOnly?[]:stageSite(building?.site?.features||[])};

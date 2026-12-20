@@ -475,4 +475,85 @@ await check('Clarify a new free-text brief without changing it until a choice is
   assert.doesNotMatch(field.value,/نطاق القياس:/);assert.match(field.value,/مطبخ صافي/);
   open();pick('نعم، بالمتر');assert.match(field.value,/الأرض 30 × 25 م/);pick('×');
 });
+
+await check('Household handoff asks only remaining questions and requires consent for updated totals',async()=>{
+  const {installDecisions}=await import('../../public/app/ui/brief-decisions.mjs');
+  const {splitDecisions}=await import('../../public/app/core/brief-decisions.mjs');
+  const brief='فيلا على أرض ٢٠×٢٥ م، الشارع شرق، دوران، أنا وزوجتي وولدين وبنت';
+  function mount(text,guest){
+    const panel=new El('section'),field=new El('textarea');
+    field.value=text;
+    const decisions=installDecisions(panel,field,{guest});
+    decisions.render();
+    const dialog=panel.querySelector('dialog');
+    function press(label){
+      const button=[...dialog.walk()].find(n=>n.tagName==='BUTTON'&&n._text===label);
+      assert.ok(button,label+' in '+dialog.textContent);
+      button.click();
+    }
+    function survey(overnight){
+      panel.querySelector('.cw-family-start').click();
+      press('متابعة');
+      press('غرفة مشتركة للبالغين');
+      press('غرفة للأولاد وأخرى للبنات، سرير لكل طفل');
+      press('غرفة في الدور الأرضي قرب حمام مهيأ مع وصول دون درجات');
+      press(overnight?'غرفة مستقلة قريبة من المدخل':'زيارات نهارية فقط بلا مبيت');
+      press('ممر خاص يربط غرف الأسرة بحمام قريب بعيدًا عن مسار الضيوف');
+    }
+    return {dialog,press,survey,field,launch:panel.querySelector('.cw-ask-start'),check:decisions.check};
+  }
+  const prior=globalThis.window;
+  globalThis.window={history:{state:null,replaceState(){}}};
+  try{
+    const guest=mount(brief,true);
+    guest.survey(true);
+    assert.equal(guest.field.value,brief);
+    guest.press('اعتمد التوزيع والإجمالي');
+    assert.match(guest.launch.textContent,/٢$/);
+    assert.match(guest.dialog.textContent,/السؤال ١ من ٢/);
+    guest.press('20 م');
+    assert.match(guest.dialog.textContent,/السؤال ٢ من ٢/);
+    assert.notEqual(guest.dialog.querySelector('[data-question="boundary"]'),null);
+    guest.press('السابق');guest.press('التالي');
+    guest.press('بدون سور');
+    assert.match(guest.dialog.textContent,/موجز التصميم/);
+    guest.press('مراجعة الأسئلة من البداية');guest.press('التالي');
+    assert.ok(guest.dialog.querySelector('[data-question="villaBedrooms"]'));
+    assert.match(guest.dialog.textContent,/السؤال ٢ من ٣/);
+    guest.press('×');
+
+    // Handoff and draft recovery carry plain text, never the in-memory history.
+    const member=mount(guest.field.value,false);
+    member.survey(false);
+    assert.match(member.dialog.textContent,/من ٥ إلى ٤/);
+    member.press('×');
+    assert.equal(member.field.value,guest.field.value);
+    member.survey(false);member.press('حدّث الإجمالي إلى ٤');
+    assert.match(member.field.value,/إجمالي غرف النوم: 4 غرف نوم\./);
+    member.press('تم');
+    member.survey(true);member.press('حدّث الإجمالي إلى ٥');
+    assert.match(member.field.value,/إجمالي غرف النوم: 5 غرف نوم\./);
+    assert.equal(splitDecisions(member.field.value).original,brief);
+    assert.equal(splitDecisions(member.field.value).repeated.size,0);
+    member.press('تم');member.check();
+
+    // Explicit selection in the full review pins even the same number.
+    member.launch.click();member.press('مراجعة الأسئلة من البداية');member.press('التالي');
+    member.press('٥ غرف نوم');member.press('×');
+    assert.equal(splitDecisions(member.field.value).answers.has('bedroomBasis'),false);
+    member.survey(false);
+    assert.doesNotMatch(member.dialog.textContent,/حدّث الإجمالي/);
+    member.press('اعتمد التفضيلات');
+    assert.match(member.field.value,/إجمالي غرف النوم: 5 غرف نوم\./);
+    const pinned=mount(brief+'، ٤ غرف نوم',false);
+    pinned.survey(true);
+    assert.match(pinned.dialog.textContent,/العدد المحدد ٤/);
+    assert.doesNotMatch(pinned.dialog.textContent,/حدّث الإجمالي/);
+    assert.equal(pinned.field.value,brief+'، ٤ غرف نوم');
+    const edited=mount(guest.field.value.replace('5 غرف نوم','٣ غرف نوم'),false);
+    assert.throws(()=>edited.check(),/العدد المحدد ٣/);
+  }finally{
+    if(prior===undefined)delete globalThis.window;else globalThis.window=prior;
+  }
+});
 console.log('QUICKGEN BRIEF: ' + passed + ' passed');

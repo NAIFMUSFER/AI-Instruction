@@ -139,7 +139,7 @@ let guestBounce=null,guestJoinery=null,guestCameraMode='exterior',guestFocusTarg
 let guestStaging=null,stagingOn=true,stagingHidden=new Set(),stagingLights=new Set(),stagingJob=0,stagingPending=false,stagingIllustrative=false;
 function stagingState(){
   return {on:stagingOn,ready:!!guestStaging,pending:stagingPending,items:guestStaging?.stats.items||0,pieces:guestStaging?.stats.pieces||0,triangles:guestStaging?.stats.triangles||0,
-    meshes:guestStaging?.stats.meshes||0,illustrative:!!guestStaging&&stagingIllustrative,hidden:stagingHidden.size,lights:stagingLights.size,floors:guestStaging?.floors()||[],scheme:guestStaging?.scheme||null,night:guestStaging?.night()||0};
+    meshes:guestStaging?.stats.meshes||0,bedNote:guestStaging?.bedNote||'',illustrative:!!guestStaging&&stagingIllustrative,hidden:stagingHidden.size,lights:stagingLights.size,floors:guestStaging?.floors()||[],scheme:guestStaging?.scheme||null,night:guestStaging?.night()||0};
 }
 function stagingChanged(){updateVis();renderer.shadowMap.needsUpdate=true;window.dispatchEvent(new CustomEvent('acs:guest-staging',{detail:stagingState()}));}
 // «ليلاً» on the visitor's tour (owner 2026-12-05, after the reference video): the sun goes
@@ -185,7 +185,8 @@ const STAGING_FULL_ITEMS=320;
 function buildStaging(building,models=null){
   // An approved version's rooms are furnished on its file's floors and under its ceilings, less
   // what the file draws itself (approved-in-studio.mjs stage): nothing of it is hidden or replaced.
-  const plan=approvedShown?approvedShown.stage(building):stageBuilding(building),hidden=new Set(),given=new Set(plan.rooms.filter(r=>r.given).map(r=>r.room.level+'|'+r.room.roomId));
+  const childBeds=window.ACS?.memberStudio?.childBedsFor?.(building);
+  const plan=approvedShown?approvedShown.stage(building,childBeds):stageBuilding(building,{childBeds}),hidden=new Set(),given=new Set(plan.rooms.filter(r=>r.given).map(r=>r.room.level+'|'+r.room.roomId));
   (building.levels||[]).forEach((level,i)=>{
     if(level?.kind==='roof')return;
     const li=Number.isInteger(level?.index)?level.index:i;

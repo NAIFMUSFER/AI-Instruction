@@ -85,8 +85,8 @@ export function approvedStudioMetreUV(geometry,scale){
 // file's floor and under its ceiling, less what the file draws itself. The twin of
 // approvedStaging in ui/approved-viewer.mjs (the account's viewer is not on this route), except
 // that the studio keeps its plastered ceiling under the file's slab, as on every model it shows.
-function approvedStudioStage(building,parts,built){
-  const plan=stageBuilding(building),rooms=[];
+function approvedStudioStage(building,parts,built,childBeds){
+  const plan=stageBuilding(building,{childBeds}),rooms=[];
   const slabs=parts.filter(p=>p.identity.kind==='FLOOR').map(p=>p.mesh);
   const over=[...slabs,...parts.filter(p=>p.identity.kind==='ROOF').map(p=>p.mesh)];
   const probe=new THREE.Raycaster(),from=new THREE.Vector3(),down=new THREE.Vector3(0,-1,0),up=new THREE.Vector3(0,1,0),normal=new THREE.Vector3();
@@ -169,7 +169,7 @@ function approvedStudioRecord(gltf,building,revisionId){
       for(const part of parts)part.mesh.material=part.studio?getMat(part.base,part.tint):part.source?fileMaterial(part):getMat('wall');
       return group;
     },
-    stage(model){return approvedStudioStage(model,parts,plan);},
+    stage(model,childBeds){return approvedStudioStage(model,parts,plan,childBeds);},
     release(){for(const m of sources)m.dispose?.();sources.clear();},
   };
 }

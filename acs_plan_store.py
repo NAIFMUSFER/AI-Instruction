@@ -51,10 +51,6 @@ def _json(value: Any) -> str:
     return raw
 
 
-def _model_hash(model: dict) -> str:
-    return hashlib.sha256(canonical(model).encode("utf-8")).hexdigest()
-
-
 def _source_map(model: dict) -> list[dict]:
     out = []
     floors = model.get("floors") or {}
@@ -127,7 +123,14 @@ def approval_document(approval: Any) -> dict:
     return json.loads(_json(doc))
 
 
-def _validate_revision_document(doc: dict) -> None:
+def _validate_revision_document(doc: dict) -> tuple[str, str]:
+    """Validate every receipt and return its already checked canonical JSON.
+
+    Both store adapters validate before returning a snapshot. The loader still
+    independently verifies every document, including the full content digest.
+    Reuse this call's own canonical strings instead of walking large plans
+    again for the model hash and again for immutable Revision construction.
+    """
     if not isinstance(doc, dict) or doc.get("schema") != REVISION_SCHEMA:
         raise PlanError("INVALID_STORED_REVISION", "Unknown stored revision schema")
     rid = _id(doc.get("revision_id"), "revision_id")
@@ -142,10 +145,10 @@ def _validate_revision_document(doc: dict) -> None:
     locks = doc.get("locked_rooms")
     if not isinstance(model, dict) or not isinstance(requirements, list) or not isinstance(locks, list):
         raise PlanError("INVALID_STORED_REVISION", "Stored canonical plan/program/room locks are malformed")
-    canonical(model)
-    canonical(requirements)
+    model_json = canonical(model)
+    requirements_json = canonical(requirements)
     canonical({"brief": doc.get("brief"), "note": doc.get("note"), "locks": locks})
-    mh = _model_hash(model)
+    mh = hashlib.sha256(model_json.encode("utf-8")).hexdigest()
     if doc.get("model_hash") != mh:
         raise PlanError("STORED_MODEL_TAMPERED", "Stored model hash does not match canonical plan")
     expected_content = digest({"model": model, "requirements": requirements,
@@ -174,6 +177,7 @@ def _validate_revision_document(doc: dict) -> None:
     if doc.get("bound_content_hash") != expected_bound:
         raise PlanError("STORED_LOCK_RECEIPT_TAMPERED", "Bound revision receipt does not match")
     _json(doc)
+    return model_json, requirements_json
 
 
 def _validate_approval_shape(doc: dict) -> None:

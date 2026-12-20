@@ -977,8 +977,8 @@ FLAT_BEHIND_ROLES={'bedroom','master_bedroom'}
 TWIN_SLACK_M=0.10   # two doors of one opening drawn up to 10 cm apart still pass (2ae75592: 5 cm)
 PASSAGE_MIN_M=0.6
 
-def _shared_drawn(a,b):
-    """shared() with twin doors up to TWIN_SLACK_M apart, as the sheets draw them."""
+def drawn_passage(a,b):
+    """Centre of the usable overlap between the two drawn faces of a passage."""
     for side,other in OPPOSITE.items():
         line,lo,hi=edge(a,side);line2,lo2,hi2=edge(b,other)
         low,high=max(lo,lo2),min(hi,hi2)
@@ -988,8 +988,14 @@ def _shared_drawn(a,b):
         for p,q in aa:
             for r,t in bb:
                 overlap=min(q,t,high)-max(p,r,low)
-                if overlap>=PASSAGE_MIN_M-EPS and overlap>=min(q-p,t-r)-TWIN_SLACK_M-EPS:return True
-    return False
+                if overlap>=PASSAGE_MIN_M-EPS and overlap>=min(q-p,t-r)-TWIN_SLACK_M-EPS:
+                    mid=max(p,r,low)+overlap/2
+                    return (mid,line) if side in ('N','S') else (line,mid)
+    return None
+
+def _shared_drawn(a,b):
+    """shared() with twin doors up to TWIN_SLACK_M apart, as the sheets draw them."""
+    return drawn_passage(a,b) is not None
 
 def _unreached(building):
     """Rooms of one building not reached through its doors: on the lowest storey

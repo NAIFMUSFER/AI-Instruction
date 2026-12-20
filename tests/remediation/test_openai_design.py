@@ -19,6 +19,53 @@ import test_designer_workspace as fixture
 
 
 class Transport(unittest.TestCase):
+    def test_household_answers_reach_both_designers_once_as_data(self):
+        brief = ("فيلا في الرياض على أرض ٢٠ في ٢٥ من دورين.\n"
+                 "تكوين الأسرة: 5 من أفراد الأسرة (بالغون 2، أولاد 2، بنات 1).\n"
+                 "غرف البالغين: غرفة مشتركة للبالغين.\n"
+                 "غرف الأبناء: غرفة للأولاد وأخرى للبنات، سرير لكل طفل.\n"
+                 "إقامة الأجداد: غرفة في الدور الأرضي قرب حمام مهيأ مع وصول دون درجات.\n"
+                 "مبيت الضيوف: غرفة مستقلة قريبة من المدخل.\n"
+                 "حركة الأسرة: ممر خاص يربط غرف الأسرة بحمام قريب بعيدًا عن مسار الضيوف.\n"
+                 "إجمالي غرف النوم: 5 غرف نوم.")
+        request = OD.request(brief)
+        for task in (request["input"], OD.D._task(brief)):
+            self.assertEqual(task.count(brief), 1)
+            self.assertIn("إجمالي غرف النوم للفيلا كلها 5", task)
+        rows = OD.D.requirements_for(None, brief=brief)
+        self.assertEqual([r["expected"] for r in rows if r.get("family") == "bedroom"], [5])
+        for prompt in (request["instructions"], OD.D.system_prompt(True), OD.D.system_prompt(False)):
+            self.assertNotIn(brief, prompt)
+            words = " ".join(prompt.split())
+            for rule in ("sleeping group", "Only when requested use غرفة نوم الأجداد",
+                         "غرفة نوم الضيوف (id guest_bedroom)", "Day visits need no bedroom", "1.20 m clear main corridors",
+                         "door swing arcs", "shared bath on that floor", "1.50 m turning circle",
+                         "bed_single", "one per child", "Never shrink furniture"):
+                self.assertIn(rule, words)
+
+    def test_day_visitors_and_declined_elder_room_do_not_raise_the_total(self):
+        brief = ("فيلا على أرض ٢٠ في ٢٥.\n"
+                 "تكوين الأسرة: 5 من أفراد الأسرة (بالغون 2، أولاد 2، بنات 1).\n"
+                 "غرف البالغين: غرفة مشتركة للبالغين.\n"
+                 "غرف الأبناء: غرفة للأولاد وأخرى للبنات، سرير لكل طفل.\n"
+                 "إقامة الأجداد: لا حاجة لغرفة للأجداد.\n"
+                 "مبيت الضيوف: زيارات نهارية فقط بلا مبيت.\n"
+                 "إجمالي غرف النوم: 3 غرف نوم.")
+        rooms = [r for r in OD.D.requirements_for(None, brief=brief) if r["metric"] == "stated_room_count"]
+        self.assertEqual([(r["family"], r["expected"]) for r in rooms], [("bedroom", 3)])
+        for task in (OD.request(brief)["input"], OD.D._task(brief)):
+            self.assertEqual(task.count(brief), 1)
+            self.assertIn("إجمالي غرف النوم للفيلا كلها 3", task)
+
+    def test_sorted_gates_room_access_and_dock_measurements(self):
+        request = OD.request("فندق بوتيك على أرض ٢٦ × ٣٤")
+        for prompt in (request["instructions"], OD.D.system_prompt(True), OD.D.system_prompt(False)):
+            words = " ".join(prompt.split())
+            for rule in ("W/E use site.d", "previous end < next start", "through common corridors",
+                         "never windows in internal walls", "Do not swap those values",
+                         "first dock centre from the room edge's start"):
+                self.assertIn(rule, words)
+
     def test_both_designers_distinguish_exit_rooms_from_door_counts(self):
         prompts = [OD.request("فندق بوتيك على أرض ٢٦ × ٣٤")["instructions"]]
         prompts.extend(OD.D.system_prompt(kit) for kit in (True, False))
@@ -91,7 +138,7 @@ class Design(unittest.IsolatedAsyncioTestCase):
     poll = fixture.Http.poll
     load = fixture.Http.load
 
-    async def run_job(self, reply):
+    async def run_job(self, reply, **extra):
         done = asyncio.Event()
         loop = asyncio.get_running_loop()
         original = OD._run
@@ -102,7 +149,7 @@ class Design(unittest.IsolatedAsyncioTestCase):
                 loop.call_soon_threadsafe(done.set)
         with patch.object(OA, "enabled", return_value=True), patch.object(OD, "_run", finish), \
                 patch.object(OA, "respond", side_effect=[reply]) as responder:
-            status, body = await self.design()
+            status, body = await self.design(**extra)
             self.assertEqual(status, 202, body)
             self.assertEqual(body["job"]["provider"], "openai")
             await asyncio.wait_for(done.wait(), timeout=5)
@@ -135,6 +182,31 @@ class Design(unittest.IsolatedAsyncioTestCase):
         with self.route("openai"):
             row = await self.run_job(OA.Unavailable("http_429"))
         self.assertEqual(row["error_code"], "DESIGNER_START_FAILED")
+        self.assertEqual(self.api.sent, [])
+
+    async def test_explicit_ceiling_blocks_handoff_after_launch_and_bounds_hold(self):
+        with patch.object(OD.DW.SPEND, "reserve", wraps=OD.DW.SPEND.reserve) as reserve:
+            row = await self.run_job(OA.Unavailable("http_429"), openai_max_cents=70)
+        self.assertEqual(reserve.call_args.args[4], 70)
+        self.assertEqual(row["error_code"], "DESIGNER_START_FAILED")
+        self.assertEqual(self.api.sent, [])
+
+    async def test_explicit_ceiling_does_not_start_a_managed_session(self):
+        with patch.object(OA, "enabled", return_value=False):
+            status, body = await self.design(openai_max_cents=80)
+        self.assertGreaterEqual(status, 400, body)
+        with self.route("anthropic"), patch.object(OA, "enabled", return_value=True):
+            status, body = await self.design(openai_max_cents=80)
+        self.assertGreaterEqual(status, 400, body)
+        self.assertEqual(self.table.rows, {})
+        self.assertEqual(self.api.sent, [])
+
+    async def test_explicit_ceiling_also_blocks_handoff_at_start(self):
+        with patch.object(OA, "enabled", return_value=True), patch.object(
+                OD, "request", side_effect=OA.Unavailable("unavailable")):
+            status, body = await self.design(openai_max_cents=80)
+        self.assertGreaterEqual(status, 400, body)
+        self.assertEqual(self.table.rows[fixture.JOB]["error_code"], "DESIGNER_START_FAILED")
         self.assertEqual(self.api.sent, [])
 
     async def test_managed_comparison_cannot_raise_its_first_hold(self):

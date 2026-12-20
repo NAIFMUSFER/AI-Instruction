@@ -297,6 +297,22 @@ class SiteFeaturesIn3D(unittest.TestCase):
         self.assertEqual(court[2], "paving")
         self.assertFalse(any(name.startswith(("SITE|green|", "SITE|pool|")) for name in got))
 
+    def test_dock_aprons_are_paved_and_keep_their_original_footprint(self):
+        site = {"w": 34, "d": 45, "features": [
+            {"id": "dk1", "kind": "dock", "rect": [1, 24, 4, 3]},
+            {"id": "dk2", "type": "loading_dock", "name": "رصيف بجوار المواقف", "rect": [8, 24, 4, 3]},
+            {"id": "dk3", "role": "رصيف التحميل", "rect": [15, 24, 4, 3]}]}
+        model = building(site)
+        plan, _, omitted = S.survey(model["site"])
+        self.assertFalse(omitted)
+        self.assertFalse(S.parking(model["site"]))
+        self.assertEqual([f["kind"] for f in plan], ["paving"] * 3)
+        _, doc = compile_gltf(model)
+        got = boxes(doc)
+        for item in site["features"]:
+            key = "SITE|paving|{}|0".format(item["id"])
+            self.assertEqual(plan_rect(got[key]), item["rect"])
+
     def test_site_omission_notes_describe_only_their_own_reason(self):
         site = {"w": 20, "d": 25, "features": [
             {"kind": "pool", "name": "مسبح بعيد", "rect": [19, 20, 4, 3]},

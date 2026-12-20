@@ -353,13 +353,8 @@ let plotRules=null,briefReader=null;
 // «صور تخيلية»: AI photoreal stills of the 3D view (ui/photoreal.mjs), apart from the engineering files.
 let renders=null,photorealBar=null;
 const photoreal=(host,source,revisionId)=>(photorealBar=attachPhotoreal(host,{projectId:()=>projectId,revisionId,source,gallery:renders,switchSource:captureSource(revisionId)}));
-// Live 2026-11-30: the album and the single stills of the owner's approved designer
-// villa came from the designer's model (windows as flat blue patches, no doors)
-// while its approved ACS model has wooden doors and framed windows. An approved
-// version with both models captures from the approved one unless the owner chose
-// «الالتقاط من: مجسّم المصمم» (kept for that version). The 3D view still opens on
-// the designer's model first (audit UX3D-01: walking, AR/VR); a capture asked
-// there opens the approved model first (ui/photoreal.mjs).
+// Prefer approved geometry for photos. The interactive walk still opens
+// on the designer model. Respect an explicit camera source per revision.
 const captureChoice=new Map(),approvedMissing=new Set();
 function captureSource(revisionId){
   const origin=designOrigin(state);
@@ -389,14 +384,8 @@ async function openForCapture(source,origin,revisionId){
 const poolOf=revisionId=>revisionId&&revisionId===state?.revision_id&&Array.isArray(packet?.projections)
   ?packet.projections.some(p=>siteFeatures(p?.site).some(f=>f.kind==='pool')):null;
 function el(tag, text, parent, cls) { const n=document.createElement(tag);if(text!==null)n.textContent=text;if(cls)n.className=cls;if(parent)parent.append(n);return n; }
-// QA 2026-11-29 (iPhone, 393 px): every message went to #cwStatus at the top of the
-// page, usually scrolled away, so a refused tap seemed to do nothing. An error is
-// also shown where the owner is: a banner fixed near the bottom of the screen
-// (#cwToast, role=alert, with a close button) that stays until closed or replaced.
-// Any other message shows there only while the status line is out of view, and
-// hides itself. The banner never covers a control: while it is open the page keeps
-// room under its last buttons, and moves up by what the banner would cover.
-// toast: false keeps a message (a poll's repeat) in the status line only.
+// On phones #cwStatus may be offscreen. Keep errors until dismissed,
+// reserve room below the controls and suppress toast repeats on polls.
 let toastTimer=0,toastReturn=null;
 function status(text, bad=false, {toast=null,submitter}={}) {
   const line=$('cwStatus');line.textContent=text;line.classList.toggle('bad',bad);line.setAttribute('role',bad?'alert':'status');
@@ -517,20 +506,14 @@ function beginJob(id,saved=null,read=!!saved?.read,design=!!saved?.design,kind=J
   progressPhase(saved?'CHECKING':'SUBMITTING');progressTimer=setInterval(progressTick,1000);
   syncRunning();
 }
-// Launch test 2026-12-02: on a phone, after confirming a full design, the progress
-// card was above the screen: its smooth scroll was cut short by the scroll that keeps
-// controls clear of the banner. It comes into view at once, and again after the
-// start's message, so the card is what the owner sees.
+// Reposition after the toast moves the page, without a competing smooth scroll.
 function revealProgress(){
   const card=$('cwJobProgress');if(!card||card.hidden)return;
   const r=card.getBoundingClientRect();
   if(r.height&&(r.top<0||r.bottom>innerHeight))card.scrollIntoView?.({block:r.height>innerHeight*.8?'start':'center',behavior:'auto'});
 }
 function stopProgress(){clearInterval(progressTimer);progressTimer=null;progressState=null;if($('cwJobProgress'))$('cwJobProgress').hidden=true;syncRunning();}
-// Launch test 2026-12-02: a device that opened the project while its design ran
-// offered step ٢'s paid quick alternatives and said «لا يوجد مخطط بعد» in step ٣.
-// While a job runs, step ٢ says so instead of offering another paid run, and an
-// empty step ٣ says its review comes when the job is done.
+// Reopening a running design must not offer a second paid start.
 function syncRunning(){
   if(!root)return;
   const running=!!progressState,design=progressState?.design===true||progressState?.kind==='design';
@@ -568,27 +551,35 @@ function setBusy(on) { busy=on;root.setAttribute('aria-busy',String(on));$('cwRe
 // why. The reason stands beside it while this project's job runs.
 const NEW_PROJECT_WAIT='يتاح إنشاء مشروع جديد بعد انتهاء العمل الجاري في هذا المشروع. يكمل العمل وإن غادرت الصفحة، ويمكنك الآن فتح مشروع آخر من قائمة «المشروع».';
 function syncNewProjectWhy(){const why=$('cwNewProjectWhy');if(!why)return;why.textContent=pendingJob?NEW_PROJECT_WAIT:'';why.hidden=!pendingJob;}
-// Audit 2026-11-29: one page open asked for the same 370 KB state three times
-// (this module, «تحديث», the locks panel), 1.3-3.8 s each on a 0.5-CPU server, so
-// a phone waited 7 s on 4G. A state read is shared for 3 s by everyone who asks,
-// under its asked and its answered revision; any other action clears it first.
+// Share pending reads until they settle, then reuse a result for 3 s.
+// A busy response may be retried once by the shared reader, never by a writer.
 const STATE_TTL_MS=3000,stateReads=new Map();let stateGeneration=0;
 function sharedState(body){
   const now=Date.now();
   for(const [key,entry] of stateReads)if(now-entry.at>STATE_TTL_MS)stateReads.delete(key);
-  const key=projectId+'|'+(body.revision_id||'head'),hit=stateReads.get(key);
+  const scope=()=>[window.ACS?.authSession?.user?.id,projectId,window.ACS?.projectId].join('|')+'|';
+  const owner=scope(),key=owner+(body.revision_id||'head'),hit=stateReads.get(key);
   if(hit)return hit.promise;
   const generation=stateGeneration;
-  const promise=fetchApi(body,false).then(data=>{
-    const rid=data?.revision_id;   // never kept once a change was sent meanwhile
-    if(generation===stateGeneration&&typeof rid==='string'&&rid){
-      const kept={at:Date.now(),promise:Promise.resolve(data)};
-      stateReads.set(projectId+'|'+rid,kept);
-      if(data.head===rid)stateReads.set(projectId+'|head',kept);   // the head asked for without its id
+  const current=()=>generation===stateGeneration&&scope()===owner;
+  const promise=fetchApi(body,false).catch(async e=>{
+    if(e?.code!=='STATE_BUSY'||!current())throw e;
+    await new Promise(resolve=>setTimeout(resolve,600+Math.random()*1400));
+    if(!current())throw e;
+    return fetchApi(body,false);
+  }).then(data=>{
+    if(owner!==scope())throw new Error('تغيّر المشروع أو الحساب. افتح المشروع من جديد.');
+    if(current()){
+      const kept={at:Date.now(),promise:Promise.resolve(data)},rid=data?.revision_id;
+      stateReads.set(key,kept);
+      if(typeof rid==='string'&&rid){
+        stateReads.set(owner+rid,kept);
+        if(data.head===rid)stateReads.set(owner+'head',kept);
+      }
     }
     return data;
   });
-  stateReads.set(key,{at:now,promise});
+  stateReads.set(key,{at:Infinity,promise});
   promise.catch(()=>{if(stateReads.get(key)?.promise===promise)stateReads.delete(key);});
   return promise;
 }
@@ -621,13 +612,8 @@ if(typeof window!=='undefined'){
     ?sharedState({action:'state',...(body?.revision_id?{revision_id:body.revision_id}:{})}):null;
   window.ACS_WORKSPACE_STATE_DROP=dropSharedState;
 }
-// A workspace job runs on the server with the access token it starts with (the
-// server holds no service key), for up to its 30-minute worker deadline. Live
-// 2026-12-02 a chat edit started with minutes left on an hour-old token: the
-// token ended mid-job and the job failed. Every request that starts a job goes
-// with a token that outlives it, renewed first when less than 35 minutes are
-// left; the server refuses one that does not (SESSION_REFRESH_REQUIRED), and the
-// page then renews and sends the same start once more (nothing started).
+// Workers have no service key and may run 30 min. Renew before launch,
+// and once more if the server explicitly refuses an expiring token.
 const JOB_STARTS=new Set(['generate','chat_edit','read_brief','resume','design']);
 const JOB_TOKEN_MIN_S=35*60;
 async function fetchApi(body, commands=false, renewed=false) {
@@ -1393,8 +1379,8 @@ const SITE_STRUCTURE=/canopy|pergola|awning|screen|barrier|seating|مظلة|حا
 export function siteFeatures(site){
   const out=[],text=v=>typeof v==='string'?v.slice(0,60):'';
   const rect=r=>Array.isArray(r)&&r.length===4&&r.every(Number.isFinite)&&r[2]>0&&r[3]>0?r:null;
-  // Keep in step with acs_site_features._kind. A caption can name a
-  // destination («ممشى المسبح») without changing the feature's own kind.
+  // Mirror acs_site_features._kind. A caption can name a
+  // destination without changing a surface.
   const deck=/deck|terrace|patio|(?:^|[^م])سطح|تراس/,paving=/path|paving|walk|ممر|ممشى|park|موقف|drop[ _-]?off|playground|driveway/;
   const unsupported=/fountain|tank|cistern|نافور|نوافير|خزان/;
   const kindOf=(f,fallback)=>{
@@ -1406,7 +1392,7 @@ export function siteFeatures(site){
       if(/step|stair|درج/.test(own))return 'steps';
       if(unsupported.test(own)||SITE_STRUCTURE.test(own))return 'undrawn';
       if(deck.test(own))return 'deck';
-      if(paving.test(own)||/^(?:truck|vehicle|traffic|drive|car|service|fire|loading)[ _-]?lanes?$/.test(own.trim()))return 'paving';
+      if(paving.test(own)||/^(?:(?:truck|vehicle|traffic|drive|car|service|fire|loading)[ _-]?lanes?|(?:loading[ _-]?)?docks?|رصيف (?:ال)?تحميل)$/.test(own.trim()))return 'paving';
       if(/garden|green|lawn|grass|planting|حديق|عشب|زرع/.test(own))return 'green';
       if(/pool|مسبح/.test(own))return 'pool';
     }
@@ -1894,6 +1880,7 @@ async function showDesignerModel3D(job,origin=null){
     try{bytes=bytes64(d.data_base64);}
     catch(cause){throw Object.assign(new Error('تعذّرت قراءة ملف مجسّم المصمم. أعد تحميله بزر إعادة المحاولة.'),{code:'DESIGNER_MODEL_UNREADABLE',cause});}
     dispose=await showDesignerModel(host,bytes,{isCurrent:current,building,stillName,
+      revisionBrief:origin?.direct?state?.brief:null,
       tools:{key:revisionId,city:state?.brief_program?.city,notes:text=>carryNotes(text),download:sealed?()=>run(()=>exportFile('model')):null},
       onFailure:message=>{if(current())status(message,true);},
       onContextLost:message=>{if(current()){status(message,true);recover(message);}}});
@@ -2649,7 +2636,7 @@ async function exportFile(format, display=false, allLevels=false){
   let file=await fetchFile(display&&legacyLayoutRead.has(revisionId)?'legacy':null);
   if(!file)return;
   const {data,bytes}=file;
-  if(studio&&await memberStudio.approved({bytes,receipt:data.receipt,revisionId,building,version:packet.revision.version,current,retry:()=>runFree(()=>exportFile('gltf',true))}))return;
+  if(studio&&await memberStudio.approved({bytes,receipt:data.receipt,revisionId,building,revisionBrief:state?.brief,version:packet.revision.version,current,retry:()=>runFree(()=>exportFile('gltf',true))}))return;
   if(display){
     const host=$('cwViewer');host.hidden=false;
     // planNorthDeg: the sheets' north (round 5), for the marker in the views from above;

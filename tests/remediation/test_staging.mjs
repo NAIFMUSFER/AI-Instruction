@@ -2,7 +2,7 @@
 // builder draws for it. Pure Node: no browser, no network, a model written here.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {STAGING_PLAN_VERSION,stageBuilding,stageRoom,spaceKind,isIndustrial,givenKind,roomsOfModel} from '../../public/app/render/staging-plan.mjs';
+import {Plan,footprint,STAGING_PLAN_VERSION,stageBuilding,stageRoom,spaceKind,isIndustrial,givenKind,roomsOfModel} from '../../public/app/render/staging-plan.mjs';
 import {STAGING_VERSION,createStaging} from '../../public/app/render/staging.mjs';
 
 const door=(edge,offset,width=.9)=>({edge,offset,width});
@@ -81,6 +81,153 @@ assert.ok(older.items.length&&older.items.every(i=>i.soft&&(i.ceiling||i.wall||i
 const quarter=i=>Math.abs(Math.sin(i.rot||0))>.7,square=i=>Math.abs(Math.sin(2*(i.rot||0)))<1e-6;
 const foot=i=>{const hx=(quarter(i)?i.d:i.w)/2,hz=(quarter(i)?i.w:i.d)/2;return[i.x-hx,i.z-hz,i.x+hx,i.z+hz];};
 const cross=(a,b,gap=.01)=>a[0]<b[2]-gap&&b[0]<a[2]-gap&&a[1]<b[3]-gap&&b[1]<a[3]-gap;
+// Small homes: test the body of each chair, front access and the first full
+// step through the door. Rugs, lights and curtains remain non-blocking.
+{
+  const solids=items=>items.filter(i=>!i.soft&&!i.wall&&!i.ceiling&&i.w&&i.d);
+  const testRoom=(role,w,d,doors,name='')=>{
+    const r={role,w,d,doors,name},p=new Plan(r),{items}=stageRoom(r,{buildingType:'villa'});
+    const seen=[];
+    for(const item of solids(items)){
+      const b=footprint(item);
+      assert.ok(p.inside(b)&&!p.keep.some(k=>cross(k,b,.0001)),role+': '+item.kind+' stays clear of the entry');
+      assert.ok(!seen.some(other=>cross(other,b,.0001)),role+': '+item.kind+' has its own footprint');
+      seen.push(b);
+    }
+    return items;
+  };
+  for(const role of ['bathroom','powder_room'])for(const [w,d]of [[1.45,1.7],[1.8,2.2],[2.2,2.5],[2.8,3.2]])
+    for(const edge of ['N','W','E','S']){
+      const items=testRoom(role,w,d,[door(edge,.55,.8)]);
+      for(const kind of ['wc','vanity']){
+        const fixture=items.find(i=>i.kind===kind);
+        assert.ok(fixture,role+' '+w+' × '+d+' includes '+kind);
+        const {x,z,w:width,d:depth,rot}=fixture;
+        const front=footprint({x:x+Math.sin(rot)*(depth/2+.25),z:z+Math.cos(rot)*(depth/2+.25),w:Math.min(.6,width),d:.5,rot});
+        assert.ok(!solids(items).some(i=>cross(front,footprint(i),.0001)),kind+' can be approached');
+      }
+      if(role==='powder_room')assert.ok(!items.some(i=>['shower','bathtub'].includes(i.kind)));
+      else if(w>=2.2)assert.ok(items.some(i=>i.kind==='shower'&&i.walls.includes(i.entry)));
+    }
+  for(const [w,d]of [[2.4,2.4],[2.4,3.2],[3.2,2.4],[4.6,4.2]]){
+    const items=testRoom('dining',w,d,[door('N',.55,.8)]);
+    const table=items.find(i=>i.kind==='dining_table'),chairs=items.filter(i=>i.kind==='chair');
+    assert.ok(table&&chairs.length>=2&&chairs.every(i=>!i.soft),'a usable set in '+w+' × '+d);
+    assert.ok(items.some(i=>i.kind==='pendant'&&i.x===table.x&&i.z===table.z));
+  }
+  const compact=testRoom('office',2,2.5,[door('N',.55,.8)]);
+  assert.ok(solids(compact).some(i=>i.kind==='office_chair'));
+  assert.ok(testRoom('office',2,2,[door('N',1,.8)]).some(i=>i.kind==='desk'&&i.standing));
+  assert.ok(testRoom('bedroom',2.2,2.6,[door('N',1.1,.8)]).some(i=>i.kind==='bed'&&i.single));
+  const boxRoom=testRoom('maid_room',3,3,[door('N',1.5),door('S',1.5,.8)]);
+  assert.ok(boxRoom.some(i=>i.kind==='bed'&&i.single&&i.w>=.8&&i.d===2));
+  const beds=testRoom('bedroom',4,4.2,[door('S',1)],'غرفة نوم بسريرين').filter(i=>i.kind==='bed');
+  assert.ok(beds.length===2&&beds.every(i=>i.single)&&Math.hypot(beds[0].x-beds[1].x,beds[0].z-beds[1].z)>=1.8);
+  for(const role of ['guest_room','hotel_room']){
+    const hotel=testRoom(role,5,5,[door('S',1)],'غرفة نوم بسريرين');
+    assert.equal(hotel.filter(i=>i.kind==='bed'&&i.single).length,2);
+  }
+  const given={kind:'bed',x:1.4,z:1.8,w:1,d:2,h:.7,rot:45};
+  const furnished=stageRoom({role:'bedroom',name:'غرفة نوم بسريرين',w:4,d:4,objects:[given]}).items.filter(i=>i.kind==='bed');
+  assert.ok(furnished.length===1&&furnished[0].given&&furnished[0].rot===-Math.PI/4);
+  assert.ok(Math.abs(footprint(furnished[0])[0]-(1.4-1.5/Math.sqrt(2)))<1e-6,'rotated bounds');
+  // A 56 cm wide visitor must be able to walk from one door to the other.
+  for(const role of ['living','dining','bedroom','office','kitchen']){
+    const pieces=solids(testRoom(role,3.2,3.8,[door('N',1.6),door('S',1.6)])).map(footprint);
+    assert.ok(pieces.length);
+    const stack=[[16,5]],seen=new Set();
+    while(stack.length){
+      const [x,z]=stack.pop(),key=x*100+z;
+      if(x<4||z<4||x>28||z>34||seen.has(key))continue;
+      if(pieces.some(b=>cross([x/10-.28,z/10-.28,x/10+.28,z/10+.28],b,.0001)))continue;
+      seen.add(key);stack.push([x+1,z],[x-1,z],[x,z+1],[x,z-1]);
+    }
+    assert.ok(seen.has(1633),'unbroken path through '+role);
+  }
+}
+// A majlis with a dining link and two entries needs a usable coffee
+// table by the seating even when the centre is reserved for circulation.
+{
+  const majlis={role:'majlis',w:6.2,d:5.2,doors:[door('S',3.1,1.2),door('N',5.35),door('E',1.2)],
+    windows:[win('W',2.6,2),win('S',1.4,1.2),win('S',4.9,1.2)]};
+  const {items}=stageRoom(majlis,{buildingType:'villa'});
+  const tables=items.filter(i=>i.kind==='coffee');
+  assert.equal(tables.length,1);
+  const seats=items.filter(i=>i.kind==='majlis').map(i=>footprint(i));
+  const top=footprint(tables[0]), clear=new Plan(majlis).keep;
+  assert.ok(seats.length>=3&&!seats.some(b=>cross(b,top,.0001)));
+  assert.ok(!clear.some(b=>cross(b,top,.0001)),'doorways stay open');
+  assert.ok(!cross([2.75,2.25,3.45,4.7],top)&&!cross([2.75,2.25,6.05,2.95],top),'centre passage stays open');
+}
+// The version's actual interview rows drive the preview. Plural names,
+// unnamed rooms or a request from a different revision do not supply counts.
+{
+  const {confirmedChildBeds,familySize,householdInterview}=await import('../../public/app/core/household.mjs');
+  const {decide}=await import('../../public/app/core/brief-decisions.mjs');
+  const {approvedStaging,designerStaging}=await import('../../public/app/ui/approved-viewer.mjs');
+  const base='فيلا في الرياض على أرض ٢٠×٢٥ م، أنا وزوجتي وولدين وبنت';
+  function choices(text,boys,girls,index){
+    const household=familySize([2,boys,girls]);
+    const options=householdInterview(text,new Map(),0,true).questions({household}).find(q=>q.id==='children').options;
+    return decide(decide(text,'household',household),'children',options[index][0]);
+  }
+  const brief=choices(base,2,1,1),childBeds=confirmedChildBeds(brief);
+  assert.deepEqual(childBeds,{mode:'groups',boys:2,girls:1});
+  for(const s of [base,brief.replace('5 من أفراد','4 من أفراد'),brief.replace('وولدين وبنت','وبنت'),brief+'\n'+brief,brief.replace('سرير لكل طفل','')])
+    assert.equal(confirmedChildBeds(s),null,'a partial, conflicting or duplicate answer is not a bed count');
+  assert.deepEqual(confirmedChildBeds(brief.replace(/[0-9]/g,d=>'٠١٢٣٤٥٦٧٨٩'[d])),childBeds);
+  const home={meta:{type:'villa'},levels:[{index:0,template:'G'}],floors:{G:{rooms:[
+    room('a','غرفة نوم الولدين','bedroom',[0,0,3.6,4.4],[door('W',2.2),door('E',2.2)]),
+    room('b','غرفة نوم البنت','bedroom',[0,4.4,4.5,4.5],[door('W',1)]),
+    room('c','غرفة نوم الوالدين','bedroom',[4.5,4.4,4.5,4.5],[door('S',1)]),
+    room('d','حمام الأولاد','bathroom',[3.6,0,2.3,4.4],[door('W',2.2)])
+  ]}}};
+  const stored=JSON.stringify(home),find=(s,id)=>s.rooms.find(r=>r.room.roomId===id);
+  const beds=(s,id)=>find(s,id)?.items.filter(i=>i.kind==='bed')||[];
+  const defaults=stageBuilding(home);
+  assert.equal(beds(defaults,'a').length,1);
+  for(const render of [stageBuilding,designerStaging,approvedStaging]){
+    const model=render(home,{childBeds});
+    assert.equal(beds(model,'a').length,2);
+    assert.equal(beds(model,'b').length,1);
+    assert.ok([...beds(model,'a'),...beds(model,'b')].every(i=>i.single&&i.w===1&&i.d===2));
+    assert.ok(!beds(model,'c')[0].single);
+    assert.equal(beds(model,'d').length,0);
+    const plan=new Plan(find(model,'a').room);
+    for(const piece of find(model,'a').items.filter(i=>!i.soft&&!i.wall&&!i.ceiling)){
+      const body=footprint(piece);
+      assert.ok(plan.free(body),'own footprint and clear of both doors');
+      assert.ok(!cross(body,[0,1.85,3.6,2.55]),'70 cm aisle to the bathroom');
+      plan.solid.push(body);
+    }
+    assert.equal(JSON.stringify(home),stored,'no furniture written into the source model');
+  }
+  const copy=structuredClone(home),[boys,girls]=copy.floors.G.rooms;
+  boys.name='غرفة نوم الأولاد';girls.name='غرفة نوم البنات';
+  assert.deepEqual(['a','b'].map(id=>beds(stageBuilding(copy,{childBeds}),id).length),[2,1]);
+  const switched=confirmedChildBeds(choices('فيلا',1,2,1));
+  assert.deepEqual(['a','b'].map(id=>beds(stageBuilding(copy,{childBeds:switched}),id).length),[1,2]);
+  assert.equal(beds(stageBuilding(copy,{childBeds,lightsOnly:true}),'a').length,0);
+  copy.floors.G.rooms.push({...boys,id:'e',rect:[10,0,4,4]});
+  assert.equal(beds(stageBuilding(copy,{childBeds}),'a').length,1,'do not duplicate a shared assignment across two rooms');
+  const separate=confirmedChildBeds(choices('فيلا',2,1,0));
+  for(const id of ['a','b','e'])assert.ok(beds(stageBuilding(copy,{childBeds:separate}),id)[0].single);
+  copy.floors.G.rooms.pop();
+  boys.objects=[{kind:'bed',x:1.2,z:1.3,w:1.6,d:2}];
+  const source=beds(stageBuilding(copy,{childBeds}),'a');
+  assert.equal(source.length,1);assert.ok(source[0].given&&source[0].w===1.6);
+  assert.ok(!find(approvedStaging(copy,{childBeds}),'a'),'a supplied room stays part of the approved file only');
+  boys.objects=[{kind:'custom_bunk'}];
+  assert.equal(beds(stageBuilding(copy,{childBeds}),'a').length,0,'unrecognised supplied furniture is not overwritten');
+  delete boys.objects;
+  boys.name='غرفة نوم الأطفال';
+  const together=confirmedChildBeds(choices('فيلا',1,1,1));
+  assert.equal(beds(stageBuilding(copy,{childBeds:together}),'a').length,2);
+  boys.name='غرفة نوم الأولاد';boys.rect=[0,0,2.1,3.2];boys.doors=[door('S',1.2)];
+  const tight=stageBuilding(copy,{childBeds});
+  assert.ok(find(tight,'a').bedShortfall&&beds(tight,'a').every(i=>i.single));
+  const preview=createStaging(tight);assert.match(preview.bedNote,/تعذّر عرض/);preview.dispose();
+}
 const STACKED=new Set(['tv','tv_stand','mirror','art','table']);   // stand on, hang over or tuck under another piece
 let solids=0;
 for(const{room:r,items}of plan.rooms){
@@ -297,7 +444,7 @@ for(const name of['render/staging-plan.mjs','render/staging.mjs']){
 const approvedAt=viewerSource.indexOf('export async function showApprovedGLTF'),approvedViewer=viewerSource.slice(approvedAt,viewerSource.indexOf('\n}\n',approvedAt)+2);
 assert.ok(approvedViewer.length>20000&&/\n  container\.acsViewer=telemetry;/.test(approvedViewer),'the approved model\'s viewer is read whole');
 assert.ok(!/stageBuilding|designerStaging\(|PQ_DESIGNER_STAGING/.test(approvedViewer),'the approved model\'s viewer stages by its own rule (approvedStaging), under its own name');
-assert.match(approvedViewer,/set=approvedStaging\(building,\{floorAt,ceilingAt,built:\[built\.min\.x,built\.min\.z,built\.max\.x,built\.max\.z\]\}\);/,'its rooms only, each on the file\'s floor and under its ceiling');
+assert.match(approvedViewer,/set=approvedStaging\(building,\{floorAt,ceilingAt,childBeds:confirmedChildBeds\(options\.revisionBrief\),built:\[built\.min\.x,built\.min\.z,built\.max\.x,built\.max\.z\]\}\);/,'its rooms only, each on the file\'s floor and under its ceiling');
 assert.match(approvedViewer,/made=createStaging\(set,\{seed:seedOf\(building\?\.meta\?\.name\|\|''\),detail,clippingPlanes:clipPlanes,name:'PQ_APPROVED_STAGING',models\}\);/,'cut with the approved model\'s own clipping plane');
 assert.match(approvedViewer,/if\(typeof options\.loadBuilding==='function'\)requestAnimationFrame\(\(\)=>requestAnimationFrame\(\(\)=>\{\n\s*if\(disposed\|\|lost\|\|!current\(\)\)return;\n\s*Promise\.resolve\(\)\.then\(\(\)=>options\.loadBuilding\(\)\)/,'the version\'s model is asked for only after the first frames: the model never waits on it');
 assert.equal((approvedViewer.match(/options\.loadBuilding\(/g)||[]).length,1,'and called nowhere else');

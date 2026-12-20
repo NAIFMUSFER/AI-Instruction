@@ -13,12 +13,13 @@ const end=source.indexOf('async function fetchApi(');
 assert.ok(start>0&&end>start,'the shared state reader is found');
 const code=source.slice(start,end);
 
-function page(){
+function page(refusals=[]){
   const calls=[];let clock=1000;const gates=[];
   const window={ACS:{projectId:'P1'}};
-  const context=vm.createContext({window,Map,Promise,Object,
-    Date:{now:()=>clock},
+  const context=vm.createContext({window,Map,Promise,Object,journey:()=>{},
+    Date:{now:()=>clock},setTimeout:fn=>gates.push(fn),
     fetchApi:(body,commands)=>{calls.push([body.action,body.revision_id||null,commands]);
+      if(refusals.length)return Promise.reject(Object.assign(new Error('refused'),{code:refusals.shift()}));
       return new Promise(resolve=>gates.push(()=>resolve(body.action==='state'?{revision_id:body.revision_id||'R9',head:'R9'}:{ok:true})));},
   });
   vm.runInContext('let projectId="P1";'+code+';globalThis.api=api;',context);
@@ -58,6 +59,39 @@ function page(){
   t.window.ACS.projectId='P2';
   assert.equal(t.window.ACS_WORKSPACE_STATE({action:'state'}),null,'another project falls back to its own read');
   console.log('PASS: a read that crossed a change is not reused, and another project is never served this one');
+}
+{
+  const t=page(['STATE_BUSY']);
+  const first=t.context.api({action:'state'});
+  t.tick(16000);
+  const second=t.window.ACS_WORKSPACE_STATE({action:'state'});
+  assert.equal(t.calls.length,1,'expiry starts at completion even when opening a project takes over 3s');
+  await t.flush();await t.flush();await t.flush();
+  assert.deepEqual((await Promise.all([first,second])).map(o=>o.head),['R9','R9']);
+  assert.equal(t.calls.length,2,'one shared retry for the whole page');
+  const busy=page(['STATE_BUSY','STATE_BUSY']);
+  const failed=assert.rejects(busy.context.api({action:'state'}),{code:'STATE_BUSY'});
+  await busy.flush();await busy.flush();await failed;
+  assert.equal(busy.calls.length,2);
+  const denied=page(['PROJECT_ACCESS_DENIED']);
+  await assert.rejects(denied.context.api({action:'state'}),{code:'PROJECT_ACCESS_DENIED'});
+  assert.equal(denied.calls.length,1);
+  console.log('PASS: slow state reads coalesce, only a busy read is retried, at most once');
+}
+{
+  const t=page(['STATE_BUSY']);
+  const failed=assert.rejects(t.context.api({action:'state'}),{code:'STATE_BUSY'});
+  await t.flush();
+  t.window.ACS.authSession={user:{id:'another'}};
+  await t.flush();await failed;
+  assert.equal(t.calls.length,1,'no retry after account switch');
+  const old=assert.rejects(t.context.api({action:'state'}));
+  t.window.ACS.projectId='P2';
+  await t.flush();await old;
+  const w=page(['STATE_BUSY']);
+  await assert.rejects(w.context.api({action:'design'}),{code:'STATE_BUSY'});
+  assert.equal(w.calls.length,1,'no retry for a paid request');
+  console.log('PASS: a delayed answer cannot cross accounts or projects, writes are never repeated');
 }
 {
   // CI 2026-11-29: a lock is sent by the locks panel itself, not through api();
