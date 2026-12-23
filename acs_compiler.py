@@ -340,7 +340,9 @@ class Builder:
                      fkey, room_id, edge, opening, opening_index):
         """وجهان متقابلان لباب واحد؛ لا نحذف سجلاً من النموذج الأصلي.
 
-        التطابق هنا في المركز والأبعاد والدلالة الأصلية بلا تقريب إحداثيات.
+        التطابق هنا في المركز والأبعاد والدلالة الأصلية. الإحداثيات تُقارن بالميكرون: باب واحد
+        محسوب من غرفتيه يختلف في الخانة السادسة عشرة، فكان يُرسم مرتين في نماذج محفوظة.
+        و«to» في كل وجه يسمّي الغرفة الأخرى، فليس فرقًا بين البابين.
         لا نجمع ألواناً أو مواد أو اتجاهات فتح مختلفة، ولا سجلات الحافة نفسها.
         تبقى هويتا المصدر في extras للجزء المشترك.
         """
@@ -348,9 +350,10 @@ class Builder:
             return
         p, n, u, i = box(cx, cy, cz, ex, ey, ez)
         semantics = json.dumps({k: v for k, v in opening.items()
-                                if k not in ('id', 'edge', 'offset', 'width', 'height')},
+                                if k not in ('id', 'edge', 'offset', 'width', 'height', 'to')},
                                sort_keys=True, ensure_ascii=False)
-        key = (fkey, cx, cy, cz, ex, ey, ez, mat, semantics)
+        centre, size = (tuple(round(float(v), 6) for v in row) for row in ((cx, cy, cz), (ex, ey, ez)))
+        key = (fkey, centre, size, mat, semantics)
         source = {'node_name': name, 'room_id': room_id,
                   'opening_index': opening_index, 'edge': edge}
         if 'id' in opening:

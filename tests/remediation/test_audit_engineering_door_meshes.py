@@ -127,15 +127,22 @@ class SharedDoorMeshes(unittest.TestCase):
                 rooms(m)[1]["doors"][0][key] = value
                 self.assertEqual(len(doors(render(m))), 2)
 
-    def test_dimensions_differing_below_float32_resolution_are_preserved(self):
+    def test_one_door_reckoned_from_its_two_rooms_is_one_leaf(self):
+        # Night review 2026-12-23: saved designs drew up to 50 doors twice, the same leaf in the
+        # same place, because 3.45 + 1.1 and 2.05 + 2.5 differ in the sixteenth figure.
         m = model()
         rooms(m)[1]["doors"][0]["width"] += 1e-10
-        self.assertEqual(len(doors(render(m))), 2)
-
-    def test_distinct_centers_with_identical_written_vertices_are_preserved(self):
+        self.assertEqual(len(doors(render(m))), 1)
         m = model()
         rooms(m)[1]["rect"][0] += 1e-15
-        self.assertEqual(len(doors(render(m))), 2)
+        self.assertEqual(len(doors(render(m))), 1)
+
+    def test_each_side_naming_the_other_room_is_still_one_door(self):
+        m = model()
+        left, right = rooms(m)[:2]
+        left["doors"][0]["to"], right["doors"][0]["to"] = right["id"], left["id"]
+        leaf, = doors(render(m))
+        self.assertEqual({s["room_id"] for s in leaf["extras"]["acs_opening_sources"]}, {left["id"], right["id"]})
 
     def test_same_face_records_are_not_silently_deleted(self):
         m = model()
@@ -213,10 +220,10 @@ def mutations():
         ('distinct room sources', "first['room_id'] != room_id", 'True'),
         ('optional legacy identity', "if 'id' in opening:", 'if True:'),
         ('positive leaf', 'if ex <= 0 or ey <= 0 or ez <= 0:', 'if False:'),
-        ('floor identity', '(fkey, cx, cy, cz, ex, ey, ez, mat, semantics)', '(cx, cy, cz, ex, ey, ez, mat, semantics)'),
-        ('exact dimensions', '(fkey, cx, cy, cz, ex, ey, ez, mat, semantics)', '(fkey, cx, cy, cz, mat, semantics)'),
-        ('semantic distinctions', '(fkey, cx, cy, cz, ex, ey, ez, mat, semantics)', '(fkey, cx, cy, cz, ex, ey, ez, mat)'),
-        ('exact centers', '(fkey, cx, cy, cz, ex, ey, ez, mat, semantics)', '(fkey, p.tobytes(), ex, ey, ez, mat, semantics)'),
+        ('floor identity', '(fkey, centre, size, mat, semantics)', '(centre, size, mat, semantics)'),
+        ('same dimensions', '(fkey, centre, size, mat, semantics)', '(fkey, centre, mat, semantics)'),
+        ('semantic distinctions', '(fkey, centre, size, mat, semantics)', '(fkey, centre, size, mat)'),
+        ('to the micron', 'round(float(v), 6)', 'float(v)'),
     ]
     for name, old, new in cases:
         assert original.count(old) == 1, name
