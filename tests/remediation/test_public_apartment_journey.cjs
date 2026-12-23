@@ -216,7 +216,13 @@ async function runtime(page){
           entranceDoors.push({name:mesh.name,center:bounds.getCenter(new Vector3()).toArray(),size:bounds.getSize(new Vector3()).toArray()});
         }
       }
-      if(kind==='FURN')visibleRackSections=visible.filter(mesh=>/\|rack\d/.test(mesh.name)).length;
+      if(kind==='FURN'){
+        // A rack is on the screen as the model's own boxes or as the detailed racking drawn in
+        // their place (render/warehouse-kit.mjs): its posts and beams, when nothing above them is hidden.
+        visibleRackSections=visible.filter(mesh=>/\|rack\d/.test(mesh.name)).length;
+        let top=layer.meshes[0];while(top?.parent)top=top.parent;
+        top?.traverseVisible(o=>{if(o.isMesh&&/^PQ_WAREHOUSE\|F0\|(post|shelfpost|beam)$/.test(o.name))visibleRackSections+=o.isInstancedMesh?o.count:1;});
+      }
       if(!['WALL','WINDOW','DOOR','FLOOR'].includes(kind))continue;
       for(const mesh of visible){
         const floor=mesh.name.split('|')[1];floors.add(floor);mesh.updateWorldMatrix(true,false);
