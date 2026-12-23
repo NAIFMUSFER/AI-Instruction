@@ -263,9 +263,9 @@ export function villaWithUnits(text, total = null) {
 // Arabic number agreement: شقة واحدة، شقتان، 3 شقق، 11 شقة; دور واحد، دوران، 3 أدوار، 11 دورًا.
 const agree = (n, one, two, few, many, single) => n === 1 ? one : n === 2 ? two
   : (n % 100 >= 3 && n % 100 <= 10) ? n+' '+few : n % 100 >= 11 ? n+' '+many : n+' '+single;
-// `after`: the count follows a verb or a preposition («ذكرت شقتين»، «في دورين»).
-export const flatsWords = (n, after = false) => agree(n, 'شقة واحدة', after ? 'شقتين' : 'شقتان', 'شقق', 'شقة', 'شقة');
-export const floorsWords = (n, after = false) => agree(n, 'دور واحد', after ? 'دورين' : 'دوران', 'أدوار', 'دورًا', 'دور');
+// `after === true` (never a map index): the count follows a verb or a preposition («ذكرت شقتين»، «في دورين»).
+export const flatsWords = (n, after = false) => agree(n, 'شقة واحدة', after === true ? 'شقتين' : 'شقتان', 'شقق', 'شقة', 'شقة');
+export const floorsWords = (n, after = false) => agree(n, 'دور واحد', after === true ? 'دورين' : 'دوران', 'أدوار', 'دورًا', 'دور');
 export const stallsWords = n => agree(n, 'موقف واحد', 'موقفان', 'مواقف', 'موقفًا', 'موقف');
 /** «مسكن المالك وشقتان» / «الفيلا مقسومة 4 شقق» (acs_plot_rules.villa_units_text). */
 export const villaUnitsText = u => u.split ? 'الفيلا مقسومة '+flatsWords(u.flats)
