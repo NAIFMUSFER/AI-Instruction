@@ -247,6 +247,16 @@ async function verifyFirstStep(page,port,width){
  assert.equal(await generationCount(),before,'and calls no provider');
  await page.locator('[data-step="1"]').click();
  assert.equal(await first.isVisible(),false,'a project with a design does not start over');
+ // 2026-12-23, seen on the live site: opened from a project with a description, an empty project
+ // kept the ready designs hidden, because the box still held the other project's text.
+ const full=await page.locator('#cwProject').inputValue();
+ await newProject(page,'فارغ '+width);await first.waitFor({state:'visible'});
+ const empty=await page.locator('#cwProject').inputValue();
+ await page.locator('#cwProject').selectOption(full);
+ await page.waitForFunction(()=>document.querySelector('#cwStatus')?.textContent.trim()==='مشروعك جاهز.');
+ assert.equal(await first.isVisible(),false,'back in the project with a design');
+ await page.locator('#cwProject').selectOption(empty);await first.waitFor({state:'visible'});
+ assert.equal(await page.locator('#cwBrief').inputValue(),'','the empty project has no description of its own');
  console.log('PASS first step at '+width+'px: ready designs first, one press opens one, no provider call');
 }
 
