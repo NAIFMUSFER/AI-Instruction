@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { SECOND_STAIR_FROM, SECOND_STAIR_LINE, apartmentConfirmation, apartmentDoorPairs, apartmentFromBrief, apartmentFromRevision, apartmentSample } from '../../public/app/core/local-apartment.mjs';
+import { SECOND_STAIR_FROM, SECOND_STAIR_LINE, apartmentAsDrawn, apartmentConfirmation, apartmentDoorPairs, apartmentFromBrief, apartmentFromRevision, apartmentSample } from '../../public/app/core/local-apartment.mjs';
 import { unclearItems, unclearQuestion } from '../../public/app/core/brief-program.mjs';
 import { decide, reviewBrief } from '../../public/app/core/brief-decisions.mjs';
 import { stairConnections, validateStairReport } from '../../public/app/core/stairs.mjs';
@@ -74,9 +74,20 @@ const near=(a,b)=>Math.abs(a-b)<0.003;
 // Re-pinned (final audit 2026-12-11, AE-10): only the second assumption changed, saying the
 // lift's size is set with its supplier before the flats' walls are fixed. No room or opening
 // moved: the stored USDZ passes tools/build_guest_apartment_usdz.py --check unchanged.
+// Re-pinned (night audit 2026-12-23, B and D): the sample is drawn like every other plan of the
+// generator, with a guest way from the foyer to the dining room and the bay a 1.20 m stair needs.
+// A project saved before it is still read in its own layout: that geometry keeps the old pin.
 // Check both serializations. The original geometry pin must still match
 // after removing exactly the template qualifiers added to upper openings.
-assert.equal(createHash('sha256').update(original).digest('hex'),'fe1d2aecc1385735233cdc2e6b0faa8dcbcf6e8ced51b4bbea266e5c0c002f27');
+assert.equal(createHash('sha256').update(original).digest('hex'),'b7d1607058112618d0c375237c3e4100af9b1f2666caf7b8973c3020c91108a0');
+const beforeAudit=(({layout,plot_given,...rest})=>rest)(sample.meta.acs_apartment);
+assert.equal(createHash('sha256').update(JSON.stringify(apartmentAsDrawn(beforeAudit,3.4))).digest('hex'),'fe1d2aecc1385735233cdc2e6b0faa8dcbcf6e8ced51b4bbea266e5c0c002f27');
+{
+  const saved=apartmentAsDrawn(beforeAudit,3.4), turned=apartmentFromRevision('خل المدخل من الشرق',saved);
+  assert.equal(turned.meta.acs_apartment.street_edge,'E','a project saved in the earlier layout is still revised');
+  saved.floors.level_1.rooms[3].rect[2]+=0.1;
+  assert.throws(()=>apartmentFromRevision('خل المدخل من الشرق',saved),/تعديلات يدوية/,'and a hand-moved wall in it is still seen');
+}
 function legacyOpeningNames(model) {
   const copy=structuredClone(model);
   for(const level of copy.levels.filter(l=>l.index>0)){
@@ -101,7 +112,7 @@ for(const model of [sample,apartmentSample({withSite:true}),exact]){
   upper.doors[0].id=upper.doors[0].id.slice('level_1_'.length);
   assert.throws(()=>apartmentFromRevision('خل المدخل من الشرق',partial),/تعديلات يدوية/);
 }
-assert.equal(createHash('sha256').update(JSON.stringify(legacyOpeningNames(sample))).digest('hex'),'7b6bc2ef9097b0e9165d27cdef97e88bdacc5fa77f77bd3acfceb093df91b29b',
+assert.equal(createHash('sha256').update(JSON.stringify(legacyOpeningNames(sample))).digest('hex'),'46f8be0c13d020c3303662f37e9812e67cfa4016f5c4e1b862232b9b3bdc1574',
   'the shipped sample and its prebuilt drawings/USDZ must retain their original source geometry');
 
 function outside(room,opening,step) {
@@ -245,17 +256,15 @@ function validate(model,w,d,n) {
 
 assert.equal(exact.meta.acs_apartment.source,'local_brief');
 assert.equal(sample.meta.acs_apartment.source,'synthetic_sample');
-// Requests use the new guest passage, including requests matching the demo's dimensions.
+// The ready sample is the plan a brief of the same size is drawn (night audit 2026-12-23, B): the
+// guest way from the foyer to the dining room is in both, on every floor and in both flats.
 for(const [key,floor] of Object.entries(exact.floors)){
-  const old=sample.floors[key].rooms;
-  assert.equal(floor.rooms.length,old.length+2);
+  assert.deepEqual(floor.rooms,sample.floors[key].rooms);
   for(const side of ['west','east']){
     const passage=floor.rooms.find(r=>r.id===side+'_guest_link');
     assert.deepEqual(passage.doors.map(d=>d.acs_door_pair.peer_room_id).sort(),
       ['dining','foyer','hall'].map(id=>side+'_'+id));
   }
-  for(const r of old.filter(r=>! /_(foyer|hall|kitchen|dining|laundry|bed1|bed2|master|bath|store)$/.test(r.id)))
-    assert.deepEqual(floor.rooms.find(v=>v.id===r.id),r);
 }
 assert.deepEqual(exact.levels.map(l=>l.elevation),[0,3.4,6.8]);
 for(const m of [sample,exact]) validate(m,20,25,3);
@@ -740,6 +749,17 @@ for(const request of ['خل المدخل من الجنوب وزيد دور','خ�
   // stair, and the free draft draws one. «فهمنا» says so before drawing, with a warning tag;
   // three storeys need no second stair and show no such row.
   const escapeRow=txt=>apartmentConfirmation(apartmentFromBrief(txt)).rows.find(row=>row.key==='escape');
+  // Night audit 2026-12-23 (D, F): a stair the building keeps under 1.20 m, and a building with no plot,
+  // are said once each; a building that carries the stair, or a brief with a plot, says nothing of them.
+  const said=(txt,key)=>apartmentConfirmation(apartmentFromBrief(txt)).rows.filter(row=>row.key===key).map(row=>row.value);
+  const deep='عمارة سكنية عرض المبنى 20 م وعمقه 25 م ثلاثة أدوار', shallow='عمارة سكنية عرض المبنى 18 م وعمقه 22 م ثلاثة أدوار المدخل غربي';
+  assert.deepEqual(said(deep,'narrow_stair'),[]);
+  assert.match(said(shallow,'narrow_stair').join('|'),/^الدرج المشترك: رُسم بعرض 0\.91 م لكل قلبة، لأن أبعاد المبنى لا تتسع لدرج بعرض 1\.20 م[^|]*$/);
+  assert.match(said(deep,'plot_not_given').join('|'),/^لم تذكر أبعاد الأرض[^|]*$/);
+  assert.deepEqual(said(deep+' على أرض 30 × 35 م','plot_not_given'),[]);
+  const turned=apartmentFromRevision('خل المدخل من الشرق',apartmentFromBrief(deep)).meta.acs_apartment;
+  assert.equal(turned.plot_given,false);
+  assert.equal(turned.assumptions.filter(line=>line.startsWith('لم تذكر أبعاد الأرض')).length,1,'kept once by a revision');
   const four=apartmentConfirmation(apartmentFromBrief('عمارة سكنية مبنى 24 × 28 م، 4 أدوار'));
   const row=four.rows.find(item=>item.key==='escape');
   assert.ok(row&&row.warn===true&&row.value===SECOND_STAIR_LINE,'four storeys: the second stair is warned');

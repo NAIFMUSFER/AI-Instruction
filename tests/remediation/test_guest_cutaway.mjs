@@ -149,7 +149,9 @@ for(const level of sample.levels){
   assert.equal(leaves.length,doorPairs.size/2);
   assert.ok(leaves.every(m=>m.userData.acs_door_pair?.hosts?.length===2));
 }
-assert.equal(rendered.children.filter(m=>m.name.startsWith('DOOR|')).length,107);
+// 107 until the night audit 2026-12-23: each of the six flats now has the guest way from its foyer
+// to its dining room, two more doors a flat.
+assert.equal(rendered.children.filter(m=>m.name.startsWith('DOOR|')).length,119);
 const footprint=wallBounds.getSize(new THREE.Vector3());
 assert.ok(Math.abs(footprint.x-20)<1e-5&&Math.abs(footprint.z-25)<1e-5);
 assert.ok(Math.abs(wallBounds.min.x)+Math.abs(wallBounds.min.z)<1e-5);

@@ -487,6 +487,7 @@ export const PLOT_ISSUE_NAMES = {
   PLOT_WINDOW_BELOW_DEFAULT:'نافذة على ارتداد أقل من الافتراض النظامي',
   PLOT_PARKING_SHORTFALL:'المواقف أقل من المطلوب',
   PLOT_PARKING_NOT_PROVIDED:'لا مواقف في هذا المقترح',
+  PLOT_NOT_GIVEN:'لم تُذكر أبعاد الأرض، فلم تُفحص الارتدادات',   // acs_plot_rules.plot_not_given
   PLOT_UPPER_EXTERIOR_DOOR:'باب خارجي في دور علوي',
   PLOT_UPPER_TERRACE_DOOR:'باب علوي على سطح الدور الأسفل',
   PLOT_UPPER_ENTRANCE_LOBBY:'بهو المدخل يتكرر في دور علوي',
