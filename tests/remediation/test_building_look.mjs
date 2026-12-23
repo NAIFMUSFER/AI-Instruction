@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { warehouseKit, rackRows, hallOf } from '../../public/app/render/warehouse-kit.mjs';
-import { facadeKit, daySky, faceSun, groundToHorizon } from '../../public/app/render/outdoors.mjs';
+import { facadeKit, daySky, faceSun, groundToHorizon, sealJoints } from '../../public/app/render/outdoors.mjs';
 import { createStaging } from '../../public/app/render/staging.mjs';
 
 const mesh = (name, x, y, z, w, h, d) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial()); m.name = name; m.position.set(x, y, z); return m; };
@@ -89,5 +89,15 @@ for (const [side, [nx, nz]] of Object.entries(FRONT)) {
   let sun = null; faceSun((elev, azi) => { sun = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - elev), THREE.MathUtils.degToRad(azi)); }, { layout: { streets: [{ side }] } }, null);
   const facing = sun.x * nx + sun.z * nz;
   assert.ok(facing > .4 && sun.y > .6 && sun.y < .9, `the sun lights a façade that faces ${side} (${facing.toFixed(2)})`);
+}
+
+// No sun through a joint: both faces of a wall cast its shadow; glass, and a building too wide for
+// its shadow map, are left as they were. A smaller building after a wide one is sealed again.
+{
+  const plaster = new THREE.MeshStandardMaterial(), glass = new THREE.MeshStandardMaterial({ transparent: true }), at = (x, m) => { const o = new THREE.Mesh(new THREE.BoxGeometry(1, 3, .2), m); o.position.x = x; return o; };
+  assert.equal(sealJoints([at(0, plaster), at(1, plaster), at(2, glass)]), true);
+  assert.equal(plaster.shadowSide, THREE.DoubleSide); assert.equal(glass.shadowSide, null);
+  assert.equal(sealJoints([at(0, plaster), at(90, plaster)]), false); assert.equal(plaster.shadowSide, null);
+  assert.equal(sealJoints([]), false);
 }
 console.log('PASS building look: racks, loads, roof, cladding and façades fitted to the design, presentation only');

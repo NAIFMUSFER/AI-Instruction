@@ -81,10 +81,22 @@ export function faceSun(setSun, street, building) {
 
 /* What the studio adds to a furnished building of its own drawing: the racks and the hall of a
    warehouse, the façades of any. registry: the drawn layers; hidden: names the show stands in for. */
-export function finishBuilding(staging, building, registry, hidden, detail = 1) {
+export function finishBuilding(staging, building, registry, hidden, detail = 1, approved = false) {
   const of = (...layers) => layers.flatMap(l => registry[l]?.meshes || []);
+  sealJoints(of('WALL', 'FLOOR'));
+  if (approved) return;   // an approved version is shown as its file draws it
   const kits = [warehouseKit(building, of('FURN'), { detail, shell: of('WALL', 'DOOR') }), facadeKit(building, of('WALL', 'WINDOW'), { open: room => !!siteKind(room), industrial: !!hallOf(building) })];
   for (const kit of kits) if (kit) { staging.join(kit); for (const name of kit.hide) hidden.add(name); }
+}
+
+/* No sun through a joint. three.js lets only the far face of a solid cast a shadow, so where two
+   walls met a line of sun fell on the wall inside the room. Both faces cast here. A very wide
+   building keeps the far face alone: its shadow map is too coarse for a lit face to cast from. */
+export function sealJoints(meshes, widest = 60) {
+  const at = k => meshes.map(m => m.position[k]), wide = k => Math.max(...at(k)) - Math.min(...at(k));
+  const both = meshes.length > 0 && meshes.length < 6000 && Math.max(wide('x'), wide('z')) <= widest;
+  for (const m of new Set(meshes.map(mesh => mesh.material))) if (m?.isMaterial) m.shadowSide = both && !m.transparent ? THREE.DoubleSide : null;
+  return both;
 }
 
 const PALETTE = {

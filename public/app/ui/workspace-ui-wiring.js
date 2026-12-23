@@ -226,7 +226,7 @@ function buildStaging(building,models=null){
   // racks drawn where a store has none of its own: the page says they are no measure of capacity
   const detail=count<=STAGING_FULL_ITEMS?1:__ACS_SHARED.DETAIL??1;
   const staging=createStaging(plan,{seed:seedOf(building?.meta?.name||''),detail,name:'PQ_GUEST_STAGING',models});
-  if(!approvedShown)finishBuilding(staging,building,registry,hidden,__ACS_SHARED.DETAIL);
+  finishBuilding(staging,building,registry,hidden,__ACS_SHARED.DETAIL,!!approvedShown);
   return {plan,detail,hidden,lights,illustrative:!!plan.illustrative,staging};
 }
 function scheduleStaging(){
