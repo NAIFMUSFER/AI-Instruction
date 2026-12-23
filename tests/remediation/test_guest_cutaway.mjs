@@ -128,7 +128,7 @@ console.log('PASS hosted trim follows exterior wall centre on gross footprint an
 
 // Execute the shipped browser buildRoom/wallOpenings, then read the emitted
 // wall solids with Three. Gross dimensions must include the exterior skin.
-const {apartmentSample,apartmentDoorPairs}=await import('../../public/app/core/local-apartment.mjs');
+const {apartmentSample,apartmentFromBrief,apartmentDoorPairs}=await import('../../public/app/core/local-apartment.mjs');
 const sample=apartmentSample(),rendered=new THREE.Group(),wallBounds=new THREE.Box3();
 const openingMath=src.slice(src.indexOf('function normEdge('),src.indexOf('/* KI-25/F-42',src.indexOf('function wallOpenings(')));
 const actualRoom=vm.runInNewContext(openingMath+'\n'+build+'\nbuildRoom',{
@@ -149,7 +149,9 @@ for(const level of sample.levels){
   assert.equal(leaves.length,doorPairs.size/2);
   assert.ok(leaves.every(m=>m.userData.acs_door_pair?.hosts?.length===2));
 }
-assert.equal(rendered.children.filter(m=>m.name.startsWith('DOOR|')).length,107);
+// 107 until the night audit 2026-12-23: each of the six flats now has the guest way from its foyer
+// to its dining room, two more doors a flat.
+assert.equal(rendered.children.filter(m=>m.name.startsWith('DOOR|')).length,119);
 const footprint=wallBounds.getSize(new THREE.Vector3());
 assert.ok(Math.abs(footprint.x-20)<1e-5&&Math.abs(footprint.z-25)<1e-5);
 assert.ok(Math.abs(wallBounds.min.x)+Math.abs(wallBounds.min.z)<1e-5);
@@ -158,14 +160,19 @@ const authoredTrim=apartmentJoinery(rendered,sample);
 assert.ok(authoredTrim.children.filter(o=>o.name.endsWith('|stone')).length>=3,'all three original storeys have hosted sill/cornice detail');
 // Rebuild the same three floors after setting the example back from the
 // lot boundary. The same windows must retain their sills and exterior heads.
-const plotted=apartmentSample({withSite:true}),plottedModel=new THREE.Group();
-for(const level of plotted.levels){
-  const rooms=plotted.floors[level.template].rooms,doorPairs=apartmentDoorPairs(rooms);
-  for(const r of rooms)actualRoom(plottedModel,r,'F'+level.index,level.elevation,{wall_t:plotted.wall_t,wall_h:plotted.wall_h,doorPairs});
+// So must a visitor's own building once it stands on the plot he stated (2026-12-23).
+const statedPlot=apartmentFromBrief('عمارة سكنية ثلاثة أدوار، عرض المبنى 20 م وعمقه 25 م على أرض 26 × 33 م');
+assert.deepEqual([statedPlot.site.w,statedPlot.site.d],[26,33]);
+for(const plotted of [apartmentSample({withSite:true}),statedPlot]){
+  const plottedModel=new THREE.Group();
+  for(const level of plotted.levels){
+    const rooms=plotted.floors[level.template].rooms,doorPairs=apartmentDoorPairs(rooms);
+    for(const r of rooms)actualRoom(plottedModel,r,'F'+level.index,level.elevation,{wall_t:plotted.wall_t,wall_h:plotted.wall_h,doorPairs});
+  }
+  const plottedTrim=apartmentJoinery(plottedModel,plotted);
+  assert.deepEqual(plottedTrim.children.map(o=>[o.name,o.count]),authoredTrim.children.map(o=>[o.name,o.count]));
+  disposeGuestJoinery(plottedTrim);
 }
-const plottedTrim=apartmentJoinery(plottedModel,plotted);
-assert.deepEqual(plottedTrim.children.map(o=>[o.name,o.count]),authoredTrim.children.map(o=>[o.name,o.count]));
-disposeGuestJoinery(plottedTrim);
 console.log('PASS actual browser-built wall faces span '+footprint.x.toFixed(3)+' m × '+footprint.z.toFixed(3)+' m and all occupied floors retain hosted trim');
 const pairA={id:'a',rect:[0,0,3,4],walls:'full',doors:[{id:'a_to_b',edge:'E',offset:2,width:1,height:2.2}]};
 const pairB={id:'b',rect:[3,0,3,4],walls:'full',doors:[{id:'b_to_a',edge:'W',offset:2,width:1,height:2.2}]};

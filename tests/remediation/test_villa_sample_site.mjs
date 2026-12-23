@@ -63,8 +63,13 @@ check('the cars stand in the parking, side by side, facing the car gate', () => 
   }
   assert.ok(Math.abs(layout.cars[0].x - layout.cars[1].x) >= 1.9, 'two stalls, not one on the other');
   // Final audit 2026-12-11 (AE-13): two stalls of at least 2.5 × 5 m, under the car gate.
-  const stalls = villa.site.features.find(f => f.id === 'parking').stalls;
-  assert.ok(parking[2] >= 2.5 * stalls && parking[3] >= 5, 'two real stalls, not ' + parking[2] + ' × ' + parking[3] + ' m');
+  // Each stall has its own rectangle since the night audit 2026-12-23 (A): the review measures them.
+  const {stalls, bays} = villa.site.features.find(f => f.id === 'parking');
+  assert.equal(stalls.length, 2); assert.equal(bays, 2);
+  for (const [x, z, w, d] of stalls) {
+    assert.ok(w >= 2.5 && d >= 5, 'a real stall, not ' + w + ' × ' + d + ' m');
+    assert.ok(x >= parking[0] && z >= parking[1] && x + w <= parking[0] + parking[2] + 1e-9 && z + d <= parking[1] + parking[3] + 1e-9);
+  }
   const gate = villa.site.features.find(f => f.id === 'gate_cars').rect;
   assert.ok(parking[0] >= gate[0] && parking[0] + parking[2] <= gate[0] + gate[2], 'the stalls open onto the car gate');
 });
@@ -94,7 +99,7 @@ check('the pool lies in the open court: it sits on the court floor, not the grou
   assert.equal(layout.pools.length, 1);
   assert.equal(layout.pools[0].floor, true);
   const counts = siteCounts(layout);
-  assert.equal(counts.wall, 6); assert.equal(counts.gates, 3); assert.equal(counts.pools, 1); assert.equal(counts.cars, 2);
+  assert.equal(counts.wall, 7, 'the corner beside the side gate stands'); assert.equal(counts.gates, 3); assert.equal(counts.pools, 1); assert.equal(counts.cars, 2);
   assert.match(siteNote(counts), /للتوضيح فقط/);
   assert.equal(siteNote(siteCounts(siteBandLayout({w: 20, d: 25}))), '', 'a bare plot draws nothing and says nothing');
 });
@@ -130,10 +135,10 @@ check('the plan at grade takes in the plot, its wall, gates, pool, parking and g
     'data-site-kind="pool" data-site-id="pool" data-width-m="9" data-depth-m="5.7"', 'الأرض 25 م', 'الأرض 36 م', 'موقفان',
     'القياس العام: حدود الأرض', 'السيارات والأشجار في المخطط للتوضيح فقط.', 'والمتقطع البني في السور بوابة']) assert.ok(svg.includes(token), token);
   const count = kind => (svg.match(new RegExp(`data-site-kind="${kind}"`, 'g')) || []).length;
-  assert.equal(count('boundary_wall'), 6); assert.equal(count('gate'), 3); assert.equal(count('car'), 2); assert.equal(count('pool'), 1);
+  assert.equal(count('boundary_wall'), 7); assert.equal(count('gate'), 3); assert.equal(count('car'), 2); assert.equal(count('pool'), 1);
   assert.match(svg, /الأرض 25 × 36 م · سور و3 بوابات · مسبح 9 × 5\.7 م · موقفان/);
   // the building keeps its own measure; the pool on the court floor is drawn over the court's fill
-  assert.match(svg, /data-width-m="23" data-depth-m="36"/);
+  assert.match(svg, /data-width-m="23" data-depth-m="35.4"/);
   assert.ok(svg.indexOf('data-layout="site-floor"') > svg.indexOf('data-room-key="courtyard@0"'), 'pool above the court');
   assert.ok(svg.indexOf('data-layout="site"') < svg.indexOf('data-room-key='), 'yards under the rooms');
 });

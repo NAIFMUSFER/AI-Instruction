@@ -95,20 +95,68 @@ function furnish(r) {
   }
 }
 
-function floorPlan(width,depth,index,storeyHeight,prebuilt) {
+// The stair two flats or more share: 1.20 m clear a flight (acs_drafting_standards
+// MAIN_STAIR_WIDTH_MIN_M «shared»). The bay it needs, wall line to wall line, is the default
+// stair of stairs.mjs (its comfortable riser and tread) with flights and landings of that width.
+export const SHARED_FLIGHT_M=1.2;
+function sharedStairBay(storeyHeight) {
+  const risers=Math.max(1,Math.ceil(storeyHeight/(2*.17)-1e-9)), riser=storeyHeight/(2*risers);
+  const tread=Math.min(.3,Math.max(.28,Math.floor((.62-2*riser)*200+.5)/200));
+  // 2 cm more each way: the stair stands on the lobby door's centre line, rounded to the millimetre.
+  return {width:round(2*SHARED_FLIGHT_M+.1+.02+wallThickness),depth:round(2*SHARED_FLIGHT_M+(risers-1)*tread+.02+wallThickness)};
+}
+// `amount` metres given up by rows that can spare [slack, …], each by its share; null when they cannot.
+function giveUp(amount,slack) {
+  const spare=slack.map(value=>Math.max(0,value)), total=spare.reduce((sum,value)=>sum+value,0);
+  return amount<=1e-9?spare.map(()=>0):total<amount-1e-9?null:spare.map(value=>value*amount/total);
+}
+// Night audit 2026-12-23 (C, D): the lines of today's plan that move, in the plan's own units. The
+// scaled stair bay of an 18 × 28 m building held flights of 0.91 m, and in a building 18 m wide the
+// dining room was 11.08 m² clear, under its 11.2 m². The bay takes what the shared stair
+// needs, half from each flat, so the flats stay equal: from the living column and the bedroom
+// passage, and in depth from the rooms behind the stair. No room goes below its least clear size
+// (roomMinimums); where the rooms cannot spare it, every line stays and `stair` says it is narrow.
+function movedLines(axisX,axisZ,width,storeyHeight) {
+  const clear=value=>value+wallThickness, bay=sharedStairBay(storeyHeight), x={}, z={};
+  const living=axisX(4.4)-axisX(0), passage=axisX(6.2)-axisX(4.4), wet=axisX(8)-axisX(6.2);
+  const widen=Math.max(0,bay.width-(axisX(10.4)-axisX(8))), deepen=Math.max(0,bay.depth-(axisZ(12)-axisZ(7.2)));
+  // Living column 3.45 m, passage 1.2 m, and the majlis (passage and wet column together) 2.8 m clear.
+  const across=giveUp(widen/2,[living-clear(3.45),Math.min(passage-clear(1.2),passage+wet-clear(roomMinimums.majlis.min_width_m+.02))]);
+  // Store 1.1 m, shared bath and master's bath 1.6 m, master bedroom 3.2 m clear.
+  const behind=[[12,14,1.1],[14,17,1.6],[17,20,1.6],[20,25,3.2]];
+  const down=giveUp(deepen,behind.map(([from,to,least])=>axisZ(to)-axisZ(from)-clear(least)));
+  const wide=Boolean(across&&down);
+  if(wide&&(widen||deepen)) {
+    const west={4.4:axisX(4.4)-across[0],6.2:axisX(6.2)-across[0]-across[1],8:axisX(8)-widen/2};
+    for(const [line,at] of Object.entries(west)) { x[line]=round(at); x[round(20-line)]=round(width-at); }
+    x[10.4]=round(west[8]+Math.max(bay.width,axisX(10.4)-axisX(8)));
+    x[8.1]=round((west[6.2]+width/2)/2); x[11.9]=round(width-x[8.1]); x[10]=round(width/2);
+    z[9.5]=round(axisZ(9.5)+deepen*2.3/4.8);
+    z[12]=round(axisZ(12)+deepen);
+    behind.slice(0,-1).reduce((moved,[,to],i)=>{ z[to]=round(axisZ(to)+moved-down[i]); return moved-down[i]; },deepen);
+  }
+  const column=(x[4.4]??axisX(4.4))-axisX(0)-wallThickness;
+  const dining=round(axisZ(7.2)+Math.max(roomMinimums.dining.min_width_m,(roomMinimums.dining.min_area_m2+.03)/column)+wallThickness);
+  if(dining>axisZ(10.8)) z[10.8]=dining;
+  return {x,z,stair:{wide,bay}};
+}
+
+function floorPlan(width,depth,index,storeyHeight,{legacy=false,prebuilt=false}={}) {
   // The compiler centres walls on room boundaries. Specify the external
   // envelope first, then locate the wall axes one half-thickness inside it.
-  const axisX=x=>round(wallThickness/2+x*(width-wallThickness)/20);
+  const scaledX=x=>round(wallThickness/2+x*(width-wallThickness)/20);
   // Side-facing variants can have less front-to-back depth. Keep the physical
   // stair bay at least 4 m long, distributing that difference across the wings.
   // For the original sample, retain the original coordinates byte for byte.
   const clearDepth=depth-wallThickness, needsStairSpace=4.8*clearDepth/25<4;
   const wingScale=(clearDepth-4)/(25-4.8);
-  const axisZ=z=>{
+  const scaledZ=z=>{
     if(!needsStairSpace) return round(wallThickness/2+z*clearDepth/25);
     const inCore=Math.max(0,Math.min(z-7.2,4.8));
     return round(wallThickness/2+(z-inCore)*wingScale+inCore*4/4.8);
   };
+  const moved=legacy?{x:{},z:{}}:movedLines(scaledX,scaledZ,width,storeyHeight);
+  const axisX=x=>moved.x[round(x)]??scaledX(x), axisZ=z=>moved.z[round(z)]??scaledZ(z);
   const rect=(x,z,w,d)=>[axisX(x),axisZ(z),round(axisX(x+w)-axisX(x)),round(axisZ(z+d)-axisZ(z))];
   const entranceDepth=index?0:1.35;
   const lobby=rectangle('lobby',index?'بسطة وبهو مشترك':'بهو المدخل','lobby',rect(8,entranceDepth,4,7.2-entranceDepth));
@@ -163,8 +211,9 @@ function floorPlan(width,depth,index,storeyHeight,prebuilt) {
     add('foyer','مدخل الشقة','entrance',4.4,5,3.6,2.2);
     add('dining','صالة الطعام','dining',0,7.2,4.4,3.6);
     add('kitchen','مطبخ','kitchen',0,10.8,4.4,4);
-    // Only the bundled demonstration has frozen USDZ and drawing geometry.
-    if(prebuilt) add('hall','ممر النوم','corridor',4.4,7.2,1.8,12.8);
+    // The ready sample had no guest way to the dining room until the night audit 2026-12-23 (B):
+    // only a sample saved before it is read with the old passage.
+    if(legacy&&prebuilt) add('hall','ممر النوم','corridor',4.4,7.2,1.8,12.8);
     else {
       add('guest_link','بهو الضيوف','corridor',4.4,7.2,1.8,1.6);
       add('hall','ممر النوم','corridor',4.4,8.8,1.8,11.2);
@@ -181,7 +230,7 @@ function floorPlan(width,depth,index,storeyHeight,prebuilt) {
     connect(lobby,r.foyer,1.05);
     connect(r.foyer,r.majlis); connect(r.foyer,r.guest_wc,0.8);
     connect(r.foyer,r.living,1.15);
-    if(prebuilt) connect(r.foyer,r.hall);
+    if(legacy&&prebuilt) connect(r.foyer,r.hall);
     else {
       connect(r.foyer,r.guest_link);
       connect(r.guest_link,r.dining); connect(r.guest_link,r.hall);
@@ -196,19 +245,24 @@ function floorPlan(width,depth,index,storeyHeight,prebuilt) {
     windowAt(r.bed2,'S',0.5,2.6); windowAt(r.master,'S',0.53,3.12);
     if(!index && unit==='west') furnish(r);
   }
-  return {rooms};
+  return {rooms,stair:moved.stair};
 }
 
 // The courtyard is absent from every room footprint. Floor plates and the
 // canonical roof use those footprints, so they cannot fill this reservation.
 // A common enclosed gallery goes all the way around the opening; the stair
 // and lift are reached through that gallery, without crossing either unit.
-function courtyardPlan(width,depth,index,storeyHeight,courtyard) {
+function courtyardPlan(width,depth,index,storeyHeight,courtyard,{legacy=false}={}) {
   const half=wallThickness/2, left=half, top=half, bottom=round(depth-half);
   const voidW=round(courtyard.width+wallThickness), voidD=round(courtyard.depth+wallThickness);
   const vx=round((width-voidW)/2), vz=round((depth-voidD)/2), farZ=round(vz+voidD);
-  const gallery=1.5, hallWidth=1.6, coreDepth=4.2, stairWidth=2.4;
+  const gallery=1.5, hallWidth=1.6;
   const galleryX=round(vx-gallery), galleryZ=round(vz-gallery), galleryBack=round(farZ+gallery);
+  // The shared stair's bay (sharedStairBay), where the lift beside it keeps 1.3 m and the rooms
+  // behind it 3.4 m of depth; else the earlier 2.4 × 4.2 m, and `stair` says it is narrow.
+  const bay=sharedStairBay(storeyHeight);
+  const wide=!legacy&&voidW-bay.width>=1.3&&bottom-galleryBack-bay.depth>=3.4;
+  const coreDepth=wide?bay.depth:4.2, stairWidth=wide?bay.width:2.4;
   const hallX=round(galleryX-hallWidth), coreBack=round(galleryBack+coreDepth);
   // B13: the majlis keeps its minimum clear area (roomMinimums, «اشتراطات المباني السكنية،
   // البند 4-1-5»); the foyer gives it the depth it lacks, down to 1.6 m.
@@ -299,7 +353,7 @@ function courtyardPlan(width,depth,index,storeyHeight,courtyard) {
     windowAt(r.master,'S',0.53,3.12); windowAt(r.ensuite,'S',0.5,1.0,1.2,1.0);
     if(!index && unit==='west') furnish(r);
   }
-  return {rooms,courtyards:[{id:'central_courtyard',name:'فناء مفتوح للسماء',rect:[vx,vz,voidW,voidD],
+  return {rooms,stair:{wide,bay},courtyards:[{id:'central_courtyard',name:'فناء مفتوح للسماء',rect:[vx,vz,voidW,voidD],
     clear_rect:[round(vx+half),round(vz+half),courtyard.width,courtyard.depth],open_to_sky:true}]};
 }
 
@@ -417,7 +471,10 @@ function supportedEnvelope(width,depth,levels,height) {
     unsupported('يدعم الدرج المحلي ارتفاع دور موحّداً بين 2.8 و3.6 م.');
 }
 
-function design(width,depth,levels,height,source,{entrance='N',courtyard=null}={}) {
+// The plan lines this generator draws with: 2 since the night audit 2026-12-23. A project saved
+// before it has no number, and its manual-edit check rebuilds it with `legacy`.
+const PLAN_LAYOUT=2;
+function design(width,depth,levels,height,source,{entrance='N',courtyard=null,legacy=false}={}) {
   const turns=cardinalEdges.indexOf(entrance), side=turns%2===1;
   const planWidth=side?depth:width, planDepth=side?width:depth;
   if(!Number.isFinite(width)||!Number.isFinite(depth))
@@ -426,7 +483,7 @@ function design(width,depth,levels,height,source,{entrance='N',courtyard=null}={
   const title='عمارة سكنية '+width+' × '+depth+' م';
   const model={
     meta:{name:title,type:'residential',north:'-Z',acs_apartment:{schema:'acs.local-apartment/1',source,width_m:width,depth_m:depth,
-      occupied_levels:levels,units_per_floor:2,units_total:2*levels,bedrooms_per_unit:3,street_edge:entrance,
+      occupied_levels:levels,...(legacy?{}:{layout:PLAN_LAYOUT,plot_given:false}),units_per_floor:2,units_total:2*levels,bedrooms_per_unit:3,street_edge:entrance,
       wall_reference:'room_wall_centrelines',outer_face_offset_m:wallThickness/2,assumptions:[...assumptions]}},
     site:{w:width,d:depth},floor_height:height,wall_h:round(height-0.18),wall_t:wallThickness,levels:[],floors:{}
   };
@@ -450,10 +507,12 @@ function design(width,depth,levels,height,source,{entrance='N',courtyard=null}={
     const sizeNote={default_assumption:' افتراضاً لأنك لم تحدد أبعاده',partly_default_assumption:'، وأحد البعدين افتراضي لأنك لم تحدده'}[courtyard.size_source]??'';
     model.meta.acs_apartment.assumptions.push('فناء مركزي مفتوح للسماء بأبعاد صافية '+courtyard.width+' × '+courtyard.depth+' م'+sizeNote+'، تحيط به أروقة مشتركة تصل المدخل بالدرج والمصعد. لا توجد غرفة أو بلاطة أو سطح فوق الفناء، وحول فتحته على السطح حاجز مثل حاجز الواجهة.');
   }
+  let stair=null;
   for(let i=0;i<levels;i++) {
     const template='level_'+i;
     model.levels.push({index:i,name:levelsAr[i],elevation:round(i*height),template});
-    const floor=planCourtyard?courtyardPlan(planWidth,planDepth,i,height,planCourtyard):floorPlan(planWidth,planDepth,i,height,source==='synthetic_sample');
+    const floor=planCourtyard?courtyardPlan(planWidth,planDepth,i,height,planCourtyard,{legacy}):floorPlan(planWidth,planDepth,i,height,{legacy,prebuilt:source==='synthetic_sample'});
+    stair=floor.stair; delete floor.stair;
     // Each floor has a distinct template. Opening identity is global, even
     // when a room has the same name and dimensions on two different floors.
     if(i>0)for(const room of floor.rooms)
@@ -463,6 +522,14 @@ function design(width,depth,levels,height,source,{entrance='N',courtyard=null}={
   if(levels===1) return model;
   const [result,report,reason]=withDefaultStairs(model);
   if(reason || report.generated_connections!==levels-1) unsupported('تعذّر وصل الدرج ضمن الأبعاد المحددة. راجع عرض المبنى وعمقه وارتفاع الدور.');
+  if(!legacy) {
+    const flight=Math.min(...Object.values(result.floors).flatMap(floor=>floor.rooms.flatMap(room=>room.objects||[]))
+      .map(item=>item.stair?.flight_width_m).filter(Number.isFinite));
+    if(stair&&!stair.wide&&flight<SHARED_FLIGHT_M-1e-9) {
+      result.meta.acs_apartment.narrow_stair={flight_m:flight,shared_flight_m:SHARED_FLIGHT_M};
+      result.meta.acs_apartment.assumptions.push(narrowStairLine(result.meta.acs_apartment.narrow_stair)+'.');
+    }
+  }
   return result;
 }
 
@@ -471,11 +538,8 @@ function design(width,depth,levels,height,source,{entrance='N',courtyard=null}={
 // All positions on the lot are absolute. Openings, lights, stairs and furniture
 // already use local room coordinates and must move exactly once with the room.
 const samplePlotVersion='acs.apartment-example-site/1';
-function placeApartmentSample(model) {
+function moveBuilding(model,dx,dz) {
   const a=model.meta.acs_apartment;
-  const w=30,d=35,front=7.5,back=2.5,side=5,edge=a.street_edge;
-  const turns=cardinalEdges.indexOf(edge), horizontal=turns%2===0;
-  const [dx,dz]={N:[side,front],E:[back,side],S:[side,back],W:[front,side]}[edge];
   const move=r=>[round(r[0]+dx),round(r[1]+dz),r[2],r[3]];
   for(const floor of Object.values(model.floors)) {
     for(const room of floor.rooms) room.rect=move(room.rect);
@@ -488,18 +552,30 @@ function placeApartmentSample(model) {
     a.courtyard.rect_m=move(a.courtyard.rect_m);
     a.courtyard.footprint_void_m=move(a.courtyard.footprint_void_m);
   }
-  // Frontage follows the example's entrance on revision, leaving the lot's
-  // cardinal width/depth unchanged. Each three-bay bank has straight access.
-  const [width,depth]=horizontal?[w,d]:[d,w], mid=width/2;
+}
+// The land beside `edge` as a visitor sees it from the street: x along the street, z into the
+// plot. `rect` turns such a rectangle to the plot's own axes; `gate` and `walk` add features.
+function frontage(w,d,edge) {
+  const turns=cardinalEdges.indexOf(edge), horizontal=turns%2===0;
+  const [width,depth]=horizontal?[w,d]:[d,w], features=[];
   const rect=(x,z,u,v)=>orientedRect([x,z,u,v],turns,width,depth);
-  const features=[];
-  function gate(id,name,x,length) {
+  const gate=(id,name,x,length)=>{
     const opening=rect(x,0,length,.2);
     const i=horizontal?0:1, start=opening[i];
     features.push({kind:'gate',id,name,rect:opening,edge,span:[start,round(start+length)]});
-  }
+  };
+  const walk=(mid,front)=>features.push({kind:'path',id:'walk',name:'ممشى المدخل',rect:rect(mid-1.2,.2,2.4,front-.2)});
+  return {width,depth,features,rect,gate,walk,left:cardinalEdges[(3+turns)%4],right:cardinalEdges[(1+turns)%4]};
+}
+function placeApartmentSample(model) {
+  const a=model.meta.acs_apartment;
+  const w=30,d=35,front=7.5,back=2.5,side=5,edge=a.street_edge;
+  moveBuilding(model,...{N:[side,front],E:[back,side],S:[side,back],W:[front,side]}[edge]);
+  // Frontage follows the example's entrance on revision, leaving the lot's
+  // cardinal width/depth unchanged. Each three-bay bank has straight access.
+  const {width,depth,features,rect,gate,walk}=frontage(w,d,edge), mid=width/2;
   gate('pedestrian','بوابة المشاة',mid-1.2,2.4);
-  features.push({kind:'path',id:'walk',name:'ممشى المدخل',rect:rect(mid-1.2,.2,2.4,front-.2)});
+  walk(mid,front);
   for(const [i,x] of [mid-10.65,mid+2.25].entries()) {
     gate('cars_'+i,'بوابة سيارات',x-.2,8.8);
     features.push({kind:'parking',id:'parking_'+i,name:'مواقف السكان',rect:rect(x,.9,8.4,5.1),
@@ -510,8 +586,74 @@ function placeApartmentSample(model) {
   features.push({kind:'garden',id:'garden',name:'حديقة',rect:rect(3.5,depth-2.25,width-7,1.9)});
   model.site={w,d,streets:[edge],boundary_wall:true,boundary_wall_h:2.4,features};
   a.example_plot=samplePlotVersion;
+  if('plot_given' in a) a.plot_given=true;
   a.assumptions.push('أرض افتراضية للمثال 30 × 35 م، عليها عمارة 20 × 25 م وسور بارتفاع 2.4 م وستة مواقف. الأبعاد للتوضيح وتخضع لمراجعة مختص.');
   return model;
+}
+
+// The plot the visitor stated, round the building (2026-12-23): a brief «على أرض 25 × 30 م» was
+// drawn as a building alone on bare ground, and its plot appeared nowhere in the model. The
+// building stands at the street setback and between the side ones (plotAllowance: the stated
+// setbacks, else the stated defaults); a yard asked for keeps the side it was read on (yardReading).
+// The building's own sizes do not change. The wall, its gate, the walk to the entrance and the
+// planting are this draft's, said as assumptions; parking is not drawn.
+const PLOT_PLACEMENT='acs.apartment-plot/1', PLOT_WALL_M=2.4, WALL_STRIP_M=.9;
+function placeOnPlot(model,plot,setbacks,{wall=true,planting=true,yards=[],stated=[]}={}) {
+  const a=model.meta.acs_apartment, edge=a.street_edge, back=opposite[edge], s=setbacks;
+  const free={x:round(plot.w-a.width_m),z:round(plot.d-a.depth_m)};
+  if(!(free.x>=0&&free.z>=0)) return model;
+  // The strip each edge keeps. Setbacks that do not fit share what is left in their proportion.
+  const strip={};
+  const share=(near,far,room,stands)=>{
+    const least=s[near]+s[far];
+    strip[near]=round(stands===near?Math.min(s[near],room):stands===far?room-Math.min(s[far],room):
+      least>room?room*s[near]/least:s[near]+(room-least)/2);
+    strip[far]=round(room-strip[near]);
+  };
+  const along=edge==='N'||edge==='S', [left,right]=along?['W','E']:['N','S'];
+  const [streetRoom,sideRoom]=along?[free.z,free.x]:[free.x,free.z];
+  const has=kind=>yards.includes(kind), wider=s[left]>=s[right]?right:left;
+  const stands=has('front')&&!has('rear')?back:has('rear')||s[edge]+s[back]<=streetRoom?edge:null;
+  share(...(edge==='N'||edge==='W'?[edge,back]:[back,edge]),streetRoom,stands);
+  share(left,right,sideRoom,has('side')?opposite[wider]:null);
+  moveBuilding(model,strip.W,strip.N);
+  const line=frontage(plot.w,plot.d,edge), {width,depth,features,rect}=line;
+  const front=strip[edge], behind=strip[back], [l,r]=[strip[line.left],strip[line.right]];
+  const mid=l+(width-l-r)/2, walled=wall&&Math.min(...Object.values(strip))>=WALL_STRIP_M;
+  if(walled) line.gate('pedestrian','بوابة المشاة',mid-1.2,2.4);
+  if(front>=WALL_STRIP_M) line.walk(mid,front);
+  // Planting along the boundary, a metre clear of the building: a garden where the land is wide,
+  // else a bed (short beds where it is narrow, so that nothing hangs over the neighbour).
+  let beds=0;
+  const yardOn=[...(has('rear')?[back]:[]),...(has('front')?[edge]:[]),...(has('side')?[wider]:[])];
+  const plant=(edgeOf,from,to,at)=>{
+    const deep=round(strip[edgeOf]-1-.3), long=round(to-from), name='تشجير';
+    if(!planting||deep<.6||long<2) return;
+    if(deep>=3.8&&long>=4.5&&!yardOn.includes(edgeOf)) { features.push({kind:'garden',id:'garden_'+beds++,name,rect:rect(...at(from,long,Math.min(deep,6)))}); return; }
+    const wide=Math.min(deep,2), n=wide<1.6?Math.ceil(long/7.9):1, each=(long-(n-1)*.6)/n;
+    for(let i=0;i<n;i++) features.push({kind:'planter',id:'bed_'+beds++,name,rect:rect(...at(from+i*(each+.6),each,wide))});
+  };
+  const atFront=(u,long,wide)=>[u,.3,long,wide];
+  plant(edge,.3,mid-1.8,atFront);
+  plant(edge,mid+1.8,width-.3,atFront);
+  plant(line.left,front,depth-behind,(u,long,wide)=>[.3,u,wide,long]);
+  plant(line.right,front,depth-behind,(u,long,wide)=>[width-.3-wide,u,wide,long]);
+  plant(back,.3,width-.3,(u,long,wide)=>[u,depth-.3-wide,long,wide]);
+  model.site={w:plot.w,d:plot.d,streets:[edge],boundary_wall:walled,...(walled?{boundary_wall_h:PLOT_WALL_M}:{}),features};
+  Object.assign(a,{plot_given:true,on_plot:{schema:PLOT_PLACEMENT,w:plot.w,d:plot.d,
+    setbacks_m:Object.fromEntries(cardinalEdges.map(e=>[e,s[e]])),stated,wall,planting,yards,strips_m:Object.fromEntries(cardinalEdges.map(e=>[e,strip[e]]))}});
+  a.assumptions.push(onPlotLine(model)+'.');
+  return model;
+}
+// Where the building stands on the stated plot and what this draft drew round it.
+function onPlotLine(model) {
+  const {w,d,strips_m:strip,wall}=model.meta.acs_apartment.on_plot, drawn=kind=>model.site.features.some(f=>f.kind===kind);
+  const added=[...(model.site.boundary_wall?['سوراً بارتفاع '+metresAr(PLOT_WALL_M)+' م','بوابة للمشاة']:[]),...(drawn('path')?['ممشى إلى المدخل']:[]),
+    ...(drawn('planter')||drawn('garden')?['تشجيراً']:[])].join(' و');
+  const left=cardinalEdges.filter(edge=>strip[edge]>0).map(edge=>metresAr(strip[edge])+' م من '+sideAr[edge]).join('، و');
+  return 'المبنى على أرضك '+sizeAr(w,d)+(left?': يبقى حوله '+left:' يغطيها كلها')+
+    (added?'. وأضفنا إلى الرسم '+added+'، وهذه افتراضات منا للعرض':'')+
+    (wall&&!model.site.boundary_wall?'. ولم نرسم سوراً لأن ما يبقى حول المبنى لا يتسع له':'')+'. ولم نرسم مواقف للسيارات';
 }
 
 export function apartmentSample({withSite=false}={}) {
@@ -573,7 +715,10 @@ function dimensions(text) {
     };
     const plotWidth=named('عرض|واجهه'), plotDepth=named('عمق|طول');
     const area=text.match(new RegExp('(?:مساحه\\s+'+land+'|'+land+'\\s+مساحتها)\\s*[:=]?\\s*'+decimal));
+    // A plot stated after the programme («بفناء داخلي 4 × 5 م على أرض 30 × 40 م») is past the introduction.
+    const later=text.match(new RegExp('(?:^|[\\s،.,])(?:قطعه\\s+)?'+land+'\\s+(?:(?:بمقاس|بابعاد|مقاسها|ابعادها)\\s+)?'+decimal+'\\s*(?:مترا?|امتار|م)?\\s*(?:[×x*]|في)\\s*'+decimal));
     if(plotWidth!==undefined&&plotDepth!==undefined) plot={w:plotWidth,d:plotDepth};
+    else if(later) plot={w:+later[1],d:+later[2]};
     else if(area) plot={area:+area[1]};
   }
   let scope=lot?intro.slice(0,lot.index):intro;
@@ -814,6 +959,9 @@ const clauseEnd=/[،,.؛;!؟?\n:]|\sو(?=[ء-ي])|\s(?:مع|ثم)\s/;
 // The words that rule an item out are brief-program's NEGATION, the Saudi forms too (review 51).
 const NEGATED_BEFORE=new RegExp('(?<![\\p{L}\\p{N}_])(?:'+NEGATION+'|دون|لا\\s+(?:ابي|نبي|اريد|نريد|يوجد|نحتاج|احتاج))\\s*(?:اي\\s+)?$','u');
 const negatedBefore=before=>NEGATED_BEFORE.test(before);
+// «بدون حديقة», «بدون سور وأشجار»: no planting is drawn round the building (a negation is a requirement).
+const plantingRuledOut=t=>[...t.matchAll(/(?<![ء-ي])(و)?(?:ب|لل|ل)?(?:ال)?(?:حديقه|حدائق|حدايق|تشجير|اشجار|شجر|نباتات|مزروعات)(?![ء-ي])/g)]
+  .some(m=>{ const before=t.slice(Math.max(0,m.index-24),m.index); return negatedBefore(before)||Boolean(m[1])&&negatedBefore(before.replace(/\s(?:ال)?(?:سور|سياج)\s*$/,' ')); });
 function corePlaces(t) {
   const nouns=[...t.matchAll(new RegExp(coreNoun,'g'))].filter(m=>!negatedBefore(t.slice(Math.max(0,m.index-24),m.index)))
     // «درج المدخل» is the entrance's steps, not the building's stair.
@@ -1071,16 +1219,18 @@ function landThatFits(plot,entrance,levels,stated) {
   return best;
 }
 // The yard the visitor asked for, on the land: the building is kept at the setback of the
-// opposite side so that the open land is on the side asked for. The free draft draws the
-// building alone, so this is said, with the yard's approximate depth, never drawn.
-function yardReading(kind,plot,a,width,depth) {
+// opposite side so that the open land is on the side asked for (placeOnPlot stands it there).
+// The free draft leaves that land open, and says so with the yard's approximate depth.
+function yardReading(kind,plot,a,width,depth,kinds=[kind]) {
   const street=a.street, back=opposite[street], northSouth=street==='N'||street==='S';
   const along=northSouth?plot.d-depth:plot.w-width, across=northSouth?plot.w-width:plot.d-depth;
   const sides=cardinalEdges.filter(e=>e!==street&&e!==back);
   const reading={
     rear:{edges:[back],depth:along-a.front,placement:'building_at_street_setback',
       note:'هو ما تتركه الارتدادات من أرضك خلف المبنى: نضع المبنى عند ارتداد الشارع ('+metresAr(a.front)+' م) ليبقى الحوش خلفه'},
-    front:{edges:[street],depth:along-a.back,placement:'building_at_rear_setback',
+    // With a rear yard asked for too, the building stands at the street setback for both.
+    front:kinds.includes('rear')?{edges:[street],depth:Math.min(a.front,along),placement:'building_at_street_setback',
+      note:'هو ارتداد الشارع أمام المبنى، لأنك طلبت حوشاً خلفياً أيضاً'}:{edges:[street],depth:along-a.back,placement:'building_at_rear_setback',
       note:'هو ما تتركه الارتدادات من أرضك أمام المبنى: نضع المبنى عند الارتداد الخلفي ('+metresAr(a.back)+' م) ليبقى الحوش أمامه'},
     side:{edges:sides,depth:across-a.side,placement:'building_at_other_side_setback',
       note:'هو ما تتركه الارتدادات من أرضك على أحد جانبي المبنى: نضع المبنى عند ارتداد الجانب الآخر ('+metresAr(a.side)+' م) ليبقى الحوش بجانبه'},
@@ -1094,7 +1244,7 @@ function yardReading(kind,plot,a,width,depth) {
     metres===null?'أرض مفتوحة '+where+'، نحو '+metresAr(area)+' م² في مجموعها':
     'أرض مفتوحة '+where+(kind==='side'?' بعرض':' بعمق')+' نحو '+metresAr(metres)+' م';
   return {kind,label:yardLabel[kind],edges:reading.edges,depth_m:metres,area_m2:area,placement:reading.placement,
-    value,note:reading.note+'. ترسم المسودة المبنى وحده، لا الحوش ولا السور.',warn:none};
+    value,note:reading.note+'. ترسمه المسودة أرضاً مفتوحة.',warn:none};
 }
 // A drawn building measured against what the land leaves: shown on «فهمنا» and kept
 // with the model's assumptions, never left unsaid.
@@ -1145,6 +1295,13 @@ const metresAr=n=>String(Number(n.toFixed(2)));
 // readiness FB-10); the free draft draws one, so its review blocks approval until one is added.
 export const SECOND_STAIR_FROM=4;
 export const SECOND_STAIR_LINE='من أربعة أدوار فأكثر يلزم درجان منفصلان للهروب، والمسودة المجانية ترسم درجًا واحدًا؛ فلا تُعتمد حتى يُضاف الدرج الثاني بالتصميم مع المصمم بالذكاء الاصطناعي';
+// The shared stair drawn narrower than 1.20 m because the building does not hold a wider one.
+const narrowStairLine=({flight_m:flight,shared_flight_m:shared})=>'الدرج المشترك: رُسم بعرض '+flight.toFixed(2)+' م لكل قلبة، '+
+  'لأن أبعاد المبنى لا تتسع لدرج بعرض '+shared.toFixed(2)+' م الذي يعتمده ACS لدرج تشترك فيه عدة شقق. زِد عمق المبنى من جهة المدخل، أو '+
+  'صمّمه مع المصمم بالذكاء الاصطناعي';
+// No plot in the brief, or its area alone: said once on «فهمنا», and once in the saved drawing's review (acs_plot_rules).
+const landKnown=plot=>plot?.w>0&&plot?.d>0;
+export const NO_PLOT_LINE='لم تذكر أبعاد الأرض، فرُسم المبنى وحده ولم تُفحص الارتدادات ولا نسبة البناء';
 // The line «فهمنا» shows above the table of room sizes asked and drawn.
 export const SIZES_LINE='مقاسات الغرف: تثبّت المسودة المجانية مقاسات الغرف في كل شقة، فتُرسم كما في الجدول أدناه؛ لتغييرها صمّم مع المصمم بالذكاء الاصطناعي';
 // The guest confirmation card «فهمنا: …», derived from the model that «ارسم» will draw.
@@ -1164,6 +1321,8 @@ export function apartmentConfirmation(model) {
     note:(u.width.source===u.depth.source?from(u.width.source):'العرض '+from(u.width.source)+' والعمق '+from(u.depth.source))+
       (u.width.chosen||u.depth.chosen?' — اخترتَه حين اختلف الوصف عن الحقل':''),assumed:false});
   if(u.plot) rows.push({key:'plot',label:'الأرض',value:u.plot.area!==undefined?'مساحتها '+metresAr(u.plot.area)+' م²':metresAr(u.plot.w)+' × '+metresAr(u.plot.d)+' م',note:from(u.plot.source),assumed:false});
+  if(a.on_plot) rows.push({key:'on_plot',label:'حول المبنى',value:onPlotLine(model),note:null,assumed:true});
+  if(!landKnown(u.plot)) rows.push({key:'plot_not_given',label:'الأرض',value:NO_PLOT_LINE,note:'اكتب عرض الأرض وعمقها في وصفك لنفحصها',assumed:false});
   // The building against the land's default setbacks; a building that does not fit them is flagged.
   if(u.setbacks) rows.push({key:'setbacks',label:'الارتدادات',value:u.setbacks.value,note:u.setbacks.note,assumed:false,warn:u.setbacks.warn});
   rows.push({key:'units',label:'الشقق',value:'شقتان في كل دور، '+flatsAr(a.units_total)+' في المجموع',
@@ -1181,6 +1340,7 @@ export function apartmentConfirmation(model) {
   for(const yard of u.yards||[]) rows.push({key:'yard_'+yard.kind,label:yard.label,value:yard.value,note:yard.note,assumed:false,warn:yard.warn});
   // What the free draft always draws, so that a request the reading misses is no surprise.
   rows.push({key:'fixed',label:'ثابت في المسودة المجانية',value:FIXED_DRAFT,note:null,assumed:false});
+  if(a.narrow_stair) rows.push({key:'narrow_stair',label:'عرض الدرج',value:narrowStairLine(a.narrow_stair),note:null,assumed:false});
   if(levels>=SECOND_STAIR_FROM) rows.push({key:'escape',label:'درج الهروب',value:SECOND_STAIR_LINE,note:null,assumed:false,warn:true});
   // Requests the free draft cannot honour yet: the visitor sees them before drawing. Room
   // sizes asked and drawn come as a table (sizes); a draft saved before it keeps its sentence.
@@ -1353,7 +1513,7 @@ function buildRequestedApartment(t,form,options) {
   if(brief&&access.label)notDrawn.push({key:'site_access',text:access.label+' خارج نطاق مسودة المبنى على جهازك.'});
   // Catch-all: a recognised requirement word that maps to no field of the local plan is reported, not dropped.
   const unmapped=[[/(?<![ء-ي])(?:و|ب|ل)?(?:ال)?(?:مواقف|باركنج|كراج|جراج)(?![ء-ي])/,'مواقف السيارات'],[setbacksStated.length?/(?!)/:/ارتداد/,'الارتدادات'],
-    [/(?<![ء-ي])(?:و|ب|ل)?(?:ال)?حديق[هة](?![ء-ي])/,'الحديقة'],[/(?<![ء-ي])(?:و|ب|ل)?(?:ال)?مصلى(?![ء-ي])/,'المصلى'],
+    [/(?<![ء-ي])(?:و|ب|ل)?(?:ال)?حديق[هة](?![ء-ي])/,'الحديقة',plantingRuledOut(t)?'':undefined],[/(?<![ء-ي])(?:و|ب|ل)?(?:ال)?مصلى(?![ء-ي])/,'المصلى'],
     [/(?<![ء-ي])(?:و|ب|ل)?(?:ال)?(?:حارس|غرفه\s+(?:ال)?حارس)(?![ء-ي])/,'غرفة الحارس'],
     [/تشطيب|رخام|بورسلان|جرانيت|حجر\s+(?:محلي\s+)?(?:فاتح|طبيعي|رياض|محلي)|كسو[هة]\s+حجري[هة]|برونزي/,'التشطيبات والمواد'],[/تكييف|مكيفات|سبليت/,'التكييف'],
     [/(?:الواح|طاقه)\s+شمسيه/,'الطاقة الشمسية'],[/(?<![ء-ي])(?:و|ب|ل)?(?:ال)?خزان(?:ات)?(?![ء-ي])/,'الخزانات'],
@@ -1428,7 +1588,7 @@ function buildRequestedApartment(t,form,options) {
   const yards=[];
   const land=options.yards?.length&&plot?.w>0&&plot?.d>0?plotAllowance(plot,options.entrance,levels,setbacksStated):null;
   for(const kind of options.yards||[]) {
-    if(land) yards.push(yardReading(kind,plot,land,width,depth));
+    if(land) yards.push(yardReading(kind,plot,land,width,depth,options.yards));
     else cannotDraw('yard_'+kind,yardLabel[kind]+': ترسم المسودة المبنى وحده؛ يبقى الحوش في أرضك '+yardWhere[kind],
       yardLabel[kind]+': ترسم المسودة المبنى وحده، ويبقى الحوش في أرضك '+yardWhere[kind]+'.');
   }
@@ -1459,6 +1619,15 @@ function buildRequestedApartment(t,form,options) {
     model.meta.acs_apartment.yards=yards.map(({kind,edges,depth_m,area_m2,placement})=>({kind,edges,depth_m,area_m2,placement}));
     for(const yard of yards) model.meta.acs_apartment.assumptions.push(yard.label+': '+yard.value+'. '+yard.note);
   }
+  const allowance=brief&&plot?.w>0&&plot?.d>0?plotAllowance(plot,options.entrance,levels,setbacksStated):null;
+  if(allowance) {
+    // «بدون سور» keeps the land open, and a wall on some sides only is not drawn as a whole one.
+    placeOnPlot(model,plot,allowance.setbacks,{wall:!access.partial&&(access.wall||!access.excludedWall),
+      planting:!plantingRuledOut(t),yards:yards.map(({kind})=>kind),stated:allowance.stated});
+    const asked=notDrawn.find(item=>item.key==='site_access');
+    if(asked&&model.site.boundary_wall) asked.text=access.label+': رسمنا على حدود الأرض سوراً بارتفاع '+metresAr(PLOT_WALL_M)+
+      ' م وبوابة مشاة واحدة افتراضاً، ولم نطبّق ما ذكرته من ارتفاع أو بوابات';
+  }
   const sizesDrawn=sizesAsked.map(size=>({...size,drawn:drawnRoomSizes(model,size)}));
   const sizeKept=size=>size.drawn.length===1&&size.drawn[0]===size.asked;
   for(const size of sizesDrawn.filter(sizeKept))
@@ -1477,9 +1646,12 @@ function buildRequestedApartment(t,form,options) {
   if(notDrawn.length) model.meta.acs_apartment.assumptions.push('لم ترسمه المسودة المجانية بعد: '+notDrawn.map(item=>item.text).join('؛ ')+'.');
   // The building against what the land leaves after the stated setbacks, else the default
   // ones: said on «فهمنا», and kept with the drawing's assumptions when it does not fit them.
-  const allowance=brief&&plot?.w>0&&plot?.d>0?plotAllowance(plot,options.entrance,levels,setbacksStated):null;
   const setbacks=allowance?setbackReading(plot,allowance,width,depth):null;
   if(setbacks?.warn) model.meta.acs_apartment.assumptions.push('الارتدادات: '+setbacks.value+'. '+setbacks.note);
+  // The review measures setbacks only against a land the brief states (acs_plot_rules.default_check).
+  // An area alone («أرض مساحتها 600 م²») gives no boundary to measure from.
+  if(landKnown(plot)) model.meta.acs_apartment.plot_given=true;
+  else if(brief) model.meta.acs_apartment.assumptions.push(NO_PLOT_LINE+'.');
   if(brief) Object.assign(brief,{
     width:{value:width,source:size.width!==undefined&&chosen.width!=='form'?'text':'form',...(chosen.width?{chosen:true}:{})},
     depth:{value:depth,source:size.depth!==undefined&&chosen.depth!=='form'?'text':'form',...(chosen.depth?{chosen:true}:{})},
@@ -1500,6 +1672,17 @@ const shapeRefusal=shapes=>'طلبتَ '+shapes.map(shape=>'«'+shape.label+'»'
   '، ويرسم ACS حاليًا الجدران مستقيمة ومتعامدة فقط، فلا يُرسم هذا الشكل في المسودة المجانية.';
 const featureRefusal=features=>'طلبتَ '+features.map(feature=>'«'+feature.label+'»').join(' و')+
   '، وهذا لا يرسمه ACS بعد، فلا يُرسم في المسودة المجانية.';
+// The drawing a saved project started from, in the layout it was drawn with (PLAN_LAYOUT): what the
+// manual-edit check compares with. `a` is the project's own meta.acs_apartment.
+export function apartmentAsDrawn(a,height) {
+  const courtyard=a.courtyard?{width:a.courtyard.rect_m?.[2]??4,depth:a.courtyard.rect_m?.[3]??5,size_source:a.courtyard.size_source}:null;
+  const model=design(a.width_m,a.depth_m,a.occupied_levels,height,a.source,
+    {courtyard,entrance:a.street_edge,legacy:a.layout!==PLAN_LAYOUT});
+  const on=a.on_plot;
+  return onExampleLot(a)?placeApartmentSample(model):on?.schema===PLOT_PLACEMENT?placeOnPlot(model,on,on.setbacks_m,on):model;
+}
+const onExampleLot=a=>a.example_plot===samplePlotVersion&&a.width_m===20&&a.depth_m===25;
+
 export function apartmentFromRevision(text,currentModel) {
   const prior=currentModel?.meta?.acs_apartment;
   if(prior?.schema!=='acs.local-apartment/1') unsupported('أنشئ أولاً عمارة سكنية محلية حتى تتمكن من تعديل مخططها.');
@@ -1508,9 +1691,9 @@ export function apartmentFromRevision(text,currentModel) {
   const features=statedFeatures(text);
   if(features.length) unsupported(featureRefusal(features)+' يمكنك في هذا التعديل تغيير الفناء الداخلي أو جهة المدخل.');
   const t=normalize(text), courtyard=courtyardChoice(t,prior.courtyard), entrance=entranceDirection(t);
-  // A yard is the land beside the building, never part of this drawing: said by name.
+  // A yard is the land beside the building, which a written edit does not move: said by name.
   const yard=yardChoice(t)[0];
-  if(yard) unsupported(yardLabel[yard]+': ترسم المسودة المبنى وحده، ويبقى الحوش في أرضك '+yardWhere[yard]+'. يمكنك في هذا التعديل تغيير الفناء الداخلي أو جهة المدخل.');
+  if(yard) unsupported(yardLabel[yard]+(prior.on_plot?': لا يغيّر هذا التعديل موضع المبنى على أرضك':': ترسم المسودة المبنى وحده، ويبقى الحوش في أرضك '+yardWhere[yard])+'. يمكنك في هذا التعديل تغيير الفناء الداخلي أو جهة المدخل.');
   if(courtyard===undefined && entrance===undefined)
     unsupported('يمكنك تعديل الفناء أو تحديد جهة المدخل الرئيسي. اختر التعديل المطلوب أو اكتب وصفاً جديداً للمبنى.');
   if(/(?:احذف|ازل|الغ|شيل|اضف|ضيف|زد|زيد|زود|نقص|انقل|حرك|غير|بدل|وسع|كبر|صغر|قلل|ارفع|خفض)\s+(?:لي\s+)?(?:ال)?(?:غرف|غرفه|مجلس|مطبخ|درج|سلم|مصعد|دورا?|طابقا?|ادوار|طوابق|شقه|شقق|حمام|نافذه|نوافذ)/.test(t))
@@ -1527,14 +1710,17 @@ export function apartmentFromRevision(text,currentModel) {
   // layers, or edits on an automatically created roof. Compare all authored
   // root fields and actual roof contents; level.auto alone cannot prove that
   // every descendant is still generated. User metadata is carried below.
-  let baseline=design(existing.width,existing.depth,existing.levels,existing.height,prior.source,
-    {courtyard:oldCourt,entrance:prior.street_edge});
-  if(prior.example_plot===samplePlotVersion && existing.width===20 && existing.depth===25) {
-    // Rebuild both sides of the manual-edit guard with the same authored lot.
-    // A hand-edited wall or gate still fails the strict comparison below.
-    placeApartmentSample(baseline);
-    placeApartmentSample(model);
-  }
+  // Both sides of the manual-edit guard stand on the same authored lot. A hand-edited
+  // wall or gate still fails the strict comparison below.
+  let baseline=apartmentAsDrawn(prior,existing.height);
+  if(onExampleLot(prior)) placeApartmentSample(model);
+  // The stated plot stays the visitor's: the building is set on it again from its street side,
+  // with the setbacks that side takes.
+  const land=landKnown(prior.on_plot)?prior.on_plot:landKnown(prior.understanding?.plot)?prior.understanding.plot:null;
+  const streetSide=entrance===undefined&&prior.understanding?.entrance?.source==='assumed'?undefined:model.meta.acs_apartment.street_edge;
+  const stated=prior.on_plot?.stated??prior.understanding?.setbacks?.stated;
+  const allowance=land?plotAllowance(land,streetSide,existing.levels,stated):null;
+  if(allowance) placeOnPlot(model,land,allowance.setbacks,{wall:prior.on_plot?.wall??true,planting:prior.on_plot?.planting??true,yards:prior.on_plot?.yards??[],stated:allowance.stated});
   const roofLevels=currentModel.levels.filter(level=>level.kind==='roof');
   if(roofLevels.length) {
     if(roofLevels.some(level=>!level.auto)) unsupported('يتضمن المشروع سطحاً مؤلفاً يدوياً. احتفظ به أو ابدأ وصفاً جديداً للتوزيع.');
@@ -1561,11 +1747,10 @@ export function apartmentFromRevision(text,currentModel) {
   model.meta.acs_apartment.assumptions.push(...(prior.assumptions||[]).filter(line=>
     line.startsWith('لم تذكر ')||(entrance===undefined&&line.startsWith('لم تحدد جهة المدخل'))));
   // The setback check is measured again from the new street side, never carried stale.
-  const priorPlot=prior.understanding?.plot;
-  const street=entrance===undefined&&prior.understanding?.entrance?.source==='assumed'?undefined:model.meta.acs_apartment.street_edge;
-  const allowance=priorPlot?.w>0&&priorPlot?.d>0?plotAllowance(priorPlot,street,existing.levels,prior.understanding?.setbacks?.stated):null;
-  const reading=allowance&&setbackReading(priorPlot,allowance,existing.width,existing.depth);
+  const reading=allowance&&setbackReading(land,allowance,existing.width,existing.depth);
   if(reading?.warn) model.meta.acs_apartment.assumptions.push('الارتدادات: '+reading.value+'. '+reading.note);
+  // The land is what the brief said of it: a revision neither gives one nor takes it away.
+  if(prior.plot_given===true||land) model.meta.acs_apartment.plot_given=true;
   model.meta.acs_apartment.last_revision=String(text);
   return model;
 }

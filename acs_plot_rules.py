@@ -1981,6 +1981,41 @@ def back_yard_note(building, brief):
              'message': 'طلبتَ حوشًا خلفيًا، ولا يوجد باب من المبنى إليه في الدور الأرضي. '
                         'لا يمنع ذلك الاعتماد؛ أضف بابًا من الدور الأرضي إلى الحوش إن أردت الخروج إليه من الداخل.'}]
 
+# Night audit 2026-12-23 (F): the free generator draws the building alone, and its site is then the
+# building itself. The review measured setbacks and coverage against that: «تبعد 0.09 م فقط عن حد
+# الجار», «98.68٪ من الأرض», of a land nobody had given.
+PLOT_NOT_GIVEN_AR = ('لم تُذكر أبعاد الأرض، فرُسم المبنى وحده ولم تُفحص الارتدادات ولا نسبة البناء ولا بُعد النوافذ '
+                     'عن حدود الجيران. اذكر عرض الأرض وعمقها لفحصها.')
+# What cannot be said without a land. The parking count is the building's own and stays.
+LAND_CODES = DEFAULT_CODES - {'PLOT_PARKING_SHORTFALL'}
+
+
+def plot_not_given(building, rows):
+    """The free generator's own record that the brief gave no plot sizes (meta.acs_apartment.plot_given;
+    a project saved before it keeps what was understood: plot null, or its area alone), while the
+    site is still the building's own outline. A land the owner confirmed (``rows``), a recorded
+    setback or street, or a site larger than the building is a plot, and is measured as before."""
+    meta = building.get('meta') if isinstance(building.get('meta'), dict) else {}
+    own = meta.get('acs_apartment')
+    if not isinstance(own, dict) or own.get('schema') != 'acs.local-apartment/1':
+        return False
+    if 'plot_given' in own:
+        given = own['plot_given'] is not False
+    else:
+        read = own.get('understanding')
+        if not isinstance(read, dict) or 'plot' not in read:
+            return False
+        plot = read['plot'] if isinstance(read['plot'], dict) else {}
+        given = _num(plot.get('w')) and _num(plot.get('d'))
+    if given:
+        return False
+    site = building.get('site') if isinstance(building.get('site'), dict) else {}
+    if any(_confirmed(rows, m) is not None for m in ('site_width_m', 'site_depth_m')) \
+            or _site_streets(site) or site_setbacks(site):
+        return False
+    return all(_num(site.get(k)) and _num(own.get(m)) and abs(site[k] - own[m]) <= EPS
+               for k, m in (('w', 'width_m'), ('d', 'depth_m')))
+
 
 def default_check(building, brief, requirements, transcription=False, ran=None):
     """(blocking, advisory) for a revision without meta.acs_plot_rules. ``ran``, a
@@ -1994,6 +2029,7 @@ def default_check(building, brief, requirements, transcription=False, ran=None):
     # The owner stated the land (not only the site the model holds, which is the
     # building itself when only a building size was confirmed).
     land_stated = any(_confirmed(rows, m) is not None for m in ('site_width_m', 'site_depth_m'))
+    no_plot = plot_not_given(building, rows)
     for metric, value in (('site_width_m', site.get('w')), ('site_depth_m', site.get('d'))):
         if _confirmed(rows, metric) is None and _num(value) and value > 0:
             rows.append({'metric': metric, 'expected': value})
@@ -2042,7 +2078,9 @@ def default_check(building, brief, requirements, transcription=False, ran=None):
     # measure the version was made with (its walls on the line, as the planners drew them).
     rules = dict(rules, face_sides=sorted(in_brief))
     blocking, advisory = check(building, rules)
-    if ran is not None:
+    if no_plot:
+        blocking, advisory = ([i for i in items if i.get('code') not in LAND_CODES] for items in (blocking, advisory))
+    elif ran is not None:
         ran.append('plot_defaults')
     stated = [side for side in SIDES if rules['setback_sources'].get(side) == 'user']
     # Openings on a stated side are measured against the stated line: told with
@@ -2094,6 +2132,8 @@ def default_check(building, brief, requirements, transcription=False, ran=None):
             soft.extend(_parking_note(building, rows))
         elif rules.get('dwelling') == VILLA_UNITS:
             soft.extend(_villa_parking_note(building, rules))
+    if no_plot:
+        soft.insert(0, {'code': 'PLOT_NOT_GIVEN', 'severity': 'advisory', 'message': PLOT_NOT_GIVEN_AR})
     return hard[:64], soft[:128]
 
 

@@ -619,26 +619,51 @@ def _fmt(value):
     return T.fmt(round(value, 1))
 
 
-def _unit_ar(unit):
-    """«الشقة 1» for apartment_1 or flat-1; «مسكن المالك» for the owner's dwelling of a
-    villa with rental flats (B10: acs_plot_rules asks for unit_id "owner")."""
-    match = re.fullmatch(r'(?:apartment|flat)[_-]?(\d+)', str(unit))
+# A flat's name by the side it lies on: the names of the visitor's plan sheet
+# (public/app/ui/guest-floor-plan.mjs unitName), so the review says the same.
+_SIDE_UNITS = {'N': 'الشقة الشمالية', 'E': 'الشقة الشرقية', 'S': 'الشقة الجنوبية', 'W': 'الشقة الغربية'}
+_WORD_UNITS = {'north': 'N', 'east': 'E', 'south': 'S', 'west': 'W'}
+
+
+def unit_names(building):
+    """{unit_id: name} the plan itself gives its flats (meta.acs_apartment of the free
+    generator): the side each lies on, else the label it wrote. A plan turned to another
+    street keeps the ids west and east, so its own names are read before the words."""
+    meta = building.get('meta') if isinstance(building, dict) else None
+    own = meta.get('acs_apartment') if isinstance(meta, dict) else None
+    own = own if isinstance(own, dict) else {}
+    edges, labels = (own.get(k) if isinstance(own.get(k), dict) else {} for k in ('unit_edges', 'unit_labels'))
+    names = {str(u): v.strip() for u, v in labels.items() if isinstance(v, str) and v.strip() and len(v) <= 80}
+    names.update({str(u): _SIDE_UNITS[e] for u, e in edges.items() if isinstance(e, str) and e in _SIDE_UNITS})
+    return names
+
+
+def _unit_ar(unit, names=None):
+    """The plan's own name of the flat (unit_names); «الشقة 1» for apartment_1, flat-1, unit_01
+    or u1; «الشقة الغربية» for west; «مسكن المالك» for the owner's dwelling of a villa with
+    rental flats (B10: acs_plot_rules asks for unit_id "owner")."""
+    unit = str(unit)
+    if (names or {}).get(unit):
+        return names[unit]
+    match = re.fullmatch(r'(?:apartment|flat|unit|u)[_-]?0*(\d+)', unit)
     if match:
         return 'الشقة ' + match.group(1)
-    return 'مسكن المالك' if str(unit) in ('owner', 'villa') else 'الشقة «%s»' % unit
+    if unit in _WORD_UNITS:
+        return _SIDE_UNITS[_WORD_UNITS[unit]]
+    return 'مسكن المالك' if unit in ('owner', 'villa') else 'الشقة «%s»' % unit
 
 
 class _Place:
     """Where a finding is: the floor template, its levels and the flat."""
 
-    def __init__(self, template, levels, unit, single):
+    def __init__(self, template, levels, unit, single, names=None):
         self.template, self.unit, self.single = template, unit, single
         self.levels = [str(l.get('id') or template) for l in levels]
         # A floor at grade: its doors to the outside are entrances (an upper floor's open onto balconies).
         self.ground = any(l.get('index') in (0, None) for l in levels)
-        names = ' و'.join(T.floor_name(l['index'] if type(l.get('index')) is int else 0) for l in levels)
-        self.ar = (names + ': ' if names else '') if single or not unit else \
-            ('%s، %s: ' % (names, _unit_ar(unit)) if names else '%s: ' % _unit_ar(unit))
+        floors = ' و'.join(T.floor_name(l['index'] if type(l.get('index')) is int else 0) for l in levels)
+        self.ar = (floors + ': ' if floors else '') if single or not unit else \
+            ('%s، %s: ' % (floors, _unit_ar(unit, names)) if floors else '%s: ' % _unit_ar(unit, names))
 
     def finding(self, code, hard, ar, rooms, **data):
         item = dict({'code': code, 'blocking': hard, 'ar': self.ar + ar, 'template': self.template,
@@ -1003,12 +1028,12 @@ def zoning_findings(building, brief=None):
     for level in T.occupied_levels(building):
         by_template[level['template']].append(level)
     found, dwellings = [], defaultdict(list)
-    request = _dining_request(brief)
+    request, names = _dining_request(brief), unit_names(building)
     for template, levels in by_template.items():
         rooms = T.rooms_of(building, template)
         for unit, own in _groups(rooms, single).items():
             here = []
-            counts = _floor(rooms, own, _Place(template, levels, unit or None, single), wall_t, here, request)
+            counts = _floor(rooms, own, _Place(template, levels, unit or None, single, names), wall_t, here, request)
             # A floor read as one dwelling for want of unit_ids is zoned only where
             # someone lives: not a basement car park, nor a lobby floor.
             if single or unit or counts['zoned']:

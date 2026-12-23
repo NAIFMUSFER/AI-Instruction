@@ -27,6 +27,8 @@ const notPartial=new RegExp('(?:^|[^ء-ي])و?'+without+'\\s+(?:ال)?'+boundary
 const partialBoundary=new RegExp('(?:^|[^ء-ي])و?ب?(?:ال)?'+boundaryNoun+boundaryPlace+'\\s+(?:(?:ال)?جزئيا?|'+partialSides+')(?![ء-ي])'+
   '|(?:^|[^ء-ي])و?'+without+'\\s+(?:ال)?'+boundaryNoun+'\\s+(?:ال)?(?:امامي|خلفي|جانبي)(?![ء-ي])'+
   '|\\b(?:partial (?:boundary wall|fence)|(?:no|without a) front (?:boundary wall|fence))\\b','i');
+// «سور أمامي», «سور من الأمام فقط»: a wall on that side alone, never drawn as one round the land.
+const oneSideWall=/(?:^|[^ء-ي])و?ب?(?:ال)?(?:سور|سياج)ا?\s+(?:(?:ال)?خارجي\s+)?(?:(?:ال)?(?:امامي|خلفي|جانبي)(?![ء-ي])|[^،,.؛\n]{0,30}(?:امام|خلف|واجه[ةه]|جانب|شارع|يمين|يسار|شمال|جنوب|شرق|غرب)[^،,.؛\n]{0,8}\s+فقط)/;
 const partialNote='السور الجزئي يحتاج رسمًا منفصلًا. يبقى طلبك في الوصف، ولن يظهر السور الجزئي في المخطط أو المجسّم.';
 const heightSubject=boundaryNoun+boundaryPlace+'(?:\\s+(?:(?:ال)?جزئيا?|'+partialSides+'|كاملا?))?';
 const boundaryHeight=new RegExp(
@@ -50,7 +52,8 @@ const excludedSite=new RegExp('^ *[:=]? *(?:'+NOT_NEEDED+'|0(?![.,][0-9]))(?![ء
 export function localAccessRequest(text){
   const t=boundaryContext(plain(text))
     .replace(/^(?:عدد )?بوابات (?:ال)?(?:مشا[ةه]|سيارات) *[:=] *(?=بدون|بواب)/gm,'');
-  let wall=partialBoundary.test(t),gate=false,mentioned=wall,excludedWall=false,excludedEnd=-1;
+  const partial=partialBoundary.test(t);
+  let wall=partial,gate=false,mentioned=wall,excludedWall=false,excludedEnd=-1;
   for(const match of t.matchAll(siteNoun)){
     const before=t.slice(Math.max(0,match.index-48),match.index).trimEnd();
     if(nearby.test(before))continue;
@@ -72,7 +75,7 @@ export function localAccessRequest(text){
     if(boundary)wall=true;
     else gate=true;
   }
-  return {mentioned,wall,gate,excludedWall,label:wall?(gate?'السور والبوابات':'السور'):(gate?'بوابات الأرض':'')};
+  return {mentioned,wall,partial:partial||wall&&oneSideWall.test(t),gate,excludedWall,label:wall?(gate?'السور والبوابات':'السور'):(gate?'بوابات الأرض':'')};
 }
 
 const flatScopeOptions=[

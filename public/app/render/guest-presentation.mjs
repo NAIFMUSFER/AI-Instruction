@@ -1,14 +1,14 @@
 import * as THREE from 'three';
 import {frameBounds} from './frame-bounds.mjs';
 
-// The named demos have space between the building and its plot wall. Use
-// the measured facade axes of the occupied floor, so front and rear profiles
+// The named demos, and a draft on the visitor's stated plot, have space between the
+// building and its plot wall. Use the measured facade axes of the occupied floor, so front and rear profiles
 // stay on their panes and shutters as the entrance rotates. Older local
 // buildings retain their original plot-aligned presentation convention.
 function facadeEdges(building){
   const site=[0,0,Number(building?.site?.w),Number(building?.site?.d)];
   const meta=building?.meta;
-  if(!meta?.acs_apartment?.example_plot&&!meta?.acs_warehouse?.example_plot)return site;
+  if(!meta?.acs_apartment?.example_plot&&!meta?.acs_apartment?.on_plot&&!meta?.acs_warehouse?.example_plot)return site;
   if(!Array.isArray(building.levels))return site;
   const base=building.levels.find(level=>level?.index===0);
   const rooms=building.floors?.[base?.template]?.rooms;
