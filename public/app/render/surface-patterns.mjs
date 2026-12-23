@@ -44,15 +44,19 @@ const DRAW={
     for(let k=0;k<420;k++){g.globalAlpha=.3;g.fillStyle=grey(bump?.1:.45);const x=R()*w,y=R()*h,l=4+R()*16;around(w,h,x,y,l,(a,b)=>g.fillRect(a,b,l,.8));}
     g.globalAlpha=1;
   }),
-  // polished stone: faint clouding under a few fine veins
+  // polished stone: faint clouding under a few soft veins
   stone:()=>pair(512,512,(g,w,h,bump)=>{
     const R=seeded(37);g.fillStyle=grey(bump?.5:.97);g.fillRect(0,0,w,h);if(bump)return;
     for(let k=0;k<46;k++){const x=R()*w,y=R()*h,r=50+R()*110,v=R()<.6?.86:1;around(w,h,x,y,r,(a,b)=>{const f=g.createRadialGradient(a,b,0,a,b,r);f.addColorStop(0,`rgba(${v*255|0},${v*252|0},${v*246|0},.28)`);f.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=f;g.fillRect(a-r,b-r,2*r,2*r);});}
     g.lineCap='round';
     for(let k=0;k<11;k++){
       let x=R()*w,y=R()*h,a=R()*6.28;const pts=[[x,y]];for(let s=0;s<34;s++){a+=(R()-.5)*.55;x+=Math.cos(a)*13;y+=Math.sin(a)*13;pts.push([x,y]);}
-      g.strokeStyle=k%3?'rgb(196,188,176)':'rgb(164,152,136)';g.lineWidth=k%3?.8:1.5;g.globalAlpha=.55;
-      for(const dx of[-w,0,w])for(const dy of[-h,0,h]){g.beginPath();pts.forEach(([p,q],i)=>i?g.lineTo(p+dx,q+dy):g.moveTo(p+dx,q+dy));g.stroke();}
+      // a soft wide band under a pale thread: a thin dark line on a pale floor reads as a crack
+      g.strokeStyle=k%3?'rgb(196,188,176)':'rgb(172,161,146)';
+      for(const [wide,alpha] of[[15,.05],[8,.07],[3.5,.1],[k%3?.8:1.3,.2]]){
+        g.lineWidth=wide;g.globalAlpha=alpha;
+        for(const dx of[-w,0,w])for(const dy of[-h,0,h]){g.beginPath();pts.forEach(([p,q],i)=>i?g.lineTo(p+dx,q+dy):g.moveTo(p+dx,q+dy));g.stroke();}
+      }
     }
     g.globalAlpha=1;
   }),

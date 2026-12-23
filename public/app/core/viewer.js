@@ -685,11 +685,10 @@ function buildRoom(group,room,fkey,baseY,def){
   const wallsMode=room.walls||((def.industrial&&room.role&&!ADMIN_ROLES[room.role])?'none':'full');
   const WH={none:0, line:0, low:1.10, half:1.80, rail:1.10, glass:H, full:H};
   const hW=(WH[wallsMode]==null?H:WH[wallsMode]);
-  /* ROLE_COLOR is the warehouse zone code. Outside industrial buildings a room's walls
-     and open-zone band take only a colour the owner asked for (wall_color): a villa's
-     «مستودع» (role storage) was walled in the zone blue and its porch (walls "none")
-     painted with blue zone bands (owner, project k V3, 2026-12-08). Twin of
-     acs_compiler.build_room (J3-5). */
+  /* ROLE_COLOR is the warehouse zone code: the paint round an open zone's floor. A wall, in
+     any building, takes only a colour the owner asked for (wall_color): a villa's «مستودع»
+     was walled in the zone blue (project k V3, 2026-12-08), and a factory's stores showed
+     it on its street front (2026-12-23). Twin of acs_compiler.build_room (J3-5). */
   const roleTint=def.industrial&&room.role?ROLE_COLOR[room.role]:null;
   if(wallsMode==='none'||wallsMode==='line'){
     /* حدّ المنطقة: شريط دهان أرضي بلون الوظيفة + لوحة اسم المنطقة
@@ -713,10 +712,10 @@ function buildRoom(group,room,fkey,baseY,def){
       `FLOOR|${fkey}|${name}|label`,false,zc);
   }else{
     const edges=['N','S','E','W'].filter(edge=>!Array.isArray(wallsMode)||wallsMode.includes(edge));
-    if(shaped)buildShapedWalls(group,room,rect,fkey,name,baseY,hW,t,edges,per,wcol||roleTint,wallsMode==='glass',def);
+    if(shaped)buildShapedWalls(group,room,rect,fkey,name,baseY,hW,t,edges,per,wcol,wallsMode==='glass',def);
     else for(const e of edges){const[axis,fixed,u0,u1]=edgeGeom(e,rect);
       wallOpenings(group,axis,fixed,u0,u1,baseY,hW,t,per[e],fkey,name,'w'+e,
-        wcol||roleTint, wallsMode==='glass');}
+        wcol, wallsMode==='glass');}
     /* A roof parapet over the open stretch of a partly shared edge, as [edge,start,end]
        offsets from the edge's low end. Twin of acs_geometry_contract.parapet_spans and
        acs_compiler; kept inline so every sandboxed copy of buildRoom carries it. */
@@ -729,7 +728,7 @@ function buildRoom(group,room,fkey,baseY,def){
           !Number.isFinite(s0)||!Number.isFinite(s1)||!(0<=s0&&s0<s1)||s1>(['N','S'].includes(e)?w:d)+1e-6)throw new Error('Invalid parapet spans');
         const[axis,fixed,u0]=edgeGeom(e,rect);
         wallOpenings(group,axis,fixed,u0+s0,u0+s1,baseY,hW,t,[],fkey,name,'w'+e+k,
-          wcol||roleTint, wallsMode==='glass');});
+          wcol, wallsMode==='glass');});
     }
   }
   /* أرضية الغرفة: تُبنى فقط عند طلب لون/تشطيب خاص بها (فوق بلاطة الدور) */

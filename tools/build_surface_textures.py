@@ -19,6 +19,7 @@ What it does to each asset:
     A recipe marked `one_hue` keeps the photograph's light and dark only and gives every pixel the
     target's hue: the photographed floor tile carries yellow and blue patches that read as stains
     wherever the surface is drawn in mid-tones (the underside of a slab seen from the room below).
+    A recipe marked `uncracked` first loses the photograph's hairline cracks (_uncracked).
   * normal map: resized, each pixel's vector brought back to unit length, saved at the same two sizes.
 
 It writes public/assets/materials/<set>-<map>-<size>.jpg and records them (paths, byte counts,
@@ -66,7 +67,7 @@ RECIPES = [
     {'id': 'plaster', 'asset': 'PaintedPlaster017', 'method': 'PBRPhotogrammetry',
      'replaces': {'pattern': 'plaster'},
      'tile_m': [2.0, 1.0], 'size_source': 'estimate',
-     'target': [232.3, 229.3, 223.3], 'normal_scale': 1.0, 'priority': 2},
+     'target': [232.3, 229.3, 223.3], 'normal_scale': 1.0, 'priority': 2, 'uncracked': True},
     {'id': 'tile', 'asset': 'Tiles028', 'method': 'PBRPhotogrammetry',
      'replaces': {'pattern': 'tile', 'except_building_types': ['warehouse']},
      'tile_m': [2.4, 2.4], 'size_source': 'estimate',
@@ -81,6 +82,7 @@ RECIPES = [
      'target': [105.5, 63.0, 28.8], 'normal_scale': 1.0, 'priority': 4},
 ]
 QUALITY = {'color': 82, 'normal': 86}
+CRACK_DEPTH = 4   # _uncracked: how much darker than its surroundings a crack is
 
 
 def _jpeg(image, quality):
@@ -95,6 +97,45 @@ def _fit(image, longer):
     scale = float(longer) / max(w, h)
     size = (max(1, int(round(w * scale))), max(1, int(round(h * scale))))
     return image if size == (w, h) else image.resize(size, Image.LANCZOS)
+
+
+def _uncracked(image):
+    """The photograph without its hairline cracks: they read as damage on every new wall.
+
+    A crack is a thin line darker than the wall on both sides. Closing the picture (the lightest
+    neighbour, then the darkest) fills anything that thin; where that lifts a pixel far above the
+    wall's own grain, the line and its edge take the brightness around them and the grain of
+    another part of the same wall, one that has no crack. The picture still repeats without a seam."""
+    from PIL import Image, ImageChops, ImageFilter, ImageStat
+    rgb = image.convert('RGB')
+    w, h = rgb.size
+    pad = 64
+
+    def around(picture, right=0, down=0):
+        """The tile moved by (right, down), with a margin of its own repeats."""
+        moved = ImageChops.offset(picture, right, down)
+        wide = Image.new(picture.mode, (w + 2 * pad, h + 2 * pad))
+        for dx in (-w, 0, w):
+            for dy in (-h, 0, h):
+                wide.paste(moved, (pad + dx, pad + dy))
+        return wide
+
+    def tile(wide):
+        return wide.crop((pad, pad, pad + w, pad + h))
+
+    grey = around(rgb.convert('L')).filter(ImageFilter.GaussianBlur(1.4))
+    lifted = ImageChops.subtract(grey.filter(ImageFilter.MaxFilter(11)).filter(ImageFilter.MinFilter(11)), grey)
+    # A line, not a speck: enough lifted pixels close together.
+    line = lifted.point([255 if i >= CRACK_DEPTH else 0 for i in range(256)])
+    line = line.filter(ImageFilter.BoxBlur(6)).point([255 if i >= 32 else 0 for i in range(256)])
+    mask = tile(line.filter(ImageFilter.MaxFilter(11)))
+    away = min(((ImageStat.Stat(ImageChops.multiply(mask, ImageChops.offset(mask, x, y))).sum[0], x, y)
+                for x in range(40, w - 40, 24) for y in range(40, h - 40, 24)))
+    calm = tile(around(rgb).filter(ImageFilter.GaussianBlur(24)))
+    grain = ImageChops.offset(rgb, away[1], away[2])
+    level = tile(around(rgb, away[1], away[2]).filter(ImageFilter.GaussianBlur(12)))
+    patch = ImageChops.add(calm, ImageChops.subtract(grain, level, 1, 128), 1, -128)
+    return Image.composite(patch, rgb, tile(around(mask).filter(ImageFilter.GaussianBlur(3))))
 
 
 def _colour(image, target, one_hue=False):
@@ -144,6 +185,7 @@ def _entry(recipe, files):
         'tile_size_m': recipe['tile_m'], 'tile_size_source': recipe['size_source'],
         'mean_srgb': recipe['target'],
         'colour_treatment': 'BRIGHTNESS_IN_ONE_HUE' if recipe.get('one_hue') else 'MEAN_MATCHED',
+        **({'retouched': 'HAIRLINE_CRACKS_REMOVED'} if recipe.get('uncracked') else {}),
         'normal_scale': recipe['normal_scale'],
         'load_priority': recipe['priority'],
         'maps': maps,
@@ -156,7 +198,10 @@ def build(source_dir):
     sets = []
     for recipe in RECIPES:
         folder = os.path.join(source_dir, recipe['asset'])
-        colour = _colour(Image.open(os.path.join(folder, 'color.jpg')), recipe['target'], recipe.get('one_hue', False))
+        colour = Image.open(os.path.join(folder, 'color.jpg'))
+        if recipe.get('uncracked'):
+            colour = _uncracked(colour)
+        colour = _colour(colour, recipe['target'], recipe.get('one_hue', False))
         normal = Image.open(os.path.join(folder, 'normal_gl.jpg')) if recipe.get('normal', True) else None
         files = {}
         for size in SIZES:

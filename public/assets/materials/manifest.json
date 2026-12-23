@@ -68,7 +68,7 @@
     "1024": {
      "base_color": {
       "path": "assets/materials/plaster-color-1k.jpg",
-      "bytes": 52629
+      "bytes": 50198
      },
      "normal": {
       "path": "assets/materials/plaster-normal-1k.jpg",
@@ -78,7 +78,7 @@
     "512": {
      "base_color": {
       "path": "assets/materials/plaster-color-512.jpg",
-      "bytes": 8453
+      "bytes": 7679
      },
      "normal": {
       "path": "assets/materials/plaster-normal-512.jpg",

@@ -36,6 +36,30 @@ for (const [, list] of kit.levels) for (const m of list) assert.ok(m.name.starts
 assert.equal(hallOf({ ...building, meta: { type: 'villa' } }), null, 'a villa has no hall');
 assert.equal(warehouseKit({ meta: { type: 'villa' }, levels: [], floors: {} }, []), null);
 
+// A real factory (2026-12-23): the lobby south of the hall showed the hall's steel sheet over its own
+// panelled walls, and the store beside it met the street in plain plaster beside a clad hall.
+{
+  const works = structuredClone(building);
+  works.floors.g.rooms.push({ id: 'lobby', role: 'lobby', rect: [0, 20, 10, 8] }, { id: 'store', role: 'storage', rect: [10, 20, 20, 8] });
+  const walls = [...shell.slice(0, 4), mesh('WALL|F0|lobby|wSs0', 5, 2, 28, 10, 4, .25), mesh('WALL|F0|store|wSs0', 20, 4.5, 28, 20, 9, .25), mesh('WALL|F0|store|wWs0', 10, 4.5, 24, .25, 9, 8)];
+  walls[1] = mesh('WALL|F0|hall|wSs0', 5, 4.5, 20, 10, 9, .25); walls.push(mesh('WALL|F0|hall|wSs1', 20, 4.5, 20, 20, 9, .25));
+  // its truck gate, 5 m wide and written as «wood» in the design, is steel on both faces; a room's door keeps its leaf
+  walls.push(mesh('DOOR|F0|store|d_truck', 20, 2.5, 28, 5, 5, .06), mesh('DOOR|F0|lobby|d_in', 5, 1.05, 28, 1, 2.1, .06));
+  const sheets = warehouseKit(works, [], { shell: walls }), at = [];
+  for (const list of sheets.levels.values()) for (const m of list) if (/\|(clad|dado|band)$/.test(m.name)) {
+    m.updateMatrixWorld(true); const p = m.geometry.getAttribute('position'), v = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) at.push(v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld).clone());
+  }
+  assert.ok(at.length > 0);
+  const inside = (x, z, w, d) => at.filter(v => v.x > x + .13 && v.x < x + w - .13 && v.z > z + .05 && v.z < z + d - .05);
+  assert.equal(inside(0, 20, 10, 8).length, 0, 'no sheet inside the lobby');
+  assert.equal(at.filter(v => v.z > 28 && v.x < 9.9).length, 0, 'the lobby keeps its own street front');
+  assert.ok(at.some(v => v.z > 28.1 && v.x > 11), 'the store is clad on the street like the hall');
+  assert.equal(at.filter(v => v.z < 28 && v.z > 27.5 && v.x > 10.3 && v.x < 29.7).length, 0, 'and plain inside');
+  const gate = boxOf(sheets, 'door');
+  assert.ok(near(gate.max.x - gate.min.x, 4.98) && gate.min.z < 27.97 && gate.max.z > 28.03, 'the truck gate is steel, inside and out');
+}
+
 // joined to the show, it is presentation and leaves with it
 const stage = createStaging({ items: [], rooms: [] }, { seed: 1, detail: 1, name: 'T' });
 stage.join(kit);

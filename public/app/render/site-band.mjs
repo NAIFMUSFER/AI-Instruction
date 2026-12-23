@@ -14,7 +14,7 @@ import * as THREE from 'three';
 import { groundRooms, siteBandLayout, siteCounts, siteKind, siteNote } from '../core/site-plan.mjs';
 export { groundRooms, siteBandLayout, siteKind, siteNote };
 
-export const WALL_H = 2.4, WALL_T = .2, GATE_H = 2.2;
+export const WALL_H = 2.4, WALL_T = .2, GATE_H = 2.2, RECESS = .025;
 // Surface colours: render/realism.mjs PBR_PRESETS where it has the surface (paving, coping,
 // wood_deck, water, grass), so the two viewers agree.
 export const SITE_SURFACES = {
@@ -214,7 +214,9 @@ export function createSiteBand(layout, {ground = -.1, floor = 0} = {}) {
   for (const seg of layout.wall) {
     const len = seg.b - seg.a, mid = (seg.a + seg.b) / 2, inward = seg.side === 'S' || seg.side === 'E' ? -WALL_T / 2 : WALL_T / 2;
     const [cx, cz, sx, sz] = seg.axis === 'x' ? [mid, seg.fixed + inward, len, WALL_T] : [seg.fixed + inward, mid, WALL_T, len];
-    box('wall', cx, ground + wallHeight / 2, cz, sx, wallHeight, sz);
+    // The panel stands back from its piers and cap: with one face for both, the piers flickered.
+    const [px, pz] = seg.axis === 'x' ? [sx, WALL_T - 2 * RECESS] : [WALL_T - 2 * RECESS, sz];
+    box('wall', cx, ground + wallHeight / 2, cz, px, wallHeight, pz);
     box('cap', cx, ground + wallHeight + .03, cz, sx, .06, sz);
   }
   for (const p of layout.piers) {

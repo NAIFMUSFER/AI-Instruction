@@ -1325,9 +1325,10 @@ def build_room(bld, room, fkey, base_y, defaults):
     # تشطيبات خاصة بالغرفة (لون جدار/أرضية/سقف مطلوب من المستخدم). Owner journey
     # 2026-11-30 (J3-5): ROLE_COLOR is the warehouse zone code; a villa's «مستودع»
     # (role storage) exported its walls in the zone blue while the viewer shows them
-    # as plaster. Outside industrial buildings walls take only a requested colour.
+    # as plaster, and a factory's stores showed it on its street front (2026-12-23). The
+    # code is the paint round an open zone's floor; a wall takes only a requested colour.
     zone_col = room.get("wall_color") or ROLE_COLOR.get(str(room.get("role", "")).lower())
-    wall_mat = tinted("wall", zone_col if _ind else room.get("wall_color"))
+    wall_mat = tinted("wall", room.get("wall_color"))
     declared_walls = room.get("walls")
     wall_edges = tuple(declared_walls) if isinstance(declared_walls, list) else ('N','S','E','W')
     if any(e not in ('N','S','E','W') for e in wall_edges) or len(set(wall_edges)) != len(wall_edges):
@@ -1342,7 +1343,7 @@ def build_room(bld, room, fkey, base_y, defaults):
     # Where another room's opaque wall shares the line, the glass gives way to it.
     pane_mat, frame_mat = wall_mat, None
     if walls_mode == "glass":
-        pane_mat, frame_mat = "window", tinted("frame", zone_col if _ind else room.get("wall_color"))
+        pane_mat, frame_mat = "window", tinted("frame", room.get("wall_color"))
         for e, cuts in ((defaults.get('glass_give_way') or {}).get(id(room)) or {}).items():
             neighbours = dict(neighbours, **{e: neighbours.get(e, []) + cuts})
 
