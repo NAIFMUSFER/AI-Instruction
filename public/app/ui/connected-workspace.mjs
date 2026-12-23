@@ -2368,7 +2368,7 @@ async function handleJob(job) {
     $('cwRecoverJob').hidden=true;$('cwDismissJob').hidden=true;
     if(job.kind==='generate'||job.kind==='design')journey('plan_drawn',{surface:'workspace',kind:job.kind==='design'?'designer':'quick',project:projectId});
     else if(job.kind==='chat_edit')journey('saved',{surface:'workspace',kind:'save',project:projectId});
-    await refresh(job.revision_id);
+    await refresh(job.revision_id);if(job.kind==='design')memberStudio.land();
     // Live QA 2026-12-02 (P-7): this browser kept the id of a job that ended long
     // ago; on reopening it followed that job and opened its version (V2), not the
     // project's latest, and the written edit stayed locked («اختر آخر نسخة»). A
@@ -2877,8 +2877,8 @@ function mount(){
     open:async id=>{await run(async()=>{if(id!==state?.revision_id)await refresh(id,true);
       if(state?.revision_id!==id)return;
       if(!stepsDone()[3]&&state.edit_preview){await showEditedDraft(id);return;}
-      step(4);const o=designOrigin(state);
-      if(o?.job&&!stepsDone()[3]&&!await designerInStudio(o.job,o)){memberStudio.close();await showDesignerModel3D(o.job,o);}});
+      const o=designOrigin(state),ok=stepsDone()[3];if(ok)step(4);
+      if(o?.job&&!ok&&!await designerInStudio(o.job,o)){memberStudio.close();step(4);await showDesignerModel3D(o.job,o);}});
       if(stepsDone()[3])$('cwShow3D').click();}};
   renders=createRenderGallery(root.querySelector('[data-step-panel="4"]'),{projectId:()=>projectId,poolOf});renders.onError=text=>status(text,true);
   const showApproved=el('button','عرض النسخة المعتمدة (للتحقق)',null,'cw-quiet');showApproved.id='cwShowApproved3D';showApproved.type='button';showApproved.hidden=true;
@@ -3184,7 +3184,7 @@ async function start(){
   followRunning();
   if(pendingJob){$('cwRecoverJob').hidden=false;setBusy(false);autoPoll();}
   listGenerated();
-  await openPendingExample();
+  await openPendingExample();memberStudio.land();
 }
 // Audit UXD-02: another tab of this browser started this project's job (its key is
 // this account and project); this tab follows it, so its edits wait too. When that
