@@ -470,6 +470,8 @@ class AnnotationTests(unittest.TestCase):
                                                          page_count=2, title_en="Roof", revision_id=rev.id, model_hash="m",
                                                          provenance_hash="p", schedule=True) if op["op"] == "text"]
         self.assertEqual(sheet_texts.count("سطح"), 1, "one schedule row")
+        self.assertEqual([t for t in sheet_texts if t.startswith(("مجموع المساحات", "مساحة السطح"))],
+                         ["مساحة السطح داخل الدروة"], "a deck is not summed as floor area")
         self.assertEqual(len(d["tags"]), 4, "each piece keeps its own tag and provenance for the receipts")
         # An occupied floor keeps one tag per room.
         ground = D.level_drafting(rev.model, 0, project(rev, 0)["primitives"], project(rev, 0)["source_map"])

@@ -68,6 +68,13 @@ ROLE_LABELS = {
 }
 UNNAMED = "فراغ"
 
+
+def said_name(room) -> str:
+    """What a message calls a room: its own name, else its role in Arabic, else its id."""
+    name = str(room.get("name") or "").strip()
+    return name or ROLE_LABELS.get(str(room.get("role") or "").strip().lower()) or str(room.get("id") or UNNAMED)
+
+
 # Words a plan's own type may carry for a programme of acs_programs.json.
 TYPE_ALIASES = {"house": "villa", "home": "villa", "flat": "apartment", "flats": "apartment",
                 "apartments": "apartment", "villas": "villa", "warehouses": "warehouse"}

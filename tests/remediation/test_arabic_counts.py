@@ -57,6 +57,13 @@ class Counts(unittest.TestCase):
         for code, text in E.MESSAGE_AR.items():
             self.assertEqual("أُبلغ فريق" in text, code in E.OPERATOR_ALERT_CODES, code)
 
+    def test_a_room_without_a_name_is_called_by_its_role(self):
+        from acs_design_library import said_name
+        self.assertEqual([said_name(r) for r in ({"id": "receiving", "role": "receiving", "name": None},
+                                                 {"id": "z1", "role": "storage", "name": " تخزين جاف "},
+                                                 {"id": "z2", "role": "new_role"}, {})],
+                         ["منطقة الاستلام", "تخزين جاف", "z2", "فراغ"])
+
     def test_our_own_fault_is_not_put_on_the_owners_words(self):
         for code in (E.ACS_INTEGRATION_ERROR, E.ACS_UPSTREAM_BAD_REQUEST, E.ACS_UPSTREAM_MAX_TOKENS):
             self.assertIn("من جهتنا", E.MESSAGE_AR[code])

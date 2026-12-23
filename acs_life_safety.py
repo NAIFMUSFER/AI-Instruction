@@ -52,6 +52,8 @@ from __future__ import annotations
 import math
 import re
 
+from acs_design_library import said_name
+
 STAIR_ROLES = ("stairs", "stair")
 NOT_OCCUPIED = ("stairs", "stair", "elevator", "lift", "shaft", "roof_deck", "void", "duct")
 CROWD_ROLES = ("showroom", "shop", "retail", "hall", "assembly", "majlis_hall", "waiting", "prayer",
@@ -405,7 +407,7 @@ def check(building, sprinklered=True):
                 if people > 49 and out < 2:
                     add("ROOM_EXITS", level_id, room.get("id"), True,
                         "«%s» تتسع لنحو %d شخصًا وتحتاج بابين إلى الخارج أو إلى ممر، %s."
-                        % (room.get("name") or room.get("id"), int(people),
+                        % (said_name(room), int(people),
                            "وفيها باب واحد منهما" if out == 1 else "ولا يؤدي أي من أبوابها إلى الخارج أو إلى ممر"))
     return findings + dead_ends(building, residential)
 
@@ -572,7 +574,7 @@ def dead_ends(building, residential=None):
             if not served or run <= DEAD_END_LIMIT_M + 1e-6 or run < 2.5 * width - 1e-6:
                 continue
             seen.add(key)
-            name = str(room.get("name") or room.get("id") or "").strip()
+            name = said_name(room)
             storey = STOREY_NAMES[index] if 0 <= index < len(STOREY_NAMES) else "الدور %d" % index
             out.append({"code": "EGRESS_DEAD_END", "level": level_id, "room": room.get("id"),
                         "blocking": blocks("EGRESS_DEAD_END"),
@@ -651,7 +653,7 @@ def _m(value):
 
 
 def _room_words(room, level):
-    name = str(room.get("name") or room.get("id") or "").strip()
+    name = said_name(room)
     where = ("«%s»" % name) if re.search(r"درج|سلم", name) else ("غرفة الدرج «%s»" % name)
     index = level.get("index")
     storey = level.get("name") if isinstance(level.get("name"), str) and re.search(r"[؀-ۿ]", level["name"]) \
