@@ -22,6 +22,12 @@ so the IFC and the sheets show one building:
 * IfcSlab per level and per split floor: the approved 3D's level plate (the
   union of the level's rooms, 0.15 m), opened where a stair arrives; a bay's
   floor is in it and a chamfer's cut-off corner is not (unless solid).
+* Every roof level the approved 3D draws (night audit 2026-12-23: the building was
+  open to the sky): its plate as an IfcSlab .ROOF. (same thickness, outset, holes
+  and height) and its parapets as IfcWall .PARAPET., in the storey the roof covers;
+  a roof is never a storey. An enclosed room on a roof level is exported as any
+  other room's walls, doors and windows are. Layers, slope, drainage and structure
+  are not modelled and stay in ``losses``.
 * IfcStair for each stair the sheets draw, built tread by tread from the same
   figures (stated where the model states them).
 * IfcRamp and IfcStair for the ramps and steps the site states outside the
@@ -48,7 +54,7 @@ import math
 
 import acs_plan_drafting as DR
 import acs_room_shape as RS
-from acs_geometry_contract import level_elevation, open_air, open_passage, wall_edges
+from acs_geometry_contract import SPLIT_LEVEL_KEY, level_elevation, open_air, open_passage, wall_edges
 
 SCHEMA = "acs.plan-ifc-elements/1.0"
 SLAB_PLATE_M = 0.15           # acs_compiler's level plate (defaults "slab_t")
@@ -431,9 +437,43 @@ def lift_shaft_voids(model: dict) -> dict:
     return voids
 
 
+# ---------------------------------------------------------------------------
+# Roof levels: the approved 3D's plate and parapets, in the storey they cover
+# ---------------------------------------------------------------------------
+COURT_ROLES = ("courtyard", "light_well")    # acs_compiler._plated: open to the sky, no plate
+
+
+def _roof_storey(model: dict, level: dict, rooms: list, fh: float):
+    """Index of the storey a roof level covers: the highest one below it with a room
+    under one of its decks. A low roof beside a taller block stands above the floor of
+    storeys it does not cover; the hall under it is on the storey this returns."""
+    at = level_elevation(level, fh)
+    storeys = sorted(((level_elevation(l, fh), l["index"], l["template"]) for l in model["levels"]
+                      if l.get("kind") != "roof"), key=lambda row: row[:2])
+    below = [row for row in storeys if row[0] < at - TOL]
+    for _, index, template in reversed(below):
+        for room in (model["floors"].get(template) or {}).get("rooms") or []:
+            x, z, w, d = room["rect"]
+            if any(min(x + w, r["rect"][0] + r["rect"][2]) - max(x, r["rect"][0]) > TOL
+                   and min(z + d, r["rect"][1] + r["rect"][3]) - max(z, r["rect"][1]) > TOL for r in rooms):
+                return index
+    return (below[-1] if below else storeys[0])[1]
+
+
+def _roof_stair_voids(rooms: list, stairs: list, industrial: bool) -> list:
+    """The stairs that open a roof level's plate in the approved 3D: those of a level
+    that draws more than its rooms' own walls (acs_compiler.level_plan_parity). A stair
+    that only reaches the plain deck of the automatic roof opens nothing there."""
+    beyond = any(str(r.get("role") or "").lower() in DR.STAIR_ROLES or SPLIT_LEVEL_KEY in r
+                 or (not isinstance(r.get("walls"), list) and not wall_edges(r, industrial) and not open_air(r))
+                 for r in rooms)
+    return [s for s in stairs if beyond and s.get("basis") == "STAIR_ROOM" and s["role"] in ("down", "both")]
+
+
 def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
-    """Every element of every occupied level. ``projections`` maps a level index
-    to its provenance-bound projection (acs_plan_projection.project)."""
+    """Every element of every level. ``projections`` maps an occupied level's index to
+    its provenance-bound projection (acs_plan_projection.project); a roof level needs
+    none, it holds no space."""
     t = float(model["wall_t"]) if _num(model.get("wall_t")) and model["wall_t"] > 0 else 0.15
     fh = model.get("floor_height") if _num(model.get("floor_height")) else 3.2
     slab_t, outset = _plate(model)
@@ -449,6 +489,19 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
     except ValueError:
         pass
     lift_voids = lift_shaft_voids(model)
+    roof_voids = {}
+    if any(level.get("kind") == "roof" for level in model["levels"]):
+        # The openings the approved 3D cuts in a roof's plate, from where it reads them.
+        import acs_arch
+        try:
+            for void in acs_arch.compile_architecture(model, building_id, None, 0)["voids"]:
+                x, z, w, d = void["rect"]
+                roof_voids.setdefault(void["level_index"], []).append((x, z, x + w, z + d))
+        except ValueError:
+            roof_voids = None                # no approved 3D can be built, so it draws no roof
+            losses.append(_loss("UNSUPPORTED_ENTITY", "WARNING", None,
+                                "the roof plate and parapets are not exported: the approved 3D's roof openings "
+                                "cannot be derived from this plan"))
     split_levels = []
     # The storey directly below each level (by elevation): its bays that this level
     # covers behind the mouth take this level's slab over them, as in the 3D.
@@ -464,12 +517,13 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
             if level.get("kind") != "roof":   # a lower roof is no storey
                 low = level
     for level in model["levels"]:
-        if level.get("kind") == "roof":
-            continue
+        roof = level.get("kind") == "roof"
         index = level["index"]
         lid = "%s.flr_%s" % (building_id, index)
         rooms = [r for r in model["floors"][level["template"]]["rooms"] if isinstance(r, dict)]
-        p = projections[index]
+        if roof and (not rooms or roof_voids is None):
+            continue
+        p = {"primitives": [], "source_map": []} if roof else projections[index]
         draft = DR.level_drafting(model, index, p["primitives"], p["source_map"])
         el = draft["elements"]
         offsets = el["floor_offsets"]
@@ -484,6 +538,9 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
         walls += shape_walls + _walls(el["upper_walls"], rooms, t)
         for k, wall in enumerate(walls):
             wall["id"] = "%s.wall_%d" % (lid, k + 1)
+            if (roof and wall["category"] != "glazed" and wall["rooms"]
+                    and all(open_air(by_id.get(r) or {}) for r in wall["rooms"])):
+                wall.update(id="%s.parapet_%d" % (lid, k + 1), parapet=True, basis="APPROVED_3D_ROOF_PARAPET")
         openings, unhosted = [], []
         numbers = {}
         for group, drawn in (("door", draft["doors"]), ("window", draft["windows"]), ("dock", draft["docks"])):
@@ -533,12 +590,24 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
                                 "exported without a host wall or opening: %s" % (
                                     len(unhosted), index, ", ".join(unhosted[:12]) + (" …" if len(unhosted) > 12 else ""))))
         # Slabs: one per floor level of the level's rooms (split levels apart).
-        holes = [stair_void(s["frame"]) for s in draft["stairs"]
-                 if s.get("basis") == "STAIR_ROOM" and s["role"] in ("down", "both")]
-        holes += [(o[0], o[1], o[0] + o[2], o[1] + o[3]) for o in connections.get(index, [])]
-        holes += lift_voids.get(index, [])
+        if roof:
+            opened = _roof_stair_voids(rooms, draft["stairs"], DR.SITE.is_industrial(model))
+            holes = [stair_void(s["frame"]) for s in opened] + roof_voids.get(index, [])
+            closed = sorted({str(s["room_id"]) for s in draft["stairs"] if s.get("arrival") == "roof"
+                             and not any(s is o for o in opened)})
+            if closed:
+                losses.append(_loss("GEOMETRY_LOSS", "WARNING", lid,
+                                    "stair(s) %s reach this roof; the approved 3D's plate has no opening over them, "
+                                    "so the exported roof slab has none either" % ", ".join(closed)))
+            plated = [r for r in rooms if str(r.get("role") or "").lower() not in COURT_ROLES]
+        else:
+            holes = [stair_void(s["frame"]) for s in draft["stairs"]
+                     if s.get("basis") == "STAIR_ROOM" and s["role"] in ("down", "both")]
+            holes += [(o[0], o[1], o[0] + o[2], o[1] + o[3]) for o in connections.get(index, [])]
+            holes += lift_voids.get(index, [])
+            plated = rooms
         groups = {}
-        for room in rooms:
+        for room in plated:
             groups.setdefault(offsets.get(room.get("id"), 0.0), []).append(room)
         slabs = []
         for offset in sorted(groups):
@@ -546,10 +615,10 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
                       r["rect"][1] + r["rect"][3] + outset) for r in groups[offset]]
             shape_holes, shape_polygons = _shape_plates(groups[offset], outset)
             if offset == 0 and below_of.get(index):
-                shape_polygons += _bay_caps(below_of[index], rooms, outset)
+                shape_polygons += _bay_caps(below_of[index], plated, outset)
             profiles = _profiles(rects, holes + shape_holes) + [(poly, []) for poly in shape_polygons]
             if profiles:
-                slabs.append({"id": "%s.slab%s" % (lid, "" if offset == 0 else "_%+.2f" % offset),
+                slabs.append({"id": "%s.%s%s" % (lid, "roof" if roof else "slab", "" if offset == 0 else "_%+.2f" % offset),
                               "top": _q(offset), "thickness": _q(slab_t), "profiles": profiles,
                               "rooms": sorted(str(r.get("id")) for r in groups[offset])})
         # Stairs: each connection once, on the floor it rises from.
@@ -607,6 +676,8 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
             if room_id in offsets:
                 out["space_floors"][(index, str(room_id))] = offsets[room_id]
         for row in draft["skipped"]:
+            if roof and row.get("room_id") not in by_id:
+                continue                     # a stair of the storey below, listed there
             if row.get("reason", "").startswith("ROOM_FLOOR_LEVEL"):
                 losses.append(_loss("PROPERTY_LOSS", "WARNING", "%s.%s" % (lid, row["room_id"]),
                                     "room %s states a floor_level that cannot be used (%s); it stands at its level"
@@ -616,6 +687,9 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
                                     "stair in %s is not drawn or exported (%s)" % (row["room_id"], row["reason"])))
         out["levels"].append({"index": index, "id": lid, "walls": walls, "openings": openings, "slabs": slabs,
                               "stairs": stairs, "columns": _columns(rooms, lid, offsets, fh)})
+        if roof:
+            out["levels"][-1].update(kind="roof", storey=_roof_storey(model, level, rooms, fh),
+                                     source="system_default" if level.get("auto") is True else "declared")
     out["site_access"] = site_access(model)
     plot = out["site_geometry"] = site_geometry(model.get("site"), DR.SITE.is_industrial(model))
     _summary_losses(model, out, split_levels, slab_t)
@@ -631,6 +705,10 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
         "columns": sum(len(lv["columns"]) for lv in out["levels"]),
         "space_quantity_sets": len(out["space_quantities"]),
     }
+    roofs = [lv for lv in out["levels"] if lv.get("kind") == "roof"]
+    if roofs:                # only a plan with a roof level reports them
+        out["counts"]["roof_slabs"] = sum(len(lv["slabs"]) for lv in roofs)
+        out["counts"]["parapets"] = sum(1 for lv in roofs for w in lv["walls"] if w.get("parapet"))
     if out["site_access"]:   # only a plan whose site states them reports them
         out["counts"]["ramps"] = sum(1 for a in out["site_access"] if a["kind"] == "ramp")
     if plot["walls"] or plot["paint"]:
@@ -733,9 +811,10 @@ def site_geometry(site, industrial=False) -> dict:
 def _summary_losses(model: dict, out: dict, split_levels: list, slab_t: float) -> None:
     """What the IFC does not carry, stated once each (never an empty list)."""
     losses = out["losses"]
+    roofs = [lv for lv in out["levels"] if lv.get("kind") == "roof"]
     losses.append(_loss("PROPERTY_LOSS", "INFO", None,
                         "slab thickness is not stated in the canonical model; slabs use the approved 3D's "
-                        "level plate (%.2f m), top at each floor" % slab_t))
+                        "level plate (%.2f m), top at each floor%s" % (slab_t, " and roof level" if roofs else "")))
     losses.append(_loss("PROPERTY_LOSS", "INFO", None,
                         "materials, wall layers, fire ratings and door operation (swing side and hand) are not "
                         "stated in the model and are not exported"))
@@ -743,8 +822,10 @@ def _summary_losses(model: dict, out: dict, split_levels: list, slab_t: float) -
                   for room in (model["floors"].get(level.get("template")) or {}).get("rooms") or []
                   if isinstance(room, dict) for o in room.get("objects") or [])
     losses.append(_loss("UNSUPPORTED_ENTITY", "INFO", None,
-                        "roof construction, structural grid, %sfoundations and MEP are not modelled "
-                        "and are not exported" % ("" if columns else "columns, ")))
+                        "roof construction%s, structural grid, %sfoundations and MEP are not modelled "
+                        "and are not exported" % (" (layers, slope, drainage, waterproofing and structure; each roof "
+                                                  "is the approved 3D's flat plate and parapet only)" if roofs else "",
+                                                  "" if columns else "columns, ")))
     if split_levels:
         losses.append(_loss("GEOMETRY_LOSS", "WARNING", None,
                             "split levels on level(s) %s: each room's floor and walls stand at its stated "
@@ -879,6 +960,9 @@ class Writer:
 
     def prepare(self, exchange: dict) -> None:
         floors = self.elements["space_floors"]
+        # A roof level is no storey: it stands this high above the floor of the one it covers.
+        self.elevations = {lv["index"]: lv["elevation"]
+                           for lv in (exchange.get("levels") or []) + (exchange.get("roof_levels") or [])}
         self.room_ids = {}
         for space in exchange.get("spaces") or []:
             offset = floors.get((space["level_index"], space["number"]))
@@ -929,8 +1013,12 @@ class Writer:
             return fixed, B._ifc_y(u), B._ifc_rot(90.0)
 
         for level in self.elements["levels"]:
-            parent = refs["storey_placements"].get(level["index"])
-            contained = refs["contained"].setdefault(level["index"], [])
+            roof = level.get("kind") == "roof"
+            storey = level["storey"] if roof else level["index"]
+            parent = refs["storey_placements"].get(storey)
+            if roof:
+                parent = f.placement(parent, 0.0, 0.0, _q(self.elevations[level["index"]] - self.elevations[storey]))
+            contained = refs["contained"].setdefault(storey, [])
             wall_refs = {}
             for wall in level["walls"]:
                 if wall.get("points"):
@@ -949,7 +1037,7 @@ class Writer:
                         length = wall["u1"] - wall["u0"]
                     pl = f.placement(parent, x, y, wall["base"], rot)
                     solid = box(length, float(self._t(wall)), wall["height"])
-                kind = WALL_TYPE[wall["category"]]
+                kind = "PARAPET" if wall.get("parapet") else WALL_TYPE[wall["category"]]
                 ref = f.add("IFCWALL", "'%s',%s,%s,%s,%s,%s,%s,$,.%s." % (
                     guid(wall["id"]), owner, s(wall["id"]), s(", ".join(wall["rooms"]) or None),
                     s("GLAZED_PARTITION") if kind == "USERDEFINED" else "$", pl, body(solid), kind))
@@ -965,6 +1053,8 @@ class Writer:
                     source.append(("FeaturePiece", label(wall["tag"])))
                     if wall.get("feature") is not None:
                         source.append(("FeatureId", "IFCIDENTIFIER(%s)" % s(str(wall["feature"]))))
+                if roof:
+                    source += self._roof_source(level, label)
                 pset(wall["id"], "ACS_ElementSource", [ref], source)
             for o in level["openings"]:
                 if o.get("angle_deg") is not None:
@@ -1022,12 +1112,14 @@ class Writer:
                     solids.append(f.add("IFCEXTRUDEDAREASOLID", "%s,%s,%s,%s" % (
                         prof, f.axis(0.0, 0.0, slab["top"] - slab["thickness"]), f.direction(0.0, 0.0, 1.0),
                         f.real(slab["thickness"]))))
-                ref = f.add("IFCSLAB", "'%s',%s,%s,$,$,%s,%s,$,.FLOOR." % (
-                    guid(slab["id"]), owner, s(slab["id"]), f.placement(parent, 0.0, 0.0, 0.0), body(*solids)))
+                ref = f.add("IFCSLAB", "'%s',%s,%s,$,$,%s,%s,$,.%s." % (
+                    guid(slab["id"]), owner, s(slab["id"]), f.placement(parent, 0.0, 0.0, 0.0), body(*solids),
+                    "ROOF" if roof else "FLOOR"))
                 contained.append(ref)
                 counts["IFCSLAB"] += 1
                 pset(slab["id"], "ACS_ElementSource", [ref], [
-                    ("Basis", label("APPROVED_3D_LEVEL_PLATE")), ("ThicknessStated", "IFCBOOLEAN(.F.)")])
+                    ("Basis", label("APPROVED_3D_ROOF_PLATE" if roof else "APPROVED_3D_LEVEL_PLATE")),
+                    ("ThicknessStated", "IFCBOOLEAN(.F.)")] + (self._roof_source(level, label) if roof else []))
             for stair in level["stairs"]:
                 solids = [box(b["sx"], b["sz"], b["h"], b["cx"], B._ifc_y(b["cz"]), b["y0"], B._ifc_rot(b["rot"]),
                               centred=True) for b in stair["boxes"]]
@@ -1200,6 +1292,14 @@ class Writer:
                 ("Basis", label("SITE_FEATURE")), ("SiteFeatureId", "IFCIDENTIFIER(%s)" % s(row["source_id"])),
                 ("FromLevel", "IFCLENGTHMEASURE(%s)" % f.real(row["low"])),
                 ("ToLevel", "IFCLENGTHMEASURE(%s)" % f.real(row["high"]))])
+
+    @staticmethod
+    def _roof_source(level, label) -> list:
+        """The roof level an element stands on, and whether the plan states that roof or
+        it is the flat roof every building without one is given (acs_roof)."""
+        import acs_bim as B
+        return [("CanonicalLevelId", "IFCIDENTIFIER(%s)" % B.step_string(level["id"])),
+                ("RoofSource", label(level["source"]))]
 
     def _t(self, wall):
         return self.elements.get("wall_thickness_m", 0.2)
