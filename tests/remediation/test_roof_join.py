@@ -200,6 +200,69 @@ class LowRoofs(unittest.TestCase):
 
 
 
+def stepped(upper, ground=(0, 0, 10, 8)):
+    """A two-storey house whose first floor covers only part of the ground floor's hall."""
+    return {"meta": {"type": "villa"}, "site": {"w": 20, "d": 20}, "wall_h": 3.0, "floor_height": 3.2,
+            "levels": [{"index": 0, "template": "g", "elevation": 0}, {"index": 1, "template": "f", "elevation": 3.2}],
+            "floors": {"g": {"rooms": [{"id": "hall", "name": "hall", "role": "living", "rect": list(ground)}]},
+                       "f": {"rooms": [{"id": "up%d" % i, "name": "up", "role": "bedroom", "rect": list(r)}
+                                       for i, r in enumerate(upper)]}}}
+
+
+class PartlyCovered(unittest.TestCase):
+    """23 December 2026: a room under the corner of an upper one had no roof at all. A saved
+    villa showed 100 m2 of its first floor open to the sky, one room for an overlap of 0.08 m2."""
+
+    CASES = {
+        "corner": ([(6, 5, 6, 6)], [[0, 0, 10, 5], [0, 5, 6, 3]]),
+        "set back in front": ([(0, 0.5, 10, 7.5)], [[0, 0, 10, 0.5]]),
+        "a sliver is the wall's": ([(0, 0.1, 10, 7.9)], []),
+        "covered whole": ([(0, 0, 5, 8), (5, 0, 5, 8)], []),
+        "a hole between two": ([(0, 0, 3, 8), (7, 0, 3, 8)], [[3, 0, 4, 8]]),
+        "a sliver beside the upper room": ([(0.1, 0, 5.9, 4)], [[6, 0, 4, 4], [0, 4, 10, 4]]),
+        "an L round the upper rooms": ([(0, 0, 5, 8), (5, 2, 3, 6)], [[5, 0, 5, 2], [8, 2, 2, 6]]),
+    }
+
+    def deck(self, upper):
+        model = acs_roof.with_default_roof(stepped(upper))[0]
+        return model, [r for level in roofs(model) if level["elevation"] < 5 for r in model["floors"][level["template"]]["rooms"]]
+
+    def test_the_uncovered_part_is_roofed_and_no_more(self):
+        for name, (upper, want) in self.CASES.items():
+            _, rows = self.deck(upper)
+            self.assertEqual(sorted(r["rect"] for r in rows), sorted(want), name)
+            self.assertEqual(len({r["id"] for r in rows}), len(rows), name)
+            self.assertTrue(all(r["roof_provenance"]["source_room_id"] == "hall" for r in rows), name)
+
+    def test_its_parapet_stands_on_the_outer_edges_only(self):
+        rows = {tuple(r["rect"]): r for r in self.deck(self.CASES["corner"][0])[1]}
+        back, side = rows[(0, 0, 10, 5)], rows[(0, 5, 6, 3)]
+        self.assertEqual((back["walls"], back.get("parapet_spans")), (["N", "W", "E"], None), "the upper room and the side strip share its south edge")
+        self.assertEqual((side["walls"], side.get("parapet_spans")), (["S", "W"], None))
+
+    def test_a_ledge_has_no_parapet_in_front_of_the_windows_above(self):
+        ledge, = self.deck(self.CASES["set back in front"][0])[1]
+        self.assertEqual((ledge["walls"], ledge.get("parapet_spans")), ("none", None))
+        model = self.deck(self.CASES["set back in front"][0])[0]
+        self.assertEqual(acs_roof._parapet_of(model), acs_roof.DEFAULT_PARAPET_H, "the next edit keeps the building's parapet")
+        again = acs_roof.carry_auto_roof(model, copy.deepcopy(model))
+        self.assertEqual(again["floors"], model["floors"])
+
+    def test_a_terrace_partly_under_the_house_stays_open(self):
+        model = stepped([(6, 5, 6, 6)])
+        model["floors"]["g"]["rooms"][0].update(role="terrace", walls="none")
+        self.assertEqual([l["elevation"] for l in roofs(acs_roof.with_default_roof(model)[0])], [6.4])
+
+    def test_the_page_cuts_the_same_pieces(self):
+        from test_guest_roof_parity import node
+        same = lambda value: json.loads(json.dumps(value, ensure_ascii=False), parse_int=float)
+        cases = [{"id": name, "op": "default", "args": [stepped(upper)]} for name, (upper, _) in self.CASES.items()]
+        for case, js in zip(cases, node({"cases": cases})):
+            self.assertEqual(js["outcome"], "return", js)
+            py = acs_roof.with_default_roof(case["args"][0])
+            self.assertEqual((same(js["value"][0]), same(js["value"][1])), (same(py[0]), same(py[1])), case["id"])
+
+
 def depot(storeys=2):
     """A 10.5 m open-plan hall (walls "none") with a 3.3 m office and a 7 m cold room along it, a
     guard house away from it, a clerk's box on its floor, and with two storeys an office above."""

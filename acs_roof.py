@@ -34,6 +34,11 @@ ROOF_JOIN_M = 0.3
 # A room of the top storey has a roof of its own where its walls end this far below the highest.
 ROOF_STEP_M = 1.5
 LOW_ROOM_M = 2.1
+# An uncovered strip narrower than this is the wall's own thickness, not a roof.
+ROOF_PIECE_M = 0.15
+# One narrower than this on its own is a ledge along the wall of the storey above: a slab
+# with no parapet, which would stand in front of that storey's windows.
+LEDGE_M = 0.6
 # Live 2026-12-07: a court or light well inside the building (acs_validate.COURT_ROLES) is
 # open to the sky, so no roof deck covers it; the decks around it carry the parapet on
 # their edges over it. Twin of roof.mjs COURT_ROLES.
@@ -288,9 +293,9 @@ def _well_below(rooms, wall_h, top_wall):
 
 
 def _uncovered(occupied, floors, top, wall_h, floor_height):
-    """{roof elevation: [(room, rect)]}: the rooms of the storeys below the top one
-    that no room of any higher storey covers, at the height of a roof on their own walls:
-    their top plus the 0.15 m slab that hangs below a level's elevation."""
+    """{roof elevation: [(room, rect)]}: the rooms of the storeys below the top one, or the
+    parts of them, that no room of any higher storey covers, at the height of a roof on their
+    own walls: their top plus the 0.15 m slab that hangs below a level's elevation."""
     rows = []
     for level in occupied:
         rows.append((level, _elevation(level, floor_height),
@@ -303,8 +308,10 @@ def _uncovered(occupied, floors, top, wall_h, floor_height):
             continue
         above = [rc for other, e, others in rows if e > elevation + _EPS for _, rc in others if rc is not None]
         for room, rc in rooms:
-            if rc is None or _court(room) or any(_overlaps(rc, other) for other in above) \
-                    or _under_taller(room, rc, rooms, wall_h):
+            if rc is None or _court(room) or _under_taller(room, rc, rooms, wall_h):
+                continue
+            pieces = _open_pieces(rc, above)
+            if not pieces or (pieces[0] is not rc and open_air(room)):
                 continue
             room_top = _positive_height(room.get("wall_h", wall_h))
             at = round(elevation + room_top + 0.15, 6)
@@ -312,8 +319,56 @@ def _uncovered(occupied, floors, top, wall_h, floor_height):
             # pool or a parking bay is open to the sky, and over a basement is the yard.
             if at <= top_elevation + _EPS and (open_air(room) or elevation < -_EPS or _level_index(level) < 0):
                 continue
-            out.setdefault(at, []).append((room, rc))
+            out.setdefault(at, []).extend((room, piece) for piece in pieces)
     return out
+
+
+def _open_pieces(rc, above):
+    """The rectangles of ``rc`` that no room above covers: the room itself when none does.
+    Until 2026-12-23 a room under the corner of an upper one stood open to the sky whole. Cut
+    along the storey above in rows and in columns, and the better cut kept: less of the room
+    lost to strips under ROOF_PIECE_M, then fewer pieces."""
+    x0, z0, x1, z1 = rc[0], rc[1], rc[0] + rc[2], rc[1] + rc[3]
+    cover = [(max(x0, o[0]), max(z0, o[1]), min(x1, o[0] + o[2]), min(z1, o[1] + o[3]))
+             for o in above if _overlaps(rc, o)]
+    if not cover:
+        return [rc]
+    xs = sorted({round(v, 6) for v in [x0, x1] + [v for c in cover for v in (c[0], c[2])]})
+    zs = sorted({round(v, 6) for v in [z0, z1] + [v for c in cover for v in (c[1], c[3])]})
+
+    def covered(x, z):
+        return any(c[0] < x < c[2] and c[1] < z < c[3] for c in cover)
+
+    best = None
+    for swap in (False, True):
+        us, vs = (zs, xs) if swap else (xs, zs)
+        strips = []
+        for j in range(len(vs) - 1):
+            v, i = (vs[j] + vs[j + 1]) / 2.0, 0
+            while i < len(us) - 1:
+                start = i
+                while i < len(us) - 1 and not covered(*((v, (us[i] + us[i + 1]) / 2.0) if swap
+                                                        else ((us[i] + us[i + 1]) / 2.0, v))):
+                    i += 1
+                if i == start:
+                    i += 1
+                    continue
+                same = next((s for s in strips if s[0] == start and s[1] == i and s[3] == j), None)
+                if same:
+                    same[3] = j + 1
+                else:
+                    strips.append([start, i, j, j + 1])
+        kept, lost = [], 0.0
+        for a, b, c, d in strips:
+            u, v, w, h = us[a], vs[c], round(us[b] - us[a], 6), round(vs[d] - vs[c], 6)
+            if min(w, h) < ROOF_PIECE_M - _EPS:
+                lost += w * h
+            else:
+                kept.append([v, u, h, w] if swap else [u, v, w, h])
+        key = (round(lost, 6), len(kept))
+        if best is None or key < best[0]:
+            best = (key, kept)
+    return best[1]
 
 
 def _roof_groups(roof_elevation, lower):
@@ -352,11 +407,14 @@ def _decks(rooms, parapet_h, used, standing=()):
     """Roof deck rooms over ``rooms`` [(room, rect)], parapets on their open edges
     (``standing``: the taller rooms beside a low roof, _standing)."""
     rects = [rc for _, rc in rooms]
+    wide = [rc for rc in rects if min(rc[2], rc[3]) >= LEDGE_M - _EPS]
     roof_rooms, gaps, parapet_m = [], [], 0.0
     for room, rc in rooms:
         others = [o for o in rects if o is not rc] + list(standing)
         walls, room_gaps, spans = [], [], []
-        for edge in EDGES:
+        ledge = min(rc[2], rc[3]) < LEDGE_M - _EPS and \
+            not any(_shared_length(edge, rc, wide) > _EPS for edge in EDGES)
+        for edge in () if ledge else EDGES:
             _, _, a0, a1 = _edge_span(edge, rc)
             length = a1 - a0
             shared = length - sum(end - start for start, end in _open_spans(edge, rc, others)) if standing \
@@ -388,7 +446,7 @@ def _decks(rooms, parapet_h, used, standing=()):
         roof_rooms.append({
             "id": rid, "name": "سطح", "role": "roof_deck", "auto": True,
             "rect": [rc[0], rc[1], rc[2], rc[3]],
-            "walls": walls if parapet_h > 0 else "none",
+            "walls": walls if parapet_h > 0 and not ledge else "none",
             "wall_h": parapet_h if parapet_h > 0 else None,
             "doors": [], "windows": [], "points": [],
             # Geometry-dependent disclosure belongs inside floors: locks freeze

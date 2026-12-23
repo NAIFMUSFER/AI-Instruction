@@ -301,7 +301,9 @@ class GuestRoofParity(unittest.TestCase):
         cases=[{'id':'shipped-'+name,'op':'default','args':[model]} for name,model in samples.items()]
         for row in self.compare(cases):
             name=row['id'].removeprefix('shipped-');before=samples[name];after=row['value'][0]
-            self.assertEqual(sum(l.get('kind')=='roof' for l in after['levels']),1)
+            # the example's upper storey leaves parts of its lobby and its parking uncovered
+            roofs=2 if name=='residential' else 1
+            self.assertEqual(sum(l.get('kind')=='roof' for l in after['levels']),roofs)
             pre=measure_plan(before)['metrics'];post=measure_plan(after)['metrics']
             for metric in ('level_count','space_rect_area_m2'):self.assertEqual(pre[metric],post[metric],(name,metric))
             self.assertEqual(_geometry(before)[1]['space_instance_count'],_geometry(after)[1]['space_instance_count'],name)
@@ -309,7 +311,7 @@ class GuestRoofParity(unittest.TestCase):
             for key in ('occupied_levels','occupied_rooms'):self.assertEqual(counts[0][key],counts[1][key],(name,key))
             self.assertEqual(counts[1]['occupied_levels'],post['level_count'])
             self.assertEqual(counts[1]['occupied_rooms'],_geometry(after)[1]['space_instance_count'])
-            self.assertEqual(counts[1]['roof_levels'],1)
+            self.assertEqual(counts[1]['roof_levels'],roofs)
             self.assertEqual(counts[1]['roof_decks'],sum(len(after['floors'][l['template']]['rooms'])
                                   for l in after['levels'] if l.get('kind')=='roof'))
 

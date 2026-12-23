@@ -282,6 +282,8 @@ assert.equal(cold.illustrative,true,'and the plan says so, for the page to tell 
 for(const i of coldBy.cold.items)if(!i.wall&&!i.ceiling&&!i.soft&&i.w&&i.d&&square(i))
   assert.equal(cross(foot(i),[13,20-6,17,20]),false,`${i.kind} leaves the run in front of the cold room's door clear`);
 assert.ok(coldBy.cold.items.filter(i=>i.kind==='highbay').every(i=>i.cool&&i.y>=2.6),'a cold room is lit cool from high up');
+// a lamp's rod (it starts 25 cm above the lamp) ends at the ceiling: longer, it stood out of the roof seen from above
+for(const r of cold.rooms)for(const i of r.items)if(i.kind==='highbay')assert.ok(i.y+.25+i.rod<=Math.max(r.room.h,2.87)+1e-9,`${r.room.roomId}: the lamp's rod ends at the ceiling`);
 assert.ok(coldBy.dock.items.some(i=>i.kind==='pallet_load'),'a receiving bay holds pallets');
 const DEPOT={meta:{name:'مستودع توزيع',type:'warehouse'},floor_height:11,wall_h:10.5,wall_t:.3,levels:[{index:0,template:'G'}],
   floors:{G:{rooms:[

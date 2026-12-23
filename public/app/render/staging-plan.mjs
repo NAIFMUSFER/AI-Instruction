@@ -1124,12 +1124,12 @@ function palletBlock(p,e,u,q,nu,nq,R,max){
   return n;
 }
 function hallLights(p,points,kind){
-  const cool=kind==='hall_cold',y=Math.max(2.6,p.h-.55),own=[];
-  for(const l of points||[]){p.items.push({kind:'highbay',x:l.x,z:l.z,y,ceiling:true,soft:true,given:true,point:l.index,cool});own.push(l);}
+  const cool=kind==='hall_cold',y=Math.max(2.6,p.h-.55),rod=Math.max(.02,p.h-y-.25),own=[];
+  for(const l of points||[]){p.items.push({kind:'highbay',x:l.x,z:l.z,y,rod,ceiling:true,soft:true,given:true,point:l.index,cool});own.push(l);}
   const nx=Math.max(1,Math.round(p.w/8)),nz=Math.max(1,Math.round(p.d/8));let n=0;
   for(let i=0;i<nx;i++)for(let k=0;k<nz&&n<160;k++){
     const x=(i+.5)*p.w/nx,z=(k+.5)*p.d/nz;if(own.some(l=>Math.hypot(l.x-x,l.z-z)<2.5))continue;
-    p.items.push({kind:'highbay',x,z,y,ceiling:true,soft:true,cool});n++;
+    p.items.push({kind:'highbay',x,z,y,rod,ceiling:true,soft:true,cool});n++;
   }
   return own;
 }

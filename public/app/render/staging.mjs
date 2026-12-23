@@ -628,9 +628,10 @@ const BUILD={
     P.cyl('paint',C.white,0,i.y-.008,0,.085,.085,.008,12);P.cyl('glow',C.lightOff,0,i.y-.013,0,.062,.062,.006,12);P.glow(0,0,1.25,[.34,.27,.17]);
   },
   curtain(P,i,C){
-    // a rod over the window and a gathered panel each side of it
+    // a slim white track over the window, its panels gathered under it on each side; a thin
+    // black rod against a white ceiling read as a line drawn across the picture
     const w=i.w,top=i.top,sg=i.edge==='S'||i.edge==='W'?-1:1,pw=.36;
-    P.cyl('metal',C.black,0,top+.03-(w+.9)/2,.03,.012,.012,w+.9,6,{rz:Math.PI/2});
+    P.box('paint',C.white,0,top-.01,.045,w+.9,.05,.1);
     for(const[side,drop]of[[-1,i.left],[1,i.right]]){
       if(drop==null)continue;const cx=sg*side*(w/2+.16),h=top+.02-drop;
       P.drape('cloth',C.curtain,cx,drop,.045,pw,h,.06,5);
@@ -672,7 +673,7 @@ Object.assign(BUILD,{
   // a pendant high-bay lamp under a hall's roof; at night a wide pool of light on the floor
   highbay(P,i,C){
     const y=i.y,lens=i.cool?C.cool:C.lightOff;
-    P.cyl('metal',C.black,0,y+.25,0,.006,.006,.6,4);P.cyl('metal',C.steelDark,0,y,0,.1,.3,.25,14);
+    P.cyl('metal',C.black,0,y+.25,0,.006,.006,i.rod??.3,4);P.cyl('metal',C.steelDark,0,y,0,.1,.3,.25,14);
     P.cyl('glow',lens,0,y-.012,0,.27,.27,.014,14);P.glow(0,0,4.6,i.cool?[.3,.36,.42]:[.42,.38,.3]);
   },
   forklift(P,i,C){
