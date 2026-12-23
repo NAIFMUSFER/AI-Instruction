@@ -143,12 +143,12 @@ class TheMainStairWidth(unittest.TestCase):
             [i for i in notes if i["code"] == "STAIR_MAIN_WIDTH"]
 
     def test_a_shared_stair_under_the_planning_value_is_a_plain_note(self):
-        # 2.4 m clear: the drafting draws two 0.92 m flights and a 0.85 m floor landing.
+        # 2.4 m clear: the drafting draws two 0.914 m flights (the code width) and a 0.85 m floor landing.
         blocking, notes = self.width_notes(block(span=2.6))
         self.assertEqual(blocking, [])
         [note] = notes
         self.assertEqual((note["severity"], note["served"]), ("advisory", "shared"))
-        for words in ("درج يخدم أكثر من مسكن", "عرض القلبة 0.92 م", "بسطة الدور عند أول الدرج 0.85 م", "1.20 م",
+        for words in ("درج يخدم أكثر من مسكن", "عرض القلبة 0.91 م", "بسطة الدور عند أول الدرج 0.85 م", "1.20 م",
                       "ولا تقل كل بسطة عن عرض القلبة", L.PLANNING_AR):
             self.assertIn(words, note["message"])
         self.assertNotIn("يشترط", note["message"])

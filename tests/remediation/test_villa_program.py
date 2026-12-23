@@ -163,10 +163,10 @@ class LivableVilla(unittest.TestCase):
         self.assertTrue(result['can_approve'], result['issues'][:4])
         self.assertEqual(result['scopes']['dwelling_program'], 'PASS')
         # FB-14 (D1-25): its upstairs «حمام ١» stands wholly over the dining room, an advisory note.
-        # FB-12: its 0.89 m floor landing is told against the villa stair's planning value (a
-        # landing at least the 0.9 m stair width), a note while that value awaits confirmation.
+        # Its stair, whose width the plan does not state, is drawn with landings as wide as its
+        # 1.11 m flights since 2026-12-23 (a 0.89 m floor landing was told here before: FB-12).
         self.assertEqual([(i['code'], i['room_ref']) for i in result['advisories']],
-                         [('STAIR_MAIN_WIDTH', ['ground', 'stairs_g']), ('WET_ROOM_OVER_DRY_ROOM', ['upper', 'bath_1'])])
+                         [('WET_ROOM_OVER_DRY_ROOM', ['upper', 'bath_1'])])
         self.assertEqual(VP.confirmed_program(self.case['requirements']),
                          {'bedroom': 4, 'bathroom': 5, 'maid_room': 0, 'driver_room': 0, 'ensuite': 1})
         self.assertEqual(VP.ensuite_bedroom_count(self.case['model']), 1)
@@ -539,11 +539,15 @@ class Compatibility(unittest.TestCase):
         self.assertNotIn('dwelling_program', result['scopes'])
         # Review 2026-12-01 #8: a revision without plot rules is now measured against the
         # default setbacks and coverage too; those notes are told, never blocking, and are
-        # the only notes this apartment gets (it had none before).
-        self.assertTrue(result['advisories'])
-        self.assertEqual({a['code'] for a in result['advisories']} - P.DEFAULT_CODES, set())
-        self.assertTrue(all(a['severity'] == 'advisory' and a['message'].startswith(P.DEFAULT_NOTE)
-                            for a in result['advisories']))
+        # the only notes this apartment gets (it had none before), but for its shared stair:
+        # ACS's first default (0.90 m flights, 0.25 m treads), measured since 2026-12-23.
+        stair = [a for a in result['advisories'] if a['code'].startswith('STAIR_')]
+        self.assertEqual(sorted(a['code'] for a in stair), ['STAIR_MAIN_WIDTH', 'STAIR_ROOM_SHORT'])
+        rest = [a for a in result['advisories'] if a not in stair]
+        self.assertTrue(rest)
+        self.assertEqual({a['code'] for a in rest} - P.DEFAULT_CODES, set())
+        self.assertTrue(all(a['message'].startswith(P.DEFAULT_NOTE) for a in rest))
+        self.assertTrue(all(a['severity'] == 'advisory' for a in result['advisories']))
         self.assertFalse([i for i in result['issues'] if i['code'].startswith('VILLA_')])
 
     def test_the_metric_is_unknown_before_openings(self):

@@ -303,6 +303,7 @@ class Builder:
         self._site_sources = {}
         self.site_report = None        # build_site_features: gate markers and site items not drawn
         self._stair_room_sources = {}
+        self._outward_doors = set()
         self.level_metadata = []
         # What was built beyond each room's own walls, as the drawings draw it.
         self.plan_parity = {"envelope_walls": [], "raised_floors": [], "stair_rooms": [], "not_built": []}
@@ -604,6 +605,9 @@ class Builder:
                 nodes[-1].setdefault('extras', {})['acs_site_feature'] = self._site_sources[part_index]
             if part_index in self._stair_room_sources:
                 nodes[-1].setdefault('extras', {})['acs_stair_room'] = self._stair_room_sources[part_index]
+            if part_index in self._outward_doors:
+                # The closed leaf is built; which way it opens is told, for the page's walk.
+                nodes[-1].setdefault('extras', {})['acs_door'] = {'opens': 'outward'}
 
         b64 = base64.b64encode(buf).decode("ascii")
         scene_extras = {"acs_levels": self.level_metadata}
@@ -1301,6 +1305,13 @@ def room_openings(room):
     return per_edge
 
 
+def _exit_outward(rooms, door, axis, fixed, centre, width):
+    """True for an emergency exit to the outside, which the approved drawings open
+    outward (acs_plan_drafting.exit_outward)."""
+    import acs_plan_drafting as DR
+    return bool(rooms) and DR.exit_outward(rooms, axis, fixed, centre - width / 2.0, centre + width / 2.0, door) is not None
+
+
 def build_room(bld, room, fkey, base_y, defaults):
     rect = room["rect"]; x, z, w, d = rect
     H = room.get("wall_h", defaults["wall_h"])
@@ -1427,7 +1438,10 @@ def build_room(bld, room, fkey, base_y, defaults):
         claim = defaults.get('declared_door_pairs', {}).get((name, i))
         if claim is None:
             # Legacy exact-match consolidation remains independent of declared pairs.
+            part_index = len(bld.parts)
             bld.add_door_box(*leaf, mat, leaf_name, fkey, name, e, dr, i)
+            if len(bld.parts) > part_index and _exit_outward(defaults.get('level_rooms'), dr, axis, fixed, uc, wdt):
+                bld._outward_doors.add(part_index)
         elif claim[0]:
             part_index = bld.add_box(*leaf, mat, leaf_name)
             bld._opening_sources[part_index] = claim[2]
@@ -1638,7 +1652,7 @@ def build_site_features(bld, defaults):
     low marker on the plot line (build_site_gates). What is drawn only as a marker,
     and what could not be placed at all, is listed in the scene's acs_site extras.
     """
-    plan, gates, not_drawn = SITE.survey(defaults["site"], ids=True)
+    plan, gates, not_drawn = SITE.survey(defaults["site"], ids=True, industrial=bool(defaults.get("industrial")))
     report = {"gates": [], "not_drawn": [dict(row) for row in not_drawn]}
     if hasattr(bld, "site_report"):
         bld.site_report = report
@@ -2176,7 +2190,8 @@ def build_level(bld, level, floor_def, base_y, defaults, fkey, holes=None, ceili
                                              if defaults.get('apartment_pair_schema') else {}),
                      'neighbour_openings': _neighbour_openings(rooms, offsets, line, defaults),
                      'glass_give_way': _glass_give_way(rooms, offsets, defaults),
-                     'shape_others': [r for r in rooms if isinstance(r, dict) and not open_air(r)]}
+                     'shape_others': [r for r in rooms if isinstance(r, dict) and not open_air(r)],
+                     'level_rooms': [r for r in rooms if isinstance(r, dict)]}
     for room, off in zip(rooms, offsets):
         build_room(bld, room, fkey, base_y + off, room_defaults)
     if parity.get("envelope") or parity.get("upper"):

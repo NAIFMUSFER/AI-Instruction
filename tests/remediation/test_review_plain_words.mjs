@@ -109,7 +109,7 @@ await check('L3-7: the owner reads the built-up area and the clear room areas, r
 await check('L3-7: the stair drawn on both floors is said, and walking on it stays the office\'s check',async()=>{
   const w=workspace();w.engineer(false);await w.context.renderPacket(packet);
   const checks=w.rows('cwChecks'),row=label=>checks.find(r=>r[0]===label)?.[1];
-  assert.equal(row('الدرج بين الأدوار'),'يصل الدور الأرضي بالدور الأول: 19 درجة، ارتفاع الدرجة 16.8 سم، عمقها 28.5 سم، عرض الدرج 1.45 م. قياساته من معايير الرسم لأن التصميم لم يحددها.');
+  assert.equal(row('الدرج بين الأدوار'),'يصل الدور الأرضي بالدور الأول: 19 درجة، ارتفاع الدرجة 16.8 سم، عمقها 28.5 سم، عرض الدرج 1.21 م. قياساته من معايير الرسم لأن التصميم لم يحددها.');
   const walk=row('المشي/الانتقال الفعلي بين الأدوار');
   // Round 5: the row leads with what was checked, then says what was not (walking on it).
   assert.equal(walk,labels.STAIR_WALK_DRAWN,walk);

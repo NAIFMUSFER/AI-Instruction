@@ -396,24 +396,57 @@ def _resource_limited(model, levels):
 CODE_MIN_ENTRY_M = .85
 
 
-def _default_profiles(h, model):
+def unit_ids(model):
+    """The dwelling units (``unit_id``) on the storeys of a plan, its roof levels left out."""
+    occupied={lv.get('template') for lv in model.get('levels') or [] if isinstance(lv,dict) and lv.get('kind')!='roof'}
+    return {r['unit_id'] for template,floor in (model.get('floors') or {}).items()
+            if template in occupied and isinstance(floor,dict)
+            for r in floor.get('rooms') or [] if isinstance(r,dict) and isinstance(r.get('unit_id'),str) and r['unit_id']}
+
+
+def serves_several_dwellings(model, room):
+    """True when a stair room is the common stair of several dwellings, by the plan
+    alone: the building is a dwelling, the room belongs to no unit, and the building
+    holds more than one unit or its type names flats (acs_life_safety.stair_served
+    adds what the review's brief says)."""
+    import re
+    import acs_drafting_standards as STD
+    meta=model.get('meta') if isinstance(model.get('meta'),dict) else {}
+    kind=meta.get('type','residential')
+    if not STD.residential_type(kind) or (isinstance(room.get('unit_id'),str) and room['unit_id']):
+        return False
+    return len(unit_ids(model))>1 or bool(set(re.findall(r"[^\W\d_]+",str(kind).lower())) & STD.APARTMENT_TYPE_WORDS)
+
+
+def _default_profiles(h, model, room):
     """(risers per flight, tread, flight width, entry landing, mid landing) of the
     default U stair, most comfortable first (review 2026-12-01 #6: it was 9 risers
     per flight, a 0.25 tread and 0.90 flights, below the IRC's 0.254 and 0.914):
-    landings as deep as its flights. Then the code-minimum stair for a core too
-    small for it (the 4 x 4 m core of the residential layouts): never below the
-    code limits of acs_drafting_standards.STAIR, its half landing as deep as a
-    flight, its entry strip CODE_MIN_ENTRY_M (the floor beyond the core's door
+    landings as deep as its flights. A stair several dwellings share first tries the
+    planning width ACS's own review measures it against (MAIN_STAIR_WIDTH_MIN_M,
+    1.2 m; architect's audit 2026-12-23: a 25 x 30 m apartment building got one
+    dwelling's 1.0 m flights in a room that holds 1.2 m ones), on a dwelling's steps
+    and then on a common stair's, whose run is shorter. Then the code-minimum stair
+    for a core too small for it (the 4 x 4 m core of the residential layouts): never
+    below the code limits of acs_drafting_standards.STAIR, its half landing as deep as
+    a flight, its entry strip CODE_MIN_ENTRY_M (the floor beyond the core's door
     completes it, as the 0.9 m strip of the old default did)."""
     import acs_drafting_standards as STD
     if not _number(h) or h<=0:
         return []
     kind='dwelling' if STD.residential_type((model.get('meta') or {}).get('type','residential')) else 'general'
     code=STD.STAIR[kind]
-    risers,_,tread=STD.comfortable_stair(h,kind,even=True)
     width=STD.STAIR_COMFORT[kind]['flight_width_m']['value']
     n=max(2,math.ceil(h/(2*code['riser_max_m']['value'])-1e-9))
-    return [(risers//2,tread,width,width,width),
+    rows=[(kind,width)]
+    if kind=='dwelling' and serves_several_dwellings(model,room):
+        shared=STD.MAIN_STAIR_WIDTH_MIN_M['shared']['value']
+        rows=[(kind,shared),('general',shared)]+rows
+    profiles=[]
+    for row,w in rows:
+        risers,_,tread=STD.comfortable_stair(h,row,even=True)
+        profiles.append((risers//2,tread,w,w,w))
+    return profiles+[
             (n,code['tread_min_m']['value'],code['width_min_m']['value'],CODE_MIN_ENTRY_M,code['width_min_m']['value'])]
 
 
@@ -517,9 +550,10 @@ def with_default_stairs(model):
         if not code:
             for (level,elev,room),(target,target_elev,_) in zip(chain,chain[1:]):
                 obj=None
-                # A comfortable stair when it fits its core, else the code-minimum
-                # one; never below the code (review 2026-12-01 #6).
-                for profile in _default_profiles(target_elev-elev,model):
+                # A stair several dwellings share at its planning width, then a comfortable
+                # stair, when it fits its core, else the code-minimum one; never below the
+                # code (review 2026-12-01 #6).
+                for profile in _default_profiles(target_elev-elev,model,room):
                     obj,code=_default_stair(model,core,level,elev,room,target,target_elev,profile)
                     if obj is not None:
                         break

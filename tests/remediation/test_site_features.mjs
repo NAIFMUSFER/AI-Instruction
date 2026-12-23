@@ -94,6 +94,16 @@ console.log('PASS: site.features are read too, and «سطح المسبح» is th
   assert.deepEqual(siteBandLayout(markers).gates.map(g=>g.side),['W']);
 }
 
+// Architect's audit 2026-12-23: a factory's loading apron and rear yard were drawn as
+// planting. An apron is paved anywhere; a yard is paved in an industrial building only.
+{
+  const plant={features:[{role:'apron',name:'ساحة أمام باب التحميل',rect:[0,0,7,6]},{role:'yard',name:'ساحة خلفية للتوسعة',rect:[0,8,9,9]},
+    {name:'ساحة مناورة',rect:[10,8,9,9]},{kind:'garden',name:'حديقة الفناء',rect:[20,8,9,9]}]};
+  assert.deepEqual(Array.from(context.siteFeatures(plant,true),f=>f.kind),['paving','paving','paving','green']);
+  assert.deepEqual(Array.from(context.siteFeatures(plant),f=>f.kind),['paving','green','green','green']);
+  console.log('PASS: an industrial yard and any apron are paving, another yard stays as it was');
+}
+
 // Nothing is invented from a malformed site.
 assert.deepEqual(JSON.parse(JSON.stringify(context.siteFeatures({garden: [{name: 'x', rect: [0, 0, -1, 2]}, null, 'pool'], features: 'no'}))), []);
 assert.deepEqual(JSON.parse(JSON.stringify(context.siteFeatures(undefined))), []);
