@@ -121,6 +121,43 @@ class Basement(unittest.TestCase):
         self.assertEqual({i["message"] for i in A.issues(under)}, base)
 
 
+class DarkBasement(unittest.TestCase):
+    """A real villa with a games hall in its basement could not be approved: the review asked
+    for a window in an outside wall, and earth stands behind that wall (2026-12-23)."""
+
+    def dark(self, role, level=-1):
+        model = villa()
+        model["levels"][0]["index"] = level
+        model["floors"]["basement"]["rooms"].append(room("games", role, [0, 0, 6, 5], name="صالة ألعاب"))
+        found = A.room_quality(model)
+        return [[i for i in part if i["code"] == "ROOM_NO_EXTERIOR_WINDOW" and i["room_ref"][1] == "games"] for part in found]
+
+    def test_a_games_hall_below_ground_is_a_note_that_says_what_it_needs(self):
+        blocking, notes = self.dark("living")
+        self.assertEqual((len(blocking), len(notes)), (0, 1))
+        self.assertIn("تهوية ميكانيكية", notes[0]["message"])
+        self.assertNotIn("أضف نافذة", notes[0]["message"])
+
+    def test_a_bedroom_below_ground_still_stops_the_approval(self):
+        for role in ("bedroom", "maid_room", "driver_room"):
+            blocking, _ = self.dark(role)
+            self.assertEqual(len(blocking), 1, role)
+            self.assertIn("منور", blocking[0]["message"])
+
+    def test_above_ground_nothing_changes(self):
+        blocking, _ = self.dark("living", level=0)
+        self.assertIn("أضف نافذة", blocking[0]["message"])
+
+
+class ReadingCorner(unittest.TestCase):
+    def test_a_corner_is_not_held_to_the_sitting_rooms_minimum(self):
+        for name, held in (("ركن قراءة عائلي", False), ("الركن الهادئ", False), ("زاوية قهوة", False),
+                           ("صالة عائلية", True), ("صالة الركن", True), ("", True)):
+            row = A.minimum_of(room("nook", "living", [0, 0, 2.2, 4.2], name=name))
+            self.assertEqual(row is not None, held, name)
+        self.assertIsNotNone(A.minimum_of(room("b", "bedroom", [0, 0, 2.2, 4.2], name="ركن النوم")), "a bedroom stays a bedroom")
+
+
 class ThroughTheBathroom(unittest.TestCase):
     def test_a_bedroom_entered_only_through_its_bathroom_is_found(self):
         for basement in (False, True):

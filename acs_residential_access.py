@@ -444,6 +444,7 @@ MINIMUMS={role:row for row in _MINIMUM_TABLE['rooms'] for role in row['roles']}
 BEFORE_WIDTH_M=dict(_MINIMUM_TABLE['before_width_m'])
 _WC_NAME=re.compile(_MINIMUM_TABLE['wc_name'])
 _BATH_NAME=re.compile(_MINIMUM_TABLE['bath_name'])
+_CORNER_NAME=re.compile(_MINIMUM_TABLE['corner_name'])
 ROLE_AR={'bedroom':'غرفة نوم','maid_room':'غرفة خادمة','driver_room':'غرفة سائق','living':'صالة','majlis':'مجلس',
          'dining':'غرفة طعام','office':'مكتب','kitchen':'مطبخ','bathroom':'حمام أو دورة مياه','corridor':'ممر',
          'entrance':'مدخل','lobby':'بهو'}
@@ -459,13 +460,18 @@ def _plain_name(room):
 def minimum_of(room):
     """The row of acs_room_minimums.json a room is held to, by its role, or None. A
     room drawn as a bathroom but named a WC («دورة مياه الضيوف»، «مرحاض»), not «حمام»,
-    is the WC the clause names «دورة المياه (المرحاض)» and is held to its row."""
+    is the WC the clause names «دورة المياه (المرحاض)» and is held to its row; a corner
+    of the sitting room («ركن قراءة») is held to none."""
     role=str(room.get('role') or '').strip().lower()
     row=MINIMUMS.get(role)
     if role=='bathroom':
         name=_plain_name(room)
         if _WC_NAME.search(name) and not _BATH_NAME.search(name):
             row=MINIMUMS['wc']
+    # The clause's row is the sitting room's («الصالة»). A corner off it, «ركن قراءة عائلي» of
+    # 2 x 4 m in a real villa (2026-12-23), is not one and must not stop the approval.
+    if role=='living' and _CORNER_NAME.search(_plain_name(room)):
+        return None
     return row
 
 
@@ -684,6 +690,7 @@ def narrow_rooms(building):
 # revision); a kitchen or dining room without one stays a note.
 WINDOW_REQUIRED={'bedroom','master_bedroom','maid_room','driver_room','living','majlis','family','family_living','living_room'}
 WINDOW_ADVISED={'kitchen','dining'}
+SLEEPING={'bedroom','master_bedroom','maid_room','driver_room'}
 HABITABLE_WIDTH={'bedroom','maid_room','driver_room','living','majlis','dining','office'}
 RESIDENTIAL_ROLES={'bedroom','master_bedroom','majlis','maid_room','driver_room'}
 # A window onto these (or onto a space with no wall) looks outdoors: a courtyard, a yard, a porch.
@@ -754,6 +761,14 @@ def _rooms_of(building,every=False):
             if isinstance(floor,dict) else []
         yield template,rooms
 
+def _underground(building):
+    """The templates used only below grade, by storeys numbered under zero."""
+    used=defaultdict(list)
+    for level in building.get('levels') or []:
+        if isinstance(level,dict) and level.get('kind')!='roof' and type(level.get('index',0)) is int:
+            used[level.get('template')].append(level.get('index',0))
+    return {template for template,found in used.items() if max(found)<0}
+
 def room_quality(building,accepted=frozenset(),transcription=False):
     """(blocking, advisory) for habitable rooms of a lived-in building: no exterior
     window, or below its row of acs_room_minimums.json (area or width). A room the
@@ -764,6 +779,7 @@ def room_quality(building,accepted=frozenset(),transcription=False):
     if not residential(building):
         return blocking,advisory
     walls_by_template={}
+    underground=_underground(building)
     for template,rooms in _rooms_of(building):
         for room in rooms:
             role=str(room.get('role') or '').lower();rid=str(room.get('id'))
@@ -784,7 +800,15 @@ def room_quality(building,accepted=frozenset(),transcription=False):
             if (role in WINDOW_REQUIRED or role in WINDOW_ADVISED) and enclosed(room):
                 windows=[w for w in room.get('windows') or [] if isinstance(w,dict) and w.get('edge') in OPPOSITE
                          and wall(room,w['edge'])]
-                if not any(_looks_out(room,w['edge'],w,rooms) for w in windows) and not feature_outside(room,rooms,'windows'):
+                dark=not any(_looks_out(room,w['edge'],w,rooms) for w in windows) and not feature_outside(room,rooms,'windows')
+                if dark and template in underground:
+                    # Earth stands against its walls: «أضف نافذة» cannot be done there. A sleeping
+                    # room still needs a way to the open air; a games room is a note.
+                    sleeps=role in SLEEPING
+                    put('ROOM_NO_EXTERIOR_WINDOW','بلا نافذة لأنه تحت مستوى الأرض',
+                        '؛ اجعل نافذته على منور أو فناء مكشوف، أو انقله إلى دور فوق الأرض.' if sleeps
+                        else '؛ يحتاج منورًا مكشوفًا أو تهوية ميكانيكية وإضاءة صناعية. راجعه مع المهندس.',sleeps)
+                elif dark:
                     put('ROOM_NO_EXTERIOR_WINDOW','بلا نافذة على جدار خارجي أو فناء مكشوف',
                         '؛ أضف نافذة.' if role in WINDOW_REQUIRED else ' (ملاحظة: المطبخ والطعام يُفضَّل لهما ضوء وتهوية طبيعيان).',
                         role in WINDOW_REQUIRED)
