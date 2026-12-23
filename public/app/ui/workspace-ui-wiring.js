@@ -16,7 +16,7 @@ import { activeOccupancyPacks, addOccupancyClassification, aggregateRuleResults,
 import { ACS_PROJECT_CODE_CONTEXT, RoomEnvironment, ARButton, SCENE_LIMITS, acsBuildDefect, acsBuildDefects, acsCompileSummary, acsFloorIndex, acsFloorName, acsFloorOrder, acsRenderLevel, GLTFExporter, LAYER_NAMES, LAYER_ORDER, OrbitControls, THREE, VRButton, activeBuilding, addBox, attachObjects, auditEgress, buildNavGraph, buildRelationships, classifyReport, compile, detectMeta, distanceSummary, egressSummary, extractExits, findEgress, findPath, getMat, isProjectModel, knownSpaces, matCache, measurePath, navIssues, normDigits, normHex, objCoverage, objectsFromText, parseDescription, pathSummary, projectEnvelope, relationshipSummary, stampMeta, stripBidi, toProject, validateExits, validateMeasurement, validateRelationships, warehouseClearHeight, warehouseFromText, warehouseModel } from '../core/viewer.js';
 import { givenKind, seedOf, stageBuilding } from '../render/staging-plan.mjs';
 import { createStaging, fitPoolPlot, showRoomSurfaces } from '../render/staging.mjs';
-import { createOutdoors, finishBuilding, frontSun } from '../render/outdoors.mjs';
+import { createOutdoors, finishBuilding, faceSun } from '../render/outdoors.mjs';
 import { createStreetBand, sidewalkEye, statedStreets, streetBandLayout } from '../render/street-band.mjs';
 import { createSiteBand, groundRooms, siteBandLayout, siteKind } from '../render/site-band.mjs';
 import { furnitureFor } from '../render/furniture-models.mjs';
@@ -630,7 +630,7 @@ function adoptModel(_next,_prevMats,data,incoming,approved=null){
     disposeGuestJoinery(guestJoinery);
     guestJoinery=guestIsWarehouse()?warehouseDockFinish(model,data):doorCasings(model,data,apartmentJoinery(model,data));scene.add(guestJoinery);
     buildGuestStreet(data,approved);
-    if(!sunAsked)setSun(...frontSun(guestStreet,data));
+    if(!sunAsked)faceSun(setSun,guestStreet,data);
     guestRoomSurfaces=showRoomSurfaces(data,registry.FLOOR?.meshes||[],siteKind);
     // A saved edit must not gain illustrative furniture absent from its revision.
     if(window.ACS?.memberStudio && data.meta?.acs_edit_preview===true)disposeStaging();
@@ -1447,7 +1447,6 @@ function sunAngles(lat, dayOfYear, hour){
   return {elev: alt/rad, azim: az};
 }
 function applySunStudy(){
-  sunAsked=true;
   const a=sunAngles(sunStudy.lat, sunStudy.day, sunStudy.hour);
   const el=Math.max(a.elev, -3);
   setSun(el, a.azim);
@@ -4327,7 +4326,7 @@ document.getElementById('clipReset').onclick=resetClip;
   if(!h||!d||!c) return;
   const upd=()=>{ sunStudy.hour=+h.value; sunStudy.day=+d.value; sunStudy.lat=+c.value;
                   applySunStudy(); };
-  h.oninput=upd; d.oninput=upd; c.onchange=upd; upd();
+  upd(); h.oninput=d.oninput=c.onchange=()=>{sunAsked=true;upd();};
 })();
 markView('orbit');
 

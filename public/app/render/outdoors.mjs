@@ -67,10 +67,14 @@ export function createOutdoors(scene, sky) {
   };
 }
 
-/* Until the sun and shadow study is opened the sun is the studio's: high, on the front's side and
-   to one hand of it, so the façade is seen lit and its details cast their shadows: [elevation, azimuth]. */
-export function frontSun(street, building) {
-  return [50, { N: 140, S: 40, E: 50, W: 230 }[street?.layout.streets[0]?.side || building?.meta?.acs_apartment?.street_edge] ?? 140];
+/* Until the sun and shadow study is used the sun is the studio's: high, on the front's side and to
+   one hand of it, so the façade is seen lit and its details cast their shadows. The study's own
+   noon in June stands overhead and leaves every façade in shade. The page says which sun it is. */
+export function faceSun(setSun, street, building) {
+  const side = street?.layout.streets[0]?.side || building?.meta?.acs_apartment?.street_edge;
+  setSun(50, { N: 140, S: 40, E: 50, W: 230 }[side] ?? 140);
+  const note = globalThis.document?.getElementById('sunOut');
+  if (note) note.textContent = 'الشمس الآن للعرض: مائلة على الواجهة لتظهر تفاصيلها. حرّك الوقت أو التاريخ لترى الشمس الحقيقية.';
 }
 
 /* What the studio adds to a furnished building of its own drawing: the racks and the hall of a

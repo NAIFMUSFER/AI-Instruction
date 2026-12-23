@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { warehouseKit, rackRows, hallOf } from '../../public/app/render/warehouse-kit.mjs';
-import { facadeKit, daySky, groundToHorizon } from '../../public/app/render/outdoors.mjs';
+import { facadeKit, daySky, faceSun, groundToHorizon } from '../../public/app/render/outdoors.mjs';
 import { createStaging } from '../../public/app/render/staging.mjs';
 
 const mesh = (name, x, y, z, w, h, d) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial()); m.name = name; m.position.set(x, y, z); return m; };
@@ -57,4 +57,13 @@ face.dispose();
 
 const sky = daySky(); assert.equal(sky.userData.presentation_context, true);
 const ground = new THREE.MeshStandardMaterial(); groundToHorizon(ground, new THREE.Vector3(), 60, 170); assert.equal(typeof ground.onBeforeCompile, 'function');
+
+// The sun stands on the front's side, high but not overhead, whichever side the street is on. The
+// page used to open on the sun study's own noon in June, straight above: every façade in shade.
+const FRONT = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] };
+for (const [side, [nx, nz]] of Object.entries(FRONT)) {
+  let sun = null; faceSun((elev, azi) => { sun = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - elev), THREE.MathUtils.degToRad(azi)); }, { layout: { streets: [{ side }] } }, null);
+  const facing = sun.x * nx + sun.z * nz;
+  assert.ok(facing > .4 && sun.y > .6 && sun.y < .9, `the sun lights a façade that faces ${side} (${facing.toFixed(2)})`);
+}
 console.log('PASS building look: racks, loads, roof, cladding and façades fitted to the design, presentation only');
