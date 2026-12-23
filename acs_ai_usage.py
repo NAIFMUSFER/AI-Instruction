@@ -41,6 +41,9 @@ PRICE_SOURCE = "Anthropic list prices (API reference, cached 2026-11-03)"
 # model id -> USD per million tokens
 LIST_PRICES = {
     "claude-opus-5-5": {"input": 4.00, "output": 20.00, "cache_read": 0.20, "cache_write": 5.00},
+    # Opus 5.6 (released 2026-12-21) keeps Opus 5.5's list prices. Without this row
+    # every Opus 5.6 request is unpriced and the spend ledger holds it at its worst case.
+    "claude-opus-5-6": {"input": 4.00, "output": 20.00, "cache_read": 0.20, "cache_write": 5.00},
     "claude-sonnet-5": {"input": 2.00, "output": 10.00, "cache_read": 0.20, "cache_write": 2.50},
     "claude-haiku-4-5": {"input": 1.00, "output": 5.00, "cache_read": 0.10, "cache_write": 1.25},
 }

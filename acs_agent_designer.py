@@ -38,7 +38,19 @@ from pathlib import Path
 API = "https://api.anthropic.com"
 API_VERSION = "2026-10-21"
 BETA = "managed-agents-2026-04-01"
-MODEL = "claude-opus-5-5"
+DEFAULT_MODEL = "claude-opus-5-5"
+# ACS_DESIGNER_MODEL lets one deployment (a preview, or a pilot instance) try a
+# newer Opus without a code change. Unset, or set to an id not listed here, it is
+# the default above, so production is unchanged until someone sets it on purpose.
+DESIGNER_MODELS = frozenset({"claude-opus-5-5", "claude-opus-5-6"})
+
+
+def _designer_model():
+    chosen = os.environ.get("ACS_DESIGNER_MODEL", "").strip()
+    return chosen if chosen in DESIGNER_MODELS else DEFAULT_MODEL
+
+
+MODEL = _designer_model()
 AGENT_NAME = "ACS Designer"
 ENV_NAME = "acs-designer"          # the environment's name is this plus its config's fingerprint
 PILOT_TAG = "designer-pilot"

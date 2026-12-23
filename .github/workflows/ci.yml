@@ -778,6 +778,7 @@ jobs:
                    tests/remediation/test_generation_cancel.py \
                    tests/remediation/test_logging.py \
                    tests/remediation/test_ai_cost_measure.py \
+                   tests/remediation/test_opus56_readiness.py \
                    tests/remediation/test_spend_ledger_wiring.py \
                    tests/remediation/test_workspace_job_lifecycle.py \
                    tests/remediation/test_designer_spend_steps.py \
