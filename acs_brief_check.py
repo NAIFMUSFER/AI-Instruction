@@ -274,8 +274,8 @@ FAMILIES = {
     # «المطبخ الخارجي» is a room of its own (ROOM_WORDS), not one of the kitchens.
     "kitchen": ({"kitchen"}, r"مطبخ(?!\s+(?:ال)?خارجي)|مطابخ(?!\s+(?:ال)?خارجي)", "المطبخ"),
     # «الشغالة» and «السواق» are the everyday words (readiness D1-41).
-    "maid_room": ({"maid_room"}, r"خادم|شغال(?:ه|ات)|عامله", "غرفة الخادمة"),
-    "driver_room": ({"driver_room"}, r"سائق|سواق", "غرفة السائق"),
+    "maid_room": ({"maid_room", "maid"}, r"خادم|شغال(?:ه|ات)|عامله", "غرفة الخادمة"),
+    "driver_room": ({"driver_room", "driver"}, r"سائق|سواق", "غرفة السائق"),
     "bathroom": ({"bathroom", "toilet", "wc", "toilet_male", "toilet_female", "public_toilet",
                   "accessible_toilet", "toilet_accessible", "ensuite", "toilet_students",
                   "toilet_staff", "staff_toilet", "guest_wc", "guest_toilet"}, r"حمام|دور\S*\s+(?:ال)?مياه", "الحمامات"),

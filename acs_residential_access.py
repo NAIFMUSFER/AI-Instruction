@@ -325,6 +325,17 @@ def shared(a,b,doors):
                 if overlap>EPS and overlap>=min(q-p,s-r)-EPS:return True
     return False
 
+DOOR_RUN_M=1.0   # the shortest shared wall that takes a room door and its two jambs
+
+def door_run(a,b):
+    """[(side of a, low, high)] of the walls a and b share that are long enough for a door."""
+    out=[]
+    for side,other in OPPOSITE.items():
+        line,lo,hi=edge(a,side);line2,lo2,hi2=edge(b,other)
+        low,high=max(lo,lo2),min(hi,hi2)
+        if abs(line-line2)<=EPS and high-low>=DOOR_RUN_M-EPS:out.append((side,low,high))
+    return out
+
 # A small ground-floor service room the brief opens to a yard (pump and filter
 # room, garden store, pool bathroom) is reached from outside. Habitable rooms
 # never are.
@@ -997,17 +1008,29 @@ def _shared_drawn(a,b):
     """shared() with twin doors up to TWIN_SLACK_M apart, as the sheets draw them."""
     return drawn_passage(a,b) is not None
 
+def street_index(levels):
+    """The index of the storey a person walks into from the street: the lowest one at or
+    above grade, never a basement under it; the lowest of all when every storey is below.
+    Live 2026-12-23: a villa's basement (index -1) was read as its ground floor, so the
+    guest WC upstairs was reported missing and no room was walked to at all."""
+    found=[l.get('index',0) for l in levels if isinstance(l,dict) and type(l.get('index',0)) is int]
+    return min([i for i in found if i>=0] or found,default=0)
+
 def _unreached(building):
-    """Rooms of one building not reached through its doors: on the lowest storey
-    from any outside door or open-air space, on the others from their stairs or
-    lift. Open porches and small yard rooms with their own door are outdoors."""
+    """Rooms of one building not reached through its doors: on the storey entered from
+    the street from any outside door or open-air space, on the others from their stairs
+    or lift (a basement also from a ramp or door of its own). Open porches and small yard
+    rooms with their own door are outdoors. In a home a room is not reached through a
+    bathroom either (_not_a_passage)."""
     out=[]
     levels=[l for l in building.get('levels') or [] if isinstance(l,dict) and l.get('kind')!='roof']
     if not levels:return out
-    ground=min(l.get('index',0) for l in levels)
+    ground=street_index(levels)
+    home=residential(building)
     entered=False
     for template,rooms in _rooms_of(building):
         at_ground=any(l.get('index',0)==ground and l.get('template')==template for l in levels)
+        below=all(l.get('index',0)<ground for l in levels if l.get('template')==template)
         rooms=[r for r in rooms if isinstance(r.get('id'),str)]
         graph=defaultdict(set)
         for i,a in enumerate(rooms):
@@ -1017,7 +1040,8 @@ def _unreached(building):
             roots={r['id'] for r in rooms if not enclosed(r) or opens_outside(r,rooms)}
             entered=entered or bool(roots)
         else:
-            roots={r['id'] for r in rooms if str(r.get('role') or '').lower() in STAIR_ROLES}
+            roots={r['id'] for r in rooms if str(r.get('role') or '').lower() in STAIR_ROLES
+                   or (below and (not enclosed(r) or opens_outside(r,rooms)))}
         # As in the apartment walk, a court or light well is open to
         # the sky, not an occupied room needing an entrance. There is
         # no slab across it upstairs, even if its edges have doors.
@@ -1029,6 +1053,15 @@ def _unreached(building):
             out.append({'code':'RESIDENTIAL_ACCESS_DISCONNECTED','room_ref':[template,room['id']],'severity':'error',
                         'message':'['+template+'/'+room['id']+'] '+('اربط هذا الفراغ بمدخل المبنى أو بباب خارجي'
                         if at_ground else 'اربط هذا الفراغ بدرج هذا الدور أو مصعده')+' عبر أبواب الفراغات وممراته.'})
+        if home:
+            def issue(rid,text,template=template):
+                out.append({'code':'RESIDENTIAL_ACCESS_DISCONNECTED','room_ref':[template,rid],'severity':'error',
+                            'message':'['+template+'/'+rid+'] '+text})
+                return out[-1]
+            by_id={r['id']:r for r in rooms}
+            _not_a_passage(by_id,graph,roots,(walkable if at_ground else walkable-courts),True,
+                           lambda rid:not enclosed(by_id[rid]) or (at_ground and open_air(by_id[rid],rooms)),
+                           issue,'المدخل' if at_ground else 'الدرج')
     # A building with no outside door at all is not read here: that is its own
     # finding (the building has no entrance), not one per room.
     return out[:128] if entered else []
@@ -1073,7 +1106,8 @@ def _not_a_passage(by_id,graph,roots,area,doors,outside,issue,start,flat=False):
         first=via[0];kind=role(first)
         wet_first=kind in WET_PASS_ROLES
         # A flat's bedroom opens onto a corridor or living room, not the kitchen or a bedroom.
-        touching=any(shared(by_id[rid],by_id[other],False) for other in (dry_all if bedroom else dry))
+        touching=any(door_run(by_id[rid],by_id[other]) for other in (dry_all if bedroom else dry)
+                     if role(other) not in STAIR_ROLES)
         what='«'+str(by_id[rid].get('name') or rid)[:40]+'»'
         why=('ودورة المياه ليست ممرًا' if wet_first else 'والمطبخ ليس ممرًا إلى غرفة نوم' if kind=='kitchen'
              else 'وغرفة النوم ليست ممرًا إلى غرفة نوم أخرى')
@@ -1084,6 +1118,7 @@ def _not_a_passage(by_id,graph,roots,area,doors,outside,issue,start,flat=False):
                      else 'لا يلامس ممرًا أو صالة، فانقله حتى يلامس أحدها ثم افتحه عليه بباب.'))
         # Kept for the review like via_lift (never a failed job); the review blocks it.
         item['via_wet' if wet_first else 'via_room']=True
+        item['through']=first
         if flat:item['in_flat']=True   # D1-31: the generator's doorway steps leave it to the review
 
 def reachable(roots,allowed,graph):
@@ -1136,7 +1171,7 @@ def issues(building,doors=True,dwelling=None,every=False):
         # light well both flats' kitchens open onto was asked for a path to the stair).
         common=({r['id'] for r in rooms} if single else {r['id'] for r in rooms if not r.get('unit_id')}) \
             -{r['id'] for r in rooms if str(r.get('role') or '').lower() in COURT_ROLES}
-        ground=min((l['index'] for l in occupied_levels),default=0)
+        ground=street_index(occupied_levels)
         at_ground=any(l['index']==ground and l['template']==template for l in occupied_levels)
         declared={r['id'] for r in rooms if r['id'] in common and r.get('role') in ({'entrance','lobby'} if at_ground else {'stairs','stair'})}
         roots=declared
