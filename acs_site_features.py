@@ -19,13 +19,12 @@ import re
 _GATE = re.compile(r"gate|بوابة")
 _DECK = re.compile(r"deck|terrace|patio|(?:^|[^م])سطح|تراس")   # «سطح المسبح» is the deck, not the pool
 _POOL = re.compile(r"pool|مسبح")
-_PAVING = re.compile(r"path|paving|walk|ممر|ممشى|park|موقف|drop[ _-]?off|playground|driveway")
+_PAVING = re.compile(r"apron|path|paving|walk|ممر|ممشى|park|موقف|drop[ _-]?off|playground|driveway")
 # Paved industrial surfaces are neither planting nor car parking.
 _PAVED_ACCESS = re.compile(r"^(?:(?:truck|vehicle|traffic|drive|car|service|fire|loading)[ _-]?lanes?|(?:loading[ _-]?)?docks?|رصيف (?:ال)?تحميل)$")
 # An apron is the paved apron before a door, and an industrial building's yard is a
 # paved working yard, not a garden (architect's audit 2026-12-23: a factory's loading
 # apron and rear yard were drawn as planting). Another building's yard is not assumed paved.
-_APRON = re.compile(r"apron")
 _YARD = re.compile(r"yard|ساحة|فناء|حوش")
 # Structures and furniture do not describe the surface underneath them. A
 # separate deck or parking record at these coordinates keeps its own finish.
@@ -108,7 +107,7 @@ def _kind(item: dict, fallback: str, measured=False, industrial=False) -> str:
             return UNDRAWN
         if _DECK.search(own):
             return "deck"
-        if _PAVING.search(own) or _PAVED_ACCESS.search(own.strip()) or _APRON.search(own):
+        if _PAVING.search(own) or _PAVED_ACCESS.search(own.strip()):
             return "paving"
         if _GARDEN_OWN.search(own):
             return "green"
