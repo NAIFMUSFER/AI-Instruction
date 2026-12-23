@@ -456,7 +456,7 @@ def _room_names(outputs):
 
 def _png_stamp(path):
     from PIL import Image
-    with Image.open(path) as image:
+    with Image.open(path, formats=("PNG",)) as image:
         info = dict(getattr(image, "text", None) or {})
         info.update({k: v for k, v in image.info.items() if isinstance(v, str)})
     raw = info.get(STAMP_KEY)
