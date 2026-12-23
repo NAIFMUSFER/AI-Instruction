@@ -18,6 +18,7 @@ generated/pbr.js
 render/scene.js
 render/warehouse-canonical-identity.js
 render/guest-presentation.mjs
+render/cinema.mjs
 render/surface-textures.mjs
 render/surface-patterns.mjs
 render/interior-fitout.mjs

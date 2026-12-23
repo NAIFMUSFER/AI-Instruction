@@ -8,20 +8,21 @@
    the model, the plan, the counts or the exported files. */
 import * as THREE from 'three';
 import { siteKind } from '../core/site-plan.mjs';
+import { GOLDEN } from './cinema.mjs';
 import { boxBatch, hallOf, sizeOf, warehouseKit } from './warehouse-kit.mjs';
 
 // Light, not paint: these pass through the same tone curve as the building, so the sky keeps its
 // colour whether the view is drawn at once or gathered from samples (render/realism.mjs).
-const HORIZON = [1.038, 1.32, 1.391];
+const HORIZON = [1.038, 1.32, 1.391], LOW_HORIZON = [1.5, .98, .56];   // by day, and under a low sun
 const glsl = c => `vec3(${c.map(v => v.toFixed(3)).join(',')})`;
 
 /* A clear morning sky, paler to the horizon, with thin high cloud. */
 export function daySky() {
   const material = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { sunAt: { value: new THREE.Vector3(0, 1, 0) } },
+    uniforms: { sunAt: { value: new THREE.Vector3(0, 1, 0) }, golden: GOLDEN },
     vertexShader: 'varying vec3 way;void main(){way=position;vec4 p=projectionMatrix*mat4(mat3(modelViewMatrix))*vec4(position,1.);gl_Position=p.xyww;}',
-    fragmentShader: `varying vec3 way;uniform vec3 sunAt;
+    fragmentShader: `varying vec3 way;uniform vec3 sunAt;uniform float golden;
       float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
       float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1.,0.)),f.x),mix(h2(i+vec2(0.,1.)),h2(i+vec2(1.,1.)),f.x),f.y);}
       void main(){vec3 d=normalize(way);float y=max(d.y,0.);
@@ -29,6 +30,7 @@ export function daySky() {
         c=mix(c,${glsl([.206, .436, .863])},smoothstep(.08,.45,y));c=mix(c,${glsl([.103, .25, .558])},smoothstep(.4,1.,y));
         vec2 q=d.xz/(y+.12)*vec2(.9,1.7);float k=n2(q)*.5+n2(q*2.3+4.)*.28+n2(q*5.1+9.)*.15;
         c=mix(c,vec3(1.15,1.3,1.4),smoothstep(.46,.86,k)*.55*smoothstep(.03,.3,y));
+        c=mix(c,${glsl(LOW_HORIZON)},golden*smoothstep(.26,0.,y)*(.66+.26*dot(normalize(d.xz+1e-5),normalize(sunAt.xz+1e-5))));
         float s=max(dot(d,normalize(sunAt)),0.);c+=vec3(1.,.86,.62)*(pow(s,8.)*.12+pow(s,90.)*.5);
         gl_FragColor=vec4(c,1.);
         #include <tonemapping_fragment>
@@ -44,11 +46,11 @@ export function daySky() {
 /* Far from the building the ground takes the colour of the horizon, so no edge shows. */
 export function groundToHorizon(material, centre, near, far) {
   material.onBeforeCompile = shader => {
-    shader.uniforms.acsAway = { value: new THREE.Vector4(centre.x, centre.z, near, far) };
+    shader.uniforms.acsGolden = GOLDEN; shader.uniforms.acsAway = { value: new THREE.Vector4(centre.x, centre.z, near, far) };
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 acsGround;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nacsGround=(modelMatrix*vec4(position,1.)).xz;');
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 acsGround;uniform vec4 acsAway;')
-      .replace('#include <opaque_fragment>', `#include <opaque_fragment>\ngl_FragColor.rgb=mix(gl_FragColor.rgb,${glsl(HORIZON)},smoothstep(acsAway.z,acsAway.w,distance(acsGround,acsAway.xy)));`);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 acsGround;uniform vec4 acsAway;uniform float acsGolden;')
+      .replace('#include <opaque_fragment>', `#include <opaque_fragment>\ngl_FragColor.rgb=mix(gl_FragColor.rgb,mix(${glsl(HORIZON)},${glsl(LOW_HORIZON)},acsGolden*.66),smoothstep(acsAway.z,acsAway.w,distance(acsGround,acsAway.xy)));`);
   };
   material.customProgramCacheKey = () => 'acs-ground-horizon'; material.needsUpdate = true;
 }

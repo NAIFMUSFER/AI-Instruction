@@ -2715,15 +2715,15 @@ and is not expected to track the present.
 
 | | |
 |---|---|
-| index shell (`public/index.html`) | **65,448 B** |
-| first-party JavaScript, all modules | **4,964,138 B in 117 modules** |
-| account/sign-in entry (static modules + boot) | **1,470,361 B** |
-|   of which core modules | **1,361,837 B in 46 modules** |
-| additional when the local guest studio is entered | **2,684,155 B in 52 modules** |
+| index shell (`public/index.html`) | **65,877 B** |
+| first-party JavaScript, all modules | **4,982,464 B in 118 modules** |
+| account/sign-in entry (static modules + boot) | **1,470,426 B** |
+|   of which core modules | **1,361,902 B in 46 modules** |
+| additional when the local guest studio is entered | **2,702,416 B in 53 modules** |
 | 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **638,405 B in 16 modules** |
 | optional panels, after local studio entry | **492,331 B in 6 modules** |
-| share of first-party JS deferred from account entry | **70.4 %** |
-| largest single module | **307,152 B of a 307,200 B cap** |
+| share of first-party JS deferred from account entry | **70.5 %** |
+| largest single module | **307,133 B of a 307,200 B cap** |
 
 Local guest studio modules, in load order:
 
@@ -2745,6 +2745,7 @@ Local guest studio modules, in load order:
 * `public/app/render/scene.js`
 * `public/app/render/warehouse-canonical-identity.js`
 * `public/app/render/guest-presentation.mjs`
+* `public/app/render/cinema.mjs`
 * `public/app/render/surface-textures.mjs`
 * `public/app/render/surface-patterns.mjs`
 * `public/app/render/interior-fitout.mjs`
