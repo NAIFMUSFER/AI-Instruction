@@ -21,7 +21,7 @@ export const SITE_SURFACES = {
   plot_edge: '#36766e',
   plot: '#e4d9c4', yard: '#cdbfa5', paving: '#d3c9b5', porch: '#e6ddcc', parking: '#b8b1a5',
   lawn: '#7da35a', soil: '#6b4f35', kerb: '#cfc3ad', coping: '#ece5d6', wood: '#9c6d47',
-  water: '#3fa2c2', wall: '#e8dcc6', cap: '#d4c3a6', gate: '#3b3530', line: '#f4f3ee',
+  water: '#3fa2c2', wall: '#e8dcc6', plinth: '#8f8577', cap: '#d4c3a6', gate: '#3b3530', line: '#f4f3ee',
   trunk: '#7d6248', leaf: '#4d7a3a', shrub: '#5f8f45', car_white: '#eeeeec', car_dark: '#40474f', glass: '#26323b', tyre: '#1f1f1f',
 };
 // Shared meshes, not separate draw calls for wheels, glass or fronds. Cars fit
@@ -145,7 +145,9 @@ function leafMaterial(material){
   material.onBeforeCompile=shader=>{shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_begin>','float faceDirection=1.;vec3 normal=normalize(vNormal);vec3 nonPerturbedNormal=normal;');};
   material.customProgramCacheKey=()=>'acs-leaf';return material;
 }
-export function createSiteBand(layout, {ground = -.1, floor = 0} = {}) {
+// finish: the wall the site states is finished like the house behind it (render/outdoors.mjs): a
+// darker foot, two shadow lines and a thin dark coping. An approved version's is drawn plain.
+export function createSiteBand(layout, {ground = -.1, floor = 0, finish = false} = {}) {
   const root = new THREE.Group();
   root.name = 'PQ_SITE_BAND';
   const tag = node => Object.assign(node.userData, {presentation_context: true, visual_only: true, presentationOnly: true});
@@ -218,11 +220,17 @@ export function createSiteBand(layout, {ground = -.1, floor = 0} = {}) {
     const [px, pz] = seg.axis === 'x' ? [sx, WALL_T - 2 * RECESS] : [WALL_T - 2 * RECESS, sz];
     box('wall', cx, ground + wallHeight / 2, cz, px, wallHeight, pz);
     box('cap', cx, ground + wallHeight + .03, cz, sx, .06, sz);
+    if (finish) {
+      const lay = (key, y, h, out) => box(key, cx, ground + y, cz, seg.axis === 'x' ? sx : px + out, h, seg.axis === 'x' ? pz + out : sz);
+      lay('plinth', .225, .45, .024); lay('gate', wallHeight + .08, .04, .13);
+      for (const k of [1, 2]) lay('gate', .45 + (wallHeight - .45) * k / 3, .016, .008);
+    }
   }
   for (const p of layout.piers) {
     const inward = p.side === 'S' || p.side === 'E' ? -WALL_T / 2 : WALL_T / 2;
     const [cx, cz] = p.axis === 'x' ? [p.at, p.fixed + inward] : [p.fixed + inward, p.at];
     box('cap', cx, ground + (wallHeight + .15) / 2, cz, p.axis==='x'?.32:WALL_T, wallHeight + .15, p.axis==='x'?WALL_T:.32);
+    if (finish) { const [w, d] = p.axis === 'x' ? [.38, .26] : [.26, .38]; box('gate', cx, ground + wallHeight + .17, cz, w, .04, d); box('plinth', cx, ground + .225, cz, w - .04, .45, d - .04); }
   }
   for (const g of layout.gates) {
     if (!g.side) continue;   // a gate inside the plot is drawn on the plan only
