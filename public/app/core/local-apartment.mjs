@@ -1412,7 +1412,7 @@ function buildRequestedApartment(t,form,options) {
   const unitsStated=totalsStated.length>0||perFloor.length>0;
   const total=levels===undefined?undefined:totalsStated.find(n=>n!==2*levels);
   if(total!==undefined)
-    unsupported('ذكرت '+flatsWords(total)+' في المجموع، وتضع هذه المسودة المجانية شقتين في كل دور ('+flatsWords(2*levels)+' في '+floorsWords(levels)+'). حدّد عدد الأدوار أو العدد الإجمالي الصحيح، أو اطلب توزيعاً آخر.',true);
+    unsupported('ذكرت '+flatsWords(total,true)+' في المجموع، وتضع هذه المسودة المجانية شقتين في كل دور ('+flatsWords(2*levels)+' في '+floorsWords(levels,true)+'). حدّد عدد الأدوار أو العدد الإجمالي الصحيح، أو اطلب توزيعاً آخر.',true);
   // Any stated bedroom count («أربع غرف نوم», «كل شقة فيها ٤ غرف نوم») is compared with the plan's three.
   const bedroomCounts=[...t.matchAll(new RegExp('(?<![ء-ي\\d])و?'+count+'\\s*غرف(?:ه)?\\s*(?:ال)?نوم','g'))].map(m=>asCount(m[1]));
   // «غرفة نوم رئيسية … وأضف غرفتي نوم» states three bedrooms, as the plan draws them: «فهمنا» said
@@ -1577,7 +1577,7 @@ function buildRequestedApartment(t,form,options) {
     const left=allowance&&(allowance.envelope??allowance.free);
     const example=!sizeAsked?'':allowance?' تبقى على الأرض بعد '+setbackWords(allowance,{coverage:allowance.capped})+' مساحة نحو '+sizeAr(left.w,left.d)+'.':
       plot?' اكتب مقاس المبنى بعد الارتدادات؛ يرسم المولّد على جهازك من 18 × 22 م إلى 32 × 36 م.':' مثل: عرض المبنى 20 م وعمقه 25 م.';
-    const unitsHint=levels===undefined&&totalsStated.length?' ذكرت '+flatsWords(totalsStated[0])+'، والمسودة المجانية تضع شقتين في كل دور.':'';
+    const unitsHint=levels===undefined&&totalsStated.length?' ذكرت '+flatsWords(totalsStated[0],true)+'، والمسودة المجانية تضع شقتين في كل دور.':'';
     const write=options.fields===false?' اكتب ذلك في الوصف.':'';
     ask(((plot||size.plotMentioned)&&sizeAsked?'ذكرت الأرض فقط. '+sizeAsked+floorsAsked+'؟'+example+unitsHint:sizeAsked+floorsAsked+'؟'+example+unitsHint)+write,missing);
   }

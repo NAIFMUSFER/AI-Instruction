@@ -171,7 +171,8 @@ async function run(browser, width) {
     await page.locator('#guestConfirmDraw').click();
     await page.waitForFunction(() => window.ACS.exportModel()?.meta?.acs_apartment?.source === 'local_brief');
     model = await page.evaluate(() => window.ACS.exportModel());
-    assert.deepEqual(model.site, { w: 20, d: 25 }, 'the building, not the land, is drawn');
+    assert.deepEqual([model.meta.acs_apartment.width_m, model.meta.acs_apartment.depth_m], [20, 25], 'the building keeps its own size');
+    assert.deepEqual([model.site.w, model.site.d], [25, 30], 'and stands on the land stated');
     assert.deepEqual(model.meta.acs_apartment.understanding.plot, { w: 25, d: 30, source: 'form' });
 
     // 4. Unsupported requests are listed in «فهمنا» before drawing, never dropped.

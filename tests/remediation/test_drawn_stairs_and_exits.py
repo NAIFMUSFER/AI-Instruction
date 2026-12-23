@@ -93,6 +93,41 @@ class TheStairAcsDraws(unittest.TestCase):
                     self.assertEqual({(f["risers"], f["tread_m"]) for f in R.stair_figures(model)},
                                      {(item["risers_total"], item["tread_m"])}, "the report states the drawn stair")
 
+    def test_the_steps_keep_the_rooms_door_on_the_floor_landing(self):
+        # Independent review 2026-12-23: the most comfortable steps put this villa's door on
+        # the treads, where steeper legal steps, as wide, keep it on the floor landing.
+        def held(offset, width, rect, rise, kind="villa"):
+            own = door("E", offset, width)
+            rooms = [room("stair", "stairs", rect, [own], core_id="core"),
+                     room("living", "living", [rect[0] + rect[2], rect[1], 5, rect[3]], [door("S", 1.0)])]
+            model = building(rooms, kind, 2, rise=rise)
+            return model, codes(L.stair_review(model)[0])
+
+        model, found = held(0.8, 0.9, [2, 2, 3.2, 5.2], 3.6)
+        self.assertEqual(found, [])
+        item = drawn(model)
+        self.assertGreaterEqual(item["flight_width_m"], 1.0 - 0.0015, "the comfortable width is kept")
+        self.assertGreaterEqual(item["frame"]["a0"], 0.8 + 0.45 - 0.1 - L.DOOR_OVERLAP_M - 0.0015)
+        # A door further along would take the width below the comfortable one: it is moved, not the stair.
+        model, found = held(1.9, 0.9, [2, 2, 3.2, 5.2], 3.6)
+        self.assertEqual(found, ["STAIR_DOOR_ON_FLIGHT"])
+        # A version the owner approved is told of it, never failed for it.
+        import acs_residential_access as RA
+        with RA.approved_context(True):
+            blocking, notes = L.stair_review(model)
+        self.assertEqual((codes(blocking), codes(notes)), ([], ["STAIR_DOOR_ON_FLIGHT"]))
+
+    def test_the_report_states_the_same_steps_for_every_door(self):
+        for edge in "NESW":
+            for rect in ([4.0, 4.0, 3.2, 5.2], [4.0, 4.0, 5.2, 3.2]):
+                for tenth in range(6, 27, 2):
+                    for kind in ("villa", "apartments"):
+                        model = building([room("stair", "stairs", rect, [door(edge, tenth / 10, 0.9)], core_id="core")],
+                                         kind, 2, rise=3.6)
+                        item = drawn(model)
+                        self.assertEqual({(f["risers"], f["tread_m"]) for f in R.stair_figures(model)},
+                                         {(item["risers_total"], item["tread_m"])}, (edge, rect, tenth, kind))
+
     def test_a_stated_flight_width_is_never_changed(self):
         model = stair_plan([15.3, 9.5, 3.2, 5.2], stair={"flight_w": 1.4}, rise=3.4)
         self.assertEqual(drawn(model)["flight_width_m"], 1.4)

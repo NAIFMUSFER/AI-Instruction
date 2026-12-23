@@ -311,16 +311,17 @@ def dwelling(brief, requirements):
     return APARTMENTS
 
 
-def _flats_words(n):
-    return ar_count(n, 'شقة واحدة', 'شقتان', 'شقق', 'شقة')
+def _flats_words(n, after=False):
+    """``after``: the count follows a verb or a preposition («لا تكفي شقتين»)."""
+    return ar_count(n, 'شقة واحدة', 'شقتين' if after else 'شقتان', 'شقق', 'شقة')
 
 
 def _stalls_words(n):
     return ar_count(n, 'موقف واحد', 'موقفان', 'مواقف', 'موقفًا')
 
 
-def _floors_words(n):
-    return ar_count(n, 'دور واحد', 'دوران', 'أدوار', 'دورًا')
+def _floors_words(n, after=False):
+    return ar_count(n, 'دور واحد', 'دورين' if after else 'دوران', 'أدوار', 'دورًا')
 
 
 def villa_units(brief, requirements):
@@ -797,8 +798,8 @@ def resolve(plot, brief, requirements, option=None, program=None, brief_words=Fa
     if placement == 'pilotis' and kind == APARTMENTS and units:
         if type(per_level) is int and per_level * residential_levels != units:
             raise _plan_error('PLOT_PILOTIS_PROGRAM_CONFLICT', 'اخترت المواقف تحت المبنى، فالدور الأرضي بلا شقق والشقق في '
-                              + _floors_words(residential_levels) + ' فوقه. البرنامج المؤكد ' + _flats_words(units) + ' بواقع '
-                              + _flats_words(per_level) + ' في كل دور لا يتوافق مع ذلك. أكّد البدائل من جديد بعد اختيار مكان المواقف.')
+                              + _floors_words(residential_levels, True) + ' فوقه. البرنامج المؤكد ' + _flats_words(units) + ' بواقع '
+                              + _flats_words(per_level, True) + ' في كل دور لا يتوافق مع ذلك. أكّد البدائل من جديد بعد اختيار مكان المواقف.')
     target = unit_area_estimate(option, requirements, brief) if kind == APARTMENTS else None
     if target is not None:
         assumptions.append('مساحة الشقة المستهدفة ≈ ' + str(target) + ' م² (±' + _fmt(UNIT_AREA_TOLERANCE * 100)
@@ -808,7 +809,7 @@ def resolve(plot, brief, requirements, option=None, program=None, brief_words=Fa
             need = per_floor * target * (1 - UNIT_AREA_TOLERANCE) + CORE_M2
             if env_area + 1e-6 < need:
                 raise _plan_error('PLOT_ENVELOPE_TOO_SMALL', 'المساحة القابلة للبناء ' + _fmt(env_area) + ' م² في الدور لا تكفي '
-                                  + _flats_words(per_floor) + ' بنحو ' + str(target) + ' م² للشقة مع الدرج (تحتاج نحو '
+                                  + _flats_words(per_floor, True) + ' بنحو ' + str(target) + ' م² للشقة مع الدرج (تحتاج نحو '
                                   + _fmt(need) + ' م² على الأقل). قلّل الشقق في الدور أو عدد الغرف، أو راجع الارتدادات ونسبة البناء.')
     landing = p['landing_entries'] or landing_requested(brief)
     zoning = zoning_requested(brief)

@@ -333,7 +333,7 @@ async function openGuestWorkspace() {
   // The villa's line: its plot and what stands on it, as its site gives them.
   function villaFacts(model, count) {
     const site = model.site || {}, features = Array.isArray(site.features) ? site.features : [];
-    const stalls = features.filter(f => f?.kind === 'parking').reduce((n, f) => n + (Number(f.stalls) || 0), 0);
+    const stalls = features.filter(f => f?.kind === 'parking').reduce((n, f) => n + (Array.isArray(f.stalls) ? f.stalls.length : Number(f.stalls) || 0), 0);
     // Final audit 524 (X-1): one storey drawn is the ground floor of a two-storey villa; a
     // visitor who read «دور واحد» asked where the family sleeps.
     const drawn = model.meta.acs_sample.storeys_drawn || 1;

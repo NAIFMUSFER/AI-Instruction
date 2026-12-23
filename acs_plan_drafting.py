@@ -696,9 +696,20 @@ def _free_crossing_leaves(doors: list, swings: list) -> None:
     room across its wall, when that crosses no other leaf. An emergency exit keeps
     opening outward, and no door is turned into a corridor or an open space. Two
     records of one opening (the same wall, over each other) are left as they are."""
+    def middle(door):
+        along = (door["a"] + door["b"]) / 2
+        return (along, door["fixed"]) if door["axis"] == "x" else (door["fixed"], along)
+
+    middles = [middle(door) for door in doors]
+
+    def near(p, q):
+        """A leaf reaches at most its door's width past the opening's end."""
+        reach = 1.5 * (doors[p]["b"] - doors[p]["a"] + doors[q]["b"] - doors[q]["a"]) + 0.5
+        return abs(middles[p][0] - middles[q][0]) <= reach and abs(middles[p][1] - middles[q][1]) <= reach
+
     def meets(index, leaves):
         mine = [_sweep(leaf) for leaf in leaves]
-        return [k for k, door in enumerate(doors) if k != index and not same_opening(door, doors[index])
+        return [k for k, door in enumerate(doors) if k != index and near(k, index) and not same_opening(door, doors[index])
                 and any(_sweeps_meet(m, _sweep(leaf)) for m in mine for leaf in door["leaves"])]
 
     def same_opening(p, q):
@@ -1107,7 +1118,7 @@ def stair_steps(rise: float, kind: str, shared: bool) -> list:
     return rows
 
 
-def fit_room_stair(length: float, span: float, profiles: list, wanted: float, least: float) -> tuple:
+def fit_room_stair(length: float, span: float, profiles: list, wanted: float, least: float, doors: tuple = ()) -> tuple:
     """(risers, tread, flight width) of the U stair drawn in a room that states no flight
     width. Architect's audit 2026-12-23: the flights took the room's whole width and the
     floor landing what was left, so a 5.0 x 3.0 m villa stair had 1.45 m flights over a
@@ -1115,22 +1126,43 @@ def fit_room_stair(length: float, span: float, profiles: list, wanted: float, le
     flight is now at most half of what the steps leave of the room's length, so flight,
     floor landing and half landing are as equal and as wide as the room allows, never
     under the code width ``least``. The first steps that give ``wanted`` (or all the
-    room's width) are drawn; when none does, those that leave the widest."""
+    room's width) are drawn; when none does, those that leave the widest.
+
+    ``doors``: how far from the stair's foot each door in its side walls reaches. A door
+    onto the steps cannot be approved, so among the stairs of the width wanted, one that
+    keeps every door on the floor landing comes first, with a narrower half landing where
+    that gives the door its floor. The width wanted is never given up for a door: the
+    review then says to move the door."""
     widest = (span - STAIR_ROOM_GAP_M) / 2
     best = None
     for risers, tread in profiles:
         run = ((risers + 1) // 2 - 1) * tread
-        share = min((length - run) / 2, length * 0.4)
-        # A width the length limits is drawn to the centimetre below it.
-        width = widest if widest <= share + TOL / 2 else math.floor(share * 100 + 1e-6) / 100
-        width = min(widest, max(width, least))
-        mid = min(width, length * 0.4)
-        smallest = min(width, mid, length - mid - run)
-        if best is None or smallest > best[0] + TOL:
-            best = (smallest, (risers, tread, width))
-        if smallest >= min(wanted, widest) - TOL:
+        for reach in (0.0, *sorted(doors)):
+            share = min((length - run) / 2, length * 0.4, length - run - reach)
+            if reach and share < least - TOL / 2:
+                break
+            # A width the length limits is drawn to the centimetre below it.
+            width = widest if widest <= share + TOL / 2 else math.floor(share * 100 + 1e-6) / 100
+            width = min(widest, max(width, least))
+            mid = min(width, length * 0.4)
+            entry = length - mid - run
+            smallest = min(width, mid, entry)
+            enough = smallest >= min(wanted, widest) - TOL
+            kept = sum(1 for d in doors if d <= entry + TOL) if enough else 0
+            rank = (smallest >= least - TOL, kept, enough)
+            if best is None or rank > best[0] or (rank == best[0] and not enough and smallest > best[1] + TOL):
+                best = (rank, smallest, (risers, tread, width))
+        if best[0] == (True, len(doors), True):
             break
-    return best[1]
+    return best[2]
+
+
+def _door_reaches(room: dict, clear: tuple, along_x: bool, end: str) -> tuple:
+    """How far from the stair's foot each door in the room's side walls reaches, less the
+    overlap the review allows (acs_life_safety._door_onto)."""
+    from acs_life_safety import DOOR_OVERLAP_M, _door_frames
+    frame = {"clear": clear, "along_x": along_x, "end": end}
+    return tuple(u1 - DOOR_OVERLAP_M for _, side, _, u1 in _door_frames(room, frame) if side in ("v0", "v1"))
 
 
 def _room_stair(model: dict, level: dict, room: dict, clear: tuple, links: dict) -> tuple[dict | None, str | None]:
@@ -1166,7 +1198,8 @@ def _room_stair(model: dict, level: dict, room: dict, clear: tuple, links: dict)
     if fw is None:
         defaults.append("flight_width_m")
         risers, tread, fw = fit_room_stair(length, span, profiles, _stair_width_wanted(model, room, kind),
-                                           STD.STAIR[kind]["width_min_m"]["value"])
+                                           STD.STAIR[kind]["width_min_m"]["value"],
+                                           _door_reaches(room, clear, along_x, _entry_end(room, along_x, stair)))
         mid = min(fw, length * 0.4)
     else:
         # A stated flight is drawn as stated: the comfortable steps when they leave the

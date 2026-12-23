@@ -260,8 +260,8 @@ class ACSOwnStairDoors(unittest.TestCase):
         import acs_residential_generation as G
         model = core_pair(stair_door=1.4)
         for room in model["floors"]["level_1"]["rooms"]:   # an opening holds the landing end
-            room["windows"].append({"id": "w", "edge": "W" if room["id"] == "hub" else "E", "offset": 0.4,
-                                    "width": 0.7, "height": 1.0, "sill": 1.0})
+            room["windows"].append({"id": "w", "edge": "W" if room["id"] == "hub" else "E", "offset": 0.5,
+                                    "width": 0.9, "height": 1.0, "sill": 1.0})
         before = copy.deepcopy(model)
         self.assertEqual(G._stair_landing_doors(model, None, None), 0)
         self.assertEqual(model, before)
@@ -290,7 +290,7 @@ class TheFreeDoorStep(unittest.TestCase):
                          [("STAIR_DOOR_ON_FLIGHT", [t, t + "_stairs"]) for t in ("level_1", "level_2")])
         out, notes = land_stair_doors(model, live["requirements"], live["brief"], disclose=False)
         self.assertEqual(model, live["model"], "the version given is never changed")
-        self.assertEqual(notes, ["انتقل باب «الدرج» في " + floor + " 0.45 م على جداره نفسه، ومعه باب «بسطة الدرج» "
+        self.assertEqual(notes, ["انتقل باب «الدرج» في " + floor + " 0.1 م على جداره نفسه، ومعه باب «بسطة الدرج» "
                                  "المقابل، ليفتح على بسطة الدور لا على درجات القلبة. لم يتغير مقاس أي غرفة."
                                  for floor in ("الدور الأول", "الدور الثاني")])
         self.assertEqual(blocking_codes(out, live["brief"], live["requirements"]), held,

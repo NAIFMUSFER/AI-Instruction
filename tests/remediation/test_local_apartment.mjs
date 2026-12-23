@@ -571,6 +571,9 @@ assert.deepEqual(apartmentFromBrief('عمارة سكنية على أرض ٢٥×�
 for(const txt of ['عمارة سكنية ٢٤×٢٨ م، ثلاثة أدوار بالإضافة للأرضي، شقتين في كل دور','عمارة سكنية ٢٤×٢٨ م مكونة من ٣ أدوار والأرضي، شقتين في كل دور',
   'عمارة سكنية ٢٤×٢٨ م، ثلاثة أدوار علاوة على الدور الأرضي'])
   validate(apartmentFromBrief(txt),24,28,4);
+// After a verb or a preposition two are «شقتين» and «دورين», not «شقتان» and «دوران».
+assert.throws(()=>apartmentFromBrief('عمارة سكنية ٢٠×٢٥ م، دورين، بإجمالي شقتين'),error=>error.message.startsWith('ذكرت شقتين في المجموع')&&error.message.includes('(4 شقق في دورين)'));
+assert.throws(()=>apartmentFromBrief('عمارة سكنية ٢٠×٢٥ م، بإجمالي شقتين'),error=>error.message.includes(' ذكرت شقتين، والمسودة'));
 assert.throws(()=>apartmentFromBrief('عمارة سكنية، الصك ٢٠×٣٠ م، ثلاث أدوار'),error=>error.question===true&&error.message.includes('ذكرت الأرض فقط'));
 validate(apartmentFromBrief('عمارة سكنية، الصك ٢٥×٣٠ م، ثلاث أدوار',{width:20,depth:25}),20,25,3);
 // Requests the local generator cannot honour are listed before drawing, never dropped (owner, round 2).

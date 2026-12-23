@@ -18,7 +18,7 @@ import math
 import re
 from decimal import ROUND_HALF_UP, Decimal
 
-from acs_design_library import said_name
+from acs_storey_names import said_name
 
 # Dock doors and their spacing (metres).
 DOCK_DOOR_W = 3.0           # 9-10 ft wide openings (2.74-3.05 m)        [dock]

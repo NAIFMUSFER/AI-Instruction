@@ -52,7 +52,7 @@ from __future__ import annotations
 import math
 import re
 
-from acs_design_library import said_name
+from acs_storey_names import said_name
 
 STAIR_ROLES = ("stairs", "stair")
 NOT_OCCUPIED = ("stairs", "stair", "elevator", "lift", "shaft", "roof_deck", "void", "duct")
@@ -805,7 +805,7 @@ def _door_onto(side, u0, u1, role, frame):
     a0, b0, landing, length = frame["a0"], frame["b0"], frame["landing"], frame["length"]
 
     def past(start):
-        return u1 > start + DOOR_OVERLAP_M and u0 < length - DOOR_OVERLAP_M
+        return u1 > start + DOOR_OVERLAP_M + 1e-6 and u0 < length - DOOR_OVERLAP_M
 
     if side == "far":
         return "بسطة منتصف الدرج"
@@ -1126,12 +1126,13 @@ def stair_review(building, transcription=False):
     blocking += [w for w in valued if w["severity"] == "error" and not (transcription or later)]
     notes += [dict(w, severity="advisory") for w in valued if w["severity"] != "error" or transcription or later]
     told = ("STAIR_DOOR_ON_FLIGHT", "STAIR_FLIGHT_DISCONTINUOUS") if transcription else \
-        ("STAIR_FLIGHT_DISCONTINUOUS",) if later else ()
+        ("STAIR_DOOR_ON_FLIGHT", "STAIR_FLIGHT_DISCONTINUOUS") if later else ()
     if told:
         # ACS draws the stair in a room read from the owner's file; which way his
         # stair runs is his drawing's, so a door onto ACS's flights, or floor landings
         # at opposite ends, are told there. A version the owner approved never turns
-        # failing for the continuity rule FB-12 added: it is told there too.
+        # failing for the continuity rule FB-12 added, nor for a door that the stair drawn
+        # since 2026-12-23 puts on the flights: both are told there too.
         moved = [i for i in blocking if i["code"] in told]
         blocking = [i for i in blocking if i["code"] not in told]
         notes = [dict(i, severity="advisory", message="تنبيه درج: " + i["message"]) for i in moved] + notes

@@ -29,6 +29,10 @@ class Counts(unittest.TestCase):
     def test_floors_flats_stalls(self):
         self.check(DZ._floors_ar, ["دور واحد", "دوران", "3 أدوار", "10 أدوار", "11 دورًا", "100 دور"])
         self.check(PR._flats_words, ["شقة واحدة", "شقتان", "3 شقق", "10 شقق", "11 شقة", "100 شقة"])
+        # After a verb or a preposition: «لا تكفي شقتين»، «في دورين»، «كتبتَ دورًا واحدًا».
+        self.check(lambda n: PR._flats_words(n, True), ["شقة واحدة", "شقتين", "3 شقق", "10 شقق", "11 شقة", "100 شقة"])
+        self.check(lambda n: PR._floors_words(n, True), ["دور واحد", "دورين", "3 أدوار", "10 أدوار", "11 دورًا", "100 دور"])
+        self.check(lambda n: DZ._floors_ar(n, True), ["دورًا واحدًا", "دورين", "3 أدوار", "10 أدوار", "11 دورًا", "100 دور"])
         self.check(PR._stalls_words, ["موقف واحد", "موقفان", "3 مواقف", "10 مواقف", "11 موقفًا", "100 موقف"])
         self.check(PR._floors_words, ["دور واحد", "دوران", "3 أدوار", "10 أدوار", "11 دورًا", "100 دور"])
 
@@ -58,7 +62,7 @@ class Counts(unittest.TestCase):
             self.assertEqual("أُبلغ فريق" in text, code in E.OPERATOR_ALERT_CODES, code)
 
     def test_a_room_without_a_name_is_called_by_its_role(self):
-        from acs_design_library import said_name
+        from acs_storey_names import said_name
         self.assertEqual([said_name(r) for r in ({"id": "receiving", "role": "receiving", "name": None},
                                                  {"id": "z1", "role": "storage", "name": " تخزين جاف "},
                                                  {"id": "z2", "role": "new_role"}, {})],

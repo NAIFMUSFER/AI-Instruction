@@ -479,9 +479,9 @@ def storey_findings(building, brief):
     if stated and len(above) > stated:
         finding('UNASKED_STOREY', above[stated:],
                 'رُسم في التصميم %s فوق الأرض، وكتبتَ في وصفك %s؛ الدور الزائد (%%s) لم تطلبه. احذفه من التصميم، '
-                'أو اكتب في الوصف عدد الأدوار الذي تريده.' % (_floors_ar(len(above)), _floors_ar(stated)),
+                'أو اكتب في الوصف عدد الأدوار الذي تريده.' % (_floors_ar(len(above)), _floors_ar(stated, True)),
                 'رُسم %s فوق الأرض والوصف يذكر %s؛ الدور الزائد (%%s) لم يطلبه المالك.%s'
-                % (_floors_ar(len(above)), _floors_ar(stated), decision), kind='extra', stated=stated, drawn=len(above))
+                % (_floors_ar(len(above)), _floors_ar(stated, True), decision), kind='extra', stated=stated, drawn=len(above))
     return out
 
 
@@ -783,7 +783,10 @@ def _matching_door(a, b):
     return None
 
 
-def _floors_ar(n):
+def _floors_ar(n, written=False):
+    """``written``: the object of «كتبتَ» or «يذكر» («دورًا واحدًا»، «دورين»)."""
+    if written:
+        return ar_count(n, 'دورًا واحدًا', 'دورين', 'أدوار', 'دورًا') if n < 100 else ar_count(n, 'دور واحد', '', 'أدوار', 'دورًا')
     return ar_count(n, 'دور واحد', 'دوران', 'أدوار', 'دورًا')
 
 
