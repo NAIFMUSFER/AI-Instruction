@@ -61,7 +61,7 @@ assert.equal(roomShot({id:'bad',rect:[0,0,NaN,4]}),null);
 
 // ---- a warehouse: its yard and its aisle ----
 const store={meta:{type:'warehouse'},floor_height:12,levels:[{index:0,template:'g',elevation:0}],floors:{g:{rooms:[{id:'office',role:'office',rect:[2,2,8,6]},{id:'hall',role:'storage',rect:[10,0,100,80]}]}}};
-assert.deepEqual(cinemaShots({building:store,box:box(0,0,0,120,13,80),side:'S',warehouse:true}).map(s=>s.name),['street','yard','aisle','room','above']);
+assert.deepEqual(cinemaShots({building:store,box:box(0,0,0,120,13,80),side:'S',warehouse:true}).map(s=>s.name),['yard','aisle','room','above']);
 
 // ---- the tour: starts, is ended by a touch, and puts the page's sun back ----
 {

@@ -40,7 +40,7 @@ export function levelFrame(box,way,eye,lens,aspect,room=1.08){
   };
   let a=.5,b=2000;for(let k=0;k<40;k++){const m=(a+b)/2;if(look(m).fits)b=m;else a=m;}
   const seen=look(b);
-  return {position:middle.clone().addScaledVector(back,b),target:middle,rise:(seen.low+seen.top)/2/(2*high)};
+  return {position:middle.clone().addScaledVector(back,b),target:middle,rise:(seen.low+seen.top)/2/(2*high),foot:seen.low/(2*high)};
 }
 
 /* The building from its street, across one corner and low, and once from above, coming down. */
@@ -48,19 +48,21 @@ export function outsideShots(box,{side='N',ground=0,aspect=1.6,eye=1.7}={}){
   const up=new THREE.Vector3(0,1,0),lens=lensFor('outside',aspect);
   // A single storey stands behind its own wall: it is seen from over the wall, as from a crane.
   const height=box.max.y-ground,stand=height<6?height*1.75:eye;
-  // an upright phone comes closer: the front fills the picture and runs out of it at the sides, with
-  // more sky than ground about it, rather than standing small in the middle
+  // An upright phone comes closer: the front fills the picture and runs out of it at the sides.
+  // A low building stands in the lower part of the picture, its foot a quarter of the way up: the
+  // rest is sky, not bare ground.
   const upright=aspect<1;
   const street=(turn,near)=>{
     const f=levelFrame(box,new THREE.Vector3(Math.sin(turn),0,-Math.cos(turn)).applyAxisAngle(up,turnOf(side)),ground+stand,lens,aspect,upright?near*.6:near);
-    if(upright)f.rise+=.1;return f;
+    f.rise=Math.max(f.rise,f.foot+.25);return f;
   };
   const above=(turn,rise,near)=>{
     const target=box.getCenter(new THREE.Vector3()),way=new THREE.Vector3(Math.sin(turn),rise,-Math.cos(turn)).applyAxisAngle(up,turnOf(side)).normalize();
     const r=box.getBoundingSphere(new THREE.Sphere()).radius,half=rad(LENS.above/2),narrow=Math.min(half,Math.atan(Math.tan(half)*aspect));
     return {position:target.clone().addScaledVector(way,r/Math.sin(narrow)*near),target,rise:0};
   };
-  // a long building (a warehouse and its docks) is also seen from its yard, a part of its front
+  // A long building (a warehouse and its docks) would stand far off as a thin strip: it is seen from
+  // its yard, a part of its front, and whole from above.
   const turn=turnOf(side),alongX=side==='N'||side==='S'||!'EW'.includes(side),long=alongX?box.max.x-box.min.x:box.max.z-box.min.z,yard=[];
   if(long>45){
     const part=box.clone(),k=alongX?'x':'z',deep=alongX?'z':'x',mid=(box.min[k]+box.max[k])/2+long*.2;
@@ -70,7 +72,7 @@ export function outsideShots(box,{side='N',ground=0,aspect=1.6,eye=1.7}={}){
     yard.push({name:'yard',kind:'outside',lens,from:pose(.95,1),to:pose(.7,.86)});
   }
   return [
-    {name:'street',kind:'outside',lens,from:street(.8,1.12),to:street(.46,1.02)},...yard,
+    ...(yard.length?yard:[{name:'street',kind:'outside',lens,from:street(.8,1.12),to:street(.46,1.02)}]),
     {name:'above',kind:'above',lens:LENS.above,from:above(-.75,.8,1.02),to:above(-.42,.55,.92)},
   ];
 }
