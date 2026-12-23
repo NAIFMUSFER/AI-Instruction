@@ -53,11 +53,12 @@ _PNG_KEEP = {b"IHDR", b"PLTE", b"IDAT", b"IEND", b"tRNS", b"gAMA", b"cHRM", b"sR
              b"sBIT", b"pHYs", b"bKGD"}
 
 
-def _orientation(raw):
+def _orientation(raw, image_format):
     try:
         from PIL import Image
         import io
-        value = Image.open(io.BytesIO(raw)).getexif().get(0x0112, 1)
+        with Image.open(io.BytesIO(raw), formats=(image_format,)) as image:
+            value = image.getexif().get(0x0112, 1)
         return value if type(value) is int and 1 <= value <= 8 else 1
     except Exception:
         return 1
@@ -72,7 +73,7 @@ def _exif_orientation_only(value):
 
 
 def _strip_jpeg(raw):
-    out, i, orientation = bytearray(raw[:2]), 2, _orientation(raw)
+    out, i, orientation = bytearray(raw[:2]), 2, _orientation(raw, "JPEG")
     if orientation != 1:
         out += _exif_orientation_only(orientation)
     while i + 4 <= len(raw):
@@ -129,7 +130,7 @@ def _strip_png(raw):
         chunk = raw[i:i + 12 + length]
         if len(chunk) != 12 + length:
             raise ValueError("truncated PNG chunk")
-        if kind == b"eXIf" and _orientation(raw) != 1:
+        if kind == b"eXIf" and _orientation(raw, "PNG") != 1:
             raise ValueError("rotated PNG")      # re-encoded upright instead
         if kind in _PNG_KEEP:
             out += chunk
@@ -141,7 +142,7 @@ def _strip_png(raw):
 
 def _strip_webp(raw):
     import struct
-    if _orientation(raw) != 1:
+    if _orientation(raw, "WEBP") != 1:
         raise ValueError("rotated WebP")
     chunks, i = [], 12
     while i + 8 <= len(raw):
