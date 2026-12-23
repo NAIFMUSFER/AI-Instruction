@@ -47,13 +47,13 @@ export function levelFrame(box,way,eye,lens,aspect,room=1.08){
 export function outsideShots(box,{side='N',ground=0,aspect=1.6,eye=1.7}={}){
   const up=new THREE.Vector3(0,1,0),lens=lensFor('outside',aspect);
   // A single storey stands behind its own wall: it is seen from over the wall, as from a crane.
-  const height=box.max.y-ground,stand=height<6?height*1.75:eye;
+  // On an upright phone from higher still, so its courtyard and roofs fill the tall picture.
+  const upright=aspect<1,height=box.max.y-ground,low=height<6,stand=low?height*(upright?3.4:1.75):eye;
   // An upright phone comes closer: the front fills the picture and runs out of it at the sides.
   // A low building stands in the lower part of the picture, its foot a quarter of the way up: the
   // rest is sky, not bare ground.
-  const upright=aspect<1;
   const street=(turn,near)=>{
-    const f=levelFrame(box,new THREE.Vector3(Math.sin(turn),0,-Math.cos(turn)).applyAxisAngle(up,turnOf(side)),ground+stand,lens,aspect,upright?near*.6:near);
+    const f=levelFrame(box,new THREE.Vector3(Math.sin(turn),0,-Math.cos(turn)).applyAxisAngle(up,turnOf(side)),ground+stand,lens,aspect,upright?near*(low?.5:.6):near);
     f.rise=Math.max(f.rise,f.foot+.25);return f;
   };
   const above=(turn,rise,near)=>{
