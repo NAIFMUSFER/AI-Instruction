@@ -769,6 +769,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     const identity=nodeIdentity(name),box=new THREE.Box3().setFromObject(object);object.userData.acsBox=box;
     object.userData.acsViewerIdentity=identity;
     object.userData.acsStair=approvedStairPart(name,original.nodes?.[association?.nodes]?.extras);
+    object.userData.acsOpensOutward=original.nodes?.[association?.nodes]?.extras?.acs_door?.opens==='outward';
     object.userData.acsOptionalWallFinish=original.nodes?.[association?.nodes]?.extras?.acs_optional_wall_finish;
     const siteFeature=original.nodes?.[association?.nodes]?.extras?.acs_site_feature;
     object.userData.acsSiteFeature=identity.kind==='SITE'&&siteFeature&&typeof siteFeature==='object'?siteFeature:null;
@@ -947,14 +948,15 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     }
   }
   // While walking the doors stand open (presentation only, never exported): each flat
-  // leaf turned about 85 degrees on its hinge, into the room that lists it, hinged at
-  // the end nearer that room's side wall; put back as it was when the walk ends.
+  // leaf turned about 85 degrees on its hinge, into the room that lists it (an emergency
+  // exit outward, as the drawings open it), hinged at the end nearer that room's side
+  // wall; put back as it was when the walk ends.
   const leaves=[];
   for(const mesh of meshes){
     const identity=mesh.userData.acsViewerIdentity,room=roomBounds.get(identity.level+'|'+identity.room)?.box;if(identity.kind!=='DOOR'||!room)continue;
     const box=mesh.userData.acsBox,d=box.getSize(new THREE.Vector3()),c=box.getCenter(new THREE.Vector3()),alongX=d.x>=d.z,width=alongX?d.x:d.z;
     if(width<.3||(alongX?d.z:d.x)>width*.35)continue;
-    const middle=room.getCenter(new THREE.Vector3()),inward=(alongX?Math.sign(middle.z-c.z):Math.sign(middle.x-c.x))||1;
+    const middle=room.getCenter(new THREE.Vector3()),inward=((alongX?Math.sign(middle.z-c.z):Math.sign(middle.x-c.x))||1)*(mesh.userData.acsOpensOutward?-1:1);
     const end=(alongX?room.max.x-box.max.x<box.min.x-room.min.x:room.max.z-box.max.z<box.min.z-room.min.z)?1:-1;
     const hinge=alongX?new THREE.Vector3(end>0?box.max.x:box.min.x,c.y,c.z):new THREE.Vector3(c.x,c.y,end>0?box.max.z:box.min.z);
     // A turn about +Y takes the leaf's free end (towards -end) to +inward when the signs agree.

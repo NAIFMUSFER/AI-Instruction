@@ -624,6 +624,96 @@ def is_emergency_exit(door) -> bool:
         or str(door.get("kind") or "").strip().lower() in EXIT_KINDS
 
 
+# The kinds of door drawn without a hinged leaf (architect's audit 2026-12-23: a
+# factory's 5.0 m roller door was drawn as two 2.5 m hinged leaves). What the record's
+# kind or type says is read in full; its name only for words of the leaf itself, since
+# «باب الكراج» may be the hinged door that leads to the garage.
+ROLLER_KIND = re.compile(r"garage|overhead|roller|rolling|shutter|sectional|dock|high_speed|كراج|جراج|قراج|شتر|رول")
+ROLLER_NAME = re.compile(r"roller|rolling|shutter|sectional|overhead|(?<!\w)(?:ال)?(?:رول|شتر)")
+SLIDING_WORDS = re.compile(r"slid|pocket|(?<!\w)(?:ال)?(?:منزلق|سحاب|جرار)")
+SLIDING_PANEL_M = 0.04        # a sliding panel's thickness as drawn
+SLIDING_LAP_M = 0.1           # the two panels overlap by this much in the middle
+SWEEP_TOL_M = 0.02            # two door sweeps that meet by less only touch
+
+
+def leaf_style(door) -> str:
+    """"roller", "sliding" or "hinged": how a door record that has a leaf opens."""
+    kind = " ".join(door[k] for k in ("kind", "type") if isinstance(door.get(k), str)).lower()
+    name = " ".join(door[k] for k in ("name", "label") if isinstance(door.get(k), str)).lower()
+    if ROLLER_KIND.search(kind) or ROLLER_NAME.search(name):
+        return "roller"
+    return "sliding" if SLIDING_WORDS.search(kind + " " + name) else "hinged"
+
+
+def exit_outward(rooms: list, axis: str, fixed: float, a: float, b: float, door) -> int | None:
+    """The side (+1 or -1 across the wall) an emergency exit to the outside opens to,
+    outward; None for any other door. An outside door has a room on one side only."""
+    if not is_emergency_exit(door):
+        return None
+    sides = _adjacent(rooms, axis, fixed, a, b)
+    return -next(iter(sides)) if len(sides) == 1 else None
+
+
+def _hinged_leaves(axis: str, a: float, b: float, face: float, sign: int, hinge_low: bool) -> list:
+    """The drawn leaf of a hinged door over [a, b], or its two leaves at
+    DOUBLE_LEAF_MIN_WIDTH_M and above, open on the ``sign`` side of the wall."""
+    width = b - a
+    if width >= STD.DOUBLE_LEAF_MIN_WIDTH_M - 1e-9:
+        spans = ((a, (a + b) / 2), (b, (a + b) / 2))
+    else:
+        spans = ((a, b),) if hinge_low else ((b, a),)
+    return [{"hinge": _point(axis, hinge, face), "closed": _point(axis, latch, face),
+             "open": _point(axis, hinge, face + sign * abs(latch - hinge)), "radius": _q(abs(latch - hinge))}
+            for hinge, latch in spans]
+
+
+def _sweep(leaf: dict) -> list:
+    """The quarter disc a leaf sweeps, as a convex polygon."""
+    (hx, hz), (ox, oz), (cx, cz) = leaf["hinge"], leaf["open"], leaf["closed"]
+    turns = [math.pi / 2 * i / 8 for i in range(9)]
+    return [(hx, hz)] + [(hx + (ox - hx) * math.cos(v) + (cx - hx) * math.sin(v),
+                          hz + (oz - hz) * math.cos(v) + (cz - hz) * math.sin(v)) for v in turns]
+
+
+def _sweeps_meet(one: list, other: list) -> bool:
+    """True when two convex polygons overlap by more than SWEEP_TOL_M in every direction."""
+    for poly in (one, other):
+        for (x0, z0), (x1, z1) in zip(poly, poly[1:] + poly[:1]):
+            nx, nz = z1 - z0, x0 - x1
+            size = math.hypot(nx, nz)
+            if size < 1e-9:
+                continue
+            p, q = ([(x * nx + z * nz) / size for x, z in points] for points in (one, other))
+            if min(max(p), max(q)) - max(min(p), min(q)) <= SWEEP_TOL_M:
+                return False
+    return True
+
+
+def _free_crossing_leaves(doors: list, swings: list) -> None:
+    """Two doors of one room whose leaves cross (architect's audit 2026-12-23: the two
+    doors of a pantry): one of them is hinged on its other jamb, else opens into the
+    room across its wall, when that crosses no other leaf. An emergency exit keeps
+    opening outward, and no door is turned into a corridor or an open space. Two
+    records of one opening (the same wall, over each other) are left as they are."""
+    def meets(index, leaves):
+        mine = [_sweep(leaf) for leaf in leaves]
+        return [k for k, door in enumerate(doors) if k != index and not same_opening(door, doors[index])
+                and any(_sweeps_meet(m, _sweep(leaf)) for m in mine for leaf in door["leaves"])]
+
+    def same_opening(p, q):
+        return p["axis"] == q["axis"] and p["fixed"] == q["fixed"] and min(p["b"], q["b"]) - max(p["a"], q["a"]) > TOL
+
+    for first in range(len(doors)):
+        for second in meets(first, doors[first]["leaves"]) if doors[first]["leaves"] else []:
+            if second < first or doors[first]["swing_room"] != doors[second]["swing_room"]:
+                continue
+            turned = [(k, option) for step in (0, 1) for k in (second, first) for option in swings[k][step]]
+            for k, (leaves, room_id) in turned:
+                if not meets(k, leaves):
+                    doors[k].update(leaves=leaves, swing_room=room_id)
+                    break
+
+
 def _openings(model: dict, rooms: list, runs: list, snap: _Snap, t: float, element_ids: dict, level: dict,
               extras: dict | None = None):
     """Doors, windows and docks as drawn. ``extras`` (optional) receives, in the
@@ -675,38 +765,48 @@ def _openings(model: dict, rooms: list, runs: list, snap: _Snap, t: float, eleme
                                "w": row["w"], "records": [row]})
         return groups
 
-    doors = []
+    doors, swings = [], []
     for group in grouped("doors"):
         axis, fixed, uc, width = group["axis"], group["fixed"], group["uc"], group["w"]
         a, b = _q(uc - width / 2), _q(uc + width / 2)
         thick = t if _covered(runs, axis, fixed, uc) else 0.0
         sides = _adjacent(rooms, axis, fixed, a, b)
         hosts = [r["room"] for r in group["records"]]
-        # An outside door has a room on one side only; the label goes on the other.
-        outward = -next(iter(sides)) if len(sides) == 1 else None
         if not sides:
             sides = {1: hosts[0]}
         ranked = sorted(sides.items(), key=lambda kv: (-_room_rank(kv[1], industrial),
                                                        kv[1]["rect"][2] * kv[1]["rect"][3], kv[1]["id"]))
         sign, swing_room = ranked[0]
+        # An emergency exit to the outside opens outward, the way people leave (good
+        # practice; architect's audit 2026-12-23: 16 of 16 were drawn opening inward).
+        escape = next((v for v in (exit_outward(rooms, axis, fixed, a, b, r["item"]) for r in group["records"])
+                       if v is not None), None)
+        if escape is not None:
+            sign = escape
         sx, sz, sw, sd = swing_room["rect"]
         span0, span1 = (sx, sx + sw) if axis == "x" else (sz, sz + sd)
         hinge_low = (a - span0) <= (span1 - b)
-        face = fixed + sign * thick / 2
-        leaves = []
         # An opening without a leaf (acs_geometry_contract.open_passage): the wall
         # gap and its head, no leaf and no swing (owner journey J3-3).
         passage = all(open_passage(r["item"], industrial) for r in group["records"])
-        if not passage and width >= STD.DOUBLE_LEAF_MIN_WIDTH_M - 1e-9:
-            mid = (a + b) / 2
-            for hinge, latch in ((a, mid), (b, mid)):
-                leaves.append({"hinge": _point(axis, hinge, face), "closed": _point(axis, latch, face),
-                               "open": _point(axis, hinge, face + sign * abs(latch - hinge)),
-                               "radius": _q(abs(latch - hinge))})
-        elif not passage:
-            hinge, latch = (a, b) if hinge_low else (b, a)
-            leaves.append({"hinge": _point(axis, hinge, face), "closed": _point(axis, latch, face),
-                           "open": _point(axis, hinge, face + sign * width), "radius": _q(width)})
+        style = next((v for v in (leaf_style(r["item"]) for r in group["records"]) if v != "hinged"), "hinged")
+        hinged = not passage and style == "hinged"
+        leaves = _hinged_leaves(axis, a, b, fixed + sign * thick / 2, sign, hinge_low) if hinged else []
+        # The other ways it may open when its leaf crosses another's: its other jamb,
+        # then the room across the wall, when that is a room doors open into.
+        other = [[], []]
+        if hinged and escape is None:
+            if len(leaves) == 1:
+                other[0].append((_hinged_leaves(axis, a, b, fixed + sign * thick / 2, sign, not hinge_low),
+                                 swing_room["id"]))
+            for side, room in ranked[1:]:
+                x, z, w, d = room["rect"]
+                u0, u1, deep = (x, x + w, d) if axis == "x" else (z, z + d, w)
+                if (_room_rank(room, industrial) > 0 and str(room.get("role") or "").lower() not in STAIR_ROLES
+                        and u0 <= a + TOL and b <= u1 + TOL and deep - thick >= max(v["radius"] for v in leaves)):
+                    other[1] += [(_hinged_leaves(axis, a, b, fixed + side * thick / 2, side, low), room["id"])
+                                 for low in ((hinge_low, not hinge_low) if len(leaves) == 1 else (hinge_low,))]
+        swings.append(other)
         if extras is not None:
             heights = [r["item"]["height"] for r in group["records"] if _num(r["item"].get("height"))]
             extras.setdefault("doors", []).append({
@@ -716,16 +816,19 @@ def _openings(model: dict, rooms: list, runs: list, snap: _Snap, t: float, eleme
             if passage:
                 extras["doors"][-1]["passage"] = True
         doors.append({
-            "kind": "opening" if passage else "double" if len(leaves) == 2 else "single", "axis": axis, "fixed": fixed,
+            "kind": "opening" if passage else style if not hinged else "double" if len(leaves) == 2 else "single",
+            "axis": axis, "fixed": fixed,
             "a": a, "b": b, "width": _q(width), "wall_thickness": _q(thick), "leaves": leaves,
-            "swing_room": None if passage else swing_room["id"], "swing_basis": None if passage else "DRAFTING_DEFAULT",
+            "swing_room": swing_room["id"] if hinged and escape is None else None,
+            "swing_basis": None if not hinged else "DRAFTING_DEFAULT" if escape is None else "EXIT_OUTWARD",
             "glass": any(r["item"].get("material") == "glass" for r in group["records"]),
             "rooms": sorted({r["room"]["id"] for r in group["records"]}),
             "source_ids": sorted({r["source_id"] for r in group["records"] if r["source_id"]}),
         })
-        if outward is not None and any(is_emergency_exit(r["item"]) for r in group["records"]):
+        if escape is not None:
             doors[-1]["exit_label"] = EXIT_LABEL
-            doors[-1]["outward"] = outward
+            doors[-1]["outward"] = escape
+    _free_crossing_leaves(doors, swings)
     windows = []
     for group in grouped("windows"):
         axis, fixed, uc, width = group["axis"], group["fixed"], group["uc"], group["w"]
@@ -2805,6 +2908,7 @@ def plan_ops(draft: dict, paper: Paper) -> dict:
             for v in (-t / 2, t / 2):
                 ops["lines"].append(dict(_line("A-FLOR-OVHD", _point(axis, a, f + v), _point(axis, b, f + v)),
                                          source_ids=door["source_ids"]))
+        ops["lines"] += [dict(op, source_ids=door["source_ids"]) for op in _leafless_ops(door)]
         for leaf in door["leaves"]:
             ops["lines"].append(dict(_line("A-DOOR", leaf["hinge"], leaf["open"]), source_ids=door["source_ids"]))
             ops["lines"].append({"op": "arc", "layer": "A-DOOR-SWNG", "c": leaf["hinge"], "r": leaf["radius"],
@@ -2812,7 +2916,7 @@ def plan_ops(draft: dict, paper: Paper) -> dict:
                                  "source_ids": door["source_ids"]})
     for door in draft["doors"]:
         if door.get("exit_label"):
-            ops["texts"].append(_exit_label(door, paper))
+            ops["texts"].append(_exit_label(door, paper, draft))
     for dock in draft["docks"]:
         axis, f, a, b, t = dock["axis"], dock["fixed"], dock["a"], dock["b"], dock["wall_thickness"]
         for v in ((-t / 2, t / 2) if t else (0.0,)):
@@ -2855,6 +2959,23 @@ def plan_ops(draft: dict, paper: Paper) -> dict:
     _parking_labels(draft, paper, ops, taken)
     ops["rooms"] = room_ops
     return ops
+
+
+def _leafless_ops(door: dict) -> list:
+    """The symbol of a door that does not swing: a roller door is a dashed line across
+    its opening (the curtain above the cut), a sliding door two thin panels that
+    overlap in the middle, one behind the other."""
+    axis, f, a, b = door["axis"], door["fixed"], door["a"], door["b"]
+    if door["kind"] == "roller":
+        return [_line("A-FLOR-OVHD", _point(axis, a, f), _point(axis, b, f))]
+    if door["kind"] != "sliding":
+        return []
+    mid, lap = (a + b) / 2, min(SLIDING_LAP_M, (b - a) / 4) / 2
+    out = []
+    for u0, u1, v0, v1 in ((a, mid + lap, f - SLIDING_PANEL_M, f), (mid - lap, b, f, f + SLIDING_PANEL_M)):
+        corners = [_point(axis, u0, v0), _point(axis, u1, v0), _point(axis, u1, v1), _point(axis, u0, v1)]
+        out += [_line("A-DOOR", p, q) for p, q in zip(corners, corners[1:] + corners[:1])]
+    return out
 
 
 FEATURE_LAYERS = {"cut": "A-WALL", "low": "A-WALL-PRHT", "glazed": "A-GLAZ"}
@@ -2949,19 +3070,37 @@ def _feature_ops(draft: dict, paper: Paper, ops: dict, taken: list) -> None:
                                  "from": leaf["open"], "to": leaf["closed"], "space": "model", **ids})
 
 
-def _exit_label(door: dict, paper: Paper) -> dict:
-    """«مخرج طوارئ» just outside an emergency exit door, along its wall (C-3)."""
+def _exit_label(door: dict, paper: Paper, draft: dict) -> dict:
+    """«مخرج طوارئ» just outside an emergency exit door, along its wall (C-3): beside
+    the opening, since its leaf opens outward and the dimensions stand beyond it, before
+    a plain length of wall rather than a window; past the leaf when a room or another
+    door is in the way on both sides."""
     size = STD.TEXT_HEIGHT_MM["note"]
     axis, f, t, out = door["axis"], door["fixed"], door["wall_thickness"], door["outward"]
-    mid = (door["a"] + door["b"]) / 2
-    gap = t / 2 + paper.m(1.0)
-    if axis == "x":
-        # Above a north wall the baseline sits at the gap; below a south wall the text hangs from it.
-        v = f + out * gap + (0.0 if out < 0 else paper.m(size))
-        return _text("A-ANNO-TEXT", door["exit_label"], _point(axis, mid, v), size, halo=True, role="exit_label")
-    v = f + out * gap + (paper.m(size) if out < 0 else 0.0)
-    return _text("A-ANNO-TEXT", door["exit_label"], _point(axis, mid, v), size, rotate=90.0, halo=True,
-                 role="exit_label")
+    half, gap = paper.m(text_width_mm(door["exit_label"], size)) / 2, t / 2 + paper.m(1.0)
+
+    def free(mid, openings):
+        v0, v1 = sorted((f + out * gap, f + out * (gap + paper.m(size))))
+        u0, u1 = mid - half, mid + half
+        for tag in draft["tags"]:
+            x, z, w, d = tag["rect"]
+            a, b, c, e = (x, x + w, z, z + d) if axis == "x" else (z, z + d, x, x + w)
+            if u0 < b + t / 2 and a - t / 2 < u1 and v0 < e + t / 2 and c - t / 2 < v1:
+                return False
+        return not any(o is not door and o["axis"] == axis and abs(o["fixed"] - f) <= TOL
+                       and o["a"] < u1 and u0 < o["b"] for key in openings for o in draft[key])
+
+    beside = half + paper.m(1.0)
+    mid = next((u for openings in (("doors", "docks", "windows"), ("doors", "docks"))
+                for u in (door["b"] + beside, door["a"] - beside) if free(u, openings)), None)
+    if mid is None:
+        mid = (door["a"] + door["b"]) / 2
+        gap += max([0.0] + [leaf["radius"] for leaf in door["leaves"]])
+    # The baseline: the text stands on it, so it is a text height further out where the
+    # text reads towards the wall (south of a wall, and east of one, read upward).
+    v = f + out * gap + (paper.m(size) if out > 0 else 0.0)
+    return _text("A-ANNO-TEXT", door["exit_label"], _point(axis, mid, v), size, halo=True, role="exit_label",
+                 **({} if axis == "x" else {"rotate": 90.0}))
 
 
 def _north_arrow(cx: float, cy: float, deg: float = 0) -> list:
