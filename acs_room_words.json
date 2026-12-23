@@ -7,7 +7,7 @@
      "roles": ["fire_pit", "firepit", "fireplace_room"], "default_m": [4, 5]},
     {"key": "basin_room", "label": "مغاسل", "family_label": "المغاسل", "plural_label": "غرف المغاسل",
      "brief": "(?<!\\w)[وبل]?(?:ال)?مغاسل(?!\\w)", "design": "مغاسل",
-     "roles": ["basin_room", "washroom", "wash_basins", "washbasin_area"], "default_m": [2, 3]},
+     "roles": ["basin_room", "washroom", "wash_basins", "washbasin_area"], "default_m": [1.5, 2]},
     {"key": "outdoor_kitchen", "label": "مطبخ خارجي", "family_label": "المطبخ الخارجي", "plural_label": "المطابخ الخارجية",
      "brief": "(?<!\\w)[وبل]?(?:ال)?مطبخ\\s+(?:ال)?خارجي(?!\\w)", "design": "مطبخ\\s+(?:ال)?خارجي",
      "roles": ["outdoor_kitchen", "external_kitchen"], "default_m": [3, 4]},
