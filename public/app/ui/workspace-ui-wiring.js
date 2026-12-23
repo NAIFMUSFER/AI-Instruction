@@ -16,8 +16,7 @@ import { activeOccupancyPacks, addOccupancyClassification, aggregateRuleResults,
 import { ACS_PROJECT_CODE_CONTEXT, RoomEnvironment, ARButton, SCENE_LIMITS, acsBuildDefect, acsBuildDefects, acsCompileSummary, acsFloorIndex, acsFloorName, acsFloorOrder, acsRenderLevel, GLTFExporter, LAYER_NAMES, LAYER_ORDER, OrbitControls, THREE, VRButton, activeBuilding, addBox, attachObjects, auditEgress, buildNavGraph, buildRelationships, classifyReport, compile, detectMeta, distanceSummary, egressSummary, extractExits, findEgress, findPath, getMat, isProjectModel, knownSpaces, matCache, measurePath, navIssues, normDigits, normHex, objCoverage, objectsFromText, parseDescription, pathSummary, projectEnvelope, relationshipSummary, stampMeta, stripBidi, toProject, validateExits, validateMeasurement, validateRelationships, warehouseClearHeight, warehouseFromText, warehouseModel } from '../core/viewer.js';
 import { givenKind, seedOf, stageBuilding } from '../render/staging-plan.mjs';
 import { createStaging, fitPoolPlot, showRoomSurfaces } from '../render/staging.mjs';
-import { warehouseKit } from '../render/warehouse-kit.mjs';
-import { daySky, facadeKit, groundToHorizon } from '../render/outdoors.mjs';
+import { createOutdoors, finishBuilding, frontSun } from '../render/outdoors.mjs';
 import { createStreetBand, sidewalkEye, statedStreets, streetBandLayout } from '../render/street-band.mjs';
 import { createSiteBand, groundRooms, siteBandLayout, siteKind } from '../render/site-band.mjs';
 import { furnitureFor } from '../render/furniture-models.mjs';
@@ -161,15 +160,8 @@ function nightEnv(){
   }
   return nightEnvironment;
 }
-// The day's own sky stands before the measured one while the sun is up; at dusk, at night and in
-// AR the measured sky (or none) is what shows.
-let guestSky=null;
-function showGuestSky(){
-  if(!guestSky)return;
-  guestSky.visible=sky.visible&&!guestNight&&su.sunPosition.value.y>.2;
-  guestSky.material.uniforms.sunAt.value.copy(su.sunPosition.value);
-  sky.material.visible=!guestSky.visible;   // one of the two is drawn
-}
+let guestSky=null,sunAsked=false;   // render/outdoors.mjs; the sun study
+function showGuestSky(){guestSky?.show(!!guestNight);}
 function setGuestNight(on){
   guestLight?.pause();
   if(!window.ACS?.guest||!!on===!!guestNight)return !!guestNight;
@@ -225,8 +217,7 @@ function buildStaging(building,models=null){
     }
   });
   // A house-sized set (about 55,000 triangles in 18 draws) is built in full on every device; a
-  // larger building follows the page's own detail level. The fixed finishing (skirtings, wall
-  // panels) is a few boxes a piece and does not count.
+  // larger building follows the page's own detail level. Fixed finishing is not counted.
   const count=plan.rooms.reduce((n,r)=>n+r.items.reduce((m,i)=>m+(i.fitout?0:1),0),0)+(plan.site?.length||0);
   // the design's light points that are drawn as fittings, by the names of their plain markers
   const lights=new Set();
@@ -234,13 +225,7 @@ function buildStaging(building,models=null){
   // racks drawn where a store has none of its own: the page says they are no measure of capacity
   const detail=count<=STAGING_FULL_ITEMS?1:__ACS_SHARED.DETAIL??1;
   const staging=createStaging(plan,{seed:seedOf(building?.meta?.name||''),detail,name:'PQ_GUEST_STAGING',models});
-  // the design's own racks drawn as racks, its hall under a ribbed roof (render/warehouse-kit.mjs)
-  if(!approvedShown){
-    const kit=warehouseKit(building,registry.FURN?.meshes||[],{detail:__ACS_SHARED.DETAIL??1,shell:[...registry.WALL?.meshes||[],...registry.DOOR?.meshes||[]]});
-    if(kit){staging.join(kit);for(const name of kit.hide)hidden.add(name);}
-    const face=facadeKit(building,[...registry.WALL?.meshes||[],...registry.WINDOW?.meshes||[]],{open:room=>!!siteKind(room),industrial:guestIsWarehouse()});
-    if(face)staging.join(face);
-  }
+  if(!approvedShown)finishBuilding(staging,building,registry,hidden,__ACS_SHARED.DETAIL);
   return {plan,detail,hidden,lights,illustrative:!!plan.illustrative,staging};
 }
 function scheduleStaging(){
@@ -637,8 +622,7 @@ function adoptModel(_next,_prevMats,data,incoming,approved=null){
     if(guestNight)setGuestNight(false);
     sun.userData.guestDistance=Math.max(bounds.r*3,8);
     sun.position.copy(su.sunPosition.value).multiplyScalar(sun.userData.guestDistance).add(bounds.c);
-    if(!guestSky){guestSky=daySky();scene.add(guestSky);}
-    groundToHorizon(ground.material,bounds.c,Math.max(60,bounds.r*3),Math.max(170,bounds.r*9));showGuestSky();
+    guestSky||=createOutdoors(scene,sky);guestSky.ground(ground.material,bounds);showGuestSky();
     if(!guestBounce){
       guestBounce=new THREE.HemisphereLight(0xf2f7ff,0xead5bf,1.05);
       guestBounce.name='PQ_GUEST_BOUNCE';guestBounce.userData.presentation_context=true;scene.add(guestBounce);
@@ -646,6 +630,7 @@ function adoptModel(_next,_prevMats,data,incoming,approved=null){
     disposeGuestJoinery(guestJoinery);
     guestJoinery=guestIsWarehouse()?warehouseDockFinish(model,data):doorCasings(model,data,apartmentJoinery(model,data));scene.add(guestJoinery);
     buildGuestStreet(data,approved);
+    if(!sunAsked)setSun(...frontSun(guestStreet,data));
     guestRoomSurfaces=showRoomSurfaces(data,registry.FLOOR?.meshes||[],siteKind);
     // A saved edit must not gain illustrative furniture absent from its revision.
     if(window.ACS?.memberStudio && data.meta?.acs_edit_preview===true)disposeStaging();
@@ -1462,6 +1447,7 @@ function sunAngles(lat, dayOfYear, hour){
   return {elev: alt/rad, azim: az};
 }
 function applySunStudy(){
+  sunAsked=true;
   const a=sunAngles(sunStudy.lat, sunStudy.day, sunStudy.hour);
   const el=Math.max(a.elev, -3);
   setSun(el, a.azim);
@@ -2201,10 +2187,10 @@ function acsLegacyFrame(){
     headLamp.intensity = walkState.active ? (guestNight?WALK_LAMP.night:WALK_LAMP.day) : 0;
     if(walkState.active) headLamp.position.copy(camera.position);
   }
-  const lit=guestLight&&window.ACS?.guest&&!renderer.xr.isPresenting&&!window.__ACS_PQ__?.composer?guestLight:null;
-  if(lit)lit.before();else guestLight?.pause();
+  const lit=window.ACS?.guest&&!renderer.xr.isPresenting&&!window.__ACS_PQ__?.composer;
+  guestLight?.before(lit);
   if(window.__ACS_PQ__&&window.__ACS_PQ__.composer&&!renderer.xr.isPresenting){window.__ACS_PQ__.composer.render();}else{renderer.render(scene,camera);}
-  lit?.after((walkState.active&&walkMoving())||fly.on||mode==='tour'||orbit.autoRotate);
+  if(lit)guestLight?.after((walkState.active&&walkMoving())||fly.on||mode==='tour'||orbit.autoRotate);
   if(!renderer.xr.isPresenting)guestNorth.update(camera,planNorthDeg(lastBuilding?.meta));
 }
 
@@ -2222,28 +2208,20 @@ const guestFrames=guestRenderLoop({
   reset:()=>{if(walkState.active)walkRest();}, // A walk's clock stops with its frames.
   schedule:fn=>requestAnimationFrame(fn),cancel:id=>cancelAnimationFrame(id)
 });
-// What changes the scene asks for a frame first: the refinement under way puts its lights back then.
+// A change asks for a frame first: the refinement then puts its lights back.
 window.ACS.requestGuestRender=()=>{guestLight?.pause();guestFrames.request();};
-/* The studio's soft light (render/studio-light.mjs), fetched once a furnished building has been
-   shown, on a device that can draw it. ACS.lookTier (tests) chooses the tier. */
+// render/studio-light.mjs, fetched once a furnished building shows
 let guestLight=null,guestLightAsked=false;
 function wantStudioLight(){
-  if(guestLightAsked||!window.ACS?.guest)return;
-  const tier=window.ACS.lookTier||null;
-  if(!tier&&renderer.acsInitialQuality?.profile==='SOFTWARE_CONSERVATIVE')return;
+  const load=window.ACS?.guest&&window.ACS.studioRoute?.light,tier=window.ACS?.lookTier||null;
+  if(guestLightAsked||!load||!tier&&renderer.acsInitialQuality?.profile==='SOFTWARE_CONSERVATIVE')return;
   guestLightAsked=true;
-  import('../render/studio-light.mjs').then(({createStudioLight})=>{
-    const box=new THREE.Box3();
-    guestLight=createStudioLight({renderer,scene,camera,sun,tier,
-      hemispheres:()=>scene.children.filter(o=>o.isHemisphereLight),
-      building:()=>lastBuilding,
-      bounds:()=>model&&bounds.r>0?box.setFromCenterAndSize(bounds.c,new THREE.Vector3(bounds.r*2,bounds.r*2,bounds.r*2)):null,
-      indoors:()=>walkState.active||guestCameraMode==='interior',
-      night:()=>!!guestNight,
+  load().then(({createStudioLight})=>{
+    guestLight=createStudioLight({renderer,scene,camera,sun,tier,building:()=>lastBuilding,bounds:()=>model?bounds:null,
+      indoors:()=>walkState.active||guestCameraMode==='interior',night:()=>!!guestNight,
       canRun:()=>guestFrames.isGuest()&&!guestContextLost&&!document.hidden&&!guestFrames.stats().pending});
-    window.ACS.studioLight=()=>guestLight.inspect();
-    guestFrames.request();
-  }).catch(error=>console.warn('ACS studio light skipped:',error?.message||error));
+    window.ACS.studioLight=guestLight.inspect;guestFrames.request();
+  }).catch(error=>console.warn('ACS light skipped:',error));
 }
 /* The member's studio panel (ui/member-studio-panel.mjs). studioStill: the view as it is now for
    «صورة واقعية» (ui/photoreal.mjs captureStill), drawn as «حفظ صورة العرض» draws it (#bShot), at

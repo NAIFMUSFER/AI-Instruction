@@ -75,11 +75,11 @@ const eq = (actual, expected, message) => { assert.equal(actual, expected, messa
   ok(/layer\.userData\.indoors=\{y0:floorTop-\.3,y1:top\+\.3,rects:\[\.\.\.boxes\.map\(box=>\[box\.min\.x,box\.min\.z,box\.max\.x,box\.max\.z\]\),\.\.\.arriving\.map\(v=>v\.slice\(0,4\)\)\]\};/.test(viewer),
     'a storey is inside over its floors and its stairwell, a little beyond its floor and ceiling');
   const sky = body(realism, 'export function createSky(', '\n  return sky.update(');
-  ok(/indoor\(\)\{/.test(sky) && /new Uint16Array\(width\*height\*4\)/.test(sky.slice(sky.indexOf('indoor(){'))), 'the room light is an image of the sky\'s own size (no new shader when the light changes)');
+  ok(/indoor\(light=ROOM_LIGHT\)\{/.test(sky) && /new Uint16Array\(width\*height\*4\)/.test(sky.slice(sky.indexOf('indoor(light=ROOM_LIGHT){'))), 'the room light is an image of the sky\'s own size (no new shader when the light changes)');
   ok(/room=pmrem\.fromEquirectangular\(image\);image\.dispose\(\);/.test(sky) && /if\(!room\)/.test(sky), 'made once, the first time a view is inside');
   ok(/room\.texture\.userData\.acsRoomLight=true;room\.texture\.userData\.acsSkyKeep=1;/.test(sky), 'marked as the room\'s light, kept whole when refined');
   ok(/room\?\.dispose\(\)/.test(sky), 'and disposed with the sky');
-  ok(/const kept=scene\.environment\?\.userData\?\.acsSkyKeep;\s*\n\s*for\(const \[material,value\] of saved\.env\)material\.envMapIntensity=value\*\(kept\?\?material\.userData\.acsSkyKeep\?\?SKY_KEEP\);/.test(realism),
+  ok(/const kept=inside\?inside\.keep:scene\.environment\?\.userData\?\.acsSkyKeep;\s*\n\s*for\(const \[material,value\] of saved\.env\)material\.envMapIntensity=value\*\(kept\?\?material\.userData\.acsSkyKeep\?\?SKY_KEEP\);/.test(realism),
     'a refined frame keeps the room light whole, and the open sky\'s in part as before');
 }
 

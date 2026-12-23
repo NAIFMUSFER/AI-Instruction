@@ -121,7 +121,8 @@ assert.ok(water.position.y<top('wood',1),'unrelated raised deck does not lift wa
 assert.deepEqual([water.position.x,water.position.z,water.geometry.parameters.width,water.geometry.parameters.height],[7,19,8,4]);
 assert.equal(part('leaf').count,1);
 assert.ok(part('leaf').material.vertexColors&&part('leaf').geometry.getAttribute('color').count>100);
-assert.ok(band.triangles<2000);
+// Owner 2026-12-23 (deliberate): a tree is a crown of leaves, no longer a few faceted lumps.
+assert.ok(band.triangles<3500);
 band.dispose();
 console.log('PASS rear pool remains visible above its original deck, foliage stays instanced');
 const lot=siteBandLayout({w:20,d:25,features:[{kind:'parking',rect:[1,1,6,5],

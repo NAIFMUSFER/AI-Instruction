@@ -7,7 +7,8 @@
    width and its height are theirs, and no opening, storey or wall is added. Nothing here is in
    the model, the plan, the counts or the exported files. */
 import * as THREE from 'three';
-import { boxBatch, sizeOf } from './warehouse-kit.mjs';
+import { siteKind } from '../core/site-plan.mjs';
+import { boxBatch, hallOf, sizeOf, warehouseKit } from './warehouse-kit.mjs';
 
 // Light, not paint: these pass through the same tone curve as the building, so the sky keeps its
 // colour whether the view is drawn at once or gathered from samples (render/realism.mjs).
@@ -50,6 +51,34 @@ export function groundToHorizon(material, centre, near, far) {
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>\ngl_FragColor.rgb=mix(gl_FragColor.rgb,${glsl(HORIZON)},smoothstep(acsAway.z,acsAway.w,distance(acsGround,acsAway.xy)));`);
   };
   material.customProgramCacheKey = () => 'acs-ground-horizon'; material.needsUpdate = true;
+}
+
+/* The outside of the studio's scene: its own day sky stands before the measured one while the sun
+   is up; at dusk, at night and in AR the measured sky (or none) is what shows. */
+export function createOutdoors(scene, sky) {
+  const day = daySky(), sunAt = sky.material.uniforms.sunPosition.value; scene.add(day);
+  return {
+    sky: day,
+    show(night) {
+      day.visible = sky.visible && !night && sunAt.y > .2; sky.material.visible = !day.visible;   // one of the two is drawn
+      day.material.uniforms.sunAt.value.copy(sunAt);
+    },
+    ground: (material, bounds) => groundToHorizon(material, bounds.c, Math.max(60, bounds.r * 3), Math.max(170, bounds.r * 9)),
+  };
+}
+
+/* Until the sun and shadow study is opened the sun is the studio's: high, on the front's side and
+   to one hand of it, so the façade is seen lit and its details cast their shadows: [elevation, azimuth]. */
+export function frontSun(street, building) {
+  return [50, { N: 140, S: 40, E: 50, W: 230 }[street?.layout.streets[0]?.side || building?.meta?.acs_apartment?.street_edge] ?? 140];
+}
+
+/* What the studio adds to a furnished building of its own drawing: the racks and the hall of a
+   warehouse, the façades of any. registry: the drawn layers; hidden: names the show stands in for. */
+export function finishBuilding(staging, building, registry, hidden, detail = 1) {
+  const of = (...layers) => layers.flatMap(l => registry[l]?.meshes || []);
+  const kits = [warehouseKit(building, of('FURN'), { detail, shell: of('WALL', 'DOOR') }), facadeKit(building, of('WALL', 'WINDOW'), { open: room => !!siteKind(room), industrial: !!hallOf(building) })];
+  for (const kit of kits) if (kit) { staging.join(kit); for (const name of kit.hide) hidden.add(name); }
 }
 
 const PALETTE = {

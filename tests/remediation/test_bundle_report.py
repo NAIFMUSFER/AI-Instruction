@@ -435,7 +435,8 @@ chk('the three sums account for every asset byte',
 _loaded_by_path = {m['path']: m['loaded'] for m in J['modules']}
 chk("the 'viewer-route' assets are the 3D viewer route's own modules and the "
     "'initial-module' assets are loaded eagerly, by the measured graph",
-    all(_loaded_by_path.get(a['path']) == 'viewer-route'
+    # The soft light's module is the studio's too (owner 2026-12-23): the visitor's route may share one.
+    all(_loaded_by_path.get(a['path']) in ('viewer-route', 'local-and-viewer-route')
         and a['path'] in J['viewer_route_modules']
         for a in _cw_assets if a['loaded'] == 'viewer-route')
     and all(_loaded_by_path.get(a['path']) == 'eager'

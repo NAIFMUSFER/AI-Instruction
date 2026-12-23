@@ -59,25 +59,35 @@ export const STUDIO_LIGHT = {
   outside: { exposure: .74, fill: .24, sun: 6.4 },
 };
 
-export function createStudioLight({ renderer, scene, camera, sun, hemispheres, building, bounds, indoors, night, canRun, tier: chosen = null }) {
+export function createStudioLight({ renderer, scene, camera, sun, building, bounds, indoors, night, canRun, tier: chosen = null }) {
   const tier = realismTier({ software: renderer.acsInitialQuality?.profile === 'SOFTWARE_CONSERVATIVE',
     override: chosen?.name || chosen, maxTextureSize: renderer.capabilities.maxTextureSize, webgl2: renderer.capabilities.isWebGL2 !== false });
   if (chosen?.refine && tier.refine) Object.assign(tier.refine, chosen.refine);   // tests on a software renderer
   if (!tier.refine) return { tier: tier.name, active: false, before() {}, after() {}, pause() {}, holding: () => false, inspect: () => EMPTY, dispose() {} };
   const sky = createSky(renderer, { sun: sun.position.clone().sub(sun.target.position), size: 128, clouds: false });
   const box = new THREE.Box3(); let room = null, saved = null, at = null;
-  const lights = hemispheres();
+  const lights = scene.children.filter(o => o.isHemisphereLight);
   const refiner = createRefiner({ renderer, scene, camera, sun, bounds: box, lights, tier,
     canRun: () => !night() && canRun(),
     room: () => room ? { box: litPart(room, camera.position), keep: STUDIO_LIGHT.keep, level: STUDIO_LIGHT.level } : null });
+  // The sun is the page's: moved or dimmed there (the sun and shadow study), it is read again here.
+  const way = new THREE.Vector3(), now = new THREE.Vector3(); let ours = null;
+  const aim = to => to.copy(sun.position).sub(sun.target.position).normalize(); aim(way);
+  function follow() {
+    const moved = aim(now).distanceToSquared(way) > 1e-4, dimmed = saved && sun.intensity !== ours;
+    if (dimmed) saved.sun = sun.intensity;
+    if (moved) { way.copy(now); sky.update(way); }
+    if (saved && (moved || dimmed)) { const place = at; leave(); enter(place); }
+  }
   // The light of a room, or of the open air, for as long as frames are drawn in it; what the page
   // had before comes back after.
   function enter(place) {
     if (at === place) return; leave(); at = place;
     saved = { environment: scene.environment, exposure: renderer.toneMappingExposure, sun: sun.intensity, tone: sun.color.getHex(), lights: lights.map(l => [l, l.intensity]) };
-    const light = STUDIO_LIGHT[place], low = Math.min(1, Math.max(0, sun.position.y - sun.target.position.y) / (sun.position.distanceTo(sun.target.position) || 1) / .5);
+    const light = STUDIO_LIGHT[place], low = Math.min(1, Math.max(0, way.y) / .5) * Math.min(1, sun.intensity / 1.4);
     scene.environment = place === 'room' ? sky.indoor(STUDIO_LIGHT.radiance) : sky.environment; renderer.toneMappingExposure = light.exposure;
     sun.intensity = place === 'room' ? light.sun : light.sun * low;   // a low sun is a weak one
+    ours = sun.intensity;
     sun.color.setHex(STUDIO_LIGHT.warm);
     for (const [l, value] of saved.lights) l.intensity = value * light.fill;
   }
@@ -90,15 +100,17 @@ export function createStudioLight({ renderer, scene, camera, sun, hemispheres, b
   return {
     tier: tier.name, active: true,
     // Called before every live frame: what the canvas held is of an older view.
-    before() {
-      refiner.invalidate();
+    // draws: false where another part of the page lights the frame itself (AR, a composer).
+    before(draws = true) {
+      refiner.invalidate(); if (!draws) { leave(); return; }
       room = !night() && indoors() ? roomAround(building(), camera.position) : null;
+      follow();
       if (night()) leave(); else enter(room ? 'room' : 'outside');
     },
     // Called after it: once the view rests, the refinement starts.
     after(moving) {
-      const b = bounds(); if (moving || night() || !b || b.isEmpty()) return;
-      box.copy(b); refiner.schedule();
+      const b = bounds(); if (moving || night() || !(b?.r > 0)) return;
+      box.min.copy(b.c).subScalar(b.r); box.max.copy(b.c).addScalar(b.r); refiner.schedule();
     },
     // Another part of the page draws with this renderer, or saves a picture of the view.
     pause() { refiner.invalidate(); leave(); },
