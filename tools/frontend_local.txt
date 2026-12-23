@@ -19,9 +19,13 @@ render/scene.js
 render/warehouse-canonical-identity.js
 render/guest-presentation.mjs
 render/surface-textures.mjs
+render/surface-patterns.mjs
+render/interior-fitout.mjs
 render/staging-plan.mjs
 render/furniture-models.mjs
 render/staging.mjs
+render/warehouse-kit.mjs
+render/outdoors.mjs
 render/street-band.mjs
 render/site-band.mjs
 generated/pbr-bridge.js
@@ -46,3 +50,5 @@ ui/guest-workspace.js
 trust/guest-draft-store.mjs
 render/guest-software-view.mjs
 ui/guest-software-studio.mjs
+render/realism.mjs
+render/studio-light.mjs

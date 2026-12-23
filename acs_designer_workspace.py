@@ -49,6 +49,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 import acs_agent_designer as D
+import acs_rate_limit as RL
 import acs_spend_ledger as SPEND
 from acs_plan_review import PlanError
 
@@ -78,6 +79,7 @@ POLL_EVERY_S = 15.0
 _ERRORS = {
     "DESIGNER_NOT_ENABLED": "التصميم الكامل بالذكاء متاح حاليًا لحسابات التجربة فقط.",
     "DESIGNER_DAILY_CAP_REACHED": "بلغت التصاميم الكاملة المجانية حدّها المشترك بين كل الحسابات في آخر 24 ساعة. وصفك محفوظ. يتجدد الحد مع مرور الساعات، فجرّب بعد قليل، أو اختر «التوليد السريع» الآن.",
+    "DESIGNER_NETWORK_DAILY_LIMIT": "بدأت حسابات كثيرة تصاميمها المجانية من شبكتك خلال 24 ساعة، فلم يبدأ هذا التصميم ولم يُحتسب عليك. وصفك محفوظ. حاول غدًا، أو اختر «التوليد السريع» الآن، أو راسلنا من «تواصل معنا» إن كنت في شركة أو مكتب.",
     # Worded with the configured number when refused (account_limit_message).
     "DESIGNER_ACCOUNT_DAILY_LIMIT": None,
     "DESIGNER_IN_PROGRESS": "يوجد تصميم جارٍ لهذا المشروع. تابعه حتى ينتهي.",
@@ -182,6 +184,32 @@ def per_account_limit():
         return max(0, int(raw))
     except ValueError:
         return PER_ACCOUNT
+
+
+# FB-28 (D4-10): the free designs were tied to the account alone, so a new account, or
+# a deleted one opened again, brought new ones. One network may start them for at most
+# this many accounts in 24 hours. Not one: a household, an office and a mobile
+# operator's customers can share an address. Listed accounts are not held to it.
+PER_NETWORK = 5
+FREE_BY_NETWORK = RL.NewcomersPerNetwork(86400)
+
+
+def per_network_limit():
+    return RL.env_int("ACS_DESIGNER_ACCOUNTS_PER_NETWORK_DAY", PER_NETWORK, minimum=1)
+
+
+def take_network_place(network, actor_id):
+    """Counts this account among its network's free designs of the day: «new», «held»
+    (counted before), or the refusal."""
+    place = FREE_BY_NETWORK.take(network, actor_id, per_network_limit())
+    if place is None:
+        try:
+            from acs_logging import LOG
+            LOG.warn("designer_network_limit", error_code="DESIGNER_NETWORK_DAILY_LIMIT")
+        except Exception:
+            pass
+        raise _refuse("DESIGNER_NETWORK_DAILY_LIMIT")
+    return place
 
 
 # Owner 2026-12-09: in the free trial each account has two designs in all, not

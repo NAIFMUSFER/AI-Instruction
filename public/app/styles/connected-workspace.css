@@ -376,6 +376,15 @@ body.acs-member-open #designWorkspace[hidden] > :not(dialog):not(#cwToast) { dis
 #designWorkspace .cw-last-failure.cw-last-notice h2{color:var(--cw-info-text)}
 /* Step 1 · الوصف */
 #designWorkspace .cw-form{width:100%;max-width:780px;margin-inline:auto}
+/* The ready designs an empty project opens with: three pictures in one row, on a phone too. */
+#designWorkspace .cw-first{margin:0 0 18px;padding:0 0 18px;border-bottom:1px solid var(--cw-line)}
+#designWorkspace .cw-first h2{margin:0 0 4px}
+#designWorkspace .cw-first p{margin:0 0 12px}
+#designWorkspace .cw-first-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+#designWorkspace .cw-first-card{display:flex;flex-direction:column;min-width:0;padding:0;overflow:hidden;border-radius:12px;text-align:center;font-size:14px;font-weight:600;line-height:1.45}
+#designWorkspace .cw-first-card img{display:block;width:100%;height:auto;aspect-ratio:3/2;object-fit:cover;background:var(--cw-surface-2)}
+#designWorkspace .cw-first-card span{flex:1;display:flex;align-items:center;justify-content:center;min-height:44px;padding:6px 8px;overflow-wrap:anywhere}
+#designWorkspace .cw-first-write{width:100%;margin-top:10px;min-height:44px}
 #designWorkspace .cw-source{padding:12px 14px;margin:0 0 4px}
 #designWorkspace .cw-source > label:first-child{margin-top:0}
 #designWorkspace .cw-starter-buttons button{min-height:44px;padding:8px 14px;border-radius:999px;font-size:14px;font-weight:600}

@@ -16,6 +16,7 @@ import { activeOccupancyPacks, addOccupancyClassification, aggregateRuleResults,
 import { ACS_PROJECT_CODE_CONTEXT, RoomEnvironment, ARButton, SCENE_LIMITS, acsBuildDefect, acsBuildDefects, acsCompileSummary, acsFloorIndex, acsFloorName, acsFloorOrder, acsRenderLevel, GLTFExporter, LAYER_NAMES, LAYER_ORDER, OrbitControls, THREE, VRButton, activeBuilding, addBox, attachObjects, auditEgress, buildNavGraph, buildRelationships, classifyReport, compile, detectMeta, distanceSummary, egressSummary, extractExits, findEgress, findPath, getMat, isProjectModel, knownSpaces, matCache, measurePath, navIssues, normDigits, normHex, objCoverage, objectsFromText, parseDescription, pathSummary, projectEnvelope, relationshipSummary, stampMeta, stripBidi, toProject, validateExits, validateMeasurement, validateRelationships, warehouseClearHeight, warehouseFromText, warehouseModel } from '../core/viewer.js';
 import { givenKind, seedOf, stageBuilding } from '../render/staging-plan.mjs';
 import { createStaging, fitPoolPlot, showRoomSurfaces } from '../render/staging.mjs';
+import { createOutdoors, finishBuilding, faceSun } from '../render/outdoors.mjs';
 import { createStreetBand, sidewalkEye, statedStreets, streetBandLayout } from '../render/street-band.mjs';
 import { createSiteBand, groundRooms, siteBandLayout, siteKind } from '../render/site-band.mjs';
 import { furnitureFor } from '../render/furniture-models.mjs';
@@ -40,7 +41,7 @@ function setSun(elev,azi){globalThis.window?.ACS?.requestGuestRender?.();
   const phi=THREE.MathUtils.degToRad(90-elev),th=THREE.MathUtils.degToRad(azi);
   const v=new THREE.Vector3().setFromSphericalCoords(1,phi,th); su.sunPosition.value.copy(v);
   sun.position.copy(v).multiplyScalar(sun.userData?.guestDistance??120);
-  if(sun.userData?.guestDistance)sun.position.add(sun.target.position);}
+  if(sun.userData?.guestDistance){sun.position.add(sun.target.position);showGuestSky();}}
 setSun(52,135);
 
 const camera=new THREE.PerspectiveCamera(52,innerWidth/innerHeight,0.05,6000);
@@ -159,7 +160,10 @@ function nightEnv(){
   }
   return nightEnvironment;
 }
+let guestSky=null,sunAsked=false;   // render/outdoors.mjs; the sun study
+function showGuestSky(){guestSky?.show(!!guestNight);}
 function setGuestNight(on){
+  guestLight?.pause();
   if(!window.ACS?.guest||!!on===!!guestNight)return !!guestNight;
   if(on){
     const at=su.sunPosition.value,hemis=[];
@@ -213,14 +217,16 @@ function buildStaging(building,models=null){
     }
   });
   // A house-sized set (about 55,000 triangles in 18 draws) is built in full on every device; a
-  // larger building follows the page's own detail level.
-  const count=plan.rooms.reduce((n,r)=>n+r.items.length,0)+(plan.site?.length||0);
+  // larger building follows the page's own detail level. Fixed finishing is not counted.
+  const count=plan.rooms.reduce((n,r)=>n+r.items.reduce((m,i)=>m+(i.fitout?0:1),0),0)+(plan.site?.length||0);
   // the design's light points that are drawn as fittings, by the names of their plain markers
   const lights=new Set();
   for(const r of plan.rooms)for(const l of r.lights||[])lights.add(`LIGHT|F${r.room.level}|${r.room.roomId||'room'}|${l.type}${l.index}`);
   // racks drawn where a store has none of its own: the page says they are no measure of capacity
   const detail=count<=STAGING_FULL_ITEMS?1:__ACS_SHARED.DETAIL??1;
-  return {plan,detail,hidden,lights,illustrative:!!plan.illustrative,staging:createStaging(plan,{seed:seedOf(building?.meta?.name||''),detail,name:'PQ_GUEST_STAGING',models})};
+  const staging=createStaging(plan,{seed:seedOf(building?.meta?.name||''),detail,name:'PQ_GUEST_STAGING',models});
+  if(!approvedShown)finishBuilding(staging,building,registry,hidden,__ACS_SHARED.DETAIL);
+  return {plan,detail,hidden,lights,illustrative:!!plan.illustrative,staging};
 }
 function scheduleStaging(){
   disposeStaging();const job=stagingJob;stagingPending=true;
@@ -230,6 +236,7 @@ function scheduleStaging(){
     if(guestNight)guestStaging.setNight(1);
     stagingChanged();
     furnish(job,built.plan,built.detail);
+    wantStudioLight();
   };
   const run=()=>{
     if(job!==stagingJob)return;
@@ -615,6 +622,7 @@ function adoptModel(_next,_prevMats,data,incoming,approved=null){
     if(guestNight)setGuestNight(false);
     sun.userData.guestDistance=Math.max(bounds.r*3,8);
     sun.position.copy(su.sunPosition.value).multiplyScalar(sun.userData.guestDistance).add(bounds.c);
+    guestSky||=createOutdoors(scene,sky);guestSky.ground(ground.material,bounds);showGuestSky();
     if(!guestBounce){
       guestBounce=new THREE.HemisphereLight(0xf2f7ff,0xead5bf,1.05);
       guestBounce.name='PQ_GUEST_BOUNCE';guestBounce.userData.presentation_context=true;scene.add(guestBounce);
@@ -622,6 +630,7 @@ function adoptModel(_next,_prevMats,data,incoming,approved=null){
     disposeGuestJoinery(guestJoinery);
     guestJoinery=guestIsWarehouse()?warehouseDockFinish(model,data):doorCasings(model,data,apartmentJoinery(model,data));scene.add(guestJoinery);
     buildGuestStreet(data,approved);
+    if(!sunAsked)faceSun(setSun,guestStreet,data);
     guestRoomSurfaces=showRoomSurfaces(data,registry.FLOOR?.meshes||[],siteKind);
     // A saved edit must not gain illustrative furniture absent from its revision.
     if(window.ACS?.memberStudio && data.meta?.acs_edit_preview===true)disposeStaging();
@@ -1671,7 +1680,7 @@ function exportName(kind){
   if(member)return exportFileName({format,version:member.version,what:{model:'model',building:'model-data',view:'view',notes:'notes'}[kind]});
   return exportFileName({format,project:buildingFileName(lastBuilding&&lastBuilding.meta),what:{model:'model',building:'project',view:'snapshot',notes:'notes'}[kind]});
 }
-document.getElementById('bShot').onclick=()=>{renderer.render(scene,camera);
+document.getElementById('bShot').onclick=()=>{if(!guestLight?.holding())renderer.render(scene,camera);
   const a=document.createElement('a');a.download=exportName('view');a.href=renderer.domElement.toDataURL('image/png');a.click();
   statusEl.textContent='✓ حُفظت صورة العرض الحالي.';};
 
@@ -2058,7 +2067,7 @@ function arScale(){
   scene.remove(model); g.add(model); scene.add(g); vr.maq=g;
   g.position.set(0,0.75,-0.9);              // أمامك بارتفاع طاولة
   if(ground) ground.visible=false;
-  sky.visible=false; scene.background=null;
+  sky.visible=false; scene.background=null;showGuestSky();
 }
 function arRestore(){
   if(vr.maq&&model){ vr.maq.remove(model); scene.add(model); scene.remove(vr.maq); }
@@ -2066,7 +2075,7 @@ function arRestore(){
   if(vr.arSaved&&model){ model.position.copy(vr.arSaved.pos); model.scale.copy(vr.arSaved.scale); }
   vr.arSaved=null;
   if(ground) ground.visible=true;
-  sky.visible=true;
+  sky.visible=true;showGuestSky();
 }
 function vrEnter(){
   vr.on=true;
@@ -2177,7 +2186,10 @@ function acsLegacyFrame(){
     headLamp.intensity = walkState.active ? (guestNight?WALK_LAMP.night:WALK_LAMP.day) : 0;
     if(walkState.active) headLamp.position.copy(camera.position);
   }
+  const lit=window.ACS?.guest&&!renderer.xr.isPresenting&&!window.__ACS_PQ__?.composer;
+  guestLight?.before(lit);
   if(window.__ACS_PQ__&&window.__ACS_PQ__.composer&&!renderer.xr.isPresenting){window.__ACS_PQ__.composer.render();}else{renderer.render(scene,camera);}
+  if(lit)guestLight?.after((walkState.active&&walkMoving())||fly.on||mode==='tour'||orbit.autoRotate);
   if(!renderer.xr.isPresenting)guestNorth.update(camera,planNorthDeg(lastBuilding?.meta));
 }
 
@@ -2195,7 +2207,21 @@ const guestFrames=guestRenderLoop({
   reset:()=>{if(walkState.active)walkRest();}, // A walk's clock stops with its frames.
   schedule:fn=>requestAnimationFrame(fn),cancel:id=>cancelAnimationFrame(id)
 });
-window.ACS.requestGuestRender=guestFrames.request;
+// A change asks for a frame first: the refinement then puts its lights back.
+window.ACS.requestGuestRender=()=>{guestLight?.pause();guestFrames.request();};
+// render/studio-light.mjs, fetched once a furnished building shows
+let guestLight=null,guestLightAsked=false;
+function wantStudioLight(){
+  const load=window.ACS?.guest&&window.ACS.studioRoute?.light,tier=window.ACS?.lookTier||null;
+  if(guestLightAsked||!load||!tier&&renderer.acsInitialQuality?.profile==='SOFTWARE_CONSERVATIVE')return;
+  guestLightAsked=true;
+  load().then(({createStudioLight})=>{
+    guestLight=createStudioLight({renderer,scene,camera,sun,tier,building:()=>lastBuilding,bounds:()=>model?bounds:null,
+      indoors:()=>walkState.active||guestCameraMode==='interior',night:()=>!!guestNight,
+      canRun:()=>guestFrames.isGuest()&&!guestContextLost&&!document.hidden&&!guestFrames.stats().pending});
+    window.ACS.studioLight=guestLight.inspect;guestFrames.request();
+  }).catch(error=>console.warn('ACS light skipped:',error));
+}
 /* The member's studio panel (ui/member-studio-panel.mjs). studioStill: the view as it is now for
    «صورة واقعية» (ui/photoreal.mjs captureStill), drawn as «حفظ صورة العرض» draws it (#bShot), at
    the pixel ratio asked and whole (not drawn smaller above the panel), then put back.
@@ -2208,6 +2234,7 @@ const boardStaging=()=>stagingIllustrative||registry.FURN?.meshes?.length||
   registry.OBJ?.meshes?.some(m=>!walkStairPart(m))?null:guestStaging;
 window.ACS.openPresentationBoard=options=>openPresentationBoard(window.ACS,options,(...args)=>{
   if(!model||renderer.xr.isPresenting||walkState.active||guestContextLost)throw new Error('اخرج من المشي وافتح المجسّم قبل إعداد اللوحة.');
+  guestLight?.pause();
   const [level,room,,rows,illustration]=args;
   if(illustration&&illustration!==boardStaging())throw new Error('تغيّر عرض الأثاث أثناء التصوير. أعد المحاولة لمطابقة جميع اللقطات.');
   let detail=null;
@@ -2238,7 +2265,7 @@ window.ACS.openPresentationBoard=options=>openPresentationBoard(window.ACS,optio
 window.ACS.studioStill=(ratio,read)=>{
   if(renderer.xr.isPresenting)return null;
   const before=renderer.getPixelRatio(),squeezed=unsqueezeView();
-  try{renderer.setPixelRatio(ratio);renderer.render(scene,camera);return read(renderer.domElement);}
+  try{guestLight?.before();renderer.setPixelRatio(ratio);renderer.render(scene,camera);return read(renderer.domElement);}
   finally{renderer.setPixelRatio(before);if(squeezed){guestSqueezed=squeezed;squeezeView(true);}guestFrames.request();}
 };
 // Use the studio's own geometry, never a second copy of the project. A separate
@@ -2278,6 +2305,7 @@ window.ACS.studioAlbum=current=>{
   let active;
   const views=attachAlbumViews({acsStill(ratio,read){
     if(!valid()||renderer.xr.isPresenting||walkState.active)return null;
+    guestLight?.pause();
     const previous={floorSel,guestCameraMode,roofViewHidden,ratio:renderer.getPixelRatio(),
       lamp:headLamp.intensity,at:headLamp.position.clone()};
     const highlights=scene.children.filter(m=>m.visible&&m.userData.acs_selection_highlight);
@@ -2349,7 +2377,7 @@ renderer.xr.addEventListener('sessionend',syncLegacyRendering);
 orbit.addEventListener?.('start',()=>{
   if(guestFrames.isGuest()){last2=performance.now();orbit.dampingFactor=.12;}
 });
-orbit.addEventListener?.('change',guestFrames.request);
+orbit.addEventListener?.('change',window.ACS.requestGuestRender);
 for(const event of ['input','change','click','pointerdown','pointerup','keydown','keyup']){
   document.addEventListener(event,e=>{
     // Opening a menu does not change the model. A software GPU can spend
@@ -4298,7 +4326,7 @@ document.getElementById('clipReset').onclick=resetClip;
   if(!h||!d||!c) return;
   const upd=()=>{ sunStudy.hour=+h.value; sunStudy.day=+d.value; sunStudy.lat=+c.value;
                   applySunStudy(); };
-  h.oninput=upd; d.oninput=upd; c.onchange=upd; upd();
+  upd(); h.oninput=d.oninput=c.onchange=()=>{sunAsked=true;upd();};
 })();
 markView('orbit');
 

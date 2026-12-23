@@ -73,7 +73,7 @@ await check('free reader: the owner brief now yields plot, depth and floors with
     [['site_width_m', 20, 'brief:text'], ['site_depth_m', 25, 'brief:text'], ['level_count', 3, 'brief:text'],
      ['stated_space_present', 1, 'brief:text']]);
   assert.deepEqual(p.requirements.filter(r => r.metric === 'stated_space_present').map(r => [r.key, r.label, r.evidence, r.shown]),
-    [['basin_room', 'مغاسل', 'مغاسل', 'موجود — 2 × 3 م (افتراض — عدّله)']]);
+    [['basin_room', 'مغاسل', 'مغاسل', 'موجود — 1.5 × 2 م (افتراض — عدّله)']]);
 });
 
 await check('free reader: common owner phrasings', () => {

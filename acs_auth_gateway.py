@@ -21,6 +21,7 @@ import urllib.request
 import uuid
 from datetime import datetime
 import acs_request_admission as ADMISSION
+import acs_rate_limit as RL
 import acs_ingress as INGRESS
 import acs_api_errors as E
 from typing import Any
@@ -1283,6 +1284,52 @@ async def _guarded_signin(scope, body):
     return status, payload
 
 
+# FB-28 (D4-10): nothing limited new accounts, and each brings its own free design.
+# One network opens at most this many with an email in an hour, and all of them
+# together this many in a day (the owner is alerted). The same email tried again is
+# the same account. A Google account is not counted here: Google limits those, and
+# acs_designer_workspace.address_refusal limits the free designs of either kind.
+SIGNUPS_HOUR, SIGNUPS_DAY = 5, 200
+SIGNUPS_BY_NETWORK, SIGNUPS_TODAY = RL.NewcomersPerNetwork(3600), RL.NewcomersPerNetwork(86400)
+SIGNUP_THROTTLED = ("أُنشئت حسابات كثيرة من شبكتك خلال ساعة. انتظر ساعة ثم حاول مجددًا، "
+                    "أو ادخل بحساب Google.")
+SIGNUP_CLOSED_TODAY = "بلغت الحسابات الجديدة حدّها لهذا اليوم. حاول غدًا، أو ادخل بحساب Google."
+
+
+async def _guarded_signup(scope, body, origin):
+    email = SigninGuard.email_key(body)
+    if not email:
+        return await ADMISSION.run(scope, _signup, body, origin=origin)   # refused there: no email
+    network, counted = ADMISSION.identity(scope), []
+    for counter, key, limit, code, words in (
+            (SIGNUPS_BY_NETWORK, network, RL.env_int("ACS_SIGNUPS_PER_NETWORK_HOUR", SIGNUPS_HOUR, minimum=1),
+             "ACS_SIGNUP_THROTTLED", SIGNUP_THROTTLED),
+            (SIGNUPS_TODAY, "all", RL.env_int("ACS_SIGNUPS_DAY", SIGNUPS_DAY, minimum=1),
+             "ACS_SIGNUP_DAY_FULL", SIGNUP_CLOSED_TODAY)):
+        answer = counter.take(key, email, limit)
+        if answer is None:
+            for before, at in counted:
+                before.give_back(at, email)
+            if counter is SIGNUPS_TODAY:
+                try:
+                    import acs_logging
+                    acs_logging.LOG.warn("ACS_ALERT signup_day_full", error_code=code)
+                    acs_logging.alert(code)
+                except Exception:   # an alert never breaks the refusal itself
+                    pass
+            return 429, {"ok": False, "error": {"code": code, "message": words}}
+        if answer == "new":
+            counted.append((counter, key))
+    status = 500
+    try:
+        status, payload = await ADMISSION.run(scope, _signup, body, origin=origin)
+        return status, payload
+    finally:
+        if status >= 400:           # no account was opened
+            for counter, key in counted:
+                counter.give_back(key, email)
+
+
 async def maybe_handle(scope, receive, send) -> bool:
     """Handle one ACS auth route and return True; otherwise return False."""
     if scope.get("type") != "http" or not matches(scope.get("path")):
@@ -1296,7 +1343,7 @@ async def maybe_handle(scope, receive, send) -> bool:
         token = _bearer(scope)
         origin = _request_origin(scope)
         if path == "/v1/auth/signup":
-            status, payload = await ADMISSION.run(scope, _signup, body, origin=origin)
+            status, payload = await _guarded_signup(scope, body, origin)
         elif path == "/v1/auth/signin":
             status, payload = await _guarded_signin(scope, body)
         elif path == "/v1/auth/refresh":

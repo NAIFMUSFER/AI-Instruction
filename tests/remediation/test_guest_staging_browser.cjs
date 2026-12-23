@@ -65,7 +65,20 @@ async function pieceMeshes(page){
    assert.equal(first.items,before.items,`${size.name}: the real pieces stand in for drawn shapes: the same ${before.items} items`);
    assert.ok(first.pieces>=4&&real.length>=4&&real.every(m=>m.marked&&m.count>0)&&real.some(m=>m.textured),`${size.name}: real pieces are drawn, textured and marked: ${JSON.stringify(real)}`);
    assert.ok(first.on&&first.items>100&&first.triangles>10000,`${size.name}: the example building is furnished: ${JSON.stringify(first)}`);
-   assert.ok(first.meshes<=90,`${size.name}: furniture is batched into few meshes: ${first.meshes}`);
+   // One mesh to a surface on each storey (its ceiling's apart), and the frame they cost. The woven,
+   // brass and framed surfaces took the example from 78 meshes to 119, and a furnished frame from
+   // 228 draw calls to 262 (measured on a phone's size, 23 Dec 2026).
+   const cost=await page.evaluate(async()=>{
+    const W=await import('/app/ui/workspace-ui-wiring.js'),{renderer}=await import('/app/render/scene.js');
+    let scene=Object.values(W.registry).flatMap(r=>r.meshes)[0];while(scene.parent)scene=scene.parent;
+    const names=[];scene.getObjectByName('PQ_GUEST_STAGING').traverse(o=>{if(o.isMesh&&!o.isInstancedMesh)names.push(o.name);});
+    const shadows=renderer.shadowMap.autoUpdate;renderer.shadowMap.autoUpdate=false;
+    renderer.render(scene,W.camera);const calls=renderer.info.render.calls;renderer.shadowMap.autoUpdate=shadows;
+    return {calls,twice:names.filter((n,i)=>names.indexOf(n)!==i)};
+   });
+   assert.deepEqual(cost.twice,[],`${size.name}: no surface is drawn in two meshes on a storey`);
+   assert.ok(first.meshes<=40*drawn.levels,`${size.name}: furniture is batched into few meshes: ${first.meshes} on ${drawn.levels} storeys`);
+   assert.ok(cost.calls>0&&cost.calls<=300,`${size.name}: a furnished frame stays light: ${cost.calls} draw calls`);
    assert.equal(first.scheme,'warm');
    assert.ok(drawn.inScene&&drawn.marked&&drawn.levels>=3&&drawn.shownLevels===drawn.levels,`${size.name}: staging stands in the scene, marked as presentation: ${JSON.stringify(drawn)}`);
    assert.ok(first.hidden>0&&drawn.objShown<drawn.objAll,`${size.name}: the design's own furniture is drawn once (${first.hidden} named, ${drawn.objShown} of ${drawn.objAll} boxes shown)`);

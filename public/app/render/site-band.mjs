@@ -108,45 +108,43 @@ function palmCrown() {
   });
 }
 
-// A small, deterministic olive canopy. The forks, shaded inner foliage
-// and sunlit tips share one vertex-coloured instanced mesh for every tree.
+// A small, deterministic canopy of leaves. Its forks, the shaded leaves within and the sunlit
+// ones at its edge share one vertex-coloured instanced mesh for every tree. A leaf is lit as the
+// crown is there, not as its own flat face: the crown reads as one soft mass, not as facets.
 function broadleaf(shrub=false){
-  const hull=new THREE.IcosahedronGeometry(1,0);
-  const points=hull.getAttribute('position');
-  const geometry=colouredShape(face=>{
-    const colours=shrub?['#49663b','#668048','#819850']:['#365339','#4d6b3f','#68834f','#849a58'];
-    const n=shrub?5:8;
-    for(let i=0;i<=n;i++){
-      const top=i===n,angle=i*2.4,radial=top?0:.48+(i%3)*.04;
-      const x=Math.cos(angle)*radial,z=Math.sin(angle)*radial;
-      const y=top?.36:-.28+(i%3)*.22;
-      const size=top?.55:.42-(i%2)*.04;
-      if(!shrub){
-        const branch=(at,k)=>{
-          const a=k*Math.PI*2/5,r=at?.028:.048;
-          return [at*x+r*Math.cos(a),-.72+at*(y+.72),at*z+r*Math.sin(a)];
-        };
-        for(let k=0;k<5;k++)face('#72503b',branch(0,k),branch(1,k),branch(1,k+1),branch(0,k+1));
-      }
-      const point=k=>{
-        const px=points.getX(k),py=points.getY(k),pz=points.getZ(k);
-        const r=size*(1+.12*Math.sin(13*px+4*py+2*pz+i));
-        return [x+r*px,y+r*py*1.15,z+r*pz];
-      };
-      for(let k=0;k<points.count;k+=3){
-        const a=point(k),b=point(k+1),c=point(k+2);
-        const shade=(a[1]+b[1]+c[1])/3+.12*Math.sin(k+i);
-        const tone=Math.max(0,Math.min(colours.length-1,Math.floor((shade+.65)*2.4)));
-        face(colours[tone],a,b,c);
-      }
+  const xyz=[],rgb=[],nrm=[],tint=new THREE.Color();let seed=shrub?7:3;
+  const R=()=>{seed=Math.imul(seed^seed>>>15,2246822519)+0x9E3779B9|0;return((seed^seed>>>13)>>>0)/4294967296;};
+  const face=(hex,n,...points)=>{tint.set(hex);for(const p of points){xyz.push(...p);nrm.push(...n);rgb.push(tint.r,tint.g,tint.b);}};
+  const colours=shrub?['#3f5c33','#57783f','#719048','#8ba457']:['#3c5a35','#557845','#719252','#92ab66'];
+  const lobes=(shrub?[[0,.02,0,.66],[.42,-.12,.18,.46],[-.38,-.1,.26,.48],[.05,-.14,-.44,.46]]:[[0,.3,0,.6],[.46,-.02,.12,.46],[-.42,.02,.24,.48],[.06,-.06,-.48,.46],[-.12,-.2,.46,.42],[.34,.22,-.3,.42]]);
+  if(!shrub)for(const [x,y,z] of lobes.slice(1))for(let k=0;k<4;k++){
+    const at=(t,j)=>{const a=j*Math.PI/2,r=t?.022:.046;return[t*x*.8+r*Math.cos(a),-.74+t*(y+.62),t*z*.8+r*Math.sin(a)];},a=(k+.5)*Math.PI/2;
+    face('#72503b',[Math.cos(a),0,Math.sin(a)],at(0,k),at(1,k),at(1,k+1),at(0,k),at(1,k+1),at(0,k+1));
+  }
+  const count=shrub?34:40;
+  lobes.forEach(([cx,cy,cz,size],i)=>{
+    for(let k=0;k<count;k++){
+      const v=1-2*(k+.5)/count,a=k*2.39996+i,h=Math.sqrt(1-v*v),n=[h*Math.cos(a),v,h*Math.sin(a)],r=size*(.8+R()*.26);
+      const p=[cx+n[0]*r,cy+n[1]*r*.86,cz+n[2]*r],turn=R()*6.28,s=(shrub?.16:.17)*(.75+R()*.5);
+      // the leaf spray: a kite, lying mostly along the crown with a little of its own lean
+      const u=[-Math.sin(a),0,Math.cos(a)],w=[-n[1]*Math.cos(a),h,-n[1]*Math.sin(a)],lean=(R()-.35)*.9;
+      const at=(x,y,o)=>[0,1,2].map(q=>p[q]+s*((x*Math.cos(turn)-y*Math.sin(turn))*u[q]+(x*Math.sin(turn)+y*Math.cos(turn))*w[q]+o*n[q]));
+      const lit=Math.max(0,Math.min(3,Math.floor((p[1]+.55)*1.9+R()*1.5))),m=[n[0]*.9,n[1]*.9+.35,n[2]*.9],q=Math.hypot(...m);
+      face(colours[lit],m.map(c=>c/q),at(-1.1,0,0),at(0,-.62,lean*.5),at(1.1,0,lean),at(-1.1,0,0),at(1.1,0,lean),at(0,.62,lean*.5));
     }
   });
-  hull.dispose();
+  const geometry=new THREE.BufferGeometry();
+  for(const[name,data]of[['position',xyz],['normal',nrm],['color',rgb]])geometry.setAttribute(name,new THREE.Float32BufferAttribute(data,3));
   return geometry;
 }
 
 /** The band itself: {group, counts, triangles, layout, dispose()}. ground: the ground's top
  *  (the viewer's ground plane), floor: the lowest storey's floor top. */
+// A leaf seen from behind is lit as from the front: light passes through it.
+function leafMaterial(material){
+  material.onBeforeCompile=shader=>{shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_begin>','float faceDirection=1.;vec3 normal=normalize(vNormal);vec3 nonPerturbedNormal=normal;');};
+  material.customProgramCacheKey=()=>'acs-leaf';return material;
+}
 export function createSiteBand(layout, {ground = -.1, floor = 0} = {}) {
   const root = new THREE.Group();
   root.name = 'PQ_SITE_BAND';
@@ -297,9 +295,9 @@ export function createSiteBand(layout, {ground = -.1, floor = 0} = {}) {
       const height=t.palm?t.h:t.h-t.crown*.62;
       return [t.x,ground+height/2,t.z,1,height,1];
     }));
-  if (trees.length) instances('leaf', broadleaf(), mat('leaf',{color:0xffffff,vertexColors:true}),
+  if (trees.length) instances('leaf', broadleaf(), leafMaterial(mat('leaf',{color:0xffffff,vertexColors:true,side:THREE.DoubleSide})),
     trees.map((t,i)=>[t.x,ground+t.h,t.z,t.crown,t.crown*.9,t.crown,i*2.4]));
-  if (layout.shrubs.length) instances('shrub', broadleaf(true), mat('shrub',{color:0xffffff,vertexColors:true}),
+  if (layout.shrubs.length) instances('shrub', broadleaf(true), leafMaterial(mat('shrub',{color:0xffffff,vertexColors:true,side:THREE.DoubleSide})),
     layout.shrubs.map((s,i)=>[s.x,ground+.3+s.r*.56,s.z,s.r,s.r*.8,s.r,i*2.4]));
   const counts = siteCounts(layout);
   root.userData.acs_site_band = {...counts, drawn: {...layout.drawn}, skipped: layout.skipped.slice(), triangles: Math.round(triangles)};

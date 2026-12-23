@@ -18,6 +18,7 @@ clear width per use. Before, the review held a room to a clear width alone
 import copy
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -94,6 +95,29 @@ class Table(unittest.TestCase):
                 if held:
                     self.assertGreaterEqual(min(w, d), held["min_width_m"], role)
                     self.assertGreaterEqual(w * d, held.get("min_area_m2") or 0, role)
+
+    def test_the_usual_sizes_the_designer_is_told_are_not_below_their_minimum(self):
+        """The villa sizes it starts from when the brief gives none (printed most often in Saudi
+        housing developments' own plans, 2026-12): a habit of the market, never under the clause."""
+        said = " ".join((ROOT / "acs_agent_designer.py").read_text(encoding="utf-8").split())
+        said = said[said.index("majlis 4.0 x 5.3 m"):said.index("A larger plot gives its extra area")]
+        rooms = {"majlis": "majlis", "dining": "dining", "living": "living", "kitchen": "kitchen", "main bedroom": "bedroom",
+                 "bedroom": "bedroom", "bathroom": "bathroom", "guest WC": "wc", "maid": "maid_room"}
+        read = {name.strip(): (float(w), float(d)) for name, w, d in re.findall(r"([A-Za-z ]+?) (\d\.\d+) x (\d\.\d+)", said)}
+        for name, role in rooms.items():
+            w, d = read[name]
+            held = A.minimum_of({"role": role})
+            self.assertGreaterEqual(min(w, d), held["min_width_m"], name)
+            self.assertGreaterEqual(w * d, held["min_area_m2"], name)
+        # The quick generator starts from the same sizes, so the two ways to a villa agree.
+        # The layout call of a house reads it; the openings call draws doors and windows only.
+        self.assertNotIn("4.0 x 5.3", G.OPENINGS_SYSTEM)
+        quick = " ".join(G.SINGLE_DWELLING_PLANNING.split())
+        quick = quick[quick.index("majlis 4.0 x 5.3 m"):quick.index("Spare area goes to")]
+        again = re.findall(r"([A-Za-z ]+?) (\d\.\d+) x (\d\.\d+)", quick)
+        self.assertEqual({name.strip() for name, _, _ in again}, set(rooms))
+        for name, w, d in again:
+            self.assertEqual((float(w), float(d)), read[name.strip()], name)
 
 
 class Review(unittest.TestCase):

@@ -12,6 +12,8 @@
 import * as THREE from 'three';
 import {footprint,openSurfaces,surfaceOverlap} from './staging-plan.mjs';
 import {modelFor,fitScale,plantScale,piecesFor,pendantGlobes} from './furniture-models.mjs';
+import {tonePattern,wovenPattern} from './surface-patterns.mjs';
+import {FITOUT_BUILD} from './interior-fitout.mjs';
 
 export const STAGING_VERSION='acs-staging/1';
 
@@ -25,10 +27,14 @@ function seeded(seed){let a=(seed>>>0)||1;return()=>{a=a+0x6D2B79F5|0;let t=Math
 
 // One interior scheme per building, so its rooms read as one home.
 const SCHEMES=[
-  {name:'warm',sofa:'#c9bca4',accents:['#c08152','#34312e','#a88f6f'],wood:'#8d5f3f',woodDark:'#4d3324',rug:'#d8cfbf',rugLine:'#8f8371',curtain:'#ece6da',bedding:'#efe9de',majlis:'#c4b69c',trim:'#a98c5f',cabinet:'#d3cabb',floor:'#b9ac9a'},
-  {name:'sand',sofa:'#b7a588',accents:['#a65f3e','#6f7b62','#c79a55'],wood:'#b58b5d',woodDark:'#65482f',rug:'#c8b598',rugLine:'#8c785c',curtain:'#e6dfd0',bedding:'#e9e2d5',majlis:'#7a2f2b',trim:'#c9a45c',cabinet:'#c9bda8'},
-  {name:'sage',sofa:'#a7ad98',accents:['#5d6f56','#c59b62','#a8644a'],wood:'#c1a077',woodDark:'#584535',rug:'#bcc2ad',rugLine:'#6c7a60',curtain:'#e8e6da',bedding:'#eae8de',majlis:'#3f5a4c',trim:'#d0b274',cabinet:'#b5bda8'},
-  {name:'slate',sofa:'#96a0a9',accents:['#34516c','#bd8848','#7c8a93'],wood:'#aa8662',woodDark:'#47392f',rug:'#a8b2ba',rugLine:'#586673',curtain:'#e6e8e9',bedding:'#e9eaea',majlis:'#33485f',trim:'#c9ab6c',cabinet:'#aeb8c0'},
+  {name:'warm',sofa:'#c9bca4',accents:['#c08152','#34312e','#a88f6f'],wood:'#8d5f3f',woodDark:'#4d3324',rug:'#d8cfbf',rugLine:'#8f8371',curtain:'#ece6da',bedding:'#efe9de',majlis:'#c4b69c',trim:'#a98c5f',cabinet:'#d3cabb',floor:'#b9ac9a',
+    ink:{ground:'#6b2a22',line:'#e6d3ab',deep:'#2f2622',warm:'#c08a4a',light:'#efe4cd',calm:'#d5c8b2',calmLine:'#a48f70'}},
+  {name:'sand',sofa:'#b7a588',accents:['#a65f3e','#6f7b62','#c79a55'],wood:'#b58b5d',woodDark:'#65482f',rug:'#c8b598',rugLine:'#8c785c',curtain:'#e6dfd0',bedding:'#e9e2d5',majlis:'#7a2f2b',trim:'#c9a45c',cabinet:'#c9bda8',
+    ink:{ground:'#742c22',line:'#ead7ae',deep:'#2b2320',warm:'#c9953f',light:'#f0e5cf',calm:'#cbb797',calmLine:'#94785a'}},
+  {name:'sage',sofa:'#a7ad98',accents:['#5d6f56','#c59b62','#a8644a'],wood:'#c1a077',woodDark:'#584535',rug:'#bcc2ad',rugLine:'#6c7a60',curtain:'#e8e6da',bedding:'#eae8de',majlis:'#3f5a4c',trim:'#d0b274',cabinet:'#b5bda8',
+    ink:{ground:'#3f5a4a',line:'#e3dcb6',deep:'#25302a',warm:'#b9824a',light:'#ece8d4',calm:'#bdc4ae',calmLine:'#7d8b70'}},
+  {name:'slate',sofa:'#96a0a9',accents:['#34516c','#bd8848','#7c8a93'],wood:'#aa8662',woodDark:'#47392f',rug:'#a8b2ba',rugLine:'#586673',curtain:'#e6e8e9',bedding:'#e9eaea',majlis:'#33485f',trim:'#c9ab6c',cabinet:'#aeb8c0',
+    ink:{ground:'#2f4763',line:'#dfe0d2',deep:'#1d2733',warm:'#b98546',light:'#eceae0',calm:'#a9b4bd',calmLine:'#66788a'}},
 ];
 const COMMON={white:'#f3f1ec',paint:'#ecebe6',stone:'#e2dfd8',stoneDark:'#4a4a4c',steel:'#b9bcc0',chrome:'#d4d7da',black:'#232325',ceramic:'#f6f6f4',
   ceil:'#f3f0ea',ceilRecess:'#dcd5c9',floor:'#bdb3a4',glass:'#cfe3ea',mirror:'#dfe8ec',screen:'#111316',light:'#fff4dc',lightOff:'#e9e4d8',water:'#9fcbd6',terracotta:'#b46b47',basket:'#b9976a',
@@ -41,7 +47,7 @@ function palette(scheme,rng){
   const pick=list=>list[Math.floor(rng()*list.length)%list.length],accent=rgb(pick(scheme.accents)),sofa=rgb(scheme.sofa),C={};
   for(const[k,v]of Object.entries(COMMON))if(typeof v==='string')C[k]=rgb(v);
   return Object.assign(C,{sofa,accent,accentSoft:mix(accent,sofa,.45),cushion:rgb(pick(scheme.accents)),wood:rgb(scheme.wood),woodDark:rgb(scheme.woodDark),
-    rug:rgb(scheme.rug),rugLine:rgb(scheme.rugLine),curtain:rgb(scheme.curtain),cabinet:rgb(scheme.cabinet),bedding:rgb(scheme.bedding),majlis:rgb(scheme.majlis),trim:rgb(scheme.trim),floor:rgb(scheme.floor||COMMON.floor),
+    rug:rgb(scheme.rug),rugLine:rgb(scheme.rugLine),curtain:rgb(scheme.curtain),cabinet:rgb(scheme.cabinet),bedding:rgb(scheme.bedding),majlis:rgb(scheme.majlis),trim:rgb(scheme.trim),floor:rgb(scheme.floor||COMMON.floor),inkDeep:rgb(scheme.ink.deep),inkWarm:rgb(scheme.ink.warm),inkLight:rgb(scheme.ink.light),
     toys:COMMON.toys.map(rgb),leaf:()=>rgb(pick(COMMON.leaf)),book:()=>rgb(pick(COMMON.book)),cloth:()=>rgb(pick(COMMON.cloth)),pot:()=>rgb(pick(['#e8e3d9','#3b3b3d','#b46b47','#cfc6b6']))});
 }
 
@@ -49,8 +55,15 @@ function palette(scheme,rng){
 const TEMPLATES=new Map();
 function template(key,make){
   let t=TEMPLATES.get(key);
-  if(!t){const g=make();t={p:Array.from(g.attributes.position.array),n:Array.from(g.attributes.normal.array),i:Array.from(g.index.array)};g.dispose();TEMPLATES.set(key,t);}
+  if(!t){const g=make();t={p:Array.from(g.attributes.position.array),n:Array.from(g.attributes.normal.array),i:Array.from(g.index.array),u:Array.from(g.attributes.uv.array),a:axes(key,g)};g.dispose();TEMPLATES.set(key,t);}
   return t;
+}
+// The face each vertex of a shape belongs to: 0, 1, 2 (across x, y, z of a box) or 3 (a turned
+// side, laid out round the shape by its own coordinates).
+function axes(key,g){
+  const n=g.attributes.position.count;
+  if(g.type==='BoxGeometry')return Array.from({length:n},(_,k)=>Math.floor(k/(n/6))>>1);
+  return Array.from({length:n},(_,k)=>key.startsWith('cyl')&&Math.abs(g.attributes.normal.getY(k))>.99?1:3);
 }
 // A box with rounded edges: a 3x3x3 box whose inner grid lines sit one radius in from each
 // face and whose edge and corner points are pulled onto the round, with normals to match.
@@ -61,20 +74,30 @@ function roundBox(w,h,d,r){
     const l=Math.hypot(dl[0],dl[1],dl[2])||1;
     for(let k=0;k<3;k++){nor[i+k]=dl[k]/l;p[i+k]=c[k]+nor[i+k]*r;}
   }
-  return{p,n:nor,i:t.i};
+  return{p,n:nor,i:t.i,u:t.u,a:t.a,s:[w,h,d]};
 }
 
-class Bin{constructor(){this.pos=[];this.nor=[];this.col=[];this.idx=[];}}
+class Bin{constructor(){this.pos=[];this.nor=[];this.col=[];this.uv=[];this.idx=[];}}
+// Surfaces whose pattern is one picture to a face (a carton); every other is laid out in metres.
+const FACE_FIT=new Set(['carton','sadu']);
 class Batch{
   constructor(){this.bins=new Map();}
   bin(key){let b=this.bins.get(key);if(!b){b=new Bin();this.bins.set(key,b);}return b;}
-  emit(key,t,m,nm,col){
-    const bin=this.bin(key),base=bin.pos.length/3,e=m.elements,k=nm.elements,p=t.p,n=t.n;
+  emit(key,t,m,nm,col,sx=1,sy=1,sz=1,shift=0){
+    const bin=this.bin(key),base=bin.pos.length/3,e=m.elements,k=nm.elements,p=t.p,n=t.n,fit=FACE_FIT.has(key),turn=6.2832*Math.max(sx,sz),dx=sx*(t.s?t.s[0]:1),dy=sy*(t.s?t.s[1]:1),dz=sz*(t.s?t.s[2]:1);
     for(let i=0;i<p.length;i+=3){
       const x=p[i],y=p[i+1],z=p[i+2],a=n[i],b=n[i+1],c=n[i+2];
       bin.pos.push(e[0]*x+e[4]*y+e[8]*z+e[12],e[1]*x+e[5]*y+e[9]*z+e[13],e[2]*x+e[6]*y+e[10]*z+e[14]);
       const nx=k[0]*a+k[3]*b+k[6]*c,ny=k[1]*a+k[4]*b+k[7]*c,nz=k[2]*a+k[5]*b+k[8]*c,l=Math.hypot(nx,ny,nz)||1;
       bin.nor.push(nx/l,ny/l,nz/l);bin.col.push(col[0],col[1],col[2]);
+      const v=i/3,axis=t.a[v];
+      if(axis===3)bin.uv.push(t.u[2*v]*(fit?1:turn),t.u[2*v+1]*(fit?1:sy));
+      else{
+        const a=axis===0?z*sz:x*sx,b=axis===1?z*sz:y*sy,wide=axis===0?dz:dx,high=axis===1?dz:dy;
+        if(fit)bin.uv.push(a/wide+.5,b/high+.5);
+        // the grain runs along the longer side of the face
+        else if(wide>=high)bin.uv.push(a+shift,b+shift*.7);else bin.uv.push(b+shift,a+shift*.7);
+      }
     }
     for(let i=0;i<t.i.length;i++)bin.idx.push(base+t.i[i]);
   }
@@ -84,19 +107,19 @@ class Batch{
   fan(key,x,y,z,r,col,seg=20,clip=null){
     const bin=this.bin(key),base=bin.pos.length/3;
     const inside=clip&&x>clip[0]&&x<clip[2]&&z>clip[1]&&z<clip[3];
-    bin.pos.push(x,y,z);bin.nor.push(0,1,0);bin.col.push(col[0],col[1],col[2]);
+    bin.pos.push(x,y,z);bin.nor.push(0,1,0);bin.col.push(col[0],col[1],col[2]);bin.uv.push(0,0);
     for(let i=0;i<seg;i++){
       const a=i/seg*Math.PI*2,c=Math.cos(a),s=Math.sin(a);
       // along each spoke, as far as the floor goes
       const t=inside?Math.min(r,c>0?(clip[2]-x)/c:c<0?(clip[0]-x)/c:r,s>0?(clip[3]-z)/s:s<0?(clip[1]-z)/s:r):r;
-      bin.pos.push(x+c*t,y,z+s*t);bin.nor.push(0,1,0);bin.col.push(0,0,0);
+      bin.pos.push(x+c*t,y,z+s*t);bin.nor.push(0,1,0);bin.col.push(0,0,0);bin.uv.push(0,0);
     }
     for(let i=0;i<seg;i++)bin.idx.push(base,base+1+(i+1)%seg,base+1+i);
   }
   // A quad that fades from one colour (edge a-b) to another (edge d-c): a wash of light.
-  quad(key,a,b,c,d,near,far,ny=-1){
+  quad(key,a,b,c,d,near,far,ny=-1,uv=null){
     const bin=this.bin(key),base=bin.pos.length/3;
-    for(const[v,col]of[[a,near],[b,near],[c,far],[d,far]]){bin.pos.push(v[0],v[1],v[2]);bin.nor.push(0,ny,0);bin.col.push(col[0],col[1],col[2]);}
+    for(const[k,[v,col]]of[[a,near],[b,near],[c,far],[d,far]].entries()){bin.pos.push(v[0],v[1],v[2]);bin.nor.push(0,ny,0);bin.col.push(col[0],col[1],col[2]);bin.uv.push(uv?uv[k][0]:0,uv?uv[k][1]:0);}
     bin.idx.push(base,base+1,base+2,base,base+2,base+3);
   }
   meshes(materials,name,mark){
@@ -107,6 +130,7 @@ class Batch{
       g.setAttribute('position',new THREE.Float32BufferAttribute(bin.pos,3));
       g.setAttribute('normal',new THREE.Float32BufferAttribute(bin.nor,3));
       g.setAttribute('color',new THREE.Float32BufferAttribute(bin.col,3));
+      if(materials[key].map)g.setAttribute('uv',new THREE.Float32BufferAttribute(bin.uv,2));
       g.setIndex(count>65535?new THREE.Uint32BufferAttribute(bin.idx,1):new THREE.Uint16BufferAttribute(bin.idx,1));
       g.computeBoundingSphere();g.computeBoundingBox();
       const mesh=new THREE.Mesh(g,materials[key]);mesh.name=`${name}|${key}`;
@@ -119,8 +143,9 @@ class Batch{
     return out;
   }
 }
-const NO_CAST=new Set(['glass','glow','pool','rug','wash','floor','ceil']),NO_RECEIVE=new Set(['glow','pool','wash']);
+const NO_CAST=new Set(['glass','glow','pool','rug','wash','floor','ceil','field','calm','border','quiet','sheer']),NO_RECEIVE=new Set(['glow','pool','wash']);
 
+const ONE=[1,1,1];
 // Scratch values are made with the first pen: loading this module builds no three.js object.
 let _m,_q,_e,_v,_s,_n;
 function scratch(){if(_m)return;_m=new THREE.Matrix4();_q=new THREE.Quaternion();_e=new THREE.Euler();_v=new THREE.Vector3();_s=new THREE.Vector3();_n=new THREE.Matrix3();}
@@ -132,7 +157,24 @@ class Pen{
   part(key,col,t,cx,cy,cz,sx,sy,sz,o){
     _e.set(o?.rx||0,o?.ry||0,o?.rz||0,'YXZ');_q.setFromEuler(_e);
     _m.compose(_v.set(cx,cy,cz),_q,_s.set(sx,sy,sz)).premultiply(this.base);_n.getNormalMatrix(_m);
-    this.batch.emit(key,t,_m,_n,col);
+    // each piece takes its own part of the pattern, so neighbours never repeat in step
+    this.batch.emit(key,t,_m,_n,col,sx,sy,sz,((cx*7.3+cy*3.1+cz*5.7)%1+1)%1);
+  }
+  // A ring lying level (a lamp's hoop), and a gathered cloth hanging in folds.
+  ring(key,col,cx,cy,cz,r,tube,o){
+    const k=Math.round(tube/r*200)/200||.005,fine=this.fine;this.part(key,col,template(`ring:${k}:${fine}`,()=>new THREE.TorusGeometry(1,k,fine?8:5,fine?40:18).rotateX(Math.PI/2)),cx,cy,cz,r,r,r,o);
+  }
+  drape(key,col,cx,y0,cz,w,h,depth,folds,o){
+    const n=this.fine?folds*6:folds*3;
+    this.part(key,col,template(`drape:${folds}:${n}`,()=>{
+      const g=new THREE.PlaneGeometry(1,1,n,1),p=g.attributes.position;
+      for(let k=0;k<p.count;k++){const x=p.getX(k)+.5;p.setZ(k,.5*Math.sin(x*folds*6.2832)+.12*Math.sin(x*folds*2.7+1.3));}
+      g.computeVertexNormals();return g;}),cx,y0+h/2,cz,w,h,depth,o);
+  }
+  // A woven panel lying level, x0..x1 by z0..z1: the pattern's own repeats, whole ones, across it.
+  woven(key,x0,z0,x1,z1,y,ru,rv,turn=false){
+    const v=(x,z)=>_v.set(x,y,z).applyMatrix4(this.base).toArray(),w=x1-x0,d=z1-z0,U=Math.max(1,Math.round((turn?d:w)/ru)),V=rv?Math.max(1,Math.round((turn?w:d)/rv)):1;
+    this.batch.quad(key,v(x0,z1),v(x1,z1),v(x1,z0),v(x0,z0),ONE,ONE,1,turn?[[0,0],[0,V],[U,V],[U,0]]:[[0,0],[U,0],[U,V],[0,V]]);
   }
   box(key,col,cx,y0,cz,sx,h,sz,o){this.part(key,col,template('box',()=>new THREE.BoxGeometry(1,1,1)),cx,y0+h/2,cz,sx,h,sz,o);}
   rbox(key,col,cx,y0,cz,sx,h,sz,r,o){
@@ -307,6 +349,14 @@ const BUILD={
       for(let a=0;a<nx;a++)for(let b=0;b<nz;b++)P.box('rug',mix(C.toys[(a+b)%4],C.white,.35),-w/2+(a+.5)*w/nx,.004,-d/2+(b+.5)*d/nz,w/nx-.01,.03,d/nz-.01);
       return;
     }
+    if(C.woven&&Math.min(w,d)>1.1){
+      // a knotted carpet: its field in whole repeats, a running border round it, a bound edge
+      const b=Math.min(.34,Math.min(w,d)*.13),hw=w/2-.02,hd=d/2-.02,y=.0275,rich=i.tone==='accent',edge=rich?'border':'quiet';
+      P.rbox('rug',rich?C.inkDeep:C.rugLine,0,.004,0,w,.022,d,.006);
+      P.woven(rich?'field':'calm',-hw+b,-hd+b,hw-b,hd-b,y,.72,.72);
+      for(const s of[-1,1]){P.woven(edge,-hw,s>0?hd-b:-hd,hw,s>0?hd:-hd+b,y,.42);P.woven(edge,s>0?hw-b:-hw,-hd+b,s>0?hw:-hw+b,hd-b,y,.42,0,true);}
+      return;
+    }
     const field=i.tone==='accent'?mix(C.rug,C.accent,.22):C.rug;
     P.rbox('rug',C.rugLine,0,.004,0,w,.014,d,.006);P.box('rug',field,0,.018,0,w-.22,.004,d-.22);
     if(P.fine&&Math.min(w,d)>1.6){P.box('rug',C.rugLine,0,.022,0,w-.5,.003,d-.5);P.box('rug',field,0,.025,0,w-.56,.003,d-.56);}
@@ -359,18 +409,21 @@ const BUILD={
   majlis(P,i,C){
     // floor seating round the wall: a low base, back cushions, an armrest between seats
     const w=i.w,d=i.d,z0=-d/2,n=Math.max(1,Math.round(w/.85)),sw=w/n;
-    P.rbox('fabric',C.majlis,0,0,.02,w,.3,d-.04,.05);P.box('fabric',C.trim,0,.1,d/2-.018,w-.04,.035,.006);P.box('fabric',C.trim,0,.21,d/2-.018,w-.04,.012,.006);
+    P.rbox('fabric',C.majlis,0,0,.02,w,.3,d-.04,.05);
+    if(C.woven){const m=Math.max(1,Math.round((w-.08)/.36)),bw=(w-.08)/m;for(let k=0;k<m;k++)P.box('sadu',ONE,-w/2+.04+bw*(k+.5),.07,d/2-.019,bw,.17,.008);}
+    else{P.box('fabric',C.trim,0,.1,d/2-.018,w-.04,.035,.006);P.box('fabric',C.trim,0,.21,d/2-.018,w-.04,.012,.006);}
     P.rbox('fabric',mul(C.majlis,1.12),0,.3,.08,w-.03,.06,d-.2,.025);
     for(let k=0;k<n;k++){const x=-w/2+sw*(k+.5);P.rbox('fabric',C.majlis,x,.34,z0+.14,sw-.03,.44,.18,.07,{rx:-.14});
       // Woven band and lozenge, kept inside the seat footprint at both detail levels.
-      if(sw>.38&&d>.35){
+      if(C.woven){if(sw>.38)P.rbox('sadu',ONE,x+(k%2?.05:-.05),.4,z0+.33,Math.min(.44,sw-.2),.34,.11,.045,{rx:-.26,ry:k%2?-.1:.1});}
+      else if(sw>.38&&d>.35){
         P.box('fabric',C.trim,x,.538,z0+.235,sw-.13,.028,.012,{rx:-.14});
         P.box('fabric',C.trim,x,.493,z0+.241,.115,.115,.012,{rx:-.14,rz:Math.PI/4});
         P.box('fabric',C.majlis,x,.52,z0+.249,.06,.06,.012,{rx:-.14,rz:Math.PI/4});
       }
     }
     for(let k=1;k<n;k+=2)P.rbox('fabric',mul(C.majlis,.9),-w/2+sw*k,.36,.02,.2,.2,d-.3,.07);
-    if(w>1&&d>.6)for(const sx of[-1,1])P.rbox('fabric',C.trim,sx*(w/2-.3),.4,z0+.36,.36,.34,.1,.04,{rx:-.3});
+    if(w>1&&d>.6&&!C.woven)for(const sx of[-1,1])P.rbox('fabric',C.trim,sx*(w/2-.3),.4,z0+.36,.36,.34,.1,.04,{rx:-.3});
   },
   dining_table(P,i,C,R){
     const w=i.w,d=i.d,h=i.h||.76;
@@ -580,7 +633,7 @@ const BUILD={
     P.cyl('metal',C.black,0,top+.03-(w+.9)/2,.03,.012,.012,w+.9,6,{rz:Math.PI/2});
     for(const[side,drop]of[[-1,i.left],[1,i.right]]){
       if(drop==null)continue;const cx=sg*side*(w/2+.16),h=top+.02-drop;
-      for(let k=0;k<6;k++)P.box('fabric',k%2?C.curtain:mul(C.curtain,.9),cx+(k-2.5)*pw/6,drop,(k%2?.045:.015),pw/6+.006,h,.035);
+      P.drape('cloth',C.curtain,cx,drop,.045,pw,h,.06,5);
     }
   },
   lounger(P,i,C){
@@ -598,6 +651,7 @@ const BUILD={
   },
 };
 BUILD.armchair=BUILD.sofa;
+Object.assign(BUILD,FITOUT_BUILD);
 
 // ----------------------------------------------------- halls and public rooms ----
 // A pallet with its goods, from the floor: cartons, a wrapped block, sacks or drums.
@@ -607,11 +661,11 @@ function palletGoods(P,C,R,cx,y,cz,w,d,gh,type){
   else P.box('wood',mul(C.pallet,.82),cx,y+.03,cz,w-.04,.08,d-.04);
   P.box('wood',C.pallet,cx,y+.11,cz,w,.03,d);
   const y0=y+.14,top=Math.max(.2,gh-.14);
-  if(type===1||!P.fine){P.box('paint',mix(C.carton,C.film,.55),cx,y0,cz,w-.04,top,d-.04);return;}
+  if(type===1||!P.fine){P.box('carton',mix(C.carton,C.film,.55),cx,y0,cz,w-.04,top,d-.04);return;}
   if(type===3&&top>.8){for(const sx of[-1,1])for(const sz of[-1,1])P.cyl('paint',sx*sz>0?C.rackBlue:mul(C.rackBlue,.8),cx+sx*w/4,y0,cz+sz*d/4,Math.min(w,d)/4-.02,Math.min(w,d)/4-.02,.88,10);return;}
   if(type===2){const n=Math.max(1,Math.floor(top/.2));for(let k=0;k<n;k++)for(const s of[-1,1])P.rbox('fabric',mul(C.film,.88-k%2*.06),cx+s*w/4,y0+k*.2,cz,w/2-.03,.19,d-.08,.06);return;}
   const n=Math.max(1,Math.floor(top/.4));
-  for(let k=0;k<n;k++)for(const sx of[-1,1])for(const sz of[-1,1])P.box('paint',mul(C.carton,.9+R()*.14),cx+sx*w/4,y0+k*.4,cz+sz*d/4,w/2-.03,.39,d/2-.03);
+  for(let k=0;k<n;k++)for(const sx of[-1,1])for(const sz of[-1,1])P.box('carton',mul(C.carton,.9+R()*.14),cx+sx*w/4,y0+k*.4,cz+sz*d/4,w/2-.03,.39,d/2-.03);
 }
 function wheel(P,C,x,y,z,r,t){P.cyl('fabric',C.tire,x,y-t/2,z,r,r,t,12,{rz:Math.PI/2});}
 Object.assign(BUILD,{
@@ -650,7 +704,7 @@ Object.assign(BUILD,{
         if(R()>.82)continue;const y=L?L*step:0,gh=Math.min(step-.22,1.35)*(.75+R()*.25);
         const cx=-w/2+(k+.5)*bw;
         if(P.fine){for(const s of[-1,1])palletGoods(P,C,R,cx+s*bw/4,y,zc,bw/2-.12,dd-.1,gh,R()<.6?1:0);}
-        else P.box('paint',mix(C.carton,C.film,.5),cx,y,zc,bw-.22,gh,dd-.1);
+        else P.box('carton',mix(C.carton,C.film,.5),cx,y,zc,bw-.22,gh,dd-.1);
       }
     }
   },
@@ -661,33 +715,33 @@ Object.assign(BUILD,{
       for(let k=0;k<=n;k++)for(const s of[-1,1])P.box('metal',C.steelDark,-w/2+k*bw,0,zc+s*(dd/2-.02),.04,h,.04);
       for(let L=0;L<lv;L++)P.box('metal',C.steel,0,.08+L*step,zc,w,.025,dd);
       for(let k=0;k<n;k++)for(let L=0;L<lv;L++){if(R()>.7)continue;const bwid=bw*(.35+R()*.5);
-        P.box('paint',mul(C.carton,.88+R()*.16),-w/2+(k+.5)*bw+(R()-.5)*(bw-bwid)*.8,.105+L*step,zc,bwid,Math.min(step-.08,.18+R()*.22),dd-.06);}
+        P.box('carton',mul(C.carton,.88+R()*.16),-w/2+(k+.5)*bw+(R()-.5)*(bw-bwid)*.8,.105+L*step,zc,bwid,Math.min(step-.08,.18+R()*.22),dd-.06);}
     }
   },
   pick_cart(P,i,C,R){
     const w=i.w,d=i.d;for(const sx of[-1,1])for(const sz of[-1,1]){P.box('metal',C.steelDark,sx*(w/2-.03),.12,sz*(d/2-.03),.03,.9,.03);P.cyl('fabric',C.tire,sx*(w/2-.06),0,sz*(d/2-.08),.05,.05,.1,8);}
     for(const y of[.18,.6,.98])P.box('metal',C.steel,0,y,0,w,.03,d);P.box('metal',C.hazard,0,1.02,-d/2-.02,w,.03,.03);
-    for(let k=0;k<3;k++)P.box('paint',mul(C.carton,.9+R()*.15),(R()-.5)*.2,.21+(k%2)*.42,(k-1)*.3,.34,.22,.28);
+    for(let k=0;k<3;k++)P.box('carton',mul(C.carton,.9+R()*.15),(R()-.5)*.2,.21+(k%2)*.42,(k-1)*.3,.34,.22,.28);
   },
   packing_table(P,i,C,R){
     const w=i.w,d=i.d,h=i.h||.9;legs(P,'metal',C.steelDark,w,d,h-.04,.05,.04);P.box('wood',mix(C.wood,C.white,.4),0,h-.04,0,w,.04,d);
     P.box('metal',C.steelDark,0,.2,0,w-.1,.02,d-.1);for(const sx of[-1,1])P.box('metal',C.steelDark,sx*(w/2-.05),h,-d/2+.06,.04,.6,.04);
     P.box('metal',C.steel,0,h+.55,-d/2+.12,w,.025,.25);P.box('screen',C.black,-w/4,h+.02,-d/2+.2,.5,.32,.02);
     if(!i.inspect)P.box('paint',C.white,w/2-.25,h,-d/2+.22,.28,.16,.3);
-    for(let k=0;k<2;k++)P.box('paint',mul(C.carton,.9+R()*.12),-w/2+.3+k*.4,h,.1,.32,.22+k*.06,.3);
-    P.box('paint',mul(C.carton,.95),0,.22,0,w*.6,.3,d*.6);
+    for(let k=0;k<2;k++)P.box('carton',mul(C.carton,.9+R()*.12),-w/2+.3+k*.4,h,.1,.32,.22+k*.06,.3);
+    P.box('carton',mul(C.carton,.95),0,.22,0,w*.6,.3,d*.6);
   },
   sort_table(P,i,C,R){
     const w=i.w,d=i.d,h=i.h||.85;legs(P,'metal',C.steelDark,w,d,h-.05,.05,.05);P.box('metal',C.steel,0,h-.05,0,w,.05,d);
     for(const s of[-1,1])P.box('metal',C.steelDark,0,h,s*(d/2-.02),w,.12,.03);
-    for(let k=0;k<4;k++)P.box('paint',mul(C.carton,.88+R()*.18),-w/2+.35+k*.5,h,(R()-.5)*.3,.3,.15+R()*.15,.3);
+    for(let k=0;k<4;k++)P.box('carton',mul(C.carton,.88+R()*.18),-w/2+.35+k*.5,h,(R()-.5)*.3,.3,.15+R()*.15,.3);
   },
   roll_cage(P,i,C,R){
     const w=i.w,d=i.d,h=i.h||1.7;
     for(const sx of[-1,1])for(const sz of[-1,1])P.box('metal',C.steel,sx*(w/2-.02),.1,sz*(d/2-.02),.03,h-.1,.03);
     for(const y of[.1,.75])P.box('metal',C.steel,0,y,0,w,.03,d);for(const sx of[-1,1])P.box('metal',C.steel,sx*(w/2-.02),.4,0,.01,h-.5,d-.04);
     P.box('metal',C.steel,0,.4,-d/2+.02,w-.04,h-.5,.01);
-    for(let k=0;k<2;k++)if(R()<.8)P.box('paint',mul(C.carton,.9+R()*.12),0,.13+k*.65,0,w-.12,.4+R()*.15,d-.12);
+    for(let k=0;k<2;k++)if(R()<.8)P.box('carton',mul(C.carton,.9+R()*.12),0,.13+k*.65,0,w-.12,.4+R()*.15,d-.12);
   },
   charger(P,i,C){
     const w=i.w,d=i.d;P.box('paint',C.film,0,.5,0,w,.8,d);P.box('screen',C.screen,0,1.1,d/2+.002,.2,.1,.004);P.box('glow',[.2,.8,.35],w/2-.1,1.18,d/2+.004,.04,.04,.004);
@@ -789,19 +843,34 @@ Object.assign(BUILD,{
 });
 
 // -------------------------------------------------------------- materials ----
-function makeMaterials(clippingPlanes){
+// Patterned surfaces and the metres one repeat covers; the bump is a height in the same image.
+const TONES={cloth:['cloth',.3,1.1],fabric:['cloth',.3,1.1],rug:['cloth',.22,2],wood:['wood',1.1,.7],stone:['stone',1.6,0],floor:['stone',2.4,0],carton:['carton',1,.8]};
+const WEAVES=['field','calm','border','quiet','sadu'];
+const repeated=(texture,metres)=>{const t=texture.clone();t.repeat.set(1/metres,1/metres);t.needsUpdate=true;return t;};
+function makeMaterials(clippingPlanes,scheme){
   const clip=clippingPlanes?{clippingPlanes,clipShadows:true}:{};
   const std=o=>new THREE.MeshStandardMaterial({vertexColors:true,metalness:0,...clip,...o});
   const m={
-    fabric:std({roughness:.96}),rug:std({roughness:1}),wood:std({roughness:.6}),paint:std({roughness:.52}),leaf:std({roughness:.82}),
+    cloth:std({roughness:.96,side:THREE.DoubleSide}),fabric:std({roughness:.96}),rug:std({roughness:1}),wood:std({roughness:.6}),paint:std({roughness:.52}),leaf:std({roughness:.82}),
     stone:std({roughness:.32}),ceramic:std({roughness:.18}),metal:std({roughness:.42,metalness:.55}),chrome:std({roughness:.2,metalness:.7}),
     screen:std({roughness:.14,metalness:.15}),mirror:std({roughness:.12,metalness:.18}),
     glass:std({roughness:.06,transparent:true,opacity:.24,depthWrite:false}),
     floor:std({roughness:.3}),ceil:std({roughness:.9,emissive:0xf2ede4,emissiveIntensity:.5}),
+    carton:std({roughness:.88}),brass:std({roughness:.3,metalness:.82}),
+    sheer:std({roughness:.95,transparent:true,opacity:.55,depthWrite:false,side:THREE.DoubleSide}),
     glow:new THREE.MeshBasicMaterial({vertexColors:true,...clip}),
     wash:new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:.6,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,...clip}),
     pool:new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending,...clip}),
   };
+  for(const[key,[name,metres,bump]]of Object.entries(TONES)){
+    const tone=tonePattern(name);if(!tone)continue;
+    m[key].map=repeated(tone.map,metres);if(bump){m[key].bumpMap=repeated(tone.bumpMap,metres);m[key].bumpScale=bump;}
+  }
+  for(const name of WEAVES){
+    const map=wovenPattern(name,scheme.name,scheme.ink);if(!map)continue;
+    m[name]=std({roughness:1});m[name].map=name==='sadu'?repeated(map,.5):map;
+    if(name==='sadu')m[name].map.repeat.set(1/.42,1/.42);
+  }
   for(const[key,mat]of Object.entries(m)){mat.name='PQ_STAGING_'+key;mat.userData.presentationOnly=true;}
   return m;
 }
@@ -848,12 +917,12 @@ function placePiece(P,item,C,piece,record){
 // within the set's triangle budget at its detail (piecesFor), whatever the Map holds.
 export function createStaging(plan,{seed=1,detail=1,clippingPlanes=null,name='PQ_STAGING',scheme:schemeName='warm',models=null}={}){
   const mark=o=>{o.userData.presentationOnly=true;o.userData.presentation_context=true;o.userData.staging=true;return o;};
-  const materials=makeMaterials(clippingPlanes),group=mark(new THREE.Group());group.name=name;
-  const scheme=SCHEMES.find(s=>s.name===schemeName)||SCHEMES[0],colliders=[],levels=new Map();
+  const scheme=SCHEMES.find(s=>s.name===schemeName)||SCHEMES[0],materials=makeMaterials(clippingPlanes,scheme),group=mark(new THREE.Group());group.name=name;
+  const colliders=[],levels=new Map();
   const stats={items:0,triangles:0,meshes:0,skipped:{},pieces:0};
   const chosen=models&&models.size?piecesFor(plan,Object.fromEntries([...models].map(([n,p])=>[n,p.triangles])),detail):new Set();
   const usePieces=chosen.size>0,placed=new Map(),pieceMaterials=new Map(),glowing=[];
-  const colours=rng=>{const C=palette(scheme,rng);C.shade=mul(C.paint,.42);C.office=rgb('#3a3d42');return C;};
+  const colours=rng=>{const C=palette(scheme,rng);C.shade=mul(C.paint,.42);C.office=rgb('#3a3d42');C.woven=!!materials.sadu;return C;};
   const levelGroup=(key,elevation)=>{
     let l=levels.get(key);
     if(!l){const g=mark(new THREE.Group());g.name=`${name}|${key}`;g.userData.floor=key;g.userData.elevation=elevation;l={group:g,floor:new Batch(),ceiling:new Batch()};
@@ -924,11 +993,19 @@ export function createStaging(plan,{seed=1,detail=1,clippingPlanes=null,name='PQ
     return m;
   }
   const lightOff=rgb(COMMON.lightOff),lightOn=rgb(COMMON.light);
-  let night=0,pools=false;
+  let night=0,pools=false;const kits=[];
   const api={
     version:STAGING_VERSION,group,materials,colliders,stats,scheme:scheme.name,
     bedNote:plan?.rooms?.some(r=>r.bedShortfall)?
       'تعذّر عرض كل أسرّة الأبناء مع إبقاء الممرات مفتوحة. راجع أبعاد الغرف ومواقع الأبواب.':'',
+    // Joins a kit of its own meshes and materials (render/warehouse-kit.mjs) to the show, storey by storey.
+    join(kit){
+      for(const[key,meshes]of kit.levels){
+        const l=levelGroup(key,0);if(!l.group.parent)group.add(l.group);
+        for(const mesh of meshes){mark(mesh);l.group.add(mesh);stats.meshes++;stats.triangles+=mesh.userData.triangles||0;}
+      }
+      stats.kits=(stats.kits||0)+1;kits.push(kit);
+    },
     floors:()=>[...levels.keys()],
     // 0 = day, 1 = night: lamps and downlights glow and throw a pool of light on the floor.
     setNight(t){
@@ -942,8 +1019,9 @@ export function createStaging(plan,{seed=1,detail=1,clippingPlanes=null,name='PQ
     },
     night:()=>night,
     dispose(){
+      for(const kit of kits)kit.dispose();
       group.traverse(o=>{if(!o.isMesh)return;if(o.isInstancedMesh)o.dispose();if(!o.geometry.userData.sharedFurniture)o.geometry.dispose();});
-      for(const mat of Object.values(materials))mat.dispose();for(const mat of pieceMaterials.values())mat.dispose();pieceMaterials.clear();
+      for(const mat of Object.values(materials)){if(TONES[mat.name.slice(11)]||mat.name==='PQ_STAGING_sadu'){mat.map?.dispose();mat.bumpMap?.dispose();}mat.dispose();}for(const mat of pieceMaterials.values())mat.dispose();pieceMaterials.clear();
       group.removeFromParent();group.clear();levels.clear();colliders.length=0;
     },
   };

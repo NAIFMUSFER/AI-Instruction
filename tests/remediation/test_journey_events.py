@@ -365,11 +365,12 @@ def surface(ids, reached, both, failures=()):
 
 JOURNEY = {"windows": [
     {"days": 7, "surfaces": {
-        "visitor": surface(40, {"brief_started": 40, "preview_shown": 20, "plan_drawn": 12, "saved": 3, "failed": 9},
-                           {"brief_started>preview_shown": 18, "preview_shown>plan_drawn": 12, "plan_drawn>saved": 3},
+        "visitor": surface(80, {"visited": 80, "brief_started": 40, "preview_shown": 20, "plan_drawn": 12, "saved": 3, "failed": 9},
+                           {"visited>brief_started": 36, "brief_started>preview_shown": 18, "preview_shown>plan_drawn": 12, "plan_drawn>saved": 3},
                            [{"code": "LOCAL_PROGRAM_UNSUPPORTED", "events": 11, "ids": 7},
                             {"code": "DRAFT_CHANGED", "events": 2, "ids": 2}]),
-        "workspace": surface(0, {}, {})}},
+        "workspace": surface(0, {}, {})},
+     "accounts": {"signed_up": 5, "started": 2, "version": 3, "approved": 1, "names": ["x"]}},
     {"days": 30, "surfaces": {
         "visitor": surface(3, {"brief_started": 0, "preview_shown": 3, "plan_drawn": 9, "saved": 1},
                            {"brief_started>preview_shown": 0, "preview_shown>plan_drawn": 99, "plan_drawn>saved": 1},
@@ -400,18 +401,20 @@ class AdminSection(unittest.TestCase):
         windows = A.shape_journey(JOURNEY)
         self.assertEqual([w["days"] for w in windows], [7, 30])
         visitor = windows[0]["surfaces"]["visitor"]
-        self.assertEqual(visitor["ids"], 40)
+        self.assertEqual(visitor["ids"], 80)
         self.assertEqual([(s["step"], s["ids"], s["from_previous_pct"]) for s in visitor["steps"]], [
-            ("brief_started", 40, None), ("preview_shown", 20, 45.0), ("plan_drawn", 12, 60.0), ("saved", 3, 25.0)])
+            ("visited", 80, None), ("brief_started", 40, 45.0), ("preview_shown", 20, 45.0), ("plan_drawn", 12, 60.0), ("saved", 3, 25.0)])
         self.assertEqual(visitor["failed_ids"], 9)
         self.assertEqual(visitor["failures"][0], {"code": "LOCAL_PROGRAM_UNSUPPORTED", "events": 11, "ids": 7})
         empty = windows[0]["surfaces"]["workspace"]
-        self.assertEqual([s["from_previous_pct"] for s in empty["steps"]], [None] * 4, "nobody before: no share")
+        self.assertEqual([s["from_previous_pct"] for s in empty["steps"]], [None] * 5, "nobody before: no share")
         odd = windows[1]["surfaces"]["visitor"]
-        self.assertEqual([s["from_previous_pct"] for s in odd["steps"]], [None, None, 100.0, 11.1],
+        self.assertEqual([s["from_previous_pct"] for s in odd["steps"]], [None, None, None, 100.0, 11.1],
                          "never over 100%, never divided by none")
         self.assertEqual(odd["failures"][0]["code"], "UNKNOWN", "a code is a code, never text")
-        self.assertEqual(windows[1]["surfaces"]["workspace"]["steps"][3]["from_previous_pct"], 66.7)
+        self.assertEqual(windows[1]["surfaces"]["workspace"]["steps"][4]["from_previous_pct"], 66.7)
+        self.assertEqual(windows[0]["accounts"], {"signed_up": 5, "started": 2, "version": 3, "approved": 1}, "counts only")
+        self.assertIsNone(windows[1]["accounts"], "a database that does not say is not zero")
 
     def test_an_answer_that_is_not_one_is_none(self):
         for bad in (None, [], {"windows": "x"}, {"windows": ["x"]}):
@@ -426,6 +429,9 @@ class AdminSection(unittest.TestCase):
         self.assertEqual((out["since"], out["excluded"]), ("2026-12-15T00:00:00Z", 0))
         self.assertIsNone(out["error"])
         self.assertEqual(len(out["windows"]), 2)
+        with patch.dict(os.environ, {"ACS_DESIGNER_USER_IDS": "", "ACS_JOURNEY_TRIAL_START": ""}):
+            told = A.journey_section(Store(dict(JOURNEY, excluded=14)), OWNER)
+        self.assertEqual(told["excluded"], 14, "the accounts the database left out, its own lists included")
         missing = A.journey_section(Store(error=PlanError("ADMIN_JOURNEY_MISSING", "x")), OWNER)
         self.assertIn(J.MIGRATION, missing["error"]["message"])
         trial = A.journey_section(Store(error=PlanError("ADMIN_JOURNEY_TRIAL_MISSING", "x")), OWNER)
@@ -479,7 +485,7 @@ class AdminSection(unittest.TestCase):
         module = (ROOT / "public/admin/admin.mjs").read_text(encoding="utf-8")
         self.assertIn("renderJourney(data.journey, data.database_error);", module)
         section = module[module.index("function renderJourney"):module.index("function renderSettings")]
-        for step in ("brief_started", "preview_shown", "plan_drawn", "saved"):
+        for step in ("visited", "brief_started", "preview_shown", "plan_drawn", "saved"):
             self.assertIn(step, module[module.index("const JOURNEY_STEPS"):module.index("function renderJourney")])
         self.assertIn("from_previous_pct", section)
         self.assertNotIn("innerHTML", section)
@@ -542,7 +548,8 @@ class TrialReport(unittest.TestCase):
                 self.assertEqual(out["since"], expected)
 
     def test_the_report_function_only_reads(self):
-        sql = (ROOT / "supabase/migrations/20261215120000_acs_admin_journey_trial.sql").read_text(encoding="utf-8")
+        sql = (ROOT / A.JOURNEY_TRIAL_MIGRATION).read_text(encoding="utf-8")
+        sql = sql[sql.index("function public.acs_admin_journey_since"):]
         body = sql.split("as $$", 1)[1].split("$$;", 1)[0].lower()
         for verb in ("delete ", "insert ", "update ", "truncate", "acs_journey_expire"):
             self.assertNotIn(verb, body, "the report deletes and changes nothing")
@@ -567,7 +574,9 @@ class CallSites(unittest.TestCase):
                         seen.add(event)
                         kinds |= kind
             with self.subTest(surface=side):
-                self.assertEqual(seen, set(J.EVENTS))
+                self.assertEqual(seen, set(J.EVENTS) - {"visited"})
+        client = (ROOT / "public/app/core/journey.mjs").read_text(encoding="utf-8")
+        self.assertIn("send:()=>journey('visited',{surface:", client, "the visit is the client's own, on every page load")
         self.assertIn("designer", kinds_of("public/app/ui/connected-workspace.mjs"))
         self.assertIn("approve", kinds_of("public/app/ui/connected-workspace.mjs"))
 

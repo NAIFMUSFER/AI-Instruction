@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 // fetch; and journey() never throws, whatever the browser does.
 import {
   createJourney, failureCode, journey, ANON_KEY, ANON_DAYS, BATCH_MS, MAX_BATCH, SAME_PER_LOAD, PER_LOAD,
-  JOURNEY_EVENTS, JOURNEY_SURFACES,
+  JOURNEY_EVENTS, JOURNEY_SURFACES, OURS_KEY, VISIT_MS, watchVisit,
 } from '../../public/app/core/journey.mjs';
 
 const URL_ = 'https://api.example.test/v1/events';
@@ -52,7 +52,7 @@ function harness(over = {}) {
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
 // ── the fixed list ──────────────────────────────────────────────────────────
-assert.deepEqual([...JOURNEY_EVENTS], ['brief_started', 'preview_shown', 'plan_drawn', 'saved', 'failed']);
+assert.deepEqual([...JOURNEY_EVENTS], ['visited', 'brief_started', 'preview_shown', 'plan_drawn', 'saved', 'failed']);
 assert.deepEqual([...JOURNEY_SURFACES], ['visitor', 'workspace']);
 assert.equal(BATCH_MS, 2000);
 assert.equal(MAX_BATCH, 20);
@@ -116,6 +116,47 @@ for (const navigator of [{webdriver: true}, {webdriver: true, doNotTrack: '0', g
   assert.equal(h.j.journey('brief_started', {surface: 'visitor'}), true, 'a browser a person drives');
 }
 console.log('PASS: a browser driven by automation (navigator.webdriver) sends nothing and keeps no id');
+
+// ── the owner's own browser ─────────────────────────────────────────────────
+{
+  const h = harness({storage: memoryStorage({[OURS_KEY]: '1'})});
+  for (const event of ['visited', 'brief_started'])
+    assert.equal(h.j.journey(event, {surface: 'visitor'}), false, event);
+  h.j.flush(); h.tick();
+  assert.deepEqual([h.sent, h.fetched, h.j.pending(), h.storage.map.size], [[], [], [], 1], 'nothing sent, no id made');
+  assert.equal(harness({storage: 'closed'}).j.journey('visited', {surface: 'visitor'}), true, 'closed storage names nobody ours');
+}
+console.log("PASS: a browser that opened the owner's page sends nothing");
+
+// ── a visit: three seconds in view ──────────────────────────────────────────
+{
+  const visit = (state = 'visible') => {
+    const timers = [], listeners = new Set();
+    let sends = 0;
+    const page = {visibilityState: state, addEventListener: (_, fn) => listeners.add(fn), removeEventListener: (_, fn) => listeners.delete(fn)};
+    watchVisit({page, send: () => { sends += 1; },
+      setTimeout: (fn, ms) => { timers.push({fn, ms, live: true}); return timers.length; },
+      clearTimeout: id => { timers[id - 1].live = false; }});
+    return {timers, listeners, sends: () => sends,
+      show(next) { page.visibilityState = next; for (const fn of [...listeners]) fn(); },
+      run() { for (const t of timers.filter(t => t.live)) { t.live = false; t.fn(); } }};
+  };
+  const seen = visit();
+  assert.deepEqual([seen.timers.length, seen.timers[0].ms, seen.sends()], [1, VISIT_MS, 0], 'not at once');
+  seen.run();
+  assert.deepEqual([seen.sends(), seen.listeners.size], [1, 0]);
+  const behind = visit('hidden');
+  assert.equal(behind.timers.length, 0, 'a tab opened behind another');
+  behind.show('visible'); behind.show('hidden'); behind.run();
+  assert.equal(behind.sends(), 0, 'left before three seconds');
+  behind.show('visible'); behind.run();
+  assert.equal(behind.sends(), 1, 'then looked at');
+  const h = harness();
+  assert.equal(h.j.journey('visited', {surface: 'visitor'}), true);
+  assert.equal(h.j.journey('visited', {surface: 'visitor'}), false, 'once a load');
+  assert.deepEqual(h.j.pending(), [{event: 'visited', surface: 'visitor'}], 'the step and its surface, no address or referrer');
+}
+console.log('PASS: visited once, after three seconds in view');
 
 // ── once a load ─────────────────────────────────────────────────────────────
 {

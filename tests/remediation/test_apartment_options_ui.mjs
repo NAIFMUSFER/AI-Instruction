@@ -319,6 +319,7 @@ await check('replacing the description with an example replaces the fields the o
     click() { this.dispatchEvent({type: 'click', bubbles: false}); }
     append(...nodes) { for (const n of nodes) { this.children.push(n); n.parent = this; } }
     replaceChildren(...nodes) { this.children = []; this.append(...nodes); }
+    prepend(node) { this.children.unshift(node); node.parent = this; }
     after(...nodes) { for (const n of nodes) n.parent = this.parent; }
     before(node) { node.parent = this.parent; }
     closest() { return this; }
@@ -369,6 +370,7 @@ await check('the examples show the range, set their type, and route the others t
     click() { this.dispatchEvent({type: 'click', bubbles: false}); }
     append(...nodes) { for (const n of nodes) { this.children.push(n); n.parent = this; } }
     replaceChildren(...nodes) { this.children = []; this.append(...nodes); }
+    prepend(node) { this.children.unshift(node); node.parent = this; }
     after(...nodes) { for (const n of nodes) n.parent = this.parent; }
     before(node) { node.parent = this.parent; }
     closest() { return this; }
@@ -390,7 +392,7 @@ await check('the examples show the range, set their type, and route the others t
   const typeChanges = []; ids.get('cwType').addEventListener('change', () => typeChanges.push(ids.get('cwType').value));
   const label = new El('label');
   const page = {querySelector: sel => sel === 'label[for="cwBrief"]' ? label : ids.get(sel.slice(1)) || null};
-  const {createBriefEditor, briefStarters, SHOWN_STARTERS, briefLength, overLimitText} = await import('../../public/app/ui/brief-review.mjs?examples');
+  const {createBriefEditor, briefStarters, readyPictures, SHOWN_STARTERS, briefLength, overLimitText} = await import('../../public/app/ui/brief-review.mjs?examples');
   const routedTo = [];
   let limit = 20000;
   const editor = createBriefEditor(page, {storageKey: () => 'draft', onError: e => { throw e; }, onDesignerExample: s => routedTo.push(s.id), briefLimit: () => limit});
@@ -404,6 +406,12 @@ await check('the examples show the range, set their type, and route the others t
     'استراحة بمسبح وجلسات', 'معرض مع مستودع خلفي', 'ورشة صيانة سيارات', 'عمارة بشقتين في كل دور', 'فيلا عائلية', 'عمارة بفناء داخلي'];
   for (const name of required) assert.ok(briefStarters.some(s => s.label === name), name);
   assert.equal(new Set(briefStarters.map(s => s.id)).size, briefStarters.length, 'one id each');
+  // The first screen shows a ready design by a picture of its own model: the file is there, a JPEG and light.
+  assert.ok(Object.keys(readyPictures).every(id => briefStarters.some(s => s.id === id)), 'each names an example');
+  for (const picture of Object.values(readyPictures)) {
+    const file = readFileSync(path.join(ROOT, 'public', picture));
+    assert.ok(file[0] === 0xff && file[1] === 0xd8 && file.length < 60000, picture + ' ' + file.length);
+  }
   assert.ok(briefStarters.every(s => [null, 'residential', 'warehouse'].includes(s.type)));
   assert.ok(!briefStarters.some(s => /مستشفى|عياد/.test(s.text)), 'no hospital or clinic');
   for (const s of briefStarters) {

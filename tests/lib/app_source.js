@@ -51,6 +51,9 @@ function localOrder() {
 // These modules belong to the local route but run only from its recovery
 // catch branch. The module-graph gate checks this exact declaration against
 // the actual dynamic imports; successful WebGL boot must not fetch them.
+// Fetched by the studio after its building is furnished, never on the way to opening it: the soft
+// light of a resting view (window.ACS.studioRoute.light, owner 2026-12-23).
+const LOCAL_LATER = Object.freeze(['render/realism.mjs', 'render/studio-light.mjs']);
 const LOCAL_FALLBACK = Object.freeze([
   'trust/guest-draft-store.mjs',
   'render/guest-software-view.mjs',
@@ -160,7 +163,7 @@ function nodeBundle(files) {
   return parts.join('\n\n');
 }
 
-module.exports = { localOrder, viewerOrder, LOCAL_FALLBACK, ROOT, PUB, APP, PURE, REGISTRIES, order, lazyOrder,
+module.exports = { localOrder, viewerOrder, LOCAL_FALLBACK, LOCAL_LATER, ROOT, PUB, APP, PURE, REGISTRIES, order, lazyOrder,
                    fullOrder, shell, modules,
                    appText, pageText, nodeBundle, registryPrelude,
                    stripModuleSyntax };

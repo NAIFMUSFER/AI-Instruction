@@ -155,9 +155,12 @@ const firstParty = edges.filter(e => e[0] !== ENTRY);
 // of the staging: staging.mjs imports it, so both routes carry it, before the staging.
 // 2026-12-08 (deliberate): the street beside the plot (render/street-band.mjs, presentation only)
 // joins them, so the visitor's tour and the approved viewer draw the same street.
-const SHARED_STAGING=['render/staging-plan.mjs','render/furniture-models.mjs','render/staging.mjs','render/street-band.mjs','ui/tap-gesture.mjs','ui/walk-rules.mjs','ui/finish-palette.mjs'];
+// 2026-12-23 (deliberate): the staging's woven and wooden surfaces and its fixed finishing
+// (render/surface-patterns.mjs, render/interior-fitout.mjs) load before it on both routes, and
+// the soft light of a resting view (render/realism.mjs) is the approved viewer's own.
+const SHARED_STAGING=['render/surface-patterns.mjs','render/interior-fitout.mjs','render/staging-plan.mjs','render/furniture-models.mjs','render/staging.mjs','render/street-band.mjs','ui/tap-gesture.mjs','ui/walk-rules.mjs','ui/finish-palette.mjs','render/realism.mjs'];
 const viewerDeclared=new Set(APP.viewerOrder());
-chk('the local and 3D viewer routes share the staging, the street band, the tap and walk rules and the finish palette, and nothing else',
+chk('the local and 3D viewer routes share the staging, the street band, the tap and walk rules, the finish palette and the soft light, and nothing else',
     JSON.stringify(local.filter(f=>viewerDeclared.has(f)))===JSON.stringify(SHARED_STAGING),
     JSON.stringify(local.filter(f=>viewerDeclared.has(f))));
 const localLeaks=edges.filter(([a,b])=>LOCAL.has(b)&&!LOCAL.has(a)&&!LAZY.has(a)&&!(viewerDeclared.has(a)&&viewerDeclared.has(b)));
@@ -181,7 +184,7 @@ const viewerImports=[...mods['ui/connected-workspace.mjs'].matchAll(/import\('(\
 // thirteen since 2026-12-17: the approved file's reading (core/approved-gltf.mjs), shared with the
 // visitor studio, before the viewer that imports it.
 chk('3D viewer route declaration matches the workspace import() calls in order',
-    viewer.length===14&&viewer.indexOf('ui/finish-palette.mjs')<viewer.indexOf('ui/model-tools.mjs')&&viewer.indexOf('core/approved-gltf.mjs')>=0&&viewer.indexOf('core/approved-gltf.mjs')<viewer.indexOf('ui/approved-viewer.mjs')&&viewer.indexOf('ui/model-tools.mjs')>=0&&viewer.indexOf('ui/model-tools.mjs')<viewer.indexOf('ui/approved-viewer.mjs')&&viewer.indexOf('render/furniture-models.mjs')>=0&&viewer.indexOf('render/furniture-models.mjs')<viewer.indexOf('render/staging.mjs')&&viewer.indexOf('render/north-marker.mjs')>=0&&viewer.indexOf('render/north-marker.mjs')<viewer.indexOf('ui/approved-viewer.mjs')&&['render/staging.mjs','render/street-band.mjs','ui/tap-gesture.mjs','ui/walk-rules.mjs','ui/finish-palette.mjs'].every(f=>viewer.indexOf(f)>=0&&viewer.indexOf(f)<viewer.indexOf('ui/approved-viewer.mjs'))&&JSON.stringify(viewerImports)===JSON.stringify(viewer),JSON.stringify(viewerImports));
+    viewer.length===16&&viewer.indexOf('ui/finish-palette.mjs')<viewer.indexOf('ui/model-tools.mjs')&&viewer.indexOf('core/approved-gltf.mjs')>=0&&viewer.indexOf('core/approved-gltf.mjs')<viewer.indexOf('ui/approved-viewer.mjs')&&viewer.indexOf('ui/model-tools.mjs')>=0&&viewer.indexOf('ui/model-tools.mjs')<viewer.indexOf('ui/approved-viewer.mjs')&&viewer.indexOf('render/furniture-models.mjs')>=0&&viewer.indexOf('render/furniture-models.mjs')<viewer.indexOf('render/staging.mjs')&&viewer.indexOf('render/north-marker.mjs')>=0&&viewer.indexOf('render/north-marker.mjs')<viewer.indexOf('ui/approved-viewer.mjs')&&['render/staging.mjs','render/street-band.mjs','ui/tap-gesture.mjs','ui/walk-rules.mjs','ui/finish-palette.mjs'].every(f=>viewer.indexOf(f)>=0&&viewer.indexOf(f)<viewer.indexOf('ui/approved-viewer.mjs'))&&JSON.stringify(viewerImports)===JSON.stringify(viewer),JSON.stringify(viewerImports));
 const viewerLeaks=edges.filter(([a,b])=>VIEWER.has(b)&&(EAGER.has(a)||a===ENTRY));
 chk('no account module, main.js included, statically imports the 3D viewer route',viewerLeaks.length===0,JSON.stringify(viewerLeaks));
 const threeImporters=Object.keys(astOf).filter(f=>astOf[f].program.body.some(st=>
@@ -189,7 +192,7 @@ const threeImporters=Object.keys(astOf).filter(f=>astOf[f].program.body.some(st=
   &&st.source&&/^three(\/|$)/.test(st.source.value)));
 chk('three is imported statically only inside the viewer and local routes, never by an account module',
     threeImporters.length>0&&threeImporters.every(f=>!EAGER.has(f)&&f!==ENTRY),JSON.stringify(threeImporters.filter(f=>EAGER.has(f))));
-const recoveryImports=[],webglImports=[];
+const recoveryImports=[],webglImports=[],laterImports=[];
 B.traverse(astOf['ui/local-studio-entry.mjs'],{
   CallExpression(p){
     if(p.node.callee.type!=='Import')return;
@@ -201,14 +204,17 @@ B.traverse(astOf['ui/local-studio-entry.mjs'],{
         call?.type==='CallExpression'&&call.callee.type==='MemberExpression'&&
         !call.callee.computed&&call.callee.property.name==='catch';
     });
-    (recovery?recoveryImports:webglImports).push(target.value.replace(/^\.\.\//,''));
+    const later=p.findParent(parent=>parent.isObjectProperty()&&parent.node.key.name==='light');
+    (recovery?recoveryImports:later?laterImports:webglImports).push(target.value.replace(/^\.\.\//,''));
   }
 });
 chk('the three declared recovery modules are exactly the real route catch-branch imports',
     APP.LOCAL_FALLBACK.length===3&&JSON.stringify(recoveryImports)===JSON.stringify(APP.LOCAL_FALLBACK),
     JSON.stringify(recoveryImports));
+chk('the soft light is fetched after the studio opens, by its own loader',
+    JSON.stringify(laterImports)===JSON.stringify(APP.LOCAL_LATER),JSON.stringify(laterImports));
 chk('every remaining local module belongs to the successful WebGL path',
-    JSON.stringify(webglImports)===JSON.stringify(local.filter(f=>!APP.LOCAL_FALLBACK.includes(f))),
+    JSON.stringify(webglImports)===JSON.stringify(local.filter(f=>!APP.LOCAL_FALLBACK.includes(f)&&!APP.LOCAL_LATER.includes(f))),
     JSON.stringify(webglImports));
 // Review 2026-11-30 (#30): the guest boot order is written three times — the
 // manifest (tools/frontend_local.txt), the literal import() chain and LOCAL_ROUTE,

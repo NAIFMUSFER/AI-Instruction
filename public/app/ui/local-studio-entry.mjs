@@ -10,7 +10,7 @@ const routeSeen=new Set();
 const LOCAL_ROUTE=['../core/stairs.mjs','../core/apartment-door-pairs.mjs','../core/context-details.mjs',
   '../core/viewer.js','../core/standards.js','../core/roof.mjs','../core/local-apartment.mjs','../core/villa-sample.mjs','../core/site-plan.mjs','../core/plan-import.mjs','../core/disciplines.js','../core/glb-order.mjs',
   '../generated/runtime.js','../generated/authoring.js','../generated/pbr.js','../render/scene.js',
-  '../render/warehouse-canonical-identity.js','../render/guest-presentation.mjs','../render/surface-textures.mjs','../render/staging-plan.mjs','../render/furniture-models.mjs','../render/staging.mjs','../render/street-band.mjs','../render/site-band.mjs','../generated/pbr-bridge.js',
+  '../render/warehouse-canonical-identity.js','../render/guest-presentation.mjs','../render/surface-textures.mjs','../render/surface-patterns.mjs','../render/interior-fitout.mjs','../render/staging-plan.mjs','../render/furniture-models.mjs','../render/staging.mjs','../render/warehouse-kit.mjs','../render/outdoors.mjs','../render/street-band.mjs','../render/site-band.mjs','../generated/pbr-bridge.js',
   '../ui/tap-gesture.mjs','../ui/walk-rules.mjs','../ui/finish-palette.mjs','../ui/guest-floor-plan.mjs','../ui/presentation-board.mjs','../ui/workspace-ui-wiring.js','../render/approved-in-studio.mjs','../trust/core.js','../trust/wiring.js','../ui/panels-entry.js',
   '../ui/workspace-viewport-selection.js','../ui/workspace-viewport-selection-runtime.js',
   '../ui/residential-quality.js','../ui/generation-jobs.js','../ui/guest-room-card.mjs','../ui/guest-tour.mjs',
@@ -56,9 +56,13 @@ function webglRoute(){
     await import('../render/warehouse-canonical-identity.js');
     await import('../render/guest-presentation.mjs');
     await import('../render/surface-textures.mjs');
+    await import('../render/surface-patterns.mjs');
+    await import('../render/interior-fitout.mjs');
     await import('../render/staging-plan.mjs');
     await import('../render/furniture-models.mjs');
     await import('../render/staging.mjs');
+    await import('../render/warehouse-kit.mjs');
+    await import('../render/outdoors.mjs');
     await import('../render/street-band.mjs');
     await import('../render/site-band.mjs');
     await import('../generated/pbr-bridge.js');
@@ -112,6 +116,8 @@ function loadLocalStudio(){
 // Owner 2026-12-17 (one engine): the signed-in member's model opens in this studio on the
 // account's page; ui/member-studio.mjs loads the route through this, and reads its progress.
 (window.ACS=window.ACS||{}).studioRoute={load:webglRoute,
-  progress:()=>({done:routeUrls.filter(url=>routeSeen.has(url)).length,total:routeUrls.length})};
+  progress:()=>({done:routeUrls.filter(url=>routeSeen.has(url)).length,total:routeUrls.length}),
+  // the soft light of a resting view, fetched once a furnished building is on a device that can draw it
+  light:async()=>{await import('../render/realism.mjs');return import('../render/studio-light.mjs');}};
 if(window.ACS?.guest||window.ACS_AUTH?.isLocalTestHost?.())loadLocalStudio().catch(()=>{});
 document.addEventListener('acs:guest',()=>loadLocalStudio().catch(()=>{}));

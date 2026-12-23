@@ -37,7 +37,7 @@ let viewerModule=null;
 async function viewerRoute(){
   viewerModule=viewerModule||Promise.all([
     import('../render/frame-bounds.mjs'),import('../render/north-marker.mjs'),import('../render/realism.mjs'),
-    import('../render/staging-plan.mjs'),import('../render/furniture-models.mjs'),import('../render/staging.mjs'),
+    import('../render/surface-patterns.mjs'),import('../render/interior-fitout.mjs'),import('../render/staging-plan.mjs'),import('../render/furniture-models.mjs'),import('../render/staging.mjs'),
     import('../render/street-band.mjs'),import('./tap-gesture.mjs'),import('./walk-rules.mjs'),import('./finish-palette.mjs'),
     import('./album-views.mjs'),import('./model-tools.mjs'),import('../core/approved-gltf.mjs'),
     import('./approved-viewer.mjs')
@@ -3173,7 +3173,7 @@ async function start(){
     // Launch test round 3 (L3-14): the status line, the card and a red banner over the form
     // on a phone said the same failure three times. The card says it; the line points to it.
     else if(lastFailure){hideToast(false);status('فتحنا مشروعك. '+FAILED_WHAT[lastFailure.kind]+' في آخر محاولة؛ السبب والخطوة التالية في البطاقة أدناه.',true,{toast:false});}
-    else status('مشروعك جاهز.');}
+    else status(state?.head?'مشروعك جاهز.':'مشروعك جاهز. ابدأ بوصف مبناك.');}
   catch(e){safeError(e);fillBrief(null);openFailed();}
   finally{root.classList.remove('cw-loading');starting=false;try{history.replaceState({...(history.state||{}),acsStep:activeStep},'');}catch(e){}}
   try{await planUpload.restore();}catch(e){safeError(e);}

@@ -155,9 +155,9 @@ export function skyPixels(width,height,sun,{clouds=true,data=new Uint16Array(wid
 // out white (V-105). The sun still comes in through the openings (and, refined, the
 // sky's samples through them); the background through a window stays the sky.
 export const ROOM_LIGHT={ceiling:[.64,.64,.64],wall:[.48,.48,.48],floor:[.32,.32,.32]};
-export function roomRadiance(dir,out=[0,0,0]){
+export function roomRadiance(dir,out=[0,0,0],light=ROOM_LIGHT){
   const up=smooth(.1,.8,dir.y),down=smooth(-.1,-.8,dir.y);
-  for(let i=0;i<3;i++)out[i]=ROOM_LIGHT.wall[i]*(1-up-down)+ROOM_LIGHT.ceiling[i]*up+ROOM_LIGHT.floor[i]*down;
+  for(let i=0;i<3;i++)out[i]=light.wall[i]*(1-up-down)+light.ceiling[i]*up+light.floor[i]*down;
   return out;
 }
 export function createSky(renderer,{sun,size=512,clouds=true}={}){
@@ -178,11 +178,11 @@ export function createSky(renderer,{sun,size=512,clouds=true}={}){
     // The sky's size, so a material swaps one for the other without a new shader.
     // acsSkyKeep 1: the refined frame keeps all of it (createAccumulator), as it stands
     // for the room's light, which the sky's samples do not bring.
-    indoor(){
+    indoor(light=ROOM_LIGHT){
       if(!room){
         const pixels=new Uint16Array(width*height*4),image=new THREE.DataTexture(pixels,width,height,THREE.RGBAFormat,THREE.HalfFloatType);
         for(let j=0;j<height;j++){
-          dir.set(0,Math.cos((1-(j+.5)/height)*Math.PI),0);roomRadiance(dir,color);
+          dir.set(0,Math.cos((1-(j+.5)/height)*Math.PI),0);roomRadiance(dir,color,light);
           const r=THREE.DataUtils.toHalfFloat(color[0]),g=THREE.DataUtils.toHalfFloat(color[1]),b=THREE.DataUtils.toHalfFloat(color[2]);
           for(let i=0;i<width;i++){const o=(j*width+i)*4;pixels[o]=r;pixels[o+1]=g;pixels[o+2]=b;pixels[o+3]=15360;}
         }
@@ -869,7 +869,11 @@ const WHITE=new THREE.Color(1,1,1);
 // One accumulation: begin() puts the scene in its sampled form, sample() adds one
 // sample, show() draws the tone-mapped estimate, end() restores the scene exactly
 // (sun, its shadow camera, light and reflection strengths, hidden helpers).
-export function createAccumulator({renderer,scene,camera,sun,bounds,lights=[]}){
+// room: a function giving the room the eye stands in ({box, keep, level}) or null. The light its
+// ceiling and walls pass about is then sampled too: each sample hangs one shadowed lamp somewhere
+// under that ceiling in place of part (1-keep) of the even room light, so furniture is
+// grounded on the floor and corners darken as they do in a photograph.
+export function createAccumulator({renderer,scene,camera,sun,bounds,lights=[],room=null}){
   const quad=new THREE.Mesh(new THREE.PlaneGeometry(2,2)),quadScene=new THREE.Scene(),quadCamera=new THREE.OrthographicCamera(-1,1,1,-1,0,1);
   quad.frustumCulled=false;quadScene.add(quad);
   const blank=new THREE.DataTexture(new Uint8Array(4),1,1);blank.needsUpdate=true;
@@ -883,11 +887,33 @@ export function createAccumulator({renderer,scene,camera,sun,bounds,lights=[]}){
     fragmentShader:'uniform sampler2D image,base;uniform float exposure,flip,blend,baseLinear;varying vec2 vUv;'+ACES+
       'void main(){vec2 uv=vec2(vUv.x,flip>0.5?1.0-vUv.y:vUv.y);vec3 c=acsSRGB(acsACES(texture2D(image,uv).rgb));if(blend<1.0){vec3 b=texture2D(base,uv).rgb;if(baseLinear>0.5)b=acsSRGB(acsACES(b));c=mix(b,c,blend);}gl_FragColor=vec4(c,1.0);}'});
   const skyLight=new THREE.DirectionalLight(0xffffff,0);skyLight.castShadow=true;skyLight.userData.acsSkySample=true;
+  const roomLight=room?new THREE.SpotLight(0xfff6ea,0,0,1.36,.55,2):null;let inside=null;
+  if(roomLight){roomLight.castShadow=true;roomLight.shadow.mapSize.set(1024,1024);roomLight.shadow.bias=-.0006;roomLight.shadow.normalBias=.02;roomLight.userData.acsSkySample=true;}
   const radiance=[0,0,0],sunRadius=THREE.MathUtils.degToRad(.9);
   let targets=null,width=0,height=0,saved=null,n=0,latest=null,sunDir=null,sa=null,sb=null;
+  // The camera's own view offset (the studio's picture drawn smaller above a phone's open panel),
+  // as it was when the refinement began.
+  function ownView(){
+    const v=saved?.view,aspect=camera.aspect;
+    if(!v){camera.clearViewOffset();return;}
+    camera.setViewOffset(v.fullWidth,v.fullHeight,v.offsetX,v.offsetY,v.width,v.height);
+    if(camera.aspect!==aspect){camera.aspect=aspect;camera.updateProjectionMatrix();}
+  }
+  // One sample of the room's own light: a lamp at an even spread of points under the ceiling,
+  // turned down with a lean, as strong as the share of the even light it stands in for.
+  function hangLamp(i){
+    roomLight.intensity=0;if(!inside)return;
+    const {min,max}=inside.box,w=max.x-min.x,d=max.z-min.z,u=halton(i,17),v=halton(i,19);
+    const height=Math.max(1.2,max.y-min.y);
+    roomLight.position.set(min.x+w*(.06+.88*u),max.y-.06-height*.22*halton(i,23),min.z+d*(.06+.88*v));
+    // leaning towards the middle of the room, so its walls are lit as well as its floor
+    roomLight.target.position.set(min.x+w*(.5+(u-.5)*.35),min.y,min.z+d*(.5+(v-.5)*.35));
+    roomLight.intensity=inside.level*(1-inside.keep)*Math.max(height*height,w*d/Math.PI)*1.25;
+    roomLight.target.updateMatrixWorld();roomLight.updateMatrixWorld();
+  }
   const disposeTargets=()=>{targets?.forEach(target=>target.dispose());targets=null;latest=null;n=0;};
   const acc={
-    skyLight,
+    skyLight,roomLight,
     get n(){return n;},get active(){return Boolean(saved);},get latest(){return latest;},get width(){return width;},get height(){return height;},
     // (Re)allocates the images for a size; true when the accumulation starts over.
     size(w,h){
@@ -902,20 +928,22 @@ export function createAccumulator({renderer,scene,camera,sun,bounds,lights=[]}){
     begin({sunMap=null,skyMap=1024,hide=[]}={}){
       if(saved)return;
       const cam=sun.shadow.camera;
-      saved={sunPosition:sun.position.clone(),sunTarget:sun.target.position.clone(),sunMap:sun.shadow.mapSize.x,
+      saved={view:camera.view?.enabled?{...camera.view}:null,sunPosition:sun.position.clone(),sunTarget:sun.target.position.clone(),sunMap:sun.shadow.mapSize.x,
         shadowCamera:{left:cam.left,right:cam.right,top:cam.top,bottom:cam.bottom,near:cam.near,far:cam.far},bias:sun.shadow.bias,normalBias:sun.shadow.normalBias,
         autoUpdate:renderer.shadowMap.autoUpdate,lights:lights.map(light=>[light,light.intensity]),env:new Map(),hidden:hide.filter(object=>object?.visible)};
       scene.traverse(object=>{for(const material of object.material?(Array.isArray(object.material)?object.material:[object.material]):[])if(material.envMapIntensity!==undefined&&!saved.env.has(material))saved.env.set(material,material.envMapIntensity);});
       // Leaves pass light on (they are lit through): they keep more of the open sky's light.
       // Inside, the room light (createSky indoor) is kept whole: the sky's samples, through
       // the openings, do not bring the light a room's surfaces pass about it.
-      const kept=scene.environment?.userData?.acsSkyKeep;
+      inside=room?.()||null;
+      const kept=inside?inside.keep:scene.environment?.userData?.acsSkyKeep;
       for(const [material,value] of saved.env)material.envMapIntensity=value*(kept??material.userData.acsSkyKeep??SKY_KEEP);
       for(const light of lights)light.intensity*=SKY_KEEP;
       for(const object of saved.hidden)object.visible=false;
       if(sunMap&&sunMap!==sun.shadow.mapSize.x){sun.shadow.mapSize.set(sunMap,sunMap);sun.shadow.map?.dispose();sun.shadow.map=null;}
       if(skyLight.shadow.mapSize.x!==skyMap){skyLight.shadow.mapSize.set(skyMap,skyMap);skyLight.shadow.map?.dispose();skyLight.shadow.map=null;}
       scene.add(skyLight,skyLight.target);
+      if(roomLight){roomLight.intensity=0;scene.add(roomLight,roomLight.target);}
       renderer.shadowMap.autoUpdate=true;
       sunDir=saved.sunPosition.clone().sub(saved.sunTarget).normalize();
       const t=Math.abs(sunDir.y)<.99?new THREE.Vector3(0,1,0):new THREE.Vector3(1,0,0);
@@ -929,7 +957,10 @@ export function createAccumulator({renderer,scene,camera,sun,bounds,lights=[]}){
       // meanwhile (an iPhone toolbar folding as the page scrolls) was then drawn
       // stretched (owner's iPhone, 2026-12-16).
       const aspect=camera.aspect;
-      camera.setViewOffset(width,height,halton(i,2)-.5,halton(i,3)-.5,width,height);
+      const v=saved?.view,jx=halton(i,2)-.5,jy=halton(i,3)-.5;
+      if(v){camera.setViewOffset(v.fullWidth,v.fullHeight,v.offsetX+jx*v.width/width,v.offsetY+jy*v.height/height,v.width,v.height);
+        if(camera.aspect!==aspect){camera.aspect=aspect;camera.updateProjectionMatrix();}}
+      else camera.setViewOffset(width,height,jx,jy,width,height);
       // Sun disc.
       const r=Math.sqrt(halton(i,5))*sunRadius,a=2*Math.PI*halton(i,7);
       fitShadow(sun,bounds,sunDir.clone().addScaledVector(sa,Math.cos(a)*r).addScaledVector(sb,Math.sin(a)*r).normalize(),sun.shadow.mapSize.x);
@@ -941,8 +972,9 @@ export function createAccumulator({renderer,scene,camera,sun,bounds,lights=[]}){
       skyLight.color.setRGB(radiance[0],radiance[1],radiance[2]).multiplyScalar(1/Math.max(1e-4,peak)).lerp(WHITE,.5);
       skyLight.intensity=2*Math.PI*(1-SKY_KEEP)*peak;
       fitShadow(skyLight,bounds,w,skyLight.shadow.mapSize.x);
+      if(roomLight)hangLamp(i);
       try{renderer.setRenderTarget(sampleTarget);renderer.render(scene,camera);}
-      finally{camera.aspect=aspect;camera.clearViewOffset();}
+      finally{camera.aspect=aspect;ownView();}
       const read=accum[n%2],write=accum[(n+1)%2];
       accumulate.uniforms.previous.value=read.texture;accumulate.uniforms.current.value=sampleTarget.texture;accumulate.uniforms.weight.value=1/i;
       quad.material=accumulate;renderer.setRenderTarget(write);renderer.render(quadScene,quadCamera);renderer.setRenderTarget(null);
@@ -955,19 +987,19 @@ export function createAccumulator({renderer,scene,camera,sun,bounds,lights=[]}){
       quad.material=display;renderer.setRenderTarget(target);renderer.render(quadScene,quadCamera);if(target)renderer.setRenderTarget(null);
     },
     end(){
-      if(!saved)return;const s=saved;saved=null;
-      camera.clearViewOffset();
+      if(!saved)return;ownView();const s=saved;saved=null;
       sun.position.copy(s.sunPosition);sun.target.position.copy(s.sunTarget);sun.target.updateMatrixWorld();sun.updateMatrixWorld();
       if(s.sunMap!==sun.shadow.mapSize.x){sun.shadow.mapSize.set(s.sunMap,s.sunMap);sun.shadow.map?.dispose();sun.shadow.map=null;}
       Object.assign(sun.shadow.camera,s.shadowCamera);sun.shadow.camera.updateProjectionMatrix();sun.shadow.bias=s.bias;sun.shadow.normalBias=s.normalBias;
       scene.remove(skyLight,skyLight.target);
+      if(roomLight)scene.remove(roomLight,roomLight.target);
       for(const [light,intensity] of s.lights)light.intensity=intensity;
       for(const [material,value] of s.env)material.envMapIntensity=value;
       for(const object of s.hidden)object.visible=true;
       renderer.shadowMap.autoUpdate=s.autoUpdate;renderer.shadowMap.needsUpdate=true;
       renderer.setRenderTarget(null);
     },
-    dispose(){acc.end();disposeTargets();quad.geometry.dispose();accumulate.dispose();display.dispose();blank.dispose();skyLight.shadow.map?.dispose();skyLight.shadow.map=null;skyLight.dispose?.();},
+    dispose(){acc.end();disposeTargets();quad.geometry.dispose();accumulate.dispose();display.dispose();blank.dispose();skyLight.shadow.map?.dispose();skyLight.shadow.map=null;skyLight.dispose?.();roomLight?.shadow.map?.dispose();roomLight?.dispose?.();},
   };
   return acc;
 }
@@ -992,8 +1024,8 @@ export function createAccumulator({renderer,scene,camera,sun,bounds,lights=[]}){
 // of the desktop villa, over 5 s), and it is shown for the whole delay before the
 // refinement takes the GPU.
 export const REFINE_POLL_MS=10;
-export function createRefiner({renderer,scene,camera,sun,bounds,lights=[],tier,canRun=()=>true,base=null,hide=()=>[],delay=300,onChange=null}){
-  const acc=createAccumulator({renderer,scene,camera,sun,bounds,lights});
+export function createRefiner({renderer,scene,camera,sun,bounds,lights=[],room=null,tier,canRun=()=>true,base=null,hide=()=>[],delay=300,onChange=null}){
+  const acc=createAccumulator({renderer,scene,camera,sun,bounds,lights,room});
   const gl=renderer.getContext?.()||null,fences=typeof gl?.fenceSync==='function';
   let state='idle',timer=0,frame=0,frames=0,elapsed=0,started=0,perFrame=1,baseTarget=null,baseTexture=null,baseLinear=true,disposed=false,warmed=false,runs=0,fence=null,submitted=0,gpuMs=0,shown=0,last=0;
   const budget=()=>(typeof tier==='function'?tier():tier)?.refine||null;
@@ -1029,11 +1061,11 @@ export function createRefiner({renderer,scene,camera,sun,bounds,lights=[],tier,c
   // Compile the sampled form's shader programs once in the background, where the
   // browser compiles in parallel, so the first refinement does not stall.
   function warm(){
-    if(warmed||!renderer.compileAsync)return;warmed=true;
+    if(warmed||!renderer.compileAsync||!renderer.extensions?.has?.('KHR_parallel_shader_compile'))return;warmed=true;
     // The programs are requested at once (compileAsync then only waits for them), so
     // the sky light is in the scene for this call only.
-    const light=acc.skyLight;if(acc.active)return;scene.add(light);
-    try{renderer.compileAsync(scene,camera).catch(()=>{});}finally{scene.remove(light);}
+    const extra=[acc.skyLight,acc.roomLight].filter(Boolean);if(acc.active)return;scene.add(...extra);
+    try{renderer.compileAsync(scene,camera).catch(()=>{});}finally{scene.remove(...extra);}
   }
   // The live frame drawn by the GPU: the delay starts.
   function rested(){
@@ -1069,7 +1101,6 @@ export function createRefiner({renderer,scene,camera,sun,bounds,lights=[],tier,c
     if(disposed||!b||!canRun()){api.pause();return;}
     try{
       for(let k=0;k<perFrame&&acc.n<b.samples;k++)acc.sample();
-      camera.clearViewOffset();
       if(fences){fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush();}
     }catch(error){fail();return;}
     submitted=performance.now();ready();

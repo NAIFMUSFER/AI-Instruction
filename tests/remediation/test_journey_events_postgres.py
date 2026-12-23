@@ -142,6 +142,9 @@ def main():
                          role="anon")
         sql += M.expect("(select count(*) from %s where account_id is null and project_id is null and anon_id = %s) = 1"
                         % (TABLE, q(ANON[0])), "a visitor row: the anonymous id alone")
+        sql += M.as_user("", M.expect("(%s->>'stored')::int = 1" % record([{"event": "visited", "surface": "visitor"},
+            {"event": "visited", "surface": "visitor", "kind": "quick"}, {"event": "visited", "surface": "visitor", "code": "X1"}],
+            anon=ANON[7]), "a visit is a step, with neither a kind nor a code"), role="anon")
         # ── what a call keeps ───────────────────────────────────────────────────
         mixed = [
             {"event": "preview_shown", "surface": "visitor"},                          # kept

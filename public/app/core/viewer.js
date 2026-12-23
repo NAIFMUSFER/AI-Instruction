@@ -21,8 +21,8 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 /* ========================= المواد (palette) ========================= */
 const MAT = {
   wall:{c:0xd0ccc4,m:0.0,r:0.9}, floor:{c:0x9a9a9e,m:0.0,r:0.85}, ceiling:{c:0xe6e6ea,m:0,r:0.9},
-  door:{c:0x734620,m:0.0,r:0.55}, door_glass:{c:0x8cb8d8,m:0,r:0.1,o:0.35},
-  window:{c:0x8cb8e0,m:0.0,r:0.08,o:0.30},
+  door:{c:0x734620,m:0.0,r:0.55}, door_glass:{c:0xb4ccd0,m:0,r:0.1,o:0.28},
+  window:{c:0xb4ccd0,m:0.0,r:0.08,o:0.24},
   outlet:{c:0xe01a1a,m:0.2,r:0.5}, switch:{c:0x1ab83d,m:0.2,r:0.5}, network:{c:0x1a5af2,m:0.2,r:0.5},
   tv:{c:0x0d0d0f,m:0.3,r:0.35}, usb:{c:0x9a4de6,m:0.2,r:0.5}, ev:{c:0xf2bf1a,m:0.3,r:0.4},
   light:{c:0xffdb59,m:0,r:0.4,e:0.6}, camera:{c:0x080808,m:0.4,r:0.3},
@@ -1176,7 +1176,9 @@ function buildLanes(group, room, fkey, baseY, def){
         const a=Math.min(wid*0.28,0.55);
         for(const s of [-1,1]){
           const rot=(dir==='x'? (s*sign*Math.PI/4) : (Math.PI/2 + s*sign*Math.PI/4));
-          addBox(group,cx,baseY+0.024,cz,a*1.6,0.012,0.13,'paint_ped',
+          // the two bars meet at the tip: crossed at their middles they drew an X, not an arrow
+          const side=s*a*0.8*Math.SQRT1_2;
+          addBox(group,dir==='x'?cx:cx-side,baseY+0.024,dir==='x'?cz+side:cz,a*1.6,0.012,0.13,'paint_ped',
             `SAFETY|${fkey}|${nm}|arrow${li}_${i}`,false,null,rot);
         }
       }

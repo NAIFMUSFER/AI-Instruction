@@ -1851,7 +1851,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   if(!current()){dispose();return()=>{};}
   container.replaceChildren(shell);observer.observe(stage);resize();preset('exterior',false);useAO(tier.ao);
   if(dressed){
-    landscape.group.visible=true;const compiled=renderer.compileAsync?renderer.compileAsync(landscape.group,camera,scene):Promise.resolve();landscape.group.visible=false;
+    landscape.group.visible=true;const compiled=renderer.compileAsync&&renderer.extensions?.has?.('KHR_parallel_shader_compile')?renderer.compileAsync(landscape.group,camera,scene):Promise.resolve();landscape.group.visible=false;
     compiled.catch(()=>{}).then(()=>requestAnimationFrame(()=>{if(disposed||lost)return;landscapeReady=true;dress();renderer.shadowMap.needsUpdate=true;render();}));
   }
   // The rooms' furniture after the model's first frames, when the browser is idle: the version's
@@ -3014,7 +3014,7 @@ export async function showDesignerModel(container, bytes, options={}) {
   if(!current()){dispose();return()=>{};}
   container.replaceChildren(shell);observer.observe(stage);seen?.observe(stage);resize();home();
   if(dressing.landscape.group.children.length){
-    const group=dressing.landscape.group;group.visible=true;const compiled=renderer.compileAsync?renderer.compileAsync(group,camera,scene):Promise.resolve();group.visible=false;
+    const group=dressing.landscape.group;group.visible=true;const compiled=renderer.compileAsync&&renderer.extensions?.has?.('KHR_parallel_shader_compile')?renderer.compileAsync(group,camera,scene):Promise.resolve();group.visible=false;
     compiled.catch(()=>{}).then(()=>requestAnimationFrame(()=>{if(disposed)return;group.visible=true;render();}));
   }
   // The furniture after the model's first frames, when the browser is idle, as on the tour.

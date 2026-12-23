@@ -35,6 +35,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import itertools
 import logging
@@ -806,6 +807,16 @@ def client_identity(headers, peer_ip, env=None):
             except Exception:
                 continue
 
+    # On Render every request arrives through Cloudflare, which writes the visitor's
+    # address in CF-Connecting-IP itself (a value the visitor sends is replaced) while
+    # the proxies behind it append their own to X-Forwarded-For. Reading that list from
+    # the right gave a proxy's address, another one each time: measured live 2026-12-23,
+    # 14 sign-ins in 2 s over one connection and the ten-a-minute limit never answered.
+    if env_flag("RENDER", False, env):
+        ip = normalise_ip(_clean_header(lowered.get("cf-connecting-ip")))
+        if ip:
+            return ip
+
     hops = trusted_hops(env)
 
     if hops > 0:
@@ -829,6 +840,58 @@ def client_identity(headers, peer_ip, env=None):
                 return ip
 
     return peer
+
+
+def visitor_network(identity):
+    """The network a visitor's address stands for: an IPv4 address itself, an IPv6
+    address's /64, which one home or phone holds whole and could walk through."""
+    ip = normalise_ip(identity)
+    if ip and ":" in ip:
+        return str(ipaddress.ip_network(ip + "/64", strict=False))
+    return ip or str(identity or UNKNOWN_IDENTITY)[:256]
+
+
+class NewcomersPerNetwork:
+    """How many different accounts one network may bring in a window (FB-28).
+
+    One person opening many accounts is seen here as many accounts from one network.
+    An account already counted passes again at no cost, so a second try is never the
+    refusal. Kept in this process's memory only, as digests, and gone with a restart:
+    the money itself is bounded by the spending ledger, not by this count."""
+
+    def __init__(self, window_s, max_networks=8192, clock=time.monotonic):
+        self.window_s, self.max_networks, self.clock = window_s, max_networks, clock
+        self._seen, self._lock = OrderedDict(), threading.Lock()
+
+    @staticmethod
+    def _digest(value):
+        return hashlib.sha256(str(value).encode("utf-8")).hexdigest()[:32]
+
+    def take(self, network, account, limit):
+        """«held» (counted before), «new» (counted now), or None: the network is full."""
+        network, account = self._digest(network), self._digest(account)
+        with self._lock:
+            now = self.clock()
+            held = {a: at for a, at in (self._seen.pop(network, None) or {}).items() if now - at < self.window_s}
+            if account in held:
+                answer = "held"
+            elif len(held) < limit:
+                held[account] = now
+                answer = "new"
+            else:
+                answer = None
+            if held:
+                self._seen[network] = held
+            while len(self._seen) > self.max_networks:
+                self._seen.popitem(last=False)
+            return answer
+
+    def give_back(self, network, account):
+        """What «new» counted came to nothing."""
+        with self._lock:
+            held = self._seen.get(self._digest(network))
+            if held:
+                held.pop(self._digest(account), None)
 
 
 # ---------------------------------------------------------------------------

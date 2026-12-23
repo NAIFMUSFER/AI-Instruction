@@ -530,7 +530,7 @@ rediscover it.
 
 **Proof, in three independent places.**
 
-* `tests/remediation/test_module_graph.js` — 55 assertions, up from 38 (50 before the 3D viewer became its own lazily loaded route, review 2026-11-30 #22; 53 before the guest route's modulepreload list was held to its import chain, review 2026-11-30 #30; 54 before the 3D viewer route carried the visitor's staging too, the one part the two routes share, launch round 3 L3-8). §1 now
+* `tests/remediation/test_module_graph.js` — 56 assertions, up from 38 (50 before the 3D viewer became its own lazily loaded route, review 2026-11-30 #22; 53 before the guest route's modulepreload list was held to its import chain, review 2026-11-30 #30; 54 before the 3D viewer route carried the visitor's staging too, the one part the two routes share, launch round 3 L3-8). §1 now
   requires every module to be *either* imported once by `main.js` *or* declared
   lazy, and the two sets to be disjoint. §3 adds the property that makes the
   deferral real: **no eager module may statically import a declared lazy
@@ -2716,14 +2716,14 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **65,448 B** |
-| first-party JavaScript, all modules | **4,872,772 B in 112 modules** |
-| account/sign-in entry (static modules + boot) | **1,461,347 B** |
-|   of which core modules | **1,352,823 B in 46 modules** |
-| additional when the local guest studio is entered | **2,515,225 B in 46 modules** |
-| 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **604,368 B in 14 modules** |
+| first-party JavaScript, all modules | **4,959,102 B in 117 modules** |
+| account/sign-in entry (static modules + boot) | **1,465,325 B** |
+|   of which core modules | **1,356,801 B in 46 modules** |
+| additional when the local guest studio is entered | **2,684,155 B in 52 modules** |
+| 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **638,405 B in 16 modules** |
 | optional panels, after local studio entry | **492,331 B in 6 modules** |
-| share of first-party JS deferred from account entry | **70.0 %** |
-| largest single module | **306,612 B of a 307,200 B cap** |
+| share of first-party JS deferred from account entry | **70.5 %** |
+| largest single module | **307,152 B of a 307,200 B cap** |
 
 Local guest studio modules, in load order:
 
@@ -2746,9 +2746,13 @@ Local guest studio modules, in load order:
 * `public/app/render/warehouse-canonical-identity.js`
 * `public/app/render/guest-presentation.mjs`
 * `public/app/render/surface-textures.mjs`
+* `public/app/render/surface-patterns.mjs`
+* `public/app/render/interior-fitout.mjs`
 * `public/app/render/staging-plan.mjs`
 * `public/app/render/furniture-models.mjs`
 * `public/app/render/staging.mjs`
+* `public/app/render/warehouse-kit.mjs`
+* `public/app/render/outdoors.mjs`
 * `public/app/render/street-band.mjs`
 * `public/app/render/site-band.mjs`
 * `public/app/generated/pbr-bridge.js`
@@ -2773,12 +2777,16 @@ Local guest studio modules, in load order:
 * `public/app/trust/guest-draft-store.mjs`
 * `public/app/render/guest-software-view.mjs`
 * `public/app/ui/guest-software-studio.mjs`
+* `public/app/render/realism.mjs`
+* `public/app/render/studio-light.mjs`
 
 3D viewer route modules (tools/frontend_viewer.txt), in load order:
 
 * `public/app/render/frame-bounds.mjs`
 * `public/app/render/north-marker.mjs`
 * `public/app/render/realism.mjs`
+* `public/app/render/surface-patterns.mjs`
+* `public/app/render/interior-fitout.mjs`
 * `public/app/render/staging-plan.mjs`
 * `public/app/render/furniture-models.mjs`
 * `public/app/render/staging.mjs`

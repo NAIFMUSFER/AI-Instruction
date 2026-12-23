@@ -91,6 +91,8 @@ function serve() {
    تُكتب هنا وتتقادم في أوّل إضافة. */
 const APPSRC = require(path.join(ROOT, 'tests', 'lib', 'app_source.js'));
 const SOFTWARE_FALLBACK = new Set(APPSRC.LOCAL_FALLBACK);
+// The recovery modules, and those the studio fetches once it is open: none is owed at boot.
+const NOT_AT_BOOT = new Set([...APPSRC.LOCAL_FALLBACK, ...APPSRC.LOCAL_LATER]);
 
 function fixtures() {
   const base = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests', 'phase3',
@@ -243,7 +245,7 @@ function localStudioReady(requiredPaths) {
     shape.csp.length === 0, JSON.stringify(shape.csp));
   let ready = false;
   const requiredLocalPaths = APPSRC.localOrder()
-    .filter(path => !SOFTWARE_FALLBACK.has(path)).map(path => '/app/' + path);
+    .filter(path => !NOT_AT_BOOT.has(path)).map(path => '/app/' + path);
   try {
     /* A function predicate, not a string: Playwright re-evaluates a string
        predicate with eval inside the page while polling, and the production CSP
@@ -275,7 +277,7 @@ function localStudioReady(requiredPaths) {
     const viewerRoute = new Set(APPSRC.viewerOrder()), localRoute = new Set(APPSRC.localOrder());
     const viewerOnly = k => viewerRoute.has(k) && !localRoute.has(k);
     const want = Object.keys(APPSRC.modules())
-      .filter(k => k.indexOf('boot/') !== 0 && !lazy.has(k) && !SOFTWARE_FALLBACK.has(k) && !viewerOnly(k));
+      .filter(k => k.indexOf('boot/') !== 0 && !lazy.has(k) && !NOT_AT_BOOT.has(k) && !viewerOnly(k));
     const missing = want.filter(k => !served.has('/app/' + k));
     boot('EVERY eager WebGL-path module under public/app/ was fetched during boot',
       missing.length === 0,
@@ -385,7 +387,7 @@ function localStudioReady(requiredPaths) {
       if (!TARGET) {
         const viewerRoute = new Set(APPSRC.viewerOrder()), localRoute = new Set(APPSRC.localOrder());
         const missing = Object.keys(APPSRC.modules())
-          .filter(k => k.indexOf('boot/') !== 0 && !SOFTWARE_FALLBACK.has(k) && !(viewerRoute.has(k) && !localRoute.has(k)) && !served.has('/app/' + k));
+          .filter(k => k.indexOf('boot/') !== 0 && !NOT_AT_BOOT.has(k) && !(viewerRoute.has(k) && !localRoute.has(k)) && !served.has('/app/' + k));
         boot('EVERY shipped WebGL-path module was fetched after opening its panel',
           missing.length === 0, missing.join(', '));
         boot('opening WebGL panels does not load the software-only recovery branch',

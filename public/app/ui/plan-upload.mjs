@@ -124,7 +124,7 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
   <label for="cwSourceMode">ماذا نفعل بالمخطط؟</label><select id="cwSourceMode" data-mutate><option value="preserve">قراءة التوزيع الحالي للمراجعة</option><option value="revise">اقتراح تعديلات حسب وصفي</option><option value="complete">قراءة المخطط ثم إكمال الأبواب (تصميم كامل)</option></select>
   <label class="cw-check"><input id="cwPlanReread" type="checkbox" data-mutate>اقرأ الملف من جديد حتى لو قُرئ من قبل (قراءة جديدة بالذكاء الاصطناعي)</label>
   <p class="cw-muted">القراءة لا تضمن دقة كل العناصر؛ ستراجع المسودة بجانب الأصل قبل اعتمادها. الملف الذي قُرئ من قبل بالطلب نفسه تُستعمل قراءته السابقة مجانًا، فتبقى مقاساته كما هي.</p></div>`;
-  $('cwBriefForm').querySelector('h2').after(section);
+  root.querySelector('#cwBriefForm > h2').after(section);
   function notice(text){$('cwSourceStatus').textContent=text;}
   async function api(body){
     const session=await window.ACS_AUTH.freshSession();if(!session)throw new Error('انتهت جلسة الدخول. أعد الدخول قبل رفع الملف.');

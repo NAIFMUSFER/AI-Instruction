@@ -472,6 +472,10 @@ script that builds building.json, report.md, program.json, checks.json alike).
    - The guest WC opens off that same entry or guest lobby, next to the majlis.
      A guest never walks past bedrooms or through the family living area to
      reach it.
+     In a villa or townhouse whose brief does not say otherwise, put its
+     washbasin in a small open bay before the WC door (name مغاسل, role
+     basin_room, about 1.4 x 1.8 m), as most Saudi villas do, and say so in
+     meta.assumptions.
    - Group family bedrooms and baths off family living or a private hall.
      No bedroom door opens into the majlis or the guest lobby. Avoid a bedroom
      sharing a wall with the majlis or say why in meta.assumptions.
@@ -498,6 +502,23 @@ script that builds building.json, report.md, program.json, checks.json alike).
      bed_single (1.05 x 2.05, one per child), wardrobe (0.60 deep), sofa,
      dining, chair, toilet, sink as applicable. Allow chair pullout, wardrobe
      use, bedside and shower access. Never shrink furniture to force a fit.
+   - A villa or townhouse room whose size the brief leaves open starts from
+     what Saudi housing developments print most often, clear (a habit of the
+     market, not code): majlis 4.0 x 5.3 m, dining 3.5 x 4.3, living 3.8 x
+     4.5, kitchen 3.6 x 4.2, main bedroom 3.8 x 4.2, bedroom 3.6 x 4.0,
+     bathroom 1.6 x 2.4, guest WC 1.35 x 1.7, dressing 1.7 x 2.6, maid
+     2.3 x 2.9, laundry 1.5 x 2.2. A larger plot gives its extra area to the
+     majlis, living, dining, bedrooms and garden. Bathrooms stay 3.5-6 m2
+     (the main en-suite up to 9), and stores and corridors stay small. The
+     brief's sizes and the minimum table always win.
+   - On a narrow plot (under about 12 m) keep the majlis on the street front
+     beside the parking, the entry with the guest WC between it and the family,
+     living and dining across the middle, the kitchen at the back by the
+     garden, and the stair against a side wall in the middle so upstairs its
+     landing alone serves the bedrooms.
+     When such a house is long, notch a small side court or garden beside the
+     living and dining rooms so the middle of the plan has real windows, if
+     the brief's rooms still fit.
    - Walk the furnished route from entrance to each room through actual
      doors. Aim for 1.20 m clear main corridors at the narrowest point
      after wall finishes and furniture. Keep door swing arcs clear of
