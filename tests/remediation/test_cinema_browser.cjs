@@ -8,20 +8,25 @@ const assert=require('node:assert/strict');
 const PW=require('../../tools/pw_chromium.js');
 const G=require('./lib_guest_browser.cjs');
 const ORIGIN='https://acs-cinema.test';
-const look=page=>page.evaluate(async()=>{
- const {camera,orbit,registry}=await import('/app/ui/workspace-ui-wiring.js'),{GOLDEN}=await import('/app/render/cinema.mjs'),t=window.ACS.cinema.inspect(),veil=document.getElementById('guestCinema');
+// Read in one go inside the page, and without waiting in it: on a slow machine the next shot can
+// begin between two calls, and waitForFunction takes any promise for a yes.
+const state=()=>{
+ const {camera,orbit,registry,GOLDEN}=window.__cinemaParts,t=window.ACS.cinema.inspect(),veil=document.getElementById('guestCinema');
  return {...t,active:window.ACS.cinema.active(),at3:camera.position.toArray(),tilt:Math.abs(camera.position.y-orbit.target.y)/camera.position.distanceTo(orbit.target),fov:camera.fov,golden:GOLDEN.value,
   mode:window.ACS.guestViewState().mode,veil:veil?veil.className:null,pressed:document.querySelector('#camBar [data-view="cinema"]').classList.contains('on'),
   meshes:Object.values(registry).reduce((n,l)=>n+l.meshes.length,0),index:t.at};
-});
+};
+const look=page=>page.evaluate(()=>window.__cinemaState());
 (async()=>{
  const browser=await PW.launch();
  try{for(const size of G.SIZES){
   const {context,backend}=await G.guestContext(browser,size,ORIGIN);context.setDefaultTimeout(60000);
+  await context.addInitScript(`window.__cinemaState=${state}`);
   const {page,errors}=await G.openGuest(context,ORIGIN,'?guest=1');
   await G.showResidential(page);
   await page.waitForFunction(()=>{const s=window.ACS.stagingState?.();return s&&s.ready&&!s.pending;});
   await page.evaluate(()=>window.ACS.guestView('exterior'));
+  await page.evaluate(async()=>{window.__cinemaParts={...await import('/app/ui/workspace-ui-wiring.js'),...await import('/app/render/cinema.mjs')};});
   const before=await look(page);
   assert.equal(before.active,false);
   const button=page.locator('#camBar [data-view="cinema"]');
@@ -33,9 +38,8 @@ const look=page=>page.evaluate(async()=>{
   const first=await look(page);
   assert.ok(first.active&&first.pressed&&first.index===0&&first.mode==='exterior'&&first.golden===1,`${size.name}: it starts from the street, under a low sun: ${JSON.stringify(first)}`);
   assert.ok(first.tilt<.004,`${size.name}: the street is seen level: ${first.tilt}`);   // the page keeps the eye .06° above
-  await page.waitForFunction(async was=>{const {camera}=await import('/app/ui/workspace-ui-wiring.js');return Math.hypot(...camera.position.toArray().map((v,i)=>v-was[i]))>.05;},first.at3);
-  await page.waitForFunction(()=>window.ACS.cinema.inspect().at>=1&&window.ACS.cinema.inspect().phase==='move',null,{timeout:45000});
-  const room=await look(page);
+  await page.waitForFunction(was=>Math.hypot(...window.__cinemaState().at3.map((v,i)=>v-was[i]))>.05,first.at3);
+  const room=await(await page.waitForFunction(()=>{const s=window.__cinemaState();return s.index>=1&&(s.phase==='move'||s.phase==='hold')&&s;},null,{timeout:60000})).jsonValue();
   assert.ok(room.mode==='interior'&&room.shots[room.index].room&&!/dark/.test(room.veil),`${size.name}: then into a room: ${JSON.stringify(room)}`);
   // a drag on the model takes the camera
   const y=Math.round(size.viewport.height*.45),x=Math.round(size.viewport.width*.4);
