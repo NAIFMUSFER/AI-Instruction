@@ -407,8 +407,9 @@ _LIFT_ROLES = ("elevator", "lift")
 def lift_shaft_voids(model: dict) -> dict:
     """{level index: [(x0, z0, x1, z1)]}: a lift room (role «elevator») that stands on
     a lift room of the same footprint on the storey directly below opens this level's
-    slab over its whole rectangle, as the architecture voids do (final audit 524, A-1);
-    the roof still covers the shaft."""
+    slab over the shaft's clear size, as the architecture voids do (final audit 524, A-1),
+    so the slab still runs under the shaft's walls; the roof covers the shaft."""
+    half = (float(model["wall_t"]) if _num(model.get("wall_t")) and model["wall_t"] > 0 else 0.15) / 2.0
     def lifts(level):
         floor = (model.get("floors") or {}).get(level.get("template")) or {}
         out = []
@@ -424,8 +425,9 @@ def lift_shaft_voids(model: dict) -> dict:
         below = lifts(lower)
         for rc in lifts(upper):
             if any(all(abs(a - b) <= 0.05 for a, b in zip(rc, low)) for low in below):
+                e = half if min(rc[2], rc[3]) > 2 * half else 0.0
                 voids.setdefault(int(upper.get("index", 0)), []).append(
-                    (_q(rc[0]), _q(rc[1]), _q(rc[0] + rc[2]), _q(rc[1] + rc[3])))
+                    (_q(rc[0] + e), _q(rc[1] + e), _q(rc[0] + rc[2] - e), _q(rc[1] + rc[3] - e)))
     return voids
 
 

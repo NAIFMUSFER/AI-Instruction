@@ -23,6 +23,7 @@ from test_plan_ifc_export import approved_workspace
 from tools import acs_plan_ifc_export as X
 
 LIFT = [8.0, 0.0, 2.4, 2.4]
+CLEAR = [8.075, 0.075, 2.25, 2.25]      # inside the 0.15 m walls drawn on the room's lines
 
 
 def model():
@@ -70,11 +71,25 @@ class LiftShaftVoids(unittest.TestCase):
     def test_architecture_opens_each_floor_over_a_stacked_lift_room(self):
         arch = A.compile_architecture(model(), "bld_0")
         lifts = [v for v in arch["voids"] if v["footprint_source"] == "lift_room"]
-        self.assertEqual([(v["level_index"], v["rect"]) for v in lifts], [(1, LIFT), (2, LIFT)])
+        self.assertEqual([(v["level_index"], v["rect"]) for v in lifts], [(1, CLEAR), (2, CLEAR)])
         for v in lifts:
             self.assertEqual((v["type"], v["core_type"]), ("FLOOR_OPENING", "ELEVATOR_SHAFT"))
         self.assertFalse([v for v in arch["voids"] if v["level_index"] == 3], "the roof covers the shaft")
         self.assertEqual(arch["issues"], A.compile_architecture(model(), "bld_0")["issues"])
+
+    def test_the_plate_runs_on_under_the_shafts_outside_wall(self):
+        """Cut to the wall's centre line, the floor left a slot in the front of a real hotel
+        beside each lift, one under every storey (2026-12-23)."""
+        import acs_pbr as P
+        holes = [v["rect"] for v in A.compile_architecture(model(), "bld_0")["voids"] if v["level_index"] == 1]
+        strips = P.slab_strips(0.0, 0.0, 14.8, 6.0, holes)
+        middle = LIFT[0] + LIFT[2] / 2
+
+        def floor(x, z):
+            return any(sx <= x <= sx + w and sz <= z <= sz + d for sx, sz, w, d in strips)
+
+        self.assertTrue(floor(middle, 0.05), "under the lift's outside wall")
+        self.assertFalse(floor(middle, 1.2), "the shaft itself stays open")
 
     def test_a_lift_object_keeps_its_own_core_and_is_not_opened_twice(self):
         m = model()
@@ -92,7 +107,7 @@ class LiftShaftVoids(unittest.TestCase):
         self.assertEqual(IE.lift_shaft_voids(m), {})
 
     def test_ifc_slabs_leave_the_shaft_open(self):
-        self.assertEqual(IE.lift_shaft_voids(model()), {1: [(8.0, 0.0, 10.4, 2.4)], 2: [(8.0, 0.0, 10.4, 2.4)]})
+        self.assertEqual(IE.lift_shaft_voids(model()), {1: [(8.075, 0.075, 10.325, 2.325)], 2: [(8.075, 0.075, 10.325, 2.325)]})
         seen = {}
         real = IE.collect
 

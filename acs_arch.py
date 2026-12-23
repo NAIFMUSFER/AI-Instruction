@@ -337,11 +337,23 @@ def _cores(building, bid, levels):
     return cores
 
 
+def _inside(rc, half):
+    """The rectangle inside the walls drawn on a room's lines; the lines themselves when
+    the walls would leave nothing."""
+    if rc[2] <= 2 * half or rc[3] <= 2 * half:
+        return list(rc)
+    return [round(rc[0] + half, 6), round(rc[1] + half, 6),
+            round(rc[2] - 2 * half, 6), round(rc[3] - 2 * half, 6)]
+
+
 def _lift_room_voids(building, bid, levels):
     """Final audit 524 (A-1): a lift drawn as a room (role «elevator», no lift object in
     it) is a shaft too. A storey whose lift room stands on the footprint of a lift room on
-    the storey directly below gets an opening that room's size, so no floor plate caps
-    the shaft; the roof still covers its top. A lift object keeps its own core above."""
+    the storey directly below gets an opening the shaft's clear size, so no floor plate caps
+    the shaft; the roof still covers its top. The plate runs on under the shaft's walls: cut
+    to their centre lines, it left a slot in the outside wall between two storeys of a real
+    hotel (2026-12-23). A lift object keeps its own core above."""
+    half = float(building.get("wall_t") or DEFAULTS["wall_thickness_m"]) / 2.0
     order = sorted(levels, key=lambda l: l["index"])
     rooms = {}
     for lvl in order:
@@ -362,7 +374,7 @@ def _lift_room_voids(building, bid, levels):
             voids.append({"id": "%s.lift_void_%d" % (lvl["id"], len(voids)), "type": "FLOOR_OPENING",
                           "building_id": bid, "level_id": lvl["id"], "level_index": lvl["index"],
                           "core_id": "%s.lift_shaft" % sid,
-                          "core_type": "ELEVATOR_SHAFT", "rect": list(rc),
+                          "core_type": "ELEVATOR_SHAFT", "rect": _inside(rc, half),
                           "footprint_source": "lift_room",
                           "note": "architectural void only — no structural framing implied"})
     return voids
