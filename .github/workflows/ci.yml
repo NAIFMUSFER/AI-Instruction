@@ -722,6 +722,9 @@ jobs:
   dependency-audit:
     name: 7 · Dependency audit and lock contract
     runs-on: ubuntu-latest
+    needs: docker-build
+    # A failed image check still gets a full, unfiltered dependency scan.
+    if: ${{ !cancelled() }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -756,6 +759,7 @@ jobs:
                --label "dependency + provider + remediation contracts" \
                --runner "python3" \
                    tests/remediation/test_dependency_lock.py \
+                   tests/remediation/test_pillow_scope.py \
                    tests/remediation/test_provider_integration.py \
                    tests/remediation/test_thinking_wire.py \
                    tests/remediation/test_plan_chunking.py \
@@ -799,13 +803,20 @@ jobs:
           if [ "$rc_audit" -ne 0 ] || [ "$rc_suites" -ne 0 ]; then exit 1; fi
       - name: CVE scan (required — findings or unavailable advisories block release)
         # This is the ONE dependency check that cannot be done offline, so it is
-        # required here where the network exists. Findings and service errors
-        # both block ci-required; neither is silently converted into success.
+        # required here where the network exists. See DEPENDENCY-POLICY.md for
+        # the temporary, image-specific disposition of CVE-2026-137940.
         shell: bash
+        env:
+          IMAGE_PILLOW: ${{ needs.docker-build.result == 'success' && needs.docker-build.outputs.pillow_without_imagemath || '' }}
         run: |
           set -euo pipefail
           python -m pip install --upgrade pip pip-audit==2.10.1
-          pip-audit -r requirements.txt 2>&1 | tee -a logs/dependency-audit.log
+          scope=()
+          if [[ "${IMAGE_PILLOW:-}" == 13.0.0 ]] && python tools/pillow_scope.py; then
+            echo "::warning::CVE-2026-137940 excluded for this server image only. Pillow 13.0.0 ships without ImageMath here. Expires 2027-01-15 UTC." | tee -a logs/dependency-audit.log
+            scope=(--ignore-vuln CVE-2026-137940)
+          fi
+          pip-audit -r requirements.txt --strict "${scope[@]}" 2>&1 | tee -a logs/dependency-audit.log
           npm audit --package-lock-only 2>&1 | tee -a logs/dependency-audit.log
       - uses: actions/upload-artifact@v4
         if: always()
@@ -854,6 +865,8 @@ jobs:
   docker-build:
     name: 9 · Docker image builds
     runs-on: ubuntu-latest
+    outputs:
+      pillow_without_imagemath: ${{ steps.runtime.outputs.pillow_without_imagemath }}
     steps:
       - uses: actions/checkout@v4
       - name: docker build
@@ -869,6 +882,7 @@ jobs:
             -t acs-engine:ci . 2>&1 | tee logs/docker-build.log
           printf 'ACS_IMAGE_BUILD_END=%s\n' "$(date +%s)" >> "$GITHUB_ENV"
       - name: The image boots and answers /health
+        id: runtime
         # لماذا لا `--rm` هنا
         # ----------------------
         # كانت الحاوية تُشغَّل بـ`--rm`، فإن سقطت عند الإقلاع حذفها Docker
@@ -1018,6 +1032,18 @@ jobs:
           # still writes where the service writes: temporary files, and the opt-in raw dumps.
           import tempfile
           import acs_understand
+          from importlib.util import find_spec
+          from io import BytesIO
+          from PIL import Image
+          import acs_upload_security
+          sample = BytesIO()
+          Image.new('RGB', (8, 8)).save(sample, format='PNG')
+          upload = acs_upload_security.validate_image(sample.getvalue(), 'image/png')
+          checks += [
+              ('ImageMath and its native extension are absent from the runtime',
+               find_spec('PIL.ImageMath') is None and find_spec('PIL._imagingmath') is None),
+              ('the runtime still accepts PNG uploads', upload['width'] == upload['height'] == 8),
+          ]
           os.environ['ACS_RAW_DUMP_ENABLED'] = '1'
           dump = acs_understand._save_raw('synthetic text, no visitor data')
           checks += [
@@ -1038,7 +1064,9 @@ jobs:
           raise SystemExit(1 if failures else 0)
           PY
             then
-              provenance_ok=1
+              if docker exec acs-ci python -c 'import PIL; print("pillow_without_imagemath=" + PIL.__version__)' >> "$GITHUB_OUTPUT"; then
+                provenance_ok=1
+              fi
             fi
           fi
 

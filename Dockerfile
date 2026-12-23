@@ -5,7 +5,11 @@
 FROM python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34
 WORKDIR /app
 COPY requirements.txt .
-RUN pip install --no-cache-dir --require-hashes -r requirements.txt
+# CVE-2026-137940: ACS does not use Pillow's optional ImageMath operations.
+# Omit both the native module and wrapper in the install layer, including bytecode.
+RUN pip install --no-cache-dir --require-hashes -r requirements.txt && \
+    cd "$(python -c 'import PIL; print(PIL.__path__[0])')" && \
+    rm _imagingmath*.so _imagingmath.pyi ImageMath.py && rm -f __pycache__/ImageMath.*.pyc
 COPY acs_understand.py acs_understand_api.py acs_validate.py acs_room_shape.py acs_shape_apply.py acs_layout.py ./
 # عقد الأخطاء الموحّد وعقد ميزانية المخرج — بلا هذين لا تقلع الواجهة (ImportError)
 # وacs_plan_chunks عقد الخطّة المحدود (KI-24): يستورده acs_understand مباشرةً.

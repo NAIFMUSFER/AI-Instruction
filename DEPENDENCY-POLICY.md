@@ -36,11 +36,24 @@ On 2026-12-23 the server and designer sandbox moved to pypdf 7.4.2 for
 Pillow 13.0.0 still has an open [ImageMath advisory](https://osv.dev/vulnerability/GHSA-rr9w-vmjp-9cg9)
 (CVE-2026-137940). The upload path does not use ImageMath and restricts decoding
 to the validated PNG, JPEG or WebP format. These safeguards do not fix Pillow.
-Keep the release blocked until a patched version is available, update both
-`requirements.in` and the designer's `ENV_PIP`, regenerate both copies of the
-production lock and rerun the audit and upload tests.
 
-CI must fail on dependency drift, vulnerability findings, unavailable advisory
+**Temporary scope for CVE-2026-137940, expiring 2027-01-15 00:00 UTC.**
+The server image removes the optional `PIL._imagingmath` extension and
+`PIL.ImageMath` wrapper in the same layer that installs the hashed wheel.
+Only after the Docker job verifies both modules are absent and a PNG upload
+works as the runtime user may CI exclude this single ID from the server scan.
+The pinned, installed and latest PyPI versions must all be 13.0.0, and the
+advisory must still list no fix. Missing evidence, an unavailable metadata
+check, a newer release or expiry restores the unfiltered scan. CI logs a
+warning whenever it uses the exception.
+
+Local pip installs and the managed designer sandbox still use the upstream
+wheel. The weekly audit continues to report the full upstream findings.
+When a fix ships, update both `requirements.in` and the designer's `ENV_PIP`,
+regenerate both copies of the production lock, remove this exception and
+rerun the full audit and upload tests.
+
+CI must fail on dependency drift, applicable vulnerability findings, unavailable advisory
 services, install/hash failures or test failures. No `continue-on-error` or shell
 fallback may turn a scan failure into a success. A clean advisory scan is time-bound;
 it is not proof that the application has no security defects.
