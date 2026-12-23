@@ -526,7 +526,10 @@ treats it as absent.
 | `ACS_LLM_MODEL` | `claude-sonnet-5` | Model id used for generation. |
 | `ACS_ALLOWED_MODELS` | `claude-sonnet-5,claude-haiku-4-5` | Comma-separated allowlist of models a caller may request. |
 | `ACS_ALLOWED_ORIGINS` | `https://acscube.com,https://www.acscube.com,https://sprightly-selkie-d906c3.netlify.app,https://naifmusfer.com,https://www.naifmusfer.com` | Comma-separated origins, primary first. Never use `*` in production. |
-| `ACS_TRUSTED_PROXIES` | `1` | Trusted proxy hops when deriving the client IP (clamped 0–16). |
+| `ACS_TRUSTED_PROXIES` | `1` | Trusted proxy hops when deriving the client IP (clamped 0–16). On Render (`RENDER` set) `CF-Connecting-IP` is read first. |
+| `ACS_SIGNUPS_PER_NETWORK_HOUR` | `5` | New e-mail accounts one network may open in an hour. |
+| `ACS_SIGNUPS_DAY` | `200` | New e-mail accounts from everyone in 24 hours; past it the owner is alerted. |
+| `ACS_DESIGNER_ACCOUNTS_PER_NETWORK_DAY` | `5` | Accounts of one network that may start a free full design in 24 hours. |
 | `ACS_TRUST_X_REAL_IP` | `false` | Whether `X-Real-IP` is read at all. |
 
 ### Rate limiting

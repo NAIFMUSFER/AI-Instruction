@@ -91,14 +91,15 @@ class AdmissionGate:
 
 
 def identity(scope):
-    """The visitor's address as the trusted proxy saw it, else the socket peer."""
+    """The visitor's address as the trusted proxy saw it, else the socket peer. An IPv6
+    visitor is its /64: one phone holds all of it and could take a new address each time."""
     peer = str((scope.get('client') or ('unknown',))[0])[:256]
     try:
         import acs_rate_limit as RL
         found = RL.client_identity(scope.get('headers') or [], peer)
     except Exception:
         return peer
-    return found if found and found != RL.UNKNOWN_IDENTITY else peer
+    return RL.visitor_network(found if found and found != RL.UNKNOWN_IDENTITY else peer)
 
 
 GATE = AdmissionGate()

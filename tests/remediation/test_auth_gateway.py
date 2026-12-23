@@ -824,6 +824,105 @@ class SigninGuardTests(unittest.TestCase):
         self.assertLessEqual(len(guard.attempts), 5)
 
 
+class VisitorAddressTests(unittest.TestCase):
+    """Measured live 2026-12-23: 14 sign-ins in 2 s over one connection and the limit of ten
+    a minute never answered. The address read was a proxy's, another one each time."""
+
+    @staticmethod
+    def _scope(visitor, proxy):
+        return {'client': ('10.0.0.9', 1), 'headers': [
+            (b'x-forwarded-for', ('%s, %s' % (visitor, proxy)).encode()), (b'cf-connecting-ip', visitor.encode())]}
+
+    def test_on_render_a_visitor_is_one_visitor_behind_changing_proxies(self):
+        scopes = [self._scope('198.51.100.7', '172.70.0.%d' % n) for n in range(1, 13)]
+        with patch.dict('os.environ', {'RENDER': 'true'}):
+            self.assertEqual({G.ADMISSION.identity(scope) for scope in scopes}, {'198.51.100.7'})
+            other = self._scope('198.51.100.8', '172.70.0.1')
+            self.assertEqual(G.ADMISSION.identity(other), '198.51.100.8', 'a shared proxy is not a shared visitor')
+
+    def test_elsewhere_the_header_a_visitor_can_write_is_not_believed(self):
+        with patch.dict('os.environ', {'RENDER': '', 'ACS_TRUSTED_PROXIES': '1'}):
+            self.assertEqual(G.ADMISSION.identity(self._scope('198.51.100.7', '172.70.0.1')), '172.70.0.1')
+
+    def test_an_ipv6_visitor_is_its_whole_network(self):
+        with patch.dict('os.environ', {'RENDER': 'true'}):
+            seen = {G.ADMISSION.identity(self._scope('2001:db8:1:2::%x' % n, '172.70.0.1')) for n in (1, 2, 0xffff)}
+            self.assertEqual(seen, {'2001:db8:1:2::/64'})
+            self.assertNotIn(G.ADMISSION.identity(self._scope('2001:db8:1:3::1', '172.70.0.1')), seen)
+
+    def test_a_broken_header_falls_back_to_the_trusted_proxy(self):
+        scope = {'client': ('10.0.0.9', 1), 'headers': [(b'cf-connecting-ip', b'not an address'),
+                                                       (b'x-forwarded-for', b'198.51.100.7')]}
+        with patch.dict('os.environ', {'RENDER': 'true', 'ACS_TRUSTED_PROXIES': '1'}):
+            self.assertEqual(G.ADMISSION.identity(scope), '198.51.100.7')
+
+
+class SignupLimitTests(unittest.TestCase):
+    """FB-28 (D4-10): nothing limited new accounts, and each brings its own free design."""
+    PENDING = (200, {'id': 'fixture-user', 'email': 'x@example.test'})
+
+    def setUp(self):
+        import acs_logging
+        self.clock, self.alerts = _Clock(), []
+        for p in (patch.object(G, 'SIGNUPS_BY_NETWORK', G.RL.NewcomersPerNetwork(3600, clock=self.clock)),
+                  patch.object(G, 'SIGNUPS_TODAY', G.RL.NewcomersPerNetwork(86400, clock=self.clock)),
+                  patch.object(acs_logging, 'alert', self.alerts.append)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def _signup(self, email, client='203.0.113.7', reply=None):
+        messages = []
+
+        async def receive():
+            return {'type': 'http.request', 'body': json.dumps({'email': email, 'password': 'a-long-password'}).encode()}
+
+        async def send(message):
+            messages.append(message)
+        with patch.object(G, '_request', return_value=reply or self.PENDING) as upstream:
+            asyncio.run(G.maybe_handle({'type': 'http', 'method': 'POST', 'path': '/v1/auth/signup',
+                                        'headers': [], 'client': (client, 4000)}, receive, send))
+        body = json.loads(messages[1]['body'])
+        return messages[0]['status'], (body.get('error') or {}).get('code'), upstream.call_count, body
+
+    def test_one_network_opens_five_accounts_an_hour(self):
+        for n in range(5):
+            self.assertEqual(self._signup('new%d@example.test' % n)[0], 200)
+        status, code, sent, body = self._signup('new5@example.test')
+        self.assertEqual((status, code, sent), (429, 'ACS_SIGNUP_THROTTLED', 0), 'nothing reaches the provider')
+        self.assertIn('انتظر ساعة', body['error']['message'])
+        self.assertEqual(self._signup(' NEW0@example.test')[0], 200, 'an account already counted may try again')
+        self.assertEqual(self._signup('new5@example.test', client='198.51.100.9')[0], 200, 'another network is free')
+        self.clock.now += 3600
+        self.assertEqual(self._signup('new5@example.test')[0], 200)
+        self.assertEqual(self.alerts, [])
+
+    def test_a_refused_signup_opens_no_account_and_is_not_counted(self):
+        weak = (422, {'error_code': 'weak_password', 'msg': 'private detail'})
+        for n in range(8):
+            self.assertNotEqual(self._signup('weak%d@example.test' % n, reply=weak)[0], 429)
+        self.assertEqual(self._signup('good@example.test')[0], 200)
+
+    def test_the_day_has_a_ceiling_for_all_and_the_owner_hears_of_it(self):
+        with patch.dict('os.environ', {'ACS_SIGNUPS_DAY': '3'}):
+            for n in range(3):
+                self.assertEqual(self._signup('day%d@example.test' % n, client='192.0.2.%d' % n)[0], 200)
+            status, code, sent, body = self._signup('day3@example.test', client='192.0.2.9')
+            self.assertEqual((status, code, sent), (429, 'ACS_SIGNUP_DAY_FULL', 0))
+            self.assertIn('Google', body['error']['message'])
+            self.assertEqual(self.alerts, ['ACS_SIGNUP_DAY_FULL'])
+            self.clock.now += 86400
+            self.assertEqual(self._signup('day3@example.test', client='192.0.2.9')[0], 200)
+        import acs_alert_notify
+        self.assertIn('ACS_SIGNUP_DAY_FULL', acs_alert_notify.NOTIFY_CODES)
+
+    def test_memory_is_bounded_and_keeps_no_address_or_email(self):
+        places = G.RL.NewcomersPerNetwork(3600, max_networks=4, clock=self.clock)
+        for n in range(30):
+            places.take('192.0.2.%d' % n, 'a%d@example.test' % n, 5)
+        self.assertEqual(len(places._seen), 4)
+        self.assertNotRegex(repr(places._seen), r'192\.0\.2|example')
+
+
 FIXTURE_URL = 'https://fixture-auth-project.supabase.co'
 FIXTURE_KEY = 'sb_publishable_fixture_key_value'
 CONFIGURED = {'ACS_AUTH_SUPABASE_URL': FIXTURE_URL,
