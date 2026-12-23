@@ -234,6 +234,12 @@ class CompactLayout(unittest.TestCase):
             room['doors'] = [d for d in room['doors'] if d['id'] != 'staff_exit']
         fresh = compiled(delivered, 'legacy', self.directory.name, 'warehouse-as-delivered')[1]
         self.assertEqual([node['name'] for node in committed['nodes']], [node['name'] for node in fresh['nodes']])
+        # 2026-12-23: a warehouse's outside walls are drawn in one finish, no longer tinted by the
+        # use of the room behind them: the walls' colours changed on purpose, their geometry did not.
+        for document in (committed, fresh):
+            for mesh in document['meshes']:
+                for primitive in mesh['primitives']:
+                    primitive.pop('material')
         for key in ('meshes', 'accessors', 'bufferViews', 'buffers'):
             self.assertEqual(committed[key], fresh[key], key)
 

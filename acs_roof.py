@@ -530,7 +530,9 @@ def carry_auto_roof(before_model, candidate):
     if not previous or not isinstance(candidate, dict):
         return candidate
     height = _parapet_of(before_model)
-    templates = {l.get("template") for l in previous}
+    # The candidate may hold more automatic roofs than the plan before it: an edit in steps
+    # carries the roof after each one, and a lower roof can appear in the first of them.
+    templates = {l.get("template") for l in previous + _auto_roof_levels(candidate)}
     out = copy.deepcopy(candidate)
     out["levels"] = [l for l in (out.get("levels") or [])
                      if not (is_roof_level(l) and l.get("auto") is True)]

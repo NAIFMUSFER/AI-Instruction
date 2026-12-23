@@ -233,7 +233,10 @@ class TheFreeStep(unittest.TestCase):
             self.assertEqual(rooms(kept)['master_bath']['rect'], [15.5, 11, 3, 3], 'V3 is kept as it was')
             new = S.workspace(store, PROJECT, ACTOR).get(after['revision_id']).model
             roof = [lv for lv in new['levels'] if lv.get('kind') == 'roof']
-            self.assertEqual(len(roof), 1, 'the automatic roof is kept over the changed top storey')
+            # One over the top storey, one over the ground floor's kitchen, WC and passage that
+            # nothing stands on. Neither the step nor the roofs leave a floor no storey names.
+            self.assertEqual([lv.get('auto') for lv in roof], [True, True], 'the automatic roofs are kept')
+            self.assertEqual({lv['template'] for lv in new['levels']}, set(new['floors']))
             with self.assertRaises(PlanError) as nothing:
                 S.ensuite_version(store, PROJECT, ACTOR, {'action': 'ensuite_version',
                                                           'expected_head': after['revision_id']})

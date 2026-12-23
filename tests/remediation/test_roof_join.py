@@ -253,6 +253,24 @@ class PartlyCovered(unittest.TestCase):
         model["floors"]["g"]["rooms"][0].update(role="terrace", walls="none")
         self.assertEqual([l["elevation"] for l in roofs(acs_roof.with_default_roof(model)[0])], [6.4])
 
+    def test_an_edit_in_steps_leaves_no_roof_behind(self):
+        """A plan saved with one roof gets a second in the first step of an edit; the next step
+        starts from the saved plan again and used to leave the second one named by no storey."""
+        from test_guest_roof_parity import node
+        now = acs_roof.with_default_roof(stepped(self.CASES["corner"][0]))[0]
+        low, high = roofs(now)
+        saved = copy.deepcopy(now)
+        saved["levels"].remove(low)
+        del saved["floors"][low["template"]]
+        first = acs_roof.carry_auto_roof(saved, copy.deepcopy(saved))
+        second = acs_roof.carry_auto_roof(saved, copy.deepcopy(first))
+        for model in (first, second):
+            self.assertEqual(len(roofs(model)), 2)
+            self.assertEqual({l["template"] for l in model["levels"]}, set(model["floors"]))
+        same = lambda value: json.loads(json.dumps(value, ensure_ascii=False), parse_int=float)
+        js, = node({"cases": [{"id": "twice", "op": "carry", "args": [saved, first]}]})
+        self.assertEqual(same(js["value"]), same(second))
+
     def test_the_page_cuts_the_same_pieces(self):
         from test_guest_roof_parity import node
         same = lambda value: json.loads(json.dumps(value, ensure_ascii=False), parse_int=float)

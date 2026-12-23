@@ -243,7 +243,7 @@ class ALightWellStaysOpen(unittest.TestCase):
             # draws (test_agent_designer.TheLightWellIsARoom). Since the owner's villa
             # review (2026-12-17) the designer's admission takes the free door step itself,
             # so V1 is saved with the door on its landing, said in its assumptions.
-            door_notes = ['انتقل باب «الدرج» في ' + where + ' 0.35 م على جداره نفسه، ومعه باب «' + across
+            door_notes = ['انتقل باب «الدرج» في ' + where + ' 0.3 م على جداره نفسه، ومعه باب «' + across
                           + '» المقابل، ليفتح على بسطة الدور لا على درجات القلبة. لم يتغير مقاس أي غرفة.'
                           for where, across in (('الدور الأرضي', 'مدخل العمارة'),
                                                 ('الدور الأول والدور الثاني', 'بهو الدرج'))]

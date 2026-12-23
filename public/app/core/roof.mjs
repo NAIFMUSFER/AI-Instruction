@@ -266,7 +266,9 @@ function stripAutoLevels(out,previous){
 export function carryAutoRoof(beforeModel,candidate){
   if(roofRemovedByUser(beforeModel)&&dict(candidate)){if(hasRoofLevel(candidate))error('ROOF_PREFERENCE_CONFLICT');return markRoofRemoved(candidate);}
   const previous=autoRoofLevels(beforeModel);if(!previous.length||!dict(candidate))return candidate;
-  const height=parapetOf(beforeModel);let out=clone(candidate);stripAutoLevels(out,previous);
+  const height=parapetOf(beforeModel);let out=clone(candidate);
+  // An edit in steps carries the roof after each one: the candidate's own automatic roofs go too.
+  stripAutoLevels(out,[...previous,...autoRoofLevels(candidate)]);
   const meta={...(dict(out.meta)?out.meta:{})};delete meta.acs_roof;
   if(!hasRoofLevel(out)){
     try{[out]=addFlatRoofLevel(out,height);meta.acs_roof=disclosure(height);}
