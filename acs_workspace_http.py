@@ -19,6 +19,7 @@ import acs_auth as AUTH
 import acs_plan_http as HTTP
 import acs_plan_session as SESSION
 import acs_rate_limit as RL
+import acs_request_admission as VISITORS
 import acs_supabase_plan_store as STORE
 import acs_workspace_service as SERVICE
 import acs_brief_reader as BRIEF
@@ -1865,7 +1866,7 @@ class WorkspaceMiddleware:
                                       design=True, scope=scope)
 
     async def _admit_design(self, store, project_id, actor_id, command, job_id, fingerprint, *, scope):
-        held, opened, release_worker = None, False, None
+        held, opened, release_worker, network, place = None, False, None, None, None
         try:
             running = await asyncio.to_thread(store._request, "GET",
                 "/rest/v1/acs_workspace_jobs?project_id=eq." + project_id
@@ -1896,6 +1897,10 @@ class WorkspaceMiddleware:
             if not exempt and \
                     await asyncio.to_thread(DESIGNER.designs_counted, store, actor_id) >= DESIGNER.per_account_limit():
                 raise PlanError("DESIGNER_ACCOUNT_DAILY_LIMIT", DESIGNER.message("DESIGNER_ACCOUNT_DAILY_LIMIT"))
+            # FB-28: and a few accounts per network, so new accounts are not new free designs.
+            if not exempt and scope:
+                network = VISITORS.identity(scope)
+                place = DESIGNER.take_network_place(network, actor_id)
             # Upload mode: the owner's saved drawing goes to the designer with the
             # brief (owner 2026-11-29: it was left behind and a generic villa came out).
             plan = await asyncio.to_thread(DESIGNER.read_plan, store, project_id, options) if options else None
@@ -1995,6 +2000,8 @@ class WorkspaceMiddleware:
         finally:
             if release_worker is not None:
                 release_worker()
+            if place == "new" and not opened:
+                DESIGNER.FREE_BY_NETWORK.give_back(network, actor_id)     # no design began
             if held is not None and not opened and not held["again"]:
                 await asyncio.to_thread(SPEND.release, store, held["hold"], "designer")
 

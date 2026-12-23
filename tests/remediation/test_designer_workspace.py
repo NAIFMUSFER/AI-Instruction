@@ -1132,6 +1132,33 @@ class Http(unittest.IsolatedAsyncioTestCase):
             status, body = await self.design(job_id="77777777-7777-4777-8777-777777777777")
             self.assertEqual((status, body["error"]["code"]), (409, "DESIGNER_ACCOUNT_DAILY_LIMIT"))
 
+    async def test_new_accounts_of_one_network_are_not_new_free_designs(self):
+        """FB-28 (D4-10): the free designs were tied to the account alone, so whoever opened
+        another account had more. One network starts them for a few accounts a day."""
+        places = H.RL.NewcomersPerNetwork(86400)
+        with patch.object(DW, "FREE_BY_NETWORK", places), \
+                patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*", "ACS_DESIGNER_ACCOUNTS_PER_NETWORK_DAY": "2"}):
+            for other in ("first-account", "second-account"):
+                self.assertEqual(DW.take_network_place("127.0.0.1", other), "new")
+            status, body = await self.design()
+            self.assertEqual((status, body["error"]["code"]), (409, "DESIGNER_NETWORK_DAILY_LIMIT"))
+            self.assertIn("وصفك محفوظ", body["error"]["message"])
+            self.assertEqual((self.table.rows, self.api.posted("/v1/sessions")), ({}, []), "nothing was opened or spent")
+            # An account the network already counted goes on, and a listed one is not held to it.
+            self.assertEqual(DW.take_network_place("127.0.0.1", "first-account"), "held")
+            with patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*," + ACTOR}):
+                status, body = await self.design()
+            self.assertEqual((status, body["job"]["state"]), (202, "RUNNING"))
+
+    async def test_a_design_that_never_began_leaves_its_place_in_the_network(self):
+        places = H.RL.NewcomersPerNetwork(86400)
+        with patch.object(DW, "FREE_BY_NETWORK", places), \
+                patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*", "ACS_DESIGNER_ACCOUNTS_PER_NETWORK_DAY": "1"}):
+            with patch.object(DW, "begin", side_effect=DW._refuse("DESIGNER_START_FAILED")):
+                status, body = await self.design()
+            self.assertEqual(body["error"]["code"], "DESIGNER_START_FAILED")
+            self.assertEqual(DW.take_network_place("127.0.0.1", "someone-else"), "new")
+
     async def test_each_provider_stop_says_ours_and_any_other_stop_stays_a_failure(self):
         cases = ((session_error("billing_error", "You have reached your specified API usage limits."), "DESIGNER_PROVIDER_LIMIT", True),
                  (session_error("model_overloaded_error", "Overloaded"), "DESIGNER_PROVIDER_BUSY", False),
