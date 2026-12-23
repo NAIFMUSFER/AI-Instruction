@@ -362,6 +362,16 @@ expect_reject('ملف ELF تنفيذي يُرفض', 'IMAGE_TYPE_NOT_ALLOWED',
               'image/jpeg')
 expect_reject('GIF يُرفض صراحةً لأنه صيغة متحرّكة', 'IMAGE_TYPE_NOT_ALLOWED',
               S.validate_image, gif_bytes(8, 8), 'image/gif')
+# Use an ordinary signed-integer TIFF. Never exercise vulnerable ImageMath
+# arithmetic. Even a mismatched header must not fall back to another decoder.
+tiff = io.BytesIO()
+Image.new('I', (8, 8), 1).save(tiff, format='TIFF')
+expect_reject('ملف TIFF مُسمّى PNG يُرفض قبل فكّه', 'IMAGE_TYPE_NOT_ALLOWED',
+              S.validate_image, tiff.getvalue(), 'image/png')
+expect_reject('قارئ PNG لا يحاول فتح TIFF', 'IMAGE_CORRUPT',
+              S._open_header, tiff.getvalue(), 'png')
+expect_reject('قارئ PNG لا يتحوّل تلقائياً إلى JPEG', 'IMAGE_CORRUPT',
+              S._open_header, jpeg_bytes(8, 8), 'png')
 gif_rej = None
 try:
     S.validate_image(gif_bytes(8, 8), 'image/gif')
@@ -718,6 +728,8 @@ for banned in ('open', 'eval', 'exec', 'compile', '__import__', 'input',
     chk('الوحدة لا تستدعي %s إطلاقاً' % banned, banned not in CALLED)
 chk('الاستدعاء الوحيد المسمّى open هو PIL.Image.open (قراءة رأس في الذاكرة)',
     'Image.open' in CALLED and 'io.BytesIO' in CALLED)
+chk('مسار الرفع لا يحمّل دوال ImageMath المتأثرة بالتنبيه CVE-2026-137940',
+    not {'PIL.ImageMath', 'PIL._imagingmath'}.intersection(sys.modules))
 chk('القراءة الوحيدة من البيئة تمرّ بالحارس المتسامح مع الفراغ',
     CALLED >= {'os.environ.get'} and 'os.environ.__getitem__' not in CALLED)
 sig = [n for n in ast.walk(TREE) if isinstance(n, ast.FunctionDef)

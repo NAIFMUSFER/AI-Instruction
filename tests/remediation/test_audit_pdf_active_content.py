@@ -17,6 +17,7 @@ import unittest
 from pathlib import Path
 
 import pypdf
+from pypdf.actions import JavaScript
 from pypdf.annotations import Link
 from pypdf.generic import ArrayObject, DictionaryObject, NameObject, TextStringObject
 
@@ -58,6 +59,10 @@ def js(code="app.alert(1)"):
     return DictionaryObject({N("/S"): N("/JavaScript"), N("/JS"): TextStringObject(code)})
 
 
+def scripted_pdf():
+    return written(lambda w: w.add_open_action(JavaScript("app.alert(1);")))
+
+
 class Refused(unittest.TestCase):
     def assertRefused(self, data, code="PDF_ACTIVE_CONTENT"):
         with self.assertRaises(U.UploadRejected) as caught:
@@ -67,7 +72,7 @@ class Refused(unittest.TestCase):
         return caught.exception
 
     def test_a_document_script(self):
-        refused = self.assertRefused(written(lambda w: w.add_js("app.alert(1);")))
+        refused = self.assertRefused(scripted_pdf())
         self.assertIn("حفاظًا على أمان", refused.message_ar)
 
     def test_an_embedded_file(self):
@@ -118,7 +123,7 @@ class Refused(unittest.TestCase):
         refused = SOURCES.validate_upload({
             "action": "upload", "source_id": "11111111-1111-4111-8111-111111111111", "name": "plan.pdf",
             "media_type": "application/pdf", "page": 1,
-            "data_base64": base64.b64encode(written(lambda w: w.add_js("app.alert(1);"))).decode()})
+            "data_base64": base64.b64encode(scripted_pdf()).decode()})
         self.assertEqual(refused["error"]["code"], "INVALID_PLAN_SOURCE")
         self.assertIn("برنامج يعمل عند فتحه", refused["error"]["message"])
 

@@ -334,7 +334,7 @@ def _normalize_declared(declared_content_type):
     return _DECLARED_ALIAS.get(raw, raw)
 
 
-def _open_header(data):
+def _open_header(data, kind):
     """فتح كسول للرأس وحده مع حارس قنبلة الانضغاط — قبل أي فكّ ترميز."""
     budget = int(ACS_UPLOAD_MAX_IMAGE_PIXELS)
     previous = Image.MAX_IMAGE_PIXELS
@@ -342,9 +342,8 @@ def _open_header(data):
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
-            im = Image.open(io.BytesIO(data))
-            im.load  # noqa: B018 — لا تحميل هنا: الرأس فقط
-            return im
+            # Only try the decoder selected by the validated file signature.
+            return Image.open(io.BytesIO(data), formats=(kind.upper(),))
     except Image.DecompressionBombError:
         _reject("IMAGE_TOO_MANY_PIXELS",
                 "أبعاد الصورة أكبر من الحدّ المسموح — صدّرها بدقّة أقل "
@@ -452,7 +451,7 @@ def validate_image(data, declared_content_type=None, max_side=None):
                 "بصيغة واحدة واضحة (PNG أو JPEG أو WEBP) ثم ارفعها.",
                 "declared %s but content is %s" % (declared, kind))
 
-    im = _open_header(data)
+    im = _open_header(data, kind)
     try:
         width, height = int(im.size[0] or 0), int(im.size[1] or 0)
         if width <= 0 or height <= 0:
