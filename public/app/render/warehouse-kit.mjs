@@ -122,7 +122,7 @@ function materials(clippingPlanes) {
   return m;
 }
 
-const sizeOf = mesh => { const p = mesh.geometry.parameters; return p && p.width > 0 ? [p.width, p.height, p.depth] : new THREE.Box3().setFromObject(mesh).getSize(new THREE.Vector3()).toArray(); };
+export const sizeOf = mesh => { const p = mesh.geometry.parameters; return p && p.width > 0 ? [p.width, p.height, p.depth] : new THREE.Box3().setFromObject(mesh).getSize(new THREE.Vector3()).toArray(); };
 
 /* The rows of racking among the model's furniture meshes. */
 export function rackRows(meshes) {
@@ -242,7 +242,7 @@ export function hallOf(building) {
   let best = null;
   for (const room of building.floors?.[level.template]?.rooms || []) {
     const h = Number(room.wall_h) || wall, [x, z, w, d] = Array.isArray(room.rect) ? room.rect.map(Number) : [];
-    if (h >= 5 && w * d >= 150 && (!best || w * d > best.w * best.d)) best = { x, z, w, d, base, h, floor: 'F' + (Number.isInteger(level.index) ? level.index : 0) };
+    if (h >= 5 && w * d >= 150 && (!best || w * d > best.w * best.d)) best = { x, z, w, d, base, h, floor: 'F' + (Number.isInteger(level.index) ? level.index : 0), roof: 'F' + (building.levels || []).find(l => l.kind === 'roof')?.index };
   }
   return best;
 }
@@ -272,15 +272,16 @@ function roof(hall, { plain, crowd, pose }) {
 // The hall's own walls, clad in ribbed panels above a plain dado, with one coloured band outside;
 // and its loading doors: panelled inside, a number on both faces, a dark shelter round the opening.
 function envelope(hall, shell, { plain, put, geometries, M }) {
-  const clad = boxBatch(), dado = boxBatch(), band = boxBatch(), door = boxBatch({ fit: true }), rubber = boxBatch(), skin = .012, foot = hall.base + 1.05;
+  const clad = boxBatch(), dado = boxBatch(), band = boxBatch(), parapet = boxBatch(), door = boxBatch({ fit: true }), rubber = boxBatch(), skin = .012, foot = hall.base + 1.05;
   const bandLow = hall.base + hall.h * .74, bandHigh = bandLow + Math.min(1.1, hall.h * .1), docks = [];
   for (const mesh of shell) {
-    const [layer, floor, room, part = ''] = String(mesh.name).split('|'); if (floor !== hall.floor) continue;
+    const [layer, floor, room, part = ''] = String(mesh.name).split('|'); if (floor !== hall.floor && floor !== hall.roof) continue;
     const [w, h, d] = sizeOf(mesh), [x, y, z] = mesh.position.toArray(), low = y - h / 2, high = y + h / 2;
     if (layer === 'WALL' && mesh.material && !mesh.material.transparent) {
       const onX = Math.abs(z - hall.z) < .2 || Math.abs(z - hall.z - hall.d) < .2, onZ = Math.abs(x - hall.x) < .2 || Math.abs(x - hall.x - hall.w) < .2;
       if (!(w > d ? onX : onZ) || Math.min(w, d) > .6 || high - low < .2) continue;
       const lay = (batch, from, to, extra) => { const a = Math.max(low, from), b = Math.min(high, to); if (b - a > .02) batch.box(x, (a + b) / 2, z, w + (w > d ? 0 : extra), b - a, d + (w > d ? extra : 0)); };
+      if (floor === hall.roof) { lay(parapet, low, high, skin * 2); continue; }
       lay(dado, low, foot, skin * 2.6); lay(clad, foot, bandLow, skin * 2); lay(band, bandLow, bandHigh, skin * 2); lay(clad, bandHigh, high, skin * 2);
     } else if (layer === 'DOOR' && /^dock\d+_\d+$/.test(part)) docks.push({ room, x, y, z, w, h, d });
   }
@@ -306,6 +307,7 @@ function envelope(hall, shell, { plain, put, geometries, M }) {
   // the walls' skin goes with the roof: a view cut open shows the design's own walls
   plain(hall.floor, clad, 'clad', { ceiling: true }); plain(hall.floor, dado, 'dado', { ceiling: true }); plain(hall.floor, band, 'band', { ceiling: true });
   plain(hall.floor, door, 'door', { ceiling: true }); plain(hall.floor, rubber, 'rubber', { ceiling: true });
+  plain(hall.roof, parapet, 'clad');
   if (idx.length && M.number.map) {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
     geometries.push(g); const mesh = new THREE.Mesh(g, M.number); mesh.name = `PQ_WAREHOUSE|${hall.floor}|number`; mesh.userData.triangles = idx.length / 3; put(hall.floor, mesh, true);

@@ -53,8 +53,10 @@ export const STUDIO_LIGHT = {
   keep: .46, level: 1.05,
   // what a room's surfaces pass about it: warm, its walls lit nearly as its ceiling
   radiance: { ceiling: [.60, .575, .54], wall: [.70, .665, .615], floor: [.46, .43, .39] },
+  warm: 0xffeed6,   // the colour of the sun
   room: { exposure: 1.08, fill: .08, sun: 3.6 },
-  outside: { fill: .55 },
+  // outside the sky lights the shade and the sun draws the building: the even lights go down
+  outside: { exposure: .74, fill: .24, sun: 6.4 },
 };
 
 export function createStudioLight({ renderer, scene, camera, sun, hemispheres, building, bounds, indoors, night, canRun, tier: chosen = null }) {
@@ -63,23 +65,27 @@ export function createStudioLight({ renderer, scene, camera, sun, hemispheres, b
   if (chosen?.refine && tier.refine) Object.assign(tier.refine, chosen.refine);   // tests on a software renderer
   if (!tier.refine) return { tier: tier.name, active: false, before() {}, after() {}, pause() {}, holding: () => false, inspect: () => EMPTY, dispose() {} };
   const sky = createSky(renderer, { sun: sun.position.clone().sub(sun.target.position), size: 128, clouds: false });
-  const box = new THREE.Box3(); let room = null, saved = null;
+  const box = new THREE.Box3(); let room = null, saved = null, at = null;
   const lights = hemispheres();
   const refiner = createRefiner({ renderer, scene, camera, sun, bounds: box, lights, tier,
     canRun: () => !night() && canRun(),
     room: () => room ? { box: litPart(room, camera.position), keep: STUDIO_LIGHT.keep, level: STUDIO_LIGHT.level } : null });
-  // The light of a room for as long as frames are drawn in it, and what it was before after.
-  function enter() {
-    if (saved) return;
-    saved = { environment: scene.environment, exposure: renderer.toneMappingExposure, sun: sun.intensity, lights: lights.map(l => [l, l.intensity]) };
-    scene.environment = sky.indoor(STUDIO_LIGHT.radiance); renderer.toneMappingExposure = STUDIO_LIGHT.room.exposure; sun.intensity = STUDIO_LIGHT.room.sun;
-    for (const [light, value] of saved.lights) light.intensity = value * STUDIO_LIGHT.room.fill;
+  // The light of a room, or of the open air, for as long as frames are drawn in it; what the page
+  // had before comes back after.
+  function enter(place) {
+    if (at === place) return; leave(); at = place;
+    saved = { environment: scene.environment, exposure: renderer.toneMappingExposure, sun: sun.intensity, tone: sun.color.getHex(), lights: lights.map(l => [l, l.intensity]) };
+    const light = STUDIO_LIGHT[place], low = Math.min(1, Math.max(0, sun.position.y - sun.target.position.y) / (sun.position.distanceTo(sun.target.position) || 1) / .5);
+    scene.environment = place === 'room' ? sky.indoor(STUDIO_LIGHT.radiance) : sky.environment; renderer.toneMappingExposure = light.exposure;
+    sun.intensity = place === 'room' ? light.sun : light.sun * low;   // a low sun is a weak one
+    sun.color.setHex(STUDIO_LIGHT.warm);
+    for (const [l, value] of saved.lights) l.intensity = value * light.fill;
   }
   function leave() {
     if (!saved) return;
-    scene.environment = saved.environment; renderer.toneMappingExposure = saved.exposure; sun.intensity = saved.sun;
+    scene.environment = saved.environment; renderer.toneMappingExposure = saved.exposure; sun.intensity = saved.sun; sun.color.setHex(saved.tone);
     for (const [light, value] of saved.lights) light.intensity = value;
-    saved = null;
+    saved = at = null;
   }
   return {
     tier: tier.name, active: true,
@@ -87,7 +93,7 @@ export function createStudioLight({ renderer, scene, camera, sun, hemispheres, b
     before() {
       refiner.invalidate();
       room = !night() && indoors() ? roomAround(building(), camera.position) : null;
-      if (room) enter(); else leave();
+      if (night()) leave(); else enter(room ? 'room' : 'outside');
     },
     // Called after it: once the view rests, the refinement starts.
     after(moving) {
@@ -98,7 +104,7 @@ export function createStudioLight({ renderer, scene, camera, sun, hemispheres, b
     pause() { refiner.invalidate(); leave(); },
     // The canvas holds this view, drawn finer than one frame could draw it.
     holding: () => refiner.holding,
-    inspect: () => ({ ...refiner.inspect(), room: !!room }),
+    inspect: () => ({ ...refiner.inspect(), room: !!room, light: at }),
     dispose() { refiner.dispose(); leave(); sky.dispose(); },
   };
 }

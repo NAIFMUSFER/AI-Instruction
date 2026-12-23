@@ -17,6 +17,7 @@ import { ACS_PROJECT_CODE_CONTEXT, RoomEnvironment, ARButton, SCENE_LIMITS, acsB
 import { givenKind, seedOf, stageBuilding } from '../render/staging-plan.mjs';
 import { createStaging, fitPoolPlot, showRoomSurfaces } from '../render/staging.mjs';
 import { warehouseKit } from '../render/warehouse-kit.mjs';
+import { daySky, facadeKit, groundToHorizon } from '../render/outdoors.mjs';
 import { createStreetBand, sidewalkEye, statedStreets, streetBandLayout } from '../render/street-band.mjs';
 import { createSiteBand, groundRooms, siteBandLayout, siteKind } from '../render/site-band.mjs';
 import { furnitureFor } from '../render/furniture-models.mjs';
@@ -41,7 +42,7 @@ function setSun(elev,azi){globalThis.window?.ACS?.requestGuestRender?.();
   const phi=THREE.MathUtils.degToRad(90-elev),th=THREE.MathUtils.degToRad(azi);
   const v=new THREE.Vector3().setFromSphericalCoords(1,phi,th); su.sunPosition.value.copy(v);
   sun.position.copy(v).multiplyScalar(sun.userData?.guestDistance??120);
-  if(sun.userData?.guestDistance)sun.position.add(sun.target.position);}
+  if(sun.userData?.guestDistance){sun.position.add(sun.target.position);showGuestSky();}}
 setSun(52,135);
 
 const camera=new THREE.PerspectiveCamera(52,innerWidth/innerHeight,0.05,6000);
@@ -160,6 +161,15 @@ function nightEnv(){
   }
   return nightEnvironment;
 }
+// The day's own sky stands before the measured one while the sun is up; at dusk, at night and in
+// AR the measured sky (or none) is what shows.
+let guestSky=null;
+function showGuestSky(){
+  if(!guestSky)return;
+  guestSky.visible=sky.visible&&!guestNight&&su.sunPosition.value.y>.2;
+  guestSky.material.uniforms.sunAt.value.copy(su.sunPosition.value);
+  sky.material.visible=!guestSky.visible;   // one of the two is drawn
+}
 function setGuestNight(on){
   guestLight?.pause();
   if(!window.ACS?.guest||!!on===!!guestNight)return !!guestNight;
@@ -228,6 +238,8 @@ function buildStaging(building,models=null){
   if(!approvedShown){
     const kit=warehouseKit(building,registry.FURN?.meshes||[],{detail:__ACS_SHARED.DETAIL??1,shell:[...registry.WALL?.meshes||[],...registry.DOOR?.meshes||[]]});
     if(kit){staging.join(kit);for(const name of kit.hide)hidden.add(name);}
+    const face=facadeKit(building,[...registry.WALL?.meshes||[],...registry.WINDOW?.meshes||[]],{open:room=>!!siteKind(room),industrial:guestIsWarehouse()});
+    if(face)staging.join(face);
   }
   return {plan,detail,hidden,lights,illustrative:!!plan.illustrative,staging};
 }
@@ -625,6 +637,8 @@ function adoptModel(_next,_prevMats,data,incoming,approved=null){
     if(guestNight)setGuestNight(false);
     sun.userData.guestDistance=Math.max(bounds.r*3,8);
     sun.position.copy(su.sunPosition.value).multiplyScalar(sun.userData.guestDistance).add(bounds.c);
+    if(!guestSky){guestSky=daySky();scene.add(guestSky);}
+    groundToHorizon(ground.material,bounds.c,Math.max(60,bounds.r*3),Math.max(170,bounds.r*9));showGuestSky();
     if(!guestBounce){
       guestBounce=new THREE.HemisphereLight(0xf2f7ff,0xead5bf,1.05);
       guestBounce.name='PQ_GUEST_BOUNCE';guestBounce.userData.presentation_context=true;scene.add(guestBounce);
@@ -2068,7 +2082,7 @@ function arScale(){
   scene.remove(model); g.add(model); scene.add(g); vr.maq=g;
   g.position.set(0,0.75,-0.9);              // أمامك بارتفاع طاولة
   if(ground) ground.visible=false;
-  sky.visible=false; scene.background=null;
+  sky.visible=false; scene.background=null;showGuestSky();
 }
 function arRestore(){
   if(vr.maq&&model){ vr.maq.remove(model); scene.add(model); scene.remove(vr.maq); }
@@ -2076,7 +2090,7 @@ function arRestore(){
   if(vr.arSaved&&model){ model.position.copy(vr.arSaved.pos); model.scale.copy(vr.arSaved.scale); }
   vr.arSaved=null;
   if(ground) ground.visible=true;
-  sky.visible=true;
+  sky.visible=true;showGuestSky();
 }
 function vrEnter(){
   vr.on=true;
