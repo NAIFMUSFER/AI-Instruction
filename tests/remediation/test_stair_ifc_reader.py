@@ -5,7 +5,9 @@ import failure, never a skip or an internal-parser substitute. The IFC artifact
 contains spaces (with Qto_SpaceBaseQuantities), unoccupied roof reference zones
 and, since QA E-4 (2026-11-29), the building elements the approved sheets draw:
 walls, doors and windows in their openings, a slab per level and the canonical
-U stairs built from their own components. No roof BIM.
+U stairs built from their own components. Since the night audit of 2026-12-23 each
+roof level is its flat plate (IfcSlab .ROOF.) and parapets (IfcWall .PARAPET.) as the
+approved 3D draws them; no other roof BIM (no IfcRoof, layers, slope or drainage).
 """
 from collections import Counter
 import hashlib
@@ -149,7 +151,13 @@ class ConnectedStairIfcReader(unittest.TestCase):
                                                              'IfcSpace', 'IfcSpatialZone', 'IfcSlab', 'IfcStair')},
                              {'IfcSite': 1, 'IfcBuilding': 1, 'IfcBuildingStorey': len(expected_storeys),
                               'IfcSpace': len(expected_spaces), 'IfcSpatialZone': len(expected_roofs),
-                              'IfcSlab': len(occupied), 'IfcStair': len(connections)})
+                              'IfcSlab': len(model['levels']), 'IfcStair': len(connections)})
+            roofs = [l for l in model['levels'] if l.get('kind') == 'roof']
+            self.assertEqual(Counter(s.PredefinedType for s in parsed.by_type('IfcSlab')),
+                             {'FLOOR': len(occupied), 'ROOF': len(roofs)})
+            self.assertEqual((manifest['slab_count'], manifest['roof_slab_count']), (len(model['levels']), len(roofs)))
+            self.assertEqual(sum(w.PredefinedType == 'PARAPET' for w in parsed.by_type('IfcWall')),
+                             manifest['parapet_count'])
             for entity, key in (('IfcWall', 'wall_count'), ('IfcDoor', 'door_count'),
                                 ('IfcWindow', 'window_count'), ('IfcStair', 'stair_count')):
                 self.assertGreater(len(parsed.by_type(entity)), 0, entity)
