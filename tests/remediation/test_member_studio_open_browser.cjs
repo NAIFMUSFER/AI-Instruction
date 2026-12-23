@@ -10,7 +10,8 @@
 //    workspace's step and version (the page's button and the browser's Back); opened again, the
 //    model the studio holds shows again with nothing fetched;
 //  - a designer's draft opens from the designer's own model, labelled a draft, never approved,
-//    and the way back returns to the step it was opened from;
+//    by itself when its design finishes (step 5, ui/member-studio.mjs land), and the way back
+//    returns to its review; opened again from there, the model the studio holds shows again;
 //  - a studio that cannot load (its files unreachable) leaves the version to the account's 3D
 //    viewer, with its own messages; a studio whose WebGL is lost while it shows the version
 //    returns to the workspace and the viewer shows it.
@@ -31,7 +32,7 @@ const OUTPUT=process.env.ACS_MEMBER_STUDIO_OUTPUT||path.join(os.tmpdir(),'acs-me
 const PHONE={width:393,height:852},DESKTOP={width:1440,height:900};
 const VILLA_BRIEF='فيلا سكنية من دورين وملحق علوي على أرض ٢٠×٣٠ م، مجلس رجال قرب المدخل، أربع غرف نوم ومصعد.';
 // What the workspace may be asked while the model is opened and looked at: reads only.
-const READS=new Set(['state','artifact','designer_files','designer_file','review_packet','jobs','projects']);
+const READS=new Set(['state','artifact','designer_files','designer_file','review_packet','jobs','job','projects','generated_versions','design_rows','list','compare','reference_status']);
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 
 const statusHas=(page,text,timeout=30000)=>page.waitForFunction(t=>document.querySelector('#cwStatus')?.textContent.includes(t),text,{timeout});
@@ -39,10 +40,24 @@ async function workspace(page,body){return page.evaluate(async body=>{const sess
 const stats=async backend=>(await fetch(backend+'/test-stats')).json();
 async function shot(page,name){fs.mkdirSync(OUTPUT,{recursive:true});const file=path.join(OUTPUT,name+'.png');await page.screenshot({path:file});return file;}
 
+// Studio step 5 (ui/member-studio.mjs land): a project whose current version is approved or the
+// designer's draft opens in the studio by itself. landed() waits until that has settled; toSteps()
+// takes the studio's way back where a case begins on the steps.
+async function landed(page,timeout=120000){
+ await page.waitForFunction(()=>{const s=window.ACS?.memberStudioState?.();return !!s&&(s.landing==='studio'||s.landing==='steps');},null,{timeout});
+ return page.evaluate(()=>window.ACS.memberStudioState());
+}
+async function toSteps(page,press){
+ if(!(await landed(page)).open)return;
+ await press('#memberBack');
+ await page.waitForFunction(()=>window.ACS.memberStudioState().open===false&&!document.getElementById('designWorkspace').hidden,null,{timeout:15000});
+}
 async function signIn(page,press){
  await page.goto(ORIGIN+'/?signin=1');
  await press('#acsAuthEmailToggle');await page.locator('#lgEmail').fill('fixture@example.test');await page.locator('#lgPassword').fill('fixture-password');await press('#lgGo');
  await statusHas(page,'مشروعك جاهز');
+ // the account's last project may open in the studio (a case before this one): this case begins on the steps
+ await toSteps(page,press);
 }
 async function newProject(page,press,name){
  await press('#cwNewProject');
@@ -67,16 +82,19 @@ async function quickVersion(page,press,name){
  await page.waitForFunction(()=>document.querySelector('#cwJobProgress').hidden&&document.querySelector('#designWorkspace').getAttribute('aria-busy')==='false');
 }
 // An ACS Designer design: the pilot's villa, saved as a draft version.
-async function designedVersion(page,press,backend,name){
+// It opens in the studio by itself (step 5); actions: the workspace's requests from the run's end.
+async function designedVersion(page,press,backend,name,actions=null,studioRuns=true){
  await newProject(page,press,name);
  await page.locator('#cwDesigner').waitFor({state:'visible'});
  await page.locator('#cwBrief').fill(VILLA_BRIEF);
  await press('#cwDesignFull');await page.locator('#cwPaidConfirm').waitFor({state:'visible'});await press('#cwConfirmGenerate');
  await page.waitForFunction(()=>document.querySelector('#cwJobProgress')?.dataset.phase==='LAYOUT',null,{timeout:30000});
+ if(actions)actions.length=0;
  const answer=await fetch(backend+'/test-designer',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({op:'finish'})});
  assert.ok(answer.ok,'the designer stand-in finished the run');
  await statusHas(page,'اكتمل التصميم الكامل وحُفظ كنسخة جديدة',60000);
- await page.locator('#cwReviewContent').waitFor({state:'visible'});
+ const landing=await landed(page);
+ assert.deepEqual([landing.landing,landing.landingWhy,landing.draft],studioRuns?['studio','opened',true]:['steps','broken',false],'the finished design opens in the studio, or stays on its review where the studio cannot run');
  await page.waitForFunction(()=>document.querySelector('#designWorkspace').getAttribute('aria-busy')==='false');
 }
 async function approve(page,press){
@@ -142,7 +160,7 @@ function assertApprovedStudio(view,{name,version,revisionId,statusLine=true}){
  if(statusLine)assert.match(view.status,/^النسخة المعتمدة: /,'the status line says it is the approved version');
  for(const word of ['فيلا تجريبية','مشروع تجريبي','غير محفوظ على هذا الجهاز','مسودة','مشروع جديد','تنزيل ملف المشروع','مشاريعي على هذا الجهاز','تسجيل الدخول'])
   assert.ok(!view.bannerText.includes(word),'the bar does not say «'+word+'»: '+view.bannerText);
- assert.equal(view.back,'العودة إلى المشروع','the way back is in the bar');
+ assert.equal(view.back,'الخطوات التفصيلية','the way back is in the bar');
  assert.deepEqual(Object.entries(view.hidden).filter(([,hidden])=>!hidden).map(([id])=>id),[],'no visitor project, save, sign-in or file of the building');
  assert.equal(view.shot,true,'a picture of the view can still be saved');
  assert.match(view.note,/لا يتغيّر شيء في نسختك من هنا ولا يُحفظ شيء على هذا الجهاز/);
@@ -245,26 +263,16 @@ async function approvedCase(page,press,ctx){
 
 async function draftCase(page,press,ctx){
  const name='مسودة المصمم '+ctx.width;
- await designedVersion(page,press,ctx.backend,name);
+ // step 5: the finished design opens in the studio by itself
+ await designedVersion(page,press,ctx.backend,name,ctx.workspaceActions);
+ await waitOpen(page);
+ const landing=[...ctx.workspaceActions];
  const before=await workspace(page,{action:'state'});
  const revisionId=before.head,version=before.history.find(v=>v.revision_id===revisionId).version;
  assert.notEqual(before.history.find(v=>v.revision_id===revisionId).state,'APPROVED','a draft');
  const paid=await stats(ctx.backend);
  const step=await stepOnScreen(page);
- // The draft should open directly even though the separate GLB download is collapsed.
- const files='#cwDesignFileList details.cw-design-data',summary=files+' > summary';
- const raw=page.locator(files+' button[data-design-file="model.glb"]');
- await page.locator(summary).waitFor({state:'visible'});
- assert.equal(await raw.count(),1,'the original GLB remains available');
- assert.equal(await raw.isVisible(),false,'the raw file starts collapsed');
- ctx.workspaceActions.length=0;
- await press(summary);await raw.waitFor({state:'visible'});
- await press(summary);await raw.waitFor({state:'hidden'});
- assert.deepEqual(ctx.workspaceActions.filter(a=>a!=='state'),[],'expanding files does not fetch them');
- const viewButton='#cwDesignFileList button:has-text("عرض المجسّم هنا")';
- await page.locator(viewButton).scrollIntoViewIfNeeded();
- await press(viewButton);
- await waitOpen(page);
+ assert.equal(step,'3','its review waits behind the studio');
  const view=await studioView(page);
  assert.equal(view.open,true);assert.equal(view.connected,false);assert.equal(view.workspaceHidden,true);
  assert.equal(view.state.draft,true,'a draft');assert.equal(view.state.version,version);
@@ -281,12 +289,34 @@ async function draftCase(page,press,ctx){
  assert.deepEqual(view.autosave,{ready:false,pending:true,readable:false});
  assert.doesNotMatch(view.tip,/تلوين/);
  assertRefused(await editsRefused(page));
- assert.deepEqual([...new Set(ctx.workspaceActions.filter(a=>a!=='state'))].sort(),['designer_file','designer_files'],'the designer\'s files, read');
+ for(const action of ['designer_files','designer_file'])assert.ok(landing.includes(action),'the designer\'s files, read: '+landing);
+ assert.deepEqual(landing.filter(a=>!READS.has(a)),[],'reads only: '+landing);
  ctx.shots.push(await shot(page,'draft-studio-'+ctx.width));
  await press('#memberBack');await waitWorkspace(page);
- assert.equal(await stepOnScreen(page),step,'back on the step it was opened from');
+ assert.equal(await stepOnScreen(page),step,'back on its review');
  assert.equal(await page.locator('#cwRevision').inputValue(),revisionId);
  ctx.shots.push(await shot(page,'draft-back-'+ctx.width));
+ // Opened again from the steps: the model the studio holds shows again, nothing fetched.
+ const opened=await stepOnScreen(page);
+ // It opens directly even though the separate GLB download is collapsed.
+ const files='#cwDesignFileList details.cw-design-data',summary=files+' > summary';
+ const raw=page.locator(files+' button[data-design-file="model.glb"]');
+ await page.locator(summary).waitFor({state:'visible'});
+ assert.equal(await raw.count(),1,'the original GLB remains available');
+ assert.equal(await raw.isVisible(),false,'the raw file starts collapsed');
+ ctx.workspaceActions.length=0;
+ await press(summary);await raw.waitFor({state:'visible'});
+ await press(summary);await raw.waitFor({state:'hidden'});
+ assert.deepEqual(ctx.workspaceActions.filter(a=>a!=='state'),[],'expanding files does not fetch them');
+ ctx.workspaceActions.length=0;
+ const viewButton='#cwDesignFileList button:has-text("عرض المجسّم هنا")';
+ await page.locator(viewButton).scrollIntoViewIfNeeded();
+ await press(viewButton);
+ await waitOpen(page,30000);
+ assert.equal((await studioView(page)).state.draft,true);
+ assert.deepEqual(ctx.workspaceActions.filter(a=>a!=='state'),[],'opened again without fetching a file');
+ await press('#memberBack');await waitWorkspace(page);
+ assert.equal(await stepOnScreen(page),opened,'back on the step it was opened from');
  assert.deepEqual(await stats(ctx.backend),paid,'nothing paid started');
  assert.equal((await workspace(page,{action:'state'})).head,revisionId,'the draft is as it was');
 }
@@ -294,7 +324,7 @@ async function draftCase(page,press,ctx){
 // The draft's GLB arrives unreadable once. A retry must fetch the same designer
 // file, even after context loss, without asking the approved artifact route.
 async function draftRecovery(page,press,ctx){
- await designedVersion(page,press,ctx.backend,'استرداد مسودة');
+ await designedVersion(page,press,ctx.backend,'استرداد مسودة',null,false);
  const before=await workspace(page,{action:'state'}),paid=await stats(ctx.backend);
  const row=before.history.find(v=>v.revision_id===before.head);
  assert.equal(row.state,'DRAFT');

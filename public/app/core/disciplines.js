@@ -390,8 +390,11 @@ function validateArchitecture(arch){
             subject:spaces[i].id, other:spaces[j].id, overlap_m2:_pyRound(ox*oz,6)}); } } } });
   const lv=(arch.levels||[]).filter(l=>l.elevation_m!==null&&l.elevation_m!==undefined)
     .slice().sort((a,b)=>a.index-b.index);
-  for(let i=0;i+1<lv.length;i++){
-    const a=lv[i], b=lv[i+1];
+  // storeys rise with their index, roofs among themselves, the highest roof over the top storey
+  const storeys=lv.filter(l=>l.kind!=='roof'), decks=lv.filter(l=>l.kind==='roof'), pairs=[];
+  for(const row of [storeys,decks]) for(let i=0;i+1<row.length;i++) pairs.push([row[i],row[i+1]]);
+  if(storeys.length&&decks.length) pairs.push([storeys[storeys.length-1],decks[decks.length-1]]);
+  for(const [a,b] of pairs){
     if(b.elevation_m<=a.elevation_m+_A_EPS)
       issues.push({code:'LEVEL_ELEVATION_INCONSISTENT', subject:b.id, below:a.id}); }
   const voided=new Set((arch.voids||[]).map(v=>v.core_id));

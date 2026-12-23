@@ -1,11 +1,13 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
-const APP=require('../lib/app_source.js'),SEG=require('../lib/js_segment.js');
+const APP=require('../lib/app_source.js'),SEG=require('../lib/js_segment.js'),{openAirSource}=require('../lib/open_air.js');
 const source=APP.stripModuleSyntax(fs.readFileSync('public/app/ui/workspace-ui-wiring.js','utf8'),'wiring');
 const rows=SEG.topLevelStatements(source).map(row=>source.slice(row.start,row.end));
 const fn=name=>{const text=rows.find(row=>new RegExp('^function '+name+'\\(').test(SEG.head(row)));assert.ok(text,'actual '+name);return text;};
 assert.ok(fn('localGeneratedModel').includes('withContextDetails'),'fresh local generation must invoke the actual canonical context helper');
 const ctx={structuredClone,TextEncoder,lastBuilding:null,window:{ACS:{guest:true}},setModel:next=>{ctx.lastBuilding=next;}};vm.createContext(ctx);
+// openAir alone: its file declares names the bundled files declare too
+vm.runInContext('globalThis.openAir=(()=>{'+openAirSource()+'return openAir;})()',ctx);
 vm.runInContext(APP.nodeBundle(['core/stairs.mjs','core/context-details.mjs','core/viewer.js','core/standards.js','core/roof.mjs','core/disciplines.js'])+'\n'+['localGeneratedModel','localModelCounts','assertLocalRoofMutable','assertMemberEditable','applyLocalEdit','localGenerationError','localContextDetailsText','buildLocalContextDetailsDisclosure'].map(fn).join('\n')+'\nObject.assign(globalThis,{localGeneratedModel,applyLocalEdit,localContextDetailsText,buildLocalContextDetailsDisclosure,localGenerationError,listContextDetails});',ctx);
 // Exercise the same complete constructors as the public warehouse button.
 const warehouse=vm.runInContext('warehouseModel(120,80,{clear:12})',ctx);

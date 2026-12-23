@@ -267,7 +267,7 @@ Object.keys(icons.out).forEach(id=>{
 });
 chk('no control on the page names itself «عربي — English» (final audit A-3)',
     !/aria-label="[^"]* — [A-Z][a-z]/.test(AS.shell()));
-chk('all six camera-view buttons carry an aria-label', icons.views.length===6
+chk('all seven camera-view buttons carry an aria-label', icons.views.length===7
     && icons.views.every(v=>v.aria.length>3), icons.views);
 chk('camera-view buttons declare their pressed state',
     icons.views.every(v=>v.pressed==='true'||v.pressed==='false'), icons.views);

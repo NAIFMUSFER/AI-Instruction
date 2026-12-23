@@ -1873,6 +1873,7 @@ def level_plan_parity(data, level, industrial):
     not_built += [{"room_id": s["room_id"], "reason": "STAIR_ROOM_CONNECTS_NO_FLOOR"}
                   for s in stairs if s["role"] == "none"]
     return {"envelope": [p for p in draft["elements"]["wall_pieces"] if p["basis"] == "ENVELOPE_OF_OPEN_PLAN"],
+            "upper": draft["elements"]["upper_walls"],
             "stairs": stairs, "voids": voids, "not_built": not_built}
 
 
@@ -2174,8 +2175,8 @@ def build_level(bld, level, floor_def, base_y, defaults, fkey, holes=None, ceili
                      'shape_others': [r for r in rooms if isinstance(r, dict) and not open_air(r)]}
     for room, off in zip(rooms, offsets):
         build_room(bld, room, fkey, base_y + off, room_defaults)
-    if parity.get("envelope"):
-        _build_envelope(bld, parity["envelope"], line, base_y, defaults, fkey)
+    if parity.get("envelope") or parity.get("upper"):
+        _build_envelope(bld, parity["envelope"] + (parity.get("upper") or []), line, base_y, defaults, fkey)
     if parity.get("stairs"):
         _build_stair_rooms(bld, parity["stairs"], rooms, offsets, base_y, fkey, level.get("index"))
 
@@ -2232,15 +2233,17 @@ def compile_building(data, out_path, gltf_layout=None):
         if isinstance(exc, ValueError) and str(exc).startswith('STAIR_'):
             raise
         raise ValueError("ARCHITECTURE_COMPILE_FAILED") from exc
-    # The storey directly below each level (by elevation): its bays take this
-    # level's plate over them where it covers their rooms (_bay_caps).
+    # The storey directly below each level (by elevation; a lower roof is no storey): its
+    # bays take this level's plate over them where it covers their rooms (_bay_caps).
     below_of = {}
     if any(RS.has_shape(r) for f in floors.values() if isinstance(f, dict)
            for r in (f.get("rooms") or []) if isinstance(r, dict)):
-        order = sorted(((level_elevation(l, fh), k) for k, l in enumerate(data.get("levels", []))))
-        for (_, lower), (_, upper) in zip(order, order[1:]):
-            low = data["levels"][lower]
-            below_of[upper] = _plated((floors.get(low["template"]) or {}).get("rooms") or [], low, defaults)
+        low = None
+        for _, k in sorted((level_elevation(l, fh), k) for k, l in enumerate(data.get("levels", []))):
+            if low is not None:
+                below_of[k] = _plated((floors.get(low["template"]) or {}).get("rooms") or [], low, defaults)
+            if data["levels"][k].get("kind") != "roof":
+                low = data["levels"][k]
     for li, lvl in enumerate(data.get("levels", [])):
         idx = lvl["index"]
         tmpl = lvl["template"]

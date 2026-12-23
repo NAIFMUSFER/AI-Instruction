@@ -172,6 +172,65 @@ export function warehouseEnvelope(rooms) {
   return spans;
 }
 
+const UPPER_WALL_MIN_M = 0.35, STOREY_GAP_M = 1;
+/** The outside wall of an open-plan hall above the lower rooms that stand along it, as runs
+ *  with their bottom and top above the level: Map(room -> runs). ``levels``: every level as
+ *  {level, at (its elevation), rooms}. Twin of acs_plan_drafting.upper_wall_pieces. */
+export function upperWalls(level, levels, defaultHeight) {
+  const spans = new Map(), here = levels.find(row => row.level === level);
+  if (!here || level.kind === 'roof') return spans;
+  const solid = r => Array.isArray(r?.rect) && r.rect.length === 4 && r.rect.every(num) && r.rect[2] > 0 && r.rect[3] > 0;
+  const height = r => num(r.wall_h) ? r.wall_h : defaultHeight, inside = here.rooms.filter(r => solid(r) && !openAir(r));
+  const halls = inside.filter(r => !Array.isArray(r.walls) && !wallEdges(r, true).length);
+  if (!halls.length) return spans;
+  const storeys = [], decks = [];
+  for (const row of levels) {
+    if (row === here) continue;
+    for (const r of row.rooms.filter(solid)) {
+      const at = row.at - here.at;
+      if (row.level.kind === 'roof') decks.push([r.rect, at]);
+      else if (!openAir(r)) storeys.push([r.rect, at, at + height(r)]);
+    }
+  }
+  for (const room of halls) {
+    const high = height(room), runs = [];
+    for (const edge of EDGES) {
+      const [axis, fixed, u0, u1] = line(edge, room.rect);
+      const beside = rect => {
+        const span = outside(edge, fixed, rect), a = span && Math.max(u0, span[0]), b = span && Math.min(u1, span[1]);
+        return span && b - a > TOL ? [a, b] : null;
+      };
+      const near = inside.filter(r => r !== room).map(r => [beside(r.rect), height(r)]).filter(row => row[0]);
+      if (!near.some(([, top]) => top < high - UPPER_WALL_MIN_M)) continue;
+      const over = storeys.filter(([, bottom, top]) => bottom < high && top > 0)
+        .map(([rect, bottom, top]) => [beside(rect), bottom, top]).filter(row => row[0]).sort((p, q) => p[1] - q[1] || p[2] - q[2]);
+      const roofs = decks.filter(([, at]) => at > 0 && at < high).map(([rect, at]) => [beside(rect), at]).filter(row => row[0]);
+      const cuts = [...new Set([...near, ...over, ...roofs].flatMap(row => row[0]).map(v => Math.round(v * 1e6) / 1e6))].sort((p, q) => p - q), made = [];
+      for (let i = 0; i + 1 < cuts.length; i++) {
+        const [a, b] = [cuts[i], cuts[i + 1]], mid = (a + b) / 2, on = row => row[0][0] < mid && mid < row[0][1];
+        if (b - a <= TOL) continue;
+        const tops = near.filter(on).map(row => row[1]);
+        if (!tops.length) continue;                      // the outline already walls the whole height
+        const gaps = [];
+        let at = Math.max(...tops);
+        for (const [, bottom, top] of over.filter(on)) {
+          if (bottom - at > STOREY_GAP_M) gaps.push([at, bottom]);
+          at = Math.max(at, top);
+        }
+        at = Math.max(at, ...roofs.filter(on).map(row => row[1]).filter(h => h >= at - TOL && h <= at + STOREY_GAP_M));
+        if (high - at > UPPER_WALL_MIN_M) gaps.push([at, high]);
+        for (const [bottom, top] of gaps) {
+          const last = made.find(p => Math.abs(p.bottom - bottom) < 1e-6 && Math.abs(p.top - top) < 1e-6 && Math.abs(p.end - a) <= TOL);
+          if (last) last.end = b; else made.push({edge, axis, fixed, start: a, end: b, bottom, top});
+        }
+      }
+      runs.push(...made);
+    }
+    if (runs.length) spans.set(room, runs);
+  }
+  return spans;
+}
+
 const key = (axis, fixed) => axis + ':' + (Math.round(fixed * 1000) / 1000);
 const thick = (...values) => values.find(v => num(v) && v > 0 && v < 2);
 /** The wall thicknesses of a room as the model states them (acs_room_dimensions.thicknesses). */

@@ -1,6 +1,6 @@
 """Audit VB-08 (re-verification 2026-12-09): the 3D toolbar's icons are ours.
 
-The visitor's 3D toolbar (#camBar) drew its eleven buttons with emoji, and the
+The visitor's 3D toolbar (#camBar) drew its buttons with emoji, and the
 panel's upload and generate buttons did too. An emoji is drawn by each
 system's own font, so the toolbar looked different on every phone and some
 glyphs (⬛ ▱) read as nothing. They are now SVG symbols from one sprite in
@@ -64,7 +64,7 @@ class ToolbarIcons(unittest.TestCase):
     def test_every_toolbar_button_has_one_icon_from_the_sprite(self):
         p = Buttons()
         p.feed(self.BAR)
-        self.assertEqual(len(p.buttons), 11)
+        self.assertEqual(len(p.buttons), 12)       # the cinematic view is the twelfth
         for b in p.buttons:
             self.assertEqual(len(b["uses"]), 1, b["attrs"])
             self.assertIn(b["uses"][0].lstrip("#"), self.symbols())

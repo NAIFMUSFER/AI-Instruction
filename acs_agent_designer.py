@@ -495,6 +495,9 @@ script that builds building.json, report.md, program.json, checks.json alike).
      and dining. For requested step-free access link entrance, bedroom and
      bath without steps. Aim for 0.90 m clear doors and a 1.50 m turning
      circle clear of fixtures. Flag any shortfall.
+   - No room is entered through a bathroom. A bedroom opens onto a hall, or
+     onto its own dressing room that opens onto a hall; its en-suite opens
+     only from the bedroom or that dressing room.
    - The family living area is never smaller than the master bedroom (both
      measured clear).
    - Test fit before finalising walls. Comfort targets, not code: bedrooms
@@ -509,8 +512,12 @@ script that builds building.json, report.md, program.json, checks.json alike).
      bathroom 1.6 x 2.4, guest WC 1.35 x 1.7, dressing 1.7 x 2.6, maid
      2.3 x 2.9, laundry 1.5 x 2.2. A larger plot gives its extra area to the
      majlis, living, dining, bedrooms and garden. Bathrooms stay 3.5-6 m2
-     (the main en-suite up to 9), and stores and corridors stay small. The
-     brief's sizes and the minimum table always win.
+     (the main en-suite up to 9) and near 1.6 x 2.4 in shape, not a long
+     strip. Stores stay small. Floor beyond about 1.5 m of a corridor's width
+     goes back to the rooms, unless it is a sitting lobby. A space you add
+     yourself (a reading corner, a second sitting) meets the minimum table
+     like any room, or its floor goes to a neighbour. The brief's sizes and
+     the minimum table always win.
    - On a narrow plot (under about 12 m) keep the majlis on the street front
      beside the parking, the entry with the guest WC between it and the family,
      living and dining across the middle, the kitchen at the back by the
@@ -2749,6 +2756,7 @@ def normalise_building(building):
                 if key not in seen:
                     seen[key] = "core_%s_%d" % (kind, sum(1 for k in seen if k[0] == kind) + 1)
                 room["core_id"] = seen[key]
+    name_staff_bedrooms(building)
     read_item_corners(building)
     state_enclosed_walls(building)
     fill_3d_defaults(building)
@@ -2757,6 +2765,24 @@ def normalise_building(building):
     # same opening for the room behind it; it is registered there too.
     from acs_residential_access import mirror_shared_doors
     mirror_shared_doors(building)
+    return building
+
+
+# A villa's «غرفة خادمة 3 × 2.5» came with role "maid" (paid run, 2026-12-23): the sizes, the
+# windows and the counts are read by maid_room, so the review said the room was not drawn.
+STAFF_BEDROOMS = {"maid": ("maid_room", re.compile(r"خادم|شغال|عامل[ةه](?!\s+نظاف)|\b(?:maid|nanny)", re.I)),
+                  "driver": ("driver_room", re.compile(r"غرف[ةه]\s+(?:نوم\s+)?(?:ال|لل)?(?:سائق|سواق)(?!ين)|\bdriver'?s?\s+room", re.I))}
+
+
+def name_staff_bedrooms(building):
+    """Give a domestic worker's bedroom the role ACS reads: maid_room or driver_room.
+    A drivers' lounge or a hotel's housekeeping room keeps the role it came with."""
+    for floor in ((building or {}).get("floors") or {}).values():
+        for room in (floor or {}).get("rooms") or []:
+            role, words = STAFF_BEDROOMS.get(str(room.get("role") or "").strip().lower(), (None, None)) \
+                if isinstance(room, dict) else (None, None)
+            if role and words.search(str(room.get("name") or "")):
+                room["role"] = role
     return building
 
 

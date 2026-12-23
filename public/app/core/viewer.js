@@ -8,7 +8,7 @@ import { __ACS_LATE } from '../late-bindings.js';
 import { apartmentDoorPairs } from './apartment-door-pairs.mjs';
 import { hasStairForms, resolveStairGeometry, stairConnections } from './stairs.mjs';
 import * as RoomShape from './room-shape.mjs';
-import { openAir, warehouseEnvelope } from './room-dimensions.mjs';
+import { openAir, upperWalls, warehouseEnvelope } from './room-dimensions.mjs';
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -695,9 +695,11 @@ function buildRoom(group,room,fkey,baseY,def){
     /* حدّ المنطقة: شريط دهان أرضي بلون الوظيفة + لوحة اسم المنطقة
        (في المستودع وحده؛ في غيره بلون مطلوب أو بتشطيب الأرضية) */
     // Clip all doors, windows and docks to each run before wallSolids groups coincident cuts.
-    def.outline?.forEach(({edge,axis,fixed,start,end},k)=>{
-      const cuts=per[edge].filter(([u,width])=>u+width/2>start&&u-width/2<end);
-      wallOpenings(group,axis,fixed,start,end,baseY,H,t,cuts,fkey,name,'env'+edge+k,null,false);
+    def.outline?.forEach(({edge,axis,fixed,start,end,bottom=0,top=H},k)=>{
+      // Above a lower room (upperWalls) an opening counts from the strip's own foot.
+      const cuts=per[edge].filter(([u,width,,to])=>u+width/2>start&&u-width/2<end&&(!bottom||to>bottom))
+        .map(cut=>bottom?[cut[0],cut[1],Math.max(0,cut[2]-bottom),cut[3]-bottom]:cut);
+      wallOpenings(group,axis,fixed,start,end,baseY+bottom,top-bottom,t,cuts,fkey,name,'env'+edge+k,null,false);
     });
     const zc=wcol||(def.industrial?roleTint||'#2563eb':null), zm=zc?'paint_zone':'floor';
     for(const e of['N','S','E','W']){
@@ -1477,8 +1479,11 @@ function compile(data){
   if(shaped){
     const elev=_lv=>Number.isFinite(_lv.raw.elevation)?_lv.raw.elevation:_lv.index*fh;
     const order=_levels.slice().sort((a,b)=>elev(a)-elev(b));
-    for(let i=1;i<order.length;i++)belowOf.set(order[i],plated(((data.floors||{})[order[i-1].raw.template]||{}).rooms||[],order[i-1].index));
+    let low=null;   // a lower roof is no storey
+    for(const lv of order){if(low)belowOf.set(lv,plated(((data.floors||{})[low.raw.template]||{}).rooms||[],low.index));if(lv.raw.kind!=='roof')low=lv;}
   }
+  const levelRows=industrial?_levels.map(({raw,index})=>{const rooms=((data.floors||{})[raw.template]||{}).rooms;
+    return {level:raw,at:Number.isFinite(raw.elevation)?raw.elevation:index*fh,rooms:Array.isArray(rooms)?rooms:[]};}):[];
   _levels.forEach(_lv=>{
     const lvl=_lv.raw, li=_lv.index;
     const fdef=(data.floors||{})[lvl.template]||{}; const baseY=Number.isFinite(lvl.elevation)?lvl.elevation:li*fh; const fkey='F'+li;
@@ -1508,6 +1513,7 @@ function compile(data){
     const host=industrial?rooms.find(r=>r?.id==='envelope'):null;
     // The studio reads a saved warehouse as the plan does. Local samples already own their shell.
     const outline=industrial&&!host&&!shaped&&lvl.kind!=='roof'&&globalThis.ACS?.guest?warehouseEnvelope(rooms):null;
+    if(outline)for(const [r,runs]of upperWalls(lvl,levelRows,def.wall_h))outline.set(r,(outline.get(r)||[]).concat(runs));
     const shapeOthers=shaped?rooms.filter(r=>r&&typeof r==='object'&&!openAir(r)):null;
     rooms.forEach(r=>buildRoom(grp,r,fkey,baseY,{...def,holes,ceilingHoles,doorPairs,outline: outline?.get(r),hostedDocks:host&&r===host?hostedDockCuts(host,rooms):null,
       ...(shapeOthers?{shapeOthers}:{})}));

@@ -80,6 +80,19 @@ console.log('PASS room names from the review packet, roof decks and generated id
   // A long name in a tiny room is cut (full name stays in the room list); a sliver gets no text.
   const cut = roomLabelLayout('غرفة الملابس والتخزين الإضافية للجناح', .9, .9, opts);
   assert.ok(cut.items.length === 1 && cut.items[0].text.endsWith('…') && textEm(cut.items[0].text) * cut.items[0].size <= cut.along + 1e-6);
+  // Live 2026-12-23: a dressing room and a family WC of 2 × 3 m on a 20 × 30 m plot had no name on
+  // the plan, too long for two lines at the smallest size. Three lines hold them whole.
+  const villa = {min: 32.1 * .009, max: 32.1 * .026};
+  for (const name of ['غرفة ملابس الجناح الرئيسي', 'دورة مياه عائلية مقترحة']) {
+    const three = roomLabelLayout(name, 2, 3, {...villa, size: [1.8, 2.8]}), lines = three.items.filter(item => item.kind === 'name');
+    assert.equal(lines.length, 3);
+    assert.equal(lines.map(item => item.text).join(' '), name);
+    for (const item of three.items) {
+      assert.ok(textEm(item.text) * item.size <= 2 * .86 + 1e-6 && Math.abs(item.offset) + item.size * .6 <= 3 / 2, name + ' stays inside its room');
+      assert.ok(item.kind === 'size' || item.size >= villa.min - 1e-3);
+    }
+  }
+  assert.equal(roomLabelLayout('غرفة النوم الرئيسية', 5.2, 4.7, villa).items.filter(item => item.kind === 'name').length <= 2, true, 'a room that fits two lines keeps them');
   assert.equal(roomLabelLayout('ممر', .1, .4, opts), null);
   assert.equal(roomLabelLayout('', 3, 3, opts), null);
   console.log('PASS plan room names fit their rooms: one or two lines, vertical in corridors, shortened size line');

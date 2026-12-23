@@ -13,6 +13,7 @@
    A device with a software renderer, or too small for it, keeps the plain light it had. The
    picture only: nothing in the model, the plan or a file changes. */
 import * as THREE from 'three';
+import { GOLDEN } from './cinema.mjs';
 import { createRefiner, createSky, realismTier } from './realism.mjs';
 
 const EMPTY = { state: 'off', samples: 0 };
@@ -57,6 +58,8 @@ export const STUDIO_LIGHT = {
   room: { exposure: 1.08, fill: .08, sun: 3.6 },
   // outside the sky lights the shade and the sun draws the building: the even lights go down
   outside: { exposure: .74, fill: .24, sun: 6.4 },
+  // the cinematic tour's late afternoon: the camera opens up for the low sun, and it is amber
+  golden: { warm: 0xffcc94, room: { exposure: 1.02, fill: .08, sun: 5 }, outside: { exposure: .8, fill: .16, sun: 8 } },
 };
 
 export function createStudioLight({ renderer, scene, camera, sun, building, bounds, indoors, night, canRun, tier: chosen = null }) {
@@ -84,11 +87,11 @@ export function createStudioLight({ renderer, scene, camera, sun, building, boun
   function enter(place) {
     if (at === place) return; leave(); at = place;
     saved = { environment: scene.environment, exposure: renderer.toneMappingExposure, sun: sun.intensity, tone: sun.color.getHex(), lights: lights.map(l => [l, l.intensity]) };
-    const light = STUDIO_LIGHT[place], low = Math.min(1, Math.max(0, way.y) / .5) * Math.min(1, sun.intensity / 1.4);
+    const golden = GOLDEN.value > 0, light = (golden ? STUDIO_LIGHT.golden : STUDIO_LIGHT)[place], low = golden ? 1 : Math.min(1, Math.max(0, way.y) / .5) * Math.min(1, sun.intensity / 1.4);
     scene.environment = place === 'room' ? sky.indoor(STUDIO_LIGHT.radiance) : sky.environment; renderer.toneMappingExposure = light.exposure;
     sun.intensity = place === 'room' ? light.sun : light.sun * low;   // a low sun is a weak one
     ours = sun.intensity;
-    sun.color.setHex(STUDIO_LIGHT.warm);
+    sun.color.setHex(golden ? STUDIO_LIGHT.golden.warm : STUDIO_LIGHT.warm);
     for (const [l, value] of saved.lights) l.intensity = value * light.fill;
   }
   function leave() {

@@ -263,6 +263,17 @@ function twoLines(text) {
   }
   return best.lines;
 }
+// A small room with a long name («غرفة ملابس الجناح الرئيسي» in 1.8 × 2.8 m, live 2026-12-23) had
+// no name on the plan: three lines, only where one or two do not fit.
+function threeLines(text) {
+  const words = text.split(/\s+/);
+  let best = null;
+  for (let i = 1; i < words.length - 1; i++) {
+    const first = words.slice(0, i).join(' '), rest = twoLines(words.slice(i).join(' ')), wide = Math.max(textEm(first), ...rest.map(textEm));
+    if (!best || wide < best.wide) best = {lines: [first, ...rest], wide};
+  }
+  return best && best.lines;
+}
 /** The order to paint rectangles [x, z, w, d] that may lie within one another: the
  *  indexes of `rects`, what lies within another after it (a deck within a garden, a
  *  carport on a paved yard), and otherwise by `rank` (lower first), then as given.
@@ -309,8 +320,8 @@ export function clearLabelSpot(text, rect, covers, {size, min = size, vertical =
   return centre;
 }
 /** Where a room's name and size go inside its w × d rectangle (plan metres).
- *  Picks the largest legible name: one line or two, across the room or along a
- *  tall narrow one; the size line is «w × d م», shortened to the area, or left
+ *  Picks the largest legible name: one line or two (three where those do not fit),
+ *  across the room or along a tall narrow one; the size line is «w × d م», shortened to the area, or left
  *  out when it does not fit. A name too long even at the smallest size is cut
  *  with «…» (the full name stays in the room list and the accessible name).
  *  Returns null when no readable text fits. Items are offset across the text
@@ -322,9 +333,9 @@ export function roomLabelLayout(name, w, d, {min = .18, max = .62, size = null} 
   const [sw, sd] = Array.isArray(size) && size.length === 2 && size.every(v => v > 0) ? size : [w, d];
   const sizes = [metres(sw) + ' × ' + metres(sd) + ' م', metres(sw * sd) + ' م²', null];
   let best = null;
-  for (const vertical of d > w * 1.6 ? [false, true] : [false]) {
+  for (const splits of [[[text], twoLines(text)], [threeLines(text)]]) for (const vertical of best ? [] : d > w * 1.6 ? [false, true] : [false]) {
     const along = (vertical ? d : w) * .86, across = (vertical ? w : d) * .86;
-    for (const lines of [[text], twoLines(text)]) {
+    for (const lines of splits) {
       if (!lines) continue;
       for (const [rank, dims] of sizes.entries()) {
         let size = Math.min(max, along / Math.max(...lines.map(textEm)));

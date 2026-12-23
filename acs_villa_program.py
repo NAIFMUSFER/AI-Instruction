@@ -246,8 +246,17 @@ def _storeys(building):
     return list(first), first
 
 
+def _ground(templates, first):
+    """The storey entered from the street among ``templates`` (never the basement under it), or None."""
+    from acs_residential_access import street_index
+    if not templates:
+        return None
+    level = street_index([{'index': first[t]} for t in templates])
+    return next(t for t in templates if first[t] == level)
+
+
 def _floor_name(index):
-    names = {0: 'الدور الأرضي', 1: 'الدور الأول', 2: 'الدور الثاني', 3: 'الدور الثالث'}
+    names = {-1: 'القبو', -2: 'القبو الثاني', 0: 'الدور الأرضي', 1: 'الدور الأول', 2: 'الدور الثاني', 3: 'الدور الثالث'}
     return names.get(index, 'الدور ' + str(index))
 
 
@@ -743,12 +752,12 @@ def check(building, brief, requirements, plot=None, unit=None):
         return blocking, advisory
     every = {t: P._rooms(building, t) for t in templates}
     rooms = {t: [r for r in every[t] if _owned(r, unit)] for t in templates}
-    building_ground = templates[0]
+    building_ground = _ground(templates, first)
     if unit is not None:
         templates = [t for t in templates if any(_owner_room(r, unit) for r in rooms[t])]
         if not templates:
             return blocking, advisory
-    ground = templates[0]
+    ground = _ground(templates, first)
     merged = set()
     for t in templates:
         for room in rooms[t]:
@@ -847,7 +856,8 @@ def layout_findings(building, requirements, brief=None):
     with no bathroom beside it. They inform the repair; the review decides. A
     bedroom the brief sized itself (``brief``) is not called oversized."""
     program = confirmed_program(requirements)
-    templates, _ = _storeys(building)
+    templates, first = _storeys(building)
+    ground = _ground(templates, first)
     rooms = {t: P._rooms(building, t) for t in templates}
     sizes, wall_t = stated_sizes(brief), _wall_t(building)
     out = []
@@ -874,8 +884,8 @@ def layout_findings(building, requirements, brief=None):
                 out.append({'code': 'VILLA_FLOOR_WITHOUT_SHARED_BATHROOM', 'room_ref': [t, left[0].get('id')],
                             'fix': 'a shared bathroom (role bathroom) entered from the corridor or hall of this '
                                    'storey, for the bedrooms without their own'})
-        if templates and not shared_baths(baths[templates[0]], rooms[templates[0]]):
-            out.append({'code': 'VILLA_GUEST_WC_MISSING', 'template': templates[0],
+        if templates and not shared_baths(baths[ground], rooms[ground]):
+            out.append({'code': 'VILLA_GUEST_WC_MISSING', 'template': ground,
                         'fix': 'guest WC (role bathroom) on the ground storey beside the majlis or the entrance'})
         if program.get('ensuite') and not any(_bath_adjacent(b, rooms[t]) for t in templates for b in beds[t]):
             out.append({'code': 'VILLA_ENSUITE_MISSING',

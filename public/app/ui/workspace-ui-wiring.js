@@ -31,6 +31,7 @@ import { createTapTracker } from './tap-gesture.mjs';
 import { WALK_SPEED, walkEscape, walkHeading, stationaryControls } from './walk-rules.mjs';
 import { attachVoiceInput } from './voice-input.mjs';
 import { createNorthMarker, planNorthDeg } from '../render/north-marker.mjs';
+import { createCinema, steadyTurn } from '../render/cinema.mjs';
 import { buildingFileName, exportFileName } from './file-names.mjs';
 import { acsReconcileCamera, acsRecoverBlackViewport } from '../generated/pbr-bridge.js';
 import { VIS_CAMERA_PRESETS, VIS_MATERIALS, VIS_MODES, VIS_STATE, VIS_THEMES, applyVisualMode, checkCoordSnapshot, clearVisualMode, compileCoordination, compileVisualScene, coordClashById, coordDebugView, coordExportSnapshot, coordFilterClashes, coordReconcile, coordRuleInputs, coordSetStatus, detectTypeJS, isIndustrialProgram, pmrem, renderer, scene, sky, statusEl, su, sun, visAiEnhancementRequest, visAssetLibrary, visCheckConsistency, visCheckRenderCurrency, visControlBuffers, visElevation, visExportScene, visFloorPlan, visFrameCamera, visGeometrySignature, visInstancingPlan, visLodPlan, visMaterial, visObjectById, visObjectsByLayer, visPresentationBlock, visRenderMetadata, visRuleInputs, visSection, visSetLayerVisible, visSnapshotRequest, visValidateAsset, visValidateScene } from '../render/scene.js';
@@ -400,7 +401,6 @@ function guestFrame(){
     const size=new THREE.Vector3(),diagonal=box.getSize(size).length();
     if(wall.union(box).getSize(size).length()<=2*diagonal)box.copy(wall);
   }
-  // «جولة تلقائية» turns round the whole building (guestTour below)
   guestFramedBox=guestFocusTarget?.box||box;
   // The front is the drawn street's entrance side where one is drawn (the same side), else as before.
   fitGuestCamera(guestFocusTarget?.box||box,orbit.autoRotate?'tour':guestCameraMode,camera,orbit,viewport,ground?.position.y??0,
@@ -1630,29 +1630,25 @@ function viewPose(m){
             new THREE.Vector3(c.x, Math.max((ground?.position.y??0)+1.65,c.y-r*0.30), c.z)];
   return [new THREE.Vector3(c.x+r*1.45, c.y+r*0.80, c.z+r*1.45), c.clone()];
 }
-// «جولة تلقائية» for the visitor (launch test round 3, L3-11): it circled at one and a half times
-// the building's half-size, a few metres off the facade at the height of the roof parapet, and
-// the picture was the parapet for the whole turn. It now turns round the whole building, the
-// way the facade view frames it, from as far as its widest side needs (fitGuestCamera 'tour'):
-// one turn in 45 s, the visitor still free to tilt or come closer. Any other view ends it.
-const GUEST_TOUR_TURN_S=45;
-let guestTourAt=null;
-orbit.addEventListener('change',()=>{
-  if(!orbit.autoRotate||!window.ACS?.guest)return;
-  // OrbitControls turns by a step a frame: the step follows the time between frames, so a
-  // slow device turns at the same pace
-  const now=performance.now(),dt=guestTourAt===null?1/60:Math.min(.25,(now-guestTourAt)/1000);guestTourAt=now;
-  orbit.autoRotateSpeed=dt*60*60/GUEST_TOUR_TURN_S;
-});
+// «جولة تلقائية» turns round the whole building (L3-11). Any other view ends it.
+const turnRound=steadyTurn(orbit,()=>window.ACS?.guest);
 function guestTour(){
-  guestView('exterior');
-  guestTourAt=null;orbit.autoRotateSpeed=60/GUEST_TOUR_TURN_S;orbit.autoRotate=true;
+  guestView('exterior');turnRound();
   guestFrame();markView('tour');window.ACS?.requestGuestRender?.();
   return true;
 }
+// «عرض سينمائي» (render/cinema.mjs)
+const cinema=createCinema({camera,orbit,setSun,su,frame:()=>window.ACS?.requestGuestRender?.(),
+  view:(...a)=>{const ok=guestView(...a);mode='cinema';markView(mode);return ok;},
+  stage:()=>({building:lastBuilding,box:guestFramedBox,viewport:guestViewport(),ground:ground?.position.y??0,warehouse:guestIsWarehouse(),
+    side:guestStreet?.layout.streets[0]?.side||lastBuilding?.meta?.acs_apartment?.street_edge,pieces:guestStaging?.colliders}),
+  done:()=>{if(mode==='cinema'){mode='orbit';markView(mode);}}});
+window.ACS.cinema=cinema;
+const rolling=()=>mode==='tour'||mode==='cinema'&&cinema.moving();
 function setMode(m){
   globalThis.window?.ACS?.requestGuestRender?.();
   if(window.ACS?.guest)orbit.autoRotate=false;
+  if(m==='cinema'){if(cinema.active())cinema.stop();else if(window.ACS?.guest&&model)cinema.start();return;}
   if(window.ACS?.guest&&model&&m==='tour'){guestTour();return;}
   if(window.ACS?.guest&&model&&['arch','bird','top','orbit'].includes(m)){
     guestView({arch:'street',bird:'aerial',top:'top',orbit:'exterior'}[m]);markView(m);return;
@@ -1666,6 +1662,7 @@ function setMode(m){
   statusEl.textContent='المنظور: '+(VIEWS[m]?VIEWS[m].ar:m);
 }
 function markView(m){
+  if(m!=='cinema')cinema.stop();
   document.querySelectorAll('#camBar button[data-view]').forEach(b=>
     b.classList.toggle('on', b.dataset.view===m));
 }
@@ -2032,7 +2029,7 @@ addEventListener('drop',e=>{e.preventDefault();drop.style.display='none';
 addEventListener('resize',()=>{globalThis.window?.ACS?.requestGuestRender?.();camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
   /* updateStyle=false: الأبعاد من ورقة الأنماط (#app > canvas)، فلا يكتب
      three.js سمة style على الكانفس. */
-  renderer.setSize(innerWidth,innerHeight,false);if(walkState.active)placeWalkHUD();if(window.ACS?.guest&&model&&!walkState.active)guestFrame();});
+  renderer.setSize(innerWidth,innerHeight,false);if(walkState.active)placeWalkHUD();if(window.ACS?.guest&&model&&!walkState.active){guestFrame();cinema.refit();}});
 let last=performance.now();
 /* ==================================================================
    الواقع الافتراضي — Meta Quest 3 وغيرها عبر WebXR
@@ -2181,7 +2178,7 @@ function acsLegacyFrame(){
   }else{
     if(walkState.active){walkAdvance(now);if(!walkMoving())walkClock=null;}
     else if(flyStep()){ /* انتقال ناعم جارٍ */ }
-    else{ if(mode==='tour')tourStep(); orbit.update(); }
+    else{ if(mode==='tour')tourStep();else if(mode==='cinema')cinema.step(now); orbit.update(); }
     if(window.ACS?.guest&&!walkState.active)keepGuestAboveGrade(camera,orbit,ground?.position.y??0);
     headLamp.intensity = walkState.active ? (guestNight?WALK_LAMP.night:WALK_LAMP.day) : 0;
     if(walkState.active) headLamp.position.copy(camera.position);
@@ -2189,7 +2186,7 @@ function acsLegacyFrame(){
   const lit=window.ACS?.guest&&!renderer.xr.isPresenting&&!window.__ACS_PQ__?.composer;
   guestLight?.before(lit);
   if(window.__ACS_PQ__&&window.__ACS_PQ__.composer&&!renderer.xr.isPresenting){window.__ACS_PQ__.composer.render();}else{renderer.render(scene,camera);}
-  if(lit)guestLight?.after((walkState.active&&walkMoving())||fly.on||mode==='tour'||orbit.autoRotate);
+  if(lit)guestLight?.after((walkState.active&&walkMoving())||fly.on||rolling()||orbit.autoRotate);
   if(!renderer.xr.isPresenting)guestNorth.update(camera,planNorthDeg(lastBuilding?.meta));
 }
 
@@ -2203,7 +2200,7 @@ const guestFrames=guestRenderLoop({
     frameNumber:()=>renderer.info?.render?.frame??null,
     setLoop:fn=>renderer.setAnimationLoop(fn)
   },
-  moving:()=>(walkState.active&&walkMoving())||fly.on||mode==='tour',
+  moving:()=>(walkState.active&&walkMoving())||fly.on||rolling(),
   reset:()=>{if(walkState.active)walkRest();}, // A walk's clock stops with its frames.
   schedule:fn=>requestAnimationFrame(fn),cancel:id=>cancelAnimationFrame(id)
 });

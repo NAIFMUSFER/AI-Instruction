@@ -77,8 +77,8 @@ function check(name, value) {
         const r=b.getBoundingClientRect();
         return {left:r.left,right:r.right,width:r.width,height:r.height,label:b.querySelector('.cam-label').textContent.trim()};
       }));
-      check(label + ': all eleven tools have labels and fit horizontally',
-        tools.length===11 && tools.every(b=>b.label && b.left>=8 && b.right<=width-8 && b.width>=44 && b.height>=44));
+      check(label + ': all twelve tools have labels and fit horizontally',
+        tools.length===12 && tools.every(b=>b.label && b.left>=8 && b.right<=width-8 && b.width>=44 && b.height>=44));
       await page.locator('#camBar [data-view=orbit]').click();
       check(label + ': selecting a camera closes the tool drawer',
         await page.locator('#mobileToolsToggle').getAttribute('aria-expanded')==='false');

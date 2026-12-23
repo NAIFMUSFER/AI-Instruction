@@ -7,7 +7,8 @@
 # cold starts on /health), or /health lists an operator
 # alert from the last 24 hours (alerts: AI credit or usage limit, bad key, the
 # designer's daily cap), it opens ONE issue labelled acs-alert; GitHub mails the
-# owner. When everything is healthy again it closes the open alert issue with a
+# owner. While that issue is open and the problem lasts, it says so again on it
+# every six hours at most. When everything is healthy again it closes it with a
 # note. Free calls only: no sign-in, no generation, no paid request.
 #
 # GitHub runs this schedule when it can: about twice a day in December 2026, not
@@ -86,7 +87,7 @@ jobs:
           if probe "$API/health" health 3 20 45; then
             alerts=$(jq -r '(.alerts // []) | map("\(.code) (قبل \(.minutes_ago) دقيقة)") | join("، ")' "$body")
             if [ -n "$alerts" ]; then
-              problem="الخادم يعمل لكنه سجّل تنبيهًا يحتاج تدخلك: $alerts. DESIGNER_PROVIDER_CREDIT أو ACS_UPSTREAM_BILLING يعني أن رصيد الذكاء الاصطناعي نفد؛ ACS_PROVIDER_LIMIT أو DESIGNER_PROVIDER_LIMIT يعني أن حساب الذكاء الاصطناعي بلغ حد الاستخدام المضبوط له (ارفعه من لوحة المزود؛ سطر ACS_ALERT في السجل يذكر موعد عودة الوصول)؛ DESIGNER_NOT_CONFIGURED يعني مشكلة في المفتاح. PHOTOREAL_PROVIDER_CREDIT يعني أن رصيد fal.ai للصور الواقعية نفد، وPHOTOREAL_PROVIDER_KEY مشكلة في مفتاح FAL_KEY (تتوقف الصور الجديدة ١٠ دقائق بعد كل منهما)، وPHOTOREAL_PROVIDER_BUSY أو PHOTOREAL_TIMEOUT أن fal.ai مزدحم أو بطيء، وPHOTOREAL_UPSTREAM_REJECTED أن fal.ai رفض شكل الطلب. DESIGNER_DAILY_CAP_REACHED يعني أن إنفاق المصمم الذكي في آخر ٢٤ ساعة بلغ السقف اليومي فتوقفت التصاميم الجديدة (ACS_DESIGNER_DAILY_CAP_CENTS في Render)، وDESIGNER_LIST_INCOMPLETE أن الخادم لم يستطع قراءة إنفاق اليوم من Anthropic فأوقفها احتياطًا."
+              problem="الخادم يعمل لكنه سجّل تنبيهًا يحتاج تدخلك: $alerts. DESIGNER_PROVIDER_CREDIT أو ACS_UPSTREAM_BILLING يعني أن رصيد الذكاء الاصطناعي نفد؛ ACS_PROVIDER_LIMIT أو DESIGNER_PROVIDER_LIMIT يعني أن حساب الذكاء الاصطناعي بلغ حد الاستخدام المضبوط له (ارفعه من لوحة المزود؛ سطر ACS_ALERT في السجل يذكر موعد عودة الوصول)؛ DESIGNER_NOT_CONFIGURED أو ACS_UPSTREAM_AUTH أو ACS_UPSTREAM_PERMISSION يعني مشكلة في المفتاح، وACS_UPSTREAM_MODEL_REJECTED أن اسم النموذج المضبوط في Render مرفوض. PHOTOREAL_PROVIDER_CREDIT يعني أن رصيد fal.ai للصور الواقعية نفد، وPHOTOREAL_PROVIDER_KEY مشكلة في مفتاح FAL_KEY (تتوقف الصور الجديدة ١٠ دقائق بعد كل منهما)، وPHOTOREAL_PROVIDER_BUSY أو PHOTOREAL_TIMEOUT أن fal.ai مزدحم أو بطيء، وPHOTOREAL_UPSTREAM_REJECTED أن fal.ai رفض شكل الطلب. DESIGNER_DAILY_CAP_REACHED يعني أن إنفاق المصمم الذكي في آخر ٢٤ ساعة بلغ السقف اليومي فتوقفت التصاميم الجديدة (ACS_DESIGNER_DAILY_CAP_CENTS في Render)، وDESIGNER_LIST_INCOMPLETE أن الخادم لم يستطع قراءة إنفاق اليوم من Anthropic فأوقفها احتياطًا."
             fi
           fi
           probe "$SITE/" html 2 5 20 || true
@@ -115,7 +116,15 @@ jobs:
           فحص مجدول عبر GitHub Actions. يُغلق هذا التنبيه تلقائيًا عندما ينجح الفحص مجددًا.
           $GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID"
             else
-              echo "alert issue #$open already open"
+              # An open issue must not silence what comes after it: the problem is
+              # said again on it when nothing was added for six hours (GitHub mails
+              # the owner each comment), as the server does for its own alerts.
+              last=$(gh issue view "$open" --json updatedAt --jq .updatedAt || true)
+              if [ -n "$last" ] && [ $(( $(date -u +%s) - $(date -u -d "$last" +%s) )) -ge 21600 ]; then
+                gh issue comment "$open" --body "ما زال يحتاج تدخلك عند $now: $problem"
+              else
+                echo "alert issue #$open already open and recent"
+              fi
             fi
           elif [ -n "$open" ]; then
             gh issue close "$open" --comment "عاد كل شيء سليمًا عند $now."

@@ -12,7 +12,9 @@ before it is saved, then the same review (acs_workspace_service.review_gate):
    continues to on the storey it joins (acs_residential_generation.land_stair_doors);
 4. floor no room covers joined, made a store or named a light well (acs_plan_voids);
 5. a bathroom across a corridor's end made a bedroom's own (acs_ensuite_repair);
-6. on a new designer draft with a hall junction, slide the obstructed bedroom leaf.
+6. a room entered only through a bathroom given a door from the hall, straight or
+   through its dressing room (acs_reach_door);
+7. on a new designer draft with a hall junction, slide the obstructed bedroom leaf.
 
 ``heal`` runs them in that order for at most REPAIR_ROUNDS rounds, stopping as soon
 as a round changes nothing. A step's change is kept only when the review then
@@ -43,7 +45,7 @@ from collections import Counter
 
 REPAIR_ROUNDS = 3
 META_KEY = 'repairs'
-STEPS = ('core', 'stair_room', 'stair_door', 'void', 'ensuite', 'door_junction')
+STEPS = ('core', 'stair_room', 'stair_door', 'void', 'ensuite', 'reach_door', 'door_junction')
 # The rule each repair answers, in the owner's words.
 RULES = {
     'core': 'عمود المصعد أو المنور في الموضع نفسه في كل دور',
@@ -51,6 +53,7 @@ RULES = {
     'stair_door': 'باب الدرج يفتح على بسطة الدور لا على الدرجات',
     'void': 'لا أرض داخل المبنى لا تغطيها غرفة',
     'ensuite': 'غرفة نوم طلبتَ لها حمامًا خاصًّا يُدخل إليه منها',
+    'reach_door': 'لا يُدخل إلى غرفة عبر حمام',
     'overlap': 'لا تتداخل غرفتان',
     'truck_court': 'ساحة الشاحنات أمام أبواب التحميل',
     'door_junction': 'عرض باب غرفة النوم خالٍ من تقاطعات الممر',
@@ -59,6 +62,7 @@ RULES = {
 # The review finding each repair answers (server only).
 FINDINGS = {'core': 'VERTICAL_CORE_MISMATCH', 'stair_room': 'STAIR_ROOM_SHORT', 'stair_door': 'STAIR_DOOR_ON_FLIGHT',
             'void': 'PLAN_INTERIOR_VOID', 'ensuite': 'REQUIREMENT_MISMATCH', 'overlap': 'ROOM_OVERLAP',
+            'reach_door': 'RESIDENTIAL_ACCESS_DISCONNECTED',
             'truck_court': 'WAREHOUSE_TRUCK_COURT', 'door_junction': 'BEDROOM_DOOR_JUNCTION'}
 WALLS = {'N': 'الشمالي', 'S': 'الجنوبي', 'E': 'الشرقي', 'W': 'الغربي'}
 STATUS_WORDS = {'applied': 'صُحّح', 'proposed': 'ينتظر موافقتك', 'not_possible': 'لم يُصحَّح'}
@@ -85,6 +89,9 @@ def _step(name):
     if name == 'stair_door':
         from acs_residential_generation import land_stair_doors
         return land_stair_doors
+    if name == 'reach_door':
+        from acs_reach_door import open_door
+        return open_door
     if name == 'door_junction':
         from acs_door_junction import slide
         return slide

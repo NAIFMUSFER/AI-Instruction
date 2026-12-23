@@ -34,7 +34,7 @@ const handler=slice('async function handleJob(','function download(');
 // card: the failure card is on screen once the job ends (renderLastFailure shows it).
 // Without it the status line says the reason and the way on itself.
 function jobSetup({state={head:'R1',revision_id:'R1'},refreshTo=null,card=false}={}){
-  const statuses=[],failures=[],refreshes=[],toasts=[];
+  const statuses=[],failures=[],refreshes=[],toasts=[],landed=[];
   const node=new Map(),$=id=>{if(!node.has(id))node.set(id,{id,hidden:false,dataset:{},options:[],value:'',textContent:'',closest:()=>null,scrollIntoView(){toasts.push('scroll:'+id);}});return node.get(id);};
   $('cwLastFailure').hidden=!card;
   const context=vm.createContext({$,pendingJob:'J1',pollTimer:null,state,packet:null,progressState:null,
@@ -43,10 +43,11 @@ function jobSetup({state={head:'R1',revision_id:'R1'},refreshTo=null,card=false}
     UNCHANGED_TITLE:'لم يتغيّر المخطط بطلبك الأخير',PROPOSED_TITLE:'مقاس مقترح بانتظار موافقتك',matchMedia:()=>({matches:true}),scrollMotion:()=>'auto',GEOMETRY_NEXT:'الخطوة التالية: اطلب تغييرًا واحدًا في كل مرة.',
     renderLastFailure:job=>failures.push(job),jobKey:()=>'job',localStorage:{removeItem(){},setItem(){}},
     status:(text,error,opts)=>statuses.push([error?'error':'info',text,opts]),showComparison(){},hideChoice(){},showChoice(){},listGenerated:async()=>{},
-    designNotices:()=>[],api:async()=>{throw new Error('no request expected');}});
+    designNotices:()=>[],api:async()=>{throw new Error('no request expected');},
+    memberStudio:{land(){landed.push(context.state?.revision_id);},inspect:()=>({open:false})}});
   context.refresh=async rid=>{refreshes.push(rid??null);context.state=rid?{head:refreshTo||rid,revision_id:rid,history:[{},{},{},{}]}:{head:refreshTo,revision_id:refreshTo,history:[{},{},{},{}]};};
   vm.runInContext(handler,context);
-  return {context,statuses,failures,refreshes,toasts};
+  return {context,statuses,failures,refreshes,toasts,landed};
 }
 await check('A-3: a failed edit is said as an edit',async()=>{
   // A-3: an edit followed from another device (no progress state here) ended as
@@ -90,9 +91,14 @@ await check("P-7: the latest version is reopened, not a stale job's",async()=>{
   ok(JSON.stringify(t.refreshes)===JSON.stringify(['R2',null]),'then the latest version is opened: '+JSON.stringify(t.refreshes));
   ok(t.context.state.revision_id==='R4','the head is on screen');
   ok(t.statuses.at(-1)[1].startsWith('فتحنا آخر نسخة من مشروعك (النسخة 4)')&&!t.statuses.at(-1)[1].includes('اكتمل'),t.statuses.at(-1)[1]);
+  ok(JSON.stringify(t.landed)===JSON.stringify(['R4']),'the 3D studio opens on the latest version, never the old one: '+JSON.stringify(t.landed));
   const fresh=jobSetup();
   await fresh.context.handleJob({id:'J1',state:'SUCCEEDED',revision_id:'R2',reference_revision_id:'R1',provider_calls:1,choice:null});
   ok(JSON.stringify(fresh.refreshes)===JSON.stringify(['R2']),'a job that made the latest version opens it once');
+  ok(fresh.landed.length===0,'only a finished design opens the studio by itself');
+  const design=jobSetup();
+  await design.context.handleJob({id:'J1',state:'SUCCEEDED',revision_id:'R2',reference_revision_id:'R1',provider_calls:1,choice:null,kind:'design'});
+  ok(JSON.stringify(design.landed)===JSON.stringify(['R2']),'a design that just finished opens in the studio');
 });
 
 // ── The failure card ──────────────────────────────────────────────────────

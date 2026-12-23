@@ -458,6 +458,11 @@ body.acs-guest-fallback-active::after{display:none!important}
 }
 /* The tour of the rooms (owner 2026-12-05, after the reference video): one line of room
    names under the building, in the storey view and inside a room; the storey beside them. */
+/* «عرض سينمائي»: the soft edge of the picture, and the dark between two shots (render/cinema.mjs) */
+#guestCinema { position:absolute; inset:0; pointer-events:none; opacity:0; transition:opacity .45s ease; background:radial-gradient(ellipse at center, transparent 58%, rgb(0 0 0 / .34) 100%); }
+#guestCinema.on { opacity:1; }
+#guestCinema::after { content:""; position:absolute; inset:0; background:black; opacity:0; transition:opacity .45s ease; }
+#guestCinema.dark::after { opacity:1; }
 #guestTour { position:fixed; z-index:22; inset-block-end:16px; inset-inline-start:376px; inset-inline-end:16px; box-sizing:border-box; display:flex; align-items:center; gap:8px; padding:6px 8px; border:1px solid var(--ui-border); border-radius:16px; background:var(--ui-surface); color:var(--ui-text); box-shadow:var(--ui-shadow); font:600 14px/1.3 var(--ui-font); }
 #guestTour[hidden], #guestTour [hidden] { display:none; }
 #guestTour .guest-tour-floor { flex:none; display:flex; }

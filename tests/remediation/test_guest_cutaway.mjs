@@ -308,7 +308,7 @@ function orbitIdleFixture(width,pointerType,frameMs,oldDamping=false){
       render(){rendered++;this.info.render.frame++;}},
     scene:{},ground:{position:{y:-.1}},headLamp:{position:new THREE.Vector3()},
     walkState:{active:false},fly:{on:false},mode:'orbit',flyStep:()=>false,
-    vrStep(){},walkStep(){},tourStep(){},camWorld:()=>camera.position,
+    vrStep(){},walkStep(){},tourStep(){},rolling:()=>state.mode==='tour',camWorld:()=>camera.position,
     requestAnimationFrame:fn=>{callbacks.set(++sequence,{fn,at:clock+frameMs});return sequence;},
     cancelAnimationFrame:id=>callbacks.delete(id)};
   const controls=vm.runInNewContext(frameSource+'\n'+controlSource+'\n({sync:syncLegacyRendering,frame:acsLegacyFrame})',state);

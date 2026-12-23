@@ -275,7 +275,8 @@ class RoofBoundaryRegressions(unittest.TestCase):
         b['levels']=[{'index':-1,'template':'g','elevation':10},{'index':0,'template':'low','elevation':0}]
         roofed,report=acs_roof.add_flat_roof_level(b)
         self.assertEqual(report['elevation_m'],13.2)
-        self.assertEqual(report['level_index'],1)
+        # the lower room beside it has its own roof first (at +3.15), so the main one is the second
+        self.assertEqual(report['level_index'],2)
         self.assertEqual(roofed['floors'][report['template']]['rooms'][0]['rect'],[0,0,5,5])
         b['levels']=[{'index':-2,'template':'g','elevation':-8},{'index':-1,'template':'low','elevation':-3.8}]
         self.assertEqual(acs_roof.add_flat_roof_level(b)[1]['elevation_m'],-.6)

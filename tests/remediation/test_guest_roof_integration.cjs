@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
-const APP=require('../lib/app_source.js'),SEG=require('../lib/js_segment.js');
+const APP=require('../lib/app_source.js'),SEG=require('../lib/js_segment.js'),{openAirSource}=require('../lib/open_air.js');
 const source=APP.stripModuleSyntax(fs.readFileSync('public/app/ui/workspace-ui-wiring.js','utf8'),'wiring');
 const statements=SEG.topLevelStatements(source).map(s=>source.slice(s.start,s.end));
 function fn(name){const found=statements.find(s=>new RegExp('^function '+name+'\\(').test(SEG.head(s)));assert.ok(found,'shipped function '+name+' exists');return found;}
@@ -8,6 +8,8 @@ const context={structuredClone,TextEncoder,window:{ACS:{guest:true}},roofViewHid
 vm.createContext(context);
 // The roof control asks whether an approved model is on screen (studio steps 2-3): the shipped binding.
 vm.runInContext(statements.find(s=>/^let approvedShown\b/.test(s.trim())),context);
+// openAir alone: its file declares names the bundled files declare too
+vm.runInContext('globalThis.openAir=(()=>{'+openAirSource()+'return openAir;})()',context);
 vm.runInContext(APP.nodeBundle(['core/stairs.mjs','core/context-details.mjs','core/viewer.js','core/standards.js','core/roof.mjs'])+'\n'+['localGeneratedModel','localModelCounts','floorLabel','assertLocalRoofMutable','assertMemberEditable','applyLocalEdit','localGenerationError','localRoofState','syncRoofViewButton','buildLocalRoofControl'].map(fn).join('\n')+'\nObject.assign(globalThis,{localGeneratedModel,localModelCounts,floorLabel,applyLocalEdit,localGenerationError,removeAutoRoof,roofRemovedByUser,withDefaultRoof,parseDescription,localRoofState,buildLocalRoofControl});',context);
 const bare={wall_h:3,floor_height:3.2,levels:[{index:0,template:'g'},{index:1,template:'g'}],floors:{g:{rooms:[{id:'r',rect:[0,0,4,5]}]}}};
 const before=JSON.stringify(bare),fresh=context.localGeneratedModel(bare,{freshSample:true});

@@ -509,6 +509,8 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
       }
       // Restoring a local draft or cloud revision is not a fresh confirmation.
       showStarters();syncRoute();syncReady();syncCount();decisions.restore(saved?.decisions);$('cwConfirmed').checked=false;showQuestions();
+      // The box now holds this project's own text; the one before it may have hidden the ready designs.
+      first.hidden=true;syncFirst(readyElsewhere);
     },
     // The examples ACS keeps a ready design for (ids, from the workspace's ``ready_examples``);
     // ``opened``: the labels of those already saved in this project; ``hasDesign``: this
