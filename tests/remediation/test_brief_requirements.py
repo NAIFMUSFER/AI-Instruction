@@ -385,6 +385,35 @@ class Reading(unittest.TestCase):
         rows = by_metric(B.extract(brief), "stated_room_count")
         self.assertEqual([(r["family"], r["expected"], r["level"]) for r in rows], [("bedroom", 4, 1)])
 
+    def test_a_storey_is_counted_from_the_ground_when_there_is_a_basement(self):
+        """Live design 2026-12-23: a villa of two storeys and a basement kept all seven stated
+        sizes, and the review said none of those rooms was drawn: it took the basement for the
+        ground floor, so approval stayed locked. The basement is below the storeys counted."""
+        brief = ("فيلا دورين وقبو. جميع المقاسات صافية من الداخل.\nالقبو: مستودع.\n"
+                 "الدور الأرضي: مجلس رجال 6 × 5 م، مطبخ 4 × 3.5 م.\nالدور الأول: غرفة نوم رئيسية 5 × 4.5 م.")
+        room = lambda rid, role, name, x, z, w, d: {"id": rid, "role": role, "name": name, "rect": [x, z, w + .2, d + .2]}
+        floors = {"basement": {"rooms": [room("store", "storage", "مستودع", 0, 0, 10, 5)]},
+                  "ground": {"rooms": [room("maj", "majlis", "مجلس رجال", 0, 0, 6, 5), room("kit", "kitchen", "مطبخ", 6.2, 0, 4, 3.5)]},
+                  "first": {"rooms": [room("mas", "master_bedroom", "غرفة نوم رئيسية", 0, 0, 5, 4.5)]}}
+        design = lambda *levels: {"meta": {"type": "villa"}, "wall_t": .2, "floors": floors, "levels": list(levels)}
+        roof = {"id": "R", "kind": "roof", "template": "ground", "index": 2}
+        below, ground, first = ({"id": "B1", "name": "القبو", "template": "basement", "index": -1},
+                                {"id": "L0", "name": "الدور الأرضي", "template": "ground", "index": 0},
+                                {"id": "L1", "name": "الدور الأول", "template": "first", "index": 1})
+        rows = B.extract(brief)
+        self.assertEqual([(r["family"], r["level"]) for r in by_metric(rows, "stated_room_size_m")],
+                         [("majlis", 0), ("kitchen", 0), ("bedroom", 1)])
+        # with the basement, without it, and with its number written from 0 as an import may
+        for levels in ((below, ground, first, roof), (ground, first, roof),
+                       (dict(below, index=0), dict(ground, index=1), dict(first, index=2))):
+            self.assertEqual(mismatches(design(*levels), rows, brief), {}, [l["index"] for l in levels])
+        # a room truly on another storey than stated is still said
+        swapped = design(below, dict(ground, template="first"), dict(first, template="ground"))
+        self.assertEqual(len(mismatches(swapped, rows, brief)), 3)
+        import acs_floor_program as FP
+        self.assertEqual([FP.level_role_count(design(below, ground, first, roof), i, role)
+                          for i, role in ((0, "majlis"), (0, "kitchen"), (1, "master_bedroom"), (0, "storage"))], [1, 1, 1, 0])
+
     def test_a_brief_without_numbers_says_so_in_one_row(self):
         rows = D.requirements_for({}, (), DW.PLAN_BRIEF)
         self.assertEqual([(r["metric"], r["source"], r["source_id"]) for r in rows],
