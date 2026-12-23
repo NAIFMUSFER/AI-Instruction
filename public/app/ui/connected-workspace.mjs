@@ -1198,7 +1198,7 @@ function draw({keep=false}={}) {
   // Label sizes follow the scale of the part in view; a room's name and size stay inside it.
   const extent=Math.max(view[2],view[3]),texts=[];
   const canZoom=extent>PLAN_MIN_VIEW_M*1.05;let hiddenNames=0;
-  const outside=p.level_index===0?drawSiteFeatures(p.site,extent,p.primitives.map(item=>item.rect_xz_m),p.site_access):[];
+  const outside=p.level_index===0?drawSiteFeatures(p.site,extent,p.primitives.map(item=>item.rect_xz_m),p.site_access,p.industrial===true):[];
   const deck=roofDeck(p);
   for(const item of p.primitives){
     const [x,z,w,d]=item.rect_xz_m;
@@ -1376,13 +1376,15 @@ const lengthText=v=>typeof v==='number'&&Number.isFinite(v)?String(Math.round(v*
 // Designers write them as site.garden/paths/gates or as site.features.
 const SITE_STYLE={pool:['#cfe6f5','#2b7bb9'],green:['#e2eed6','#8db27a'],deck:['#efe6d6','#b8a27e'],paving:['#ecebe6','#b5b2a8'],parking:['#d9d7cf','#8f8b80'],ramp:['#efe2c8','#8a6a3c'],steps:['#e9dfcf','#6e5a3e']};
 const SITE_STRUCTURE=/canopy|pergola|awning|screen|barrier|seating|مظلة|حاجز|حاجب|جلسة/;
-export function siteFeatures(site){
+// industrial: the building is one, so its yard is a paved working yard, not a garden.
+export function siteFeatures(site,industrial=false){
   const out=[],text=v=>typeof v==='string'?v.slice(0,60):'';
   const rect=r=>Array.isArray(r)&&r.length===4&&r.every(Number.isFinite)&&r[2]>0&&r[3]>0?r:null;
   // Mirror acs_site_features._kind. A caption can name a
   // destination without changing a surface.
   const deck=/deck|terrace|patio|(?:^|[^م])سطح|تراس/,paving=/path|paving|walk|ممر|ممشى|park|موقف|drop[ _-]?off|playground|driveway/;
   const unsupported=/fountain|tank|cistern|نافور|نوافير|خزان/;
+  const garden=/garden|green|lawn|grass|planting|حديق|عشب|زرع/,yard=/yard|ساحة|فناء|حوش/;
   const kindOf=(f,fallback)=>{
     for(const value of [f.kind,f.role,f.type]){
       if(typeof value!=='string')continue;
@@ -1392,8 +1394,9 @@ export function siteFeatures(site){
       if(/step|stair|درج/.test(own))return 'steps';
       if(unsupported.test(own)||SITE_STRUCTURE.test(own))return 'undrawn';
       if(deck.test(own))return 'deck';
-      if(paving.test(own)||/^(?:(?:truck|vehicle|traffic|drive|car|service|fire|loading)[ _-]?lanes?|(?:loading[ _-]?)?docks?|رصيف (?:ال)?تحميل)$/.test(own.trim()))return 'paving';
-      if(/garden|green|lawn|grass|planting|حديق|عشب|زرع/.test(own))return 'green';
+      if(paving.test(own)||/^(?:(?:truck|vehicle|traffic|drive|car|service|fire|loading)[ _-]?lanes?|(?:loading[ _-]?)?docks?|رصيف (?:ال)?تحميل)$/.test(own.trim())||/apron/.test(own))return 'paving';
+      if(garden.test(own))return 'green';
+      if(industrial&&yard.test(own))return 'paving';
       if(/pool|مسبح/.test(own))return 'pool';
     }
     const tag=[f.id,f.name].filter(v=>typeof v==='string').join(' ').toLowerCase();
@@ -1405,6 +1408,7 @@ export function siteFeatures(site){
     if(/ramp|منحدر/.test(tag))return 'ramp';
     if(/step|stair|درج/.test(tag))return 'steps';
     if(unsupported.test(tag))return 'undrawn';
+    if(industrial&&yard.test(tag)&&!garden.test(tag))return 'paving';
     return fallback;};
   for(const f of Array.isArray(site?.garden)?site.garden:[]){const kind=f&&typeof f==='object'&&rect(f.rect)?kindOf(f,'green'):'undrawn';if(kind!=='undrawn')out.push({kind,name:text(f.name),rect:f.rect});}
   for(const f of Array.isArray(site?.paths)?site.paths:[])if(f&&typeof f==='object'&&rect(f.rect))out.push({kind:'paving',name:'',rect:f.rect});
@@ -1470,10 +1474,10 @@ function accessMarks(f,site,g){
     fill:'none',stroke,'stroke-width':.06,'data-way-up':dir},g);
   return arrow;
 }
-function drawSiteFeatures(site,extent,rooms=[],layout=null){
+function drawSiteFeatures(site,extent,rooms=[],layout=null,industrial=false){
   const plan=$('cwPlan'),kinds=[],order={paving:0,deck:1,green:2,pool:3,ramp:4,steps:4};
   const onPlot=r=>r[0]>=-.01&&r[1]>=-.01&&r[0]+r[2]<=site.w+.01&&r[1]+r[3]<=site.d+.01;
-  const items=siteFeatures(site).filter(f=>f.kind==='gate'||onPlot(f.rect));
+  const items=siteFeatures(site,industrial).filter(f=>f.kind==='gate'||onPlot(f.rect));
   // Parking is named on the plan, its stalls outlined, and its grey said in the legend (V-1).
   const parking=siteParking(site),key=(name,r)=>name+'|'+r.join(',');
   const parked=new Set(parking.filter(p=>p.rect).map(p=>key(p.name,p.rect)));

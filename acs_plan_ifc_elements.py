@@ -615,7 +615,7 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
         out["levels"].append({"index": index, "id": lid, "walls": walls, "openings": openings, "slabs": slabs,
                               "stairs": stairs, "columns": _columns(rooms, lid, offsets, fh)})
     out["site_access"] = site_access(model)
-    plot = out["site_geometry"] = site_geometry(model.get("site"))
+    plot = out["site_geometry"] = site_geometry(model.get("site"), DR.SITE.is_industrial(model))
     _summary_losses(model, out, split_levels, slab_t)
     out["counts"] = {
         "walls": sum(len(lv["walls"]) for lv in out["levels"]) + len(plot["walls"]),
@@ -697,7 +697,7 @@ def site_access(model: dict) -> list:
     return out
 
 
-def site_geometry(site) -> dict:
+def site_geometry(site, industrial=False) -> dict:
     """One explicit, unambiguous site layout, using the approved 3D's datum.
 
     access_layout deliberately ignores legacy heights without a wall decision.
@@ -717,7 +717,7 @@ def site_geometry(site) -> dict:
         return empty
     walls = layout["walls"]
     ground = SITE.ground_top(site)
-    plan = SITE.site_plan(site) if layout["stalls"] else []
+    plan = SITE.site_plan(site, industrial) if layout["stalls"] else []
     paint = [SITE.stall_paint(stall, ground, plan) for stall in layout["stalls"]]
     if ((walls and layout["height_m"] <= 1e-5)
             or any(min(wall["rect"][2:]) <= 1e-5 for wall in walls)
@@ -767,7 +767,7 @@ def _summary_losses(model: dict, out: dict, split_levels: list, slab_t: float) -
     if other_objects:
         losses.append(_loss("UNSUPPORTED_ENTITY", "WARNING", None,
                             "%d room objects other than stairs are not exported to IFC" % other_objects))
-    losses.extend(site_losses(model.get("site"), out["site_geometry"]))
+    losses.extend(site_losses(model.get("site"), out["site_geometry"], DR.SITE.is_industrial(model)))
 
 
 # Review 2026-11-30 (#11): only site.features was checked, so a site written as garden /
@@ -794,13 +794,13 @@ def _counted_ar(n, forms):
     return "%d %s" % (n, few if 3 <= n <= 10 else many)
 
 
-def site_losses(site, plot=None) -> list:
+def site_losses(site, plot=None, industrial=False) -> list:
     """Disclose excluded site items, partial representations and assumptions."""
     from acs_site_features import site_features, BOUNDARY_T_M
     if plot is None:
-        plot = site_geometry(site)
+        plot = site_geometry(site, industrial)
     counts = {}
-    for item in site_features(site):
+    for item in site_features(site, industrial):
         counts[item["kind"]] = counts.get(item["kind"], 0) + 1
     out = []
     if plot["problems"]:

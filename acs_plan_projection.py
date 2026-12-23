@@ -266,7 +266,7 @@ def _project_level(revision, model, level, provenance, space_sources):
             # every arc the other way, so its bulge changes sign (acs_room_shape.outline_loop).
             primitives[-1]['cad_path_xyb_m'] = [[px, -pz, -b] for px, pz, b in RS.outline_loop(room)]
     from acs_roof import roof_disclosure
-    from acs_site_features import access_layout
+    from acs_site_features import access_layout, is_industrial
     access = access_layout(model["site"]) if level_index == 0 else None
     return {'scope': SCOPE, 'units': 'm', 'revision_id': revision.id,
             'model_hash': revision.model_hash, 'level_index': level_index,
@@ -274,6 +274,8 @@ def _project_level(revision, model, level, provenance, space_sources):
             'roof_disclosure': roof_disclosure(model, level),
             'site': model['site'], 'primitives': primitives,
             **({'site_access': access} if access else {}),
+            # The page paves an industrial building's yard, as the sheets do.
+            **({'industrial': True} if level_index == 0 and is_industrial(model) else {}),
             'provenance_schema': provenance['schema'],
             'requirements_hash': provenance['requirements_hash'],
             'provenance_hash': provenance['provenance_hash'],

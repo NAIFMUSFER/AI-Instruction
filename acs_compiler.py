@@ -1648,7 +1648,7 @@ def build_site_features(bld, defaults):
     low marker on the plot line (build_site_gates). What is drawn only as a marker,
     and what could not be placed at all, is listed in the scene's acs_site extras.
     """
-    plan, gates, not_drawn = SITE.survey(defaults["site"], ids=True)
+    plan, gates, not_drawn = SITE.survey(defaults["site"], ids=True, industrial=bool(defaults.get("industrial")))
     report = {"gates": [], "not_drawn": [dict(row) for row in not_drawn]}
     if hasattr(bld, "site_report"):
         bld.site_report = report

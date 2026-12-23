@@ -2163,7 +2163,7 @@ def _site(model: dict, level: dict, surface_roles=()):
     if level.get("index") != 0 or level.get("kind") == "roof":
         return None, []
     site = model.get("site")
-    plan, gates, not_drawn = SITE.survey(site)
+    plan, gates, not_drawn = SITE.survey(site, industrial=SITE.is_industrial(model))
     # Reuse the normal paint order, including holes over basins. A second
     # record of a basin already in the site survey cannot add a second pool.
     for surface in surface_roles:

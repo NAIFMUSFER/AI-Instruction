@@ -22,6 +22,11 @@ _POOL = re.compile(r"pool|مسبح")
 _PAVING = re.compile(r"path|paving|walk|ممر|ممشى|park|موقف|drop[ _-]?off|playground|driveway")
 # Paved industrial surfaces are neither planting nor car parking.
 _PAVED_ACCESS = re.compile(r"^(?:(?:truck|vehicle|traffic|drive|car|service|fire|loading)[ _-]?lanes?|(?:loading[ _-]?)?docks?|رصيف (?:ال)?تحميل)$")
+# An apron is the paved apron before a door, and an industrial building's yard is a
+# paved working yard, not a garden (architect's audit 2026-12-23: a factory's loading
+# apron and rear yard were drawn as planting). Another building's yard is not assumed paved.
+_APRON = re.compile(r"apron")
+_YARD = re.compile(r"yard|ساحة|فناء|حوش")
 # Structures and furniture do not describe the surface underneath them. A
 # separate deck or parking record at these coordinates keeps its own finish.
 _NON_SURFACE = re.compile(r"canopy|pergola|awning|screen|barrier|seating|مظلة|حاجز|حاجب|جلسة")
@@ -84,7 +89,7 @@ def _rect(r):
     return None
 
 
-def _kind(item: dict, fallback: str, measured=False) -> str:
+def _kind(item: dict, fallback: str, measured=False, industrial=False) -> str:
     # A path can lead to a pool, a deck or a gate. Its destination is not
     # what it is. Use the first recognised declaration before ids or captions.
     edge = _js_truthy(item.get("edge"))
@@ -103,10 +108,12 @@ def _kind(item: dict, fallback: str, measured=False) -> str:
             return UNDRAWN
         if _DECK.search(own):
             return "deck"
-        if _PAVING.search(own) or _PAVED_ACCESS.search(own.strip()):
+        if _PAVING.search(own) or _PAVED_ACCESS.search(own.strip()) or _APRON.search(own):
             return "paving"
         if _GARDEN_OWN.search(own):
             return "green"
+        if industrial and _YARD.search(own):
+            return "paving"
         if _POOL.search(own):
             return "pool"
     tag = " ".join(v for v in (item.get("id"), item.get("name")) if isinstance(v, str)).lower()
@@ -126,7 +133,16 @@ def _kind(item: dict, fallback: str, measured=False) -> str:
         return "steps"
     if _UNDRAWN.search(tag):
         return UNDRAWN
+    if industrial and _YARD.search(tag) and not _GARDEN_OWN.search(tag):
+        return "paving"
     return fallback
+
+
+def is_industrial(model) -> bool:
+    """The building types whose yard is a working yard (acs_geometry_contract.INDUSTRIAL_TYPES)."""
+    from acs_geometry_contract import INDUSTRIAL_TYPES
+    meta = model.get("meta") if isinstance(model, dict) and isinstance(model.get("meta"), dict) else {}
+    return str(meta.get("type") or "").strip().lower() in INDUSTRIAL_TYPES
 
 
 def _parking_reference(item):
@@ -158,7 +174,7 @@ def _measured_site(site):
     return isinstance(site, dict) and isinstance(site.get("boundary_wall"), bool)
 
 
-def _items(site, *, review=False) -> list:
+def _items(site, *, review=False, industrial=False) -> list:
     """[(record, source item)] in the page's order; record is what siteFeatures returns."""
     out = []
     if not isinstance(site, dict):
@@ -171,14 +187,14 @@ def _items(site, *, review=False) -> list:
     measured = review or _measured_site(site)
     for f in listed("garden"):
         if isinstance(f, dict) and _rect(f.get("rect")):
-            out.append(({"kind": _kind(f, "green", measured), "name": _js_text(f.get("name")), "rect": list(f["rect"])}, f))
+            out.append(({"kind": _kind(f, "green", measured, industrial), "name": _js_text(f.get("name")), "rect": list(f["rect"])}, f))
     for f in listed("paths"):
         if isinstance(f, dict) and _rect(f.get("rect")):
             out.append(({"kind": "paving", "name": "", "rect": list(f["rect"])}, f))
     for f in listed("features"):
         if not isinstance(f, dict):
             continue
-        kind = _kind(f, "", measured)
+        kind = _kind(f, "", measured, industrial)
         # Only an untyped edge marker may stand for a legacy gate. A path
         # or a canopy with no rectangle cannot cut a hole in the perimeter.
         if kind == "gate" or (not kind and not _js_truthy(f.get("rect")) and _js_truthy(f.get("edge"))):
@@ -191,16 +207,17 @@ def _items(site, *, review=False) -> list:
     return out
 
 
-def site_features(site) -> list:
-    """Python twin of siteFeatures(site) in public/app/ui/connected-workspace.mjs.
+def site_features(site, industrial=False) -> list:
+    """Python twin of siteFeatures(site, industrial) in public/app/ui/connected-workspace.mjs.
 
     Kinds are pool / green / deck / paving / ramp / steps / gate. The deck test comes
     before the pool test, so «سطح المسبح» (the pool deck) is a deck, not a second pool.
     A recognised kind, role or type has priority over descriptive words in an id or name.
     Malformed items (a bad rect, a non-object) are skipped; nothing is invented. A
-    fountain or a tank is not drawn (undrawn_notes tells the owner).
+    fountain or a tank is not drawn (undrawn_notes tells the owner). ``industrial``: the
+    building is one (is_industrial), so its yard is paved.
     """
-    return [record for record, _ in _items(site) if record["kind"] != UNDRAWN]
+    return [record for record, _ in _items(site, industrial=industrial) if record["kind"] != UNDRAWN]
 
 
 def plot_size(site):
@@ -377,12 +394,13 @@ def _gate_measure(source, size):
     return edge, (a+b)/2, b-a
 
 
-def survey(site, ids=False):
+def survey(site, ids=False, industrial=False):
     """One pass over the site: (surfaces to draw, gates to draw, items not drawn).
 
     ``ids``: each gate also carries ``source_id`` (its own id, as text), for a
-    consumer that names what it draws (the 3D); the sheets' gates stay as they are."""
-    items = _items(site)
+    consumer that names what it draws (the 3D); the sheets' gates stay as they are.
+    ``industrial``: is_industrial of the building, whose yard is then paved."""
+    items = _items(site, industrial=industrial)
     size = plot_size(site)
     if size is None:
         return [], [], [{"kind": record["kind"], "id": _js_text(source.get("id")) if isinstance(source, dict) else "",
@@ -436,6 +454,8 @@ def survey(site, ids=False):
                 if isinstance(v, str)).lower()):
             entry["parking"] = True
             bays = next((source[k] for k in PARKING_BAY_KEYS if type(source.get(k)) is int), None)
+            if bays is None and isinstance(source.get("stalls"), list):
+                bays = len([s for s in source["stalls"] if _stall_rect(s)])      # its stalls, drawn one by one
             if bays is not None and 2 <= bays <= 200:
                 entry["bays"] = bays
         if kind in ACCESS_KINDS:
@@ -457,7 +477,7 @@ def survey(site, ids=False):
     return plan, gates, not_drawn
 
 
-def site_plan(site) -> list:
+def site_plan(site, industrial=False) -> list:
     """The site surfaces to draw: pools, greens, decks, paving, ramps and steps on the plot.
 
     Same reading and the same on-plot test as the ground-floor plan in the page
@@ -466,7 +486,7 @@ def site_plan(site) -> list:
     rect [x, z, w, d], and for a pool its depth (depth_m, else depth, else the
     stated default when neither is a sane number).
     """
-    return survey(site)[0]
+    return survey(site, industrial=industrial)[0]
 
 
 def site_gates(site) -> list:
