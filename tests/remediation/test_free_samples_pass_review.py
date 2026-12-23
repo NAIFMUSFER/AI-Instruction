@@ -147,8 +147,19 @@ class FreeDesigns(unittest.TestCase):
                                  model["meta"]["acs_apartment"]["assumptions"]), 1)
 
     def test_a_stated_plot_keeps_its_checks(self):
-        for name, _, review in self.each("recommended"):
-            self.assertNotIn("PLOT_NOT_GIVEN", [i["code"] for i in review["advisories"]], name)
+        agreed = 0
+        for name, model, review in self.each("recommended"):
+            codes = [i["code"] for i in review["advisories"]]
+            self.assertNotIn("PLOT_NOT_GIVEN", codes, name)
+            # The building the page proposes for a plot stands on that plot, inside its setbacks.
+            width, depth = (int(n) for n in name.split(" for a plot of ")[1].split(" × "))
+            self.assertEqual((model["site"]["w"], model["site"]["d"]), (width, depth), name)
+            # Where the least building does not leave the setbacks, the page says so and the review measures it.
+            warned = any(t.startswith("الارتدادات: المبنى أكبر") for t in model["meta"]["acs_apartment"]["assumptions"])
+            self.assertEqual(bool(LAND & set(codes)), warned, (name, codes))
+            agreed += not warned
+            self.assertFalse([c for c in codes if c.startswith("SITE_") and c != "SITE_BOUNDARY_ASSUMPTION"], name)
+        self.assertGreaterEqual(agreed, 4, "a plot with room for the building has no note about its land")
         model = self.plans["sizes"]["18 × 22 north"]
         self.assertTrue(PLOT.plot_not_given(model, []))
         # A land the owner confirmed, a recorded street or a larger site is a plot.
