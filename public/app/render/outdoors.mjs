@@ -109,13 +109,13 @@ export function sealJoints(meshes, widest = 60) {
 
 /* What a building wears outside, chosen by its plan: the same plan always wears the same. */
 const FINISHES = [
-  { clad: 0x9b8d7d, base: 0x6a625a, wood: 0x6e5240, stone: 0xf0e9de, cap: 0x35373a, metal: 0x2d3033 },
-  { clad: 0x8b8782, base: 0x5b5a58, wood: 0x7b5c45, stone: 0xf1ece4, cap: 0x303438, metal: 0x292d31 },
-  { clad: 0xa99a83, base: 0x6f6457, wood: 0x59463a, stone: 0xf3ebdf, cap: 0x3a3836, metal: 0x312f2e },
+  { clad: 0x928a80, base: 0x625d57, wood: 0x5f4a3d, stone: 0xf0e9de, cap: 0x35373a, metal: 0x2d3033 },
+  { clad: 0x807e7b, base: 0x545453, wood: 0x6b5344, stone: 0xf1ece4, cap: 0x303438, metal: 0x292d31 },
+  { clad: 0x9e9484, base: 0x67605a, wood: 0x524139, stone: 0xf3ebdf, cap: 0x3a3836, metal: 0x312f2e },
 ];
 const SURFACE = {
-  stone: { roughness: .86 }, base: { roughness: .92 }, frame: { color: 0x2f2f2e, roughness: .42, metalness: .45 }, cap: { roughness: .6, metalness: .1 },
-  plaster: {}, metal: { roughness: .55, metalness: .1 }, clad: { roughness: .88 }, wood: { roughness: .7 }, glow: { color: 0xfff1d6, emissive: 0xffd9a0, emissiveIntensity: .7, roughness: .4 },
+  stone: { roughness: .86 }, base: { roughness: .92 }, frame: { color: 0x2f2f2e, roughness: .42, metalness: .45 }, cap: { roughness: .9 },
+  plaster: {}, metal: { roughness: .85 }, clad: { roughness: .88 }, wood: { roughness: .7 }, glow: { color: 0xfff1d6, emissive: 0xffd9a0, emissiveIntensity: .7, roughness: .4 },
 };
 const PATTERN = { clad: ['ashlar', 1.2], base: ['ashlar', 1.2], wood: ['slats', 1] };
 const HIDES_WITH_ROOF = new Set(['cap', 'metal', 'clad', 'wood', 'glow']);   // a view cut open shows the design's own walls

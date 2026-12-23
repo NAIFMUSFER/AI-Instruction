@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { warehouseKit, rackRows, hallOf } from '../../public/app/render/warehouse-kit.mjs';
 import { facadeKit, daySky, faceSun, finishBuilding, groundToHorizon, openRoom, sealJoints } from '../../public/app/render/outdoors.mjs';
+import { createSiteBand, siteBandLayout } from '../../public/app/render/site-band.mjs';
 import { createStaging } from '../../public/app/render/staging.mjs';
 
 const mesh = (name, x, y, z, w, h, d) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial()); m.name = name; m.position.set(x, y, z); return m; };
@@ -162,6 +163,17 @@ assert.equal(openRoom({ name: 'ممر الحديقة', role: 'path' }), true); a
   assert.ok(canopy.some(p => p.box.min.x < 14 && p.box.max.x > 19 && p.box.min.y > 5), 'a canopy over the gate, clear of it');
   assert.ok(boxOf(kit, 'clad').max.x < 8.01 && boxOf(kit, 'clad').min.z < -.1, 'the offices wear stone, the hall its sheet');
   assert.ok(!canopy.some(p => p.box.min.y < 2.4)); kit.dispose();
+}
+
+// ---- the wall the site states is finished too, within its own line and clear of its gates; an approved version's is drawn plain
+{
+  const site = { w: 20, d: 24, boundary_wall: true, streets: ['N'], gates: [{ name: 'بوابة', rect: [8, 0, 4, .2] }] }, layout = siteBandLayout(site), plain = createSiteBand(layout), done = createSiteBand(layout, { finish: true });
+  assert.ok(layout.wall.length && layout.gates.some(g => g.side === 'N'), 'a wall with its gate');
+  const parts = band => { const out = [], m = new THREE.Matrix4(); band.group.updateMatrixWorld(true); band.group.traverse(o => { if (!o.isInstancedMesh) return; o.geometry.computeBoundingBox(); for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, m); out.push(o.geometry.boundingBox.clone().applyMatrix4(m)); } }); return out; };
+  const a = parts(plain), b = parts(done), gate = layout.gates.find(g => g.side === 'N'); assert.ok(b.length > a.length, 'finished');
+  for (const box of b) assert.ok(box.min.x > -.08 && box.max.x < 20.08 && box.min.z > -.08 && box.max.z < 24.08, 'the finish stays on the wall');
+  const between = list => list.filter(q => q.min.z < .3 && q.max.x > gate.a + .1 && q.min.x < gate.b - .1).length; assert.equal(between(b), between(a), 'nothing is added in the gate');
+  plain.dispose(); done.dispose();
 }
 
 const sky = daySky(); assert.equal(sky.userData.presentation_context, true);
