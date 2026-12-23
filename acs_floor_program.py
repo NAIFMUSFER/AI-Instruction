@@ -584,8 +584,12 @@ def prompt_text(program):
 
 
 def _model_levels(model):
+    """The occupied storeys a floor program names, from the ground floor up. A basement is
+    below them: it is no floor of the program, and never its ground floor."""
+    from acs_brief_check import storey_kind
     from acs_plot_rules import _occupied
-    return _occupied(model)
+    levels = _occupied(model)
+    return [l for l in levels if storey_kind(model, l) != 'basement'] or levels
 
 
 def floor_programs(program, model, template=None):
