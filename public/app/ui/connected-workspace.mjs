@@ -2368,13 +2368,15 @@ async function handleJob(job) {
     $('cwRecoverJob').hidden=true;$('cwDismissJob').hidden=true;
     if(job.kind==='generate'||job.kind==='design')journey('plan_drawn',{surface:'workspace',kind:job.kind==='design'?'designer':'quick',project:projectId});
     else if(job.kind==='chat_edit')journey('saved',{surface:'workspace',kind:'save',project:projectId});
-    await refresh(job.revision_id);if(job.kind==='design')memberStudio.land();
+    await refresh(job.revision_id);
     // Live QA 2026-12-02 (P-7): this browser kept the id of a job that ended long
     // ago; on reopening it followed that job and opened its version (V2), not the
     // project's latest, and the written edit stayed locked («اختر آخر نسخة»). A
     // version that is no longer the latest is not opened in its place.
-    if(state?.head&&state.head!==job.revision_id){
-      await refresh();
+    // The studio opens on the version left on screen.
+    const stale=state?.head&&state.head!==job.revision_id;if(stale)await refresh();
+    if(job.kind==='design')memberStudio.land();
+    if(stale){
       status('فتحنا آخر نسخة من مشروعك'+(state?.history?.length?' (النسخة '+state.history.length+')':'')+'. المهمة السابقة انتهت وحُفظت نسختها في قائمة النسخ.');setBusy(false);return;
     }
     if(job.kind==='chat_edit'&&state?.edit_preview&&state.revision_id===job.revision_id&&memberStudio.inspect().open){
