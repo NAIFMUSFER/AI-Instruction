@@ -178,11 +178,14 @@ export function cinemaShots({building,box,side,ground=0,pieces=[],aspect=1.6,war
    frame) and done() (the visitor took the camera, or the page left the tour). */
 export function createCinema(host){
   const {camera,orbit}=host,still=()=>!!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  let shots=[],at=-1,began=0,phase='off',busy=false,timer=0,veil=null,port=null,day=null;
+  let shots=[],at=-1,began=0,phase='off',busy=false,timer=0,veil=null,halt=null,port=null,day=null;
   const on=()=>phase!=='off';
   function shade(dark){
-    if(!veil){veil=document.createElement('div');veil.id='guestCinema';veil.setAttribute('aria-hidden','true');(document.getElementById('app')||document.body).append(veil);}
-    veil.classList.toggle('on',on());veil.classList.toggle('dark',!!dark);
+    if(!veil){veil=document.createElement('div');veil.id='guestCinema';veil.setAttribute('aria-hidden','true');
+      // On a phone the tools close over the picture: a way out that is seen, not only a touch on the building.
+      halt=document.createElement('button');halt.type='button';halt.id='guestCinemaStop';halt.textContent='إيقاف العرض';halt.onclick=stop;
+      (document.getElementById('app')||document.body).append(veil,halt);}
+    halt.hidden=!on();veil.classList.toggle('on',on());veil.classList.toggle('dark',!!dark);
   }
   function later(seconds,act){clearTimeout(timer);timer=setTimeout(()=>{if(on())act();},seconds*1000);}
   function plan(){

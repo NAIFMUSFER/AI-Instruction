@@ -508,6 +508,10 @@ function files(){
   const bytes=fs.readFileSync(path.join(dir,name));
   assert.ok(bytes[0]===0xff&&bytes[1]===0xd8&&bytes.length<limit*1024,name+' is a JPEG under '+limit+' KB ('+bytes.length+')');
  }
+ for(const [name,limit] of [['villa-aerial-640.webp',62],['villa-aerial-1080.webp',115]]){
+  const bytes=fs.readFileSync(path.join(dir,name));
+  assert.ok(bytes.toString('latin1',0,4)==='RIFF'&&bytes.toString('latin1',8,12)==='WEBP'&&bytes.length<limit*1024,name+' is a WebP under '+limit+' KB ('+bytes.length+')');
+ }
  for(const name of ['villa-plan.svg','villa-plan-preview.svg']){
   const svg=fs.readFileSync(path.join(dir,name),'utf8');
   assert.ok(svg.length<150*1024,name+' is under 150 KB');

@@ -637,12 +637,12 @@ async function openGuestWorkspace() {
   const pointToCard = () => { $('status').textContent = 'لم يُرسم شيء بعد: أجب في البطاقة أعلاه.'; };
   // proposal: a building size the visitor approves in one tap (it fills the size fields);
   // designer: this free layout cannot draw it, and the way on is the AI designer (L3-3).
-  function askQuestion(message, missing = [], { proposal = null, designer = false } = {}) {
+  function askQuestion(message, missing = [], { proposal = null, answers = null, designer = false } = {}) {
     pendingDraw = null;
     askedFields = missing;
     $('guestConfirmTitle').textContent = 'نحتاج معلومة قبل الرسم';
     const question = $('guestConfirmQuestion');
-    question.textContent = proposal || designer ? message : message + ' اكتبها في الوصف أو في الحقول.';
+    question.textContent = proposal || designer || answers ? message : message + ' اكتبها في الوصف أو في الحقول.';
     question.hidden = false;
     $('guestConfirmRows').replaceChildren();
     $('guestConfirmRows').hidden = true;
@@ -666,6 +666,23 @@ async function openGuestWorkspace() {
       item.append(button);
       choices.append(item);
     }
+    // A question with known answers: one press adds the answer to the brief and draws.
+    for (const answer of answers || []) {
+      const item = document.createElement('li');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'guest-confirm-answer';
+      button.textContent = answer + ' م';
+      button.addEventListener('click', () => {
+        const text = $('descText');
+        text.value = text.value.trim().replace(/[.،,؛]?$/, '. ') + answer + ' م.';
+        text.dispatchEvent(new Event('input', { bubbles: true }));
+        hideConfirm();
+        $('genText').click();
+      });
+      item.append(button);
+      choices.append(item);
+    }
     if (designer) {
       const item = document.createElement('li');
       const link = document.createElement('a');
@@ -682,6 +699,7 @@ async function openGuestWorkspace() {
     confirmCard.hidden = false;
     pointToCard();
     const first = choices.querySelector('button, a') || $('guestConfirmEdit');
+    choices.scrollIntoView({ block: 'nearest' });  // both answers, then the first of them
     first.scrollIntoView({ block: 'nearest' });
     first.focus({ preventScroll: true });
   }
@@ -866,7 +884,7 @@ async function openGuestWorkspace() {
     if (!result?.ok) {
       // A missing value is a question in the card, not an error banner.
       if (result?.conflicts?.length) { askConflict(result.conflicts); return; }
-      if (result?.question) { askQuestion(result.message, result.missing, { proposal: result.proposal, designer: result.designer }); return; }
+      if (result?.question) { askQuestion(result.message, result.missing, { proposal: result.proposal, answers: result.answers, designer: result.designer }); return; }
       // Audit 2026-11-29 (UXF-02): a villa brief, even the product's own «فيلا عائلية»
       // example, ended in a roof-engine error. The generator on this device draws
       // apartment buildings and warehouses; any other building goes to the AI

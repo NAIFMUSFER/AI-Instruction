@@ -45,6 +45,16 @@ const look=page=>page.evaluate(async()=>{
   assert.ok(held.golden===0&&!held.pressed&&!/on|dark/.test(held.veil)&&held.mode==='interior',`${size.name}: a touch ends it where it stands: ${JSON.stringify(held)}`);
   assert.equal(await page.evaluate(()=>window.ACS.guestView('exterior')),true);
   assert.equal((await look(page)).fov,before.fov,`${size.name}: the free lens is back`);
+  // and a button that is seen ends it, by a tap or from the keyboard
+  const halt=page.locator('#guestCinemaStop');
+  assert.equal(await halt.isVisible(),false,`${size.name}: no stop button while the film is off`);
+  await page.evaluate(()=>window.ACS.cinema.start());await halt.waitFor({state:'visible'});
+  const box=await halt.boundingBox();
+  assert.ok(box.height>=44&&box.x>=0&&box.x+box.width<=size.viewport.width&&box.y+box.height<=size.viewport.height,`${size.name}: ${JSON.stringify(box)}`);
+  assert.equal((await halt.innerText()).trim(),'إيقاف العرض');
+  await G.press(page,size,'#guestCinemaStop');
+  assert.equal((await look(page)).active,false,`${size.name}: «إيقاف العرض» ends it`);assert.equal(await halt.isVisible(),false);
+  await page.evaluate(()=>window.ACS.guestView('exterior'));
   // another view ends it as well
   await page.evaluate(()=>window.ACS.cinema.start());assert.equal((await look(page)).active,true);
   await page.evaluate(()=>window.ACS.guestView('aerial'));

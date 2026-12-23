@@ -2281,8 +2281,9 @@ function whFacts(t,loadRole){
   if(f.generic!=null&&f.receiving.count==null&&!f.shipping.dockMentioned){ f.receiving.count=f.generic; f.receiving.mentioned=true; f.receiving.dockMentioned=true; }
   return f;
 }
-function warehouseAsk(message,missing){
-  const error=new Error(message); error.code='LOCAL_WAREHOUSE_UNSUPPORTED'; error.question=true; error.missing=missing; throw error;
+// answers: sentences that answer the question; the card offers each as a button and adds it to the brief.
+function warehouseAsk(message,missing,answers=null){
+  const error=new Error(message); error.code='LOCAL_WAREHOUSE_UNSUPPORTED'; error.question=true; error.missing=missing; error.answers=answers; throw error;
 }
 /* الأرض أم المبنى؟ «الأرض 80×50» أرضٌ تُترك منها ساحة الشاحنات، و«المبنى 60×40» يُبنى
    بأبعاده نفسها، و«مستودع 60×40» بلا تحديد يُسأل عنه (نفس قرار السكني). الحقول
@@ -2314,7 +2315,8 @@ function warehouseDimensions(txt,form,W,D){
   for(const u of unclear){
     if(same(u,b)||same(u,p)) continue;
     if(!b&&same(u,fb)){b=fb;continue;} if(!p&&same(u,fp)){p=fp;continue;}
-    warehouseAsk('هل '+u.w+'×'+u.d+' م أبعاد الأرض أم أبعاد المبنى نفسه؟ اكتب «الأرض '+u.w+'×'+u.d+'» إن كانت الأرض، فنترك منها ساحة للشاحنات أمام الأرصفة، أو «المبنى '+u.w+'×'+u.d+'» فنبنيه بهذا المقاس.',['dimension_owner']);
+    warehouseAsk('هل '+u.w+'×'+u.d+' م أبعاد الأرض أم أبعاد المبنى نفسه؟ إن كانت الأرض نترك منها ساحة للشاحنات أمام الأرصفة، وإن كانت المبنى نبنيه بهذا المقاس.',['dimension_owner'],
+      ['الأرض '+u.w+'×'+u.d,'المبنى '+u.w+'×'+u.d]);
   }
   const pick=(text,field,key,label)=>{
     if(text&&field&&!same(text,field)){
@@ -2340,6 +2342,7 @@ function whRect(r,t,Wc,Dc){
 }
 const whEdge=(e,t)=>WH_EDGES[(WH_EDGES.indexOf(e)+t)%4];
 const whQ=v=>+(+v).toFixed(3);
+const arN=(n,one,two,few,many)=>n===1?one:n===2?two:n<=10?n+' '+few:n+' '+many;
 function whOrientRoom(room,t,Wc,Dc){
   if(!t) return room;
   const [rx,rz,rw,rd]=room.rect, nr=whRect(room.rect,t,Wc,Dc), odd=t%2===1;
@@ -2843,11 +2846,11 @@ function warehouseFromText(txt, W, D, opt){
       ex.points.push(P('sign',half[0],0.8,3.2));
       if(f.rows){
         const more=Math.floor((hz-1.2-rowsD)/(s.depth+s.aisle));
-        cov.push({req:f.ar+' — '+f.rows+' صفوف كما طلبت، '+levels+' مستويات'+(lv?'':' (افتراض)'),where:f.id,
-          how:f.rows+' صفوف رفوف '+f.rack+' بممر '+s.aisle+' م'+(b.racks.length>1?'، يقطعها '+(b.racks.length-1)+' ممرات عرضية '+whQ(cross)+' م إلى '+b.racks.length+' كتل':'')});
-        if(more>=1) notes.push('في «'+f.ar+'» '+f.rows+' صفوف رفوف كما طلبت، وبقي فيها عمق '+whQ(hz-1.2-rowsD)+' م بلا رفوف يتّسع '+(more===1?'لصفٍّ آخر':more===2?'لصفّين آخرين':'لـ'+more+' صفوف أخرى')+'؛ اذكر عدداً أكبر إن أردت.');
-      }else cov.push({req:f.ar+' — '+levels+' مستويات'+(lv?'':' (افتراض)'),where:f.id,
-        how:b.racks.length+' كتلة رفوف '+f.rack+' بممر '+s.aisle+' م وممرات عرضية '+whQ(cross)+' م'});
+        cov.push({req:f.ar+' — '+arN(f.rows,'صفّ واحد','صفّان','صفوف','صفًّا')+' كما طلبت، '+arN(levels,'مستوى واحد','مستويان','مستويات','مستوى')+(lv?'':' (افتراض)'),where:f.id,
+          how:arN(f.rows,'صفّ رفوف واحد','صفّا رفوف','صفوف رفوف','صفًّا من الرفوف')+' '+f.rack+' بممر '+s.aisle+' م'+(b.racks.length>1?'، يقطعها '+arN(b.racks.length-1,'ممر عرضي واحد','ممران عرضيان','ممرات عرضية','ممرًّا عرضيًا')+' '+whQ(cross)+' م إلى '+arN(b.racks.length,'كتلة واحدة','كتلتين','كتل','كتلة'):'')});
+        if(more>=1) notes.push('في «'+f.ar+'» '+arN(f.rows,'صفّ رفوف واحد','صفّا رفوف','صفوف رفوف','صفًّا من الرفوف')+' كما طلبت، وبقي فيها عمق '+whQ(hz-1.2-rowsD)+' م بلا رفوف يتّسع '+(more===1?'لصفٍّ آخر':more===2?'لصفّين آخرين':'لـ'+arN(more,'','','صفوف أخرى','صفًّا آخر'))+'؛ اذكر عدداً أكبر إن أردت.');
+      }else cov.push({req:f.ar+' — '+arN(levels,'مستوى واحد','مستويان','مستويات','مستوى')+(lv?'':' (افتراض)'),where:f.id,
+        how:arN(b.racks.length,'كتلة رفوف واحدة','كتلتا رفوف','كتل رفوف','كتلة رفوف')+' '+f.rack+' بممر '+s.aisle+' م وممرات عرضية '+whQ(cross)+' م'});
     }else if(f.kind==='pick'){
       const b=whRackBlocks(w,Math.max(1,hz*0.55),cl0,cl1,1.5,{kind:f.rack||'shelf',aisle:1.5,levels:4,h:2.3},'pedestrian',hz*0.62);
       ex.racks=b.racks; ex.lanes=b.lanes.concat([{kind:'pedestrian',x:whQ(x0+0.4),z:whQ(hz*0.68),w:whQ(Math.max(2,xw-0.8)),d:whQ(Math.max(1.2,hz*0.16)),dir:'x'}]);
@@ -4268,7 +4271,7 @@ function distanceSummary(m){
     return 'المسافة الهندسية المقاسة للمسار الحالي: '+_fx2(m.walking_distance_m)+' م (من هندسة النموذج).';
   if(m.distance_status==='PARTIAL')
     return 'تم قياس '+_fx2(m.measured_horizontal_m||0.0)+' م أفقياً من هندسة النموذج؛ بعض مقاطع المسار غير قابلة للقياس حالياً ('+
-           ((m.unmeasured_segments||[]).length)+' مقطع).';
+           arN((m.unmeasured_segments||[]).length,'مقطع واحد','مقطعان','مقاطع','مقطعًا')+').';
   if(m.distance_status==='GEOMETRY_NOT_SUPPORTED')
     return 'هندسة أحد الفراغات غير مستطيلة — لا يُقاس المسار عبرها بخط مستقيم.';
   return 'لم تُقَس مسافة المسار.'; }

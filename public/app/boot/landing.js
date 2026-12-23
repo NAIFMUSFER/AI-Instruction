@@ -63,8 +63,8 @@
   // pictures in index.html load lazily, so a hidden landing fetches nothing).
   try{
     var picture=document.createElement("link");
-    picture.rel="preload";picture.as="image";picture.href="/showcase/villa-aerial-640.jpg";
-    picture.setAttribute("imagesrcset","/showcase/villa-aerial-640.jpg 640w, /showcase/villa-aerial-1080.jpg 1080w");
+    picture.rel="preload";picture.as="image";picture.type="image/webp";picture.href="/showcase/villa-aerial-640.webp";
+    picture.setAttribute("imagesrcset","/showcase/villa-aerial-640.webp 640w, /showcase/villa-aerial-1080.webp 1080w");
     picture.setAttribute("imagesizes","(max-width: 820px) and (orientation: landscape) and (max-height: 520px) 40vw, (max-width: 820px) 100vw, 380px");
     picture.setAttribute("fetchpriority","high");
     document.head.appendChild(picture);

@@ -99,9 +99,12 @@
   <a id="guestIntroSignin" href="/?signin=1">تسجيل الدخول</a>
   <div class="guest-intro-gallery" data-main="picture">
     <figure class="guest-intro-shot guest-intro-picture">
+      <picture>
+      <source type="image/webp" srcset="/showcase/villa-aerial-640.webp 640w, /showcase/villa-aerial-1080.webp 1080w" sizes="(max-width: 820px) and (orientation: landscape) and (max-height: 520px) 40vw, (max-width: 820px) 100vw, 380px">
       <img src="/showcase/villa-aerial-640.jpg" srcset="/showcase/villa-aerial-640.jpg 640w, /showcase/villa-aerial-1080.jpg 1080w"
         sizes="(max-width: 820px) and (orientation: landscape) and (max-height: 520px) 40vw, (max-width: 820px) 100vw, 380px" width="1080" height="1574" loading="lazy" decoding="async" fetchpriority="high"
         alt="صورة شبه حقيقية من الأعلى لفيلا بفناء داخلي ومسبح ونخيل داخل سورها">
+      </picture>
       <figcaption>مثال من ACS Cube · صورة تخيلية للعرض — المرجع هو المخططات والمجسّم</figcaption>
     </figure>
     <figure class="guest-intro-shot guest-intro-plan">
@@ -242,7 +245,7 @@
 
       <details class="adv"><summary>خيارات متقدّمة</summary>
         <div class="lay"><input type="checkbox" id="strictMode">
-          <label class="nm" for="strictMode">التزم بوصفي حرفياً — لا تُضِف عنصراً لم أذكره <span lang="en" dir="ltr">· Follow my description literally</span></label></div>
+          <label class="nm" for="strictMode">التزم بوصفي حرفياً — لا تُضِف عنصراً لم أذكره</label></div>
         <button class="ghost acs-u-05" id="genText">توليد محلي فوري (بلا ذكاء)</button>
         <div class="fld acs-u-06 acs-dev-only"><div><label for="llmURL">خادم المحرّك — تجاوز يدوي</label>
           <input id="llmURL" type="url" inputmode="url" autocapitalize="none" spellcheck="false" placeholder="يُستخدم الخادم المدمج تلقائياً"></div></div>
@@ -528,7 +531,7 @@
 <!-- نافذة ملاحظة المهندس -->
 <div id="noteModal" role="dialog" aria-modal="true" aria-labelledby="nmTitle" aria-hidden="true">
   <div class="nm-card">
-    <h3 id="nmTitle">طلب تعديل على عنصر <span lang="en" dir="ltr">· Request a change to an element</span></h3>
+    <h3 id="nmTitle">طلب تعديل على عنصر</h3>
     <div id="nmTarget" class="nm-target" role="status" aria-live="polite"></div>
     <!-- تغيير اللون فوراً بلا خادم -->
     <div class="nm-color">
@@ -543,7 +546,7 @@
       </div>
       <div id="nmColorMsg" class="nm-msg" role="status" aria-live="polite"></div>
     </div>
-    <label for="nmKind">نوع الطلب <span lang="en" dir="ltr">· Request kind</span></label>
+    <label for="nmKind">نوع الطلب</label>
     <select id="nmKind">
       <option value="تعديل">تعديل</option>
       <option value="لون">لون / تشطيب</option>
@@ -553,7 +556,7 @@
       <option value="إضافة">إضافة عنصر</option>
       <option value="ملاحظة">ملاحظة عامة</option>
     </select>
-    <label for="nmText">الوصف <span lang="en" dir="ltr">· Description</span></label>
+    <label for="nmText">الوصف</label>
     <textarea id="nmText" placeholder="مثال: غيّر لون جدار هذه الغرفة إلى أخضر · وسّع المجلس إلى 6×5 م · انقل الباب لمنتصف الجدار الشرقي."></textarea>
     <div class="nm-hint">إن كتبت طلب لون (مثل «الجدار أخضر») سيُنفَّذ فوراً عند الحفظ بلا انتظار الخادم.</div>
     <div class="row acs-u-26">
@@ -608,7 +611,7 @@
   <div class="tbar">
     <b class="acs-u-27">رسم الغرف على المخطط</b>
     <span class="thint">اسحب لرسم مستطيل = غرفة</span>
-    <label for="trW">عرض المخطط (م) <span lang="en" dir="ltr">· Plan width (m)</span>: <input id="trW" type="number" value="30"></label>
+    <label for="trW">عرض المخطط (م): <input id="trW" type="number" value="30"></label>
     <span id="trCount" class="pill">0 غرفة</span>
     <span class="acs-u-11"></span>
     <button class="ghost" id="trUndo">تراجع</button>
@@ -794,7 +797,7 @@
 
 <div id="adPanel" data-ad="panel" role="dialog" aria-modal="false" aria-labelledby="adTitle">
   <div class="ad-h"><span id="adTitle"></span>
-    <button class="acs-u-28" id="adClose" aria-label="إغلاق التفصيل المعماري / Close architectural detail">×</button></div>
+    <button class="acs-u-28" id="adClose" aria-label="إغلاق التفصيل المعماري">×</button></div>
   <label id="adDetailLbl" for="adDetail"></label><select id="adDetail"></select>
   <label id="adFacadeLbl" for="adFacade"></label><select id="adFacade"></select>
   <label id="adContextLbl" for="adContext"></label><select id="adContext"></select>
@@ -802,13 +805,13 @@
   <label id="adCameraLbl" for="adCamera"></label><select id="adCamera"></select>
   <label><input type="checkbox" id="adDiagnostic">
     <span id="adDiagLbl"></span></label>
-  <div class="ad-row"><button id="adApplyBtn" aria-label="تطبيق العرض المعماري / Apply architectural presentation">✓</button>
+  <div class="ad-row"><button id="adApplyBtn" aria-label="تطبيق العرض المعماري">✓</button>
     <span id="adStatus" data-ad-status="NOT_APPLIED">—</span></div>
   <div class="ad-row"><span id="adCompareLbl"></span></div>
   <div class="ad-row">
-    <button id="adCompareE" data-ad-compare="ENGINEERING" aria-label="عرض هندسي / Engineering view">E</button>
-    <button id="adCompareP" data-ad-compare="PBR" aria-label="عرض الخامات والإضاءة / PBR view">P</button>
-    <button id="adCompareA" data-ad-compare="ARCHITECTURAL" aria-label="عرض التفاصيل المعمارية / Architectural view">A</button></div>
+    <button id="adCompareE" data-ad-compare="ENGINEERING" aria-label="عرض هندسي">E</button>
+    <button id="adCompareP" data-ad-compare="PBR" aria-label="عرض الخامات والإضاءة">P</button>
+    <button id="adCompareA" data-ad-compare="ARCHITECTURAL" aria-label="عرض التفاصيل المعمارية">A</button></div>
   <div id="adDiagOut"></div>
   <div class="ad-note" id="adReadonly"></div>
 </div>
