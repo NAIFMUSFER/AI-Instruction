@@ -219,7 +219,7 @@ function stairServesSeveral(model,room){
   const units=new Set(Object.entries(model.floors).filter(([key])=>used.has(key)).flatMap(([,floor])=>floor.rooms.map(unit).filter(Boolean)));
   return units.size>1||stairTypeNames(kind,STAIR_APARTMENT_WORDS);
 }
-function defaultStairProfiles(h,model,room){
+function defaultStairProfiles(h,model,room,shared){
   if(!stairNumber(h)||h<=0)return [];
   const kind=stairTypeNames(stairBuildingType(model),STAIR_RESIDENTIAL_WORDS)?'dwelling':'general',v=STAIR_DEFAULT[kind];
   const comfortable=row=>{
@@ -228,7 +228,7 @@ function defaultStairProfiles(h,model,room){
     return [Math.max(2,flights*2)/2|0,Math.max(Math.min(.3,Math.max(.28,tread)),row.treadMin)];
   };
   const n=Math.max(2,Math.ceil(h/(2*v.riserMax)-1e-9));
-  const rows=kind==='dwelling'&&stairServesSeveral(model,room)
+  const rows=shared&&kind==='dwelling'&&stairServesSeveral(model,room)
     ?[[v,STAIR_SHARED_WIDTH],[STAIR_DEFAULT.general,STAIR_SHARED_WIDTH],[v,v.comfortWidth]]:[[v,v.comfortWidth]];
   return [...rows.map(([row,w])=>[...comfortable(row),w,w,w]),[n,v.treadMin,v.widthMin,STAIR_CODE_MIN_ENTRY,v.widthMin]];
 }
@@ -257,7 +257,9 @@ function defaultStair(model,core,level,elev,room,target,targetElev,profile){
   return [obj,null];
 }
 
-function withDefaultStairs(model){
+// `shared:false` draws the stair of a plan saved before several dwellings' stair was 1.2 m wide:
+// what a written edit compares that plan with.
+function withDefaultStairs(model,{shared=true}={}){
   if(!stairShapeValid(model))return [model,null,'STAIR_MODEL_INVALID'];
   try{validateStairForms(model);}catch(error){return [model,null,error.message];}
   if(stairDict(model.meta)&&Object.hasOwn(model.meta,'acs_stairs')){
@@ -284,7 +286,7 @@ function withDefaultStairs(model){
       const [level,elev,room]=chain[i],[target,targetElev]=chain[i+1];let obj=null;
       // A comfortable stair (1.2 m wide first when several dwellings share it) when it fits
       // its core, else the code-minimum one (review 2026-12-01 #6).
-      for(const profile of defaultStairProfiles(targetElev-elev,model,room)){
+      for(const profile of defaultStairProfiles(targetElev-elev,model,room,shared)){
         [obj,code]=defaultStair(model,core,level,elev,room,target,targetElev,profile);
         if(obj)break;
       }

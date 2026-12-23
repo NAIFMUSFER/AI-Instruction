@@ -520,7 +520,7 @@ function design(width,depth,levels,height,source,{entrance='N',courtyard=null,le
     model.floors[template]=withCeilingLights(orientFloor(floor,turns,planWidth,planDepth));
   }
   if(levels===1) return model;
-  const [result,report,reason]=withDefaultStairs(model);
+  const [result,report,reason]=withDefaultStairs(model,{shared:!legacy});
   if(reason || report.generated_connections!==levels-1) unsupported('تعذّر وصل الدرج ضمن الأبعاد المحددة. راجع عرض المبنى وعمقه وارتفاع الدور.');
   if(!legacy) {
     const flight=Math.min(...Object.values(result.floors).flatMap(floor=>floor.rooms.flatMap(room=>room.objects||[]))

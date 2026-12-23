@@ -81,13 +81,21 @@ const near=(a,b)=>Math.abs(a-b)<0.003;
 // lift's size is set with its supplier before the flats' walls are fixed. No room or opening
 // moved: the stored USDZ passes tools/build_guest_apartment_usdz.py --check unchanged.
 // Re-pinned (night audit 2026-12-23, B and D): the sample is drawn like every other plan of the
-// generator, with a guest way from the foyer to the dining room and the bay a 1.20 m stair needs.
+// generator, with a guest way from the foyer to the dining room and a shared stair 1.20 m wide.
 // A project saved before it is still read in its own layout: that geometry keeps the old pin.
 // Check both serializations. The original geometry pin must still match
 // after removing exactly the template qualifiers added to upper openings.
-assert.equal(createHash('sha256').update(original).digest('hex'),'b7d1607058112618d0c375237c3e4100af9b1f2666caf7b8973c3020c91108a0');
+assert.equal(createHash('sha256').update(original).digest('hex'),'2c9b6b37f4defd4899e344cdabae9bb85bc216637220951fe311ec3ba8e2cfe3');
 const beforeAudit=(({layout,plot_given,...rest})=>rest)(sample.meta.acs_apartment);
 assert.equal(createHash('sha256').update(JSON.stringify(apartmentAsDrawn(beforeAudit,3.4))).digest('hex'),'fe1d2aecc1385735233cdc2e6b0faa8dcbcf6e8ced51b4bbea266e5c0c002f27');
+// A plan saved before the shared stair was 1.20 m wide has flights 1.00 m wide. It is compared
+// with its own stair, so a written edit on it is not taken for a drawing changed by hand.
+{
+  const fresh=apartmentFromBrief('عمارة سكنية دورين في كل دور شقتان، أبعاد المبنى 25 × 30 م، كل شقة 3 غرف نوم وصالة ومجلس ومطبخ');
+  const flights=model=>Object.values(model.floors).flatMap(floor=>floor.rooms.flatMap(room=>room.objects||[])).map(item=>item.stair?.flight_width_m).filter(Boolean);
+  const {layout,plot_given,...before}=fresh.meta.acs_apartment;
+  assert.deepEqual([flights(fresh),flights(apartmentAsDrawn(before,fresh.floor_height))],[[1.2],[1]]);
+}
 {
   const saved=apartmentAsDrawn(beforeAudit,3.4), turned=apartmentFromRevision('خل المدخل من الشرق',saved);
   assert.equal(turned.meta.acs_apartment.street_edge,'E','a project saved in the earlier layout is still revised');
@@ -118,7 +126,7 @@ for(const model of [sample,apartmentSample({withSite:true}),exact]){
   upper.doors[0].id=upper.doors[0].id.slice('level_1_'.length);
   assert.throws(()=>apartmentFromRevision('خل المدخل من الشرق',partial),/تعديلات يدوية/);
 }
-assert.equal(createHash('sha256').update(JSON.stringify(legacyOpeningNames(sample))).digest('hex'),'46f8be0c13d020c3303662f37e9812e67cfa4016f5c4e1b862232b9b3bdc1574',
+assert.equal(createHash('sha256').update(JSON.stringify(legacyOpeningNames(sample))).digest('hex'),'47ea2f551a7e6d80b49d8c7346cb0116b2f83028a16ab48e8e443b6b077111ad',
   'the shipped sample and its prebuilt drawings/USDZ must retain their original source geometry');
 
 function outside(room,opening,step) {
