@@ -157,6 +157,11 @@ each bathroom, kitchen and laundry over a wet room or corridor below where the p
 allows, not over the majlis, a living or dining room or a bedroom. Use role
 maid_room and driver_room only for confirmed service rooms. Match every confirmed
 room count exactly.
+Rooms the owner left unsized start from the clear sizes Saudi villas print most often
+(a market habit, not code; the owner's sizes always win): majlis 4.0 x 5.3 m, dining
+3.5 x 4.3, living 3.8 x 4.5, kitchen 3.6 x 4.2, main bedroom 3.8 x 4.2, bedroom 3.6 x 4.0,
+bathroom 1.6 x 2.4, guest WC 1.35 x 1.7, maid 2.3 x 2.9. Spare area goes to the
+majlis, living, dining and bedrooms; bathrooms stay under 6 m2 (the main en-suite 9).
 ''' + _HOUSEHOLD_FIT
 
 
@@ -210,11 +215,6 @@ Guests with their own entrance get an external door into the majlis or its
 guest lobby; else the majlis door is within 5 m of the entrance door. Doors:
 entrance 1.0-1.2, rooms 0.9, baths 0.8. Habitable windows about 1/8 of the floor
 area, sill 0.9 (bath 1.6). A porch (walls "none") needs no door.
-Rooms the owner left unsized start from the clear sizes Saudi villas print most often
-(a market habit, not code; the owner's sizes always win): majlis 4.0 x 5.3 m, dining
-3.5 x 4.3, living 3.8 x 4.5, kitchen 3.6 x 4.2, main bedroom 3.8 x 4.2, bedroom 3.6 x 4.0,
-bathroom 1.6 x 2.4, guest WC 1.35 x 1.7, maid 2.3 x 2.9. Spare area goes to the
-majlis, living, dining and bedrooms; bathrooms stay under 6 m2 (the main en-suite 9).
 '''
 
 # مرادفات أدوار صريحة فقط؛ لا نستنتج الدور من اسم الغرفة أو نص الطلب.

@@ -110,7 +110,9 @@ class Table(unittest.TestCase):
             self.assertGreaterEqual(min(w, d), held["min_width_m"], name)
             self.assertGreaterEqual(w * d, held["min_area_m2"], name)
         # The quick generator starts from the same sizes, so the two ways to a villa agree.
-        quick = " ".join((ROOT / "acs_residential_generation.py").read_text(encoding="utf-8").split())
+        # The layout call of a house reads it; the openings call draws doors and windows only.
+        self.assertNotIn("4.0 x 5.3", G.OPENINGS_SYSTEM)
+        quick = " ".join(G.SINGLE_DWELLING_PLANNING.split())
         quick = quick[quick.index("majlis 4.0 x 5.3 m"):quick.index("Spare area goes to")]
         again = re.findall(r"([A-Za-z ]+?) (\d\.\d+) x (\d\.\d+)", quick)
         self.assertEqual({name.strip() for name, _, _ in again}, set(rooms))
