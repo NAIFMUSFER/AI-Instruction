@@ -175,6 +175,7 @@ def clear_env():
               "ACS_LLM_FALLBACK_PROVIDER", "ACS_LLM_FALLBACK_BASE_URL",
               "ACS_LLM_FALLBACK_API_KEY", "ACS_LLM_FALLBACK_MODEL",
               "ACS_LLM_FALLBACK_ON_BILLING", "ANTHROPIC_API_KEY",
+              "ANTHROPIC_BASE_URL",  # set in some dev shells; it redirects the fallback (#549)
               "ACS_LLM_MODEL_MAX_OUTPUT"):
         os.environ.pop(k, None)
     os.environ["ACS_UPSTREAM_BACKOFF_S"] = "0"
