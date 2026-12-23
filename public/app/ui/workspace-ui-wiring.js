@@ -16,6 +16,7 @@ import { activeOccupancyPacks, addOccupancyClassification, aggregateRuleResults,
 import { ACS_PROJECT_CODE_CONTEXT, RoomEnvironment, ARButton, SCENE_LIMITS, acsBuildDefect, acsBuildDefects, acsCompileSummary, acsFloorIndex, acsFloorName, acsFloorOrder, acsRenderLevel, GLTFExporter, LAYER_NAMES, LAYER_ORDER, OrbitControls, THREE, VRButton, activeBuilding, addBox, attachObjects, auditEgress, buildNavGraph, buildRelationships, classifyReport, compile, detectMeta, distanceSummary, egressSummary, extractExits, findEgress, findPath, getMat, isProjectModel, knownSpaces, matCache, measurePath, navIssues, normDigits, normHex, objCoverage, objectsFromText, parseDescription, pathSummary, projectEnvelope, relationshipSummary, stampMeta, stripBidi, toProject, validateExits, validateMeasurement, validateRelationships, warehouseClearHeight, warehouseFromText, warehouseModel } from '../core/viewer.js';
 import { givenKind, seedOf, stageBuilding } from '../render/staging-plan.mjs';
 import { createStaging, fitPoolPlot, showRoomSurfaces } from '../render/staging.mjs';
+import { warehouseKit } from '../render/warehouse-kit.mjs';
 import { createStreetBand, sidewalkEye, statedStreets, streetBandLayout } from '../render/street-band.mjs';
 import { createSiteBand, groundRooms, siteBandLayout, siteKind } from '../render/site-band.mjs';
 import { furnitureFor } from '../render/furniture-models.mjs';
@@ -160,6 +161,7 @@ function nightEnv(){
   return nightEnvironment;
 }
 function setGuestNight(on){
+  guestLight?.pause();
   if(!window.ACS?.guest||!!on===!!guestNight)return !!guestNight;
   if(on){
     const at=su.sunPosition.value,hemis=[];
@@ -221,7 +223,13 @@ function buildStaging(building,models=null){
   for(const r of plan.rooms)for(const l of r.lights||[])lights.add(`LIGHT|F${r.room.level}|${r.room.roomId||'room'}|${l.type}${l.index}`);
   // racks drawn where a store has none of its own: the page says they are no measure of capacity
   const detail=count<=STAGING_FULL_ITEMS?1:__ACS_SHARED.DETAIL??1;
-  return {plan,detail,hidden,lights,illustrative:!!plan.illustrative,staging:createStaging(plan,{seed:seedOf(building?.meta?.name||''),detail,name:'PQ_GUEST_STAGING',models})};
+  const staging=createStaging(plan,{seed:seedOf(building?.meta?.name||''),detail,name:'PQ_GUEST_STAGING',models});
+  // the design's own racks drawn as racks, its hall under a ribbed roof (render/warehouse-kit.mjs)
+  if(!approvedShown){
+    const kit=warehouseKit(building,registry.FURN?.meshes||[],{detail:__ACS_SHARED.DETAIL??1,shell:[...registry.WALL?.meshes||[],...registry.DOOR?.meshes||[]]});
+    if(kit){staging.join(kit);for(const name of kit.hide)hidden.add(name);}
+  }
+  return {plan,detail,hidden,lights,illustrative:!!plan.illustrative,staging};
 }
 function scheduleStaging(){
   disposeStaging();const job=stagingJob;stagingPending=true;
@@ -231,6 +239,7 @@ function scheduleStaging(){
     if(guestNight)guestStaging.setNight(1);
     stagingChanged();
     furnish(job,built.plan,built.detail);
+    wantStudioLight();
   };
   const run=()=>{
     if(job!==stagingJob)return;
@@ -1672,7 +1681,7 @@ function exportName(kind){
   if(member)return exportFileName({format,version:member.version,what:{model:'model',building:'model-data',view:'view',notes:'notes'}[kind]});
   return exportFileName({format,project:buildingFileName(lastBuilding&&lastBuilding.meta),what:{model:'model',building:'project',view:'snapshot',notes:'notes'}[kind]});
 }
-document.getElementById('bShot').onclick=()=>{renderer.render(scene,camera);
+document.getElementById('bShot').onclick=()=>{if(!guestLight?.holding())renderer.render(scene,camera);
   const a=document.createElement('a');a.download=exportName('view');a.href=renderer.domElement.toDataURL('image/png');a.click();
   statusEl.textContent='✓ حُفظت صورة العرض الحالي.';};
 
@@ -2178,7 +2187,10 @@ function acsLegacyFrame(){
     headLamp.intensity = walkState.active ? (guestNight?WALK_LAMP.night:WALK_LAMP.day) : 0;
     if(walkState.active) headLamp.position.copy(camera.position);
   }
+  const lit=guestLight&&window.ACS?.guest&&!renderer.xr.isPresenting&&!window.__ACS_PQ__?.composer?guestLight:null;
+  if(lit)lit.before();else guestLight?.pause();
   if(window.__ACS_PQ__&&window.__ACS_PQ__.composer&&!renderer.xr.isPresenting){window.__ACS_PQ__.composer.render();}else{renderer.render(scene,camera);}
+  lit?.after((walkState.active&&walkMoving())||fly.on||mode==='tour'||orbit.autoRotate);
   if(!renderer.xr.isPresenting)guestNorth.update(camera,planNorthDeg(lastBuilding?.meta));
 }
 
@@ -2196,7 +2208,29 @@ const guestFrames=guestRenderLoop({
   reset:()=>{if(walkState.active)walkRest();}, // A walk's clock stops with its frames.
   schedule:fn=>requestAnimationFrame(fn),cancel:id=>cancelAnimationFrame(id)
 });
-window.ACS.requestGuestRender=guestFrames.request;
+// What changes the scene asks for a frame first: the refinement under way puts its lights back then.
+window.ACS.requestGuestRender=()=>{guestLight?.pause();guestFrames.request();};
+/* The studio's soft light (render/studio-light.mjs), fetched once a furnished building has been
+   shown, on a device that can draw it. ACS.lookTier (tests) chooses the tier. */
+let guestLight=null,guestLightAsked=false;
+function wantStudioLight(){
+  if(guestLightAsked||!window.ACS?.guest)return;
+  const tier=window.ACS.lookTier||null;
+  if(!tier&&renderer.acsInitialQuality?.profile==='SOFTWARE_CONSERVATIVE')return;
+  guestLightAsked=true;
+  import('../render/studio-light.mjs').then(({createStudioLight})=>{
+    const box=new THREE.Box3();
+    guestLight=createStudioLight({renderer,scene,camera,sun,tier,
+      hemispheres:()=>scene.children.filter(o=>o.isHemisphereLight),
+      building:()=>lastBuilding,
+      bounds:()=>model&&bounds.r>0?box.setFromCenterAndSize(bounds.c,new THREE.Vector3(bounds.r*2,bounds.r*2,bounds.r*2)):null,
+      indoors:()=>walkState.active||guestCameraMode==='interior',
+      night:()=>!!guestNight,
+      canRun:()=>guestFrames.isGuest()&&!guestContextLost&&!document.hidden&&!guestFrames.stats().pending});
+    window.ACS.studioLight=()=>guestLight.inspect();
+    guestFrames.request();
+  }).catch(error=>console.warn('ACS studio light skipped:',error?.message||error));
+}
 /* The member's studio panel (ui/member-studio-panel.mjs). studioStill: the view as it is now for
    «صورة واقعية» (ui/photoreal.mjs captureStill), drawn as «حفظ صورة العرض» draws it (#bShot), at
    the pixel ratio asked and whole (not drawn smaller above the panel), then put back.
@@ -2209,6 +2243,7 @@ const boardStaging=()=>stagingIllustrative||registry.FURN?.meshes?.length||
   registry.OBJ?.meshes?.some(m=>!walkStairPart(m))?null:guestStaging;
 window.ACS.openPresentationBoard=options=>openPresentationBoard(window.ACS,options,(...args)=>{
   if(!model||renderer.xr.isPresenting||walkState.active||guestContextLost)throw new Error('اخرج من المشي وافتح المجسّم قبل إعداد اللوحة.');
+  guestLight?.pause();
   const [level,room,,rows,illustration]=args;
   if(illustration&&illustration!==boardStaging())throw new Error('تغيّر عرض الأثاث أثناء التصوير. أعد المحاولة لمطابقة جميع اللقطات.');
   let detail=null;
@@ -2239,7 +2274,7 @@ window.ACS.openPresentationBoard=options=>openPresentationBoard(window.ACS,optio
 window.ACS.studioStill=(ratio,read)=>{
   if(renderer.xr.isPresenting)return null;
   const before=renderer.getPixelRatio(),squeezed=unsqueezeView();
-  try{renderer.setPixelRatio(ratio);renderer.render(scene,camera);return read(renderer.domElement);}
+  try{guestLight?.before();renderer.setPixelRatio(ratio);renderer.render(scene,camera);return read(renderer.domElement);}
   finally{renderer.setPixelRatio(before);if(squeezed){guestSqueezed=squeezed;squeezeView(true);}guestFrames.request();}
 };
 // Use the studio's own geometry, never a second copy of the project. A separate
@@ -2279,6 +2314,7 @@ window.ACS.studioAlbum=current=>{
   let active;
   const views=attachAlbumViews({acsStill(ratio,read){
     if(!valid()||renderer.xr.isPresenting||walkState.active)return null;
+    guestLight?.pause();
     const previous={floorSel,guestCameraMode,roofViewHidden,ratio:renderer.getPixelRatio(),
       lamp:headLamp.intensity,at:headLamp.position.clone()};
     const highlights=scene.children.filter(m=>m.visible&&m.userData.acs_selection_highlight);
@@ -2350,7 +2386,7 @@ renderer.xr.addEventListener('sessionend',syncLegacyRendering);
 orbit.addEventListener?.('start',()=>{
   if(guestFrames.isGuest()){last2=performance.now();orbit.dampingFactor=.12;}
 });
-orbit.addEventListener?.('change',guestFrames.request);
+orbit.addEventListener?.('change',window.ACS.requestGuestRender);
 for(const event of ['input','change','click','pointerdown','pointerup','keydown','keyup']){
   document.addEventListener(event,e=>{
     // Opening a menu does not change the model. A software GPU can spend

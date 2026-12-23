@@ -993,11 +993,19 @@ export function createStaging(plan,{seed=1,detail=1,clippingPlanes=null,name='PQ
     return m;
   }
   const lightOff=rgb(COMMON.lightOff),lightOn=rgb(COMMON.light);
-  let night=0,pools=false;
+  let night=0,pools=false;const kits=[];
   const api={
     version:STAGING_VERSION,group,materials,colliders,stats,scheme:scheme.name,
     bedNote:plan?.rooms?.some(r=>r.bedShortfall)?
       'تعذّر عرض كل أسرّة الأبناء مع إبقاء الممرات مفتوحة. راجع أبعاد الغرف ومواقع الأبواب.':'',
+    // Joins a kit of its own meshes and materials (render/warehouse-kit.mjs) to the show, storey by storey.
+    join(kit){
+      for(const[key,meshes]of kit.levels){
+        const l=levelGroup(key,0);if(!l.group.parent)group.add(l.group);
+        for(const mesh of meshes){mark(mesh);l.group.add(mesh);stats.meshes++;stats.triangles+=mesh.userData.triangles||0;}
+      }
+      stats.kits=(stats.kits||0)+1;kits.push(kit);
+    },
     floors:()=>[...levels.keys()],
     // 0 = day, 1 = night: lamps and downlights glow and throw a pool of light on the floor.
     setNight(t){
@@ -1011,6 +1019,7 @@ export function createStaging(plan,{seed=1,detail=1,clippingPlanes=null,name='PQ
     },
     night:()=>night,
     dispose(){
+      for(const kit of kits)kit.dispose();
       group.traverse(o=>{if(!o.isMesh)return;if(o.isInstancedMesh)o.dispose();if(!o.geometry.userData.sharedFurniture)o.geometry.dispose();});
       for(const mat of Object.values(materials)){if(TONES[mat.name.slice(11)]||mat.name==='PQ_STAGING_sadu'){mat.map?.dispose();mat.bumpMap?.dispose();}mat.dispose();}for(const mat of pieceMaterials.values())mat.dispose();pieceMaterials.clear();
       group.removeFromParent();group.clear();levels.clear();colliders.length=0;

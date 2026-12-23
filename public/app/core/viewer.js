@@ -1176,7 +1176,9 @@ function buildLanes(group, room, fkey, baseY, def){
         const a=Math.min(wid*0.28,0.55);
         for(const s of [-1,1]){
           const rot=(dir==='x'? (s*sign*Math.PI/4) : (Math.PI/2 + s*sign*Math.PI/4));
-          addBox(group,cx,baseY+0.024,cz,a*1.6,0.012,0.13,'paint_ped',
+          // the two bars meet at the tip: crossed at their middles they drew an X, not an arrow
+          const side=s*a*0.8*Math.SQRT1_2;
+          addBox(group,dir==='x'?cx:cx-side,baseY+0.024,dir==='x'?cz+side:cz,a*1.6,0.012,0.13,'paint_ped',
             `SAFETY|${fkey}|${nm}|arrow${li}_${i}`,false,null,rot);
         }
       }

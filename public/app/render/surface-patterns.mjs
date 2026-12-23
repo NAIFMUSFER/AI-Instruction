@@ -138,3 +138,41 @@ export function wovenPattern(name,scheme,ink){
   }
   return cache.get(key);
 }
+
+// ---------------------------------------------------------------- sheets ----
+// Painted steel and packing of a warehouse (render/warehouse-kit.mjs), in their own colours.
+const SHEET={
+  // a rack post: blue paint, the pairs of keyholes its beams hook into; half a metre high
+  upright:[64,256,(g,w,h)=>{g.fillStyle='#2a57a0';g.fillRect(0,0,w,h);g.fillStyle='#234a8a';g.fillRect(0,0,w*.12,h);g.fillRect(w*.88,0,w*.12,h);
+    g.fillStyle='#0e1a30';for(let y=0;y<5;y++)for(const x of[.3,.7]){g.beginPath();g.ellipse(w*x,h*(y+.5)/5,w*.075,h*.034,0,0,6.3);g.fill();}}],
+  // a load beam, a metre long: orange, a white location label with its bar code
+  beam:[512,128,(g,w,h)=>{g.fillStyle='#e8731e';g.fillRect(0,0,w,h);g.fillStyle='rgba(120,48,6,.35)';g.fillRect(0,0,w,h*.012);
+    g.fillStyle='#fbfaf5';g.fillRect(w*.4,h*.02,w*.2,h*.08);g.fillStyle='#26221c';for(let k=0;k<20;k++)g.fillRect(w*.415+k*3.6,h*.035,k%3?1.4:2.4,h*.05);}],
+  // the front edge of a picking shelf: a label holder with small tickets
+  edge:[512,64,(g,w,h)=>{g.fillStyle='#d9dcdf';g.fillRect(0,0,w,h);for(let k=0;k<4;k++){g.fillStyle=k%4===2?'#f3d34a':'#fdfdfb';g.fillRect(w*(k+.2)/4,0,w*.13,h*.7);g.fillStyle='#3a3a38';g.fillRect(w*(k+.24)/4,h*.1,w*.07,h*.12);}}],
+  // welded wire, cut out: half a metre holds ten wires one way and five the other
+  wire:[256,256,(g,w,h)=>{g.clearRect(0,0,w,h);g.fillStyle='#fff';for(let k=0;k<10;k++)g.fillRect(k*w/10,0,5,h);for(let k=0;k<5;k++)g.fillRect(0,k*h/5,w,7);}],
+  // cartons under stretch film: their courses seen through it, the film's bright folds over them
+  film:[256,256,(g,w,h)=>{const R=seeded(61);g.fillStyle='#cdbb9f';g.fillRect(0,0,w,h);g.strokeStyle='rgba(90,66,40,.5)';g.lineWidth=2.5;
+    for(let y=0;y<=4;y++){g.beginPath();g.moveTo(0,y*h/4);g.lineTo(w,y*h/4);g.stroke();for(let x=0;x<=3;x++){g.beginPath();g.moveTo((x+(y%2)*.5)*w/3,y*h/4);g.lineTo((x+(y%2)*.5)*w/3,(y+1)*h/4);g.stroke();}}
+    g.fillStyle='rgba(240,246,250,.42)';g.fillRect(0,0,w,h);for(let k=0;k<46;k++){const y=R()*h,a=(R()-.5)*50;g.strokeStyle=`rgba(255,255,255,${.12+R()*.4})`;g.lineWidth=1+R()*5;g.beginPath();g.moveTo(0,y);g.lineTo(w,y+a);g.stroke();}}],
+  hazard:[128,128,(g,w,h)=>{g.fillStyle='#f0b51c';g.fillRect(0,0,w,h);g.fillStyle='#1d1d1b';for(let k=-1;k<3;k++){g.beginPath();g.moveTo(k*w/1-0,h);g.lineTo(k*w+w*.5,h);g.lineTo(k*w+w*1.5,0);g.lineTo(k*w+w,0);g.closePath();g.fill();}}],
+  // the inside of a sectional loading door: five insulated panels, one with its row of lights
+  sectional:[256,320,(g,w,h)=>{g.fillStyle='#dfe3e5';g.fillRect(0,0,w,h);for(let k=0;k<5;k++){const y=k*h/5;const f=g.createLinearGradient(0,y,0,y+h/5);f.addColorStop(0,'#f1f3f4');f.addColorStop(.9,'#d3d8db');f.addColorStop(1,'#8d969b');g.fillStyle=f;g.fillRect(0,y,w,h/5);g.fillStyle='rgba(120,130,136,.4)';for(let n=1;n<4;n++)g.fillRect(0,y+n*h/20,w,1);}
+    for(const x of[.2,.5,.8]){g.fillStyle='#6f7a80';g.fillRect(w*(x-.1),h*.445,w*.2,h*.11);g.fillStyle='#cfe3ee';g.fillRect(w*(x-.085),h*.458,w*.17,h*.084);}}],
+  // ribbed roof sheeting, a metre wide
+  ribs:[256,32,(g,w,h)=>{g.fillStyle='#f2f3f3';g.fillRect(0,0,w,h);for(let k=0;k<5;k++){const x=k*w/5,f=g.createLinearGradient(x,0,x+w/5,0);f.addColorStop(0,'#aeb3b6');f.addColorStop(.12,'#ffffff');f.addColorStop(.3,'#e4e6e7');f.addColorStop(.86,'#dfe2e3');f.addColorStop(1,'#a9aeb1');g.fillStyle=f;g.fillRect(x,0,w/5+1,h);}}],
+};
+/** Numbers 1 to 32 in white on nothing, eight across and four down: for the doors of a yard. */
+export function numberSheet(){
+  const key='sheet|numbers';
+  if(!cache.has(key)){const s=sheet(1024,512);if(s){const g=s.g;g.clearRect(0,0,1024,512);g.fillStyle='#fff';g.font='700 92px sans-serif';g.textAlign='center';g.textBaseline='middle';for(let k=0;k<32;k++)g.fillText(String(k+1),128*(k%8)+64,128*Math.floor(k/8)+68);}
+    cache.set(key,s?texture(s.canvas,true):null);}
+  return cache.get(key);
+}
+/** One painted sheet, kept for the page; null without a canvas. */
+export function sheetPattern(name){
+  const key='sheet|'+name;
+  if(!cache.has(key)){const[w,h,draw]=SHEET[name],s=sheet(w,h);if(s)draw(s.g,w,h);cache.set(key,s?texture(s.canvas,true):null);}
+  return cache.get(key);
+}
