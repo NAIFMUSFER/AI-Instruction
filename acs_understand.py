@@ -690,7 +690,9 @@ def _sdk_version():
 # as claude-opus-5-5, thinking off is refused too).
 _EFFORT_MODELS = re.compile(r"^claude-(?:(?:opus|sonnet|fable|haiku|mythos)-5|opus-4-[6-9]|sonnet-4-6)")
 # The documented default effort is medium on these and high on the others.
-_MEDIUM_EFFORT_DEFAULT = re.compile(r"^claude-(?:opus|haiku)-5-5")
+# Opus 5.6 is listed so it runs at the same effort Opus 5.5 ran at here: without
+# it the server would send it "high" and pay for more reasoning on every stage.
+_MEDIUM_EFFORT_DEFAULT = re.compile(r"^claude-(?:(?:opus|haiku)-5-5|opus-5-6)")
 # Claude models that think only with a token budget (claude-haiku-4-5 and the
 # other extended-thinking models before adaptive thinking): no thinking unless a
 # budget is sent. Checked after _EFFORT_MODELS. Older ids that never had thinking
