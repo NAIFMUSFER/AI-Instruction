@@ -1061,7 +1061,7 @@ export function createRefiner({renderer,scene,camera,sun,bounds,lights=[],room=n
   // Compile the sampled form's shader programs once in the background, where the
   // browser compiles in parallel, so the first refinement does not stall.
   function warm(){
-    if(warmed||!renderer.compileAsync)return;warmed=true;
+    if(warmed||!renderer.compileAsync||!renderer.extensions?.has?.('KHR_parallel_shader_compile'))return;warmed=true;
     // The programs are requested at once (compileAsync then only waits for them), so
     // the sky light is in the scene for this call only.
     const extra=[acc.skyLight,acc.roomLight].filter(Boolean);if(acc.active)return;scene.add(...extra);
