@@ -275,11 +275,73 @@ export class Plan{
   walls(score){return EDGES.map(e=>({e,s:score(e)})).sort((a,b)=>b.s-a.s).map(x=>x.e);}
 }
 
+// ------------------------------------------------------- fixed finishing ----
+// Skirtings, cornices, window surrounds, wall panels and a hung lamp. Every piece keeps to the
+// finished faces of the room's own walls, off the doors (written in this room or in the one
+// beside it) and off the windows; no size of a room is read from them.
+// Which kinds of room take which finishing. A dwelling's sitting rooms are dressed most.
+const PLAIN=new Set(['parking','server','balcony','terrace','porch']);
+const WET=new Set(['bathroom','washroom','laundry','wc_room','public_toilet','wudu']);
+const PANELLED=new Set(['living','majlis','dining','master','lobby','entrance','guest_room','reception','meeting']);
+const TIMBER=new Set(['majlis','dining','lobby']);
+const HUNG=new Set(['majlis','living','lobby','reception']);
+
+// The face of the wall: the plan keeps furniture 2 cm off it.
+const faceOf=p=>p.m-.02;
+function standing(p,room,e){return !room.shaped&&!room.glazed&&!room.open&&(!room.sides||room.sides.includes(e));}
+// The stretches of wall e that `cuts` leave free, at least `least` long.
+function between(p,e,cuts,least){
+  const f=faceOf(p),L=p.len(e),out=[];let u=f;
+  for(const[a,b]of cuts.filter(c=>c[1]>f&&c[0]<L-f).sort((m,n)=>m[0]-n[0])){if(a-u>=least)out.push([u,a]);u=Math.max(u,b);}
+  if(L-f-u>=least)out.push([u,L-f]);
+  return out;
+}
+const doorsOn=(p,room,e,pad)=>[...p.open[e].filter(o=>o.door).map(o=>[o.a-pad,o.b+pad]),...(room.crossed?.[e]||[]).map(([a,b])=>[a-pad,b+pad])];
+function wallItem(p,kind,e,a,b,extra){const[x,z]=p.at(e,(a+b)/2,faceOf(p));p.items.push({kind,x,z,w:b-a,rot:ROT[e],edge:e,wall:true,soft:true,fitout:true,...extra});}
+
+// A lamp hung over the middle of a sitting room high enough for it, unless the design's own
+// light points are elsewhere (then those are the room's lamps).
+function centrepiece(p,kind,{homelike}={}){
+  if(!HUNG.has(kind)||kind!=='lobby'&&kind!=='reception'&&!homelike)return;
+  const w=p.w-2*p.m,d=p.d-2*p.m;if(Math.min(w,d)<3||w*d<13||p.h<2.75)return;
+  p.hung={x:p.w/2,z:p.d/2};
+  p.items.push({kind:'chandelier',x:p.w/2,z:p.d/2,y:p.h,w:Math.min(1.25,Math.max(.7,Math.min(w,d)*.2)),rot:0,ceiling:true,soft:true,fitout:true});
+}
+
+function fitout(p,room,kind,{homelike=false,type='',had=false}={}){
+  if(PLAIN.has(kind)||room.open||room.shaped)return;
+  const wet=WET.has(kind),top=p.h-.012-(p.tray?p.tray.drop:0);
+  for(const e of EDGES){
+    if(!standing(p,room,e))continue;
+    if(!wet)for(const[a,b]of between(p,e,doorsOn(p,room,e,.075),.12))wallItem(p,'skirting',e,a,b);
+    wallItem(p,'cornice',e,faceOf(p),p.len(e)-faceOf(p),{y:top,ceiling:true,rich:!!p.tray});
+    for(const win of p.windows(e)){if(win.width<.5||win.top>p.h-.1)continue;const[x,z]=p.at(e,win.c,faceOf(p));p.items.push({kind:'surround',x,z,w:win.width,rot:ROT[e],edge:e,sill:win.sill,top:win.top,wall:true,soft:true,fitout:true});}
+  }
+  if(p.tray&&TIMBER.has(kind)&&(homelike||kind==='lobby')){
+    const w=p.w-2*(p.m+p.tray.band)+.04,d=p.d-2*(p.m+p.tray.band)+.04;
+    if(Math.min(w,d)>1.4)p.items.push({kind:'timber_ceiling',x:p.w/2,z:p.d/2,y:p.h-.012,w,d,rot:0,ceiling:true,soft:true,fitout:true});
+  }
+  if(!PANELLED.has(kind)||had)return;
+  // what already hangs or stands high on each wall is kept clear
+  const busy=e=>[...doorsOn(p,room,e,.16),...p.windows(e).map(o=>[o.a-.44,o.b+.44]),
+    ...p.items.filter(i=>i.edge===e&&!i.fitout&&i.kind!=='curtain'&&(i.wall||(i.h||0)>1.15)).map(i=>{const u=e==='N'||e==='S'?i.x:i.z;return[u-i.w/2-.1,u+i.w/2+.1];})];
+  const spans=EDGES.filter(e=>standing(p,room,e)).flatMap(e=>between(p,e,busy(e),.55).map(([a,b])=>({e,a,b}))).sort((m,n)=>(n.b-n.a)-(m.b-m.a));
+  // a majlis has one carved screen on its longest free wall, at the middle of it
+  if(kind==='majlis'&&homelike&&spans[0]&&spans[0].b-spans[0].a>=1.5&&p.h>=2.6){
+    const s=spans.shift(),w=Math.min(2.2,s.b-s.a-.5),c=(s.a+s.b)/2;
+    wallItem(p,'carved_screen',s.e,c-w/2,c+w/2,{y0:1.02,h:Math.min(1.35,top-.32-1.02)});
+    for(const[a,b]of[[s.a,c-w/2-.12],[c+w/2+.12,s.b]])if(b-a>=.55)spans.push({e:s.e,a,b});
+  }
+  for(const s of spans){
+    const n=Math.max(1,Math.round((s.b-s.a)/1.05)),gap=.12,w=(s.b-s.a-gap*(n+1))/n;if(w<.34)continue;
+    for(let k=0;k<n;k++){const a=s.a+gap+k*(w+gap);wallItem(p,'wall_panel',s.e,a,a+w,{top:top-.2});}
+  }
+}
+
 // ---------------------------------------------------------------- dressing ----
 // The room's finishes: a plastered ceiling (a dropped band with hidden light in the main
 // rooms of a home) and, in a home's dry rooms, a warm stone floor.
 const TRAY=new Set(['living','majlis','dining','bedroom','master','single_bedroom','entrance','lobby','guest_room','reception']);
-const WET=new Set(['bathroom','washroom','laundry','wc_room','public_toilet','wudu']);
 const BARE_FLOOR=new Set(['parking','server']);
 function finishes(p,kind,industrial){
   const w=p.w-2*p.m+.05,d=p.d-2*p.m+.05,side=Math.min(w,d);
@@ -295,6 +357,9 @@ function ownLights(p,points=[]){
   for(const l of points){
     const hung=p.items.find(i=>i.kind==='pendant'&&Math.hypot(i.x-l.x,i.z-l.z)<.8);
     if(hung){if(hung.point===undefined)hung.point=l.index;out.push(l);continue;}
+    // a lamp hung in the middle of the room is the design's own light there: it hangs in its place
+    const middle=l.type!=='spot'&&p.items.find(i=>i.kind==='chandelier'&&i.point===undefined&&Math.hypot(i.x-l.x,i.z-l.z)<.8);
+    if(middle){Object.assign(middle,{x:l.x,z:l.z,point:l.index,given:true});p.hung={x:l.x,z:l.z};out.push(l);continue;}
     const under=t&&(l.x<edge||l.x>p.w-edge||l.z<edge||l.z>p.d-edge);
     p.items.push({kind:l.type==='spot'?'downlight':'ceiling_lamp',x:l.x,z:l.z,y:p.h-.012-(under?t.drop:0),ceiling:true,soft:true,given:true,point:l.index});
     out.push(l);
@@ -306,6 +371,7 @@ function lights(p,spacing=2,own=[]){
   const nx=Math.max(1,Math.round(p.w/spacing)),nz=Math.max(1,Math.round(p.d/spacing)),t=p.tray,edge=t?p.m+t.band:0;
   for(let i=0;i<nx;i++)for(let k=0;k<nz;k++){
     const x=(i+.5)*p.w/nx,z=(k+.5)*p.d/nz,under=t&&(x<edge||x>p.w-edge||z<edge||z>p.d-edge);
+    if(p.hung&&Math.hypot(p.hung.x-x,p.hung.z-z)<.75)continue;
     if(own.some(l=>Math.hypot(l.x-x,l.z-z)<.5))continue;   // the design's own fitting hangs here
     p.items.push({kind:'downlight',x,z,y:p.h-.012-(under?t.drop:0),ceiling:true,soft:true});
   }
@@ -1216,7 +1282,7 @@ export function stageRoom(room,{buildingType='',lightsOnly=false,singles=null}={
   // ceiling to light and no windows to curtain
   let own=[];
   if(hall)own=hallLights(p,room.lightPoints,kind);
-  else if(mode!=='none'){finishes(p,kind,isIndustrial(buildingType));own=ownLights(p,room.lightPoints);lights(p,LIGHT_SPACING[kind]||2,own);if(CURTAINED.has(kind))curtains(p);}
+  else if(mode!=='none'){finishes(p,kind,isIndustrial(buildingType));if(!had)centrepiece(p,kind,o);own=ownLights(p,room.lightPoints);lights(p,LIGHT_SPACING[kind]||2,own);if(CURTAINED.has(kind))curtains(p);fitout(p,room,kind,{...o,had});}
   const shortfall=singles&&!lightsOnly&&!had&&p.items.filter(i=>i.kind==='bed'&&i.single).length<singles;
   return{kind,items:p.items,given:had,...(shortfall?{bedShortfall:true}:{}),...(own.length?{lights:own.map(l=>({index:l.index,type:l.type}))}:{})};
 }
@@ -1316,7 +1382,7 @@ export function roomsOfModel(building){
       // furniture written the older way (`furniture`) is the model's layout too: lights only
       const furnished=Array.isArray(room.furniture)&&room.furniture.length>0;
       out.push({id:`${li}:${room.id||out.length}`,roomId:room.id||null,name:room.name||'',role:room.role||'',level:li,x:r[0],z:r[1],y,w:r[2],d:r[3],irregular,furnished,open,
-        h:+room.wall_h||wallH,inset:t/2+.02,doors:(room.doors||[]).filter(o=>Number.isFinite(o?.offset)),windows:(room.windows||[]).filter(o=>Number.isFinite(o?.offset)),objects:room.objects||[],lightPoints,
+        h:+room.wall_h||wallH,inset:t/2+.02,sides:Array.isArray(room.walls)?room.walls.map(edgeOf):null,glazed:room.walls==='glass',shaped:!!(room.bays?.length||room.chamfers?.length),doors:(room.doors||[]).filter(o=>Number.isFinite(o?.offset)),windows:(room.windows||[]).filter(o=>Number.isFinite(o?.offset)),objects:room.objects||[],lightPoints,
         // a working hall's own equipment, read so that nothing is put on it
         racks:room.racks||[],lanes:room.lanes||[],docks:room.docks||[],stations:room.stations||[]});
     }
@@ -1360,10 +1426,28 @@ function childBedAssignments(rooms,type,hint){
   return result;
 }
 
+// A door is written in one of the two rooms it joins. The other is told where it opens, so
+// nothing fixed to a wall (a skirting, a panel) is drawn across the way through.
+function crossings(rooms){
+  const levels=new Map();for(const r of rooms){r.crossed={N:[],S:[],W:[],E:[]};if(!levels.has(r.level))levels.set(r.level,[]);levels.get(r.level).push(r);}
+  for(const list of levels.values())for(const from of list)for(const door of from.doors){
+    const e=door.edge,half=(door.width||.9)/2;if(!OPPOSITE[e])continue;
+    const across=e==='N'||e==='S',line=e==='N'?from.z:e==='S'?from.z+from.d:e==='W'?from.x:from.x+from.w,c=(across?from.x:from.z)+door.offset;
+    for(const to of list){
+      if(to===from)continue;
+      for(const side of across?['N','S']:['W','E']){
+        const at=side==='N'?to.z:side==='S'?to.z+to.d:side==='W'?to.x:to.x+to.w,a=across?to.x:to.z,b=a+(across?to.w:to.d);
+        if(Math.abs(at-line)<.3&&c+half>a&&c-half<b)to.crossed[side].push([c-half-a,c+half-a]);
+      }
+    }
+  }
+}
+
 // The whole plan of a building: per room `{room, kind, items}` plus the site's items.
 export function stageBuilding(building,{lightsOnly=false,childBeds=null}={}){
   const buildingType=String(building?.meta?.type||building?.meta?.building_type||'');
-  const all=roomsOfModel(building),beds=childBedAssignments(all,buildingType,childBeds);
+  const all=roomsOfModel(building);crossings(all);
+  const beds=childBedAssignments(all,buildingType,childBeds);
   const rooms=all.map(room=>({room,...stageRoom(room,{buildingType,lightsOnly,singles:beds.get(room)})})).filter(r=>r.items.length);
   // racking drawn where the design holds none: the page says it is no storage capacity
   const illustrative=rooms.some(r=>r.items.some(i=>i.illustrative));

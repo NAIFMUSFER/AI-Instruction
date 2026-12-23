@@ -60,7 +60,7 @@ assert.equal(byId.roof,undefined,'the roof is not a room');
 // the design's own light points: each is drawn as a fitting in its own place, and told to the
 // viewer so the plain marker steps aside; the added downlights keep clear of them
 assert.deepEqual(byId.living.lights,[{index:4,type:'light'},{index:5,type:'spot'}],'the design\'s light points are reported by their place in the list');
-const lamp=byId.living.items.find(i=>i.kind==='ceiling_lamp'),spot=byId.living.items.find(i=>i.kind==='downlight'&&i.point===5);
+const lamp=byId.living.items.find(i=>i.kind==='ceiling_lamp'||i.kind==='chandelier'),spot=byId.living.items.find(i=>i.kind==='downlight'&&i.point===5);
 assert.ok(lamp&&lamp.point===4&&lamp.given&&Math.abs(lamp.x-2.7)<1e-9&&Math.abs(lamp.z-2.3)<1e-9,'a light point is a ceiling lamp where the design put it');
 assert.ok(spot&&spot.given&&Math.abs(spot.x-1)<1e-9&&Math.abs(spot.z-1.1)<1e-9,'a spot point is a downlight where the design put it');
 for(const i of byId.living.items)if(i.kind==='downlight'&&!i.given)for(const g of[lamp,spot])

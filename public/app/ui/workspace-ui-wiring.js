@@ -213,8 +213,9 @@ function buildStaging(building,models=null){
     }
   });
   // A house-sized set (about 55,000 triangles in 18 draws) is built in full on every device; a
-  // larger building follows the page's own detail level.
-  const count=plan.rooms.reduce((n,r)=>n+r.items.length,0)+(plan.site?.length||0);
+  // larger building follows the page's own detail level. The fixed finishing (skirtings, wall
+  // panels) is a few boxes a piece and does not count.
+  const count=plan.rooms.reduce((n,r)=>n+r.items.reduce((m,i)=>m+(i.fitout?0:1),0),0)+(plan.site?.length||0);
   // the design's light points that are drawn as fittings, by the names of their plain markers
   const lights=new Set();
   for(const r of plan.rooms)for(const l of r.lights||[])lights.add(`LIGHT|F${r.room.level}|${r.room.roomId||'room'}|${l.type}${l.index}`);
