@@ -3364,6 +3364,9 @@ def sheet_ops(draft: dict, sheet: dict, paper: Paper, *, model: dict, page_numbe
         if draft.get("net_area_open_air_m2"):
             totals = [("مجموع المساحات الصافية الداخلية", draft["net_area_total_m2"]),
                       ("مساحات مكشوفة (مسبح، سطح، جلسة خارجية)", draft["net_area_open_air_m2"])]
+        if draft.get("level_kind") == "roof":
+            # A roof's deck is no floor area: it is not summed under the storeys' own words.
+            totals[0] = ("مساحة السطح داخل الدروة", totals[0][1])
         if draft["gross_area_outer_faces_m2"] is not None:
             totals.append(("مساحة المسقط حتى الوجه الخارجي للجدران", draft["gross_area_outer_faces_m2"]))
         for label, value in totals:
