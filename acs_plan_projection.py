@@ -539,7 +539,8 @@ def _svg_sheet(root, revision: Revision, p: dict, D, sheet: dict, paper, draft: 
     sheet_ops = D.sheet_ops(draft, sheet, paper, model=revision.model, page_number=page[0], page_count=page[1],
                             revision_id=revision.id, model_hash=revision.model_hash,
                             provenance_hash=p['provenance_hash'], schedule=True, approved=approved,
-                            brief=revision.brief, crowded_dimensions=ops.get('crowded_dimensions', False))
+                            brief=revision.brief, crowded_dimensions=ops.get('crowded_dimensions', False),
+                            version=D.version_line(revision.number, revision.created_at))
     pen = _SvgPen(root, place_paper)
     for op in sheet_ops:
         if op['op'] == 'line':
@@ -784,7 +785,8 @@ def _dxf_sheet(space, revision: Revision, p: dict, D, sheet: dict, paper, draft:
     sheet_ops = D.sheet_ops(draft, sheet, paper, model=revision.model, page_number=page[0], page_count=page[1],
                             revision_id=revision.id, model_hash=revision.model_hash,
                             provenance_hash=p['provenance_hash'], schedule=False, approved=approved,
-                            brief=revision.brief, crowded_dimensions=ops.get('crowded_dimensions', False))
+                            brief=revision.brief, crowded_dimensions=ops.get('crowded_dimensions', False),
+                            version=D.version_line(revision.number, revision.created_at))
     for op in sheet_ops:
         if op['op'] == 'circle':
             op = dict(op, _k=1.0 / paper.k)

@@ -596,6 +596,19 @@ class AnnotationTests(unittest.TestCase):
 
 
 class SheetTests(unittest.TestCase):
+    def test_sheet_says_its_version_and_date(self):
+        # Night audit 23 Dec: a printed sheet had no date and only a working id for its version.
+        self.assertEqual(D.version_line(3, "2026-12-23T22:30:00+00:00"), "النسخة 3 · 24/12/2026",
+                         "the day in Saudi time")
+        self.assertEqual(D.version_line(2, "2026-12-23T08:00:00Z"), "النسخة 2 · 23/12/2026")
+        self.assertEqual(D.version_line(1, "?"), "النسخة 1", "an unreadable date is left out")
+        rev, p, draft = drafting(home())
+        line = D.version_line(rev.number, rev.created_at)
+        self.assertRegex(line, r"^النسخة \d+ · \d\d/\d\d/\d{4}$")
+        import acs_plan_projection as PJ
+        svg = PJ.to_svg(rev, 0)
+        self.assertIn(line, svg)
+
     def test_compass_clears_dividers_without_an_explicit_north_note(self):
         rev, _, draft = drafting(home())
         sheet = D.sheet_for(rev.model)

@@ -25,6 +25,7 @@ import hashlib
 import json
 import math
 import re
+from datetime import datetime, timedelta, timezone
 
 from acs_api_errors import ar_count
 import acs_drafting_standards as STD
@@ -3236,9 +3237,22 @@ DRAFT_SHEET_AR = "مخطط معماري مفاهيمي من مسودة لم تُ
 CROWDED_DIMENSIONS_AR = "قد تتداخل أرقام الأبعاد. راجع القياسات رقميًا قبل الطباعة."
 
 
+def version_line(number, created_at) -> str:
+    """«النسخة 3 · 23/12/2026»: the version's number and the day it was saved, in Saudi time.
+    A date that cannot be read is left out, never guessed."""
+    try:
+        when = datetime.fromisoformat(str(created_at).replace("Z", "+00:00"))
+    except ValueError:
+        return "النسخة %d" % number
+    if when.tzinfo is not None:
+        when = when.astimezone(timezone(timedelta(hours=3)))
+    return "النسخة %d · %s" % (number, when.strftime("%d/%m/%Y"))
+
+
 def sheet_ops(draft: dict, sheet: dict, paper: Paper, *, model: dict, page_number: int, page_count: int,
               revision_id: str, model_hash: str, provenance_hash: str, schedule: bool, title_en: str = "",
-              approved: bool = True, brief: str = "", crowded_dimensions: bool = False) -> list:
+              approved: bool = True, brief: str = "", crowded_dimensions: bool = False,
+              version: str = "") -> list:
     """Border, drawing title, north arrow, scale bar and the right-hand title block (paper mm).
 
     Every line of it is Arabic (round 5: the owner read «Level 0 floor plan», «Scale 1:100 at
@@ -3250,7 +3264,9 @@ def sheet_ops(draft: dict, sheet: dict, paper: Paper, *, model: dict, page_numbe
     ``approved`` says whether the sheet is drawn from an approved revision. The approved PDF
     leaves it True; a sheet of a draft passes False and says it is drawn from a draft that is
     not approved yet, never «من النموذج المعتمد» (review 47). ``brief`` is the revision's brief:
-    the last line names the building type it and the model give (B1, acs_type_scopes)."""
+    the last line names the building type it and the model give (B1, acs_type_scopes).
+    ``version`` is the version's number and date (``version_line``), under the drawing's title:
+    a printed sheet said neither, only the working id at its foot."""
     pw, ph = sheet["paper_mm"]
     frame = STD.SHEET_FRAME_MM
     fx0, fy0, fx1, fy1 = frame["left"], frame["top"], pw - frame["right"], ph - frame["bottom"]
@@ -3326,6 +3342,8 @@ def sheet_ops(draft: dict, sheet: dict, paper: Paper, *, model: dict, page_numbe
     if north_deg is not None:
         row(PLAN_NORTH_NOTE_AR, T["note"])
     rule()
+    if version:
+        row(version, T["subtitle"])
     row("المقياس %s على ورق %s" % (scale_text, sheet["paper"]), T["subtitle"])
     row("الأبعاد بالمتر، والمساحات بالمتر المربع (%s)" % AREA_UNIT, T["note"])
     rule()
@@ -3392,6 +3410,7 @@ def sheet_ops(draft: dict, sheet: dict, paper: Paper, *, model: dict, page_numbe
                              (rx, y), size, anchor="end", space="paper"))
         y += 1.5
         ops.append(_line("A-ANNO-TTLB", (lx, y), (rx, y), space="paper"))
+        y += 1.0   # the totals' letters stand clear of the line above them
         # Arabic label right, figure left: two runs so bidi never reorders «446.31 م²».
         totals = [("مجموع المساحات الصافية", draft["net_area_total_m2"])]
         if draft.get("net_area_open_air_m2"):
@@ -3424,7 +3443,7 @@ def sheet_ops(draft: dict, sheet: dict, paper: Paper, *, model: dict, page_numbe
         row(note, T["minimum"], layer="A-ANNO-NOTE")
     rule()
     # The sheet's working identity (the receipt binds the same values), labelled in Arabic.
-    row("رقم النسخة %s" % revision_id, 1.5, layer="A-ANNO-NOTE")
+    row("معرّف النسخة %s" % revision_id, 1.5, layer="A-ANNO-NOTE")
     row("بصمة النموذج %s…  بصمة المصدر %s…" % (model_hash[:16], provenance_hash[:16]), 1.5, layer="A-ANNO-NOTE")
     row("بصمة الرسم %s…" % draft["drafting_hash"][:16], 1.5, layer="A-ANNO-NOTE")
     rule()
