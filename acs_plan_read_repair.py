@@ -46,6 +46,8 @@ from __future__ import annotations
 import math
 import re
 
+from acs_api_errors import ar_count
+
 TOL = 0.30           # m: one wall read twice (wall thickness and reading error) is within this
 MIN_FACE = 0.30      # m: two rooms face each other along at least this much wall
 CONTAINED = 0.85     # share of the smaller room inside the larger: the larger is drawn as a bounding box
@@ -157,7 +159,9 @@ def lift_site(building, rooms, notes):
         moved.append("«%s» (%s)" % (_name(room), KIND_AR[kind]))
     rooms[:] = kept
     if moved:
-        notes.append("%s عناصر في الموقع خارج المبنى لا غرف، فنُقلت إلى عناصر الموقع ولا تُحسب في مساحة الغرف."
+        notes.append(("%s عنصر في الموقع خارج المبنى وليس غرفة، فنُقل إلى عناصر الموقع ولا يُحسب في مساحة الغرف."
+                      if len(moved) == 1 else
+                      "%s عناصر في الموقع خارج المبنى وليست غرفًا، فنُقلت إلى عناصر الموقع ولا تُحسب في مساحة الغرف.")
                      % "، ".join(moved[:12]))
     if dropped:
         notes.append("%s هامش الأرض (ارتداد) أو خارجها، فلم تُرسم غرفًا." % "، ".join("«%s»" % n for n in dropped[:12]))
@@ -243,8 +247,9 @@ def written_scale(rooms, site, notes, wall=0.0):
             for item in room.get(key) if isinstance(room.get(key), list) else []:
                 if isinstance(item, dict) and _num(item.get("offset")):
                     item["offset"] = round(item["offset"] * factor, 3)
-    notes.append("ضبطنا مقياس القراءة كلها بنسبة %s لتطابق الأبعاد المكتوبة على الرسم (%d غرفة بأبعاد مكتوبة)."
-                 % (("%.3f" % factor).rstrip("0").rstrip("."), len(sized)))
+    notes.append("ضبطنا مقياس القراءة كلها بنسبة %s لتطابق الأبعاد المكتوبة على الرسم (%s بأبعاد مكتوبة)."
+                 % (("%.3f" % factor).rstrip("0").rstrip("."),
+                    ar_count(len(sized), "غرفة واحدة", "غرفتان", "غرف", "غرفة")))
 
 
 # ── shared walls ────────────────────────────────────────────────────────────
@@ -405,8 +410,9 @@ def align_walls(rooms, notes, gap_tol=TOL, overlap_tol=OVERLAP_TOL, wall=0.0):
                                                 for i in sorted(kept_read)[:12])))
     if moved:
         notes.append("جعلنا كل جدار مشترك قُرئ مرتين (متداخلًا حتى %s م أو بفجوة حتى %s م) جدارًا واحدًا، مع إبقاء "
-                     "الأبعاد المكتوبة على الرسم ما أمكن: تغيّر موضع %d غرفة أو مقاسها، وأكبر تحريك لجدار %s م."
-                     % (_m(overlap_tol), _m(gap_tol), len(moved), _m(shift_max)))
+                     "الأبعاد المكتوبة على الرسم ما أمكن: تغيّر موضع أو مقاس %s، وأكبر تحريك لجدار %s م."
+                     % (_m(overlap_tol), _m(gap_tol),
+                        ar_count(len(moved), "غرفة واحدة", "غرفتين", "غرف", "غرفة"), _m(shift_max)))
 
 
 def clamp_to_site(rooms, site, notes, tol=TOL):

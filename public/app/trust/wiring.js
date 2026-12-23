@@ -342,7 +342,7 @@ async function vRender(){
   box.querySelectorAll('[data-vrestore]').forEach(b=>b.onclick=()=>vRestore(b.dataset.vrestore));
   box.querySelectorAll('[data-vaccept]').forEach(b=>b.onclick=()=>vAccept(b.dataset.vaccept));
   box.querySelectorAll('[data-vdelete]').forEach(b=>b.onclick=()=>vDelete(b.dataset.vdelete));
-  if(st){ st.textContent=rows.length+' نسخة محفوظة على هذا الجهاز'; st.classList.remove('acs-hidden'); }
+  if(st){ st.textContent=(rows.length===1?'نسخة واحدة':rows.length===2?'نسختان':rows.length<=10?rows.length+' نسخ':rows.length+' نسخة')+' محفوظة على هذا الجهاز'; st.classList.remove('acs-hidden'); }
   return rows;
 }
 
@@ -760,12 +760,11 @@ function wireAll(){
       const out=$('acsRestoreState');
       if(r.ok&&r.project&&r.project.model){
         try{ setModel(r.project.model); }catch(e){}
-        if(out) out.textContent='✓ استُعيدت النسخة الاحتياطية من ملفّك المحلي.'
-          +' / Backup restored from your local file.';
+        if(out) out.textContent='✓ استُعيدت النسخة الاحتياطية من ملفّك المحلي.';
         liveSay('استُعيدت النسخة الاحتياطية.');
       }else{
-        if(out) out.textContent='✕ لم تُقبل النسخة الاحتياطية ('+r.code+') — '
-          +'لم يُغيَّر شيء. / Backup rejected ('+r.code+') — nothing was changed.';
+        if(out) out.textContent='✕ لم تُقبل النسخة الاحتياطية، ولم يتغيّر شيء. '
+          +'اختر ملف نسخة احتياطية صحيحًا صدر من هذا التطبيق وأعِد المحاولة.';
       }
       ev.target.value='';
     };

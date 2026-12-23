@@ -46,3 +46,13 @@ console.log('PASS: the scope reads «قواعد نوع المبنى»');
   assert.equal(findingsLine([], roof, names), null, 'nothing blocks: the scopes say the rest');
   console.log('PASS: the approval line names an exit finding like any other, with no interim gate line');
 }
+
+// Arabic number agreement in the shared count helpers (plot-rules.mjs): 1, 2, 3, 10, 11, 100.
+{
+  const {flatsWords, floorsWords, stallsWords} = await import('../../public/app/core/plot-rules.mjs');
+  const row = fn => [1, 2, 3, 10, 11, 100].map(fn);
+  assert.deepEqual(row(flatsWords), ['شقة واحدة', 'شقتان', '3 شقق', '10 شقق', '11 شقة', '100 شقة']);
+  assert.deepEqual(row(floorsWords), ['دور واحد', 'دوران', '3 أدوار', '10 أدوار', '11 دورًا', '100 دور']);
+  assert.deepEqual(row(stallsWords), ['موقف واحد', 'موقفان', '3 مواقف', '10 مواقف', '11 موقفًا', '100 موقف']);
+  console.log('PASS: flats, floors and stalls agree with their number');
+}

@@ -104,6 +104,7 @@ import sys
 from collections import defaultdict, deque
 
 import acs_typology_common as T
+from acs_api_errors import ar_count
 
 GUEST_WC_MAX_M = 6.0        # a guest WC "next to the majlis": a few steps from its door, never a walk down the flat
 SHARED_WALL_MIN_M = T.SHARED_EDGE_MIN_M   # 0.6 m: a wall, not a corner touch (as acs_validate)
@@ -477,10 +478,10 @@ def storey_findings(building, brief):
     above = sorted(by_kind['storey'], key=lambda l: l['index'] if type(l.get('index')) is int else 0)
     if stated and len(above) > stated:
         finding('UNASKED_STOREY', above[stated:],
-                'رُسم في التصميم %d أدوار فوق الأرض، وكتبتَ في وصفك %d؛ الدور الزائد (%%s) لم تطلبه. احذفه من التصميم، '
-                'أو اكتب في الوصف عدد الأدوار الذي تريده.' % (len(above), stated),
-                'رُسم %d أدوار فوق الأرض والوصف يذكر %d؛ الدور الزائد (%%s) لم يطلبه المالك.%s'
-                % (len(above), stated, decision), kind='extra', stated=stated, drawn=len(above))
+                'رُسم في التصميم %s فوق الأرض، وكتبتَ في وصفك %s؛ الدور الزائد (%%s) لم تطلبه. احذفه من التصميم، '
+                'أو اكتب في الوصف عدد الأدوار الذي تريده.' % (_floors_ar(len(above)), _floors_ar(stated)),
+                'رُسم %s فوق الأرض والوصف يذكر %s؛ الدور الزائد (%%s) لم يطلبه المالك.%s'
+                % (_floors_ar(len(above)), _floors_ar(stated), decision), kind='extra', stated=stated, drawn=len(above))
     return out
 
 
@@ -757,11 +758,15 @@ def _matching_door(a, b):
     return None
 
 
+def _floors_ar(n):
+    return ar_count(n, 'دور واحد', 'دوران', 'أدوار', 'دورًا')
+
+
 def _specified_route(request, rooms, links, majlis, dining, corridors):
     """Return a reason when the requested guest route is not demonstrated."""
     if request == 'required':
         if not any(_matching_door(rooms[m], rooms[dining]) for m in majlis):
-            return 'طلبت بابًا مباشرًا بين المجلس وغرفة الطعام. تعذّر إثبات فتحة متطابقة الموضع والعرض والارتفاع على جانبي الجدار المشترك دون تعارض مع نافذة.'
+            return 'طلبت بابًا مباشرًا بين المجلس وغرفة الطعام. تعذّر إثبات فتحة متطابقة الموضع والعرض والارتفاع على جانبي الجدار المشترك دون تعارض مع نافذة. افتح الباب بين المجلس وغرفة الطعام في الجدار المشترك بالمقاس نفسه من الجانبين، ثم أعِد الفحص.'
     elif request in ('private', 'forbidden') and any(T.portal(rooms[m], rooms[dining], True) for m in majlis):
         return 'طلبت عدم وجود باب مباشر بين المجلس وغرفة الطعام. تظهر فتحة على الجدار المشترك، راجعها وافصل المسار.'
     elif request in ('private', 'corridor'):
@@ -775,7 +780,7 @@ def _specified_route(request, rooms, links, majlis, dining, corridors):
             strict[m].discard(dining)
         path = _path(strict, majlis, dining, allowed)
         if not path or len(path) < 3:
-            return 'طلبت ممر ضيوف خاصًا. تعذّر إثبات مسار متصل بفتحات متطابقة من المجلس عبر ممر الضيوف إلى غرفة الطعام.'
+            return 'طلبت ممر ضيوف خاصًا. تعذّر إثبات مسار متصل بفتحات متطابقة من المجلس عبر ممر الضيوف إلى غرفة الطعام. اجعل أبواب الممر متقابلة بالمقاس نفسه من الجانبين، ثم أعِد الفحص.'
 
 
 def _guest_rules(rooms, own, links, majlis, beds, guests, place, found, request):
@@ -1011,7 +1016,7 @@ def zoning_findings(building, brief=None):
                 dwellings['house' if single else (template, unit)].append(counts)
     if request and not any(f['has_pair'] for floors in dwellings.values() for f in floors):
         found.append({'code': 'MAJLIS_DINING_ACCESS', 'blocking': True, 'request': request, 'rooms': [],
-                      'ar': 'تعذّر التحقق من طلبك. لم نجد المجلس وغرفة طعام الضيوف معًا في الطابق والمسكن نفسيهما.'})
+                      'ar': 'تعذّر التحقق من طلبك. لم نجد المجلس وغرفة طعام الضيوف معًا في الدور والمسكن نفسيهما. ضع المجلس وغرفة الطعام في الدور نفسه، أو غيّر الطلب.'})
     for floors in dwellings.values():
         beds = [b for counts in floors for b in counts['beds']]
         if not beds:

@@ -23,6 +23,8 @@ from __future__ import annotations
 import math
 import re
 
+from acs_api_errors import ar_count
+
 SCHEMA = 'acs.plot-rules/1'
 META_KEY = 'acs_plot_rules'
 SIDES = ('N', 'E', 'S', 'W')
@@ -310,7 +312,15 @@ def dwelling(brief, requirements):
 
 
 def _flats_words(n):
-    return 'شقة واحدة' if n == 1 else 'شقتان' if n == 2 else str(n) + ' شقق' if n <= 10 else str(n) + ' شقة'
+    return ar_count(n, 'شقة واحدة', 'شقتان', 'شقق', 'شقة')
+
+
+def _stalls_words(n):
+    return ar_count(n, 'موقف واحد', 'موقفان', 'مواقف', 'موقفًا')
+
+
+def _floors_words(n):
+    return ar_count(n, 'دور واحد', 'دوران', 'أدوار', 'دورًا')
 
 
 def villa_units(brief, requirements):
@@ -675,9 +685,9 @@ def resolve(plot, brief, requirements, option=None, program=None, brief_words=Fa
                + ') — ' + d['parking_ref'] + '؛ ' + VILLA_UNITS_REF
                + ('؛ ' + ANNEX_UNIT_REF if with_units['annex'] else '') + '.')
     elif required_source == 'default':
-        basis = ('1.5 موقف لكل شقة × ' + str(units) + ' شقق مقربة للأعلى' if kind == APARTMENTS
+        basis = ('1.5 موقف لكل شقة × ' + _flats_words(units) + ' مقربة للأعلى' if kind == APARTMENTS
                  else 'لفيلا على أرض ' + _fmt(W * D) + ' م²')
-        assume(str(required) + ' مواقف (' + basis + ') — ' + d['parking_ref'] + '.')
+        assume(_stalls_words(required) + ' (' + basis + ') — ' + d['parking_ref'] + '.')
     elif regulatory is not None and required < regulatory:
         assumptions.append('تنبيه: عدد المواقف الذي أدخلته (' + str(required) + ') أقل من الافتراض النظامي ('
                            + str(regulatory) + ') — ' + parking_ref + '.')
@@ -787,8 +797,8 @@ def resolve(plot, brief, requirements, option=None, program=None, brief_words=Fa
     if placement == 'pilotis' and kind == APARTMENTS and units:
         if type(per_level) is int and per_level * residential_levels != units:
             raise _plan_error('PLOT_PILOTIS_PROGRAM_CONFLICT', 'اخترت المواقف تحت المبنى، فالدور الأرضي بلا شقق والشقق في '
-                              + str(residential_levels) + ' أدوار فوقه. البرنامج المؤكد ' + str(units) + ' شقق بواقع '
-                              + str(per_level) + ' في كل دور لا يتوافق مع ذلك. أكّد البدائل من جديد بعد اختيار مكان المواقف.')
+                              + _floors_words(residential_levels) + ' فوقه. البرنامج المؤكد ' + _flats_words(units) + ' بواقع '
+                              + _flats_words(per_level) + ' في كل دور لا يتوافق مع ذلك. أكّد البدائل من جديد بعد اختيار مكان المواقف.')
     target = unit_area_estimate(option, requirements, brief) if kind == APARTMENTS else None
     if target is not None:
         assumptions.append('مساحة الشقة المستهدفة ≈ ' + str(target) + ' م² (±' + _fmt(UNIT_AREA_TOLERANCE * 100)
@@ -798,7 +808,7 @@ def resolve(plot, brief, requirements, option=None, program=None, brief_words=Fa
             need = per_floor * target * (1 - UNIT_AREA_TOLERANCE) + CORE_M2
             if env_area + 1e-6 < need:
                 raise _plan_error('PLOT_ENVELOPE_TOO_SMALL', 'المساحة القابلة للبناء ' + _fmt(env_area) + ' م² في الدور لا تكفي '
-                                  + str(per_floor) + ' شقق بنحو ' + str(target) + ' م² للشقة مع الدرج (تحتاج نحو '
+                                  + _flats_words(per_floor) + ' بنحو ' + str(target) + ' م² للشقة مع الدرج (تحتاج نحو '
                                   + _fmt(need) + ' م² على الأقل). قلّل الشقق في الدور أو عدد الغرف، أو راجع الارتدادات ونسبة البناء.')
     landing = p['landing_entries'] or landing_requested(brief)
     zoning = zoning_requested(brief)
@@ -1831,9 +1841,8 @@ def _parking_note(building, rows):
     required, drawn = apartment_parking(units), _drawn_stalls(building)
     if drawn >= required:
         return []
-    def stalls(n):
-        return 'موقف واحد' if n == 1 else 'موقفان' if n == 2 else '%d مواقف' % n if n <= 10 else '%d موقفًا' % n
-    flats = '%d شقق' % units if units <= 10 else '%d شقة' % units
+    stalls = _stalls_words
+    flats = _flats_words(units)
     return [{'code': 'PLOT_PARKING_SHORTFALL', 'severity': 'advisory',
              'message': DEFAULT_NOTE + 'تحتاج العمارة ' + stalls(required) + ' للسيارات (موقف ونصف لكل شقة × '
              + flats + '، حسب اشتراطات المباني السكنية لوزارة البلديات والإسكان)، والمرسوم في المخطط '
@@ -1855,8 +1864,7 @@ def _villa_parking_note(building, rules):
     if drawn >= required:
         return []
 
-    def stalls(n):
-        return 'موقف واحد' if n == 1 else 'موقفان' if n == 2 else '%d مواقف' % n if n <= 10 else '%d موقفًا' % n
+    stalls = _stalls_words
     return [{'code': 'PLOT_PARKING_SHORTFALL', 'severity': 'advisory',
              'message': DEFAULT_NOTE + 'تحتاج الفيلا ' + stalls(required) + ' للسيارات ('
              + ('موقف للفيلا' if base == 1 else 'موقفان للفيلا') + ' وموقف لكل وحدة أخرى: '

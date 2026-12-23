@@ -85,10 +85,10 @@ class Section(unittest.TestCase):
             {"module": "acs_dwelling_zoning", "function": "check", "blocking": [],
              "advisory": [{"ar": "المجلس يجاور غرفة نوم"}, "room names not found as written in plans.pdf"]},
             {"module": "my_extra_check", "function": "run", "blocking": [], "advisory": ["تحقق إضافي"]}])
-        self.assertIn("النتيجة: ملاحظة واحدة مانعة لم تُحل وملاحظة واحدة للمراجعة.", text)
+        self.assertIn("النتيجة: ملاحظة واحدة تمنع الاعتماد ولم تُحل وملاحظة واحدة للمراجعة.", text)
         self.assertIn("النتيجة: ملاحظتان للمراجعة.", text)
         self.assertIn("\n### بنود مفتوحة\n", text)
-        self.assertIn("- فحص المخارج والأدراج (مانع لم يُحل): دور سكني فوق الثالث يحتاج مخرجين", text)
+        self.assertIn("- فحص المخارج والأدراج (يمنع الاعتماد ولم يُحل): دور سكني فوق الثالث يحتاج مخرجين", text)
         self.assertIn("- فحص المخارج والأدراج: تنبيه درج: رُسم الدرج أضيق ليتسع.", text)
         self.assertIn("- فحص توزيع المسكن: المجلس يجاور غرفة نوم", text)
         self.assertIn("- فحص لا يعرّفه ACS: تحقق إضافي", text)

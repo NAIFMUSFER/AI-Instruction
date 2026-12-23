@@ -35,7 +35,7 @@ const near=(a,b)=>Math.abs(a-b)<0.003;
   for(const edit of ['خل المدخل من الشرق واحذف السور','خل المدخل من الشرق وأضف بوابة مشاة'])
     assert.throws(()=>apartmentFromRevision(edit,demo),/السور أو البوابات/);
   assert.equal(demo.site.boundary_wall,true);
-  assert.throws(()=>apartmentFromBrief('عمارة ٢٠×٢٥ م، ثلاث أدوار، إجمالي ٨ شقق'),err=>err.designer===true&&/إجمالاً/.test(err.message));
+  assert.throws(()=>apartmentFromBrief('عمارة ٢٠×٢٥ م، ثلاث أدوار، إجمالي ٨ شقق'),err=>err.designer===true&&/في المجموع/.test(err.message));
   assert.throws(()=>apartmentFromBrief('عمارة ٢٠×٢٥ م، سبعة أدوار، شقتين في كل دور'),err=>err.designer===true);
   assert.throws(()=>apartmentFromBrief('عمارة ٢٠×٢٥ م، ٠ أدوار'),err=>!err.designer);
 }

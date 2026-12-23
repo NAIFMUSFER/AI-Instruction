@@ -204,7 +204,7 @@ class DeleteAccount(unittest.TestCase):
                 self.assertEqual(status, 409)
                 self.assertNotIn(P, str(body))
                 if reason == "ACS_ACCOUNT_JOB_RUNNING":
-                    self.assertIn("٣ ساعات", body["error"]["message"])
+                    self.assertIn("3 ساعات", body["error"]["message"])
                 if step == "acs_account_delete_blockers":
                     self.assertFalse(any("delete" in path for path in up.paths()))
                 else:

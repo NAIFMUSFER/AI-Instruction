@@ -26,6 +26,7 @@ import json
 import math
 import re
 
+from acs_api_errors import ar_count
 import acs_drafting_standards as STD
 import acs_room_dimensions as RD
 import acs_room_shape as RS
@@ -1962,8 +1963,9 @@ PARKING_WORD = "موقف"
 
 
 def parking_words(n: int) -> str:
-    """«موقفان», «3 مواقف», «12 موقفًا»: a surface that states its number of bays."""
-    return "موقفان" if n == 2 else "%d مواقف" % n if 3 <= n <= 10 else "%d موقفًا" % n
+    """«موقف واحد», «موقفان», «3 مواقف», «12 موقفًا»: a surface that states its number of bays.
+    "" for none: the caller then writes no label rather than «0 موقفًا»."""
+    return ar_count(n, "موقف واحد", "موقفان", "مواقف", "موقفًا") if n and n > 0 else ""
 
 
 def _site(model: dict, level: dict, surface_roles=()):

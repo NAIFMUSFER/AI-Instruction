@@ -338,7 +338,7 @@ def main():
         chk("ويسجّل نسخة الـSDK المثبّتة",
             up.get("sdk_version") == "0.40.0", json.dumps(up, ensure_ascii=False))
         chk("ورسالة العميل تقول إن العطل ليس لديه ولا عند المزوّد",
-            "ليس عطلاً في طلبك" in err.message, err.message[:80])
+            "وليس في طلبك" in err.message, err.message[:80])
 
     # الضابط السالب: العطل الحقيقيّ من المزوّد يبقى upstream
     print("\n   ضابط سالب — عطل مزوّد حقيقيّ يبقى مصنَّفاً عطل مزوّد:")

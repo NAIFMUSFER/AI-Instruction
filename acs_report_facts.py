@@ -1090,7 +1090,7 @@ def checks_markdown(summary):
         scope = _scope(c.get("module"))
         blocking, advisory = int(c.get("blocking") or 0), int(c.get("advisory") or 0)
         result = "بلا ملاحظات" if not blocking and not advisory else " و".join(
-            ([_notes(blocking) + " مانعة لم تُحل"] if blocking else []) +
+            ([_notes(blocking) + " تمنع الاعتماد ولم تُحل"] if blocking else []) +
             ([_notes(advisory) + " للمراجعة"] if advisory else []))
         if scope is UNKNOWN_SCOPE:
             lines.append("- **فحص لا يعرّفه ACS**: لا يُعرف ما ينظر فيه وما لا يتحقق منه. النتيجة: %s." % result)
@@ -1102,7 +1102,7 @@ def checks_markdown(summary):
         lines.append("- وفي الملف فحوص أخرى لم تُعرض هنا (%d)." % summary["skipped"])
     if opened or other:
         lines += ["", "### بنود مفتوحة", ""]
-        lines += ["- فحص %s%s: %s" % (name, " (مانع لم يُحل)" if kind == "blocking" else "", words)
+        lines += ["- فحص %s%s: %s" % (name, " (يمنع الاعتماد ولم يُحل)" if kind == "blocking" else "", words)
                   for kind, words, name in opened]
         if other:
             lines.append("- ملاحظات أخرى (%d) لم تُعرض هنا لأنها مكتوبة بغير العربية أو تزيد على هذه القائمة، "

@@ -153,12 +153,12 @@ def _designer_booklet(store, project_id, row):
     """One transient export. The server resolves every file from the authorized job."""
     from acs_building_booklet import compose
     if row.get("project_id") != project_id or not row.get("revision_id"):
-        raise PlanError("REVISION_NOT_FOUND", "تعذّر ربط ملفات التصميم بنسخة محفوظة من المشروع.")
+        raise PlanError("REVISION_NOT_FOUND", "تعذّر ربط ملفات التصميم بنسخة محفوظة من المشروع. أعِد فتح المشروع وجرّب مرة أخرى.")
     deadline = time.monotonic() + 50
     entries = DESIGNER.files(project_id, row, None, store)
     by_name = {entry["filename"]: entry for entry in entries}
     if len(by_name) != len(entries) or "plans.pdf" not in by_name:
-        raise PlanError("REVISION_NOT_FOUND", "تعذّر تحديد مخططات هذه النسخة. افتح الملفات المنفصلة.")
+        raise PlanError("REVISION_NOT_FOUND", "تعذّر تحديد مخططات هذه النسخة. افتح الملفات المنفصلة من قائمة التنزيل.")
 
     def read(name, limit):
         item = by_name[name]
@@ -166,7 +166,7 @@ def _designer_booklet(store, project_id, row):
             raise PlanError("ARTIFACT_TOO_LARGE", "حجم الملف كبير. استخدم الملفات المنفصلة.")
         actual, data = DESIGNER.file(project_id, row, item["file_id"], None, store)
         if actual != name or len(data) > limit:
-            raise PlanError("REVISION_NOT_FOUND", "تعذّر التحقق من ملف في هذه النسخة.")
+            raise PlanError("REVISION_NOT_FOUND", "تعذّر التحقق من أحد ملفات هذه النسخة. أعِد المحاولة، وإن تكرر فأنشئ نسخة جديدة.")
         return data
 
     plans = read("plans.pdf", 12 * 1024**2)
@@ -742,7 +742,7 @@ def _failure_fields(exc):
 
 
 IN_PROGRESS_MESSAGE = ("توجد مهمة توليد أو تعديل جارية لهذا المشروع. تابعها حتى تنتهي ثم افتح آخر نسخة؛ "
-                       "لم يُرسل أي طلب إلى مزود النموذج.")
+                       "لم يُرسل أي طلب إلى الذكاء الاصطناعي.")
 
 
 # A workspace job runs with the member's own access token: the server holds no
@@ -1218,10 +1218,10 @@ def _server_start_job(store, row, limits):
     result = store.start_job(row, limits)
     rows, answer = result.get("rows"), result.get("decision")
     if rows != [] and rows != [{"id": row["id"], "state": "RUNNING"}]:
-        raise PlanError("STORE_UNAVAILABLE", "لم يصل تأكيد حفظ المهمة.")
+        raise PlanError("STORE_UNAVAILABLE", "لم يصل تأكيد حفظ المهمة، فلم تبدأ. أعِد المحاولة بعد قليل.")
     if limits is not None and (rows or answer is not None):
         if not isinstance(answer, dict) or answer.get("allowed") is not bool(rows):
-            raise PlanError("STORE_UNAVAILABLE", "لم يصل تأكيد حصة المهمة.")
+            raise PlanError("STORE_UNAVAILABLE", "لم يصل تأكيد حصتك من المهام، فلم تبدأ. أعِد المحاولة بعد قليل.")
         if not rows and "design_trial" in limits and row["resume_command"]["action"] == "design":
             # The transaction refused the insert before spending a rate window.
             # An unconfirmed start can still fail and return its slot.
@@ -1279,7 +1279,7 @@ def _job_query(project_id, job_id):
 def _read_job(store, project_id, job_id):
     rows = store._request("GET", _job_query(project_id, job_id))
     if not isinstance(rows, list) or len(rows) > 1:
-        raise PlanError("STORE_UNAVAILABLE", "تعذّر قراءة حالة المهمة.")
+        raise PlanError("STORE_UNAVAILABLE", "تعذّر قراءة حالة المهمة. حدّث الصفحة وأعِد المحاولة.")
     return rows[0] if rows else None
 
 
@@ -1290,7 +1290,7 @@ def _resume_successor(store, project_id, actor_id, source_id):
                           + "&created_by=eq." + actor_id + "&resume_command->>resume_job_id=eq." + source_id
                           + "&select=id&limit=1")
     if not isinstance(rows, list) or (rows and (not isinstance(rows[0], dict) or not rows[0].get("id"))):
-        raise PlanError("STORE_UNAVAILABLE", "تعذّر التحقق من حالة الاستئناف.")
+        raise PlanError("STORE_UNAVAILABLE", "تعذّر التحقق من حالة الاستئناف. حدّث الصفحة وأعِد المحاولة.")
     return rows[0]["id"] if rows else None
 
 
@@ -1355,7 +1355,7 @@ def _reuse_design_reading(store, project_id, actor_id, command, options, job_id,
                                              ("project_id", "job_id", "revision_id", "created_at", "same_project")}}}
     inserted = _insert_job(store, project_id, row)
     if not isinstance(inserted, list) or not inserted:
-        raise PlanError("STORE_UNAVAILABLE", "لم يصل تأكيد حفظ المهمة.")
+        raise PlanError("STORE_UNAVAILABLE", "لم يصل تأكيد حفظ المهمة، فلم تبدأ. أعِد المحاولة بعد قليل.")
     done = {"state": "SUCCEEDED", "revision_id": revision_id, "finished_at": datetime.now(timezone.utc).isoformat()}
     store._request("PATCH", _job_query(project_id, job_id), done)
     return dict(row, **done)
@@ -1873,7 +1873,7 @@ class WorkspaceMiddleware:
                 + "&state=eq.RUNNING&checkpoint->>kind=eq." + DESIGNER.KIND
                 + "&select=id,state,created_at,checkpoint&limit=1")
             if not isinstance(running, list):
-                raise PlanError("STORE_UNAVAILABLE", "تعذّر التحقق من المهام الجارية.")
+                raise PlanError("STORE_UNAVAILABLE", "تعذّر التحقق من المهام الجارية. أعِد المحاولة بعد قليل.")
             if running and isinstance(running[0], dict):
                 # A start that lost its session, or a run past 3 h, is closed here
                 # instead of blocking the project for good (audit DP-01).
@@ -1946,7 +1946,7 @@ class WorkspaceMiddleware:
                    "checkpoint": {"kind": DESIGNER.KIND, "session_id": None}, "provider_calls": 0}
             inserted = await asyncio.to_thread(_insert_job, store, project_id, row, limits)
             if not isinstance(inserted, list) or not inserted:
-                raise PlanError("STORE_UNAVAILABLE", "لم يصل تأكيد حفظ المهمة.")
+                raise PlanError("STORE_UNAVAILABLE", "لم يصل تأكيد حفظ المهمة، فلم تبدأ. أعِد المحاولة بعد قليل.")
             try:
                 if release_worker is not None:
                     # From here the worker returns its slot on every outcome.
@@ -2069,11 +2069,11 @@ class WorkspaceMiddleware:
             row.update(checkpoint=source.get("checkpoint") or {"kind":"start"}, provider_calls=source.get("provider_calls",0), phase=source.get("phase"))
         inserted = await asyncio.to_thread(_insert_job, store, project_id, row, limits)
         if not isinstance(inserted, list):
-            raise PlanError("STORE_UNAVAILABLE", "لم يصل تأكيد حفظ المهمة.")
+            raise PlanError("STORE_UNAVAILABLE", "لم يصل تأكيد حفظ المهمة، فلم تبدأ. أعِد المحاولة بعد قليل.")
         if not inserted:
             prior = await asyncio.to_thread(_read_job, store, project_id, job_id)
             if not prior or prior.get("input_hash") != fingerprint:
-                raise PlanError("PROJECT_ACCESS_DENIED", "المهمة غير متاحة لهذا المشروع.")
+                raise PlanError("PROJECT_ACCESS_DENIED", "هذه المهمة لا تخص هذا المشروع. افتح المشروع وابدأ المهمة من جديد.")
             return await _current_job_view(store, project_id, actor_id, prior)
         JOB_HOLDS[job_id] = _job_hold(held)
         task = asyncio.create_task(self._finish(store, project_id, actor_id, command))
@@ -2108,7 +2108,7 @@ class WorkspaceMiddleware:
         if not matched:
             return await self.app(scope, receive, send)
         if scope.get("method") != "POST":
-            return await HTTP._send_json(scope, send, 405, {"ok": False, "error": {"code": "METHOD_NOT_ALLOWED", "message": "POST فقط."}})
+            return await HTTP._send_json(scope, send, 405, {"ok": False, "error": {"code": "METHOD_NOT_ALLOWED", "message": "هذا الإجراء غير متاح هنا. حدّث الصفحة وأعِد المحاولة."}})
         if not await AUTH.authorize_asgi(scope, send):
             return None
         async with AsyncExitStack() as slots:
@@ -2274,7 +2274,7 @@ class WorkspaceMiddleware:
                     + "&state=eq.SUCCEEDED&checkpoint->>kind=eq.brief_program"
                     + "&select=id,checkpoint,created_at,resume_command&order=created_at.desc&limit=1")
                 if not isinstance(rows, list):
-                    raise PlanError("STORE_UNAVAILABLE", "تعذّر قراءة البرنامج المقروء المحفوظ.")
+                    raise PlanError("STORE_UNAVAILABLE", "تعذّر قراءة البرنامج المقروء المحفوظ. أعِد المحاولة، وإن تكرر فأعِد رفع المخطط.")
                 found = next((r for r in rows if isinstance(r, dict) and isinstance(r.get("checkpoint"), dict)
                               and r["checkpoint"].get("kind") == "brief_program"), None)
                 program = BRIEF.usable(found["checkpoint"].get("program")) if found else None
@@ -2423,7 +2423,7 @@ class WorkspaceMiddleware:
                     "/rest/v1/acs_workspace_jobs?project_id=eq." + project_id + "&error_code=eq." + SERVICE.CONFLICT_CODE
                     + "&state=eq.FAILED&select=id,created_at,expected_head&order=created_at.desc&limit=5")
                 if not isinstance(rows, list):
-                    raise PlanError("STORE_UNAVAILABLE", "تعذّر قراءة النسخ المولّدة المحفوظة.")
+                    raise PlanError("STORE_UNAVAILABLE", "تعذّر قراءة النسخ المحفوظة. حدّث الصفحة وأعِد المحاولة.")
                 ws = await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)
                 result = {"ok": True, "versions": [{"job_id": r.get("id"), "created_at": r.get("created_at"),
                                                     "adopted_revision_id": _adoption(ws, r.get("id") or "")}

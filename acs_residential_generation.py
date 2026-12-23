@@ -1346,8 +1346,9 @@ def unmet_stamp(building, unmet):
     meta['acs_layout_unmet'] = {'findings': list(unmet or [])[:UNMET_MAX], 'layout': layout_digest(building)}
     shown = sorted({i.get('message', '').split('،')[0][:80] for i in unmet or [] if i.get('message')})[:3]
     meta.setdefault('assumptions', []).append(
-        'حُفظ هذا المخطط مسودة غير قابلة للاعتماد: بقيت فيه %d ملاحظة لم يصححها التصحيح التلقائي%s. '
-        'المراجعة تسمّي كل واحدة؛ عدّلها أو اطلب توليدًا جديدًا.' % (len(unmet or []), (' (' + '؛ '.join(shown) + ')') if shown else ''))
+        'حُفظ هذا المخطط مسودة غير قابلة للاعتماد: بقي فيه %s دون تصحيح تلقائي%s. '
+        'المراجعة تسمّي كل ملاحظة؛ عدّلها أو اطلب توليدًا جديدًا.' % (
+            E.ar_count(len(unmet or []), 'ملاحظة واحدة', 'ملاحظتان', 'ملاحظات', 'ملاحظة'), (' (' + '؛ '.join(shown) + ')') if shown else ''))
     return building
 
 
