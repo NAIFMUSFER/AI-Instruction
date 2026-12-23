@@ -516,6 +516,9 @@ script that builds building.json, report.md, program.json, checks.json alike).
      living and dining across the middle, the kitchen at the back by the
      garden, and the stair against a side wall in the middle so upstairs its
      landing alone serves the bedrooms.
+     When such a house is long, notch a small side court or garden beside the
+     living and dining rooms so the middle of the plan has real windows, if
+     the brief's rooms still fit.
    - Walk the furnished route from entrance to each room through actual
      doors. Aim for 1.20 m clear main corridors at the narrowest point
      after wall finishes and furniture. Keep door swing arcs clear of

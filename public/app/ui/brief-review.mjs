@@ -49,6 +49,10 @@ export const briefStarters = Object.freeze([
   {id:'distribution', type:'warehouse', label:'مستودع توزيع', text:'أبغى مستودع توزيع في الدمام. عرض الأرض 60 متر وعمق الأرض 80 متر. المستودع من دور واحد.\nخلّ الاستلام في الواجهة الشرقية والشحن في الغربية، ومنطقة التجهيز قريبة من الشحن. أبغى مسار مشاة منفصل عن حركة الرافعات.'},
   {id:'storage', type:'warehouse', label:'مستودع قطع غيار', text:'أبغى مستودع قطع غيار في الرياض. عرض الأرض 40 متر وعمق الأرض 60 متر. المستودع من دور واحد.\nأحتاج رصيف استلام، ورفوفًا للقطع الصغيرة، ومنطقة فحص للمواد المرتجعة. خلّ مكتب الصرف قريب من مدخل العملاء.'},
 ]);
+// The ready designs shown by a picture of their own model, as the 3D view draws it
+// (public/assets/ready/README.txt says how they are made).
+export const readyPictures = Object.freeze({apartments:'/assets/ready/apartments.jpg',
+  poolvilla:'/assets/ready/poolvilla.jpg', foodstore:'/assets/ready/foodstore.jpg'});
 export const SHOWN_STARTERS = 6;
 // The description's length as the server counts it (Python len of the trimmed text:
 // code points), and the words for one over its limit (acs_designer_workspace
@@ -131,6 +135,32 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
   replace.type=keep.type='button';
   replace.id='cwReplaceBrief';keep.id='cwKeepBrief';
   root.querySelector('label[for="cwBrief"]').before(starterGroup);
+
+  // The first thing an empty project shows (2026-12-23: two of the first three people to sign in
+  // from outside left this form without a word typed; its ready designs sat under the fold): the
+  // designs ACS keeps ready, each a picture of its own model and one press to open it, and the way
+  // to write instead. Hidden once the project has a design, or opens with a description in it.
+  const first=el('section',null,null,'cw-first');
+  first.id='cwFirst';first.hidden=true;first.setAttribute('aria-labelledby','cwFirstTitle');
+  el('h2','شاهد تصميمًا كاملًا الآن',first).id='cwFirstTitle';
+  el('p','مخططات ومجسم تتجول فيه. يُفتح فورًا ومجانًا، وتعدّله كما تريد.',first,'cw-muted');
+  const firstCards=el('div',null,first,'cw-first-cards');
+  const firstWrite=el('button','أو صف مبناك بكلماتك',first,'cw-first-write');
+  firstWrite.type='button';firstWrite.id='cwFirstWrite';
+  firstWrite.addEventListener('click',()=>{brief.scrollIntoView({block:'center'});brief.focus({preventScroll:true});});
+  $('cwBriefForm').prepend(first);
+  function syncFirst(hasDesign){
+    const offered=briefStarters.filter(starter=>ready.has(starter.id)).slice(0,3);
+    if(hasDesign||!offered.length||(first.hidden&&brief.value.trim())){first.hidden=true;return;}
+    if(firstCards.childElementCount!==offered.length)firstCards.replaceChildren(...offered.map(starter=>{
+      const card=el('button',null,null,'cw-first-card');card.type='button';card.dataset.firstReady=starter.id;
+      if(readyPictures[starter.id])Object.assign(el('img',null,card),{alt:'',width:480,height:320,decoding:'async',src:readyPictures[starter.id]});
+      el('span',starter.label,card);
+      card.addEventListener('click',()=>onReadyExample(starter));
+      return card;
+    }));
+    first.hidden=false;
+  }
 
   const starterFieldIds=[...Object.values(fields),'cwUnits','cwUnitsScope','cwCity'];
   // A starter that names its city fills «المدينة» too, while that field is blank or starter-filled (readCity).
@@ -493,7 +523,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
         else{button.removeAttribute('title');button.removeAttribute('aria-describedby');}
       }
       readyKey.hidden=!anyReady;
-      syncReady();
+      syncReady();syncFirst(!!hasDesign);
     },
     // The way on changed (the designer, or the quick generator opened): its limit.
     syncCount,

@@ -108,6 +108,7 @@ class El {
   before(...nodes) { const list = this.parent.children; for (const n of nodes) { n.parent = this.parent; list.splice(list.indexOf(this), 0, n); } }
   remove() { this.parent?.children.splice(this.parent.children.indexOf(this), 1); this.parent = null; }
   replaceChildren(...nodes) { this.children = []; this._text = ''; this.append(...nodes); }
+  prepend(node) { this.children.unshift(node); node.parent = this; }
   setAttribute(k, v) { this.attrs[k] = String(v); }
   addEventListener(kind, fn) { (this.listeners[kind] ||= []).push(fn); }
   dispatchEvent(event) { event.target ??= this; for (let n = this; n; n = n.parent) { for (const fn of n.listeners[event.type] || []) fn(event); if (!event.bubbles) break; } }

@@ -109,6 +109,13 @@ class Table(unittest.TestCase):
             held = A.minimum_of({"role": role})
             self.assertGreaterEqual(min(w, d), held["min_width_m"], name)
             self.assertGreaterEqual(w * d, held["min_area_m2"], name)
+        # The quick generator starts from the same sizes, so the two ways to a villa agree.
+        quick = " ".join((ROOT / "acs_residential_generation.py").read_text(encoding="utf-8").split())
+        quick = quick[quick.index("majlis 4.0 x 5.3 m"):quick.index("Spare area goes to")]
+        again = re.findall(r"([A-Za-z ]+?) (\d\.\d+) x (\d\.\d+)", quick)
+        self.assertEqual({name.strip() for name, _, _ in again}, set(rooms))
+        for name, w, d in again:
+            self.assertEqual((float(w), float(d)), read[name.strip()], name)
 
 
 class Review(unittest.TestCase):

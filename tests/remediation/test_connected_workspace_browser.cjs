@@ -223,6 +223,33 @@ async function verifyReadyExamples(page,port,width){
  console.log('PASS ready examples at '+width+'px: V1 in an empty project, a new project otherwise, no provider call');
 }
 
+// 2026-12-23: two of the first three people from outside left the empty form without a word typed.
+// An empty project starts with the ready designs, one press each, and the way to write instead.
+async function verifyFirstStep(page,port,width){
+ await newProject(page,'البداية '+width);
+ const first=page.locator('#cwFirst'),card=id=>page.locator('[data-first-ready="'+id+'"]');
+ const generationCount=async()=>(await (await fetch('http://127.0.0.1:'+port+'/test-stats')).json()).generation;
+ const before=await generationCount();
+ await first.waitFor({state:'visible'});
+ assert.equal(await page.locator('#cwBriefForm').evaluate(form=>form.firstElementChild.id),'cwFirst','the first thing in the form');
+ assert.match(await page.locator('#cwStatus').textContent(),/مشروعك جاهز\. ابدأ بوصف مبناك\./);
+ assert.match(await first.textContent(),/يُفتح فورًا ومجانًا/);
+ assert.equal(await first.locator('button').count(),3,'two ready designs and the way to write: nothing else lands inside');
+ assert.deepEqual(await first.locator('[data-first-ready]').allTextContents(),['فيلا عائلية','عمارة بفناء داخلي']);
+ const boxes=await first.locator('button').evaluateAll(b=>b.map(n=>{const r=n.getBoundingClientRect();return [Math.round(r.height),r.left>=0&&r.right<=innerWidth];}));
+ assert.ok(boxes.every(([h,inside])=>h>=44&&inside),'every button is tappable and on the screen: '+JSON.stringify(boxes));
+ if(SHOTS){fs.mkdirSync(SHOTS,{recursive:true});await page.screenshot({path:path.join(SHOTS,'first-step-'+width+'.png')});}
+ await page.locator('#cwFirstWrite').click();
+ assert.equal(await page.evaluate(()=>document.activeElement.id),'cwBrief','«أو صف مبناك بكلماتك» goes to the description');
+ await card('villa').click();
+ await page.waitForFunction(()=>document.querySelector('#cwStatus')?.textContent.includes('فُتح التصميم الجاهز «فيلا عائلية» نسخةً أولى لمشروعك'));
+ assert.equal((await workspaceState(page)).history.length,1,'one press opens the ready design as V1');
+ assert.equal(await generationCount(),before,'and calls no provider');
+ await page.locator('[data-step="1"]').click();
+ assert.equal(await first.isVisible(),false,'a project with a design does not start over');
+ console.log('PASS first step at '+width+'px: ready designs first, one press opens one, no provider call');
+}
+
 // Owner decision 3: the building's size is reviewed separately from the land, and a
 // count that excludes the ground floor is confirmed with the ground floor added.
 async function verifyBuildingSeparateFromLand(page,width){
@@ -402,7 +429,7 @@ w.write(sys.argv[1])`,pdfFixture]);
     console.log('PASS: a first read of the project that fails offers «أعد فتح المشروع», and a press opens it (audit V-03)');
    }
    await page.waitForFunction(()=>document.querySelector('#cwStatus')?.textContent.includes('مشروعك جاهز'));
-   if(!limited){await verifyBuildingSeparateFromLand(page,width);await verifyPromptStarters(page,port,width);await verifyReadyExamples(page,port,width);}
+   if(!limited){await verifyBuildingSeparateFromLand(page,width);await verifyPromptStarters(page,port,width);await verifyFirstStep(page,port,width);await verifyReadyExamples(page,port,width);}
    await newProject(page,'مشروع قبول '+width);
    await page.locator('#cwBrief').waitFor({state:'visible'});
    await page.locator('#cwType').selectOption(width===393?'warehouse':'residential');
