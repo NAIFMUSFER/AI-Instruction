@@ -131,7 +131,7 @@ export function facadeKit(building, shell, { open = () => false, industrial = fa
   const nameOf = level => 'F' + (Number.isInteger(level?.index) ? level.index : 0), grade = nameOf(gradeLevel(building));
   const roofs = new Set((building?.levels || []).filter(l => l?.kind === 'roof').map(nameOf)), decks = new Map(), roofed = [], rects = [];
   (building?.levels || []).forEach(level => {
-    const key = nameOf(level), rooms = (building.floors?.[level?.template]?.rooms || []).filter(r => Array.isArray(r?.rect) && !open(r));
+    const key = nameOf(level), rooms = (building.floors?.[level?.template]?.rooms || []).filter(r => Array.isArray(r?.rect) && (level?.kind === 'roof' || !open(r)));
     (level?.kind === 'roof' ? decks : indoors).set(key, rooms.map(r => [...r.rect.map(Number), Number(r.wall_h) || Number(building.wall_h) || 3])); if (level?.kind === 'roof') indoors.set(key, []);
     for (const r of rooms) { rects.push(r.rect.join()); roofed.push([key, ...r.rect.map(Number)]); if (industrial && SHED.test(String(r.role || ''))) sheds.set(`${key}|${r.id || 'room'}`, true); }
   });
@@ -243,10 +243,10 @@ export function facadeKit(building, shell, { open = () => false, industrial = fa
   const fields = [];
   const field = (f, key, a, b, low, high, proud, only) => { lay(key, f, a, b, low, high, proud, only); fields.push({ f, a, b, low, high }); };
   const inField = (f, u, y) => fields.some(x => x.f === f && u > x.a && u < x.b && y > x.low && y < x.high);
-  const span = f => f.b - f.a, fronts = list.filter(f => f.looks === front && span(f) > 3).sort((x, y) => span(y) - span(x));
+  const span = f => f.b - f.a, glazed = f => f.holes.some(h => h.kind === 'window'), fronts = list.filter(f => f.looks === front && span(f) > 3).sort((x, y) => glazed(y) - glazed(x) || (y === main?.f) - (x === main?.f) || span(y) - span(x));
   if (!industrial) for (const f of fronts.slice(0, 1)) {
     // the field takes the largest window near an end of the face, whole, and stops short of its neighbours
-    const own = f.holes.filter(h => h.kind === 'window'), stacks = [];
+    const own = f.holes.filter(h => glazed(f) ? h.kind === 'window' : h === main?.h), stacks = [];   // on a front without a window, over the main door
     for (const h of own) { const s = stacks.find(x => near(x.mid, h.mid, .4)); if (s) { s.a = Math.min(s.a, h.a); s.b = Math.max(s.b, h.b); s.size += h.long * (h.high - h.low); } else stacks.push({ mid: h.mid, a: h.a, b: h.b, size: h.long * (h.high - h.low) }); }
     const end = s => Math.round(Math.min(s.a - f.a, f.b - s.b) * 10); if (!stacks.length) continue;
     // its edges stand between windows, at the end of the face where that is near, and cut none
@@ -255,7 +255,7 @@ export function facadeKit(building, shell, { open = () => false, industrial = fa
     const most = Math.max(...stacks.map(s => s.size)), order = stacks.sort((x, y) => (y.size > most * .8) - (x.size > most * .8) || end(x) - end(y) || x.mid - y.mid);
     if (!order.some(s => {
       const k = busy.findIndex(([l, r]) => s.mid > l && s.mid < r); if (k < 0) return false; const [l, r] = busy[k], from = k ? busy[k - 1][1] : f.a, to = busy[k + 1]?.[0] ?? f.b;
-      const left = extra => !k && l - f.a < 1.5 ? f.a : Math.max((from + l) / 2, l - extra), right = extra => k === busy.length - 1 && f.b - r < 1.5 ? f.b : Math.min((to + r) / 2, r + extra);
+      const left = extra => { const u = Math.max((from + l) / 2, l - extra); return !k && u - f.a < 1.3 ? f.a : u; }, right = extra => { const u = Math.min((to + r) / 2, r + extra); return k === busy.length - 1 && f.b - u < 1.3 ? f.b : u; };
       a = left(.55); b = right(.55); if (b - a < reach) { if (a <= f.a) b = right(reach - (r - a)); else a = left(reach - (b - l)); } return b - a > 1.4 && b - a <= widest;
     })) continue;
     field(f, 'clad', a, b, ground + .45, f.high, .07, wall);

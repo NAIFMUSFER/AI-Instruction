@@ -120,6 +120,7 @@ function audit(kit, { building, meshes }, what) {
     assert.ok(box.min.x >= -.75 && box.max.x <= W + .75 && box.min.z >= -.75 && box.max.z <= D + .75, `${what}: ${key} stands at most .6 m out of the wall`);
     if (key === 'frame') continue;   // the frame stands in the opening itself
     for (const o of openings) if (box.max[o.u] - box.min[o.u] > .02 && box.max.y - box.min.y > .02) assert.ok(!(box.min[o.u] < o.box.max[o.u] - .005 && box.max[o.u] > o.box.min[o.u] + .005 && box.min.y < o.box.max.y - .005 && box.max.y > o.box.min.y + .005 && box.min[o.v] < o.box.max[o.v] + .7 && box.max[o.v] > o.box.min[o.v] - .7), `${what}: ${key} covers no opening`);
+    if (floor === roof && key !== 'cap' && key !== 'metal') assert.ok(!(box.min.x > .11 && box.max.x < W - .11 && box.min.z > .11 && box.max.z < D - .11), `${what}: ${key} is on the outside of the parapet, not over the roof`);
     if (floor !== roof) for (const [x, z, w, d] of rooms) for (const c of [box.min, box.max]) assert.ok(!(c.x > x + .11 && c.x < x + w - .11 && c.z > z + .11 && c.z < z + d - .11), `${what}: ${key} is not inside a room`);
   }
 }
@@ -151,6 +152,11 @@ for (const [what, plan] of Object.entries({ villa: { type: 'villa', storeys: 2 }
   const registry = Object.fromEntries(['WALL', 'WINDOW', 'DOOR'].map(l => [l, { meshes: made.meshes.filter(m => m.name.startsWith(l + '|')) }])), joined = [], staging = { join: k => joined.push(k) };
   finishBuilding(staging, made.building, registry, new Set(), 1, true); assert.equal(joined.length, 0, 'an approved version is untouched');
   finishBuilding(staging, made.building, registry, new Set(), 1, false); assert.equal(joined.length, 1); joined[0].dispose();
+}
+{
+  // a street front without a window: the stone rises over its door
+  const made = block({ type: 'apartment', storeys: 3 }), blank = { ...made, meshes: made.meshes.filter(m => !(m.name.startsWith('WINDOW') && Math.abs(m.position.z) < .01)) }, kit = facadeKit(blank.building, blank.meshes, { open: openRoom });
+  audit(kit, blank, 'blank front'); const over = [...patches(kit)].filter(p => p.key === 'clad' && p.floor === 'F2' && p.box.max.z < 0); assert.ok(over.length && over.some(p => p.box.min.x < 11 && p.box.max.x > 12.3)); kit.dispose();
 }
 assert.equal(openRoom({ name: 'ممر الغرف', role: 'corridor' }), false, 'a corridor inside is no garden path');
 assert.equal(openRoom({ name: 'ممر الحديقة', role: 'path' }), true); assert.equal(openRoom({ type: 'courtyard' }), true);
