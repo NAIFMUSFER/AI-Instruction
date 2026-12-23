@@ -451,11 +451,14 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
     below_of = {}
     if any(RS.has_shape(r) for f in (model.get("floors") or {}).values() if isinstance(f, dict)
            for r in (f.get("rooms") or []) if isinstance(r, dict)):
-        order = sorted((level_elevation(l, fh), k) for k, l in enumerate(model["levels"]))
-        for (_, lower), (_, upper) in zip(order, order[1:]):
-            low = model["levels"][lower]
-            below_of[model["levels"][upper]["index"]] = [
-                r for r in (model["floors"].get(low["template"]) or {}).get("rooms") or [] if isinstance(r, dict)]
+        low = None
+        for _, k in sorted((level_elevation(l, fh), k) for k, l in enumerate(model["levels"])):
+            level = model["levels"][k]
+            if low is not None:
+                below_of[level["index"]] = [
+                    r for r in (model["floors"].get(low["template"]) or {}).get("rooms") or [] if isinstance(r, dict)]
+            if level.get("kind") != "roof":   # a lower roof is no storey
+                low = level
     for level in model["levels"]:
         if level.get("kind") == "roof":
             continue

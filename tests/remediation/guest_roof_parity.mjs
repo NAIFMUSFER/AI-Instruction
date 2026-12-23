@@ -17,7 +17,7 @@ const wiring=APP.stripModuleSyntax(APP.modules()['ui/workspace-ui-wiring.js'],'w
 const statements=SEG.topLevelStatements(wiring).map(s=>wiring.slice(s.start,s.end));
 const countsDeclaration=statements.find(s=>/^function localModelCounts\(/.test(SEG.head(s)));
 if(!countsDeclaration)throw new Error('Actual localModelCounts declaration is missing');
-const roof=new Function(roofSource+'\n'+countsDeclaration+
+const roof=new Function(require('../lib/open_air.js').openAirSource()+'\n'+roofSource+'\n'+countsDeclaration+
   '\nreturn {addFlatRoofLevel,withDefaultRoof,carryAutoRoof,removeAutoRoof,restoreDefaultRoof,roofRemovedByUser,roofDisclosure,isRoofLevel,hasRoofLevel,localModelCounts,acsRoomRect};')();
 const request=JSON.parse(fs.readFileSync(0,'utf8'));
 const methods={add:'addFlatRoofLevel',default:'withDefaultRoof',carry:'carryAutoRoof',

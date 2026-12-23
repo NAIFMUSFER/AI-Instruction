@@ -21,6 +21,8 @@ import copy
 import hashlib
 import math
 
+from acs_geometry_contract import open_air
+
 EDGES = ("N", "S", "W", "E")
 ROOF_ROOM_PREFIX = "roof_"
 DEFAULT_PARAPET_H = 0.9
@@ -193,12 +195,12 @@ def add_flat_roof_level(model, parapet_h=DEFAULT_PARAPET_H):
     # Launch test 2026-12-02 (W-4): only the top storey was roofed, so the warehouse's
     # 11.8 m hall on the ground floor, beside its two-storey office, had no roof in the
     # approved model, glTF, IFC or PDF. A room of a lower storey that no room above
-    # covers and that rises past the top storey's floor gets its own deck on its own
-    # walls, one roof level per height (heights less than ROOF_JOIN_M apart are one roof
-    # level: launch round 4, L3-16). Roof levels are numbered in the order of their
-    # heights, after every storey, so a level's index still rises with its elevation.
-    # (A lower room that ends below the top storey, a guard house beside an office
-    # block, would need a roof level under a storey; it keeps the roof it had: none.)
+    # covers gets its own deck on its own walls, one roof level per height (heights less
+    # than ROOF_JOIN_M apart are one roof level: launch round 4, L3-16). Roof levels are
+    # numbered in the order of their heights, after every storey. A guard house or a
+    # one-storey wing beside a taller block has its roof under the top storey's floor too:
+    # the storeys rise with their index and so do the roofs, each among themselves
+    # (acs_arch); until 2026-12-23 such a room stood open to the sky.
     lower = _uncovered(occupied, floors, top, wall_h, floor_height)
     # Heights less than ROOF_JOIN_M apart are one roof level, at the highest of them
     # (_roof_groups): the main roof takes a lower room's deck a few centimetres from it.
@@ -223,7 +225,9 @@ def add_flat_roof_level(model, parapet_h=DEFAULT_PARAPET_H):
             n += 1
         name = "roof_%d" % n
         index = roof_index - main_at + position
-        decks, more_gaps, more_m = _decks(rows, parapet_h, used)
+        standing = _standing(occupied, floors, elevation, wall_h, floor_height) \
+            if elevation <= _elevation(top, floor_height) + _EPS else ()
+        decks, more_gaps, more_m = _decks(rows, parapet_h, used, standing)
         floors[name] = {"rooms": decks}
         roof_levels.append({"index": index, "template": name, "kind": "roof", "auto": True,
                             "name": "السطح", "elevation": elevation})
@@ -255,9 +259,8 @@ def _overlaps(a, b):
 
 def _uncovered(occupied, floors, top, wall_h, floor_height):
     """{roof elevation: [(room, rect)]}: the rooms of the storeys below the top one
-    that no room of any higher storey covers and whose own roof (on their walls: their
-    top plus the 0.15 m slab that hangs below a level's elevation) is above the top
-    storey's floor."""
+    that no room of any higher storey covers, at the height of a roof on their own walls:
+    their top plus the 0.15 m slab that hangs below a level's elevation."""
     rows = []
     for level in occupied:
         rows.append((level, _elevation(level, floor_height),
@@ -272,12 +275,13 @@ def _uncovered(occupied, floors, top, wall_h, floor_height):
         for room, rc in rooms:
             if rc is None or _court(room) or any(_overlaps(rc, other) for other in above):
                 continue
-            # Directly on its own walls (its top plus the 0.15 m slab), and only above
-            # the top storey's floor, where a roof level follows every storey.
             room_top = _positive_height(room.get("wall_h", wall_h))
             at = round(elevation + room_top + 0.15, 6)
-            if at > top_elevation + _EPS:
-                out.setdefault(at, []).append((room, rc))
+            # Under the top storey's floor: an indoor room above ground only. A terrace, a
+            # pool or a parking bay is open to the sky, and over a basement is the yard.
+            if at <= top_elevation + _EPS and (open_air(room) or elevation < -_EPS or _level_index(level) < 0):
+                continue
+            out.setdefault(at, []).append((room, rc))
     return out
 
 
@@ -297,17 +301,35 @@ def _roof_groups(roof_elevation, lower):
              roof_elevation in group) for group in groups]
 
 
-def _decks(rooms, parapet_h, used):
-    """Roof deck rooms over ``rooms`` [(room, rect)], parapets on their open edges."""
+def _standing(occupied, floors, at, wall_h, floor_height):
+    """Rectangles of the indoor rooms whose walls pass a low roof at height ``at``: the storey
+    beside it, a hall. Its edge along one of them carries no parapet: that wall stands there,
+    with the windows and doors that look onto the roof."""
+    out = []
+    for level in occupied:
+        base = _elevation(level, floor_height)
+        for room in floors[level["template"]].get("rooms") or []:
+            rc = _rect(room) if isinstance(room, dict) else None
+            if rc is None or open_air(room) or base > at + ROOF_JOIN_M:
+                continue
+            if base + _positive_height(room.get("wall_h", wall_h)) > at + ROOF_JOIN_M:
+                out.append(rc)
+    return out
+
+
+def _decks(rooms, parapet_h, used, standing=()):
+    """Roof deck rooms over ``rooms`` [(room, rect)], parapets on their open edges
+    (``standing``: the taller rooms beside a low roof, _standing)."""
     rects = [rc for _, rc in rooms]
     roof_rooms, gaps, parapet_m = [], [], 0.0
     for room, rc in rooms:
-        others = [o for o in rects if o is not rc]
+        others = [o for o in rects if o is not rc] + list(standing)
         walls, room_gaps, spans = [], [], []
         for edge in EDGES:
             _, _, a0, a1 = _edge_span(edge, rc)
             length = a1 - a0
-            shared = _shared_length(edge, rc, others)
+            shared = length - sum(end - start for start, end in _open_spans(edge, rc, others)) if standing \
+                else _shared_length(edge, rc, others)
             if shared <= _EPS:
                 walls.append(edge)
                 parapet_m += length

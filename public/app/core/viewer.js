@@ -1477,7 +1477,8 @@ function compile(data){
   if(shaped){
     const elev=_lv=>Number.isFinite(_lv.raw.elevation)?_lv.raw.elevation:_lv.index*fh;
     const order=_levels.slice().sort((a,b)=>elev(a)-elev(b));
-    for(let i=1;i<order.length;i++)belowOf.set(order[i],plated(((data.floors||{})[order[i-1].raw.template]||{}).rooms||[],order[i-1].index));
+    let low=null;   // a lower roof is no storey
+    for(const lv of order){if(low)belowOf.set(lv,plated(((data.floors||{})[low.raw.template]||{}).rooms||[],low.index));if(lv.raw.kind!=='roof')low=lv;}
   }
   _levels.forEach(_lv=>{
     const lvl=_lv.raw, li=_lv.index;

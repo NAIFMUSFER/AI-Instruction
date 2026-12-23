@@ -2232,15 +2232,17 @@ def compile_building(data, out_path, gltf_layout=None):
         if isinstance(exc, ValueError) and str(exc).startswith('STAIR_'):
             raise
         raise ValueError("ARCHITECTURE_COMPILE_FAILED") from exc
-    # The storey directly below each level (by elevation): its bays take this
-    # level's plate over them where it covers their rooms (_bay_caps).
+    # The storey directly below each level (by elevation; a lower roof is no storey): its
+    # bays take this level's plate over them where it covers their rooms (_bay_caps).
     below_of = {}
     if any(RS.has_shape(r) for f in floors.values() if isinstance(f, dict)
            for r in (f.get("rooms") or []) if isinstance(r, dict)):
-        order = sorted(((level_elevation(l, fh), k) for k, l in enumerate(data.get("levels", []))))
-        for (_, lower), (_, upper) in zip(order, order[1:]):
-            low = data["levels"][lower]
-            below_of[upper] = _plated((floors.get(low["template"]) or {}).get("rooms") or [], low, defaults)
+        low = None
+        for _, k in sorted((level_elevation(l, fh), k) for k, l in enumerate(data.get("levels", []))):
+            if low is not None:
+                below_of[k] = _plated((floors.get(low["template"]) or {}).get("rooms") or [], low, defaults)
+            if data["levels"][k].get("kind") != "roof":
+                low = data["levels"][k]
     for li, lvl in enumerate(data.get("levels", [])):
         idx = lvl["index"]
         tmpl = lvl["template"]

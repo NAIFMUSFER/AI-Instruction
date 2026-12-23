@@ -1,6 +1,7 @@
 /* Canonical flat roofs. Pure synchronous twin of acs_roof.py; no scene/storage writes. */
 import {sha256Hex} from './standards.js';
 import {_pyRound} from './viewer.js';
+import {openAir} from './room-dimensions.mjs';
 
 export const EDGES=Object.freeze(['N','S','W','E']);
 export const ROOF_ROOM_PREFIX='roof_';
@@ -101,9 +102,9 @@ export function addFlatRoofLevel(model,parapetH=DEFAULT_PARAPET_H){
   const topWall=Math.max(...topRooms.map(([room])=>positiveHeight(own(room,'wall_h')?room.wall_h:wallH)));
   const rise=floorHeight>=topWall+.15-EPS?floorHeight:topWall+.15,roofElevation=round(elevation(top,floorHeight)+rise);
   let template='roof',n=2;while(own(floors,template))template='roof_'+n++;
-  // Launch test 2026-12-02 (W-4): a room of a lower storey that no room above covers
-  // and that rises past the top storey's floor gets its own deck on its own walls, one
-  // roof level per height, numbered in height order after every storey (twin of acs_roof.py);
+  // Launch test 2026-12-02 (W-4): a room of a lower storey that no room above covers gets its
+  // own deck on its own walls, under the top storey's floor too (a guard house, a one-storey
+  // wing), one roof level per height, numbered in height order after every storey (twin of acs_roof.py);
   // heights less than ROOF_JOIN_M apart are one roof level, at the highest (roofGroups).
   const lower=uncovered(occupied,floors,top,wallH,floorHeight);
   const groups=roofGroups(roofElevation,lower),mainAt=groups.findIndex(group=>group[2]);
@@ -117,7 +118,8 @@ export function addFlatRoofLevel(model,parapetH=DEFAULT_PARAPET_H){
   groups.forEach(([height,rows,main],position)=>{
     if(main)return;
     let k=2;while(own(floors,'roof_'+k))k++;const name='roof_'+k,index=first+position;
-    const [rooms,moreGaps,moreM]=decks(rows,parapetH,used);
+    const low=height<=elevation(top,floorHeight)+EPS;
+    const [rooms,moreGaps,moreM]=decks(rows,parapetH,used,low?standing(occupied,floors,height,wallH,floorHeight):[]);
     floors[name]={rooms};roofLevels.push({index,template:name,kind:'roof',auto:true,name:'السطح',elevation:height});gaps=gaps.concat(moreGaps);
     extra.push({level_index:index,template:name,elevation_m:height,deck_area_m2:round(rows.reduce((sum,[,r])=>sum+r[2]*r[3],0)),parapet_length_m:round(parapetH>0?moreM:0)});
   });
@@ -136,9 +138,11 @@ function uncovered(occupied,floors,top,wallH,floorHeight){
     const above=rows.filter(row=>row[1]>height+EPS).flatMap(row=>row[2].map(([,r])=>r)).filter(r=>r!==null);
     for(const [room,r]of rooms){
       if(r===null||court(room)||above.some(other=>overlaps(r,other)))continue;
-      // On its own walls (its top plus the 0.15 m slab), and only above the top storey's floor.
+      // On its own walls: its top plus the 0.15 m slab.
       const roomTop=positiveHeight(own(room,'wall_h')?room.wall_h:wallH),at=round(height+roomTop+.15);
-      if(at>topHeight+EPS){if(!out.has(at))out.set(at,[]);out.get(at).push([room,r]);}
+      // Under the top storey's floor: an indoor room above ground only (acs_roof.py).
+      if(at<=topHeight+EPS&&(openAir(room)||height<-EPS||levelIndex(level)<0))continue;
+      if(!out.has(at))out.set(at,[]);out.get(at).push([room,r]);
     }
   }
   return out;
@@ -154,11 +158,24 @@ function roofGroups(roofElevation,lower){
   }
   return groups.map(group=>[round(Math.max(...group)),group.flatMap(height=>lower.get(height)||[]),group.includes(roofElevation)]);
 }
-function decks(rooms,parapetH,used){
+// The indoor rooms whose walls pass a low roof: its edge along them carries no parapet (acs_roof._standing).
+function standing(occupied,floors,at,wallH,floorHeight){
+  const out=[];
+  for(const level of occupied){
+    const base=elevation(level,floorHeight);
+    for(const room of floors[level.template].rooms||[]){
+      const r=dict(room)?rect(room):null;if(r===null||openAir(room)||base>at+ROOF_JOIN_M)continue;
+      if(base+positiveHeight(own(room,'wall_h')?room.wall_h:wallH)>at+ROOF_JOIN_M)out.push(r);
+    }
+  }
+  return out;
+}
+function decks(rooms,parapetH,used,beside=[]){
   const rects=rooms.map(([,r])=>r),roofRooms=[],gaps=[];let parapetM=0;
   for(const [room,r]of rooms){
-    const others=rects.filter(other=>other!==r),walls=[],roomGaps=[],spans=[];
-    for(const edge of EDGES){const [,,a0,a1]=edgeSpan(edge,r),length=a1-a0,shared=sharedLength(edge,r,others);
+    const others=rects.filter(other=>other!==r).concat(beside),walls=[],roomGaps=[],spans=[];
+    for(const edge of EDGES){const [,,a0,a1]=edgeSpan(edge,r),length=a1-a0;
+      const shared=beside.length?length-openSpans(edge,r,others).reduce((sum,[start,end])=>sum+(end-start),0):sharedLength(edge,r,others);
       if(shared<=EPS){walls.push(edge);parapetM+=length;}
       else if(shared<length-EPS){
         // Only the open stretches carry the parapet, as spans; an open deck still discloses the gap.

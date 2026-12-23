@@ -713,7 +713,12 @@ def validate_architecture(arch):
                                    "overlap_m2": round(ox * oz, 6)})
     lv = sorted([l for l in (arch.get("levels") or []) if l["elevation_m"] is not None],
                 key=lambda l: l["index"])
-    for a, b in zip(lv, lv[1:]):
+    # The storeys rise with their index, and the roofs do among themselves: the roof of a
+    # one-storey wing stands under the next storey's floor (acs_roof), never the highest roof.
+    storeys = [l for l in lv if l.get("kind") != "roof"]
+    decks = [l for l in lv if l.get("kind") == "roof"]
+    for a, b in list(zip(storeys, storeys[1:])) + list(zip(decks, decks[1:])) + (
+            [(storeys[-1], decks[-1])] if storeys and decks else []):
         if b["elevation_m"] <= a["elevation_m"] + _EPS:
             issues.append({"code": "LEVEL_ELEVATION_INCONSISTENT", "subject": b["id"],
                            "below": a["id"]})
