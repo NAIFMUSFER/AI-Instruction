@@ -16,15 +16,18 @@ import { SHED, boxBatch, hallOf, seedOf, sizeOf, warehouseKit } from './warehous
 // Light, not paint: these pass through the same tone curve as the building, so the sky keeps its
 // colour whether the view is drawn at once or gathered from samples (render/realism.mjs).
 const HORIZON = [1.038, 1.32, 1.391], LOW_HORIZON = [1.5, .98, .56];   // by day, and under a low sun
+const NIGHT_HORIZON = [.021, .031, .056];
+// dark: «ليلاً» is on. meets: the studio's own sky stands behind the ground, which fades into it.
+const DARK = { value: 0 }, MEETS = { value: 1 };
 const glsl = c => `vec3(${c.map(v => v.toFixed(3)).join(',')})`;
 
-/* A clear morning sky, paler to the horizon, with thin high cloud. */
+/* A clear morning sky, paler to the horizon, with thin high cloud; by night a dark one with stars. */
 export function daySky() {
   const material = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { sunAt: { value: new THREE.Vector3(0, 1, 0) }, golden: GOLDEN },
+    uniforms: { sunAt: { value: new THREE.Vector3(0, 1, 0) }, golden: GOLDEN, dark: DARK },
     vertexShader: 'varying vec3 way;void main(){way=position;vec4 p=projectionMatrix*mat4(mat3(modelViewMatrix))*vec4(position,1.);gl_Position=p.xyww;}',
-    fragmentShader: `varying vec3 way;uniform vec3 sunAt;uniform float golden;
+    fragmentShader: `varying vec3 way;uniform vec3 sunAt;uniform float golden,dark;
       float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
       float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1.,0.)),f.x),mix(h2(i+vec2(0.,1.)),h2(i+vec2(1.,1.)),f.x),f.y);}
       void main(){vec3 d=normalize(way);float y=max(d.y,0.);
@@ -34,6 +37,9 @@ export function daySky() {
         c=mix(c,vec3(1.15,1.3,1.4),smoothstep(.46,.86,k)*.55*smoothstep(.03,.3,y));
         c=mix(c,${glsl(LOW_HORIZON)},golden*smoothstep(.26,0.,y)*(.66+.26*dot(normalize(d.xz+1e-5),normalize(sunAt.xz+1e-5))));
         float s=max(dot(d,normalize(sunAt)),0.);c+=vec3(1.,.86,.62)*(pow(s,8.)*.12+pow(s,90.)*.5);
+        if(dark>0.){vec2 g=d.xz/(y+.3)*70.;float t=h2(floor(g));
+          vec3 n=mix(${glsl(NIGHT_HORIZON)},${glsl([.005, .009, .022])},smoothstep(0.,.6,y))*(1.+.35*k*smoothstep(.02,.2,y));
+          n+=vec3(.8,.88,1.)*step(.993,t)*smoothstep(.22,.04,length(fract(g)-.5))*(.25+.75*h2(floor(g)+7.))*smoothstep(.1,.35,y);c=mix(c,n,dark);}
         gl_FragColor=vec4(c,1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -48,23 +54,24 @@ export function daySky() {
 /* Far from the building the ground takes the colour of the horizon, so no edge shows. */
 export function groundToHorizon(material, centre, near, far) {
   material.onBeforeCompile = shader => {
-    shader.uniforms.acsGolden = GOLDEN; shader.uniforms.acsAway = { value: new THREE.Vector4(centre.x, centre.z, near, far) };
+    shader.uniforms.acsGolden = GOLDEN; shader.uniforms.acsDark = DARK; shader.uniforms.acsMeets = MEETS; shader.uniforms.acsAway = { value: new THREE.Vector4(centre.x, centre.z, near, far) };
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 acsGround;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nacsGround=(modelMatrix*vec4(position,1.)).xz;');
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 acsGround;uniform vec4 acsAway;uniform float acsGolden;')
-      .replace('#include <opaque_fragment>', `#include <opaque_fragment>\ngl_FragColor.rgb=mix(gl_FragColor.rgb,mix(${glsl(HORIZON)},${glsl(LOW_HORIZON)},acsGolden*.66),smoothstep(acsAway.z,acsAway.w,distance(acsGround,acsAway.xy)));`);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 acsGround;uniform vec4 acsAway;uniform float acsGolden,acsDark,acsMeets;')
+      .replace('#include <opaque_fragment>', `#include <opaque_fragment>\ngl_FragColor.rgb=mix(gl_FragColor.rgb,mix(mix(${glsl(HORIZON)},${glsl(LOW_HORIZON)},acsGolden*.66),${glsl(NIGHT_HORIZON)},acsDark),acsMeets*smoothstep(acsAway.z,acsAway.w,distance(acsGround,acsAway.xy)));`);
   };
   material.customProgramCacheKey = () => 'acs-ground-horizon'; material.needsUpdate = true;
 }
 
-/* The outside of the studio's scene: its own day sky stands before the measured one while the sun
-   is up; at dusk, at night and in AR the measured sky (or none) is what shows. */
+/* The outside of the studio's scene: its own sky stands before the measured one while the sun is up
+   and at night; at dusk and in AR the measured sky (or none) is what shows. */
 export function createOutdoors(scene, sky) {
   const day = daySky(), sunAt = sky.material.uniforms.sunPosition.value; scene.add(day);
   return {
     sky: day,
     show(night) {
-      day.visible = sky.visible && !night && sunAt.y > .2; sky.material.visible = !day.visible;   // one of the two is drawn
+      day.visible = sky.visible && (!!night || sunAt.y > .2); sky.material.visible = !day.visible;   // one of the two is drawn
+      DARK.value = night ? 1 : 0; MEETS.value = day.visible ? 1 : 0;
       day.material.uniforms.sunAt.value.copy(sunAt);
     },
     ground: (material, bounds) => groundToHorizon(material, bounds.c, Math.max(60, bounds.r * 3), Math.max(170, bounds.r * 9)),

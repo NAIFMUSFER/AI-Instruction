@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { warehouseKit, rackRows, hallOf } from '../../public/app/render/warehouse-kit.mjs';
-import { facadeKit, daySky, faceSun, finishBuilding, groundToHorizon, openRoom, sealJoints } from '../../public/app/render/outdoors.mjs';
+import { createOutdoors, facadeKit, daySky, faceSun, finishBuilding, groundToHorizon, openRoom, sealJoints } from '../../public/app/render/outdoors.mjs';
 import { createSiteBand, siteBandLayout } from '../../public/app/render/site-band.mjs';
 import { createStaging } from '../../public/app/render/staging.mjs';
 
@@ -184,6 +184,19 @@ assert.equal(openRoom({ name: 'ممر الحديقة', role: 'path' }), true); a
 
 const sky = daySky(); assert.equal(sky.userData.presentation_context, true);
 const ground = new THREE.MeshStandardMaterial(); groundToHorizon(ground, new THREE.Vector3(), 60, 170); assert.equal(typeof ground.onBeforeCompile, 'function');
+// By night the studio's own sky goes dark and the far ground with it: the ground kept the colour of
+// the day's horizon, a white band behind a dark building (seen on the live site 2026-12-23).
+{
+  const measured = { visible: true, material: { visible: true, uniforms: { sunPosition: { value: new THREE.Vector3(0, .8, .6) } } } }, scene = new THREE.Scene();
+  const out = createOutdoors(scene, measured), shader = { uniforms: {}, vertexShader: '#include <common>\n#include <begin_vertex>', fragmentShader: '#include <common>\n#include <opaque_fragment>' };
+  ground.onBeforeCompile(shader); const dark = shader.uniforms.acsDark, meets = shader.uniforms.acsMeets;
+  assert.equal(out.sky.material.uniforms.dark, dark, 'the sky and the ground are dark together');
+  const state = (night, height) => { measured.material.uniforms.sunPosition.value.y = height; out.show(night); return [out.sky.visible, measured.material.visible, dark.value, meets.value]; };
+  assert.deepEqual(state(false, .8), [true, false, 0, 1], 'by day');
+  assert.deepEqual(state(true, -.1), [true, false, 1, 1], 'by night');
+  assert.deepEqual(state(false, .1), [false, true, 0, 0], 'under the study\'s low sun the measured sky shows, and the ground does not fade into another');
+  assert.deepEqual(state(false, .8), [true, false, 0, 1], 'and the day comes back');
+}
 
 // The sun stands on the front's side, high but not overhead, whichever side the street is on. The
 // page used to open on the sun study's own noon in June, straight above: every façade in shade.
