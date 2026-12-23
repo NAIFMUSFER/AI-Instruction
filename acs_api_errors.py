@@ -98,10 +98,19 @@ CODES = (
     ACS_UPSTREAM_UNKNOWN,
 )
 
-# Refusals only the operator can fix: the provider account's credit or its
-# usage limit. Each one is an ERROR-level «ACS_ALERT» line and a /health alert
-# (acs_logging.alert), which the uptime-alert workflow turns into an issue.
-OPERATOR_ALERT_CODES = frozenset({ACS_UPSTREAM_BILLING, ACS_PROVIDER_LIMIT})
+# Refusals only the operator can fix: the provider account's credit, its usage
+# limit, and a key or a model name it refuses (two quick generations failed on a
+# refused key on 2026-11-26 and nobody was told). Each one is an ERROR-level
+# «ACS_ALERT» line and a /health alert (acs_logging.alert), which the
+# uptime-alert workflow turns into an issue.
+_OPERATOR_ALERT_EVENTS = {
+    ACS_PROVIDER_LIMIT: "ACS_ALERT provider_limit",
+    ACS_UPSTREAM_BILLING: "ACS_ALERT provider_billing",
+    ACS_UPSTREAM_AUTH: "ACS_ALERT provider_key",
+    ACS_UPSTREAM_PERMISSION: "ACS_ALERT provider_key",
+    ACS_UPSTREAM_MODEL_REJECTED: "ACS_ALERT provider_model",
+}
+OPERATOR_ALERT_CODES = frozenset(_OPERATOR_ALERT_EVENTS)
 
 UPSTREAM_CODES = tuple(c for c in CODES if c.startswith("ACS_UPSTREAM_"))
 
@@ -576,8 +585,7 @@ def operator_alert(code, **fields):
         return False
     try:
         import acs_logging
-        event = "ACS_ALERT provider_limit" if code == ACS_PROVIDER_LIMIT else "ACS_ALERT provider_billing"
-        acs_logging.LOG.error(event, error_code=code, **{k: v for k, v in fields.items() if v is not None})
+        acs_logging.LOG.error(_OPERATOR_ALERT_EVENTS[code], error_code=code, **{k: v for k, v in fields.items() if v is not None})
         acs_logging.alert(code)
     except Exception:                                           # noqa: BLE001
         pass

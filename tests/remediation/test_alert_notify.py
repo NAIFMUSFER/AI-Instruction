@@ -13,6 +13,7 @@ import sys
 import tempfile
 import textwrap
 import threading
+import time
 import unittest
 import urllib.error
 from datetime import datetime, timezone
@@ -273,6 +274,63 @@ class PublicProbe(unittest.TestCase):
         self.assertEqual(calls.count("/health"), 3)
         self.assertIn("/health HTTP 200 invalid-health", output)
         self.assertIn("/?signin=1 HTTP 200 invalid-html", output)
+
+
+@unittest.skipUnless(sys.platform.startswith("linux") and shutil.which("bash"), "GNU date on Ubuntu")
+class IssueStep(unittest.TestCase):
+    """The workflow's own issue step with a stand-in ``gh``: an open issue does not silence what lasts."""
+
+    def step(self, problem, open_issue="", updated_h=0.0):
+        yaml = (ROOT / ".github/workflows/uptime-alert.yml").read_text(encoding="utf-8")
+        script = textwrap.dedent(yaml.split("name: Open or close the alert issue", 1)[1].split("run: |\n", 1)[1])
+        updated = datetime.fromtimestamp(time.time() - updated_h * 3600, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        fake = """gh() { case "$1 $2" in
+          "issue list") echo "%s";; "issue view") echo "%s";;
+          "issue create"|"issue comment"|"issue close") printf '%%s\\n' "DID $2 $*";; esac; }
+        """ % (open_issue, updated)
+        done = subprocess.run(["bash", "-ec", textwrap.dedent(fake) + script], capture_output=True, text=True, timeout=20,
+                              check=True, env=dict(PATH=os.environ["PATH"], PROBLEM=problem, GH_REPO="o/r",
+                                                   GITHUB_SERVER_URL="https://github.com", GITHUB_RUN_ID="1"))
+        return [line.split()[1] for line in done.stdout.splitlines() if line.startswith("DID ")], done.stdout
+
+    def test_a_problem_that_lasts_is_said_again_every_six_hours(self):
+        self.assertEqual(self.step("عطل")[0], ["create"])
+        self.assertEqual(self.step("عطل", "7", 1)[0], [], "said an hour ago")
+        did, out = self.step("عطل", "7", 6.5)
+        self.assertEqual(did, ["comment"])
+        self.assertIn("ما زال يحتاج تدخلك", out)
+        self.assertEqual(self.step("", "7", 9)[0], ["close"])
+        self.assertEqual(self.step("")[0], [])
+
+
+class RefusedKey(unittest.TestCase):
+    """D4-26: a key or model the provider refuses stops every quick generation and written edit."""
+
+    def test_a_refused_key_or_model_alerts_the_owner_and_a_busy_provider_does_not(self):
+        import acs_api_errors as E
+
+        class Refusal(Exception):
+            def __init__(self, status):
+                super().__init__("refused")
+                self.status_code = status
+
+        for status, code in ((401, "ACS_UPSTREAM_AUTH"), (403, "ACS_UPSTREAM_PERMISSION"),
+                             (404, "ACS_UPSTREAM_MODEL_REJECTED")):
+            LOGGING._ALERTS.clear()
+            with patch.object(N, "notify") as notify:
+                self.assertEqual(E.classify_upstream(Refusal(status)).code, code)
+            notify.assert_called_once_with(code)
+            self.assertIn(code, N.NOTIFY_CODES)
+        LOGGING._ALERTS.clear()
+        with patch.object(N, "notify") as notify:
+            E.classify_upstream(Refusal(529))
+        notify.assert_not_called()
+
+    def test_every_operator_code_has_words_for_the_owner(self):
+        import acs_api_errors as E
+        import acs_admin as A
+        self.assertLessEqual(E.OPERATOR_ALERT_CODES, N.NOTIFY_CODES)
+        self.assertLessEqual(E.OPERATOR_ALERT_CODES, set(A.ALERT_LABELS), "the admin page names it in Arabic")
 
 
 class Surfaces(unittest.TestCase):
