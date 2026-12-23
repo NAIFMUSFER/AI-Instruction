@@ -471,9 +471,10 @@ async function designerCase(page,press,ctx){
 // A designer café: a single paid edit in the isolated fixture must display the new
 // draft with the original counter and the added items before any second approval.
 async function cafeCase(page,press,ctx){
- // step 5: the account's café, the designer's draft, opens in the studio by itself; approved from the steps
- assert.equal((await landed(page)).open,true);
- await toSteps(page,press);
+ // step 5: the café's designer files are not there, so the opening leaves the member on its review, quietly
+ const start=await page.evaluate(()=>({...window.ACS.memberStudioState(),step:document.querySelector('[data-step][aria-current]')?.dataset.step,status:document.getElementById('cwStatus').textContent,bad:document.getElementById('cwStatus').classList.contains('bad')}));
+ assert.deepEqual([start.landing,start.landingWhy,start.open,start.step,start.bad],['steps','failed',false,'3',false],JSON.stringify(start));
+ assert.match(start.status,/مشروعك جاهز/);
  await page.locator('#cwApproveConfirm').check();await press('#cwApprove');await idle(page);
  const first=await workspace(page,{action:'state'}),v1=first.head;
  await press('#cwShow3D');await waitOpen(page);

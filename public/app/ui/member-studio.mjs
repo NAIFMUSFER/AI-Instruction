@@ -431,6 +431,13 @@ export function studioDrafts({read,el,run,runFree,status,step,api,designerBuildi
 
   // Designer geometry remains a preview, even for an approved plan.
   async function designerInStudio(job,origin){
+    // The project opening by itself (land): a draft whose model cannot be fetched leaves the member
+    // on its review, with no error he did not ask for. «عرض المجسّم» still tries it and says why.
+    const {state}=read(),stays=landingNow&&!state?.history?.some(r=>r.revision_id===state.revision_id&&r.state==='APPROVED');
+    try{return await designerShown(job,origin)||stays;}
+    catch(error){if(!stays)throw error;failed(error,'LANDING_FAILED');return true;}
+  }
+  async function designerShown(job,origin){
     const {state,packet,revisionEpoch,activeStep,projectId}=read();
     const revisionId=state?.revision_id,epoch=revisionEpoch,stepAtStart=activeStep;
     const current=()=>{
