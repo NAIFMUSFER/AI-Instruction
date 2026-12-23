@@ -186,6 +186,7 @@ class ListPrice(unittest.TestCase):
         # read 0.1 of the input price, 0.05 on Opus 5.5; a 5-minute write 1.25).
         self.assertEqual(USAGE.LIST_PRICES, {
             "claude-opus-5-5": {"input": 4.00, "output": 20.00, "cache_read": 0.20, "cache_write": 5.00},
+            "claude-opus-5-6": {"input": 4.00, "output": 20.00, "cache_read": 0.20, "cache_write": 5.00},
             "claude-sonnet-5": {"input": 2.00, "output": 10.00, "cache_read": 0.20, "cache_write": 2.50},
             "claude-haiku-4-5": {"input": 1.00, "output": 5.00, "cache_read": 0.10, "cache_write": 1.25},
         })

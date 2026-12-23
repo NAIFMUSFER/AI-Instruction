@@ -8,12 +8,13 @@ site charges nothing until the billing work below ships.
 | Package | Price | Includes |
 |---|---|---|
 | Brief reading and project program | free | the brief understood, the program and estimated areas; no full design |
+| First design of a new account | free | one full design |
 | Residential project (villa or house) | 99 | full design, PDF plans, AutoCAD DXF, 3D model, Arabic report, 2 edits |
 | Large project (apartment building, warehouse, clinics, offices, other) | 199 | the same outputs |
 | Extra edit | 19 | one edit after the included ones |
 | 5-project pack (contractors, real-estate marketers) | 399 | 5 projects (80 per project) |
 | Office subscription | 999 / month | 12 projects a month |
-| Launch offer | 49 | first project, for the first 500 users |
+| Launch offer (not open yet) | 49 | first project, for the first 500 users |
 
 ## Cost basis and guards
 
@@ -27,7 +28,8 @@ site charges nothing until the billing work below ships.
   from the workspace (owner 2026-11-30: a 26-room villa stopped at USD 10 before
   its independent review and report). ACS_DESIGNER_SESSION_BUDGET_CENTS may set
   less, never more than USD 20.
-- The free tier never starts a full design (the costly part).
+- Owner, 23 December 2026: one full design stays free for each new account, and the first ten
+  paying customers pay 99 for a residential project. The 49 launch offer waits until after them.
 - Payment before generation; a failed generation returns the project credit.
 - Payments on the website, not through app-store in-app purchase.
 - Prices are reviewed every 3 months: model costs are in USD.

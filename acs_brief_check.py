@@ -4337,11 +4337,16 @@ def _rect(room):
 
 
 def _levels_of(model):
-    """[(level number from the ground up, template)] of occupied storeys."""
+    """[(level number, template)] of occupied storeys, numbered as a brief says them: the ground
+    floor is 0, the first 1, and a basement below them is -1 (the deepest first). A basement
+    counted as 0 made every size stated for the ground floor «not drawn» (live 2026-12-23)."""
     levels = [l for l in model.get("levels") or [] if isinstance(l, dict) and l.get("kind") != "roof"
               and isinstance(l.get("template"), str)]
-    levels.sort(key=lambda l: l.get("index") if _num(l.get("index")) else 0)
-    return [(i, l["template"]) for i, l in enumerate(levels)]
+    below = {id(l) for l in levels if storey_kind(model, l) == "basement"}
+    if len(below) == len(levels):       # nothing above it: the only storeys there are
+        below = set()
+    levels.sort(key=lambda l: (id(l) not in below, l.get("index") if _num(l.get("index")) else 0))
+    return [(i - len(below), l["template"]) for i, l in enumerate(levels)]
 
 
 def _rooms(model, level=None):
