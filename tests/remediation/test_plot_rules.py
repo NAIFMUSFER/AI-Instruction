@@ -645,10 +645,14 @@ class Compatibility(unittest.TestCase):
         self.assertTrue(review['can_approve'])
         self.assertFalse(any(i['code'].startswith('PLOT_') for i in review['issues']))
         # B7: the building type's own notes (scope type_rules) are told apart from these.
-        told = codes(layout_notes(review))
+        # Its shared stair, ACS's first default (0.90 m flights), is measured since 2026-12-23.
+        stair = [a for a in layout_notes(review) if a['code'].startswith('STAIR_')]
+        self.assertEqual(sorted(a['code'] for a in stair), ['STAIR_MAIN_WIDTH', 'STAIR_ROOM_SHORT'])
+        plot = [a for a in layout_notes(review) if a not in stair]
+        told = codes(plot)
         self.assertTrue({'PLOT_OUTSIDE_ENVELOPE', 'PLOT_COVERAGE_EXCEEDED'} <= told, told)
         self.assertEqual(told - P.DEFAULT_CODES, set(), 'only what the plot decides, not the layout notes')
-        self.assertTrue(all(a['message'].startswith(P.DEFAULT_NOTE) for a in layout_notes(review)))
+        self.assertTrue(all(a['message'].startswith(P.DEFAULT_NOTE) for a in plot))
 
     def test_default_plot_check_blocks_only_a_setback_the_owner_stated(self):
         import acs_brief_reader as BRIEF

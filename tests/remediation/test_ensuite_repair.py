@@ -46,7 +46,7 @@ NOTE = ('صار «حمام الغرفة الرئيسية» خاصًّا بـ«غ
 
 
 # FE-1 (2026-12-08): what the draft's stair room holds against approval, before and after the step.
-STAIR = [('STAIR_ROOM_SHORT', None), ('STAIR_DOOR_ON_FLIGHT', None)]
+STAIR = [('STAIR_ROOM_SHORT', None)]
 
 
 def model():

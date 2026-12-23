@@ -749,9 +749,11 @@ def _openings(model: dict, rooms: list, runs: list, snap: _Snap, t: float, eleme
 # ---------------------------------------------------------------------------
 # Stairs and lifts
 # ---------------------------------------------------------------------------
-def _stairs(model: dict, level: dict, rooms: list, generic: list | None = None) -> tuple[list, list]:
+def _stairs(model: dict, level: dict, rooms: list, generic: list | None = None,
+            objects: dict | None = None) -> tuple[list, list]:
     """Stairs of the explicit U-stair contract. A stair object without a declared
-    ``form`` (the 3D's plain straight-run stair) is handed to ``generic``."""
+    ``form`` (the 3D's plain straight-run stair) is handed to ``generic``. ``objects``
+    (optional) receives (room, object) of each drawn item, by the item's id()."""
     import acs_stairs
     index = level["index"]
     found, skipped, seen = [], [], set()
@@ -842,6 +844,8 @@ def _stairs(model: dict, level: dict, rooms: list, generic: list | None = None) 
             "label_down": world(x2, start - entry / 2),
         }
         stairs.append(item)
+        if objects is not None:
+            objects[id(item)] = (room, obj)
     for items in footprints.values():
         roles = {i["role"] for i in items}
         for item in items:
@@ -972,6 +976,59 @@ def _entry_end(room: dict, along_x: bool, stair: dict) -> str:
     return ends[0]
 
 
+def _shared_stair(model: dict, room: dict) -> bool:
+    """A stair room several dwellings share, by the plan's own units and type
+    (acs_stairs.serves_several_dwellings: never the brief, so every sheet, export
+    and review of one plan draws one stair)."""
+    from acs_stairs import serves_several_dwellings
+    return serves_several_dwellings(model, room)
+
+
+def _stair_width_wanted(model: dict, room: dict, kind: str) -> float:
+    """The width an unstated flight and its landings are drawn for where the room has it."""
+    return float(STD.MAIN_STAIR_WIDTH_MIN_M["shared"]["value"] if _shared_stair(model, room)
+                 else STD.STAIR_COMFORT[kind]["flight_width_m"]["value"])
+
+
+def stair_steps(rise: float, kind: str, shared: bool) -> list:
+    """The (risers, tread) an unstated stair may be drawn with, most comfortable first:
+    STD.comfortable_stair, then the code limits (the shortest run). A stair several
+    dwellings share tries the steps of a common stair (the «general» row) between the
+    two, before the steeper ones the code keeps for inside one dwelling."""
+    code = STD.STAIR[kind]
+    rows = [STD.comfortable_stair(rise, kind)[::2]]
+    if shared and kind != "general":
+        rows.append(STD.comfortable_stair(rise, "general")[::2])
+    rows.append((max(2, int(math.ceil(rise / code["riser_max_m"]["value"] - 1e-9))), code["tread_min_m"]["value"]))
+    return rows
+
+
+def fit_room_stair(length: float, span: float, profiles: list, wanted: float, least: float) -> tuple:
+    """(risers, tread, flight width) of the U stair drawn in a room that states no flight
+    width. Architect's audit 2026-12-23: the flights took the room's whole width and the
+    floor landing what was left, so a 5.0 x 3.0 m villa stair had 1.45 m flights over a
+    0.98 m landing, and the review reported ACS's own drawing (STAIR_MAIN_WIDTH). The
+    flight is now at most half of what the steps leave of the room's length, so flight,
+    floor landing and half landing are as equal and as wide as the room allows, never
+    under the code width ``least``. The first steps that give ``wanted`` (or all the
+    room's width) are drawn; when none does, those that leave the widest."""
+    widest = (span - STAIR_ROOM_GAP_M) / 2
+    best = None
+    for risers, tread in profiles:
+        run = ((risers + 1) // 2 - 1) * tread
+        share = min((length - run) / 2, length * 0.4)
+        # A width the length limits is drawn to the centimetre below it.
+        width = widest if widest <= share + TOL / 2 else math.floor(share * 100 + 1e-6) / 100
+        width = min(widest, max(width, least))
+        mid = min(width, length * 0.4)
+        smallest = min(width, mid, length - mid - run)
+        if best is None or smallest > best[0] + TOL:
+            best = (smallest, (risers, tread, width))
+        if smallest >= min(wanted, widest) - TOL:
+            break
+    return best[1]
+
+
 def _room_stair(model: dict, level: dict, room: dict, clear: tuple, links: dict) -> tuple[dict | None, str | None]:
     """One U stair fitted in a stair room's clear rectangle, or (None, reason)."""
     stair = room.get("stair") if isinstance(room.get("stair"), dict) else {}
@@ -995,47 +1052,27 @@ def _room_stair(model: dict, level: dict, room: dict, clear: tuple, links: dict)
     kind = "dwelling" if _residential(model) else "general"
     defaults = []
     fw = _stated(stair, "flight_w", "flight_width_m", "flight_width")
-    if fw is None:
-        fw = (span - STAIR_ROOM_GAP_M) / 2
-        defaults.append("flight_width_m")
     fitted = []
-    if 2 * fw > span + TOL:
+    if fw is not None and 2 * fw > span + TOL:
         fw = span / 2
         fitted.append("flight_width_m")
-    gap = max(0.0, span - 2 * fw)
-    mid = min(fw, length * 0.4)
-    landing = length - mid
-    # Unstated risers and tread: a comfortable stair (STD.comfortable_stair) when
-    # it fits the room with its floor landing, else the code limits; only then is
-    # the tread fitted.
     stated_risers = stair.get("risers") if type(stair.get("risers")) is int and 2 <= stair["risers"] <= 80 else None
     stated_tread = _stated(stair, "tread_m", "tread")
-    comfort_risers, _, comfort_tread = STD.comfortable_stair(rise, kind)
-    code_risers = max(2, int(math.ceil(rise / STD.STAIR[kind]["riser_max_m"]["value"] - 1e-9)))
-    code_tread = STD.STAIR[kind]["tread_min_m"]["value"]
-    # The comfortable stair when it leaves the floor landing at its foot, else the
-    # code stair, the shorter run (FE-1: a comfortable stair that only just fitted
-    # left 0.28 m of floor where the code stair left 0.82 m). When neither does and
-    # the room states no flight, the flights, and so the half landing, are drawn
-    # narrower, never below the code width: ACS's own code-minimum stair
-    # (acs_stairs._default_profiles) fits a 4 x 4 m core that way.
-    comfort = (stated_risers or comfort_risers, stated_tread or comfort_tread)
-    code = (stated_risers or code_risers, stated_tread or code_tread)
-
-    def run(profile):
-        return (((profile[0] + 1) // 2) - 1) * profile[1]
-
-    if run(comfort) <= landing - STAIR_ROOM_FLOOR_LANDING_M + TOL:
-        risers, tread = comfort
+    profiles = [(stated_risers or r, stated_tread or t) for r, t in stair_steps(rise, kind, _shared_stair(model, room))]
+    if fw is None:
+        defaults.append("flight_width_m")
+        risers, tread, fw = fit_room_stair(length, span, profiles, _stair_width_wanted(model, room, kind),
+                                           STD.STAIR[kind]["width_min_m"]["value"])
+        mid = min(fw, length * 0.4)
     else:
-        risers, tread = code
-        narrow = min(fw, length - STAIR_ROOM_FLOOR_LANDING_M - run(code), length * 0.4)
-        if ("flight_width_m" in defaults and run(code) > landing - STAIR_ROOM_FLOOR_LANDING_M + TOL
-                and narrow >= STD.STAIR[kind]["width_min_m"]["value"] - TOL):
-            fw = narrow
-            gap = max(0.0, span - 2 * fw)
-            mid = min(fw, length * 0.4)
-            landing = length - mid
+        # A stated flight is drawn as stated: the comfortable steps when they leave the
+        # floor landing at the foot of the stair, else the code steps, the shorter run (FE-1).
+        mid = min(fw, length * 0.4)
+        risers, tread = profiles[0]
+        if ((risers + 1) // 2 - 1) * tread > length - mid - STAIR_ROOM_FLOOR_LANDING_M + TOL:
+            risers, tread = profiles[-1]
+    gap = max(0.0, span - 2 * fw)
+    landing = length - mid
     if stated_risers is None:
         defaults.append("risers")
     if stated_tread is None:
@@ -1200,9 +1237,59 @@ def _more_stairs(model: dict, level: dict, rooms: list, generic: list, clear_of,
     return items, skipped
 
 
+def _contract_stairs(level: dict, rooms: list, contract: list, objects: dict, clear_of) -> list:
+    """[(room, item)]: the explicit U stairs (``_stairs``) of one storey, one entry for each
+    of its stair rooms, measured as ``_room_stair`` measures its own: the flight that
+    leaves the storey, else the one that arrives on it. Architect's audit 2026-12-23:
+    these were left out of ``drawn_room_stairs``, so the review said nothing of the
+    1.0 m stair several flats share."""
+    out = []
+    for room in rooms:
+        if str(room.get("role") or "").lower() not in STAIR_ROLES:
+            continue
+        x, z, w, d = room["rect"]
+        here = [s for s in contract if s["role"] in ("up", "down")
+                and x < s["landing_center"][0] < x + w and z < s["landing_center"][1] < z + d]
+        up = next((s for s in here if s["role"] == "up"), None)
+        down = next((s for s in here if s["role"] == "down"), None)
+        drawn = up or down
+        host, obj = objects.get(id(drawn), (None, None))
+        if obj is None:
+            continue
+        s, turns = obj["stair"], int(obj["rot"] / 90) % 4
+        fw, tread, entry, mid = (float(s[k]) for k in ("flight_width_m", "tread_m", "entry_landing_m", "mid_landing_m"))
+        x0, z0, x1, z1 = clear = clear_of(room)
+        along_x, end = turns % 2 == 1, "NESW"[turns]
+        length, span = (x1 - x0, z1 - z0) if along_x else (z1 - z0, x1 - x0)
+        # The floor before the first riser: the entry strip, and any floor behind it.
+        centre = host["rect"][0] + obj["x"] if along_x else host["rect"][1] + obj["z"]
+        near = {"N": centre - z0, "S": z1 - centre, "W": centre - x0, "E": x1 - centre}[end] - obj["d"] / 2
+        run = (s["risers_per_flight"] - 1) * tread
+        a0 = near + entry
+        out.append((room, {
+            "object_id": obj.get("id"), "room_id": room.get("id"), "basis": "STAIR_CONTRACT", "own": drawn["own"],
+            "role": "both" if up and down else drawn["role"], "core_id": room.get("core_id"),
+            "risers_total": 2 * s["risers_per_flight"], "risers_per_flight": s["risers_per_flight"],
+            "tread_m": _q(tread), "riser_m": drawn["riser_m"], "flight_width_m": _q(fw),
+            "rise_m": _q(s["target_elevation_m"] - s["source_elevation_m"]), "floor_landing_end": end,
+            "stated": ["risers"], "drafting_defaults": [], "fitted": [],
+            # ACS wrote this stair itself (acs_stairs.with_default_stairs).
+            "default": obj["stair_provenance"].get("source") == "system_default"
+            if isinstance(obj.get("stair_provenance"), dict) else False,
+            "connects": {"above": objects[id(up)][1]["stair"]["target_level_index"] if up else None,
+                         "below": objects[id(down)][1]["stair"]["source_level_index"] if down else None},
+            # ``turned``: along x the contract turns its flights with the stair, so its
+            # flight up is on the other long side from _room_stair's.
+            "frame": {"along_x": along_x, "end": end, "clear": [_q(v) for v in clear], "length": _q(length),
+                      "span": _q(span), "a0": _q(a0), "b0": _q(a0), "landing": _q(a0 + run), "mid": _q(mid),
+                      "t1": s["risers_per_flight"] - 1, "t2": s["risers_per_flight"] - 1, "gap": _q(float(s["gap_m"])),
+                      "turned": along_x}}))
+    return out
+
+
 def drawn_room_stairs(model: dict) -> list:
-    """The U stair the sheets draw in each stair room (``_more_stairs``), storey by
-    storey: (level, room, item or None, reason). The same clear rectangle (half a
+    """The U stair the sheets draw in each stair room (an explicit stair, else the one of
+    ``_more_stairs``), storey by storey: (level, room, item or None, reason). The same clear rectangle (half a
     wall off each walled edge), floor links and fitting as ``level_drafting``, so
     the review checks the stair the owner is shown (FE-1, 2026-12-08: a stair
     room whose flights left no floor landing, and whose door opened onto the
@@ -1242,9 +1329,11 @@ def drawn_room_stairs(model: dict) -> list:
             return (x + half * present["W"], z + half * present["N"],
                     x + w - half * present["E"], z + d - half * present["S"])
 
-        contract, _ = _stairs(model, level, rooms, [])
+        objects = {}
+        contract, _ = _stairs(model, level, rooms, [], objects)
         more, skipped = _more_stairs(model, level, rooms, [], clear_of, contract)
         by_id = {r.get("id"): r for r in rooms}
+        out += [(level, room, item, None) for room, item in _contract_stairs(level, rooms, contract, objects, clear_of)]
         out += [(level, by_id.get(item["room_id"]), item, None) for item in more]
         out += [(level, by_id.get(s["room_id"]), None, s["reason"]) for s in skipped if s.get("object_id") is None]
     return out

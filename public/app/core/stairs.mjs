@@ -207,14 +207,30 @@ const STAIR_RESIDENTIAL_WORDS=new Set(['residential','residence','residences','v
 const STAIR_DEFAULT={dwelling:{comfortRiser:.17,comfortWidth:1.0,riserMax:.196,treadMin:.254,widthMin:.914},
   general:{comfortRiser:.178,comfortWidth:1.2,riserMax:.178,treadMin:.279,widthMin:1.118}};
 const STAIR_CODE_MIN_ENTRY=.85;   // acs_stairs.CODE_MIN_ENTRY_M
-function stairResidentialType(kind){return (String(kind??'').toLowerCase().match(/\p{L}+/gu)||[]).some(word=>STAIR_RESIDENTIAL_WORDS.has(word));}
-function defaultStairProfiles(h,model){
+// A stair several dwellings share: acs_drafting_standards.APARTMENT_TYPE_WORDS and MAIN_STAIR_WIDTH_MIN_M.
+const STAIR_APARTMENT_WORDS=new Set(['apartment','apartments','flat','flats','شقة','شقق','عمارة','عمائر']),STAIR_SHARED_WIDTH=1.2;
+const stairTypeNames=(kind,words)=>(String(kind??'').toLowerCase().match(/\p{L}+/gu)||[]).some(word=>words.has(word));
+const stairBuildingType=model=>stairDict(model.meta)&&Object.hasOwn(model.meta,'type')?model.meta.type:'residential';
+// The twin of acs_stairs.serves_several_dwellings.
+function stairServesSeveral(model,room){
+  const kind=stairBuildingType(model),unit=r=>stairDict(r)&&typeof r.unit_id==='string'&&r.unit_id;
+  if(!stairTypeNames(kind,STAIR_RESIDENTIAL_WORDS)||unit(room))return false;
+  const used=new Set(model.levels.filter(l=>l.kind!=='roof').map(l=>l.template));
+  const units=new Set(Object.entries(model.floors).filter(([key])=>used.has(key)).flatMap(([,floor])=>floor.rooms.map(unit).filter(Boolean)));
+  return units.size>1||stairTypeNames(kind,STAIR_APARTMENT_WORDS);
+}
+function defaultStairProfiles(h,model,room){
   if(!stairNumber(h)||h<=0)return [];
-  const kind=stairResidentialType(stairDict(model.meta)&&Object.hasOwn(model.meta,'type')?model.meta.type:'residential')?'dwelling':'general',v=STAIR_DEFAULT[kind];
-  const flights=Math.max(1,Math.ceil(h/(2*v.comfortRiser)-1e-9)),riser=h/Math.max(2,flights*2);
-  let tread=Math.floor((.62-2*riser)*200+.5)/200;tread=Math.max(Math.min(.3,Math.max(.28,tread)),v.treadMin);
+  const kind=stairTypeNames(stairBuildingType(model),STAIR_RESIDENTIAL_WORDS)?'dwelling':'general',v=STAIR_DEFAULT[kind];
+  const comfortable=row=>{
+    const flights=Math.max(1,Math.ceil(h/(2*row.comfortRiser)-1e-9)),riser=h/Math.max(2,flights*2);
+    const tread=Math.floor((.62-2*riser)*200+.5)/200;
+    return [Math.max(2,flights*2)/2|0,Math.max(Math.min(.3,Math.max(.28,tread)),row.treadMin)];
+  };
   const n=Math.max(2,Math.ceil(h/(2*v.riserMax)-1e-9));
-  return [[Math.max(2,flights*2)/2|0,tread,v.comfortWidth,v.comfortWidth,v.comfortWidth],[n,v.treadMin,v.widthMin,STAIR_CODE_MIN_ENTRY,v.widthMin]];
+  const rows=kind==='dwelling'&&stairServesSeveral(model,room)
+    ?[[v,STAIR_SHARED_WIDTH],[STAIR_DEFAULT.general,STAIR_SHARED_WIDTH],[v,v.comfortWidth]]:[[v,v.comfortWidth]];
+  return [...rows.map(([row,w])=>[...comfortable(row),w,w,w]),[n,v.treadMin,v.widthMin,STAIR_CODE_MIN_ENTRY,v.widthMin]];
 }
 function defaultStair(model,core,level,elev,room,target,targetElev,profile){
   const rc=room.rect,wall=model.wall_t;
@@ -266,8 +282,9 @@ function withDefaultStairs(model){
     const proposed=[];
     if(!code)for(let i=0;i<chain.length-1;i++){
       const [level,elev,room]=chain[i],[target,targetElev]=chain[i+1];let obj=null;
-      // A comfortable stair when it fits its core, else the code-minimum one (review 2026-12-01 #6).
-      for(const profile of defaultStairProfiles(targetElev-elev,model)){
+      // A comfortable stair (1.2 m wide first when several dwellings share it) when it fits
+      // its core, else the code-minimum one (review 2026-12-01 #6).
+      for(const profile of defaultStairProfiles(targetElev-elev,model,room)){
         [obj,code]=defaultStair(model,core,level,elev,room,target,targetElev,profile);
         if(obj)break;
       }

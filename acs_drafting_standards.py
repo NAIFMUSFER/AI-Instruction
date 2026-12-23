@@ -350,6 +350,10 @@ RESIDENTIAL_TYPE_WORDS = frozenset({
     "سكني", "سكنية", "فيلا", "شقة", "شقق", "عمارة", "منزل", "بيت"})
 
 
+# A building type that names flats: its common stair serves several dwellings.
+APARTMENT_TYPE_WORDS = frozenset({"apartment", "apartments", "flat", "flats", "شقة", "شقق", "عمارة", "عمائر"})
+
+
 def residential_type(kind) -> bool:
     """True when a building type names a dwelling, word by word (never inside a word)."""
     words = re.findall(r"[^\W\d_]+", str(kind or "").lower())

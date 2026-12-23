@@ -21,6 +21,17 @@ for(const [id,change]of [
  ['office-core',m=>{m.meta={type:'office'};m.floors.core.rooms[0].rect=[0,0,3,6];m.floors.core.rooms[0].doors[0].offset=1.5;}],
  ['arabic-villa-type',m=>m.meta={type:'فيلا'}],
  ['null-type',m=>m.meta={type:null}],
+ // A stair several dwellings share starts from 1.20 m flights and landings (architect's audit 2026-12-23).
+ ['shared-by-type',m=>m.meta={type:'apartments'}],
+ ['shared-long-core',m=>{m.meta={type:'apartments'};m.floors.core.rooms[0].rect=[0,0,5,5.4];}],
+ ['shared-by-arabic-type',m=>m.meta={type:'عمارة سكنية'}],
+ ['shared-by-units',m=>m.floors.core.rooms.push({id:'a',role:'living',unit_id:'a',rect:[5,0,4,5]},{id:'b',role:'living',unit_id:'b',rect:[9,0,4,5]})],
+ ['one-unit',m=>m.floors.core.rooms.push({id:'a',role:'living',unit_id:'a',rect:[5,0,4,5]})],
+ ['shared-core-too-narrow',m=>{m.meta={type:'apartments'};m.floors.core.rooms[0].rect=[0,0,2.6,5];m.floors.core.rooms[0].doors[0].offset=1.3;}],
+ ['shared-core-code-minimum',m=>{m.meta={type:'apartments'};m.floors.core.rooms[0].rect=[0,0,2.4,4.2];m.floors.core.rooms[0].doors[0].offset=1.2;}],
+ ['a-flats-own-stair',m=>{m.meta={type:'apartments'};m.floors.core.rooms[0].unit_id='a';}],
+ ['a-roofs-unit',m=>{m.floors.core.rooms.push({id:'a',role:'living',unit_id:'a',rect:[5,0,4,5]});m.floors.roof={rooms:[{id:'deck',unit_id:'b',rect:[0,0,4,4]}]};m.levels.push({index:2,template:'roof',kind:'roof',elevation:6.4});}],
+ ['warehouse-units',m=>{m.meta={type:'warehouse'};m.floors.core.rooms.push({id:'a',role:'office',unit_id:'a',rect:[5,0,4,5]},{id:'b',role:'office',unit_id:'b',rect:[9,0,4,5]});}],
  ['rise-3.6',m=>m.floor_height=3.6],
  ['rise-2.4',m=>m.floor_height=2.4],
  ['unknown-elevation',m=>delete m.floor_height],
@@ -113,6 +124,12 @@ for(const [i,c]of cases.entries()){
 }
 // Independent oracles prevent a matching bug in the two implementations from
 // being promoted to a capability: these conditions must refuse or preserve data.
+const widths=Object.fromEntries(cases.map((c,i)=>[c.id,expected[i]])),drawnWidths=id=>{const s=stairConnections(widths[id].value[0])[0].object.stair;return [s.flight_width_m,s.entry_landing_m,s.mid_landing_m];};
+for(const id of ['shared-by-type','shared-by-arabic-type','shared-by-units'])assert.deepEqual(drawnWidths(id),[1.2,1.2,1.2],id+' takes the shared stair\'s planning width');
+for(const id of ['edge-N','one-unit','shared-core-too-narrow','a-flats-own-stair','a-roofs-unit'])assert.equal(drawnWidths(id)[0],1,id+' keeps the 1.0 m stair');
+const risers=id=>stairConnections(widths[id].value[0])[0].object.stair.risers_per_flight;
+assert.deepEqual([risers('shared-long-core'),drawnWidths('shared-long-core')[0],risers('shared-by-type')],[10,1.2,9],'a dwelling\'s steps where they fit, else the common stair\'s, at 1.2 m');
+assert.equal(drawnWidths('shared-core-code-minimum')[0],.914,'never under the code width');
 const falseRoof=clone(physical);falseRoof.levels[0].kind='roof';assert.throws(()=>stairConnections(falseRoof),/STAIR_ROOF_ACCESS_UNSUPPORTED/);
 const collision=model();collision.floors.core.rooms[0].furniture=[{id:'stairs_vertical_0_1'}];const collisionOut=withDefaultStairs(collision)[0];assert.equal(stairConnections(collisionOut)[0].source_object_id,'stairs_vertical_0_1_2');
 const forged=model();forged.meta={acs_stairs:{schema:'acs.stairs/1',source:'system_default',generated_connections:999,physical_traversal:'VERIFIED',unsupported:[]}};assert.equal(withDefaultStairs(forged)[2],'STAIR_REPORT_INVALID');assert.throws(()=>validateStairReport(forged),/STAIR_REPORT_INVALID/);
