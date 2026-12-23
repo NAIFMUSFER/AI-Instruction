@@ -1,8 +1,9 @@
 """First-party journey events (review finding 22): POST /v1/events.
 
 Where people leave the way from a brief to a saved design, in our own database
-and no third party's. Five fixed steps (public/app/core/journey.mjs sends them):
+and no third party's. Six fixed steps (public/app/core/journey.mjs sends them):
 
+  visited         the page stayed in view for three seconds, once a page load
   brief_started   the first character typed or file attached in the brief
   preview_shown   the first plan/3D of the visitor's own design, or the
                   workspace's first drawing, on a page load
@@ -36,7 +37,8 @@ The write: the server holds no service key (acs_admin), so it calls
 public.acs_journey_record with the publishable key and its own write key
 (ACS_JOURNEY_WRITE_KEY, 32-256 characters); the database stores rows only when
 the key's SHA-256 matches its one row of acs_private.acs_journey_writer
-(supabase/migrations/20261208120000_acs_journey_events.sql). A failed write is
+(supabase/migrations/20261208120000_acs_journey_events.sql, and
+20261223190000_acs_visit_measure.sql for "visited"). A failed write is
 logged once, at warning level, when the state changes, with its code and never
 the payload; the owner's admin page shows the state (status()).
 """
@@ -57,7 +59,7 @@ import uuid
 import acs_ingress as INGRESS
 import acs_request_admission as ADMISSION
 
-EVENTS = ("brief_started", "preview_shown", "plan_drawn", "saved", "failed")
+EVENTS = ("visited", "brief_started", "preview_shown", "plan_drawn", "saved", "failed")
 SURFACES = ("visitor", "workspace")
 KINDS = {"plan_drawn": ("quick", "designer"), "saved": ("save", "approve")}
 MAX_BODY = 8 * 1024
@@ -85,7 +87,7 @@ def _uuid(value):
 
 
 def clean_event(item):
-    """One event as stored, or None when it is not one of the five steps."""
+    """One event as stored, or None when it is not one of the fixed steps."""
     if not isinstance(item, dict):
         return None
     event, surface = item.get("event"), item.get("surface")

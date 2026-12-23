@@ -1,7 +1,8 @@
 // First-party journey events (review finding 22): where people leave the way from a
 // brief to a saved design, recorded in ACS's own database and no third party's
-// (acs_journey.py, POST /v1/events). Five fixed steps, each with its surface
+// (acs_journey.py, POST /v1/events). Six fixed steps, each with its surface
 // (visitor | workspace):
+//   visited         the page stayed in view for three seconds (once a load)
 //   brief_started   the first character typed or file attached in the brief (once a load)
 //   preview_shown   the first plan/3D of the visitor's own design, or the workspace's
 //                   first drawing (once a load)
@@ -15,16 +16,18 @@
 // origin sends, to the API origin the workspace already calls (CSP connect-src).
 // Events wait up to 2 s and leave together, by sendBeacon (fetch with keepalive when
 // it is refused, or with the workspace's token). journey() never throws and never waits.
-export const JOURNEY_EVENTS=Object.freeze(['brief_started','preview_shown','plan_drawn','saved','failed']);
+export const JOURNEY_EVENTS=Object.freeze(['visited','brief_started','preview_shown','plan_drawn','saved','failed']);
 export const JOURNEY_SURFACES=Object.freeze(['visitor','workspace']);
 export const JOURNEY_KINDS=Object.freeze({plan_drawn:Object.freeze(['quick','designer']),saved:Object.freeze(['save','approve'])});
 export const ANON_KEY='acs_journey_anon_v1';
 export const ANON_DAYS=30;
+export const OURS_KEY='acs_journey_ours_v1';   // set by the owner's page: this browser is ours, not a visitor's
+export const VISIT_MS=3000;
 export const BATCH_MS=2000;
 export const MAX_BATCH=20;
 export const SAME_PER_LOAD=3;      // one load sends the same event at most this often
 export const PER_LOAD=200;         // and at most this many in all
-const ONCE=new Set(['brief_started','preview_shown']);
+const ONCE=new Set(['visited','brief_started','preview_shown']);
 const CODE=/^[A-Z][A-Z0-9_]{1,63}$/;
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const DAY_MS=864e5;
@@ -44,8 +47,10 @@ export function createJourney(env={}){
   const once=new Set(),same=new Map();
   const call=(name,...args)=>{try{return typeof env[name]==='function'?env[name](...args):undefined;}catch(e){return undefined;}};
   // Do Not Track, Global Privacy Control, or a browser driven by automation
-  // (navigator.webdriver: test runs and QA bots are not people's journeys).
+  // (navigator.webdriver: test runs and QA bots are not people's journeys), or a
+  // browser that opened the owner's page (OURS_KEY).
   function quiet(){
+    try{if(call('storage')?.getItem(OURS_KEY)==='1')return true;}catch(e){}
     try{const n=env.navigator;return !!n&&(n.doNotTrack==='1'||n.globalPrivacyControl===true||n.webdriver===true);}catch(e){return true;}
   }
   function fresh(){
@@ -124,6 +129,18 @@ export function createJourney(env={}){
   return {journey,flush,pending:()=>queue.map(item=>({...item})),anonId};
 }
 
+// An open closed at once, a tab opened behind another or a link's preview is not a visit.
+export function watchVisit({page,send,setTimeout,clearTimeout}){
+  let timer=null;
+  const check=()=>{
+    const seen=page.visibilityState==='visible';
+    if(seen&&timer===null)timer=setTimeout(()=>{page.removeEventListener('visibilitychange',check);send();},VISIT_MS);
+    else if(!seen&&timer!==null){clearTimeout(timer);timer=null;}
+  };
+  page.addEventListener('visibilitychange',check);
+  check();
+}
+
 // The browser's own ways, read when used. Only the site's official origin sends, to
 // the API origin it calls (boot/api-base.js), never a manual override's.
 function browserEnv(){
@@ -157,6 +174,10 @@ function browserEnv(){
 }
 let shared=null;
 try{const env=browserEnv();shared=env?createJourney(env):null;}catch(e){shared=null;}
+if(shared)try{
+  watchVisit({page:document,setTimeout:(fn,ms)=>setTimeout(fn,ms),clearTimeout:t=>clearTimeout(t),
+    send:()=>journey('visited',{surface:window.ACS_AUTH?.loadSession?.()?'workspace':'visitor'})});
+}catch(e){}
 
 export function journey(event,fields){
   try{return shared?shared.journey(event,fields):false;}catch(e){return false;}
