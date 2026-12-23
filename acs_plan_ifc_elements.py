@@ -263,12 +263,14 @@ def _sides(rooms: list, axis: str, fixed: float, mid: float) -> set:
     return sides
 
 
-def _host(walls: list, axis: str, fixed: float, mid: float):
-    for k, wall in enumerate(walls):
-        if (wall["axis"] == axis and abs(wall["fixed"] - fixed) <= TOL
-                and wall["span"][0] - TOL <= mid <= wall["span"][1] + TOL):
-            return k
-    return None
+def _host(walls: list, axis: str, fixed: float, mid: float, bottom: float, top: float):
+    """The wall an opening stands in: on its line and, of two one above the other, at its height."""
+    found = [k for k, wall in enumerate(walls)
+             if wall["axis"] == axis and abs(wall["fixed"] - fixed) <= TOL
+             and wall["span"][0] - TOL <= mid <= wall["span"][1] + TOL]
+    level = [k for k in found if walls[k]["base"] < top - TOL and walls[k]["base"] + walls[k]["height"] > bottom + TOL]
+    # No wall at its height: the ground one as before, never a wall that starts above the opening.
+    return next(iter(level or [k for k in found if walls[k]["base"] < top - TOL]), None)
 
 
 # ---------------------------------------------------------------------------
@@ -476,7 +478,8 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
         shape_walls, shape_openings, joints = _shape_walls(model, rooms, t, offsets, default_h)
         if joints:
             _meet_joints(walls, joints)
-        walls += shape_walls
+        # An open hall's wall above the lower rooms beside it is a wall of its own.
+        walls += shape_walls + _walls(el["upper_walls"], rooms, t)
         for k, wall in enumerate(walls):
             wall["id"] = "%s.wall_%d" % (lid, k + 1)
         openings, unhosted = [], []
@@ -492,10 +495,10 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
                     losses.append(_loss("PROPERTY_LOSS", "WARNING", oid,
                                         "%s %s has no stated height or sill; it is not exported" % (kind, extra["id"])))
                     continue
-                host = _host(walls, o["axis"], o["fixed"], (o["a"] + o["b"]) / 2)
+                base = offsets.get(extra["room"], 0.0) + (extra["sill"] or 0.0)
+                host = _host(walls, o["axis"], o["fixed"], (o["a"] + o["b"]) / 2, base, base + extra["height"])
                 if host is None:
                     unhosted.append(oid)
-                base = offsets.get(extra["room"], 0.0) + (extra["sill"] or 0.0)
                 openings.append({"id": oid, "kind": kind, "axis": o["axis"], "fixed": o["fixed"], "a": o["a"],
                                  "b": o["b"], "width": o["width"], "height": _q(extra["height"]), "base": _q(base),
                                  "host": None if host is None else walls[host]["id"],

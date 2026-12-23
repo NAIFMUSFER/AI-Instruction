@@ -295,6 +295,12 @@ def _subtract(u0: float, u1: float, blocks: list) -> list:
     return [(a, b) for a, b in out if b - a > TOL]
 
 
+# A hall's wall above a lower neighbour: no strip under 35 cm, and the floor between two
+# storeys (a slab and what hangs under it) is no opening.
+UPPER_WALL_MIN_M = 0.35
+STOREY_GAP_M = 1.0
+
+
 def _envelope_pieces(model: dict, level: dict, rooms: list, pieces: list, snap: _Snap,
                      offsets: dict | None = None) -> list[dict]:
     """Wall pieces on the building outline where no declared wall stands."""
@@ -335,6 +341,90 @@ def _envelope_pieces(model: dict, level: dict, rooms: list, pieces: list, snap: 
                     out.append({"category": category, "axis": axis, "fixed": fixed,
                                 "u0": snap(axis, s0), "u1": snap(axis, s1), "base": base, "top": base + height,
                                 "room": room.get("id"), "edge": edge, "basis": "ENVELOPE_OF_OPEN_PLAN"})
+    return out
+
+
+def upper_wall_pieces(model: dict, level: dict, rooms: list, offsets: dict | None = None) -> list[dict]:
+    """The outside wall of an open-plan hall above the lower rooms that stand along it.
+
+    The outline (_envelope_pieces) gives way to a neighbour across the edge, whose own
+    wall stands there. Where that neighbour ends lower (offices, a cold room beside a
+    10 m hall) the hall's wall goes on from the neighbour's roof to the hall's top; it
+    stood open there until 2026-12-23. No plan cut passes it, so no sheet draws it: the
+    3D and the IFC build it. Twin of ``upperWalls`` in public/app/core/room-dimensions.mjs."""
+    if level.get("kind") == "roof":
+        return []
+    from acs_geometry_contract import level_elevation, wall_edges
+    industrial = str((model.get("meta") or {}).get("type", "residential")).lower() in INDUSTRIAL_TYPES
+    default_h = model.get("wall_h") if _num(model.get("wall_h")) else 3.0
+    fh = model.get("floor_height") if _num(model.get("floor_height")) else 3.2
+    inside = [r for r in rooms if not open_air(r)]
+    halls = [r for r in inside if not isinstance(r.get("walls"), list) and not wall_edges(r, industrial)]
+    if not halls:
+        return []
+    floor_y = level_elevation(level, fh)
+    base_of = lambda room: (offsets or {}).get(id(room), 0.0)
+    storeys, decks = [], []                      # (rect, bottom, top) and (rect, height), above this level
+    for other in model.get("levels") or []:
+        if other is level or not isinstance(other, dict) or other.get("index") == level.get("index"):
+            continue
+        at = level_elevation(other, fh) - floor_y
+        for room in ((model.get("floors") or {}).get(other.get("template")) or {}).get("rooms") or []:
+            rect = room.get("rect") if isinstance(room, dict) else None
+            if not isinstance(rect, list) or len(rect) != 4 or not all(_num(v) for v in rect) or min(rect[2:]) <= 0:
+                continue
+            if other.get("kind") == "roof":
+                decks.append((rect, at))
+            elif not open_air(room):
+                storeys.append((rect, at, at + _room_height(room, default_h)))
+    out = []
+    for room in halls:
+        low = base_of(room)
+        high = low + _room_height(room, default_h)
+        for edge in EDGES:
+            axis, fixed, u0, u1 = _edge_line(edge, room["rect"])
+            def beside(rect):
+                span = _outside_covered(edge, fixed, rect)
+                if span is None:
+                    return None
+                span = (max(u0, span[0]), min(u1, span[1]))
+                return span if span[1] - span[0] > TOL else None
+            near = [(beside(o["rect"]), base_of(o) + _room_height(o, default_h)) for o in inside if o is not room]
+            near = [(span, top) for span, top in near if span]
+            if not any(top < high - UPPER_WALL_MIN_M for _, top in near):
+                continue
+            over = [(beside(rect), bottom, top) for rect, bottom, top in storeys if bottom < high and top > low]
+            over = sorted(((span, bottom, top) for span, bottom, top in over if span), key=lambda row: row[1:])
+            roofs = [(beside(rect), at) for rect, at in decks if low < at < high]
+            roofs = [(span, at) for span, at in roofs if span]
+            cuts = sorted({_q(v) for span, *_ in near + over + roofs for v in span})
+            made = []
+            for a, b in zip(cuts, cuts[1:]):
+                mid = (a + b) / 2
+                if b - a <= TOL:
+                    continue
+                here = [top for span, top in near if span[0] < mid < span[1]]
+                if not here:
+                    continue                     # the outline already walls the whole height
+                gaps, at = [], max(here)
+                for span, bottom, top in over:
+                    if span[0] < mid < span[1]:
+                        if bottom - at > STOREY_GAP_M:
+                            gaps.append((at, bottom))
+                        at = max(at, top)
+                deck = [h for span, h in roofs if span[0] < mid < span[1] and at - TOL <= h <= at + STOREY_GAP_M]
+                at = max(deck, default=at)
+                if high - at > UPPER_WALL_MIN_M:
+                    gaps.append((at, high))
+                for base, top in gaps:
+                    base, top = _q(base), _q(top)
+                    last = next((p for p in made if (p["base"], p["top"]) == (base, top) and abs(p["u1"] - a) <= TOL), None)
+                    if last:
+                        last["u1"] = b
+                    else:
+                        made.append({"category": "cut", "axis": axis, "fixed": fixed, "u0": a, "u1": b, "base": base,
+                                     "top": top, "room": room.get("id"), "edge": edge, "basis": "ENVELOPE_OF_OPEN_PLAN"})
+            out.extend(made)
     return out
 
 
@@ -1721,7 +1811,7 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
     geometry["elements"] = {
         "elevation_m": _q(elevation), "wall_pieces": pieces + envelope,
         "floor_offsets": {room.get("id"): _q(offsets[id(room)]) for room in rooms if offsets.get(id(room))},
-        "envelope_pieces": len(envelope),
+        "envelope_pieces": len(envelope), "upper_walls": upper_wall_pieces(model, level, rooms, offsets),
         "openings": {k: opening_extras.get(k, []) for k in ("doors", "windows", "docks")},
     }
     return geometry

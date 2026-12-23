@@ -31,6 +31,9 @@ _EPS = 1e-6
 # (+7.15 m over its cold room's walls, +7.20 m over the office). Roof heights less than
 # ROOF_JOIN_M apart are one roof surface with a small step, so one roof storey.
 ROOF_JOIN_M = 0.3
+# A room of the top storey has a roof of its own where its walls end this far below the highest.
+ROOF_STEP_M = 1.5
+LOW_ROOM_M = 2.1
 # Live 2026-12-07: a court or light well inside the building (acs_validate.COURT_ROLES) is
 # open to the sky, so no roof deck covers it; the decks around it carry the parapet on
 # their edges over it. Twin of roof.mjs COURT_ROLES.
@@ -181,6 +184,8 @@ def add_flat_roof_level(model, parapet_h=DEFAULT_PARAPET_H):
         raise ValueError("ROOF_TOP_LEVEL_HAS_NO_ROOMS")
 
     top_wall = max(_positive_height(r.get("wall_h", wall_h)) for r, _ in top_rooms)
+    low = _well_below(top_rooms, wall_h, top_wall)
+    top_rooms = [(r, rc) for r, rc in top_rooms if id(r) not in low]
     # The roof slab follows the building's own storey convention when that clears
     # the top walls; otherwise it sits directly on them (slab is 0.15 m thick and
     # hangs below its level elevation, exactly like every floor slab).
@@ -202,6 +207,11 @@ def add_flat_roof_level(model, parapet_h=DEFAULT_PARAPET_H):
     # the storeys rise with their index and so do the roofs, each among themselves
     # (acs_arch); until 2026-12-23 such a room stood open to the sky.
     lower = _uncovered(occupied, floors, top, wall_h, floor_height)
+    # A one-storey warehouse: its guard house and its offices stood under the 10 m hall's
+    # roof, metres above their own walls. They are roofed at their own height too.
+    for room, rc in low.values():
+        lower.setdefault(round(_elevation(top, floor_height) + _positive_height(room.get("wall_h", wall_h)) + 0.15, 6),
+                         []).append((room, rc))
     # Heights less than ROOF_JOIN_M apart are one roof level, at the highest of them
     # (_roof_groups): the main roof takes a lower room's deck a few centimetres from it.
     groups = _roof_groups(roof_elevation, lower)
@@ -210,7 +220,8 @@ def add_flat_roof_level(model, parapet_h=DEFAULT_PARAPET_H):
     deck_rooms = top_rooms + groups[main_at][1]
     rects = [rc for _, rc in deck_rooms]
     used = set()
-    roof_rooms, gaps, parapet_m = _decks(deck_rooms, parapet_h, used)
+    standing = lambda at: _standing(occupied, floors, at, wall_h, floor_height)
+    roof_rooms, gaps, parapet_m = _decks(deck_rooms, parapet_h, used, standing(roof_elevation))
     roof_index = roof_index + main_at
     floors[template] = {"rooms": roof_rooms}
     roof_levels = [{"index": roof_index, "template": template,
@@ -225,9 +236,7 @@ def add_flat_roof_level(model, parapet_h=DEFAULT_PARAPET_H):
             n += 1
         name = "roof_%d" % n
         index = roof_index - main_at + position
-        standing = _standing(occupied, floors, elevation, wall_h, floor_height) \
-            if elevation <= _elevation(top, floor_height) + _EPS else ()
-        decks, more_gaps, more_m = _decks(rows, parapet_h, used, standing)
+        decks, more_gaps, more_m = _decks(rows, parapet_h, used, standing(elevation))
         floors[name] = {"rooms": decks}
         roof_levels.append({"index": index, "template": name, "kind": "roof", "auto": True,
                             "name": "السطح", "elevation": elevation})
@@ -257,6 +266,27 @@ def _overlaps(a, b):
         min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1]) > _EPS
 
 
+def _under_taller(room, rc, rooms, wall_h):
+    """True for a room that stands within a taller one of its own storey (an office box on
+    the hall's floor): the hall's roof is over it."""
+    height = _positive_height(room.get("wall_h", wall_h))
+    return any(other is not room and orc is not None and _overlaps(rc, orc)
+               and _positive_height(other.get("wall_h", wall_h)) > height + ROOF_JOIN_M for other, orc in rooms)
+
+
+def _well_below(rooms, wall_h, top_wall):
+    """{id: (room, rect)}: the top storey's indoor rooms whose walls end far below its highest
+    ones. A few decimetres are a lower ceiling under the one roof, and walls under a door's
+    height are a rail or a counter."""
+    out = {}
+    for room, rc in rooms:
+        height = _positive_height(room.get("wall_h", wall_h))
+        if LOW_ROOM_M <= height <= top_wall - ROOF_STEP_M + _EPS and not open_air(room) \
+                and not _under_taller(room, rc, rooms, wall_h):
+            out[id(room)] = (room, rc)
+    return out
+
+
 def _uncovered(occupied, floors, top, wall_h, floor_height):
     """{roof elevation: [(room, rect)]}: the rooms of the storeys below the top one
     that no room of any higher storey covers, at the height of a roof on their own walls:
@@ -273,7 +303,8 @@ def _uncovered(occupied, floors, top, wall_h, floor_height):
             continue
         above = [rc for other, e, others in rows if e > elevation + _EPS for _, rc in others if rc is not None]
         for room, rc in rooms:
-            if rc is None or _court(room) or any(_overlaps(rc, other) for other in above):
+            if rc is None or _court(room) or any(_overlaps(rc, other) for other in above) \
+                    or _under_taller(room, rc, rooms, wall_h):
                 continue
             room_top = _positive_height(room.get("wall_h", wall_h))
             at = round(elevation + room_top + 0.15, 6)

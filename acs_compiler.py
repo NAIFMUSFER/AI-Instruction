@@ -1873,6 +1873,7 @@ def level_plan_parity(data, level, industrial):
     not_built += [{"room_id": s["room_id"], "reason": "STAIR_ROOM_CONNECTS_NO_FLOOR"}
                   for s in stairs if s["role"] == "none"]
     return {"envelope": [p for p in draft["elements"]["wall_pieces"] if p["basis"] == "ENVELOPE_OF_OPEN_PLAN"],
+            "upper": draft["elements"]["upper_walls"],
             "stairs": stairs, "voids": voids, "not_built": not_built}
 
 
@@ -2174,8 +2175,8 @@ def build_level(bld, level, floor_def, base_y, defaults, fkey, holes=None, ceili
                      'shape_others': [r for r in rooms if isinstance(r, dict) and not open_air(r)]}
     for room, off in zip(rooms, offsets):
         build_room(bld, room, fkey, base_y + off, room_defaults)
-    if parity.get("envelope"):
-        _build_envelope(bld, parity["envelope"], line, base_y, defaults, fkey)
+    if parity.get("envelope") or parity.get("upper"):
+        _build_envelope(bld, parity["envelope"] + (parity.get("upper") or []), line, base_y, defaults, fkey)
     if parity.get("stairs"):
         _build_stair_rooms(bld, parity["stairs"], rooms, offsets, base_y, fkey, level.get("index"))
 

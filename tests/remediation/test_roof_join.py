@@ -199,5 +199,112 @@ class LowRoofs(unittest.TestCase):
             self.assertTrue([n for n in names if "|%s|" % level in n], level)
 
 
+
+def depot(storeys=2):
+    """A 10.5 m open-plan hall (walls "none") with a 3.3 m office and a 7 m cold room along it, a
+    guard house away from it, a clerk's box on its floor, and with two storeys an office above."""
+    room = lambda i, role, rect, h, walls="full", **more: {"id": i, "name": i, "role": role, "rect": rect, "wall_h": h, "walls": walls, **more}
+    ground = [room("hall", "storage", [10, 10, 30, 20], 10.5, "none"),
+              room("office", "office", [4, 10, 6, 8], 3.3, doors=[{"id": "d", "edge": "E", "offset": 0, "width": 1.0, "height": 2.1}]),
+              room("wc", "toilet", [4, 18, 6, 4], 3.3), room("cold", "cold_store", [40, 10, 8, 10], 7.0),
+              room("guard", "guard", [0, 0, 3, 3], 3.3), room("box", "office", [20, 15, 4, 4], 3.0)]
+    model = {"meta": {"type": "warehouse"}, "site": {"w": 60, "d": 40}, "wall_h": 10.5, "wall_t": .2, "floor_height": 3.6,
+             "floors": {"g": {"rooms": ground}}, "levels": [{"index": 0, "template": "g", "elevation": 0.0}]}
+    if storeys == 2:
+        model["floors"]["u"] = {"rooms": [room("manager", "office", [4, 10, 6, 8], 3.3)]}
+        model["levels"].append({"index": 1, "template": "u", "elevation": 3.6})
+    return model
+
+
+def upper(model):
+    import acs_plan_drafting as D
+    return [(p["edge"], p["fixed"], p["u0"], p["u1"], p["base"], p["top"])
+            for p in D.upper_wall_pieces(model, model["levels"][0], model["floors"]["g"]["rooms"])]
+
+
+class HallAndLowRooms(unittest.TestCase):
+    """2026-12-23: in a one-storey warehouse the guard house and the offices stood under the hall's
+    roof, 7 m above their walls; and in every warehouse the hall was open above a lower room
+    beside it, its racks in sight from the street."""
+    maxDiff = None
+
+    def test_one_storey_roofs_low_rooms_at_their_own_height(self):
+        model = acs_roof.with_default_roof(depot(1))[0]
+        self.assertEqual([(l["index"], l["elevation"], sources(model, l)) for l in roofs(model)],
+                         [(1, 3.45, {"office", "wc", "guard"}), (2, 7.15, {"cold"}), (3, 10.65, {"hall", "box"})])
+
+    def test_a_box_within_the_hall_has_the_halls_roof(self):
+        model = acs_roof.with_default_roof(depot())[0]
+        self.assertFalse([l for l in roofs(model) if "box" in sources(model, l)])
+
+    def test_a_lower_ceiling_and_a_counter_stay_under_the_one_roof(self):
+        model = depot(1)
+        for room, height in zip(model["floors"]["g"]["rooms"], (3.6, 3.0, 2.4, 3.6, 3.0, 1.1)):
+            room["wall_h"] = height
+        self.assertEqual([l["elevation"] for l in roofs(acs_roof.with_default_roof(model)[0])], [3.75])
+
+    def test_the_halls_wall_goes_on_above_the_low_rooms(self):
+        two, one = (acs_roof.with_default_roof(depot(n))[0] for n in (2, 1))
+        # Above the office's upper storey from its roof (+7.20), above the WC from its own (+3.45).
+        self.assertEqual(upper(two), [("E", 40, 10, 20, 7.2, 10.5), ("W", 10, 10, 18, 7.2, 10.5), ("W", 10, 18, 22, 3.45, 10.5)])
+        self.assertEqual(upper(one), [("E", 40, 10, 20, 7.15, 10.5), ("W", 10, 10, 22, 3.45, 10.5)])
+        # No parapet stands in that wall's place, and none is left out elsewhere.
+        cold = next(r for l in roofs(one) for r in one["floors"][l["template"]]["rooms"] if r["roof_provenance"]["source_room_id"] == "cold")
+        self.assertEqual(cold["walls"], ["N", "S", "E"])
+
+    def test_no_wall_is_added_where_heights_agree_or_a_wall_is_stated(self):
+        same = depot(1)
+        for room in same["floors"]["g"]["rooms"]:
+            room["wall_h"] = 10.5
+        walled = depot(1)
+        walled["floors"]["g"]["rooms"][0]["walls"] = "full"
+        self.assertEqual((upper(same), upper(walled)), ([], []))
+
+    def test_the_page_builds_the_same_roofs_and_walls(self):
+        from test_guest_roof_parity import node
+        import subprocess
+        same = lambda value: json.loads(json.dumps(value, ensure_ascii=False), parse_int=float)
+        script = ("const {upperWalls}=await import(process.argv[1]);const m=JSON.parse(process.argv[2]);"
+                  "const rows=m.levels.map(l=>({level:l,at:l.elevation,rooms:m.floors[l.template].rooms}));"
+                  "console.log(JSON.stringify([...upperWalls(m.levels[0],rows,m.wall_h)].flatMap(([,runs])=>"
+                  "runs.map(p=>[p.edge,p.fixed,p.start,p.end,p.bottom,p.top]))))")
+        for n in (1, 2):
+            js = node({"cases": [{"id": "depot", "op": "default", "args": [depot(n)]}]})[0]
+            model = acs_roof.with_default_roof(depot(n))[0]
+            self.assertEqual(same(js["value"][0]), same(model))
+            run = subprocess.run(["node", "--input-type=module", "-e", script,
+                                  (ROOT / "public/app/core/room-dimensions.mjs").as_uri(), json.dumps(model)],
+                                 capture_output=True, text=True, timeout=60)
+            self.assertEqual(run.returncode, 0, run.stderr[:600])
+            self.assertEqual(same(json.loads(run.stdout)), same(upper(model)))
+
+    def test_the_files_carry_that_wall_and_the_doors_stay_in_the_wall_below(self):
+        import tempfile
+        import ifcopenshell
+        from test_launch_deliverables import exports, gltf_nodes, saved
+        model = saved("warehouse_v1")
+        ground = model["floors"][model["levels"][0]["template"]]["rooms"]
+        ground[0]["walls"] = "none"                 # the hall [6, 6, 60.2, 40.2], 11.8 m; its rooms along x = 66.2
+        model = acs_roof.with_default_roof(model)[0]
+        with tempfile.TemporaryDirectory() as temp:
+            exports(model, temp)
+            nodes, _ = gltf_nodes(Path(temp) / "a.gltf")
+            ifc = ifcopenshell.open(str(Path(temp) / "a.ifc"))
+        high = [v for name, v in nodes.items() if name.startswith("WALL|F0|level_0_warehouse_1|envE")
+                and min(z for _, _, z in v) > 15.7 and min(y for _, y, _ in v) > 3 and abs(max(y for _, y, _ in v) - 11.8) < .01]
+        # One roof stands at +3.95 along the office block, the other at +8.0 over its upper storey.
+        self.assertEqual(sorted({round(min(y for _, y, _ in v), 2) for v in high}), [3.95, 8.0])
+        height = lambda wall: max(item.Depth for rep in wall.Representation.Representations
+                                  for item in rep.Items if item.is_a("IfcExtrudedAreaSolid"))
+        walls = ifc.by_type("IfcWall")
+        self.assertEqual(len([w for w in walls if round(height(w), 2) in (3.8, 7.85)
+                              and w.ObjectPlacement.RelativePlacement.Location.Coordinates[2] > 3]) > 0, True)
+        hosts = [d.FillsVoids[0].RelatingOpeningElement.VoidsElements[0].RelatingBuildingElement
+                 for d in ifc.by_type("IfcDoor") if d.FillsVoids]
+        self.assertTrue(hosts)
+        for wall in hosts:
+            self.assertLess(wall.ObjectPlacement.RelativePlacement.Location.Coordinates[2], 3)
+
+
 if __name__ == "__main__":
     unittest.main()
