@@ -769,9 +769,12 @@ def normalise_ip(token):
         if token.count(":") == 1 and token.count(".") == 3:
             token = token.split(":", 1)[0]
     try:
-        return ipaddress.ip_address(token).compressed
+        address = ipaddress.ip_address(token)
     except ValueError:
         return None
+    # ::ffff:192.0.2.7 is that IPv4 visitor. Counted as IPv6, by its /64, every IPv4
+    # visitor written so would be one visitor.
+    return (getattr(address, "ipv4_mapped", None) or address).compressed
 
 
 def trusted_hops(env=None):
