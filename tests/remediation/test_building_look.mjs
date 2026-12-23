@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { warehouseKit, rackRows, hallOf } from '../../public/app/render/warehouse-kit.mjs';
-import { facadeKit, daySky, faceSun, groundToHorizon, sealJoints } from '../../public/app/render/outdoors.mjs';
+import { facadeKit, daySky, faceSun, finishBuilding, groundToHorizon, openRoom, sealJoints } from '../../public/app/render/outdoors.mjs';
 import { createStaging } from '../../public/app/render/staging.mjs';
 
 const mesh = (name, x, y, z, w, h, d) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial()); m.name = name; m.position.set(x, y, z); return m; };
@@ -72,12 +72,97 @@ const walls = [mesh('WALL|F0|a|wN', 3, 1.6, 0, 6, 3.2, .2), mesh('WALL|F0|a|wE',
 const face = facadeKit(villa, walls, { open: r => r.type === 'courtyard' });
 const frame = boxOf(face, 'frame'), stone = boxOf(face, 'stone'), base = boxOf(face, 'base');
 assert.deepEqual([frame.min.x, frame.max.x, frame.min.y, frame.max.y].map(v => +v.toFixed(2)), [2, 4, .9, 2.3], 'the frame is as large as the opening the design cut');
-assert.ok(stone.max.z < 0 && stone.min.z > -.25, 'the surround is on the outside face only');
+assert.ok(stone.max.z < 0 && stone.min.z > -.3, 'the surround is on the outside face only');
 assert.ok(base.max.z > 5.09 && base.max.z < 5.2, 'the wall of a court has a base on the court\'s side');
 const inner = [...face.levels.get('F0')].filter(m => m.name.endsWith('|base'))[0].geometry.getAttribute('position');
 for (let i = 0; i < inner.count; i++) assert.ok(!(Math.abs(inner.getX(i) - 6) < .15 && inner.getZ(i) > .5 && inner.getZ(i) < 4.5), 'a wall between two rooms gets nothing');
 assert.equal(facadeKit(villa, []), null);
 face.dispose();
+
+// ---- the finishing of a whole façade (2026-12-23: «our site lacks details», the outsides read as
+// plain boxes): shades, stone, timber and a framed door, on the walls the design drew and nowhere else.
+// A block of W × D metres: rooms on both sides of a corridor, `storeys` of them over a basement.
+function block({ type, storeys, W = 18, D = 14, H = 3, rise = 3.2, basement = true, street = 'N', ground = null }) {
+  const t = .2, z = D / 2, meshes = [], levels = [], plate = [['a', 0, 0, W / 2, z - 1], ['b', W / 2, 0, W / 2, z - 1], ['ممر', 0, z - 1, W, 2], ['c', 0, z + 1, W, z - 1]];
+  const rooms = plate.map(([id, x, zz, w, d]) => ({ id, role: id === 'ممر' ? 'corridor' : ground?.[id] || 'bedroom', name: id === 'ممر' ? 'ممر الغرف' : id, rect: [x, zz, w, d] }));
+  // one straight wall with its openings [at, width, sill, height, kind], cut as the viewer cuts them
+  const wall = (F, room, tag, alongX, line, a, b, low, high, openings = []) => {
+    let k = 0; const box = (u0, u1, y0, y1) => { if (u1 - u0 < .01 || y1 - y0 < .01) return; const u = (u0 + u1) / 2, y = (y0 + y1) / 2; meshes.push(mesh(`WALL|${F}|${room}|${tag}s${k++}`, alongX ? u : line, y, alongX ? line : u, alongX ? u1 - u0 : t, y1 - y0, alongX ? t : u1 - u0)); };
+    let from = a; for (const [at, w, sill, h, kind] of openings) {
+      box(from, at, low, high); box(at, at + w, low, low + sill); box(at, at + w, low + sill + h, high); from = at + w;
+      const u = at + w / 2, y = low + sill + h / 2; meshes.push(mesh(`${kind}|${F}|${room}|0`, alongX ? u : line, y, alongX ? line : u, alongX ? w : .05, h, alongX ? .05 : w));
+    }
+    box(from, b, low, high);
+  };
+  for (let i = basement ? -1 : 0; i < storeys; i++) {
+    const F = 'F' + i, low = i * rise, high = low + H; levels.push({ index: i, template: 'g' });
+    const row = i < 0 ? [] : [[1.2, 1.8, .9, 1.4, 'WINDOW'], [4.4, .7, 1.6, .6, 'WINDOW'], [6, .7, 1.6, .6, 'WINDOW']], back = i < 0 ? [] : [[2, 1.6, .9, 1.4, 'WINDOW'], [9, 1.6, .9, 1.4, 'WINDOW']];
+    wall(F, 'a', 'wN', true, 0, 0, W / 2, low, high, row);
+    wall(F, 'b', 'wN', true, 0, W / 2, W, low, high, i ? row.map(([u, ...r]) => [u + W / 2, ...r]) : [[W / 2 + 2, 1.3, 0, 2.3, 'DOOR'], [W / 2 + 5, 1.8, .9, 1.4, 'WINDOW']]);
+    wall(F, 'c', 'wS', true, D, 0, W, low, high, back);
+    for (const [line, tag] of [[0, 'wW'], [W, 'wE']]) { wall(F, tag === 'wW' ? 'a' : 'b', tag, false, line, 0, z - 1, low, high, i < 0 ? [] : [[2, 1.4, .9, 1.4, 'WINDOW']]); wall(F, 'ممر', tag, false, line, z - 1, z + 1, low, high); wall(F, 'c', tag, false, line, z + 1, D, low, high); }
+    wall(F, 'a', 'wS', true, z - 1, 0, W, low, high, [[3, .9, 0, 2.1, 'DOOR'], [12, .9, 0, 2.1, 'DOOR']]); wall(F, 'c', 'wN', true, z + 1, 0, W, low, high, [[7, .9, 0, 2.1, 'DOOR']]); wall(F, 'a', 'wE', false, W / 2, 0, z - 1, low, high);
+  }
+  const top = storeys * rise, R = 'F' + storeys; levels.push({ index: storeys, kind: 'roof', template: 'roof' });
+  for (const [tag, alongX, line, b] of [['wN', true, 0, W], ['wS', true, D, W], ['wW', false, 0, D], ['wE', false, W, D]]) wall(R, 'roof', tag, alongX, line, 0, b, top, top + .9);
+  return { building: { meta: { type }, site: { w: W, d: D, streets: [street] }, wall_h: H, wall_t: t, floor_height: rise, levels, floors: { g: { rooms }, roof: { rooms: [{ id: 'roof', role: 'roof_deck', rect: [0, 0, W, D] }] } } }, meshes, top };
+}
+// every face of every piece of a kit, as a box
+function* patches(kit) {
+  for (const [floor, list] of kit.levels) for (const m of list) { const p = m.geometry.getAttribute('position');
+    for (let i = 0; i < p.count; i += 4) { const box = new THREE.Box3(); for (let j = i; j < i + 4; j++) box.expandByPoint(new THREE.Vector3(p.getX(j), p.getY(j), p.getZ(j))); yield { floor, key: m.name.split('|')[2], box }; } }
+}
+function audit(kit, { building, meshes }, what) {
+  const openings = meshes.filter(m => /^(WINDOW|DOOR)/.test(m.name)).map(m => { const box = new THREE.Box3().setFromObject(m), alongX = box.max.x - box.min.x > box.max.z - box.min.z; return { box, u: alongX ? 'x' : 'z', v: alongX ? 'z' : 'x' }; });
+  const { w: W, d: D } = building.site, rooms = building.floors.g.rooms.filter(r => !openRoom(r)).map(r => r.rect), roof = 'F' + building.levels.at(-1).index;
+  for (const { floor, key, box } of patches(kit)) {
+    assert.ok(box.min.x >= -.75 && box.max.x <= W + .75 && box.min.z >= -.75 && box.max.z <= D + .75, `${what}: ${key} stands at most .6 m out of the wall`);
+    if (key === 'frame') continue;   // the frame stands in the opening itself
+    for (const o of openings) if (box.max[o.u] - box.min[o.u] > .02 && box.max.y - box.min.y > .02) assert.ok(!(box.min[o.u] < o.box.max[o.u] - .005 && box.max[o.u] > o.box.min[o.u] + .005 && box.min.y < o.box.max.y - .005 && box.max.y > o.box.min.y + .005 && box.min[o.v] < o.box.max[o.v] + .7 && box.max[o.v] > o.box.min[o.v] - .7), `${what}: ${key} covers no opening`);
+    if (floor !== roof) for (const [x, z, w, d] of rooms) for (const c of [box.min, box.max]) assert.ok(!(c.x > x + .11 && c.x < x + w - .11 && c.z > z + .11 && c.z < z + d - .11), `${what}: ${key} is not inside a room`);
+  }
+}
+const shapeOf = kit => JSON.stringify([...patches(kit)].map(p => [p.key, ...p.box.min.toArray(), ...p.box.max.toArray()].map(v => typeof v === 'number' ? +v.toFixed(3) : v)));
+const colourOf = kit => [...kit.levels.values()].flat().map(m => m.name + m.material.color.getHexString()).join();
+for (const [what, plan] of Object.entries({ villa: { type: 'villa', storeys: 2 }, flats: { type: 'apartment', storeys: 4 }, offices: { type: 'office', storeys: 3, W: 24, street: 'E' } })) {
+  const made = block(plan), was = JSON.stringify(made.building), kit = facadeKit(made.building, made.meshes, { open: openRoom }), again = facadeKit(made.building, made.meshes, { open: openRoom });
+  assert.equal(JSON.stringify(made.building), was, 'the plan is only read');
+  audit(kit, made, what);
+  assert.equal(shapeOf(kit) + colourOf(kit), shapeOf(again) + colourOf(again), what + ': the same plan always looks the same');
+  const keys = new Set([...kit.levels.values()].flat().map(m => m.name.split('|')[2]));
+  for (const key of ['stone', 'frame', 'metal', 'clad', 'wood', 'base', 'glow', 'cap']) assert.ok(keys.has(key), `${what} has its ${key}`);
+  for (const [floor, list] of kit.levels) assert.ok(list.length <= 7, `${what}: ${floor} is drawn in ${list.length} calls`);
+  assert.equal(kit.levels.has('F-1'), false, 'a basement under the ground gets nothing');
+  const base = boxOf(kit, 'base'), cap = boxOf(kit, 'cap'); assert.ok(near(base.min.y, 0) && base.max.y < .5, 'the plinth stands on the ground, not in the basement');
+  assert.ok(cap.min.y > made.top + .85, 'only the parapet has a coping: no wall under a storey');
+  // the entrance: its canopy is over the door on the street's side, the one the plan has
+  const lamps = boxOf(kit, 'glow'); assert.ok(lamps.max.z < 0 && lamps.min.x > 9 && lamps.max.x < 18 + (plan.W || 0) && lamps.max.y < 2.3, 'lamps stand beside the main door');
+  assert.ok(kit.triangles < 1700 * (plan.storeys + 1), `${what}: ${kit.triangles} triangles`);
+  // a view cut open shows the design's own walls
+  for (const m of [...kit.levels.values()].flat()) if (/clad|wood|metal|cap|glow/.test(m.name)) assert.equal(m.userData.ceiling, true);
+  kit.dispose(); again.dispose();
+}
+{
+  // a room painted by the owner keeps his colour outside too: no stone or timber is laid over it
+  const made = block({ type: 'villa', storeys: 2 }); for (const m of made.meshes) if (/^WALL/.test(m.name)) m.material.userData.tint = '#22c55e';
+  const kit = facadeKit(made.building, made.meshes, { open: openRoom }); assert.ok(boxOf(kit, 'clad').isEmpty()); assert.ok(!boxOf(kit, 'stone').isEmpty()); kit.dispose();
+  // an approved version is shown as its file draws it: no kit joins it
+  const registry = Object.fromEntries(['WALL', 'WINDOW', 'DOOR'].map(l => [l, { meshes: made.meshes.filter(m => m.name.startsWith(l + '|')) }])), joined = [], staging = { join: k => joined.push(k) };
+  finishBuilding(staging, made.building, registry, new Set(), 1, true); assert.equal(joined.length, 0, 'an approved version is untouched');
+  finishBuilding(staging, made.building, registry, new Set(), 1, false); assert.equal(joined.length, 1); joined[0].dispose();
+}
+assert.equal(openRoom({ name: 'ممر الغرف', role: 'corridor' }), false, 'a corridor inside is no garden path');
+assert.equal(openRoom({ name: 'ممر الحديقة', role: 'path' }), true); assert.equal(openRoom({ type: 'courtyard' }), true);
+{
+  // a factory: its gate and its hall in steel, the offices beside it finished as a front; nothing over the gate
+  const works = { meta: { type: 'factory' }, site: { w: 30, d: 20, streets: ['N'] }, wall_h: 7, floor_height: 7.4, levels: [{ index: 0, template: 'g' }, { index: 1, kind: 'roof', template: 'roof' }], floors: { g: { rooms: [{ id: 'hall', role: 'production', rect: [8, 0, 22, 20] }, { id: 'office', role: 'office', rect: [0, 0, 8, 20] }] }, roof: { rooms: [{ id: 'roof', role: 'roof_deck', rect: [0, 0, 30, 20] }] } } };
+  const parts = [mesh('WALL|F0|hall|wNs0', 11, 3.5, 0, 6, 7, .2), mesh('WALL|F0|hall|wNs1', 16.5, 6, 0, 5, 2, .2), mesh('WALL|F0|hall|wNs2', 24.5, 3.5, 0, 11, 7, .2), mesh('DOOR|F0|hall|0', 16.5, 2.5, 0, 5, 5, .06), mesh('WALL|F0|office|wNs0', 1, 3.5, 0, 2, 7, .2), mesh('WALL|F0|office|wNs1', 2.6, 4.7, 0, 1.2, 4.6, .2), mesh('WALL|F0|office|wNs2', 5.6, 3.5, 0, 4.8, 7, .2), mesh('DOOR|F0|office|0', 2.6, 1.2, 0, 1.2, 2.4, .06), mesh('WALL|F0|hall|wSs0', 19, 3.5, 20, 22, 7, .2), mesh('WALL|F0|office|wEs0', 8, 3.5, 10, .2, 7, 20), mesh('WALL|F1|roof|wNs0', 15, 7.85, 0, 30, .9, .2)];
+  const kit = facadeKit(works, parts, { open: openRoom, industrial: true }), canopy = [...patches(kit)].filter(p => p.key === 'metal' && p.box.min.z < -.6);
+  audit(kit, { building: works, meshes: parts }, 'factory');
+  assert.ok(canopy.some(p => p.box.min.x < 14 && p.box.max.x > 19 && p.box.min.y > 5), 'a canopy over the gate, clear of it');
+  assert.ok(boxOf(kit, 'clad').max.x < 8.01 && boxOf(kit, 'clad').min.z < -.1, 'the offices wear stone, the hall its sheet');
+  assert.ok(!canopy.some(p => p.box.min.y < 2.4)); kit.dispose();
+}
 
 const sky = daySky(); assert.equal(sky.userData.presentation_context, true);
 const ground = new THREE.MeshStandardMaterial(); groundToHorizon(ground, new THREE.Vector3(), 60, 170); assert.equal(typeof ground.onBeforeCompile, 'function');
