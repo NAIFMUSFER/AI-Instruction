@@ -56,8 +56,17 @@ check('with accounts named, the line leaves them out and says how many', () => {
   const lines = render({ since: SINCE, excluded: 2, windows, writer: {} });
   const line = lines.find(t => t.startsWith(SCOPE));
   assert.ok(line, lines.join(' | '));
-  assert.ok(line.includes(LEFT_OUT + ' (2).'), line);
+  assert.ok(line.includes(LEFT_OUT + ' (2) ولا هذا المتصفح.'), line);
   assert.ok(!line.includes(COUNTED), line);
+});
+
+check('the outside accounts of a window, and none of it when the database does not say', () => {
+  const people = { signed_up: 5, started: 2, version: 3, approved: 1 };
+  const lines = render({ since: SINCE, excluded: 2, windows: [{ days: 7, accounts: people, surfaces: {} }], writer: {} });
+  const at = lines.indexOf('حسابات جديدة من خارج الفريق');
+  assert.ok(at > 0, lines.join(' | '));
+  assert.ok(/سجّلوا5بدؤوا تصميمًا2عندهم نسخة محفوظة3اعتمدوا مخططًا1$/.test(lines[at + 1]), lines[at + 1]);
+  assert.ok(!render({ since: SINCE, excluded: 2, windows, writer: {} }).includes('حسابات جديدة من خارج الفريق'));
 });
 
 check('with none named, the line says the owner and test accounts are counted', () => {

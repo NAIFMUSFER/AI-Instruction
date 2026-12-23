@@ -607,12 +607,14 @@ REPORT_RPC = "acs_admin_report"
 BALANCE_RPC = "acs_admin_set_balance"
 BALANCE_MAX_CENTS = 100_000_000          # USD 1,000,000; the table holds the same bound
 
+JOURNEY_TRIAL_MIGRATION = "supabase/migrations/20261223190000_acs_visit_measure.sql"
+
 DB_MESSAGES = {
     "ADMIN_REPORT_MISSING": "دالة تقرير المالك غير مثبّتة في قاعدة البيانات: طبّق " + MIGRATION + ".",
     "ADMIN_JOURNEY_MISSING": "دالة رحلة المستخدم غير مثبّتة في قاعدة البيانات: طبّق " + JOURNEY.MIGRATION + ".",
     "ADMIN_JOURNEY_TRIAL_MISSING": ("دالة رحلة المستخدم منذ بداية التجربة غير مثبّتة في قاعدة البيانات: طبّق "
                                     + JOURNEY.MIGRATION + " إن لم يُطبَّق بعد، ثم "
-                                    + "supabase/migrations/20261215120000_acs_admin_journey_trial.sql."),
+                                    + JOURNEY_TRIAL_MIGRATION + "."),
     "ADMIN_NOT_LISTED": "حسابك غير مسجّل مديرًا في قاعدة البيانات.",
     "ADMIN_BALANCE_INVALID": "الرصيد أو تاريخه غير صالح.",
 }
@@ -676,16 +678,16 @@ def set_balance(store, actor_id, amount, as_of):
 
 # ── the journey (review finding 22) ─────────────────────────────────────────
 # FB-03: the report from the trial's start, without the owner's and QA accounts
-# (20261215120000_acs_admin_journey_trial.sql). It reads only: the earlier
+# (20261215120000, and 20261223190000 for the visits and the outside accounts). It reads only: the earlier
 # acs_admin_journey also deleted rows older than 180 days when read.
 JOURNEY_RPC = "acs_admin_journey_since"
-JOURNEY_TRIAL_MIGRATION = "supabase/migrations/20261215120000_acs_admin_journey_trial.sql"
 # The trial's start for the journey report: ACS_JOURNEY_TRIAL_START, an ISO-8601
 # time (UTC when it names no zone). A value that cannot be read counts from here.
 JOURNEY_TRIAL_START = "2026-12-15T00:00:00+00:00"
-JOURNEY_STEPS = ("brief_started", "preview_shown", "plan_drawn", "saved")
+JOURNEY_STEPS = ("visited", "brief_started", "preview_shown", "plan_drawn", "saved")
 JOURNEY_SURFACES = ("visitor", "workspace")
 JOURNEY_FAILURES = 10
+JOURNEY_ACCOUNTS = ("signed_up", "started", "version", "approved")   # the outside accounts of a window
 _JOURNEY_CODE = re.compile(r"^[A-Z][A-Z0-9_]{1,63}$")
 WRITER_MESSAGES = {
     "no_key": "لم يُضبط مفتاح كتابة الرحلة (" + JOURNEY.KEY_ENV + ") في Render، فلا تُحفظ الخطوات. "
@@ -750,7 +752,11 @@ def shape_journey(data):
                                      "events": _count(row.get("events")), "ids": _count(row.get("ids"))})
             surfaces[side] = {"ids": _count(raw.get("ids")), "steps": steps,
                               "failed_ids": _count(reached.get("failed")), "failures": failures}
-        windows.append({"days": _count(window.get("days")), "surfaces": surfaces})
+        people = window.get("accounts")
+        windows.append({"days": _count(window.get("days")), "surfaces": surfaces,
+                        # None from a database without 20261223190000: not known is not zero.
+                        "accounts": {k: _count(people.get(k)) for k in JOURNEY_ACCOUNTS}
+                        if isinstance(people, dict) else None})
     return windows
 
 
@@ -794,6 +800,8 @@ def journey_section(store, actor_id, db_error=None):
     out["windows"] = shape_journey(data)
     if out["windows"] is None:
         out["error"] = _db_error(None, actor_id)
+    elif type(data.get("excluded")) is int:
+        out["excluded"] = data["excluded"]        # the lists the database holds count too
     return out
 
 

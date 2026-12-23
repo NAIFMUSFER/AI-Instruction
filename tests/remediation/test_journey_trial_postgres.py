@@ -26,7 +26,8 @@ sys.path.insert(0, str(HERE))
 import test_plan_rpc_membership_postgres as M  # noqa: E402
 
 OWNER, QA, PERSON = M.OWNER, M.EDITOR, M.STRANGER
-ANON = ["bbbbbbbb-0000-4000-8000-%012d" % n for n in range(1, 9)]
+ANON = ["bbbbbbbb-0000-4000-8000-%012d" % n for n in range(1, 10)]
+TESTER, OURS, EARLY = ["dddddddd-0000-4000-8000-%012d" % n for n in range(1, 4)]
 TABLE = "acs_private.acs_journey_events"
 
 
@@ -86,7 +87,15 @@ def main():
             if not execute(path.read_text(encoding="utf-8"), path.name):
                 return 1
         q = M.quote
-        fixtures = "insert into auth.users values %s;" % ",".join("(%s)" % q(x) for x in (OWNER, QA, PERSON))
+        # Supabase's own column; the synthetic table has only the id.
+        fixtures = "alter table auth.users add column if not exists created_at timestamptz default now();"
+        fixtures += "insert into auth.users(id,created_at) values %s;" % ",".join(
+            "(%s,now() - interval '1 day')" % q(x) for x in (OWNER, QA, PERSON, TESTER, OURS))
+        fixtures += "insert into auth.users(id,created_at) values (%s,now() - interval '10 days');" % q(EARLY)
+        fixtures += "insert into acs_private.acs_project_testers(actor) values (%s);" % q(TESTER)
+        fixtures += "insert into acs_private.acs_internal_accounts(actor) values (%s);" % q(OURS)
+        fixtures += "insert into public.acs_projects(id,owner_id,name) values ('%s',%s,'Synthetic private name');" % (
+            "cccccccc-0000-4000-8000-000000000001", q(PERSON))
         a_owner, a_qa, a_person, a_old, a_worker, a_ancient = ANON[:6]
         # The owner's browser: a visitor row without an account, and his signed-in save.
         fixtures += row(a_owner, "brief_started", "visitor", age="1 day")
@@ -95,7 +104,12 @@ def main():
         fixtures += row(a_qa, "preview_shown", "workspace", account=QA, age="1 day")
         fixtures += row(a_qa, "failed", "workspace", code="QA_ONLY_CODE", account=QA, age="1 day")
         # A real visitor after the trial's start.
+        fixtures += row(a_person, "visited", "visitor", age="1 day")
         fixtures += row(a_person, "brief_started", "visitor", age="1 day")
+        # Someone who opened the page and left; an invited test account; an account of ours.
+        fixtures += row(ANON[6], "visited", "visitor", age="1 day")
+        fixtures += row(ANON[7], "visited", "workspace", account=TESTER, age="1 day")
+        fixtures += row(ANON[8], "visited", "workspace", account=OURS, age="1 day")
         fixtures += row(a_person, "preview_shown", "visitor", age="1 day")
         # A visitor before the trial's start (10 days ago; the trial began 5 days ago).
         fixtures += row(a_old, "brief_started", "visitor", age="10 days")
@@ -121,27 +135,32 @@ def main():
         sql += "create temporary table before_rows as select count(*) as n from %s;" % TABLE
         sql += "grant select on before_rows to authenticated;"
         sql += M.as_user(OWNER, M.expect(
-            "%s->'windows'->0->>'days' = '7' and %s->'windows'->1->>'days' = '30' and (%s->>'excluded')::int = 2"
+            "%s->'windows'->0->>'days' = '7' and %s->'windows'->1->>'days' = '30' and (%s->>'excluded')::int = 4"
             % (trial, trial, trial), "7 days, then 30, and the number of accounts left out"))
         sql += M.as_user(OWNER, M.expect(
-            "%s = '{\"brief_started\":1,\"preview_shown\":1,\"plan_drawn\":0,\"saved\":0,\"failed\":0}'::jsonb and "
-            "%s::int = 1" % (part(trial, 7, "visitor", "->'reached'"), part(trial, 7, "visitor", "->>'ids'")),
-            "7 days, visitor: the real visitor alone; the browser of the owner is left out with his account"))
+            "%s = '{\"visited\":2,\"brief_started\":1,\"preview_shown\":1,\"plan_drawn\":0,\"saved\":0,\"failed\":0}'::jsonb and "
+            "%s::int = 2 and %s::int = 1" % (part(trial, 7, "visitor", "->'reached'"), part(trial, 7, "visitor", "->>'ids'"),
+                                             part(trial, 7, "visitor", "->'both'->>'visited>brief_started'")),
+            "7 days, visitor: two visits, one of them went on; the browser of the owner is left out with his account"))
         sql += M.as_user(OWNER, M.expect(
-            "%s::int = 1 and %s::int = 0" % (part(trial, 30, "visitor", "->>'ids'"),
+            "%s->'windows'->0->'accounts' = '{\"signed_up\":1,\"started\":0,\"version\":0,\"approved\":0}'::jsonb and "
+            "public.acs_admin_journey_since(null,null)->'windows'->1->'accounts'->>'signed_up' = '3'" % trial,
+            "the outside accounts opened in the window: ours, the test accounts and the earlier one left out; a project alone is no step"))
+        sql += M.as_user(OWNER, M.expect(
+            "%s::int = 2 and %s::int = 0" % (part(trial, 30, "visitor", "->>'ids'"),
                                              part(trial, 30, "visitor", "->'reached'->>'saved'")),
             "30 days, visitor: the visitor of 10 days ago is before the start of the trial"))
         sql += M.as_user(OWNER, M.expect(
-            "%s::int = 1 and %s = '{\"brief_started\":0,\"preview_shown\":0,\"plan_drawn\":1,\"saved\":0,\"failed\":1}'::jsonb"
+            "%s::int = 1 and %s = '{\"visited\":0,\"brief_started\":0,\"preview_shown\":0,\"plan_drawn\":1,\"saved\":0,\"failed\":1}'::jsonb"
             " and %s = '[{\"code\":\"HEAD_CHANGED\",\"events\":1,\"ids\":1}]'::jsonb"
             % (part(trial, 7, "workspace", "->>'ids'"), part(trial, 7, "workspace", "->'reached'"),
                part(trial, 7, "workspace", "->'failures'")),
             "the workspace: the member alone; the save of the owner and the run and failure code of QA are left out"))
         sql += M.as_user(OWNER, M.expect(
-            "%s::int = 3 and %s::int = 3 and %s @> '[{\"code\":\"QA_ONLY_CODE\",\"events\":1,\"ids\":1}]'::jsonb"
+            "%s::int = 3 and %s::int = 2 and %s @> '[{\"code\":\"QA_ONLY_CODE\",\"events\":1,\"ids\":1}]'::jsonb"
             % (part(everything, 30, "visitor", "->>'ids'"), part(everything, 30, "workspace", "->>'ids'"),
                part(everything, 30, "workspace", "->'failures'")),
-            "nothing left out and no start: every row of 30 days counts, as in acs_admin_journey"))
+            "no list and no start: every row of 30 days counts, except from the admin, the test accounts and ours"))
         sql += M.as_user(OWNER, M.expect(
             "(%s->'surfaces') = (public.acs_admin_journey_since(null, '{}'::uuid[])->'windows'->1->'surfaces')"
             % ("(" + everything + "->'windows'->1)"), "an empty list is the same as none"))

@@ -378,9 +378,20 @@ function renderUsage(u, dbError) {
 /* «رحلة المستخدم» (review finding 22, acs_journey): how many anonymous ids reached each
    step, per surface, and the share of those at the step before who reached it too. */
 const JOURNEY_STEPS = {
-  brief_started: "بدء الوصف", preview_shown: "رؤية المعاينة", plan_drawn: "رسم المخطط", saved: "الحفظ أو الاعتماد",
+  visited: "زيارة الصفحة", brief_started: "بدء الوصف", preview_shown: "رؤية المعاينة", plan_drawn: "رسم المخطط", saved: "الحفظ أو الاعتماد",
 };
 const JOURNEY_SIDES = { visitor: "الزوار دون حساب", workspace: "مساحة العمل بحساب" };
+
+/* The outside accounts opened in a window, from the accounts and projects themselves. */
+const JOURNEY_ACCOUNTS = {
+  signed_up: "سجّلوا", started: "بدؤوا تصميمًا", version: "عندهم نسخة محفوظة", approved: "اعتمدوا مخططًا",
+};
+
+/* This browser opened the owner's page, so its later steps are ours, not a visitor's
+   (public/app/core/journey.mjs OURS_KEY). */
+function markOurBrowser() {
+  try { localStorage.setItem("acs_journey_ours_v1", "1"); } catch (e) { /* storage closed: the accounts still tell */ }
+}
 
 function percent(value) {
   return typeof value === "number" && Number.isFinite(value)
@@ -400,7 +411,7 @@ function sqlBlock(sql) {
 function journeyScope(j) {
   const from = "الأرقام منذ بداية التجربة " + String(j.since).slice(0, 10);
   return j.excluded > 0
-    ? from + "، ولا تُحسب فيها حسابات المالك والاختبار (" + count(j.excluded) + ")."
+    ? from + "، ولا تُحسب فيها حسابات المالك والاختبار (" + count(j.excluded) + ") ولا هذا المتصفح."
     : from + "، وتُحسب فيها حسابات المالك والاختبار أيضًا: قائمة ACS_DESIGNER_USER_IDS في Render لا تذكر أيّ حساب منها.";
 }
 
@@ -429,6 +440,11 @@ function renderJourney(j, dbError) {
   }
   for (const win of (j && j.windows) || []) {
     nodes.push(el("h3", null, "آخر " + count(win.days) + (win.days > 10 ? " يومًا" : " أيام")));
+    if (win.accounts) {
+      nodes.push(el("h4", null, "حسابات جديدة من خارج الفريق"));
+      nodes.push(table(["الحسابات", "العدد"],
+        Object.keys(JOURNEY_ACCOUNTS).map((k) => [JOURNEY_ACCOUNTS[k], count(win.accounts[k])])));
+    }
     for (const side of Object.keys(JOURNEY_SIDES)) {
       const s = win.surfaces && win.surfaces[side];
       if (!s) continue;
@@ -630,6 +646,7 @@ function render(data) {
   renderDesigner(data.designer || {});
   renderPhotoreal(data.photoreal || {});
   renderUsage(data.usage, data.database_error);
+  markOurBrowser();
   renderJourney(data.journey, data.database_error);
   renderSpend(data.spend, data.database_error);
   renderSettings(data.settings || {});

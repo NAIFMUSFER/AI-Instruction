@@ -4,7 +4,7 @@
    tools/frontend_lazy.txt. Graph guards verify both routes and their ordering. */
 import './shared-state.js';
 import './late-bindings.js';
-/* First-party journey events (review finding 22): the five steps, no third party. */
+/* First-party journey events (review finding 22): the six steps, no third party. */
 import './core/journey.mjs';
 /* Register the 2D project lifecycle before legacy WebGL initialization.
    A device without WebGL must retain review, approval and file export. */
