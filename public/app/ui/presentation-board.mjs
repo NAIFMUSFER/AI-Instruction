@@ -84,7 +84,7 @@ export function boardPlan(packet,model,rows){
 // alternative layout, even if the selected room itself happens to be empty.
 const hasDrawing=(model,reported)=>!!(reported||model?.meta?.acs_plan_source||model?.meta?.plan_source||model?.plan_source);
 export function canIllustrateBoard(model,fromDrawing){
-  if(!model?.floors||hasDrawing(model,fromDrawing)||model.meta?.acs_edit_preview)return false;
+  if(!model?.floors||hasDrawing(model,fromDrawing)||model.meta?.acs_emptied_rooms)return false;
   const recorded=row=>['furnished','furniture','furnishings','objects','stations','racks','equipment','fixtures']
     .some(key=>Array.isArray(row?.[key])?row[key].length:!!row?.[key]);
   return !recorded(model)&&!model.levels?.some(recorded)&&!Object.values(model.floors).some(f=>recorded(f)||

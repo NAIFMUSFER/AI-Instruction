@@ -13,6 +13,7 @@ from acs_plan_store_port import SQLitePlanStoreAdapter
 import acs_workspace_service as service
 from acs_plan_review import PlanError
 from acs_plan_bridge import admit_bound_chat_edit_candidate
+from acs_edit_preview import draft_model
 from test_connected_workspace import ACTOR, JOB, PROJECT, command, model
 
 
@@ -68,13 +69,17 @@ class CafeEdit(unittest.TestCase):
                          (rev.id,self.base.id,rev.model_hash))
         self.assertEqual((preview['additions'],preview['removals'],preview['total']),(6,0,7))
         self.assertEqual(dict(preview['added']),{'طاولة':2,'كرسي':4})
-        self.assertEqual(len(preview['spaces'][0][2]['furniture']),1)
-        self.assertEqual(len(preview['spaces'][0][2]['objects']),6)
         self.assertNotIn('seating_overlap',preview)
+        shown = draft_model(self.store,PROJECT,ACTOR,rev.id)
+        self.assertEqual((shown['revision_id'],shown['model_hash']),(rev.id,rev.model_hash))
+        self.assertEqual(shown['building'],rev.model,'drawn from the plan that is saved, nothing left out')
+        self.assertEqual(shown['changed_level'],0,'the one storey the edit changed')
         self.assertNotIn('edit_preview',service.view(self.store,PROJECT,ACTOR,self.base.id))
         self.assertEqual(service.view(self.store,PROJECT,ACTOR)['edit_preview'],preview)
         with self.assertRaises(PlanError):
             service.artifact(self.store,PROJECT,ACTOR,dict(action='artifact',format='model',revision_id=rev.id))
+        with self.assertRaises(PlanError):
+            draft_model(self.store,PROJECT,'00000000-0000-4000-8000-0000000000ff',rev.id)
 
     def test_explicit_approval_produces_a_viewable_model(self):
         rev,data = self.change(furnish)
@@ -90,10 +95,15 @@ class CafeEdit(unittest.TestCase):
         def empty(b):
             b['floors']['ground']['rooms'][0]['furniture']=[]
             return b
-        _,data=self.change(empty)
+        rev,data=self.change(empty)
         preview=data['edit_preview']
         self.assertEqual((preview['additions'],preview['removals'],preview['total']),(0,1,0))
-        self.assertNotIn('furniture',preview['spaces'][0][2])
+        # the view adds no furniture of its own in a room the edit emptied
+        shown=draft_model(self.store,PROJECT,ACTOR,rev.id)['building']
+        room=rev.model['floors']['ground']['rooms'][0]
+        self.assertEqual(shown['meta'].pop('acs_emptied_rooms'),['0|'+room['id']])
+        self.assertEqual(shown,rev.model)
+        self.assertNotIn('acs_emptied_rooms',rev.model['meta'],'a note for the view, never saved')
 
     def test_a_renamed_room_is_not_new_seating(self):
         def rename(b):

@@ -619,7 +619,9 @@ w.write(sys.argv[1])`,pdfFixture]);
    await page.locator('#cwEditApprovalConfirm').check();await page.locator('#cwRoof').click();
    await page.waitForFunction(id=>document.querySelector('#cwRevision').value!==id&&document.querySelector('#cwRoof').dataset.enabled==='false',approvedRoof.head);
    const removedRoof=await workspaceState(page);assert.notEqual(removedRoof.head,approvedRoof.head);assert.equal(removedRoof.history.length,approvedRoof.history.length+1);assert.notEqual(revisionState(removedRoof),'APPROVED');assert.equal(revisionState(removedRoof,approvedRoof.head),'APPROVED');assert.equal(roofRows(removedRoof).length,0);
-   assert.equal(await page.locator('#cwShow3D').isDisabled(),true,'the new roofless draft cannot borrow the old approval');
+   // Owner 2026-12-24: a draft is seen in 3D from its own saved plan; files still need an approval.
+   assert.equal(await page.evaluate(()=>[...document.querySelectorAll('[data-format]:not([data-format=review])')].every(b=>b.disabled)),true,'the new roofless draft cannot borrow the old approval');
+   assert.equal(await page.locator('#cwShow3D').isEnabled(),true,'its own model can be seen');
    assert.equal(await page.locator('#cwApprove').isVisible(),true,'a newer unapproved version is offered for approval');
    assert.equal(await page.locator('#cwApproveConfirm').isChecked(),false);
    assert.equal(await page.locator('#cwApproveTitle').textContent(),'اعتماد المخطط');
@@ -710,7 +712,12 @@ w.write(sys.argv[1])`,pdfFixture]);
     assert.equal(new Set(Object.values(saved)).size,9,'nine different files: '+JSON.stringify(saved));
     assert.deepEqual(gltfLayouts,['default'],'the downloaded 3D file names no layout: it is the server\'s default');
    }
-   assert.deepEqual(threeRequests,[],'nothing asks for three.js before 3D is opened');
+   // Owner 2026-12-24: a project with a draft opens on its model, so the page may have asked for
+   // three.js by itself. Where that cannot run, all of the above was done on the steps, without it.
+   if(limited){
+    const studio=await page.evaluate(()=>window.ACS.memberStudioState?.()??null);
+    assert.ok(!studio||studio.open===false&&studio.landing!=='studio','the plan stays where the studio cannot run: '+JSON.stringify(studio));
+   }
    // 1280 px: the compact file cannot be read once. 393 px: the compact file cannot be
    // read and the server refuses the legacy one; then neither layout can be read; then
    // «إعادة محاولة عرض المجسّم» gets a readable file. Each failure leaves the plan and the retry.

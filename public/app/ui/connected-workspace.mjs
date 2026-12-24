@@ -785,18 +785,18 @@ function approvedOffer(){
   const loaded=loadedRevisionSelected()?history.find(r=>r.revision_id===state.revision_id):null;
   const approved=history.filter(r=>r.state==='APPROVED');
   const latest=approved.find(r=>r.revision_id===state?.baseline)||approved[approved.length-1]||null;
-  if(!loaded)return {note:packet?'اعتمد المخطط أولًا لفتح المجسّم وأدواته والتنزيل.':'صف مشروعك وراجع المخطط أولًا.'};
+  if(!loaded)return {note:packet?'اعتمد المخطط أولًا لتنزيل الملفات.':'صف مشروعك وراجع المخطط أولًا.'};
   if(loaded.state==='APPROVED'){
     const head=history.find(r=>r.revision_id===state.head);
-    const newer=head&&head!==loaded&&head.state!=='APPROVED'?' بعدها مسودة أحدث'+(name(head)&&' (النسخة'+name(head)+')')+' لم تُعتمد بعد؛ ملفاتها ومجسّمها يتاحان بعد اعتمادها.':'';
+    const newer=head&&head!==loaded&&head.state!=='APPROVED'?' بعدها مسودة أحدث'+(name(head)&&' (النسخة'+name(head)+')')+' لم تُعتمد بعد؛ ملفاتها بعد اعتمادها.':'';
     // The badge above the steps already says «معتمدة تخطيطيًا»; this line says what to do (owner 2026-12-10).
     return {note:'اعرض مجسّم النسخة'+name(loaded)+' وأدواته، أو نزّل ملفاتها.'+newer};
   }
   const view=$('cwViewer')?.dataset,preview=view?.revision===state?.revision_id&&view?.designerModel;
   if(preview==='shown'||preview==='failed')return {row:latest,note:(preview==='shown'?'مجسّم المصمم معروض أدناه للعرض والتجوّل. ':'أعد محاولة عرض مجسّم المصمم أدناه دون اعتماد. ')+'مجسّم ACS لهذه المسودة'+(name(loaded)&&' (النسخة'+name(loaded)+')')+' وملفاتها يُتاحان بعد اعتمادها'+
     (latest?'، والنسخة'+name(latest)+' المعتمدة جاهزة بمجسّمها وملفاتها.':'.'),button:latest?'افتح النسخة'+name(latest)+' المعتمدة':''};
-  if(!latest)return {note:'اعتمد المخطط أولًا لفتح المجسّم وأدواته والتنزيل.'};
-  return {row:latest,note:'النسخة'+name(loaded)+' المعروضة مسودة لم تُعتمد بعد، فمجسّمها وملفاتها مقفلة. النسخة'+name(latest)+' المعتمدة محفوظة وجاهزة: افتحها لعرض مجسّمها وتنزيل ملفاتها'+(loaded.revision_id===state.head?'، أو اعتمد المسودة أولًا.':'.'),
+  if(!latest)return {note:'اعتمد المخطط أولًا لتنزيل الملفات.'};
+  return {row:latest,note:'النسخة'+name(loaded)+' المعروضة مسودة لم تُعتمد بعد، فملفاتها مقفلة. النسخة'+name(latest)+' المعتمدة محفوظة وجاهزة: افتحها لعرض مجسّمها وتنزيل ملفاتها'+(loaded.revision_id===state.head?'، أو اعتمد المسودة أولًا.':'.'),
     button:'افتح النسخة'+name(latest)+' المعتمدة'};
 }
 function graderVerdict(){
@@ -831,7 +831,7 @@ function syncApproval() {
   $('cwApprove').disabled=busy||!!pendingJob||!head||!!approvedRow||state?.authority?.can_approve_concept!==true||!$('cwApproveConfirm').checked||(!!grader&&!$('cwGraderAck').checked);
   const approved=!!approvedRow;
   // document: the studio's panel holds the downloads while it is open (ui/member-studio-panel.mjs)
-  (root.ownerDocument||root).querySelectorAll('[data-format]:not([data-format=review]),#cwShow3D').forEach(b=>{b.disabled=busy||!approved;});
+  (root.ownerDocument||root).querySelectorAll('[data-format]:not([data-format=review]),#cwShow3D').forEach(b=>{b.disabled=busy||!approved&&!(b.id==='cwShow3D'&&loaded&&ownDraft(state));});
   (root.ownerDocument||root).querySelector('[data-format=review]').disabled=busy||!loaded||!packet;
   $('cwChatSubmit').disabled=busy||!!pendingJob||!head;
   const chatHint=$('cwChatHint');
@@ -1909,7 +1909,7 @@ async function designerBuilding(job,files){
   try{const d=await designerFile(job,file.file_id);const value=JSON.parse(new TextDecoder('utf-8').decode(bytes64(d.data_base64)));return value&&typeof value==='object'?value:null;}
   catch(error){return null;}
 }
-const {editCard,showEditedDraft,designerInStudio}=studioDrafts({
+const {editCard,showDraft,designerInStudio}=studioDrafts({
   read:()=>({state,packet,revisionEpoch,activeStep,projectId}),
   el,run,runFree,status,step,api,designerBuilding,beforeEdits,showDesignerModel3D
 });
@@ -2382,8 +2382,8 @@ async function handleJob(job) {
     if(stale){
       status('فتحنا آخر نسخة من مشروعك'+(state?.history?.length?' (النسخة '+state.history.length+')':'')+'. المهمة السابقة انتهت وحُفظت نسختها في قائمة النسخ.');setBusy(false);return;
     }
-    if(job.kind==='chat_edit'&&state?.edit_preview&&state.revision_id===job.revision_id&&memberStudio.inspect().open){
-      await showEditedDraft(job.revision_id,true);
+    if(job.kind==='chat_edit'&&state?.revision_id===job.revision_id&&memberStudio.inspect().open){
+      await showDraft(job.revision_id,true);
     }
     let comparisonShown=false;
     const comparable=!!referenceType&&referenceType!=='unknown'&&packet?.scorecard?.typology===referenceType;
@@ -2850,6 +2850,7 @@ function mount(){
   };
   // Final UI/UX audit FU-09: the model takes ~15 s to open and the page showed only a pale button.
   $('cwShow3D').addEventListener('click',()=>run(async()=>{
+    if(!stepsDone()[3]){await showDraft(state?.revision_id);return;}
     // Final UI/UX audit FU-09: the model takes a while on a phone; say so until it shows.
     const note=$('cwViewerLoading');if(note)note.hidden=false;
     try{
@@ -2878,10 +2879,10 @@ function mount(){
   memberStudio.carry=text=>carryNotes(text);
   // The studio's panel (ui/member-studio-panel.mjs): this state, a file, and a version opened as
   // «عرض المجسّم» and «عرض المجسّم هنا» open it; a draft with no model before approval is chosen only.
-  memberStudio.workspace={boundary:f=>run(()=>f(api,renderState,showEditedDraft,status)),view:()=>({state,busy,pending:!!pendingJob,projectId,renders}),download:f=>run(()=>exportFile(f)),
+  memberStudio.workspace={boundary:f=>run(()=>f(api,renderState,showDraft,status)),view:()=>({state,busy,pending:!!pendingJob,projectId,renders}),download:f=>run(()=>exportFile(f)),
     open:async id=>{await run(async()=>{if(id!==state?.revision_id)await refresh(id,true);
       if(state?.revision_id!==id)return;
-      if(!stepsDone()[3]&&ownDraft(state)){await showEditedDraft(id);return;}
+      if(!stepsDone()[3]&&ownDraft(state)){await showDraft(id);return;}
       const o=designOrigin(state),ok=stepsDone()[3];if(ok)step(4);
       if(o?.job&&!ok&&!await designerInStudio(o.job,o)){memberStudio.close();step(4);await showDesignerModel3D(o.job,o);}});
       if(stepsDone()[3])$('cwShow3D').click();}};

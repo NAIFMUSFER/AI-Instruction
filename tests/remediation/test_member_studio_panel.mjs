@@ -36,29 +36,32 @@ const action=(rows,id)=>rows.find(r=>r.id===id).action;
 // The approved version 1 in the studio, draft 2 chosen in the workspace.
 let rows=versionRows({history,revision_id:'r2'},{shown:{revision:'r1',version:1,draft:false}});
 assert.deepEqual(rows.map(r=>r.id),['r1','r2','r3','r4'],'every version with an id, as the workspace lists them');
-assert.deepEqual(rows.map(r=>r.action),['shown','selected','designer','earlier']);
+assert.deepEqual(rows.map(r=>r.action),['shown','draft','designer','draft']);
 assert.deepEqual(rows.map(r=>r.short),['النسخة 1 · معتمدة تخطيطيًا','النسخة 2 · مسودة','النسخة 3 · مسودة','النسخة 4 · مسودة']);
 assert.deepEqual(rows.map(r=>r.selected),[false,true,false,false]);
-// A draft edited from a designer's draft is not the designer's: its model comes after approval.
+// A draft edited from a designer's draft is not the designer's: it opens on its own saved plan, and
+// the designer's model from before the edit is not taken for it.
 assert.equal(rows.find(r=>r.id==='r4').designer,false);
+assert.equal(action(versionRows({history,revision_id:'r4'},{shown:{revision:'r4',version:4,draft:true}}),'r4'),'draft');
+assert.equal(action(versionRows({history,revision_id:'r4'},{shown:{revision:'r4',version:4,draft:true,own:true}}),'r4'),'shown');
 // An approved version not shown opens in the studio.
 rows=versionRows({history,revision_id:'r1'},{shown:{revision:'r3',version:3,draft:true}});
 assert.equal(action(rows,'r1'),'open');assert.equal(action(rows,'r3'),'shown');
 // The designer's model of a version is not the approved model of the same version.
 rows=versionRows({history:[{revision_id:'r1',version:1,state:'APPROVED',note:designerNote}],revision_id:'r1'},{shown:{revision:'r1',version:1,draft:true}});
 assert.equal(action(rows,'r1'),'open','approved since: its approved model opens');
-// A ready design's own first draft has its model before approval (owner 2026-12-24); an edit of it,
-// an approved one and any other first draft do not.
+// Every draft has its model before approval (owner 2026-12-24); a ready design's own is named as such.
 const readyNote='مثال جاهز من ACS، فُتح بلا استدعاء للذكاء الاصطناعي · «فيلا»';
 const readyHistory=[{revision_id:'e1',version:1,state:'DRAFT',parent_id:null,note:readyNote},{revision_id:'e2',version:2,state:'DRAFT',parent_id:'e1',note:readyNote}];
-assert.deepEqual(versionRows({history:readyHistory,revision_id:'e2'}).map(r=>r.action),['ready','selected']);
-assert.equal(versionRows({history:readyHistory,revision_id:'e1'},{shown:{revision:'e1',version:1,draft:true,ready:true}})[0].action,'shown');
+assert.deepEqual(versionRows({history:readyHistory,revision_id:'e2'}).map(r=>r.action),['ready','draft']);
+assert.equal(versionRows({history:readyHistory,revision_id:'e1'},{shown:{revision:'e1',version:1,draft:true,own:true,ready:true}})[0].action,'shown');
 assert.equal(versionRows({history:[{...readyHistory[0],state:'APPROVED'}],revision_id:'e1'})[0].action,'open');
 {
   const {readyDraft,ownDraft}=await import('../../public/app/ui/design-status.mjs');
   assert.equal(readyDraft({history:readyHistory,revision_id:'e1'}),true);assert.equal(readyDraft({history:readyHistory,revision_id:'e2'}),false);
   for(const data of [null,{},{history:'x',revision_id:'e1'},{history,revision_id:'r3'},{history:[{revision_id:'e1',state:'DRAFT',note:null}],revision_id:'e1'}])assert.equal(readyDraft(data),false);
-  assert.equal(ownDraft({edit_preview:{}}),true);assert.equal(ownDraft({history:readyHistory,revision_id:'e1'}),true);assert.equal(ownDraft({history,revision_id:'r3'}),false);
+  for(const [data,own] of [[{history:readyHistory,revision_id:'e1'},true],[{history:readyHistory,revision_id:'e2'},true],[{history,revision_id:'r2'},true],[{history,revision_id:'r4'},true],
+    [{history,revision_id:'r3'},false],[{history,revision_id:'r1'},false],[{history,revision_id:'gone'},false],[{edit_preview:{}},false],[null,false]])assert.equal(ownDraft(data),own,JSON.stringify(data?.revision_id));
 }
 // Nothing in the studio: nothing is «shown».
 rows=versionRows({history,revision_id:'r2'});
@@ -70,7 +73,7 @@ assert.deepEqual(versionRows(null),[]);assert.deepEqual(versionRows({history:'x'
 
 // What each offers, in plain words.
 assert.match(studioLine({revision:'r4',version:4,preview:'مجسّم المصمم من النسخة 3، قبل تعديلاتك.'},{version:4,id:'r4'}),/النسخة 3، قبل تعديلاتك.*للنسخة 4/);
-assert.deepEqual(ACTION_TEXT,{earlier:'افتح النسخة للمراجعة',edited:'معاينة المسودة بعد التعديل',open:'اعرضها هنا',designer:'اعرض مجسّم المصمم هنا',ready:'اعرض مجسّمه هنا',review:'اخترها للمراجعة',shown:'معروضة الآن',selected:'مختارة للمراجعة'});
+assert.deepEqual(ACTION_TEXT,{draft:'اعرض مجسّمها هنا',open:'اعرضها هنا',designer:'اعرض مجسّم المصمم هنا',ready:'اعرض مجسّمه هنا',shown:'معروضة الآن'});
 for(const words of Object.values(ACTION_TEXT))assert.match(words,/^[\u0600-\u06FF ]+$/,'Arabic only: '+words);
 
 // What the studio shows, and the version the sections act on.
@@ -79,23 +82,21 @@ assert.equal(studioLine({revision:'r1',version:1,draft:false},{id:'r1',version:1
 assert.equal(studioLine({revision:'r1',version:1,draft:false},{id:'r2',version:2,approved:false}),'في الاستوديو: النسخة 1 المعتمدة. الأقسام أدناه للنسخة 2 المختارة في مشروعك (مسودة).');
 assert.equal(studioLine({revision:'r3',version:3,draft:true},{id:'r3',version:3,approved:false}),'في الاستوديو: مجسّم المصمم لمسودة النسخة 3، قبل الاعتماد. الأقسام أدناه لهذه النسخة.');
 assert.equal(studioLine({revision:'r3',version:3,draft:true},{id:'r1',version:1,approved:true}),'في الاستوديو: مجسّم المصمم لمسودة النسخة 3، قبل الاعتماد. الأقسام أدناه للنسخة 1 المختارة في مشروعك (معتمدة تخطيطيًا).');
-assert.match(studioLine({revision:'e1',version:1,draft:true,ready:true},{id:'e1',version:1,approved:false}),/^في الاستوديو: مجسّم التصميم الجاهز، مسودة النسخة 1، قبل الاعتماد\. الأقسام أدناه لهذه النسخة\.$/);
+assert.match(studioLine({revision:'e1',version:1,draft:true,own:true,ready:true},{id:'e1',version:1,approved:false}),/^في الاستوديو: مجسّم التصميم الجاهز، مسودة النسخة 1، قبل الاعتماد\. الأقسام أدناه لهذه النسخة\.$/);
+assert.equal(studioLine({revision:'r2',version:2,draft:true,own:true},{id:'r2',version:2,approved:false}),'في الاستوديو: مجسّم مسودة النسخة 2، قبل الاعتماد. الأقسام أدناه لهذه النسخة.');
 assert.equal(studioLine({revision:'r1',version:1,draft:false},null),'في الاستوديو: النسخة 1 المعتمدة. الأقسام أدناه لهذه النسخة.');
 
 console.log('PASS member studio panel words and versions');
 
-// A draft never borrows a different floor, revision, parent, model or approval.
+// What an edit changed is said of the matching draft only.
 {
-  const {draftLayout,fitoutText,draftSummary}=await import('../../public/app/ui/member-studio.mjs');
+  const {fitoutText,draftSummary}=await import('../../public/app/ui/member-studio.mjs');
   const data={revision_id:'v2',history:[{revision_id:'v2',parent_id:'v1',state:'DRAFT'}],
     edit_preview:{revision_id:'v2',parent_id:'v1',model_hash:'hash2',read_only:true,
-      additions:2,added:[['طاولة',2]],spaces:[[0,'cafe',{objects:[{name:'طاولة',count:2}]}]]}};
+      additions:2,added:[['طاولة',2]]}};
   const packet={revision:{id:'v2',version:2,model_hash:'hash2'},projections:[
     {revision_id:'v2',model_hash:'hash2',level_index:0,site:{w:20,d:20},
       primitives:[{source:{room_id:'cafe',level_index:0},rect_xz_m:[4,3,12,9],label:'مقهى'}]}]};
-  const layout=draftLayout(data,packet);
-  assert.equal(layout.focus,0);
-  assert.equal(layout.building.floors.review_0.rooms[0].objects[0].count,2);
   assert.match(fitoutText(data.edit_preview),/طاولة × 2/);
   assert.match(fitoutText({additions:0,removals:0}),/لم نرصد/);
   assert.match(fitoutText({...data.edit_preview,seating_overlap:true}),/تتداخل حدود/);
@@ -123,21 +124,36 @@ console.log('PASS member studio panel words and versions');
   plan.projections[0].site_access.gates.push({edge:'W',x:4,width:1.5});
   assert.match(draftSummary(wall,plan),/إجمالي الفتحات 2/);
   console.log('PASS perimeter summaries use the measured gates of the matching draft only');
-  assert.equal(versionRows(data)[0].action,'edited');
-  assert.equal(versionRows(data,{shown:{revision:'v2',edited:true,draft:true}})[0].action,'shown');
-  for(const change of [
-    d=>d.history[0].state='APPROVED',d=>d.edit_preview.read_only='yes',
-    d=>d.edit_preview.parent_id='another',d=>d.edit_preview.model_hash='other',
-    d=>d.edit_preview.spaces.push(d.edit_preview.spaces[0]),d=>delete d.edit_preview.spaces,
-    (_,p)=>p.revision.id='v1',(_,p)=>p.projections[0].model_hash='old',
-    (_,p)=>p.projections[0].primitives[0].source.room_id='other',
-    (_,p)=>p.projections[0].primitives[0].rect_xz_m=[4,3,0,9],(_,p)=>p.projections[0]=null
-  ]){
-    const [d,p]=structuredClone([data,packet]);
-    change(d,p);
-    assert.equal(draftLayout(d,p),null,String(change));
+
+  // The studio shows the version asked for, from its saved plan, or the member is left on its review.
+  const {studioDrafts,memberStudio}=await import('../../public/app/ui/member-studio.mjs');
+  const real={...memberStudio};
+  Object.assign(globalThis,{window:{ACS:{}},document:{getElementById:()=>null}});
+  const run=async({answer,change=()=>{},ready=true,open=true,automatic=false,id='v2',state=data}={})=>{
+    const seen={asked:[],shown:[],steps:[],views:[],said:[]};
+    const view={state,packet,revisionEpoch:1,projectId:'p'};
+    window.ACS.guestView=(...a)=>seen.views.push(a);
+    Object.assign(memberStudio,{ready:async()=>ready,reopen:()=>false,inspect:()=>({open}),closeHere:()=>{},designer:o=>{seen.shown.push(o);return !!o.building;}});
+    const {showDraft}=studioDrafts({read:()=>view,step:n=>seen.steps.push(n),status:t=>seen.said.push(t),
+      api:async body=>{seen.asked.push(body);change(view);if(answer instanceof Error)throw answer;return answer;}});
+    await showDraft(id,automatic);return seen;
+  };
+  const building={levels:[],floors:{}},good={revision_id:'v2',building,changed_level:1};
+  let seen=await run({answer:good});
+  assert.deepEqual(seen.asked,[{action:'draft_model',revision_id:'v2'}]);
+  assert.equal(seen.shown[0].building,building);assert.equal(seen.shown[0].own,true);assert.equal(seen.shown[0].draft,true);assert.equal(seen.shown[0].ready,false);
+  assert.deepEqual([seen.steps,seen.views],[[],[['cutaway','F1']]],'an edit inside one storey opens on it');
+  assert.deepEqual((await run({answer:{...good,changed_level:null}})).views,[]);
+  for(const bad of [{answer:{...good,revision_id:'v1'}},{answer:{revision_id:'v2'}},{answer:new Error('no')},{ready:false}]){
+    seen=await run(bad);assert.deepEqual([seen.steps,seen.said.length],[[3],1],'its review, and why: '+JSON.stringify(bad));
   }
-  console.log('PASS: the edited view uses only a matching, complete draft');
+  // moved on meanwhile, the studio closed under an edit sent from it, another version, an approved one
+  for(const none of [{answer:good,change:v=>v.revisionEpoch++},{answer:good,automatic:true,open:false},{answer:good,id:'v1'},
+    {answer:good,state:{...data,history:[{...data.history[0],state:'APPROVED'}]}}]){
+    seen=await run(none);assert.deepEqual([seen.shown,seen.steps,seen.said],[[],[],[]],JSON.stringify(none));
+  }
+  Object.assign(memberStudio,real);delete globalThis.window;delete globalThis.document;
+  console.log('PASS: a draft is shown from its own saved plan only, or its review is');
 }
 
 {

@@ -1359,6 +1359,8 @@ export function stageSite(features=[]){
 export function roomsOfModel(building){
   const out=[],fh=+building?.floor_height||3.2,wallH=+building?.wall_h||3,t=+building?.wall_t||.2;
   const industrial=isIndustrial(building?.meta?.type||building?.meta?.building_type);
+  // rooms whose own pieces an edit took away (the server's draft_model): none is put back for show
+  const emptied=new Set(building?.meta?.acs_emptied_rooms);
   (building?.levels||[]).forEach((level,li)=>{
     if(level?.kind==='roof')return;
     // the viewer's own storey number: the level's index where it has one, else its place
@@ -1380,7 +1382,7 @@ export function roomsOfModel(building){
         .map(({pt,index})=>({index,type:pt.type,x:pt.x==null?r[2]/2:+pt.x,z:pt.z==null?r[3]/2:+pt.z}))
         .filter(l=>l.x>=0&&l.x<=r[2]&&l.z>=0&&l.z<=r[3]);
       // furniture written the older way (`furniture`) is the model's layout too: lights only
-      const furnished=Array.isArray(room.furniture)&&room.furniture.length>0;
+      const furnished=Array.isArray(room.furniture)&&room.furniture.length>0||emptied.has(li+'|'+room.id);
       out.push({id:`${li}:${room.id||out.length}`,roomId:room.id||null,name:room.name||'',role:room.role||'',level:li,x:r[0],z:r[1],y,w:r[2],d:r[3],irregular,furnished,open,
         h:+room.wall_h||wallH,inset:t/2+.02,sides:Array.isArray(room.walls)?room.walls.map(edgeOf):null,glazed:room.walls==='glass',shaped:!!(room.bays?.length||room.chamfers?.length),doors:(room.doors||[]).filter(o=>Number.isFinite(o?.offset)),windows:(room.windows||[]).filter(o=>Number.isFinite(o?.offset)),objects:room.objects||[],lightPoints,
         // a working hall's own equipment, read so that nothing is put on it

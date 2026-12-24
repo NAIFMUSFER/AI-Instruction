@@ -6,8 +6,8 @@
 //  (a) a project whose current version is approved opens in the studio, on «مشروعي»;
 //  (b) the same for a designer's draft: when its design finishes, and when the project is opened
 //      again in a new visit;
-//  (c) a project with no version opens on its description, as before; a quick draft (its model
-//      comes after its approval) stays on the steps;
+//  (c) a project with no version opens on its description, as before; a quick draft opens in the
+//      studio from its own saved plan (owner 2026-12-24), its review one press away;
 //  (d) «الخطوات التفصيلية» in the studio's bar returns to the steps, which still work (a file, the
 //      3D step); the project is not put back in the studio in that visit (a reload) until the
 //      member opens it there himself;
@@ -31,7 +31,7 @@ const OUTPUT=process.env.ACS_MEMBER_LAND_OUTPUT||path.join(os.tmpdir(),'acs-memb
 const PHONE={width:393,height:852},DESKTOP={width:1440,height:900};
 const VILLA_BRIEF='فيلا سكنية من دورين وملحق علوي على أرض ٢٠×٣٠ م، مجلس رجال قرب المدخل، أربع غرف نوم ومصعد.';
 // What the workspace may be asked while a project opens and lands: reads only.
-const READS=new Set(['state','artifact','designer_files','designer_file','review_packet','jobs','job','projects','generated_versions','design_rows','list','reference_status','ready_examples','example_model','brief_read_latest']);
+const READS=new Set(['state','artifact','designer_files','designer_file','review_packet','jobs','job','projects','generated_versions','design_rows','list','reference_status','ready_examples','draft_model','brief_read_latest']);
 const BACK='الخطوات التفصيلية';
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 
@@ -87,7 +87,7 @@ const view=page=>page.evaluate(()=>{
  return {state:window.ACS.memberStudioState(),open:document.body.classList.contains('acs-member-open'),connected:document.body.classList.contains('acs-connected'),
   workspaceHidden:!!document.getElementById('designWorkspace')?.hidden,canvasShown:shown(document.querySelector('#app canvas')),
   tab:{selected:tab?.getAttribute('aria-selected')??null,text:tab?.textContent??null,first:!!tab&&tab.parentElement.querySelector('button[role=tab]')===tab},
-  panelShown:!!panel&&!panel.classList.contains('acs-hidden'),shownLine:document.getElementById('mpShown')?.textContent??null,
+  panelShown:!!panel&&!panel.classList.contains('acs-hidden'),shownLine:document.getElementById('mpShown')?.textContent??null,note:document.getElementById('memberStudioNote')?.textContent??null,
   dock:document.querySelector('#panelToggle .mobile-label')?.textContent??null,
   back:shown(back)?back.textContent:null,backLabel:back?.getAttribute('aria-label')??null,
   saveStatus:document.getElementById('guestSaveStatus')?.textContent?.trim()??null,
@@ -96,14 +96,15 @@ const view=page=>page.evaluate(()=>{
   viewerCanvases:document.querySelectorAll('#cwViewer canvas').length,glCanvases:window.__acsGlCanvases(),
   pageWide:document.documentElement.scrollWidth>innerWidth};
 });
-function assertStudio(v,{version,draft,ready}){
+function assertStudio(v,{version,draft,ready,own}){
  assert.equal(v.open,true,'the studio is on screen');assert.equal(v.connected,false);
  assert.equal(v.workspaceHidden,true,'the steps wait behind it');
  assert.equal(v.canvasShown,true,'the studio\'s canvas is shown');
  assert.equal(v.state.draft,draft);assert.equal(v.state.version,version);
  assert.deepEqual(v.tab,{selected:'true',text:'مشروعي',first:true},'«مشروعي», the panel\'s first tab, is selected');
  assert.equal(v.panelShown,true,'its panel is the one shown');
- assert.equal(v.shownLine,ready?'في الاستوديو: مجسّم التصميم الجاهز، مسودة النسخة '+version+'، قبل الاعتماد. الأقسام أدناه لهذه النسخة.':draft?'في الاستوديو: مجسّم المصمم لمسودة النسخة '+version+'، قبل الاعتماد. الأقسام أدناه لهذه النسخة.':'في الاستوديو: النسخة '+version+' المعتمدة. الأقسام أدناه لهذه النسخة.');
+ assert.equal(v.shownLine,ready?'في الاستوديو: مجسّم التصميم الجاهز، مسودة النسخة '+version+'، قبل الاعتماد. الأقسام أدناه لهذه النسخة.':own?'في الاستوديو: مجسّم مسودة النسخة '+version+'، قبل الاعتماد. الأقسام أدناه لهذه النسخة.':draft?'في الاستوديو: مجسّم المصمم لمسودة النسخة '+version+'، قبل الاعتماد. الأقسام أدناه لهذه النسخة.':'في الاستوديو: النسخة '+version+' المعتمدة. الأقسام أدناه لهذه النسخة.');
+ assert.ok(v.note.startsWith('هذا مجسّم '+(ready?'التصميم الجاهز، مسودة النسخة '+version+' قبل':own?'مسودة النسخة '+version+' من مخططها المحفوظ':draft?'المصمم لمسودة النسخة '+version+' كما سلّمه':'النسخة '+version+' المعتمدة')),'the note under the tools says whose model it is: '+v.note.slice(0,80));
  assert.deepEqual(v.inPanel,['cwApprove','cwChatForm','cwIssues','cwStatus'],'the project\'s review, approval, edit and status are in «مشروعي»');
  assert.equal(v.saveStatus,draft?'النسخة '+version+' · مسودة — قبل الاعتماد':'النسخة '+version+' المعتمدة · للعرض فقط');
  assert.equal(v.dock,draft?'راجع واعتمد':'مشروعي والأدوات','a phone\'s button to the panel says what a draft waits for');
@@ -127,13 +128,25 @@ async function approvedCase(page,press,ctx){
  await page.locator('#cwBrief').waitFor({state:'visible'});
  assertSteps(await view(page));
  await shot(page,ctx,'c-new-project-description');
- // A quick draft: no model before its approval, so its review stays on the steps.
+ // A quick draft: its review is what shows when it is ready.
  await quickDraft(page,press);
  assert.equal((await landed(page)).open,false,'its review is what shows');
- await page.reload();await statusHas(page,'مشروعك جاهز');
- s=await landed(page);
- assert.deepEqual([s.landing,s.landingWhy,s.open],['steps','draft',false],'a quick draft stays on the steps');
- assert.equal(await stepOnScreen(page),'3','its review');
+ // The project opened in another tab: the draft in the studio, from its own saved plan.
+ {
+  const draft=await workspace(page,{action:'state'}),next=await ctx.newPage();
+  ctx.workspaceActions.length=0;
+  await next.goto(ORIGIN+'/');await statusHas(next,'مشروعك جاهز');await waitOpen(next);
+  s=await landed(next);
+  assert.deepEqual([s.landing,s.landingWhy,s.revision,s.draft,s.own,s.ready],['studio','opened',draft.head,true,true,false]);
+  assertStudio(await view(next),{version:1,draft:true,own:true});
+  await next.waitForFunction(()=>window.ACS.stagingState().ready,null,{timeout:60000});
+  assert.ok(await next.evaluate(()=>window.ACS.exportModel().levels.length)>0);
+  readsOnly(ctx,'a quick draft opened in the studio');
+  await shot(next,ctx,'c-quick-draft-in-studio');
+  await next.close();
+ }
+ // On the steps too: «ثلاثي الأبعاد والملفات» opens its model, its files wait for its approval.
+ assert.equal(await page.locator('#cwEditPreview button').isVisible(),true,'its model, one press from its review');
  await approve(page,press);
  const data=await workspace(page,{action:'state'});
  const revisionId=data.head,version=data.history.find(v=>v.revision_id===revisionId).version;

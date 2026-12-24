@@ -72,7 +72,6 @@ def _error_status(code: str) -> int:
         "ACS_PROJECT_NOT_FOUND", "PROJECT_NOT_FOUND",
         "REVISION_NOT_FOUND", "GENERATED_VERSION_NOT_FOUND",
         "PLAN_PROJECT_ROUTE_NOT_FOUND", "PHOTOREAL_NOT_FOUND", "EXAMPLE_NOT_READY",
-        "EXAMPLE_MODEL_UNAVAILABLE",
     }:
         return 404
     if code in {

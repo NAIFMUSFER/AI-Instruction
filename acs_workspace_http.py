@@ -2264,10 +2264,12 @@ class WorkspaceMiddleware:
                 rid = await asyncio.to_thread(READY.open_example, store, project_id, actor_id,
                                               command.get("example_id"))
                 result = await asyncio.to_thread(SERVICE.view, store, project_id, actor_id, rid)
-            elif action == "example_model":
-                # The 3D of a ready design before its approval: its own saved model, a read.
+            elif action in ("draft_model", "example_model"):
+                # The 3D of a draft before its approval: its own saved model, a read. The second
+                # name is the first's of 24 Dec 2026, for a page opened before this version.
                 SERVICE.checked_command(command, {"revision_id"})
-                result = dict(await asyncio.to_thread(READY.example_model, store, project_id, actor_id,
+                from acs_edit_preview import draft_model
+                result = dict(await asyncio.to_thread(draft_model, store, project_id, actor_id,
                                                       command.get("revision_id")), ok=True)
             elif action == "brief_read_latest":
                 # The newest validated read of this project by this account, for
