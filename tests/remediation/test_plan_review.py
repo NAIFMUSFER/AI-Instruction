@@ -391,5 +391,45 @@ class StoreyCountTests(unittest.TestCase):
         self.assertEqual(self.codes(self.FOUR, 5), ['REQUIREMENT_MISMATCH'])
 
 
+class LandBesideAnEastOrWestStreetTests(unittest.TestCase):
+    """A land's width is its side along the street (comparison of 24 Dec 2026): «أرض عرضها على
+    الشارع الغربي 50 م وعمقها 80 م» runs 50 m north to south. The confirmed width held only on
+    x, so the plan that turned the land passed and the plan that read it right did not."""
+    TEXT = 'أرض عرضها 50 م وعمقها 80 م والمبنى 36 م في 50 م'
+
+    def codes(self, site, metrics=(('site_width_m', 50), ('site_depth_m', 80)), rooms=None, meta=None):
+        value = model()
+        value['site'] = dict(site)
+        value['meta'].update(meta or {})
+        if rooms:
+            value['floors']['g']['rooms'] = rooms
+        rows = [{'id': k, 'metric': k, 'expected': v, 'source': 'requested', 'evidence': f'{v} م'} for k, v in metrics]
+        return {i['requirement_id']: i['code'] for i in P._program(value, self.TEXT, rows)
+                if i.get('requirement_id') in dict(metrics)}
+
+    def test_the_width_holds_along_the_street(self):
+        self.assertEqual(self.codes({'w': 80, 'd': 50, 'streets': ['W']}), {})
+        self.assertEqual(self.codes({'w': 80, 'd': 50, 'streets': ['N', 'E']}), {})
+        self.assertEqual(self.codes({'w': 50, 'd': 80, 'streets': ['N']}), {})
+
+    def test_beside_a_north_or_south_street_the_width_is_x(self):
+        both = {'site_width_m': 'REQUIREMENT_MISMATCH', 'site_depth_m': 'REQUIREMENT_MISMATCH'}
+        self.assertEqual(self.codes({'w': 80, 'd': 50, 'streets': ['N']}), both)
+        self.assertEqual(self.codes({'w': 80, 'd': 50}), both)
+
+    def test_a_land_of_another_size_is_still_a_mismatch(self):
+        self.assertEqual(self.codes({'w': 80, 'd': 80, 'streets': ['W']}), {'site_width_m': 'REQUIREMENT_MISMATCH'})
+        self.assertEqual(self.codes({'w': 50, 'd': 50, 'streets': ['W']}), {'site_depth_m': 'REQUIREMENT_MISMATCH'})
+        self.assertEqual(set(self.codes({'w': 81, 'd': 51, 'streets': ['W']})), {'site_width_m', 'site_depth_m'})
+
+    def test_a_building_inside_its_land_turns_with_it(self):
+        sizes = (('site_width_m', 50), ('site_depth_m', 80), ('building_width_m', 36), ('building_depth_m', 50))
+        rules = {'acs_plot_rules': {'building_footprint': [20, 7, 50, 36]}}
+        hall = lambda w, d: [{'id': 'hall', 'role': 'storage', 'rect': [20, 7, w, d]}]
+        site = {'w': 80, 'd': 50, 'streets': ['W']}
+        self.assertEqual(self.codes(site, sizes, hall(50, 36), rules), {})
+        self.assertEqual(self.codes(site, sizes, hall(50, 40), rules), {'building_width_m': 'REQUIREMENT_MISMATCH'})
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

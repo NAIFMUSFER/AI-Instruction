@@ -62,7 +62,8 @@ class Transport(unittest.TestCase):
         for prompt in (request["instructions"], OD.D.system_prompt(True), OD.D.system_prompt(False)):
             words = " ".join(prompt.split())
             for rule in ("W/E use site.d", "previous end < next start", "through common corridors",
-                         "never windows in internal walls", "Do not swap those values",
+                         "never windows in internal walls", "its side along the main street",
+                         "site.w is the depth and site.d the width", "wins over the words width and depth",
                          "first dock centre from the room edge's start"):
                 self.assertIn(rule, words)
 

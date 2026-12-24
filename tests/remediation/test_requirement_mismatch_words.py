@@ -140,6 +140,15 @@ class EveryMismatchHasWords(unittest.TestCase):
         findings = WS._finding_rows(warehouse(), issues, {"levels": row})
         self.assertEqual([f["message"] for f in findings], [remedy, "عدد الغرف", "ملاحظة"])
 
+    def test_beside_a_west_street_the_message_names_the_side_that_differs(self):
+        # «عرض الأرض» is the side along the street: 50 m north to south here, and 80 m deep.
+        model = warehouse()
+        model["site"] = {"w": 75.0, "d": 50.0, "streets": ["W"]}
+        width, depth = ({"id": m, "metric": m, "expected": v, "source": "requested"}
+                        for m, v in (("site_width_m", 50), ("site_depth_m", 80)))
+        self.assertEqual(WS.designed_value(model, "site_width_m", width), 50)
+        self.assertIn("طلبتَ 80 م، وفي التصميم 75 م", WS.mismatch_message(model, depth, "REQUIREMENT_MISMATCH"))
+
     def test_a_job_card_decodes_the_revision_once_and_keeps_all_findings(self):
         class Revision:
             requirements_json = "[]"

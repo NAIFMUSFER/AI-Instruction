@@ -418,8 +418,8 @@ class Floor:
         d, out = self.d, []
         self.skipped = []                         # (room id, opening id, why): told to whoever runs the kit
         for r in self.rooms:
-            for key in ("doors", "windows"):
-                for o in r.get(key) if isinstance(r.get(key), list) else []:
+            for key in ("doors", "windows", "docks"):
+                for o in dock_doors(r) if key == "docks" else r.get(key) if isinstance(r.get(key), list) else []:
                     if not isinstance(o, dict):
                         continue
                     offset, width = _f(o.get("offset")), _f(o.get("width"), _f(o.get("w")))
@@ -657,8 +657,8 @@ class Design:
         level = next((l for l in self.levels if l["index"] == 0), self.levels[0])
         floor, best = self.floor(level), None
         for o in floor.openings:
-            if o["kind"] == "window":
-                continue
+            if o["kind"] == "window" or o["item"].get("dock"):
+                continue                          # goods come in by a dock, not people
             mid = o["c"]
             sides = [floor.room_at(mid, o["fixed"] + s) if o["axis"] == "x" else floor.room_at(o["fixed"] + s, mid)
                      for s in (-0.3, 0.3)]
@@ -1461,6 +1461,22 @@ def item_boxes(floor, room, key):
             if a < -TOL or b < -TOL or a + w > rw + TOL or b + d > rd + TOL:
                 continue
             yield item, (rx + a, rz + b, w, d)
+
+
+def dock_doors(room):
+    """The doors of a room's docks list, one for each door the 3D builds
+    (acs_compiler.dock_openings): a loading door stated only there had no opening on the
+    sheets. One that is also in the room's doors is drawn once."""
+    out = []
+    for dock in room.get("docks") if isinstance(room.get("docks"), list) else []:
+        if not isinstance(dock, dict) or _f(dock.get("offset")) is None:
+            continue
+        width, count = _f(dock.get("width"), 3.0), dock.get("count", 1)
+        pitch = _f(dock.get("pitch"), width + 1.8)
+        for i in range(max(1, min(count, 24)) if type(count) is int else 1):
+            out.append({"id": dock.get("id"), "edge": dock.get("edge", "N"), "offset": dock["offset"] + pitch * i,
+                        "width": width, "height": _f(dock.get("height"), 4.0), "kind": "overhead", "dock": True})
+    return out
 
 
 def crosses_swing(rect, opening, thickness):

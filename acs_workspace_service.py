@@ -650,8 +650,10 @@ def designed_value(model, metric, row=None, brief=""):
     if isinstance(row, dict) and metric in BRIEF.ACCEPTABLE:
         return BRIEF.design_value(model, row, brief)
     if metric in ("site_width_m", "site_depth_m"):
-        axis = "w" if metric == "site_width_m" else "d"
+        from acs_plan_review import land_axis
         site = model.get("site") if isinstance(model.get("site"), dict) else {}
+        # Beside an east or west street the land's width may run north-south.
+        axis = land_axis(model, metric, site.get, row.get("expected") if isinstance(row, dict) else None)
         value = site.get(axis)
         value = value if type(value) in (int, float) and math.isfinite(value) and value > 0 else None
         # A plan whose site is its building holds its land beside it (review 48):
@@ -676,7 +678,7 @@ def mismatch_message(model, row, code):
     """«طلبت X، وفي التصميم Y» for a stated plot or floor count the design misses."""
     if code != "REQUIREMENT_MISMATCH" or not isinstance(row, dict) or row.get("metric") not in DESIGNED_METRICS:
         return None
-    actual = designed_value(model, row["metric"])
+    actual = designed_value(model, row["metric"], row)
     if actual is None or type(row.get("expected")) not in (int, float):
         return None
     who = "طلبتَ" if row.get("source") == "requested" else "المتطلب المؤكد"

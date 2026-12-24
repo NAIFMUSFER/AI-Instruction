@@ -497,6 +497,26 @@ def recorded_land(model: dict) -> dict:
     return land if isinstance(land, dict) else {}
 
 
+def land_axis(model: dict, metric: str, value, expected, most=False) -> str:
+    """The side of the plan ("w" along x, "d" along z) a land's or a building's stated
+    width or depth is measured on. A land's width is its side along the street: beside an
+    east or west street that side runs north-south, so the width may stand on z and the
+    depth on x (a warehouse's land «عرضها على الشارع الغربي 50 م وعمقها 80 م»): the side
+    nearer to what was stated is taken. Without such a street the width is x.
+    ``value(axis)``: what the plan holds there; ``most``: a smaller one holds too."""
+    own, other = ("w", "d") if "_width_" in metric else ("d", "w")
+    site = model.get("site")
+    streets = site.get("streets") if isinstance(site, dict) else None
+
+    def miss(axis):
+        found = value(axis)
+        if not (_number(found) and _number(expected)):
+            return math.inf
+        return max(0.0, found - expected) if most else abs(found - expected)
+    beside = isinstance(streets, list) and any(s in ("E", "W") for s in streets)
+    return other if beside and miss(other) < miss(own) else own
+
+
 def _room_extent(model: dict, axis: int):
     """Largest occupied-storey extent of the room rectangles along x (2) or z (3)."""
     out = None
@@ -676,12 +696,16 @@ def _program(model: dict, text: str, requirements: list[dict]) -> list[dict]:
         minimum = False
         maximum = False
         if kind in ("site_width_m", "site_depth_m"):
-            axis = "w" if kind == "site_width_m" else "d"
-            site = model.get("site") or {}
-            actual = site.get(axis) if isinstance(site, dict) else None
+            site = model.get("site") if isinstance(model.get("site"), dict) else {}
             valid_expected = _number(expected) and expected > 0
-            if ("building_width_m" if kind == "site_width_m" else "building_depth_m") in building_axes:
-                if _plot_footprint(model):
+            sized = ("building_width_m" if kind == "site_width_m" else "building_depth_m") in building_axes
+            plotted = _plot_footprint(model)      # else a sized building is itself the model's site
+            axis = "w" if kind == "site_width_m" else "d"
+            if plotted or not sized:
+                axis = land_axis(model, kind, site.get, expected, most=sized)
+            actual = site.get(axis)
+            if sized:
+                if plotted:
                     # Plot rules make the site the land; the building stands inside it.
                     maximum = True
                 else:
@@ -711,7 +735,8 @@ def _program(model: dict, text: str, requirements: list[dict]) -> list[dict]:
             if _plot_footprint(model):
                 # Plot rules make the site the land; the confirmed building size
                 # is then the footprint the rooms must fit inside.
-                actual = _room_extent(model, 2 if kind == "building_width_m" else 3)
+                extent = {"w": _room_extent(model, 2), "d": _room_extent(model, 3)}
+                actual = extent[land_axis(model, kind, extent.get, expected, most=True)]
                 maximum = True
         elif kind == "building_target_area_m2":
             # Explicit total canonical room-rectangle area across physical levels;
