@@ -28,7 +28,7 @@ import { statedShapes, statedFeatures } from '../core/brief-program.mjs';
 import { listContextDetails, withContextDetails } from '../core/context-details.mjs';
 import { autoRoofLevels, carryAutoRoof, isRoofLevel, removeAutoRoof, restoreDefaultRoof, roofDisclosure, roofRemovedByUser, withDefaultRoof } from '../core/roof.mjs';
 import { createTapTracker } from './tap-gesture.mjs';
-import { WALK_SPEED, walkEscape, walkHeading, stationaryControls } from './walk-rules.mjs';
+import { WALK_SPEED, walkEscape, walkFinger, fingerId, walkHeading, stationaryControls } from './walk-rules.mjs';
 import { attachVoiceInput } from './voice-input.mjs';
 import { createNorthMarker, planNorthDeg } from '../render/north-marker.mjs';
 import { createCinema, steadyTurn } from '../render/cinema.mjs';
@@ -1886,18 +1886,17 @@ function stopWalk(){ walkState.active=false; walkState.solid=null; walkRest(); h
 
 /* النظر بالسحب (فأرة/لمس) داخل وضع المشي */
 (function(){
-  let last=null;
+  let last=null,id=null;   // the finger that looks round
   const el=renderer.domElement;
-  const start=e=>{ if(!walkState.active)return; const t=e.touches?e.touches[0]:e;
-    if(e.touches&&e.touches.length>1)return; last=[t.clientX,t.clientY]; };
-  const move=e=>{ if(!walkState.active||!last)return; const t=e.touches?e.touches[0]:e;
+  const start=e=>{ if(!walkState.active||last)return; const t=walkFinger(e); id=fingerId(t); last=[t.clientX,t.clientY]; };
+  const move=e=>{ const t=walkState.active&&last&&walkFinger(e,id); if(!t)return;
     walkLook(t.clientX-last[0], t.clientY-last[1]); last=[t.clientX,t.clientY]; window.ACS?.requestGuestRender?.();
     if(e.cancelable)e.preventDefault(); };
-  const end=()=>{ last=null; };
+  const end=e=>{ if(walkFinger(e,id))last=null; };
   el.addEventListener('mousedown',start); addEventListener('mousemove',move); addEventListener('mouseup',end);
   el.addEventListener('touchstart',start,{passive:true});
   el.addEventListener('touchmove',move,{passive:false});
-  addEventListener('touchend',end);
+  addEventListener('touchend',end); addEventListener('touchcancel',end);
 })();
 
 /* الجويستيك */
@@ -1913,14 +1912,15 @@ function stopWalk(){ walkState.active=false; walkState.solid=null; walkRest(); h
   function reset(){ knob.style.left='41px'; knob.style.top='41px';
     walkState.tx=walkState.tz=0; walkState.joy=false; }
   function down(e){ const r=joy.getBoundingClientRect(); cx=r.left+r.width/2; cy=r.top+r.height/2;
-    const t=e.touches?e.touches[0]:e; id=1; if(walkState.active)walkPress('joy',e); set(t.clientX-cx,t.clientY-cy); if(e.cancelable)e.preventDefault(); }
-  function mv(e){ if(!id)return; const t=e.touches?e.touches[0]:e; set(t.clientX-cx,t.clientY-cy);
+    if(id!==null)return; const t=walkFinger(e); id=fingerId(t); if(walkState.active)walkPress('joy',e); set(t.clientX-cx,t.clientY-cy); if(e.cancelable)e.preventDefault(); }
+  function mv(e){ const t=id!==null&&walkFinger(e,id); if(!t)return; set(t.clientX-cx,t.clientY-cy);
     if(e.cancelable)e.preventDefault(); }
-  function up(e){ if(id&&walkState.active)walkRelease('joy',e); id=null; reset(); }
+  // its last move may come with the release (a slow frame)
+  function up(e){ const t=id!==null&&walkFinger(e,id); if(!t)return; if(walkState.active){set(t.clientX-cx,t.clientY-cy);walkRelease('joy',e);} id=null; reset(); }
   joy.addEventListener('mousedown',down); addEventListener('mousemove',mv); addEventListener('mouseup',up);
   joy.addEventListener('touchstart',down,{passive:false});
   joy.addEventListener('touchmove',mv,{passive:false});
-  addEventListener('touchend',up);
+  addEventListener('touchend',up); addEventListener('touchcancel',up);
 })();
 
 /* أزرار المشي وخيارات الرؤية */

@@ -162,6 +162,23 @@ async function visitorPhone(browser){
   const ratio=(half.walked/half.held)/pace;
   check(ratio>.3&&ratio<.7,'L3-18 phone: half a push walks at about half the pace of a full one',{half:+half.walked.toFixed(3),halfHeldS:+half.held.toFixed(3),ratio:+ratio.toFixed(2)});
   evidence.pad={half,full};
+  // Two thumbs: one holds the pad, the other looks round, whichever went down first. Until 2026-12-24
+  // a finger on the pad left the other unable to look, and lifting the looking one stopped the walk.
+  const state=()=>page.evaluate(async()=>{const live=await import('/app/ui/workspace-ui-wiring.js'),p=live.camera.position;return {x:p.x,z:p.z,yaw:live.walkState.yaw,joy:live.walkState.joy===true,tz:live.walkState.tz};});
+  const touch=(type,...points)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:points.map(([x,y,id])=>({x,y,id}))});
+  for(const first of ['pad','look']){
+    await page.evaluate(async()=>(await import('/app/ui/workspace-ui-wiring.js')).setMode('walk'));await page.waitForTimeout(400);await still();
+    const box=await page.locator('#joy').boundingBox(),px=box.x+box.width/2,py=box.y+box.height/2,lx=size.viewport.width/2,ly=size.viewport.height*.45,pad=[px,py-60,1],look=[lx,ly,2];
+    const before=await state();
+    if(first==='pad'){await touch('touchStart',[px,py,1]);await touch('touchMove',pad);await touch('touchStart',pad,look);}
+    else{await touch('touchStart',look);await touch('touchStart',look,[px,py,1]);await touch('touchMove',look,pad);}
+    for(let i=1;i<=6;i++)await touch('touchMove',pad,[lx+i*10,ly,2]);
+    const both=await state();
+    check(Math.abs(both.yaw-before.yaw)>.05&&both.joy&&both.tz>.9,'two thumbs, '+first+' first: one looks round while the other walks',{turned:+(both.yaw-before.yaw).toFixed(3),pad:both.tz});
+    await touch('touchMove',pad);   // the driver lifts the finger that is no longer listed
+    const walking=await state();check(walking.joy&&walking.tz>.9,'two thumbs, '+first+' first: lifting the looking thumb leaves the pad pushed',walking);
+    await touch('touchEnd');const after=await state();check(!after.joy&&after.tz===0,'two thumbs, '+first+' first: lifting the pad\'s thumb stops the walk',after);
+  }
   check(errors.length===0,'visitor phone: no page errors',errors);
   }finally{await context.close();}
 }
