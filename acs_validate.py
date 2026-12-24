@@ -466,7 +466,10 @@ def review_building(b):
                                   % (tmpl, rid, W, D, box[0], box[1], box[2], box[3]))
             if shaped:
                 issues.extend(room_feature_issues(tmpl, rid, r, b))
-            if area < MIN_ROOM_AREA:
+            # A deck of the automatic roof is what the storey above leaves open, not a room: a
+            # strip of 0.2 m² over a corridor blocked a villa's approval (live 2026-12-24).
+            if area < MIN_ROOM_AREA and not (tmpl in roof_only_templates and r.get("role") == "roof_deck"
+                                             and r.get("auto") is True):
                 issues.append("[%s/%s] مساحتها %.1f م² صغيرة جداً." % (tmpl, rid, area))
 
             low = str(rid).lower()

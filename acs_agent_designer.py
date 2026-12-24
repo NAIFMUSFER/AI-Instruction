@@ -523,6 +523,13 @@ script that builds building.json, report.md, program.json, checks.json alike).
      yourself (a reading corner, a second sitting) meets the minimum table
      like any room, or its floor goes to a neighbour. The brief's sizes and
      the minimum table always win.
+   - In a villa or townhouse, where the brief says nothing else and the plot
+     allows: the kitchen has its own outside door towards the cars and the
+     maid's room, and a door to the مقلط; the مقلط has a window; the family
+     living opens to the garden. Draw the open yard: garden with planting,
+     paths from each gate and the cars to the doors, a seating terrace. Say in
+     meta.assumptions which of these you added. Never enlarge a storey to fill
+     the plot: a basement is as large as its rooms and their circulation need.
    - On a narrow plot (under about 12 m) keep the majlis on the street front
      beside the parking, the entry with the guest WC between it and the family,
      living and dining across the middle, the kitchen at the back by the

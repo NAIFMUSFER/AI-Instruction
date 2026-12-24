@@ -99,6 +99,8 @@ console.log('PASS member studio panel words and versions');
       primitives:[{source:{room_id:'cafe',level_index:0},rect_xz_m:[4,3,12,9],label:'مقهى'}]}]};
   assert.match(fitoutText(data.edit_preview),/طاولة × 2/);
   assert.match(fitoutText({additions:0,removals:0}),/لم نرصد/);
+  assert.equal(fitoutText({additions:0,removals:0,changes:['تغيّر اسم «أ» إلى «ب»','أُزيل «ج»'],more:0}),'ما تغيّر: تغيّر اسم «أ» إلى «ب»، أُزيل «ج».');
+  assert.match(fitoutText({additions:1,added:[['كرسي',1]],removals:0,changes:['أُزيل «ج»'],more:3}),/كرسي · ما تغيّر: أُزيل «ج»، وتغييرات أخرى عددها 3\.$/);
   assert.match(fitoutText({...data.edit_preview,seating_overlap:true}),/تتداخل حدود/);
   assert.equal(draftSummary(data,packet),fitoutText(data.edit_preview));
   const [wall,plan]=structuredClone([data,packet]);

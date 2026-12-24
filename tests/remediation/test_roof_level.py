@@ -261,6 +261,30 @@ class RoofLevel(unittest.TestCase):
         self.assertEqual(deck["rect"], [8, 0, 5, 8])
 
 
+    def test_a_strip_of_the_automatic_roof_is_not_a_room_too_small(self):
+        """Live 2026-12-24: an upper storey 0.5 m short of a service corridor left 0.2 m² of open
+        roof over it, and «مساحتها 0.2 م² صغيرة جداً» blocked the villa's approval."""
+        import acs_validate
+        ground = [room("hall", [0, 0, 6, 6]), room("service", [6, 0, 1.3, 6])]
+        src = model(ground, levels=[{"index": 0, "template": "g"}, {"index": 1, "template": "u"}],
+                    floors={"g": {"rooms": ground}, "u": {"rooms": [room("bed", [0, 0, 6, 5.5]), room("wc", [6, 0, 1.3, 5.5])]}})
+        out, _, reason = acs_roof.with_default_roof(src)
+        self.assertIsNone(reason)
+        strips = [r for l in out["levels"] if l.get("kind") == "roof" for r in out["floors"][l["template"]]["rooms"]
+                  if r["rect"][2] * r["rect"][3] < acs_validate.MIN_ROOM_AREA]
+        self.assertTrue(strips, "the case has a strip")
+        small = lambda b: [x for x in acs_validate.validate_building(b)[0] if "صغيرة جداً" in x]
+        self.assertEqual(small(out), [])
+        # A room of a storey that small is still an error, and so is one a plan draws on its roof.
+        tiny = copy.deepcopy(out)
+        tiny["floors"]["g"]["rooms"].append(room("speck", [10, 10, 0.5, 0.5]))
+        self.assertEqual(len(small(tiny)), 1)
+        drawn = copy.deepcopy(out)
+        top = next(l["template"] for l in drawn["levels"] if l.get("kind") == "roof")
+        drawn["floors"][top]["rooms"].append(room("speck", [10, 10, 0.5, 0.5]))
+        self.assertEqual(len(small(drawn)), 1)
+
+
 class RoofBoundaryRegressions(unittest.TestCase):
     def test_names_do_not_change_explicit_level_kind(self):
         for level in ({'template':'roof_office','name':'مكتب السطح'},

@@ -4122,6 +4122,22 @@ _OPENING_SIZE = re.compile(
     r"(" + NUM + r")" + _BY + r"(" + NUM + r")(?:\s*م(?:تر)?)?\s*")
 
 
+# «20 × 30 م (600 م²)»: the area beside a size it is the product of says the size again.
+_AREA_OF_SIZE = re.compile(
+    r"(" + _UD + r")\s*(?:م(?:تر)?\s*)?(?:[×xX*]|\s+في\s+)\s*(" + _UD + r")(?:\s*م(?:تر)?(?![\w²]))?"
+    r"[\s(=،,:\-–]*(?:(?:أي|يعني|و?بمساحة|و?المساحة|و?مساحتها|و?مساحته|و?مساحة)\s*[=:]?\s*)?$")
+
+
+def _area_of_the_size(before, area):
+    """Is ``area`` («600 م²») the product, to half a percent, of the size the text ``before`` it ends
+    with? An area that is not stays listed: the two disagree, and nothing here says which holds."""
+    size = _AREA_OF_SIZE.search(before[-80:])
+    if not size:
+        return False
+    w, d, stated = (float(n) for n in re.findall(NUM, plain(" ".join(size.groups() + (area,))))[:3])
+    return w > 0 and d > 0 and abs(w * d - stated) <= 0.005 * w * d
+
+
 def _answered_plot(brief, extracted):
     """Return the exact first size covered by a *reviewed* plot answer."""
     if "نطاق القياس:" not in brief:
@@ -4170,6 +4186,8 @@ def unread_items(brief, rows=()):
         for m in _UNREAD.finditer(clause.group()):
             a, b = clause.start() + m.start(), clause.start() + m.end()
             if any(s < b and a < e for s, e in spans):
+                continue
+            if m.group("area") and _area_of_the_size(brief[:a], m.group("area")):
                 continue
             # His words for it: those before the number, after any number before it in the clause.
             before = _UNREAD_AFTER_NUMBER.sub("", clause.group()[:m.start()]).split()[-_UNREAD_WORDS:]

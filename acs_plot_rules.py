@@ -2086,6 +2086,18 @@ def default_check(building, brief, requirements, transcription=False, ran=None):
     # the wall's outer face; a side the version only records, or a default, keeps the
     # measure the version was made with (its walls on the line, as the planners drew them).
     rules = dict(rules, face_sides=sorted(in_brief))
+    # Live 2026-12-24 (a corner villa, «الارتدادات: 4 م من الشارعين», both cars drawn in the
+    # yard): the row of cars ACS assumes in the front setback moves the line to 5.5 m, and
+    # rooms on the owner's own 4 m were told to stand inside the setbacks. The assumed row
+    # moves no line the owner stated, nor one of a plan that draws its cars itself.
+    if rules['parking'].get('placement') == 'front_setback' and (
+            rules['setback_sources'].get(rules['streets'][0]) == 'user'
+            or 0 < (rules['parking'].get('required') or 0) <= _drawn_stalls(building)):
+        try:
+            line = resolve(dict(base, parking={'placement': 'none'}), brief, rows, program=program)
+            rules.update({key: line[key] for key in ('envelope', 'envelope_faces') if key in line})
+        except Exception:
+            pass   # measured with the row, as before
     blocking, advisory = check(building, rules)
     if no_plot:
         blocking, advisory = ([i for i in items if i.get('code') not in LAND_CODES] for items in (blocking, advisory))

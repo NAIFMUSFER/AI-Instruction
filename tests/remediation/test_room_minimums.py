@@ -120,6 +120,20 @@ class Table(unittest.TestCase):
             self.assertEqual((float(w), float(d)), read[name.strip()], name)
 
 
+    def test_both_ways_to_a_full_design_read_how_a_villas_kitchen_yard_and_basement_are_laid_out(self):
+        """The same villa designed twice on 24 Dec 2026: two reviewers who did not know which was
+        which preferred the one with these, and named them. Said as additions, never silently."""
+        import acs_agent_designer as D
+        import acs_openai_design as OD
+        body = json.dumps(OD.request("فيلا دورين على أرض 20 × 30 م"), ensure_ascii=False).replace("\\n", " ")
+        for told in (D.system_prompt(True), body):
+            told = " ".join(told.split())
+            for line in ("the kitchen has its own outside door", "the مقلط has a window",
+                         "Draw the open yard", "Say in meta.assumptions which of these you added",
+                         "a basement is as large as its rooms"):
+                self.assertIn(line, told)
+
+
 class Review(unittest.TestCase):
     def test_floor_walls_are_measured_once_per_template_in_one_read_only_pass(self):
         import acs_room_dimensions as RD
