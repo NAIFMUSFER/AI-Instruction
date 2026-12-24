@@ -7,7 +7,8 @@
    width and its height are theirs, and no opening, storey or wall is added. Nothing here is in
    the model, the plan, the counts or the exported files. */
 import * as THREE from 'three';
-import { gradeLevel, siteKind } from '../core/site-plan.mjs';
+import { openAir } from '../core/room-dimensions.mjs';
+import { gradeLevel } from '../core/site-plan.mjs';
 import { GOLDEN } from './cinema.mjs';
 import { statedStreets } from './street-band.mjs';
 import { tonePattern } from './surface-patterns.mjs';
@@ -94,14 +95,8 @@ export function finishBuilding(staging, building, registry, hidden, detail = 1, 
   const of = (...layers) => layers.flatMap(l => registry[l]?.meshes || []);
   sealJoints(of('WALL', 'FLOOR'));
   if (approved) return;   // an approved version is shown as its file draws it
-  const kits = [warehouseKit(building, of('FURN'), { detail, shell: of('WALL', 'DOOR') }), facadeKit(building, of('WALL', 'WINDOW', 'DOOR'), { open: openRoom, industrial: !!hallOf(building) })];
+  const kits = [warehouseKit(building, of('FURN'), { detail, shell: of('WALL', 'DOOR') }), facadeKit(building, of('WALL', 'WINDOW', 'DOOR'), { open: openAir, industrial: !!hallOf(building) })];
   for (const kit of kits) if (kit) { staging.join(kit); for (const name of kit.hide) hidden.add(name); }
-}
-
-/* Whether a room of the plan stands under the sky. A corridor inside is «ممر» too, the word for a
-   garden path: it is open only when its own kind says so. */
-export function openRoom(room) {
-  const kind = siteKind(room); return !!kind && (kind !== 'paving' || !!siteKind({ role: room.role, type: room.type }));
 }
 
 /* No sun through a joint. three.js lets only the far face of a solid cast a shadow, so where two

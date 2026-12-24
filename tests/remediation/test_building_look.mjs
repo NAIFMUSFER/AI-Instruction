@@ -3,7 +3,8 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { warehouseKit, rackRows, hallOf } from '../../public/app/render/warehouse-kit.mjs';
-import { createOutdoors, facadeKit, daySky, faceSun, finishBuilding, groundToHorizon, openRoom, sealJoints } from '../../public/app/render/outdoors.mjs';
+import { openAir } from '../../public/app/core/room-dimensions.mjs';
+import { createOutdoors, facadeKit, daySky, faceSun, finishBuilding, groundToHorizon, sealJoints } from '../../public/app/render/outdoors.mjs';
 import { createSiteBand, siteBandLayout } from '../../public/app/render/site-band.mjs';
 import { createStaging } from '../../public/app/render/staging.mjs';
 
@@ -115,7 +116,7 @@ function* patches(kit) {
 }
 function audit(kit, { building, meshes }, what) {
   const openings = meshes.filter(m => /^(WINDOW|DOOR)/.test(m.name)).map(m => { const box = new THREE.Box3().setFromObject(m), alongX = box.max.x - box.min.x > box.max.z - box.min.z; return { box, u: alongX ? 'x' : 'z', v: alongX ? 'z' : 'x' }; });
-  const { w: W, d: D } = building.site, rooms = building.floors.g.rooms.filter(r => !openRoom(r)).map(r => r.rect), roof = 'F' + building.levels.at(-1).index;
+  const { w: W, d: D } = building.site, rooms = building.floors.g.rooms.filter(r => !openAir(r)).map(r => r.rect), roof = 'F' + building.levels.at(-1).index;
   for (const { floor, key, box } of patches(kit)) {
     assert.ok(box.min.x >= -.75 && box.max.x <= W + .75 && box.min.z >= -.75 && box.max.z <= D + .75, `${what}: ${key} stands at most .6 m out of the wall`);
     if (key === 'frame') continue;   // the frame stands in the opening itself
@@ -127,7 +128,7 @@ function audit(kit, { building, meshes }, what) {
 const shapeOf = kit => JSON.stringify([...patches(kit)].map(p => [p.key, ...p.box.min.toArray(), ...p.box.max.toArray()].map(v => typeof v === 'number' ? +v.toFixed(3) : v)));
 const colourOf = kit => [...kit.levels.values()].flat().map(m => m.name + m.material.color.getHexString()).join();
 for (const [what, plan] of Object.entries({ villa: { type: 'villa', storeys: 2 }, flats: { type: 'apartment', storeys: 4 }, offices: { type: 'office', storeys: 3, W: 24, street: 'E' } })) {
-  const made = block(plan), was = JSON.stringify(made.building), kit = facadeKit(made.building, made.meshes, { open: openRoom }), again = facadeKit(made.building, made.meshes, { open: openRoom });
+  const made = block(plan), was = JSON.stringify(made.building), kit = facadeKit(made.building, made.meshes, { open: openAir }), again = facadeKit(made.building, made.meshes, { open: openAir });
   assert.equal(JSON.stringify(made.building), was, 'the plan is only read');
   audit(kit, made, what);
   assert.equal(shapeOf(kit) + colourOf(kit), shapeOf(again) + colourOf(again), what + ': the same plan always looks the same');
@@ -147,7 +148,7 @@ for (const [what, plan] of Object.entries({ villa: { type: 'villa', storeys: 2 }
 {
   // a room painted by the owner keeps his colour outside too: no stone or timber is laid over it
   const made = block({ type: 'villa', storeys: 2 }); for (const m of made.meshes) if (/^WALL/.test(m.name)) m.material.userData.tint = '#22c55e';
-  const kit = facadeKit(made.building, made.meshes, { open: openRoom }); assert.ok(boxOf(kit, 'clad').isEmpty()); assert.ok(!boxOf(kit, 'stone').isEmpty()); kit.dispose();
+  const kit = facadeKit(made.building, made.meshes, { open: openAir }); assert.ok(boxOf(kit, 'clad').isEmpty()); assert.ok(!boxOf(kit, 'stone').isEmpty()); kit.dispose();
   // an approved version is shown as its file draws it: no kit joins it
   const registry = Object.fromEntries(['WALL', 'WINDOW', 'DOOR'].map(l => [l, { meshes: made.meshes.filter(m => m.name.startsWith(l + '|')) }])), joined = [], staging = { join: k => joined.push(k) };
   finishBuilding(staging, made.building, registry, new Set(), 1, true); assert.equal(joined.length, 0, 'an approved version is untouched');
@@ -155,16 +156,17 @@ for (const [what, plan] of Object.entries({ villa: { type: 'villa', storeys: 2 }
 }
 {
   // a street front without a window: the stone rises over its door
-  const made = block({ type: 'apartment', storeys: 3 }), blank = { ...made, meshes: made.meshes.filter(m => !(m.name.startsWith('WINDOW') && Math.abs(m.position.z) < .01)) }, kit = facadeKit(blank.building, blank.meshes, { open: openRoom });
+  const made = block({ type: 'apartment', storeys: 3 }), blank = { ...made, meshes: made.meshes.filter(m => !(m.name.startsWith('WINDOW') && Math.abs(m.position.z) < .01)) }, kit = facadeKit(blank.building, blank.meshes, { open: openAir });
   audit(kit, blank, 'blank front'); const over = [...patches(kit)].filter(p => p.key === 'clad' && p.floor === 'F2' && p.box.max.z < 0); assert.ok(over.length && over.some(p => p.box.min.x < 11 && p.box.max.x > 12.3)); kit.dispose();
 }
-assert.equal(openRoom({ name: 'ممر الغرف', role: 'corridor' }), false, 'a corridor inside is no garden path');
-assert.equal(openRoom({ name: 'ممر الحديقة', role: 'path' }), true); assert.equal(openRoom({ type: 'courtyard' }), true);
+assert.equal(openAir({ name: 'ممر الغرف', role: 'corridor' }), false, 'a corridor inside is no garden path');
+assert.equal(openAir({ name: 'منطقة الاستلام والشحن', role: 'dock' }), false, 'the loading hall of a warehouse is inside: it is clad like the hall, not faced in stone');
+assert.equal(openAir({ name: 'ممر الحديقة', role: 'path' }), true); assert.equal(openAir({ role: 'courtyard' }), true);
 {
   // a factory: its gate and its hall in steel, the offices beside it finished as a front; nothing over the gate
   const works = { meta: { type: 'factory' }, site: { w: 30, d: 20, streets: ['N'] }, wall_h: 7, floor_height: 7.4, levels: [{ index: 0, template: 'g' }, { index: 1, kind: 'roof', template: 'roof' }], floors: { g: { rooms: [{ id: 'hall', role: 'production', rect: [8, 0, 22, 20] }, { id: 'office', role: 'office', rect: [0, 0, 8, 20] }] }, roof: { rooms: [{ id: 'roof', role: 'roof_deck', rect: [0, 0, 30, 20] }] } } };
   const parts = [mesh('WALL|F0|hall|wNs0', 11, 3.5, 0, 6, 7, .2), mesh('WALL|F0|hall|wNs1', 16.5, 6, 0, 5, 2, .2), mesh('WALL|F0|hall|wNs2', 24.5, 3.5, 0, 11, 7, .2), mesh('DOOR|F0|hall|0', 16.5, 2.5, 0, 5, 5, .06), mesh('WALL|F0|office|wNs0', 1, 3.5, 0, 2, 7, .2), mesh('WALL|F0|office|wNs1', 2.6, 4.7, 0, 1.2, 4.6, .2), mesh('WALL|F0|office|wNs2', 5.6, 3.5, 0, 4.8, 7, .2), mesh('DOOR|F0|office|0', 2.6, 1.2, 0, 1.2, 2.4, .06), mesh('WALL|F0|hall|wSs0', 19, 3.5, 20, 22, 7, .2), mesh('WALL|F0|office|wEs0', 8, 3.5, 10, .2, 7, 20), mesh('WALL|F1|roof|wNs0', 15, 7.85, 0, 30, .9, .2)];
-  const kit = facadeKit(works, parts, { open: openRoom, industrial: true }), canopy = [...patches(kit)].filter(p => p.key === 'metal' && p.box.min.z < -.6);
+  const kit = facadeKit(works, parts, { open: openAir, industrial: true }), canopy = [...patches(kit)].filter(p => p.key === 'metal' && p.box.min.z < -.6);
   audit(kit, { building: works, meshes: parts }, 'factory');
   assert.ok(canopy.some(p => p.box.min.x < 14 && p.box.max.x > 19 && p.box.min.y > 5), 'a canopy over the gate, clear of it');
   assert.ok(boxOf(kit, 'clad').max.x < 8.01 && boxOf(kit, 'clad').min.z < -.1, 'the offices wear stone, the hall its sheet');
