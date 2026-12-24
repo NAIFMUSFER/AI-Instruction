@@ -1762,11 +1762,11 @@ def call_llm_repair(description, building, issues, model=None,
                     strategy=strategy, telemetry=telemetry)
 
 
-def apply_notes(building, notes, model=None):
-    """ينفّذ ملاحظات المهندس (تعديل/نقل/أبعاد/حذف/إضافة) على النموذج الحالي."""
-    import acs_validate as V
-    from acs_opening_identity import (OpeningIdentityError, inherited_collisions,
-                                      rekey_new_openings, stabilise_opening_ids)
+def edit_request(building, notes):
+    """The request for ``notes`` on a saved plan: (the plan staged for it, the opening ids
+    it repeats already, the plan as shown, the prompt). ``edited`` applies the reply. Used
+    by a written edit and by the correction of a new design (acs_design_correct)."""
+    from acs_opening_identity import OpeningIdentityError, inherited_collisions, stabilise_opening_ids
     # Stage a versioned copy before showing an existing model to the provider.
     # The input and its old revisions remain untouched even if the reply fails.
     building = json.loads(json.dumps(building))
@@ -1846,6 +1846,12 @@ def apply_notes(building, notes, model=None):
         "طلبات التعديل:\n" + "\n".join(lines) +
         "\n\nالنموذج الحالي:\n" + json.dumps(shown, ensure_ascii=False, separators=(",", ":"))
     )
+    return building, inherited, shown, prompt
+
+
+def apply_notes(building, notes, model=None):
+    """ينفّذ ملاحظات المهندس (تعديل/نقل/أبعاد/حذف/إضافة) على النموذج الحالي."""
+    building, inherited, shown, prompt = edit_request(building, notes)
     mt = int(os.environ.get("ACS_MAX_TOKENS_REPAIR", "48000"))
     bt = str((building.get("meta") or {}).get("type") or "residential")
     # Stage «edit»: on an adaptive-thinking model its one request asks for low
@@ -1854,6 +1860,15 @@ def apply_notes(building, notes, model=None):
     # request followed, and the job hit its 14-minute deadline with no edit.
     raw = extract_json(call_llm(prompt, model=model, max_tokens=mt, truncate=False,
                                btype=bt, user_msg="", stage="edit"))
+    return edited(building, inherited, shown, raw)
+
+
+def edited(building, inherited, shown, raw):
+    """The plan ``edit_request`` staged, with the provider's reply ``raw`` applied and checked."""
+    import acs_validate as V
+    import acs_edit_changes as CHANGES
+    from acs_opening_identity import OpeningIdentityError, rekey_new_openings
+    bt = str((building.get("meta") or {}).get("type") or "residential")
     # The changes alone, applied to the saved plan; a reply that wrote the whole plan is
     # taken as before. Both go through every check below.
     try:

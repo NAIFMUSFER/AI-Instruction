@@ -58,6 +58,7 @@ RULES = {
     'truck_court': 'ساحة الشاحنات أمام أبواب التحميل',
     'door_junction': 'عرض باب غرفة النوم خالٍ من تقاطعات الممر',
     'owner': 'تصحيح طلبتَه من المراجعة',
+    'correction': 'ملاحظة كانت تمنع اعتماد التصميم، صُحّحت قبل حفظه',
 }
 # The review finding each repair answers (server only).
 FINDINGS = {'core': 'VERTICAL_CORE_MISMATCH', 'stair_room': 'STAIR_ROOM_SHORT', 'stair_door': 'STAIR_DOOR_ON_FLIGHT',
@@ -541,6 +542,8 @@ def view_rows(model):
                     'before': _side_words(kind, row.get('before'), row.get('size_before')),
                     'after': '' if row.get('status') == 'not_possible' else _side_words(kind, row.get('after'), row.get('size_after')),
                     'why': str(row.get('why') or ''),
+                    # Made by a short AI request (acs_design_correct), not by a free step.
+                    'asked': row.get('step') == 'correction',
                     'can_accept': row.get('status') == 'proposed' and isinstance(row.get('patch'), list)})
     return out
 

@@ -1712,6 +1712,25 @@ def _plain_finding(text, model):
     return owner_words(text, model).strip()
 
 
+def correctable(revision, report):
+    """What stops approval of ``revision`` and moving walls or doors can settle, as the
+    review words it, each with its room (acs_design_correct). Left out: what the owner
+    settles himself (his program, a size he may take as designed), a stated count the
+    design misses, which would need a room added, and what stands on the land."""
+    out = []
+    for issue in blocking_issues(revision.model, report):
+        code = str(issue.get("code") or "")[:80]
+        words = str(issue.get("message") or GEOMETRY_MESSAGES.get(code) or "").strip()
+        if not words or issue.get("requirement_id") or isinstance(issue.get("accept"), str) \
+                or code.startswith(("SITE_", "GATE_", "PLOT_PARKING")):
+            continue
+        path = issue.get("path")
+        if not issue.get("message") and isinstance(path, list):     # [template, room, the other room]
+            words += " (%s)" % "، ".join(str(p) for p in path)
+        out.append({"code": code, "room_ref": issue.get("room_ref"), "message": words})
+    return out
+
+
 def blocking_list(revision, report, every=False):
     """FB-15: what stops approval of ``revision``, for the job card: each finding's code and
     its plain Arabic words, without the plan's raw ids (owner_words; the page names a
@@ -1830,6 +1849,42 @@ def review_gate(ws, revision, requirements, brief, note, *, locked=(), repair=Fa
         pass
     if trial is not None and ws.head == trial.id:
         ws.withdraw(trial.id)
+    ws.restore(first)
+    return revision, report, blocking
+
+
+def correction_gate(ws, revision, report, blocking, requirements, brief, note, correct, *, locked=()):
+    """One paid correction of a new design that still blocks after the free repairs
+    (acs_design_correct). ``correct(model, findings)`` gives the changed plan, or None.
+    It is reviewed like any other and kept only when it blocks on fewer findings and on
+    none it did not, and changes nothing the owner stated (as the free repairs are held to,
+    acs_self_heal._held_reasons); else the design stands. Returns what review_gate returns."""
+    import acs_design_correct as CORRECT
+    import acs_self_heal as SH
+    from acs_plan_bridge import _reject_provider_authority_changes
+    findings = correctable(revision, report)
+    model = correct(revision.model, findings) if findings else None
+    if model is None:
+        return revision, report, blocking
+    first = ws.withdraw(revision.id)
+    try:
+        before, stated = revision.model, requirements if isinstance(requirements, list) else []
+        _reject_provider_authority_changes(before, model)
+        if SH._held_reasons(before, model, stated, brief, SH._stated_rooms(before, stated, brief))[0]:
+            raise PlanError("CORRECTION_CHANGES_REQUEST", "غيّر التصحيح ما ذكره المالك في وصفه")
+        model = SH.record(CORRECT.STEP, before, model)
+        # The automatic roof follows the rooms it covers, as after a written edit.
+        model = carry_roof_for_admission(before, model)
+        trial = ws.propose(model, brief=brief, requirements=requirements, expected_head=first.parent_id, note=note)
+        if _admissible(ws, trial):
+            trial, after, left = review_gate(ws, trial, requirements, brief, note, locked=locked, repair=True)
+            if _fewer(left, blocking):
+                return trial, after, left
+    except Exception as exc:        # whatever a correction breaks, the paid design itself is saved
+        from acs_logging import LOG
+        LOG.warn("design_correction_refused", cause=type(exc).__name__, error_code=str(getattr(exc, "code", ""))[:80])
+    if ws.head != first.parent_id:
+        ws.withdraw(ws.head)
     ws.restore(first)
     return revision, report, blocking
 
@@ -1987,7 +2042,7 @@ def generate_and_save(store, project_id, actor_id, command, *, runner=None, on_p
 
 
 def _admit_generated(store, project_id, actor_id, command, building, ws, *, source_receipt, on_progress, note,
-                     fresh_defaults=True, unchanged=None, gate=None):
+                     fresh_defaults=True, unchanged=None, gate=None, correct=None):
     """Admit one provider building on top of ``ws.head`` and append it (no provider call).
 
     ``fresh_defaults=False`` keeps an authored building's own stairs and context
@@ -1997,7 +2052,8 @@ def _admit_generated(store, project_id, actor_id, command, building, ws, *, sour
 
     ``gate`` (a dict, FB-15): the revision is reviewed in full and given the free
     repairs before it is saved (review_gate); ``gate["blocking"]`` receives what still
-    stops its approval, in plain Arabic (empty: nothing)."""
+    stops its approval, in plain Arabic (empty: nothing). ``correct``: one paid
+    correction of what still blocks then (correction_gate)."""
     expected = ws.head
     result = {"building": building}
     # The parent re-derives the plot rules from the validated command: the
@@ -2118,6 +2174,10 @@ def _admit_generated(store, project_id, actor_id, command, building, ws, *, sour
             ws, revision, requirements, command["brief"], note,
             locked=_head.locked_rooms if _head is not None else (), repair=True,
             hold=bool(command.get("source_id")))      # FB-35: his drawing changes only on his yes
+        if correct is not None and blocking:
+            revision, report, blocking = correction_gate(
+                ws, revision, report, blocking, requirements, command["brief"], note, correct,
+                locked=_head.locked_rooms if _head is not None else ())
         every = blocking_list(revision, report, every=True) if blocking else []
         gate["blocking"], gate["total"] = shown_blocking(every), len(every)
         # Only the owner's decisions left (a proposed size he accepts in the review, a room

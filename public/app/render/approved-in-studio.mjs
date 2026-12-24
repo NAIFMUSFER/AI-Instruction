@@ -13,23 +13,23 @@
 // material cache and textures compile() uses (so the photographed surfaces, the colours of the
 // layers and the night lighting reach them), with texture coordinates in metres as compile()
 // gives its boxes. A material the studio has no palette entry for (a pool's water, a lawn)
-// keeps the file's own colour. Nothing approved is moved, hidden or removed: what the studio
-// adds stands beside it, as for any model.
+// keeps the file's own colour. Nothing approved is moved or removed, and what steps aside for the
+// furnished view (racks, furniture) comes back when «الأثاث» is switched off.
 //
 // What compile() alone gives its meshes, and how an approved version does without it:
 //  - a pair of doors drawn as one leaf (acs_door_pair) is read from the file's
 //    acs_opening_sources and acs_door_pair_id;
 //  - the door casings, the dock finish and the joinery are fitted to the meshes' names and
 //    boxes, so they need nothing more;
-//  - the design's own furniture and light fittings are not drawn again by the furnished rooms
-//    (the file draws them; a room with pieces of its own is left as the file draws it), and no
-//    floor finish is laid over the file's floors (as the account's approved viewer does);
+//  - the design's own furniture is drawn in detail in its own place and size, and the file's plain
+//    boxes of it step aside while the furnished view is on, as a draft's do (owner 2026-12-24);
+//    the file's light fittings are not drawn again, and no floor finish is laid over its floors;
 //  - the site's surfaces, pools and gates are the file's: the site band adds only the wall the
 //    site states, its piers, the cars, the planting and the bay lines.
 // Presentation only: nothing here writes to the version, its model or its files.
 import { THREE, MAT, TEXMAP, getMat, matCache } from '../core/viewer.js';
 import { embeddedGLB, nodeIdentity } from '../core/approved-gltf.mjs';
-import { stageBuilding } from './staging-plan.mjs';
+import { givenNames, stageBuilding } from './staging-plan.mjs';
 import { showApprovedModel } from '../ui/workspace-ui-wiring.js';
 
 let approvedStudioTicket=0;
@@ -81,12 +81,25 @@ export function approvedStudioMetreUV(geometry,scale){
   geometry.setAttribute('uv',new THREE.BufferAttribute(out,2));
   return true;
 }
+// The file's names of a room's own pieces, when the file holds every one of them where the room's
+// plan puts it and at its size; null when one is missing or elsewhere, or when none has a detailed
+// shape: the room then stays as the file draws it. `boxes`: each name's box in the file, all its
+// parts together.
+export function approvedStudioPieces(room,boxes){
+  const names=givenNames(room.level,room.roomId,room.objects,room.w,room.d),near=(p,q)=>Math.abs(p-q)<.2;
+  for(const [name,[a,b,c,d]] of names){
+    const box=boxes.get(name);
+    if(!box||!near(box.min.x-room.x,a)||!near(box.max.x-room.x,c)||!near(box.min.z-room.z,b)||!near(box.max.z-room.z,d))return null;
+  }
+  return names.size?[...names.keys()]:null;
+}
 // The furnished rooms of an approved version: the tour's rules (stageBuilding), each room on the
-// file's floor and under its ceiling, less what the file draws itself. The twin of
-// approvedStaging in ui/approved-viewer.mjs (the account's viewer is not on this route), except
-// that the studio keeps its plastered ceiling under the file's slab, as on every model it shows.
+// file's floor and under its ceiling. The design's own pieces are drawn in the place of the file's
+// plain ones, whose names are in `hide`. ui/approved-viewer.mjs approvedStaging (the account's own
+// viewer, not on this route) leaves such rooms as the file draws them; the studio also keeps its
+// plastered ceiling under the file's slab, as on every model it shows.
 function approvedStudioStage(building,parts,built,childBeds){
-  const plan=stageBuilding(building,{childBeds}),rooms=[];
+  const plan=stageBuilding(building,{childBeds}),rooms=[],hide=[],boxes=new Map(),part=new THREE.Box3();
   const slabs=parts.filter(p=>p.identity.kind==='FLOOR').map(p=>p.mesh);
   const over=[...slabs,...parts.filter(p=>p.identity.kind==='ROOF').map(p=>p.mesh)];
   const probe=new THREE.Raycaster(),from=new THREE.Vector3(),down=new THREE.Vector3(0,-1,0),up=new THREE.Vector3(0,1,0),normal=new THREE.Vector3();
@@ -95,21 +108,27 @@ function approvedStudioStage(building,parts,built,childBeds){
   const floorAt=(x,z,y)=>{probe.set(from.set(x,y+1.5,z),down);probe.far=6;
     for(const hit of probe.intersectObjects(slabs,false))if(hit.face&&normal.copy(hit.face.normal).transformDirection(hit.object.matrixWorld).y>.5)return hit.point.y;return null;};
   const ceilingAt=(x,z,y)=>{probe.set(from.set(x,y+.05,z),up);probe.far=30;const hit=probe.intersectObjects(over,false)[0];return hit?hit.point.y:null;};
-  const own=room=>room.furnished||[room.objects,room.racks,room.stations].some(list=>Array.isArray(list)&&list.length);
+  for(const {mesh,identity} of parts)if(identity.kind==='OBJ'){
+    part.setFromObject(mesh);boxes.has(mesh.name)?boxes.get(mesh.name).union(part):boxes.set(mesh.name,part.clone());
+  }
+  const working=room=>room.furnished||[room.racks,room.stations].some(list=>Array.isArray(list)&&list.length);
   const on=room=>!built||room.x>=built[0]-.5&&room.z>=built[1]-.5&&room.x+room.w<=built[2]+.5&&room.z+room.d<=built[3]+.5;
   for(const entry of plan.rooms){
     const room=entry.room;
-    if(own(room)||!on(room))continue;
+    if(working(room)||!on(room))continue;
+    const pieces=room.objects?.length?approvedStudioPieces(room,boxes):[];
+    if(!pieces)continue;
+    hide.push(...pieces);
     const cx=room.x+room.w/2,cz=room.z+room.d/2,found=floorAt(cx,cz,room.y);
     const y=Number.isFinite(found)&&Math.abs(found-room.y)<1.2?found:room.y,top=ceilingAt(cx,cz,y);
     const h=Number.isFinite(top)&&top-y>1.8?top-y:room.h;
-    const items=entry.items.filter(item=>!item.given&&!(item.finish&&item.kind!=='ceiling'))
+    const items=entry.items.filter(item=>!(item.given&&item.point!=null)&&!(item.finish&&item.kind!=='ceiling'))
       .map(item=>!item.ceiling?item:{...item,y:['downlight','ceiling_lamp'].includes(item.kind)?h-.012:h-(room.h-item.y)});
     // no light point of the design is drawn as a fitting here: none of its markers steps aside
     const {lights,...rest}=entry;
     if(items.length)rooms.push({...rest,given:0,room:{...room,y,h},items});
   }
-  return {...plan,rooms,illustrative:rooms.some(r=>r.items.some(i=>i.illustrative)),site:[]};
+  return {...plan,rooms,hide,illustrative:rooms.some(r=>r.items.some(i=>i.illustrative)),site:[]};
 }
 // The approved record the studio adopts (ui/workspace-ui-wiring.js showApprovedModel).
 function approvedStudioRecord(gltf,building,revisionId){

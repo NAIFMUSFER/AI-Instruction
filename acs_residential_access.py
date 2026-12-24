@@ -405,6 +405,31 @@ def yard_service(room,rooms):
     small=len(rect)==4 and all(isinstance(v,(int,float)) for v in rect) and rect[2]*rect[3]<=YARD_SERVICE_MAX_M2
     return (role in YARD_SERVICE_ROLES or role=='other') and small and opens_outside(room,rooms)
 
+# Rooms of the ground floor that are entered from the street or the yard by design, whatever
+# their size: a guard's or a driver's room in any home and, below flats, a shop or a room of
+# the building's own plant. With a door of their own to the outside they need no way from the
+# lobby (2026-12-24: a block of flats whose guard's room opened to the yard could not be
+# approved, nor could any block with shops on the street).
+STAFF_ROLES={'guard','guard_room','security','driver_room'}
+STAFF_NAMED_ROLES={'bedroom','office','staff','staff_room','other','room',''}
+_STAFF_NAME=re.compile(r'(?<!\w)(?:ال|لل)?(?:حارس|بواب|سا[ئي]ق|سواق)(?!\w)|\b(?:guard|driver|caretaker)\b',re.I)
+STREET_ROLES={'shop','retail','showroom','store','kiosk','pharmacy','cafe','restaurant','commercial',
+              'storage','equipment','utility','service','electrical','mechanical','plant','pump_room','fire_pump',
+              'generator','transformer','water_tank','waste','waste_hold','garbage'}
+# What may be reached only through such a room: its own bathroom, store or pantry.
+STREET_BEHIND={'dressing','pantry','kitchenette','storage','store'}
+
+def street_room(room,single=False):
+    role=str(room.get('role') or '').lower()
+    if role in STAFF_ROLES or role in STAFF_NAMED_ROLES and _STAFF_NAME.search(str(room.get('name') or '')):return True
+    return not single and role in STREET_ROLES
+
+def street_entered(by_id,area,graph,rooms,single=False):
+    """The rooms of ``area`` entered by a street_room's own outside door, and what is behind it."""
+    own={rid for rid in area if street_room(by_id[rid],single)}
+    behind={rid for rid in area if str(by_id[rid].get('role') or '').lower() in WET_PASS_ROLES|STREET_BEHIND}
+    return reachable({rid for rid in own if opens_outside(by_id[rid],rooms)},own|behind,graph)
+
 def wall_less(room):
     """Declares no wall at all (walls "none" or []): a porch or canopy, never a room."""
     walls=room.get('walls')
@@ -1230,10 +1255,11 @@ def issues(building,doors=True,dwelling=None,every=False):
                 out[-1]['no_way_in']=True
                 roots=declared
         access=reachable(roots,common,graph)
+        street=street_entered(by_id,common,graph,rooms,single) if doors and at_ground else set()
         def outside(rid):
-            # Reached from the yard: a porch open to it, or a small service
-            # room (pool bathroom, pump room) whose door opens to it.
-            return at_ground and (open_air(by_id[rid],rooms) or (doors and yard_service(by_id[rid],rooms)))
+            # Reached from the yard: a porch open to it, a small service room (pool
+            # bathroom, pump room) whose door opens to it, or a street_room.
+            return at_ground and (rid in street or open_air(by_id[rid],rooms) or (doors and yard_service(by_id[rid],rooms)))
         if single:
             for rid in sorted(common-access):
                 if outside(rid):continue

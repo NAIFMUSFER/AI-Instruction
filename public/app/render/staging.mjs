@@ -528,8 +528,8 @@ const BUILD={
   },
   washer(P,i,C){
     const w=i.w,d=i.d,h=i.h||.85;P.rbox('paint',C.white,0,0,0,w,h,d,.015);
-    P.cyl('chrome',C.chrome,0,h*.48-.19,d/2+.004,.19,.19,.38,16,{rx:Math.PI/2});
-    P.cyl('screen',C.screen,0,h*.48-.15,d/2+.012,.15,.15,.3,16,{rx:Math.PI/2});P.box('screen',C.screen,w*.18,h-.1,d/2+.002,w*.4,.05,.004);
+    P.cyl('chrome',C.chrome,0,h*.48-.015,d/2+.004,.19,.19,.03,16,{rx:Math.PI/2});
+    P.cyl('screen',C.screen,0,h*.48-.015,d/2+.012,.15,.15,.03,16,{rx:Math.PI/2});P.box('screen',C.screen,w*.18,h-.1,d/2+.002,w*.4,.05,.004);
   },
   sink_unit(P,i,C){
     const w=i.w,d=i.d,h=i.h||.9;P.box('paint',C.shade,0,0,-.02,w-.02,.1,d-.08);P.box('paint',C.cabinet,0,.1,0,w,h-.14,d-.02);fronts(P,C,-w/2,w/2,.11,h-.16,d/2-.008,.6,'top');
@@ -538,7 +538,7 @@ const BUILD={
   laundry_run(P,i,C){
     const w=i.w,d=i.d,n=Math.max(1,Math.min(2,Math.floor(w/.62))),rest=w-n*.62;let x=-w/2;
     for(let k=0;k<n;k++){const cx=x+.31;P.rbox('paint',C.white,cx,.01,0,.6,.85,d-.06,.015);
-      P.cyl('chrome',C.chrome,cx,.24,d/2-.025,.19,.19,.38,16,{rx:Math.PI/2});P.cyl('screen',C.screen,cx,.28,d/2-.018,.15,.15,.3,16,{rx:Math.PI/2});
+      P.cyl('chrome',C.chrome,cx,.415,d/2-.025,.19,.19,.03,16,{rx:Math.PI/2});P.cyl('screen',C.screen,cx,.415,d/2-.018,.15,.15,.03,16,{rx:Math.PI/2});
       P.box('screen',C.screen,cx+.1,.77,d/2-.028,.24,.05,.004);x+=.62;}
     if(rest>.35){const cx=x+rest/2;P.box('paint',C.shade,cx,0,-.03,rest-.02,.1,d-.12);P.box('paint',C.cabinet,cx,.1,-.01,rest,.78,d-.04);fronts(P,C,x,x+rest,.11,.76,d/2-.02,.6,'top');
       if(rest>.6){P.box('metal',C.steel,cx,.905,.02,Math.min(.5,rest-.14),.018,.36);tap(P,C,cx,.92,-.2);}}
@@ -546,16 +546,16 @@ const BUILD={
     if(P.fine){P.rbox('fabric',C.basket,-w/2+.28,.92,0,.36,.24,.3,.04);P.rbox('fabric',C.white,-w/2+.28,1.12,0,.3,.06,.24,.03);}
   },
   shower(P,i,C){
-    const s=i.w,wl=i.walls||['N','W'],gx=wl.includes('W')?1:-1,gz=wl.includes('N')?1:-1,h=1.95;
-    P.rbox('ceramic',C.ceramic,0,0,0,s,.05,s,.015);P.box('ceramic',mul(C.ceramic,.86),0,.05,0,s-.12,.004,s-.12);
+    const w=i.w,s=i.d||w,wl=i.walls||['N','W'],gx=wl.includes('W')?1:-1,gz=wl.includes('N')?1:-1,h=1.95;
+    P.rbox('ceramic',C.ceramic,0,0,0,w,.05,s,.015);P.box('ceramic',mul(C.ceramic,.86),0,.05,0,w-.12,.004,s-.12);
     // Leave the approach selected by the layout open, with a full-height
     // pane on the other side. The top rail spans both sides.
     const side=i.entry===wl[1],opening=.6;
-    P.box('glass',C.glass,gx*(s/2-.008),.05,side?-gz*opening/2:0,.012,h,side?s-opening:s-.02);
-    P.box('glass',C.glass,side?0:-gx*opening/2,.05,gz*(s/2-.008),side?s-.02:s-opening,h,.012);
-    P.box('chrome',C.chrome,gx*(s/2-.008),h+.05,0,.02,.02,s);P.box('chrome',C.chrome,0,h+.05,gz*(s/2-.008),s,.02,.02);
-    P.cyl('chrome',C.chrome,-gx*(s/2-.07),.9,-gz*(s/2-.07),.012,.012,1.2,6);P.cyl('chrome',C.chrome,-gx*(s/2-.2),2.06,-gz*(s/2-.2),.11,.11,.015,12);
-    P.box('chrome',C.chrome,-gx*(s/2-.135),2.085,-gz*(s/2-.135),.02,.02,.2,{ry:gx*gz>0?Math.PI/4:-Math.PI/4});
+    P.box('glass',C.glass,gx*(w/2-.008),.05,side?-gz*opening/2:0,.012,h,side?s-opening:s-.02);
+    P.box('glass',C.glass,side?0:-gx*opening/2,.05,gz*(s/2-.008),side?w-.02:w-opening,h,.012);
+    P.box('chrome',C.chrome,gx*(w/2-.008),h+.05,0,.02,.02,s);P.box('chrome',C.chrome,0,h+.05,gz*(s/2-.008),w,.02,.02);
+    P.cyl('chrome',C.chrome,-gx*(w/2-.07),.9,-gz*(s/2-.07),.012,.012,1.2,6);P.cyl('chrome',C.chrome,-gx*(w/2-.2),2.06,-gz*(s/2-.2),.11,.11,.015,12);
+    P.box('chrome',C.chrome,-gx*(w/2-.135),2.085,-gz*(s/2-.135),.02,.02,.2,{ry:gx*gz>0?Math.PI/4:-Math.PI/4});
   },
   bathtub(P,i,C){
     const w=i.w,d=i.d,h=i.h||.58;P.rbox('ceramic',C.ceramic,0,0,0,w,h,d,.09);P.rbox('ceramic',mul(C.ceramic,.8),0,h-.022,0,w-.16,.024,d-.16,.01);
@@ -569,7 +569,8 @@ const BUILD={
     for(const x of two?[-w/4,w/4]:[0]){P.rbox('ceramic',C.ceramic,x,.835,.04,wide,.12,bowl,.05);P.rbox('ceramic',mul(C.ceramic,.82),x,.94,.04,wide-.1,.018,bowl-.1,.006);tap(P,C,x,.835,zb+.06);}
     // rolled hand towels on the stone, between the bowls or beside the one
     if(i.towels){const x=two?0:w/2-.12;for(let k=0;k<3;k++)P.rbox('fabric',k?C.white:C.accentSoft,x,.837+(k===2?.062:0),k===2?.03:-.02+k*.09,.16,.066,.075,.028);}
-    P.box('metal',C.black,0,1.08,zb+.012,w-.04,.84,.02);P.box('mirror',C.mirror,0,1.095,zb+.024,w-.07,.81,.006);P.box('glow',C.lightOff,0,1.95,zb+.03,w-.2,.035,.04);
+    const wall=zb-(i.back||0);
+    if(!i.bare){P.box('metal',C.black,0,1.08,wall+.012,w-.04,.84,.02);P.box('mirror',C.mirror,0,1.095,wall+.024,w-.07,.81,.006);P.box('glow',C.lightOff,0,1.95,wall+.03,w-.2,.035,.04);}
     P.glow(0,0,.9,[.42,.4,.36],.86);
   },
   wc(P,i,C){

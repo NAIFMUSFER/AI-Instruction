@@ -652,7 +652,7 @@ function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,spe
   // walk on CI). A press the page sees only after it was let go walks the time it was held.
   const eventTime=event=>{const now=performance.now(),at=event?.timeStamp;return at>0&&at<=now&&now-at<10000?at:now;};
   function wake(at=performance.now()){if(!frame){last=at;frame=requestAnimationFrame(tick);}}
-  function press(id,event){const seen=performance.now();presses.set(id,{at:eventTime(event),seen});wake(seen);}
+  function press(id,event){const seen=performance.now();presses.set(id,{at:eventTime(event),seen});if(frame)advance(seen);wake(seen);}
   // Walking covers the time that passed, not the frames drawn: a slow phone or a
   // software renderer walks as far in a second as a fast one, in steps of at most
   // 1/30 s so walls still stop the walker. A key or the pad let go between frames

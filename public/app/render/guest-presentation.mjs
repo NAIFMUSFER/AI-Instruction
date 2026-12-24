@@ -314,8 +314,10 @@ export function fitGuestCamera(box,mode,camera,orbit,viewport,groundY,streetEdge
   camera.updateProjectionMatrix();orbit.update();
 }
 
-// OrbitControls limits pitch, but two-finger panning also shifts its target.
-export function keepGuestAboveGrade(camera,orbit,groundY){
+// OrbitControls limits pitch, but two-finger panning also shifts its target. A room of a basement
+// (`focus`, guestFocus below) is seen from inside it, under the ground: the limit is not for it.
+export function keepGuestAboveGrade(camera,orbit,groundY,focus=null){
+  if(focus?.position&&/^F-\d/.test(focus.source))return;
   const lift=Math.max(0,groundY+.08-orbit.target.y,groundY+.16-camera.position.y);
   if(lift){orbit.target.y+=lift;camera.position.y+=lift;}
 }
