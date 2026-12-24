@@ -43,24 +43,35 @@ export function levelFrame(box,way,eye,lens,aspect,room=1.08){
   return {position:middle.clone().addScaledVector(back,b),target:middle,rise:(seen.low+seen.top)/2/(2*high),foot:seen.low/(2*high)};
 }
 
+/* Where a camera that looks down stands to fill the picture with the box: how far along `way`, and
+   the point it looks at, so that what is seen of the box is in the middle. */
+function fillFrame(box,way,lens,aspect,room=1.04){
+  const high=Math.tan(rad(lens/2)),wide=high*aspect,back=way.clone().normalize(),right=new THREE.Vector3(back.z,0,-back.x).normalize(),up=new THREE.Vector3().crossVectors(back,right);
+  const target=box.getCenter(new THREE.Vector3()),corners=cornersOf(box);let far=0;
+  for(let turn=0;turn<6;turn++){
+    let a=.5,b=2000;const seen=d=>{let l=9e9,r=-9e9,t=-9e9,u=9e9,near=9e9;
+      for(const c of corners){const v=c.clone().sub(target),z=d-v.dot(back);near=Math.min(near,z);if(z<.5)continue;const p=v.dot(right)/z,q=v.dot(up)/z;l=Math.min(l,p);r=Math.max(r,p);u=Math.min(u,q);t=Math.max(t,q);}
+      return {l,r,t,u,fits:near>.5&&(r-l)*room<=2*wide&&(t-u)*room<=2*high};};
+    for(let k=0;k<40;k++){const m=(a+b)/2;if(seen(m).fits)b=m;else a=m;}
+    far=b;const s=seen(b);target.addScaledVector(right,(s.l+s.r)/2*b).addScaledVector(up,(s.u+s.t)/2*b);
+  }
+  return {position:target.clone().addScaledVector(back,far),target,rise:0};
+}
+
 /* The building from its street, across one corner and low, and once from above, coming down. */
 export function outsideShots(box,{side='N',ground=0,aspect=1.6,eye=1.7}={}){
   const up=new THREE.Vector3(0,1,0),lens=lensFor('outside',aspect);
   // A single storey stands behind its own wall: it is seen from over the wall, as from a crane.
   // On an upright phone from higher still, so its courtyard and roofs fill the tall picture.
-  const upright=aspect<1,height=box.max.y-ground,low=height<6,stand=low?height*(upright?3.4:1.75):eye;
+  const upright=aspect<1,height=box.max.y-ground,low=height<6,stand=low?height*(upright?3.4:2.1):eye;
   // An upright phone comes closer: the front fills the picture and runs out of it at the sides.
   // A low building stands in the lower part of the picture, its foot a quarter of the way up: the
   // rest is sky, not bare ground.
   const street=(turn,near)=>{
-    const f=levelFrame(box,new THREE.Vector3(Math.sin(turn),0,-Math.cos(turn)).applyAxisAngle(up,turnOf(side)),ground+stand,lens,aspect,upright?near*(low?.5:.6):near);
+    const f=levelFrame(box,new THREE.Vector3(Math.sin(turn),0,-Math.cos(turn)).applyAxisAngle(up,turnOf(side)),ground+stand,lens,aspect,near*(upright?low?.5:.6:low?.66:.86));
     f.rise=Math.max(f.rise,f.foot+.25);return f;
   };
-  const above=(turn,rise,near)=>{
-    const target=box.getCenter(new THREE.Vector3()),way=new THREE.Vector3(Math.sin(turn),rise,-Math.cos(turn)).applyAxisAngle(up,turnOf(side)).normalize();
-    const r=box.getBoundingSphere(new THREE.Sphere()).radius,half=rad(LENS.above/2),narrow=Math.min(half,Math.atan(Math.tan(half)*aspect));
-    return {position:target.clone().addScaledVector(way,r/Math.sin(narrow)*near),target,rise:0};
-  };
+  const above=(turn,rise,near)=>fillFrame(box,new THREE.Vector3(Math.sin(turn),rise,-Math.cos(turn)).applyAxisAngle(up,turnOf(side)),LENS.above,aspect,near);
   // A long building (a warehouse and its docks) would stand far off as a thin strip: it is seen from
   // its yard, a part of its front, and whole from above.
   const turn=turnOf(side),alongX=side==='N'||side==='S'||!'EW'.includes(side),long=alongX?box.max.x-box.min.x:box.max.z-box.min.z,yard=[];
@@ -73,7 +84,7 @@ export function outsideShots(box,{side='N',ground=0,aspect=1.6,eye=1.7}={}){
   }
   return [
     ...(yard.length?yard:[{name:'street',kind:'outside',lens,from:street(.8,1.12),to:street(.46,1.02)}]),
-    {name:'above',kind:'above',lens:LENS.above,from:above(-.75,.8,1.02),to:above(-.42,.55,.92)},
+    {name:'above',kind:'above',lens:LENS.above,...(upright?{from:above(-.55,1.3,1.1),to:above(-.25,1,1.02)}:{from:above(-.8,.8,1.12),to:above(-.5,.6,1.02)})},
   ];
 }
 
@@ -86,7 +97,7 @@ export function roomShot(room,{base=0,height=3,pieces=[],aspect=1.6,kind='room'}
   const [x,z,w,d]=room.rect||[];
   if(![x,z,w,d].every(Number.isFinite)||w<2.4||d<2.4)return null;
   // a small room asks for a wider lens, within what still draws it true
-  const lens=Math.max(lensFor(kind,aspect),Math.min(56,44+Math.max(0,5-Math.hypot(w,d)*.72)*6));
+  const lens=Math.max(lensFor(kind,aspect),Math.min(56,50+Math.max(0,5-Math.hypot(w,d)*.72)*4));
   const best=frameRoom(room,{base,height,pieces,aspect,lens});if(!best)return null;
   const ux=Math.cos(best.heading),uz=Math.sin(best.heading),far=2.4;
   const at=v=>new THREE.Vector3(v.x,v.eye,v.z),toward=v=>new THREE.Vector3(v.x+Math.cos(v.heading)*far,v.eye,v.z+Math.sin(v.heading)*far);

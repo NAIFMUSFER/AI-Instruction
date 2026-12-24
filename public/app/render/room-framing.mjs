@@ -9,7 +9,7 @@ const rad=v=>v*Math.PI/180;
 
 // What each kind of piece is worth in the picture of its room. The largest of the first group that
 // stands in it is what the room is photographed for.
-const MAIN=[/^bed$|^bed_|_bed$/,/^sofa|^majlis/,/^dining|^table|^meeting/,/^kitchen_run|^island|^counter|^cabinet/,/^desk|^reception/];
+const MAIN=[/^bed$|^bed_|_bed$/,/^sofa|^majlis/,/^dining|^table|^meeting/,/^island/,/^kitchen|^counter|^cabinet/,/^desk|^reception/];
 const WORTH=[[/^majlis|^sofa/,1.6],[/^kitchen|^island|^counter|^cabinet|^fridge|^oven|^sink/,1.3],[/^coffee|^tvunit|^armchair/,.9],[/^wardrobe|^desk|^dresser|^nightstand/,.8],[/^chair/,.2],[/^plant/,.3]];
 const FITTED=/^kitchen|^island|^counter|^cabinet|^fridge|^oven|^sink|^dining|^table|^meeting|^coffee|^plant|^wardrobe/;   // no back to be seen from, or against a wall
 const RUN=/^kitchen|^counter|^cabinet|^sink|^oven|^stove|^dishwasher/;
@@ -106,8 +106,8 @@ export function frameRoom(room,{base=0,height=3,pieces=[],aspect=1.6,lens=50}={}
     }
     const over=(v,most)=>Math.max(0,v/n-most);
     // the piece a room is seen for takes a tenth to a third of the picture; the floor it stands on shows
-    return j.score+Math.min(share/n,.12)*9-over(share,.36)*5-over(near,.03)*15-over(back,.05)*4-over(Math.max(0,...sizes.values()),.09)*14-over(door,.06)*10-over(lamp,.05)*14-over(wall,.36)*5
-      +Math.min(floor/n,.16)*6-over(floor,.4)*3+Math.min(glass/n,.1)*8-over(glass,.35)*2+Math.min(deep/n,3.4)*.45;
+    return j.score+Math.min(share/n,.14)*13-over(share,.36)*5-over(near,.03)*15-over(back,.05)*4-over(Math.max(0,...sizes.values()),.09)*14-over(door,.06)*10-over(lamp,.05)*14-over(wall,.32)*8
+      +Math.min(floor/n,.16)*6-over(floor,.4)*3+Math.min(glass/n,.14)*11-over(glass,.35)*2+Math.min(deep/n,3.4)*.45;
   }
 
   const spots=[],step=Math.max(.3,Math.sqrt(w*d)/14);
