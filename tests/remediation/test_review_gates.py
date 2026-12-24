@@ -359,6 +359,43 @@ class Doors(unittest.TestCase):
             {"id": "to_a", "edge": "N", "offset": 1.8, "width": 0.6, "height": 2.1}]
         self.assertIn("office_a", {i["room_ref"][1] for i in A.issues_as_drawn(model)})
 
+    def test_one_wide_opening_onto_two_parts_of_an_open_hall_is_a_way_in(self):
+        # Live 2026-12-24, a hotel's basement: a row of cars opened 12.6 m wide onto the aisle and
+        # its extension, two spaces with no wall there, and was told it had no way in.
+        model = one_sided()
+        hall, a, b, zone = model["floors"]["g"]["rooms"]
+        hall.update(rect=[0, 3, 6, 2], walls=["S", "W"],
+                    doors=[{"id": "street", "edge": "S", "offset": 3, "width": 0.9, "height": 2.1}])
+        rest = {"id": "rest", "role": "garage", "name": "rest", "rect": [6, 3, 3, 2], "walls": ["S", "E"], "doors": []}
+        row = dict(a, rect=[0, 0, 9, 3], role="garage",
+                   doors=[{"id": "wide", "edge": "S", "offset": 4.6, "width": 8.7, "height": 2.4, "kind": "opening"}])
+        model["floors"]["g"]["rooms"] = [hall, rest, row]
+        self.assertEqual(A.issues_as_drawn(model), [])
+        self.assertTrue(A.shared(row, hall, True) and A.shared(rest, row, True))
+        # Between two walls the doors must still meet, and a slit is no way in.
+        hall["walls"] = rest["walls"] = ["N", "S", "E", "W"]
+        self.assertFalse(A.shared(row, hall, True))
+        hall["walls"] = ["S", "W"]
+        row["doors"][0].update(offset=7.25, width=3.5)                # only 0.5 m of it is on the hall
+        self.assertFalse(A.shared(row, hall, True))
+
+    def test_nobody_walks_to_a_pipe_shaft_or_through_one(self):
+        # Live 2026-12-24: the shaft's inspection hatch was asked to be a way in on every storey.
+        model = one_sided()
+        rooms = model["floors"]["g"]["rooms"]
+        rooms[3].update(role="shaft", walls=["N", "S", "E", "W"],
+                        doors=[{"id": "hatch", "edge": "W", "offset": 1.5, "width": 0.5, "height": 2.1}])
+        self.assertEqual(A.issues_as_drawn(model), [])
+        rooms[3]["role"] = "storage"
+        self.assertEqual([i["room_ref"] for i in A.issues_as_drawn(model)], [["g", "zone"]])
+        # What only the shaft opens onto is still cut off.
+        rooms[3].update(role="shaft", doors=[{"id": "s", "edge": "S", "offset": 1.5, "width": 0.9, "height": 2.1},
+                                             {"id": "w", "edge": "W", "offset": 1.5, "width": 0.9, "height": 2.1}])
+        rooms[0]["doors"] = [d for d in rooms[0]["doors"] if d["id"] != "to_b"] + [
+            {"id": "to_z", "edge": "N", "offset": 7.5, "width": 0.9, "height": 2.1}]
+        rooms[2]["doors"] = [{"id": "e", "edge": "E", "offset": 1.5, "width": 0.9, "height": 2.1}]
+        self.assertEqual([i["room_ref"] for i in A.issues_as_drawn(model)], [["g", "store_b"]])
+
     def test_a_building_with_no_outside_door_is_left_to_its_own_finding(self):
         model = one_sided()
         model["floors"]["g"]["rooms"][0]["doors"] = []

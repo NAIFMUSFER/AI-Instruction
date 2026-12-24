@@ -260,6 +260,16 @@ class ReportFacts(unittest.TestCase):
                 issues = R.mismatches(report + " " + subject + " بعمق 6.10 م.", building)
                 self.assertEqual([(i["kind"], i["stated"]) for i in issues], [("depth", "6.10")])
 
+    def test_a_count_of_the_guests_lifts_is_not_a_count_of_every_lift(self):
+        building = {"levels": [{"index": 0, "name": "الأرضي", "template": "g"}], "floors": {"g": {"rooms": [
+            {"id": "l%d" % i, "name": "مصعد %d" % i, "role": "elevator", "core_id": "l%d" % i, "rect": [3 * i, 0, 2, 2]}
+            for i in range(4)]}}}
+        lifts = lambda text: [i["stated"] for i in R.mismatches(text, building) if i["kind"] == "lift_count"]
+        for said in ("مصعدان للنزلاء ومصعد خدمة ومصعد سيارات.", "في البهو مصعدان ضيوف.", "في المبنى 4 مصاعد."):
+            self.assertEqual(lifts(said), [], said)
+        for said, count in (("في المبنى مصعدان.", 2), ("5 مصاعد للنزلاء.", 5), ("عدد المصاعد: 3", 3)):
+            self.assertEqual(lifts(said), [count], said)
+
     def test_the_live_stale_report_is_caught_point_by_point(self):
         found = {(m["kind"], str(m["stated"]), str(m["actual"])) for m in R.mismatches(STALE_REPORT, warehouse())}
         self.assertEqual(found, {

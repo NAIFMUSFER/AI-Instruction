@@ -1527,27 +1527,21 @@ def existing_geometry_verifier(building: dict) -> dict:
     # and nothing here claims that the roof is accessible.
     storeys = [level for level in levels if level.get('kind') != 'roof']
     vertical_known = len(storeys) == 1
-    core_issue = False
+    core_issue = ''
     if len(storeys) > 1:
-        stacks = []
-        for level in storeys:
-            cores = [r for r in floors[level['template']]['rooms']
-                     if r.get('role') in ('stair', 'stairs', 'elevator')]
-            ids = [r.get('core_id') for r in cores]
-            if (not cores or any(not isinstance(i, str) or not i.strip() for i in ids)
-                    or len(set(ids)) != len(ids)):
-                stacks = []
-                break
-            stacks.append({r['core_id']: r['rect'] for r in cores})
-        vertical_known = bool(stacks)
-        core_issue = vertical_known and any(s != stacks[0] for s in stacks[1:])
+        def tied(level):
+            ids = [r.get('core_id') for r in floors[level['template']]['rooms']
+                   if r.get('role') in ('stair', 'stairs', 'elevator')]
+            return bool(ids) and all(isinstance(i, str) and i.strip() for i in ids) and len(set(ids)) == len(ids)
+        vertical_known = all(tied(level) for level in storeys)
+        core_issue = _core_break(building, storeys) if vertical_known else ''
     issues = [{'code': 'ACS_GEOMETRY_FINDING', 'message': str(x), 'severity': 'error'}
               for x in findings] + [
         {key: item[key] for key in ('code', 'message', 'room_ref') if key in item} | {'severity': 'error'}
         for item in coded] + room_blocking
     findings = findings + [item['message'] for item in coded]
     if core_issue:
-        issues.append({'code': 'VERTICAL_CORE_MISMATCH', 'severity': 'error'} | _core_words(building))
+        issues.append({'code': 'VERTICAL_CORE_MISMATCH', 'severity': 'error', 'message': core_issue})
     vertical_state = ('FAIL' if core_issue or findings else 'PASS') if vertical_known else 'NOT_VERIFIED'
     topology = ('FAIL' if findings else 'PASS') if topology_known else 'NOT_VERIFIED'
     if topology == 'PASS' and any(n['code'] in ('DOOR_NOT_VISIBLE', 'PATH_NOT_VISIBLE') for n in notes):
@@ -1557,19 +1551,55 @@ def existing_geometry_verifier(building: dict) -> dict:
         'coverage': {'vertical_circulation': vertical_geometry_coverage(building, vertical_state)}}
 
 
+def _core_break(building, storeys):
+    """Why the stairs and lifts of these occupied storeys are not shafts, in plain Arabic; ''
+    when they are. A shaft keeps one place, and shows on every storey between its two ends.
+    It need not serve them all: a car lift between the street and the basement ends there (a
+    hotel was stopped for one, 24 Dec 2026). A building with stairs has one between every
+    two storeys. A stair on the top storey alone may lead to the roof."""
+    from acs_storey_names import floor_name
+    if all(type(level.get('index')) is int for level in storeys):
+        storeys = sorted(storeys, key=lambda level: level['index'])
+    name = lambda i: floor_name(storeys[i].get('index'))
+    cores, stairs, called = {}, set(), {}
+    for i, level in enumerate(storeys):
+        for room in building['floors'][level['template']]['rooms']:
+            if room.get('role') in ('stair', 'stairs', 'elevator'):
+                core = room['core_id']
+                cores.setdefault(core, {})[i] = room['rect']
+                called.setdefault(core, room.get('name') or ('المصعد' if room['role'] == 'elevator' else 'الدرج'))
+                if room['role'] != 'elevator':
+                    stairs.add(core)
+    out = []
+    if any(rect != next(iter(at.values())) for at in cores.values() for rect in at.values()):
+        out.append(_core_words(building) or 'درج أو مصعد ليس في الموضع نفسه في كل دور يمرّ به.')
+    top, roof = len(storeys) - 1, any(level.get('kind') == 'roof' for level in building['levels'])
+    for i in range(top):
+        if stairs and not any(i in cores[c] and i + 1 in cores[c] for c in stairs):
+            out.append('لا يصل درج بين %s و%s. ارسم درجًا في الموضع نفسه في الدورين.' % (name(i), name(i + 1)))
+    for core, at in cores.items():
+        gaps = [i for i in range(min(at), max(at)) if i not in at]
+        if gaps:
+            out.append('«%s» يمرّ خلال %s ولا يظهر فيه. ارسمه في موضعه نفسه في كل دور يمرّ به.'
+                       % (called[core], ' و'.join(name(i) for i in gaps)))
+        elif len(at) == 1 and not (core in stairs and top in at and roof):
+            out.append('«%s» مرسوم في %s وحده، فلا يصل إلى دور آخر.' % (called[core], name(min(at))))
+    return ' '.join(out[:3])
+
+
 def _core_words(building):
     """FB-35 (D1-66): the core drawn off its place, by name and storey, and why the free
-    repair could not move it (acs_core_align); {} when the rooms cannot be named."""
+    repair could not move it (acs_core_align); '' when the rooms cannot be named."""
     try:
         from acs_core_align import mismatches, note
         rows = mismatches(building)
     except Exception:
-        return {}
+        return ''
     if not rows:
-        return {}
+        return ''
     text = ' '.join(note(row) for row in rows[:3])
-    return {'message': 'عمود المصعد أو الدرج أو المنور يمرّ خلال البلاطات، فيجب أن يكون في الموضع نفسه '
-                       'في كل دور. ' + text}
+    return ('عمود المصعد أو الدرج أو المنور يمرّ خلال البلاطات، فيجب أن يكون في الموضع نفسه '
+            'في كل دور. ' + text)
 
 
 TRANSCRIPTION_NOTE = 'المخطط مقروء من ملفك؛ الأبواب والنوافذ المرئية فقط مرسومة.'

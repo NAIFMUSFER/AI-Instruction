@@ -469,6 +469,7 @@ def application(database,designer=False,cafe=False):
     except Exception:pass
     counts={'generation':0,'chat':0}
     projects=[{'id':PROJECT,'name':'مشروع التحقق','owner_id':ACTOR}]
+    storing=threading.Lock()   # a file is stored before its project's deletion or refused after it
     with sqlite3.connect(database) as con:
         con.execute('create table if not exists ci_jobs(id text primary key, document text)')
         con.execute('create table if not exists ci_sources(id text primary key, document text)')
@@ -583,11 +584,11 @@ def application(database,designer=False,cafe=False):
             return 200,[]
         if path=='/rest/v1/rpc/acs_delete_project':
             pid=kwargs['payload']['p_project']
-            with sqlite3.connect(database) as con:
+            with storing,sqlite3.connect(database) as con:
                 left=[k for table in ('ci_source_objects','ci_design_objects')
                       for (k,) in con.execute('select key from '+table+' where key like ?',(pid+'/%',))]
-            if left:return 400,{'code':'P0001','message':'ACS_PROJECT_FILES_REMAIN'}
-            projects[:]=[p for p in projects if p['id']!=pid]
+                if left:return 400,{'code':'P0001','message':'ACS_PROJECT_FILES_REMAIN'}
+                projects[:]=[p for p in projects if p['id']!=pid]
             return 200,{'deleted':pid,'revisions':0}
         # Review 2026-11-30 (#14): asked before any project is deleted; nothing in
         # this fixture holds the account (the real check runs on PostgreSQL).
@@ -610,8 +611,12 @@ def application(database,designer=False,cafe=False):
     def design_object(store,method,name,raw=None,media=None):
         # acs-design-files as the Storage API keeps it: never replaced, one that
         # exists counts as done (acs_designer_workspace.object_request's contract).
+        # A file still being copied when its project is deleted is refused, as the live
+        # policy refuses it (acs_design_file_objects_insert: a member of a project that exists).
         import acs_designer_workspace as DW
-        with sqlite3.connect(database) as con:
+        with storing,sqlite3.connect(database) as con:
+            if method=='POST' and not any(p['id']==name.split('/')[0] for p in projects):
+                raise DW.PlanError('STORE_UNAVAILABLE','Fixture project deleted')
             if method=='POST':con.execute('insert or ignore into ci_design_objects values(?,?,?)',(name,raw,media));return None
             if method=='DELETE':con.execute('delete from ci_design_objects where key=?',(name,));return None
             row=con.execute('select data from ci_design_objects where key=?',(name,)).fetchone()

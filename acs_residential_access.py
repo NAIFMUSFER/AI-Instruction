@@ -311,6 +311,15 @@ def portals(room,side):
             out.append((origin+offset-width/2,origin+offset+width/2))
     return out
 
+PASSAGE_MIN_M=0.6
+
+def _open_side_need(a,side,b,other):
+    """The width that passes where one of the two spaces has no wall on the shared edge: only
+    the opening is drawn there, and it may run on past the edge's end to serve the next space
+    too (live 2026-12-24: a row of cars opened 12.6 m wide onto two parts of one garage and
+    was told it had no way in). Between two walls the doors must meet, so nothing here."""
+    return math.inf if wall(a,side) and wall(b,other) else PASSAGE_MIN_M-EPS
+
 def shared(a,b,doors):
     for side,other in OPPOSITE.items():
         line,lo,hi=edge(a,side);line2,lo2,hi2=edge(b,other)
@@ -322,7 +331,7 @@ def shared(a,b,doors):
         for p,q in aa:
             for r,s in bb:
                 overlap=min(q,s,high)-max(p,r,low)
-                if overlap>EPS and overlap>=min(q-p,s-r)-EPS:return True
+                if overlap>EPS and overlap>=min(q-p,s-r)-EPS or overlap>=_open_side_need(a,side,b,other):return True
     return False
 
 DOOR_RUN_M=1.0   # the shortest shared wall that takes a room door and its two jambs
@@ -1019,6 +1028,9 @@ def issues_as_drawn(building,dwelling=None):
 
 STAIR_ROLES={'stairs','stair','staircase','elevator','lift'}
 LIFT_ROLES={'elevator','lift'}
+# Pipes and ducts run in these; nobody walks to one or through one. An inspection hatch is
+# no entrance (live 2026-12-24: a hotel's pipe shaft blocked its approval on every storey).
+SHAFT_ROLES={'shaft','duct','void'}
 # Entered, never walked through (live re-verify 2026-12-09, N3): a house's room reached
 # only through one of these is not reached on foot.
 WET_PASS_ROLES={'bathroom','bath','wc','toilet','guest_wc','guest_toilet','powder','powder_room',
@@ -1035,7 +1047,6 @@ OWN_ENTRY_ROLES=WINDOW_REQUIRED|WINDOW_ADVISED|HABITABLE_WIDTH|{
 FLAT_PASS_ROLES={'kitchen','bedroom','master_bedroom'}
 FLAT_BEHIND_ROLES={'bedroom','master_bedroom'}
 TWIN_SLACK_M=0.10   # two doors of one opening drawn up to 10 cm apart still pass (2ae75592: 5 cm)
-PASSAGE_MIN_M=0.6
 
 def drawn_passage(a,b):
     """Centre of the usable overlap between the two drawn faces of a passage."""
@@ -1048,7 +1059,7 @@ def drawn_passage(a,b):
         for p,q in aa:
             for r,t in bb:
                 overlap=min(q,t,high)-max(p,r,low)
-                if overlap>=PASSAGE_MIN_M-EPS and overlap>=min(q-p,t-r)-TWIN_SLACK_M-EPS:
+                if overlap>=min(max(PASSAGE_MIN_M,min(q-p,t-r)-TWIN_SLACK_M)-EPS,_open_side_need(a,side,b,other)):
                     mid=max(p,r,low)+overlap/2
                     return (mid,line) if side in ('N','S') else (line,mid)
     return None
@@ -1095,10 +1106,11 @@ def _unreached(building):
         # the sky, not an occupied room needing an entrance. There is
         # no slab across it upstairs, even if its edges have doors.
         courts={r['id'] for r in rooms if str(r.get('role') or '').lower() in COURT_ROLES}
-        walkable={r['id'] for r in rooms}
+        shafts={r['id'] for r in rooms if str(r.get('role') or '').lower() in SHAFT_ROLES}
+        walkable={r['id'] for r in rooms}-shafts
         reached=reachable(roots,walkable if at_ground else walkable-courts,graph)
         for room in rooms:
-            if room['id'] in courts or room['id'] in reached or not enclosed(room) or (at_ground and open_air(room,rooms)):continue
+            if room['id'] in courts|shafts or room['id'] in reached or not enclosed(room) or (at_ground and open_air(room,rooms)):continue
             out.append({'code':'RESIDENTIAL_ACCESS_DISCONNECTED','room_ref':[template,room['id']],'severity':'error',
                         'message':'['+template+'/'+room['id']+'] '+('اربط هذا الفراغ بمدخل المبنى أو بباب خارجي'
                         if at_ground else 'اربط هذا الفراغ بدرج هذا الدور أو مصعده')+' عبر أبواب الفراغات وممراته.'})
@@ -1219,7 +1231,7 @@ def issues(building,doors=True,dwelling=None,every=False):
         # or light well open to the sky is walked to by no one (live 2026-12-07: the
         # light well both flats' kitchens open onto was asked for a path to the stair).
         common=({r['id'] for r in rooms} if single else {r['id'] for r in rooms if not r.get('unit_id')}) \
-            -{r['id'] for r in rooms if str(r.get('role') or '').lower() in COURT_ROLES}
+            -{r['id'] for r in rooms if str(r.get('role') or '').lower() in COURT_ROLES|SHAFT_ROLES}
         ground=street_index(occupied_levels)
         at_ground=any(l['index']==ground and l['template']==template for l in occupied_levels)
         declared={r['id'] for r in rooms if r['id'] in common and r.get('role') in ({'entrance','lobby'} if at_ground else {'stairs','stair'})}
@@ -1291,7 +1303,7 @@ def issues(building,doors=True,dwelling=None,every=False):
                         else what+' لا يلامس البهو أو الممر المشترك، فانقله أو انقل المصعد حتى يلامسه ثم افتحه عليه بباب.'))
                 out[-1]['via_lift']=True   # the generator keeps such a plan for the review (never a failed job)
         for unit in sorted({r.get('unit_id') for r in rooms if isinstance(r.get('unit_id'),str) and r['unit_id']}):
-            own={r['id'] for r in rooms if r.get('unit_id')==unit}
+            own={r['id'] for r in rooms if r.get('unit_id')==unit and str(r.get('role') or '').lower() not in SHAFT_ROLES}
             entries={rid for rid in own if by_id[rid].get('role') in {'corridor','entrance','living','majlis'} and graph[rid]&access}
             if doors and at_ground:
                 # A ground-floor home's own street door is an entrance too: the

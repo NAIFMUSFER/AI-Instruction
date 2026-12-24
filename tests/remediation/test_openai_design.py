@@ -12,6 +12,7 @@ import httpx
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parents[1]), str(HERE)]
 import acs_ai_usage as usage
+import acs_anthropic_text as AT
 import acs_openai as OA
 import acs_openai_design as OD
 import acs_understand as U
@@ -62,7 +63,8 @@ class Transport(unittest.TestCase):
         for prompt in (request["instructions"], OD.D.system_prompt(True), OD.D.system_prompt(False)):
             words = " ".join(prompt.split())
             for rule in ("W/E use site.d", "previous end < next start", "through common corridors",
-                         "never windows in internal walls", "Do not swap those values",
+                         "never windows in internal walls", "its side along the main street",
+                         "site.w is the depth and site.d the width", "wins over the words width and depth",
                          "first dock centre from the room edge's start"):
                 self.assertIn(rule, words)
 
@@ -141,6 +143,73 @@ class Transport(unittest.TestCase):
         self.assertEqual(tel["provider"], "openai")
         self.assertEqual(tel["_billed"][OA.MODEL]["requests"], 1)
         self.assertAlmostEqual(usage.estimate_billed(tel["_billed"])[0], .006)
+
+
+def _events(*events):
+    return "".join("event: %s\ndata: %s\n\n" % (e["type"], json.dumps(e)) for e in events)
+
+
+class SecondService(unittest.TestCase):
+    """The same design asked of the other service in one request (acs_anthropic_text)."""
+    START = {"type": "message_start", "message": {"usage": {
+        "input_tokens": 100, "cache_read_input_tokens": 20, "cache_creation_input_tokens": 4, "output_tokens": 1}}}
+    TEXT = {"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": "```json\n{\"a\""}}
+    MORE = {"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": ":1}\n```"}}
+    END = {"type": "message_stop"}
+
+    def read(self, *events, status=200):
+        return AT._read(httpx.Response(status, text=_events(*events)), time.monotonic() + 30)
+
+    def stop(self, reason, used=68):
+        return {"type": "message_delta", "delta": {"stop_reason": reason}, "usage": {"output_tokens": used}}
+
+    def test_the_same_rules_are_asked_for_within_what_one_design_may_cost(self):
+        brief = "أريد فيلا ٢٠ في ٢٥"
+        first, body = OD.request(brief), OD.request(brief, to=AT)
+        self.assertEqual(body["system"], first["instructions"])
+        self.assertIn(brief, body["messages"][0]["content"])
+        self.assertEqual((body["max_tokens"], body["stream"], body["output_config"]),
+                         (AT.DESIGN_OUTPUT_TOKENS, True, {"effort": "high"}))
+        for word in ("tools", "temperature", "tool_choice", "thinking", "max_output_tokens"):
+            self.assertNotIn(word, body)
+        self.assertLessEqual((len(OA.encode(body)) + 2048) * AT.INPUT_USD_M + body["max_tokens"] * AT.OUTPUT_USD_M,
+                             AT.DESIGN_LIMIT_MICRO_USD)
+        self.assertLess(OD.request(brief, max_cents=55, to=AT)["max_tokens"], AT.DESIGN_OUTPUT_TOKENS)
+        for model in OD.D.DESIGNER_MODELS:
+            price = usage.list_price(model)
+            self.assertEqual((price["input"], price["output"]), (AT.INPUT_USD_M, AT.OUTPUT_USD_M))
+
+    def test_a_reply_is_read_with_its_whole_cost(self):
+        thought = {"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": "{no}"}}
+        result = self.read(self.START, {"type": "ping"}, thought, self.TEXT, self.MORE, self.stop("end_turn"), self.END)
+        self.assertEqual((result.text, result.stop), ('{"a":1}', "end_turn"))
+        self.assertEqual(result.micro_usd, 124 * 4 + 68 * 20)
+        for reason, told in (("max_tokens", "max_tokens"), ("refusal", "refusal"), ("end_turn", "empty")):
+            result = self.read(self.START, self.stop(reason), self.END)
+            self.assertEqual((result.text, result.stop, result.output_tokens), ("", told, 68))
+
+    def test_a_refusal_to_start_is_free_and_a_cut_is_never_asked_again(self):
+        for status in (400, 401, 402, 403, 404, 413, 429, 529):
+            with self.assertRaises(AT.Unavailable):
+                self.read(status=status)
+        for status in (301, 500, 502, 504):
+            with self.assertRaises(AT.Interrupted):
+                self.read(status=status)
+        said = json.dumps({"type": "error", "error": {"type": "overloaded_error", "message": "private words"}})
+        with self.assertRaises(AT.Unavailable) as refused:
+            AT._read(httpx.Response(529, text=said), time.monotonic() + 30)
+        self.assertEqual(str(refused.exception), "http_529 overloaded_error")
+        cut = {"type": "error", "error": {"type": "overloaded_error"}}
+        for events in ((self.START, self.TEXT), (self.START, self.TEXT, cut), (self.START, self.TEXT, self.END),
+                       (self.TEXT, self.stop("end_turn"), self.END)):
+            with self.assertRaises(AT.Interrupted):
+                self.read(*events)
+
+    def test_no_key_means_not_started(self):
+        with patch.object(AT.D, "api_key", side_effect=AT.D.DesignerError("DESIGNER_NOT_CONFIGURED", 503)):
+            self.assertFalse(AT.enabled())
+            with self.assertRaises(AT.Unavailable):
+                AT.respond({})
 
 
 class Drawings(unittest.TestCase):
@@ -245,6 +314,107 @@ class Design(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status, 202, body)
         session, = self.api.posted("/v1/sessions")
         self.assertIn("كم عدد الأدوار؟", session["initial_events"][0]["description"])
+
+    async def test_the_other_service_designs_in_one_request_for_the_test_account_only(self):
+        """The paid comparison, owner 2026-12-24: one request, then the same reading of the
+        description and the same save as for the first service, and no managed session."""
+        design = json.dumps({"program": {}, "building": json.loads(fixture.VILLA), "report": "مقترح"})
+        with self.route("anthropic-text"), patch.object(AT, "enabled", return_value=True), \
+                patch.object(OD, "_draw", side_effect=RuntimeError), \
+                patch.object(AT, "respond", side_effect=[AT.Result(design, 1000, 5000, "end_turn")]) as asked, \
+                patch.object(OA, "respond") as other:
+            status, body = await self.design()
+            self.assertEqual((status, body["job"]["provider"]), (202, "openai"), body)   # one request, for the page
+            for _ in range(200):
+                await asyncio.sleep(.02)
+                if self.table.rows[fixture.JOB]["state"] != "RUNNING":
+                    break
+        row = self.table.rows[fixture.JOB]
+        self.assertEqual((row["state"], row["revision_id"]), ("SUCCEEDED", "plan_designed"))
+        self.assertEqual((row["checkpoint"]["provider"], row["checkpoint"]["model"]), ("anthropic", AT.MODEL))
+        self.assertEqual(asked.call_args_list[0].args[0]["model"], AT.MODEL)
+        self.assertGreaterEqual(row["checkpoint"]["cost_cents"], 10.4)
+        other.assert_not_called()
+        self.assertEqual(self.api.sent, [])
+
+    async def finished(self):
+        for _ in range(200):
+            await asyncio.sleep(.02)
+            if self.table.rows[fixture.JOB]["state"] != "RUNNING":
+                break
+        return self.table.rows[fixture.JOB]
+
+    async def test_a_kind_the_second_service_designs_better_goes_to_it_for_every_customer(self):
+        """Owner 2026-12-24: each kind of building to the service that did it better on the same words."""
+        design = json.dumps({"program": {}, "building": json.loads(fixture.VILLA), "report": "مقترح"})
+        warehouse = "مستودع 36 × 50 م على أرض 50 × 80 م، دور واحد"
+        with patch.object(OD, "SECOND_TYPES", frozenset({"warehouse"})), patch.object(AT, "enabled", return_value=True), \
+                patch.object(OA, "enabled", return_value=True):
+            self.assertEqual(OD.services(warehouse), [AT, OA])
+            self.assertEqual(OD.services("فيلا من دورين على أرض 20 × 25 م"), [OA])
+            self.assertEqual(OD.services("مبنى من دورين", "warehouse"), [AT, OA], "his own choice of type")
+            self.assertEqual(OD.services("مبنى من دورين\nنوع المبنى: مستودع"), [AT, OA], "the page's line")
+            self.assertEqual(OD.services(warehouse, "villa"), [OA], "his choice wins over the words")
+            with patch.object(OD, "_draw", side_effect=RuntimeError), patch.object(OA, "respond") as first, \
+                    patch.object(AT, "respond", side_effect=[AT.Result(design, 1000, 5000, "end_turn")]) as second:
+                status, body = await self.design(building_type="warehouse")
+                self.assertEqual((status, body["job"]["provider"]), (202, "openai"), body)
+                row = await self.finished()
+        self.assertEqual((row["state"], row["checkpoint"]["provider"]), ("SUCCEEDED", "anthropic"))
+        self.assertNotIn("pinned", row["checkpoint"])
+        self.assertGreaterEqual(second.call_count, 1)
+        first.assert_not_called()
+        self.assertEqual(self.api.sent, [])
+
+    async def test_the_second_service_refusing_leaves_the_design_to_the_first_then_to_the_session(self):
+        design = json.dumps({"program": {}, "building": json.loads(fixture.VILLA), "report": "مقترح"})
+        with patch.object(OD, "SECOND_TYPES", frozenset({"warehouse"})), patch.object(AT, "enabled", return_value=True), \
+                patch.object(OA, "enabled", return_value=True), patch.object(OD, "_draw", side_effect=RuntimeError), \
+                patch.object(AT, "respond", side_effect=[OA.Unavailable("http_529 overloaded_error")]) as second, \
+                patch.object(OA, "respond", side_effect=[OA.Result(design, 1000, 5000, "end_turn")]) as first:
+            status, body = await self.design(building_type="warehouse")
+            self.assertEqual(status, 202, body)
+            row = await self.finished()
+        self.assertEqual((row["state"], row["checkpoint"]["provider"], row["checkpoint"]["model"]),
+                         ("SUCCEEDED", "openai", OA.MODEL))
+        self.assertEqual(row["checkpoint"]["fallback_reason"], "http_529 overloaded_error")
+        self.assertEqual(second.call_count, 1)
+        self.assertIn("max_output_tokens", first.call_args_list[0].args[0], "asked in the first service's own terms")
+        self.assertEqual(self.api.sent, [])
+
+    async def test_both_refusing_opens_one_session(self):
+        with patch.object(OD, "SECOND_TYPES", frozenset({"warehouse"})), patch.object(AT, "enabled", return_value=True), \
+                patch.object(OA, "enabled", return_value=True), \
+                patch.object(AT, "respond", side_effect=[OA.Unavailable("http_529")]), \
+                patch.object(OA, "respond", side_effect=[OA.Unavailable("http_429")]):
+            status, body = await self.design(building_type="warehouse")
+            self.assertEqual(status, 202, body)
+            for _ in range(200):
+                await asyncio.sleep(.02)
+                if self.api.posted("/v1/sessions"):
+                    break
+        self.assertEqual(len(self.api.posted("/v1/sessions")), 1)
+        self.assertEqual(len(self.table.rows), 1)
+
+    async def test_a_connection_lost_on_the_second_service_is_never_asked_elsewhere(self):
+        with patch.object(OD, "SECOND_TYPES", frozenset({"warehouse"})), patch.object(AT, "enabled", return_value=True), \
+                patch.object(OA, "enabled", return_value=True), patch.object(OA, "respond") as first, \
+                patch.object(AT, "respond", side_effect=[OA.Interrupted()]):
+            await self.design(building_type="warehouse")
+            row = await self.finished()
+        self.assertEqual(row["error_code"], "PROVIDER_OUTCOME_UNKNOWN")
+        first.assert_not_called()
+        self.assertEqual(self.api.sent, [])
+
+    async def test_the_other_service_refusing_starts_nothing_else(self):
+        with self.route("anthropic-text"), patch.object(AT, "enabled", return_value=False), \
+                patch.object(OA, "enabled", return_value=True), patch.object(OA, "respond") as other:
+            status, body = await self.design()
+            self.assertGreaterEqual(status, 400, body)
+            status, body = await self.design(openai_max_cents=80)
+            self.assertGreaterEqual(status, 400, body)
+        other.assert_not_called()
+        self.assertEqual((self.api.sent, self.table.rows), ([], {}))
 
     async def test_pinned_does_not_fall_back_on_refusal(self):
         with self.route("openai"):

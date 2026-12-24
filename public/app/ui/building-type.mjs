@@ -73,12 +73,15 @@ export function freeTrialText(state){
   const n=trialLimit(state);
   return (n?'وهو مجاني في الفترة التجريبية ('+designsText(n)+perAccount(state)+').':'وهو مجاني في الفترة التجريبية.')+trialBalance(state)+afterTrial(state);
 }
+// A design from a written brief, measured on the live site to 24 Dec 2026: 12 designs, 2.5 to
+// 6.2 minutes with the reading of the whole description. The page used to give no time for it.
+const TEXT_TIME='من 3 إلى 8 دقائق';
 // A drawing and a written brief have different turnaround and disclosure copy.
 // Keep the trial balance and the conceptual status in both confirmations.
 export function designConfirmation(state,briefNotice,planNotice=''){
   const allowance=freeTrialText(state)+(trialLimit(state)?' تُحسب المحاولة حتى لو احتاج المخطط إلى تصحيح قبل الاعتماد.':'');
   if(planNotice)return 'يفتح المصمم مخططك المرفوع نفسه ويقرأ مقاسات DXF من الملف. يضيف ما تختاره ويعدّ المخططات والمجسم وملف AutoCAD وتقريرًا. راجع المقاسات والفتحات، خصوصًا عند استخدام صورة أو PDF. '+planNotice+' '+briefNotice+' يستغرق عادةً من 20 إلى 37 دقيقة، '+allowance+' النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص.';
-  return 'يحوّل المصمم وصفك إلى مخططات ومجسم وملف AutoCAD، ويعرض الافتراضات ونتائج الفحص في التقرير. '+briefNotice+' '+(state?.designer_text_provider==='openai'?'':'يستغرق عادةً من 20 إلى 37 دقيقة، ')+allowance+' النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص. يمكنك مغادرة الصفحة والعودة لمتابعته.';
+  return 'يحوّل المصمم وصفك إلى مخططات ومجسم وملف AutoCAD، ويعرض الافتراضات ونتائج الفحص في التقرير. '+briefNotice+' '+'يستغرق عادةً '+(state?.designer_text_provider==='openai'?TEXT_TIME:'من 20 إلى 37 دقيقة')+'، '+allowance+' النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص. يمكنك مغادرة الصفحة والعودة لمتابعته.';
 }
 // The designer's usual time and how the owner learns it ended (final audit UX-3, P3-3):
 // a background tab that follows the job is retitled «✓ اكتملت المهمة» (tabNotice in
@@ -88,7 +91,7 @@ export const DESIGN_WAIT='يستغرق عادةً من 20 إلى 37 دقيقة �
 export function trialNote(state){
   if(trialClosedForAccount(state))return NO_TRIAL_DESIGNS;
   const n=trialLimit(state);
-  const wait=state?.designer_text_provider==='openai'?'يستمر التصميم إذا غادرت الصفحة. يمكنك متابعة تقدّمه عند العودة إلى مشروعك.':DESIGN_WAIT;
+  const wait=state?.designer_text_provider==='openai'?'يستغرق عادةً '+TEXT_TIME+'، ويستمر إذا غادرت الصفحة. يمكنك متابعة تقدّمه عند العودة إلى مشروعك.':DESIGN_WAIT;
   return (n?'مجاني في الفترة التجريبية: '+designsText(n)+perAccount(state)+'.':'مجاني في الفترة التجريبية.')+trialBalance(state)+afterTrial(state)+' '+wait;
 }
 

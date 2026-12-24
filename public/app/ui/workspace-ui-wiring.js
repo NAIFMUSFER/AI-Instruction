@@ -28,7 +28,7 @@ import { statedShapes, statedFeatures } from '../core/brief-program.mjs';
 import { listContextDetails, withContextDetails } from '../core/context-details.mjs';
 import { autoRoofLevels, carryAutoRoof, isRoofLevel, removeAutoRoof, restoreDefaultRoof, roofDisclosure, roofRemovedByUser, withDefaultRoof } from '../core/roof.mjs';
 import { createTapTracker } from './tap-gesture.mjs';
-import { WALK_SPEED, walkEscape, walkFinger, fingerId, walkHeading, stationaryControls } from './walk-rules.mjs';
+import { WALK_SPEED, walkEscape, walkFinger, fingerId, walkHeading, walkTrail, eventTime, stationaryControls } from './walk-rules.mjs';
 import { attachVoiceInput } from './voice-input.mjs';
 import { createNorthMarker, planNorthDeg } from '../render/north-marker.mjs';
 import { nearFollows } from '../render/frame-bounds.mjs';
@@ -1696,15 +1696,11 @@ const keys={};
    a software renderer a short press walked one 1/30 s step, 1 cm). A key going down at
    rest starts the walk's clock; a key let go between frames first walks the time it was
    held (walkAdvance), as the approved model's walk does (createWalker).
-   A release is walked to its own time (eventTime): a slow frame holds the page a second or
-   more and the key's «up» waits behind it.
-   A press starts the clock when the page sees it (task #86, CI 2026-12-03 and 2026-12-06): a
-   key that went down while the page was busy (the walk's first rooms drawn on a software GPU)
-   started it at the key's own time, so the first frame also walked the second the page could
-   show nothing: a 0.7 s press at 1 m/s lurched 2.37 m. A step still ending is walked to the
-   press first. A press the page sees only after it
-   was let go (both behind one long task) walks the time it was held, once (walkRelease). */
-function eventTime(e){const now=performance.now(),at=e?.timeStamp;return at>0&&at<=now&&now-at<10000?at:now;}
+   A release is walked to its own time (eventTime), and one that comes after a frame walked
+   past it takes the walker back there (walkTrail). A press starts the clock when the page
+   sees it (task #86): before that it was busy and showed nothing. A step still ending is
+   walked to the press first. A press seen only after it was let go walks the time it was
+   held, once (walkRelease). */
 /* Esc leaves the walk on a computer, as ✕ does (L3-20). A field typed in, an open dialog or the
    room's card keeps it: Esc closes those first (seen before their own handlers close them).
    The rule is the signed-in viewers' too (ui/walk-rules.mjs walkEscape, launch round 4 L4-5). */
@@ -1724,20 +1720,23 @@ const WALK_KEYS=['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','Space','ShiftLeft','
 let walkClock=null;
 /* What is held (a key, the pad, ▲ ▼): when it went down and when the page saw it. */
 const walkPresses=new Map();
+const walkPast=walkTrail(()=>{const {feet,landed,vx,vz,tx,tz,yaw}=walkState;return [camera.position.toArray(),{feet,landed,vx,vz,tx,tz,yaw}];},
+  ([at,state],id)=>{const {yaw}=walkState;camera.position.fromArray(at);Object.assign(walkState,state);if(!/^Arrow[LR]/.test(id))walkState.yaw=yaw;});
 function walkPress(id,e){const seen=performance.now();walkPresses.set(id,{at:eventTime(e),seen});walkAdvance(seen);}
 function walkRelease(id,e){
   const press=walkPresses.get(id),at=eventTime(e);walkPresses.delete(id);
+  if(walkClock!==null&&!walkPresses.size)walkClock=walkPast.back(Math.max(at,press?.seen??0),walkClock,id);
   // Let go before the page saw it go down, the clock untouched since: the time it was held, now.
   if(press&&walkClock===press.seen&&at<press.seen){const now=performance.now();walkClock=now-Math.max(0,at-press.at);walkCatchUp(now);return;}
   walkCatchUp(at);
 }
-function walkRest(){walkClock=null;walkPresses.clear();}
+function walkRest(){walkClock=null;walkPresses.clear();walkPast.clear();}
 /* Walk the time since the clock, at most 2 s, in steps of at most 1/30 s, so a slow frame
    walks as far as many fast ones and the walls and stairs meet every step. */
 function walkAdvance(now){
   if(walkClock===null)walkClock=now;     // woken by a look or a slider: nothing to walk yet
-  let total=Math.min(2,Math.max(0,(now-walkClock)/1000));walkClock=Math.max(walkClock,now);   // an event's time may be before a frame already walked
-  do{const dt=Math.min(total,1/30);total-=dt;walkStep(dt);}while(total>1e-6);
+  let at=walkClock,total=Math.min(2,Math.max(0,(now-at)/1000));walkClock=Math.max(at,now);   // an event's time may be before a frame already walked
+  do{const dt=Math.min(total,1/30);total-=dt;walkPast.mark(at);walkStep(dt);at=walkClock-total*1000;}while(total>1e-6);
 }
 function walkCatchUp(at=performance.now()){if(walkClock!==null)walkAdvance(at);window.ACS?.requestGuestRender?.();}
 function walkMoving(){

@@ -6,7 +6,7 @@
 //   L4-4  an interior view stands in its room, clear of walls and pieces (roomViewpoint).
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {WALK_SPEED,fingerId,walkEscape,walkFinger} from '../../public/app/ui/walk-rules.mjs';
+import {WALK_SPEED,WALK_LATE_MS,eventTime,fingerId,walkEscape,walkFinger,walkTrail} from '../../public/app/ui/walk-rules.mjs';
 import {guestRoomFacts} from '../../public/app/ui/guest-floor-plan.mjs';
 import {roomCardLines,clearRoomSize} from '../../public/app/core/room-dimensions.mjs';
 import {roomAtTap,roomViewpoint,VIEW_CLEAR,SIDE_SPREAD,SIDE_OPEN,keepSight,WALK_SIGHT} from '../../public/app/ui/approved-viewer.mjs';
@@ -122,5 +122,27 @@ let passed=0;const pass=label=>{passed++;console.log('PASS '+label);};
   // The same camera with nothing beside it is kept.
   assert.equal(roomViewpoint(room,{x:12.2,y:4.8,z:12.3},{x:0,y:0,z:-1},{ahead:ahead([]),floor}).moved,false);
   pass('L4-4: an interior view in a wall, a piece or facing one stands in its room, clear of walls and pieces, the room ahead; a good one is kept');
+}
+{
+  // CI 2026-12-24: a key let go at 0.7 s reached the page after a frame that had walked 2.4 s.
+  let x=0;const trail=walkTrail(()=>x,(was,id)=>{x=was;assert.equal(id,'KeyW');}),walk=(from,to)=>{for(let at=from;at<to;at+=20){trail.mark(at);x+=.02;}};
+  walk(1000,3400);
+  const clock=trail.back(1700,3400,'KeyW');
+  assert.equal(clock,1700,'the clock is back at the step the key went up in');
+  assert.ok(Math.abs(x-.7)<1e-9,'and so is the walker: '+x);
+  assert.equal(trail.back(1700,1700+WALK_LATE_MS,'KeyW'),1700+WALK_LATE_MS,'a release a frame behind changes nothing');
+  assert.ok(Math.abs(x-.7)<1e-9);
+  walk(1700,9000);assert.equal(trail.back(1800,9000,'KeyW'),9000,'nor one older than the steps kept');
+  trail.clear();assert.equal(trail.back(100,9000,'KeyW'),9000,'nor one after the walk was stopped');
+  // A frame that comes 11 s later walks its last 2 s only: the step before it is still known.
+  x=0;walk(20000,20400);trail.mark(20400);x+=.02;walk(29400,31400);
+  assert.equal(trail.back(20700,31400,'KeyW'),20400,'the clock is back before the long frame');
+  assert.ok(Math.abs(x-.4)<1e-9,'and so is the walker: '+x);
+  // The time a release happened is its own, also when the page read it 11 s later (CI 2026-12-24).
+  const real=performance.now;performance.now=()=>41000;
+  try{assert.equal(eventTime({timeStamp:29700}),29700);assert.equal(eventTime({timeStamp:40990}),40990);
+    for(const event of [{timeStamp:1.8e12},{timeStamp:0},{},null])assert.equal(eventTime(event),41000,'a clock that is not the page\'s counts as now');}
+  finally{performance.now=real;}
+  pass('a release that comes late takes the walker back to the moment the key went up');
 }
 console.log('R4 VIEWER RULES: '+passed+' passed, 0 failed');

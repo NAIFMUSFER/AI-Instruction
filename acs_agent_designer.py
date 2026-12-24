@@ -500,9 +500,12 @@ script that builds building.json, report.md, program.json, checks.json alike).
      and dining. For requested step-free access link entrance, bedroom and
      bath without steps. Aim for 0.90 m clear doors and a 1.50 m turning
      circle clear of fixtures. Flag any shortfall.
-   - No room is entered through a bathroom. A bedroom opens onto a hall, or
-     onto its own dressing room that opens onto a hall; its en-suite opens
-     only from the bedroom or that dressing room.
+   - No room is entered through a bathroom, and no bedroom through another
+     bedroom. A bedroom opens onto a hall, or onto its own dressing room that
+     opens onto a hall; its en-suite opens only from the bedroom or that
+     dressing room. A bedroom in a flat's corner is the one usually cut off:
+     before fixing sizes, give it at least 1.2 m of wall on the hall or
+     living room, and run the hall up to it where it has none.
    - The family living area is never smaller than the master bedroom (both
      measured clear).
    - Test fit before finalising walls. Comfort targets, not code: bedrooms
@@ -713,10 +716,14 @@ or shipping room's docks list (id, edge, offset, width, height, count, use).
 A site apron alone is not a loading door. Measure offset to the first dock
 centre from the room edge's start, with pitch for repeats. Keep the truck court clear and
 explain any height allowance between clear storage and the roof structure.
-State street_width_m and the street side. Explicit plot width (عرض الأرض)
-is site.w along x, explicit depth (عمق الأرض) is site.d along z. Do not
-swap those values for an east or west street. If only frontage is given,
-map that street length to its actual axis. Explain in meta.assumptions.
+State street_width_m and the street side. The plot's width (عرض الأرض) is its
+side along the main street and its depth (عمق الأرض) runs away from that street,
+unless the brief says which side runs north-south or east-west. So for a north or
+south street site.w is the width and site.d the depth; for an east or west street
+site.w is the depth and site.d the width. A frontage stated for a side (عرض الواجهة
+الغربية ٢٠ م) is that side's length and wins over the words width and depth. Never
+keep a stated frontage on another side of the plot. Say in meta.assumptions which
+side you took along the street.
 Every room carries a "doors" list and a "windows" list (empty when it has none).
 A stair or lift room carries "core_id": the same id and the same rect on every
 floor it serves. In a warehouse or factory every room states "walls": "full" for

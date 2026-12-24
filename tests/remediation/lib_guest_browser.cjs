@@ -70,10 +70,19 @@ async function mousePath(page,points,{stepMs=16}={}){
 function outAndBack(x,y){return [[x,y],[x+20,y+8],[x+60,y+20],[x+90,y+30],[x+40,y+12],[x+3,y]];}
 async function gesture(page,size,points,options){return size.hasTouch?touchPath(page,points,options):mousePath(page,points,options);}
 // A screen point over a room wall/floor in the live scene, not under any UI.
+// A view's name is set before the camera has flown to it, and a slow machine flies for many
+// seconds (CI 2026-12-24: no room under any point, taken in flight): the point is looked for
+// once two frames in a row leave the camera where it was.
 async function roomPoint(page){
  return page.evaluate(async()=>{
   const {model,camera}=await import('/app/ui/workspace-ui-wiring.js');
   const {Raycaster,Vector2}=await import('three'),ray=new Raycaster();
+  const at=()=>[...camera.position.toArray(),...camera.quaternion.toArray()].join(),end=performance.now()+80000;
+  for(let was=at(),still=0;still<2&&performance.now()<end;){
+   const drawn=window.ACS.guestRenderStats().draws;window.ACS.requestGuestRender();
+   while(window.ACS.guestRenderStats().draws===drawn&&performance.now()<end)await new Promise(done=>setTimeout(done,16));
+   still=at()===was?still+1:0;was=at();
+  }
   const canvas=document.querySelector('#app canvas');
   for(const ry of [.5,.45,.55,.4,.6])for(const rx of [.4,.45,.35,.5,.3,.55]){
    const x=Math.round(innerWidth*rx),y=Math.round(innerHeight*ry);

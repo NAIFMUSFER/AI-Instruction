@@ -1443,7 +1443,10 @@ def _job_view(row):
         # with an empty list); a job from before that count says it had a session.
         checkpoint = row.get("checkpoint") or {}
         if checkpoint.get("provider") in ("openai", "anthropic"):
-            view["job"]["provider"] = checkpoint["provider"]
+            # The page needs of it only how the design is made: one request answered here,
+            # whichever service it asks, or a managed session.
+            view["job"]["provider"] = ("openai" if str(checkpoint.get("session_id")).startswith("oai_")
+                                       else checkpoint["provider"])
         counted = checkpoint.get("files")
         view["job"]["files"] = counted > 0 if type(counted) is int else bool(checkpoint.get("session_id"))
         if DESIGNER.files_withheld(row):
@@ -1914,14 +1917,18 @@ class WorkspaceMiddleware:
             # respect that ceiling. Uncapped requests retain normal failover.
             text_limit = command.get("openai_max_cents")
             if text_limit is not None:
-                if pinned == "anthropic" or plan is not None:
+                if pinned in ("anthropic", "anthropic-text") or plan is not None:
                     raise PlanError("INVALID_PLAN_COMMAND", "لا يتوافق حد التكلفة مع طريقة التصميم المطلوبة.")
                 pinned = "openai"
-            if plan is None and pinned != "anthropic" and OA.enabled():
-                import acs_openai_design as OD
+            import acs_anthropic_text as AT
+            import acs_openai_design as OD
+            asked = ([] if plan is not None or pinned == "anthropic" else
+                     OD.services(command["brief"], command.get("building_type")) if pinned is None else
+                     [to for to in (AT if pinned == "anthropic-text" else OA,) if to.enabled()])
+            if asked:
                 _job_token_check(scope or {}, worker_s=OD.MAX_AGE)
                 release_worker = OD.reserve_worker()
-            elif pinned == "openai":
+            elif pinned in ("openai", "anthropic-text"):
                 raise DESIGNER._refuse("DESIGNER_START_FAILED")
             # FB-02: the design's first hold is taken in the money ledger before the
             # generation is counted and the job written (audit V-04). Its session is
@@ -1953,7 +1960,8 @@ class WorkspaceMiddleware:
                     release, release_worker = release_worker, None
                     try:
                         started = await asyncio.to_thread(
-                            OD.start, store, row, references, release_worker=release, pinned=bool(pinned))
+                            OD.start, store, row, references, release_worker=release, pinned=bool(pinned),
+                            to=asked[0])
                     except OA.Unavailable:
                         if pinned:  # Fixed comparisons and explicit cost limits.
                             raise DESIGNER._refuse("DESIGNER_START_FAILED") from None
@@ -2317,8 +2325,9 @@ class WorkspaceMiddleware:
                     result = await slot.run(SERVICE.view, store, project_id, actor_id, command.get("revision_id"))
                 import acs_openai as OA
                 result["designer_enabled"] = DESIGNER.enabled(actor_id)
-                result["designer_text_provider"] = SPEND.comparison_accounts().get(actor_id) or (
-                    "openai" if OA.enabled() else "anthropic")
+                route = SPEND.comparison_accounts().get(actor_id) or ("openai" if OA.enabled() else "anthropic")
+                # What the page needs of it is the wait: one request, or a managed session.
+                result["designer_text_provider"] = "openai" if route == "anthropic-text" else route
                 # The listed accounts (the owner, QA) have no daily limit; the page
                 # tells the limit only to the accounts it holds (QA 2026-11-29).
                 result["designer_unlimited"] = await asyncio.to_thread(

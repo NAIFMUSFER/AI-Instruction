@@ -99,6 +99,9 @@ class Gate(unittest.TestCase):
             return model
         self.stands(broken)
         self.stands(lambda model, findings: {"floors": None})
+        held, _, _ = CORRECT.request(self.first.model, S.correctable(self.first, self.report), BRIEF)
+        for same in ({"edit": {}}, {"edit": {"floors": {"upper": {"rooms": [{"id": "bedroom_4"}]}}}}):
+            self.assertIsNone(CORRECT.result(held, json.dumps(same)), "nothing changed: no second reading is paid for")
         print("PASS: a correction that does not help never replaces the paid design")
 
     def test_a_reply_that_changes_the_building_itself_is_refused(self):

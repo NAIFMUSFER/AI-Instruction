@@ -445,6 +445,26 @@ class WhatIsDrawn(unittest.TestCase):
         self.assertEqual(kinds(block, "A-DOOR"), {"LINE": 3})
         self.assertEqual([e.dxf.linetype for e in block if e.dxf.layer == "A-DOOR"].count("DASHED"), 1)
 
+    def test_a_dock_is_an_opening_in_its_wall_for_each_door_it_counts(self):
+        # Comparison of 24 Dec 2026: a warehouse whose four loading doors were in its rooms' docks
+        # lists had them in the 3D and a blank wall on every sheet.
+        def hall(docks, doors=()):
+            building = tiny([{"id": "recv", "name": "الاستلام", "role": "receiving", "rect": [2, 2, 14, 10], "walls": "full",
+                              "docks": list(docks), "doors": list(doors)}])
+            building["meta"]["type"] = "warehouse"
+            return building
+        dock = {"id": "k", "edge": "W", "offset": 2.5, "width": 3.0, "height": 4.2, "count": 2, "pitch": 5.0}
+        floor = K.Design(hall([dock])).floor({"index": 0, "template": "g"})
+        self.assertEqual([(o["axis"], o["fixed"], o["a"], o["b"], o["head"], o["style"]) for o in floor.openings],
+                         [("z", 2.0, 3.0, 6.0, 4.2, "roller"), ("z", 2.0, 8.0, 11.0, 4.2, "roller")])
+        self.assertEqual(kinds(block_of(hall([dock])), "A-DOOR"), kinds(block_of(hall([], [
+            {"id": str(i), "edge": "W", "offset": at, "width": 3.0, "kind": "roller"} for i, at in enumerate((2.5, 7.5))])), "A-DOOR"))
+        # In the room's doors as well: drawn once. And goods doors are no main entrance.
+        same = {"id": "d", "edge": "W", "offset": 2.5, "width": 3.0, "height": 4.2, "kind": "roller"}
+        self.assertEqual(len(K.Design(hall([dict(dock, count=1)], [same])).floor({"index": 0, "template": "g"}).openings), 1)
+        staff = {"id": "p", "edge": "S", "offset": 3.0, "width": 1.0}
+        self.assertEqual(K.Design(hall([dock], [staff])).main_entrance()[1]["item"]["id"], "p")
+
     def test_a_door_listed_on_both_its_rooms_is_one_door(self):
         block = block_of(tiny(pair(doors=[{"id": "d", "edge": "E", "offset": 2.0, "width": 0.9}],
                                    other=[{"id": "d2", "edge": "W", "offset": 2.0, "width": 0.9}])))
