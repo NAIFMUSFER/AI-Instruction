@@ -84,8 +84,8 @@
         "path": "public/app/ui/failure-words.mjs"
       },
       {
-        "bytes": 7429,
-        "gzip_bytes": 2942,
+        "bytes": 7542,
+        "gzip_bytes": 2976,
         "loaded": "initial-module",
         "path": "public/app/ui/repair-record.mjs"
       },
@@ -144,7 +144,7 @@
         "path": "public/app/styles/connected-workspace.css"
       }
     ],
-    "initial_javascript_bytes": 481836,
+    "initial_javascript_bytes": 481949,
     "lazy_javascript_bytes": 355781,
     "note": "Additional to the historical javascript/css sections; dependencies already counted in vendor are not counted again."
   },
@@ -200,7 +200,7 @@
         "path": "public/app/boot/style-bridge.js"
       }
     ],
-    "core_initial_bytes": 1392310,
+    "core_initial_bytes": 1392423,
     "core_initial_module_count": 46,
     "core_initial_note": "core = public/app/main.js plus everything it reaches through static imports; all of it is parsed and evaluated on first load. The declared boot scripts are loaded on first paint too, but they are classic <script src> elements outside the module graph, so they are counted separately.",
     "dynamic_import_count": 93,
@@ -673,7 +673,7 @@
     ],
     "first_party_dynamic_import_count": 78,
     "first_party_module_count": 121,
-    "first_party_total_bytes": 5149358,
+    "first_party_total_bytes": 5149471,
     "guest_route_additional_bytes": 2838042,
     "guest_route_modules": [
       "public/app/core/stairs.mjs",
@@ -733,7 +733,7 @@
       "public/app/render/room-volume.mjs",
       "public/app/render/studio-light.mjs"
     ],
-    "initial_javascript_bytes": 1500863,
+    "initial_javascript_bytes": 1500976,
     "largest_module": {
       "bytes": 307140,
       "group": "ui",
@@ -1633,20 +1633,20 @@
         "pct_of_first_party_js": 0.15
       },
       {
+        "bytes": 7542,
+        "group": "ui",
+        "gzip_bytes": 2976,
+        "loaded": "eager",
+        "path": "public/app/ui/repair-record.mjs",
+        "pct_of_first_party_js": 0.15
+      },
+      {
         "bytes": 7481,
         "group": "core",
         "gzip_bytes": 3118,
         "loaded": "eager",
         "path": "public/app/core/chat-target.mjs",
         "pct_of_first_party_js": 0.15
-      },
-      {
-        "bytes": 7429,
-        "group": "ui",
-        "gzip_bytes": 2942,
-        "loaded": "eager",
-        "path": "public/app/ui/repair-record.mjs",
-        "pct_of_first_party_js": 0.14
       },
       {
         "bytes": 7330,
@@ -1978,7 +1978,7 @@
     "sha256": "aae18afdae3d139e50bae271c5c3b8fe9ad8c36aa577c015a09238ea152b8d14",
     "style_element_count": 0
   },
-  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 65840 byte shell and the application JavaScript (5149358 bytes) lives in 121 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
+  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 65840 byte shell and the application JavaScript (5149471 bytes) lives in 121 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
   "vendor": {
     "empty": false,
     "file_count": 559,
