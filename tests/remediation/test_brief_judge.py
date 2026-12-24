@@ -123,9 +123,13 @@ class Reading(unittest.TestCase):
         view = JUDGE.view(revision.model)
         self.assertEqual([d["state"] for d in view["demands"]], ["met", "met", "unmet", "unseen"])
         self.assertFalse(view["stale"])
-        moved = copy.deepcopy(revision.model)
-        room(moved, "bedroom_4")["rect"][3] = 4.5
-        self.assertTrue(JUDGE.view(moved)["stale"], "after an edit the page says which version was read")
+        for name, change in {"a wall moved": lambda m: room(m, "bedroom_4")["rect"].__setitem__(3, 4.5),
+                             "a door added": lambda m: room(m, "bedroom_4")["doors"].append({"id": "d9", "edge": "E", "offset": 1}),
+                             "a garden drawn": lambda m: m["site"].update(features=[{"id": "g", "kind": "garden", "rect": [0, 0, 3, 3]}])}.items():
+            with self.subTest(name):
+                moved = copy.deepcopy(revision.model)
+                change(moved)
+                self.assertTrue(JUDGE.view(moved)["stale"], "after an edit the page says the reading came before it")
         self.assertIsNone(JUDGE.view(self.first.model))
         # A size no pattern read, but the AI did, is not listed as unread.
         unread = [{"label": "كل غرفة 4 × 6 م", "shown": "لم نقرأ هذا المقاس", "unread": True}]
@@ -134,8 +138,8 @@ class Reading(unittest.TestCase):
             self.assertEqual(BRIEF.not_done([], None, TEXT), unread)
             self.assertEqual(BRIEF.not_done([], read, TEXT), [])
 
-    def corrected(self, change, *readings):
-        judge = self.judge(reply(), *readings)
+    def corrected(self, change, *readings, first=NOTES):
+        judge = self.judge(reply(notes=first), *readings)
         revision, report, left, _ = S.judge_gate(self.ws, self.first, self.report, self.blocking, self.rows, TEXT, "تصميم", judge)
 
         def correct(model, findings):
@@ -151,6 +155,7 @@ class Reading(unittest.TestCase):
         self.assertEqual([i["code"] for i in left], [])
         self.assertEqual(room(revision.model, "maid_room")["name"], "غرفة الخادمة")
         self.assertEqual(self.sent[0]["code"], JUDGE.CODE)
+        self.assertEqual(CORRECT.request(self.read_first.model, self.sent, TEXT)[0][3], 1, "one missing room, named twice, is one demand")
         self.assertIn("غرفة خادمة في الدور العلوي", self.asked)
         self.assertIn("أضف الغرفة أو العنصر", self.asked)
         self.assertNotIn("لا تضف غرفة ولا تحذف غرفة", self.asked)
@@ -160,6 +165,17 @@ class Reading(unittest.TestCase):
         self.assertTrue(any("الخادمة" in r["text"] for r in SH.view_rows(revision.model)), "the record says what was added")
         self.assertEqual(self.ws.review(revision.id)["issues"], [], "the misread sentence stays settled")
         print("PASS: the missing room is added, the design is read again, and one version is kept")
+
+    def test_a_settled_number_the_correction_changes_is_read_again_not_counted_against_it(self):
+        living, *others = ADD["edit"]["floors"]["upper"]["rooms"]
+        change = dict(ADD, edit={"floors": {"upper": {"rooms": [dict(living, name="غرفة نوم ٥", role="bedroom"), *others]}}})
+        again = [dict(d, state="met", why="") if d["state"] == "unmet" else d for d in DEMANDS]
+        settled = [dict(n, reading="misread") for n in NOTES]     # nothing blocks: only his own words ask for it
+        revision, report, left = self.corrected(change, reply(again, NOTES[:1]), first=settled)
+        self.assertEqual(room(revision.model, "upper_living")["role"], "bedroom")
+        self.assertEqual([i["message"] for i in left], [])
+        self.assertIn("وفي التصميم 5", next(a["message"] for a in report["advisories"] if a.get("requirement_id") == "brief-room-count"))
+        self.stands(change, reply(again, []))       # and one it no longer calls mistaken stops it
 
     def stands(self, change, *readings):
         self.setUp()
@@ -184,8 +200,65 @@ class Reading(unittest.TestCase):
         revision, _, left = self.corrected(ADD, None)
         self.assertEqual(left, [], "it blocks on fewer findings, so it is kept")
         [row] = [d for d in JUDGE.view(revision.model)["demands"] if "خادمة" in d["words"]]
-        self.assertEqual(row["state"], "unseen")
+        self.assertEqual(row["state"], JUDGE.RECHECK)
         self.assertIn("تأكد منه بنفسك", row["why"])
+        self.assertTrue(JUDGE.view(revision.model)["stale"], "the rest was read before the correction, and the page says so")
+        renamed = {"edit": {"floors": {"upper": {"rooms": [{"id": "upper_living", "name": "غرفة الخادمة", "role": "maid_room"}]}}}}
+        self.stands(renamed, None)      # the room it wanted, at the price of one nobody looked for again
+
+    def test_silence_about_a_missing_demand_is_not_a_sign_it_was_met(self):
+        nudge = {"edit": {"floors": {"upper": {"rooms": [{"id": "bedroom_4", "wall_color": "#FFFFFF"}]}}}}
+        missing = dict(DEMANDS[2])
+        for name, again in {"left out": DEMANDS[:2] + DEMANDS[3:], "no reason": DEMANDS[:2] + [dict(missing, why="")] + DEMANDS[3:],
+                            "half quoted": DEMANDS[:2] + [dict(missing, words="وغرفة خادمة")]}.items():
+            with self.subTest(name):
+                self.stands(nudge, reply(again, []))
+        first = JUDGE.result(reply(), TEXT, [])
+        kept = JUDGE.continued(first, JUDGE.result(reply(DEMANDS[:1], []), TEXT, []))
+        self.assertEqual([d["state"] for d in kept["demands"]], ["met", "met", "unmet", "unseen"])
+        self.assertEqual(JUDGE.missing(JUDGE.result(reply([dict(missing, why="")], []), TEXT, []))[0]["words"], missing["words"])
+
+    def test_a_reading_never_settles_a_size_his_land_or_what_he_ruled_out(self):
+        """«مقاس مقترح» waits for his own yes (owner 2026-12-01); a negation is a requirement."""
+        for text, words in {"فيلا دورين، مجلس 7 × 8 م": "مجلس 7 × 8 م", "فيلا دورين بدون مجلس": "بدون مجلس",
+                            "فيلا دورين على أرض 20 × 30 م": "أرض 20 × 30 م"}.items():
+            with self.subTest(text):
+                ws, rows = PlanWorkspace(existing_geometry_verifier), D.requirements_for(LIVABLE, [], text)
+                first = ws.propose(LIVABLE, brief=text, requirements=rows, expected_head=None, note="تصميم")
+                report = ws.review(first.id)
+                blocking = S.blocking_issues(first.model, report)
+                stated = [f for f in S.word_findings(first, blocking) if words.split()[-2] in f["message"] or "مجلس" in f["message"]]
+                self.assertTrue(blocking, "the design does not keep it")
+                asked = []
+
+                def judge(model, findings, again=()):
+                    asked.extend(findings)
+                    everything = [dict(NOTES[0], n=n, words=words) for n in range(1, 9)]
+                    return JUDGE.result(reply([{"words": words, "state": "met"}], everything), text, findings)
+                left = S.judge_gate(ws, first, report, blocking, rows, text, "تصميم", judge)[2]
+                self.assertEqual([i["message"] for i in left], [i["message"] for i in blocking])
+                self.assertEqual([f for f in asked if f in stated], [])
+                if stated:              # still sent to the correction
+                    self.assertIn(stated[0]["message"], [f["message"] for f in S.correctable(
+                        first, report, {"demands": []})])
+
+    def test_a_reading_holds_for_the_number_it_was_made_on(self):
+        model = self.read(reply())[0].model
+        row = [r for r in self.rows if r["id"] == "brief-room-count"]
+        self.assertEqual(BRIEF.check(model, row, TEXT, absent=False)[0], [])
+        less = copy.deepcopy(model)     # an edit leaves one bedroom of the four it was read on
+        for floor in less["floors"].values():
+            for n, r in enumerate([r for r in floor["rooms"] if r["role"] == "bedroom" and r["id"] != "bedroom_4"]):
+                r.update(role="storage", name="مخزن %d" % n)
+        self.assertEqual([i["requirement_id"] for i in BRIEF.check(less, row, TEXT, absent=False)[0]], ["brief-room-count"])
+
+    def test_a_correction_moves_only_the_rooms_that_miss_their_size(self):
+        text = "فيلا دورين. 4 غرف نوم مقاس كل منها 3.3 × 4.55 م"
+        rows = D.requirements_for(LIVABLE, [], text)
+        size = next(r for r in rows if r.get("metric") == "stated_room_size_m")
+        wrong = {rid for _, rid in S._missed_rooms(LIVABLE, rows, text, [{"code": "REQUIREMENT_MISMATCH", "requirement_id": size["id"]}])}
+        self.assertNotIn("bedroom_4", wrong, "it has the size he stated")
+        self.assertTrue(wrong)
 
     def test_a_garden_he_asked_for_may_be_drawn_but_never_the_land_changed(self):
         building = copy.deepcopy(LIVABLE)
@@ -217,7 +290,7 @@ class Record(unittest.TestCase):
 
     def test_the_facts_are_the_measured_design(self):
         facts = JUDGE.facts(LIVABLE)
-        for said in ("الأرض: 18 × 28 م (504 م²)", "عدد الأدوار: 2", "غرفة نوم ٤ · bedroom · وحدة villa · 3.3 × 4.55 م",
+        for said in ("الأرض: 18 × 28 م (504 م²)", "مقاس الدور من الخارج: 11.2 م", "وبُعده عن حد الأرض: الشمال 1.4 م، الجنوب 5.4 م، الشرق 1.4 م، الغرب 5.4 م", "بجانبها: ", "في جهة الشمال", "عدد الأدوار: 2", "غرفة نوم ٤ · bedroom · وحدة villa · 3.3 × 4.55 م",
                      "bedroom 4", "يفتح على: غرفة النوم الرئيسية", "خارج المبنى من جهة الغرب"):
             self.assertIn(said, facts)
         self.assertNotIn("roof_", facts)
@@ -227,8 +300,9 @@ class Record(unittest.TestCase):
         self.assertEqual(JUDGE.facts(twice).count("- غرفة نوم ٤ ·"), 1)
         store = {"meta": {"type": "warehouse"}, "levels": [{"index": 0, "name": "الأرضي", "template": "g"}], "floors": {"g": {"rooms": [
             {"id": "s", "name": "المخزن", "role": "storage", "rect": [0, 0, 20, 30], "docks": [{"count": 4, "edge": "W", "use": "shipping"}],
+             "stations": [{"kind": "charger", "count": 2}],
              "racks": [{"h": 8}, {"h": 6}], "doors": [{"edge": "N", "offset": 2}, {"edge": "N", "offset": 9}]}]}}}
-        for said in ("أرصفة تحميل 4 من جهة الغرب", "مجموعات أرفف 2 بارتفاع 8 م", "خارج المبنى من جهة الشمال (2 أبواب)"):
+        for said in ("charger×2", "أرصفة تحميل 4 من جهة الغرب", "مجموعات أرفف 2 بارتفاع 8 م", "خارج المبنى من جهة الشمال (2 أبواب)"):
             self.assertIn(said, JUDGE.facts(store))
 
 
@@ -239,14 +313,14 @@ class Paid(unittest.TestCase):
         store = Mock()
         store._request.side_effect = lambda *a, **k: [{"id": row["id"]}]
         judge, correct, spent = OD._follow_ups(store, row, time.monotonic())
-        found = [{"key": "k", "message": "عدد غرف النوم"}]
+        found = [{"key": "k", "message": "عدد غرف النوم", "said": "عدد غرف النوم."}]
         replies = [OA.Result(reply(), 10_000, 2_000, "end_turn"), OA.Result("{}", 20_000, 3_000, "end_turn"),
                    OA.Result(reply(), 10_000, 2_000, "end_turn")]
         with patch.object(OA, "respond", side_effect=replies) as paid:
             first = judge(LIVABLE, found)
             correct(cut_off(), [{"code": "x", "room_ref": None, "message": "y"}])
             judge(LIVABLE, [], first["demands"])
-        self.assertEqual(first["misread"], [{"key": "k", "why": MEANT}])
+        self.assertEqual(first["misread"], [{"key": "k", "said": "عدد غرف النوم.", "why": MEANT}])
         self.assertEqual((spent["cents"], row["checkpoint"]["cost_cents"], row["provider_calls"]), (60.0, 110.0, 4))
         self.assertEqual([row["checkpoint"][k]["cost_cents"] for k in ("judgement", "correction", "judgement_again")], [16.0, 28.0, 16.0])
         self.assertEqual([c.args[1] for c in paid.call_args_list], [JUDGE.TIMEOUT_S, CORRECT.TIMEOUT_S, JUDGE.TIMEOUT_S])

@@ -1723,8 +1723,9 @@ def _plain_finding(text, model):
 
 def word_findings(revision, blocking):
     """The findings of ``blocking`` that rest on what the word patterns read in the
-    description (acs_brief_check.check), for the AI's own reading of it (acs_brief_judge):
-    [{"key", "message", "id"}]. The storeys and land he confirmed himself are not among them."""
+    description (acs_brief_check.check): [{"key", "id", "message", "said"}]. ``key`` is None for
+    one the AI's own reading may not settle (acs_brief_check.judged_key): a size, his land, a
+    «بدون …». The storeys and land he confirmed himself are not among them."""
     import acs_brief_check as BRIEF
     rows = {r.get("id"): r for r in BRIEF.rows_for(json.loads(revision.requirements_json), revision.brief)}
     out = []
@@ -1732,9 +1733,8 @@ def word_findings(revision, blocking):
         rid = issue.get("requirement_id")
         if issue.get("code") != "REQUIREMENT_MISMATCH" or rid not in rows and rid != BRIEF.FLEET_ID:
             continue
-        key = BRIEF.judged_key(rows.get(rid, {"id": rid}), issue.get("message"))
-        if key:
-            out.append({"key": key, "id": rid, "message": _plain_finding(issue.get("message"), revision.model)})
+        out.append({"key": BRIEF.judged_key(rows.get(rid, {"id": rid}), issue.get("message")), "id": rid,
+                    "said": issue.get("message"), "message": _plain_finding(issue.get("message"), revision.model)})
     return out
 
 
@@ -1745,11 +1745,12 @@ def judge_gate(ws, revision, report, blocking, requirements, brief, note, judge,
     judgement, or None: then nothing changes. ``again``: the judgement this design was
     corrected on, whose demands are read again. Returns (revision, report, blocking, judgement)."""
     import acs_brief_judge as JUDGE
-    found = judge(revision.model, word_findings(revision, blocking), again["demands"] if again else ())
+    asked = [f for f in word_findings(revision, blocking) if f["key"]]
+    found = judge(revision.model, asked, again["demands"] if again else ())
     if found is None:
         return revision, report, blocking, None
     if again:
-        found = dict(found, misread=(again.get("misread") or []) + found["misread"])
+        found = JUDGE.continued(again, dict(found, misread=(again.get("misread") or []) + found["misread"]))
     return (*_judged(ws, revision, blocking, JUDGE.stamped(revision.model, found), requirements, brief, note), found)
 
 
@@ -1937,7 +1938,9 @@ def correction_gate(ws, revision, report, blocking, requirements, brief, note, c
         keep = SH._stated_rooms(before, stated, brief)
         if was is not None:             # a room whose stated size the design missed may take it now
             keep -= _missed_rooms(before, stated, brief, blocking)
-        if SH._held_reasons(before, model, stated, brief, keep)[0]:
+        # Compared as the patterns alone read them: a finding the reading settled is not newly
+        # missed because the correction changed the number it tells.
+        if SH._held_reasons(*(JUDGE.unjudged(m) for m in (before, model)), stated, brief, keep)[0]:
             raise PlanError("CORRECTION_CHANGES_REQUEST", "غيّر التصحيح ما ذكره المالك في وصفه")
         model = SH.record(CORRECT.STEP, before, model)
         # The automatic roof follows the rooms it covers, as after a written edit.
@@ -1946,11 +1949,16 @@ def correction_gate(ws, revision, report, blocking, requirements, brief, note, c
         if _admissible(ws, trial):
             trial, after, left = review_gate(ws, trial, requirements, brief, note, locked=locked, repair=True)
             now = None
-            if was is not None and _no_worse(left, blocking):
+            if was is not None and _no_worse(_unread(trial, left, was), blocking):
                 trial, after, left, now = judge_gate(ws, trial, after, left, requirements, brief, note, judge, again=was)
                 if now is None:         # not read again: what it was asked to add is not claimed
-                    trial, after, left = _judged(ws, trial, left, JUDGE.stamped(trial.model, JUDGE.unsettled(was)),
+                    if CORRECT.rooms_gone(before, trial.model):
+                        raise PlanError("CORRECTION_NOT_READ", "أزال التصحيح غرفة ولم تُقرأ نتيجته")
+                    trial, after, left = _judged(ws, trial, left, JUDGE.stamped(trial.model, JUDGE.unsettled(was), read=False),
                                                  requirements, brief, note)
+            stated_by = lambda issues: {i["requirement_id"] for i in issues if i.get("requirement_id")}
+            if not stated_by(left) <= stated_by(blocking):
+                raise PlanError("CORRECTION_CHANGES_REQUEST", "خالف التصحيح ما لم يخالفه التصميم من طلب المالك")
             if now is None and _fewer(left, blocking) or now is not None and _no_worse(left, blocking) \
                     and not JUDGE.lost(was, now) and (_fewer(left, blocking) or JUDGE.fewer(was, now)):
                 return trial, after, left
@@ -1963,12 +1971,22 @@ def correction_gate(ws, revision, report, blocking, requirements, brief, note, c
     return revision, report, blocking
 
 
+def _unread(revision, blocking, judgement):
+    """``blocking`` without the findings ``judgement`` had settled: a correction may change
+    the number such a finding tells, so it is put to the next reading, not counted against it."""
+    known = {m.get("key") for m in judgement.get("misread") or []}
+    settled = {f["id"] for f in word_findings(revision, blocking) if f["key"] and f["key"] in known}
+    return [i for i in blocking if i.get("requirement_id") not in settled]
+
+
 def _missed_rooms(model, requirements, brief, blocking):
-    """(template, room id) of the rooms whose stated size ``model`` does not keep."""
+    """(template, room id) of the rooms that do not have the size stated for them; a room
+    that has it keeps it, though another of its kind does not."""
+    import acs_brief_check as BRIEF
     import acs_room_dimensions as RD
     missed = {i.get("requirement_id") for i in blocking if i.get("code") == "REQUIREMENT_MISMATCH"}
     return {(t, r.get("id")) for row, rooms in RD.size_targets(model, RD.size_rows(requirements, brief))
-            if row.get("id") in missed for t, r in rooms}
+            if row.get("id") in missed for t, r in rooms if not BRIEF.keeps(BRIEF.clear_room_size(r, model), row)}
 
 
 def unmet_draft(layout, unmet, brief, budget, requirements, rules, floor_program):

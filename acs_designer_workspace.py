@@ -1759,7 +1759,7 @@ def not_done_items(row):
     kept = review.get("not_done")
     if isinstance(kept, list) and all(isinstance(r, dict) and isinstance(r.get("label"), str)
                                       and isinstance(r.get("shown"), str) for r in kept):
-        return [{"label": r["label"][:120], "shown": r["shown"][:160], **({"unread": True} if r.get("unread") is True else {})}
+        return [{"label": r["label"][:120], "shown": r["shown"][:160], **{k: True for k in ("unread", "judged") if r.get(k) is True}}
                 for r in kept[:16]]
     stated = command.get("requirements") if isinstance(command.get("requirements"), list) else []
     return BC.not_done(D.requirements_for(None, stated, command["brief"]), brief=command["brief"], drawing=True)

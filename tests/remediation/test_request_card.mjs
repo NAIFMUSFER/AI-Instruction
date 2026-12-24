@@ -28,6 +28,11 @@ assert.equal(fold.children[0].textContent,'الموجود في التصميم (1
 assert.deepEqual(lines(fold.children[1]),[['موجود: «مجلس كبير»']]);
 assert.equal(box.hidden,false);
 
+// Corrected, and not read again: he is asked to look, nothing is called there.
+fillRecord(anchor,{brief_judgement:{demands:[DEMANDS[0],{words:'غرفة خادمة',state:'recheck',why:'تأكد منه بنفسك.'}],stale:true}});
+assert.deepEqual(lines(open),[['تأكد منه بنفسك: «غرفة خادمة»','تأكد منه بنفسك.']]);
+assert.match(lead.textContent,/1 من 2 موجودة كما طلبت\. هذه المراجعة سبقت آخر تعديل/);
+
 // Another version: the same card, never a second one; nothing missing, nothing asked of him.
 fillRecord(anchor,{brief_judgement:{demands:[DEMANDS[0]],stale:true}});
 assert.equal(made.filter(n=>n.id==='cwRequest').length,1);

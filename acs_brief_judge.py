@@ -23,9 +23,11 @@ from __future__ import annotations
 import copy
 import json
 import math
+import re
 from collections import Counter
 
 import acs_brief_check as BRIEF
+from acs_plot_rules import wall_half
 
 KEY = BRIEF.JUDGED_KEY              # meta key; only ACS writes it
 OUTPUT_TOKENS = 9_000               # its reasoning and one line per demand
@@ -33,6 +35,7 @@ LEAST_OUTPUT = 5_000
 TIMEOUT_S = 150
 STATES = ("met", "part", "unmet", "unseen")
 MISSING = ("part", "unmet")
+RECHECK = "recheck"                 # not read again since a correction: the owner looks for himself
 CODE = "BRIEF_DEMAND_UNMET"         # a missing demand, as a finding for the correction
 MAX_DEMANDS, MAX_SENT = 60, 12
 
@@ -66,7 +69,7 @@ def _dicts(value):
 
 def _pieces(room):
     counts = Counter()
-    for item in _dicts(room.get("objects")) + _dicts(room.get("furniture")):
+    for item in [i for key in ("objects", "furniture", "stations") for i in _dicts(room.get(key))]:
         kind, n = item.get("kind") or item.get("name"), item.get("count", 1)
         if isinstance(kind, str) and kind:
             counts[kind[:40]] += n if type(n) is int and 0 < n < 1000 else 1
@@ -105,6 +108,36 @@ def _doors(room, rooms):
     return "، ".join(k if n == 1 else "%s (%d أبواب)" % (k, n) for k, n in Counter(found).items()) or "لا باب"
 
 
+def _box(rooms):
+    rects = [r for r in map(_rect, rooms) if r]
+    return (min(r[0] for r in rects), min(r[1] for r in rects),
+            max(r[0] + r[2] for r in rects), max(r[1] + r[3] for r in rects)) if rects else None
+
+
+def _place(room, rooms, opens):
+    """Where ``room`` stands on its storey, and the rooms its walls touch beside those it
+    ``opens`` to."""
+    rect, box = _rect(room), _box(rooms)
+    if rect is None or box is None:
+        return []
+    x, z, w, d = rect
+    across, down = (x + w / 2 - box[0]) / max(box[2] - box[0], 1e-6), (z + d / 2 - box[1]) / max(box[3] - box[1], 1e-6)
+    side = [n for n in ("الشمال" if down < .36 else "الجنوب" if down > .64 else "",
+                        "الغرب" if across < .36 else "الشرق" if across > .64 else "") if n]
+    near = []
+    for other in rooms:
+        r = _rect(other)
+        if other is room or r is None:
+            continue
+        wide = min(x + w, r[0] + r[2]) - max(x, r[0])
+        deep = min(z + d, r[1] + r[3]) - max(z, r[1])
+        if min(wide, deep) > -.05 and max(wide, deep) > .6:
+            near.append(str(other.get("name") or other.get("id"))[:60])
+    near = [n for n in dict.fromkeys(near) if n not in opens]
+    return ["في جهة " + " و".join(side) if side else "في وسط الدور"] + \
+        (["بجانبها: " + "، ".join(near[:8])] if near else [])
+
+
 def _room_line(room, rooms, model):
     size = None
     try:
@@ -116,9 +149,12 @@ def _room_line(room, rooms, model):
         parts.append("وحدة " + str(room["unit_id"])[:40])
     if size and all(_n(v) for v in size):
         parts.append("%s × %s م (%s م²)" % (_n(size[0]), _n(size[1]), _n(round(size[0] * size[1], 1))))
-    parts.append("يفتح على: " + _doors(room, rooms))
-    windows = len(_dicts(room.get("windows")))
-    parts.append("نوافذ %d" % windows if windows else "بلا نافذة")
+    opens = _doors(room, rooms)
+    parts.append("يفتح على: " + opens)
+    parts += _place(room, rooms, opens)
+    windows = _dicts(room.get("windows"))
+    sides = "، ".join(dict.fromkeys(_SIDES[w["edge"]] for w in windows if w.get("edge") in _SIDES))
+    parts.append("نوافذ %d%s" % (len(windows), " (%s)" % sides if sides else "") if windows else "بلا نافذة")
     if _n(room.get("wall_h")) and room["wall_h"] != model.get("wall_h"):
         parts.append("ارتفاع جدارها %s م" % _n(room["wall_h"]))
     pieces = _pieces(room)
@@ -138,15 +174,6 @@ def facts(model):
     streets = [_SIDES[s] for s in site.get("streets") or [] if s in _SIDES] if isinstance(site.get("streets"), list) else []
     if streets:
         out.append("الشوارع: " + "، ".join(streets))
-    setbacks = site.get("setbacks_m") if isinstance(site.get("setbacks_m"), dict) else {}
-    said = ["%s %s م" % (_SIDES[k], _n(v)) for k, v in setbacks.items() if k in _SIDES and _n(v)]
-    if said:
-        out.append("الارتدادات: " + "، ".join(said))
-    try:
-        x0, z0, x1, z1 = BRIEF.footprint(model)
-        out.append("حدود المبنى: %s م من الغرب إلى الشرق × %s م من الشمال إلى الجنوب" % (_n(x1 - x0), _n(z1 - z0)))
-    except (KeyError, TypeError, ValueError, IndexError):
-        pass
     if _n(model.get("floor_height")):
         out.append("ارتفاع الدور %s م، والجدار %s م" % (_n(model["floor_height"]), _n(model.get("wall_h")) or "؟"))
     floors = model.get("floors") if isinstance(model.get("floors"), dict) else {}
@@ -159,6 +186,15 @@ def facts(model):
         floor = floors.get(template) if isinstance(template, str) else None
         rooms = _dicts(floor.get("rooms")) if isinstance(floor, dict) else []
         out.append("\n## " + "، ".join(names) + (" (كل دور منها بهذا التوزيع نفسه)" if len(names) > 1 else ""))
+        box = _box(rooms)
+        if box:                         # to the outer faces, as he gives a building's size
+            wall = wall_half(model)
+            line = "مقاس الدور من الخارج: %s م من الغرب إلى الشرق × %s م من الشمال إلى الجنوب" % (
+                _n(box[2] - box[0] + 2 * wall), _n(box[3] - box[1] + 2 * wall))
+            if _n(site.get("w")) and _n(site.get("d")):
+                line += "، وبُعده عن حد الأرض: " + "، ".join("%s %s م" % (_SIDES[k], _n(v)) for k, v in (
+                    ("N", box[1] - wall), ("S", site["d"] - box[3] - wall), ("E", site["w"] - box[2] - wall), ("W", box[0] - wall)))
+            out.append(line)
         roles = Counter(str(r.get("role") or "-")[:40] for r in rooms)
         out.append("العدد في الدور الواحد: " + "، ".join("%s %d" % item for item in roles.most_common(30)))
         out.extend(_room_line(r, rooms, model) for r in rooms)
@@ -200,6 +236,11 @@ def _text(value, limit):
     return " ".join(value.split())[:limit] if isinstance(value, str) else ""
 
 
+def _plain_why(value):
+    """The reason in the page's own words: a WC is «دورة مياه» there."""
+    return _text(re.sub(r"(?<![A-Za-z])W\.?C\.?(?![A-Za-z])", "دورة مياه", value) if isinstance(value, str) else "", 300)
+
+
 def _his(words, brief):
     """True when ``words`` are the owner's own, copied from his description."""
     said = " ".join(BRIEF.plain(words).split())
@@ -220,9 +261,9 @@ def result(text, brief, findings):
     for item in demands[:MAX_DEMANDS * 2]:
         if not isinstance(item, dict) or item.get("state") not in STATES:
             continue
-        words, why = _text(item.get("words"), 200), _text(item.get("why"), 300)
+        words, why = _text(item.get("words"), 200), _plain_why(item.get("why"))
         at = BRIEF.plain(words)
-        if at in seen or not _his(words, brief) or item["state"] in MISSING and not why:
+        if at in seen or not _his(words, brief):
             continue
         seen.add(at)
         kept.append({"words": words, "state": item["state"], **({"why": why} if why and item["state"] != "met" else {})})
@@ -233,20 +274,26 @@ def result(text, brief, findings):
         n = note.get("n") if isinstance(note, dict) else None
         if type(n) is not int or not 1 <= n <= len(findings) or note.get("reading") != "misread":
             continue
-        why = _text(note.get("why"), 300)
+        why = _plain_why(note.get("why"))
         if why and _his(_text(note.get("words"), 200), brief):
-            misread.append({"key": findings[n - 1]["key"], "why": why})
+            misread.append({"key": findings[n - 1]["key"], "said": findings[n - 1]["said"], "why": why})
     return {"v": 1, "demands": kept[:MAX_DEMANDS], "misread": misread}
 
 
 # ── on the plan ──────────────────────────────────────────────────────────────
-def stamped(model, judgement):
-    """``model`` with ``judgement`` kept beside it, bound to the rooms it was read on."""
-    from acs_plan_review import layout_digest
+def _drawn(model):
+    """What a reading looks at: every storey, and the land with what stands on it."""
+    from acs_plan_review import digest
+    return digest({k: model.get(k) for k in ("floors", "levels", "site")})
+
+
+def stamped(model, judgement, read=True):
+    """``model`` with ``judgement`` kept beside it, bound to the drawing it was read on.
+    ``read`` False: the drawing was changed after it, so the page says it is an earlier one's."""
     out = copy.deepcopy(model)
     if not isinstance(out.get("meta"), dict):
         out["meta"] = {}
-    out["meta"][KEY] = dict(judgement, layout=layout_digest(out))
+    out["meta"][KEY] = dict(judgement, layout=_drawn(out) if read else "")
     return out
 
 
@@ -257,6 +304,12 @@ def of(model):
     return kept if isinstance(kept, dict) and isinstance(kept.get("demands"), list) else None
 
 
+def unjudged(model):
+    """``model`` without the judgement kept on it."""
+    meta = model.get("meta") if isinstance(model.get("meta"), dict) else {}
+    return dict(model, meta={k: v for k, v in meta.items() if k != KEY}) if KEY in meta else model
+
+
 def missing(judgement):
     return [d for d in (judgement or {}).get("demands") or [] if isinstance(d, dict) and d.get("state") in MISSING]
 
@@ -264,24 +317,38 @@ def missing(judgement):
 def unsettled(judgement):
     """``judgement`` for a design corrected after it and not read again: what was missing may
     be there now, so it is left for the owner to look at."""
-    look = "صُحّح التصميم بعد مراجعة هذا البند، ولم نراجعه مرة أخرى؛ تأكد منه بنفسك."
-    return dict(judgement, demands=[dict(d, state="unseen", why=look) if d in missing(judgement) else d
+    look = "صُحّح التصميم لأجل هذا البند، ولم نراجعه مرة أخرى؛ تأكد منه بنفسك."
+    return dict(judgement, demands=[dict(d, state=RECHECK, why=look) if d in missing(judgement) else d
                                     for d in judgement["demands"]])
+
+
+def _same(a, b):
+    """True when two quotations of him are the same demand: one holds the other."""
+    a, b = (" ".join(BRIEF.plain(d["words"]).split()) for d in (a, b))
+    short, long = sorted((a, b), key=len)
+    return a == b or len(short.split()) > 1 and " %s " % short in " %s " % long
+
+
+def continued(before, after):
+    """``after``, a second reading, with every demand of ``before`` it left out kept as it
+    was: silence about a demand is not a sign that it was met."""
+    left = [d for d in before["demands"] if not any(_same(d, now) for now in after["demands"])]
+    return dict(after, demands=after["demands"] + left)
 
 
 def findings(judgement):
     """What is missing, as the correction is asked for it."""
-    return [{"code": CODE, "room_ref": None, "message": "طلب المالك «%s»: %s" % (d["words"], d.get("why") or "")}
+    return [{"code": CODE, "room_ref": None, "message": "طلب المالك «%s»: %s" % (d["words"], d.get("why") or "ليس في التصميم كما طلبه.")}
             for d in missing(judgement)[:MAX_SENT]]
 
 
-_RANK = {"met": 0, "unseen": 0, "part": 1, "unmet": 2}
+_RANK = {"met": 0, "unseen": 0, RECHECK: 0, "part": 1, "unmet": 2}
 
 
 def lost(before, after):
     """The demands ``after`` misses, or misses more of, that ``before`` had."""
-    was = {BRIEF.plain(d["words"]): _RANK[d["state"]] for d in before["demands"]}
-    return [d for d in missing(after) if _RANK[d["state"]] > was.get(BRIEF.plain(d["words"]), 0)]
+    return [d for d in missing(after)
+            if _RANK[d["state"]] > max((_RANK[b["state"]] for b in before["demands"] if _same(b, d)), default=0)]
 
 
 def fewer(before, after):
@@ -291,12 +358,11 @@ def fewer(before, after):
 
 
 def view(model):
-    """The review page's rows: his request item by item, or None. ``stale``: the rooms have
-    changed since (an edit), so the page says which version it was read on."""
+    """The review page's rows: his request item by item, or None. ``stale``: the drawing has
+    changed since (an edit), so the page says it is an earlier one's."""
     kept = of(model)
     if kept is None:
         return None
-    from acs_plan_review import layout_digest
     rows = [{"words": _text(d.get("words"), 200), "state": d.get("state"), "why": _text(d.get("why"), 300)}
-            for d in kept["demands"] if isinstance(d, dict) and d.get("state") in STATES and d.get("words")]
-    return {"demands": rows[:MAX_DEMANDS], "stale": kept.get("layout") != layout_digest(model)} if rows else None
+            for d in kept["demands"] if isinstance(d, dict) and d.get("state") in _RANK and d.get("words")]
+    return {"demands": rows[:MAX_DEMANDS], "stale": kept.get("layout") != _drawn(model)} if rows else None

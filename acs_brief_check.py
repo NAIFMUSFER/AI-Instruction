@@ -5823,24 +5823,33 @@ def _fleet_check(model, brief):
 # It is kept in the plan's meta under JUDGED_KEY, which only ACS writes. Read here, not
 # imported: this module also runs alone in the designer's sandbox.
 JUDGED_KEY = "acs_brief_judgement"
+# What such a reading may settle: what a number counts, and whether a thing he named is there.
+# A size, an area, a distance, his land, a «بدون …» and a storey limit stay his own: one press
+# in the review takes the design's value, and no reading takes it for him.
+_READ_METRICS = ("stated_room_count", "stated_units_per_level", "stated_parking_count", "stated_dock_count",
+                 "stated_capacity", "stated_space_present", "stated_entrance_side", "stated_shape", "stated_unsupported")
 _JUDGED_FIELDS = ("metric", "expected", "max", "sides", "bound", "level", "side", "family", "master", "key", "evidence")
 
 
 def judged_key(row, message=None):
     """What a reading of ``row`` is known by: its own number and words, so the same reading
     in a later version is the same, and a number the owner changes is judged afresh. None for
-    what he said later himself (an edit, a decision in the review), which no reading undoes."""
-    if not isinstance(row, dict) or row.get("source_id", SOURCE_ID) != SOURCE_ID:
+    what no reading settles (_READ_METRICS), and for what he said later himself (an edit, a
+    decision in the review)."""
+    if not isinstance(row, dict) or row.get("source_id", SOURCE_ID) != SOURCE_ID \
+            or row.get("metric") not in _READ_METRICS and row.get("id") != FLEET_ID:
         return None
     kept = {k: row[k] for k in _JUDGED_FIELDS if row.get(k) is not None}
     return json.dumps(kept or {"id": row.get("id"), "said": message}, ensure_ascii=False, sort_keys=True)
 
 
 def misread(model):
-    """{judged_key: what the owner meant} of the findings the AI's reading found mistaken."""
+    """{(judged_key, the finding's words): what the owner meant} of the findings the AI's
+    reading found mistaken. The words hold what the design had: when an edit changes that,
+    the finding is no longer the one that was read, and it stands."""
     meta = model.get("meta") if isinstance(model.get("meta"), dict) else {}
     kept = meta.get(JUDGED_KEY) if isinstance(meta.get(JUDGED_KEY), dict) else {}
-    return {m["key"]: str(m.get("why") or "") for m in kept.get("misread") or []
+    return {(m["key"], m.get("said")): str(m.get("why") or "") for m in kept.get("misread") or []
             if isinstance(m, dict) and isinstance(m.get("key"), str)}
 
 
@@ -5867,7 +5876,7 @@ def check(model, requirements, brief, absent=True):
     if absent:  # a full review, never a decision about a different individual row
         fleet = _fleet_check(model, brief)
         if fleet:
-            why = settled.get(judged_key({"id": fleet.get("requirement_id")}, fleet["message"]))
+            why = settled.get((judged_key({"id": fleet.get("requirement_id")}, fleet["message"]), fleet["message"]))
             if why is None:
                 blocking.append(fleet)
             else:
@@ -5879,7 +5888,8 @@ def check(model, requirements, brief, absent=True):
             state, message, _ = _measure(model, row, used, brief)
         except (KeyError, TypeError, ValueError, IndexError):
             state, message = "note", "تعذّر على ACS مقارنة %s بالتصميم." % _quote(row)
-        why = settled.get(judged_key(row)) if settled and state == "mismatch" else None
+        missed = _mismatch(row, message + " صحّح التصميم أو غيّر طلبك قبل الاعتماد.") if state == "mismatch" else None
+        why = settled.get((judged_key(row), missed["message"])) if settled and missed else None
         if why is not None:
             advisory.append(_misread_note(row, message, why))
         elif state == "mismatch" and row.get("metric") == "stated_room_size_m" and isinstance(row.get("proposed"), list):
@@ -5890,7 +5900,7 @@ def check(model, requirements, brief, absent=True):
             blocking.append(_mismatch(row, "مقاس مقترح — %s المقترح %s.%s وافق على المقاس المقترح أو عدّل الغرفة قبل "
                                            "الاعتماد." % (message, offer, why)))
         elif state == "mismatch":
-            blocking.append(_mismatch(row, message + " صحّح التصميم أو غيّر طلبك قبل الاعتماد."))
+            blocking.append(missed)
         elif state == "note":
             finding = _note(row, message)
             # Older imported plans without clearance evidence retain their

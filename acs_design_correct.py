@@ -61,7 +61,8 @@ def request(building, findings, brief):
     """(what ``result`` needs, the instructions, the prompt) for one correction."""
     import acs_understand as U
     from acs_brief_judge import CODE
-    demands = sum(1 for f in findings if f.get("code") in (CODE, "REQUIREMENT_MISMATCH"))
+    # The same missing room may be named by the reading and by a word pattern: counted once.
+    demands = max(sum(1 for f in findings if f.get("code") == code) for code in (CODE, "REQUIREMENT_MISMATCH"))
     staged, inherited, shown, prompt = U.edit_request(building, notes(findings))
     kind = str((building.get("meta") or {}).get("type") or "residential")
     head = _HEAD % (_DEMANDS if demands else _WALLS_ONLY, str(brief or ""))
@@ -115,6 +116,17 @@ def _shell(model, site=True):
 _ON_THE_LAND = ("features", "garden", "paths", "gates")
 
 
+def _other(room, now):
+    """True when ``now`` is not the room ``room`` was: gone, or of another name, use or flat."""
+    return now is None or any(room.get(k) != now.get(k) for k in ("name", "role", "unit_id"))
+
+
+def rooms_gone(before, after):
+    """How many rooms of ``before`` ``after`` has taken away or made another room."""
+    new = _rooms(after)
+    return sum(1 for key, room in _rooms(before).items() if _other(room, new.get(key)))
+
+
 def same_building(before, after, demands=0):
     """The same plan but for its walls, doors, windows and pieces: the same storeys, land,
     heights and rooms (name, use and flat); none shrunk to under half. With ``demands`` (how
@@ -126,7 +138,7 @@ def same_building(before, after, demands=0):
     changed = 0
     for key, room in old.items():
         now = new.get(key)
-        if now is None or any(room.get(k) != now.get(k) for k in ("name", "role", "unit_id")):
+        if _other(room, now):
             changed += 1
             continue
         was, area = _area(room), _area(now)

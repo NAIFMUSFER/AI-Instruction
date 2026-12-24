@@ -65,12 +65,13 @@ export function fillRepairs(anchor,rows,onAccept){
 }
 
 // His request item by item, as the AI read the whole description against the design
-// (acs_brief_judge.view): what is missing first, each with why, then what a plan does not
-// show, then what is there, folded. ``stale``: the rooms changed since it was read.
+// (acs_brief_judge.view): what is missing first, each with why, then what was corrected
+// and not read again, then what a plan does not show, then what is there, folded.
+// ``stale``: the drawing changed since it was read.
 export const REQUEST_TITLE='طلبك بندًا بندًا';
-export const REQUEST_STATE={unmet:'ناقص',part:'ناقص جزئيًا',unseen:'لا يظهر في المخطط',met:'موجود'};
-export const REQUEST_MISSING='اكتب الناقص في تعديل بالكتابة، أو اتركه إن غيّرت رأيك. لا يمنعك من الاعتماد وحده.';
-export const REQUEST_STALE='هذه المراجعة على نسخة سابقة؛ تغيّرت الغرف بعدها.';
+export const REQUEST_STATE={unmet:'ناقص',part:'ناقص جزئيًا',recheck:'تأكد منه بنفسك',unseen:'لا يظهر في المخطط',met:'موجود'};
+export const REQUEST_MISSING='اكتب الناقص في تعديل بالكتابة، أو اتركه إن غيّرت رأيك. ما يمنع الاعتماد مذكور في ملاحظات المراجعة.';
+export const REQUEST_STALE='هذه المراجعة سبقت آخر تعديل على التصميم.';
 
 export function requestLead(judged){
   const list=judged.demands,n=state=>list.filter(d=>d.state===state).length,missing=n('unmet')+n('part');
@@ -104,7 +105,7 @@ export function fillRequest(anchor,judged){
   };
   const of=(...states)=>states.flatMap(s=>list.filter(d=>d.state===s)),met=of('met');
   lead.textContent=requestLead({demands:list,stale:judged.stale});
-  open.replaceChildren(...of('unmet','part','unseen').map(item));
+  open.replaceChildren(...of('unmet','part','recheck','unseen').map(item));
   fold.hidden=!met.length;
   fold.children[0].textContent='الموجود في التصميم ('+met.length+')';
   fold.children[1].replaceChildren(...met.map(item));
