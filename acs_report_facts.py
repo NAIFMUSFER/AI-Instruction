@@ -769,6 +769,9 @@ def _counts(text, singular, dual, plural, zero=None):
     return found
 
 
+# After a count of stairs or lifts: whom or what they serve, so it counts those only.
+_OF_ONE_USE = re.compile(r"\s+(?:لل|(?:ال)?(?:نزلاء|ضيوف|ركاب|خدمه|سيارات|بضايع|موظفين|طواري|هروب)(?![%s]))" % _AR)
+
 # Word stems that tie a depth to rooms, and those that tie it to something else.
 _ROOM_WORDS = frozenset({"غرف", "مكتب", "مكاتب", "فراغ"})
 _NOT_A_ROOM = frozenset({"رف", "رفوف", "ارتداد", "ارتدادات", "مسبح", "حوض", "اساس", "اساسات", "قاعد", "ترب",
@@ -884,7 +887,8 @@ def mismatches(report, building):
             ("lift_count", found["lifts"], (("مصعد",), ("مصعدان", "مصعدين"), ("مصاعد",),
                                             r"(?:لا يوجد|بدون|دون|بلا)\s+(?:ال)?مصعد(?![%s])" % _AR))):
         for value, start, end in _counts(text, *words):
-            if value != actual:
+            # «مصعدان للنزلاء» of four lifts counts the guests' lifts, not all of them.
+            if value != actual and not (0 < value < actual and _OF_ONE_USE.match(text, end)):
                 add({"kind": kind, "stated": value, "actual": actual, "room": None})
                 break
     figures = found["stair_figures"]
