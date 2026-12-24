@@ -1420,12 +1420,6 @@ jobs:
             tests/remediation/test_free_draft_honesty_browser.cjs \
             tests/remediation/test_guest_brief_transfer.cjs \
             tests/remediation/test_guest_save_recovery.cjs \
-            tests/remediation/test_guest_walk.cjs \
-            tests/remediation/test_guest_staging_browser.cjs \
-            tests/remediation/test_street_band.cjs \
-            tests/remediation/test_guest_villa_boot.cjs \
-            tests/remediation/test_guest_tour_browser.cjs \
-            tests/remediation/test_cinema_browser.cjs \
             tests/remediation/test_guest_warehouse_plan.cjs \
             tests/remediation/test_guest_landing_wait.cjs \
             tests/remediation/test_connected_workspace_browser.cjs \
@@ -1457,9 +1451,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [scene, studio]
+        suite: [scene, studio, visitor]
     runs-on: ubuntu-24.04
-    # Keep both halves required. The combined browser run took 47 minutes on 19 December.
+    # Keep all three required. The combined browser run took 47 minutes on 19 December, and on
+    # 24 December delivery-critical was cancelled at its 55 minutes with nothing failed: the
+    # visitor's 3D suites run here, as the third part.
     timeout-minutes: 55
     env:
       PYTHONPATH: .
@@ -1531,6 +1527,19 @@ jobs:
             tests/remediation/test_member_studio_walk_browser.cjs \
             tests/remediation/test_member_studio_land_browser.cjs \
             tests/remediation/test_r4_viewers_browser.cjs
+      - name: Real Chromium visitor walk, tour, cinematic view and light
+        if: ${{ !cancelled() && steps.delivery_browser.outcome == 'success' && matrix.suite == 'visitor' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash tools/ci_run.sh --log logs/delivery-viewers-visitor.log --label "delivery critical 3D viewers Chromium" --runner node \
+            tests/remediation/test_guest_walk.cjs \
+            tests/remediation/test_guest_staging_browser.cjs \
+            tests/remediation/test_street_band.cjs \
+            tests/remediation/test_guest_villa_boot.cjs \
+            tests/remediation/test_guest_tour_browser.cjs \
+            tests/remediation/test_cinema_browser.cjs \
+            tests/remediation/test_moving_light_browser.cjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
