@@ -130,6 +130,7 @@ export function siteBandLayout(site, rooms = []) {
   const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   // A tree keeps its leaves off the building: beside a wall it stands towards the bed's far edge, and
   // its crown is no wider than the room left (a frond came through a bedroom's wall, 2026-12-24).
+  // In a court between rooms the far edge is another wall: there it stays where it has the most room.
   const gapTo = (px, pz) => { let best = null; for (const [a, b, c, e] of roomRects) {
     const dx = px - Math.min(a + c, Math.max(a, px)), dz = pz - Math.min(b + e, Math.max(b, pz)), far = Math.hypot(dx, dz);
     if (far > .01 && (!best || far < best.far)) best = {far, dx: dx / far, dz: dz / far};
@@ -138,8 +139,9 @@ export function siteBandLayout(site, rooms = []) {
     const spread = tree.palm ? 1.25 : 1, near = gapTo(tree.x, tree.z), want = tree.crown * spread + .2;
     if (near && near.far < want) {
       const move = want - near.far, hold = (v, from, size) => { const m = Math.min(.45, size / 2); return Math.min(from + size - m, Math.max(from + m, v)); };
-      tree.x = hold(tree.x + near.dx * move, bx, bw); tree.z = hold(tree.z + near.dz * move, bz, bd);
-      const now = gapTo(tree.x, tree.z); if (now) tree.crown = Math.max(.55, Math.min(tree.crown, (now.far - .2) / spread));
+      const x = hold(tree.x + near.dx * move, bx, bw), z = hold(tree.z + near.dz * move, bz, bd), there = gapTo(x, z);
+      if (!there || there.far > near.far + .01) { tree.x = x; tree.z = z; }
+      const now = gapTo(tree.x, tree.z); if (now) tree.crown = Math.max(.35, Math.min(tree.crown, (now.far - .2) / spread));
     }
     out.trees.push(tree);
   };

@@ -113,6 +113,10 @@ assert.equal(aisle.position.z,14);assert.ok(aisle.position.x<aisle.target.x);
   row('FURN|F0|hall|rack0r0L0',8);row('FURN|F0|hall|rack0r1L0',9.3);row('FURN|F0|hall|rack1r0L0',11.6);racks.updateMatrixWorld(true);
   const between=guestFocus(racks,store,'interior',true);assert.ok(between,'a store with single racks has its own view');
   const near=between.position.x;assert.ok(near>9.3+.55&&near<11.6-.55,'between two rows, not inside one: '+near);
+  // racks of different depths: halfway between their faces, not between their middles
+  const mixed=new THREE.Group(),rack=(name,x,w)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,.07,16),glass);m.name=name;m.position.set(x,.1,10);mixed.add(m);};
+  rack('FURN|F0|hall|rack0r0L0',8,1.1);rack('FURN|F0|hall|rack1r0L0',11.2,3.3);mixed.updateMatrixWorld(true);
+  const off=guestFocus(mixed,store,'interior',true);assert.ok(Math.abs(off.position.x-9.05)<.01,'the middle of the aisle: '+off.position.x);
   // a store with no racks opens in its largest room, not nowhere
   const bare=guestFocus(new THREE.Group(),store,'interior',true);assert.ok(bare&&bare.position.x>4,'the hall, not the lobby');
 }

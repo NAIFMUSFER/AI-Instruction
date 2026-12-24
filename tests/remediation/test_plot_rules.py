@@ -432,6 +432,10 @@ class FailingReviewFixture(unittest.TestCase):
         self.assertIn('102', area['message'])
         self.assertRegex(area['message'], r'مساحات الشقق: الشقة \d+ نحو ', 'a flat by its name, not its id')
         self.assertEqual(P._unit_name('u2'), 'الشقة 2')
+        # flats with letters or sides for ids are told apart, by the name the dwelling review gives them
+        self.assertEqual([P._unit_name(u) for u in ('A', 'west', 'owner', 'apt_03')],
+                         ['الشقة «A»', 'الشقة الغربية', 'مسكن المالك', 'الشقة 3'])
+        self.assertEqual(P._unit_name('west', {'west': 'الشقة الشمالية'}), 'الشقة الشمالية')
 
     def test_full_review_blocks_approval_with_arabic_messages(self):
         model = copy.deepcopy(REVIEW_MODEL)

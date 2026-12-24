@@ -1230,10 +1230,17 @@ def _called(room):
 ENTRY_ROLES = ('entrance', 'lobby', 'majlis')
 
 
-def _unit_name(unit):
-    """«الشقة 1» for the unit id apartment_1 (QA 2026-11-29: «مدخل الشقة apartment_1»)."""
-    match = re.fullmatch(r'(?:apartment|apt|unit|flat|u)[_-]?(\d+)', str(unit), re.I)
-    return 'الشقة ' + match.group(1) if match else 'الشقة'
+def _unit_name(unit, names=None):
+    """«الشقة 1» for the unit id apartment_1 (QA 2026-11-29: «مدخل الشقة apartment_1»), else the name the
+    dwelling review gives the same flat: its own, «الشقة الغربية», «مسكن المالك» or «الشقة «A»»."""
+    from acs_dwelling_zoning import _unit_ar
+    match = None if (names or {}).get(str(unit)) else re.fullmatch(r'(?:apartment|apt|unit|flat|u)[_-]?0*(\d+)', str(unit), re.I)
+    return 'الشقة ' + match.group(1) if match else _unit_ar(unit, names)
+
+
+def _unit_names(building):
+    from acs_dwelling_zoning import unit_names
+    return unit_names(building)
 
 
 def _outside(other):
@@ -1656,7 +1663,7 @@ def _landing(building, rules, blocking, advisory):
                 if hall and min(_to_mouth(c, m) for m in landing[1]) <= LANDING_MAX_M + EPS:
                     continue
             blocking.append({'code': 'PLOT_ENTRY_NOT_ON_LANDING', 'room_ref': [template, room.get('id')],
-                             'severity': 'error', 'message': _label(template, room) + 'مدخل ' + _unit_name(unit)
+                             'severity': 'error', 'message': _label(template, room) + 'مدخل ' + _unit_name(unit, _unit_names(building))
                              + ' يفتح على ' + ('ممر مشترك' if other and other.get('role') == 'corridor' else 'فراغ مشترك')
                              + ' وليس على بسطة الدرج كما طلبت. افتح الشقة مباشرة على ردهة الدرج.' + _where(indices)})
 
@@ -1676,7 +1683,7 @@ def _unit_areas(building, rules, advisory):
             first = next(r for r in _rooms(building, template) if r.get('unit_id') == next(iter(off)))
             advisory.append({'code': 'PLOT_UNIT_AREA_OFF_TARGET', 'room_ref': [template, first.get('id')],
                              'severity': 'advisory', 'message': _label(template, first) + 'مساحات الشقق: '
-                             + '، '.join(_unit_name(u) + ' نحو ' + _fmt(a) + ' م²' for u, a in sorted(off.items()))
+                             + '، '.join(_unit_name(u, _unit_names(building)) + ' نحو ' + _fmt(a) + ' م²' for u, a in sorted(off.items()))
                              + '، خارج الهدف ' + _fmt(target) + ' م² ±' + _fmt(tol * 100) + '٪ من تقدير الخيار المختار.' + _where(indices)})
 
 

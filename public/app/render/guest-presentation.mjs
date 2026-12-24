@@ -332,14 +332,18 @@ export function guestFocus(model,building,kind,warehouse,where=null){
   if(warehouse&&!where?.room){
     // two rows that face each other over an aisle: of one rack, or of racks the design wrote one by one
     const rows=meshes.filter(o=>/^FURN\|[^|]+\|[^|]+\|rack\d+r\d+L0$/.test(o.name)).map(o=>{const box=new THREE.Box3().setFromObject(o);return {o,box,size:box.getSize(new THREE.Vector3()),zone:o.name.split('|')[2]};});
-    let first=null,next=null,box,size,along,across;
+    let first=null,next=null,box,size,along,across,middle=0;
     for(const a of rows){
       const l=a.size.x>=a.size.z?'x':'z',c=l==='x'?'z':'x';
       const gap=b=>Math.abs(b.o.position[c]-a.o.position[c])-(a.size[c]+b.size[c])/2;
       // the next row on each side; one that stands back to back with it leaves no aisle there
       const beside=[-1,1].map(way=>rows.filter(b=>b!==a&&b.zone===a.zone&&(b.o.position[c]-a.o.position[c])*way>0&&Math.min(a.box.max[l],b.box.max[l])-Math.max(a.box.min[l],b.box.min[l])>a.size[l]*.6).sort((p,q)=>gap(p)-gap(q))[0]);
       const facing=beside.filter(b=>b&&gap(b)>=.6&&gap(b)<=8).sort((p,q)=>gap(p)-gap(q))[0];
-      if(facing){first=a.o;next=facing.o;box=a.box;size=a.size;along=l;across=c;break;}
+      if(facing){
+        first=a.o;next=facing.o;box=a.box;size=a.size;along=l;across=c;
+        // halfway between the two faces: racks of different depths have their aisle off the middle of their posts
+        middle=first.position[c]<next.position[c]?(a.box.max[c]+facing.box.min[c])/2:(a.box.min[c]+facing.box.max[c])/2;break;
+      }
     }
     if(!next){
       // no such aisle: the largest room of the store, entered like any room
@@ -347,7 +351,7 @@ export function guestFocus(model,building,kind,warehouse,where=null){
       return hall?guestFocus(model,building,kind,warehouse,{...where,floor,room:hall.id}):null;
     }
     const position=box.getCenter(new THREE.Vector3());
-    position[across]=(first.position[across]+next.position[across])/2;
+    position[across]=middle;
     position[along]=box.min[along]+size[along]*.10;position.y=eye;
     const target=position.clone();target[along]+=Math.min(12,size[along]*.73);
     target[across]+=(first.position[across]-position[across])*.48;target.y-=.1;

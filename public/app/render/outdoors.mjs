@@ -173,7 +173,12 @@ export function facadeKit(building, shell, { open = () => false, industrial = fa
 
   // How far a piece may stand out of a face: over a street freely, on any other side to the plot line
   // and not over the neighbour's land; a wall that stands on the line itself keeps a thin finish only.
-  const reachOf = (plane, s, axis, looks) => !plot || streets.includes(looks) ? Infinity : Math.max(.05, s < 0 ? plane : plot[axis === 'x' ? 1 : 0] - plane);
+  // A site that is no more than the building's own outline, with no street, wall or garden, is no plot anyone stated.
+  const reach = axis => { const across = all.filter(o => o.alongX === (axis === 'x')).map(o => [o.line - o.t / 2, o.line + o.t / 2]).flat(); return [Math.min(...across), Math.max(...across)]; }, own = building?.site || {};
+  const stated = !!plot && (streets.length > 0 || !!own.boundary_wall || own.features?.length > 0 || !!building?.meta?.acs_plot_rules || building?.meta?.acs_apartment?.plot_given === true || ['x', 'z'].some(axis => { const [low, high] = reach(axis), far = plot[axis === 'x' ? 1 : 0]; return low > .5 || far - high > .5; }));
+  const reachOf = (plane, s, axis, looks) => !stated || streets.includes(looks) ? Infinity : Math.max(.08, s < 0 ? plane : plot[axis === 'x' ? 1 : 0] - plane);
+  // what does not fit is pressed into the last 3 cm in its own order, so no two finishes share a plane
+  const held = (out, room) => { const free = room - .03; return out <= free ? out : free + .03 * (1 - free / out); };
   // ---- the elevations: every outward part of a wall, gathered by the plane it stands in
   const faces = new Map(), tops = new Map();
   for (const o of all) { const k = `${o.floor}|${o.room}|${o.wall = o.part.replace(/s\d+$/, '')}`; tops.set(k, Math.max(tops.get(k) ?? -Infinity, o.high)); }
@@ -215,11 +220,11 @@ export function facadeKit(building, shell, { open = () => false, industrial = fa
   const clear = (f, a, b, low, high, but = null) => !f.holes.some(h => h !== but && h.a < b - .001 && h.b > a + .001 && h.low < high - .001 && h.high > low + .001);
   // lays a finish on the walls within a rectangle of a face, over nothing but wall
   const lay = (key, f, a, b, low, high, out, only = () => true) => {
-    const proud = Math.min(out, f.reach);
+    const proud = held(out, f.reach);
     const rows = new Map();
     for (const p of f.pieces) {
       if (!only(p)) continue; const l = Math.max(a, p.a), r = Math.min(b, p.b), lo = Math.max(low, p.low), hi = Math.min(high, p.high); if (r - l < .02 || hi - lo < .02) continue;
-      const k = `${p.floor}|${lo.toFixed(3)}|${hi.toFixed(3)}`, more = far => f.alongX ? Math.min(proud, far) : 0; if (!rows.has(k)) rows.set(k, { floor: p.floor, lo, hi, spans: [] });
+      const k = `${p.floor}|${lo.toFixed(3)}|${hi.toFixed(3)}`, more = far => f.alongX ? held(proud, far) : 0; if (!rows.has(k)) rows.set(k, { floor: p.floor, lo, hi, spans: [] });
       rows.get(k).spans.push([l - (p.before && l < p.a + .001 ? p.before + more(p.left) : 0), r + (p.after && r > p.b - .001 ? p.after + more(p.right) : 0)]);
     }
     for (const { floor, lo, hi, spans } of rows.values()) {
@@ -228,7 +233,7 @@ export function facadeKit(building, shell, { open = () => false, industrial = fa
     }
   };
   // one piece standing on a face: from `low` to `high`, `deep` out of it
-  const stand = (key, f, floor, a, b, low, high, out) => { const deep = Math.min(out, f.reach); if (b - a > .01 && high - low > .01) put(key, floor, f.alongX, (a + b) / 2, (low + high) / 2, f.plane + f.s * deep / 2, b - a, high - low, deep, -f.s); };
+  const stand = (key, f, floor, a, b, low, high, out) => { const deep = held(out, f.reach); if (b - a > .01 && high - low > .01) put(key, floor, f.alongX, (a + b) / 2, (low + high) / 2, f.plane + f.s * deep / 2, b - a, high - low, deep, -f.s); };
   const wall = p => !p.painted, plain = p => !industrial || !p.shed;
 
   // ---- which side is the front, and its main door

@@ -162,8 +162,14 @@ for (const [what, plan] of Object.entries({ villa: { type: 'villa', storeys: 2 }
 {
   // a building on its plot's line: nothing stands over the neighbour's land, the street's side keeps its canopy
   const made = block({ type: 'villa', storeys: 2 }), kit = facadeKit(made.building, made.meshes, { open: openAir }), { w: W, d: D } = made.building.site;
-  for (const { key, box } of patches(kit)) if (key !== 'frame' && key !== 'cap') assert.ok(box.min.x > -.16 && box.max.x < W + .16 && box.max.z < D + .16, `${key} stays on the plot`);
+  for (const { key, box } of patches(kit)) if (key !== 'frame' && key !== 'cap') assert.ok(box.min.x > -.185 && box.max.x < W + .185 && box.max.z < D + .185, `${key} stays on the plot`);
   assert.ok(boxOf(kit, 'metal').min.z < -.5, 'over the street the canopy stands out');
+  // what is pressed thin keeps its order: two finishes never share a plane on a face, or they flicker
+  const shared = (k, side, line) => { const flat = [...patches(k)].filter(p => p.box.max[side] - p.box.min[side] < 1e-5 && (line < 1 ? p.box.min[side] < 0 : p.box.min[side] > line)), u = side === 'x' ? 'z' : 'x'; let sum = 0;
+    flat.forEach((p, i) => flat.slice(i + 1).forEach(q => { if (p.key === q.key || Math.abs(p.box.min[side] - q.box.min[side]) > 5e-4) return; const l = Math.min(p.box.max[u], q.box.max[u]) - Math.max(p.box.min[u], q.box.min[u]), h = Math.min(p.box.max.y, q.box.max.y) - Math.max(p.box.min.y, q.box.min.y); if (l > .02 && h > .02) sum += l * h; })); return sum; };
+  const flats = block({ type: 'apartment', storeys: 4 }), tight = facadeKit(flats.building, flats.meshes, { open: openAir }); assert.ok(shared(tight, 'z', D) < .1, 'the back of the flats, on the plot line'); tight.dispose();
+  // no plot was stated: the site is the building's own outline, no side is a neighbour's, and the front keeps its canopy
+  for (const type of ['villa', 'apartment']) { const none = block({ type, storeys: 2 }); none.building.site.streets = []; const k = facadeKit(none.building, none.meshes, { open: openAir }); assert.ok(boxOf(k, 'metal').min.z < -.5, `${type}: a canopy at its door`); assert.ok(shared(k, 'z', 0) < .1); k.dispose(); }
   // with land beside it the window boxes and shades are back
   const wide = structuredClone(made.building); wide.site.d = D + 6; const free = facadeKit(wide, made.meshes, { open: openAir }); assert.ok(boxOf(free, 'metal').max.z > D + .3); free.dispose();
   // a wall moved by an edit does not repaint the building
@@ -240,4 +246,8 @@ console.log('PASS building look: racks, loads, roof, cladding and façades fitte
   assert.ok(layout.trees.length > 4);
   for (const t of layout.trees) { const dx = Math.max(room[0] - t.x, 0, t.x - room[0] - room[2]), dz = Math.max(room[1] - t.z, 0, t.z - room[1] - room[3]); assert.ok(Math.hypot(dx, dz) >= t.crown * 1.25 + .1, `a crown of ${t.crown} at ${t.x}, ${t.z} meets the wall`); assert.ok(t.x > .2 && t.z < 29.8, 'and stands inside its bed'); }
   assert.ok(layout.trees.some(t => t.crown > 1.4), 'a palm with room for it is full');
+  // in a court between rooms, or a strip between two wings, the far edge is another wall: it stays in the middle
+  const court = siteBandLayout({ w: 15, d: 15, features: [{ kind: 'garden', rect: [6, 6, 3, 3] }] }, [[0, 0, 15, 6], [0, 6, 6, 3], [9, 6, 6, 3], [0, 9, 15, 6], [6, 6, 3, 3]]).trees;
+  assert.ok(court.length && court.every(t => Math.abs(t.x - 7.5) < .01 && Math.abs(t.z - 7.5) < .01 && t.crown * 1.25 <= 1.31), 'the palm of a small court stands in its middle, clear of its walls');
+  for (const t of siteBandLayout({ w: 20, d: 20, features: [{ kind: 'garden', rect: [8, 0, 4, 18] }] }, [[0, 0, 8, 18], [12, 0, 8, 18]]).trees) assert.ok(Math.abs(t.x - 10) < .01 && t.crown * 1.25 <= 1.81);
 }
