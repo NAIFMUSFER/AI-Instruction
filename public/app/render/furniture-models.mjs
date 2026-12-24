@@ -1,4 +1,4 @@
-// Real furniture for the furnished show: photographed pieces (Poly Haven, CC0) that stand in for
+// Real furniture for the furnished show: pieces (Poly Haven's, CC0, and ACS's own) that stand in for
 // some of the shapes render/staging.mjs draws itself.
 //
 // PRESENTATION ONLY, like the rest of the staging. A piece is drawn only where the staging plan
@@ -27,13 +27,23 @@ export const FURNITURE_MANIFEST='/assets/furniture/manifest.json';
 // (1,010 items) is drawn in about 260,000 triangles at full detail and 85,000 at the lighter.
 export const PIECE_TRIANGLES={full:400000,light:150000};
 // The order kinds are taken in: what a visitor looks at first in a room, and cheap, first.
-export const PIECE_ORDER=['armchair','coffee_long','coffee_round','pendant','side_table','dining_chair','plant_small','plant_tall'];
+export const PIECE_ORDER=['sofa','armchair','coffee_long','coffee_round','pendant','bed','side_table','dining_chair','plant_small','plant_tall','wc','forklift'];
 // Shades hung over a table: three over a long one, as the drawn pendant (staging.mjs).
 export function pendantGlobes(item){return item&&item.w>.8?3:1;}
 
 // Which piece stands in for an item of the staging plan, or null to keep the drawn shape.
 // Every piece faces +z (its front), as an item's own frame does (staging.mjs Pen).
+// How far a piece may be stretched one way against another before it no longer looks like itself.
+const STRETCH=1.3;
+// A sofa or a double bed only where the item is near the piece's own proportions (width to
+// depth, within what fitScale may stretch): a single bed or a very long sofa keeps its drawn shape.
+const near=(i,ratio)=>{const r=i.w/i.d/ratio;return r<=STRETCH&&r>=1/STRETCH;};
 const PICK={
+  sofa:i=>near(i,2.23)?'sofa':null,
+  bed:i=>!i.clinical&&near(i,.893)?'bed':null,
+  // its item is wider than a WC (the room to use it): the piece keeps its shape inside it
+  wc:i=>i.w>=.36&&i.d>=.6?'wc':null,
+  forklift:()=>'forklift',
   armchair:()=>'armchair',
   chair:()=>'dining_chair',
   // the low square majlis table with its tray keeps its own shape
@@ -43,12 +53,12 @@ const PICK={
   pendant:()=>'pendant',
 };
 // What the design itself holds is drawn as a real piece where one is a plain likeness of it, fitted to
-// the design's own place and size; a bed, a sofa or a cupboard of its own keeps its drawn shape.
-const GIVEN_PIECES=new Set(['chair','armchair','coffee','plant']);
+// the design's own place and size; a cupboard of its own keeps its drawn shape.
+const GIVEN_PIECES=new Set(['chair','armchair','coffee','plant','sofa','bed','wc']);
 // A sofa narrower than 1.3 m is drawn as an armchair by staging.mjs: the same piece stands in.
 export function modelFor(item){
   if(!item||item.given&&!GIVEN_PIECES.has(item.kind))return null;
-  if(item.kind==='sofa')return item.w<1.3?'armchair':null;
+  if(item.kind==='sofa'&&item.w<1.3)return item.given?null:'armchair';
   const pick=PICK[item.kind];
   return pick?pick(item):null;
 }
@@ -95,12 +105,13 @@ export function piecesByStorey(plan,triangles,detail=1){
 // How a piece is fitted into its item's box (x across, y up, z front to back, metres):
 //   scale each way to the box, unless that would stretch the piece more than STRETCH between two
 //   of its directions; then the smallest of the three, alike in all directions. Height follows
-//   the footprint (an item's `h` is the height of its collider, not of the piece).
-const STRETCH=1.3;
-export function fitScale(size,w,d,{h=null,grow=1}={}){
+//   the footprint (an item's `h` is the height of its collider, not of the piece), up to `tall`
+//   where the piece names one: a sofa of 2.6 m is no higher than one of 2 m.
+export const TALL={sofa:.88,bed:1.2};
+export function fitScale(size,w,d,{h=null,grow=1,tall=Infinity}={}){
   const sx=w/size[0],sz=d/size[2];
   if(!(sx>0&&sz>0))return [1,1,1];
-  if(Math.max(sx,sz)/Math.min(sx,sz)<=STRETCH){const sy=Math.sqrt(sx*sz);return [sx,sy,sz];}
+  if(Math.max(sx,sz)/Math.min(sx,sz)<=STRETCH){const sy=Math.min(Math.sqrt(sx*sz),tall/size[1]);return [sx,sy,sz];}
   const s=Math.min(sx,sz)*grow,limit=h?h/size[1]:Infinity;const u=Math.min(s,limit);return [u,u,u];
 }
 // A plant keeps its own shape, as tall as its item wants but never wider than a quarter more

@@ -4,8 +4,10 @@
     python3 tools/build_furniture_models.py --manifest    write public/assets/furniture/manifest.json
     python3 tools/build_furniture_models.py --check       read-only: files, list and limits agree
 
-The pieces are Poly Haven models (https://polyhaven.com, every asset CC0-1.0), each taken as its
-"1k" glTF from Poly Haven's public API once, by hand, and prepared with glTF-Transform 4.1.1
+Eight pieces are Poly Haven models (https://polyhaven.com, every asset CC0-1.0), each taken as its
+"1k" glTF from Poly Haven's public API once, by hand. Four are ACS's own (the rows with `made`): a
+picture of the piece was generated from ACS's own description, then turned into a 3D file, once,
+with open tools; no one else's picture or model was used. All are prepared with glTF-Transform 4.1.1
 (tools/prepare_furniture_models.mjs; its header says what to install in a scratch folder; it
 is not run in CI). public/assets/furniture/README.txt credits each source. The preparation, per piece, as RECIPES below says:
   * animations removed; the ambient-occlusion texture removed (three.js r160 reads it from a
@@ -39,12 +41,17 @@ LICENSE = 'CC0-1.0'
 ALLOWED_EXTENSIONS = {'KHR_mesh_quantization', 'EXT_texture_webp', 'KHR_materials_emissive_strength',
                       'KHR_texture_transform'}
 PIECE_BYTES = 350_000
-SET_BYTES = 1_300_000
+SET_BYTES = 1_800_000
 PIECE_TRIANGLES = 10_000
+
+MADE_LICENSE = 'ACS-own'
 
 # name          the piece's name in furniture-models.mjs
 # asset         Poly Haven asset id; authors as Poly Haven lists them
 # stands_for    the staging item it is drawn for
+# made          instead of asset and authors: the day an ACS piece was made; it is then prepared with
+#               its own roughness (`rough`), turned to face +z (`turn`), and its
+#               colour corrected (`hue`), faded (`saturation`) and warmed (`tint`)
 RECIPES = [
     dict(name='armchair', asset='modern_arm_chair_01', authors=['Vibrant Nordic'],
          stands_for='armchair (and a sofa under 1.3 m)', ratio=0.5, texture=256, normal=True, error=0.01),
@@ -62,6 +69,14 @@ RECIPES = [
          stands_for='plant, floor standing', ratio=0.12, texture=512, normal=False, error=0.02),
     dict(name='plant_small', asset='potted_plant_04', authors=['James Ray Cock'],
          stands_for='plant, small', ratio=0.4, texture=256, normal=False, error=0.01),
+    dict(name='sofa', made='2026-12-24', stands_for='sofa of 1.3 m and more',
+         ratio=0.4, texture=512, normal=False, error=0.01, rough=0.92, turn=0, hue=0, tint=[0.72, 0.64, 0.53]),
+    dict(name='bed', made='2026-12-24', stands_for='double bed',
+         ratio=0.35, texture=512, normal=False, error=0.01, rough=0.9, turn=0, hue=14, saturation=0.25, tint=[0.9, 0.86, 0.8]),
+    dict(name='wc', made='2026-12-24', stands_for='WC',
+         ratio=0.3, texture=256, normal=False, error=0.01, rough=0.22, turn=0, hue=0),
+    dict(name='forklift', made='2026-12-24', stands_for='forklift',
+         ratio=0.35, texture=512, normal=False, error=0.01, rough=0.55, turn=-90, hue=0),
 ]
 
 
@@ -107,6 +122,20 @@ def problems_of(gltf):
     return out
 
 
+def source_of(recipe):
+    if 'made' in recipe:
+        return {'site': 'ACS', 'made': recipe['made'], 'license': MADE_LICENSE,
+                'taken': 'a picture made for ACS, turned into a 3D file'}
+    return {
+        'site': 'Poly Haven',
+        'asset': recipe['asset'],
+        'url': 'https://polyhaven.com/a/' + recipe['asset'],
+        'authors': recipe['authors'],
+        'license': LICENSE,
+        'taken': '1k glTF',
+    }
+
+
 def piece_row(recipe):
     path = os.path.join(OUT_DIR, recipe['name'] + '.glb')
     gltf, data = read_glb(path)
@@ -117,23 +146,16 @@ def piece_row(recipe):
         'sha256': hashlib.sha256(data).hexdigest(),
         'triangles': triangles(gltf),
         'stands_for': recipe['stands_for'],
-        'source': {
-            'site': 'Poly Haven',
-            'asset': recipe['asset'],
-            'url': 'https://polyhaven.com/a/' + recipe['asset'],
-            'authors': recipe['authors'],
-            'license': LICENSE,
-            'taken': '1k glTF',
-        },
-        'recipe': {k: recipe[k] for k in ('ratio', 'error', 'texture', 'normal')},
+        'source': source_of(recipe),
+        'recipe': {k: recipe[k] for k in ('ratio', 'error', 'texture', 'normal', 'rough', 'turn', 'hue', 'saturation', 'tint') if k in recipe},
     }
 
 
 def manifest():
     return {
         'version': VERSION,
-        'note': 'Presentation only. Poly Haven models, CC0-1.0 (https://polyhaven.com/license); '
-                'prepared by tools/build_furniture_models.py. Not part of any design or its files.',
+        'note': 'Presentation only. Poly Haven models, CC0-1.0 (https://polyhaven.com/license), '
+                "and ACS's own pieces; prepared by tools/build_furniture_models.py. Not part of any design or its files.",
         'pieces': [piece_row(r) for r in RECIPES],
     }
 
@@ -171,8 +193,9 @@ def check():
             errors.append('manifest.json is not the one these files make: run --manifest')
     for row in listed.get('pieces', []):
         src = row.get('source') or {}
-        if src.get('license') != LICENSE or not str(src.get('url', '')).startswith('https://polyhaven.com/a/'):
-            errors.append(f'{row.get("name")}: no CC0 Poly Haven source')
+        own = src.get('license') == MADE_LICENSE and src.get('site') == 'ACS' and src.get('made')
+        if not own and (src.get('license') != LICENSE or not str(src.get('url', '')).startswith('https://polyhaven.com/a/')):
+            errors.append(f'{row.get("name")}: neither a CC0 Poly Haven source nor a piece of ACS\'s own')
         if not str(row.get('path', '')).startswith(ASSET_ROOT) or '..' in str(row.get('path', '')):
             errors.append(f'{row.get("name")}: unsafe path')
     try:
@@ -181,7 +204,10 @@ def check():
     except OSError:
         readme = ''
     for recipe in RECIPES:
-        if recipe['asset'] not in readme or any(a not in readme for a in recipe['authors']):
+        if 'made' in recipe:
+            if recipe['name'] not in readme or recipe['made'] not in readme:
+                errors.append(f'{recipe["name"]}: README.txt does not say how it was made')
+        elif recipe['asset'] not in readme or any(a not in readme for a in recipe['authors']):
             errors.append(f'{recipe["name"]}: README.txt does not credit {recipe["asset"]} and its authors')
     return errors
 

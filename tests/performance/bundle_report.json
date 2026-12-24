@@ -679,8 +679,8 @@
     ],
     "first_party_dynamic_import_count": 78,
     "first_party_module_count": 122,
-    "first_party_total_bytes": 5157916,
-    "guest_route_additional_bytes": 2839364,
+    "first_party_total_bytes": 5158759,
+    "guest_route_additional_bytes": 2840207,
     "guest_route_modules": [
       "public/app/core/stairs.mjs",
       "public/app/core/apartment-door-pairs.mjs",
@@ -746,10 +746,10 @@
       "gzip_bytes": 98867,
       "loaded": "local-route",
       "path": "public/app/ui/workspace-ui-wiring.js",
-      "pct_of_first_party_js": 5.96
+      "pct_of_first_party_js": 5.95
     },
-    "largest_module_pct_of_first_party_js": 5.96,
-    "lazy_bytes": 3650250,
+    "largest_module_pct_of_first_party_js": 5.95,
+    "lazy_bytes": 3651093,
     "lazy_declaration_matches_graph": true,
     "lazy_declared": [
       "public/app/generated/workspace-ui.js",
@@ -892,7 +892,7 @@
       "public/app/ui/workspace-viewport-selection-runtime.js",
       "public/app/ui/workspace-viewport-selection.js"
     ],
-    "lazy_note": "Guest-route, 3D-viewer-route and panel-level lazy loading of first-party code is IMPLEMENTED. 68 module(s) totalling 3650250 B are reached by no static import from main.js; declared in tools/frontend_local.txt, frontend_viewer.txt or frontend_lazy.txt and fetched by one dynamic import() in the local route entry (guest/test only), the account workspace when 3D is opened (ui/connected-workspace.mjs), or the panel entry; the staging both the guest and the 3D viewer routes carry, by one in each. The measured set and the declared set agree. 93 dynamic import() call(s) exist in total, 78 of them first-party; the rest target vendored library specifiers (three/addons/*, /vendor/pdfjs@*).",
+    "lazy_note": "Guest-route, 3D-viewer-route and panel-level lazy loading of first-party code is IMPLEMENTED. 68 module(s) totalling 3651093 B are reached by no static import from main.js; declared in tools/frontend_local.txt, frontend_viewer.txt or frontend_lazy.txt and fetched by one dynamic import() in the local route entry (guest/test only), the account workspace when 3D is opened (ui/connected-workspace.mjs), or the panel entry; the staging both the guest and the 3D viewer routes carry, by one in each. The measured set and the declared set agree. 93 dynamic import() call(s) exist in total, 78 of them first-party; the rest target vendored library specifiers (three/addons/*, /vendor/pdfjs@*).",
     "modules": [
       {
         "bytes": 307169,
@@ -900,7 +900,7 @@
         "gzip_bytes": 98867,
         "loaded": "local-route",
         "path": "public/app/ui/workspace-ui-wiring.js",
-        "pct_of_first_party_js": 5.96
+        "pct_of_first_party_js": 5.95
       },
       {
         "bytes": 306619,
@@ -924,7 +924,7 @@
         "gzip_bytes": 88448,
         "loaded": "viewer-route",
         "path": "public/app/ui/approved-viewer.mjs",
-        "pct_of_first_party_js": 5.06
+        "pct_of_first_party_js": 5.05
       },
       {
         "bytes": 255465,
@@ -940,7 +940,7 @@
         "gzip_bytes": 49609,
         "loaded": "local-route",
         "path": "public/app/core/standards.js",
-        "pct_of_first_party_js": 4.48
+        "pct_of_first_party_js": 4.47
       },
       {
         "bytes": 217895,
@@ -1015,9 +1015,9 @@
         "pct_of_first_party_js": 1.74
       },
       {
-        "bytes": 81737,
+        "bytes": 81758,
         "group": "render",
-        "gzip_bytes": 27921,
+        "gzip_bytes": 27938,
         "loaded": "local-and-viewer-route",
         "path": "public/app/render/staging.mjs",
         "pct_of_first_party_js": 1.58
@@ -1503,6 +1503,14 @@
         "pct_of_first_party_js": 0.25
       },
       {
+        "bytes": 12522,
+        "group": "render",
+        "gzip_bytes": 5210,
+        "loaded": "local-and-viewer-route",
+        "path": "public/app/render/furniture-models.mjs",
+        "pct_of_first_party_js": 0.24
+      },
+      {
         "bytes": 12479,
         "group": "core",
         "gzip_bytes": 4637,
@@ -1540,14 +1548,6 @@
         "gzip_bytes": 4694,
         "loaded": "local-route",
         "path": "public/app/render/studio-light.mjs",
-        "pct_of_first_party_js": 0.23
-      },
-      {
-        "bytes": 11700,
-        "group": "render",
-        "gzip_bytes": 4861,
-        "loaded": "local-and-viewer-route",
-        "path": "public/app/render/furniture-models.mjs",
         "pct_of_first_party_js": 0.23
       },
       {
@@ -1871,7 +1871,7 @@
         "pct_of_first_party_js": 0.01
       }
     ],
-    "viewer_route_bytes": 663599,
+    "viewer_route_bytes": 664442,
     "viewer_route_modules": [
       "public/app/render/frame-bounds.mjs",
       "public/app/render/north-marker.mjs",
@@ -1992,7 +1992,7 @@
     "sha256": "aae18afdae3d139e50bae271c5c3b8fe9ad8c36aa577c015a09238ea152b8d14",
     "style_element_count": 0
   },
-  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 65840 byte shell and the application JavaScript (5157916 bytes) lives in 122 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
+  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 65840 byte shell and the application JavaScript (5158759 bytes) lives in 122 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
   "vendor": {
     "empty": false,
     "file_count": 559,
