@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {cinemaShots,createCinema,GOLDEN,lensFor,levelFrame,roomShot,shotAt} from '../../public/app/render/cinema.mjs';
+import {shadowOffset} from '../../public/app/render/studio-light.mjs';
 import {apartmentSample} from '../../public/app/core/local-apartment.mjs';
 import {footprint,stageBuilding} from '../../public/app/render/staging-plan.mjs';
 
@@ -89,5 +90,14 @@ assert.deepEqual(cinemaShots({building:store,box:box(0,0,0,120,13,80),side:'S',w
     assert.ok(v.distanceTo(sunPosition.value)<1e-6,"the page's own sun is back");
     assert.equal(camera.userData.guestBaseFov,52,'the free lens is remembered for the next view');
   }finally{[globalThis.setTimeout,globalThis.clearTimeout]=real;delete globalThis.document;}
+}
+// ---- a large roof under the low sun (night review 2026-12-24) ----
+// Its shadow is read farther off the surface, by one and a half points of the shadow map, or the
+// roof shades itself in rings; a villa's stays within a few centimetres, and never past 15 cm.
+{
+  const seen=(half,size)=>shadowOffset({camera:{left:-half,right:half},mapSize:{x:size}});
+  assert.ok(seen(18,2048)>.02&&seen(18,2048)<.04,'a villa');
+  assert.ok(seen(58,2048)>=58*2/2048*1.5&&seen(58,1024)===.15,'a factory');
+  assert.equal(shadowOffset(null),0);assert.equal(shadowOffset({camera:{},mapSize:{x:1024}}),0);
 }
 console.log('PASS cinema: level, whole and slow; inside rooms on free floor; ended by a touch');
