@@ -19,11 +19,20 @@ export const WALK_SPEED = 1.6;
    caller says what a step changes: save() reads it, restore(state,id) puts it back. */
 export const WALK_LATE_MS = 250;
 
+/* When a press or a release happened, however long it waited behind a busy page. A release that
+   had waited over 10 s was once taken as let go when it was read, and the walker went on 2 m more
+   (CI 2026-12-24, a first drawing that held the page that long). A clock that is not the page's
+   (an event's time after now, or none) counts as now. */
+export function eventTime(event) {
+  const now = performance.now(), at = event?.timeStamp;
+  return at > 0 && at <= now ? at : now;
+}
+
 export function walkTrail(save, restore) {
   const steps = [];
   return {
     mark(at) {
-      while (steps.length && at - steps[0][0] > 4000) steps.shift();
+      if (steps.length >= 240) steps.shift();   // by count: one frame may stand for many seconds
       steps.push([at, save()]);
     },
     back(at, clock, id) {
