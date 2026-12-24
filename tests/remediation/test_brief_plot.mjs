@@ -9,10 +9,14 @@ import {spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {analyzeBrief, landArea, plotConflict, unclearItems, unclearQuestion} from '../../public/app/core/brief-program.mjs';
+import {reviewBrief} from '../../public/app/core/brief-decisions.mjs';
 import {briefPlot, briefStreets, plotPreflight} from '../../public/app/core/plot-rules.mjs';
+import {readResidential} from '../../public/app/core/residential-program.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const {streets, plots} = JSON.parse(readFileSync(path.join(ROOT, 'tests/remediation/fixtures/plot_rules/brief_plot.json'), 'utf8'));
+const {land, flats, flat_rooms: flatRooms} = JSON.parse(readFileSync(path.join(ROOT, 'tests/remediation/fixtures/brief_check/land_and_flats.json'), 'utf8'));
 let passed = 0;
 const check = (name, fn) => { fn(); passed++; console.log('PASS', name); };
 const python = (code, input) => {
@@ -71,6 +75,70 @@ for c in json.load(sys.stdin):
 print(json.dumps(out))`, cases);
   assert.deepEqual(cases.map(c => plotPreflight(c)?.code ?? null), server);
   assert.deepEqual(server, [null, null, 'PLOT_BUILDING_EXCEEDS_ENVELOPE', null, null, null, 'PLOT_BUILDING_EXCEEDS_ENVELOPE']);
+});
+
+// 2026-12-24: «مساحة الأرض: 300 متر مربع … يمكن توسيع الأرض إلى 400»، «يحتوي كل دور على شقتين»
+// and «كل شقة مكونة من أربع غرف», read by the page and the server alike.
+const FLATS = 'عمارة سكنية. مساحة الأرض الإجمالية: 300 متر مربع. يحتوي كل طابق على شقتين سكنيتين منفصلتين. كل شقة مكونة من أربع غرف. يمكن توسيع الأرض إلى 400 متر مربع كحد أقصى.';
+
+check('the shared land cases', () => {
+  assert.ok(land.length >= 80);
+  for (const c of land) {
+    const said = landArea(c.brief);
+    assert.deepEqual(said && {value: said.value, max: said.max, bound: said.bound, evidence: said.evidence}, c.read, c.brief);
+  }
+});
+
+check('typed sides that contradict the land are refused in the server\'s words', () => {
+  const cases = [FLATS, ...land.filter(c => c.read).map(c => c.brief), 'مساحة البناء 300 م²']
+    .flatMap(brief => [[15, 20], [20, 20], [20, 25], [10, 20], [17.32, 17.32]].map(([w, d]) => ({brief, w, d})));
+  const server = python(`
+import acs_brief_check as B
+print(json.dumps([B.plot_conflict(c['brief'],[{'metric':'site_width_m','expected':c['w']},{'metric':'site_depth_m','expected':c['d']}]) for c in json.load(sys.stdin)]))`, cases);
+  assert.deepEqual(cases.map(c => plotConflict(c.brief, c.w, c.d, 'البدء') ?? null), server);
+  assert.deepEqual(server.slice(0, 5).map(Boolean), [false, false, true, true, false]);
+  assert.match(server[2], /«مساحة الأرض الإجمالية: 300 متر مربع» \(حتى 400 م²\).*أي 500 م²/u);
+  assert.equal(plotConflict(FLATS, 20, null, 'التوليد') ?? null, null);
+});
+
+check('the page keeps the limit beside the area', () => {
+  assert.deepEqual(analyzeBrief(FLATS).site_area_m2, {value: 300, evidence: 'مساحة الأرض الإجمالية: 300 متر مربع', max: 400});
+  const area = 'مساحة الأرض 300 م² قابلة للزيادة إلى 400';
+  const asked = sides => analyzeBrief('أرض ' + sides + ' م، ' + area).questions.filter(q => /لا تساوي العرض × العمق/u.test(q)).length;
+  assert.deepEqual([asked('15 × 20'), asked('20 × 20'), asked('20 × 25')], [0, 0, 1]);
+  // Up to a limit, the other side is not known; from an exact area it is offered as before.
+  const depth = text => analyzeBrief(text).candidates.find(c => c.metric === 'site_depth_m')?.expected ?? null;
+  assert.equal(depth('عرض الأرض 15 م، ومساحة الأرض 300 م²'), 20);
+  assert.equal(depth('عرض الأرض 15 م، و' + area), null);
+  const warned = text => reviewBrief(text).warnings.some(w => w.startsWith('مساحة الأرض'));
+  assert.deepEqual(['18 × 20', '20 × 25'].map(size => warned('مستودع على أرض 300 م² قابلة للزيادة إلى 400، المبنى ' + size + ' م')), [false, true]);
+  assert.equal(warned('مستودع على أرض 300 م²، المبنى 18 × 20 م'), true);
+});
+
+check('the flats of every floor', () => {
+  for (const c of flats) {
+    assert.deepEqual(analyzeBrief(c.brief).candidates.filter(x => x.metric === 'unit_count_per_level').map(x => x.expected),
+      c.per_floor ? [c.per_floor] : [], c.brief);
+    if (c.per_floor) assert.deepEqual([readResidential(c.brief).units, readResidential(c.brief).scope], [c.per_floor, 'per_level'], c.brief);
+  }
+});
+
+check('a flat\'s rooms with no word of the bedrooms are asked about', () => {
+  for (const c of flatRooms) {
+    const items = unclearItems(c.brief).filter(i => i.id === 'brief-flat-rooms');
+    assert.deepEqual(items.map(i => i.quote), c.quote ? [c.quote] : [], c.brief);
+    assert.equal(readResidential(c.brief).bedrooms !== undefined && !!c.quote, false, c.brief);
+  }
+  const server = python(`
+import acs_brief_check as B
+print(json.dumps([[B.unclear_question(i) for i in B.unclear_items(b)] for b in json.load(sys.stdin)]))`, flatRooms.map(c => c.brief));
+  assert.deepEqual(flatRooms.map(c => unclearItems(c.brief).map(unclearQuestion)), server);
+});
+
+check('a long run of spaces costs nothing', () => {
+  const started = performance.now();
+  assert.equal(landArea('أرض' + ' '.repeat(3000) + '300 م²' + ' '.repeat(3000) + 'كذا').value, 300);
+  assert.ok(performance.now() - started < 1000);
 });
 
 console.log('BRIEF PLOT: ' + passed + ' passed');

@@ -909,5 +909,16 @@ for(const request of ['خل المدخل من الجنوب وزيد دور','خ�
     assert.deepEqual(apartmentFromRevision('خل المدخل من الشرق',made).site,{w:21,d:23});
   }
 }
+// 2026-12-24: «يحتوي كل دور على …» is the flats of every floor (two are drawn as asked, three are not
+// drawn as two), and «كل شقة مكونة من أربع غرف» is said beside the bedrooms the draft assumes.
+{
+  const card=more=>apartmentConfirmation(apartmentFromBrief('عمارة سكنية دورين، مبنى 20 × 25 م، '+more)).rows;
+  assert.equal(card('يحتوي كل طابق على شقتين سكنيتين منفصلتين').find(r=>r.key==='units').assumed,false);
+  for(const [more,asked] of [['يحتوي كل دور على 3 شقق',/ذكرت 3 شقق في الدور/],['كل دور عبارة عن شقة واحدة',/ذكرت شقة واحدة في الدور/]])
+    assert.throws(()=>card(more),err=>err.designer===true&&asked.test(err.message),more);
+  const rooms=card('في كل دور شقتين، كل شقة مكونة من أربع غرف').find(r=>r.key==='bedrooms');
+  assert.deepEqual([rooms.assumed,rooms.note],[true,'كتبتَ «كل شقة مكونة من أربع غرف»، ولم يتضح كم منها غرف نوم']);
+  assert.equal(card('في كل دور شقتين').find(r=>r.key==='bedrooms').note,'لم تحدد عددها');
+}
 assert.equal(JSON.stringify(sample),original,'other local creations leave existing drafts untouched');
 console.log('PASS local apartment: four Arabic briefs, physical cardinal entries, open courtyard and roof, shared circulation, paired apertures, stairs, immutable default source and guarded revisions');

@@ -7,7 +7,8 @@ the front and 1.5 m elsewhere. The brief's words now fill what the plot block an
 confirmed program leave empty, as the owner's values (acs_plot_rules.brief_streets and
 _from_brief, through resolve(brief_words=True) from acs_workspace_service.plot_rules).
 The member page reads the same cases before the paid step
-(public/app/core/plot-rules.mjs briefStreets/briefPlot; test_brief_plot.mjs).
+(public/app/core/plot-rules.mjs briefStreets/briefPlot; test_brief_plot.mjs). LandArea: a land
+given by its area and its upper limit, and the flats of every floor.
 
 Offline: no network, no paid calls.
 Run: ACS_ENV=test PYTHONPATH=.:tests/remediation python3 tests/remediation/test_brief_plot.py
@@ -15,6 +16,7 @@ Run: ACS_ENV=test PYTHONPATH=.:tests/remediation python3 tests/remediation/test_
 import json
 from pathlib import Path
 import sys
+import time
 import unittest
 
 HERE = Path(__file__).resolve().parent
@@ -29,6 +31,7 @@ import acs_workspace_service as S  # noqa: E402
 from acs_plan_review import PlanError  # noqa: E402
 
 CASES = json.loads((HERE / "fixtures" / "plot_rules" / "brief_plot.json").read_text(encoding="utf-8"))
+WORDS = json.loads((HERE / "fixtures" / "brief_check" / "land_and_flats.json").read_text(encoding="utf-8"))
 LIVE = ("فيلا دورين على أرض 20 × 30 م، والمدخل من الشمال على شارع بعرض 15 م. "
         "الارتداد 6 م من الشارع و2 م من الجوانب والخلف. بدون قبو.")
 
@@ -177,6 +180,131 @@ class BusinessBriefs(unittest.TestCase):
                      "مبنى على أرض ٢٤ × ٢٩ م. للجناح دور أرضي.",
                      "مبنى على أرض ٢٤ × ٢٩ م. دور أرضي ودوران علويان."):
             self.assertFalse([r for r in brief.extract(text) if r["metric"] == "level_count" and r["expected"] == 1])
+
+
+FLATS = ("عمارة سكنية. مساحة الأرض الإجمالية: 300 متر مربع. يحتوي كل طابق على شقتين سكنيتين منفصلتين. "
+         "كل شقة مكونة من أربع غرف. توفير مصعد ودرج للأدوار العليا. "
+         "يمكن توسيع الأرض إلى 400 متر مربع كحد أقصى.")
+BOTH = [{"metric": "site_width_m", "expected": 20}, {"metric": "site_depth_m", "expected": 25}]
+
+
+def sides(width, depth):
+    return [{"metric": "site_width_m", "expected": width}, {"metric": "site_depth_m", "expected": depth}]
+
+
+class LandArea(unittest.TestCase):
+    """2026-12-24: a brief that gives its land by an area («مساحة الأرض: 300 متر مربع») and a limit it
+    may grow to reached the review with no row for it, the flats of each floor or the lift."""
+
+    def rows(self, text, metric=brief.LAND_AREA):
+        return [r for r in brief.extract(text) if r["metric"] == metric]
+
+    def verdict(self, text, site):
+        row, = self.rows(text)
+        return brief._measure({"site": site}, row, set(), text)
+
+    def test_the_shared_land_cases(self):
+        self.assertGreaterEqual(len([c for c in WORDS["land"] if c["read"]]), 35)
+        self.assertGreaterEqual(len([c for c in WORDS["land"] if not c["read"]]), 40)
+        for c in WORDS["land"]:
+            land = brief.land_area(c["brief"])
+            self.assertEqual(land and {k: land[k] for k in ("value", "max", "bound", "evidence")}, c["read"], c["brief"])
+            rows = self.rows(c["brief"])
+            self.assertEqual(len(rows), 1 if c["read"] else 0, c["brief"])
+            for row in rows:            # its evidence is the owner's own characters, and it is no other area too
+                span = row["source_span"]
+                self.assertEqual(c["brief"][span["start"]:span["end"]], row["evidence"])
+                self.assertFalse([r for r in brief.extract(c["brief"]) if r["metric"] == "stated_other_area_m2"
+                                  and r["expected"] == row["expected"]], c["brief"])
+
+    def test_what_the_owner_reads(self):
+        for text, shown in ((FLATS, "300 م²، ويمكن زيادتها إلى 400 م² كحد أقصى"), ("أرض 300 م²", "300 م²"),
+                            ("أرض بين 300 و400 م²", "من 300 إلى 400 م²"), ("مساحة الأرض لا تزيد عن 400 م²", "لا تزيد عن 400 م²"),
+                            ("أرض أكثر من 300 م²", "لا تقل عن 300 م²"), ("أرض نحو 300 م²", "نحو 300 م²")):
+            row, = self.rows(text)
+            self.assertEqual((row["label"], row["shown"]), ("مساحة الأرض", shown))
+            self.assertIn({"label": "مساحة الأرض", "shown": shown}, designer.held_rows({"action": "design_rows", "brief": text}))
+
+    def test_the_whole_brief_is_held(self):
+        rows = brief.extract(FLATS)
+        self.assertEqual([(r["metric"], r["expected"]) for r in rows if r["metric"] in (brief.LAND_AREA, "stated_units_per_level")],
+                         [(brief.LAND_AREA, 300), ("stated_units_per_level", 2)])
+        self.assertIn("elevator", [r.get("key") for r in rows if r["metric"] == "stated_space_present"])
+        self.assertFalse([u for u in brief.unread_items(FLATS, rows) if "متر مربع" in u["label"]])
+
+    def test_the_design_is_held_to_it(self):
+        for site in ((15, 20), (20, 20), (16, 22), (17.32, 17.32)):
+            self.assertEqual(self.verdict(FLATS, {"w": site[0], "d": site[1]})[0], "ok", site)
+        state, message, area = self.verdict(FLATS, {"w": 20, "d": 25})
+        self.assertEqual((state, area), ("mismatch", 500))
+        self.assertEqual(message, "مساحة الأرض: طلبتَ 300 م²، ويمكن زيادتها إلى 400 م² كحد أقصى، وفي التصميم 500 م² (20 × 25 م).")
+        self.assertEqual(self.verdict(FLATS, {"w": 10, "d": 20})[0], "mismatch")
+        self.assertEqual(self.verdict("أرض 300 م²", {"w": 20, "d": 20})[0], "mismatch")
+        self.assertEqual(self.verdict("أرض 300 م²", {"w": 15.1, "d": 20})[0], "ok")        # 302: inside 1 %
+        self.assertEqual(self.verdict("أرض 300 م²", {"w": 15.2, "d": 20})[0], "mismatch")  # 304
+        state, message, _ = self.verdict("مساحة الأرض لا تزيد عن 400 م²", {"w": 20, "d": 25})
+        self.assertEqual((state, message), ("mismatch", "مساحة الأرض: طلبتَ أن لا تزيد عن 400 م²، وفي التصميم 500 م² (20 × 25 م)."))
+        self.assertEqual(self.verdict("مساحة الأرض لا تزيد عن 400 م²", {"w": 10, "d": 20})[0], "ok")
+        self.assertEqual(self.verdict("أرض نحو 300 م²", {"w": 20, "d": 20})[0], "note")
+        self.assertEqual(self.verdict("أرض 300 م²", {})[0], "note")
+        blocked, _ = brief.check({"site": {"w": 20, "d": 25}, "levels": [], "floors": {}}, self.rows(FLATS), FLATS)
+        self.assertTrue(blocked[0]["message"].endswith(" صحّح التصميم أو غيّر طلبك قبل الاعتماد."))
+
+    def test_the_sides_stay_the_authority(self):
+        self.assertFalse(self.rows("أرض 20 × 15 م، مساحة الأرض 300 م²"))
+        self.assertFalse([r for r in brief.extract(FLATS, sides(15, 20)) if r["metric"] == brief.LAND_AREA])
+        self.assertFalse([u for u in brief.unread_items(FLATS, sides(15, 20)) if "متر مربع" in u["label"]])
+        self.assertIn("أبعاد الأرض", brief.plot_conflict("أرض 20 × 15 م، مساحة الأرض 300 م²", BOTH))
+
+    def test_the_fields_that_contradict_it_are_refused(self):
+        self.assertEqual(brief.plot_conflict(FLATS, BOTH),
+                         "تعارض بين الوصف والحقول في مساحة الأرض: الوصف يذكر «مساحة الأرض الإجمالية: 300 متر مربع» (حتى 400 م²) "
+                         "والحقول عرض الأرض 20 م وعمق الأرض 25 م، أي 500 م². صحّح أحدهما قبل البدء.")
+        for text, width, depth in ((FLATS, 15, 20), (FLATS, 20, 20), ("أرض 300 م²", 17.32, 17.32), ("أرض نحو 300 م²", 20, 20),
+                                   ("مساحة الأرض لا تزيد عن 400 م²", 10, 20), ("مساحة البناء 300 م²", 20, 25)):
+            self.assertIsNone(brief.plot_conflict(text, sides(width, depth)), text)
+        self.assertIn("أي 400 م²", brief.plot_conflict("أرض 300 م²", sides(20, 20)))
+        self.assertIsNone(brief.plot_conflict(FLATS, BOTH[:1]))        # one side alone has no area
+
+    def test_an_edit_moves_it(self):
+        model, rows = {"site": {"w": 15, "d": 20}}, brief.extract(FLATS)
+        for asked, metric, value in (("اجعل مساحة الأرض 350 م²", brief.LAND_AREA, 350), ("غيّر مساحة الأرض من 300 م² إلى 350 م²", brief.LAND_AREA, 350),
+                                     ("اجعل الأرض 20 × 25 م", "stated_plot_m", 500), ("زد مساحة الأرض 100 م²", brief.LAND_AREA, 300)):
+            text, held, _ = brief.follow_chat_request(model, model, FLATS, rows, asked)
+            row, = [r for r in held if r["metric"] in (brief.LAND_AREA, "stated_plot_m")]
+            self.assertEqual((row["metric"], row["expected"]), (metric, value), asked)
+            self.assertEqual(row.get("max"), 400 if value == 300 else None, asked)
+            span = row["source_span"]
+            self.assertEqual(text[span["start"]:span["end"]], row["evidence"])
+
+    def test_the_quick_path_holds_it_too(self):
+        self.assertIn(brief.LAND_AREA, S.DESIGNER_METRICS)
+        row = {"metric": brief.LAND_AREA, "expected": 300}
+        self.assertFalse(S._held_otherwise(row, BOTH[:1], {}))
+        self.assertTrue(S._held_otherwise(row, BOTH, {}))
+
+    def test_the_flats_of_every_floor(self):
+        for c in WORDS["flats"]:
+            rows = self.rows(c["brief"], "stated_units_per_level")
+            self.assertEqual([r["expected"] for r in rows], [c["per_floor"]] if c["per_floor"] else [], c["brief"])
+
+    def test_a_flats_rooms_are_asked_about_never_counted(self):
+        for c in WORDS["flat_rooms"]:
+            items = [i for i in brief.unclear_items(c["brief"]) if i[0] == "brief-flat-rooms"]
+            self.assertEqual([i[1] for i in items], [c["quote"]] if c["quote"] else [], c["brief"])
+            if items:
+                self.assertFalse([r for r in brief.extract(c["brief"]) if r.get("family") == "bedroom"], c["brief"])
+        item, = brief.unclear_items("كل شقة مكونة من أربع غرف")
+        self.assertIn("كم منها غرف نوم؟", brief.unclear_question(item))
+        _, notes = brief.check({"site": {}, "levels": [], "floors": {}}, [], "كل شقة مكونة من أربع غرف")
+        self.assertIn(brief.unclear_note(item), [n["message"] for n in notes])
+
+    def test_a_long_run_of_spaces_costs_nothing(self):
+        text = "أرض" + " " * 3000 + "300 م²" + " " * 3000 + "كذا"
+        low = brief._Reader(text, False).low
+        started = time.perf_counter()
+        self.assertEqual(brief._land_spans(low)["value"], 300)
+        self.assertLess(time.perf_counter() - started, 1)
 
 
 if __name__ == "__main__":
