@@ -63,3 +63,57 @@ export function fillRepairs(anchor,rows,onAccept){
   box.hidden=!shown.length;
   return shown;
 }
+
+// His request item by item, as the AI read the whole description against the design
+// (acs_brief_judge.view): what is missing first, each with why, then what a plan does not
+// show, then what is there, folded. ``stale``: the rooms changed since it was read.
+export const REQUEST_TITLE='طلبك بندًا بندًا';
+export const REQUEST_STATE={unmet:'ناقص',part:'ناقص جزئيًا',unseen:'لا يظهر في المخطط',met:'موجود'};
+export const REQUEST_MISSING='اكتب الناقص في تعديل بالكتابة، أو اتركه إن غيّرت رأيك. لا يمنعك من الاعتماد وحده.';
+export const REQUEST_STALE='هذه المراجعة على نسخة سابقة؛ تغيّرت الغرف بعدها.';
+
+export function requestLead(judged){
+  const list=judged.demands,n=state=>list.filter(d=>d.state===state).length,missing=n('unmet')+n('part');
+  return ['قرأ الذكاء الاصطناعي وصفك كاملًا وقارنه بالتصميم: '+n('met')+' من '+list.length+' موجودة كما طلبت.',
+    missing?REQUEST_MISSING:'',judged.stale===true?REQUEST_STALE:''].filter(Boolean).join(' ');
+}
+
+// Fill (or hide) the card, made once after ``anchor``. Returns the items shown.
+export function fillRequest(anchor,judged){
+  if(!anchor)return [];
+  const doc=anchor.ownerDocument||globalThis.document;
+  const list=(Array.isArray(judged?.demands)?judged.demands:[]).filter(d=>text(d?.words)&&Object.hasOwn(REQUEST_STATE,d.state)).slice(0,60);
+  let box=doc.getElementById('cwRequest');
+  if(!box){
+    if(!list.length)return [];
+    box=doc.createElement('section');box.id='cwRequest';box.className='cw-card cw-repairs';
+    box.setAttribute('aria-labelledby','cwRequestTitle');
+    const title=doc.createElement('h2'),fold=doc.createElement('details');
+    title.id='cwRequestTitle';title.textContent=REQUEST_TITLE;
+    fold.append(doc.createElement('summary'),doc.createElement('ul'));
+    box.append(title,doc.createElement('p'),doc.createElement('ul'),fold);
+    anchor.after(box);
+  }
+  box.hidden=!list.length;
+  if(!list.length)return [];
+  const [lead,open,fold]=[box.children[1],box.children[2],box.children[3]];
+  const item=d=>{
+    const li=doc.createElement('li'),line=doc.createElement('p');line.textContent=REQUEST_STATE[d.state]+': «'+text(d.words)+'»';li.append(line);
+    if(text(d.why)){const why=doc.createElement('p');why.className='cw-muted';why.textContent=text(d.why);li.append(why);}
+    return li;
+  };
+  const of=(...states)=>states.flatMap(s=>list.filter(d=>d.state===s)),met=of('met');
+  lead.textContent=requestLead({demands:list,stale:judged.stale});
+  open.replaceChildren(...of('unmet','part','unseen').map(item));
+  fold.hidden=!met.length;
+  fold.children[0].textContent='الموجود في التصميم ('+met.length+')';
+  fold.children[1].replaceChildren(...met.map(item));
+  return list;
+}
+
+// Both cards of a version's review, from the server's state.
+export function fillRecord(anchor,data,onAccept){
+  const rows=fillRepairs(anchor,data?.repairs,onAccept);
+  fillRequest(anchor,data?.brief_judgement);
+  return rows;
+}

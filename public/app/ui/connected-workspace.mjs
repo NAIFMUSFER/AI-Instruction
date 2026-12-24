@@ -25,7 +25,7 @@ import {memberStudio,studioDrafts,fitoutText} from './member-studio.mjs';
 import {fillAssumptions,syncMore} from './assumption-notes.mjs';
 import {DESIGN_NOTE,DESIGN_WAIT,DOWNLOAD_KEEP_MS,WHEN,callTimeout,dayText,designDoneText,designOrigin,ownDraft,forgetJob,inLine,modelRefusal,pollDelay,refusedByServer,restartNext,scrollMotion,transientPoll} from './design-status.mjs';
 import {PLAN_READ_NEXT,REPAIR_TITLE,UNCHANGED_NEXT,UNCHANGED_NEXT_BY,repairCard,repairRecord} from './failure-words.mjs';
-import {REPAIR_ASK,REPAIR_DONE,REPAIR_KEPT,REPAIR_STALE,fillRepairs} from './repair-record.mjs';
+import {REPAIR_ASK,REPAIR_DONE,REPAIR_KEPT,REPAIR_STALE,fillRecord} from './repair-record.mjs';
 // The 3D viewer, its realism layer, album views and three.js load only when 3D is
 // opened (review 2026-11-30, #22): imported with the page, one failed load of three
 // stopped the whole signed-in workspace. 2D review, approval and every download
@@ -925,7 +925,7 @@ async function renderState(data, {keepStep=false}={}) {
   $('cwEditApprovalNotice').hidden=!data.history?.some(v=>v.revision_id===data.revision_id&&v.state==='APPROVED');
   $('cwAssumptionsCard').hidden=!fillAssumptions($('cwAssumptions'),data,ownerText);
   fillNotDone($('cwNotDone'),$('cwNotDoneLead'),$('cwNotDoneList'),data.not_done,NOT_DONE_LEAD);
-  fillRepairs($('cwNotDone'),data.repairs,row=>run(()=>acceptRepair(row)));
+  fillRecord($('cwNotDone'),data,row=>run(()=>acceptRepair(row)));
   planUpload?.review(data);
   const details=contextDefaultsText(data.object_actions,packet?.revision);
   if(details){el('li',details,$('cwAssumptions'));$('cwAssumptionsCard').hidden=false;}

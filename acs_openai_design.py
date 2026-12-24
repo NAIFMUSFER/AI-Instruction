@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 
 import acs_openai as OA
 import acs_agent_designer as D
+import acs_brief_judge as JUDGE
 import acs_design_correct as CORRECT
 import acs_designer_workspace as DW
 from acs_plan_review import PlanError
@@ -228,58 +229,75 @@ def _leaving():
     return HOST.DRAIN["since"] is not None
 
 
-def _correction(store, row, started):
-    """(correct, spent): the one correction this design may ask for (acs_design_correct),
-    inside what one design may cost and the time its job has. ``spent`` receives its cost
-    in cents. Any refusal, cut or unreadable reply leaves the design as it was."""
+def _follow_ups(store, row, started):
+    """(judge, correct, spent): the short requests that may follow a new design, inside what
+    one design may cost and the time its job has. ``judge`` reads the whole description
+    against the design (acs_brief_judge); ``correct`` is the one correction it may ask for
+    (acs_design_correct). ``spent`` receives their cost in cents. Any refusal, cut or
+    unreadable reply leaves the design as it was."""
     spent = {"cents": 0}
 
-    def correct(building, findings):
-        try:
-            return ask(building, findings)
-        except Exception as exc:                # the design itself is sound: it is saved as it is
-            DW._warn("openai_design_correction_failed", request_id=row["id"], cause=type(exc).__name__)
-            return None
-
-    def ask(building, findings):
-        used = row["checkpoint"].get("cost_cents") or 0
-        if time.monotonic() - started + CORRECT.TIMEOUT_S + FINISH_S > MAX_AGE or _leaving():
+    def ask(name, step, build, note):
+        """The reply's text to what ``build()`` asks, or None."""
+        if time.monotonic() - started + step.TIMEOUT_S + FINISH_S > MAX_AGE or _leaving():
             return None
         if row["resume_command"].get("openai_max_cents") is not None:
             return None                         # a run held to its own smaller allowance
-        held, rules, prompt = CORRECT.request(building, findings, row["resume_command"].get("brief"))
+        used = row["checkpoint"].get("cost_cents") or 0
+        rules, prompt = build()
         try:
-            body = OA.payload(rules, prompt, CORRECT.OUTPUT_TOKENS, design=True)
+            body = OA.payload(rules, prompt, step.OUTPUT_TOKENS, design=True)
         except OA.Unavailable:
             return None
         given = (len(OA.encode(body)) + 2048) * OA.INPUT_USD_M
         left = int((OA.DESIGN_LIMIT_MICRO_USD - used * 10000 - given) // OA.OUTPUT_USD_M)
-        if left < CORRECT.LEAST_OUTPUT:
+        if left < step.LEAST_OUTPUT:
             return None
         body["max_output_tokens"] = min(body["max_output_tokens"], left)
-        note = {"findings": len(findings)}
         try:
-            reply = OA.respond(body, CORRECT.TIMEOUT_S)
+            reply = OA.respond(body, step.TIMEOUT_S)
         except OA.Unavailable:
             return None                         # refused before it started: nothing to pay
         except OA.Interrupted:
             # Its outcome is unknown, so it is counted at the most it may have cost.
-            spent["cents"] = (given + body["max_output_tokens"] * OA.OUTPUT_USD_M) / 10000
-            note.update(stop="unknown", cost_cents=spent["cents"])
+            cents = (given + body["max_output_tokens"] * OA.OUTPUT_USD_M) / 10000
+            note = dict(note, stop="unknown", cost_cents=cents)
             reply = None
         else:
-            spent["cents"] = reply.micro_usd / 10000
-            note.update(stop=reply.stop, cost_cents=spent["cents"], input_tokens=reply.input_tokens,
+            cents = reply.micro_usd / 10000
+            note = dict(note, stop=reply.stop, cost_cents=cents, input_tokens=reply.input_tokens,
                         output_tokens=reply.output_tokens)
+        spent["cents"] += cents
         # On the row before the write: a write that fails leaves the next one the whole cost.
-        row.update(provider_calls=2, checkpoint=dict(row["checkpoint"], cost_cents=used + spent["cents"], correction=note))
+        row.update(provider_calls=(row.get("provider_calls") or 1) + 1,
+                   checkpoint=dict(row["checkpoint"], cost_cents=used + cents, **{name: note}))
         try:
-            _update(store, row, provider_calls=2, checkpoint=row["checkpoint"])
+            _update(store, row, provider_calls=row["provider_calls"], checkpoint=row["checkpoint"])
         except PlanError:
             pass                                # the hold is settled at the same sum below
-        return CORRECT.result(held, reply.text) if reply is not None and reply.stop == "end_turn" else None
+        return reply.text if reply is not None and reply.stop == "end_turn" else None
 
-    return correct, spent
+    def safely(name, work):
+        def step(*args):
+            try:
+                return work(*args)
+            except Exception as exc:            # the design itself is sound: it is saved as it is
+                DW._warn("openai_design_%s_failed" % name, request_id=row["id"], cause=type(exc).__name__)
+                return None
+        return step
+
+    def judge(building, findings, again=()):
+        brief = row["resume_command"].get("brief") or ""
+        text = ask("judgement_again" if again else "judgement", JUDGE,
+                   lambda: JUDGE.request(building, brief, findings, again), {"findings": len(findings)})
+        return JUDGE.result(text, brief, findings) if text is not None else None
+
+    def correct(building, findings):
+        held, rules, prompt = CORRECT.request(building, findings, row["resume_command"].get("brief"))
+        text = ask("correction", CORRECT, lambda: (rules, prompt), {"findings": len(findings)})
+        return CORRECT.result(held, text) if text is not None else None
+
+    return safely("judgement", judge), safely("correction", correct), spent
 
 
 def _run(store, row, body, references):
@@ -312,17 +330,17 @@ def _run(store, row, body, references):
             raise DW._refuse(DW.REPLY_CUT)
         if result.stop != "end_turn":
             raise DW._refuse("DESIGNER_OUTPUT_INVALID")
-        correct, spent = _correction(store, row, started)
+        judge, correct, spent = _follow_ups(store, row, started)
 
         def admitted():
             # All that follows is local: the account's hold becomes what the design
-            # cost, its correction included, before the drawings are made. A process
+            # cost, what followed it included, before the drawings are made. A process
             # that dies before this keeps the whole hold, never less than was paid.
             nonlocal cost, hold_transferred_or_settled
             cost += spent["cents"]
             DW._settle(store, DW._hold(row["id"]), cost)
             hold_transferred_or_settled = True
-        deliver(store, row, result.text, correct, admitted)
+        deliver(store, row, result.text, correct, admitted, judge)
     except Exception as err:
         code = err.code if isinstance(err, PlanError) else "DESIGNER_FAILED"
         if isinstance(err, OA.Interrupted):
@@ -381,9 +399,10 @@ def _keep(store, row, files):
     _write(store, row, DW.MANIFEST, manifest, "application/json")
 
 
-def deliver(store, row, text, correct=None, admitted=None):
-    """Save the design and prepare its files. ``correct``: its one correction, asked for
-    only when the review blocks it. ``admitted`` is called once no more will be paid."""
+def deliver(store, row, text, correct=None, admitted=None, judge=None):
+    """Save the design and prepare its files. ``judge``: the description read against it;
+    ``correct``: its one correction, asked for only when something blocks it or is missing.
+    ``admitted`` is called once no more will be paid."""
     project, actor = row["project_id"], row["created_by"]
     try:
         obj = json.loads(text)
@@ -396,7 +415,8 @@ def deliver(store, row, text, correct=None, admitted=None):
     DW._life_safety_notes(building)
     try:
         try:
-            revision = DW.admit(store, project, actor, row, building, **({"correct": correct} if correct else {}))
+            revision = DW.admit(store, project, actor, row, building,
+                                **({"correct": correct, "judge": judge} if correct else {}))
         finally:
             if admitted is not None:
                 admitted()

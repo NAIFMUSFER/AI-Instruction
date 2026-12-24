@@ -4,6 +4,24 @@ from pathlib import Path
 import sys
 
 
+def not_drawn(kit, building):
+    """Each door or window left out of the drawings because no wall stands under it, in
+    plain Arabic. A wide passage on an open side is air already: nothing is missing there."""
+    design, out = kit.Design(building), []
+    for level in design.levels:
+        rooms = {r.get("id"): r for r in design.floor(level).rooms}
+        for room, opening, _ in design.floor(level).skipped:
+            room = rooms.get(room) or {}
+            item = next((o for key in ("doors", "windows") for o in room.get(key) or []
+                         if isinstance(o, dict) and o.get("id") == opening), {})
+            window = item in (room.get("windows") or [])
+            if not window and kit.open_passage(item, design.industrial):
+                continue
+            out.append("لم ندرج في الرسم %s «%s» في %s: لا يوجد جدار بعرضه كاملًا." % (
+                "نافذة" if window else "باب", room.get("name") or "فراغ بلا اسم", level["name"]))
+    return list(dict.fromkeys(out))
+
+
 def draw(path):
     import acs_designer_draw as kit
     import acs_drawing_text as text
@@ -19,7 +37,7 @@ def draw(path):
     kit.VIEW_SAMPLES = 1
     kit.PNG_WIDTH_PX = 1400
     try:
-        result = kit.draw(str(path))
+        kit.draw(str(path))
     except MemoryError:
         # Optional perspective previews are last. Preserve the vector plans
         # and model if only those previews exhausted the child process.
@@ -27,11 +45,10 @@ def draw(path):
             raise
         for png in (path / "renders").glob("view_*.png"):
             png.unlink()
-        design = kit.Design(building)
-        result = {"openings_not_drawn": any(design.floor(level).skipped for level in design.levels)}
-    if result["openings_not_drawn"]:
-        raise ValueError("Undrawn opening")
-    checks = []
+    # The files are the owner's either way: an opening with no wall to cut is told beside
+    # them (24 Dec 2026: the drive-in openings of a covered car park, whose sides have no
+    # wall, threw away every drawing of a paid design, and each later try did it again).
+    checks = [dict(module="acs_designer_draw", function="openings", blocking=[], advisory=not_drawn(kit, building))]
     issues, _, advisories = acs_validate.review_building(building)
     checks.append(dict(module="acs_validate", function="review_building", blocking=issues, advisory=advisories))
     safety = life.check(building)

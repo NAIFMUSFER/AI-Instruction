@@ -836,7 +836,7 @@ class Http(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(H.SPEND.MEMORY.reset)
         self.loads = 0
 
-        def admit(store, project_id, actor_id, row, building, correct=None):
+        def admit(store, project_id, actor_id, row, building, correct=None, judge=None):
             self.admitted.append(building)
             return "plan_designed"
         real = D.Client

@@ -143,6 +143,32 @@ class Transport(unittest.TestCase):
         self.assertAlmostEqual(usage.estimate_billed(tel["_billed"])[0], .006)
 
 
+class Drawings(unittest.TestCase):
+    """24 Dec 2026: a covered car park open on its sides had wide openings where no wall
+    stands, and every drawing of the paid design was thrown away, at each new try."""
+    def test_an_opening_without_a_wall_never_costs_the_owner_his_files(self):
+        import tempfile
+        from test_design_correction import LIVABLE
+        model = json.loads(json.dumps(LIVABLE))
+        ground = model["floors"]["ground"]["rooms"]
+        ground.append({"id": "cars", "name": "مواقف مغطاة", "role": "parking", "rect": [5.5, 22.5, 11, 3], "walls": ["N"],
+                       "doors": [{"id": "wide", "edge": "S", "offset": 5.5, "width": 9, "kind": "opening"},
+                                 {"id": "leaf", "edge": "E", "offset": 1.5, "width": .9, "height": 2.1}]})
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            (path / "building.json").write_bytes(OA.encode(model))
+            (path / "report.md").write_text("x", encoding="utf-8")
+            OD._draw(path)
+            self.assertTrue(all((path / n).stat().st_size for n in ("plans.pdf", "plans.dxf", "model.glb")))
+            import acs_report_facts as FACTS
+            summary = FACTS.checks_summary((path / "checks.json").read_bytes())
+        [drawn] = [c for c in summary["checks"] if c["module"] == "acs_designer_draw"]
+        self.assertEqual(drawn["open"], [["advisory", "لم ندرج في الرسم باب «مواقف مغطاة» في الدور الأرضي: لا يوجد جدار بعرضه كاملًا."]],
+                         "the leaf is told; the wide passage is open air already")
+        self.assertIn("اكتمال الرسم", FACTS.checks_markdown(summary))
+        print("PASS: the plans, the DXF and the model are kept, and the door left out is named")
+
+
 class Design(unittest.IsolatedAsyncioTestCase):
     setUp = fixture.Http.setUp
     design = fixture.Http.design

@@ -163,7 +163,7 @@ class Paid(unittest.TestCase):
                           "message": "[upper/bedroom_4] لا يُوصل إليها إلا عبر غرفة نوم"}]
 
     def ask(self, reply, started=None):
-        correct, spent = OD._correction(self.store, self.row, time.monotonic() if started is None else started)
+        _, correct, spent = OD._follow_ups(self.store, self.row, time.monotonic() if started is None else started)
         with patch.object(OA, "respond", side_effect=[reply]) as paid:
             out = correct(cut_off(), self.findings)
         return out, spent["cents"], paid
@@ -229,7 +229,7 @@ class Paid(unittest.TestCase):
         body = json.dumps({"program": {}, "building": LIVABLE, "report": "مقترح"})
         settled = []
 
-        def admit(store, project, actor, row, building, correct=None):
+        def admit(store, project, actor, row, building, correct=None, judge=None):
             self.assertEqual(settled, [], "still held while a correction may be asked for")
             correct(cut_off(), self.findings)
             return "plan_saved"

@@ -1041,6 +1041,7 @@ CHECK_SCOPE = {
                          "PDF والصور", "صحة الرسم نفسه"),
     "acs_report_facts": ("التقرير والملفات", "مطابقة التقرير للتصميم المحفوظ، ورسم كل ملف بعد آخر تعديل",
                          "التصميم نفسه"),
+    "acs_designer_draw": ("اكتمال الرسم", "رسم كل باب ونافذة على جداره", "صحة التصميم نفسه"),
     "warehouse_planning": ("تخطيط المستودع", "أبعاد الأرصفة وساحة الشاحنات والممرات حسب إرشادات التخطيط المنشورة",
                            "الاشتراطات أو منظومة الحريق"),
 }
@@ -1125,8 +1126,10 @@ def not_done_markdown(items):
         return ""
     # FB-06 (D1-12): a size or an area no row read (acs_brief_check.unread_items) is listed too.
     unread = any(i.get("unread") is True for i in rows)
+    judged = any(i.get("judged") is True for i in rows)     # missing, as the AI read it (acs_brief_judge)
     lines = ["## " + NOT_DONE_TITLE, "",
-             ("ذكرتَ في وصفك ما لا يرسمه ACS بعد أو ما لم نقرأه آليًا؛ رُسم الباقي، ولا يمنعك هذا من اعتماد التصميم:"
+             ("ذكرتَ في وصفك ما ينقص التصميم أو لا يرسمه ACS بعد؛ رُسم الباقي، ولا يمنعك هذا من اعتماد التصميم:" if judged else
+              "ذكرتَ في وصفك ما لا يرسمه ACS بعد أو ما لم نقرأه آليًا؛ رُسم الباقي، ولا يمنعك هذا من اعتماد التصميم:"
               if unread else "ذكرتَ في وصفك ما لا يرسمه ACS بعد؛ رُسم الباقي، ولا يمنعك هذا من اعتماد التصميم:"), ""]
     lines += ["- «%s»: %s" % (str(i["label"]).strip(), str(i["shown"]).strip()) for i in rows]
     return "\n".join(lines + [""])
