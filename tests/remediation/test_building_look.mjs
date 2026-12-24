@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { warehouseKit, rackRows, hallOf } from '../../public/app/render/warehouse-kit.mjs';
 import { openAir } from '../../public/app/core/room-dimensions.mjs';
-import { createOutdoors, facadeKit, daySky, faceSun, finishBuilding, groundToHorizon, sealJoints } from '../../public/app/render/outdoors.mjs';
-import { createSiteBand, siteBandLayout } from '../../public/app/render/site-band.mjs';
+import { createOutdoors, facadeKit, daySky, faceSun, filePart, finishBuilding, groundToHorizon, sealJoints } from '../../public/app/render/outdoors.mjs';
+import { approvedBand, createSiteBand, siteBandLayout } from '../../public/app/render/site-band.mjs';
 import { createStaging } from '../../public/app/render/staging.mjs';
 
 const mesh = (name, x, y, z, w, h, d) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial()); m.name = name; m.position.set(x, y, z); return m; };
@@ -149,9 +149,18 @@ for (const [what, plan] of Object.entries({ villa: { type: 'villa', storeys: 2 }
   // a room painted by the owner keeps his colour outside too: no stone or timber is laid over it
   const made = block({ type: 'villa', storeys: 2 }); for (const m of made.meshes) if (/^WALL/.test(m.name)) m.material.userData.tint = '#22c55e';
   const kit = facadeKit(made.building, made.meshes, { open: openAir }); assert.ok(boxOf(kit, 'clad').isEmpty()); assert.ok(!boxOf(kit, 'stone').isEmpty()); kit.dispose();
-  // an approved version is shown as its file draws it: no kit joins it
-  const registry = Object.fromEntries(['WALL', 'WINDOW', 'DOOR'].map(l => [l, { meshes: made.meshes.filter(m => m.name.startsWith(l + '|')) }])), joined = [], staging = { join: k => joined.push(k) };
-  finishBuilding(staging, made.building, registry, new Set(), 1, true); assert.equal(joined.length, 0, 'an approved version is untouched');
+  // an approved version wears the same finishing over its file's own parts, which write their corners in place
+  const inPlace = m => { m.updateMatrix(); const o = new THREE.Mesh(m.geometry.clone().applyMatrix4(m.matrix).toNonIndexed(), m.material); delete o.geometry.parameters; o.name = m.name.replace(/s(\d+)$/, '_seg$1'); return o; };
+  const layers = meshes => Object.fromEntries(['WALL', 'WINDOW', 'DOOR'].map(l => [l, { meshes: meshes.filter(m => m.name.startsWith(l + '|')) }])), registry = layers(made.meshes), joined = [], staging = { join: k => joined.push(k) };
+  const file = made.meshes.map(inPlace), corners = file.map(m => [...m.geometry.attributes.position.array]), names = file.map(m => m.name);
+  assert.ok(file.some(m => /_seg\d+$/.test(m.name)) && file.every(m => m.position.length() === 0), 'as the approved file writes them');
+  finishBuilding(staging, made.building, layers(file), new Set(), 1, true); assert.equal(joined.length, 1, 'an approved version is finished too'); const worn = joined.pop();
+  const drawn = facadeKit(made.building, made.meshes, { open: openAir }); assert.equal(worn.triangles, drawn.triangles, 'the same finishing as on its draft');
+  for (const key of ['stone', 'frame', 'metal']) { const a = boxOf(worn, key), b = boxOf(drawn, key); assert.ok(a.min.distanceTo(b.min) < .01 && a.max.distanceTo(b.max) < .01, 'in the same places: ' + key); }
+  assert.deepEqual(file.map(m => [...m.geometry.attributes.position.array]), corners); assert.deepEqual(file.map(m => m.name), names); worn.dispose(); drawn.dispose();
+  // a wall that is not an upright box (angled, or a facet of a bay) keeps its plain face
+  const wall = new THREE.Mesh(new THREE.BoxGeometry(4, 3, .2).rotateY(.6).translate(5, 1.5, 5), new THREE.MeshStandardMaterial()); wall.name = 'WALL|F0|a|wN_seg0'; delete wall.geometry.parameters;
+  assert.equal(filePart(wall).box, false); assert.equal(filePart(file.find(m => /^WALL/.test(m.name))).box, true); assert.equal(filePart(new THREE.Mesh(new THREE.BufferGeometry())), null);
   finishBuilding(staging, made.building, registry, new Set(), 1, false); assert.equal(joined.length, 1); joined[0].dispose();
 }
 {
@@ -194,7 +203,7 @@ assert.equal(openAir({ name: 'ممر الحديقة', role: 'path' }), true); as
   assert.ok(!canopy.some(p => p.box.min.y < 2.4)); kit.dispose();
 }
 
-// ---- the wall the site states is finished too, within its own line and clear of its gates; an approved version's is drawn plain
+// ---- the wall the site states is finished too, within its own line and clear of its gates
 {
   const site = { w: 20, d: 24, boundary_wall: true, streets: ['N'], gates: [{ name: 'بوابة', rect: [8, 0, 4, .2] }] }, layout = siteBandLayout(site), plain = createSiteBand(layout), done = createSiteBand(layout, { finish: true });
   assert.ok(layout.wall.length && layout.gates.some(g => g.side === 'N'), 'a wall with its gate');
@@ -202,7 +211,16 @@ assert.equal(openAir({ name: 'ممر الحديقة', role: 'path' }), true); as
   const a = parts(plain), b = parts(done), gate = layout.gates.find(g => g.side === 'N'); assert.ok(b.length > a.length, 'finished');
   for (const box of b) assert.ok(box.min.x > -.08 && box.max.x < 20.08 && box.min.z > -.08 && box.max.z < 24.08, 'the finish stays on the wall');
   const between = list => list.filter(q => q.min.z < .3 && q.max.x > gate.a + .1 && q.min.x < gate.b - .1).length; assert.equal(between(b), between(a), 'nothing is added in the gate');
-  plain.dispose(); done.dispose();
+  // An approved file that draws the wall itself: its wall stays, the same finish is laid on it, and its gates get their leaves.
+  const own = [mesh('w0', 4, 1.1, .1, 8, 2.4, .2), mesh('w1', 16, 1.1, .1, 8, 2.4, .2)].map((m, k) => { m.userData.acs_approved = { name: 'SITE|boundary_wall|N|' + k }; return { mesh: m }; });
+  const over = approvedBand(layout, own), band = createSiteBand(over, { finish: true, ground: -.1 }), worn = parts(band);
+  assert.deepEqual([over.wall, over.piers, over.surfaces, over.dress.length], [[], [], [], 2], 'the wall is drawn once: by the file');
+  assert.equal(band.group.getObjectByName('PQ_SITE_WALL'), undefined);
+  for (const [a, b] of [[0, 8], [12, 20]]) assert.ok(worn.some(q => near(q.min.x, a, .08) && near(q.max.x, b, .08) && q.min.y >= 2.29 && q.max.y < 2.36), 'a coping on top of each piece of it');
+  assert.ok(worn.some(q => q.min.x > 7.9 && q.max.x < 12.1 && q.max.y - q.min.y > 1.5), 'a leaf in its gate');
+  assert.ok(worn.every(q => q.min.x > -.08 && q.max.x < 20.08 && q.max.z < .3), 'and nothing off its line');
+  const none = approvedBand(layout, [{ mesh: mesh('WALL|F0|a', 1, 1, 1, 1, 1, 1) }]); assert.deepEqual([none.gates, none.dress, none.wall.length], [[], undefined, layout.wall.length], 'a file without the wall keeps the band\'s');
+  plain.dispose(); done.dispose(); band.dispose();
 }
 
 const sky = daySky(); assert.equal(sky.userData.presentation_context, true);

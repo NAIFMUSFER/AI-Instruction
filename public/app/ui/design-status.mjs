@@ -22,6 +22,16 @@ export function designOrigin(data){
   return null;
 }
 
+// A ready design as it was saved: its project's own first draft (acs_ready_examples.py NOTE).
+// Its card promises a model to walk in at once (owner 2026-12-24).
+const READY_NOTE='مثال جاهز من ACS';
+export function readyDraft(data){
+  const row=Array.isArray(data?.history)&&data.history.find(v=>v?.revision_id===data.revision_id);
+  return !!row&&row.state==='DRAFT'&&!row.parent_id&&String(row.note||'').startsWith(READY_NOTE);
+}
+// A draft shown in 3D from its project's own saved plan: a ready design, or an edit with its preview.
+export const ownDraft=data=>!!data?.edit_preview||readyDraft(data);
+
 // Owner journey 2026-11-30: back at step ٢ after a full design, the page showed the
 // quick generator's A/B/C cards and nothing said the design had finished. The latest
 // version's full design is said first, with its review one press away; the quick

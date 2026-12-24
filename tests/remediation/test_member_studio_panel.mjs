@@ -47,6 +47,19 @@ assert.equal(action(rows,'r1'),'open');assert.equal(action(rows,'r3'),'shown');
 // The designer's model of a version is not the approved model of the same version.
 rows=versionRows({history:[{revision_id:'r1',version:1,state:'APPROVED',note:designerNote}],revision_id:'r1'},{shown:{revision:'r1',version:1,draft:true}});
 assert.equal(action(rows,'r1'),'open','approved since: its approved model opens');
+// A ready design's own first draft has its model before approval (owner 2026-12-24); an edit of it,
+// an approved one and any other first draft do not.
+const readyNote='مثال جاهز من ACS، فُتح بلا استدعاء للذكاء الاصطناعي · «فيلا»';
+const readyHistory=[{revision_id:'e1',version:1,state:'DRAFT',parent_id:null,note:readyNote},{revision_id:'e2',version:2,state:'DRAFT',parent_id:'e1',note:readyNote}];
+assert.deepEqual(versionRows({history:readyHistory,revision_id:'e2'}).map(r=>r.action),['ready','selected']);
+assert.equal(versionRows({history:readyHistory,revision_id:'e1'},{shown:{revision:'e1',version:1,draft:true,ready:true}})[0].action,'shown');
+assert.equal(versionRows({history:[{...readyHistory[0],state:'APPROVED'}],revision_id:'e1'})[0].action,'open');
+{
+  const {readyDraft,ownDraft}=await import('../../public/app/ui/design-status.mjs');
+  assert.equal(readyDraft({history:readyHistory,revision_id:'e1'}),true);assert.equal(readyDraft({history:readyHistory,revision_id:'e2'}),false);
+  for(const data of [null,{},{history:'x',revision_id:'e1'},{history,revision_id:'r3'},{history:[{revision_id:'e1',state:'DRAFT',note:null}],revision_id:'e1'}])assert.equal(readyDraft(data),false);
+  assert.equal(ownDraft({edit_preview:{}}),true);assert.equal(ownDraft({history:readyHistory,revision_id:'e1'}),true);assert.equal(ownDraft({history,revision_id:'r3'}),false);
+}
 // Nothing in the studio: nothing is «shown».
 rows=versionRows({history,revision_id:'r2'});
 assert.ok(rows.every(r=>r.action!=='shown'));
@@ -57,7 +70,7 @@ assert.deepEqual(versionRows(null),[]);assert.deepEqual(versionRows({history:'x'
 
 // What each offers, in plain words.
 assert.match(studioLine({revision:'r4',version:4,preview:'مجسّم المصمم من النسخة 3، قبل تعديلاتك.'},{version:4,id:'r4'}),/النسخة 3، قبل تعديلاتك.*للنسخة 4/);
-assert.deepEqual(ACTION_TEXT,{earlier:'افتح النسخة للمراجعة',edited:'معاينة المسودة بعد التعديل',open:'اعرضها هنا',designer:'اعرض مجسّم المصمم هنا',review:'اخترها للمراجعة',shown:'معروضة الآن',selected:'مختارة للمراجعة'});
+assert.deepEqual(ACTION_TEXT,{earlier:'افتح النسخة للمراجعة',edited:'معاينة المسودة بعد التعديل',open:'اعرضها هنا',designer:'اعرض مجسّم المصمم هنا',ready:'اعرض مجسّمه هنا',review:'اخترها للمراجعة',shown:'معروضة الآن',selected:'مختارة للمراجعة'});
 for(const words of Object.values(ACTION_TEXT))assert.match(words,/^[\u0600-\u06FF ]+$/,'Arabic only: '+words);
 
 // What the studio shows, and the version the sections act on.
@@ -66,6 +79,7 @@ assert.equal(studioLine({revision:'r1',version:1,draft:false},{id:'r1',version:1
 assert.equal(studioLine({revision:'r1',version:1,draft:false},{id:'r2',version:2,approved:false}),'في الاستوديو: النسخة 1 المعتمدة. الأقسام أدناه للنسخة 2 المختارة في مشروعك (مسودة).');
 assert.equal(studioLine({revision:'r3',version:3,draft:true},{id:'r3',version:3,approved:false}),'في الاستوديو: مجسّم المصمم لمسودة النسخة 3، قبل الاعتماد. الأقسام أدناه لهذه النسخة.');
 assert.equal(studioLine({revision:'r3',version:3,draft:true},{id:'r1',version:1,approved:true}),'في الاستوديو: مجسّم المصمم لمسودة النسخة 3، قبل الاعتماد. الأقسام أدناه للنسخة 1 المختارة في مشروعك (معتمدة تخطيطيًا).');
+assert.match(studioLine({revision:'e1',version:1,draft:true,ready:true},{id:'e1',version:1,approved:false}),/^في الاستوديو: مجسّم التصميم الجاهز، مسودة النسخة 1، قبل الاعتماد\. الأقسام أدناه لهذه النسخة\.$/);
 assert.equal(studioLine({revision:'r1',version:1,draft:false},null),'في الاستوديو: النسخة 1 المعتمدة. الأقسام أدناه لهذه النسخة.');
 
 console.log('PASS member studio panel words and versions');

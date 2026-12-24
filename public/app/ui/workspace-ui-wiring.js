@@ -18,7 +18,7 @@ import { givenKind, seedOf, stageBuilding } from '../render/staging-plan.mjs';
 import { createStaging, fitPoolPlot, showRoomSurfaces } from '../render/staging.mjs';
 import { createOutdoors, finishBuilding, faceSun } from '../render/outdoors.mjs';
 import { createStreetBand, sidewalkEye, statedStreets, streetBandLayout } from '../render/street-band.mjs';
-import { createSiteBand, groundRooms, siteBandLayout, siteKind } from '../render/site-band.mjs';
+import { approvedBand, createSiteBand, groundRooms, siteBandLayout, siteKind } from '../render/site-band.mjs';
 import { furnitureFor } from '../render/furniture-models.mjs';
 import { hasUStairs, stairConnections, validateStairReport, withDefaultStairs } from '../core/stairs.mjs';
 import { apartmentFromBrief, apartmentFromRevision, apartmentSample } from '../core/local-apartment.mjs';
@@ -278,16 +278,10 @@ function buildGuestStreet(data,approved=null){
   let gates=[];
   try{let layout=siteBandLayout(data?.site,groundRooms(data));
     gates=layout.gates; // keep the measured spans even when the approved file already draws the gates
-    // An approved file draws the plot, its surfaces, pools and gates itself (SITE|…): the band adds
-    // only what it does not draw (the wall the site states, its piers, the cars, the planting and
-    // the bay lines), standing on the file's ground.
-    if(approved){
-      const fileWall=approved.parts?.some(p=>p.mesh?.userData?.acs_approved?.name?.startsWith('SITE|boundary_wall|'));
-      layout={...layout,surfaces:[],pools:[],gates:[],...(fileWall?{wall:[],piers:[],plotEdge:false}:{})};
-    }
-    const drawn=approved?layout.wall.length||layout.piers.length||layout.cars.length||layout.trees.length||layout.shrubs.length||layout.lines.length
+    if(approved)layout=approvedBand(layout,approved.parts);
+    const drawn=approved?layout.dress||layout.wall.length||layout.piers.length||layout.cars.length||layout.trees.length||layout.shrubs.length||layout.lines.length
       :layout.surfaces.length||layout.pools.length||layout.wall.length||layout.gates.length;
-    if(layout.plot&&drawn){guestSite=createSiteBand(layout,{ground:approved?approved.siteTop:ground?.position.y??-.1,floor:0,finish:!approved});scene.add(guestSite.group);}}
+    if(layout.plot&&drawn){guestSite=createSiteBand(layout,{ground:approved?approved.siteTop:ground?.position.y??-.1,floor:0,finish:true});scene.add(guestSite.group);}}
   catch(error){console.warn('ACS site skipped:',error?.message||error);guestSite?.dispose();guestSite=null;}
   const w=Number(data?.site?.w)||0,d=Number(data?.site?.d)||0;
   const streets=statedStreets({site:data?.site,rules:data?.meta?.acs_plot_rules,apartment:data?.meta?.acs_apartment});

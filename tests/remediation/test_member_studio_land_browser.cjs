@@ -11,6 +11,8 @@
 //  (d) «الخطوات التفصيلية» in the studio's bar returns to the steps, which still work (a file, the
 //      3D step); the project is not put back in the studio in that visit (a reload) until the
 //      member opens it there himself;
+//  (f) a ready design opened in an empty project (free, no provider) shows as a draft in the
+//      studio by itself, and again in a new visit; its review is one press away;
 //  (e) a studio that cannot run here (its files unreachable) leaves the project on its steps.
 // Every case: no page error, no console error, no request leaves the page's origin or the
 // fixture backend, the landing asks the workspace reads only and starts nothing paid.
@@ -29,7 +31,7 @@ const OUTPUT=process.env.ACS_MEMBER_LAND_OUTPUT||path.join(os.tmpdir(),'acs-memb
 const PHONE={width:393,height:852},DESKTOP={width:1440,height:900};
 const VILLA_BRIEF='فيلا سكنية من دورين وملحق علوي على أرض ٢٠×٣٠ م، مجلس رجال قرب المدخل، أربع غرف نوم ومصعد.';
 // What the workspace may be asked while a project opens and lands: reads only.
-const READS=new Set(['state','artifact','designer_files','designer_file','review_packet','jobs','job','projects','generated_versions','design_rows','list','reference_status','ready_examples']);
+const READS=new Set(['state','artifact','designer_files','designer_file','review_packet','jobs','job','projects','generated_versions','design_rows','list','reference_status','ready_examples','example_model','brief_read_latest']);
 const BACK='الخطوات التفصيلية';
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 
@@ -94,14 +96,14 @@ const view=page=>page.evaluate(()=>{
   viewerCanvases:document.querySelectorAll('#cwViewer canvas').length,glCanvases:window.__acsGlCanvases(),
   pageWide:document.documentElement.scrollWidth>innerWidth};
 });
-function assertStudio(v,{version,draft}){
+function assertStudio(v,{version,draft,ready}){
  assert.equal(v.open,true,'the studio is on screen');assert.equal(v.connected,false);
  assert.equal(v.workspaceHidden,true,'the steps wait behind it');
  assert.equal(v.canvasShown,true,'the studio\'s canvas is shown');
  assert.equal(v.state.draft,draft);assert.equal(v.state.version,version);
  assert.deepEqual(v.tab,{selected:'true',text:'مشروعي',first:true},'«مشروعي», the panel\'s first tab, is selected');
  assert.equal(v.panelShown,true,'its panel is the one shown');
- assert.equal(v.shownLine,draft?'في الاستوديو: مجسّم المصمم لمسودة النسخة '+version+'، قبل الاعتماد. الأقسام أدناه لهذه النسخة.':'في الاستوديو: النسخة '+version+' المعتمدة. الأقسام أدناه لهذه النسخة.');
+ assert.equal(v.shownLine,ready?'في الاستوديو: مجسّم التصميم الجاهز، مسودة النسخة '+version+'، قبل الاعتماد. الأقسام أدناه لهذه النسخة.':draft?'في الاستوديو: مجسّم المصمم لمسودة النسخة '+version+'، قبل الاعتماد. الأقسام أدناه لهذه النسخة.':'في الاستوديو: النسخة '+version+' المعتمدة. الأقسام أدناه لهذه النسخة.');
  assert.deepEqual(v.inPanel,['cwApprove','cwChatForm','cwIssues','cwStatus'],'the project\'s review, approval, edit and status are in «مشروعي»');
  assert.equal(v.saveStatus,draft?'النسخة '+version+' · مسودة — قبل الاعتماد':'النسخة '+version+' المعتمدة · للعرض فقط');
  assert.equal(v.dock,draft?'راجع واعتمد':'مشروعي والأدوات','a phone\'s button to the panel says what a draft waits for');
@@ -186,6 +188,45 @@ async function approvedCase(page,press,ctx){
  const after=await workspace(page,{action:'state'});
  assert.equal(after.head,revisionId,'the version is as it was');
  ctx.approved={revisionId,version};
+}
+
+// (f) A ready design in an empty project: its own model in the studio, as the draft it is.
+async function readyCase(page,press,ctx){
+ if((await landed(page)).landingWhy!=='none'){
+  // not the account's first project: a new, empty one
+  if(await page.evaluate(()=>window.ACS.memberStudioState().open)){await press('#memberBack');await waitSteps(page);}
+  await press('#cwNewProject');await page.locator('#cwProjectName').fill('تصميم جاهز '+ctx.width);
+  await Promise.all([page.waitForEvent('framenavigated',frame=>frame===page.mainFrame()),press('#cwNewProjectForm button[type=submit]')]);
+  await statusHas(page,'مشروعك جاهز');
+  assert.equal((await landed(page)).landingWhy,'none');
+ }
+ const paid=await stats(ctx.backend);
+ await page.locator('[data-first-ready="villa"]').waitFor({state:'visible'});
+ ctx.workspaceActions.length=0;
+ await press('[data-first-ready="villa"]');
+ await statusHas(page,'فُتح التصميم الجاهز «فيلا عائلية» نسخةً أولى لمشروعك');
+ await waitOpen(page);
+ let s=await landed(page);
+ const data=await workspace(page,{action:'state'}),revisionId=data.head;
+ assert.equal(data.history.length,1);assert.notEqual(data.history[0].state,'APPROVED','a draft');
+ assert.deepEqual([s.landing,s.landingWhy,s.revision,s.draft,s.ready],['studio','opened',revisionId,true,true]);
+ assertStudio(await view(page),{version:1,draft:true,ready:true});
+ assert.match(await page.locator('#cwStatus').textContent(),/لم يُستدعَ الذكاء الاصطناعي/,'what opened is said in «مشروعي»');
+ assert.deepEqual(ctx.workspaceActions.filter(a=>!READS.has(a)),['open_example'],'it was opened once, the rest are reads: '+ctx.workspaceActions.join(' '));
+ await shot(page,ctx,'f-ready-design-in-studio');
+ await press('#memberBack');await waitSteps(page);
+ assert.equal(await stepOnScreen(page),'3','its review');
+ // A new visit (another tab): the same.
+ const next=await ctx.newPage();
+ ctx.workspaceActions.length=0;
+ await next.goto(ORIGIN+'/');await statusHas(next,'مشروعك جاهز');
+ await waitOpen(next);
+ s=await landed(next);
+ assert.deepEqual([s.landingWhy,s.revision,s.draft,s.ready],['opened',revisionId,true,true]);
+ assertStudio(await view(next),{version:1,draft:true,ready:true});
+ readsOnly(ctx,'the project opened again');
+ assert.deepEqual(await stats(ctx.backend),paid,'nothing paid started');
+ await next.close();
 }
 
 // (e) A studio that cannot run here: the project opens on its steps, as before.
@@ -283,9 +324,11 @@ async function designerCase(page,press,ctx){
   const cases=[
    {key:'approved-393',width:393,viewport:PHONE,phone:true,run:approvedCase,backend:backends.quick393},
    {key:'failure-393',width:393,viewport:PHONE,phone:true,run:failureCase,backend:backends.quick393,blocked:/\/app\/core\/stairs\.mjs$/},
+   {key:'ready-393',width:393,viewport:PHONE,phone:true,run:readyCase,backend:backends.quick393},
    {key:'designer-393',width:393,viewport:PHONE,phone:true,run:designerCase,backend:backends.designer393},
    {key:'approved-1440',width:1440,viewport:DESKTOP,phone:false,run:approvedCase,backend:backends.quick1440},
    {key:'failure-1440',width:1440,viewport:DESKTOP,phone:false,run:failureCase,backend:backends.quick1440,blocked:/\/app\/core\/stairs\.mjs$/},
+   {key:'ready-1440',width:1440,viewport:DESKTOP,phone:false,run:readyCase,backend:backends.quick1440},
    {key:'designer-1440',width:1440,viewport:DESKTOP,phone:false,run:designerCase,backend:backends.designer1440},
   ].filter(item=>!only||only.has(item.key));
   for(const item of cases){
