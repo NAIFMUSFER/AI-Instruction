@@ -13,6 +13,15 @@ export function drawAtScale(camera,bounds,draw){
   finally{camera.near=before;camera.updateProjectionMatrix();}
 }
 
+// The same for a view that rests and is drawn again as it is (the studio's soft light): the near plane
+// follows the camera out of the building and comes back with it. bounds: a sphere, {c, r}.
+export function nearFollows(camera,bounds){
+  const kept=camera.userData.nearKept,base=kept&&kept.set===camera.near?kept.base:camera.near;
+  const away=camera.position.distanceTo(bounds.c)-bounds.r,next=away>0?Math.max(base,Math.min(4,away*.03)):base;
+  if(!Number.isFinite(next)||next===camera.near)return;
+  camera.near=next;camera.userData.nearKept={base,set:next};camera.updateProjectionMatrix();
+}
+
 export function frameBounds(box,direction,fov,aspect,margin=1.12,target=null){
   const center=target?target.clone():box.getCenter(new THREE.Vector3()),forward=direction.clone().normalize();
   const right=new THREE.Vector3(0,1,0).cross(forward).normalize(),up=forward.clone().cross(right).normalize();

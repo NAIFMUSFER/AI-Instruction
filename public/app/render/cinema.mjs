@@ -72,15 +72,15 @@ export function outsideShots(box,{side='N',ground=0,aspect=1.6,eye=1.7}={}){
     f.rise=Math.max(f.rise,f.foot+.25);return f;
   };
   const above=(turn,rise,near)=>fillFrame(box,new THREE.Vector3(Math.sin(turn),rise,-Math.cos(turn)).applyAxisAngle(up,turnOf(side)),LENS.above,aspect,near);
-  // A long building (a warehouse and its docks) would stand far off as a thin strip: it is seen from
-  // its yard, a part of its front, and whole from above.
-  const turn=turnOf(side),alongX=side==='N'||side==='S'||!'EW'.includes(side),long=alongX?box.max.x-box.min.x:box.max.z-box.min.z,yard=[];
+  // A long building (a warehouse and its docks) would stand far off as a thin strip: it is seen along
+  // its front from over the yard's wall, dock after dock, and whole from above.
+  const alongX=side==='N'||side==='S'||!'EW'.includes(side),long=alongX?box.max.x-box.min.x:box.max.z-box.min.z,yard=[];
   if(long>45){
-    const part=box.clone(),k=alongX?'x':'z',deep=alongX?'z':'x',mid=(box.min[k]+box.max[k])/2+long*.2;
-    part.min[k]=mid-13;part.max[k]=mid+13;
-    if(side==='S'||side==='E')part.min[deep]=part.max[deep]-1;else part.max[deep]=part.min[deep]+1;
-    const pose=(a,near)=>levelFrame(part,new THREE.Vector3(Math.sin(a),0,-Math.cos(a)).applyAxisAngle(up,turn),ground+2.6,lens,aspect,near);
-    yard.push({name:'yard',kind:'outside',lens,from:pose(.95,1),to:pose(.7,.86)});
+    const turn=turnOf(side),reach=upright?52:40,middle=box.getCenter(new THREE.Vector3()),deep=(alongX?box.max.z-box.min.z:box.max.x-box.min.x)/2;
+    // along: from the middle of the front towards its end; out: before the front
+    const spot=(along,out,y)=>new THREE.Vector3(along,0,-deep-out).applyAxisAngle(up,turn).add(middle).setY(y),high=ground+6.5;
+    const pose=(along,out,rise)=>({position:spot(along,out,high),target:spot(along-26,out-15,high),rise});
+    yard.push({name:'yard',kind:'outside',lens:reach,from:pose(long/2+1,17,-.14),to:pose(long/2-7,13,-.14)});
   }
   return [
     ...(yard.length?yard:[{name:'street',kind:'outside',lens,from:street(.8,1.12),to:street(.46,1.02)}]),

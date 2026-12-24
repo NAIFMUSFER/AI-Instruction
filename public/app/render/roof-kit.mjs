@@ -31,6 +31,24 @@ function pieces() {
   };
 }
 
+/* The decks laid side by side, none over another: a store's zones lie inside its hall, and two finishes
+   at one height would show through each other. The largest keeps its place, sheeted when most of what
+   lies in it is; the others keep what it leaves of them. */
+export function apart(decks) {
+  const size = r => r[2] * r[3], shared = ([a, b, c, d], [e, f, g, h]) => Math.max(0, Math.min(a + c, e + g) - Math.max(a, e)) * Math.max(0, Math.min(b + d, f + h) - Math.max(b, f)), done = [];
+  for (const deck of [...decks].sort((p, q) => size(q.rect) - size(p.rect))) {
+    const within = decks.filter(o => o !== deck && o.metal && size(o.rect) < size(deck.rect)).reduce((n, o) => n + shared(o.rect, deck.rect), 0);
+    let left = [deck.rect];
+    for (const { rect: [x, z, w, d] } of done) left = left.flatMap(r => {
+      if (!shared(r, [x, z, w, d])) return [r];
+      const [a, b, c, e] = [r[0], r[1], r[0] + r[2], r[1] + r[3]], low = Math.max(b, z), high = Math.min(e, z + d);
+      return [[a, b, c, z], [a, z + d, c, e], [a, low, x, high], [x + w, low, c, high]].map(([l, n, m, s]) => [Math.max(a, l), Math.max(b, n), Math.min(c, m) - Math.max(a, l), Math.min(e, s) - Math.max(b, n)]).filter(q => q[2] > .02 && q[3] > .02);
+    });
+    done.push(...left.map(rect => ({ ...deck, rect, metal: deck.metal || within > size(deck.rect) / 2 })));
+  }
+  return done;
+}
+
 /* shell: the model's floor and wall parts; objects: what else the design drew, which plant keeps clear
    of. Null when the design draws no flat roof. */
 export function roofKit(building, shell, { industrial = false, objects = [] } = {}) {
@@ -43,8 +61,8 @@ export function roofKit(building, shell, { industrial = false, objects = [] } = 
     const top = Math.max(...slabs.map(p => p.at.y + p.size.height / 2));
     const shaped = r => ['bays', 'chamfers'].some(k => r[k]?.length), rooms = (building.floors?.[level.template]?.rooms || []).filter(r => r?.role === 'roof_deck' && Array.isArray(r.rect) && r.rect.length === 4 && r.rect.every(v => Number.isFinite(+v)));
     // each deck, as far as the slab under it is drawn: a hole in the slab stays a hole
-    const decks = rooms.filter(r => !shaped(r)).flatMap(r => {
-      const [x, z, w, d] = r.rect.map(Number), id = String(r.id || ''), own = { id, metal: industrial && SHED.test(id.replace(/^roof_/, '')), bare: !parts.some(p => p.name[0] === 'FLOOR' && p.name[1] === floor && p.name[2] === id && /^plate/.test(p.name[3])) };
+    const decks = apart(rooms.filter(r => !shaped(r)).map(r => ({ id: String(r.id || ''), rect: r.rect.map(Number), metal: industrial && SHED.test(String(r.id || '').replace(/^roof_/, '')) }))).flatMap(({ id, metal, rect: [x, z, w, d] }) => {
+      const own = { id, metal, bare: !parts.some(p => p.name[0] === 'FLOOR' && p.name[1] === floor && p.name[2] === id && /^plate/.test(p.name[3])) };
       return slabs.map(p => { const a = Math.max(x, p.at.x - p.size.width / 2), c = Math.max(z, p.at.z - p.size.depth / 2); return { ...own, x: a, z: c, w: Math.min(x + w, p.at.x + p.size.width / 2) - a, d: Math.min(z + d, p.at.z + p.size.depth / 2) - c }; }).filter(q => q.w > .02 && q.d > .02);
     });
     if (!decks.length) continue;

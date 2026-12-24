@@ -31,6 +31,7 @@ import { createTapTracker } from './tap-gesture.mjs';
 import { WALK_SPEED, walkEscape, walkFinger, fingerId, walkHeading, stationaryControls } from './walk-rules.mjs';
 import { attachVoiceInput } from './voice-input.mjs';
 import { createNorthMarker, planNorthDeg } from '../render/north-marker.mjs';
+import { nearFollows } from '../render/frame-bounds.mjs';
 import { createCinema, steadyTurn } from '../render/cinema.mjs';
 import { buildingFileName, exportFileName } from './file-names.mjs';
 import { acsReconcileCamera, acsRecoverBlackViewport } from '../generated/pbr-bridge.js';
@@ -123,7 +124,10 @@ function ensureGround(cx,cz,size,siteRect){
     ?siteRect.map(Number):null;
   const sz=sr?Math.max(Number(size)||0,sr[2],sr[3]):size;
   const gx=sr?(sr[0]+sr[2]/2):cx, gz=sr?(sr[1]+sr[3]/2):cz;
-  const g=new THREE.Mesh(new THREE.PlaneGeometry(sz,sz),
+  // In cells for the visitor: one square of kilometres, cut at the camera's feet, loses so much depth
+  // that it covers the street and the yard that lie on it.
+  const cells=window.ACS?.guest?Math.min(64,Math.ceil(sz/40)):1;
+  const g=new THREE.Mesh(new THREE.PlaneGeometry(sz,sz,cells,cells),
     new THREE.MeshStandardMaterial(window.ACS?.guest?{map:guestPaving(sz),roughness:.93,metalness:0}:{color:0x2b2f36,roughness:0.95,metalness:0}));
   g.rotation.x=-Math.PI/2; g.position.set(gx,-0.1,gz); g.receiveShadow=true;
   g.name='GROUND_PLANE'; g.userData.presentation_context=true;
@@ -2177,6 +2181,7 @@ function acsLegacyFrame(){
     if(walkState.active) headLamp.position.copy(camera.position);
   }
   const lit=window.ACS?.guest&&!renderer.xr.isPresenting&&!window.__ACS_PQ__?.composer;
+  if(lit)nearFollows(camera,bounds);
   guestLight?.before(lit);
   if(window.__ACS_PQ__&&window.__ACS_PQ__.composer&&!renderer.xr.isPresenting){window.__ACS_PQ__.composer.render();}else{renderer.render(scene,camera);}
   if(lit)guestLight?.after((walkState.active&&walkMoving())||fly.on||rolling()||orbit.autoRotate);
