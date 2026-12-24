@@ -366,7 +366,18 @@
   /* Final a11y audit FX-17: the walk sliders were 16 px tall, under a finger's reach. */
   #walkOpts input[type=range]{width:110px;min-height:24px;accent-color:var(--acc)}
   @media (pointer: coarse){#walkOpts input[type=range]{min-height:32px}}
+  /* On a phone the sliders wait behind their title, and the hint leaves once it has been read: the
+     panel covered a quarter of the picture during the whole walk (owner's iPhone, 2026-12-24). */
+  #walkSet summary{cursor:pointer;min-height:24px;line-height:24px}
+  #walkSet[open] summary{margin-bottom:5px}
+  #walkSet label+label{margin-top:5px}
   #walkHint{opacity:.88;font-size:12px;line-height:1.5}
+  @media (pointer: coarse){
+    #walkSet summary{min-height:44px;line-height:44px;margin-block:-9px}
+    #walkSet[open] summary{margin-bottom:0}
+    #walkSet:not([open])+#walkHint{max-height:6em;overflow:hidden;animation:walkHintOut .5s 9s forwards}
+  }
+  @keyframes walkHintOut{99%{opacity:0;max-height:0;width:auto}to{opacity:0;max-height:0;margin-top:-5px;width:0}}
   /* A phone or tablet walks with the pad: no keyboard advice (live QA 2026-12-02). */
   @media (pointer: coarse), (any-pointer: coarse) and (hover: none){#walkHint .walk-keys{display:none}}
   /* ===== نافذة الملاحظة ===== */

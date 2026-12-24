@@ -39,7 +39,7 @@ const ROLE_KIND={
   kitchen:'kitchen',pantry:'kitchen',kitchenette:'kitchen',
   bathroom:'bathroom',toilet:'bathroom',wc:'bathroom',toilet_male:'bathroom',toilet_female:'bathroom',powder_room:'wc_room',
   toilet_students:'bathroom',toilet_staff:'bathroom',toilets:'bathroom',restroom:'bathroom',imam_wc:'bathroom',
-  washroom:'washroom',wash:'washroom',
+  washroom:'washroom',wash:'washroom',basin_room:'washroom',
   laundry:'laundry',storage:'storage',store:'storage',dressing:'dressing',closet:'dressing',
   luggage_room:'storage',linen_room:'storage',shop_storage:'storage',
   entrance:'entrance',foyer:'entrance',lobby:'lobby',residential_lobby:'lobby',
@@ -83,8 +83,9 @@ const NAME_KIND=[
   [/معيش[ةه]|صال[ةه]\s*(عائلي|جلوس|المعيش)|جلوس|living|family|lounge/i,'living'],
   [/طعام|سفر[ةه]|dining/i,'dining'],
   [/مطبخ|kitchen|pantry/i,'kitchen'],
-  [/مغاسل|مغسل[ةه]|washroom/i,'washroom'],
+  [/مغسل[ةه]\s*(ال)?ملابس/,'laundry'],
   [/حمام|دور[ةه]\s*مياه|toilet|bath|wc/i,'bathroom'],
+  [/مغاسل|مغسل[ةه]|washroom/i,'washroom'],
   [/غسيل|laundry/i,'laundry'],
   [/ملابس|dressing|closet/i,'dressing'],
   [/مخزن|مستودع|store|storage/i,'storage'],
@@ -136,6 +137,12 @@ export function hallKind(room){
 const PUBLIC_TOILET=/toilet_(male|female|students|staff|men|women)|^toilets$|^public_toilet$|^restroom$/;
 const PUBLIC_NAME=/دورات\s*مياه|دور[ةه]\s*مياه\s*(ال)?(رجال|نساء|طلاب|طالبات|معلم|موظف|عام)/;
 
+// «مغاسل» is the open bay with the washbasins, before the door of the WC: basins and a mirror,
+// never a WC in view of the hall. Designs give it the role of a bathroom, or of the lobby it opens
+// off. A name that also says a bathroom or a WC («مغاسل ودورة مياه») keeps both.
+const BASINS=/مغاسل|مغسل[ةه]|\b(wash\s?basins?|basins?|hand\s?wash)\b/i,BASINS_FIRST=/^\s*(ركن\s+)?(ال)?(مغاسل|مغسل[ةه])/;
+const WITH_WC=/حمام|دور(ة|ه|ات)\s*(ال)?مياه|مرحاض|مراحيض|\b(bath|toilet|wc|shower)/i,CLOTHES=/مغسل[ةه]\s*(ال)?ملابس/;
+
 // The kind of a space, or null when it must stay as the model drew it.
 export function spaceKind(room,buildingType=''){
   // a room drawn without a name (the warehouse example's offices) is read by its id: «meeting_room»
@@ -149,6 +156,8 @@ export function spaceKind(room,buildingType=''){
   if(kind==='bedroom'&&/ماستر|رئيسي|master/i.test(name))kind='master';
   if(kind==='storage'&&industrial)return hallKind({role:'storage',name});
   if(kind==='reception'&&DWELLING.test(type))kind='majlis';
+  if(!WITH_WC.test(name)&&!PUBLIC_TOILET.test(role)&&(kind==='bathroom'?BASINS:BASINS_FIRST).test(name)
+    &&(['bathroom','corridor','lobby','entrance'].includes(kind)||!Object.hasOwn(ROLE_KIND,role)))kind=CLOTHES.test(name)?'laundry':'washroom';
   if(kind==='bathroom'){
     const area=(+room?.w||0)*(+room?.d||0);
     if((PUBLIC_TOILET.test(role)||PUBLIC_NAME.test(name))&&area>=7.5)kind='public_toilet';
@@ -440,7 +449,7 @@ function bathroomSet(p,bath){
   const edges=p.walls(e=>(p.windows(e).length?-2:0)+p.len(e)*.2-(p.hasDoor(e)?.5:0));
   const wide=bath?clamp(Math.max(p.w,p.d)*.42,.7,1.3):.7;
   const basins=[...new Set([wide,.7,.55])].flatMap(w=>wallOptions(p,edges,w,.5,{windows:'avoid'}));
-  if(Math.min(p.w,p.d)<1.6)basins.push(...wallOptions(p,edges,.42,.42,{windows:'avoid'}));
+  if(Math.min(p.w,p.d)<1.6)basins.push(...wallOptions(p,edges,.42,.42,{windows:'avoid'}),...wallOptions(p,edges,.42,.4,{windows:'avoid'}));
   const showers=bath&&area>=3?showerOptions(p):[];
   // Find a working WC and basin together. Prefer a smaller basin over
   // losing the shower. Only look for a bathtub after the essentials fit.
@@ -829,7 +838,15 @@ const STAGERS={
     for(let i=0;i<2;i++){const c=p.corner(.5);if(c)p.float('planter',c[0],c[1],.5,.5,0,{h:1});}
     return 'none';
   },
-  washroom(p){
+  washroom(p,o){
+    // a home's: one stone counter with its mirror, two bowls where there is room, a plant
+    if(o?.homelike!==false){
+      const edges=p.walls(e=>(p.windows(e).length?-2:0)+p.len(e)*.2-(p.hasDoor(e)?.5:0));
+      const at=[1.6,1.3,1,.8,.6,.42].flatMap(w=>wallOptions(p,edges,w,w<.5?.42:.5,{windows:'avoid'}))[0];
+      if(at)p.put('vanity',at.e,at.u,at.w,at.d,{h:.96,bowls:at.w>=1.5?2:1,towels:at.w>=.8});
+      if(p.w*p.d>=3.2)plant(p,.4);
+      return;
+    }
     let n=0;
     for(const e of p.walls(x=>p.len(x)-(p.hasDoor(x)?1.5:0)-(p.windows(x).length?1:0))){
       for(const[a,b]of p.intervals(e,.5,{windows:'avoid'})){

@@ -565,8 +565,10 @@ const BUILD={
     const w=i.w,d=i.d,zb=-d/2;
     P.box('wood',C.wood,0,.3,0,w,.5,d-.02);drawers(P,C,-w/2+.02,w/2-.02,.32,.46,d/2-.008,2,w>1?2:1);
     P.rbox('stone',C.stone,0,.8,0,w+.01,.035,d+.01,.008);
-    const bowl=Math.min(.32,d-.14);
-    P.rbox('ceramic',C.ceramic,0,.835,.04,Math.min(.46,w-.14),.12,bowl,.05);P.rbox('ceramic',mul(C.ceramic,.82),0,.94,.04,Math.min(.36,w-.24),.018,bowl-.1,.006);tap(P,C,0,.835,zb+.06);
+    const bowl=Math.min(.32,d-.14),two=i.bowls===2,wide=Math.min(.46,w-.14);
+    for(const x of two?[-w/4,w/4]:[0]){P.rbox('ceramic',C.ceramic,x,.835,.04,wide,.12,bowl,.05);P.rbox('ceramic',mul(C.ceramic,.82),x,.94,.04,wide-.1,.018,bowl-.1,.006);tap(P,C,x,.835,zb+.06);}
+    // rolled hand towels on the stone, between the bowls or beside the one
+    if(i.towels){const x=two?0:w/2-.12;for(let k=0;k<3;k++)P.rbox('fabric',k?C.white:C.accentSoft,x,.837+(k===2?.062:0),k===2?.03:-.02+k*.09,.16,.066,.075,.028);}
     P.box('metal',C.black,0,1.08,zb+.012,w-.04,.84,.02);P.box('mirror',C.mirror,0,1.095,zb+.024,w-.07,.81,.006);P.box('glow',C.lightOff,0,1.95,zb+.03,w-.2,.035,.04);
     P.glow(0,0,.9,[.42,.4,.36],.86);
   },

@@ -237,6 +237,7 @@ const noSideScroll=async(page,where)=>assert.deepEqual(await page.evaluate(()=>(
 async function controls(page,ctx,where){
  const vp=page.viewportSize(),banner=await box(page,'#acsGuestBanner');
  const bars=[banner,await box(page,'#panelToggle'),await box(page,'#mobileToolsToggle'),ctx.phone?null:await box(page,'#left'),ctx.phone?null:await box(page,'#camBar')].filter(Boolean);
+ if(!await page.evaluate(()=>document.getElementById('walkSet').open))await page.locator('#walkSet summary').click();
  for(const id of ['wExit','wRun','wUp','wDown','joy','optFov','optEye','optSpd']){
   const r=await box(page,'#'+id);
   assert.ok(r,where+': #'+id+' is shown');

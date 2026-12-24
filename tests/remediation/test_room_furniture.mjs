@@ -2,10 +2,11 @@
 // a home's rooms get the display pieces that complete them, and the sample apartments place their
 // furniture against walls, clear of doors and windows. Pure Node: no browser, no network.
 import assert from 'node:assert/strict';
-import {stageRoom,stageBuilding,footprint,roomsOfModel} from '../../public/app/render/staging-plan.mjs';
+import {stageRoom,stageBuilding,footprint,roomsOfModel,spaceKind} from '../../public/app/render/staging-plan.mjs';
 import {createStaging} from '../../public/app/render/staging.mjs';
 import {nearStorey,piecesByStorey,modelFor,NEAR_ITEMS} from '../../public/app/render/furniture-models.mjs';
 import {apartmentFromBrief,apartmentSample} from '../../public/app/core/local-apartment.mjs';
+import {villaSample} from '../../public/app/core/villa-sample.mjs';
 
 const model=(name,role,[w,d],objects,doors=[],windows=[],type='residential')=>({meta:{name:'اختبار',type,acs_item_anchor:'centre'},floor_height:3.2,wall_h:3,wall_t:.2,
   levels:[{index:0,template:'G'}],floors:{G:{rooms:[{id:'r',name,role,rect:[0,0,w,d],doors,windows,objects}]}}});
@@ -129,3 +130,31 @@ for(let seed=1;seed<=24;seed++){
   set.dispose();
 }
 console.log('PASS plants: real leaves, inside their place, as tall as asked');
+
+// ---- 7. «مغاسل» is an open bay before the door of the WC (seen on a phone, 24 December: a WC in
+// full view of the hall). It gets basins and a mirror; the WC stays behind its own door.
+{
+  const kind=(role,name)=>spaceKind({role,name,w:3,d:3},'villa');
+  for(const[role,name]of[['bathroom','مغاسل'],['bathroom','مغاسل الضيوف'],['bathroom','مغسلة'],['basin_room','مغاسل المجلس'],['wash','مغاسل'],
+    ['','مغاسل المجلس'],['corridor','ركن مغسلة'],['lobby','مغاسل الرجال'],['bathroom','Guest basin']])assert.equal(kind(role,name),'washroom',`${role} «${name}»`);
+  // a name that also says a bathroom, a WC or the way through keeps what it says
+  for(const[role,name,want]of[['bathroom','حمام (مغاسل ومرحاض)','bathroom'],['bathroom','مغاسل ودورة مياه الضيوف','wc_room'],['bathroom','حمام رئيسي','bathroom'],
+    ['bathroom','الحمام الرئيسي (مغسلتان ودش)','bathroom'],['corridor','ممر المغاسل','corridor'],['lobby','مدخل المجلس والمغاسل','lobby'],['bathroom','مغسلة الملابس','laundry']])assert.equal(kind(role,name),want,`${role} «${name}»`);
+  const m=villaSample(),seen={washroom:0,wc_room:0};
+  for(const room of roomsOfModel(m)){
+    const r=stageRoom(room,{buildingType:m.meta.type}),has=k=>r.items.filter(i=>i.kind===k).length;
+    if(!(r.kind in seen))continue;seen[r.kind]++;
+    assert.equal(has('wc'),r.kind==='wc_room'?1:0,room.roomId+': '+r.items.map(i=>i.kind));
+    assert.equal(has('vanity'),1,room.roomId+' has its basin');
+  }
+  assert.deepEqual(seen,{washroom:3,wc_room:4},'the sample villa\'s bays and its WCs');
+  // from a small bay to a mosque's row, with a door to the WC and an opening to the hall
+  for(const w of[1.4,1.8,2.4,3.5])for(const d of[1.35,1.8,2.6,4]){
+    const doors=[{edge:'W',offset:d/2,width:1,type:'opening'},{edge:'E',offset:d-.6,width:.8}],room={id:'b',role:'basin_room',name:'مغاسل',w,d,h:3,doors,windows:[]};
+    for(const type of['villa','mosque']){const items=stageRoom(room,{buildingType:type}).items;
+      assert.equal(items.filter(i=>i.kind==='wc').length,0,`${type} ${w}×${d}`);
+      // from the size the designer is told to draw (about 1.4 x 1.8 m) there is a place for the basin
+      if(type==='villa'&&d>=1.8)assert.equal(items.filter(i=>i.kind==='vanity').length,1,`${type} ${w}×${d}: a basin`);}
+  }
+}
+console.log('PASS washrooms: basins and a mirror in the open bay, the WC behind its door');
