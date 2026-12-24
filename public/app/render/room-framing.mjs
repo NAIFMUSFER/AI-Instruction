@@ -57,8 +57,10 @@ export function frameRoom(room,{base=0,height=3,pieces=[],aspect=1.6,lens=50}={}
     }
     if(parts.size>1){for(const p of parts)for(const list of[inside,standing]){const at=list.indexOf(p);if(at>=0)list.splice(at,1);}main=run;inside.push(run);standing.push(run);}
   }
-  const things=standing.map(p=>({p,points:pointsOf(p),worth:p===main?3:worth(kind(p))})),all=things.reduce((n,t)=>n+t.worth,0)||1;
   const middle=p=>[(p.minX+p.maxX)/2,(p.minZ+p.maxZ)/2],aim=main?middle(main):[x+w/2,z+d/2];
+  // what stands far from the main piece is not worth stepping back for
+  const beside=p=>Math.hypot(Math.max(0,p.minX-main.maxX,main.minX-p.maxX),Math.max(0,p.minZ-main.maxZ,main.minZ-p.maxZ))<1.6?1:.3;
+  const things=standing.map(p=>({p,points:pointsOf(p),worth:p===main?3:worth(kind(p))*beside(p)})),all=things.reduce((n,t)=>n+t.worth,0)||1;
   // The side a piece is seen from: the way a seat or a bed is turned; away from its wall for what is fitted.
   const turned=p=>Number.isFinite(p.rot)&&!FITTED.test(kind(p))?[Math.sin(p.rot),Math.cos(p.rot)]:null;
   const out=main&&!turned(main)?[[0,-1,z+d-main.maxZ],[0,1,main.minZ-z],[-1,0,x+w-main.maxX],[1,0,main.minX-x]].sort((a,b)=>a[2]-b[2]):[],front=main&&turned(main)||(out.length&&out[0][2]<.7&&out[1][2]-out[0][2]>.2?out[0]:null);
@@ -86,7 +88,9 @@ export function frameRoom(room,{base=0,height=3,pieces=[],aspect=1.6,lens=50}={}
       const part=n/Math.max(seen.filter(Boolean).length,t.points.length*.4);if(t.p===main)lead=part;whole+=t.worth*part*part;
     }
     const slant=Math.abs(Math.sin(2*v.heading)),face=front?-(front[0]*ux+front[1]*uz):0;
-    return {score:whole/all*5+lead**3*4+slant*.7+face*1.1,ux,uz,high,wide};
+    // a large room is seen from beside its furniture, not across a bare floor
+    const far=Math.max(0,Math.hypot(aim[0]-v.x,aim[1]-v.z)-3.6);
+    return {score:whole/all*5+lead**3*4+slant*.7+face*1.1-far*.9,ux,uz,high,wide};
   }
   const COLS=aspect<1?8:13,ROWS=aspect<1?14:9;
   function fill(v,j){
@@ -107,7 +111,7 @@ export function frameRoom(room,{base=0,height=3,pieces=[],aspect=1.6,lens=50}={}
     const over=(v,most)=>Math.max(0,v/n-most);
     // the piece a room is seen for takes a tenth to a third of the picture; the floor it stands on shows
     return j.score+Math.min(share/n,.14)*13-over(share,.36)*5-over(near,.03)*15-over(back,.05)*4-over(Math.max(0,...sizes.values()),.09)*14-over(door,.06)*10-over(lamp,.05)*14-over(wall,.32)*8
-      +Math.min(floor/n,.16)*6-over(floor,.4)*3+Math.min(glass/n,.14)*11-over(glass,.35)*2+Math.min(deep/n,3.4)*.45;
+      +Math.min(floor/n,.16)*6-over(floor,.36)*6+Math.min(glass/n,.14)*11-over(glass,.35)*2+Math.min(deep/n,3.4)*.45;
   }
 
   const spots=[],step=Math.max(.3,Math.sqrt(w*d)/14);

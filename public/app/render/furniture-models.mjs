@@ -42,9 +42,12 @@ const PICK={
   nightstand:()=>'side_table',
   pendant:()=>'pendant',
 };
+// What the design itself holds is drawn as a real piece where one is a plain likeness of it, fitted to
+// the design's own place and size; a bed, a sofa or a cupboard of its own keeps its drawn shape.
+const GIVEN_PIECES=new Set(['chair','armchair','coffee','plant']);
 // A sofa narrower than 1.3 m is drawn as an armchair by staging.mjs: the same piece stands in.
 export function modelFor(item){
-  if(!item||item.given&&item.kind!=='chair')return null;   // what the design itself holds keeps its drawn shape
+  if(!item||item.given&&!GIVEN_PIECES.has(item.kind))return null;
   if(item.kind==='sofa')return item.w<1.3?'armchair':null;
   const pick=PICK[item.kind];
   return pick?pick(item):null;
@@ -68,6 +71,25 @@ export function piecesFor(plan,triangles,detail=1){
   const budget=detail>=.75?PIECE_TRIANGLES.full:PIECE_TRIANGLES.light,out=new Set();let spent=0;
   for(const name of PIECE_ORDER)if(cost.has(name)&&spent+cost.get(name)<=budget){out.add(name);spent+=cost.get(name);}
   return out;
+}
+
+// A larger building on a phone is furnished lightly, but for the storey people are shown first: its
+// lowest one above ground is drawn in full, with a budget of its own (owner, 2026-12-24: the
+// moving picture looked poor on his phone). Null where every storey is drawn alike.
+export const NEAR_ITEMS=200;   // standing pieces
+export function nearStorey(plan,detail=1){
+  if(detail>=.75)return null;
+  const count=new Map();
+  for(const {room,items} of plan?.rooms||[])if(room?.level>=0)count.set(room.level,(count.get(room.level)||0)+(items||[]).filter(i=>!i.soft&&!i.wall&&!i.ceiling).length);
+  const level=Math.min(...[...count].filter(([,n])=>n>0).map(([l])=>l));
+  return count.size>1&&Number.isFinite(level)&&count.get(level)<=NEAR_ITEMS?level:null;
+}
+// The kinds drawn as pieces on each storey: `on(level)` gives the set, `all` every kind used.
+export function piecesByStorey(plan,triangles,detail=1){
+  const near=nearStorey(plan,detail),part=keep=>({rooms:(plan?.rooms||[]).filter(r=>keep(r.room?.level))});
+  if(near===null){const all=piecesFor(plan,triangles,detail);return {near,all,on:()=>all};}
+  const first=piecesFor(part(l=>l===near),triangles,detail),rest=piecesFor(part(l=>l!==near),triangles,detail);
+  return {near,all:new Set([...first,...rest]),on:level=>level===near?first:rest};
 }
 
 // How a piece is fitted into its item's box (x across, y up, z front to back, metres):
@@ -142,7 +164,7 @@ export async function furnitureFor(plan,{detail=1,fetcher=globalThis.fetch?.bind
   let list;
   try{list=await readManifest(fetcher);}catch{return new Map();}
   const triangles={};for(const row of list?.pieces||[])triangles[row.name]=row.triangles;
-  const names=piecesFor(plan,triangles,detail);
+  const names=piecesByStorey(plan,triangles,detail).all;
   return names.size?loadFurniture(names,{fetcher,base,force}):new Map();
 }
 // The named pieces as a Map (only those that came). Never throws: nothing found is an empty Map.

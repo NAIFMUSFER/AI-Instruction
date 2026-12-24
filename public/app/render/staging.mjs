@@ -11,7 +11,7 @@
 // the drawn shape of some items, in the same place and box (one instanced mesh per piece part).
 import * as THREE from 'three';
 import {footprint,openSurfaces,surfaceOverlap} from './staging-plan.mjs';
-import {modelFor,fitScale,plantScale,piecesFor,pendantGlobes} from './furniture-models.mjs';
+import {modelFor,fitScale,plantScale,piecesByStorey,pendantGlobes} from './furniture-models.mjs';
 import {tonePattern,wovenPattern} from './surface-patterns.mjs';
 import {FITOUT_BUILD} from './interior-fitout.mjs';
 
@@ -463,7 +463,7 @@ const BUILD={
     const cx=(x0+x1)/2,len=x1-x0;
     P.box('paint',C.shade,cx,0,-.03,len-.02,.1,d-.12);P.box('paint',C.cabinet,cx,.1,-.01,len,.78,d-.04);
     fronts(P,C,x0,x1,.11,.76,zf,.6,'top');
-    P.rbox('stone',C.stone,cx,.88,0,len+.01,.04,d+.02,.008);P.box('stone',C.stone,cx,.92,-d/2+.012,len,.5,.018);
+    P.rbox('stone',C.stone,cx,.88,0,len+.01,.04,d+.02,.008);for(const[a,b,sh]of i.splash||[[-w/2,w/2,.5]]){const s0=Math.max(x0,Math.min(sg*a,sg*b)),s1=Math.min(x1,Math.max(sg*a,sg*b));if(s1-s0>.03)P.box('stone',C.stone,(s0+s1)/2,.92,-d/2+.012,s1-s0,sh,.018);}
     if(i.sink!=null){const sx=sg*i.sink;P.box('metal',C.steel,sx,.905,.02,.52,.018,.38);P.box('metal',mul(C.steel,.55),sx,.912,.02,.44,.012,.3);tap(P,C,sx,.92,-.2);}
     if(i.hob!=null){const hx=sg*i.hob;P.box('screen',C.screen,hx,.92,.02,.58,.008,.48);
       if(P.fine)for(const ax of[-.14,.14])for(const az of[-.11,.11])P.cyl('metal',mul(C.steel,.5),hx+ax,.928,.02+az,.07,.07,.004,12);
@@ -922,25 +922,25 @@ function placePiece(P,item,C,piece,record){
 //   group.children[n].userData.floor === 'F<level index>'  (the site's is 'SITE')
 //   meshes with userData.ceiling hang from the ceiling (hide them when the ceiling is cut away)
 // models: optional Map of real pieces (furniture-models.mjs furnitureFor); the kinds drawn are those
-// within the set's triangle budget at its detail (piecesFor), whatever the Map holds.
+// within the set's triangle budget at its detail (piecesByStorey), whatever the Map holds.
 export function createStaging(plan,{seed=1,detail=1,clippingPlanes=null,name='PQ_STAGING',scheme:schemeName='warm',models=null}={}){
   const mark=o=>{o.userData.presentationOnly=true;o.userData.presentation_context=true;o.userData.staging=true;return o;};
   const scheme=SCHEMES.find(s=>s.name===schemeName)||SCHEMES[0],materials=makeMaterials(clippingPlanes,scheme),group=mark(new THREE.Group());group.name=name;
   const colliders=[],hanging=[],levels=new Map();
   const stats={items:0,triangles:0,meshes:0,skipped:{},pieces:0};
-  const chosen=models&&models.size?piecesFor(plan,Object.fromEntries([...models].map(([n,p])=>[n,p.triangles])),detail):new Set();
-  const usePieces=chosen.size>0,placed=new Map(),pieceMaterials=new Map(),glowing=[];
+  const chosen=piecesByStorey(plan,Object.fromEntries([...models||[]].map(([n,p])=>[n,p.triangles])),detail);
+  const usePieces=chosen.all.size>0,placed=new Map(),pieceMaterials=new Map(),glowing=[];
   const colours=rng=>{const C=palette(scheme,rng);C.shade=mul(C.paint,.42);C.office=rgb('#3a3d42');C.woven=!!materials.sadu;return C;};
-  const levelGroup=(key,elevation)=>{
+  const levelGroup=(key,elevation,own=detail)=>{
     let l=levels.get(key);
     if(!l){const g=mark(new THREE.Group());g.name=`${name}|${key}`;g.userData.floor=key;g.userData.elevation=elevation;l={group:g,floor:new Batch(),ceiling:new Batch()};
-      l.pf=new Pen(l.floor,detail);l.pc=new Pen(l.ceiling,detail);levels.set(key,l);}
+      l.pf=new Pen(l.floor,own);l.pc=new Pen(l.ceiling,own);levels.set(key,l);}
     return l;
   };
   // a real piece in an item's place where one was given for its kind; else its drawn shape
-  const piece=(P,item,C,key)=>{
+  const piece=(P,item,C,key,kinds)=>{
     if(!usePieces)return false;
-    const want=modelFor(item),found=want&&chosen.has(want)&&models.get(want);
+    const want=modelFor(item),found=want&&kinds.has(want)&&models.get(want);
     if(!found)return false;
     const at=`${key}|${item.ceiling?1:0}|${found.name}`;
     const h=placePiece(P,item,C,found,m=>{let e=placed.get(at);if(!e){e={key,ceiling:!!item.ceiling,piece:found,matrices:[]};placed.set(at,e);}e.matrices.push(m.clone());});
@@ -953,12 +953,12 @@ export function createStaging(plan,{seed=1,detail=1,clippingPlanes=null,name='PQ
     fn(P,item,C,rng);stats.items++;return true;
   };
   for(const entry of plan?.rooms||[]){
-    const room=entry.room,l=levelGroup('F'+room.level,room.y),rng=seeded(seedOf(room.id)^(seed>>>0)),C=colours(rng);
+    const room=entry.room,l=levelGroup('F'+room.level,room.y,room.level===chosen.near?1:detail),kinds=chosen.on(room.level),rng=seeded(seedOf(room.id)^(seed>>>0)),C=colours(rng);
     // the room's floor holds its pools of lamp light
     l.pf.clip=l.pc.clip=[room.x,room.z,room.w,room.d].every(Number.isFinite)?[room.x,room.z,room.x+room.w,room.z+room.d]:null;
     for(const item of entry.items){
       const P=item.ceiling?l.pc:l.pf;P.at(room.x+item.x,room.y,room.z+item.z,item.rot||0);
-      if(!piece(P,item,C,'F'+room.level)&&!draw(P,item,C,rng))continue;
+      if(!piece(P,item,C,'F'+room.level,kinds)&&!draw(P,item,C,rng))continue;
       if(!item.soft&&!item.wall&&!item.ceiling&&item.w&&item.d){
         const [x0,z0,x1,z1]=footprint(item);
         colliders.push({floor:'F'+room.level,kind:item.kind,rot:item.rot||0,minX:room.x+x0,maxX:room.x+x1,minZ:room.z+z0,maxZ:room.z+z1,minY:room.y,maxY:room.y+(item.h||1)});

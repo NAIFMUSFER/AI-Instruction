@@ -321,7 +321,7 @@ function fitout(p,room,kind,{homelike=false,type='',had=false}={}){
     const w=p.w-2*(p.m+p.tray.band)+.04,d=p.d-2*(p.m+p.tray.band)+.04;
     if(Math.min(w,d)>1.4)p.items.push({kind:'timber_ceiling',x:p.w/2,z:p.d/2,y:p.h-.012,w,d,rot:0,ceiling:true,soft:true,fitout:true});
   }
-  if(!PANELLED.has(kind)||had)return;
+  if(!PANELLED.has(kind))return;
   // what already hangs or stands high on each wall is kept clear
   const busy=e=>[...doorsOn(p,room,e,.16),...p.windows(e).map(o=>[o.a-.44,o.b+.44]),
     ...p.items.filter(i=>i.edge===e&&!i.fitout&&i.kind!=='curtain'&&(i.wall||(i.h||0)>1.15)).map(i=>{const u=e==='N'||e==='S'?i.x:i.z;return[u-i.w/2-.1,u+i.w/2+.1];})];
@@ -386,6 +386,12 @@ function curtains(p){
     const left=drop(-1),right=drop(1);if(left===null&&right===null)continue;
     p.items.push({kind:'curtain',x,z,w:win.width,rot:ROT[e],edge:e,top,left,right,sill:win.sill,soft:true,wall:true});
   }
+}
+// An armchair and its lamp in a free corner, turned to the middle of the room.
+function readingCorner(p){
+  const c=p.corner(1.2);if(!c)return;
+  const chair=p.float('armchair',c[0],c[1],.84,.84,face(c[0],c[1],p.w/2,p.d/2),{h:.8});
+  if(chair)p.float('floorlamp',c[0]+(c[0]<p.w/2?-.05:.05),c[1]+(c[1]<p.d/2?.75:-.75),.36,.36,0,{h:1.6});
 }
 function plant(p,size=.5,extra={}){const c=p.corner(size);if(c)p.float('plant',c[0],c[1],size,size,0,{h:1.5,...extra});}
 
@@ -634,8 +640,7 @@ const STAGERS={
     }
     if(!single&&area>=14){for(const e of p.walls(x=>(x===head?-3:0)+p.len(x)*.1)){const u=p.span(e,1.2,.45,{windows:'under',height:.8,front:.4});if(u!==null){p.put('dresser',e,u,1.2,.45,{h:.8});break;}}}
     // a reading corner where a large room would otherwise stand empty
-    if(!single&&area>=22){const c=p.corner(1.2);if(c){const chair=p.float('armchair',c[0],c[1],.84,.84,face(c[0],c[1],p.w/2,p.d/2),{h:.8});
-      if(chair){const lx=c[0]+(c[0]<p.w/2?-.05:.05),lz=c[1]+(c[1]<p.d/2?.75:-.75);p.float('floorlamp',lx,lz,.36,.36,0,{h:1.6});}}}
+    if(!single&&area>=22)readingCorner(p);
     if(area>=11)plant(p);
     p.keep.length=entryCount;  // throughAisle connects only real doors
   },
@@ -1247,6 +1252,105 @@ function given(p,room){
 // Curtains hang where people sit or sleep; a kitchen, a bathroom or a store keeps a bare window.
 const CURTAINED=new Set(['living','majlis','dining','bedroom','master','single_bedroom','office','meeting','patient','exam','guest_room']);
 const LIGHT_SPACING={corridor:2.4,dining:2.6,parking:5,prayer:3,restaurant:2.6,classroom:2.4,library:2.6,lab:2.4,computer_lab:2.4};
+// ------------------------------------------------------ the design's own pieces ----
+// A design gives a piece its place and size and seldom says which way it faces: its cupboards came
+// out with their doors to the wall, its chairs with their backs to the table (owner, 2026-12-24).
+// Each piece keeps its place and its outline; only its front is turned to where it is used from.
+const CASES=new Set(['cabinet','counter','wardrobe','fridge','oven','washer','sink_unit','shelving','tv_stand']);
+const quarterOf=rot=>Math.abs(Math.sin(2*rot))<.02;
+const bothWays=(i,rot)=>{const q=Math.abs(Math.sin(rot-i.rot))>.5;if(q)[i.w,i.d]=[i.d,i.w];i.rot=rot;};
+// How far each side of a piece stands from the wall beyond it.
+function gapsOf(p,i){const[a,b,c,d]=footprint(i),f=faceOf(p);return{N:b-f,S:p.d-f-d,W:a-f,E:p.w-f-c};}
+const EDGE_OF=rot=>EDGES.find(e=>Math.cos(ROT[e]-rot)>.9);
+function settle(p){
+  const mine=p.items.filter(i=>i.given&&quarterOf(i.rot||0)),away=(i,to)=>{const dx=to.x-i.x,dz=to.z-i.z,l=Math.hypot(dx,dz)||1;return(dx*Math.sin(i.rot)+dz*Math.cos(i.rot))/l<-.3;};
+  for(const i of mine){
+    const gap=gapsOf(p,i);
+    if(CASES.has(i.kind)){
+      // its back to the nearest wall, its doors along its long side, and room before them
+      const box=footprint(i),wide={N:box[2]-box[0],W:box[3]-box[1]};wide.S=wide.N;wide.E=wide.W;
+      const now=EDGE_OF(i.rot),cost=e=>Math.min(Math.max(gap[e],0),1.5)+(wide[e]<(e==='N'||e==='S'?wide.W:wide.N)*.85?.9:0)+(gap[OPPOSITE[e]]<.45?3:0)-(e===now?.06:0);
+      bothWays(i,ROT[EDGES.slice().sort((a,b)=>cost(a)-cost(b))[0]]);
+    }else if(i.kind==='bed'){
+      // the head to the wall when it is the foot that stands against one
+      const head=EDGE_OF(i.rot);if(gap[OPPOSITE[head]]<.35&&gap[head]>.8)i.rot=ROT[OPPOSITE[head]];
+    }else if(i.kind==='chair'||i.kind==='armchair'||i.kind==='sofa'){
+      const reach=i.kind==='chair'?1.1:2.4,table=mine.filter(t=>(i.kind==='chair'?/table|desk/:/coffee|_table/).test(t.kind)&&Math.hypot(t.x-i.x,t.z-i.z)<reach+Math.max(t.w,t.d)/2)
+        .sort((m,n)=>Math.hypot(m.x-i.x,m.z-i.z)-Math.hypot(n.x-i.x,n.z-i.z))[0],back=EDGE_OF(i.rot);
+      if(table?away(i,nearestOf(table,i)):i.kind!=='chair'&&gap[OPPOSITE[back]]<.45&&gap[back]>gap[OPPOSITE[back]]+.5)i.rot=ROT[OPPOSITE[back]];
+    }
+    const e=EDGE_OF(i.rot);if(gapsOf(p,i)[e]<.4)i.edge=e;   // it stands against this wall
+  }
+}
+// The point of a table a seat looks at: straight across its edge, not its middle.
+function nearestOf(t,i){const[a,b,c,d]=footprint(t);return{x:clamp(i.x,a,c),z:clamp(i.z,b,d)};}
+
+/* What a room that holds the design's own pieces still lacks to look lived in: the tables beside
+   its bed, a picture, the cupboards above its worktop. The design's pieces stay as they are, and
+   nothing is put where a door opens, before a window or on another piece. */
+function complete(p,kind){
+  const of=k=>p.items.filter(i=>i.given&&i.kind===k),alongOf=i=>i.edge==='N'||i.edge==='S'?i.x:i.z;
+  if(kind==='kitchen')worktops(p);
+  for(const bed of of('bed')){
+    if(!quarterOf(bed.rot))continue;
+    const s=Math.sin(bed.rot),c=Math.cos(bed.rot),at=(lx,lz)=>[bed.x+lx*c+lz*s,bed.z-lx*s+lz*c],double=bed.w>=1.35;
+    for(const side of[1,-1]){const[x,z]=at(side*(bed.w/2+.3),-bed.d/2+.22);p.float('nightstand',x,z,.5,.42,bed.rot,{h:.5,lamp:true});}
+    {const[x,z]=at(0,bed.d*.18);p.rug(x,z,bed.w+1.3,bed.d*.78,bed.rot,{tone:'accent'});}
+    if(bed.edge&&!p.windows(bed.edge).length)p.hang('art',bed.edge,alongOf(bed),1.62,double?1.2:.8,.5);
+    if(p.w*p.d>=14)for(const e of p.walls(x=>(x===bed.edge?-3:0)+p.len(x)*.1)){const u=p.span(e,1.2,.45,{windows:'under',height:.8,front:.6});if(u!==null){p.put('dresser',e,u,1.2,.45,{h:.8});break;}}
+    if(p.w*p.d>=20)readingCorner(p);
+  }
+  const sofa=of('sofa')[0];
+  if(sofa&&(kind==='living'||kind==='majlis')&&quarterOf(sofa.rot)){
+    const s=Math.sin(sofa.rot),c=Math.cos(sofa.rot),at=(lx,lz)=>[sofa.x+lx*c+lz*s,sofa.z-lx*s+lz*c];
+    if(!p.items.some(i=>i.kind==='coffee')){const[x,z]=at(0,sofa.d/2+.75);p.float('coffee',x,z,Math.min(1.1,sofa.w*.45),.55,sofa.rot,{h:.4});}
+    for(const side of[1,-1]){const[x,z]=at(side*(sofa.w/2+.28),-.08);if(p.float('floorlamp',x,z,.36,.36,0,{h:1.6}))break;}
+    if(sofa.edge&&!p.windows(sofa.edge).length)p.hang('art',sofa.edge,alongOf(sofa),1.62,Math.min(1.5,sofa.w*.6),.6);
+    const over=OPPOSITE[EDGE_OF(sofa.rot)];
+    if(kind==='living'&&!of('tv_stand').length)for(const unit of[1.8,1.4]){const u=p.span(over,unit,.42,{windows:'avoid',front:.5,prefer:over==='N'||over==='S'?sofa.x:sofa.z});
+      if(u!==null){p.put('tvunit',over,u,unit,.42,{h:.5});p.hang('tv',over,u,1.22,Math.min(1.35,unit*.72),.74);break;}}
+  }
+  if(kind==='dining'&&of('dining_table').length)for(const e of p.walls(q=>p.len(q)-(p.hasDoor(q)?1:0))){
+    const u=p.span(e,1.6,.45,{windows:'under',height:.85,front:.6});if(u===null)continue;
+    p.put('sideboard',e,u,1.6,.45,{h:.82});if(!p.windows(e).length)p.hang('art',e,u,1.6,.9,.6);break;
+  }
+}
+// The design's low kitchen pieces standing side by side along a wall are one worktop: the sink given
+// with them is set into it, the hob over the oven, it reaches the wall behind, and cupboards hang
+// above it where there is no window. A tall piece between them (a fridge) ends the run.
+function worktops(p){
+  for(const e of EDGES){
+    const ns=e==='N'||e==='S',ends=i=>{const b=footprint(i);return ns?[b[0],b[2]]:[b[1],b[3]];};
+    const low=p.items.filter(i=>i.given&&i.edge===e&&['cabinet','counter','oven','sink_unit'].includes(i.kind)&&i.d<=.85&&(i.h||.9)<=1.1)
+      .map(i=>({i,a:ends(i)[0],b:ends(i)[1]})).sort((m,n)=>m.a-n.a),runs=[];
+    for(const o of low){const last=runs.at(-1);if(last&&o.a-last.b<=.3){last.parts.push(o.i);last.b=Math.max(last.b,o.b);}else runs.push({parts:[o.i],a:o.a,b:o.b});}
+    for(const{parts,a,b}of runs){
+      if(b-a<1.1||!parts.some(i=>i.kind==='cabinet'||i.kind==='counter'))continue;
+      const c=(a+b)/2,mid=kind=>{const i=parts.find(i=>i.kind===kind);return i?(ends(i)[0]+ends(i)[1])/2-c:null;};
+      const f=faceOf(p),front=Math.max(...parts.map(i=>gapsOf(p,i)[e]+i.d)),upper=[];let s=a;
+      // never over a window, a door or something as tall as the cupboards themselves
+      const tall=p.solid.filter(o=>o[4]>1.4&&overlaps(o,p.box(e,c,f+.2,b-a,.4))).map(o=>ns?{a:o[0],b:o[2]}:{a:o[1],b:o[3]});
+      for(const o of[...p.open[e].map(o=>({a:o.a-.08,b:o.b+.08})),...tall].filter(o=>o.b>a&&o.a<b).sort((m,n)=>m.a-n.a)){if(o.a-s>=.55)upper.push([s-c,o.a-c]);s=Math.max(s,o.b);}
+      if(b-s>=.55)upper.push([s-c,b-c]);
+      const sink=mid('sink_unit'),spare=!p.items.some(i=>i.given&&i.kind==='oven')&&b-a>=1.9?((sink??1)>0?-1:1)*((b-a)/2-.5):null,hob=mid('oven')??spare;
+      const[x,z]=p.at(e,c,f+front/2),run={kind:'kitchen_run',x,z,w:b-a,d:front,h:.92,rot:ROT[e],edge:e,given:true,fridge:null,sink,upper,
+        hob:hob!==null&&(sink===null||Math.abs(hob-sink)>=.6)?hob:null};
+      p.items=p.items.filter(i=>!parts.includes(i));p.items.push(run);p.solid.push([...footprint(run),run.h]);
+    }
+  }
+}
+// The stone behind a worktop: half a metre of it where there is wall, and up to the sill below a window.
+function splashes(p){
+  for(const run of p.items.filter(i=>i.kind==='kitchen_run'&&i.edge)){
+    const c=run.edge==='N'||run.edge==='S'?run.x:run.z,lo=c-run.w/2,hi=c+run.w/2;let s=lo;run.splash=[];
+    for(const w of p.windows(run.edge).filter(w=>w.b+.07>lo&&w.a-.07<hi).sort((m,n)=>m.a-n.a)){
+      const a=Math.max(lo,w.a-.07),b=Math.min(hi,w.b+.07);if(a-s>.05)run.splash.push([s-c,a-c,.5]);
+      const h=Math.min(.5,w.sill-.92-.07);if(h>.03)run.splash.push([a-c,b-c,h]);s=Math.max(s,b);
+    }
+    if(hi-s>.05)run.splash.push([s-c,hi-c,.5]);
+  }
+}
+
 // The staging of one room: `{kind, items}`; items in the room's own frame.
 // room: {id,name,role,w,d,h,doors,windows,objects,inset,open,racks,lanes,docks,stations}
 export function stageRoom(room,{buildingType='',lightsOnly=false,singles=null}={}){
@@ -1258,7 +1362,8 @@ export function stageRoom(room,{buildingType='',lightsOnly=false,singles=null}={
   let p=new Plan(room);
   const hall=kind.startsWith('hall_');
   if(hall)hallObstacles(p,room);
-  const had=given(p,room),o={kind,room,singles,type:buildingType,homelike:isHomelike(buildingType)};
+  const had=given(p,room);if(had&&!hall)settle(p);
+  const o={kind,room,singles,type:buildingType,homelike:isHomelike(buildingType)};
   let mode;
   if(had&&lightsOnly){
     // the model's own pieces stand as drawn; nothing is added to them
@@ -1269,6 +1374,7 @@ export function stageRoom(room,{buildingType='',lightsOnly=false,singles=null}={
     const seat=p.items.find(i=>i.kind==='sofa'),table=p.items.find(i=>i.kind==='coffee'||i.kind==='dining_table');
     if(!p.items.some(i=>i.kind==='rug')&&(seat||table)){const a=table||seat;p.rug(seat&&table?(seat.x+table.x)/2:a.x,seat&&table?(seat.z+table.z)/2:a.z,Math.max(a.w,seat?.w||0)+1.1,2.2,a.rot,{tone:'main'});}
     if(kind==='dining'&&table)p.items.push({kind:'pendant',x:table.x,z:table.z,y:p.h,w:Math.min(1.2,table.w*.55),rot:table.rot,ceiling:true,soft:true});
+    if(o.homelike)complete(p,kind);
     if(p.w*p.d>=10)plant(p);
   }else if(!lightsOnly&&!room.furnished&&!(kind==='bedroom'&&room.objects?.length)){
     mode=STAGERS[kind]?.(p,o);
@@ -1282,7 +1388,7 @@ export function stageRoom(room,{buildingType='',lightsOnly=false,singles=null}={
   // ceiling to light and no windows to curtain
   let own=[];
   if(hall)own=hallLights(p,room.lightPoints,kind);
-  else if(mode!=='none'){finishes(p,kind,isIndustrial(buildingType));if(!had)centrepiece(p,kind,o);own=ownLights(p,room.lightPoints);lights(p,LIGHT_SPACING[kind]||2,own);if(CURTAINED.has(kind))curtains(p);fitout(p,room,kind,{...o,had});}
+  else if(mode!=='none'){if(kind==='kitchen')splashes(p);finishes(p,kind,isIndustrial(buildingType));centrepiece(p,kind,o);own=ownLights(p,room.lightPoints);lights(p,LIGHT_SPACING[kind]||2,own);if(CURTAINED.has(kind))curtains(p);fitout(p,room,kind,{...o,had});}
   const shortfall=singles&&!lightsOnly&&!had&&p.items.filter(i=>i.kind==='bed'&&i.single).length<singles;
   return{kind,items:p.items,given:had,...(shortfall?{bedShortfall:true}:{}),...(own.length?{lights:own.map(l=>({index:l.index,type:l.type}))}:{})};
 }

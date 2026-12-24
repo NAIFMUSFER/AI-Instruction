@@ -72,7 +72,7 @@ function object(room,kind,name,x,z,w,d,h,rot=0,y=0) {
     count:1,pitch:1.2,dir:'x'});
 }
 
-function furnish(r) {
+function furnishBefore3(r) {
   function place(room,kind,name,fx,fz,w,d,h,rot=0) {
     object(room,kind,name,room.rect[2]*fx,room.rect[3]*fz,w,d,h,rot);
   }
@@ -141,7 +141,73 @@ function movedLines(axisX,axisZ,width,storeyHeight) {
   return {x,z,stair:{wide,bay}};
 }
 
-function floorPlan(width,depth,index,storeyHeight,{legacy=false,prebuilt=false}={}) {
+// The furniture of the ground floor's first flat, each piece with its back to a wall: a bed's head,
+// a cupboard's back, the majlis seats along its two long walls. `rot` says which wall, as the 2D
+// plan and the 3D read it. Doors keep a clear step, and nothing tall stands before a window.
+const BACK={N:0,E:90,S:180,W:270}, ACROSS={N:'S',S:'N',E:'W',W:'E'};
+function furnish(r) {
+  const gap=0.15, taken=new Map();
+  const size=(room,edge)=>'NS'.includes(edge)?[room.rect[2],room.rect[3]]:[room.rect[3],room.rect[2]];
+  // [x0,z0,x1,z1] of a piece `w` along wall `edge` and `d` deep, its middle at `u` along it
+  const box=(room,edge,u,w,d,from=gap)=>{ const [,deep]=size(room,edge), q=[from,from+d], n='NW'.includes(edge)?q:[deep-q[1],deep-q[0]];
+    return 'NS'.includes(edge)?[u-w/2,n[0],u+w/2,n[1]]:[n[0],u-w/2,n[1],u+w/2]; };
+  const hits=(a,b)=>a[0]<b[2]-1e-6&&a[2]>b[0]+1e-6&&a[1]<b[3]-1e-6&&a[3]>b[1]+1e-6;
+  const clear=(room,edge,u,w,d,tall)=>{ const own=box(room,edge,u,w,d);
+    return u-w/2>=gap-1e-6&&u+w/2<=size(room,edge)[0]-gap+1e-6&&d+gap<=size(room,edge)[1]-gap
+      &&!(room.doors||[]).some(door=>hits(own,box(room,door.edge,door.offset,door.width+0.1,0.9,0)))
+      &&!(tall&&(room.windows||[]).some(win=>win.edge===edge&&Math.abs(win.offset-u)<(win.width+w)/2))
+      &&!(taken.get(room)||[]).some(other=>hits(own,other)); };
+  const stand=(room,kind,name,edge,u,w,d,h)=>{ const [x0,z0,x1,z1]=box(room,edge,u,w,d);
+    (taken.get(room)||taken.set(room,[]).get(room)).push([x0,z0,x1,z1]); object(room,kind,name,(x0+x1)/2,(z0+z1)/2,w,d,h,BACK[edge]); return true; };
+  // the first wall of `edges` with room for the piece, as near `aim` of its length as the doors allow
+  const against=(room,kind,name,edges,w,d,h,{tall=false,aim=0.5}={})=>edges.some(edge=>{ const [long]=size(room,edge);
+    for(let k=0;k*0.05<long;k++)for(const side of k?[1,-1]:[1]){ const u=long*aim+side*k*0.05; if(clear(room,edge,u,w,d,tall)) return stand(room,kind,name,edge,u,w,d,h); }
+    return false; });
+  const middle=(room,kind,name,x,z,w,d,h,rot=0)=>object(room,kind,name,x,z,w,d,h,rot);
+
+  const [,,lw,ld]=r.living.rect;
+  middle(r.living,'sofa','كنبة المعيشة',lw*0.42,ld*0.34,2.35,0.92,0.82);
+  middle(r.living,'armchair','كرسي',lw*0.42-1.55>0.6?lw*0.42-1.3:lw*0.42-1.1,ld*0.34+1.55,0.85,0.86,0.8,270);
+  middle(r.living,'table','طاولة القهوة',lw*0.42+0.25,ld*0.34+1.35,1.05,0.55,0.42);
+
+  // the majlis seats its guests along its two long walls, facing each other over the table
+  const [,,mw,md]=r.majlis.rect, long=mw<=md?['W','E']:['N','S'], across=Math.min(mw,md), run=round(Math.min(2.6,Math.max(mw,md)-1.9));
+  // away from the end the door is at
+  const ends=mw<=md?['N','S']:['W','E'], shut=ends.map(edge=>(r.majlis.doors||[]).some(door=>door.edge===edge)), aim=shut[0]===shut[1]?0.5:shut[1]?0.4:0.6;
+  for(const edge of long) against(r.majlis,'sofa','كنبة الضيوف',[edge],run,0.8,0.78,{aim});
+  if(across-2*(gap+0.8)>=1.35) middle(r.majlis,'table','طاولة الضيافة',mw<=md?mw/2:mw*aim,mw<=md?md*aim:md/2,1.05,0.5,0.42,mw<=md?90:0);
+
+  const [,,dw,dd]=r.dining.rect;
+  middle(r.dining,'dining','طاولة لستة',dw*0.43,dd/2,1.76,0.85,0.76);
+  for(const side of [-1,1]) for(const dx of [-0.60,0,0.60]) middle(r.dining,'chair','كرسي طعام',dw*0.43+dx,dd/2+side*0.7,0.42,0.43,0.84,side<0?0:180);
+
+  // worktops along the window's wall and the wall beside it, the fridge in the corner between them
+  const k=r.kitchen, under=(k.windows||[])[0]?.edge||'W', beside=['S','N'].find(edge=>edge!==under&&!(k.doors||[]).some(door=>door.edge===edge))||'S';
+  const [kw]=size(k,beside), [ks]=size(k,under), low=under==='W', corner=low?gap+0.36:kw-gap-0.36;
+  stand(k,'fridge','ثلاجة',beside,corner,0.72,0.66,1.8);
+  const reach=ks-2*gap-0.66-0.05, first=beside==='S'?gap+reach/2:ks-gap-reach/2;
+  if(clear(k,under,first,reach,0.6,false)) {
+    stand(k,'cabinet','سطح تحضير',under,first,round(reach),0.6,0.9);
+    const win=(k.windows||[]).find(w=>w.edge===under), u=win?Math.min(first+reach/2-0.4,Math.max(first-reach/2+0.4,win.offset)):first, [x0,z0,x1,z1]=box(k,under,u,0.5,0.46,gap+0.07);
+    object(k,'sink','حوض المطبخ',(x0+x1)/2,(z0+z1)/2,0.5,0.46,0.94,BACK[under]);
+  }
+  let from=low?gap+0.72+0.03:kw-gap-0.72-0.03; const step=low?1:-1;
+  for(const [kind,name,w,h] of [['cabinet','خزائن المطبخ',1.2,0.9],['oven','فرن',0.6,0.9],['cabinet','خزائن المطبخ',1.2,0.9]]) {
+    if(!clear(k,beside,from+step*w/2,w,0.6,false)) continue;
+    stand(k,kind,name,beside,from+step*w/2,w,0.6,h); from+=step*w;
+  }
+
+  for(const room of [r.master,r.bed1,r.bed2]) {
+    // the head on a whole wall: first one without a window, then across from the door
+    const doors=new Set((room.doors||[]).map(door=>door.edge)), wins=new Set((room.windows||[]).map(win=>win.edge));
+    const walls=['N','W','E','S'].sort((a,b)=>(wins.has(a)*2+doors.has(a)-doors.has(ACROSS[a])*0.5)-(wins.has(b)*2+doors.has(b)-doors.has(ACROSS[b])*0.5));
+    against(room,'bed','سرير',walls,room===r.master?1.70:1.14,1.95,0.55);
+    const head=['N','E','S','W'].find(edge=>BACK[edge]===room.objects?.at(-1)?.rot);
+    against(room,'wardrobe','خزانة',[...walls.filter(edge=>edge!==head),head],1.38,0.54,2.15,{tall:true,aim:0.8});
+  }
+}
+
+function floorPlan(width,depth,index,storeyHeight,{legacy=false,prebuilt=false,before3=false}={}) {
   // The compiler centres walls on room boundaries. Specify the external
   // envelope first, then locate the wall axes one half-thickness inside it.
   const scaledX=x=>round(wallThickness/2+x*(width-wallThickness)/20);
@@ -243,7 +309,7 @@ function floorPlan(width,depth,index,storeyHeight,{legacy=false,prebuilt=false}=
     windowAt(r.majlis,'N',0.5,2.53,0.61,1.96);
     for(const id of ['living','dining','kitchen','bed1','bed2']) windowAt(r[id],side,0.5,id==='living'?3.15:2.1,id==='kitchen'?1.08:0.78,id==='kitchen'?1.28:1.77);
     windowAt(r.bed2,'S',0.5,2.6); windowAt(r.master,'S',0.53,3.12);
-    if(!index && unit==='west') furnish(r);
+    if(!index && unit==='west') (before3?furnishBefore3:furnish)(r);
   }
   return {rooms,stair:moved.stair};
 }
@@ -252,7 +318,7 @@ function floorPlan(width,depth,index,storeyHeight,{legacy=false,prebuilt=false}=
 // canonical roof use those footprints, so they cannot fill this reservation.
 // A common enclosed gallery goes all the way around the opening; the stair
 // and lift are reached through that gallery, without crossing either unit.
-function courtyardPlan(width,depth,index,storeyHeight,courtyard,{legacy=false}={}) {
+function courtyardPlan(width,depth,index,storeyHeight,courtyard,{legacy=false,before3=false}={}) {
   const half=wallThickness/2, left=half, top=half, bottom=round(depth-half);
   const voidW=round(courtyard.width+wallThickness), voidD=round(courtyard.depth+wallThickness);
   const vx=round((width-voidW)/2), vz=round((depth-voidD)/2), farZ=round(vz+voidD);
@@ -351,7 +417,7 @@ function courtyardPlan(width,depth,index,storeyHeight,courtyard,{legacy=false}={
     for(const id of ['living','dining','kitchen','bed1','bed2','master'])
       windowAt(r[id],side,0.5,id==='living'?3.15:2.1,id==='kitchen'?1.08:0.78,id==='kitchen'?1.28:1.77);
     windowAt(r.master,'S',0.53,3.12); windowAt(r.ensuite,'S',0.5,1.0,1.2,1.0);
-    if(!index && unit==='west') furnish(r);
+    if(!index && unit==='west') (before3?furnishBefore3:furnish)(r);
   }
   return {rooms,stair:{wide,bay},courtyards:[{id:'central_courtyard',name:'فناء مفتوح للسماء',rect:[vx,vz,voidW,voidD],
     clear_rect:[round(vx+half),round(vz+half),courtyard.width,courtyard.depth],open_to_sky:true}]};
@@ -473,8 +539,10 @@ function supportedEnvelope(width,depth,levels,height) {
 
 // The plan lines this generator draws with: 2 since the night audit 2026-12-23. A project saved
 // before it has no number, and its manual-edit check rebuilds it with `legacy`.
-const PLAN_LAYOUT=2;
-function design(width,depth,levels,height,source,{entrance='N',courtyard=null,legacy=false}={}) {
+// 3 (2026-12-24): the furniture stands against the walls; no room or opening moved.
+const PLAN_LAYOUT=3;
+function design(width,depth,levels,height,source,{entrance='N',courtyard=null,layout=PLAN_LAYOUT}={}) {
+  const legacy=layout===1,before3=layout<3;
   const turns=cardinalEdges.indexOf(entrance), side=turns%2===1;
   const planWidth=side?depth:width, planDepth=side?width:depth;
   if(!Number.isFinite(width)||!Number.isFinite(depth))
@@ -483,7 +551,7 @@ function design(width,depth,levels,height,source,{entrance='N',courtyard=null,le
   const title='عمارة سكنية '+width+' × '+depth+' م';
   const model={
     meta:{name:title,type:'residential',north:'-Z',acs_apartment:{schema:'acs.local-apartment/1',source,width_m:width,depth_m:depth,
-      occupied_levels:levels,...(legacy?{}:{layout:PLAN_LAYOUT,plot_given:false}),units_per_floor:2,units_total:2*levels,bedrooms_per_unit:3,street_edge:entrance,
+      occupied_levels:levels,...(legacy?{}:{layout,plot_given:false}),units_per_floor:2,units_total:2*levels,bedrooms_per_unit:3,street_edge:entrance,
       wall_reference:'room_wall_centrelines',outer_face_offset_m:wallThickness/2,assumptions:[...assumptions]}},
     site:{w:width,d:depth},floor_height:height,wall_h:round(height-0.18),wall_t:wallThickness,levels:[],floors:{}
   };
@@ -511,7 +579,7 @@ function design(width,depth,levels,height,source,{entrance='N',courtyard=null,le
   for(let i=0;i<levels;i++) {
     const template='level_'+i;
     model.levels.push({index:i,name:levelsAr[i],elevation:round(i*height),template});
-    const floor=planCourtyard?courtyardPlan(planWidth,planDepth,i,height,planCourtyard,{legacy}):floorPlan(planWidth,planDepth,i,height,{legacy,prebuilt:source==='synthetic_sample'});
+    const floor=planCourtyard?courtyardPlan(planWidth,planDepth,i,height,planCourtyard,{legacy,before3}):floorPlan(planWidth,planDepth,i,height,{legacy,before3,prebuilt:source==='synthetic_sample'});
     stair=floor.stair; delete floor.stair;
     // Each floor has a distinct template. Opening identity is global, even
     // when a room has the same name and dimensions on two different floors.
@@ -1677,7 +1745,7 @@ const featureRefusal=features=>'طلبتَ '+features.map(feature=>'«'+feature.
 export function apartmentAsDrawn(a,height) {
   const courtyard=a.courtyard?{width:a.courtyard.rect_m?.[2]??4,depth:a.courtyard.rect_m?.[3]??5,size_source:a.courtyard.size_source}:null;
   const model=design(a.width_m,a.depth_m,a.occupied_levels,height,a.source,
-    {courtyard,entrance:a.street_edge,legacy:a.layout!==PLAN_LAYOUT});
+    {courtyard,entrance:a.street_edge,layout:[2,PLAN_LAYOUT].includes(a.layout)?a.layout:1});
   const on=a.on_plot;
   return onExampleLot(a)?placeApartmentSample(model):on?.schema===PLOT_PLACEMENT?placeOnPlot(model,on,on.setbacks_m,on):model;
 }

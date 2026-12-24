@@ -412,7 +412,13 @@ for(const c of staging.colliders){
 assert.ok(staging.colliders.length>=20);
 const again=createStaging(plan,{seed:7}),coarse=createStaging(plan,{seed:7,detail:.5});
 assert.equal(again.stats.triangles,staging.stats.triangles,'the same seed draws the same furniture');
-assert.ok(coarse.stats.triangles<staging.stats.triangles*.6,'a coarse set is much lighter: '+coarse.stats.triangles+' of '+staging.stats.triangles);
+// On a phone a building of several storeys is drawn lightly, but for the storey shown first.
+const onStorey=(set,key)=>set.group.children.filter(g=>g.userData.floor===key).flatMap(g=>g.children).reduce((n,m)=>n+m.userData.triangles,0);
+const storeys=[...new Set(staging.group.children.map(g=>g.userData.floor))].filter(k=>/^F\d/.test(k)),upper=storeys.filter(k=>k!=='F0').reduce((n,k)=>[n[0]+onStorey(coarse,k),n[1]+onStorey(staging,k)],[0,0]);
+assert.ok(storeys.length>1&&upper[0]<upper[1]*.6,'a coarse set is much lighter: '+upper);
+assert.equal(onStorey(coarse,'F0'),onStorey(staging,'F0'),'the storey shown first is drawn in full on every device');
+const single=createStaging({...plan,rooms:plan.rooms.filter(r=>r.room.level!==0)},{seed:7,detail:.5});
+assert.ok(single.stats.triangles>0);single.dispose();
 assert.equal(createStaging(cold,{seed:1}).floors().join(),'F0');
 // every kind the halls and the other buildings use has a builder, and a hall stays light
 for(const[name,b]of[['cold store',cold],['depot',depot],...Object.entries(typed)]){
