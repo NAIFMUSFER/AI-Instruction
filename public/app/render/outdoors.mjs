@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { openAir } from '../core/room-dimensions.mjs';
 import { gradeLevel } from '../core/site-plan.mjs';
 import { GOLDEN } from './cinema.mjs';
+import { roofKit } from './roof-kit.mjs';
 import { statedStreets } from './street-band.mjs';
 import { tonePattern } from './surface-patterns.mjs';
 import { SHED, boxBatch, hallOf, seedOf, sizeOf, warehouseKit } from './warehouse-kit.mjs';
@@ -97,7 +98,7 @@ export function finishBuilding(staging, building, registry, hidden, detail = 1, 
   const all = (...layers) => layers.flatMap(l => registry[l]?.meshes || []), parts = approved ? new Map(all('WALL', 'FLOOR', 'WINDOW', 'DOOR', 'FURN').map(m => [m, filePart(m)])) : null;
   const of = (...layers) => approved ? all(...layers).map(m => parts.get(m)).filter(p => p?.box) : all(...layers);
   sealJoints(approved ? all('WALL', 'FLOOR').map(m => parts.get(m)).filter(Boolean) : of('WALL', 'FLOOR'));
-  const kits = [warehouseKit(building, of('FURN'), { detail, shell: of('WALL', 'DOOR') }), facadeKit(building, of('WALL', 'WINDOW', 'DOOR'), { open: openAir, industrial: !!hallOf(building) })];
+  const kits = [warehouseKit(building, of('FURN'), { detail, shell: of('WALL', 'DOOR') }), facadeKit(building, of('WALL', 'WINDOW', 'DOOR'), { open: openAir, industrial: !!hallOf(building) }), roofKit(building, of('FLOOR', 'WALL'), { industrial: !!hallOf(building), objects: all('OBJ', 'FURN') })];
   for (const kit of kits) if (kit) { staging.join(kit); for (const name of kit.hide) hidden.add(name); }
 }
 
@@ -399,7 +400,7 @@ export function facadeKit(building, shell, { open = () => false, industrial = fa
     materials[key] ||= key === 'plaster' && plaster || finish(key, look);
     const g = B[key].geometry(), mesh = new THREE.Mesh(g, materials[key]); geometries.push(g);
     mesh.name = `PQ_FACADE|${floor}|${key}`; mesh.castShadow = mesh.receiveShadow = true; mesh.userData.triangles = g.index.count / 3; triangles += mesh.userData.triangles;
-    if (HIDES_WITH_ROOF.has(key)) mesh.userData.ceiling = true;
+    if (HIDES_WITH_ROOF.has(key) && !roofs.has(floor)) mesh.userData.ceiling = true;   // nothing stands over the roof's own
     if (!levels.has(floor)) levels.set(floor, []); levels.get(floor).push(mesh);
   }
   return { levels, hide: new Set(), triangles, dispose() { geometries.forEach(g => g.dispose()); Object.values(materials).forEach(m => { if (m !== plaster) m.dispose(); }); } };
