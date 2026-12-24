@@ -673,7 +673,7 @@ def resolve(plot, brief, requirements, option=None, program=None, brief_words=Fa
     parking_ref = d['parking_ref'] + ('، والبند 1-4 (11): موقف لكل وحدة سكنية' if with_units is not None else '')
     if placement == 'none':
         assume('لن يُخصَّص موقف في هذا المقترح بناءً على اختيارك؛ الاشتراط الافتراضي '
-               + (str(regulatory) + ' مواقف' if regulatory is not None else 'غير محسوب')
+               + (ar_count(regulatory, 'موقف واحد', 'موقفان', 'مواقف', 'موقفًا') if regulatory is not None else 'غير محسوب')
                + ' — ' + parking_ref + ('. وفّرها بحل آخر قبل الترخيص' + why_not + '.' if no_basement
                                          else '. وفّرها في قبو أو حل آخر قبل الترخيص.'))
         required = 0
@@ -1221,12 +1221,18 @@ def _label(template, room):
     return '[' + template + '/' + str(room.get('id')) + '] '
 
 
+def _called(room):
+    """A room as its owner knows it: «name»; a short id («gf») only where it has no name."""
+    name = str(room.get('name') or '').strip()
+    return '«' + name + '»' if name else str(room.get('id'))
+
+
 ENTRY_ROLES = ('entrance', 'lobby', 'majlis')
 
 
 def _unit_name(unit):
     """«الشقة 1» for the unit id apartment_1 (QA 2026-11-29: «مدخل الشقة apartment_1»)."""
-    match = re.fullmatch(r'apartment_(\d+)', str(unit))
+    match = re.fullmatch(r'(?:apartment|apt|unit|flat|u)[_-]?(\d+)', str(unit), re.I)
     return 'الشقة ' + match.group(1) if match else 'الشقة'
 
 
@@ -1669,9 +1675,9 @@ def _unit_areas(building, rules, advisory):
         if off:
             first = next(r for r in _rooms(building, template) if r.get('unit_id') == next(iter(off)))
             advisory.append({'code': 'PLOT_UNIT_AREA_OFF_TARGET', 'room_ref': [template, first.get('id')],
-                             'severity': 'advisory', 'message': _label(template, first) + 'مساحات الشقق '
-                             + '، '.join(str(u) + ' ≈ ' + _fmt(a) + ' م²' for u, a in sorted(off.items()))
-                             + ' خارج الهدف ' + _fmt(target) + ' م² ±' + _fmt(tol * 100) + '٪ من تقدير الخيار المختار.' + _where(indices)})
+                             'severity': 'advisory', 'message': _label(template, first) + 'مساحات الشقق: '
+                             + '، '.join(_unit_name(u) + ' نحو ' + _fmt(a) + ' م²' for u, a in sorted(off.items()))
+                             + '، خارج الهدف ' + _fmt(target) + ' م² ±' + _fmt(tol * 100) + '٪ من تقدير الخيار المختار.' + _where(indices)})
 
 
 def check(building, rules):
@@ -1692,12 +1698,12 @@ def check(building, rules):
         out = [r for r in _rooms(building, template) if not _faces_inside(building, r, env, sides)]
         if out:
             blocking.append({'code': 'PLOT_OUTSIDE_ENVELOPE', 'room_ref': [template, out[0].get('id')], 'severity': 'error',
-                             'message': _label(template, out[0]) + str(len(out)) + (
-                                 ' من الفراغات تتجاوز جدرانها الخارجية المساحة القابلة للبناء ' if sides else
-                                 ' من الفراغات خارج المساحة القابلة للبناء ')
+                             'message': _label(template, out[0]) + ar_count(len(out), 'فراغ واحد', 'فراغان', 'فراغات', 'فراغًا') + (
+                                 ' تتجاوز ' + {1: 'جدرانه', 2: 'جدرانهما'}.get(len(out), 'جدرانها')
+                                 + ' الخارجية المساحة القابلة للبناء ' if sides else ' خارج المساحة القابلة للبناء ')
                              + '(x من ' + _fmt(env[0]) + ' إلى ' + _fmt(env[0] + env[2]) + '، z من ' + _fmt(env[1])
                              + ' إلى ' + _fmt(env[1] + env[3]) + ('، حتى الوجه الخارجي للجدار' if sides else '')
-                             + ') — داخل الارتدادات: ' + '، '.join(str(r.get('id')) for r in out[:6])
+                             + ') — داخل الارتدادات: ' + '، '.join(_called(r) for r in out[:6])
                              + ('…' if len(out) > 6 else '') + '.' + _where(indices)})
     land = rules['land']['w'] * rules['land']['d']
     # Audit ENG-09, FB-09 (D1-62): each storey is measured against the ratio its clause
@@ -1731,7 +1737,8 @@ def check(building, rules):
         if park.get('regulatory_default'):
             advisory.append({'code': 'PLOT_PARKING_NOT_PROVIDED', 'severity': 'advisory',
                              'message': 'لا مواقف في هذا المقترح باختيارك؛ الاشتراط الافتراضي '
-                             + str(park['regulatory_default']) + ' مواقف داخل حدود الملكية.'})
+                             + ar_count(park['regulatory_default'], 'موقف واحد', 'موقفان', 'مواقف', 'موقفًا')
+                             + ' داخل حدود الملكية.'})
     elif park.get('required'):
         capacity = max(parking_capacity(building, rules), _drawn_stalls(building))
         if capacity < park['required']:

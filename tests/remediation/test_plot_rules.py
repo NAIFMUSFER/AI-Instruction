@@ -9,6 +9,7 @@ model and checks what the model is told.
 import copy
 import json
 from pathlib import Path
+import re
 import sys
 import unittest
 from unittest.mock import patch
@@ -24,6 +25,7 @@ import acs_workspace_service as S
 from acs_plan_review import PlanError, _geometry, _program
 from acs_plan_lock_binding import PlanLockWorkspace
 from acs_plan_bridge import existing_geometry_verifier, admit_bound_chat_edit_candidate
+from acs_api_errors import ar_count
 from acs_provider_budget import consume
 from acs_residential_access import detail_issues
 
@@ -239,7 +241,10 @@ class SeveralStreets(unittest.TestCase):
                 self.assertEqual({k: rules[k] for k in same}, {k: old[k] for k in same})
                 self.assertEqual(rules['envelope_faces'], old['envelope'])
                 self.assertEqual(rules['envelope'], inset(old['envelope']))
-                self.assertEqual(rules['assumptions'], old['assumptions'][:-1] + [faces_line(old['assumptions'][-1])])
+                # The night review of 2026-12-24 counts the stalls as Arabic does («18 موقفًا»، «موقفان»).
+                counted = [re.sub(r'(?<=الاشتراط الافتراضي )(\d+) مواقف', lambda m: ar_count(int(m[1]), 'موقف واحد', 'موقفان', 'مواقف', 'موقفًا'), line)
+                           for line in old['assumptions']]
+                self.assertEqual(rules['assumptions'], counted[:-1] + [faces_line(counted[-1])])
                 # B10: «villa_units» holds a villa with rental flats' units, None for any other.
                 # FB-09 (D1-62): «max_coverage_upper» the default ratio of the storeys above the ground.
                 self.assertEqual(set(rules) - set(old), {'street_widths_m', 'street_width_sources', 'envelope_faces',
@@ -349,6 +354,14 @@ class FailingReviewFixture(unittest.TestCase):
         self.assertTrue(any('الغرب' in m for m in sides) and any('الشرق' in m for m in sides))
         coverage = next(f for f in blocking if f['code'] == 'PLOT_COVERAGE_EXCEEDED')
         self.assertIn('100٪', coverage['message'])
+        # Night review 2026-12-24: the note said «1 من الفراغات … داخل الارتدادات: bg».
+        outside = next(f for f in blocking if f['code'] == 'PLOT_OUTSIDE_ENVELOPE')['message'].split('] ', 1)[1]
+        self.assertRegex(outside, r'^(?:فراغ واحد|فراغان|\d+ فراغات|\d+ فراغًا) ')
+        self.assertRegex(outside, r'داخل الارتدادات: «[^»]+»')
+        one = copy.deepcopy(REVIEW_MODEL)
+        for floor in one['floors'].values():
+            floor['rooms'] = floor['rooms'][:1]
+        self.assertIn('] فراغ واحد ', next(f for f in P.check(one, self.rules())[0] if f['code'] == 'PLOT_OUTSIDE_ENVELOPE')['message'])
 
     def test_b2_six_flats_with_no_parking(self):
         blocking, _ = P.check(REVIEW_MODEL, self.rules())
@@ -357,6 +370,8 @@ class FailingReviewFixture(unittest.TestCase):
         self.assertEqual(P.parking_capacity(REVIEW_MODEL, self.rules()), 0)
         _, advisory = P.check(REVIEW_MODEL, self.rules(placement='none', required=0, regulatory_default=9))
         self.assertIn('PLOT_PARKING_NOT_PROVIDED', codes(advisory))
+        _, advisory = P.check(REVIEW_MODEL, self.rules(placement='none', required=0, regulatory_default=14))
+        self.assertIn('14 موقفًا داخل', next(f for f in advisory if f['code'] == 'PLOT_PARKING_NOT_PROVIDED')['message'])
 
     def test_stalls_drawn_on_the_site_count_wherever_they_stand(self):
         """Launch QA round 2 (P-102, «إطلاق2-مخطط»): «المواقف المطلوبة 2 ويتسع الارتداد الأمامي
@@ -415,6 +430,8 @@ class FailingReviewFixture(unittest.TestCase):
         area = next(f for f in advisory if f['code'] == 'PLOT_UNIT_AREA_OFF_TARGET')
         self.assertIn('212.5', area['message'])
         self.assertIn('102', area['message'])
+        self.assertRegex(area['message'], r'مساحات الشقق: الشقة \d+ نحو ', 'a flat by its name, not its id')
+        self.assertEqual(P._unit_name('u2'), 'الشقة 2')
 
     def test_full_review_blocks_approval_with_arabic_messages(self):
         model = copy.deepcopy(REVIEW_MODEL)
@@ -908,7 +925,7 @@ class WallFaceSetbacks(unittest.TestCase):
         self.assertEqual(rules['envelope'][0::2], [2.1, 19.8])
         found = self.outside(self.villa(2.0), rules)
         self.assertEqual(len(found), 1)
-        self.assertIn('تتجاوز جدرانها الخارجية المساحة القابلة للبناء', found[0]['message'])
+        self.assertIn('فراغان تتجاوز جدرانهما الخارجية المساحة القابلة للبناء', found[0]['message'])
         self.assertIn('حتى الوجه الخارجي للجدار', found[0]['message'])
         self.assertEqual(self.outside(self.villa(2.1), rules), [], 'outer faces on the 2 m lines pass')
         # The repair is told the rectangle the room rects must keep to.
