@@ -179,7 +179,7 @@ function setGuestNight(on){
       turbidity:su.turbidity.value,rayleigh:su.rayleigh.value,lamps:guestStaging?.night()||0};
     scene.environment=nightEnv();renderer.toneMappingExposure=1;
     setSun(-6,guestNight.azi);sun.intensity=0;su.turbidity.value=2;su.rayleigh.value=.4;
-    for(const [light] of hemis)light.intensity=light===guestBounce?0.12:0.08;
+    for(const [light] of hemis)light.intensity=light===guestBounce?0.5:0.08;
     guestStaging?.setNight(1);
   }else{
     const day=guestNight;guestNight=null;

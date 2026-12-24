@@ -1023,7 +1023,7 @@ export function createStaging(plan,{seed=1,detail=1,clippingPlanes=null,name='PQ
       night=Math.min(1,Math.max(0,+t||0));
       // glow colours are stored "off"; the material's own colour lifts them to "on"
       const k=1+night*(lightOn[0]/lightOff[0]-1)*1.2;materials.glow.color.setRGB(k,k*(1-night*.04),k*(1-night*.14));
-      materials.pool.opacity=night;pools=night>.02;materials.wash.opacity=WASH.day+(1-WASH.day)*night;
+      materials.pool.opacity=night*.34;pools=night>.02;materials.wash.opacity=WASH.day+(1-WASH.day)*night;
       for(const m of glowing)m.emissiveIntensity=night*.9;
       group.traverse(o=>{if(o.isMesh&&o.userData.surface==='pool')o.visible=pools&&o.userData.shown!==false;});
       return night;

@@ -19,7 +19,7 @@ import { GOLDEN } from './cinema.mjs';
 import { createRefiner, createSky, realismTier } from './realism.mjs';
 import { createRoomVolume, SLOTS } from './room-volume.mjs';
 
-const EMPTY = { state: 'off', samples: 0 }, BESIDE = 2.5;   // metres: a room this near is lit before the eye is in it
+const EMPTY = { state: 'off', samples: 0 }, BESIDE = 4;   // metres: a room this near is lit before the eye is in it
 
 /* The rooms of the storey a point is on, the one that holds it first and then the nearest within
    `reach` metres, each a box clear of the ceiling. The first is null when no room holds the point. */
@@ -100,14 +100,14 @@ export function createStudioLight({ renderer, scene, camera, sun, building, boun
   if (chosen?.refine && tier.refine) Object.assign(tier.refine, chosen.refine);   // tests on a software renderer
   if (!tier.refine) return { tier: tier.name, active: false, before() {}, after() {}, pause() {}, holding: () => false, inspect: () => EMPTY, dispose() {} };
   const sky = createSky(renderer, { sun: sun.position.clone().sub(sun.target.position), size: 128, clouds: false });
-  const box = new THREE.Box3(), KEEP = { keep: STUDIO_LIGHT.keep, level: STUDIO_LIGHT.level }; let room = null, saved = null, at = null, drawn = '', cast = '', last = -1;
+  const box = new THREE.Box3(), KEEP = { keep: STUDIO_LIGHT.keep, level: STUDIO_LIGHT.level }; let room = null, saved = null, at = null, drawn = '', known = '', cast = '', last = -1;
   const lights = scene.children.filter(o => o.isHemisphereLight);
   const refiner = createRefiner({ renderer, scene, camera, sun, bounds: box, lights, tier,
     canRun: () => !night() && canRun(),
     room: () => room ? { box: litPart(room, camera.position), ...KEEP } : null, sampling: on => volume?.sampling(on) });
   const volume = createRoomVolume({ renderer, scene, sun: () => way });
   // The sun is the page's: moved or dimmed there (the sun and shadow study), it is read again here.
-  const way = new THREE.Vector3(), now = new THREE.Vector3(); let ours = null;
+  const way = new THREE.Vector3(), now = new THREE.Vector3(), eye = new THREE.Vector3(1e6); let ours = null;
   const aim = to => to.copy(sun.position).sub(sun.target.position).normalize(); aim(way);
   function follow() {
     const moved = aim(now).distanceToSquared(way) > 1e-4, dimmed = saved && sun.intensity !== ours;
@@ -152,7 +152,13 @@ export function createStudioLight({ renderer, scene, camera, sun, building, boun
       follow();
       if (night()) leave(); else enter(room ? 'room' : 'outside');
       shadows();
-      if (room) volume?.show(near.slice(0, SLOTS).map(b => ({ box: b, ...KEEP })), drawn, !walking());
+      if (night()) return;
+      // from the step outside a door the rooms behind it have their light too, the one looked into first
+      const lit = near.filter(Boolean);
+      if (!room) { camera.getWorldDirection(now).multiplyScalar(BESIDE - .5).add(camera.position); lit.sort((a, b) => a.distanceToPoint(now) - b.distanceToPoint(now)); }
+      // a view that jumped there wants it at once, as after a change in the room; a walk gathers it on the way
+      const jumped = !walking() || known !== drawn || eye.distanceTo(camera.position) > 1.5; eye.copy(camera.position); known = drawn;
+      if (lit.length) volume?.show(lit.slice(0, SLOTS).map(b => ({ box: b, ...KEEP })), drawn, jumped, !!room);
     },
     // Called after it: once the view rests, the refinement starts.
     after(moving) {

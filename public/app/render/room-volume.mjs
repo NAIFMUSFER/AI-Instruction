@@ -107,7 +107,7 @@ export function createRoomVolume({ renderer, scene, sun }) {
   const half = { type: THREE.HalfFloatType }, depth = new THREE.WebGLRenderTarget(DEPTH, DEPTH, { ...half, magFilter: THREE.NearestFilter, minFilter: THREE.NearestFilter });
   gather.uniforms.seen.value = depth.texture;
   const lampLens = new THREE.PerspectiveCamera(THREE.MathUtils.radToDeg(2 * ROOM_LAMP.angle), 1, .02, 200), skyLight = new THREE.DirectionalLight(), warm = new THREE.Color(ROOM_LAMP.color), blue = new THREE.Color();
-  const rooms = new Map(); let read = [], sampling = false;
+  const rooms = new Map(); let read = [], sampling = false, inside = true;
 
   // What stands in the room and near it, as it is drawn now: a stand-in for each piece shares its shape
   // and its place, so the page's scene and its materials are not touched.
@@ -163,7 +163,7 @@ export function createRoomVolume({ renderer, scene, sun }) {
     slots.forEach((slot, i) => {
       // The refinement of a resting view lights the room the eye stands in by itself, and has already
       // turned the even light down for the others.
-      const room = read[i], on = room?.n > 0 && !(sampling && i === 0);
+      const room = read[i], on = room?.n > 0 && !(sampling && inside && i === 0);
       slot.map.value = on ? room.target.texture : null; slot.mix.value.set(room && !sampling ? room.keep : 1, on ? 1 / room.n : 0, on ? room.shown : 0);
       if (!on) return;
       const { n, cell, wide, width, height } = room.grid;
@@ -172,9 +172,10 @@ export function createRoomVolume({ renderer, scene, sun }) {
   }
   return {
     /* list: the room the eye stands in, then those beside it ({box, keep, level}); state: a word that
-       changes when what is drawn does; whole: the first is wanted at once (the view jumped there). */
-    show(list, state, whole = true) {
-      read = list.slice(0, SLOTS).map(room => {
+       changes when what is drawn does; whole: the first is wanted at once (the view jumped there);
+       within: the eye stands in the first. */
+    show(list, state, whole = true, within = true) {
+      inside = within; read = list.slice(0, SLOTS).map(room => {
         const key = [state, ...[room.keep, room.level, ...room.box.min, ...room.box.max].map(v => v.toFixed(2))].join();
         const found = rooms.get(key) || make(room);
         rooms.delete(key); rooms.set(key, found); return found;   // the last used is the last to go
