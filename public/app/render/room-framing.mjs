@@ -131,3 +131,13 @@ export function frameRoom(room,{base=0,height=3,pieces=[],aspect=1.6,lens=50}={}
   }
   return {...best,aim,main,free,rate};
 }
+
+/* The same for a room the visitor opens by its name and then turns in: where the eye stands and what
+   it looks at, a little downward instead of the raised picture. lens is what the free part of the
+   screen shows from top to bottom. Null where nothing stands in the room to look at. */
+export function roomPlace(room,{base=0,height=3,pieces=[],aspect=1.6,lens=50}={}){
+  const[,,w,d]=room?.rect||[];if(!(w>=2.4&&d>=2.4))return null;
+  const best=frameRoom(room,{base,height,pieces,aspect,lens});if(!best?.main)return null;
+  const ux=Math.cos(best.heading),uz=Math.sin(best.heading),far=Math.min(4,Math.max(1.6,(best.aim[0]-best.x)*ux+(best.aim[1]-best.z)*uz));
+  return {position:[best.x,best.eye,best.z],target:[best.x+ux*far,best.eye+far*2*best.rise*Math.tan(rad(best.lens/2)),best.z+uz*far]};
+}

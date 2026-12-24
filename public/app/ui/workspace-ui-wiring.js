@@ -8,7 +8,7 @@ import { attachAlbumViews, streetFront } from './album-views.mjs';
 import { openPresentationBoard, boardShot, boardFurnishings, furnitureDetails } from './presentation-board.mjs';
 import { __ACS_SHARED } from '../shared-state.js';
 import { __ACS_LATE } from '../late-bindings.js';
-import { apartmentJoinery, disposeGuestJoinery, doorCasings, fitGuestCamera, guestEntrance, guestFloorWalker, guestFocus, guestKeepSight, guestPaving, guestRenderLoop, guestWalkBand, guestWalkStart, guestWalkStep, GUEST_WALK_BODY, keepGuestAboveGrade, visibleInGuestCut, warehouseDockFinish } from '../render/guest-presentation.mjs';
+import { apartmentJoinery, disposeGuestJoinery, doorCasings, fitGuestCamera, guestEntrance, guestFloorWalker, guestFocus, guestKeepSight, guestPaving, guestRenderLoop, interiorPicture, guestWalkBand, guestWalkStart, guestWalkStep, GUEST_WALK_BODY, keepGuestAboveGrade, visibleInGuestCut, warehouseDockFinish } from '../render/guest-presentation.mjs';
 import { createSurfaceTextures } from '../render/surface-textures.mjs';
 import { glbInImageOrder } from '../core/glb-order.mjs';
 import { _sMaterialName, archDoorConnectsConfirmed, archElementById, archSharedWallBetween, archSummary, compileArchitecture, compileFls, compileMep, compileStructure, flsAudit, flsEgressFacts, flsElementById, flsRenderItems, flsRuleInputs, flsSummary, mepElementById, mepInterferences, mepRenderItems, mepRuleInputs, mepSummary, mepSystemById, structElementById, structGridToWorld, structRenderItems, structRuleInputs, structSummary, suggestStructuralGrid } from '../core/disciplines.js';
@@ -33,6 +33,7 @@ import { attachVoiceInput } from './voice-input.mjs';
 import { createNorthMarker, planNorthDeg } from '../render/north-marker.mjs';
 import { nearFollows } from '../render/frame-bounds.mjs';
 import { createCinema, steadyTurn } from '../render/cinema.mjs';
+import { roomPlace } from '../render/room-framing.mjs';
 import { buildingFileName, exportFileName } from './file-names.mjs';
 import { acsReconcileCamera, acsRecoverBlackViewport } from '../generated/pbr-bridge.js';
 import { VIS_CAMERA_PRESETS, VIS_MATERIALS, VIS_MODES, VIS_STATE, VIS_THEMES, applyVisualMode, checkCoordSnapshot, clearVisualMode, compileCoordination, compileVisualScene, coordClashById, coordDebugView, coordExportSnapshot, coordFilterClashes, coordReconcile, coordRuleInputs, coordSetStatus, detectTypeJS, isIndustrialProgram, pmrem, renderer, scene, sky, statusEl, su, sun, visAiEnhancementRequest, visAssetLibrary, visCheckConsistency, visCheckRenderCurrency, visControlBuffers, visElevation, visExportScene, visFloorPlan, visFrameCamera, visGeometrySignature, visInstancingPlan, visLodPlan, visMaterial, visObjectById, visObjectsByLayer, visPresentationBlock, visRenderMetadata, visRuleInputs, visSection, visSetLayerVisible, visSnapshotRequest, visValidateAsset, visValidateScene } from '../render/scene.js';
@@ -413,6 +414,20 @@ function guestFrame(){
     if(eye){camera.position.copy(eye);orbit.update();}
   }
 }
+// A furnished room is entered where it is best seen (render/room-framing.mjs, the cinematic view's
+// own choice); a porch, a rack aisle and an empty room keep the place guestFocus gave them.
+function placeInRoom(focus,blocked){
+  const [floor,id]=String(focus.source).split('|'),level=lastBuilding?.levels?.find(l=>'F'+l?.index===floor);
+  const room=level&&lastBuilding.floors?.[level.template]?.rooms?.find(r=>r?.id===id&&Array.isArray(r.rect));
+  if(focus.approach||!room||!stagingOn||!guestStaging)return;
+  const height=Number(level.height)||Number(lastBuilding.floor_height)||3.2,base=Number.isFinite(level.elevation)?level.elevation:level.index*height;
+  const place=roomPlace(room,{base,height:Number(room.height)||height,pieces:[...guestStaging.colliders,...guestStaging.hanging||[]].filter(p=>p.floor===floor),...interiorPicture(camera,guestViewport())});
+  if(!place||blocked(place.position[0],place.position[2],floor))return;
+  focus.position.fromArray(place.position);focus.target.fromArray(place.target);
+  const way=focus.target.clone().sub(focus.position).setY(0).normalize(),[x,z,w,d]=room.rect;let seen=0;
+  for(;seen<30;seen+=.1){const px=focus.position.x+way.x*seen,pz=focus.position.z+way.z*seen;if(px<x||px>x+w||pz<z||pz>z+d||blocked(px,pz,floor))break;}
+  focus.seen=Math.round(seen*100)/100;
+}
 // guestView('interior','F1','<room id>') stands inside one named room of that storey.
 function guestView(name,floorKey,roomId){
   if(!window.ACS?.guest||!model||!['exterior','street','aerial','top','cutaway','detail','interior'].includes(name))return false;
@@ -426,6 +441,7 @@ function guestView(name,floorKey,roomId){
   const where=name==='interior'?{floor:typeof roomId==='string'&&roomId?floorKey:null,room:typeof roomId==='string'&&roomId?roomId:null,blocked,furniture}:null;
   const focus=close?guestFocus(model,lastBuilding,name,guestIsWarehouse(),where):null;
   if(close&&!focus)return false;
+  if(where&&focus&&mode!=='cinema')placeInRoom(focus,blocked);   // the cinematic view brings its own place
   // the storey being seen before this view: one cut open, or the one a room or a door is on
   const seen=floorSel!=='all'?floorSel:/(?:^|\|)(F-?\d+)\|/.exec(guestFocusTarget?.source||'')?.[1]||null;
   guestFocusTarget=focus;

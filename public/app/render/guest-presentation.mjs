@@ -247,6 +247,13 @@ export function visibleInGuestCut(name,warehouse){
   return !(warehouse&&layer==='WALL'&&((room==='envelope'&&/^w[NW]s\d+$/.test(part))||/^env[NW]\d+s\d+$/.test(part)));
 }
 
+const interiorLens=(fov,height,free)=>Math.max(fov,Math.min(100,THREE.MathUtils.radToDeg(2*Math.atan(Math.tan(THREE.MathUtils.degToRad(49/2))*height/free))));
+// What the interior view shows in the free part of the screen: its shape, and its lens from top to bottom.
+export function interiorPicture(camera,{width,height,right,top,bottom}){
+  const w=Math.max(width*.28,width-right),h=Math.max(height*.4,height-top-bottom),fov=interiorLens(camera.userData.guestBaseFov??camera.fov,height,w);
+  return {aspect:w/h,lens:THREE.MathUtils.radToDeg(2*Math.atan(Math.tan(THREE.MathUtils.degToRad(fov/2))*h/height))};
+}
+
 export function fitGuestCamera(box,mode,camera,orbit,viewport,groundY,streetEdge='N'){
   const {width,height,right,top,bottom}=viewport;
   const availableW=Math.max(width*.28,width-right),availableH=Math.max(height*.4,height-top-bottom);
@@ -254,8 +261,7 @@ export function fitGuestCamera(box,mode,camera,orbit,viewport,groundY,streetEdge
   // phones. Exterior presets restore the lens used before entering the room.
   if(mode==='interior'){
     camera.userData.guestBaseFov??=camera.fov;
-    const interiorFov=2*Math.atan(Math.tan(THREE.MathUtils.degToRad(49/2))*height/availableW);
-    camera.fov=Math.max(camera.userData.guestBaseFov,Math.min(100,THREE.MathUtils.radToDeg(interiorFov)));
+    camera.fov=interiorLens(camera.userData.guestBaseFov,height,availableW);
   }else if(camera.userData.guestBaseFov!==undefined){
     camera.fov=camera.userData.guestBaseFov;delete camera.userData.guestBaseFov;
   }
