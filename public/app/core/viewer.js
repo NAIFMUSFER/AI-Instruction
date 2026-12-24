@@ -518,6 +518,7 @@ function addBox(group, cx,cy,cz, ex,ey,ez, mat, name, shadow, tint, rotY){
   mesh.position.set(cx,cy,cz); mesh.name=name;
   if(rotY) mesh.rotation.y=rotY;
   if(shadow){mesh.castShadow=true;mesh.receiveShadow=true;}
+  else if(mat==='floor')mesh.receiveShadow=true;   // a room's own floor: what stands on it shades it
   group.add(mesh);
   return mesh;
 }
@@ -570,6 +571,7 @@ function addPrism(group,points,y0,y1,mat,name,shadow,tint){
   g.setIndex(p.idx);
   const mesh=new THREE.Mesh(g,m);mesh.name=name;
   if(shadow){mesh.castShadow=true;mesh.receiveShadow=true;}
+  else if(mat==='floor')mesh.receiveShadow=true;   // a room's own floor: what stands on it shades it
   group.add(mesh);
   return mesh;
 }

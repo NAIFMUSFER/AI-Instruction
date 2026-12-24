@@ -848,6 +848,11 @@ Object.assign(BUILD,{
 const TONES={cloth:['cloth',.3,1.1],fabric:['cloth',.3,1.1],rug:['cloth',.22,2],wood:['wood',1.1,.7],stone:['stone',1.6,0],floor:['stone',2.4,0],carton:['carton',1,.8]};
 const WEAVES=['field','calm','border','quiet','sadu'];
 const repeated=(texture,metres)=>{const t=texture.clone();t.repeat.set(1/metres,1/metres);t.needsUpdate=true;return t;};
+// Light added to the picture. Drawn straight to the screen it is added after the camera's curve; in the
+// samples of a resting view (realism.mjs createAccumulator) before it, where the same amount is lost on a
+// white ceiling: there it is lifted, so the hidden light round a ceiling looks the same moving and at rest.
+const WASH={day:.3,lift:'#include <opaque_fragment>\n#ifndef TONE_MAPPING\ngl_FragColor.rgb*=4.0;\n#endif'};
+const liftWash=shader=>{shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',WASH.lift);};
 function makeMaterials(clippingPlanes,scheme){
   const clip=clippingPlanes?{clippingPlanes,clipShadows:true}:{};
   const std=o=>new THREE.MeshStandardMaterial({vertexColors:true,metalness:0,...clip,...o});
@@ -860,9 +865,10 @@ function makeMaterials(clippingPlanes,scheme){
     carton:std({roughness:.88}),brass:std({roughness:.3,metalness:.82}),
     sheer:std({roughness:.95,transparent:true,opacity:.55,depthWrite:false,side:THREE.DoubleSide}),
     glow:new THREE.MeshBasicMaterial({vertexColors:true,...clip}),
-    wash:new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:.6,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,...clip}),
+    wash:new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:WASH.day,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,...clip}),
     pool:new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending,...clip}),
   };
+  m.wash.onBeforeCompile=liftWash;
   for(const[key,[name,metres,bump]]of Object.entries(TONES)){
     const tone=tonePattern(name);if(!tone)continue;
     m[key].map=repeated(tone.map,metres);if(bump){m[key].bumpMap=repeated(tone.bumpMap,metres);m[key].bumpScale=bump;}
@@ -1013,7 +1019,7 @@ export function createStaging(plan,{seed=1,detail=1,clippingPlanes=null,name='PQ
       night=Math.min(1,Math.max(0,+t||0));
       // glow colours are stored "off"; the material's own colour lifts them to "on"
       const k=1+night*(lightOn[0]/lightOff[0]-1)*1.2;materials.glow.color.setRGB(k,k*(1-night*.04),k*(1-night*.14));
-      materials.pool.opacity=night;pools=night>.02;materials.wash.opacity=.6+.4*night;
+      materials.pool.opacity=night;pools=night>.02;materials.wash.opacity=WASH.day+(1-WASH.day)*night;
       for(const m of glowing)m.emissiveIntensity=night*.9;
       group.traverse(o=>{if(o.isMesh&&o.userData.surface==='pool')o.visible=pools&&o.userData.shown!==false;});
       return night;

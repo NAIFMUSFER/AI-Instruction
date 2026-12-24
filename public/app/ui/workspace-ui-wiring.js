@@ -2207,7 +2207,7 @@ function wantStudioLight(){
   guestLightAsked=true;
   load().then(({createStudioLight})=>{
     guestLight=createStudioLight({renderer,scene,camera,sun,tier,building:()=>lastBuilding,bounds:()=>model?bounds:null,
-      indoors:()=>walkState.active||guestCameraMode==='interior',night:()=>!!guestNight,
+      indoors:()=>walkState.active||guestCameraMode==='interior',walking:()=>walkState.active,night:()=>!!guestNight,
       canRun:()=>guestFrames.isGuest()&&!guestContextLost&&!document.hidden&&!guestFrames.stats().pending});
     window.ACS.studioLight=guestLight.inspect;guestFrames.request();
   }).catch(error=>console.warn('ACS light skipped:',error));
