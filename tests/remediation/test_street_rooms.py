@@ -6,8 +6,11 @@ A room with its own outside door is still held when it is one of the building's 
 a corridor or the stair. No provider call.
 """
 import copy
+import sys
 import unittest
+from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import acs_residential_access as A
 
 
