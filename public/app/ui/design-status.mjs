@@ -29,8 +29,12 @@ export function readyDraft(data){
   const row=Array.isArray(data?.history)&&data.history.find(v=>v?.revision_id===data.revision_id);
   return !!row&&row.state==='DRAFT'&&!row.parent_id&&String(row.note||'').startsWith(READY_NOTE);
 }
-// A draft shown in 3D from its project's own saved plan: a ready design, or an edit with its preview.
-export const ownDraft=data=>!!data?.edit_preview||readyDraft(data);
+// A draft shown in 3D from its own saved plan (the server's draft_model): any but a full
+// design's own, which is shown from the designer's model.
+export function ownDraft(data){
+  const row=Array.isArray(data?.history)&&data.history.find(v=>v?.revision_id===data.revision_id);
+  return !!row&&row.state==='DRAFT'&&!designOrigin(data)?.direct;
+}
 
 // Owner journey 2026-11-30: back at step ٢ after a full design, the page showed the
 // quick generator's A/B/C cards and nothing said the design had finished. The latest

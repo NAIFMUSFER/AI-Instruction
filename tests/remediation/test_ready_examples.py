@@ -25,6 +25,7 @@ sys.path.insert(0, str(HERE))
 import acs_agent_designer as D  # noqa: E402
 import acs_plan_http as P  # noqa: E402
 import acs_ready_examples as R  # noqa: E402
+from acs_edit_preview import draft_model  # noqa: E402
 import acs_workspace_http as H  # noqa: E402
 import acs_workspace_service as S  # noqa: E402
 from acs_plan_review import PlanError  # noqa: E402
@@ -139,27 +140,34 @@ class OpenExample(Fixture):
         # Seen live on 24 Dec 2026: the card promised a model at once, the design opened on its 2D plan.
         rid = R.open_example(self.store, PROJECT, ACTOR, "villa")
         saved = S.workspace(self.store, PROJECT, ACTOR).get(rid)
-        shown = R.example_model(self.store, PROJECT, ACTOR, rid)
-        self.assertEqual(shown, {"revision_id": rid, "model_hash": saved.model_hash, "building": saved.model})
+        shown = draft_model(self.store, PROJECT, ACTOR, rid)
+        self.assertEqual(shown, {"revision_id": rid, "model_hash": saved.model_hash, "building": saved.model,
+                                 "changed_level": None})
         row = S.view(self.store, PROJECT, ACTOR)["history"][0]
         self.assertEqual((row["state"], row["parent_id"], row["note"].startswith(R.NOTE)), ("DRAFT", None, True),
                          "what the page knows a ready design by (ui/design-status.mjs readyDraft)")
 
-    def test_no_other_version_hands_out_its_model_before_approval(self):
+    def test_every_draft_is_shown_from_its_own_saved_model_to_its_member_alone(self):
         rid = R.open_example(self.store, PROJECT, ACTOR, "villa")
         ws = S.workspace(self.store, PROJECT, ACTOR)
         changed = copy.deepcopy(ws.get(rid).model)
-        changed["meta"]["name"] = "فيلا معدلة"
+        level = changed["levels"][0]
+        room = changed["floors"][level["template"]]["rooms"][0]
+        room["name"] = "مجلس الضيوف"
         edit = ws.propose(changed, brief=BRIEF, requirements=[], expected_head=rid, note="تعديل بالكتابة")
         self.store.save_revision(PROJECT, actor_id=ACTOR, revision=edit, expected_head=rid)
-        self.assertIn(R.META_KEY, S.workspace(self.store, PROJECT, ACTOR).get(edit.id).model["meta"])
-        for revision_id, code in ((edit.id, "EXAMPLE_MODEL_UNAVAILABLE"), ("missing", "REVISION_NOT_FOUND"),
-                                  (None, "INVALID_PLAN_COMMAND"), ("", "INVALID_PLAN_COMMAND"), (7, "INVALID_PLAN_COMMAND")):
+        shown = draft_model(self.store, PROJECT, ACTOR, edit.id)
+        self.assertEqual(shown["building"], S.workspace(self.store, PROJECT, ACTOR).get(edit.id).model)
+        shared = [l["index"] for l in changed["levels"] if l["template"] == level["template"]]
+        self.assertEqual(shown["changed_level"], shared[0] if len(shared) == 1 else None)
+        self.assertNotIn("acs_emptied_rooms", shown["building"]["meta"])
+        for revision_id, code in (("missing", "REVISION_NOT_FOUND"), (None, "INVALID_PLAN_COMMAND"),
+                                  ("", "INVALID_PLAN_COMMAND"), (7, "INVALID_PLAN_COMMAND")):
             with self.subTest(revision_id=revision_id), self.assertRaises(PlanError) as caught:
-                R.example_model(self.store, PROJECT, ACTOR, revision_id)
+                draft_model(self.store, PROJECT, ACTOR, revision_id)
             self.assertEqual(caught.exception.code, code)
         with self.assertRaises(PlanError):
-            R.example_model(self.store, PROJECT, "00000000-0000-4000-8000-0000000000ff", rid)
+            draft_model(self.store, PROJECT, "00000000-0000-4000-8000-0000000000ff", rid)
 
     def test_an_edit_of_a_ready_design_has_its_3d_preview_too(self):
         rid = R.open_example(self.store, PROJECT, ACTOR, "villa")
@@ -171,7 +179,6 @@ class OpenExample(Fixture):
         self.assertEqual(S.view(self.store, PROJECT, ACTOR)["edit_preview"]["revision_id"], edit.id)
 
     def test_errors_have_their_http_statuses(self):
-        self.assertEqual(P._error_status("EXAMPLE_MODEL_UNAVAILABLE"), 404)
         self.assertEqual(P._error_status("EXAMPLE_NOT_READY"), 404)
         self.assertEqual(P._error_status("EXAMPLE_PROJECT_NOT_EMPTY"), 409)
 
@@ -198,9 +205,10 @@ class Http(Fixture):
         self.assertEqual(status, 200, body)
         self.assertIsNotNone(body["head"])
         self.assertEqual(body["brief"], BRIEF)
-        status, shown = self.post({"action": "example_model", "revision_id": body["head"]})
-        self.assertEqual((status, shown["revision_id"]), (200, body["head"]), shown.get("error"))
-        self.assertTrue(shown["building"]["floors"])
+        for action in ("draft_model", "example_model"):   # the second: a page opened before 24 Dec 2026
+            status, shown = self.post({"action": action, "revision_id": body["head"]})
+            self.assertEqual((status, shown["revision_id"]), (200, body["head"]), shown.get("error"))
+            self.assertTrue(shown["building"]["floors"])
         status, body = self.post({"action": "open_example", "example_id": "villa"})
         self.assertEqual((status, body["error"]["code"]), (409, "EXAMPLE_PROJECT_NOT_EMPTY"))
         status, body = self.post({"action": "open_example", "example_id": "villa", "extra": 1})

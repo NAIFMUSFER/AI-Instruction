@@ -1,9 +1,11 @@
-"""Read-only fit-out of an edited draft, paired with its existing plan projection.
+"""What an edit changed in a draft's pieces, and a draft's own model for the 3D view.
 
-Only visual dimensions and labels cross this boundary. The frozen building, source
-documents, user notes and approval receipts never travel in a preview.
+The comparison (edit_preview) travels with every view of the version: names and counts only.
+The model (draft_model) is read when the member opens the 3D, and is for show: no file is
+made from it, and approval alone still makes files (acs_workspace_service.artifact).
 """
 from collections import Counter
+import copy
 import math
 import re
 
@@ -14,19 +16,6 @@ _FITOUT = re.compile(r'أثاث|اثاث|تأثيث|فرش|تجهيز|مكونا
 
 def _number(x):
     return type(x) in (int, float) and -10000 <= x <= 10000 and math.isfinite(x)
-
-
-def _visual(source, keys):
-    """Do not spread a nested dictionary or an arbitrary property into the viewer."""
-    fields = {}
-    for key in keys.split():
-        v = source.get(key)
-        if _number(v):
-            fields[key] = v
-        elif key in ('name', 'kind', 'type', 'role', 'mat', 'material', 'dir', 'edge', 'color',
-                     'wall_color', 'floor_color', 'ceiling_color') and isinstance(v, str):
-            fields[key] = v.replace('|', ' ')[:120]
-    return fields
 
 
 def _counts(model):
@@ -45,14 +34,14 @@ def _counts(model):
     return counts
 
 
-def _seating_overlap(data):
+def _seating_overlap(room):
     """Screen axis-aligned single chairs/tables in plan only. A chair may
     tuck under a table, so this is a review note, never a collision verdict."""
     def single(o):
-        return (o.get('count', 1) == 1 and not o.get('rot')
-                and o.get('w', 0) > 0 and o.get('d', 0) > 0)
+        return (isinstance(o, dict) and o.get('count', 1) == 1 and not o.get('rot')
+                and all(_number(o.get(k)) for k in ('x', 'z', 'w', 'd')) and o['w'] > 0 and o['d'] > 0)
 
-    pieces = [o for o in data.get('objects', []) if single(o)]
+    pieces = [o for o in room.get('objects') or [] if single(o)]
     tables = [o for o in pieces if o.get('kind') == 'table']
     for chair in pieces:
         if chair.get('kind') != 'chair':
@@ -95,49 +84,48 @@ def edit_preview(ws, revision, history):
                   parent_id=revision.parent_id, read_only=True, total=sum(current.values()),
                   added=added.most_common(8), removed=removed.most_common(8),
                   additions=sum(added.values()), removals=sum(removed.values()))
-    if result['total'] > _MAX or len(model['levels']) > 24:
-        return result
-    # Avoid presenting a broken or simplified version of an unsupported space.
-    # A missing layout leaves the inventory and the exact 2D plan available.
-    import acs_room_shape as shape
-    spaces = []
-    size = 0
-    for level in model['levels']:
-        for room in model['floors'][level['template']]['rooms']:
-            if shape.has_shape(room) or any(room.get(k) for k in ('docks','racks','stations','lanes')):
-                return result
-            data = _visual(room, 'role wall_h wall_t wall_color floor_color ceiling_color')
-            walls = room.get('walls')
-            if isinstance(walls, list) and all(edge in ('N','S','E','W') for edge in walls):
-                data['walls'] = list(walls)
-            elif walls in ('none','all','glass'):
-                data['walls'] = walls
-            for collection, keys in (
-                    ('doors','edge offset width height material color'), ('windows','edge offset width height sill'),
-                    ('points','type x z height'), ('objects','kind name mat color x y z w d h count pitch dir rot height'),
-                    ('furniture','name mat x z w d h')):
-                items = []
-                for obj in room.get(collection) or []:
-                    size += 1
-                    if size > 1500 or not isinstance(obj, dict) or any(k in obj for k in ('form','stair','stair_provenance')):
-                        return result
-                    item = _visual(obj, keys)
-                    if collection in _ITEMS and not all(k in item for k in ('x','z')):
-                        return result
-                    if collection == 'furniture' and any(item.get(k,0)<=0 for k in ('w','d','h')):
-                        return result
-                    if collection in ('windows','doors'):
-                        if 'width' not in item and _number(obj.get('w')):
-                            item['width'] = obj['w']
-                        if item.get('edge') not in ('N','S','E','W') or 'offset' not in item:
-                            return result
-                    items.append(item)
-                if items:
-                    data[collection] = items
-            if _seating_overlap(data):
-                result['seating_overlap'] = True
-            spaces.append([level['index'],room['id'],data])
-            if len(spaces) > 300:
-                return result
-    result.update(spaces=spaces, heights=_visual(model,'wall_h wall_t floor_height'))
+    if result['total'] <= _MAX and any(_seating_overlap(room) for _, room in _rooms(model)):
+        result['seating_overlap'] = True
     return result
+
+
+def _rooms(model, roof=True):
+    """Every room of every storey, with its storey's number; roof=False leaves the roof out."""
+    for level in model['levels']:
+        if not roof and level.get('kind') == 'roof':
+            continue
+        for room in model['floors'][level['template']]['rooms']:
+            yield level['index'], room
+
+
+def draft_model(store, project_id, actor_id, revision_id):
+    """The saved model of a version of the member's own project, for the 3D view.
+
+    Owner 2026-12-24: a ready design opens on its model at once. An edit of it, or a quick
+    draft, opened on a reduced sketch or on none (a store with racks, a room with a bay had
+    none at all), so a design looked poorer after an edit than before it. Every draft is now
+    drawn from the plan that is saved, as its approved version will be.
+
+    Two notes for the view, never saved: `changed_level`, the one storey the edit changed
+    (None when it is several, or the plot), and meta.acs_emptied_rooms, the rooms whose own
+    pieces the edit took away. The view adds no furniture of its own there: it would read as
+    an edit not done.
+    """
+    import acs_workspace_service as SERVICE
+    from acs_plan_review import PlanError
+    if not isinstance(revision_id, str) or not 0 < len(revision_id) <= 160:
+        raise PlanError("INVALID_PLAN_COMMAND", "النسخة غير محددة.")
+    ws = SERVICE.workspace(store, project_id, actor_id)
+    revision = ws.get(revision_id)
+    building, changed = copy.deepcopy(revision.model), None
+    if revision.parent_id:
+        before = {(level, room.get('id')): room for level, room in _rooms(ws.get(revision.parent_id).model, False)}
+        after = {(level, room.get('id')): room for level, room in _rooms(building, False)}
+        levels = {key[0] for key in before.keys() | after.keys() if before.get(key) != after.get(key)}
+        changed = levels.pop() if len(levels) == 1 else None
+        emptied = [f"{level}|{ident}" for (level, ident), room in after.items()
+                   if any(before.get((level, ident), {}).get(k) for k in _ITEMS) and not any(room.get(k) for k in _ITEMS)]
+        if emptied:
+            building['meta'] = dict(building.get('meta') or {}, acs_emptied_rooms=emptied)
+    return {"revision_id": revision.id, "model_hash": revision.model_hash, "building": building,
+            "changed_level": changed}

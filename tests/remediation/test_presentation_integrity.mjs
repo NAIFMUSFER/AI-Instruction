@@ -12,7 +12,7 @@ import {gradeLevel,siteBandLayout} from '../../public/app/core/site-plan.mjs';
   assert.equal(canIllustrateBoard(empty),true);
   assert.equal(canIllustrateBoard(empty,true),false);
   assert.equal(canIllustrateBoard({...empty,plan_source:{}}),false);
-  for(const meta of [{acs_plan_source:true},{acs_edit_preview:true},{plan_source:{}}]){
+  for(const meta of [{acs_plan_source:true},{acs_emptied_rooms:['0|a']},{plan_source:{}}]){
     assert.equal(canIllustrateBoard({...empty,meta}),false);
   }
   for(const key of ['objects','racks','furniture','furnishings','stations','equipment','fixtures','furnished']){

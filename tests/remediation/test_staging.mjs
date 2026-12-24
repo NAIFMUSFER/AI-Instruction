@@ -76,6 +76,13 @@ assert.equal(byId.given.items.filter(i=>i.kind==='sofa').length,1,'a furnished r
 assert.ok(byId.given.items.find(i=>i.kind==='sofa').given);
 const older=stageRoom({...roomsOfModel(HOME).find(r=>r.roomId==='living'),furnished:true},{buildingType:'residential'});
 assert.ok(older.items.length&&older.items.every(i=>i.soft&&(i.ceiling||i.wall||i.finish)),'a room furnished the older way gets finishes, lights and curtains only');
+// a draft's room whose own pieces a written edit took out stays empty, on that storey alone (owner 2026-12-24)
+{
+  const only=id=>stageRoom(roomsOfModel({...HOME,meta:{...HOME.meta,acs_emptied_rooms:['0|living']}}).find(r=>r.roomId===id),{buildingType:'residential'}).items;
+  assert.ok(only('living').length&&only('living').every(i=>i.soft&&(i.ceiling||i.wall||i.finish)),'finishes, lights and curtains, no display furniture');
+  assert.ok(only('given').some(i=>i.kind==='sofa'),'the other rooms are as they were');
+  assert.equal(roomsOfModel({...HOME,meta:{...HOME.meta,acs_emptied_rooms:['1|living']}}).find(r=>r.roomId==='living').furnished,roomsOfModel(HOME).find(r=>r.roomId==='living').furnished);
+}
 
 // geometry of the plan: inside the room, clear of the doors, no two solid pieces in one place
 const quarter=i=>Math.abs(Math.sin(i.rot||0))>.7,square=i=>Math.abs(Math.sin(2*(i.rot||0)))<1e-6;
