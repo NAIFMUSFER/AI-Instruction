@@ -305,8 +305,24 @@ async function examples(page,width){
  assert.ok((await doubtLines()).some(t=>t.includes('الارتدادات')),(await doubtLines()).join(' | '));
  await page.locator('#cwConfirmGenerate').click();
  await statusHas(page,'لم يبدأ التصميم ولم يُحتسب عليك شيء');
+ assert.ok(sent?.as_written.length===1&&sent.as_written[0].includes('الارتدادات'),'what he was shown, word for word');
+ assert.equal(sent.brief,'فيلا دورين على أرض 10 × 12 م، الارتداد الأمامي 6 م والخلفي 6 م والجانبي 2 م');
+ if(await page.locator('#cwToastClose').isVisible())await page.locator('#cwToastClose').click();
+ // A number typed in a field that differs from his words goes with them: nothing he gave is dropped.
+ sent=null;
+ await page.locator('#cwQuickToggle').click();
+ await page.locator('#cwBrief').fill('فيلا دورين فيها 4 غرف نوم على أرض 20 × 30 م');
+ await page.locator('#cwLevels').fill('3');
+ await page.locator('#cwDesignFull').click();
+ await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
+ assert.ok((await doubtLines()).some(t=>t.includes('عدد الأدوار')&&t.includes('3')),(await doubtLines()).join(' | '));
+ await Promise.all([page.waitForResponse(r=>r.request().method()==='POST'&&r.request().postDataJSON()?.action==='design'),page.locator('#cwConfirmGenerate').click()]);
+ await statusHas(page,'لم يبدأ التصميم ولم يُحتسب عليك شيء');
+ assert.ok(sent?.brief.startsWith('فيلا دورين فيها 4 غرف نوم على أرض 20 × 30 م')&&sent.brief.includes('عدد الأدوار: 3'),sent?.brief);
+ assert.ok(sent.as_written.some(t=>t.includes('عدد الأدوار')));
+ await page.locator('#cwLevels').fill('');
+ await page.locator('#cwQuickToggle').click();
  await page.unroute('**/workspace',refuseStart);
- assert.equal(sent?.as_written,true);assert.ok(sent.brief.startsWith('فيلا دورين على أرض 10 × 12 م'),sent.brief);
  assert.equal((await sessions()).length,before,'nothing is sent');
  if(await page.locator('#cwToastClose').isVisible())await page.locator('#cwToastClose').click();
  await page.locator('#cwBrief').fill('ب'.repeat(20001));
@@ -414,7 +430,7 @@ async function journey(page,width,actions){
  assert.equal(await page.locator('#cwPaidConfirmHeldLead').textContent(),'سنراجع التصميم على ما قرأناه في وصفك، فإن خالفه لن يُعتمد حتى يُصحَّح أو تغيّر طلبك:');
  // A2 (2026-12-10): «مجلس رجال» is read as the space it names, and held too.
  assert.deepEqual(await page.locator('#cwPaidConfirmList li').allTextContents(),['أبعاد الأرض: 20 × 30 م','عدد غرف النوم: 4','مصعد: موجود','مجلس الرجال: موجود']);
- assert.equal(await page.locator('#cwPaidConfirmMore').textContent(),'وبقية ما في وصفك يصل إلى المصمم كما كتبته، ولا يُراجَع التصميم عليه آليًا.');
+ assert.equal(await page.locator('#cwPaidConfirmMore').textContent(),'وبقية ما في وصفك يصل إلى المصمم كما كتبته، ثم يقارن الذكاء الاصطناعي التصميم بوصفك كله إن تيسّر، ويعرض لك النتيجة بندًا بندًا.');
  assert.doesNotMatch(await page.locator('#cwPaidConfirmHeld').textContent(),/[A-Za-z٠-٩]/,'plain Arabic, one digit style');
  await page.locator('#cwCancelGenerate').click();
  await statusHas(page,'لم يبدأ التصميم. وصفك محفوظ في هذا المتصفح فقط، ولا يُحفظ في حسابك قبل أن يبدأ التصميم.');
@@ -431,7 +447,7 @@ async function journey(page,width,actions){
  await page.locator('#cwDesignFull').click();
  await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
  assert.ok(!(await page.locator('#cwPaidConfirmList li').allTextContents()).some(t=>t.includes('دائرية')||t.includes('جملون')),'not among what must be met');
- assert.equal(await page.locator('#cwPaidConfirmMore').textContent(),'وبقية ما في وصفك يصل إلى المصمم كما كتبته، ولا يُراجَع التصميم عليه آليًا.');
+ assert.equal(await page.locator('#cwPaidConfirmMore').textContent(),'وبقية ما في وصفك يصل إلى المصمم كما كتبته، ثم يقارن الذكاء الاصطناعي التصميم بوصفك كله إن تيسّر، ويعرض لك النتيجة بندًا بندًا.');
  assert.equal(await page.locator('#cwPaidConfirmNotDoneLead').textContent(),'في طلبك ما لا نرسمه بعد (2)، وننفّذ الباقي. لا يمنعك هذا من اعتماد التصميم، ويمكنك تعديل طلبك قبل البدء:');
  assert.deepEqual(await page.locator('#cwPaidConfirmNotDoneList li').allTextContents(),
   ['«صالة دائرية»: يُرسم بجدار خارجي منحني — الغرفة الدائرية بالكامل غير مدعومة بعد',

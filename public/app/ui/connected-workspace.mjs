@@ -12,7 +12,7 @@ import {attachPhotoreal,createRenderGallery} from './photoreal.mjs';
 import {designerFileName,exportFileName,fileWord,projectName,savedFileName} from './file-names.mjs';
 import {EXIT_WORDS,PLAN_MIN_VIEW_M,STAIR_ROW,STAIR_WALK_DRAWN,arabicDigits,clearLabelSpot,designImageName,exitLabelAt,findingPlace,floorLabel,imageRank,isEngineerFile,paintOrder,panView,planFitView,placedTitles,planRoomName,roleName,roofName,roomLabelLayout,stairLinks,stairText,requirementPlace,stairWalkReason,stairsDrawn,storeyFacts,wholePlotView,zoomView} from '../core/plan-labels.mjs';
 import {requirementLabel} from '../core/brief-program.mjs';
-import {designHeld,fillDoubts} from './design-start.mjs';
+import {designHeld,fillDoubts,sentBrief} from './design-start.mjs';
 import {sizeLabel} from '../core/room-dimensions.mjs';
 import {svgPath} from '../core/room-shape.mjs';
 import {ambiguousTarget} from '../core/chat-target.mjs';
@@ -1570,7 +1570,7 @@ function confirmPaid(text,go,title='بدء توليد بالذكاء الاصط�
   for(const item of held?.items||[])el('li',item,list);
   list.hidden=!list.children.length;$('cwPaidConfirmMore').textContent=held?.more||'';
   const lines=fillNotDone($('cwPaidConfirmNotDone'),$('cwPaidConfirmNotDoneLead'),$('cwPaidConfirmNotDoneList'),notDone,notDoneLead),doubts=held?.doubts||[];
-  fillDoubts($('cwPaidConfirmDoubts'),doubts,$('cwConfirmGenerate'),$('cwEditRequest'));$('cwEditRequest').hidden=!lines.length&&!doubts.length;
+  fillDoubts($('cwPaidConfirmDoubts'),held,$('cwConfirmGenerate'),$('cwEditRequest'));$('cwEditRequest').hidden=!lines.length&&!doubts.length;
   if(typeof dialog.showModal!=='function')return Promise.resolve(window.confirm(doubts.length?[...doubts,text].join('\n'):lines.length?text+'\n'+notDoneLead(lines.length,notDone.some(i=>i?.unread))+'\n'+lines.join('\n'):text));
   return new Promise(resolve=>{dialog.returnValue='';dialog.addEventListener('close',()=>{if(dialog.returnValue==='edit')editRequest();resolve(dialog.returnValue==='go');},{once:true});dialog.showModal();$('cwCancelGenerate').focus({preventScroll:true});dialog.scrollTop=0;});
 }
@@ -1700,7 +1700,7 @@ async function designFull(){
   // Review 2026-11-30 (#1): the plot and floors the client stated travel with the design,
   // and the review holds the design to them. The step ١ fields count only when shown.
   const shown=!root.classList.contains('cw-designer-first')||root.classList.contains('cw-quick-open');
-  const stated=briefEditor.stated(brief||(uploaded?PLAN_BRIEF:''),shown,doubts),sent=stated.requirements.length?stated.brief:brief;
+  const words=brief||(uploaded?PLAN_BRIEF:''),stated=briefEditor.stated(words,shown,doubts),sent=sentBrief(stated,words,brief);
   // A drawing sent without a description: the drawing is the request, nothing to list.
   const holds=brief||stated.requirements.length?await designHeld(api,sent,stated.requirements,source,doubts):null;
   const go=uploaded?confirmPaid(designConfirmation(state,BRIEF_TO_PROVIDER,PLAN_TO_PROVIDER),'ابدأ التصميم من مخططي','تصميم كامل من مخططك المرفوع؟',holds)
@@ -1712,7 +1712,7 @@ async function designFull(){
   }
   if(current()!==atStart||pendingJob)throw new Error('تغيّر المشروع أو الوصف. لم يبدأ التصميم. راجع آخر نسخة ثم أكّد من جديد.');
   const body={action:'design',job_id:crypto.randomUUID(),brief:sent,expected_head:state?.head||null,confirmed:true,...source,
-    ...(typePick.chosen()?{building_type:typePick.chosen()}:{}),...(holds?.doubts.length?{as_written:true}:{}),
+    ...(typePick.chosen()?{building_type:typePick.chosen()}:{}),...(holds?.said.length?{as_written:holds.said}:{}),
     ...(stated.requirements.length?{requirements:stated.requirements}:{})};
   beginJob(body.job_id,null,false,true);
   setBusy(true);$('cwRecoverJob').hidden=false;status('جارٍ بدء التصميم الكامل وحفظ رقم المهمة…');revealProgress();

@@ -509,34 +509,68 @@ def design_command(command):
         raise PlanError("STALE_REVISION", "معرّف النسخة غير صالح.")
     if "requirements" in out:
         out["requirements"] = stated_requirements(out["requirements"], brief, doubts)
+    stated = out.get("requirements") or []
     if out.get("source_id") is None:     # FB-08: what the confirmation said, held at the start too
-        stated = out.get("requirements") or []
         before_design(brief, D.requirements_for(None, stated, brief), stated, doubts=doubts)
     if doubts is not None:
-        out["doubts"] = [text for _, text in doubts]
+        out["doubts"] = accepted_doubts(out.pop("as_written"), doubts, D.requirements_for(None, stated, brief))
     return out
 
 
-def written_doubts(command):
+def written_doubts(command, listing=False):
     """An empty list when the owner chose, after reading what ACS doubted in his description,
     to start on it as he wrote it (``as_written``), else None. Owner 2026-12-24: «المفروض
     الذكاء يفهم الطلب ويحلل وينفذ». A word rule may misread a sentence, so what it finds
     before a design is said once and no longer ends the matter: the designer is told of each
     doubt, settles it from the whole description and writes how he read it
-    (acs_brief_frame.as_written). The review still holds the design to every size he stated."""
+    (acs_brief_frame.as_written). The review still holds the design to every size he stated.
+
+    A start sends the doubts he was shown, word for word; the free listing (``listing``,
+    held_rows) sends True, as nothing was shown yet."""
     if "as_written" not in command:
         return None
-    if command["as_written"] is not True:
+    shown = command["as_written"]
+    if shown is not True if listing else not (
+            isinstance(shown, list) and 1 <= len(shown) <= DOUBTS_SHOWN
+            and all(isinstance(t, str) and t.strip() and len(t) <= 2000 for t in shown)):
         raise PlanError("INVALID_PLAN_COMMAND", "الطلب يحتوي حقولاً غير مدعومة.")
     return []
+
+
+DOUBTS_SHOWN = 40
+_PLOT_AND_STOREYS = ("site_width_m", "site_depth_m", "level_count", "stated_plot_m", "stated_plot_area_m2")
+
+
+def accepted_doubts(shown, found, read):
+    """What the designer is told of a start on the description as written: {"said": the doubts
+    the owner read, the page's own and the server's, "held": the land and storeys the review
+    will hold the design to, as his confirmation listed them}. His yes covers what he was
+    shown: a doubt found here that he was not (the free listing did not answer) refuses the
+    start in its own words, before any job or paid call."""
+    for code, text in found:
+        if text not in shown:
+            raise PlanError(code, text)
+    from acs_workspace_service import DESIGNED_METRICS
+    held = []
+    for row in read:
+        if row.get("metric") in STATED_METRICS and not row.get("shown"):
+            held.append("%s: %g%s" % (DESIGNED_METRICS[row["metric"]], row["expected"],
+                                      "" if row["metric"] == "level_count" else " م"))
+        elif row.get("metric") in _PLOT_AND_STOREYS and row.get("label") and row.get("shown"):
+            held.append("%s: %s" % (row["label"], row["shown"]))
+    return {"said": [_NOT_STARTED.sub("", t).strip() for t in dict.fromkeys(shown)],
+            "held": list(dict.fromkeys(held))}
 
 
 def _doubted(doubts, code, text):
     """A doubt about the description: refused, or kept in ``doubts`` for the designer."""
     if doubts is None:
         raise PlanError(code, text)
-    # «لم يبدأ التصميم …» ends every refusal; the design starts here.
-    doubts.append((code, re.sub(r"\s*لم يبدأ التصميم ولم يُحتسب[^.]*\.\s*$", "", text)))
+    doubts.append((code, text))
+
+
+# «لم يبدأ التصميم …» ends every refusal; the design starts here.
+_NOT_STARTED = re.compile(r"\s*لم يبدأ التصميم ولم يُحتسب[^.]*\.\s*$")
 
 
 def chosen_type(out):
@@ -580,7 +614,7 @@ def held_rows(command, doubts=None):
     import acs_brief_check as BC
     from acs_workspace_service import checked_command, DESIGNED_METRICS
     out = checked_command(command, {"brief", "requirements", "source_id", "quick", "as_written"})
-    if written_doubts(out) is None:
+    if written_doubts(out, listing=True) is None:
         doubts = None
     elif doubts is None:
         doubts = []

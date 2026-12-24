@@ -221,9 +221,10 @@ class Design(unittest.IsolatedAsyncioTestCase):
         doubted = "فيلا"
         status, body = await self.design(brief=doubted)
         self.assertEqual(body["error"]["code"], "BRIEF_NEEDS_DETAILS")
+        shown = [body["error"]["message"]]          # what the page shows and sends back, word for word
         with patch.object(OD, "request", wraps=OD.request) as request:
-            row = await self.run_job(OA.Unavailable("http_429"), brief=doubted, as_written=True)
-        self.assertEqual(row["resume_command"]["as_written"], True)
+            row = await self.run_job(OA.Unavailable("http_429"), brief=doubted, as_written=shown)
+        self.assertEqual(len(row["resume_command"]["doubts"]["said"]), 1)
         self.assertEqual(request.call_args.args[3], row["resume_command"]["doubts"])
         prompt = OD.request(doubted, None, None, row["resume_command"]["doubts"])["input"]
         self.assertIn("<doubts>", str(prompt))
@@ -234,8 +235,13 @@ class Design(unittest.IsolatedAsyncioTestCase):
         self.assertIn("<doubts>", session["initial_events"][0]["description"])
 
     async def test_a_doubted_description_starts_the_managed_designer_too(self):
+        _, body = await self.design(brief="فيلا")
+        shown = [body["error"]["message"]]
         with self.route("anthropic"), patch.object(OA, "enabled", return_value=True):
-            status, body = await self.design(brief="فيلا", as_written=True)
+            status, body = await self.design(brief="فيلا", as_written=["سؤال آخر"])
+            self.assertEqual((status, body["error"]["message"]), (400, shown[0]), "not what he was shown")
+            self.assertFalse(self.api.posted("/v1/sessions"))
+            status, body = await self.design(brief="فيلا", as_written=shown)
         self.assertEqual(status, 202, body)
         session, = self.api.posted("/v1/sessions")
         self.assertIn("كم عدد الأدوار؟", session["initial_events"][0]["description"])

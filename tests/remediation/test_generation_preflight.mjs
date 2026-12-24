@@ -235,7 +235,7 @@ await check('a refused designer start says nothing ran and nothing was counted',
   assert.ok(source.includes("refusedGeneration(e,'التصميم',' لم يبدأ التصميم ولم يُحتسب عليك شيء'+keptHere(brief))"), 'the designer start has its own outcome');
   assert.ok(source.includes("const keptHere=brief=>brief?'، و'+BRIEF_KEPT_HERE:'.';"), 'the description line is said only when there is a description');
   assert.ok(source.includes("const BRIEF_KEPT_HERE='وصفك محفوظ في هذا المتصفح فقط، ولا يُحفظ في حسابك قبل أن يبدأ التصميم.';"));
-  assert.ok(source.includes("status('لم يبدأ التصميم. '+BRIEF_KEPT_HERE)")&&source.includes("status('لم يبدأ التصميم. مخططك المرفوع محفوظ في مشروعك'+keptHere(brief))"), '«ليس الآن» says where the description is kept');
+  assert.ok(source.includes("status('لم يبدأ التصميم. '+(uploaded?'مخططك المرفوع محفوظ في مشروعك'+keptHere(brief):BRIEF_KEPT_HERE))"), '«ليس الآن» says where the description is kept');
   assert.ok(!/وصفك محفوظ كما هو|ووصفك محفوظان كما هما/.test(source), 'no line claims the description is saved as is');
   const {t, context} = setup();
   const message = 'التصميم الكامل متوقف مؤقتًا لسبب تشغيلي من جهتنا، وقد أُبلغ فريق ACS. حاول لاحقًا.';
