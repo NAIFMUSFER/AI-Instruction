@@ -1258,22 +1258,46 @@ STAGERS.hall_cold=HALLS.hall_storage;for(const k of Object.keys(HALLS))STAGERS[k
 const GIVEN_KIND={sofa:'sofa',armchair:'armchair',bed:'bed',bed_single:'bed',table:'table',dining:'dining_table',desk:'desk',chair:'chair',
   wardrobe:'wardrobe',cabinet:'cabinet',fridge:'fridge',oven:'oven',washer:'washer',sink:'sink_unit',toilet:'wc',bath:'bathtub',counter:'counter',
   tv:'tv_stand',rug:'rug',shelf:'shelving',plant:'plant',planter:'planter'};
+// Pieces a design names that neither the studio nor the approved file has a shape for: both draw a
+// plain box at the size the design gives. Drawn here only when it gives all three sizes.
+const BOXED_KIND={coffee_table:'coffee',game_table:'table',side_table:'nightstand',bedside:'nightstand',nightstand:'nightstand',sideboard:'sideboard',console:'console',
+  washing_machine:'washer',dryer:'washer',refrigerator:'fridge',stove:'oven',cooker:'oven',shower:'shower'};
 const GIVEN_DEFAULT={sofa:[2.2,.9,.8],armchair:[.9,.85,.8],bed:[1.9,2.1,.55],bed_single:[1.05,2.05,.5],table:[1.6,.9,.75],dining:[2.2,1.1,.76],desk:[1.5,.75,.75],
   chair:[.48,.5,.9],wardrobe:[2,.6,2.3],cabinet:[1.2,.55,.9],fridge:[.75,.7,1.85],oven:[.6,.6,.9],washer:[.6,.6,.85],sink:[.6,.5,.9],toilet:[.4,.7,.8],
   bath:[1.7,.75,.55],counter:[2.4,.65,.9],tv:[1.3,.08,.75],rug:[2.4,1.6,.02],shelf:[1,.4,2],plant:[.6,.6,1.2],planter:[1.6,.6,.55]};
-export function givenKind(object){const k=String(object?.kind||'').trim().toLowerCase();return Object.hasOwn(GIVEN_KIND,k)?k:null;}
+export function givenKind(object){
+  const k=String(object?.kind||'').trim().toLowerCase();
+  if(+object?.y>.05)return null;   // a piece on a wall or a shelf stays as the model draws it
+  if(Object.hasOwn(GIVEN_KIND,k))return k;
+  return Object.hasOwn(BOXED_KIND,k)&&[object.w,object.d,object.h].every(v=>+v>0)?k:null;
+}
+// A shower of the design's own: glass round it in its nearest corner, open on the side with more
+// floor before it (the same walls and entry as showerOptions gives the ones placed here).
+function showerIn(room,x,z,w,d,rot){
+  if(Math.abs(Math.sin(rot))>.7)[w,d]=[d,w];
+  const walls=[z<room.d/2?'N':'S',x<room.w/2?'W':'E'];
+  return{w,d,h:2,rot:0,walls,entry:walls[room.d-d>room.w-w?0:1]};
+}
+// The model's own pieces that are drawn here, each once for every copy: its kind, place and size.
+function*piecesOf(objects,w0,d0){
+  for(const [at,o] of (objects||[]).entries()){
+    const key=givenKind(o);if(!key)continue;
+    const def=GIVEN_DEFAULT[key]||[],w=+o.w||def[0],d=+o.d||def[1],h=+o.h||def[2],rot=-(+o.rot||0)*Math.PI/180,count=Math.min(Math.max(1,Math.floor(+o.count||1)),40),pitch=+o.pitch||1.2;
+    for(let i=0;i<count;i++)yield{key,o,n:at*1000+i,x:(o.x!=null?+o.x:w0/2)+(o.dir==='z'?0:pitch*i),z:(o.z!=null?+o.z:d0/2)+(o.dir==='z'?pitch*i:0),w,d,h,rot};
+  }
+}
+// The same pieces as the model's own drawing holds them, which they stand in for: the name it gives
+// each (core/viewer.js buildObject, acs_compiler.py build_object) and its place in the room.
+export function givenNames(level,roomId,objects,w=0,d=0){
+  return new Map([...piecesOf(objects,w,d)].map(i=>[`OBJ|F${level}|${roomId||'room'}|${i.o.name||(Object.hasOwn(GIVEN_KIND,i.key)?i.key:'box')}${i.n}`,footprint(i)]));
+}
 function given(p,room){
   let n=0;
-  for(const o of room.objects||[]){
-    const key=givenKind(o);if(!key)continue;
-    const def=GIVEN_DEFAULT[key],w=+o.w||def[0],d=+o.d||def[1],h=+o.h||def[2],rot=-(+o.rot||0)*Math.PI/180,count=Math.min(Math.max(1,Math.floor(+o.count||1)),40),pitch=+o.pitch||1.2;
-    for(let i=0;i<count;i++){
-      const x=(o.x!=null?+o.x:room.w/2)+(o.dir==='z'?0:pitch*i),z=(o.z!=null?+o.z:room.d/2)+(o.dir==='z'?pitch*i:0);
-      if(![x,z,w,d,h].every(Number.isFinite))continue;
-      const kind=key==='table'&&h<.56?'coffee':GIVEN_KIND[key];
-      p.items.push({kind,x,z,w,d,h,rot,given:true,single:key==='bed_single',soft:key==='rug'});
-      if(key!=='rug')p.solid.push([...footprint({x,z,w,d,rot}),h]);n++;
-    }
+  for(const {key,x,z,w,d,h,rot} of piecesOf(room.objects,room.w,room.d)){
+    if(![x,z,w,d,h].every(Number.isFinite))continue;
+    const kind=key==='table'&&h<.56?'coffee':GIVEN_KIND[key]||BOXED_KIND[key];
+    p.items.push({kind,x,z,w,d,h,rot,given:true,single:key==='bed_single',soft:key==='rug',...(kind==='shower'?showerIn(room,x,z,w,d,rot):{})});
+    if(key!=='rug')p.solid.push([...footprint({x,z,w,d,rot}),h]);n++;
   }
   return n;
 }
@@ -1285,7 +1309,7 @@ const LIGHT_SPACING={corridor:2.4,dining:2.6,parking:5,prayer:3,restaurant:2.6,c
 // A design gives a piece its place and size and seldom says which way it faces: its cupboards came
 // out with their doors to the wall, its chairs with their backs to the table (owner, 2026-12-24).
 // Each piece keeps its place and its outline; only its front is turned to where it is used from.
-const CASES=new Set(['cabinet','counter','wardrobe','fridge','oven','washer','sink_unit','shelving','tv_stand']);
+const CASES=new Set(['cabinet','counter','wardrobe','fridge','oven','washer','sink_unit','shelving','tv_stand','sideboard','console','nightstand']);
 const quarterOf=rot=>Math.abs(Math.sin(2*rot))<.02;
 const bothWays=(i,rot)=>{const q=Math.abs(Math.sin(rot-i.rot))>.5;if(q)[i.w,i.d]=[i.d,i.w];i.rot=rot;};
 // How far each side of a piece stands from the wall beyond it.
@@ -1300,6 +1324,11 @@ function settle(p){
       const box=footprint(i),wide={N:box[2]-box[0],W:box[3]-box[1]};wide.S=wide.N;wide.E=wide.W;
       const now=EDGE_OF(i.rot),cost=e=>Math.min(Math.max(gap[e],0),1.5)+(wide[e]<(e==='N'||e==='S'?wide.W:wide.N)*.85?.9:0)+(gap[OPPOSITE[e]]<.45?3:0)-(e===now?.06:0);
       bothWays(i,ROT[EDGES.slice().sort((a,b)=>cost(a)-cost(b))[0]]);
+    }else if(i.kind==='wc'){
+      // its cistern to the wall it stands against, its length out from it
+      const box=footprint(i),out={N:box[3]-box[1],W:box[2]-box[0]};out.S=out.N;out.E=out.W;
+      const now=EDGE_OF(i.rot),cost=e=>Math.max(gap[e],0)+(out[e]<(e==='N'||e==='S'?out.W:out.N)*.85?.9:0)-(e===now?.06:0);
+      bothWays(i,ROT[EDGES.slice().sort((a,b)=>cost(a)-cost(b))[0]]);
     }else if(i.kind==='bed'){
       // the head to the wall when it is the foot that stands against one
       const head=EDGE_OF(i.rot);if(gap[OPPOSITE[head]]<.35&&gap[head]>.8)i.rot=ROT[OPPOSITE[head]];
@@ -1309,6 +1338,15 @@ function settle(p){
       if(table?away(i,nearestOf(table,i)):i.kind!=='chair'&&gap[OPPOSITE[back]]<.45&&gap[back]>gap[OPPOSITE[back]]+.5)i.rot=ROT[OPPOSITE[back]];
     }
     const e=EDGE_OF(i.rot);if(gapsOf(p,i)[e]<.4)i.edge=e;   // it stands against this wall
+  }
+}
+// A bathroom's own sink is a washbasin, not a kitchen's; its mirror hangs on the wall behind it, and
+// is left out before a window or where no wall is near.
+function basinsOf(p){
+  for(const i of p.items)if(i.given&&i.kind==='sink_unit'){
+    const e=i.edge,u=e==='N'||e==='S'?i.x:i.z;
+    Object.assign(i,{kind:'vanity',h:.96,bowls:i.w>=1.5?2:1,towels:i.w>=.8,back:e?Math.max(0,gapsOf(p,i)[e]):0,
+      bare:!e||p.windows(e).some(o=>o.b>u-i.w/2&&o.a<u+i.w/2)});
   }
 }
 // The point of a table a seat looks at: straight across its edge, not its middle.
@@ -1393,6 +1431,7 @@ export function stageRoom(room,{buildingType='',lightsOnly=false,singles=null}={
   const hall=kind.startsWith('hall_');
   if(hall)hallObstacles(p,room);
   const had=given(p,room);if(had&&!hall)settle(p);
+  if(had&&['bathroom','wc_room','washroom'].includes(kind))basinsOf(p);
   const o={kind,room,singles,type:buildingType,homelike:isHomelike(buildingType)};
   let mode;
   if(had&&lightsOnly){

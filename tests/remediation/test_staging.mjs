@@ -2,7 +2,7 @@
 // builder draws for it. Pure Node: no browser, no network, a model written here.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {Plan,footprint,STAGING_PLAN_VERSION,stageBuilding,stageRoom,spaceKind,isIndustrial,givenKind,roomsOfModel} from '../../public/app/render/staging-plan.mjs';
+import {Plan,footprint,givenNames,STAGING_PLAN_VERSION,stageBuilding,stageRoom,spaceKind,isIndustrial,givenKind,roomsOfModel} from '../../public/app/render/staging-plan.mjs';
 import {STAGING_VERSION,createStaging} from '../../public/app/render/staging.mjs';
 
 const door=(edge,offset,width=.9)=>({edge,offset,width});
@@ -71,6 +71,25 @@ assert.equal((byId.balcony.items||[]).some(i=>i.ceiling||i.kind==='floor'),false
 
 // what the design already holds stays the design's
 assert.equal(givenKind({kind:'sofa'}),'sofa');assert.equal(givenKind({kind:'box'}),null,'a canopy slat is not furniture');
+// pieces with no shape of their own in the model (a plain box there) are drawn when their size is
+// given; one on a wall stays as the model draws it (owner 2026-12-24)
+assert.equal(givenKind({kind:'washing_machine',w:.65,d:.65,h:.9}),'washing_machine');assert.equal(givenKind({kind:'coffee_table'}),null,'a box of no stated size is not guessed at');
+assert.equal(givenKind({kind:'cabinet',w:1,d:.35,h:.7,y:1.4}),null,'a wall cupboard stays where it hangs');
+{
+  const dress=(role,w,d,objects,extra={})=>stageRoom({role,w,d,h:3,doors:[{edge:'S',offset:w/2,width:.9}],windows:[],objects,...extra},{buildingType:'villa'}).items.filter(i=>i.given&&!i.ceiling);
+  // the name the model's own drawing gives each piece, and its place: the drawing it stands in for
+  const names=givenNames(-1,'laundry',[{kind:'washing_machine',x:.5,z:.5,w:.6,d:.6,h:.9},{kind:'box',x:2,z:1},{kind:'chair',name:'كرسي',x:1,z:2,w:.5,d:.5,h:.9,count:2,pitch:.8},{kind:'sink',x:2.5,z:.5,w:.8,d:.6,h:.9}],3,3);
+  assert.deepEqual([...names.keys()],['OBJ|F-1|laundry|box0','OBJ|F-1|laundry|كرسي2000','OBJ|F-1|laundry|كرسي2001','OBJ|F-1|laundry|sink3000']);
+  assert.deepEqual(names.get('OBJ|F-1|laundry|كرسي2001').map(v=>+v.toFixed(2)),[1.55,1.75,2.05,2.25]);
+  const bath=dress('bathroom',2.7,2.1,[{kind:'shower',x:.6,z:.6,w:1.1,d:.9,h:2.1},{kind:'sink',x:2.2,z:.4,w:.8,d:.5,h:.85},{kind:'toilet',x:.5,z:1.6,w:.7,d:.42,h:.8}]);
+  const shower=bath.find(i=>i.kind==='shower'),basin=bath.find(i=>i.kind==='vanity'),wc=bath.find(i=>i.kind==='wc');
+  assert.ok(shower&&shower.w===1.1&&shower.d===.9&&shower.walls.join('')==='NW'&&shower.entry==='W','a shower keeps its size, stands in its corner and opens to the wider floor');
+  assert.ok(basin&&basin.edge==='N'&&!basin.bare,'a bathroom\'s sink is a washbasin with its mirror on the wall');
+  assert.ok(wc&&wc.edge==='W'&&wc.w===.42&&wc.d===.7,'a WC\'s cistern stands to its wall');
+  assert.deepEqual(footprint(wc).map(v=>+v.toFixed(2)),[.15,1.39,.85,1.81],'and its place on the floor does not change');
+  assert.ok(dress('bathroom',2.7,2.1,[{kind:'sink',x:2.2,z:.4,w:.8,d:.5,h:.85}],{windows:[{edge:'N',offset:2.2,width:.8,sill:1.2,height:.6}]})[0].bare,'no mirror before a window');
+  assert.ok(dress('kitchen',4,3,[{kind:'sink',x:1,z:.4,w:.8,d:.6,h:.9}]).some(i=>i.kind==='sink_unit'),'a kitchen keeps its sink');
+}
 assert.ok(byId.given.given,'the furnished room is known as furnished');
 assert.equal(byId.given.items.filter(i=>i.kind==='sofa').length,1,'a furnished room keeps its own sofa and gets no second one');
 assert.ok(byId.given.items.find(i=>i.kind==='sofa').given);

@@ -14,7 +14,8 @@
 //  - each takes the studio's material for its kind (the shared material cache, its textures,
 //    coordinates in metres), not the file's own;
 //  - its layers and storeys are registered, the plot is on no storey, the studio's joinery stands
-//    beside the doors, the furnished rooms hide and replace nothing approved;
+//    beside the doors, the furnished rooms draw the design's own pieces in detail in the place of the
+//    file's plain ones, which come back with the furniture off, and hide nothing else approved;
 //  - the tour's room names and the room card read the version's own model;
 //  - no page error and no console error; desktop and phone screenshots.
 const assert=require('node:assert/strict');
@@ -27,7 +28,7 @@ const ORIGIN='https://acs-studio-approved.test';
 const output=process.env.ACS_STUDIO_APPROVED_OUTPUT?path.resolve(process.env.ACS_STUDIO_APPROVED_OUTPUT):fs.mkdtempSync(path.join(os.tmpdir(),'acs-studio-approved-'));
 fs.mkdirSync(output,{recursive:true});
 const fixtureDir=fs.mkdtempSync(path.join(os.tmpdir(),'acs-studio-approved-fixtures-'));
-execFileSync(process.env.PYTHON||'python',['tests/remediation/approved_viewer_fixtures.py',fixtureDir],{cwd:L.ROOT,stdio:'inherit'});
+execFileSync(process.env.PYTHON||'python',['tests/remediation/approved_viewer_fixtures.py',fixtureDir,'furnished'],{cwd:L.ROOT,stdio:'inherit'});
 const fixtures=readJSON(path.join(fixtureDir,'fixtures.json')).map(f=>({
  ...f,text:readText(path.join(fixtureDir,f.gltf)),building:readJSON(path.join(fixtureDir,f.kind+'.canonical.json'))}));
 const RUNS=[['residential','phone'],['residential','desktop'],['warehouse','desktop']];
@@ -156,11 +157,20 @@ async function run(){
     const furnished=seen();window.ACS.setStaging(false);const own=seen();window.ACS.setStaging(true);return {gone:[...own].filter(n=>!furnished.has(n)),back:JSON.stringify([...seen()])===JSON.stringify([...furnished])};});
    assert.equal(aside.back,true);assert.equal(aside.gone.length,staging.hidden,label+': what steps aside for the furnished view comes back without it');
    if(kind==='warehouse')assert.ok(aside.gone.length>0&&aside.gone.every(n=>/^FURN\|F\d+\|[^|]+\|(?:rack|goods|post|beam)\d/.test(n)),label+': only the racks, drawn in detail: '+aside.gone.filter(n=>!/(?:rack|goods|post|beam)\d/.test(n)).slice(0,5));
-   else assert.deepEqual(aside.gone,[],label+': the furnished rooms hide nothing approved');
+   else{
+    // the design's own sofa and low table; its column has no detailed shape and stays the file's
+    assert.deepEqual(aside.gone.sort(),levels.filter(f=>fixture.building.floors[fixture.building.levels.find(l=>'F'+l.index===f).template].rooms.some(r=>r.objects)).flatMap(f=>['OBJ|'+f+'|living|box1000','OBJ|'+f+'|living|sofa0']),label+': only the design\'s own pieces, drawn in detail in their place');
+    const pieces=await page.evaluate(async building=>{const W=await import('/app/ui/workspace-ui-wiring.js'),S=await import('/app/render/staging-plan.mjs'),THREE=await import('three');
+     const box=new THREE.Box3();W.model.updateMatrixWorld(true);W.model.traverse(o=>{if(o.isMesh&&o.name==='OBJ|F0|living|sofa0')box.union(new THREE.Box3().setFromObject(o));});
+     const {room,items}=S.stageBuilding(building).rooms.find(e=>e.room.level===0&&e.room.roomId==='living');
+     return {file:[box.min.x-room.x,box.min.z-room.z,box.max.x-room.x,box.max.z-room.z],drawn:items.filter(i=>i.kind==='sofa').map(S.footprint)};},fixture.building);
+    assert.equal(pieces.drawn.length,1,label+': one sofa, the design\'s own');
+    pieces.drawn[0].forEach((v,i)=>assert.ok(Math.abs(v-pieces.file[i])<.02,label+': at the file\'s place and size '+JSON.stringify(pieces)));
+   }
    assert.equal(staging.lights,0,label+': no approved light marker steps aside');
    const view=await page.evaluate(()=>window.ACS.guestViewState().mode);
    assert.equal(view,kind==='warehouse'?'cutaway':'exterior',label+': the studio\'s first view');
-   if(view==='exterior')assert.deepEqual(seen.hiddenApproved,[],label+': every approved mesh is drawn from outside');
+   if(view==='exterior')assert.deepEqual(seen.hiddenApproved.filter(n=>!aside.gone.includes(n)),[],label+': every approved mesh is drawn from outside, or its detailed piece in its place');
    await page.waitForTimeout(400);
    const shot=path.join(output,`studio-approved-${kind}-${sizeName}.png`);await page.screenshot({path:shot});shots.push(shot);
 
