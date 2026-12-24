@@ -325,7 +325,9 @@ export function fitoutText(preview){
   const changes=[];
   if(preview.additions)changes.push('إضافات الأثاث والعناصر ('+preview.additions+') — '+list(preview.added,preview.additions));
   if(preview.removals)changes.push('لم تعد موجودة بهذه الأسماء ('+preview.removals+') — '+list(preview.removed,preview.removals));
-  if(!changes.length)changes.push('لم نرصد قطع أثاث أو عناصر إضافية بالاسم والعدد مقارنةً بالنسخة السابقة.');
+  if(Array.isArray(preview.changes)&&preview.changes.length)
+    changes.push('ما تغيّر: '+preview.changes.join('، ')+(preview.more?'، وتغييرات أخرى عددها '+preview.more:'')+'.');
+  if(!changes.length)changes.push('لم نرصد فرقًا في الغرف وفتحاتها ولا في الأثاث مقارنةً بالنسخة السابقة.');
   if(preview.seating_overlap)changes.push('تتداخل حدود بعض الكراسي والطاولات في المسقط.');
   return changes.join(' · ');
 }

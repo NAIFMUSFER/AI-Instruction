@@ -1,6 +1,7 @@
 """What an edit changed in a draft's pieces, and a draft's own model for the 3D view.
 
-The comparison (edit_preview) travels with every view of the version: names and counts only.
+The comparison (edit_preview) travels with every view of the version: names and counts, and
+what changed in the rooms, their openings and the site, in plain words.
 The model (draft_model) is read when the member opens the 3D, and is for show: no file is
 made from it, and approval alone still makes files (acs_workspace_service.artifact).
 """
@@ -53,6 +54,105 @@ def _seating_overlap(room):
     return False
 
 
+_SHOWN = 6   # lines told; the rest are counted
+_WAYS = ('corridor', 'hall', 'lobby', 'entrance', 'stair', 'stairs', 'circulation')
+
+
+def _said(thing, fallback):
+    return "«" + (str(thing.get("name") or "").strip()[:60] or fallback) + "»"
+
+
+def _metres(value):
+    return ("%.2f" % value).rstrip("0").rstrip(".")
+
+
+def _place(level, room, opening):
+    """Where an opening stands in plan: a door two rooms record is one door."""
+    x, z, w, d = room["rect"]
+    at = float(opening.get("offset") or 0)
+    edge = opening.get("edge")
+    spot = {"N": (x + at, z), "S": (x + at, z + d), "W": (x, z + at), "E": (x + w, z + at)}.get(edge, (x, z))
+    return level, round(spot[0] * 4), round(spot[1] * 4)
+
+
+def _site_items(model):
+    site = model.get("site") if isinstance(model.get("site"), dict) else {}
+    return [item for key in ("features", "garden") for item in site.get(key) or [] if isinstance(item, dict)]
+
+
+def changes(old, new):
+    """What an edit changed, a line each: a room's name and clear size, a room added or taken
+    out, its doors and windows, the site's elements. Live 2026-12-24: a member asked for a room
+    to become an office and for a wider window, both were done, and the page answered that no
+    furniture was found. Only what is seen to differ is said; nothing says the rest is the same."""
+    from acs_room_dimensions import clear_sizes
+    before = {(level, room.get("id")): room for level, room in _rooms(old, False)}
+    after = {(level, room.get("id")): room for level, room in _rooms(new, False)}
+    sizes = [clear_sizes(m) for m in (old, new)]
+    template = [{level["index"]: level["template"] for level in m["levels"]} for m in (old, new)]
+    lines, doors = [], {}
+
+    def size(which, key):
+        return sizes[which].get((template[which].get(key[0]), key[1]))
+
+    site = [Counter(str(item.get("name") or "").strip()[:60] for item in _site_items(m)) for m in (old, new)]
+    for key, room in after.items():
+        was = before.get(key)
+        if was is None:
+            clear = size(1, key)
+            lines.append("أُضيف " + _said(room, "فراغ") + (" (%s × %s م)" % tuple(map(_metres, clear)) if clear else ""))
+            continue
+        if was == room:
+            continue
+        if str(was.get("name")) != str(room.get("name")):
+            lines.append("تغيّر اسم %s إلى %s" % (_said(was, "فراغ"), _said(room, "فراغ")))
+        one, two = size(0, key), size(1, key)
+        if one and two and any(abs(a - b) > .009 for a, b in zip(one, two)):
+            lines.append("مقاس %s من %s × %s إلى %s × %s م" % ((_said(room, "فراغ"),) + tuple(map(_metres, tuple(one) + tuple(two)))))
+        elif list(was["rect"][:2]) != list(room["rect"][:2]):
+            lines.append("تغيّر موضع " + _said(room, "فراغ"))
+        for kind, label, added, gone in (("windows", "نافذة", "أُضيفت نافذة إلى ", "أُزيلت نافذة من "),
+                                         ("doors", "باب", "أُضيف باب إلى ", "أُزيل باب من ")):
+            had = {o.get("id"): o for o in was.get(kind) or [] if isinstance(o, dict)}
+            has = {o.get("id"): o for o in room.get(kind) or [] if isinstance(o, dict)}
+            for ident in list(has) + [i for i in had if i not in has]:
+                a, b = had.get(ident), has.get(ident)
+                if a == b:
+                    continue
+                if a is None or b is None:
+                    line = (added if a is None else gone) + _said(room, "فراغ")
+                    told = []
+                else:
+                    line = None
+                    told = ["%s من %s إلى %s م" % (word, _metres(a[k]), _metres(b[k]))
+                            for k, word in (("width", "العرض"), ("height", "الارتفاع"), ("sill", "ارتفاع الجلسة"))
+                            if _number(a.get(k)) and _number(b.get(k)) and abs(a[k] - b[k]) > .009]
+                    if not told and (a.get("edge"), a.get("offset")) != (b.get("edge"), b.get("offset")):
+                        told = ["تغيّر الموضع"]
+                if told:
+                    line = "%s %s: %s" % (label, _said(room, "فراغ"), "، ".join(told))
+                if not line:
+                    continue
+                if kind == "doors":
+                    spot = _place(key[0], room if b else was, b or a)
+                    if spot in doors:   # its other side: a room's name says more than a corridor's
+                        if doors[spot][1] in _WAYS:
+                            lines[doors[spot][0]] = line
+                        continue
+                    doors[spot] = (len(lines), room.get("role"))
+                lines.append(line)
+    moved = {str(room.get("name") or "").strip()[:60] for key, room in before.items() if key not in after}
+    for key, room in before.items():
+        # An open-air room moved to the site's elements (a pool) is still there.
+        if key not in after and not site[1][str(room.get("name") or "").strip()[:60]]:
+            lines.append("أُزيل " + _said(room, "فراغ"))
+    for sign, word in ((site[1] - site[0], "أُضيف إلى الموقع "), (site[0] - site[1], "أُزيل من الموقع ")):
+        for name, count in sign.items():
+            if name and name not in moved:
+                lines.append(word + "«" + name + "»" + (" × %d" % count if count > 1 else ""))
+    return lines
+
+
 def edit_preview(ws, revision, history):
     """Project the saved revision, never the originating designer attachment."""
     from acs_ready_examples import NOTE
@@ -84,6 +184,12 @@ def edit_preview(ws, revision, history):
                   parent_id=revision.parent_id, read_only=True, total=sum(current.values()),
                   added=added.most_common(8), removed=removed.most_common(8),
                   additions=sum(added.values()), removals=sum(removed.values()))
+    try:
+        lines = changes(old, model)
+    except Exception:
+        lines = []   # an older plan with a part missing: told as before
+    if lines:
+        result['changes'], result['more'] = lines[:_SHOWN], max(0, len(lines) - _SHOWN)
     if result['total'] <= _MAX and any(_seating_overlap(room) for _, room in _rooms(model)):
         result['seating_overlap'] = True
     return result

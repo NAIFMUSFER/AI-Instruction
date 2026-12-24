@@ -113,6 +113,48 @@ class CafeEdit(unittest.TestCase):
         preview=data['edit_preview']
         self.assertEqual((preview['added'],preview['additions'],preview['total']),([],0,1))
 
+    def test_the_answer_says_what_changed_in_the_rooms_and_the_site(self):
+        """Live 2026-12-24: a room made an office and a window widened; the page answered only that
+        no furniture was found."""
+        from acs_edit_preview import changes
+        door = lambda ident, edge, offset, width=1: dict(id=ident, edge=edge, offset=offset, width=width, height=2.1)
+        def room(ident, name, role, rect, doors=(), windows=()):
+            return dict(id=ident, name=name, role=role, rect=rect, walls=['N', 'S', 'E', 'W'], doors=list(doors), windows=list(windows))
+        old = dict(wall_t=.2, wall_h=3, meta={}, levels=[dict(index=0, template='g')],
+                   site=dict(w=20, d=20, features=[dict(id='c', kind='canopy', name='مظلة', rect=[0, 0, 3, 3])]),
+                   floors=dict(g=dict(rooms=[
+                       room('way', 'الممر', 'corridor', [4, 0, 2, 8], [door('d1', 'E', 2), door('d2', 'W', 2)]),
+                       room('wash', 'غرفة الغسيل', 'laundry', [0, 0, 4, 4], [door('d1', 'E', 2)]),
+                       room('bed', 'غرفة النوم', 'bedroom', [6, 0, 4, 8], [door('d1', 'W', 2)],
+                            [dict(id='w1', edge='E', offset=3, width=1.4, height=1.2)]),
+                       room('store', 'المخزن', 'storage', [0, 4, 4, 4]),
+                       room('pool', 'المسبح', 'pool', [0, 10, 6, 3])])))
+        self.assertEqual(changes(old, copy.deepcopy(old)), [])
+        new = copy.deepcopy(old)
+        way, wash, bed, store, pool = new['floors']['g']['rooms']
+        wash.update(name='مكتب منزلي', role='office')
+        bed['windows'][0]['width'] = 2.4
+        # One door on both its rooms' records: told once, by the room and not by the corridor.
+        way['doors'][0]['width'] = bed['doors'][0]['width'] = 1.2
+        bed['rect'][3] = 7
+        # The pool goes to the site's elements: neither taken out nor added.
+        new['floors']['g']['rooms'] = [way, wash, bed]
+        new['site']['features'] = [dict(id='p', kind='pool', name='المسبح', rect=[0, 10, 6, 3])]
+        self.assertEqual(changes(old, new), [
+            'باب «غرفة النوم»: العرض من 1 إلى 1.2 م', 'تغيّر اسم «غرفة الغسيل» إلى «مكتب منزلي»',
+            'مقاس «غرفة النوم» من 3.8 × 7.8 إلى 3.8 × 6.8 م', 'نافذة «غرفة النوم»: العرض من 1.4 إلى 2.4 م',
+            'أُزيل «المخزن»', 'أُزيل من الموقع «مظلة»'])
+        # On the saved version, with the pieces' own count beside it.
+        def rename(b):
+            for i, r in enumerate(b['floors'][b['levels'][0]['template']]['rooms']):
+                r['name'] = 'فراغ جديد %d' % i
+            return b
+        preview = self.change(rename)[1]['edit_preview']
+        self.assertTrue(preview['changes'][0].startswith('تغيّر اسم «'))
+        self.assertEqual(len(preview['changes']), 1)
+        self.assertEqual(preview['more'], 0)
+        self.assertEqual(preview['additions'], 0)
+
     def test_single_item_defaults_do_not_replace_given_values_or_invent_a_row(self):
         def arrange(b):
             objects=furnish(b)['floors']['ground']['rooms'][0]['objects']

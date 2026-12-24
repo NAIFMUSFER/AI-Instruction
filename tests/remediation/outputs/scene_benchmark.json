@@ -6,6 +6,8 @@
   "VERY_LARGE": 8000,
   "ADVERSARIAL": 8000
  },
+ "runs_per_row": 3,
+ "statistic": "median",
  "limits": {
   "contract": "acs.scene-limits/1.0.0",
   "max_total_meshes": 150000,
@@ -33,25 +35,26 @@
   "max_text_outlets": 10
  },
  "three_js_real": false,
+ "renderer_adapter": "acs.gl-three/1.0.0",
  "rows": [
   {
    "viewport": "desktop",
    "fixture": "SMALL",
-   "meshes": 95,
-   "included": 95,
+   "meshes": 98,
+   "included": 98,
    "excluded": 0,
-   "draw_calls": 87,
-   "triangles": 1044,
+   "draw_calls": 90,
+   "triangles": 1080,
    "radius": 13.5875,
-   "t_compile": 76,
+   "t_compile": 4,
    "t_bounds": 2,
-   "t_camera": 1,
-   "t_frame": 2,
-   "t_frame2": 0,
-   "t_first_visible": 270,
-   "heap_mb": 14,
+   "t_camera": 0,
+   "t_frame": 3,
+   "t_frame2": 2,
+   "t_first_visible": 122,
+   "heap_mb": 13,
    "pixels": {
-    "non_bg_pct": 5.93,
+    "non_bg_pct": 5.67,
     "distinct": 32
    },
    "degraded": false,
@@ -62,7 +65,7 @@
     "rejected_field": 0,
     "derived_level_index": 0,
     "unknown_object": 0,
-    "accepted_box": 95,
+    "accepted_box": 98,
     "suppressed_box": 0,
     "capped_expansion": 0,
     "specialization_failed": 0,
@@ -70,27 +73,54 @@
     "reasons": {},
     "degradation_reasons": [],
     "samples": []
-   }
+   },
+   "runs": [
+    {
+     "t_compile": 78,
+     "t_bounds": 2,
+     "t_camera": 1,
+     "t_frame": 3,
+     "t_frame2": 2,
+     "t_first_visible": 271
+    },
+    {
+     "t_compile": 2,
+     "t_bounds": 1,
+     "t_camera": 0,
+     "t_frame": 1,
+     "t_frame2": 5,
+     "t_first_visible": 122
+    },
+    {
+     "t_compile": 4,
+     "t_bounds": 6,
+     "t_camera": 0,
+     "t_frame": 3,
+     "t_frame2": 1,
+     "t_first_visible": 118
+    }
+   ],
+   "same_scene": true
   },
   {
    "viewport": "desktop",
    "fixture": "MEDIUM",
-   "meshes": 1309,
-   "included": 1309,
+   "meshes": 1342,
+   "included": 1342,
    "excluded": 0,
-   "draw_calls": 1261,
-   "triangles": 15132,
+   "draw_calls": 1294,
+   "triangles": 15528,
    "radius": 31.925,
-   "t_compile": 40,
-   "t_bounds": 9,
+   "t_compile": 7,
+   "t_bounds": 5,
    "t_camera": 0,
-   "t_frame": 6,
-   "t_frame2": 2,
-   "t_first_visible": 278,
-   "heap_mb": 14,
+   "t_frame": 2,
+   "t_frame2": 3,
+   "t_first_visible": 172,
+   "heap_mb": 34,
    "pixels": {
-    "non_bg_pct": 17.74,
-    "distinct": 37
+    "non_bg_pct": 4.6,
+    "distinct": 38
    },
    "degraded": false,
    "degradation": [],
@@ -100,7 +130,7 @@
     "rejected_field": 0,
     "derived_level_index": 0,
     "unknown_object": 4,
-    "accepted_box": 1309,
+    "accepted_box": 1342,
     "suppressed_box": 0,
     "capped_expansion": 0,
     "specialization_failed": 0,
@@ -115,26 +145,53 @@
      "stair",
      "stair"
     ]
-   }
+   },
+   "runs": [
+    {
+     "t_compile": 28,
+     "t_bounds": 7,
+     "t_camera": 0,
+     "t_frame": 6,
+     "t_frame2": 3,
+     "t_first_visible": 172
+    },
+    {
+     "t_compile": 7,
+     "t_bounds": 5,
+     "t_camera": 0,
+     "t_frame": 2,
+     "t_frame2": 3,
+     "t_first_visible": 174
+    },
+    {
+     "t_compile": 4,
+     "t_bounds": 5,
+     "t_camera": 0,
+     "t_frame": 2,
+     "t_frame2": 3,
+     "t_first_visible": 135
+    }
+   ],
+   "same_scene": true
   },
   {
    "viewport": "desktop",
    "fixture": "LARGE",
-   "meshes": 2917,
-   "included": 2917,
+   "meshes": 3008,
+   "included": 3008,
    "excluded": 0,
-   "draw_calls": 2809,
-   "triangles": 33708,
+   "draw_calls": 2900,
+   "triangles": 34800,
    "radius": 31.925,
-   "t_compile": 35,
-   "t_bounds": 15,
+   "t_compile": 9,
+   "t_bounds": 8,
    "t_camera": 0,
-   "t_frame": 21,
+   "t_frame": 4,
    "t_frame2": 3,
-   "t_first_visible": 394,
-   "heap_mb": 14,
+   "t_first_visible": 170,
+   "heap_mb": 53,
    "pixels": {
-    "non_bg_pct": 20.67,
+    "non_bg_pct": 8.19,
     "distinct": 40
    },
    "degraded": false,
@@ -145,7 +202,7 @@
     "rejected_field": 0,
     "derived_level_index": 0,
     "unknown_object": 12,
-    "accepted_box": 2917,
+    "accepted_box": 3008,
     "suppressed_box": 0,
     "capped_expansion": 0,
     "specialization_failed": 0,
@@ -169,27 +226,54 @@
      "OBJ|F0|zone_001|sign2004",
      "OBJ|F0|zone_001|sign2005"
     ]
-   }
+   },
+   "runs": [
+    {
+     "t_compile": 9,
+     "t_bounds": 21,
+     "t_camera": 0,
+     "t_frame": 4,
+     "t_frame2": 3,
+     "t_first_visible": 170
+    },
+    {
+     "t_compile": 11,
+     "t_bounds": 8,
+     "t_camera": 0,
+     "t_frame": 4,
+     "t_frame2": 4,
+     "t_first_visible": 174
+    },
+    {
+     "t_compile": 8,
+     "t_bounds": 8,
+     "t_camera": 0,
+     "t_frame": 3,
+     "t_frame2": 3,
+     "t_first_visible": 162
+    }
+   ],
+   "same_scene": true
   },
   {
    "viewport": "desktop",
    "fixture": "VERY_LARGE",
-   "meshes": 16316,
-   "included": 16316,
+   "meshes": 17048,
+   "included": 17048,
    "excluded": 0,
-   "draw_calls": 15956,
-   "triangles": 191472,
+   "draw_calls": 16688,
+   "triangles": 200256,
    "radius": 31.925,
-   "t_compile": 131,
-   "t_bounds": 73,
+   "t_compile": 68,
+   "t_bounds": 58,
    "t_camera": 0,
-   "t_frame": 17,
-   "t_frame2": 11,
-   "t_first_visible": 1279,
-   "heap_mb": 14,
+   "t_frame": 12,
+   "t_frame2": 9,
+   "t_first_visible": 387,
+   "heap_mb": 55,
    "pixels": {
-    "non_bg_pct": 28.7,
-    "distinct": 50
+    "non_bg_pct": 20.79,
+    "distinct": 51
    },
    "degraded": false,
    "degradation": [],
@@ -199,7 +283,7 @@
     "rejected_field": 0,
     "derived_level_index": 0,
     "unknown_object": 228,
-    "accepted_box": 16316,
+    "accepted_box": 17048,
     "suppressed_box": 0,
     "capped_expansion": 0,
     "specialization_failed": 0,
@@ -223,26 +307,53 @@
      "OBJ|F0|zone_001|sign2003",
      "OBJ|F0|zone_001|sign2004"
     ]
-   }
+   },
+   "runs": [
+    {
+     "t_compile": 68,
+     "t_bounds": 65,
+     "t_camera": 0,
+     "t_frame": 12,
+     "t_frame2": 9,
+     "t_first_visible": 446
+    },
+    {
+     "t_compile": 71,
+     "t_bounds": 58,
+     "t_camera": 0,
+     "t_frame": 18,
+     "t_frame2": 10,
+     "t_first_visible": 387
+    },
+    {
+     "t_compile": 36,
+     "t_bounds": 37,
+     "t_camera": 0,
+     "t_frame": 8,
+     "t_frame2": 9,
+     "t_first_visible": 367
+    }
+   ],
+   "same_scene": true
   },
   {
    "viewport": "desktop",
    "fixture": "ADVERSARIAL",
-   "meshes": 47855,
-   "included": 47855,
+   "meshes": 49314,
+   "included": 49314,
    "excluded": 0,
-   "draw_calls": 47215,
-   "triangles": 566580,
+   "draw_calls": 48674,
+   "triangles": 584088,
    "radius": 52.925,
-   "t_compile": 375,
-   "t_bounds": 192,
+   "t_compile": 195,
+   "t_bounds": 91,
    "t_camera": 0,
-   "t_frame": 42,
-   "t_frame2": 40,
-   "t_first_visible": 2847,
-   "heap_mb": 14,
+   "t_frame": 27,
+   "t_frame2": 24,
+   "t_first_visible": 733,
+   "heap_mb": 158,
    "pixels": {
-    "non_bg_pct": 18.31,
+    "non_bg_pct": 17.14,
     "distinct": 49
    },
    "degraded": true,
@@ -255,15 +366,15 @@
     "rejected_field": 0,
     "derived_level_index": 0,
     "unknown_object": 1152,
-    "accepted_box": 47855,
+    "accepted_box": 49314,
     "suppressed_box": 0,
     "capped_expansion": 0,
     "specialization_failed": 0,
-    "complexity_degraded": 7,
+    "complexity_degraded": 1008,
     "reasons": {
      "NON_FINITE_GEOMETRY": 1920,
      "OBJECT_KIND_UNKNOWN": 1152,
-     "SLAB_CORES_CAPPED": 7
+     "SLAB_CORES_CAPPED": 1008
     },
     "degradation_reasons": [
      "SLAB_CORES_CAPPED"
@@ -282,26 +393,53 @@
      "OBJ|F0|zone_001|sign2002",
      "OBJ|F0|zone_001|sign2003"
     ]
-   }
+   },
+   "runs": [
+    {
+     "t_compile": 193,
+     "t_bounds": 91,
+     "t_camera": 0,
+     "t_frame": 26,
+     "t_frame2": 43,
+     "t_first_visible": 730
+    },
+    {
+     "t_compile": 195,
+     "t_bounds": 86,
+     "t_camera": 0,
+     "t_frame": 27,
+     "t_frame2": 24,
+     "t_first_visible": 733
+    },
+    {
+     "t_compile": 362,
+     "t_bounds": 102,
+     "t_camera": 0,
+     "t_frame": 51,
+     "t_frame2": 24,
+     "t_first_visible": 1074
+    }
+   ],
+   "same_scene": true
   },
   {
    "viewport": "mobile",
    "fixture": "SMALL",
-   "meshes": 95,
-   "included": 95,
+   "meshes": 98,
+   "included": 98,
    "excluded": 0,
-   "draw_calls": 87,
-   "triangles": 1044,
+   "draw_calls": 90,
+   "triangles": 1080,
    "radius": 13.5875,
-   "t_compile": 2,
+   "t_compile": 1,
    "t_bounds": 0,
    "t_camera": 0,
-   "t_frame": 0,
-   "t_frame2": 0,
-   "t_first_visible": 51,
-   "heap_mb": 14,
+   "t_frame": 1,
+   "t_frame2": 1,
+   "t_first_visible": 38,
+   "heap_mb": 94,
    "pixels": {
-    "non_bg_pct": 4.44,
+    "non_bg_pct": 4.25,
     "distinct": 30
    },
    "degraded": false,
@@ -312,7 +450,7 @@
     "rejected_field": 0,
     "derived_level_index": 0,
     "unknown_object": 0,
-    "accepted_box": 95,
+    "accepted_box": 98,
     "suppressed_box": 0,
     "capped_expansion": 0,
     "specialization_failed": 0,
@@ -320,27 +458,54 @@
     "reasons": {},
     "degradation_reasons": [],
     "samples": []
-   }
+   },
+   "runs": [
+    {
+     "t_compile": 1,
+     "t_bounds": 0,
+     "t_camera": 0,
+     "t_frame": 1,
+     "t_frame2": 0,
+     "t_first_visible": 36
+    },
+    {
+     "t_compile": 1,
+     "t_bounds": 2,
+     "t_camera": 0,
+     "t_frame": 0,
+     "t_frame2": 6,
+     "t_first_visible": 65
+    },
+    {
+     "t_compile": 1,
+     "t_bounds": 0,
+     "t_camera": 0,
+     "t_frame": 1,
+     "t_frame2": 1,
+     "t_first_visible": 38
+    }
+   ],
+   "same_scene": true
   },
   {
    "viewport": "mobile",
    "fixture": "MEDIUM",
-   "meshes": 1309,
-   "included": 1309,
+   "meshes": 1342,
+   "included": 1342,
    "excluded": 0,
-   "draw_calls": 1261,
-   "triangles": 15132,
+   "draw_calls": 1294,
+   "triangles": 15528,
    "radius": 31.925,
-   "t_compile": 5,
+   "t_compile": 7,
    "t_bounds": 3,
    "t_camera": 0,
-   "t_frame": 1,
-   "t_frame2": 1,
-   "t_first_visible": 102,
-   "heap_mb": 14,
+   "t_frame": 2,
+   "t_frame2": 2,
+   "t_first_visible": 52,
+   "heap_mb": 106,
    "pixels": {
-    "non_bg_pct": 13.56,
-    "distinct": 33
+    "non_bg_pct": 4.3,
+    "distinct": 36
    },
    "degraded": false,
    "degradation": [],
@@ -350,7 +515,7 @@
     "rejected_field": 0,
     "derived_level_index": 0,
     "unknown_object": 4,
-    "accepted_box": 1309,
+    "accepted_box": 1342,
     "suppressed_box": 0,
     "capped_expansion": 0,
     "specialization_failed": 0,
@@ -365,26 +530,53 @@
      "stair",
      "stair"
     ]
-   }
+   },
+   "runs": [
+    {
+     "t_compile": 4,
+     "t_bounds": 3,
+     "t_camera": 0,
+     "t_frame": 2,
+     "t_frame2": 2,
+     "t_first_visible": 47
+    },
+    {
+     "t_compile": 13,
+     "t_bounds": 3,
+     "t_camera": 0,
+     "t_frame": 2,
+     "t_frame2": 1,
+     "t_first_visible": 52
+    },
+    {
+     "t_compile": 7,
+     "t_bounds": 3,
+     "t_camera": 0,
+     "t_frame": 2,
+     "t_frame2": 2,
+     "t_first_visible": 55
+    }
+   ],
+   "same_scene": true
   },
   {
    "viewport": "mobile",
    "fixture": "LARGE",
-   "meshes": 2917,
-   "included": 2917,
+   "meshes": 3008,
+   "included": 3008,
    "excluded": 0,
-   "draw_calls": 2809,
-   "triangles": 33708,
+   "draw_calls": 2900,
+   "triangles": 34800,
    "radius": 31.925,
-   "t_compile": 15,
-   "t_bounds": 8,
+   "t_compile": 5,
+   "t_bounds": 6,
    "t_camera": 0,
-   "t_frame": 2,
-   "t_frame2": 2,
-   "t_first_visible": 184,
-   "heap_mb": 14,
+   "t_frame": 4,
+   "t_frame2": 4,
+   "t_first_visible": 65,
+   "heap_mb": 108,
    "pixels": {
-    "non_bg_pct": 16.08,
+    "non_bg_pct": 7.63,
     "distinct": 39
    },
    "degraded": false,
@@ -395,7 +587,7 @@
     "rejected_field": 0,
     "derived_level_index": 0,
     "unknown_object": 12,
-    "accepted_box": 2917,
+    "accepted_box": 3008,
     "suppressed_box": 0,
     "capped_expansion": 0,
     "specialization_failed": 0,
@@ -419,27 +611,54 @@
      "OBJ|F0|zone_001|sign2004",
      "OBJ|F0|zone_001|sign2005"
     ]
-   }
+   },
+   "runs": [
+    {
+     "t_compile": 6,
+     "t_bounds": 9,
+     "t_camera": 0,
+     "t_frame": 3,
+     "t_frame2": 4,
+     "t_first_visible": 65
+    },
+    {
+     "t_compile": 5,
+     "t_bounds": 6,
+     "t_camera": 0,
+     "t_frame": 4,
+     "t_frame2": 2,
+     "t_first_visible": 64
+    },
+    {
+     "t_compile": 5,
+     "t_bounds": 6,
+     "t_camera": 0,
+     "t_frame": 5,
+     "t_frame2": 4,
+     "t_first_visible": 78
+    }
+   ],
+   "same_scene": true
   },
   {
    "viewport": "mobile",
    "fixture": "VERY_LARGE",
-   "meshes": 16316,
-   "included": 16316,
+   "meshes": 17048,
+   "included": 17048,
    "excluded": 0,
-   "draw_calls": 15956,
-   "triangles": 191472,
+   "draw_calls": 16688,
+   "triangles": 200256,
    "radius": 31.925,
-   "t_compile": 73,
-   "t_bounds": 61,
+   "t_compile": 46,
+   "t_bounds": 39,
    "t_camera": 0,
-   "t_frame": 12,
-   "t_frame2": 12,
-   "t_first_visible": 880,
-   "heap_mb": 14,
+   "t_frame": 10,
+   "t_frame2": 9,
+   "t_first_visible": 218,
+   "heap_mb": 129,
    "pixels": {
-    "non_bg_pct": 23.21,
-    "distinct": 47
+    "non_bg_pct": 18.75,
+    "distinct": 48
    },
    "degraded": false,
    "degradation": [],
@@ -449,7 +668,7 @@
     "rejected_field": 0,
     "derived_level_index": 0,
     "unknown_object": 228,
-    "accepted_box": 16316,
+    "accepted_box": 17048,
     "suppressed_box": 0,
     "capped_expansion": 0,
     "specialization_failed": 0,
@@ -473,26 +692,53 @@
      "OBJ|F0|zone_001|sign2003",
      "OBJ|F0|zone_001|sign2004"
     ]
-   }
+   },
+   "runs": [
+    {
+     "t_compile": 49,
+     "t_bounds": 68,
+     "t_camera": 0,
+     "t_frame": 19,
+     "t_frame2": 15,
+     "t_first_visible": 284
+    },
+    {
+     "t_compile": 46,
+     "t_bounds": 39,
+     "t_camera": 0,
+     "t_frame": 10,
+     "t_frame2": 9,
+     "t_first_visible": 218
+    },
+    {
+     "t_compile": 39,
+     "t_bounds": 37,
+     "t_camera": 0,
+     "t_frame": 10,
+     "t_frame2": 9,
+     "t_first_visible": 214
+    }
+   ],
+   "same_scene": true
   },
   {
    "viewport": "mobile",
    "fixture": "ADVERSARIAL",
-   "meshes": 47855,
-   "included": 47855,
+   "meshes": 49314,
+   "included": 49314,
    "excluded": 0,
-   "draw_calls": 47215,
-   "triangles": 566580,
+   "draw_calls": 48674,
+   "triangles": 584088,
    "radius": 52.925,
-   "t_compile": 325,
-   "t_bounds": 134,
+   "t_compile": 171,
+   "t_bounds": 99,
    "t_camera": 0,
-   "t_frame": 35,
-   "t_frame2": 35,
-   "t_first_visible": 2251,
-   "heap_mb": 14,
+   "t_frame": 26,
+   "t_frame2": 45,
+   "t_first_visible": 584,
+   "heap_mb": 211,
    "pixels": {
-    "non_bg_pct": 15.37,
+    "non_bg_pct": 14.55,
     "distinct": 49
    },
    "degraded": true,
@@ -505,15 +751,15 @@
     "rejected_field": 0,
     "derived_level_index": 0,
     "unknown_object": 1152,
-    "accepted_box": 47855,
+    "accepted_box": 49314,
     "suppressed_box": 0,
     "capped_expansion": 0,
     "specialization_failed": 0,
-    "complexity_degraded": 7,
+    "complexity_degraded": 1008,
     "reasons": {
      "NON_FINITE_GEOMETRY": 1920,
      "OBJECT_KIND_UNKNOWN": 1152,
-     "SLAB_CORES_CAPPED": 7
+     "SLAB_CORES_CAPPED": 1008
     },
     "degradation_reasons": [
      "SLAB_CORES_CAPPED"
@@ -532,26 +778,53 @@
      "OBJ|F0|zone_001|sign2002",
      "OBJ|F0|zone_001|sign2003"
     ]
-   }
+   },
+   "runs": [
+    {
+     "t_compile": 171,
+     "t_bounds": 87,
+     "t_camera": 0,
+     "t_frame": 26,
+     "t_frame2": 28,
+     "t_first_visible": 555
+    },
+    {
+     "t_compile": 171,
+     "t_bounds": 99,
+     "t_camera": 0,
+     "t_frame": 23,
+     "t_frame2": 50,
+     "t_first_visible": 584
+    },
+    {
+     "t_compile": 260,
+     "t_bounds": 153,
+     "t_camera": 0,
+     "t_frame": 37,
+     "t_frame2": 45,
+     "t_first_visible": 736
+    }
+   ],
+   "same_scene": true
   },
   {
    "viewport": "tablet",
    "fixture": "SMALL",
-   "meshes": 95,
-   "included": 95,
+   "meshes": 98,
+   "included": 98,
    "excluded": 0,
-   "draw_calls": 87,
-   "triangles": 1044,
+   "draw_calls": 90,
+   "triangles": 1080,
    "radius": 13.5875,
    "t_compile": 1,
-   "t_bounds": 0,
+   "t_bounds": 1,
    "t_camera": 0,
-   "t_frame": 0,
-   "t_frame2": 0,
-   "t_first_visible": 129,
-   "heap_mb": 14,
+   "t_frame": 2,
+   "t_frame2": 2,
+   "t_first_visible": 104,
+   "heap_mb": 35,
    "pixels": {
-    "non_bg_pct": 6.69,
+    "non_bg_pct": 6.39,
     "distinct": 31
    },
    "degraded": false,
@@ -562,7 +835,7 @@
     "rejected_field": 0,
     "derived_level_index": 0,
     "unknown_object": 0,
-    "accepted_box": 95,
+    "accepted_box": 98,
     "suppressed_box": 0,
     "capped_expansion": 0,
     "specialization_failed": 0,
@@ -570,26 +843,53 @@
     "reasons": {},
     "degradation_reasons": [],
     "samples": []
-   }
+   },
+   "runs": [
+    {
+     "t_compile": 2,
+     "t_bounds": 1,
+     "t_camera": 0,
+     "t_frame": 1,
+     "t_frame2": 2,
+     "t_first_visible": 104
+    },
+    {
+     "t_compile": 1,
+     "t_bounds": 0,
+     "t_camera": 0,
+     "t_frame": 3,
+     "t_frame2": 2,
+     "t_first_visible": 108
+    },
+    {
+     "t_compile": 1,
+     "t_bounds": 1,
+     "t_camera": 0,
+     "t_frame": 2,
+     "t_frame2": 1,
+     "t_first_visible": 98
+    }
+   ],
+   "same_scene": true
   },
   {
    "viewport": "tablet",
    "fixture": "MEDIUM",
-   "meshes": 1309,
-   "included": 1309,
+   "meshes": 1342,
+   "included": 1342,
    "excluded": 0,
-   "draw_calls": 1261,
-   "triangles": 15132,
+   "draw_calls": 1294,
+   "triangles": 15528,
    "radius": 31.925,
    "t_compile": 4,
    "t_bounds": 3,
    "t_camera": 0,
-   "t_frame": 1,
-   "t_frame2": 1,
-   "t_first_visible": 201,
-   "heap_mb": 14,
+   "t_frame": 3,
+   "t_frame2": 3,
+   "t_first_visible": 110,
+   "heap_mb": 53,
    "pixels": {
-    "non_bg_pct": 20.2,
+    "non_bg_pct": 5.88,
     "distinct": 41
    },
    "degraded": false,
@@ -600,7 +900,7 @@
     "rejected_field": 0,
     "derived_level_index": 0,
     "unknown_object": 4,
-    "accepted_box": 1309,
+    "accepted_box": 1342,
     "suppressed_box": 0,
     "capped_expansion": 0,
     "specialization_failed": 0,
@@ -615,27 +915,54 @@
      "stair",
      "stair"
     ]
-   }
+   },
+   "runs": [
+    {
+     "t_compile": 4,
+     "t_bounds": 3,
+     "t_camera": 0,
+     "t_frame": 5,
+     "t_frame2": 3,
+     "t_first_visible": 114
+    },
+    {
+     "t_compile": 4,
+     "t_bounds": 3,
+     "t_camera": 0,
+     "t_frame": 2,
+     "t_frame2": 2,
+     "t_first_visible": 106
+    },
+    {
+     "t_compile": 4,
+     "t_bounds": 6,
+     "t_camera": 0,
+     "t_frame": 3,
+     "t_frame2": 3,
+     "t_first_visible": 110
+    }
+   ],
+   "same_scene": true
   },
   {
    "viewport": "tablet",
    "fixture": "LARGE",
-   "meshes": 2917,
-   "included": 2917,
+   "meshes": 3008,
+   "included": 3008,
    "excluded": 0,
-   "draw_calls": 2809,
-   "triangles": 33708,
+   "draw_calls": 2900,
+   "triangles": 34800,
    "radius": 31.925,
    "t_compile": 10,
-   "t_bounds": 8,
+   "t_bounds": 7,
    "t_camera": 0,
-   "t_frame": 2,
-   "t_frame2": 2,
-   "t_first_visible": 305,
-   "heap_mb": 14,
+   "t_frame": 3,
+   "t_frame2": 5,
+   "t_first_visible": 150,
+   "heap_mb": 64,
    "pixels": {
-    "non_bg_pct": 23.78,
-    "distinct": 40
+    "non_bg_pct": 10.45,
+    "distinct": 41
    },
    "degraded": false,
    "degradation": [],
@@ -645,7 +972,7 @@
     "rejected_field": 0,
     "derived_level_index": 0,
     "unknown_object": 12,
-    "accepted_box": 2917,
+    "accepted_box": 3008,
     "suppressed_box": 0,
     "capped_expansion": 0,
     "specialization_failed": 0,
@@ -669,26 +996,53 @@
      "OBJ|F0|zone_001|sign2004",
      "OBJ|F0|zone_001|sign2005"
     ]
-   }
+   },
+   "runs": [
+    {
+     "t_compile": 10,
+     "t_bounds": 11,
+     "t_camera": 0,
+     "t_frame": 3,
+     "t_frame2": 9,
+     "t_first_visible": 150
+    },
+    {
+     "t_compile": 6,
+     "t_bounds": 6,
+     "t_camera": 0,
+     "t_frame": 3,
+     "t_frame2": 3,
+     "t_first_visible": 142
+    },
+    {
+     "t_compile": 17,
+     "t_bounds": 7,
+     "t_camera": 0,
+     "t_frame": 3,
+     "t_frame2": 5,
+     "t_first_visible": 175
+    }
+   ],
+   "same_scene": true
   },
   {
    "viewport": "tablet",
    "fixture": "VERY_LARGE",
-   "meshes": 16316,
-   "included": 16316,
+   "meshes": 17048,
+   "included": 17048,
    "excluded": 0,
-   "draw_calls": 15956,
-   "triangles": 191472,
+   "draw_calls": 16688,
+   "triangles": 200256,
    "radius": 31.925,
-   "t_compile": 75,
-   "t_bounds": 60,
+   "t_compile": 100,
+   "t_bounds": 45,
    "t_camera": 0,
-   "t_frame": 15,
-   "t_frame2": 12,
-   "t_first_visible": 1145,
-   "heap_mb": 14,
+   "t_frame": 14,
+   "t_frame2": 14,
+   "t_first_visible": 396,
+   "heap_mb": 38,
    "pixels": {
-    "non_bg_pct": 33.87,
+    "non_bg_pct": 26.19,
     "distinct": 49
    },
    "degraded": false,
@@ -699,7 +1053,7 @@
     "rejected_field": 0,
     "derived_level_index": 0,
     "unknown_object": 228,
-    "accepted_box": 16316,
+    "accepted_box": 17048,
     "suppressed_box": 0,
     "capped_expansion": 0,
     "specialization_failed": 0,
@@ -723,26 +1077,53 @@
      "OBJ|F0|zone_001|sign2003",
      "OBJ|F0|zone_001|sign2004"
     ]
-   }
+   },
+   "runs": [
+    {
+     "t_compile": 100,
+     "t_bounds": 54,
+     "t_camera": 0,
+     "t_frame": 22,
+     "t_frame2": 16,
+     "t_first_visible": 396
+    },
+    {
+     "t_compile": 45,
+     "t_bounds": 38,
+     "t_camera": 0,
+     "t_frame": 14,
+     "t_frame2": 8,
+     "t_first_visible": 345
+    },
+    {
+     "t_compile": 107,
+     "t_bounds": 45,
+     "t_camera": 0,
+     "t_frame": 13,
+     "t_frame2": 14,
+     "t_first_visible": 402
+    }
+   ],
+   "same_scene": true
   },
   {
    "viewport": "tablet",
    "fixture": "ADVERSARIAL",
-   "meshes": 47855,
-   "included": 47855,
+   "meshes": 49314,
+   "included": 49314,
    "excluded": 0,
-   "draw_calls": 47215,
-   "triangles": 566580,
+   "draw_calls": 48674,
+   "triangles": 584088,
    "radius": 52.925,
-   "t_compile": 322,
-   "t_bounds": 155,
+   "t_compile": 334,
+   "t_bounds": 130,
    "t_camera": 0,
-   "t_frame": 39,
-   "t_frame2": 46,
-   "t_first_visible": 2804,
-   "heap_mb": 14,
+   "t_frame": 52,
+   "t_frame2": 36,
+   "t_first_visible": 952,
+   "heap_mb": 86,
    "pixels": {
-    "non_bg_pct": 22.08,
+    "non_bg_pct": 20.8,
     "distinct": 48
    },
    "degraded": true,
@@ -755,15 +1136,15 @@
     "rejected_field": 0,
     "derived_level_index": 0,
     "unknown_object": 1152,
-    "accepted_box": 47855,
+    "accepted_box": 49314,
     "suppressed_box": 0,
     "capped_expansion": 0,
     "specialization_failed": 0,
-    "complexity_degraded": 7,
+    "complexity_degraded": 1008,
     "reasons": {
      "NON_FINITE_GEOMETRY": 1920,
      "OBJECT_KIND_UNKNOWN": 1152,
-     "SLAB_CORES_CAPPED": 7
+     "SLAB_CORES_CAPPED": 1008
     },
     "degradation_reasons": [
      "SLAB_CORES_CAPPED"
@@ -782,7 +1163,34 @@
      "OBJ|F0|zone_001|sign2002",
      "OBJ|F0|zone_001|sign2003"
     ]
-   }
+   },
+   "runs": [
+    {
+     "t_compile": 367,
+     "t_bounds": 130,
+     "t_camera": 0,
+     "t_frame": 52,
+     "t_frame2": 36,
+     "t_first_visible": 1019
+    },
+    {
+     "t_compile": 334,
+     "t_bounds": 152,
+     "t_camera": 0,
+     "t_frame": 36,
+     "t_frame2": 29,
+     "t_first_visible": 952
+    },
+    {
+     "t_compile": 201,
+     "t_bounds": 101,
+     "t_camera": 0,
+     "t_frame": 60,
+     "t_frame2": 41,
+     "t_first_visible": 762
+    }
+   ],
+   "same_scene": true
   }
  ]
 }
