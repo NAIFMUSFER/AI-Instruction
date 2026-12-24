@@ -338,7 +338,11 @@ def detect_type(text, explicit=None):
     return _programs.detect_type(text, explicit)
 
 
-def system_prompt(btype="residential"):
+# The rule of KNOWLEDGE an edit is told in its own format instead (test_edit_changes holds the two together).
+COPY_FLOOR_RULE = 'فانسخ القالب باسم جديد (مثال "typical__F2") واربطه بذلك الـlevel وحده، ثم لوّن الغرفة فيه.'
+
+
+def system_prompt(btype="residential", edit=False):
     industrial = _is_industrial(btype)
     residential = _is_residential(btype)
     schema = SCHEMA_BRIEF + (SCHEMA_INDUSTRIAL if industrial else "") + G.COMPACT_RULE
@@ -351,6 +355,9 @@ def system_prompt(btype="residential"):
             "قبل الإخراج راجع الطلب بنداً بنداً وتأكد أن لكل بند منطقة أو عنصراً يقابله. "
             if industrial else
             "أخرج كائن Building JSON كاملاً واحداً يغطي كل الأدوار والغرف الموصوفة. ")
+    if edit:                                # a saved plan is edited by its changes alone (acs_edit_changes)
+        know = know.replace(COPY_FLOOR_RULE, "فانسخ القالب لذلك الـlevel وحده في copies كما يشرح الطلب، ثم لوّن الغرفة في النسخة.")
+        tail = "الطلب التالي تعديل لمخطط محفوظ: أخرج ما يتغيّر وحده بالصيغة التي يذكرها الطلب، لا النموذج كاملًا. "
     ex = ""
     if not industrial:
         ex = ("مثال لغرفة واحدة:\nالمدخل:\n" + FEWSHOT_IN + "\nالمخرج:\n" +
@@ -1093,7 +1100,7 @@ def _call_llm_impl(description, model=None, max_tokens=None, truncate=True,
         default_msg = ("حوّل طلب العميل التالي إلى Building JSON كامل ينفّذ **كل** بند فيه.\n"
                        + REQUIREMENTS_RULE + "\nطلب العميل:\n\n")
         msgs = [{"role": "user", "content": (default_msg if user_msg is None else user_msg) + desc}]
-        sys_p = system_prompt(btype or detect_type(desc))
+        sys_p = system_prompt(btype or detect_type(desc), edit=stage == "edit")
 
     # Internal, server-authored policy only; never populated from request fields.
     # Source-plan transcription must not inherit the legacy vision instructions
@@ -1781,16 +1788,31 @@ def apply_notes(building, notes, model=None):
         lines.append("%d. [%s] الطبقة: %s · الدور: %s · الغرفة: %s\n   المطلوب: %s"
                      % (i, n.get("kind", "تعديل"), n.get("layer", "-"),
                         n.get("floor", "-"), n.get("room", "-"), n.get("text", "")))
+    import acs_edit_changes as CHANGES
+    shown = CHANGES.named(building)
     prompt = (
-        "هذا نموذج Building JSON قائم. نفّذ طلبات التعديل التالية من المهندس بدقّة، "
-        "وأعِد **النموذج الكامل** بصيغة JSON فقط (بلا شرح).\n"
+        "هذا نموذج Building JSON محفوظ. نفّذ طلبات التعديل التالية من المهندس بدقّة، "
+        "و**أعِد ما يتغيّر فقط، لا النموذج كاملًا**، في كائن JSON واحد بلا شرح:\n"
+        '{"edit": {"floors": {"<template>": {"rooms": [{"id": "<id الغرفة>", "<مفتاح تغيّر>": <قيمته الجديدة>}]}}, '
+        '"site": {…}, "levels": […], "meta": {…}}, "copies": […], "removed": […]}\n'
+        "- edit بترتيب النموذج نفسه، ولا يحمل إلا ما تغيّر. كل غرفة وباب ونافذة وقطعة وعنصر موقع يُعرف بـid، "
+        "وما لا تذكره يبقى كما هو تمامًا، حتى الأبواب الأخرى في غرفة ذكرتها. "
+        "أما rect وwalls وكل قائمة بلا id فتُكتب كاملة. والـid الذي يبدأ بـref: اسم مؤقت لقطعة قائمة؛ استعمله كما هو لتغييرها أو حذفها.\n"
+        "- الغرفة الجديدة تُكتب كاملة بـid جديد وrect، وكذلك الباب والنافذة والقطعة الجديدة.\n"
+        "- عدم الذكر ليس حذفًا. اكتب الحذف في removed: غرفة {\"floor\": \"<template>\", \"room\": \"<id>\"}، "
+        "أو عنصر فيها بإضافة \"in\": \"doors\" و\"id\": \"<id العنصر>\"، "
+        "أو عنصر موقع {\"site\": \"garden\", \"id\": \"<id>\"}، أو دور {\"level\": \"<id الدور>\"}. ولإزالة مفتاح اجعله null.\n"
+        "- إذا تغيّر جدار بين غرفتين، أو باب مكتوب في الغرفتين على جانبيه، فاكتب الغرفتين معًا.\n"
+        "- إن كان قالب الدور مشتركًا بين عدّة levels والمطلوب دور منها وحده فانسخ القالب في copies: "
+        "{\"from\": \"<template>\", \"to\": \"<اسم جديد>\", \"levels\": [\"<id الدور>\"]}، ثم عدّل القالب الجديد في edit.\n"
+        "- أسطر assumptions وrequirements وextras وadded في meta تُضاف إلى الموجودة؛ اكتب الجديد منها وحده.\n"
         "لا تغيّر ما لم يُطلب تغييره. حافظ على معرّفات الغرف غير المتأثرة كما هي.\n"
-        "إن تعذّر تنفيذ طلب أو كان المخطط يحققه أصلًا فلا تغيّر شيئًا لأجله، وأضف إلى meta.assumptions "
+        "إن تعذّر تنفيذ طلب أو كان المخطط يحققه أصلًا فلا تغيّر شيئًا لأجله، وأضف إلى edit.meta.assumptions "
         "سطرًا عربيًا واحدًا قصيرًا يذكر السبب؛ يُعرض للمالك حين لا يتغيّر المخطط.\n"
         "هذا السطر يقرؤه صاحب المشروع: اكتبه بعربية بسيطة بلا أي كلمة إنجليزية ولا معرّف ولا مفتاح من النموذج "
         "(مثل site.features أو level_0_kitchen_1) ولا حرف جهة (N/S/E/W) ولا إحداثيات؛ سمِّ الغرف بأسمائها "
         "والجدران بجهاتها (الشمالي، الجنوبي، الشرقي، الغربي).\n"
-        "وأضف إلى meta كائن chat_outcome واحدًا يصف ما فعلته: {\"kind\": \"done\"} إن نفّذت الطلب، "
+        "وأضف إلى edit.meta كائن chat_outcome واحدًا يصف ما فعلته: {\"kind\": \"done\"} إن نفّذت الطلب، "
         "أو \"already_done\" إن كان المخطط يحققه أصلًا، أو \"not_possible\" إن تعذّر لسبب غير المساحة، "
         "أو \"unclear\" إن لم يتضح المطلوب، مع \"reason\" بالسطر نفسه.\n"
         "إن طلب المالك مقاسًا لغرفة لا يتسع له مكانها: كبّرها إلى أقرب مقاس صافٍ يتسع دون المساس بغرف لم يُطلب تغييرها، "
@@ -1798,7 +1820,7 @@ def apply_notes(building, notes, model=None):
         "\"requested\": [العرض الصافي المطلوب, العمق الصافي المطلوب], \"reason\": \"<لماذا لا يتسع>\"}؛ "
         "يُعرض على المالك مقاسًا مقترحًا ولا يُحفظ قبل موافقته. وإن لم يتسع أي تكبير فلا تغيّر شيئًا واجعل "
         "kind = \"not_possible\" مع السبب.\n"
-        "حافظ على id لكل باب ونافذة موجودة وكتلة _opening_identity كما هي. "
+        "حافظ على id لكل باب ونافذة موجودة، ولا تكتب _opening_identity. "
         "للإضافات الجديدة فقط اختر id نصياً فريداً؛ لا تعِد ترقيم العناصر عند حذف أو نقل عنصر.\n"
         "كل ملاحظة تذكر «الغرفة» و«الدور» — طبّقها على تلك الغرفة في ذلك الدور فقط.\n"
         "المقاس الذي يكتبه المالك صافٍ بين الأوجه الداخلية للجدران ما لم يقل إنه محوري («محوري»، «من محور الجدار»): "
@@ -1820,9 +1842,9 @@ def apply_notes(building, notes, model=None):
         "حدّد y=0 وcount=1 وdir=x وpitch بعرض القطعة المفردة، واكتب mat للأثاث في furniture. لا تكتف بذكر التجهيزات في اسم الغرفة أو الملاحظات. اذكر صراحة أي عنصر مطلوب لم تستطع وضعه وسببه.\n"
         "طلبات الألوان: استخدم wall_color / floor_color / ceiling_color على الغرفة المعنيّة وحدها "
         "(وcolor داخل كائن الباب للأبواب)، بصيغة #RRGGBB حسب جدول الألوان أعلاه. "
-        "وإن كان قالب الدور مشتركاً بين عدّة levels فانسخه باسم جديد للدور المطلوب وحده قبل التلوين.\n\n"
+        "وإن كان قالب الدور مشتركاً بين عدّة levels فانسخه في copies للدور المطلوب وحده قبل التلوين.\n\n"
         "طلبات التعديل:\n" + "\n".join(lines) +
-        "\n\nالنموذج الحالي:\n" + json.dumps(building, ensure_ascii=False)
+        "\n\nالنموذج الحالي:\n" + json.dumps(shown, ensure_ascii=False, separators=(",", ":"))
     )
     mt = int(os.environ.get("ACS_MAX_TOKENS_REPAIR", "48000"))
     bt = str((building.get("meta") or {}).get("type") or "residential")
@@ -1832,6 +1854,14 @@ def apply_notes(building, notes, model=None):
     # request followed, and the job hit its 14-minute deadline with no edit.
     raw = extract_json(call_llm(prompt, model=model, max_tokens=mt, truncate=False,
                                btype=bt, user_msg="", stage="edit"))
+    # The changes alone, applied to the saved plan; a reply that wrote the whole plan is
+    # taken as before. Both go through every check below.
+    try:
+        raw = CHANGES.unnamed(CHANGES.apply(shown, raw) if CHANGES.is_changes(raw) else raw)
+    except CHANGES.ChangesError as err:
+        LOG.warn("edit_changes_refused", stage="edit", reason=str(err)[:160])
+        raise E.AcsApiError(E.ACS_UPSTREAM_INVALID_JSON,
+                            "ذكر رد الذكاء الاصطناعي تغييرًا لا ينطبق على مخططك؛ لم يُطبّق التعديل.") from None
     if raw.get("_opening_identity") != building["_opening_identity"]:
         raise E.AcsApiError(E.ACS_UPSTREAM_INVALID_JSON,
                             "تعذر الحفاظ على معرّفات عناصر النموذج؛ لم يُطبّق التعديل.")
