@@ -94,6 +94,16 @@ class UnreadItems(unittest.TestCase):
     def test_plot_area_is_left_out_when_the_fields_hold_the_plot(self):
         self.assertEqual(labels(BC.unread_items(STAFF, FIELDS)), ["فيها غرفة عمال 3 × 4 م"])
 
+    def test_an_area_that_repeats_the_size_beside_it_is_read(self):
+        labels = lambda brief: [i["label"] for i in BC.unread_items(brief)]
+        for brief in ("فيلا على أرض زاوية أبعادها 20 × 30 م (600 م²).", "أرض ٢٠ × ٣٠ م = ٦٠٠ م²",
+                      "فيلا على أرض 20 في 30 بمساحة 600 م2", "أرض 17.5 × 30 م، مساحتها 525 متر مربع"):
+            self.assertEqual(labels(brief), [], brief)
+        # Two that disagree are said: nothing here knows which holds.
+        self.assertEqual(labels("فيلا على أرض 20 × 30 م (500 م²)."), ["500 م²"])
+        # An unread size stays listed; only its repeated area goes.
+        self.assertEqual(labels("6 × 5 م (30 م²)"), ["6 × 5 م"])
+
     def test_long_brief_lists_nothing(self):
         self.assertGreater(BC.left_unread(LONG + " غرفة عمال 3 × 4."), 0)
         self.assertEqual(BC.unread_items(LONG + " غرفة عمال 3 × 4."), [])
