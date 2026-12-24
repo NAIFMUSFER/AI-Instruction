@@ -240,6 +240,21 @@ export function guestPaving(size){
   return tex;
 }
 
+// The ground about the building, in cells: one square of kilometres, cut at the camera's feet, loses
+// so much depth that it covers the street and the yard that lie on it.
+export function guestGround(size){
+  const cells=Math.min(64,Math.ceil(size/40));
+  return new THREE.Mesh(new THREE.PlaneGeometry(size,size,cells,cells),new THREE.MeshStandardMaterial({map:guestPaving(size),roughness:.93,metalness:0}));
+}
+// What surfaces pass about them at night: the studio's room, dimmed.
+export function nightRoom(pmrem,RoomEnvironment){
+  const room=new RoomEnvironment();
+  room.traverse(o=>{if(o.material){o.material.color?.multiplyScalar(.15);o.material.emissive?.multiplyScalar(.15);}if(o.isLight)o.intensity*=.15;});
+  const {texture}=pmrem.fromScene(room,.04);
+  room.traverse(o=>{o.geometry?.dispose?.();o.material?.dispose?.();});
+  return texture;
+}
+
 export function visibleInGuestCut(name,warehouse){
   const [layer,,room,part='']=name.split('|');
   if(layer==='FLOOR'&&/^ceil\d*$/.test(part))return false;

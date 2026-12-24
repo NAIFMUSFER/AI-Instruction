@@ -1359,6 +1359,8 @@ jobs:
             tests/remediation/test_furniture_models.mjs \
             tests/remediation/test_guest_views.mjs \
             tests/remediation/test_cinema.mjs \
+            tests/remediation/test_room_framing.mjs \
+            tests/remediation/test_moving_light.mjs \
             tests/remediation/test_tap_gesture.mjs \
             tests/remediation/test_r4_viewers.mjs \
             tests/remediation/test_walk_start.mjs \

@@ -141,3 +141,18 @@ export function roomPlace(room,{base=0,height=3,pieces=[],aspect=1.6,lens=50}={}
   const ux=Math.cos(best.heading),uz=Math.sin(best.heading),far=Math.min(4,Math.max(1.6,(best.aim[0]-best.x)*ux+(best.aim[1]-best.z)*uz));
   return {position:[best.x,best.eye,best.z],target:[best.x+ux*far,best.eye+far*2*best.rise*Math.tan(rad(best.lens/2)),best.z+uz*far]};
 }
+
+/* A furnished room is entered where it is best seen. focus: the place guestFocus gave the view
+   ({source:'F0|<room>',position,target}), changed here; a porch, a rack aisle and an empty room keep it. */
+export function enterRoom(focus,building,{pieces=[],blocked=()=>false,aspect,lens}={}){
+  const [floor,id]=String(focus.source).split('|'),level=building?.levels?.find(l=>'F'+l?.index===floor);
+  const room=building?.floors?.[level?.template]?.rooms?.find(r=>r?.id===id&&Array.isArray(r.rect));if(focus.approach||!room)return focus;
+  const height=Number(level.height)||Number(building.floor_height)||3.2,base=Number.isFinite(level.elevation)?level.elevation:level.index*height;
+  const place=roomPlace(room,{base,height:Number(room.height)||height,pieces:pieces.filter(p=>p.floor===floor),aspect,lens});
+  if(!place||blocked(place.position[0],place.position[2],floor))return focus;
+  focus.position.fromArray(place.position);focus.target.fromArray(place.target);
+  // how far the view runs before a wall or a piece
+  const [x,z,w,d]=room.rect,[px,,pz]=place.position,far=Math.hypot(place.target[0]-px,place.target[2]-pz),ux=(place.target[0]-px)/far,uz=(place.target[2]-pz)/far;let seen=0;
+  for(;seen<30;seen+=.1){const ax=px+ux*seen,az=pz+uz*seen;if(ax<x||ax>x+w||az<z||az>z+d||blocked(ax,az,floor))break;}
+  focus.seen=Math.round(seen*100)/100;return focus;
+}

@@ -53,7 +53,7 @@ function localOrder() {
 // the actual dynamic imports; successful WebGL boot must not fetch them.
 // Fetched by the studio after its building is furnished, never on the way to opening it: the soft
 // light of a resting view (window.ACS.studioRoute.light, owner 2026-12-23).
-const LOCAL_LATER = Object.freeze(['render/realism.mjs', 'render/studio-light.mjs']);
+const LOCAL_LATER = Object.freeze(['render/realism.mjs', 'render/room-volume.mjs', 'render/studio-light.mjs']);
 const LOCAL_FALLBACK = Object.freeze([
   'trust/guest-draft-store.mjs',
   'render/guest-software-view.mjs',
