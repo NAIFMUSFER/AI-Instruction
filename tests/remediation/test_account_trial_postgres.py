@@ -10,7 +10,10 @@ from unittest.mock import patch
 import test_design_trial_postgres as T
 from test_design_trial_postgres import H, M, S, W
 
-UPGRADE = (T.MIGRATIONS / "20261219140000_acs_account_trial_usage.sql").read_text()
+# In the order a database gets them: the second renews the first one's default of what
+# is not counted, which the deletion of a project uses by itself.
+UPGRADE = "".join((T.MIGRATIONS / name).read_text() for name in (
+    "20261219140000_acs_account_trial_usage.sql", "20261224130000_acs_reply_cut_not_counted.sql"))
 MARKERS = "acs_private.acs_deleted_trial_uses"
 POLICY = H.DESIGNER.trial_admission
 
