@@ -28,7 +28,7 @@ import { statedShapes, statedFeatures } from '../core/brief-program.mjs';
 import { listContextDetails, withContextDetails } from '../core/context-details.mjs';
 import { autoRoofLevels, carryAutoRoof, isRoofLevel, removeAutoRoof, restoreDefaultRoof, roofDisclosure, roofRemovedByUser, withDefaultRoof } from '../core/roof.mjs';
 import { createTapTracker } from './tap-gesture.mjs';
-import { WALK_SPEED, walkEscape, walkFinger, fingerId, walkHeading, walkTrail, stationaryControls } from './walk-rules.mjs';
+import { WALK_SPEED, walkEscape, walkFinger, fingerId, walkHeading, walkTrail, eventTime, stationaryControls } from './walk-rules.mjs';
 import { attachVoiceInput } from './voice-input.mjs';
 import { createNorthMarker, planNorthDeg } from '../render/north-marker.mjs';
 import { nearFollows } from '../render/frame-bounds.mjs';
@@ -1701,7 +1701,6 @@ const keys={};
    sees it (task #86): before that it was busy and showed nothing. A step still ending is
    walked to the press first. A press seen only after it was let go walks the time it was
    held, once (walkRelease). */
-function eventTime(e){const now=performance.now(),at=e?.timeStamp;return at>0&&at<=now&&now-at<10000?at:now;}
 /* Esc leaves the walk on a computer, as ✕ does (L3-20). A field typed in, an open dialog or the
    room's card keeps it: Esc closes those first (seen before their own handlers close them).
    The rule is the signed-in viewers' too (ui/walk-rules.mjs walkEscape, launch round 4 L4-5). */

@@ -18,7 +18,7 @@ import {createTapTracker} from './tap-gesture.mjs';
 // Owner 2026-12-10: the model's tools under the model itself (layers, section, measure, sun,
 // notes, text, the model file), not on a second page with a second copy of the model.
 import {attachModelTools,designerLayer} from './model-tools.mjs';
-import {WALK_SPEED,walkEscape,walkHeading,walkEndHeading,walkTrail,WALK_END_VIEW,viewLight,interiorTop} from './walk-rules.mjs';
+import {WALK_SPEED,walkEscape,walkHeading,walkEndHeading,walkTrail,eventTime,WALK_END_VIEW,viewLight,interiorTop} from './walk-rules.mjs';
 import {clearRoomSize,roomCardLines} from '../core/room-dimensions.mjs';
 // Round 5: the sheets' north («ش» and its arrow) in the corner of every view from above.
 import {createNorthMarker,planNorthDeg} from '../render/north-marker.mjs';
@@ -653,7 +653,6 @@ function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,spe
   // A release that comes after a frame walked past it takes the walker back there (walkTrail).
   const past=walkTrail(()=>[feet.toArray(),support,vx,vz,turn,yaw],([at,floor,x,z,spin,look],id)=>{
     feet.fromArray(at);support=floor;vx=x;vz=z;turn=spin;if(/^(pad|Arrow[LR]|Key[QE])/.test(id))yaw=look;});
-  const eventTime=event=>{const now=performance.now(),at=event?.timeStamp;return at>0&&at<=now&&now-at<10000?at:now;};
   function wake(at=performance.now()){if(!frame){last=at;frame=requestAnimationFrame(tick);}}
   function press(id,event){const seen=performance.now();presses.set(id,{at:eventTime(event),seen});if(frame)advance(seen);wake(seen);}
   // Walking covers the time that passed, not the frames drawn: a slow phone or a
