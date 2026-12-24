@@ -255,6 +255,8 @@ def comparison_accounts():
 
     Server configuration only. Unix expiry followed by comma-separated
     account=provider entries. No wildcard, client field or profile attribute.
+    "anthropic" is the managed session, "anthropic-text" the same model asked for
+    the whole design in one request (acs_anthropic_text).
     An invalid configuration grants no access.
     """
     raw = os.environ.get("ACS_DESIGNER_QA_ROUTES", "")
@@ -268,7 +270,7 @@ def comparison_accounts():
         for entry in entries:
             actor, provider = entry.split("=")
             if (str(uuid.UUID(actor)) != actor or actor in routes
-                    or provider not in ("openai", "anthropic")):
+                    or provider not in ("openai", "anthropic", "anthropic-text")):
                 return {}
             routes[actor] = provider
     except ValueError:

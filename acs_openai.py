@@ -10,6 +10,8 @@ import os
 import time
 from dataclasses import dataclass
 
+PROVIDER = "openai"
+LIMIT_KEY = "max_output_tokens"  # the body's own name for what a reply may use
 MODEL = "gpt-6.3-astra"
 ENDPOINT = "https://api.openai.com/v1/responses"
 INPUT_USD_M = 8
