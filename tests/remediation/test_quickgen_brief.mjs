@@ -557,4 +557,46 @@ await check('Household handoff asks only remaining questions and requires consen
     if(prior===undefined)delete globalThis.window;else globalThis.window=prior;
   }
 });
+await check('a new description after a ready design takes none of the ready design\'s sizes (24 Dec 2026)', () => {
+  // A customer opened a ready design (20 × 25 m, three storeys), wrote another description in its
+  // place, and the designer got «عرض الموقع (م): 20»، «عمق الموقع (م): 25»، «عدد الأدوار: 3» as typed.
+  const READY = 'أبغى عمارة سكنية. عرض الأرض ٢٠ متر وعمق الأرض ٢٥ متر. عدد الأدوار ٣ شاملة الأرضي.';
+  const row = (metric, expected, evidence, source_id = 'brief:text') => ({id: 'stated-' + metric, metric, expected, source: 'requested', source_id, evidence, confirmed: true});
+  const requirements = [row('site_width_m', 20, 'عرض الأرض ٢٠ متر'), row('site_depth_m', 25, 'عمق الأرض ٢٥ متر'), row('level_count', 3, 'عدد الأدوار ٣')];
+  const boxes = () => ['cwWidth', 'cwDepth', 'cwLevels'].map(id => String($(id).value));
+  const write = text => { $('cwBrief').value = text; $('cwBriefForm').dispatchEvent({type: 'input', target: $('cwBrief')}); };
+  const OWN = 'أريد مبنى سكني استثماري. مساحة الأرض 300 متر مربع، وأربعة أدوار.';
+  store.clear();
+  editor.fill({brief: READY, requirements});
+  assert.deepEqual(boxes(), ['20', '25', '3'], 'the ready design\'s own words fill the boxes');
+  write(OWN);
+  assert.deepEqual(boxes(), ['', '', '4'], 'before: 20, 25, 3');
+  assert.deepEqual(editor.stated(OWN, true).requirements.map(r => [r.metric, r.expected, r.source_id]), [['level_count', 4, 'brief:text']]);
+  // The same after the page is opened again, and a number typed since then is his.
+  editor.fill({brief: READY, requirements});
+  assert.deepEqual(boxes(), ['', '', '4']);
+  $('cwWidth').value = '20'; $('cwBriefForm').dispatchEvent({type: 'input', target: $('cwWidth')});
+  editor.fill({brief: READY, requirements});
+  write(OWN + ' واجهة عصرية.');
+  assert.deepEqual(boxes(), ['20', '', '4']);
+  // A small edit that keeps the plot's words keeps the boxes; so does «أرض 20 × 25 م».
+  store.clear(); editor.fill({brief: READY, requirements}); write(READY + ' مع مصعد.');
+  assert.deepEqual(boxes(), ['20', '25', '3']);
+  store.clear();
+  const crossed = [{...row('site_width_m', 20, 'أرض 20 × 25 م'), source: 'inferred'}, {...row('site_depth_m', 25, 'أرض 20 × 25 م'), source: 'inferred'}];
+  $('cwLevels').value = '';
+  editor.fill({brief: 'عمارة على أرض 20 × 25 م', requirements: crossed}); write('عمارة حديثة على أرض 20 × 25 م');
+  assert.deepEqual(boxes(), ['20', '25', '']);
+  write('عمارة حديثة على أرض 15 × 30 م');
+  assert.deepEqual(boxes(), ['', '', '']);
+  // What was typed in the boxes for an earlier version stays typed.
+  store.clear(); editor.fill({brief: 'عمارة سكنية', requirements: [row('site_width_m', 20, 'عرض الموقع (م): 20', 'brief:form')]}); write(OWN);
+  assert.equal(boxes()[0], '20');
+  // A draft kept by the page before this fix: the ready design's sizes beside his own description.
+  store.set('draft:brief', JSON.stringify({brief: OWN, type: 'residential', w: '20', d: '25', levels: '3', starterFields: [], rows: []}));
+  editor.fill({brief: READY, requirements});
+  assert.deepEqual(boxes(), ['', '', '4']);
+  store.clear();
+});
+
 console.log('QUICKGEN BRIEF: ' + passed + ' passed');

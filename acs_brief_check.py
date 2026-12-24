@@ -17,6 +17,7 @@ rows say what was read, and nothing is guessed from the design.
 """
 from __future__ import annotations
 
+from bisect import bisect_left
 import json
 import math
 import re
@@ -42,7 +43,7 @@ NONE_STATED = "stated_none"
 
 # The metrics this module reads and checks (acs_requirement_metrics.json marks
 # them "checked_by": "acs_brief_check"; acs_plan_review._program skips them).
-METRICS = ("stated_plot_m", "stated_room_size_m", "stated_room_count", "stated_room_area_m2",
+METRICS = ("stated_plot_m", "stated_plot_area_m2", "stated_room_size_m", "stated_room_count", "stated_room_area_m2",
            "stated_setback_m", "stated_parking_count", "stated_pool_size_m", "stated_dock_count",
            "stated_clear_height_m", "stated_units_per_level", "stated_space_present", "stated_entrance_side",
            "stated_shape", "stated_unsupported", "stated_capacity", "stated_other_area_m2", "stated_space_absent",
@@ -453,6 +454,7 @@ class _Reader:
         self.low = self.text.lower()
         self.rows, self.ids = [], set()
         self.conflicts = []     # (family, level, [(start, end)]): two counts for the same rooms (unclear_items)
+        self.land = []          # what _land_area read, (start, end): no room's or building's area (_areas)
         self.left_out = 0       # rows not kept once MAX_ROWS were read (D1-82: said, never silent)
         starts = [0] + [m.end() for m in re.finditer(r"\n", self.text)]
         self.lines = []
@@ -778,7 +780,6 @@ def _levels(reader, stated):
         if not plot and {"site_width_m", "site_depth_m"} <= set(stated):
             plot = brief_plot(reader.brief)
         if plot and not plot.get("not_rectangle"):
-            from bisect import bisect_left
             at = bisect_left(reader.where, plot["source_span"]["end"])
             tail = reader.low[at:]
             clause = re.match(r"\s*(?:م(?:تر)?|بالمتر)?\s*[،,؛]\s*([^،,؛.\n]{1,40})", tail)
@@ -1040,6 +1041,262 @@ def _plot(reader, stated):
                        sides=[a, b])
 
 
+# ── the land's area (2026-12-24) ─────────────────────────────────────────────
+# «مساحة الأرض: 300 متر مربع»، «فيلا على أرض مساحتها 300 م²»، «أرض 300 م²» name the land by its
+# area alone, and «يمكن توسيع الأرض إلى 400 متر مربع كحد أقصى» its upper limit; no row held
+# either. They make one row (LAND_AREA): the area said, and ``max`` when a limit is said. Only
+# describing words may stand between the land's word and its number («الأرض السكنية المبدئية»),
+# so what is on the land («أرض عليها فيلا مساحتها 300 م²»، «الأرض فيها حديقة 50 م²»), a part of it
+# («جزء من الأرض 100 م²») and a neighbour's land are not read as it. Nothing is read when the
+# brief gives two areas or two lands, or a land it says is not a rectangle, whose area is not
+# width × depth.
+# brief-program.mjs landArea reads the same words over the same plain text
+# (tests/remediation/fixtures/brief_check/land_and_flats.json).
+LAND_AREA = "stated_plot_area_m2"
+_LAND_N = r"\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?"
+_LAND_M2 = r"(?:م\s*[2²]|(?:م|متر|مترا)\s*مربع(?:ا|ه)?|مترمربع|m[2²]|sqm)(?!\w)"
+_LAND_UNIT = r"(?:" + _LAND_M2 + r"|(?:متر|مترا|م)(?!\w)(?!\s*(?:[×xX*]|في\s|طول|عرض)))"   # «مساحة … 300 متر»
+_LAND_NOUN = r"(?:(?:ال|لل)ارض|ارض(?:ي|نا)?|(?:ال|لل)قطعه(?:\s+الارض)?|ل?قطعه\s+(?:ال)?ارض|(?:ال|لل)موقع)(?!\w)"
+_LAND_KIND = (r"(?:ال)?(?:سكنيه|تجاريه|استثماريه|صناعيه|زراعيه|زاويه|ركنيه|مستطيله|مربعه|منتظمه|مستويه|فضاء|بيضاء|خام|صغيره"
+              r"|كبيره|واسعه|متوسطه|مطوره|مبدئيه|اوليه|اجماليه|كليه|كامله|حاليه|تقريبيه|متوقعه|مطلوبه|متاحه|متوفره|مقترحه"
+              r"|موجوده|شماليه|جنوبيه|شرقيه|غربيه)")
+_LAND_GAP = (r"(?:\s+(?:" + _LAND_KIND + r"|(?:ال|لل)(?:فيلا|مشروع|عماره|بيت|منزل|مستودع|مصنع|استراحه|مجمع)"
+             r"|راس\s+بلك|(?:(?:حسب|وفق|بحسب|في)\s+|ب)?(?:ال)?صك"
+             r"|(?:في|ب)\s*(?:(?:ال)?(?:رياض|جده|مكه|مدينه|دمام|خبر|طائف|ابها|تبوك|بريده|حائل|جبيل)|(?:حي|مدينه)\s+[^\W\d]+)"
+             r"|علي\s+شارع(?:ين)?(?:\s+(?:واحد|رئيسي|تجاري|داخلي|شمالي|جنوبي|شرقي|غربي))?"
+             r"(?:\s+(?:ب?عرض(?:ه)?\s+)?\d+(?:\.\d+)?\s*(?:م|متر))?)(?!\w)){0,4}")
+_LAND_TOP = (r"(?:(?:و?ا?لا|و?ب?ما\s+لا)\s+(?:تزيد|يزيد|تتجاوز|يتجاوز|تتعدي|يتعدي)(?:\s+مساحتها)?\s*(?:عن|علي)?"
+             r"|ب?(?:ال)?حد(?:ها)?\s+(?:ال)?(?:اقصي|اعلي)\s*[:=]?|(?:ال)?قصوي\s*[:=]?|حتي|اقل\s+من)")
+_LAND_LOW = (r"(?:(?:و?ا?لا|و?ب?ما\s+لا)\s+(?:تقل|يقل)(?:\s+مساحتها)?\s*(?:عن)?|ب?(?:ال)?حد(?:ها)?\s+(?:ال)?ادني\s*[:=]?"
+             r"|(?:اكثر|اكبر)\s+من|(?:تزيد|يزيد)\s+(?:عن|علي)|تتجاوز)")
+_LAND_NEAR = r"(?:نحو|حوالي|قرابه|تقريبا|(?:في\s+|ب)?حدود|(?:ما\s+)?[يت]قارب|تقدر\s+ب)"
+_LAND_VALUE = (r"\s*(?:هي|تكون|تساوي|تبلغ|بلغت|(?P<to>الي|لتصبح|لتكون))?\s*[:=(–—-]?\s*(?:(?P<top>" + _LAND_TOP + r")|(?P<low>"
+               + _LAND_LOW + r")|(?P<near>" + _LAND_NEAR + r"))?\s*(?:ب\s*)?(?:(?:ما\s+)?بين\s+(?P<between>" + _LAND_N + r")\s*(?:"
+               + _LAND_UNIT + r"\s*)?و\s*|(?:من\s+)?(?P<lo>" + _LAND_N + r")\s*(?:" + _LAND_UNIT + r"\s*)?(?:الي|حتي|[-–—]"
+               r"|قابله\s+للزياده\s+(?:الي|حتي)|و?لا\s+(?:تزيد|تتجاوز)\s+(?:عن|علي))\s*)?(?P<n>" + _LAND_N + r")\s*")
+# «مساحة الأرض 300»; «أرض … مساحتها 300» and «أرض 300 م²», where «الأرض» itself must open its clause
+# («الأرض: 300 م²», not «المسبح في الأرض 50 م²»), and «أرضي» its own words («أرضي مساحتها 300 م²»,
+# not «دور أرضي 200 م²»).
+_LAND_SAID = (
+    re.compile(r"(?<![\w])[وب]?(?:ال)?مساحه\s+(?:" + _LAND_KIND + r"\s+){0,2}" + _LAND_NOUN + _LAND_GAP + _LAND_VALUE + _LAND_UNIT),
+    re.compile(r"(?<![\w])(?P<noun>[وب]?" + _LAND_NOUN + r")" + _LAND_GAP + r"\s*[:،,(]?\s*(?:و|ب|ذات\s+)?(?:ال)?مساح(?:تها|ه)(?:\s+"
+               + _LAND_KIND + r"|\s+(?:ال)?صك)?" + _LAND_VALUE + _LAND_UNIT),
+    re.compile(r"(?<![\w])(?P<noun>[وب]?" + _LAND_NOUN + r")" + _LAND_GAP + _LAND_VALUE + _LAND_M2),
+)
+_LAND_TO = r"\s*(?:الي|حتي|لحد|ل)\s*(?:حد\s+(?:اقصي|اعلي)\s*)?(?:نحو\s+|حوالي\s+)?"
+_LAND_LIMIT_N = (r"(?P<n>" + _LAND_N + r")(?:\s*" + _LAND_UNIT + r"|(?!\w)(?=\s*(?:$|[\n.،,؛;:)!؟?]|[كب]حد\s|علي\s+الاكثر"
+                 r"|عند|اذا|حسب)))")
+_LAND_MORE = r"(?:زياده|رفع|توسيع|توسعه|تكبير)"
+# «يمكن توسيع الأرض إلى 400»، «لا تزيد مساحة الأرض عن 400»، «الحد الأقصى لمساحة الأرض 400».
+_LAND_LIMITS = tuple((re.compile(r"(?<![\w])" + p + _LAND_LIMIT_N), top) for p, top in (
+    (r"[وب]?(?:" + _LAND_MORE + r"|(?:ان\s+)?(?:تزيد|تصل|ترتفع))\s+(?:مساحه\s+)?" + _LAND_NOUN + _LAND_GAP + _LAND_TO, True),
+    (r"و?(?:ا?لا|بحيث\s+لا)\s+(?:تزيد|تتجاوز|تتعدي)\s+مساحه\s+" + _LAND_NOUN + _LAND_GAP + r"\s*(?:عن|علي)?\s*", True),
+    (r"و?(?:ال)?(?:حد\s+(?:ال)?(?:اقصي|اعلي)|اقصي|اكبر|اعلي)\s+(?:ل)?مساحه\s+" + _LAND_NOUN + _LAND_GAP
+     + r"\s*(?:هو|هي)?\s*[:=]?\s*", True),
+    (r"و?ا?لا\s+تقل\s+مساحه\s+" + _LAND_NOUN + _LAND_GAP + r"\s*(?:عن)?\s*", False),
+    (r"و?(?:ال)?(?:حد\s+(?:ال)?ادني|اقل)\s+(?:ل)?مساحه\s+" + _LAND_NOUN + _LAND_GAP + r"\s*(?:هو|هي)?\s*[:=]?\s*", False),
+))
+# Said right after the area: «… قابلة للزيادة إلى 400»، «، ويمكن زيادتها إلى 400 م²»، «بحد أقصى 400 م²».
+_LAND_THEN = re.compile(
+    r"[\s()،,.؛]*(?:(?:و|مع|علي\s+ان|و?لكن)\s*)?(?:(?:يمكن|ممكن|يسمح|نقبل|اقبل|امكانيه|احتمال|قد)\s+)?(?:(?:"
+    r"[بل]?(?:زيادتها|رفعها|توسيعها|توسعتها|تكبيرها|الزياده|التوسع)|" + _LAND_MORE + r"\s+(?:هذه\s+)?المساحه"
+    r"|(?:هي\s+)?(?:ال)?قابله\s+لل?(?:زياده|توسع|توسعه|توسيع|تمديد|رفع)|(?:ان\s+)?(?:تزيد|تزداد|تصل|ترتفع))(?:\s+المساحه)?"
+    + _LAND_TO + r"|[وب]?(?:ال)?حد(?:ها)?\s+(?:ال)?(?:اقصي|اعلي)\s*(?:هو|لها)?\s*[:=]?\s*"
+    r"|(?:ب?ما\s+)?لا\s+(?:تزيد|يزيد|تتجاوز|يتجاوز)\s*(?:عن|علي)?\s*)" + _LAND_LIMIT_N)
+_LAND_AFTER = (("top", re.compile(r"\s*[(،,]?\s*(?:[كب]?حد\s+(?:اقصي|اعلي)|علي\s+الاكثر|فاقل|او\s+اقل)(?!\w)")),
+               ("low", re.compile(r"\s*[(،,]?\s*(?:[كب]?حد\s+ادني|علي\s+الاقل|فاكثر|او\s+اكثر)(?!\w)")),
+               ("near", re.compile(r"\s*\(?\s*تقريبا(?!\w)")))
+# «300 م² أو 400 م²»: which one is not said; «أرض 300 م² لكل فيلا»: a share, not the land.
+_LAND_NOT_AFTER = re.compile(r"\s*(?:(?:او|ام|/)\s*(?:نحو\s+|حوالي\s+)?\d|لكل(?!\w)|لل(?:وحده|واحده|قطعه)(?!\w))")
+_LAND_NOT_BEFORE = re.compile(
+    r"(?<![\w])(?:" + _LAND_MORE + r"|تقليل|تقليص|انقاص|خصم|نصف|ربع|ثلث|باقي|بقيه|من|جوار|بجوار|بجانب|جنب|بجنب|قرب|خلف"
+    r"|امام|مقابل|[يت]جاور|[يت]طل\s+علي|و?(?:ليس|ليست|لا|ما|مو|مب|بدون|بلا)(?:\s+(?!و)[^\s،.؛:]+)?)\s+$")
+_LAND_STEP = re.compile(r"(?<![\w])[وف]?(?:زد|زيد|زود|اضف|ضف|كبر|وسع|قلل|انقص|صغر)\s+$")      # «زد مساحة الأرض 100 م²»: by 100
+_LAND_FLOORS = re.compile(r"\s*[،,]?\s*و\s*(?:ال)?(?:(?:دور|طابق)\s+)?(?:ال)?(?:اول|ثاني|علوي)")   # «مساحة أرضي 200 وأول 180»
+_LAND_UNEVEN = re.compile(r"(?<![\w])[وبفل]?(?:ال|ل)?(?:ارض|قطعه)\S*\s+(?:[^\s.،؛:]+\s+){0,2}?(?:شبه\s+منحرف|غير\s+منتظم|علي\s+شكل"
+                          r"|مشطوف|(?:ال)?مثلث|(?:ال)?(?:دائري|بيضاوي|بيضوي)|حرف)"
+                          r"|(?<![\w])[وب]?(?:ال)?(?:ارض(?:ين|ان)|قطعت(?:ين|ان|ي)|(?:ارض|قطعه)\s+(?:ال)?(?:اولي|ثانيه|اخري))(?!\w)")
+_LAND_CLAUSE = re.compile(r"[.،,؛;:()\n](?!\d)|(?<!\d)[.,](?=\d)")
+# «عرض الأرض 20 م. عمق الأرض 25 م.»: the owner's own sides, one by one, are the authority too. The
+# form's lines («عرض الأرض: 20») carry no unit and are not his words.
+_LAND_SIDES = tuple(re.compile(r"(?<![\w])[وب]?" + side + r"\s+(?:ال)?(?:ارض|قطعه|موقع)\s*[:=]?\s*\d+(?:\.\d+)?\s*(?:م|متر|مترا)(?!\w)")
+                    for side in ("عرض", "(?:عمق|طول)"))
+LAND_AREA_MIN, LAND_AREA_MAX = 20, 1000000
+
+
+def _tight(low):
+    """``low`` with each run of white space as one mark, and the place in ``low`` each mark came from
+    (a run of thousands would hold the patterns with several optional gaps for minutes)."""
+    runs = [(m.start(), m.end(), "\n" if "\n" in m.group() else " ") for m in re.finditer(r"\s{2,}", low)]
+    if not runs:
+        return low, range(len(low))
+    text, at, last = [], [], 0
+    for start, end, mark in runs:
+        text += [low[last:start], mark]
+        at += [*range(last, start), start]
+        last = end
+    return "".join(text) + low[last:], [*at, *range(last, len(low))]
+
+
+def _land_spans(low, steps=False):
+    """_land_said over ``low``, whatever its spacing."""
+    text, at = _tight(low)
+    land = _land_said(text, steps)
+    if land is None or text is low:
+        return land
+    place = lambda a, b: (at[a], at[b - 1] + 1)
+    start, end = place(land["start"], land["end"])
+    return dict(land, start=start, end=end, spans=[place(a, b) for a, b in land["spans"]])
+
+
+def _land_said(low, steps):
+    """What ``low`` says of the land's area, or None: {"value", "max", "bound", "start", "end", "spans"}
+    (``value`` the area said, or the limit when only a limit is; ``spans`` every mention it was read
+    from). ``steps``: an edit request, where «من 300 إلى 400» is the new area, not a range."""
+    if _LAND_UNEVEN.search(low) or all(side.search(low) for side in _LAND_SIDES):
+        return None
+    number = lambda text: float(text.replace(",", ""))
+    clause = lambda at: low[max([m.end() for m in _LAND_CLAUSE.finditer(low, 0, at)] or [0]):at]
+    free = lambda a, b, taken: not any(s < b and a < e for s, e in taken)
+    exact, near, tops, lows, spans, first = set(), set(), set(), set(), [], None
+    for pattern, top in _LAND_LIMITS:
+        for m in pattern.finditer(low):
+            if free(m.start(), m.end(), spans) and not _LAND_NOT_BEFORE.search(clause(m.start())):
+                (tops if top else lows).add(number(m.group("n")))
+                spans.append((m.start(), m.end()))
+                first = first or (m.start(), m.end())
+    blocked = [m.span() for pattern, _ in _LAND_LIMITS for m in pattern.finditer(low)]
+    base = None
+    for index, pattern in enumerate(_LAND_SAID):
+        for m in pattern.finditer(low):
+            before = clause(m.start())
+            if not free(m.start(), m.end(), spans + blocked) or _LAND_NOT_BEFORE.search(before) \
+                    or _LAND_NOT_AFTER.match(low, m.end()) or _LAND_STEP.search(before) and not m.group("to"):
+                continue
+            if index:
+                noun, opens = m.group("noun").lstrip("وب"), not before.strip(" \t-•*")
+                mine = noun in ("ارضي", "ارضنا")
+                if noun.startswith("لل") or "موقع" in noun or noun.startswith("ال") and not opens \
+                        or mine and (index == 2 or not (opens or re.search(r"(?:علي|عندي|لدي|عندنا|لدينا)\s+$", before))) \
+                        or not opens and re.search(r"[،,](?!\d)", low[m.end("noun"):m.end()]):
+                    continue
+            elif re.search(r"\sارضي\s", m.group()) and _LAND_FLOORS.match(low, m.end()):
+                continue
+            how = next((k for k in ("top", "low", "near") if m.group(k)), None)
+            value, lo, end = number(m.group("n")), m.group("lo") or m.group("between"), m.end()
+            lo = number(lo) if lo and not steps else None
+            then = _LAND_THEN.match(low, end)
+            if then and (lo is not None or how == "top" or number(then.group("n")) < value):
+                then = None
+            if then is None and how is None and lo is None:
+                after = next(((k, a) for k, a in ((k, p.match(low, end)) for k, p in _LAND_AFTER) if a), None)
+                if after:
+                    how, end = after[0], after[1].end()
+            if then:
+                tops.add(number(then.group("n")))
+                end = then.end()
+            if lo is not None:
+                if how not in (None, "low") or lo >= value:
+                    return None
+                lows.add(lo)
+                tops.add(value)
+            else:
+                {"top": tops, "low": lows, "near": near, None: exact}[how].add(value)
+            if low[end:end + 1] == ")" and low.count("(", m.start(), end) > low.count(")", m.start(), end):
+                end += 1
+            if base is None or m.start() < base[0]:
+                base = (m.start(), end)
+            spans.append((m.start(), end))
+    said = exact or near
+    if not spans or len(exact) > 1 or not exact and len(near) > 1 or len(tops) > 1 or len(lows) > 1:
+        return None
+    value, top, low_end = (next(iter(s), None) for s in (said, tops, lows))
+    bound = "about" if value is not None and not exact else None
+    if value is None:
+        value, bound = (low_end, "min") if low_end is not None else (top, "max")
+        if bound == "min" and top is not None:
+            bound = "range"
+        elif bound == "max":
+            top = None
+    elif low_end is not None and low_end > value:
+        return None
+    if top is not None and top < value or not all(LAND_AREA_MIN <= v <= LAND_AREA_MAX for v in (value, top or value)):
+        return None
+    start, end = base or first
+    start += low.startswith("و", start)
+    return {"value": value, "max": top if top != value else None, "bound": bound, "start": start, "end": end, "spans": spans}
+
+
+def _land_words(reader):
+    """The owner's own words of ``reader``: before the form's lines, and before an edit's or a decision's."""
+    cut = _DECISION_LINE.search(reader.brief)
+    return reader.low[:min(reader.owner_end, bisect_left(reader.where, cut.start()) if cut else reader.owner_end)]
+
+
+def land_area(brief, steps=False):
+    """The land's area as the owner's own words of ``brief`` state it (_land_spans), or None, with
+    ``shown`` (what the lists say of it) and ``evidence`` (his words)."""
+    if not isinstance(brief, str) or not brief.strip():
+        return None
+    reader = _Reader(brief, steps)
+    land = _land_spans(_land_words(reader), steps)
+    return dict(land, shown=land_shown(land), evidence=reader.original(land["start"], land["end"]).strip(),
+                source=[(reader.where[a], reader.where[b - 1] + 1) for a, b in land["spans"]]) if land else None
+
+
+def land_shown(land):
+    """«300 م²»، «300 م²، ويمكن زيادتها إلى 400 م² كحد أقصى»، «لا تزيد عن 400 م²»."""
+    value, top, bound = _f(land["value"]) + " م²", land.get("max"), land.get("bound")
+    if bound == "range":
+        return "من %s إلى %s م²" % (_f(land["value"]), _f(top))
+    if bound in ("max", "min"):
+        return ("لا تزيد عن " if bound == "max" else "لا تقل عن ") + value
+    return ("نحو " if bound == "about" else "") + value + (
+        "" if top is None else "، ويمكن زيادتها إلى %s م² كحد أقصى" % _f(top))
+
+
+# The area said is held to 1 % of itself, at least 0.5 m²: the page's own tolerance for width × depth
+# against the land's area (brief-program.mjs analyzeBrief). It covers sides rounded to the centimetre
+# and LENGTH_TOL on each side of any land from 10 × 10 m up; a limit takes the rounding alone.
+def land_accepts(land, area):
+    """"ok", "over" or "under": whether ``area`` (m²) is the land ``land`` states."""
+    value, top, bound = float(land["value"]), land.get("max"), land.get("bound")
+    slack = max(0.5, value * 0.01)
+    if bound == "max":
+        return "over" if area > value + 0.5 else "ok"
+    if area < value - slack:
+        return "under"
+    if top is not None:
+        return "over" if area > top + 0.5 else "ok"
+    return "over" if bound != "min" and area > value + slack else "ok"
+
+
+def land_conflict(brief, width, depth, before):
+    """«تعارض بين الوصف والحقول في مساحة الأرض: الوصف يذكر «أرض 300 م²» (حتى 400 م²) والحقول عرض
+    الأرض 20 م وعمق الأرض 25 م، أي 500 م². صحّح أحدهما قبل البدء.», or None: one side alone leaves
+    the other to fit, and an approximate area («نحو 300 م²») is contradicted only over its limit."""
+    land = land_area(brief) if width and depth else None
+    state = land_accepts(land, width * depth) if land else "ok"
+    if state == "ok" or land["bound"] == "about" and (state == "under" or land["max"] is None):
+        return None
+    top = land["max"]
+    limit = " (حتى %s م²)" % _f(top) if top is not None and _f(top) not in plain(land["evidence"]).replace(",", "") else ""
+    return ("تعارض بين الوصف والحقول في مساحة الأرض: الوصف يذكر «%s»%s والحقول عرض الأرض %s م وعمق الأرض %s م، أي %s م². "
+            "صحّح أحدهما قبل %s." % (land["evidence"], limit, _f(width), _f(depth), _f(round2(width * depth)), before))
+
+
+def _land_area(reader, stated):
+    """The row of the land's area. A plot the brief gives by its sides or its deed is the
+    authority, and so are both sides held in the fields (_plot; plot_conflict keeps them to it)."""
+    if {"site_width_m", "site_depth_m"} <= stated or any(r["metric"] == "stated_plot_m" for r in reader.rows):
+        return
+    land = _land_spans(_land_words(reader), reader.steps)
+    if land:
+        reader.land = land["spans"]
+        reader.add(LAND_AREA, land["start"], land["end"], "مساحة الأرض", land_shown(land), land["value"],
+                   max=land["max"], bound=land["bound"])
+
+
 # Live 2026-12-11: «مبنى إداري … على أرض 25 في 30» started a design held to 20 × 25 m, the
 # step ١ fields the project kept from its last plan; _plot does not read a plot the stated
 # rows hold, so the brief's plot was dropped and nothing said so. The plot typed in the
@@ -1061,7 +1318,9 @@ def brief_plot(brief):
 
 def plot_conflict(brief, rows):
     """The plain Arabic refusal of a plot in ``rows`` (site_width_m, site_depth_m: the
-    step ١ fields, or the brief's own words) unlike the plot ``brief`` states, or None."""
+    step ١ fields, or the brief's own words) unlike the plot ``brief`` states, or None. A
+    brief that gives the land by its area alone is met by both sides together: their area is
+    the area said, up to its limit when one is said (land_conflict)."""
     typed = {}
     for row in rows or ():
         if isinstance(row, dict) and row.get("metric") in _SITE_WORDS and type(row.get("expected")) in (int, float) \
@@ -1070,7 +1329,7 @@ def plot_conflict(brief, rows):
     plot = brief_plot(brief) if typed else None
     sides = plot.get("sides") if plot else None
     if not sides:
-        return None
+        return land_conflict(brief, typed.get("site_width_m"), typed.get("site_depth_m"), "البدء") if plot is None else None
     readings = [list(sides)]
     span = plot.get("source_span") or {}
     unitless = "قدم" not in str(plot.get("shown")) and not plot.get("deed_m") \
@@ -1862,7 +2121,7 @@ def _areas(reader):
     work = _COORD.sub(lambda m: " " * len(m.group(0)), reader.low)
     for m in _AREA.finditer(work):
         value = float(m.group("n").replace(",", ""))
-        if not 1 <= value <= 200000:
+        if not 1 <= value <= 200000 or any(a < m.end() and m.start() < b for a, b in reader.land):
             continue
         line_start = work.rfind("\n", 0, m.start()) + 1
         before = work[line_start:m.start()]
@@ -2063,7 +2322,6 @@ def dock_shown(total, uses):
 
 
 def _docks(reader):
-    from bisect import bisect_left
     from warehouse_planning import brief_docks
     found = brief_docks(reader.brief)
     if not found or not found["total"]:
@@ -2095,12 +2353,16 @@ def _clear_height(reader):
 
 
 # «شقتين في كل دور», and the floor first, as the page reads it (brief-program.mjs
-# flatsPerFloor): «في كل دور شقتين متماثلتين», «لكل طابق 4 شقق», «كل دور فيه شقة واحدة».
+# flatsPerFloor): «في كل دور شقتين متماثلتين», «لكل طابق 4 شقق», «كل دور فيه شقة واحدة»,
+# «يحتوي كل طابق على شقتين سكنيتين منفصلتين», «كل دور يضم شقتين» (2026-12-24).
 # A range («شقتين إلى ثلاث») is not one count (study corpus, 2026-12-10).
+_FLATS_ARE = r"(?:\s+و?(?:ال)?(?:سكني|مستقل|متماثل|متطابق|متشابه|متساوي|منفصل|متناظر)\S*){0,3}"    # «شقتين سكنيتين مستقلتين في كل دور»
+_HOLDS_FLATS = r"(?:[يت]?حتوي|محتوي|[يت]ضم|[يت]شمل|[يت]تضمن|[يت]تكون|مكون|[يت]نقسم|مقسم|عباره|[يت]وجد|[يت]كون)"
 _UNITS_FLOOR_FIRST = re.compile(
-    r"(?<![\w])(?:و\s*)?(?:(?:في|ب)\s*كل|لكل|كل)\s+(?:دور|طابق)(?:\s+(?:فيه|فيها|به|بها))?\s+"
+    r"(?<![\w])(?:و\s*)?(?:" + _HOLDS_FLATS + r"\s+)?(?:(?:في|ب)\s*كل|لكل|كل)\s+(?:دور|طابق)"
+    r"(?:\s+" + _HOLDS_FLATS + r")?(?:\s+(?:فيه|فيها|به|بها|علي|من|الي|عن))?\s+"
     r"(?:(?P<two>شقتين|شقتان)|(?P<one>شقه\s+واحده)|" + COUNT + r"\s*(?:شقق|شقه))" + _E
-    + r"(?!\s*(?:[-–—/−]|(?:الي|الى|حتي|او)" + _E + r"))")
+    + r"(?!" + _FLATS_ARE + r"\s*(?:[-–—/−]|(?:الي|الى|حتي|او)" + _E + r"))")
 
 
 # The question card labels a quantity already in the owner's text. Keep
@@ -2151,9 +2413,9 @@ def _units(reader, stated):
             label = "إجمالي الشقق" if metric == "unit_count" else "الشقق في كل دور"
             reader.add(metric, count.start(), count.end(), label, str(int(count[1])), int(count[1]))
         return
-    m = re.search(_B + r"[وب]?(?:(?P<two>شقتين|شقتان)|" + COUNT + r"\s+شقق)\s+(?:في|ب|ل)?\s*كل\s+(?:دور|طابق)" + _E,
-                  reader.low) or _UNITS_FLOOR_FIRST.search(reader.low)
-    if m:
+    m = re.search(_B + r"[وب]?(?:(?P<two>شقتين|شقتان)|" + COUNT + r"\s+شقق)" + _FLATS_ARE
+                  + r"\s+(?:في|ب|ل)?\s*كل\s+(?:دور|طابق)" + _E, reader.low) or _UNITS_FLOOR_FIRST.search(reader.low)
+    if m and not re.search(r"(?<!\w)(?:لا|ما|ليس)\s+$", reader.low[:m.start()]):
         n = 2 if m.group("two") else 1 if m.groupdict().get("one") else _count(m.group("n"))
         if n:
             reader.add("stated_units_per_level", m.start(), m.end(), "الشقق في كل دور", str(n), n)
@@ -3091,7 +3353,8 @@ def unclear_items(brief):
     and the order's). Items the same words leave unclear («بدون قبو ومصعد ومسبح») are one item,
     asked about once (FB-04 round 4, F3): ``others`` holds (key, item, item_bare, feminine) of
     each after the first, and ``quote`` all their words. ``how``: "joined" (said after «و»),
-    "said" (words of its clause after it: «بدون مسبح خاص», round 5), or None (a count)."""
+    "said" (words of its clause after it: «بدون مسبح خاص», round 5), "both", "count", "rooms"
+    (a flat's rooms with no word of which are bedrooms, flat_rooms), or None (a storey count)."""
     if not isinstance(brief, str) or not brief.strip():
         return []
     text = _own_words(brief)
@@ -3156,7 +3419,29 @@ def unclear_items(brief):
         seen_counts.add(rid)
         what = _PLURAL[family][len("عدد "):]
         out.append((rid, "» و«".join(quotes), what, what, False, (), "count"))
+    rooms = flat_rooms(low)
+    if rooms:
+        out.append(("brief-flat-rooms", original(*rooms), "غرف النوم", "غرف النوم", False, (), "rooms"))
     return out
+
+
+# «كل شقة مكونة من أربع غرف»: four bedrooms, or four rooms with the majlis and the living room?
+# The words do not say, so no row counts them; he is asked how many are bedrooms, and the review
+# says they were not counted (2026-12-24). A brief that gives its bedrooms is not asked.
+# brief-program.mjs unclearRooms reads the same words.
+_FLAT_ROOMS = re.compile(
+    r"(?<![\w])(?:[وفل]?كل\s+شقه|[وبل]?(?:ال)?(?:شقه|شقق|شقتين|شقتان))(?:\s+(?:ال)?(?:واحده|سكنيه|منها|منهما))?\s*:?"
+    r"(?:\s+(?:[يت]تكون|مكونه|[يت]?حتوي|[يت]ضم|[يت]شمل|فيها|بها|عباره|من|علي|عن)){0,3}\s+" + COUNT
+    + r"\s+غرف(?!\w)(?!\s+(?:لل|ال)?(?:نوم|ماستر))")
+_BEDROOMS_SAID = re.compile(r"(?<![\w])(?:" + COUNT[len("(?P<n>"):-1] + r")\s+غرف\s+(?:لل|ال)?نوم|غرفت(?:ين|ان|ي|ا)\s+(?:لل|ال)?نوم"
+                            r"|غرف\s+(?:ال)?نوم\s*[:=]?\s*\d|(?<!\w)للنوم(?!\w)")
+
+
+def flat_rooms(low):
+    """Where ``low`` gives a flat a number of rooms without saying which are bedrooms, or None."""
+    text, at = _tight(low)
+    m = None if _BEDROOMS_SAID.search(text) else _FLAT_ROOMS.search(text)
+    return (at[m.start() + text.startswith("و", m.start())], at[m.end() - 1] + 1) if m else None
 
 
 _CLAUSE_MARK = re.compile(r"[،,.؛;:\n]")
@@ -3248,6 +3533,8 @@ def unclear_question(item):
         return "كتبتَ «%s»: كم عدد الأدوار المطلوب؟ اكتب العدد الذي تريده في الوصف أو في حقل عدد الأدوار." % quote
     if how == "count":
         return "كتبتَ «%s»: كم عدد %s المطلوب؟ اكتب العدد الذي تريده مرة واحدة في الوصف." % (quote, word)
+    if how == "rooms":
+        return ("كتبتَ «%s»: كم منها غرف نوم؟ اكتب عدد غرف النوم في الوصف، واذكر المجلس والصالة إن كانا من هذه الغرف." % quote)
     if how == "both":
         ending = "ة" if feminine else ""
         return "كتبتَ «%s»: هل «%s» مطلوب%s أم مستبعد%s؟ اكتب «مع %s» أو «بدون %s» مرة واحدة في الوصف." % (
@@ -3270,6 +3557,9 @@ def unclear_note(item):
     if how == "count":
         return ("كتبتَ في وصفك «%s»، ولم يتضح عدد %s المطلوب، فلم يُعدّ في المراجعة. اكتب العدد الذي تريده مرة "
                 "واحدة في الوصف. هذه ملاحظة لا تمنع الاعتماد." % (quote, word))
+    if how == "rooms":
+        return ("كتبتَ في وصفك «%s»، ولم يتضح كم منها غرف نوم، فلم تُعدّ في المراجعة. اكتب عدد غرف النوم في الوصف. "
+                "هذه ملاحظة لا تمنع الاعتماد." % quote)
     if how == "both":
         ending, it = ("ة", "ها") if feminine else ("ًا", "ه")
         return ("كتبتَ في وصفك «%s»، فعدّ%s ACS مطلوب%s ولم يتحقق من أنك تريد%s. اكتب «مع %s» أو «بدون %s» مرة "
@@ -4161,6 +4451,22 @@ def _answered_plot(brief, extracted):
     return None
 
 
+def _land_read(brief, rows):
+    """Where ``brief`` says the land's area, when a row holds it (LAND_AREA, or the plot's sides
+    that make it): the area said twice and its limit in another sentence are read with it."""
+    land = land_area(brief)
+    if not land:
+        return []
+    sides = next((r["sides"] for r in rows if r.get("metric") == "stated_plot_m" and isinstance(r.get("sides"), list)
+                  and len(r["sides"]) == 2), None)
+    if sides is None:
+        typed = {r["metric"]: r.get("expected") for r in rows if r.get("metric") in _SITE_WORDS and _num(r.get("expected"))}
+        sides = [typed[k] for k in _SITE_WORDS] if len(typed) == 2 else None
+    held = sides and land_accepts(land, sides[0] * sides[1]) == "ok" or any(
+        r.get("metric") == LAND_AREA or r.get("metric") == "stated_plot_m" and r.get("source_id") == CHAT_SOURCE for r in rows)
+    return list(land["source"]) if held else []
+
+
 def unread_items(brief, rows=()):
     """The sizes and areas of ``brief`` no row of ``rows`` read: [{"label", "shown", "unread"}], in
     the order he wrote them, at most UNREAD_LISTED. ``label`` is his words: up to four words
@@ -4180,6 +4486,7 @@ def unread_items(brief, rows=()):
     answered = _answered_plot(brief, extracted)
     if answered:
         spans.append(answered)
+    spans += _land_read(brief, rows)
     plot_held = any(r.get("metric") in ("stated_plot_m", "site_width_m", "site_depth_m") for r in rows)
     out, seen = [], set()
     for clause in _UNREAD_CLAUSE.finditer(brief):
@@ -4305,6 +4612,7 @@ def _read(brief, stated=(), steps=False):
     reader = _Reader(brief, steps)
     said = {r.get("metric") for r in stated if isinstance(r, dict)}
     _plot(reader, said)
+    _land_area(reader, said)
     _levels(reader, said)
     _sizes(reader)
     _counted(reader)
@@ -5002,6 +5310,19 @@ def _measure(model, row, used, brief):
         if _pair_match((site["w"], site["d"]), row["sides"]):
             return "ok", "", None
         return "mismatch", "أبعاد الأرض: طلبتَ %s، وفي التصميم %s." % (_pair(*row["sides"]), _pair(site["w"], site["d"])), None
+    if metric == LAND_AREA:
+        site = model.get("site") if isinstance(model.get("site"), dict) else {}
+        if not (_num(site.get("w")) and _num(site.get("d"))):
+            return "note", "مساحة الأرض غير محددة في التصميم لتُقارن بما طلبته (%s)." % row.get("shown"), None
+        area = round2(site["w"] * site["d"])
+        state = land_accepts({"value": expected, "max": row.get("max"), "bound": row.get("bound")}, area)
+        if state == "ok":
+            return "ok", "", area
+        asked = "أن " * (row.get("bound") in ("max", "min")) + str(row.get("shown"))
+        said = "مساحة الأرض: طلبتَ %s، وفي التصميم %s م² (%s)." % (asked, _f(area), _pair(site["w"], site["d"]))
+        if row.get("bound") == "about" and (state == "under" or row.get("max") is None):
+            return "note", said + " القيمة في وصفك تقريبية؛ راجعها قبل الاعتماد.", area
+        return "mismatch", said, area
     if metric == "stated_room_size_m":
         family, master = row.get("family"), row.get("master") is True
         named = named_room(row)
@@ -5569,7 +5890,7 @@ _TO_SIZE = re.compile(r"\s*(?:م(?:تر)?\s*)?(?:الي|الى|ليصبح|لتص
                       + r"(?P<b>" + NUM + r")(?![\d.])")
 _FOLLOWED = ("stated_room_size_m", "stated_room_count", "stated_room_area_m2", "stated_setback_m",
              "stated_parking_count", "stated_pool_size_m", "stated_dock_count", "stated_clear_height_m",
-             "stated_units_per_level", "stated_plot_m", "stated_entrance_side")
+             "stated_units_per_level", "stated_plot_m", LAND_AREA, "stated_entrance_side")
 _SIDED = ("stated_room_size_m", "stated_pool_size_m", "stated_plot_m")
 
 
@@ -5600,6 +5921,8 @@ def _changes(new, row):
     use it states («اجعلها 3 للاستلام و1 للشحن» of four docks)."""
     if _value_of(new) != _value_of(row):
         return True
+    if row.get("metric") == LAND_AREA:
+        return (new.get("max"), new.get("bound")) != (row.get("max"), row.get("bound"))
     if row.get("family") in _WC_FAMILIES and new.get("accessible_one") and not row.get("accessible_one"):
         return True
     if row.get("metric") == "stated_room_size_m" and new.get("basis_said"):
@@ -5728,6 +6051,23 @@ def _design_count(model, row):
     if row.get("metric") == "stated_room_count":
         return _measure(model, row, set(), "")[2]
     return None
+
+
+def _follow_land(rows, asked, brief, changes):
+    """«اجعل الأرض 20 × 25 م» after a brief that gave the land by its area alone: his newer word is
+    its sides, so the row of its area becomes the row of its sides (in place); returns the brief."""
+    new = [r for r in asked if r.get("metric") == "stated_plot_m"]
+    at = next((i for i, r in enumerate(rows) if isinstance(r, dict) and r.get("metric") == LAND_AREA), None)
+    if at is None or len({_value_of(r) for r in new}) != 1 or any(
+            isinstance(r, dict) and r.get("metric") == "stated_plot_m" for r in rows):
+        return brief
+    row, new = rows[at], new[0]
+    was, evidence = "مساحتها %s" % row.get("shown"), "%s: %s" % (new["label"], new["shown"])
+    brief = brief + "\n" + "%s (بدل %s): %s" % (CHAT_LEAD, was, evidence)
+    rows[at] = dict(new, id=row.get("id"), source_id=CHAT_SOURCE, evidence=evidence,
+                    source_span={"start": len(brief) - len(evidence), "end": len(brief)})
+    changes.append((new["label"], was, new["shown"]))
+    return brief
 
 
 # FB-04: «احذف المسبح»، «شيل القبو»، «بدون مصعد» in an edit request rule the thing out: the row
@@ -6057,19 +6397,22 @@ def follow_chat_request(before, candidate, brief, requirements, text):
         brief = brief + "\n" + "%s (بدل %s): %s" % (CHAT_LEAD, was_shown, evidence)
         start = len(brief) - len(evidence)
         new_row = {k: v for k, v in row.items()
-                   if k not in ("source_span", "proposed", "proposed_reason", "proposed_also", "accepted", "by_use", "bound")}
+                   if k not in ("source_span", "proposed", "proposed_reason", "proposed_also", "accepted", "by_use", "bound", "max")}
         new_row.update(source="requested", source_id=CHAT_SOURCE, confirmed=True, evidence=evidence,
                        source_span={"start": start, "end": len(brief)}, shown=shown_now)
         if uses:                              # «اجعلها 3 للاستلام و2 للشحن»: his new counts by use
             new_row["by_use"] = uses
         if bound:                             # «على الأقل 5 غرف نوم»: a minimum still
             new_row["bound"] = bound
+        if row.get("metric") == LAND_AREA and found[0].get("max") is not None:
+            new_row["max"] = found[0]["max"]  # «أرض 350 م² وحتى 400 م²»: the limit he says now
         if isinstance(value, list):
             new_row.update(sides=value, expected=round2(value[0] * value[1]))
         else:
             new_row["expected"] = value
         rows[index] = new_row
         changes.append((label, was_shown, shown_now))
+    brief = _follow_land(rows, asked, brief, changes)
     brief = _follow_absence(rows, read, low, brief, changes)
     brief = _follow_level_cap(rows, said, low, read, brief, changes)
     for note in _edit_unclear(said, low):

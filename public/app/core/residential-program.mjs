@@ -1,4 +1,4 @@
-import {flatRooms,roomTotals,NEGATION,NOT_NEEDED,IN_CLAUSE,ONLY_ASKED,EXCEPT,ruledOutWords,asciiNumberText} from './brief-program.mjs';
+import {flatRooms,flatsEachFloor,roomTotals,NEGATION,NOT_NEEDED,IN_CLAUSE,ONLY_ASKED,EXCEPT,ruledOutWords,asciiNumberText} from './brief-program.mjs';
 const normalize = text => text.normalize('NFKC').replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)>0x6ef?c.charCodeAt(0)-0x6f0:c.charCodeAt(0)-0x660)).replace(/[أإآ]/g,'ا').replace(/ة/g,'ه');
 const words = {'واحد':1,'واحده':1,'اثنين':2,'اثنتين':2,'ثلاث':3,'ثلاثه':3,'اربع':4,'اربعه':4,'خمس':5,'خمسه':5,'ست':6,'سته':6};
 const quantity = v => words[v] || Number(v);
@@ -11,6 +11,9 @@ export function readResidential(text) {
   // «وفي كل دور شقة» and «شقة واحدة في كل دور»: one flat on every floor.
   const single=out.units?null:s.match(/(?:كل|لكل)\s*(?:دور|طابق)\s*(?:فيه\s+|به\s+)?(?:ال)?شقه(?:\s+واحده)?(?![ء-ي])|(?:^|[\s،.,])(?:ال)?شقه\s+(?:واحده\s+)?(?:في|لكل|بكل)\s*(?:كل\s*)?(?:دور|طابق)(?![ء-ي])/);
   if(single){out.units=1;out.scope='per_level';out.unitEvidence=single[0].trim();}
+  // «يحتوي كل دور على 3 شقق»: three on every floor, never three in the whole building.
+  const each=flatsEachFloor(text);
+  if(each&&(out.units!==each.n||out.scope!=='per_level')){out.units=each.n;out.scope='per_level';out.unitEvidence=each.evidence;}
   const floors=s.match(new RegExp(n+'\\s*(?:ادوار|طوابق|floors?)','i'));
   if(floors)out.levels=quantity(floors[1]);else if(/دورين|دوران|طابقين|طابقان/.test(s))out.levels=2;
   const bedrooms=s.match(new RegExp('(?:كل شقه|لكل شقه|في الشقه)[^؛\\n]{0,35}?'+n+'\\s*غرف(?:ه)?\\s*نوم'));

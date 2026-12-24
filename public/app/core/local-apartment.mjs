@@ -7,7 +7,7 @@ import { withDefaultRoof } from './roof.mjs';
 import { apartmentDoorPairs } from './apartment-door-pairs.mjs';
 import { confirmedFlats, localAccessRequest } from './brief-decisions.mjs';
 import { preview as plotPreview, statedSetbacks, flatsWords, floorsWords } from './plot-rules.mjs';
-import { NEGATION, NOT_NEEDED, flatRooms, roomSizes, statedShapes, statedFeatures, ruledOutWords, floorsKept, briefLevelCap,
+import { NEGATION, NOT_NEEDED, flatRooms, flatsEachFloor, roomSizes, statedShapes, statedFeatures, ruledOutWords, floorsKept, briefLevelCap,
   levelCapQuestion, unclearItems, unclearQuestion } from './brief-program.mjs';
 import { CENTRELINE, clearRoomSize, fmt } from './room-dimensions.mjs';
 import { roomMinimums } from '../generated/requirement-metrics.mjs';
@@ -1395,7 +1395,7 @@ export function apartmentConfirmation(model) {
   if(u.setbacks) rows.push({key:'setbacks',label:'الارتدادات',value:u.setbacks.value,note:u.setbacks.note,assumed:false,warn:u.setbacks.warn});
   rows.push({key:'units',label:'الشقق',value:'شقتان في كل دور، '+flatsAr(a.units_total)+' في المجموع',
     note:u.units.source==='assumed'?'ترسم المسودة المجانية شقتين في كل دور':null,assumed:u.units.source==='assumed'});
-  rows.push({key:'bedrooms',label:'غرف النوم',value:'3 في كل شقة',note:u.bedrooms.source==='assumed'?'لم تحدد عددها':null,assumed:u.bedrooms.source==='assumed'});
+  rows.push({key:'bedrooms',label:'غرف النوم',value:'3 في كل شقة',note:u.bedrooms.source!=='assumed'?null:u.bedrooms.unclear?'كتبتَ «'+u.bedrooms.unclear+'»، ولم يتضح كم منها غرف نوم':'لم تحدد عددها',assumed:u.bedrooms.source==='assumed'});
   rows.push({key:'entrance',label:'المدخل',value:'من '+sideAr[a.street_edge],
     note:u.entrance.source==='assumed'?'لم تحدد الجهة؛ يمكنك تغييرها بعد الرسم':null,assumed:u.entrance.source==='assumed'});
   // A position the visitor asked for that the plan already has (round 4, A).
@@ -1469,6 +1469,9 @@ function buildRequestedApartment(t,form,options) {
   if(choice?.invalid)unsupported('راجع عدد الشقق ونطاقه في الوصف. يلزم اختيار واحد للمبنى كله أو لكل دور.');
   const perFloor=distributions.flatMap(re=>[...t.matchAll(re)].map(m=>numberOfUnits(m[1])));
   if(choice?.scope==='per_level')perFloor.push(choice.n);
+  // «يحتوي كل طابق على شقتين سكنيتين منفصلتين»، «كل دور عبارة عن شقة واحدة».
+  const each=flatsEachFloor(options.said??t);
+  if(each&&!perFloor.includes(each.n))perFloor.push(each.n);
   if(perFloor.some(n=>n!==2)) {
     const counts=[...new Set(perFloor)];
     const asked=counts.length>1?'أعداداً مختلفة من الشقق بين الأدوار':(counts[0]===1?'شقة واحدة':counts[0]+(counts[0]<=10?' شقق':' شقة'))+' في الدور';
@@ -1625,8 +1628,11 @@ function buildRequestedApartment(t,form,options) {
   // FB-04 round 4 (F7): what the brief leaves unclear, and a storey count above the storeys its
   // words keep («بدون دور رابع» with 5 in the form), are asked before anything is drawn, in the
   // words the quick generator and the review use (brief-program.mjs).
+  // «كل شقة مكونة من أربع غرف» is said beside the bedrooms this draft assumes, in his words, and stops nothing.
+  let flatRoomsSaid=null;
   if(options.said!==undefined) {
-    const unclear=unclearItems(options.said);
+    const items=unclearItems(options.said),unclear=items.filter(item=>item.how!=='rooms');
+    flatRoomsSaid=items.find(item=>item.how==='rooms')?.quote??null;
     if(unclear.length) ask(unclear.map(unclearQuestion).join(' '),[]);
     const cap=briefLevelCap(options.said);
     if(cap&&levels!==undefined&&levels>cap.n) ask(levelCapQuestion(cap,levels,'الرسم'),['levels']);
@@ -1730,7 +1736,7 @@ function buildRequestedApartment(t,form,options) {
     places:placesApplied,
     yards:yards.map(({kind,label,value,note,warn})=>({kind,label,value,note,warn})),
     units:{per_floor:2,total:2*levels,source:unitsStated?'text':'assumed'},
-    bedrooms:{per_unit:3,source:bedroomsStated?'text':'assumed'}
+    bedrooms:{per_unit:3,source:bedroomsStated?'text':'assumed',...(flatRoomsSaid&&!bedroomsStated?{unclear:flatRoomsSaid}:{})}
   });
   return model;
 }

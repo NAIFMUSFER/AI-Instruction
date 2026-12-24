@@ -255,13 +255,18 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
   keep.addEventListener('click',()=>{closeStarterPreview();brief.focus();});
   showStarters();
 
+  // The one value the words state, or none. «أرض 20 × 25 م» does not say which side is the width
+  // (an inferred candidate): the box keeps the side it holds while the words still give it.
+  function followWords(metric,id,candidates){
+    const said=candidates.filter(c=>c.metric===metric),values=said.filter(c=>c.source==='requested');
+    if(values.length===1)$(id).value=values[0].expected;
+    else if(values.length||$(id).value===''||!said.some(c=>c.expected===Number($(id).value)))$(id).value='';
+  }
   function syncStarterFields(){
     if(!linkedFields.size)return;
     const {candidates}=analyzeBrief(brief.value);
     for(const [metric,id] of Object.entries(fields)){
-      if(!linkedFields.has(id))continue;
-      const values=candidates.filter(c=>c.metric===metric&&c.source==='requested');
-      $(id).value=values.length===1?values[0].expected:'';
+      if(linkedFields.has(id))followWords(metric,id,candidates);
     }
     if($('cwType').value==='residential'){
       const parsed=readResidential(brief.value);
@@ -318,12 +323,26 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
   function ownRow(r){
     return !!r&&typeof r==='object'&&tableMetric(r.metric)&&!DERIVED_SOURCES.has(r.source_id)&&!r.program_room;
   }
+  // A box filled from a version's words («عرض الأرض ٢٠ متر» in a ready design's description) holds
+  // those words, not something typed: it follows the description, like a box an example filled.
+  // A customer opened a ready design, wrote a description of a 300 to 400 m² plot in its place, and
+  // the ready design's 20 × 25 m went to the designer as «إدخال منك» (24 Dec 2026).
+  function readFromWords(r){return r.source_id==='brief:text';}
+  function dropVersionSizes(saved,data){
+    if(!Array.isArray(data?.requirements)||typeof saved.brief!=='string'||saved.brief.trim()===ownerText(data.brief||'').trim())return;
+    for(const r of data.requirements){
+      const id=fields[r?.metric];
+      if(!id||!readFromWords(r)||linkedFields.has(id)||$(id).value===''||Number($(id).value)!==Number(r.expected))continue;
+      if(typeof r.evidence==='string'&&saved.brief.includes(r.evidence))continue;
+      linkedFields.add(id);followWords(r.metric,id,analyzeBrief(saved.brief).candidates);
+    }
+  }
   function rows(){return [...$('cwRequirements').children].map(row=>({metric:row.querySelector('select').value,role:row.querySelector('[data-role]').value,expected:row.querySelector('[data-value]').value}));}
   function input(){return {brief:$('cwBrief').value,type:$('cwType').value,width:$('cwWidth').value,depth:$('cwDepth').value,levels:$('cwLevels').value,
     buildingWidth:$('cwBldWidth').value,buildingDepth:$('cwBldDepth').value,units:$('cwUnits')?.value??'',unitsScope:$('cwUnitsScope')?.value??'',rows:rows(),savedRequirements,siteOptional:siteOptional()===true};}
   function draft(){
     const data=input();
-    try{localStorage.setItem(storageKey(),JSON.stringify({brief:data.brief,decisions:decisions.snapshot(),type:data.type,w:data.width,d:data.depth,levels:data.levels,bw:$('cwBldWidth').value,bd:$('cwBldDepth').value,rows:data.rows,savedRequirements,starterFields:[...linkedFields],designerExample:routed?.id||null}));}catch(e){}
+    try{localStorage.setItem(storageKey(),JSON.stringify({v:2,brief:data.brief,decisions:decisions.snapshot(),type:data.type,w:data.width,d:data.depth,levels:data.levels,bw:$('cwBldWidth').value,bd:$('cwBldDepth').value,rows:data.rows,savedRequirements,starterFields:[...linkedFields],designerExample:routed?.id||null}));}catch(e){}
     $('cwConfirmed').checked=false;
   }
   function add(data={}){
@@ -439,7 +458,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
       }
       const area=analysis.site_area_m2;
       notice.textContent=(analysis.candidates.length?'اضغط القيم التي تريد استخدامها.':'لم نجد أبعادًا أو أعدادًا صريحة. أدخلها في الحقول، أو جرّب القراءة الذكية.')
-        +(area?' مساحة الأرض في الوصف '+area.value+' م²'+(area.matches?' وتطابق العرض × العمق.':'.'):'');
+        +(area?' مساحة الأرض في الوصف '+area.value+' م²'+(area.max?'، وحتى '+area.max+' م²':'')+(area.matches?' وتطابق العرض × العمق.':'.'):'');
       $('cwConfirmed').checked=false;showQuestions();
     }catch(e){onError(e);}
   }
@@ -496,6 +515,8 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
         $('cwWidth').value=saved.w??'';$('cwDepth').value=saved.d??'';$('cwLevels').value=saved.levels??'';
         $('cwBldWidth').value=saved.bw??'';$('cwBldDepth').value=saved.bd??'';
         savedRequirements=Array.isArray(saved.savedRequirements)?saved.savedRequirements:[];
+        // A draft kept before the boxes followed the words of the version they were filled from.
+        if(!(saved.v>=2))dropVersionSizes(saved,data);
         for(const r of (Array.isArray(saved.rows)?saved.rows:[]).slice(0,97))if(r&&typeof r==='object'&&tableMetric(r.metric))add(r);
       }else if(data?.brief){
         const own=ownerText(data.brief);$('cwBrief').value=own.trim()===PLAN_BRIEF?'':own;savedRequirements=data.requirements||[];
@@ -504,7 +525,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
         // flats and rooms of a chosen option and the villa program from step 02 (each adds them again),
         // and his review decisions belong to the version he decided on (owner launch test 2026-12-02,
         // A-7: «أقبل غرفة بلا نافذة» rows and the design's own flat count refused a new generation).
-        for(const r of savedRequirements){if(!ownRow(r))continue;const id=fields[r.metric];if(id)$(id).value=r.expected??'';else add(r);}
+        for(const r of savedRequirements){if(!ownRow(r))continue;const id=fields[r.metric];if(id){$(id).value=r.expected??'';if(readFromWords(r))linkedFields.add(id);}else add(r);}
         if(typology==='warehouse')$('cwType').value='warehouse';
       }
       // Restoring a local draft or cloud revision is not a fresh confirmation.

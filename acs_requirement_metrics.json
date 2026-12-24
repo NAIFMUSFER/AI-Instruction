@@ -226,6 +226,14 @@
       "checked_by": "acs_brief_check",
       "tolerance": "0.05 m per length, 3 % of an area, counts exact"
     },
+    "stated_plot_area_m2": {
+      "unit": "m2",
+      "operator": "equal",
+      "label_ar": "مساحة الأرض كما في الوصف",
+      "brief_supported": false,
+      "checked_by": "acs_brief_check",
+      "tolerance": "1 % of the area said, at least 0.5 m2; any plot from it up to a stated limit (limit + 0.5 m2)"
+    },
     "stated_room_size_m": {
       "unit": "m",
       "operator": "equal",
