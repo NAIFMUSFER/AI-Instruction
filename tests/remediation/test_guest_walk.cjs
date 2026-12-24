@@ -60,6 +60,15 @@ async function startWalk(page,size){
 async function layout(page,size){
  const vp=page.viewportSize(),banner=await box(page,'#acsGuestBanner');
  const bars=[banner,await box(page,'#panelToggle'),await box(page,'#mobileToolsToggle'),size.hasTouch?null:await box(page,'#left')].filter(Boolean);
+ // On a phone the sliders wait behind «إعدادات المشي»; a tap opens them.
+ const folded=await page.evaluate(()=>!document.getElementById('walkSet').open),small=Math.min(vp.width,vp.height)<=600;
+ assert.equal(folded,small,size.name+': the settings start folded on a phone only');
+ const slim=await box(page,'#walkOpts');
+ if(folded){
+  assert.ok(slim.height<=110,size.name+': folded, the panel leaves the picture free '+JSON.stringify(slim));
+  const s=await box(page,'#walkSet summary');assert.ok(s.height>=44,size.name+': the title is a finger\'s size '+JSON.stringify(s));
+  await page.locator('#walkSet summary').click();
+ }
  for(const id of ['wExit','wRun','wUp','wDown','joy','optFov','optEye','optSpd']){
   const r=await box(page,'#'+id);
   assert.ok(r,size.name+': #'+id+' is shown');

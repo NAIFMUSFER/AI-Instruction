@@ -5,7 +5,7 @@ import sys
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import httpx
 
@@ -88,10 +88,20 @@ class Transport(unittest.TestCase):
         self.assertIn("فيلا ٢٠ في ٢٥", body["input"])
         self.assertFalse(body["store"])
         self.assertNotIn("tools", body)
-        self.assertLessEqual((len(OA.encode(body)) + 2048)*8 + body["max_output_tokens"]*40, 800000)
+        self.assertLessEqual((len(OA.encode(body)) + 2048)*8 + body["max_output_tokens"]*40,
+                             OA.DESIGN_LIMIT_MICRO_USD)
         self.assertEqual(usage.list_price(OA.MODEL)["output"], 40)
         with self.assertRaises(OA.Unavailable):
-            OD.request("س" * 60000)
+            OD.request("س" * 300000)
+
+    def test_every_accepted_brief_leaves_room_for_a_large_building(self):
+        # Live 2026-12-24: about 13,700 tokens were left, and a customer's apartment
+        # building was cut off twice. 168 rooms, the most saved so far, need 33,000.
+        for brief in ("عمارة سكنية من خمسة أدوار", "س" * OD.D.BRIEF_MAX_CHARS):
+            self.assertEqual(OD.request(brief)["max_output_tokens"], OA.DESIGN_OUTPUT_TOKENS)
+        self.assertGreater(OA.DESIGN_OUTPUT_TOKENS, 3 * 33000)
+        self.assertGreaterEqual(OD.DW.first_hold_cents(), OA.DESIGN_LIMIT_CENTS, "the hold covers the most it can cost")
+        self.assertLessEqual(OA.DESIGN_TIMEOUT_S + 300, OD.MAX_AGE, "time left to save and draw")
 
     def test_job_can_only_reduce_the_openai_allowance(self):
         brief = "أريد فيلا من دورين على أرض ٢٠ × ٢٥"
@@ -105,7 +115,7 @@ class Transport(unittest.TestCase):
         self.assertLess(limited["max_output_tokens"], OD.request(brief)["max_output_tokens"])
         with self.assertRaises(OD.PlanError):
             OD.request(brief, max_cents=2)
-        for invalid in (True, 81, "80", 0):
+        for invalid in (True, OA.DESIGN_LIMIT_CENTS + 1, "80", 0):
             with self.assertRaises(OD.PlanError):
                 OD.DW.design_command({"brief": brief, "openai_max_cents": invalid, "confirmed": True})
 
@@ -240,6 +250,39 @@ class Design(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(row["state"], "FAILED")
         self.assertEqual(row["checkpoint"]["cost_cents"], .428)
         self.assertEqual(self.api.sent, [])
+
+    async def test_a_reply_cut_by_our_limit_is_said_so_and_not_counted(self):
+        import acs_logging
+        with patch.object(acs_logging, "alert") as alert:
+            row = await self.run_job(OA.Result("", 6616, 40000, "max_tokens"))
+        self.assertEqual((row["state"], row["error_code"]), ("FAILED", OD.DW.REPLY_CUT))
+        self.assertAlmostEqual(row["checkpoint"]["cost_cents"], 165.2928)
+        self.assertEqual(self.api.sent, [], "the paid request is not made again elsewhere")
+        alert.assert_called_once_with(OD.DW.REPLY_CUT)
+        self.assertFalse(OD.DW.counts_as_design(row))
+        self.assertIn(OD.DW.REPLY_CUT, OD.DW.trial_admission()["skip_errors"])
+        words = OD.DW.failure_message(OD.DW.REPLY_CUT)
+        self.assertIn("حد من جهتنا", words)
+        self.assertIn("لم يُحتسب عليك", words)
+
+    def test_a_building_that_never_fits_is_stopped_after_three_paid_tries(self):
+        store = Mock()
+        store._request.return_value = [{"id": "a"}, {"id": "b"}, {"id": "c"}]
+        self.assertEqual(OD.DW.replies_cut(store, fixture.ACTOR), 3)
+        path = store._request.call_args.args[1]
+        for part in ("created_by=eq." + fixture.ACTOR, "error_code=eq.DESIGNER_REPLY_CUT", "created_at=gte."):
+            self.assertIn(part, path)
+        row = {"id": fixture.JOB, "project_id": fixture.PROJECT, "created_by": fixture.ACTOR,
+               "resume_command": {"brief": "عمارة"}, "checkpoint": {}}
+        release = Mock()
+        with patch.object(OD.DW, "design_trial_exempt", return_value=False), \
+                patch.object(OD.DW, "designs_counted", return_value=0), \
+                patch.object(OD.DW, "per_account_limit", return_value=2), patch.object(OA, "respond") as paid:
+            with self.assertRaises(OD.PlanError) as refused:
+                OD.start(store, row, None, release_worker=release)
+        self.assertEqual(refused.exception.code, OD.DW.TOO_LARGE)
+        paid.assert_not_called()
+        release.assert_called_once()
 
     async def test_design_admitted_even_if_plotter_unavailable(self):
         body = json.dumps({"program": {}, "building": json.loads(fixture.VILLA), "report": "مقترح"})

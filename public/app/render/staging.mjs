@@ -11,7 +11,7 @@
 // the drawn shape of some items, in the same place and box (one instanced mesh per piece part).
 import * as THREE from 'three';
 import {footprint,openSurfaces,surfaceOverlap} from './staging-plan.mjs';
-import {modelFor,fitScale,plantScale,piecesFor,pendantGlobes} from './furniture-models.mjs';
+import {modelFor,fitScale,plantScale,piecesByStorey,pendantGlobes} from './furniture-models.mjs';
 import {tonePattern,wovenPattern} from './surface-patterns.mjs';
 import {FITOUT_BUILD} from './interior-fitout.mjs';
 
@@ -211,14 +211,26 @@ function books(P,C,x,y,z,len,rng){
 function stack(P,C,x,y,z,rng){if(!P.fine)return;for(let k=0;k<3;k++)P.box('paint',C.book(),x+(rng()-.5)*.02,y+k*.032,z,.26-k*.02,.03,.19-k*.01,{ry:(rng()-.5)*.5});}
 function vase(P,C,x,y,z,rng){
   if(!P.fine)return;const col=C.pot();P.cyl('ceramic',col,x,y,z,.035,.06,.2,10);
-  for(let k=0;k<3;k++)P.ball('leaf',C.leaf(),x+(rng()-.5)*.1,y+.3+rng()*.08,z+(rng()-.5)*.1,.07,.1,.07);
+  const turn=rng()*6;for(let k=0;k<7;k++)blade(P,C.leaf(),x,y+.19,z,.17+rng()*.08,.055,turn+k*2.4,.75+rng()*.65);
 }
 function tableLamp(P,C,x,y,z){
   P.cyl('ceramic',C.accentSoft,x,y,z,.03,.07,.2,10);P.cyl('metal',C.black,x,y+.2,z,.008,.008,.08,5);
   P.cyl('glow',C.lightOff,x,y+.26,z,.09,.13,.17,12);P.glow(x,z,.75,[.5,.38,.22],y+.012);
 }
-function foliage(P,C,x,y,z,r,h,rng,n=6){
-  for(let k=0;k<n;k++){const a=rng()*Math.PI*2,q=rng(),rr=r*(.45+q*.4);P.ball('leaf',C.leaf(),x+Math.cos(a)*r*.45*q,y+h*(.25+.75*(k+.5)/n),z+Math.sin(a)*r*.45*q,rr,rr*1.15,rr);}
+// One leaf from its stalk at (x,y,z): `len` long, `wid` wide, turned `yaw` round the stem and raised
+// `rise` above the level; it folds along its middle and bends down towards its tip.
+function blade(P,col,x,y,z,len,wid,yaw,rise){
+  P.part('leaf',col,template(P.fine?'blade':'blade-low',()=>{
+    const g=new THREE.PlaneGeometry(1,1,2,P.fine?5:3),p=g.attributes.position;
+    for(let k=0;k<p.count;k++){const u=p.getX(k)*2,t=p.getY(k)+.5,w=.5*Math.sin(Math.PI*Math.min(1,.06+t*.94)**.8);p.setXYZ(k,u*w,Math.abs(u)*w*.3-.34*t*t,t);}
+    g.computeVertexNormals();return g;}),x,y,z,wid,len,len,{ry:yaw,rx:-rise});
+}
+// How far from its stalk the tip of a blade raised `rise` stands, for each metre of its length.
+const lean=rise=>Math.cos(rise)+.34*Math.sin(rise);
+// Leaves in turn up a stem of height h, the lower ones longer and lying lower: none reaches past r.
+function foliage(P,C,x,y,z,r,h,rng,n=6,wid=.42){
+  let a=rng()*6;
+  for(let k=0;k<n;k++){const t=(k+.5)/n,len=r*(1-.35*t)*(.85+rng()*.15);a+=2.4;blade(P,C.leaf(),x,y+h*t*.86,z,len,len*wid,a,.25+t*.95+(rng()-.5)*.3);}
 }
 // Cupboard fronts along x from x0 to x1: door joints and a handle to each door.
 function fronts(P,C,x0,x1,y0,h,zFront,doorW=.6,handle='bar',joint=C.shade){
@@ -325,13 +337,30 @@ const BUILD={
   plant(P,i,C,R){
     const s=Math.min(i.w,i.d),h=i.h||1.4,pot=C.pot();
     P.cyl('ceramic',pot,0,0,0,s*.36,s*.27,.36,12);P.cyl('wood',C.woodDark,0,.33,0,s*.33,s*.33,.03,10);
-    P.cyl('wood',C.woodDark,0,.36,0,.018,.024,h*.42,5);foliage(P,C,0,.36+h*.2,0,s*.62,h-.56-h*.2,R,P.fine?7:4);
+    P.cyl('ceramic',pot,0,.34,0,s*.385,s*.375,.035,14);
+    if(R()<.5){   // a palm: a few canes, arching fronds from the top of each
+      const canes=P.fine?3:2,n=P.fine?8:5,turn=R()*6,tall=h-.35;
+      for(let k=0;k<canes;k++){
+        const a=turn+k*2.1,x=Math.cos(a)*s*.08,z=Math.sin(a)*s*.08,top=tall*(.56-k*.13);
+        P.cyl('leaf',C.leaf(),x,.35,z,.011,.016,top,5);
+        for(let j=0;j<n;j++){const rise=.72+.66*((j*.618)%1),len=Math.min(s*.62/lean(rise),(tall-top)*1.02);blade(P,C.leaf(),x,.35+top*(.93+.07*j/n),z,len*(.86+R()*.14),.07+len*.07,turn+j*2.4,rise);}
+      }
+      return;
+    }
+    // a small tree of broad leaves: two or three stems
+    const stems=P.fine?3:2,turn=R()*6;
+    for(let k=0;k<stems;k++){
+      const a=turn+k*2.1,q=s*.09,x=Math.cos(a)*q,z=Math.sin(a)*q,top=(h-.5)*(1-k*.2);
+      P.cyl('wood',C.woodDark,x,.35,z,.009,.014,top,5);foliage(P,C,x,.35+top*.22,z,s*.55,top*.86,R,P.fine?13:7);
+    }
   },
   planter(P,i,C,R){
     const w=i.w,d=i.d,h=Math.min(i.h||.6,.5);
     P.rbox('stone',C.stoneDark,0,0,0,w,h,d,.02);P.box('wood',mul(C.woodDark,.5),0,h-.03,0,w-.06,.02,d-.06);
     const n=Math.max(1,Math.round(Math.max(w,d)/.5));
-    for(let k=0;k<n;k++){const u=(k-(n-1)/2)*.5;foliage(P,C,w>=d?u:0,h-.05,w>=d?0:u,Math.min(w,d)*.6,.55+R()*.25,R,P.fine?5:3);}
+    for(let k=0;k<n;k++){const u=(k-(n-1)/2)*.5;const x=w>=d?u:0,z=w>=d?0:u,turn=R()*6,tall=.55+R()*.25;
+      for(let j=0;j<(P.fine?9:5);j++){const rise=1.12+R()*.3;blade(P,C.leaf(),x+(R()-.5)*.1,h-.03,z+(R()-.5)*.1,Math.min(tall*(.7+R()*.35),(Math.min(w,d)*.5+.12)/lean(rise)),.075,turn+j*2.4,rise);}
+      foliage(P,C,x,h-.03,z,Math.min(w,d)*.55,.2,R,P.fine?7:4);}
   },
   rug(P,i,C){
     const w=i.w,d=i.d;
@@ -463,7 +492,7 @@ const BUILD={
     const cx=(x0+x1)/2,len=x1-x0;
     P.box('paint',C.shade,cx,0,-.03,len-.02,.1,d-.12);P.box('paint',C.cabinet,cx,.1,-.01,len,.78,d-.04);
     fronts(P,C,x0,x1,.11,.76,zf,.6,'top');
-    P.rbox('stone',C.stone,cx,.88,0,len+.01,.04,d+.02,.008);P.box('stone',C.stone,cx,.92,-d/2+.012,len,.5,.018);
+    P.rbox('stone',C.stone,cx,.88,0,len+.01,.04,d+.02,.008);for(const[a,b,sh]of i.splash||[[-w/2,w/2,.5]]){const s0=Math.max(x0,Math.min(sg*a,sg*b)),s1=Math.min(x1,Math.max(sg*a,sg*b));if(s1-s0>.03)P.box('stone',C.stone,(s0+s1)/2,.92,-d/2+.012,s1-s0,sh,.018);}
     if(i.sink!=null){const sx=sg*i.sink;P.box('metal',C.steel,sx,.905,.02,.52,.018,.38);P.box('metal',mul(C.steel,.55),sx,.912,.02,.44,.012,.3);tap(P,C,sx,.92,-.2);}
     if(i.hob!=null){const hx=sg*i.hob;P.box('screen',C.screen,hx,.92,.02,.58,.008,.48);
       if(P.fine)for(const ax of[-.14,.14])for(const az of[-.11,.11])P.cyl('metal',mul(C.steel,.5),hx+ax,.928,.02+az,.07,.07,.004,12);
@@ -536,8 +565,10 @@ const BUILD={
     const w=i.w,d=i.d,zb=-d/2;
     P.box('wood',C.wood,0,.3,0,w,.5,d-.02);drawers(P,C,-w/2+.02,w/2-.02,.32,.46,d/2-.008,2,w>1?2:1);
     P.rbox('stone',C.stone,0,.8,0,w+.01,.035,d+.01,.008);
-    const bowl=Math.min(.32,d-.14);
-    P.rbox('ceramic',C.ceramic,0,.835,.04,Math.min(.46,w-.14),.12,bowl,.05);P.rbox('ceramic',mul(C.ceramic,.82),0,.94,.04,Math.min(.36,w-.24),.018,bowl-.1,.006);tap(P,C,0,.835,zb+.06);
+    const bowl=Math.min(.32,d-.14),two=i.bowls===2,wide=Math.min(.46,w-.14);
+    for(const x of two?[-w/4,w/4]:[0]){P.rbox('ceramic',C.ceramic,x,.835,.04,wide,.12,bowl,.05);P.rbox('ceramic',mul(C.ceramic,.82),x,.94,.04,wide-.1,.018,bowl-.1,.006);tap(P,C,x,.835,zb+.06);}
+    // rolled hand towels on the stone, between the bowls or beside the one
+    if(i.towels){const x=two?0:w/2-.12;for(let k=0;k<3;k++)P.rbox('fabric',k?C.white:C.accentSoft,x,.837+(k===2?.062:0),k===2?.03:-.02+k*.09,.16,.066,.075,.028);}
     P.box('metal',C.black,0,1.08,zb+.012,w-.04,.84,.02);P.box('mirror',C.mirror,0,1.095,zb+.024,w-.07,.81,.006);P.box('glow',C.lightOff,0,1.95,zb+.03,w-.2,.035,.04);
     P.glow(0,0,.9,[.42,.4,.36],.86);
   },
@@ -857,7 +888,7 @@ function makeMaterials(clippingPlanes,scheme){
   const clip=clippingPlanes?{clippingPlanes,clipShadows:true}:{};
   const std=o=>new THREE.MeshStandardMaterial({vertexColors:true,metalness:0,...clip,...o});
   const m={
-    cloth:std({roughness:.96,side:THREE.DoubleSide}),fabric:std({roughness:.96}),rug:std({roughness:1}),wood:std({roughness:.6}),paint:std({roughness:.52}),leaf:std({roughness:.82}),
+    cloth:std({roughness:.96,side:THREE.DoubleSide}),fabric:std({roughness:.96}),rug:std({roughness:1}),wood:std({roughness:.6}),paint:std({roughness:.52}),leaf:std({roughness:.7,side:THREE.DoubleSide}),
     stone:std({roughness:.32}),ceramic:std({roughness:.18}),metal:std({roughness:.42,metalness:.55}),chrome:std({roughness:.2,metalness:.7}),
     screen:std({roughness:.14,metalness:.15}),mirror:std({roughness:.12,metalness:.18}),
     glass:std({roughness:.06,transparent:true,opacity:.24,depthWrite:false}),
@@ -922,25 +953,25 @@ function placePiece(P,item,C,piece,record){
 //   group.children[n].userData.floor === 'F<level index>'  (the site's is 'SITE')
 //   meshes with userData.ceiling hang from the ceiling (hide them when the ceiling is cut away)
 // models: optional Map of real pieces (furniture-models.mjs furnitureFor); the kinds drawn are those
-// within the set's triangle budget at its detail (piecesFor), whatever the Map holds.
+// within the set's triangle budget at its detail (piecesByStorey), whatever the Map holds.
 export function createStaging(plan,{seed=1,detail=1,clippingPlanes=null,name='PQ_STAGING',scheme:schemeName='warm',models=null}={}){
   const mark=o=>{o.userData.presentationOnly=true;o.userData.presentation_context=true;o.userData.staging=true;return o;};
   const scheme=SCHEMES.find(s=>s.name===schemeName)||SCHEMES[0],materials=makeMaterials(clippingPlanes,scheme),group=mark(new THREE.Group());group.name=name;
   const colliders=[],hanging=[],levels=new Map();
   const stats={items:0,triangles:0,meshes:0,skipped:{},pieces:0};
-  const chosen=models&&models.size?piecesFor(plan,Object.fromEntries([...models].map(([n,p])=>[n,p.triangles])),detail):new Set();
-  const usePieces=chosen.size>0,placed=new Map(),pieceMaterials=new Map(),glowing=[];
+  const chosen=piecesByStorey(plan,Object.fromEntries([...models||[]].map(([n,p])=>[n,p.triangles])),detail);
+  const usePieces=chosen.all.size>0,placed=new Map(),pieceMaterials=new Map(),glowing=[];
   const colours=rng=>{const C=palette(scheme,rng);C.shade=mul(C.paint,.42);C.office=rgb('#3a3d42');C.woven=!!materials.sadu;return C;};
-  const levelGroup=(key,elevation)=>{
+  const levelGroup=(key,elevation,own=detail)=>{
     let l=levels.get(key);
     if(!l){const g=mark(new THREE.Group());g.name=`${name}|${key}`;g.userData.floor=key;g.userData.elevation=elevation;l={group:g,floor:new Batch(),ceiling:new Batch()};
-      l.pf=new Pen(l.floor,detail);l.pc=new Pen(l.ceiling,detail);levels.set(key,l);}
+      l.pf=new Pen(l.floor,own);l.pc=new Pen(l.ceiling,own);levels.set(key,l);}
     return l;
   };
   // a real piece in an item's place where one was given for its kind; else its drawn shape
-  const piece=(P,item,C,key)=>{
+  const piece=(P,item,C,key,kinds)=>{
     if(!usePieces)return false;
-    const want=modelFor(item),found=want&&chosen.has(want)&&models.get(want);
+    const want=modelFor(item),found=want&&kinds.has(want)&&models.get(want);
     if(!found)return false;
     const at=`${key}|${item.ceiling?1:0}|${found.name}`;
     const h=placePiece(P,item,C,found,m=>{let e=placed.get(at);if(!e){e={key,ceiling:!!item.ceiling,piece:found,matrices:[]};placed.set(at,e);}e.matrices.push(m.clone());});
@@ -953,12 +984,12 @@ export function createStaging(plan,{seed=1,detail=1,clippingPlanes=null,name='PQ
     fn(P,item,C,rng);stats.items++;return true;
   };
   for(const entry of plan?.rooms||[]){
-    const room=entry.room,l=levelGroup('F'+room.level,room.y),rng=seeded(seedOf(room.id)^(seed>>>0)),C=colours(rng);
+    const room=entry.room,l=levelGroup('F'+room.level,room.y,room.level===chosen.near?1:detail),kinds=chosen.on(room.level),rng=seeded(seedOf(room.id)^(seed>>>0)),C=colours(rng);
     // the room's floor holds its pools of lamp light
     l.pf.clip=l.pc.clip=[room.x,room.z,room.w,room.d].every(Number.isFinite)?[room.x,room.z,room.x+room.w,room.z+room.d]:null;
     for(const item of entry.items){
       const P=item.ceiling?l.pc:l.pf;P.at(room.x+item.x,room.y,room.z+item.z,item.rot||0);
-      if(!piece(P,item,C,'F'+room.level)&&!draw(P,item,C,rng))continue;
+      if(!piece(P,item,C,'F'+room.level,kinds)&&!draw(P,item,C,rng))continue;
       if(!item.soft&&!item.wall&&!item.ceiling&&item.w&&item.d){
         const [x0,z0,x1,z1]=footprint(item);
         colliders.push({floor:'F'+room.level,kind:item.kind,rot:item.rot||0,minX:room.x+x0,maxX:room.x+x1,minZ:room.z+z0,maxZ:room.z+z1,minY:room.y,maxY:room.y+(item.h||1)});

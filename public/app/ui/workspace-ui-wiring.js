@@ -1848,6 +1848,7 @@ function startWalk(){
   walkRest();headLamp.decay=0;
   walkState.active=true; walkHUD.classList.add('on'); placeWalkHUD();
   document.getElementById('walkHint').textContent=walkHintText();
+  document.getElementById('walkSet').open=Math.min(innerWidth,innerHeight)>600;
   orbit.enabled=false; fly.on=false;
   // A walk is of the whole building: a cut or a single storey shown before is put back.
   if(window.ACS?.guest&&(guestCameraMode==='cutaway'||floorSel!=='all')){

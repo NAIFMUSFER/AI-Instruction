@@ -68,6 +68,11 @@ DAY_LIMIT = "DESIGNER_DAY_LIMIT"   # the day's limit stopped a waiting design (F
 # in a row found none: deleted, or out of this key's reach). Ours, never the
 # owner's: nothing is saved and the run is not one of the account's designs.
 SESSION_GONE = "DESIGNER_SESSION_GONE"
+# The reply reached our own length limit before the building file was whole (live
+# 2026-12-24, twice for one customer). Ours too, so it is not one of the account's
+# designs; it was paid for, so an account gets REPLY_CUTS_A_DAY of them in 24 hours.
+REPLY_CUT = "DESIGNER_REPLY_CUT"
+REPLY_CUTS_A_DAY = 3
 # Refusals of a design too large to save as one revision, from the review
 # (JSON size, values, rooms, levels), the store or the review packet.
 SIZE_REFUSALS = frozenset({"INPUT_LIMIT", "STORE_INPUT_LIMIT", "REVIEW_VIEW_LIMIT", TOO_LARGE})
@@ -113,6 +118,8 @@ _ERRORS = {
     "DESIGNER_BRIEF_REQUIRED": "اكتب وصف المشروع أولًا، فلم يبدأ التصميم.",
     SESSION_GONE: "لم نعد نجد جلسة هذا التصميم لدى مزوّد الذكاء الاصطناعي، فلم تُحفظ نسخة جديدة ولم يُحتسب "
                   "عليك هذا التصميم. يمكنك بدء تصميم جديد؛ وصفك محفوظ.",
+    REPLY_CUT: "المبنى كبير، ووصل ملفه إلى حد الطول قبل أن يكتمل. هذا حد من جهتنا وليس خطأ في وصفك. لم تُحفظ "
+               "نسخة جديدة، ولم يُحتسب عليك هذا التصميم. حاول مرة أخرى، وإن تكرر فقسّم المبنى إلى مراحل.",
     "DESIGNER_BRIEF_TOO_LONG": "الوصف أطول من حد المصمم (‎" + str(D.BRIEF_MAX_CHARS)
                                + " حرف)، فلم يبدأ التصميم. اختصره ثم أرسله.",
 }
@@ -298,13 +305,13 @@ def account_limit_message(limit=None, scope=None):
             "يمكنك التصميم من جديد بعد 24 ساعة من " + oldest + ".")
 
 
-_NO_SESSION_ERRORS = frozenset({SESSION_GONE, "DESIGNER_START_FAILED"})
+_NO_SESSION_ERRORS = frozenset({SESSION_GONE, REPLY_CUT, "DESIGNER_START_FAILED"})
 
 
 def _provider_stopped(row):
     """A design the provider stopped (its credit, usage limit, key or load, at the
-    start or mid-run), or whose session no longer answers there (SESSION_GONE,
-    FB-23): ours, so it is not one of the account's designs of the day."""
+    start or mid-run), whose session no longer answers there (SESSION_GONE, FB-23)
+    or whose reply our own limit cut (REPLY_CUT): ours, so it is not one of the account's designs of the day."""
     if not isinstance(row, dict):
         return False
     # A local worker writes its session marker before thread launch. A
@@ -390,6 +397,27 @@ def designs_counted(store, actor_id, now=None):
         after = cursor
 
 
+def replies_cut(store, actor_id, now=None):
+    """This account's designs of the last 24 hours that our length limit cut. They
+    are not counted as its designs, so a building that never fits is stopped here."""
+    since = ((now or datetime.now(timezone.utc)) - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    rows = store._request("GET", "/rest/v1/acs_workspace_jobs?created_by=eq." + actor_id
+                          + "&error_code=eq." + REPLY_CUT + "&created_at=gte." + since
+                          + "&select=id&limit=" + str(REPLY_CUTS_A_DAY))
+    if not isinstance(rows, list):
+        raise PlanError("STORE_UNAVAILABLE", "تعذّر التحقق من حصة التصميم. حاول لاحقًا.")
+    return len(rows)
+
+
+def reply_cut_alert():
+    """The owner hears that a customer's design did not fit our own limit."""
+    try:
+        import acs_logging
+        acs_logging.alert(REPLY_CUT)
+    except Exception:   # an alert never changes how the design ends
+        pass
+
+
 def session_budget_cents():
     """One design's spend cap: ACS_DESIGNER_SESSION_BUDGET_CENTS, held between USD 1
     and the designer's own ceiling (acs_agent_designer.SESSION_BUDGET_MAX_CENTS)."""
@@ -447,8 +475,9 @@ def design_command(command):
                                     "source_id", "source_mode", "source_read", "requirements", "reread",
                                     "draw_kit", "building_type", "openai_max_cents"})
     if "openai_max_cents" in out:
+        import acs_openai as OA
         limit = out["openai_max_cents"]
-        if type(limit) is not int or not 1 <= limit <= 80 or out.get("source_id") is not None:
+        if type(limit) is not int or not 1 <= limit <= OA.DESIGN_LIMIT_CENTS or out.get("source_id") is not None:
             raise PlanError("INVALID_PLAN_COMMAND", "حد تكلفة طلب التصميم غير صالح.")
     if "reread" in out and (out["reread"] is not True or out.get("source_id") is None):
         raise PlanError("INVALID_PLAN_SOURCE", "«اقرأ الملف من جديد» يكون مع مخطط محفوظ.")

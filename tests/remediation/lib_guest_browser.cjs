@@ -13,7 +13,8 @@ const SIZES=[
 async function guestContext(browser,size,origin,options={}){
  const {name,...device}=size;
  const context=await browser.newContext({...device,acceptDownloads:true,...options});
- context.setDefaultTimeout(30000);
+ // CI draws by software: the first furnished frame alone took over 30 s there (24 Dec 2026).
+ context.setDefaultTimeout(90000);
  const backend=[];
  await context.route('**/*',async route=>{
   const url=new URL(route.request().url());

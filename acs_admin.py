@@ -1036,6 +1036,7 @@ ALERT_LABELS = {
     "PHOTOREAL_TIMEOUT": "الصور الواقعية: انتهت المهلة",
     "PHOTOREAL_UPSTREAM_REJECTED": "الصور الواقعية: رفضت fal الطلب",
     "DESIGNER_DAILY_CAP_REACHED": "المصمم الذكي: بلغ الإنفاق السقف اليومي، والتصاميم الجديدة متوقفة",
+    "DESIGNER_REPLY_CUT": "المصمم الذكي: توقف تصميم عند حد الطول قبل أن يكتمل",
     "DESIGNER_LIST_INCOMPLETE": "المصمم الذكي: تعذّرت قراءة إنفاق اليوم، فتوقفت التصاميم الجديدة احتياطًا",
 }
 ALERT_WINDOW_S = 30 * 86400

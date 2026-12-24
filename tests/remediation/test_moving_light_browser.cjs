@@ -23,12 +23,15 @@ const ORIGIN='https://acs-moving.test';
   await page.evaluate(async()=>{
    const {renderer}=await import('/app/render/scene.js'),{camera,orbit}=await import('/app/ui/workspace-ui-wiring.js'),map=renderer.shadowMap,draw=map.render;window.__shadows=0;
    map.render=function(...a){if(map.enabled&&(map.autoUpdate||map.needsUpdate)&&a[1]?.getObjectByName?.('GROUND_PLANE'))window.__shadows++;return draw.apply(this,a);};
+   const paint=renderer.render;renderer.render=function(s,c){const out=paint.apply(this,arguments);
+    if(s.getObjectByName?.('GROUND_PLANE')&&!this.getRenderTarget())window.__frame={light:window.ACS.studioLight(),shadows:window.__shadows,picture:window.__picture()};return out;};
    // the picture on the canvas, small: what a person would tell apart
    window.__picture=()=>{const c=document.createElement('canvas');c.width=40;c.height=70;const g=c.getContext('2d');g.drawImage(document.querySelector('#app canvas'),0,0,40,70);return [...g.getImageData(0,0,40,70).data];};
    window.__turn=a=>{const d=orbit.target.clone().sub(camera.position);d.applyAxisAngle(camera.up,a);orbit.target.copy(camera.position).add(d);orbit.update();window.ACS.requestGuestRender();};
   });
-  const drawn=()=>page.evaluate(()=>window.ACS.guestRenderStats().draws);
-  const frame=async act=>{const n=await drawn();await page.evaluate(act);await page.waitForFunction(n=>window.ACS.guestRenderStats().draws>n,n);return page.evaluate(()=>({light:window.ACS.studioLight(),shadows:window.__shadows,picture:window.__picture()}));};
+  // What is read of a frame is read as it is drawn: a request for the next one puts the room's light
+  // away until then, and on a slow machine one may come before the test has looked.
+  const frame=async act=>{await page.evaluate(`(window.__frame=null,${act})`);return (await page.waitForFunction(()=>window.__frame)).jsonValue();};
   const apart=(a,b)=>{let n=0,s=0;for(let i=0;i<a.length;i++)if(i%4<3){s+=Math.abs(a[i]-b[i]);n++;}return s/n;};
 
   const first=await frame(`window.ACS.guestView('interior','F0','west_living')`);

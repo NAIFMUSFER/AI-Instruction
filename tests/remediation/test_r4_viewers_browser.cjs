@@ -104,7 +104,7 @@ async function northFromAbove(page,phone,key,who,fromAbove,across){
 }
 
 async function designer(browser,phone){
-  const {context,page,errors}=await open(browser,phone);page.setDefaultTimeout(10000);
+  const {context,page,errors}=await open(browser,phone);page.setDefaultTimeout(45000);
   const device=phone?'phone':'desktop';
   try{
     await page.evaluate(async([bytes,building])=>{
@@ -182,7 +182,7 @@ async function designer(browser,phone){
 }
 
 async function approved(browser,phone){
-  const {context,page,errors}=await open(browser,phone);page.setDefaultTimeout(10000);
+  const {context,page,errors}=await open(browser,phone);page.setDefaultTimeout(45000);
   const device=phone?'phone':'desktop';
   try{
     await page.evaluate(async({bytes,revision,options})=>{

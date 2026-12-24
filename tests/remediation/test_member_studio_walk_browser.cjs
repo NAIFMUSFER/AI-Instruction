@@ -233,10 +233,13 @@ const box=(page,selector)=>page.locator(selector).first().evaluate(n=>{const r=n
  return r.width>0&&r.height>0&&s.display!=='none'&&s.visibility!=='hidden'?{x:r.x,y:r.y,width:r.width,height:r.height}:null;});
 const noSideScroll=async(page,where)=>assert.deepEqual(await page.evaluate(()=>({page:document.documentElement.scrollWidth>innerWidth,body:document.body.scrollWidth>innerWidth})),{page:false,body:false},'no horizontal scroll: '+where);
 
+// On a phone each walk starts with its sliders folded under «إعدادات المشي»; a press opens them.
+const unfold=async page=>{if(!await page.evaluate(()=>document.getElementById('walkSet').open))await page.locator('#walkSet summary').click();};
 // Every control on the screen, clear of the bars and on top where it is drawn (test_guest_walk.cjs).
 async function controls(page,ctx,where){
  const vp=page.viewportSize(),banner=await box(page,'#acsGuestBanner');
  const bars=[banner,await box(page,'#panelToggle'),await box(page,'#mobileToolsToggle'),ctx.phone?null:await box(page,'#left'),ctx.phone?null:await box(page,'#camBar')].filter(Boolean);
+ await unfold(page);
  for(const id of ['wExit','wRun','wUp','wDown','joy','optFov','optEye','optSpd']){
   const r=await box(page,'#'+id);
   assert.ok(r,where+': #'+id+' is shown');
@@ -411,6 +414,7 @@ async function walkCase(page,press,ctx){
  assert.equal(await page.evaluate(()=>document.getElementById('wRun').classList.contains('active')),false);
 
  // Each slider changes its value and what it sets.
+ await unfold(page);
  for(const [id,key,read] of [['optFov','fov',s=>s.fov],['optEye','eye',s=>s.eye*100],['optSpd','speed',s=>s.speed]]){
   const was=(await walkRead(page)).sliders[key];
   if(phone){
