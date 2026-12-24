@@ -454,13 +454,15 @@ await check('Clarify a new free-text brief without changing it until a choice is
   pick('بدون سور');assert.match(field.value,/بدون سور/);pick('تم');
   type('فيلا بسور خارجي');open();assert.equal(card('boundary'),null);assert.ok(card('height'));pick('×');
   $('cwUnits').value='';type('عمارة ٣ أدوار فيها ٦ شقق');
+  // A full design says the open question and may start all the same: listed, nothing opened.
+  assert.deepEqual(editor.doubts(),['6 شقق للمبنى كله أو لكل دور؟']);assert.ok(!dialog.open);
   assert.throws(()=>editor.checkDesign(),/نطاق العدد/);
   assert.ok(dialog.open);assert.ok(!dialog.textContent.includes('تخطّي'));
   assert.match(card('scope').textContent,/18 شقة/);
   pick('كل دور');assert.equal($('cwUnits').value,'6');assert.equal($('cwUnitsScope').value,'per_level');
   pick('السابق');assert.match(card('scope').textContent,/6 شقق/);pick('المبنى كله');
   assert.equal($('cwUnitsScope').value,'total');
-  assert.doesNotMatch(field.value,/لكل دور/);pick('تخطّي');pick('تم');editor.checkDesign();
+  assert.doesNotMatch(field.value,/لكل دور/);pick('تخطّي');pick('تم');editor.checkDesign();assert.deepEqual(editor.doubts(),[]);
   $('cwLevels').value='';
   type('أرض ٢٠ في ٢٥ أبي عليها فيلا');open();
   assert.ok(card('dimensionScope'));pick('نعم، بالمتر');
@@ -471,6 +473,7 @@ await check('Clarify a new free-text brief without changing it until a choice is
   open();assert.ok(card('boundary'));pick('تخطّي');pick('تم');
   type(field.value.replace('٢٠ في ٢٥','٣٠ في ٢٥'));
   assert.throws(()=>editor.checkDesign(),/قرار سابق/);
+  assert.match(editor.doubts().join(),/قرار سابق/);
   const clear=[...panel.walk()].find(n=>n.tagName==='BUTTON' && n._text==='حذف القرار السابق');
   clear.click();
   assert.doesNotMatch(field.value,/نطاق القياس:/);assert.match(field.value,/مطبخ صافي/);

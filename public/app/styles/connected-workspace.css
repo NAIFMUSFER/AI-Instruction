@@ -143,6 +143,8 @@ body.acs-member-open #designWorkspace[hidden] > :not(dialog):not(#cwToast) { dis
 #designWorkspace .cw-dialog .cw-held p { margin:8px 0; }
 #designWorkspace .cw-dialog .cw-held ul { margin:4px 0 8px; padding-inline-start:22px; }
 #designWorkspace .cw-dialog .cw-held li { margin:2px 0; }
+/* What ACS doubts in the description comes first, before what the run does (design-start.mjs). */
+#designWorkspace .cw-dialog .cw-doubts { margin:12px 0; padding:2px 14px; border-radius:12px; background:var(--cw-accent-soft); }
 #designWorkspace .cw-advanced { margin:18px 0 0; }
 #designWorkspace .cw-advanced summary { font-weight:600; }
 /* Requirements: a card per row on a phone, so selects keep readable widths. */

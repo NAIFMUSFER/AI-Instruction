@@ -1405,6 +1405,7 @@ jobs:
             tests/remediation/test_audit_frontend_vertical.cjs \
             tests/remediation/test_review_plain_words.mjs \
             tests/remediation/test_request_card.mjs \
+            tests/remediation/test_design_start.mjs \
             tests/remediation/test_audit_ar_vr.mjs \
             tests/remediation/test_audit_designer_file_cache.mjs \
             tests/remediation/test_show_tab_tooltips.mjs

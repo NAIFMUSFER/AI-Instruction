@@ -10,6 +10,8 @@ function differentDistribution(questions){
   if(q.answer===q.options[1][1])return q.n!==2;
   return q.n%2!==0||q.n>12||(q.floors>0&&q.n!==2*q.floors);
 }
+// A question whose answer changes the design, still open.
+const unanswered=q=>q.required&&!(q.count?/^[1-9]\d{0,3}$/.test(q.answer||''):q.options.some(([,v])=>v===q.answer));
 const flatLimit='المسودة على جهازك ترسم شقتين في كل دور حتى ٦ أدوار. احتفظ بالعدد الذي طلبته وتابع في حسابك، أو عدّل الوصف.';
 
 // Only the requested building can be drawn locally. The apartment path also
@@ -493,13 +495,20 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
       const {original,answers}=splitDecisions(field.value);
       return {original,answers:Object.fromEntries(answers),history};
     },
+    // What a full design doubts in the description, one line each (design-start.mjs says them
+    // and lets the owner start all the same): the contradiction, or every open question.
+    doubts(){
+      if(timer!=null)render();
+      const {questions,conflict}=read();
+      return conflict?[conflict]:questions.filter(unanswered).map(q=>q.label);
+    },
     check({quick=false}={}){
       // A quick submit can beat the input debounce. Settle the panel above
       // the confirmation first, so it cannot push the focused choice away.
       if(timer!=null)render();
       const {questions,warnings,conflict}=read();
       if(conflict)throw new Error(conflict);
-      const missing=questions.find(q=>q.required&&!(q.count?/^[1-9]\d{0,3}$/.test(q.answer||''):q.options.some(([,v])=>v===q.answer)));
+      const missing=questions.find(unanswered);
       if(guest&&differentDistribution(questions))throw new Error(flatLimit);
       if(missing){start(missing.id);throw new Error((missing.id==='scope'?'حدّد نطاق العدد قبل التصميم. ':'نحتاج قرارك قبل التصميم. ')+missing.label);}
       // A unit question can resolve its own warning. Ask it before showing

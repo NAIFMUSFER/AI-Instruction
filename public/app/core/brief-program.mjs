@@ -3116,7 +3116,11 @@ export function extraLevelQuestion(analysis,typed){
     +'إن كان كذلك فاجعل عدد الأدوار '+(typed+1)+'، وإن لم يكن فاحذفه من الوصف أو اكتب أنه لا يُبنى. '
     +'لم يبدأ التصميم ولم يُحتسب أي طلب.';
 }
-export function buildStatedProgram(input){
+// ``doubts`` (a list): a contradiction is kept there and the design may start on the description
+// as written (design-start.mjs). What contradicts is then held by no row; a typed field is still
+// written into the brief, so the designer reads both. Without the list it is thrown.
+export function buildStatedProgram(input,doubts=null){
+  const doubt=(message,code)=>{if(!doubts)throw Object.assign(new Error(message),code?{code}:{});if(!doubts.includes(message))doubts.push(message);return true;};
   const text=String(input?.brief??'').trim();
   if(cp(text)>58000)throw new Error('الوصف يتجاوز الحد المسموح.');
   const blank=value=>value===undefined||value===null||String(value).trim()==='';
@@ -3127,10 +3131,11 @@ export function buildStatedProgram(input){
   // below the storeys counted: «4 أدوار وقبو» holds four (FB-05, D1-39; acs_brief_check._levels).
   const extraLevel=statesExtraLevel(text,true);
   let brief=text;const requirements=[];
+  const write=line=>{const start=cp(brief)+(brief?1:0);brief+=(brief?'\n':'')+line;return {start,end:cp(brief)};};
   for(const metric of STATED_METRICS){
     const label=requirementLabel({metric});
     const said=metric==='level_count'&&extraLevel?[]:[...new Map(analysis.candidates.filter(c=>c.metric===metric&&c.source==='requested').map(c=>[c.expected,c])).values()];
-    if(said.length>1)throw new Error('تعارض في الوصف: '+label+' ورد بأكثر من قيمة. وضّح القيمة المطلوبة في الوصف قبل التصميم.');
+    let open=said.length>1&&doubt('تعارض في الوصف: '+label+' ورد بأكثر من قيمة. وضّح القيمة المطلوبة في الوصف قبل التصميم.');
     let typed=null;
     if(!blank(fields[metric])){
       typed=Number(normalizeNumberText(String(fields[metric])));
@@ -3141,24 +3146,24 @@ export function buildStatedProgram(input){
     // «فيلا دورين وقبو» with 3 typed: the field counts the basement (or mezzanine) the brief
     // states with its storeys, and the typed count is held (the plan review takes either count).
     if(found&&metric==='level_count'&&typed!==null&&typed>found.expected&&statesExtraLevel(text))found=null;
-    if(found&&typed!==null&&Math.abs(found.expected-typed)>1e-8)
-      throw new Error('تعارض بين الوصف والحقول في '+label+': الوصف يذكر «'+found.evidence+'» والحقل '+typed+'. صحّح أحدهما قبل التصميم.');
+    if(!open&&found&&typed!==null&&Math.abs(found.expected-typed)>1e-8)
+      open=doubt('تعارض بين الوصف والحقول في '+label+': الوصف يذكر «'+found.evidence+'» والحقل '+typed+'. صحّح أحدهما قبل التصميم.');
     const extraAsked=metric==='level_count'?extraLevelQuestion(analysis,typed):null;
-    if(extraAsked)throw Object.assign(new Error(extraAsked),{code:'BRIEF_EXTRA_LEVEL_UNCLEAR'});
+    if(extraAsked)open=doubt(extraAsked,'BRIEF_EXTRA_LEVEL_UNCLEAR');
     const capped=metric==='level_count'&&typed!==null?briefLevelCap(text):null;
-    if(capped&&typed>capped.n)throw new Error(levelCapQuestion(capped,typed,'التصميم'));
+    if(capped&&typed>capped.n)open=doubt(levelCapQuestion(capped,typed,'التصميم'));
+    if(open){if(typed!==null)write(label+': '+typed);continue;}
     let row;
     if(found)row={expected:found.expected,source_id:'brief:text',evidence:found.evidence,source_span:{...found.source_span}};
     else if(typed!==null){
-      const evidence=label+': '+typed,start=cp(brief)+(brief?1:0);
-      brief+=(brief?'\n':'')+evidence;
-      row={expected:typed,source_id:'brief:form',evidence,source_span:{start,end:cp(brief)}};
+      const evidence=label+': '+typed;
+      row={expected:typed,source_id:'brief:form',evidence,source_span:write(evidence)};
     }else continue;
     requirements.push({id:'stated-'+metric,metric,...row,source:'requested',confirmed:true});
   }
   const typedSide=metric=>blank(fields[metric])?null:Number(normalizeNumberText(String(fields[metric])));
   const clash=plotConflict(text,typedSide('site_width_m'),typedSide('site_depth_m'),'التصميم');
-  if(clash)throw new Error(clash);
+  if(clash&&doubt(clash))return {brief,requirements:requirements.filter(r=>r.metric==='level_count')};
   return {brief,requirements};
 }
 // «عرض الأرض 30 م، عمق الأرض 40 م، عدد الأدوار 5»: what a design will be held to, or ''.

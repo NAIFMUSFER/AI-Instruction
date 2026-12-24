@@ -497,11 +497,11 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
       const close=el('button','إغلاق وحذف هذه النسخة',box);close.type='button';
       close.addEventListener('click',()=>box.remove());
     },
-    checkDesign:decisions.check,
+    checkDesign:decisions.check,doubts:decisions.doubts,
     program(){try{decisions.check({quick:true});const data=input();if(!data.brief.trim())data.brief=planBrief()||'';return buildBriefProgram(data);}catch(e){showQuestions();throw e;}},
     // The plot and floors the client stated, for a full design (review #1): the brief's
     // explicit numbers, and the step ١ fields when they are shown (``fields``).
-    stated(brief,fields){return buildStatedProgram({brief,...(fields?{width:$('cwWidth').value,depth:$('cwDepth').value,levels:$('cwLevels').value}:{})});},
+    stated(brief,fields,doubts){return buildStatedProgram({brief,...(fields?{width:$('cwWidth').value,depth:$('cwDepth').value,levels:$('cwLevels').value}:{})},doubts);},
     // Confirmed values from another reader (the smart-reading card): fields or requirement rows.
     useValues(values){for(const value of values)apply(value);},
     fill(data,typology){

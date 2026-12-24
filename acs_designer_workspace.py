@@ -473,7 +473,8 @@ def design_command(command):
     from acs_workspace_service import checked_command
     out = checked_command(command, {"job_id", "brief", "expected_head", "confirmed",
                                     "source_id", "source_mode", "source_read", "requirements", "reread",
-                                    "draw_kit", "building_type", "openai_max_cents"})
+                                    "draw_kit", "building_type", "openai_max_cents", "as_written"})
+    doubts = written_doubts(out)
     if "openai_max_cents" in out:
         import acs_openai as OA
         limit = out["openai_max_cents"]
@@ -507,11 +508,35 @@ def design_command(command):
     if expected is not None and (not isinstance(expected, str) or len(expected) > 160):
         raise PlanError("STALE_REVISION", "معرّف النسخة غير صالح.")
     if "requirements" in out:
-        out["requirements"] = stated_requirements(out["requirements"], brief)
+        out["requirements"] = stated_requirements(out["requirements"], brief, doubts)
     if out.get("source_id") is None:     # FB-08: what the confirmation said, held at the start too
         stated = out.get("requirements") or []
-        before_design(brief, D.requirements_for(None, stated, brief), stated)
+        before_design(brief, D.requirements_for(None, stated, brief), stated, doubts=doubts)
+    if doubts is not None:
+        out["doubts"] = [text for _, text in doubts]
     return out
+
+
+def written_doubts(command):
+    """An empty list when the owner chose, after reading what ACS doubted in his description,
+    to start on it as he wrote it (``as_written``), else None. Owner 2026-12-24: «المفروض
+    الذكاء يفهم الطلب ويحلل وينفذ». A word rule may misread a sentence, so what it finds
+    before a design is said once and no longer ends the matter: the designer is told of each
+    doubt, settles it from the whole description and writes how he read it
+    (acs_brief_frame.as_written). The review still holds the design to every size he stated."""
+    if "as_written" not in command:
+        return None
+    if command["as_written"] is not True:
+        raise PlanError("INVALID_PLAN_COMMAND", "الطلب يحتوي حقولاً غير مدعومة.")
+    return []
+
+
+def _doubted(doubts, code, text):
+    """A doubt about the description: refused, or kept in ``doubts`` for the designer."""
+    if doubts is None:
+        raise PlanError(code, text)
+    # «لم يبدأ التصميم …» ends every refusal; the design starts here.
+    doubts.append((code, re.sub(r"\s*لم يبدأ التصميم ولم يُحتسب[^.]*\.\s*$", "", text)))
 
 
 def chosen_type(out):
@@ -541,16 +566,24 @@ def closed_types_refused(brief, chosen=None):
         raise PlanError("TYPE_CHOICE_NEEDED", question + " اختر نوع المبنى فوق الوصف ثم أعد الطلب.")
 
 
-def held_rows(command):
+def held_rows(command, doubts=None):
     """What the review will hold a design of this brief to, for the owner's
     confirmation before he starts it: [{"label", "shown"}], the rows admit()
     builds (D.requirements_for) from the same brief and stated rows design_command
     takes. Round 5 (2026-12-07): the confirmation said «سنراجع التصميم على ما
     ذكرته: عدد الأدوار 3», while the review also held the plot, the flats on each
-    floor and the lift ACS read in the brief. No job and no provider request."""
+    floor and the lift ACS read in the brief. No job and no provider request.
+
+    With ``as_written`` in the command, what would refuse the start is put in ``doubts``
+    (a list: [(code, text)]) and the rows are listed all the same: the page shows both and
+    the owner chooses (written_doubts)."""
     import acs_brief_check as BC
     from acs_workspace_service import checked_command, DESIGNED_METRICS
-    out = checked_command(command, {"brief", "requirements", "source_id", "quick"})
+    out = checked_command(command, {"brief", "requirements", "source_id", "quick", "as_written"})
+    if written_doubts(out) is None:
+        doubts = None
+    elif doubts is None:
+        doubts = []
     if "quick" in out and out["quick"] is not True:
         raise PlanError("INVALID_PLAN_COMMAND", "الطلب يحتوي حقولاً غير مدعومة.")
     brief = out.get("brief")
@@ -561,10 +594,10 @@ def held_rows(command):
     if len(brief.strip()) > D.BRIEF_MAX_CHARS:
         raise PlanError("DESCRIPTION_TOO_LONG", brief_length_message(len(brief.strip())))
     closed_types_refused(brief)          # said before the owner confirms the design
-    stated = stated_requirements(out["requirements"], brief) if "requirements" in out else []
+    stated = stated_requirements(out["requirements"], brief, doubts) if "requirements" in out else []
     rows, read = [], D.requirements_for(None, stated, brief)
     if out.get("source_id") is None:     # FB-08: an uploaded plan is the request itself
-        before_design(brief, read, stated, ask=out.get("quick") is not True)
+        before_design(brief, read, stated, ask=out.get("quick") is not True, doubts=doubts)
     for row in read:
         metric = row.get("metric")
         if metric == "stated_none":        # «لا يوجد ما يُقارن بالتصميم»: no row to hold
@@ -773,15 +806,16 @@ def fit_refusal(brief, rows, what="التصميم"):
                              if extra else "", _storeys(need), _m(floor * (levels + extra)), example, end))
 
 
-def before_design(brief, read, stated=(), ask=True):
+def before_design(brief, read, stated=(), ask=True, doubts=None):
     """FB-08: refuse, for free, a design the owner's own words cannot start (details_question
-    when ``ask``, then fit_refusal over ``read``, the rows D.requirements_for read)."""
+    when ``ask``, then fit_refusal over ``read``, the rows D.requirements_for read), or keep
+    each in ``doubts`` when he starts on his description as written (written_doubts)."""
     question = details_question(brief, read, stated) if ask else None
     if question:
-        raise PlanError(NEEDS_DETAILS, question)
+        _doubted(doubts, NEEDS_DETAILS, question)
     refused = fit_refusal(brief, read)
     if refused:
-        raise PlanError(*refused)
+        _doubted(doubts, *refused)
 
 
 def held_listed(rows, unread=0):
@@ -813,7 +847,7 @@ def _stated_number(row):
         and (metric != "level_count" or type(value) is int)
 
 
-def stated_requirements(rows, brief):
+def stated_requirements(rows, brief, doubts=None):
     """The client's stated plot and floor count, checked: requested rows of
     STATED_METRICS only, each once, its evidence in the brief the designer gets.
     A row whose number is not what its own words say («عدد الأدوار 2» quoting
@@ -849,12 +883,12 @@ def stated_requirements(rows, brief):
     # fields' and dropped the brief's without a word (acs_brief_check.plot_conflict).
     clash = plot_conflict(brief, kept)
     if clash:
-        raise PlanError("BRIEF_FIELDS_CONFLICT", clash)
+        _doubted(doubts, "BRIEF_FIELDS_CONFLICT", clash)
     # FB-41: the storey count held while the brief names an annex or a roof room too.
     from acs_brief_check import extra_level_conflict
     asked = extra_level_conflict(brief, kept)
     if asked:
-        raise PlanError("BRIEF_EXTRA_LEVEL_UNCLEAR", asked)
+        _doubted(doubts, "BRIEF_EXTRA_LEVEL_UNCLEAR", asked)
     return kept
 
 
@@ -955,7 +989,7 @@ def sessions_counted(client, actor_id, since):
 
 
 def begin(project_id, job_id, brief, client=None, actor_id=None, per_account=None, plan=None, draw_kit=False,
-          references=None):
+          references=None, doubts=None):
     """Open the session for one design; returns the job checkpoint.
 
     Every design draws with the drawing kit (acs_agent_designer.DRAW_KIT_DEFAULT,
@@ -969,7 +1003,8 @@ def begin(project_id, job_id, brief, client=None, actor_id=None, per_account=Non
     can write (audit 2026-11-29, BR-02).
 
     ``references`` is the library's block of reference designs (acs_design_library,
-    ACS_DESIGN_REFERENCES); it is passed on only when there is one."""
+    ACS_DESIGN_REFERENCES); it is passed on only when there is one. ``doubts``: the owner
+    starts on his description as written, with these doubts of ACS's reader (written_doubts)."""
     began = datetime.now(timezone.utc)
     since = (began - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%S")     # the day's cap
     window = limit_window_start(began).strftime("%Y-%m-%dT%H:%M:%S")         # the account's designs
@@ -993,7 +1028,8 @@ def begin(project_id, job_id, brief, client=None, actor_id=None, per_account=Non
                           cap_cents=None, since=since,
                           capped=False, exclude_actors=listed, plan=plan,
                           draw_kit=True if draw_kit is True and unlimited(actor_id) else None,
-                          **({"references": references} if references else {}))
+                          **({"references": references} if references else {}),
+                          **({"doubts": doubts} if doubts is not None else {}))
     except D.StartUnconfirmed as exc:
         return _unconfirmed_start(job_id, client, began, exc)
     except D.DesignerError as exc:

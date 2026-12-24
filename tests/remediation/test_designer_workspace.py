@@ -940,6 +940,10 @@ class Http(unittest.IsolatedAsyncioTestCase):
         # generator, which confirms its rows in step ٢, lists none.
         status, body = await call(self.middleware, {"action": "design_rows", "brief": "فيلا هادئة بحديقة"})
         self.assertEqual(body["error"]["code"], "BRIEF_NEEDS_DETAILS", body)
+        status, body = await call(self.middleware, {"action": "design_rows", "brief": "فيلا هادئة بحديقة", "as_written": True})
+        self.assertEqual((status, body["rows"], len(body["doubts"])), (200, [], 1), "said, and his to decide")
+        status, body = await call(self.middleware, {"action": "design_rows", "brief": brief, "as_written": True})
+        self.assertNotIn("doubts", body, "a clear description raises none")
         status, body = await call(self.middleware, {"action": "design_rows", "brief": "فيلا هادئة بحديقة", "quick": True})
         self.assertEqual((status, body["rows"]), (200, []), "nothing read: no row, not «لا يوجد ما يُقارن بالتصميم»")
         status, body = await call(self.middleware, {"action": "design_rows", "brief": "", "source_id": "src_1"})
