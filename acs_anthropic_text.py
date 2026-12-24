@@ -21,7 +21,7 @@ PROVIDER = "anthropic"
 LIMIT_KEY = "max_tokens"         # the body's own name for what a reply may use
 MODEL = D.MODEL
 ENDPOINT = D.API + "/v1/messages"
-INPUT_USD_M = 4                 # list prices (acs_ai_usage.LIST_PRICES; a test holds them equal)
+INPUT_USD_M = 4                 # list prices of the designer's models (a test holds them to the price table)
 OUTPUT_USD_M = 20
 # Its thinking cannot be turned off; the effort says how much of it there is. A whole
 # design is drawn in one go here, with no tool to check it, so it is given more.
