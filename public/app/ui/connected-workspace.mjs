@@ -1115,7 +1115,7 @@ function requirementsText(rows,brief=''){
 // «site_width_m: 40.0». The source is the owner's own words: the requirement's
 // evidence when it is words, else the clause of the brief that states its number
 // (in Western or Arabic-Indic digits), else who set it; never a metric key.
-const CLAUSE_WORDS={site_width_m:/أرض|موقع|قطعة|واجهة|عرض/,site_depth_m:/أرض|موقع|قطعة|عمق/,site_area_m2:/أرض|موقع|قطعة|مساحة/,
+const CLAUSE_WORDS={site_width_m:/أرض|موقع|قطعة|واجهة|عرض/,site_depth_m:/أرض|موقع|قطعة|عمق/,stated_plot_area_m2:/أرض|موقع|قطعة|مساحة/,
   level_count:/دور|أدوار|طابق|طوابق/};
 const westernDigits=text=>String(text).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/٫/g,'.').replace(/٬/g,',');
 function briefClause(r,brief){
