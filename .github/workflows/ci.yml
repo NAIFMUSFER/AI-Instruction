@@ -1229,6 +1229,7 @@ jobs:
             tests/remediation/test_plan_read_review.py \
             tests/remediation/test_site_features_chat.py \
             tests/remediation/test_chat_edit_launch.py \
+            tests/remediation/test_edit_changes.py \
             tests/remediation/test_cafe_edit_preview.py \
             tests/remediation/test_pending_size_decision.py \
             tests/remediation/test_site_access_contract.py \

@@ -207,7 +207,8 @@ async function chooseGuestOption(page, id) {
 }
 
 async function downloadedJSON(page,button){
- const event=page.waitForEvent('download',{timeout:15000});
+ // The page's own limit: a press waits for two drawn frames, some four seconds each on a slow runner.
+ const event=page.waitForEvent('download');
  await page.locator(button).click();
  const download=await event;
  assert.match(download.suggestedFilename(),/\.json$/i);
