@@ -885,6 +885,7 @@ function makeMaterials(clippingPlanes,scheme){
 // ------------------------------------------------------------------ pieces ----
 // Pieces whose long side may be turned to lie along their item's (a table has no front).
 const TURNABLE=new Set(['coffee_long','coffee_round','side_table']);
+const HANGS={pendant:()=>PENDANT_LOW,chandelier:item=>(item.y||3)-.95};
 const PENDANT_LOW=1.55;   // the bottom of a hung shade over a table, as the drawn one (1.62) less its rim
 let _pm,_ps,_pt;   // made with the first piece placed, as the pen's scratch values are
 // Places `piece` for `item` with pen P; returns the piece's height there, or null (nothing placed).
@@ -925,7 +926,7 @@ function placePiece(P,item,C,piece,record){
 export function createStaging(plan,{seed=1,detail=1,clippingPlanes=null,name='PQ_STAGING',scheme:schemeName='warm',models=null}={}){
   const mark=o=>{o.userData.presentationOnly=true;o.userData.presentation_context=true;o.userData.staging=true;return o;};
   const scheme=SCHEMES.find(s=>s.name===schemeName)||SCHEMES[0],materials=makeMaterials(clippingPlanes,scheme),group=mark(new THREE.Group());group.name=name;
-  const colliders=[],levels=new Map();
+  const colliders=[],hanging=[],levels=new Map();
   const stats={items:0,triangles:0,meshes:0,skipped:{},pieces:0};
   const chosen=models&&models.size?piecesFor(plan,Object.fromEntries([...models].map(([n,p])=>[n,p.triangles])),detail):new Set();
   const usePieces=chosen.size>0,placed=new Map(),pieceMaterials=new Map(),glowing=[];
@@ -962,6 +963,9 @@ export function createStaging(plan,{seed=1,detail=1,clippingPlanes=null,name='PQ
         const [x0,z0,x1,z1]=footprint(item);
         colliders.push({floor:'F'+room.level,kind:item.kind,rot:item.rot||0,minX:room.x+x0,maxX:room.x+x1,minZ:room.z+z0,maxZ:room.z+z1,minY:room.y,maxY:room.y+(item.h||1)});
       }
+      // a lamp that hangs into the room: nobody walks into it, but a camera sees it
+      const low=HANGS[item.kind];
+      if(low){const half=Math.max(item.w||.4,.4)/2+.1,y=low(item);hanging.push({floor:'F'+room.level,kind:item.kind,hang:true,minX:room.x+item.x-half,maxX:room.x+item.x+half,minZ:room.z+item.z-half,maxZ:room.z+item.z+half,minY:room.y+y,maxY:room.y+y+.55});}
     }
   }
   if(plan?.site?.length){
@@ -1002,7 +1006,7 @@ export function createStaging(plan,{seed=1,detail=1,clippingPlanes=null,name='PQ
   const lightOff=rgb(COMMON.lightOff),lightOn=rgb(COMMON.light);
   let night=0,pools=false;const kits=[];
   const api={
-    version:STAGING_VERSION,group,materials,colliders,stats,scheme:scheme.name,
+    version:STAGING_VERSION,group,materials,colliders,hanging,stats,scheme:scheme.name,
     bedNote:plan?.rooms?.some(r=>r.bedShortfall)?
       'تعذّر عرض كل أسرّة الأبناء مع إبقاء الممرات مفتوحة. راجع أبعاد الغرف ومواقع الأبواب.':'',
     // Joins a kit of its own meshes and materials (render/warehouse-kit.mjs) to the show, storey by storey.
@@ -1029,7 +1033,7 @@ export function createStaging(plan,{seed=1,detail=1,clippingPlanes=null,name='PQ
       for(const kit of kits)kit.dispose();
       group.traverse(o=>{if(!o.isMesh)return;if(o.isInstancedMesh)o.dispose();if(!o.geometry.userData.sharedFurniture)o.geometry.dispose();});
       for(const mat of Object.values(materials)){if(TONES[mat.name.slice(11)]||mat.name==='PQ_STAGING_sadu'){mat.map?.dispose();mat.bumpMap?.dispose();}mat.dispose();}for(const mat of pieceMaterials.values())mat.dispose();pieceMaterials.clear();
-      group.removeFromParent();group.clear();levels.clear();colliders.length=0;
+      group.removeFromParent();group.clear();levels.clear();colliders.length=hanging.length=0;
     },
   };
   return api;

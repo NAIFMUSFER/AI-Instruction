@@ -1634,7 +1634,7 @@ function guestTour(){
 const cinema=createCinema({camera,orbit,setSun,su,frame:()=>window.ACS?.requestGuestRender?.(),
   view:(...a)=>{const ok=guestView(...a);mode='cinema';markView(mode);return ok;},
   stage:()=>({building:lastBuilding,box:guestFramedBox,viewport:guestViewport(),ground:ground?.position.y??0,warehouse:guestIsWarehouse(),
-    side:guestStreet?.layout.streets[0]?.side||lastBuilding?.meta?.acs_apartment?.street_edge,pieces:guestStaging?.colliders}),
+    side:guestStreet?.layout.streets[0]?.side||lastBuilding?.meta?.acs_apartment?.street_edge,pieces:guestStaging?[...guestStaging.colliders,...guestStaging.hanging||[]]:[]}),
   done:()=>{if(mode==='cinema'){mode='orbit';markView(mode);}}});
 window.ACS.cinema=cinema;
 const rolling=()=>mode==='tour'||mode==='cinema'&&cinema.moving();
