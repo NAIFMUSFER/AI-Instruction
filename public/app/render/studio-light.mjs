@@ -78,12 +78,21 @@ export const shadowOffset = shadow => {
   return c && n ? Math.min(.15, (c.right - c.left) / n * 1.6) || 0 : 0;
 };
 
-/* A word for what is drawn and casts a shadow: it changes when a piece comes, goes or moves. */
+/* A word for what is drawn and casts a shadow: it changes when a piece comes, goes, moves or is cut. */
 export function drawnState(scene) {
   let n = 0, h = 17; const add = v => { h = Math.imul(h, 31) + v | 0; };
-  scene.traverseVisible(o => { if (!o.isMesh || !o.castShadow) return; const m = o.matrixWorld.elements; n++; add(o.id); add(o.geometry.id); add(o.count || 0); add((m[12] + m[13] * 7 + m[14] * 31 + m[0] * 3) * 1e3); });
+  scene.traverseVisible(o => {
+    if (!o.isMesh || !o.castShadow) return; const m = o.matrixWorld.elements; n++;
+    add(o.id); add(o.geometry.id); add(o.count || 0); add((m[12] + m[13] * 7 + m[14] * 31 + m[0] * 3) * 1e3);
+    for (const plane of o.material?.clippingPlanes || []) add(plane.constant * 1e3);
+  });
   return n + ':' + h;
 }
+/* A word for where the sun's shadows fall: its place, its aim and the part of the scene it covers. */
+export const sunState = ({ position: p, target: { position: t }, castShadow, shadow }) => {
+  const c = shadow?.camera || {};
+  return [p.x, p.y, p.z, t.x, t.y, t.z, c.left, c.right, c.top, c.bottom, c.near, c.far, shadow?.mapSize?.x, castShadow].join();
+};
 
 export function createStudioLight({ renderer, scene, camera, sun, building, bounds, indoors, walking = () => false, night, canRun, tier: chosen = null }) {
   const tier = realismTier({ software: renderer.acsInitialQuality?.profile === 'SOFTWARE_CONSERVATIVE',
@@ -91,7 +100,7 @@ export function createStudioLight({ renderer, scene, camera, sun, building, boun
   if (chosen?.refine && tier.refine) Object.assign(tier.refine, chosen.refine);   // tests on a software renderer
   if (!tier.refine) return { tier: tier.name, active: false, before() {}, after() {}, pause() {}, holding: () => false, inspect: () => EMPTY, dispose() {} };
   const sky = createSky(renderer, { sun: sun.position.clone().sub(sun.target.position), size: 128, clouds: false });
-  const box = new THREE.Box3(), KEEP = { keep: STUDIO_LIGHT.keep, level: STUDIO_LIGHT.level }; let room = null, saved = null, at = null, drawn = '';
+  const box = new THREE.Box3(), KEEP = { keep: STUDIO_LIGHT.keep, level: STUDIO_LIGHT.level }; let room = null, saved = null, at = null, drawn = '', cast = '', last = -1;
   const lights = scene.children.filter(o => o.isHemisphereLight);
   const refiner = createRefiner({ renderer, scene, camera, sun, bounds: box, lights, tier,
     canRun: () => !night() && canRun(),
@@ -118,6 +127,15 @@ export function createStudioLight({ renderer, scene, camera, sun, building, boun
     sun.color.setHex(golden ? STUDIO_LIGHT.golden.warm : STUDIO_LIGHT.warm);
     for (const [l, value] of saved.lights) l.intensity = value * light.fill;
   }
+  /* The sun's shadows of a building that stands still are drawn once, not again in every frame of a
+     walk: every piece of it is drawn a second time for them. */
+  function shadows() {
+    scene.updateMatrixWorld();   // a piece just added or moved stands in its place only once the scene has been read
+    drawn = drawnState(scene); const now = drawn + '|' + sunState(sun), map = renderer.shadowMap;
+    // or when another part of the page has drawn with this renderer since our last frame
+    if (now !== cast || map.autoUpdate && renderer.info.render.frame !== last) map.needsUpdate = true;
+    map.autoUpdate = false; cast = now;
+  }
   function leave() {
     volume?.show([]); if (!saved) return;
     scene.environment = saved.environment; renderer.toneMappingExposure = saved.exposure; sun.intensity = saved.sun; sun.color.setHex(saved.tone); if (sun.shadow) sun.shadow.normalBias = saved.off;
@@ -129,25 +147,24 @@ export function createStudioLight({ renderer, scene, camera, sun, building, boun
     // Called before every live frame: what the canvas held is of an older view.
     // draws: false where another part of the page lights the frame itself (AR, a composer).
     before(draws = true) {
-      refiner.invalidate(); if (!draws) { leave(); return; }
+      refiner.invalidate(); if (!draws) { leave(); renderer.shadowMap.autoUpdate = true; return; }
       const near = !night() && indoors() ? roomsAround(building(), camera.position, BESIDE) : [null]; room = near[0];
       follow();
       if (night()) leave(); else enter(room ? 'room' : 'outside');
-      if (!room || !volume) return;
-      // a piece just added stands in its place only once the scene has been read
-      if (drawnState(scene) !== drawn) { scene.updateMatrixWorld(); drawn = drawnState(scene); }
-      volume.show(near.slice(0, SLOTS).map(b => ({ box: b, ...KEEP })), drawn, !walking());
+      shadows();
+      if (room) volume?.show(near.slice(0, SLOTS).map(b => ({ box: b, ...KEEP })), drawn, !walking());
     },
     // Called after it: once the view rests, the refinement starts.
     after(moving) {
+      last = renderer.info.render.frame;
       const b = bounds(); if (moving || night() || !(b?.r > 0)) return;
       box.min.copy(b.c).subScalar(b.r); box.max.copy(b.c).addScalar(b.r); refiner.schedule();
     },
     // Another part of the page draws with this renderer, or saves a picture of the view.
-    pause() { refiner.invalidate(); leave(); },
+    pause() { refiner.invalidate(); leave(); renderer.shadowMap.autoUpdate = true; },
     // The canvas holds this view, drawn finer than one frame could draw it.
     holding: () => refiner.holding,
     inspect: () => ({ ...refiner.inspect(), room: !!room, light: at, kept: volume?.inspect() || null }),
-    dispose() { refiner.dispose(); volume?.dispose(); leave(); sky.dispose(); },
+    dispose() { refiner.dispose(); volume?.dispose(); leave(); renderer.shadowMap.autoUpdate = true; sky.dispose(); },
   };
 }

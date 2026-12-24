@@ -1084,12 +1084,15 @@ const surfaceShader=`
 `;
 
 function paintMaterial(material,areas){
-  const prior=material.onBeforeCompile,previousKey=material.customProgramCacheKey;
-  const key=previousKey.call(material)+'|acs-open-1-'+areas.length;
+  // Its own shader change, or the one every standard material has at the time it is drawn: the
+  // studio's light (render/room-volume.mjs) is taught to them after the first floors are painted.
+  const own=name=>Object.prototype.hasOwnProperty.call(material,name)?material[name]:null;
+  const prior=own('onBeforeCompile'),previousKey=own('customProgramCacheKey'),base=Object.getPrototypeOf(material);
+  const priorHook=()=>prior||base.onBeforeCompile;
   const rect=areas.map(a=>new THREE.Vector4(...a.rect));
   const level=areas.map(a=>new THREE.Vector2(a.y,a.kind==='pool'?1:0));
   function paint(shader,renderer){
-    prior.call(this,shader,renderer);
+    priorHook().call(this,shader,renderer);
     const vertex='#include <project_vertex>',light='#include <lights_physical_fragment>';
     if(!shader.vertexShader.includes(vertex)||!shader.fragmentShader.includes(light))return;
     const varying='varying vec3 vAcsFinish;\n';
@@ -1102,12 +1105,12 @@ function paintMaterial(material,areas){
       shader.fragmentShader.replace(light,surfaceShader+light);
   }
   material.onBeforeCompile=paint;
-  material.customProgramCacheKey=()=>key;
+  material.customProgramCacheKey=()=>(previousKey?previousKey.call(material):priorHook().toString())+'|acs-open-1-'+areas.length;
   material.needsUpdate=true;
   return ()=>{
     if(material.onBeforeCompile!==paint)return;
-    material.onBeforeCompile=prior;
-    material.customProgramCacheKey=previousKey;
+    if(prior)material.onBeforeCompile=prior;else delete material.onBeforeCompile;
+    if(previousKey)material.customProgramCacheKey=previousKey;else delete material.customProgramCacheKey;
     material.needsUpdate=true;
   };
 }
