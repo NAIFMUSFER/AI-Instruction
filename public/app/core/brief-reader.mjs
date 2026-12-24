@@ -189,7 +189,7 @@ export function programFields(program) {
     if (uniform != null || !list.length) continue;
     const total = list.reduce((n, v) => n + v, 0);
     if (total % homes.length === 0) rows.push({metric:'room_count', role, expected:total});
-    else notes.push('مجموع '+label+' ('+total+') لا يتوزع بالتساوي على '+homes.length+' شقق؛ أدخل العدد المطلوب يدويًا.');
+    else notes.push('مجموع '+label+' ('+total+') لا يتوزع بالتساوي على '+(homes.length===2?'شقتين':homes.length<=10?homes.length+' شقق':homes.length+' شقة')+'؛ أدخل العدد المطلوب يدويًا.');
   }
   if (bedrooms == null && beds.length) notes.push('برنامج كل دور مختلف: يُرسم كل دور ببرنامجه، وتُفحص أعداد غرفه ومقاساتها الصافية المستهدفة بعد التوليد.');
   const majlis = homes.map(parts => parts.some(u => counted(u, 'majlis') > 0));

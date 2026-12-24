@@ -98,7 +98,7 @@ await check('the live refusal says what is short and the one choice to make, in 
   assert.match(summaryText(typed, 'front_setback'), /المواقف المطلوبة 8 \(من إدخالك\)؛ السعة التقديرية 6 في الارتداد الأمامي، أقل من المطلوب\.$/);
   // Pilotis: the flats or the count lower, or a basement; nothing to lower when nothing fits.
   const under = preview({levels: 3, units: 12, width: 20, depth: 25, placement: 'pilotis'});
-  assert.match(under.warnings.find(w => w.includes('لا يتسع')), /^المواقف المطلوبة 18 \(1\.5 لكل شقة × 12 شقق\) ولا يتسع الدور الأرضي تحت المبنى إلا لـ(\d+)\. قلّل «عدد المواقف» إلى \1 أو عدد الشقق، أو اختر في «مكان المواقف» «في قبو»\.$/);
+  assert.match(under.warnings.find(w => w.includes('لا يتسع')), /^المواقف المطلوبة 18 \(1\.5 لكل شقة × 12 شقة\) ولا يتسع الدور الأرضي تحت المبنى إلا لـ(\d+)\. قلّل «عدد المواقف» إلى \1 أو عدد الشقق، أو اختر في «مكان المواقف» «في قبو»\.$/);
   const none = preview({levels: 3, units: 6, width: 6, depth: 25, streets: ['N'], setbacks: {W: 0, E: 0}, placement: 'front_setback'});
   assert.equal(none.warnings.find(w => w.includes('لا يتسع')), 'المواقف المطلوبة 9 (1.5 لكل شقة × 6 شقق) ولا يتسع الارتداد الأمامي إلا لـ0. اختر في «مكان المواقف» «تحت المبنى» أو «في قبو».');
   // A corner plot: the stalls are counted on the primary street alone (as the server does), and it says so.
@@ -170,7 +170,7 @@ await check('a refusal the client can see stops before the paid dialog, with not
 await check('a server refusal (4xx with its code) shows its Arabic reason, keeps the inputs and leaves no job to recover', async () => {
   const reason = 'المساحة القابلة للبناء 280 م² في الدور لا تكفي 2 شقق بنحو 130 م² للشقة مع الدرج. قلّل الشقق في الدور أو عدد الغرف، أو راجع الارتدادات ونسبة البناء.';
   for (const [answer, plotStep] of [[failure(400, 'PLOT_ENVELOPE_TOO_SMALL', reason), true],
-    [failure(409, 'GENERATION_IN_PROGRESS', 'توجد مهمة توليد أو تعديل جارية لهذا المشروع. تابعها حتى تنتهي ثم افتح آخر نسخة؛ لم يُرسل أي طلب إلى مزود النموذج.'), false],
+    [failure(409, 'GENERATION_IN_PROGRESS', 'توجد مهمة توليد أو تعديل جارية لهذا المشروع. تابعها حتى تنتهي ثم افتح آخر نسخة؛ لم يُرسل أي طلب إلى الذكاء الاصطناعي.'), false],
     [failure(429, 'ACS_RATE_LIMITED', 'تجاوزت حد التوليد. حاول لاحقًا.'), false],
     [failure(401, 'AUTH_REQUIRED', 'انتهت جلسة الدخول. أعد تحميل الصفحة لتسجيل الدخول؛ نسخك محفوظة.'), false]]) {
     const {t, context, storage, $} = setup({request: FITS, answer});

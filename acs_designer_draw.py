@@ -74,6 +74,9 @@ DOOR_KIND_WORDS = re.compile(r"garage|overhead|roller|rolling|shutter|slid|foldi
                              r"كراج|جراج|قراج|منزلق|سحاب|جرار|شتر|بوابة")
 ROLLER_WORDS = re.compile(r"garage|overhead|roller|rolling|shutter|sectional|dock|high_speed|كراج|جراج|قراج|شتر|رول")
 SLIDING_WORDS = re.compile(r"slid|pocket|منزلق|سحاب|جرار")
+# acs_plan_drafting.is_emergency_exit: an exit to the outside is drawn opening outward.
+EXIT_NAME = re.compile(r"طوارئ|طوارىء|emergency|fire\s*exit|escape", re.I)
+EXIT_KINDS = ("exit", "emergency_exit", "fire_exit")
 PLAN_NORTH_DEG = {"up": 0, "right": 90, "down": 180, "left": 270}
 MAIN_ROLES = ("majlis", "living", "family", "hall", "salon", "reception", "lobby", "dining", "open_office",
               "prayer_hall", "classroom", "waiting", "showroom", "sales", "storage", "warehouse", "kitchen",
@@ -441,8 +444,20 @@ class Floor:
                     kind = "window" if window else ("opening" if open_passage(o, d.industrial) else "door")
                     out.append({"axis": axis, "fixed": round(fixed, 3), "a": a, "b": b, "c": centre, "w": width,
                                 "kind": kind, "sill": sill, "head": head, "room": r, "edge": o["edge"], "item": o,
+                                "escape": kind == "door" and self.escape(r, o, centre),
                                 "style": door_style(o, width, d.industrial) if kind == "door" else kind})
         self.openings = out
+
+    def escape(self, room, door, centre):
+        """True for an emergency exit to the outside: named or of a kind for one, with
+        no room across its wall (acs_plan_drafting.exit_outward)."""
+        if not (EXIT_NAME.search(str(door.get("name") or "")) or str(door.get("kind") or "").strip().lower() in EXIT_KINDS):
+            return False
+        x, z, w, d = room["rect"]
+        at = {"N": (centre, z - 0.02), "S": (centre, z + d + 0.02), "W": (x - 0.02, centre), "E": (x + w + 0.02, centre)}
+        px, pz = at[door["edge"]]
+        return not any(r is not room and r["rect"][0] <= px <= r["rect"][0] + r["rect"][2]
+                       and r["rect"][1] <= pz <= r["rect"][1] + r["rect"][3] for r in self.rooms)
 
     def _features(self):
         """Each bay's and chamfer's wall (acs_room_shape.wall_bands at the kit's wall
@@ -1197,6 +1212,8 @@ def door_into(o):
     """+1 or -1: the side of the wall line a door's leaf swings to."""
     room = o["room"]
     into = {"N": 1.0, "S": -1.0, "W": 1.0, "E": -1.0}[o["edge"]]        # into the room that lists the door
+    if o.get("escape"):
+        return -into                                                    # an emergency exit opens outward
     swing = o["item"].get("swing_into")
     if isinstance(swing, str) and swing.strip() and swing not in (room.get("id"), "in", "inside", "inward"):
         into = -into
@@ -2005,10 +2022,18 @@ class Model:
             self.boxes.append((node, material, x0, y0, z0, x1, y1, z1))
 
 
-def _leaf(model, node, o, elev, t):
-    """A door's leaf: open at a right angle into its room, a roller's drum at
-    the head, a sliding panel beside the opening."""
+def _opens_to(o):
+    """(dx, dz): the way a door's leaf opens in the model and the DXF: into the room that
+    lists it, but an emergency exit outward."""
     dx, dz = INWARD[o["edge"]]
+    return (-dx, -dz) if o.get("escape") else (dx, dz)
+
+
+def _leaf(model, node, o, elev, t):
+    """A door's leaf: open at a right angle into its room (an emergency exit's
+    outward, as the sheets draw it), a roller's drum at the head, a sliding panel
+    beside the opening."""
+    dx, dz = _opens_to(o)
     top = elev + max(0.5, o["head"] - 0.03)
     along_x = o["axis"] == "x"
 
@@ -2695,7 +2720,7 @@ def write_dxf(design, path):
             if o["kind"] != "door":
                 continue                                      # an open passage: its jambs and no leaf
             if o["style"] in ("single", "double"):
-                dx, dz = INWARD[o["edge"]]
+                dx, dz = _opens_to(o)
                 leaves = [(a, 1, o["w"] / 2), (b, -1, o["w"] / 2)] if o["style"] == "double" else [(a, 1, min(o["w"], 1.2))]
                 for hinge, turn, reach in leaves:
                     hx, hz = (hinge, f) if along_x else (f, hinge)

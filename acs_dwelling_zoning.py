@@ -104,6 +104,7 @@ import sys
 from collections import defaultdict, deque
 
 import acs_typology_common as T
+from acs_api_errors import ar_count, unit_ar as _unit_ar, unit_names
 
 GUEST_WC_MAX_M = 6.0        # a guest WC "next to the majlis": a few steps from its door, never a walk down the flat
 SHARED_WALL_MIN_M = T.SHARED_EDGE_MIN_M   # 0.6 m: a wall, not a corner touch (as acs_validate)
@@ -477,10 +478,10 @@ def storey_findings(building, brief):
     above = sorted(by_kind['storey'], key=lambda l: l['index'] if type(l.get('index')) is int else 0)
     if stated and len(above) > stated:
         finding('UNASKED_STOREY', above[stated:],
-                'رُسم في التصميم %d أدوار فوق الأرض، وكتبتَ في وصفك %d؛ الدور الزائد (%%s) لم تطلبه. احذفه من التصميم، '
-                'أو اكتب في الوصف عدد الأدوار الذي تريده.' % (len(above), stated),
-                'رُسم %d أدوار فوق الأرض والوصف يذكر %d؛ الدور الزائد (%%s) لم يطلبه المالك.%s'
-                % (len(above), stated, decision), kind='extra', stated=stated, drawn=len(above))
+                'رُسم في التصميم %s فوق الأرض، وكتبتَ في وصفك %s؛ الدور الزائد (%%s) لم تطلبه. احذفه من التصميم، '
+                'أو اكتب في الوصف عدد الأدوار الذي تريده.' % (_floors_ar(len(above)), _floors_ar(stated, True)),
+                'رُسم %s فوق الأرض والوصف يذكر %s؛ الدور الزائد (%%s) لم يطلبه المالك.%s'
+                % (_floors_ar(len(above)), _floors_ar(stated, True), decision), kind='extra', stated=stated, drawn=len(above))
     return out
 
 
@@ -618,26 +619,17 @@ def _fmt(value):
     return T.fmt(round(value, 1))
 
 
-def _unit_ar(unit):
-    """«الشقة 1» for apartment_1 or flat-1; «مسكن المالك» for the owner's dwelling of a
-    villa with rental flats (B10: acs_plot_rules asks for unit_id "owner")."""
-    match = re.fullmatch(r'(?:apartment|flat)[_-]?(\d+)', str(unit))
-    if match:
-        return 'الشقة ' + match.group(1)
-    return 'مسكن المالك' if str(unit) in ('owner', 'villa') else 'الشقة «%s»' % unit
-
-
 class _Place:
     """Where a finding is: the floor template, its levels and the flat."""
 
-    def __init__(self, template, levels, unit, single):
+    def __init__(self, template, levels, unit, single, names=None):
         self.template, self.unit, self.single = template, unit, single
         self.levels = [str(l.get('id') or template) for l in levels]
         # A floor at grade: its doors to the outside are entrances (an upper floor's open onto balconies).
         self.ground = any(l.get('index') in (0, None) for l in levels)
-        names = ' و'.join(T.floor_name(l['index'] if type(l.get('index')) is int else 0) for l in levels)
-        self.ar = (names + ': ' if names else '') if single or not unit else \
-            ('%s، %s: ' % (names, _unit_ar(unit)) if names else '%s: ' % _unit_ar(unit))
+        floors = ' و'.join(T.floor_name(l['index'] if type(l.get('index')) is int else 0) for l in levels)
+        self.ar = (floors + ': ' if floors else '') if single or not unit else \
+            ('%s، %s: ' % (floors, _unit_ar(unit, names)) if floors else '%s: ' % _unit_ar(unit, names))
 
     def finding(self, code, hard, ar, rooms, **data):
         item = dict({'code': code, 'blocking': hard, 'ar': self.ar + ar, 'template': self.template,
@@ -757,11 +749,18 @@ def _matching_door(a, b):
     return None
 
 
+def _floors_ar(n, written=False):
+    """``written``: the object of «كتبتَ» or «يذكر» («دورًا واحدًا»، «دورين»)."""
+    if written:
+        return ar_count(n, 'دورًا واحدًا', 'دورين', 'أدوار', 'دورًا') if n < 100 else ar_count(n, 'دور واحد', '', 'أدوار', 'دورًا')
+    return ar_count(n, 'دور واحد', 'دوران', 'أدوار', 'دورًا')
+
+
 def _specified_route(request, rooms, links, majlis, dining, corridors):
     """Return a reason when the requested guest route is not demonstrated."""
     if request == 'required':
         if not any(_matching_door(rooms[m], rooms[dining]) for m in majlis):
-            return 'طلبت بابًا مباشرًا بين المجلس وغرفة الطعام. تعذّر إثبات فتحة متطابقة الموضع والعرض والارتفاع على جانبي الجدار المشترك دون تعارض مع نافذة.'
+            return 'طلبت بابًا مباشرًا بين المجلس وغرفة الطعام. تعذّر إثبات فتحة متطابقة الموضع والعرض والارتفاع على جانبي الجدار المشترك دون تعارض مع نافذة. افتح الباب بين المجلس وغرفة الطعام في الجدار المشترك بالمقاس نفسه من الجانبين، ثم أعِد الفحص.'
     elif request in ('private', 'forbidden') and any(T.portal(rooms[m], rooms[dining], True) for m in majlis):
         return 'طلبت عدم وجود باب مباشر بين المجلس وغرفة الطعام. تظهر فتحة على الجدار المشترك، راجعها وافصل المسار.'
     elif request in ('private', 'corridor'):
@@ -775,7 +774,7 @@ def _specified_route(request, rooms, links, majlis, dining, corridors):
             strict[m].discard(dining)
         path = _path(strict, majlis, dining, allowed)
         if not path or len(path) < 3:
-            return 'طلبت ممر ضيوف خاصًا. تعذّر إثبات مسار متصل بفتحات متطابقة من المجلس عبر ممر الضيوف إلى غرفة الطعام.'
+            return 'طلبت ممر ضيوف خاصًا. تعذّر إثبات مسار متصل بفتحات متطابقة من المجلس عبر ممر الضيوف إلى غرفة الطعام. اجعل أبواب الممر متقابلة بالمقاس نفسه من الجانبين، ثم أعِد الفحص.'
 
 
 def _guest_rules(rooms, own, links, majlis, beds, guests, place, found, request):
@@ -998,12 +997,12 @@ def zoning_findings(building, brief=None):
     for level in T.occupied_levels(building):
         by_template[level['template']].append(level)
     found, dwellings = [], defaultdict(list)
-    request = _dining_request(brief)
+    request, names = _dining_request(brief), unit_names(building)
     for template, levels in by_template.items():
         rooms = T.rooms_of(building, template)
         for unit, own in _groups(rooms, single).items():
             here = []
-            counts = _floor(rooms, own, _Place(template, levels, unit or None, single), wall_t, here, request)
+            counts = _floor(rooms, own, _Place(template, levels, unit or None, single, names), wall_t, here, request)
             # A floor read as one dwelling for want of unit_ids is zoned only where
             # someone lives: not a basement car park, nor a lobby floor.
             if single or unit or counts['zoned']:
@@ -1011,7 +1010,7 @@ def zoning_findings(building, brief=None):
                 dwellings['house' if single else (template, unit)].append(counts)
     if request and not any(f['has_pair'] for floors in dwellings.values() for f in floors):
         found.append({'code': 'MAJLIS_DINING_ACCESS', 'blocking': True, 'request': request, 'rooms': [],
-                      'ar': 'تعذّر التحقق من طلبك. لم نجد المجلس وغرفة طعام الضيوف معًا في الطابق والمسكن نفسيهما.'})
+                      'ar': 'تعذّر التحقق من طلبك. لم نجد المجلس وغرفة طعام الضيوف معًا في الدور والمسكن نفسيهما. ضع المجلس وغرفة الطعام في الدور نفسه، أو غيّر الطلب.'})
     for floors in dwellings.values():
         beds = [b for counts in floors for b in counts['beds']]
         if not beds:

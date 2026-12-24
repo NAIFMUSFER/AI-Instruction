@@ -284,7 +284,7 @@ def geometry_failure_message(code):
         NEEDS_REPAIR_CODE:NEEDS_REPAIR_MESSAGE,
         CONFLICT_CODE:"حُفظ تعديل أحدث أثناء التوليد، فاحتفظنا بالنسخة المولّدة منفصلة دون أن تستبدل تعديلك. اختر ما تريد اعتماده؛ الخيار الآخر يبقى محفوظًا، ولن يُحسب توليد جديد.",
         "STALE_REVISION":"تغيّرت النسخة الحالية أثناء العملية، فلم تُحفظ نتيجتها فوق النسخة الأحدث. افتح آخر نسخة؛ لن يُعاد الطلب تلقائيًا.",
-        "OPENING_IDENTITY_INVALID":"بعض أبواب أو نوافذ هذه النسخة بلا معرّف صالح، فلم يبدأ التعديل ولم يُرسل أي طلب إلى مزود النموذج. نسختك بقيت كما هي.",
+        "OPENING_IDENTITY_INVALID":"بعض أبواب أو نوافذ هذه النسخة بلا معرّف صالح، فلم يبدأ التعديل ولم يُرسل أي طلب إلى الذكاء الاصطناعي. نسختك بقيت كما هي.",
     }
     if code == "TRIAL_TYPE_CLOSED":
         import acs_type_scopes as TS
@@ -332,7 +332,7 @@ def plan_openings(model):
     line per door, at its pitch, as the sheets draw it. An outside door named as an
     emergency exit carries ``exit`` and the side it opens to (C-3), so the page
     labels it «مخرج طوارئ» as the sheets do."""
-    from acs_plan_drafting import _adjacent, is_emergency_exit
+    from acs_plan_drafting import exit_outward, is_emergency_exit
     import acs_room_shape as RS
     def finite(v):
         return type(v) in (int, float) and math.isfinite(v)
@@ -358,9 +358,9 @@ def plan_openings(model):
                     if kind == "doors" and is_emergency_exit(opening):
                         a, b = (row["line"][0], row["line"][2]) if edge in {"N", "S"} else (row["line"][1], row["line"][3])
                         fixed = row["line"][1] if edge in {"N", "S"} else row["line"][0]
-                        sides = _adjacent(rooms, "x" if edge in {"N", "S"} else "z", fixed, a, b)
-                        if len(sides) == 1:
-                            row.update({"exit": True, "outward": -next(iter(sides))})
+                        outward = exit_outward(rooms, "x" if edge in {"N", "S"} else "z", fixed, a, b, opening)
+                        if outward is not None:
+                            row.update({"exit": True, "outward": outward})
                     openings.append(row)
             # A bay's or a chamfer's door or window: a line across its facet at its centre
             # (acs_room_shape.feature_openings), a chord where the facet is an arc.

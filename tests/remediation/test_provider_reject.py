@@ -202,8 +202,10 @@ def main():
     chk("والرمز الجديد مُعلَن في جدول الرموز",
         E.ACS_UPSTREAM_MAX_TOKENS in E.CODES
         and E.ACS_UPSTREAM_MAX_TOKENS in E.MESSAGE_AR)
-    chk("ورسالته تدلّ المشغّل على إجراء لا على وصف",
-        "النموذج" in E.MESSAGE_AR[E.ACS_UPSTREAM_MAX_TOKENS])
+    # The cap is ours to set: the message must not blame the owner's words.
+    chk("ورسالته تقول إن الخلل من جهتنا لا من الوصف",
+        "من جهتنا" in E.MESSAGE_AR[E.ACS_UPSTREAM_MAX_TOKENS]
+        and "اختصر" not in E.MESSAGE_AR[E.ACS_UPSTREAM_MAX_TOKENS])
 
     # ═══ د · السجلّ يمرّر الحقول التشخيصية ═════════════════════════════════
     print("\n== د · قناة السجلّ لم تعد تُسقط ما يلزم للتشخيص ==")

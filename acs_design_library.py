@@ -29,6 +29,10 @@ import os
 import re
 from decimal import ROUND_HALF_UP, Decimal
 
+# Room names are not kept: each room is named by its role, in ACS's own Arabic words. The
+# migration holds the same map.
+from acs_storey_names import ROLE_LABELS, UNNAMED
+
 SWITCH = "ACS_DESIGN_REFERENCES"
 TABLE = "/rest/v1/acs_design_references"
 RPC = "/rest/v1/rpc/"
@@ -47,26 +51,6 @@ WALL_WORDS = ("all", "full", "none", "line", "low", "rail", "partial")
 KEY_SUFFIXES = ("_l0", "_l1", "_l2", "_l3", "_l4", "_l5", "_g", "_ground", "_typical", "_roof")
 CONTACT_TOL = Decimal("0.05")     # acs_validate.GEOM_TOL
 SHARED_EDGE = Decimal("0.6")      # acs_validate.SHARED_EDGE_MIN
-
-# Room names are not kept: each room is named by its role, in ACS's own Arabic words
-# (acs_residential_access.ROLE_AR and acs_plan_ifc_elements.ROLE_WORDS, plus the
-# roles of the families acs_brief_check reads). The migration holds the same map.
-ROLE_LABELS = {
-    "bedroom": "غرفة نوم", "master_bedroom": "غرفة نوم رئيسية", "guest_bedroom": "غرفة ضيوف",
-    "maid_room": "غرفة خادمة", "driver_room": "غرفة سائق", "living": "صالة", "family": "صالة",
-    "majlis": "مجلس", "dining": "غرفة طعام", "office": "مكتب", "study": "مكتب", "kitchen": "مطبخ",
-    "pantry": "مخزن مطبخ", "bathroom": "حمام أو دورة مياه", "toilet": "دورة مياه", "wc": "دورة مياه",
-    "ensuite": "حمام خاص", "toilet_accessible": "دورة مياه لذوي الإعاقة",
-    "corridor": "ممر", "entrance": "مدخل", "lobby": "بهو", "roof_deck": "سطح", "stairs": "درج",
-    "stair": "درج", "elevator": "مصعد", "storage": "مخزن", "store": "مخزن", "laundry": "غرفة غسيل",
-    "closet": "خزانة", "dressing": "غرفة ملابس", "balcony": "شرفة", "terrace": "تراس",
-    "courtyard": "فناء", "light_well": "منور", "parking": "موقف سيارات", "garage": "مرآب",
-    "staff_room": "غرفة استراحة", "rest_room": "غرفة استراحة", "lockers": "خزائن الموظفين",
-    "receiving": "منطقة الاستلام", "shipping": "منطقة الشحن", "inspection": "منطقة الفحص",
-    "quarantine": "منطقة الحجز", "packing": "منطقة التغليف", "picking": "منطقة التجهيز",
-    "charging": "منطقة الشحن الكهربائي", "electrical": "غرفة كهرباء", "storage_zone": "منطقة التخزين",
-}
-UNNAMED = "فراغ"
 
 # Words a plan's own type may carry for a programme of acs_programs.json.
 TYPE_ALIASES = {"house": "villa", "home": "villa", "flat": "apartment", "flats": "apartment",

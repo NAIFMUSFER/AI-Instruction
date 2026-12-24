@@ -49,6 +49,23 @@ const look=page=>page.evaluate(()=>window.__cinemaState());
   assert.ok(held.golden===0&&!held.pressed&&!/on|dark/.test(held.veil)&&held.mode==='interior',`${size.name}: a touch ends it where it stands: ${JSON.stringify(held)}`);
   assert.equal(await page.evaluate(()=>window.ACS.guestView('exterior')),true);
   assert.equal((await look(page)).fov,before.fov,`${size.name}: the free lens is back`);
+  // and a button that is seen ends it, by a tap or from the keyboard
+  const halt=page.locator('#guestCinemaStop');
+  assert.equal(await halt.isVisible(),false,`${size.name}: no stop button while the film is off`);
+  await page.evaluate(()=>window.ACS.cinema.start());await halt.waitFor({state:'visible'});
+  const box=await halt.boundingBox();
+  assert.ok(box.height>=44&&box.x>=0&&box.x+box.width<=size.viewport.width&&box.y+box.height<=size.viewport.height,`${size.name}: ${JSON.stringify(box)}`);
+  assert.equal((await halt.innerText()).trim(),'إيقاف العرض');
+  // in the street, in every room (the line of room names stands under the building there) and from above, nothing covers it
+  const stops=await page.evaluate(async()=>{const out=[];for(let k=0;k<window.ACS.cinema.inspect().shots.length;k++){window.ACS.cinema.show(k,.5);await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+   const h=document.getElementById('guestCinemaStop'),r=h.getBoundingClientRect(),line=document.getElementById('guestTour');
+   out.push({k,mode:window.ACS.guestViewState().mode,line:!!line?.getClientRects().length,free:[[.1,.5],[.5,.15],[.5,.5],[.5,.85],[.9,.5]].every(([x,y])=>document.elementFromPoint(r.x+r.width*x,r.y+r.height*y)===h)});}return out;});
+  assert.ok(stops.some(s=>s.mode==='interior'&&s.line)&&stops.every(s=>s.free),`${size.name}: «إيقاف العرض» is never covered: ${JSON.stringify(stops)}`);
+  await page.evaluate(()=>window.ACS.cinema.show(1,.5));
+  assert.equal((await look(page)).mode,'interior');
+  await G.press(page,size,'#guestCinemaStop');
+  assert.equal((await look(page)).active,false,`${size.name}: «إيقاف العرض» ends it`);assert.equal(await halt.isVisible(),false);
+  await page.evaluate(()=>window.ACS.guestView('exterior'));
   // another view ends it as well
   await page.evaluate(()=>window.ACS.cinema.start());assert.equal((await look(page)).active,true);
   await page.evaluate(()=>window.ACS.guestView('aerial'));

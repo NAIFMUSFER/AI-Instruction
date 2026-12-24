@@ -376,7 +376,7 @@ export function roomsFromList(list) {
     const given = Array.isArray(r.rect) ? r.rect.slice(0, 4) : [r.x, r.z ?? r.y, r.w ?? r.width, r.d ?? r.depth ?? r.h ?? r.height];
     const rect = given.map(Number);
     if (rect.length < 4 || !rect.every(Number.isFinite) || rect[2] <= 0 || rect[3] <= 0)
-      throw new Error('الغرفة «' + (r.name || i + 1) + '» في الملف بلا موضع ومقاس نقرؤهما (نحتاج rect أو x وy وw وd بالمتر).');
+      throw new Error('الغرفة «' + (r.name || i + 1) + '» في الملف بلا موضع ومقاس نقرؤهما (نحتاج موضع الغرفة وعرضها وعمقها بالمتر).');
     if (Array.isArray(r.rect)) return r;
     const room = { ...r, id: r.id ?? 'r' + (i + 1), rect };
     for (const k of ['x', 'y', 'z', 'w', 'd', 'width', 'depth', 'h', 'height']) delete room[k];
@@ -639,7 +639,7 @@ export function readDxfPlan(text, { W = null, D = null } = {}) {
 export function storeysAr(n, object = false) {
   if (n === 1) return object ? 'دورًا واحدًا' : 'دور واحد';
   if (n === 2) return object ? 'دورين' : 'دوران';
-  return n + ' أدوار';
+  return n <= 10 ? n + ' أدوار' : object ? n + ' دورًا' : n + ' دورًا';
 }
 
 /* The page's words for what the file gave and what it did not. */

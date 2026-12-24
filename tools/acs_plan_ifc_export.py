@@ -12,14 +12,16 @@ reference zones (IfcSpatialZone), and the building elements the approved
 sheets draw (:mod:`acs_plan_ifc_elements`): IfcWall from the same wall pieces
 as the drafting outlines, IfcDoor/IfcWindow in IfcOpeningElements (an opening
 without a leaf is its IfcOpeningElement alone, counted in passage_count), IfcSlab per
-level (the approved 3D's plate) and IfcStair. Measured site walls are included
+level (the approved 3D's plate, .ROOF. at a roof level, with its parapets as
+IfcWall .PARAPET.) and IfcStair. Measured site walls are included
 in wall_count. Gate gaps are spaces between segments, never doors. Each measured
 stall's paint is a single proxy. Split-level rooms stand at their stated floor.
 The general exporter's own wall/slab/stair paths, which use
 placeholder geometry when a property is absent, are still never used: its
 exchange stays SPACES_ONLY. Whatever the IFC does not carry is listed in the
 receipt's ``losses``, never an empty list. Roof references are not storeys,
-spaces, physical roof solids or floor-area quantities. Earlier SPACES_ONLY
+spaces, physical roof solids or floor-area quantities; the roof's solids are the
+plate and parapets the approved 3D draws, in the storey they cover. Earlier SPACES_ONLY
 receipts (schema 1.1) still verify under their own rules.
 
 The sidecar is traceability evidence, not regulatory/structural certification.
@@ -50,6 +52,16 @@ ELEMENT_ENTITIES = {"wall_count": "IFCWALL", "door_count": "IFCDOOR", "window_co
                     "slab_count": "IFCSLAB", "stair_count": "IFCSTAIR"}
 SITE_COUNTS = {"boundary_wall_segment_count": "boundary_wall_segments",
                "gate_gap_count": "gate_gaps", "parking_stall_marking_count": "parking_stall_markings"}
+
+# The roof elements' own records: a balcony rail is an IfcWall .PARAPET. too.
+ROOF_COUNTS = {"roof_slab_count": ("roof_slabs", "APPROVED_3D_ROOF_PLATE"),
+               "parapet_count": ("parapets", "APPROVED_3D_ROOF_PARAPET")}
+
+
+def _roof_counts_match(text, manifest):
+    """Older receipt 1.2 artifacts, and plans with no roof level, have none of these."""
+    return all(text.count("('Basis',$,IFCLABEL('%s')," % basis) == manifest.get(key, 0)
+               for key, (_, basis) in ROOF_COUNTS.items())
 
 
 def _site_counts_match(text, manifest):
@@ -223,6 +235,10 @@ def export_approved_ifc(
         if written["IFCRAMP"] != counts.get("ramps"):
             raise PlanError("INVALID_IFC_ARTIFACT", "IFC ramps do not match the approved plan's site")
         manifest["ramp_count"] = written["IFCRAMP"]
+    if "roof_slabs" in counts:   # only a plan with a roof level reports them
+        manifest.update({key: counts[name] for key, (name, _) in ROOF_COUNTS.items()})
+    if not _roof_counts_match(text, manifest):
+        raise PlanError("INVALID_IFC_ARTIFACT", "IFC roof elements do not match the approved plan")
     if "boundary_wall_segments" in counts:
         manifest.update({key: counts[name] for key, name in SITE_COUNTS.items()})
         if not _site_counts_match(text, manifest):
@@ -235,7 +251,8 @@ def export_approved_ifc(
         "ifc_content_scope": manifest["content_scope"],
         "ifc_elements": {k: manifest[k] for k in (
             "space_count", "wall_count", "door_count", "window_count", "opening_count", "passage_count",
-            "slab_count", "stair_count", "space_quantity_count", "split_level_spaces", "ramp_count", *SITE_COUNTS)
+            "slab_count", "stair_count", "space_quantity_count", "split_level_spaces", "ramp_count", *ROOF_COUNTS,
+            *SITE_COUNTS)
             if k in manifest},
         "losses": losses,
         "roof_reference_policy": manifest["roof_policy"],
@@ -351,6 +368,8 @@ def verify_ifc_export(out_path: str | os.PathLike[str], receipt: dict | None = N
                 raise PlanError("ARTIFACT_CHANGED", "IFC building elements no longer match the receipt")
         if text.count("=IFCRAMP(") != manifest.get("ramp_count", 0):
             raise PlanError("ARTIFACT_CHANGED", "IFC building elements no longer match the receipt")
+        if not _roof_counts_match(text, manifest):
+            raise PlanError("ARTIFACT_CHANGED", "IFC roof elements no longer match the receipt")
         if not _site_counts_match(text, manifest):
             raise PlanError("ARTIFACT_CHANGED", "IFC site elements no longer match the receipt")
         summary = receipt.get("ifc_elements") or {}

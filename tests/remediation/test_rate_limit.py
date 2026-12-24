@@ -657,6 +657,9 @@ chk('IPv6 and bracketed / ported forms normalise to ONE canonical identity',
     RL.normalise_ip('[2001:db8::1]:443') == '2001:db8::1'
     and RL.normalise_ip('2001:0db8:0000::0001') == '2001:db8::1'
     and RL.normalise_ip('192.0.2.7:5555') == '192.0.2.7')
+chk('an IPv4 visitor written as IPv6 is that IPv4 visitor, not one of a shared /64',
+    RL.normalise_ip('::ffff:192.0.2.7') == '192.0.2.7'
+    and RL.normalise_ip('[::ffff:192.0.2.8]:443') == '192.0.2.8')
 chk('a missing or garbage peer never crashes and never mints a bucket per '
     'request',
     ident({}, peer=None) == RL.UNKNOWN_IDENTITY

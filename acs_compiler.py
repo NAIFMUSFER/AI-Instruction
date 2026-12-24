@@ -303,6 +303,7 @@ class Builder:
         self._site_sources = {}
         self.site_report = None        # build_site_features: gate markers and site items not drawn
         self._stair_room_sources = {}
+        self._outward_doors = set()
         self.level_metadata = []
         # What was built beyond each room's own walls, as the drawings draw it.
         self.plan_parity = {"envelope_walls": [], "raised_floors": [], "stair_rooms": [], "not_built": []}
@@ -340,7 +341,9 @@ class Builder:
                      fkey, room_id, edge, opening, opening_index):
         """وجهان متقابلان لباب واحد؛ لا نحذف سجلاً من النموذج الأصلي.
 
-        التطابق هنا في المركز والأبعاد والدلالة الأصلية بلا تقريب إحداثيات.
+        التطابق هنا في المركز والأبعاد والدلالة الأصلية. الإحداثيات تُقارن بالميكرون: باب واحد
+        محسوب من غرفتيه يختلف في الخانة السادسة عشرة، فكان يُرسم مرتين في نماذج محفوظة.
+        و«to» في كل وجه يسمّي الغرفة الأخرى، فليس فرقًا بين البابين.
         لا نجمع ألواناً أو مواد أو اتجاهات فتح مختلفة، ولا سجلات الحافة نفسها.
         تبقى هويتا المصدر في extras للجزء المشترك.
         """
@@ -348,9 +351,10 @@ class Builder:
             return
         p, n, u, i = box(cx, cy, cz, ex, ey, ez)
         semantics = json.dumps({k: v for k, v in opening.items()
-                                if k not in ('id', 'edge', 'offset', 'width', 'height')},
+                                if k not in ('id', 'edge', 'offset', 'width', 'height', 'to')},
                                sort_keys=True, ensure_ascii=False)
-        key = (fkey, cx, cy, cz, ex, ey, ez, mat, semantics)
+        centre, size = (tuple(round(float(v), 6) for v in row) for row in ((cx, cy, cz), (ex, ey, ez)))
+        key = (fkey, centre, size, mat, semantics)
         source = {'node_name': name, 'room_id': room_id,
                   'opening_index': opening_index, 'edge': edge}
         if 'id' in opening:
@@ -601,6 +605,9 @@ class Builder:
                 nodes[-1].setdefault('extras', {})['acs_site_feature'] = self._site_sources[part_index]
             if part_index in self._stair_room_sources:
                 nodes[-1].setdefault('extras', {})['acs_stair_room'] = self._stair_room_sources[part_index]
+            if part_index in self._outward_doors:
+                # The closed leaf is built; which way it opens is told, for the page's walk.
+                nodes[-1].setdefault('extras', {})['acs_door'] = {'opens': 'outward'}
 
         b64 = base64.b64encode(buf).decode("ascii")
         scene_extras = {"acs_levels": self.level_metadata}
@@ -1298,6 +1305,13 @@ def room_openings(room):
     return per_edge
 
 
+def _exit_outward(rooms, door, axis, fixed, centre, width):
+    """True for an emergency exit to the outside, which the approved drawings open
+    outward (acs_plan_drafting.exit_outward)."""
+    import acs_plan_drafting as DR
+    return bool(rooms) and DR.exit_outward(rooms, axis, fixed, centre - width / 2.0, centre + width / 2.0, door) is not None
+
+
 def build_room(bld, room, fkey, base_y, defaults):
     rect = room["rect"]; x, z, w, d = rect
     H = room.get("wall_h", defaults["wall_h"])
@@ -1322,9 +1336,10 @@ def build_room(bld, room, fkey, base_y, defaults):
     # تشطيبات خاصة بالغرفة (لون جدار/أرضية/سقف مطلوب من المستخدم). Owner journey
     # 2026-11-30 (J3-5): ROLE_COLOR is the warehouse zone code; a villa's «مستودع»
     # (role storage) exported its walls in the zone blue while the viewer shows them
-    # as plaster. Outside industrial buildings walls take only a requested colour.
+    # as plaster, and a factory's stores showed it on its street front (2026-12-23). The
+    # code is the paint round an open zone's floor; a wall takes only a requested colour.
     zone_col = room.get("wall_color") or ROLE_COLOR.get(str(room.get("role", "")).lower())
-    wall_mat = tinted("wall", zone_col if _ind else room.get("wall_color"))
+    wall_mat = tinted("wall", room.get("wall_color"))
     declared_walls = room.get("walls")
     wall_edges = tuple(declared_walls) if isinstance(declared_walls, list) else ('N','S','E','W')
     if any(e not in ('N','S','E','W') for e in wall_edges) or len(set(wall_edges)) != len(wall_edges):
@@ -1339,7 +1354,7 @@ def build_room(bld, room, fkey, base_y, defaults):
     # Where another room's opaque wall shares the line, the glass gives way to it.
     pane_mat, frame_mat = wall_mat, None
     if walls_mode == "glass":
-        pane_mat, frame_mat = "window", tinted("frame", zone_col if _ind else room.get("wall_color"))
+        pane_mat, frame_mat = "window", tinted("frame", room.get("wall_color"))
         for e, cuts in ((defaults.get('glass_give_way') or {}).get(id(room)) or {}).items():
             neighbours = dict(neighbours, **{e: neighbours.get(e, []) + cuts})
 
@@ -1423,7 +1438,10 @@ def build_room(bld, room, fkey, base_y, defaults):
         claim = defaults.get('declared_door_pairs', {}).get((name, i))
         if claim is None:
             # Legacy exact-match consolidation remains independent of declared pairs.
+            part_index = len(bld.parts)
             bld.add_door_box(*leaf, mat, leaf_name, fkey, name, e, dr, i)
+            if len(bld.parts) > part_index and _exit_outward(defaults.get('level_rooms'), dr, axis, fixed, uc, wdt):
+                bld._outward_doors.add(part_index)
         elif claim[0]:
             part_index = bld.add_box(*leaf, mat, leaf_name)
             bld._opening_sources[part_index] = claim[2]
@@ -1634,7 +1652,7 @@ def build_site_features(bld, defaults):
     low marker on the plot line (build_site_gates). What is drawn only as a marker,
     and what could not be placed at all, is listed in the scene's acs_site extras.
     """
-    plan, gates, not_drawn = SITE.survey(defaults["site"], ids=True)
+    plan, gates, not_drawn = SITE.survey(defaults["site"], ids=True, industrial=bool(defaults.get("industrial")))
     report = {"gates": [], "not_drawn": [dict(row) for row in not_drawn]}
     if hasattr(bld, "site_report"):
         bld.site_report = report
@@ -2172,7 +2190,8 @@ def build_level(bld, level, floor_def, base_y, defaults, fkey, holes=None, ceili
                                              if defaults.get('apartment_pair_schema') else {}),
                      'neighbour_openings': _neighbour_openings(rooms, offsets, line, defaults),
                      'glass_give_way': _glass_give_way(rooms, offsets, defaults),
-                     'shape_others': [r for r in rooms if isinstance(r, dict) and not open_air(r)]}
+                     'shape_others': [r for r in rooms if isinstance(r, dict) and not open_air(r)],
+                     'level_rooms': [r for r in rooms if isinstance(r, dict)]}
     for room, off in zip(rooms, offsets):
         build_room(bld, room, fkey, base_y + off, room_defaults)
     if parity.get("envelope") or parity.get("upper"):

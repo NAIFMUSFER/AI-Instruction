@@ -259,7 +259,7 @@ class Normalise(unittest.TestCase):
         villa = D.normalise_building(copy.deepcopy(raw))
         presentation(villa)
         notes = [a for a in villa["meta"]["assumptions"] if a.startswith("لم يحدّد المصمم")]
-        self.assertEqual(notes, ["لم يحدّد المصمم مادة 76 بابًا أو ارتفاعها، فاعتُبرت خشبية (والزجاجية زجاجًا) بارتفاع 2.1 م افتراضيًا."])
+        self.assertEqual(notes, ["لم يحدّد المصمم مادة أو ارتفاع 76 بابًا، فاعتُبرت المادة خشبية (والزجاجية زجاجًا) والارتفاع 2.1 م افتراضيًا."])
         self.assertEqual(D.normalise_building(copy.deepcopy(villa)), villa, "said once; stable on a second pass")
         room = {"id": "r", "doors": [{"edge": "N", "offset": 1, "width": 0.9, "height": 2.4, "material": "steel"},
                                      {"edge": "S", "offset": 1, "width": 1.8, "kind": "sliding_glass"}],
@@ -281,7 +281,7 @@ class Normalise(unittest.TestCase):
              "عناصر الفراغات 1."),
             ("فيلا", villa_with_reception_furniture(), HANDOFF._require_explicit_approved_room_presentation_geometry,
              "Approved furniture geometry is missing name,mat at level_0/level_0_entrance/furniture/0",
-             "لم يحدّد المصمم اسم 1 قطعة أثاث أو مادتها أو بعض أبعادها، فسُمّيت بنوعها (أو «قطعة أثاث») واعتُبرت "
+             "لم يحدّد المصمم اسم قطعة واحدة من الأثاث أو مادتها أو بعض أبعادها، فسُمّيت بنوعها (أو «قطعة أثاث») واعتُبرت "
              "مادتها مادة أثاث محايدة وأبعادها الناقصة مقاسات نوعها القياسية في مكتبة المجسّم افتراضيًا."),
         ]
         for brief, raw, guard, refusal, note in cases:
@@ -394,7 +394,7 @@ class Normalise(unittest.TestCase):
                          [(3.0, 3.0, 1, 4.0), (4.5, 3.0, 3, 4.5)])
         notes = building["meta"]["assumptions"]
         self.assertEqual(len(notes), 10, notes)
-        self.assertIn("لم يحدّد المصمم ارتفاع 1 عنصرًا لا يعرف المجسّم نوعه، فرُسمت كتلًا محايدة بمساحتها المرسومة "
+        self.assertIn("لم يحدّد المصمم ارتفاع عنصر واحد من العناصر التي لا يعرف المجسّم نوعها، فرُسمت كتلًا محايدة بمساحتها المرسومة "
                       "وبارتفاع افتراضي لفئتها: المعدات والمضخات 1.2 م (1).", notes)
         self.assertEqual(notes[-1], "لم يحدّد المصمم موضع بعض العناصر أو أبعادها، أو لم تكن قيمها صالحة للمجسّم، "
                                     "فأُزيلت من هذه النسخة: عناصر الفراغات 3، نقاط الكهرباء والإنارة 2، "

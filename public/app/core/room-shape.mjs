@@ -578,11 +578,11 @@ function nameOf(feature, word, n) {
   return (typeof fid === 'string' && fid) ? word + ' «' + fid + '»' : word + ' رقم ' + (n + 1);
 }
 const BAY_WORDS = {
-  BAY_EDGE_INVALID: 'جداره غير معروف — اكتب edge: N أو S أو E أو W',
-  BAY_KIND_INVALID: 'نوعه غير معروف — kind: semicircle (نصف دائري) أو polygon3 (ثلاثي) أو polygon5 (خماسي)',
-  BAY_SIZE_INVALID: 'offset وwidth وdepth أعداد حقيقية، والعرض والعمق موجبان',
-  BAY_ANGLE_NOT_POLYGON3: 'الزاوية angle_deg للبروز الثلاثي (polygon3) وحده',
-  BAY_ANGLE_INVALID: 'الزاوية angle_deg عدد أكبر من 0 وحتى 90 درجة',
+  BAY_EDGE_INVALID: 'جداره غير معروف — اختر الجدار الشمالي أو الجنوبي أو الشرقي أو الغربي',
+  BAY_KIND_INVALID: 'نوعه غير معروف — اختر نصف دائري أو ثلاثي أو خماسي',
+  BAY_SIZE_INVALID: 'موضعه وعرضه وعمقه أعداد، والعرض والعمق أكبر من صفر',
+  BAY_ANGLE_NOT_POLYGON3: 'تحديد الزاوية للبروز الثلاثي وحده',
+  BAY_ANGLE_INVALID: 'الزاوية عدد أكبر من 0 وحتى 90 درجة',
   BAY_FRONT_NOT_POSITIVE: 'ضلعه الأمامي لا يبقى له طول: العرض أقل من ضعف العمق مقسومًا على ظل الزاوية',
   BAY_TOO_DEEP: 'أعمق من أن يمر به قوس عبر طرفي فتحته',
   BAY_ARC_TOO_LARGE: 'قوسه أكبر من أن يُرسم بـ64 وترًا بخطأ لا يتجاوز 1 سم'};

@@ -11,9 +11,13 @@ import { _pyRound, buildRelationships, extractExits, findEgress } from './viewer
 
 /* Final audit 524 (A-1): twin of acs_arch._lift_room_voids. A lift drawn as a room
    (role «elevator», no lift object) above a lift room of the same footprint on the
-   storey below gets a floor opening, so no plate caps the shaft; the roof still does. */
+   storey below gets a floor opening of its clear size, so no plate caps the shaft and the
+   plate still runs under its walls; the roof covers the top. */
 const _A_LIFT_ROLES=['elevator','lift'];
+const _aInside=(rc,half)=>rc[2]<=2*half||rc[3]<=2*half?rc.slice():
+  [_pyRound(rc[0]+half,6),_pyRound(rc[1]+half,6),_pyRound(rc[2]-2*half,6),_pyRound(rc[3]-2*half,6)];
 function _aLiftRoomVoids(building,bid,levels){
+  const half=(Number(building.wall_t)||ARCH_DEFAULTS.wall_thickness_m)/2;
   const order=levels.slice().sort((a,b)=>a.index-b.index);
   const rooms=new Map();
   order.forEach(lvl=>{
@@ -31,7 +35,7 @@ function _aLiftRoomVoids(building,bid,levels){
       if(!lower.some(([,low])=>rc.every((v,j)=>Math.abs(v-low[j])<=0.05))) return;
       voids.push({id:lvl.id+'.lift_void_'+voids.length,type:'FLOOR_OPENING',
         building_id:bid,level_id:lvl.id,level_index:lvl.index,
-        core_id:sid+'.lift_shaft',core_type:'ELEVATOR_SHAFT',rect:rc.slice(),
+        core_id:sid+'.lift_shaft',core_type:'ELEVATOR_SHAFT',rect:_aInside(rc,half),
         footprint_source:'lift_room',
         note:'architectural void only — no structural framing implied'}); }); });
   return voids; }

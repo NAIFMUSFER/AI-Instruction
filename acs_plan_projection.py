@@ -266,7 +266,7 @@ def _project_level(revision, model, level, provenance, space_sources):
             # every arc the other way, so its bulge changes sign (acs_room_shape.outline_loop).
             primitives[-1]['cad_path_xyb_m'] = [[px, -pz, -b] for px, pz, b in RS.outline_loop(room)]
     from acs_roof import roof_disclosure
-    from acs_site_features import access_layout
+    from acs_site_features import access_layout, is_industrial
     access = access_layout(model["site"]) if level_index == 0 else None
     return {'scope': SCOPE, 'units': 'm', 'revision_id': revision.id,
             'model_hash': revision.model_hash, 'level_index': level_index,
@@ -274,6 +274,8 @@ def _project_level(revision, model, level, provenance, space_sources):
             'roof_disclosure': roof_disclosure(model, level),
             'site': model['site'], 'primitives': primitives,
             **({'site_access': access} if access else {}),
+            # The page paves an industrial building's yard, as the sheets do.
+            **({'industrial': True} if level_index == 0 and is_industrial(model) else {}),
             'provenance_schema': provenance['schema'],
             'requirements_hash': provenance['requirements_hash'],
             'provenance_hash': provenance['provenance_hash'],
@@ -537,7 +539,8 @@ def _svg_sheet(root, revision: Revision, p: dict, D, sheet: dict, paper, draft: 
     sheet_ops = D.sheet_ops(draft, sheet, paper, model=revision.model, page_number=page[0], page_count=page[1],
                             revision_id=revision.id, model_hash=revision.model_hash,
                             provenance_hash=p['provenance_hash'], schedule=True, approved=approved,
-                            brief=revision.brief, crowded_dimensions=ops.get('crowded_dimensions', False))
+                            brief=revision.brief, crowded_dimensions=ops.get('crowded_dimensions', False),
+                            version=D.version_line(revision.number, revision.created_at))
     pen = _SvgPen(root, place_paper)
     for op in sheet_ops:
         if op['op'] == 'line':
@@ -782,7 +785,8 @@ def _dxf_sheet(space, revision: Revision, p: dict, D, sheet: dict, paper, draft:
     sheet_ops = D.sheet_ops(draft, sheet, paper, model=revision.model, page_number=page[0], page_count=page[1],
                             revision_id=revision.id, model_hash=revision.model_hash,
                             provenance_hash=p['provenance_hash'], schedule=False, approved=approved,
-                            brief=revision.brief, crowded_dimensions=ops.get('crowded_dimensions', False))
+                            brief=revision.brief, crowded_dimensions=ops.get('crowded_dimensions', False),
+                            version=D.version_line(revision.number, revision.created_at))
     for op in sheet_ops:
         if op['op'] == 'circle':
             op = dict(op, _k=1.0 / paper.k)

@@ -82,7 +82,7 @@ class VillaReviewStatesTheSheetsNumbers(unittest.TestCase):
     def test_the_stair_drawn_on_both_floors_is_a_link(self):
         self.assertEqual(self.payload.get('stair_links'), [{
             'from_level_index': 0, 'to_level_index': 1, 'room_id': 'level_0_stairs_1', 'core_id': 'core_stair',
-            'risers': 19, 'riser_m': 0.168421, 'tread_m': 0.285, 'flight_width_m': 1.45,
+            'risers': 19, 'riser_m': 0.168421, 'tread_m': 0.285, 'flight_width_m': 1.21,
             'from_drafting_standards': True, 'fitted': False}])
 
     def test_the_engineering_review_itself_is_unchanged(self):

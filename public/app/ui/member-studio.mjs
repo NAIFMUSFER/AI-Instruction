@@ -65,7 +65,7 @@ function progress(){
   const said=note.textContent;let mine=null;
   const tick=()=>{
     if(mine!==null&&note.textContent!==mine)return;
-    const p=A().studioRoute?.progress?.();if(p?.total)note.textContent=mine='نجهّز عرض المجسّم: وصل '+Math.min(p.done,p.total)+' من '+p.total+' ملفًا…';
+    const p=A().studioRoute?.progress?.();if(p?.total)note.textContent=mine='نجهّز عرض المجسّم: وصل '+Math.min(p.done,p.total)+' من '+(p.total===1?'ملف واحد':p.total===2?'ملفين':p.total<=10?p.total+' ملفات':p.total+' ملفًا')+'…';
   };
   tick();const timer=setInterval(tick,250);
   return()=>{clearInterval(timer);if(mine!==null&&note.textContent===mine)note.textContent=said;};

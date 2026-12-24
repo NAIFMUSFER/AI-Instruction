@@ -171,7 +171,8 @@ async function run(browser, width) {
     await page.locator('#guestConfirmDraw').click();
     await page.waitForFunction(() => window.ACS.exportModel()?.meta?.acs_apartment?.source === 'local_brief');
     model = await page.evaluate(() => window.ACS.exportModel());
-    assert.deepEqual(model.site, { w: 20, d: 25 }, 'the building, not the land, is drawn');
+    assert.deepEqual([model.meta.acs_apartment.width_m, model.meta.acs_apartment.depth_m], [20, 25], 'the building keeps its own size');
+    assert.deepEqual([model.site.w, model.site.d], [25, 30], 'and stands on the land stated');
     assert.deepEqual(model.meta.acs_apartment.understanding.plot, { w: 25, d: 30, source: 'form' });
 
     // 4. Unsupported requests are listed in «فهمنا» before drawing, never dropped.
@@ -246,6 +247,25 @@ async function run(browser, width) {
     await page.locator('#guestConfirmDraw').click();
     await page.waitForFunction(() => window.ACS.exportModel()?.meta?.acs_apartment?.source === 'local_brief');
     assert.equal(occupied(await page.evaluate(() => window.ACS.exportModel())), 3, 'the picked description value is drawn');
+
+    // «مستودع 40×60» does not say whose size it is: two buttons answer it (night review
+    // 2026-12-23: the card asked, and the visitor had to retype the answer in the brief).
+    for (const [index, words] of [[0, 'الأرض 40×60'], [1, 'المبنى 40×60']]) {
+      await open(page);
+      await generate(page, 'مستودع 40×60 بارتفاع 9 م ومكتب واحد');
+      const owner = await card(page, 'question');
+      assert.match(owner.question, /أبعاد الأرض أم أبعاد المبنى/);
+      const answers = page.locator('#guestConfirmChoices .guest-confirm-answer');
+      assert.deepEqual(await answers.allTextContents(), ['الأرض 40×60 م', 'المبنى 40×60 م']);
+      await onScreen(page, '#guestConfirmChoices li:last-child button', viewport);
+      await page.screenshot({ path: path.join(out, width + '-land-or-building.png') });
+      await answers.nth(index).click();
+      await page.waitForFunction(() => window.ACS.exportModel()?.meta?.acs_warehouse);
+      const drawn = await page.evaluate(() => { const m = window.ACS.exportModel(); return { site: [m.site.w, m.site.d], basis: m.meta.acs_warehouse.size_basis, brief: document.getElementById('descText').value }; });
+      assert.ok(drawn.brief.endsWith('. ' + words + ' م.'), drawn.brief);
+      if (index) assert.equal(drawn.basis, 'building', JSON.stringify(drawn));
+      else assert.deepEqual(drawn.site, [40, 60], JSON.stringify(drawn));
+    }
 
     // Land only: ask for the building size after setbacks.
     await open(page);

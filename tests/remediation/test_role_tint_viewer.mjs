@@ -72,7 +72,8 @@ assert.deepEqual(villa.porch,['floor'],'a villa porch has no blue zone band');
 assert.deepEqual(villa.walk,['floor'],'nor a zone-coloured one');
 assert.deepEqual(villa.pergola,['paint_zone@#c0a080'],'an asked colour still marks it');
 assert.deepEqual(warehouse.store,['paint_zone@#2563eb'],'a warehouse storage zone is open and painted its code');
-assert.deepEqual(warehouse.shelves,['wall@#2563eb'],'a walled one keeps its code on the walls');
+// A real factory (2026-12-23) had its two stores on the street: the front was painted the zone blue.
+assert.deepEqual(warehouse.shelves,['wall'],'a walled one is a wall: the code is floor paint');
 assert.deepEqual(warehouse.office,['wall@#c0a080']);
 assert.deepEqual(warehouse.porch,['paint_zone@#2563eb'],'an open zone without a coded role takes the default blue');
 assert.deepEqual(warehouse.walk,['paint_zone@#1d4ed8'],'a bulk zone its own code');

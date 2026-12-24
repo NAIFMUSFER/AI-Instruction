@@ -301,6 +301,14 @@ async function journey(page,width,actions){
   const [b,v]=await page.evaluate(()=>['cwBrief','cwBriefVoice'].map(id=>{const r=document.getElementById(id).getBoundingClientRect();return {bottom:r.bottom,y:r.y,height:r.height};}));
   assert.ok(v.y>=b.bottom-1&&v.height>=44,'it sits under the brief, 44 px or more '+JSON.stringify([b,v]));
  }
+ // Seen on the live site 2026-12-23: the same layout hid the ready designs an empty project opens
+ // with, for every account that has the designer. They come first, above the form's heading.
+ const ready=page.locator('#cwFirst');
+ await ready.waitFor({state:'visible'});
+ const [cards,head,box]=await page.evaluate(()=>['#cwFirst','#cwBriefForm > h2','#cwBrief'].map(q=>{const r=document.querySelector(q).getBoundingClientRect();return {top:r.top,bottom:r.bottom,left:r.left,right:r.right};}));
+ assert.ok(cards.bottom<=head.top+1&&head.bottom<=box.top+1,'the ready designs, then the heading, then the brief: '+JSON.stringify([cards,head,box]));
+ assert.ok(await ready.locator('[data-first-ready]').count()>=1,'at least one ready design to press');
+ if(SHOTS){fs.mkdirSync(SHOTS,{recursive:true});await page.screenshot({path:path.join(SHOTS,'designer-first-'+width+'.png')});}
  assert.equal(await page.locator('#cwDesignFull').textContent(),'صمّم المشروع بالكامل');
  // Live QA 2026-11-29 (E-12): the card promises what the rubric requires, at least one section.
  assert.ok((await page.locator('#cwDesigner').textContent()).includes('يرسم المخططات ومقطعًا رأسيًا للمبنى على الأقل والمجسّم ثلاثي الأبعاد'),'the start card promises the section the designer must draw');

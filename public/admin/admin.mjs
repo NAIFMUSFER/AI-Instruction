@@ -129,9 +129,10 @@ function count(n) {
 function ago(minutes) {
   if (typeof minutes !== "number") return "";
   if (minutes < 1) return "قبل أقل من دقيقة";
-  if (minutes < 60) return "منذ " + count(minutes) + " دقيقة";
-  if (minutes < 1440) return "منذ " + count(Math.floor(minutes / 60)) + " ساعة";
-  return "منذ " + count(Math.floor(minutes / 1440)) + " يوم";
+  const since = (n, one, two, few, many) => "منذ " + (n === 1 ? one : n === 2 ? two : n <= 10 ? count(n) + " " + few : count(n) + " " + many);
+  if (minutes < 60) return since(Math.floor(minutes), "دقيقة واحدة", "دقيقتين", "دقائق", "دقيقة");
+  if (minutes < 1440) return since(Math.floor(minutes / 60), "ساعة واحدة", "ساعتين", "ساعات", "ساعة");
+  return since(Math.floor(minutes / 1440), "يوم واحد", "يومين", "أيام", "يومًا");
 }
 
 const yes = (v) => (v ? "نعم" : "لا");

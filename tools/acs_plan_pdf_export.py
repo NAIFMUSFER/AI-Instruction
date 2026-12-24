@@ -269,7 +269,8 @@ def _draw_text(sheet: _PdfSheet, op: dict, at) -> None:
 
 def _page_stream(projection: dict, page_number: int, total_pages: int,
                  *, revision_id: str, model_hash: str, provenance_hash: str,
-                 unicode_font, model: dict, sheet: dict, brief: str = "") -> tuple[bytes, dict]:
+                 unicode_font, model: dict, sheet: dict, brief: str = "",
+                 version: str = "") -> tuple[bytes, dict]:
     import acs_plan_drafting as D
     site = projection.get("site")
     if not isinstance(site, dict):
@@ -361,7 +362,7 @@ def _page_stream(projection: dict, page_number: int, total_pages: int,
     sheet_ops = D.sheet_ops(draft, sheet, paper, model=model, page_number=page_number, page_count=total_pages,
                             revision_id=revision_id, model_hash=model_hash,
                             provenance_hash=provenance_hash, schedule=True, brief=brief,
-                            crowded_dimensions=ops.get("crowded_dimensions", False))
+                            crowded_dimensions=ops.get("crowded_dimensions", False), version=version)
     pdf.lines("A-ANNO-TTLB", [(op["a"], op["b"]) for op in sheet_ops if op["op"] == "line" and op["layer"] == "A-ANNO-TTLB"])
     pdf.lines("A-ANNO-TEXT", [(op["a"], op["b"]) for op in sheet_ops if op["op"] == "line" and op["layer"] == "A-ANNO-TEXT"])
     for op in sheet_ops:
@@ -562,7 +563,8 @@ def export_approved_pdf(workspace: PlanLockWorkspace, revision_id: str,
         stream, manifest = _page_stream(
             projected, page_number, len(level_indices), revision_id=revision_id,
             model_hash=before_hash, provenance_hash=provenance["provenance_hash"],
-            unicode_font=unicode_font, model=bound.revision.model, sheet=sheet, brief=bound.revision.brief)
+            unicode_font=unicode_font, model=bound.revision.model, sheet=sheet, brief=bound.revision.brief,
+            version=acs_plan_drafting.version_line(bound.revision.number, bound.revision.created_at))
         streams.append(stream)
         pages.append(manifest)
 

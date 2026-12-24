@@ -18,6 +18,8 @@ import math
 import re
 from decimal import ROUND_HALF_UP, Decimal
 
+from acs_storey_names import said_name
+
 # Dock doors and their spacing (metres).
 DOCK_DOOR_W = 3.0           # 9-10 ft wide openings (2.74-3.05 m)        [dock]
 DOCK_DOOR_H = 3.0           # 10 ft high openings (3.05 m)                [dock]
@@ -788,7 +790,7 @@ def _template_openings(rooms, ground, notes):
                     break
     for room in pending:
         notes.append('تنبيه: «%s» لا يجاور فراغًا موصولًا ولا جدارًا خارجيًا يتسع لباب، فلم يُرسم له باب؛ '
-                     'أضفه يدويًا.' % (room.get('name') or room.get('id')))
+                     'أضفه يدويًا.' % said_name(room))
     # Windows: one on an outside wall of each room that has one, a high one for a WC.
     for room in walled:
         if room.get('windows') or _role(room) in _NO_WINDOW:
@@ -845,7 +847,7 @@ def place_openings(building):
     if opened:
         notes.append('افتراض: أبواب الغرف المغلقة (%s) 0.9 × 2.1 م إلى الصالة أو الممر أو إلى الخارج، ونوافذها على '
                      'الجدران الخارجية؛ قيم تخطيطية قابلة للتعديل.'
-                     % '، '.join('«%s»' % (r.get('name') or r.get('id')) for r in opened[:8]))
+                     % '، '.join('«%s»' % said_name(r) for r in opened[:8]))
     if exits:
         notes.append('افتراض: %s للأفراد بعرض %s م من «%s» إلى الخارج، بعيدًا عن أبواب الأرصفة، بعدد يتبع مساحة '
                      'الصالة ومسافة الهروب؛ عددها ومواقعها وعروضها تحددها دراسة الإخلاء والدفاع المدني.'
@@ -1480,7 +1482,7 @@ def route_notes(model):
     rooms = floor.get('rooms') if isinstance(floor, dict) else None
     lane, stated = forklift_lane(local)
     route = handling_route(rooms, lane, model.get('wall_t'))
-    named = {r.get('id'): r.get('name') or r.get('id') for r in rooms or [] if isinstance(r, dict)}
+    named = {r.get('id'): said_name(r) for r in rooms or [] if isinstance(r, dict)}
 
     def names(ids):
         return '» أو «'.join(str(named.get(i) or i) for i in ids)
@@ -1649,7 +1651,7 @@ def check(model, requirements=None, brief=None, topics=None):
             for rack in room.get('racks') or []:
                 if not isinstance(rack, dict):
                     continue
-                name = room.get('name') or room.get('id')
+                name = said_name(room)
                 aisle = rack.get('aisle')
                 least = truck_in_aisles['aisle']
                 if str(rack.get('kind') or 'pallet') == 'pallet' and _num(aisle) and 0 < aisle < least - 1e-6:
@@ -2035,7 +2037,7 @@ def _court_findings(model, brief, requirements, transcription):
             court = court_depth(room, d['edge'], site)
             if court < truck['length'] - 1e-6:
                 short.append('أمام أرصفة «%s» على الواجهة %s%s %s' % (
-                    room.get('name') or room.get('id'), SIDE_AR[d['edge']],
+                    said_name(room), SIDE_AR[d['edge']],
                     ' (على الشارع)' if street == d['edge'] and not turned else '',
                     'لا تبقى أي مسافة داخل الأرض' if court < 0.05 else 'تبقى %s م فقط داخل الأرض' % _fmt(court)))
     if not short:
@@ -2170,7 +2172,7 @@ def _access_findings(model, transcription):
             out.append({'code': 'WAREHOUSE_ROOM_NO_DOOR', 'severity': severity, 'topic': 'access',
                         'room_ref': [t, room.get('id')],
                         'message': '«%s» غرفة مغلقة الجدران من كل جهة ولا باب لها، فلا يُدخل إليها. أضف لها بابًا إلى '
-                                   'الصالة أو الممر أو إلى الخارج قبل الاعتماد.' % (room.get('name') or room.get('id'))})
+                                   'الصالة أو الممر أو إلى الخارج قبل الاعتماد.' % said_name(room)})
     return out
 
 
@@ -2180,7 +2182,7 @@ def _dock_findings(model, brief, requirements, transcription):
     fit = [{'code': 'WAREHOUSE_DOCKS_DO_NOT_FIT', 'severity': 'error', 'topic': 'dock',
             'message': '%s. لا يُعتمد مستودع بأبواب أرصفة متداخلة: قلّل عددها أو وسّع الواجهة قبل الاعتماد.'
                        % '؛ '.join('أبواب أرصفة «%s» على الواجهة %s (عددها %d) لا يتسع لها جدار طوله %s م، '
-                                   'فتتداخل أو تخرج عن طرفيه' % (room.get('name') or room.get('id'), SIDE_AR[edge],
+                                   'فتتداخل أو تخرج عن طرفيه' % (said_name(room), SIDE_AR[edge],
                                                                   n, _fmt(length))
                                    for room, edge, n, length in crowded[:8])}] if crowded else []
     doors = dock_doors(model)

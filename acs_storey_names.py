@@ -43,3 +43,30 @@ def floors_text(indices):
     if not names:
         return ''
     return names[0] if len(names) == 1 else '، '.join(names[:-1]) + ' و' + names[-1]
+
+
+# A room's role in ACS's own Arabic words (acs_residential_access.ROLE_AR and
+# acs_plan_ifc_elements.ROLE_WORDS, plus the roles of the families acs_brief_check reads).
+# Here because the designer's sandbox mounts this module with the checks that read it.
+ROLE_LABELS = {
+    "bedroom": "غرفة نوم", "master_bedroom": "غرفة نوم رئيسية", "guest_bedroom": "غرفة ضيوف",
+    "maid_room": "غرفة خادمة", "driver_room": "غرفة سائق", "living": "صالة", "family": "صالة",
+    "majlis": "مجلس", "dining": "غرفة طعام", "office": "مكتب", "study": "مكتب", "kitchen": "مطبخ",
+    "pantry": "مخزن مطبخ", "bathroom": "حمام أو دورة مياه", "toilet": "دورة مياه", "wc": "دورة مياه",
+    "ensuite": "حمام خاص", "toilet_accessible": "دورة مياه لذوي الإعاقة",
+    "corridor": "ممر", "entrance": "مدخل", "lobby": "بهو", "roof_deck": "سطح", "stairs": "درج",
+    "stair": "درج", "elevator": "مصعد", "storage": "مخزن", "store": "مخزن", "laundry": "غرفة غسيل",
+    "closet": "خزانة", "dressing": "غرفة ملابس", "balcony": "شرفة", "terrace": "تراس",
+    "courtyard": "فناء", "light_well": "منور", "parking": "موقف سيارات", "garage": "مرآب",
+    "staff_room": "غرفة استراحة", "rest_room": "غرفة استراحة", "lockers": "خزائن الموظفين",
+    "receiving": "منطقة الاستلام", "shipping": "منطقة الشحن", "inspection": "منطقة الفحص",
+    "quarantine": "منطقة الحجز", "packing": "منطقة التغليف", "picking": "منطقة التجهيز",
+    "charging": "منطقة الشحن الكهربائي", "electrical": "غرفة كهرباء", "storage_zone": "منطقة التخزين",
+}
+UNNAMED = "فراغ"
+
+
+def said_name(room) -> str:
+    """What a message calls a room: its own name, else its role in Arabic, else its id."""
+    name = str(room.get("name") or "").strip()
+    return name or ROLE_LABELS.get(str(room.get("role") or "").strip().lower()) or str(room.get("id") or UNNAMED)

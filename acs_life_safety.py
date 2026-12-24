@@ -52,6 +52,8 @@ from __future__ import annotations
 import math
 import re
 
+from acs_storey_names import said_name
+
 STAIR_ROLES = ("stairs", "stair")
 NOT_OCCUPIED = ("stairs", "stair", "elevator", "lift", "shaft", "roof_deck", "void", "duct")
 CROWD_ROLES = ("showroom", "shop", "retail", "hall", "assembly", "majlis_hall", "waiting", "prayer",
@@ -405,7 +407,7 @@ def check(building, sprinklered=True):
                 if people > 49 and out < 2:
                     add("ROOM_EXITS", level_id, room.get("id"), True,
                         "«%s» تتسع لنحو %d شخصًا وتحتاج بابين إلى الخارج أو إلى ممر، %s."
-                        % (room.get("name") or room.get("id"), int(people),
+                        % (said_name(room), int(people),
                            "وفيها باب واحد منهما" if out == 1 else "ولا يؤدي أي من أبوابها إلى الخارج أو إلى ممر"))
     return findings + dead_ends(building, residential)
 
@@ -572,7 +574,7 @@ def dead_ends(building, residential=None):
             if not served or run <= DEAD_END_LIMIT_M + 1e-6 or run < 2.5 * width - 1e-6:
                 continue
             seen.add(key)
-            name = str(room.get("name") or room.get("id") or "").strip()
+            name = said_name(room)
             storey = STOREY_NAMES[index] if 0 <= index < len(STOREY_NAMES) else "الدور %d" % index
             out.append({"code": "EGRESS_DEAD_END", "level": level_id, "room": room.get("id"),
                         "blocking": blocks("EGRESS_DEAD_END"),
@@ -651,7 +653,7 @@ def _m(value):
 
 
 def _room_words(room, level):
-    name = str(room.get("name") or room.get("id") or "").strip()
+    name = said_name(room)
     where = ("«%s»" % name) if re.search(r"درج|سلم", name) else ("غرفة الدرج «%s»" % name)
     index = level.get("index")
     storey = level.get("name") if isinstance(level.get("name"), str) and re.search(r"[؀-ۿ]", level["name"]) \
@@ -694,6 +696,8 @@ def _door_frames(room, frame):
                 continue
             u0, u1 = (lo - cz0, hi - cz0) if end == "N" else (cz1 - hi, cz1 - lo)
             side = ("v0" if edge == "W" else "v1") if end == "N" else ("v0" if edge == "E" else "v1")
+        if frame.get("turned"):          # an explicit stair climbs on the other side along x
+            side = "v1" if side == "v0" else "v0"
         out.append((door, side, u0, u1))
     return out
 
@@ -741,8 +745,35 @@ def _short_finding(ref, words, length, span, need_len, need_span, short):
     # (acs_residential_generation, N9).
     return {"code": "STAIR_ROOM_SHORT", "severity": "error", "room_ref": ref,
             "clear_m": [round(length, 3), round(span, 3)], "need_m": [round(need_len, 3), round(need_span, 3)],
-            "message": "%s (صافيها %.2f×%.2f م) لا تتسع لدرج بقلبتين وبسطة دور بالمقاسات التي تفحصها مراجعتنا: %s. %s"
-                       % (words, length, span, "، و".join(short), advice)}
+            "message": "%s (صافيها %.2f×%.2f م) %s: %s. %s"
+                       % (words, length, span,
+                          "لا تتسع لدرج بقلبتين وبسطة دور بالمقاسات التي تفحصها مراجعتنا" if needs else
+                          "درجها المرسوم أصغر من المقاسات التي تفحصها مراجعتنا", "، و".join(short), advice)}
+
+
+def _two(value, limit):
+    """A size and its limit in words, to the millimetre where the centimetre hides the difference."""
+    pair = (_m(value), _m(limit))
+    return pair if pair[0] != pair[1] else ("%.3f م" % value, "%.3f م" % limit)
+
+
+def _short_parts(item, rmax, tmin, wmin):
+    """What the stair drawn in a stair room falls short of, in Arabic: its risers, treads,
+    flight width, half landing and floor landing against the values this review checks."""
+    fw, tread, riser = item["flight_width_m"], item["tread_m"], item["riser_m"]
+    a0, mid = item["frame"]["a0"], item["frame"]["mid"]
+    short = []
+    if riser > rmax + 1e-4:
+        short.append("ارتفاع الدرجة %.1f سم والحد الأقصى %.1f سم" % (riser * 100, rmax * 100))
+    if tread < tmin - 1e-4:
+        short.append("عمق الدرجة %s والحد الأدنى %s" % _two(tread, tmin))
+    if fw < wmin - 1e-4:
+        short.append("عرض القلبة %s والحد الأدنى %s" % _two(fw, wmin))
+    if mid < min(fw, HALF_LANDING_CAP_M) - 1e-3:
+        short.append("بسطة منتصف الدرج %s وتحتاج %s" % (_m(mid), _m(min(fw, HALF_LANDING_CAP_M))))
+    if a0 < FLOOR_LANDING_MIN_M - DRAFT_TOL_M:
+        short.append("بسطة الدور عند أول الدرج %s والحد الأدنى %s" % (_m(max(a0, 0.0)), _m(FLOOR_LANDING_MIN_M)))
+    return short
 
 
 def stair_room_text(heights=(3.2, 3.6, 4.0)):
@@ -774,7 +805,7 @@ def _door_onto(side, u0, u1, role, frame):
     a0, b0, landing, length = frame["a0"], frame["b0"], frame["landing"], frame["length"]
 
     def past(start):
-        return u1 > start + DOOR_OVERLAP_M and u0 < length - DOOR_OVERLAP_M
+        return u1 > start + DOOR_OVERLAP_M + 1e-6 and u0 < length - DOOR_OVERLAP_M
 
     if side == "far":
         return "بسطة منتصف الدرج"
@@ -786,21 +817,8 @@ def _door_onto(side, u0, u1, role, frame):
 
 
 # ── FB-12: the main stair's width and landings, and one stair through the storeys ──
-# A building type that names flats: its common stair serves several dwellings.
-APARTMENT_TYPE_WORDS = frozenset({"apartment", "apartments", "flat", "flats", "شقة", "شقق", "عمارة", "عمائر"})
 SINGLE_TYPE_WORDS = frozenset({"villa", "villas", "house", "townhouse", "home", "dwelling", "فيلا", "منزل", "بيت"})
 ENDS_AR = {"W": "الغربي", "E": "الشرقي", "N": "الشمالي", "S": "الجنوبي"}
-
-
-def _unit_ids(building):
-    occupied = {lv.get("template") for lv in building.get("levels") or []
-                if isinstance(lv, dict) and lv.get("kind") != "roof"}
-    found = set()
-    for template, floor in (building.get("floors") or {}).items():
-        if template in occupied and isinstance(floor, dict):
-            found |= {r["unit_id"] for r in floor.get("rooms") or []
-                      if isinstance(r, dict) and isinstance(r.get("unit_id"), str) and r["unit_id"]}
-    return found
 
 
 def stair_served(building, room):
@@ -816,11 +834,8 @@ def stair_served(building, room):
         return None
     if isinstance(room.get("unit_id"), str) and room["unit_id"]:
         return "villa"
-    ids = _unit_ids(building)
-    if len(ids) > 1:
-        return "shared"
-    words = set(re.findall(r"[^\W\d_]+", str(kind).lower()))
-    if words & APARTMENT_TYPE_WORDS:
+    from acs_stairs import serves_several_dwellings
+    if serves_several_dwellings(building, room):
         return "shared"
     try:
         import acs_residential_access as RA
@@ -1017,7 +1032,7 @@ def stair_review(building, transcription=False):
     # occupants elsewhere; 1.118 m beyond that is the room note STAIR_FIT tells.
     wmin = code.get("width_min_small_m", code["width_min_m"])["value"]
     wdraw = code["width_min_m"]["value"]      # the narrowest flight the drafting draws (_room_stair)
-    blocking, sized, doors, valued, wide = [], set(), set(), [], set()
+    blocking, sized, doors, valued, wide, unjoined, told_only = [], set(), set(), [], set(), [], set()
     for level, room, item, reason in drawn:
         if not isinstance(room, dict):
             continue
@@ -1038,10 +1053,22 @@ def stair_review(building, transcription=False):
         if item["role"] == "none":
             # No other storey of the model continues this stair room: the stair is
             # drawn at the storey height but joins nothing the model holds (a
-            # single-storey plan's stair to a roof it does not draw). Its room
-            # notes (STAIR_FIT) stay notes.
+            # single-storey plan's stair to a roof it does not draw). It is measured
+            # as any other stair and told, never blocking (architect's audit
+            # 2026-12-23: a villa's roof stair with a 0.09 m floor landing passed
+            # in silence).
+            short = _short_parts(item, rmax, tmin, wmin)
+            if short and core not in sized:
+                sized.add(core)
+                need_len, need_span = _needed(room, set(item.get("stated") or []), item, item["rise_m"],
+                                              item["frame"]["span"], rmax, tmin, wmin, wdraw)
+                found = _short_finding(ref, words, item["frame"]["length"], item["frame"]["span"], need_len,
+                                       need_span, short)
+                unjoined.append(dict(found, severity="advisory", message="تنبيه درج: " + found["message"]))
             continue
         frame = item["frame"]
+        if item.get("basis") == "STAIR_CONTRACT" and (item.get("default") or _later_rule()):
+            told_only.add(tuple(ref))
         served = stair_served(building, room)
         if served and core not in wide:
             found = _main_width(level, room, item, served)
@@ -1052,20 +1079,9 @@ def stair_review(building, transcription=False):
         lifts = _lifts_into(storey, room)
         if lifts and served != "villa":
             valued.append(_lift_finding(level, room, lifts, served))
-        fw, tread, riser = item["flight_width_m"], item["tread_m"], item["riser_m"]
-        a0, mid, length, span = frame["a0"], frame["mid"], frame["length"], frame["span"]
+        length, span = frame["length"], frame["span"]
         if core not in sized:
-            short = []
-            if riser > rmax + 1e-4:
-                short.append("ارتفاع الدرجة %.1f سم والحد الأقصى %.1f سم" % (riser * 100, rmax * 100))
-            if tread < tmin - 1e-4:
-                short.append("عمق الدرجة %s والحد الأدنى %s" % (_m(tread), _m(tmin)))
-            if fw < wmin - 1e-4:
-                short.append("عرض القلبة %s والحد الأدنى %s" % (_m(fw), _m(wmin)))
-            if mid < min(fw, HALF_LANDING_CAP_M) - 1e-3:
-                short.append("بسطة منتصف الدرج %s وتحتاج %s" % (_m(mid), _m(min(fw, HALF_LANDING_CAP_M))))
-            if a0 < FLOOR_LANDING_MIN_M - DRAFT_TOL_M:
-                short.append("بسطة الدور عند أول الدرج %s والحد الأدنى %s" % (_m(max(a0, 0.0)), _m(FLOOR_LANDING_MIN_M)))
+            short = _short_parts(item, rmax, tmin, wmin)
             if short:
                 sized.add(core)
                 need_len, need_span = _needed(room, set(item.get("stated") or []), item, item["rise_m"], span,
@@ -1094,19 +1110,29 @@ def stair_review(building, transcription=False):
     # The room notes of a core already found short are that finding's words.
     skip = [[lv.get("template"), r.get("id")] for lv, r, _, _ in drawn
             if isinstance(r, dict) and (r.get("core_id") or tuple(_rect(r) or ())) in sized]
-    notes = stair_advisories(building, skip=skip)
+    notes = unjoined + stair_advisories(building, skip=skip)
     later = _later_rule()
+    if told_only:
+        # The explicit stairs are measured since 2026-12-23. A stair ACS wrote itself is
+        # never under these limits today, but one of its first defaults (0.90 m flights,
+        # 0.25 m treads) stands in saved plans, and the owner cannot redraw it: it is told,
+        # as is any on a version he approved before the rule.
+        moved = [i for i in blocking if i["code"] in ("STAIR_ROOM_SHORT", "STAIR_DOOR_ON_FLIGHT")
+                 and tuple(i["room_ref"]) in told_only]
+        blocking = [i for i in blocking if all(i is not m for m in moved)]
+        notes = [dict(i, severity="advisory", message="تنبيه درج: " + i["message"]) for i in moved] + notes
     # A main stair width or a lift door the rule verifies blocks; on the owner's drawing
     # and on a version he approved it is told. Unverified, each is a planning note.
     blocking += [w for w in valued if w["severity"] == "error" and not (transcription or later)]
     notes += [dict(w, severity="advisory") for w in valued if w["severity"] != "error" or transcription or later]
     told = ("STAIR_DOOR_ON_FLIGHT", "STAIR_FLIGHT_DISCONTINUOUS") if transcription else \
-        ("STAIR_FLIGHT_DISCONTINUOUS",) if later else ()
+        ("STAIR_DOOR_ON_FLIGHT", "STAIR_FLIGHT_DISCONTINUOUS") if later else ()
     if told:
         # ACS draws the stair in a room read from the owner's file; which way his
         # stair runs is his drawing's, so a door onto ACS's flights, or floor landings
         # at opposite ends, are told there. A version the owner approved never turns
-        # failing for the continuity rule FB-12 added: it is told there too.
+        # failing for the continuity rule FB-12 added, nor for a door that the stair drawn
+        # since 2026-12-23 puts on the flights: both are told there too.
         moved = [i for i in blocking if i["code"] in told]
         blocking = [i for i in blocking if i["code"] not in told]
         notes = [dict(i, severity="advisory", message="تنبيه درج: " + i["message"]) for i in moved] + notes

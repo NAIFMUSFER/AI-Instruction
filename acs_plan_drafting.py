@@ -25,7 +25,9 @@ import hashlib
 import json
 import math
 import re
+from datetime import datetime, timedelta, timezone
 
+from acs_api_errors import ar_count
 import acs_drafting_standards as STD
 import acs_room_dimensions as RD
 import acs_room_shape as RS
@@ -624,6 +626,107 @@ def is_emergency_exit(door) -> bool:
         or str(door.get("kind") or "").strip().lower() in EXIT_KINDS
 
 
+# The kinds of door drawn without a hinged leaf (architect's audit 2026-12-23: a
+# factory's 5.0 m roller door was drawn as two 2.5 m hinged leaves). What the record's
+# kind or type says is read in full; its name only for words of the leaf itself, since
+# «باب الكراج» may be the hinged door that leads to the garage.
+ROLLER_KIND = re.compile(r"garage|overhead|roller|rolling|shutter|sectional|dock|high_speed|كراج|جراج|قراج|شتر|رول")
+ROLLER_NAME = re.compile(r"roller|rolling|shutter|sectional|overhead|(?<!\w)(?:ال)?(?:رول|شتر)")
+SLIDING_WORDS = re.compile(r"slid|pocket|(?<!\w)(?:ال)?(?:منزلق|سحاب|جرار)")
+SLIDING_PANEL_M = 0.04        # a sliding panel's thickness as drawn
+SLIDING_LAP_M = 0.1           # the two panels overlap by this much in the middle
+SWEEP_TOL_M = 0.02            # two door sweeps that meet by less only touch
+
+
+def leaf_style(door) -> str:
+    """"roller", "sliding" or "hinged": how a door record that has a leaf opens."""
+    kind = " ".join(door[k] for k in ("kind", "type") if isinstance(door.get(k), str)).lower()
+    name = " ".join(door[k] for k in ("name", "label") if isinstance(door.get(k), str)).lower()
+    if ROLLER_KIND.search(kind) or ROLLER_NAME.search(name):
+        return "roller"
+    return "sliding" if SLIDING_WORDS.search(kind + " " + name) else "hinged"
+
+
+def exit_outward(rooms: list, axis: str, fixed: float, a: float, b: float, door) -> int | None:
+    """The side (+1 or -1 across the wall) an emergency exit to the outside opens to,
+    outward; None for any other door. An outside door has a room on one side only."""
+    if not is_emergency_exit(door):
+        return None
+    sides = _adjacent(rooms, axis, fixed, a, b)
+    return -next(iter(sides)) if len(sides) == 1 else None
+
+
+def _hinged_leaves(axis: str, a: float, b: float, face: float, sign: int, hinge_low: bool) -> list:
+    """The drawn leaf of a hinged door over [a, b], or its two leaves at
+    DOUBLE_LEAF_MIN_WIDTH_M and above, open on the ``sign`` side of the wall."""
+    width = b - a
+    if width >= STD.DOUBLE_LEAF_MIN_WIDTH_M - 1e-9:
+        spans = ((a, (a + b) / 2), (b, (a + b) / 2))
+    else:
+        spans = ((a, b),) if hinge_low else ((b, a),)
+    return [{"hinge": _point(axis, hinge, face), "closed": _point(axis, latch, face),
+             "open": _point(axis, hinge, face + sign * abs(latch - hinge)), "radius": _q(abs(latch - hinge))}
+            for hinge, latch in spans]
+
+
+def _sweep(leaf: dict) -> list:
+    """The quarter disc a leaf sweeps, as a convex polygon."""
+    (hx, hz), (ox, oz), (cx, cz) = leaf["hinge"], leaf["open"], leaf["closed"]
+    turns = [math.pi / 2 * i / 8 for i in range(9)]
+    return [(hx, hz)] + [(hx + (ox - hx) * math.cos(v) + (cx - hx) * math.sin(v),
+                          hz + (oz - hz) * math.cos(v) + (cz - hz) * math.sin(v)) for v in turns]
+
+
+def _sweeps_meet(one: list, other: list) -> bool:
+    """True when two convex polygons overlap by more than SWEEP_TOL_M in every direction."""
+    for poly in (one, other):
+        for (x0, z0), (x1, z1) in zip(poly, poly[1:] + poly[:1]):
+            nx, nz = z1 - z0, x0 - x1
+            size = math.hypot(nx, nz)
+            if size < 1e-9:
+                continue
+            p, q = ([(x * nx + z * nz) / size for x, z in points] for points in (one, other))
+            if min(max(p), max(q)) - max(min(p), min(q)) <= SWEEP_TOL_M:
+                return False
+    return True
+
+
+def _free_crossing_leaves(doors: list, swings: list) -> None:
+    """Two doors of one room whose leaves cross (architect's audit 2026-12-23: the two
+    doors of a pantry): one of them is hinged on its other jamb, else opens into the
+    room across its wall, when that crosses no other leaf. An emergency exit keeps
+    opening outward, and no door is turned into a corridor or an open space. Two
+    records of one opening (the same wall, over each other) are left as they are."""
+    def middle(door):
+        along = (door["a"] + door["b"]) / 2
+        return (along, door["fixed"]) if door["axis"] == "x" else (door["fixed"], along)
+
+    middles = [middle(door) for door in doors]
+
+    def near(p, q):
+        """A leaf reaches at most its door's width past the opening's end."""
+        reach = 1.5 * (doors[p]["b"] - doors[p]["a"] + doors[q]["b"] - doors[q]["a"]) + 0.5
+        return abs(middles[p][0] - middles[q][0]) <= reach and abs(middles[p][1] - middles[q][1]) <= reach
+
+    def meets(index, leaves):
+        mine = [_sweep(leaf) for leaf in leaves]
+        return [k for k, door in enumerate(doors) if k != index and near(k, index) and not same_opening(door, doors[index])
+                and any(_sweeps_meet(m, _sweep(leaf)) for m in mine for leaf in door["leaves"])]
+
+    def same_opening(p, q):
+        return p["axis"] == q["axis"] and p["fixed"] == q["fixed"] and min(p["b"], q["b"]) - max(p["a"], q["a"]) > TOL
+
+    for first in range(len(doors)):
+        for second in meets(first, doors[first]["leaves"]) if doors[first]["leaves"] else []:
+            if second < first or doors[first]["swing_room"] != doors[second]["swing_room"]:
+                continue
+            turned = [(k, option) for step in (0, 1) for k in (second, first) for option in swings[k][step]]
+            for k, (leaves, room_id) in turned:
+                if not meets(k, leaves):
+                    doors[k].update(leaves=leaves, swing_room=room_id)
+                    break
+
+
 def _openings(model: dict, rooms: list, runs: list, snap: _Snap, t: float, element_ids: dict, level: dict,
               extras: dict | None = None):
     """Doors, windows and docks as drawn. ``extras`` (optional) receives, in the
@@ -675,38 +778,48 @@ def _openings(model: dict, rooms: list, runs: list, snap: _Snap, t: float, eleme
                                "w": row["w"], "records": [row]})
         return groups
 
-    doors = []
+    doors, swings = [], []
     for group in grouped("doors"):
         axis, fixed, uc, width = group["axis"], group["fixed"], group["uc"], group["w"]
         a, b = _q(uc - width / 2), _q(uc + width / 2)
         thick = t if _covered(runs, axis, fixed, uc) else 0.0
         sides = _adjacent(rooms, axis, fixed, a, b)
         hosts = [r["room"] for r in group["records"]]
-        # An outside door has a room on one side only; the label goes on the other.
-        outward = -next(iter(sides)) if len(sides) == 1 else None
         if not sides:
             sides = {1: hosts[0]}
         ranked = sorted(sides.items(), key=lambda kv: (-_room_rank(kv[1], industrial),
                                                        kv[1]["rect"][2] * kv[1]["rect"][3], kv[1]["id"]))
         sign, swing_room = ranked[0]
+        # An emergency exit to the outside opens outward, the way people leave (good
+        # practice; architect's audit 2026-12-23: 16 of 16 were drawn opening inward).
+        escape = next((v for v in (exit_outward(rooms, axis, fixed, a, b, r["item"]) for r in group["records"])
+                       if v is not None), None)
+        if escape is not None:
+            sign = escape
         sx, sz, sw, sd = swing_room["rect"]
         span0, span1 = (sx, sx + sw) if axis == "x" else (sz, sz + sd)
         hinge_low = (a - span0) <= (span1 - b)
-        face = fixed + sign * thick / 2
-        leaves = []
         # An opening without a leaf (acs_geometry_contract.open_passage): the wall
         # gap and its head, no leaf and no swing (owner journey J3-3).
         passage = all(open_passage(r["item"], industrial) for r in group["records"])
-        if not passage and width >= STD.DOUBLE_LEAF_MIN_WIDTH_M - 1e-9:
-            mid = (a + b) / 2
-            for hinge, latch in ((a, mid), (b, mid)):
-                leaves.append({"hinge": _point(axis, hinge, face), "closed": _point(axis, latch, face),
-                               "open": _point(axis, hinge, face + sign * abs(latch - hinge)),
-                               "radius": _q(abs(latch - hinge))})
-        elif not passage:
-            hinge, latch = (a, b) if hinge_low else (b, a)
-            leaves.append({"hinge": _point(axis, hinge, face), "closed": _point(axis, latch, face),
-                           "open": _point(axis, hinge, face + sign * width), "radius": _q(width)})
+        style = next((v for v in (leaf_style(r["item"]) for r in group["records"]) if v != "hinged"), "hinged")
+        hinged = not passage and style == "hinged"
+        leaves = _hinged_leaves(axis, a, b, fixed + sign * thick / 2, sign, hinge_low) if hinged else []
+        # The other ways it may open when its leaf crosses another's: its other jamb,
+        # then the room across the wall, when that is a room doors open into.
+        other = [[], []]
+        if hinged and escape is None:
+            if len(leaves) == 1:
+                other[0].append((_hinged_leaves(axis, a, b, fixed + sign * thick / 2, sign, not hinge_low),
+                                 swing_room["id"]))
+            for side, room in ranked[1:]:
+                x, z, w, d = room["rect"]
+                u0, u1, deep = (x, x + w, d) if axis == "x" else (z, z + d, w)
+                if (_room_rank(room, industrial) > 0 and str(room.get("role") or "").lower() not in STAIR_ROLES
+                        and u0 <= a + TOL and b <= u1 + TOL and deep - thick >= max(v["radius"] for v in leaves)):
+                    other[1] += [(_hinged_leaves(axis, a, b, fixed + side * thick / 2, side, low), room["id"])
+                                 for low in ((hinge_low, not hinge_low) if len(leaves) == 1 else (hinge_low,))]
+        swings.append(other)
         if extras is not None:
             heights = [r["item"]["height"] for r in group["records"] if _num(r["item"].get("height"))]
             extras.setdefault("doors", []).append({
@@ -716,16 +829,19 @@ def _openings(model: dict, rooms: list, runs: list, snap: _Snap, t: float, eleme
             if passage:
                 extras["doors"][-1]["passage"] = True
         doors.append({
-            "kind": "opening" if passage else "double" if len(leaves) == 2 else "single", "axis": axis, "fixed": fixed,
+            "kind": "opening" if passage else style if not hinged else "double" if len(leaves) == 2 else "single",
+            "axis": axis, "fixed": fixed,
             "a": a, "b": b, "width": _q(width), "wall_thickness": _q(thick), "leaves": leaves,
-            "swing_room": None if passage else swing_room["id"], "swing_basis": None if passage else "DRAFTING_DEFAULT",
+            "swing_room": swing_room["id"] if hinged and escape is None else None,
+            "swing_basis": None if not hinged else "DRAFTING_DEFAULT" if escape is None else "EXIT_OUTWARD",
             "glass": any(r["item"].get("material") == "glass" for r in group["records"]),
             "rooms": sorted({r["room"]["id"] for r in group["records"]}),
             "source_ids": sorted({r["source_id"] for r in group["records"] if r["source_id"]}),
         })
-        if outward is not None and any(is_emergency_exit(r["item"]) for r in group["records"]):
+        if escape is not None:
             doors[-1]["exit_label"] = EXIT_LABEL
-            doors[-1]["outward"] = outward
+            doors[-1]["outward"] = escape
+    _free_crossing_leaves(doors, swings)
     windows = []
     for group in grouped("windows"):
         axis, fixed, uc, width = group["axis"], group["fixed"], group["uc"], group["w"]
@@ -749,9 +865,11 @@ def _openings(model: dict, rooms: list, runs: list, snap: _Snap, t: float, eleme
 # ---------------------------------------------------------------------------
 # Stairs and lifts
 # ---------------------------------------------------------------------------
-def _stairs(model: dict, level: dict, rooms: list, generic: list | None = None) -> tuple[list, list]:
+def _stairs(model: dict, level: dict, rooms: list, generic: list | None = None,
+            objects: dict | None = None) -> tuple[list, list]:
     """Stairs of the explicit U-stair contract. A stair object without a declared
-    ``form`` (the 3D's plain straight-run stair) is handed to ``generic``."""
+    ``form`` (the 3D's plain straight-run stair) is handed to ``generic``. ``objects``
+    (optional) receives (room, object) of each drawn item, by the item's id()."""
     import acs_stairs
     index = level["index"]
     found, skipped, seen = [], [], set()
@@ -842,6 +960,8 @@ def _stairs(model: dict, level: dict, rooms: list, generic: list | None = None) 
             "label_down": world(x2, start - entry / 2),
         }
         stairs.append(item)
+        if objects is not None:
+            objects[id(item)] = (room, obj)
     for items in footprints.values():
         roles = {i["role"] for i in items}
         for item in items:
@@ -972,6 +1092,80 @@ def _entry_end(room: dict, along_x: bool, stair: dict) -> str:
     return ends[0]
 
 
+def _shared_stair(model: dict, room: dict) -> bool:
+    """A stair room several dwellings share, by the plan's own units and type
+    (acs_stairs.serves_several_dwellings: never the brief, so every sheet, export
+    and review of one plan draws one stair)."""
+    from acs_stairs import serves_several_dwellings
+    return serves_several_dwellings(model, room)
+
+
+def _stair_width_wanted(model: dict, room: dict, kind: str) -> float:
+    """The width an unstated flight and its landings are drawn for where the room has it."""
+    return float(STD.MAIN_STAIR_WIDTH_MIN_M["shared"]["value"] if _shared_stair(model, room)
+                 else STD.STAIR_COMFORT[kind]["flight_width_m"]["value"])
+
+
+def stair_steps(rise: float, kind: str, shared: bool) -> list:
+    """The (risers, tread) an unstated stair may be drawn with, most comfortable first:
+    STD.comfortable_stair, then the code limits (the shortest run). A stair several
+    dwellings share tries the steps of a common stair (the «general» row) between the
+    two, before the steeper ones the code keeps for inside one dwelling."""
+    code = STD.STAIR[kind]
+    rows = [STD.comfortable_stair(rise, kind)[::2]]
+    if shared and kind != "general":
+        rows.append(STD.comfortable_stair(rise, "general")[::2])
+    rows.append((max(2, int(math.ceil(rise / code["riser_max_m"]["value"] - 1e-9))), code["tread_min_m"]["value"]))
+    return rows
+
+
+def fit_room_stair(length: float, span: float, profiles: list, wanted: float, least: float, doors: tuple = ()) -> tuple:
+    """(risers, tread, flight width) of the U stair drawn in a room that states no flight
+    width. Architect's audit 2026-12-23: the flights took the room's whole width and the
+    floor landing what was left, so a 5.0 x 3.0 m villa stair had 1.45 m flights over a
+    0.98 m landing, and the review reported ACS's own drawing (STAIR_MAIN_WIDTH). The
+    flight is now at most half of what the steps leave of the room's length, so flight,
+    floor landing and half landing are as equal and as wide as the room allows, never
+    under the code width ``least``. The first steps that give ``wanted`` (or all the
+    room's width) are drawn; when none does, those that leave the widest.
+
+    ``doors``: how far from the stair's foot each door in its side walls reaches. A door
+    onto the steps cannot be approved, so among the stairs of the width wanted, one that
+    keeps every door on the floor landing comes first, with a narrower half landing where
+    that gives the door its floor. The width wanted is never given up for a door: the
+    review then says to move the door."""
+    widest = (span - STAIR_ROOM_GAP_M) / 2
+    best = None
+    for risers, tread in profiles:
+        run = ((risers + 1) // 2 - 1) * tread
+        for reach in (0.0, *sorted(doors)):
+            share = min((length - run) / 2, length * 0.4, length - run - reach)
+            if reach and share < least - TOL / 2:
+                break
+            # A width the length limits is drawn to the centimetre below it.
+            width = widest if widest <= share + TOL / 2 else math.floor(share * 100 + 1e-6) / 100
+            width = min(widest, max(width, least))
+            mid = min(width, length * 0.4)
+            entry = length - mid - run
+            smallest = min(width, mid, entry)
+            enough = smallest >= min(wanted, widest) - TOL
+            kept = sum(1 for d in doors if d <= entry + TOL) if enough else 0
+            rank = (smallest >= least - TOL, kept, enough)
+            if best is None or rank > best[0] or (rank == best[0] and not enough and smallest > best[1] + TOL):
+                best = (rank, smallest, (risers, tread, width))
+        if best[0] == (True, len(doors), True):
+            break
+    return best[2]
+
+
+def _door_reaches(room: dict, clear: tuple, along_x: bool, end: str) -> tuple:
+    """How far from the stair's foot each door in the room's side walls reaches, less the
+    overlap the review allows (acs_life_safety._door_onto)."""
+    from acs_life_safety import DOOR_OVERLAP_M, _door_frames
+    frame = {"clear": clear, "along_x": along_x, "end": end}
+    return tuple(u1 - DOOR_OVERLAP_M for _, side, _, u1 in _door_frames(room, frame) if side in ("v0", "v1"))
+
+
 def _room_stair(model: dict, level: dict, room: dict, clear: tuple, links: dict) -> tuple[dict | None, str | None]:
     """One U stair fitted in a stair room's clear rectangle, or (None, reason)."""
     stair = room.get("stair") if isinstance(room.get("stair"), dict) else {}
@@ -995,47 +1189,28 @@ def _room_stair(model: dict, level: dict, room: dict, clear: tuple, links: dict)
     kind = "dwelling" if _residential(model) else "general"
     defaults = []
     fw = _stated(stair, "flight_w", "flight_width_m", "flight_width")
-    if fw is None:
-        fw = (span - STAIR_ROOM_GAP_M) / 2
-        defaults.append("flight_width_m")
     fitted = []
-    if 2 * fw > span + TOL:
+    if fw is not None and 2 * fw > span + TOL:
         fw = span / 2
         fitted.append("flight_width_m")
-    gap = max(0.0, span - 2 * fw)
-    mid = min(fw, length * 0.4)
-    landing = length - mid
-    # Unstated risers and tread: a comfortable stair (STD.comfortable_stair) when
-    # it fits the room with its floor landing, else the code limits; only then is
-    # the tread fitted.
     stated_risers = stair.get("risers") if type(stair.get("risers")) is int and 2 <= stair["risers"] <= 80 else None
     stated_tread = _stated(stair, "tread_m", "tread")
-    comfort_risers, _, comfort_tread = STD.comfortable_stair(rise, kind)
-    code_risers = max(2, int(math.ceil(rise / STD.STAIR[kind]["riser_max_m"]["value"] - 1e-9)))
-    code_tread = STD.STAIR[kind]["tread_min_m"]["value"]
-    # The comfortable stair when it leaves the floor landing at its foot, else the
-    # code stair, the shorter run (FE-1: a comfortable stair that only just fitted
-    # left 0.28 m of floor where the code stair left 0.82 m). When neither does and
-    # the room states no flight, the flights, and so the half landing, are drawn
-    # narrower, never below the code width: ACS's own code-minimum stair
-    # (acs_stairs._default_profiles) fits a 4 x 4 m core that way.
-    comfort = (stated_risers or comfort_risers, stated_tread or comfort_tread)
-    code = (stated_risers or code_risers, stated_tread or code_tread)
-
-    def run(profile):
-        return (((profile[0] + 1) // 2) - 1) * profile[1]
-
-    if run(comfort) <= landing - STAIR_ROOM_FLOOR_LANDING_M + TOL:
-        risers, tread = comfort
+    profiles = [(stated_risers or r, stated_tread or t) for r, t in stair_steps(rise, kind, _shared_stair(model, room))]
+    if fw is None:
+        defaults.append("flight_width_m")
+        risers, tread, fw = fit_room_stair(length, span, profiles, _stair_width_wanted(model, room, kind),
+                                           STD.STAIR[kind]["width_min_m"]["value"],
+                                           _door_reaches(room, clear, along_x, _entry_end(room, along_x, stair)))
+        mid = min(fw, length * 0.4)
     else:
-        risers, tread = code
-        narrow = min(fw, length - STAIR_ROOM_FLOOR_LANDING_M - run(code), length * 0.4)
-        if ("flight_width_m" in defaults and run(code) > landing - STAIR_ROOM_FLOOR_LANDING_M + TOL
-                and narrow >= STD.STAIR[kind]["width_min_m"]["value"] - TOL):
-            fw = narrow
-            gap = max(0.0, span - 2 * fw)
-            mid = min(fw, length * 0.4)
-            landing = length - mid
+        # A stated flight is drawn as stated: the comfortable steps when they leave the
+        # floor landing at the foot of the stair, else the code steps, the shorter run (FE-1).
+        mid = min(fw, length * 0.4)
+        risers, tread = profiles[0]
+        if ((risers + 1) // 2 - 1) * tread > length - mid - STAIR_ROOM_FLOOR_LANDING_M + TOL:
+            risers, tread = profiles[-1]
+    gap = max(0.0, span - 2 * fw)
+    landing = length - mid
     if stated_risers is None:
         defaults.append("risers")
     if stated_tread is None:
@@ -1200,9 +1375,59 @@ def _more_stairs(model: dict, level: dict, rooms: list, generic: list, clear_of,
     return items, skipped
 
 
+def _contract_stairs(level: dict, rooms: list, contract: list, objects: dict, clear_of) -> list:
+    """[(room, item)]: the explicit U stairs (``_stairs``) of one storey, one entry for each
+    of its stair rooms, measured as ``_room_stair`` measures its own: the flight that
+    leaves the storey, else the one that arrives on it. Architect's audit 2026-12-23:
+    these were left out of ``drawn_room_stairs``, so the review said nothing of the
+    1.0 m stair several flats share."""
+    out = []
+    for room in rooms:
+        if str(room.get("role") or "").lower() not in STAIR_ROLES:
+            continue
+        x, z, w, d = room["rect"]
+        here = [s for s in contract if s["role"] in ("up", "down")
+                and x < s["landing_center"][0] < x + w and z < s["landing_center"][1] < z + d]
+        up = next((s for s in here if s["role"] == "up"), None)
+        down = next((s for s in here if s["role"] == "down"), None)
+        drawn = up or down
+        host, obj = objects.get(id(drawn), (None, None))
+        if obj is None:
+            continue
+        s, turns = obj["stair"], int(obj["rot"] / 90) % 4
+        fw, tread, entry, mid = (float(s[k]) for k in ("flight_width_m", "tread_m", "entry_landing_m", "mid_landing_m"))
+        x0, z0, x1, z1 = clear = clear_of(room)
+        along_x, end = turns % 2 == 1, "NESW"[turns]
+        length, span = (x1 - x0, z1 - z0) if along_x else (z1 - z0, x1 - x0)
+        # The floor before the first riser: the entry strip, and any floor behind it.
+        centre = host["rect"][0] + obj["x"] if along_x else host["rect"][1] + obj["z"]
+        near = {"N": centre - z0, "S": z1 - centre, "W": centre - x0, "E": x1 - centre}[end] - obj["d"] / 2
+        run = (s["risers_per_flight"] - 1) * tread
+        a0 = near + entry
+        out.append((room, {
+            "object_id": obj.get("id"), "room_id": room.get("id"), "basis": "STAIR_CONTRACT", "own": drawn["own"],
+            "role": "both" if up and down else drawn["role"], "core_id": room.get("core_id"),
+            "risers_total": 2 * s["risers_per_flight"], "risers_per_flight": s["risers_per_flight"],
+            "tread_m": _q(tread), "riser_m": drawn["riser_m"], "flight_width_m": _q(fw),
+            "rise_m": _q(s["target_elevation_m"] - s["source_elevation_m"]), "floor_landing_end": end,
+            "stated": ["risers"], "drafting_defaults": [], "fitted": [],
+            # ACS wrote this stair itself (acs_stairs.with_default_stairs).
+            "default": obj["stair_provenance"].get("source") == "system_default"
+            if isinstance(obj.get("stair_provenance"), dict) else False,
+            "connects": {"above": objects[id(up)][1]["stair"]["target_level_index"] if up else None,
+                         "below": objects[id(down)][1]["stair"]["source_level_index"] if down else None},
+            # ``turned``: along x the contract turns its flights with the stair, so its
+            # flight up is on the other long side from _room_stair's.
+            "frame": {"along_x": along_x, "end": end, "clear": [_q(v) for v in clear], "length": _q(length),
+                      "span": _q(span), "a0": _q(a0), "b0": _q(a0), "landing": _q(a0 + run), "mid": _q(mid),
+                      "t1": s["risers_per_flight"] - 1, "t2": s["risers_per_flight"] - 1, "gap": _q(float(s["gap_m"])),
+                      "turned": along_x}}))
+    return out
+
+
 def drawn_room_stairs(model: dict) -> list:
-    """The U stair the sheets draw in each stair room (``_more_stairs``), storey by
-    storey: (level, room, item or None, reason). The same clear rectangle (half a
+    """The U stair the sheets draw in each stair room (an explicit stair, else the one of
+    ``_more_stairs``), storey by storey: (level, room, item or None, reason). The same clear rectangle (half a
     wall off each walled edge), floor links and fitting as ``level_drafting``, so
     the review checks the stair the owner is shown (FE-1, 2026-12-08: a stair
     room whose flights left no floor landing, and whose door opened onto the
@@ -1242,9 +1467,11 @@ def drawn_room_stairs(model: dict) -> list:
             return (x + half * present["W"], z + half * present["N"],
                     x + w - half * present["E"], z + d - half * present["S"])
 
-        contract, _ = _stairs(model, level, rooms, [])
+        objects = {}
+        contract, _ = _stairs(model, level, rooms, [], objects)
         more, skipped = _more_stairs(model, level, rooms, [], clear_of, contract)
         by_id = {r.get("id"): r for r in rooms}
+        out += [(level, room, item, None) for room, item in _contract_stairs(level, rooms, contract, objects, clear_of)]
         out += [(level, by_id.get(item["room_id"]), item, None) for item in more]
         out += [(level, by_id.get(s["room_id"]), None, s["reason"]) for s in skipped if s.get("object_id") is None]
     return out
@@ -1962,8 +2189,9 @@ PARKING_WORD = "موقف"
 
 
 def parking_words(n: int) -> str:
-    """«موقفان», «3 مواقف», «12 موقفًا»: a surface that states its number of bays."""
-    return "موقفان" if n == 2 else "%d مواقف" % n if 3 <= n <= 10 else "%d موقفًا" % n
+    """«موقف واحد», «موقفان», «3 مواقف», «12 موقفًا»: a surface that states its number of bays.
+    "" for none: the caller then writes no label rather than «0 موقفًا»."""
+    return ar_count(n, "موقف واحد", "موقفان", "مواقف", "موقفًا") if n and n > 0 else ""
 
 
 def _site(model: dict, level: dict, surface_roles=()):
@@ -1971,7 +2199,7 @@ def _site(model: dict, level: dict, surface_roles=()):
     if level.get("index") != 0 or level.get("kind") == "roof":
         return None, []
     site = model.get("site")
-    plan, gates, not_drawn = SITE.survey(site)
+    plan, gates, not_drawn = SITE.survey(site, industrial=SITE.is_industrial(model))
     # Reuse the normal paint order, including holes over basins. A second
     # record of a basin already in the site survey cannot add a second pool.
     for surface in surface_roles:
@@ -2716,6 +2944,7 @@ def plan_ops(draft: dict, paper: Paper) -> dict:
             for v in (-t / 2, t / 2):
                 ops["lines"].append(dict(_line("A-FLOR-OVHD", _point(axis, a, f + v), _point(axis, b, f + v)),
                                          source_ids=door["source_ids"]))
+        ops["lines"] += [dict(op, source_ids=door["source_ids"]) for op in _leafless_ops(door)]
         for leaf in door["leaves"]:
             ops["lines"].append(dict(_line("A-DOOR", leaf["hinge"], leaf["open"]), source_ids=door["source_ids"]))
             ops["lines"].append({"op": "arc", "layer": "A-DOOR-SWNG", "c": leaf["hinge"], "r": leaf["radius"],
@@ -2723,7 +2952,7 @@ def plan_ops(draft: dict, paper: Paper) -> dict:
                                  "source_ids": door["source_ids"]})
     for door in draft["doors"]:
         if door.get("exit_label"):
-            ops["texts"].append(_exit_label(door, paper))
+            ops["texts"].append(_exit_label(door, paper, draft))
     for dock in draft["docks"]:
         axis, f, a, b, t = dock["axis"], dock["fixed"], dock["a"], dock["b"], dock["wall_thickness"]
         for v in ((-t / 2, t / 2) if t else (0.0,)):
@@ -2766,6 +2995,23 @@ def plan_ops(draft: dict, paper: Paper) -> dict:
     _parking_labels(draft, paper, ops, taken)
     ops["rooms"] = room_ops
     return ops
+
+
+def _leafless_ops(door: dict) -> list:
+    """The symbol of a door that does not swing: a roller door is a dashed line across
+    its opening (the curtain above the cut), a sliding door two thin panels that
+    overlap in the middle, one behind the other."""
+    axis, f, a, b = door["axis"], door["fixed"], door["a"], door["b"]
+    if door["kind"] == "roller":
+        return [_line("A-FLOR-OVHD", _point(axis, a, f), _point(axis, b, f))]
+    if door["kind"] != "sliding":
+        return []
+    mid, lap = (a + b) / 2, min(SLIDING_LAP_M, (b - a) / 4) / 2
+    out = []
+    for u0, u1, v0, v1 in ((a, mid + lap, f - SLIDING_PANEL_M, f), (mid - lap, b, f, f + SLIDING_PANEL_M)):
+        corners = [_point(axis, u0, v0), _point(axis, u1, v0), _point(axis, u1, v1), _point(axis, u0, v1)]
+        out += [_line("A-DOOR", p, q) for p, q in zip(corners, corners[1:] + corners[:1])]
+    return out
 
 
 FEATURE_LAYERS = {"cut": "A-WALL", "low": "A-WALL-PRHT", "glazed": "A-GLAZ"}
@@ -2860,19 +3106,37 @@ def _feature_ops(draft: dict, paper: Paper, ops: dict, taken: list) -> None:
                                  "from": leaf["open"], "to": leaf["closed"], "space": "model", **ids})
 
 
-def _exit_label(door: dict, paper: Paper) -> dict:
-    """«مخرج طوارئ» just outside an emergency exit door, along its wall (C-3)."""
+def _exit_label(door: dict, paper: Paper, draft: dict) -> dict:
+    """«مخرج طوارئ» just outside an emergency exit door, along its wall (C-3): beside
+    the opening, since its leaf opens outward and the dimensions stand beyond it, before
+    a plain length of wall rather than a window; past the leaf when a room or another
+    door is in the way on both sides."""
     size = STD.TEXT_HEIGHT_MM["note"]
     axis, f, t, out = door["axis"], door["fixed"], door["wall_thickness"], door["outward"]
-    mid = (door["a"] + door["b"]) / 2
-    gap = t / 2 + paper.m(1.0)
-    if axis == "x":
-        # Above a north wall the baseline sits at the gap; below a south wall the text hangs from it.
-        v = f + out * gap + (0.0 if out < 0 else paper.m(size))
-        return _text("A-ANNO-TEXT", door["exit_label"], _point(axis, mid, v), size, halo=True, role="exit_label")
-    v = f + out * gap + (paper.m(size) if out < 0 else 0.0)
-    return _text("A-ANNO-TEXT", door["exit_label"], _point(axis, mid, v), size, rotate=90.0, halo=True,
-                 role="exit_label")
+    half, gap = paper.m(text_width_mm(door["exit_label"], size)) / 2, t / 2 + paper.m(1.0)
+
+    def free(mid, openings):
+        v0, v1 = sorted((f + out * gap, f + out * (gap + paper.m(size))))
+        u0, u1 = mid - half, mid + half
+        for tag in draft["tags"]:
+            x, z, w, d = tag["rect"]
+            a, b, c, e = (x, x + w, z, z + d) if axis == "x" else (z, z + d, x, x + w)
+            if u0 < b + t / 2 and a - t / 2 < u1 and v0 < e + t / 2 and c - t / 2 < v1:
+                return False
+        return not any(o is not door and o["axis"] == axis and abs(o["fixed"] - f) <= TOL
+                       and o["a"] < u1 and u0 < o["b"] for key in openings for o in draft[key])
+
+    beside = half + paper.m(1.0)
+    mid = next((u for openings in (("doors", "docks", "windows"), ("doors", "docks"))
+                for u in (door["b"] + beside, door["a"] - beside) if free(u, openings)), None)
+    if mid is None:
+        mid = (door["a"] + door["b"]) / 2
+        gap += max([0.0] + [leaf["radius"] for leaf in door["leaves"]])
+    # The baseline: the text stands on it, so it is a text height further out where the
+    # text reads towards the wall (south of a wall, and east of one, read upward).
+    v = f + out * gap + (paper.m(size) if out > 0 else 0.0)
+    return _text("A-ANNO-TEXT", door["exit_label"], _point(axis, mid, v), size, halo=True, role="exit_label",
+                 **({} if axis == "x" else {"rotate": 90.0}))
 
 
 def _north_arrow(cx: float, cy: float, deg: float = 0) -> list:
@@ -2973,9 +3237,22 @@ DRAFT_SHEET_AR = "مخطط معماري مفاهيمي من مسودة لم تُ
 CROWDED_DIMENSIONS_AR = "قد تتداخل أرقام الأبعاد. راجع القياسات رقميًا قبل الطباعة."
 
 
+def version_line(number, created_at) -> str:
+    """«النسخة 3 · 23/12/2026»: the version's number and the day it was saved, in Saudi time.
+    A date that cannot be read is left out, never guessed."""
+    try:
+        when = datetime.fromisoformat(str(created_at).replace("Z", "+00:00"))
+    except ValueError:
+        return "النسخة %d" % number
+    if when.tzinfo is not None:
+        when = when.astimezone(timezone(timedelta(hours=3)))
+    return "النسخة %d · %s" % (number, when.strftime("%d/%m/%Y"))
+
+
 def sheet_ops(draft: dict, sheet: dict, paper: Paper, *, model: dict, page_number: int, page_count: int,
               revision_id: str, model_hash: str, provenance_hash: str, schedule: bool, title_en: str = "",
-              approved: bool = True, brief: str = "", crowded_dimensions: bool = False) -> list:
+              approved: bool = True, brief: str = "", crowded_dimensions: bool = False,
+              version: str = "") -> list:
     """Border, drawing title, north arrow, scale bar and the right-hand title block (paper mm).
 
     Every line of it is Arabic (round 5: the owner read «Level 0 floor plan», «Scale 1:100 at
@@ -2987,7 +3264,9 @@ def sheet_ops(draft: dict, sheet: dict, paper: Paper, *, model: dict, page_numbe
     ``approved`` says whether the sheet is drawn from an approved revision. The approved PDF
     leaves it True; a sheet of a draft passes False and says it is drawn from a draft that is
     not approved yet, never «من النموذج المعتمد» (review 47). ``brief`` is the revision's brief:
-    the last line names the building type it and the model give (B1, acs_type_scopes)."""
+    the last line names the building type it and the model give (B1, acs_type_scopes).
+    ``version`` is the version's number and date (``version_line``), under the drawing's title:
+    a printed sheet said neither, only the working id at its foot."""
     pw, ph = sheet["paper_mm"]
     frame = STD.SHEET_FRAME_MM
     fx0, fy0, fx1, fy1 = frame["left"], frame["top"], pw - frame["right"], ph - frame["bottom"]
@@ -3063,6 +3342,8 @@ def sheet_ops(draft: dict, sheet: dict, paper: Paper, *, model: dict, page_numbe
     if north_deg is not None:
         row(PLAN_NORTH_NOTE_AR, T["note"])
     rule()
+    if version:
+        row(version, T["subtitle"])
     row("المقياس %s على ورق %s" % (scale_text, sheet["paper"]), T["subtitle"])
     row("الأبعاد بالمتر، والمساحات بالمتر المربع (%s)" % AREA_UNIT, T["note"])
     rule()
@@ -3129,11 +3410,15 @@ def sheet_ops(draft: dict, sheet: dict, paper: Paper, *, model: dict, page_numbe
                              (rx, y), size, anchor="end", space="paper"))
         y += 1.5
         ops.append(_line("A-ANNO-TTLB", (lx, y), (rx, y), space="paper"))
+        y += 1.0   # the totals' letters stand clear of the line above them
         # Arabic label right, figure left: two runs so bidi never reorders «446.31 م²».
         totals = [("مجموع المساحات الصافية", draft["net_area_total_m2"])]
         if draft.get("net_area_open_air_m2"):
             totals = [("مجموع المساحات الصافية الداخلية", draft["net_area_total_m2"]),
                       ("مساحات مكشوفة (مسبح، سطح، جلسة خارجية)", draft["net_area_open_air_m2"])]
+        if draft.get("level_kind") == "roof":
+            # A roof's deck is no floor area: it is not summed under the storeys' own words.
+            totals[0] = ("مساحة السطح داخل الدروة", totals[0][1])
         if draft["gross_area_outer_faces_m2"] is not None:
             totals.append(("مساحة المسقط حتى الوجه الخارجي للجدران", draft["gross_area_outer_faces_m2"]))
         for label, value in totals:
@@ -3158,7 +3443,7 @@ def sheet_ops(draft: dict, sheet: dict, paper: Paper, *, model: dict, page_numbe
         row(note, T["minimum"], layer="A-ANNO-NOTE")
     rule()
     # The sheet's working identity (the receipt binds the same values), labelled in Arabic.
-    row("رقم النسخة %s" % revision_id, 1.5, layer="A-ANNO-NOTE")
+    row("معرّف النسخة %s" % revision_id, 1.5, layer="A-ANNO-NOTE")
     row("بصمة النموذج %s…  بصمة المصدر %s…" % (model_hash[:16], provenance_hash[:16]), 1.5, layer="A-ANNO-NOTE")
     row("بصمة الرسم %s…" % draft["drafting_hash"][:16], 1.5, layer="A-ANNO-NOTE")
     rule()

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { SECOND_STAIR_FROM, SECOND_STAIR_LINE, apartmentConfirmation, apartmentDoorPairs, apartmentFromBrief, apartmentFromRevision, apartmentSample } from '../../public/app/core/local-apartment.mjs';
+import { SECOND_STAIR_FROM, SECOND_STAIR_LINE, apartmentAsDrawn, apartmentConfirmation, apartmentDoorPairs, apartmentFromBrief, apartmentFromRevision, apartmentSample } from '../../public/app/core/local-apartment.mjs';
 import { unclearItems, unclearQuestion } from '../../public/app/core/brief-program.mjs';
 import { decide, reviewBrief } from '../../public/app/core/brief-decisions.mjs';
 import { stairConnections, validateStairReport } from '../../public/app/core/stairs.mjs';
@@ -24,18 +24,24 @@ const near=(a,b)=>Math.abs(a-b)<0.003;
   const open=decide(positive,'boundary',boundary.options[1][1]);
   for(const [brief,requested] of [[positive,'السور والبوابات'],[request+'، أبغى سور','السور'],[request+'، بوابة مشاة','بوابات الأرض']]){
     const made=apartmentFromBrief(brief);
-    assert.equal(made.site.boundary_wall,undefined);
+    // Since the stated plot is drawn (2026-12-23) it has this draft's own wall and one gate for people;
+    // the visitor's height and gates are still said by name as not applied.
+    assert.equal(made.site.boundary_wall,true);
+    assert.deepEqual(made.site.features.filter(f=>f.kind==='gate').map(f=>f.id),['pedestrian']);
     assert.equal(made.meta.acs_apartment.brief,brief);
-    assert.ok(apartmentConfirmation(made).notDrawn.some(s=>s.includes(requested)),brief);
+    assert.ok(apartmentConfirmation(made).notDrawn.some(s=>s.startsWith(requested+': رسمنا')&&s.includes('ولم نطبّق ما ذكرته من ارتفاع أو بوابات')),brief);
   }
   for(const brief of [open,request+'، بدون سور',request+'، بدون سور وبدون بوابة سيارات']){
-    assert.ok(!apartmentConfirmation(apartmentFromBrief(brief)).notDrawn.some(s=>/السور|بوابة/.test(s)),brief);
+    const made=apartmentFromBrief(brief);
+    assert.ok(!apartmentConfirmation(made).notDrawn.some(s=>/السور|بوابة/.test(s)),brief);
+    assert.equal(made.site.boundary_wall,false,'«بدون سور» keeps the land open');
+    assert.ok(!made.site.features.some(f=>f.kind==='gate'));
   }
   const demo=apartmentSample({withSite:true});
   for(const edit of ['خل المدخل من الشرق واحذف السور','خل المدخل من الشرق وأضف بوابة مشاة'])
     assert.throws(()=>apartmentFromRevision(edit,demo),/السور أو البوابات/);
   assert.equal(demo.site.boundary_wall,true);
-  assert.throws(()=>apartmentFromBrief('عمارة ٢٠×٢٥ م، ثلاث أدوار، إجمالي ٨ شقق'),err=>err.designer===true&&/إجمالاً/.test(err.message));
+  assert.throws(()=>apartmentFromBrief('عمارة ٢٠×٢٥ م، ثلاث أدوار، إجمالي ٨ شقق'),err=>err.designer===true&&/في المجموع/.test(err.message));
   assert.throws(()=>apartmentFromBrief('عمارة ٢٠×٢٥ م، سبعة أدوار، شقتين في كل دور'),err=>err.designer===true);
   assert.throws(()=>apartmentFromBrief('عمارة ٢٠×٢٥ م، ٠ أدوار'),err=>!err.designer);
 }
@@ -74,9 +80,28 @@ const near=(a,b)=>Math.abs(a-b)<0.003;
 // Re-pinned (final audit 2026-12-11, AE-10): only the second assumption changed, saying the
 // lift's size is set with its supplier before the flats' walls are fixed. No room or opening
 // moved: the stored USDZ passes tools/build_guest_apartment_usdz.py --check unchanged.
+// Re-pinned (night audit 2026-12-23, B and D): the sample is drawn like every other plan of the
+// generator, with a guest way from the foyer to the dining room and a shared stair 1.20 m wide.
+// A project saved before it is still read in its own layout: that geometry keeps the old pin.
 // Check both serializations. The original geometry pin must still match
 // after removing exactly the template qualifiers added to upper openings.
-assert.equal(createHash('sha256').update(original).digest('hex'),'fe1d2aecc1385735233cdc2e6b0faa8dcbcf6e8ced51b4bbea266e5c0c002f27');
+assert.equal(createHash('sha256').update(original).digest('hex'),'2c9b6b37f4defd4899e344cdabae9bb85bc216637220951fe311ec3ba8e2cfe3');
+const beforeAudit=(({layout,plot_given,...rest})=>rest)(sample.meta.acs_apartment);
+assert.equal(createHash('sha256').update(JSON.stringify(apartmentAsDrawn(beforeAudit,3.4))).digest('hex'),'fe1d2aecc1385735233cdc2e6b0faa8dcbcf6e8ced51b4bbea266e5c0c002f27');
+// A plan saved before the shared stair was 1.20 m wide has flights 1.00 m wide. It is compared
+// with its own stair, so a written edit on it is not taken for a drawing changed by hand.
+{
+  const fresh=apartmentFromBrief('عمارة سكنية دورين في كل دور شقتان، أبعاد المبنى 25 × 30 م، كل شقة 3 غرف نوم وصالة ومجلس ومطبخ');
+  const flights=model=>Object.values(model.floors).flatMap(floor=>floor.rooms.flatMap(room=>room.objects||[])).map(item=>item.stair?.flight_width_m).filter(Boolean);
+  const {layout,plot_given,...before}=fresh.meta.acs_apartment;
+  assert.deepEqual([flights(fresh),flights(apartmentAsDrawn(before,fresh.floor_height))],[[1.2],[1]]);
+}
+{
+  const saved=apartmentAsDrawn(beforeAudit,3.4), turned=apartmentFromRevision('خل المدخل من الشرق',saved);
+  assert.equal(turned.meta.acs_apartment.street_edge,'E','a project saved in the earlier layout is still revised');
+  saved.floors.level_1.rooms[3].rect[2]+=0.1;
+  assert.throws(()=>apartmentFromRevision('خل المدخل من الشرق',saved),/تعديلات يدوية/,'and a hand-moved wall in it is still seen');
+}
 function legacyOpeningNames(model) {
   const copy=structuredClone(model);
   for(const level of copy.levels.filter(l=>l.index>0)){
@@ -101,7 +126,7 @@ for(const model of [sample,apartmentSample({withSite:true}),exact]){
   upper.doors[0].id=upper.doors[0].id.slice('level_1_'.length);
   assert.throws(()=>apartmentFromRevision('خل المدخل من الشرق',partial),/تعديلات يدوية/);
 }
-assert.equal(createHash('sha256').update(JSON.stringify(legacyOpeningNames(sample))).digest('hex'),'7b6bc2ef9097b0e9165d27cdef97e88bdacc5fa77f77bd3acfceb093df91b29b',
+assert.equal(createHash('sha256').update(JSON.stringify(legacyOpeningNames(sample))).digest('hex'),'47ea2f551a7e6d80b49d8c7346cb0116b2f83028a16ab48e8e443b6b077111ad',
   'the shipped sample and its prebuilt drawings/USDZ must retain their original source geometry');
 
 function outside(room,opening,step) {
@@ -117,7 +142,25 @@ function overlaps(a,b) {
     Math.min(a[1]+a[3],b[1]+b[3])-Math.max(a[1],b[1])>0.003;
 }
 
-function validate(model,w,d,n) {
+// A building standing on the visitor's plot, moved back to its own corner: every check below then
+// measures it as it measures a building drawn alone (2026-12-23; the plot has its own checks).
+function offPlot(model) {
+  const on=model.meta.acs_apartment.on_plot;
+  if(!on) return model;
+  assert.deepEqual([model.site.w,model.site.d,model.site.streets],[on.w,on.d,[model.meta.acs_apartment.street_edge]]);
+  const alone=structuredClone(model), r3=v=>Math.round(v*1000)/1000, step=[on.strips_m.W,on.strips_m.N];
+  const back=r=>[r3(r[0]-step[0]),r3(r[1]-step[1]),r[2],r[3]];
+  for(const floor of Object.values(alone.floors)) {
+    for(const room of floor.rooms) room.rect=back(room.rect);
+    for(const c of floor.courtyards||[]) { c.rect=back(c.rect); c.clear_rect=back(c.clear_rect); }
+  }
+  const court=alone.meta.acs_apartment.courtyard;
+  if(court) { court.rect_m=back(court.rect_m); court.footprint_void_m=back(court.footprint_void_m); }
+  alone.site={w:alone.meta.acs_apartment.width_m,d:alone.meta.acs_apartment.depth_m};
+  return alone;
+}
+function validate(drawn,w,d,n) {
+  const model=offPlot(drawn);
   assert.equal(model.meta.acs_apartment.units_total,n*2);
   assert.equal(model.meta.acs_apartment.units_per_floor,2);
   assert.deepEqual(model.site,{w,d});
@@ -245,17 +288,15 @@ function validate(model,w,d,n) {
 
 assert.equal(exact.meta.acs_apartment.source,'local_brief');
 assert.equal(sample.meta.acs_apartment.source,'synthetic_sample');
-// Requests use the new guest passage, including requests matching the demo's dimensions.
+// The ready sample is the plan a brief of the same size is drawn (night audit 2026-12-23, B): the
+// guest way from the foyer to the dining room is in both, on every floor and in both flats.
 for(const [key,floor] of Object.entries(exact.floors)){
-  const old=sample.floors[key].rooms;
-  assert.equal(floor.rooms.length,old.length+2);
+  assert.deepEqual(floor.rooms,sample.floors[key].rooms);
   for(const side of ['west','east']){
     const passage=floor.rooms.find(r=>r.id===side+'_guest_link');
     assert.deepEqual(passage.doors.map(d=>d.acs_door_pair.peer_room_id).sort(),
       ['dining','foyer','hall'].map(id=>side+'_'+id));
   }
-  for(const r of old.filter(r=>! /_(foyer|hall|kitchen|dining|laundry|bed1|bed2|master|bath|store)$/.test(r.id)))
-    assert.deepEqual(floor.rooms.find(v=>v.id===r.id),r);
 }
 assert.deepEqual(exact.levels.map(l=>l.elevation),[0,3.4,6.8]);
 for(const m of [sample,exact]) validate(m,20,25,3);
@@ -284,7 +325,7 @@ const explicitDimensions = [
 ];
 for(const txt of explicitDimensions) {
   const result=apartmentFromBrief(txt);
-  assert.deepEqual(result.site,{w:24,d:28},txt);
+  assert.deepEqual(offPlot(result).site,{w:24,d:28},txt);
   assert.deepEqual([result.levels.length,result.meta.acs_apartment.units_total],[4,8],txt);
 }
 for(const [txt,reason] of [
@@ -530,6 +571,9 @@ assert.deepEqual(apartmentFromBrief('عمارة سكنية على أرض ٢٥×�
 for(const txt of ['عمارة سكنية ٢٤×٢٨ م، ثلاثة أدوار بالإضافة للأرضي، شقتين في كل دور','عمارة سكنية ٢٤×٢٨ م مكونة من ٣ أدوار والأرضي، شقتين في كل دور',
   'عمارة سكنية ٢٤×٢٨ م، ثلاثة أدوار علاوة على الدور الأرضي'])
   validate(apartmentFromBrief(txt),24,28,4);
+// After a verb or a preposition two are «شقتين» and «دورين», not «شقتان» and «دوران».
+assert.throws(()=>apartmentFromBrief('عمارة سكنية ٢٠×٢٥ م، دورين، بإجمالي شقتين'),error=>error.message.startsWith('ذكرت شقتين في المجموع')&&error.message.includes('(4 شقق في دورين)'));
+assert.throws(()=>apartmentFromBrief('عمارة سكنية ٢٠×٢٥ م، بإجمالي شقتين'),error=>error.message.includes(' ذكرت شقتين، والمسودة'));
 assert.throws(()=>apartmentFromBrief('عمارة سكنية، الصك ٢٠×٣٠ م، ثلاث أدوار'),error=>error.question===true&&error.message.includes('ذكرت الأرض فقط'));
 validate(apartmentFromBrief('عمارة سكنية، الصك ٢٥×٣٠ م، ثلاث أدوار',{width:20,depth:25}),20,25,3);
 // Requests the local generator cannot honour are listed before drawing, never dropped (owner, round 2).
@@ -740,6 +784,17 @@ for(const request of ['خل المدخل من الجنوب وزيد دور','خ�
   // stair, and the free draft draws one. «فهمنا» says so before drawing, with a warning tag;
   // three storeys need no second stair and show no such row.
   const escapeRow=txt=>apartmentConfirmation(apartmentFromBrief(txt)).rows.find(row=>row.key==='escape');
+  // Night audit 2026-12-23 (D, F): a stair the building keeps under 1.20 m, and a building with no plot,
+  // are said once each; a building that carries the stair, or a brief with a plot, says nothing of them.
+  const said=(txt,key)=>apartmentConfirmation(apartmentFromBrief(txt)).rows.filter(row=>row.key===key).map(row=>row.value);
+  const deep='عمارة سكنية عرض المبنى 20 م وعمقه 25 م ثلاثة أدوار', shallow='عمارة سكنية عرض المبنى 18 م وعمقه 22 م ثلاثة أدوار المدخل غربي';
+  assert.deepEqual(said(deep,'narrow_stair'),[]);
+  assert.match(said(shallow,'narrow_stair').join('|'),/^الدرج المشترك: رُسم بعرض 0\.91 م لكل قلبة، لأن أبعاد المبنى لا تتسع لدرج بعرض 1\.20 م[^|]*$/);
+  assert.match(said(deep,'plot_not_given').join('|'),/^لم تذكر أبعاد الأرض[^|]*$/);
+  assert.deepEqual(said(deep+' على أرض 30 × 35 م','plot_not_given'),[]);
+  const turned=apartmentFromRevision('خل المدخل من الشرق',apartmentFromBrief(deep)).meta.acs_apartment;
+  assert.equal(turned.plot_given,false);
+  assert.equal(turned.assumptions.filter(line=>line.startsWith('لم تذكر أبعاد الأرض')).length,1,'kept once by a revision');
   const four=apartmentConfirmation(apartmentFromBrief('عمارة سكنية مبنى 24 × 28 م، 4 أدوار'));
   const row=four.rows.find(item=>item.key==='escape');
   assert.ok(row&&row.warn===true&&row.value===SECOND_STAIR_LINE,'four storeys: the second stair is warned');
@@ -749,6 +804,103 @@ for(const request of ['خل المدخل من الجنوب وزيد دور','خ�
   assert.ok(/[؀-ۿ]/.test(SECOND_STAIR_LINE)&&!/[A-Za-z]/.test(SECOND_STAIR_LINE),'plain Arabic');
   assert.ok(escapeRow('عمارة سكنية مبنى 24 × 28 م، 6 أدوار'),'six storeys too');
   assert.equal(escapeRow('عمارة سكنية مبنى 24 × 28 م، 3 أدوار'),undefined,'three storeys: no second-stair row');
+}
+{
+  // 2026-12-23: a brief «عمارة ٣ أدوار على أرض 25 × 30» was drawn as a building alone on bare ground,
+  // and its plot appeared nowhere in the model. The building now stands on the stated plot at the
+  // setbacks «فهمنا» names, and nothing of the building itself changes.
+  const text=(w,d,plot,more='')=>`عمارة سكنية ثلاثة أدوار، عرض المبنى ${w} م وعمقه ${d} م${plot?' على أرض '+plot+' م':''}${more}`;
+  const words={N:' المدخل شمالي',E:' المدخل شرقي',S:' المدخل جنوبي',W:' المدخل غربي'}, back={N:'S',S:'N',E:'W',W:'E'};
+  const strips=(model,w,d)=>{   // what each edge keeps, from the drawn rooms' outer faces
+    const rects=model.floors.level_0.rooms.map(r=>r.rect), t=model.wall_t/2, r3=v=>Math.round(v*1000)/1000;
+    return {N:r3(Math.min(...rects.map(r=>r[1]))-t),W:r3(Math.min(...rects.map(r=>r[0]))-t),
+      S:r3(d-Math.max(...rects.map(r=>r[1]+r[3]))-t),E:r3(w-Math.max(...rects.map(r=>r[0]+r[2]))-t)};
+  };
+  const meets=(a,b)=>a[0]<b[0]+b[2]-1e-6&&b[0]<a[0]+a[2]-1e-6&&a[1]<b[1]+b[3]-1e-6&&b[1]<a[1]+a[3]-1e-6;
+  const onlyMoved=(made,bare)=>{   // every floor is the bare building's, moved by one step
+    const step=[0,1].map(i=>made.floors.level_0.rooms[0].rect[i]-bare.floors.level_0.rooms[0].rect[i]);
+    for(const [key,floor] of Object.entries(bare.floors)) {
+      assert.equal(made.floors[key].rooms.length,floor.rooms.length);
+      for(const [i,room] of floor.rooms.entries()) {
+        const {rect,...rest}=made.floors[key].rooms[i], {rect:old,...was}=room;
+        assert.deepEqual(rest,was); assert.deepEqual(rect.slice(2),old.slice(2),'no room changes by a millimetre');
+        assert.ok(near(rect[0]-old[0],step[0])&&near(rect[1]-old[1],step[1]),room.id);
+      }
+    }
+    return step;
+  };
+  for(const [edge,w,d,plot] of [['N',21,23,[25,30]],['S',21,23,[25,30]],['E',23,23,[30,27]],['W',23,23,[30,27]]]) {
+    const made=apartmentFromBrief(text(w,d,plot.join(' × '),words[edge])), bare=apartmentFromBrief(text(w,d,null,words[edge]));
+    const {site}=made, a=made.meta.acs_apartment;
+    assert.deepEqual([site.w,site.d,site.streets,site.boundary_wall],[...plot,[edge],true]);
+    assert.deepEqual([a.width_m,a.depth_m],[w,d],'the building keeps its own size');
+    onlyMoved(made,bare);
+    const kept=strips(made,...plot), sides=['N','E','S','W'].filter(e=>e!==edge&&e!==back[edge]);
+    assert.equal(kept[edge],3,'at the street setback'); assert.equal(kept[back[edge]],4);
+    assert.deepEqual(sides.map(e=>kept[e]),[2,2]); assert.deepEqual(a.on_plot.strips_m,kept);
+    // One gate on the street, in front of the porch, and the walk between them.
+    const gates=site.features.filter(f=>f.kind==='gate'), walk=site.features.find(f=>f.kind==='path').rect, porch=made.floors.level_0.rooms.find(r=>r.id==='entrance_porch').rect;
+    assert.deepEqual(gates.map(g=>[g.id,g.edge]),[['pedestrian',edge]]);
+    const across=edge==='N'||edge==='S'?0:1, middle=r=>r[across]+r[across+2]/2;
+    assert.ok(near(middle(gates[0].rect),middle(porch))&&near(middle(walk),middle(porch)),'gate, walk and entrance are in line');
+    assert.ok(near(walk[1-across+2],3-.2),'the walk runs from the wall to the porch');
+    assert.ok(!site.features.some(f=>f.kind==='parking'),'no parking the brief did not ask for');
+    const beds=site.features.filter(f=>f.kind==='planter'||f.kind==='garden'); assert.ok(beds.length>=3);
+    for(const f of site.features) {
+      const [x,z,u,v]=f.rect; assert.ok(x>=0&&z>=0&&x+u<=plot[0]+1e-6&&z+v<=plot[1]+1e-6,f.id);
+      assert.ok(made.floors.level_0.rooms.every(r=>!meets(f.rect,r.rect)),f.id+' lies outside the building');
+      assert.ok(site.features.every(o=>o===f||!meets(o.rect,f.rect)),f.id+' overlaps nothing');
+    }
+    const line=a.assumptions.filter(l=>l.startsWith('المبنى على أرضك '));
+    assert.equal(line.length,1); assert.match(line[0],/افتراضات منا للعرض\. ولم نرسم مواقف للسيارات\.$/);
+    assert.equal(apartmentConfirmation(made).rows.find(row=>row.key==='on_plot').value+'.',line[0]);
+    // A written edit keeps the plot, sets the building on it from its new street, and still sees hand edits.
+    const turned=apartmentFromRevision('خل المدخل من '+(edge==='S'?'الشمال':'الجنوب'),made), again=apartmentFromRevision('خل المدخل من '+{N:'الشمال',E:'الشرق',S:'الجنوب',W:'الغرب'}[edge],turned);
+    assert.deepEqual([turned.site.w,turned.site.d,turned.site.streets],[...plot,[edge==='S'?'N':'S']]);
+    assert.deepEqual([turned.meta.acs_apartment.width_m,turned.meta.acs_apartment.depth_m],[w,d]);
+    assert.deepEqual(again.site,site,'back to the first street: the same plot, wall and planting');
+    assert.deepEqual(again.floors,made.floors);
+    for(const spoil of [m=>{m.site.features[0].rect[0]+=.5;},m=>{m.site.w+=1;},m=>{m.floors.level_0.rooms[2].rect[0]+=.1;}]) {
+      const hand=structuredClone(made); spoil(hand);
+      assert.throws(()=>apartmentFromRevision('خل المدخل من الشرق',hand),/تعديلات يدوية/);
+    }
+  }
+  // The setbacks the brief states are the ones the building stands at.
+  const stated=apartmentFromBrief(text(21,23,'30 × 36',' ارتداد أمامي 6 م وارتداد خلفي 3 م'));
+  assert.deepEqual(strips(stated,30,36),{N:6,W:4.5,S:7,E:4.5});
+  assert.equal(strips(apartmentFromRevision('خل المدخل من الجنوب',stated),30,36).S,6,'and stay so after an edit');
+  // Yards keep the depth «فهمنا» gives each, one or two of them, and no lawn fills them.
+  for(const [more,edges] of [[' وحوش خلفي',{rear:'S'}],[' وحوش أمامي',{front:'N'}],[' وحوش أمامي وحوش خلفي',{front:'N',rear:'S'}],[' وحوش خلفي وحوش جانبي',{rear:'S',side:'E'}]]) {
+    const made=apartmentFromBrief(text(20,25,'28 × 34',more)), kept=strips(made,28,34);
+    assert.deepEqual(made.meta.acs_apartment.yards.map(y=>[y.kind,y.depth_m]).sort(),Object.entries(edges).map(([kind,edge])=>[kind,kept[edge]]).sort(),more);
+    assert.ok(!made.site.features.some(f=>f.kind==='garden'),more);
+  }
+  // «بدون …» is a requirement, and a wall on one side is never drawn as one round the land.
+  const drawn=more=>{ const made=apartmentFromBrief(text(21,23,'28 × 36',more)), has=kind=>made.site.features.some(f=>f.kind===kind);
+    return {wall:made.site.boundary_wall,gate:has('gate'),planting:has('planter')||has('garden'),said:apartmentConfirmation(made).notDrawn.join(' '),
+      edited:apartmentFromRevision('خل المدخل من الجنوب',made).site}; };
+  for(const [more,wall,planting] of [['',true,true],[' بدون حديقة',true,false],[' بدون أشجار',true,false],[' بدون سور وأشجار',false,false],
+    [' بدون سور ولا حديقة',false,false],[' بدون سور',false,true],[' مع سور أمامي',false,true],[' وسور من الأمام فقط',false,true],[' مع سور وأشجار',true,true]]) {
+    const got=drawn(more);
+    assert.deepEqual([got.wall,got.gate,got.planting],[wall,wall,planting],more);
+    assert.deepEqual([got.edited.boundary_wall,got.edited.features.some(f=>f.kind==='planter'||f.kind==='garden')],[wall,planting],'an edit keeps it:'+more);
+    assert.equal(got.said.includes('الحديقة'),false,more); assert.equal(got.said.includes('السور'),/مع سور|من الأمام/.test(more),more);
+  }
+  // The courtyard moves with its rooms.
+  const court=(plot)=>apartmentFromBrief(text(24,30,plot,' المدخل غربي بفناء داخلي 4 × 5 م')), sited=court('30 × 40'), open=court(null);
+  const [dx,dz]=onlyMoved(sited,open), moved=r=>[r[0]+dx,r[1]+dz,r[2],r[3]].map(v=>Math.round(v*1000)/1000);
+  assert.deepEqual(sited.meta.acs_apartment.courtyard.rect_m,moved(open.meta.acs_apartment.courtyard.rect_m));
+  for(const [key,floor] of Object.entries(open.floors)) assert.deepEqual(sited.floors[key].courtyards.map(c=>[c.rect,c.clear_rect]),floor.courtyards.map(c=>[moved(c.rect),moved(c.clear_rect)]));
+  assert.deepEqual([apartmentFromBrief('عمارة سكنية ثلاثة أدوار عرض المبنى 24 م وعمقه 30 م بفناء داخلي 4 × 5 م على أرض 30 × 40 م').site.w,sited.site.w],[30,30],'a plot named after the courtyard is read too');
+  // Too tight for a wall and a walk, the plot is still the site; no plot, or its area alone, changes nothing.
+  const tight=apartmentFromBrief(text(21,23,'22 × 24'));
+  assert.deepEqual([tight.site.w,tight.site.d,tight.site.boundary_wall,tight.site.features],[22,24,false,[]]);
+  assert.match(tight.meta.acs_apartment.assumptions.join(' '),/ولم نرسم سوراً لأن ما يبقى حول المبنى لا يتسع له/);
+  for(const more of ['',' على أرض مساحتها 900 م²']) {
+    const made=apartmentFromBrief(text(21,23,null,more));
+    assert.deepEqual(made.site,{w:21,d:23}); assert.equal(made.meta.acs_apartment.on_plot,undefined);
+    assert.deepEqual(apartmentFromRevision('خل المدخل من الشرق',made).site,{w:21,d:23});
+  }
 }
 assert.equal(JSON.stringify(sample),original,'other local creations leave existing drafts untouched');
 console.log('PASS local apartment: four Arabic briefs, physical cardinal entries, open courtyard and roof, shared circulation, paired apertures, stairs, immutable default source and guarded revisions');

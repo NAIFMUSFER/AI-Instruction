@@ -31,7 +31,7 @@ class GeometryDelivery(unittest.TestCase):
             for n in nodes:
                 a=g['accessors'][g['meshes'][n['mesh']]['primitives'][0]['attributes']['POSITION']]
                 self.assertAlmostEqual(a['max'][1],lv['elevation'],places=5)
-    def test_explicit_wall_color_wins_over_an_identical_role_tint(self):
+    def test_only_an_asked_for_colour_paints_a_walled_store(self):
         b=model()
         room=b['floors']['f']['rooms'][0]
         room.update(walls='full',role='storage')
@@ -43,8 +43,9 @@ class GeometryDelivery(unittest.TestCase):
         coded=compiled()
         room['wall_color']=C.ROLE_COLOR['storage']
         explicit=compiled()
-        # Even identical source RGB must not conceal that the color was requested.
-        for field in ['materials','meshes','buffers','bufferViews','accessors','scenes']:
+        # The zone's code is floor paint. The same RGB on a wall is there because it was asked for.
+        self.assertEqual({m['name'] for m in explicit['materials']}-{m['name'] for m in coded['materials']},{'wall@#2563eb'})
+        for field in ['buffers','bufferViews','accessors','scenes']:
             self.assertEqual(coded[field],explicit[field])
         self.assertEqual(len(coded['nodes']),len(explicit['nodes']))
         for source,chosen in zip(coded['nodes'],explicit['nodes']):
@@ -57,8 +58,8 @@ class GeometryDelivery(unittest.TestCase):
     def test_toilets_take_the_wet_room_colour_not_the_default_blue(self):
         """Launch round 4: ROLE_COLOR had no «toilets» (the warehouse's staff toilets,
         viewer.js ZONE_LIB staff_toilets), so a toilets zone was painted the default
-        zone blue and walled toilets were left untinted beside the tinted offices. They
-        take the drawings' wet-room colour, the same in the viewer and the server model."""
+        zone blue. It takes the drawings' wet-room colour, the same in the viewer and the
+        server model."""
         import re
         # Read from the source: acs_designer_draw imports matplotlib, which this job does not install.
         draw=(Path(__file__).resolve().parents[2]/'acs_designer_draw.py').read_text(encoding='utf-8')
@@ -75,7 +76,8 @@ class GeometryDelivery(unittest.TestCase):
                     for n in g['nodes'] if n['name'].startswith(kind+'|') and '|a|' in n['name'] and 'mesh' in n}
         # The open zone's painted floor band and its label plate.
         self.assertEqual(materials('none','FLOOR'),{'paint_zone@'+wet},'an open toilets zone is not painted blue')
-        self.assertIn('wall@'+wet,materials('full','WALL'),'walled toilets take the colour like the offices take theirs')
+        # The code is floor paint: a walled room of a warehouse is a wall like any other (2026-12-23).
+        self.assertNotIn('wall@'+wet,materials('full','WALL'),'walled toilets are plain walls')
 
     def test_original_unequal_elevation_fixture_does_not_invent_fill(self):
         from acs_plan_review import digest

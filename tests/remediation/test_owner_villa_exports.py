@@ -271,7 +271,7 @@ class WallMaterials(OwnerVilla):
             self.assertEqual(self.gltf["materials"][material]["name"], "wall")
             self.assertEqual(node["extras"]["acs_optional_wall_finish"], "plaster", "the viewer's plaster")
 
-    def test_a_requested_colour_and_a_warehouse_zone_keep_theirs(self):
+    def test_a_requested_colour_and_an_open_zone_keep_theirs(self):
         def materials(model):
             with tempfile.TemporaryDirectory() as tmp:
                 path = Path(tmp) / "m.gltf"
@@ -290,7 +290,11 @@ class WallMaterials(OwnerVilla):
         warehouse = copy.deepcopy(home)
         warehouse["meta"]["type"] = "warehouse"
         warehouse["floors"]["g"]["rooms"][0]["walls"] = "full"
-        self.assertIn("wall@#2563eb", materials(warehouse), "a warehouse keeps its zone code")
+        # A factory's two stores stood on the street (2026-12-23): the front came out in the zone's
+        # blue. The code is the paint round an open zone's floor, never a wall.
+        self.assertNotIn("wall@#2563eb", materials(warehouse), "a walled store is a wall")
+        warehouse["floors"]["g"]["rooms"][0]["walls"] = "none"
+        self.assertIn("paint_zone@#2563eb", materials(warehouse), "an open zone keeps its code on the floor")
 
     def test_an_open_porch_takes_no_zone_band_colour(self):
         """Owner, project k V3 (2026-12-08): the porch and the covered walk to the annex

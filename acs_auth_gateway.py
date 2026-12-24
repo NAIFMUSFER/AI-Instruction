@@ -789,7 +789,7 @@ _DELETE_REFUSALS = {
     "ACS_PROJECT_FILES_REMAIN": (503, "تعذّر حذف ملفات المشروع المحفوظة الآن، فلم يُحذف المشروع. حاول بعد قليل."),
     "ACS_ACCOUNT_HAS_PROJECTS": (409, "بقي مشروع لم يُحذف، فلم يُحذف الحساب. حاول مرة أخرى."),
     "ACS_ACCOUNT_BUSY": (409, "حسابك قيد التحديث. أعد محاولة حذف الحساب بعد قليل."),
-    "ACS_ACCOUNT_JOB_RUNNING": (409, "أحد طلبات حسابك ما زال قيد التنفيذ. أعد محاولة حذف الحساب عند انتهاء الطلب أو بعد مرور ٣ ساعات من بدئه أو انتهاء فترة الانتظار اليومية إن وُجدت."),
+    "ACS_ACCOUNT_JOB_RUNNING": (409, "أحد طلبات حسابك ما زال قيد التنفيذ. أعد محاولة حذف الحساب عند انتهاء الطلب أو بعد مرور 3 ساعات من بدئه أو انتهاء فترة الانتظار اليومية إن وُجدت."),
     # Review 2026-11-30 (#3): the drawings a design run left at the AI provider go first.
     "ACS_PROJECT_PROVIDER_FILES_REMAIN": (503, "تعذّر الآن حذف مخططاتك التي أُرسلت إلى مزوّد الذكاء الاصطناعي للتصميم، "
                                                 "فلم يُحذف المشروع. حاول بعد قليل."),
@@ -1335,7 +1335,7 @@ async def maybe_handle(scope, receive, send) -> bool:
     if scope.get("type") != "http" or not matches(scope.get("path")):
         return False
     if str(scope.get("method") or "").upper() != "POST":
-        await _send(send, 405, {"ok": False, "error": {"code": "METHOD_NOT_ALLOWED", "message": "POST فقط."}})
+        await _send(send, 405, {"ok": False, "error": {"code": "METHOD_NOT_ALLOWED", "message": "هذا الإجراء غير متاح هنا. حدّث الصفحة وأعِد المحاولة."}})
         return True
     try:
         body = await _read_json(receive, scope)

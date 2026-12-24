@@ -41,6 +41,16 @@ def approved(model):
     return ws, rev
 
 
+def approvable_stair_home():
+    """stair_home with its explicit stair at the sizes the review checks: its 0.90 m
+    flights and 0.25 m treads are under them, and since 2026-12-23 an explicit stair is
+    measured as a room's drawn stair is."""
+    model = stair_home()
+    [stair] = [o["stair"] for r in model["floors"]["g"]["rooms"] for o in r.get("objects") or []]
+    stair.update(flight_width_m=0.915, gap_m=0.07, tread_m=0.254, mid_landing_m=0.915, entry_landing_m=0.853)
+    return model
+
+
 class DxfStandardsTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -182,7 +192,7 @@ class PdfSheetTests(unittest.TestCase):
                 self.assertEqual(len(msp.query("DIMENSION")), 20 if crowded else 9)
 
     def test_pdf_pages_are_iso_sheets_at_a_standard_scale(self):
-        ws, rev = approved(stair_home())
+        ws, rev = approved(approvable_stair_home())
         with tempfile.TemporaryDirectory() as td:
             out = Path(td) / "set.pdf"
             receipt = export_approved_pdf(ws, rev.id, out)

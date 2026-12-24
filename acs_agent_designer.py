@@ -35,6 +35,8 @@ import os
 import re
 from pathlib import Path
 
+from acs_api_errors import ar_count
+
 API = "https://api.anthropic.com"
 API_VERSION = "2026-10-21"
 BETA = "managed-agents-2026-04-01"
@@ -96,6 +98,8 @@ CHECK_FILES = (
     # acs_residential_access reads the house words and the building types from the
     # program registry (plan A1), so the registry is mounted with it.
     "acs_programs.py",
+    # The shared Arabic count helper (ar_count): acs_plot_rules, acs_dwelling_zoning and acs_brief_check read it.
+    "acs_api_errors.py",
 )
 # Data a check module reads beside it, mounted with the modules: acs_brief_check reads
 # the everyday room words, counts and capacity words from acs_room_words.json (G-33);
@@ -343,6 +347,7 @@ Add this folder to sys.path, then import the module that fits the building:
 | report.md facts | acs_report_facts | module docstring | `python3 acs_report_facts.py --markdown <building.json>`; `python3 acs_report_facts.py <outputs>` -> check |
 | (shared) | acs_room_shape | module docstring (bays and chamfers: their fields and clear sizes) | check_room(room, wall_t), bounds(room), area_parts(room, t): acs_validate's helper |
 | (shared) | acs_programs | module docstring (building types and their words, read from acs_programs.json beside it) | program(type_id): acs_residential_access's helper |
+| (shared) | acs_api_errors | module docstring | ar_count(n, one, two, few, many): the Arabic count helper the checks use |
 
 Read a module's docstrings before using it: signatures and options vary. A
 blocking finding is a defect to fix in building.json, not to explain away.
@@ -1810,11 +1815,12 @@ def fill_opening_defaults(building, lead="لم يحدّد المصمم"):
                     defaulted["window"] += 1
     notes = []
     if defaulted["door"]:
-        notes.append("%s مادة %d بابًا أو ارتفاعها، فاعتُبرت خشبية (والزجاجية زجاجًا) بارتفاع %.1f م افتراضيًا."
-                     % (lead, defaulted["door"], DOOR_HEIGHT))
+        notes.append("%s مادة أو ارتفاع %s، فاعتُبرت المادة خشبية (والزجاجية زجاجًا) والارتفاع %.1f م افتراضيًا."
+                     % (lead, ar_count(defaulted["door"], "باب واحد", "بابين", "أبواب", "بابًا"), DOOR_HEIGHT))
     if defaulted["window"]:
-        notes.append("%s جلسة %d نافذة أو ارتفاعها، فاعتُبرت جلستها %.1f م وارتفاعها %.1f م افتراضيًا."
-                     % (lead, defaulted["window"], WINDOW_SILL, WINDOW_HEIGHT))
+        notes.append("%s ارتفاع الحافة السفلية أو ارتفاع %s، فاعتُبرت الحافة %.1f م والارتفاع %.1f م افتراضيًا."
+                     % (lead, ar_count(defaulted["window"], "نافذة واحدة", "نافذتين", "نوافذ", "نافذة"),
+                        WINDOW_SILL, WINDOW_HEIGHT))
     _state(building, notes)
     return defaulted
 
@@ -2168,26 +2174,34 @@ def _filled_notes(lead, filled):
     from warehouse_planning import DOCK_DOOR_H, DOCK_DOOR_W, DOCK_PITCH
     depth, bay, height, levels, aisle = RACK_STANDARD["pallet"]
     texts = {
-        "objects": "%%s بعض قيم %%d عنصرًا من عناصر الفراغات، فاعتُبر ما نقص منها افتراضيًا: الأبعاد بمقاسات نوعه "
-                   "القياسية في مكتبة المجسّم، والارتفاع عن الأرض 0 م، والعدد 1، والاتجاه x، وتباعد التكرار بطول "
+        "objects": "%%s بعض قيم %%s من عناصر الفراغات، فاعتُبر ما نقص منها افتراضيًا: الأبعاد بمقاسات نوعه "
+                   "القياسية في مكتبة المجسّم، والارتفاع عن الأرض 0 م، والعدد 1، والاتجاه الأفقي، وتباعد التكرار بطول "
                    "العنصر، والنوع من اسمه، ومركز الشاشة أو اللوحة أو الستارة على ارتفاع %.2f م والسجادة على الأرض."
                    % OBJECT_PANEL_HEIGHT,
-        "furniture": "%%s اسم %%d قطعة أثاث أو مادتها أو بعض أبعادها، فسُمّيت بنوعها (أو «%s») واعتُبرت مادتها "
+        "furniture": "%%s اسم %%s من الأثاث أو مادتها أو بعض أبعادها، فسُمّيت بنوعها (أو «%s») واعتُبرت مادتها "
                      "مادة أثاث محايدة وأبعادها الناقصة مقاسات نوعها القياسية في مكتبة المجسّم افتراضيًا."
                      % FURNITURE_NAME,
-        "points": "%s ارتفاع %d نقطة كهرباء أو لوحة خروج، فاعتُبر ارتفاعها ارتفاع التركيب القياسي لنوعها: المقبس "
-                  "والشبكة 0.4 م، USB 0.55 م، شاحن السيارة 0.9 م، المفتاح 1.2 م، التلفاز 1.4 م، لوحة الخروج 2.1 م.",
-        "racks": "%%s بعض قيم %%d رفًّا، فاعتُبر ما نقص منها افتراضيًا: الاتجاه على طول الرف، والارتفاع والعمق "
+        "points": "%s ارتفاع %s من نقاط الكهرباء ولوحات الخروج، فاعتُبر ارتفاعها ارتفاع التركيب القياسي لنوعها: المقبس "
+                  "والشبكة 0.4 م، منفذ الشحن 0.55 م، شاحن السيارة 0.9 م، المفتاح 1.2 م، التلفاز 1.4 م، لوحة الخروج 2.1 م.",
+        "racks": "%%s بعض قيم %%s، فاعتُبر ما نقص منها افتراضيًا: الاتجاه على طول الرف، والارتفاع والعمق "
                  "وعرض الخلية والممر وعدد المستويات قيم نوعه القياسية في ACS (رف الطبليات: %.1f م و%.1f م و%.1f م "
                  "و%.1f م و%d مستويات)، وعدد الصفوف ما يسعه عرضه." % (height, depth, bay, aisle, levels),
-        "lanes": "%%s اتجاه %%d ممرًّا أو ارتفاع سيره الناقل أو نوعه، فاعتُبر الاتجاه على طول الممر وارتفاع السير "
+        "lanes": "%%s اتجاه أو ارتفاع السير الناقل أو نوع %%s، فاعتُبر الاتجاه على طول الممر وارتفاع السير "
                  "%.2f م، والنوع من اسمه (وما لم يُعرف نوعه منطقة أرضية)، افتراضيًا." % CONVEYOR_HEIGHT,
-        "stations": "%s عدد %d محطة عمل أو اتجاهها أو تباعدها أو ارتفاعها أو نوعها، فاعتُبرت محطة واحدة باتجاه x "
+        "stations": "%s عدد أو اتجاه أو تباعد أو ارتفاع أو نوع %s، فاعتُبرت محطة واحدة بالاتجاه الأفقي "
                     "بالتباعد والارتفاع القياسيين لنوعها، ونوعها من اسمها، افتراضيًا.",
-        "docks": "%%s بعض قيم %%d مجموعة أبواب تحميل، فاعتُبر ما نقص منها افتراضيًا: الباب %.1f × %.1f م، العدد 1، "
+        "docks": "%%s بعض قيم %%s، فاعتُبر ما نقص منها افتراضيًا: الباب %.1f × %.1f م، العدد 1، "
                  "والتباعد بين المراكز %.1f م (أدلة تخطيط أرصفة التحميل)." % (DOCK_DOOR_W, DOCK_DOOR_H, DOCK_PITCH),
     }
-    return [texts[c] % (lead, filled[c]) for c in _COMPLETERS if filled[c]]
+    nouns = {"objects": ("عنصر واحد", "عنصرين", "عناصر", "عنصرًا"),
+             "furniture": ("قطعة واحدة", "قطعتين", "قطع", "قطعة"),
+             "points": ("عنصر واحد", "عنصرين", "عناصر", "عنصرًا"),
+             "racks": ("رف واحد", "رفين", "أرفف", "رفًّا"),
+             "lanes": ("ممر واحد", "ممرين", "ممرات", "ممرًّا"),
+             "stations": ("محطة عمل واحدة", "محطتي عمل", "محطات عمل", "محطة عمل"),
+             "docks": ("مجموعة أبواب تحميل واحدة", "مجموعتي أبواب تحميل", "مجموعات أبواب تحميل",
+                       "مجموعة أبواب تحميل")}
+    return [texts[c] % (lead, ar_count(filled[c], *nouns[c])) for c in _COMPLETERS if filled[c]]
 
 
 def _neutral_notes(lead, neutral, moved):
@@ -2196,10 +2210,12 @@ def _neutral_notes(lead, neutral, moved):
     if total:
         used = ["%s %.1f م (%d)" % (NEUTRAL_LABELS[c], h, neutral[c])
                 for c, h, _ in NEUTRAL_HEIGHTS + (("other", NEUTRAL_OTHER, None),) if neutral[c]]
-        notes.append("%s ارتفاع %d عنصرًا لا يعرف المجسّم نوعه، فرُسمت كتلًا محايدة بمساحتها المرسومة وبارتفاع "
-                     "افتراضي لفئتها: %s." % (lead, total, "، ".join(used)))
+        notes.append("%s ارتفاع %s من العناصر التي لا يعرف المجسّم نوعها، فرُسمت كتلًا محايدة بمساحتها المرسومة "
+                     "وبارتفاع افتراضي لفئتها: %s."
+                     % (lead, ar_count(total, "عنصر واحد", "عنصرين", "عناصر", "عنصرًا"), "، ".join(used)))
     if moved:
-        notes.append("ليس في المجسّم نوع لـ%d محطة عمل، فرُسمت مع الأثاث كتلًا محايدة بمساحتها المرسومة." % moved)
+        notes.append("ليس في المجسّم نوع يناسب %s، فرُسمت مع الأثاث كتلًا محايدة بمساحتها المرسومة."
+                     % ar_count(moved, "محطة عمل واحدة", "محطتي عمل", "محطات عمل", "محطة عمل"))
     return notes
 
 

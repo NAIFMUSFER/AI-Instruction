@@ -12,6 +12,7 @@ import { buildingFileName, exportFileName } from './file-names.mjs';
 import { compileArchitecture, projectArchitecturalLevel } from '../core/disciplines.js';
 import { drawGuestSoftwareView } from '../render/guest-software-view.mjs';
 import { journey } from '../core/journey.mjs';
+import { flatsWords, floorsWords } from '../core/plot-rules.mjs';
 
 const $ = id => document.getElementById(id);
 const scope = () => window.ACS_AUTH.storageScope();
@@ -137,7 +138,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
     if(meta){
       const size=document.createElement('bdi');size.dir='ltr';
       size.textContent=`${meta.width_m} × ${meta.depth_m}`;
-      facts.replaceChildren(size,` م · ${meta.occupied_levels} أدوار · ${meta.units_total} شقق`);
+      facts.replaceChildren(size,` م · ${floorsWords(meta.occupied_levels)} · ${flatsWords(meta.units_total)}`);
     }else facts.textContent='مشروع محلي محفوظ';
     $('guestRevise').hidden=!meta;
     $('guestSoftwarePrompt').hidden=true;

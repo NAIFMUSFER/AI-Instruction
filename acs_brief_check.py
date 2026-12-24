@@ -23,6 +23,7 @@ import re
 from pathlib import Path
 
 from acs_site_features import NOT_CAR_WORDS, PARKING_WORDS
+from acs_api_errors import ar_count
 
 # Everyday Saudi words for rooms, counts and capacity (G-33, G-04): «مشب»، «مغاسل»، «مطبخ
 # خارجي»، «نادي»، «سينما»، «ركن قهوة»، «منور»، «مظلة سيارات»، «مقلطين»، «15 فصلاً»، «يتسع 500
@@ -4844,7 +4845,7 @@ def _quote(row):
 
 
 def _rooms_count(n):
-    return "غرفتان" if n == 2 else ("%d غرف" % n if 3 <= n <= 10 else "%d غرفة" % n)
+    return ar_count(n, "غرفة واحدة", "غرفتان", "غرف", "غرفة")
 
 
 def _listing(rooms, model, basis, limit=3):

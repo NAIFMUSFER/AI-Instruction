@@ -260,7 +260,13 @@ export function villaWithUnits(text, total = null) {
   const flats = given ? total : found.flats;
   return {...found, flats, source:given ? 'user' : 'brief', units:flats + (found.split ? 0 : 1)};
 }
-const flatsWords = n => n === 1 ? 'شقة واحدة' : n === 2 ? 'شقتان' : n <= 10 ? n+' شقق' : n+' شقة';
+// Arabic number agreement: شقة واحدة، شقتان، 3 شقق، 11 شقة; دور واحد، دوران، 3 أدوار، 11 دورًا.
+const agree = (n, one, two, few, many, single) => n === 1 ? one : n === 2 ? two
+  : (n % 100 >= 3 && n % 100 <= 10) ? n+' '+few : n % 100 >= 11 ? n+' '+many : n+' '+single;
+// `after === true` (never a map index): the count follows a verb or a preposition («ذكرت شقتين»، «في دورين»).
+export const flatsWords = (n, after = false) => agree(n, 'شقة واحدة', after === true ? 'شقتين' : 'شقتان', 'شقق', 'شقة', 'شقة');
+export const floorsWords = (n, after = false) => agree(n, 'دور واحد', after === true ? 'دورين' : 'دوران', 'أدوار', 'دورًا', 'دور');
+export const stallsWords = n => agree(n, 'موقف واحد', 'موقفان', 'مواقف', 'موقفًا', 'موقف');
 /** «مسكن المالك وشقتان» / «الفيلا مقسومة 4 شقق» (acs_plot_rules.villa_units_text). */
 export const villaUnitsText = u => u.split ? 'الفيلا مقسومة '+flatsWords(u.flats)
   : u.annex && u.flats === 1 ? 'مسكن المالك وشقة الملحق'
@@ -327,7 +333,7 @@ export function preview({villa=false, villaUnits=null, levels=1, units=null, wid
   const basis = requiredSource === 'user' ? 'من إدخالك'
     : villaUnits ? 'افتراض نظامي: '+(W * D <= 400 ? 'موقف' : 'موقفان')+' للفيلا وموقف لكل وحدة غيرها ('+villaUnitsText(villaUnits)+')'
     : villa ? 'افتراض نظامي لفيلا على أرض '+fmt(W * D)+' م²'
-    : 'افتراض نظامي: 1.5 موقف لكل شقة × '+units+' شقق مقربة للأعلى';
+    : 'افتراض نظامي: 1.5 موقف لكل شقة × '+flatsWords(units)+' مقربة للأعلى';
   if (required == null && placement !== 'none') warnings.push('حدّد عدد الشقق أو عدد المواقف حتى تُحجز المواقف.');
   // A shortfall in two plain sentences (owner QA 2026-11-29, R-3): what is short,
   // then the ways out. Final audit FA-4: the regulatory default offered no lower count,
@@ -338,7 +344,7 @@ export function preview({villa=false, villaUnits=null, levels=1, units=null, wid
   if (capacity != null && required != null && capacity < required) {
     const fit = Math.max(capacity, 0), under = placement === 'pilotis', flats = under && requiredSource !== 'user';
     const head = (requiredSource === 'user' ? 'عدد المواقف الذي أدخلته '+required
-      : 'المواقف المطلوبة '+required+' ('+(villaUnits ? 'للفيلا وموقف لكل وحدة غيرها' : villa ? 'لفيلا على أرض '+fmt(W * D)+' م²' : '1.5 لكل شقة × '+units+' شقق')+')')
+      : 'المواقف المطلوبة '+required+' ('+(villaUnits ? 'للفيلا وموقف لكل وحدة غيرها' : villa ? 'لفيلا على أرض '+fmt(W * D)+' م²' : '1.5 لكل شقة × '+flatsWords(units))+')')
       +' ولا يتسع '+(under ? 'الدور الأرضي تحت المبنى' : 'الارتداد الأمامي')+' إلا لـ'+fit+'.';
     const lower = fit > 0 ? 'قلّل «عدد المواقف» إلى '+fit+(flats ? ' أو عدد الشقق' : '')+'، أو ' : flats ? 'قلّل عدد الشقق، أو ' : '';
     const none = '«'+(noBasement ? NO_BASEMENT_CHOICE : 'في قبو')+'»';
@@ -348,7 +354,7 @@ export function preview({villa=false, villaUnits=null, levels=1, units=null, wid
   if (placement === 'pilotis' && levels < 2) warnings.push('المواقف تحت المبنى تحتاج دورين على الأقل.');
   // Told, never refused: the municipality decides (acs_plot_rules: PLOT_VILLA_UNITS_FRONTAGE).
   if (villaUnits && villaUnitsFrontageNote(frontage)) warnings.push(villaUnitsFrontageNote(frontage));
-  if (placement === 'none' && regulatory) warnings.push('اخترت عدم تخصيص مواقف؛ الاشتراط الافتراضي '+regulatory+' مواقف وستظهر ملاحظة في المراجعة.');
+  if (placement === 'none' && regulatory) warnings.push('اخترت عدم تخصيص مواقف؛ الاشتراط الافتراضي '+stallsWords(regulatory)+' وستظهر ملاحظة في المراجعة.');
   // The default ratios name the upper storeys' ratio too; a ratio the user gave is theirs.
   const coverageWords = coverage == null ? d.coverageWords : '';
   return {ready:true, setbacks:out, sources, coverage:cov, coverageUpper:coverage == null ? d.coverageUpper : null, coverageWords, envelope, area, share:area / (W * D), required, requiredSource, basis, regulatory, capacity,
@@ -487,6 +493,7 @@ export const PLOT_ISSUE_NAMES = {
   PLOT_WINDOW_BELOW_DEFAULT:'نافذة على ارتداد أقل من الافتراض النظامي',
   PLOT_PARKING_SHORTFALL:'المواقف أقل من المطلوب',
   PLOT_PARKING_NOT_PROVIDED:'لا مواقف في هذا المقترح',
+  PLOT_NOT_GIVEN:'لم تُذكر أبعاد الأرض، فلم تُفحص الارتدادات',   // acs_plot_rules.plot_not_given
   PLOT_UPPER_EXTERIOR_DOOR:'باب خارجي في دور علوي',
   PLOT_UPPER_TERRACE_DOOR:'باب علوي على سطح الدور الأسفل',
   PLOT_UPPER_ENTRANCE_LOBBY:'بهو المدخل يتكرر في دور علوي',

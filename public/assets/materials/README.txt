@@ -25,7 +25,8 @@ How they were made from the originals (each asset's "1K-JPG" archive):
 tools/build_surface_textures.py. The colour image is brought to the mean
 colour of the pattern it replaces, so a surface keeps the brightness and tint
 it had; the floor tile keeps the photograph's light and dark in one hue; the
-normal maps are resized. Each is saved as JPEG at 1024 px and at 512 px.
+plaster loses its hairline cracks (2026-12-23: every wall of a new house showed
+them); the normal maps are resized. Each is saved as JPEG at 1024 px and at 512 px.
 
 manifest.json is the list the page fetches. The same tool writes it from
 acs_pbr.json (--manifest); it is not edited by hand.

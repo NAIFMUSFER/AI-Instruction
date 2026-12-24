@@ -23,6 +23,8 @@ from __future__ import annotations
 import math
 import re
 
+from acs_api_errors import ar_count, unit_ar, unit_names
+
 SCHEMA = 'acs.plot-rules/1'
 META_KEY = 'acs_plot_rules'
 SIDES = ('N', 'E', 'S', 'W')
@@ -309,8 +311,17 @@ def dwelling(brief, requirements):
     return APARTMENTS
 
 
-def _flats_words(n):
-    return 'شقة واحدة' if n == 1 else 'شقتان' if n == 2 else str(n) + ' شقق' if n <= 10 else str(n) + ' شقة'
+def _flats_words(n, after=False):
+    """``after``: the count follows a verb or a preposition («لا تكفي شقتين»)."""
+    return ar_count(n, 'شقة واحدة', 'شقتين' if after else 'شقتان', 'شقق', 'شقة')
+
+
+def _stalls_words(n):
+    return ar_count(n, 'موقف واحد', 'موقفان', 'مواقف', 'موقفًا')
+
+
+def _floors_words(n, after=False):
+    return ar_count(n, 'دور واحد', 'دورين' if after else 'دوران', 'أدوار', 'دورًا')
 
 
 def villa_units(brief, requirements):
@@ -662,7 +673,7 @@ def resolve(plot, brief, requirements, option=None, program=None, brief_words=Fa
     parking_ref = d['parking_ref'] + ('، والبند 1-4 (11): موقف لكل وحدة سكنية' if with_units is not None else '')
     if placement == 'none':
         assume('لن يُخصَّص موقف في هذا المقترح بناءً على اختيارك؛ الاشتراط الافتراضي '
-               + (str(regulatory) + ' مواقف' if regulatory is not None else 'غير محسوب')
+               + (ar_count(regulatory, 'موقف واحد', 'موقفان', 'مواقف', 'موقفًا') if regulatory is not None else 'غير محسوب')
                + ' — ' + parking_ref + ('. وفّرها بحل آخر قبل الترخيص' + why_not + '.' if no_basement
                                          else '. وفّرها في قبو أو حل آخر قبل الترخيص.'))
         required = 0
@@ -675,9 +686,9 @@ def resolve(plot, brief, requirements, option=None, program=None, brief_words=Fa
                + ') — ' + d['parking_ref'] + '؛ ' + VILLA_UNITS_REF
                + ('؛ ' + ANNEX_UNIT_REF if with_units['annex'] else '') + '.')
     elif required_source == 'default':
-        basis = ('1.5 موقف لكل شقة × ' + str(units) + ' شقق مقربة للأعلى' if kind == APARTMENTS
+        basis = ('1.5 موقف لكل شقة × ' + _flats_words(units) + ' مقربة للأعلى' if kind == APARTMENTS
                  else 'لفيلا على أرض ' + _fmt(W * D) + ' م²')
-        assume(str(required) + ' مواقف (' + basis + ') — ' + d['parking_ref'] + '.')
+        assume(_stalls_words(required) + ' (' + basis + ') — ' + d['parking_ref'] + '.')
     elif regulatory is not None and required < regulatory:
         assumptions.append('تنبيه: عدد المواقف الذي أدخلته (' + str(required) + ') أقل من الافتراض النظامي ('
                            + str(regulatory) + ') — ' + parking_ref + '.')
@@ -787,8 +798,8 @@ def resolve(plot, brief, requirements, option=None, program=None, brief_words=Fa
     if placement == 'pilotis' and kind == APARTMENTS and units:
         if type(per_level) is int and per_level * residential_levels != units:
             raise _plan_error('PLOT_PILOTIS_PROGRAM_CONFLICT', 'اخترت المواقف تحت المبنى، فالدور الأرضي بلا شقق والشقق في '
-                              + str(residential_levels) + ' أدوار فوقه. البرنامج المؤكد ' + str(units) + ' شقق بواقع '
-                              + str(per_level) + ' في كل دور لا يتوافق مع ذلك. أكّد البدائل من جديد بعد اختيار مكان المواقف.')
+                              + _floors_words(residential_levels, True) + ' فوقه. البرنامج المؤكد ' + _flats_words(units) + ' بواقع '
+                              + _flats_words(per_level, True) + ' في كل دور لا يتوافق مع ذلك. أكّد البدائل من جديد بعد اختيار مكان المواقف.')
     target = unit_area_estimate(option, requirements, brief) if kind == APARTMENTS else None
     if target is not None:
         assumptions.append('مساحة الشقة المستهدفة ≈ ' + str(target) + ' م² (±' + _fmt(UNIT_AREA_TOLERANCE * 100)
@@ -798,7 +809,7 @@ def resolve(plot, brief, requirements, option=None, program=None, brief_words=Fa
             need = per_floor * target * (1 - UNIT_AREA_TOLERANCE) + CORE_M2
             if env_area + 1e-6 < need:
                 raise _plan_error('PLOT_ENVELOPE_TOO_SMALL', 'المساحة القابلة للبناء ' + _fmt(env_area) + ' م² في الدور لا تكفي '
-                                  + str(per_floor) + ' شقق بنحو ' + str(target) + ' م² للشقة مع الدرج (تحتاج نحو '
+                                  + _flats_words(per_floor, True) + ' بنحو ' + str(target) + ' م² للشقة مع الدرج (تحتاج نحو '
                                   + _fmt(need) + ' م² على الأقل). قلّل الشقق في الدور أو عدد الغرف، أو راجع الارتدادات ونسبة البناء.')
     landing = p['landing_entries'] or landing_requested(brief)
     zoning = zoning_requested(brief)
@@ -1210,13 +1221,20 @@ def _label(template, room):
     return '[' + template + '/' + str(room.get('id')) + '] '
 
 
+def _called(room):
+    """A room as its owner knows it: «name»; a short id («gf») only where it has no name."""
+    name = str(room.get('name') or '').strip()
+    return '«' + name + '»' if name else str(room.get('id'))
+
+
 ENTRY_ROLES = ('entrance', 'lobby', 'majlis')
 
 
-def _unit_name(unit):
-    """«الشقة 1» for the unit id apartment_1 (QA 2026-11-29: «مدخل الشقة apartment_1»)."""
-    match = re.fullmatch(r'apartment_(\d+)', str(unit))
-    return 'الشقة ' + match.group(1) if match else 'الشقة'
+def _unit_name(unit, names=None):
+    """«الشقة 1» for the unit id apartment_1 (QA 2026-11-29: «مدخل الشقة apartment_1»), else the name the
+    dwelling review gives the same flat: its own, «الشقة الغربية», «مسكن المالك» or «الشقة «A»»."""
+    match = None if (names or {}).get(str(unit)) else re.fullmatch(r'(?:apartment|apt|unit|flat|u)[_-]?0*(\d+)', str(unit), re.I)
+    return 'الشقة ' + match.group(1) if match else unit_ar(unit, names)
 
 
 def _outside(other):
@@ -1639,7 +1657,7 @@ def _landing(building, rules, blocking, advisory):
                 if hall and min(_to_mouth(c, m) for m in landing[1]) <= LANDING_MAX_M + EPS:
                     continue
             blocking.append({'code': 'PLOT_ENTRY_NOT_ON_LANDING', 'room_ref': [template, room.get('id')],
-                             'severity': 'error', 'message': _label(template, room) + 'مدخل ' + _unit_name(unit)
+                             'severity': 'error', 'message': _label(template, room) + 'مدخل ' + _unit_name(unit, unit_names(building))
                              + ' يفتح على ' + ('ممر مشترك' if other and other.get('role') == 'corridor' else 'فراغ مشترك')
                              + ' وليس على بسطة الدرج كما طلبت. افتح الشقة مباشرة على ردهة الدرج.' + _where(indices)})
 
@@ -1658,9 +1676,9 @@ def _unit_areas(building, rules, advisory):
         if off:
             first = next(r for r in _rooms(building, template) if r.get('unit_id') == next(iter(off)))
             advisory.append({'code': 'PLOT_UNIT_AREA_OFF_TARGET', 'room_ref': [template, first.get('id')],
-                             'severity': 'advisory', 'message': _label(template, first) + 'مساحات الشقق '
-                             + '، '.join(str(u) + ' ≈ ' + _fmt(a) + ' م²' for u, a in sorted(off.items()))
-                             + ' خارج الهدف ' + _fmt(target) + ' م² ±' + _fmt(tol * 100) + '٪ من تقدير الخيار المختار.' + _where(indices)})
+                             'severity': 'advisory', 'message': _label(template, first) + 'مساحات الشقق: '
+                             + '، '.join(_unit_name(u, unit_names(building)) + ' نحو ' + _fmt(a) + ' م²' for u, a in sorted(off.items()))
+                             + '، خارج الهدف ' + _fmt(target) + ' م² ±' + _fmt(tol * 100) + '٪ من تقدير الخيار المختار.' + _where(indices)})
 
 
 def check(building, rules):
@@ -1681,12 +1699,12 @@ def check(building, rules):
         out = [r for r in _rooms(building, template) if not _faces_inside(building, r, env, sides)]
         if out:
             blocking.append({'code': 'PLOT_OUTSIDE_ENVELOPE', 'room_ref': [template, out[0].get('id')], 'severity': 'error',
-                             'message': _label(template, out[0]) + str(len(out)) + (
-                                 ' من الفراغات تتجاوز جدرانها الخارجية المساحة القابلة للبناء ' if sides else
-                                 ' من الفراغات خارج المساحة القابلة للبناء ')
+                             'message': _label(template, out[0]) + ar_count(len(out), 'فراغ واحد', 'فراغان', 'فراغات', 'فراغًا') + (
+                                 ' تتجاوز ' + {1: 'جدرانه', 2: 'جدرانهما'}.get(len(out), 'جدرانها')
+                                 + ' الخارجية المساحة القابلة للبناء ' if sides else ' خارج المساحة القابلة للبناء ')
                              + '(x من ' + _fmt(env[0]) + ' إلى ' + _fmt(env[0] + env[2]) + '، z من ' + _fmt(env[1])
                              + ' إلى ' + _fmt(env[1] + env[3]) + ('، حتى الوجه الخارجي للجدار' if sides else '')
-                             + ') — داخل الارتدادات: ' + '، '.join(str(r.get('id')) for r in out[:6])
+                             + ') — داخل الارتدادات: ' + '، '.join(_called(r) for r in out[:6])
                              + ('…' if len(out) > 6 else '') + '.' + _where(indices)})
     land = rules['land']['w'] * rules['land']['d']
     # Audit ENG-09, FB-09 (D1-62): each storey is measured against the ratio its clause
@@ -1720,7 +1738,8 @@ def check(building, rules):
         if park.get('regulatory_default'):
             advisory.append({'code': 'PLOT_PARKING_NOT_PROVIDED', 'severity': 'advisory',
                              'message': 'لا مواقف في هذا المقترح باختيارك؛ الاشتراط الافتراضي '
-                             + str(park['regulatory_default']) + ' مواقف داخل حدود الملكية.'})
+                             + ar_count(park['regulatory_default'], 'موقف واحد', 'موقفان', 'مواقف', 'موقفًا')
+                             + ' داخل حدود الملكية.'})
     elif park.get('required'):
         capacity = max(parking_capacity(building, rules), _drawn_stalls(building))
         if capacity < park['required']:
@@ -1831,9 +1850,8 @@ def _parking_note(building, rows):
     required, drawn = apartment_parking(units), _drawn_stalls(building)
     if drawn >= required:
         return []
-    def stalls(n):
-        return 'موقف واحد' if n == 1 else 'موقفان' if n == 2 else '%d مواقف' % n if n <= 10 else '%d موقفًا' % n
-    flats = '%d شقق' % units if units <= 10 else '%d شقة' % units
+    stalls = _stalls_words
+    flats = _flats_words(units)
     return [{'code': 'PLOT_PARKING_SHORTFALL', 'severity': 'advisory',
              'message': DEFAULT_NOTE + 'تحتاج العمارة ' + stalls(required) + ' للسيارات (موقف ونصف لكل شقة × '
              + flats + '، حسب اشتراطات المباني السكنية لوزارة البلديات والإسكان)، والمرسوم في المخطط '
@@ -1855,8 +1873,7 @@ def _villa_parking_note(building, rules):
     if drawn >= required:
         return []
 
-    def stalls(n):
-        return 'موقف واحد' if n == 1 else 'موقفان' if n == 2 else '%d مواقف' % n if n <= 10 else '%d موقفًا' % n
+    stalls = _stalls_words
     return [{'code': 'PLOT_PARKING_SHORTFALL', 'severity': 'advisory',
              'message': DEFAULT_NOTE + 'تحتاج الفيلا ' + stalls(required) + ' للسيارات ('
              + ('موقف للفيلا' if base == 1 else 'موقفان للفيلا') + ' وموقف لكل وحدة أخرى: '
@@ -1973,6 +1990,41 @@ def back_yard_note(building, brief):
              'message': 'طلبتَ حوشًا خلفيًا، ولا يوجد باب من المبنى إليه في الدور الأرضي. '
                         'لا يمنع ذلك الاعتماد؛ أضف بابًا من الدور الأرضي إلى الحوش إن أردت الخروج إليه من الداخل.'}]
 
+# Night audit 2026-12-23 (F): the free generator draws the building alone, and its site is then the
+# building itself. The review measured setbacks and coverage against that: «تبعد 0.09 م فقط عن حد
+# الجار», «98.68٪ من الأرض», of a land nobody had given.
+PLOT_NOT_GIVEN_AR = ('لم تُذكر أبعاد الأرض، فرُسم المبنى وحده ولم تُفحص الارتدادات ولا نسبة البناء ولا بُعد النوافذ '
+                     'عن حدود الجيران. اذكر عرض الأرض وعمقها لفحصها.')
+# What cannot be said without a land. The parking count is the building's own and stays.
+LAND_CODES = DEFAULT_CODES - {'PLOT_PARKING_SHORTFALL'}
+
+
+def plot_not_given(building, rows):
+    """The free generator's own record that the brief gave no plot sizes (meta.acs_apartment.plot_given;
+    a project saved before it keeps what was understood: plot null, or its area alone), while the
+    site is still the building's own outline. A land the owner confirmed (``rows``), a recorded
+    setback or street, or a site larger than the building is a plot, and is measured as before."""
+    meta = building.get('meta') if isinstance(building.get('meta'), dict) else {}
+    own = meta.get('acs_apartment')
+    if not isinstance(own, dict) or own.get('schema') != 'acs.local-apartment/1':
+        return False
+    if 'plot_given' in own:
+        given = own['plot_given'] is not False
+    else:
+        read = own.get('understanding')
+        if not isinstance(read, dict) or 'plot' not in read:
+            return False
+        plot = read['plot'] if isinstance(read['plot'], dict) else {}
+        given = _num(plot.get('w')) and _num(plot.get('d'))
+    if given:
+        return False
+    site = building.get('site') if isinstance(building.get('site'), dict) else {}
+    if any(_confirmed(rows, m) is not None for m in ('site_width_m', 'site_depth_m')) \
+            or _site_streets(site) or site_setbacks(site):
+        return False
+    return all(_num(site.get(k)) and _num(own.get(m)) and abs(site[k] - own[m]) <= EPS
+               for k, m in (('w', 'width_m'), ('d', 'depth_m')))
+
 
 def default_check(building, brief, requirements, transcription=False, ran=None):
     """(blocking, advisory) for a revision without meta.acs_plot_rules. ``ran``, a
@@ -1986,6 +2038,7 @@ def default_check(building, brief, requirements, transcription=False, ran=None):
     # The owner stated the land (not only the site the model holds, which is the
     # building itself when only a building size was confirmed).
     land_stated = any(_confirmed(rows, m) is not None for m in ('site_width_m', 'site_depth_m'))
+    no_plot = plot_not_given(building, rows)
     for metric, value in (('site_width_m', site.get('w')), ('site_depth_m', site.get('d'))):
         if _confirmed(rows, metric) is None and _num(value) and value > 0:
             rows.append({'metric': metric, 'expected': value})
@@ -2034,7 +2087,9 @@ def default_check(building, brief, requirements, transcription=False, ran=None):
     # measure the version was made with (its walls on the line, as the planners drew them).
     rules = dict(rules, face_sides=sorted(in_brief))
     blocking, advisory = check(building, rules)
-    if ran is not None:
+    if no_plot:
+        blocking, advisory = ([i for i in items if i.get('code') not in LAND_CODES] for items in (blocking, advisory))
+    elif ran is not None:
         ran.append('plot_defaults')
     stated = [side for side in SIDES if rules['setback_sources'].get(side) == 'user']
     # Openings on a stated side are measured against the stated line: told with
@@ -2086,6 +2141,8 @@ def default_check(building, brief, requirements, transcription=False, ran=None):
             soft.extend(_parking_note(building, rows))
         elif rules.get('dwelling') == VILLA_UNITS:
             soft.extend(_villa_parking_note(building, rules))
+    if no_plot:
+        soft.insert(0, {'code': 'PLOT_NOT_GIVEN', 'severity': 'advisory', 'message': PLOT_NOT_GIVEN_AR})
     return hard[:64], soft[:128]
 
 

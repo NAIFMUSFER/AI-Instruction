@@ -47,7 +47,8 @@ def block(rooms, storeys=2):
             "floors": {"level_%d" % i: {"rooms": copy.deepcopy(list(rooms))} for i in range(storeys)}}
 
 
-LANDING_N = {"floor_landing_end": "N"}
+# A stated 1.35 m flight: ACS keeps it, so the floor landing takes what is left.
+LANDING_N = {"floor_landing_end": "N", "flight_w": 1.35}
 
 
 def villa(stair_door, bed_door, length=5.0):

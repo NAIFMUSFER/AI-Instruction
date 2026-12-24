@@ -717,8 +717,8 @@ class WorkspaceLifecycle(unittest.TestCase):
         self.assertEqual((done['a']['doors'][0]['material'], done['a']['doors'][0]['height']), ('wood', 2.2), 'a stated height is kept')
         self.assertEqual((done['b']['doors'][0]['material'], done['b']['windows'][0]['sill'], done['b']['windows'][0]['height']), ('wood', 0.9, 1.4))
         assumptions = ws.get(head).model['meta']['assumptions']
-        self.assertIn('لم تكن محدّدة في النسخة السابقة مادة 1 بابًا أو ارتفاعها، فاعتُبرت خشبية (والزجاجية زجاجًا) بارتفاع 2.1 م افتراضيًا.', assumptions)
-        self.assertIn('لم تكن محدّدة في النسخة السابقة جلسة 1 نافذة أو ارتفاعها، فاعتُبرت جلستها 0.9 م وارتفاعها 1.4 م افتراضيًا.', assumptions)
+        self.assertIn('لم تكن محدّدة في النسخة السابقة مادة أو ارتفاع باب واحد، فاعتُبرت المادة خشبية (والزجاجية زجاجًا) والارتفاع 2.1 م افتراضيًا.', assumptions)
+        self.assertIn('لم تكن محدّدة في النسخة السابقة ارتفاع الحافة السفلية أو ارتفاع نافذة واحدة، فاعتُبرت الحافة 0.9 م والارتفاع 1.4 م افتراضيًا.', assumptions)
         self.assertNotIn('material', ws.get(rid).model['floors']['ground']['rooms'][0]['doors'][0], 'the approved version is unchanged')
         self.assertEqual(S.view(self.store, PROJECT, ACTOR)['baseline'], rid, 'the new version waits for its own approval')
         approve(head)
@@ -774,7 +774,7 @@ class WorkspaceLifecycle(unittest.TestCase):
                 else:
                     item = rooms['a']['furniture'][0]
                     self.assertEqual((item['name'], item['mat'], item['w']), ('قطعة أثاث', 'furn', 1.6), 'its size is kept')
-                    self.assertIn('لم تكن محدّدة في النسخة السابقة اسم 1 قطعة أثاث أو مادتها أو بعض أبعادها، فسُمّيت بنوعها '
+                    self.assertIn('لم تكن محدّدة في النسخة السابقة اسم قطعة واحدة من الأثاث أو مادتها أو بعض أبعادها، فسُمّيت بنوعها '
                                   '(أو «قطعة أثاث») واعتُبرت مادتها مادة أثاث محايدة وأبعادها الناقصة مقاسات نوعها '
                                   'القياسية في مكتبة المجسّم افتراضيًا.', notes)
                 self.assertEqual(ws.get(rid).model['floors']['ground']['rooms'], building['floors']['ground']['rooms'],

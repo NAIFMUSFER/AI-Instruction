@@ -282,9 +282,13 @@ STAIR_CODE_M = {"dwelling": (0.196, 0.254), "general": (0.178, 0.279)}   # STAIR
 STAIR_TREAD_M = (0.28, 0.30)
 TWO_R_PLUS_T_M = 0.62
 STAIR_WELL_M = 0.1
+DOOR_OVERLAP_M = 0.05                                                  # acs_life_safety
 STAIR_MIN_TREAD_M = 0.12
 STAIR_FLOOR_LANDING_M = 0.85                                          # acs_plan_drafting.STAIR_ROOM_FLOOR_LANDING_M
 STAIR_WIDTH_M = {"dwelling": 0.914, "general": 1.118}                 # STAIR width_min_m
+STAIR_COMFORT_WIDTH_M = {"dwelling": 1.0, "general": 1.2}             # STAIR_COMFORT flight_width_m
+SHARED_STAIR_WIDTH_M = 1.2                                            # MAIN_STAIR_WIDTH_MIN_M shared
+APARTMENT_TYPE_WORDS = frozenset({"apartment", "apartments", "flat", "flats", "شقة", "شقق", "عمارة", "عمائر"})
 RESIDENTIAL_TYPE_WORDS = frozenset({
     "residential", "residence", "residences", "villa", "villas", "apartment", "apartments", "flat", "flats",
     "house", "houses", "townhouse", "townhouses", "home", "homes", "dwelling", "dwellings",
@@ -362,40 +366,100 @@ def _stated_value(stair, *keys):
     return None
 
 
-def _drawn_stair(room, size, rise, kind):
-    """(risers, tread) of the U stair the sheets draw in a room of clear ``size``, or None."""
+def _shared_stair(building, room):
+    """acs_stairs.serves_several_dwellings: the common stair of several dwellings, by the plan alone."""
+    if _stair_kind(building) != "dwelling" or (isinstance(room.get("unit_id"), str) and room["unit_id"]):
+        return False
+    used = {lv.get("template") for lv in building.get("levels") or [] if isinstance(lv, dict) and lv.get("kind") != "roof"}
+    floors = building.get("floors") if isinstance(building.get("floors"), dict) else {}
+    units = {r["unit_id"] for template, floor in floors.items() if template in used for r in _rooms(floor)
+             if isinstance(r.get("unit_id"), str) and r["unit_id"]}
+    meta = building.get("meta") if isinstance(building.get("meta"), dict) else {}
+    words = set(re.findall(r"[^\W\d_]+", str(meta.get("type", "residential") or "").lower()))
+    return len(units) > 1 or bool(words & APARTMENT_TYPE_WORDS)
+
+
+def _comfort_steps(rise, kind):
+    risers = max(2, int(math.ceil(rise / STAIR_COMFORT_RISER_M[kind] - 1e-9)))
+    tread = math.floor((TWO_R_PLUS_T_M - 2 * rise / risers) * 200 + 0.5) / 200
+    return risers, max(min(STAIR_TREAD_M[1], max(STAIR_TREAD_M[0], tread)), STAIR_CODE_M[kind][1])
+
+
+def _door_reaches(room, size):
+    """acs_plan_drafting._door_reaches, for walls of one thickness at both ends of the room."""
+    rect = room.get("rect")
+    if not _size(room):
+        return ()
+    along_x = size[0] >= size[1]
+    if abs(size[0] - size[1]) <= TOL:
+        return ()
+    ends, whole, clear = (("W", "E"), rect[2], size[0]) if along_x else (("N", "S"), rect[3], size[1])
+    doors = [d for d in room.get("doors") or [] if isinstance(d, dict) and d.get("edge") in EDGES
+             and _number(d.get("offset")) is not None]
+    stair = room.get("stair") if isinstance(room.get("stair"), dict) else {}
+    end = stair.get("floor_landing_end")
+    if end not in ends:
+        end = ends[0]
+        if doors:
+            first = doors[0]
+            end = first["edge"] if first["edge"] in ends else ends[0] if first["offset"] <= whole / 2 else ends[1]
+    inset, out = (whole - clear) / 2, []
+    for door in doors:
+        width = _number(door.get("width", door.get("w")))
+        if door["edge"] in ends or not width or width <= 0:
+            continue
+        offset = door["offset"] if end == ends[0] else whole - door["offset"]
+        out.append(offset + width / 2 - inset - DOOR_OVERLAP_M)
+    return tuple(out)
+
+
+def _drawn_stair(room, size, rise, kind, shared=False):
+    """(risers, tread) of the U stair the sheets draw in a room of clear ``size``, or None:
+    acs_plan_drafting.stair_steps and fit_room_stair, the first steps that leave flights
+    and landings of the width wanted, else those that leave the widest; a stated flight
+    keeps the comfortable steps when they leave its floor landing."""
     stair = room.get("stair") if isinstance(room.get("stair"), dict) else {}
     length, span = max(size), min(size)
     if span < 0.6 or length < 1.2:
         return None
     flight = _stated_value(stair, "flight_w", "flight_width_m", "flight_width")
-    unstated = flight is None
-    flight = (span - STAIR_WELL_M) / 2 if flight is None else flight
-    flight = span / 2 if 2 * flight > span + TOL else flight
-    landing = length - min(flight, length * 0.4)
     stated = stair.get("risers") if type(stair.get("risers")) is int and 2 <= stair["risers"] <= 80 else None
     stated_tread = _stated_value(stair, "tread_m", "tread")
-    comfort = max(2, int(math.ceil(rise / STAIR_COMFORT_RISER_M[kind] - 1e-9)))
-    comfort_tread = math.floor((TWO_R_PLUS_T_M - 2 * rise / comfort) * 200 + 0.5) / 200
-    comfort_tread = max(min(STAIR_TREAD_M[1], max(STAIR_TREAD_M[0], comfort_tread)), STAIR_CODE_M[kind][1])
-    code = max(2, int(math.ceil(rise / STAIR_CODE_M[kind][0] - 1e-9)))
-    # The comfortable stair when it leaves the floor landing at its foot, else the
-    # code stair; unstated flights drawn narrower to leave it, never below the code
-    # width (FE-1, 2026-12-08: acs_plan_drafting._room_stair).
-    comfort = (stated or comfort, stated_tread or comfort_tread)
-    code = (stated or code, stated_tread or STAIR_CODE_M[kind][1])
+    steps = [_comfort_steps(rise, kind)]
+    if shared and kind != "general":
+        steps.append(_comfort_steps(rise, "general"))
+    steps.append((max(2, int(math.ceil(rise / STAIR_CODE_M[kind][0] - 1e-9))), STAIR_CODE_M[kind][1]))
+    steps = [(stated or r, stated_tread or t) for r, t in steps]
 
     def run(profile):
         return (((profile[0] + 1) // 2) - 1) * profile[1]
 
-    if run(comfort) <= landing - STAIR_FLOOR_LANDING_M + TOL:
-        risers, tread = comfort
+    if flight is not None:
+        flight = span / 2 if 2 * flight > span + TOL else flight
+        landing = length - min(flight, length * 0.4)
+        risers, tread = steps[0] if run(steps[0]) <= landing - STAIR_FLOOR_LANDING_M + TOL else steps[-1]
     else:
-        risers, tread = code
-        narrow = min(flight, length - STAIR_FLOOR_LANDING_M - run(code), length * 0.4)
-        if (unstated and run(code) > landing - STAIR_FLOOR_LANDING_M + TOL
-                and narrow >= STAIR_WIDTH_M[kind] - TOL):
-            landing = length - min(narrow, length * 0.4)
+        widest = (span - STAIR_WELL_M) / 2
+        wanted = min(SHARED_STAIR_WIDTH_M if shared else STAIR_COMFORT_WIDTH_M[kind], widest)
+        least, doors, best = STAIR_WIDTH_M[kind], _door_reaches(room, size), None
+        for profile in steps:
+            for reach in (0.0, *sorted(doors)):
+                share = min((length - run(profile)) / 2, length * 0.4, length - run(profile) - reach)
+                if reach and share < least - TOL / 2:
+                    break
+                width = widest if widest <= share + TOL / 2 else math.floor(share * 100 + 1e-6) / 100
+                width = min(widest, max(width, least))
+                mid = min(width, length * 0.4)
+                entry = length - mid - run(profile)
+                smallest = min(width, mid, entry)
+                enough = smallest >= wanted - TOL
+                kept = sum(1 for d in doors if d <= entry + TOL) if enough else 0
+                rank = (smallest >= least - TOL, kept, enough)
+                if best is None or rank > best[0] or (rank == best[0] and not enough and smallest > best[1] + TOL):
+                    best = (rank, smallest, profile, length - mid)
+            if best[0] == (True, len(doors), True):
+                break
+        _, _, (risers, tread), landing = best
     treads = (risers + 1) // 2 - 1
     if treads * tread > landing + TOL and treads:
         tread = landing / treads
@@ -413,7 +477,8 @@ def drawn_risers(building, room, rise, size=None):
     kind = _stair_kind(building) if isinstance(building, dict) else "dwelling"
     if size is None and isinstance(building, dict):
         size = clear_sizes(building, [room]).get(id(room))
-    drawn = _drawn_stair(room, size, rise, kind) if size else None
+    shared = isinstance(building, dict) and _shared_stair(building, room)
+    drawn = _drawn_stair(room, size, rise, kind, shared) if size else None
     if drawn:
         return drawn[0]
     stair = room.get("stair") if isinstance(room.get("stair"), dict) else {}
@@ -441,7 +506,7 @@ def stair_figures(building):
                    for o in room.get("objects") or []):
                 continue          # a stair object of its own is drawn instead
             rise = _stair_rise(building, level, room, rows, fh)
-            drawn = _drawn_stair(room, clear[id(room)], rise, kind)
+            drawn = _drawn_stair(room, clear[id(room)], rise, kind, _shared_stair(building, room))
             if drawn is None:
                 continue
             risers, tread = drawn
@@ -1090,7 +1155,7 @@ def checks_markdown(summary):
         scope = _scope(c.get("module"))
         blocking, advisory = int(c.get("blocking") or 0), int(c.get("advisory") or 0)
         result = "بلا ملاحظات" if not blocking and not advisory else " و".join(
-            ([_notes(blocking) + " مانعة لم تُحل"] if blocking else []) +
+            ([_notes(blocking) + " تمنع الاعتماد ولم تُحل"] if blocking else []) +
             ([_notes(advisory) + " للمراجعة"] if advisory else []))
         if scope is UNKNOWN_SCOPE:
             lines.append("- **فحص لا يعرّفه ACS**: لا يُعرف ما ينظر فيه وما لا يتحقق منه. النتيجة: %s." % result)
@@ -1102,7 +1167,7 @@ def checks_markdown(summary):
         lines.append("- وفي الملف فحوص أخرى لم تُعرض هنا (%d)." % summary["skipped"])
     if opened or other:
         lines += ["", "### بنود مفتوحة", ""]
-        lines += ["- فحص %s%s: %s" % (name, " (مانع لم يُحل)" if kind == "blocking" else "", words)
+        lines += ["- فحص %s%s: %s" % (name, " (يمنع الاعتماد ولم يُحل)" if kind == "blocking" else "", words)
                   for kind, words, name in opened]
         if other:
             lines.append("- ملاحظات أخرى (%d) لم تُعرض هنا لأنها مكتوبة بغير العربية أو تزيد على هذه القائمة، "

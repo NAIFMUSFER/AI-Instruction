@@ -15,10 +15,16 @@
 # =============================================================================
 import math
 
+from acs_api_errors import ar_count
+
 STATUSES = ("COMPLETE", "PARTIAL", "NOT_MEASURED", "GEOMETRY_NOT_SUPPORTED", "INVALID_PATH")
 BASES = ("door_geometry", "straight_line_inside_rect", "corridor_centerline",
          "stair_geometry", "centroid_fallback", "unmeasured")
 CORRIDOR_ASPECT = 3.0          # نسبة طول/عرض تُعامل بها المساحة كممر (هندسي، لا اسمي)
+
+
+def _segments_ar(n):
+    return ar_count(n, "مقطع واحد", "مقطعان", "مقاطع", "مقطعًا")
 
 
 def _rooms_index(building, building_id="bld_0"):
@@ -449,8 +455,8 @@ def summary(m):
     if m.get("distance_status") == "COMPLETE":
         return "المسافة الهندسية المقاسة للمسار الحالي: %.2f م (من هندسة النموذج)." % m["walking_distance_m"]
     if m.get("distance_status") == "PARTIAL":
-        return ("تم قياس %.2f م أفقياً من هندسة النموذج؛ بعض مقاطع المسار غير قابلة للقياس حالياً (%d مقطع)."
-                % (m.get("measured_horizontal_m") or 0.0, len(m.get("unmeasured_segments") or [])))
+        return ("تم قياس %.2f م أفقياً من هندسة النموذج؛ بعض مقاطع المسار غير قابلة للقياس حالياً (%s)."
+                % (m.get("measured_horizontal_m") or 0.0, _segments_ar(len(m.get("unmeasured_segments") or []))))
     if m.get("distance_status") == "GEOMETRY_NOT_SUPPORTED":
         return "هندسة أحد الفراغات غير مستطيلة — لا يُقاس المسار عبرها بخط مستقيم."
     return "لم تُقَس مسافة المسار."

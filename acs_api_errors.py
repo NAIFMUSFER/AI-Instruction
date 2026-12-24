@@ -19,6 +19,24 @@
 import re
 import uuid
 
+
+def ar_count(n, one, two, few, many):
+    """«n things» in Arabic. one and two are whole phrases that carry no digit
+    («دور واحد»، «دوران»); few follows 3-10 («3 أدوار»); many follows 11-99
+    («11 دورًا»). From 100 on the count takes the singular after its digits
+    («100 دور»), written as `one` without its last word. Western digits."""
+    n = int(n)
+    if n == 1:
+        return one
+    if n == 2:
+        return two
+    rest = n % 100
+    if 3 <= rest <= 10:
+        return "%d %s" % (n, few)
+    if rest >= 11:
+        return "%d %s" % (n, many)
+    return "%d %s" % (n, one.rsplit(" ", 1)[0])
+
 ERROR_CONTRACT_VERSION = "acs-error-envelope/1.0.0"
 
 # ── رموز محلية (عطل عندنا أو في الطلب) ──────────────────────────────────────
@@ -168,6 +186,40 @@ RESPONSE_SEMANTICS = (RESP_OK, RESP_TRUNCATED, RESP_NO_VISIBLE_OUTPUT,
 CEILING_CODES = frozenset({ACS_UPSTREAM_TRUNCATED, ACS_UPSTREAM_NO_VISIBLE_OUTPUT})
 
 
+# A flat's name by the side it lies on: the names of the visitor's plan sheet
+# (public/app/ui/guest-floor-plan.mjs unitName), so the review says the same.
+_SIDE_UNITS = {'N': 'الشقة الشمالية', 'E': 'الشقة الشرقية', 'S': 'الشقة الجنوبية', 'W': 'الشقة الغربية'}
+_WORD_UNITS = {'north': 'N', 'east': 'E', 'south': 'S', 'west': 'W'}
+
+
+def unit_names(building):
+    """{unit_id: name} the plan itself gives its flats (meta.acs_apartment of the free
+    generator): the side each lies on, else the label it wrote. A plan turned to another
+    street keeps the ids west and east, so its own names are read before the words."""
+    meta = building.get('meta') if isinstance(building, dict) else None
+    own = meta.get('acs_apartment') if isinstance(meta, dict) else None
+    own = own if isinstance(own, dict) else {}
+    edges, labels = (own.get(k) if isinstance(own.get(k), dict) else {} for k in ('unit_edges', 'unit_labels'))
+    names = {str(u): v.strip() for u, v in labels.items() if isinstance(v, str) and v.strip() and len(v) <= 80}
+    names.update({str(u): _SIDE_UNITS[e] for u, e in edges.items() if isinstance(e, str) and e in _SIDE_UNITS})
+    return names
+
+
+def unit_ar(unit, names=None):
+    """The plan's own name of the flat (unit_names); «الشقة 1» for apartment_1, flat-1, unit_01
+    or u1; «الشقة الغربية» for west; «مسكن المالك» for the owner's dwelling of a villa with
+    rental flats (B10: acs_plot_rules asks for unit_id "owner")."""
+    unit = str(unit)
+    if (names or {}).get(unit):
+        return names[unit]
+    match = re.fullmatch(r'(?:apartment|flat|unit|u)[_-]?0*(\d+)', unit)
+    if match:
+        return 'الشقة ' + match.group(1)
+    if unit in _WORD_UNITS:
+        return _SIDE_UNITS[_WORD_UNITS[unit]]
+    return 'مسكن المالك' if unit in ('owner', 'villa') else 'الشقة «%s»' % unit
+
+
 def classify_response(stop_reason, visible_chars, text_blocks=0,
                       nontext_blocks=0):
     """دلالة ردٍّ وصل فعلاً → (الدلالة، رمز الخطأ أو None). دالّة خالصة.
@@ -254,49 +306,45 @@ OPERATOR_PAUSE_AR = ("التوليد متوقف مؤقتًا لسبب تشغيل
 
 # رسالة عربية واحدة لكل رمز — يراها المستخدم، فلا تحوي مسارات ولا أصناف بايثون.
 MESSAGE_AR = {
-    ACS_BAD_REQUEST: "الطلب غير صالح.",
-    ACS_VALIDATION_FAILED: "بيانات الطلب لا تطابق العقد المطلوب.",
-    ACS_PAYLOAD_TOO_LARGE: "حجم الطلب يتجاوز الحدّ المسموح.",
-    ACS_UNPROCESSABLE: "تعذّر تنفيذ الطلب بمحتواه الحالي.",
-    ACS_NOT_FOUND: "المسار غير موجود على هذا الخادم.",
-    ACS_METHOD_NOT_ALLOWED: "طريقة الطلب غير مسموحة لهذا المسار.",
-    ACS_RATE_LIMITED: "تجاوزت حدّ الطلبات المسموح. أعِد المحاولة لاحقاً.",
-    ACS_PROVIDER_BUDGET_EXHAUSTED: "استُعملت كل طلبات الذكاء الاصطناعي المسموح بها قبل أن يكتمل المخطط. لم يُرسل طلب إضافي.",
-    ACS_TIMEOUT: "انتهت مهلة المعالجة على الخادم قبل اكتمال التوليد.",
-    ACS_NOT_CONFIGURED: "الخادم غير مكتمل الضبط.",
-    ACS_INTERNAL: "عطل داخلي غير متوقّع في الخادم.",
-    ACS_INTEGRATION_ERROR: ("عطل في تكامل الخادم مع مكتبة مزوّد النموذج — "
-                            "ليس عطلاً في طلبك ولا لدى المزوّد. أُبلِغ المشغّل، "
-                            "ولا يفيد تكرار المحاولة."),
-    ACS_UPSTREAM_NOT_CONFIGURED: "مفتاح المحرّك غير مضبوط على الخادم.",
-    ACS_UPSTREAM_AUTH: "رفض مزوّد النموذج بيانات الاعتماد.",
-    ACS_UPSTREAM_PERMISSION: "لا صلاحية لدى الخادم لاستخدام هذا النموذج.",
-    ACS_UPSTREAM_MODEL_REJECTED: "رفض المزوّد معرّف النموذج المطلوب.",
-    ACS_UPSTREAM_BAD_REQUEST: "رفض المزوّد صياغة الطلب.",
-    # لا تذكر رصيداً ولا فوترةً ولا حساباً: المستخدم ليس المشغّل، وكشفُ حالة
-    # حساب المشغّل له تسريبُ معلومة تشغيلية بلا فائدة له. التفصيل الآمن يبقى
-    # في تليمتري المشغّل وحدها. الرسالة نفسها لحدّ الاستخدام وللرصيد: ما يعيشه
-    # المالك واحد، وما يفعله المشغّل في التنبيه.
+    ACS_BAD_REQUEST: "تعذّر فهم الطلب. أعِد المحاولة، وإن تكرر ذلك حدّث الصفحة.",
+    ACS_VALIDATION_FAILED: "بعض بيانات الطلب ناقصة أو غير صحيحة. راجع ما كتبته وأعِد الإرسال؛ لم يُحتسب عليك شيء.",
+    ACS_PAYLOAD_TOO_LARGE: "الطلب أكبر من المسموح. قلّل الوصف أو حجم الملف وأعِد الإرسال؛ لم يُحتسب عليك شيء.",
+    ACS_UNPROCESSABLE: "تعذّر تنفيذ الطلب بهذا المحتوى. عدّل الوصف أو الملف وأعِد المحاولة.",
+    ACS_NOT_FOUND: "هذه الصفحة أو الخدمة غير موجودة. ارجع إلى الصفحة الرئيسية وأعِد المحاولة.",
+    ACS_METHOD_NOT_ALLOWED: "هذا الإجراء غير متاح هنا. حدّث الصفحة وأعِد المحاولة.",
+    ACS_RATE_LIMITED: "أرسلت طلبات كثيرة في وقت قصير. انتظر دقيقة ثم أعِد المحاولة.",
+    ACS_PROVIDER_BUDGET_EXHAUSTED: "استُعملت كل طلبات الذكاء الاصطناعي المسموح بها لهذا المخطط قبل أن يكتمل. لم يُرسل طلب إضافي. اختصر الوصف ثم أعِد المحاولة.",
+    ACS_TIMEOUT: "استغرق التوليد وقتًا أطول من المسموح قبل أن يكتمل. أعِد المحاولة، أو اختصر الوصف.",
+    ACS_NOT_CONFIGURED: "الخدمة غير جاهزة الآن. حاول بعد قليل، وإن استمر ذلك فتواصل مع فريق ACS.",
+    ACS_INTERNAL: "حدث خلل غير متوقّع من جهتنا. أعِد المحاولة بعد قليل، وإن تكرر فتواصل مع فريق ACS.",
+    ACS_INTEGRATION_ERROR: ("حدث خلل من جهتنا في ربط الخدمة بالذكاء الاصطناعي، وليس في طلبك. "
+                            "لا يفيد تكرار المحاولة الآن؛ حاول لاحقًا، وإن استمر فتواصل مع فريق ACS."),
+    ACS_UPSTREAM_NOT_CONFIGURED: "خدمة الذكاء الاصطناعي غير جاهزة الآن. حاول بعد قليل، وإن استمر ذلك فتواصل مع فريق ACS.",
+    ACS_UPSTREAM_AUTH: "تعذّر الوصول إلى خدمة الذكاء الاصطناعي الآن. أُبلغ فريق ACS؛ حاول لاحقًا.",
+    ACS_UPSTREAM_PERMISSION: "خدمة الذكاء الاصطناعي غير مفعّلة لهذا الطلب الآن. أُبلغ فريق ACS؛ حاول لاحقًا.",
+    ACS_UPSTREAM_MODEL_REJECTED: "تعذّر تشغيل الذكاء الاصطناعي لهذا الطلب. أُبلغ فريق ACS؛ حاول لاحقًا.",
+    ACS_UPSTREAM_BAD_REQUEST: ("حدث خلل من جهتنا في إرسال الطلب إلى الذكاء الاصطناعي، وليس في وصفك. "
+                               "حاول لاحقًا، وإن استمر ذلك فتواصل مع فريق ACS."),
     ACS_UPSTREAM_BILLING: OPERATOR_PAUSE_AR,
     ACS_PROVIDER_LIMIT: OPERATOR_PAUSE_AR,
-    ACS_UPSTREAM_MAX_TOKENS: "طلب الخادم سقف مخرجات أعلى ممّا يسمح به "
-                             "النموذج. راجع إعدادات النشر.",
-    ACS_UPSTREAM_RATE_LIMIT: "بلغ المزوّد حدّ الطلبات. أعِد المحاولة بعد قليل.",
-    ACS_UPSTREAM_OVERLOADED: "المزوّد مُحمَّل حالياً. أعِد المحاولة بعد قليل.",
-    ACS_UPSTREAM_UNAVAILABLE: "خدمة المزوّد غير متاحة حالياً.",
-    ACS_UPSTREAM_TIMEOUT: "انتهت مهلة انتظار رد النموذج.",
-    ACS_UPSTREAM_CONNECTION: "تعذّر الاتصال بمزوّد النموذج.",
-    ACS_UPSTREAM_EMPTY_RESPONSE: "أعاد النموذج رداً فارغاً.",
+    ACS_UPSTREAM_MAX_TOKENS: ("حدث خلل من جهتنا في إعداد طلب الذكاء الاصطناعي، وليس في وصفك. "
+                              "حاول لاحقًا، وإن استمر ذلك فتواصل مع فريق ACS."),
+    ACS_UPSTREAM_RATE_LIMIT: "خدمة الذكاء الاصطناعي مزدحمة الآن. انتظر دقيقة ثم أعِد المحاولة.",
+    ACS_UPSTREAM_OVERLOADED: "خدمة الذكاء الاصطناعي مزدحمة الآن. انتظر دقيقة ثم أعِد المحاولة.",
+    ACS_UPSTREAM_UNAVAILABLE: "خدمة الذكاء الاصطناعي غير متاحة الآن. حاول بعد قليل.",
+    ACS_UPSTREAM_TIMEOUT: "تأخر ردّ الذكاء الاصطناعي أكثر من المسموح. أعِد المحاولة.",
+    ACS_UPSTREAM_CONNECTION: "تعذّر الاتصال بخدمة الذكاء الاصطناعي. أعِد المحاولة بعد قليل.",
+    ACS_UPSTREAM_EMPTY_RESPONSE: "لم يصل ردّ من الذكاء الاصطناعي. أعِد المحاولة.",
     ACS_UPSTREAM_NO_VISIBLE_OUTPUT: (
-        "استهلك النموذج ميزانية المخرج كاملةً في محتوى غير مرئي ولم يُعِد نصّاً. "
-        "حاول تقليل التفاصيل أو أعِد المحاولة."),
-    ACS_UPSTREAM_INVALID_JSON: "رد النموذج ليس JSON صالحاً.",
-    ACS_UPSTREAM_TRAILING_JSON: "رد النموذج يحوي أكثر من كائن JSON — لن نخمّن أيّها النموذج.",
+        "استهلك الذكاء الاصطناعي وقته كله في التفكير ولم يكتب نتيجة. "
+        "قلّل التفاصيل في الوصف أو أعِد المحاولة."),
+    ACS_UPSTREAM_INVALID_JSON: "جاء ردّ الذكاء الاصطناعي غير مكتمل أو غير مفهوم. أعِد المحاولة.",
+    ACS_UPSTREAM_TRAILING_JSON: "جاء من الذكاء الاصطناعي أكثر من ردّ في آن واحد فلم نعتمد أيًّا منها. أعِد المحاولة.",
     ACS_UPSTREAM_TRUNCATED: (
-        "تعذّر إكمال النموذج لأن الاستجابة تجاوزت حدّ التوليد. "
-        "حاول تقليل التفاصيل أو أعِد المحاولة."),
-    ACS_UPSTREAM_REFUSED: "امتنع النموذج عن إكمال هذا الطلب.",
-    ACS_UPSTREAM_UNKNOWN: "عطل غير مصنّف من مزوّد النموذج.",
+        "انقطع ردّ الذكاء الاصطناعي لأنه طال أكثر من المسموح. "
+        "قلّل التفاصيل في الوصف أو أعِد المحاولة."),
+    ACS_UPSTREAM_REFUSED: "امتنع الذكاء الاصطناعي عن تنفيذ هذا الطلب. غيّر صياغة الوصف وأعِد المحاولة.",
+    ACS_UPSTREAM_UNKNOWN: "حدث خلل غير متوقّع في خدمة الذكاء الاصطناعي. أعِد المحاولة بعد قليل.",
 }
 
 
@@ -308,7 +356,7 @@ def new_request_id():
 # ── تعقيم: لا يخرج سرّ إلى العميل ولا إلى السجلّ تحت أي ظرف ─────────────────
 _SECRET_PATTERNS = (
     re.compile(r"sk-ant-[A-Za-z0-9_\-]+"),
-    re.compile(r"sk-[A-Za-z0-9]{16,}"),
+    re.compile(r"sk-[A-Za-z0-9_-]{16,}"),
     re.compile(r"(?i)\b(bearer)\s+[A-Za-z0-9._\-]{8,}"),
     re.compile(r"(?i)\b(x-api-key|authorization|api[_-]?key)\b\s*[:=]\s*\S+"),
 )

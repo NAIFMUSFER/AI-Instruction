@@ -44,17 +44,40 @@ const DRAW={
     for(let k=0;k<420;k++){g.globalAlpha=.3;g.fillStyle=grey(bump?.1:.45);const x=R()*w,y=R()*h,l=4+R()*16;around(w,h,x,y,l,(a,b)=>g.fillRect(a,b,l,.8));}
     g.globalAlpha=1;
   }),
-  // polished stone: faint clouding under a few fine veins
+  // polished stone: faint clouding under a few soft veins
   stone:()=>pair(512,512,(g,w,h,bump)=>{
     const R=seeded(37);g.fillStyle=grey(bump?.5:.97);g.fillRect(0,0,w,h);if(bump)return;
     for(let k=0;k<46;k++){const x=R()*w,y=R()*h,r=50+R()*110,v=R()<.6?.86:1;around(w,h,x,y,r,(a,b)=>{const f=g.createRadialGradient(a,b,0,a,b,r);f.addColorStop(0,`rgba(${v*255|0},${v*252|0},${v*246|0},.28)`);f.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=f;g.fillRect(a-r,b-r,2*r,2*r);});}
     g.lineCap='round';
     for(let k=0;k<11;k++){
       let x=R()*w,y=R()*h,a=R()*6.28;const pts=[[x,y]];for(let s=0;s<34;s++){a+=(R()-.5)*.55;x+=Math.cos(a)*13;y+=Math.sin(a)*13;pts.push([x,y]);}
-      g.strokeStyle=k%3?'rgb(196,188,176)':'rgb(164,152,136)';g.lineWidth=k%3?.8:1.5;g.globalAlpha=.55;
-      for(const dx of[-w,0,w])for(const dy of[-h,0,h]){g.beginPath();pts.forEach(([p,q],i)=>i?g.lineTo(p+dx,q+dy):g.moveTo(p+dx,q+dy));g.stroke();}
+      // a soft wide band under a pale thread: a thin dark line on a pale floor reads as a crack
+      g.strokeStyle=k%3?'rgb(196,188,176)':'rgb(172,161,146)';
+      for(const [wide,alpha] of[[15,.05],[8,.07],[3.5,.1],[k%3?.8:1.3,.2]]){
+        g.lineWidth=wide;g.globalAlpha=alpha;
+        for(const dx of[-w,0,w])for(const dy of[-h,0,h]){g.beginPath();pts.forEach(([p,q],i)=>i?g.lineTo(p+dx,q+dy):g.moveTo(p+dx,q+dy));g.stroke();}
+      }
     }
     g.globalAlpha=1;
+  }),
+  // stone cladding, 1.2 m each way: four courses of sawn blocks, each its own shade, open joints
+  ashlar:()=>pair(512,512,(g,w,h,bump)=>{
+    const R=seeded(53),course=h/4;g.fillStyle=grey(bump?.05:.52);g.fillRect(0,0,w,h);
+    for(let r=0;r<4;r++){
+      const from=w*(.1+R()*.2+.17*(r%2)),joints=[from,from+w*(.3+R()*.1),from+w*(.64+R()*.08),from+w];
+      for(let n=0;n<3;n++){
+        const x=joints[n]+1.5,l=joints[n+1]-joints[n]-3,y=r*course+1.5,v=.88+R()*.12,veins=Array.from({length:9},()=>[R(),R(),R()]);
+        for(const dx of[-w,0]){g.globalAlpha=1;g.fillStyle=grey(bump?.66:v);g.fillRect(x+dx,y,l,course-3);g.globalAlpha=.16;
+          for(const[t,wide,dark]of veins){g.fillStyle=grey(bump?.4:dark<.6?v*.84:1);g.fillRect(x+dx+1,y+3+t*(course-10),l-2,1+wide*2.4);}}
+      }
+    }
+    g.globalAlpha=1;
+  }),
+  // upright battens, eight to the metre, dark between: along x, a metre each way
+  slats:()=>pair(512,256,(g,w,h,bump)=>{
+    const R=seeded(71),step=w/8;g.fillStyle=grey(bump?0:.2);g.fillRect(0,0,w,h);
+    for(let k=0;k<8;k++){const v=.8+R()*.2;g.fillStyle=grey(bump?.9:v);g.fillRect(k*step+6,0,step-15,h);g.fillStyle=grey(bump?.5:v*.72);g.fillRect(k*step+step-15,0,5,h);
+      for(let n=0;n<9;n++){g.globalAlpha=.22;g.fillStyle=grey(bump?.7:v*.72);g.fillRect(k*step+8+R()*(step-22),0,1+R()*1.6,h);}g.globalAlpha=1;}
   }),
   // one face of a cardboard box: taped seam, soft worn edges, a label and the handling marks
   carton:()=>pair(256,256,(g,w,h,bump)=>{

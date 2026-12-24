@@ -11,6 +11,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from acs_plan_review import PlanError
+from acs_api_errors import ar_count
 
 BUCKET = "acs-plan-sources"
 MAX_FILE = 5 * 1024 * 1024
@@ -1271,7 +1272,8 @@ def share_stair_core(building):
             room["role"] = room.get("role") if str(room.get("role", "")).lower() in STAIR_ROLES else "stair"
     if snapped:
         building["meta"].setdefault("assumptions", []).append(
-            "وُحّد موضع الدرج بين الأدوار لـ%d دور بعد فرق قراءة لا يتجاوز %.1f م؛ راجعه مقابل ملفك." % (snapped, CORE_SNAP_M))
+            "وُحّد موضع الدرج بين الأدوار (%s) بعد فرق قراءة لا يتجاوز %.1f م؛ راجعه مقابل ملفك."
+            % (ar_count(snapped, "دور واحد", "دوران", "أدوار", "دورًا"), CORE_SNAP_M))
 
 
 # The site's item lists, in the order the page and the drawings read them

@@ -226,7 +226,7 @@ function buildStaging(building,models=null){
   // racks drawn where a store has none of its own: the page says they are no measure of capacity
   const detail=count<=STAGING_FULL_ITEMS?1:__ACS_SHARED.DETAIL??1;
   const staging=createStaging(plan,{seed:seedOf(building?.meta?.name||''),detail,name:'PQ_GUEST_STAGING',models});
-  if(!approvedShown)finishBuilding(staging,building,registry,hidden,__ACS_SHARED.DETAIL);
+  finishBuilding(staging,building,registry,hidden,__ACS_SHARED.DETAIL,!!approvedShown);
   return {plan,detail,hidden,lights,illustrative:!!plan.illustrative,staging};
 }
 function scheduleStaging(){
@@ -287,7 +287,7 @@ function buildGuestStreet(data,approved=null){
     }
     const drawn=approved?layout.wall.length||layout.piers.length||layout.cars.length||layout.trees.length||layout.shrubs.length||layout.lines.length
       :layout.surfaces.length||layout.pools.length||layout.wall.length||layout.gates.length;
-    if(layout.plot&&drawn){guestSite=createSiteBand(layout,{ground:approved?approved.siteTop:ground?.position.y??-.1,floor:0});scene.add(guestSite.group);}}
+    if(layout.plot&&drawn){guestSite=createSiteBand(layout,{ground:approved?approved.siteTop:ground?.position.y??-.1,floor:0,finish:!approved});scene.add(guestSite.group);}}
   catch(error){console.warn('ACS site skipped:',error?.message||error);guestSite?.dispose();guestSite=null;}
   const w=Number(data?.site?.w)||0,d=Number(data?.site?.d)||0;
   const streets=statedStreets({site:data?.site,rules:data?.meta?.acs_plot_rules,apartment:data?.meta?.acs_apartment});
@@ -2521,7 +2521,7 @@ document.getElementById('genText').onclick=()=>{
     statusEl.textContent=localGenerationError(error);
     window.dispatchEvent(new CustomEvent('acs:local-generation',{detail:{ok:false,message:statusEl.textContent,code:localFailureCode(error),
       question:error.question===true,missing:error.missing||[],conflicts:error.conflicts||[],
-      unsupported:error.code==='LOCAL_PROGRAM_UNSUPPORTED',proposal:error.proposal||null,designer:error.designer===true}}));
+      unsupported:error.code==='LOCAL_PROGRAM_UNSUPPORTED',proposal:error.proposal||null,answers:error.answers,designer:error.designer===true}}));
   };
   try {
     const candidate=buildLocal(txt,W,D,nF);

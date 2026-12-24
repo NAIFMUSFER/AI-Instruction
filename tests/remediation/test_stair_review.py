@@ -140,7 +140,9 @@ class TheSecondAuditStair(unittest.TestCase):
     def test_a_stair_no_other_storey_continues_stays_a_note(self):
         blocking, notes = L.stair_review(self.model(storeys=1))
         self.assertEqual(blocking, [])
-        self.assertEqual([n["code"] for n in notes], ["STAIR_FIT"])
+        # The same measurement a stair that joins two storeys gets, told and not held.
+        self.assertEqual([(n["code"], n["severity"]) for n in notes], [("STAIR_ROOM_SHORT", "advisory")])
+        self.assertIn("بسطة الدور عند أول الدرج 0.00 م", notes[0]["message"])
 
 
 class TheDrawnStair(unittest.TestCase):
@@ -156,10 +158,14 @@ class TheDrawnStair(unittest.TestCase):
         self.assertEqual(L.stair_review(model)[0], [])
 
     def test_the_comfortable_stair_where_it_leaves_its_floor_landing(self):
-        model = flats([8.0, 9.5, 2.6, 5.0], [door("N", 1.3)])      # ACS's own 2.6 x 5.0 m stair room
-        item = D.drawn_room_stairs(model)[0][2]
-        self.assertEqual(item["risers_total"], STD.comfortable_stair(3.2, "dwelling")[0])
-        self.assertEqual(L.stair_review(model)[0], [])
+        # ACS's own 2.6 x 5.0 m stair room: a villa's comfortable steps; a block of flats'
+        # shared stair takes the common stair's, whose shorter run leaves the full 1.15 m.
+        for kind, row, flight in (("villa", "dwelling", 1.11), ("residential apartments", "general", 1.15)):
+            model = flats([8.0, 9.5, 2.6, 5.0], [door("N", 1.3)], kind=kind)
+            item = D.drawn_room_stairs(model)[0][2]
+            self.assertEqual(item["risers_total"], STD.comfortable_stair(3.2, row)[0], kind)
+            self.assertAlmostEqual(item["flight_width_m"], flight, delta=0.006, msg=kind)
+            self.assertEqual(L.stair_review(model)[0], [])
 
     def test_unstated_flights_are_drawn_narrower_never_below_the_code_width(self):
         # A 4 x 4 m core (3.8 m clear each way): 1.85 m flights and their half landing
@@ -254,8 +260,8 @@ class ACSOwnStairDoors(unittest.TestCase):
         import acs_residential_generation as G
         model = core_pair(stair_door=1.4)
         for room in model["floors"]["level_1"]["rooms"]:   # an opening holds the landing end
-            room["windows"].append({"id": "w", "edge": "W" if room["id"] == "hub" else "E", "offset": 0.4,
-                                    "width": 0.7, "height": 1.0, "sill": 1.0})
+            room["windows"].append({"id": "w", "edge": "W" if room["id"] == "hub" else "E", "offset": 0.5,
+                                    "width": 0.9, "height": 1.0, "sill": 1.0})
         before = copy.deepcopy(model)
         self.assertEqual(G._stair_landing_doors(model, None, None), 0)
         self.assertEqual(model, before)
@@ -284,7 +290,7 @@ class TheFreeDoorStep(unittest.TestCase):
                          [("STAIR_DOOR_ON_FLIGHT", [t, t + "_stairs"]) for t in ("level_1", "level_2")])
         out, notes = land_stair_doors(model, live["requirements"], live["brief"], disclose=False)
         self.assertEqual(model, live["model"], "the version given is never changed")
-        self.assertEqual(notes, ["انتقل باب «الدرج» في " + floor + " 0.5 م على جداره نفسه، ومعه باب «بسطة الدرج» "
+        self.assertEqual(notes, ["انتقل باب «الدرج» في " + floor + " 0.1 م على جداره نفسه، ومعه باب «بسطة الدرج» "
                                  "المقابل، ليفتح على بسطة الدور لا على درجات القلبة. لم يتغير مقاس أي غرفة."
                                  for floor in ("الدور الأول", "الدور الثاني")])
         self.assertEqual(blocking_codes(out, live["brief"], live["requirements"]), held,
@@ -299,21 +305,21 @@ class TheFreeDoorStep(unittest.TestCase):
         self.assertNotIn(notes[0], (out.get("meta") or {}).get("assumptions") or [], "disclose=False writes nothing")
         print("PASS: the owner's live villa: both stair doors slide onto their landing, free, nothing new")
 
-    def test_draft3s_door_has_no_landing_to_slide_to_and_its_size_finding_stays(self):
-        """The 2.8 x 3.8 m clear stair room leaves a 0.16 m floor landing (it needs
-        4.05 m to hold 0.85 m): the upper door, on the 1 m of wall the room shares with
-        the corridor, opens onto the flight wherever it goes. The step says nothing
-        changed; the size finding names the remedy for both."""
+    def test_draft3s_room_stays_short_and_its_upper_door_is_on_the_landing(self):
+        """The 2.8 x 3.8 m clear stair room at a 3.6 m storey needs 4.05 m to hold its
+        floor landing. The code-width flights leave 0.60 m of it (full-width ones left
+        0.16 m, and the upper door opened onto a flight): that door is on the floor
+        landing now, the step has nothing to change and the size finding stays."""
         from acs_residential_generation import land_stair_doors
         draft = self.DRAFT3
         model = copy.deepcopy(draft["model"])
         out, notes = land_stair_doors(model, draft["requirements"], draft["brief"], disclose=False)
         self.assertIs(out, model)
         self.assertEqual(notes, [])
+        self.assertAlmostEqual(D.drawn_room_stairs(model)[0][2]["frame"]["a0"], 0.6, delta=0.005)
         stairs = [c for c in blocking_codes(model, draft["brief"], draft["requirements"]) if c[0].startswith("STAIR_")]
-        self.assertEqual(stairs, [("STAIR_ROOM_SHORT", ["ground", "stairs_ground"]),
-                                  ("STAIR_DOOR_ON_FLIGHT", ["upper", "stairs_upper"])])
-        print("PASS: draft 3: no position on its wall clears the door; nothing changes, the size finding stays")
+        self.assertEqual(stairs, [("STAIR_ROOM_SHORT", ["ground", "stairs_ground"])])
+        print("PASS: draft 3: the size finding stays, and no door opens onto a flight")
 
     def test_a_locked_stair_room_and_the_owners_own_drawing_are_never_changed(self):
         from acs_residential_generation import land_stair_doors

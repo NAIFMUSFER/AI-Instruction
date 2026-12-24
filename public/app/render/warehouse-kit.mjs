@@ -18,23 +18,27 @@ const CARTON = ['#c39a66', '#b98d57', '#cda878', '#b08250', '#d0b083'];
 const CRATE = ['#2f63a8', '#2f63a8', '#6e7780', '#d8a52c', '#3f7d5a'];
 
 function seeded(seed) { let a = seed >>> 0; return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
-function seedOf(text) { let h = 2166136261; for (const ch of String(text)) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
+export function seedOf(text) { let h = 2166136261; for (const ch of String(text)) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
 
-/* Boxes gathered into one mesh, each face laid out in metres (`fit`: one picture to a face). */
-export function boxBatch({ fit = false, metres = 1 } = {}) {
+/* Boxes gathered into one mesh, each face laid out in metres (`fit`: one picture to a face; `world`:
+   by its place in the building, so a pattern runs on from box to box). `unseen`: the direction of a
+   face against a wall, left out. */
+export function boxBatch({ fit = false, metres = 1, world = false } = {}) {
   const pos = [], nrm = [], uv = [], idx = [];
   const FACES = [[0, 1, 2, 1], [0, -1, 2, 1], [1, 1, 0, 2], [1, -1, 0, 2], [2, 1, 0, 1], [2, -1, 0, 1]];
   return {
     get empty() { return !idx.length; },
-    box(cx, cy, cz, w, h, d, turn = null) {
+    box(cx, cy, cz, w, h, d, turn = null, unseen = null) {
       const half = [w / 2, h / 2, d / 2], at = [cx, cy, cz];
       for (const [axis, sign, u, v] of FACES) {
+        if (unseen && unseen[axis] === sign) continue;
         const start = pos.length / 3;
         for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
           const p = [0, 0, 0], n = [0, 0, 0]; p[axis] = sign * half[axis]; p[u] = a * half[u]; p[v] = b * half[v]; n[axis] = sign;
           if (turn) { const q = new THREE.Vector3(...p).applyMatrix4(turn), m = new THREE.Vector3(...n).transformDirection(turn); q.toArray(p); m.toArray(n); }
           pos.push(p[0] + at[0], p[1] + at[1], p[2] + at[2]); nrm.push(...n);
-          uv.push(fit ? (a + 1) / 2 : (a + 1) * half[u] / metres, fit ? (b + 1) / 2 : (b + 1) * half[v] / metres);
+          if (world) uv.push((p[u] + at[u]) / metres, (p[v] + at[v]) / metres);
+          else uv.push(fit ? (a + 1) / 2 : (a + 1) * half[u] / metres, fit ? (b + 1) / 2 : (b + 1) * half[v] / metres);
         }
         const flip = (axis === 1 ? -1 : 1) * (axis === 0 ? -1 : 1) * sign < 0;
         idx.push(...(flip ? [0, 2, 1, 0, 3, 2] : [0, 1, 2, 0, 2, 3]).map(k => start + k));
@@ -233,17 +237,21 @@ export function warehouseKit(building, meshes, { detail = 1, clippingPlanes = nu
     dispose() { for (const g of geometries) g.dispose(); for (const list of levels.values()) for (const mesh of list) if (mesh.isInstancedMesh) mesh.dispose(); for (const m of Object.values(M)) m.dispose(); } };
 }
 
+// The rooms clad like the hall on the street; an office block in front keeps its plaster.
+export const SHED = /storage|bulk|receiv|ship|dispatch|load|dock|inbound|outbound|pack|pick|stag|sort|production|workshop|assembly|hall|cold|freez|chill|charg|cross|warehouse/;
 /* The hall of a warehouse: its largest room under a high ceiling. */
 export function hallOf(building) {
   const type = String(building?.meta?.type || building?.meta?.building_type || '');
   if (!/warehouse|factory|industrial|workshop|hangar|cold/.test(type)) return null;
   const level = (building.levels || []).find(l => l.kind !== 'roof'); if (!level) return null;
   const base = Number.isFinite(level.elevation) ? level.elevation : 0, wall = Number(building.wall_h) || Number(building.floor_height) || 0;
-  let best = null;
+  let best = null; const rooms = [];
   for (const room of building.floors?.[level.template]?.rooms || []) {
     const h = Number(room.wall_h) || wall, [x, z, w, d] = Array.isArray(room.rect) ? room.rect.map(Number) : [];
+    if (w > 0 && d > 0) rooms.push({ x, z, w, d, shed: SHED.test(String(room.role || '')) });
     if (h >= 5 && w * d >= 150 && (!best || w * d > best.w * best.d)) best = { x, z, w, d, base, h, floor: 'F' + (Number.isInteger(level.index) ? level.index : 0), roof: 'F' + (building.levels || []).find(l => l.kind === 'roof')?.index };
   }
+  if (best) best.rooms = rooms;
   return best;
 }
 // The underside of the roof: ribbed sheeting on light purlins, and rows of lamps over the floor.
@@ -278,12 +286,21 @@ function envelope(hall, shell, { plain, put, geometries, M }) {
     const [layer, floor, room, part = ''] = String(mesh.name).split('|'); if (floor !== hall.floor && floor !== hall.roof) continue;
     const [w, h, d] = sizeOf(mesh), [x, y, z] = mesh.position.toArray(), low = y - h / 2, high = y + h / 2;
     if (layer === 'WALL' && mesh.material && !mesh.material.transparent) {
-      const onX = Math.abs(z - hall.z) < .2 || Math.abs(z - hall.z - hall.d) < .2, onZ = Math.abs(x - hall.x) < .2 || Math.abs(x - hall.x - hall.w) < .2;
-      if (!(w > d ? onX : onZ) || Math.min(w, d) > .6 || high - low < .2) continue;
-      const lay = (batch, from, to, extra) => { const a = Math.max(low, from), b = Math.min(high, to); if (b - a > .02) batch.box(x, (a + b) / 2, z, w + (w > d ? 0 : extra), b - a, d + (w > d ? extra : 0)); };
+      const longX = w > d, t = longX ? d : w; if (t > .6 || high - low < .2) continue;
+      // What each face of the wall looks at: the hall and, on a shed's wall, the street wear the sheet; a room keeps its own finish.
+      const edge = r => longX ? (Math.abs(z - r.z) < .2 || Math.abs(z - r.z - r.d) < .2) && x > r.x - .2 && x < r.x + r.w + .2 : (Math.abs(x - r.x) < .2 || Math.abs(x - r.x - r.w) < .2) && z > r.z - .2 && z < r.z + r.d + .2;
+      const owner = edge(hall), shed = owner || hall.rooms.some(r => r.shed && edge(r)); if (!shed) continue;
+      const seen = side => { const a = longX ? x : x + side * (t / 2 + .3), b = longX ? z + side * (t / 2 + .3) : z, on = r => a > r.x && a < r.x + r.w && b > r.z && b < r.z + r.d; return on(hall) ? 'hall' : hall.rooms.some(on) ? null : 'street'; };
+      const faces = [-1, 1].filter(side => floor === hall.roof ? seen(side) === 'street' || owner : seen(side));
+      const lay = (batch, from, to, extra) => { const a = Math.max(low, from), b = Math.min(high, to); if (b - a > .02) for (const side of faces) { const out = side * (t / 2 + extra / 4); batch.box(longX ? x : x + out, (a + b) / 2, longX ? z + out : z, longX ? w : extra / 2, b - a, longX ? extra / 2 : d); } };
       if (floor === hall.roof) { lay(parapet, low, high, skin * 2); continue; }
       lay(dado, low, foot, skin * 2.6); lay(clad, foot, bandLow, skin * 2); lay(band, bandLow, bandHigh, skin * 2); lay(clad, bandHigh, high, skin * 2);
     } else if (layer === 'DOOR' && /^dock\d+_\d+$/.test(part)) docks.push({ room, x, y, z, w, h, d });
+    // A roller or sliding door for a truck or a forklift is ribbed steel, whatever leaf the design names.
+    else if (layer === 'DOOR' && Math.max(w, d) >= 2.4 && h >= 2.4 && Math.min(w, d) < .2) for (const side of [-1, 1]) {
+      const alongX = w > d, out = side * (Math.min(w, d) / 2 + .012);
+      door.box(alongX ? x : x + out, y, alongX ? z + out : z, alongX ? w - .02 : .02, h - .02, alongX ? .02 : d - .02);
+    }
   }
   docks.sort((a, b) => a.z - b.z || a.x - b.x);
   const pos = [], uv = [], nrm = [], idx = [];

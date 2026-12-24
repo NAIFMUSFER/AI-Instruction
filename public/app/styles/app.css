@@ -595,6 +595,8 @@ a:focus,button:focus,input:focus,select:focus,textarea:focus{outline-color:var(-
   button,.ghost,.wbtn,#camBar button{min-width:44px}
   #panelToggle{width:56px;height:56px}
   .lay input[type=checkbox]{width:24px;height:24px}
+  .lay .lay-hit,.lay label.nm{display:inline-flex;align-items:center;min-height:44px}
+  .lay .lay-hit{min-width:44px}
   #left input[type=range]{height:44px}
 }
 
@@ -1404,6 +1406,7 @@ html.acs-landing body > :not(#guestIntro,.acs-skip,script,link){
   display: block; width: 100%; height: auto; border: 1px solid var(--ui-border); border-radius: 16px;
   background: #fff; object-fit: cover;
 }
+.guest-intro-picture picture { display: contents; }
 .guest-intro-picture img { aspect-ratio: 1080 / 1574; background: var(--ui-photo-bg); }
 .guest-intro-plan img { aspect-ratio: 296 / 458; object-fit: contain; }
 .guest-intro-shot figcaption { margin-top: 10px; color: var(--ui-text-2); font-size: 13px; line-height: 1.6; }

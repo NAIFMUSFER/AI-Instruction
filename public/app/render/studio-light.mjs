@@ -62,6 +62,14 @@ export const STUDIO_LIGHT = {
   golden: { warm: 0xffcc94, room: { exposure: 1.02, fill: .08, sun: 5 }, outside: { exposure: .8, fill: .16, sun: 8 } },
 };
 
+// A shadow is read this far off its surface: by the size of one point of the shadow map, which grows
+// with the building. The page's own setting suits a villa; a factory's roof under a low sun shaded
+// itself in rings.
+export const shadowOffset = shadow => {
+  const c = shadow?.camera, n = shadow?.mapSize?.x;
+  return c && n ? Math.min(.15, (c.right - c.left) / n * 1.6) || 0 : 0;
+};
+
 export function createStudioLight({ renderer, scene, camera, sun, building, bounds, indoors, night, canRun, tier: chosen = null }) {
   const tier = realismTier({ software: renderer.acsInitialQuality?.profile === 'SOFTWARE_CONSERVATIVE',
     override: chosen?.name || chosen, maxTextureSize: renderer.capabilities.maxTextureSize, webgl2: renderer.capabilities.isWebGL2 !== false });
@@ -86,17 +94,17 @@ export function createStudioLight({ renderer, scene, camera, sun, building, boun
   // had before comes back after.
   function enter(place) {
     if (at === place) return; leave(); at = place;
-    saved = { environment: scene.environment, exposure: renderer.toneMappingExposure, sun: sun.intensity, tone: sun.color.getHex(), lights: lights.map(l => [l, l.intensity]) };
+    saved = { environment: scene.environment, exposure: renderer.toneMappingExposure, sun: sun.intensity, tone: sun.color.getHex(), off: sun.shadow?.normalBias, lights: lights.map(l => [l, l.intensity]) };
     const golden = GOLDEN.value > 0, light = (golden ? STUDIO_LIGHT.golden : STUDIO_LIGHT)[place], low = golden ? 1 : Math.min(1, Math.max(0, way.y) / .5) * Math.min(1, sun.intensity / 1.4);
     scene.environment = place === 'room' ? sky.indoor(STUDIO_LIGHT.radiance) : sky.environment; renderer.toneMappingExposure = light.exposure;
     sun.intensity = place === 'room' ? light.sun : light.sun * low;   // a low sun is a weak one
-    ours = sun.intensity;
+    ours = sun.intensity; if (sun.shadow) sun.shadow.normalBias = Math.max(saved.off || 0, shadowOffset(sun.shadow));
     sun.color.setHex(golden ? STUDIO_LIGHT.golden.warm : STUDIO_LIGHT.warm);
     for (const [l, value] of saved.lights) l.intensity = value * light.fill;
   }
   function leave() {
     if (!saved) return;
-    scene.environment = saved.environment; renderer.toneMappingExposure = saved.exposure; sun.intensity = saved.sun; sun.color.setHex(saved.tone);
+    scene.environment = saved.environment; renderer.toneMappingExposure = saved.exposure; sun.intensity = saved.sun; sun.color.setHex(saved.tone); if (sun.shadow) sun.shadow.normalBias = saved.off;
     for (const [light, value] of saved.lights) light.intensity = value;
     saved = at = null;
   }
