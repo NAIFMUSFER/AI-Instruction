@@ -92,15 +92,16 @@ class Transport(unittest.TestCase):
                              OA.DESIGN_LIMIT_MICRO_USD)
         self.assertEqual(usage.list_price(OA.MODEL)["output"], 40)
         with self.assertRaises(OA.Unavailable):
-            OD.request("س" * 120000)
+            OD.request("س" * 300000)
 
     def test_every_accepted_brief_leaves_room_for_a_large_building(self):
         # Live 2026-12-24: about 13,700 tokens were left, and a customer's apartment
         # building was cut off twice. 168 rooms, the most saved so far, need 33,000.
         for brief in ("عمارة سكنية من خمسة أدوار", "س" * OD.D.BRIEF_MAX_CHARS):
-            self.assertEqual(OD.request(brief)["max_output_tokens"], 40000)
+            self.assertEqual(OD.request(brief)["max_output_tokens"], OA.DESIGN_OUTPUT_TOKENS)
+        self.assertGreater(OA.DESIGN_OUTPUT_TOKENS, 3 * 33000)
         self.assertGreaterEqual(OD.DW.first_hold_cents(), OA.DESIGN_LIMIT_CENTS, "the hold covers the most it can cost")
-        self.assertLess(OA.DESIGN_TIMEOUT_S, OD.MAX_AGE)
+        self.assertLessEqual(OA.DESIGN_TIMEOUT_S + 300, OD.MAX_AGE, "time left to save and draw")
 
     def test_job_can_only_reduce_the_openai_allowance(self):
         brief = "أريد فيلا من دورين على أرض ٢٠ × ٢٥"

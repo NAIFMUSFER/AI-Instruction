@@ -16,12 +16,13 @@ INPUT_USD_M = 8
 OUTPUT_USD_M = 40
 # What one design may cost here at most. It was USD 0.80, which left about 13,700
 # tokens for the reply: a villa used up to 13,428 of them, and the first apartment
-# building a customer asked for was cut off twice (24 Dec 2026). The largest model
-# saved so far (168 rooms, 95 KB) needs about 33,000.
-DESIGN_LIMIT_MICRO_USD = 2_200_000
+# building a customer asked for was cut off twice (24 Dec 2026). The owner set USD 5
+# that day: it is also a design's first money hold (ACS_DESIGNER_RESERVE_CENTS). Only
+# what a reply uses is paid; the largest model saved so far (168 rooms) needs 33,000.
+DESIGN_LIMIT_MICRO_USD = 5_000_000
 DESIGN_LIMIT_CENTS = DESIGN_LIMIT_MICRO_USD // 10_000
-DESIGN_OUTPUT_TOKENS = 40_000
-DESIGN_TIMEOUT_S = 900   # about 80 tokens a second were measured; this allows 45
+DESIGN_OUTPUT_TOKENS = 110_000   # the model's own maximum is 128,000
+DESIGN_TIMEOUT_S = 1500          # about 80 tokens a second were measured; this allows 73
 
 
 def key():
