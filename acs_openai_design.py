@@ -221,6 +221,13 @@ def _finish(store, row, **values):
     DW.ended(store, row)
 
 
+def _leaving():
+    """This process is being replaced: the paid design is saved first, with no correction. One
+    already asked ends inside the shutdown grace (acs_design_correct.TIMEOUT_S)."""
+    import acs_workspace_http as HOST
+    return HOST.DRAIN["since"] is not None
+
+
 def _correction(store, row, started):
     """(correct, spent): the one correction this design may ask for (acs_design_correct),
     inside what one design may cost and the time its job has. ``spent`` receives its cost
@@ -236,7 +243,7 @@ def _correction(store, row, started):
 
     def ask(building, findings):
         used = row["checkpoint"].get("cost_cents") or 0
-        if time.monotonic() - started + CORRECT.TIMEOUT_S + FINISH_S > MAX_AGE:
+        if time.monotonic() - started + CORRECT.TIMEOUT_S + FINISH_S > MAX_AGE or _leaving():
             return None
         if row["resume_command"].get("openai_max_cents") is not None:
             return None                         # a run held to its own smaller allowance
@@ -264,9 +271,10 @@ def _correction(store, row, started):
             spent["cents"] = reply.micro_usd / 10000
             note.update(stop=reply.stop, cost_cents=spent["cents"], input_tokens=reply.input_tokens,
                         output_tokens=reply.output_tokens)
+        # On the row before the write: a write that fails leaves the next one the whole cost.
+        row.update(provider_calls=2, checkpoint=dict(row["checkpoint"], cost_cents=used + spent["cents"], correction=note))
         try:
-            _update(store, row, provider_calls=2,
-                    checkpoint=dict(row["checkpoint"], cost_cents=used + spent["cents"], correction=note))
+            _update(store, row, provider_calls=2, checkpoint=row["checkpoint"])
         except PlanError:
             pass                                # the hold is settled at the same sum below
         return CORRECT.result(held, reply.text) if reply is not None and reply.stop == "end_turn" else None

@@ -109,6 +109,11 @@ class Gate(unittest.TestCase):
             "a room renamed": rooms({"id": "bedroom_4", "name": "مخزن", "role": "storage"}),
             "a room cut to a strip": rooms({"id": "bedroom_4", "rect": [5.5, 14.25, 3.5, 1.5]}),
             "another plot": {"edit": {"site": {"w": 99}}},
+            "a garden taken off the land": {"edit": dict(FIX["edit"], site={"features": []})},
+            "a lower storey": {"edit": dict(FIX["edit"], floor_height=2.8, wall_h=2.6)},
+            "thinner walls": {"edit": dict(FIX["edit"], wall_t=.1)},
+            "a whole plan that approves itself": dict(copy.deepcopy(LIVABLE), engineer_approved=True),
+            "an approval beside the change": {"edit": dict(FIX["edit"], approval={"by": "x"})},
             "not a change": {"x": 1},
         }.items():
             with self.subTest(name):
@@ -116,12 +121,33 @@ class Gate(unittest.TestCase):
         held, _, _ = CORRECT.request(self.first.model, [], BRIEF)
         self.assertIsNone(CORRECT.result(held, "not json"))
 
+    def test_the_automatic_roof_follows_the_room_that_moved(self):
+        import acs_roof
+        plain = cut_off()
+        plain["levels"] = [v for v in plain["levels"] if v.get("kind") != "roof"]
+        plain["floors"].pop("roof", None)
+        self.ws = PlanWorkspace(existing_geometry_verifier)
+        first = self.ws.propose(acs_roof.with_default_roof(plain)[0], brief=BRIEF, requirements=[], expected_head=None, note="تصميم")
+        self.first, self.report, self.blocking = S.review_gate(self.ws, first, [], BRIEF, "تصميم", repair=True)
+        cover = lambda model: room(model, "roof_bedroom_4", "roof")["rect"]
+        self.assertEqual(cover(self.first.model), [5.5, 14.25, 2.5, 4.75])
+        revision, _, _ = self.gate(self.reply(FIX))
+        self.assertEqual(cover(revision.model), [5.5, 14.25, 3.5, 4.75], "no strip of the bedroom is left open to the sky")
+        self.assertFalse(any("سطح" in r["text"] for r in SH.view_rows(revision.model)), "the roof is ACS's own, not a correction")
+
+    def test_a_room_whose_size_the_owner_stated_keeps_it(self):
+        with patch.object(SH, "_stated_rooms", return_value={("upper", "bedroom_4")}):
+            self.stands(self.reply(FIX))
+        with patch.object(SH, "_stated_rooms", return_value={("upper", "bedroom_3")}):
+            self.assertNotEqual(self.gate(self.reply(FIX))[0].id, self.first.id, "the room beside it may be corrected")
+
     def test_only_what_a_new_plan_can_settle_is_sent(self):
         his = [{"code": "PROGRAM_NOT_CONFIRMED", "requirement_id": None},
                {"code": "REQUIREMENT_MISMATCH", "requirement_id": "r1", "message": "طلبت خمس غرف، وفي التصميم أربع."},
                {"code": "ROOM_WITHOUT_WINDOW", "message": "غرفة بلا نافذة", "accept": "no_window"}]
+        land = [{"code": code, "message": "على الأرض"} for code in ("SITE_ITEM_OVERLAP", "GATE_OVERLAP", "PLOT_PARKING_SHORTFALL")]
         walls = {"code": "ROOM_OVERLAP", "path": ["upper", "bedroom_3", "bedroom_4"]}
-        with patch.object(S, "blocking_issues", return_value=his + [walls]):
+        with patch.object(S, "blocking_issues", return_value=his + land + [walls]):
             [only] = S.correctable(self.first, self.report)
         self.assertEqual(only["message"], S.GEOMETRY_MESSAGES["ROOM_OVERLAP"] + " (upper، bedroom_3، bedroom_4)")
 
@@ -167,7 +193,7 @@ class Paid(unittest.TestCase):
 
     def test_a_cut_reply_is_paid_and_not_used(self):
         out, cents, _ = self.ask(OA.Result("", 20_000, CORRECT.OUTPUT_TOKENS, "max_tokens"))
-        self.assertEqual((out, cents), (None, 112.0))
+        self.assertEqual((out, cents), (None, (20_000 * OA.INPUT_USD_M + CORRECT.OUTPUT_TOKENS * OA.OUTPUT_USD_M) / 10000))
 
     def test_it_never_passes_the_designs_limit_or_the_jobs_time(self):
         self.row["checkpoint"]["cost_cents"] = OA.DESIGN_LIMIT_CENTS - 60
@@ -183,6 +209,21 @@ class Paid(unittest.TestCase):
         self.assertFalse(self.ask(OA.Result("{}", 1, 1, "end_turn"), started=late)[2].called)
         self.row["resume_command"]["openai_max_cents"] = 80
         self.assertFalse(self.ask(OA.Result("{}", 1, 1, "end_turn"))[2].called)
+
+    def test_a_server_being_replaced_saves_the_design_first(self):
+        import acs_workspace_http as HOST
+        self.addCleanup(HOST.reset_drain)
+        HOST.begin_drain("test")
+        self.assertFalse(self.ask(OA.Result("{}", 1, 1, "end_turn"))[2].called)
+        # One already asked ends, with its saving, inside what a shutdown waits for.
+        self.assertLessEqual(CORRECT.TIMEOUT_S + 30, HOST.SHUTDOWN_GRACE_S)
+
+    def test_a_cost_that_could_not_be_written_is_in_the_next_write(self):
+        self.store._request.side_effect = PlanError("STORE_UNAVAILABLE", "x")
+        with patch.object(OD.time, "sleep"):
+            out, cents, _ = self.ask(OA.Result(json.dumps(FIX), 20_000, 3_000, "end_turn"))
+        self.assertTrue(out)
+        self.assertEqual((cents, self.row["checkpoint"]["cost_cents"], self.row["provider_calls"]), (28.0, 78.0, 2))
 
     def test_the_hold_is_settled_once_at_the_whole_sum(self):
         body = json.dumps({"program": {}, "building": LIVABLE, "report": "مقترح"})

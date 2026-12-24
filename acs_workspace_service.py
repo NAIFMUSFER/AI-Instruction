@@ -1715,13 +1715,14 @@ def _plain_finding(text, model):
 def correctable(revision, report):
     """What stops approval of ``revision`` and moving walls or doors can settle, as the
     review words it, each with its room (acs_design_correct). Left out: what the owner
-    settles himself (his program, a size he may take as designed), and a stated count
-    the design misses, which would need a room added."""
+    settles himself (his program, a size he may take as designed), a stated count the
+    design misses, which would need a room added, and what stands on the land."""
     out = []
     for issue in blocking_issues(revision.model, report):
         code = str(issue.get("code") or "")[:80]
         words = str(issue.get("message") or GEOMETRY_MESSAGES.get(code) or "").strip()
-        if not words or issue.get("requirement_id") or isinstance(issue.get("accept"), str):
+        if not words or issue.get("requirement_id") or isinstance(issue.get("accept"), str) \
+                or code.startswith(("SITE_", "GATE_", "PLOT_PARKING")):
             continue
         path = issue.get("path")
         if not issue.get("message") and isinstance(path, list):     # [template, room, the other room]
@@ -1856,16 +1857,24 @@ def correction_gate(ws, revision, report, blocking, requirements, brief, note, c
     """One paid correction of a new design that still blocks after the free repairs
     (acs_design_correct). ``correct(model, findings)`` gives the changed plan, or None.
     It is reviewed like any other and kept only when it blocks on fewer findings and on
-    none it did not; else the design stands. Returns what review_gate returns."""
+    none it did not, and changes nothing the owner stated (as the free repairs are held to,
+    acs_self_heal._held_reasons); else the design stands. Returns what review_gate returns."""
     import acs_design_correct as CORRECT
     import acs_self_heal as SH
+    from acs_plan_bridge import _reject_provider_authority_changes
     findings = correctable(revision, report)
     model = correct(revision.model, findings) if findings else None
     if model is None:
         return revision, report, blocking
     first = ws.withdraw(revision.id)
     try:
-        model = SH.record(CORRECT.STEP, revision.model, model)
+        before, stated = revision.model, requirements if isinstance(requirements, list) else []
+        _reject_provider_authority_changes(before, model)
+        if SH._held_reasons(before, model, stated, brief, SH._stated_rooms(before, stated, brief))[0]:
+            raise PlanError("CORRECTION_CHANGES_REQUEST", "غيّر التصحيح ما ذكره المالك في وصفه")
+        model = SH.record(CORRECT.STEP, before, model)
+        # The automatic roof follows the rooms it covers, as after a written edit.
+        model = carry_roof_for_admission(before, model)
         trial = ws.propose(model, brief=brief, requirements=requirements, expected_head=first.parent_id, note=note)
         if _admissible(ws, trial):
             trial, after, left = review_gate(ws, trial, requirements, brief, note, locked=locked, repair=True)
