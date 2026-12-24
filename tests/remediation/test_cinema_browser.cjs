@@ -56,6 +56,13 @@ const look=page=>page.evaluate(()=>window.__cinemaState());
   const box=await halt.boundingBox();
   assert.ok(box.height>=44&&box.x>=0&&box.x+box.width<=size.viewport.width&&box.y+box.height<=size.viewport.height,`${size.name}: ${JSON.stringify(box)}`);
   assert.equal((await halt.innerText()).trim(),'إيقاف العرض');
+  // in the street, in every room (the line of room names stands under the building there) and from above, nothing covers it
+  const stops=await page.evaluate(async()=>{const out=[];for(let k=0;k<window.ACS.cinema.inspect().shots.length;k++){window.ACS.cinema.show(k,.5);await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+   const h=document.getElementById('guestCinemaStop'),r=h.getBoundingClientRect(),line=document.getElementById('guestTour');
+   out.push({k,mode:window.ACS.guestViewState().mode,line:!!line?.getClientRects().length,free:[[.1,.5],[.5,.15],[.5,.5],[.5,.85],[.9,.5]].every(([x,y])=>document.elementFromPoint(r.x+r.width*x,r.y+r.height*y)===h)});}return out;});
+  assert.ok(stops.some(s=>s.mode==='interior'&&s.line)&&stops.every(s=>s.free),`${size.name}: «إيقاف العرض» is never covered: ${JSON.stringify(stops)}`);
+  await page.evaluate(()=>window.ACS.cinema.show(1,.5));
+  assert.equal((await look(page)).mode,'interior');
   await G.press(page,size,'#guestCinemaStop');
   assert.equal((await look(page)).active,false,`${size.name}: «إيقاف العرض» ends it`);assert.equal(await halt.isVisible(),false);
   await page.evaluate(()=>window.ACS.guestView('exterior'));
