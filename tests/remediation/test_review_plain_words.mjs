@@ -190,5 +190,12 @@ await check('live 2026-12-07: a use is one row whatever its spelling, and a flat
   assert.ok(w.rows('cwMetrics').some(r=>r[0]==='عدد الفراغات حسب الاستخدام'&&/toilet|دورة مياه/.test(r[1])),'the engineer keeps the scorecard as measured');
 });
 
+await check('the record says so when a short AI request corrected the design',()=>{
+  const free=repairRecord.repairsLead([{status:'applied'}]),asked=repairRecord.repairsLead([{status:'applied'},{status:'applied',asked:true}]);
+  assert.ok(free.startsWith('بلا ذكاء اصطناعي ولا تكلفة. ما صُحّح'),free);
+  assert.ok(asked.startsWith('بلا تكلفة عليك. منها ما صُحّح بطلب قصير للذكاء الاصطناعي قبل حفظ التصميم. ما صُحّح'),asked);
+  assert.ok(!asked.includes('بلا ذكاء اصطناعي'),asked);
+});
+
 console.log(`REVIEW PLAIN WORDS: ${passed} passed, ${failed.length} failed`);
 if(failed.length){console.log('FAILED: '+failed.join(' | '));process.exitCode=1;}

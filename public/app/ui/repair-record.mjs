@@ -1,4 +1,4 @@
-// FB-35 (D1-65): the free repairs of this version, beside its review, in plain Arabic:
+// FB-35 (D1-65): the repairs of this version, beside its review, in plain Arabic:
 // made, waiting for the owner's yes, or not possible. Each row says the room in the
 // plan's own words, its storey, its size or place before and after, and the rule that
 // asked for the repair (the server's acs_self_heal.view_rows; nothing here names a room
@@ -9,6 +9,7 @@
 export const REPAIRS_TITLE='تصحيحات ACS المجانية في هذه النسخة';
 // The lead says only what the rows shown are: made, waiting for him, or not possible.
 export const REPAIRS_LEAD={base:'بلا ذكاء اصطناعي ولا تكلفة.',
+  asked:'بلا تكلفة عليك. منها ما صُحّح بطلب قصير للذكاء الاصطناعي قبل حفظ التصميم.',
   applied:'ما صُحّح أبقته المراجعة لأنه أنقص ملاحظاتها ولم يُضف غيرها.',
   proposed:'ما ينتظر موافقتك لا يُطبَّق إلا إذا وافقت عليه.',
   not_possible:'ما لم يُصحَّح بقيت ملاحظته في المراجعة، وسببه مكتوب معه.'};
@@ -21,8 +22,8 @@ export const REPAIR_STALE='وافق على التصحيح في آخر نسخة،
 const text=v=>typeof v==='string'?v.trim():'';
 
 export function repairsLead(rows){
-  const seen=new Set((Array.isArray(rows)?rows:[]).map(r=>r?.status));
-  return [REPAIRS_LEAD.base,...['applied','proposed','not_possible'].filter(s=>seen.has(s)).map(s=>REPAIRS_LEAD[s])].join(' ');
+  const list=Array.isArray(rows)?rows:[],seen=new Set(list.map(r=>r?.status));
+  return [list.some(r=>r?.asked===true)?REPAIRS_LEAD.asked:REPAIRS_LEAD.base,...['applied','proposed','not_possible'].filter(s=>seen.has(s)).map(s=>REPAIRS_LEAD[s])].join(' ');
 }
 
 // One row's lines: its state and sentence, then before, after, the rule and why it waits.

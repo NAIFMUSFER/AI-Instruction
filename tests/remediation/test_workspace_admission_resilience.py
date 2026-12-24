@@ -35,6 +35,11 @@ class Admission(Harness):
     async def drain(self):
         await asyncio.gather(*list(getattr(H, "ADMISSIONS", ())), return_exceptions=True)
         await asyncio.gather(*list(self.middleware.tasks))
+        # The project is let go by a callback of the finished task, a turn or two later.
+        for _ in range(200):
+            if not H.ACTIVE_PROJECTS and not H.ADMITTING:
+                break
+            await asyncio.sleep(.01)
         self.assertEqual((H.ACTIVE_PROJECTS, H.ADMITTING), ({}, {}))
 
     def money(self):

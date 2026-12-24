@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 
 import acs_openai as OA
 import acs_agent_designer as D
+import acs_design_correct as CORRECT
 import acs_designer_workspace as DW
 from acs_plan_review import PlanError
 
@@ -27,6 +28,7 @@ _SLOTS = threading.BoundedSemaphore(3)
 _PLOT = threading.Lock()
 SESSION_PREFIX = "oai_"
 MAX_AGE = 30 * 60
+FINISH_S = 4 * 60           # what saving and drawing a design may still need after its last request
 
 _TASK = """
 This text-only runtime returns a single compact JSON object, no tools, code or Markdown.
@@ -219,9 +221,63 @@ def _finish(store, row, **values):
     DW.ended(store, row)
 
 
+def _correction(store, row, started):
+    """(correct, spent): the one correction this design may ask for (acs_design_correct),
+    inside what one design may cost and the time its job has. ``spent`` receives its cost
+    in cents. Any refusal, cut or unreadable reply leaves the design as it was."""
+    spent = {"cents": 0}
+
+    def correct(building, findings):
+        try:
+            return ask(building, findings)
+        except Exception as exc:                # the design itself is sound: it is saved as it is
+            DW._warn("openai_design_correction_failed", request_id=row["id"], cause=type(exc).__name__)
+            return None
+
+    def ask(building, findings):
+        used = row["checkpoint"].get("cost_cents") or 0
+        if time.monotonic() - started + CORRECT.TIMEOUT_S + FINISH_S > MAX_AGE:
+            return None
+        if row["resume_command"].get("openai_max_cents") is not None:
+            return None                         # a run held to its own smaller allowance
+        held, rules, prompt = CORRECT.request(building, findings, row["resume_command"].get("brief"))
+        try:
+            body = OA.payload(rules, prompt, CORRECT.OUTPUT_TOKENS, design=True)
+        except OA.Unavailable:
+            return None
+        given = (len(OA.encode(body)) + 2048) * OA.INPUT_USD_M
+        left = int((OA.DESIGN_LIMIT_MICRO_USD - used * 10000 - given) // OA.OUTPUT_USD_M)
+        if left < CORRECT.LEAST_OUTPUT:
+            return None
+        body["max_output_tokens"] = min(body["max_output_tokens"], left)
+        note = {"findings": len(findings)}
+        try:
+            reply = OA.respond(body, CORRECT.TIMEOUT_S)
+        except OA.Unavailable:
+            return None                         # refused before it started: nothing to pay
+        except OA.Interrupted:
+            # Its outcome is unknown, so it is counted at the most it may have cost.
+            spent["cents"] = (given + body["max_output_tokens"] * OA.OUTPUT_USD_M) / 10000
+            note.update(stop="unknown", cost_cents=spent["cents"])
+            reply = None
+        else:
+            spent["cents"] = reply.micro_usd / 10000
+            note.update(stop=reply.stop, cost_cents=spent["cents"], input_tokens=reply.input_tokens,
+                        output_tokens=reply.output_tokens)
+        try:
+            _update(store, row, provider_calls=2,
+                    checkpoint=dict(row["checkpoint"], cost_cents=used + spent["cents"], correction=note))
+        except PlanError:
+            pass                                # the hold is settled at the same sum below
+        return CORRECT.result(held, reply.text) if reply is not None and reply.stop == "end_turn" else None
+
+    return correct, spent
+
+
 def _run(store, row, body, references):
     cost = None
     hold_transferred_or_settled = False
+    started = time.monotonic()
     try:
         try:
             result = OA.respond(body, OA.DESIGN_TIMEOUT_S)
@@ -243,16 +299,22 @@ def _run(store, row, body, references):
         cp = dict(row["checkpoint"], input_tokens=result.input_tokens, output_tokens=result.output_tokens,
                   cost_cents=cost, stop=result.stop)
         _update(store, row, checkpoint=cp, phase="REVIEW", provider_calls=1)
-        # All subsequent rendering is local. Even if this process dies the
-        # account's hold should already reflect just the measured text call.
-        DW._settle(store, DW._hold(row["id"]), cost)
-        hold_transferred_or_settled = True
         if result.stop == "max_tokens":
             DW.reply_cut_alert()
             raise DW._refuse(DW.REPLY_CUT)
         if result.stop != "end_turn":
             raise DW._refuse("DESIGNER_OUTPUT_INVALID")
-        deliver(store, row, result.text)
+        correct, spent = _correction(store, row, started)
+
+        def admitted():
+            # All that follows is local: the account's hold becomes what the design
+            # cost, its correction included, before the drawings are made. A process
+            # that dies before this keeps the whole hold, never less than was paid.
+            nonlocal cost, hold_transferred_or_settled
+            cost += spent["cents"]
+            DW._settle(store, DW._hold(row["id"]), cost)
+            hold_transferred_or_settled = True
+        deliver(store, row, result.text, correct, admitted)
     except Exception as err:
         code = err.code if isinstance(err, PlanError) else "DESIGNER_FAILED"
         if isinstance(err, OA.Interrupted):
@@ -311,7 +373,9 @@ def _keep(store, row, files):
     _write(store, row, DW.MANIFEST, manifest, "application/json")
 
 
-def deliver(store, row, text):
+def deliver(store, row, text, correct=None, admitted=None):
+    """Save the design and prepare its files. ``correct``: its one correction, asked for
+    only when the review blocks it. ``admitted`` is called once no more will be paid."""
     project, actor = row["project_id"], row["created_by"]
     try:
         obj = json.loads(text)
@@ -323,7 +387,11 @@ def deliver(store, row, text):
         raise DW._refuse("DESIGNER_OUTPUT_INVALID") from None
     DW._life_safety_notes(building)
     try:
-        revision = DW.admit(store, project, actor, row, building)
+        try:
+            revision = DW.admit(store, project, actor, row, building, **({"correct": correct} if correct else {}))
+        finally:
+            if admitted is not None:
+                admitted()
     except PlanError as exc:
         if exc.code != "STORE_UNAVAILABLE":
             raise

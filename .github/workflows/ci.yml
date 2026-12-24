@@ -190,6 +190,7 @@ jobs:
                    tests/remediation/test_fb35_self_healing.py \
                    tests/remediation/test_villa_basement_review.py \
                    tests/remediation/test_street_rooms.py \
+                   tests/remediation/test_design_correction.py \
                    tests/remediation/test_arabic_counts.py \
                    tests/remediation/test_drawn_stairs_and_exits.py \
                    tests/remediation/test_dwelling_zoning.py \

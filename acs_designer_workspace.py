@@ -1494,8 +1494,9 @@ def compact_bytes(building):
         raise _refuse("DESIGNER_OUTPUT_INVALID") from None
 
 
-def admit(store, project_id, actor_id, row, building):
-    """Save the design as a revision on the head the owner started from."""
+def admit(store, project_id, actor_id, row, building, correct=None):
+    """Save the design as a revision on the head the owner started from. ``correct``: one
+    paid correction of what still blocks it (acs_workspace_service.correction_gate)."""
     import acs_workspace_service as SERVICE
     command = row.get("resume_command") or {}
     ws = SERVICE.workspace(store, project_id, actor_id)
@@ -1531,7 +1532,9 @@ def admit(store, project_id, actor_id, row, building):
     try:
         return SERVICE._admit_generated(store, project_id, actor_id, admitted, building, ws, source_receipt=None,
                                         on_progress=None, note=NOTE + SERVICE.adoption_marker(row["id"]),
-                                        fresh_defaults=False, gate={})
+                                        fresh_defaults=False, gate={},
+                                        **({"correct": correct} if correct is not None
+                                           and command.get("source_id") is None else {}))
     except PlanError as exc:
         if exc.code != "STALE_REVISION":
             raise
