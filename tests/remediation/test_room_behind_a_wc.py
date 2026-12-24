@@ -71,8 +71,12 @@ class ABathroomIsNoPassage(unittest.TestCase):
         found = A.issues(model, dwelling=single(model))
         self.assertEqual([(i["room_ref"], i.get("via_wet")) for i in found], [(["ground", "kitchen"], True)])
         self.assertIn("لا يلامس ممرًا أو صالة، فانقله حتى يلامس أحدها ثم افتحه عليه بباب", found[0]["message"])
-        # As drawn live (no door into the WC): cut off, as the review said before.
+        # As drawn live (no door into the WC): the kitchen is cut off. The driver's room behind
+        # it has a west door onto the yard, so he enters there (2026-12-24); without it, it is cut off too.
         model = villa()
+        self.assertEqual([i["room_ref"][1] for i in A.issues(model, dwelling=single(model))], ["kitchen"])
+        driver = room(model, "ground", "driver_room")
+        driver["doors"] = [d for d in driver["doors"] if d["edge"] != "W"]
         self.assertEqual(sorted(i["room_ref"][1] for i in A.issues(model, dwelling=single(model))),
                          ["driver_bathroom", "driver_room", "kitchen"])
         print("PASS: a kitchen entered only through the guest WC is not reached")
