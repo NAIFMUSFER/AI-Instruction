@@ -140,6 +140,11 @@ console.log('PASS plants: real leaves, inside their place, as tall as asked');
   // a name that also says a bathroom, a WC or the way through keeps what it says
   for(const[role,name,want]of[['bathroom','حمام (مغاسل ومرحاض)','bathroom'],['bathroom','مغاسل ودورة مياه الضيوف','wc_room'],['bathroom','حمام رئيسي','bathroom'],
     ['bathroom','الحمام الرئيسي (مغسلتان ودش)','bathroom'],['corridor','ممر المغاسل','corridor'],['lobby','مدخل المجلس والمغاسل','lobby'],['bathroom','مغسلة الملابس','laundry']])assert.equal(kind(role,name),want,`${role} «${name}»`);
+  // a loose role gives way to a name that says which room it is
+  for(const[role,name,want]of[['storage','غرفة ملابس رئيسية','dressing'],['storage','مخزن ملابس','storage'],['storage','غرفة غسيل','laundry'],['storage','خزانة المدخل','storage'],
+    ['storage','خزان المياه والمضخات',null],['staff','دورة مياه 2','wc_room'],['staff','المصلى','prayer'],['living','غرفة الطعام','dining'],['living','مجلس','majlis'],
+    ['living','مجلس العائلة','living'],['bedroom','غرفة الخادمة','single_bedroom'],['bedroom','غرفة نوم 2','bedroom'],['garage','منحدر السيارات',null],['garage','مواقف السيارات','parking']])
+    assert.equal(kind(role,name),want,`${role} «${name}»`);
   const m=villaSample(),seen={washroom:0,wc_room:0};
   for(const room of roomsOfModel(m)){
     const r=stageRoom(room,{buildingType:m.meta.type}),has=k=>r.items.filter(i=>i.kind===k).length;

@@ -11,6 +11,9 @@ async function run(){
  try{
   for(const size of L.SIZES){
    const {context,backend}=await L.guestContext(browser,size,ORIGIN);
+   // Drawn by software, the lit and furnished building takes seconds a frame on CI: starting the walk
+   // passed the usual 30 s there (24 December). Nothing here measures speed.
+   context.setDefaultTimeout(90000);
    const {page,errors}=await L.openGuest(context,ORIGIN);
    await L.showResidential(page);   // the residential building's rooms and storeys
    await L.press(page,size,'#guestViewToggle');

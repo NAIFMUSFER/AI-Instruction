@@ -143,6 +143,17 @@ const PUBLIC_NAME=/دورات\s*مياه|دور[ةه]\s*مياه\s*(ال)?(رج�
 const BASINS=/مغاسل|مغسل[ةه]|\b(wash\s?basins?|basins?|hand\s?wash)\b/i,BASINS_FIRST=/^\s*(ركن\s+)?(ال)?(مغاسل|مغسل[ةه])/;
 const WITH_WC=/حمام|دور(ة|ه|ات)\s*(ال)?مياه|مرحاض|مراحيض|\b(bath|toilet|wc|shower)/i,CLOTHES=/مغسل[ةه]\s*(ال)?ملابس/;
 
+// A loose role with a name that says which room it is (the names of the site's own designs,
+// 24 December): a dressing room kept as «storage», the maid's room as «bedroom», a ramp as
+// «garage». null: left as the model drew it, a tank and its pumps have no shelves.
+const SAID={
+  storage:[[/غسيل|laundry/i,'laundry'],[/^(?!.*(مخزن|مستودع)).*(ملابس|dressing)/i,'dressing'],[/خزان(?![ةه\u0627])|مضخ|كهرباء|عدادات|اتصالات|نفايات|\b(tank|pumps?|electrical|meters?|waste)\b/i,null]],
+  staff:[[/دور[ةه]\s*مياه|دورات\s*مياه|\b(wc|toilets?)\b/i,'wc_room'],[/مصل[ىي]|prayer/i,'prayer']],
+  living:[[/^\s*(غرف[ةه]\s+)?(ال)?(طعام|سفر[ةه]|مقلط)|^\s*dining/i,'dining'],[/^\s*(ال)?مجلس(?!\s*(ال)?عائل)|^\s*majlis/i,'majlis']],
+  bedroom:[[/خادم|سائق|حارس|عامل[ةه]|مربي[ةه]|maid|driver|guard|nanny/i,'single_bedroom']],
+  parking:[[/ممر|منحدر|\b(ramp|aisle|walkway)\b/i,null]],
+};
+
 // The kind of a space, or null when it must stay as the model drew it.
 export function spaceKind(room,buildingType=''){
   // a room drawn without a name (the warehouse example's offices) is read by its id: «meeting_room»
@@ -158,6 +169,7 @@ export function spaceKind(room,buildingType=''){
   if(kind==='reception'&&DWELLING.test(type))kind='majlis';
   if(!WITH_WC.test(name)&&!PUBLIC_TOILET.test(role)&&(kind==='bathroom'?BASINS:BASINS_FIRST).test(name)
     &&(['bathroom','corridor','lobby','entrance'].includes(kind)||!Object.hasOwn(ROLE_KIND,role)))kind=CLOTHES.test(name)?'laundry':'washroom';
+  const said=(SAID[kind]||[]).find(([re])=>re.test(name));if(said){if(!said[1])return null;kind=said[1];}
   if(kind==='bathroom'){
     const area=(+room?.w||0)*(+room?.d||0);
     if((PUBLIC_TOILET.test(role)||PUBLIC_NAME.test(name))&&area>=7.5)kind='public_toilet';
