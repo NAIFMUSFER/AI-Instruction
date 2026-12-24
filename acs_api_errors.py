@@ -186,6 +186,40 @@ RESPONSE_SEMANTICS = (RESP_OK, RESP_TRUNCATED, RESP_NO_VISIBLE_OUTPUT,
 CEILING_CODES = frozenset({ACS_UPSTREAM_TRUNCATED, ACS_UPSTREAM_NO_VISIBLE_OUTPUT})
 
 
+# A flat's name by the side it lies on: the names of the visitor's plan sheet
+# (public/app/ui/guest-floor-plan.mjs unitName), so the review says the same.
+_SIDE_UNITS = {'N': 'الشقة الشمالية', 'E': 'الشقة الشرقية', 'S': 'الشقة الجنوبية', 'W': 'الشقة الغربية'}
+_WORD_UNITS = {'north': 'N', 'east': 'E', 'south': 'S', 'west': 'W'}
+
+
+def unit_names(building):
+    """{unit_id: name} the plan itself gives its flats (meta.acs_apartment of the free
+    generator): the side each lies on, else the label it wrote. A plan turned to another
+    street keeps the ids west and east, so its own names are read before the words."""
+    meta = building.get('meta') if isinstance(building, dict) else None
+    own = meta.get('acs_apartment') if isinstance(meta, dict) else None
+    own = own if isinstance(own, dict) else {}
+    edges, labels = (own.get(k) if isinstance(own.get(k), dict) else {} for k in ('unit_edges', 'unit_labels'))
+    names = {str(u): v.strip() for u, v in labels.items() if isinstance(v, str) and v.strip() and len(v) <= 80}
+    names.update({str(u): _SIDE_UNITS[e] for u, e in edges.items() if isinstance(e, str) and e in _SIDE_UNITS})
+    return names
+
+
+def unit_ar(unit, names=None):
+    """The plan's own name of the flat (unit_names); «الشقة 1» for apartment_1, flat-1, unit_01
+    or u1; «الشقة الغربية» for west; «مسكن المالك» for the owner's dwelling of a villa with
+    rental flats (B10: acs_plot_rules asks for unit_id "owner")."""
+    unit = str(unit)
+    if (names or {}).get(unit):
+        return names[unit]
+    match = re.fullmatch(r'(?:apartment|flat|unit|u)[_-]?0*(\d+)', unit)
+    if match:
+        return 'الشقة ' + match.group(1)
+    if unit in _WORD_UNITS:
+        return _SIDE_UNITS[_WORD_UNITS[unit]]
+    return 'مسكن المالك' if unit in ('owner', 'villa') else 'الشقة «%s»' % unit
+
+
 def classify_response(stop_reason, visible_chars, text_blocks=0,
                       nontext_blocks=0):
     """دلالة ردٍّ وصل فعلاً → (الدلالة، رمز الخطأ أو None). دالّة خالصة.
