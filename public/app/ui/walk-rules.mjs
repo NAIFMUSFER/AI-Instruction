@@ -11,6 +11,33 @@
    first. Imported by both routes (tools/frontend_local.txt and tools/frontend_viewer.txt). */
 export const WALK_SPEED = 1.6;
 
+/* A key let go reaches a busy page late: a frame drawn meanwhile has already walked on as if the
+   key were still down (CI 2026-12-24: a press of 0.7 s at 1 m/s walked 2.47 m on a slow device).
+   walkTrail keeps the last steps with the time each began. When a release comes more than
+   WALK_LATE_MS behind the walk's clock, back(at,clock,id) puts the walker where it was when the
+   key went up and gives the clock's time there; the walk then goes on from that moment. The
+   caller says what a step changes: save() reads it, restore(state,id) puts it back. */
+export const WALK_LATE_MS = 250;
+
+export function walkTrail(save, restore) {
+  const steps = [];
+  return {
+    mark(at) {
+      while (steps.length && at - steps[0][0] > 4000) steps.shift();
+      steps.push([at, save()]);
+    },
+    back(at, clock, id) {
+      let k = steps.length - 1;
+      while (k >= 0 && steps[k][0] > at) k--;
+      if (!(clock - at > WALK_LATE_MS) || k < 0) return clock;
+      const [time, state] = steps[k];
+      restore(state, id); steps.length = k;
+      return time;
+    },
+    clear() { steps.length = 0; },
+  };
+}
+
 export const WALK_ESCAPE_HOLDERS = 'dialog[open],#guestRoomCard:not([hidden]),.cw-room-card:not([hidden])';
 
 export function walkEscape(event, doc = globalThis.document) {

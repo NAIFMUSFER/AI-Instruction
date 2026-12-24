@@ -18,7 +18,7 @@ import {createTapTracker} from './tap-gesture.mjs';
 // Owner 2026-12-10: the model's tools under the model itself (layers, section, measure, sun,
 // notes, text, the model file), not on a second page with a second copy of the model.
 import {attachModelTools,designerLayer} from './model-tools.mjs';
-import {WALK_SPEED,walkEscape,walkHeading,walkEndHeading,WALK_END_VIEW,viewLight,interiorTop} from './walk-rules.mjs';
+import {WALK_SPEED,walkEscape,walkHeading,walkEndHeading,walkTrail,WALK_END_VIEW,viewLight,interiorTop} from './walk-rules.mjs';
 import {clearRoomSize,roomCardLines} from '../core/room-dimensions.mjs';
 // Round 5: the sheets' north («ش» and its arrow) in the corner of every view from above.
 import {createNorthMarker,planNorthDeg} from '../render/north-marker.mjs';
@@ -650,6 +650,9 @@ function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,spe
   // that went down while the page was busy started at its own time, and the first frame also
   // walked the time the page could show nothing (a 0.7 s press lurched 2.37 m in the visitor
   // walk on CI). A press the page sees only after it was let go walks the time it was held.
+  // A release that comes after a frame walked past it takes the walker back there (walkTrail).
+  const past=walkTrail(()=>[feet.toArray(),support,vx,vz,turn,yaw],([at,floor,x,z,spin,look],id)=>{
+    feet.fromArray(at);support=floor;vx=x;vz=z;turn=spin;if(/^(pad|Arrow[LR]|Key[QE])/.test(id))yaw=look;});
   const eventTime=event=>{const now=performance.now(),at=event?.timeStamp;return at>0&&at<=now&&now-at<10000?at:now;};
   function wake(at=performance.now()){if(!frame){last=at;frame=requestAnimationFrame(tick);}}
   function press(id,event){const seen=performance.now();presses.set(id,{at:eventTime(event),seen});if(frame)advance(seen);wake(seen);}
@@ -659,14 +662,15 @@ function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,spe
   // first walks the time it was held.
   // A move is at most WALK_STEP_M long, so a walker meets every riser of a stair.
   function advance(now){
-    const raw=Math.max(.001,(now-last)/1000),elapsed=Math.min(2,raw);last=Math.max(last,now);longest=Math.max(longest,raw);
+    let at=last;const raw=Math.max(.001,(now-last)/1000),elapsed=Math.min(2,raw);last=Math.max(last,now);longest=Math.max(longest,raw);
     let total=elapsed;const longestStep=Math.min(1/30,WALK_STEP_M/(speed*2.2));
-    while(total>1e-6){const dt=Math.min(total,longestStep);total-=dt;step(dt);}
+    while(total>1e-6){const dt=Math.min(total,longestStep);total-=dt;past.mark(at);step(dt);at=last-total*1000;}
     return feet.y!==support;
   }
   function catchUp(event,id){
     const held=presses.get(id),at=eventTime(event);presses.delete(id);
     if(!frame||!(keys.size||stick.on))return;
+    if(!presses.size)last=past.back(Math.max(at,held?.seen??0),last,id);
     // Let go before the page saw it go down, nothing walked since: the time it was held, now.
     if(held&&last===held.seen&&at<held.seen){const now=performance.now();last=now-Math.max(0,at-held.at);advance(now);return;}
     advance(at);

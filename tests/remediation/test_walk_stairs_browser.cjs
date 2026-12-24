@@ -264,10 +264,12 @@ function noWallCrossed(samples,boxes,what){
     // press at once. On a slow runner the «down» itself waits behind a frame before the 0.7 s begin
     // (CI walked 2.77 m of a press that was that much longer), and it is what was held that is walked.
     await page.evaluate(()=>{window.__keys=[];for(const type of ['keydown','keyup'])addEventListener(type,e=>{if(/^Key[WS]$/.test(e.code)&&!e.repeat)window.__keys.push([type,e.timeStamp,performance.now()]);},true);});
-    for(const hold of [0,1500]){
+    // And with the page busy 1.5 s before the walk's own step in the frame (late): the frame walks as
+    // if the key were still down, and its «up» takes the walker back (CI 2026-12-24 walked 2.47 m).
+    for(const [hold,late] of [[0,false],[1500,false],[1500,true]]){
       const before=await page.evaluate(async()=>{window.__keys.length=0;return (await import('/app/ui/workspace-ui-wiring.js')).camera.position.toArray();});
-      await page.evaluate(hold=>{window.__raf=window.requestAnimationFrame;
-        window.requestAnimationFrame=cb=>setTimeout(()=>window.__raf(t=>{cb(t);const end=performance.now()+hold;while(performance.now()<end){}}),400);},hold);
+      await page.evaluate(([hold,late])=>{window.__raf=window.requestAnimationFrame;const busy=()=>{const end=performance.now()+hold;while(performance.now()<end){}};
+        window.requestAnimationFrame=cb=>setTimeout(()=>window.__raf(t=>{if(late)busy();cb(t);if(!late)busy();}),400);},[hold,late]);
       try{await page.keyboard.down('KeyW');await page.waitForTimeout(700);await page.keyboard.up('KeyW');await page.waitForTimeout(1600+2*hold);}
       finally{await page.evaluate(()=>{window.requestAnimationFrame=window.__raf;});}
       await page.waitForTimeout(300);
@@ -275,7 +277,7 @@ function noWallCrossed(samples,boxes,what){
       const walked=Math.hypot(after[0]-before[0],after[2]-before[2]),keys=await page.evaluate(()=>window.__keys),[down,up]=['keydown','keyup'].map(type=>keys.find(k=>k[0]===type));
       // from when the page saw it go down to when it went up; one frame walks at most 2 s
       const held=(up[1]>down[2]?up[1]-down[2]:up[1]-down[1])/1000;
-      assert.ok(held>.3&&walked>Math.min(held,2)-.35&&walked<held+.35,'at 2.5 frames a second'+(hold?', each holding the page '+hold/1000+' s,':'')+' a press at 1 m/s walks the time it was held: '+walked.toFixed(3)+' m in '+held.toFixed(3)+' s');
+      assert.ok(held>.3&&walked>Math.min(held,2)-.35&&walked<held+.35,'at 2.5 frames a second'+(hold?', each holding the page '+hold/1000+' s'+(late?' before the walk steps,':','):'')+' a press at 1 m/s walks the time it was held: '+walked.toFixed(3)+' m in '+held.toFixed(3)+' s');
     }
     // A second press while the first still glides, frames 400 ms apart holding the page 1.5 s: it walks
     // the time it was held, not also the time since the last frame before it (CI 2026-12-24 walked
