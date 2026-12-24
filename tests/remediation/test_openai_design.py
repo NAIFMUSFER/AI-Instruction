@@ -324,7 +324,7 @@ class Design(unittest.IsolatedAsyncioTestCase):
                 patch.object(AT, "respond", side_effect=[AT.Result(design, 1000, 5000, "end_turn")]) as asked, \
                 patch.object(OA, "respond") as other:
             status, body = await self.design()
-            self.assertEqual((status, body["job"]["provider"]), (202, "anthropic"), body)
+            self.assertEqual((status, body["job"]["provider"]), (202, "openai"), body)   # one request, for the page
             for _ in range(200):
                 await asyncio.sleep(.02)
                 if self.table.rows[fixture.JOB]["state"] != "RUNNING":
@@ -335,6 +335,75 @@ class Design(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(asked.call_args_list[0].args[0]["model"], AT.MODEL)
         self.assertGreaterEqual(row["checkpoint"]["cost_cents"], 10.4)
         other.assert_not_called()
+        self.assertEqual(self.api.sent, [])
+
+    async def finished(self):
+        for _ in range(200):
+            await asyncio.sleep(.02)
+            if self.table.rows[fixture.JOB]["state"] != "RUNNING":
+                break
+        return self.table.rows[fixture.JOB]
+
+    async def test_a_kind_the_second_service_designs_better_goes_to_it_for_every_customer(self):
+        """Owner 2026-12-24: each kind of building to the service that did it better on the same words."""
+        design = json.dumps({"program": {}, "building": json.loads(fixture.VILLA), "report": "مقترح"})
+        warehouse = "مستودع 36 × 50 م على أرض 50 × 80 م، دور واحد"
+        with patch.object(OD, "SECOND_TYPES", frozenset({"warehouse"})), patch.object(AT, "enabled", return_value=True), \
+                patch.object(OA, "enabled", return_value=True):
+            self.assertEqual(OD.services(warehouse), [AT, OA])
+            self.assertEqual(OD.services("فيلا من دورين على أرض 20 × 25 م"), [OA])
+            self.assertEqual(OD.services("مبنى من دورين", "warehouse"), [AT, OA], "his own choice of type")
+            self.assertEqual(OD.services("مبنى من دورين\nنوع المبنى: مستودع"), [AT, OA], "the page's line")
+            self.assertEqual(OD.services(warehouse, "villa"), [OA], "his choice wins over the words")
+            with patch.object(OD, "_draw", side_effect=RuntimeError), patch.object(OA, "respond") as first, \
+                    patch.object(AT, "respond", side_effect=[AT.Result(design, 1000, 5000, "end_turn")]) as second:
+                status, body = await self.design(building_type="warehouse")
+                self.assertEqual((status, body["job"]["provider"]), (202, "openai"), body)
+                row = await self.finished()
+        self.assertEqual((row["state"], row["checkpoint"]["provider"]), ("SUCCEEDED", "anthropic"))
+        self.assertNotIn("pinned", row["checkpoint"])
+        self.assertGreaterEqual(second.call_count, 1)
+        first.assert_not_called()
+        self.assertEqual(self.api.sent, [])
+
+    async def test_the_second_service_refusing_leaves_the_design_to_the_first_then_to_the_session(self):
+        design = json.dumps({"program": {}, "building": json.loads(fixture.VILLA), "report": "مقترح"})
+        with patch.object(OD, "SECOND_TYPES", frozenset({"warehouse"})), patch.object(AT, "enabled", return_value=True), \
+                patch.object(OA, "enabled", return_value=True), patch.object(OD, "_draw", side_effect=RuntimeError), \
+                patch.object(AT, "respond", side_effect=[OA.Unavailable("http_529 overloaded_error")]) as second, \
+                patch.object(OA, "respond", side_effect=[OA.Result(design, 1000, 5000, "end_turn")]) as first:
+            status, body = await self.design(building_type="warehouse")
+            self.assertEqual(status, 202, body)
+            row = await self.finished()
+        self.assertEqual((row["state"], row["checkpoint"]["provider"], row["checkpoint"]["model"]),
+                         ("SUCCEEDED", "openai", OA.MODEL))
+        self.assertEqual(row["checkpoint"]["fallback_reason"], "http_529 overloaded_error")
+        self.assertEqual(second.call_count, 1)
+        self.assertIn("max_output_tokens", first.call_args_list[0].args[0], "asked in the first service's own terms")
+        self.assertEqual(self.api.sent, [])
+
+    async def test_both_refusing_opens_one_session(self):
+        with patch.object(OD, "SECOND_TYPES", frozenset({"warehouse"})), patch.object(AT, "enabled", return_value=True), \
+                patch.object(OA, "enabled", return_value=True), \
+                patch.object(AT, "respond", side_effect=[OA.Unavailable("http_529")]), \
+                patch.object(OA, "respond", side_effect=[OA.Unavailable("http_429")]):
+            status, body = await self.design(building_type="warehouse")
+            self.assertEqual(status, 202, body)
+            for _ in range(200):
+                await asyncio.sleep(.02)
+                if self.api.posted("/v1/sessions"):
+                    break
+        self.assertEqual(len(self.api.posted("/v1/sessions")), 1)
+        self.assertEqual(len(self.table.rows), 1)
+
+    async def test_a_connection_lost_on_the_second_service_is_never_asked_elsewhere(self):
+        with patch.object(OD, "SECOND_TYPES", frozenset({"warehouse"})), patch.object(AT, "enabled", return_value=True), \
+                patch.object(OA, "enabled", return_value=True), patch.object(OA, "respond") as first, \
+                patch.object(AT, "respond", side_effect=[OA.Interrupted()]):
+            await self.design(building_type="warehouse")
+            row = await self.finished()
+        self.assertEqual(row["error_code"], "PROVIDER_OUTCOME_UNKNOWN")
+        first.assert_not_called()
         self.assertEqual(self.api.sent, [])
 
     async def test_the_other_service_refusing_starts_nothing_else(self):

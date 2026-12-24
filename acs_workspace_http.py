@@ -1443,7 +1443,10 @@ def _job_view(row):
         # with an empty list); a job from before that count says it had a session.
         checkpoint = row.get("checkpoint") or {}
         if checkpoint.get("provider") in ("openai", "anthropic"):
-            view["job"]["provider"] = checkpoint["provider"]
+            # The page needs of it only how the design is made: one request answered here,
+            # whichever service it asks, or a managed session.
+            view["job"]["provider"] = ("openai" if str(checkpoint.get("session_id")).startswith("oai_")
+                                       else checkpoint["provider"])
         counted = checkpoint.get("files")
         view["job"]["files"] = counted > 0 if type(counted) is int else bool(checkpoint.get("session_id"))
         if DESIGNER.files_withheld(row):
@@ -1918,9 +1921,11 @@ class WorkspaceMiddleware:
                     raise PlanError("INVALID_PLAN_COMMAND", "لا يتوافق حد التكلفة مع طريقة التصميم المطلوبة.")
                 pinned = "openai"
             import acs_anthropic_text as AT
-            to = AT if pinned == "anthropic-text" else OA
-            if plan is None and pinned != "anthropic" and to.enabled():
-                import acs_openai_design as OD
+            import acs_openai_design as OD
+            asked = ([] if plan is not None or pinned == "anthropic" else
+                     OD.services(command["brief"], command.get("building_type")) if pinned is None else
+                     [to for to in (AT if pinned == "anthropic-text" else OA,) if to.enabled()])
+            if asked:
                 _job_token_check(scope or {}, worker_s=OD.MAX_AGE)
                 release_worker = OD.reserve_worker()
             elif pinned in ("openai", "anthropic-text"):
@@ -1956,7 +1961,7 @@ class WorkspaceMiddleware:
                     try:
                         started = await asyncio.to_thread(
                             OD.start, store, row, references, release_worker=release, pinned=bool(pinned),
-                            to=to)
+                            to=asked[0])
                     except OA.Unavailable:
                         if pinned:  # Fixed comparisons and explicit cost limits.
                             raise DESIGNER._refuse("DESIGNER_START_FAILED") from None

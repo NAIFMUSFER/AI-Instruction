@@ -66,6 +66,19 @@ Do not claim checks passed, regulatory approval or that files were generated.
 """
 
 
+# The kinds of building the second service designs better (the owner's comparison, 24 Dec 2026:
+# the same descriptions given to both). Every other kind goes to the first service.
+SECOND_TYPES = frozenset()
+
+
+def services(brief, chosen=None):
+    """The services one request of this design may go to, the better one for its kind first.
+    None of them starting it leaves it to the managed session."""
+    import acs_type_scopes as TS
+    kind = TS._chosen(chosen, brief) or TS.building_type(None, brief)
+    return [to for to in ((AT, OA) if kind in SECOND_TYPES else (OA,)) if to.enabled()]
+
+
 def service(row):
     """The service a design's one request goes to, and the short ones that follow it."""
     return AT if (row.get("checkpoint") or {}).get("provider") == AT.PROVIDER else OA
@@ -317,10 +330,23 @@ def _run(store, row, body, references):
     try:
         try:
             to = service(row)
-            result = to.respond(body, to.DESIGN_TIMEOUT_S)
+            try:
+                result = to.respond(body, to.DESIGN_TIMEOUT_S)
+            except OA.Unavailable as exc:
+                DW._warn("openai_design_refused", request_id=row["id"], provider=to.PROVIDER, cause=str(exc)[:60])
+                command = row["resume_command"]
+                rest = [] if row["checkpoint"].get("pinned") else [
+                    other for other in services(command["brief"], command.get("building_type")) if other is not to]
+                if not rest:
+                    raise
+                # Refused before it started, so nothing was paid: the other service is asked.
+                to = rest[0]
+                body = request(command["brief"], references, None, command.get("doubts"), to)
+                _update(store, row, checkpoint=dict(row["checkpoint"], provider=to.PROVIDER, model=to.MODEL,
+                                                    fallback_reason=str(exc)[:60]))
+                result = to.respond(body, to.DESIGN_TIMEOUT_S)
         except OA.Unavailable as exc:
             if row["checkpoint"].get("pinned"):
-                DW._warn("openai_design_refused", request_id=row["id"], provider=to.PROVIDER, cause=str(exc)[:60])
                 cost = 0
                 raise DW._refuse("DESIGNER_START_FAILED") from None
             # A session can continue remotely after we return. Its own
