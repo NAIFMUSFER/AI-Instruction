@@ -15,7 +15,7 @@
     "target": "The deployed index.html is an index SHELL — markup, <link rel=stylesheet>, classic boot scripts and <script type=module src=/app/main.js> — and every line of application logic lives in cacheable files under public/app/."
   },
   "connected_workspace": {
-    "additional_css_bytes": 80720,
+    "additional_css_bytes": 80793,
     "assets": [
       {
         "bytes": 305483,
@@ -144,8 +144,8 @@
         "path": "public/app/render/realism.mjs"
       },
       {
-        "bytes": 80720,
-        "gzip_bytes": 17808,
+        "bytes": 80793,
+        "gzip_bytes": 17821,
         "loaded": "initial-css",
         "path": "public/app/styles/connected-workspace.css"
       }

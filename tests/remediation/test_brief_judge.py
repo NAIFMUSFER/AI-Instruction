@@ -294,6 +294,8 @@ class Record(unittest.TestCase):
                      "bedroom 4", "يفتح على: غرفة النوم الرئيسية", "خارج المبنى من جهة الغرب"):
             self.assertIn(said, facts)
         self.assertNotIn("roof_", facts)
+        street = {**LIVABLE, "site": {**LIVABLE["site"], "streets": ["N", "W"], "street_width_m": 40}}
+        self.assertIn("الشوارع: الشمال، الغرب، وعرض شارع الشمال 40 م", JUDGE.facts(street))
         twice = copy.deepcopy(LIVABLE)
         twice["levels"].insert(2, {"index": 2, "name": "الدور الثاني", "template": "upper"})
         self.assertIn("كل دور منها بهذا التوزيع نفسه", JUDGE.facts(twice))

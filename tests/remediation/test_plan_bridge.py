@@ -189,6 +189,43 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(report['scopes']['vertical_circulation'], 'FAIL')
         self.assertEqual(report['issues'][0]['code'], 'VERTICAL_CORE_MISMATCH')
 
+    def shafts(self, *storeys, roof=False):
+        """The core note of a building whose storeys, lowest first, hold these cores (id: x)."""
+        m = model()
+        m['levels'], m['floors'] = [], {}
+        for i, cores in enumerate(storeys):
+            m['levels'].append({'index': i - 1, 'template': 's%d' % i})
+            m['floors']['s%d' % i] = {'rooms': [
+                {'id': key, 'name': name, 'role': 'elevator' if 'مصعد' in name else 'stairs', 'core_id': key,
+                 'rect': [x, 0, 2.5, 4], 'doors': [], 'windows': []} for key, (name, x) in cores.items()]}
+        if roof:
+            m['levels'].append({'index': len(storeys) - 1, 'template': 's0', 'kind': 'roof'})
+        with patch.dict(sys.modules, {'acs_validate': SimpleNamespace(review_building=lambda m: ([], {}, []), transcribed=lambda m: False)}):
+            report = B.existing_geometry_verifier(m)
+        notes = [i['message'] for i in report['issues'] if i['code'] == 'VERTICAL_CORE_MISMATCH']
+        self.assertEqual(report['scopes']['vertical_circulation'], 'FAIL' if notes else 'PASS')
+        self.assertTrue(all(notes), 'a note that stops the owner always says why')
+        return ' '.join(notes)
+
+    def test_a_lift_may_serve_some_of_the_storeys(self):
+        """A hotel was stopped, with no word of why, for a car lift from the street to the basement."""
+        stair, lift, cars = {'st': ('الدرج', 0)}, {'l': ('مصعد النزلاء', 3)}, {'c': ('مصعد السيارات', 6)}
+        self.assertEqual(self.shafts(stair | lift | cars, stair | lift | cars, stair | lift, stair | lift), '')
+        self.assertEqual(self.shafts(stair, stair | lift, stair | lift), '', 'a lift that starts at the street')
+        second = {'st2': ('درج الخدمة', 9)}
+        self.assertEqual(self.shafts(stair, stair | second, second), '', 'one stair to the basement, another above')
+        self.assertEqual(self.shafts(stair, stair, stair | second, roof=True), '', 'a stair to the roof from the top storey')
+
+    def test_a_shaft_that_moves_skips_a_storey_or_leads_nowhere_still_stops_it(self):
+        stair, cars = {'st': ('الدرج', 0)}, {'c': ('مصعد السيارات', 6)}
+        moved = self.shafts(stair | cars, stair | {'c': ('مصعد السيارات', 7)}, stair)
+        self.assertIn('«مصعد السيارات» في الدور الأرضي ليس فوق موضعه في القبو', moved)
+        self.assertEqual(self.shafts(stair | cars, stair, stair | cars),
+                         '«مصعد السيارات» يمرّ خلال الدور الأرضي ولا يظهر فيه. ارسمه في موضعه نفسه في كل دور يمرّ به.')
+        self.assertEqual(self.shafts(stair, stair | cars, stair), '«مصعد السيارات» مرسوم في الدور الأرضي وحده، فلا يصل إلى دور آخر.')
+        other = {'st2': ('درج آخر', 9)}
+        self.assertIn('لا يصل درج بين الدور الأرضي والدور الأول.', self.shafts(stair, stair, other, other))
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

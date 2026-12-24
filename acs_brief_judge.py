@@ -172,8 +172,9 @@ def facts(model):
     if _n(site.get("w")) and _n(site.get("d")):
         out.append("الأرض: %s × %s م (%s م²)" % (_n(site["w"]), _n(site["d"]), _n(site["w"] * site["d"])))
     streets = [_SIDES[s] for s in site.get("streets") or [] if s in _SIDES] if isinstance(site.get("streets"), list) else []
-    if streets:
-        out.append("الشوارع: " + "، ".join(streets))
+    if streets:                         # street_width_m is the first street's width
+        wide = _n(site.get("street_width_m"))
+        out.append("الشوارع: " + "، ".join(streets) + ("، وعرض شارع %s %s م" % (streets[0], wide) if wide else ""))
     if _n(model.get("floor_height")):
         out.append("ارتفاع الدور %s م، والجدار %s م" % (_n(model["floor_height"]), _n(model.get("wall_h")) or "؟"))
     floors = model.get("floors") if isinstance(model.get("floors"), dict) else {}

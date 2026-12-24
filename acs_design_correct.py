@@ -86,6 +86,8 @@ def result(held, text):
     out["meta"] = copy.deepcopy(staged.get("meta"))
     if "_opening_identity" in staged:
         out["_opening_identity"] = staged["_opening_identity"]
+    if _rooms(out) == _rooms(staged) and _shell(out) == _shell(staged):
+        return None                     # nothing changed: there is no other design to read again
     return out if same_building(staged, out, demands) else None
 
 
