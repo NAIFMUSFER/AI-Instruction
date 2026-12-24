@@ -1701,7 +1701,8 @@ const keys={};
    A press starts the clock when the page sees it (task #86, CI 2026-12-03 and 2026-12-06): a
    key that went down while the page was busy (the walk's first rooms drawn on a software GPU)
    started it at the key's own time, so the first frame also walked the second the page could
-   show nothing: a 0.7 s press at 1 m/s lurched 2.37 m. A press the page sees only after it
+   show nothing: a 0.7 s press at 1 m/s lurched 2.37 m. A step still ending is walked to the
+   press first. A press the page sees only after it
    was let go (both behind one long task) walks the time it was held, once (walkRelease). */
 function eventTime(e){const now=performance.now(),at=e?.timeStamp;return at>0&&at<=now&&now-at<10000?at:now;}
 /* Esc leaves the walk on a computer, as ✕ does (L3-20). A field typed in, an open dialog or the
@@ -1721,10 +1722,9 @@ const WALK_KEYS=['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','Space','ShiftLeft','
 /* The walk's clock: when it last walked (null at rest, and when the walk or its frames stop:
    a clock left running by a walk ended mid-step walked its next press 2 s at once). */
 let walkClock=null;
-function walkWake(at=performance.now()){if(walkClock===null)walkClock=at;}
 /* What is held (a key, the pad, ▲ ▼): when it went down and when the page saw it. */
 const walkPresses=new Map();
-function walkPress(id,e){const seen=performance.now();walkPresses.set(id,{at:eventTime(e),seen});walkWake(seen);}
+function walkPress(id,e){const seen=performance.now();walkPresses.set(id,{at:eventTime(e),seen});walkAdvance(seen);}
 function walkRelease(id,e){
   const press=walkPresses.get(id),at=eventTime(e);walkPresses.delete(id);
   // Let go before the page saw it go down, the clock untouched since: the time it was held, now.
