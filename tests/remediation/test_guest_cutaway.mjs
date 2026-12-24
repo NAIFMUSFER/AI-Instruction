@@ -106,6 +106,16 @@ assert.ok(homeEye.position.x>3&&homeEye.position.x<9&&homeEye.position.z>2&&home
 assert.equal(homeEye.position.y,2.05);assert.equal(homeEye.source,'F0|family');
 const aisle=guestFocus(inventory,a,'interior',true);
 assert.equal(aisle.position.z,14);assert.ok(aisle.position.x<aisle.target.x);
+{
+  // racks the design wrote one by one, back to back in pairs (the food store): the view stands in the aisle between two of them
+  const store={levels:[{index:0,template:'g'}],floors:{g:{rooms:[{id:'lobby',role:'lobby',rect:[0,0,4,4]},{id:'hall',role:'storage',rect:[4,0,30,20]}]}}},racks=new THREE.Group();
+  const row=(name,x,z=10,d=16)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(1.1,.07,d),glass);m.name=name;m.position.set(x,.1,z);racks.add(m);};
+  row('FURN|F0|hall|rack0r0L0',8);row('FURN|F0|hall|rack0r1L0',9.3);row('FURN|F0|hall|rack1r0L0',11.6);racks.updateMatrixWorld(true);
+  const between=guestFocus(racks,store,'interior',true);assert.ok(between,'a store with single racks has its own view');
+  const near=between.position.x;assert.ok(near>9.3+.55&&near<11.6-.55,'between two rows, not inside one: '+near);
+  // a store with no racks opens in its largest room, not nowhere
+  const bare=guestFocus(new THREE.Group(),store,'interior',true);assert.ok(bare&&bare.position.x>4,'the hall, not the lobby');
+}
 for(const warehouse of [false,true]){
   const focus=guestFocus(inventory,a,'detail',warehouse);
   assert.ok(focus.source.startsWith('DOOR|F0|'));assert.equal(focus.box.isEmpty(),false);

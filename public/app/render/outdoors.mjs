@@ -121,6 +121,7 @@ const SURFACE = {
 };
 const PATTERN = { clad: ['ashlar', 1.2], base: ['ashlar', 1.2], wood: ['slats', 1] };
 const HIDES_WITH_ROOF = new Set(['cap', 'metal', 'clad', 'wood', 'glow']);   // a view cut open shows the design's own walls
+const BAY = /b\d+f\d+p\d+/;   // the parts of a curved or angled bay (core/viewer.js)
 const LOOKS = { x: { '-1': 'N', 1: 'S' }, z: { '-1': 'W', 1: 'E' } };
 
 /* The finishing of the outside walls. shell: the model's wall, window and door meshes; open: whether
@@ -131,23 +132,27 @@ const LOOKS = { x: { '-1': 'N', 1: 'S' }, z: { '-1': 'W', 1: 'E' } };
 export function facadeKit(building, shell, { open = () => false, industrial = false } = {}) {
   const floors = new Map(), indoors = new Map(), sheds = new Map(), walls = new Map(), windows = [], doors = [], finishes = Object.keys(SURFACE); let plaster = null;   // the design's own wall finish
   const nameOf = level => 'F' + (Number.isInteger(level?.index) ? level.index : 0), grade = nameOf(gradeLevel(building));
-  const roofs = new Set((building?.levels || []).filter(l => l?.kind === 'roof').map(nameOf)), decks = new Map(), roofed = [], rects = [];
+  const roofs = new Set((building?.levels || []).filter(l => l?.kind === 'roof').map(nameOf)), decks = new Map(), roofed = [];
   (building?.levels || []).forEach(level => {
     const key = nameOf(level), rooms = (building.floors?.[level?.template]?.rooms || []).filter(r => Array.isArray(r?.rect) && (level?.kind === 'roof' || !open(r)));
     (level?.kind === 'roof' ? decks : indoors).set(key, rooms.map(r => [...r.rect.map(Number), Number(r.wall_h) || Number(building.wall_h) || 3])); if (level?.kind === 'roof') indoors.set(key, []);
-    for (const r of rooms) { rects.push(r.rect.join()); roofed.push([key, ...r.rect.map(Number)]); if (industrial && SHED.test(String(r.role || ''))) sheds.set(`${key}|${r.id || 'room'}`, true); }
+    for (const r of rooms) { roofed.push([key, ...r.rect.map(Number)]); if (industrial && SHED.test(String(r.role || ''))) sheds.set(`${key}|${r.id || 'room'}`, true); }
   });
   for (const mesh of shell) {
     const [layer, floor, room = '', part = ''] = String(mesh.name).split('|'); if (!indoors.has(floor)) continue;
-    const q = mesh.quaternion; if (Math.abs(q.y) > 1e-4 || Math.abs(q.x) > 1e-4) continue;   // an angled wall keeps its plain face
+    const q = mesh.quaternion; if (Math.abs(q.y) > 1e-4 || Math.abs(q.x) > 1e-4 || BAY.test(part)) continue;   // an angled wall, and every facet of a curved bay, keeps its plain face
     const size = sizeOf(mesh), at = mesh.position.toArray(), o = { floor, room, part, at, size, alongX: size[0] >= size[2], low: at[1] - size[1] / 2, high: at[1] + size[1] / 2 };
     o.t = o.alongX ? size[2] : size[0]; o.long = o.alongX ? size[0] : size[2]; o.line = o.alongX ? at[2] : at[0]; o.mid = o.alongX ? at[0] : at[2]; o.a = o.mid - o.long / 2; o.b = o.mid + o.long / 2;
     if (layer === 'WALL' && o.t <= .6 && !mesh.material?.transparent) { o.painted = !!mesh.material?.userData?.tint; if (!o.painted) plaster ||= mesh.material; if (!walls.has(floor)) walls.set(floor, []); walls.get(floor).push(o); }
     else if (layer === 'WINDOW') windows.push(o); else if (layer === 'DOOR') { o.glass = !!mesh.material?.transparent; doors.push(o); }
   }
   if (!walls.size) return null;
-  const all = [...walls.values()].flat(), look = FINISHES[seedOf(rects.join(';')) % FINISHES.length];
+  // its colours come from the kind of building, its plot and its storeys: moving a wall does not repaint it
+  const plot = [Number(building?.site?.w), Number(building?.site?.d)].every(v => v > 0) ? [Number(building.site.w), Number(building.site.d)] : null;
+  const streets = statedStreets({ site: building?.site, rules: building?.meta?.acs_plot_rules, apartment: building?.meta?.acs_apartment }).map(s => s.side);
+  const all = [...walls.values()].flat();
   const feet = new Map([...walls].map(([floor, row]) => [floor, Math.min(...row.map(o => o.low))])), ground = Math.min(...(walls.get(grade) || all).map(o => o.low)), buried = floor => !roofs.has(floor) && Math.max(...(walls.get(floor) || []).map(o => o.high)) < ground + .6;
+  const storeys = [...walls.keys()].filter(k => !roofs.has(k) && !buried(k)).length, look = FINISHES[seedOf([building?.meta?.type, ...(plot || []), storeys].join(';')) % FINISHES.length];
   // the parts of a wall's side s (-1, 1) that look out
   const outside = (o, s) => {
     const v = o.line + s * (o.t / 2 + .3), deck = decks.get(o.floor), across = r => o.alongX ? [r[1], r[1] + r[3], r[0], r[0] + r[2]] : [r[0], r[0] + r[2], r[1], r[1] + r[3]];
@@ -166,6 +171,9 @@ export function facadeKit(building, shell, { open = () => false, industrial = fa
     return alongX ? B.box(along, y, across, l, h, t, null, unseen ? [0, 0, unseen] : null) : B.box(across, y, along, t, h, l, null, unseen ? [unseen, 0, 0] : null);
   };
 
+  // How far a piece may stand out of a face: over a street freely, on any other side to the plot line
+  // and not over the neighbour's land; a wall that stands on the line itself keeps a thin finish only.
+  const reachOf = (plane, s, axis, looks) => !plot || streets.includes(looks) ? Infinity : Math.max(.05, s < 0 ? plane : plot[axis === 'x' ? 1 : 0] - plane);
   // ---- the elevations: every outward part of a wall, gathered by the plane it stands in
   const faces = new Map(), tops = new Map();
   for (const o of all) { const k = `${o.floor}|${o.room}|${o.wall = o.part.replace(/s\d+$/, '')}`; tops.set(k, Math.max(tops.get(k) ?? -Infinity, o.high)); }
@@ -173,7 +181,7 @@ export function facadeKit(building, shell, { open = () => false, industrial = fa
     o.top = o.high > tops.get(`${o.floor}|${o.room}|${o.wall}`) - .02; if (buried(o.floor)) continue;
     for (const s of [-1, 1]) for (const [a, b] of outside(o, s)) {
       const axis = o.alongX ? 'x' : 'z', plane = o.line + s * o.t / 2, key = `${axis}|${s}|${Math.round(plane * 20)}`; o.out = true;
-      if (!faces.has(key)) faces.set(key, { alongX: o.alongX, s, plane, t: o.t, looks: LOOKS[axis][s], pieces: [], holes: [] });
+      if (!faces.has(key)) faces.set(key, { alongX: o.alongX, s, plane, t: o.t, looks: LOOKS[axis][s], reach: reachOf(plane, s, axis, LOOKS[axis][s]), pieces: [], holes: [] });
       faces.get(key).pieces.push({ a, b, low: o.low, high: o.high, floor: o.floor, shed: sheds.has(`${o.floor}|${o.room}`), painted: o.painted, before: 0, after: 0 });
     }
   }
@@ -187,7 +195,7 @@ export function facadeKit(building, shell, { open = () => false, industrial = fa
     // where two outside faces meet at a corner of the building, each runs on over the wall's own thickness
     const u = g.plane - g.s * g.t / 2, v = f.plane - f.s * f.t / 2; if (!near(f.s < 0 ? q.a : q.b, v)) continue;
     const alone = low => !f.pieces.some(r => r !== p && r.floor === p.floor && (low ? near(r.b, p.a) || r.a < p.a - .06 && r.b > p.a - .36 : near(r.a, p.b) || r.b > p.b + .06 && r.a < p.b + .36));
-    if (g.s < 0 && near(p.a, u) && alone(true)) p.before = g.t / 2; if (g.s > 0 && near(p.b, u) && alone(false)) p.after = g.t / 2;
+    if (g.s < 0 && near(p.a, u) && alone(true)) { p.before = g.t / 2; p.left = g.reach; } if (g.s > 0 && near(p.b, u) && alone(false)) { p.after = g.t / 2; p.right = g.reach; }
   }
   for (const f of faces.values()) {
     f.a = Math.min(...f.pieces.map(p => p.a)); f.b = Math.max(...f.pieces.map(p => p.b)); f.low = Math.min(...f.pieces.map(p => p.low)); f.high = Math.max(...f.pieces.map(p => p.high));
@@ -206,12 +214,13 @@ export function facadeKit(building, shell, { open = () => false, industrial = fa
   // whether a rectangle on a face keeps clear of every opening but `but`
   const clear = (f, a, b, low, high, but = null) => !f.holes.some(h => h !== but && h.a < b - .001 && h.b > a + .001 && h.low < high - .001 && h.high > low + .001);
   // lays a finish on the walls within a rectangle of a face, over nothing but wall
-  const lay = (key, f, a, b, low, high, proud, only = () => true) => {
+  const lay = (key, f, a, b, low, high, out, only = () => true) => {
+    const proud = Math.min(out, f.reach);
     const rows = new Map();
     for (const p of f.pieces) {
       if (!only(p)) continue; const l = Math.max(a, p.a), r = Math.min(b, p.b), lo = Math.max(low, p.low), hi = Math.min(high, p.high); if (r - l < .02 || hi - lo < .02) continue;
-      const k = `${p.floor}|${lo.toFixed(3)}|${hi.toFixed(3)}`, more = f.alongX ? proud : 0; if (!rows.has(k)) rows.set(k, { floor: p.floor, lo, hi, spans: [] });
-      rows.get(k).spans.push([l - (p.before && l < p.a + .001 ? p.before + more : 0), r + (p.after && r > p.b - .001 ? p.after + more : 0)]);
+      const k = `${p.floor}|${lo.toFixed(3)}|${hi.toFixed(3)}`, more = far => f.alongX ? Math.min(proud, far) : 0; if (!rows.has(k)) rows.set(k, { floor: p.floor, lo, hi, spans: [] });
+      rows.get(k).spans.push([l - (p.before && l < p.a + .001 ? p.before + more(p.left) : 0), r + (p.after && r > p.b - .001 ? p.after + more(p.right) : 0)]);
     }
     for (const { floor, lo, hi, spans } of rows.values()) {
       const joined = []; for (const [l, r] of spans.sort((x, y) => x[0] - y[0])) { const last = joined.at(-1); if (last && l < last[1] + .02) last[1] = Math.max(last[1], r); else joined.push([l, r]); }
@@ -219,23 +228,24 @@ export function facadeKit(building, shell, { open = () => false, industrial = fa
     }
   };
   // one piece standing on a face: from `low` to `high`, `deep` out of it
-  const stand = (key, f, floor, a, b, low, high, deep) => { if (b - a > .01 && high - low > .01) put(key, floor, f.alongX, (a + b) / 2, (low + high) / 2, f.plane + f.s * deep / 2, b - a, high - low, deep, -f.s); };
+  const stand = (key, f, floor, a, b, low, high, out) => { const deep = Math.min(out, f.reach); if (b - a > .01 && high - low > .01) put(key, floor, f.alongX, (a + b) / 2, (low + high) / 2, f.plane + f.s * deep / 2, b - a, high - low, deep, -f.s); };
   const wall = p => !p.painted, plain = p => !industrial || !p.shed;
 
   // ---- which side is the front, and its main door
-  const streets = statedStreets({ site: building?.site, rules: building?.meta?.acs_plot_rules, apartment: building?.meta?.acs_apartment }).map(s => s.side), list = [...faces.values()];
+  const list = [...faces.values()];
   const doorOf = f => f.holes.filter(h => h.kind === 'door' && h.floor === grade && h.low < ground + .4 && h.high - h.low > 1.9 && h.long < (industrial ? 2.4 : 3.6) && !/^dock/.test(h.part));
   const worth = h => (/entr|lobby|recep|foyer/i.test(roleOf(h)) ? 2 : 0) + Math.min(h.long, 2);
   function roleOf(h) { const level = (building.levels || []).find(l => nameOf(l) === h.floor), room = (building.floors?.[level?.template]?.rooms || []).find(r => r.id === h.room); return `${room?.role || ''} ${room?.type || ''} ${h.room}`; }
   const entrances = list.flatMap(f => doorOf(f).map(h => ({ f, h, worth: worth(h) + (f.looks === streets[0] ? 4 : streets.includes(f.looks) ? 2 : 0) }))).sort((x, y) => y.worth - x.worth || x.h.mid - y.h.mid);
   const main = entrances[0] || null, front = streets[0] || main?.f.looks || null;
-  const storeys = [...walls.keys()].filter(k => !roofs.has(k) && !buried(k)).length;
 
   // ---- the stone: the foot of the building, the whole ground storey of a tall one, a field on the front
+  // A ground floor raised over a basement stands on the basement's own wall: no dark foot starts in mid-air.
+  const raised = ground > .15 && [...walls.keys()].some(k => buried(k)), foot0 = raised ? ground : ground + .45;
   const type = String(building?.meta?.type || ''), tall = storeys >= 3 && !/villa|house|duplex/.test(type);
   for (const f of list) {
-    if (!industrial) lay('base', f, f.a, f.b, ground, ground + .45, .05, p => p.floor === grade);
-    if (industrial || tall) lay('clad', f, f.a, f.b, industrial ? ground : ground + .45, Infinity, .035, p => wall(p) && plain(p) && p.floor === grade);
+    if (!industrial && !raised) lay('base', f, f.a, f.b, ground, ground + .45, .05, p => p.floor === grade);
+    if (industrial || tall) lay('clad', f, f.a, f.b, industrial ? ground : foot0, Infinity, .035, p => wall(p) && plain(p) && p.floor === grade);
     // every storey stands on a pale band over the edge of its slab, a shadow line beneath it
     for (const floor of new Set(f.pieces.filter(p => p.slab).map(p => p.floor))) {
       const slab = f.pieces.filter(p => p.slab && p.floor === floor), foot = slab[0].high, from = Math.min(...slab.map(p => p.low));
@@ -260,13 +270,13 @@ export function facadeKit(building, shell, { open = () => false, industrial = fa
       const left = extra => { const u = Math.max((from + l) / 2, l - extra); return !k && u - f.a < 1.3 ? f.a : u; }, right = extra => { const u = Math.min((to + r) / 2, r + extra); return k === busy.length - 1 && f.b - u < 1.3 ? f.b : u; };
       a = left(.55); b = right(.55); if (b - a < reach) { if (a <= f.a) b = right(reach - (r - a)); else a = left(reach - (b - l)); } return b - a > 1.4 && b - a <= widest;
     })) continue;
-    field(f, 'clad', a, b, ground + .45, f.high, .07, wall);
+    field(f, 'clad', a, b, foot0, f.high, .07, wall);
     // at a corner it turns and runs on to the first opening of the side wall
     for (const g of list) for (const [at, turn] of [[a, -1], [b, 1]]) {
       if (g.alongX === f.alongX || g.s !== turn || !near(at, turn < 0 ? f.a : f.b) || !near(at, g.plane - g.s * g.t / 2, .2)) continue;
       const line = f.plane - f.s * f.t / 2; if (!near(f.s < 0 ? g.a : g.b, line, .2)) continue;
       const first = Math.min(3.2, ...g.holes.map(h => f.s < 0 ? h.a - line - .35 : line - h.b - .35)); if (first < .7) continue;
-      field(g, 'clad', f.s < 0 ? g.a : g.b - first, f.s < 0 ? g.a + first : g.b, ground + .45, g.high, .07, wall);
+      field(g, 'clad', f.s < 0 ? g.a : g.b - first, f.s < 0 ? g.a + first : g.b, foot0, g.high, .07, wall);
     }
   }
   // ---- timber: what ties the windows of a row, or of a stack, into one opening of the composition

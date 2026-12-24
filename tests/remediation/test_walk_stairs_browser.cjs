@@ -250,7 +250,9 @@ function noWallCrossed(samples,boxes,what){
     const read=()=>page.evaluate(async()=>{const live=await import('/app/ui/workspace-ui-wiring.js'),p=live.camera.position,floor=live.walkState.feet??p.y-live.walkState.eye;
       return {feet:[p.x,floor,p.z],floor,camera:p.toArray(),eye:live.walkState.eye,landed:live.walkState.landed};});
     const settleV=async()=>{let a=await read();for(let k=0;k<40;k++){await page.waitForTimeout(150);const b=await read();if(Math.hypot(b.camera[0]-a.camera[0],b.camera[1]-a.camera[1],b.camera[2]-a.camera[2])<.001)return b;a=b;}return a;};
-    await page.locator('#camBar button[data-view="walk"]').click();
+    // The press itself is what is checked here; on a slow runner the page is still drawing long after it.
+    await page.locator('#camBar button[data-view="walk"]').click({noWaitAfter:true});
+    await page.waitForFunction(()=>document.getElementById('walkHUD').classList.contains('on'),null,{timeout:120000});
     // A slow pace (the walk's «السرعة» slider at 1 m/s; it starts at 1.6), so a short press is a short step.
     await page.evaluate(()=>{const speed=document.getElementById('optSpd');speed.value='1';speed.dispatchEvent(new Event('input',{bubbles:true}));});
     // A slow device walks as far for the same press: frames 400 ms apart, as on a software

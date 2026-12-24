@@ -190,7 +190,6 @@ jobs:
                    tests/remediation/test_fb35_self_healing.py \
                    tests/remediation/test_villa_basement_review.py \
                    tests/remediation/test_arabic_counts.py \
-                   tests/remediation/test_free_samples_pass_review.py \
                    tests/remediation/test_drawn_stairs_and_exits.py \
                    tests/remediation/test_dwelling_zoning.py \
                    tests/remediation/test_project_lock.py \
@@ -1196,6 +1195,7 @@ jobs:
             tests/remediation/test_guest_bedroom_total.py \
             tests/remediation/test_majlis_dining_access.py \
             tests/remediation/test_service_roof.py \
+            tests/remediation/test_free_samples_pass_review.py \
             tests/remediation/test_delivery_paid_admission.py \
             tests/remediation/test_delivery_ingress.py \
             tests/remediation/test_delivery_release_safety.py \

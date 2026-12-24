@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {frameBounds} from './frame-bounds.mjs';
+import {openAir} from '../core/room-dimensions.mjs';
 
 // The named demos, and a draft on the visitor's stated plot, have space between the
 // building and its plot wall. Use the measured facade axes of the occupied floor, so front and rear profiles
@@ -329,12 +330,22 @@ export function guestFocus(model,building,kind,warehouse,where=null){
   const eye=base+1.65;
   // a warehouse's own view runs down its first rack aisle; a named zone is entered like any room
   if(warehouse&&!where?.room){
-    const first=meshes.find(o=>/^FURN\|[^|]+\|[^|]+\|rack\d+r0L0$/.test(o.name));
-    const next=first&&meshes.find(o=>o.name===first.name.replace('r0L0','r1L0'));
-    if(!next)return null;
-    const box=new THREE.Box3().setFromObject(first),size=box.getSize(new THREE.Vector3());
-    const along=size.x>=size.z?'x':'z',across=along==='x'?'z':'x';
-    if(Math.abs(first.position[across]-next.position[across])-size[across]<.6)return null;
+    // two rows that face each other over an aisle: of one rack, or of racks the design wrote one by one
+    const rows=meshes.filter(o=>/^FURN\|[^|]+\|[^|]+\|rack\d+r\d+L0$/.test(o.name)).map(o=>{const box=new THREE.Box3().setFromObject(o);return {o,box,size:box.getSize(new THREE.Vector3()),zone:o.name.split('|')[2]};});
+    let first=null,next=null,box,size,along,across;
+    for(const a of rows){
+      const l=a.size.x>=a.size.z?'x':'z',c=l==='x'?'z':'x';
+      const gap=b=>Math.abs(b.o.position[c]-a.o.position[c])-(a.size[c]+b.size[c])/2;
+      // the next row on each side; one that stands back to back with it leaves no aisle there
+      const beside=[-1,1].map(way=>rows.filter(b=>b!==a&&b.zone===a.zone&&(b.o.position[c]-a.o.position[c])*way>0&&Math.min(a.box.max[l],b.box.max[l])-Math.max(a.box.min[l],b.box.min[l])>a.size[l]*.6).sort((p,q)=>gap(p)-gap(q))[0]);
+      const facing=beside.filter(b=>b&&gap(b)>=.6&&gap(b)<=8).sort((p,q)=>gap(p)-gap(q))[0];
+      if(facing){first=a.o;next=facing.o;box=a.box;size=a.size;along=l;across=c;break;}
+    }
+    if(!next){
+      // no such aisle: the largest room of the store, entered like any room
+      const hall=rooms.filter(r=>Array.isArray(r?.rect)&&r.id&&!openAir(r)).sort((p,q)=>q.rect[2]*q.rect[3]-p.rect[2]*p.rect[3])[0];
+      return hall?guestFocus(model,building,kind,warehouse,{...where,floor,room:hall.id}):null;
+    }
     const position=box.getCenter(new THREE.Vector3());
     position[across]=(first.position[across]+next.position[across])/2;
     position[along]=box.min[along]+size[along]*.10;position.y=eye;

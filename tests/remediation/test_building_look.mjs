@@ -159,6 +159,21 @@ for (const [what, plan] of Object.entries({ villa: { type: 'villa', storeys: 2 }
   const made = block({ type: 'apartment', storeys: 3 }), blank = { ...made, meshes: made.meshes.filter(m => !(m.name.startsWith('WINDOW') && Math.abs(m.position.z) < .01)) }, kit = facadeKit(blank.building, blank.meshes, { open: openAir });
   audit(kit, blank, 'blank front'); const over = [...patches(kit)].filter(p => p.key === 'clad' && p.floor === 'F2' && p.box.max.z < 0); assert.ok(over.length && over.some(p => p.box.min.x < 11 && p.box.max.x > 12.3)); kit.dispose();
 }
+{
+  // a building on its plot's line: nothing stands over the neighbour's land, the street's side keeps its canopy
+  const made = block({ type: 'villa', storeys: 2 }), kit = facadeKit(made.building, made.meshes, { open: openAir }), { w: W, d: D } = made.building.site;
+  for (const { key, box } of patches(kit)) if (key !== 'frame' && key !== 'cap') assert.ok(box.min.x > -.16 && box.max.x < W + .16 && box.max.z < D + .16, `${key} stays on the plot`);
+  assert.ok(boxOf(kit, 'metal').min.z < -.5, 'over the street the canopy stands out');
+  // with land beside it the window boxes and shades are back
+  const wide = structuredClone(made.building); wide.site.d = D + 6; const free = facadeKit(wide, made.meshes, { open: openAir }); assert.ok(boxOf(free, 'metal').max.z > D + .3); free.dispose();
+  // a wall moved by an edit does not repaint the building
+  const edited = structuredClone(made.building); edited.floors.g.rooms[0].rect[2] -= .1; const same = facadeKit(edited, made.meshes, { open: openAir }); assert.equal(colourOf(same), colourOf(kit)); same.dispose(); kit.dispose();
+  // a curved bay keeps its own face: no surround on the one facet that lies square
+  const bay = [mesh('WALL|F0|a|b0f0p4', 6, 1.6, -1, 1, 3.2, .2), mesh('WINDOW|F0|a|b0f0p5', 6, 1.6, -1, .8, 1.2, .1)], round = facadeKit(made.building, [...made.meshes, ...bay], { open: openAir }); assert.ok(![...patches(round)].some(p => p.key !== 'metal' && p.box.min.z < -.95)); round.dispose();
+  // a ground floor raised over a basement that shows: no dark foot in mid-air
+  const up = made.meshes.map(m => { const c = m.clone(); c.position.y += 1; return c; }), high = facadeKit({ ...made.building, levels: made.building.levels.map(l => ({ ...l, elevation: (l.elevation ?? l.index * 3.6) + 1 })) }, up, { open: openAir });
+  assert.ok(boxOf(high, 'base').isEmpty() || boxOf(high, 'base').min.y < .3); high.dispose();
+}
 assert.equal(openAir({ name: 'ممر الغرف', role: 'corridor' }), false, 'a corridor inside is no garden path');
 assert.equal(openAir({ name: 'منطقة الاستلام والشحن', role: 'dock' }), false, 'the loading hall of a warehouse is inside: it is clad like the hall, not faced in stone');
 assert.equal(openAir({ name: 'ممر الحديقة', role: 'path' }), true); assert.equal(openAir({ role: 'courtyard' }), true);
@@ -219,3 +234,10 @@ for (const [side, [nx, nz]] of Object.entries(FRONT)) {
   assert.equal(sealJoints([]), false);
 }
 console.log('PASS building look: racks, loads, roof, cladding and façades fitted to the design, presentation only');
+{
+  // a tree keeps its leaves off the building: a palm in a 2 m strip beside a wall stands towards the plot's wall
+  const room = [2, 5, 20, 20], layout = siteBandLayout({ w: 25, d: 30, boundary_wall: true, features: [{ kind: 'garden', rect: [0, 5, 2, 20] }, { kind: 'garden', rect: [0, 25, 25, 5] }] }, [room]);
+  assert.ok(layout.trees.length > 4);
+  for (const t of layout.trees) { const dx = Math.max(room[0] - t.x, 0, t.x - room[0] - room[2]), dz = Math.max(room[1] - t.z, 0, t.z - room[1] - room[3]); assert.ok(Math.hypot(dx, dz) >= t.crown * 1.25 + .1, `a crown of ${t.crown} at ${t.x}, ${t.z} meets the wall`); assert.ok(t.x > .2 && t.z < 29.8, 'and stands inside its bed'); }
+  assert.ok(layout.trees.some(t => t.crown > 1.4), 'a palm with room for it is full');
+}

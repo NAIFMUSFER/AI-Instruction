@@ -304,7 +304,9 @@ chk('D · a malformed (non-JSON) reply is a structured error, never an exception
     _catch(U.extract_json, 'I am sorry, I cannot') == E.ACS_UPSTREAM_INVALID_JSON)
 chk('the truncation message shown to a user names the cause in Arabic and '
     'suggests the action, without printing ACS_MAX_TOKENS at them',
-    'حدّ التوليد' in E.MESSAGE_AR[E.ACS_UPSTREAM_TRUNCATED]
+    'انقطع' in E.MESSAGE_AR[E.ACS_UPSTREAM_TRUNCATED]
+    and 'طال أكثر من المسموح' in E.MESSAGE_AR[E.ACS_UPSTREAM_TRUNCATED]
+    and 'أعِد المحاولة' in E.MESSAGE_AR[E.ACS_UPSTREAM_TRUNCATED]
     and 'max_tokens' not in E.MESSAGE_AR[E.ACS_UPSTREAM_TRUNCATED])
 
 
