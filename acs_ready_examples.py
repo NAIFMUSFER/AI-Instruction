@@ -34,6 +34,7 @@ NOTE = "مثال جاهز من ACS، فُتح بلا استدعاء للذكاء
 NOT_READY = "لا يوجد تصميم جاهز لهذا المثال بعد. يمكنك تصميمه من وصفه بالذكاء الاصطناعي."
 NOT_EMPTY = ("يُفتح المثال الجاهز في مشروع جديد فارغ، حتى لا يختلط بتصميمك. "
              "أنشئ مشروعًا جديدًا ثم افتح المثال؛ لم يتغيّر شيء في هذا المشروع.")
+NOT_AN_EXAMPLE = "هذه النسخة ليست تصميمًا جاهزًا من ACS؛ مجسّمها متاح بعد اعتماد مخططها."
 UNREADABLE = "تعذّر قراءة الأمثلة الجاهزة الآن. حاول مجددًا بعد قليل؛ لم يتغيّر شيء في مشروعك."
 
 
@@ -109,3 +110,22 @@ def open_example(store, project_id, actor_id, example_id):
         raise PlanError("EXAMPLE_NOT_READY", NOT_READY) from None
     store.save_revision(project_id, actor_id=actor_id, revision=revision, expected_head=None)
     return revision.id
+
+
+def example_model(store, project_id, actor_id, revision_id):
+    """The model of a ready design's own draft, for the 3D view before its approval.
+
+    Owner 2026-12-24: the example's card promises a model to walk in at once, and
+    the design opened on its 2D plan, its 3D only after an approval. Only the
+    version an example was saved as is answered (meta.acs_ready_example, no
+    parent): ACS's own content, which every signed-in account may read. Any other
+    draft keeps the rules of its own preview (acs_edit_preview).
+    """
+    import acs_workspace_service as SERVICE
+    if not isinstance(revision_id, str) or not 0 < len(revision_id) <= 160:
+        raise PlanError("INVALID_PLAN_COMMAND", "النسخة غير محددة.")
+    revision = SERVICE.workspace(store, project_id, actor_id).get(revision_id)
+    meta = revision.model.get("meta")
+    if revision.parent_id or not isinstance(meta, dict) or not isinstance(meta.get(META_KEY), dict):
+        raise PlanError("EXAMPLE_MODEL_UNAVAILABLE", NOT_AN_EXAMPLE)
+    return {"revision_id": revision.id, "model_hash": revision.model_hash, "building": revision.model}

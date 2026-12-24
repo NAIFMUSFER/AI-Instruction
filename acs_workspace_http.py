@@ -2264,6 +2264,11 @@ class WorkspaceMiddleware:
                 rid = await asyncio.to_thread(READY.open_example, store, project_id, actor_id,
                                               command.get("example_id"))
                 result = await asyncio.to_thread(SERVICE.view, store, project_id, actor_id, rid)
+            elif action == "example_model":
+                # The 3D of a ready design before its approval: its own saved model, a read.
+                SERVICE.checked_command(command, {"revision_id"})
+                result = dict(await asyncio.to_thread(READY.example_model, store, project_id, actor_id,
+                                                      command.get("revision_id")), ok=True)
             elif action == "brief_read_latest":
                 # The newest validated read of this project by this account, for
                 # another device before any revision exists. No provider request.

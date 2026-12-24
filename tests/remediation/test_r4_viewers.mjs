@@ -6,7 +6,7 @@
 //   L4-4  an interior view stands in its room, clear of walls and pieces (roomViewpoint).
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {WALK_SPEED,walkEscape} from '../../public/app/ui/walk-rules.mjs';
+import {WALK_SPEED,fingerId,walkEscape,walkFinger} from '../../public/app/ui/walk-rules.mjs';
 import {guestRoomFacts} from '../../public/app/ui/guest-floor-plan.mjs';
 import {roomCardLines,clearRoomSize} from '../../public/app/core/room-dimensions.mjs';
 import {roomAtTap,roomViewpoint,VIEW_CLEAR,SIDE_SPREAD,SIDE_OPEN,keepSight,WALK_SIGHT} from '../../public/app/ui/approved-viewer.mjs';
@@ -36,6 +36,12 @@ let passed=0;const pass=label=>{passed++;console.log('PASS '+label);};
   assert.match(visitor,/import \{ WALK_SPEED, walkEscape(?:, \w+)* \} from '\.\/walk-rules\.mjs';/);
   assert.match(visitor,/speed:WALK_SPEED/);
   assert.match(visitor,/if\(!walkState\.active\|\|!walkEscape\(e\)\)return;/);
+  // Each control of the phone's walk follows its own finger; the mouse is one more.
+  const one={identifier:0,clientX:1},two={identifier:7,clientX:2},mouse={clientX:3};
+  assert.equal(walkFinger({changedTouches:[one,two]}),one);assert.equal(walkFinger({changedTouches:[one,two]},7),two);
+  assert.equal(walkFinger({changedTouches:[one]},7),null,'an event about another finger is not this one\'s');
+  assert.equal(walkFinger(mouse),mouse);assert.equal(walkFinger(mouse,fingerId(mouse)),mouse);assert.equal(walkFinger(mouse,fingerId(one)),null);
+  assert.deepEqual([one,two,mouse].map(fingerId),[0,7,-1]);assert.equal(walkFinger(null),null);
   pass('L4-5: the three walks walk at 1.6 m/s and leave on Esc by one rule; a dialog or a room card takes Esc first');
 }
 

@@ -66,6 +66,9 @@ def _seating_overlap(data):
 
 def edit_preview(ws, revision, history):
     """Project the saved revision, never the originating designer attachment."""
+    from acs_ready_examples import NOTE
+    # A full design: the designer's, or a ready design, whose draft opens in 3D too.
+    full = ('تصميم ACS Designer ·', NOTE)
     if not revision.parent_id:
         return None
     by_id = {h['revision_id']: h for h in history}
@@ -79,7 +82,7 @@ def edit_preview(ws, revision, history):
         row = by_id.get(row.get('parent_id'))
         if not row:
             break
-        if str(row.get('note')).startswith('تصميم ACS Designer ·'):
+        if str(row.get('note')).startswith(full):
             designer = True
             break
     current, previous = _counts(model), _counts(old)

@@ -23,7 +23,7 @@ import {NOT_DONE_LEAD,fillNotDone,notDoneLead,notDoneRows} from './not-done.mjs'
 import {createReferenceConsent} from './reference-consent.mjs';
 import {memberStudio,studioDrafts,fitoutText} from './member-studio.mjs';
 import {fillAssumptions,syncMore} from './assumption-notes.mjs';
-import {DESIGN_NOTE,DESIGN_WAIT,DOWNLOAD_KEEP_MS,WHEN,callTimeout,dayText,designDoneText,designOrigin,forgetJob,inLine,modelRefusal,pollDelay,refusedByServer,restartNext,scrollMotion,transientPoll} from './design-status.mjs';
+import {DESIGN_NOTE,DESIGN_WAIT,DOWNLOAD_KEEP_MS,WHEN,callTimeout,dayText,designDoneText,designOrigin,ownDraft,forgetJob,inLine,modelRefusal,pollDelay,refusedByServer,restartNext,scrollMotion,transientPoll} from './design-status.mjs';
 import {PLAN_READ_NEXT,REPAIR_TITLE,UNCHANGED_NEXT,UNCHANGED_NEXT_BY,repairCard,repairRecord} from './failure-words.mjs';
 import {REPAIR_ASK,REPAIR_DONE,REPAIR_KEPT,REPAIR_STALE,fillRepairs} from './repair-record.mjs';
 // The 3D viewer, its realism layer, album views and three.js load only when 3D is
@@ -2881,7 +2881,7 @@ function mount(){
   memberStudio.workspace={boundary:f=>run(()=>f(api,renderState,showEditedDraft,status)),view:()=>({state,busy,pending:!!pendingJob,projectId,renders}),download:f=>run(()=>exportFile(f)),
     open:async id=>{await run(async()=>{if(id!==state?.revision_id)await refresh(id,true);
       if(state?.revision_id!==id)return;
-      if(!stepsDone()[3]&&state.edit_preview){await showEditedDraft(id);return;}
+      if(!stepsDone()[3]&&ownDraft(state)){await showEditedDraft(id);return;}
       const o=designOrigin(state),ok=stepsDone()[3];if(ok)step(4);
       if(o?.job&&!ok&&!await designerInStudio(o.job,o)){memberStudio.close();step(4);await showDesignerModel3D(o.job,o);}});
       if(stepsDone()[3])$('cwShow3D').click();}};
@@ -3132,7 +3132,7 @@ async function openExampleHere(id,label){
 }
 function openReadyExample(starter){
   run(async()=>{
-    if(!state?.head&&!pendingJob){await openExampleHere(starter.id,starter.label);return;}
+    if(!state?.head&&!pendingJob){await openExampleHere(starter.id,starter.label);memberStudio.land();return;}
     status('جارٍ إنشاء مشروع جديد للمثال «'+starter.label+'»؛ مشروعك الحالي لا يتغيّر…');
     const s=await window.ACS_AUTH.freshSession();
     const data=await window.ACS_AUTH.acsFetchJSON('/v1/auth/projects',{action:'create',name:('مثال: '+starter.label).slice(0,200)},s.access_token);

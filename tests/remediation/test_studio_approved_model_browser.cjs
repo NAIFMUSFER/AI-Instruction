@@ -150,7 +150,13 @@ async function run(){
    assert.match(seen.status,/^النسخة المعتمدة: /,label+': the status line names the approved version');
    assert.equal(seen.autosave,false,label+': the visitor\'s autosave does not save the approved version');
    const staging=await page.evaluate(()=>window.ACS.stagingState());
-   assert.equal(staging.hidden,0,label+': the furnished rooms hide nothing approved');
+   // A store's racks and their loads are drawn in detail where the file put them; the file's own
+   // boxes come back with the furniture off, and nothing else approved ever steps aside.
+   const aside=await page.evaluate(async()=>{const W=await import('/app/ui/workspace-ui-wiring.js'),seen=()=>{const out=new Set();W.model.traverse(o=>{if(o.isMesh&&o.visible)out.add(o.name);});return out;};
+    const furnished=seen();window.ACS.setStaging(false);const own=seen();window.ACS.setStaging(true);return {gone:[...own].filter(n=>!furnished.has(n)),back:JSON.stringify([...seen()])===JSON.stringify([...furnished])};});
+   assert.equal(aside.back,true);assert.equal(aside.gone.length,staging.hidden,label+': what steps aside for the furnished view comes back without it');
+   if(kind==='warehouse')assert.ok(aside.gone.length>0&&aside.gone.every(n=>/^FURN\|F\d+\|[^|]+\|(?:rack|goods|post|beam)\d/.test(n)),label+': only the racks, drawn in detail: '+aside.gone.filter(n=>!/(?:rack|goods|post|beam)\d/.test(n)).slice(0,5));
+   else assert.deepEqual(aside.gone,[],label+': the furnished rooms hide nothing approved');
    assert.equal(staging.lights,0,label+': no approved light marker steps aside');
    const view=await page.evaluate(()=>window.ACS.guestViewState().mode);
    assert.equal(view,kind==='warehouse'?'cutaway':'exterior',label+': the studio\'s first view');

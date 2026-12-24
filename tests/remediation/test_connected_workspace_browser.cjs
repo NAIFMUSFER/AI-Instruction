@@ -200,6 +200,12 @@ async function verifyReadyExamples(page,port,width){
  assert.equal(await brief.inputValue(),view.brief,'the description is the example\'s own');
  assert.equal(await page.locator('#cwRevision option').count(),1);
  assert.equal(await generationCount(),before,'a ready example calls no provider');
+ // The studio's files are unreachable in this suite: the design stays on its review, with what
+ // opened still said (where the studio runs it opens there: test_member_studio_land_browser.cjs).
+ await page.waitForFunction(()=>window.ACS.memberStudioState().landing==='steps',null,{timeout:60000});
+ assert.equal(await page.evaluate(()=>window.ACS.memberStudioState().landingWhy),'broken');
+ assert.equal(await page.evaluate(()=>document.querySelector('[data-step][aria-current]')?.dataset.step),'3','its review');
+ assert.match(await page.locator('#cwStatus').textContent(),/فُتح التصميم الجاهز «فيلا عائلية»/);
  // In the project it was opened in, it is not offered again.
  await page.locator('[data-step="1"]').click();
  await chip('villa').click();await page.locator('#cwReplaceBrief').click();
@@ -441,6 +447,9 @@ w.write(sys.argv[1])`,pdfFixture]);
    await page.waitForFunction(()=>document.querySelector('#cwStatus')?.textContent.includes('مشروعك جاهز'));
    if(!limited){await verifyBuildingSeparateFromLand(page,width);await verifyPromptStarters(page,port,width);await verifyFirstStep(page,port,width);await verifyReadyExamples(page,port,width);}
    await newProject(page,'مشروع قبول '+width);
+   // A ready design opens on its 3D by itself (unreachable here, so its review showed): what this
+   // project asks for is counted from its own page on.
+   threeRequests.length=0;
    await page.locator('#cwBrief').waitFor({state:'visible'});
    await page.locator('#cwType').selectOption(width===393?'warehouse':'residential');
    const dimensionEvidence=width===393?'٢٠ متر في ٢٠ متر':'عرض الموقع ٢٠ متر';

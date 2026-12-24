@@ -138,6 +138,15 @@ function broadleaf(shrub=false){
   return geometry;
 }
 
+/* What the band adds beside an approved file. The file draws the plot, its surfaces, pools and gates
+   itself (SITE|…): the band adds only what it does not draw (the wall the site states, its piers, the
+   cars, the planting and the bay lines), standing on the file's ground. A wall the file does draw
+   stays the file's: it wears a draft's finishing and its gates their leaves (dress), for show only. */
+export function approvedBand(layout, parts) {
+  const dress = (parts || []).filter(p => p.mesh?.userData?.acs_approved?.name?.startsWith('SITE|boundary_wall|')).map(p => new THREE.Box3().setFromObject(p.mesh));
+  return {...layout, surfaces: [], pools: [], ...(dress.length ? {wall: [], piers: [], plotEdge: false, dress} : {gates: []})};
+}
+
 /** The band itself: {group, counts, triangles, layout, dispose()}. ground: the ground's top
  *  (the viewer's ground plane), floor: the lowest storey's floor top. */
 // A leaf seen from behind is lit as from the front: light passes through it.
@@ -146,7 +155,7 @@ function leafMaterial(material){
   material.customProgramCacheKey=()=>'acs-leaf';return material;
 }
 // finish: the wall the site states is finished like the house behind it (render/outdoors.mjs): a
-// darker foot, two shadow lines and a thin dark coping. An approved version's is drawn plain.
+// darker foot, two shadow lines and a thin dark coping.
 export function createSiteBand(layout, {ground = -.1, floor = 0, finish = false} = {}) {
   const root = new THREE.Group();
   root.name = 'PQ_SITE_BAND';
@@ -226,6 +235,13 @@ export function createSiteBand(layout, {ground = -.1, floor = 0, finish = false}
       for (const k of [1, 2]) lay('gate', .45 + (wallHeight - .45) * k / 3, .016, .008);
     }
   }
+  // A wall the approved file draws: the same finishing laid on its own faces.
+  for (const b of layout.dress || []) {
+    const c = b.getCenter(new THREE.Vector3()), s = b.getSize(new THREE.Vector3());
+    const lay = (key, y, h, out) => box(key, c.x, b.min.y + y, c.z, s.x + out, h, s.z + out);
+    lay('plinth', .225, .45, .024); lay('gate', s.y + .02, .04, .13);
+    for (const k of [1, 2]) lay('gate', .45 + (s.y - .45) * k / 3, .016, .008);
+  }
   for (const p of layout.piers) {
     const inward = p.side === 'S' || p.side === 'E' ? -WALL_T / 2 : WALL_T / 2;
     const [cx, cz] = p.axis === 'x' ? [p.at, p.fixed + inward] : [p.fixed + inward, p.at];
@@ -235,7 +251,7 @@ export function createSiteBand(layout, {ground = -.1, floor = 0, finish = false}
   for (const g of layout.gates) {
     if (!g.side) continue;   // a gate inside the plot is drawn on the plan only
     const len = g.b - g.a, mid = (g.a + g.b) / 2, inward = g.side === 'S' || g.side === 'E' ? -WALL_T / 2 : WALL_T / 2;
-    if(!layout.wall.length||len<=.12){
+    if(!(layout.wall.length||layout.dress)||len<=.12){
       const [x,z,w,d]=g.rect;
       box('gate',x+w/2,ground+.06,z+d/2,w,.01,d);
       continue;

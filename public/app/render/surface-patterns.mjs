@@ -73,6 +73,15 @@ const DRAW={
     }
     g.globalAlpha=1;
   }),
+  // roof pavers, 1.2 m each way: nine tiles of 40 cm, each a little lighter or darker, sunk joints
+  pavers:()=>pair(512,512,(g,w,h,bump)=>{
+    const R=seeded(67),step=w/3;g.fillStyle=grey(bump?.1:.62);g.fillRect(0,0,w,h);
+    for(let r=0;r<3;r++)for(let k=0;k<3;k++){
+      const v=.86+R()*.13,x=k*step+3,y=r*step+3,l=step-6;g.globalAlpha=1;g.fillStyle=grey(bump?.7:v);g.fillRect(x,y,l,l);
+      for(let n=0;n<150;n++){g.globalAlpha=.25*R();g.fillStyle=grey(R()<.5?v*.8:1);g.fillRect(x+R()*(l-3),y+R()*(l-3),1+R()*2,1+R()*2);}
+    }
+    g.globalAlpha=1;
+  }),
   // upright battens, eight to the metre, dark between: along x, a metre each way
   slats:()=>pair(512,256,(g,w,h,bump)=>{
     const R=seeded(71),step=w/8;g.fillStyle=grey(bump?0:.2);g.fillRect(0,0,w,h);

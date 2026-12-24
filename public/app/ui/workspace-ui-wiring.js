@@ -18,7 +18,7 @@ import { givenKind, seedOf, stageBuilding } from '../render/staging-plan.mjs';
 import { createStaging, fitPoolPlot, showRoomSurfaces } from '../render/staging.mjs';
 import { createOutdoors, finishBuilding, faceSun } from '../render/outdoors.mjs';
 import { createStreetBand, sidewalkEye, statedStreets, streetBandLayout } from '../render/street-band.mjs';
-import { createSiteBand, groundRooms, siteBandLayout, siteKind } from '../render/site-band.mjs';
+import { approvedBand, createSiteBand, groundRooms, siteBandLayout, siteKind } from '../render/site-band.mjs';
 import { furnitureFor } from '../render/furniture-models.mjs';
 import { hasUStairs, stairConnections, validateStairReport, withDefaultStairs } from '../core/stairs.mjs';
 import { apartmentFromBrief, apartmentFromRevision, apartmentSample } from '../core/local-apartment.mjs';
@@ -28,7 +28,7 @@ import { statedShapes, statedFeatures } from '../core/brief-program.mjs';
 import { listContextDetails, withContextDetails } from '../core/context-details.mjs';
 import { autoRoofLevels, carryAutoRoof, isRoofLevel, removeAutoRoof, restoreDefaultRoof, roofDisclosure, roofRemovedByUser, withDefaultRoof } from '../core/roof.mjs';
 import { createTapTracker } from './tap-gesture.mjs';
-import { WALK_SPEED, walkEscape, walkHeading, stationaryControls } from './walk-rules.mjs';
+import { WALK_SPEED, walkEscape, walkFinger, fingerId, walkHeading, stationaryControls } from './walk-rules.mjs';
 import { attachVoiceInput } from './voice-input.mjs';
 import { createNorthMarker, planNorthDeg } from '../render/north-marker.mjs';
 import { createCinema, steadyTurn } from '../render/cinema.mjs';
@@ -278,16 +278,10 @@ function buildGuestStreet(data,approved=null){
   let gates=[];
   try{let layout=siteBandLayout(data?.site,groundRooms(data));
     gates=layout.gates; // keep the measured spans even when the approved file already draws the gates
-    // An approved file draws the plot, its surfaces, pools and gates itself (SITE|…): the band adds
-    // only what it does not draw (the wall the site states, its piers, the cars, the planting and
-    // the bay lines), standing on the file's ground.
-    if(approved){
-      const fileWall=approved.parts?.some(p=>p.mesh?.userData?.acs_approved?.name?.startsWith('SITE|boundary_wall|'));
-      layout={...layout,surfaces:[],pools:[],gates:[],...(fileWall?{wall:[],piers:[],plotEdge:false}:{})};
-    }
-    const drawn=approved?layout.wall.length||layout.piers.length||layout.cars.length||layout.trees.length||layout.shrubs.length||layout.lines.length
+    if(approved)layout=approvedBand(layout,approved.parts);
+    const drawn=approved?layout.dress||layout.wall.length||layout.piers.length||layout.cars.length||layout.trees.length||layout.shrubs.length||layout.lines.length
       :layout.surfaces.length||layout.pools.length||layout.wall.length||layout.gates.length;
-    if(layout.plot&&drawn){guestSite=createSiteBand(layout,{ground:approved?approved.siteTop:ground?.position.y??-.1,floor:0,finish:!approved});scene.add(guestSite.group);}}
+    if(layout.plot&&drawn){guestSite=createSiteBand(layout,{ground:approved?approved.siteTop:ground?.position.y??-.1,floor:0,finish:true});scene.add(guestSite.group);}}
   catch(error){console.warn('ACS site skipped:',error?.message||error);guestSite?.dispose();guestSite=null;}
   const w=Number(data?.site?.w)||0,d=Number(data?.site?.d)||0;
   const streets=statedStreets({site:data?.site,rules:data?.meta?.acs_plot_rules,apartment:data?.meta?.acs_apartment});
@@ -823,6 +817,7 @@ function buildLocalRoofControl(wrap){
     (state.automatic?'سطح افتراضي مسطّح أضفناه للعرض، وليس دورًا مستخدمًا؛ وحاجزه (الدروة) كما رُسم. ':'سطح من التصميم نفسه؛ لا يُحذف من هنا. ')
     +(gaps?`في ${gaps} من حوافّه حاجز غير مكتمل. `:'')
     +(guest&&state.present?'«إخفاء السطح» للعرض فقط؛ يبقى السطح في التصميم وفي الملفات المنزّلة. ':'')
+    +(state.present?'كسوته والمكيفات والخزانات فوقه للعرض فقط، وليست في التصميم ولا في ملفاته. ':'')
     +'لم يُراجَع إنشاؤه ولا تصريف مياهه ولا عزله ولا الصعود إليه ولا مطابقته للأنظمة؛ يراجعها المكتب الهندسي.';
   if(guest){
     // Guests look inside by hiding the roof from view; the design is never edited here.
@@ -1891,18 +1886,17 @@ function stopWalk(){ walkState.active=false; walkState.solid=null; walkRest(); h
 
 /* النظر بالسحب (فأرة/لمس) داخل وضع المشي */
 (function(){
-  let last=null;
+  let last=null,id=null;   // the finger that looks round
   const el=renderer.domElement;
-  const start=e=>{ if(!walkState.active)return; const t=e.touches?e.touches[0]:e;
-    if(e.touches&&e.touches.length>1)return; last=[t.clientX,t.clientY]; };
-  const move=e=>{ if(!walkState.active||!last)return; const t=e.touches?e.touches[0]:e;
+  const start=e=>{ if(!walkState.active||last)return; const t=walkFinger(e); id=fingerId(t); last=[t.clientX,t.clientY]; };
+  const move=e=>{ const t=walkState.active&&last&&walkFinger(e,id); if(!t)return;
     walkLook(t.clientX-last[0], t.clientY-last[1]); last=[t.clientX,t.clientY]; window.ACS?.requestGuestRender?.();
     if(e.cancelable)e.preventDefault(); };
-  const end=()=>{ last=null; };
+  const end=e=>{ if(walkFinger(e,id))last=null; };
   el.addEventListener('mousedown',start); addEventListener('mousemove',move); addEventListener('mouseup',end);
   el.addEventListener('touchstart',start,{passive:true});
   el.addEventListener('touchmove',move,{passive:false});
-  addEventListener('touchend',end);
+  addEventListener('touchend',end); addEventListener('touchcancel',end);
 })();
 
 /* الجويستيك */
@@ -1918,14 +1912,15 @@ function stopWalk(){ walkState.active=false; walkState.solid=null; walkRest(); h
   function reset(){ knob.style.left='41px'; knob.style.top='41px';
     walkState.tx=walkState.tz=0; walkState.joy=false; }
   function down(e){ const r=joy.getBoundingClientRect(); cx=r.left+r.width/2; cy=r.top+r.height/2;
-    const t=e.touches?e.touches[0]:e; id=1; if(walkState.active)walkPress('joy',e); set(t.clientX-cx,t.clientY-cy); if(e.cancelable)e.preventDefault(); }
-  function mv(e){ if(!id)return; const t=e.touches?e.touches[0]:e; set(t.clientX-cx,t.clientY-cy);
+    if(id!==null)return; const t=walkFinger(e); id=fingerId(t); if(walkState.active)walkPress('joy',e); set(t.clientX-cx,t.clientY-cy); if(e.cancelable)e.preventDefault(); }
+  function mv(e){ const t=id!==null&&walkFinger(e,id); if(!t)return; set(t.clientX-cx,t.clientY-cy);
     if(e.cancelable)e.preventDefault(); }
-  function up(e){ if(id&&walkState.active)walkRelease('joy',e); id=null; reset(); }
+  // its last move may come with the release (a slow frame)
+  function up(e){ const t=id!==null&&walkFinger(e,id); if(!t)return; if(walkState.active){set(t.clientX-cx,t.clientY-cy);walkRelease('joy',e);} id=null; reset(); }
   joy.addEventListener('mousedown',down); addEventListener('mousemove',mv); addEventListener('mouseup',up);
   joy.addEventListener('touchstart',down,{passive:false});
   joy.addEventListener('touchmove',mv,{passive:false});
-  addEventListener('touchend',up);
+  addEventListener('touchend',up); addEventListener('touchcancel',up);
 })();
 
 /* أزرار المشي وخيارات الرؤية */

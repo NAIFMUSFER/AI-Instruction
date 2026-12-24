@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { openAir } from '../core/room-dimensions.mjs';
 import { gradeLevel } from '../core/site-plan.mjs';
 import { GOLDEN } from './cinema.mjs';
+import { roofKit } from './roof-kit.mjs';
 import { statedStreets } from './street-band.mjs';
 import { tonePattern } from './surface-patterns.mjs';
 import { SHED, boxBatch, hallOf, seedOf, sizeOf, warehouseKit } from './warehouse-kit.mjs';
@@ -89,14 +90,29 @@ export function faceSun(setSun, street, building) {
   if (note) note.textContent = 'الشمس الآن للعرض: مائلة على الواجهة لتظهر تفاصيلها. حرّك الوقت أو التاريخ لترى الشمس الحقيقية.';
 }
 
-/* What the studio adds to a furnished building of its own drawing: the racks and the hall of a
-   warehouse, the façades of any. registry: the drawn layers; hidden: names the show stands in for. */
+/* What the studio adds to a furnished building: the racks and the hall of a warehouse, the façades
+   of any. registry: the drawn layers; hidden: names the show stands in for. An approved version wears
+   it over its own file's parts (approved): a layer of the show, gone with it («إخفاء الأثاث») and in
+   no file. Its racks stand exactly where the file draws them, its walls and openings stay the file's. */
 export function finishBuilding(staging, building, registry, hidden, detail = 1, approved = false) {
-  const of = (...layers) => layers.flatMap(l => registry[l]?.meshes || []);
-  sealJoints(of('WALL', 'FLOOR'));
-  if (approved) return;   // an approved version is shown as its file draws it
-  const kits = [warehouseKit(building, of('FURN'), { detail, shell: of('WALL', 'DOOR') }), facadeKit(building, of('WALL', 'WINDOW', 'DOOR'), { open: openAir, industrial: !!hallOf(building) })];
+  const all = (...layers) => layers.flatMap(l => registry[l]?.meshes || []), parts = approved ? new Map(all('WALL', 'FLOOR', 'WINDOW', 'DOOR', 'FURN').map(m => [m, filePart(m)])) : null;
+  const of = (...layers) => approved ? all(...layers).map(m => parts.get(m)).filter(p => p?.box) : all(...layers);
+  sealJoints(approved ? all('WALL', 'FLOOR').map(m => parts.get(m)).filter(Boolean) : of('WALL', 'FLOOR'));
+  const kits = [warehouseKit(building, of('FURN'), { detail, shell: of('WALL', 'DOOR') }), facadeKit(building, of('WALL', 'WINDOW', 'DOOR'), { open: openAir, industrial: !!hallOf(building) }), roofKit(building, of('FLOOR', 'WALL'), { industrial: !!hallOf(building), objects: all('OBJ', 'FURN') })];
   for (const kit of kits) if (kit) { staging.join(kit); for (const name of kit.hide) hidden.add(name); }
+}
+
+/* A part of an approved file, as the kits read a part the studio drew: the file writes its corners in
+   place on the plot, so its middle and size are read from them. box: false for a part that is not an
+   upright box (an angled wall, a facet of a bay), which keeps its plain face. Nothing of it changes. */
+export function filePart(mesh) {
+  const p = mesh.geometry?.getAttribute?.('position'); if (!p?.count) return null;
+  const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity], v = new THREE.Vector3(), at = []; mesh.updateMatrix();
+  for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(mesh.matrix).toArray(at, i * 3); for (let k = 0; k < 3; k++) { low[k] = Math.min(low[k], at[i * 3 + k]); high[k] = Math.max(high[k], at[i * 3 + k]); } }
+  // the file keeps single precision: a tenth of a millimetre is what it means
+  const exact = x => Math.round(x * 1e4) / 1e4, [width, height, depth] = high.map((x, k) => exact(x - low[k]));
+  return { name: String(mesh.name).replace(/_seg(\d+)$/, 's$1'), material: mesh.material, quaternion: new THREE.Quaternion(), position: new THREE.Vector3(...high.map((x, k) => exact((x + low[k]) / 2))),
+    geometry: { parameters: { width, height, depth } }, box: at.every((x, i) => x < low[i % 3] + .002 || x > high[i % 3] - .002) };
 }
 
 /* No sun through a joint. three.js lets only the far face of a solid cast a shadow, so where two
@@ -290,7 +306,7 @@ export function facadeKit(building, shell, { open = () => false, industrial = fa
     // windows far apart that stand over each other are tied upward, windows close together along the storey
     const gaps = own.flatMap(h => { const next = own.filter(g => g.floor === h.floor && g.a > h.b).map(g => g.a - h.b); return next.length ? [Math.min(...next)] : []; }).sort((x, y) => x - y), upright = tall && gaps[gaps.length >> 1] > 1.7;
     if (upright) for (const h of own) {
-      const over = own.filter(g => near(g.a, h.a, .1) && near(g.b, h.b, .1) && g.low > h.high).sort((x, y) => x.low - y.low)[0]; if (!over || over.low - h.high > 2.6 || industrial && inShed(f, h) || inField(f, h.mid, h.at[1])) continue;
+      const over = own.filter(g => near(g.a, h.a, .1) && near(g.b, h.b, .1) && g.low > h.high).sort((x, y) => x.low - y.low)[0]; if (!over || over.low - h.high > 2.605 || industrial && inShed(f, h) || inField(f, h.mid, h.at[1])) continue;
       if (clear(f, h.a, h.b, h.high, over.low)) lay('wood', f, h.a, h.b, h.high, over.low, .06, wall);
     }
     for (const floor of new Set(own.map(h => h.floor))) {
@@ -384,7 +400,7 @@ export function facadeKit(building, shell, { open = () => false, industrial = fa
     materials[key] ||= key === 'plaster' && plaster || finish(key, look);
     const g = B[key].geometry(), mesh = new THREE.Mesh(g, materials[key]); geometries.push(g);
     mesh.name = `PQ_FACADE|${floor}|${key}`; mesh.castShadow = mesh.receiveShadow = true; mesh.userData.triangles = g.index.count / 3; triangles += mesh.userData.triangles;
-    if (HIDES_WITH_ROOF.has(key)) mesh.userData.ceiling = true;
+    if (HIDES_WITH_ROOF.has(key) && !roofs.has(floor)) mesh.userData.ceiling = true;   // nothing stands over the roof's own
     if (!levels.has(floor)) levels.set(floor, []); levels.get(floor).push(mesh);
   }
   return { levels, hide: new Set(), triangles, dispose() { geometries.forEach(g => g.dispose()); Object.values(materials).forEach(m => { if (m !== plaster) m.dispose(); }); } };

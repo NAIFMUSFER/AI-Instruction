@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { warehouseKit, rackRows, hallOf } from '../../public/app/render/warehouse-kit.mjs';
 import { openAir } from '../../public/app/core/room-dimensions.mjs';
-import { createOutdoors, facadeKit, daySky, faceSun, finishBuilding, groundToHorizon, sealJoints } from '../../public/app/render/outdoors.mjs';
-import { createSiteBand, siteBandLayout } from '../../public/app/render/site-band.mjs';
+import { createOutdoors, facadeKit, daySky, faceSun, filePart, finishBuilding, groundToHorizon, sealJoints } from '../../public/app/render/outdoors.mjs';
+import { roofKit } from '../../public/app/render/roof-kit.mjs';
+import { approvedBand, createSiteBand, siteBandLayout } from '../../public/app/render/site-band.mjs';
 import { createStaging } from '../../public/app/render/staging.mjs';
 
 const mesh = (name, x, y, z, w, h, d) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial()); m.name = name; m.position.set(x, y, z); return m; };
@@ -142,17 +143,52 @@ for (const [what, plan] of Object.entries({ villa: { type: 'villa', storeys: 2 }
   const lamps = boxOf(kit, 'glow'); assert.ok(lamps.max.z < 0 && lamps.min.x > 9 && lamps.max.x < 18 + (plan.W || 0) && lamps.max.y < 2.3, 'lamps stand beside the main door');
   assert.ok(kit.triangles < 1700 * (plan.storeys + 1), `${what}: ${kit.triangles} triangles`);
   // a view cut open shows the design's own walls
-  for (const m of [...kit.levels.values()].flat()) if (/clad|wood|metal|cap|glow/.test(m.name)) assert.equal(m.userData.ceiling, true);
+  for (const [floor, list] of kit.levels) for (const m of list) if (/clad|wood|metal|cap|glow/.test(m.name)) assert.equal(!!m.userData.ceiling, floor !== 'F' + plan.storeys, 'the roof seen alone keeps its coping');
   kit.dispose(); again.dispose();
 }
 {
   // a room painted by the owner keeps his colour outside too: no stone or timber is laid over it
   const made = block({ type: 'villa', storeys: 2 }); for (const m of made.meshes) if (/^WALL/.test(m.name)) m.material.userData.tint = '#22c55e';
   const kit = facadeKit(made.building, made.meshes, { open: openAir }); assert.ok(boxOf(kit, 'clad').isEmpty()); assert.ok(!boxOf(kit, 'stone').isEmpty()); kit.dispose();
-  // an approved version is shown as its file draws it: no kit joins it
-  const registry = Object.fromEntries(['WALL', 'WINDOW', 'DOOR'].map(l => [l, { meshes: made.meshes.filter(m => m.name.startsWith(l + '|')) }])), joined = [], staging = { join: k => joined.push(k) };
-  finishBuilding(staging, made.building, registry, new Set(), 1, true); assert.equal(joined.length, 0, 'an approved version is untouched');
+  // an approved version wears the same finishing over its file's own parts, which write their corners in place
+  const inPlace = m => { m.updateMatrix(); const o = new THREE.Mesh(m.geometry.clone().applyMatrix4(m.matrix).toNonIndexed(), m.material); delete o.geometry.parameters; o.name = m.name.replace(/s(\d+)$/, '_seg$1'); return o; };
+  const layers = meshes => Object.fromEntries(['WALL', 'WINDOW', 'DOOR'].map(l => [l, { meshes: meshes.filter(m => m.name.startsWith(l + '|')) }])), registry = layers(made.meshes), joined = [], staging = { join: k => joined.push(k) };
+  const file = made.meshes.map(inPlace), corners = file.map(m => [...m.geometry.attributes.position.array]), names = file.map(m => m.name);
+  assert.ok(file.some(m => /_seg\d+$/.test(m.name)) && file.every(m => m.position.length() === 0), 'as the approved file writes them');
+  finishBuilding(staging, made.building, layers(file), new Set(), 1, true); assert.equal(joined.length, 1, 'an approved version is finished too'); const worn = joined.pop();
+  const drawn = facadeKit(made.building, made.meshes, { open: openAir }); assert.equal(worn.triangles, drawn.triangles, 'the same finishing as on its draft');
+  for (const key of ['stone', 'frame', 'metal']) { const a = boxOf(worn, key), b = boxOf(drawn, key); assert.ok(a.min.distanceTo(b.min) < .01 && a.max.distanceTo(b.max) < .01, 'in the same places: ' + key); }
+  assert.deepEqual(file.map(m => [...m.geometry.attributes.position.array]), corners); assert.deepEqual(file.map(m => m.name), names); worn.dispose(); drawn.dispose();
+  // a wall that is not an upright box (angled, or a facet of a bay) keeps its plain face
+  const wall = new THREE.Mesh(new THREE.BoxGeometry(4, 3, .2).rotateY(.6).translate(5, 1.5, 5), new THREE.MeshStandardMaterial()); wall.name = 'WALL|F0|a|wN_seg0'; delete wall.geometry.parameters;
+  assert.equal(filePart(wall).box, false); assert.equal(filePart(file.find(m => /^WALL/.test(m.name))).box, true); assert.equal(filePart(new THREE.Mesh(new THREE.BufferGeometry())), null);
   finishBuilding(staging, made.building, registry, new Set(), 1, false); assert.equal(joined.length, 1); joined[0].dispose();
+}
+{
+  // ---- the top of a building: pavers, a gravel margin, a water tank and air conditioners on its flat roof
+  const topped = (plan, decks, slabs = [[0, 0, plan.W || 18, plan.D || 14]]) => { const made = block(plan), F = 'F' + plan.storeys; made.building.floors.roof.rooms = decks; for (const [k, [x, z, w, d]] of slabs.entries()) made.meshes.push(mesh(`FLOOR|${F}|slab|${k}`, x + w / 2, made.top - .075, z + d / 2, w, .15, d)); return { ...made, F }; };
+  const deck = (id, ...rect) => ({ id: 'roof_level_1_' + id, role: 'roof_deck', rect }), corners = (kit, key) => { const at = []; for (const list of kit.levels.values()) for (const m of list) if (m.name.endsWith('|' + key)) { const p = m.geometry.getAttribute('position'); for (let i = 0; i < p.count; i++) at.push([p.getX(i), p.getY(i), p.getZ(i)]); } return at; };
+  const rooms = [deck('hall', 0, 0, 18, 6), deck('stair', 0, 6, 5, 8), deck('bed', 5, 6, 13, 8)], made = topped({ type: 'villa', storeys: 2 }, rooms), was = JSON.stringify(made.building), kit = roofKit(made.building, made.meshes);
+  assert.equal(JSON.stringify(made.building), was, 'the plan is only read'); assert.deepEqual([...kit.levels.keys()], ['F2'], 'only on the roof');
+  const paved = boxOf(kit, 'paved'), plant = corners(kit, 'plant'); assert.deepEqual([paved.min.x, paved.max.x, paved.min.z, paved.max.z].map(v => +v.toFixed(3)), [0, 18, 0, 14], 'the pavers cover the roof the design drew, and end with it');
+  assert.ok(paved.min.y >= made.top - .001 && paved.max.y < made.top + .02);
+  const high = plant.filter(p => p[1] > made.top + .1); assert.ok(high.length > 100 && high.every(([x, , z]) => x > .55 && x < 17.45 && z > .55 && z < 13.45), 'the plant stands clear of the parapet');
+  assert.ok(Math.max(...plant.map(p => p[1])) < made.top + 2, 'and is no taller than a tank'); assert.ok(plant.filter(p => p[1] > made.top + 1.5).every(([x, , z]) => x < 5 && z > 6), 'the tank stands over the stair, away from the street');
+  assert.ok([...kit.levels.values()].flat().length <= 3 && kit.triangles < 6000, `light enough: ${kit.triangles}`); assert.ok([...kit.levels.values()].flat().every(m => !m.userData.ceiling), 'the roof seen alone keeps it');
+  const again = roofKit(made.building, made.meshes); assert.equal(JSON.stringify(corners(again, 'plant')), JSON.stringify(plant), 'the same plan always looks the same'); again.dispose(); kit.dispose();
+  // what the design itself put on the roof is left clear
+  const shade = mesh('OBJ|F2|roof_level_1_stair|0', 2.5, made.top + 1.3, 10, 4, 2.6, 6), beside = roofKit(made.building, made.meshes, { objects: [shade, mesh('OBJ|F0|a|0', 9, 1, 9, 18, 2, 14)] });
+  const stands = corners(beside, 'plant').filter(p => p[1] > made.top + .1); assert.ok(stands.length > 100 && stands.every(([x, , z]) => !(x > .5 && x < 4.95 && z > 6.55)), 'plant keeps half a metre from it'); beside.dispose();
+  // a hole in the slab stays a hole, a floor the design finished keeps its finish, a deck that is not a rectangle keeps the roof plain
+  const holed = topped({ type: 'villa', storeys: 2 }, [deck('all', 0, 0, 18, 14)], [[0, 0, 18, 6], [0, 6, 6, 8], [9, 6, 9, 8]]), open = roofKit(holed.building, holed.meshes);
+  assert.ok(['paved', 'plant'].every(key => corners(open, key).every(([x, , z]) => !(x > 6.01 && x < 8.99 && z > 6.01))), 'nothing over the opening of a stair'); open.dispose();
+  const own = topped({ type: 'villa', storeys: 2 }, [{ ...deck('terrace', 0, 0, 18, 6) }, deck('bed', 0, 6, 18, 8)]); own.meshes.push(mesh('FLOOR|F2|roof_level_1_terrace|plate', 9, own.top + .012, 3, 18, .024, 6)); const kept = roofKit(own.building, own.meshes); assert.ok(boxOf(kept, 'paved').min.z > 5.99); kept.dispose();
+  const cut = topped({ type: 'villa', storeys: 2 }, [{ ...deck('a', 0, 0, 18, 6), chamfers: [{ corner: 'NE', size: 2 }] }, deck('b', 0, 6, 18, 8)]), plainRoof = roofKit(cut.building, cut.meshes); assert.ok(boxOf(plainRoof, 'paved').isEmpty() && corners(plainRoof, 'plant').every(([, , z]) => z > 6.5)); plainRoof.dispose();
+  // a store: a ribbed sheet, its ridge and vents over the hall, pavers over the offices, and no house tank
+  const store = topped({ type: 'warehouse', storeys: 1, W: 40, D: 24 }, [deck('storage', 0, 0, 30, 24), deck('office', 30, 0, 10, 24)]), sheeted = roofKit(store.building, store.meshes, { industrial: true });
+  assert.ok(near(boxOf(sheeted, 'sheet').max.x, 30) && near(boxOf(sheeted, 'paved').min.x, 30), 'each over its own rooms'); assert.ok(Math.max(...corners(sheeted, 'plant').filter(p => p[0] > 30).map(p => p[1])) < store.top + 1.4, 'no tank'); assert.ok(corners(sheeted, 'plant').some(p => p[0] < 30 && p[1] > store.top + .6), 'vents along the ridge'); sheeted.dispose();
+  // nothing where the design draws no roof, or no deck on it
+  assert.equal(roofKit(made.building, []), null); assert.equal(roofKit({ ...made.building, levels: made.building.levels.slice(0, 2) }, made.meshes), null); assert.equal(roofKit(topped({ type: 'villa', storeys: 2 }, []).building, made.meshes), null); assert.equal(roofKit({}, []), null);
 }
 {
   // a street front without a window: the stone rises over its door
@@ -194,7 +230,7 @@ assert.equal(openAir({ name: 'ممر الحديقة', role: 'path' }), true); as
   assert.ok(!canopy.some(p => p.box.min.y < 2.4)); kit.dispose();
 }
 
-// ---- the wall the site states is finished too, within its own line and clear of its gates; an approved version's is drawn plain
+// ---- the wall the site states is finished too, within its own line and clear of its gates
 {
   const site = { w: 20, d: 24, boundary_wall: true, streets: ['N'], gates: [{ name: 'بوابة', rect: [8, 0, 4, .2] }] }, layout = siteBandLayout(site), plain = createSiteBand(layout), done = createSiteBand(layout, { finish: true });
   assert.ok(layout.wall.length && layout.gates.some(g => g.side === 'N'), 'a wall with its gate');
@@ -202,7 +238,16 @@ assert.equal(openAir({ name: 'ممر الحديقة', role: 'path' }), true); as
   const a = parts(plain), b = parts(done), gate = layout.gates.find(g => g.side === 'N'); assert.ok(b.length > a.length, 'finished');
   for (const box of b) assert.ok(box.min.x > -.08 && box.max.x < 20.08 && box.min.z > -.08 && box.max.z < 24.08, 'the finish stays on the wall');
   const between = list => list.filter(q => q.min.z < .3 && q.max.x > gate.a + .1 && q.min.x < gate.b - .1).length; assert.equal(between(b), between(a), 'nothing is added in the gate');
-  plain.dispose(); done.dispose();
+  // An approved file that draws the wall itself: its wall stays, the same finish is laid on it, and its gates get their leaves.
+  const own = [mesh('w0', 4, 1.1, .1, 8, 2.4, .2), mesh('w1', 16, 1.1, .1, 8, 2.4, .2)].map((m, k) => { m.userData.acs_approved = { name: 'SITE|boundary_wall|N|' + k }; return { mesh: m }; });
+  const over = approvedBand(layout, own), band = createSiteBand(over, { finish: true, ground: -.1 }), worn = parts(band);
+  assert.deepEqual([over.wall, over.piers, over.surfaces, over.dress.length], [[], [], [], 2], 'the wall is drawn once: by the file');
+  assert.equal(band.group.getObjectByName('PQ_SITE_WALL'), undefined);
+  for (const [a, b] of [[0, 8], [12, 20]]) assert.ok(worn.some(q => near(q.min.x, a, .08) && near(q.max.x, b, .08) && q.min.y >= 2.29 && q.max.y < 2.36), 'a coping on top of each piece of it');
+  assert.ok(worn.some(q => q.min.x > 7.9 && q.max.x < 12.1 && q.max.y - q.min.y > 1.5), 'a leaf in its gate');
+  assert.ok(worn.every(q => q.min.x > -.08 && q.max.x < 20.08 && q.max.z < .3), 'and nothing off its line');
+  const none = approvedBand(layout, [{ mesh: mesh('WALL|F0|a', 1, 1, 1, 1, 1, 1) }]); assert.deepEqual([none.gates, none.dress, none.wall.length], [[], undefined, layout.wall.length], 'a file without the wall keeps the band\'s');
+  plain.dispose(); done.dispose(); band.dispose();
 }
 
 const sky = daySky(); assert.equal(sky.userData.presentation_context, true);

@@ -260,16 +260,22 @@ function noWallCrossed(samples,boxes,what){
     // walked one 1/30 s step per press (1 cm) and lost the time a key was held between frames.
     // Then with each frame holding the page 1.5 s, so the key's «up» waits behind a frame
     // (CI 2026-12-03 walked 2.33 m: the time its handler ran, not the time the key went up).
+    // How long the key was down is read from the page: it is 0.7 s only where the page answers the
+    // press at once. On a slow runner the «down» itself waits behind a frame before the 0.7 s begin
+    // (CI walked 2.77 m of a press that was that much longer), and it is what was held that is walked.
+    await page.evaluate(()=>{window.__keys=[];for(const type of ['keydown','keyup'])addEventListener(type,e=>{if(e.code==='KeyW'&&!e.repeat)window.__keys.push([type,e.timeStamp,performance.now()]);},true);});
     for(const hold of [0,1500]){
-      const before=await page.evaluate(async()=>(await import('/app/ui/workspace-ui-wiring.js')).camera.position.toArray());
+      const before=await page.evaluate(async()=>{window.__keys.length=0;return (await import('/app/ui/workspace-ui-wiring.js')).camera.position.toArray();});
       await page.evaluate(hold=>{window.__raf=window.requestAnimationFrame;
         window.requestAnimationFrame=cb=>setTimeout(()=>window.__raf(t=>{cb(t);const end=performance.now()+hold;while(performance.now()<end){}}),400);},hold);
       try{await page.keyboard.down('KeyW');await page.waitForTimeout(700);await page.keyboard.up('KeyW');await page.waitForTimeout(1600+2*hold);}
       finally{await page.evaluate(()=>{window.requestAnimationFrame=window.__raf;});}
       await page.waitForTimeout(300);
       const after=await page.evaluate(async()=>(await import('/app/ui/workspace-ui-wiring.js')).camera.position.toArray());
-      const walked=Math.hypot(after[0]-before[0],after[2]-before[2]);
-      assert.ok(walked>.4&&walked<1.6,'at 2.5 frames a second'+(hold?', each holding the page '+hold/1000+' s,':'')+' a 0.7 s press at 1 m/s walks the time it was held: '+walked.toFixed(3)+' m');
+      const walked=Math.hypot(after[0]-before[0],after[2]-before[2]),keys=await page.evaluate(()=>window.__keys),[down,up]=['keydown','keyup'].map(type=>keys.find(k=>k[0]===type));
+      // from when the page saw it go down to when it went up; one frame walks at most 2 s
+      const held=(up[1]>down[2]?up[1]-down[2]:up[1]-down[1])/1000;
+      assert.ok(held>.3&&walked>Math.min(held,2)-.35&&walked<held+.35,'at 2.5 frames a second'+(hold?', each holding the page '+hold/1000+' s,':'')+' a press at 1 m/s walks the time it was held: '+walked.toFixed(3)+' m in '+held.toFixed(3)+' s');
     }
     // The walk starts at the entrance (A-10); here the walker is put at the stair's foot, facing up it.
     await setWalk([x1,1.6,foot[1][2]-.5],Math.PI);

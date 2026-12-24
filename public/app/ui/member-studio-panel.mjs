@@ -10,7 +10,7 @@
 // body.acs-member-open). An action that takes the workspace back to its first steps (the
 // description, the alternatives) closes the studio there, so the member sees where it went.
 import {attachPhotoreal} from './photoreal.mjs';
-import {designOrigin} from './design-status.mjs';
+import {designOrigin,readyDraft} from './design-status.mjs';
 
 export const SECTIONS=[['review','المراجعة'],['versions','النسخ'],['approve','الاعتماد'],['edit','تعديل بالكتابة'],['files','الملفات'],['photo','صورة واقعية']];
 // The workspace's parts each section holds while the studio is open: [id or .class, ancestor moved].
@@ -24,7 +24,7 @@ export const ADOPT={
 
 // The project's versions as the panel lists them (newest as the workspace lists them): what each
 // offers here. 'open' an approved version's model; 'designer' a designer's draft, its designer's
-// model before approval; 'review' any other draft, chosen for its review (its model and files come
+// model before approval; 'ready' a ready design's draft, its own model too; 'review' any other draft, chosen for its review (its model and files come
 // after approval); 'shown' the one in the studio; 'selected' a draft already chosen.
 export function versionRows(data,{shown=null,labels=new Map()}={}){
   const history=Array.isArray(data?.history)?data.history:[];
@@ -33,18 +33,18 @@ export function versionRows(data,{shown=null,labels=new Map()}={}){
     const origin=!approved&&designOrigin({history,revision_id:id});
     const designer=!!origin?.direct;
     const selected=id===data?.revision_id,inStudio=!!shown&&shown.revision===id&&shown.draft===!approved;
-    const edited=selected&&data.edit_preview?.revision_id===id&&!approved;
-    const action=edited&&!(inStudio&&shown?.edited)?'edited':inStudio?'shown':approved?'open':designer?'designer':origin?.job?'earlier':selected?'selected':'review';
+    const edited=selected&&data.edit_preview?.revision_id===id&&!approved,ready=readyDraft({history,revision_id:id});
+    const action=edited&&!(inStudio&&shown?.edited)?'edited':inStudio?'shown':approved?'open':designer?'designer':ready?'ready':origin?.job?'earlier':selected?'selected':'review';
     const label=labels.get(id)||{short:'النسخة '+row.version+' · '+(approved?'معتمدة تخطيطيًا':'مسودة'),text:''};
     return {id,version:row.version,approved,designer,selected,action,short:label.short,more:label.text};
   });
 }
-export const ACTION_TEXT={earlier:'افتح النسخة للمراجعة',edited:'معاينة المسودة بعد التعديل',open:'اعرضها هنا',designer:'اعرض مجسّم المصمم هنا',review:'اخترها للمراجعة',shown:'معروضة الآن',selected:'مختارة للمراجعة'};
+export const ACTION_TEXT={earlier:'افتح النسخة للمراجعة',edited:'معاينة المسودة بعد التعديل',open:'اعرضها هنا',designer:'اعرض مجسّم المصمم هنا',ready:'اعرض مجسّمه هنا',review:'اخترها للمراجعة',shown:'معروضة الآن',selected:'مختارة للمراجعة'};
 // What the studio shows, and which version the sections below act on (the workspace's chosen one).
 export function studioLine(shown,selected){
   if(!shown)return '';
   if(shown.preview)return 'في الاستوديو: '+shown.preview+(selected?' الأقسام أدناه للنسخة '+selected.version+' المختارة في مشروعك.':'');
-  const now=shown.draft?'في الاستوديو: مجسّم المصمم لمسودة النسخة '+shown.version+'، قبل الاعتماد.':'في الاستوديو: النسخة '+shown.version+' المعتمدة.';
+  const now=shown.draft?'في الاستوديو: مجسّم '+(shown.ready?'التصميم الجاهز، مسودة':'المصمم لمسودة')+' النسخة '+shown.version+'، قبل الاعتماد.':'في الاستوديو: النسخة '+shown.version+' المعتمدة.';
   if(!selected||selected.id===shown.revision)return now+' الأقسام أدناه لهذه النسخة.';
   return now+' الأقسام أدناه للنسخة '+selected.version+' المختارة في مشروعك ('+(selected.approved?'معتمدة تخطيطيًا':'مسودة')+').';
 }
@@ -225,7 +225,7 @@ export function createMemberPanel(studio){
   let panel=null,tab=null,moved=[],sections={},stepWatch=null,followed=null,drawn='',photoKey='',photoBar=null,onConfig,scale=1,chosen=false;
   const bridge=()=>studio()?.workspace||null;
   const view=()=>bridge()?.view?.()||null;
-  const shownView=()=>{const s=studio()?.inspect?.();return s?.open?{edited:s.edited,revision:s.revision,version:s.version,draft:s.draft,designer:s.designer,preview:s.preview}:null;};
+  const shownView=()=>{const s=studio()?.inspect?.();return s?.open?{edited:s.edited,ready:s.ready,revision:s.revision,version:s.version,draft:s.draft,designer:s.designer,preview:s.preview}:null;};
 
   function mount(){
     if(panel)return;
@@ -363,7 +363,7 @@ export function createMemberPanel(studio){
     }
     const card=$('cwEditPreview');
     if(card)card.hidden=!card.childElementCount||!data?.edit_preview||!!(shown?.edited&&shown.revision===selected?.id);
-    if(shown?.edited||shown?.revision!==selected?.id){
+    if(shown?.edited||shown?.ready||shown?.revision!==selected?.id){
       sections.photo.box.open=false;sections.photo.box.hidden=true;
       if(photoBar){photoBar.bar?.remove();photoBar=null;photoKey='';const g=view()?.renders;if(g)g.onConfig=onConfig;}
     }else {sections.photo.box.hidden=false;if(sections.photo.box.open)photoSync();}
@@ -393,7 +393,7 @@ export function createMemberPanel(studio){
   // «صورة واقعية»: ui/photoreal.mjs on the studio's own view, opened with its section (it asks
   // the service only then), for the model shown: the approved file's, or the designer's draft.
   function photoSync(){
-    const shown=shownView(),v=view(),host=$('mpPhoto');if(!shown||!host||shown.edited||shown.revision!==v?.state?.revision_id)return;
+    const shown=shownView(),v=view(),host=$('mpPhoto');if(!shown||!host||shown.edited||shown.ready||shown.revision!==v?.state?.revision_id)return;
     const source=shown.designer?'designer':'approved',key=source+':'+shown.revision;
     if(key===photoKey&&photoBar?.bar?.isConnected)return;
     photoKey=key;

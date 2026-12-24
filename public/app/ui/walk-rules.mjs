@@ -19,6 +19,18 @@ export function walkEscape(event, doc = globalThis.document) {
   return !doc?.querySelector?.(WALK_ESCAPE_HOLDERS);
 }
 
+/* Walking on a phone takes two thumbs: one on the pad, one that looks round. Each control follows
+   the finger that went down on it, whatever else touches the screen.
+   walkFinger(event, id): the finger this event is about, a touch or the mouse itself: the first
+   that changed, or the one of that id (fingerId), null when this event is about another one. */
+export const fingerId = (finger) => finger?.identifier ?? -1;
+
+export function walkFinger(event, id = null) {
+  if (!event?.changedTouches) return event && (id === null || id === -1) ? event : null;
+  for (const touch of event.changedTouches) if (id === null || touch.identifier === id) return touch;
+  return null;
+}
+
 /* Where a walk begins (launch round 5). The eye stays 60 cm back from what stands at eye height
    straight ahead (keepSight in ui/approved-viewer.mjs, guestKeepSight in
    render/guest-presentation.mjs), so a walk that began facing a wall, glazing or a wardrobe
