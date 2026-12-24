@@ -375,10 +375,13 @@ function ruledOnly(text){
 // «٤ شقق في كل دور»، «شقة واحدة في كل دور». A floor qualifier («في كل دور علوي»)
 // or a range («شقتين إلى ثلاث») is not one count for every floor.
 const everyFloor='(?:(?:في|ب)\\s*كل|لكل|كل)\\s+(?:دور|طابق)(?![\\p{L}])';
-const flatCount=`(?:(?<n>[0-9]+)\\s*(?:شقق|شق[ةه]|flats?|apartments?)|(?<w>${Object.keys(bedroomWords).join('|')})\\s+شقق|(?<two>شقتان|شقتين)|(?<one>شق[ةه]\\s+واحد[ةه]))(?![\\p{L}\\p{N}])(?!\\s*(?:[-–—/−]|(?:الى|حتى|او|to|or)(?![\\p{L}])))`;
+// «يحتوي كل طابق على شقتين سكنيتين منفصلتين»، «كل دور يضم شقتين» (acs_brief_check._HOLDS_FLATS, _FLATS_ARE).
+const holdsFlats='(?:[يت]?حتوي|محتوي|[يت]ضم|[يت]شمل|[يت]تضمن|[يت]تكون|مكون|[يت]نقسم|مقسم|عباره|عبارة|[يت]وجد|[يت]كون)';
+const flatsAre='(?:\\s+و?(?:ال)?(?:سكني|مستقل|متماثل|متطابق|متشابه|متساوي|منفصل|متناظر)[\\p{L}]*){0,3}';
+const flatCount=`(?:(?<n>[0-9]+)\\s*(?:شقق|شق[ةه]|flats?|apartments?)|(?<w>${Object.keys(bedroomWords).join('|')})\\s+شقق|(?<two>شقتان|شقتين)|(?<one>شق[ةه]\\s+واحد[ةه]))(?![\\p{L}\\p{N}])(?!${flatsAre}\\s*(?:[-–—/−]|(?:الى|حتى|او|to|or)(?![\\p{L}])))`;
 const flatsPerFloor=[
-  new RegExp(`(?<![\\p{L}\\p{N}.])(?:و\\s*)?ب?${flatCount}\\s+${everyFloor}(?!\\s+(?:(?:ال)?(?:علوي|سفلي|متكرر|نموذجي|اخير|ارضي|سكني)|من|فوق|تحت)(?![\\p{L}]))`,'giud'),
-  new RegExp(`(?<![\\p{L}])(?:و\\s*)?${everyFloor}(?:\\s+(?:فيه|فيها|به|بها))?\\s+${flatCount}`,'giud'),
+  new RegExp(`(?<![\\p{L}\\p{N}.])(?:و\\s*)?ب?${flatCount}${flatsAre}\\s+${everyFloor}(?!\\s+(?:(?:ال)?(?:علوي|سفلي|متكرر|نموذجي|اخير|ارضي|سكني)|من|فوق|تحت)(?![\\p{L}]))`,'giud'),
+  new RegExp(`(?<![\\p{L}])(?:و\\s*)?(?:${holdsFlats}\\s+)?${everyFloor}(?:\\s+${holdsFlats})?(?:\\s+(?:فيه|فيها|به|بها|عل[ىي]|من|ال[ىي]|عن))?\\s+${flatCount}`,'giud'),
 ];
 // Read from a clause of a qualified sentence: the plot and the floors, never a count
 // the sentence's floor or flat scope may cover.
@@ -2083,7 +2086,21 @@ export function unclearItems(brief) {
     const what = COUNT_LABEL[family].slice('عدد '.length);
     out.push({id, quote: said.join('» و«'), word: what, bare: what, feminine: false, others: [], how: 'count'});
   }
+  const rooms = unclearRooms(low);
+  if (rooms) out.push({id: 'brief-flat-rooms', quote: original(...rooms), word: 'غرف النوم', bare: 'غرف النوم', feminine: false, others: [], how: 'rooms'});
   return out;
+}
+// «كل شقة مكونة من أربع غرف»: are they bedrooms, or rooms with the majlis and the living room? He is
+// asked (acs_brief_check.flat_rooms reads the same words).
+const ROOMS_N = '(?:[0-9]{1,3}|ثمانيه|ثلاثه|اثنتين|اثنتان|اربعه|اثنين|اثنان|ثماني|واحده|تسعه|عشره|سبعه|خمسه|ثلاث|واحد|ثمان|اربع|سته|خمس|سبع|تسع|عشر|ست)';
+const FLAT_ROOMS = new RegExp('(?<![\\p{L}\\p{N}_])(?:[وفل]?كل\\s+شقه|[وبل]?(?:ال)?(?:شقه|شقق|شقتين|شقتان))(?:\\s+(?:ال)?(?:واحده|سكنيه|منها|منهما))?\\s*:?'
+  + '(?:\\s+(?:[يت]تكون|مكونه|[يت]?حتوي|[يت]ضم|[يت]شمل|فيها|بها|عباره|من|علي|عن)){0,3}\\s+' + ROOMS_N
+  + '\\s+غرف(?![\\p{L}\\p{N}_])(?!\\s+(?:لل|ال)?(?:نوم|ماستر))', 'u');
+const BEDROOMS_SAID = new RegExp('(?<![\\p{L}\\p{N}_])(?:' + ROOMS_N + ')\\s+غرف\\s+(?:لل|ال)?نوم|غرفت(?:ين|ان|ي|ا)\\s+(?:لل|ال)?نوم'
+  + '|غرف\\s+(?:ال)?نوم\\s*[:=]?\\s*[0-9]|(?<![\\p{L}\\p{N}_])للنوم(?![\\p{L}\\p{N}_])', 'u');
+function unclearRooms(low) {
+  const {text, at} = tight(low), m = BEDROOMS_SAID.test(text) ? null : FLAT_ROOMS.exec(text);
+  return m ? [at[m.index + (text.startsWith('و', m.index) ? 1 : 0)], at[m.index + m[0].length - 1] + 1] : null;
 }
 // The clause holding a position: from the last mark before it, at most 40 characters back, to the next
 // mark, at most 30 characters on, at word boundaries (acs_brief_check._clause_start, _clause_end).
@@ -2125,6 +2142,7 @@ export function qualifiedItems(brief) {
 export function unclearQuestion({quote, word, bare, feminine, others = [], how = null}) {
   if (word === null) return 'كتبتَ «' + quote + '»: كم عدد الأدوار المطلوب؟ اكتب العدد الذي تريده في الوصف أو في حقل عدد الأدوار.';
   if (how === 'count') return 'كتبتَ «' + quote + '»: كم عدد ' + word + ' المطلوب؟ اكتب العدد الذي تريده مرة واحدة في الوصف.';
+  if (how === 'rooms') return 'كتبتَ «' + quote + '»: كم منها غرف نوم؟ اكتب عدد غرف النوم في الوصف، واذكر المجلس والصالة إن كانا من هذه الغرف.';
   if (how === 'both') {
     const ending = feminine ? 'ة' : '';
     return 'كتبتَ «' + quote + '»: هل «' + bare + '» مطلوب' + ending + ' أم مستبعد' + ending + '؟ اكتب «مع ' + bare + '» أو «بدون ' + bare
@@ -2586,9 +2604,21 @@ function analyzeOwnText(brief) {
     if(!exact)questions.push(plotNotice(deed.inner_m2,deed.area_m2,deed.area_said)+' أكّد عرض الأرض وعمقها قبل المتابعة.');
   }
   // The plot's stated area checks width × depth, or supplies the one side not written.
-  const stated=[...new Set(areas.map(a=>a.value))];
+  // landArea reads it with its limit; a land it does not read (an irregular one) is checked as before.
+  const stated=[...new Set(areas.map(a=>a.value))],land=landArea(brief);
   let siteArea=null;
-  if(stated.length>1)questions.push('وردت مساحة الأرض بأكثر من قيمة ('+stated.join(' و')+' م²). وضّح المساحة المقصودة.');
+  if(land){
+    const one=metric=>{const v=[...new Set(candidates.filter(c=>c.metric===metric).map(c=>c.expected))];return v.length===1?v[0]:null;};
+    const w=one('site_width_m'),d=one('site_depth_m'),{value,max,bound,evidence}=land;
+    if(bound!=='max'&&bound!=='min')siteArea={value,evidence,...(max!==null?{max}:{}),...(bound?{bound}:{})};
+    if(w&&d){
+      if(landUnlike(land,w*d))questions.push('مساحة الأرض في الوصف ('+landShown(land)+') لا تساوي العرض × العمق ('+w+' × '+d+' = '+landNumber(w*d)+' م²). راجع الأبعاد قبل التأكيد.');
+      else if(siteArea&&bound!=='about')siteArea.matches=true;
+    }else if((w||d)&&!bound&&max===null){      // up to a limit, the other side is not known
+      const other=Math.round(value/(w||d)*100)/100;
+      if(other>0&&Math.abs(other*(w||d)-value)<=value*0.005)add(w?'site_depth_m':'site_width_m',other,null,{index:brief.indexOf(evidence),0:evidence},0,'inferred');
+    }
+  }else if(stated.length>1)questions.push('وردت مساحة الأرض بأكثر من قيمة ('+stated.join(' و')+' م²). وضّح المساحة المقصودة.');
   else if(stated.length===1){
     const area=stated[0],fact=areas[0],one=metric=>{const v=[...new Set(candidates.filter(c=>c.metric===metric).map(c=>c.expected))];return v.length===1?v[0]:null;};
     const w=one('site_width_m'),d=one('site_depth_m'),start=fact.base+fact.match.index;
@@ -2605,6 +2635,11 @@ function analyzeOwnText(brief) {
   // FB-04 round 2: what the owner's words leave unclear is asked, free, before any paid call.
   for(const item of unclearItems(brief))questions.push(unclearQuestion(item));
   return {candidates,questions:[...new Set(questions)],...(siteArea?{site_area_m2:siteArea}:{})};
+}
+/** The flats ``brief`` puts on every floor («يحتوي كل دور على 3 شقق»), {n, evidence}, or null. */
+export function flatsEachFloor(brief){
+  const said=analyzeBrief(String(brief??'')).candidates.filter(c=>c.metric==='unit_count_per_level');
+  return said.length===1?{n:said[0].expected,evidence:said[0].evidence}:null;
 }
 
 // One stated room size typed in the table or read from the brief: its kind, its two
@@ -2626,6 +2661,172 @@ function sizeRow(r, analysis, type) {
   if (said?.bound === 'min') r.bound = 'min';     // «لا يقل عن 3 × 3» kept as the brief said it (FB-47)
   if (!r.master) delete r.master;
   return r;
+}
+
+// ── the land's area (2026-12-24) ────────────────────────────────────────────
+// «مساحة الأرض: 300 متر مربع»، «أرض 300 م² قابلة للزيادة إلى 400»: the area said and its limit, read
+// as acs_brief_check._land_spans reads them (the patterns' text is the same; "land" of
+// tests/remediation/fixtures/brief_check/land_and_flats.json holds both readers to the same cases).
+const landRe=(...parts)=>new RegExp(parts.join('').replace(/\[\\w\]|\\w/g,'[\\p{L}\\p{N}_]').replace('[^\\W\\d]','[\\p{L}_]').replace(/\?P</g,'?<'),'gu');
+const LAND_N=String.raw`\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?`;
+const LAND_M2=String.raw`(?:م\s*[2²]|(?:م|متر|مترا)\s*مربع(?:ا|ه)?|مترمربع|m[2²]|sqm)(?!\w)`;
+const LAND_UNIT='(?:'+LAND_M2+String.raw`|(?:متر|مترا|م)(?!\w)(?!\s*(?:[×xX*]|في\s|طول|عرض)))`;
+const LAND_NOUN=String.raw`(?:(?:ال|لل)ارض|ارض(?:ي|نا)?|(?:ال|لل)قطعه(?:\s+الارض)?|ل?قطعه\s+(?:ال)?ارض|(?:ال|لل)موقع)(?!\w)`;
+const LAND_KIND='(?:ال)?(?:سكنيه|تجاريه|استثماريه|صناعيه|زراعيه|زاويه|ركنيه|مستطيله|مربعه|منتظمه|مستويه|فضاء|بيضاء|خام|صغيره'
+  +'|كبيره|واسعه|متوسطه|مطوره|مبدئيه|اوليه|اجماليه|كليه|كامله|حاليه|تقريبيه|متوقعه|مطلوبه|متاحه|متوفره|مقترحه'
+  +'|موجوده|شماليه|جنوبيه|شرقيه|غربيه)';
+const LAND_GAP=String.raw`(?:\s+(?:`+LAND_KIND+String.raw`|(?:ال|لل)(?:فيلا|مشروع|عماره|بيت|منزل|مستودع|مصنع|استراحه|مجمع)`
+  +String.raw`|راس\s+بلك|(?:(?:حسب|وفق|بحسب|في)\s+|ب)?(?:ال)?صك`
+  +String.raw`|(?:في|ب)\s*(?:(?:ال)?(?:رياض|جده|مكه|مدينه|دمام|خبر|طائف|ابها|تبوك|بريده|حائل|جبيل)|(?:حي|مدينه)\s+[^\W\d]+)`
+  +String.raw`|علي\s+شارع(?:ين)?(?:\s+(?:واحد|رئيسي|تجاري|داخلي|شمالي|جنوبي|شرقي|غربي))?`
+  +String.raw`(?:\s+(?:ب?عرض(?:ه)?\s+)?\d+(?:\.\d+)?\s*(?:م|متر))?)(?!\w)){0,4}`;
+const LAND_TOP=String.raw`(?:(?:و?ا?لا|و?ب?ما\s+لا)\s+(?:تزيد|يزيد|تتجاوز|يتجاوز|تتعدي|يتعدي)(?:\s+مساحتها)?\s*(?:عن|علي)?`
+  +String.raw`|ب?(?:ال)?حد(?:ها)?\s+(?:ال)?(?:اقصي|اعلي)\s*[:=]?|(?:ال)?قصوي\s*[:=]?|حتي|اقل\s+من)`;
+const LAND_LOW=String.raw`(?:(?:و?ا?لا|و?ب?ما\s+لا)\s+(?:تقل|يقل)(?:\s+مساحتها)?\s*(?:عن)?|ب?(?:ال)?حد(?:ها)?\s+(?:ال)?ادني\s*[:=]?`
+  +String.raw`|(?:اكثر|اكبر)\s+من|(?:تزيد|يزيد)\s+(?:عن|علي)|تتجاوز)`;
+const LAND_NEAR=String.raw`(?:نحو|حوالي|قرابه|تقريبا|(?:في\s+|ب)?حدود|(?:ما\s+)?[يت]قارب|تقدر\s+ب)`;
+const LAND_VALUE=String.raw`\s*(?:هي|تكون|تساوي|تبلغ|بلغت|(?P<to>الي|لتصبح|لتكون))?\s*[:=(–—-]?\s*(?:(?P<top>`+LAND_TOP+')|(?P<low>'
+  +LAND_LOW+')|(?P<near>'+LAND_NEAR+String.raw`))?\s*(?:ب\s*)?(?:(?:ما\s+)?بين\s+(?P<between>`+LAND_N+String.raw`)\s*(?:`
+  +LAND_UNIT+String.raw`\s*)?و\s*|(?:من\s+)?(?P<lo>`+LAND_N+String.raw`)\s*(?:`+LAND_UNIT+String.raw`\s*)?(?:الي|حتي|[-–—]`
+  +String.raw`|قابله\s+للزياده\s+(?:الي|حتي)|و?لا\s+(?:تزيد|تتجاوز)\s+(?:عن|علي))\s*)?(?P<n>`+LAND_N+String.raw`)\s*`;
+const LAND_SAID=[
+  landRe(String.raw`(?<![\w])[وب]?(?:ال)?مساحه\s+(?:`,LAND_KIND,String.raw`\s+){0,2}`,LAND_NOUN,LAND_GAP,LAND_VALUE,LAND_UNIT),
+  landRe(String.raw`(?<![\w])(?P<noun>[وب]?`,LAND_NOUN,')',LAND_GAP,String.raw`\s*[:،,(]?\s*(?:و|ب|ذات\s+)?(?:ال)?مساح(?:تها|ه)(?:\s+`,
+    LAND_KIND,String.raw`|\s+(?:ال)?صك)?`,LAND_VALUE,LAND_UNIT),
+  landRe(String.raw`(?<![\w])(?P<noun>[وب]?`,LAND_NOUN,')',LAND_GAP,LAND_VALUE,LAND_M2),
+];
+const LAND_TO=String.raw`\s*(?:الي|حتي|لحد|ل)\s*(?:حد\s+(?:اقصي|اعلي)\s*)?(?:نحو\s+|حوالي\s+)?`;
+const LAND_LIMIT_N='(?P<n>'+LAND_N+String.raw`)(?:\s*`+LAND_UNIT+String.raw`|(?!\w)(?=\s*(?:$|[\n.،,؛;:)!؟?]|[كب]حد\s|علي\s+الاكثر`
+  +'|عند|اذا|حسب)))';
+const LAND_MORE='(?:زياده|رفع|توسيع|توسعه|تكبير)';
+const LAND_LIMITS=[
+  [String.raw`[وب]?(?:`+LAND_MORE+String.raw`|(?:ان\s+)?(?:تزيد|تصل|ترتفع))\s+(?:مساحه\s+)?`+LAND_NOUN+LAND_GAP+LAND_TO,true],
+  [String.raw`و?(?:ا?لا|بحيث\s+لا)\s+(?:تزيد|تتجاوز|تتعدي)\s+مساحه\s+`+LAND_NOUN+LAND_GAP+String.raw`\s*(?:عن|علي)?\s*`,true],
+  [String.raw`و?(?:ال)?(?:حد\s+(?:ال)?(?:اقصي|اعلي)|اقصي|اكبر|اعلي)\s+(?:ل)?مساحه\s+`+LAND_NOUN+LAND_GAP+String.raw`\s*(?:هو|هي)?\s*[:=]?\s*`,true],
+  [String.raw`و?ا?لا\s+تقل\s+مساحه\s+`+LAND_NOUN+LAND_GAP+String.raw`\s*(?:عن)?\s*`,false],
+  [String.raw`و?(?:ال)?(?:حد\s+(?:ال)?ادني|اقل)\s+(?:ل)?مساحه\s+`+LAND_NOUN+LAND_GAP+String.raw`\s*(?:هو|هي)?\s*[:=]?\s*`,false],
+].map(([p,top])=>[landRe(String.raw`(?<![\w])`,p,LAND_LIMIT_N),top]);
+const landAt=(...parts)=>new RegExp(landRe(...parts).source,'yu');
+const LAND_THEN=landAt(String.raw`[\s()،,.؛]*(?:(?:و|مع|علي\s+ان|و?لكن)\s*)?(?:(?:يمكن|ممكن|يسمح|نقبل|اقبل|امكانيه|احتمال|قد)\s+)?(?:(?:`,
+  '[بل]?(?:زيادتها|رفعها|توسيعها|توسعتها|تكبيرها|الزياده|التوسع)|',LAND_MORE,String.raw`\s+(?:هذه\s+)?المساحه`,
+  String.raw`|(?:هي\s+)?(?:ال)?قابله\s+لل?(?:زياده|توسع|توسعه|توسيع|تمديد|رفع)|(?:ان\s+)?(?:تزيد|تزداد|تصل|ترتفع))(?:\s+المساحه)?`,
+  LAND_TO,String.raw`|[وب]?(?:ال)?حد(?:ها)?\s+(?:ال)?(?:اقصي|اعلي)\s*(?:هو|لها)?\s*[:=]?\s*`,
+  String.raw`|(?:ب?ما\s+)?لا\s+(?:تزيد|يزيد|تتجاوز|يتجاوز)\s*(?:عن|علي)?\s*)`,LAND_LIMIT_N);
+const LAND_AFTER=[['top',landAt(String.raw`\s*[(،,]?\s*(?:[كب]?حد\s+(?:اقصي|اعلي)|علي\s+الاكثر|فاقل|او\s+اقل)(?!\w)`)],
+  ['low',landAt(String.raw`\s*[(،,]?\s*(?:[كب]?حد\s+ادني|علي\s+الاقل|فاكثر|او\s+اكثر)(?!\w)`)],
+  ['near',landAt(String.raw`\s*\(?\s*تقريبا(?!\w)`)]];
+const LAND_NOT_AFTER=landAt(String.raw`\s*(?:(?:او|ام|/)\s*(?:نحو\s+|حوالي\s+)?\d|لكل(?!\w)|لل(?:وحده|واحده|قطعه)(?!\w))`);
+const landIn=(...parts)=>new RegExp(landRe(...parts).source,'u');
+const LAND_NOT_BEFORE=landIn(String.raw`(?<![\w])(?:`,LAND_MORE,'|تقليل|تقليص|انقاص|خصم|نصف|ربع|ثلث|باقي|بقيه|من|جوار|بجوار|بجانب|جنب|بجنب|قرب|خلف',
+  String.raw`|امام|مقابل|[يت]جاور|[يت]طل\s+علي|و?(?:ليس|ليست|لا|ما|مو|مب|بدون|بلا)(?:\s+(?!و)[^\s،.؛:]+)?)\s+$`);
+const LAND_STEP=landIn(String.raw`(?<![\w])[وف]?(?:زد|زيد|زود|اضف|ضف|كبر|وسع|قلل|انقص|صغر)\s+$`);
+const LAND_FLOORS=landAt(String.raw`\s*[،,]?\s*و\s*(?:ال)?(?:(?:دور|طابق)\s+)?(?:ال)?(?:اول|ثاني|علوي)`);
+const LAND_UNEVEN=landIn(String.raw`(?<![\w])[وبفل]?(?:ال|ل)?(?:ارض|قطعه)\S*\s+(?:[^\s.،؛:]+\s+){0,2}?(?:شبه\s+منحرف|غير\s+منتظم|علي\s+شكل`,
+  '|مشطوف|(?:ال)?مثلث|(?:ال)?(?:دائري|بيضاوي|بيضوي)|حرف)',
+  String.raw`|(?<![\w])[وب]?(?:ال)?(?:ارض(?:ين|ان)|قطعت(?:ين|ان|ي)|(?:ارض|قطعه)\s+(?:ال)?(?:اولي|ثانيه|اخري))(?!\w)`);
+const LAND_CLAUSE=/[.،,؛;:()\n](?!\d)|(?<!\d)[.,](?=\d)/gu;
+const LAND_SIDES=['عرض','(?:عمق|طول)'].map(side=>landIn(String.raw`(?<![\w])[وب]?`,side,
+  String.raw`\s+(?:ال)?(?:ارض|قطعه|موقع)\s*[:=]?\s*\d+(?:\.\d+)?\s*(?:م|متر|مترا)(?!\w)`));
+// ``low`` with each run of white space as one mark, and the place in it each mark came from (acs_brief_check._tight).
+function tight(low){
+  const at=[];let text='',last=0;
+  for(const m of low.matchAll(/\s{2,}/gu)){
+    text+=low.slice(last,m.index)+(m[0].includes('\n')?'\n':' ');
+    for(let i=last;i<=m.index;i++)at.push(i);
+    last=m.index+m[0].length;
+  }
+  for(let i=last;i<low.length;i++)at.push(i);
+  return {text:text+low.slice(last),at};
+}
+function landSpans(loose){
+  const {text,at}=tight(loose),land=landSaid(text);
+  return land&&{...land,start:at[land.start],end:at[land.end-1]+1};
+}
+function landSaid(low){
+  if(LAND_UNEVEN.test(low)||LAND_SIDES.every(side=>side.test(low)))return null;
+  const number=text=>Number(text.replaceAll(',',''));
+  const clause=at=>{let from=0;for(const m of low.slice(0,at).matchAll(LAND_CLAUSE))from=m.index+m[0].length;return low.slice(from,at);};
+  const at=(re,pos)=>{re.lastIndex=pos;return re.exec(low);};
+  const free=(a,b,taken)=>!taken.some(([s,e])=>s<b&&a<e);
+  const count=(ch,a,b)=>low.slice(a,b).split(ch).length-1;
+  const said={exact:new Set(),near:new Set(),top:new Set(),low:new Set()},spans=[],blocked=[];
+  let first=null,base=null;
+  for(const [pattern,top] of LAND_LIMITS)for(const m of low.matchAll(pattern)){
+    const start=m.index,end=start+m[0].length;blocked.push([start,end]);
+    if(!free(start,end,spans)||LAND_NOT_BEFORE.test(clause(start)))continue;
+    said[top?'top':'low'].add(number(m.groups.n));spans.push([start,end]);first??=[start,end];
+  }
+  for(const [index,pattern] of LAND_SAID.entries())for(const m of low.matchAll(pattern)){
+    const g=m.groups,start=m.index,before=clause(start);let end=start+m[0].length;
+    if(!free(start,end,[...spans,...blocked])||LAND_NOT_BEFORE.test(before)||at(LAND_NOT_AFTER,end)||LAND_STEP.test(before)&&!g.to)continue;
+    if(index){
+      const noun=g.noun.replace(/^[وب]+/u,''),opens=!/[^ \t\-•*]/u.test(before),mine=noun==='ارضي'||noun==='ارضنا';
+      if(noun.startsWith('لل')||noun.includes('موقع')||noun.startsWith('ال')&&!opens
+        ||mine&&(index===2||!(opens||/(?:علي|عندي|لدي|عندنا|لدينا)\s+$/u.test(before)))
+        ||!opens&&/[،,](?!\d)/u.test(m[0].slice(g.noun.length)))continue;
+    }else if(/\sارضي\s/u.test(m[0])&&at(LAND_FLOORS,end))continue;
+    let how=['top','low','near'].find(k=>g[k]);
+    const value=number(g.n),lo=g.lo??g.between;
+    let then=at(LAND_THEN,end);
+    if(then&&(lo!==undefined||how==='top'||number(then.groups.n)<value))then=null;
+    if(!then&&!how&&lo===undefined)for(const [k,re] of LAND_AFTER){const after=at(re,end);if(after){how=k;end+=after[0].length;break;}}
+    if(then){said.top.add(number(then.groups.n));end+=then[0].length;}
+    if(lo!==undefined){
+      if(how&&how!=='low'||number(lo)>=value)return null;
+      said.low.add(number(lo));said.top.add(value);
+    }else said[how||'exact'].add(value);
+    if(low[end]===')'&&count('(',start,end)>count(')',start,end))end++;
+    if(!base||start<base[0])base=[start,end];
+    spans.push([start,end]);
+  }
+  const {exact,near}=said,only=exact.size?exact:near;
+  if(!spans.length||only.size>1||said.top.size>1||said.low.size>1)return null;
+  let [value,max,least]=[only,said.top,said.low].map(s=>s.size?[...s][0]:null),bound=value!==null&&!exact.size?'about':null;
+  if(value===null){
+    if(least!==null){value=least;bound=max!==null?'range':'min';}else{value=max;bound='max';max=null;}
+  }else if(least!==null&&least>value)return null;
+  if(max!==null&&max<value||![value,max??value].every(v=>v>=20&&v<=1000000))return null;
+  const [start,end]=base||first;
+  return {value,max:max===value?null:max,bound,start:start+(low[start]==='و'?1:0),end};
+}
+const landNumber=v=>String(Math.round(v*100)/100);
+// acs_brief_check.land_shown.
+function landShown({value,max=null,bound=null}){
+  const n=landNumber(value)+' م²';
+  if(bound==='range')return 'من '+landNumber(value)+' إلى '+landNumber(max)+' م²';
+  if(bound==='max'||bound==='min')return (bound==='max'?'لا تزيد عن ':'لا تقل عن ')+n;
+  return (bound==='about'?'نحو ':'')+n+(max===null?'':'، ويمكن زيادتها إلى '+landNumber(max)+' م² كحد أقصى');
+}
+/** What ``brief``'s own words say of the land's area, or null: {value, max, bound, evidence}
+ *  (acs_brief_check.land_area). bound: null, 'about' («نحو 300 م²»), 'range', 'max' or 'min'. */
+export function landArea(brief){
+  let text=String(brief??'');
+  const cut=DECISION_LINE.exec(text);if(cut)text=text.slice(0,cut.index);
+  const {low,where}=plainMap(text),form=/^[ \t]*نوع المشروع[ \t]*:/mu.exec(low),land=landSpans(form?low.slice(0,form.index):low);
+  if(!land)return null;
+  const {start,end,...said}=land;
+  return {...said,evidence:Array.from(text).slice(where[start],where[end-1]+1).join('').trim()};
+}
+// acs_brief_check.land_accepts: 1 % of the area said, at least 0.5 m²; a limit takes 0.5 m² for sides rounded to the centimetre.
+export function landAccepts({value,max=null,bound=null},area){
+  const slack=Math.max(0.5,value*0.01);
+  if(bound==='max')return area>value+0.5?'over':'ok';
+  if(area<value-slack)return 'under';
+  if(max!==null)return area>max+0.5?'over':'ok';
+  return bound!=='min'&&area>value+slack?'over':'ok';
+}
+// An approximate area («نحو 300 م²») is contradicted only over its limit.
+export function landUnlike(land,area){
+  const state=landAccepts(land,area);
+  return state!=='ok'&&!(land.bound==='about'&&(state==='under'||(land.max??null)===null));
+}
+// acs_brief_check.land_conflict: both sides typed whose area is not the land's.
+function landConflict(brief,width,depth,before){
+  const land=landArea(brief);if(!land||!landUnlike(land,width*depth))return null;
+  const area=Math.round(width*depth*100)/100;
+  const limit=land.max!==null&&!plainMap(land.evidence).low.replaceAll(',','').includes(landNumber(land.max))?' (حتى '+landNumber(land.max)+' م²)':'';
+  return 'تعارض بين الوصف والحقول في مساحة الأرض: الوصف يذكر «'+land.evidence+'»'+limit+' والحقول عرض الأرض '+landNumber(width)+' م وعمق الأرض '
+    +landNumber(depth)+' م، أي '+landNumber(area)+' م². صحّح أحدهما قبل '+before+'.';
 }
 
 // Live 2026-12-11: «على أرض 25 في 30» while the step ١ fields still held 20 × 25 from the
@@ -2654,6 +2855,7 @@ function briefPlots(brief){
   }
   return out;
 }
+// A brief that gives the land by its area alone is met by both sides together (landConflict).
 export function plotConflict(brief,width,depth,before){
   const words={site_width_m:'عرض الأرض',site_depth_m:'عمق الأرض'};
   const typed=[['site_width_m',width],['site_depth_m',depth]].filter(([,v])=>typeof v==='number'&&Number.isFinite(v)&&v>0);
@@ -2664,7 +2866,9 @@ export function plotConflict(brief,width,depth,before){
     const s=[...sides].sort((a,b)=>a-b);
     return values.length===2?values.every((v,i)=>Math.abs(v-s[i])<=PLOT_TOL):s.some(x=>Math.abs(x-values[0])<=PLOT_TOL);
   };
-  for(const plot of briefPlots(brief)){
+  const plots=briefPlots(brief);
+  if(typed.length===2&&!plots.length&&!deedSides(brief))return landConflict(brief,width,depth,before);
+  for(const plot of plots){
     if(!plot.readings.some(fits))
       return 'تعارض بين الوصف والحقول في أبعاد الأرض: الوصف يذكر «'+plot.quote+'» والحقول '+shown+'. صحّح أحدهما قبل '+before+'.';
     // One side alone leaves the brief's plot read (metres for a pair with no unit): only a

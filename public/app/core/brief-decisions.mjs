@@ -1,6 +1,6 @@
 // Locally derived questions only. The plain answer lines travel with the existing
 // brief through sign-in, draft recovery and both generators. Never infer compliance.
-import {asciiNumberText, analyzeBrief, dimensionMentions, NEGATION, NOT_NEEDED, requirementLabel, splitBedroomTotal, statedRooms} from './brief-program.mjs';
+import {asciiNumberText, analyzeBrief, dimensionMentions, landUnlike, NEGATION, NOT_NEEDED, requirementLabel, splitBedroomTotal, statedRooms} from './brief-program.mjs';
 import {householdBasis,householdInterview,householdNames} from './household.mjs';
 
 const names = {
@@ -263,10 +263,12 @@ export function reviewBrief(text,{units,unitsScope,levels}={}) {
   if(statedArea>0){
     facts.push('مساحة الأرض · '+analysis.site_area_m2.evidence);
     let areaWarning='';
-    if(site?.unit&&Math.abs(area(site)-statedArea)>Math.max(.5,statedArea*.01))
-      areaWarning='مساحة الأرض المذكورة '+statedArea+' م²، لكن أبعادها تعطي '+round(area(site))+' م². راجع المساحة والأبعاد قبل التصميم.';
-    else if(!site&&footprint?.unit&&area(footprint)>statedArea+1e-6)
-      areaWarning='مساحة الأرض '+statedArea+' م² ومساحة مستطيل المبنى '+round(area(footprint))+' م². الزيادة '+round(area(footprint)-statedArea)+' م² قبل الارتدادات. راجع القياسات أو وضّح شكل المبنى.';
+    // «300 م² قابلة للزيادة إلى 400»: any land up to the limit he said is right.
+    const {max,bound}=analysis.site_area_m2;
+    if(site?.unit&&landUnlike(analysis.site_area_m2,area(site)))
+      areaWarning='مساحة الأرض المذكورة '+statedArea+' م²'+(max?' (وحتى '+max+' م²)':'')+'، لكن أبعادها تعطي '+round(area(site))+' م². راجع المساحة والأبعاد قبل التصميم.';
+    else if(!site&&footprint?.unit&&(bound!=='about'||max)&&area(footprint)>(max??statedArea)+1e-6)
+      areaWarning='مساحة الأرض '+(max?'حتى '+max:statedArea)+' م² ومساحة مستطيل المبنى '+round(area(footprint))+' م². الزيادة '+round(area(footprint)-(max??statedArea))+' م² قبل الارتدادات. راجع القياسات أو وضّح شكل المبنى.';
     if(areaWarning){
       warnings.push(areaWarning);
       // The bounding rectangle of an irregular site need not be its area.

@@ -991,7 +991,7 @@ ENTRANCE_METRIC = "stated_entrance_side"
 # the review's row, as the designer's path does, unless the command already holds the same thing
 # another way (_held_otherwise). A room size is stated_size_rows'; a storey count is the levels
 # field's (level_count) and its cap cap_rows'.
-DESIGNER_METRICS = ("stated_plot_m", "stated_room_count", "stated_room_area_m2", "stated_setback_m",
+DESIGNER_METRICS = ("stated_plot_m", "stated_plot_area_m2", "stated_room_count", "stated_room_area_m2", "stated_setback_m",
                     "stated_parking_count", "stated_pool_size_m", "stated_dock_count", "stated_clear_height_m",
                     "stated_units_per_level", "stated_space_present", "stated_other_area_m2")
 
@@ -1008,6 +1008,8 @@ def _held_otherwise(row, requirements, command):
     same = [r for r in rows if r.get("metric") == metric]
     if metric == "stated_plot_m":
         return plot is not None or bool(same) or any(r.get("metric") in ("site_width_m", "site_depth_m") for r in rows)
+    if metric == "stated_plot_area_m2":      # both sides held are its width × depth (acs_brief_check.plot_conflict)
+        return bool(same) or {"site_width_m", "site_depth_m"} <= {r.get("metric") for r in rows}
     if metric == "stated_setback_m":
         sides = (plot or {}).get("setbacks_m")
         return bool(sides) or any(r.get("side") == row.get("side") for r in same)

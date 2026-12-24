@@ -7,7 +7,7 @@ acs_brief_check.unread_items now lists each such size or area in his words, with
 will not do: before a designer run (design_rows, which the quick run's confirmation asks too),
 on the review card (state «not_done») and in report.md. A size a row reads is not listed, nor
 a plot's area when the plot fields hold the plot, nor anything when the brief is longer than
-the reader reads (its own row says so).
+the reader reads (its own row says so). A plain land's area is a row of its own since 2026-12-24.
 
 The plot reader's slip found on the way: «أرض 400 م² فيها غرفة عمال 3×4 م» was read as a
 3 × 4 m plot. A plot said as its area takes a later pair only when a size word brings it.
@@ -26,6 +26,9 @@ import acs_designer_workspace as DW  # noqa: E402
 import acs_report_facts as FACTS  # noqa: E402
 
 STAFF = "فيلا دورين على أرض 400 م² فيها غرفة عمال 3 × 4 م ومجلس 6 × 5 م وسقف جملون"
+# 2026-12-24: «على أرض 400 م²» is a row of its own now (acs_brief_check.LAND_AREA); an irregular land's area is not read.
+UNEVEN = STAFF.replace("أرض 400", "أرض غير منتظمة مساحتها 400")
+UNEVEN_LAND = "أرض غير منتظمة مساحتها 400 م²"
 FIELDS = [{"metric": "site_width_m", "expected": 20}, {"metric": "site_depth_m", "expected": 20}]
 LONG = "فيلا دورين. " + "، ".join("غرفة ملابس 4 × %.2f" % (3 + n / 100) for n in range(95)) + "."
 CORPUS = HERE / "fixtures" / "study_182" / "cases.jsonl"
@@ -82,8 +85,11 @@ class UnreadItems(unittest.TestCase):
         self.assertIn("غرفة عمال 20 × 25 م", labels(BC.unread_items("غرفة عمال 20 × 25 م" + answer)))
 
     def test_staff_room_and_plot_area_are_listed(self):
-        items = BC.unread_items(STAFF)
-        self.assertEqual(labels(items), ["فيلا دورين على أرض 400 م²", "فيها غرفة عمال 3 × 4 م"])
+        self.assertEqual(labels(BC.unread_items(STAFF)), ["فيها غرفة عمال 3 × 4 م"])
+        self.assertEqual([(r["label"], r["shown"]) for r in BC.extract(STAFF) if r["metric"] == BC.LAND_AREA], [("مساحة الأرض", "400 م²")])
+        self.assertFalse([r for r in BC.extract(UNEVEN) if r["metric"] == BC.LAND_AREA])
+        items = BC.unread_items(UNEVEN)
+        self.assertEqual(labels(items), [UNEVEN_LAND, "فيها غرفة عمال 3 × 4 م"])
         self.assertEqual([i["shown"] for i in items], [BC.UNREAD_AREA_SHOWN, BC.UNREAD_SIZE_SHOWN])
         self.assertTrue(all(i["unread"] is True for i in items))
 
@@ -119,10 +125,10 @@ class UnreadItems(unittest.TestCase):
 
 class NotDone(unittest.TestCase):
     def test_with_brief_the_unread_follow(self):
-        rows = BC.extract(STAFF, set())
-        out = BC.not_done(rows, brief=STAFF, drawing=True)
-        self.assertEqual(labels(out), ["سقف جملون", "فيلا دورين على أرض 400 م²", "فيها غرفة عمال 3 × 4 م"])
-        self.assertNotIn("unread", out[0])
+        for brief, land in ((STAFF, []), (UNEVEN, [UNEVEN_LAND])):
+            out = BC.not_done(BC.extract(brief, set()), brief=brief, drawing=True)
+            self.assertEqual(labels(out), ["سقف جملون", *land, "فيها غرفة عمال 3 × 4 م"])
+            self.assertNotIn("unread", out[0])
 
     def test_without_brief_nothing_changes(self):
         rows = BC.extract(STAFF, set())
@@ -145,11 +151,13 @@ class DesignRows(unittest.TestCase):
         self.assertFalse(any(r.get("unread") for r in held))
 
     def test_confirmation_lists_them_with_what_acs_will_not_do(self):
-        held = DW.held_rows({"action": "design_rows", "brief": STAFF})
-        unread = [r for r in held if r.get("unread")]
-        self.assertEqual(labels(unread), ["فيلا دورين على أرض 400 م²", "فيها غرفة عمال 3 × 4 م"])
-        self.assertTrue(all(r["advisory"] is True for r in unread))
-        self.assertIn("مقاس المجلس", labels(held))
+        for brief, land in ((STAFF, []), (UNEVEN, [UNEVEN_LAND])):
+            held = DW.held_rows({"action": "design_rows", "brief": brief})
+            unread = [r for r in held if r.get("unread")]
+            self.assertEqual(labels(unread), [*land, "فيها غرفة عمال 3 × 4 م"])
+            self.assertTrue(all(r["advisory"] is True for r in unread))
+            self.assertIn("مقاس المجلس", labels(held))
+            self.assertEqual("مساحة الأرض" in labels(held), not land)
 
     def test_long_brief_keeps_its_own_row(self):
         held = DW.held_rows({"action": "design_rows", "brief": LONG})
@@ -171,7 +179,7 @@ class DesignRows(unittest.TestCase):
 class Corpus(unittest.TestCase):
     def test_every_label_is_his_words_and_no_read_size_is_listed(self):
         cases = [json.loads(line) for line in CORPUS.read_text(encoding="utf-8").splitlines() if line.strip()]
-        found = 0
+        found = land = 0
         for case in cases:
             brief = case.get("brief")
             if not isinstance(brief, str):
@@ -179,12 +187,15 @@ class Corpus(unittest.TestCase):
             items = BC.unread_items(brief)
             self.assertLessEqual(len(items), BC.UNREAD_LISTED)
             found += len(items)
+            land += len([r for r in BC.extract(brief) if r["metric"] == BC.LAND_AREA])
             for item in items:
                 number = item["label"].split()[-1] if item["label"].split()[-1] not in ("م", "م²", "م2") \
                     else item["label"].split()[-2]
                 self.assertIn(number, brief, item["label"])
-        # Measured 2026-12-16: 60 sizes and areas in 182 briefs no row read.
-        self.assertGreaterEqual(found, 40)
+        # Measured 2026-12-16: 60 sizes and areas in 182 briefs no row read. 2026-12-24: 22 of them, the
+        # land's area each time, are rows now and 37 are still listed; none may leave both lists.
+        self.assertGreaterEqual(land, 22)
+        self.assertGreaterEqual(found + land, 59)
 
 
 if __name__ == "__main__":
