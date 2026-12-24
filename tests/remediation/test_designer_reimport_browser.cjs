@@ -69,9 +69,11 @@ async function reimport(page){
  // finished, as «بيتي»'s run did) and saved as V1; its files are kept in our Storage.
  await page.locator('#cwDesigner').waitFor({state:'visible'});
  await page.locator('#cwBrief').fill(BRIEF);
- // The description asks for forklifts without a count. Resolve this mandatory
- // question on the actual review card before expecting a paid confirmation.
- await page.locator('#cwDesignFull').click();
+ // The description asks for forklifts without a count. The confirmation says so, and
+ // «أعدّل وصفي» opens the question on the review card, answered in one press.
+ await page.locator('#cwDesignFull').click();await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
+ assert.match(await page.locator('#cwPaidConfirmDoubts').textContent(),/كم رافعة تحتاج/);
+ await page.locator('#cwEditRequest').click();
  const fleet=page.locator('[data-question="forklift"]');
  await fleet.getByRole('button',{name:'ثلاث رافعات',exact:true}).click();
  assert.match(await page.locator('#cwBrief').inputValue(),/عدد الرافعات/);
