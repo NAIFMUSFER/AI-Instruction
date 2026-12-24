@@ -1,11 +1,11 @@
 {
-  "sha256": "89302ebc00fd1d907387c340fb31fae4899696a411abd632753dcd6f69a5d768",
-  "bytes": 3965335,
+  "sha256": "aa3ecc2186da52d9132639c5572f1b88c5a7855bfadff94a0166776c4fc62ab3",
+  "bytes": 3982139,
   "verification": {
-    "sourceComponents": 1790,
-    "triangles": 21480,
+    "sourceComponents": 1797,
+    "triangles": 21564,
     "batches": 52,
-    "bytes": 3965335,
+    "bytes": 3982139,
     "bounds": [
       [
         0,

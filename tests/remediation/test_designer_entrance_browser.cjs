@@ -140,16 +140,18 @@ const html=`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"
   // (A piece the walker starts in does not hold it, as on the tour: the camera stands 4 cm from the seating.)
   const over=(feet,r,c)=>feet[0]+r>c.minX&&feet[0]-r<c.maxX&&feet[2]+r>c.minZ&&feet[2]-r<c.maxZ;
   const inPiece=(feet,r,from=null)=>ground.some(c=>c.maxY-c.minY>.25&&over(feet,r,c)&&!(from&&over(from,r,c)));
-  const walkAcross=async()=>{
+  // Three seconds of walking at least, and on (a slow computer covers less ground) until `done`.
+  const walkAcross=async done=>{
     await press('مجلس الرجال');await press('تجوّل بالداخل');await page.waitForTimeout(200);
     const track=[(await inspect()).walk.feet];await page.locator('canvas').focus().catch(()=>{});
-    await page.keyboard.down('KeyW');for(let t=0;t<30;t++){await page.waitForTimeout(100);track.push((await inspect()).walk.feet);}
+    await page.keyboard.down('KeyW');for(let t=0;t<200&&(t<30||!done(track));t++){await page.waitForTimeout(100);track.push((await inspect()).walk.feet);}
     await page.keyboard.up('KeyW');await press('إنهاء التجول');return track;
   };
-  let track=await walkAcross();
+  const gone=track=>Math.hypot(track.at(-1)[0]-track[0][0],track.at(-1)[2]-track[0][2]);
+  let track=await walkAcross(track=>gone(track)>2);
   assert.ok(track.every(feet=>!inPiece(feet,.27,track[0])),'shown, the walker never walks into a piece: '+JSON.stringify(track.find(feet=>inPiece(feet,.27,track[0]))));
-  assert.ok(Math.hypot(track.at(-1)[0]-track[0][0],track.at(-1)[2]-track[0][2])>2,'and goes round them: '+track.at(-1));
-  await press(FURNITURE);track=await walkAcross();await press(FURNITURE);
+  assert.ok(gone(track)>2,'and goes round them: '+track.at(-1));
+  await press(FURNITURE);track=await walkAcross(track=>track.some(feet=>inPiece(feet,0,track[0])));await press(FURNITURE);
   assert.ok(track.some(feet=>inPiece(feet,0,track[0])),'hidden, it walks where they stood: '+JSON.stringify(track.map(f=>f.map(v=>+v.toFixed(2)))));
   console.log('PASS L3-8: the furniture holds the walk while it is shown, as on the tour');
 

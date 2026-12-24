@@ -167,7 +167,7 @@ function furnish(r) {
 
   const [,,lw,ld]=r.living.rect;
   middle(r.living,'sofa','كنبة المعيشة',lw*0.42,ld*0.34,2.35,0.92,0.82);
-  middle(r.living,'armchair','كرسي',lw*0.42-1.55>0.6?lw*0.42-1.3:lw*0.42-1.1,ld*0.34+1.55,0.85,0.86,0.8,270);
+  middle(r.living,'armchair','كرسي',Math.max(gap+0.43,lw*0.42-1.55>0.6?lw*0.42-1.3:lw*0.42-1.1),ld*0.34+1.55,0.85,0.86,0.8,270);
   middle(r.living,'table','طاولة القهوة',lw*0.42+0.25,ld*0.34+1.35,1.05,0.55,0.42);
 
   // the majlis seats its guests along its two long walls, facing each other over the table

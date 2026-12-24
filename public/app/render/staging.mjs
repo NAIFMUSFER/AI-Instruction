@@ -211,14 +211,26 @@ function books(P,C,x,y,z,len,rng){
 function stack(P,C,x,y,z,rng){if(!P.fine)return;for(let k=0;k<3;k++)P.box('paint',C.book(),x+(rng()-.5)*.02,y+k*.032,z,.26-k*.02,.03,.19-k*.01,{ry:(rng()-.5)*.5});}
 function vase(P,C,x,y,z,rng){
   if(!P.fine)return;const col=C.pot();P.cyl('ceramic',col,x,y,z,.035,.06,.2,10);
-  for(let k=0;k<3;k++)P.ball('leaf',C.leaf(),x+(rng()-.5)*.1,y+.3+rng()*.08,z+(rng()-.5)*.1,.07,.1,.07);
+  const turn=rng()*6;for(let k=0;k<7;k++)blade(P,C.leaf(),x,y+.19,z,.17+rng()*.08,.055,turn+k*2.4,.75+rng()*.65);
 }
 function tableLamp(P,C,x,y,z){
   P.cyl('ceramic',C.accentSoft,x,y,z,.03,.07,.2,10);P.cyl('metal',C.black,x,y+.2,z,.008,.008,.08,5);
   P.cyl('glow',C.lightOff,x,y+.26,z,.09,.13,.17,12);P.glow(x,z,.75,[.5,.38,.22],y+.012);
 }
-function foliage(P,C,x,y,z,r,h,rng,n=6){
-  for(let k=0;k<n;k++){const a=rng()*Math.PI*2,q=rng(),rr=r*(.45+q*.4);P.ball('leaf',C.leaf(),x+Math.cos(a)*r*.45*q,y+h*(.25+.75*(k+.5)/n),z+Math.sin(a)*r*.45*q,rr,rr*1.15,rr);}
+// One leaf from its stalk at (x,y,z): `len` long, `wid` wide, turned `yaw` round the stem and raised
+// `rise` above the level; it folds along its middle and bends down towards its tip.
+function blade(P,col,x,y,z,len,wid,yaw,rise){
+  P.part('leaf',col,template(P.fine?'blade':'blade-low',()=>{
+    const g=new THREE.PlaneGeometry(1,1,2,P.fine?5:3),p=g.attributes.position;
+    for(let k=0;k<p.count;k++){const u=p.getX(k)*2,t=p.getY(k)+.5,w=.5*Math.sin(Math.PI*Math.min(1,.06+t*.94)**.8);p.setXYZ(k,u*w,Math.abs(u)*w*.3-.34*t*t,t);}
+    g.computeVertexNormals();return g;}),x,y,z,wid,len,len,{ry:yaw,rx:-rise});
+}
+// How far from its stalk the tip of a blade raised `rise` stands, for each metre of its length.
+const lean=rise=>Math.cos(rise)+.34*Math.sin(rise);
+// Leaves in turn up a stem of height h, the lower ones longer and lying lower: none reaches past r.
+function foliage(P,C,x,y,z,r,h,rng,n=6,wid=.42){
+  let a=rng()*6;
+  for(let k=0;k<n;k++){const t=(k+.5)/n,len=r*(1-.35*t)*(.85+rng()*.15);a+=2.4;blade(P,C.leaf(),x,y+h*t*.86,z,len,len*wid,a,.25+t*.95+(rng()-.5)*.3);}
 }
 // Cupboard fronts along x from x0 to x1: door joints and a handle to each door.
 function fronts(P,C,x0,x1,y0,h,zFront,doorW=.6,handle='bar',joint=C.shade){
@@ -325,13 +337,30 @@ const BUILD={
   plant(P,i,C,R){
     const s=Math.min(i.w,i.d),h=i.h||1.4,pot=C.pot();
     P.cyl('ceramic',pot,0,0,0,s*.36,s*.27,.36,12);P.cyl('wood',C.woodDark,0,.33,0,s*.33,s*.33,.03,10);
-    P.cyl('wood',C.woodDark,0,.36,0,.018,.024,h*.42,5);foliage(P,C,0,.36+h*.2,0,s*.62,h-.56-h*.2,R,P.fine?7:4);
+    P.cyl('ceramic',pot,0,.34,0,s*.385,s*.375,.035,14);
+    if(R()<.5){   // a palm: a few canes, arching fronds from the top of each
+      const canes=P.fine?3:2,n=P.fine?8:5,turn=R()*6,tall=h-.35;
+      for(let k=0;k<canes;k++){
+        const a=turn+k*2.1,x=Math.cos(a)*s*.08,z=Math.sin(a)*s*.08,top=tall*(.56-k*.13);
+        P.cyl('leaf',C.leaf(),x,.35,z,.011,.016,top,5);
+        for(let j=0;j<n;j++){const rise=.72+.66*((j*.618)%1),len=Math.min(s*.62/lean(rise),(tall-top)*1.02);blade(P,C.leaf(),x,.35+top*(.93+.07*j/n),z,len*(.86+R()*.14),.07+len*.07,turn+j*2.4,rise);}
+      }
+      return;
+    }
+    // a small tree of broad leaves: two or three stems
+    const stems=P.fine?3:2,turn=R()*6;
+    for(let k=0;k<stems;k++){
+      const a=turn+k*2.1,q=s*.09,x=Math.cos(a)*q,z=Math.sin(a)*q,top=(h-.5)*(1-k*.2);
+      P.cyl('wood',C.woodDark,x,.35,z,.009,.014,top,5);foliage(P,C,x,.35+top*.22,z,s*.55,top*.86,R,P.fine?13:7);
+    }
   },
   planter(P,i,C,R){
     const w=i.w,d=i.d,h=Math.min(i.h||.6,.5);
     P.rbox('stone',C.stoneDark,0,0,0,w,h,d,.02);P.box('wood',mul(C.woodDark,.5),0,h-.03,0,w-.06,.02,d-.06);
     const n=Math.max(1,Math.round(Math.max(w,d)/.5));
-    for(let k=0;k<n;k++){const u=(k-(n-1)/2)*.5;foliage(P,C,w>=d?u:0,h-.05,w>=d?0:u,Math.min(w,d)*.6,.55+R()*.25,R,P.fine?5:3);}
+    for(let k=0;k<n;k++){const u=(k-(n-1)/2)*.5;const x=w>=d?u:0,z=w>=d?0:u,turn=R()*6,tall=.55+R()*.25;
+      for(let j=0;j<(P.fine?9:5);j++){const rise=1.12+R()*.3;blade(P,C.leaf(),x+(R()-.5)*.1,h-.03,z+(R()-.5)*.1,Math.min(tall*(.7+R()*.35),(Math.min(w,d)*.5+.12)/lean(rise)),.075,turn+j*2.4,rise);}
+      foliage(P,C,x,h-.03,z,Math.min(w,d)*.55,.2,R,P.fine?7:4);}
   },
   rug(P,i,C){
     const w=i.w,d=i.d;
@@ -857,7 +886,7 @@ function makeMaterials(clippingPlanes,scheme){
   const clip=clippingPlanes?{clippingPlanes,clipShadows:true}:{};
   const std=o=>new THREE.MeshStandardMaterial({vertexColors:true,metalness:0,...clip,...o});
   const m={
-    cloth:std({roughness:.96,side:THREE.DoubleSide}),fabric:std({roughness:.96}),rug:std({roughness:1}),wood:std({roughness:.6}),paint:std({roughness:.52}),leaf:std({roughness:.82}),
+    cloth:std({roughness:.96,side:THREE.DoubleSide}),fabric:std({roughness:.96}),rug:std({roughness:1}),wood:std({roughness:.6}),paint:std({roughness:.52}),leaf:std({roughness:.7,side:THREE.DoubleSide}),
     stone:std({roughness:.32}),ceramic:std({roughness:.18}),metal:std({roughness:.42,metalness:.55}),chrome:std({roughness:.2,metalness:.7}),
     screen:std({roughness:.14,metalness:.15}),mirror:std({roughness:.12,metalness:.18}),
     glass:std({roughness:.06,transparent:true,opacity:.24,depthWrite:false}),

@@ -85,7 +85,14 @@ const near=(a,b)=>Math.abs(a-b)<0.003;
 // A project saved before it is still read in its own layout: that geometry keeps the old pin.
 // Check both serializations. The original geometry pin must still match
 // after removing exactly the template qualifiers added to upper openings.
-assert.equal(createHash('sha256').update(original).digest('hex'),'2c9b6b37f4defd4899e344cdabae9bb85bc216637220951fe311ec3ba8e2cfe3');
+// Re-pinned (owner 2026-12-24): only the ground floor flat's furniture moved, each piece to a wall.
+// A project saved in the layout before it is redrawn with its own furniture: the second pin.
+assert.equal(createHash('sha256').update(original).digest('hex'),'cbd99bbfbac5ceffafee0d81a2f960e468e14464ce9ff7b323aa07a892e64420');
+assert.equal(createHash('sha256').update(JSON.stringify(apartmentAsDrawn({...sample.meta.acs_apartment,layout:2},3.4))).digest('hex'),'2c9b6b37f4defd4899e344cdabae9bb85bc216637220951fe311ec3ba8e2cfe3');
+{
+  const bare=model=>JSON.stringify(model,(key,value)=>key==='objects'||key==='layout'?undefined:value);
+  assert.equal(bare(apartmentAsDrawn({...sample.meta.acs_apartment,layout:2},3.4)),bare(sample),'no wall, opening or size moved with the furniture');
+}
 const beforeAudit=(({layout,plot_given,...rest})=>rest)(sample.meta.acs_apartment);
 assert.equal(createHash('sha256').update(JSON.stringify(apartmentAsDrawn(beforeAudit,3.4))).digest('hex'),'fe1d2aecc1385735233cdc2e6b0faa8dcbcf6e8ced51b4bbea266e5c0c002f27');
 // A plan saved before the shared stair was 1.20 m wide has flights 1.00 m wide. It is compared
@@ -126,7 +133,7 @@ for(const model of [sample,apartmentSample({withSite:true}),exact]){
   upper.doors[0].id=upper.doors[0].id.slice('level_1_'.length);
   assert.throws(()=>apartmentFromRevision('خل المدخل من الشرق',partial),/تعديلات يدوية/);
 }
-assert.equal(createHash('sha256').update(JSON.stringify(legacyOpeningNames(sample))).digest('hex'),'47ea2f551a7e6d80b49d8c7346cb0116b2f83028a16ab48e8e443b6b077111ad',
+assert.equal(createHash('sha256').update(JSON.stringify(legacyOpeningNames(apartmentAsDrawn({...sample.meta.acs_apartment,layout:2},3.4)))).digest('hex'),'47ea2f551a7e6d80b49d8c7346cb0116b2f83028a16ab48e8e443b6b077111ad',
   'the shipped sample and its prebuilt drawings/USDZ must retain their original source geometry');
 
 function outside(room,opening,step) {

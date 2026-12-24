@@ -1294,7 +1294,8 @@ function complete(p,kind){
   for(const bed of of('bed')){
     if(!quarterOf(bed.rot))continue;
     const s=Math.sin(bed.rot),c=Math.cos(bed.rot),at=(lx,lz)=>[bed.x+lx*c+lz*s,bed.z-lx*s+lz*c],double=bed.w>=1.35;
-    for(const side of[1,-1]){const[x,z]=at(side*(bed.w/2+.3),-bed.d/2+.22);p.float('nightstand',x,z,.5,.42,bed.rot,{h:.5,lamp:true});}
+    for(const side of[1,-1]){const[x,z]=at(side*(bed.w/2+.3),-bed.d/2+.22),[a,b,q,r]=footprint({x,z,w:.5,d:.42,rot:bed.rot}),m=p.m,shift=(lo,hi,L)=>clamp(Math.max(0,m-lo)-Math.max(0,hi-L+m),-.15,.15);
+      p.float('nightstand',x+shift(a,q,p.w),z+shift(b,r,p.d),.5,.42,bed.rot,{h:.5,lamp:true});}
     {const[x,z]=at(0,bed.d*.18);p.rug(x,z,bed.w+1.3,bed.d*.78,bed.rot,{tone:'accent'});}
     if(bed.edge&&!p.windows(bed.edge).length)p.hang('art',bed.edge,alongOf(bed),1.62,double?1.2:.8,.5);
     if(p.w*p.d>=14)for(const e of p.walls(x=>(x===bed.edge?-3:0)+p.len(x)*.1)){const u=p.span(e,1.2,.45,{windows:'under',height:.8,front:.6});if(u!==null){p.put('dresser',e,u,1.2,.45,{h:.8});break;}}
