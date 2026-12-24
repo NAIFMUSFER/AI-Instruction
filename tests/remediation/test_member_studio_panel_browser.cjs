@@ -507,7 +507,10 @@ async function cafeCase(page,press,ctx){
  await panelOnScreen(page,press,ctx);
  assert.equal(await shown(page,'#mpSec-photo'),false);await assertLayout(page,'edited café');
  await shot(page,'cafe-review-'+ctx.width);
- await page.reload();await page.locator('#cwEditPreview button').waitFor({state:'visible',timeout:60000});
+ // The edited draft opens in the studio by itself on coming back; its button on the steps opens the same one.
+ await page.reload();const again=await landed(page);
+ assert.deepEqual([again.landing,again.landingWhy,again.revision],['studio','opened',current.head],JSON.stringify(again));
+ await toSteps(page,press);await page.locator('#cwEditPreview button').waitFor({state:'visible',timeout:60000});
  await press('#cwEditPreview button');await waitOpen(page);
  assert.equal((await studio(page)).revision,current.head);
  assert.deepEqual((await inspect()).pieces,after.pieces);
