@@ -36,7 +36,7 @@ const OUTPUT=process.env.ACS_MEMBER_PANEL_OUTPUT||path.join(os.tmpdir(),'acs-mem
 const PHONE={width:393,height:852},DESKTOP={width:1440,height:900};
 const VILLA_BRIEF='فيلا سكنية من دورين وملحق علوي على أرض ٢٠×٣٠ م، مجلس رجال قرب المدخل، أربع غرف نوم ومصعد.';
 // what the page reads (compare: the edit's difference from the version before, read after it is saved)
-const READS=new Set(['compare','reference_status','state','artifact','designer_files','designer_file','review_packet','jobs','job','projects','generated_versions','design_rows','list']);
+const READS=new Set(['compare','reference_status','state','draft_model','artifact','designer_files','designer_file','review_packet','jobs','job','projects','generated_versions','design_rows','list']);
 const COST='التكلفة: حتى 3 طلبات للذكاء الاصطناعي، مجانًا في الفترة التجريبية';
 const MISMATCH='تعذّر مطابقة ملف التسليم مع النسخة المختارة';
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
@@ -338,14 +338,14 @@ async function quickCase(page,press,ctx){
  const v2=second.head,version2=second.history.find(v=>v.revision_id===v2).version;
  assert.notEqual(v2,v1,'a new version');
  let state=await studio(page);
- assert.equal(state.open,true,'the studio stays open');assert.equal(state.revision,v1,'showing the approved version');
+ assert.deepEqual([state.open,state.revision,state.draft,state.own,state.designer],[true,v2,true,true,false],'the studio stays open, on what the edit made');
  await section(page,press,ctx,'versions');
  view=await panelView(page);
  assert.equal(view.versions.length,2,'the new version is listed');
  const row2=view.versions.find(v=>v.revision===v2),row1=view.versions.find(v=>v.revision===v1);
- assert.equal(row2.current,true);assert.match(row2.words,/^النسخة \d+ · مسودة$/);assert.equal(row2.action,'مختارة للمراجعة');
- assert.equal(row1.action,'معروضة الآن');assert.match(row1.words,/معتمدة تخطيطيًا$/);
- assert.equal(view.shown,'في الاستوديو: النسخة '+version1+' المعتمدة. الأقسام أدناه للنسخة '+version2+' المختارة في مشروعك (مسودة).');
+ assert.equal(row2.current,true);assert.match(row2.words,/^النسخة \d+ · مسودة$/);assert.equal(row2.action,'معروضة الآن');
+ assert.equal(row1.action,'اعرضها هنا');assert.match(row1.words,/معتمدة تخطيطيًا$/);
+ assert.equal(view.shown,'في الاستوديو: مجسّم مسودة النسخة '+version2+'، قبل الاعتماد. الأقسام أدناه لهذه النسخة.');
  assert.equal(view.badges.files,'بعد الاعتماد');
  ctx.shots.push(await shot(page,'panel-versions-'+width));
  // its files wait for its approval
@@ -452,7 +452,7 @@ async function designerCase(page,press,ctx){
   assert.ok(await submit.isEnabled());
   ctx.shots.push(await shot(page,'wall-preview-'+width));
   await submit.tap();
-  await page.waitForFunction(id=>window.ACS?.memberStudioState?.().revision!==id&&window.ACS?.memberStudioState?.().edited,revision,{timeout:40000});
+  await page.waitForFunction(id=>window.ACS?.memberStudioState?.().revision!==id&&window.ACS?.memberStudioState?.().own,revision,{timeout:40000});
   const after=await workspace(page,{action:'state'});
   assert.notEqual(after.head,revision);
   const current=await page.evaluate(()=>window.ACS.exportModel().site);
@@ -489,14 +489,18 @@ async function cafeCase(page,press,ctx){
  const current=await workspace(page,{action:'state'});
  const view=await studio(page);
  assert.notEqual(current.head,v1);assert.equal(view.revision,current.head);
- assert.equal(view.draft,true);assert.ok(view.edited);assert.equal(view.designer,false);
+ assert.equal(view.draft,true);assert.ok(view.own);assert.equal(view.designer,false);
  assert.equal(current.baseline,v1);
+ // The design's own pieces, as they are with the display finishing off: it draws them in detail.
  const inspect=()=>page.evaluate(async()=>{
    const {model}=await import('/app/ui/workspace-ui-wiring.js');
-   const pieces=[];
+   const pieces=[];window.ACS.setStaging(false);
    model.traverseVisible(obj=>{if(obj.isMesh&&/^(FURN|OBJ)\|/.test(obj.userData.tag))pieces.push(obj.userData.tag);});
+   window.ACS.setStaging(true);
    return {pieces,mode:window.ACS.guestViewState().mode,text:document.getElementById('cwEditPreview').textContent};
  });
+ // finished like the version it came from (owner 2026-12-24), not left as plain walls
+ await page.waitForFunction(()=>window.ACS.stagingState().ready,null,{timeout:60000});
  await delay(1200);
  const after=await inspect();
  assert.equal(after.mode,'cutaway');assert.match(after.text,/طاولة × 2/);assert.match(after.text,/كرسي × 4/);
@@ -557,7 +561,7 @@ async function cafeCase(page,press,ctx){
  await page.waitForFunction(v=>{const s=window.ACS.memberStudioState();return s.open&&s.revision===v&&!s.draft;},current.head,{timeout:90000});
  await idle(page);
  const approved=await studio(page);
- assert.equal(approved.edited,false);assert.equal(approved.designer,false);
+ assert.equal(approved.own,false);assert.equal(approved.designer,false);
  assert.equal((await stats(ctx.backend)).chat,1);
  assert.equal((await workspace(page,{action:'state'})).baseline,current.head);
  console.log('PASS: explicit approval opened the edited version without fallback');

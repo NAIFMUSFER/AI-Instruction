@@ -32,7 +32,7 @@ const OUTPUT=process.env.ACS_MEMBER_STUDIO_OUTPUT||path.join(os.tmpdir(),'acs-me
 const PHONE={width:393,height:852},DESKTOP={width:1440,height:900};
 const VILLA_BRIEF='فيلا سكنية من دورين وملحق علوي على أرض ٢٠×٣٠ م، مجلس رجال قرب المدخل، أربع غرف نوم ومصعد.';
 // What the workspace may be asked while the model is opened and looked at: reads only.
-const READS=new Set(['state','artifact','designer_files','designer_file','review_packet','jobs','job','projects','generated_versions','design_rows','list','compare','reference_status']);
+const READS=new Set(['state','draft_model','artifact','designer_files','designer_file','review_packet','jobs','job','projects','generated_versions','design_rows','list','compare','reference_status']);
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 
 const statusHas=(page,text,timeout=30000)=>page.waitForFunction(t=>document.querySelector('#cwStatus')?.textContent.includes(t),text,{timeout});

@@ -30,7 +30,7 @@ const PHONE={width:393,height:852},SHORT_PHONE={width:390,height:664},DESKTOP={w
 const NOTE_HEAD='نفّذ ملاحظات المهندس التالية على التصميم، مع الحفاظ على المتطلبات المؤكدة والأقفال وعدم حذف الغرف:\n';
 const TABS=['الطبقات','الألوان','المقطع','القياس','الشمس','ملاحظات','وصف','تنزيل'];
 // What step ٤ may ask the server while the tools are used: reads only.
-const READS=new Set(['state','artifact','designer_files','designer_file','review_packet','jobs','projects']);
+const READS=new Set(['state','draft_model','artifact','designer_files','designer_file','review_packet','jobs','projects']);
 
 const statusHas=(page,text,timeout=30000)=>page.waitForFunction(t=>document.querySelector('#cwStatus')?.textContent.includes(t),text,{timeout});
 async function workspace(page,body){return page.evaluate(async body=>{const session=await window.ACS_AUTH.freshSession();return window.ACS_AUTH.acsFetchJSON('/v1/projects/'+window.ACS.projectId+'/workspace',body,session.access_token);},body);}
@@ -380,9 +380,11 @@ async function notesToTheEdit(page,press,{backend,workspaceActions,opened,send})
 async function quickCase(page,press,context){
  const {width,phone}=context,name='أدوات المجسّم '+width,tag='quick-'+width;
  await quickVersion(page,press,name);
- // A draft has no 3D yet, so no tools.
+ // A draft is seen in the studio from its own saved plan (owner 2026-12-24); no file of it before
+ // its approval. That view is test_member_studio_land_browser.cjs.
  await press('[data-step="4"]');
- assert.equal(await page.locator('#cwShow3D').isDisabled(),true,'a draft does not open the model');
+ assert.equal(await page.locator('#cwShow3D').isEnabled(),true);
+ assert.equal(await page.evaluate(()=>[...document.querySelectorAll('[data-format]:not([data-format=review])')].every(b=>b.disabled)),true,'a draft gives no file');
  await press('[data-step="3"]');
  await approve(page,press);
  const revisionId=(await workspace(page,{action:'state'})).head;
