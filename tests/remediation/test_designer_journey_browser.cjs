@@ -263,15 +263,67 @@ async function examples(page,width){
  assert.equal(await page.locator('#cwPaidConfirm').isVisible(),false,'no confirmation is asked for a description over the limit');
  assert.equal((await sessions()).length,before,'nothing is sent');
  if(await page.locator('#cwToastClose').isVisible())await page.locator('#cwToastClose').click();
- // FB-08 (D1-04): «فيلا» alone is asked plain questions for free, before the paid dialog and any session.
- await page.locator('#cwBrief').fill('فيلا');
- await page.locator('#cwDesignFull').click();
- await statusHas(page,'وصفك «فيلا» لا يذكر ما نصمم عليه');
- const asked=await page.locator('#cwStatus').textContent();
- assert.ok(asked.includes('كم عدد الأدوار؟')&&asked.includes('لم يبدأ التصميم ولم يُحتسب عليك شيء.'),asked);
- assert.equal(await page.locator('#cwPaidConfirm').isVisible(),false,'no paid dialog before he answers');
- assert.equal((await sessions()).length,before,'nothing is sent');
+ // FB-08 (D1-04): «فيلا» alone is asked plain questions for free, before anything is started or paid.
+ // Owner 2026-12-24 («المفروض الذكاء يفهم الطلب ويحلل وينفذ»): what ACS doubts in his words is said
+ // once in the confirmation, with both ways on: his description, or a start the AI settles it in.
+ const doubtLines=()=>page.locator('#cwPaidConfirmDoubts li').allTextContents();
+ const askStart=async words=>{
+  await page.locator('#cwBrief').fill(words);
+  await page.locator('#cwDesignFull').click();
+  await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
+  assert.equal(await page.locator('#cwConfirmGenerate').textContent(),'ابدأ ودع الذكاء يفهم وصفي');
+  assert.equal(await page.locator('#cwEditRequest').textContent(),'أعدّل وصفي');
+  assert.equal((await page.locator('#cwPaidConfirmDoubts p').allTextContents())[0],'لاحظنا في وصفك:');
+ };
+ await askStart('فيلا');
+ const [asked]=await doubtLines();
+ assert.ok(asked.includes('وصفك «فيلا» لا يذكر ما نصمم عليه')&&asked.includes('كم عدد الأدوار؟')&&!asked.includes('لم يبدأ'),asked);
+ assert.deepEqual(await page.evaluate(()=>{const d=document.querySelector('#cwPaidConfirm');return [d.scrollWidth<=d.clientWidth,d.scrollTop];}),[true,0],'the doubt fits the dialog and is read first');
  if(width===393&&SHOTS)await page.screenshot({path:path.join(SHOTS,'designer-asks-393.png')});
+ await page.locator('#cwEditRequest').click();
+ await statusHas(page,'وصفك «فيلا» لا يذكر ما نصمم عليه');
+ assert.equal(await page.locator('#cwPaidConfirm').isVisible(),false);
+ if(await page.locator('#cwToastClose').isVisible())await page.locator('#cwToastClose').click();
+ // One the page itself finds, two sizes that differ, said as it is.
+ await askStart('فيلا دورين، مساحة الأرض ٣٠٠ م²، أبعاد الأرض ٢٠ × ٢٥ م');
+ assert.deepEqual(await doubtLines(),['مساحة الأرض المذكورة 300 م²، لكن أبعادها تعطي 500 م².']);
+ await page.locator('#cwCancelGenerate').click();
+ await statusHas(page,'لم يبدأ التصميم. وصفك محفوظ في هذا المتصفح فقط');
+ assert.equal((await sessions()).length,before,'nothing is sent');
+ // He starts as written: the command says so, and his words go untouched. (Answered here by a
+ // refusal, so the journey's own design starts below.)
+ let sent=null;
+ const refuseStart=async route=>{
+  const body=route.request().method()==='POST'?route.request().postDataJSON():null;
+  if(body?.action!=='design')return route.fallback();
+  sent=body;
+  return route.fulfill({status:409,headers:{'access-control-allow-origin':ORIGIN,'access-control-allow-credentials':'true'},
+   json:{ok:false,error:{code:'DESIGNER_DAILY_CAP_REACHED',message:'اكتمل حد اليوم.'}}});
+ };
+ await page.route('**/workspace',refuseStart);
+ await askStart('فيلا دورين على أرض 10 × 12 م، الارتداد الأمامي 6 م والخلفي 6 م والجانبي 2 م');
+ assert.ok((await doubtLines()).some(t=>t.includes('الارتدادات')),(await doubtLines()).join(' | '));
+ await page.locator('#cwConfirmGenerate').click();
+ await statusHas(page,'لم يبدأ التصميم ولم يُحتسب عليك شيء');
+ assert.ok(sent?.as_written.length===1&&sent.as_written[0].includes('الارتدادات'),'what he was shown, word for word');
+ assert.equal(sent.brief,'فيلا دورين على أرض 10 × 12 م، الارتداد الأمامي 6 م والخلفي 6 م والجانبي 2 م');
+ if(await page.locator('#cwToastClose').isVisible())await page.locator('#cwToastClose').click();
+ // A number typed in a field that differs from his words goes with them: nothing he gave is dropped.
+ sent=null;
+ await page.locator('#cwQuickToggle').click();
+ await page.locator('#cwBrief').fill('فيلا دورين فيها 4 غرف نوم على أرض 20 × 30 م');
+ await page.locator('#cwLevels').fill('3');
+ await page.locator('#cwDesignFull').click();
+ await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
+ assert.ok((await doubtLines()).some(t=>t.includes('عدد الأدوار')&&t.includes('3')),(await doubtLines()).join(' | '));
+ await Promise.all([page.waitForResponse(r=>r.request().method()==='POST'&&r.request().postDataJSON()?.action==='design'),page.locator('#cwConfirmGenerate').click()]);
+ await statusHas(page,'لم يبدأ التصميم ولم يُحتسب عليك شيء');
+ assert.ok(sent?.brief.startsWith('فيلا دورين فيها 4 غرف نوم على أرض 20 × 30 م')&&sent.brief.includes('عدد الأدوار: 3'),sent?.brief);
+ assert.ok(sent.as_written.some(t=>t.includes('عدد الأدوار')));
+ await page.locator('#cwLevels').fill('');
+ await page.locator('#cwQuickToggle').click();
+ await page.unroute('**/workspace',refuseStart);
+ assert.equal((await sessions()).length,before,'nothing is sent');
  if(await page.locator('#cwToastClose').isVisible())await page.locator('#cwToastClose').click();
  await page.locator('#cwBrief').fill('ب'.repeat(20001));
  await page.locator('#cwQuickToggle').click();
@@ -378,7 +430,7 @@ async function journey(page,width,actions){
  assert.equal(await page.locator('#cwPaidConfirmHeldLead').textContent(),'سنراجع التصميم على ما قرأناه في وصفك، فإن خالفه لن يُعتمد حتى يُصحَّح أو تغيّر طلبك:');
  // A2 (2026-12-10): «مجلس رجال» is read as the space it names, and held too.
  assert.deepEqual(await page.locator('#cwPaidConfirmList li').allTextContents(),['أبعاد الأرض: 20 × 30 م','عدد غرف النوم: 4','مصعد: موجود','مجلس الرجال: موجود']);
- assert.equal(await page.locator('#cwPaidConfirmMore').textContent(),'وبقية ما في وصفك يصل إلى المصمم كما كتبته، ولا يُراجَع التصميم عليه آليًا.');
+ assert.equal(await page.locator('#cwPaidConfirmMore').textContent(),'وبقية ما في وصفك يصل إلى المصمم كما كتبته، ثم يقارن الذكاء الاصطناعي التصميم بوصفك كله إن تيسّر، ويعرض لك النتيجة بندًا بندًا.');
  assert.doesNotMatch(await page.locator('#cwPaidConfirmHeld').textContent(),/[A-Za-z٠-٩]/,'plain Arabic, one digit style');
  await page.locator('#cwCancelGenerate').click();
  await statusHas(page,'لم يبدأ التصميم. وصفك محفوظ في هذا المتصفح فقط، ولا يُحفظ في حسابك قبل أن يبدأ التصميم.');
@@ -395,7 +447,7 @@ async function journey(page,width,actions){
  await page.locator('#cwDesignFull').click();
  await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
  assert.ok(!(await page.locator('#cwPaidConfirmList li').allTextContents()).some(t=>t.includes('دائرية')||t.includes('جملون')),'not among what must be met');
- assert.equal(await page.locator('#cwPaidConfirmMore').textContent(),'وبقية ما في وصفك يصل إلى المصمم كما كتبته، ولا يُراجَع التصميم عليه آليًا.');
+ assert.equal(await page.locator('#cwPaidConfirmMore').textContent(),'وبقية ما في وصفك يصل إلى المصمم كما كتبته، ثم يقارن الذكاء الاصطناعي التصميم بوصفك كله إن تيسّر، ويعرض لك النتيجة بندًا بندًا.');
  assert.equal(await page.locator('#cwPaidConfirmNotDoneLead').textContent(),'في طلبك ما لا نرسمه بعد (2)، وننفّذ الباقي. لا يمنعك هذا من اعتماد التصميم، ويمكنك تعديل طلبك قبل البدء:');
  assert.deepEqual(await page.locator('#cwPaidConfirmNotDoneList li').allTextContents(),
   ['«صالة دائرية»: يُرسم بجدار خارجي منحني — الغرفة الدائرية بالكامل غير مدعومة بعد',
@@ -429,6 +481,7 @@ async function journey(page,width,actions){
  const started=await confirmDesign(page);
  assert.equal(started.status(),202);
  assert.equal(started.request().postDataJSON().brief,BRIEF,'the brief is sent as written');
+ assert.equal('as_written' in started.request().postDataJSON(),false,'a clear description starts as before');
  const {job}=await started.json();
  assert.deepEqual([job.kind,job.state,job.phase],['design','RUNNING','UNDERSTANDING']);
  const opened=(await sessions()).filter(s=>s.job===job.id);

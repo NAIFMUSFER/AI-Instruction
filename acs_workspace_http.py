@@ -1963,7 +1963,8 @@ class WorkspaceMiddleware:
                 checkpoint = await asyncio.to_thread(
                     DESIGNER.begin, project_id, job_id, command["brief"], None, actor_id,
                     None if exempt else DESIGNER.per_account_limit(), plan,
-                    command.get("draw_kit") is True, **({"references": references} if references else {}))
+                    command.get("draw_kit") is True, **({"references": references} if references else {}),
+                    **({"doubts": command["doubts"]} if "doubts" in command else {}))
             except asyncio.CancelledError:
                 # The process itself stopped after its drain deadline. A launch
                 # in a thread may still succeed. Let reconciliation settle it.
@@ -2206,9 +2207,11 @@ class WorkspaceMiddleware:
                 # confirmation before the start (round 5, 2026-12-07). No job, no provider request.
                 if not DESIGNER.enabled(actor_id):
                     raise PlanError("DESIGNER_NOT_ENABLED", DESIGNER.message("DESIGNER_NOT_ENABLED"))
-                rows = DESIGNER.held_rows(command)
+                doubts = []
+                rows = DESIGNER.held_rows(command, doubts)
                 await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)
-                result = {"ok": True, "rows": rows}
+                result = {"ok": True, "rows": rows,
+                          **({"doubts": [text for _, text in doubts]} if doubts else {})}
             elif action in {"designer_files", "designer_file", "designer_booklet"}:
                 SERVICE.checked_command(command, {"job_id", "file_id"} if action == "designer_file" else {"job_id"})
                 await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)
