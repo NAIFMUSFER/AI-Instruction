@@ -29,8 +29,8 @@ export function readyDraft(data){
   const row=Array.isArray(data?.history)&&data.history.find(v=>v?.revision_id===data.revision_id);
   return !!row&&row.state==='DRAFT'&&!row.parent_id&&String(row.note||'').startsWith(READY_NOTE);
 }
-// A draft shown in 3D from its own saved plan (the server's draft_model): any but a full
-// design's own, which is shown from the designer's model.
+// A draft that is no designer's own: its model is one press away on its review. A full design's
+// draft is drawn from its saved plan too, beside the designer's files (member-studio.mjs).
 export function ownDraft(data){
   const row=Array.isArray(data?.history)&&data.history.find(v=>v?.revision_id===data.revision_id);
   return !!row&&row.state==='DRAFT'&&!designOrigin(data)?.direct;

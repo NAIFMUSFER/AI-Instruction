@@ -221,7 +221,7 @@ function labels({version,draft,preview,ready,own}){
     ?'هذا مجسّم التصميم الجاهز، مسودة النسخة '+version+' قبل الاعتماد: للعرض والتجوّل، والمرجع هو المخطط بعد مراجعته واعتماده.'
     :own?'هذا مجسّم مسودة النسخة '+version+' من مخططها المحفوظ، قبل الاعتماد: للعرض والتجوّل، والمرجع هو المخطط بعد مراجعته واعتماده.'
     :draft
-    ?'هذا مجسّم المصمم لمسودة النسخة '+version+' كما سلّمه، قبل الاعتماد: للعرض والتجوّل فقط، والمرجع هو المخطط بعد مراجعته واعتماده.'
+    ?'هذا مجسّم المصمم لمسودة النسخة '+version+'، قبل الاعتماد: للعرض والتجوّل فقط، والمرجع هو المخطط بعد مراجعته واعتماده.'
     :'هذا مجسّم النسخة '+version+' المعتمدة من مشروعك، من ملفها نفسه.'))
     +' الأثاث المضاف وتشطيبات الواجهات والسور والسطح بمكيفاته وخزاناته وتفاصيل الرفوف للعرض فقط، وليست في ملفاتك.'
     +' لا يتغيّر شيء في نسختك من هنا ولا يُحفظ شيء على هذا الجهاز: الطبقات والمقاطع والصور على العناصر للعرض فقط. لتغيير التصميم اكتب ملاحظاتك وانقلها إلى «تعديل بالكتابة». المراجعة والنسخ والاعتماد والتعديل والملفات والصورة الواقعية في تبويب «مشروعي».';
@@ -416,10 +416,20 @@ export function studioDrafts({read,el,run,runFree,status,step,api,designerBuildi
     const draft=!state?.history?.some(r=>r.revision_id===revisionId&&r.state==='APPROVED');
     const key=JSON.stringify(['designer',job,revisionId,draft,origin.direct,origin.version]);
     if(memberStudio.reopen(key))return true;
-    const files=(await api({action:'designer_files',job_id:job})).files||[];
+    // The version as it is saved, like every other draft. The designer's delivered file may leave the
+    // roof to the saved plan: a villa of 24 Dec 2026 stood without one, its stair open to the sky.
+    let building=null;
+    if(origin.direct)try{
+      const saved=await api({action:'draft_model',revision_id:revisionId});
+      if(saved?.revision_id===revisionId&&saved.building)building=saved.building;
+    }catch(error){failed(error,'DRAFT_MODEL_FAILED');}
     if(!current())return true;
-    const building=await designerBuilding(job,files);
-    if(!current())return true;
+    if(!building){
+      const files=(await api({action:'designer_files',job_id:job})).files||[];
+      if(!current())return true;
+      building=await designerBuilding(job,files);
+      if(!current())return true;
+    }
     const preview=!origin.direct?'مجسّم المصمم '+beforeEdits(origin):draft?'':'مجسّم المصمم · للعرض فقط، والمرجع هو المخطط المعتمد.';
     const shown=memberStudio.designer({building,key,preview,draft,revisionId,version:packet?.revision?.version,
       revisionBrief:origin.direct?state?.brief:null,

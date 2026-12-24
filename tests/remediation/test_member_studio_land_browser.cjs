@@ -104,7 +104,7 @@ function assertStudio(v,{version,draft,ready,own}){
  assert.deepEqual(v.tab,{selected:'true',text:'مشروعي',first:true},'«مشروعي», the panel\'s first tab, is selected');
  assert.equal(v.panelShown,true,'its panel is the one shown');
  assert.equal(v.shownLine,ready?'في الاستوديو: مجسّم التصميم الجاهز، مسودة النسخة '+version+'، قبل الاعتماد. الأقسام أدناه لهذه النسخة.':own?'في الاستوديو: مجسّم مسودة النسخة '+version+'، قبل الاعتماد. الأقسام أدناه لهذه النسخة.':draft?'في الاستوديو: مجسّم المصمم لمسودة النسخة '+version+'، قبل الاعتماد. الأقسام أدناه لهذه النسخة.':'في الاستوديو: النسخة '+version+' المعتمدة. الأقسام أدناه لهذه النسخة.');
- assert.ok(v.note.startsWith('هذا مجسّم '+(ready?'التصميم الجاهز، مسودة النسخة '+version+' قبل':own?'مسودة النسخة '+version+' من مخططها المحفوظ':draft?'المصمم لمسودة النسخة '+version+' كما سلّمه':'النسخة '+version+' المعتمدة')),'the note under the tools says whose model it is: '+v.note.slice(0,80));
+ assert.ok(v.note.startsWith('هذا مجسّم '+(ready?'التصميم الجاهز، مسودة النسخة '+version+' قبل':own?'مسودة النسخة '+version+' من مخططها المحفوظ':draft?'المصمم لمسودة النسخة '+version+'، قبل':'النسخة '+version+' المعتمدة')),'the note under the tools says whose model it is: '+v.note.slice(0,80));
  assert.deepEqual(v.inPanel,['cwApprove','cwChatForm','cwIssues','cwStatus'],'the project\'s review, approval, edit and status are in «مشروعي»');
  assert.equal(v.saveStatus,draft?'النسخة '+version+' · مسودة — قبل الاعتماد':'النسخة '+version+' المعتمدة · للعرض فقط');
  assert.equal(v.dock,draft?'راجع واعتمد':'مشروعي والأدوات','a phone\'s button to the panel says what a draft waits for');

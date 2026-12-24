@@ -969,6 +969,31 @@ class WallFaceSetbacks(unittest.TestCase):
         self.assertEqual(hard, [])
         self.assertNotIn('PLOT_OUTSIDE_ENVELOPE', codes(soft))
 
+    def test_the_row_of_cars_acs_assumes_moves_no_stated_line(self):
+        """Live 2026-12-24: «الارتدادات: 4 م من الشارعين», both cars drawn in the back yard; the
+        review said three rooms 4 m from the street stood inside the setbacks (its line: 5.5 m,
+        the depth of a row of cars nobody asked for in front)."""
+        at_line = self.villa(2.1)
+        for r in at_line['floors']['g']['rooms']:
+            r['rect'][1] = 4.1
+        at_line['site'].update(streets=['N'], setbacks_m={'N': 4, 'E': 2, 'W': 2, 'S': 2})
+        hard, soft = P.default_check(at_line, 'فيلا', [])
+        self.assertEqual(hard, [])
+        self.assertNotIn('PLOT_OUTSIDE_ENVELOPE', codes(soft))
+        # A room over the stated line is still told, with its own severity.
+        over = copy.deepcopy(at_line)
+        over['floors']['g']['rooms'][0]['rect'][1] = 3.0
+        self.assertEqual(codes(P.default_check(over, 'فيلا', [])[0]), {'PLOT_SETBACK_VIOLATED'})
+        # Nothing stated: a front yard too shallow for the assumed row is told, until the
+        # plan draws its own cars; the default setback is then the line.
+        silent = copy.deepcopy(at_line)
+        silent['site'].pop('setbacks_m')
+        told = lambda b: [f['message'] for f in P.default_check(b, 'فيلا', [])[1] if f['code'] == 'PLOT_OUTSIDE_ENVELOPE']
+        self.assertTrue(told(silent))
+        silent['site']['features'] = [{'id': 'p', 'kind': 'parking', 'name': 'مواقف', 'rect': [4, 20, 5, 5.5],
+                                       'stalls': [[4, 20, 2.5, 5.5], [6.5, 20, 2.5, 5.5]]}]
+        self.assertFalse(any('من 5.5' in m for m in told(silent)), told(silent))
+
 
 class Contract(unittest.TestCase):
     def test_generation_command_accepts_a_plot_block_and_preflights_it(self):

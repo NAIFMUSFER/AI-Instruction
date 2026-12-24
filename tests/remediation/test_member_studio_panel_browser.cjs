@@ -471,10 +471,12 @@ async function designerCase(page,press,ctx){
 // A designer café: a single paid edit in the isolated fixture must display the new
 // draft with the original counter and the added items before any second approval.
 async function cafeCase(page,press,ctx){
- // step 5: the café's designer files are not there, so the opening leaves the member on its review, quietly
+ // step 5: neither the draft's own model nor the café's designer files can be had, so the opening
+ // leaves the member on its review, quietly
  const start=await page.evaluate(()=>({...window.ACS.memberStudioState(),step:document.querySelector('[data-step][aria-current]')?.dataset.step,status:document.getElementById('cwStatus').textContent,bad:document.getElementById('cwStatus').classList.contains('bad')}));
  assert.deepEqual([start.landing,start.landingWhy,start.open,start.step,start.bad],['steps','failed',false,'3',false],JSON.stringify(start));
  assert.match(start.status,/مشروعك جاهز/);
+ ctx.modelBack=true;
  await page.locator('#cwApproveConfirm').check();await press('#cwApprove');await idle(page);
  const first=await workspace(page,{action:'state'}),v1=first.head;
  await press('#cwShow3D');await waitOpen(page);
@@ -630,6 +632,8 @@ async function cafeCase(page,press,ctx){
       return route.fulfill({headers:{'Access-Control-Allow-Origin':ORIGIN},json:{ok:true,album}});
      }
      // No original archive was produced by the synthetic café seed.
+     if(item.key.startsWith('cafe-')&&body?.action==='draft_model'&&!ctx.modelBack)
+      return route.fulfill({json:{ok:true,revision_id:body.revision_id,building:null}});
      if(item.key.startsWith('cafe-')&&body?.action==='designer_files')return route.fulfill({json:{ok:true,files:[],notices:[]}});
      const response=await route.fetch({url:item.backend+url.pathname+url.search});
      // the photo service, on as far as the page can tell (the server has no key: the start is refused)

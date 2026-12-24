@@ -284,12 +284,17 @@ async function draftCase(page,press,ctx){
  assert.equal(view.sub,name+' · النسخة '+version+' · مسودة — قبل الاعتماد');
  assert.match(view.status,/^مسودة — قبل الاعتماد: /,'the status line says draft');
  assert.ok(!view.bannerText.includes('المعتمدة'),'never said to be approved');
- assert.match(view.note,/^هذا مجسّم المصمم لمسودة النسخة \d+ كما سلّمه، قبل الاعتماد/);
+ assert.match(view.note,/^هذا مجسّم المصمم لمسودة النسخة \d+، قبل الاعتماد/);
  assert.deepEqual(Object.entries(view.hidden).filter(([,hidden])=>!hidden).map(([id])=>id),[]);
  assert.deepEqual(view.autosave,{ready:false,pending:true,readable:false});
  assert.doesNotMatch(view.tip,/تلوين/);
  assertRefused(await editsRefused(page));
- for(const action of ['designer_files','designer_file'])assert.ok(landing.includes(action),'the designer\'s files, read: '+landing);
+ // Drawn from the saved plan, whose roof the designer's delivered file may not hold.
+ assert.ok(landing.includes('draft_model'),'its own saved plan, read: '+landing);
+ assert.ok(!landing.includes('designer_file'),'no file of the designer\'s fetched for it: '+landing);
+ assert.ok(await page.evaluate(async()=>{const {model}=await import('/app/ui/workspace-ui-wiring.js'),plan=window.ACS.exportModel();
+  const top=Math.max(...plan.levels.filter(l=>l.kind==='roof').map(l=>l.index));let slab=false;
+  model.traverse(o=>{if(o.isMesh&&String(o.name).startsWith('FLOOR|F'+top+'|slab|'))slab=true;});return Number.isFinite(top)&&slab;}),'the roof over the top storey is drawn');
  assert.deepEqual(landing.filter(a=>!READS.has(a)),[],'reads only: '+landing);
  ctx.shots.push(await shot(page,'draft-studio-'+ctx.width));
  await press('#memberBack');await waitWorkspace(page);
