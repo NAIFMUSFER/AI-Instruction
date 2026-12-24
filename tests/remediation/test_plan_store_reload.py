@@ -13,6 +13,7 @@ from pathlib import Path
 import sqlite3
 import sys
 import tempfile
+import threading
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -159,6 +160,39 @@ class PersistedWorkspaceReloadTests(unittest.TestCase):
         self.assertEqual(saved["revision_id"], draft.id)
         self.assertEqual(saved["number"], 3)
         self.assertEqual(reopened.project_state("p1", actor_id="owner-1")["head_revision_id"], draft.id)
+
+    def test_a_version_saved_while_the_project_is_read_is_not_taken_for_tampering(self):
+        # Two presses at once: one saves the next version between the other's reading of the
+        # head and of the history. Seen once in CI (2026-12-24) as STORED_PROJECT_TAMPERED.
+        self.saved_warehouse()
+        reads = (lambda s: (load_workspace(s, "p1", actor_id="owner-1", verifier=verifier).head, None),
+                 lambda s: (lambda state: (state["head_revision_id"], state["revisions"][-1]["revision_id"]))(
+                     s.project_state("p1", actor_id="owner-1")))
+        for depth, read in zip((17.0, 18.0), reads):
+            writer = self.reload()
+            before = writer.get(writer.head)
+            changed = copy.deepcopy(before.model)
+            changed["floors"]["ground"]["rooms"][2]["rect"] = [20.0, 0.0, 10.0, depth]
+            changed["floors"]["ground"]["rooms"][3]["rect"] = [20.0, depth, 10.0, 30.0 - depth]
+            draft = writer.propose(changed, brief=before.brief, requirements=reqs(),
+                                   expected_head=before.id, note="saved in between")
+            store, saving = SQLitePlanStore(self.db), []
+            role = store._role
+
+            def between(con, *args):
+                if not saving:
+                    saving.append(threading.Thread(target=lambda: SQLitePlanStore(self.db).save_revision(
+                        "p1", actor_id="owner-1", revision=draft, expected_head=before.id)))
+                    saving[0].start()
+                    saving[0].join(1.0)
+                return role(con, *args)
+
+            store._role = between
+            head, last = read(store)
+            saving[0].join(20.0)
+            self.assertIn(head, {before.id, draft.id})
+            self.assertIn(last, {None, head})
+            self.assertEqual(self.reload().head, draft.id, "the other version is saved")
 
     def test_residential_elevator_lock_survives_reload(self):
         ws = PlanLockWorkspace(verifier=verifier)

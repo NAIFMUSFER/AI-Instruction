@@ -848,6 +848,11 @@ Object.assign(BUILD,{
 const TONES={cloth:['cloth',.3,1.1],fabric:['cloth',.3,1.1],rug:['cloth',.22,2],wood:['wood',1.1,.7],stone:['stone',1.6,0],floor:['stone',2.4,0],carton:['carton',1,.8]};
 const WEAVES=['field','calm','border','quiet','sadu'];
 const repeated=(texture,metres)=>{const t=texture.clone();t.repeat.set(1/metres,1/metres);t.needsUpdate=true;return t;};
+// Light added to the picture. Drawn straight to the screen it is added after the camera's curve; in the
+// samples of a resting view (realism.mjs createAccumulator) before it, where the same amount is lost on a
+// white ceiling: there it is lifted, so the hidden light round a ceiling looks the same moving and at rest.
+const WASH={day:.3,lift:'#include <opaque_fragment>\n#ifndef TONE_MAPPING\ngl_FragColor.rgb*=4.0;\n#endif'};
+const liftWash=shader=>{shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',WASH.lift);};
 function makeMaterials(clippingPlanes,scheme){
   const clip=clippingPlanes?{clippingPlanes,clipShadows:true}:{};
   const std=o=>new THREE.MeshStandardMaterial({vertexColors:true,metalness:0,...clip,...o});
@@ -860,9 +865,10 @@ function makeMaterials(clippingPlanes,scheme){
     carton:std({roughness:.88}),brass:std({roughness:.3,metalness:.82}),
     sheer:std({roughness:.95,transparent:true,opacity:.55,depthWrite:false,side:THREE.DoubleSide}),
     glow:new THREE.MeshBasicMaterial({vertexColors:true,...clip}),
-    wash:new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:.6,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,...clip}),
+    wash:new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:WASH.day,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,...clip}),
     pool:new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending,...clip}),
   };
+  m.wash.onBeforeCompile=liftWash;
   for(const[key,[name,metres,bump]]of Object.entries(TONES)){
     const tone=tonePattern(name);if(!tone)continue;
     m[key].map=repeated(tone.map,metres);if(bump){m[key].bumpMap=repeated(tone.bumpMap,metres);m[key].bumpScale=bump;}
@@ -879,6 +885,7 @@ function makeMaterials(clippingPlanes,scheme){
 // ------------------------------------------------------------------ pieces ----
 // Pieces whose long side may be turned to lie along their item's (a table has no front).
 const TURNABLE=new Set(['coffee_long','coffee_round','side_table']);
+const HANGS={pendant:()=>PENDANT_LOW,chandelier:item=>(item.y||3)-.95};
 const PENDANT_LOW=1.55;   // the bottom of a hung shade over a table, as the drawn one (1.62) less its rim
 let _pm,_ps,_pt;   // made with the first piece placed, as the pen's scratch values are
 // Places `piece` for `item` with pen P; returns the piece's height there, or null (nothing placed).
@@ -919,7 +926,7 @@ function placePiece(P,item,C,piece,record){
 export function createStaging(plan,{seed=1,detail=1,clippingPlanes=null,name='PQ_STAGING',scheme:schemeName='warm',models=null}={}){
   const mark=o=>{o.userData.presentationOnly=true;o.userData.presentation_context=true;o.userData.staging=true;return o;};
   const scheme=SCHEMES.find(s=>s.name===schemeName)||SCHEMES[0],materials=makeMaterials(clippingPlanes,scheme),group=mark(new THREE.Group());group.name=name;
-  const colliders=[],levels=new Map();
+  const colliders=[],hanging=[],levels=new Map();
   const stats={items:0,triangles:0,meshes:0,skipped:{},pieces:0};
   const chosen=models&&models.size?piecesFor(plan,Object.fromEntries([...models].map(([n,p])=>[n,p.triangles])),detail):new Set();
   const usePieces=chosen.size>0,placed=new Map(),pieceMaterials=new Map(),glowing=[];
@@ -956,6 +963,9 @@ export function createStaging(plan,{seed=1,detail=1,clippingPlanes=null,name='PQ
         const [x0,z0,x1,z1]=footprint(item);
         colliders.push({floor:'F'+room.level,kind:item.kind,rot:item.rot||0,minX:room.x+x0,maxX:room.x+x1,minZ:room.z+z0,maxZ:room.z+z1,minY:room.y,maxY:room.y+(item.h||1)});
       }
+      // a lamp that hangs into the room: nobody walks into it, but a camera sees it
+      const low=HANGS[item.kind];
+      if(low){const half=Math.max(item.w||.4,.4)/2+.1,y=low(item);hanging.push({floor:'F'+room.level,kind:item.kind,hang:true,minX:room.x+item.x-half,maxX:room.x+item.x+half,minZ:room.z+item.z-half,maxZ:room.z+item.z+half,minY:room.y+y,maxY:room.y+y+.55});}
     }
   }
   if(plan?.site?.length){
@@ -996,7 +1006,7 @@ export function createStaging(plan,{seed=1,detail=1,clippingPlanes=null,name='PQ
   const lightOff=rgb(COMMON.lightOff),lightOn=rgb(COMMON.light);
   let night=0,pools=false;const kits=[];
   const api={
-    version:STAGING_VERSION,group,materials,colliders,stats,scheme:scheme.name,
+    version:STAGING_VERSION,group,materials,colliders,hanging,stats,scheme:scheme.name,
     bedNote:plan?.rooms?.some(r=>r.bedShortfall)?
       'تعذّر عرض كل أسرّة الأبناء مع إبقاء الممرات مفتوحة. راجع أبعاد الغرف ومواقع الأبواب.':'',
     // Joins a kit of its own meshes and materials (render/warehouse-kit.mjs) to the show, storey by storey.
@@ -1013,7 +1023,7 @@ export function createStaging(plan,{seed=1,detail=1,clippingPlanes=null,name='PQ
       night=Math.min(1,Math.max(0,+t||0));
       // glow colours are stored "off"; the material's own colour lifts them to "on"
       const k=1+night*(lightOn[0]/lightOff[0]-1)*1.2;materials.glow.color.setRGB(k,k*(1-night*.04),k*(1-night*.14));
-      materials.pool.opacity=night;pools=night>.02;materials.wash.opacity=.6+.4*night;
+      materials.pool.opacity=night*.34;pools=night>.02;materials.wash.opacity=WASH.day+(1-WASH.day)*night;
       for(const m of glowing)m.emissiveIntensity=night*.9;
       group.traverse(o=>{if(o.isMesh&&o.userData.surface==='pool')o.visible=pools&&o.userData.shown!==false;});
       return night;
@@ -1023,7 +1033,7 @@ export function createStaging(plan,{seed=1,detail=1,clippingPlanes=null,name='PQ
       for(const kit of kits)kit.dispose();
       group.traverse(o=>{if(!o.isMesh)return;if(o.isInstancedMesh)o.dispose();if(!o.geometry.userData.sharedFurniture)o.geometry.dispose();});
       for(const mat of Object.values(materials)){if(TONES[mat.name.slice(11)]||mat.name==='PQ_STAGING_sadu'){mat.map?.dispose();mat.bumpMap?.dispose();}mat.dispose();}for(const mat of pieceMaterials.values())mat.dispose();pieceMaterials.clear();
-      group.removeFromParent();group.clear();levels.clear();colliders.length=0;
+      group.removeFromParent();group.clear();levels.clear();colliders.length=hanging.length=0;
     },
   };
   return api;
@@ -1078,12 +1088,15 @@ const surfaceShader=`
 `;
 
 function paintMaterial(material,areas){
-  const prior=material.onBeforeCompile,previousKey=material.customProgramCacheKey;
-  const key=previousKey.call(material)+'|acs-open-1-'+areas.length;
+  // Its own shader change, or the one every standard material has at the time it is drawn: the
+  // studio's light (render/room-volume.mjs) is taught to them after the first floors are painted.
+  const own=name=>Object.prototype.hasOwnProperty.call(material,name)?material[name]:null;
+  const prior=own('onBeforeCompile'),previousKey=own('customProgramCacheKey'),base=Object.getPrototypeOf(material);
+  const priorHook=()=>prior||base.onBeforeCompile;
   const rect=areas.map(a=>new THREE.Vector4(...a.rect));
   const level=areas.map(a=>new THREE.Vector2(a.y,a.kind==='pool'?1:0));
   function paint(shader,renderer){
-    prior.call(this,shader,renderer);
+    priorHook().call(this,shader,renderer);
     const vertex='#include <project_vertex>',light='#include <lights_physical_fragment>';
     if(!shader.vertexShader.includes(vertex)||!shader.fragmentShader.includes(light))return;
     const varying='varying vec3 vAcsFinish;\n';
@@ -1096,12 +1109,12 @@ function paintMaterial(material,areas){
       shader.fragmentShader.replace(light,surfaceShader+light);
   }
   material.onBeforeCompile=paint;
-  material.customProgramCacheKey=()=>key;
+  material.customProgramCacheKey=()=>(previousKey?previousKey.call(material):priorHook().toString())+'|acs-open-1-'+areas.length;
   material.needsUpdate=true;
   return ()=>{
     if(material.onBeforeCompile!==paint)return;
-    material.onBeforeCompile=prior;
-    material.customProgramCacheKey=previousKey;
+    if(prior)material.onBeforeCompile=prior;else delete material.onBeforeCompile;
+    if(previousKey)material.customProgramCacheKey=previousKey;else delete material.customProgramCacheKey;
     material.needsUpdate=true;
   };
 }

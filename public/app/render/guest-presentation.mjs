@@ -240,11 +240,33 @@ export function guestPaving(size){
   return tex;
 }
 
+// The ground about the building, in cells: one square of kilometres, cut at the camera's feet, loses
+// so much depth that it covers the street and the yard that lie on it.
+export function guestGround(size){
+  const cells=Math.min(64,Math.ceil(size/40));
+  return new THREE.Mesh(new THREE.PlaneGeometry(size,size,cells,cells),new THREE.MeshStandardMaterial({map:guestPaving(size),roughness:.93,metalness:0}));
+}
+// What surfaces pass about them at night: the studio's room, dimmed.
+export function nightRoom(pmrem,RoomEnvironment){
+  const room=new RoomEnvironment();
+  room.traverse(o=>{if(o.material){o.material.color?.multiplyScalar(.15);o.material.emissive?.multiplyScalar(.15);}if(o.isLight)o.intensity*=.15;});
+  const {texture}=pmrem.fromScene(room,.04);
+  room.traverse(o=>{o.geometry?.dispose?.();o.material?.dispose?.();});
+  return texture;
+}
+
 export function visibleInGuestCut(name,warehouse){
   const [layer,,room,part='']=name.split('|');
   if(layer==='FLOOR'&&/^ceil\d*$/.test(part))return false;
   // This northwest quarter opens the actual logistics shell for inspection.
   return !(warehouse&&layer==='WALL'&&((room==='envelope'&&/^w[NW]s\d+$/.test(part))||/^env[NW]\d+s\d+$/.test(part)));
+}
+
+const interiorLens=(fov,height,free)=>Math.max(fov,Math.min(100,THREE.MathUtils.radToDeg(2*Math.atan(Math.tan(THREE.MathUtils.degToRad(49/2))*height/free))));
+// What the interior view shows in the free part of the screen: its shape, and its lens from top to bottom.
+export function interiorPicture(camera,{width,height,right,top,bottom}){
+  const w=Math.max(width*.28,width-right),h=Math.max(height*.4,height-top-bottom),fov=interiorLens(camera.userData.guestBaseFov??camera.fov,height,w);
+  return {aspect:w/h,lens:THREE.MathUtils.radToDeg(2*Math.atan(Math.tan(THREE.MathUtils.degToRad(fov/2))*h/height))};
 }
 
 export function fitGuestCamera(box,mode,camera,orbit,viewport,groundY,streetEdge='N'){
@@ -254,8 +276,7 @@ export function fitGuestCamera(box,mode,camera,orbit,viewport,groundY,streetEdge
   // phones. Exterior presets restore the lens used before entering the room.
   if(mode==='interior'){
     camera.userData.guestBaseFov??=camera.fov;
-    const interiorFov=2*Math.atan(Math.tan(THREE.MathUtils.degToRad(49/2))*height/availableW);
-    camera.fov=Math.max(camera.userData.guestBaseFov,Math.min(100,THREE.MathUtils.radToDeg(interiorFov)));
+    camera.fov=interiorLens(camera.userData.guestBaseFov,height,availableW);
   }else if(camera.userData.guestBaseFov!==undefined){
     camera.fov=camera.userData.guestBaseFov;delete camera.userData.guestBaseFov;
   }

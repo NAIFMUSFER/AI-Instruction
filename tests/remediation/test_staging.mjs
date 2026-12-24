@@ -402,7 +402,7 @@ assert.equal(meshes,staging.stats.meshes);assert.ok(ceilings>=2,'ceiling pieces 
 for(const level of staging.group.children)assert.ok(/^(F\d+|SITE)$/.test(level.userData.floor),'one group per storey');
 const pool=[];staging.group.traverse(o=>{if(o.isMesh&&o.userData.surface==='pool')pool.push(o);});
 assert.ok(pool.length&&pool.every(o=>o.visible===false),'pools of lamp light stay off by day');
-assert.equal(staging.setNight(1),1);assert.ok(pool.every(o=>o.visible===true)&&staging.materials.pool.opacity===1&&staging.materials.wash.opacity>.9,'by night the lamps light the floor');
+assert.equal(staging.setNight(1),1);assert.ok(pool.every(o=>o.visible===true)&&staging.materials.pool.opacity>.2&&staging.materials.pool.opacity<.5&&staging.materials.wash.opacity>.9,'by night the lamps light the floor, and do not burn it white');
 assert.equal(staging.setNight(0),0);assert.ok(pool.every(o=>o.visible===false));
 for(const c of staging.colliders){
   const r=plan.rooms.find(x=>'F'+x.room.level===c.floor&&c.minX>=x.room.x-.05&&c.maxX<=x.room.x+x.room.w+.05&&c.minZ>=x.room.z-.05&&c.maxZ<=x.room.z+x.room.d+.05);

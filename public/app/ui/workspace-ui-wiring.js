@@ -8,7 +8,7 @@ import { attachAlbumViews, streetFront } from './album-views.mjs';
 import { openPresentationBoard, boardShot, boardFurnishings, furnitureDetails } from './presentation-board.mjs';
 import { __ACS_SHARED } from '../shared-state.js';
 import { __ACS_LATE } from '../late-bindings.js';
-import { apartmentJoinery, disposeGuestJoinery, doorCasings, fitGuestCamera, guestEntrance, guestFloorWalker, guestFocus, guestKeepSight, guestPaving, guestRenderLoop, guestWalkBand, guestWalkStart, guestWalkStep, GUEST_WALK_BODY, keepGuestAboveGrade, visibleInGuestCut, warehouseDockFinish } from '../render/guest-presentation.mjs';
+import { apartmentJoinery, disposeGuestJoinery, doorCasings, fitGuestCamera, guestEntrance, guestFloorWalker, guestFocus, guestGround, guestKeepSight, guestRenderLoop, interiorPicture, guestWalkBand, guestWalkStart, guestWalkStep, GUEST_WALK_BODY, keepGuestAboveGrade, nightRoom, visibleInGuestCut, warehouseDockFinish } from '../render/guest-presentation.mjs';
 import { createSurfaceTextures } from '../render/surface-textures.mjs';
 import { glbInImageOrder } from '../core/glb-order.mjs';
 import { _sMaterialName, archDoorConnectsConfirmed, archElementById, archSharedWallBetween, archSummary, compileArchitecture, compileFls, compileMep, compileStructure, flsAudit, flsEgressFacts, flsElementById, flsRenderItems, flsRuleInputs, flsSummary, mepElementById, mepInterferences, mepRenderItems, mepRuleInputs, mepSummary, mepSystemById, structElementById, structGridToWorld, structRenderItems, structRuleInputs, structSummary, suggestStructuralGrid } from '../core/disciplines.js';
@@ -31,7 +31,9 @@ import { createTapTracker } from './tap-gesture.mjs';
 import { WALK_SPEED, walkEscape, walkFinger, fingerId, walkHeading, stationaryControls } from './walk-rules.mjs';
 import { attachVoiceInput } from './voice-input.mjs';
 import { createNorthMarker, planNorthDeg } from '../render/north-marker.mjs';
+import { nearFollows } from '../render/frame-bounds.mjs';
 import { createCinema, steadyTurn } from '../render/cinema.mjs';
+import { enterRoom } from '../render/room-framing.mjs';
 import { buildingFileName, exportFileName } from './file-names.mjs';
 import { acsReconcileCamera, acsRecoverBlackViewport } from '../generated/pbr-bridge.js';
 import { VIS_CAMERA_PRESETS, VIS_MATERIALS, VIS_MODES, VIS_STATE, VIS_THEMES, applyVisualMode, checkCoordSnapshot, clearVisualMode, compileCoordination, compileVisualScene, coordClashById, coordDebugView, coordExportSnapshot, coordFilterClashes, coordReconcile, coordRuleInputs, coordSetStatus, detectTypeJS, isIndustrialProgram, pmrem, renderer, scene, sky, statusEl, su, sun, visAiEnhancementRequest, visAssetLibrary, visCheckConsistency, visCheckRenderCurrency, visControlBuffers, visElevation, visExportScene, visFloorPlan, visFrameCamera, visGeometrySignature, visInstancingPlan, visLodPlan, visMaterial, visObjectById, visObjectsByLayer, visPresentationBlock, visRenderMetadata, visRuleInputs, visSection, visSetLayerVisible, visSnapshotRequest, visValidateAsset, visValidateScene } from '../render/scene.js';
@@ -123,8 +125,8 @@ function ensureGround(cx,cz,size,siteRect){
     ?siteRect.map(Number):null;
   const sz=sr?Math.max(Number(size)||0,sr[2],sr[3]):size;
   const gx=sr?(sr[0]+sr[2]/2):cx, gz=sr?(sr[1]+sr[3]/2):cz;
-  const g=new THREE.Mesh(new THREE.PlaneGeometry(sz,sz),
-    new THREE.MeshStandardMaterial(window.ACS?.guest?{map:guestPaving(sz),roughness:.93,metalness:0}:{color:0x2b2f36,roughness:0.95,metalness:0}));
+  const g=window.ACS?.guest?guestGround(sz):new THREE.Mesh(new THREE.PlaneGeometry(sz,sz),
+    new THREE.MeshStandardMaterial({color:0x2b2f36,roughness:0.95,metalness:0}));
   g.rotation.x=-Math.PI/2; g.position.set(gx,-0.1,gz); g.receiveShadow=true;
   g.name='GROUND_PLANE'; g.userData.presentation_context=true;
   g.userData.acs_site_plane={site_rect:sr,covers_site:!!sr,size_m:sz,
@@ -152,15 +154,6 @@ function stagingChanged(){updateVis();renderer.shadowMap.needsUpdate=true;window
 // as it was. The rooms' light from the sky is the scene's environment map, which outweighs the
 // sun indoors: a darkened copy of it takes its place, made once.
 let guestNight=null,nightEnvironment=null;
-function nightEnv(){
-  if(!nightEnvironment){
-    const room=new RoomEnvironment();
-    room.traverse(o=>{if(o.material){o.material.color?.multiplyScalar(.15);o.material.emissive?.multiplyScalar(.15);}if(o.isLight)o.intensity*=.15;});
-    nightEnvironment=pmrem.fromScene(room,.04).texture;
-    room.traverse(o=>{o.geometry?.dispose?.();o.material?.dispose?.();});
-  }
-  return nightEnvironment;
-}
 let guestSky=null,sunAsked=false;   // render/outdoors.mjs; the sun study
 function showGuestSky(){guestSky?.show(!!guestNight);}
 function setGuestNight(on){
@@ -172,9 +165,9 @@ function setGuestNight(on){
     guestNight={environment:scene.environment,exposure:renderer.toneMappingExposure,sun:sun.intensity,hemis,
       elev:90-THREE.MathUtils.radToDeg(Math.acos(Math.min(1,Math.max(-1,at.y)))),azi:THREE.MathUtils.radToDeg(Math.atan2(at.x,at.z)),
       turbidity:su.turbidity.value,rayleigh:su.rayleigh.value,lamps:guestStaging?.night()||0};
-    scene.environment=nightEnv();renderer.toneMappingExposure=1;
+    scene.environment=nightEnvironment??=nightRoom(pmrem,RoomEnvironment);renderer.toneMappingExposure=1;
     setSun(-6,guestNight.azi);sun.intensity=0;su.turbidity.value=2;su.rayleigh.value=.4;
-    for(const [light] of hemis)light.intensity=light===guestBounce?0.12:0.08;
+    for(const [light] of hemis)light.intensity=light===guestBounce?0.5:0.08;
     guestStaging?.setNight(1);
   }else{
     const day=guestNight;guestNight=null;
@@ -187,6 +180,7 @@ function setGuestNight(on){
   window.dispatchEvent(new CustomEvent('acs:guest-night',{detail:{night:!!guestNight}}));
   return !!guestNight;
 }
+const stagedPieces=()=>guestStaging?[...guestStaging.colliders,...guestStaging.hanging||[]]:[];
 function disposeStaging(){stagingJob++;stagingPending=false;if(guestStaging){guestStaging.dispose();guestStaging=null;}stagingHidden=new Set();stagingLights=new Set();stagingIllustrative=false;}
 const STAGING_FULL_ITEMS=320;
 function buildStaging(building,models=null){
@@ -422,6 +416,7 @@ function guestView(name,floorKey,roomId){
   const where=name==='interior'?{floor:typeof roomId==='string'&&roomId?floorKey:null,room:typeof roomId==='string'&&roomId?roomId:null,blocked,furniture}:null;
   const focus=close?guestFocus(model,lastBuilding,name,guestIsWarehouse(),where):null;
   if(close&&!focus)return false;
+  if(where&&focus&&mode!=='cinema'&&stagingOn&&guestStaging)enterRoom(focus,lastBuilding,{pieces:stagedPieces(),blocked,...interiorPicture(camera,guestViewport())});
   // the storey being seen before this view: one cut open, or the one a room or a door is on
   const seen=floorSel!=='all'?floorSel:/(?:^|\|)(F-?\d+)\|/.exec(guestFocusTarget?.source||'')?.[1]||null;
   guestFocusTarget=focus;
@@ -1634,7 +1629,7 @@ function guestTour(){
 const cinema=createCinema({camera,orbit,setSun,su,frame:()=>window.ACS?.requestGuestRender?.(),
   view:(...a)=>{const ok=guestView(...a);mode='cinema';markView(mode);return ok;},
   stage:()=>({building:lastBuilding,box:guestFramedBox,viewport:guestViewport(),ground:ground?.position.y??0,warehouse:guestIsWarehouse(),
-    side:guestStreet?.layout.streets[0]?.side||lastBuilding?.meta?.acs_apartment?.street_edge,pieces:guestStaging?.colliders}),
+    side:guestStreet?.layout.streets[0]?.side||lastBuilding?.meta?.acs_apartment?.street_edge,pieces:stagedPieces()}),
   done:()=>{if(mode==='cinema'){mode='orbit';markView(mode);}}});
 window.ACS.cinema=cinema;
 const rolling=()=>mode==='tour'||mode==='cinema'&&cinema.moving();
@@ -2177,6 +2172,7 @@ function acsLegacyFrame(){
     if(walkState.active) headLamp.position.copy(camera.position);
   }
   const lit=window.ACS?.guest&&!renderer.xr.isPresenting&&!window.__ACS_PQ__?.composer;
+  if(lit)nearFollows(camera,bounds);
   guestLight?.before(lit);
   if(window.__ACS_PQ__&&window.__ACS_PQ__.composer&&!renderer.xr.isPresenting){window.__ACS_PQ__.composer.render();}else{renderer.render(scene,camera);}
   if(lit)guestLight?.after((walkState.active&&walkMoving())||fly.on||rolling()||orbit.autoRotate);
@@ -2207,7 +2203,7 @@ function wantStudioLight(){
   guestLightAsked=true;
   load().then(({createStudioLight})=>{
     guestLight=createStudioLight({renderer,scene,camera,sun,tier,building:()=>lastBuilding,bounds:()=>model?bounds:null,
-      indoors:()=>walkState.active||guestCameraMode==='interior',night:()=>!!guestNight,
+      indoors:()=>walkState.active||guestCameraMode==='interior',walking:()=>walkState.active,night:()=>!!guestNight,
       canRun:()=>guestFrames.isGuest()&&!guestContextLost&&!document.hidden&&!guestFrames.stats().pending});
     window.ACS.studioLight=guestLight.inspect;guestFrames.request();
   }).catch(error=>console.warn('ACS light skipped:',error));

@@ -4,6 +4,7 @@
    stand, and one slow move. Planned from the building, the furniture shown and the box of what is
    drawn; nothing here draws, and nothing in the model, the plan or a file changes. */
 import * as THREE from 'three';
+import {frameRoom} from './room-framing.mjs';
 
 const rad=THREE.MathUtils.degToRad,deg=THREE.MathUtils.radToDeg;
 export const LENS={outside:30,above:34,room:44,hall:40};   // upright angle of view, degrees, on a wide picture
@@ -14,7 +15,6 @@ const LOW_SUN={height:20,turn:-.62};                // degrees up, and radians r
 // How far the light is that of late afternoon (0 day, 1 low sun): read by the sky and ground
 // (render/outdoors.mjs) and by the light (render/studio-light.mjs). Set only while the tour is on.
 export const GOLDEN={value:0};
-const EYE=1.35;                                   // rooms are photographed from below eye level
 
 /* The lens for a picture this wide: a narrow one opens up until a room can still be read. */
 export function lensFor(kind,aspect){
@@ -43,95 +43,74 @@ export function levelFrame(box,way,eye,lens,aspect,room=1.08){
   return {position:middle.clone().addScaledVector(back,b),target:middle,rise:(seen.low+seen.top)/2/(2*high),foot:seen.low/(2*high)};
 }
 
+/* Where a camera that looks down stands to fill the picture with the box: how far along `way`, and
+   the point it looks at, so that what is seen of the box is in the middle. */
+function fillFrame(box,way,lens,aspect,room=1.04){
+  const high=Math.tan(rad(lens/2)),wide=high*aspect,back=way.clone().normalize(),right=new THREE.Vector3(back.z,0,-back.x).normalize(),up=new THREE.Vector3().crossVectors(back,right);
+  const target=box.getCenter(new THREE.Vector3()),corners=cornersOf(box);let far=0;
+  for(let turn=0;turn<6;turn++){
+    let a=.5,b=2000;const seen=d=>{let l=9e9,r=-9e9,t=-9e9,u=9e9,near=9e9;
+      for(const c of corners){const v=c.clone().sub(target),z=d-v.dot(back);near=Math.min(near,z);if(z<.5)continue;const p=v.dot(right)/z,q=v.dot(up)/z;l=Math.min(l,p);r=Math.max(r,p);u=Math.min(u,q);t=Math.max(t,q);}
+      return {l,r,t,u,fits:near>.5&&(r-l)*room<=2*wide&&(t-u)*room<=2*high};};
+    for(let k=0;k<40;k++){const m=(a+b)/2;if(seen(m).fits)b=m;else a=m;}
+    far=b;const s=seen(b);target.addScaledVector(right,(s.l+s.r)/2*b).addScaledVector(up,(s.u+s.t)/2*b);
+  }
+  return {position:target.clone().addScaledVector(back,far),target,rise:0};
+}
+
 /* The building from its street, across one corner and low, and once from above, coming down. */
 export function outsideShots(box,{side='N',ground=0,aspect=1.6,eye=1.7}={}){
   const up=new THREE.Vector3(0,1,0),lens=lensFor('outside',aspect);
   // A single storey stands behind its own wall: it is seen from over the wall, as from a crane.
   // On an upright phone from higher still, so its courtyard and roofs fill the tall picture.
-  const upright=aspect<1,height=box.max.y-ground,low=height<6,stand=low?height*(upright?3.4:1.75):eye;
+  const upright=aspect<1,height=box.max.y-ground,low=height<6,stand=low?height*(upright?3.4:2.1):eye;
   // An upright phone comes closer: the front fills the picture and runs out of it at the sides.
   // A low building stands in the lower part of the picture, its foot a quarter of the way up: the
   // rest is sky, not bare ground.
   const street=(turn,near)=>{
-    const f=levelFrame(box,new THREE.Vector3(Math.sin(turn),0,-Math.cos(turn)).applyAxisAngle(up,turnOf(side)),ground+stand,lens,aspect,upright?near*(low?.5:.6):near);
+    const f=levelFrame(box,new THREE.Vector3(Math.sin(turn),0,-Math.cos(turn)).applyAxisAngle(up,turnOf(side)),ground+stand,lens,aspect,near*(upright?low?.5:.6:low?.66:.86));
     f.rise=Math.max(f.rise,f.foot+.25);return f;
   };
-  const above=(turn,rise,near)=>{
-    const target=box.getCenter(new THREE.Vector3()),way=new THREE.Vector3(Math.sin(turn),rise,-Math.cos(turn)).applyAxisAngle(up,turnOf(side)).normalize();
-    const r=box.getBoundingSphere(new THREE.Sphere()).radius,half=rad(LENS.above/2),narrow=Math.min(half,Math.atan(Math.tan(half)*aspect));
-    return {position:target.clone().addScaledVector(way,r/Math.sin(narrow)*near),target,rise:0};
-  };
-  // A long building (a warehouse and its docks) would stand far off as a thin strip: it is seen from
-  // its yard, a part of its front, and whole from above.
-  const turn=turnOf(side),alongX=side==='N'||side==='S'||!'EW'.includes(side),long=alongX?box.max.x-box.min.x:box.max.z-box.min.z,yard=[];
+  const above=(turn,rise,near)=>fillFrame(box,new THREE.Vector3(Math.sin(turn),rise,-Math.cos(turn)).applyAxisAngle(up,turnOf(side)),LENS.above,aspect,near);
+  // A long building (a warehouse and its docks) would stand far off as a thin strip: it is seen along
+  // its front from over the yard's wall, dock after dock, and whole from above.
+  const alongX=side==='N'||side==='S'||!'EW'.includes(side),long=alongX?box.max.x-box.min.x:box.max.z-box.min.z,yard=[];
   if(long>45){
-    const part=box.clone(),k=alongX?'x':'z',deep=alongX?'z':'x',mid=(box.min[k]+box.max[k])/2+long*.2;
-    part.min[k]=mid-13;part.max[k]=mid+13;
-    if(side==='S'||side==='E')part.min[deep]=part.max[deep]-1;else part.max[deep]=part.min[deep]+1;
-    const pose=(a,near)=>levelFrame(part,new THREE.Vector3(Math.sin(a),0,-Math.cos(a)).applyAxisAngle(up,turn),ground+2.6,lens,aspect,near);
-    yard.push({name:'yard',kind:'outside',lens,from:pose(.95,1),to:pose(.7,.86)});
+    const turn=turnOf(side),reach=upright?52:40,middle=box.getCenter(new THREE.Vector3()),deep=(alongX?box.max.z-box.min.z:box.max.x-box.min.x)/2;
+    // along: from the middle of the front towards its end; out: before the front
+    const spot=(along,out,y)=>new THREE.Vector3(along,0,-deep-out).applyAxisAngle(up,turn).add(middle).setY(y),high=ground+6.5;
+    const pose=(along,out,rise)=>({position:spot(along,out,high),target:spot(along-26,out-15,high),rise});
+    yard.push({name:'yard',kind:'outside',lens:reach,from:pose(long/2+1,17,-.14),to:pose(long/2-7,13,-.14)});
   }
   return [
     ...(yard.length?yard:[{name:'street',kind:'outside',lens,from:street(.8,1.12),to:street(.46,1.02)}]),
-    {name:'above',kind:'above',lens:LENS.above,from:above(-.75,.8,1.02),to:above(-.42,.55,.92)},
+    {name:'above',kind:'above',lens:LENS.above,...(upright?{from:above(-.55,1.3,1.1),to:above(-.25,1,1.02)}:{from:above(-.8,.8,1.12),to:above(-.5,.6,1.02)})},
   ];
 }
 
-// What a room is photographed for, the first of these that stands in it.
-const SUBJECT=['bed','sofa','majlis','dining','kitchen_run','desk'];
-const subjectRank=kind=>{const k=String(kind||'');const i=SUBJECT.findIndex(s=>k===s||k.startsWith(s));return i<0?99:i;};
 const ROOMS=[[/majlis|sitting|lounge/],[/living/],[/dining/],[/master/,/bedroom/],[/kitchen/],[/office|meeting|reception|lobby/]];
 const ROOMY=12,NARROW=2.9;   // m² and m: less than this has no place to stand back in
 
-/* One room as it is photographed: from the edge of its floor, across a corner, toward its main
-   piece, with the most of the other pieces in the picture and nothing close before the lens. */
+/* One room as it is photographed (render/room-framing.mjs): the picture it ends on is the best of
+   the room, and it is reached by a slow step in or aside, over free floor. */
 export function roomShot(room,{base=0,height=3,pieces=[],aspect=1.6,kind='room'}={}){
   const [x,z,w,d]=room.rect||[];
   if(![x,z,w,d].every(Number.isFinite)||w<2.4||d<2.4)return null;
   // a small room asks for a wider lens, within what still draws it true
-  const lens=Math.max(lensFor(kind,aspect),Math.min(56,44+Math.max(0,5-Math.hypot(w,d)*.72)*6)),across=2*Math.atan(Math.tan(rad(lens/2))*aspect);
-  const inside=pieces.filter(p=>{const cx=(p.minX+p.maxX)/2,cz=(p.minZ+p.maxZ)/2;return cx>x&&cx<x+w&&cz>z&&cz<z+d;});
-  const standing=inside.filter(p=>(p.maxY??1)-(p.minY??0)>.25&&(p.minY??0)-base<1.6);
-  const main=[...standing].sort((a,b)=>subjectRank(a.kind)-subjectRank(b.kind)||(b.maxX-b.minX)*(b.maxZ-b.minZ)-(a.maxX-a.minX)*(a.maxZ-a.minZ))[0];
-  const middle=p=>[(p.minX+p.maxX)/2,(p.minZ+p.maxZ)/2];
-  const aim=main?middle(main):[x+w/2,z+d/2];
-  const blocked=(px,pz,gap)=>standing.some(p=>px>p.minX-gap&&px<p.maxX+gap&&pz>p.minZ-gap&&pz<p.maxZ+gap);
-  let best=null;
-  for(let gx=x+.3;gx<=x+w-.3+1e-9;gx+=.25)for(let gz=z+.3;gz<=z+d-.3+1e-9;gz+=.25){
-    const edge=Math.min(gx-x,x+w-gx,gz-z,z+d-gz);
-    if(edge>.8||blocked(gx,gz,.3))continue;
-    const vx=aim[0]-gx,vz=aim[1]-gz,far=Math.hypot(vx,vz);
-    if(far<1.8)continue;
-    const heading=Math.atan2(vz,vx);
-    let seen=0;
-    for(const p of standing){
-      const [cx,cz]=middle(p),off=Math.abs(Math.atan2(Math.sin(Math.atan2(cz-gz,cx-gx)-heading),Math.cos(Math.atan2(cz-gz,cx-gx)-heading)));
-      if(off<across/2&&Math.hypot(cx-gx,cz-gz)>1.2)seen+=Math.min(1.2,(p.maxX-p.minX)*(p.maxZ-p.minZ));
-    }
-    // the first tall thing in the way of the subject, and a corner seen across, not a wall face on
-    let clear=far;
-    for(let t=.3;t<far;t+=.2)if(standing.some(p=>p!==main&&(p.maxY??1)-base>1.1&&gx+vx*t/far>p.minX&&gx+vx*t/far<p.maxX&&gz+vz*t/far>p.minZ&&gz+vz*t/far<p.maxZ)){clear=t;break;}
-    const slant=Math.abs(Math.sin(2*heading));
-    // how deep the picture is at its two edges: a wall or a door close by fills it with nothing
-    const deep=Math.min(...[-1,1].map(s=>{const a=heading+s*across*.44,ux=Math.cos(a),uz=Math.sin(a);
-      return Math.min(ux>0?(x+w-gx)/ux:ux<0?(x-gx)/ux:9,uz>0?(z+d-gz)/uz:uz<0?(z-gz)/uz:9);}));
-    // and the first piece the lens looks over, near enough to stand in its way
-    const close=standing.some(p=>p!==main&&(p.maxY??1)-base>.6&&[-.3,0,.3].some(o=>{const a=heading+o*across;
-      return [.5,.8,1.1,1.4].some(t=>{const px=gx+Math.cos(a)*t,pz=gz+Math.sin(a)*t;return px>p.minX&&px<p.maxX&&pz>p.minZ&&pz<p.maxZ;});}));
-    const front=main&&Number.isFinite(main.rot)?((gx-aim[0])*Math.sin(main.rot)+(gz-aim[1])*Math.cos(main.rot))/far:0;
-    const score=Math.min(far,6)*1.1+seen*.8+slant*1.6+front*1.6+Math.min(deep,2.6)*1.5-(clear<far?3:0)-(close?2.5:0);
-    if(!best||score>best.score)best={score,gx,gz,vx:vx/far,vz:vz/far,far};
+  const lens=Math.max(lensFor(kind,aspect),Math.min(56,50+Math.max(0,5-Math.hypot(w,d)*.72)*4));
+  const best=frameRoom(room,{base,height,pieces,aspect,lens});if(!best)return null;
+  const ux=Math.cos(best.heading),uz=Math.sin(best.heading),far=2.4;
+  const at=v=>new THREE.Vector3(v.x,v.eye,v.z),toward=v=>new THREE.Vector3(v.x+Math.cos(v.heading)*far,v.eye,v.z+Math.sin(v.heading)*far);
+  // where it starts: the best picture a short way back or aside, with nothing on the way
+  let from=null;
+  for(const back of[0,.2,.4,.6])for(const side of[-.6,-.4,-.25,0,.25,.4,.6])for(const turn of[-.1,0,.1]){
+    const way=Math.hypot(back,side);if(way<.25||way>.75)continue;
+    const v={...best,x:best.x-ux*back-uz*side,z:best.z-uz*back+ux*side,heading:best.heading+turn};
+    if(![0,.25,.5,.75,1].every(k=>best.free(best.x+(v.x-best.x)*k,best.z+(v.z-best.z)*k,.22)))continue;
+    const score=best.rate(v)+way*1.5;if(!from||score>from.score)from={...v,score};   // a move that is seen as one
   }
-  if(!best)return null;
-  const eye=base+Math.min(EYE,height*.5);
-  const at=(k,side)=>new THREE.Vector3(best.gx+best.vx*k-best.vz*side,eye,best.gz+best.vz*k+best.vx*side);
-  const target=new THREE.Vector3(aim[0],eye,aim[1]);
-  // a step forward and a little to the side, only over floor that is free
-  let step=0;const most=Math.min(.7,best.far*.16);
-  for(let k=.1;k<=most+1e-9;k+=.1){if(blocked(best.gx+best.vx*k,best.gz+best.vz*k,.25))break;step=k;}
-  const inRoom=p=>p.x>x+.25&&p.x<x+w-.25&&p.z>z+.25&&p.z<z+d-.25&&!blocked(p.x,p.z,.2);
-  const side=[.45,-.45,.25,-.25,0].find(s=>s===0||inRoom(at(0,s)));
-  return {name:'room',room:room.id,kind,lens,from:{position:at(0,side),target,rise:-.07},to:{position:at(step,0),target:target.clone(),rise:-.07}};
+  from||=best;
+  return {name:'room',room:room.id,kind,lens:best.lens,from:{position:at(from),target:toward(from),rise:best.rise},to:{position:at(best),target:toward(best),rise:best.rise}};
 }
 
 /* The rooms worth a shot, one of each sort, the ground storey's first; at most `most`. */

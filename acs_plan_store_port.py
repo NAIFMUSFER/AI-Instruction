@@ -61,6 +61,9 @@ class SQLitePlanStoreAdapter:
         project_id = _id(project_id, "project_id")
         actor_id = _id(actor_id, "actor_id")
         with self._store._connect() as con:
+            # The head and the history are read at one moment: a version saved between two
+            # separate reads would look like a tampered project to whoever pressed second.
+            con.execute("BEGIN")
             project = self._store._project(con, project_id)
             # A restored workspace is mutable.  Do not hand it to a viewer and
             # rely on a later write to discover the authorization failure.

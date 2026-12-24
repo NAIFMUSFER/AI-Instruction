@@ -507,6 +507,7 @@ class SQLitePlanStore:
     def project_state(self, project_id: str, *, actor_id: str) -> dict:
         project_id, actor_id = _id(project_id, "project_id"), _id(actor_id, "actor_id")
         with self._connect() as con:
+            con.execute("BEGIN")  # the head and the history at one moment
             project = self._project(con, project_id)
             role = self._role(con, project_id, actor_id, ROLES)
             rows = con.execute("SELECT revision_id,number,parent_id,created_by,created_at FROM plan_revisions "
