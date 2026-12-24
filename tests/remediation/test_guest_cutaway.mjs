@@ -59,6 +59,12 @@ for(const {bounds} of samples){
       camera.position.y=-9;orbit.target.y=-7;
       keepGuestAboveGrade(camera,orbit,-.1);
       assert.ok(camera.position.y>-.1&&orbit.target.y>-.1);
+      // a basement room is seen from inside it; a ground room's view still keeps above the ground
+      camera.position.y=-1.6;orbit.target.y=-2;
+      keepGuestAboveGrade(camera,orbit,-.1,{source:'F-1|laundry',position:new THREE.Vector3()});
+      assert.deepEqual([camera.position.y,orbit.target.y],[-1.6,-2]);
+      keepGuestAboveGrade(camera,orbit,-.1,{source:'F0|living',position:new THREE.Vector3()});
+      assert.ok(camera.position.y>-.1&&orbit.target.y>-.1);
     }
   }
 }
@@ -322,7 +328,7 @@ function orbitIdleFixture(width,pointerType,frameMs,oldDamping=false){
   orbit.target.set(10,5.475,12.5);orbit.update();
   // Round 5: the frame also turns the north marker of the view from above (render/north-marker.mjs);
   // this camera looks across, so it is never made here.
-  const state={orbit,camera,guestFrameScheduler,guestRenderLoop,keepGuestAboveGrade,createNorthMarker,planNorthDeg,lastBuilding:null,
+  const state={orbit,camera,guestFrameScheduler,guestRenderLoop,keepGuestAboveGrade,guestFocusTarget:null,createNorthMarker,planNorthDeg,lastBuilding:null,
     // a closer near plane with distance is render/frame-bounds.mjs's own; the lens here stays as it is
     nearFollows,bounds:{c:new THREE.Vector3(10,5,12),r:18},
     guestViewport:()=>({top:0,height}),

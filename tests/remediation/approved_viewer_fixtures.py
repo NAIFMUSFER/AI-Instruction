@@ -17,10 +17,17 @@ from tools.acs_plan_handoff import compile_approved_baseline, verify_compiled_ar
 from acs_roof import add_flat_roof_level
 
 out = Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True)
+# «furnished»: the villa's living room holds pieces of the design's own (the studio test)
+OWN_PIECES = [{**piece, 'y': 0, 'count': 1, 'pitch': 1, 'dir': 'x'} for piece in (
+              {'id': 'seat', 'kind': 'sofa', 'x': 4, 'z': 7.3, 'w': 3, 'd': .9, 'h': .85},
+              {'id': 'low', 'kind': 'coffee_table', 'x': 4, 'z': 5.9, 'w': 1.3, 'd': .7, 'h': .45},
+              {'id': 'post', 'kind': 'column', 'x': 7, 'z': 5, 'w': .4, 'd': .4, 'h': 2.8})]
 records = []
 for name, model in fixtures().items():
     kind='residential' if name=='villa' else name
     area=sum(room['rect'][2]*room['rect'][3] for level in model['levels'] for room in model['floors'][level['template']]['rooms'])
+    if name == 'villa' and 'furnished' in sys.argv[2:]:
+        next(r for f in model['floors'].values() for r in f['rooms'] if r['id'] == 'living')['objects'] = OWN_PIECES
     # The villa carries a canonical roof level (approved geometry); the warehouse has
     # none, so the viewer's disclosed assumed-roof path stays covered as well.
     roof = None

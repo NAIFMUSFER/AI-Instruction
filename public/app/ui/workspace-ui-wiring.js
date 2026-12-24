@@ -14,7 +14,7 @@ import { glbInImageOrder } from '../core/glb-order.mjs';
 import { _sMaterialName, archDoorConnectsConfirmed, archElementById, archSharedWallBetween, archSummary, compileArchitecture, compileFls, compileMep, compileStructure, flsAudit, flsEgressFacts, flsElementById, flsRenderItems, flsRuleInputs, flsSummary, mepElementById, mepInterferences, mepRenderItems, mepRuleInputs, mepSummary, mepSystemById, structElementById, structGridToWorld, structRenderItems, structRuleInputs, structSummary, suggestStructuralGrid } from '../core/disciplines.js';
 import { activeOccupancyPacks, addOccupancyClassification, aggregateRuleResults, allRules, assessCandidate, auditOccupancy, canonicalBuilding, canonicalProject, checkResultIntegrity, declareOccupancy, evaluateProject, evaluateRule, evaluateRuleSet, exportOccupancy, exportSnapshot, fragmentsOf, ingCandidate, ingRulePack, ingestAuditExport, ingestStoreIssues, modelHash, modelRevision, occClassification, occPack, occPacks, occupancyIndex, occupancyIssues, regulatoryRuleCount, resolveActiveRules, resolveOccupancy, resolveSubject, revisionDiff, ruleDefinitionHash, ruleIssues, ruleMatches, ruleSetById, ruleSets, ruleSources, snapshotResult, staleResults, suggestOccupancyFromProgram, validateRule, verifyCandidate, verifyOccupancy, verifyOccupancyPack, verifyPack } from '../core/standards.js';
 import { ACS_PROJECT_CODE_CONTEXT, RoomEnvironment, ARButton, SCENE_LIMITS, acsBuildDefect, acsBuildDefects, acsCompileSummary, acsFloorIndex, acsFloorName, acsFloorOrder, acsRenderLevel, GLTFExporter, LAYER_NAMES, LAYER_ORDER, OrbitControls, THREE, VRButton, activeBuilding, addBox, attachObjects, auditEgress, buildNavGraph, buildRelationships, classifyReport, compile, detectMeta, distanceSummary, egressSummary, extractExits, findEgress, findPath, getMat, isProjectModel, knownSpaces, matCache, measurePath, navIssues, normDigits, normHex, objCoverage, objectsFromText, parseDescription, pathSummary, projectEnvelope, relationshipSummary, stampMeta, stripBidi, toProject, validateExits, validateMeasurement, validateRelationships, warehouseClearHeight, warehouseFromText, warehouseModel } from '../core/viewer.js';
-import { givenKind, seedOf, stageBuilding } from '../render/staging-plan.mjs';
+import { givenNames, seedOf, stageBuilding } from '../render/staging-plan.mjs';
 import { createStaging, fitPoolPlot, showRoomSurfaces } from '../render/staging.mjs';
 import { createOutdoors, finishBuilding, faceSun } from '../render/outdoors.mjs';
 import { createStreetBand, sidewalkEye, statedStreets, streetBandLayout } from '../render/street-band.mjs';
@@ -184,10 +184,10 @@ const stagedPieces=()=>guestStaging?[...guestStaging.colliders,...guestStaging.h
 function disposeStaging(){stagingJob++;stagingPending=false;if(guestStaging){guestStaging.dispose();guestStaging=null;}stagingHidden=new Set();stagingLights=new Set();stagingIllustrative=false;}
 const STAGING_FULL_ITEMS=320;
 function buildStaging(building,models=null){
-  // An approved version's rooms are furnished on its file's floors and under its ceilings, less
-  // what the file draws itself (approved-in-studio.mjs stage): nothing of it is hidden or replaced.
+  // An approved version's rooms are furnished on its file's floors and under its ceilings; its own
+  // pieces step aside while they are drawn in their place (approved-in-studio.mjs stage).
   const childBeds=window.ACS?.memberStudio?.childBedsFor?.(building);
-  const plan=approvedShown?approvedShown.stage(building,childBeds):stageBuilding(building,{childBeds}),hidden=new Set(),given=new Set(plan.rooms.filter(r=>r.given).map(r=>r.room.level+'|'+r.room.roomId));
+  const plan=approvedShown?approvedShown.stage(building,childBeds):stageBuilding(building,{childBeds}),hidden=new Set(plan.hide),given=new Set(plan.rooms.filter(r=>r.given).map(r=>r.room.level+'|'+r.room.roomId));
   (building.levels||[]).forEach((level,i)=>{
     if(level?.kind==='roof')return;
     const li=Number.isInteger(level?.index)?level.index:i;
@@ -203,12 +203,7 @@ function buildStaging(building,models=null){
       }
     }
     for(const room of building.floors?.[level.template]?.rooms||[]){
-      if(!given.has(li+'|'+(room.id||null)))continue;
-      (room.objects||[]).forEach((o,oi)=>{
-        const kind=givenKind(o);if(!kind)return;
-        const n=Math.min(40,Math.max(1,Math.floor(+o.count||1)));
-        for(let k=0;k<n;k++)hidden.add(`OBJ|F${li}|${room.id||'room'}|${o.name||kind}${oi*1000+k}`);
-      });
+      if(given.has(li+'|'+(room.id||null)))for(const name of givenNames(li,room.id,room.objects).keys())hidden.add(name);
     }
   });
   // A house-sized set (about 55,000 triangles in 18 draws) is built in full on every device; a
@@ -2168,7 +2163,7 @@ function acsLegacyFrame(){
     if(walkState.active){walkAdvance(now);if(!walkMoving())walkClock=null;}
     else if(flyStep()){ /* انتقال ناعم جارٍ */ }
     else{ if(mode==='tour')tourStep();else if(mode==='cinema')cinema.step(now); orbit.update(); }
-    if(window.ACS?.guest&&!walkState.active)keepGuestAboveGrade(camera,orbit,ground?.position.y??0);
+    if(window.ACS?.guest&&!walkState.active)keepGuestAboveGrade(camera,orbit,ground?.position.y??0,guestFocusTarget);
     headLamp.intensity = walkState.active ? (guestNight?WALK_LAMP.night:WALK_LAMP.day) : 0;
     if(walkState.active) headLamp.position.copy(camera.position);
   }
