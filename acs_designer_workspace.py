@@ -1475,6 +1475,10 @@ def _without_authority(building):
     if isinstance(meta, dict) and "repairs" in meta:
         del meta["repairs"]             # FB-35: only ACS writes what it repaired (acs_self_heal)
         dropped.append("meta.repairs")
+    from acs_brief_check import JUDGED_KEY
+    if isinstance(meta, dict) and JUDGED_KEY in meta:
+        del meta[JUDGED_KEY]            # only ACS writes how the description was read (acs_brief_judge)
+        dropped.append("meta." + JUDGED_KEY)
     if dropped:
         _warn("designer_authority_dropped", error_code=",".join(dropped)[:80])
     return building
@@ -1494,9 +1498,10 @@ def compact_bytes(building):
         raise _refuse("DESIGNER_OUTPUT_INVALID") from None
 
 
-def admit(store, project_id, actor_id, row, building, correct=None):
-    """Save the design as a revision on the head the owner started from. ``correct``: one
-    paid correction of what still blocks it (acs_workspace_service.correction_gate)."""
+def admit(store, project_id, actor_id, row, building, correct=None, judge=None):
+    """Save the design as a revision on the head the owner started from. ``judge``: the AI's
+    own reading of the description against it, and ``correct``: one paid correction of what
+    then blocks it or is missing (acs_workspace_service.judge_gate, correction_gate)."""
     import acs_workspace_service as SERVICE
     command = row.get("resume_command") or {}
     ws = SERVICE.workspace(store, project_id, actor_id)
@@ -1533,8 +1538,8 @@ def admit(store, project_id, actor_id, row, building, correct=None):
         return SERVICE._admit_generated(store, project_id, actor_id, admitted, building, ws, source_receipt=None,
                                         on_progress=None, note=NOTE + SERVICE.adoption_marker(row["id"]),
                                         fresh_defaults=False, gate={},
-                                        **({"correct": correct} if correct is not None
-                                           and command.get("source_id") is None else {}))
+                                        **({"correct": correct, "judge": judge}
+                                           if command.get("source_id") is None else {}))
     except PlanError as exc:
         if exc.code != "STALE_REVISION":
             raise
@@ -1754,7 +1759,7 @@ def not_done_items(row):
     kept = review.get("not_done")
     if isinstance(kept, list) and all(isinstance(r, dict) and isinstance(r.get("label"), str)
                                       and isinstance(r.get("shown"), str) for r in kept):
-        return [{"label": r["label"][:120], "shown": r["shown"][:160], **({"unread": True} if r.get("unread") is True else {})}
+        return [{"label": r["label"][:120], "shown": r["shown"][:160], **{k: True for k in ("unread", "judged") if r.get(k) is True}}
                 for r in kept[:16]]
     stated = command.get("requirements") if isinstance(command.get("requirements"), list) else []
     return BC.not_done(D.requirements_for(None, stated, command["brief"]), brief=command["brief"], drawing=True)

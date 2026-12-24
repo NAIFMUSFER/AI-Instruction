@@ -4555,8 +4555,17 @@ def not_done(rows, model=None, brief="", drawing=False):
     round room is listed with what is drawn of it, and a shape with no room as such.
     With ``brief``, the sizes and areas no row read follow (unread_items)."""
     out = _not_done(rows, model, brief, drawing)
+    missing, judged = _missing_demands(model)
     seen = {plain(r["label"]) for r in out}
+    for item in missing:
+        if plain(item["label"]) not in seen and len(out) < 16:
+            seen.add(plain(item["label"]))
+            out.append(item)
     for item in unread_items(brief, rows) + unread_exclusions(brief, rows):
+        # What no pattern read was still read by the AI, and found in the design or listed above.
+        words = " ".join(plain(item["label"]).split())
+        if any(words in said or said in words for said in judged):
+            continue
         if plain(item["label"]) not in seen and len(out) < 16:
             out.append(item)
     return out
@@ -5759,6 +5768,9 @@ _FLEET_COUNT = re.compile(
     r"(?!\s+(?:الا|عدا|باستثناء|except)))(?!\w)")
 
 
+FLEET_ID = "brief-forklift-count"
+
+
 def _fleet_check(model, brief):
     """Compare explicit warehouse quantities with equipment instances, not
     charging points, drawn lanes or the number of parking spaces."""
@@ -5782,7 +5794,7 @@ def _fleet_check(model, brief):
             breakdown_end = m.end() + tail.end()
     if not counts:
         return None
-    row = {"id": "brief-forklift-count"}
+    row = {"id": FLEET_ID}
     if len(counts) != 1:
         return dict(_note(row, "ورد أكثر من عدد للرافعات. حدّد العدد الإجمالي المطلوب قبل الاعتماد."), severity="error")
     total = 0
@@ -5804,15 +5816,71 @@ def _fleet_check(model, brief):
     return None
 
 
+# ── the AI's own reading of the description (acs_brief_judge) ─────────────────
+# The rows above are read by patterns, which know only the sentences they were written for.
+# A second reading by the AI, of the whole description against the measured design, says
+# which of their findings misunderstood the owner; such a finding is a note, not a block.
+# It is kept in the plan's meta under JUDGED_KEY, which only ACS writes. Read here, not
+# imported: this module also runs alone in the designer's sandbox.
+JUDGED_KEY = "acs_brief_judgement"
+# What such a reading may settle: what a number counts, and whether a thing he named is there.
+# A size, an area, a distance, his land, a «بدون …» and a storey limit stay his own: one press
+# in the review takes the design's value, and no reading takes it for him.
+_READ_METRICS = ("stated_room_count", "stated_units_per_level", "stated_parking_count", "stated_dock_count",
+                 "stated_capacity", "stated_space_present", "stated_entrance_side", "stated_shape", "stated_unsupported")
+_JUDGED_FIELDS = ("metric", "expected", "max", "sides", "bound", "level", "side", "family", "master", "key", "evidence")
+
+
+def judged_key(row, message=None):
+    """What a reading of ``row`` is known by: its own number and words, so the same reading
+    in a later version is the same, and a number the owner changes is judged afresh. None for
+    what no reading settles (_READ_METRICS), and for what he said later himself (an edit, a
+    decision in the review)."""
+    if not isinstance(row, dict) or row.get("source_id", SOURCE_ID) != SOURCE_ID \
+            or row.get("metric") not in _READ_METRICS and row.get("id") != FLEET_ID:
+        return None
+    kept = {k: row[k] for k in _JUDGED_FIELDS if row.get(k) is not None}
+    return json.dumps(kept or {"id": row.get("id"), "said": message}, ensure_ascii=False, sort_keys=True)
+
+
+def misread(model):
+    """{(judged_key, the finding's words): what the owner meant} of the findings the AI's
+    reading found mistaken. The words hold what the design had: when an edit changes that,
+    the finding is no longer the one that was read, and it stands."""
+    meta = model.get("meta") if isinstance(model.get("meta"), dict) else {}
+    kept = meta.get(JUDGED_KEY) if isinstance(meta.get(JUDGED_KEY), dict) else {}
+    return {(m["key"], m.get("said")): str(m.get("why") or "") for m in kept.get("misread") or []
+            if isinstance(m, dict) and isinstance(m.get("key"), str)}
+
+
+def _misread_note(row, message, why):
+    return _note(row, "قال الفحص الآلي: «%s». وقرأ الذكاء الاصطناعي وصفك كاملًا فوجد أن المقصود غير ذلك: %s. "
+                      "تأكد من القراءة." % (message.rstrip(". "), why.rstrip(". ")))
+
+
+def _missing_demands(model):
+    """(what the AI's reading found missing, as rows of not_done; every demand's words)."""
+    meta = model.get("meta") if isinstance(model, dict) and isinstance(model.get("meta"), dict) else {}
+    kept = meta.get(JUDGED_KEY) if isinstance(meta.get(JUDGED_KEY), dict) else {}
+    demands = [d for d in kept.get("demands") or [] if isinstance(d, dict) and isinstance(d.get("words"), str)]
+    return ([{"label": d["words"][:120], "shown": str(d.get("why") or "")[:160], "judged": True} for d in demands
+             if d.get("state") in ("part", "unmet")], [" ".join(plain(d["words"]).split()) for d in demands])
+
+
 def check(model, requirements, brief, absent=True):
     """(blocking, advisory) findings of the brief's rows against ``model``; ``absent``
     False: only the rows given (an owner's decision on one row), not those with_absent adds."""
     rows = rows_for(requirements if isinstance(requirements, list) else [], brief, absent)
     blocking, advisory, used = [], [], set()
+    settled = misread(model)
     if absent:  # a full review, never a decision about a different individual row
         fleet = _fleet_check(model, brief)
         if fleet:
-            blocking.append(fleet)
+            why = settled.get((judged_key({"id": fleet.get("requirement_id")}, fleet["message"]), fleet["message"]))
+            if why is None:
+                blocking.append(fleet)
+            else:
+                advisory.append(_misread_note({"id": fleet.get("requirement_id")}, fleet["message"], why))
     # The most specific room sizes first: the master bedroom before «غرفتا نوم».
     ordered = sorted(rows, key=lambda r: (0 if r.get("master") else 1, rows.index(r)))
     for row in ordered:
@@ -5820,7 +5888,11 @@ def check(model, requirements, brief, absent=True):
             state, message, _ = _measure(model, row, used, brief)
         except (KeyError, TypeError, ValueError, IndexError):
             state, message = "note", "تعذّر على ACS مقارنة %s بالتصميم." % _quote(row)
-        if state == "mismatch" and row.get("metric") == "stated_room_size_m" and isinstance(row.get("proposed"), list):
+        missed = _mismatch(row, message + " صحّح التصميم أو غيّر طلبك قبل الاعتماد.") if state == "mismatch" else None
+        why = settled.get((judged_key(row), missed["message"])) if settled and missed else None
+        if why is not None:
+            advisory.append(_misread_note(row, message, why))
+        elif state == "mismatch" and row.get("metric") == "stated_room_size_m" and isinstance(row.get("proposed"), list):
             # A size the design could not keep, proposed with its reason: approval waits for the owner.
             why = (" السبب: %s." % row["proposed_reason"]) if row.get("proposed_reason") else ""
             also = size_pairs(row.get("proposed_also"))     # its rooms have several sizes: each is said
@@ -5828,7 +5900,7 @@ def check(model, requirements, brief, absent=True):
             blocking.append(_mismatch(row, "مقاس مقترح — %s المقترح %s.%s وافق على المقاس المقترح أو عدّل الغرفة قبل "
                                            "الاعتماد." % (message, offer, why)))
         elif state == "mismatch":
-            blocking.append(_mismatch(row, message + " صحّح التصميم أو غيّر طلبك قبل الاعتماد."))
+            blocking.append(missed)
         elif state == "note":
             finding = _note(row, message)
             # Older imported plans without clearance evidence retain their

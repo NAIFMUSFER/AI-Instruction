@@ -604,7 +604,8 @@ def view(store, project_id, actor_id, revision_id=None):
                    # B6: what ACS did not do from his request, in his words, pinned on the
                    # result card (a shape drawn straight, an element not drawn yet). A shape ACS
                    # draws (stage 4) is listed only where this plan does not have it.
-                   "not_done": BRIEF.not_done(rows, review_model, revision.brief),
+                   # What the AI's own reading found missing has its own card («brief_judgement»).
+                   "not_done": [r for r in BRIEF.not_done(rows, review_model, revision.brief) if not r.get("judged")],
                    # What the review did not check for this building type (B1).
                    "type_scope": report.get("type_scope")})
     from acs_edit_preview import edit_preview
@@ -624,6 +625,11 @@ def view(store, project_id, actor_id, revision_id=None):
     # FB-35: what ACS repaired by itself when this version was made, in plain Arabic.
     import acs_self_heal as SH
     result["repairs"] = SH.view_rows(review_model)
+    # His request item by item, as the AI read it against the design (acs_brief_judge).
+    import acs_brief_judge as JUDGE
+    judged = JUDGE.view(review_model)
+    result["brief_judgement"] = judged and dict(judged, demands=[
+        dict(d, why=owner_words(d["why"], review_model).strip()) for d in judged["demands"]])
     import acs_brief_reader as BRIEF
     result["plot_input"] = BRIEF.plot_input(plot)
     result["brief_program"] = BRIEF.usable(meta.get(BRIEF.META_KEY)) if isinstance(meta, dict) and BRIEF.META_KEY in meta else None
@@ -1538,6 +1544,9 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
             result["building"]["meta"].pop("acs_layout_unmet", None)
             # FB-35: only ACS writes what it repaired (acs_self_heal), never the provider.
             result["building"]["meta"].pop("repairs", None)
+            # Nor what the AI's own reading of the description found (acs_brief_judge).
+            from acs_brief_check import JUDGED_KEY
+            result["building"]["meta"].pop(JUDGED_KEY, None)
         if residential:
             try:
                 before_layout = canonical(_canonical_room_roles(result["building"]))
@@ -1712,13 +1721,64 @@ def _plain_finding(text, model):
     return owner_words(text, model).strip()
 
 
-def correctable(revision, report):
+def word_findings(revision, blocking):
+    """The findings of ``blocking`` that rest on what the word patterns read in the
+    description (acs_brief_check.check): [{"key", "id", "message", "said"}]. ``key`` is None for
+    one the AI's own reading may not settle (acs_brief_check.judged_key): a size, his land, a
+    «بدون …». The storeys and land he confirmed himself are not among them."""
+    import acs_brief_check as BRIEF
+    rows = {r.get("id"): r for r in BRIEF.rows_for(json.loads(revision.requirements_json), revision.brief)}
+    out = []
+    for issue in blocking:
+        rid = issue.get("requirement_id")
+        if issue.get("code") != "REQUIREMENT_MISMATCH" or rid not in rows and rid != BRIEF.FLEET_ID:
+            continue
+        out.append({"key": BRIEF.judged_key(rows.get(rid, {"id": rid}), issue.get("message")), "id": rid,
+                    "said": issue.get("message"), "message": _plain_finding(issue.get("message"), revision.model)})
+    return out
+
+
+def judge_gate(ws, revision, report, blocking, requirements, brief, note, judge, *, again=None):
+    """The AI's own reading of the description against the measured design, kept on the
+    version (acs_brief_judge): a finding that misunderstood the owner stops blocking, and what
+    he asked for and the design misses is named. ``judge(model, findings, again)`` gives the
+    judgement, or None: then nothing changes. ``again``: the judgement this design was
+    corrected on, whose demands are read again. Returns (revision, report, blocking, judgement)."""
+    import acs_brief_judge as JUDGE
+    asked = [f for f in word_findings(revision, blocking) if f["key"]]
+    found = judge(revision.model, asked, again["demands"] if again else ())
+    if found is None:
+        return revision, report, blocking, None
+    if again:
+        found = JUDGE.continued(again, dict(found, misread=(again.get("misread") or []) + found["misread"]))
+    return (*_judged(ws, revision, blocking, JUDGE.stamped(revision.model, found), requirements, brief, note), found)
+
+
+def _judged(ws, revision, blocking, model, requirements, brief, note):
+    """``revision`` with the judgement on ``model``, reviewed again: only its notes may differ."""
+    first = ws.withdraw(revision.id)
+    trial = ws.propose(model, brief=brief, requirements=requirements, expected_head=first.parent_id, note=note)
+    report = ws.review(trial.id)
+    left = blocking_issues(trial.model, report)
+    if not _no_worse(left, blocking):
+        raise PlanError("JUDGEMENT_CHANGES_REVIEW", "لم تُحفظ مراجعة الوصف مع التصميم")
+    return trial, report, left
+
+
+def correctable(revision, report, judgement=None):
     """What stops approval of ``revision`` and moving walls or doors can settle, as the
     review words it, each with its room (acs_design_correct). Left out: what the owner
     settles himself (his program, a size he may take as designed), a stated count the
-    design misses, which would need a room added, and what stands on the land."""
-    out = []
-    for issue in blocking_issues(revision.model, report):
+    design misses, which would need a room added, and what stands on the land. With the AI's
+    ``judgement`` of the description, what he asked for and the design misses is sent too."""
+    import acs_brief_judge as JUDGE
+    blocking = blocking_issues(revision.model, report)
+    out = JUDGE.findings(judgement)
+    if judgement is not None:
+        said = " ".join(f["message"] for f in out)
+        out += [{"code": "REQUIREMENT_MISMATCH", "room_ref": None, "message": f["message"]}
+                for f in word_findings(revision, blocking) if f["message"] not in said]
+    for issue in blocking:
         code = str(issue.get("code") or "")[:80]
         words = str(issue.get("message") or GEOMETRY_MESSAGES.get(code) or "").strip()
         if not words or issue.get("requirement_id") or isinstance(issue.get("accept"), str) \
@@ -1853,16 +1913,21 @@ def review_gate(ws, revision, requirements, brief, note, *, locked=(), repair=Fa
     return revision, report, blocking
 
 
-def correction_gate(ws, revision, report, blocking, requirements, brief, note, correct, *, locked=()):
-    """One paid correction of a new design that still blocks after the free repairs
-    (acs_design_correct). ``correct(model, findings)`` gives the changed plan, or None.
-    It is reviewed like any other and kept only when it blocks on fewer findings and on
-    none it did not, and changes nothing the owner stated (as the free repairs are held to,
-    acs_self_heal._held_reasons); else the design stands. Returns what review_gate returns."""
+def correction_gate(ws, revision, report, blocking, requirements, brief, note, correct, *, locked=(), judge=None):
+    """One paid correction of a new design that still blocks after the free repairs, or
+    misses something its owner asked for (acs_design_correct, acs_brief_judge).
+    ``correct(model, findings)`` gives the changed plan, or None. It is reviewed like any
+    other and kept only when it blocks on nothing the design did not, on fewer findings or
+    with less of his request missing, and changes nothing else the owner stated (as the free
+    repairs are held to, acs_self_heal._held_reasons); else the design stands. With
+    ``judge``, the description is read again on the corrected plan, so a correction that lost
+    something he asked for is not kept. Returns what review_gate returns."""
+    import acs_brief_judge as JUDGE
     import acs_design_correct as CORRECT
     import acs_self_heal as SH
     from acs_plan_bridge import _reject_provider_authority_changes
-    findings = correctable(revision, report)
+    was = JUDGE.of(revision.model) if judge is not None else None
+    findings = correctable(revision, report, was)
     model = correct(revision.model, findings) if findings else None
     if model is None:
         return revision, report, blocking
@@ -1870,7 +1935,12 @@ def correction_gate(ws, revision, report, blocking, requirements, brief, note, c
     try:
         before, stated = revision.model, requirements if isinstance(requirements, list) else []
         _reject_provider_authority_changes(before, model)
-        if SH._held_reasons(before, model, stated, brief, SH._stated_rooms(before, stated, brief))[0]:
+        keep = SH._stated_rooms(before, stated, brief)
+        if was is not None:             # a room whose stated size the design missed may take it now
+            keep -= _missed_rooms(before, stated, brief, blocking)
+        # Compared as the patterns alone read them: a finding the reading settled is not newly
+        # missed because the correction changed the number it tells.
+        if SH._held_reasons(*(JUDGE.unjudged(m) for m in (before, model)), stated, brief, keep)[0]:
             raise PlanError("CORRECTION_CHANGES_REQUEST", "غيّر التصحيح ما ذكره المالك في وصفه")
         model = SH.record(CORRECT.STEP, before, model)
         # The automatic roof follows the rooms it covers, as after a written edit.
@@ -1878,7 +1948,19 @@ def correction_gate(ws, revision, report, blocking, requirements, brief, note, c
         trial = ws.propose(model, brief=brief, requirements=requirements, expected_head=first.parent_id, note=note)
         if _admissible(ws, trial):
             trial, after, left = review_gate(ws, trial, requirements, brief, note, locked=locked, repair=True)
-            if _fewer(left, blocking):
+            now = None
+            if was is not None and _no_worse(_unread(trial, left, was), blocking):
+                trial, after, left, now = judge_gate(ws, trial, after, left, requirements, brief, note, judge, again=was)
+                if now is None:         # not read again: what it was asked to add is not claimed
+                    if CORRECT.rooms_gone(before, trial.model):
+                        raise PlanError("CORRECTION_NOT_READ", "أزال التصحيح غرفة ولم تُقرأ نتيجته")
+                    trial, after, left = _judged(ws, trial, left, JUDGE.stamped(trial.model, JUDGE.unsettled(was), read=False),
+                                                 requirements, brief, note)
+            stated_by = lambda issues: {i["requirement_id"] for i in issues if i.get("requirement_id")}
+            if not stated_by(left) <= stated_by(blocking):
+                raise PlanError("CORRECTION_CHANGES_REQUEST", "خالف التصحيح ما لم يخالفه التصميم من طلب المالك")
+            if now is None and _fewer(left, blocking) or now is not None and _no_worse(left, blocking) \
+                    and not JUDGE.lost(was, now) and (_fewer(left, blocking) or JUDGE.fewer(was, now)):
                 return trial, after, left
     except Exception as exc:        # whatever a correction breaks, the paid design itself is saved
         from acs_logging import LOG
@@ -1887,6 +1969,24 @@ def correction_gate(ws, revision, report, blocking, requirements, brief, note, c
         ws.withdraw(ws.head)
     ws.restore(first)
     return revision, report, blocking
+
+
+def _unread(revision, blocking, judgement):
+    """``blocking`` without the findings ``judgement`` had settled: a correction may change
+    the number such a finding tells, so it is put to the next reading, not counted against it."""
+    known = {m.get("key") for m in judgement.get("misread") or []}
+    settled = {f["id"] for f in word_findings(revision, blocking) if f["key"] and f["key"] in known}
+    return [i for i in blocking if i.get("requirement_id") not in settled]
+
+
+def _missed_rooms(model, requirements, brief, blocking):
+    """(template, room id) of the rooms that do not have the size stated for them; a room
+    that has it keeps it, though another of its kind does not."""
+    import acs_brief_check as BRIEF
+    import acs_room_dimensions as RD
+    missed = {i.get("requirement_id") for i in blocking if i.get("code") == "REQUIREMENT_MISMATCH"}
+    return {(t, r.get("id")) for row, rooms in RD.size_targets(model, RD.size_rows(requirements, brief))
+            if row.get("id") in missed for t, r in rooms if not BRIEF.keeps(BRIEF.clear_room_size(r, model), row)}
 
 
 def unmet_draft(layout, unmet, brief, budget, requirements, rules, floor_program):
@@ -2042,7 +2142,7 @@ def generate_and_save(store, project_id, actor_id, command, *, runner=None, on_p
 
 
 def _admit_generated(store, project_id, actor_id, command, building, ws, *, source_receipt, on_progress, note,
-                     fresh_defaults=True, unchanged=None, gate=None, correct=None):
+                     fresh_defaults=True, unchanged=None, gate=None, correct=None, judge=None):
     """Admit one provider building on top of ``ws.head`` and append it (no provider call).
 
     ``fresh_defaults=False`` keeps an authored building's own stairs and context
@@ -2052,8 +2152,9 @@ def _admit_generated(store, project_id, actor_id, command, building, ws, *, sour
 
     ``gate`` (a dict, FB-15): the revision is reviewed in full and given the free
     repairs before it is saved (review_gate); ``gate["blocking"]`` receives what still
-    stops its approval, in plain Arabic (empty: nothing). ``correct``: one paid
-    correction of what still blocks then (correction_gate)."""
+    stops its approval, in plain Arabic (empty: nothing). ``judge``: the AI's own reading of
+    the description against the design (judge_gate). ``correct``: one paid correction of what
+    then still blocks or is missing (correction_gate)."""
     expected = ws.head
     result = {"building": building}
     # The parent re-derives the plot rules from the validated command: the
@@ -2174,10 +2275,24 @@ def _admit_generated(store, project_id, actor_id, command, building, ws, *, sour
             ws, revision, requirements, command["brief"], note,
             locked=_head.locked_rooms if _head is not None else (), repair=True,
             hold=bool(command.get("source_id")))      # FB-35: his drawing changes only on his yes
-        if correct is not None and blocking:
+        import acs_brief_judge as JUDGE
+        judged = None
+        if judge is not None:
+            first = revision
+            try:
+                revision, report, blocking, judged = judge_gate(ws, revision, report, blocking, requirements,
+                                                                command["brief"], note, judge)
+            except Exception as exc:            # the design itself is sound: it is saved as it is
+                from acs_logging import LOG
+                LOG.warn("design_judgement_refused", cause=type(exc).__name__, error_code=str(getattr(exc, "code", ""))[:80])
+                if ws.head != first.id:
+                    if ws.head != first.parent_id:
+                        ws.withdraw(ws.head)
+                    ws.restore(first)
+        if correct is not None and (blocking or JUDGE.missing(judged)):
             revision, report, blocking = correction_gate(
                 ws, revision, report, blocking, requirements, command["brief"], note, correct,
-                locked=_head.locked_rooms if _head is not None else ())
+                locked=_head.locked_rooms if _head is not None else (), judge=judge)
         every = blocking_list(revision, report, every=True) if blocking else []
         gate["blocking"], gate["total"] = shown_blocking(every), len(every)
         # Only the owner's decisions left (a proposed size he accepts in the review, a room

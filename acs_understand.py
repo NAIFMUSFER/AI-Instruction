@@ -1789,7 +1789,10 @@ def edit_request(building, notes):
                      % (i, n.get("kind", "تعديل"), n.get("layer", "-"),
                         n.get("floor", "-"), n.get("room", "-"), n.get("text", "")))
     import acs_edit_changes as CHANGES
-    shown = CHANGES.named(building)
+    from acs_brief_check import JUDGED_KEY
+    # How the description was read against the plan is ACS's own record, never the reply's.
+    shown = CHANGES.named(dict(building, meta={k: v for k, v in building["meta"].items() if k != JUDGED_KEY})
+                          if isinstance(building.get("meta"), dict) else building)
     prompt = (
         "هذا نموذج Building JSON محفوظ. نفّذ طلبات التعديل التالية من المهندس بدقّة، "
         "و**أعِد ما يتغيّر فقط، لا النموذج كاملًا**، في كائن JSON واحد بلا شرح:\n"
@@ -1900,6 +1903,10 @@ def edited(building, inherited, shown, raw):
     if reply_levels == building.get("levels"):
         out["levels"] = reply_levels
     out.setdefault("meta", {}).setdefault("type", bt)
+    from acs_brief_check import JUDGED_KEY
+    out["meta"].pop(JUDGED_KEY, None)
+    if JUDGED_KEY in (building.get("meta") or {}):
+        out["meta"][JUDGED_KEY] = building["meta"][JUDGED_KEY]
 
     issues, stats = V.validate_building(out)
     print("[ACS-EDIT] بعد التعديل: %d مخالفة · %s" % (len(issues), stats))
