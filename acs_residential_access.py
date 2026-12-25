@@ -1090,6 +1090,11 @@ def street_index(levels):
     found=[l.get('index',0) for l in levels if isinstance(l,dict) and type(l.get('index',0)) is int]
     return min([i for i in found if i>=0] or found,default=0)
 
+def street_level(levels):
+    """The storey street_index names among ``levels`` (the occupied ones), or None."""
+    at=street_index(levels)
+    return next((l for l in levels if isinstance(l,dict) and l.get('index',0)==at),None)
+
 def _unreached(building):
     """Rooms of one building not reached through its doors: on the storey entered from
     the street from any outside door or open-air space, on the others from their stairs
@@ -1421,7 +1426,7 @@ def entry_findings(building, transcription=False):
                       key=lambda l: l['index'])
     if not occupied:
         return []
-    ground = next((l for l in occupied if l['index'] == 0), occupied[0])
+    ground = street_level(occupied)
     out, seen = [], set()
     for level in occupied:
         template = level['template']

@@ -222,7 +222,7 @@ def check(building, options=None):
     out += C.core_findings(building)
     res_floors = [i for t, i, _ in storeys
                   if any(C.role(r) in RESIDENTIAL_ROLES and r.get('unit_id') for r in C.rooms_of(building, t))]
-    upper_use = [i for t, i, _ in storeys if i > 0 and any(
+    upper_use = [i for t, i, _ in storeys if i > 0 and t != C.ground_template(building) and any(
         C.role(r) not in C.CIRCULATION_ROLES | C.CORE_ROLES for r in C.rooms_of(building, t))]
     for t, i, room in sales:
         rooms = C.rooms_of(building, t)
@@ -238,7 +238,7 @@ def check(building, options=None):
                 'المحلات في الأدوار السفلية فقط والسكن فوقها.', 'saudi_guide', 'MOMAH_RES_COMM', template=t,
                 room=room, fix='move shops to the ground storey, below every apartment'))
     if upper_use and storeys:
-        ground = storeys[0][0]
+        ground = C.ground_template(building)
         rooms = C.rooms_of(building, ground)
         links = C.graph(rooms)
         lobbies = [k for k, r in enumerate(rooms) if C.role(r) in ('residential_lobby', 'lobby')

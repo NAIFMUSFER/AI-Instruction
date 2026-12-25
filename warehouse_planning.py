@@ -128,11 +128,12 @@ def measured(model):
 
 
 def ground_template(model):
-    """Template of the lowest occupied level, or None."""
+    """Template of the storey entered from the street, or None."""
+    from acs_residential_access import street_level
     levels = [lv for lv in model.get('levels') or []
               if isinstance(lv, dict) and lv.get('kind') != 'roof' and type(lv.get('index')) is int
               and isinstance(lv.get('template'), str) and lv['template'] in (model.get('floors') or {})]
-    return min(levels, key=lambda lv: lv['index'])['template'] if levels else None
+    return (street_level(levels) or {}).get('template')
 
 
 def _rooms(model, template):

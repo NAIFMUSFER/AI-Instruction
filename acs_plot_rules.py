@@ -965,7 +965,7 @@ def prompt_text(rules, ground_template=None, typical_template=None):
 
 
 def opening_context(rules, building):
-    levels = _occupied(building)
+    levels = _from_street(building)
     ground = levels[0]['template'] if levels else None
     return {'land': rules['land'], 'streets': rules['streets'], 'envelope': rules['envelope'],
             'setbacks_m': rules['setbacks_m'], 'window_min_m': rules['window_min_m'],
@@ -1028,9 +1028,9 @@ def _column_lines(span, side=PILOTIS_COLUMN_M, most=PILOTIS_SPAN_M):
 
 def with_pilotis_columns(building):
     """``building`` with concept columns (room objects, kind column) in each wall-less
-    parking hall of the lowest storey that a storey stands over, and the assumption stated.
+    parking hall of the street storey that a storey stands over, and the assumption stated.
     A hall that already has columns keeps them. Deterministic; no provider call."""
-    levels = _occupied(building)
+    levels = _from_street(building)
     if len(levels) < 2:
         return building
     ground, upper = levels[0]['template'], levels[1]['template']
@@ -1067,6 +1067,20 @@ def _occupied(building):
     levels = [l for l in (building.get('levels') or []) if isinstance(l, dict) and l.get('kind') != 'roof'
               and isinstance(l.get('template'), str) and l['template'] in (building.get('floors') or {})]
     return sorted(levels, key=lambda l: l['index'] if type(l.get('index')) is int else 0)
+
+
+def _index(level):
+    return level['index'] if type(level.get('index')) is int else 0
+
+
+def _from_street(building):
+    """The occupied storeys from the one entered from the street up (acs_residential_access.
+    street_index): a basement under it is no ground floor. Until 25 Dec 2026 the lowest storey
+    was, so over a basement the real ground floor's street door was a door onto the air."""
+    from acs_residential_access import street_index
+    levels = _occupied(building)
+    street = street_index(levels)
+    return [l for l in levels if _index(l) >= street]
 
 
 def _rooms(building, template):
@@ -1285,18 +1299,18 @@ def _groups(building, part='all'):
     """Occupied storeys grouped by identical room layout: [(template, [indices])].
 
     Stair variants copy their source floor, so identical storeys are reported
-    once. ``part`` is 'all', 'ground' (lowest occupied storey) or 'upper'."""
-    levels = _occupied(building)
+    once. ``part`` is 'all', 'ground' (the storey entered from the street) or 'upper'
+    (the storeys above it); a basement is in 'all' alone."""
+    levels = _from_street(building)
     if not levels:
         return []
-    ground = levels[0]['index']
+    ground = _index(levels[0])
+    levels = {'all': _occupied(building), 'ground': levels[:1], 'upper': levels[1:]}[part]
     groups = {}
     for level in levels:
-        is_ground = level['index'] == ground
-        if (part == 'ground' and not is_ground) or (part == 'upper' and is_ground):
-            continue
-        key = (is_ground, _signature(_rooms(building, level['template'])))
-        groups.setdefault(key, (level['template'], []))[1].append(level['index'])
+        at = _index(level)
+        key = ((at > ground) - (at < ground), _signature(_rooms(building, level['template'])))
+        groups.setdefault(key, (level['template'], []))[1].append(at)
     return list(groups.values())
 
 
@@ -1411,7 +1425,7 @@ def _openings(building, rules, blocking, advisory, only=None):
 
 
 def _upper_doors(building, blocking, advisory):
-    levels = _occupied(building)
+    levels = _from_street(building)
     if len(levels) < 2:
         return
     def under(index):
@@ -1486,7 +1500,7 @@ def _front_row(building, rules):
     park = rules['parking']
     if park.get('placement') != 'front_setback' or not park.get('required'):
         return [], None
-    levels = _occupied(building)
+    levels = _from_street(building)
     if not levels:
         return [], None
     W, D = rules['land']['w'], rules['land']['d']
@@ -1532,7 +1546,7 @@ def parking_capacity(building, rules):
     if park.get('placement') == 'front_setback':
         return len(stalls(building, rules))
     if park.get('placement') == 'pilotis':
-        levels = _occupied(building)
+        levels = _from_street(building)
         area = sum(r['rect'][2] * r['rect'][3] for r in _rooms(building, levels[0]['template'])
                    if r.get('role') == 'parking') if levels else 0
         return int(math.floor(area / PILOTIS_M2_PER_STALL + 1e-9))
@@ -1561,11 +1575,11 @@ def _zoning(building, rules, blocking, advisory):
     target = blocking if hard else advisory
     severity = 'error' if hard else 'advisory'
     single = rules.get('dwelling') == VILLA
-    levels = _occupied(building)
+    street = [_index(l) for l in _from_street(building)[:1]]
     for template, indices in _groups(building, 'ground' if single else 'all'):
         where = _where(indices)
         rooms = _rooms(building, template)
-        entries = _entries(rooms, single, at_ground=bool(levels) and levels[0]['index'] in indices)
+        entries = _entries(rooms, single, at_ground=bool(set(street) & set(indices)))
         for unit in dict.fromkeys(e[0] for e in entries):
             doors = [(room, c) for u, room, c, _ in entries if u == unit]
             own = rooms if single else [r for r in rooms if r.get('unit_id') == unit]
@@ -1714,7 +1728,8 @@ def check(building, rules):
     # under a ratio the user gave for the ground) is held to the ground ratio, and its
     # finding says that this is an assumption.
     sized = [(sum(_covered(r, rooms) for rooms in [_rooms(building, l['template'])] for r in rooms), l) for l in levels]
-    ground = next((s for s in sized if s[1].get('index') == 0), sized[0] if sized else None)
+    street = _from_street(building)[:1]
+    ground = next((s for s in sized if any(s[1] is l for l in street)), None)
     over = []
     for footprint, level in sized:
         ratio, ref = coverage_limit(rules, 0 if ground is not None and level is ground[1] else level.get('index'))
@@ -1754,8 +1769,8 @@ def check(building, rules):
     if _num(frontage) and villa_units_frontage_note(frontage):
         advisory.append({'code': 'PLOT_VILLA_UNITS_FRONTAGE', 'severity': 'advisory',
                          'message': villa_units_frontage_note(frontage)})
-    if levels and rules.get('dwelling') in (APARTMENTS, VILLA_UNITS):
-        ground_rooms = _rooms(building, levels[0]['template'])
+    if street and rules.get('dwelling') in (APARTMENTS, VILLA_UNITS):
+        ground_rooms = _rooms(building, street[0]['template'])
         door_sides = {d.get('edge') for r in ground_rooms if not r.get('unit_id') and r.get('role') in ('entrance', 'lobby')
                       for d in r.get('doors') or [] if isinstance(d, dict) and d.get('edge') in _OUT
                       and _across(ground_rooms, r, d)[0] is None}
@@ -1947,11 +1962,10 @@ def back_yard_note(building, brief):
     one street). Nothing when the plan cannot tell where the back is."""
     if not isinstance(building, dict) or not back_yard_requested(brief):
         return []
-    levels = _occupied(building)
+    levels = _from_street(building)
     if not levels:
         return []
-    ground = next((l for l in levels if l.get('index') == 0), levels[0])
-    floor = _rooms(building, ground['template'])
+    floor = _rooms(building, levels[0]['template'])
     yard_rooms = [r for r in floor if _yard_like(r)]
     rooms = [r for r in floor if not _yard_like(r)]
     site = building.get('site') if isinstance(building.get('site'), dict) else {}

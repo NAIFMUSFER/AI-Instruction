@@ -22,6 +22,8 @@ import contextvars
 import math
 from collections import defaultdict
 
+from acs_storey_names import floor_name
+
 EPS = 1e-4
 SHARED_EDGE_MIN_M = 0.6        # same as acs_validate.SHARED_EDGE_MIN: a wall, not a corner touch
 FT = 0.3048                    # metres per foot
@@ -320,6 +322,12 @@ def storeys(building):
     return [(t, first[t], count[t]) for t in first]
 
 
+def ground_template(building):
+    """The layout of the storey entered from the street, or None: never a basement's."""
+    from acs_residential_access import street_level
+    return (street_level(occupied_levels(building)) or {}).get('template')
+
+
 def template_indices(building):
     """{template: [every occupied level index that uses it]}."""
     out = defaultdict(list)
@@ -332,12 +340,6 @@ def rooms_of(building, template):
     floor = (building.get('floors') or {}).get(template)
     rooms = floor.get('rooms') if isinstance(floor, dict) else None
     return [r for r in rooms or [] if isinstance(r, dict) and valid_rect(r)]
-
-
-def floor_name(index):
-    names = {0: 'الدور الأرضي', 1: 'الدور الأول', 2: 'الدور الثاني', 3: 'الدور الثالث',
-             4: 'الدور الرابع', 5: 'الدور الخامس'}
-    return names.get(index, 'الدور ' + str(index))
 
 
 def label(template, room):
@@ -541,12 +543,13 @@ def egress_findings(building, loads, limits, options=None):
     out = []
     tops = {t: max(ix) for t, ix in template_indices(building).items()}
     ground_roles = limits.get('ground_exit_roles', ENTRANCE_ROLES)
+    street = ground_template(building)
     for template, index, _ in storeys(building):
         rooms = rooms_of(building, template)
         if not rooms:
             continue
         load = occupant_load(rooms, loads)
-        at_ground = index == 0
+        at_ground = template == street
         # A template repeated over several storeys is judged at its highest one.
         need = (limits['exits'](rooms, load, tops[template]) if 'exits' in limits
                 else required_exits(load, tops[template], limits['single_exit']))

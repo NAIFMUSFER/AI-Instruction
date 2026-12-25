@@ -318,11 +318,17 @@ def _unsupported(levels, floors, tmpl_rects):
     """Check (3): rooms resting on less than half their area, storey by storey.
 
     Yields (upper, rid, ratio, lower). Silent when the storey below covers under
-    60% of the storey above: a partial model, not a finding."""
+    60% of the storey above: a partial model, not a finding. The storey entered from
+    the street stands on the ground, whatever basement is dug under part of it
+    (audit 25 Dec 2026: every room beside a small cellar was «معلّق»)."""
+    from acs_residential_access import street_index
     ordered = [lv for lv in sorted(
         (lv for lv in levels if lv.get("template") in floors),
         key=lambda lv: (lv.get("index") if _finite(lv.get("index")) else 0))]
+    street = street_index(ordered)
     for i in range(1, len(ordered)):
+        if _finite(ordered[i].get("index")) and ordered[i]["index"] <= street:
+            continue
         upper = ordered[i].get("template")
         lower = ordered[i - 1].get("template")
         below = tmpl_rects.get(lower, [])
