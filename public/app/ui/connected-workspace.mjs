@@ -21,6 +21,7 @@ import {attachVoiceInput} from './voice-input.mjs';
 import {findingsLine,metricNames,unavailableReasons} from './review-words.mjs';
 import {typeScope} from './type-scope.mjs';
 import {NOT_DONE_LEAD,fillNotDone,notDoneLead,notDoneRows} from './not-done.mjs';
+import {linkedAccountLine} from './link-account.mjs';
 import {createReferenceConsent} from './reference-consent.mjs';
 import {memberStudio,studioDrafts,fitoutText} from './member-studio.mjs';
 import {fillAssumptions,syncMore} from './assumption-notes.mjs';
@@ -3132,13 +3133,6 @@ function openFailed(){
   const again=$('cwRetryOpen');again.hidden=false;again.onclick=()=>{again.hidden=true;start();};
   hideToast(false);status('تعذّر فتح مشروعك الآن، ونسخك المحفوظة كما هي. '+$('cwStatus').textContent+' اضغط «أعد فتح المشروع».',true,{toast:false});
 }
-// A link opened this account (a confirmation message): say which one, and only while it is
-// the account open here. The mark is its id (engine-guard.js LINK_KEY).
-function sayLinkedAccount(){
-  let linked=null;try{linked=sessionStorage.getItem('acs_link_account');sessionStorage.removeItem('acs_link_account');}catch(e){}
-  const account=window.ACS.authSession?.user;
-  if(linked&&linked===account?.id)status('دخلت من الرابط بحساب \u2068'+(account.email||'بلا بريد')+'\u2069. '+$('cwStatus').textContent,false,{toast:true});
-}
 async function start(){
   if(starting||!window.ACS?.projectId||!window.ACS?.authSession)return;
   starting=true;projectId=window.ACS.projectId;const offerGuest=bindGuestBrief(projectId);mount();root.classList.add('cw-loading');root.hidden=false;document.body.classList.add('acs-connected');
@@ -3164,7 +3158,7 @@ async function start(){
     // on a phone said the same failure three times. The card says it; the line points to it.
     else if(lastFailure){hideToast(false);status('فتحنا مشروعك. '+FAILED_WHAT[lastFailure.kind]+' في آخر محاولة؛ السبب والخطوة التالية في البطاقة أدناه.',true,{toast:false});}
     else status(state?.head?'مشروعك جاهز.':'مشروعك جاهز. ابدأ بوصف مبناك.');
-    sayLinkedAccount();}
+    const linked=linkedAccountLine(window.ACS.authSession?.user,$('cwStatus').textContent);if(linked)status(linked,false,{toast:true});}
   catch(e){safeError(e);fillBrief(null);openFailed();}
   finally{root.classList.remove('cw-loading');starting=false;try{history.replaceState({...(history.state||{}),acsStep:activeStep},'');}catch(e){}}
   try{await planUpload.restore();}catch(e){safeError(e);}
