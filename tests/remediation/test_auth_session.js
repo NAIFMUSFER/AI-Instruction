@@ -406,6 +406,17 @@ async function test(name,fn){await fn();passed++;console.log('PASS '+name);}
     assert.equal(h.auth.loadSession().user.id,'user-a',why);assert.equal(JSON.parse(h.map.get(PROJECT)).id,'project-a',why);
     assert.equal(h.entered.length,0,why);
   };
+  // The workspace's own words for the account a link opened (connected-workspace.mjs), run on
+  // the same tab after the entry.
+  const PAGE=fs.readFileSync('public/app/ui/connected-workspace.mjs','utf8'), at=PAGE.indexOf('function sayLinkedAccount(){');
+  assert.ok(at>0,'the workspace sentence is found');
+  const workspaceSays=h=>{
+    let said='مشروعك جاهز.';
+    h.ctx.window.ACS.authSession=h.entered.at(-1).session;
+    vm.runInNewContext(PAGE.slice(at,PAGE.indexOf('\n}\n',at)+2)+';sayLinkedAccount();',
+      {window:h.ctx.window,sessionStorage:h.ctx.sessionStorage,$:()=>({textContent:said}),status:text=>{said=text;}});
+    return said;
+  };
   await test('a broken or spent link changes nothing for a signed-in member, and says whose account is open',async()=>{
     for(const [hash,answer] of [['#error=access_denied&error_description=private',()=>{throw Error('no network');}],['#error=1',()=>{throw Error('no network');}],
       ['#access_token=x&refresh_token=x&refresh_token=y',()=>{throw Error('no network');}],['#type=signup&refresh_token=spent',()=>problem('refresh_token_already_used',400)]]){
@@ -458,7 +469,41 @@ async function test(name,fn){await fn();passed++;console.log('PASS '+name);}
   });
   await test('a link opened with nobody signed in opens its account, and leaves its name for the workspace to say',async()=>{
     const h=harness(backend(()=>response(other())),null,'acs.example.test','#access_token=x&refresh_token=sent&type=signup');h.init();await settle();
-    assert.equal(h.entered[0].session.user.id,'user-b');assert.match(h.tab.get('acs_link_account'),/sender@example\.test/);
+    assert.equal(h.entered[0].session.user.id,'user-b');
+    assert.match(workspaceSays(h),/^دخلت من الرابط بحساب .*sender@example\.test.*مشروعك جاهز\.$/);
+    assert.equal(workspaceSays(h),'مشروعك جاهز.','said once');
+  });
+  await test('an account entered by its password is never called the one the link opened',async()=>{
+    // The link's account opened, its project did not (no name yet, or a busy server), and the
+    // person signed in with his own account instead.
+    for(const answer of [()=>problem('PROJECT_NAME_REQUIRED',400),()=>problem('STORE_UNAVAILABLE',503)]){
+      let first=true;
+      const h=harness(path=>path.endsWith('refresh')?response(other()):path.endsWith('signin')?response(session()):
+        first?(first=false,answer()):response({project:{id:'opened',name:'opened'}}),null,'acs.example.test','#access_token=x&refresh_token=sent&type=signup');
+      h.init();await settle();await settle();assert.equal(h.entered.length,0);
+      h.el('lgSignup').emit('click');await settle();
+      h.el('lgEmail').value='a@example.test';h.el('lgPassword').value='12345678';h.el('acsAuthForm').emit('submit');await settle();await settle();
+      assert.equal(h.entered.at(-1).session.user.id,'user-a');
+      assert.equal(workspaceSays(h),'مشروعك جاهز.');
+    }
+    // Another tab signed in with another account meanwhile: this tab opens that one, unnamed.
+    let first=true;
+    const h=harness(path=>path.endsWith('refresh')?response(other()):first?(first=false,problem('STORE_UNAVAILABLE',503)):response({project:{id:'opened',name:'opened'}}),
+      null,'acs.example.test','#access_token=x&refresh_token=sent&type=signup');
+    h.init();await settle();await settle();
+    h.map.set(KEY,JSON.stringify(session()));h.listeners.storage({key:KEY});
+    h.el('acsAuthForm').emit('submit');await settle();await settle();
+    assert.equal(h.entered.at(-1).session.user.id,'user-a');assert.equal(workspaceSays(h),'مشروعك جاهز.');
+  });
+  await test('a return from Google that does not complete leaves the member signed in, with his account named and a way on',async()=>{
+    for(const search of ['?error=access_denied','?code=11111111-1111-4111-8111-111111111111']){
+      const h=holding(backend(()=>{throw Error('no refresh');}),'',{search});h.init();await settle();
+      kept(h,search);
+      assert.match(h.el('acsAuthStatus').textContent,/لم يتغير شيء: أنت داخل بحساب .*a@example\.test/,search);
+      assert.equal(h.el('lgGo').textContent,'المتابعة بحسابي',search);
+      h.el('acsAuthForm').emit('submit');await settle();
+      assert.equal(h.entered[0].session.user.id,'user-a',search);
+    }
   });
   await test('partial and ambiguous email links are stripped before offering a new request',async()=>{
     for(const fragment of ['#access_token=fixture&type=recovery','#refresh_token=x&refresh_token=y']){

@@ -7,6 +7,8 @@
   "use strict";
   var SESSION_KEY="acs_supabase_session_v1", PROJECT_KEY="acs_project_v1", RECOVERY_KEY="acs_password_recovery_v1";
   var GOOGLE_KEY="acs_google_pkce_v1", GOOGLE_MAX_AGE=10*60*1000, googleNavigation=false;
+  // The account a link opened (its id), until the workspace has said so (connected-workspace.mjs).
+  var LINK_KEY="acs_link_account";
   var memorySession=null, refreshFlight=null, sessionEpoch=0, busy=false, mode="signin", emailExpanded=false;
   var onEntry=null, restoredSession=null, recoveryUserId=null, linkAccount=null;
   var callbackHash=typeof location.hash==="string"?new URLSearchParams(location.hash.slice(1)):null;
@@ -288,6 +290,7 @@
     forgetGoogle();
     closePrivateProject();
     forgetProject();try{localStorage.removeItem(SESSION_KEY);localStorage.removeItem(RECOVERY_KEY);localStorage.removeItem("acs_user");}catch(e){}
+    try{sessionStorage.removeItem(LINK_KEY);}catch(e){}
   }
   // minSeconds: how long the token must still last (at least a minute). A
   // workspace job runs with the token it starts with, so a start asks for one
@@ -409,12 +412,12 @@
     if(!incoming)return false;
     callbackHash=null;clearPassword();setMode("signin");
     var current=loadSession(), age=pending&&Date.now()-Number(pending.created_at);
-    if(incoming.failed){setStatus("لم يكتمل الدخول باستخدام Google. يمكنك المحاولة مرة أخرى.",true,false,true);return true;}
+    if(incoming.failed)return googleRefused("لم يكتمل الدخول باستخدام Google."," يمكنك المحاولة مرة أخرى.");
     if(!pending||!Number.isFinite(age)||age<0||age>GOOGLE_MAX_AGE||
       typeof pending.verifier!=="string"||!/^[a-f0-9]{64}$/.test(pending.verifier)||
       pending.redirect_to!==location.origin+location.pathname||pending.user_id!==(current?current.user.id:null)||
       typeof incoming.code!=="string"||!/^[a-f0-9-]{36}$/i.test(incoming.code)){
-      setStatus("انتهت محاولة الدخول أو فُتحت في تبويب آخر. أعد المحاولة باستخدام Google.",true,false,true);return true;
+      return googleRefused("انتهت محاولة الدخول أو فُتحت في تبويب آخر."," أعد المحاولة باستخدام Google.");
     }
     setBusy(true);setStatus("جارٍ إكمال الدخول باستخدام Google…",false);
     var epoch=++sessionEpoch;
@@ -556,6 +559,11 @@
     if(!held){emailSignin(why+" استخدم أحدث رابط أو اطلب رسالة جديدة.",true);return;}
     setMode("link");emailNotice(why+" لم يتغير شيء: أنت داخل بحساب "+emailOf(held)+".",true);
   }
+  function googleRefused(why,next){
+    if(loadSession())linkRefused(why);
+    else setStatus(why+next,true,false,true);
+    return true;
+  }
   function linkUnfinished(e){
     if(loadSession())setMode("resume");
     showAuthError(e,"تعذّر إكمال الطلب.");
@@ -569,7 +577,7 @@
       try{localStorage.setItem(RECOVERY_KEY,s.user.id);}catch(e){}
       startRecovery(s,"تم التحقق. اختر كلمة مرور جديدة لحساب "+emailOf(s)+".");return;
     }
-    try{sessionStorage.setItem("acs_link_account",emailOf(s));}catch(e){}
+    try{sessionStorage.setItem(LINK_KEY,s.user.id);}catch(e){}
     setBusy(true);setStatus("جارٍ فتح المشروع…",false);
     try{await finishSession(s,"");}catch(e){linkUnfinished(e);}finally{setBusy(false);}
   }
