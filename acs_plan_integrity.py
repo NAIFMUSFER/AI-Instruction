@@ -40,7 +40,7 @@ from functools import lru_cache
 import acs_room_shape as RS
 
 VOID_MIN_M2 = 1.0         # stated tolerance: a smaller uncovered piece is drawing slack
-VOID_MIN_WIDTH_M = 0.5    # a strip narrower than this is a wall, a chase or drawing slack, not floor
+VOID_MIN_WIDTH_M = 0.5    # (acs_residential_access.PASSAGE_MIN_M) a strip narrower than this is a wall, a chase or drawing slack, not floor
 SLOT_DEPTH_RATIO = 2.0    # an empty strip whose opening to the outside is narrower than
                           # half its depth is inside the building, not a facade recess
 OPENING_TOL_M = 0.05      # acs_validate's tolerance for an opening at its wall's end
@@ -53,7 +53,6 @@ GAP_CODE = 'EDIT_LEFT_GAP'
 DOOR_CODE = 'EDIT_VEHICLE_DOOR_NARROWED'
 REFUSED_CODE = 'ROOM_EDIT_REFUSED'
 DOOR_GAP_CODE = 'DOOR_OPENS_ONTO_GAP'
-DOOR_GAP_MIN_M = 0.1      # nearer than this, the door reaches the room beyond (drawing slack)
 
 # Warehouse spaces forklifts and pallet trucks drive through. A door that was a
 # vehicle door by its width counts whatever its rooms are called.
@@ -540,9 +539,10 @@ def edit_findings(parent, model):
 
 def _door_gap(rooms, room, door, declared):
     """(room beyond, gap in metres) when ``door`` opens onto a strip too narrow to
-    be floor (``DOOR_GAP_MIN_M`` to ``VOID_MIN_WIDTH_M``) between its room and
-    another, else None. A door that reaches a room, a site surface or nothing
-    within that width (the outside) is not this."""
+    be floor (``VOID_MIN_WIDTH_M``) between its room and another, else None. Two walls
+    nearer than acs_residential_access.WALL_GAP_M are one wall. A door that reaches a room,
+    a site surface or nothing within that width (the outside) is not this."""
+    from acs_residential_access import WALL_GAP_M
     r = _rect(room['rect'])
     off = door.get('offset')
     if r is None or not _num(off) or door.get('edge') not in _OUT or _across(rooms, room, door) is not None:
@@ -566,9 +566,17 @@ def _door_gap(rooms, room, door, declared):
             if not o[1] + EPS < pz < o[1] + o[3] - EPS:
                 continue
             gap = o[0] - px if dx > 0 else px - (o[0] + o[2])
-        if DOOR_GAP_MIN_M - EPS <= gap < VOID_MIN_WIDTH_M - EPS and (best is None or gap < best[1]):
+        if WALL_GAP_M - EPS <= gap < VOID_MIN_WIDTH_M - EPS and (best is None or gap < best[1]):
             best = (other, gap)
     return best
+
+
+def _over_nothing(model, indices, room, door):
+    """The storeys of ``indices`` above the street's with no roof under the strip before ``door``."""
+    from acs_plot_rules import _roofs_under, _stands_on
+    from acs_residential_access import street_index
+    street = street_index(_levels(model))
+    return [i for i in indices if i > street and not _stands_on(_roofs_under(model, i), room, door)]
 
 
 _PASSAGE_ROLES = frozenset({'corridor', 'hall', 'hallway', 'lobby', 'entrance', 'entry', 'foyer', 'landing',
@@ -595,15 +603,18 @@ def door_gaps(model):
         order = sorted(range(len(rooms)), key=lambda k: _role(rooms[k]) in _PASSAGE_ROLES)
         for k in order:
             room = rooms[k]
-            if k in airy:
-                continue
             for door in room.get('doors') or []:
                 if not isinstance(door, dict):
                     continue
                 found = _door_gap(rooms, room, door, declared)
-                if found is None or any(r is found[0] for i, r in enumerate(rooms) if i in airy):
+                if found is None:
                     continue
                 other, gap = found
+                outside = [r for i, r in enumerate(rooms) if i in airy and (r is room or r is other)]
+                # On the ground he steps across it to the garden, and upstairs over the roof below.
+                where = indices if not outside else _over_nothing(model, indices, room, door)
+                if len(outside) == 2 or not where:
+                    continue
                 x, z, w, d = _rect(room['rect'])
                 along = x + door['offset'] if door['edge'] in ('N', 'S') else z + door['offset']
                 key = (tuple(sorted([id(room), id(other)])), door['edge'] in ('N', 'S'), round(along, 1))
@@ -613,7 +624,7 @@ def door_gaps(model):
                 out.append({'code': DOOR_GAP_CODE, 'severity': 'error', 'room_ref': [template, room.get('id')],
                             'message': '[' + template + '/' + str(room.get('id')) + '] باب «' + _name(room)
                             + '» في جداره ' + _SIDE_AR[door['edge']] + ' يفتح على فجوة عرضها ' + _fmt(gap)
-                            + ' م بينها وبين «' + _name(other) + '»' + _where(indices) + '، فلا يُدخل منه إلى «'
+                            + ' م بينها وبين «' + _name(other) + '»' + _where(where) + '، فلا يُدخل منه إلى «'
                             + _name(other) + '». ألصق الغرفتين بجدار واحد، أو انقل الباب إلى جدار يلاصق غرفة '
                             'أو الخارج.', 'gap_m': round(gap, 3)})
                 if len(out) >= 16:

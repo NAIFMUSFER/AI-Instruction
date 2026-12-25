@@ -63,10 +63,13 @@ def stair_core_model():
     building = model()
     building.update(floor_height=3.2, wall_h=3.0)
     building['meta']['assumptions'] = ['Synthetic core dimensions; conceptual review only.']
+    for room in building['floors']['ground']['rooms']:
+        room['walls'] = []      # open floor to the stair, not a hall whose outline the sheets wall in
     building['floors']['ground']['rooms'].append({
         'id': 'stair-core', 'name': 'الدرج', 'role': 'stairs', 'core_id': 'vertical-core',
         # 5 x 5 m: the comfortable default stair (2.1 x 4.7 m) fits it (review 2026-12-01 #6).
-        'rect': [0, 10, 5, 5], 'walls': ['N', 'S', 'E', 'W'],
+        # Against room A, whose door meets its own: upstairs a gap there would be a fall.
+        'rect': [0, 8, 5, 5], 'walls': ['N', 'S', 'E', 'W'],
         'doors': [{'id': 'stair-entry', 'edge': 'N', 'offset': 2, 'width': 1, 'height': 2.2}],
         'windows': [], 'points': [{'id': 'stair-light', 'type': 'light', 'x': 2, 'z': 2}],
     })

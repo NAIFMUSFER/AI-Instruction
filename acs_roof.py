@@ -21,7 +21,7 @@ import copy
 import hashlib
 import math
 
-from acs_geometry_contract import open_air
+from acs_geometry_contract import LEDGE_M, LEVEL_JOIN_M as ROOF_JOIN_M, open_air
 
 EDGES = ("N", "S", "W", "E")
 ROOF_ROOM_PREFIX = "roof_"
@@ -29,16 +29,15 @@ DEFAULT_PARAPET_H = 0.9
 _EPS = 1e-6
 # Launch round 4 (L3-16): «إطلاق2-مستودع» listed three roof storeys, two of them 5 cm apart
 # (+7.15 m over its cold room's walls, +7.20 m over the office). Roof heights less than
-# ROOF_JOIN_M apart are one roof surface with a small step, so one roof storey.
-ROOF_JOIN_M = 0.3
+# ROOF_JOIN_M (acs_geometry_contract) apart are one roof surface with a small step, so one
+# roof storey.
 # A room of the top storey has a roof of its own where its walls end this far below the highest.
 ROOF_STEP_M = 1.5
 LOW_ROOM_M = 2.1
 # An uncovered strip narrower than this is the wall's own thickness, not a roof.
 ROOF_PIECE_M = 0.15
-# One narrower than this on its own is a ledge along the wall of the storey above: a slab
+# One narrower than LEDGE_M on its own is a ledge along the wall of the storey above: a slab
 # with no parapet, which would stand in front of that storey's windows.
-LEDGE_M = 0.6
 # Live 2026-12-07: a court or light well inside the building (acs_validate.COURT_ROLES) is
 # open to the sky, so no roof deck covers it; the decks around it carry the parapet on
 # their edges over it. Twin of roof.mjs COURT_ROLES.

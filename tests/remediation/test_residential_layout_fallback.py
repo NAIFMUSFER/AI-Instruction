@@ -101,7 +101,7 @@ class LayoutFallback(unittest.TestCase):
         self.assertEqual(call.call_count,1);self.assertEqual(out['provider_calls'],4)
         self.assertEqual(detail_issues(out['building']),[])
         last=next(e['checkpoint'] for e in reversed(events) if e.get('checkpoint'))
-        self.assertEqual(last['kind'],'details');self.assertEqual(len(last['done']),2)
+        self.assertEqual(last['kind'],'details');self.assertEqual(len(last['done']),4)   # two groups of each storey
         with patch.object(U,'call_llm') as call:
             resumed=S.generate_plan_candidate(brief,rows,'A',6,last,used_calls=4)
         call.assert_not_called();self.assertEqual(resumed['provider_calls'],4)

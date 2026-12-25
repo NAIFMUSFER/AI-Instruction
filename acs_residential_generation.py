@@ -2745,41 +2745,24 @@ def _void_doors(building, plot, dwelling):
     Live (job 1a4ee46b): an upper living room came back with its door to the kitchen
     1.8 m along the wall from the kitchen's own, past the kitchen's corner, so it
     opened onto nothing three metres up. The review blocks such a door, and the
-    request that was to correct it rewrote thirteen rooms. A door the plot rules
-    name (PLOT_UPPER_EXTERIOR_DOOR) is removed when its room is still reached
-    without it and nothing else becomes a finding; the plan's assumptions say so.
-    A room whose only door it is stays as it came. Returns the doors removed."""
-    if plot is None:
-        return 0
+    request that was to correct it rewrote thirteen rooms. Such a door
+    (acs_plot_rules.upper_doors) is removed, with plot rules or without, when its room is
+    still reached without it and nothing else becomes a finding; the plan's assumptions
+    say so. A room whose only door it is stays as it came. Returns the doors removed."""
     import acs_plot_rules as P
     from acs_residential_access import detail_issues
 
-    def void():
-        return [tuple(i['room_ref']) for i in P.opening_findings(building, plot)
-                if i.get('code') == 'PLOT_UPPER_EXTERIOR_DOOR' and i.get('room_ref')]
-
     def others():
         return ({i.get('message') or i.get('code') for i in detail_issues(building, dwelling)}
-                | {i.get('message') for i in P.opening_findings(building, plot)})
+                | {i.get('message') for i in (P.opening_findings(building, plot) if plot is not None else [])})
 
-    removed = []
-    for template, rid in sorted(set(void())):
-        room = next((r for r in building['floors'][template]['rooms']
-                     if isinstance(r, dict) and r.get('id') == rid), None)
-        if room is None:
-            continue
-        for door in list(room.get('doors') or []):
-            count, before = len(void()), others()
-            index = room['doors'].index(door)
-            del room['doors'][index]
-            if len(void()) < count and others() <= before:
-                removed.append('«' + str(room.get('name') or rid).strip()[:40] + '»')
-            else:
-                room['doors'].insert(index, door)
+    removed = P.drop_fall_doors(building, others)
     if removed:
         meta = building.setdefault('meta', {})
         if isinstance(meta, dict) and isinstance(meta.setdefault('assumptions', []), list):
-            meta['assumptions'].append('حُذف باب في دور علوي كان يفتح على الفراغ من ' + '، و'.join(removed)
+            meta['assumptions'].append('حُذف باب في دور علوي كان يفتح على الفراغ من '
+                                       + '، و'.join(dict.fromkeys('«' + str(r.get('name') or r.get('id')).strip()[:40] + '»'
+                                                                  for _, r in removed))
                                        + '؛ للغرفة مدخلها الآخر.')
     return len(removed)
 

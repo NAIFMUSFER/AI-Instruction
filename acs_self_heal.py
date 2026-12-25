@@ -47,7 +47,7 @@ from collections import Counter
 
 REPAIR_ROUNDS = 3
 META_KEY = 'repairs'
-STEPS = ('core', 'stair_room', 'stair_door', 'void', 'ensuite', 'reach_door', 'door_junction', 'setback')
+STEPS = ('core', 'stair_room', 'stair_door', 'void', 'ensuite', 'fall_door', 'reach_door', 'door_junction', 'setback')
 # The rule each repair answers, in the owner's words.
 RULES = {
     'core': 'عمود المصعد أو المنور في الموضع نفسه في كل دور',
@@ -55,6 +55,7 @@ RULES = {
     'stair_door': 'باب الدرج يفتح على بسطة الدور لا على الدرجات',
     'void': 'لا أرض داخل المبنى لا تغطيها غرفة',
     'ensuite': 'غرفة نوم طلبتَ لها حمامًا خاصًّا يُدخل إليه منها',
+    'fall_door': 'لا يفتح باب في دور علوي على الفراغ',
     'reach_door': 'لا يُدخل إلى غرفة عبر حمام',
     'overlap': 'لا تتداخل غرفتان',
     'truck_court': 'ساحة الشاحنات أمام أبواب التحميل',
@@ -66,7 +67,7 @@ RULES = {
 # The review finding each repair answers (server only).
 FINDINGS = {'core': 'VERTICAL_CORE_MISMATCH', 'stair_room': 'STAIR_ROOM_SHORT', 'stair_door': 'STAIR_DOOR_ON_FLIGHT',
             'void': 'PLAN_INTERIOR_VOID', 'ensuite': 'REQUIREMENT_MISMATCH', 'overlap': 'ROOM_OVERLAP',
-            'reach_door': 'RESIDENTIAL_ACCESS_DISCONNECTED',
+            'fall_door': 'PLOT_UPPER_EXTERIOR_DOOR', 'reach_door': 'RESIDENTIAL_ACCESS_DISCONNECTED',
             'truck_court': 'WAREHOUSE_TRUCK_COURT', 'door_junction': 'BEDROOM_DOOR_JUNCTION',
             'setback': 'REQUIREMENT_MISMATCH'}
 WALLS = {'N': 'الشمالي', 'S': 'الجنوبي', 'E': 'الشرقي', 'W': 'الغربي'}
@@ -96,6 +97,9 @@ def _step(name):
     if name == 'stair_door':
         from acs_residential_generation import land_stair_doors
         return land_stair_doors
+    if name == 'fall_door':
+        from acs_reach_door import close_fall_door
+        return close_fall_door
     if name == 'reach_door':
         from acs_reach_door import open_door
         return open_door
@@ -205,8 +209,10 @@ def _rooms(model, template):
 
 
 def _doors(room):
-    return {d.get('id'): (d.get('edge'), d.get('offset'), d.get('width'))
-            for d in room.get('doors') or [] if isinstance(d, dict)}
+    """{id: (wall, offset, width)}; a door written with no id is known by its place."""
+    placed = [(d.get('id'), (d.get('edge'), d.get('offset'), d.get('width')))
+              for d in room.get('doors') or [] if isinstance(d, dict)]
+    return {(rid if rid else repr(at)): at for rid, at in placed}
 
 
 # ── what changed ────────────────────────────────────────────────────────
@@ -220,8 +226,12 @@ def changes(before, after):
     out = []
     templates = list(dict.fromkeys(list((before.get('floors') or {}).keys()) + list((after.get('floors') or {}).keys())))
     shifts = set()
+    used = {lv.get('index'): lv.get('template') for lv in _levels(before)}
     for template in templates:
-        old, new = _rooms(before, template), _rooms(after, template)
+        # A storey given its own copy of a shared layout is read against the layout it had.
+        was = template if template in (before.get('floors') or {}) else next(
+            (used.get(lv.get('index')) for lv in _levels(after) if lv.get('template') == template), template)
+        old, new = _rooms(before, was), _rooms(after, template)
         for rid, room in new.items():
             if rid not in old:
                 out.append({'template': template, 'room_id': rid, 'name': _name(room), 'kind': 'added',

@@ -187,7 +187,7 @@ class BridgeTests(unittest.TestCase):
         with patch.dict(sys.modules, {'acs_validate': SimpleNamespace(review_building=lambda m: ([], {}, []), transcribed=lambda m: False)}):
             report = B.existing_geometry_verifier(m)
         self.assertEqual(report['scopes']['vertical_circulation'], 'FAIL')
-        self.assertEqual(report['issues'][0]['code'], 'VERTICAL_CORE_MISMATCH')
+        self.assertEqual([i['code'] for i in report['issues']], ['NO_EXTERIOR_DOOR', 'VERTICAL_CORE_MISMATCH'])
 
     def shafts(self, *storeys, roof=False):
         """The core note of a building whose storeys, lowest first, hold these cores (id: x)."""
@@ -200,7 +200,9 @@ class BridgeTests(unittest.TestCase):
                  'rect': [x, 0, 2.5, 4], 'doors': [], 'windows': []} for key, (name, x) in cores.items()]}
         if roof:
             m['levels'].append({'index': len(storeys) - 1, 'template': 's0', 'kind': 'roof'})
-        with patch.dict(sys.modules, {'acs_validate': SimpleNamespace(review_building=lambda m: ([], {}, []), transcribed=lambda m: False)}):
+        # The stairs and lifts alone: these storeys have no doors, which is a finding of its own.
+        with patch.dict(sys.modules, {'acs_validate': SimpleNamespace(review_building=lambda m: ([], {}, []), transcribed=lambda m: False)}), \
+                patch('acs_residential_access.issues_as_drawn', return_value=[]):
             report = B.existing_geometry_verifier(m)
         notes = [i['message'] for i in report['issues'] if i['code'] == 'VERTICAL_CORE_MISMATCH']
         self.assertEqual(report['scopes']['vertical_circulation'], 'FAIL' if notes else 'PASS')

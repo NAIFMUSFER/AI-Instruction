@@ -70,6 +70,17 @@ def apartment_fixture():
     b['floors']={'residential_2':{'rooms':connected_apartments(cp['zones'])}}
     return b,rows
 
+def street_door_below(building):
+    """The two storeys drawn alike, as a generation returns them: the street door of the
+    lobby stays on the ground storey and is taken away above it, on a copy of the layout."""
+    b=copy.deepcopy(building);rooms=copy.deepcopy(b['floors']['residential_2']['rooms'])
+    lobby=next(r for r in rooms if r['role']=='entrance')
+    lobby['doors']=[d for d in lobby['doors'] if d['edge']!='N']
+    b['floors']['residential_2__upper']={'rooms':rooms};b['levels'][1]['template']='residential_2__upper'
+    b['meta']['assumptions']=(b['meta'].get('assumptions') or [])+[
+        'حُذف باب في دور علوي كان يفتح على الفراغ من «'+lobby['name']+'»؛ للغرفة مدخلها الآخر.']
+    return b
+
 class Store:
     def __init__(self):self.updates=[]
     def _request(self,method,path,payload=None,**kwargs):self.updates.append(copy.deepcopy(payload));return []
@@ -111,7 +122,7 @@ class Recovery(unittest.TestCase):
         b=model();before=copy.deepcopy(b)
         with patch.object(U,'call_llm') as provider:
             result=detail(b,'مبنى',{'used':2},['ground:0'])
-        provider.assert_not_called();self.assertEqual(result,before)
+        provider.assert_not_called();self.assertEqual(result,street_door_below(before))
         with patch.object(U,'call_llm',return_value=json.dumps({'rooms':[{'id':'a','rect':[0,0,1,1],'doors':[],'windows':[],'points':[]},{'id':'b','doors':[],'windows':[],'points':[]}]})):
             result=detail(b,'مبنى',{'used':1})
         # A key the openings stage does not read (here a rectangle) is left alone, not drawn.
@@ -295,7 +306,7 @@ class Recovery(unittest.TestCase):
         b,_=apartment_fixture();before=copy.deepcopy(b)
         with patch.object(U,'call_llm') as provider:
             result=detail(b,'عمارة',{'used':3,'limit':6},['residential_2:0'])
-        provider.assert_not_called();self.assertEqual(result,before)
+        provider.assert_not_called();self.assertEqual(result,street_door_below(before))
 
     def test_opening_correction_is_bounded_preserves_geometry_and_counts_calls(self):
         from acs_residential_generation import detail
@@ -313,7 +324,7 @@ class Recovery(unittest.TestCase):
         with limited(6) as budget,patch.object(U,'call_llm',side_effect=provider) as call:
             result=detail(b,'عمارة',budget)
         self.assertEqual(budget['used'],2);self.assertEqual(call.call_count,2)
-        self.assertEqual(result,good);self.assertEqual(detail_issues(result),[])
+        self.assertEqual(result,street_door_below(good));self.assertEqual(detail_issues(result),[])
         def never_fix(text,**kw):
             consume()
             return json.dumps({'rooms':[{k:r[k] for k in ('id','doors','windows','points')} for r in bad['floors']['residential_2']['rooms']]})

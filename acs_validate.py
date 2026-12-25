@@ -77,6 +77,11 @@ PORCH_ROLES = ("porch", "portico", "canopy")
 COURT_ROLES = ("courtyard", "light_well")
 
 
+CAR_WORDS = {"parking", "carport", "driveway", "ramp"}
+# Under a roof or a storey: outdoors only where no wall closes them, and what is over them rests on them.
+COVERED_WORDS = CAR_WORDS | {"porch", "portico", "canopy", "garage"}
+
+
 def _open_air(r):
     """A terrace, a balcony, a court or a light well: open to the sky whatever
     parapets or walls it lists."""
@@ -428,6 +433,12 @@ def review_building(b):
                 if other.get("template") == level.get("template"))
     }
 
+    from acs_residential_access import no_floor, street_index
+    occupied = [level for level in level_instances if level.get("kind") != "roof"]
+    street = street_index(occupied)
+    ground_templates = {level.get("template") for level in occupied
+                        if type(level.get("index")) is not int or level["index"] <= street}
+
     for tmpl, fdef in (b.get("floors") or {}).items():
         rooms = fdef.get("rooms", []) or []
         tmpl_rects[tmpl] = []
@@ -510,7 +521,8 @@ def review_building(b):
 
             # باب لكل غرفة داخلية (عدا الأسوار والمواقف والمناطق المفتوحة)
             if not strict and not _has_door(r) and not outdoor and not openz \
-                    and "parking" not in low and not r.get("docks"):
+                    and "parking" not in low and not r.get("docks") \
+                    and (tmpl in ground_templates or not no_floor(r)):
                 if transcription:
                     advisories.append({"code": "DOOR_NOT_VISIBLE", "room_ref": [tmpl, rid],
                                        "message": "[%s/%s] لا يظهر لهذا الفراغ باب مرسوم في ملفك." % (tmpl, rid)})

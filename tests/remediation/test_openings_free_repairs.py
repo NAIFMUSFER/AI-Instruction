@@ -424,11 +424,11 @@ class ADoorOntoTheAir(unittest.TestCase):
         self.assertEqual(model, before)
         self.assertEqual(self.void(model), [living["id"]])
 
-    def test_without_plot_rules_no_door_is_judged(self):
+    def test_without_plot_rules_the_door_goes_too(self):
+        # The review stops every plan on such a door since 25 Dec 2026, plot rules or none.
         model = self.ready()
-        before = copy.deepcopy(model)
-        self.assertEqual(G._void_doors(model, None, None), 0)
-        self.assertEqual(model, before)
+        self.assertEqual(G._void_doors(model, None, None), 1)
+        self.assertEqual(self.void(model), [])
 
 
 class APlanIsNotDiscarded(unittest.TestCase):
@@ -439,6 +439,7 @@ class APlanIsNotDiscarded(unittest.TestCase):
         G._single_doors(model)
         G._twin_doors(model, None)
         G._reach_doors(model, None, None)
+        G._void_doors(model, None, None)
         bedroom = room(model, UPPER, "apartment_2_bedroom_3")
         door = bedroom["doors"][0]
         bedroom["windows"] = [{"edge": door["edge"], "offset": door["offset"], "width": 1.0, "height": 1.2, "sill": 0.9}]

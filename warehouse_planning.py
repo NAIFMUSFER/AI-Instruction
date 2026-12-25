@@ -74,7 +74,6 @@ _OUTBOUND = frozenset({'shipping', 'dispatch', 'outbound'})
 _INDUSTRIAL = frozenset({'warehouse', 'industrial', 'factory', 'logistics', 'مستودع'})
 EDGES = ('N', 'E', 'S', 'W')
 SIDE_AR = {'N': 'الشمالية', 'S': 'الجنوبية', 'E': 'الشرقية', 'W': 'الغربية'}
-PROBE = 0.05                # metres outside an edge to look for a neighbouring room
 MIN_RUN = 0.5               # shorter exterior stretches are wall corners, not frontage
 MAX_ADVISORIES = 16
 _EGRESS_MAX_ROOMS = 200
@@ -143,39 +142,16 @@ def _rooms(model, template):
 
 
 def exterior_runs(room, others, edge):
-    """Stretches of one edge with no neighbouring room just outside it.
+    """Stretches of one edge with room for a person outside it (acs_residential_access.exterior_runs:
+    a slit between two rooms is no frontage).
 
     Returned as (lo, hi) offsets from the edge's low end (x for N/S, z for E/W),
     the same measure a dock or door ``offset`` uses.
     """
-    x, z, w, d = _rect(room)
-    if edge in ('N', 'S'):
-        probe, span, lo0 = (z - PROBE if edge == 'N' else z + d + PROBE), w, x
-    else:
-        probe, span, lo0 = (x - PROBE if edge == 'W' else x + w + PROBE), d, z
-    covered = []
-    for other in others:
-        if other is room:
-            continue
-        o = _rect(other)
-        if o is None:
-            continue
-        ox, oz, ow, od = o
-        if edge in ('N', 'S'):
-            if oz < probe < oz + od:
-                covered.append((ox - lo0, ox + ow - lo0))
-        elif ox < probe < ox + ow:
-            covered.append((oz - lo0, oz + od - lo0))
-    runs, cursor = [], 0.0
-    for a, b in sorted(covered):
-        if a > cursor:
-            runs.append((cursor, min(a, span)))
-        cursor = max(cursor, b)
-        if cursor >= span:
-            break
-    if cursor < span:
-        runs.append((cursor, span))
-    return [(round(a, 6), round(b, 6)) for a, b in runs if b - a >= MIN_RUN]
+    import acs_residential_access as RA
+    start = RA.edge(room, edge)[1]
+    runs = RA.exterior_runs(room, [o for o in others if o is room or _rect(o) is not None], edge, True)
+    return [(round(a - start, 6), round(b - start, 6)) for a, b in runs if b - a >= MIN_RUN - 1e-9]
 
 
 def _longest_run(room, others, edge):
@@ -1023,19 +999,21 @@ def _place_exits(rooms):
 
 
 def personnel_exits_of(rooms):
-    """[(room, door)]: the doors of one storey's rooms a person leaves the building by,
-    narrower than a vehicle door, of no vehicle kind, with no indoor room across."""
-    out = []
+    """[(room, door)]: the doors of one storey's rooms a person leaves the building by: open whole
+    onto the outside (acs_residential_access.outside_doors), narrower than a vehicle door, of no
+    vehicle kind."""
+    import acs_residential_access as RA
+    rooms = [r for r in rooms if _rect(r) is not None]
+    outside, out = RA._walked_into(rooms), []
     for room in rooms:
-        for door in room.get('doors') or []:
-            if not isinstance(door, dict) or door.get('edge') not in EDGES or not _num(door.get('offset')):
+        for door in RA.outside_doors(room, rooms, outside):
+            if not _num(door.get('offset')):
                 continue
             width = door.get('width', door.get('w'))
             words = ' '.join(str(door.get(k) or '') for k in ('kind', 'type', 'name')).lower()
             if (_num(width) and width >= VEHICLE_DOOR_MIN_W - 1e-6) or any(w in words for w in _VEHICLE_DOOR_WORDS):
                 continue
-            if any(a - 1e-6 <= door['offset'] <= b + 1e-6 for a, b in _outside_runs(room, rooms, door['edge'])):
-                out.append((room, door))
+            out.append((room, door))
     return out
 
 

@@ -105,6 +105,7 @@ from collections import defaultdict, deque
 
 import acs_typology_common as T
 from acs_api_errors import ar_count, unit_ar as _unit_ar, unit_names
+from acs_residential_access import CIRCULATION_ROLES, ENTRY_ROLES     # where a person comes in and walks
 
 GUEST_WC_MAX_M = 6.0        # a guest WC "next to the majlis": a few steps from its door, never a walk down the flat
 SHARED_WALL_MIN_M = T.SHARED_EDGE_MIN_M   # 0.6 m: a wall, not a corner touch (as acs_validate)
@@ -123,12 +124,9 @@ LIVING_ROLES = frozenset({'living', 'living_room', 'family', 'family_room', 'fam
 NOT_FAMILY_BED_ROLES = frozenset({'maid_room', 'maid', 'driver_room', 'driver', 'guest_bedroom', 'guest_room'})
 MAJLIS_ROLES = frozenset({'majlis', 'majlis_men', 'majlis_women', 'men_majlis', 'women_majlis', 'guest_majlis',
                           'diwaniya'})
-CIRCULATION_ROLES = frozenset({'entrance', 'entry', 'lobby', 'foyer', 'hall', 'hallway', 'corridor', 'passage',
-                               'guest_lobby', 'vestibule', 'landing', 'distributor', 'circulation', 'reception'})
 CORRIDOR_ROLES = frozenset({'corridor', 'hallway', 'passage'})
 DRESSING_ROLES = frozenset({'dressing', 'closet', 'walk_in_closet', 'wardrobe'})
 CORE_ROLES = frozenset({'stairs', 'stair', 'elevator', 'lift', 'service_elevator', 'shaft', 'duct'})
-ENTRY_ROLES = frozenset({'entrance', 'entry', 'lobby', 'foyer', 'hall', 'guest_lobby', 'vestibule'})
 HABITABLE_ROLES = frozenset({'bedroom', 'master_bedroom', 'living', 'family', 'majlis', 'kitchen', 'dining',
                              'bathroom', 'toilet', 'wc', 'office', 'maid_room', 'guest_room', 'multipurpose'})
 KITCHEN_ROLES = frozenset({'kitchen', 'outdoor_kitchen', 'external_kitchen', 'service_kitchen', 'prep_kitchen'})

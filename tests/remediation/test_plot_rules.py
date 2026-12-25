@@ -661,9 +661,15 @@ class Compatibility(unittest.TestCase):
         revision is still approvable as before, but the default setbacks and coverage are told."""
         ws = PlanLockWorkspace(verifier=existing_geometry_verifier)
         rev = ws.propose(REVIEW_MODEL, brief=REVIEW_BRIEF, requirements=REVIEW_REQUIREMENTS, expected_head=None, note='قديم')
+        # Its street door, copied to both upper storeys, opens onto the air there: that is no
+        # plot rule, and stops every plan (audit 25 Dec 2026). The free repair takes it away.
+        self.assertEqual([i['code'] for i in ws.review(rev.id)['issues']], ['PLOT_UPPER_EXTERIOR_DOOR'])
+        model = copy.deepcopy(REVIEW_MODEL)
+        self.assertEqual(len(P.drop_fall_doors(model, lambda: set())), 2)
+        rev = ws.propose(model, brief=REVIEW_BRIEF, requirements=REVIEW_REQUIREMENTS, expected_head=rev.id, note='قديم')
         review = ws.review(rev.id)
         self.assertNotIn('plot_rules', review['scopes'])
-        self.assertTrue(review['can_approve'])
+        self.assertTrue(review['can_approve'], review['issues'])
         self.assertFalse(any(i['code'].startswith('PLOT_') for i in review['issues']))
         # B7: the building type's own notes (scope type_rules) are told apart from these.
         # Its shared stair, ACS's first default (0.90 m flights), is measured since 2026-12-23.

@@ -56,8 +56,9 @@ def clean():
                 {"id": "stair_1", "rect": [0, 0, 3, 4],
                  "doors": [{"edge": "E", "offset": 2}],
                  "points": [{"type": "light", "x": 1.5, "z": 2}]},
+                # Its door is the stair's own: the street door is the ground's alone (25 Dec 2026).
                 {"id": "corridor", "rect": [3, 0, 2, 12],
-                 "doors": [{"edge": "N", "offset": 1}],
+                 "doors": [{"edge": "W", "offset": 2}],
                  "points": [{"type": "light", "x": 1, "z": 6}]},
                 {"id": "bed_1", "rect": [5, 0, 5, 5],
                  "doors": [{"edge": "W", "offset": 2}],

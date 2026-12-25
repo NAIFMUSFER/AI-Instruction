@@ -1486,7 +1486,9 @@ def existing_geometry_verifier(building: dict) -> dict:
     # accepts each in the review (#7, 2026-12-01; his decisions travel with the revision).
     from acs_residential_access import accepted_rooms, room_quality
     room_blocking, room_notes = room_quality(building, accepted_rooms(), transcription)
-    notes = notes + room_notes
+    # A garden or a terrace walled all round, with no gate, beside a sound house.
+    from acs_residential_access import as_drawn, shut_out
+    notes = notes + room_notes + shut_out(as_drawn(building))
     floors, levels = building['floors'], building['levels']
     rooms = [r for f in floors.values() for r in f['rooms']]
     def openings_explicit(room):
