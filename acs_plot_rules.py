@@ -24,6 +24,7 @@ import math
 import re
 
 from acs_api_errors import ar_count, unit_ar, unit_names
+from acs_geometry_contract import core_room, stair_room
 
 SCHEMA = 'acs.plot-rules/1'
 META_KEY = 'acs_plot_rules'
@@ -118,6 +119,7 @@ def coverage_limit(rules, index):
 ASSUMED_STREET_WIDTH_M = 15.0   # unverified: used only when the street width is unknown
 WIDE_STREET_M = 30.0
 STALL_W, STALL_D = 2.5, 5.5     # unverified common stall size, perpendicular to the street
+STALL_SIDE_MIN_M = 1.8          # a side shorter than this is read as no stall (a sign, a painted line)
 PATH_W = 1.5                    # assumption: pedestrian path to the entrance through the parking row
 PILOTIS_M2_PER_STALL = 25.0     # unverified planning ratio including the aisle
 CORE_M2 = 20.0                  # assumption: stairs and landing allowance per floor (preflight only)
@@ -543,7 +545,7 @@ def _from_brief(p, brief):
 def _program_stall(program):
     parking = (program or {}).get('parking') if isinstance(program, dict) else None
     w, d = (parking or {}).get('stall_width_m'), (parking or {}).get('stall_depth_m')
-    if _num(w) and _num(d) and 1.8 <= w <= 8 and 1.8 <= d <= 8:
+    if _num(w) and _num(d) and STALL_SIDE_MIN_M <= w <= 8 and STALL_SIDE_MIN_M <= d <= 8:
         return float(w), float(d), 'user'
     return STALL_W, STALL_D, 'default'
 
@@ -1300,10 +1302,10 @@ def _groups(building, part='all'):
     return list(groups.values())
 
 
-def _where(indices):
+def _where(indices, building):
     """« (الدور الأول)»: the storey list's own words (launch test round 4, L4-2)."""
     from acs_storey_names import floors_text
-    return ' (' + floors_text(indices) + ')'
+    return ' (' + floors_text(indices, building) + ')'
 
 
 # ── checks ───────────────────────────────────────────────────────────────────
@@ -1405,7 +1407,7 @@ def _openings(building, rules, blocking, advisory, only=None):
             else:
                 text = ('نوافذ على ارتداد ' + _fmt(gap) + ' م من جهة ' + SIDE_AR[side] + '، أقل من الافتراض النظامي '
                         + _fmt(minimum) + ' م للارتداد الجانبي، في: ' + names + '. تأكد من اشتراطات أمانتك.')
-            item = {'code': code, 'room_ref': [template, rows[0].get('id')], 'message': head + text + _where(indices)}
+            item = {'code': code, 'room_ref': [template, rows[0].get('id')], 'message': head + text + _where(indices, building)}
             (advisory if code == 'PLOT_WINDOW_BELOW_DEFAULT' else blocking).append(
                 dict(item, severity='advisory' if code == 'PLOT_WINDOW_BELOW_DEFAULT' else 'error'))
 
@@ -1423,7 +1425,7 @@ def _upper_doors(building, blocking, advisory):
     for template, indices in _groups(building, 'upper'):
         rooms = _rooms(building, template)
         below = {i: under(i) for i in indices}
-        where = _where(indices)
+        where = _where(indices, building)
         for room in rooms:
             if room.get('role') == 'entrance' and not room.get('unit_id'):
                 advisory.append({'code': 'PLOT_UPPER_ENTRANCE_LOBBY', 'room_ref': [template, room.get('id')],
@@ -1446,12 +1448,12 @@ def _upper_doors(building, blocking, advisory):
                     advisory.append(dict(item, code='PLOT_UPPER_TERRACE_DOOR', severity='advisory',
                                          message=_label(template, room) + 'باب خارجي في دور علوي يفتح على سطح الدور الأسفل؛ '
                                          'يحتاج سطحًا مستخدمًا وحاجزًا وتصريف مياه قبل اعتماده.'
-                                         + (where if not void else _where(over))))
+                                         + (where if not void else _where(over, building))))
                 if void:
                     blocking.append(dict(item, code='PLOT_UPPER_EXTERIOR_DOOR', severity='error',
                                          message=_label(template, room) + 'باب خارجي في دور علوي يفتح على الفراغ (لا يوجد تحته بناء). '
                                          'الأبواب الخارجية ومدخل العمارة في الدور الأرضي فقط.'
-                                         + (where if not over else _where(void))))
+                                         + (where if not over else _where(void, building))))
 
 
 def stalls(building, rules):
@@ -1522,7 +1524,7 @@ def _front_row(building, rules):
 def _stall(rules):
     """The stall the rules were resolved with ([w, d]); revisions before phase 2 carry the default."""
     stall = (rules.get('parking') or {}).get('stall_m')
-    if isinstance(stall, list) and len(stall) == 2 and all(_num(v) and 1.8 <= v <= 8 for v in stall):
+    if isinstance(stall, list) and len(stall) == 2 and all(_num(v) and STALL_SIDE_MIN_M <= v <= 8 for v in stall):
         return float(stall[0]), float(stall[1])
     return STALL_W, STALL_D
 
@@ -1539,17 +1541,44 @@ def parking_capacity(building, rules):
     return 0
 
 
+def _car_stalls(building):
+    """The car stalls a plan draws, in its parking rooms and on its land: one count for the
+    review, the sheets and the report (acs_site_features.car_stalls)."""
+    try:
+        from acs_site_features import car_stalls
+        return car_stalls(building)
+    except Exception:
+        return {'drawn': 0, 'usable': 0, 'short': [], 'holds': 0, 'undivided_m2': 0.0}
+
+
+def drawn_stalls_words(building):
+    """What a plan draws for cars, in the words of a review note: «موقفان», «4 مواقف أصغر من
+    مقاس الموقف 2.5 × 5.5 م», «لا شيء». A stall drawn too short is short, never absent, and
+    a car park not divided into stalls is said by its area, never as a number of them."""
+    from acs_site_features import stalls_said
+    found = _car_stalls(building)
+    if found['undivided_m2']:
+        area = stalls_said(dict(found, drawn=0))
+        return (_stalls_words(found['drawn']) + '، و' if found['drawn'] else '') + area
+    drawn, usable, size = found['drawn'], found['usable'], _fmt(STALL_W) + ' × ' + _fmt(STALL_D) + ' م'
+    if not drawn:
+        return 'لا شيء'
+    if usable == drawn:
+        return _stalls_words(drawn)
+    if not usable:
+        return _stalls_words(drawn) + ' أصغر من مقاس الموقف ' + size
+    return _stalls_words(drawn) + '، يصلح منها ' + _stalls_words(usable) + ' (مقاس الموقف ' + size + ')'
+
+
 def _drawn_stalls(building):
-    """The car stalls a plan draws at a usable size, wherever on the plot: its parking
-    rooms and its site's parking surfaces, counted as the brief check counts them.
+    """The car stalls a plan draws at a usable size, wherever on the plot (_car_stalls), and
+    the most that a car park not divided into stalls could take: no plan is told that
+    cars do not fit where nobody has drawn them yet.
     Launch QA round 2 (P-102, «إطلاق2-مخطط»): «يتسع الارتداد الأمامي لـ 0 فقط» of an
     owner's plan that draws its two stalls beside the house, with «عدد المواقف 2»
     confirmed in the same review."""
-    try:
-        from acs_brief_check import _stalls
-        return int(_stalls(building)[1])
-    except Exception:
-        return 0
+    found = _car_stalls(building)
+    return int(found['usable'] + found['holds'])
 
 
 def _distance(a, b):
@@ -1563,7 +1592,7 @@ def _zoning(building, rules, blocking, advisory):
     single = rules.get('dwelling') == VILLA
     levels = _occupied(building)
     for template, indices in _groups(building, 'ground' if single else 'all'):
-        where = _where(indices)
+        where = _where(indices, building)
         rooms = _rooms(building, template)
         entries = _entries(rooms, single, at_ground=bool(levels) and levels[0]['index'] in indices)
         for unit in dict.fromkeys(e[0] for e in entries):
@@ -1637,10 +1666,10 @@ def _landing(building, rules, blocking, advisory):
         return
     for template, indices in _groups(building, 'upper'):
         rooms = _rooms(building, template)
-        stairs = [r for r in rooms if r.get('role') in ('stairs', 'stair')]
+        stairs = [r for r in rooms if stair_room(r)]
         mouths = {}
         for room in rooms:
-            if room.get('unit_id') or room.get('role') in ('stairs', 'stair', 'elevator'):
+            if room.get('unit_id') or core_room(room):
                 continue
             found = _stair_mouths(room, rooms, stairs)
             if found:
@@ -1659,7 +1688,7 @@ def _landing(building, rules, blocking, advisory):
             blocking.append({'code': 'PLOT_ENTRY_NOT_ON_LANDING', 'room_ref': [template, room.get('id')],
                              'severity': 'error', 'message': _label(template, room) + 'مدخل ' + _unit_name(unit, unit_names(building))
                              + ' يفتح على ' + ('ممر مشترك' if other and other.get('role') == 'corridor' else 'فراغ مشترك')
-                             + ' وليس على بسطة الدرج كما طلبت. افتح الشقة مباشرة على ردهة الدرج.' + _where(indices)})
+                             + ' وليس على بسطة الدرج كما طلبت. افتح الشقة مباشرة على ردهة الدرج.' + _where(indices, building)})
 
 
 def _unit_areas(building, rules, advisory):
@@ -1678,7 +1707,7 @@ def _unit_areas(building, rules, advisory):
             advisory.append({'code': 'PLOT_UNIT_AREA_OFF_TARGET', 'room_ref': [template, first.get('id')],
                              'severity': 'advisory', 'message': _label(template, first) + 'مساحات الشقق: '
                              + '، '.join(_unit_name(u, unit_names(building)) + ' نحو ' + _fmt(a) + ' م²' for u, a in sorted(off.items()))
-                             + '، خارج الهدف ' + _fmt(target) + ' م² ±' + _fmt(tol * 100) + '٪ من تقدير الخيار المختار.' + _where(indices)})
+                             + '، خارج الهدف ' + _fmt(target) + ' م² ±' + _fmt(tol * 100) + '٪ من تقدير الخيار المختار.' + _where(indices, building)})
 
 
 def check(building, rules):
@@ -1705,7 +1734,7 @@ def check(building, rules):
                              + '(x من ' + _fmt(env[0]) + ' إلى ' + _fmt(env[0] + env[2]) + '، z من ' + _fmt(env[1])
                              + ' إلى ' + _fmt(env[1] + env[3]) + ('، حتى الوجه الخارجي للجدار' if sides else '')
                              + ') — داخل الارتدادات: ' + '، '.join(_called(r) for r in out[:6])
-                             + ('…' if len(out) > 6 else '') + '.' + _where(indices)})
+                             + ('…' if len(out) > 6 else '') + '.' + _where(indices, building)})
     land = rules['land']['w'] * rules['land']['d']
     # Audit ENG-09, FB-09 (D1-62): each storey is measured against the ratio its clause
     # gives it: the ground floor's (2-4 (1), 1-4 (1)), the first and typical floors of an
@@ -1731,7 +1760,7 @@ def check(building, rules):
                         ' احتياطًا؛ راجع ذلك مع أمانة منطقتك.')
         index = level.get('index')
         blocking.append({'code': 'PLOT_COVERAGE_EXCEEDED', 'severity': 'error',
-                         'message': message + (_where([index]) if type(index) is int else '')})
+                         'message': message + (_where([index], building) if type(index) is int else '')})
     _openings(building, rules, blocking, advisory)
     park = rules['parking']
     if park.get('placement') == 'none':
@@ -1743,11 +1772,13 @@ def check(building, rules):
     elif park.get('required'):
         capacity = max(parking_capacity(building, rules), _drawn_stalls(building))
         if capacity < park['required']:
+            found = _car_stalls(building)
             where = 'الارتداد الأمامي' if park['placement'] == 'front_setback' else 'مواقف الدور الأرضي'
             blocking.append({'code': 'PLOT_PARKING_SHORTFALL', 'severity': 'error',
                              'message': 'المواقف المطلوبة ' + str(park['required']) + ' ويتسع ' + where + ' في هذا المخطط لـ '
                              + str(capacity) + ' فقط' + (' (عمق الارتداد أمام المبنى أقل من ' + _fmt(_stall(rules)[1]) + ' م أو الواجهة لا تكفي)'
-                                                         if park['placement'] == 'front_setback' else '') + '.'})
+                                                         if park['placement'] == 'front_setback' else '')
+                             + ('، والمرسوم ' + drawn_stalls_words(building) if found['drawn'] > found['usable'] else '') + '.'})
     _upper_doors(building, blocking, advisory)
     found = rules.get('villa_units') if rules.get('dwelling') == VILLA_UNITS else None
     frontage = found.get('frontage_m') if isinstance(found, dict) else None
@@ -1796,13 +1827,8 @@ DEFAULT_CODES = frozenset({'PLOT_OUTSIDE_ENVELOPE', 'PLOT_COVERAGE_EXCEEDED', 'P
 
 
 def _site_streets(site):
-    found = []
-    for key in ('streets', 'street_sides', 'street', 'street_side'):
-        value = site.get(key) if isinstance(site, dict) else None
-        for side in (value if isinstance(value, list) else [value]):
-            if isinstance(side, str) and side.strip().upper() in SIDES and side.strip().upper() not in found:
-                found.append(side.strip().upper())
-    return found[:MAX_STREETS]
+    from acs_site_features import street_sides
+    return street_sides(site)[:MAX_STREETS]
 
 
 def site_setbacks(site):
@@ -1817,12 +1843,10 @@ def site_setbacks(site):
 
 
 def _site_street_widths(site, streets):
-    """Per-side widths a model's site states for its side streets (site.street_widths_m)."""
-    given = site.get('street_widths_m') if isinstance(site, dict) else None
-    if not isinstance(given, dict):
-        return {}
-    return {side: given[side] for side in streets[1:]
-            if _num(given.get(side)) and 4 <= given[side] <= 120}
+    """Per-side widths a model's site states for its side streets."""
+    from acs_site_features import street_width
+    widths = {side: street_width(dict(site, street_width_m=None, street_width=None), side) for side in streets[1:]}
+    return {side: width for side, width in widths.items() if _num(width) and 4 <= width <= 120}
 
 
 def _flats_drawn(building):
@@ -1855,7 +1879,7 @@ def _parking_note(building, rows):
     return [{'code': 'PLOT_PARKING_SHORTFALL', 'severity': 'advisory',
              'message': DEFAULT_NOTE + 'تحتاج العمارة ' + stalls(required) + ' للسيارات (موقف ونصف لكل شقة × '
              + flats + '، حسب اشتراطات المباني السكنية لوزارة البلديات والإسكان)، والمرسوم في المخطط '
-             + (stalls(drawn) if drawn else 'لا شيء') + '، فينقص ' + stalls(required - drawn)
+             + drawn_stalls_words(building) + '، فينقص ' + stalls(required - drawn)
              + '. لا يمنع ذلك الاعتماد؛ راجعه مع الأمانة قبل طلب الترخيص.'}]
 
 
@@ -1879,7 +1903,7 @@ def _villa_parking_note(building, rules):
              + ('موقف للفيلا' if base == 1 else 'موقفان للفيلا') + ' وموقف لكل وحدة أخرى: '
              + villa_units_text(found) + ' — ' + DEFAULTS[VILLA]['parking_ref'] + '، والبند 1-4 (11)'
              + ('، و(3) لشقة الملحق' if found.get('annex') else '') + ')، والمرسوم في المخطط '
-             + (stalls(drawn) if drawn else 'لا شيء') + '، فينقص ' + stalls(required - drawn)
+             + drawn_stalls_words(building) + '، فينقص ' + stalls(required - drawn)
              + '. لا يمنع ذلك الاعتماد؛ راجعه مع الأمانة قبل طلب الترخيص.'}]
 
 
@@ -2130,7 +2154,7 @@ def default_check(building, brief, requirements, transcription=False, ran=None):
                                  + where + ' '
                                  + _fmt(rules['setbacks_m'][side]) + ' م، في: '
                                  + '، '.join(str(r.get('name') or r.get('id')) for r in inside[:6])
-                                 + ('…' if len(inside) > 6 else '') + '.' + _where(indices)})
+                                 + ('…' if len(inside) > 6 else '') + '.' + _where(indices, building)})
         hard.extend(item for item in blocking if of_stated(item))
 
     def told_as_stated(item):

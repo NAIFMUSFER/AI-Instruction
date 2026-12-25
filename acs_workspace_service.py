@@ -250,11 +250,11 @@ def rooms_exceed_message(preflight):
     """FB-07 (D3-16): a warehouse whose confirmed room minima exceed its building area, in
     the owner's words: each room and its area, their total, the building's area, what to
     change. brief-program.mjs (roomsExceedMessage) says the same on the page, for free."""
-    from acs_design_library import ROLE_LABELS
+    from acs_storey_names import role_label
     import re
     named = []
     for role, area in (preflight.get("rooms") or [])[:12]:
-        words = role if re.search(r"[\u0600-\u06FF]", role) else ROLE_LABELS.get(role.lower(), "«%s»" % role[:40])
+        words = role if re.search(r"[\u0600-\u06FF]", role) else role_label(role) or "«%s»" % role[:40]
         named.append("%s %s" % (words, _m2(area)))
     return ("مجموع أقل مساحات الغرف التي أكدتها في المستودع (%s) هو %s، وهو أكبر من مساحة المبنى المستهدفة %s. "
             "قلّل مساحة غرفة أو أكثر، أو كبّر مساحة المبنى، ثم أعد المحاولة؛ لن يصغّر ACS غرفة أكدتها دون "
@@ -2673,9 +2673,7 @@ def add_boundary(store, project_id, actor_id, command):
     layout = site_tools.access_layout(site)
     if not layout.get("walls") or not layout.get("gates"):
         raise PlanError("INVALID_GEOMETRY", "لا يمكن حفظ سور مغلق دون فتحة واضحة على الحد.")
-    streets = site.get("streets")
-    fronts = {str(s.get("side") if isinstance(s, dict) else s).upper()[:1]
-              for s in streets} if isinstance(streets, list) else set()
+    fronts = set(site_tools.street_sides(site))
     for f in features:
         if not isinstance(f, dict) or f.get("kind") not in ("path","walkway","driveway","footpath","truck_court","apron"):
             continue

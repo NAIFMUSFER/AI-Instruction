@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {drawAtScale,frameBounds} from '../render/frame-bounds.mjs';
-import {arabicDigits,floorLabel as storeyName,roofName,roomNameFromId} from '../core/plan-labels.mjs';
+import {arabicDigits,floorLabel,levelName,roofName,roomNameFromId,storeyTitle} from '../core/plan-labels.mjs';
+import {siteStreets} from '../core/site-streets.mjs';
 export {frameBounds};
 import {attachAlbumViews} from './album-views.mjs';
 import {eyeLevelFrame,streetFront} from './album-views.mjs';
@@ -103,7 +104,7 @@ export const STREET_FRONT={N:'nz',S:'pz',W:'nx',E:'px'};
 // then a street assumption that is not a corner plot's other street.
 export function streetSides(site,assumptions,streets=null){
   const sides=list=>[...new Set((Array.isArray(list)?list:[]).map(s=>String(s).trim().toUpperCase()).filter(s=>Object.hasOwn(STREET_FRONT,s)))];
-  const stated=sides(site?.streets);
+  const stated=siteStreets(site);
   if(stated.length)return stated;
   const plot=sides(streets);
   if(plot.length)return plot;
@@ -1120,7 +1121,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
       const over=greens.filter(g=>g.box.max.y>row.box.max.y+.001&&meets(g.box,row.box));if(!over.length)continue;
       const y=Math.max(...over.map(g=>g.box.max.y));overlays.push({kind:row.feature.kind==='deck'?'wood_deck':'paving',box:[row.box.min.x,y,row.box.min.z,row.box.max.x,y+.01,row.box.max.z]});
     }
-    const streets=Array.isArray(statedSite?.streets)?statedSite.streets:[];
+    const streets=siteStreets(statedSite);
     for(const row of siteRows){
       if(measuredStalls.size)break;
       const f=stated.get(row.feature?.id);if(!f||!(f.kind==='parking'||/parking|موقف/i.test(String(f.role||''))))continue;
@@ -1186,13 +1187,14 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   // Presets are one row of chips (it scrolls sideways on a phone) so the model keeps the screen.
   const presets=element('div',null,toolbar,'av-presets');presets.setAttribute('role','group');presets.setAttribute('aria-label','زاوية العرض');
   const buttons={};for(const [name,label]of Object.entries(VIEW_LABELS)){const button=element('button',label,presets);button.type='button';button.dataset.view=name;buttons[name]=button;}
-  const floorLabel=element('label','الدور المعروض',toolbar);const floors=element('select',null,floorLabel);floors.setAttribute('aria-label','الدور المعروض في المجسّم');
+  const floors=element('select',null,element('label','الدور المعروض',toolbar));floors.setAttribute('aria-label','الدور المعروض في المجسّم');
   const all=element('option','جميع الأدوار',floors);all.value='all';
   // Launch test 2026-12-06 (L3-16): a warehouse roofed at three heights listed «السطح»
   // three times. Several roofs are each named by what they cover (roofName).
   const roofOrder=[...roofLevels].sort((a,b)=>a-b);
   const roofTitle=index=>roofOrder.length<2?'السطح':roofName(options.projections?.find(p=>p?.level_index===index),options.projections)||'السطح '+arabicDigits(roofOrder.indexOf(index)+1);
-  [...levels.keys()].sort((a,b)=>a-b).forEach(index=>{const option=element('option',roofLevels.has(index)?roofTitle(index):storeyName(index),floors);option.value=String(index);});
+  const levelTitle=level=>level===null?'لا يحمل معرّف دور':roofLevels.has(level)?roofTitle(level):levelName(level,options.projections);
+  [...levels.keys()].sort((a,b)=>a-b).forEach(index=>{const option=element('option',levelTitle(index),floors);option.value=String(index);});
   floors.disabled=!levels.size;
   const reset=element('button','إعادة الضبط',toolbar);reset.type='button';
   const tourButton=element('button','جولة تلقائية',toolbar);tourButton.type='button';tourButton.setAttribute('aria-pressed','false');
@@ -1234,7 +1236,6 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   let roomChoice=null;
   const roomCard=createRoomCard(stage,{onClose:(facts,reason)=>{if(reason==='close')select(null);}});
   const roomTitle=(level,room)=>options.projections?.find(p=>p.level_index===level)?.primitives?.find(p=>p.source?.room_id===room)?.label||(room?roomNameFromId(room):'الموقع');
-  const levelTitle=level=>level===null?'لا يحمل معرّف دور':roofLevels.has(level)?roofTitle(level):storeyName(level);
   // Tapping shows a small card with the Arabic room name; ids only in the engineer view.
   function showInfo(title,detail){
     inspector.replaceChildren();if(!title){inspector.hidden=true;return null;}
@@ -2170,9 +2171,7 @@ export function designerPlan(building,levels=[],bounds=null){
   const inRoom=(px,pz)=>rooms.some(({rect:[x,z,w,d]})=>px>x&&px<x+w&&pz>z&&pz<z+d);
   // The street the design states is the front (as in the approved viewer); else the side
   // with the most outside door width.
-  // (The designer writes a street as "N" or as {"side":"N",…}.)
-  const streets=(Array.isArray(building.site?.streets)?building.site.streets:[]).map(s=>s&&typeof s==='object'?s.side??s.edge:s);
-  let front=streetFront({streets:streetSides({streets},building.meta?.assumptions)});
+  let front=streetFront({streets:streetSides(building.site,building.meta?.assumptions)});
   if(!front){
     const width=new Map();
     for(const door of doors){const out=wayIn([door],inRoom,null);if(out){const key=Math.round(out.n.x)+','+Math.round(out.n.z);width.set(key,(width.get(key)||0)+door.width);}}
@@ -2277,6 +2276,11 @@ export function stagedAlbumInterior(rooms,colliders){
   return {rooms:living,obstacles};
 }
 
+// What the designer's own sheets call its storey number n («الميزانين»), from its building.json.
+function designerTitle(building,n){
+  const list=Array.isArray(building?.levels)?building.levels:[];
+  return storeyTitle({...list.find((l,i)=>l&&l.kind!=='roof'&&(Number.isInteger(l.index)?l.index:i)===n),index:n},list);
+}
 // The designer's storeys and their rooms in words («وصف» of the model's tools), from its
 // building.json: each room's clear size where the rooms beside it give one, as its card does.
 function designerStoreys(building){
@@ -2285,7 +2289,7 @@ function designerStoreys(building){
     .filter(({level})=>level&&level.kind!=='roof'&&Array.isArray(building.floors?.[level.template]?.rooms)).sort((a,b)=>a.n-b.n)
     .map(({level,n})=>{
       const rooms=building.floors[level.template].rooms.filter(room=>Array.isArray(room?.rect)&&room.rect.length===4&&room.rect.every(Number.isFinite)&&room.rect[2]>0&&room.rect[3]>0);
-      return {title:storeyName(n),rooms:rooms.map(room=>{
+      return {title:designerTitle(building,n),rooms:rooms.map(room=>{
         let clear=null;try{clear=clearRoomSize(room,rooms,building);}catch{clear=null;}
         const known=Array.isArray(clear)&&clear.length>=2&&[clear[0],clear[1]].every(v=>Number.isFinite(v)&&v>0);
         return {name:String(room.name||'').trim()||roomNameFromId(String(room.id||'')),...roomCardLines(room.rect[2],room.rect[3],known?[clear[0],clear[1]]:null)};
@@ -2494,6 +2498,7 @@ export async function showDesignerModel(container, bytes, options={}) {
   // model names storeys L0, L1, level_L2 or B1, and the roof RF, ROOF, roof or
   // «ROOF_السطح»; some (the villa) have no separate roof.
   const {levels,roofs}=designerParts(gltf.scene);
+  for(const level of levels){const title=designerTitle(options.building,level.n);if(title!==floorLabel(level.n))level.label=title;}
   // The building itself: its storeys and roof (the whole model when it names none).
   const built=[...levels.map(level=>level.box),...roofs.map(roof=>new THREE.Box3().setFromObject(roof))].reduce((box,part)=>box.union(part),new THREE.Box3()).union(levels.length?new THREE.Box3():bounds);
   // Launch round 3 (L3-8): the overview framed the whole file, the plot and the street band
@@ -2634,7 +2639,7 @@ export async function showDesignerModel(container, bytes, options={}) {
     const base=storey?storey.floor:walkFloor,top=storey?Math.min(storey.box.max.y,base+4):base+3;
     unmarkRoom();roomMark=new THREE.Box3Helper(new THREE.Box3(new THREE.Vector3(row.x,base,row.z),new THREE.Vector3(row.x+row.w,top,row.z+row.d)),0x078bba);
     roomMark.material.depthTest=false;roomMark.material.transparent=true;roomMark.renderOrder=10;roomMark.userData.presentationOnly=true;presentation.add(roomMark);
-    roomCard.show({name:String(row.room.name||'').trim()||roomNameFromId(String(row.room.id||'')),floor:storeyName(n),level:n,room:String(row.room.id||''),
+    roomCard.show({name:String(row.room.name||'').trim()||roomNameFromId(String(row.room.id||'')),floor:designerTitle(options.building,n),level:n,room:String(row.room.id||''),
       ...roomCardLines(row.w,row.d,Array.isArray(clear)&&clear.length>=2&&clear.every(v=>Number.isFinite(v)&&v>0)?[clear[0],clear[1]]:null)});
     render();
   }

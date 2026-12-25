@@ -22,7 +22,7 @@ import hashlib
 import math
 
 import acs_storey_geometry as SG
-from acs_geometry_contract import open_air
+from acs_geometry_contract import court, open_air
 
 EDGES = ("N", "S", "W", "E")
 ROOF_ROOM_PREFIX = "roof_"
@@ -309,7 +309,7 @@ def _uncovered(occupied, floors, top, wall_h, floor_height, slab):
         above = [rc for other, e, others in rows if e > elevation + _EPS for _, rc in others if rc is not None]
         storey = min([floor_height] + [e - elevation for _, e, _ in rows if e > elevation + _EPS])
         for room, rc in rooms:
-            if rc is None or SG._role(room) in SG.COURT_ROLES or _under_taller(room, rc, rooms, wall_h):
+            if rc is None or court(room) or _under_taller(room, rc, rooms, wall_h):
                 continue
             pieces = _open_pieces(rc, above)
             if not pieces or (pieces[0] is not rc and open_air(room)):

@@ -306,25 +306,26 @@ class ReportFacts(unittest.TestCase):
             return [{"id": unit + "_b", "name": "غرفة نوم", "role": "bedroom", "unit_id": unit, "rect": [x, 0, w, 4]},
                     {"id": unit + "_k", "name": "مطبخ", "role": "kitchen", "unit_id": unit, "rect": [x, 4, w, 4]}]
         rooms = flat("A", 0, 5) + flat("B", 5, 6)
-        building = {"wall_t": 0.2, "site": {"w": 20, "d": 25, "features": [{"kind": "parking", "bays": 3}, {"kind": "parking"}]},
+        building = {"wall_t": 0.2, "site": {"w": 20, "d": 25, "features": [{"kind": "parking", "bays": 3, "rect": [1, 18, 7.5, 5.5]},
+                                                              {"kind": "parking", "rect": [9, 18, 2.5, 5.5]}]},
                     "levels": [{"index": 0, "template": "g", "name": "الأرضي"}, {"index": 1, "template": "t", "name": "الأول"},
                                {"index": 2, "template": "t", "name": "الثاني"}],
                     "floors": {"g": {"rooms": rooms + [{"id": "p", "name": "فناء", "role": "courtyard", "rect": [11, 0, 5, 8]}]},
                                "t": {"rooms": rooms}}}
         self.assertEqual(R.summary_rows(building), [
             ("مساحة الأرض", "500.00 م² (20.00 × 25.00 م)"),
-            ("المساحة المبنية في الأرضي", "91.84 م²، أي 18% من الأرض"),      # 11.2 × 8.2, the court left out
-            ("المساحة المبنية في الأول", "91.84 م²"), ("المساحة المبنية في الثاني", "91.84 م²"),
+            ("المساحة المبنية في الدور الأرضي", "91.84 م²، أي 18% من الأرض"),      # 11.2 × 8.2, the court left out
+            ("المساحة المبنية في الدور الأول", "91.84 م²"), ("المساحة المبنية في الدور الثاني", "91.84 م²"),
             ("المساحة المبنية في كل الأدوار", "275.52 م²"), ("عدد الشقق", "6"),
-            ("المساحة الصافية لكل شقة في الأرضي", "36.48 م²، 44.08 م²"),       # 4.8 × 3.8 twice, 5.8 × 3.8 twice
-            ("المساحة الصافية لكل شقة في الأول", "36.48 م²، 44.08 م²"),
-            ("المساحة الصافية لكل شقة في الثاني", "36.48 م²، 44.08 م²"), ("المواقف على الأرض", "4")])
+            ("المساحة الصافية لكل شقة في الدور الأرضي", "36.48 م²، 44.08 م²"),       # 4.8 × 3.8 twice, 5.8 × 3.8 twice
+            ("المساحة الصافية لكل شقة في الدور الأول", "36.48 م²، 44.08 م²"),
+            ("المساحة الصافية لكل شقة في الدور الثاني", "36.48 م²، 44.08 م²"), ("المواقف على الأرض", "4")])
         report = R.facts_markdown(building)
         self.assertLess(report.index("ملخص المساحات"), report.index("| غرفة نوم"))
         self.assertEqual(R.mismatches(report, building), [], "ACS's own table is not a statement to correct")
         # A villa: no count of flats, and a plot that was not stated is not invented.
         home = {"levels": building["levels"][:1], "floors": {"g": {"rooms": [dict(r, unit_id="villa") for r in rooms]}}}
-        self.assertEqual([row[0] for row in R.summary_rows(home)], ["المساحة المبنية في الأرضي"])
+        self.assertEqual([row[0] for row in R.summary_rows(home)], ["المساحة المبنية في الدور الأرضي"])
         self.assertEqual(R.summary_rows({}), [])
 
     def test_a_row_is_its_own_floors_room(self):
@@ -346,10 +347,10 @@ class ReportFacts(unittest.TestCase):
         lines[kitchens[0]], lines[kitchens[1]] = lines[kitchens[1]], lines[kitchens[0]]
         found = R.mismatches("\n".join(lines), building)
         self.assertEqual([(m["kind"], m["stated"], m["actual"], m["room"]) for m in found],
-                         [("room_size", "5.85 × 5.85", "3.85 × 3.85", "المطبخ (الأرضي)"),
-                          ("room_size", "3.85 × 3.85", "5.85 × 5.85", "المطبخ (الأول)")])
+                         [("room_size", "5.85 × 5.85", "3.85 × 3.85", "المطبخ (الدور الأرضي)"),
+                          ("room_size", "3.85 × 3.85", "5.85 × 5.85", "المطبخ (الدور الأول)")])
         self.assertEqual(R.describe(found[0]),
-                         "أبعاد «المطبخ (الأرضي)» في التقرير 5.85 × 5.85 م، وفي التصميم المحفوظ 3.85 × 3.85 م.")
+                         "أبعاد «المطبخ (الدور الأرضي)» في التقرير 5.85 × 5.85 م، وفي التصميم المحفوظ 3.85 × 3.85 م.")
         # Two numbered bedrooms of one floor, their sizes swapped.
         lines = honest.splitlines()
         beds = [i for i, line in enumerate(lines) if line.startswith("| غرفة نوم")]
@@ -362,8 +363,8 @@ class ReportFacts(unittest.TestCase):
         table = "| الفراغ | الأبعاد (م) |\n|---|---|\n| المطبخ | 5.85 × 5.85 |\n"
         found = R.mismatches("## الدور الأرضي\n\n### المطبخ والمعيشة\n\n" + table.replace("المطبخ", "مجلس")
                              .replace("5.85 × 5.85", "3.85 × 3.85"), building)
-        self.assertEqual([(m["kind"], m["stated"], m["actual"]) for m in found], [("room_floor", "الأرضي", "الأول، الثاني")])
-        self.assertEqual(R.describe(found[0]), "يذكر التقرير «مجلس» في «الأرضي»، وهذا الفراغ في التصميم المحفوظ في «الأول، الثاني».")
+        self.assertEqual([(m["kind"], m["stated"], m["actual"]) for m in found], [("room_floor", "الدور الأرضي", "الدور الأول، الدور الثاني")])
+        self.assertEqual(R.describe(found[0]), "يذكر التقرير «مجلس» في «الدور الأرضي»، وهذا الفراغ في التصميم المحفوظ في «الدور الأول، الدور الثاني».")
         by_column = "| الدور | الفراغ | الأبعاد (م) |\n|---|---|---|\n| الدور %s | المطبخ | 5.85 × 5.85 |\n"
         self.assertEqual(R.mismatches(by_column % "الثاني", building), [], "the second floor repeats the first")
         self.assertEqual([m["kind"] for m in R.mismatches(by_column % "الأرضي", building)], ["room_size"])

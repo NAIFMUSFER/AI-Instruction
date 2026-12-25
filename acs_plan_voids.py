@@ -21,7 +21,7 @@ A void that a neighbour's window or door opens onto (live 2026-12-07: the 2 x 3.
 well both flats' kitchens and en-suites took their only windows from) is never made a
 store, and is joined to a neighbour only when no window opens onto it: either would
 close those openings. It is named «منور» instead, a court open to the sky
-(role "courtyard", acs_validate.COURT_ROLES), and no room changes size.
+(role "courtyard", acs_geometry_contract.court), and no room changes size.
 
 A void that is not a rectangle (readiness D1-27, FB-13: the owner's failed apartment
 kept a 3.96 m² L-shaped pocket beside its lift the free repair left alone) is cut into
@@ -688,4 +688,4 @@ def _close_shaped(current, base, brief, requirements, confirmed, locked, groups,
 
 def _floors(model, members):
     from acs_storey_names import floors_text
-    return floors_text(_storeys(model, members)) or 'المخطط'
+    return floors_text(_storeys(model, members), model) or 'المخطط'

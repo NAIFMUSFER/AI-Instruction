@@ -42,10 +42,13 @@ import struct
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import acs_report_facts as RF  # noqa: E402  (beside this file: the sandbox mounts them)
+import acs_geometry_contract as GC  # noqa: E402  (beside this file: the sandbox mounts them)
+import acs_report_facts as RF  # noqa: E402
 import acs_roof as ROOF  # noqa: E402
 import acs_storey_geometry as SG  # noqa: E402
-from acs_geometry_contract import basement_hall, parapet_spans  # noqa: E402
+from acs_geometry_contract import parapet_spans  # noqa: E402
+from acs_site_features import access_layout, car_stalls, drawn_stalls, ground_level, site_features, stalls_said, street_sides, street_width, surface_kind  # noqa: E402
+from acs_storey_names import storey_name, street_index  # noqa: E402
 
 VERSION = 2
 OUTPUTS = "/mnt/session/outputs"
@@ -68,8 +71,6 @@ FRAME_MM = (20.0, 10.0, 410.0, 287.0)        # the sheet frame: left, bottom, ri
 STRIP_MM = 80.0                              # the title strip inside the frame, on the right
 PNG_WIDTH_PX = 2000
 GUARD_H = 1.1                                # a wall that only open-air rooms stand against
-STOREY_NAMES = ("الدور الأرضي", "الدور الأول", "الدور الثاني", "الدور الثالث", "الدور الرابع", "الدور الخامس",
-                "الدور السادس", "الدور السابع", "الدور الثامن", "الدور التاسع", "الدور العاشر")
 SECTION_LETTERS = ("أ", "ب")
 PLAN_NORTH_DEG = {"up": 0, "right": 90, "down": 180, "left": 270}
 MAIN_ROLES = ("majlis", "living", "family", "hall", "salon", "reception", "lobby", "dining", "open_office",
@@ -311,7 +312,7 @@ class Floor:
         self.index = index
         self.rooms = rooms
         self.tops = tops or {}
-        self.open_air = {id(r) for r in self.rooms if RF._open_air(r) and not basement_hall(r, index)}
+        self.open_air = {id(r) for r in self.rooms if GC.open_air(r) and not GC.below_ground(r, index)}
         self.inside = [r for r in self.rooms if id(r) not in self.open_air]
         self.clear = RF.clear_sizes(design.b, self.rooms)
         self._walls()
@@ -375,7 +376,7 @@ class Floor:
                     solid = [r for r in sides if r is not None and id(r) not in self.open_air]
                     # A court or a light well is inside the building: its own walls are walls, not a guard.
                     height = max((self.wall_top(r) for r in sides if r is not None and (
-                        id(r) not in self.open_air or RF._role(r) in SG.COURT_ROLES)), default=None)
+                        id(r) not in self.open_air or GC.court(r))), default=None)
                     piece = {"axis": axis, "fixed": fixed, "a": u0, "b": u1, "h": height, "ext": len(solid) < 2}
                     last = pieces[-1] if pieces else None
                     if (last and last["axis"] == axis and last["fixed"] == fixed and abs(last["b"] - u0) < TOL
@@ -500,8 +501,7 @@ class Design:
                 continue
             index = int(round(_f(level.get("index"), float(position))))
             elevation = _f(level.get("elevation"), index * self.fh)
-            name = _text(level.get("name")) or (STOREY_NAMES[index] if 0 <= index < len(STOREY_NAMES)
-                                                 else ("القبو" if index < 0 else "الدور %d" % index))
+            name = _text(storey_name(dict(level, index=index), listed))
             node = "L%d" % index if index >= 0 else "B%d" % -index
             if any(l["node"] == node for l in self.levels):
                 continue
@@ -521,15 +521,14 @@ class Design:
         # Earlier edits saved gardens, paths and gates alongside "features".
         # Preserve the original records for other consumers of building.json.
         self.access = None
+        self.stalls = drawn_stalls(site)
         if any(site.get(key) for key in ("garden", "paths", "gates")):
-            from acs_site_features import site_features
             self.features += site_features({key: site.get(key) for key in ("garden", "paths")})
             self.features += [dict(g, kind="gate") for g in site.get("gates") or [] if isinstance(g, dict)]
         if self.plot and (site.get("boundary_wall") is False or
                           (site.get("boundary_wall") is True and site.get("boundary_wall_h") is not None)):
             # The checker, compiler and approval sheets already use this
             # contract. The drawing kit must make the exact same openings.
-            from acs_site_features import access_layout
             self.access = access_layout(site)
             self.features = [dict(f, kind=f.get("kind") or f.get("role") or f.get("type"))
                              for f in self.features if f.get("kind") != "boundary_wall"]
@@ -538,7 +537,6 @@ class Design:
             l["index"] >= 0 for l in self.levels) else 0.0) - 0.15
         # The yard the site states lower (a raised loading dock, a floor reached by steps).
         if self.site.get("ground_level_m") is not None:
-            from acs_site_features import ground_level
             self.ground = min(self.ground, ground_level(self.site) or 0.0)
 
     def _raise(self, drawn, roofs):
@@ -649,33 +647,18 @@ class Design:
             north = self.meta.get("north_read")
         return PLAN_NORTH_DEG.get(north, 0) if isinstance(north, str) else 0
 
+    def street_level(self):
+        """The storey at the street (acs_storey_names.street_index)."""
+        at = street_index(self.levels)
+        return next(level for level in self.levels if level["index"] == at)
+
     def streets(self):
         """The plot sides a street runs along, as stated: ["N", ...]."""
-        found = []
-        for value in (self.site.get("streets"), self.site.get("street")):
-            for item in value if isinstance(value, list) else [value]:
-                side = item.get("side") if isinstance(item, dict) else item
-                if isinstance(side, str) and side.strip().upper()[:1] in EDGES and side.strip().upper()[:1] not in found:
-                    found.append(side.strip().upper()[:1])
-        return found
+        return street_sides(self.site)
 
     def street_width(self, edge):
-        """The stated width of the street on one side, or None.
-
-        site.street_widths_m names each street's own width; site.street_width_m is
-        then the front (first) street's. A site without street_widths_m keeps the
-        old meaning: one street_width_m for every street it lists."""
-        own = self.site.get("street_widths_m")
-        if isinstance(own, dict) and _f(own.get(edge)):
-            return _f(own.get(edge))
-        for value in (self.site.get("streets"), self.site.get("street")):
-            for item in value if isinstance(value, list) else [value]:
-                if (isinstance(item, dict) and str(item.get("side") or "").strip().upper()[:1] == edge
-                        and _f(item.get("width_m"), _f(item.get("width")))):
-                    return _f(item.get("width_m"), _f(item.get("width")))
-        if isinstance(own, dict) and self.streets()[:1] != [edge]:
-            return None
-        return _f(self.site.get("street_width_m"), _f(self.site.get("street_width")))
+        """The stated width of the street on one side, or None."""
+        return street_width(self.site, edge)
 
     def setbacks(self):
         value = self.site.get("setbacks_m") if isinstance(self.site.get("setbacks_m"), dict) else self.site.get("setbacks")
@@ -687,9 +670,9 @@ class Design:
         upper = self.above(level)
         if upper is None:
             return []
-        out, above = [], [r for r in self.floor(upper).rooms if RF._role(r) in RF.STAIR_ROLES]
+        out, above = [], [r for r in self.floor(upper).rooms if GC.stair_room(r)]
         for r in self.floor(level).rooms:
-            if RF._role(r) not in RF.STAIR_ROLES:
+            if not GC.stair_room(r):
                 continue
             core = r.get("core_id")
             if any((core and o.get("core_id") == core) or _overlap(r["rect"], o["rect"]) > 0.5 for o in above):
@@ -700,7 +683,7 @@ class Design:
 
     def main_entrance(self):
         """(level, opening, outward (dx, dz)) of the main entrance door, or None."""
-        level = next((l for l in self.levels if l["index"] == 0), self.levels[0])
+        level = self.street_level()
         floor, best = self.floor(level), None
         for o in floor.openings:
             if o["kind"] == "window" or o["item"].get("dock"):
@@ -827,7 +810,7 @@ def section_cuts(design, stated=()):
     x = at (horizontal is z, seen from the west). The first passes through the
     stair, along its flights; the second crosses it through the largest room."""
     cuts = [{"line": line, "at": at} for line, at in stated if line in ("x", "z") and _f(at) is not None][:2]
-    ground = next((l for l in design.levels if l["index"] == 0), design.levels[0])
+    ground = design.street_level()
     floor = design.floor(ground)
     if not cuts:
         stairs = [s for level in design.levels for s in design.stairs(level)]
@@ -837,7 +820,7 @@ def section_cuts(design, stated=()):
             cuts.append({"line": "x" if layout["along"] == "z" else "z", "at": (flight["v0"] + flight["v1"]) / 2})
     if len(cuts) < 2:
         rooms = sorted(floor.inside or floor.rooms, key=lambda r: -r["rect"][2] * r["rect"][3])
-        big = next((r for r in rooms if RF._role(r) not in RF.STAIR_ROLES), rooms[0])
+        big = next((r for r in rooms if not GC.stair_room(r)), rooms[0])
         x, z, w, d = big["rect"]
         want = ("z" if cuts[0]["line"] == "x" else "x") if cuts else (
             "z" if design.box[2] - design.box[0] >= design.box[3] - design.box[1] else "x")
@@ -1128,7 +1111,7 @@ def room_fill(floor, room, at_grade=True):
         return SITE_STYLE[surface][0]
     if id(room) in floor.open_air:
         return FILLS["air"]
-    if role in RF.STAIR_ROLES or role in RF.LIFT_ROLES or "shaft" in role or "duct" in role:
+    if GC.core_room(room) or "shaft" in role or "duct" in role:
         return FILLS["core"]
     if any(word in role for word in WET_ROLES):
         return FILLS["wet"]
@@ -1204,7 +1187,7 @@ def label_room(sheet, floor, room, short=False, swings=()):
     free = free_boxes(full, blocked) if blocked else [full]
     words = name.split()
     halves = [" ".join(words[:(len(words) + 1) // 2]), " ".join(words[(len(words) + 1) // 2:])] if len(words) > 1 else None
-    back = RF._role(room) in RF.STAIR_ROLES or bool(room.get("racks") or room.get("furniture"))
+    back = GC.stair_room(room) or bool(room.get("racks") or room.get("furniture"))
 
     def place(lines, caps, turned, box, ground):
         centre = sheet.P((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
@@ -1435,7 +1418,7 @@ def stair_words(design, level, floor):
         under = max(lower, key=lambda l: l["index"])
         for room, layout in design.stairs(under):
             for r in floor.rooms:
-                if id(r) not in out and RF._role(r) in RF.STAIR_ROLES and _overlap(r["rect"], room["rect"]) > 0.5:
+                if id(r) not in out and GC.stair_room(r) and _overlap(r["rect"], room["rect"]) > 0.5:
                     out[id(r)] = (layout, "نزول")
     return out
 
@@ -1470,7 +1453,7 @@ def item_boxes(floor, room, key):
             x, z = x - w / 2, z - d / 2
         elif rot:
             continue
-        pitch = _f(item.get("pitch"), 0) if key == "stations" else 0
+        pitch = _f(item.get("pitch"), 0) if key in ("stations", "objects") else 0     # a row of them, as the 3D builds it
         count = int(_f(item.get("count"), 1)) if pitch > 0 else 1
         for i in range(max(1, min(count, 60))):
             a, b = (x, z + i * pitch) if item.get("dir") == "z" else (x + i * pitch, z)
@@ -1645,7 +1628,7 @@ def plan_sheet(design, level, cuts, number):
         role = RF._role(r)
         if id(r) in marked:
             stair_symbol(sheet, *marked[id(r)])
-        elif role in RF.LIFT_ROLES:
+        elif GC.lift_room(r):
             x, z, w, dd = r["rect"]
             a, b, c, e = P(x + t / 2, z + t / 2), P(x + w - t / 2, z + dd - t / 2), P(x + w - t / 2, z + t / 2), P(
                 x + t / 2, z + dd - t / 2)
@@ -1653,8 +1636,7 @@ def plan_sheet(design, level, cuts, number):
             sheet.line([c, e], lw=0.13, color=GREY, z=3)
     swings = swing_boxes(floor) + feature_labels(sheet, floor)
     for r in sorted(floor.rooms, key=lambda r: -r["rect"][2] * r["rect"][3]):
-        role = RF._role(r)
-        label_room(sheet, floor, r, short=role in RF.STAIR_ROLES or role in RF.LIFT_ROLES, swings=swings)
+        label_room(sheet, floor, r, short=GC.core_room(r), swings=swings)
     own = floor.bounds()
     left, bottom = P(own[0] - t / 2, own[3] + t / 2), P(own[2] + t / 2, own[3] + t / 2)
     top = P(own[0] - t / 2, own[1] - t / 2)
@@ -1689,15 +1671,19 @@ def _feature_shape(feature):
 
 
 def _feature_kind(feature):
-    return str(feature.get("kind") or feature.get("type") or feature.get("use") or "").strip().lower()
+    return str(feature.get("kind") or feature.get("type") or feature.get("use") or feature.get("role") or "").strip().lower()
 
 
-def _boundary_gate(feature, site):
-    # Preserve the legacy sheet styles for role-only landscaping. A drawing
-    # that declares a perimeter must cut even a role-only gate through it.
-    return "gate" in _feature_kind(feature) or (
-        feature.get("role") == "gate" and
-        (site.get("boundary_wall") is True or _f(site.get("boundary_wall_h"), 0) > 0))
+def _feature_style(feature):
+    """A site feature's SITE_STYLE: by its own word, else by what every output reads it as
+    (acs_site_features), so a pool named by its role is water here as in the approved 3D."""
+    kind = _feature_kind(feature)
+    word = next((word for word in SITE_STYLE if word in kind), None) or surface_kind(feature)
+    return SITE_STYLE.get(word, SITE_STYLE["paving"] if word else ("#efece4", "paving", 0.02))
+
+
+def _boundary_gate(feature):
+    return "gate" in _feature_kind(feature)
 
 
 def _gate_edge(feature, plot):
@@ -1741,7 +1727,7 @@ def _gate_span(feature, plot):
 def _site_openings(design):
     """Gate segments on the plot edge, in metres, for the site sheet and DXF."""
     for feature in design.access["gates"] if design.access else design.features:
-        if design.access or _boundary_gate(feature, design.site):
+        if design.access or _boundary_gate(feature):
             segment = _gate_span(feature, design.plot)
             if segment:
                 yield segment
@@ -1769,24 +1755,23 @@ def site_sheet(design, number):
         sheet.box(*plot, fill="#f7f4ec", edge="none", z=1)
     drawn = []
     for feature in d.features:
-        shape, kind = _feature_shape(feature), _feature_kind(feature)
+        shape = _feature_shape(feature)
         if shape:
             area = shape[1][2] * shape[1][3] if shape[0] == "rect" else 1e9 if shape[0] == "poly" else 0.0
-            drawn.append((-area, len(drawn), feature, kind, shape))
-    for _, _, feature, kind, (form, value) in sorted(drawn, key=lambda item: item[:2]):
-        fill = next((style[0] for word, style in SITE_STYLE.items() if word in kind), "#efece4")
+            drawn.append((-area, len(drawn), feature, shape))
+    for _, _, feature, (form, value) in sorted(drawn, key=lambda item: item[:2]):
         if form == "line":
             sheet.line([P(*p) for p in value], lw=0.3, color=GREY, ls=DASH, z=3)
             continue
         points = value if form == "poly" else [(value[0], value[1]), (value[0] + value[2], value[1]),
                                                (value[0] + value[2], value[1] + value[3]), (value[0], value[1] + value[3])]
-        sheet.poly([P(*p) for p in points], fill=fill, edge=GREY, lw=0.13, z=2)
+        sheet.poly([P(*p) for p in points], fill=_feature_style(feature)[0], edge=GREY, lw=0.13, z=2)
         stalls = feature.get("stall_rects") if isinstance(feature.get("stall_rects"), list) else feature.get("stalls")
         for stall in stalls if isinstance(stalls, list) else []:
             r = _rect(stall) if isinstance(stall, dict) else _rect({"rect": stall})
             if r:
                 sheet.box(r[0], r[1], r[0] + r[2], r[1] + r[3], edge=GREY, lw=0.13, z=3)
-    ground = next((l for l in d.levels if l["index"] == 0), d.levels[0])
+    ground = d.street_level()
     floor = d.floor(ground)
     outline = Region(floor.footprint())
     sheet.loops([[P(*p) for p in loop] for loop in outline.loops()], fill="#cfc8ba", edge=INK, lw=0.5, z=4)
@@ -1801,13 +1786,13 @@ def site_sheet(design, number):
     sheet.text(centre[0], centre[1] - 2.6, "%d %s · %s × %s م" % (floors, "دور" if floors == 1 else "أدوار",
                                                                  _m(own[2] - own[0] + t), _m(own[3] - own[1] + t)),
                cap=1.9, back=True)
-    for _, _, feature, kind, (form, value) in sorted(drawn, key=lambda item: item[:2]):
+    for _, _, feature, (form, value) in sorted(drawn, key=lambda item: item[:2]):
         name = _text(feature.get("name"), 40)
         if not name or form == "line":
             continue
         if form == "rect":
             cx, cz, w, dd = value[0] + value[2] / 2, value[1] + value[3] / 2, value[2], value[3]
-            inner = [s[1] for _, _, other, _, s in drawn if other is not feature and s[0] == "rect"
+            inner = [s[1] for _, _, other, s in drawn if other is not feature and s[0] == "rect"
                      and s[1][2] * s[1][3] < w * dd and s[1][0] < cx < s[1][0] + s[1][2] and s[1][1] < cz < s[1][1] + s[1][3]]
             if inner:                             # another feature lies over the middle: name the widest free band
                 ix0, iz0 = min(i[0] for i in inner), min(i[1] for i in inner)
@@ -1854,9 +1839,9 @@ def site_sheet(design, number):
                     "%s %s" % ({"N": "شمال", "S": "جنوب", "E": "شرق", "W": "غرب"}[e], _m(v)) for e, v in backs.items()) + " م.")
         sheet.dimension(P(plot[0], plot[3] + grow["S"]), P(plot[2], plot[3] + grow["S"]), -8.0, _m(plot[2] - plot[0]))
         sheet.dimension(P(plot[0] - grow["W"], plot[1]), P(plot[0] - grow["W"], plot[3]), -8.0, _m(plot[3] - plot[1]))
+        for x, z, w, depth in d.stalls:
+            sheet.box(x, z, x + w, z + depth, edge=GREY, lw=.24, z=5)
         if d.access:
-            for x, z, w, depth in d.access["stalls"]:
-                sheet.box(x, z, x + w, z + depth, edge=GREY, lw=.24, z=5)
             for wall in d.access["walls"]:
                 x, z, w, depth = wall["rect"]
                 sheet.box(x, z, x + w, z + depth, fill=INK, edge="none", z=6)
@@ -1865,8 +1850,6 @@ def site_sheet(design, number):
                                    _m(d.access["height_m"]))
             elif d.site.get("boundary_wall") is True:
                 sheet.notes.append("لم يُرسم السور. راجع ارتفاعه ومواضع البوابات وعروضها.")
-            if d.access["stalls"]:
-                sheet.notes.append("عدد المواقف ذات الأبعاد المحددة %d." % len(d.access["stalls"]))
             if 0 < len(d.access["gates"]) <= 10:
                 sides = {"N": "شمال", "S": "جنوب", "W": "غرب", "E": "شرق"}
                 for i, g in enumerate(d.access["gates"], 1):
@@ -1886,6 +1869,9 @@ def site_sheet(design, number):
         sheet.arrow(tail, tip, lw=0.35, color=RED, z=8)
         sheet.text(tail[0] + out[0] * 1.0, tail[1] - out[1] * 2.2 + (2.2 if out[1] == 0 else 0.0), "المدخل", cap=1.8,
                    color=RED, bold=True, back=True)
+    parked = stalls_said(car_stalls({"site": d.site}))
+    if parked:
+        sheet.notes.append("المواقف على الأرض: " + parked + ".")
     sheet.notes += ["الأبعاد بالمتر. الخط المنقّط حد الأرض، والخطوط المتقطعة داخل المبنى حدود الأدوار العليا."]
     sheet.finish()
     return sheet
@@ -2371,7 +2357,7 @@ def _level_approach(d, shaped):
             if form != "rect":
                 return None
             if ((id(feature) in walks and matches(feature, path)) or
-                    (_boundary_gate(feature, d.site) and matches(feature, gate_rect))):
+                    (_boundary_gate(feature) and matches(feature, gate_rect))):
                 replaced.add(id(feature))
             elif _overlap(route, value) > 1e-8:
                 return None  # crossing another feature needs individual grading
@@ -2424,8 +2410,7 @@ def _site_model(d, model):
     for rank, (_, _, feature, (form, value)) in enumerate(sorted(shaped, key=lambda item: item[:2])):
         if approach and id(feature) in replaced:
             continue
-        kind = _feature_kind(feature)
-        style = next((s for word, s in SITE_STYLE.items() if word in kind), ("", "paving", 0.02))
+        style = _feature_style(feature)
         material = style[1]
         if material is None:
             continue
@@ -2466,7 +2451,7 @@ def _site_model(d, model):
     if d.plot and d.site.get('boundary_wall') is not False and high and 0 < high <= 6:
         gates = {}
         for feature in d.features:
-            span = _gate_span(feature, plot) if _boundary_gate(feature, d.site) else None
+            span = _gate_span(feature, plot) if _boundary_gate(feature) else None
             if span:
                 edge = _gate_edge(feature, plot)
                 gates.setdefault(edge, []).append((min(span[0][0], span[1][0]), max(span[0][0], span[1][0]))
@@ -2528,7 +2513,7 @@ def _cameras(d, model, camera_rooms=()):
         model.cameras.append(("CAM_02_المدخل", eye, (door[0], d.ground + min(0.45 * height, 3.0), door[1])))
     else:
         model.cameras.append(("CAM_02_المدخل", *_orbit(d, 0, 8)))
-    ground = next((l for l in d.levels if l["index"] == 0), d.levels[0])
+    ground = d.street_level()
     floor = d.floor(ground)
     wanted = [r for rid in camera_rooms for r in floor.inside if str(r.get("id")) == str(rid)]
     if not wanted:
@@ -2809,7 +2794,7 @@ def write_dxf(design, path):
                  d.plot[2] - backs.get("E", 0.0), d.plot[3] - backs.get("S", 0.0), "A-SITE")
         dim(site, d.plot[0], d.plot[2], d.plot[3] + 1.2, _m(d.plot[2] - d.plot[0]) + " م")
         dim(site, d.plot[1], d.plot[3], d.plot[0] - 1.2, _m(d.plot[3] - d.plot[1]) + " م", vertical=True)
-    ground = next((l for l in d.levels if l["index"] == 0), d.levels[0])
+    ground = d.street_level()
     for x0, z0, x1, z1 in d.floor(ground).footprint():
         loop(site, x0, z0, x1, z1, "A-WALL")
     for feature in d.features:
@@ -2823,13 +2808,13 @@ def write_dxf(design, path):
         label = _text(feature.get("name") or feature.get("label") or "", 40)
         if label and kind != "line":
             text(site, label, sum(q[0] for q in points) / len(points), sum(q[1] for q in points) / len(points), 0.3, "A-SITE")
+    for layer, rects, colour in (("A-SITE-WALL", [w["rect"] for w in d.access["walls"]] if d.access else [], 7),
+                                 ("A-SITE-PARKING", d.stalls, 8)):
+        if rects:
+            doc.layers.add(layer, color=colour)
+            for x, z, w, depth in rects:
+                loop(site, x, z, x + w, z + depth, layer)
     if d.access:
-        for layer, rects, colour in (("A-SITE-WALL", [w["rect"] for w in d.access["walls"]], 7),
-                                      ("A-SITE-PARKING", d.access["stalls"], 8)):
-            if rects:
-                doc.layers.add(layer, color=colour)
-                for x, z, w, depth in rects:
-                    loop(site, x, z, x + w, z + depth, layer)
         if d.access["gates"]:
             doc.layers.add("A-SITE-GATE", color=1)
             for (x0, z0), (x1, z1) in _site_openings(d):
@@ -3064,11 +3049,18 @@ def render_views(design, model, renders):
     """renders/view_1.png (from the entrance side), view_2.png (from the far
     corner) and view_3.png (from above with the roof off, and the storeys above
     the ground left out so its rooms are seen). Returns what each shows."""
-    d = design
-    upper = {l["node"] for l in d.levels if l["index"] > 0}
+    d, street = design, design.street_level()
+    upper = {l["node"] for l in d.levels if l["index"] > street["index"]}
+    below = {l["node"] for l in d.levels if l["index"] < street["index"]}
+    # The land is a thin plate here: what stands under it would hang below the plot
+    # (audit 2026-12-25), so a basement is shown from the yard up, as on the façades.
+    model, whole = Model(), model
+    for node, material, x0, y0, z0, x1, y1, z1 in whole.boxes:
+        model.box(node, material, x0, max(y0, d.ground) if node in below else y0, z0, x1, y1, z1)
+    model.tops = [top for top in whole.tops if top[0] not in below or max(_heights(top[2], top[3])) > d.ground]
     shots = (("view_1", "منظر من جهة المدخل", _orbit(d, 28, 17, margin=1.3), ()),
              ("view_2", "منظر من الجهة المقابلة", _orbit(d, 208, 20, margin=1.3), ()),
-             ("view_3", "منظر علوي والسقف مرفوع - " + next((l["name"] for l in d.levels if l["index"] == 0), d.levels[0]["name"]),
+             ("view_3", "منظر علوي والسقف مرفوع - " + street["name"],
               _orbit(d, 25, 58, margin=1.22), {"ROOF"} | upper))
     out = []
     for name, title, (eye, target), hide in shots:

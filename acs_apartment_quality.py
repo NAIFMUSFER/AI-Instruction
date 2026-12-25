@@ -46,6 +46,7 @@ import math
 import re
 
 from acs_brief_check import IN_CLAUSE, NEGATION, NOT_NEEDED
+from acs_geometry_contract import people_lift
 
 EPS = 1e-6
 MAX_RATIO = 2.0
@@ -160,7 +161,7 @@ def disclose_lift(building):
     meta = building.get('meta') if isinstance(building, dict) else None
     floors = building.get('floors') if isinstance(building, dict) else None
     if not isinstance(floors, dict) or not any(
-            isinstance(r, dict) and _role(r) in ('elevator', 'lift')
+            isinstance(r, dict) and people_lift(r)
             for f in floors.values() if isinstance(f, dict) for r in f.get('rooms') or []):
         return building
     if not isinstance(meta, dict):
@@ -304,7 +305,7 @@ def _measure(building, brief=None, requirements=None):
                                  'largest_m2': round(large[0], 1)}))
     storeys = _storeys(building)
     if len(storeys) >= LIFT_MIN_STOREYS and not lift_ruled_out(brief):
-        lifted = any(_role(r) in ('elevator', 'lift') for t in _templates(building)
+        lifted = any(people_lift(r) for t in _templates(building)
                      for r in (building['floors'][t].get('rooms') or []) if isinstance(r, dict))
         if not lifted:
             out.append(('APT_LIFT_MISSING', storeys[0]['template'], None, {'storeys': len(storeys)}))
@@ -366,7 +367,7 @@ def check(building, brief=None, requirements=None):
     import acs_plot_rules as P
     where = {}
     for template, indices in P._groups(building):
-        where.setdefault(template, P._where(indices))
+        where.setdefault(template, P._where(indices, building))
     out = []
     for code, template, room, measured in _measure(building, brief, requirements):
         item = {'code': code, 'severity': 'advisory',

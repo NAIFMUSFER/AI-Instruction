@@ -41,6 +41,8 @@ import json
 import math
 import re
 
+from acs_storey_names import floor_name
+
 FLOOR_NOT_FITTED = 'PLAN_PROGRAM_FLOOR_NOT_FITTED_L'   # + floor index: the fallback could not fit that floor
 LEVEL_METRIC = 'room_count_by_level'
 ENSUITE_METRIC = 'ensuite_bedroom_count_by_level'
@@ -76,15 +78,6 @@ WET_STACK_MIN_M2 = 0.5         # assumption: an upper wet room overlaps a wet ro
 STAIR_W, STAIR_D = 2.6, 5.0    # two U flights of about 1.2 m with a mid landing, 3.2 m storey
 LIFT_W, LIFT_D = 2.0, 2.2      # a passenger lift shaft
 LOBBY_D = STAIR_D - LIFT_D     # the landing beside the stairs, in front of the lift
-
-FLOOR_NAMES = ('الدور الأرضي', 'الدور الأول', 'الدور الثاني', 'الدور الثالث', 'الدور الرابع', 'الدور الخامس',
-               'الدور السادس', 'الدور السابع', 'الدور الثامن', 'الدور التاسع')
-
-
-def floor_name(index):
-    """Fixed Arabic name of a floor by its index (never model or owner text)."""
-    return FLOOR_NAMES[index] if 0 <= index < len(FLOOR_NAMES) else 'الدور ' + str(index)
-
 
 def _fmt(value):
     value = round(float(value), 2)
@@ -926,7 +919,6 @@ def wet_over_dry(model):
     at least WET_OVER_DRY_SHARE of its area over a majlis, a living or dining room or a
     bedroom of the storey below (rectangles on the wall centrelines). Storeys drawn from
     one template stack wet room over wet room and are not compared."""
-    from acs_storey_names import floor_name as storey
     levels = _model_levels(model)
     out, said = [], set()
     for below, above in zip(levels, levels[1:]):
@@ -945,8 +937,8 @@ def wet_over_dry(model):
                 continue
             name = str(room.get('name') or room.get('id')).strip()[:40]
             word = DRY_BELOW_WORDS[_role(dry)]
-            text = ('نحو ' + str(int(round(share * 100))) + '٪ من مساحة «' + name + '» في ' + storey(above.get('index'))
-                    + ' فوق «' + str(dry.get('name') or word).strip()[:40] + '» في ' + storey(below.get('index'))
+            text = ('نحو ' + str(int(round(share * 100))) + '٪ من مساحة «' + name + '» في ' + floor_name(above.get('index'), model)
+                    + ' فوق «' + str(dry.get('name') or word).strip()[:40] + '» في ' + floor_name(below.get('index'), model)
                     + '؛ يُفضَّل نقل «' + name + '» فوق حمام أو مطبخ أو ممر لتجنّب تمديدات الصرف فوق ' + word
                     + '. ملاحظة تخطيطية من ACS، وليست بندًا في كود البناء.')
             if text in said:

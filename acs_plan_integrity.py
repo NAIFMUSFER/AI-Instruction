@@ -38,6 +38,7 @@ import math
 from functools import lru_cache
 
 import acs_room_shape as RS
+from acs_geometry_contract import stair_room
 
 VOID_MIN_M2 = 1.0         # stated tolerance: a smaller uncovered piece is drawing slack
 VOID_MIN_WIDTH_M = 0.5    # a strip narrower than this is a wall, a chase or drawing slack, not floor
@@ -110,10 +111,10 @@ def _occupied_templates(model):
     return out
 
 
-def _where(indices):
+def _where(indices, model):
     """« في الدور الأول»: the storey list's own words (launch test round 4, L4-2: «الدور 1»)."""
     from acs_storey_names import floors_text
-    return ' في ' + floors_text(indices) if indices else ''
+    return ' في ' + floors_text(indices, model) if indices else ''
 
 
 def _industrial(model):
@@ -367,7 +368,7 @@ def interior_voids(model):
             ref = near[0] if near else rooms[0]
             out.append({'code': VOID_CODE, 'severity': 'error', 'room_ref': [template, ref.get('id')],
                         'message': '[' + template + '/' + str(ref.get('id')) + '] ' + _void_text(info, names)
-                        + _where(indices) + '. أعطِ هذه المساحة لغرفة مجاورة، أو اجعلها فراغًا مسمّى '
+                        + _where(indices, model) + '. أعطِ هذه المساحة لغرفة مجاورة، أو اجعلها فراغًا مسمّى '
                         '(ممر أو فناء أو منور) حتى تُرسم وتُحسب.',
                         'area_m2': round(info['area'], 2), 'region_m': _region(info)})
             if len(out) >= 16:
@@ -469,7 +470,7 @@ def _role(room):
     return str((room or {}).get('role') or '').strip().lower()
 
 
-def _narrowed_doors(template, indices, parent_rooms, rooms):
+def _narrowed_doors(template, where, parent_rooms, rooms):
     from warehouse_planning import VEHICLE_DOOR_MIN_W as MIN
     before = {r.get('id'): r for r in parent_rooms}
     out, seen = [], set()
@@ -499,7 +500,7 @@ def _narrowed_doors(template, indices, parent_rooms, rooms):
             seen.add(pair)
             between = ('بين «' + _name(room) + '» و«' + _name(other) + '»') if other else ('الخارجي في «' + _name(room) + '»')
             text = ('[' + template + '/' + str(room.get('id')) + '] الباب ' + between + ' ضاق في هذا التعديل من '
-                    + _fmt(old_w) + ' م إلى ' + _fmt(new_w) + ' م' + _where(indices) + '، وهو ممر للرافعات؛ أقل عرض '
+                    + _fmt(old_w) + ' م إلى ' + _fmt(new_w) + ' م' + where + '، وهو ممر للرافعات؛ أقل عرض '
                     'لباب تمر منه الرافعات في هذا المستودع ' + _fmt(MIN) + ' م. أعِد عرضه إلى ' + _fmt(MIN) + ' م على الأقل')
             wall = _shared_wall(room, other) if other else None
             if wall is not None and wall < MIN - 0.01:
@@ -528,11 +529,11 @@ def edit_findings(parent, model):
             ref = given[0]
             out.append({'code': GAP_CODE, 'severity': 'error', 'room_ref': [template, ref.get('id')],
                         'message': '[' + template + '/' + str(ref.get('id')) + '] ترك هذا التعديل ' + _void_text(info, names)
-                        + _where(indices) + ': صغُر ' + gave + ' ولم تأخذ مساحته غرفة أخرى. أعِد هذه المساحة إلى '
+                        + _where(indices, model) + ': صغُر ' + gave + ' ولم تأخذ مساحته غرفة أخرى. أعِد هذه المساحة إلى '
                         + gave + ' أو أعطها لغرفة مجاورة، أو اجعلها فراغًا مسمّى (ممر أو فناء) إن كان هذا مقصودًا.',
                         'area_m2': round(info['area'], 2), 'region_m': _region(info)})
         if industrial:
-            out += _narrowed_doors(template, indices, parent_rooms, rooms)
+            out += _narrowed_doors(template, _where(indices, model), parent_rooms, rooms)
         if len(out) >= 16:
             break
     return out[:16]
@@ -572,7 +573,7 @@ def _door_gap(rooms, room, door, declared):
 
 
 _PASSAGE_ROLES = frozenset({'corridor', 'hall', 'hallway', 'lobby', 'entrance', 'entry', 'foyer', 'landing',
-                            'stair', 'stairs', 'circulation', 'passage'})
+                            'circulation', 'passage'})      # beside the stairs
 
 
 def door_gaps(model):
@@ -592,7 +593,7 @@ def door_gaps(model):
         airy = _airy_rooms(rooms)
         seen = set()
         # The room behind the door is named first, the passage it should open onto second.
-        order = sorted(range(len(rooms)), key=lambda k: _role(rooms[k]) in _PASSAGE_ROLES)
+        order = sorted(range(len(rooms)), key=lambda k: stair_room(rooms[k]) or _role(rooms[k]) in _PASSAGE_ROLES)
         for k in order:
             room = rooms[k]
             if k in airy:
@@ -613,7 +614,7 @@ def door_gaps(model):
                 out.append({'code': DOOR_GAP_CODE, 'severity': 'error', 'room_ref': [template, room.get('id')],
                             'message': '[' + template + '/' + str(room.get('id')) + '] باب «' + _name(room)
                             + '» في جداره ' + _SIDE_AR[door['edge']] + ' يفتح على فجوة عرضها ' + _fmt(gap)
-                            + ' م بينها وبين «' + _name(other) + '»' + _where(indices) + '، فلا يُدخل منه إلى «'
+                            + ' م بينها وبين «' + _name(other) + '»' + _where(indices, model) + '، فلا يُدخل منه إلى «'
                             + _name(other) + '». ألصق الغرفتين بجدار واحد، أو انقل الباب إلى جدار يلاصق غرفة '
                             'أو الخارج.', 'gap_m': round(gap, 3)})
                 if len(out) >= 16:

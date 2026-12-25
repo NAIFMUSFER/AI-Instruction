@@ -55,7 +55,8 @@ import re
 import acs_plan_drafting as DR
 import acs_room_shape as RS
 import acs_storey_geometry as SG
-from acs_geometry_contract import SPLIT_LEVEL_KEY, level_elevation, open_air, open_passage, wall_edges
+import acs_storey_names as NAMES
+from acs_geometry_contract import SPLIT_LEVEL_KEY, level_elevation, open_air, open_passage, stair_room, wall_edges
 
 SCHEMA = "acs.plan-ifc-elements/1.0"
 DOOR_LEAF_M = 0.05            # acs_compiler's door leaf
@@ -450,7 +451,7 @@ def opening_stairs(rooms: list, stairs: list, industrial: bool) -> list:
     (acs_compiler.level_plan_parity): those that arrive at a level which draws more than its
     rooms' own walls. A stair that only reaches the plain deck of the automatic roof opens
     nothing there."""
-    beyond = any(str(r.get("role") or "").lower() in DR.STAIR_ROLES or SPLIT_LEVEL_KEY in r
+    beyond = any(stair_room(r) or SPLIT_LEVEL_KEY in r
                  or (not isinstance(r.get("walls"), list) and not wall_edges(r, industrial) and not open_air(r))
                  for r in rooms)
     return [s for s in stairs if beyond and s.get("basis") == "STAIR_ROOM" and s["role"] in ("down", "both")]
@@ -773,7 +774,10 @@ def site_geometry(site, industrial=False) -> dict:
         if isinstance(site, dict) and (site.get("boundary_wall") is True or
                                       (site.get("boundary_wall") is False and SITE.parking(site))):
             problems.append("PLOT_SIZE_MISSING")
-        return empty
+        # A plan whose wall was never decided still carries the stalls it measures.
+        layout = {"walls": [], "height_m": None, "gates": [], "stalls": SITE.drawn_stalls(site)}
+        if problems or not layout["stalls"]:
+            return empty
     if problems:
         return empty
     walls = layout["walls"]
@@ -909,31 +913,14 @@ def site_losses(site, plot=None, industrial=False) -> list:
 # ---------------------------------------------------------------------------
 # STEP writing (acs_bim.serialise_ifc extension)
 # ---------------------------------------------------------------------------
-AR_FLOORS = ("الدور الأرضي", "الدور الأول", "الدور الثاني", "الدور الثالث", "الدور الرابع", "الدور الخامس",
-             "الدور السادس", "الدور السابع", "الدور الثامن", "الدور التاسع", "الدور العاشر")
-
-
-ROLE_WORDS = {"roof_deck": "سطح", "stairs": "درج", "stair": "درج", "storage": "مخزن", "laundry": "غرفة غسيل",
-              "closet": "خزانة", "dressing": "غرفة ملابس", "balcony": "شرفة", "elevator": "مصعد"}
-
-
-def long_name(space: dict, role: str = "") -> str:
+def long_name(space: dict, role: str = "", storey: str = "") -> str:
     """«اسم الفراغ – الدور»: a space's readable name, never its plan id (a space
-    named only by its id reads as its use)."""
+    named only by its id reads as its use), with the name of its ``storey``."""
     from acs_residential_access import ROLE_AR
     name = str(space.get("name") or "").strip()
     if not name or name == space.get("number") or re.fullmatch(r"[A-Za-z0-9_.:-]+", name):
-        name = ROLE_AR.get(role) or ROLE_WORDS.get(role) or "فراغ"
-    index = space.get("level_index")
-    if space.get("level_kind") == "roof":
-        floor = "السطح"
-    elif type(index) is int and 0 <= index < len(AR_FLOORS):
-        floor = AR_FLOORS[index]
-    elif type(index) is int and index < 0:
-        floor = "القبو %d" % abs(index)
-    else:
-        floor = "الدور %s" % index
-    return (name + " – " + floor)[:120]
+        name = ROLE_AR.get(role) or NAMES.role_label(role) or "فراغ"
+    return (name + " – " + storey)[:120]
 
 
 class Writer:
@@ -957,11 +944,17 @@ class Writer:
         # Owner journey 2026-11-30: IfcSpace.LongName held the plan's ids
         # («level_0_closet_1») beside the Arabic Name. LongName is the space's
         # readable name with its floor; its plan id stays in ACS_SpaceSource.
+        # A storey is named here as the sheets and the report name it, never «Level 1».
+        levels = exchange.get("levels") or []
+        storeys = {lv["index"]: NAMES.storey_name(lv, levels) for lv in levels}
+        for lv in levels:
+            lv["name"] = storeys[lv["index"]]
         for space in (exchange.get("spaces") or []) + (exchange.get("roof_references") or []):
             self.room_ids[space["canonical_id"]] = space["number"]
             role = self.elements.get("space_roles", {}).get(space["canonical_id"]) or (
                 "roof_deck" if space.get("level_kind") == "roof" else "")
-            space["number"] = long_name(space, role)
+            space["number"] = long_name(space, role, "السطح" if space.get("level_kind") == "roof"
+                                        else storeys[space["level_index"]])
 
     def write(self, f, refs: dict) -> None:
         import acs_bim as B

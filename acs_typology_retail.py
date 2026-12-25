@@ -223,7 +223,7 @@ def check(building, options=None):
     res_floors = [i for t, i, _ in storeys
                   if any(C.role(r) in RESIDENTIAL_ROLES and r.get('unit_id') for r in C.rooms_of(building, t))]
     upper_use = [i for t, i, _ in storeys if i > 0 and any(
-        C.role(r) not in C.CIRCULATION_ROLES | C.CORE_ROLES for r in C.rooms_of(building, t))]
+        not C.circulation(r) for r in C.rooms_of(building, t))]
     for t, i, room in sales:
         rooms = C.rooms_of(building, t)
         need = SHOWROOM_FRONTAGE_M if C.role(room) == 'showroom' else SHOP_FRONTAGE_M
@@ -243,13 +243,13 @@ def check(building, options=None):
         links = C.graph(rooms)
         lobbies = [k for k, r in enumerate(rooms) if C.role(r) in ('residential_lobby', 'lobby')
                    and C.longest_exterior_run(r, rooms) >= 1.0 - C.EPS]
-        stairs = [k for k, r in enumerate(rooms) if C.role(r) in C.CORE_ROLES]
+        stairs = [k for k, r in enumerate(rooms) if C.core_room(r)]
         if not lobbies:
             out.append(C.finding('RETAIL_NO_SEPARATE_ENTRANCE', 'error', 'الأدوار العليا بلا مدخل مستقل على الواجهة في '
                 'الدور الأرضي. أضف residential_lobby على الشارع يصل إلى الدرج.', 'saudi_guide', 'MOMAH_RES_COMM',
                 fix='add a residential_lobby on the facade leading to the upper stairs'))
         elif stairs:
-            allowed = {k for k, r in enumerate(rooms) if C.role(r) in C.CIRCULATION_ROLES | C.CORE_ROLES}
+            allowed = {k for k, r in enumerate(rooms) if C.circulation(r)}
             reach = C.reachable(lobbies, allowed, links)
             for k in stairs:
                 if k not in reach:
@@ -268,7 +268,7 @@ def check(building, options=None):
             if not roles & {'bedroom', 'living', 'majlis'}:
                 missing.append('living')
             if missing:
-                out.append(C.finding('RETAIL_APARTMENT_INCOMPLETE', 'error', C.floor_name(i) + ': الشقة «' + unit
+                out.append(C.finding('RETAIL_APARTMENT_INCOMPLETE', 'error', C.floor_name(i, building) + ': الشقة «' + unit
                     + '» ينقصها: ' + '، '.join(ROOM_TABLE[m]['ar'] if m in ROOM_TABLE else 'حمام' for m in missing) + '.',
                     'program', 'IRC2015_R304', template=t, unit_id=unit, fix='apartment ' + unit + ' needs '
                     + ', '.join(missing)))

@@ -12,12 +12,12 @@ const SLAB_M=.15,SLAB_MAX_M=.35,PARAPET_M=.9,EPS=1e-6;
 const COVERED=new Set(['covered','porch','veranda','verandah','carport','canopy','shade','pergola','void','atrium','mezzanine']);
 const num=v=>typeof v==='number'&&Number.isFinite(v),positive=v=>num(v)&&v>0?v:null;
 const q=v=>Math.round(v*1e6)/1e6;
-const role=room=>String(room?.role??'').trim().toLowerCase();
+const role=room=>String(room?.role??'').trim().toLowerCase().replace(/[- ]/g,'_'),words=room=>role(room).split('_');
 const rect=room=>{const r=room?.rect;return Array.isArray(r)&&r.length===4&&r.every(num)&&r[2]>0&&r[3]>0?r:null;};
 const share=(a,b,margin=.05)=>Math.min(a[0]+a[2],b[0]+b[2])-Math.max(a[0],b[0])>margin&&Math.min(a[1]+a[3],b[1]+b[3])-Math.max(a[1],b[1])>margin;
 
 export const isCourt=room=>COURT_ROLES.includes(role(room));
-export const openToSky=room=>isCourt(room)||openAir(room)&&!role(room).replace(/[- ]/g,'_').split('_').some(word=>COVERED.has(word));
+export const openToSky=room=>isCourt(room)||openAir(room)&&!words(room).some(word=>COVERED.has(word));
 export const clearHeight=model=>positive(model.wall_h)||3;
 export const storeyHeight=model=>positive(model.floor_height)||clearHeight(model)+.2;
 export function slabThickness(model){
@@ -31,8 +31,8 @@ export function deckRise(height,clear,storey,slab){
   const short=storey-slab-height;
   return short>=-EPS&&(short<=SLAB_MAX_M+EPS||height>=clear-EPS)?storey:height+slab;
 }
-// An open-air room of a storey; a basement's parking hall is indoors.
-const hall=(here,room)=>here.index<0&&['parking','parking_hall'].includes(role(room).replace(/[- ]/g,'_'));
+// An open-air room of a storey; a basement's car park is indoors, and its ramp comes up into the open.
+const hall=(here,room)=>here.index<0&&openAir(room)&&!words(room).includes('ramp')&&words(room).some(word=>['parking','carport','driveway'].includes(word));
 const yard=(here,room)=>openAir(room)&&!hall(here,room);
 function reaches(height,under,highest){
   const short=under-height;

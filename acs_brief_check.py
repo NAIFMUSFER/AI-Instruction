@@ -25,7 +25,9 @@ import math
 import re
 from pathlib import Path
 
-from acs_site_features import NOT_CAR_WORDS, PARKING_WORDS
+from acs_geometry_contract import core_room
+from acs_site_features import STALL_FIX, car_stalls, stalls_against, street_sides
+from acs_storey_names import floor_name
 from acs_api_errors import ar_count
 
 # Everyday Saudi words for rooms, counts and capacity (G-33, G-04): «مشب»، «مغاسل»، «مطبخ
@@ -1731,7 +1733,7 @@ def _wc_counts(reader, level, groups):
             continue
         start, end, n, bound, access = max(items, key=lambda item: item[4])
         shown = "نحو %d" % n if bound == "about" else "%d على الأقل" % n if bound == "min" else str(n)
-        label = _PLURAL[family] + (" في " + _floor_name(level) if level is not None else "")
+        label = _PLURAL[family] + (" في " + floor_name(level) if level is not None else "")
         reader.add("stated_room_count", start, end, label, shown + (_WC_ACCESS_SHOWN if access else ""),
                    n, family=family, level=level, bound=bound, accessible_one=access or None, marks=True)
 
@@ -3340,9 +3342,8 @@ def is_service_roof(building, level):
     rooms = floor.get('rooms') if isinstance(floor, dict) else None
     if not isinstance(rooms, list) or not rooms or not all(isinstance(r, dict) and _rect(r) for r in rooms):
         return False
-    roles = {str(r.get('role') or '').strip().lower() for r in rooms}
-    core = {'stairs', 'elevator', 'service_elevator'}
-    return bool(roles & core) and roles <= core | {'corridor', 'landing', 'roof_deck'}
+    return any(core_room(r) for r in rooms) and all(
+        core_room(r) or str(r.get('role') or '').strip().lower() in ('corridor', 'landing', 'roof_deck') for r in rooms)
 
 
 def storeys_drawn(model):
@@ -4871,9 +4872,8 @@ def _street(model, brief):
     for word, side in (("شمال", "N"), ("جنوب", "S"), ("شرق", "E"), ("غرب", "W")):
         if re.search(r"شارع[^.\n]{0,40}?(?:من\s+)?(?:جهه\s+)?(?:ال)?" + word, text):
             return side
-    site = model.get("site") if isinstance(model.get("site"), dict) else {}
-    streets = site.get("streets")
-    if isinstance(streets, list) and streets and streets[0] in ("N", "S", "E", "W"):
+    streets = street_sides(model.get("site"))
+    if streets:
         return streets[0]
     meta = model.get("meta") if isinstance(model.get("meta"), dict) else {}
     street = meta.get("street")
@@ -4991,55 +4991,10 @@ def _site_items(model):
     return out
 
 
-# One vocabulary of car parking for rooms and the site (acs_site_features.parking).
-_PARKING_WORDS, _NOT_CAR = PARKING_WORDS, NOT_CAR_WORDS
-
-
 def _stalls(model):
-    """(stalls drawn, stalls of a usable size, the short ones' sizes): STALL_W x
-    STALL_D of acs_plot_rules is the smallest stall counted (#11). Stall lines
-    drawn inside a paved parking surface (a carport) count by the surface when it
-    holds them at that size: the lines mark the bays, the paving is what a car
-    uses (launch QA 2026-12-02, V-1: two 3.0 x 5.4 bays in a 6.2 x 5.6 carport)."""
-    from acs_plot_rules import STALL_D, STALL_W
-    drawn, usable, short = 0, 0, []
-
-    def fit(rect):
-        w, d = sorted(rect[2:])
-        return max(math.floor((w + LENGTH_TOL) / STALL_W) * math.floor((d + LENGTH_TOL) / STALL_D),
-                   math.floor((d + LENGTH_TOL) / STALL_W) * math.floor((w + LENGTH_TOL) / STALL_D))
-
-    def area(rect, bays=None):
-        nonlocal drawn, usable
-        room = fit(rect)
-        want = bays if bays else max(1, room)          # the stalls this surface stands for
-        drawn += want
-        usable += min(room, want)
-        if room < want:
-            short.append(tuple(sorted(rect[2:])))
-
-    for _, room in _rooms(model):
-        tag = " ".join(str(room.get(k) or "") for k in ("role", "name", "id")).lower()
-        if _PARKING_WORDS.search(plain(tag)) and not _NOT_CAR.search(plain(tag)):
-            bays = next((room[k] for k in ("bays", "stalls", "spaces") if type(room.get(k)) is int), None)
-            area(_rect(room), bays)
-    # The site's parking surfaces and their stalls, as acs_site_features reads them
-    # for the plan too (launch QA 2026-12-02, V-1: a carport's stalls [x, z, w, d]
-    # were not read, so «لا توجد مواقف مرسومة» blocked a villa that drew them).
-    from acs_site_features import parking
-    for surface in parking(model.get("site")):
-        stalls = surface["stalls"]
-        if not stalls:
-            if surface["rect"]:
-                area(surface["rect"], surface["bays"])
-            continue
-        lines = sum(min(1, fit(stall)) for stall in stalls)
-        paved = min(len(stalls), fit(surface["rect"])) if surface["rect"] else 0
-        drawn += len(stalls)
-        usable += max(lines, paved)
-        if max(lines, paved) < len(stalls):
-            short += [tuple(sorted(stall[2:])) for stall in stalls if not fit(stall)]
-    return drawn, usable, short
+    """(stalls drawn, stalls of a usable size, the short ones' sizes), as every output counts them."""
+    found = car_stalls(model)
+    return found["drawn"], found["usable"], found["short"]
 
 
 def _pools(model):
@@ -5310,7 +5265,7 @@ def _measure_wc(model, row, level):
     assignments = [_wc_description(r) for _, r in _rooms(model, level) if in_family(r, "bathroom")]
     matching = [designated for audience, designated in assignments if audience == family]
     actual = len(matching)
-    where = " في " + _floor_name(level) if level is not None else ""
+    where = " في " + floor_name(level) if level is not None else ""
     text = "%s%s" % (_PLURAL[family], where)
     designated = row.get("accessible_one") is True
     if actual != expected and not (bound == "min" and actual > expected):
@@ -5383,7 +5338,7 @@ def _measure(model, row, used, brief):
             for room in fits[:count]:
                 used.add(next((t, room.get("id")) for t, r in _rooms(model, level) if r is room))
             return "ok", "", None
-        where = " في " + _floor_name(level) if level is not None else ""
+        where = " في " + floor_name(level) if level is not None else ""
         want = row.get("shown") or _pair(*row["sides"])
         if not candidates:
             text = "%s: طلبتَ %s، ولا توجد في التصميم%s غرفة من هذا النوع." % (row.get("label"), want, where)
@@ -5404,7 +5359,7 @@ def _measure(model, row, used, brief):
             words = row.get("words") if isinstance(row.get("words"), list) else []
             rooms = [r for _, r in _rooms(model, level) if words and _token_match(words, _tokens(_name(r)))]
             strong = False
-        where = " في " + _floor_name(level) if level is not None else ""
+        where = " في " + floor_name(level) if level is not None else ""
         # FV-1: a count said as a minimum, or whose words leave the total open, is kept by
         # more rooms; an approximate one is noted, never blocking (_totals).
         bound = row.get("bound") if row.get("bound") in ("min", "about") else None
@@ -5456,17 +5411,8 @@ def _measure(model, row, used, brief):
         return "mismatch", "%s: طلبتَ %s، وفي التصميم %s." % (
             row.get("label"), row.get("shown"), "، ".join("%s م من %s" % (_f(v), names[s]) for s, v in short)), round(least, 2)
     if metric == "stated_parking_count":
-        from acs_plot_rules import STALL_D, STALL_W
-        drawn, usable, short = _stalls(model)
-        if usable >= expected:
-            return "ok", "", None
-        if not drawn:
-            return "mismatch", "المواقف: طلبتَ %s، ولا توجد مواقف مرسومة في التصميم." % expected, None
-        if not short:
-            return "mismatch", "المواقف: طلبتَ %s، وفي التصميم %d." % (expected, usable), None
-        sizes = "، ".join(sorted({_pair(w, d) for w, d in short}))
-        return "mismatch", ("المواقف: طلبتَ %s، وفي التصميم %d مرسومة يصلح منها %d؛ أقل مقاس للموقف %s، "
-                            "والمرسوم %s." % (expected, drawn, usable, _pair(STALL_W, STALL_D), sizes)), None
+        state, words = stalls_against(expected, car_stalls(model))
+        return {"ok": "ok", "short": "mismatch", "undrawn": "note"}[state], words, None
     if metric == "stated_pool_size_m":
         pools = _pools(model)
         if not pools:
@@ -5603,11 +5549,6 @@ def _measure(model, row, used, brief):
 def _lived_in(model):
     from acs_residential_access import residential
     return residential(model)
-
-
-def _floor_name(level):
-    names = ("الدور الأرضي", "الدور الأول", "الدور الثاني", "الدور الثالث", "الدور الرابع", "الدور الخامس")
-    return names[level] if 0 <= level < len(names) else "الدور %d" % level
 
 
 _ORDER = {"stated_room_size_m": 0}
@@ -5922,7 +5863,7 @@ def check(model, requirements, brief, absent=True):
             state, message, _ = _measure(model, row, used, brief)
         except (KeyError, TypeError, ValueError, IndexError):
             state, message = "note", "تعذّر على ACS مقارنة %s بالتصميم." % _quote(row)
-        missed = _mismatch(row, message + " صحّح التصميم أو غيّر طلبك قبل الاعتماد.") if state == "mismatch" else None
+        missed = _mismatch(row, message + STALL_FIX) if state == "mismatch" else None
         why = settled.get((judged_key(row), missed["message"])) if settled and missed else None
         if why is not None:
             advisory.append(_misread_note(row, message, why))

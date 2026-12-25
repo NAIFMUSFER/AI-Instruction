@@ -24,6 +24,7 @@ import re
 import unicodedata
 
 from acs_plan_review import PlanError, canonical
+from acs_storey_names import floor_name
 from acs_brief_frame import frame as brief_frame, measurement, villa_bedrooms
 
 SCHEMA = "acs.brief-program/1"
@@ -333,7 +334,7 @@ def validate_program(raw):
         level = _obj(level, ("name", "use", "units", "note"), path, required=True)
         units = _list(level.get("units"), 20, path + ".units")
         units_total += len(units)
-        row = {"name": _text(level.get("name"), 40, path + ".name") or _level_name(i),
+        row = {"name": _text(level.get("name"), 40, path + ".name") or floor_name(i),
                "use": _enum(level.get("use") or "residential", LEVEL_USES, path + ".use"),
                "units": [], "note": _text(level.get("note"), 160, path + ".note")}
         for j, unit in enumerate(units):
@@ -405,11 +406,6 @@ def validate_program(raw):
     if len(canonical(out).encode("utf-8")) > MAX_PROGRAM_BYTES:
         raise _bad("البرنامج")
     return out
-
-
-def _level_name(index):
-    names = ("الأرضي", "الأول", "الثاني", "الثالث", "الرابع", "الخامس", "السادس", "السابع", "الثامن", "التاسع")
-    return "الدور " + (names[index] if index < len(names) else str(index))
 
 
 def _envelope(site):

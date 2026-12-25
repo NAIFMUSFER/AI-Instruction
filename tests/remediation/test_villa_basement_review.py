@@ -89,8 +89,8 @@ class Basement(unittest.TestCase):
             self.assertIn("VILLA_GUEST_WC_MISSING", said)
 
     def test_a_basement_is_named_in_the_owners_words(self):
-        self.assertEqual(V._floor_name(-1), "القبو")
-        self.assertEqual(V._floor_name(0), "الدور الأرضي")
+        self.assertEqual(V.floor_name(-1), "القبو")
+        self.assertEqual(V.floor_name(0), "الدور الأرضي")
 
     def test_a_room_with_no_door_is_found_over_a_basement_too(self):
         for basement in (False, True):

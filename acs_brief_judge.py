@@ -28,6 +28,9 @@ from collections import Counter
 
 import acs_brief_check as BRIEF
 from acs_plot_rules import wall_half
+from acs_report_facts import room_area
+from acs_site_features import car_stalls, stalls_said, street_sides, street_width
+from acs_storey_names import storey_name
 
 KEY = BRIEF.JUDGED_KEY              # meta key; only ACS writes it
 OUTPUT_TOKENS = 9_000               # its reasoning and one line per demand
@@ -148,7 +151,7 @@ def _room_line(room, rooms, model):
     if room.get("unit_id"):
         parts.append("وحدة " + str(room["unit_id"])[:40])
     if size and all(_n(v) for v in size):
-        parts.append("%s × %s م (%s م²)" % (_n(size[0]), _n(size[1]), _n(round(size[0] * size[1], 1))))
+        parts.append("%s × %s م (%s م²)" % (_n(size[0]), _n(size[1]), _n(round(room_area(model, room, size)[0], 1))))
     opens = _doors(room, rooms)
     parts.append("يفتح على: " + opens)
     parts += _place(room, rooms, opens)
@@ -171,23 +174,23 @@ def facts(model):
     out = ["نوع المبنى: %s" % (meta.get("type") or "-")]
     if _n(site.get("w")) and _n(site.get("d")):
         out.append("الأرض: %s × %s م (%s م²)" % (_n(site["w"]), _n(site["d"]), _n(site["w"] * site["d"])))
-    streets = [_SIDES[s] for s in site.get("streets") or [] if s in _SIDES] if isinstance(site.get("streets"), list) else []
-    if streets:                         # street_width_m is the first street's width
-        wide = _n(site.get("street_width_m"))
-        out.append("الشوارع: " + "، ".join(streets) + ("، وعرض شارع %s %s م" % (streets[0], wide) if wide else ""))
+    streets = street_sides(site)
+    if streets:
+        out.append("الشوارع: " + "، ".join(_SIDES[s] for s in streets) + "".join(
+            "، وعرض شارع %s %s م" % (_SIDES[s], _n(street_width(site, s))) for s in streets if _n(street_width(site, s))))
         if _n(site.get("w")) and _n(site.get("d")):
             # «عرضها على الشارع الغربي 50 م»: which side of the land lies along each street.
             out.append("ضلع الأرض على الشارع: " + "، ".join(
                 "%s %s م وعمق الأرض عنه %s م" % ((_SIDES[s], _n(site["w"]), _n(site["d"])) if s in ("N", "S")
                                                  else (_SIDES[s], _n(site["d"]), _n(site["w"])))
-                for s in site["streets"] if s in _SIDES))
+                for s in streets))
     if _n(model.get("floor_height")):
         out.append("ارتفاع الدور %s م، والجدار %s م" % (_n(model["floor_height"]), _n(model.get("wall_h")) or "؟"))
     floors = model.get("floors") if isinstance(model.get("floors"), dict) else {}
     shown = {}
     for level in _dicts(model.get("levels")):
         if level.get("kind") != "roof":
-            shown.setdefault(level.get("template"), []).append(str(level.get("name") or level.get("index")))
+            shown.setdefault(level.get("template"), []).append(storey_name(level, model["levels"]))
     out.append("عدد الأدوار: %d" % sum(len(v) for v in shown.values()))
     for template, names in shown.items():
         floor = floors.get(template) if isinstance(template, str) else None
@@ -214,10 +217,10 @@ def facts(model):
             size = " %s × %s م" % (_n(rect[2]), _n(rect[3])) if rect and all(_n(v) for v in rect) else ""
             kinds["%s · %s%s" % (str(f.get("name") or "-")[:60], str(f.get("kind") or "-")[:30], size)] += 1
         out.extend("- %s%s" % (line, " (العدد %d)" % n if n > 1 else "") for line, n in kinds.items())
-        stalls = sum(f["bays"] if type(f.get("bays")) is int and f["bays"] > 0 else 1
-                     for f in features if f.get("kind") == "parking")
-        if stalls:
-            out.append("عدد المواقف على الأرض: %d" % stalls)
+    for where, indoors in (("على الأرض", False), ("داخل المبنى", True)):
+        said = stalls_said(car_stalls(model, indoors))
+        if said:
+            out.append("عدد المواقف %s: %s" % (where, said))
     notes = [a[:300] for a in meta.get("assumptions") or [] if isinstance(a, str)][:30] \
         if isinstance(meta.get("assumptions"), list) else []
     if notes:

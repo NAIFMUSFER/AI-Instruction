@@ -52,7 +52,8 @@ if str(ROOT) not in sys.path:
 
 import acs_brief_check as BC  # noqa: E402
 import acs_room_dimensions as RD  # noqa: E402
-from acs_dwelling_zoning import CIRCULATION_ROLES, CORE_ROLES, HABITABLE_ROLES  # noqa: E402
+from acs_dwelling_zoning import CIRCULATION_ROLES, HABITABLE_ROLES  # noqa: E402
+from acs_geometry_contract import core_room  # noqa: E402
 
 TYPES = ("villa", "apartment", "warehouse", "office", "hotel", "unusual", "conflicting", "other")
 # Brief ids of the test matrix: V03 is a villa, X01 a conflicting brief.
@@ -243,7 +244,7 @@ def space(model):
         units = Counter()
         for room, (_, _, w, d) in zip(rooms, rects):
             enclosed += w * d
-            if _role(room) in CIRCULATION_ROLES | CORE_ROLES:
+            if core_room(room) or _role(room) in CIRCULATION_ROLES:
                 circulation += w * d
             if isinstance(room.get("unit_id"), str) and room["unit_id"].strip():
                 units[room["unit_id"]] += w * d

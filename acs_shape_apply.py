@@ -30,6 +30,7 @@ import math
 import re
 
 import acs_room_shape as RS
+from acs_geometry_contract import OUTSIDE_FACE_ROLES, core_room
 
 # What one generation may draw: a few shapes, each tried in a bounded number of places
 # (each try runs the full review once, about 0.03 s on a two-storey villa).
@@ -49,7 +50,7 @@ EPS = 1e-6
 # Rooms a shape is never drawn in: circulation, wet and service rooms, cores, outdoor
 # spaces. A shape the owner names for one of them is said not drawn (drawn_note).
 NOT_HOSTS = frozenset({
-    "stairs", "stair", "staircase", "lift", "elevator", "corridor", "hallway", "passage", "lobby_core",
+    "corridor", "hallway", "passage", "lobby_core",
     "bathroom", "toilet", "wc", "ensuite", "toilet_male", "toilet_female", "toilet_accessible",
     "public_toilet", "accessible_toilet", "shaft", "duct", "riser", "store", "storage", "storeroom",
     "store_room", "laundry", "garage", "parking", "carport", "plant", "electrical", "mechanical", "pump",
@@ -86,10 +87,7 @@ def _name(room):
 
 
 # An outdoor space or a room with no wall is open air: it covers no wall of the room
-# beside it (the same reading as the review's shared geometry, which runs in the
-# designer's sandbox and is not imported by server modules).
-OUTDOOR_ROLES = frozenset({"courtyard", "terrace", "balcony", "parking", "yard", "garden", "playground",
-                           "roof_deck", "sahn"})
+# beside it (acs_geometry_contract.OUTSIDE_FACE_ROLES, as the review reads it).
 OPPOSITE = {"N": "S", "S": "N", "E": "W", "W": "E"}
 RUN_EPS = 1e-4
 
@@ -100,7 +98,7 @@ def _enclosed(room):
         return False
     if isinstance(walls, list) and not walls:
         return False
-    return _role(room) not in OUTDOOR_ROLES
+    return _role(room) not in OUTSIDE_FACE_ROLES
 
 
 def _edge(rect, side):
@@ -133,7 +131,7 @@ def _exterior_runs(room, rooms, side):
 
 
 def _host(room):
-    return (_rect(room) is not None and _enclosed(room) and _role(room) not in NOT_HOSTS
+    return (_rect(room) is not None and _enclosed(room) and not core_room(room) and _role(room) not in NOT_HOSTS
             and not room.get("polygon") and len(RS._items(room, "bays")) < RS.MAX_BAYS)
 
 
@@ -144,9 +142,8 @@ def _floor_rooms(model, template):
 
 
 def _street_sides(model):
-    site = model.get("site") if isinstance(model.get("site"), dict) else {}
-    streets = site.get("streets")
-    return [s for s in streets if s in RS.EDGES] if isinstance(streets, list) else []
+    from acs_site_features import street_sides
+    return street_sides(model.get("site"))
 
 
 def _blocking(model, brief, requirements):
@@ -456,7 +453,7 @@ def _storey(model, template):
     idx = sorted(lv["index"] for lv in model.get("levels") or [] if isinstance(lv, dict)
                  and lv.get("template") == template and type(lv.get("index")) is int and lv.get("kind") != "roof")
     try:
-        return floors_text(idx) or ""
+        return floors_text(idx, model) or ""
     except Exception:
         return ""
 

@@ -1816,10 +1816,6 @@ def download(session_id, file_id, client=None, *, tag=PILOT_TAG, project_id=None
 
 
 # ── into the workspace: the designer's building as an ACS revision ───────────
-CORE_KINDS = {"stairs": "stairs", "stair": "stairs", "elevator": "lift", "lift": "lift",
-              "service_elevator": "lift"}
-
-
 # Room collections whose items reach the approved 3D model; each needs an id
 # (tools/acs_plan_handoff._APPROVED_NESTED_COLLECTIONS).
 NESTED_COLLECTIONS = ("racks", "docks", "lanes", "stations", "doors", "windows", "objects", "points", "furniture")
@@ -2762,6 +2758,7 @@ def normalise_building(building):
     the same opening (mirror_shared_doors, review 2026-12-01 #10).
     Each default used and each removal is stated once in meta.assumptions, so
     the owner approves it knowingly. Nothing else changes."""
+    from acs_geometry_contract import lift_room, stair_room
     seen = {}
     floors = building.get("floors") if isinstance(building, dict) else None
     for floor in (floors or {}).values():
@@ -2803,7 +2800,7 @@ def normalise_building(building):
                     item["id"] = candidate
                     taken.add(candidate)
                     kept.add(candidate)
-            kind = CORE_KINDS.get(room.get("role"))
+            kind = "stairs" if stair_room(room) else "lift" if lift_room(room) else None
             rect = room.get("rect")
             if kind and not room.get("core_id") and isinstance(rect, list) and len(rect) == 4 \
                     and all(isinstance(v, (int, float)) for v in rect):

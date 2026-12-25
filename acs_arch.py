@@ -18,7 +18,7 @@
 # =============================================================================
 import json
 import math
-from acs_geometry_contract import parapet_spans, wall_edges
+from acs_geometry_contract import lift_thing, parapet_spans, wall_edges
 import acs_room_shape as RS
 import acs_storey_geometry as SG
 import os
@@ -285,14 +285,13 @@ def _host(opening, walls):
 
 # ------------------------------------------------------- النوى الرأسية --
 _STAIR_WORDS = ("stair", "درج", "سلم")
-_LIFT_WORDS = ("elevator", "lift", "مصعد")
 
 
 def _core_kind(obj):
     k = str(obj.get("kind") or obj.get("name") or "").lower()
     if any(w in k for w in _STAIR_WORDS):
         return "STAIR"
-    if any(w in k for w in _LIFT_WORDS):
+    if lift_thing(k):
         return "ELEVATOR_SHAFT"
     return None
 

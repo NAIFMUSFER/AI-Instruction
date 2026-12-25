@@ -26,8 +26,9 @@ import re
 
 from acs_drafting_standards import DOUBLE_LEAF_MIN_WIDTH_M
 import acs_site_features as SITE
-from acs_geometry_contract import (EDGES, OPEN_PASSAGE_MIN_WIDTH_M, basement_hall, level_elevation, open_air, open_passage, role_words,
-                                   room_floor_offset, wall_edges)
+from acs_geometry_contract import (EDGES, OPEN_PASSAGE_MIN_WIDTH_M, below_ground, core_room, court, level_elevation, lift_room,
+                                   open_air, open_passage, role_words, room_floor_offset, stair_room, wall_edges)
+from acs_storey_names import street_index
 
 INTO = {"N": 1, "W": 1, "S": -1, "E": -1}   # from a wall line into the room whose edge it is, along +z or +x
 TOL = 0.0025  # the local author rounds coincident offsets to a millimetre
@@ -65,15 +66,13 @@ def _rect(room):
 # hinge is the jamb nearer the room's corner, so the open leaf stands against the
 # wall. A door 1.40 m wide or more has two leaves.
 CIRCULATION_ROLES = frozenset({
-    "corridor", "hall", "hallway", "lobby", "entrance", "entry", "foyer", "stairs", "stair",
-    "elevator", "lift", "porch", "circulation", "passage", "landing", "vestibule",
+    "corridor", "hall", "hallway", "lobby", "entrance", "entry", "foyer", "porch", "circulation", "passage",
+    "landing", "vestibule",
 })
 PRIVATE_ROLES = frozenset({
     "bedroom", "bathroom", "wc", "toilet", "closet", "wardrobe", "dressing", "laundry",
     "storage", "store", "pantry", "maid", "driver", "ensuite",
 })
-STAIR_ROLES = frozenset({"stairs", "stair"})
-LIFT_ROLES = frozenset({"elevator", "lift"})
 EXIT_NAME = re.compile(r"طوارئ|طوارىء|emergency|fire\s*exit|escape", re.I)
 EXIT_KINDS = frozenset({"exit", "emergency_exit", "fire_exit"})
 # The kinds of door drawn without a hinged leaf (architect's audit 2026-12-23: a
@@ -107,7 +106,7 @@ def leaf_style(door, width=None, industrial=False, rooms=()) -> str:
     two = bool(door.get("pair") or (_num(leaves) and leaves >= 2) or "double" in said)
     if ROLLER_KIND.search(kind) or ROLLER_NAME.search(name):
         return "roller"
-    if SLIDING_WORDS.search(said) or ("hinge" not in said and any(_role(r) in LIFT_ROLES for r in rooms)):
+    if SLIDING_WORDS.search(said) or ("hinge" not in said and any(lift_room(r) for r in rooms)):
         return "sliding"
     swings = two or "hinge" in said or is_emergency_exit(door)
     if industrial and width > OPEN_PASSAGE_MIN_WIDTH_M + 1e-9 and door.get("material") != "glass" and not swings:
@@ -145,8 +144,14 @@ def exit_outward(rooms: list, axis: str, fixed: float, a: float, b: float, door,
 
 
 def _yard(level_index, room: dict) -> bool:
-    """An open-air room of a storey; a basement's parking hall is indoors."""
-    return open_air(room) and not basement_hall(room, level_index)
+    """An open-air room of a storey; a basement's car park is indoors (``_hall``)."""
+    return open_air(room) and not _hall(level_index, room)
+
+
+def _hall(level_index, room: dict) -> bool:
+    """A basement's car park. Its ramp counts in the built area too (acs_geometry_contract.
+    below_ground), but it comes up into the open: people and cars leave by it."""
+    return below_ground(room, level_index) and "ramp" not in role_words(room)[1]
 
 
 def _width(door) -> float | None:
@@ -159,13 +164,13 @@ def _rank(room: dict, industrial: bool, level_index=None) -> int:
     """How much a door belongs in a room: outdoors -1, a way through 0, a room 1 (a basement's
     parking hall is one), a private room 2."""
     try:
-        enclosed = bool(wall_edges(room, industrial)) or basement_hall(room, level_index)
+        enclosed = bool(wall_edges(room, industrial)) or _hall(level_index, room)
     except ValueError:
         enclosed = True
     if not enclosed or _yard(level_index, room):
         return -1
     role = _role(room)
-    if role in CIRCULATION_ROLES:
+    if role in CIRCULATION_ROLES or core_room(room):
         return 0
     return 2 if role in PRIVATE_ROLES or "bath" in role or "wc" in role else 1
 
@@ -345,7 +350,7 @@ def door_swings(rooms: list, industrial: bool = False, wall_t: float = 0.15, lev
             for across, other in ranked[1:] if stated is None else []:
                 x, z, w, d = (float(v) for v in other["rect"])
                 lo, hi, deep = (x, x + w, d) if axis == "x" else (z, z + d, w)
-                if (_rank(other, industrial, level_index) > 0 and _role(other) not in STAIR_ROLES and lo <= a + TOL and b <= hi + TOL
+                if (_rank(other, industrial, level_index) > 0 and not stair_room(other) and lo <= a + TOL and b <= hi + TOL
                         and deep - wall_t >= max(abs(h - c) for h, c in swing["leaves"])):
                     low = swing["leaves"][0][0] == a
                     turn[1] += [{"leaves": leaves(other, one), "side": across, "into": other.get("id")}
@@ -510,7 +515,7 @@ def wall_heights(model: dict, level: dict) -> dict:
     yard, storey_top = floor_at if (level.get("index") or 0) < 0 and floor is not None else None, \
         max(floor_at, at + storey_height(model))
     # A court is under the edge its own walls stand on, one storey up (``_court_walls``).
-    over = [(e, [rect for _, rect in plated(model, l)], [_rect(r) for r in those if l is floor and _role(r) in COURT_ROLES])
+    over = [(e, [rect for _, rect in plated(model, l)], [_rect(r) for r in those if l is floor and court(r)])
             for e, l, those in over if l is floor or l.get("kind") == "roof"]
     outside = {id(r) for r in rooms if _yard(level.get("index"), r)}
     highest = max((room_height(r, clear) for r in rooms if id(r) not in outside), default=clear)
@@ -518,13 +523,12 @@ def wall_heights(model: dict, level: dict) -> dict:
     for room in rooms:
         height = room_height(room, clear)
         out[id(room)] = height
-        if level.get("kind") == "roof" or (id(room) in outside and _role(room) not in COURT_ROLES):
+        if level.get("kind") == "roof" or (id(room) in outside and not court(room)):
             continue
         rect, base = _rect(room), room_floor_offset(room, at, storey_height(model))[0]
-        court = _role(room) in COURT_ROLES
         for elevation, rects, courts in over + ([] if yard is None else [(yard, [rect], [])]):
             under = elevation - slab - at - base
-            if under + slab < height - _EPS or not any(_share(rect, other) for other in rects + (courts if court else [])):
+            if under + slab < height - _EPS or not any(_share(rect, other) for other in rects + (courts if court(room) else [])):
                 continue                         # the room passes it, or is not under it
             # Past its own storey a room reaches a roof only from just below it: a room the next
             # storey leaves uncovered does not climb to the building's.
@@ -547,7 +551,6 @@ def reserve_ceiling(model: dict, level: dict) -> float | None:
 # Where a floor plate lies and is open
 # ---------------------------------------------------------------------------
 POOL_FLOOR_M = 0.15                          # a pool's own floor slab, under its stated depth
-COURT_ROLES = ("courtyard", "light_well")    # inside the building, open to the sky on every storey
 # Outdoor roles with a cover over them, or inside a building: a roof lies over these.
 COVERED_WORDS = frozenset({"covered", "porch", "veranda", "verandah", "carport", "canopy", "shade",
                            "pergola", "void", "atrium", "mezzanine"})
@@ -555,12 +558,12 @@ COVERED_WORDS = frozenset({"covered", "porch", "veranda", "verandah", "carport",
 
 def open_to_sky(room: dict) -> bool:
     """A terrace, a balcony, a yard, a parking bay, a court or a light well: no roof lies over it."""
-    return _role(room) in COURT_ROLES or (open_air(room) and not role_words(room)[1] & COVERED_WORDS)
+    return court(room) or (open_air(room) and not role_words(room)[1] & COVERED_WORDS)
 
 
 def sky_over(level: dict, room: dict) -> bool:
-    """``open_to_sky`` for a room of a storey: a basement's parking hall is indoors."""
-    return open_to_sky(room) and not basement_hall(room, level.get("index"))
+    """``open_to_sky`` for a room of a storey: a basement's car park is indoors."""
+    return open_to_sky(room) and not _hall(level.get("index"), room)
 
 
 def over_a_storey(model: dict, level: dict, rect) -> bool:
@@ -577,10 +580,9 @@ def stands_on_ground(model: dict, level: dict) -> bool:
     """True for the storey that stands on the ground, the lowest that is no basement (index 0 or
     more), and for the basements in it: a basement under a part of a building does not lift its
     ground floor off the ground."""
-    found = [l["index"] for l in model.get("levels") or [] if isinstance(l, dict)
-             and type(l.get("index")) is int and l["index"] >= 0 and l.get("kind") != "roof"]
+    street = street_index([l for l in model.get("levels") or [] if isinstance(l, dict) and l.get("kind") != "roof"])
     index = level.get("index")
-    return level.get("kind") != "roof" and (type(index) is not int or index <= min(found, default=0))
+    return level.get("kind") != "roof" and (type(index) is not int or index <= max(street, 0))
 
 
 def _under(model: dict, level: dict) -> tuple:
@@ -597,7 +599,7 @@ def court_floors(model: dict, level: dict) -> dict:
     it, check of 25 Dec 2026): on the ground it is open over a court or a light well of the
     basement and closed over everything else; on an upper storey it is closed over a room, whose
     roof it is, and open over a court, a yard or the air."""
-    rooms = [r for r in _rooms(model, level) if _role(r) in COURT_ROLES]
+    rooms = [r for r in _rooms(model, level) if court(r)]
     if not rooms or level.get("kind") == "roof":
         return {id(r): ([], [_rect(r)]) for r in rooms}
     at, below, under = _under(model, level)
@@ -682,7 +684,7 @@ def court_pools(model: dict, level: dict, rooms: list) -> list:
         if at <= ground - pool["depth"] - POOL_FLOOR_M:
             continue
         x, z, w, d = pool["rect"]
-        for cx, cz, cw, cd in (_rect(r) for r in rooms if _role(r) in COURT_ROLES):
+        for cx, cz, cw, cd in (_rect(r) for r in rooms if court(r)):
             a, b, c, e = max(x, cx), max(z, cz), min(x + w, cx + cw), min(z + d, cz + cd)
             if c > a + _EPS and e > b + _EPS:
                 out.append((a, b, c - a, e - b))
@@ -700,7 +702,7 @@ def lift_shafts(model: dict, rooms_of=None) -> dict:
     rooms_of = rooms_of or (lambda level: (floors.get(level.get("template")) or {}).get("rooms") or [])
     order = sorted((l for l in model.get("levels") or [] if isinstance(l, dict) and type(l.get("index")) is int),
                    key=lambda l: l["index"])
-    lifts = {id(l): [(r, _rect(r)) for r in rooms_of(l) if _rect(r) and _role(r) in LIFT_ROLES] for l in order}
+    lifts = {id(l): [(r, _rect(r)) for r in rooms_of(l) if _rect(r) and lift_room(r)] for l in order}
     out = {}
     for lower, level in zip(order, order[1:]):
         for room, rect in lifts[id(level)]:

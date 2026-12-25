@@ -10,7 +10,7 @@ import {createResidentialOptions} from './residential-options.mjs';
 import {createBriefReader} from './brief-reader.mjs';
 import {attachPhotoreal,createRenderGallery} from './photoreal.mjs';
 import {designerFileName,exportFileName,fileWord,projectName,savedFileName} from './file-names.mjs';
-import {EXIT_WORDS,PLAN_MIN_VIEW_M,STAIR_ROW,STAIR_WALK_DRAWN,arabicDigits,clearLabelSpot,designImageName,exitLabelAt,findingPlace,floorLabel,imageRank,isEngineerFile,paintOrder,panView,planFitView,placedTitles,planRoomName,roleName,roofName,roomLabelLayout,stairLinks,stairText,requirementPlace,stairWalkReason,stairsDrawn,storeyFacts,wholePlotView,zoomView} from '../core/plan-labels.mjs';
+import {EXIT_WORDS,PLAN_MIN_VIEW_M,STAIR_ROW,STAIR_WALK_DRAWN,arabicDigits,clearLabelSpot,designImageName,exitLabelAt,findingPlace,imageRank,isEngineerFile,levelName,paintOrder,panView,planFitView,placedTitles,planRoomName,roleName,roofName,roomLabelLayout,stairLinks,stairText,requirementPlace,stairWalkReason,stairsDrawn,storeyFacts,wholePlotView,zoomView} from '../core/plan-labels.mjs';
 import {requirementLabel} from '../core/brief-program.mjs';
 import {designHeld,fillDoubts,sentBrief} from './design-start.mjs';
 import {sizeLabel} from '../core/room-dimensions.mjs';
@@ -114,18 +114,18 @@ const finite=v=>typeof v==='number'&&Number.isFinite(v);
 const OWNER_REPLACED_METRICS=new Set(['space_rect_area_m2','space_area_by_role_m2','gross_floor_area_m2','net_floor_area_m2','efficiency']);
 // The storeys' own counts by use (flat entrances apart) replace the scorecard's, when the packet has them.
 const storeyCounts=storeys=>{const out={};let any=false;for(const s of storeys){const c=s.space_count_by_role;if(!c||typeof c!=='object'||Array.isArray(c))continue;any=true;for(const [role,n] of Object.entries(c))if(Number.isInteger(n))out[role]=(out[role]||0)+n;}return any?out:null;};
-function storeyAreaText(storeys,key){
+function storeyAreaText(storeys,key,shown){
   const rows=storeys.filter(s=>finite(s[key]));
   if(!rows.length)return null;
   const total=rows.reduce((sum,s)=>sum+s[key],0);
-  return rows.length>1?[areaText(total),...rows.map(s=>floorLabel(s.level_index)+': '+areaText(s[key]))].join('\n'):areaText(total);
+  return rows.length>1?[areaText(total),...rows.map(s=>levelName(s.level_index,shown)+': '+areaText(s[key]))].join('\n'):areaText(total);
 }
 // An area table in the owner's view: Arabic uses, one decimal.
 const ownerMetricValue=(k,v)=>!/_m2$/.test(k)||v==null?metricValue(k,v):finite(v)?areaText(v)
   :typeof v==='object'&&!Array.isArray(v)?mapRows(v,ROLE_METRIC.test(k)).map(([a,n])=>a+': '+(finite(n)?areaText(n):value(n))).join('\n')||'لا توجد بيانات':metricValue(k,v);
 function metricRows(p){
   const metrics=Object.entries(p?.scorecard?.metrics||{}),storeys=storeyFacts(p),engineer=engineerIds(),rows=[];
-  const built=storeyAreaText(storeys,'gross_area_outer_faces_m2'),net=storeyAreaText(storeys,'net_area_total_m2');
+  const built=storeyAreaText(storeys,'gross_area_outer_faces_m2',p?.projections),net=storeyAreaText(storeys,'net_area_total_m2',p?.projections);
   if(built)rows.push(['مسطحات البناء (م²، حتى الوجه الخارجي للجدران)',built]);
   if(net)rows.push(['مجموع المساحات الصافية للغرف (م²)',net]);
   if(engineer)return rows.concat(metrics.map(([k,v])=>[metricNames[k]||k,metricValue(k,v)]));
@@ -149,7 +149,7 @@ const isRoofProjection = p => p?.level_kind === 'roof';
 // three roof storeys. Each roof is named by what it covers (roofName), and a roof that
 // cannot be matched keeps its number.
 const roofNumber = p => {const roofs=(packet?.projections||[]).filter(isRoofProjection);return roofs.length>1?(roofName(p,packet.projections,roomLabel)||'السطح '+arabicDigits(roofs.indexOf(p)+1)):'السطح';};
-const levelLabel = p => isRoofProjection(p) ? roofNumber(p)+(p.level_auto===true?' · افتراضي غير مشغول':' · غير مشغول') : floorLabel(p.level_index);
+const levelLabel = p => isRoofProjection(p) ? roofNumber(p)+(p.level_auto===true?' · افتراضي غير مشغول':' · غير مشغول') : levelName(p.level_index,[p]);
 function issueRoomRef(issue){
   if(Array.isArray(issue?.room_ref)&&issue.room_ref.length===2&&issue.room_ref.every(v=>typeof v==='string'))return issue.room_ref;
   const match=typeof issue?.message==='string'?issue.message.match(/\[([^/\]]+)\/([^\]]+)\]/):null;
@@ -952,7 +952,7 @@ async function renderState(data, {keepStep=false}={}) {
     draw();table($('cwMetrics'),metricRows(packet));
     const checks=Object.entries(packet.review.scopes).map(([k,v])=>[scopeNames[k]||k,{PASS:'اجتاز ضمن نطاق الفحص',FAIL:'يحتاج معالجة',NOT_VERIFIED:'غير متحقق',NOT_APPLICABLE:'لا ينطبق على هذا المشروع'}[v]||v]);
     // محاذاة النوى ووجود عناصر درج أو مصعد لا يثبتان الانتقال الفعلي، حتى في ملف قديم بلا تغطية معلنة.
-    const drawn=stairsDrawn(packet);if(drawn)checks.push([STAIR_ROW,stairLinks(packet).map(stairText).join('\n')]);
+    const drawn=stairsDrawn(packet);if(drawn)checks.push([STAIR_ROW,stairLinks(packet).map(l=>stairText(l,packet.projections)).join('\n')]);
     const traversal=drawn?STAIR_WALK_DRAWN:'غير متحقق — '+stairWalkReason(packet.review.coverage?.vertical_circulation?.geometry==='MISSING');
     checks.push(['المشي/الانتقال الفعلي بين الأدوار',traversal]);
     table($('cwChecks'),checks);typeScope($('cwTypeScope'),data.type_scope);
@@ -1270,7 +1270,7 @@ function draw({keep=false}={}) {
     +(docks?' أبواب التحميل بالبنفسجي العريض.':'')+(exits?' مخارج الطوارئ مكتوبة عند أبوابها.':'')
     +(legend?' '+legend:'')
     +(hiddenNames?' كبّر المخطط لقراءة أسماء الغرف الصغيرة.':'')
-    +' الموقع '+lengthText(p.site.w)+' × '+lengthText(p.site.d)+' م · '+(isRoofProjection(p)?'السطح':floorLabel(p.level_index));
+    +' الموقع '+lengthText(p.site.w)+' × '+lengthText(p.site.d)+' م · '+(isRoofProjection(p)?'السطح':levelName(p.level_index,[p]));
   journey('preview_shown',{surface:'workspace',project:projectId});   // the first drawing of this load
   if(!keep){$('cwSelection').hidden=true;return;}
   const chosen=selected?.source_id;
@@ -1384,23 +1384,26 @@ const lengthText=v=>typeof v==='number'&&Number.isFinite(v)?String(Math.round(v*
 // site holds outside the building: pools, gardens, decks, paving and gates.
 // Designers write them as site.garden/paths/gates or as site.features.
 const SITE_STYLE={pool:['#cfe6f5','#2b7bb9'],green:['#e2eed6','#8db27a'],deck:['#efe6d6','#b8a27e'],paving:['#ecebe6','#b5b2a8'],parking:['#d9d7cf','#8f8b80'],ramp:['#efe2c8','#8a6a3c'],steps:['#e9dfcf','#6e5a3e']};
+// The stalls a parking surface lists, or their number.
+const stallList=f=>[f.stalls,f.stall_rects].find(v=>Array.isArray(v)&&v.length)||[];
+const statesStalls=f=>stallList(f).length>0||[f.bays,f.stalls,f.spaces,f.count].some(n=>Number.isFinite(n)&&n>0);
 const SITE_STRUCTURE=/canopy|pergola|awning|screen|barrier|seating|مظلة|حاجز|حاجب|جلسة/;
 export function siteFeatures(site,industrial){
   const out=[],text=v=>typeof v==='string'?v.slice(0,60):'';
   const rect=r=>Array.isArray(r)&&r.length===4&&r.every(Number.isFinite)&&r[2]>0&&r[3]>0?r:null;
   // Mirror acs_site_features._kind. A caption can name a
   // destination without changing a surface.
-  const deck=/deck|terrace|patio|(?:^|[^م])سطح|تراس/,paving=/apron|path|paving|walk|ممر|ممشى|park|موقف|drop[ _-]?off|playground|driveway/;
+  const deck=/deck|terrace|patio|(?:^|[^م])سطح|تراس/,paving=/apron|path|paving|walk|ممر|ممشى|drop[ _-]?off|playground|driveway|park|carport|garage|stall|موقف|مواقف|كراج|جراج/;
   const unsupported=/fountain|tank|cistern|نافور|نوافير|خزان/;
-  const garden=/garden|green|lawn|grass|planting|حديق|عشب|زرع/,yard=v=>industrial&&/yard|ساحة|فناء|حوش/.test(v);
+  const garden=/garden|green|lawn|grass|planting|landscap|حديق|عشب|زرع/,yard=v=>industrial&&/yard|ساحة|فناء|حوش/.test(v);
   const kindOf=(f,fallback)=>{
-    for(const value of [f.kind,f.role,f.type]){
+    for(const value of [f.kind,f.role,f.type,f.use]){
       if(typeof value!=='string')continue;
       const own=value.toLowerCase();
       if(/gate|بوابة/.test(own)&&(f.edge||(typeof site?.boundary_wall==='boolean'&&rect(f.rect))))return 'gate';
       if(/ramp|منحدر/.test(own))return 'ramp';
       if(/step|stair|درج/.test(own))return 'steps';
-      if(unsupported.test(own)||SITE_STRUCTURE.test(own))return 'undrawn';
+      if(unsupported.test(own)||SITE_STRUCTURE.test(own)&&!statesStalls(f))return 'undrawn';
       if(deck.test(own))return 'deck';
       if(paving.test(own)||/^(?:(?:truck|vehicle|traffic|drive|car|service|fire|loading)[ _-]?lanes?|(?:loading[ _-]?)?docks?|رصيف (?:ال)?تحميل)$/.test(own.trim()))return 'paving';
       if(garden.test(own))return 'green';
@@ -1410,7 +1413,7 @@ export function siteFeatures(site,industrial){
     const tag=[f.id,f.name].filter(v=>typeof v==='string').join(' ').toLowerCase();
     if(/gate|بوابة/.test(tag)&&f.edge)return 'gate';
     if(deck.test(tag))return 'deck';
-    if(SITE_STRUCTURE.test(tag))return 'undrawn';
+    if(SITE_STRUCTURE.test(tag)&&!statesStalls(f))return 'undrawn';
     if(paving.test(tag))return 'paving';
     if(/pool|مسبح/.test(tag))return 'pool';
     if(/ramp|منحدر/.test(tag))return 'ramp';
@@ -1442,13 +1445,13 @@ function siteParking(site){
     if(!Array.isArray(list))continue;
     for(const f of list){
       if(!f||typeof f!=='object'||Array.isArray(f))continue;
-      const tag=[f.kind,f.type,f.role,f.name,f.id,key].filter(v=>typeof v==='string').join(' ').toLowerCase().replace(/[أإآٱ]/g,'ا').replace(/ـ/g,'');
+      const tag=[f.kind,f.type,f.role,f.use,f.name,f.id,key].filter(v=>typeof v==='string').join(' ').toLowerCase().replace(/[أإآٱ]/g,'ا').replace(/ـ/g,'');
       if(!PARKING_WORDS.test(tag)||NOT_CAR_WORDS.test(tag))continue;
       // Never count the footprint of a parking canopy or footpath as extra stalls.
-      const kind=([f.kind,f.role,f.type].find(v=>typeof v==='string'&&v.trim())||'').trim().toLowerCase();
-      if(!(Array.isArray(f.stalls)&&f.stalls.length)&&![f.bays,f.stalls,f.spaces,f.count].some(n=>Number.isFinite(n)&&n>0)
-          &&(SITE_STRUCTURE.test(kind)||/path|walk|pedestrian|ممر|ممشى/.test(kind)))continue;
-      const own=rect(f.rect),stalls=(Array.isArray(f.stalls)?f.stalls:[]).map(s=>s&&typeof s==='object'&&!Array.isArray(s)?rect(s.rect):rect(s)).filter(Boolean).map(r=>[...r]);
+      const kind=([f.kind,f.role,f.type,f.use].find(v=>typeof v==='string'&&v.trim())||'').trim().toLowerCase();
+      if(!statesStalls(f)&&(SITE_STRUCTURE.test(kind)||/path|walk|pedestrian|ممر|ممشى/.test(kind)
+          ||/^\s*(?:ال)?(?:ممر|ممشى|مدخل)(?!.*و(?:موقف|مواقف))/.test(typeof f.name==='string'?f.name:'')))continue;
+      const own=rect(f.rect),stalls=stallList(f).map(s=>s&&typeof s==='object'&&!Array.isArray(s)?rect(s.rect):rect(s)).filter(Boolean).map(r=>[...r]);
       if(!own&&!stalls.length)continue;
       const bays=['bays','stalls','spaces','count'].map(k=>f[k]).find(v=>Number.isInteger(v)&&v>0)??null;
       out.push({name:text(f.name),rect:own?[...own]:null,stalls,bays});
@@ -2603,7 +2606,7 @@ async function exportFile(format, display=false, allLevels=false){
     const ext=(String(data.filename||'').match(/\.[A-Za-z0-9]{1,8}$/)||['.'+format])[0];
     // Round 5: Arabic words where the name is Arabic («…-V7-مخطط-الدور-الأرضي.svg»); a roof deck's sheet is «مخطط-السطح».
     const roof=levelIndex!=='all'&&packet.projections.some(p=>p.level_index===levelIndex&&isRoofProjection(p));
-    const name=exportFileName({format,version:packet.revision.version,level:levelIndex,ext,roof,project:fileProject()});
+    const name=exportFileName({format,version:packet.revision.version,level:levelIndex,ext,roof,project:fileProject(),floor:Number.isInteger(levelIndex)?levelName(levelIndex,packet.projections):''});
     download(bytes,name,data.mime);
     // Owner 2026-11-29: the receipt was downloaded right after the file, so a phone
     // showed this JSON instead of the PDF, its Arabic garbled. It is now asked for

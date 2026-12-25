@@ -289,7 +289,8 @@ console.log('PASS: an Arabic name is saved as written, without what Windows refu
 // ── every download of the connected workspace goes through these names ────
 const workspace=fs.readFileSync('public/app/ui/connected-workspace.mjs','utf8');
 assert.ok(/function download\(bytes,name,type\)\{[^\n]*a\.download=savedFileName\(name\);/.test(workspace),'the workspace\'s one download() names the file as the browser can keep it');
-assert.ok(workspace.includes('const name=exportFileName({format,version:packet.revision.version,level:levelIndex,ext,roof,project:fileProject()});'),'the approved exports');
+assert.ok(workspace.includes('const name=exportFileName({format,version:packet.revision.version,level:levelIndex,ext,roof,project:fileProject(),floor:Number.isInteger(levelIndex)?levelName(levelIndex,packet.projections):\'\'});'),'the approved exports');
+assert.equal(exportFileName({format:'svg',version:3,level:1,ext:'.svg',project:'معرض',floor:'الميزانين',arabic:true}),'ACS-معرض-V3-مخطط-الميزانين.svg','a storey with a name of its own keeps it in its file');
 assert.ok(workspace.includes("const roof=levelIndex!=='all'&&packet.projections.some(p=>p.level_index===levelIndex&&isRoofProjection(p));"),'a roof deck\'s sheet says so');
 assert.ok(workspace.includes("name.slice(0,-ext.length)+'-'+fileWord('manifest')+'.json'"),'the receipt, beside its file');
 assert.ok(workspace.includes("const stillName=exportFileName({format:'png',version:packet.revision.version,project:fileProject()});"),'the approved model\'s still');

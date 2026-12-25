@@ -578,7 +578,7 @@ class AnnotationTests(unittest.TestCase):
                                                    model_hash="m", provenance_hash="p", schedule=True)
                  if op["op"] == "text"]
         self.assertIn("مجموع المساحات الصافية الداخلية", texts)
-        self.assertIn("مساحات مكشوفة (مسبح، سطح، جلسة خارجية)", texts)
+        self.assertIn("مساحات مكشوفة وفراغات مفتوحة", texts)
         self.assertIn(D.fmt_area(d["net_area_open_air_m2"]), texts)
         self.assertNotIn("مجموع المساحات الصافية", texts, "the single total is replaced, not repeated")
 

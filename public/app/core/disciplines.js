@@ -4,16 +4,15 @@
    لا تحرّره يدوياً إن كان مولَّداً — حرّر المولّد وأعِد التوليد.
    ============================================================ */
 import { __ACS_LATE } from '../late-bindings.js';
-import { hasUStairs, stairConnections } from './stairs.mjs';
+import { hasUStairs, liftRoom, stairConnections } from './stairs.mjs';
 import { footprint as roomFootprint } from './room-shape.mjs';
 import { ARCH_COMPILER_VERSION, ARCH_DEFAULTS, ARCH_SCHEMA, _A_EPS, _aBbox, _aClassifyExposure, _aCoreKind, _aCores, _aHost, _aLevels, _aOpeningsOf, _aRect, _aRoomsOf, _aShapeSupported, _aVal, _aWallSegments, _aq, _pyT, _scmp } from './standards.js';
 import { _pyRound, buildRelationships, extractExits, findEgress } from './viewer.js';
 
 /* Final audit 524 (A-1): twin of acs_arch._lift_room_voids. A lift drawn as a room
-   (role «elevator», no lift object) above a lift room of the same footprint on the
+   (no lift object in it) above a lift room of the same footprint on the
    storey below gets a floor opening of its clear size, so no plate caps the shaft and the
    plate still runs under its walls; the roof covers the top. */
-const _A_LIFT_ROLES=['elevator','lift'];
 const _aInside=(rc,half)=>rc[2]<=2*half||rc[3]<=2*half?rc.slice():
   [_pyRound(rc[0]+half,6),_pyRound(rc[1]+half,6),_pyRound(rc[2]-2*half,6),_pyRound(rc[3]-2*half,6)];
 function _aLiftRoomVoids(building,bid,levels){
@@ -22,7 +21,7 @@ function _aLiftRoomVoids(building,bid,levels){
   const rooms=new Map();
   order.forEach(lvl=>{
     _aRoomsOf(building,lvl.template,bid).forEach(([sid,room])=>{
-      if(_A_LIFT_ROLES.indexOf(String(room.role||'').toLowerCase())<0) return;
+      if(!liftRoom(room)) return;
       if((room.objects||[]).some(o=>o&&typeof o==='object'&&_aCoreKind(o)==='ELEVATOR_SHAFT')) return;
       const rc=_aRect(room);
       if(rc!==null&&rc[2]>0&&rc[3]>0){

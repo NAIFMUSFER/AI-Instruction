@@ -14,6 +14,7 @@
 #   درج على مستوى واحد فقط          → لا تُنشأ حافة رأسية إطلاقاً.
 #   لا نُصدر أرقام ثقة (confidence) لأننا لا نملك أساساً كمّياً صادقاً لها.
 # =============================================================================
+from acs_geometry_contract import lift_thing
 
 TOUCH_EPS = 0.02      # تلامس فعلي (م)
 ADJ_TOL = 0.20        # سماحية بسماكة جدار: ضمنها نعدّها تجاوراً "مُستنتَجاً" (م)
@@ -27,14 +28,12 @@ SOURCES = ("user", "ai_inference", "system_generated", "geometry_inference", "ru
 STATUSES = ("confirmed", "inferred", "unresolved")
 
 _STAIR_WORDS = ("stairs", "stair", "درج", "سلم", "staircase")
-_LIFT_WORDS = ("elevator", "lift", "مصعد")
 
 
 def _kind_of(o):
     raw = str(o.get("kind") or o.get("name") or "").strip().lower()
-    for w in _LIFT_WORDS:
-        if w in raw:
-            return "elevator"
+    if lift_thing(raw):
+        return "elevator"
     for w in _STAIR_WORDS:
         if w in raw:
             return "stairs"

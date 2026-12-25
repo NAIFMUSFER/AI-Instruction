@@ -35,9 +35,9 @@ the grader saw the last one. This module keeps the two in step:
                              open (audit ENG-08).
 
 ACS runs mismatches() itself when it imports a design and says what it found at
-the top of the report and in the workspace. Standard library only; a room with
-bays or chamfers is measured by acs_room_shape, imported then (beside this file
-in the designer's sandbox), so on any other plan this module runs alone.
+the top of the report and in the workspace. It reads what is outdoors, a storey's
+name, the parking and the stair and lift roles from the modules the sheets read
+them from, all beside this file in the designer's sandbox.
 """
 from __future__ import annotations
 
@@ -48,8 +48,11 @@ import re
 import sys
 import unicodedata
 
-STAIR_ROLES = frozenset({"stairs", "stair", "staircase", "stairwell", "fire_stair", "escape_stair"})
-LIFT_ROLES = frozenset({"elevator", "lift", "service_elevator", "freight_elevator", "service_lift"})
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import acs_geometry_contract as GC  # noqa: E402  (beside this file: the sandbox mounts them)
+from acs_site_features import car_stalls, stalls_said  # noqa: E402
+from acs_storey_names import storey_name, street_index  # noqa: E402
+
 CORRIDOR_ROLES = frozenset({"corridor", "hallway", "passage"})
 SIZE_TOLERANCE_M = 0.06
 AREA_TOLERANCE = (0.5, 0.03)            # m², share of the area: the larger applies
@@ -79,29 +82,14 @@ def _role(room):
 
 # Owner decision 2026-12-01: a room's size is its clear size between the inside
 # faces of its walls (acs_room_dimensions, which the sheets use). This copy keeps
-# the module standard-library only for the designer's sandbox, with the sheets'
+# the module to what the designer's sandbox mounts, with the sheets'
 # rules (acs_geometry_contract.wall_edges, acs_plan_drafting._envelope_pieces):
 # each wall centred on its room edge at wall_t; an open plan's outline is walled;
 # an edge is walled when walls stand over at least half of it. A parity test
 # holds it to acs_room_dimensions.clear_sizes.
-EDGES = ("N", "S", "E", "W")
-INDUSTRIAL = ("warehouse", "industrial", "factory", "logistics")
-ADMIN_ROLES = ("office", "admin", "it", "staff", "maintenance", "meeting")
+EDGES = GC.EDGES
+INDUSTRIAL = GC.INDUSTRIAL_TYPES
 TOL = 0.0025
-OPEN_AIR_WORDS = frozenset({
-    "porch", "terrace", "balcony", "veranda", "verandah", "patio", "deck", "courtyard", "garden",
-    "yard", "lawn", "pool", "parking", "carport", "driveway", "ramp", "canopy", "shade", "pergola",
-    "roof", "void", "atrium", "mezzanine", "apron", "outdoor", "outside", "external", "exterior",
-    "walkway", "path", "plaza", "setback", "playground", "court"})
-OPEN_AIR_EXACT = frozenset({"open_air", "truck_court", "loading_yard", "site", "street", "sidewalk"})
-INDOOR_COURTS = frozenset({"food_court", "court_room", "courtroom", "basketball_court", "sports_court"})
-
-
-def _open_air(room):
-    role = str(room.get("role") or "").strip().lower().replace("-", "_").replace(" ", "_")
-    if role in INDOOR_COURTS:
-        return False
-    return role in OPEN_AIR_EXACT or bool(set(w for w in role.split("_") if w) & OPEN_AIR_WORDS)
 
 
 def _outside(edge, fixed, rect):
@@ -132,11 +120,9 @@ def _subtract(u0, u1, blocks):
 
 def _wall_edges(room, industrial):
     value = room.get("walls")
-    if isinstance(value, list):
+    if isinstance(value, list):           # a list no plan check has read yet: its good edges
         return tuple(e for e in value if e in EDGES)
-    if value in ("none", "line") or (not value and industrial and room.get("role") and room["role"] not in ADMIN_ROLES):
-        return ()
-    return EDGES
+    return GC.wall_edges(room, industrial)
 
 
 def _line(edge, rect):
@@ -150,23 +136,30 @@ def _has_features(room):
     return any(room.get(key) is not None and room.get(key) != [] for key in ("bays", "chamfers"))
 
 
-def clear_sizes(building, rooms):
-    """{id(room): (clear w, clear d)} for the rooms of one floor.
+def _wall_t(building):
+    wall_t = _number(building.get("wall_t"))
+    return float(wall_t) if wall_t and wall_t > 0 else 0.15
+
+
+def _industrial(building):
+    meta = building.get("meta") if isinstance(building.get("meta"), dict) else {}
+    return str(meta.get("type", "residential")).lower() in INDUSTRIAL
+
+
+def walled_edges(building, rooms):
+    """{id(room): [its edges with a wall over at least half of them]} for one floor.
 
     Nominal: each declared wall covers its whole edge, so a bay's mouth or a
     chamfer's legs do not change the clear size (acs_room_dimensions.floor_walls
     counts them as walled for the same reason)."""
-    wall_t = _number(building.get("wall_t"))
-    t = float(wall_t) if wall_t and wall_t > 0 else 0.15
-    meta = building.get("meta") if isinstance(building.get("meta"), dict) else {}
-    industrial = str(meta.get("type", "residential")).lower() in INDUSTRIAL
+    industrial = _industrial(building)
     walls = {}
     sized = [r for r in rooms if _size(r)]
     for room in sized:
         for edge in _wall_edges(room, industrial):
             axis, fixed, u0, u1 = _line(edge, room["rect"])
             walls.setdefault((axis, round(fixed, 3)), []).append((u0, u1))
-    inside = [r for r in sized if not _open_air(r)]
+    inside = [r for r in sized if not GC.open_air(r)]
     for room in inside:                   # the outline of an open plan is a wall
         if isinstance(room.get("walls"), list):
             continue
@@ -178,7 +171,7 @@ def clear_sizes(building, rooms):
             walls.setdefault((axis, round(fixed, 3)), []).extend(_subtract(u0, u1, blocks))
     out = {}
     for room in sized:
-        reduce = {}
+        out[id(room)] = []
         for edge in EDGES:
             axis, fixed, u0, u1 = _line(edge, room["rect"])
             covered, cursor = 0.0, u0
@@ -187,14 +180,37 @@ def clear_sizes(building, rooms):
                 if min(b, u1) > a:
                     covered += min(b, u1) - a
                     cursor = min(b, u1)
-            reduce[edge] = t / 2 if u1 > u0 and covered / (u1 - u0) >= 0.5 else 0.0
-        w, d = _size(room)
-        out[id(room)] = (max(0.0, w - reduce["W"] - reduce["E"]), max(0.0, d - reduce["N"] - reduce["S"]))
+            if u1 > u0 and covered / (u1 - u0) >= 0.5:
+                out[id(room)].append(edge)
     return out
 
 
-def levels(building):
-    """[(level name, template, rooms)] for every occupied level, lowest first."""
+def clear_sizes(building, rooms):
+    """{id(room): (clear w, clear d)} for the rooms of one floor: half a wall off each walled edge."""
+    half, out = _wall_t(building) / 2, {}
+    walled = walled_edges(building, rooms)
+    for room in rooms:
+        if id(room) in walled:
+            w, d = _size(room)
+            on = {e: half if e in walled[id(room)] else 0.0 for e in EDGES}
+            out[id(room)] = (max(0.0, w - on["W"] - on["E"]), max(0.0, d - on["N"] - on["S"]))
+    return out
+
+
+def room_area(building, room, size):
+    """(net area in m², acs_room_shape's parts or None): the clear rectangle ``size``, with
+    what the room's bays add and its cut corners take away."""
+    w, d = size
+    if _has_features(room):
+        import acs_room_shape as RS     # only for a room with bays or chamfers
+        parts = RS.area_parts(room, RS.wall_t_of(building, room), w * d)
+        if parts is not None:
+            return parts["total"], parts
+    return w * d, None
+
+
+def storeys(building):
+    """[(level, template, rooms)] for every occupied level, lowest first."""
     floors = building.get("floors") if isinstance(building.get("floors"), dict) else {}
     listed = [l for l in building.get("levels") or [] if isinstance(l, dict) and l.get("kind") != "roof"]
     if not listed:
@@ -203,16 +219,23 @@ def levels(building):
     for level in sorted(listed, key=lambda l: _number(l.get("index")) if _number(l.get("index")) is not None else 0):
         template = level.get("template") if level.get("template") in floors else level.get("id")
         if template in floors:
-            out.append((str(level.get("name") or level.get("id") or template), template, _rooms(floors[template])))
+            out.append((level, template, _rooms(floors[template])))
     return out
 
 
-def _core_count(building, roles):
+def levels(building):
+    """[(level name, template, rooms)] for every occupied level, lowest first."""
+    found = storeys(building)
+    listed = [level for level, _, _ in found]
+    return [(storey_name(level, listed) or template, template, rooms) for level, template, rooms in found]
+
+
+def _core_count(building, kind):
     seen = set()
     floors = building.get("floors") if isinstance(building.get("floors"), dict) else {}
     for floor in floors.values():
         for room in _rooms(floor):
-            if _role(room) in roles:
+            if kind(room):
                 size = room.get("rect")
                 key = room.get("core_id") if isinstance(room.get("core_id"), str) and room["core_id"] else \
                     tuple(round(float(v), 2) for v in size) if _size(room) else id(room)
@@ -243,12 +266,11 @@ def facts(building):
                            "w": round(w, 3) if size else None, "d": round(d, 3) if size else None,
                            "area": round(w * d, 2) if size else None,
                            "axis_w": aw, "axis_d": ad, "axis_area": round(aw * ad, 2) if size else None})
-            if size and _has_features(room):
-                import acs_room_shape as RS     # only for a room with bays or chamfers
-                parts = RS.area_parts(room, RS.wall_t_of(building, room), w * d)
-                if parts is not None:
-                    listed[-1].update({"shape": RS.shape_words(room, RS.wall_t_of(building, room)),
-                                       "area_words": RS.area_words(parts), "area_total": round(parts["total"], 2)})
+            total, parts = room_area(building, room, (w, d)) if size else (None, None)
+            if parts is not None:
+                import acs_room_shape as RS
+                listed[-1].update({"shape": RS.shape_words(room, RS.wall_t_of(building, room)),
+                                   "area_words": RS.area_words(parts), "area_total": round(total, 2)})
             if size:
                 dimensions.update((round(w, 2), round(d, 2), round(aw, 2), round(ad, 2)))
                 if _role(room) in CORRIDOR_ROLES:
@@ -261,8 +283,8 @@ def facts(building):
                 if isinstance(lane, dict) and _number(lane.get("w")) and _number(lane.get("d")):
                     aisles.add(round(min(float(lane["w"]), float(lane["d"])), 2))
         out_levels.append({"name": name, "template": template, "rooms": listed})
-    return {"levels": out_levels, "stairs": _core_count(building, STAIR_ROLES),
-            "lifts": _core_count(building, LIFT_ROLES), "corridor_widths": sorted(corridors),
+    return {"levels": out_levels, "stairs": _core_count(building, GC.stair_room),
+            "lifts": _core_count(building, GC.lift_room), "corridor_widths": sorted(corridors),
             "corridor_axis_widths": sorted(axis_corridors),
             "dimensions": sorted(dimensions), "aisles": sorted(aisles),
             "stair_figures": stair_figures(building)}
@@ -276,7 +298,6 @@ def facts(building):
 # room's stated risers and tread, else acs_drafting_standards.comfortable_stair,
 # else the code limits when the comfortable flight does not fit), for the rise
 # acs_plan_drafting.stair_room_links finds. A parity test holds the two together.
-DRAWN_STAIR_ROLES = frozenset({"stairs", "stair"})
 STAIR_COMFORT_RISER_M = {"dwelling": 0.17, "general": 0.178}      # STAIR_COMFORT riser_max_m
 STAIR_CODE_M = {"dwelling": (0.196, 0.254), "general": (0.178, 0.279)}   # STAIR riser_max_m, tread_min_m
 STAIR_TREAD_M = (0.28, 0.30)
@@ -331,7 +352,7 @@ def _floor_offset(room, elevation, fh):
 
 
 def _same_core(room, other):
-    if not isinstance(other, dict) or str(other.get("role") or "").lower() not in DRAWN_STAIR_ROLES:
+    if not isinstance(other, dict) or not GC.stair_room(other):
         return False
     if room.get("core_id") and other.get("core_id"):
         return other.get("core_id") == room.get("core_id")
@@ -500,7 +521,7 @@ def stair_figures(building):
         rooms = _rooms(floors.get(level.get("template")))
         clear = clear_sizes(building, rooms)
         for room in rooms:
-            if str(room.get("role") or "").lower() not in DRAWN_STAIR_ROLES or id(room) not in clear:
+            if not GC.stair_room(room) or id(room) not in clear:
                 continue
             if any(isinstance(o, dict) and str(o.get("kind") or "").lower() in ("stairs", "stair")
                    for o in room.get("objects") or []):
@@ -514,7 +535,7 @@ def stair_figures(building):
             entry = out.setdefault(key, {"risers": risers, "riser_m": round(rise / risers, 4),
                                          "tread_m": round(tread, 4), "rise_m": round(rise, 3),
                                          "levels": [], "rooms": []})
-            name = str(level.get("name") or level.get("id") or level.get("template") or "")
+            name = storey_name(level, [row[1] for row in rows])
             if name not in entry["levels"]:
                 entry["levels"].append(name)
             if room.get("id") not in entry["rooms"]:
@@ -540,33 +561,40 @@ def _m(value):
 KITCHEN_ROLES = frozenset({"kitchen", "main_kitchen", "kitchenette", "open_kitchen"})
 
 
-def built_area(building, rooms):
-    """A storey's area to the outer faces of its walls, its open-air rooms left out, m²."""
-    wall_t = _number(building.get("wall_t"))
-    half = (float(wall_t) if wall_t and wall_t > 0 else 0.15) / 2
-    rects = [tuple(float(v) for v in r["rect"]) for r in rooms if _size(r) and not _open_air(r)]
-    boxes = [(x - half, z - half, x + w + half, z + d + half) for x, z, w, d in rects]
-    xs, area = sorted({v for b in boxes for v in (b[0], b[2])}), 0.0
-    for x0, x1 in zip(xs, xs[1:]):
-        at = None
-        for z0, z1 in sorted((b[1], b[3]) for b in boxes if b[0] <= x0 and b[2] >= x1):
-            low = z0 if at is None else max(z0, at)
-            if z1 > low:
-                area += (x1 - x0) * (z1 - low)
-                at = z1
+def built_area(building, level, rooms):
+    """A storey's area to the outer faces of its walls, m²: the sheets' rule and measure
+    (acs_geometry_contract.built_rooms), so what stands open to the air is left out and a
+    car park below ground or under the building is not."""
+    index, above = level.get("index"), GC.rooms_above(building, level)
+    sized = [r for r in rooms if _size(r)]
+    built = GC.built_rooms(sized, index, above, _industrial(building))
+    t = _wall_t(building)
+    area = GC.outer_area(built, walled_edges(building, sized), t / 2)
+    for room in built:
+        if _has_features(room):
+            import acs_room_shape as RS     # only for a room with bays or chamfers
+            area += RS.outer_change(room, t, [r for r in sized if r is not room and not GC.open_air(r)])
     return area
+
+
+def covered_parking(building, level, rooms):
+    """The net area of the car spaces inside a storey (below ground, or under the building), m²."""
+    index, above = level.get("index"), GC.rooms_above(building, level)
+    clear = clear_sizes(building, rooms)
+    return sum(room_area(building, r, clear[id(r)])[0] for r in rooms if id(r) in clear and GC.open_air(r)
+               and GC.role_words(r)[1] & GC.CAR_WORDS and GC.has_floor(r, index, above))
 
 
 def flats(building):
     """[(level name, [net area of each flat])]: rooms that share a unit_id and hold a
-    bedroom and a kitchen, their clear areas added."""
+    bedroom and a kitchen, their net areas added."""
     out = []
     for name, _, rooms in levels(building):
         clear, units = clear_sizes(building, rooms), {}
         for room in rooms:
-            if isinstance(room.get("unit_id"), str) and room["unit_id"] and _size(room) and not _open_air(room):
+            if isinstance(room.get("unit_id"), str) and room["unit_id"] and _size(room) and not GC.open_air(room):
                 units.setdefault(room["unit_id"], []).append(room)
-        areas = [sum(clear[id(r)][0] * clear[id(r)][1] for r in own) for own in units.values()
+        areas = [sum(room_area(building, r, clear[id(r)])[0] for r in own) for own in units.values()
                  if any(_role(r) in KITCHEN_ROLES for r in own) and any("bedroom" in _role(r) for r in own)]
         if areas:
             out.append((name, areas))
@@ -579,25 +607,31 @@ def summary_rows(building):
     w, d = _number(site.get("w")), _number(site.get("d"))
     land = float(w) * float(d) if w and d and w > 0 and d > 0 else None
     rows = [("مساحة الأرض", "%s م² (%s × %s م)" % (_m(land), _m(w), _m(d)))] if land else []
-    storeys = [(name, built_area(building, rooms)) for name, _, rooms in levels(building)]
-    storeys = [(name, area) for name, area in storeys if area > 0]
-    grade = {str(l.get("name") or l.get("id")) for l in building.get("levels") or [] if isinstance(l, dict) and l.get("index") == 0}
-    for name, area in storeys:
-        rows.append(("المساحة المبنية في %s" % name.replace("|", "/"),
-                     _m(area) + " م²" + ("، أي %.0f%% من الأرض" % (100 * area / land) if land and name in grade else "")))
-    if len(storeys) > 1:
-        rows.append(("المساحة المبنية في كل الأدوار", _m(sum(area for _, area in storeys)) + " م²"))
+    total, counted = 0.0, 0
+    found = storeys(building)
+    ground = street_index([level for level, _, _ in found])
+    for (level, _, rooms), (name, _, _) in zip(found, levels(building)):
+        area, name = round(built_area(building, level, rooms), 2), name.replace("|", "/")     # the rows add up as printed
+        if area <= 0:
+            continue
+        total, counted = total + area, counted + 1
+        rows.append(("المساحة المبنية في " + name, _m(area) + " م²" + (
+            "، أي %.0f%% من الأرض" % (100 * area / land) if land and level.get("index", 0) == ground else "")))
+        cars = covered_parking(building, level, rooms)
+        if cars:
+            rows.append(("منها مواقف السيارات وممراتها في " + name, _m(cars) + " م² صافية"))
+    if counted > 1:
+        rows.append(("المساحة المبنية في كل الأدوار", _m(total) + " م²"))
     units = flats(building)
     count = sum(len(areas) for _, areas in units)
     if count > 1:
         rows.append(("عدد الشقق", str(count)))
         rows += [("المساحة الصافية لكل شقة في %s" % name.replace("|", "/"),
                   "، ".join("%s م²" % _m(a) for a in areas)) for name, areas in units]
-    stalls = sum(f["bays"] if type(f.get("bays")) is int and f["bays"] > 0 else 1
-                 for f in site.get("features") or [] if isinstance(f, dict) and f.get("kind") == "parking") \
-        if isinstance(site.get("features"), list) else 0
-    if stalls:
-        rows.append(("المواقف على الأرض", str(stalls)))
+    for where, indoors in (("على الأرض", False), ("داخل المبنى", True)):
+        said = stalls_said(car_stalls(building, indoors))
+        if said:
+            rows.append(("المواقف " + where, said))
     return rows
 
 

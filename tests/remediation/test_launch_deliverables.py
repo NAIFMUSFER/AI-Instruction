@@ -345,7 +345,7 @@ class WarehouseDocksExitsAndRoof(unittest.TestCase):
                      if op["op"] == "text"]
             self.assertFalse([t for t in texts if "غير مشغول" in t], "no «غير مشغول» on a sheet")
             titles[level["index"]] = [t for t in texts if t.startswith("مخطط ") and t != "مخطط معماري مفاهيمي من النموذج المعتمد"]
-        self.assertEqual(titles, {0: ["مخطط الدور الأرضي"] * 2, 1: ["مخطط الدور الأول"] * 2,
+        self.assertEqual(titles, {0: ["مخطط الدور الأرضي"] * 2, 1: ["مخطط الدور الأول (المكتب الإداري)"] * 2,
                                   **{2 + i: ["مخطط السطح " + "١٢٣٤"[i]] * 2 for i in range(4)}},
                          "under the drawing and in the title block")
         one_roof = [{"index": 0}, {"index": 1}, {"index": 2, "kind": "roof"}]
