@@ -405,7 +405,8 @@ def _review_key(ws, revision_id):
 
 def _keep_review(report) -> bool:
     return isinstance(report, dict) and not any(
-        isinstance(i, dict) and i.get("code") == "VERIFICATION_UNAVAILABLE" for i in report.get("issues") or [])
+        isinstance(i, dict) and i.get("code") == "VERIFICATION_UNAVAILABLE"
+        for i in (report.get("issues") or []) + (report.get("advisories") or []))
 
 
 def cached_reviews(ws):
@@ -1368,7 +1369,7 @@ def refuse_locked_head(ws):
     for template, room_id in locked:
         at = [lv.get("index") for lv in head.model.get("levels") or [] if lv.get("template") == template]
         room = next((r for r in head.model["floors"][template]["rooms"] if r.get("id") == room_id), {})
-        rooms.append("«%s»%s" % (said_name(room) or "غرفة", " (%s)" % floors_text(at) if at else ""))
+        rooms.append("«%s»%s" % (said_name(room) or "غرفة", " (%s)" % floors_text(at, head.model) if at else ""))
     more = " و%d غيرها" % (len(rooms) - 4) if len(rooms) > 4 else ""
     raise PlanError("LOCK_VIOLATION", "التصميم الجديد يرسم المبنى كله من أوله، وفي نسختك المفتوحة مقفل: %s%s. "
                     "ألغِ القفل أولًا ثم ابدأ، أو اكتب ما تريد تغييره في «تعديل بالكتابة» فيبقى المقفل كما هو. "

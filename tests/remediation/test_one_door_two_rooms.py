@@ -14,6 +14,8 @@ from pathlib import Path
 
 import acs_apartment_quality as Q
 import acs_life_safety as LS
+import acs_plan_integrity as PI
+import acs_plot_rules as P
 import acs_residential_access as A
 import acs_validate as V
 from review_plans import building, codes, door, flats, house, messages, review, room, rooms
@@ -67,6 +69,41 @@ class ADoorWrittenOnce(unittest.TestCase):
         self.assertTrue(Q.narrow_doors(whole))
         self.assertEqual(Q.narrow_doors(narrow), Q.narrow_doors(whole))
 
+    def test_a_distance_to_a_door_is_the_same_whichever_room_it_is_written_in(self):
+        def told(model, dwelling):
+            asked = [{'id': metric, 'metric': metric, 'expected': n, 'source': 'user', 'confirmed': True}
+                     for metric, n in (('site_width_m', 40), ('site_depth_m', 40), ('level_count', 2),
+                                       ('unit_count', 1 if dwelling == P.VILLA else 4))]
+            rules = dict(P.resolve({'streets': ['N'], 'parking': {'placement': 'none'}},
+                                   'فيلا' if dwelling == P.VILLA else 'عمارة شقق', asked),
+                         zoning_requested=True, landing_entries=True)
+            self.assertEqual(rules['dwelling'], dwelling)
+            return [(f['code'], f['message']) for part in P.check(model, rules) for f in part]
+
+        def guests(plan, template, far, near):       # a majlis far from the way in, a bedroom beside it
+            own = rooms(plan, template)
+            own[far].update(role='majlis', name='المجلس')
+            own[near].update(role='bedroom', name='غرفة نوم')
+            return plan
+
+        def stretched():                            # a lobby too long to be the stair's landing
+            plan = flats()
+            rooms(plan, 'upper')['u_lobby']['rect'][3] += 1
+            return plan
+        for plan, dwelling, seen in (
+                (lambda: guests(house(), 'ground', 'bath', 'living'), P.VILLA,
+                 {'PLOT_ZONING_MAJLIS_FAR', 'PLOT_ZONING_BEDROOM_AT_ENTRY'}),
+                (lambda: guests(flats(), 'upper', 'u_a_bed', 'u_a_kitchen'), P.APARTMENTS,
+                 {'PLOT_ZONING_MAJLIS_FAR', 'PLOT_ZONING_BEDROOM_AT_ENTRY'}),
+                (stretched, P.APARTMENTS, {'PLOT_ENTRY_NOT_ON_LANDING'})):
+            whole = told(plan(), dwelling)
+            self.assertLessEqual(seen, {code for code, _ in whole})
+            for template, rid, index in twins(plan()):
+                once = plan()
+                del rooms(once, template)[rid]['doors'][index]
+                with self.subTest(dwelling=dwelling, room=rid, door=index):
+                    self.assertEqual(told(once, dwelling), whole)
+
     def test_a_room_with_no_door_on_either_side_is_still_told(self):
         for plan, template, rid, other in ((house, 'upper', 'bed1', 'land'), (flats, 'upper', 'u_a_bed', 'u_a_hall')):
             shut = plan()
@@ -105,14 +142,73 @@ class TwoRecordsOfOneDoor(unittest.TestCase):
 
 
 class ANarrowDoor(unittest.TestCase):
-    def test_half_a_metre_is_a_door_and_a_hand_span_is_none_in_every_building(self):
-        for plan, own, other, edge, at in ((house, 'bed1', 'land', 'W', 2), (flats, 'u_a_bed', 'u_a_hall', 'W', 1.25)):
-            for width, passes in ((0.5, True), (0.3, False)):
-                model = plan()
-                rooms(model, 'upper')[own]['doors'][0]['width'] = width
-                next(d for d in rooms(model, 'upper')[other]['doors'] if (d['edge'], d['offset']) == (edge, at))['width'] = width
+    def narrowed(self, plan, width, by=0):
+        """The review of ``plan`` with one bedroom's door ``width`` wide in both of its records, ``by`` apart."""
+        own, other, at = ('bed1', 'land', 2) if plan is house else ('u_a_bed', 'u_a_hall', 1.25)
+        model = plan()
+        mine = rooms(model, 'upper')[own]['doors'][0]
+        twin = next(d for d in rooms(model, 'upper')[other]['doors'] if (d['edge'], d['offset']) == ('W', at))
+        mine.update(width=width, offset=mine['offset'] + by)
+        twin['width'] = width
+        return own, review(model)
+
+    def test_half_a_metre_is_a_door_in_every_building_and_a_hatch_is_none(self):
+        for plan in (house, flats):
+            for width, by, told in ((0.5, 0, True), (0.6, 0.02, True), (0.9, 0, False)):  # its two records may stand 2 cm apart
                 with self.subTest(plan=plan.__name__, width=width):
-                    self.assertEqual(review(model)['can_approve'], passes)
+                    own, found = self.narrowed(plan, width, by)
+                    self.assertEqual(messages(found), [])
+                    notes = [i for i in found['advisories'] if i['code'] == Q.DOOR_CODE]
+                    self.assertEqual([i['room_ref'] for i in notes], [['upper', own]] * told)
+                    for i in notes:             # what is wrong and the width it takes
+                        for words in ('عرضه %s م' % width, 'غرفة نوم 0.9 م', 'وسّعه'):
+                            self.assertIn(words, i['message'])
+            with self.subTest(plan=plan.__name__, width=0.45):
+                own, found = self.narrowed(plan, 0.45)
+                self.assertFalse(found['can_approve'])
+                told = [i['message'] for i in found['issues'] if (i.get('room_ref') or ['', ''])[1] == own]
+                self.assertTrue(any('عرضه 0.45 م' in text and 'أقل من 0.5 م' in text and 'وسّعه' in text for text in told), found['issues'])
+
+    def test_a_narrow_door_is_told_wherever_it_stands_and_a_shafts_hatch_is_not(self):
+        def told(change, width=0.55):
+            model = house()
+            change(rooms(model, 'ground'), rooms(model, 'upper'), width)
+            return [i['message'] for i in review(model)['advisories'] if i['code'] == Q.DOOR_CODE]
+        street = told(lambda g, u, w: g['hall']['doors'][0].update(width=w))
+        self.assertEqual(len(street), 1)
+        for words in ('المدخل', 'الخارج', 'عرضه 0.55 م', '1 م', 'وسّعه'):
+            self.assertIn(words, street[0])
+
+        def store(g, u, w):             # a room the standard gives no leaf of its own
+            u['bath_u'].update(role='storage', name='المخزن')
+            for r, edge in ((u['bed2'], 'S'), (u['bath_u'], 'N')):
+                next(d for d in r['doors'] if d['edge'] == edge)['width'] = w
+        self.assertTrue([m for m in told(store) if 'المخزن' in m and '0.7 م' in m], told(store))
+        self.assertEqual(told(store, 0.7), [])
+
+        def hatch(g, u, w):
+            store(g, u, w)
+            u['bath_u'].update(role='shaft', name='منور خدمات')
+        self.assertEqual(told(hatch), [])
+
+    def test_a_door_across_a_walls_end_is_to_be_moved_not_widened(self):
+        model = flats()
+        hall, bed = (rooms(model, 'upper')[rid] for rid in ('u_a_hall', 'u_a_bed'))
+        hall['doors'][0].update(offset=2.4)     # 1 m wide: 0.6 m of it on the bedroom, the rest on the living room's wall
+        bed['doors'] = []
+        note, = [i for i in review(model)['advisories'] if i['code'] == Q.DOOR_CODE]
+        self.assertEqual(note['room_ref'], ['upper', 'u_a_bed'])
+        self.assertIn('إلا 0.6 م؛ أزحه', note['message'])
+        self.assertNotIn('وسّعه', note['message'])
+
+    def test_a_slit_in_the_street_wall_is_no_way_in(self):
+        for width, inside in ((0.5, True), (0.45, False)):
+            room = {'id': 'r', 'role': 'office', 'rect': [0, 0, 4, 4], 'walls': ['N', 'S', 'E', 'W'],
+                    'doors': [{'id': 'd', 'edge': 'S', 'offset': 2, 'width': width, 'height': 2.1}]}
+            self.assertEqual(A.ways_in([room]) == {'r'}, inside, width)
+            self.assertEqual(A.opens_outside(room, [room]), inside, width)
+        # The strip a door is told to open onto ends where the outside begins.
+        self.assertEqual(A.PASSAGE_MIN_M, PI.VOID_MIN_WIDTH_M)
 
 
 class AStairsDoorWrittenInTheHall(unittest.TestCase):
@@ -186,6 +282,22 @@ class OneReading(unittest.TestCase):
         plan = building([(0, 'g', [hall, room('bed', 'bedroom', [4, 0, 4, 4])])], site=(8, 4))
         self.assertEqual(V.validate_building(plan)[0], [])
         self.assertEqual(rooms(plan, 'g')['bed']['doors'], [], 'the plan itself is not changed')
+
+    def test_the_drawn_plan_copies_the_doors_and_not_the_furniture(self):
+        """Every check asks for the drawn plan: a hotel's 4,000 beds were copied for each of them,
+        and its review took twice as long."""
+        beds = [{'id': 'bed_1', 'kind': 'bed', 'x': 1, 'z': 1, 'w': 1.6, 'd': 2}]
+        hall = room('hall', 'entrance', [0, 0, 4, 4], door('N', 2), door('E', 2))
+        plan = building([(0, 'g', [hall, dict(room('bed', 'bedroom', [4, 0, 4, 4]), furniture=beds)])], site=(8, 4))
+        before = copy.deepcopy(plan)
+        drawn = A.as_drawn(plan)
+        self.assertEqual(plan, before)
+        self.assertIs(rooms(drawn, 'g')['bed']['furniture'], beds)
+        self.assertEqual(len(rooms(drawn, 'g')['bed']['doors']), 1)
+        store = dict(plan, meta={'type': 'warehouse'})
+        before = copy.deepcopy(store)
+        A.as_drawn(store)
+        self.assertEqual(store, before, 'nor a warehouse, whose open zones are written open in the drawn plan')
 
 
 if __name__ == '__main__':

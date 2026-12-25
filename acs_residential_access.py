@@ -7,6 +7,7 @@ stairs, through the dwelling's own rooms. Finished plans need aligned doors
 through both sides of a wall. Street access, escape widths, accessibility and
 regulatory compliance are outside this check.
 """
+from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -26,8 +27,9 @@ OPPOSITE = {'N':'S','S':'N','E':'W','W':'E'}
 # Two walls no further apart than this are one wall on the sheets and in the 3D: a door on
 # one is the door of the other. A strip before a door begins where they end.
 WALL_GAP_M = 0.10
-# ACS's own reading, one figure for every check: nobody walks through less. A door this wide
-# is told as narrow (acs_apartment_quality), not as missing; a hand's width is a hatch.
+# ACS's own reading, one figure for every check: nobody walks through less, a door or a strip
+# between two walls (acs_plan_integrity.VOID_MIN_WIDTH_M). A door from here up to the narrowest
+# leaf of the drafting standard is a way in told as narrow (acs_apartment_quality.narrow_ways).
 PASSAGE_MIN_M = 0.5
 # Where a person comes in, and what he walks through (acs_dwelling_zoning reads them here).
 ENTRY_ROLES = frozenset({'entrance','entry','lobby','foyer','hall','guest_lobby','vestibule'})
@@ -1052,6 +1054,7 @@ def mirror_shared_doors(building,exact=True):
     walled=industrial_wall if factory else wall
     added=0
     for template,rooms in _rooms_of(building,every=True):
+        faces={}                   # side: [(line, lo, hi, place in rooms)] of the walls on it, by line
         for room in rooms:
             for door in list(room.get('doors') or []):
                 side=door.get('edge') if isinstance(door,dict) else None
@@ -1062,10 +1065,12 @@ def mirror_shared_doors(building,exact=True):
                 if span[0]<lo-EPS or span[1]>hi+EPS:continue
                 centre=(span[0]+span[1])/2
                 leafless=_leafless(door,factory)
-                for other in rooms:
-                    if other is room or not walled(other,OPPOSITE[side]):continue
-                    line2,lo2,hi2=edge(other,OPPOSITE[side])
-                    if abs(line-line2)>EPS if exact else not one_wall(line,line2):continue
+                if side not in faces:
+                    faces[side]=sorted((*edge(r,OPPOSITE[side]),i) for i,r in enumerate(rooms) if walled(r,OPPOSITE[side]))
+                near=faces[side][bisect_left(faces[side],(line-WALL_GAP_M,)):bisect_right(faces[side],(line+WALL_GAP_M,math.inf))]
+                for i,line2,lo2,hi2 in sorted((i,line2,lo2,hi2) for line2,lo2,hi2,i in near):
+                    other=rooms[i]
+                    if other is room or (abs(line-line2)>EPS if exact else not one_wall(line,line2)):continue
                     part=(max(span[0],lo2),min(span[1],hi2))
                     if part[1]-part[0]<=EPS:continue
                     whole=span[0]>=lo2-EPS and span[1]<=hi2+EPS
@@ -1103,9 +1108,15 @@ def mirror_shared_doors(building,exact=True):
 def as_drawn(building):
     """A copy of the plan with every door written in both of the rooms it joins, as the sheets
     and the 3D draw it: a door on one side of a shared wall opens both, and a wide opening
-    every neighbour it spans. The one plan every check that walks through doors reads."""
-    import copy
-    drawn=copy.deepcopy(building)
+    every neighbour it spans. The one plan every check that walks through doors reads. Only what
+    is written here is copied (rooms and doors): each check asks for this copy, and a hotel's
+    4,000 beds were copied for every one of them. The rest is the plan's own: read, never write it."""
+    copied=lambda items:[dict(i) if isinstance(i,dict) else i for i in items]
+    drawn,floors=dict(building),building.get('floors')
+    if isinstance(floors,dict):
+        drawn['floors']={t:dict(f,rooms=[dict(r,doors=copied(r['doors'])) if isinstance(r,dict) and isinstance(r.get('doors'),list)
+                                         else r for r in copied(f['rooms'])]) if isinstance(f,dict) and isinstance(f.get('rooms'),list)
+                         else f for t,f in floors.items()}
     if industrial(drawn):
         # A warehouse zone without stated walls is open floor (the compiler's reading), under a roof.
         for _,rooms in _rooms_of(drawn,every=True):
@@ -1125,7 +1136,19 @@ def issues_as_drawn(building,dwelling=None):
     bit apart, so the import had left six doors on their own room alone (the 3D
     opens both walls from it)."""
     drawn=as_drawn(building)
-    return issues(drawn,dwelling=dwelling) if scoped(building) else _unreached(drawn)
+    return _too_narrow_to_pass(drawn,issues(drawn,dwelling=dwelling) if scoped(building) else _unreached(drawn))
+
+def _too_narrow_to_pass(drawn,found):
+    """The findings, each room told of its door that is drawn but too narrow to walk through:
+    asked for a way in beside a door he sees, the customer would not know what is wrong."""
+    rooms={(template,r.get('id')):r for template,rows in _rooms_of(drawn,every=True) for r in rows}
+    for item in found:
+        room=rooms.get(tuple(item.get('room_ref') or ()))
+        slit=next(((side,hi-lo) for side in OPPOSITE for lo,hi in portals(room,side) if hi-lo<PASSAGE_MIN_M-EPS),None) if room else None
+        if slit and item['code']=='RESIDENTIAL_ACCESS_DISCONNECTED':
+            item['message']+=' بابه على الجدار '+EDGE_AR[slit[0]]+' عرضه '+_metres(slit[1])+' م، ولا يمر شخص من أقل من ' \
+                +_metres(PASSAGE_MIN_M)+' م في فحص ACS؛ وسّعه.'
+    return found
 
 # Pipes and ducts run in these; nobody walks to one or through one. An inspection hatch is
 # no entrance (live 2026-12-24: a hotel's pipe shaft blocked its approval on every storey).
@@ -1286,7 +1309,7 @@ def shut_out(building):
         best=entrance_wall(room,rooms)
         gate='افتح بوابة في جدارها '+EDGE_AR[best[0]]+'، أو بابًا إليها' if best and best[2]-best[1]>=ENTRANCE_RUN_M-EPS else 'افتح بابًا إليها'
         out.append({'code':'RESIDENTIAL_ACCESS_DISCONNECTED','room_ref':[street['template'],room['id']],'severity':'advisory',
-                    'message':'لا باب ولا بوابة إلى «'+said_name(room)[:60]+'» في '+floor_name(street.get('index',0))
+                    'message':'لا باب ولا بوابة إلى «'+said_name(room)[:60]+'» في '+floor_name(street.get('index',0),building)
                               +'، وهذه المساحة يحيط بها الجدار من كل جهة. '+gate+' من غرفة تلاصقها.'})
     return out[:16]
 

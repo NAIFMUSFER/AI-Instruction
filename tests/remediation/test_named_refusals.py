@@ -12,6 +12,7 @@ import math
 import re
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import acs_core_align as CA
 import acs_self_heal as SH
@@ -114,6 +115,29 @@ class ARefusalIsNamed(unittest.TestCase):
             self.assertFalse(report['can_approve'])
             self.assertIn('[ground/kitchen] %s: نافذة الجدار الشرقي.' % word, self.named(report))
 
+    def test_a_size_that_is_no_number_is_a_missing_size(self):
+        """«0.9» as text or a yes passed the review and was then refused by the drawings."""
+        for key, word in (('width', 'بلا عرض'), ('height', 'بلا ارتفاع'), ('offset', 'بلا موضع على الجدار'),
+                          ('sill', 'بلا ارتفاع عن الأرض')):
+            for value in ('0.9', 'واسع', True, None) + ((0, -1) if key in ('width', 'height') else ()):
+                with self.subTest(key=key, value=value):
+                    model = house()
+                    rooms(model, 'ground')['kitchen']['windows'][0][key] = value
+                    report = review(model)
+                    self.assertFalse(report['can_approve'])
+                    self.assertEqual([(i['code'], i['room_ref']) for i in report['issues']], [('OPENING_INCOMPLETE', ['ground', 'kitchen'])])
+                    self.assertIn('[ground/kitchen] %s: نافذة الجدار الشرقي.' % word, self.named(report))
+
+    def test_the_sill_the_drawings_take_is_said_as_an_assumption(self):
+        model = house()
+        rooms(model, 'ground')['kitchen']['windows'][0].pop('sill')
+        report = review(model)
+        self.assertTrue(report['can_approve'])
+        note, = [m for m in messages(report, 'advisories') if 'نافذة الجدار الشرقي' in m]
+        for words in ('[ground/kitchen]', '0.9 م', 'افتراض'):
+            self.assertIn(words, note)
+        self.assertFalse([m for m in messages(review(house()), 'advisories') if 'افتراض الرسم' in m])
+
     def test_one_door_with_two_widths_is_told(self):
         model = house()
         rooms(model, 'ground')['kitchen']['doors'][0]['w'] = 2
@@ -175,6 +199,43 @@ class TheOwnersOwnFile(unittest.TestCase):
         report = existing_geometry_verifier(model)
         self.assertEqual(report['scopes']['vertical_circulation'], 'NOT_VERIFIED')
         self.assertEqual(report['issues'], [])
+
+
+class ACheckThatDidNotRun(unittest.TestCase):
+    """A check that could not finish is not a check that passed: the page used to say nothing and offer approval."""
+
+    def failing(self, module, name, model=None, **more):
+        with mock.patch.object(module, name, side_effect=ValueError('internal detail')):
+            return review(model or house(), **more)
+
+    def test_the_building_types_own_rules(self):
+        import acs_type_review
+        report = self.failing(acs_type_review, 'review')
+        self.assertFalse(report['can_approve'])
+        self.assertIn('VERIFICATION_UNAVAILABLE', codes(report))
+        text = ' '.join(messages(report))
+        self.assertIn('قواعد نوع المبنى', text)
+        self.assertIn('حدّث الصفحة', text)
+        self.assertNotIn('internal detail', text)
+
+    def test_a_version_approved_before_is_told_only(self):
+        import acs_type_review
+        report = self.failing(acs_type_review, 'review', approved=True)
+        self.assertTrue(report['can_approve'], messages(report))
+        self.assertIn('VERIFICATION_UNAVAILABLE', codes(report, 'advisories'))
+
+    def test_the_floor_no_room_covers(self):
+        import acs_plan_integrity
+        report = self.failing(acs_plan_integrity, 'interior_voids', with_basement(house()))
+        self.assertFalse(report['can_approve'])
+        self.assertIn('الفراغات المتروكة بين الغرف', ' '.join(messages(report)))
+
+    def test_a_parent_that_cannot_be_measured_hides_nothing_of_the_plan(self):
+        import json
+        import acs_plan_integrity as PI
+        broken = {'floors': {'ground': {'rooms': [{'id': 'hall', 'rect': [0, 0, 'x', 1]}]}}, 'levels': house()['levels']}
+        whole = PI.review_findings(json.dumps(house()))
+        self.assertEqual(PI.review_findings(json.dumps(house()), json.dumps(broken)), whole)
 
 
 class OnePlace(unittest.TestCase):

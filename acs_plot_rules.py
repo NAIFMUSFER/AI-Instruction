@@ -1371,7 +1371,8 @@ def opening_findings(building, rules):
     blocking, advisory = [], []
     _openings(building, rules, blocking, advisory)
     blocking += fall_findings(building)
-    _landing(building, rules, blocking, advisory)
+    from acs_residential_access import as_drawn
+    _landing(as_drawn(building), rules, blocking, advisory)
     return blocking
 
 
@@ -1743,17 +1744,18 @@ def _zoning(building, rules, blocking, advisory):
             doors = [(room, c) for u, room, c, _ in entries if u == unit]
             own = rooms if single else [r for r in rooms if r.get('unit_id') == unit]
             majlis = [r for r in own if r.get('role') == 'majlis']
-            if majlis:
+            inner = [m for r in majlis for m in _door_centres(r)]
+            if inner:       # a majlis with no door is told that by the review of every plan
                 own_entry = any(room.get('role') == 'majlis' for room, _ in doors)
-                near = min(_distance(c, m) for _, c in doors for r in majlis for m in _door_centres(r) or [(1e9, 1e9)])
+                near = min(_distance(c, m) for _, c in doors for m in inner)
                 if not own_entry and near > ENTRY_MAJLIS_MAX_M + EPS:
                     target.append({'code': 'PLOT_ZONING_MAJLIS_FAR', 'room_ref': [template, majlis[0].get('id')],
                                    'severity': severity, 'message': _label(template, majlis[0]) + 'المجلس يبعد نحو '
                                    + _fmt(near) + ' م عن باب ' + ('المسكن' if single else 'الشقة') + '؛ اجعله بجوار المدخل (حتى '
                                    + _fmt(ENTRY_MAJLIS_MAX_M) + ' م) حتى لا يعبر الضيوف منطقة الأسرة.' + where})
             for bed in (r for r in own if r.get('role') == 'bedroom'):
-                close = min([_distance(c, b) for _, c in doors for b in _door_centres(bed)] or [1e9])
-                if close < ENTRY_BEDROOM_MIN_M - EPS:
+                close = min((_distance(c, b) for _, c in doors for b in _door_centres(bed)), default=None)
+                if close is not None and close < ENTRY_BEDROOM_MIN_M - EPS:
                     target.append({'code': 'PLOT_ZONING_BEDROOM_AT_ENTRY', 'room_ref': [template, bed.get('id')],
                                    'severity': severity, 'message': _label(template, bed) + 'باب غرفة النوم على بعد '
                                    + _fmt(close) + ' م من باب ' + ('المسكن' if single else 'الشقة') + '؛ أبعده '
@@ -1940,11 +1942,14 @@ def check(building, rules):
             advisory.append({'code': 'PLOT_ENTRANCE_NOT_ON_STREET', 'severity': 'advisory',
                              'message': 'باب مدخل ' + ('الفيلا' if rules.get('dwelling') == VILLA_UNITS else 'العمارة')
                              + ' لا يطل على الشارع (' + '، '.join(SIDE_AR[s] for s in rules['streets']) + ').'})
-    _landing(building, rules, blocking, advisory)
+    # The rules about a door between two rooms read it whichever of the two it is written in.
+    from acs_residential_access import as_drawn
+    drawn = as_drawn(building)
+    _landing(drawn, rules, blocking, advisory)
     # Readiness FB-10 (D1-64): the dead-end corridors are measured on every building
     # type by acs_life_safety.dead_ends (the review's type rules), not here.
     _unit_areas(building, rules, advisory)
-    _zoning(building, rules, blocking, advisory)
+    _zoning(drawn, rules, blocking, advisory)
     return blocking[:128], advisory[:128]
 
 

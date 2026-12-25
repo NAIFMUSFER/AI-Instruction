@@ -6,7 +6,7 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import {PLACEMENT_CHOICES,parseNumber,plotCommand,plotPreflight,preview,overlay,summaryText,PLOT_ISSUE_NAMES,PLOT_SCOPE_NAMES,villaBrief,villaWithUnits,villaUnitsText} from '../../public/app/core/plot-rules.mjs';
-import {residentialOptions} from '../../public/app/core/residential-program.mjs';
+import {residentialOptions,APARTMENT_ISSUE_NAMES} from '../../public/app/core/residential-program.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 let passed = 0;
@@ -281,7 +281,9 @@ print(json.dumps(sorted(seen)))`, null);
   for (const code of siteCodes) assert.match(issueNames[code], /[ء-ي]/u, code);
   assert.match(issueNames.SITE_GATE_OVERLAP, /تلامس أو تداخل بين بوابتين/);
   assert.match(issueNames.SITE_BOUNDARY_ASSUMPTION, /المفترضة/);
-  assert.match(issueNames.RESIDENTIAL_ACCESS_DISCONNECTED, /مسار الدخول/);
+  // One title for one code: the second one here hid the first, which says what is wrong.
+  assert.equal(PLOT_ISSUE_NAMES.RESIDENTIAL_ACCESS_DISCONNECTED, undefined);
+  assert.match(APARTMENT_ISSUE_NAMES.RESIDENTIAL_ACCESS_DISCONNECTED, /لا يُوصل إليه من المدخل/);
   assert.equal(issueNames.OTHER, 'x');
   assert.ok(scopeNames.plot_rules);
   assert.equal($('cwResidential').next.id, 'cwPlot');

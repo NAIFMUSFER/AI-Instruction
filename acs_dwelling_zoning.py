@@ -106,6 +106,7 @@ from collections import defaultdict, deque
 import acs_typology_common as T
 from acs_geometry_contract import core_room
 from acs_api_errors import ar_count, unit_ar as _unit_ar, unit_names
+from acs_core_align import PASSAGE_WORDS as _PASSAGE_WORDS
 from acs_residential_access import CIRCULATION_ROLES, ENTRY_ROLES     # where a person comes in and walks
 
 GUEST_WC_MAX_M = 6.0        # a guest WC "next to the majlis": a few steps from its door, never a walk down the flat
@@ -204,9 +205,6 @@ def is_master(room):
     ident = str(room.get('id') or '').lower()
     return is_bedroom(room) and (_role(room) in MASTER_ROLES or 'master' in ident
                                  or _has(_name(room), ('رئيسي', 'ماستر', 'master')))
-
-
-_PASSAGE_WORDS = ('مدخل', 'ردهه', 'ممر', 'موزع', 'بهو', 'دهليز')
 
 
 def is_living(room):
