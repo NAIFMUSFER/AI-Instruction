@@ -388,9 +388,10 @@ def read_pdf(path):
     out = {("storeys", None): len(pages)}
     for i, lines in enumerate(pages):
         out[("storey", i)] = sheet_title(lines)
-        rows = [re.match(r"S[0-9]+(.*?)2 م" + NUM + "2 م" + NUM + "$", l) for l in lines]
-        rows = [row for row in rows if row]
-        out[("words", i)] = sorted(w for row in rows for w in row[1].split())
+        rows = [re.match(r"S([0-9].*?)2 م" + NUM + "2 م" + NUM + "$", l) for l in lines]
+        rows = [row for row in rows if row]                     # «S1 101 غرفة»: the rows are numbered in order
+        assert all(row[1].startswith(str(k)) for k, row in enumerate(rows, 1)), rows
+        out[("words", i)] = sorted(w for k, row in enumerate(rows, 1) for w in row[1][len(str(k)):].split())
         out[("areas", i)] = sorted(float(row[2]) for row in rows)
         built = next(l for l in lines if l.startswith("مساحة المسقط حتى الوجه الخارجي للجدران"))
         out[("built area", i)] = float(re.search(NUM + "$", built)[1])
