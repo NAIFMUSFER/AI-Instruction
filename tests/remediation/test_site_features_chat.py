@@ -338,6 +338,57 @@ class Rules(unittest.TestCase):
         self.assertEqual(A._room_pool_depth({'pool': {'depth': 1.6}}), 1.6)
         self.assertIsNone(A._room_pool_depth({'pool': {}}))
 
+    def test_an_open_air_pool_room_is_the_pool_whatever_its_id(self):
+        # Before 2026-12-25 only the «garden» in the example's id moved it: the same open-air room
+        # with the id «pool» stayed a room of the house, with no door to it.
+        for room_id, role, name in (('pool', 'pool', 'المسبح'), ('level_0_7', 'swimming_pool', 'مسبح خارجي'),
+                                    ('level_0_7', '', 'حوض سباحة')):
+            with self.subTest(id=room_id, role=role):
+                building = model()
+                building['site'] = {'w': 25, 'd': 30}
+                building['floors']['ground']['rooms'].append(
+                    {'id': room_id, 'name': name, 'role': role, 'rect': [8, 21, 8, 4], 'walls': 'none'})
+                out = A.lift_outdoor(building)
+                self.assertNotIn(room_id, [r['id'] for r in out['floors']['ground']['rooms']])
+                self.assertEqual([(g['kind'], g['rect']) for g in out['site']['garden']],
+                                 [('pool', [8.0, 21.0, 8.0, 4.0])])
+        # With walls it is a pool hall of the house, and an indoor one stays whatever its walls.
+        for room in ({'id': 'pool', 'name': 'المسبح', 'role': 'pool'},
+                     {'id': 'pool', 'name': 'مسبح داخلي', 'role': 'pool', 'walls': 'none'}):
+            building = model()
+            building['site'] = {'w': 25, 'd': 30}
+            building['floors']['ground']['rooms'].append(dict(room, rect=[8, 21, 8, 4]))
+            self.assertIs(A.lift_outdoor(building), building)
+
+    def test_an_open_indoor_space_never_becomes_a_garden(self):
+        # An open living or dining area that looks at the garden is named for it and stays a room.
+        for room in ({'id': 'garden_living', 'name': 'صالة تطل على الحديقة', 'role': 'living'},
+                     {'id': 'garden_dining', 'name': 'طعام الحديقة', 'role': 'dining'},
+                     {'id': 'garden_play', 'name': 'منطقة ألعاب الأطفال', 'role': 'playroom'},
+                     {'id': 'garden_hall', 'name': 'ممر الحديقة', 'role': 'corridor'},
+                     {'id': 'garden_gym', 'name': 'نادي', 'role': 'gym'},
+                     {'id': 'kitchen', 'name': 'مطبخ الحديقة', 'role': 'kitchen'}):
+            with self.subTest(room=room['id']):
+                building = model()
+                building['site'] = {'w': 25, 'd': 30}
+                building['floors']['ground']['rooms'].append(dict(room, rect=[8, 21, 8, 4], walls='none'))
+                self.assertIs(A.lift_outdoor(building), building)
+
+    def test_a_garden_or_a_pool_moves_to_the_site_whatever_its_outdoor_role_is_called(self):
+        # 2026-12-25: with a role off a short list («outdoor_area», «open_area», «recreation»), the back
+        # garden stayed a room of the house and the villa could no longer be approved.
+        for role in ('yard', 'outdoor', 'outdoor_area', 'outdoor_space', 'outdoor_seating', 'outdoor_living',
+                     'open_area', 'green', 'planting', 'amenity', 'recreation', 'leisure', 'play', 'sports', 'site', ''):
+            for name, kind in (('الحديقة الخلفية', 'garden'), ('المسبح', 'pool')):
+                with self.subTest(role=role, name=name):
+                    building = model()
+                    building['site'] = {'w': 25, 'd': 30}
+                    building['floors']['ground']['rooms'].append(
+                        {'id': 'level_0_back', 'name': name, 'role': role, 'rect': [8, 21, 8, 4], 'walls': 'none'})
+                    out = A.lift_outdoor(building)
+                    self.assertNotIn('level_0_back', [r['id'] for r in out['floors']['ground']['rooms']])
+                    self.assertEqual([g['kind'] for g in out['site']['garden']], [kind])
+
     def test_pool_object_in_a_real_room_moves_at_its_plot_coordinates(self):
         building = model()
         family = {'id': 'family', 'name': 'الصالة', 'role': 'living', 'walls': ['N', 'S', 'E', 'W'],

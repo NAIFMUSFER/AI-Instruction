@@ -687,14 +687,13 @@ class EveryPath(unittest.TestCase):
 
     def test_the_quick_generator(self):
         from test_connected_workspace import Runner
-        # FB-15: the quick generation is reviewed before it ends: the drawn pool ends it
-        # «needs repair», the draft saved, and its list says the negation in his words.
-        with self.assertRaises(S.PlanNeedsRepair) as needs:
-            S.generate_and_save(self.store, PROJECT, ACTOR, generate_command(QUICK_BRIEF),
-                                runner=Runner(workspace_model(pool=True)))
-        rid = needs.exception.revision_id
-        self.assertTrue(any("«بدون مسبح»" in b["message"] for b in needs.exception.blocking),
-                        needs.exception.blocking)
+        # The drawn pool moves to the site, where the review leaves one note: the customer's own
+        # words against it. Nothing in the plan needs repair, so the design is saved, and no one
+        # can approve it before he decides (the pool, or his «بدون مسبح»).
+        rid = S.generate_and_save(self.store, PROJECT, ACTOR, generate_command(QUICK_BRIEF),
+                                  runner=Runner(workspace_model(pool=True)))
+        saved = S.workspace(self.store, PROJECT, ACTOR).get(rid).model
+        self.assertEqual([g["kind"] for g in saved["site"]["garden"]], ["pool"])
         rows = json.loads(S.workspace(self.store, PROJECT, ACTOR).get(rid).requirements_json)
         self.assertIn((B.ABSENT_METRIC, "pool"), {(r["metric"], r.get("key")) for r in rows})
         self.refused(rid)
