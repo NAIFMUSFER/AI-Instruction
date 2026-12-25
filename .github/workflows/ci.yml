@@ -358,11 +358,8 @@ jobs:
           bash tools/ci_run.sh --log logs/js-parity.log \
                --label "room shapes: page byte identity" --runner "node" \
                    tests/remediation/test_shape_byte_identity.mjs || rc=1
-          # Bays and chamfers in 3D (stage 3): the page's walls, openings, corners and plates
-          # from the same runs and plates the exported model is built from.
-          bash tools/ci_run.sh --log logs/js-parity.log \
-               --label "room shapes: page 3D and server agree" --runner "node" \
-                   tests/remediation/test_room_shape_3d_parity.mjs || rc=1
+          # Bays and chamfers in 3D (test_room_shape_3d_parity.mjs) run in plan-contracts: that
+          # suite reads acs_compiler, whose packages this job does not install.
           # The visitor's DXF reader: storeys laid on their stair, the site by name (pools,
           # yards, gates, fence), parts it cannot place said in Arabic.
           bash tools/ci_run.sh --log logs/js-parity.log \
@@ -1765,6 +1762,7 @@ jobs:
             tests/remediation/test_plot_rules_ui.mjs \
             tests/remediation/test_poll_reconnect.mjs \
             tests/remediation/test_residential_program.mjs \
+            tests/remediation/test_room_shape_3d_parity.mjs \
             tests/remediation/test_running_job_follow.mjs \
             tests/remediation/test_villa_program_ui.mjs \
             tests/remediation/test_warehouse_building_target.mjs \
