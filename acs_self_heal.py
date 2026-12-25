@@ -57,6 +57,7 @@ RULES = {
     'ensuite': 'غرفة نوم طلبتَ لها حمامًا خاصًّا يُدخل إليه منها',
     'reach_door': 'لا يُدخل إلى غرفة عبر حمام',
     'overlap': 'لا تتداخل غرفتان',
+    'slip': 'كل جدار على خطه: لا يدخل في الغرفة المجاورة ولا يتجاوز حد الأرض',
     'truck_court': 'ساحة الشاحنات أمام أبواب التحميل',
     'door_junction': 'عرض باب غرفة النوم خالٍ من تقاطعات الممر',
     'setback': 'الارتداد الذي طلبتَه يُقاس إلى وجه الجدار الخارجي',
@@ -75,10 +76,10 @@ STATUS_WORDS = {'applied': 'صُحّح', 'proposed': 'ينتظر موافقتك'
 DRAWING = 'هذا المخطط مقروء من ملفك، فلا يتغير فيه شيء إلا بموافقتك'
 # A change made says what was done; a change proposed says what would be done.
 VERBS = {
-    False: {'moved': 'نُقل ', 'same': 'ولم يتغير', 'became': 'صار', 'was': ' بعد أن كان ', 'changed': 'تغيّر',
+    False: {'moved': 'نُقل ', 'nudged': 'عُدّل جدار ', 'same': 'ولم يتغير', 'became': 'صار', 'was': ' بعد أن كان ', 'changed': 'تغيّر',
             'added': 'أُضيف ', 'removed': 'أُزيل ', 'door': 'انتقل باب ', 'doors': 'تغيّرت أبواب ',
             'pulled': 'أُدخل '},
-    True: {'moved': 'يُنقل ', 'same': 'ولا يتغير', 'became': 'يصير', 'was': ' بدل ', 'changed': 'يتغيّر',
+    True: {'moved': 'يُنقل ', 'nudged': 'يُعدَّل جدار ', 'same': 'ولا يتغير', 'became': 'يصير', 'was': ' بدل ', 'changed': 'يتغيّر',
            'added': 'يُضاف ', 'removed': 'يُزال ', 'door': 'ينتقل باب ', 'doors': 'تتغيّر أبواب ',
            'pulled': 'يُدخل '},
 }
@@ -217,8 +218,10 @@ def changes(before, after):
     after). A whole building moved as one is one change (``shifted``)."""
     if not isinstance(before, dict) or not isinstance(after, dict):
         return []
+    from acs_roof import is_auto_roof_template
     out = []
-    templates = list(dict.fromkeys(list((before.get('floors') or {}).keys()) + list((after.get('floors') or {}).keys())))
+    templates = [t for t in dict.fromkeys(list((before.get('floors') or {}).keys()) + list((after.get('floors') or {}).keys()))
+                 if not is_auto_roof_template(before, t)]      # ACS builds that roof over the rooms: it only follows them
     shifts = set()
     for template in templates:
         old, new = _rooms(before, template), _rooms(after, template)
@@ -281,6 +284,8 @@ def _text(model, change, proposed=False):
         return v['moved'] + at + ' ' + _toward(b[0] - a[0], b[1] - a[1]) + '، ' + v['same'] + ' مقاسه' + (
             ' الصافي (' + _size(sb) + ')' if sb else '') + '.'
     if kind == 'resized':
+        if sa and sb and _size(sa) == _size(sb):
+            return v['nudged'] + at + ' بأقل من سنتيمتر، ' + v['same'] + ' مقاسه الصافي (' + _size(sb) + ').'
         if sa and sb:
             return v['became'] + ' المقاس الصافي لـ' + at + ' ' + _size(sb) + v['was'] + _size(sa) + '.'
         return v['changed'] + ' مقاس ' + at + '.'

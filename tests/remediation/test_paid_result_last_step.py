@@ -33,19 +33,20 @@ class LastStep(unittest.IsolatedAsyncioTestCase):
         await self.job(dict(command(), job_id=OTHER))
         return self.head()
 
-    async def edit(self, head, meanwhile=None):
-        """A written edit that renames room b; ``meanwhile`` runs before its reply. Its paid requests."""
+    async def edit(self, head, meanwhile=None, change=None, job=EDIT):
+        """A written edit that renames room b (or makes ``change`` to it); ``meanwhile`` runs before its
+        reply. Its paid requests."""
         asked = []
 
         def reply(*args, **kwargs):
             asked.append(1)
             if meanwhile:
                 meanwhile()
-            return json.dumps({"edit": {"floors": {"ground": {"rooms": [{"id": "b", "name": "مخزن المؤونة"}]}}}},
+            return json.dumps({"edit": {"floors": {"ground": {"rooms": [dict(change or {"name": "مخزن المؤونة"}, id="b")]}}}},
                               ensure_ascii=False)
         runner = JOBS.JobRunner(executor="thread")
         with patch.object(JOBS, "default_runner", lambda: runner), patch.object(U, "call_llm", side_effect=reply):
-            await self.job({"action": "chat_edit", "job_id": EDIT, "expected_head": head, "confirmed": True,
+            await self.job({"action": "chat_edit", "job_id": job, "expected_head": head, "confirmed": True,
                             "max_provider_calls": 3, "notes": [{"text": "غيّر اسم الغرفة إلى مخزن المؤونة"}]})
         return len(asked)
 
@@ -94,6 +95,25 @@ class LastStep(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((paid, job["state"], job["error_code"], len(self.history())), (1, "SUCCEEDED", None, 2))
         self.assertEqual(self.rooms()["b"]["name"], "مخزن المؤونة")
         self.assertEqual(job["revision_id"], self.head())
+
+    async def test_a_written_edit_is_never_lost_to_a_wall_a_few_centimetres_off(self):
+        """Room a is 8 × 8 at the land's corner; b comes back beside it, 2 mm or 3 cm into it or past the land."""
+        import acs_self_heal as SH
+        for rect, want in (([7.998, 0, 10.002, 8], [8, 0, 10, 8]), ([7.97, 0, 10.03, 8], [8, 0, 10, 8]),
+                           ([10, -0.03, 8, 8.03], [10, 0, 8, 8])):
+            with self.subTest(rect=rect):
+                self.setUp()
+                head = await self.first()
+                paid = await self.edit(head, change={"rect": rect})
+                job = await self.poll(EDIT)
+                self.assertEqual((paid, job["state"], job["error_code"]), (1, "SUCCEEDED", None))
+                got = self.rooms()
+                self.assertEqual((got["a"]["rect"], got["b"]["rect"]), ([0, 0, 8, 8], want))
+                ws = H.SERVICE.workspace(self.store, PROJECT, ACTOR)
+                self.assertEqual([(r["step"], r["room_ref"]) for r in SH.rows(ws.get(ws.head).model)], [("slip", ["ground", "b"])])
+                self.assertEqual(await self.edit(self.head(), change={"name": "مخزن"}, job="77777777-7777-4777-8777-777777777777"), 1)
+                ws = H.SERVICE.workspace(self.store, PROJECT, ACTOR)
+                self.assertEqual(SH.rows(ws.get(ws.head).model), [], "the next version's record is its own")
 
     async def test_a_saved_edit_is_never_called_a_failure(self):
         for lost in ("the save", "the read after it"):

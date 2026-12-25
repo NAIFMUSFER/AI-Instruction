@@ -1402,9 +1402,11 @@ def refuse_locked_head(ws):
 
 def chat_and_save(store, project_id, actor_id, command, *, on_progress=None):
     command = chat_command(command)
-    refuse_closed_head(workspace(store, project_id, actor_id))   # FB-01, before the paid edit
+    ws = workspace(store, project_id, actor_id)
+    refuse_closed_head(ws)                        # FB-01, before the paid edit
     from acs_plan_chat_orchestration import execute_isolated_persisted_chat_edit
     from acs_generation_job import default_runner
+    import acs_self_heal as SH
     runner = default_runner()
 
     paid = {}
@@ -1414,10 +1416,12 @@ def chat_and_save(store, project_id, actor_id, command, *, on_progress=None):
             if on_progress:
                 controls["on_progress"] = on_progress
             controls["job_id"] = command["job_id"]    # on every AI log event of the edit (FB-03)
-            paid["building"] = runner.run("acs_workspace_service:budgeted_chat_candidate", {
+            reply = SH.reset(runner.run("acs_workspace_service:budgeted_chat_candidate", {
                 "building": kwargs["building"], "notes": kwargs["notes"],
                 "max_provider_calls": command["max_provider_calls"],
-            }, **controls)
+            }, **controls))
+            # A wall a few centimetres off its line is put back, as in a new design (_put_right).
+            paid["building"] = SH.record("slip", reply, _on_line(reply, ws.get(ws.head).locked_rooms))
             store.patience_s = PATIENCE_S             # paid for: from here the store is waited for
             return paid["building"]
 
@@ -1444,10 +1448,12 @@ def _chat_gate(ws, expected, result):
         return result
     requirements = json.loads(revision.requirements_json)
     model = revision.model
-    if SH.rows(model):
+    carried = SH.rows(ws.get(expected).model)
+    own = [r for r in SH.rows(model) if r.get("step") == "slip" and r not in carried]
+    if SH.rows(model) != own:
         # A record carried from the head (or written by the provider) is not this version's.
         ws.withdraw(revision.id)
-        revision = ws.propose(SH.reset(model), brief=revision.brief, requirements=requirements,
+        revision = ws.propose(SH.stamp(SH.reset(model), own), brief=revision.brief, requirements=requirements,
                               expected_head=expected, note=revision.note)
     edited = tuple(sorted({(c["template"], c["room_id"]) for c in SH.changes(ws.get(expected).model, model)
                            if isinstance(c.get("template"), str) and isinstance(c.get("room_id"), str)}))
@@ -1951,27 +1957,36 @@ def _geometry_stops(model):
     return draft_geometry_admission(model, _geometry(model)[0])["blocking"]
 
 
-SLIP_M = 0.05       # two rooms this far over each other are a slip of the drawing, closed at once
+def _on_line(model, locked):
+    """``model`` with its slips closed (close_slips): itself when it has none, or when it is not
+    a plan at all, which its own check then says."""
+    from acs_residential_generation import close_slips
+    try:
+        return close_slips(model, fixed=set(map(tuple, locked))) or model
+    except Exception:                               # noqa: BLE001
+        return model
 
 
 def _put_right(ws, revision, stops, proposed, correct, locked):
     """A new plan whose rooms cross each other or the land's edge, put right before it is
     refused for it (audit 25 Dec 2026: one wall 2 mm over the next room threw away a paid
-    design): a slip is trimmed as the quick generator trims it; anything more is the design's
-    one correction (``correct``); what that leaves is trimmed up to the generator's own limit,
-    and the review then says what a room lost. Each change is a row of the version's record.
+    design): a slip goes back to its line, whatever the rooms are (close_slips); anything more
+    is the design's one correction (``correct``); what that leaves is trimmed up to the
+    generator's own limit, and the review then says what a room lost. Each change is a row of
+    the version's record.
     Returns (revision, what still stops it, the correction when it was not spent)."""
     import acs_design_correct as CORRECT
     import acs_self_heal as SH
     from acs_plan_bridge import _reject_provider_authority_changes
-    from acs_residential_generation import TRIM_MAX_M, _trim_overlaps
+    from acs_residential_generation import _trim_overlaps
+    fixed = set(map(tuple, locked))
 
     def attempt(step, build):
         nonlocal revision, stops
         try:
             before = revision.model
             model = build(before)
-            if model is None:
+            if model is None or model is before:
                 return
             _reject_provider_authority_changes(before, model)
             model = carry_roof_for_admission(before, SH.record(step, before, model))
@@ -1991,21 +2006,22 @@ def _put_right(ws, revision, stops, proposed, correct, locked):
             ws.withdraw(ws.head)
         ws.restore(first)
 
-    def trimmed(most):
-        pairs = [tuple(i["path"][:3]) for i in stops
-                 if i.get("code") == "ROOM_OVERLAP" and isinstance(i.get("path"), list) and len(i["path"]) >= 3]
-        return (lambda model: _trim_overlaps(model, pairs, most=most, fixed=set(map(tuple, locked)))) if pairs else None
+    def trimmed(model):
+        out = model
+        for issue in stops:                         # one that cannot be trimmed leaves the others theirs
+            if issue.get("code") == "ROOM_OVERLAP":
+                out = _trim_overlaps(out, [tuple(issue["path"][:3])], fixed=fixed) or out
+        return out
 
-    if trimmed(SLIP_M):
-        attempt("overlap", trimmed(SLIP_M))
+    attempt("slip", lambda model: _on_line(model, locked))
     if stops and correct is not None:
         findings = [{"code": str(i.get("code"))[:80], "room_ref": _stop_room(i), "message": finding_words(i)}
                     for i in stops if finding_words(i)]
         if findings:
             attempt(CORRECT.STEP, lambda model: correct(model, findings))
             correct = None
-    if stops and trimmed(TRIM_MAX_M):
-        attempt("overlap", trimmed(TRIM_MAX_M))
+    if stops:
+        attempt("overlap", trimmed)
     return revision, stops, correct
 
 
@@ -2418,6 +2434,14 @@ def _admit_generated(store, project_id, actor_id, command, building, ws, *, sour
         unmet["layout"] = layout_digest(result["building"])
     proposed = lambda model: ws.propose(model, brief=command["brief"], requirements=requirements,
                                         expected_head=expected, note=note)
+    if correct is not None:
+        # The correction he paid for is a drawing of the service's as well: its slips are closed
+        # before it is weighed, or a wall 2 mm off would lose him all of it.
+        answered = correct
+
+        def correct(model, findings):
+            answer = answered(model, findings)
+            return answer and _on_line(answer, _head.locked_rooms if _head is not None else ())
     revision = proposed(result["building"])
     stops = _geometry_stops(revision.model)
     if stops and not command.get("source_id") and not source_receipt:   # his own drawing is not changed

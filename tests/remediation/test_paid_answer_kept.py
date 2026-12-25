@@ -20,7 +20,9 @@ import acs_openai as OA
 import acs_anthropic_text as AT
 import acs_openai_design as OD
 import acs_supabase_plan_store as PS
+import acs_self_heal as SH
 import acs_workspace_http as H
+import acs_workspace_service as WS
 import test_designer_reimport as fixture
 from acs_plan_review import PlanError
 from acs_plan_store import revision_document
@@ -65,8 +67,46 @@ def villa():
             "floors": {"ground": {"rooms": rooms}}}
 
 
-def rooms(model):
-    return {r["id"]: r for r in model["floors"]["ground"]["rooms"]}
+def rooms(model, template="ground"):
+    return {r["id"]: r for r in model["floors"][template]["rooms"]}
+
+
+def house():
+    """The same house on two storeys, with a stair and two lifts side by side through both, and
+    the smallest bath ACS accepts."""
+    building = villa()
+    building["levels"].append({"index": 1, "template": "upper", "name": "الدور الأول"})
+    ground = building["floors"]["ground"]["rooms"]
+    room = lambda rid, name, role, rect, edge, **more: {
+        "id": rid, "name": name, "role": role, "rect": rect, "windows": [],
+        "doors": [{"id": rid + "_d0", "edge": edge, "offset": 0.4, "width": 0.8, "height": 2.1}], **more}
+    ground += [room("stair", "الدرج", "stairs", [4, 14, 3, 6], "N", core_id="stair"),
+               room("lift_a", "المصعد 1", "elevator", [7, 14, 1.8, 2], "N", core_id="lift_a"),
+               room("lift_b", "المصعد 2", "elevator", [8.8, 14, 1.8, 2], "N", core_id="lift_b"),
+               room("wc", "دورة مياه الضيوف", "bathroom", [10.6, 14, 1.8, 2.2], "N")]
+    building["floors"]["upper"] = {"rooms": copy.deepcopy(ground)}
+    for item in rooms(building, "upper").values():
+        item["doors"] = [d for d in item["doors"] if (item["id"], d["edge"]) != ("hall", "S")]
+    return building
+
+
+def depot():
+    """A small warehouse on its land's two edges: a store, a loading hall and an office."""
+    room = lambda rid, name, role, rect, edge, width, height: {
+        "id": rid, "name": name, "role": role, "rect": rect, "windows": [],
+        "doors": [{"id": rid + "_d0", "edge": edge, "offset": 1, "width": width, "height": height}]}
+    return {"site": {"w": 40, "d": 50, "streets": ["S"]}, "floor_height": 9, "wall_h": 8.5, "wall_t": 0.2,
+            "meta": {"type": "warehouse", "name": "مستودع تجربة", "assumptions": []},
+            "levels": [{"index": 0, "template": "ground", "name": "الدور الأرضي"}],
+            "floors": {"ground": {"rooms": [
+                room("store", "منطقة التخزين", "storage", [0, 0, 40, 28], "S", 4, 4.5),
+                room("loading", "منطقة التحميل", "loading", [0, 28, 32, 8], "S", 4, 4.5),
+                room("office", "المكتب", "office", [32, 28, 8, 8], "S", 1, 2.1)]}}}
+
+
+def crossings(model):
+    """What the drawing's own rules refuse in ``model``."""
+    return WS._geometry_stops(model)
 
 
 class Paid(fixture.Base):
@@ -149,8 +189,73 @@ class Geometry(Paid):
         after = rooms(self.saved())
         x, w = after["hall"]["rect"][0], after["hall"]["rect"][2]
         self.assertTrue(all(after[b]["rect"][0] >= x + w - 1e-6 for b in ("bed_1", "bed_2")))
-        self.assertIn("ROOM_OVERLAP", json.dumps(self.saved()["meta"].get("repairs"), ensure_ascii=False)
-                      .replace("overlap", "ROOM_OVERLAP"), "the record says what was changed")
+        self.assertEqual([r["step"] for r in SH.rows(self.saved())], ["slip"], "the record says what was changed")
+
+    def blocking(self):
+        ws = self.ws()
+        return sorted(i["code"] for i in WS.blocking_list(ws.get(ws.head), ws.review(ws.head), every=True))
+
+    def free(self, building):
+        """The design saved with no correction to spend: (its row, its model, what its review blocks on)."""
+        self.setUp()
+        with patch.object(OD, "_follow_ups", lambda *a, **kw: (lambda *x, **k: None, None, {"cents": 0})):
+            job = self.run_design(building)
+        self.assertEqual((job["state"], job.get("error_code")), ("SUCCEEDED", None))
+        self.assertEqual(crossings(self.saved()), [])
+        return job, self.saved(), self.blocking()
+
+    def test_a_slip_is_closed_whatever_the_two_rooms_are(self):
+        """A stair over the hall, a lift over the stair, two lifts, the smallest bath against a lift: on
+        one storey or on both, and none keeps the others from being closed."""
+        _, sound, codes = self.free(house())
+        shafts = lambda model: [[r["rect"] for r in (rooms(model, t)[core] for t in ("ground", "upper"))]
+                                for core in ("stair", "lift_a", "lift_b")]
+        self.assertTrue(all(a == b for a, b in shafts(sound)))
+        slips = {"stair and hall": [("hall", 3)], "stair and lift": [("stair", 2)], "lift and lift": [("lift_a", 2)],
+                 "lift and bath": [("lift_b", 2)], "all": [("hall", 3), ("stair", 2), ("lift_a", 2), ("lift_b", 2)]}
+        for name, made in slips.items():
+            for metres in (0.002, 0.05):
+                for templates in (("ground",), ("upper",), ("ground", "upper")):
+                    with self.subTest(slip=name, metres=metres, storeys=templates):
+                        building = house()
+                        for template in templates:
+                            for rid, side in made:
+                                rooms(building, template)[rid]["rect"][side] += metres
+                        self.assertTrue(crossings(building))
+                        _, model, blocking = self.free(building)
+                        self.assertEqual(blocking, codes, "nothing new to answer for")
+                        self.assertTrue(all(a == b for a, b in shafts(model)), "a shaft keeps one place")
+                        self.assertEqual({t: {i: r["rect"] for i, r in rooms(model, t).items()} for t in ("ground", "upper")},
+                                         {t: {i: r["rect"] for i, r in rooms(sound, t).items()} for t in ("ground", "upper")},
+                                         "back on the line the other walls stand on")
+                        self.assertTrue(SH.rows(model), "said in the version's record")
+
+    def test_a_wall_just_past_the_land_is_brought_back_to_it(self):
+        def west(b, m):
+            for r in b["floors"]["ground"]["rooms"]:
+                if r["rect"][0] < 1:
+                    r["rect"][2] += r["rect"][0] + m
+                    r["rect"][0] = -m
+        east = lambda room, side, land: lambda b, m: rooms(b)[room]["rect"].__setitem__(side, land - rooms(b)[room]["rect"][side - 2] + m)
+        for make, move in ((villa, west), (villa, east("bed_1", 2, 20)), (villa, east("bath", 3, 25)),
+                           (depot, west), (depot, east("office", 2, 40)), (depot, east("loading", 3, 50))):
+            for metres in (0.002, 0.03):
+                with self.subTest(building=make.__name__, metres=metres):
+                    building = make()
+                    move(building, metres)
+                    self.assertEqual({i["code"] for i in crossings(building)}, {"OUTSIDE_SITE"})
+                    _, model, _ = self.free(building)
+                    self.assertEqual({r["rule"] for r in SH.rows(model)} & {SH.RULES["slip"]}, {SH.RULES["slip"]})
+
+    def test_the_record_never_says_a_size_changed_to_itself(self):
+        _, model, _ = self.free(self.overlapping(0.002))
+        texts = [r["text"] for r in SH.view_rows(model)]
+        self.assertEqual(len(texts), 1, "the hall; the roof over it follows it")
+        self.assertIn("«الصالة»", texts[0])
+        self.assertIn("سنتيمتر", texts[0])
+        self.assertNotIn("بعد أن كان", texts[0])
+        _, model, _ = self.free(self.overlapping(0.04))
+        self.assertIn("4.8 × 9.8 م بعد أن كان 4.84 × 9.8 م", SH.view_rows(model)[0]["text"])
 
     def test_a_larger_overlap_is_the_designs_one_correction(self):
         seen = []
@@ -167,6 +272,49 @@ class Geometry(Paid):
         self.assertEqual(len(seen), 1, "one correction for one design")
         self.assertEqual({f["code"] for f in seen[0]}, {"ROOM_OVERLAP"})
         self.assertTrue(all("hall" in f["room_ref"][1] and f["room_ref"][1] in f["message"] for f in seen[0]), seen[0])
+
+    def test_a_correction_with_a_slip_of_its_own_is_taken(self):
+        def correct(model, findings):
+            fixed = copy.deepcopy(model)
+            rooms(fixed)["bed_1"]["rect"] = [9, 4, 11.003, 5]
+            return fixed
+        building = villa()
+        rooms(building)["bed_1"]["rect"] = [9, 4, 11.4, 5]        # 40 cm past the land
+        with patch.object(OD, "_follow_ups", lambda *a, **kw: (lambda *x, **k: None, correct, {"cents": 0})):
+            job = self.run_design(building)
+        self.assertEqual((job["state"], rooms(self.saved())["bed_1"]["rect"]), ("SUCCEEDED", [9, 4, 11, 5]))
+
+    def test_a_correction_of_what_the_review_blocks_is_not_lost_to_a_slip_either(self):
+        """A bedroom without a door crosses nothing: the review blocks it, and the paid correction
+        that gives it one also draws its wall two millimetres into the hall."""
+        building = villa()
+        doors, rooms(building)["bed_1"]["doors"] = rooms(building)["bed_1"]["doors"], []
+        asked = []
+
+        def correct(model, findings):
+            asked.append([f["code"] for f in findings])
+            fixed = copy.deepcopy(model)
+            rooms(fixed)["bed_1"].update(rect=[8.998, 4, 5.002, 5], doors=doors)
+            return fixed
+        with patch.object(OD, "_follow_ups", lambda *a, **kw: (lambda *x, **k: None, correct, {"cents": 0})):
+            job = self.run_design(building)
+        self.assertEqual((job["state"], len(asked)), ("SUCCEEDED", 1))
+        bed = rooms(self.saved())["bed_1"]
+        self.assertEqual((bed["rect"], [d["edge"] for d in bed["doors"]]), ([9, 4, 5, 5], ["W"]), "it is in his version")
+        # One that is not a plan costs him the correction, never the design.
+        for broken in ({"floors": ["x"]}, {"floors": {"ground": []}}, {"floors": {"ground": {"rooms": [{"rect": [float("nan")] * 4}]}}}):
+            self.setUp()
+            with patch.object(OD, "_follow_ups", lambda *a, **kw: (lambda *x, **k: None, lambda *a: broken, {"cents": 0})):
+                self.assertEqual(self.run_design(building)["state"], "SUCCEEDED")
+
+    def test_one_overlap_that_cannot_be_trimmed_leaves_the_others_theirs(self):
+        building = house()
+        rooms(building)["hall"]["rect"][2] += 0.4                  # over two bedrooms: the generator's limit
+        rooms(building)["stair"]["rect"][2] += 0.4                 # over a lift, and no shaft is cut that much
+        job = self.run_design(building)
+        self.assertEqual((job["state"], job["error_code"]), ("FAILED", "PLAN_GEOMETRY_ROOM_OVERLAP"))
+        rooms(building)["stair"]["rect"][2] -= 0.35
+        self.free(building)
 
     def test_with_no_correction_the_generators_own_limit_is_the_last_resort(self):
         self.assertEqual(self.run_design(self.overlapping(0.4))["state"], "SUCCEEDED")
@@ -319,7 +467,7 @@ class Store(Paid):
 class Deploy(Paid):
     """The server is replaced while the design runs, and its grace is over (acs_workspace_http)."""
 
-    def replaced(self, *, stored=True):
+    def replaced(self, building=None, *, stored=True):
         """The old server lets go after the reply came and before the design is saved; its thread
         dies with it. What the next server finds is the row and Storage alone."""
         class Killed(BaseException):
@@ -335,7 +483,7 @@ class Deploy(Paid):
                 raise PlanError("STORE_UNAVAILABLE", "synthetic: Storage is away")
             return real(store, method, name, *rest)
         with patch.object(OD, "deliver", killed), patch.object(DW, "object_request", bucket), self.assertRaises(Killed):
-            self.run_design(villa())
+            self.run_design(building or villa())
         OD._HELD.clear()
         OD._LAST_WORD.clear()
         DW._LAST.clear()
@@ -357,6 +505,16 @@ class Deploy(Paid):
         self.assertEqual((len(self.ws().history()), len([a for a in self.asked if a == {}])), (1, 1), "one request in all")
         self.assertIn("plans.pdf", self.files())
         self.assertTrue(DW.counts_as_design(job))
+
+    def test_the_next_server_closes_a_slip_of_a_kept_reply_too(self):
+        building = house()
+        rooms(building)["stair"]["rect"][2] += 0.002       # into the lift beside it
+        rooms(building)["bed_1"]["rect"][2] = 11.002       # past the land
+        self.replaced(building)
+        job = self.next_look()
+        self.assertEqual((job["state"], job.get("error_code")), ("SUCCEEDED", None))
+        self.assertEqual(crossings(self.saved()), [])
+        self.assertEqual(len([a for a in self.asked if a == {}]), 1, "no second request")
 
     def test_a_reply_that_could_not_be_stored_is_an_end_and_not_a_wait(self):
         self.assertTrue(self.replaced(stored=False))
