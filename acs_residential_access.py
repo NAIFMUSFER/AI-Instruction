@@ -1336,6 +1336,12 @@ def _unreached(building):
                     # Told once and alone: where the walk starts is not known yet.
                     return [no_entrance(template,ground,rooms)]
                 roots|={r['id'] for r in rooms if r.get('docks')} or indoor-{r['id'] for r in rooms if enclosed(r)}
+            if industrial(building):
+                # A zone with no walls stands on the hall's open floor: from any side that no room stands
+                # before, a person walks into it, as through a door onto that same floor.
+                held=[o for o in rooms if not _open_ground(o)]
+                roots|={r['id'] for r in held if not enclosed(r)
+                        and any(b-a>=PASSAGE_MIN_M-EPS for side in OPPOSITE for a,b in exterior_runs(r,held,side,True))}
         else:
             roots={r['id'] for r in rooms if str(r.get('role') or '').lower() in STAIR_ROLES}|(ways_in(rooms) if below else set())
         # As in the apartment walk, a court or light well is open to
