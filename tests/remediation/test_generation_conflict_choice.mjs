@@ -84,6 +84,17 @@ const paid=requests=>requests.filter(r=>['generate','chat_edit','resume'].includ
   console.log('PASS: "use the generated version" adopts it once, with no new generation');
 }
 {
+  // The project's first plan, kept because the store was away: there is no version to stand on.
+  const t=setup({versions:[{job_id:JOB,created_at:'2026-11-25T00:00:00Z',adopted_revision_id:null}]});
+  t.context.state={head:null,revision_id:null};
+  await t.context.listGenerated();
+  await t.node('cwGeneratedVersions').children.find(c=>c.tag==='button').onclick();
+  assert.deepEqual(plain(t.requests.filter(r=>r.action==='adopt_generated')),
+    [{action:'adopt_generated',job_id:JOB,expected_head:null,confirmed:true}]);
+  assert.deepEqual(t.refreshed,['R3']);
+  console.log('PASS: a kept result can be the first version of its project');
+}
+{
   const t=setup({versions:[{job_id:JOB,created_at:'2026-11-25T00:00:00Z',adopted_revision_id:null}]});
   await t.context.handleJob(conflict());
   await t.context.keepEdit();

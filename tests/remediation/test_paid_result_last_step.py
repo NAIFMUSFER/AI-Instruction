@@ -169,6 +169,32 @@ class LastStep(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.table.rows[EDIT]["state"], "SUCCEEDED")
         self.assertIsNone(self.table.rows[EDIT].get("checkpoint"))
 
+    async def test_a_result_the_store_was_away_for_is_never_called_older_than_a_version_nobody_saved(self):
+        """The store took the job's end, a moment after it refused the version itself."""
+        for job in (EDIT, T.JOB):
+            with self.subTest(job=job):
+                self.setUp()
+                head = await self.first() if job == EDIT else None      # the project's first plan too
+                before, real = len(self.history()), {n: getattr(self.store, n) for n in ("project_state", "save_revision")}
+
+                def gone(*args, **kwargs):
+                    raise away()
+
+                def leave():
+                    for name in real:
+                        setattr(self.store, name, gone)
+                self.during = leave
+                await (self.edit(head, leave) if job == EDIT else self.job(command()))
+                self.assertEqual((self.table.rows[job]["state"], self.table.rows[job]["error_code"]), ("FAILED", "GENERATION_CONFLICT"))
+                for name, back in real.items():
+                    setattr(self.store, name, back)
+                with patch.object(U, "call_llm", side_effect=AssertionError("paid twice")):
+                    told = [await self.poll(job) for _ in range(2)]
+                self.assertEqual(len(self.history()), before + 1, "saved at the next look, once")
+                for said in told:
+                    self.assertNotIn("حُفظت نسخة أحدث", str(said["error_message"]))
+                    self.assertEqual((said["choice"] or {}).get("adopted_revision_id") or said["revision_id"], self.head())
+
     async def test_the_store_is_waited_for_only_once_the_answer_is_paid_for(self):
         head = await self.first()
         self.store.patience_s = 0.0

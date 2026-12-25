@@ -2428,8 +2428,8 @@ function hideChoice(){const box=$('cwChoice');if(box){box.hidden=true;delete box
 function keepEdit(){hideChoice();status('أبقينا النسخة الحالية كما هي. نتيجة طلبك محفوظة، وتجدها في «نتائج محفوظة لم تُستخدم بعد».');return listGenerated();}
 async function useGenerated(jobId){
   if(!jobId)throw new Error('اختر النتيجة المحفوظة من جديد.');
-  if(!state?.head)throw new Error('افتح آخر نسخة أولًا.');
-  const data=await api({action:'adopt_generated',job_id:jobId,expected_head:state.head,confirmed:true});
+  if(!state)throw new Error('افتح المشروع أولًا.');
+  const data=await api({action:'adopt_generated',job_id:jobId,expected_head:state.head??null,confirmed:true});   // null: his first version
   hideChoice();await refresh(data.revision_id);status(data.job.error_message);await listGenerated();
 }
 async function listGenerated(){

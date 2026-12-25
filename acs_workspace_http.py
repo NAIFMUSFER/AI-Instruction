@@ -1370,10 +1370,14 @@ def _resume_successor(store, project_id, actor_id, source_id):
 async def _current_job_view(store, project_id, actor_id, row):
     # A replay of the initial command and a poll must show the same saved
     # decision, including on another worker after a lost response.
-    if SERVICE.proposal_of(row) is not None or SERVICE.generated_version(row) is not None:
+    kept = SERVICE.generated_version(row) is not None
+    if kept or SERVICE.proposal_of(row) is not None:
         ws = await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)
-        row = dict(row, adopted_revision_id=SERVICE.saved_by(ws, row["id"]),
-                   superseded=ws.head != row.get("expected_head"))
+        saved = SERVICE.saved_by(ws, row["id"])
+        if kept and saved is None and ws.head == row.get("expected_head"):
+            # No newer version kept it out, only a store that was away: saved now, nothing to choose.
+            row = await asyncio.to_thread(_finished_late, store, project_id, row, row)
+        row = dict(row, adopted_revision_id=saved, superseded=ws.head != row.get("expected_head"))
     result = _job_view(await asyncio.to_thread(DESIGNER.with_files, store, project_id, row))
     if result["job"]["can_resume"]:
         child = await asyncio.to_thread(_resume_successor, store, project_id, actor_id, row["id"])
