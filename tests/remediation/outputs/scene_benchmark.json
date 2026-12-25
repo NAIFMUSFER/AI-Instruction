@@ -46,13 +46,13 @@
    "draw_calls": 90,
    "triangles": 1080,
    "radius": 13.5875,
-   "t_compile": 4,
-   "t_bounds": 2,
+   "t_compile": 2,
+   "t_bounds": 1,
    "t_camera": 0,
-   "t_frame": 3,
-   "t_frame2": 2,
-   "t_first_visible": 122,
-   "heap_mb": 13,
+   "t_frame": 2,
+   "t_frame2": 1,
+   "t_first_visible": 135,
+   "heap_mb": 14,
    "pixels": {
     "non_bg_pct": 5.67,
     "distinct": 32
@@ -76,28 +76,28 @@
    },
    "runs": [
     {
-     "t_compile": 78,
+     "t_compile": 50,
      "t_bounds": 2,
      "t_camera": 1,
-     "t_frame": 3,
-     "t_frame2": 2,
-     "t_first_visible": 271
+     "t_frame": 2,
+     "t_frame2": 1,
+     "t_first_visible": 205
     },
     {
      "t_compile": 2,
      "t_bounds": 1,
      "t_camera": 0,
      "t_frame": 1,
-     "t_frame2": 5,
-     "t_first_visible": 122
+     "t_frame2": 2,
+     "t_first_visible": 135
     },
     {
-     "t_compile": 4,
-     "t_bounds": 6,
+     "t_compile": 2,
+     "t_bounds": 1,
      "t_camera": 0,
      "t_frame": 3,
      "t_frame2": 1,
-     "t_first_visible": 118
+     "t_first_visible": 104
     }
    ],
    "same_scene": true
@@ -111,15 +111,397 @@
    "draw_calls": 1294,
    "triangles": 15528,
    "radius": 31.925,
-   "t_compile": 7,
-   "t_bounds": 5,
+   "t_compile": 10,
+   "t_bounds": 3,
    "t_camera": 0,
-   "t_frame": 2,
-   "t_frame2": 3,
-   "t_first_visible": 172,
-   "heap_mb": 34,
+   "t_frame": 3,
+   "t_frame2": 2,
+   "t_first_visible": 106,
+   "heap_mb": 32,
    "pixels": {
     "non_bg_pct": 4.6,
+    "distinct": 39
+   },
+   "degraded": false,
+   "degradation": [],
+   "defects": {
+    "non_finite_box": 0,
+    "rejected_room": 0,
+    "rejected_field": 0,
+    "derived_level_index": 0,
+    "unknown_object": 4,
+    "accepted_box": 1342,
+    "suppressed_box": 0,
+    "capped_expansion": 0,
+    "specialization_failed": 0,
+    "complexity_degraded": 0,
+    "reasons": {
+     "OBJECT_KIND_UNKNOWN": 4
+    },
+    "degradation_reasons": [],
+    "samples": [
+     "stair",
+     "stair",
+     "stair",
+     "stair"
+    ]
+   },
+   "runs": [
+    {
+     "t_compile": 23,
+     "t_bounds": 4,
+     "t_camera": 0,
+     "t_frame": 3,
+     "t_frame2": 2,
+     "t_first_visible": 160
+    },
+    {
+     "t_compile": 10,
+     "t_bounds": 3,
+     "t_camera": 0,
+     "t_frame": 3,
+     "t_frame2": 2,
+     "t_first_visible": 100
+    },
+    {
+     "t_compile": 5,
+     "t_bounds": 2,
+     "t_camera": 0,
+     "t_frame": 6,
+     "t_frame2": 2,
+     "t_first_visible": 106
+    }
+   ],
+   "same_scene": true
+  },
+  {
+   "viewport": "desktop",
+   "fixture": "LARGE",
+   "meshes": 3332,
+   "included": 3332,
+   "excluded": 0,
+   "draw_calls": 3224,
+   "triangles": 38688,
+   "radius": 31.925,
+   "t_compile": 16,
+   "t_bounds": 13,
+   "t_camera": 0,
+   "t_frame": 5,
+   "t_frame2": 4,
+   "t_first_visible": 174,
+   "heap_mb": 58,
+   "pixels": {
+    "non_bg_pct": 8.1,
+    "distinct": 41
+   },
+   "degraded": false,
+   "degradation": [],
+   "defects": {
+    "non_finite_box": 0,
+    "rejected_room": 0,
+    "rejected_field": 0,
+    "derived_level_index": 0,
+    "unknown_object": 12,
+    "accepted_box": 3332,
+    "suppressed_box": 0,
+    "capped_expansion": 0,
+    "specialization_failed": 0,
+    "complexity_degraded": 0,
+    "reasons": {
+     "OBJECT_KIND_UNKNOWN": 12
+    },
+    "degradation_reasons": [],
+    "samples": [
+     "stair",
+     "stair",
+     "stair",
+     "stair",
+     "stair",
+     "stair",
+     "stair",
+     "stair",
+     "stair",
+     "stair",
+     "stair",
+     "stair"
+    ]
+   },
+   "runs": [
+    {
+     "t_compile": 24,
+     "t_bounds": 13,
+     "t_camera": 0,
+     "t_frame": 5,
+     "t_frame2": 10,
+     "t_first_visible": 173
+    },
+    {
+     "t_compile": 14,
+     "t_bounds": 13,
+     "t_camera": 0,
+     "t_frame": 10,
+     "t_frame2": 4,
+     "t_first_visible": 201
+    },
+    {
+     "t_compile": 16,
+     "t_bounds": 7,
+     "t_camera": 0,
+     "t_frame": 5,
+     "t_frame2": 3,
+     "t_first_visible": 174
+    }
+   ],
+   "same_scene": true
+  },
+  {
+   "viewport": "desktop",
+   "fixture": "VERY_LARGE",
+   "meshes": 18128,
+   "included": 18128,
+   "excluded": 0,
+   "draw_calls": 17768,
+   "triangles": 213216,
+   "radius": 31.925,
+   "t_compile": 27,
+   "t_bounds": 49,
+   "t_camera": 0,
+   "t_frame": 9,
+   "t_frame2": 11,
+   "t_first_visible": 323,
+   "heap_mb": 30,
+   "pixels": {
+    "non_bg_pct": 20.94,
+    "distinct": 49
+   },
+   "degraded": false,
+   "degradation": [],
+   "defects": {
+    "non_finite_box": 0,
+    "rejected_room": 0,
+    "rejected_field": 0,
+    "derived_level_index": 0,
+    "unknown_object": 228,
+    "accepted_box": 18128,
+    "suppressed_box": 0,
+    "capped_expansion": 0,
+    "specialization_failed": 0,
+    "complexity_degraded": 0,
+    "reasons": {
+     "OBJECT_KIND_UNKNOWN": 228
+    },
+    "degradation_reasons": [],
+    "samples": [
+     "stair",
+     "stair",
+     "stair",
+     "stair",
+     "stair",
+     "stair",
+     "stair",
+     "stair",
+     "stair",
+     "stair",
+     "stair",
+     "stair"
+    ]
+   },
+   "runs": [
+    {
+     "t_compile": 53,
+     "t_bounds": 44,
+     "t_camera": 0,
+     "t_frame": 31,
+     "t_frame2": 8,
+     "t_first_visible": 311
+    },
+    {
+     "t_compile": 22,
+     "t_bounds": 58,
+     "t_camera": 0,
+     "t_frame": 9,
+     "t_frame2": 11,
+     "t_first_visible": 323
+    },
+    {
+     "t_compile": 27,
+     "t_bounds": 49,
+     "t_camera": 0,
+     "t_frame": 8,
+     "t_frame2": 15,
+     "t_first_visible": 335
+    }
+   ],
+   "same_scene": true
+  },
+  {
+   "viewport": "desktop",
+   "fixture": "ADVERSARIAL",
+   "meshes": 51234,
+   "included": 51234,
+   "excluded": 0,
+   "draw_calls": 50594,
+   "triangles": 607128,
+   "radius": 52.925,
+   "t_compile": 191,
+   "t_bounds": 133,
+   "t_camera": 0,
+   "t_frame": 36,
+   "t_frame2": 29,
+   "t_first_visible": 758,
+   "heap_mb": 76,
+   "pixels": {
+    "non_bg_pct": 17.18,
+    "distinct": 51
+   },
+   "degraded": true,
+   "degradation": [
+    "SLAB_CORES_CAPPED"
+   ],
+   "defects": {
+    "non_finite_box": 0,
+    "rejected_room": 0,
+    "rejected_field": 0,
+    "derived_level_index": 0,
+    "unknown_object": 1152,
+    "accepted_box": 51234,
+    "suppressed_box": 0,
+    "capped_expansion": 0,
+    "specialization_failed": 0,
+    "complexity_degraded": 1008,
+    "reasons": {
+     "OBJECT_KIND_UNKNOWN": 1152,
+     "SLAB_CORES_CAPPED": 1008
+    },
+    "degradation_reasons": [
+     "SLAB_CORES_CAPPED"
+    ],
+    "samples": [
+     "stair",
+     "bollard",
+     "stair",
+     "bollard",
+     "stair",
+     "bollard",
+     "stair",
+     "bollard",
+     "stair",
+     "bollard",
+     "stair",
+     "bollard"
+    ]
+   },
+   "runs": [
+    {
+     "t_compile": 191,
+     "t_bounds": 133,
+     "t_camera": 0,
+     "t_frame": 33,
+     "t_frame2": 29,
+     "t_first_visible": 758
+    },
+    {
+     "t_compile": 240,
+     "t_bounds": 139,
+     "t_camera": 0,
+     "t_frame": 38,
+     "t_frame2": 40,
+     "t_first_visible": 874
+    },
+    {
+     "t_compile": 126,
+     "t_bounds": 93,
+     "t_camera": 0,
+     "t_frame": 36,
+     "t_frame2": 26,
+     "t_first_visible": 665
+    }
+   ],
+   "same_scene": true
+  },
+  {
+   "viewport": "mobile",
+   "fixture": "SMALL",
+   "meshes": 98,
+   "included": 98,
+   "excluded": 0,
+   "draw_calls": 90,
+   "triangles": 1080,
+   "radius": 13.5875,
+   "t_compile": 1,
+   "t_bounds": 0,
+   "t_camera": 0,
+   "t_frame": 1,
+   "t_frame2": 1,
+   "t_first_visible": 25,
+   "heap_mb": 229,
+   "pixels": {
+    "non_bg_pct": 4.25,
+    "distinct": 30
+   },
+   "degraded": false,
+   "degradation": [],
+   "defects": {
+    "non_finite_box": 0,
+    "rejected_room": 0,
+    "rejected_field": 0,
+    "derived_level_index": 0,
+    "unknown_object": 0,
+    "accepted_box": 98,
+    "suppressed_box": 0,
+    "capped_expansion": 0,
+    "specialization_failed": 0,
+    "complexity_degraded": 0,
+    "reasons": {},
+    "degradation_reasons": [],
+    "samples": []
+   },
+   "runs": [
+    {
+     "t_compile": 1,
+     "t_bounds": 0,
+     "t_camera": 0,
+     "t_frame": 1,
+     "t_frame2": 1,
+     "t_first_visible": 24
+    },
+    {
+     "t_compile": 1,
+     "t_bounds": 0,
+     "t_camera": 0,
+     "t_frame": 3,
+     "t_frame2": 2,
+     "t_first_visible": 27
+    },
+    {
+     "t_compile": 1,
+     "t_bounds": 0,
+     "t_camera": 0,
+     "t_frame": 1,
+     "t_frame2": 1,
+     "t_first_visible": 25
+    }
+   ],
+   "same_scene": true
+  },
+  {
+   "viewport": "mobile",
+   "fixture": "MEDIUM",
+   "meshes": 1342,
+   "included": 1342,
+   "excluded": 0,
+   "draw_calls": 1294,
+   "triangles": 15528,
+   "radius": 31.925,
+   "t_compile": 3,
+   "t_bounds": 2,
+   "t_camera": 0,
+   "t_frame": 2,
+   "t_frame2": 1,
+   "t_first_visible": 37,
+   "heap_mb": 210,
+   "pixels": {
+    "non_bg_pct": 4.3,
     "distinct": 38
    },
    "degraded": false,
@@ -148,383 +530,78 @@
    },
    "runs": [
     {
-     "t_compile": 28,
-     "t_bounds": 7,
-     "t_camera": 0,
-     "t_frame": 6,
-     "t_frame2": 3,
-     "t_first_visible": 172
-    },
-    {
-     "t_compile": 7,
-     "t_bounds": 5,
+     "t_compile": 2,
+     "t_bounds": 3,
      "t_camera": 0,
      "t_frame": 2,
-     "t_frame2": 3,
-     "t_first_visible": 174
+     "t_frame2": 1,
+     "t_first_visible": 37
     },
     {
-     "t_compile": 4,
-     "t_bounds": 5,
+     "t_compile": 3,
+     "t_bounds": 2,
      "t_camera": 0,
-     "t_frame": 2,
-     "t_frame2": 3,
-     "t_first_visible": 135
+     "t_frame": 3,
+     "t_frame2": 2,
+     "t_first_visible": 37
+    },
+    {
+     "t_compile": 3,
+     "t_bounds": 2,
+     "t_camera": 0,
+     "t_frame": 1,
+     "t_frame2": 1,
+     "t_first_visible": 33
     }
    ],
    "same_scene": true
   },
   {
-   "viewport": "desktop",
+   "viewport": "mobile",
    "fixture": "LARGE",
-   "meshes": 3008,
-   "included": 3008,
+   "meshes": 3332,
+   "included": 3332,
    "excluded": 0,
-   "draw_calls": 2900,
-   "triangles": 34800,
+   "draw_calls": 3224,
+   "triangles": 38688,
    "radius": 31.925,
-   "t_compile": 9,
+   "t_compile": 6,
    "t_bounds": 8,
    "t_camera": 0,
    "t_frame": 4,
    "t_frame2": 3,
-   "t_first_visible": 170,
-   "heap_mb": 53,
+   "t_first_visible": 68,
+   "heap_mb": 213,
    "pixels": {
-    "non_bg_pct": 8.19,
-    "distinct": 40
+    "non_bg_pct": 7.58,
+    "distinct": 39
    },
    "degraded": false,
    "degradation": [],
    "defects": {
-    "non_finite_box": 324,
+    "non_finite_box": 0,
     "rejected_room": 0,
     "rejected_field": 0,
     "derived_level_index": 0,
     "unknown_object": 12,
-    "accepted_box": 3008,
+    "accepted_box": 3332,
     "suppressed_box": 0,
     "capped_expansion": 0,
     "specialization_failed": 0,
     "complexity_degraded": 0,
     "reasons": {
-     "NON_FINITE_GEOMETRY": 324,
      "OBJECT_KIND_UNKNOWN": 12
     },
     "degradation_reasons": [],
     "samples": [
-     "OBJ|F0|zone_000|sign2000",
-     "OBJ|F0|zone_000|sign2001",
-     "OBJ|F0|zone_000|sign2002",
-     "OBJ|F0|zone_000|sign2003",
-     "OBJ|F0|zone_000|sign2004",
-     "OBJ|F0|zone_000|sign2005",
-     "OBJ|F0|zone_001|sign2000",
-     "OBJ|F0|zone_001|sign2001",
-     "OBJ|F0|zone_001|sign2002",
-     "OBJ|F0|zone_001|sign2003",
-     "OBJ|F0|zone_001|sign2004",
-     "OBJ|F0|zone_001|sign2005"
-    ]
-   },
-   "runs": [
-    {
-     "t_compile": 9,
-     "t_bounds": 21,
-     "t_camera": 0,
-     "t_frame": 4,
-     "t_frame2": 3,
-     "t_first_visible": 170
-    },
-    {
-     "t_compile": 11,
-     "t_bounds": 8,
-     "t_camera": 0,
-     "t_frame": 4,
-     "t_frame2": 4,
-     "t_first_visible": 174
-    },
-    {
-     "t_compile": 8,
-     "t_bounds": 8,
-     "t_camera": 0,
-     "t_frame": 3,
-     "t_frame2": 3,
-     "t_first_visible": 162
-    }
-   ],
-   "same_scene": true
-  },
-  {
-   "viewport": "desktop",
-   "fixture": "VERY_LARGE",
-   "meshes": 17048,
-   "included": 17048,
-   "excluded": 0,
-   "draw_calls": 16688,
-   "triangles": 200256,
-   "radius": 31.925,
-   "t_compile": 68,
-   "t_bounds": 58,
-   "t_camera": 0,
-   "t_frame": 12,
-   "t_frame2": 9,
-   "t_first_visible": 387,
-   "heap_mb": 55,
-   "pixels": {
-    "non_bg_pct": 20.79,
-    "distinct": 51
-   },
-   "degraded": false,
-   "degradation": [],
-   "defects": {
-    "non_finite_box": 1080,
-    "rejected_room": 0,
-    "rejected_field": 0,
-    "derived_level_index": 0,
-    "unknown_object": 228,
-    "accepted_box": 17048,
-    "suppressed_box": 0,
-    "capped_expansion": 0,
-    "specialization_failed": 0,
-    "complexity_degraded": 0,
-    "reasons": {
-     "NON_FINITE_GEOMETRY": 1080,
-     "OBJECT_KIND_UNKNOWN": 228
-    },
-    "degradation_reasons": [],
-    "samples": [
-     "OBJ|F0|zone_000|sign2000",
-     "OBJ|F0|zone_000|sign2001",
-     "OBJ|F0|zone_000|sign2002",
-     "OBJ|F0|zone_000|sign2003",
-     "OBJ|F0|zone_000|sign2004",
-     "OBJ|F0|zone_000|sign2005",
      "stair",
-     "OBJ|F0|zone_001|sign2000",
-     "OBJ|F0|zone_001|sign2001",
-     "OBJ|F0|zone_001|sign2002",
-     "OBJ|F0|zone_001|sign2003",
-     "OBJ|F0|zone_001|sign2004"
-    ]
-   },
-   "runs": [
-    {
-     "t_compile": 68,
-     "t_bounds": 65,
-     "t_camera": 0,
-     "t_frame": 12,
-     "t_frame2": 9,
-     "t_first_visible": 446
-    },
-    {
-     "t_compile": 71,
-     "t_bounds": 58,
-     "t_camera": 0,
-     "t_frame": 18,
-     "t_frame2": 10,
-     "t_first_visible": 387
-    },
-    {
-     "t_compile": 36,
-     "t_bounds": 37,
-     "t_camera": 0,
-     "t_frame": 8,
-     "t_frame2": 9,
-     "t_first_visible": 367
-    }
-   ],
-   "same_scene": true
-  },
-  {
-   "viewport": "desktop",
-   "fixture": "ADVERSARIAL",
-   "meshes": 49314,
-   "included": 49314,
-   "excluded": 0,
-   "draw_calls": 48674,
-   "triangles": 584088,
-   "radius": 52.925,
-   "t_compile": 195,
-   "t_bounds": 91,
-   "t_camera": 0,
-   "t_frame": 27,
-   "t_frame2": 24,
-   "t_first_visible": 733,
-   "heap_mb": 158,
-   "pixels": {
-    "non_bg_pct": 17.14,
-    "distinct": 49
-   },
-   "degraded": true,
-   "degradation": [
-    "SLAB_CORES_CAPPED"
-   ],
-   "defects": {
-    "non_finite_box": 1920,
-    "rejected_room": 0,
-    "rejected_field": 0,
-    "derived_level_index": 0,
-    "unknown_object": 1152,
-    "accepted_box": 49314,
-    "suppressed_box": 0,
-    "capped_expansion": 0,
-    "specialization_failed": 0,
-    "complexity_degraded": 1008,
-    "reasons": {
-     "NON_FINITE_GEOMETRY": 1920,
-     "OBJECT_KIND_UNKNOWN": 1152,
-     "SLAB_CORES_CAPPED": 1008
-    },
-    "degradation_reasons": [
-     "SLAB_CORES_CAPPED"
-    ],
-    "samples": [
-     "OBJ|F0|zone_000|sign2000",
-     "OBJ|F0|zone_000|sign2001",
-     "OBJ|F0|zone_000|sign2002",
-     "OBJ|F0|zone_000|sign2003",
-     "OBJ|F0|zone_000|sign2004",
-     "OBJ|F0|zone_000|sign2005",
      "stair",
-     "bollard",
-     "OBJ|F0|zone_001|sign2000",
-     "OBJ|F0|zone_001|sign2001",
-     "OBJ|F0|zone_001|sign2002",
-     "OBJ|F0|zone_001|sign2003"
-    ]
-   },
-   "runs": [
-    {
-     "t_compile": 193,
-     "t_bounds": 91,
-     "t_camera": 0,
-     "t_frame": 26,
-     "t_frame2": 43,
-     "t_first_visible": 730
-    },
-    {
-     "t_compile": 195,
-     "t_bounds": 86,
-     "t_camera": 0,
-     "t_frame": 27,
-     "t_frame2": 24,
-     "t_first_visible": 733
-    },
-    {
-     "t_compile": 362,
-     "t_bounds": 102,
-     "t_camera": 0,
-     "t_frame": 51,
-     "t_frame2": 24,
-     "t_first_visible": 1074
-    }
-   ],
-   "same_scene": true
-  },
-  {
-   "viewport": "mobile",
-   "fixture": "SMALL",
-   "meshes": 98,
-   "included": 98,
-   "excluded": 0,
-   "draw_calls": 90,
-   "triangles": 1080,
-   "radius": 13.5875,
-   "t_compile": 1,
-   "t_bounds": 0,
-   "t_camera": 0,
-   "t_frame": 1,
-   "t_frame2": 1,
-   "t_first_visible": 38,
-   "heap_mb": 94,
-   "pixels": {
-    "non_bg_pct": 4.25,
-    "distinct": 30
-   },
-   "degraded": false,
-   "degradation": [],
-   "defects": {
-    "non_finite_box": 0,
-    "rejected_room": 0,
-    "rejected_field": 0,
-    "derived_level_index": 0,
-    "unknown_object": 0,
-    "accepted_box": 98,
-    "suppressed_box": 0,
-    "capped_expansion": 0,
-    "specialization_failed": 0,
-    "complexity_degraded": 0,
-    "reasons": {},
-    "degradation_reasons": [],
-    "samples": []
-   },
-   "runs": [
-    {
-     "t_compile": 1,
-     "t_bounds": 0,
-     "t_camera": 0,
-     "t_frame": 1,
-     "t_frame2": 0,
-     "t_first_visible": 36
-    },
-    {
-     "t_compile": 1,
-     "t_bounds": 2,
-     "t_camera": 0,
-     "t_frame": 0,
-     "t_frame2": 6,
-     "t_first_visible": 65
-    },
-    {
-     "t_compile": 1,
-     "t_bounds": 0,
-     "t_camera": 0,
-     "t_frame": 1,
-     "t_frame2": 1,
-     "t_first_visible": 38
-    }
-   ],
-   "same_scene": true
-  },
-  {
-   "viewport": "mobile",
-   "fixture": "MEDIUM",
-   "meshes": 1342,
-   "included": 1342,
-   "excluded": 0,
-   "draw_calls": 1294,
-   "triangles": 15528,
-   "radius": 31.925,
-   "t_compile": 7,
-   "t_bounds": 3,
-   "t_camera": 0,
-   "t_frame": 2,
-   "t_frame2": 2,
-   "t_first_visible": 52,
-   "heap_mb": 106,
-   "pixels": {
-    "non_bg_pct": 4.3,
-    "distinct": 36
-   },
-   "degraded": false,
-   "degradation": [],
-   "defects": {
-    "non_finite_box": 0,
-    "rejected_room": 0,
-    "rejected_field": 0,
-    "derived_level_index": 0,
-    "unknown_object": 4,
-    "accepted_box": 1342,
-    "suppressed_box": 0,
-    "capped_expansion": 0,
-    "specialization_failed": 0,
-    "complexity_degraded": 0,
-    "reasons": {
-     "OBJECT_KIND_UNKNOWN": 4
-    },
-    "degradation_reasons": [],
-    "samples": [
+     "stair",
+     "stair",
+     "stair",
+     "stair",
+     "stair",
+     "stair",
      "stair",
      "stair",
      "stair",
@@ -533,109 +610,28 @@
    },
    "runs": [
     {
-     "t_compile": 4,
-     "t_bounds": 3,
+     "t_compile": 6,
+     "t_bounds": 11,
      "t_camera": 0,
-     "t_frame": 2,
-     "t_frame2": 2,
-     "t_first_visible": 47
+     "t_frame": 7,
+     "t_frame2": 5,
+     "t_first_visible": 106
     },
-    {
-     "t_compile": 13,
-     "t_bounds": 3,
-     "t_camera": 0,
-     "t_frame": 2,
-     "t_frame2": 1,
-     "t_first_visible": 52
-    },
-    {
-     "t_compile": 7,
-     "t_bounds": 3,
-     "t_camera": 0,
-     "t_frame": 2,
-     "t_frame2": 2,
-     "t_first_visible": 55
-    }
-   ],
-   "same_scene": true
-  },
-  {
-   "viewport": "mobile",
-   "fixture": "LARGE",
-   "meshes": 3008,
-   "included": 3008,
-   "excluded": 0,
-   "draw_calls": 2900,
-   "triangles": 34800,
-   "radius": 31.925,
-   "t_compile": 5,
-   "t_bounds": 6,
-   "t_camera": 0,
-   "t_frame": 4,
-   "t_frame2": 4,
-   "t_first_visible": 65,
-   "heap_mb": 108,
-   "pixels": {
-    "non_bg_pct": 7.63,
-    "distinct": 39
-   },
-   "degraded": false,
-   "degradation": [],
-   "defects": {
-    "non_finite_box": 324,
-    "rejected_room": 0,
-    "rejected_field": 0,
-    "derived_level_index": 0,
-    "unknown_object": 12,
-    "accepted_box": 3008,
-    "suppressed_box": 0,
-    "capped_expansion": 0,
-    "specialization_failed": 0,
-    "complexity_degraded": 0,
-    "reasons": {
-     "NON_FINITE_GEOMETRY": 324,
-     "OBJECT_KIND_UNKNOWN": 12
-    },
-    "degradation_reasons": [],
-    "samples": [
-     "OBJ|F0|zone_000|sign2000",
-     "OBJ|F0|zone_000|sign2001",
-     "OBJ|F0|zone_000|sign2002",
-     "OBJ|F0|zone_000|sign2003",
-     "OBJ|F0|zone_000|sign2004",
-     "OBJ|F0|zone_000|sign2005",
-     "OBJ|F0|zone_001|sign2000",
-     "OBJ|F0|zone_001|sign2001",
-     "OBJ|F0|zone_001|sign2002",
-     "OBJ|F0|zone_001|sign2003",
-     "OBJ|F0|zone_001|sign2004",
-     "OBJ|F0|zone_001|sign2005"
-    ]
-   },
-   "runs": [
     {
      "t_compile": 6,
-     "t_bounds": 9,
+     "t_bounds": 5,
      "t_camera": 0,
      "t_frame": 3,
-     "t_frame2": 4,
-     "t_first_visible": 65
+     "t_frame2": 2,
+     "t_first_visible": 49
     },
     {
-     "t_compile": 5,
-     "t_bounds": 6,
+     "t_compile": 6,
+     "t_bounds": 8,
      "t_camera": 0,
      "t_frame": 4,
-     "t_frame2": 2,
-     "t_first_visible": 64
-    },
-    {
-     "t_compile": 5,
-     "t_bounds": 6,
-     "t_camera": 0,
-     "t_frame": 5,
-     "t_frame2": 4,
-     "t_first_visible": 78
+     "t_frame2": 3,
+     "t_first_visible": 68
     }
    ],
    "same_scene": true
@@ -643,80 +639,79 @@
   {
    "viewport": "mobile",
    "fixture": "VERY_LARGE",
-   "meshes": 17048,
-   "included": 17048,
+   "meshes": 18128,
+   "included": 18128,
    "excluded": 0,
-   "draw_calls": 16688,
-   "triangles": 200256,
+   "draw_calls": 17768,
+   "triangles": 213216,
    "radius": 31.925,
-   "t_compile": 46,
-   "t_bounds": 39,
+   "t_compile": 31,
+   "t_bounds": 56,
    "t_camera": 0,
    "t_frame": 10,
-   "t_frame2": 9,
-   "t_first_visible": 218,
-   "heap_mb": 129,
+   "t_frame2": 13,
+   "t_first_visible": 229,
+   "heap_mb": 234,
    "pixels": {
-    "non_bg_pct": 18.75,
+    "non_bg_pct": 18.81,
     "distinct": 48
    },
    "degraded": false,
    "degradation": [],
    "defects": {
-    "non_finite_box": 1080,
+    "non_finite_box": 0,
     "rejected_room": 0,
     "rejected_field": 0,
     "derived_level_index": 0,
     "unknown_object": 228,
-    "accepted_box": 17048,
+    "accepted_box": 18128,
     "suppressed_box": 0,
     "capped_expansion": 0,
     "specialization_failed": 0,
     "complexity_degraded": 0,
     "reasons": {
-     "NON_FINITE_GEOMETRY": 1080,
      "OBJECT_KIND_UNKNOWN": 228
     },
     "degradation_reasons": [],
     "samples": [
-     "OBJ|F0|zone_000|sign2000",
-     "OBJ|F0|zone_000|sign2001",
-     "OBJ|F0|zone_000|sign2002",
-     "OBJ|F0|zone_000|sign2003",
-     "OBJ|F0|zone_000|sign2004",
-     "OBJ|F0|zone_000|sign2005",
      "stair",
-     "OBJ|F0|zone_001|sign2000",
-     "OBJ|F0|zone_001|sign2001",
-     "OBJ|F0|zone_001|sign2002",
-     "OBJ|F0|zone_001|sign2003",
-     "OBJ|F0|zone_001|sign2004"
+     "stair",
+     "stair",
+     "stair",
+     "stair",
+     "stair",
+     "stair",
+     "stair",
+     "stair",
+     "stair",
+     "stair",
+     "stair"
     ]
    },
    "runs": [
     {
-     "t_compile": 49,
-     "t_bounds": 68,
+     "t_compile": 31,
+     "t_bounds": 63,
      "t_camera": 0,
-     "t_frame": 19,
-     "t_frame2": 15,
-     "t_first_visible": 284
+     "t_frame": 18,
+     "t_frame2": 13,
+     "t_first_visible": 249
     },
     {
-     "t_compile": 46,
-     "t_bounds": 39,
+     "t_compile": 26,
+     "t_bounds": 41,
      "t_camera": 0,
      "t_frame": 10,
-     "t_frame2": 9,
-     "t_first_visible": 218
+     "t_frame2": 10,
+     "t_first_visible": 173
     },
     {
-     "t_compile": 39,
-     "t_bounds": 37,
+     "t_compile": 37,
+     "t_bounds": 56,
      "t_camera": 0,
      "t_frame": 10,
-     "t_frame2": 9,
-     "t_first_visible": 214
+     "t_frame2": 23,
+     "t_first_visible": 229
     }
    ],
    "same_scene": true
@@ -724,40 +719,39 @@
   {
    "viewport": "mobile",
    "fixture": "ADVERSARIAL",
-   "meshes": 49314,
-   "included": 49314,
+   "meshes": 51234,
+   "included": 51234,
    "excluded": 0,
-   "draw_calls": 48674,
-   "triangles": 584088,
+   "draw_calls": 50594,
+   "triangles": 607128,
    "radius": 52.925,
-   "t_compile": 171,
-   "t_bounds": 99,
+   "t_compile": 172,
+   "t_bounds": 119,
    "t_camera": 0,
-   "t_frame": 26,
-   "t_frame2": 45,
-   "t_first_visible": 584,
-   "heap_mb": 211,
+   "t_frame": 37,
+   "t_frame2": 27,
+   "t_first_visible": 572,
+   "heap_mb": 100,
    "pixels": {
-    "non_bg_pct": 14.55,
-    "distinct": 49
+    "non_bg_pct": 14.58,
+    "distinct": 51
    },
    "degraded": true,
    "degradation": [
     "SLAB_CORES_CAPPED"
    ],
    "defects": {
-    "non_finite_box": 1920,
+    "non_finite_box": 0,
     "rejected_room": 0,
     "rejected_field": 0,
     "derived_level_index": 0,
     "unknown_object": 1152,
-    "accepted_box": 49314,
+    "accepted_box": 51234,
     "suppressed_box": 0,
     "capped_expansion": 0,
     "specialization_failed": 0,
     "complexity_degraded": 1008,
     "reasons": {
-     "NON_FINITE_GEOMETRY": 1920,
      "OBJECT_KIND_UNKNOWN": 1152,
      "SLAB_CORES_CAPPED": 1008
     },
@@ -765,44 +759,44 @@
      "SLAB_CORES_CAPPED"
     ],
     "samples": [
-     "OBJ|F0|zone_000|sign2000",
-     "OBJ|F0|zone_000|sign2001",
-     "OBJ|F0|zone_000|sign2002",
-     "OBJ|F0|zone_000|sign2003",
-     "OBJ|F0|zone_000|sign2004",
-     "OBJ|F0|zone_000|sign2005",
      "stair",
      "bollard",
-     "OBJ|F0|zone_001|sign2000",
-     "OBJ|F0|zone_001|sign2001",
-     "OBJ|F0|zone_001|sign2002",
-     "OBJ|F0|zone_001|sign2003"
+     "stair",
+     "bollard",
+     "stair",
+     "bollard",
+     "stair",
+     "bollard",
+     "stair",
+     "bollard",
+     "stair",
+     "bollard"
     ]
    },
    "runs": [
     {
-     "t_compile": 171,
-     "t_bounds": 87,
+     "t_compile": 172,
+     "t_bounds": 147,
      "t_camera": 0,
-     "t_frame": 26,
-     "t_frame2": 28,
-     "t_first_visible": 555
+     "t_frame": 44,
+     "t_frame2": 27,
+     "t_first_visible": 572
     },
     {
-     "t_compile": 171,
-     "t_bounds": 99,
+     "t_compile": 148,
+     "t_bounds": 108,
      "t_camera": 0,
-     "t_frame": 23,
-     "t_frame2": 50,
-     "t_first_visible": 584
+     "t_frame": 30,
+     "t_frame2": 21,
+     "t_first_visible": 528
     },
     {
-     "t_compile": 260,
-     "t_bounds": 153,
+     "t_compile": 197,
+     "t_bounds": 119,
      "t_camera": 0,
      "t_frame": 37,
-     "t_frame2": 45,
-     "t_first_visible": 736
+     "t_frame2": 34,
+     "t_first_visible": 618
     }
    ],
    "same_scene": true
@@ -817,12 +811,12 @@
    "triangles": 1080,
    "radius": 13.5875,
    "t_compile": 1,
-   "t_bounds": 1,
+   "t_bounds": 0,
    "t_camera": 0,
-   "t_frame": 2,
-   "t_frame2": 2,
-   "t_first_visible": 104,
-   "heap_mb": 35,
+   "t_frame": 1,
+   "t_frame2": 1,
+   "t_first_visible": 72,
+   "heap_mb": 29,
    "pixels": {
     "non_bg_pct": 6.39,
     "distinct": 31
@@ -846,28 +840,28 @@
    },
    "runs": [
     {
-     "t_compile": 2,
+     "t_compile": 1,
      "t_bounds": 1,
      "t_camera": 0,
-     "t_frame": 1,
-     "t_frame2": 2,
-     "t_first_visible": 104
+     "t_frame": 10,
+     "t_frame2": 1,
+     "t_first_visible": 77
     },
     {
      "t_compile": 1,
      "t_bounds": 0,
      "t_camera": 0,
-     "t_frame": 3,
-     "t_frame2": 2,
-     "t_first_visible": 108
+     "t_frame": 1,
+     "t_frame2": 1,
+     "t_first_visible": 72
     },
     {
-     "t_compile": 1,
-     "t_bounds": 1,
+     "t_compile": 4,
+     "t_bounds": 0,
      "t_camera": 0,
-     "t_frame": 2,
+     "t_frame": 1,
      "t_frame2": 1,
-     "t_first_visible": 98
+     "t_first_visible": 70
     }
    ],
    "same_scene": true
@@ -881,16 +875,16 @@
    "draw_calls": 1294,
    "triangles": 15528,
    "radius": 31.925,
-   "t_compile": 4,
-   "t_bounds": 3,
+   "t_compile": 3,
+   "t_bounds": 2,
    "t_camera": 0,
-   "t_frame": 3,
-   "t_frame2": 3,
-   "t_first_visible": 110,
-   "heap_mb": 53,
+   "t_frame": 2,
+   "t_frame2": 2,
+   "t_first_visible": 95,
+   "heap_mb": 48,
    "pixels": {
     "non_bg_pct": 5.88,
-    "distinct": 41
+    "distinct": 42
    },
    "degraded": false,
    "degradation": [],
@@ -919,27 +913,27 @@
    "runs": [
     {
      "t_compile": 4,
-     "t_bounds": 3,
-     "t_camera": 0,
-     "t_frame": 5,
-     "t_frame2": 3,
-     "t_first_visible": 114
-    },
-    {
-     "t_compile": 4,
-     "t_bounds": 3,
+     "t_bounds": 2,
      "t_camera": 0,
      "t_frame": 2,
-     "t_frame2": 2,
-     "t_first_visible": 106
+     "t_frame2": 1,
+     "t_first_visible": 95
     },
     {
-     "t_compile": 4,
-     "t_bounds": 6,
+     "t_compile": 2,
+     "t_bounds": 2,
      "t_camera": 0,
-     "t_frame": 3,
+     "t_frame": 6,
+     "t_frame2": 2,
+     "t_first_visible": 77
+    },
+    {
+     "t_compile": 3,
+     "t_bounds": 2,
+     "t_camera": 0,
+     "t_frame": 2,
      "t_frame2": 3,
-     "t_first_visible": 110
+     "t_first_visible": 131
     }
    ],
    "same_scene": true
@@ -947,80 +941,79 @@
   {
    "viewport": "tablet",
    "fixture": "LARGE",
-   "meshes": 3008,
-   "included": 3008,
+   "meshes": 3332,
+   "included": 3332,
    "excluded": 0,
-   "draw_calls": 2900,
-   "triangles": 34800,
+   "draw_calls": 3224,
+   "triangles": 38688,
    "radius": 31.925,
-   "t_compile": 10,
-   "t_bounds": 7,
+   "t_compile": 5,
+   "t_bounds": 5,
    "t_camera": 0,
-   "t_frame": 3,
-   "t_frame2": 5,
-   "t_first_visible": 150,
-   "heap_mb": 64,
+   "t_frame": 5,
+   "t_frame2": 3,
+   "t_first_visible": 125,
+   "heap_mb": 65,
    "pixels": {
-    "non_bg_pct": 10.45,
-    "distinct": 41
+    "non_bg_pct": 10.37,
+    "distinct": 43
    },
    "degraded": false,
    "degradation": [],
    "defects": {
-    "non_finite_box": 324,
+    "non_finite_box": 0,
     "rejected_room": 0,
     "rejected_field": 0,
     "derived_level_index": 0,
     "unknown_object": 12,
-    "accepted_box": 3008,
+    "accepted_box": 3332,
     "suppressed_box": 0,
     "capped_expansion": 0,
     "specialization_failed": 0,
     "complexity_degraded": 0,
     "reasons": {
-     "NON_FINITE_GEOMETRY": 324,
      "OBJECT_KIND_UNKNOWN": 12
     },
     "degradation_reasons": [],
     "samples": [
-     "OBJ|F0|zone_000|sign2000",
-     "OBJ|F0|zone_000|sign2001",
-     "OBJ|F0|zone_000|sign2002",
-     "OBJ|F0|zone_000|sign2003",
-     "OBJ|F0|zone_000|sign2004",
-     "OBJ|F0|zone_000|sign2005",
-     "OBJ|F0|zone_001|sign2000",
-     "OBJ|F0|zone_001|sign2001",
-     "OBJ|F0|zone_001|sign2002",
-     "OBJ|F0|zone_001|sign2003",
-     "OBJ|F0|zone_001|sign2004",
-     "OBJ|F0|zone_001|sign2005"
+     "stair",
+     "stair",
+     "stair",
+     "stair",
+     "stair",
+     "stair",
+     "stair",
+     "stair",
+     "stair",
+     "stair",
+     "stair",
+     "stair"
     ]
    },
    "runs": [
     {
-     "t_compile": 10,
-     "t_bounds": 11,
+     "t_compile": 9,
+     "t_bounds": 15,
      "t_camera": 0,
-     "t_frame": 3,
-     "t_frame2": 9,
-     "t_first_visible": 150
-    },
-    {
-     "t_compile": 6,
-     "t_bounds": 6,
-     "t_camera": 0,
-     "t_frame": 3,
+     "t_frame": 5,
      "t_frame2": 3,
-     "t_first_visible": 142
+     "t_first_visible": 125
     },
     {
-     "t_compile": 17,
-     "t_bounds": 7,
+     "t_compile": 5,
+     "t_bounds": 5,
      "t_camera": 0,
-     "t_frame": 3,
-     "t_frame2": 5,
-     "t_first_visible": 175
+     "t_frame": 6,
+     "t_frame2": 3,
+     "t_first_visible": 126
+    },
+    {
+     "t_compile": 4,
+     "t_bounds": 4,
+     "t_camera": 0,
+     "t_frame": 2,
+     "t_frame2": 2,
+     "t_first_visible": 91
     }
    ],
    "same_scene": true
@@ -1028,80 +1021,79 @@
   {
    "viewport": "tablet",
    "fixture": "VERY_LARGE",
-   "meshes": 17048,
-   "included": 17048,
+   "meshes": 18128,
+   "included": 18128,
    "excluded": 0,
-   "draw_calls": 16688,
-   "triangles": 200256,
+   "draw_calls": 17768,
+   "triangles": 213216,
    "radius": 31.925,
-   "t_compile": 100,
-   "t_bounds": 45,
+   "t_compile": 45,
+   "t_bounds": 59,
    "t_camera": 0,
-   "t_frame": 14,
-   "t_frame2": 14,
-   "t_first_visible": 396,
-   "heap_mb": 38,
+   "t_frame": 30,
+   "t_frame2": 17,
+   "t_first_visible": 337,
+   "heap_mb": 98,
    "pixels": {
-    "non_bg_pct": 26.19,
-    "distinct": 49
+    "non_bg_pct": 26.31,
+    "distinct": 47
    },
    "degraded": false,
    "degradation": [],
    "defects": {
-    "non_finite_box": 1080,
+    "non_finite_box": 0,
     "rejected_room": 0,
     "rejected_field": 0,
     "derived_level_index": 0,
     "unknown_object": 228,
-    "accepted_box": 17048,
+    "accepted_box": 18128,
     "suppressed_box": 0,
     "capped_expansion": 0,
     "specialization_failed": 0,
     "complexity_degraded": 0,
     "reasons": {
-     "NON_FINITE_GEOMETRY": 1080,
      "OBJECT_KIND_UNKNOWN": 228
     },
     "degradation_reasons": [],
     "samples": [
-     "OBJ|F0|zone_000|sign2000",
-     "OBJ|F0|zone_000|sign2001",
-     "OBJ|F0|zone_000|sign2002",
-     "OBJ|F0|zone_000|sign2003",
-     "OBJ|F0|zone_000|sign2004",
-     "OBJ|F0|zone_000|sign2005",
      "stair",
-     "OBJ|F0|zone_001|sign2000",
-     "OBJ|F0|zone_001|sign2001",
-     "OBJ|F0|zone_001|sign2002",
-     "OBJ|F0|zone_001|sign2003",
-     "OBJ|F0|zone_001|sign2004"
+     "stair",
+     "stair",
+     "stair",
+     "stair",
+     "stair",
+     "stair",
+     "stair",
+     "stair",
+     "stair",
+     "stair",
+     "stair"
     ]
    },
    "runs": [
     {
-     "t_compile": 100,
-     "t_bounds": 54,
-     "t_camera": 0,
-     "t_frame": 22,
-     "t_frame2": 16,
-     "t_first_visible": 396
-    },
-    {
      "t_compile": 45,
-     "t_bounds": 38,
+     "t_bounds": 59,
      "t_camera": 0,
-     "t_frame": 14,
-     "t_frame2": 8,
-     "t_first_visible": 345
+     "t_frame": 30,
+     "t_frame2": 17,
+     "t_first_visible": 340
     },
     {
-     "t_compile": 107,
-     "t_bounds": 45,
+     "t_compile": 38,
+     "t_bounds": 52,
      "t_camera": 0,
-     "t_frame": 13,
-     "t_frame2": 14,
-     "t_first_visible": 402
+     "t_frame": 30,
+     "t_frame2": 17,
+     "t_first_visible": 319
+    },
+    {
+     "t_compile": 46,
+     "t_bounds": 74,
+     "t_camera": 0,
+     "t_frame": 18,
+     "t_frame2": 9,
+     "t_first_visible": 337
     }
    ],
    "same_scene": true
@@ -1109,40 +1101,39 @@
   {
    "viewport": "tablet",
    "fixture": "ADVERSARIAL",
-   "meshes": 49314,
-   "included": 49314,
+   "meshes": 51234,
+   "included": 51234,
    "excluded": 0,
-   "draw_calls": 48674,
-   "triangles": 584088,
+   "draw_calls": 50594,
+   "triangles": 607128,
    "radius": 52.925,
-   "t_compile": 334,
-   "t_bounds": 130,
+   "t_compile": 147,
+   "t_bounds": 96,
    "t_camera": 0,
-   "t_frame": 52,
-   "t_frame2": 36,
-   "t_first_visible": 952,
-   "heap_mb": 86,
+   "t_frame": 21,
+   "t_frame2": 37,
+   "t_first_visible": 622,
+   "heap_mb": 80,
    "pixels": {
-    "non_bg_pct": 20.8,
-    "distinct": 48
+    "non_bg_pct": 20.84,
+    "distinct": 50
    },
    "degraded": true,
    "degradation": [
     "SLAB_CORES_CAPPED"
    ],
    "defects": {
-    "non_finite_box": 1920,
+    "non_finite_box": 0,
     "rejected_room": 0,
     "rejected_field": 0,
     "derived_level_index": 0,
     "unknown_object": 1152,
-    "accepted_box": 49314,
+    "accepted_box": 51234,
     "suppressed_box": 0,
     "capped_expansion": 0,
     "specialization_failed": 0,
     "complexity_degraded": 1008,
     "reasons": {
-     "NON_FINITE_GEOMETRY": 1920,
      "OBJECT_KIND_UNKNOWN": 1152,
      "SLAB_CORES_CAPPED": 1008
     },
@@ -1150,44 +1141,44 @@
      "SLAB_CORES_CAPPED"
     ],
     "samples": [
-     "OBJ|F0|zone_000|sign2000",
-     "OBJ|F0|zone_000|sign2001",
-     "OBJ|F0|zone_000|sign2002",
-     "OBJ|F0|zone_000|sign2003",
-     "OBJ|F0|zone_000|sign2004",
-     "OBJ|F0|zone_000|sign2005",
      "stair",
      "bollard",
-     "OBJ|F0|zone_001|sign2000",
-     "OBJ|F0|zone_001|sign2001",
-     "OBJ|F0|zone_001|sign2002",
-     "OBJ|F0|zone_001|sign2003"
+     "stair",
+     "bollard",
+     "stair",
+     "bollard",
+     "stair",
+     "bollard",
+     "stair",
+     "bollard",
+     "stair",
+     "bollard"
     ]
    },
    "runs": [
     {
-     "t_compile": 367,
-     "t_bounds": 130,
+     "t_compile": 147,
+     "t_bounds": 169,
      "t_camera": 0,
-     "t_frame": 52,
-     "t_frame2": 36,
-     "t_first_visible": 1019
+     "t_frame": 32,
+     "t_frame2": 28,
+     "t_first_visible": 629
     },
     {
-     "t_compile": 334,
-     "t_bounds": 152,
+     "t_compile": 166,
+     "t_bounds": 84,
      "t_camera": 0,
-     "t_frame": 36,
-     "t_frame2": 29,
-     "t_first_visible": 952
+     "t_frame": 21,
+     "t_frame2": 37,
+     "t_first_visible": 622
     },
     {
-     "t_compile": 201,
-     "t_bounds": 101,
+     "t_compile": 132,
+     "t_bounds": 96,
      "t_camera": 0,
-     "t_frame": 60,
-     "t_frame2": 41,
-     "t_first_visible": 762
+     "t_frame": 21,
+     "t_frame2": 38,
+     "t_first_visible": 568
     }
    ],
    "same_scene": true

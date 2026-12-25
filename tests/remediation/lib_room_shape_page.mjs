@@ -64,7 +64,7 @@ export function take(src, head) {
   return src.slice(start, end);
 }
 const FUNCTIONS = ['normHex', 'acsCapList', 'normEdge', 'edgeGeom', 'openU', 'wallSolids', 'wallOpenings',
-  'acsRoomRect', 'acsList', 'buildRoom', 'dockOpenings', 'slabStrips', 'acsCount',
+  'acsRoomRect', 'acsList', 'roomOpenings', 'neighbourOpenings', 'buildRoom', 'dockOpenings', 'slabStrips', 'acsCount',
   'runBox', 'buildShapedWalls', 'shapedFinish', 'shapePlates'];
 const CONSTS = ['ROLE_COLOR', 'POINT_KINDS', 'SCENE_LIMITS', 'ADMIN_ROLES'];
 /** compile()'s own statements that lay a level's plate: its strips, less the rooms'
@@ -96,8 +96,8 @@ export function pageScene(model, rectangles) {
     buildRacks: record(), buildLanes: record(), buildStations: record(), buildDocks: record(), buildObjects: record(),
     Math, Number, String, Array, Object, JSON, Set, Map, isFinite,
   };
-  const page = vm.runInNewContext(SOURCE + '\n({buildRoom, shapePlates, levelPlate})', context);
-  const def = {site: model.site, wall_h: model.wall_h, wall_t: model.wall_t, industrial: false};
+  const page = vm.runInNewContext(SOURCE + '\n({buildRoom, neighbourOpenings, shapePlates, levelPlate})', context);
+  const def = {site: model.site, wall_h: model.wall_h, wall_t: model.wall_t, industrial: model.meta?.type === 'warehouse'};
   const levels = [...model.levels].sort((a, b) => a.index - b.index);
   const plates = {};
   levels.forEach((level, n) => {
@@ -107,9 +107,9 @@ export function pageScene(model, rectangles) {
     plates[fkey] = page.shapePlates(rooms, rooms, 0, below);
     const rects = rectangles[fkey];
     page.levelPlate({}, {valid: true, rect: rects[0], rectangles: rects}, rects[0], [], plates[fkey], baseY, SLAB_T, fkey);
-    const shapeOthers = rooms.filter(r => !openAir(r));
+    const shapeOthers = rooms.filter(r => !openAir(r)), beside = page.neighbourOpenings(rooms);
     for (const room of rooms)
-      page.buildRoom({}, room, fkey, baseY, {...def, holes: [], ceilingHoles: [], doorPairs: null, hostedDocks: null,
+      page.buildRoom({}, room, fkey, baseY, {...def, holes: [], ceilingHoles: [], doorPairs: null, beside,
         shapeOthers});
   });
   return {boxes, prisms, defects, plates: JSON.parse(JSON.stringify(plates))};

@@ -663,6 +663,40 @@ function acsList(room,key){
                  String((room||{}).id||'?')+'.'+key);
   return [];
 }
+/* A room's openings by edge, each [centre along the wall, width, bottom, top] in metres above its
+   floor: its doors, windows and dock doors. Twin of acs_compiler.room_openings. */
+function roomOpenings(room,rect){
+  const per={N:[],S:[],E:[],W:[]};
+  acsList(room,'doors').forEach(dr=>{dr.edge=normEdge(dr.edge);
+    per[dr.edge].push([openU(dr.edge,rect,dr.offset),dr.width||0.9,0,dr.height||2.1]);});
+  acsList(room,'windows').forEach(wn=>{const s=wn.sill==null?0.9:wn.sill,h=wn.height||1.6;
+    wn.edge=normEdge(wn.edge);
+    per[wn.edge].push([openU(wn.edge,rect,wn.offset),wn.width||1.2,s,s+h]);});
+  const dk=dockOpenings(room);
+  for(const e of['N','S','E','W']) per[e]=per[e].concat(dk[e]);
+  return per;
+}
+/* Two rooms side by side each build their wall on the one line between them, and a door is written
+   in either of them. What one lists there and the other does not is cut in the other's wall too:
+   its wall used to stand across the way. A warehouse's shell opens so at the docks and doors of
+   its zones, whose sides are rounded to the centimetre (LINE). {room: {edge: openings}}. Twin of
+   acs_compiler._neighbour_openings. */
+function neighbourOpenings(rooms){
+  const TOL=.0025,LINE=.015,own=new Map(),line={x:[],z:[]},out=new Map();
+  for(const room of rooms){
+    const rect=acsRoomRect(room);if(!rect)continue;
+    const per=roomOpenings(room,rect);own.set(room,{rect,per});
+    for(const e in per)if(per[e].length){const[axis,fixed]=edgeGeom(e,rect);for(const o of per[e])line[axis].push([fixed,room,o]);}
+  }
+  const cut=(o,others)=>others.some(q=>Math.abs(o[0]-q[0])<(o[1]+q[1])/2-TOL&&Math.min(o[3],q[3])-Math.max(o[2],q[2])>TOL);
+  for(const[room,{rect,per}]of own)for(const e in per){
+    const[axis,fixed,u0,u1]=edgeGeom(e,rect),found=[];
+    for(const[at,from,o]of line[axis])
+      if(from!==room&&Math.abs(at-fixed)<=LINE&&o[0]>u0+TOL&&o[0]<u1-TOL&&!cut(o,per[e])&&!cut(o,found))found.push(o);
+    if(found.length)out.set(room,{...out.get(room),[e]:found});
+  }
+  return out;
+}
 function buildRoom(group,room,fkey,baseY,def){
   const rect=acsRoomRect(room);
   if(!rect){
@@ -676,20 +710,15 @@ function buildRoom(group,room,fkey,baseY,def){
   const shaped=!!room&&['bays','chamfers'].some(k=>room[k]!=null&&!(Array.isArray(room[k])&&room[k].length===0));
   /* تشطيبات الغرفة: لون خاص بهذه الغرفة وحدها */
   const wcol=normHex(room.wall_color), fcol=normHex(room.floor_color), ccol=normHex(room.ceiling_color);
-  const per={N:[],S:[],E:[],W:[]};
-  acsList(room,'doors').forEach(dr=>{dr.edge=normEdge(dr.edge);
-    per[dr.edge].push([openU(dr.edge,rect,dr.offset),dr.width||0.9,0,dr.height||2.1]);});
-  acsList(room,'windows').forEach(wn=>{const s=wn.sill==null?0.9:wn.sill,h=wn.height||1.6;
-    wn.edge=normEdge(wn.edge);
-    per[wn.edge].push([openU(wn.edge,rect,wn.offset),wn.width||1.2,s,s+h]);});
-  const dk=dockOpenings(room);
-  for(const e of['N','S','E','W']) per[e]=per[e].concat(dk[e],def.hostedDocks?.[e]||[]);
+  const per=roomOpenings(room,rect);
 
   /* نمط الجدار: مناطق المستودع وحدها مفتوحة (دهان أرضي).
      الغرف السكنية/المكتبية تبقى بجدران كاملة حتى لو حملت role. */
   const wallsMode=room.walls||((def.industrial&&room.role&&!ADMIN_ROLES[room.role])?'none':'full');
   const WH={none:0, line:0, low:1.10, half:1.80, rail:1.10, glass:H, full:H};
   const hW=(WH[wallsMode]==null?H:WH[wallsMode]);
+  // the ways through that the room beside lists on this wall line (neighbourOpenings)
+  for(const[e,beside]of Object.entries(def.beside?.get(room)||{}))per[e]=per[e].concat(beside.filter(o=>o[2]<(hW||H)-.0025));
   /* ROLE_COLOR is the warehouse zone code: the paint round an open zone's floor. A wall, in
      any building, takes only a colour the owner asked for (wall_color): a villa's «مستودع»
      was walled in the zone blue (project k V3, 2026-12-08), and a factory's stores showed
@@ -1247,28 +1276,6 @@ function dockOpenings(room){
   return out;
 }
 
-// The authored shell and dock equipment have separate owners. Cut the shell
-// from the dock's world interval without duplicating its door mesh or identity.
-function hostedDockCuts(shell,rooms){
-  const result={N:[],S:[],E:[],W:[]},rect=acsRoomRect(shell);
-  if(!rect)return result;
-  for(const room of rooms){
-    if(room===shell||!room?.docks?.length)continue;
-    const zone=acsRoomRect(room);
-    if(!zone)continue;
-    const openings=dockOpenings(room);
-    for(const edge of ['N','S','W','E']){
-      if(!openings[edge].length)continue;
-      const [,line,start,end]=edgeGeom(edge,rect);
-      if(Math.abs(edgeGeom(edge,zone)[1]-line)>.015)continue;
-      for(const interval of openings[edge]){
-        if(interval[0]-interval[1]/2>=start-.015&&interval[0]+interval[1]/2<=end+.015)result[edge].push(interval);
-      }
-    }
-  }
-  return result;
-}
-
 const ADMIN_ROLES={office:1,admin:1,it:1,staff:1,maintenance:1,meeting:1};
 /* يقصّ مستطيلات الفراغ من بلاطة مستطيلة بشرائح محاذية للمحاور — لا CSG ولا
    تقريب: كل شريحة صلبة فعلاً، وما تحت النواة يبقى مفتوحاً. */
@@ -1457,6 +1464,7 @@ function compile(data){
              `FLOOR|${fkey}|slab|${k}`,true));
     if(_shape)_shape.pieces.forEach((p,k)=>addPrism(grp,p,baseY-slabT,baseY,'floor',`FLOOR|${fkey}|slab|shape_${k}`,true));
     const rooms=acsCapList(fdef.rooms,SCENE_LIMITS.max_rooms_per_level,'ROOMS_CAPPED','level.rooms');
+    def.beside=neighbourOpenings(rooms);
     const ceilingHoles=physicalStairs.filter(c=>c.source_level_index===li).map(c=>c.opening);
     const doorPairs=data.meta?.acs_apartment?.schema==='acs.local-apartment/1'?apartmentDoorPairs(rooms):null;
     const host=industrial?rooms.find(r=>r?.id==='envelope'):null;
@@ -1464,7 +1472,7 @@ function compile(data){
     const outline=industrial&&!host&&!shaped&&lvl.kind!=='roof'&&globalThis.ACS?.guest?warehouseEnvelope(rooms):null;
     if(outline)for(const [r,runs]of upperWalls(lvl,levelRows,def.wall_h))outline.set(r,(outline.get(r)||[]).concat(runs));
     const shapeOthers=shaped?rooms.filter(r=>r&&typeof r==='object'&&!openAir(r)):null;
-    rooms.forEach(r=>buildRoom(grp,r,fkey,baseY,{...def,holes,ceilingHoles,doorPairs,outline: outline?.get(r),hostedDocks:host&&r===host?hostedDockCuts(host,rooms):null,
+    rooms.forEach(r=>buildRoom(grp,r,fkey,baseY,{...def,holes,ceilingHoles,doorPairs,outline: outline?.get(r),
       ...(shapeOthers?{shapeOthers}:{})}));
   });
   /* طبقة العرض الإنشائي — منفصلة ومخفيّة افتراضياً. أبعادها قد تكون احتياط عرض،
