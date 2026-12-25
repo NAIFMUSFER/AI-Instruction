@@ -1545,10 +1545,9 @@ def admit(store, project_id, actor_id, row, building, correct=None, judge=None):
     command = row.get("resume_command") or {}
     ws = SERVICE.workspace(store, project_id, actor_id)
     if ws.head != row.get("expected_head"):
-        marker = SERVICE.adoption_marker(row["id"])
-        for revision in ws.history():
-            if (revision.get("note") or "").endswith(marker):
-                return revision["revision_id"]       # saved by an earlier poll that could not mark the job
+        saved = SERVICE.saved_by(ws, row["id"])
+        if saved:
+            return saved       # saved by an earlier poll that could not mark the job
         raise PlanError("STALE_REVISION", "تغيّرت النسخة الحالية أثناء التصميم؛ لم تُحفظ نسخة فوقها.")
     # The client's stated plot and floors (#1) and every number of his brief ACS
     # reads are the design's requirements; none is taken from the design (#1, 2026-12-01).
@@ -1601,12 +1600,8 @@ def _saved_by_job(store, project_id, actor_id, job_id, reimported=False):
     """The revision this job saved (its note's marker), or None; with ``reimported``, also one
     imported later from what the job kept (the latest)."""
     import acs_workspace_service as SERVICE
-    markers = (SERVICE.adoption_marker(job_id), *((reimport_marker(job_id),) if reimported else ()))
-    history = SERVICE.workspace(store, project_id, actor_id).history()
-    for revision in reversed(history) if reimported else history:
-        if (revision.get("note") or "").endswith(markers):
-            return revision["revision_id"]
-    return None
+    return SERVICE.saved_by(SERVICE.workspace(store, project_id, actor_id), job_id,
+                            *((reimport_marker(job_id),) if reimported else ()))
 
 
 def _stair_doors(building, admitted, ws):

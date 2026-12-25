@@ -23,6 +23,7 @@ from acs_plan_review import EPS, PlanError, canonical, digest, _geometry
 from acs_plan_store_reload import ensure_history_capacity, load_workspace
 from acs_plan_commands import _command, _view_result
 from acs_plan_bridge import carry_roof_for_admission, existing_geometry_verifier, owner_notes, owner_words
+from acs_supabase_plan_store import PATIENCE_S
 
 SCHEMA = "acs.connected-workspace/1.0"
 # The quick generator's description limit (the page keeps 58000 for the note it adds).
@@ -58,12 +59,17 @@ GEOMETRY_MESSAGES = {
 }
 
 
-# A paid proposal that finishes after a newer revision was saved (for example a
-# manual edit from another tab) is neither discarded nor allowed to replace that
-# revision. The receipt keeps it as a separate generated version; the owner then
-# chooses explicitly. No choice makes another provider request.
+# A paid result (a quick generation or a written edit) that finishes after a newer
+# revision was saved (for example a manual edit from another tab) is neither discarded
+# nor allowed to replace that revision. The receipt keeps it as a separate version; the
+# owner then chooses explicitly. No choice makes another provider request.
 CONFLICT_CODE = "GENERATION_CONFLICT"
 GENERATED_VERSION = "generated_version"
+
+
+# A paid result that is sound and could not be put in the history: another version came first,
+# or the store stayed away longer than it was waited for (acs_workspace_http._finished_late).
+NOT_SAVED = ("STALE_REVISION", "STORE_UNAVAILABLE")
 
 
 class GeneratedVersionConflict(PlanError):
@@ -110,6 +116,13 @@ def generated_version(row):
 
 def adoption_marker(job_id):
     return "task:" + job_id
+
+
+def saved_by(ws, job_id, *marks):
+    """The version a job left in this project, by the mark its note ends with, whatever became
+    of the job's own answer; or None. ``marks``: others that count, the latest version wins."""
+    marks = (adoption_marker(job_id), *marks)
+    return next((r["revision_id"] for r in reversed(list(ws.history())) if (r.get("note") or "").endswith(marks)), None)
 
 
 def spent_text(calls):
@@ -282,7 +295,7 @@ def geometry_failure_message(code):
         "PLAN_SOURCE_READ_MALFORMED":"لم يُعد الذكاء الاصطناعي قراءة صالحة للمخطط حتى بعد إعادة واحدة. لم تُحفظ نسخة، والملف محفوظ؛ أعد القراءة لاحقًا.",
         "PLAN_SOURCE_GEOMETRY_INCOMPLETE":"تعذّر استخراج حدود الغرف دون تداخل بعد مراجعة الصورة. راجع وضوح الصفحة والأبعاد المرجعية ثم أعد القراءة؛ الملف الأصلي محفوظ ولم يُعد ترتيب غرفه تلقائيًا.",
         NEEDS_REPAIR_CODE:NEEDS_REPAIR_MESSAGE,
-        CONFLICT_CODE:"حُفظ تعديل أحدث أثناء التوليد، فاحتفظنا بالنسخة المولّدة منفصلة دون أن تستبدل تعديلك. اختر ما تريد اعتماده؛ الخيار الآخر يبقى محفوظًا، ولن يُحسب توليد جديد.",
+        CONFLICT_CODE:"حُفظت نسخة أحدث بينما كان طلبك يعمل، فاحتفظنا بنتيجته منفصلة ولم نضعها فوقها. اختر ما تريده منهما؛ الآخر يبقى محفوظًا، ولن يُحسب طلب جديد.",
         "STALE_REVISION":"تغيّرت النسخة الحالية أثناء العملية، فلم تُحفظ نتيجتها فوق النسخة الأحدث. افتح آخر نسخة؛ لن يُعاد الطلب تلقائيًا.",
         "OPENING_IDENTITY_INVALID":"بعض أبواب أو نوافذ هذه النسخة بلا معرّف صالح، فلم يبدأ التعديل ولم يُرسل أي طلب إلى الذكاء الاصطناعي. نسختك بقيت كما هي.",
     }
@@ -1394,21 +1407,30 @@ def chat_and_save(store, project_id, actor_id, command, *, on_progress=None):
     from acs_generation_job import default_runner
     runner = default_runner()
 
+    paid = {}
+
     class BudgetRunner:
         def run(self, target, kwargs, **controls):
             if on_progress:
                 controls["on_progress"] = on_progress
             controls["job_id"] = command["job_id"]    # on every AI log event of the edit (FB-03)
-            return runner.run("acs_workspace_service:budgeted_chat_candidate", {
+            paid["building"] = runner.run("acs_workspace_service:budgeted_chat_candidate", {
                 "building": kwargs["building"], "notes": kwargs["notes"],
                 "max_provider_calls": command["max_provider_calls"],
             }, **controls)
+            store.patience_s = PATIENCE_S             # paid for: from here the store is waited for
+            return paid["building"]
 
     notes = json.loads(canonical(command["notes"]))
-    notes[-1]["text"] += "\nمعرّف متابعة التعديل: task:" + command["job_id"]
-    result = execute_isolated_persisted_chat_edit(store, project_id, {
-        "action": "chat_edit", "expected_head": command["expected_head"], "notes": notes,
-    }, actor_id=actor_id, verifier=existing_geometry_verifier, runner=BudgetRunner(), after_admit=_chat_gate)
+    notes[-1]["text"] += "\nمعرّف متابعة التعديل: " + adoption_marker(command["job_id"])
+    try:
+        result = execute_isolated_persisted_chat_edit(store, project_id, {
+            "action": "chat_edit", "expected_head": command["expected_head"], "notes": notes,
+        }, actor_id=actor_id, verifier=existing_geometry_verifier, runner=BudgetRunner(), after_admit=_chat_gate)
+    except PlanError as exc:
+        if exc.code not in NOT_SAVED or not isinstance(paid.get("building"), dict):
+            raise
+        raise GeneratedVersionConflict(paid["building"], None) from None
     return result["revision_id"]
 
 
@@ -2229,6 +2251,7 @@ def generate_and_save(store, project_id, actor_id, command, *, runner=None, on_p
     from acs_generation_job import WORKSPACE_JOB_TIMEOUT_S
     controls["timeout_s"] = WORKSPACE_JOB_TIMEOUT_S
     result = runner.run(target, kwargs, request_id=command["job_id"], job_id=command["job_id"], **controls)
+    store.patience_s = PATIENCE_S     # paid for: from here the store is waited for
     if not isinstance(result, dict) or not isinstance(result.get("building"), dict):
         raise PlanError("INVALID_PLAN", "لم يعد المزود بمخطط صالح.")
     from acs_plan_bridge import _reject_provider_authority_changes
@@ -2242,11 +2265,6 @@ def generate_and_save(store, project_id, actor_id, command, *, runner=None, on_p
         from acs_self_heal import reset
         reset(result["building"])       # FB-35: a reading of his file brings no record of repairs
     proposal = json.loads(canonical(result["building"]))
-    # Re-read after provider work, then append with compare-and-swap. Existing
-    # locks apply to every new option, and an approved baseline remains unchanged.
-    ws = workspace(store, project_id, actor_id)
-    if ws.head != expected:
-        raise GeneratedVersionConflict(proposal, ws.head)
     # FB-15: a quick generation is reviewed in full before it is saved, given the free
     # repairs while it blocks, and ends «needs repair» when it still does. FB-35: a plan
     # read from the owner's file is his drawing: the same free repairs are proposed to him
@@ -2254,12 +2272,17 @@ def generate_and_save(store, project_id, actor_id, command, *, runner=None, on_p
     # draft with its review; it never ends «needs repair».
     gate = {}
     try:
+        # Re-read after provider work, then append with compare-and-swap. Existing
+        # locks apply to every new option, and an approved baseline remains unchanged.
+        ws = workspace(store, project_id, actor_id)
+        if ws.head != expected:
+            raise GeneratedVersionConflict(proposal, ws.head)
         revision_id = _admit_generated(store, project_id, actor_id, command, result["building"], ws,
                                        source_receipt=source_receipt, on_progress=on_progress,
                                        note=("مقروء من ملفك" if command.get("source_id") else "البديل " + command["option"])
                                        + " · " + adoption_marker(command["job_id"]), gate=gate)
     except PlanError as exc:
-        if exc.code != "STALE_REVISION":
+        if exc.code not in NOT_SAVED:
             raise
         # The head moved between the re-read and the compare-and-swap append.
         raise GeneratedVersionConflict(proposal, None) from None
@@ -2488,8 +2511,23 @@ def admit_prior_reading(store, project_id, actor_id, command, prior, *, note, re
     return revision.id
 
 
+def _admit_kept_edit(store, project_id, actor_id, row, building, ws, said):
+    """A written edit's kept result saved on ``ws.head`` with the admission, the free repairs and
+    the review an edit always gets. No provider request."""
+    from acs_plan_commands import admit_plan_chat_candidate
+    expected = ws.head
+    notes = json.loads(canonical(row["resume_command"].get("notes") or [{"text": said}]))
+    notes[-1]["text"] += "\n" + said + " · " + adoption_marker(row["id"])
+    _chat_gate(ws, expected, admit_plan_chat_candidate(
+        ws, {"action": "chat_edit", "expected_head": expected, "notes": notes},
+        actor_id=actor_id, candidate=json.loads(canonical(building))))
+    store.save_revision(project_id, actor_id=actor_id, revision=ws.get(ws.head), expected_head=expected)
+    return ws.head
+
+
 def adopt_generated_version(store, project_id, actor_id, row, expected_head):
-    """Owner's explicit choice: append a kept generated version on top of the current head.
+    """Owner's explicit choice: append a kept result (a quick generation's or a written edit's)
+    on top of the current head.
 
     No provider request and no quota: the version was paid for by its job. The
     current head (for example the owner's manual edit) stays in history and can
@@ -2499,16 +2537,18 @@ def adopt_generated_version(store, project_id, actor_id, row, expected_head):
     """
     kept = generated_version(row)
     original = row.get("resume_command") if isinstance(row.get("resume_command"), dict) else None
-    if kept is None or original is None or original.get("action") != "generate":
-        raise PlanError("GENERATED_VERSION_NOT_FOUND", "لا توجد نسخة مولّدة محفوظة لهذه المهمة.")
-    command = generation_command(dict(original, expected_head=expected_head), kept=True)
+    if kept is None or original is None or original.get("action") not in ("generate", "chat_edit"):
+        raise PlanError("GENERATED_VERSION_NOT_FOUND", "لا توجد نتيجة محفوظة لهذا الطلب.")
     ws = workspace(store, project_id, actor_id)
-    marker = adoption_marker(row["id"])
-    for revision in ws.history():
-        if (revision.get("note") or "").endswith(marker):
-            return revision["revision_id"]
-    if expected_head is None or ws.head != expected_head:
+    saved = saved_by(ws, row["id"])
+    if saved:
+        return saved
+    if ws.head != expected_head:
         raise PlanError("STALE_REVISION", "تغيّرت النسخة الحالية. افتح آخر نسخة ثم اختر من جديد.")
+    if original["action"] == "chat_edit":
+        return _admit_kept_edit(store, project_id, actor_id, row, kept["building"], ws,
+                                "اعتماد نتيجة التعديل المكتوب بعد نسخة أحدث")
+    command = generation_command(dict(original, expected_head=expected_head), kept=True)
     from acs_plan_bridge import _reject_provider_authority_changes
     building = json.loads(canonical(kept["building"]))
     _reject_provider_authority_changes({}, building)
@@ -2518,7 +2558,8 @@ def adopt_generated_version(store, project_id, actor_id, row, expected_head):
         source_receipt = receipt(store, project_id, command)
     return _admit_generated(store, project_id, actor_id, command, building, ws, source_receipt=source_receipt,
                             on_progress=None,
-                            note="اعتماد النسخة المولّدة (البديل " + command["option"] + ") بعد تعديل أحدث · " + marker)
+                            note="اعتماد النسخة المولّدة (البديل " + command["option"] + ") بعد تعديل أحدث · "
+                            + adoption_marker(row["id"]))
 
 
 def adopt_proposed_size(store, project_id, actor_id, row, expected_head):
@@ -2534,19 +2575,12 @@ def adopt_proposed_size(store, project_id, actor_id, row, expected_head):
     if kept is None or original is None or original.get("action") != "chat_edit":
         raise PlanError("PROPOSAL_NOT_FOUND", "لا يوجد مقاس مقترح محفوظ لهذا الطلب.")
     ws = workspace(store, project_id, actor_id)
-    marker = adoption_marker(row["id"])
-    for revision in ws.history():
-        if (revision.get("note") or "").endswith(marker):
-            return revision["revision_id"]
+    saved = saved_by(ws, row["id"])
+    if saved:
+        return saved
     if expected_head is None or ws.head != expected_head or row.get("expected_head") != expected_head:
         raise PlanError("STALE_REVISION", "تغيّرت النسخة منذ اقتُرح هذا المقاس. افتح آخر نسخة واطلب التعديل من جديد.")
-    from acs_plan_commands import admit_plan_chat_candidate
-    notes = json.loads(canonical(original.get("notes") or [{"text": "مقاس مقترح"}]))
-    notes[-1]["text"] += "\nمقاس مقترح وافق عليه المالك · " + marker
-    admit_plan_chat_candidate(ws, {"action": "chat_edit", "expected_head": expected_head, "notes": notes},
-                              actor_id=actor_id, candidate=json.loads(canonical(kept["building"])))
-    store.save_revision(project_id, actor_id=actor_id, revision=ws.get(ws.head), expected_head=expected_head)
-    return ws.head
+    return _admit_kept_edit(store, project_id, actor_id, row, kept["building"], ws, "مقاس مقترح وافق عليه المالك")
 
 
 def add_boundary(store, project_id, actor_id, command):

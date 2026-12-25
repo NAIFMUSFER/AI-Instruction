@@ -446,7 +446,7 @@ class GeneratedVersionChoice(unittest.IsolatedAsyncioTestCase):
         job = await self.poll()
         self.assertEqual(job["choice"]["options"], ["keep_edit", "use_generated"])
         self.assertIsNone(job["choice"]["adopted_revision_id"])
-        self.assertIn("النسخة المولّدة", job["error_message"])
+        self.assertIn("احتفظنا بنتيجته منفصلة", job["error_message"])
         self.assertFalse(job["can_resume"])
         self.assertEqual(len(self.runs), 2)
         self.assertEqual(self.limiter.calls, ["gen", "gen"])
@@ -468,7 +468,7 @@ class GeneratedVersionChoice(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((len(self.runs), self.limiter.calls), (runs, quota))
         job = await self.poll()
         self.assertEqual(job["choice"]["adopted_revision_id"], adopted)
-        self.assertIn("يمكن استعادته", job["error_message"])
+        self.assertIn("يمكن استعادتها", job["error_message"])
 
     async def test_keep_edit_leaves_the_version_recoverable_later(self):
         await self.conflict()

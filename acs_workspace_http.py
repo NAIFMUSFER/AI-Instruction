@@ -832,11 +832,37 @@ UNDELIVERED = {}
 UNDELIVERED_MAX = 256
 
 
-def _remember_undelivered(project_id, job_id, payload):
+def _remember_undelivered(project_id, job_id, payload, unsure=None):
+    """``unsure``: the row of a paid job whose version this process could not look for."""
     UNDELIVERED.pop(job_id, None)
     for oldest in list(UNDELIVERED)[:max(0, len(UNDELIVERED) - UNDELIVERED_MAX + 1)]:
         UNDELIVERED.pop(oldest, None)
-    UNDELIVERED[job_id] = {"project_id": project_id, "payload": dict(payload)}
+    UNDELIVERED[job_id] = {"project_id": project_id, "payload": dict(payload), "unsure": unsure}
+
+
+def _finished_late(store, project_id, row, payload):
+    """What a paid job that ended without its version really left: the version, when it was
+    saved and only the answer was lost, or saved now from the result it still holds while
+    nothing came after the version it began from. Else ``payload`` as it is. Raises PlanError
+    while the store is away. ``row``: id, created_by, expected_head and resume_command."""
+    ws = SERVICE.workspace(store, project_id, row["created_by"])
+    saved = SERVICE.saved_by(ws, row["id"])
+    bare = {k: v for k, v in payload.items() if k != "checkpoint"}
+    if saved is None and SERVICE.generated_version(dict(row, **payload)) and ws.head == row.get("expected_head"):
+        try:
+            saved = SERVICE.adopt_generated_version(store, project_id, row["created_by"], dict(row, **payload), ws.head)
+        except PlanError as exc:
+            if exc.code == "STORE_UNAVAILABLE":
+                raise
+            # Refused as it would have been in time; a version saved meanwhile leaves the choice.
+            return payload if exc.code == "STALE_REVISION" else dict(bare, error_code=str(exc.code)[:80])
+        ws = SERVICE.workspace(store, project_id, row["created_by"])
+    if saved is None:
+        return payload
+    LOG.info("workspace_paid_result_found", request_id=row["id"], error_code=payload.get("error_code"))
+    found = _recovered_outcome(ws, dict(row, state="SUCCEEDED", error_code=None, revision_id=saved,
+                                        progress=payload.get("progress")))
+    return dict(bare, **{k: found[k] for k in ("state", "error_code", "revision_id", "progress")})
 
 
 def _dead(row, project_id):
@@ -858,6 +884,8 @@ def _deliver_lost(store, project_id, row):
     if lost is None or lost["project_id"] != project_id:
         return None
     try:
+        if lost.get("unsure"):
+            lost.update(payload=_finished_late(store, project_id, lost["unsure"], lost["payload"]), unsure=None)
         # Only a RUNNING row of its creator takes it (the table's RLS); the answer
         # says whether it did, without the row's checkpoint.
         written = store._request("PATCH", "/rest/v1/acs_workspace_jobs?project_id=eq." + project_id
@@ -1332,7 +1360,7 @@ async def _current_job_view(store, project_id, actor_id, row):
     # decision, including on another worker after a lost response.
     if SERVICE.proposal_of(row) is not None or SERVICE.generated_version(row) is not None:
         ws = await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)
-        row = dict(row, adopted_revision_id=_adoption(ws, row["id"]),
+        row = dict(row, adopted_revision_id=SERVICE.saved_by(ws, row["id"]),
                    superseded=ws.head != row.get("expected_head"))
     result = _job_view(await asyncio.to_thread(DESIGNER.with_files, store, project_id, row))
     if result["job"]["can_resume"]:
@@ -1500,7 +1528,7 @@ def _job_view(row):
         # to finish, so it is not offered. The full designer is (where enabled).
         view["job"].update(can_resume=False, beyond_quick=True, error_message=BEYOND_QUICK_MESSAGE)
     if view["job"]["choice"] and view["job"]["choice"]["adopted_revision_id"]:
-        view["job"]["error_message"] = "اعتُمدت النسخة المولّدة كنسخة جديدة. تعديلك السابق محفوظ في سجل النسخ ويمكن استعادته."
+        view["job"]["error_message"] = "حُفظت نتيجة طلبك كنسخة جديدة. النسخة التي كانت قبلها محفوظة في سجل النسخ ويمكن استعادتها."
     if state == "FAILED" and view["job"]["error_code"]:
         view["job"]["way"] = WORDS.way(row, can_resume=view["job"]["can_resume"])
     return view
@@ -1537,14 +1565,6 @@ def _choice(row):
             "current_head": kept.get("current_head"), "adopted_revision_id": row.get("adopted_revision_id"),
             "generated_summary": {"levels": len(building.get("levels") or []),
                                   "rooms": sum(len(f.get("rooms") or []) for f in floors.values() if isinstance(f, dict))}}
-
-
-def _adoption(ws, job_id):
-    marker = SERVICE.adoption_marker(job_id)
-    for revision in ws.history():
-        if (revision.get("note") or "").endswith(marker):
-            return revision["revision_id"]
-    return None
 
 
 def _read_brief(store, project_id, actor_id, command, *, on_progress=None):
@@ -1630,7 +1650,7 @@ class WorkspaceMiddleware:
 
     async def _finish(self, store, project_id, actor_id, command):
         payload = {"state": "FAILED", "error_code": "GENERATION_FAILED"}
-        spent, kept = {}, None
+        spent, unsure = {}, None
         # FB-03: what the job spent and when each phase ran, stored with the job
         # under progress["measure"] (the page never sees it: _job_view). A resumed
         # job's first phase is the one its first event names. A chat edit has no
@@ -1724,7 +1744,7 @@ class WorkspaceMiddleware:
                 blocking[:] = blocking_of({"blocking": exc.blocking})
                 blocking_total[0] = max(len(blocking), int(getattr(exc, "total", 0) or 0))
             if isinstance(exc, (SERVICE.GeneratedVersionConflict, ChatEditProposedSize)):
-                kept = exc.checkpoint()
+                payload["checkpoint"] = exc.checkpoint()
             elif isinstance(exc, ChatEditUnchanged) and exc.checkpoint():
                 # The model's reason for leaving the plan as it was, for the
                 # owner's message; best effort, the code alone still says it.
@@ -1740,7 +1760,21 @@ class WorkspaceMiddleware:
             if not restarted:     # a worker the server stopped is no fault to look into
                 LOG.error("workspace_worker_failed", request_id=command["job_id"], error_class=type(exc).__name__,
                           error_code=payload["error_code"], **_failure_fields(exc))
-        restarted = payload["state"] == "FAILED" and (restarted or command["job_id"] in CUT_JOBS)
+        if (payload["state"] == "FAILED" and not payload.get("revision_id") and getattr(store, "patience_s", 0)
+                and command["action"] != "read_brief"):
+            # Paid for: what it left is looked for before it is called a failure.
+            row = {"id": command["job_id"], "created_by": actor_id, "expected_head": command.get("expected_head"),
+                   "resume_command": command}
+            try:
+                payload = await asyncio.to_thread(_finished_late, store, project_id, row, payload)
+                blocking[:] = blocking_of(payload.get("progress"))
+                blocking_total[0] = blocking_total_of(payload.get("progress"), blocking)
+            except PlanError:
+                unsure = row        # the store is still away: looked for when the receipt is delivered
+            except Exception as exc:
+                LOG.error("workspace_paid_result_unread", request_id=command["job_id"], error_class=type(exc).__name__)
+        ended = payload["state"] == "FAILED" and "checkpoint" not in payload     # a kept result says its own end
+        restarted = ended and (restarted or command["job_id"] in CUT_JOBS)
         if restarted:
             # D4-05: a deploy cut it. Said as such, never as its own failure; what it
             # saved is kept, and with saved stages it can be resumed.
@@ -1749,7 +1783,7 @@ class WorkspaceMiddleware:
                      cause=payload.get("error_code"), checkpoint=staged[0],
                      provider_calls=spent.get("provider_calls"))
             payload["error_code"] = SERVER_RESTART
-        elif held is not None and held.get("stopped") and payload["state"] == "FAILED":
+        elif held is not None and held.get("stopped") and ended:
             # The ledger stopped the job before a request: said as such, never as
             # its request limit; what it did is kept and it can be resumed.
             LOG.warn("spend_job_stopped", request_id=command["job_id"], path=held["path"],
@@ -1780,12 +1814,13 @@ class WorkspaceMiddleware:
         payload.update(spent)  # the terminal receipt carries the last known provider count
         payload["progress"] = dict(counts, measure=measured, **({"unmet": unmet} if unmet else {}),
                                    **({"blocking": blocking, "blocking_total": blocking_total[0]} if blocking else {}))
-        if kept is not None:
+        if payload.get("checkpoint", {}).get("kind") in (SERVICE.GENERATED_VERSION, "proposed_size") and unsure is None:
             # Keep the paid version before the terminal receipt: never discarded,
             # never saved over the newer revision; the owner chooses later. Written
             # like a progress checkpoint so it maps onto lease-fenced job writes.
             try:
-                await asyncio.to_thread(store._request, "PATCH", _job_query(project_id, command["job_id"]), {"checkpoint": kept})
+                await asyncio.to_thread(store._request, "PATCH", _job_query(project_id, command["job_id"]),
+                                        {"checkpoint": payload.pop("checkpoint")})
             except Exception:
                 # Not kept: never offer a choice we cannot honour. A proposal that
                 # could not be kept is said as an edit that changed nothing.
@@ -1799,7 +1834,7 @@ class WorkspaceMiddleware:
             # The revision append is durable even if this delivery receipt fails.
             # A later job read recovers by its immutable revision task marker, and
             # the next request of the project writes this receipt (_deliver_lost).
-            _remember_undelivered(project_id, command["job_id"], payload)
+            _remember_undelivered(project_id, command["job_id"], payload, unsure)
             LOG.warn("workspace_receipt_undelivered", request_id=command["job_id"], state=payload["state"],
                      error_code=payload.get("error_code"), cause=str(getattr(exc, "code", type(exc).__name__))[:80])
 
@@ -2414,13 +2449,12 @@ class WorkspaceMiddleware:
                 # the project on every poll.
                 if row["state"] == "RUNNING" and not designer and row["id"] not in ACTIVE_JOBS:
                     ws = await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)
-                    for revision in ws.history():
-                        if (revision.get("note") or "").endswith("task:" + row["id"]):
-                            row = dict(row, state="SUCCEEDED", revision_id=revision["revision_id"])
-                            # FB-15: a quick generation's draft its review blocks is
-                            # «needs repair» here too, never SUCCEEDED.
-                            row = await asyncio.to_thread(_recovered_outcome, ws, row)
-                            break
+                    saved = SERVICE.saved_by(ws, row["id"])
+                    if saved:
+                        # FB-15: a quick generation's draft its review blocks is
+                        # «needs repair» here too, never SUCCEEDED.
+                        row = await asyncio.to_thread(_recovered_outcome, ws,
+                                                      dict(row, state="SUCCEEDED", revision_id=saved))
                 # Any other dead job of this process is released before the page is
                 # told it ended, so «أرسل الطلب مرة أخرى» is admitted at once.
                 if _dead(row, project_id) and _orphaned(row):
@@ -2433,7 +2467,7 @@ class WorkspaceMiddleware:
                 # version was already paid for by its job.
                 SERVICE.checked_command(command, {"job_id", "expected_head", "confirmed"})
                 if command.get("confirmed") is not True:
-                    raise PlanError("EXPLICIT_CONFIRMATION_REQUIRED", "أكد اختيار النسخة المولّدة أولًا.")
+                    raise PlanError("EXPLICIT_CONFIRMATION_REQUIRED", "أكد اختيار النتيجة المحفوظة أولًا.")
                 row = await asyncio.to_thread(_read_job, store, project_id, _id(command.get("job_id")))
                 if not row:
                     raise PlanError("REVISION_NOT_FOUND", "المهمة غير متاحة لهذا الحساب والمشروع.")
@@ -2463,7 +2497,7 @@ class WorkspaceMiddleware:
                     if exc.code != "STALE_REVISION":
                         raise
                     ws = await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)
-                    rid = _adoption(ws, row["id"])
+                    rid = SERVICE.saved_by(ws, row["id"])
                     if not rid:
                         raise
                 result = await asyncio.to_thread(SERVICE.view, store, project_id, actor_id, rid)
@@ -2477,7 +2511,7 @@ class WorkspaceMiddleware:
                     raise PlanError("STORE_UNAVAILABLE", "تعذّر قراءة النسخ المحفوظة. حدّث الصفحة وأعِد المحاولة.")
                 ws = await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)
                 result = {"ok": True, "versions": [{"job_id": r.get("id"), "created_at": r.get("created_at"),
-                                                    "adopted_revision_id": _adoption(ws, r.get("id") or "")}
+                                                    "adopted_revision_id": SERVICE.saved_by(ws, r.get("id") or "")}
                                                    for r in rows[:5] if isinstance(r, dict) and isinstance(r.get("id"), str)]}
             elif action == "edit_geometry":
                 _actor_hour(actor_id, "edit")

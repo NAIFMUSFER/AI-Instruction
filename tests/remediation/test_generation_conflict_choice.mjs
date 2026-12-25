@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import * as failureWords from '../../public/app/ui/failure-words.mjs';   // imported by the page
 
-// A paid generation finished after the owner saved a manual edit (another tab).
+// A paid request (a quick generation or, since the audit of 25 Dec 2026, a written edit)
+// finished after the owner saved a manual edit (another tab).
 // The shipped job handler must show a plain Arabic two-option choice, never a
 // raw code, never silently discard the paid version and never write it over the
 // manual edit. Choosing makes no paid request; the other option stays recoverable.
@@ -13,8 +14,10 @@ const handlerSource=source.slice(start,source.indexOf('function download(',start
 assert.ok(start>0&&handlerSource.length>0,'job handler source found');
 
 const JOB='33333333-3333-4333-8333-333333333333';
+const SERVER_WORDS=/CONFLICT_CODE:"([^"]+)"/.exec(fs.readFileSync('acs_workspace_service.py','utf8'))[1];
+const ADOPTED_WORDS='حُفظت نتيجة طلبك كنسخة جديدة. النسخة التي كانت قبلها محفوظة في سجل النسخ ويمكن استعادتها.';
 const conflict=(extra={})=>({id:JOB,state:'FAILED',error_code:'GENERATION_CONFLICT',
-  error_message:'حُفظ تعديل أحدث أثناء التوليد، فاحتفظنا بالنسخة المولّدة منفصلة دون أن تستبدل تعديلك. اختر ما تريد اعتماده؛ الخيار الآخر يبقى محفوظًا، ولن يُحسب توليد جديد.',
+  error_message:SERVER_WORDS,   // the server's own sentence: the page has none of its own
   phase:'REVIEW',provider_calls:1,can_resume:false,revision_id:null,reference_revision_id:'R1',
   choice:{kind:'generated_version',options:['keep_edit','use_generated'],current_head:'R2',adopted_revision_id:null,generated_summary:{levels:1,rooms:2}},...extra});
 
@@ -37,7 +40,7 @@ function setup({versions=[]}={}){
     el:(tag,text,parent)=>{const n={tag,textContent:text,dataset:{},addEventListener(name,fn){this['on'+name]=fn;}};parent?.append(n);return n;},
     run:async fn=>fn(),
     api:async body=>{requests.push(body);
-      if(body.action==='adopt_generated')return {ok:true,revision_id:'R3'};
+      if(body.action==='adopt_generated')return {ok:true,revision_id:'R3',job:{id:JOB,error_message:ADOPTED_WORDS}};
       if(body.action==='generated_versions')return {ok:true,versions};
       throw new Error('unexpected '+body.action);},
   });
@@ -55,7 +58,12 @@ const paid=requests=>requests.filter(r=>['generate','chat_edit','resume'].includ
   assert.equal(t.node('cwChoice').hidden,false,'the owner is offered an explicit two-option choice');
   assert.equal(t.node('cwChoice').dataset.job,JOB,'the choice is bound to the paid job');
   assert.ok(!rawCode.test(shown),'no raw error code is shown: '+shown);
-  assert.ok(shown.includes('تعديلك')&&shown.includes('النسخة المولّدة'),'plain Arabic names both options');
+  assert.equal(shown,SERVER_WORDS,'said once, in the words of the server');
+  // Both options are named by what they are, for an edit and a generation alike, and the
+  // member is told that the result lacks what the newer version changed.
+  const box=/<section id="cwChoice".*?<\/section>/.exec(source)[0];
+  for(const words of ['الإبقاء على النسخة الحالية','استخدام نتيجة طلبي','فليس فيها ما حُفظ بعدها'])assert.ok(box.includes(words),words);
+  assert.ok(!/المولّدة|تعديلي/.test(box),'an edit is not called a generated version');
   assert.equal(t.context.pendingJob,null,'the finished job no longer blocks new work');
   assert.deepEqual(t.refreshed,['head'],'the current head (the manual edit) stays on screen');
   assert.equal(t.requests.length,0,'showing the choice makes no request at all');
@@ -70,7 +78,7 @@ const paid=requests=>requests.filter(r=>['generate','chat_edit','resume'].includ
   assert.equal(paid(t.requests).length,0,'choosing the generated version starts no paid work');
   assert.deepEqual(t.refreshed,['head','R3'],'the adopted version is opened');
   assert.equal(t.node('cwChoice').hidden,true);
-  assert.ok(t.statuses.at(-1)[1].includes('يمكن استعادته'),'the manual edit is said to be recoverable');
+  assert.equal(t.statuses.at(-1)[1],ADOPTED_WORDS,'the version before it is said to be recoverable');
   console.log('PASS: "use the generated version" adopts it once, with no new generation');
 }
 {
@@ -90,7 +98,8 @@ const paid=requests=>requests.filter(r=>['generate','chat_edit','resume'].includ
 }
 {
   const t=setup();
-  await t.context.handleJob(conflict({choice:{...conflict().choice,adopted_revision_id:'R3'}}));
+  await t.context.handleJob(conflict({error_message:ADOPTED_WORDS,choice:{...conflict().choice,adopted_revision_id:'R3'}}));
+  assert.deepEqual(t.statuses.at(-1),['info',ADOPTED_WORDS]);
   assert.equal(t.node('cwChoice').hidden,true,'an already adopted version is not offered twice');
   assert.deepEqual(t.refreshed,['R3']);
   console.log('PASS: a choice already made elsewhere is shown as done');

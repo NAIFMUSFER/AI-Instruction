@@ -2326,9 +2326,9 @@ async function handleJob(job) {
     // never discarded, never written over the newer revision. The owner chooses.
     stopProgress();clearTimeout(pollTimer);pendingJob=null;try{localStorage.removeItem(jobKey());}catch(e){}
     $('cwRecoverJob').hidden=true;$('cwDismissJob').hidden=true;$('cwResumeJob').hidden=true;
-    if(job.choice.adopted_revision_id){hideChoice();await refresh(job.choice.adopted_revision_id);status(CHOICE_ADOPTED);return;}
+    if(job.choice.adopted_revision_id){hideChoice();await refresh(job.choice.adopted_revision_id);status(job.error_message);return;}
     await refresh();showChoice(job.id);
-    status('حُفظ تعديل أحدث أثناء التوليد، فاحتفظنا بالنسخة المولّدة منفصلة دون أن تستبدل تعديلك. اختر: الإبقاء على تعديلك أو استخدام النسخة المولّدة.',true);return;
+    status(job.error_message,true);return;
   }
   if(['FAILED','INTERRUPTED'].includes(job.state)){
     // A finished job holds nothing open: release the workspace at once instead
@@ -2422,15 +2422,14 @@ function showChatAsk(ask){
   as.addEventListener('click',()=>{chatAskSkip=true;hideChatAsk();$('cwChatForm').requestSubmit();});
   $('cwChatAsk').hidden=false;$('cwChatAsk').scrollIntoView?.({block:'nearest'});
 }
-const CHOICE_ADOPTED='اعتُمدت النسخة المولّدة كنسخة جديدة. تعديلك السابق محفوظ في سجل النسخ ويمكن استعادته.';
 function showChoice(jobId){const box=$('cwChoice');box.dataset.job=jobId;box.hidden=false;}
 function hideChoice(){const box=$('cwChoice');if(box){box.hidden=true;delete box.dataset.job;}}
-function keepEdit(){hideChoice();status('أبقينا تعديلك كما هو. النسخة المولّدة محفوظة، ويمكنك استخدامها لاحقًا من «نسخ مولّدة محفوظة».');return listGenerated();}
+function keepEdit(){hideChoice();status('أبقينا النسخة الحالية كما هي. نتيجة طلبك محفوظة، وتجدها في «نتائج محفوظة لم تُستخدم بعد».');return listGenerated();}
 async function useGenerated(jobId){
-  if(!jobId)throw new Error('اختر النسخة المولّدة من جديد.');
+  if(!jobId)throw new Error('اختر النتيجة المحفوظة من جديد.');
   if(!state?.head)throw new Error('افتح آخر نسخة أولًا.');
   const data=await api({action:'adopt_generated',job_id:jobId,expected_head:state.head,confirmed:true});
-  hideChoice();await refresh(data.revision_id);status(CHOICE_ADOPTED);await listGenerated();
+  hideChoice();await refresh(data.revision_id);status(data.job.error_message);await listGenerated();
 }
 async function listGenerated(){
   const host=$('cwGeneratedVersions');if(!host)return;
@@ -2438,8 +2437,8 @@ async function listGenerated(){
   const open=(Array.isArray(data?.versions)?data.versions:[]).filter(v=>typeof v?.job_id==='string'&&!v.adopted_revision_id);
   host.replaceChildren();host.hidden=!open.length;
   if(!open.length)return;
-  el('p','نسخ مولّدة محفوظة لم تُعتمد بعد. استخدام إحداها يحفظها كنسخة جديدة دون توليد جديد، ويبقى تعديلك في السجل.',host,'cw-muted');
-  for(const v of open){const b=el('button','استخدام النسخة المولّدة المحفوظة',host);b.type='button';b.dataset.mutate='';b.addEventListener('click',()=>run(()=>useGenerated(v.job_id)));}
+  el('p','نتائج محفوظة لم تُستخدم بعد. استخدام إحداها يحفظها كنسخة جديدة دون طلب جديد للذكاء الاصطناعي، وتبقى النسخة الحالية في السجل.',host,'cw-muted');
+  for(const v of open){const b=el('button','استخدام النتيجة المحفوظة',host);b.type='button';b.dataset.mutate='';b.addEventListener('click',()=>run(()=>useGenerated(v.job_id)));}
 }
 async function poll(){if(!pendingJob)return;try{await handleJob((await api({action:'job',job_id:pendingJob})).job);}catch(e){progressPhase('UNKNOWN');if(e.code==='REVISION_NOT_FOUND')$('cwDismissJob').hidden=false;throw e;}}
 // Live 2026-11-29: the owner left Safari for a moment, online, and came back to
@@ -2692,7 +2691,7 @@ function mount(){
   <div class="cw-statusbar"><div id="cwStatus" class="cw-status" role="status" aria-live="polite"></div><div class="cw-status-actions"><button id="cwRetryOpen" type="button" hidden>أعد فتح المشروع</button><button id="cwRecoverJob" type="button" hidden>متابعة المهمة</button><button id="cwDismissJob" type="button" hidden>إنهاء المتابعة والسماح بطلب جديد</button><button id="cwReload" type="button" class="cw-quiet" title="تحديث المشروع" aria-label="تحديث المشروع"><span aria-hidden="true">↻</span> تحديث</button></div></div>
   <section id="cwLastFailure" class="cw-card cw-last-failure" role="group" aria-labelledby="cwLastFailureTitle" hidden><h2 id="cwLastFailureTitle"></h2><p id="cwLastFailureReason"></p><p id="cwLastFailureKept"></p><p id="cwLastFailureNext" class="cw-last-failure-next"></p><div id="cwLastFailureFiles" hidden></div><div class="cw-actions"><button id="cwLastFailureAdopt" type="button" class="cw-primary" hidden>اعتمد المقاس المقترح</button><button id="cwLastFailureRetry" type="button" class="cw-primary">العودة إلى الوصف</button><button id="cwLastFailureBrief" type="button" hidden>ضع وصف المحاولة في خانة الوصف</button></div></section>
   <div id="cwToast" class="cw-toast" hidden><p id="cwToastText"></p><button id="cwToastClose" type="button" aria-label="إغلاق التنبيه" title="إغلاق"><span aria-hidden="true">×</span></button></div>
-  <section id="cwChoice" class="cw-card" role="group" aria-labelledby="cwChoiceTitle" hidden><h2 id="cwChoiceTitle">أي نسخة تريد اعتمادها؟</h2><p class="cw-muted">تعديلك هو النسخة الحالية. النسخة المولّدة محفوظة منفصلة ولن يُحسب توليدها مرة ثانية. ما لا تختاره يبقى محفوظًا.</p><div class="cw-actions"><button id="cwKeepEdit" type="button">الإبقاء على تعديلي</button><button id="cwUseGenerated" type="button" class="cw-primary">استخدام النسخة المولّدة</button></div></section>
+  <section id="cwChoice" class="cw-card" role="group" aria-labelledby="cwChoiceTitle" hidden><h2 id="cwChoiceTitle">أي نسخة تريد اعتمادها؟</h2><p class="cw-muted">النسخة الأحدث هي الحالية الآن. نتيجة طلبك بُنيت على النسخة التي قبلها، فليس فيها ما حُفظ بعدها. ما لا تختاره يبقى محفوظًا، ولن يُحسب طلب جديد.</p><div class="cw-actions"><button id="cwKeepEdit" type="button">الإبقاء على النسخة الحالية</button><button id="cwUseGenerated" type="button" class="cw-primary">استخدام نتيجة طلبي</button></div></section>
   <div id="cwGeneratedVersions" class="cw-card" hidden></div>
   <section id="cwJobProgress" class="cw-card cw-job-progress" aria-label="متابعة إعداد المخطط" hidden><strong id="cwJobPhase" role="status" aria-live="polite"></strong><p id="cwJobStep" class="cw-job-step" aria-live="polite" hidden></p><progress id="cwJobActivity" aria-label="جارٍ تنفيذ المهمة"></progress><output id="cwJobElapsed" aria-live="off"></output><p id="cwJobHeartbeat" class="cw-muted" aria-live="off"></p><p class="cw-muted">يمكنك إغلاق الصفحة والعودة؛ نتابع المهمة نفسها ويظهر المخطط عند اكتماله.</p></section>
   <section data-step-panel="1"><form id="cwBriefForm" class="cw-card cw-form" novalidate><h2>صف مشروعك</h2><label for="cwType">نوع المبنى</label><select id="cwType"><option value="residential">سكني / عمارة / فيلا</option><option value="warehouse">مستودع / صناعي</option></select><label for="cwBrief">الوصف</label><textarea id="cwBrief" rows="6" maxlength="58000" placeholder="مثال: فيلا من دورين على أرض 20 × 30 م، أربع غرف نوم ومجلس قريب من المدخل…"></textarea><div class="cw-fields"><div><label for="cwWidth">عرض الأرض (م)</label><input id="cwWidth" type="text" inputmode="decimal" autocomplete="off" placeholder="غير محدد"></div><div><label for="cwDepth">عمق الأرض (م)</label><input id="cwDepth" type="text" inputmode="decimal" autocomplete="off" placeholder="غير محدد"></div><div><label for="cwLevels">عدد الأدوار</label><input id="cwLevels" type="text" inputmode="numeric" autocomplete="off" placeholder="غير محدد"></div></div><details id="cwBriefMore" class="cw-more"><summary>تفاصيل إضافية (اختياري)</summary><div id="cwBriefMoreBody"><h3>متطلبات تريد التحقق منها</h3><p class="cw-muted">أعداد أو مساحات أو مقاسات غرف صافية (العرض × العمق). اكتب بقية القيود في الوصف.</p><div class="cw-table-wrap"><table class="cw-req-table"><thead><tr><th>المتطلب</th><th>الاستخدام</th><th>القيمة</th><th></th></tr></thead><tbody id="cwRequirements"></tbody></table></div><button id="cwAddRequirement" type="button">+ إضافة متطلب</button></div></details><label class="cw-check"><input id="cwConfirmed" type="checkbox">راجعت الوصف والأرقام، وأؤكد استخدامها في التصميم.</label><button type="submit" class="cw-primary cw-next">التالي: اختيار التصميم <span aria-hidden="true">←</span></button></form></section>
