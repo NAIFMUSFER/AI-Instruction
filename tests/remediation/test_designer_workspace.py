@@ -363,9 +363,9 @@ class Normalise(unittest.TestCase):
         D.normalise_building(building)                  # ids, as at import; nothing more to complete
         admitted_by_the_handoff(building)
         self.assertEqual({k: v for k, v in counts["filled"].items() if v},
-                         {"objects": 3, "furniture": 4, "points": 1, "racks": 1, "lanes": 3, "stations": 2, "docks": 2})
+                         {"objects": 3, "furniture": 4, "points": 1, "racks": 2, "lanes": 3, "stations": 2, "docks": 2})
         self.assertEqual({k: v for k, v in counts["removed"].items() if v},
-                         {"objects": 3, "points": 2, "racks": 2, "lanes": 1, "stations": 1, "docks": 1})
+                         {"objects": 3, "points": 2, "racks": 1, "lanes": 1, "stations": 1, "docks": 1})
         tv, rug, sofa = hall["objects"]
         self.assertEqual({k: tv[k] for k in ("y", "count", "dir", "pitch", "height")},
                          {"y": 0, "count": 1, "dir": "x", "pitch": 1.3, "height": 1.35})
@@ -383,23 +383,26 @@ class Normalise(unittest.TestCase):
                          "a known kind takes the 3D library's size for what is missing; a stated size is kept")
         self.assertEqual([(p["type"], p.get("height")) for p in hall["points"]],
                          [("outlet", 0.4), ("switch", 1.0), ("light", None)], "a stated height is kept")
-        [rack] = hall["racks"]
+        rack, crowded = hall["racks"]
+        self.assertEqual({k: crowded[k] for k in ("rows", "depth", "aisle")}, {"rows": 2, "depth": 2.4, "aisle": 3.4},
+                         "six rows do not stand in 9 m: four do, back to back, and it is said")
         self.assertEqual({k: rack[k] for k in ("dir", "depth", "bay", "aisle", "levels", "rows")},
                          {"dir": "x", "depth": 1.1, "bay": 2.7, "aisle": 7.8, "levels": 4, "rows": 2}, "two rows, one at each side of its 10 m")
         conveyor, forklift, walkway = hall["lanes"]
         self.assertEqual((conveyor["dir"], conveyor["h"], forklift["dir"]), ("z", 0.85, "x"), "a lane runs along its length")
-        self.assertEqual((walkway["kind"], walkway["name"]), ("pedestrian", "walkway"), "its kind from its word")
+        self.assertEqual((walkway["kind"], walkway["name"]), ("pedestrian", "ممر مشاة"), "its kind from its word")
         self.assertEqual({k: hall["stations"][0][k] for k in ("count", "dir", "pitch")}, {"count": 1, "dir": "x", "pitch": 2.6})
         self.assertEqual(hall["stations"][1]["h"], 0.9, "the 3D's own height for a pack station")
         self.assertEqual([(d["width"], d["height"], d["count"], d["pitch"]) for d in hall["docks"]],
                          [(3.0, 3.0, 1, 4.0), (4.5, 3.0, 3, 4.5)])
         notes = building["meta"]["assumptions"]
-        self.assertEqual(len(notes), 10, notes)
+        self.assertEqual(len(notes), 11, notes)
+        self.assertIn("عدد صفوف الرفوف المذكور في «hall» لا يسعه عرضها المرسوم", " ".join(notes))
         self.assertIn("لم يحدّد المصمم ارتفاع عنصر واحد من العناصر التي لا يعرف المجسّم نوعها، فرُسمت كتلًا محايدة بمساحتها المرسومة "
                       "وبارتفاع افتراضي لفئتها: المعدات والمضخات 1.2 م (1).", notes)
         self.assertEqual(notes[-1], "لم يحدّد المصمم موضع بعض العناصر أو أبعادها، أو لم تكن قيمها صالحة للمجسّم، "
                                     "فأُزيلت من هذه النسخة: عناصر الفراغات 3، نقاط الكهرباء والإنارة 2، "
-                                    "الرفوف 2، الممرات 1، محطات العمل 1.")
+                                    "الرفوف 1، الممرات 1، محطات العمل 1.")
         # Review 2026-12-01 #3: a loading door is never one count in that list. It is named
         # first, and the plan records it so the review blocks until the door is drawn.
         self.assertEqual(notes[0], "تنبيه: أبواب التحميل رصيف في التصميم المسلَّم بلا جدار يمكن تحديده (لا ضلع ولا "
