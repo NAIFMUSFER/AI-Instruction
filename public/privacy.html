@@ -22,14 +22,27 @@
   <h1>الخصوصية واستخدام البيانات</h1>
   <p class="sub"><span lang="en" dir="ltr">ACS Cube</span> · استوديو البناء — هذه الصفحة تصف ما يحدث لبياناتك فعلًا،
      بلا وعود لا نملك إثباتها.</p>
-  <p class="sub">آخر تحديث: <time datetime="2026-12-23">23 ديسمبر 2026</time><br>
-     <span lang="en" dir="ltr">Last updated 23 December 2026</span></p>
+  <p class="sub">آخر تحديث: <time datetime="2026-12-25">25 ديسمبر 2026</time><br>
+     <span lang="en" dir="ltr">Last updated 25 December 2026</span></p>
 </header>
 
 <main>
 <section class="card">
   <h2>1 · ما يُرسل إلى مزوّد الذكاء الاصطناعي</h2>
-  <p>يستخدم الموقع OpenAI افتراضيًا لقراءة الأوصاف وتصميم المباني منها والتعديلات النصية. نطلب تعطيل حفظ الاستجابة عبر واجهة البرمجة، وتبقى سياسات احتفاظ المزوّد سارية. عند تعذّر بدء الطلب يُستخدم Anthropic احتياطيًا. يُعالج Anthropic المخططات المرفوعة مباشرة.</p>
+  <p>تعمل ACS مع شركتين للذكاء الاصطناعي: <strong>OpenAI</strong> و<strong>Anthropic</strong>. قد يصل وصفك
+     إلى أيٍّ منهما. والشركة التي نرسل إليها أولًا تتبع ما تطلبه ونوع المبنى:</p>
+  <ul>
+    <li><strong>إلى OpenAI أولًا:</strong> قراءة وصفك، والتوليد السريع، والتعديل بالكتابة، والتصميم الكامل من الوصف
+        للفيلا ولكل نوع مبنى لا يذكره السطر التالي.</li>
+    <li><strong>إلى Anthropic أولًا:</strong> المخطط الذي ترفعه، سواء طلبت قراءته أو تصميمًا كاملًا منه، والتصميم
+        الكامل من الوصف لهذه الأنواع: عمارة سكنية، فندق، منتجع، مبنى مكاتب، مستودع، مستودع تبريد، منشأة لوجستية،
+        مصنع، منشأة صناعية.</li>
+    <li>إن لم تستطع الشركة الأولى أن تبدأ طلبًا مكتوبًا أرسلناه إلى الأخرى.</li>
+    <li>بعد أن يكتمل التصميم الكامل من الوصف قد نرسل وصفك والتصميم مرة أخرى إلى الشركة التي صمّمته، لتقارن
+        بينهما وتصحّح ما نقص.</li>
+    <li>نطلب من OpenAI ألا تحفظ ردّها عندها، ولا نرسل إلى Anthropic طلبًا مثله. وتبقى سياسة كل شركة في الاحتفاظ
+        بما يصلها سارية.</li>
+  </ul>
   <p>هذه المنصّة تحوّل وصفاً بلغة طبيعية إلى نموذج مبنى. لإتمام ذلك يُرسل ما يلي
      إلى <strong>مزوّد الذكاء الاصطناعي الذي تختاره ACS</strong> لقراءة الوصف وتصميم المبنى:</p>
   <ul>
@@ -74,7 +87,7 @@
   <p>ما يخرج من متصفّحك إلى المزوّد لا يمكن استرجاعه من هنا، إلا ملفات المخطط التي
      يرسلها «التصميم الكامل» إلى Anthropic (القسم 3): تحذفها المنصّة من Anthropic بعد
      انتهاء التصميم. أما جلسة التصميم نفسها (وصفك وما يكتبه المصمم من ملفات) فتبقى عند
-     Anthropic عند استخدامه. هذا الحدّ تقني لا تحذيري: لما عدا تلك الملفات لا تملك المنصّة مسار حذف
+     Anthropic، وتُفتح جلسة كهذه عند التصميم من مخطط مرفوع، أو حين لا يبدأ تصميم وصفك بطلب واحد. هذا الحدّ تقني لا تحذيري: لما عدا تلك الملفات لا تملك المنصّة مسار حذف
      داخل نظام المزوّد.</p>
 </section>
 
@@ -124,11 +137,11 @@
   <p>إذا تعذّرت قراءة ردّ الذكاء الاصطناعي، يمكن تشغيل خيار لفحص الخطأ يحفظ ذلك الردّ
      على الخادم. هذا الخيار <strong>مطفأ</strong> ما لم يُشغَّل عمدًا؛ وعند تشغيله
      يُحفظ عدد محدود من الملفّات في مجلّد محميّ على الخادم، وتُحذف الأقدم أولًا.</p>
-  <h3>خطوات الاستخدام المجهولة</h3>
+  <h3>خطوات الاستخدام</h3>
   <p>لتحسين المنتج تسجّل ACS في قاعدة بياناتها الخاصة، لا عند أي طرف ثالث، خطوات
-     استخدام مجهولة: زيارة الصفحة، وبدء الوصف، ورؤية المعاينة، ورسم المخطط، والحفظ، والإخفاق برمزه
+     الاستخدام: زيارة الصفحة، وبدء الوصف، ورؤية المعاينة، ورسم المخطط، والحفظ، والإخفاق برمزه
      فقط. لا يُحفظ معها نصّ وصفك ولا اسم مشروعك ولا ملفّاتك ولا عنوان IP، بل معرّف
-     عشوائي يحفظه متصفّحك 30 يومًا، ومعه في مساحة التصميم المتصلة حسابك ومعرّف
+     عشوائي يحفظه متصفّحك 30 يومًا. وهي للزائر بلا حساب مجهولة، أما بعد دخولك فيُحفظ معها حسابك ومعرّف
      مشروعك. تُحذف هذه الخطوات بعد 180 يومًا، ولا يُسجَّل شيء منها إذا أرسل متصفّحك
      إشارة «عدم التتبّع» (Do Not Track) أو «التحكّم العالمي بالخصوصية» (Global Privacy Control).</p>
 </section>
@@ -169,7 +182,20 @@
      The Arabic text above is the primary version; this is a faithful summary.</p>
 
   <h3>What is sent to the AI provider</h3>
-  <p>OpenAI is the default for text briefs, designs from text and text edits. We request that responses not be stored. Provider retention policies still apply. Anthropic handles uploaded drawings and acts as a backup when a text request cannot start.</p>
+  <p>ACS works with two AI companies, <strong>OpenAI</strong> and <strong>Anthropic</strong>. Your description may
+     reach either of them. Which one is asked first depends on the request and on the kind of building:</p>
+  <ul>
+    <li><strong>OpenAI first:</strong> reading your description, quick generation, written edits, and a full design
+        from a description of a villa or of any kind of building the next line does not name.</li>
+    <li><strong>Anthropic first:</strong> a drawing you upload, whether you ask for a reading or for a full design
+        from it, and a full design from a description of an apartment building, a hotel, a resort, an office building,
+        a warehouse, a cold store, a logistics facility, a factory or an industrial facility.</li>
+    <li>When the first company cannot start a written request, we send it to the other one.</li>
+    <li>After a full design from a description is complete, we may send your description and the design once more
+        to the company that designed it, to compare the two and correct what is missing.</li>
+    <li>We ask OpenAI not to store its response; we send Anthropic no such request. Each company’s own
+        retention policy still applies.</li>
+  </ul>
   <p>Your description text, any edit notes, any plan images or PDF files you upload,
      and — when you request an edit — the current building model. Nothing is sent
      until you press a button that asks for it: generate, “صمّم المشروع بالكامل” (design
@@ -205,8 +231,9 @@
      client material, or personal data about other people that you are not
      authorised to share. Once content reaches the provider, this platform has no
      path to recall or delete it, with one exception: the drawing files the full designer sends
-     to Anthropic (below) are deleted from Anthropic by this platform once the design ends. When Anthropic is used, the
-     design session itself (your description and the files the designer writes) stays at Anthropic.</p>
+     to Anthropic (below) are deleted from Anthropic by this platform once the design ends. The design
+     session itself (your description and the files the designer writes) stays at Anthropic; such a session is opened
+     for a design from an uploaded drawing, or when a design of your description cannot start as one request.</p>
 
   <h3>Where project data lives</h3>
   <ul>
@@ -244,11 +271,11 @@
      cannot be read, an option to examine the error can keep that reply on the server;
      it is <strong>off</strong> unless deliberately switched on, and then keeps
      only a small set of files in a protected folder, oldest deleted first.</p>
-  <p>Anonymous usage steps: to improve the product, ACS records in its own database,
+  <p>Usage steps: to improve the product, ACS records in its own database,
      with no third party, the steps page visit, start of a brief, preview, drawing, save and failure
      (its code only). No brief text, project name, file or IP address is kept with them,
-     only a random id your browser keeps for 30 days and, in the connected workspace,
-     your account and project id. They are deleted after 180 days, and nothing is
+     only a random id your browser keeps for 30 days. They are anonymous for a visitor
+     without an account; once you sign in, your account and project id are kept with them. They are deleted after 180 days, and nothing is
      recorded when your browser sends Do Not Track or Global Privacy Control.</p>
 
   <h3>Retention at the provider</h3>
