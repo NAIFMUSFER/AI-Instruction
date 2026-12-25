@@ -396,7 +396,7 @@ await check('a saved program and a cloud program are restored; dismissing sends 
   // The street toggles and widths a side since 2026-12-08 (cwPlotStreet2/cwPlotStreetWidth before).
   assert.deepEqual(['N', 'E', 'S', 'W'].map(s => $('cwPlotStreet' + s).checked), [false, true, true, false], 'both streets of the version');
   assert.deepEqual(['cwStreet', 'cwPlotFront', 'cwPlotStreetWidthS', 'cwPlotSetbackW', 'cwPlotSetbackN', 'cwPlotParking', 'cwPlotParkingCount', 'cwUnits'].map(id => $(id).value),
-    ['S', 'S', '20', '2', '5.5', 'front_setback', '6', '1'], 'the plot input as sent, over the card; the card fills what it left empty');
+    ['S', 'S', '20', '2', '5.5', 'auto', '6', '1'], 'the plot input as sent, over the card; the card fills what it left empty');
   storage.delete('draft:program'); reset();
   reader.fill({head: 'plan_2', brief: 'عمارة\nالمدينة: جدة؛ جهة الشارع: شمال.', brief_program: null,
     requirements: [{metric: 'unit_count_per_level', expected: 2}, {metric: 'room_count_per_unit', role: 'bedroom', expected: 3}],
@@ -411,6 +411,25 @@ await check('a saved program and a cloud program are restored; dismissing sends 
   assert.deepEqual(['N', 'E', 'S', 'W'].map(s => $('cwPlotStreetWidth' + s).value), ['12', '30', '', '']);
   assert.deepEqual([$('cwStreet').value, $('cwPlotFront').value], ['E', 'E'], 'the first street is the entrance');
   assert.equal(card.hidden, true);
+});
+
+// page_ui1#4 (audit 25 Dec 2026): a card that came with a saved version was never out of date.
+await check('a card from a saved version is out of date once its description is rewritten, and only then', async () => {
+  const form = '\n\nنوع المشروع: سكني / عمارة / فيلا\nعرض الموقع: 20\nالمدينة: جدة؛ جهة الشارع: شمال.';
+  const version = {head: 'plan_9', brief: BRIEF + form, requirements: [], brief_program: PROGRAM, plot_input: null};
+  storage.delete('draft:program'); reset();
+  for (const [id, v] of [['cwWidth', '20'], ['cwDepth', '25'], ['cwLevels', '3'], ['cwBldWidth', '13'], ['cwBldDepth', '16']]) $(id).value = v;
+  $('cwBrief').value = BRIEF; reader.fill(version);
+  assert.ok(reader.command().program, 'the version as it was saved goes on');
+  $('cwBrief').value = '  ' + BRIEF.replace(/ /g, '  ') + '\n'; assert.ok(reader.command().program, 'spacing is no change');
+  $('cwBrief').value = 'فيلا بدون مسبح، ومجلس 6 × 7 م'; $('cwBrief').dispatchEvent(new globalThis.Event('input'));
+  assert.match(card.querySelector('.cw-program-warning').textContent, /تغيّر وصفك/);
+  assert.throws(() => reader.command(), /قراءة ذكية بالذكاء الاصطناعي.*إلغاء البطاقة/, 'and the refusal names the two buttons');
+  // stored by an earlier page without its words: the version gives them back
+  storage.set('draft:program', JSON.stringify({program: PROGRAM, confirmed: true, key: JSON.stringify([20, 25, 3, 13, 16]), source: 'cloud', brief: null}));
+  reader.fill(version);
+  assert.throws(() => reader.command(), /إلغاء البطاقة/);
+  storage.delete('draft:program'); reset(); $('cwBrief').value = BRIEF; reader.fill(null);
 });
 
 // Review 95: «الدوبلكس» on the ground and first floors and «الشقة العلوية» above are two

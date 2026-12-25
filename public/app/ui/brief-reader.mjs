@@ -6,6 +6,9 @@
 import {SCHEMA,SIDE_AR,POSITION_AR,ROLE_AR,OUTDOOR_AR,STAIR_AR,OUTPUT_AR,OUTPUT_READY,programChecks,programTextChecks,villaAllocation,checkProgram,programFields,levelSummary,dwellingLabel,programKey,clone} from '../core/brief-reader.mjs';
 import {normalizeNumberText} from '../core/brief-program.mjs';
 import {flatHomes} from '../core/floor-program.mjs';
+import {AUTO_PLACEMENT} from '../core/plot-rules.mjs';
+import {readGuests,villaFields} from '../core/residential-program.mjs';
+import {PLAN_BRIEF,ownerText} from './brief-review.mjs';
 
 const POLL_MS = 3000;
 // Review 95: the words that say one dwelling spans floors (a duplex), as the reader's instructions list them.
@@ -44,8 +47,10 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
   let program = null, confirmed = false, confirmedKey = null, source = null, readBrief = null, jobId = null, startedAt = 0, timer = null, ticker = null;
   // Review 37: the brief the running read was sent; its card belongs to that text, not to the text when it returns.
   let sentBrief = null, epoch = 0, asking = false;
-  const stale = () => readBrief && readBrief !== value('cwBrief').trim();
-  const changed = 'تغيّر الوصف. راجع النص الحالي قبل أي قراءة أو تصميم جديد.';
+  // The words themselves, whatever their spacing.
+  const words = text => String(text ?? '').replace(/\s+/g, ' ').trim();
+  const stale = () => !!readBrief && words(readBrief) !== words(value('cwBrief'));
+  const changed = 'تغيّر وصفك بعد بطاقة «فهمنا من وصفك»، فلن تُرسل مع الوصف الجديد. اضغط «قراءة ذكية بالذكاء الاصطناعي» لنقرأه من جديد، أو «إلغاء البطاقة» لتتابع بدونها.';
   const value = id => $(id)?.value ?? '';
   const number = text => {const t = normalizeNumberText(text); return t === '' ? null : Number(t);};
   const save = () => {if (program) store.set(storageKey(), {program, confirmed, key:confirmedKey, source, brief:readBrief});};
@@ -308,8 +313,7 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
     el('h3', 'فهمنا من وصفك:', head).id = 'cwProgramTitle';
     tag(head, confirmed ? (source === 'cloud' ? 'مؤكد ومحفوظ مع النسخة' : 'مؤكد') : 'راجعها قبل التأكيد');
     if (source === 'device' && !confirmed) el('p', 'قراءة محفوظة من جهاز آخر.', card, 'cw-muted');
-    if (readBrief && readBrief !== value('cwBrief').trim())
-      el('p', 'تغيّر وصفك بعد هذه القراءة. أعد القراءة الذكية إن أردت أن تعكس البطاقة التعديل.', card, 'cw-program-warning');
+    if (stale()) el('p', changed, card, 'cw-program-warning');
     renderSummary(card);
     checksBox = el('div', null, card, 'cw-program-checks'); checksBox.id = 'cwProgramChecks'; refreshChecks();
     const later = [...(program.cannot_do || []).map(c => c.message), ...program.other_requests.map(t => 'طلب يُرسل وصفًا: ' + t)];
@@ -369,6 +373,7 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
     if ((f.streets || []).length > 1) filled.push('الشوارع (' + f.streets.map(s => SIDE_AR[s]).join('، ') + ')');
     const setbacks = ['N', 'E', 'S', 'W'].filter(s => setField('cwPlotSetback' + s, f.setbacks[s]));
     if (setbacks.length) filled.push('الارتدادات (' + setbacks.map(s => SIDE_AR[s]).join('، ') + ')');
+    if (setField('cwPlotCoverage', f.coverage)) filled.push('نسبة البناء');
     if (f.parking.placement) setField('cwPlotParking', f.parking.placement, 'change');
     if (setField('cwPlotParkingCount', f.parking.count)) filled.push('عدد المواقف');
     const landing = $('cwPlotLanding');
@@ -449,7 +454,7 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
       'ابدأ القراءة', 'قراءة الوصف بالذكاء الاصطناعي؟'); }
     finally {if (epoch === revision) asking = false;}
     if (epoch !== revision || jobId) return;
-    if (brief !== value('cwBrief').trim() || value('cwType') !== 'residential') {say(changed,true);return;}
+    if (brief !== value('cwBrief').trim() || value('cwType') !== 'residential') {say('تغيّر الوصف قبل أن تبدأ القراءة، فلم نرسل شيئًا. راجعه ثم اضغط «قراءة ذكية بالذكاء الاصطناعي» من جديد.',true);return;}
     if (!approved) {say('لم تبدأ القراءة الذكية، ولم يُستخدم أي طلب للذكاء الاصطناعي.'); return;}
     jobId = crypto.randomUUID(); startedAt = Date.now(); sentBrief = brief; store.set(jobKey(), {jobId, startedAt, brief});
     reading(true); say('جارٍ إرسال الوصف…');
@@ -468,7 +473,7 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
   }
   smart.addEventListener('click', () => {start().catch(e => {reading(false); say(e.message, true);});});
   $('cwType').addEventListener('change', sync);
-  $('cwBrief').addEventListener('input', () => {if (program && !card.hidden && readBrief) {const warn = card.querySelector('.cw-program-warning'); if (!warn && readBrief !== value('cwBrief').trim()) render();}});
+  $('cwBrief').addEventListener('input', () => {if (program && !card.hidden && stale() !== !!card.querySelector('.cw-program-warning')) render();});
 
   // ── restore: this device, then the revision, then another device's read ──
   const hasLocal = () => localDraftKeys().some(key => {try {return localStorage.getItem(key) !== null;} catch (e) {return false;}});
@@ -479,21 +484,29 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
       f.streets = plot.streets || []; f.street = f.streets[0];
       f.setbacks = plot.setbacks_m || {}; f.streetWidth = plot.street_width_m;
       f.streetWidths = {...plot.street_widths_m, ...(f.street && plot.street_width_m != null ? {[f.street]:plot.street_width_m} : {})};
-      f.parking = {placement:plot.parking?.placement, count:plot.parking?.count}; f.landing = plot.landing_entries === true;
+      // «تلقائي» is sent as the front setback, and comes out as it again on the same land.
+      const place = plot.parking?.placement;
+      f.parking = {placement:place === 'front_setback' ? AUTO_PLACEMENT : place, count:plot.parking?.count}; f.landing = plot.landing_entries === true;
+      if (Number.isFinite(plot.max_coverage)) f.coverage = Math.round(plot.max_coverage * 100);
     }
     return f;
   }
-  function restoreRevision(data) {
-    // Older revisions carry no program: their plot inputs and flat counts still come back.
-    const f = plotFields(data);
+  // What a version states of step 01's boxes, for a browser that never held them (field_links#3): the
+  // plot block it was made with, its flat counts, and the quick generator's own lines for the villa,
+  // the guests' majlis and the city. What it does not state stays blank: nothing is added for him.
+  function versionFields(data) {
+    const f = plotFields(data), brief = String(data?.brief || '');
     const req = metric => (data?.requirements || []).find(r => r?.metric === metric && !r.role)?.expected;
     const perUnit = role => (data?.requirements || []).find(r => r?.metric === 'room_count_per_unit' && r.role === role)?.expected;
     if (req('unit_count_per_level') != null) f.units = {units:req('unit_count_per_level'), scope:'per_level'};
     else if (req('unit_count') != null) f.units = {units:req('unit_count'), scope:'total'};
     f.bedrooms = perUnit('bedroom'); f.bathrooms = perUnit('bathroom');
-    const city = /\nالمدينة: ([^؛\n]{1,60})؛ جهة الشارع:/.exec(data?.brief || '')?.[1];
+    f.villa = villaFields(brief, data?.requirements);
+    const chosen = /\nتصور الفيلا المختار: ([^\n]*)/.exec(brief)?.[1], flats = /\nالخيار المختار: [^\n]* و([0-9]+) مجلس مستقل/.exec(brief)?.[1];
+    f.guests = chosen ? readGuests(chosen) : Number(flats) > 0 ? 'separate' : '';
+    const city = /\nالمدينة: ([^؛\n]{1,60})؛ جهة الشارع:/.exec(brief)?.[1];
     if (city && city !== 'غير محددة') f.city = city;
-    fillFields(f, {requirements:false});
+    return f;
   }
   async function latestRead() {
     let data;
@@ -513,16 +526,19 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
       epoch++; asking = false;
       clearTimeout(timer); reading(false); jobId = null; sentBrief = null; program = null; confirmed = false; confirmedKey = null; source = null; readBrief = null; say('');
       const local = hasLocal(), saved = store.get(storageKey());
+      // The words a version's card was read from: a later description is not them (page_ui1#4).
+      const own = data?.brief ? ownerText(data.brief) : null, from = own?.trim() === PLAN_BRIEF ? null : own;
       if (saved?.program?.schema === SCHEMA) {
         ({program, confirmed, key:confirmedKey, source, brief:readBrief} = saved); confirmed = !!confirmed;
+        if (source === 'cloud' && readBrief == null) readBrief = from;   // kept by an earlier page without them
       } else if (data?.brief_program?.schema === SCHEMA) {
-        program = clone(data.brief_program); confirmed = true; confirmedKey = programKey(program); source = 'cloud'; readBrief = null;
+        program = clone(data.brief_program); confirmed = true; confirmedKey = programKey(program); source = 'cloud'; readBrief = from;
         // Final audit FA-5: in a new browser the card came back but the plot block the owner
         // confirmed (street width 20, a second street, 6 stalls) read empty: the card holds
         // what was read, the version's plot input what was sent. The sent values win.
-        if (!local) {fillFields(programFields(program), {requirements:false}); fillFields(plotFields(data), {requirements:false});}
+        if (!local) {fillFields(programFields(program), {requirements:false}); fillFields({...versionFields(data), units:null, bedrooms:null, bathrooms:null}, {requirements:false});}   // the flats are the card's
         save();
-      } else if (data && !local && value('cwType') === 'residential') restoreRevision(data);
+      } else if (data && !local && value('cwType') === 'residential') fillFields(versionFields(data), {requirements:false});   // no card: its boxes still come back
       render();
       const pending = store.get(jobKey());
       if (typeof pending?.jobId === 'string' && pending.jobId) {

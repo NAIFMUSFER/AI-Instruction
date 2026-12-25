@@ -54,7 +54,7 @@ async function member({port,args=['--designer'],env={}},body){
   K.says=(page,text,timeout=60000)=>page.waitForFunction(t=>document.querySelector('#cwStatus')?.textContent.includes(t),text,{timeout});
   K.status=page=>page.evaluate(()=>document.querySelector('#cwStatus')?.textContent||'');
   K.idle=page=>page.waitForFunction(()=>document.querySelector('#designWorkspace').getAttribute('aria-busy')!=='true',null,{timeout:60000});
-  K.signIn=async page=>{await page.goto(ORIGIN+'/?signin=1');await page.locator('#acsAuthEmailToggle').click();await page.locator('#lgEmail').fill('fixture@example.test');await page.locator('#lgPassword').fill('fixture-password');await page.locator('#lgGo').click();await K.says(page,'مشروعك جاهز');};
+  K.signIn=async(page,says='مشروعك جاهز')=>{await page.goto(ORIGIN+'/?signin=1');await page.locator('#acsAuthEmailToggle').click();await page.locator('#lgEmail').fill('fixture@example.test');await page.locator('#lgPassword').fill('fixture-password');await page.locator('#lgGo').click();await K.says(page,says);};
   K.project=async(page,name)=>{
    await page.evaluate(()=>{document.querySelector('#cwNewProject').closest('details')?.setAttribute('open','');});
    await page.locator('#cwNewProject').click();await page.locator('#cwProjectName').fill(name);
@@ -88,7 +88,7 @@ async function cases(suite,port,list){
  for(const [name,title,body,options] of list){
   if(only.length&&!only.includes(name))continue;
   try{await member({port:port+n,...options},body);console.log('PASS: '+title);}
-  catch(e){failed++;console.log('FAIL: '+title+'\n  '+String(e.stack||e).slice(0,2600));}
+  catch(e){failed++;console.log('FAIL: '+title+'\n  '+String(e.stack||e).replace(/\x1b\[\d+m/g,'').slice(0,2600)+(String(e.stack).includes('[page]')?'':'\n  '+String(e.message).split('\n').filter(l=>/^\[(?:page|backend)\]/.test(l)).join('\n  ').slice(0,1800)));}
   n++;
  }
  console.log(suite+': '+(n-failed)+' of '+n+' passed');

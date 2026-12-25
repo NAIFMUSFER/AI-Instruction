@@ -211,6 +211,28 @@ async function theLandsBoxesAreComparedWithTheWords(K){
  assert.equal(await page.locator('#cwPlotCoverage').isVisible(),true,'the page is back at the box it names');
  assert.deepEqual(context.errors,[]);
 }
+// Every box of step 1 a villa uses, away from its blank value, saved and read back in a browser that never held it.
+const VILLA_BOXES={cwWidth:'24',cwDepth:'32',cwLevels:'2',cwBldWidth:'12',cwBldDepth:'16',cwVillaBedrooms:'5',cwVillaMaster:'all',cwVillaBathrooms:'9',cwVillaMaid:'yes',cwVillaDriver:'yes',cwGuests:'separate',cwCity:'أبها',
+ cwPlotStreetW:true,cwPlotStreetWidthW:'25',cwPlotStreetN:true,cwPlotStreetWidthN:'15',cwPlotFront:'W',cwPlotSetbackN:'2.5',cwPlotSetbackE:'4',cwPlotSetbackS:'2.5',cwPlotSetbackW:'6',cwPlotCoverage:'45',cwPlotParkingCount:'3'};
+async function theBoxesComeBackOnAnotherDevice(K){
+ const first=await K.device({studio:false}),page=await first.newPage();
+ await K.signIn(page);await K.project(page,'فيلا على جهازين');
+ await page.locator('#cwBrief').fill('فيلا سكنية، مجلس رجال قرب المدخل وصالة ومطبخ.');
+ await page.locator('#cwQuickToggle').click();
+ for(const [id,value] of Object.entries(VILLA_BOXES))await type(page,{[id]:value});
+ const typed=await boxes(page);
+ for(const [id,value] of Object.entries(VILLA_BOXES))assert.equal(typed[id],value,id+' is typed');
+ await page.locator('#cwConfirmed').check();await page.locator('#cwBriefForm button[type=submit]').click();
+ await page.locator('[data-step-panel="2"] [data-option]:not([disabled])').first().click();
+ await page.locator('#cwPaidConfirm').waitFor({state:'visible'});await page.locator('#cwConfirmGenerate').click();
+ await page.waitForFunction(()=>/حُفظت|مسودة/.test(document.querySelector('#cwStatus')?.textContent||''),null,{timeout:90000});await K.idle(page);
+ const second=await K.device({studio:false}),there=await second.newPage();
+ await K.signIn(there,'فتحنا مشروعك');await K.idle(there);
+ const back=await boxes(there);
+ // the uploaded drawing's boxes are filled when its list arrives, and hold nothing typed here
+ for(const id of Object.keys(typed))if(!['cwConfirmed'].includes(id)&&!/^cw(Read|Requirement|FloorSource)/.test(id))assert.equal(back[id],typed[id],id+' comes back');
+ assert.deepEqual([...first.errors,...second.errors],[]);
+}
 
 cases('MEMBER PAGE STATE BROWSER',9160,[
  ['question-studio','a design that ends while a question is open leaves the page usable, and the answer unsent is kept',K=>questionOpenWhenTheDesignEnds(K,true)],
@@ -221,6 +243,7 @@ cases('MEMBER PAGE STATE BROWSER',9160,[
  ['typed-boxes','what is typed in the boxes of step 1 goes with the full design, and is said before it starts',boxesTravelWithTheDesign],
  ['upload-boxes','beside an uploaded plan what the boxes hold is sent and said, and what gives way to the words is named',boxesTravelWithAnUploadedPlan],
  ['land-clash','a box of the land that contradicts the words is asked about before either way on starts',theLandsBoxesAreComparedWithTheWords],
+ ['second-device','every box of step 1 comes back with the version on another device',theBoxesComeBackOnAnotherDevice],
  ['ready-running','a ready design pressed during a run asks first, and the running design is linked back to',readyDesignDuringARun],
  ['question-session','a session that ends while a question is open leaves the sign-in usable',questionOpenWhenTheSessionEnds],
 ]);
