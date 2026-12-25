@@ -394,7 +394,8 @@ def _review_key(ws, revision_id):
 
 def _keep_review(report) -> bool:
     return isinstance(report, dict) and not any(
-        isinstance(i, dict) and i.get("code") == "VERIFICATION_UNAVAILABLE" for i in report.get("issues") or [])
+        isinstance(i, dict) and i.get("code") == "VERIFICATION_UNAVAILABLE"
+        for i in (report.get("issues") or []) + (report.get("advisories") or []))
 
 
 def cached_reviews(ws):

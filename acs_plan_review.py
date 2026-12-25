@@ -506,6 +506,14 @@ def _geometry(model: dict) -> tuple[list[dict], dict]:
     return issues, metrics
 
 
+def _unfinished(what: str, approved: bool = False) -> dict:
+    """The note of a check that could not finish: never read as a check that passed. It
+    blocks, and is only told on a version approved before."""
+    return {"code": "VERIFICATION_UNAVAILABLE", "severity": "advisory" if approved else "error",
+            "message": "لم يكتمل فحص " + what + " لهذا المخطط" + ("" if approved else "، فلا يُعتمد قبل اكتماله")
+            + ". حدّث الصفحة لإعادة المراجعة، وإن بقي ذلك فاطلب التعديل الأخير بصياغة أخرى."}
+
+
 def _pilotis_parking(model: dict) -> bool:
     """Only a server-stamped plot-rules block declares a pilotis parking floor."""
     meta = model.get("meta")
@@ -1296,6 +1304,7 @@ class PlanWorkspace:
         # are advisory there, and unproven paths stay NOT_VERIFIED, not FAIL.
         from acs_validate import transcribed
         transcription = transcribed(model)
+        approved = rev.id in self._approvals
         notes = []
         if self._verifier is not None and not geometry_issues:
             try:
@@ -1327,15 +1336,23 @@ class PlanWorkspace:
             except Exception:
                 notes = []
                 scopes["topology"] = scopes["vertical_circulation"] = "NOT_VERIFIED"
-                issues.append({"code": "VERIFICATION_UNAVAILABLE", "severity": "error"})
+                issues.append(_unfinished("الأبواب والممرات والأدراج"))
         # Floor no room covers, and what an edit broke against its parent revision
         # (an emptied gap, a warehouse vehicle door narrowed below the minimum):
         # live QA E-5/E-9 had both pass as topology PASS (acs_plan_integrity).
         if not geometry_issues:
             from acs_plan_integrity import review_findings
             parent = self._revisions.get(rev.parent_id) if rev.parent_id else None
-            integrity = review_findings(rev.model_json, parent.model_json if parent is not None else None)
-            ran.append("integrity")
+            try:
+                integrity = review_findings(rev.model_json, parent.model_json if parent is not None else None)
+                ran.append("integrity")
+            except Exception:
+                integrity, told = [], approved or bool(transcription)
+                missed = _unfinished("الفراغات المتروكة بين الغرف", told)
+                if told:
+                    notes = list(notes) + [missed]
+                else:
+                    issues.append(missed)
             if integrity and transcription:
                 # The owner's own drawing is read as drawn: shown, never blocking.
                 notes = list(notes) + [dict(item, severity="advisory") for item in integrity]
@@ -1473,7 +1490,6 @@ class PlanWorkspace:
         # walk to a personnel exit, their number for the floor's people, and a
         # plan with none block where acs_life_safety.RULES says so.
         warehouse_notes, warehouse_topics = [], set()
-        approved = rev.id in self._approvals
         if not geometry_issues:
             from warehouse_planning import check as warehouse_check
             warehouse_notes = warehouse_check(model, json.loads(rev.requirements_json), rev.brief,
@@ -1509,6 +1525,11 @@ class PlanWorkspace:
             except Exception:
                 typed = None
                 scopes["type_rules"] = "NOT_VERIFIED"
+                missed = _unfinished("قواعد نوع المبنى", approved)
+                if approved:
+                    advisories = advisories + [missed]
+                else:
+                    issues.append(missed)
             if typed is not None:
                 typed["blocking"] = [{k: v for k, v in i.items() if k != "ruled_out"} for i in typed["blocking"]
                                      if not i.get("ruled_out") or i["ruled_out"] not in ruled_blocked]

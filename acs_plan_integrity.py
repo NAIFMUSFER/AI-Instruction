@@ -647,11 +647,15 @@ def review_findings(model_json, parent_json=None):
     """Blocking integrity findings of one revision (JSON text in, fresh list out).
 
     Keyed by the exact canonical texts, so the ~20 reviews of one workspace view
-    grid each revision once."""
+    grid each revision once. A parent that cannot be measured takes only the comparison
+    with it away; a revision that cannot be measured itself raises, and the review says
+    the check did not finish (it used to come back as «nothing found»)."""
     try:
         return json.loads(_review(model_json, parent_json))
     except (ValueError, TypeError, KeyError, IndexError, AttributeError, RecursionError):
-        return []
+        if parent_json is None:
+            raise
+    return json.loads(_review(model_json, None))
 
 
 # ── the room-size editor ────────────────────────────────────────────────────
