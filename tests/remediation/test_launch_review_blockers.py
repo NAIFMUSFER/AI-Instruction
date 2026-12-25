@@ -226,6 +226,65 @@ class P1OneSidedDoors(unittest.TestCase):
         self.assertEqual(len(leaves(building)), len(leaves(unmirrored)), "twins add no door leaf")
 
 
+class FlatsReadThroughTheirDoorsAsDrawn(unittest.TestCase):
+    """Live 2026-12-25: a design of six flats could not be approved. Its rooms ended at
+    5.6 + 3.3 = 8.899999999999999 and the next began at 8.9, so the import left six doors on
+    their own room alone, and the review, which pairs them for every other building, did
+    not for flats: fifteen rooms «with no way in» whose doors are on the plan. Two
+    records of one door that do not meet stay a fault (test_workspace_recovery.py)."""
+
+    def flats(self):
+        def door(edge, offset, width=0.9, **more):
+            return dict({"id": "d1", "edge": edge, "offset": offset, "width": width, "height": 2.1}, **more)
+
+        def room(rid, role, rect, doors, unit=None):
+            made = {"id": rid, "name": rid, "role": role, "rect": rect, "doors": doors, "windows": [], "objects": []}
+            return dict(made, unit_id=unit) if unit else made
+        rooms = [room("lobby", "lobby", [4.6, 5.6, 2, 5], [door("N", 1, 1.2)])]
+        for unit, x, way in (("A", 0, "E"), ("B", 6.6, "W")):
+            rooms += [room(unit + "_living", "living", [x, 5.6, 4.6, 3.3], [door("S", 2)], unit),
+                      room(unit + "_hall", "entrance", [x, 8.9, 4.6, 1.7], [door(way, 0.85, 1)], unit),
+                      room(unit + "_bed", "bedroom", [x, 10.6, 4.6, 3.4], [door("N", 2)], unit)]
+        return {"meta": {"name": "flats", "type": "apartments"}, "wall_t": 0.2, "wall_h": 3, "floor_height": 3.2,
+                "site": {"w": 15, "d": 20, "streets": ["N"]}, "floors": {"level_0": {"rooms": rooms}},
+                "levels": [{"id": "L0", "name": "L0", "index": 0, "template": "level_0"}]}
+
+    def unreached(self, building):
+        return {i["room_ref"][1] for i in A.issues_as_drawn(building)}
+
+    def test_walls_one_bit_apart_do_not_cut_a_flat_from_its_doors(self):
+        self.assertNotEqual(5.6 + 3.3, 8.9)
+        building = D.normalise_building(self.flats())
+        self.assertEqual({i["room_ref"][1] for i in A.issues(building)}, {"A_living", "B_living"},
+                         "the import leaves these two doors on one side, for the 3D's single leaf")
+        kept = copy.deepcopy(building)
+        self.assertEqual(self.unreached(building), set())
+        self.assertEqual(building, kept, "the review changes a copy")
+        verdict = existing_geometry_verifier(building)
+        self.assertNotIn("RESIDENTIAL_ACCESS_DISCONNECTED", json.dumps(verdict, ensure_ascii=False, default=str))
+
+    def test_two_records_of_one_door_that_do_not_meet_are_still_told(self):
+        apart = self.flats()
+        rooms = {r["id"]: r for r in apart["floors"]["level_0"]["rooms"]}
+        rooms["A_hall"]["doors"].append({"id": "d2", "edge": "S", "offset": 3.4, "width": 0.9, "height": 2.1})
+        self.assertEqual(rooms["A_hall"]["rect"][1] + rooms["A_hall"]["rect"][3], rooms["A_bed"]["rect"][1])
+        self.assertIn("A_bed", self.unreached(apart), "the bedroom's door is 1.4 m from the hall's")
+
+    def test_a_room_with_no_door_and_a_flat_entered_through_another_are_still_told(self):
+        shut = D.normalise_building(self.flats())
+        rooms = {r["id"]: r for r in shut["floors"]["level_0"]["rooms"]}
+        rooms["A_living"]["doors"] = []
+        self.assertEqual(self.unreached(shut), {"A_living"})
+        through = self.flats()
+        rooms = {r["id"]: r for r in through["floors"]["level_0"]["rooms"]}
+        rooms["lobby"]["rect"], rooms["lobby"]["doors"] = [4.6, 5.6, 2, 3.3], [rooms["lobby"]["doors"][0]]
+        rooms["B_hall"]["rect"] = [4.6, 8.9, 6.6, 1.7]              # flat B's hall runs to flat A's
+        rooms["B_hall"]["doors"] = []
+        rooms["A_hall"]["doors"] = [{"id": "d1", "edge": "E", "offset": 0.85, "width": 1, "height": 2.1}]
+        self.assertTrue({"B_hall", "B_living", "B_bed"} <= self.unreached(D.normalise_building(through)),
+                        "a door into the next flat is no entrance to either")
+
+
 class P4ProposedSizes(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
