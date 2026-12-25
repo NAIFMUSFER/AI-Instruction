@@ -21,10 +21,12 @@ function request(operation) {
     operation.onerror = () => reject(operation.error);
   });
 }
-function describe(model) {
+// `own`: the visitor changed the example or wrote on it, so it is a project of his.
+function describeProject({model, own = false}) {
   const apartment = model?.meta?.acs_apartment?.source === 'synthetic_sample';
   const villa = model?.meta?.acs_sample?.source === 'synthetic_sample' && model.meta.acs_sample.kind === 'villa';
-  return {sample: apartment || villa, name: villa ? 'الفيلا التجريبية' : apartment ? 'العمارة التجريبية' : String(model?.meta?.name || 'مشروع محلي'), facts: facts(model)};
+  const example = villa ? 'الفيلا التجريبية' : apartment ? 'العمارة التجريبية' : '';
+  return {sample: Boolean(example) && !own, name: example ? example + (own ? ' بتعديلاتك' : '') : String(model?.meta?.name || 'مشروع محلي'), facts: facts(model)};
 }
 // Arabic number agreement: دور واحد، دوران، ٣ أدوار، ١١ دورًا.
 const count = (n, one, two, few, many) => n === 1 ? one : n === 2 ? two : n <= 10 ? `${n} ${few}` : `${n} ${many}`;
@@ -46,9 +48,9 @@ async function readProject(scope, persistence) {
     const pick = persistence.chooseRecovery(records);
     if (!pick.chosen) return {scope, empty: pick.code === 'NO_RECORDS', unreadable: pick.code !== 'NO_RECORDS'};
     const decoded = persistence.decode(pick.chosen);
-    const model = decoded?.ok ? decoded.project?.model : null;
-    if (!model) return {scope, unreadable: true};
-    return {scope, savedAt: pick.chosen.saved_at_ms, ...describe(model)};
+    const project = decoded?.ok ? decoded.project : null;
+    if (!project?.model) return {scope, unreadable: true};
+    return {scope, savedAt: pick.chosen.saved_at_ms, ...describeProject(project)};
   } catch { return {scope, unreadable: true}; }
   finally { try { db?.close(); } catch {} }
 }
@@ -64,11 +66,35 @@ export async function listGuestProjects(A, currentScope) {
     row.earlier = EARLIER.test(row.scope);
     // The open project may not be saved yet: describe what is on screen, honestly marked.
     const live = row.current && !row.savedAt && !row.unreadable ? A.exportModel?.() : null;
-    if (live) Object.assign(row, describe(live), {empty: false, unsaved: true});
+    if (live) Object.assign(row, describeProject({model: live, own: A.guestWorkspace?.savedSubject?.() === 'draft'}), {empty: false, unsaved: true});
+    // An example opened over the saved design is on screen, not that design: it opens again.
+    row.behind = row.current && Boolean(row.savedAt) && !row.sample && A.guestWorkspace?.savedSubject?.() === 'example';
   }
   rows.sort((a, b) => Number(b.current) - Number(a.current) || (b.savedAt || 0) - (a.savedAt || 0));
   // An earlier storage that holds nothing is not a project to list.
   return {complete: names !== null, rows: rows.filter(row => !(row.earlier && row.empty && !row.current))};
+}
+
+/* Every design that gave way to another is kept here, so the list has its way out: asked
+   twice, in place, and gone from this device for good. */
+function deleteButton(scope, name, item) {
+  const button = document.createElement('button');
+  button.type = 'button'; button.textContent = 'حذف'; button.className = 'guest-project-delete';
+  button.setAttribute('aria-label', 'حذف ' + name);
+  button.addEventListener('blur', () => { button.textContent = 'حذف'; button.setAttribute('aria-label', 'حذف ' + name); delete button.dataset.sure; });
+  button.addEventListener('click', async () => {
+    if (!button.dataset.sure) { button.dataset.sure = '1'; button.textContent = 'احذفه نهائيًا؟'; button.setAttribute('aria-label', 'تأكيد حذف ' + name + ' نهائيًا'); return; }
+    button.disabled = true;
+    try {
+      await new Promise((resolve, reject) => {
+        const gone = indexedDB.deleteDatabase(scope);
+        gone.onsuccess = resolve; gone.onerror = () => reject(gone.error); gone.onblocked = () => reject(new Error('OPEN_ELSEWHERE'));
+      });
+      (item.nextElementSibling || item.previousElementSibling)?.querySelector('a,button')?.focus();
+      item.remove();
+    } catch { button.disabled = false; button.textContent = 'تعذّر الحذف: المشروع مفتوح في نافذة أخرى'; }
+  });
+  return button;
 }
 
 export async function openGuestProjectsDialog(A, currentScope) {
@@ -92,7 +118,7 @@ export async function openGuestProjectsDialog(A, currentScope) {
         <button id="guestProjectsDownload" type="button">تنزيل هذا المشروع (JSON)</button>
         <button id="guestProjectsImport" type="button">استيراد مشروع من ملف</button>
       </div>
-      <p id="guestProjectsImportNote">الاستيراد يستبدل المشروع المفتوح الآن؛ نزّله أولًا إن أردت الاحتفاظ به.</p>
+      <p id="guestProjectsImportNote">يُفتح الملف مكان المشروع المفتوح الآن، ويبقى ذلك المشروع محفوظًا وحده في هذه القائمة.</p>
     </section>
     <button id="guestProjectsClose" type="button">إغلاق</button>`;
   document.body.append(dialog);
@@ -114,13 +140,14 @@ export async function openGuestProjectsDialog(A, currentScope) {
     const detail = document.createElement('span');
     detail.textContent = [row.earlier ? 'من نسخة سابقة للموقع' : null, row.facts, row.savedAt ? 'آخر حفظ: ' + when.format(row.savedAt) : row.unsaved ? 'لم يُحفظ بعد' : null].filter(Boolean).join(' · ');
     if (detail.textContent) item.append(detail);
-    if (row.current) {
+    if (row.current && !row.behind) {
       const mark = document.createElement('em'); mark.textContent = 'المشروع المفتوح الآن'; item.append(mark);
       item.setAttribute('aria-current', 'true');
     } else if (row.href) {
       const link = document.createElement('a'); link.href = row.href; link.textContent = 'فتح';
       link.setAttribute('aria-label', 'فتح ' + title.textContent);
       item.append(link);
+      if (!row.current) item.append(deleteButton(row.scope, title.textContent, item));
     }
     return item;
   }));

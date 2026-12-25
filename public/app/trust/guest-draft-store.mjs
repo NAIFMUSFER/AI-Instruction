@@ -1,6 +1,7 @@
 // The software viewer and the WebGL studio share the same v2 database and
 // verified payload format. Account storage is never opened by this adapter.
 import { ACS_TRUST } from './core.js';
+import { openStore } from './saved-design.mjs';
 
 const records = ACS_TRUST.persistence;
 function request(operation) {
@@ -39,15 +40,7 @@ export async function guestDraftSaved(scope) {
 
 export async function openGuestDraft(scope) {
   if (!isGuestScope(scope)) throw new Error('INVALID_GUEST_SCOPE');
-  const opening = indexedDB.open(scope, 2);
-  opening.onupgradeneeded = () => {
-    const db = opening.result;
-    for (const name of ['records','design_versions']) {
-      if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, {keyPath:'record_id'});
-    }
-    if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta');
-  };
-  const db = await request(opening);
+  const db = await openStore(scope);
   db.onversionchange = () => db.close();
   const recovered = records.chooseRecovery(await request(db.transaction('records').objectStore('records').getAll()));
   if (!recovered.chosen && recovered.code !== 'NO_RECORDS') {

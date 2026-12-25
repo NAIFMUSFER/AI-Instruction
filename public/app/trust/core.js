@@ -103,6 +103,13 @@ const P_STATUS={
   RECOVERED:{key:'RECOVERED', tone:'ok',
           ar:'استُعيد آخر عمل محفوظ محلياً على هذا الجهاز',
           en:'Recovered the last work saved locally on this device'},
+  /* An example over the visitor's saved design is looked at, never saved over it. */
+  EXAMPLE:{key:'EXAMPLE', tone:'neutral',
+          ar:'مثال للعرض · تصميمك محفوظ كما هو على هذا الجهاز',
+          en:'An example to look at · your design is saved locally on this device as it was'},
+  CHANGED:{key:'CHANGED', tone:'error',
+          ar:'لم يُحفظ من هنا · في نافذة أخرى تصميم أحدث',
+          en:'Not saved from here · another window holds a newer design'},
   QUOTA: {key:'QUOTA',  tone:'error',
           ar:'مساحة التخزين المحلية ممتلئة — لم يُكتب سجلّ جديد، والسجلّ السليم الأخير لم يُمَس',
           en:'Local storage is full — no new record was written and the last good record was not touched'}

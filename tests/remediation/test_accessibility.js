@@ -873,12 +873,14 @@ const wired=await page.evaluate(async ([core, wire, spec])=>{
     ACS_EXTRA_RULESETS:undefined, ACS_INGEST_STORE:undefined,
     ACS_OCCUPANCY_STORE:undefined, DETAIL:undefined, USE_TEX:undefined };
   window.__ACS_SHARED_PROBE=__ACS_SHARED;
+  const saving=await import('/app/trust/saved-design.mjs');
+  const shownDesign={notes:[],saved:()=>({design_id:'d-1',request_text:'وصف المستخدم',notes:[]})};
   try{
     /* eslint-disable no-new-func */
-    new Function('setModel','statusEl','lastBuilding','notes',
-                 'ACS_AUTHORING_SPEC','__ACS_SHARED',
+    new Function('setModel','statusEl','lastBuilding','shownDesign','restoreProject',
+                 'ACS_AUTHORING_SPEC','__ACS_SHARED',...Object.keys(saving),
                  core+'\n'+wire)
-      (setModel, statusEl, MODEL, [], spec, __ACS_SHARED);
+      (setModel, statusEl, MODEL, shownDesign, ()=>{}, spec, __ACS_SHARED,...Object.values(saving));
   }catch(e){ errs.push(String(e&&e.message||e)); }
   await new Promise(r=>setTimeout(r,600));
   const A=window.ACS||{};
