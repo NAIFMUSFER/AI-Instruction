@@ -313,7 +313,7 @@ await check('round 4 (L4-2): which flat\'s kitchen is asked on the page, before 
   const ctx=vm.createContext({$,packet,state:{head:'R1',revision_id:'R1'},pendingJob:null,ambiguousTarget,isRoofProjection:p=>p?.level_kind==='roof',roomLabel:l=>l,
     el:(tag,text,parent)=>{const n=new Node(tag);n.textContent=text;parent?.append(n);return n;},run:f=>{busy=f();},status(){},
     confirmPaid:async text=>{confirms.push(text);return false;},chatConfirmText:()=>'cost',api:async b=>{sent.push(b);},crypto:{randomUUID:()=>'U'},CHAT_CALLS:3});
-  vm.runInContext(slice('let chatAskSkip=','const CHOICE_ADOPTED=')+slice("$('cwChat').addEventListener('input'","$('cwSelection').addEventListener"),ctx);
+  vm.runInContext(slice('let chatAskSkip=','function showChoice(')+slice("$('cwChat').addEventListener('input'","$('cwSelection').addEventListener"),ctx);
   $('cwChat').value=asked;$('cwChatForm').requestSubmit();await busy;
   ok(!$('cwChatAsk').hidden&&confirms.length===0&&sent.length===0,'asked on the page; no confirmation, no request');
   ok($('cwChatAskText').textContent.startsWith('«المطبخ» في الدور الأول أكثر من غرفة واحدة')&&$('cwChatAskText').textContent.includes('لم يُستخدم أي طلب'),$('cwChatAskText').textContent);
