@@ -28,6 +28,7 @@ import numpy as np
 import acs_pbr as PBR
 import acs_room_shape as RS
 import acs_site_features as SITE
+import acs_storey_geometry as SG
 
 _OBJ_ACC = None   # مجمّع تقرير تغطية العناصر أثناء التجميع (يضبطه compile_building)
 
@@ -303,7 +304,7 @@ class Builder:
         self._site_sources = {}
         self.site_report = None        # build_site_features: gate markers and site items not drawn
         self._stair_room_sources = {}
-        self._outward_doors = set()
+        self._door_swings = {}
         self.level_metadata = []
         # What was built beyond each room's own walls, as the drawings draw it.
         self.plan_parity = {"envelope_walls": [], "raised_floors": [], "stair_rooms": [], "not_built": []}
@@ -605,9 +606,9 @@ class Builder:
                 nodes[-1].setdefault('extras', {})['acs_site_feature'] = self._site_sources[part_index]
             if part_index in self._stair_room_sources:
                 nodes[-1].setdefault('extras', {})['acs_stair_room'] = self._stair_room_sources[part_index]
-            if part_index in self._outward_doors:
-                # The closed leaf is built; which way it opens is told, for the page's walk.
-                nodes[-1].setdefault('extras', {})['acs_door'] = {'opens': 'outward'}
+            if part_index in self._door_swings:
+                # The closed leaf is built; how it opens is told, for the page's walk.
+                nodes[-1].setdefault('extras', {})['acs_door'] = self._door_swings[part_index]
 
         b64 = base64.b64encode(buf).decode("ascii")
         scene_extras = {"acs_levels": self.level_metadata}
@@ -1305,11 +1306,15 @@ def room_openings(room):
     return per_edge
 
 
-def _exit_outward(rooms, door, axis, fixed, centre, width):
-    """True for an emergency exit to the outside, which the approved drawings open
-    outward (acs_plan_drafting.exit_outward)."""
-    import acs_plan_drafting as DR
-    return bool(rooms) and DR.exit_outward(rooms, axis, fixed, centre - width / 2.0, centre + width / 2.0, door) is not None
+def _door_told(swing):
+    """How a door opens (acs_storey_geometry.door_swings), for its glTF node: its style and
+    each leaf's hinge, closed end and open end in plan metres [x, z], from the middle of the
+    wall, where the closed leaf is built."""
+    told = {"style": swing["style"], "leaves": [{k: leaf[k] for k in ("hinge", "closed", "open")}
+                                                for leaf in SG.leaf_lines(swing, 0.0)]}
+    if swing["outward"] is not None:
+        told["opens"] = "outward"
+    return told
 
 
 def build_room(bld, room, fkey, base_y, defaults):
@@ -1436,16 +1441,19 @@ def build_room(bld, room, fkey, base_y, defaults):
         leaf = (uc, cy, fixed, wdt, dh, 0.05) if axis == 'x' else (fixed, cy, uc, 0.05, dh, wdt)
         leaf_name = f"DOOR|{fkey}|{name}|{i}"
         claim = defaults.get('declared_door_pairs', {}).get((name, i))
+        part_index = None
         if claim is None:
             # Legacy exact-match consolidation remains independent of declared pairs.
-            part_index = len(bld.parts)
+            before = len(bld.parts)
             bld.add_door_box(*leaf, mat, leaf_name, fkey, name, e, dr, i)
-            if len(bld.parts) > part_index and _exit_outward(defaults.get('level_rooms'), dr, axis, fixed, uc, wdt):
-                bld._outward_doors.add(part_index)
+            part_index = before if len(bld.parts) > before else None
         elif claim[0]:
             part_index = bld.add_box(*leaf, mat, leaf_name)
             bld._opening_sources[part_index] = claim[2]
             bld._declared_pair_ids[part_index] = claim[1]
+        swing = (defaults.get('door_swings') or {}).get((id(room), i))
+        if part_index is not None and swing is not None:
+            bld._door_swings[part_index] = _door_told(swing)
 
     # زجاج النوافذ
     for i, wn in enumerate(windows):
@@ -2191,7 +2199,8 @@ def build_level(bld, level, floor_def, base_y, defaults, fkey, holes=None, ceili
                      'neighbour_openings': _neighbour_openings(rooms, offsets, line, defaults),
                      'glass_give_way': _glass_give_way(rooms, offsets, defaults),
                      'shape_others': [r for r in rooms if isinstance(r, dict) and not open_air(r)],
-                     'level_rooms': [r for r in rooms if isinstance(r, dict)]}
+                     'door_swings': SG.swing_of(SG.door_swings([r for r in rooms if isinstance(r, dict)],
+                                                               defaults.get('industrial'), float(defaults['wall_t'])))}
     for room, off in zip(rooms, offsets):
         build_room(bld, room, fkey, base_y + off, room_defaults)
     if parity.get("envelope") or parity.get("upper"):

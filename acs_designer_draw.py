@@ -42,7 +42,8 @@ import struct
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import acs_report_facts as RF  # noqa: E402  (beside this file: the sandbox mounts both)
+import acs_report_facts as RF  # noqa: E402  (beside this file: the sandbox mounts them)
+import acs_storey_geometry as SG  # noqa: E402
 
 VERSION = 2
 OUTPUTS = "/mnt/session/outputs"
@@ -68,16 +69,6 @@ GUARD_H = 1.1                                # a wall that only open-air rooms s
 STOREY_NAMES = ("الدور الأرضي", "الدور الأول", "الدور الثاني", "الدور الثالث", "الدور الرابع", "الدور الخامس",
                 "الدور السادس", "الدور السابع", "الدور الثامن", "الدور التاسع", "الدور العاشر")
 SECTION_LETTERS = ("أ", "ب")
-# acs_geometry_contract.open_passage, kept here so this file needs only the checks beside it.
-OPEN_PASSAGE_MIN_WIDTH_M = 2.4
-OPEN_PASSAGE_WORDS = re.compile(r"opening|passage|archway|\barch\b|فتحة|فتحه|قوس")
-DOOR_KIND_WORDS = re.compile(r"garage|overhead|roller|rolling|shutter|slid|folding|bifold|pocket|gate|"
-                             r"كراج|جراج|قراج|منزلق|سحاب|جرار|شتر|بوابة")
-ROLLER_WORDS = re.compile(r"garage|overhead|roller|rolling|shutter|sectional|dock|high_speed|كراج|جراج|قراج|شتر|رول")
-SLIDING_WORDS = re.compile(r"slid|pocket|منزلق|سحاب|جرار")
-# acs_plan_drafting.is_emergency_exit: an exit to the outside is drawn opening outward.
-EXIT_NAME = re.compile(r"طوارئ|طوارىء|emergency|fire\s*exit|escape", re.I)
-EXIT_KINDS = ("exit", "emergency_exit", "fire_exit")
 PLAN_NORTH_DEG = {"up": 0, "right": 90, "down": 180, "left": 270}
 MAIN_ROLES = ("majlis", "living", "family", "hall", "salon", "reception", "lobby", "dining", "open_office",
               "prayer_hall", "classroom", "waiting", "showroom", "sales", "storage", "warehouse", "kitchen",
@@ -206,36 +197,6 @@ def _text(value, limit=60):
 
 def _m(value):
     return "%.2f" % value
-
-
-def open_passage(door, industrial=False):
-    """True when a door record is an opening without a leaf (acs_geometry_contract.open_passage)."""
-    if not isinstance(door, dict):
-        return False
-    if door.get("leaf") is False:
-        return True
-    words = " ".join(door[k] for k in ("kind", "type", "name", "label") if isinstance(door.get(k), str)).lower()
-    if DOOR_KIND_WORDS.search(words):
-        return False
-    if OPEN_PASSAGE_WORDS.search(words):
-        return True
-    if door.get("material") == "glass" or "glass" in words:
-        return False
-    width = _f(door.get("width"))
-    return not industrial and width is not None and width > OPEN_PASSAGE_MIN_WIDTH_M + 1e-9
-
-
-def door_style(door, width, industrial=False):
-    """How a door is drawn: roller, sliding, double or single."""
-    words = " ".join(str(door.get(k) or "") for k in ("kind", "type", "name", "label")).lower()
-    if ROLLER_WORDS.search(words) or (industrial and width > OPEN_PASSAGE_MIN_WIDTH_M):
-        return "roller"
-    if SLIDING_WORDS.search(words):
-        return "sliding"
-    leaves = _f(door.get("leaves"), 1.0)
-    if door.get("pair") or leaves >= 2 or "double" in words or width >= 1.4 - 1e-9:
-        return "double"
-    return "single"
 
 
 # ── rectilinear regions (every room is a rectangle) ──────────────────────────
@@ -427,10 +388,11 @@ class Floor:
 
     def _openings(self):
         d, out = self.d, []
+        swings = SG.swing_of(SG.door_swings(self.rooms, d.industrial, d.t))     # how each door opens
         self.skipped = []                         # (room id, opening id, why): told to whoever runs the kit
         for r in self.rooms:
             for key in ("doors", "windows", "docks"):
-                for o in dock_doors(r) if key == "docks" else r.get(key) if isinstance(r.get(key), list) else []:
+                for i, o in enumerate(dock_doors(r) if key == "docks" else r.get(key) if isinstance(r.get(key), list) else []):
                     if not isinstance(o, dict):
                         continue
                     offset, width = _f(o.get("offset")), _f(o.get("width"), _f(o.get("w")))
@@ -452,23 +414,13 @@ class Floor:
                     if not self.on_wall(axis, fixed, a, b):
                         self.skipped.append((_text(r.get("id")), _text(o.get("id")), "no wall under its whole width"))
                         continue                      # no wall stands there: nothing to cut
-                    kind = "window" if window else ("opening" if open_passage(o, d.industrial) else "door")
+                    swing = swings.get((id(r), i)) if key == "doors" else None
+                    style = "window" if window else swing["style"] if swing else SG.leaf_style(o, width, d.industrial)
+                    kind = style if style in ("window", "opening") else "door"
                     out.append({"axis": axis, "fixed": round(fixed, 3), "a": a, "b": b, "c": centre, "w": width,
                                 "kind": kind, "sill": sill, "head": head, "room": r, "edge": o["edge"], "item": o,
-                                "escape": kind == "door" and self.escape(r, o, centre),
-                                "style": door_style(o, width, d.industrial) if kind == "door" else kind})
+                                "swing": swing, "style": style})
         self.openings = out
-
-    def escape(self, room, door, centre):
-        """True for an emergency exit to the outside: named or of a kind for one, with
-        no room across its wall (acs_plan_drafting.exit_outward)."""
-        if not (EXIT_NAME.search(str(door.get("name") or "")) or str(door.get("kind") or "").strip().lower() in EXIT_KINDS):
-            return False
-        x, z, w, d = room["rect"]
-        at = {"N": (centre, z - 0.02), "S": (centre, z + d + 0.02), "W": (x - 0.02, centre), "E": (x + w + 0.02, centre)}
-        px, pz = at[door["edge"]]
-        return not any(r is not room and r["rect"][0] <= px <= r["rect"][0] + r["rect"][2]
-                       and r["rect"][1] <= pz <= r["rect"][1] + r["rect"][3] for r in self.rooms)
 
     def _features(self):
         """Each bay's and chamfer's wall (acs_room_shape.wall_bands at the kit's wall
@@ -1224,29 +1176,14 @@ def label_room(sheet, floor, room, short=False, swings=()):
 
 
 def door_into(o):
-    """+1 or -1: the side of the wall line a door's leaf swings to."""
-    room = o["room"]
-    into = {"N": 1.0, "S": -1.0, "W": 1.0, "E": -1.0}[o["edge"]]        # into the room that lists the door
-    if o.get("escape"):
-        return -into                                                    # an emergency exit opens outward
-    swing = o["item"].get("swing_into")
-    if isinstance(swing, str) and swing.strip() and swing not in (room.get("id"), "in", "inside", "inward"):
-        into = -into
-    return into
+    """+1 or -1: the side of the wall line a door's leaf swings to (acs_storey_geometry.door_swings)."""
+    return o["swing"]["side"] if o.get("swing") else SG.INTO[o["edge"]]
 
 
 def door_leaves(o):
     """A hinged door's leaves as (hinge, along, radius, into); none for any other opening."""
-    if o["kind"] != "door" or o["style"] in ("roller", "sliding"):
-        return []
-    into = door_into(o)
-    x, z, w, d = o["room"]["rect"]
-    e0, e1 = (x, x + w) if o["axis"] == "x" else (z, z + d)
-    a, b = o["a"], o["b"]
-    if o["style"] == "double":
-        return [(a, 1.0, o["w"] / 2, into), (b, -1.0, o["w"] / 2, into)]
-    # hinged on the jamb nearer the room's corner
-    return [(a, 1.0, o["w"], into)] if a - e0 <= e1 - b else [(b, -1.0, o["w"], into)]
+    return [(hinge, 1.0 if latch > hinge else -1.0, abs(latch - hinge), door_into(o))
+            for hinge, latch in (o.get("swing") or {}).get("leaves", ())]
 
 
 def opening_symbol(sheet, o):
@@ -1285,25 +1222,10 @@ def opening_symbol(sheet, o):
 # ── bays and chamfers (acs_room_shape) ───────────────────────────────────────
 def feature_leaves(floor, f, gap):
     """A hinged door of a bay or a chamfer: [(hinge, open, closed, radius)] in plan
-    metres, the leaf into the room from the jamb at the facet's start (two leaves
-    for a double door, as door_style says); none for any other opening."""
+    metres (acs_storey_geometry.feature_leaves); none for any other opening."""
     door = _items_at(f["item"], gap["key"], gap["index"])
-    if gap["key"] != "doors" or open_passage(door, floor.d.industrial):
-        return []
-    style = door_style(door, gap["width"], floor.d.industrial)
-    if style in ("roller", "sliding"):
-        return []
-    (hx, hz), (lx, lz) = gap["inner"][0][:2], gap["inner"][-1][:2]
-    chord = math.hypot(lx - hx, lz - hz)
-    if chord <= TOL:
-        return []
-    px, pz = -(lz - hz) / chord, (lx - hx) / chord
-    if px * gap["normal"][0] + pz * gap["normal"][1] > 0:
-        px, pz = -px, -pz                                   # into the room
-    if style == "double":
-        mid, r = ((hx + lx) / 2, (hz + lz) / 2), chord / 2
-        return [((ax, az), (ax + px * r, az + pz * r), mid, r) for ax, az in ((hx, hz), (lx, lz))]
-    return [((hx, hz), (hx + px * chord, hz + pz * chord), (lx, lz), chord)]
+    leaves = SG.feature_leaves(gap["inner"], gap["normal"], door, gap["width"], floor.d.industrial) if gap["key"] == "doors" else []
+    return [(leaf["hinge"], leaf["open"], leaf["closed"], leaf["radius"]) for leaf in leaves]
 
 
 def _items_at(feature, key, index):
@@ -2140,7 +2062,6 @@ def draw_sheets(design, outputs, cuts, model):
 
 
 # ── the model: boxes in metres (x east, y up, z south) ───────────────────────
-INWARD = {"N": (0.0, 1.0), "S": (0.0, -1.0), "W": (1.0, 0.0), "E": (-1.0, 0.0)}
 OUTWARD = {"N": (0.0, -1.0), "S": (0.0, 1.0), "W": (-1.0, 0.0), "E": (1.0, 0.0)}
 ITEMS = (("racks", "rack", None), ("stations", "furn", 0.9), ("furniture", "furn", 0.75), ("objects", "furn", 0.9))
 FOV_DEG = 48.0
@@ -2159,26 +2080,16 @@ class Model:
             self.boxes.append((node, material, x0, y0, z0, x1, y1, z1))
 
 
-def _opens_to(o):
-    """(dx, dz): the way a door's leaf opens in the model and the DXF: into the room that
-    lists it, but an emergency exit outward."""
-    dx, dz = INWARD[o["edge"]]
-    return (-dx, -dz) if o.get("escape") else (dx, dz)
-
-
 def _leaf(model, node, o, elev, t):
-    """A door's leaf: open at a right angle into its room (an emergency exit's
-    outward, as the sheets draw it), a roller's drum at the head, a sliding panel
-    beside the opening."""
-    dx, dz = _opens_to(o)
+    """A door's leaf: open at a right angle to the side the sheets draw it (door_leaves),
+    a roller's drum at the head, a sliding panel beside the opening."""
+    side = door_into(o)
     top = elev + max(0.5, o["head"] - 0.03)
-    along_x = o["axis"] == "x"
 
     def put(u0, u1, w0, w1, y0, y1, material="door"):
-        """A box from u0 to u1 along the wall and w0 to w1 across it, measured from its centre line into the room."""
-        side = dz if along_x else dx
+        """A box from u0 to u1 along the wall and w0 to w1 across it, from its centre line to the side it opens to."""
         c0, c1 = sorted((o["fixed"] + side * w0, o["fixed"] + side * w1))
-        if along_x:
+        if o["axis"] == "x":
             model.box(node, material, u0, y0, c0, u1, y1, c1)
         else:
             model.box(node, material, c0, y0, u0, c1, y1, u1)
@@ -2187,11 +2098,8 @@ def _leaf(model, node, o, elev, t):
         put(o["a"], o["b"], -t / 2 - 0.05, t / 2 + 0.05, max(elev + 0.5, top - 0.35), top + 0.03, "roller")
     elif o["style"] == "sliding":
         put(o["a"] - o["w"] / 2, o["a"] + 0.05, t / 2 + 0.02, t / 2 + 0.07, elev, top)
-    elif o["style"] == "double":
-        put(o["a"], o["a"] + 0.045, t / 2, t / 2 + o["w"] / 2, elev, top)
-        put(o["b"] - 0.045, o["b"], t / 2, t / 2 + o["w"] / 2, elev, top)
-    else:
-        put(o["a"], o["a"] + 0.045, t / 2, t / 2 + min(o["w"], 1.2), elev, top)
+    for hinge, along, radius, _ in door_leaves(o):
+        put(*sorted((hinge, hinge + along * 0.045)), t / 2, t / 2 + radius, elev, top)
 
 
 def _court(room):
@@ -2898,20 +2806,18 @@ def write_dxf(design, path):
                 block.add_line(p0, p1, dxfattribs={"layer": "A-DOOR"})
             if o["kind"] != "door":
                 continue                                      # an open passage: its jambs and no leaf
-            if o["style"] in ("single", "double"):
-                dx, dz = _opens_to(o)
-                leaves = [(a, 1, o["w"] / 2), (b, -1, o["w"] / 2)] if o["style"] == "double" else [(a, 1, min(o["w"], 1.2))]
-                for hinge, turn, reach in leaves:
-                    hx, hz = (hinge, f) if along_x else (f, hinge)
-                    tip = (hx + dx * reach, hz + dz * reach)
-                    block.add_line((hx, -hz), (tip[0], -tip[1]), dxfattribs={"layer": "A-DOOR"})
-                    closed = (hx + turn * reach, hz) if along_x else (hx, hz + turn * reach)
-                    start = math.degrees(math.atan2(-(tip[1] - hz), tip[0] - hx))
-                    end = math.degrees(math.atan2(-(closed[1] - hz), closed[0] - hx))
-                    sweep = (end - start) % 360
-                    block.add_arc((hx, -hz), reach, start if sweep <= 180 else end, end if sweep <= 180 else start,
-                                  dxfattribs={"layer": "A-DOOR"})
-            else:                                             # a roller or a sliding door: its line in the opening
+            for hinge, turn, reach, into in door_leaves(o):    # from the wall's face, as on the sheets
+                f0 = f + into * t / 2
+                hx, hz = (hinge, f0) if along_x else (f0, hinge)
+                tip = (hx, hz + into * reach) if along_x else (hx + into * reach, hz)
+                block.add_line((hx, -hz), (tip[0], -tip[1]), dxfattribs={"layer": "A-DOOR"})
+                closed = (hx + turn * reach, hz) if along_x else (hx, hz + turn * reach)
+                start = math.degrees(math.atan2(-(tip[1] - hz), tip[0] - hx))
+                end = math.degrees(math.atan2(-(closed[1] - hz), closed[0] - hx))
+                sweep = (end - start) % 360
+                block.add_arc((hx, -hz), reach, start if sweep <= 180 else end, end if sweep <= 180 else start,
+                              dxfattribs={"layer": "A-DOOR"})
+            if o["style"] in ("roller", "sliding"):           # its line in the opening
                 p0, p1 = ((a, -f), (b, -f)) if along_x else ((f, -a), (f, -b))
                 block.add_line(p0, p1, dxfattribs={"layer": "A-DOOR", "linetype": "DASHED"})
         for layout, word in stair_words(d, level, floor).values():

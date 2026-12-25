@@ -76,7 +76,7 @@ MODULE_WORDS = {'acs_plot_rules': 'جدول اشتراطات الأرض', 'acs_v
                 'acs_site_features': 'عناصر الموقع', 'acs_programs': 'برامج المباني',
                 'acs_drafting_standards': 'معايير الرسم', 'acs_drawing_text': 'فحص النص في الرسومات',
                 'acs_report_facts': 'مطابقة التقرير للتصميم', 'acs_healthcare_program': 'برنامج المنشأة الصحية',
-                'warehouse_planning': 'فحص تخطيط المستودع',
+                'warehouse_planning': 'فحص تخطيط المستودع', 'acs_storey_geometry': 'مناسيب المبنى وفتحات الأبواب',
                 # A function named apart from its module's check (round 5, 2026-12-07:
                 # the stall count read «فحص السلامة», as the exit check above it).
                 'acs_life_safety.apartment_parking': 'حساب المواقف المطلوبة'}

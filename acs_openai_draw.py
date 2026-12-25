@@ -8,6 +8,7 @@ import sys
 def not_drawn(kit, building):
     """Each door or window left out of the drawings because no wall stands under it, in
     plain Arabic. A wide passage on an open side is air already: nothing is missing there."""
+    from acs_geometry_contract import open_passage
     design, out = kit.Design(building), []
     for level in design.levels:
         rooms = {r.get("id"): r for r in design.floor(level).rooms}
@@ -16,7 +17,7 @@ def not_drawn(kit, building):
             item = next((o for key in ("doors", "windows") for o in room.get(key) or []
                          if isinstance(o, dict) and o.get("id") == opening), {})
             window = item in (room.get("windows") or [])
-            if not window and kit.open_passage(item, design.industrial):
+            if not window and open_passage(item, design.industrial):
                 continue
             out.append("لم ندرج في الرسم %s «%s» في %s: لا يوجد جدار بعرضه كاملًا." % (
                 "نافذة" if window else "باب", room.get("name") or "فراغ بلا اسم", level["name"]))

@@ -13,7 +13,8 @@ so the IFC and the sheets show one building:
 * IfcDoor / IfcWindow (dock doors included) at their stated widths, heights and
   sills, each in an IfcOpeningElement that voids its host wall. An opening
   without a leaf (acs_geometry_contract.open_passage) is that IfcOpeningElement
-  alone, with no IfcDoor filling it.
+  alone, with no IfcDoor filling it. How a door opens (OperationType) is what the
+  sheets draw (acs_storey_geometry.door_swings).
 * A room's bays and chamfers (room shapes, stage 3): each straight facet, and
   each chord of an arc, its own IfcWall on its own axis, placed and turned to it
   (acs_room_shape.wall_runs, the 3D's geometry); the host walls stop at a bay's
@@ -48,12 +49,12 @@ regulatory approval. Standard library only.
 """
 from __future__ import annotations
 
-import re
-
 import math
+import re
 
 import acs_plan_drafting as DR
 import acs_room_shape as RS
+import acs_storey_geometry as SG
 from acs_geometry_contract import SPLIT_LEVEL_KEY, level_elevation, open_air, open_passage, wall_edges
 
 SCHEMA = "acs.plan-ifc-elements/1.0"
@@ -91,6 +92,29 @@ def _plate(model: dict) -> tuple[float, float]:
         except (KeyError, TypeError, ValueError):
             pass
     return SLAB_PLATE_M, 0.0
+
+
+def _door_operation(o: dict, x: float, y: float, rot: float, width: float) -> tuple[str, float, float, float]:
+    """(IfcDoorTypeOperationEnum, x, y, rot): the way the approved sheets open this door
+    (acs_storey_geometry). IFC4: a panel swings towards the door's positive y-axis, left
+    and right as seen along it, so a door that opens the other way is placed from its
+    other jamb, turned half round."""
+    if o.get("style") == "roller":
+        return "ROLLINGUP", x, y, rot
+    if o.get("style") == "sliding":
+        return "DOUBLE_DOOR_SLIDING", x, y, rot
+    leaves = o.get("leaves")
+    if not leaves:
+        return "NOTDEFINED", x, y, rot
+    turn = math.radians(rot)
+    along = (math.cos(turn), math.sin(turn))
+    hinge, tip = ((p[0], -p[1]) for p in (leaves[0]["hinge"], leaves[0]["open"]))
+    at = (hinge[0] - x) * along[0] + (hinge[1] - y) * along[1]
+    if (tip[0] - hinge[0]) * -along[1] + (tip[1] - hinge[1]) * along[0] < 0:
+        x, y, rot, at = _q(x + along[0] * width), _q(y + along[1] * width), rot + 180.0, width - at
+    if len(leaves) == 2:
+        return "DOUBLE_DOOR_SINGLE_SWING", x, y, rot
+    return "SINGLE_SWING_LEFT" if at < width / 2 else "SINGLE_SWING_RIGHT", x, y, rot
 
 
 # ---------------------------------------------------------------------------
@@ -199,6 +223,13 @@ def _shape_walls(model: dict, rooms: list, t: float, offsets: dict, default_h: f
                                  "base": None if sill is None else _q(base + sill), "tag": item.get("id"),
                                  "glass": item.get("material") == "glass", "rooms": [str(room.get("id"))],
                                  "feature": run["id"], "piece": tag})
+                if group == "door":
+                    ends = [[x0 + dx * u, z0 + dz * u] for u in (max(cut["u0"], 0.0), min(cut["u1"], length))]
+                    x, z, w, d = room["rect"]
+                    away = ((ends[0][0] + ends[1][0]) / 2 - x - w / 2, (ends[0][1] + ends[1][1]) / 2 - z - d / 2)
+                    out = 1 if -dz * away[0] + dx * away[1] > 0 else -1
+                    openings[-1].update(style=SG.leaf_style(item, cut["u1"] - cut["u0"], industrial),
+                                        leaves=SG.feature_leaves(ends, (-dz * out, dx * out), item, cut["u1"] - cut["u0"], industrial))
         solid = RS.solid_corners(room, [o for o in inside if o is not room])
         for fill in RS.corner_infills(room, t, solid):
             walls.append({"axis": None, "points": [[_q(x), _q(z)] for x, z in fill["points"]], "base": _q(base),
@@ -563,6 +594,8 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
                                  "host": None if host is None else walls[host]["id"],
                                  "thickness": t if host is not None else 0.0, "tag": extra["id"],
                                  "glass": bool(extra.get("glass")), "rooms": o.get("rooms") or [extra["room"]]})
+                if group != "window":
+                    openings[-1].update(style=o["kind"] if group == "door" else "roller", leaves=o.get("leaves") or [])
         split = set()
         for o in shape_openings:
             kind = o["kind"]
@@ -582,7 +615,7 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
                              "panel_p0": o["panel_p0"], "panel_width": o["panel_width"],
                              "width": o["width"], "height": o["height"], "base": o["base"],
                              "host": o["wall"]["id"], "thickness": t, "tag": o["tag"], "glass": o["glass"],
-                             "rooms": o["rooms"]})
+                             "rooms": o["rooms"], "style": o.get("style"), "leaves": o.get("leaves")})
         if unhosted:
             # Doors on the edge of an open-plan zone: the model states no wall there.
             losses.append(_loss("GEOMETRY_LOSS", "WARNING", lid,
@@ -816,8 +849,8 @@ def _summary_losses(model: dict, out: dict, split_levels: list, slab_t: float) -
                         "slab thickness is not stated in the canonical model; slabs use the approved 3D's "
                         "level plate (%.2f m), top at each floor%s" % (slab_t, " and roof level" if roofs else "")))
     losses.append(_loss("PROPERTY_LOSS", "INFO", None,
-                        "materials, wall layers, fire ratings and door operation (swing side and hand) are not "
-                        "stated in the model and are not exported"))
+                        "materials, wall layers and fire ratings are not stated in the model and are not exported; "
+                        "each door's operation (swing side and hand) is the one the approved sheets draw"))
     columns = any(_is_column(o) for level in model.get("levels") or []
                   for room in (model["floors"].get(level.get("template")) or {}).get("rooms") or []
                   if isinstance(room, dict) for o in room.get("objects") or [])
@@ -1086,6 +1119,9 @@ class Writer:
                 if o.get("panel_p0"):
                     # On a facet: the window or door stops where its chord ends (the void runs on).
                     x, y, width = o["panel_p0"][0], B._ifc_y(o["panel_p0"][1]), o["panel_width"]
+                operation = "NOTDEFINED"
+                if o["kind"] != "window":
+                    operation, x, y, rot = _door_operation(o, x, y, rot, width)
                 shape = body(box(width, pane, o["height"]))
                 pl = f.placement(parent, x, y, o["base"], rot)
                 if o["kind"] == "window":
@@ -1093,9 +1129,9 @@ class Writer:
                         guid(o["id"]), owner, s(o["id"]), pl, shape, s(o["tag"]), f.real(o["height"]), f.real(width)))
                     counts["IFCWINDOW"] += 1
                 else:
-                    ref = f.add("IFCDOOR", "'%s',%s,%s,$,%s,%s,%s,%s,%s,%s,.DOOR.,.NOTDEFINED.,$" % (
+                    ref = f.add("IFCDOOR", "'%s',%s,%s,$,%s,%s,%s,%s,%s,%s,.DOOR.,.%s.,$" % (
                         guid(o["id"]), owner, s(o["id"]), s("OVERHEAD_DOCK_DOOR") if o["kind"] == "dock" else "$",
-                        pl, shape, s(o["tag"]), f.real(o["height"]), f.real(width)))
+                        pl, shape, s(o["tag"]), f.real(o["height"]), f.real(width), operation))
                     counts["IFCDOOR"] += 1
                 if o["host"]:
                     f.add("IFCRELFILLSELEMENT", "'%s',%s,$,$,%s,%s" % (guid(o["id"] + ":fills"), owner, void, ref))
