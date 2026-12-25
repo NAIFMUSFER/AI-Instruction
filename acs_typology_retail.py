@@ -268,7 +268,7 @@ def check(building, options=None):
             if not roles & {'bedroom', 'living', 'majlis'}:
                 missing.append('living')
             if missing:
-                out.append(C.finding('RETAIL_APARTMENT_INCOMPLETE', 'error', C.floor_name(i) + ': الشقة «' + unit
+                out.append(C.finding('RETAIL_APARTMENT_INCOMPLETE', 'error', C.floor_name(i, building) + ': الشقة «' + unit
                     + '» ينقصها: ' + '، '.join(ROOM_TABLE[m]['ar'] if m in ROOM_TABLE else 'حمام' for m in missing) + '.',
                     'program', 'IRC2015_R304', template=t, unit_id=unit, fix='apartment ' + unit + ' needs '
                     + ', '.join(missing)))

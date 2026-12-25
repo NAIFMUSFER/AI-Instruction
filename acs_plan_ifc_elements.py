@@ -54,6 +54,7 @@ import math
 
 import acs_plan_drafting as DR
 import acs_room_shape as RS
+import acs_storey_names as NAMES
 from acs_geometry_contract import SPLIT_LEVEL_KEY, court, level_elevation, open_air, open_passage, wall_edges
 
 SCHEMA = "acs.plan-ifc-elements/1.0"
@@ -926,31 +927,18 @@ def site_losses(site, plot=None, industrial=False) -> list:
 # ---------------------------------------------------------------------------
 # STEP writing (acs_bim.serialise_ifc extension)
 # ---------------------------------------------------------------------------
-AR_FLOORS = ("الدور الأرضي", "الدور الأول", "الدور الثاني", "الدور الثالث", "الدور الرابع", "الدور الخامس",
-             "الدور السادس", "الدور السابع", "الدور الثامن", "الدور التاسع", "الدور العاشر")
-
-
 ROLE_WORDS = {"roof_deck": "سطح", "stairs": "درج", "stair": "درج", "storage": "مخزن", "laundry": "غرفة غسيل",
               "closet": "خزانة", "dressing": "غرفة ملابس", "balcony": "شرفة", "elevator": "مصعد"}
 
 
-def long_name(space: dict, role: str = "") -> str:
+def long_name(space: dict, role: str = "", storey: str = "") -> str:
     """«اسم الفراغ – الدور»: a space's readable name, never its plan id (a space
-    named only by its id reads as its use)."""
+    named only by its id reads as its use), with the name of its ``storey``."""
     from acs_residential_access import ROLE_AR
     name = str(space.get("name") or "").strip()
     if not name or name == space.get("number") or re.fullmatch(r"[A-Za-z0-9_.:-]+", name):
         name = ROLE_AR.get(role) or ROLE_WORDS.get(role) or "فراغ"
-    index = space.get("level_index")
-    if space.get("level_kind") == "roof":
-        floor = "السطح"
-    elif type(index) is int and 0 <= index < len(AR_FLOORS):
-        floor = AR_FLOORS[index]
-    elif type(index) is int and index < 0:
-        floor = "القبو %d" % abs(index)
-    else:
-        floor = "الدور %s" % index
-    return (name + " – " + floor)[:120]
+    return (name + " – " + storey)[:120]
 
 
 class Writer:
@@ -974,11 +962,17 @@ class Writer:
         # Owner journey 2026-11-30: IfcSpace.LongName held the plan's ids
         # («level_0_closet_1») beside the Arabic Name. LongName is the space's
         # readable name with its floor; its plan id stays in ACS_SpaceSource.
+        # A storey is named here as the sheets and the report name it, never «Level 1».
+        levels = exchange.get("levels") or []
+        storeys = {lv["index"]: NAMES.storey_name(lv, levels) for lv in levels}
+        for lv in levels:
+            lv["name"] = storeys[lv["index"]]
         for space in (exchange.get("spaces") or []) + (exchange.get("roof_references") or []):
             self.room_ids[space["canonical_id"]] = space["number"]
             role = self.elements.get("space_roles", {}).get(space["canonical_id"]) or (
                 "roof_deck" if space.get("level_kind") == "roof" else "")
-            space["number"] = long_name(space, role)
+            space["number"] = long_name(space, role, "السطح" if space.get("level_kind") == "roof"
+                                        else storeys[space["level_index"]])
 
     def write(self, f, refs: dict) -> None:
         import acs_bim as B

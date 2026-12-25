@@ -24,6 +24,7 @@ import re
 from pathlib import Path
 
 from acs_site_features import car_stalls, street_sides
+from acs_storey_names import floor_name
 from acs_api_errors import ar_count
 
 # Everyday Saudi words for rooms, counts and capacity (G-33, G-04): «مشب»، «مغاسل»، «مطبخ
@@ -1713,7 +1714,7 @@ def _wc_counts(reader, level, groups):
             continue
         start, end, n, bound, access = max(items, key=lambda item: item[4])
         shown = "نحو %d" % n if bound == "about" else "%d على الأقل" % n if bound == "min" else str(n)
-        label = _PLURAL[family] + (" في " + _floor_name(level) if level is not None else "")
+        label = _PLURAL[family] + (" في " + floor_name(level) if level is not None else "")
         reader.add("stated_room_count", start, end, label, shown + (_WC_ACCESS_SHOWN if access else ""),
                    n, family=family, level=level, bound=bound, accessible_one=access or None, marks=True)
 
@@ -5230,7 +5231,7 @@ def _measure_wc(model, row, level):
     assignments = [_wc_description(r) for _, r in _rooms(model, level) if in_family(r, "bathroom")]
     matching = [designated for audience, designated in assignments if audience == family]
     actual = len(matching)
-    where = " في " + _floor_name(level) if level is not None else ""
+    where = " في " + floor_name(level) if level is not None else ""
     text = "%s%s" % (_PLURAL[family], where)
     designated = row.get("accessible_one") is True
     if actual != expected and not (bound == "min" and actual > expected):
@@ -5303,7 +5304,7 @@ def _measure(model, row, used, brief):
             for room in fits[:count]:
                 used.add(next((t, room.get("id")) for t, r in _rooms(model, level) if r is room))
             return "ok", "", None
-        where = " في " + _floor_name(level) if level is not None else ""
+        where = " في " + floor_name(level) if level is not None else ""
         want = row.get("shown") or _pair(*row["sides"])
         if not candidates:
             text = "%s: طلبتَ %s، ولا توجد في التصميم%s غرفة من هذا النوع." % (row.get("label"), want, where)
@@ -5324,7 +5325,7 @@ def _measure(model, row, used, brief):
             words = row.get("words") if isinstance(row.get("words"), list) else []
             rooms = [r for _, r in _rooms(model, level) if words and _token_match(words, _tokens(_name(r)))]
             strong = False
-        where = " في " + _floor_name(level) if level is not None else ""
+        where = " في " + floor_name(level) if level is not None else ""
         # FV-1: a count said as a minimum, or whose words leave the total open, is kept by
         # more rooms; an approximate one is noted, never blocking (_totals).
         bound = row.get("bound") if row.get("bound") in ("min", "about") else None
@@ -5523,11 +5524,6 @@ def _measure(model, row, used, brief):
 def _lived_in(model):
     from acs_residential_access import residential
     return residential(model)
-
-
-def _floor_name(level):
-    names = ("الدور الأرضي", "الدور الأول", "الدور الثاني", "الدور الثالث", "الدور الرابع", "الدور الخامس")
-    return names[level] if 0 <= level < len(names) else "الدور %d" % level
 
 
 _ORDER = {"stated_room_size_m": 0}

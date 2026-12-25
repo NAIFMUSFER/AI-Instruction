@@ -32,6 +32,7 @@ import acs_drafting_standards as STD
 import acs_room_dimensions as RD
 import acs_room_shape as RS
 import acs_site_features as SITE
+import acs_storey_names as NAMES
 from acs_geometry_contract import (INDOOR_COURT_ROLES, INDUSTRIAL_TYPES, OPEN_AIR_EXACT,  # noqa: F401 (re-exported)
                                    OPEN_AIR_WORDS, built_rooms, has_floor, open_air, open_passage, outer_area,
                                    parapet_spans, plan_north_deg, rooms_above, wall_edges)
@@ -52,7 +53,6 @@ PRIVATE_ROLES = frozenset({
 ELEVATOR_ROLES = frozenset({"elevator", "lift"})
 DRAFTING_DEFAULTS = ("door_swing_side", "door_hinge_side", "double_leaf_at_or_above_1.4m")
 NOT_DRAWN = ("structural_grid", "columns", "MEP", "furniture", "warehouse_racks_lanes_stations")
-AR_ORDINALS = ("الأول", "الثاني", "الثالث", "الرابع", "الخامس", "السادس", "السابع", "الثامن", "التاسع", "العاشر")
 
 
 def _q(value: float) -> float:
@@ -167,20 +167,15 @@ def level_title_ar(level: dict, index: int, levels: list | None = None) -> str:
     """The sheet's Arabic title. A roof is «مخطط السطح»: «(غير مشغول)» was jargon on the
     owner's sheet (launch round 4). A building roofed at several heights (acs_roof: one
     roof level per height, the warehouse's office and hall) has one sheet per roof,
-    numbered lowest first as the levels are: «مخطط السطح ١», «مخطط السطح ٢»."""
+    numbered lowest first as the levels are: «مخطط السطح ١», «مخطط السطح ٢». A storey is
+    titled by the name every output gives it (acs_storey_names): «مخطط الميزانين»."""
     if level.get("kind") == "roof":
         roofs = sorted(v["index"] for v in levels or ()
                        if isinstance(v, dict) and v.get("kind") == "roof" and type(v.get("index")) is int)
         if len(roofs) > 1 and index in roofs:
             return "مخطط السطح " + str(roofs.index(index) + 1).translate(_AR_DIGITS)
         return "مخطط السطح"
-    if index == 0:
-        return "مخطط الدور الأرضي"
-    if 1 <= index <= len(AR_ORDINALS):
-        return "مخطط الدور " + AR_ORDINALS[index - 1]
-    if index < 0:
-        return "مخطط القبو %d" % abs(index)
-    return "مخطط الدور %d" % index
+    return "مخطط " + NAMES.storey_name(dict(level, index=index), levels or ())
 
 
 # ---------------------------------------------------------------------------

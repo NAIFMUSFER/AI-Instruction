@@ -1300,10 +1300,10 @@ def _groups(building, part='all'):
     return list(groups.values())
 
 
-def _where(indices):
+def _where(indices, building):
     """« (الدور الأول)»: the storey list's own words (launch test round 4, L4-2)."""
     from acs_storey_names import floors_text
-    return ' (' + floors_text(indices) + ')'
+    return ' (' + floors_text(indices, building) + ')'
 
 
 # ── checks ───────────────────────────────────────────────────────────────────
@@ -1405,7 +1405,7 @@ def _openings(building, rules, blocking, advisory, only=None):
             else:
                 text = ('نوافذ على ارتداد ' + _fmt(gap) + ' م من جهة ' + SIDE_AR[side] + '، أقل من الافتراض النظامي '
                         + _fmt(minimum) + ' م للارتداد الجانبي، في: ' + names + '. تأكد من اشتراطات أمانتك.')
-            item = {'code': code, 'room_ref': [template, rows[0].get('id')], 'message': head + text + _where(indices)}
+            item = {'code': code, 'room_ref': [template, rows[0].get('id')], 'message': head + text + _where(indices, building)}
             (advisory if code == 'PLOT_WINDOW_BELOW_DEFAULT' else blocking).append(
                 dict(item, severity='advisory' if code == 'PLOT_WINDOW_BELOW_DEFAULT' else 'error'))
 
@@ -1423,7 +1423,7 @@ def _upper_doors(building, blocking, advisory):
     for template, indices in _groups(building, 'upper'):
         rooms = _rooms(building, template)
         below = {i: under(i) for i in indices}
-        where = _where(indices)
+        where = _where(indices, building)
         for room in rooms:
             if room.get('role') == 'entrance' and not room.get('unit_id'):
                 advisory.append({'code': 'PLOT_UPPER_ENTRANCE_LOBBY', 'room_ref': [template, room.get('id')],
@@ -1446,12 +1446,12 @@ def _upper_doors(building, blocking, advisory):
                     advisory.append(dict(item, code='PLOT_UPPER_TERRACE_DOOR', severity='advisory',
                                          message=_label(template, room) + 'باب خارجي في دور علوي يفتح على سطح الدور الأسفل؛ '
                                          'يحتاج سطحًا مستخدمًا وحاجزًا وتصريف مياه قبل اعتماده.'
-                                         + (where if not void else _where(over))))
+                                         + (where if not void else _where(over, building))))
                 if void:
                     blocking.append(dict(item, code='PLOT_UPPER_EXTERIOR_DOOR', severity='error',
                                          message=_label(template, room) + 'باب خارجي في دور علوي يفتح على الفراغ (لا يوجد تحته بناء). '
                                          'الأبواب الخارجية ومدخل العمارة في الدور الأرضي فقط.'
-                                         + (where if not over else _where(void))))
+                                         + (where if not over else _where(void, building))))
 
 
 def stalls(building, rules):
@@ -1582,7 +1582,7 @@ def _zoning(building, rules, blocking, advisory):
     single = rules.get('dwelling') == VILLA
     levels = _occupied(building)
     for template, indices in _groups(building, 'ground' if single else 'all'):
-        where = _where(indices)
+        where = _where(indices, building)
         rooms = _rooms(building, template)
         entries = _entries(rooms, single, at_ground=bool(levels) and levels[0]['index'] in indices)
         for unit in dict.fromkeys(e[0] for e in entries):
@@ -1678,7 +1678,7 @@ def _landing(building, rules, blocking, advisory):
             blocking.append({'code': 'PLOT_ENTRY_NOT_ON_LANDING', 'room_ref': [template, room.get('id')],
                              'severity': 'error', 'message': _label(template, room) + 'مدخل ' + _unit_name(unit, unit_names(building))
                              + ' يفتح على ' + ('ممر مشترك' if other and other.get('role') == 'corridor' else 'فراغ مشترك')
-                             + ' وليس على بسطة الدرج كما طلبت. افتح الشقة مباشرة على ردهة الدرج.' + _where(indices)})
+                             + ' وليس على بسطة الدرج كما طلبت. افتح الشقة مباشرة على ردهة الدرج.' + _where(indices, building)})
 
 
 def _unit_areas(building, rules, advisory):
@@ -1697,7 +1697,7 @@ def _unit_areas(building, rules, advisory):
             advisory.append({'code': 'PLOT_UNIT_AREA_OFF_TARGET', 'room_ref': [template, first.get('id')],
                              'severity': 'advisory', 'message': _label(template, first) + 'مساحات الشقق: '
                              + '، '.join(_unit_name(u, unit_names(building)) + ' نحو ' + _fmt(a) + ' م²' for u, a in sorted(off.items()))
-                             + '، خارج الهدف ' + _fmt(target) + ' م² ±' + _fmt(tol * 100) + '٪ من تقدير الخيار المختار.' + _where(indices)})
+                             + '، خارج الهدف ' + _fmt(target) + ' م² ±' + _fmt(tol * 100) + '٪ من تقدير الخيار المختار.' + _where(indices, building)})
 
 
 def check(building, rules):
@@ -1724,7 +1724,7 @@ def check(building, rules):
                              + '(x من ' + _fmt(env[0]) + ' إلى ' + _fmt(env[0] + env[2]) + '، z من ' + _fmt(env[1])
                              + ' إلى ' + _fmt(env[1] + env[3]) + ('، حتى الوجه الخارجي للجدار' if sides else '')
                              + ') — داخل الارتدادات: ' + '، '.join(_called(r) for r in out[:6])
-                             + ('…' if len(out) > 6 else '') + '.' + _where(indices)})
+                             + ('…' if len(out) > 6 else '') + '.' + _where(indices, building)})
     land = rules['land']['w'] * rules['land']['d']
     # Audit ENG-09, FB-09 (D1-62): each storey is measured against the ratio its clause
     # gives it: the ground floor's (2-4 (1), 1-4 (1)), the first and typical floors of an
@@ -1750,7 +1750,7 @@ def check(building, rules):
                         ' احتياطًا؛ راجع ذلك مع أمانة منطقتك.')
         index = level.get('index')
         blocking.append({'code': 'PLOT_COVERAGE_EXCEEDED', 'severity': 'error',
-                         'message': message + (_where([index]) if type(index) is int else '')})
+                         'message': message + (_where([index], building) if type(index) is int else '')})
     _openings(building, rules, blocking, advisory)
     park = rules['parking']
     if park.get('placement') == 'none':
@@ -2144,7 +2144,7 @@ def default_check(building, brief, requirements, transcription=False, ran=None):
                                  + where + ' '
                                  + _fmt(rules['setbacks_m'][side]) + ' م، في: '
                                  + '، '.join(str(r.get('name') or r.get('id')) for r in inside[:6])
-                                 + ('…' if len(inside) > 6 else '') + '.' + _where(indices)})
+                                 + ('…' if len(inside) > 6 else '') + '.' + _where(indices, building)})
         hard.extend(item for item in blocking if of_stated(item))
 
     def told_as_stated(item):

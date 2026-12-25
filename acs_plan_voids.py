@@ -688,4 +688,4 @@ def _close_shaped(current, base, brief, requirements, confirmed, locked, groups,
 
 def _floors(model, members):
     from acs_storey_names import floors_text
-    return floors_text(_storeys(model, members)) or 'المخطط'
+    return floors_text(_storeys(model, members), model) or 'المخطط'

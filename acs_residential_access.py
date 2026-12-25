@@ -18,6 +18,7 @@ import re
 
 import acs_programs as P
 from acs_geometry_contract import court
+from acs_storey_names import street_index
 
 EPS = 0.0001
 OPPOSITE = {'N':'S','S':'N','E':'W','W':'E'}
@@ -1081,14 +1082,6 @@ def drawn_passage(a,b):
 def _shared_drawn(a,b):
     """shared() with twin doors up to TWIN_SLACK_M apart, as the sheets draw them."""
     return drawn_passage(a,b) is not None
-
-def street_index(levels):
-    """The index of the storey a person walks into from the street: the lowest one at or
-    above grade, never a basement under it; the lowest of all when every storey is below.
-    Live 2026-12-23: a villa's basement (index -1) was read as its ground floor, so the
-    guest WC upstairs was reported missing and no room was walked to at all."""
-    found=[l.get('index',0) for l in levels if isinstance(l,dict) and type(l.get('index',0)) is int]
-    return min([i for i in found if i>=0] or found,default=0)
 
 def _unreached(building):
     """Rooms of one building not reached through its doors: on the storey entered from

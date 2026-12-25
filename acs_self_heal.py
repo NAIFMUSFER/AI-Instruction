@@ -195,7 +195,7 @@ def _storey(model, templates):
     from acs_storey_names import floors_text
     indices = sorted({lv['index'] for lv in _levels(model) if lv.get('template') in templates
                       and lv.get('kind') != 'roof' and type(lv.get('index')) is int})
-    return floors_text(indices) or 'المخطط'
+    return floors_text(indices, model) or 'المخطط'
 
 
 def _rooms(model, template):

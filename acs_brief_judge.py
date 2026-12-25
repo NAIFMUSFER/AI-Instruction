@@ -29,6 +29,7 @@ from collections import Counter
 import acs_brief_check as BRIEF
 from acs_plot_rules import wall_half
 from acs_site_features import car_stalls, stalls_said, street_sides, street_width
+from acs_storey_names import storey_name
 
 KEY = BRIEF.JUDGED_KEY              # meta key; only ACS writes it
 OUTPUT_TOKENS = 9_000               # its reasoning and one line per demand
@@ -188,7 +189,7 @@ def facts(model):
     shown = {}
     for level in _dicts(model.get("levels")):
         if level.get("kind") != "roof":
-            shown.setdefault(level.get("template"), []).append(str(level.get("name") or level.get("index")))
+            shown.setdefault(level.get("template"), []).append(storey_name(level, model["levels"]))
     out.append("عدد الأدوار: %d" % sum(len(v) for v in shown.values()))
     for template, names in shown.items():
         floor = floors.get(template) if isinstance(template, str) else None

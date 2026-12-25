@@ -45,6 +45,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import acs_geometry_contract as GC  # noqa: E402  (beside this file: the sandbox mounts them)
 import acs_report_facts as RF  # noqa: E402
 from acs_site_features import access_layout, car_stalls, drawn_stalls, ground_level, site_features, stalls_said, street_sides, street_width  # noqa: E402
+from acs_storey_names import storey_name  # noqa: E402
 
 VERSION = 2
 OUTPUTS = "/mnt/session/outputs"
@@ -67,8 +68,6 @@ FRAME_MM = (20.0, 10.0, 410.0, 287.0)        # the sheet frame: left, bottom, ri
 STRIP_MM = 80.0                              # the title strip inside the frame, on the right
 PNG_WIDTH_PX = 2000
 GUARD_H = 1.1                                # a wall that only open-air rooms stand against
-STOREY_NAMES = ("الدور الأرضي", "الدور الأول", "الدور الثاني", "الدور الثالث", "الدور الرابع", "الدور الخامس",
-                "الدور السادس", "الدور السابع", "الدور الثامن", "الدور التاسع", "الدور العاشر")
 SECTION_LETTERS = ("أ", "ب")
 # acs_geometry_contract.open_passage, kept here so this file needs only the checks beside it.
 OPEN_PASSAGE_MIN_WIDTH_M = 2.4
@@ -540,8 +539,7 @@ class Design:
                 continue
             index = int(round(_f(level.get("index"), float(position))))
             elevation = _f(level.get("elevation"), index * self.fh)
-            name = _text(level.get("name")) or (STOREY_NAMES[index] if 0 <= index < len(STOREY_NAMES)
-                                                 else ("القبو" if index < 0 else "الدور %d" % index))
+            name = _text(storey_name(dict(level, index=index), listed))
             node = "L%d" % index if index >= 0 else "B%d" % -index
             if any(l["node"] == node for l in self.levels):
                 continue

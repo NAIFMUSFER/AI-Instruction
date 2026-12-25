@@ -1560,7 +1560,7 @@ def _core_break(building, storeys):
     from acs_storey_names import floor_name
     if all(type(level.get('index')) is int for level in storeys):
         storeys = sorted(storeys, key=lambda level: level['index'])
-    name = lambda i: floor_name(storeys[i].get('index'))
+    name = lambda i: floor_name(storeys[i].get('index'), building)
     cores, stairs, called = {}, set(), {}
     for i, level in enumerate(storeys):
         for room in building['floors'][level['template']]['rooms']:

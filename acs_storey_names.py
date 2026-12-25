@@ -1,9 +1,13 @@
-"""A storey named as the review's storey list names it (launch test round 4, L4-2).
+"""What each storey is called, and which one is entered from the street: the one owner for
+the report, the sheets, the IFC, the designer's drawings and every note.
 
-The review's notes said «الدور 1» and «الدور 2» beside a storey list that says «الدور
-الأول» and «الدور الثاني» (public/app/core/plan-labels.mjs floorLabel). The notes now use
-the list's words: «الدور الأرضي»، «الدور الأول»… «الدور الحادي عشر»، «القبو»، «القبو
-الثاني». Stdlib only; no provider call.
+``floor_name`` names a storey by its number: «الدور الأرضي»، «الدور الأول»… «الدور الحادي
+عشر»، «القبو»، «القبو الثاني» (the page's twin is public/app/core/plan-labels.mjs
+floorLabel). ``storey_name`` names a storey of a model: by the design's own Arabic name when
+it has one («الملحق العلوي»، «الميزانين»), else by its number. Until 25 Dec 2026 ten modules
+kept a list of their own: a customer's mezzanine was «الميزانين» in the report and the IFC,
+«الدور الأول» on the approved sheet, and a basement was «الدور -1» in a note that stopped
+his approval. Stdlib only; no provider call.
 """
 from __future__ import annotations
 
@@ -25,8 +29,13 @@ def ordinal(n):
     return (('الحادي' if unit == 1 else _UNITS[unit]) + ' و' + tens) if unit else tens
 
 
-def floor_name(index):
-    """plan-labels.mjs floorLabel: «الدور الأرضي»، «الدور الأول»، «القبو»، «القبو الثاني»."""
+def floor_name(index, model=None):
+    """The storey with that number: «الدور الأرضي»، «الدور الأول»، «القبو»، «القبو الثاني»;
+    in a ``model``, as that model names it (storey_name)."""
+    levels = _occupied(model)
+    level = next((l for l in levels if l.get('index') == index), None) if type(index) is int else None
+    if level is not None:
+        return storey_name(level, levels)
     if type(index) is not int:
         return 'الدور ' + str(index)
     if index == 0:
@@ -37,9 +46,59 @@ def floor_name(index):
     return 'الدور ' + (word or str(index))
 
 
-def floors_text(indices):
-    """«الدور الأول»، «الدور الأول والدور الثاني»، «الدور الأرضي، الدور الأول والدور الثاني»."""
-    names = [floor_name(i) for i in indices]
+def _occupied(model):
+    levels = model.get('levels') if isinstance(model, dict) else None
+    return [l for l in levels if isinstance(l, dict) and l.get('kind') != 'roof'] if isinstance(levels, list) else []
+
+
+def _written(level):
+    name = ' '.join(level['name'].split()) if isinstance(level.get('name'), str) else ''
+    return name[5:] if name.startswith('مخطط ') else name
+
+
+def own_name(level, levels=()):
+    """The Arabic name the design itself gives a storey, or None: one that only counts it
+    («الأول»، «دور 1»), one that another of ``levels`` carries too («الدور المتكرر»), and a
+    name in other letters are no name of its own."""
+    name = _written(level)
+    if not any('\u0621' <= ch <= '\u064a' for ch in name):
+        return None
+    words = name.split()
+    if words[0] in ('دور', 'الدور', 'قبو', 'القبو') and len(words) == 2 and words[1].lstrip('-').isdigit():
+        return None
+    if type(level.get('index')) is int and floor_name(level['index']) in (name, 'الدور ' + name):
+        return None
+    if sum(1 for l in levels if isinstance(l, dict) and l.get('kind') != 'roof' and _written(l) == name) > 1:
+        return None
+    return name
+
+
+def storey_name(level, levels=()):
+    """What every output calls one storey of a model (a level {index, name, kind}): its own
+    name, else its number. ``levels``: the model's levels, so that no two share one name."""
+    if level.get('kind') == 'roof':
+        return 'السطح'
+    name = own_name(level, levels)
+    if name:
+        return name
+    if type(level.get('index')) is int:
+        return floor_name(level['index'])
+    return str(level.get('name') or level.get('id') or level.get('template') or '')
+
+
+def street_index(levels):
+    """The index of the storey a person walks into from the street: the lowest one at or
+    above grade, never a basement under it; the lowest of all when every storey is below.
+    Live 2026-12-23: a villa's basement (index -1) was read as its ground floor, so the
+    guest WC upstairs was reported missing and no room was walked to at all."""
+    found = [l.get('index', 0) for l in levels if isinstance(l, dict) and type(l.get('index', 0)) is int]
+    return min([i for i in found if i >= 0] or found, default=0)
+
+
+def floors_text(indices, model=None):
+    """«الدور الأول»، «الدور الأول والدور الثاني»، «الدور الأرضي، الدور الأول والدور الثاني»;
+    in a ``model``, by the names it gives them."""
+    names = [floor_name(i, model) for i in indices]
     if not names:
         return ''
     return names[0] if len(names) == 1 else '، '.join(names[:-1]) + ' و' + names[-1]

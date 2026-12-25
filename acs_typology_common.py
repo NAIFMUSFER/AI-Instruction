@@ -23,6 +23,7 @@ import math
 from collections import defaultdict
 
 from acs_geometry_contract import OUTSIDE_FACE_ROLES
+from acs_storey_names import floor_name
 
 EPS = 1e-4
 SHARED_EDGE_MIN_M = 0.6        # same as acs_validate.SHARED_EDGE_MIN: a wall, not a corner touch
@@ -334,12 +335,6 @@ def rooms_of(building, template):
     return [r for r in rooms or [] if isinstance(r, dict) and valid_rect(r)]
 
 
-def floor_name(index):
-    names = {0: 'الدور الأرضي', 1: 'الدور الأول', 2: 'الدور الثاني', 3: 'الدور الثالث',
-             4: 'الدور الرابع', 5: 'الدور الخامس'}
-    return names.get(index, 'الدور ' + str(index))
-
-
 def label(template, room):
     name = room.get('name') if isinstance(room.get('name'), str) and room['name'].strip() else room.get('id')
     return '[' + str(template) + '/' + str(room.get('id')) + '] «' + str(name).strip()[:60] + '» '
@@ -509,9 +504,9 @@ def storey_diagonal(rooms):
     return math.hypot(max(xs) - min(xs), max(zs) - min(zs)) if rooms else 0.0
 
 
-def _exit_short_words(index, load, need, provided, rooms):
+def _exit_short_words(storey, index, load, need, provided, rooms):
     """Say what exits() counted. Several outside doors in one hall still count once."""
-    lead = (floor_name(index) + '، الإشغال التقديري ' + str(load)
+    lead = (storey + '، الإشغال التقديري ' + str(load)
             + ' شخصًا. الحد الأدنى للمخارج في هذا الفحص ' + str(need) + '. ')
     if index != 0:
         return lead + 'عدد أدراج الهروب المرصودة ' + str(provided) + '. راجع مسارات الخروج ووفّر أدراج هروب مستقلة ومتباعدة.'
@@ -553,7 +548,7 @@ def egress_findings(building, loads, limits, options=None):
         found = exits(rooms, at_ground, ground_roles)
         if need and len(found) < need:
             out.append(finding('EGRESS_EXITS_SHORT', 'error',
-                _exit_short_words(index, load, need, len(found), rooms),
+                _exit_short_words(floor_name(index, building), index, load, need, len(found), rooms),
                 'code', 'IBC2015_T1006.3.1', fix='add independent exits: ' + str(need) + ' needed for load '
                 + str(load), template=template, storey=index, occupant_load=load, required=need,
                 provided=len(found)))
@@ -564,7 +559,7 @@ def egress_findings(building, loads, limits, options=None):
             minimum = storey_diagonal(rooms) / ratio
             if gap < minimum - EPS:
                 out.append(finding('EGRESS_EXITS_TOO_CLOSE', sev,
-                    floor_name(index) + ': المسافة بين المخرجين ' + fmt(gap) + ' م أقل من '
+                    floor_name(index, building) + ': المسافة بين المخرجين ' + fmt(gap) + ' م أقل من '
                     + ('ثلث' if use_spr else 'نصف') + ' قطر الدور (' + fmt(minimum) + ' م). باعد بين الدرجين أو المخرجين.',
                     'code', 'IBC2015_1007.1.1', fix='move exits apart: >= ' + fmt(minimum) + ' m',
                     template=template, storey=index, separation_m=round(gap, 2), minimum_m=round(minimum, 2)))
@@ -709,7 +704,7 @@ def fixture_findings(building, groups, male_share, source, roles=TOILET_ROLES, s
         occupied = [r for r in rooms_of(building, t) if (role(r) in served if served is not None else
                     role(r) not in CIRCULATION_ROLES | TOILET_ROLES | OUTSIDE_FACE_ROLES)]
         if occupied and toilet_storeys and any(not ({k - 1, k, k + 1} & toilet_storeys) for k in indices[t]):
-            out.append(finding('FIXTURES_TOO_FAR', 'error', floor_name(i) + ' بلا دورات مياه فيه أو في دور ملاصق.'
+            out.append(finding('FIXTURES_TOO_FAR', 'error', floor_name(i, building) + ' بلا دورات مياه فيه أو في دور ملاصق.'
                 + ' أضف دورة مياه في هذا الدور.', 'code', 'IPC2015_T403.1', fix='add toilets on this storey',
                 template=t, storey=i))
     if not rooms and total_load > 0:
@@ -849,7 +844,7 @@ def core_findings(building):
             if role(room) in CORE_ROLES:
                 cores[room.get('core_id') or room.get('id')] = room
         if not any(role(r) in STAIR_ROLES for r in cores.values()):
-            out.append(finding('CORE_STAIRS_MISSING', 'error', floor_name(index) + ' بلا درج. لكل دور درج role=stairs '
+            out.append(finding('CORE_STAIRS_MISSING', 'error', floor_name(index, building) + ' بلا درج. لكل دور درج role=stairs '
                 'بالمستطيل نفسه وcore_id نفسه في كل الأدوار.', 'program', fix='add the stairs core on this storey',
                 template=template, storey=index))
             continue
@@ -864,7 +859,7 @@ def core_findings(building):
                     fix='copy core rect ' + str(room['rect']) + ' with core_id ' + str(key),
                     template=template, room=other))
             elif other is None and role(room) in CORE_ROLES:
-                out.append(finding('CORE_MISSING_ON_STOREY', 'error', floor_name(index) + ': النواة «' + str(key)
+                out.append(finding('CORE_MISSING_ON_STOREY', 'error', floor_name(index, building) + ': النواة «' + str(key)
                     + '» الموجودة في الأرضي غير موجودة هنا.', 'program',
                     fix='add core ' + str(key) + ' rect ' + str(room['rect']), template=template, storey=index))
     return out

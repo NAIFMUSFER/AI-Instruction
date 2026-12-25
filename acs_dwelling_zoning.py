@@ -622,12 +622,12 @@ def _fmt(value):
 class _Place:
     """Where a finding is: the floor template, its levels and the flat."""
 
-    def __init__(self, template, levels, unit, single, names=None):
+    def __init__(self, template, levels, unit, single, names=None, building=None):
         self.template, self.unit, self.single = template, unit, single
         self.levels = [str(l.get('id') or template) for l in levels]
         # A floor at grade: its doors to the outside are entrances (an upper floor's open onto balconies).
         self.ground = any(l.get('index') in (0, None) for l in levels)
-        floors = ' و'.join(T.floor_name(l['index'] if type(l.get('index')) is int else 0) for l in levels)
+        floors = ' و'.join(T.floor_name(l['index'] if type(l.get('index')) is int else 0, building) for l in levels)
         self.ar = (floors + ': ' if floors else '') if single or not unit else \
             ('%s، %s: ' % (floors, _unit_ar(unit, names)) if floors else '%s: ' % _unit_ar(unit, names))
 
@@ -1002,7 +1002,7 @@ def zoning_findings(building, brief=None):
         rooms = T.rooms_of(building, template)
         for unit, own in _groups(rooms, single).items():
             here = []
-            counts = _floor(rooms, own, _Place(template, levels, unit or None, single, names), wall_t, here, request)
+            counts = _floor(rooms, own, _Place(template, levels, unit or None, single, names, building), wall_t, here, request)
             # A floor read as one dwelling for want of unit_ids is zoned only where
             # someone lives: not a basement car park, nor a lobby floor.
             if single or unit or counts['zoned']:

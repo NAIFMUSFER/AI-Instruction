@@ -10,6 +10,7 @@ import json
 import re
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -20,11 +21,13 @@ import acs_bim as BIM  # noqa: E402
 import acs_brief_check as BC  # noqa: E402
 import acs_brief_judge as J  # noqa: E402
 import acs_designer_draw as DD  # noqa: E402
+import acs_life_safety as LS  # noqa: E402
 import acs_plan_drafting as D  # noqa: E402
 import acs_plot_rules as P  # noqa: E402
 import acs_report_facts as RF  # noqa: E402
 import acs_shape_apply as SA  # noqa: E402
 import acs_site_features as SITE  # noqa: E402
+import acs_storey_names as NAMES  # noqa: E402
 import facts_buildings as FB  # noqa: E402
 from acs_plan_lock_binding import PlanLockWorkspace  # noqa: E402
 from acs_plan_projection import project  # noqa: E402
@@ -239,6 +242,81 @@ class StreetSides(unittest.TestCase):
         self.assertEqual(page.returncode, 0, page.stderr[-800:])
         for way, found in zip(self.WAYS, json.loads(page.stdout)):
             self.assertEqual(found, {"own": ["N"], "band": [["N", 15]], "front": ["N"], "gates": 1}, way)
+
+
+def ifc_names(model):
+    """({storey name}, [(space name, its long name)]) read out of the IFC file."""
+    from acs_plan_ifc_export import export_approved_ifc
+    ws, rid = FB.approved(model)
+    with tempfile.TemporaryDirectory() as out:
+        path = Path(out) / "a.ifc"
+        export_approved_ifc(ws, rid, path)
+        text = path.read_text(encoding="utf-8")
+    text = re.sub(r"\\X2\\([0-9A-F]+)\\X0\\", lambda m: bytes.fromhex(m[1]).decode("utf-16-be"), text)
+    storeys = re.findall(r"=IFCBUILDINGSTOREY\('[^']*',#\d+,'([^']*)'", text)
+    return storeys, re.findall(r"=IFCSPACE\('[^']*',#\d+,'([^']*)',(?:\$|'[^']*'),(?:\$|'[^']*'),#\d+,(?:\$|#\d+),'([^']*)'", text)
+
+
+class StoreyNames(unittest.TestCase):
+    """One storey, one name: the design's own Arabic name, else its number."""
+
+    def said(self, model):
+        """{level index: the name}, after every output has been asked and has agreed."""
+        levels = [l for l in sorted(model["levels"], key=lambda l: l["index"]) if l.get("kind") != "roof"]
+        ws, rid = FB.approved(model)
+        titles = [D.level_title_ar(l, l["index"], model["levels"]).removeprefix("مخطط ") for l in levels]
+        report = [row[0].removeprefix("المساحة المبنية في ") for row in RF.summary_rows(model)
+                  if row[0].startswith("المساحة المبنية في ") and not row[0].endswith("كل الأدوار")]
+        storeys, spaces = ifc_names(model)
+        page = [project(ws.get(rid).revision, l["index"]).get("level_name") for l in levels]
+        kit = [l["name"] for l in DD.Design(copy.deepcopy(model)).levels]
+        self.assertEqual(titles, [name for _, name in sorted(zip([l["index"] for l in levels], report))])
+        self.assertEqual(titles, storeys)
+        self.assertEqual(titles, sorted(kit, key=titles.index))
+        self.assertEqual({long.rsplit(" – ", 1)[1] for _, long in spaces}, set(titles))
+        self.assertEqual(titles, [name or NAMES.floor_name(l["index"]) for name, l in zip(page, levels)])
+        self.assertEqual(titles, [NAMES.floors_text([l["index"]], model) for l in levels])
+        return dict(zip([l["index"] for l in levels], titles))
+
+    def test_a_storey_with_a_name_of_its_own_keeps_it_in_every_output(self):
+        self.assertEqual(self.said(FB.mezzanine()), {0: "الدور الأرضي", 1: "الميزانين"})
+        self.assertEqual(self.said(FB.l_plate()), {-2: "القبو السفلي", -1: "القبو العلوي", 0: "الدور الأرضي"})
+        self.assertEqual(self.said(FB.home()), {-1: "القبو", 0: "الدور الأرضي", 1: "الدور الأول"})
+
+    def test_a_storey_named_by_its_number_in_other_letters_or_like_another_is_said_by_its_number(self):
+        for names in (("B1", "GF", "L1"), ("القبو 1", "الأرضي", "دور 1"), (None, None, None), ("الدور المتكرر",) * 3, ("مخطط القبو", " ", 7)):
+            model = FB.home()
+            for level, name in zip(sorted(model["levels"], key=lambda l: l["index"]), names):
+                level["name"] = name
+            with self.subTest(names=names):
+                self.assertEqual(self.said(model), {-1: "القبو", 0: "الدور الأرضي", 1: "الدور الأول"})
+
+    def test_a_note_about_a_basement_never_counts_below_zero(self):
+        model = FB.home()
+        model["levels"] = [dict(l, name="B1") if l["index"] == -1 else l for l in model["levels"]]
+        for floor in model["floors"].values():
+            next(r for r in floor["rooms"] if r["role"] == "stairs")["rect"] = [8, 11, 3, 3.4]      # too short for its flights
+        blocking, _ = LS.stair_review(model)
+        said = [i["message"] for i in blocking if i["room_ref"][1] == "b_stairs"]
+        self.assertTrue(said and all("في القبو" in m and "-1" not in m for m in said), said)
+
+    def test_the_street_storey_has_one_owner(self):
+        import acs_residential_access as A
+        import acs_villa_program as V
+        self.assertIs(A.street_index, NAMES.street_index)
+        self.assertIs(V.street_index, NAMES.street_index)
+        self.assertEqual([NAMES.street_index([{"index": i} for i in row]) for row in ([-2, -1, 0, 1], [1, 2], [-3, -2], [])], [0, 1, -3, 0])
+
+    def test_the_page_names_a_designs_storeys_as_the_sheets_do(self):
+        listed = [make()["levels"] for make in FB.KINDS.values()]
+        listed += [[{"index": i, "name": n} for i, n in enumerate(names)] for names in
+                   (("مخطط الملحق", "دور 1", "B1"), ("متكرر", "متكرر", "الروف"), ("الأرضي", "الأول", " الدور  الثاني "), (None, 4, ""))]
+        script = ("import {storeyTitle} from './public/app/core/plan-labels.mjs';import fs from 'node:fs';"
+                  "process.stdout.write(JSON.stringify(JSON.parse(fs.readFileSync(0,'utf8')).map(list=>list.map(l=>storeyTitle(l,list)))));")
+        page = subprocess.run(["node", "--input-type=module", "-e", script], input=json.dumps(listed), capture_output=True,
+                              text=True, cwd=ROOT, timeout=60)
+        self.assertEqual(page.returncode, 0, page.stderr[-800:])
+        self.assertEqual(json.loads(page.stdout), [[NAMES.storey_name(l, levels) for l in levels] for levels in listed])
 
 
 if __name__ == "__main__":

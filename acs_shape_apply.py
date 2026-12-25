@@ -453,7 +453,7 @@ def _storey(model, template):
     idx = sorted(lv["index"] for lv in model.get("levels") or [] if isinstance(lv, dict)
                  and lv.get("template") == template and type(lv.get("index")) is int and lv.get("kind") != "roof")
     try:
-        return floors_text(idx) or ""
+        return floors_text(idx, model) or ""
     except Exception:
         return ""
 

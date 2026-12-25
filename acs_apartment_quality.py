@@ -366,7 +366,7 @@ def check(building, brief=None, requirements=None):
     import acs_plot_rules as P
     where = {}
     for template, indices in P._groups(building):
-        where.setdefault(template, P._where(indices))
+        where.setdefault(template, P._where(indices, building))
     out = []
     for code, template, room, measured in _measure(building, brief, requirements):
         item = {'code': code, 'severity': 'advisory',

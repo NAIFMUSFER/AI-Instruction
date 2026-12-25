@@ -11,6 +11,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from acs_plan_review import PlanError
+from acs_storey_names import floor_name
 from acs_api_errors import ar_count
 
 BUCKET = "acs-plan-sources"
@@ -878,7 +879,6 @@ def _trim(rect, block, least=0.5):
 
 # ---- Several floors in one read (U4) ---------------------------------------
 MAX_FLOORS = 6
-FLOOR_NAMES = ("الدور الأرضي", "الدور الأول", "الدور الثاني", "الدور الثالث", "الدور الرابع", "الدور الخامس")
 STAIR_ROLES = ("stair", "stairs", "staircase")
 CORE_SNAP_M = 0.6
 
@@ -1406,7 +1406,7 @@ def candidate(brief, requirements, option, max_provider_calls, plan_source):
                 "هذه صورة الصفحة المختارة فقط. لا تفترض محتوى الصفحات الأخرى أو تكرر الأدوار غير الظاهرة."
                 if len(floors) == 1 else
                 "هذه صورة %s فقط (دور %d من %d). أخرج هذا الدور وحده بقالب واحد، ولا تكرر الأدوار الأخرى."
-                % (FLOOR_NAMES[floor["level"]], index + 1, len(floors)))
+                % (floor_name(floor["level"]), index + 1, len(floors)))
             cad = None
             if floor.get("dxf") in drawings and scale.get("kind") == "file":
                 import acs_plan_dxf as DXF
@@ -1416,7 +1416,7 @@ def candidate(brief, requirements, option, max_provider_calls, plan_source):
                     # The rooms the file draws, in the frame of this image (N-2).
                     cad = DXF.view_rooms(drawings[floor["dxf"]], floor.get("view"), owner_unit)
                     if cad and len(floors) > 1:
-                        cad["floor"] = FLOOR_NAMES[floor["level"]]
+                        cad["floor"] = floor_name(floor["level"])
                     if cad and cad.get("rooms"):
                         floor_system += "\n" + FILE_ROOMS_RULE
             text = prompt

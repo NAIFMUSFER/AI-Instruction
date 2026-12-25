@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import {createHash, webcrypto} from 'node:crypto';
 import {exportFileName,fileWord} from '../../public/app/ui/file-names.mjs';
+import {levelName} from '../../public/app/core/plan-labels.mjs';
 import {verifyArtifactDelivery} from '../../public/app/core/approved-files.mjs';
 // Execute the production export boundary with delayed artifact and loader replies.
 const source=fs.readFileSync('public/app/ui/connected-workspace.mjs','utf8');
@@ -19,7 +20,7 @@ const response={revision_id:'R1',data_base64:Buffer.from(bytes).toString('base64
 function setup(){
  const nodes=new Map(),mounted=[],downloads=[],stills=[],replies=defer();let disposed=0;
  const $=id=>{if(!nodes.has(id))nodes.set(id,{hidden:true,value:'0',dataset:{},replaceChildren(){}});return nodes.get(id);};
- const context=vm.createContext({$,state:{revision_id:'R1'},packet:{revision,projections:[{level_index:0}]},revisionEpoch:1,viewerEpoch:1,activeStep:4,viewerDispose:null,api:()=>replies.promise,bytes64:s=>new Uint8Array(Buffer.from(s,'base64')),crypto:webcrypto,Uint8Array,exportFileName,fileWord,verifyArtifactDelivery,isRoofProjection:p=>p?.level_kind==='roof',fileProject:()=>'qyas-alada-fila-3',showApprovedGLTF:async(c,b,id,options)=>{assert.equal(options.isCurrent(),true);mounted.push(id);return()=>{disposed++;};},status(){},download:(...args)=>downloads.push(args),photoreal:(host,source,id)=>stills.push([source,id]),clearViewer:()=>{context.viewerEpoch++;},showViewerFallback(){throw new Error('unexpected fallback');},JSON});
+ const context=vm.createContext({$,state:{revision_id:'R1'},packet:{revision,projections:[{level_index:0}]},revisionEpoch:1,viewerEpoch:1,activeStep:4,viewerDispose:null,api:()=>replies.promise,bytes64:s=>new Uint8Array(Buffer.from(s,'base64')),crypto:webcrypto,Uint8Array,exportFileName,fileWord,levelName,verifyArtifactDelivery,isRoofProjection:p=>p?.level_kind==='roof',fileProject:()=>'qyas-alada-fila-3',showApprovedGLTF:async(c,b,id,options)=>{assert.equal(options.isCurrent(),true);mounted.push(id);return()=>{disposed++;};},status(){},download:(...args)=>downloads.push(args),photoreal:(host,source,id)=>stills.push([source,id]),clearViewer:()=>{context.viewerEpoch++;},showViewerFallback(){throw new Error('unexpected fallback');},JSON});
  vm.runInContext(body+';globalThis.invoke=exportFile',context);return{context,mounted,downloads,stills,replies,get disposed(){return disposed;}};
 }
 for(const [name,change,display]of[

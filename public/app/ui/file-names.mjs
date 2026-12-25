@@ -116,9 +116,9 @@ export function fileWord(word,arabic=keepsArabicNames()){return arabic?WORDS[wor
 
 // The floor of a plan file: «L0», «all-floors»; in Arabic «مخطط-الدور-الأرضي»,
 // «مخطط-الدور-الأول», «مخطط-القبو», «مخطط-السطح» (`roof`: the roof deck), «مخطط-كل-الأدوار».
-export function floorWords(level,{roof=false,arabic=keepsArabicNames()}={}){
+export function floorWords(level,{roof=false,arabic=keepsArabicNames(),name=''}={}){
   if(!arabic)return level==='all'?'all-floors':Number.isInteger(level)?'L'+level:'';
-  const floor=level==='all'?'كل الأدوار':roof?'السطح':Number.isInteger(level)?floorLabel(level):'';
+  const floor=level==='all'?'كل الأدوار':roof?'السطح':Number.isInteger(level)?name||floorLabel(level):'';
   return floor?'مخطط-'+floor.split(/\s+/).join('-'):'';
 }
 
@@ -142,12 +142,12 @@ export function buildingFileName(meta,arabic=keepsArabicNames()){
 // «ACS-qyas-alada-fila-3-V7-plan-all-floors.pdf» where Arabic may be dropped).
 // Where Arabic is kept, the words are Arabic: «ACS-فيلا-العدة-3-V7-مخطط-الدور-الأرضي.svg»,
 // «…-V7-مخطط-كل-الأدوار.pdf», «…-V7-المجسم.gltf», «…-V7-ملف-المراجعة.json» (fileWord,
-// floorWords). roof: the level is the roof deck. what: the word after the version for
+// floorWords). roof: the level is the roof deck. floor: the storey's name on its sheet. what: the word after the version for
 // any other file («snapshot», «notes», «project», «model-data»; fileWord).
-export function exportFileName({format,version,level=null,ext,project='',roof=false,what=null,arabic=keepsArabicNames()}){
+export function exportFileName({format,version,level=null,ext,project='',roof=false,floor='',what=null,arabic=keepsArabicNames()}){
   const v=Number.isInteger(version)?'V'+version:'';
   const kind=what??{pdf:'plan-all-floors',gltf:'model',glb:'model',obj:'model',model:'model-data',review:'review',png:'snapshot',ifc:''}[format];
-  const tail=['svg','dxf'].includes(format)&&!what?floorWords(level,{roof,arabic}):kind?fileWord(kind,arabic):'';
+  const tail=['svg','dxf'].includes(format)&&!what?floorWords(level,{roof,arabic,name:floor}):kind?fileWord(kind,arabic):'';
   const parts=['ACS',project,v,tail].filter(Boolean);
   return savedFileName(parts.join('-')+(ext||'.'+format),'ACS',arabic);
 }

@@ -53,7 +53,7 @@ import math
 import re
 
 from acs_geometry_contract import OUTSIDE_FACE_ROLES
-from acs_storey_names import said_name
+from acs_storey_names import floor_name, said_name
 
 STAIR_ROLES = ("stairs", "stair")
 NOT_OCCUPIED = ("stairs", "stair", "elevator", "lift", "shaft", "roof_deck", "void", "duct")
@@ -574,7 +574,7 @@ def dead_ends(building, residential=None):
                 continue
             seen.add(key)
             name = said_name(room)
-            storey = STOREY_NAMES[index] if 0 <= index < len(STOREY_NAMES) else "الدور %d" % index
+            storey = floor_name(index, building)
             out.append({"code": "EGRESS_DEAD_END", "level": level_id, "room": room.get("id"),
                         "blocking": blocks("EGRESS_DEAD_END"),
                         "ar": "«%s» في %s ممر مسدود الطرف: يمتد نحو %.1f م بعد آخر مخرج منه (درج أو ممر يؤدي إلى "
@@ -643,22 +643,15 @@ def stair_advisories(building, skip=()):
 FLOOR_LANDING_MIN_M = 0.85      # acs_stairs.CODE_MIN_ENTRY_M: ACS's own code-minimum stair keeps it
 HALF_LANDING_CAP_M = 1.219      # IBC 1011.6: a landing need not be deeper than 48 in
 DRAFT_TOL_M = 0.0025            # acs_plan_drafting.TOL: the drafting fits to the same tolerance
-STOREY_NAMES = ("الدور الأرضي", "الدور الأول", "الدور الثاني", "الدور الثالث", "الدور الرابع", "الدور الخامس",
-                "الدور السادس", "الدور السابع", "الدور الثامن", "الدور التاسع", "الدور العاشر")
-
 
 def _m(value):
     return "%.2f م" % value
 
 
-def _room_words(room, level):
+def _room_words(room, level, building):
     name = said_name(room)
     where = ("«%s»" % name) if re.search(r"درج|سلم", name) else ("غرفة الدرج «%s»" % name)
-    index = level.get("index")
-    storey = level.get("name") if isinstance(level.get("name"), str) and re.search(r"[؀-ۿ]", level["name"]) \
-        else (STOREY_NAMES[index] if isinstance(index, int) and 0 <= index < len(STOREY_NAMES)
-              else "الدور %s" % (index,))
-    return "%s في %s" % (where, storey)
+    return "%s في %s" % (where, floor_name(level.get("index"), building))
 
 
 def _door_spans(room, frame):
@@ -857,7 +850,7 @@ def _later_rule():
         return False
 
 
-def _main_width(level, room, item, served):
+def _main_width(level, room, item, served, words):
     """The STAIR_MAIN_WIDTH finding of one drawn stair, or None: its flight, floor
     landing and half landing against MAIN_STAIR_WIDTH_MIN_M, each landing at least
     the drawn flight. A note while its row in RULES does not block (unverified,
@@ -881,7 +874,7 @@ def _main_width(level, room, item, served):
     what = "الدرج المشترك" if served == "shared" else "درج المسكن"
     who = "درج يخدم أكثر من مسكن" if served == "shared" else "درج يخدم مسكنًا واحدًا"
     message = ("%s (%s): %s. %s لعرض %s وبسطاته %s، ولا تقل كل بسطة عن عرض القلبة (%s)."
-               % (_room_words(room, level), who, "، و".join(short),
+               % (words, who, "، و".join(short),
                   "الحد الأدنى" if blocking else "القيمة التخطيطية", what, _m(need), _m(fw)))
     return {"code": "STAIR_MAIN_WIDTH", "severity": "error" if blocking else "advisory",
             "room_ref": [level.get("template"), room.get("id")], "served": served,
@@ -889,14 +882,7 @@ def _main_width(level, room, item, served):
             "message": _ended(message, "STAIR_MAIN_WIDTH")}
 
 
-def _storey_words(level):
-    index = level.get("index")
-    if isinstance(level.get("name"), str) and re.search(r"[؀-ۿ]", level["name"]):
-        return level["name"]
-    return STOREY_NAMES[index] if isinstance(index, int) and 0 <= index < len(STOREY_NAMES) else "الدور %s" % (index,)
-
-
-def _discontinuous(drawn):
+def _discontinuous(drawn, building):
     """STAIR_FLIGHT_DISCONTINUOUS findings (FB-12, D1-30): two storeys one stair joins
     (acs_plan_drafting.stair_room_links) whose floor landings ACS draws at different
     ends of the stair room, or with the flights turned, so the flight that leaves one
@@ -926,15 +912,16 @@ def _discontinuous(drawn):
                 continue
             seen.add(tuple(ref))
             name = str(odd[1].get("name") or odd[1].get("id") or "").strip()
+            lower, upper = (floor_name(row[0].get("index"), building) for row in (low, high))
             out.append({"code": "STAIR_FLIGHT_DISCONTINUOUS",
                         "severity": "error" if blocks("STAIR_FLIGHT_DISCONTINUOUS") else "advisory", "room_ref": ref,
                         "storeys": [low[0].get("index"), high[0].get("index")],
                         "message": "الدرج لا يتصل بين %s و%s: بسطة الدور في «%s» عند طرفها %s في %s وعند طرفها %s في %s، "
                                    "فلا تصل القلبة الصاعدة إلى بسطة الدور التي فوقها. اجعل باب غرفة الدرج في الدورين "
                                    "عند الطرف نفسه لتتصل القلبات."
-                                   % (_storey_words(low[0]), _storey_words(high[0]), name,
-                                      ENDS_AR.get(low[2]["frame"]["end"], ""), _storey_words(low[0]),
-                                      ENDS_AR.get(high[2]["frame"]["end"], ""), _storey_words(high[0]))})
+                                   % (lower, upper, name,
+                                      ENDS_AR.get(low[2]["frame"]["end"], ""), lower,
+                                      ENDS_AR.get(high[2]["frame"]["end"], ""), upper)})
     return out
 
 
@@ -996,7 +983,7 @@ def _lifts_into(rooms, room):
     return out
 
 
-def _lift_finding(level, room, lifts, served):
+def _lift_finding(level, room, lifts, served, words):
     """LIFT_OPENS_INTO_STAIR (FB-13, D1-29): a lift door into the stair room of a stair
     several dwellings share, or of a building that is not a dwelling. A note while its
     row in RULES does not block (unverified, D1-21); it blocks once it does."""
@@ -1005,7 +992,7 @@ def _lift_finding(level, room, lifts, served):
     who = "والدرج يخدم أكثر من مسكن" if served == "shared" else "والدرج مخرج مبنى غير سكني"
     message = ("باب المصعد %s يفتح داخل %s، %s. %s: يفتح المصعد على بهو الدور أو الممر المشترك، لا داخل "
                "غرفة الدرج، فيبقى الدرج طريق خروج لا ممرًا إلى المصعد."
-               % (names, _room_words(room, level), who, "المطلوب" if blocking else "القيمة التخطيطية"))
+               % (names, words, who, "المطلوب" if blocking else "القيمة التخطيطية"))
     return {"code": "LIFT_OPENS_INTO_STAIR", "severity": "error" if blocking else "advisory",
             "room_ref": [level.get("template"), room.get("id")], "served": served or "not_dwelling",
             "lift_refs": [[level.get("template"), l.get("id")] for l in lifts],
@@ -1037,7 +1024,7 @@ def stair_review(building, transcription=False):
             continue
         ref = [level.get("template"), room.get("id")]
         core = room.get("core_id") or tuple(_rect(room) or ref)   # one core on several storeys: once
-        words = _room_words(room, level)
+        words = _room_words(room, level, building)
         if item is None:
             if core not in sized:
                 sized.add(core)
@@ -1070,14 +1057,14 @@ def stair_review(building, transcription=False):
             told_only.add(tuple(ref))
         served = stair_served(building, room)
         if served and core not in wide:
-            found = _main_width(level, room, item, served)
+            found = _main_width(level, room, item, served, words)
             if found:
                 wide.add(core)
                 valued.append(found)
         storey = _storey_rooms(building, level)
         lifts = _lifts_into(storey, room)
         if lifts and served != "villa":
-            valued.append(_lift_finding(level, room, lifts, served))
+            valued.append(_lift_finding(level, room, lifts, served, words))
         length, span = frame["length"], frame["span"]
         if core not in sized:
             short = _short_parts(item, rmax, tmin, wmin)
@@ -1105,7 +1092,7 @@ def stair_review(building, transcription=False):
                                         % (str(lift.get("name") or lift.get("id")).strip()[:40], words, onto))
                 blocking.append(found)
                 break
-    blocking += _discontinuous(drawn)
+    blocking += _discontinuous(drawn, building)
     # The room notes of a core already found short are that finding's words.
     skip = [[lv.get("template"), r.get("id")] for lv, r, _, _ in drawn
             if isinstance(r, dict) and (r.get("core_id") or tuple(_rect(r) or ())) in sized]

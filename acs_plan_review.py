@@ -573,8 +573,9 @@ def _mismatch_message(model, r, actual, minimum=False, maximum=False):
                 words = next((n for n in named if n and not re.fullmatch(r"[A-Za-z0-9_.#:@ -]+", n)), None)
             label += (" «%s»" % words[:60]) if words else " من النوع المطلوب"
     level = r.get("level")
-    if type(level) is int and level >= 0:
-        label += " في الدور الأرضي" if level == 0 else " في الدور %d فوق الأرضي" % level
+    if type(level) is int:
+        from acs_storey_names import floor_name
+        label += " في " + floor_name(level)
     template = r.get("template")
     floor = (model.get("floors") or {}).get(template) if _id(template) else None
     if isinstance(floor, dict) and isinstance(floor.get("name"), str) and floor["name"].strip():

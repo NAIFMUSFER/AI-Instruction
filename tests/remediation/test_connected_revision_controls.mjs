@@ -217,7 +217,7 @@ function setup(){
   assert.equal(vm.runInContext('lengthText',ctx)(14.258),'14.26');
   assert.equal(vm.runInContext('lengthText',ctx)(13.18),'13.18');
   assert.equal(vm.runInContext('lengthText',ctx)(12),'12');
-  assert.ok(source.includes("' الموقع '+lengthText(p.site.w)+' × '+lengthText(p.site.d)+' م · '+(isRoofProjection(p)?'السطح':floorLabel(p.level_index))"));
+  assert.ok(source.includes("' الموقع '+lengthText(p.site.w)+' × '+lengthText(p.site.d)+' م · '+(isRoofProjection(p)?'السطح':levelName(p.level_index,[p]))"));
   assert.ok(source.includes("if(piece&&piece.head!==item)continue;"),'the deck is listed once');
   console.log('PASS: a read roof is one deck in the room list, and the site reads to the centimetre');
 }
@@ -247,12 +247,13 @@ function setup(){
   assert.match(fs.readFileSync('public/app/styles/connected-workspace.css','utf8'),/#cwPlan \.cw-roof-edge \{ fill:none; stroke:#446a7e; stroke-width:\.08; pointer-events:none; \}/);
   // The warehouse «إطلاق2-مستودع» V1 listed its three roofs as «السطح ١ / ٢ / ٣»: each is
   // named by what it covers (roofName, tested in test_plan_labels.mjs).
-  const labels=vm.createContext({arabicDigits:v=>String(v).replace(/[0-9]/g,d=>'٠١٢٣٤٥٦٧٨٩'[d]),floorLabel:i=>'الدور '+i,roomLabel:v=>v,
+  const labels=vm.createContext({arabicDigits:v=>String(v).replace(/[0-9]/g,d=>'٠١٢٣٤٥٦٧٨٩'[d]),levelName:(i,all)=>all.find(p=>p.level_index===i)?.level_name||'الدور '+i,roomLabel:v=>v,
     roofName:(p,all,nameOf)=>p.cover?'سطح '+nameOf(p.cover):null,packet:null});
   vm.runInContext(between('const isRoofProjection = p','function issueRoomRef(')+';this.levelLabel=levelLabel;',labels);
   const roof=(index,cover)=>({level_index:index,level_kind:'roof',level_auto:true,cover});
   labels.packet={projections:[{level_index:0,level_kind:null},roof(1,'غرفة التبريد'),roof(2,null),roof(3,'منطقة الاستلام')]};
   assert.deepEqual(labels.packet.projections.map(labels.levelLabel),['الدور 0','سطح غرفة التبريد · افتراضي غير مشغول','السطح ٢ · افتراضي غير مشغول','سطح منطقة الاستلام · افتراضي غير مشغول']);
+  assert.equal(labels.levelLabel({level_index:1,level_kind:null,level_name:'الميزانين'}),'الميزانين','a storey is listed by the name its sheet carries');
   labels.packet={projections:[{level_index:0,level_kind:null},roof(1,'غرفة التبريد')]};
   assert.equal(labels.levelLabel(labels.packet.projections[1]),'السطح · افتراضي غير مشغول','one roof is «السطح»');
   console.log('PASS the roof plan is one deck with one outline, and several roofs are named by what they cover');

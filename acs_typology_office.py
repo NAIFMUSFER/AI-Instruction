@@ -214,7 +214,7 @@ def check(building, options=None):
                         + ' م. قلّل العمق أو أضف واجهة.', 'practice', 'BCO2019', template=template, room=room,
                         fix='keep workrooms within 10.5 m of an exterior wall', depth_m=round(depth, 2)))
         if index > 0 and not any(C.role(r) in C.TOILET_ROLES for r in rooms):
-            out.append(C.finding('OFFICE_STOREY_WITHOUT_TOILETS', 'advisory', C.floor_name(index)
+            out.append(C.finding('OFFICE_STOREY_WITHOUT_TOILETS', 'advisory', C.floor_name(index, building)
                 + ' بلا دورات مياه. في مباني المكاتب تكون دورات المياه في كل دور.', 'practice', 'SA_PRACTICE',
                 template=template, storey=index, fix='add male and female toilets on this storey'))
     levels = len(occupied)

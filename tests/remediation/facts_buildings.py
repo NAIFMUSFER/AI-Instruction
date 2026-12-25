@@ -8,8 +8,15 @@ stalls, a court open to the sky, a recessed porch, a mezzanine, two basements, s
 written as objects.
 """
 import copy
+from pathlib import Path
+import sys
 
-from typology_fixtures import connect, finish, mosque, office, outside_door, room
+ROOT = Path(__file__).resolve().parents[2]
+for _path in (ROOT / "tools", ROOT, ROOT / "tests/remediation"):
+    if str(_path) not in sys.path:
+        sys.path.insert(0, str(_path))
+
+from typology_fixtures import connect, finish, mosque, office, outside_door, room  # noqa: E402
 
 FLOOR, WALL_H, WALL_T = 3.5, 3.1, 0.2
 
@@ -185,3 +192,16 @@ def mezzanine():
 
 KINDS = {"home": home, "flats": flats, "warehouse": warehouse, "office": office, "factory": factory,
          "mosque": mosque, "l_plate": l_plate, "mezzanine": mezzanine}
+
+
+def approved(model, brief="مخطط"):
+    """(workspace, revision id) of the building approved whatever its review says: the
+    files, not the review, are read by these tests."""
+    from acs_plan_bridge import existing_geometry_verifier
+    from acs_plan_lock_binding import PlanLockWorkspace
+    from plan_determinism import _force_approve, deterministic
+    with deterministic():
+        ws = PlanLockWorkspace(verifier=existing_geometry_verifier)
+        rev = ws.propose(copy.deepcopy(model), brief=brief, requirements=[], expected_head=None, note="t")
+        _force_approve(ws, rev.id)
+    return ws, rev.id

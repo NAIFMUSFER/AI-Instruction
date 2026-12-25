@@ -51,6 +51,7 @@ import unicodedata
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import acs_geometry_contract as GC  # noqa: E402  (beside this file: the sandbox mounts them)
 from acs_site_features import car_stalls, stalls_said  # noqa: E402
+from acs_storey_names import storey_name, street_index  # noqa: E402
 
 STAIR_ROLES = frozenset({"stairs", "stair", "staircase", "stairwell", "fire_stair", "escape_stair"})
 LIFT_ROLES = frozenset({"elevator", "lift", "service_elevator", "freight_elevator", "service_lift"})
@@ -212,13 +213,11 @@ def storeys(building):
     return out
 
 
-def level_name(level):
-    return str(level.get("name") or level.get("id") or level.get("template") or "")
-
-
 def levels(building):
     """[(level name, template, rooms)] for every occupied level, lowest first."""
-    return [(level_name(level) or template, template, rooms) for level, template, rooms in storeys(building)]
+    found = storeys(building)
+    listed = [level for level, _, _ in found]
+    return [(storey_name(level, listed) or template, template, rooms) for level, template, rooms in found]
 
 
 def _core_count(building, roles):
@@ -528,7 +527,7 @@ def stair_figures(building):
             entry = out.setdefault(key, {"risers": risers, "riser_m": round(rise / risers, 4),
                                          "tread_m": round(tread, 4), "rise_m": round(rise, 3),
                                          "levels": [], "rooms": []})
-            name = str(level.get("name") or level.get("id") or level.get("template") or "")
+            name = storey_name(level, [row[1] for row in rows])
             if name not in entry["levels"]:
                 entry["levels"].append(name)
             if room.get("id") not in entry["rooms"]:
@@ -601,13 +600,15 @@ def summary_rows(building):
     land = float(w) * float(d) if w and d and w > 0 and d > 0 else None
     rows = [("مساحة الأرض", "%s م² (%s × %s م)" % (_m(land), _m(w), _m(d)))] if land else []
     total, counted = 0.0, 0
-    for level, template, rooms in storeys(building):
-        area, name = built_area(building, level, rooms), (level_name(level) or template).replace("|", "/")
+    found = storeys(building)
+    ground = street_index([level for level, _, _ in found])
+    for (level, _, rooms), (name, _, _) in zip(found, levels(building)):
+        area, name = built_area(building, level, rooms), name.replace("|", "/")
         if area <= 0:
             continue
         total, counted = total + area, counted + 1
         rows.append(("المساحة المبنية في " + name, _m(area) + " م²" + (
-            "، أي %.0f%% من الأرض" % (100 * area / land) if land and level.get("index") == 0 else "")))
+            "، أي %.0f%% من الأرض" % (100 * area / land) if land and level.get("index", 0) == ground else "")))
         cars = covered_parking(building, level, rooms)
         if cars:
             rows.append(("منها مواقف السيارات وممراتها في " + name, _m(cars) + " م² صافية"))

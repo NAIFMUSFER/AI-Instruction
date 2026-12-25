@@ -47,6 +47,7 @@ import math
 import re
 
 from acs_api_errors import ar_count
+from acs_storey_names import floor_name
 
 TOL = 0.30           # m: one wall read twice (wall thickness and reading error) is within this
 MIN_FACE = 0.30      # m: two rooms face each other along at least this much wall
@@ -756,9 +757,6 @@ def settle(building, level):
 
 
 # ── shared ──────────────────────────────────────────────────────────────────
-FLOOR_NAMES = ("الدور الأرضي", "الدور الأول", "الدور الثاني", "الدور الثالث", "الدور الرابع", "الدور الخامس")
-
-
 def _floors(building):
     floors = building.get("floors")
     for template, floor in (floors.items() if isinstance(floors, dict) else ()):
@@ -775,7 +773,7 @@ def _disclose(building, level, notes):
     said = meta.get("assumptions")
     if not isinstance(said, list):
         meta["assumptions"] = said = []
-    where = (FLOOR_NAMES[level] if 0 <= level < len(FLOOR_NAMES) else "الدور %d" % level) + ": "
+    where = floor_name(level) + ": "
     for text in notes:
         if where + text not in said:
             said.append(where + text)
