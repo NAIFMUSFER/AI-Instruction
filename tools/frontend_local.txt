@@ -35,6 +35,7 @@ render/street-band.mjs
 render/site-band.mjs
 generated/pbr-bridge.js
 ui/tap-gesture.mjs
+ui/section-cut.mjs
 ui/walk-rules.mjs
 ui/finish-palette.mjs
 ui/guest-floor-plan.mjs

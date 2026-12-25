@@ -219,7 +219,7 @@ const wiring=fs.readFileSync('public/app/ui/workspace-ui-wiring.js','utf8');
 const finishBlock=wiring.slice(wiring.indexOf('function applyFinish('),wiring.indexOf('/* ===',wiring.indexOf('function applyFinish(')));
 const roomSet={rooms:[pairA,pairB]};
 const change=vm.runInNewContext(finishBlock+'\napplyFinish',{
-  normHex:c=>c,getMat:()=>({}),roomOfTag:()=>({room:pairA,rid:'a',fkey:'F0'}),isolateTemplate:()=>roomSet});
+  normHex:c=>c,getMat:()=>({}),section:{sync(){}},roomOfTag:()=>({room:pairA,rid:'a',fkey:'F0'}),isolateTemplate:()=>roomSet});
 change(pairLeaves[0].name,'self','#906c46',pairLeaves[0]);
 assert.equal(pairA.doors[0].color,'#906c46');assert.equal(pairB.doors[0].color,'#906c46');
 console.log('PASS selected physical leaf finish persists on both matched canonical host records');

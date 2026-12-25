@@ -1,0 +1,150 @@
+'use strict';
+// The 3D on the page is one picture of one design (audit 2026-12-25), on an office over a
+// basement car park:
+//   1. the section cuts everything the picture holds, not only the model's own materials;
+//   2. a basement storey is seen from above, with nothing of the plot over it;
+//   3. a view keeps the building clear of a computer's toolbar;
+//   4. the roof he hid and the cut he made leave with the building they were made on;
+//   5. a part painted under a cut is cut too, and a press on a basement room reads and colours
+//      the basement, not the first floor's room of the same id;
+//   6. what he drew himself, his measure and his notes, is never cut.
+const path=require('node:path');
+const {ROOT,guestContext,openGuest}=require('./lib_guest_browser.cjs');
+const {launch}=require(path.join(ROOT,'tools/pw_chromium.js'));
+const ORIGIN='https://acs-viewer-layers.test';
+const PLAN=require('./fixtures/viewer/office_basement.json');
+const DESKTOP={name:'desktop',viewport:{width:1280,height:800}},PHONE={name:'phone',viewport:{width:393,height:852},isMobile:true,hasTouch:true};
+const failures=[];
+const check=(name,value,detail='')=>{if(!value)failures.push(name+' '+detail);console.log((value?'PASS ':'FAIL ')+name+(value?'':' '+detail));};
+
+const furnished=page=>page.waitForFunction(()=>{const s=window.ACS.stagingState?.();return s&&s.ready&&!s.pending;},null,{timeout:90000});
+async function show(page,building){await page.evaluate(b=>window.ACS.setModel(b),building);await furnished(page);}
+// the picture at rest: two frames in a row leave the camera where it was
+const rest=page=>page.evaluate(async()=>{
+  const {camera}=await import('/app/ui/workspace-ui-wiring.js');
+  const at=()=>[...camera.position.toArray(),...camera.quaternion.toArray()].map(v=>v.toFixed(3)).join(),end=performance.now()+60000;
+  for(let was='',still=0;still<2&&performance.now()<end;){
+    const drawn=window.ACS.guestRenderStats().draws;window.ACS.requestGuestRender();
+    while(window.ACS.guestRenderStats().draws===drawn&&performance.now()<end)await new Promise(done=>setTimeout(done,16));
+    still=at()===was?still+1:0;was=at();
+  }
+});
+const slide=(page,axis,value)=>page.evaluate(([axis,value])=>{const s=document.getElementById('clip_'+axis);s.value=value;s.dispatchEvent(new Event('input',{bubbles:true}));},[axis,String(value)]);
+/* What the picture draws past the cut: every mesh that stands wholly or partly beyond it and is
+   not cut by a plane there, by the layer of the scene it belongs to. */
+const pastTheCut=(page,axis)=>page.evaluate(async axis=>{
+  const {model}=await import('/app/ui/workspace-ui-wiring.js'),T=await import('three');
+  let scene=model;while(scene.parent)scene=scene.parent;
+  const at=parseFloat(document.getElementById('clipVal_'+axis).textContent),out={};let beyond=0;
+  scene.updateMatrixWorld(true);
+  scene.traverseVisible(o=>{
+    if(!o.isMesh||!o.geometry||o.name==='GROUND_PLANE')return;
+    if([].concat(o.material).some(m=>m.isShaderMaterial))return;   // the sky
+    const box=new T.Box3().setFromObject(o);if(!(box.max[axis]>at+.05))return;
+    beyond++;const point=box.getCenter(new T.Vector3());point[axis]=box.max[axis];
+    if([].concat(o.material).every(m=>(m.clippingPlanes||[]).some(p=>p.distanceToPoint(point)<0)))return;
+    let top=o;while(top.parent&&top.parent!==scene)top=top.parent;out[top.name||top.type]=(out[top.name||top.type]||0)+1;
+  });
+  return {at,beyond,out};
+},axis);
+/* What is seen first along a grid of rays over the rooms of a storey, from the camera. */
+const seenOn=(page,floor,template)=>page.evaluate(async([floor,template])=>{
+  const {model,camera,lastBuilding}=await import('/app/ui/workspace-ui-wiring.js'),T=await import('three');
+  let scene=model;while(scene.parent)scene=scene.parent;
+  scene.updateMatrixWorld(true);camera.updateMatrixWorld(true);
+  const meshes=[],level=lastBuilding.levels.find(l=>'F'+l.index===floor),ray=new T.Raycaster(),count={};let n=0,own=0;
+  scene.traverseVisible(o=>{if(o.isMesh&&![].concat(o.material).some(m=>m.isShaderMaterial))meshes.push(o);});
+  for(const room of lastBuilding.floors[template].rooms)for(const fx of [.3,.5,.7])for(const fz of [.3,.5,.7]){
+    const [x,z,w,d]=room.rect,to=new T.Vector3(x+w*fx,level.elevation+.02,z+d*fz),way=to.clone().sub(camera.position).normalize();
+    ray.set(camera.position,way);const hit=ray.intersectObjects(meshes,false)[0];if(!hit)continue;n++;
+    const o=hit.object,on=o.userData.floor||o.parent?.userData?.floor||'';
+    // a wall of the same storey may stand in the line of sight; something of the plot may not
+    if(on===floor)own++;else{let top=o;while(top.parent&&top.parent!==scene)top=top.parent;const k=(top.name||top.type)+' '+on+' '+(o.name||'').slice(0,40);count[k]=(count[k]||0)+1;}
+  }
+  return {n,own,count};
+},[floor,template]);
+
+async function run(browser,size,body){
+  const {context}=await guestContext(browser,size,ORIGIN),{page,errors}=await openGuest(context,ORIGIN);
+  try{await show(page,PLAN);await body(page);check(size.name+': no page error',errors.length===0,errors.join(' | '));}
+  finally{await context.close();}
+}
+(async()=>{
+  const browser=await launch();
+  try{
+    await run(browser,DESKTOP,async page=>{
+      // 2 · the basement, by its own button and from above
+      await page.evaluate(()=>window.ACS.guestView('top','F-1'));await rest(page);
+      const under=await seenOn(page,'F-1','base');
+      check('the basement is what its own view shows',under.n>10&&under.own===under.n,JSON.stringify(under));
+      await page.evaluate(()=>window.ACS.guestView('top','F0'));await rest(page);
+      const ground=await seenOn(page,'F0','ground');
+      check('the ground floor is seen as before',ground.n>10&&ground.own/ground.n>.95,JSON.stringify(ground));
+      const plot=await page.evaluate(async()=>{const {model}=await import('/app/ui/workspace-ui-wiring.js');let s=model;while(s.parent)s=s.parent;let g=null;s.traverse(o=>{if(o.name==='GROUND_PLANE')g=o;});return g.position.y;});
+      check('the ground is back at its own height',Math.abs(plot+.1)<1e-6,String(plot));
+      // 3 · the storey drawn below the toolbar
+      const clear=await page.evaluate(async()=>{
+        const {model,camera}=await import('/app/ui/workspace-ui-wiring.js'),T=await import('three'),v=new T.Vector3();let top=Infinity;
+        model.traverseVisible(o=>{if(!o.isMesh||o.userData.acs_approved?.site)return;const b=new T.Box3().setFromObject(o);
+          for(const x of [b.min.x,b.max.x])for(const y of [b.min.y,b.max.y])for(const z of [b.min.z,b.max.z]){v.set(x,y,z).project(camera);top=Math.min(top,(1-v.y)/2*innerHeight);}});
+        return {top,bar:document.getElementById('camBar').getBoundingClientRect().bottom};});
+      check('no part of the building lies under the toolbar',clear.bar>0&&clear.top>=clear.bar-1,JSON.stringify(clear));
+      // 1 · the cut, on every layer
+      await page.evaluate(()=>window.ACS.guestView('exterior'));
+      await page.locator('#cbClip').click();
+      for(const axis of ['x','y']){
+        await slide(page,axis,axis==='x'?50:45);await rest(page);
+        const past=await pastTheCut(page,axis);
+        check('nothing stands past the cut ('+axis+')',past.beyond>20&&Object.keys(past.out).length===0,JSON.stringify(past));
+        if(axis==='x')await slide(page,axis,100);
+      }
+      // 5 · painted under the cut, and in the basement
+      const painted=await page.evaluate(async()=>{
+        const W=await import('/app/ui/workspace-ui-wiring.js'),room=(template,id)=>W.lastBuilding.floors[template].rooms.find(r=>r.id===id);
+        const cutOn=o=>[].concat(o.material).every(m=>(m.clippingPlanes||[]).length===3),walls=[];
+        const names={base:W.roomOfTag('FLOOR|F-1|b_park|plate').room.name,first:W.roomOfTag('FLOOR|F1|b_park|plate').room.name};
+        W.applyFinish('WALL|F-1|b_park|wN0','wall','#aa8866');
+        W.model.traverse(o=>{if(o.isMesh&&(o.userData.tag||'').startsWith('WALL|F-1|b_park|'))walls.push(cutOn(o));});
+        const before=new Set();W.model.traverse(o=>before.add(o));
+        W.applyFinish('FLOOR|F-1|b_park|w','ceiling','#223344');
+        const T=await import('three'),laid=[];W.model.updateMatrixWorld(true);
+        W.model.traverse(o=>{if(o.isMesh&&!before.has(o))laid.push(new T.Box3().setFromObject(o).max.y);});
+        return {names,walls,laid,base:room('base','b_park'),first:room('first','b_park')};});
+      check('a wall painted under the cut is cut',painted.walls.length>0&&painted.walls.every(Boolean),JSON.stringify(painted.walls));
+      check('the basement room is read as itself',painted.names.base==='مواقف القبو'&&painted.names.first==='قاعة اجتماعات',JSON.stringify(painted.names));
+      check('the colour goes to the basement room alone',painted.base.wall_color==='#aa8866'&&painted.base.ceiling_color==='#223344'&&!painted.first.wall_color&&!painted.first.ceiling_color,JSON.stringify([painted.base,painted.first]));
+      check('a surface laid for a colour lies in the basement',painted.laid.every(y=>y<=0),JSON.stringify(painted.laid));
+      // 6 · what he drew himself stays whole: the dots of his measure and his notes, past the cut too
+      const drawn=await page.evaluate(async()=>{
+        const W=await import('/app/ui/workspace-ui-wiring.js'),T=await import('three'),box=new T.Box3().setFromObject(W.model),far=box.max.clone();
+        W.setTool('measure');W.addMeasurePoint(box.min.clone());W.addMeasurePoint(far.clone());W.addMarker(far.clone(),1);W.updateVis();
+        const seen=[];for(const group of [W.measure.marks,W.noteMarkers])group.traverse(o=>{if(o.material)seen.push(!(o.material.clippingPlanes||[]).length);});
+        W.setTool('none');W.rebuildMarkers();return seen;});
+      check('his measure and his notes are not cut',drawn.length>=5&&drawn.every(Boolean),JSON.stringify(drawn));
+      // 4 · another building opens whole, with its roof
+      const opened=()=>page.evaluate(async()=>{
+        const {model}=await import('/app/ui/workspace-ui-wiring.js');let scene=model,cut=0,roof=0,shown=0;while(scene.parent)scene=scene.parent;
+        scene.traverseVisible(o=>{if(o.isMesh&&[].concat(o.material).some(m=>(m.clippingPlanes||[]).some(p=>p.constant<1e5)))cut++;});
+        const keys=new Set(window.ACS.exportModel().levels.filter(l=>l.kind==='roof').map(l=>'F'+l.index));
+        model.traverse(o=>{if(o.isMesh&&keys.has(o.userData.floor)){roof++;if(o.visible)shown++;}});
+        return {cut,roof,shown,slider:document.getElementById('clip_y').value,label:document.getElementById('clipVal_y').textContent};});
+      const sample=async kind=>{await page.evaluate(k=>window.ACS.guestWorkspace.sample(k),kind);await furnished(page);await page.evaluate(()=>window.ACS.guestView('exterior'));};
+      await sample('villa');
+      const next=await opened();
+      check('the next building opens whole',next.cut===0&&next.slider==='100'&&next.label==='—',JSON.stringify(next));
+      await page.locator('#floors button',{hasText:'إخفاء السطح'}).click();
+      const without=await opened();
+      check('the roof he hides is hidden',next.roof>0&&next.shown>0&&without.shown===0,JSON.stringify([next,without]));
+      await sample('residential');
+      const other=await opened();
+      check('another building has its roof',other.roof>0&&other.shown>0,JSON.stringify(other));
+    });
+    await run(browser,PHONE,async page=>{
+      await page.evaluate(()=>window.ACS.guestView('top','F-1'));await rest(page);
+      const under=await seenOn(page,'F-1','base');
+      check('phone: the basement is what its own view shows',under.n>10&&under.own===under.n,JSON.stringify(under));
+    });
+  }finally{await browser.close();}
+  if(failures.length){console.error('FAILED '+failures.length+'\n'+failures.join('\n'));process.exit(1);}
+  console.log('PASS the 3D is one picture of one design');
+})().catch(error=>{console.error(error);process.exit(1);});

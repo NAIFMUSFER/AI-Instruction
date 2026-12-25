@@ -860,7 +860,7 @@ chk('and every declared eager/local/panel import exists — no missing import',
 # render/surface-patterns.mjs), and the visitor's studio takes the 3D viewer's soft light
 # (render/realism.mjs, no state of its own). Each is import()ed from one URL, like the rest.
 # Any other module declared twice, or one of these declared twice in one route, is still refused.
-_SHARED_ROUTE = ['render/staging-plan.mjs', 'render/furniture-models.mjs', 'render/staging.mjs', 'render/interior-fitout.mjs', 'render/surface-patterns.mjs', 'render/realism.mjs', 'render/street-band.mjs', 'ui/tap-gesture.mjs', 'ui/walk-rules.mjs', 'ui/finish-palette.mjs']
+_SHARED_ROUTE = ['generated/object-library.mjs', 'core/object-kinds.mjs', 'render/staging-plan.mjs', 'render/furniture-models.mjs', 'render/staging.mjs', 'render/interior-fitout.mjs', 'render/surface-patterns.mjs', 'render/realism.mjs', 'render/street-band.mjs', 'ui/tap-gesture.mjs', 'ui/walk-rules.mjs', 'ui/finish-palette.mjs']
 _twice = sorted(x for x in set(_IMPORTED) if _IMPORTED.count(x) > 1)
 chk('the import list has no duplicate: a module evaluated twice is a second '
     'copy of its state (only the staging with its real furniture, finishing and patterns, the soft light, the street band, the tap and walk rules and the finish palette are declared by both the guest and the 3D viewer routes)',
