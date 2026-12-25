@@ -9,6 +9,7 @@ import { CHANGE_SCOPE, apartmentConfirmation } from '../core/local-apartment.mjs
 import { installGuestRoomCard } from './guest-room-card.mjs';
 import { installGuestTour } from './guest-tour.mjs';
 import { openGuestProjectsDialog, listGuestProjects } from './guest-projects.mjs';
+import { installBackStep } from './back-step.mjs';
 import { CHANGES_HERE } from '../trust/saved-design.mjs';
 // A house, or a building of another use the device does not draw: the server's own word
 // list (acs_programs.json building_words), whole words, written by tools/build_building_words.py.
@@ -358,6 +359,25 @@ async function openGuestWorkspace() {
   try { installGuestRoomCard(A); } catch { A.guestRoomCard = null; }
   // The tour of the rooms is presentation too: if it fails, the views stay in «•••».
   try { installGuestTour(A, { message: text => { if (text || A.guestRecoveryReadable) feedbackMessage(text); } }); } catch { A.guestTour = null; }
+  // The phone's Back closes what is open before it leaves the page (ui/back-step.mjs). The
+  // account's own page keeps its history itself (ui/member-studio.mjs).
+  if (!member) {
+    const on = (id, close) => ({ element: $(id), open: () => $(id)?.classList.contains('on'), close });
+    const generated = ns => () => A[ns]?.panel?.close?.();
+    installBackStep([
+      { element: $('left'), open: () => innerWidth <= 820 && $('left')?.classList.contains('open'), close: () => { A.setProjectPanelOpen?.(false); $('panelToggle')?.focus(); } },
+      { element: $('camBar'), open: () => innerWidth <= 820 && $('camBar')?.classList.contains('mobile-open'), close: () => $('mobileToolsToggle')?.click() },
+      { element: options, open: () => options.open, close: () => closeOptions(true) },
+      { open: () => A.guestViewState?.()?.mode === 'interior' && !A.walking?.(), close: () => chooseView('exterior') },
+      { open: () => A.walking?.(), close: () => $('wExit')?.click() },
+      { element: $('guestRoomCard'), open: () => $('guestRoomCard') && !$('guestRoomCard').hidden, close: () => A.guestRoomCard?.close() },
+      on('acsWorkspace', () => A.workspace?.close?.()),
+      on('rvPanel', generated('render')), on('bxPanel', generated('bim')), on('dcPanel', generated('docs')),
+      on('pqPanel', generated('pbr')), on('adPanel', generated('archdetail')),
+      on('noteModal', () => $('nmCancel')?.click()),
+      on('acsA11yAlt', () => A.closeAccessibleAlternative?.()),
+    ]);
+  }
   const showProjects = () => openGuestProjectsDialog(A, A_AUTH_SCOPE()).catch(() => feedbackMessage('تعذّر عرض المشاريع المحفوظة على هذا الجهاز.'));
   $('guestProjects').addEventListener('click', () => {
     closeOptions(true); // the menu item itself will be hidden when the dialog closes
