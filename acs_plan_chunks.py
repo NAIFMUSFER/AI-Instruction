@@ -577,7 +577,7 @@ def _dock_intents(value):
     out = []
     for item in value if isinstance(value, list) else []:
         if (isinstance(item, dict) and item.get("edge") in ("N", "S", "E", "W")
-                and type(item.get("count")) is int and 1 <= item["count"] <= 24):
+                and type(item.get("count")) is int and 1 <= item["count"] <= 60):      # 60 doors: a wall of 220 m
             out.append({"edge": item["edge"], "count": item["count"]})
     return out[:4]
 

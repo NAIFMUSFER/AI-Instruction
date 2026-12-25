@@ -1481,6 +1481,10 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
             prompt += (" الارتدادات المذكورة: " + "، ".join("من الجهة " + WP.SIDE_AR[e] + " " + WP._fmt(v) + " م"
                                                           for e, v in sorted(setbacks.items(), key=lambda i: WP.EDGES.index(i[0])))
                        + "؛ لا تضع غرفًا داخلها.")
+        if confirmed.get('level_count') != 1:
+            # A warehouse's stair room gets its size too: the paid drafts drew it for a house.
+            from acs_life_safety import stair_room_text
+            prompt += "\n" + stair_room_text((4.0, 6.0, 8.0), "general")
     # One villa or house: the livable-villa rules and the confirmed villa program
     # (step 01 villa fields) join the prompt and the planning policy. Apartment
     # buildings keep exactly their prompt and policy.

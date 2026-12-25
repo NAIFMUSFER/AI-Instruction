@@ -323,6 +323,14 @@ def _uncovered(occupied, floors, top, wall_h, floor_height):
     return out
 
 
+def _line(value):
+    """A cut's place without its float noise, never moved: a wall that stands between two
+    micrometres (a plan fitted to its area) stays where it is, or the piece would reach over
+    the room beside it and the review refuse the plan for ACS's own roof."""
+    near = round(value, 6)
+    return near if abs(near - value) < 1e-9 else value
+
+
 def _open_pieces(rc, above):
     """The rectangles of ``rc`` that no room above covers: the room itself when none does.
     Until 2026-12-23 a room under the corner of an upper one stood open to the sky whole. Cut
@@ -333,11 +341,8 @@ def _open_pieces(rc, above):
              for o in above if _overlaps(rc, o)]
     if not cover:
         return [rc]
-    # The cuts stand on the storey's own lines to the nanometre: rounded to 6 decimals, a roof
-    # beside a room of 9.245333 m ran 0.0000005 m over it, and the review refused the whole
-    # building for rooms standing on each other (acs_plan_review.EPS is 0.0000001 m).
-    xs = sorted({round(v, 9) for v in [x0, x1] + [v for c in cover for v in (c[0], c[2])]})
-    zs = sorted({round(v, 9) for v in [z0, z1] + [v for c in cover for v in (c[1], c[3])]})
+    xs = sorted({_line(v) for v in [x0, x1] + [v for c in cover for v in (c[0], c[2])]})
+    zs = sorted({_line(v) for v in [z0, z1] + [v for c in cover for v in (c[1], c[3])]})
 
     def covered(x, z):
         return any(c[0] < x < c[2] and c[1] < z < c[3] for c in cover)
@@ -363,7 +368,7 @@ def _open_pieces(rc, above):
                     strips.append([start, i, j, j + 1])
         kept, lost = [], 0.0
         for a, b, c, d in strips:
-            u, v, w, h = us[a], vs[c], round(us[b] - us[a], 9), round(vs[d] - vs[c], 9)
+            u, v, w, h = us[a], vs[c], _line(us[b] - us[a]), _line(vs[d] - vs[c])
             if min(w, h) < ROOF_PIECE_M - _EPS:
                 lost += w * h
             else:

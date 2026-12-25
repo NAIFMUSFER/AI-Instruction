@@ -19,6 +19,8 @@ const own=(value,key)=>Object.prototype.hasOwnProperty.call(value,key);
 const clone=value=>structuredClone(value);
 const error=code=>{const failure=new Error(code);failure.code=code;throw failure;};
 const round=value=>_pyRound(value,6);
+// A cut's place without its float noise, never moved (acs_roof._line).
+const line=value=>{const near=round(value);return Math.abs(near-value)<1e-9?near:value;};
 const str=value=>value===null||value===undefined?'None':value===true?'True':value===false?'False':String(value);
 function number(value){
   if(typeof value==='number')return value;
@@ -170,7 +172,7 @@ function openPieces(r,above){
   const x0=r[0],z0=r[1],x1=r[0]+r[2],z1=r[1]+r[3];
   const cover=above.filter(o=>overlaps(r,o)).map(o=>[Math.max(x0,o[0]),Math.max(z0,o[1]),Math.min(x1,o[0]+o[2]),Math.min(z1,o[1]+o[3])]);
   if(!cover.length)return [r];
-  const cuts=values=>[...new Set(values.map(round))].sort((a,b)=>a-b);
+  const cuts=values=>[...new Set(values.map(line))].sort((a,b)=>a-b);
   const xs=cuts([x0,x1].concat(cover.flatMap(c=>[c[0],c[2]]))),zs=cuts([z0,z1].concat(cover.flatMap(c=>[c[1],c[3]])));
   const covered=(x,z)=>cover.some(c=>c[0]<x&&x<c[2]&&c[1]<z&&z<c[3]);let best=null;
   for(const swap of [false,true]){
@@ -187,7 +189,7 @@ function openPieces(r,above){
     }
     const kept=[];let lost=0;
     for(const [a,b,c,d]of strips){
-      const u=us[a],v=vs[c],w=round(us[b]-us[a]),h=round(vs[d]-vs[c]);
+      const u=us[a],v=vs[c],w=line(us[b]-us[a]),h=line(vs[d]-vs[c]);
       if(Math.min(w,h)<ROOF_PIECE_M-EPS)lost+=w*h;else kept.push(swap?[v,u,h,w]:[u,v,w,h]);
     }
     lost=round(lost);

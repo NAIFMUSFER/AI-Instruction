@@ -404,8 +404,10 @@ def _passages(rooms):
 def _dock_walls(docked):
     """[(room, edge, doors)] of the main building's dock walls, the longest first."""
     main, rooms = WP._main(docked), WP._rooms(docked, WP.ground_template(docked))
-    walls = [(r, d['edge'], d['count']) for r in main if any(r is g for g in rooms) for d in r.get('docks') or []
-             if isinstance(d, dict) and d.get('edge') in WP.EDGES and type(d.get('count')) is int]
+    row = lambda r, edge: sum(d['count'] for d in r['docks'] if isinstance(d, dict) and d.get('edge') == edge
+                              and type(d.get('count')) is int)      # a long row is several groups
+    walls = [(r, edge, row(r, edge)) for r in main if any(r is g for g in rooms) and isinstance(r.get('docks'), list)
+             for edge in WP.EDGES if row(r, edge)]
     return sorted(walls, key=lambda w: (w[0]['rect'][2 if w[1] in 'NS' else 3], w[1]), reverse=True)
 
 

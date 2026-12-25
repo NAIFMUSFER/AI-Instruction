@@ -776,12 +776,13 @@ def _short_parts(item, rmax, tmin, wmin):
     return short
 
 
-def stair_room_text(heights=(3.2, 3.6, 4.0)):
+def stair_room_text(heights=(3.2, 3.6, 4.0), kind="dwelling"):
     """One prompt line: the clear size a two-flight stair room needs (N9, live 2026-12-09:
     a villa's 3.80 m stair room left a 0.16 m floor landing at a 3.6 m storey height and
-    the review refused the paid draft). The sizes stair_review asks, for a dwelling."""
+    the review refused the paid draft). The sizes stair_review asks of a dwelling, or
+    ("general") of any other building."""
     import acs_drafting_standards as STD
-    code = STD.STAIR["dwelling"]
+    code = STD.STAIR[kind]
     rmax, tmin = code["riser_max_m"]["value"], code["tread_min_m"]["value"]
     wmin = code.get("width_min_small_m", code["width_min_m"])["value"]
     wdraw = code["width_min_m"]["value"]

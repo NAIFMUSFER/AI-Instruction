@@ -30,7 +30,8 @@ DOCK_PITCH_MIN = 3.66       # 12 ft minimum centres                       [dock]
 # pedestrian door. acs_plan_integrity blocks an edit that narrows a vehicle
 # door below it.                                                         [dock]
 VEHICLE_DOOR_MIN_W = 2.7
-MAX_DOCKS_PER_GROUP = 24    # canonical dock-group count limit (scorecard/handoff)
+MAX_DOCKS_PER_GROUP = 24    # canonical dock-group count limit (scorecard/handoff); a longer row is several groups
+MAX_DOCKS = 200             # the most docks a brief or a planner's wall is read with
 # Planning depths (metres).
 STAGING_DEPTH_MIN = 16.0    # floor-drop one 53 ft / 13.6 m trailer load  [staging]
 TRUCK_COURT_MIN = 35.0      # 2 x 16.5 m articulated truck + 2 m          [apron]
@@ -112,6 +113,16 @@ def is_warehouse(model):
     if raw in _INDUSTRIAL:
         return True
     return bool(raw) and _industrial_label(raw)
+
+
+def _for_storage(model):
+    """True for an industrial building that stores goods: a workshop or a factory is not
+    measured by the pallets its walls would hold, unless its plan racks some."""
+    import acs_programs as P
+    meta = model.get('meta') if isinstance(model.get('meta'), dict) else {}
+    raw = str(meta.get('type') or meta.get('building_type') or '').strip().lower()
+    return (raw if raw in P.PROGRAMS else P.read_type(raw)['type']) != 'factory' or any(
+        room.get('racks') for t in model.get('floors') or {} for room in _rooms(model, t))
 
 
 def _industrial_label(raw):
@@ -252,7 +263,7 @@ def stash_dock_intents(building):
             at = {'template': template, 'room': room['id']}
             for item in docks if isinstance(docks, list) else []:
                 if (isinstance(item, dict) and item.get('edge') in EDGES and type(item.get('count')) is int
-                        and 1 <= item['count'] <= MAX_DOCKS_PER_GROUP):
+                        and 1 <= item['count'] <= MAX_DOCKS):
                     intents.append(dict(at, edge=item['edge'], count=item['count']))
             for item in doors if isinstance(doors, list) else []:
                 if isinstance(item, dict) and item.get('edge') in EDGES:
@@ -459,11 +470,11 @@ def layout_docks(building, requirements, intents, brief=None):
             run = _longest_run(room, rooms, edge) if edge else None
             if run:
                 group = 0 if _role(room) in _INBOUND else 1 if _role(room) in _OUTBOUND else 2
-                slots.append(((room['id'], edge), min(MAX_DOCKS_PER_GROUP, _capacity(run[1] - run[0])), group))
+                slots.append(((room['id'], edge), _capacity(run[1] - run[0]), group))
     for key in wanted:  # a planner intent on a non-dock zone keeps its own slot
         if key not in {s[0] for s in slots}:
             run = _longest_run(by_id[key[0]], rooms, key[1])
-            slots.append((key, min(MAX_DOCKS_PER_GROUP, _capacity(run[1] - run[0])), 2))
+            slots.append((key, _capacity(run[1] - run[0]), 2))
     caps = {k: c for k, c, _ in slots}
     counts = {k: min(n, caps.get(k, 0)) for k, n in wanted.items()}
     planned, have = sum(wanted.values()), sum(counts.values())
@@ -497,9 +508,11 @@ def layout_docks(building, requirements, intents, brief=None):
         run = _longest_run(room, rooms, edge)
         pitch, first = _group(run, n)
         height = _door_height(DOCK_DOOR_H, room, out)
-        existing.append({
-            'id': 'dock-' + edge.lower(), 'edge': edge, 'offset': first, 'width': DOCK_DOOR_W,
-            'height': height, 'count': n, 'pitch': pitch})
+        for k, done in enumerate(range(0, n, MAX_DOCKS_PER_GROUP)):     # one even row, 24 doors to a group
+            existing.append({
+                'id': 'dock-' + edge.lower() + ('-%d' % (k + 1) if k else ''), 'edge': edge,
+                'offset': round(first + done * pitch, 3), 'width': DOCK_DOOR_W, 'height': height,
+                'count': min(MAX_DOCKS_PER_GROUP, n - done), 'pitch': pitch})
         placed += n
         name = room.get('name') or rid
         notes.append('افتراض: أبواب أرصفة «%s» على الواجهة %s عددها %d، مقاس الباب %s × %s م وتباعد المراكز %s م '
@@ -1956,7 +1969,7 @@ def check(model, requirements=None, brief=None, topics=None):
                            % ('من كل الجهات' if len(touching) == 4 else 'من الجهة ' + ' و'.join(SIDE_AR[e] for e in touching)),
                            None))
     wall_h = model.get('wall_h')
-    if _num(wall_h) and 0 < wall_h < CLEAR_HEIGHT_MIN:
+    if _num(wall_h) and 0 < wall_h < CLEAR_HEIGHT_MIN and _for_storage(model):
         notes.append(_note('WAREHOUSE_CLEAR_HEIGHT_LOW',
                            'ارتفاع الجدار %s م أقل من %s م؛ يتسع لنحو ثلاثة مستويات بالتات على الأكثر. أكّد الارتفاع الصافي المطلوب.'
                            % (_fmt(wall_h), _fmt(CLEAR_HEIGHT_MIN)), 'height'))
@@ -2173,7 +2186,7 @@ def _dock_mentions(t):
             more = _MORE.match(t, more.end())
     for m in _EN_DOCKS.finditer(t):
         n = _count(m.group('n'))
-        if n and 1 <= n <= 200 and free(m.start(), m.end()) and not _NEGATED.search(t, max(0, m.start() - 24), m.start()):
+        if n and 1 <= n <= MAX_DOCKS and free(m.start(), m.end()) and not _NEGATED.search(t, max(0, m.start() - 24), m.start()):
             found.append((m.start(), m.end(), n, _EN_USES[m.group('use') or m.group('use2') or 'loading'], HEAD))
     return sorted(found, key=lambda f: f[:3])
 

@@ -90,6 +90,21 @@ class DockLayout(unittest.TestCase):
         out, _ = WP.layout_docks(model(), [], intents)
         self.assertEqual(measure_plan(out)['metrics']['dock_count'], 10)  # no requirement: as planned
 
+    def test_a_long_wall_takes_more_than_twenty_four_doors_in_one_even_row(self):
+        """24 is what one group holds, not what a wall holds: 40 doors were cut to 24."""
+        plan = {'meta': {'type': 'warehouse'}, 'site': {'w': 170.0, 'd': 110.0}, 'wall_t': 0.3, 'wall_h': 9.0,
+                'levels': [{'id': 'L0', 'index': 0, 'template': 'g'}],
+                'floors': {'g': {'rooms': [{'id': 'rec', 'role': 'receiving', 'rect': [5, 40, 160, 18], 'walls': 'none'},
+                                           {'id': 'sto', 'role': 'storage', 'rect': [5, 58, 160, 40], 'walls': 'none'}]}}}
+        for planned in (40, 24):
+            out, notes = WP.layout_docks(plan, [req('dock_count', 40)],
+                                         [{'template': 'g', 'room': 'rec', 'edge': 'N', 'count': planned}])
+            groups = out['floors']['g']['rooms'][0]['docks']
+            self.assertEqual([(d['id'], d['count']) for d in groups], [('dock-n', 24), ('dock-n-2', 16)])
+            self.assertAlmostEqual(groups[1]['offset'], groups[0]['offset'] + 24 * groups[0]['pitch'], places=3)
+            self.assertEqual((WP.dock_doors(out), WP.docks_not_fitting(out)), (40, []))
+            self.assertFalse([n for n in notes if n.startswith('تنبيه')], notes)
+
     def test_intent_on_an_interior_wall_moves_to_the_exterior_wall(self):
         intents = [{'template': 'ground', 'room': 'receiving', 'edge': 'S', 'count': 3}]
         out, _ = WP.layout_docks(model(), [], intents)
@@ -264,6 +279,20 @@ class ReviewNotes(unittest.TestCase):
             else:
                 self.assertIn(WP.SOURCES[note['source']], note['message'])
             self.assertNotRegex(note['message'], 'مطابق|compliant|معتمد')
+
+    def test_only_a_building_for_storage_is_measured_by_its_pallets(self):
+        """A joinery workshop of 4.5 m was told its wall holds three levels of pallets."""
+        def told(kind, racks=None):
+            plan = model(wall_h=4.5)
+            plan['meta']['type'] = kind
+            if racks:
+                rooms(plan)['storage']['racks'] = racks
+            return [n for n in WP.check(plan, []) if n['code'] == 'WAREHOUSE_CLEAR_HEIGHT_LOW']
+        for kind in ('warehouse', 'مستودع', 'logistics', 'cold_store'):
+            self.assertEqual(len(told(kind)), 1, kind)
+        for kind in ('factory', 'ورشة نجارة', 'مصنع أثاث'):
+            self.assertEqual(told(kind), [], kind)
+        self.assertEqual(len(told('factory', [{'id': 'r1', 'kind': 'pallet', 'x': 2, 'z': 2, 'w': 10, 'd': 1.1, 'h': 3}])), 1)
 
     def test_interior_dock_zone_is_flagged(self):
         b = model(rooms=[('storage', [0, 0, 80, 20]), ('qc', [0, 20, 30, 20]), ('receiving', [30, 20, 20, 20]),
@@ -793,6 +822,15 @@ class Pipeline(unittest.TestCase):
         review = ws.review(rev.id)
         self.assertTrue(review['can_approve'], review['issues'])
         self.assertNotIn('WAREHOUSE_NO_PERSONNEL_EXIT', codes(review['advisories']))
+
+    def test_a_warehouse_of_two_storeys_is_told_the_size_its_stair_needs(self):
+        """The planner drew a house's stair in it, and the review refused the paid plan."""
+        import acs_life_safety as LS
+        size = LS.stair_room_text((4.0, 6.0, 8.0), 'general')
+        self.assertIn('8.11 m for a 8.0 m storey height', size)
+        for storeys in (1, 2):
+            _, requests = run_worker(outline_and_chunk(), [req('dock_count', 8), req('level_count', storeys)])
+            self.assertEqual(size in json.dumps(requests, ensure_ascii=False), storeys == 2)
 
     def test_missing_intents_are_completed_free_from_the_confirmed_total(self):
         result, _ = run_worker(outline_and_chunk(dock_intents=False), [req('dock_count', 6)])
