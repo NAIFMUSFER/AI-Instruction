@@ -2748,6 +2748,24 @@ def read_item_corners(building):
     return len(found)
 
 
+def read_type_word(building):
+    """meta.type as the one program id the checks, the drawings and the 3D read, from the
+    word the designer wrote (audit of 25 Dec 2026: the same plan got walls and dock checks as
+    "warehouse" and none as "distribution_center", «مستودع» or "cold-storage"). The
+    designer's own word stays in meta.type_stated; a word that names no program is left as
+    written, and a design with no type stays without one. So does one the trial's own, stricter
+    reading takes otherwise («سكن ممرضات تابع لمستشفى» is no hospital)."""
+    import acs_programs as P
+    import acs_type_scopes as TS
+    meta = building.get("meta") if isinstance(building, dict) else None
+    word = meta.get("type") if isinstance(meta, dict) else None
+    kind = P.checked_type(word) if isinstance(word, str) else None
+    closed = TS.closed_types()
+    if kind and kind != word and (kind in closed) == (TS.plan_type(building) in closed):
+        meta["type"] = kind
+        meta.setdefault("type_stated", word)
+
+
 def normalise_building(building):
     """Make an agent's building.json meet the workspace review's explicit forms, for free.
 
@@ -2781,8 +2799,10 @@ def normalise_building(building):
     written on one room of a shared wall is registered on the room behind it,
     the same opening (mirror_shared_doors, review 2026-12-01 #10).
     Each default used and each removal is stated once in meta.assumptions, so
-    the owner approves it knowingly. Nothing else changes."""
+    the owner approves it knowingly. The type's word becomes the program every
+    check and drawing reads (read_type_word). Nothing else changes."""
     seen = {}
+    read_type_word(building)
     floors = building.get("floors") if isinstance(building, dict) else None
     for floor in (floors or {}).values():
         for room in (floor or {}).get("rooms") or []:
