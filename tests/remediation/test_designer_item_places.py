@@ -182,6 +182,8 @@ class ARackNobodyMeasured(unittest.TestCase):
                 self.assertIn("الرف اليدوي: 2.4 م", said)
                 self.assertNotIn("8.0 م", said)
         self.assertEqual(one_rack({"rect": [3.0, 3.0, 6.0, 1.1]})[0]["kind"], "pallet")
+        for kind in ("retail", "office", "school", "auto_workshop"):
+            self.assertEqual(one_rack({"rect": [3.0, 3.0, 6.0, 1.1]}, kind)[0]["kind"], "shelf", "a high hall is not a store: " + kind)
         self.assertEqual(one_rack({"rect": [3.0, 3.0, 6.0, 0.5]})[0]["kind"], "shelf", "no pallet stands on half a metre")
         self.assertEqual(one_rack({"rect": [3.0, 3.0, 6.0, 1.1], "h": 6.0}, "retail")[0]["kind"], "pallet", "stated 6 m high")
         for word, kind in (("selective", "pallet"), ("gondola", "shelf"), ("shelves", "shelf"), ("cage", "cage")):
