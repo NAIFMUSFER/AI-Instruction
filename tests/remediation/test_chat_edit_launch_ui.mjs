@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import * as THREE from 'three';
 // FB-24's restart wording lives in design-status.mjs.
 import {restartNext} from '../../public/app/ui/design-status.mjs';
+import {ownerReport} from '../../public/app/ui/design-report.mjs';
 
 // Launch test round 1 (2026-12-02): the page side of written edits and paid actions.
 // The shipped code is run here against stand-ins; no network, no provider.
@@ -162,13 +163,12 @@ await check('A-3: a running edit followed elsewhere stays an edit',async()=>{
 
 // ── Rule 4: codes and English the owner saw ──────────────────────────────
 const lockSlice=slice('const LOCK_TARGETS=','\nfunction renderVersions(');
-const reportSlice=()=>slice('const REPORT_FILES=','function showReport(');
 function words({engineer=false,packet=null}={}){
   const names={'level_0/level_0_warehouse_1':'المستودع – الدور الأرضي','/level_0_warehouse_1':'المستودع – الدور الأرضي'};
   const ctx=vm.createContext({roleName,hasArabic:t=>/[؀-ۿ]/.test(t),engineerIds:()=>engineer,packet,WALL_NAMES:{N:'الشمالي',S:'الجنوبي',E:'الشرقي',W:'الغربي'},
     roomName:(template,id)=>names[(template||'')+'/'+id]||'فراغ'});
-  vm.runInContext(lockSlice+reportSlice()+';globalThis.w={ownerText,ownerReport,slotLabel};',ctx);
-  return ctx.w;
+  vm.runInContext(lockSlice+';globalThis.w={ownerText,slotLabel,moduleWord,moduleCall:MODULE_CALL};',ctx);
+  return {...ctx.w,ownerReport:text=>ownerReport(text,{engineer,...ctx.w})};
 }
 await check('Rule 4: module names, wall letters, slots and the designer report in Arabic',async()=>{
   const packet={projections:[{primitives:[{source:{kind:'space',template:'level_0',room_id:'level_0_warehouse_1'}}],source_map:[]}]};

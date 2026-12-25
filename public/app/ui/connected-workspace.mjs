@@ -18,8 +18,9 @@ import {svgPath} from '../core/room-shape.mjs';
 import {ambiguousTarget} from '../core/chat-target.mjs';
 import {journey} from '../core/journey.mjs';
 import {attachVoiceInput} from './voice-input.mjs';
-import {findingsLine,metricNames,unavailableReasons} from './review-words.mjs';
+import {findingsLine,metricNames,notesCount,unavailableReasons} from './review-words.mjs';
 import {typeScope} from './type-scope.mjs';
+import {closeReport,ownerReport,showReport} from './design-report.mjs';
 import {NOT_DONE_LEAD,fillNotDone,notDoneLead,notDoneRows} from './not-done.mjs';
 import {createReferenceConsent} from './reference-consent.mjs';
 import {memberStudio,studioDrafts,fitoutText} from './member-studio.mjs';
@@ -745,7 +746,6 @@ async function removeSelectedObject(){
   const comparisonNote=data.revision_comparison_unavailable?.reason==='OPTION_TYPOLOGY_UNKNOWN'?' مقارنة مؤشرات البدائل غير متاحة لأن نوع المبنى غير محدد؛ فرق حذف العنصر محفوظ.':'';
   status('أُزيل العنصر وحُفظت مسودة جديدة تحتاج المراجعة والاعتماد. النسخة المعتمدة السابقة محفوظة؛ لم يُستدعَ مزود ذكاء اصطناعي.'+comparisonNote);
 }
-const notesCount=n=>n===2?'ملاحظتان':n<=10?n+' ملاحظات':n+' ملاحظة';
 // One plain line naming what blocks approval, with a deterministic fix when one exists.
 function approvalBlocker(){
   if(!packet||!state)return {text:''};
@@ -1901,7 +1901,7 @@ function sectionsNote(designed){
 async function renderDesignFiles(data){
   const host=$('cwDesignFiles');if(!host)return;
   const origin=designOrigin(data),job=origin?.job||null;
-  if(host.dataset.job!==(job||'')||host.dataset.revision!==data.revision_id)closeReport();
+  if(host.dataset.job!==(job||'')||host.dataset.revision!==data.revision_id)closeReport($('cwReportViewer'));
   host.dataset.revision=data.revision_id||'';
   const current=()=>host.dataset.job===job&&host.dataset.revision===(data.revision_id||'');
   host.hidden=!job;host.dataset.job=job||'';
@@ -2022,7 +2022,7 @@ function fileButtons(list,job,files,origin=null){
     const b=el('button',label+(engineer&&image?' · '+f.filename:''),originals);b.type='button';b.dataset.designFile=f.filename;
     if(origin&&f.filename==='report.md'){
       b.setAttribute('aria-controls','cwReportViewer');
-      b.addEventListener('click',()=>run(async()=>{const d=await fetchFile(f);if($('cwDesignFiles')?.dataset.job===job)showReport(new TextDecoder('utf-8').decode(bytes64(d.data_base64)),b,origin.version??null);}));
+      b.addEventListener('click',()=>run(async()=>{const d=await fetchFile(f);if($('cwDesignFiles')?.dataset.job===job)openReport(new TextDecoder('utf-8').decode(bytes64(d.data_base64)),b,origin.version??null);}));
       if(engineer){const raw=el('button','report.md (الملف كما كتبه المصمم)',originals);raw.type='button';raw.addEventListener('click',()=>run(()=>save(f)));}
       continue;
     }
@@ -2232,107 +2232,10 @@ function retryAfterFailure(){
   $('cwBrief').focus();
   status(tooLarge(job)?'اكتب وصف المرحلة الأولى من المبنى؛ وصفك السابق كاملًا في الخانة لتأخذ منه.':'وصفك في خانة الوصف. راجعه ثم حاول مرة أخرى.');
 }
-// Launch QA 2026-12-02 (P-8): the designer's report said «لا توجد أي ملاحظة مانعة»
-// while ACS's review blocked approval, so the owner read two verdicts. The report
-// is the designer's account of his own checks; the review is ACS's, and decides.
-const reportLead=findings=>{const fix=(Array.isArray(findings)?findings:[]).filter(f=>f&&f.severity!=='advisory').length;return 'هذا تقرير المصمم عن عمله وفحوصه هو. مراجعة ACS («ملاحظات المراجعة») فحص مستقل تجريه المنصة نفسها، وهي التي تقرر الاعتماد: إن قال التقرير إنه لا توجد ملاحظة مانعة وذكرت المراجعة ملاحظة تحتاج إصلاحًا، فالمرجع المراجعة.'+(fix?' في مراجعة النسخة المفتوحة الآن '+(fix===1?'ملاحظة واحدة تحتاج إصلاحًا':notesCount(fix)+' تحتاج إصلاحًا')+'.':'');};
-// The report on the page: headings, paragraphs, lists, tables, quotes and bold,
-// built from text nodes only (the designer's Markdown is never read as HTML).
-// The designer's report as the owner reads it (live QA 2026-12-02: «CONCEPT DESIGN -
-// NOT FOR CONSTRUCTION OR PERMIT», «acs_validate · review_building», «issues(every=True,
-// doors mirrored)»): ACS's checks by name, the files by what they are, the storeys and
-// the site in words, ids as ownerText says them. The engineer view and the file
-// «report.md (الملف كما كتبه المصمم)» keep it as written.
-const REPORT_FILES={'building.json':'ملف المبنى','checks.json':'ملف الفحوص','program.json':'برنامج الطلب','plans.pdf':'المخططات (PDF)',
-  'plans.dxf':'ملف AutoCAD','model.glb':'المجسّم','report.md':'هذا التقرير','plan_reading.md':'قراءة المخطط'};
-const REPORT_FILE_NAMED=/(ملف المبنى|ملف الفحوص|برنامج الطلب)((?:\s+(?:النهائي|المحفوظ|الأخير))?)\s*(?:\(\s*((?:building|checks|program)\.json)\s*\)|((?:building|checks|program)\.json)(?![A-Za-z0-9_]))/g;
-const REPORT_WORDS={momah:'وزارة البلديات والإسكان',renders:'الصور',default_check:'الفحص الافتراضي',check:'الفحص',clinic:'عيادة',hospital:'مستشفى',warehouse:'مستودع',
-  villa:'فيلا',apartment:'عمارة سكنية',residential:'سكني','dock shelter':'مظلة الرصيف','dock leveller':'معادل الرصيف','dock leveler':'معادل الرصيف'};
-const REPORT_WORD=new RegExp('(?<![A-Za-z0-9_])('+Object.keys(REPORT_WORDS).sort((a,b)=>b.length-a.length).join('|')+')(?![A-Za-z0-9_])(\\/)?','gi');
-const STOREY_WORDS=['الدور الأرضي','الدور الأول','الدور الثاني','الدور الثالث','الدور الرابع','الدور الخامس'];
-function ownerReport(text){
-  if(engineerIds())return String(text);
-  const out=[];
-  for(const raw of String(text).replace(/\r\n?/g,'\n').split('\n')){
-    const line=ownerText(raw
-      .replace(/CONCEPT\s+DESIGN\s*[-–—]+\s*NOT\s+FOR\s+CONSTRUCTION(?:\s+OR\s+PERMIT)?/gi,'تصميم مبدئي — ليس للتنفيذ ولا للترخيص')
-      // «acs_validate · review_building:» and «acs_plot_rules · resolve+check (street N 15 m stated):»: the check's name.
-      .replace(/(?<![A-Za-z0-9_])(acs_[a-z0-9_]+|warehouse_planning)\s*·\s*([^:\n]*):/g,(all,name,fn)=>moduleWord(name,'.'+fn.trim())+':')
-      // «من ملف المبنى النهائي building.json» (round 5): the file is named once, not «ملف المبنى النهائي ملف المبنى».
-      .replace(REPORT_FILE_NAMED,(all,word,tail,inBrackets,file)=>REPORT_FILES[inBrackets||file]===word?word+tail:all)
-      .replace(/(?<![A-Za-z0-9_])(building|checks|program|plans|model|report|plan_reading)\.(json|pdf|dxf|glb|md)(?![A-Za-z0-9_])/g,all=>REPORT_FILES[all]||all)
-      .replace(/(?<![A-Za-z0-9_])L(\d)(?![A-Za-z0-9_])/g,(all,n)=>STOREY_WORDS[Number(n)]||'الدور '+n)
-      .replace(/(?<![A-Za-z0-9_])ROOF(?![A-Za-z0-9_])/g,'السطح').replace(/(?<![A-Za-z0-9_])SITE(?![A-Za-z0-9_])/g,'الموقع')
-      .replace(/(?<![A-Za-z0-9_])CAM_\d+_/g,'')
-      .replace(MODULE_CALL,(all,name,call)=>moduleWord(name,call))
-      .replace(REPORT_WORD,(all,word)=>REPORT_WORDS[word.toLowerCase()]||all))
-      .replace(/\s*\(\s*[A-Za-z][^()\u0600-\u06FF]*\)/g,'');
-    if(/^\s*[-*]\s/.test(line)&&out.at(-1)===line)continue;   // the same check said twice
-    out.push(line);
-  }
-  return out.join('\n');
-}
-function showReport(source,opener,version=null){
-  const text=ownerReport(source);
-  const box=$('cwReportViewer');if(!box)return;
-  box.replaceChildren();box.dataset.opener=opener?.dataset.designFile||'';
-  const head=el('div',null,box,'cw-report-head');el('h3','تقرير التصميم',head).id='cwReportTitle';
-  el('p',reportLead(state?.review_findings),box,'cw-report-lead').dataset.reportLead='true';
-  const actions=el('div',null,head,'cw-actions');
-  const save=el('button','تنزيل التقرير نصًا',actions);save.type='button';
-  save.addEventListener('click',()=>{download(new TextEncoder().encode('\uFEFF'+plainMarkdown(text)),designerFileName({name:'report.txt',version,project:fileProject()}),'text/plain;charset=utf-8');status('نُزّل التقرير نصًا.');});
-  const close=el('button','إغلاق التقرير',actions);close.type='button';close.addEventListener('click',()=>{closeReport();opener?.focus?.();});
-  const body=el('div',null,box,'cw-report-body');renderMarkdown(text,body);
-  if(!body.childElementCount)el('p','التقرير فارغ.',body,'cw-muted');
-  box.hidden=false;
-  box.scrollIntoView?.({block:'start',behavior:scrollMotion()});
-  close.focus({preventScroll:true});
-}
-function closeReport(){const box=$('cwReportViewer');if(box){box.hidden=true;box.replaceChildren();}}
-function renderMarkdown(source,host){
-  const lines=String(source).replace(/\r\n?/g,'\n').slice(0,200000).split('\n');
-  let list=null,para=null,table=null,code=null;
-  const flush=()=>{list=null;para=null;table=null;};
-  const inline=(text,parent)=>{
-    for(const part of String(text).replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').split(/(\*\*[^*]+\*\*|`[^`]+`)/)){
-      if(!part)continue;
-      if(/^\*\*[^*]+\*\*$/.test(part))el('strong',part.slice(2,-2),parent);
-      else if(/^`[^`]+`$/.test(part))el('code',part.slice(1,-1),parent);
-      else parent.append(document.createTextNode(part.replace(/(^|\s)[*_]([^*_\s][^*_]*)[*_](?=\s|$)/g,'$1$2')));
-    }
-  };
-  for(const raw of lines){
-    if(code){if(/^\s*```/.test(raw))code=null;else code.textContent+=raw+'\n';continue;}
-    if(/^\s*```/.test(raw)){flush();code=el('pre',null,host);continue;}
-    const line=raw.trimEnd();let m;
-    if(!line.trim()){flush();continue;}
-    if((m=/^\s*(#{1,6})\s+(.*)$/.exec(line))){flush();inline(m[2].replace(/\s+#+$/,''),el(m[1].length<=2?'h3':'h4',null,host));continue;}
-    if(/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)){flush();el('hr',null,host);continue;}
-    if((m=/^\s*\|(.*)\|\s*$/.exec(line))){
-      const cells=m[1].split('|').map(c=>c.trim());
-      if(cells.every(c=>/^:?-{2,}:?$/.test(c)))continue;   // the rule under a header
-      const first=!table;
-      if(first){flush();table=el('table',null,el('div',null,host,'cw-table-wrap'));}
-      const row=el('tr',null,table);for(const c of cells)inline(c,el(first?'th':'td',null,row));
-      continue;
-    }
-    if((m=/^\s*(?:[-*+]|(\d+)[.)])\s+(.*)$/.exec(line))){
-      const tag=m[1]?'OL':'UL';
-      if(list?.tagName!==tag){flush();list=el(tag.toLowerCase(),null,host);}
-      inline(m[2],el('li',null,list));continue;
-    }
-    if((m=/^\s*>\s?(.*)$/.exec(line))){flush();inline(m[1],el('blockquote',null,host));continue;}
-    list=null;table=null;
-    if(para)para.append(document.createTextNode(' '));else para=el('p',null,host);
-    inline(line.trim(),para);
-  }
-}
-function plainMarkdown(text){
-  return String(text).replace(/\r\n?/g,'\n').split('\n')
-    .filter(line=>!/^\s*```/.test(line)&&!/^\s*\|?(\s*:?-{2,}:?\s*\|)+\s*(:?-{2,}:?)?\s*$/.test(line))
-    .map(line=>line.replace(/^\s*#{1,6}\s+/,'').replace(/\*\*([^*]+)\*\*/g,'$1').replace(/`([^`]+)`/g,'$1').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1')
-      .replace(/^\s*\|(.*)\|\s*$/,(all,cells)=>cells.split('|').map(c=>c.trim()).join(' · ')))
-    .join('\n');
+// The report on the page (ui/design-report.mjs), in this version's own words.
+function openReport(source,opener,version=null){
+  showReport($('cwReportViewer'),{text:ownerReport(source,{engineer:engineerIds(),ownerText,moduleWord,moduleCall:MODULE_CALL}),findings:state?.review_findings,opener,el,
+    save:text=>{download(new TextEncoder().encode('\uFEFF'+text),designerFileName({name:'report.txt',version,project:fileProject()}),'text/plain;charset=utf-8');status('نُزّل التقرير نصًا.');}});
 }
 async function handleJob(job) {
   if(!job||job.id!==pendingJob)throw new Error('لم تصل حالة المهمة المطلوبة.');

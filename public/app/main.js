@@ -65,6 +65,8 @@ import './ui/failure-words.mjs';
 import './ui/repair-record.mjs';
 /* The design's assumptions card and its notes in another language (D3-02). */
 import './ui/assumption-notes.mjs';
+/* The designer's report on the page, in the owner's words. */
+import './ui/design-report.mjs';
 import './ui/connected-workspace.mjs';
 /* Expose server-held stable nested locks (racks/docks/lanes/cores/etc.) through
    the same single entry; lock authority remains in the canonical command path. */

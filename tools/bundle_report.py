@@ -286,6 +286,8 @@ def build():
         ('public/app/ui/failure-words.mjs', 'initial-module'),
         # FB-35: what ACS repaired by itself in a version, split out under the cap.
         ('public/app/ui/repair-record.mjs', 'initial-module'),
+        # The designer's report on the page, in the owner's words.
+        ('public/app/ui/design-report.mjs', 'initial-module'),
         # The assumptions card and the notes the AI wrote in another language (D3-02).
         ('public/app/ui/assumption-notes.mjs', 'initial-module'),
         ('public/app/core/plan-review-packet.mjs', 'initial-module'),
