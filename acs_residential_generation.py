@@ -1000,9 +1000,9 @@ def _snap_stairs(building):
         return None, 'not applied: the stairs rectangles already match'
     meta = candidate.setdefault('meta', {})
     if isinstance(meta, dict) and isinstance(meta.setdefault('assumptions', []), list):
-        meta['assumptions'].append('نُقل درج الأدوار العليا إلى مستطيل درج الدور الأرضي '
-                                   + json.dumps(target) + ' لمحاذاة النواة رأسيًا دون تداخل؛ '
-                                   'تعديل حتمي يحتاج مراجعة معمارية.')
+        from acs_plan_voids import _floors
+        meta['assumptions'].append('نُقل الدرج في ' + _floors(candidate, moved) + ' ليقف فوق درج الدور الأرضي،'
+                                   ' ومقاسه كما هو. راجعه مع المعماري.')
     return candidate, moved
 
 
@@ -1648,7 +1648,7 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
         fewer hard findings remain, nothing is added and the plot's coverage holds."""
         cut = [i['room_ref'] for i in found[0] if i.get('code') == 'RESIDENTIAL_ACCESS_DISCONNECTED'
                and isinstance(i.get('room_ref'), list) and len(i['room_ref']) == 2]
-        notes = []
+        notes, kinds = [], set()
         for template, rid in cut:
             if not any(i.get('room_ref') == [template, rid] for i in found[0]):
                 continue
@@ -1665,6 +1665,7 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
                     continue
                 room = next(r for r in candidate['floors'][template]['rooms']
                             if isinstance(r, dict) and r.get('id') == rid)
+                kinds.add('الدرج' if str(room.get('role')).lower() in ('stairs', 'stair') else 'المصعد')
                 notes.append('«%s» %s %.2f م حتى «%s»%s' % (
                     str(room.get('name') or rid)[:40], 'زُحزح' if kind == 'shift' else 'مُدّ', gap,
                     str(other.get('name') or other.get('id'))[:40],
@@ -1674,8 +1675,8 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
         if notes:
             meta = value.setdefault('meta', {})
             meta.setdefault('assumptions', []).append(
-                'أُغلقت فجوة صغيرة بين النواة وبسطتها دون طلب إضافي: ' + '، و'.join(notes)
-                + '، بالمقدار نفسه في كل الأدوار لتبقى النواة على محور واحد؛ راجع موضعها ومقاسها.')
+                'أُغلقت فجوة صغيرة بين ' + ' و'.join(sorted(kinds)) + ' وما يوصل إليه دون طلب إضافي: ' + '، و'.join(notes)
+                + '، بالمقدار نفسه في كل الأدوار ليبقى بعضها فوق بعض؛ راجع الموضع والمقاس.')
         return value, found
     def floating_of(found):
         return [i for i in found[1] if i.get('code') == 'UNSUPPORTED_UPPER_ROOM']
@@ -3496,11 +3497,66 @@ def _shift_openings(room, edges, by, length):
     return True
 
 
-def _move_wall(near, far, side, delta):
+def _span_of(item, axis):
+    """(from, to) of a placed item along ``axis`` ('x' or 'z') of its room; one point for a
+    light or a socket. Furniture and objects stand on their centre, a row of them on the
+    centre of its first."""
+    at, w, d = item[axis], item.get('w'), item.get('d')
+    if not all(type(v) in (int, float) and v > 0 for v in (w, d)):
+        return at, at
+    turn = item.get('rot') if type(item.get('rot')) in (int, float) else 0
+    cos, sin = abs(math.cos(math.radians(turn))), abs(math.sin(math.radians(turn)))
+    half = (cos * w + sin * d) / 2 if axis == 'x' else (sin * w + cos * d) / 2
+    row = (item['count'] - 1) * item['pitch'] if type(item.get('count')) is int and item['count'] > 1 \
+        and type(item.get('pitch')) in (int, float) and (item.get('dir') or 'x') == axis else 0
+    return at - half, at + half + row
+
+
+def _keep_pieces(room, was, side, half):
+    """What stands in ``room`` stays where it is on the plan when the room's wall on ``side``
+    moved (``was``: its rectangle before); a piece the wall would stand on goes in with it, as
+    far from its middle as it was, ``half`` a wall at most, and a socket on the wall goes with
+    it both ways. False when a piece has nowhere to go: it would reach the wall across, or
+    stand on another it did not stand on."""
+    from acs_plan_voids import LAID_OUT, PLACED
+    if any(room.get(key) for key in LAID_OUT):
+        return False                    # racks and docks are laid out from the room's own box
+    axis, k = ('x', 0) if side in ('W', 'E') else ('z', 1)
+    items = [(key, item) for key in PLACED for item in room.get(key) or []]
+    if not all(isinstance(i, dict) and type(i.get(axis)) in (int, float) for _, i in items):
+        return False
+    before = {id(i): {a: _span_of(i, a) for a in ('x', 'z') if type(i.get(a)) in (int, float)} for _, i in items}
+    shift, length, long = float(was[k]) - float(room['rect'][k]), float(room['rect'][2 + k]), float(was[2 + k])
+    low, moved = side in ('W', 'N'), []
+    for key, item in items:
+        lo, hi = before[id(item)][axis]
+        left = lo if low else long - hi                                 # from the wall's middle, before
+        now = lo + shift if low else length - hi - shift                # and after
+        into = min(left, half) - now if now < min(left, half) or key == 'points' and left <= half else 0.0
+        item[axis] = round(item[axis] + shift + (into if low else -into), 6)
+        if abs(into) > 1e-6 and key != 'points':
+            moved.append(item)
+            far = (long - hi) if low else lo
+            left = length - _span_of(item, axis)[1] if low else _span_of(item, axis)[0]
+            if left < min(far, half) - 1e-6:
+                return False
+        elif not -1e-6 <= item[axis] <= length + 1e-6:
+            return False
+
+    def over(a, b):
+        return all(p in a and p in b and min(a[p][1], b[p][1]) - max(a[p][0], b[p][0]) > 0.01 for p in ('x', 'z'))
+    solid = [i for key, i in items if key != 'points']
+    after = {id(i): {a: _span_of(i, a) for a in ('x', 'z') if type(i.get(a)) in (int, float)} for i in solid}
+    return not any(a is not b and over(after[id(a)], after[id(b)]) and not over(before[id(a)], before[id(b)])
+                   for a in moved for b in solid)
+
+
+def _move_wall(near, far, side, delta, half=0.1):
     """Move the wall on ``side`` of the near rooms by ``delta`` toward the far rooms:
     the near rooms grow, the far ones shrink, every opening stays where it is in the
-    plan. Mutates the rooms; False when an opening would leave its wall or a far room
-    would vanish."""
+    plan, and so does what stands in the rooms, except what the wall would stand on
+    (_keep_pieces). Mutates the rooms; False when an opening would leave its wall, a
+    piece has nowhere to go or a far room would vanish."""
     vertical = side in ('W', 'E')
     along = ('N', 'S') if vertical else ('W', 'E')
     for room, grow in [(r, True) for r in near] + [(r, False) for r in far]:
@@ -3511,12 +3567,16 @@ def _move_wall(near, far, side, delta):
         # The edge that moves is this room's origin when the room grows toward W/N or
         # shrinks from its W/N wall (the far rooms of an E/S move).
         moves_origin = side in ('W', 'N') if grow else side in ('E', 'S')
+        was = list(room['rect'])
         shift = (-delta if grow else delta) if moves_origin else 0.0
         if vertical:
             room['rect'] = [round(x + shift, 3), z, round(size, 3), d]
         else:
             room['rect'] = [x, round(z + shift, 3), w, round(size, 3)]
         if not _shift_openings(room, along, -shift, size):
+            return False
+        own = side if grow else {'W': 'E', 'E': 'W', 'N': 'S', 'S': 'N'}[side]
+        if not _keep_pieces(room, was, own, half):
             return False
     return True
 
@@ -3565,7 +3625,8 @@ def widen_stair_rooms(model, requirements=None, brief='', *, locked=(), disclose
     if base is None:
         return model, []
     locked = {tuple(ref) for ref in locked or () if isinstance(ref, (list, tuple)) and len(ref) == 2}
-    current, notes = model, []
+    from acs_plot_rules import wall_half
+    current, notes, half = model, [], wall_half(model)
     for finding in short:
         template, rid = finding['room_ref']
         rooms = ((current['floors'].get(template) or {}).get('rooms') or [])
@@ -3608,7 +3669,7 @@ def widen_stair_rooms(model, requirements=None, brief='', *, locked=(), disclose
                             continue        # a roof deck over the top storey follows the review, not the move
                         ok = False
                         break
-                    if not _move_wall(groups[0], groups[1], side, gap):
+                    if not _move_wall(groups[0], groups[1], side, gap, half):
                         ok = False
                         break
                     if not roof:

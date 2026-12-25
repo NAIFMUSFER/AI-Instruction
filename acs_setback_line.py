@@ -8,7 +8,8 @@ AI correction would have had to write every outer room of six storeys again, and
 ``pull_in`` closes the gap with no provider call: on each side where the building misses a
 stated setback by no more than half its wall, the outer wall moves in by what is missing, on
 every storey that crosses the line. The rooms along it give those centimetres; every opening
-and piece stays where it is in the plan. A side short by more is another plan's matter and is
+and piece stays where it is in the plan, and a piece against that wall goes in with it
+(acs_residential_generation._move_wall). A side short by more is another plan's matter and is
 left to the review. So is a side with a room that is locked, has a bay or a cut corner, or
 holds racks or docks laid out from its own box.
 
@@ -36,25 +37,6 @@ def _outward(side, value):
     return -value if side in ('W', 'N') else value
 
 
-def _pull(room, side, by):
-    """The room's wall on ``side`` moved in by ``by``; False when an opening or a piece would
-    no longer be inside the room."""
-    from acs_plan_voids import PLACED
-    from acs_residential_generation import _move_wall
-    if not _move_wall([room], [], side, -by):
-        return False
-    axis, size = ('x', room['rect'][2]) if side in ('W', 'E') else ('z', room['rect'][3])
-    for key in PLACED:
-        for item in room.get(key) or []:
-            if not isinstance(item, dict) or not isinstance(item.get(axis), (int, float)):
-                return False
-            at = round(item[axis] - (by if side in ('W', 'N') else 0.0), 6)
-            if not 0 <= at <= size + EPS:
-                return False
-            item[axis] = at
-    return True
-
-
 def _cm(value):
     return ('%.1f' % (value * 100)).rstrip('0').rstrip('.')
 
@@ -63,6 +45,7 @@ def pull_in(model, requirements=None, brief='', *, locked=(), disclose=True):
     """(model, notes): see the module's words."""
     import acs_brief_check as BC
     import acs_room_shape as shape
+    from acs_residential_generation import _move_wall
     from acs_plan_voids import LAID_OUT
     from acs_plot_rules import wall_half
     need, has = BC.stated_setbacks(model, brief, requirements or ()), BC.setbacks(model)
@@ -88,7 +71,7 @@ def pull_in(model, requirements=None, brief='', *, locked=(), disclose=True):
                 if over <= EPS:
                     continue
                 if (over > by + EPS or (template, room.get('id')) in locked or shape.has_shape(room)
-                        or any(room.get(key) for key in LAID_OUT) or not _pull(room, side, round(over, 6))):
+                        or any(room.get(key) for key in LAID_OUT) or not _move_wall([room], [], side, -round(over, 6), half)):
                     ok = False
                     break
             if not ok:

@@ -74,7 +74,8 @@ class Job0d5f(unittest.TestCase):
         self.assertEqual([i["room_ref"][1] for i in access_issues(out, doors=False, dwelling=kind)
                           if i.get("code") == "RESIDENTIAL_ACCESS_DISCONNECTED"], ["apt-A-bed1", "apt-B-bed1"])
         notes = " ".join(out["meta"].get("assumptions") or [])
-        self.assertIn("أُغلقت فجوة صغيرة بين النواة وبسطتها", notes)
+        self.assertIn("أُغلقت فجوة صغيرة بين المصعد وما يوصل إليه", notes)
+        self.assertNotIn("النواة", notes)
         self.assertIn("0.20 م", notes)
 
 

@@ -1342,8 +1342,8 @@ def fit_to_envelope(building, rules):
             room['rect'] = [round(room['rect'][0] + dx, 4), round(room['rect'][1] + dz, 4)] + room['rect'][2:]
     meta = moved.setdefault('meta', {})
     if isinstance(meta, dict) and isinstance(meta.setdefault('assumptions', []), list):
-        meta['assumptions'].append('نُقلت غرف كل الأدوار إزاحةً واحدة (' + _fmt(dx) + '، ' + _fmt(dz)
-                                   + ' م) لتقع داخل المساحة القابلة للبناء دون تغيير أبعادها؛ تعديل حتمي يحتاج مراجعة معمارية.')
+        meta['assumptions'].append('نُقل المبنى كله ' + _fmt(math.hypot(dx, dz)) + ' م ليقع داخل المساحة القابلة'
+                                   ' للبناء، ومقاسات الغرف كما هي. راجعه مع المعماري.')
     return moved, True
 
 
