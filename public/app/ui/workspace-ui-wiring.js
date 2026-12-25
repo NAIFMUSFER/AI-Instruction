@@ -1542,7 +1542,7 @@ document.getElementById('bNotesApply').onclick=async()=>{
     if(res.status!==ACS_NET.SUCCESS||!(res.body&&res.body.building))
       throw new Error(res.message+(res.request_id?(' · معرّف الطلب '+res.request_id):''));
     const data=res.body;
-    setModel(data.building);
+    setModel(data.building,{edited:true});
     notes=[]; rebuildMarkers(); renderNotes();
     statusEl.textContent='✓ نُفّذت التعديلات — '+(data.rooms||'?')+' غرفة · '+(data.levels||'?')+' مستوى';
   }catch(e){ statusEl.textContent='تعذّر التنفيذ: '+e.message; console.error(e); }

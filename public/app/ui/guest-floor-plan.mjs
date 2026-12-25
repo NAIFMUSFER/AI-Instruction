@@ -249,7 +249,7 @@ function siteFor(model, level) {
   if (!level || level.kind === 'roof' || level !== gradeLevel(model)) return null;
   let layout;
   try { layout = siteLayout(model); } catch { return null; }
-  return layout.plot && (layout.invalidAccess || layout.wall.length || layout.gates.length || layout.pools.length || layout.surfaces.some(s => s.kind !== 'plot')) ? layout : null;
+  return layout.plot && (layout.invalidAccess || layout.wall.length || layout.gates.length || layout.pools.length || layout.undrawn.length || layout.surfaces.some(s => s.kind !== 'plot')) ? layout : null;
 }
 const siteName = (name, fallback) => typeof name === 'string' && arabic.test(name) && name.trim().length <= 24 ? name.trim() : fallback;
 function haloLabel(x, y, content, size, color = '#4f4636', weight = 400) {
@@ -324,7 +324,7 @@ function siteDrawing(layout, x, y, scale, spaces) {
   }
   for (const s of parkings) {
     const [px, pz, pw, pd] = s.rect;
-    const word=(s.stalls||1)===1&&pw*scale<95?'موقف':stallWords(s.stalls||1);
+    const word=!s.stalls?'مواقف سيارات':s.stalls===1&&pw*scale<95?'موقف':stallWords(s.stalls);
     if(pd*scale>=28)caption('parking',x(px+pw/2),y(pz+pd)-9,pw*scale,word,12,'#4f4636',700);
   }
   for (const s of layout.surfaces.filter(s => s.kind === 'lawn' && s.rect[2] * s.rect[3] >= 12)) {
@@ -340,9 +340,19 @@ function siteSummary(layout) {
   else if(!layout.wall.length&&gates)parts.push('مواضع البوابات على حدود الأرض');
   if (layout.wall.length) parts.push(gates === 0 ? 'سور خارجي' : gates === 1 ? 'سور ببوابة' : gates === 2 ? 'سور ببوابتين' : `سور و${fmt(gates)} بوابات`);
   for (const pool of layout.pools) parts.push(`${siteName(pool.name, 'مسبح')} ${fmt(pool.rect[2])} × ${fmt(pool.rect[3])} م`);
-  const stalls = layout.surfaces.filter(s => s.kind === 'parking').reduce((n, s) => n + (s.stalls || 1), 0);
+  const parks = layout.surfaces.filter(s => s.kind === 'parking'), stalls = parks.reduce((n, s) => n + s.stalls, 0);
   if (stalls) parts.push(stallWords(stalls));
+  if (parks.some(s => !s.stalls)) parts.push('مساحة مواقف غير مقسمة');
   return parts.join(' · ');
+}
+// What the design puts on the land and neither drawing shows yet, by name: until 25 Dec 2026 an
+// electrical room or a sign was left out without a word.
+export function undrawnLine(site) {
+  const names = site?.undrawn || [];
+  if (!names.length) return '';
+  const said = names.slice(0, 3).map(name => `«${siteName(name, 'عنصر بلا اسم')}»`), rest = names.length - said.length;
+  if (rest) said.push(rest === 1 ? 'عنصر آخر' : rest === 2 ? 'عنصران آخران' : rest <= 10 ? `${fmt(rest)} عناصر أخرى` : `${fmt(rest)} عنصرًا آخر`);
+  return `لم يُرسم من الموقع: ${said.join(' و')}.`;
 }
 // A small room and the containing hall can even have the same centre.
 // Keep the tighter room's pin in place and call out the other. Moving a
@@ -531,6 +541,7 @@ export function renderGuestFloorSVG(packet, model, {schedule = true, landscape =
     if (site) {
       end+=22;index+=label(360,end,siteSummary(site),14,{weight:700});
       end+=20;index+=label(360,end,'السيارات والأشجار في المخطط للتوضيح فقط.',13,{color:'#4d6161'});
+      if(undrawnLine(site)){end+=20;index+=label(360,end,undrawnLine(site),13,{color:'#4d6161'});}
     }
     end+=22;index+=label(360,end,clearRooms?'أبعاد الغرف ومساحاتها صافية بين أوجه الجدران، بعد خصم سماكاتها.':onWallAxes?'أبعاد الغرف ومساحاتها محسوبة على محاور الجدران، قبل خصم سماكاتها.':'أبعاد الفراغات ومساحاتها محسوبة من حدودها في النموذج.',14);
     // The clear sizes depend on a wall thickness the sheet now states (final audit 2026-12-11, AE-9).
@@ -672,10 +683,11 @@ export function openGuestFloorPlan(acs, initialLevel=0, initialRoom='') {
     const gridLabel=Number.isFinite(r?.clearW)?' صافية بين أوجه الجدران':' بحسب حدودها المرسومة';
     // A sample's stair and lift serve a storey it does not draw: picked, they say so.
     const role=(model.floors?.[info.level?.template]?.rooms||[]).find(room=>String(room.id)===String(r?.name))?.role;
+    const left=undrawnLine(siteFor(model,info.level));
     const coreNote=(role==='stairs'||role==='elevator')&&typeof model.meta?.acs_sample?.core_note==='string'?' · '+model.meta.acs_sample.core_note:'';
     details.textContent=r?`${r.planCode} · ${info.hasUnits?unitName(model,r.unit)+' · ':''}${r.displayName} · ${roomMeasure(r)} · ${fmt(roomArea(r))} م²${gridLabel}${coreNote}`
       :'اختر فراغًا لعرض أبعاده ومساحته. الخط الأزرق نافذة والمتقطع باب'+(viewport.querySelector('[data-opening-type="DOCK"]')?'، والخطان المتقطعان على وجهي الجدار باب رصيف تحميل':'')+
-        (viewport.querySelector('[data-site-kind="gate"][data-side]')?'، والمتقطع البني في السور بوابة.':'.');
+        (viewport.querySelector('[data-site-kind="gate"][data-side]')?'، والمتقطع البني في السور بوابة.':'.')+(left&&' '+left);
   }
   function changeFloor(){
     if (!sameModel()) return;

@@ -167,6 +167,14 @@ check('the plan at grade takes in the plot, its wall, gates, pool, parking and g
   assert.ok(svg.indexOf('data-layout="site"') < svg.indexOf('data-room-key='), 'yards under the rooms');
 });
 
+check('what the design puts on the land and the drawing leaves out is named under the plan', () => {
+  assert.ok(!renderGuestFloorSVG(packet, villa).includes('لم يُرسم من الموقع'), 'the sample is drawn whole');
+  const more = names => renderGuestFloorSVG(packet, {...villa, site: {...villa.site,
+    features: [...villa.site.features, ...names.map(name => ({kind: 'kiosk', name, rect: [1, 1, 2, 2]}))]}});
+  assert.ok(more(['غرفة كهرباء', 'بيت شعر']).includes('لم يُرسم من الموقع: «غرفة كهرباء» و«بيت شعر».'));
+  assert.ok(more(['غرفة كهرباء', 'بيت شعر', '<b>', 'كشك', 'كشك ثان']).includes('لم يُرسم من الموقع: «غرفة كهرباء» و«بيت شعر» و«عنصر بلا اسم» وعنصران آخران.'));
+});
+
 check('a roof, an upper storey, or a plot with nothing on it draws no site', () => {
   const twoStorey = {...villa, levels: [...villa.levels, {id: 'L1', name: 'الأول', index: 1, template: 'level_1', elevation: 3.6}],
     floors: {...villa.floors, level_1: {rooms: rooms.slice(0, 3)}}};

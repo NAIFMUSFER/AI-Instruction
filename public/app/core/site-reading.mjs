@@ -1,0 +1,169 @@
+// What a design writes on its land, read once for every drawing of the page: the member's plan
+// (ui/connected-workspace.mjs), the visitor's plan and the 3D (core/site-plan.mjs). The twin of
+// acs_site_features, rule for rule, so the page draws what the approved files draw:
+// tests/remediation/test_site_features_3d.py runs both on the same sites. Until 25 Dec 2026 the 3D
+// had a table of its own: an electrical room was a lawn on the plan and missing from the 3D.
+
+const text=v=>typeof v==='string'?v.slice(0,60):'';
+export const rectOf=r=>Array.isArray(r)&&r.length===4&&r.every(Number.isFinite)&&r[2]>0&&r[3]>0?r:null;
+const num=v=>typeof v==='number'&&Number.isFinite(v);
+
+// The words of a car park, and those of a parking place that is not a car's.
+const PARKING_WORDS=/park|carport|garage|stall|موقف|مواقف|كراج|جراج/,NOT_CAR_WORDS=/شاحن|truck|lorry|رافع|forklift|charg|شحن|انتظار|aisle|drive|lane/;
+const GATE=/gate|بوابة/,RAMP=/ramp|منحدر/,STEPS=/step|stair|درج/,POOL=/pool|مسبح|سباح/;
+const DECK=/deck|terrace|patio|(?:^|[^م])سطح|تراس/;
+const PORCH=/porch|platform|landing|بسطة|مصطبة/;
+const PAVING=new RegExp('apron|path|paving|walk|ممر|ممشى|رص[يو]?ف|بلا?ط|(?:^|[^a-z])courts?(?![a-z])|drop[ _-]?off|playground|driveway|'+PORCH.source+'|'+PARKING_WORDS.source);
+// «مدخل السيارات» is the paved way in, or the gate itself when it has an edge and no rectangle.
+const WAY_IN=/مدخل\s+(?:ال)?سيار/;
+const PAVED_ACCESS=/^(?:(?:truck|vehicle|traffic|drive|car|service|fire|loading)[ _-]?lanes?|(?:loading[ _-]?)?docks?|رصيف (?:ال)?تحميل)$/;
+const PLANTER=/planter|(?:^|[^s])tree|حوض(?!\s*سباح)|تشجير/;
+// acs_site_features.GARDEN_WORDS and the words only a site's own list may use; the test holds the two equal.
+export const GARDEN=new RegExp('(?:^|[^r])garden(?!er)|lawn|grass|planting|landscap|softscape|shrub|hedge|greenery|green[ _-]*(?:area|space|zone|belt|strip)|'+
+  '(?:^|[^a-z])(?:bush(?:es)?|palms?|trees?)(?![a-z])|(?:^|[^a-z])plants?(?![a-z]|[ _-]*room)|'+
+  'حديق|حدائق|عشب|نجيل|زرع|زراع|نبات|شجر|[أا]شجار|شجير|نخي?ل|(?:مسطح|مساح|منا?طق|[أا]رض)\\S*\\s+(?:ال)?[أا]?خضر|green(?!house)|'+PLANTER.source);
+const YARD=/yard|ساحة|فناء|حوش/;
+// Structures and furniture do not say what lies under them, and a fountain or a tank is not drawn yet.
+const STRUCTURE=/canopy|pergola|awning|screen|barrier|seating|مظلة|حاجز|حاجب|جلسة/;
+const UNDRAWN=/fountain|tank|cistern|نافور|نوافير|خزان/;
+// A sign is named after what it stands beside («لوحة رصيف 1»): it is a sign, not a dock.
+const SIGN=/(?:^|[^a-z])sign(?:s|age|boards?|posts?)?(?![a-z])|لافت|(?:^|\s)(?:ال)?لوح(?:ة|ات)(?!\s+(?:ال)?(?:كهرب|توزيع|تحكم))/;
+// «منحدر الرصيف» and «درج الممر» are a ramp and steps, whatever they lead to.
+const LEAD=/^\s*(?:ال)?(منحدر|درج)/;
+const ownWords=f=>[f?.kind,f?.role,f?.type,f?.use].filter(v=>typeof v==='string').map(v=>v.toLowerCase());
+// The stalls a parking surface lists (`stalls`, or `stall_rects` beside their number), or their number.
+export const stallList=f=>[f.stalls,f.stall_rects].find(v=>Array.isArray(v)&&v.length)||[];
+const statesStalls=f=>stallList(f).length>0||[f.bays,f.stalls,f.spaces,f.count].some(n=>num(n)&&n>0);
+const tagWords=f=>[f?.id,f?.name].filter(v=>typeof v==='string').join(' ').toLowerCase();
+
+/** What an item of the site is: pool, green, deck, paving, ramp, steps, gate or undrawn, or '' when
+ *  it has no word we know. A caption can name a destination («ممشى المسبح») without changing the
+ *  surface, so what the item says it is (kind, role, type, use) comes before its id and name. */
+export function siteItemKind(f,industrial=false){
+  const own=ownWords(f),wayIn=f.edge&&!f.rect?'':'paving';
+  for(const word of own){
+    if(GATE.test(word)&&(f.edge||rectOf(f.rect)))return 'gate';
+    if(RAMP.test(word))return 'ramp';
+    if(STEPS.test(word))return 'steps';
+    if(UNDRAWN.test(word)||SIGN.test(word)||STRUCTURE.test(word)&&!statesStalls(f))return 'undrawn';
+    if(DECK.test(word))return 'deck';
+    if(PAVING.test(word)||PAVED_ACCESS.test(word.trim()))return 'paving';
+    if(WAY_IN.test(word))return wayIn;
+    if(GARDEN.test(word))return 'green';
+    if(industrial&&YARD.test(word))return 'paving';
+    if(POOL.test(word))return 'pool';
+  }
+  const tag=tagWords(f);
+  if(GATE.test(tag)&&f.edge)return 'gate';
+  if(DECK.test(tag))return 'deck';
+  if(SIGN.test(tag)||STRUCTURE.test(tag)&&!statesStalls(f))return 'undrawn';
+  const lead=LEAD.exec(typeof f.name==='string'?f.name:'');
+  if(lead)return lead[1]==='منحدر'?'ramp':'steps';
+  if(PAVING.test(tag))return 'paving';
+  if(WAY_IN.test(tag))return wayIn;
+  if(POOL.test(tag))return 'pool';
+  if(RAMP.test(tag))return 'ramp';
+  if(STEPS.test(tag))return 'steps';
+  if(UNDRAWN.test(tag))return 'undrawn';
+  if(GARDEN.test(tag))return 'green';
+  if(YARD.test(tag))return industrial?'paving':'green';
+  return own.some(word=>YARD.test(word))?'green':'';
+}
+/** A signboard of the site, by any of its words. */
+export const isSign=f=>[...ownWords(f),f?.id,f?.name].some(v=>typeof v==='string'&&SIGN.test(v.toLowerCase()));
+/** The same for an item of site.features. One none of these words names is not drawn, and is told,
+ *  never planted as a lawn; one with no word at all is the ground beside the building, or the mark of
+ *  a gate when it has an edge and no rectangle. */
+export function siteFeatureKind(f,industrial=false){
+  const said=[f?.kind,f?.role,f?.type,f?.use,f?.name].some(v=>typeof v==='string'&&v.trim());
+  return siteItemKind(f,industrial)||(!f?.rect&&f?.edge?'gate':said?'undrawn':'green');
+}
+
+/** The finer kind the 3D and the visitor's plan draw a surface as: its parking, porch, planter or yard. */
+export function siteSurface(f,kind,key=''){
+  const fine={paving:[['porch',PORCH],['paving',PAVING]],green:[['planter',PLANTER],['garden',GARDEN],['yard',YARD]]}[kind];
+  if(!fine)return kind;
+  if(kind==='paving'&&carSurface(f,key))return 'parking';
+  for(const word of [...ownWords(f),tagWords(f)])for(const [name,re] of fine)if(re.test(word))return name;
+  return kind==='paving'?'paving':'garden';
+}
+
+/** Where a gate opens the plot's edge: {rect, side, axis, fixed, a, b}, or null when its measurements
+ *  contradict each other or leave the plot. The twin of acs_site_features._gate_measure. `measured`
+ *  false: an older drawing, whose gate may stand off the edge ({rect} alone) or touch a corner. */
+export function gateCut(f,[w,d],measured=true){
+  let side=String(f.edge||'').toUpperCase();
+  side=({NORTH:'N',SOUTH:'S',EAST:'E',WEST:'W'})[side]||side;
+  const r=rectOf(f.rect);
+  if(r){
+    const [x,z,u,v]=r;
+    const touch=[['N',z],['S',z+v-d],['W',x],['E',x+u-w]].filter(([,gap])=>Math.abs(gap)<=.35).map(([s])=>s);
+    if(!side&&(touch.length===1||!measured))side=touch[0];
+    if(!measured&&!side)return {rect:r};
+    if(!touch.includes(side))return null;
+  }
+  if(!/^[NSEW]$/.test(side))return null;
+  const horizontal=side==='N'||side==='S',limit=horizontal?w:d;
+  const centers=[f.x,f.z,f.offset,f.center,f.centre].filter(num),center=centers[0],width=f.width??f.width_m;
+  if(Math.max(...centers)-Math.min(...centers)>.001||width!=null&&(!num(width)||width<=0)||
+      num(f.width_m)&&Math.abs(width-f.width_m)>.001)return null;
+  const span=r&&(horizontal?[r[0],r[0]+r[2]]:[r[1],r[1]+r[3]]);
+  let a,b;
+  if(f.span!=null){
+    if(!Array.isArray(f.span)||f.span.length!==2||!f.span.every(num))return null;
+    a=Math.min(...f.span);b=Math.max(...f.span);
+  }else if(span)[a,b]=span;
+  else if(num(center)&&num(width)){a=center-width/2;b=center+width/2;}
+  else return null;
+  if(span&&Math.max(Math.abs(a-span[0]),Math.abs(b-span[1]))>.001||
+      num(width)&&Math.abs(b-a-width)>.001||num(center)&&Math.abs((a+b)/2-center)>.001||
+      a<-.000001||b>limit+.000001||b-a<.001)return null;
+  const fixed=side==='S'?d:side==='E'?w:0;
+  const rect=horizontal?[a,side==='N'?0:d-.2,b-a,.2]:[side==='W'?0:w-.2,a,.2,b-a];
+  return {rect,side,axis:horizontal?'x':'z',fixed,a,b};
+}
+const micro=v=>Math.round(v*1e6)/1e6;
+// A gate as the plan draws it: its side, the centre along it and its width, stated or read from its
+// rectangle or span.
+function gateRecord(g,site){
+  const out={kind:'gate',name:text(g.name),edge:g.edge,x:g.x,width:g.width};
+  const plot=[Number(site.w),Number(site.d)],cut=!num(g.x)&&plot.every(v=>v>0)?gateCut(g,plot):null;
+  return cut?{...out,edge:cut.side,x:micro((cut.a+cut.b)/2),width:micro(cut.b-cut.a)}:out;
+}
+
+/** The site's items in drawing order: {kind, name, rect} or a gate {kind, name, edge, x, width}. The
+ *  twin of acs_site_features.site_features. */
+export function siteFeatures(site,industrial){
+  const out=[],list=key=>(Array.isArray(site?.[key])?site[key]:[]).filter(f=>f&&typeof f==='object');
+  const surface=(f,kind)=>{if(rectOf(f.rect)&&kind!=='undrawn')out.push({kind,name:text(f.name),rect:f.rect});};
+  for(const f of list('garden'))surface(f,siteItemKind(f,industrial)||'green');
+  for(const f of list('paths'))surface({rect:f.rect},'paving');
+  for(const f of list('features')){
+    const kind=siteFeatureKind(f,industrial);
+    if(kind==='gate')out.push(gateRecord(f,site));else surface(f,kind);
+  }
+  for(const g of list('gates'))out.push(gateRecord(g,site));
+  return out;
+}
+
+/** The car parking an item is ({name, rect, stalls, bays}), or null: its words, or its list's name, say
+ *  car parking, not trucks, a driveway, a canopy over the cars or the walk to them. The twin of
+ *  acs_site_features.parking (launch QA 2026-12-02, V-1). */
+export function carSurface(f,key=''){
+  const tag=[f.kind,f.type,f.role,f.use,f.name,f.id,key].filter(v=>typeof v==='string').join(' ').toLowerCase().replace(/[أإآٱ]/g,'ا').replace(/ـ/g,'');
+  if(!PARKING_WORDS.test(tag)||NOT_CAR_WORDS.test(tag))return null;
+  const kind=(ownWords(f).find(v=>v.trim())||'').trim();
+  if(PAVED_ACCESS.test(kind))return null;
+  if(!statesStalls(f)&&(STRUCTURE.test(kind)||/path|walk|pedestrian|ممر|ممشى/.test(kind)||/^\s*(?:ال)?(?:ممر|ممشى|مدخل)(?!.*و(?:موقف|مواقف))/.test(f.name)))return null;
+  const own=rectOf(f.rect),stalls=stallList(f).map(s=>rectOf(s&&typeof s==='object'&&!Array.isArray(s)?s.rect:s)).filter(Boolean).map(r=>[...r]);
+  if(!own&&!stalls.length)return null;
+  return {name:text(f.name),rect:own?[...own]:null,stalls,bays:statedBays(f)};
+}
+/** The number of stalls an item states, or null. */
+export const statedBays=f=>[f.bays,f.stalls,f.spaces,f.count].find(v=>Number.isInteger(v)&&v>0)??null;
+/** Every car parking surface of the site, in any of its lists. */
+export function siteParking(site){
+  if(!site||typeof site!=='object'||Array.isArray(site))return [];
+  return Object.entries(site).flatMap(([key,list])=>Array.isArray(list)
+    ?list.filter(f=>f&&typeof f==='object'&&!Array.isArray(f)).map(f=>carSurface(f,key)).filter(Boolean):[]);
+}

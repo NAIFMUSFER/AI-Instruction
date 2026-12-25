@@ -512,7 +512,8 @@ assert.match(panel,/الأثاث والتشطيبات المعروضة للتو�
 assert.match(panel,/state\?\.illustrative[\s\S]{0,40}'الأثاث والمعدات والرفوف المعروضة للتوضيح فقط: ليست من التصميم ولا تدخل في ملفاته، ولا تمثل سعة تخزين\.'/,'racks the design does not hold are said to be no measure of capacity');
 assert.match(wiring,/illustrative:!!plan\.illustrative/,'the page is told when racks were added for show');
 const plain=read('public/app/render/staging-plan.mjs');
-assert.deepEqual([...plain.matchAll(/^import .* from '(.*)';$/gm)].map(m=>m[1]),['../generated/object-library.mjs','../core/object-kinds.mjs'],'it reads the one list of a plan\'s pieces and nothing else');
+assert.deepEqual([...plain.matchAll(/^import .* from '(.*)';$/gm)].map(m=>m[1]),['../generated/object-library.mjs','../core/object-kinds.mjs','../core/site-reading.mjs'],
+  'it reads the one list of a plan\'s pieces, the one reading of its site, and nothing else');
 assert.ok(!/\bdocument\.\w|\bwindow\.\w|\bTHREE\./m.test(plain),'the planner is plain data: no three.js, no page');
 assert.ok(!/^(const|let|var) [^\n]*new THREE\./m.test(read('public/app/render/staging.mjs')),'loading the staging module builds no three.js object (pages with a stub three still load)');
 console.log('PASS staging wiring: loaded for the visitor and by the 3D route (the approved model from its own model, after its first frames), added to the scene, hideable, disclosed');

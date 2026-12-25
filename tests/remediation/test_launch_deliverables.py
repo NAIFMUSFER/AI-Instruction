@@ -121,7 +121,7 @@ class ClinicRampAndSteps(unittest.TestCase):
         # The page's own reader agrees (the shipped siteFeatures, as test_site_features_3d runs it).
         from test_site_features_3d import JS_READER
         js = subprocess.run(["node", "--input-type=module", "-e", JS_READER], cwd=ROOT, capture_output=True, text=True,
-                            input=json.dumps([self.model["site"]], ensure_ascii=False), timeout=60)
+                            input=json.dumps([[self.model["site"], False]], ensure_ascii=False), timeout=60)
         self.assertEqual(js.returncode, 0, js.stderr[-2000:])
         self.assertEqual(json.loads(js.stdout)[0], SITE.site_features(self.model["site"]))
         print("PASS C-2: the clinic's ramps and steps are read as ramps and steps, in Python and in the page")

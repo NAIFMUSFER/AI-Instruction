@@ -22,6 +22,7 @@
 
 import { OBJ_LIB } from '../generated/object-library.mjs';
 import { objKind } from '../core/object-kinds.mjs';
+import { rectOf, siteFeatureKind } from '../core/site-reading.mjs';
 
 export const STAGING_PLAN_VERSION='acs-staging-plan/1';
 
@@ -1471,22 +1472,7 @@ export function stageRoom(room,{buildingType='',lightsOnly=false,singles=null}={
 // Outdoor dressing from the site's features: loungers on a deck beside a pool, a seating
 // group on a free deck. Items are in SITE coordinates (x east, z south, y from the ground).
 export function stageSite(features=[]){
-  const items=[],rect=f=>Array.isArray(f?.rect)&&f.rect.length===4&&f.rect.every(Number.isFinite)&&f.rect[2]>0&&f.rect[3]>0?f.rect:null;
-  // Match the site's declarations before references in names. A poolside
-  // path or a deck called «جلسة المسبح» must never acquire a ladder.
-  const pools=[],decks=[];
-  for(const f of features){
-    if(!rect(f))continue;
-    const label=[f.id,f.name].filter(v=>typeof v==='string').join(' ');
-    for(const value of [f.kind,f.role,f.type,label]){
-      if(typeof value!=='string')continue;
-      if(/^(?:(?:truck|vehicle|traffic|drive|car|service|fire|loading)[ _-]?lanes?|(?:loading[ _-]?)?docks?|رصيف (?:ال)?تحميل)$/i.test(value.trim()))break;
-      if(/canopy|seating|screen|barrier|pergola|awning|tank|cistern|fountain|مظلة|حاجب|حاجز|نافور|خزان/i.test(value))break;
-      if(/deck|terrace|patio|(?:^|[^م])سطح|تراس/i.test(value)){decks.push(f);break;}
-      if(/garden|green|grass|lawn|plant|path|paving|walk|drive|park|gate|drop[ _-]?off|playground|step|stair|ramp|جلسة|حديق|ممر|ممشى|بوابة|موقف|درج|منحدر/i.test(value))break;
-      if(/pool|مسبح/i.test(value)){pools.push(f);break;}
-    }
-  }
+  const items=[],drawnAs=kind=>features.filter(f=>rectOf(f?.rect)&&siteFeatureKind(f)===kind),pools=drawnAs('pool'),decks=drawnAs('deck');
   const used=new Set();
   // a raised deck (its own height, as a design gives one) carries its pieces on its top
   const deckTop=deck=>Number.isFinite(deck?.h)&&deck.h>.06&&deck.h<=1.2?{y:deck.h}:{};
