@@ -31,50 +31,11 @@ jobs:
           python -m pip install -r requirements.txt -r requirements-dev.txt
           npm ci
           npx playwright install --with-deps chromium webkit
-      - name: Capability, replay and delivery contracts
-        run: |
-          set -euo pipefail
-          mkdir -p logs
-          python3 tests/remediation/test_async_generation_jobs.py 2>&1 | tee logs/async-python.log
-          node tests/remediation/test_generation_jobs.js 2>&1 | tee logs/async-node.log
-          node tests/remediation/test_auth_session.js 2>&1 | tee logs/auth-session.log
-          node tests/remediation/test_job_start_token.js 2>&1 | tee logs/job-start-token.log
-          node tests/remediation/test_auth_fixture_waits.cjs 2>&1 | tee logs/auth-fixture-waits.log
-          python3 tests/remediation/test_auth_gateway.py 2>&1 | tee logs/auth-gateway.log
-          python3 tests/remediation/test_connected_workspace.py 2>&1 | tee logs/connected-workspace.log
-          python3 tests/remediation/test_workspace_recovery.py 2>&1 | tee logs/workspace-recovery.log
-          python3 tests/remediation/test_workspace_job_lifecycle.py 2>&1 | tee logs/workspace-job-lifecycle.log
-          python3 tests/remediation/test_job_token_lifetime.py 2>&1 | tee logs/job-token-lifetime.log
-          node tests/remediation/test_generation_conflict_choice.mjs 2>&1 | tee logs/generation-conflict-choice.log
-          node tests/remediation/test_job_end_compare.mjs 2>&1 | tee logs/job-end-compare.log
-          node tests/remediation/test_failure_card.mjs 2>&1 | tee logs/failure-card.log
-          node tests/remediation/test_running_job_follow.mjs 2>&1 | tee logs/running-job-follow.log
-          node tests/remediation/test_poll_reconnect.mjs 2>&1 | tee logs/poll-reconnect.log
-          python3 tests/remediation/test_residential_layout_fallback.py 2>&1 | tee logs/residential-layout-fallback.log
-          node tests/remediation/test_residential_program.mjs 2>&1 | tee logs/residential-program.log
-          python3 tests/remediation/test_plan_source_upload.py 2>&1 | tee logs/plan-source-upload.log
-          python3 tests/remediation/test_plan_read_repair.py 2>&1 | tee logs/plan-read-repair.log
-          node tests/remediation/test_brief_program.mjs 2>&1 | tee logs/brief-program.log
-          python3 tests/remediation/test_plot_rules.py 2>&1 | tee logs/plot-rules.log
-          node tests/remediation/test_plot_rules_ui.mjs 2>&1 | tee logs/plot-rules-ui.log
-          python3 tests/remediation/test_villa_program.py 2>&1 | tee logs/villa-program.log
-          python3 tests/remediation/test_household_review.py 2>&1 | tee logs/household-review.log
-          python3 tests/remediation/test_non_dwelling_review.py 2>&1 | tee logs/non-dwelling-review.log
-          python3 tests/remediation/test_villa_generation.py 2>&1 | tee logs/villa-generation.log
-          python3 tests/remediation/test_owner_assumptions_arabic.py 2>&1 | tee logs/owner-assumptions-arabic.log
-          node tests/remediation/test_villa_program_ui.mjs 2>&1 | tee logs/villa-program-ui.log
-          python3 tests/remediation/test_floor_program.py 2>&1 | tee logs/floor-program.log
-          node tests/remediation/test_floor_program_ui.mjs 2>&1 | tee logs/floor-program-ui.log
-          python3 tests/remediation/test_apartment_quality.py 2>&1 | tee logs/apartment-quality.log
-          node tests/remediation/test_apartment_options_ui.mjs 2>&1 | tee logs/apartment-options-ui.log
-          node tests/remediation/test_quickgen_brief.mjs 2>&1 | tee logs/quickgen-brief.log
-          python3 tests/remediation/test_truncated_resume.py 2>&1 | tee logs/truncated-resume.log
-          python3 tests/remediation/test_open_terrace_access.py 2>&1 | tee logs/open-terrace-access.log
-          python3 tests/remediation/test_plan_read_transcription.py 2>&1 | tee logs/plan-read-transcription.log
-          python3 tests/remediation/test_overlap_trim.py 2>&1 | tee logs/overlap-trim.log
+      # The contracts that need no browser run in ci.yml (job 11), behind the required check.
       - name: Short-request recovery in Chromium and WebKit
         run: |
           set -euo pipefail
+          mkdir -p logs
           ACS_TEST_BROWSER=chromium node tests/remediation/test_generation_jobs_browser.js 2>&1 | tee logs/async-chromium.log
           ACS_TEST_BROWSER=webkit node tests/remediation/test_generation_jobs_browser.js 2>&1 | tee logs/async-webkit.log
       - name: Build the real shipped frontend
