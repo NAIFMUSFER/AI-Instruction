@@ -528,6 +528,25 @@ class Deploy(Paid):
         self.assertEqual(crossings(self.saved()), [])
         self.assertEqual(len([a for a in self.asked if a == {}]), 1, "no second request")
 
+    def test_a_second_deploy_while_a_kept_reply_is_finished_loses_nothing(self):
+        """The server that took it over is replaced too, before the version is saved."""
+        self.assertFalse(self.replaced())
+        ended = []
+
+        def killed(*args, **kwargs):
+            ended.extend(OD.let_go(*design) for design in OD.unfinished())
+            raise PlanError("STORE_UNAVAILABLE", "synthetic: the server is gone")
+        with patch.object(DW, "admit", killed):
+            self.next_look()
+        self.assertEqual((ended, self.job["state"], self.job.get("error_code")), ([False], "RUNNING", None))
+        self.assertIs(self.job["checkpoint"]["handed"], True, "the third server need not wait")
+        OD._HELD.clear()
+        self.job["worker_id"] = "the-second-server"
+        job = self.next_look()
+        self.assertEqual((job["state"], job["checkpoint"]["cost_cents"]), ("SUCCEEDED", COST))
+        self.assertEqual((len(self.ws().history()), len([a for a in self.asked if a == {}])), (1, 1), "one request in all")
+        self.assertIn("plans.pdf", self.files())
+
     def test_a_reply_that_could_not_be_stored_is_an_end_and_not_a_wait(self):
         self.assertTrue(self.replaced(stored=False))
         self.assertEqual((self.job["state"], self.job["error_code"]), ("FAILED", "SERVER_RESTART"))

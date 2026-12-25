@@ -155,12 +155,17 @@ _HELD, _HELD_MOST = {}, 12              # job id -> reply, while this process li
 _LAST_WORD = {}                         # job id -> the end a worker could not write
 
 
-def keep_answer(store, row, text):
-    """The reply kept in this process and in Storage; True when it is there (or was already)."""
+def _in_hand(row, text):
+    """The reply of a design this process is finishing, where let_go looks for it."""
     with _ACTIVE_LOCK:
         _HELD[row["id"]] = text
         while len(_HELD) > _HELD_MOST:
             _HELD.pop(next(iter(_HELD)))
+
+
+def keep_answer(store, row, text):
+    """The reply kept in this process and in Storage; True when it is there (or was already)."""
+    _in_hand(row, text)
     try:
         name = DW.object_name(row["project_id"], row["id"], ANSWER)
         outlast(lambda: DW.object_request(store, "POST", name, text.encode("utf-8"), "application/json"), 20.0)
@@ -726,6 +731,7 @@ def recover(store, row):
     if not _SLOTS.acquire(blocking=False):
         return row
     row = dict(row)
+    _in_hand(row, text)                         # this server may be replaced as well (let_go)
     try:
         _update(store, row, phase="REVIEW")     # still running, and this one's to finish
         _start_thread(store, row, lambda: _finish_from(store, row, text), _SLOTS.release)
