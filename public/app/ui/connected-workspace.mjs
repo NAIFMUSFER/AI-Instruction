@@ -1558,7 +1558,8 @@ async function refresh(rid, keepStep=false) {
 }
 // ``held`` (a full design's start only): {lead, items, more}, what the review will
 // hold the design to, one line each; notDone (B6): what ACS will not do, with «تعديل الطلب».
-function confirmPaid(text,go,title='بدء توليد بالذكاء الاصطناعي؟',held=null,notDone=held?.notDone||[]){
+function confirmPaid(text,go,title='بدء توليد بالذكاء الاصطناعي؟',held=null,notDone=held?.notDone||[],kind=''){
+  text=kind+text;
   const dialog=$('cwPaidConfirm');$('cwPaidConfirmTitle').textContent=title;$('cwPaidConfirmText').textContent=text;$('cwConfirmGenerate').textContent=go;
   if(text.includes(BRIEF_TO_PROVIDER)){
     const link=el('a','سياسة الخصوصية', $('cwPaidConfirmText'));
@@ -1703,8 +1704,8 @@ async function designFull(){
   const words=brief||(uploaded?PLAN_BRIEF:''),stated=briefEditor.stated(words,shown,doubts),sent=sentBrief(stated,words,brief);
   // A drawing sent without a description: the drawing is the request, nothing to list.
   const holds=brief||stated.requirements.length?await designHeld(api,sent,stated.requirements,source,doubts):null;
-  const go=uploaded?confirmPaid(designConfirmation(state,BRIEF_TO_PROVIDER,PLAN_TO_PROVIDER),'ابدأ التصميم من مخططي','تصميم كامل من مخططك المرفوع؟',holds)
-    :confirmPaid(designConfirmation(state,BRIEF_TO_PROVIDER),'ابدأ التصميم الكامل','بدء التصميم الكامل؟',holds);
+  const kind=typePick.line(),go=uploaded?confirmPaid(designConfirmation(state,BRIEF_TO_PROVIDER,PLAN_TO_PROVIDER),'ابدأ التصميم من مخططي','تصميم كامل من مخططك المرفوع؟',holds,undefined,kind)
+    :confirmPaid(designConfirmation(state,BRIEF_TO_PROVIDER),'ابدأ التصميم الكامل','بدء التصميم الكامل؟',holds,undefined,kind);
   if(!await go){
     // «أعدّل وصفي»: the open question comes up beside the description, or the doubt is said there.
     if(holds?.doubts.length&&$('cwPaidConfirm').returnValue==='edit'){briefEditor.checkDesign();throw new Error(holds.doubts[0]);}

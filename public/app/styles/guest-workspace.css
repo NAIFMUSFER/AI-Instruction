@@ -136,7 +136,8 @@ body.acs-guest #camBar { top: 88px; }
 body.acs-guest #genLLM:disabled,body.acs-guest #bNotesApply:disabled { opacity:.55; cursor:not-allowed; }
 body.acs-guest #left [hidden] { display: none!important; }
 /* The bar already says the project is kept on this device. */
-body.acs-guest #left #who { display: none; }
+/* #srvPill is the server's state: a visitor's page asks no server, so it held «…» for good. */
+body.acs-guest #left :is(#who,#srvPill) { display: none; }
 /* The member's model tools (owner 2026-12-02): the visitor's studio on a signed-in
    customer's approved version, read-only. No new project, sign-in, device projects or
    local revision in the bar; no description tab and no local-save block in the panel. */

@@ -222,6 +222,20 @@ async function examples(page,width){
  assert.equal(await route.textContent(),'«عمارة سكنية»: يصمّمه «صمّم بالذكاء الاصطناعي» أدناه، أو التوليد السريع في «متقدم».');
  await typeChip('apartment').click();
  assert.equal(await typeChip('apartment').getAttribute('aria-pressed'),'false','pressed again, the choice is undone');
+ // Audit 2026-12-25: a type pressed earlier overrode the building he then described: his later
+ // words win and the page says so; a type pressed after the words are written stays his answer.
+ await page.locator('#cwBrief').fill('');
+ await typeChip('warehouse').click();
+ assert.equal(await typeChip('warehouse').getAttribute('aria-pressed'),'true');
+ await page.locator('#cwBrief').fill('أبغى فيلا من دورين على أرض 20 × 30 م فيها مجلس وأربع غرف نوم');
+ assert.equal(await typeChip('warehouse').getAttribute('aria-pressed'),'false','the building he describes wins over the earlier press');
+ assert.match(await route.textContent(),/^وصفك يذكر «فيلا»، فاعتمدناه بدل «مستودع» الذي اخترته قبل كتابته/);
+ assert.equal(await route.isVisible(),true);
+ assert.equal(await page.locator('#cwType').inputValue(),'residential','and the quick generator follows the words');
+ await typeChip('apartment').click();
+ await page.locator('#cwBrief').fill('أبغى فيلا من دورين على أرض 20 × 30 م فيها مجلس وخمس غرف نوم');
+ assert.equal(await typeChip('apartment').getAttribute('aria-pressed'),'true','pressed after the words, it is his answer');
+ await typeChip('apartment').click();
  // A type the quick generator does not draw: its chip fills an empty description and says
  // first that the designer draws it; «التالي» takes it there and nothing is sent.
  await page.locator('#cwBrief').fill('');

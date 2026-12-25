@@ -3221,7 +3221,8 @@ function statedNumbers(t){
 }
 /* عدد الأدوار الذي ذكره العميل صراحةً — عامّ لكل أنواع المباني */
 function requestedFloorsFromText(t){
-  const x=normDigits(stripBidi(t||''));
+  // «رفوف 5 طوابق»: مستويات الأرفف لا أدوار المبنى
+  const x=normDigits(stripBidi(t||'')).replace(/(?:رفوف|[أا]رفف|راكات)(?:(?! و)[^،,.؛\n]){0,30}?(?:أدوار|ادوار|طوابق|دورين|طابقين)/g,'');
   let m=x.match(/(\d{1,3})\s*(?:أدوار|ادوار|طوابق|دور|طابق)/);
   if(m) return +m[1];
   m=x.match(/([ء-ي]+)\s+(?:أدوار|ادوار|طوابق)/);

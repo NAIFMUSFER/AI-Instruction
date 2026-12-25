@@ -14,7 +14,7 @@ import { createSurfaceTextures } from '../render/surface-textures.mjs';
 import { glbInImageOrder } from '../core/glb-order.mjs';
 import { _sMaterialName, archDoorConnectsConfirmed, archElementById, archSharedWallBetween, archSummary, compileArchitecture, compileFls, compileMep, compileStructure, flsAudit, flsEgressFacts, flsElementById, flsRenderItems, flsRuleInputs, flsSummary, mepElementById, mepInterferences, mepRenderItems, mepRuleInputs, mepSummary, mepSystemById, structElementById, structGridToWorld, structRenderItems, structRuleInputs, structSummary, suggestStructuralGrid } from '../core/disciplines.js';
 import { activeOccupancyPacks, addOccupancyClassification, aggregateRuleResults, allRules, assessCandidate, auditOccupancy, canonicalBuilding, canonicalProject, checkResultIntegrity, declareOccupancy, evaluateProject, evaluateRule, evaluateRuleSet, exportOccupancy, exportSnapshot, fragmentsOf, ingCandidate, ingRulePack, ingestAuditExport, ingestStoreIssues, modelHash, modelRevision, occClassification, occPack, occPacks, occupancyIndex, occupancyIssues, regulatoryRuleCount, resolveActiveRules, resolveOccupancy, resolveSubject, revisionDiff, ruleDefinitionHash, ruleIssues, ruleMatches, ruleSetById, ruleSets, ruleSources, snapshotResult, staleResults, suggestOccupancyFromProgram, validateRule, verifyCandidate, verifyOccupancy, verifyOccupancyPack, verifyPack } from '../core/standards.js';
-import { ACS_PROJECT_CODE_CONTEXT, RoomEnvironment, ARButton, SCENE_LIMITS, acsBuildDefect, acsBuildDefects, acsCompileSummary, acsFloorIndex, acsFloorName, acsFloorOrder, acsRenderLevel, GLTFExporter, LAYER_NAMES, LAYER_ORDER, OrbitControls, THREE, VRButton, activeBuilding, addBox, attachObjects, auditEgress, buildNavGraph, buildRelationships, classifyReport, compile, detectMeta, distanceSummary, egressSummary, extractExits, findEgress, findPath, getMat, isProjectModel, knownSpaces, matCache, measurePath, navIssues, normDigits, normHex, objCoverage, objectsFromText, parseDescription, pathSummary, projectEnvelope, relationshipSummary, stampMeta, stripBidi, toProject, validateExits, validateMeasurement, validateRelationships, warehouseClearHeight, warehouseFromText, warehouseModel } from '../core/viewer.js';
+import { ACS_PROJECT_CODE_CONTEXT, RoomEnvironment, ARButton, SCENE_LIMITS, acsBuildDefect, acsBuildDefects, acsCompileSummary, acsFloorIndex, acsFloorName, acsFloorOrder, acsRenderLevel, GLTFExporter, LAYER_NAMES, LAYER_ORDER, OrbitControls, THREE, VRButton, activeBuilding, addBox, attachObjects, auditEgress, buildNavGraph, buildRelationships, classifyReport, compile, detectMeta, distanceSummary, egressSummary, extractExits, findEgress, findPath, getMat, isProjectModel, knownSpaces, matCache, measurePath, navIssues, normDigits, normHex, objCoverage, objectsFromText, parseDescription, pathSummary, projectEnvelope, relationshipSummary, requestedFloorsFromText, stampMeta, stripBidi, toProject, validateExits, validateMeasurement, validateRelationships, warehouseClearHeight, warehouseFromText, warehouseModel } from '../core/viewer.js';
 import { givenNames, seedOf, stageBuilding } from '../render/staging-plan.mjs';
 import { createStaging, fitPoolPlot, showRoomSurfaces } from '../render/staging.mjs';
 import { createOutdoors, finishBuilding, faceSun } from '../render/outdoors.mjs';
@@ -22,7 +22,8 @@ import { createStreetBand, sidewalkEye, statedStreets, streetBandLayout } from '
 import { approvedBand, createSiteBand, siteKind, siteLayout } from '../render/site-band.mjs';
 import { furnitureFor } from '../render/furniture-models.mjs';
 import { hasUStairs, stairConnections, validateStairReport, withDefaultStairs } from '../core/stairs.mjs';
-import { apartmentFromBrief, apartmentFromRevision, apartmentSample } from '../core/local-apartment.mjs';
+import { NO_BUILDING_NAMED, apartmentFromBrief, apartmentFromRevision, apartmentSample, askHalfSize, isApartmentChange, namesNoBuilding, storeysNotDrawn } from '../core/local-apartment.mjs';
+import { namedType } from '../core/building-type.mjs';
 import { villaSample } from '../core/villa-sample.mjs';
 import { assumeDoors, doorsSaid, dxfNotes, readDxfPlan, roomsFromList, SIGNED_IN_PATH, storeysAr } from '../core/plan-import.mjs';
 import { statedShapes, statedFeatures } from '../core/brief-program.mjs';
@@ -763,7 +764,7 @@ function localFailureCode(error){
   return /^[A-Z][A-Z0-9_]{1,63}$/.test(code)?code:null;
 }
 function localGenerationError(error){
-  if(error.code==='MEMBER_READ_ONLY'||error.code==='LOCAL_APARTMENT_UNSUPPORTED'||error.code==='LOCAL_WAREHOUSE_UNSUPPORTED'||error.code==='LOCAL_PROGRAM_UNSUPPORTED')return error.message;
+  if(error.code==='MEMBER_READ_ONLY'||error.code==='LOCAL_APARTMENT_UNSUPPORTED'||error.code==='LOCAL_WAREHOUSE_UNSUPPORTED'||error.code==='LOCAL_BUILDING_NOT_NAMED'||error.code==='LOCAL_PROGRAM_UNSUPPORTED')return error.message;
   if(error.message==='ROOF_LEVEL_LIMIT_EXCEEDED')return 'تعذّر التوليد: الحد المدعوم 64 مستوى شاملاً السطح؛ قلّل عدد الأدوار. بقي النموذج السابق كما هو.';
   if(error.message==='LOCAL_LEVEL_LIMIT_EXCEEDED')return 'تعذّر التوليد: أدخل عدداً صحيحاً غير سالب؛ الحد المدعوم 64 مستوى شاملاً الأرضي والسطح. بقي النموذج السابق كما هو.';
   if(error.message==='LOCK_CONTEXT_CHANGED')return 'لا يمكن تعديل النموذج المحلي مع وجود نطاق مقفول.';
@@ -2265,9 +2266,14 @@ function showCoverage(cov, added, msg, excluded){
   showReport({requirements:cov, extras:[], excluded:(excluded||[]), added:added||[]});
 }
 
+/* النوع المختار في القائمة، ويغلبه مبنى يسمّيه الوصف بوضوح: كان اختيار سابق يرسم مستودعًا لمن وصف عمارة. */
+function selectedType(txt){
+  const sel=(document.getElementById('bType')||{}).value||'auto', named=sel==='auto'?null:namedType(txt||'');
+  return named&&isIndustrialProgram(named)!==isIndustrialProgram(sel) ? 'auto' : sel;
+}
 /* نوع المبنى المختار (يُشارَك بين كل التبويبات) — auto يكشفه من النص */
 function pickedType(txt){
-  const sel=(document.getElementById('bType')||{}).value||'auto';
+  const sel=selectedType(txt);
   return sel==='auto' ? detectTypeJS(txt||'') : sel;
 }
 /* New local generation has explicit roof provenance. An import never enters this boundary. */
@@ -2305,7 +2311,7 @@ function localFormValues(){
 function buildLocal(txt,W,D,nF,form=localFormValues()){
   const t=pickedType(txt);
   __ACS_SHARED.LAST_REQUEST_TEXT = txt||'';            // للتحقّق من ادّعاءات التقرير مقابل طلب العميل
-  const selectedProgram=document.getElementById('bType')?.value||'auto';
+  const selectedProgram=selectedType(txt);
   if(selectedProgram==='auto'||selectedProgram==='residential'){
     // The apartment reads building size and floors from the text or the visitor's
     // own fields, never from a fallback; its assumptions are shown once it is drawn.
@@ -2353,6 +2359,7 @@ function buildLocal(txt,W,D,nF,form=localFormValues()){
      repeated on every storey above a lobby nobody asked for, it drew doors that open
      onto a drop (the owner's phone, 2026-12-04). The device draws apartment buildings
      and warehouses; every other building is the AI designer's, and the page says so. */
+  if(namesNoBuilding(txt)){const none=new Error(NO_BUILDING_NAMED);none.code='LOCAL_BUILDING_NOT_NAMED';throw none;}
   const error=new Error('يرسم المولّد على جهازك العمائر السكنية والمستودعات فقط. هذا المبنى يصمّمه المصمم بالذكاء الاصطناعي من وصفك كما كتبته.');
   error.code='LOCAL_PROGRAM_UNSUPPORTED';
   throw error;
@@ -2362,6 +2369,8 @@ document.getElementById('genText').onclick=()=>{
   // An empty brief is answered in the page's own words, where the visitor is looking (round 4, F).
   if(!txt){statusEl.textContent='اكتب وصف مبناك أولاً.';document.getElementById('descText').focus();
     window.dispatchEvent(new CustomEvent('acs:local-generation',{detail:{ok:false,empty:true,message:statusEl.textContent}}));return;}
+  // A change written here is a change to the building on screen, never a new building (audit 25-12).
+  if(window.ACS.guest&&isApartmentChange(txt)){window.ACS.reviseGuestApartment(txt);return;}
   const W=+document.getElementById('siteW').value||30,D=+document.getElementById('siteD').value||25,
     nF=+document.getElementById('nFloors').value||3;
   statusEl.textContent='جارٍ التحليل والتوليد…';
@@ -2373,11 +2382,18 @@ document.getElementById('genText').onclick=()=>{
   };
   try {
     const candidate=buildLocal(txt,W,D,nF);
+    // What he typed in the fields is used, asked about or said.
+    const form=localFormValues();
+    askHalfSize(form,candidate);
+    const picked=document.getElementById('bType'),kept=(picked?.value||'auto')===selectedType(txt);
+    const note=[kept?'':'رسمنا المبنى الذي يذكره وصفك، لا النوع المختار في القائمة.',
+      storeysNotDrawn(Math.max(+form.levels||0,requestedFloorsFromText(txt)||0),candidate)].filter(Boolean).join(' ');
     const draw=()=>{
       try {
         const building=applyLocalEdit(candidate,{generated:true});
         if(candidate.meta?.acs_apartment) showCoverage([],[],candidate.meta.acs_apartment.assumptions.join(' '));
-        window.dispatchEvent(new CustomEvent('acs:local-generation',{detail:{ok:true,building}}));
+        if(!kept)picked.value='auto';
+        window.dispatchEvent(new CustomEvent('acs:local-generation',{detail:{ok:true,building,note}}));
       } catch(error) { failed(error); }
     };
     // Guests confirm what was understood before an apartment is drawn (owner decision 2).
@@ -2396,7 +2412,7 @@ if(window.ACS.guest)window.ACS.reviseGuestApartment=text=>{
     result={ok:true,building};
   }catch(error){
     statusEl.textContent=localGenerationError(error);
-    result={ok:false,message:statusEl.textContent,code:localFailureCode(error)};
+    result={ok:false,change:true,message:statusEl.textContent,code:localFailureCode(error)};
   }
   window.dispatchEvent(new CustomEvent('acs:local-generation',{detail:result}));
   return result;

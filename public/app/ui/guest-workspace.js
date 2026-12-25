@@ -5,7 +5,7 @@ import { installDecisions } from './brief-decisions.mjs';
    (core/journey.mjs, review finding 22), and none under Do Not Track / GPC. */
 import { openGuestFloorPlan } from './guest-floor-plan.mjs';
 import { journey } from '../core/journey.mjs';
-import { apartmentConfirmation } from '../core/local-apartment.mjs';
+import { CHANGE_SCOPE, apartmentConfirmation } from '../core/local-apartment.mjs';
 import { installGuestRoomCard } from './guest-room-card.mjs';
 import { installGuestTour } from './guest-tour.mjs';
 import { openGuestProjectsDialog, listGuestProjects } from './guest-projects.mjs';
@@ -119,8 +119,9 @@ async function openGuestWorkspace() {
       <form id="guestRevisionForm" novalidate>
         <h2 id="guestRevisionTitle">تعديل التصميم</h2>
         <p id="guestRevisionFacts"></p>
+        <p id="guestRevisionScope">${CHANGE_SCOPE}</p>
         <label for="guestRevisionText">ماذا تريد أن تغيّر في العمارة؟</label>
-        <textarea id="guestRevisionText" rows="3" required placeholder="مثلاً: خلّ المدخل من الجنوب"></textarea>
+        <textarea id="guestRevisionText" rows="3" required aria-describedby="guestRevisionScope" placeholder="مثلاً: خلّ المدخل من الجنوب"></textarea>
         <p id="guestRevisionError" role="alert" hidden></p>
         <div><button id="guestApplyRevision" type="submit">تطبيق التعديل</button>
         <button id="guestCancelRevision" type="button">الاحتفاظ بالتصميم الحالي</button></div>
@@ -737,7 +738,7 @@ async function openGuestWorkspace() {
     draw?.();
   });
   $('guestConfirmEdit').addEventListener('click', () => {
-    const target = askedFields.includes('width') ? 'bldW' : askedFields.includes('depth') ? 'bldD' : askedFields.includes('levels') ? 'nFloors' : 'descText';
+    const target = ({ width: 'bldW', depth: 'bldD', levels: 'nFloors', plotWidth: 'siteW', plotDepth: 'siteD' })[askedFields.find(key => key !== 'building_or_plot_size')] || 'descText';
     editConfirm();
     $(target).focus();
   });
@@ -844,7 +845,7 @@ async function openGuestWorkspace() {
       ? 'لم يُرسم شيء: ' + reason : 'لم يُرسم شيء: السبب في الشريط أعلى الصفحة.';
   };
   document.addEventListener('click', event => {
-    if (refusalShown && event.target?.closest?.('#genText')) { refusalShown = false; feedbackMessage(''); }
+    if (refusalShown && event.target?.closest?.('#genText')) { refusalShown = false; feedbackMessage(''); $('status').textContent = briefGuide; }
   }, true);
   window.addEventListener('acs:local-generation', event => {
     const result = event.detail;
@@ -864,6 +865,9 @@ async function openGuestWorkspace() {
       // same way: it is never drawn as a row of boxes, and never ends in an engine message.
       // A clinic or a hospital is closed during the trial on every path (FB-01): the visitor
       // is told so in his own words, and not invited to sign up for a design he cannot get.
+      // A change to the drawing on screen, and words that name no building, are answered as what
+      // they are: never with an invitation to sign up (audit 2026-12-25).
+      if (result?.change || result?.code === 'LOCAL_BUILDING_NOT_NAMED') { refusal(() => feedbackMessage(result.message)); return; }
       const closed = closedRequest(brief);
       if (closed) { refusal(() => feedbackMessage(closedMessage(brief, closed))); return; }
       if (result?.unsupported || OTHER_BUILDING.test(brief)) { refusal(() => designerInvite(brief)); return; }
@@ -876,7 +880,7 @@ async function openGuestWorkspace() {
     }
     hideConfirm();
     journey('plan_drawn', { surface: 'visitor', kind: 'quick' });
-    if (A.guestRecoveryReadable) feedbackMessage('');
+    if (A.guestRecoveryReadable) feedbackMessage(result.note || '');
     // Final audit UX-6: a short title leaves room on a phone for the save line beside it,
     // which already says where the draft is kept («محفوظ محلياً على هذا الجهاز»).
     notice('مسودتك المجانية');

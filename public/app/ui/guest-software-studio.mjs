@@ -2,7 +2,7 @@ import {carryGuestBrief} from './guest-brief-transfer.mjs';
 import { installDecisions } from './brief-decisions.mjs';
 import { closedRequest, closedMessage } from '../core/building-type.mjs';
 // Loaded only after the full guest renderer fails to initialize.
-import { apartmentConfirmation, apartmentFromBrief, apartmentFromRevision } from '../core/local-apartment.mjs';
+import { CHANGE_SCOPE, NO_BUILDING_NAMED, apartmentConfirmation, apartmentFromBrief, apartmentFromRevision, isApartmentChange, namesNoBuilding } from '../core/local-apartment.mjs';
 import { carryAutoRoof, roofRemovedByUser, withDefaultRoof } from '../core/roof.mjs';
 import { withContextDetails } from '../core/context-details.mjs';
 import { openGuestDraft } from '../trust/guest-draft-store.mjs';
@@ -88,8 +88,8 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
       <a id="guestOpenSaved" target="_blank" rel="noopener" hidden>فتح النسخة المحفوظة في تبويب جديد</a>
     </section>
     <dialog id="guestRevisionDialog" aria-labelledby="guestRevisionTitle">
-      <form id="guestRevisionForm" novalidate><h2 id="guestRevisionTitle">تعديل التصميم</h2><label for="guestRevisionText">ماذا تريد أن تغيّر في العمارة؟</label>
-      <textarea id="guestRevisionText" required rows="3" placeholder="مثلاً: خلّ المدخل من الجنوب"></textarea>
+      <form id="guestRevisionForm" novalidate><h2 id="guestRevisionTitle">تعديل التصميم</h2><p id="guestRevisionScope">${CHANGE_SCOPE}</p><label for="guestRevisionText">ماذا تريد أن تغيّر في العمارة؟</label>
+      <textarea id="guestRevisionText" required rows="3" aria-describedby="guestRevisionScope" placeholder="مثلاً: خلّ المدخل من الجنوب"></textarea>
       <p id="guestRevisionError" role="alert" hidden></p>
       <div><button id="guestApplyRevision" type="submit">تطبيق التعديل</button> <button id="guestCancelRevision" type="button">الاحتفاظ بالتصميم الحالي</button></div></form>
     </dialog>`;
@@ -235,8 +235,10 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
     const error=$('guestSoftwareError');
     error.hidden=false;error.textContent=message;error.scrollIntoView({block:'nearest'});
   }),true);
-  function submit(text, editing) {
-    const field=$(editing?'guestRevisionError':'guestSoftwareError'), input=editing?$('guestRevisionText'):description;
+  function submit(text, dialog) {
+    const field=$(dialog?'guestRevisionError':'guestSoftwareError'), input=dialog?$('guestRevisionText'):description;
+    // A change written in the description box is a change to the drawing, never a new building.
+    const editing=dialog||isApartmentChange(text);
     let result,closed;
     designerWay.hidden=true;input.removeAttribute('aria-invalid');
     try {
@@ -252,6 +254,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
       }
       const raw=editing?apartmentFromRevision(text,model):apartmentFromBrief(text,{},{fields:false});
       if(!editing){
+        if(!raw&&namesNoBuilding(text))throw new Error(NO_BUILDING_NAMED);
         if(!raw){const error=new Error('يرسم العرض المبسّط على جهازك العمائر السكنية ذات الشقتين في كل دور. لتصميم هذا المبنى سجّل مجانًا، ويقرأ المصمم بالذكاء الاصطناعي وصفك كما كتبته.');error.designer=true;throw error;}
         field.hidden=true;
         confirmBrief(raw,()=>draw(raw,false,field));

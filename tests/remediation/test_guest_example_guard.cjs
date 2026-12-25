@@ -84,7 +84,7 @@ async function guest({ recovery, scope = 'acs_guest_project_v2', projectId = nul
   element('loadWarehouse').onclick = () => { drawn.push('warehouse'); ACS.setModel(WAREHOUSE()); };
   const { carryGuestBrief } = await import('../../public/app/ui/guest-brief-transfer.mjs');
   const { decide, reviewBrief, splitDecisions } = await import('../../public/app/core/brief-decisions.mjs');
-  vm.runInNewContext(source, { document, carryGuestBrief, decide, reviewBrief, splitDecisions, window: { history: {state:null}, addEventListener() {}, ACS, ACS_AUTH: { storageScope: () => scope, guestProjectId: projectId } }, innerWidth: 1440, setTimeout, clearTimeout,
+  vm.runInNewContext(source, { document, CHANGE_SCOPE: '', carryGuestBrief, decide, reviewBrief, splitDecisions, window: { history: {state:null}, addEventListener() {}, ACS, ACS_AUTH: { storageScope: () => scope, guestProjectId: projectId } }, innerWidth: 1440, setTimeout, clearTimeout,
     journey: () => false, CHANGES_HERE: 'ما غيّرته هنا لم يُحفظ بعد.' });   // core/journey.mjs, an import of the module
   const ready = boot();
   release(recovery);

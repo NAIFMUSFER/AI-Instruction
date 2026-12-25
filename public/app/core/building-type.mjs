@@ -156,3 +156,9 @@ export function closedQuestion(reading) {
   if (shut.length && open) return trialClosed.tie_ar.replace('%s', typeName(open)) + ' ' + shut.map(closedAnswer).join(' ');
   return [typeQuestion(reading), ...shut.map(closedAnswer)].join(' ').trim();
 }
+
+// The type a description names for sure, or null: what wins over a type chosen before it was written.
+export function namedType(text) {
+  const read = readBuildingType(text);
+  return read.confident && read.score > 0 ? read.type : null;
+}

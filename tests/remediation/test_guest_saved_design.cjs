@@ -154,7 +154,7 @@ async function whole(browser){
  assert.ok(keptNames(await projects(page)).includes('البيت الثاني'),'and the design it replaced is kept');
  await openFile(page,house('البيت الثالث'));
  const file=path.join(fs.mkdtempSync(path.join(os.tmpdir(),'acs-backup-')),'backup.json');
- fs.writeFileSync(file,typeof backup.text==='string'?backup.text:JSON.stringify(backup.backup||backup));
+ fs.writeFileSync(file,backup.file.text);
  await page.locator('#acsRestoreBackup').setInputFiles(file);
  await page.waitForFunction(()=>window.ACS.exportModel()?.meta?.name==='النسخة الأولى');fs.unlinkSync(file);fs.rmdirSync(path.dirname(file));
  assert.equal((await notesShown(page)).length,1,'a backup brings its notes');

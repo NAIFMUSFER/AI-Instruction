@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { SECOND_STAIR_FROM, SECOND_STAIR_LINE, apartmentAsDrawn, apartmentConfirmation, apartmentDoorPairs, apartmentFromBrief, apartmentFromRevision, apartmentSample } from '../../public/app/core/local-apartment.mjs';
+import { SECOND_STAIR_FROM, SECOND_STAIR_LINE, apartmentAsDrawn, apartmentConfirmation, apartmentDoorPairs, apartmentFromBrief, apartmentFromRevision, apartmentSample, isApartmentChange, namesNoBuilding } from '../../public/app/core/local-apartment.mjs';
 import { unclearItems, unclearQuestion } from '../../public/app/core/brief-program.mjs';
 import { decide, reviewBrief } from '../../public/app/core/brief-decisions.mjs';
 import { stairConnections, validateStairReport } from '../../public/app/core/stairs.mjs';
@@ -921,4 +921,66 @@ for(const request of ['خل المدخل من الجنوب وزيد دور','خ�
   assert.equal(card('في كل دور شقتين').find(r=>r.key==='bedrooms').note,'لم تحدد عددها');
 }
 assert.equal(JSON.stringify(sample),original,'other local creations leave existing drafts untouched');
+{
+  // Audit 2026-12-25: after one edit the drawing no longer said what it does not draw, and knew
+  // neither the side the visitor named nor his setbacks.
+  const brief='عمارة سكنية ثلاثة أدوار على أرض 40 × 40 م، عرض المبنى 28 م وعمقه 28 م، المدخل من الشمال، ارتداد أمامي 6 م وارتداد خلفي 3 م، وغرفة خادمة ومجلس 5 × 6 م ومسبح وحوش خلفي';
+  const made=apartmentFromBrief(brief), card=model=>apartmentConfirmation(model), keys=model=>model.meta.acs_apartment.understanding.not_drawn.map(item=>item.key);
+  assert.deepEqual(keys(made).sort(),['pool','room_sizes','staff_room']);
+  const turned=apartmentFromRevision('اجعل المدخل من الشرق',made), again=apartmentFromRevision('أضف فناء 4 في 5',turned), back=apartmentFromRevision('بدون فناء',again);
+  for(const [name,model,side] of [['turned',turned,'E'],['with a courtyard',again,'E'],['without it',back,'E']]) {
+    const a=model.meta.acs_apartment, u=a.understanding;
+    assert.deepEqual(keys(model).sort(),['pool','room_sizes','staff_room'],name);
+    assert.ok(a.assumptions.some(line=>line.startsWith('لم ترسمه المسودة المجانية بعد: ')&&line.includes('مسبح')&&line.includes('خادمة')),name+': said with the drawing');
+    assert.equal(a.assumptions.filter(line=>line.startsWith('لم ترسمه المسودة المجانية بعد: ')).length,1,name+': once');
+    assert.deepEqual(u.entrance,{value:side,source:'text'},name);
+    assert.equal(u.setbacks.front,6,name+': the setback stated'); assert.equal(u.setbacks.street,side,name+': measured from the new street');
+    assert.deepEqual(u.width,made.meta.acs_apartment.understanding.width,name+': the size stays the brief\'s own');
+    assert.equal(a.yards[0].kind,'rear',name); assert.deepEqual(a.yards[0].edges,['W'],name+': behind the new street side');
+    assert.ok(a.assumptions.some(line=>line.startsWith('حوش خلفي')||line.startsWith('الحوش الخلفي')),name+': the yard is still said: '+a.assumptions.join(' | '));
+    // The sizes said to be drawn are the ones drawn after the edit.
+    assert.deepEqual(card(model).sizes.map(s=>s.asked),card(made).sizes.map(s=>s.asked),name);
+    assert.ok(card(model).rows.find(row=>row.key==='entrance').value.includes('الشرق'),name);
+  }
+  assert.equal(again.meta.acs_apartment.understanding.courtyard.source,'text');
+  assert.equal(back.meta.acs_apartment.understanding.courtyard.value,null);
+  // A side the visitor never named is still an assumption after an edit that does not name one.
+  const court=apartmentFromRevision('أضف فناء 4 في 5',apartmentFromBrief(brief.replace('المدخل من الشمال، ',''))).meta.acs_apartment;
+  assert.equal(court.understanding.entrance.source,'assumed'); assert.equal(court.assumptions.filter(line=>line.startsWith('لم تحدد جهة المدخل')).length,1);
+  // A drawing kept from before the brief was: what was said of it stays said.
+  const old=structuredClone(made); delete old.meta.acs_apartment.brief;
+  const oldTurned=apartmentFromRevision('اجعل المدخل من الشرق',old);
+  assert.deepEqual(keys(oldTurned),keys(made)); assert.ok(oldTurned.meta.acs_apartment.assumptions.some(line=>line.includes('خادمة')));
+}
+{
+  // Audit 2026-12-25: a change written where a building is described was read as a new building,
+  // and refused as one this device does not draw, with an invitation to sign up.
+  for(const change of ['خلّ المدخل من الجنوب','غيّر المدخل للجنوب في العمارة','أضف فناء 4 في 5','بدون فناء','أضف دور رابع','كبّر المجلس'])
+    assert.equal(isApartmentChange(change),true,change);
+  for(const building of ['عمارة','أبي عمارة مدخلها من الجنوب','عمارة سكنية ثلاثة أدوار على أرض 25 × 30 متر','أرض 20 في 30','مبنى من أربعة أدوار على أرض ٢٠×٣٠',
+    '3 غرف نوم ومجلس وصالة','فيلا دورين','مبنى إداري','مستوصف','العمارة مدخلها جنوب وفيها 5 أدوار','محطة وقود مدخلها من الغرب','صالة أفراح بمدخل من الشمال',
+    // They open like a change and describe a building.
+    'بدون قبو، فيلا دورين','بدون مسبح، فيلا على أرض 20 في 30','المدخل من الجنوب، ثلاثة أدوار، شقتين في كل دور','بدون قبو عمارة ثلاثة أدوار 22 × 26','اجعلها فيلا دورين','غيّر التصميم إلى فيلا'])
+    assert.equal(isApartmentChange(building),false,building);
+  for(const nothing of ['مرحبا','أبي أعرف كم تكلفة بناء 400 متر','مبنى من أربعة أدوار على أرض ٢٠×٣٠']) assert.equal(namesNoBuilding(nothing),true,nothing);
+  for(const named of ['فيلا دورين','مبنى إداري','مستودع 20 في 30','3 غرف نوم وصالة','عمارة','مستوصف']) assert.equal(namesNoBuilding(named),false,named);
+}
+{
+  // One change after another, on two briefs: no line about what is not drawn is lost, added or said twice.
+  for(const brief of ['عمارة سكنية ثلاثة أدوار على أرض 40 × 40 م، عرض المبنى 28 م وعمقه 28 م، المدخل من الشمال، شقتين في كل دور، مع مسبح وغرفة خادمة',
+    'عمارة سكنية دورين، مبنى 28 × 28 م، في كل دور شقتين، كل شقة ثلاث غرف نوم ومجلس وصالة ومطبخ، مع مصعد وحديقة ومواقف']) {
+    const undrawn=model=>model.meta.acs_apartment.assumptions.filter(line=>/لم ترسمه|لم يُطبَّق/.test(line));
+    let model=apartmentFromBrief(brief); const said=undrawn(model); assert.ok(said.length,brief);
+    for(const [edit,side] of [['اجعل المدخل من الشرق','E'],['بدون فناء','E'],['اجعل المدخل من الجنوب','S'],['أضف فناء داخلي','S'],['اجعل المدخل من الغرب','W']]) {
+      model=apartmentFromRevision(edit,model);
+      assert.deepEqual(undrawn(model),said,edit); assert.equal(model.meta.acs_apartment.street_edge,side,edit);
+    }
+  }
+  // A part of a change that is not understood is named, and nothing is changed; a side ruled out is not taken for one asked for.
+  const drawn=apartmentFromBrief('عمارة سكنية ثلاثة أدوار 28 × 28 م، المدخل من الشمال');
+  for(const [edit,named] of [['خل المدخل من الشرق والارتفاع 4 متر واللون أبيض',/لم نطبّق التعديل.*الارتفاع 4 متر/],['خل المدخل من الشرق وكبر المجلس',/لا يشمل تغيير الغرف/]])
+    assert.throws(()=>apartmentFromRevision(edit,drawn),named,edit);
+  assert.throws(()=>apartmentFromRevision('لا تجعل المدخل من الشمال',drawn),/جهة/);
+  assert.equal(apartmentFromRevision('لا أريد المدخل من الشمال بل من الجنوب',drawn).meta.acs_apartment.street_edge,'S');
+}
 console.log('PASS local apartment: four Arabic briefs, physical cardinal entries, open courtyard and roof, shared circulation, paired apertures, stairs, immutable default source and guarded revisions');
