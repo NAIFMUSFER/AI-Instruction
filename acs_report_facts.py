@@ -611,7 +611,7 @@ def summary_rows(building):
     found = storeys(building)
     ground = street_index([level for level, _, _ in found])
     for (level, _, rooms), (name, _, _) in zip(found, levels(building)):
-        area, name = built_area(building, level, rooms), name.replace("|", "/")
+        area, name = round(built_area(building, level, rooms), 2), name.replace("|", "/")     # the rows add up as printed
         if area <= 0:
             continue
         total, counted = total + area, counted + 1

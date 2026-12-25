@@ -64,6 +64,14 @@ class OutdoorsAndBuiltArea(unittest.TestCase):
                 with self.subTest(kind=kind, storey=index):
                     self.assertAlmostEqual(drawn[index]["gross_area_outer_faces_m2"] or 0.0, said[index], places=2)
 
+    def test_the_storeys_add_up_to_the_total_printed_under_them(self):
+        plate = json.loads((ROOT / "tests/remediation/fixtures/plate/l_shaped_footprint.json").read_text(encoding="utf-8"))
+        for model in (plate, *(make() for make in FB.KINDS.values())):
+            said = {what: float(value.split(" م²")[0].replace(",", "")) for what, value in RF.summary_rows(model) if what.startswith("المساحة المبنية في")}
+            total = said.pop("المساحة المبنية في كل الأدوار", None)
+            if total is not None:
+                self.assertAlmostEqual(total, sum(said.values()), places=6)
+
     def test_a_car_park_under_the_building_or_the_ground_is_built_and_one_on_the_land_is_not(self):
         flats = built(FB.flats())
         # 25 x 12 m on the walls' lines; the lobby, stair and flats stand over all of it.
