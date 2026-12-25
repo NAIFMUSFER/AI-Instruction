@@ -2277,6 +2277,9 @@ browser ones under a lock:
   baseline was regenerated from `tests/phase3/mesh_invariance_dump.js`.
   `test_webgl_diagnostics.js` §11 still compares the archived pre-change
   baseline with it and requires the change to be confined to slab meshes.
+  Regenerated again on 2026-12-25: a slab now reaches the outer faces of the walls it
+  carries and is as thick as the storey height leaves above the clear height (0.2 m in
+  these plans, 0.15 m before). Again only `FLOOR|*|slab|*` meshes and their counts moved.
 * `tests/remediation/test_performance.js` ran the frame-rate harness, which
   wrote over the committed `tests/performance/outputs/perf.json`, and then
   expected «NOT VERIFIED» although a vendored Three.js measures. The harness now

@@ -1335,6 +1335,9 @@ jobs:
           python tools/build_furniture_models.py --check
           python tools/build_unsupported_words.py --check
           python tools/build_building_words.py --check
+          # The example apartment's drawings and its phone model; they read the page's 3D library.
+          python tools/build_guest_apartment_plans.py --check
+          python tools/build_guest_apartment_usdz.py --check
           # The generators without a --check are run and compared by tests/deploy/verify_deploy.sh.
       - name: Revision races and Arabic frontend contracts
         shell: bash
@@ -1768,11 +1771,6 @@ jobs:
             tests/remediation/test_warehouse_render_identity.mjs \
             tests/remediation/test_workspace_viewport_selection.mjs \
             tests/remediation/test_workspace_warehouse_exact_selection.mjs
-      - name: The example apartment's drawings and phone model agree with their source
-        run: |
-          python tools/build_guest_apartment_plans.py --check
-          python tools/build_guest_apartment_usdz.py --check
-          git diff --exit-code
       - uses: actions/upload-artifact@v4
         if: always()
         with:

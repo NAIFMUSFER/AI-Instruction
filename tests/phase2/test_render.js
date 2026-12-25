@@ -53,7 +53,12 @@ function plateEvidence(drawn,rooms,holes){
   return {exact,area};
 }
 const boxRects=bs=>bs.map(b=>[b.position.x-b.g.p[0]/2,b.position.z-b.g.p[2]/2,b.g.p[0],b.g.p[2]]);
-const roomRects=(m,idx)=>m.floors[m.levels.find(l=>l.index===idx).template].rooms.map(r=>r.rect);
+/* A plate reaches the outer faces of the walls it carries (half a wall past the rooms' centre
+   lines), and is as thick as what the storey height leaves above the clear height. These
+   plans state neither the wall nor the storey: 0.15 m walls, 3.2 m from floor to floor. */
+const HALF=0.075, SLAB=0.2;
+const grown=r=>[r[0]-HALF,r[1]-HALF,r[2]+2*HALF,r[3]+2*HALF];
+const roomRects=(m,idx)=>m.floors[m.levels.find(l=>l.index===idx).template].rooms.map(r=>grown(r.rect));
 
 console.log('\n== §16 — SLAB IS CUT AT VERTICAL CORES ==');
 { const r=run(FX.villa);
@@ -70,7 +75,7 @@ console.log('\n== §16 — SLAB IS CUT AT VERTICAL CORES ==');
   // Bounding extents alone are insufficient: the villa has21m² of recesses.
   // The expected floorplate is room union minus intersecting core voids.
   const lvl1=(FX.villa.levels||[]).filter(l=>l.index===1)[0];
-  const rects=((FX.villa.floors||{})[lvl1.template]||{}).rooms.map(r=>r.rect);
+  const rects=((FX.villa.floors||{})[lvl1.template]||{}).rooms.map(r=>grown(r.rect));
   const px0=Math.min.apply(null,rects.map(r=>r[0]));
   const pz0=Math.min.apply(null,rects.map(r=>r[1]));
   const px1=Math.max.apply(null,rects.map(r=>r[0]+r[2]));
@@ -101,8 +106,9 @@ console.log('\n== §16 — SLAB IS CUT AT VERTICAL CORES ==');
            z0+1e-9<v.rect[1]+v.rect[3] && z1-1e-9>v.rect[1]; };
   chk('no rendered strip covers any part of the stair void',
       s1.every(b=>voids.every(v=>!inside(b,v))));
-  chk('every strip keeps the Phase 1 slab thickness and elevation',
-      s1.every(b=>Math.abs(b.g.p[1]-0.15)<1e-12));
+  chk('every strip fills the gap between the clear height and the floor above, its top on that floor',
+      s1.every(b=>Math.abs(b.g.p[1]-SLAB)<1e-9&&Math.abs(b.position.y+SLAB/2-3.2)<1e-9),
+      JSON.stringify(s1.slice(0,2).map(b=>[b.g.p[1],b.position.y])));
   chk('all slab boxes still carry the FLOOR| naming Phase 1 selection depends on',
       r.boxes.filter(b=>/\|slab\|/.test(b.name)).every(b=>/^FLOOR\|F\d+\|slab\|\d+$/.test(b.name))); }
 

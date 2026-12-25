@@ -10,6 +10,8 @@ const CSP=/Content-Security-Policy\s*=\s*"([^"]+)"/.exec(fs.readFileSync(path.jo
 const MIME={'.jpg':'image/jpeg','.svg':'image/svg+xml','.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json'};
 const ORIGIN='https://acs-guest.test';
 const roofLevels=model=>(model.levels||[]).filter(level=>level.kind==='roof');
+// Open to the sky on the top storey, so under no roof: a court, a light well, a balcony, a terrace.
+const SKY=new Set(['courtyard','light_well','balcony','terrace']);
 function assertDefaultRoof(model,stage){
  const roofs=roofLevels(model);assert.equal(roofs.length,1,stage+': one canonical roof, without stacking');
  const roof=roofs[0],rooms=model.floors[roof.template]?.rooms;
@@ -24,8 +26,8 @@ function assertDefaultRoof(model,stage){
  const occupied=model.levels.filter(level=>level.kind!=='roof');
  const elevation=level=>level.elevation??level.index*model.floor_height;
  const top=[...occupied].sort((a,b)=>elevation(b)-elevation(a)||b.index-a.index)[0];
- // A court open to the sky (the villa's) has no roof over it: the deck follows every other rectangle.
- const sourceRooms=model.floors[top.template].rooms.filter(room=>room.open_to_sky!==true);
+ // What is open to the sky has no roof over it: the deck follows every other rectangle.
+ const sourceRooms=model.floors[top.template].rooms.filter(room=>room.open_to_sky!==true&&!SKY.has(room.role));
  assert.equal(rooms.length,sourceRooms.length,stage+': deck follows every top-floor rectangle under a roof');
  for(const room of rooms){
   assert.equal(room.auto,true);assert.equal(room.role,'roof_deck');assert.equal(room.wall_h,.9);
