@@ -62,6 +62,8 @@ def draw(path):
         for png in pictures:
             png.unlink()
         left_out.append("لم نتمكن من رسم الصور الخارجية لهذا التصميم. افتح المجسّم لترى المبنى من الخارج.")
+    if not list((path / "renders").glob("elevation_*.png")):
+        left_out.append("لا واجهات لهذا التصميم، لأنه مفتوح بلا جدران.")
     checks = [dict(module="acs_designer_draw", function="openings", blocking=[], advisory=left_out)]
     issues, _, advisories = acs_validate.review_building(building)
     checks.append(dict(module="acs_validate", function="review_building", blocking=issues, advisory=advisories))

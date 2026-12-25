@@ -2073,12 +2073,15 @@ def facade_faces(design, model, edge):
 
 def facade_sheet(design, model, edge, number):
     """One façade seen square on: walls, windows, doors and parapets, the nearer over the
-    farther, with the storeys' heights and the building's width."""
+    farther, with the storeys' heights and the building's width. None for a building with
+    no wall, slab or roof to see (an open car park)."""
     d = design
+    faces = facade_faces(d, model, edge)
+    if not faces:
+        return None
     side = true_side(d, edge)
     street = edge in d.streets()
     sheet = Sheet(d, FACADE_NAMES[side] + (" (على الشارع)" if street else ""), number, north=False)
-    faces = facade_faces(d, model, edge)
     lo, hi = min(f[2] for f in faces), max(f[4] for f in faces)
     top = max(f[5] for f in faces)
     sheet.fit((lo - 3.0, d.ground - 1.2, hi + 3.0, top + 1.0), pad=(28, 14, 20, 8), plan=False)
@@ -2125,7 +2128,9 @@ def draw_sheets(design, outputs, cuts, model):
     for i, cut in enumerate(cuts):
         made.append(("section_%d" % (i + 1), section_sheet(design, cut, "A-2%02d" % (i + 1))))
     for i, edge in enumerate(sorted(EDGES, key=lambda e: "NESW".index(true_side(design, e)))):
-        made.append(("elevation_" + true_side(design, edge), facade_sheet(design, model, edge, "A-3%02d" % (i + 1))))
+        sheet = facade_sheet(design, model, edge, "A-3%02d" % (i + 1))
+        if sheet:
+            made.append(("elevation_" + true_side(design, edge), sheet))
     with PdfPages(os.path.join(outputs, "plans.pdf"), metadata={"Title": design.name, "Creator": BRAND}) as pdf:
         for name, sheet in made:
             pdf.savefig(sheet.fig)

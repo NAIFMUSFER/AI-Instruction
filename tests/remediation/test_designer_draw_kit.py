@@ -407,6 +407,15 @@ class TheFourFacades(unittest.TestCase):
             self.assertAlmostEqual(max(f[4] for f in faces), high + half, places=6, msg=edge)
             self.assertLessEqual({f[1] for f in faces}, {"wall", "glass", "door", "roller", "stair"})
 
+    @drawn
+    def test_an_open_car_park_has_no_facade_and_keeps_its_other_sheets(self):
+        b = tiny([{"id": "p", "name": "مواقف", "role": "parking", "rect": [2, 2, 12, 6], "walls": "none"}])
+        with tempfile.TemporaryDirectory(prefix="acs-kit-") as out:
+            Path(out, "building.json").write_text(json.dumps(b, ensure_ascii=False), encoding="utf-8")
+            made = K.draw(out, views=False)
+            self.assertEqual([n for n in made["files"] if "elevation" in n], [])
+            self.assertTrue(Path(out, "plans.pdf").stat().st_size and Path(out, "renders", "plan_L0.png").stat().st_size)
+
     def test_a_plan_whose_north_is_not_up_names_the_side_it_faces(self):
         self.assertEqual([K.true_side(self.design, e) for e in "NESW"], list("NESW"))
         self.b["meta"]["acs_plan_source"] = {"north": "right"}
