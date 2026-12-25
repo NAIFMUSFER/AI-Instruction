@@ -353,9 +353,13 @@ function guestViewport(){
   const dock=document.getElementById('panelToggle')?.getBoundingClientRect();
   // the line of room names (ui/guest-tour.mjs) sits under the building in these views
   const tour=document.getElementById('guestTour'),line=tour&&!tour.hidden?tour.getBoundingClientRect():null;
-  const under=Math.max(width<=820&&dock?.height?height-dock.top+8:0,line?.height?height-line.top+8:0);
+  // sideways the phone's two buttons are at the top, beside the project's bar (styles/guest-workspace.css)
+  const under=Math.max(width<=820&&dock?.height&&dock.top>height/2?height-dock.top+8:0,line?.height?height-line.top+8:0);
+  // the row of view tools under the project's bar, where it stands over the picture and not beside it
+  const bar=height<=520&&width>820?document.getElementById('camBar')?.getBoundingClientRect():null;
   return {width,height,right:width>820&&panel?.width?Math.max(0,width-panel.left):0,
-    top:Math.min(banner?.bottom||0,height*.24),bottom:Math.max(0,Math.min(under,height*.4))};
+    top:Math.max(Math.min(banner?.bottom||0,height*.24),bar?.height?Math.min(bar.bottom+6,height*.36):0),
+    bottom:Math.max(0,Math.min(under,height*.4))};
 }
 function guestFrame(){
   const box=new THREE.Box3(),part=new THREE.Box3(),viewport=guestViewport();
@@ -2186,7 +2190,9 @@ window.ACS.guestSqueeze=(top,room=false)=>{
   if(room&&guestSqueezed&&!guestSqueezed.room)return 1;
   unsqueezeView();
   const view=guestViewport(),free=view.height-view.bottom-view.top;
-  const scale=Number.isFinite(top)&&free>0?Math.max(.35,Math.min(1,(top-8-view.top)/free)):1;
+  // A phone held sideways: the sheet and the room's card stand beside the building, not under it.
+  const beside=view.width>=480&&view.width>view.height&&view.height<=520;
+  const scale=!beside&&Number.isFinite(top)&&free>0?Math.max(.35,Math.min(1,(top-8-view.top)/free)):1;
   if(scale<.97&&!walkState.active){
     guestSqueezed={scale,top:view.top,room};
     // A phone's room card obscures the lower half of a centred model.

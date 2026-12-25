@@ -37,3 +37,15 @@
 #guestPlanKey p { margin: 0 0 4px; font-size: .82rem; line-height: 1.55; }
 #guestPlanDialog :focus-visible { outline: 3px solid #12667c; outline-offset: 1px; }
 #guestPlanDialog #guestPlanDownload { background: #204a4c; color: white; }
+/* A phone held sideways: the drawing takes the full height, what goes with it stands beside it. */
+@media (orientation: landscape) and (min-width: 480px) and (max-height: 520px) {
+  #guestPlanDialog { width: calc(100% - 12px); max-width: calc(100% - 12px); height: calc(100dvh - 12px); max-height: calc(100dvh - 12px); padding: 8px; }
+  #guestPlanDialog[open] { display: grid; grid-template-columns: minmax(200px,34%) minmax(0,1fr); grid-template-rows: auto auto auto auto 1fr; gap: 6px 10px; }
+  #guestPlanViewport, #guestPlanViewport:not(.guest-plan-enlarged) { grid-column: 2; grid-row: 1 / -1; min-height: 0; max-height: none; border-block: 0; border-inline-start: 1px solid var(--ui-border); }
+  #guestPlanDialog[open] > :not(#guestPlanViewport) { grid-column: 1; }
+  #guestPlanDialog .guest-plan-fields { flex-wrap: wrap; gap: 4px 8px; }
+  #guestPlanDialog .guest-plan-fields label { flex: 1 1 8rem; }
+  #guestPlanDetails { font-size: .85rem; }
+  #guestPlanDialog footer { align-self: start; flex-wrap: wrap; gap: 6px; }
+  #guestPlanDialog footer button { flex: 1 1 auto; padding-inline: 6px; font-size: 14px; }
+}

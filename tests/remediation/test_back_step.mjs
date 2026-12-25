@@ -43,7 +43,7 @@ function tab({ active = true, state = null } = {}) {
     run, touch() { win.navigator.userActivation.hasBeenActive = true; },
   };
 }
-const layer = name => ({ name, shown: false, open() { return this.shown; }, close() { this.shown = false; } });
+const layer = name => { const it = { name, shown: false, close: () => { it.shown = false; } }; it.open = () => it.shown; return it; };
 
 check('Back closes the sheet and stays on the page; the next one leaves', () => {
   const t = tab(), sheet = layer('sheet'); installBackStep([sheet], t); t.run();
