@@ -287,6 +287,60 @@ class TheDecision(unittest.TestCase):
         found = self.swings(rooms, True)["d"]
         self.assertEqual((found["side"], found["into"], found["basis"]), (1, None, "EXIT_OUTWARD"))
 
+    def test_a_basement_car_park_is_a_room_and_not_the_open_air(self):
+        """Its door to the stair or the lobby opened into the stair, as if the hall were a yard."""
+        for role in ("stairs", "corridor"):
+            rooms = [room("cars", "parking", [0, 0, 12, 12], [door("d", "S", 3.0, 1.2)]), room("way", role, [2, 12, 3, 6])]
+            [below], [yard] = SG.door_swings(rooms, False, T, -1), SG.door_swings(rooms, False, T, 0)
+            self.assertEqual((below["into"], below["side"]), ("cars", -1), role)
+            self.assertEqual(yard["into"], "way", role)
+        stored = [room("cars", "parking", [0, 0, 12, 12], [door("d", "S", 3.0)]), room("tank", "storage", [2, 12, 3, 6])]
+        self.assertEqual(SG.door_swings(stored, False, T, -1)[0]["into"], "tank", "a store's door still opens into the store")
+
+    def test_every_file_knows_that_the_car_park_is_below_ground(self):
+        model = building([room("cars", "parking", [2, 2, 12, 12], [door("d", "S", 3.0, 1.2)]), room("way", "stairs", [4, 14, 3, 6])])
+        model["levels"][0]["index"] = -1
+        table = {"d": (14.0, "single", -1, [4.4])}
+        ids = by_opening(table, model)
+        self.assertEqual({d["swing_room"] for d in D.level_drafting(model, -1, [], [])["doors"]}, {"cars"})
+        self.assertEqual(read_kit_pdf(model, ids), expected(table))
+        self.assertEqual(read_gltf(model, ids), expected(table))
+
+    def test_the_car_parks_way_out_opens_outward_on_the_page_and_the_sheets(self):
+        """An emergency exit from the hall to its ramp was not marked at all."""
+        from acs_workspace_service import plan_openings
+        rooms = [room("cars", "parking", [2, 2, 12, 12], [door("out", "E", 3.0, 1.0, kind="emergency_exit")]),
+                 room("way", "ramp", [14, 2, 4, 12])]
+        model = building(rooms)
+        model["levels"][0]["index"] = -1
+        [row] = [r for r in plan_openings(model) if r["kind"] == "doors"]
+        self.assertEqual((row.get("exit"), row.get("outward")), (True, 1))
+        self.assertEqual(SG.door_swings(rooms, False, T, -1)[0]["side"], 1)
+
+    def test_a_leaf_the_plan_states_is_kept_on_a_wide_industrial_door(self):
+        """A cold store's sliding door of 3.5 m was drawn and exported as a roller shutter."""
+        for said, style in (({"kind": "sliding"}, "sliding"), ({"name": "باب منزلق معزول"}, "sliding"), ({"kind": "double"}, "double"),
+                            ({"kind": "hinged"}, "double"), ({"leaves": 2}, "double"), ({"kind": "emergency_exit"}, "double"),
+                            ({"kind": "roller"}, "roller"), ({"kind": "dock_door"}, "roller"), ({}, "roller"),
+                            ({"material": "glass"}, "double")):
+            self.assertEqual(SG.leaf_style(dict(door("d", "S", 5.0, 3.5), **said), industrial=True), style, said)
+        for said, style in (({}, "sliding"), ({"kind": "hinged"}, "single")):
+            self.assertEqual(SG.leaf_style(dict(door("d", "S", 1.0, 1.1), **said), rooms=[{"role": "elevator"}]), style, said)
+
+    def test_in_and_out_are_said_of_the_room_that_lists_the_door(self):
+        """The import writes a door on both of its rooms: «in» turned round on the second."""
+        from acs_residential_access import mirror_shared_doors
+        for said, into in (("in", "majlis"), ("out", "aliving"), ("majlis", "majlis"), ("aliving", "aliving")):
+            for rid in ("majlis", "zmajlis"):                 # listed first, then last, by its id
+                rooms = [room(rid, "majlis", [0, 0, 4, 4], [door("d", "S", 1.0, swing_into=said.replace("majlis", rid))]),
+                         room("aliving", "living", [0, 4, 4, 4])]
+                before = SG.door_swings(rooms, False, T)[0]
+                mirror_shared_doors(building(rooms))
+                [after] = SG.door_swings(rooms, False, T)
+                self.assertEqual(len(after["records"]), 2)
+                for found in (before, after):
+                    self.assertEqual((found["into"], found["basis"]), (into.replace("majlis", rid), "STATED"), (said, rid))
+
     def test_a_door_listed_by_both_rooms_is_one_decision(self):
         rooms = [room("a", "bedroom", [0, 0, 4, 4], [door("d1", "S", 1.0)]),
                  room("b", "corridor", [0, 4, 4, 1.4], [door("d2", "N", 1.0)])]

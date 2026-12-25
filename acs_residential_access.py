@@ -960,6 +960,7 @@ def mirror_shared_doors(building,exact=True,left_only=False):
     ``left_only`` (the review of flats, with exact=False): only the twins the import
     left out for the last bit of a wall line or a centre. Two records of one door
     that do not meet are still a fault there."""
+    from acs_storey_geometry import twin_side
     factory=industrial(building)
     walled=industrial_wall if factory else wall
     added=0
@@ -1004,6 +1005,7 @@ def mirror_shared_doors(building,exact=True,left_only=False):
                         twin=dict(door,edge=OPPOSITE[side],offset=round((part[0]+part[1])/2-lo2,6),
                                   width=round(part[1]-part[0],6))
                         twin.pop('w',None)
+                    twin_side(twin,other,room)
                     if isinstance(door.get('id'),str):
                         twin['id']=door['id']+'_twin'
                         taken={d.get('id') for d in other.get('doors') or [] if isinstance(d,dict)}

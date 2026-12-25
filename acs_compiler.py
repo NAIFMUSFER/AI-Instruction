@@ -2141,7 +2141,8 @@ def build_level(bld, level, floor_def, base_y, defaults, fkey, holes=None, ceili
                      'glass_give_way': _glass_give_way(rooms, offsets, defaults),
                      'shape_others': [r for r in rooms if isinstance(r, dict) and not open_air(r)],
                      'door_swings': SG.swing_of(SG.door_swings([r for r in rooms if isinstance(r, dict)],
-                                                               defaults.get('industrial'), float(defaults['wall_t'])))}
+                                                               defaults.get('industrial'), float(defaults['wall_t']),
+                                                               level.get('index')))}
     for room, off in zip(rooms, offsets):
         build_room(bld, room, fkey, base_y + off, room_defaults)
     if parity.get("envelope") or parity.get("upper"):

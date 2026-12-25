@@ -393,7 +393,7 @@ class Floor:
 
     def _openings(self):
         d, out = self.d, []
-        swings = SG.swing_of(SG.door_swings(self.rooms, d.industrial, d.t))     # how each door opens
+        swings = SG.swing_of(SG.door_swings(self.rooms, d.industrial, d.t, self.index))     # how each door opens
         self.skipped = []                         # (room id, opening id, why): told to whoever runs the kit
         for r in self.rooms:
             for key in ("doors", "windows", "docks"):

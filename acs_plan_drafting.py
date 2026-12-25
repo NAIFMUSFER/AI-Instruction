@@ -639,7 +639,7 @@ def _openings(model: dict, rooms: list, runs: list, snap: _Snap, t: float, eleme
                                "w": row["w"], "records": [row]})
         return groups
 
-    swings = SG.swing_of(SG.door_swings(rooms, industrial, t))
+    swings = SG.swing_of(SG.door_swings(rooms, industrial, t, level.get("index")))
     doors = []
     for group in grouped("doors"):
         axis, fixed, uc, width = group["axis"], group["fixed"], group["uc"], group["w"]

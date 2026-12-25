@@ -358,7 +358,7 @@ def plan_openings(model):
                     if kind == "doors" and is_emergency_exit(opening):
                         a, b = (row["line"][0], row["line"][2]) if edge in {"N", "S"} else (row["line"][1], row["line"][3])
                         fixed = row["line"][1] if edge in {"N", "S"} else row["line"][0]
-                        outward = exit_outward(rooms, "x" if edge in {"N", "S"} else "z", fixed, a, b, opening)
+                        outward = exit_outward(rooms, "x" if edge in {"N", "S"} else "z", fixed, a, b, opening, level["index"])
                         if outward is not None:
                             row.update({"exit": True, "outward": outward})
                     openings.append(row)

@@ -97,21 +97,22 @@ def is_emergency_exit(door) -> bool:
 
 
 def leaf_style(door, width=None, industrial=False, rooms=()) -> str:
-    """"roller", "sliding", "single" or "double": the leaf a door record has. A lift's
-    door slides, and an industrial door too wide to swing rolls up."""
+    """"roller", "sliding", "single" or "double": the leaf a door record states; where it
+    states none, a lift's door slides and an industrial door too wide to swing rolls up. (Asked
+    in this order: a cold store's sliding door of 3.5 m was drawn as a roller, 25 Dec 2026.)"""
     kind = " ".join(door[k] for k in ("kind", "type") if isinstance(door.get(k), str)).lower()
     name = " ".join(door[k] for k in ("name", "label") if isinstance(door.get(k), str)).lower()
+    said, leaves = kind + " " + name, door.get("leaves")
     width = (_width(door) or 0.0) if width is None else float(width)
-    wide = industrial and width > OPEN_PASSAGE_MIN_WIDTH_M + 1e-9 and door.get("material") != "glass"
-    if ROLLER_KIND.search(kind) or ROLLER_NAME.search(name) or wide:
+    two = bool(door.get("pair") or (_num(leaves) and leaves >= 2) or "double" in said)
+    if ROLLER_KIND.search(kind) or ROLLER_NAME.search(name):
         return "roller"
-    if SLIDING_WORDS.search(kind + " " + name) or any(_role(r) in LIFT_ROLES for r in rooms):
+    if SLIDING_WORDS.search(said) or ("hinge" not in said and any(_role(r) in LIFT_ROLES for r in rooms)):
         return "sliding"
-    leaves = door.get("leaves")
-    if (width >= DOUBLE_LEAF_MIN_WIDTH_M - 1e-9 or door.get("pair") or (_num(leaves) and leaves >= 2)
-            or "double" in kind + " " + name):
-        return "double"
-    return "single"
+    swings = two or "hinge" in said or is_emergency_exit(door)
+    if industrial and width > OPEN_PASSAGE_MIN_WIDTH_M + 1e-9 and door.get("material") != "glass" and not swings:
+        return "roller"
+    return "double" if two or width >= DOUBLE_LEAF_MIN_WIDTH_M - 1e-9 else "single"
 
 
 def rooms_beside(rooms: list, axis: str, fixed: float, a: float, b: float) -> dict:
@@ -134,12 +135,12 @@ def rooms_beside(rooms: list, axis: str, fixed: float, a: float, b: float) -> di
     return sides
 
 
-def exit_outward(rooms: list, axis: str, fixed: float, a: float, b: float, door) -> int | None:
+def exit_outward(rooms: list, axis: str, fixed: float, a: float, b: float, door, level_index=None) -> int | None:
     """The side (+1 or -1 across the wall) an emergency exit to the outside opens to,
     outward; None for any other door. An outside door has an indoor room on one side only."""
     if not is_emergency_exit(door):
         return None
-    indoor = [side for side, room in rooms_beside(rooms, axis, fixed, a, b).items() if not open_air(room)]
+    indoor = [side for side, room in rooms_beside(rooms, axis, fixed, a, b).items() if not _yard(level_index, room)]
     return -indoor[0] if len(indoor) == 1 else None
 
 
@@ -154,13 +155,14 @@ def _width(door) -> float | None:
     return float(value) if _num(value) and value > 0 else None
 
 
-def _rank(room: dict, industrial: bool) -> int:
-    """How much a door belongs in a room: outdoors -1, a way through 0, a room 1, a private room 2."""
+def _rank(room: dict, industrial: bool, level_index=None) -> int:
+    """How much a door belongs in a room: outdoors -1, a way through 0, a room 1 (a basement's
+    parking hall is one), a private room 2."""
     try:
-        enclosed = bool(wall_edges(room, industrial))
+        enclosed = bool(wall_edges(room, industrial)) or basement_hall(room, level_index)
     except ValueError:
         enclosed = True
-    if not enclosed or open_air(room):
+    if not enclosed or _yard(level_index, room):
         return -1
     role = _role(room)
     if role in CIRCULATION_ROLES:
@@ -257,8 +259,17 @@ def _free_crossing_leaves(swings: list, turns: list, thickness: float) -> None:
                     break
 
 
-def door_swings(rooms: list, industrial: bool = False, wall_t: float = 0.15) -> list:
-    """Every door of one storey and how it opens, decided once: a list of
+def twin_side(door: dict, room: dict, other: dict) -> None:
+    """``door`` is about to be written on ``room`` too, copied from ``other``'s: «in» and «out» are
+    said of the room that lists a door, so the copy names the room they mean (``_stated_side``)."""
+    said = door.get("swing_into")
+    if isinstance(said, str) and said.strip() and said not in (room.get("id"), other.get("id")):
+        door["swing_into"] = (other if said.strip().lower() in STATED_INWARD else room).get("id")
+
+
+def door_swings(rooms: list, industrial: bool = False, wall_t: float = 0.15, level_index=None) -> list:
+    """Every door of one storey (``level_index``: below ground its parking hall is a room) and how
+    it opens, decided once: a list of
 
         {"axis", "fixed", "a", "b", "width",     the opening on its wall line
          "records": [(room, index, door)],       the records of it: one or both rooms list it
@@ -298,7 +309,7 @@ def door_swings(rooms: list, industrial: bool = False, wall_t: float = 0.15) -> 
         axis, fixed, width, records = group["axis"], group["fixed"], group["width"], group["records"]
         a, b = _q(group["centre"] - width / 2), _q(group["centre"] + width / 2)
         sides = rooms_beside(rooms, axis, fixed, a, b) or {INTO[records[0][2]["edge"]]: records[0][0]}
-        ranked = sorted(sides.items(), key=lambda kv: (-_rank(kv[1], industrial), kv[1]["rect"][2] * kv[1]["rect"][3],
+        ranked = sorted(sides.items(), key=lambda kv: (-_rank(kv[1], industrial, level_index), kv[1]["rect"][2] * kv[1]["rect"][3],
                                                        str(kv[1].get("id"))))
         doors = [door for _, _, door in records]
         # An opening without a leaf (acs_geometry_contract.open_passage): the wall gap only.
@@ -306,7 +317,7 @@ def door_swings(rooms: list, industrial: bool = False, wall_t: float = 0.15) -> 
         style = "opening" if all(open_passage(door, industrial) for door in doors) else next(
             (s for wanted in ("roller", "sliding", "double") for s in styles if s == wanted), "single")
         stated = _stated_side(records, sides)
-        outward = next((v for v in (exit_outward(rooms, axis, fixed, a, b, door) for door in doors) if v is not None), None)
+        outward = next((v for v in (exit_outward(rooms, axis, fixed, a, b, door, level_index) for door in doors) if v is not None), None)
         side = stated if stated is not None else outward if outward is not None else ranked[0][0]
         room = sides.get(side) if stated is not None or outward is None else None
 
@@ -334,7 +345,7 @@ def door_swings(rooms: list, industrial: bool = False, wall_t: float = 0.15) -> 
             for across, other in ranked[1:] if stated is None else []:
                 x, z, w, d = (float(v) for v in other["rect"])
                 lo, hi, deep = (x, x + w, d) if axis == "x" else (z, z + d, w)
-                if (_rank(other, industrial) > 0 and _role(other) not in STAIR_ROLES and lo <= a + TOL and b <= hi + TOL
+                if (_rank(other, industrial, level_index) > 0 and _role(other) not in STAIR_ROLES and lo <= a + TOL and b <= hi + TOL
                         and deep - wall_t >= max(abs(h - c) for h, c in swing["leaves"])):
                     low = swing["leaves"][0][0] == a
                     turn[1] += [{"leaves": leaves(other, one), "side": across, "into": other.get("id")}
