@@ -35,6 +35,8 @@ import './ui/guest-brief-transfer.mjs';
 import './core/residential-program.mjs';
 import './core/plot-rules.mjs';
 import './core/floor-program.mjs';
+/* What step 1 keeps for a project: its draft's parts and its boxes' blank values. */
+import './ui/step-one.mjs';
 import './ui/residential-options.mjs';
 /* The review's words before the plot rules, which name the building type's findings with them (B7). */
 import './ui/review-words.mjs';
@@ -69,6 +71,8 @@ import './ui/repair-record.mjs';
 import './ui/assumption-notes.mjs';
 /* The designer's report on the page, in the owner's words. */
 import './ui/design-report.mjs';
+/* The ready designs of «ابدأ بمثال», and the way back to a design left running. */
+import './ui/ready-examples.mjs';
 import './ui/connected-workspace.mjs';
 /* Expose server-held stable nested locks (racks/docks/lanes/cores/etc.) through
    the same single entry; lock authority remains in the canonical command path. */

@@ -59,8 +59,85 @@ async function questionOpenWhenTheSessionEnds(K){
  assert.deepEqual(context.errors,[]);
 }
 
+// What step 1's boxes hold: every one of them, by id.
+const boxes=page=>page.evaluate(()=>Object.fromEntries([...document.querySelectorAll('#cwBriefForm input[id],#cwBriefForm select[id],#cwBriefForm textarea[id]')].map(n=>[n.id,n.type==='checkbox'?n.checked:n.value])));
+const type=(page,values)=>page.evaluate(values=>{for(const [id,value] of Object.entries(values)){const n=document.getElementById(id);if(n.type==='checkbox')n.checked=value;else n.value=value;for(const kind of ['input','change'])n.dispatchEvent(new Event(kind,{bubbles:true}));}},values);
+const TYPED={cwPlotSetbackN:'6',cwPlotCoverage:'55',cwVillaBedrooms:'6',cwVillaMaid:'yes'};
+
+async function readyDesignKeepsHisWords(K){
+ const context=await K.device({studio:false}),page=await context.newPage();
+ await K.signIn(page);await K.project(page,'مشروعي الأول');
+ const words='استراحة عائلية من دور واحد على أرض 25 × 30 م، بمجلسين وحوش واسع.';
+ await page.locator('#cwBrief').fill(words);await type(page,TYPED);
+ await page.locator('[data-first-ready="villa"]').click();
+ await page.waitForFunction(()=>document.querySelector('#cwStatus')?.textContent.includes('فُتح التصميم الجاهز'),null,{timeout:60000});
+ assert.equal(await K.projectName(page),'مثال: فيلا عائلية','the ready design opens in a project of its own');
+ const there=await boxes(page);
+ assert.ok(there.cwBrief.startsWith('مثال جاهز للاختبار'),there.cwBrief);
+ for(const id of Object.keys(TYPED))assert.notEqual(there[id],TYPED[id],id+' is not carried into the example');
+ await page.locator('#cwProject').selectOption(await page.evaluate(()=>[...document.querySelector('#cwProject').options].find(o=>o.dataset.name==='مشروعي الأول').value));
+ await page.waitForFunction(()=>[...document.querySelector('#cwProject')?.selectedOptions||[]][0]?.dataset.name==='مشروعي الأول',null,{timeout:60000});await K.says(page,'مشروعك جاهز');
+ const back=await boxes(page);
+ assert.equal(back.cwBrief,words,'his words wait in his project');
+ for(const [id,value] of Object.entries(TYPED))assert.equal(back[id],value,id+' waits too');
+ assert.deepEqual(context.errors,[]);
+}
+async function readyDesignInAnEmptyProject(K){
+ const context=await K.device({studio:false}),page=await context.newPage();
+ await K.signIn(page);await K.project(page,'مشروع فارغ');
+ // an example's own text is not his words: its ready design opens here
+ await page.locator('[data-brief-starter="villa"]').click();
+ await page.locator('#cwOpenReady').click();
+ await page.waitForFunction(()=>document.querySelector('#cwStatus')?.textContent.includes('فُتح التصميم الجاهز'),null,{timeout:60000});
+ assert.equal(await K.projectName(page),'مشروع فارغ');
+}
+async function anotherExampleTakesNothingOfTheLast(K){
+ const context=await K.device({studio:false}),page=await context.newPage();
+ await K.signIn(page);await K.project(page,'مشروع الأمثلة');
+ const blank=await boxes(page);
+ await page.locator('[data-brief-starter="villa"]').click();await type(page,{...TYPED,cwPlotStreetN:true,cwPlotStreetWidthN:'20'});
+ await page.evaluate(()=>document.querySelector('#cwAddRequirement')?.click());
+ await page.evaluate(()=>{for(const d of document.querySelectorAll('#cwBriefForm details'))d.open=true;});
+ await page.locator('#cwMoreStarters').click();await page.locator('[data-brief-starter="courtyard"]').click();
+ assert.match(await page.locator('.cw-starter-preview').innerText(),/يحلّ المثال محلّ وصفك وما كتبته في خانات الأرض والمبنى والغرف/);
+ await page.locator('#cwReplaceBrief').click();
+ const now=await boxes(page);
+ for(const id of [...Object.keys(TYPED),'cwPlotStreetWidthN'])assert.equal(now[id],blank[id],id+' went with the description it was typed for');
+ assert.equal(await page.locator('#cwRequirements tr').count(),0);
+ await page.reload();await K.says(page,'مشروعك جاهز');
+ const again=await boxes(page);
+ for(const id of Object.keys(TYPED))assert.equal(again[id],blank[id],id+' does not come back with the draft');
+ assert.deepEqual(context.errors,[]);
+}
+async function readyDesignDuringARun(K){
+ const context=await K.device({studio:false}),page=await context.newPage();
+ await K.signIn(page);await K.project(page,'فيلا العائلة');
+ await K.design(page,BRIEF);await K.running(page);
+ await page.locator('[data-step="1"]').click();
+ await page.locator('[data-first-ready="villa"]').click();
+ await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
+ assert.match(await page.locator('#cwPaidConfirmText').innerText(),/تصميمك في مشروع «فيلا العائلة» ما زال جاريًا/);
+ await K.shot(page,'example-during-run');
+ await page.locator('#cwCancelGenerate').click();await K.idle(page);
+ assert.equal(await K.projectName(page),'فيلا العائلة','«إلغاء» leaves him where he is');
+ await page.locator('[data-first-ready="villa"]').click();await page.locator('#cwConfirmGenerate').click();
+ await page.waitForFunction(()=>document.querySelector('#cwStatus')?.textContent.includes('فُتح التصميم الجاهز'),null,{timeout:60000});
+ assert.match(await page.locator('#cwLeftRunning').innerText(),/«فيلا العائلة»/);
+ await K.shot(page,'example-left-running');
+ await page.locator('#cwLeftBack').click();
+ await page.waitForFunction(()=>[...document.querySelector('#cwProject')?.selectedOptions||[]][0]?.dataset.name==='فيلا العائلة',null,{timeout:60000});
+ await K.running(page);
+ assert.equal(await page.locator('#cwLeftRunning').isVisible(),false,'and the line is gone once he is back');
+ await K.op('finish');
+ assert.deepEqual(context.errors,[]);
+}
+
 cases('MEMBER PAGE STATE BROWSER',9160,[
  ['question-studio','a design that ends while a question is open leaves the page usable, and the answer unsent is kept',K=>questionOpenWhenTheDesignEnds(K,true)],
  ['question-steps','the same where the 3D studio cannot run and the page stays on its steps',K=>questionOpenWhenTheDesignEnds(K,false)],
+ ['ready-words','a ready design never replaces a description he wrote: it opens in a project of its own',readyDesignKeepsHisWords],
+ ['ready-empty','a ready design opens here when the project holds nothing of his',readyDesignInAnEmptyProject],
+ ['replace','an example put in place of a description takes nothing typed for the one before',anotherExampleTakesNothingOfTheLast],
+ ['ready-running','a ready design pressed during a run asks first, and the running design is linked back to',readyDesignDuringARun],
  ['question-session','a session that ends while a question is open leaves the sign-in usable',questionOpenWhenTheSessionEnds],
 ]);

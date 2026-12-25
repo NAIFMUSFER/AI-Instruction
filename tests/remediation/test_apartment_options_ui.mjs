@@ -341,7 +341,10 @@ await check('replacing the description with an example replaces the fields the o
   const label = new El('label');
   const page = {querySelector: sel => sel === 'label[for="cwBrief"]' ? label : ids.get(sel.slice(1)) || null};
   const {createBriefEditor} = await import('../../public/app/ui/brief-review.mjs?replace');
-  createBriefEditor(page, {storageKey: () => 'draft', onError: e => { throw e; }});
+  // The rooms' and the land's boxes are their own modules' (the workspace empties them: ui/step-one.mjs).
+  const {restoreFields} = await import('../../public/app/ui/step-one.mjs');
+  createBriefEditor(page, {storageKey: () => 'draft', onError: e => { throw e; },
+    onReplace: () => restoreFields(id => ids.get(id), ['cwBedrooms', 'cwBathrooms'], null)});
   const starters = [];
   const walk = n => { if (n.dataset?.briefStarter) starters.push(n); n.children.forEach(walk); };
   walk(ids.get('cwBriefStarters'));

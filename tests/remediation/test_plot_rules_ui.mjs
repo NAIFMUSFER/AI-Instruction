@@ -387,11 +387,14 @@ print(json.dumps(sorted(seen)))`, null);
   assert.match($('cwPlotSummary').textContent, /المدخل على شارع الشرق \(الأعرض\)\./);
   // A v 2 draft (one street select, «شارع ثانٍ», one width) comes back as toggles and widths.
   $('cwStreet').value = 'N';
-  store.set('draft:plot', JSON.stringify({cwPlotStreet2: 'W', cwPlotStreetWidth: '٢٠', cwPlotParking: 'none', v: 2}));
+  store.set('draft:plot', JSON.stringify({cwPlotStreet2: 'W', cwPlotStreetWidth: '٢٠', cwPlotSetbackW: '٠', cwPlotParking: 'none', v: 2}));
+  $('cwPlotCoverage').value = '55';
   for (const side of ['N', 'E', 'S', 'W']) { $('cwPlotStreet' + side).checked = false; $('cwPlotStreetWidth' + side).value = ''; }
   plot.fill();
   assert.deepEqual(plot.command().plot, {streets: ['N', 'W'], street_width_m: 20, setbacks_m: {W: 0}, parking: {placement: 'none'},
     landing_entries: false});
+  assert.equal($('cwPlotCoverage').value, '', 'a box the draft says nothing of keeps nothing typed for another project (field_links#4)');
+  assert.ok(plot.typed().includes('cwPlotSetbackW') && !plot.typed().includes('cwPlotCoverage'), 'the filled boxes, by id');
   assert.equal($('cwPlotFront').value, 'N');
   // Live job f5637e48: the setbacks the brief states are what the empty boxes show, measured
   // from the entrance street, and the generation is measured with them (test_brief_plot.*).

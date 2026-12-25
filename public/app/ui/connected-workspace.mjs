@@ -22,6 +22,8 @@ import {findingsLine,metricNames,notesCount,unavailableReasons} from './review-w
 import {typeScope} from './type-scope.mjs';
 import {closeDialogsIn} from './dialogs.mjs';
 import {closeReport,ownerReport,showReport} from './design-report.mjs';
+import {draftParts,dropDraft} from './step-one.mjs';
+import {createReadyExamples,leftRunning,showLeftRunning} from './ready-examples.mjs';
 import {NOT_DONE_LEAD,fillNotDone,notDoneLead,notDoneRows} from './not-done.mjs';
 import {createReferenceConsent} from './reference-consent.mjs';
 import {memberStudio,studioDrafts,fitoutText} from './member-studio.mjs';
@@ -898,7 +900,7 @@ async function renderState(data, {keepStep=false}={}) {
   const scope=currentDesignerScope();
   if(scope&&scope===designerScope&&state)fillDesignerFields(data,state);
   designerScope=scope;
-  state=data;packet=parsed;selected=null;syncProjectOption();syncReadyExamples();
+  state=data;packet=parsed;selected=null;syncProjectOption();examples.sync();
   // The workspace state carries the last failed job; any other answer that moved
   // the head (an edit, an approval) is a newer revision, so the failure is past.
   if(Object.hasOwn(data,'last_failed_job'))renderLastFailure(data.last_failed_job);
@@ -2676,6 +2678,7 @@ function mount(){
   <div class="cw-actions"><button id="cwCloseSettings" type="button">إغلاق</button></div></section>
   <h1 class="cw-sr">خطوات مشروعك</h1>
   <nav class="cw-steps" aria-label="خطوات المشروع"><ol><li><button type="button" data-step="1" aria-current="step"><span class="cw-step-n" aria-hidden="true">1</span><span class="cw-step-t">الوصف</span></button></li><li><button type="button" data-step="2"><span class="cw-step-n" aria-hidden="true">2</span><span class="cw-step-t">التصميم</span></button></li><li><button type="button" data-step="3"><span class="cw-step-n" aria-hidden="true">3</span><span class="cw-step-t">المراجعة</span></button></li><li><button type="button" data-step="4"><span class="cw-step-n" aria-hidden="true">4</span><span class="cw-step-t">ثلاثي الأبعاد</span></button></li></ol><span id="cwVersionBadge" class="cw-badge">جارٍ فتح المشروع</span></nav>
+  <div id="cwLeftRunning" class="cw-left-running" role="note" hidden></div>
   <div class="cw-statusbar"><div id="cwStatus" class="cw-status" role="status" aria-live="polite"></div><div class="cw-status-actions"><button id="cwRetryOpen" type="button" hidden>أعد فتح المشروع</button><button id="cwRecoverJob" type="button" hidden>متابعة المهمة</button><button id="cwDismissJob" type="button" hidden>إنهاء المتابعة والسماح بطلب جديد</button><button id="cwReload" type="button" class="cw-quiet" title="تحديث المشروع" aria-label="تحديث المشروع"><span aria-hidden="true">↻</span> تحديث</button></div></div>
   <section id="cwLastFailure" class="cw-card cw-last-failure" role="group" aria-labelledby="cwLastFailureTitle" hidden><h2 id="cwLastFailureTitle"></h2><p id="cwLastFailureReason"></p><p id="cwLastFailureKept"></p><p id="cwLastFailureNext" class="cw-last-failure-next"></p><div id="cwLastFailureFiles" hidden></div><div class="cw-actions"><button id="cwLastFailureAdopt" type="button" class="cw-primary" hidden>اعتمد المقاس المقترح</button><button id="cwLastFailureRetry" type="button" class="cw-primary">العودة إلى الوصف</button><button id="cwLastFailureBrief" type="button" hidden>ضع وصف المحاولة في خانة الوصف</button></div></section>
   <div id="cwToast" class="cw-toast" hidden><p id="cwToastText"></p><button id="cwToastClose" type="button" aria-label="إغلاق التنبيه" title="إغلاق"><span aria-hidden="true">×</span></button></div>
@@ -2777,7 +2780,11 @@ function mount(){
     // A designer-only example (a clinic, offices…): the quick generator folds away,
     // so «صمّم المشروع بالكامل» under the description is the way on.
     onDesignerExample:()=>{if(root.classList.contains('cw-quick-open'))quickOpen(false);},
-    onReadyExample:starter=>openReadyExample(starter),
+    onReadyExample:starter=>examples.open(starter),
+    // An example put in place of his description takes what was typed for it with it: the rooms' and
+    // the land's boxes, and the card of the smart reading.
+    otherBoxes:()=>[...residentialOptions?.typed()??[],...plotRules?.typed()??[]],
+    onReplace:()=>{dropDraft(draftKey());residentialOptions?.fill();plotRules?.fill();residentialOptions?.refresh();},
     // The designer's limit while it is the way on; the quick generator's otherwise.
     briefLimit:()=>root.classList.contains('cw-designer-first')&&!root.classList.contains('cw-quick-open')?designerBriefMax():QUICK_BRIEF_MAX});
   typePick=createBuildingType(root,{storageKey:draftKey,onAsk:text=>status(text)});
@@ -2803,7 +2810,7 @@ function mount(){
   consent=createReferenceConsent({$,read:body=>fetchApi(body),write:body=>api(body),view:()=>{const rid=state?.revision_id;
     return {rid,approved:loadedRevisionSelected()&&!!state?.history?.some(v=>v.revision_id===rid&&v.state==='APPROVED'),head:headRevisionSelected(),busy:busy||!!pendingJob};}});
   briefReader=createBriefReader(root,{api,confirmPaid,briefEditor,onError:safeError,chosenType:()=>typePick.chosen(),storageKey:()=>draftKey()+':program',
-    jobKey:()=>'acs_brief_read_job:'+window.ACS_AUTH.storageScope(),localDraftKeys:()=>[draftKey(),draftKey()+':residential',draftKey()+':plot']});
+    jobKey:()=>'acs_brief_read_job:'+window.ACS_AUTH.storageScope(),localDraftKeys:()=>draftParts(draftKey())});
   // Optional sizes (building block, setbacks, parking, extra requirements) sit
   // under one «تفاصيل إضافية» so the description and the land stay in view.
   $('cwBriefMoreBody').prepend(...[$('cwBuildingFields'),$('cwPlot')].filter(Boolean));
@@ -2984,53 +2991,25 @@ function mount(){
     }
     download(JSON.stringify(copy,null,1),'ACS-نسخة-بياناتي-'+copy.exported_at.slice(0,10)+'.json','application/json');
     status('نُزّلت نسخة بياناتك: '+copy.projects.length+' مشروع.');}));
-  $('cwProject').addEventListener('change',()=>{leaveWorkspace();keepProject({id:$('cwProject').value});location.reload();});
-  $('cwNewProjectForm').addEventListener('submit',e=>{e.preventDefault();run(async()=>{const s=await window.ACS_AUTH.freshSession();const data=await window.ACS_AUTH.acsFetchJSON('/v1/auth/projects',{action:'create',name:$('cwProjectName').value},s.access_token);keepProject(data.projects[0]);location.reload();});});
+  $('cwProject').addEventListener('change',()=>goToProject({id:$('cwProject').value}));
+  $('cwNewProjectForm').addEventListener('submit',e=>{e.preventDefault();run(async()=>goToProject(await createProject($('cwProjectName').value)));});
 }
-// Owner 2026-12-09: «ابدأ بمثال» examples with a ready design (acs_ready_examples) open it
-// free: no AI request, no job, not counted in the trial's designs. An empty project takes
-// it here; a project with a design opens a new project named for the example, which takes
-// it once it has loaded (READY_KEY, this tab only).
-const READY_KEY='acs_open_example',READY_NOTE='مثال جاهز من ACS';
-let readyIds=[];
-// The labels of the examples already saved in this project (their versions' notes,
-// acs_ready_examples.NOTE): their note is not offered again here.
-function examplesOpenedHere(){
-  return (state?.history||[]).map(h=>String(h?.note||'')).filter(n=>n.startsWith(READY_NOTE))
-    .map(n=>(n.match(/«([^«»]+)»\s*$/u)||[])[1]).filter(Boolean);
+// The open project's name, whatever the list has just been moved to.
+const openName=()=>[...$('cwProject').options].find(o=>o.value===projectId)?.dataset?.name||'';
+const openProject=()=>({id:projectId,name:openName()});
+// Leaving for another project while a design runs: the page he goes to leads back (ui/ready-examples.mjs).
+function goToProject(project){if(pendingJob)leftRunning(openProject());leaveWorkspace();keepProject(project);location.reload();}
+async function createProject(name){
+  const s=await window.ACS_AUTH.freshSession();
+  return (await window.ACS_AUTH.acsFetchJSON('/v1/auth/projects',{action:'create',name},s.access_token)).projects[0];
 }
-function syncReadyExamples(){briefEditor?.setReadyExamples(readyIds,{opened:examplesOpenedHere(),hasDesign:!!state?.head});}
-async function readyExamples(){
+// «ابدأ بمثال» examples with a ready design (ui/ready-examples.mjs).
+const examples=createReadyExamples({project:openProject,state:()=>state,running:()=>!!pendingJob,editor:()=>briefEditor,run,status,confirm:confirmPaid,
   // Read beside the shared state, not through api(): the state read once stays shared.
-  try{const data=await fetchApi({action:'ready_examples'});readyIds=(Array.isArray(data.examples)?data.examples:[]).map(e=>e?.id).filter(id=>typeof id==='string');}
-  catch(e){readyIds=[];}
-  syncReadyExamples();
-}
-async function openExampleHere(id,label){
-  status('جارٍ فتح التصميم الجاهز «'+label+'»…');
-  const data=await api({action:'open_example',example_id:id});
-  try{localStorage.removeItem(draftKey());}catch(e){}
-  await refresh(data.head);fillBrief(state);
-  status('فُتح التصميم الجاهز «'+label+'» نسخةً أولى لمشروعك؛ راجعه وعدّله كما تريد. لم يُستدعَ الذكاء الاصطناعي، ولم يُحسب من تصاميمك.');
-}
-function openReadyExample(starter){
-  run(async()=>{
-    if(!state?.head&&!pendingJob){await openExampleHere(starter.id,starter.label);memberStudio.land();return;}
-    status('جارٍ إنشاء مشروع جديد للمثال «'+starter.label+'»؛ مشروعك الحالي لا يتغيّر…');
-    const s=await window.ACS_AUTH.freshSession();
-    const data=await window.ACS_AUTH.acsFetchJSON('/v1/auth/projects',{action:'create',name:('مثال: '+starter.label).slice(0,200)},s.access_token);
-    keepProject(data.projects[0]);
-    try{sessionStorage.setItem(READY_KEY,JSON.stringify({id:starter.id,label:starter.label,project:data.projects[0]?.id}));}catch(e){}
-    location.reload();
-  });
-}
-// The example chosen in the project left behind, taken by the new project it opened.
-async function openPendingExample(){
-  let pending=null;try{pending=JSON.parse(sessionStorage.getItem(READY_KEY)||'null');sessionStorage.removeItem(READY_KEY);}catch(e){}
-  if(!pending||typeof pending.id!=='string'||pending.project!==projectId||state?.head||pendingJob)return false;
-  await run(async()=>{await openExampleHere(pending.id,String(pending.label||'').slice(0,120));});
-  return true;
-}
+  fetchExamples:()=>fetchApi({action:'ready_examples'}),
+  openHere:async id=>{const data=await api({action:'open_example',example_id:id});dropDraft(draftKey());await refresh(data.head);fillBrief(state);},
+  create:async name=>{const project=await createProject(name);keepProject(project);return project;},
+  land:()=>memberStudio.land()});
 // Audit V-03: a first read of the project that fails leaves a way to try again, and says
 // the saved versions are safe, instead of a page that only says why.
 function openFailed(){
@@ -3049,7 +3028,8 @@ async function start(){
     if(lastFailure&&!$('cwBrief').value.trim())restoreFailureBrief();
     syncFailureBrief();offerFailureActions();
     await projectList();
-    await readyExamples();
+    showLeftRunning($('cwLeftRunning'),projectId,goToProject);
+    await examples.load();
     offerGuest?.(briefEditor,editRequest);
     // QA 2026-11-29: after a deletion the next project opened with no word of it.
     // The banner names the project deleted and the one now open.
@@ -3072,7 +3052,7 @@ async function start(){
   followRunning();
   if(pendingJob){$('cwRecoverJob').hidden=false;setBusy(false);autoPoll();}
   listGenerated();
-  await openPendingExample();memberStudio.land();
+  await examples.pending();memberStudio.land();
 }
 // Audit UXD-02: another tab of this browser started this project's job (its key is
 // this account and project); this tab follows it, so its edits wait too. When that

@@ -24,12 +24,12 @@ async function member({port,args=['--designer'],env={}},body){
   for(let i=0;i<160&&!up;i++){try{up=(await fetch(backend+'/health')).ok;}catch(e){}if(!up)await delay(250);}
   if(!up)throw new Error('the fixture backend did not start: '+log);
   browser=await PW.launch({headless:true,args:['--no-sandbox','--enable-unsafe-swiftshader']});
-  const K={backend,ORIGIN,delay};
+  const K={backend,ORIGIN,delay},contexts=[];log='';
   K.op=async(op,more={})=>{const r=await fetch(backend+'/test-designer',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({op,...more})});if(!r.ok)throw new Error(op+' '+r.status);return r.json();};
   // change(action,answer,sent): an answer changed before the page reads it; before(action,sent): waited for before the request goes.
   K.device=async({width=1280,height=900,phone=false,change=null,before=null,studio=true,scheme='light'}={})=>{
    const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:1,colorScheme:scheme,...(phone?{isMobile:true,hasTouch:true}:{})});
-   context.setDefaultTimeout(30000);Object.assign(context,{errors:[],calls:[],sent:[],outside:[]});
+   contexts.push(context);context.setDefaultTimeout(30000);Object.assign(context,{errors:[],calls:[],sent:[],outside:[]});
    await context.route('**/*',async route=>{try{
      const q=route.request(),u=new URL(q.url());
      if(u.hostname==='acs-engine.onrender.com'){
@@ -70,7 +70,11 @@ async function member({port,args=['--designer'],env={}},body){
   K.studio=page=>page.waitForFunction(()=>window.ACS?.memberStudioState?.()?.open===true,null,{timeout:120000});
   K.workspace=(page,body)=>page.evaluate(async body=>{const session=await window.ACS_AUTH.freshSession();return window.ACS_AUTH.acsFetchJSON('/v1/projects/'+window.ACS.projectId+'/workspace',body,session.access_token);},body);
   K.shot=async(page,name)=>{const out=process.env.ACS_MEMBER_OUTPUT;if(!out)return null;fs.mkdirSync(out,{recursive:true});const file=path.join(out,name+'.png');await page.screenshot({path:file});return file;};
-  await body(K);
+  try{await body(K);}
+  catch(e){   // what each page said when the case stopped
+   for(const c of contexts)e.message+='\n[page] errors '+JSON.stringify(c.errors)+' last calls '+c.calls.slice(-6).join(', ')+' status '+JSON.stringify(await c.pages()[0]?.evaluate(()=>document.querySelector('#cwStatus')?.textContent).catch(()=>null));
+   throw e;
+  }
  }catch(e){e.message+='\n[backend] '+log.slice(-900);throw e;}
  finally{
   await Promise.race([browser?.close().catch(()=>{}),delay(6000)]);child.kill('SIGTERM');

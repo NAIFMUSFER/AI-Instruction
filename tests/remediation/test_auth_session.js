@@ -245,6 +245,23 @@ async function test(name,fn){await fn();passed++;console.log('PASS '+name);}
     assert.equal(h.entered[0].name,'Fixture Name');assert.ok(!h.map.get(KEY).includes('do-not-store'));
     assert.equal(h.calls.length,2);
   });
+  await test('a sign-out, an ended session and another person signing in leave no project name in the tab',async()=>{
+    // Checker 25 Dec 2026: the next person on the tab read «تركت تصميمًا جاريًا في مشروع «…»» with the
+    // name of the one before (test_member_page_state_browser.cjs next-person looks at the whole tab).
+    const kept=['acs_left_running','acs_open_example','acs_project_deleted'];
+    const after=async change=>{   // user-a comes back from Google to a tab that keeps all three
+      const h=harness((path)=>path.endsWith('google/exchange')?response(session())
+        :response({project:{id:'project-a',name:'فيلا سارة'},user:{id:'user-a'}}),session(),'acs.example.test','',{search:'?code='+CODE,tab:pending({user_id:'user-a'})});
+      for(const key of kept)h.tab.set(key,JSON.stringify({id:'project-a',name:'فيلا سارة'}));
+      h.init();await settle();assert.equal(h.entered.length,1);h.ctx.window.ACS={...h.ctx.window.ACS,authSession:session()};
+      change(h);return kept.filter(key=>h.tab.has(key));
+    };
+    const elsewhere=next=>h=>{next?h.map.set(KEY,JSON.stringify(next)):h.map.delete(KEY);h.listeners.storage({key:KEY});};
+    assert.deepEqual(await after(()=>{}),kept,'the same person keeps what his tab was doing');
+    assert.deepEqual(await after(elsewhere(session({user:{id:'user-b',email:'b@example.test'}}))),[],'another person signed in on another tab');
+    assert.deepEqual(await after(elsewhere(null)),[],'he signed out on another tab');
+    assert.deepEqual(await after(h=>h.auth.clearSession()),[],'he signed out here, or his session ended');
+  });
   await test('a refreshed tab reopens its own project, not the one another tab opened last',async()=>{
     // Live QA 2026-12-10: tab A refreshed onto the project tab B had opened. This tab's
     // project (sessionStorage) is asked for first; both stores keep the one that opened.
@@ -439,7 +456,7 @@ async function test(name,fn){await fn();passed++;console.log('PASS '+name);}
     assert.equal(h.el('acsAuthTitle').textContent,'تسجيل الدخول');
     assert.match(h.el('acsAuthStatus').textContent,/انتهت جلسة الدخول.*كما هي/);
     // The workspace is told, so it closes its windows: one left modal took every press of this form.
-    assert.deepEqual(h.told,['acs:session-over']);
+    assert.ok(h.told.includes('acs:session-over'));
     assert.equal(h.el('acsAuthStatus').attrs.role,'status','an expiry is told, not alarmed');
   });
   await test('a revoked refresh before any project opened adds no expiry message',async()=>{

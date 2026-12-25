@@ -223,6 +223,7 @@ await check('a project reopened on another device restores the owner\'s rows and
     source: 'inferred', source_id: 'brief:selected-option', evidence: 'x', confirmed: true});
   const requirements = [
     {id: 'brief-0', metric: 'site_width_m', expected: 20, source: 'inferred', source_id: 'brief:text', evidence: 'أرض 20 × 25 م', confirmed: true},
+    {id: 'brief-1', metric: 'site_depth_m', expected: 25, source: 'inferred', source_id: 'brief:text', evidence: 'أرض 20 × 25 م', confirmed: true},
     {id: 'brief-2', metric: 'level_count', expected: 3, source: 'requested', source_id: 'brief:form', evidence: 'عدد الأدوار: 3', confirmed: true},
     option('unit_count', 4), option('unit_count_per_level', 2), option('room_count', 12, 'bedroom'), option('room_count_per_unit', 3, 'bedroom'),
     {id: 'read-size', metric: 'stated_room_size_m', role: 'living', family: 'living', sides: [5, 4], basis: 'clear', count: 4, per_unit: 1,
@@ -254,6 +255,7 @@ await check('a design read off an uploaded drawing reopens with the owner\'s row
     count: 1, basis: 'clear', proposed: [1.8, 3]});
   const requirements = [
     {id: 'brief-0', metric: 'site_width_m', expected: 20, source: 'inferred', source_id: 'brief:text', evidence: 'أرض 20 × 25 م', confirmed: true},
+    {id: 'brief-1', metric: 'site_depth_m', expected: 25, source: 'inferred', source_id: 'brief:text', evidence: 'أرض 20 × 25 م', confirmed: true},
     {id: 'brief-2', metric: 'level_count', expected: 3, source: 'requested', source_id: 'brief:form', evidence: 'عدد الأدوار: 3', confirmed: true},
     {id: 'read-size', metric: 'stated_room_size_m', role: 'kitchen', family: 'kitchen', sides: [3.5, 3], basis: 'clear', count: 1,
      expected: 10.5, source: 'requested', source_id: 'brief:text', evidence: 'مطبخ 3.5 × 3', confirmed: true},

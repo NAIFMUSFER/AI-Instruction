@@ -3,6 +3,7 @@
 // into the review; nothing here is a regulatory ruling.
 import {AUTO_PLACEMENT,PLACEMENT_CHOICES,NO_BASEMENT_CHOICE,basementRuledOut,noBasementWhy,placementName,PLOT_ISSUE_NAMES,PLOT_SCOPE_NAMES,SIDES,SIDE_AR,SOURCE_TITLE,SOURCE_URL,briefPlot,frontStreet,overlay,parseNumber,plotCommand,plotPreflight,preview,summaryText,villaBrief,villaWithUnits} from '../core/plot-rules.mjs';
 import {TYPE_ISSUE_NAMES,TYPE_SCOPE_NAMES} from './review-words.mjs';
+import {restoreFields,typedFields} from './step-one.mjs';
 
 const sideOptions = first => first+SIDES.map(s => '<option value="'+s+'">'+SIDE_AR[s].replace('ال','')+'</option>').join('');
 // A land on one, two or more streets (owner 2026-12-08: «إذا أرض العميل على شارع أو شارعين أو
@@ -223,21 +224,24 @@ export function createPlotRules(root, {storageKey, issueNames, scopeNames}) {
     for (const kind of ['input','change']) $(id)?.addEventListener(kind, refresh);
   refresh();
   return {
+    // The land's boxes he filled (ids), for whatever would replace them.
+    typed: () => typedFields($, fields),
     fill() {
-      try { const data = JSON.parse(localStorage.getItem(storageKey()) || 'null');
+      let data = null; try { data = JSON.parse(localStorage.getItem(storageKey()) || 'null'); } catch (e) {}
+      if (data && typeof data === 'object') {
         // A draft saved before «تلقائي» stored the old default «في الارتداد الأمامي»
         // whether or not the owner chose it: it reads as «تلقائي», which keeps the
         // front setback whenever the stalls fit there.
-        if (data && !(data.v >= 2) && data.cwPlotParking === 'front_setback') data.cwPlotParking = AUTO_PLACEMENT;
+        if (!(data.v >= 2) && data.cwPlotParking === 'front_setback') data.cwPlotParking = AUTO_PLACEMENT;
         // A draft from before a land could front up to four streets (v < 3): its main street
         // (own select or the residential card), its second street and the main street's width.
-        if (data && !(data.v >= 3)) {
+        if (!(data.v >= 3)) {
           const first = [data.cwPlotStreet, own ? '' : value('cwStreet')].find(v => SIDES.includes(v));
           if (first) { data['cwPlotStreet'+first] = true; data.cwPlotFront = first; if (data.cwPlotStreetWidth) data['cwPlotStreetWidth'+first] = data.cwPlotStreetWidth; }
           if (SIDES.includes(data.cwPlotStreet2)) data['cwPlotStreet'+data.cwPlotStreet2] = true;
         }
-        if (data) for (const id of fields) { const n = $(id); if (!n || !(id in data)) continue; if (n.type === 'checkbox') n.checked = data[id] === true; else if (typeof data[id] === 'string') n.value = data[id]; }
-      } catch (e) {}
+      }
+      restoreFields($, fields, data);
       refresh();
     },
     // The buildable footprint (m²) the preview derives, or null: sizes the villa cards.
