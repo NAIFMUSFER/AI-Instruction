@@ -23,7 +23,8 @@ _POOL = re.compile(r"pool|مسبح")
 # forklift's, a charger, the lane or driveway between the stalls. One pair for the site and
 # for the rooms, read by the review, the sheets, the report and the page.
 PARKING_WORDS = re.compile(r"park|carport|garage|stall|موقف|مواقف|كراج|جراج")
-NOT_CAR_WORDS = re.compile(r"شاحن|truck|lorry|رافع|forklift|charg|شحن|انتظار|aisle|drive|lane")
+OTHER_WHEELS = re.compile(r"شاحن|truck|lorry|رافع|forklift|charg|شحن|انتظار")
+NOT_CAR_WORDS = re.compile(OTHER_WHEELS.pattern + r"|aisle|drive|lane")
 _PAVING = re.compile(r"apron|path|paving|walk|ممر|ممشى|drop[ _-]?off|playground|driveway|" + PARKING_WORDS.pattern)
 # Paved industrial surfaces are neither planting nor car parking.
 _PAVED_ACCESS = re.compile(r"^(?:(?:truck|vehicle|traffic|drive|car|service|fire|loading)[ _-]?lanes?|(?:loading[ _-]?)?docks?|رصيف (?:ال)?تحميل)$")
@@ -607,6 +608,33 @@ def _car_surface(item: dict, key: str):
     return {"name": _js_text(item.get("name")), "rect": list(rect) if rect else None, "stalls": stalls, "bays": bays}
 
 
+def _car_room(room):
+    """_car_surface of a room of the building. The stalls drawn in it one by one count before any
+    number it states and before its size: a design draws a basement's cars as objects of the kind
+    «parking» (w, d; ``count`` of them ``pitch`` apart, or ``bays`` side by side in one), as the
+    3D and the designer's sheets do. A truck hall has none, whatever stands in it."""
+    from acs_plot_rules import STALL_SIDE_MIN_M
+    place, stalls = _words(room, ""), []
+    for item in (i for key in ("objects", "furniture") if isinstance(room.get(key), list) for i in room[key]):
+        if not isinstance(item, dict) or OTHER_WHEELS.search(place) or NOT_CAR_WORDS.search(_words(item, "")):
+            continue
+        own = " ".join(item[k] for k in OWN_KEYS if isinstance(item.get(k), str)).lower().translate(_FOLD)
+        # «stall» alone is a car's place in a car park only (a market has its stalls too).
+        car = PARKING_WORDS.search(own) and PARKING_WORDS.search((own + " " + place).replace("stall", ""))
+        size = (_rect(item.get("rect")) or [0, 0, item.get("w"), item.get("d")])[2:]
+        if not car or _NON_SURFACE.search(own) or not all(_js_finite(v) for v in size) or min(size) < STALL_SIDE_MIN_M:
+            continue                                    # a sign, a wheel stop or a painted line is no stall
+        (w, d), stated = size, item.get("bays")
+        n = int(stated) if _js_finite(stated) and stated >= 1 else stall_count({"stalls": [], "bays": None, "rect": [0, 0, w, d]})["drawn"]
+        copies = min(int(item["count"]), 200) if _js_finite(item.get("count")) and item["count"] >= 1 else 1
+        cuts = [[0, 0, w / n, d], [0, 0, w, d / n]] if n else []
+        stalls += [cut for cut in sorted(cuts, key=lambda cut: -_fit(cut)[0])[:1] for _ in range(n * copies)]
+    if not stalls:
+        return _car_surface(room, "")
+    rect = _rect(room["rect"])                          # one row: the floor holds the cars, however it is painted
+    return {"name": _js_text(room.get("name")), "rect": list(rect) if _fit(rect)[1] < 2 else None, "stalls": stalls, "bays": None}
+
+
 def parking(site) -> list:
     """The car parking surfaces of the site (_car_surface): an item of any list of ``site``
     (features, garden, paths, parking ...) whose words, or its list's name, say so."""
@@ -617,69 +645,114 @@ def parking(site) -> list:
     return out
 
 
+def _fit(rect):
+    """(stalls, rows): how many stalls of the size a car needs the rectangle holds, laid the better way."""
+    from acs_plot_rules import STALL_D, STALL_W
+    w, d = rect[2] + STALL_TOL_M, rect[3] + STALL_TOL_M
+    ways = [(math.floor(a / STALL_W) * math.floor(b / STALL_D), math.floor(b / STALL_D)) for a, b in ((w, d), (d, w))]
+    return max(ways, key=lambda way: (way[0], -way[1]))
+
+
 def stall_count(surface) -> dict:
-    """{drawn, usable, short, undivided} of one parking surface: the stalls drawn in it, else
-    the number it states, else what its size holds. ``usable``: those of the size a
+    """{drawn, usable, short, undivided, holds} of one parking surface: the stalls drawn in it, else
+    the number it states, else those of the one row its size is. ``usable``: those of the size a
     car needs (acs_plot_rules.STALL_W x STALL_D); ``short``: the sizes of the others. Stall
     lines drawn inside a paved surface count by the surface when it holds them at that size:
     the lines mark the bays, the paving is what a car uses (V-1: two 3.0 x 5.4 bays in a
-    6.2 x 5.6 carport). ``undivided``: a car park of several rows with no stall drawn or stated,
-    whose ``drawn`` is only what its size holds, so no output prints it as a count."""
-    from acs_plot_rules import STALL_D, STALL_W
-
-    def fit(rect):
-        """(stalls, rows) the rectangle holds, laid the better way."""
-        w, d = rect[2] + STALL_TOL_M, rect[3] + STALL_TOL_M
-        ways = [(math.floor(a / STALL_W) * math.floor(b / STALL_D), math.floor(b / STALL_D)) for a, b in ((w, d), (d, w))]
-        return max(ways, key=lambda way: (way[0], -way[1]))
-
+    6.2 x 5.6 carport). ``undivided``: a car park of several rows with no stall drawn or stated
+    has no stall that any output may count; ``holds`` is the most its area could take, with no
+    way left to drive, for the reviews that ask whether a number is possible at all."""
+    from acs_plot_rules import STALL_W
     stalls, rect, bays = surface["stalls"], surface["rect"], surface["bays"]
     if stalls:
-        usable = max(sum(min(1, fit(stall)[0]) for stall in stalls), min(len(stalls), fit(rect)[0]) if rect else 0)
-        return {"drawn": len(stalls), "usable": usable, "undivided": False,
-                "short": [tuple(sorted(s[2:])) for s in stalls if not fit(s)[0]] if usable < len(stalls) else []}
-    room, rows = fit(rect)
+        usable = max(sum(min(1, _fit(stall)[0]) for stall in stalls), min(len(stalls), _fit(rect)[0]) if rect else 0)
+        return {"drawn": len(stalls), "usable": usable, "undivided": False, "holds": 0,
+                "short": [tuple(sorted(s[2:])) for s in stalls if not _fit(s)[0]] if usable < len(stalls) else []}
+    room, rows = _fit(rect)
+    if not bays and rows > 1:
+        return {"drawn": 0, "usable": 0, "undivided": True, "holds": room, "short": []}
     # Two stall widths whichever way it is read is a place for two cars, though short for them.
     drawn = bays or max(1, room, math.floor((min(rect[2:]) + STALL_TOL_M) / STALL_W))
-    return {"drawn": drawn, "usable": min(room, drawn), "undivided": not bays and rows > 1,
+    return {"drawn": drawn, "usable": min(room, drawn), "undivided": False, "holds": 0,
             "short": [tuple(sorted(rect[2:]))] if room < drawn else []}
 
 
 def car_stalls(model, indoors=None) -> dict:
-    """{drawn, usable, short, counted, undivided_m2} of a building's car stalls, on its land and
-    in its parking rooms (``indoors`` True or False: only those inside it, or only the others).
-    ``counted`` leaves out the car parks not divided into stalls, whose area is ``undivided_m2``."""
+    """{drawn, usable, short, undivided_m2, holds, places} of a building's car stalls, on its land and
+    in its rooms (``indoors`` True or False: only those inside it, or only the others). A car park
+    not divided into stalls adds none to ``drawn``: its area is ``undivided_m2`` (stall_count).
+    ``places``: [(storey, "" on the land; the surface's name; its stalls; its undivided area)]."""
     import acs_geometry_contract as GC
+    from acs_storey_names import storey_name
     model = model if isinstance(model, dict) else {}
-    found = [(False, surface) for surface in parking(model.get("site"))]
+    found = [(False, "", surface) for surface in parking(model.get("site"))]
     floors = model["floors"] if isinstance(model.get("floors"), dict) else {}
-    for level in model["levels"] if isinstance(model.get("levels"), list) else []:
-        template = level.get("template") if isinstance(level, dict) and level.get("kind") != "roof" else None
+    levels = [l for l in model["levels"] if isinstance(l, dict)] if isinstance(model.get("levels"), list) else []
+    for level in levels:
+        template = level.get("template") if level.get("kind") != "roof" else None
         floor = floors.get(template) if isinstance(template, str) else None
         above = GC.rooms_above(model, level) if isinstance(floor, dict) else []
         for room in (floor.get("rooms") if isinstance(floor, dict) else None) or []:
-            surface = _car_surface(room, "") if isinstance(room, dict) and _rect(room.get("rect")) else None
+            surface = _car_room(room) if isinstance(room, dict) and _rect(room.get("rect")) else None
             if surface:
-                found.append((not GC.exterior_space(room, level.get("index"), above), surface))
-    out = {"drawn": 0, "usable": 0, "short": [], "counted": 0, "undivided_m2": 0.0}
-    for inside, surface in found:
+                found.append((not GC.exterior_space(room, level.get("index"), above), storey_name(level, levels), surface))
+    out = {"drawn": 0, "usable": 0, "short": [], "undivided_m2": 0.0, "holds": 0, "places": []}
+    for inside, storey, surface in found:
         if indoors is not None and inside is not indoors:
             continue
         count = stall_count(surface)
-        for key in ("drawn", "usable", "short"):
+        area = surface["rect"][2] * surface["rect"][3] if count["undivided"] else 0.0
+        for key in ("drawn", "usable", "short", "holds"):
             out[key] += count[key]
-        if count["undivided"]:
-            out["undivided_m2"] += surface["rect"][2] * surface["rect"][3]
-        else:
-            out["counted"] += count["drawn"]
+        out["undivided_m2"] += area
+        out["places"].append((storey, surface["name"], count["drawn"], area))
     return out
+
+
+def _m2(area):
+    return ("%.2f" % area).rstrip("0").rstrip(".") + " م²"
 
 
 def stalls_said(count) -> str:
     """A count of car_stalls as a table cell: «6»، «4، ومساحة وقوف 120 م² غير مقسمة إلى مواقف», "" for none."""
-    area = "مساحة وقوف %s م² غير مقسمة إلى مواقف" % ("%.2f" % count["undivided_m2"]).rstrip("0").rstrip(".") \
-        if count["undivided_m2"] else ""
-    return "، و".join(part for part in (str(count["counted"]) if count["counted"] else "", area) if part)
+    area = "مساحة وقوف %s غير مقسمة إلى مواقف" % _m2(count["undivided_m2"]) if count["undivided_m2"] else ""
+    return "، و".join(part for part in (str(count["drawn"]) if count["drawn"] else "", area) if part)
+
+
+STALL_FIX = " صحّح التصميم أو غيّر طلبك قبل الاعتماد."       # as every mismatch of the brief check ends
+
+
+def stalls_against(wanted, found):
+    """(state, words) of the number of car stalls the owner stated against ``found`` (car_stalls),
+    one answer for every check of the review. «ok»: that many are drawn. «short»: fewer are, and
+    nothing else drawn could hold the rest. «undrawn»: a car park not divided into stalls may hold
+    the rest; its area is an assumption, told as one and never said to be stalls."""
+    if found["usable"] >= wanted:
+        return "ok", ""
+    here = {}
+    for storey, _, drawn, _ in found["places"]:
+        if drawn:
+            here[storey] = here.get(storey, 0) + drawn
+    where = " و".join("%d %s" % (n, "في " + storey if storey else "على الأرض") for storey, n in here.items())
+    has = ("%d" % found["drawn"] if not any(here) else where if len(here) == 1 else "%d (%s)" % (found["drawn"], where))
+    parks = [(storey, name, area) for storey, name, _, area in found["places"] if area]
+    area = " و".join("%s%s%s" % (_m2(a), " في «%s»" % name.strip()[:60] if name.strip() else "",
+                                 " (%s)" % (storey or "على الأرض")) for storey, name, a in parks[:3])
+    if found["usable"] + found["holds"] >= wanted:
+        return "undrawn", ("المواقف: طلبتَ %d، %s. في التصميم مساحة وقوف غير مقسمة إلى مواقف: %s. يفترض ACS من مساحتها "
+                           "وحدها أنها تتسع %s، ولم يحسب ممر القيادة. اطلب رسم كل موقف في مكانه للتأكد من العدد." % (
+                               wanted, "والمرسوم منها " + has if found["drawn"] else "ولا يظهر منها موقف مرسوم", area,
+                               "للباقي" if found["drawn"] else "لها"))
+    rest = " ومساحة الوقوف غير المقسمة %s لا تتسع %s." % (area, "للباقي" if found["drawn"] else "لها") if parks else ""
+    if not found["drawn"]:
+        return "short", "المواقف: طلبتَ %d، ولا توجد مواقف مرسومة في التصميم.%s" % (wanted, rest)
+    if not found["short"]:
+        return "short", "المواقف: طلبتَ %d، وفي التصميم %s.%s" % (wanted, has, rest)
+    from acs_plot_rules import STALL_D, STALL_W
+    size = lambda w, d: "%s × %s م" % tuple(("%.2f" % v).rstrip("0").rstrip(".") for v in (w, d))
+    return "short", ("المواقف: طلبتَ %d، وفي التصميم %d مرسومة يصلح منها %d؛ أقل مقاس للموقف %s، والمرسوم %s.%s" % (
+        wanted, found["drawn"], found["usable"], size(STALL_W, STALL_D),
+        "، ".join(sorted({size(w, d) for w, d in found["short"]})), rest))
 
 
 def site_not_drawn(site) -> list:
@@ -996,8 +1069,6 @@ def access_findings(site, brief, advisory_only=False, model=None):
         found = car_stalls(model if model else {"site": site})
         refused = sum(len(_stall_boxes(row)) for row in parking(site)) - len(layout.get("stalls", [])) if layout else 0
         n = found["drawn"] - refused
-        if n > count and found["undivided_m2"]:
-            n = count              # a car park not divided into stalls has room for them
         # The residential projection can draw the individual bays from the
         # stamped front setback. Use those rectangles only if there is no
         # physical parking layout or wall to contradict them. Never substitute
@@ -1009,6 +1080,11 @@ def access_findings(site, brief, advisory_only=False, model=None):
             if rules and plot_size(site) and all(
                     abs(a-b) < 1e-6 for a, b in zip(plot_size(site), (rules["land"]["w"], rules["land"]["d"]))):
                 n = len(plots.requested_stalls(model, rules))
-        if n != count:
-            add("STALL_COUNT", "عدد مواقف السيارات المحددة بالقياس %d، والمطلوب %d. ارسم كل موقف داخل الأرض." % (n, count))
+        places = found["places"] if not refused else [("", "", n - sum(p[2] for p in found["places"] if p[0]), 0.0)] + [
+            p for p in found["places"] if p[0]]
+        state, words = stalls_against(count, dict(found, drawn=n, usable=n, short=[], places=places))
+        if state != "ok":
+            add("STALL_COUNT", words + (STALL_FIX if state == "short" else ""), state == "short")
+        elif n > count:            # more than he asked for is his to keep or to remove, never a fault
+            add("STALL_COUNT", "المواقف: طلبتَ %d، وفي التصميم %d. احذف الزائد إن لم تكن تريده." % (count, n), False)
     return findings

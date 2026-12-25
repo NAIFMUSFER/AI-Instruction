@@ -1,6 +1,6 @@
 """One building, one set of facts, whatever file a customer opens (audit of 25 Dec 2026).
 
-For eight synthetic buildings, one of each kind (facts_buildings.py), this makes every file
+For nine synthetic buildings, one of each kind (facts_buildings.py), this makes every file
 the product makes without a paid request, reads the plain facts back OUT OF those files
 (output_readers.py, which knows the file formats and nothing of the product), and fails when
 two of them disagree, or when one stops stating a fact it states today.
@@ -51,7 +51,8 @@ STATES = {
     "ways": "plan svg dxf",
     "windows": "plan svg dxf ifc gltf obj kit_dxf kit_glb",
     "stalls outside": "report judge",
-    "stalls in": "report judge",
+    "stalls in": "plan report judge",
+    "stalls in by one": "plan kit_dxf",
     "stalls drawn": "plan svg dxf ifc gltf",
     "gates": "plan svg dxf gltf obj kit_dxf",
     "site": "plan judge kit_dxf",
@@ -59,6 +60,7 @@ STATES = {
     "green": "plan svg dxf gltf obj",
     "wall": "svg dxf ifc gltf obj kit_dxf",
     "column": "plan ifc gltf obj",
+    "stall": "plan gltf obj",
     "rack": "plan gltf obj",
     "lane": "plan gltf obj",
     "station": "plan gltf obj",
@@ -76,7 +78,9 @@ review         writes no numbers here (these buildings are sound): the storeys a
 IFC            holds no lift of its own (the lift is a space and a hole in the slabs), and no rack,
                lane, station or furniture: its receipt says so
 3D files       hold no name of a room or a storey, only their ids and indexes
-stalls         a car park stated as a count, not stall by stall, is counted in words and drawn by none
+stalls         a car park stated as a count, not stall by stall, is counted in words and drawn by none;
+               the approved sheets, the PDF and the IFC draw no thing that stands in a room, so the
+               stalls of a basement are drawn by the 3D files and the designer's drawings alone
 """
 
 # How far two files may differ: they round, they do not disagree.

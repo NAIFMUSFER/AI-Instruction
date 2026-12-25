@@ -18,6 +18,7 @@ stairs, lifts      storey                      flights that start there; lift sh
 doors, windows     storey                      [("x" or "z" the wall runs, centre along it, the wall, width)]
 ways               storey                      the same for every way through a wall: doors, and gaps with no leaf
 stalls outside/in  None                        counted car stalls
+stalls in by one   None                        car-sized rectangles drawn inside the building
 stalls drawn       None                        stalls with their own lines
 gates              None                        the same, on the boundary
 site               None                        sorted names of the surfaces on the land
@@ -37,7 +38,7 @@ from base64 import b64decode
 from collections import defaultdict
 
 NUM = r"(-?\d+(?:\.\d+)?)"
-ITEMS = ("column", "rack", "lane", "station", "furniture")
+ITEMS = ("column", "stall", "rack", "lane", "station", "furniture")
 
 
 def clean(text):
@@ -58,6 +59,12 @@ def rooms_facts(out, storey, rooms):
 
 
 # ── geometry shared by the drawings ─────────────────────────────────────────
+def car_sized(box):
+    """A rectangle a car stands in: 2.2 to 4 m by 4.5 to 6.5 m, whichever way it lies."""
+    short, long = sorted((box[2] - box[0], box[3] - box[1]))
+    return 2.2 <= short <= 4 and 4.5 <= long <= 6.5
+
+
 def near(a, b, tol=0.02):
     return math.dist(a, b) <= tol
 
@@ -181,12 +188,16 @@ def read_plan(model):
                         if not any(at[0] == f[0] and near(at[1:], f[1:3]) for f in found):         # both rooms list it
                             found.append((*at, o["width"]))
             out[(fact, i)] = sorted(found)
-        things = {kind: [] for kind in ITEMS}
+        things = {kind: [] for kind in (*ITEMS, "other")}
         for room in rooms:
             x, z = room["rect"][:2]
-            for kind, group in (("column", "objects"), ("furniture", "furniture")):             # their middle is stated
-                things[kind] += [(x + o["x"] - o["w"] / 2, z + o["z"] - o["d"] / 2, x + o["x"] + o["w"] / 2, z + o["z"] + o["d"] / 2)
-                                 for o in room.get(group) or [] if kind == "furniture" or o["kind"] == "column"]
+            for group in ("objects", "furniture"):             # their middle is stated, or their rectangle
+                for o in room.get(group) or []:
+                    kind = "furniture" if group == "furniture" else {"column": "column", "parking": "stall"}.get(o["kind"], "other")
+                    a, b, w, d = o.get("rect") or (o["x"] - o["w"] / 2, o["z"] - o["d"] / 2, o["w"], o["d"])
+                    for k in range(o.get("count", 1)):
+                        e, f = x + a + k * o.get("pitch", 0) * (o.get("dir") == "x"), z + b + k * o.get("pitch", 0) * (o.get("dir") == "z")
+                        things[kind].append((e, f, e + w, f + d))
             for kind, group in (("rack", "racks"), ("lane", "lanes"), ("station", "stations")):   # their north-west corner is stated
                 for o in room.get(group) or []:
                     for k in range(o.get("count", 1)):
@@ -196,6 +207,11 @@ def read_plan(model):
         for kind, rects in things.items():
             out[(kind, i)] = sorted(rects)
         out[("things", i)] = sorted(r for kind, rects in things.items() if kind != "lane" for r in rects)
+    one_by_one = sum(len(out[("stall", i)]) for i in range(len(floors)))
+    out[("stalls in by one", None)] = one_by_one
+    if one_by_one:                           # a plan that only states a number of them, or an area, is not counted here
+        out[("stalls in", None)] = one_by_one + sum(len(r.get("stalls") or []) for rooms in floors for r in rooms
+                                                    if isinstance(r.get("stalls"), list))
     features = site.get("features") or []
     out[("site", None)] = sorted(f["name"] for f in features if f["kind"] != "gate")
     for kind in ("pool", "green"):
@@ -566,7 +582,7 @@ def named_solids(solids, indexes):
         for fact, word in (("doors", "DOOR"), ("windows", "WINDOW")):
             out[(fact, i)] = sorted(span(*box) for box in find(r"%s\|F%d\|.*" % (word, index)))
         out[("stairs", i)] = len({name.split("|")[2] for name in solids if re.match(r"OBJ\|F%d\|.*flight_a" % index, name)})
-        for kind, pattern in (("column", r"OBJ\|F%d\|.*\|column\d+"), ("rack", r"FURN\|F%d\|.*\|rack\d+r\d+L0"), ("lane", r"SAFETY\|F%d\|.*\|lane\d+"),
+        for kind, pattern in (("column", r"OBJ\|F%d\|.*\|column\d+"), ("stall", r"OBJ\|F%d\|.*\|Parking\d+"), ("rack", r"FURN\|F%d\|.*\|rack\d+r\d+L0"), ("lane", r"SAFETY\|F%d\|.*\|lane\d+"),
                               ("station", r"FURN\|F%d\|.*\|st\d+_\d+"), ("furniture", r"FURN\|F%d\|office\|.*")):
             out[(kind, i)] = find(pattern % index)
     out[("pool", None)] = find(r"SITE\|pool\|.*\|floor")
@@ -598,6 +614,7 @@ def read_kit_dxf(path):
         out[("doors", i)] = openings(lines(name, "A-DOOR"), [dxf_arc(e) for e in pick(name, "A-DOOR", "ARC")])
         out[("windows", i)] = panes(lines(name, "A-GLAZ"))
         out[("things", i)] = sorted(boxes(name, "A-EQPM") + boxes(name, "A-FURN"))
+    out[("stalls in by one", None)] = sum(car_sized(box) for i in range(len(floors)) for box in out[("things", i)])
     out[("site", None)] = sorted(words("SITE", "A-SITE") + words("SITE", "A-SITE-PARKING"))
     plot = boxes("SITE", "A-SITE")
     out[("plot", None)] = max(b[2:] for b in plot)

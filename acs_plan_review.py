@@ -1342,6 +1342,8 @@ class PlanWorkspace:
             advisories = (advisories + stair_notes + back_yard_note(model, rev.brief)
                           + slope_notes(model.get("site")) + undrawn_notes(model.get("site")))
             access = access_findings(model.get("site"), rev.brief, transcription or self.approved(revision_id), model)
+            said = {row.get("message") for row in issues + brief_notes}  # the brief check's own words, said once
+            access = [row for row in access if row["message"] not in said]
             issues.extend(row for row in access if row["severity"] == "error")
             advisories.extend(row for row in access if row["severity"] == "advisory")
         # One villa or house: separate bedrooms, bathrooms per storey, guest WC,

@@ -163,7 +163,7 @@ class CarStalls(unittest.TestCase):
         self.assertEqual([label for label, _ in parked(FB.warehouse())], ["6 مواقف", "موقف 7", "موقف 8"])
 
     def test_every_output_counts_the_same_stalls(self):
-        for kind, land, building in (("warehouse", 8, 0), ("factory", 8, 0), ("flats", 4, 4), ("l_plate", 4, 0), ("home", 0, 3)):
+        for kind, land, building in (("warehouse", 8, 0), ("factory", 8, 0), ("flats", 4, 4), ("l_plate", 4, 0), ("home", 0, 3), ("stalls_below", 0, 10)):
             with self.subTest(kind=kind):
                 model = FB.KINDS[kind]()
                 rows, judged = dict(RF.summary_rows(model)), J.facts(model)
@@ -173,6 +173,70 @@ class CarStalls(unittest.TestCase):
                 self.assertEqual("عدد المواقف على الأرض: %d" % land in judged, bool(land))
                 self.assertEqual("عدد المواقف داخل المبنى: %d" % building in judged, bool(building))
                 self.assertGreaterEqual(BC._stalls(model)[0], land + building)
+
+    def test_the_stalls_drawn_in_a_basement_are_the_ones_counted(self):
+        # The hall is 18 x 16 m: its area alone would take more than the ten that are drawn.
+        model = FB.stalls_below()
+        self.assertEqual(dict(RF.summary_rows(model))["المواقف داخل المبنى"], "10")
+        self.assertNotIn("غير مقسمة", J.facts(model))
+        self.assertEqual((BC._stalls(model), P._drawn_stalls(model)), ((10, 10, []), 10))
+        cars = next(r for r in model["floors"]["below"]["rooms"] if r["id"] == "cars")
+        for objects, count in (([{"kind": "parking", "bays": 4, "x": 6, "z": 3, "w": 10, "d": 5.5}], (4, 4, [])),
+                               ([{"kind": "parking", "rect": [1, 1, 2.5, 5.5]}, {"kind": "parking", "rect": [5, 1, 2.5, 4.5]}], (2, 1, [(2.5, 4.5)])),
+                               ([{"kind": "truck_parking", "bays": 1, "x": 4, "z": 8, "w": 3.5, "d": 12}], (0, 0, []))):
+            cars["objects"] = objects
+            self.assertEqual(BC._stalls(model), count, objects)
+        cars["objects"] = [{"kind": "stall", "name": "كشك", "x": 4, "z": 4, "w": 3, "d": 5.5}]
+        for role, name, count in (("parking", "مواقف", 1), ("market", "سوق", 0), ("truck_parking", "انتظار شاحنات", 0)):
+            cars.update(role=role, name=name)
+            self.assertEqual(SITE.car_stalls(model)["drawn"], count, role)
+
+    def reviews(self, model, asked):
+        """[(severity, words)] of the brief check and of the site check, for a number of stalls asked for."""
+        brief = "مبنى فيه %d مواقف سيارات" % asked
+        blocking, notes = BC.check(copy.deepcopy(model), BC.extract(brief), brief)
+        said = [f for f in blocking + notes if "المواقف" in f["message"]]
+        site = [f for f in SITE.access_findings(model["site"], brief, model=copy.deepcopy(model)) if f["code"] == "SITE_STALL_COUNT"]
+        return [[(f["severity"], f["message"]) for f in found] for found in (said, site)]
+
+    def test_a_number_asked_for_is_held_to_the_stalls_drawn(self):
+        model = FB.stalls_below()
+        self.assertEqual(self.reviews(model, 10), [[], []])
+        self.assertEqual(self.reviews(model, 8), [[], [("advisory", "المواقف: طلبتَ 8، وفي التصميم 10. احذف الزائد إن لم تكن تريده.")]])
+        for asked in (12, 20, 60):                      # with room for some of them in the hall, and for none
+            short = [("error", "المواقف: طلبتَ %d، وفي التصميم 10 في القبو. صحّح التصميم أو غيّر طلبك قبل الاعتماد." % asked)]
+            self.assertEqual(self.reviews(model, asked), [short, short])
+        ws = PlanLockWorkspace(verifier=lambda m: {"scopes": {}, "issues": []})
+        brief = "مبنى فيه 12 مواقف سيارات"
+        rev = ws.propose(model, brief=brief, requirements=BC.extract(brief), expected_head=None, note="t")
+        said = [i["message"] for i in ws.review(rev.id)["issues"] if "المواقف: طلبتَ" in i.get("message", "")]
+        self.assertEqual(said, [short[0][1].replace("60", "12")], "one shortage is said once")
+
+    def test_a_car_park_nobody_divided_is_never_said_to_be_stalls(self):
+        model = FB.flats()                              # 4 on the land, 4 stated, and 120 m2 not divided
+        self.assertEqual(self.reviews(model, 8), [[], []])
+        for found in self.reviews(model, 12):
+            (severity, words), = found
+            self.assertEqual(severity, "advisory")
+            for part in ("طلبتَ 12", "8 (4 على الأرض و4 في الدور الأرضي)", "120 م² في «مواقف الضيوف» (الدور الأرضي)", "يفترض ACS"):
+                self.assertIn(part, words)
+        for found in self.reviews(model, 60):
+            (severity, words), = found
+            self.assertEqual(severity, "error")
+            self.assertIn("وفي التصميم 8 (4 على الأرض و4 في الدور الأرضي)", words)
+            self.assertIn("120 م² في «مواقف الضيوف» (الدور الأرضي) لا تتسع للباقي", words)
+        model["site"]["features"] = []
+        model["floors"]["ground"]["rooms"] = [r for r in model["floors"]["ground"]["rooms"] if r["id"] != "cars_w"]
+        for asked, severity in ((8, "advisory"), (60, "error")):
+            for ((level, words),) in self.reviews(model, asked):
+                self.assertEqual(level, severity)
+                self.assertNotIn("وفي التصميم", words)
+        self.assertEqual(P.drawn_stalls_words(model), "مساحة وقوف 120 م² غير مقسمة إلى مواقف")
+        self.assertEqual(P.drawn_stalls_words(FB.flats()), "8 مواقف، ومساحة وقوف 120 م² غير مقسمة إلى مواقف")
+
+    def test_the_designers_plan_draws_a_row_of_things_as_the_3d_builds_it(self):
+        floor = next(f for f in map(DD.Design(FB.stalls_below()).floor, DD.Design(FB.stalls_below()).levels) if f.rooms[0]["id"] == "cars")
+        self.assertEqual(len(list(DD.item_boxes(floor, floor.rooms[0], "objects"))), 11)      # ten stalls and a sign
 
     def test_a_car_park_not_divided_into_stalls_is_told_by_its_area(self):
         # cars_e is 10 x 12 m with no stall drawn or stated: no count is made up for it.

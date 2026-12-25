@@ -1,10 +1,10 @@
-"""Eight small buildings, one of each kind the product draws, for the tests that compare
+"""Nine small buildings, one of each kind the product draws, for the tests that compare
 its outputs (test_plain_facts.py, test_same_facts_everywhere.py).
 
 Built in Python on purpose, as typology_fixtures.py is: test_validate_against_real_models.py
 scans every tests/**/*.json for building models. Each has something two outputs once gave
-differently: a basement hall with its ramp, flats over their car park, truck bays beside car
-stalls, a court open to the sky, a recessed porch, a mezzanine, two basements, streets
+differently: a basement hall with its ramp, flats over their car park, a basement whose cars are
+drawn one by one, truck bays beside car stalls, a court open to the sky, a recessed porch, a mezzanine, two basements, streets
 written as objects.
 """
 import copy
@@ -119,6 +119,35 @@ def flats():
                      {"ground": g, "typical": up})
 
 
+def stalls_below():
+    """An office over a basement car park whose stalls are drawn one by one, as a design draws them:
+    a row of five told by its count, one for a disabled driver, two more along the south, two turned
+    to the east. Ten in all, in a hall whose area alone would take many more."""
+    b = _rooms(room("cars", "مواقف الموظفين", "parking", (6, 3, 18, 16)), room("way_down", "منحدر السيارات", "ramp", (6, 19, 18, 4)),
+               room("b_stairs", "الدرج", "stairs", (3, 3, 3, 6)), room("b_hall", "موزع القبو", "hall", (3, 9, 3, 14)))
+    connect(b, "cars", "way_down", 3.5)
+    for part in ("cars", "way_down"):
+        b[part]["doors"][0]["leaf"] = False           # the way the cars drive: a gap in the wall, not a door
+    connect(b, "cars", "b_hall")
+    connect(b, "b_stairs", "b_hall")
+    finish(b, window_roles=set())
+    stall = lambda name, x, z, w=2.5, d=5.5, **more: dict(ONE, id=name, kind="parking", name="Parking", mat="floor", bays=1,
+                                                          x=x, z=z, w=w, d=d, h=0.05, **more)
+    b["cars"]["objects"] = [
+        dict(stall("row", 1.6, 3.0), count=5, pitch=2.5), stall("accessible", 14.9, 3.0, 3.6),
+        stall("s1", 1.6, 13.0), stall("s2", 4.1, 13.0), stall("e1", 15.0, 10.0, 5.5, 2.5), stall("e2", 15.0, 12.5, 5.5, 2.5),
+        dict(ONE, id="sign", kind="parking_sign", name="لوحة المواقف", mat="metal", x=9.0, z=8.0, w=0.6, d=0.1, h=2.0)]
+    g = _rooms(room("stairs", "الدرج", "stairs", (3, 3, 3, 6)), room("hall", "موزع", "hall", (3, 9, 3, 14)),
+               room("office_w", "مكتب الموظفين", "office", (6, 3, 9, 10)), room("office_e", "مكتب الإدارة", "office", (15, 3, 9, 10)),
+               room("reception", "استقبال", "reception", (6, 13, 18, 10)))
+    for a, c in (("stairs", "hall"), ("office_w", "hall"), ("reception", "hall"), ("office_e", "reception")):
+        connect(g, a, c)
+    outside_door(g, "reception", "S", 1.8)
+    finish(g, skip_windows={"stairs"})
+    site = {"w": 27.0, "d": 27.0, "streets": ["S"], "features": []}
+    return _building("office", site, [(-1, "القبو", "below"), (0, "الدور الأرضي", "ground")], {"below": b, "ground": g})
+
+
 def _shed(kind, hall, role):
     """One hall, its offices and two docks; car stalls, truck bays, a driveway and a turning yard outside.
     What stands in the hall stands off its middle, so that a file which mirrors it is seen."""
@@ -203,7 +232,7 @@ def mezzanine():
     return _building("commercial", site, [(0, "الدور الأرضي", "ground"), (1, "الميزانين", "mezz")], {"ground": g, "mezz": m})
 
 
-KINDS = {"home": home, "flats": flats, "warehouse": warehouse, "office": office, "factory": factory,
+KINDS = {"home": home, "flats": flats, "stalls_below": stalls_below, "warehouse": warehouse, "office": office, "factory": factory,
          "mosque": mosque, "l_plate": l_plate, "mezzanine": mezzanine}
 
 

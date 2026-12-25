@@ -119,6 +119,7 @@ def coverage_limit(rules, index):
 ASSUMED_STREET_WIDTH_M = 15.0   # unverified: used only when the street width is unknown
 WIDE_STREET_M = 30.0
 STALL_W, STALL_D = 2.5, 5.5     # unverified common stall size, perpendicular to the street
+STALL_SIDE_MIN_M = 1.8          # a side shorter than this is read as no stall (a sign, a painted line)
 PATH_W = 1.5                    # assumption: pedestrian path to the entrance through the parking row
 PILOTIS_M2_PER_STALL = 25.0     # unverified planning ratio including the aisle
 CORE_M2 = 20.0                  # assumption: stairs and landing allowance per floor (preflight only)
@@ -544,7 +545,7 @@ def _from_brief(p, brief):
 def _program_stall(program):
     parking = (program or {}).get('parking') if isinstance(program, dict) else None
     w, d = (parking or {}).get('stall_width_m'), (parking or {}).get('stall_depth_m')
-    if _num(w) and _num(d) and 1.8 <= w <= 8 and 1.8 <= d <= 8:
+    if _num(w) and _num(d) and STALL_SIDE_MIN_M <= w <= 8 and STALL_SIDE_MIN_M <= d <= 8:
         return float(w), float(d), 'user'
     return STALL_W, STALL_D, 'default'
 
@@ -1523,7 +1524,7 @@ def _front_row(building, rules):
 def _stall(rules):
     """The stall the rules were resolved with ([w, d]); revisions before phase 2 carry the default."""
     stall = (rules.get('parking') or {}).get('stall_m')
-    if isinstance(stall, list) and len(stall) == 2 and all(_num(v) and 1.8 <= v <= 8 for v in stall):
+    if isinstance(stall, list) and len(stall) == 2 and all(_num(v) and STALL_SIDE_MIN_M <= v <= 8 for v in stall):
         return float(stall[0]), float(stall[1])
     return STALL_W, STALL_D
 
@@ -1547,13 +1548,18 @@ def _car_stalls(building):
         from acs_site_features import car_stalls
         return car_stalls(building)
     except Exception:
-        return {'drawn': 0, 'usable': 0, 'short': []}
+        return {'drawn': 0, 'usable': 0, 'short': [], 'holds': 0, 'undivided_m2': 0.0}
 
 
 def drawn_stalls_words(building):
     """What a plan draws for cars, in the words of a review note: «موقفان», «4 مواقف أصغر من
-    مقاس الموقف 2.5 × 5.5 م», «لا شيء». A stall drawn too short is short, never absent."""
+    مقاس الموقف 2.5 × 5.5 م», «لا شيء». A stall drawn too short is short, never absent, and
+    a car park not divided into stalls is said by its area, never as a number of them."""
+    from acs_site_features import stalls_said
     found = _car_stalls(building)
+    if found['undivided_m2']:
+        area = stalls_said(dict(found, drawn=0))
+        return (_stalls_words(found['drawn']) + '، و' if found['drawn'] else '') + area
     drawn, usable, size = found['drawn'], found['usable'], _fmt(STALL_W) + ' × ' + _fmt(STALL_D) + ' م'
     if not drawn:
         return 'لا شيء'
@@ -1565,11 +1571,14 @@ def drawn_stalls_words(building):
 
 
 def _drawn_stalls(building):
-    """The car stalls a plan draws at a usable size, wherever on the plot (_car_stalls).
+    """The car stalls a plan draws at a usable size, wherever on the plot (_car_stalls), and
+    the most that a car park not divided into stalls could take: no plan is told that
+    cars do not fit where nobody has drawn them yet.
     Launch QA round 2 (P-102, «إطلاق2-مخطط»): «يتسع الارتداد الأمامي لـ 0 فقط» of an
     owner's plan that draws its two stalls beside the house, with «عدد المواقف 2»
     confirmed in the same review."""
-    return int(_car_stalls(building)['usable'])
+    found = _car_stalls(building)
+    return int(found['usable'] + found['holds'])
 
 
 def _distance(a, b):

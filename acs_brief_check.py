@@ -24,7 +24,7 @@ import re
 from pathlib import Path
 
 from acs_geometry_contract import core_room
-from acs_site_features import car_stalls, street_sides
+from acs_site_features import STALL_FIX, car_stalls, stalls_against, street_sides
 from acs_storey_names import floor_name
 from acs_api_errors import ar_count
 
@@ -5377,17 +5377,8 @@ def _measure(model, row, used, brief):
         return "mismatch", "%s: طلبتَ %s، وفي التصميم %s." % (
             row.get("label"), row.get("shown"), "، ".join("%s م من %s" % (_f(v), names[s]) for s, v in short)), round(least, 2)
     if metric == "stated_parking_count":
-        from acs_plot_rules import STALL_D, STALL_W
-        drawn, usable, short = _stalls(model)
-        if usable >= expected:
-            return "ok", "", None
-        if not drawn:
-            return "mismatch", "المواقف: طلبتَ %s، ولا توجد مواقف مرسومة في التصميم." % expected, None
-        if not short:
-            return "mismatch", "المواقف: طلبتَ %s، وفي التصميم %d." % (expected, usable), None
-        sizes = "، ".join(sorted({_pair(w, d) for w, d in short}))
-        return "mismatch", ("المواقف: طلبتَ %s، وفي التصميم %d مرسومة يصلح منها %d؛ أقل مقاس للموقف %s، "
-                            "والمرسوم %s." % (expected, drawn, usable, _pair(STALL_W, STALL_D), sizes)), None
+        state, words = stalls_against(expected, car_stalls(model))
+        return {"ok": "ok", "short": "mismatch", "undrawn": "note"}[state], words, None
     if metric == "stated_pool_size_m":
         pools = _pools(model)
         if not pools:
@@ -5838,7 +5829,7 @@ def check(model, requirements, brief, absent=True):
             state, message, _ = _measure(model, row, used, brief)
         except (KeyError, TypeError, ValueError, IndexError):
             state, message = "note", "تعذّر على ACS مقارنة %s بالتصميم." % _quote(row)
-        missed = _mismatch(row, message + " صحّح التصميم أو غيّر طلبك قبل الاعتماد.") if state == "mismatch" else None
+        missed = _mismatch(row, message + STALL_FIX) if state == "mismatch" else None
         why = settled.get((judged_key(row), missed["message"])) if settled and missed else None
         if why is not None:
             advisory.append(_misread_note(row, message, why))
