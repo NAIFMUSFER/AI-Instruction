@@ -24,8 +24,9 @@ OPPOSITE = {'N':'S','S':'N','E':'W','W':'E'}
 # Two walls no further apart than this are one wall on the sheets and in the 3D: a door on
 # one is the door of the other. A strip before a door begins where they end.
 WALL_GAP_M = 0.10
-# ACS's own reading, one figure for every check: nobody walks through less. A door this wide
-# is told as narrow (acs_apartment_quality), not as missing; a hand's width is a hatch.
+# ACS's own reading, one figure for every check: nobody walks through less, a door or a strip
+# between two walls (acs_plan_integrity.VOID_MIN_WIDTH_M). A door from here up to the narrowest
+# leaf of the drafting standard is a way in told as narrow (acs_apartment_quality.narrow_ways).
 PASSAGE_MIN_M = 0.5
 # Where a person comes in, and what he walks through (acs_dwelling_zoning reads them here).
 ENTRY_ROLES = frozenset({'entrance','entry','lobby','foyer','hall','guest_lobby','vestibule'})
@@ -1122,7 +1123,18 @@ def issues_as_drawn(building,dwelling=None):
     bit apart, so the import had left six doors on their own room alone (the 3D
     opens both walls from it)."""
     drawn=as_drawn(building)
-    return issues(drawn,dwelling=dwelling) if scoped(building) else _unreached(drawn)
+    found=issues(drawn,dwelling=dwelling) if scoped(building) else _unreached(drawn)
+    for item in found:
+        if item.get('code')!='RESIDENTIAL_ACCESS_DISCONNECTED' or not item.get('room_ref') or review_only(item):continue
+        template,rid=item['room_ref']
+        room=next((r for name,rooms in _rooms_of(drawn,every=True) if name==template for r in rooms if r.get('id')==rid),None)
+        slit=min((q-p for side in OPPOSITE for p,q in portals(room,side)),default=math.inf) if room else math.inf
+        if slit<PASSAGE_MIN_M-EPS:
+            from acs_storey_names import said_name
+            # It has a door, and the door is what is wrong with it.
+            item['message']=('['+template+'/'+rid+'] باب «'+said_name(room)[:60]+'» عرضه '+_metres(slit)+' م، أقل من '
+                             +_metres(PASSAGE_MIN_M)+' م فلا يمر منه شخص؛ وسّعه.')
+    return found
 
 STAIR_ROLES={'stairs','stair','staircase','elevator','lift'}
 LIFT_ROLES={'elevator','lift'}

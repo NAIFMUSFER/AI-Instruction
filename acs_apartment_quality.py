@@ -405,7 +405,7 @@ DOOR_KINDS = {
     **dict.fromkeys(('closet', 'wardrobe'), 'closet'),
 }
 DOOR_WORDS = {'bedroom': 'غرفة نوم', 'habitable_room': 'غرفة معيشة أو استقبال', 'kitchen': 'مطبخ',
-              'bathroom': 'حمام أو دورة مياه', 'closet': 'خزانة'}
+              'bathroom': 'حمام أو دورة مياه', 'closet': 'خزانة', 'main_entrance': 'المدخل الرئيسي'}
 DOOR_CODE = 'APT_DOOR_NARROW'
 
 
@@ -419,11 +419,12 @@ def _metres(value):
     return ('%.2f' % value).rstrip('0').rstrip('.')
 
 
-def _door_width(a, b):
-    """The widest doorway between two rooms, through doors drawn on both sides of their
-    shared wall (acs_residential_access.shared), or None. A side without a wall is open
-    floor, not a door."""
-    from acs_residential_access import OPPOSITE, edge, one_wall, portals, wall
+def _doorway(a, b):
+    """(width, whole) of the widest doorway between two rooms, through doors drawn on both
+    sides of their shared wall (acs_residential_access.shared), or None: ``whole`` is the
+    door's own width, more than ``width`` where the end of a wall cuts it. A side without a
+    wall is open floor, not a door."""
+    from acs_residential_access import OPPOSITE, TWIN_SLACK_M, edge, one_wall, portals, wall
     best = None
     for side, other in OPPOSITE.items():
         line, lo, hi = edge(a, side)
@@ -434,8 +435,9 @@ def _door_width(a, b):
         for p, q in portals(a, side):
             for r, s in portals(b, other):
                 overlap = min(q, s, high) - max(p, r, low)
-                if overlap > 1e-4 and overlap >= min(q - p, s - r) - 1e-4:
-                    best = overlap if best is None else max(best, overlap)
+                leaf = min(q - p, s - r)        # the two records of one door stand a few centimetres apart
+                if overlap > 1e-4 and overlap >= leaf - TWIN_SLACK_M - 1e-4:
+                    best = max(best or (0, 0), (leaf, max(q - p, s - r)))
     return best
 
 
@@ -454,9 +456,9 @@ def narrow_doors(building, where=None):
             for b in rooms[i + 1:]:
                 if unit[a['id']] is None and unit[b['id']] is None:
                     continue
-                width = _door_width(a, b)
-                if width is not None:
-                    doors[(a['id'], b['id'])] = width
+                doorway = _doorway(a, b)
+                if doorway is not None:
+                    doors[(a['id'], b['id'])] = doorway
         depth = {rid: 0 for rid in unit if unit[rid] is None}
         frontier = list(depth)
         while frontier:
@@ -469,7 +471,7 @@ def narrow_doors(building, where=None):
                         step.append(other)
             frontier = step
         by_id = {r['id']: r for r in rooms}
-        for (a, b), width in sorted(doors.items()):
+        for (a, b), (width, whole) in sorted(doors.items()):
             ua, ub = unit[a], unit[b]
             if ua is None or ub is None or ua != ub:
                 continue                      # the flat's own door, or a door between two flats
@@ -487,12 +489,68 @@ def narrow_doors(building, where=None):
             leaf = door_leaf(kind)
             if width + 1e-6 >= leaf:
                 continue
-            room = by_id[owner]
-            out.append({'code': DOOR_CODE, 'severity': 'advisory', 'room_ref': [template, owner],
-                        'message': (_label(template, room) + 'باب «' + _name(room) + '» من «' + _name(by_id[other])
-                                    + '» عرضه ' + _metres(width) + ' م، والعرض المعتاد لباب ' + DOOR_WORDS[kind] + ' '
-                                    + _metres(leaf) + ' م في معيار الرسم لدى ACS (عرف بناء، لا بند في كود البناء)؛ '
-                                    'وسّعه إليه.' + (where or {}).get(template, ''))})
+            out.append(_narrow(template, by_id[owner], by_id[other], width, whole, kind, where))
+    return out[:64]
+
+
+def _narrow(template, room, other, width, whole, kind, where):
+    """The note of a narrow door into ``room`` from ``other`` (None: from outside): what is
+    wrong, the usual width, and whether to widen it or to move it off the wall's end."""
+    from acs_residential_access import TWIN_SLACK_M
+    door = 'باب «' + _name(room) + '» ' + ('من «' + _name(other) + '»' if other else 'على الخارج')
+    usual = ('العرض المعتاد لباب ' + DOOR_WORDS[kind] + ' ' + _metres(door_leaf(kind)) if kind
+             else 'أضيق باب يمر منه شخص ' + _metres(_narrowest_leaf()))
+    standard = usual + ' م في معيار الرسم لدى ACS (عرف بناء، لا بند في كود البناء)'
+    if whole > width + TWIN_SLACK_M:
+        text = (door + ' عرضه ' + _metres(whole) + ' م، لكن طرف الجدار يقطعه فلا يفتح منه إلا ' + _metres(width)
+                + ' م؛ أزحه حتى يفتح كله على الجدار المشترك. ' + standard + '.')
+    else:
+        text = door + ' عرضه ' + _metres(width) + ' م، و' + standard + '؛ وسّعه إليه.'
+    return {'code': DOOR_CODE, 'severity': 'advisory', 'room_ref': [template, room['id']],
+            'message': _label(template, room) + text + (where or {}).get(template, '')}
+
+
+def _narrowest_leaf():
+    from acs_drafting_standards import DOOR_NOMINAL_LEAF_M
+    return min(row['value'] for row in DOOR_NOMINAL_LEAF_M.values())
+
+
+def narrow_ways(building, told=()):
+    """Advisory notes, in every building, for a door wide enough to pass
+    (acs_residential_access.PASSAGE_MIN_M; under it the room has no way in and is stopped) but
+    narrower than the narrowest leaf of the drafting standard. ``told``: the notes narrow_doors
+    gave a flat's doors. A hatch into a pipe shaft is no way in, however narrow."""
+    import acs_plot_rules as P
+    from acs_residential_access import (CIRCULATION_ROLES, ENTRY_ROLES, OPPOSITE, PASSAGE_MIN_M, as_drawn, edge, one_wall,
+                                        portals, shaft)
+    building, least = as_drawn(building), _narrowest_leaf()
+    seen = {tuple(i['room_ref']) for i in told if i['code'] == DOOR_CODE}
+    where = {t: P._where(indices) for t, indices in P._groups(building)}
+    out = []
+
+    def narrow(width):
+        return PASSAGE_MIN_M - 1e-6 <= width < least - 1e-6
+    for template in _templates(building):
+        rooms = [r for r in P._rooms(building, template) if isinstance(r.get('id'), str) and not shaft(r)]
+        for i, a in enumerate(rooms):
+            for b in rooms[i + 1:]:
+                doorway = _doorway(a, b)
+                if not doorway or not narrow(doorway[0]) or {(template, a['id']), (template, b['id'])} & seen:
+                    continue
+                # The door is the room's it leads into: never the corridor's, else the one of the smaller leaf.
+                owner = min((a, b), key=lambda r: (_role(r) in CIRCULATION_ROLES,
+                                                   door_leaf(DOOR_KINDS[_role(r)]) if _role(r) in DOOR_KINDS else least))
+                out.append(_narrow(template, owner, b if owner is a else a, *doorway, DOOR_KINDS.get(_role(owner)), where))
+        for room in rooms:
+            for side, facing in OPPOSITE.items():
+                line = edge(room, side)[0]
+                for lo, hi in portals(room, side):
+                    if narrow(hi - lo) and not any(
+                            other is not room and one_wall(line, edge(other, facing)[0])
+                            and min(hi, edge(other, facing)[2]) - max(lo, edge(other, facing)[1]) > 1e-4
+                            for other in P._rooms(building, template)):
+                        kind = DOOR_KINDS.get(_role(room)) or ('main_entrance' if _role(room) in ENTRY_ROLES else None)
+                        out.append(_narrow(template, room, None, hi - lo, hi - lo, kind, where))
     return out[:64]
 
 
@@ -507,7 +565,7 @@ def flats_connected(building, where=None):
                  if isinstance(r.get('id'), str) and isinstance(r.get('unit_id'), str) and r['unit_id']]
         for i, a in enumerate(rooms):
             for b in rooms[i + 1:]:
-                if a['unit_id'] == b['unit_id'] or _door_width(a, b) is None:
+                if a['unit_id'] == b['unit_id'] or _doorway(a, b) is None:
                     continue
                 out.append({'code': 'APT_FLATS_CONNECTED', 'severity': 'advisory', 'room_ref': [template, a['id']],
                             'message': (_label(template, a) + 'الباب بين «' + _name(a) + '» و«' + _name(b)

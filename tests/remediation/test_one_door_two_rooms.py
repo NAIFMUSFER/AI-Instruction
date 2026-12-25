@@ -14,6 +14,7 @@ from pathlib import Path
 
 import acs_apartment_quality as Q
 import acs_life_safety as LS
+import acs_plan_integrity as PI
 import acs_plot_rules as P
 import acs_residential_access as A
 import acs_validate as V
@@ -141,14 +142,73 @@ class TwoRecordsOfOneDoor(unittest.TestCase):
 
 
 class ANarrowDoor(unittest.TestCase):
-    def test_half_a_metre_is_a_door_and_a_hand_span_is_none_in_every_building(self):
-        for plan, own, other, edge, at in ((house, 'bed1', 'land', 'W', 2), (flats, 'u_a_bed', 'u_a_hall', 'W', 1.25)):
-            for width, passes in ((0.5, True), (0.3, False)):
-                model = plan()
-                rooms(model, 'upper')[own]['doors'][0]['width'] = width
-                next(d for d in rooms(model, 'upper')[other]['doors'] if (d['edge'], d['offset']) == (edge, at))['width'] = width
+    def narrowed(self, plan, width, by=0):
+        """The review of ``plan`` with one bedroom's door ``width`` wide in both of its records, ``by`` apart."""
+        own, other, at = ('bed1', 'land', 2) if plan is house else ('u_a_bed', 'u_a_hall', 1.25)
+        model = plan()
+        mine = rooms(model, 'upper')[own]['doors'][0]
+        twin = next(d for d in rooms(model, 'upper')[other]['doors'] if (d['edge'], d['offset']) == ('W', at))
+        mine.update(width=width, offset=mine['offset'] + by)
+        twin['width'] = width
+        return own, review(model)
+
+    def test_half_a_metre_is_a_door_in_every_building_and_a_hatch_is_none(self):
+        for plan in (house, flats):
+            for width, by, told in ((0.5, 0, True), (0.6, 0.02, True), (0.9, 0, False)):  # its two records may stand 2 cm apart
                 with self.subTest(plan=plan.__name__, width=width):
-                    self.assertEqual(review(model)['can_approve'], passes)
+                    own, found = self.narrowed(plan, width, by)
+                    self.assertEqual(messages(found), [])
+                    notes = [i for i in found['advisories'] if i['code'] == Q.DOOR_CODE]
+                    self.assertEqual([i['room_ref'] for i in notes], [['upper', own]] * told)
+                    for i in notes:             # what is wrong and the width it takes
+                        for words in ('عرضه %s م' % width, 'غرفة نوم 0.9 م', 'وسّعه'):
+                            self.assertIn(words, i['message'])
+            with self.subTest(plan=plan.__name__, width=0.45):
+                own, found = self.narrowed(plan, 0.45)
+                self.assertFalse(found['can_approve'])
+                told = [i['message'] for i in found['issues'] if (i.get('room_ref') or ['', ''])[1] == own]
+                self.assertTrue(any('عرضه 0.45 م' in text and 'أقل من 0.5 م' in text and 'وسّعه' in text for text in told), found['issues'])
+
+    def test_a_narrow_door_is_told_wherever_it_stands_and_a_shafts_hatch_is_not(self):
+        def told(change, width=0.55):
+            model = house()
+            change(rooms(model, 'ground'), rooms(model, 'upper'), width)
+            return [i['message'] for i in review(model)['advisories'] if i['code'] == Q.DOOR_CODE]
+        street = told(lambda g, u, w: g['hall']['doors'][0].update(width=w))
+        self.assertEqual(len(street), 1)
+        for words in ('المدخل', 'الخارج', 'عرضه 0.55 م', '1 م', 'وسّعه'):
+            self.assertIn(words, street[0])
+
+        def store(g, u, w):             # a room the standard gives no leaf of its own
+            u['bath_u'].update(role='storage', name='المخزن')
+            for r, edge in ((u['bed2'], 'S'), (u['bath_u'], 'N')):
+                next(d for d in r['doors'] if d['edge'] == edge)['width'] = w
+        self.assertTrue([m for m in told(store) if 'المخزن' in m and '0.7 م' in m], told(store))
+        self.assertEqual(told(store, 0.7), [])
+
+        def hatch(g, u, w):
+            store(g, u, w)
+            u['bath_u'].update(role='shaft', name='منور خدمات')
+        self.assertEqual(told(hatch), [])
+
+    def test_a_door_across_a_walls_end_is_to_be_moved_not_widened(self):
+        model = flats()
+        hall, bed = (rooms(model, 'upper')[rid] for rid in ('u_a_hall', 'u_a_bed'))
+        hall['doors'][0].update(offset=2.4)     # 1 m wide: 0.6 m of it on the bedroom, the rest on the living room's wall
+        bed['doors'] = []
+        note, = [i for i in review(model)['advisories'] if i['code'] == Q.DOOR_CODE]
+        self.assertEqual(note['room_ref'], ['upper', 'u_a_bed'])
+        self.assertIn('إلا 0.6 م؛ أزحه', note['message'])
+        self.assertNotIn('وسّعه', note['message'])
+
+    def test_a_slit_in_the_street_wall_is_no_way_in(self):
+        for width, inside in ((0.5, True), (0.45, False)):
+            room = {'id': 'r', 'role': 'office', 'rect': [0, 0, 4, 4], 'walls': ['N', 'S', 'E', 'W'],
+                    'doors': [{'id': 'd', 'edge': 'S', 'offset': 2, 'width': width, 'height': 2.1}]}
+            self.assertEqual(A.ways_in([room]) == {'r'}, inside, width)
+            self.assertEqual(A.opens_outside(room, [room]), inside, width)
+        # The strip a door is told to open onto ends where the outside begins.
+        self.assertEqual(A.PASSAGE_MIN_M, PI.VOID_MIN_WIDTH_M)
 
 
 class AStairsDoorWrittenInTheHall(unittest.TestCase):

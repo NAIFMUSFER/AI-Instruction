@@ -1456,6 +1456,9 @@ class PlanWorkspace:
             advisories = advisories + apartment_notes
             if apartment_applies(model, rev.brief, requirements):
                 ran.append("apartment_quality")
+        if not geometry_issues and not transcription:
+            from acs_apartment_quality import narrow_ways
+            advisories = advisories + narrow_ways(model, apartment_notes)
         # A confirmed step-01 program (acs_brief_reader) is checked floor by
         # floor: rooms, floors drawn alike, target sizes and wet stacks
         # (acs_floor_program). Revisions without one review as before.
