@@ -333,8 +333,11 @@ def _open_pieces(rc, above):
              for o in above if _overlaps(rc, o)]
     if not cover:
         return [rc]
-    xs = sorted({round(v, 6) for v in [x0, x1] + [v for c in cover for v in (c[0], c[2])]})
-    zs = sorted({round(v, 6) for v in [z0, z1] + [v for c in cover for v in (c[1], c[3])]})
+    # The cuts stand on the storey's own lines to the nanometre: rounded to 6 decimals, a roof
+    # beside a room of 9.245333 m ran 0.0000005 m over it, and the review refused the whole
+    # building for rooms standing on each other (acs_plan_review.EPS is 0.0000001 m).
+    xs = sorted({round(v, 9) for v in [x0, x1] + [v for c in cover for v in (c[0], c[2])]})
+    zs = sorted({round(v, 9) for v in [z0, z1] + [v for c in cover for v in (c[1], c[3])]})
 
     def covered(x, z):
         return any(c[0] < x < c[2] and c[1] < z < c[3] for c in cover)
@@ -360,7 +363,7 @@ def _open_pieces(rc, above):
                     strips.append([start, i, j, j + 1])
         kept, lost = [], 0.0
         for a, b, c, d in strips:
-            u, v, w, h = us[a], vs[c], round(us[b] - us[a], 6), round(vs[d] - vs[c], 6)
+            u, v, w, h = us[a], vs[c], round(us[b] - us[a], 9), round(vs[d] - vs[c], 9)
             if min(w, h) < ROOF_PIECE_M - _EPS:
                 lost += w * h
             else:

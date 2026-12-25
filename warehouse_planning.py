@@ -466,12 +466,11 @@ def layout_docks(building, requirements, intents, brief=None):
             slots.append((key, min(MAX_DOCKS_PER_GROUP, _capacity(run[1] - run[0])), 2))
     caps = {k: c for k, c, _ in slots}
     counts = {k: min(n, caps.get(k, 0)) for k, n in wanted.items()}
-    planned = sum(wanted.values())
-    if target is not None and (planned != target if exact else planned < target):
+    planned, have = sum(wanted.values()), sum(counts.values())
+    if target is not None and (have != target if exact else have < target):
         # The planner's counts are already held to each face's capacity: a count over
         # the target can fall short of it once clamped (8 asked on an 8 m face holds
         # 2), and the rest is then placed on the frontage left, never squeezed in.
-        have = sum(counts.values())
         if not wanted:
             counts = _allocate(target, slots)
         elif have < target:
@@ -704,10 +703,10 @@ def _on_land(rooms, axis, box, half, size):
     return low, high
 
 
-def _placed(building, every, faces, setbacks, margins, site):
+def _placed(building, every, faces, setbacks, margins, site, truck):
     """Where the building stands on its land: {'moves': [(room, [x, z])], 'shift', 'court_short',
     'kept'}. One shift for the warehouse with all its storeys (place_for_truck_court); ``faces``:
-    [(room, edge, metres of land kept before it)]. The ``small`` buildings beside it move only to
+    [(room, edge, metres of land kept before it)], ``truck`` of them for one truck. The ``small`` buildings beside it move only to
     stand on the land, between the stated setbacks and clear of it."""
     from acs_plot_rules import wall_half
     half, main = wall_half(building), _main(building)
@@ -718,18 +717,28 @@ def _placed(building, every, faces, setbacks, margins, site):
     for axis, (lo_edge, hi_edge, size) in enumerate(sides):
         lo_faces = [_rect(r)[axis] - deep for r, e, deep in faces if e == lo_edge]
         hi_faces = [_rect(r)[axis] + _rect(r)[axis + 2] + deep for r, e, deep in faces if e == hi_edge]
+        lo_trucks = [(_rect(r)[axis], min(deep, truck)) for r, e, deep in faces if e == lo_edge]
+        hi_trucks = [(_rect(r)[axis] + _rect(r)[axis + 2], min(deep, truck)) for r, e, deep in faces if e == hi_edge]
         low, high = _on_land(moving, axis, box, half, size)
         if low > high + 1e-9:
             short, kept = True, False            # larger than the land: left as it is
             continue
         # The stated setbacks, to the walls' outer faces as the review measures them; and what
         # the planner left for a setback nobody read, where the building still has room for it.
-        for line in ({**margins, **setbacks}, setbacks) if box else ():
+        fronts = {e for _, e, _ in faces}
+        left = {e: v for e, v in margins.items() if e not in fronts and v >= 0.05}
+        least = dict.fromkeys(left, min(left.values(), default=0.0))
+        room_for = []
+        for line in ({**left, **setbacks}, {**least, **setbacks}, setbacks) if box else ():
             a = max(low, line[lo_edge] + half - box[axis]) if lo_edge in line else low
             b = min(high, size - line[hi_edge] - half - box[axis + 2]) if hi_edge in line else high
             if a <= b + 1e-6:
-                low, high = min(a, b), max(a, b)
-                break
+                a, b = min(a, b), max(a, b)
+                # One truck's length before every dock wall comes before a setback nobody read.
+                stands = max([a] + [deep - at for at, deep in lo_trucks]) <= min([b] + [size - at - deep for at, deep in hi_trucks]) + 1e-6
+                room_for.append((not stands, len(room_for), a, b))
+        if room_for:
+            low, high = min(room_for)[2:]
         else:
             kept = kept and not (box and (lo_edge in setbacks or hi_edge in setbacks))
         want_low = -min(lo_faces) if lo_faces else -math.inf
@@ -790,7 +799,7 @@ def place_for_truck_court(building, requirements, setbacks=None, court=TRUCK_COU
              if isinstance(d, dict) and d.get('edge') in EDGES]
     faces = [(room, edge, court) for room, edge in docks]
     faces += [(room, door['edge'], min(court, ARTICULATED_TRUCK_M)) for room, door in outside_vehicle_doors(rooms)]
-    way = _placed(out, every, faces, setbacks, margins or {}, site)
+    way = _placed(out, every, faces, setbacks, margins or {}, site, (court - COURT_MARGIN_M) / 2.0)
     shift, short = way['shift'], way['court_short']
     alone = [r for r, by in way['moves'] if by is not shift and any(by)]
     if not any(shift) and not alone and not resized:

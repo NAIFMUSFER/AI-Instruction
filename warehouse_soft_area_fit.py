@@ -279,12 +279,13 @@ def _held(rooms):
     return [r for _, r, _ in rooms if _role(r) in WP._CORE_ROLES or WP._is_wc(r) or WP._OUTSIDE_FIRST.search(WP._words(r))]
 
 
-def fit_soft_area(building, requirements, target, rows=(), keep=()):
+def fit_soft_area(building, requirements, target, rows=(), keep=(), widen=True):
     """``building`` with its rooms' total at ``target`` m2 (as drawn when None), every confirmed
     role minimum met, and the stretches of ``rows`` [(axis, lo, hi, least, most, ...)], named by
     the planner's own lines, within their lengths; None when no plan close to the drawn one
     holds them all, ``building`` itself when it holds them already. ``keep``: (template, room id)
-    of rooms that stand apart and stay as they are."""
+    of rooms that stand apart and stay as they are. ``widen``: a corridor beside a stair that has
+    to be longer may be widened with it, where no other room can take the length."""
     target = float(target) if _num(target) and target > 0 else None
     every = _weighted_rooms(building)
     if not every: return building
@@ -340,7 +341,7 @@ def fit_soft_area(building, requirements, target, rows=(), keep=()):
         grid.rule(grid.length(axis, lo, hi), WP.SLOT_M, 1)
 
     rules, size = grid.rules, None
-    for wide in (False, True) if longer else (False,):
+    for wide in (False, True) if longer and widen else (False,):
         # Beside a stair that has to be longer, a room grows by as much; a corridor stays as
         # wide as it was drawn where another room can take it.
         grid.rules = list(rules)
@@ -400,38 +401,63 @@ def _passages(rooms):
     return out
 
 
-def _spans(docked, setbacks, court, short, share, wall=0):
+def _dock_walls(docked):
+    """[(room, edge, doors)] of the main building's dock walls, the longest first."""
+    main, rooms = WP._main(docked), WP._rooms(docked, WP.ground_template(docked))
+    walls = [(r, d['edge'], d['count']) for r in main if any(r is g for g in rooms) for d in r.get('docks') or []
+             if isinstance(d, dict) and d.get('edge') in WP.EDGES and type(d.get('count')) is int]
+    return sorted(walls, key=lambda w: (w[0]['rect'][2 if w[1] in 'NS' else 3], w[1]), reverse=True)
+
+
+def _shares(walls, intents, short):
+    """How many of the ``short`` doors each dock wall is asked for, one list per way: the walls the
+    planner meant them for, what is left on one wall, each in its turn (the longest may stand on
+    the line of a washroom behind it, which stays as it is); then none."""
+    if not short or not walls:
+        return [(0,) * len(walls)]
+    meant = Counter()
+    for i in intents:
+        if type(i.get('count')) is int:
+            meant[(i.get('room'), i.get('edge'))] += i['count']
+    own, ways = [], []
+    for room, edge, count in walls:
+        own.append(min(short - sum(own), max(0, meant[(room.get('id'), edge)] - count)))
+    for given in (own, [0] * len(walls)):
+        ways += [tuple(n + (short - sum(given) if k == j else 0) for j, n in enumerate(given)) for k in range(len(walls))]
+    return list(dict.fromkeys(ways))
+
+
+def _spans(docked, setbacks, court, more, share, still=True):
     """[(axis, lo, hi, least, most, what)] the building has to hold, by the planner's own lines:
-    'dock', the wall a zone's dock doors need at their least spacing (``short`` doors more on one
-    dock wall: the longest, or the ``wall``-th after it), and 'land', the length between the
+    'dock', the wall a zone's dock doors need at their least spacing (``more`` doors on each of
+    _dock_walls), and 'land', the length between the
     stated setbacks, and behind a truck court ``court`` deep before every dock wall. ``share``:
-    how much of the land the planner left free round the building stays free."""
+    how much of the land the planner left free round the building stays free. ``still``: a
+    building drawn to the edge of its land by its lines may stay there when it keeps its size;
+    otherwise the outer faces of its walls stand on the land."""
     from acs_plot_rules import wall_half
     site, main = WP._site(docked), WP._main(docked)
     box = WP.footprint_of(docked, main)
     if site is None or box is None:
         return []
     out, half = [], wall_half(docked)
-    rooms = WP._rooms(docked, WP.ground_template(docked))
-    walls = [(r, d['edge'], d['count']) for r in main if any(r is g for g in rooms) for d in r.get('docks') or []
-             if isinstance(d, dict) and d.get('edge') in WP.EDGES and type(d.get('count')) is int]
-    walls.sort(key=lambda w: (w[0]['rect'][2 if w[1] in 'NS' else 3], w[1]), reverse=True)
+    rooms, walls = WP._rooms(docked, WP.ground_template(docked)), _dock_walls(docked)
     for k, (room, edge, count) in enumerate(walls):
         axis = 0 if edge in 'NS' else 1
         run = WP._longest_run(room, rooms, edge)
         if run:
             out.append((axis, room['rect'][axis] + run[0], room['rect'][axis] + run[1],
-                        (count + (short if k == wall else 0)) * WP.DOCK_PITCH_MIN + 1e-6, None, 'dock'))
+                        (count + more[k]) * WP.DOCK_PITCH_MIN + 1e-6, None, 'dock'))
     faces = [(r, edge, court) for r, edge, _ in walls]
     faces += [(r, d['edge'], min(court, WP.ARTICULATED_TRUCK_M)) for r, d in WP.outside_vehicle_doors(rooms)
               if any(r is m for m in main)]
     for axis, (low_edge, high_edge, size) in enumerate((('W', 'E', site['w']), ('N', 'S', site['d']))):
         first, last = box[axis], box[axis + 2]
-        # A building drawn to the edge of its land by its lines may stay there; past it, never.
-        free = [setbacks[e] + half if e in setbacks else max(0.0, min(half, at))
-                for e, at in ((low_edge, first), (high_edge, size - last))]
-        lows = [(first, free[0])] + [(r['rect'][axis], deep) for r, e, deep in faces if e == low_edge and deep]
-        highs = [(last, free[1])] + [(r['rect'][axis] + r['rect'][axis + 2], deep) for r, e, deep in faces if e == high_edge and deep]
+        lows, highs = [], []
+        for edge, line, at, of in ((low_edge, first, first, lows), (high_edge, last, size - last, highs)):
+            of.append((line, setbacks[edge] + half if edge in setbacks else max(0.0, min(half, at)) if still else half))
+            of += [(r['rect'][axis] + (r['rect'][axis + 2] if of is highs else 0.0), deep)
+                   for r, e, deep in faces if e == edge and deep]
         for lo, before in lows:
             for hi, after in highs:
                 most = size - before - after
@@ -480,10 +506,10 @@ def fit_to_land(building, requirements, target, intents=(), setbacks=None, court
     short = max(0, asked - WP.dock_doors(docked)) if asked and WP.ground_template(building) else 0
     stairs = _stairs(building, building)
 
-    def fits(total, rows):
+    def fits(total, rows, widen=True):
         some, out = list(stairs), None
         for _ in range(3):
-            out = fit_soft_area(building, requirements, total, rows + some, keep)
+            out = fit_soft_area(building, requirements, total, rows + some, keep, widen)
             more = _stairs(out, building) if out is not None else []
             if not more:
                 break
@@ -519,27 +545,61 @@ def fit_to_land(building, requirements, target, intents=(), setbacks=None, court
     # What the brief states (its area, its docks) comes first, and takes of the land left free
     # round the building no more than it needs. The planner's own area is its proposal: kept
     # inside its own outline, or made smaller where a truck's length or a stated setback asks
-    # for the land. The doors still short go to one dock wall, each in its turn: the longest may
-    # stand on the line of a washroom behind it, which stays as it is.
-    walls = len({(r.get('id'), d['edge']) for r in WP._rooms(docked, WP.ground_template(docked)) for d in r.get('docks') or []})
-    places, tries = ([[(short, k) for k in range(walls)]] if short else []) + [[(0, 0)]], []
+    # for the land.
+    walls = _dock_walls(docked)
+    places = ([_shares(walls, intents, short)] if short else []) + [_shares(walls, intents, 0)[:1]]
+    # What the planner left for a setback nobody read is held as if it were stated while the
+    # rest finds its place; then the least of it all round; and only then built on.
+    court_sides = {d.get('edge') for r in WP._rooms(docked, WP.ground_template(docked)) for d in r.get('docks') or []}
+    left = {e: v for e, v in (margins or {}).items() if e not in court_sides and v >= 0.05}
+    least = min(left.values(), default=0.0)
+    holds = [dict(left, **setbacks), dict({e: least for e in left}, **setbacks), setbacks]
+    holds = [(h, w) for w in ((False, True) if stairs else (False,)) for k, h in enumerate(holds) if h not in holds[:k]]
+    kept, stacked = [], WP.overlaid(building)
+    still = not stairs and (target is None or abs(target - before) <= 0.005 * before)
+
+    def first(tries, holds=holds):
+        """The first plan of ``tries`` that holds, whose buildings do not stand on each other."""
+        for held, widen in holds:
+            for total, depth, share, more in dict.fromkeys(tries):
+                fitted = fits(total, _spans(docked, held, depth, more, share, still and not any(more)), widen)
+                if fitted is None:
+                    continue
+                placed = WP.place_for_truck_court(WP.layout_docks(fitted, requirements, intents, brief)[0],
+                                                  requirements, setbacks, court or None, held)[0]
+                if WP.overlaid(placed) <= stacked:
+                    return fitted
+                kept.append(fitted)
+        return None
+
     for some in places:
-        for share in (1.0, 0.5, 0.0) if target or some[0][0] else (1.0,):
+        tries = []
+        for share in (1.0, 0.5, 0.0) if target or any(some[0]) else (1.0,):
             for more in some:
                 tries += [(target or before, depth, share, more) for depth in courts or (0,)]
                 tries += [] if target else [(None, depth, share, more) for depth in courts[-1:]]
-    tries += [(target, 0, 0.0 if target else 1.0, more) for some in places for more in some]
-    kept, stacked = None, WP.overlaid(building)
-    for total, depth, share, more in dict.fromkeys(tries):
-        fitted = fits(total, _spans(docked, setbacks, depth, more[0], share, more[1]))
-        if fitted is None:
-            continue
-        placed = WP.place_for_truck_court(WP.layout_docks(fitted, requirements, intents, brief)[0],
-                                          requirements, setbacks, court or None, margins)[0]
-        if WP.overlaid(placed) <= stacked:
+        fitted = first(tries)
+        if fitted is None and target and courts:
+            # The land holds not both the stated area and a truck before its dock: the building
+            # is smaller, as little as it takes, and the customer is told (``why``).
+            low, high = 0.0, 1.0
+            for part in (0.95, 0.9, 0.8, 0.65, 0.5):
+                fitted = first([(target * part, courts[-1], 0.0, more) for more in some], holds[-1:])
+                if fitted is not None:
+                    low = part
+                    break
+                high = part
+            for _ in range(5) if fitted is not None else ():
+                part = (low + high) / 2
+                more_of = first([(target * part, courts[-1], 0.0, more) for more in some], holds[-1:])
+                low, high, fitted = (part, high, more_of) if more_of is not None else (low, part, fitted)
+        if fitted is not None:
             return fitted, why(fitted)
-        kept = kept or fitted
+    fitted = first([(target, 0, 0.0 if target else 1.0, more) for some in places for more in some])
+    if fitted is not None:
+        return fitted, why(fitted)
+    kept = kept[0] if kept else None
     if kept is None:                             # the land cannot hold it all: the area alone
-        land = [row for row in _spans(docked, {}, 0, 0, 0.0) if row[5] == 'land']
+        land = [row for row in _spans(docked, {}, 0, (0,) * len(walls), 0.0) if row[5] == 'land']
         kept = fits(target, land) or fit_soft_area(building, requirements, target, land, keep) or fits(None, land) or building
     return kept, why(kept)
