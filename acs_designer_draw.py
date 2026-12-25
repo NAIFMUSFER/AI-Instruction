@@ -80,7 +80,7 @@ EXIT_NAME = re.compile(r"طوارئ|طوارىء|emergency|fire\s*exit|escape", 
 EXIT_KINDS = ("exit", "emergency_exit", "fire_exit")
 PLAN_NORTH_DEG = {"up": 0, "right": 90, "down": 180, "left": 270}
 MAIN_ROLES = ("majlis", "living", "family", "hall", "salon", "reception", "lobby", "dining", "open_office",
-              "prayer_hall", "classroom", "waiting", "showroom", "sales", "storage", "warehouse", "kitchen",
+              "prayer", "meeting", "classroom", "waiting", "showroom", "sales", "storage", "warehouse", "kitchen",
               "office", "bedroom", "entrance", "corridor")
 WET_ROLES = ("bath", "wc", "toilet", "wash", "laundry", "ablution", "shower", "kitchen", "pantry")
 WALK_ROLES = ("corridor", "hall", "lobby", "entrance", "passage", "stair", "elevator", "lift", "circulation")

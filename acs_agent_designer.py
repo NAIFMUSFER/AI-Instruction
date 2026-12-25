@@ -2593,9 +2593,10 @@ def _dock_label(dock):
 # doors and is not an open zone; open zones (a storage floor with its racks,
 # staging, docks, circulation) and rooms open to the air (the truck court) stay
 # open. The default itself is unchanged.
+# Every word of a prayer room, a meeting room and a toilet is acs_geometry_contract.SAME_ROOM's.
+ENCLOSED_ROOMS = ("prayer_room", "meeting_room", "toilet")
 ENCLOSED_ROLE_WORDS = frozenset({
-    "toilet", "toilets", "wc", "bathroom", "bath", "restroom", "washroom", "lavatory", "ablution", "shower",
-    "prayer", "musalla", "mosque", "office", "admin", "administration", "meeting", "conference", "boardroom",
+    "toilets", "bathroom", "bath", "ablution", "shower", "mosque", "office", "admin", "administration",
     "manager", "director", "lobby", "reception", "entrance", "entry", "foyer", "vestibule", "waiting",
     "plant", "electrical", "electric", "mechanical", "pump", "generator", "transformer", "switchgear",
     "substation", "server", "it", "ups", "telecom", "hvac", "boiler", "compressor", "cold", "freezer",
@@ -2619,11 +2620,12 @@ ENCLOSED_NAMES_LISTED = 6
 
 def _enclosed_use(room):
     """True for a warehouse room that is an enclosed use, not an open zone."""
-    from acs_geometry_contract import open_air, role_words
+    from acs_geometry_contract import every_word, open_air, role_words
     if open_air(room):
         return False
     _, words = role_words(room)
-    if words & ENCLOSED_ROLE_WORDS:
+    same = {word for name in every_word(ENCLOSED_ROOMS) for word in name.split("_")} - OPEN_ZONE_WORDS - {"room"}
+    if words & (ENCLOSED_ROLE_WORDS | same):
         return True
     if words & OPEN_ZONE_WORDS:
         return False

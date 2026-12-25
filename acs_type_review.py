@@ -204,6 +204,12 @@ def _item(code, pack, severity, message, room_ref=None):
     return out
 
 
+def _same_finding(f):
+    """What a pack's finding is about, whatever its figures: its code, storey and room."""
+    ref = f.get("room_ref")
+    return (f.get("code"), f.get("template"), f.get("storey"), tuple(ref) if isinstance(ref, (list, tuple)) else None)
+
+
 def _pack_findings(pack, model, brief, city):
     import acs_typology_common as C
     if pack == "healthcare":
@@ -224,6 +230,17 @@ def _pack_findings(pack, model, brief, city):
             options.update(_school_counts(brief))
         with C.measured_clear(model):
             blocking, advisory = module.check(model, options)
+        blocking = [dict(f) for f in blocking]
+        if any(f.get("severity") == "error" for f in blocking):
+            # Audit of 25 Dec 2026: the packs read every word a room goes by. What stops a plan
+            # only since its «meeting» is counted as a meeting room is told, not blocked: plans
+            # already held keep their approval. Measured apart: a pack's renamed rooms keep
+            # their clear sizes by identity.
+            with C.measured_clear(model), C.own_words():
+                before = {_same_finding(f) for f in module.check(model, options)[0]}
+            for f in blocking:
+                if f.get("severity") == "error" and _same_finding(f) not in before:
+                    f["severity"] = "advisory"
     out = [_item(f.get("code"), pack, f.get("severity") or "advisory", f.get("message"), f.get("room_ref"))
            for f in list(blocking) + list(advisory) if isinstance(f, dict)]
     for item in out:

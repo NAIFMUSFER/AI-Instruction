@@ -114,6 +114,8 @@ ROOM_TABLE = {
                  'source': ('SA_SCHOOL_PRACTICE',), 'severity': 'error', 'basis': 'practice'},
 }
 ROLES = tuple(ROOM_TABLE)
+# The words this pack knows a room by; a plan that says another of a room's words is read under them (C.read_roles).
+KNOWN_ROLES = frozenset(ROOM_TABLE) | frozenset(LOADS)
 TEACHING_ROLES = ('classroom', 'science_lab', 'computer_lab')
 
 
@@ -241,6 +243,7 @@ def check(building, options=None):
     options = options or {}
     gender = options.get('gender')
     size, wanted = _students(options)
+    building = C.read_roles(building, KNOWN_ROLES)
     table = dict(ROOM_TABLE)
     table['classroom'] = dict(ROOM_TABLE['classroom'], min_area_m2=round(size * CLASSROOM_M2, 2))
     out = []

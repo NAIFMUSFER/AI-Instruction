@@ -58,6 +58,15 @@ STAIR_ROLES = ("stairs", "stair")
 NOT_OCCUPIED = ("stairs", "stair", "elevator", "lift", "shaft", "roof_deck", "void", "duct")
 CROWD_ROLES = ("showroom", "shop", "retail", "hall", "assembly", "majlis_hall", "waiting", "prayer",
                "mosque", "classroom", "restaurant", "cafe", "auditorium", "multipurpose")
+
+
+def gathers(role):
+    """A room people gather in (CROWD_ROLES, within the role's words). «workshop» holds
+    «shop» and is a place of work, not a shop (audit of 25 Dec 2026)."""
+    role = str(role or "").lower().replace("workshop", "")
+    return any(word in role for word in CROWD_ROLES)
+
+
 # Whole words of the building type (review 2026-12-01 #4): «warehouse» contains
 # «house», so a warehouse was checked against the dwelling stair limits.
 RESIDENTIAL = frozenset({"residential", "residence", "residences", "villa", "villas", "apartment", "apartments",
@@ -113,8 +122,9 @@ RULES = {
         "source": "IBC 2015 Table 1017.2 (S-1, sprinklered: 250 ft) and 1017.2.2 (400 ft)",
         "cited": True, "verified": False},
     "WAREHOUSE_EXITS_SHORT": {
-        "value": "people at 46.5 m2 gross in storage and 9.3 m2 in offices; one exit up to 49 people, two up "
-                 "to 500, three up to 1000, four above",
+        "value": "people at 46.5 m2 gross in storage and 9.3 m2 in offices and production halls; one exit up to "
+                 "49 people, two up to 500, three up to 1000, four above. A shortage found only by counting "
+                 "production halls (their figure is still to be confirmed) or rooms read under another word is told",
         "source": "IBC 2015 Table 1004.1.2 and Table 1006.3.1 (Table 1006.3.2(2) may allow fewer people on "
                   "one exit for storage: for the engineer, D1-21)",
         "cited": True, "verified": False},
@@ -400,7 +410,7 @@ def check(building, sprinklered=True):
             roles = {r.get("id"): str(r.get("role") or "") for r in rooms}
             for room in occupied:
                 role = str(room.get("role") or "")
-                if not any(k in role for k in CROWD_ROLES):
+                if not gathers(role):
                     continue
                 people = _rect(room)[2] * _rect(room)[3] / 2.79
                 out = _exit_doors(room, roles, rooms)

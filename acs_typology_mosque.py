@@ -132,6 +132,8 @@ ROOM_TABLE = {
                'source': ('IBC2015_1011.2', 'ACS_STAIRS'), 'severity': 'error', 'basis': 'code'},
 }
 ROLES = tuple(ROOM_TABLE)
+# The words this pack knows a room by; a plan that says another of a room's words is read under them (C.read_roles).
+KNOWN_ROLES = frozenset(ROOM_TABLE) | frozenset(LOADS)
 EGRESS = {'travel_m': (200 * C.FT, 250 * C.FT), 'single_exit': {0: 49, 1: 0, 2: 0},
           'corridor_m': lambda load: 1.118 if load >= 50 else 0.914,
           'ground_exit_roles': C.ENTRANCE_ROLES | {'prayer_hall', 'women_prayer_hall', 'shoe_area'}}
@@ -351,6 +353,7 @@ def check(building, options=None):
     'residential'|'commercial', 'minaret': bool, qibla inputs as in
     program_text, 'sprinklered': bool|None}."""
     options = options or {}
+    building = C.read_roles(building, KNOWN_ROLES)
     storeys = C.storeys(building)
     every = [(t, i, r) for t, i, _ in storeys for r in C.rooms_of(building, t)]
     required = {'prayer_hall': 1, 'mihrab': 1, 'imam_room': 1, 'wudu_male': 1, 'toilet_male': 1, 'entrance': 1}
