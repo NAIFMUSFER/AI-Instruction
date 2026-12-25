@@ -1672,6 +1672,7 @@ jobs:
           bash tools/ci_run.sh --log logs/plan-contracts.log --label "plan contracts" --runner python3 \
             tests/remediation/test_apartment_quality.py \
             tests/remediation/test_async_generation_jobs.py \
+            tests/remediation/test_basement_gate.py \
             tests/remediation/test_floor_program.py \
             tests/remediation/test_generated_files_gate.py \
             tests/remediation/test_guest_quicklook.py \
