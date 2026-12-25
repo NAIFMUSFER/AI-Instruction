@@ -88,14 +88,33 @@ class Delivery(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.api.sent, [])
         self.paid.assert_not_called()
 
-    async def test_unknown_provider_outcome_is_never_refunded_as_a_launch_failure(self):
+    async def test_an_unknown_outcome_keeps_the_money_and_not_the_members_design(self):
+        """The service may have charged us: the hold stays whole. The member received nothing."""
         self.paid.side_effect = OA.Interrupted()
         self.assertEqual((await self.design())[0], 202)
         await asyncio.wait_for(self.ended.wait(), 3)
         row = self.table.rows[fixture.JOB]
         self.assertEqual(row["error_code"], "PROVIDER_OUTCOME_UNKNOWN")
-        self.assertTrue(OD.DW.counts_as_design(row))
-        self.assertEqual(OD.DW.designs_counted(self.table, fixture.ACTOR), 1)
+        self.assertFalse(OD.DW.counts_as_design(row))
+        self.assertEqual(OD.DW.designs_counted(self.table, fixture.ACTOR), 0)
+        hold = H.SPEND.MEMORY.rows[H.SPEND.hold_key("job", fixture.JOB)]
+        self.assertEqual((hold["state"], hold["spent"]), ("SETTLED", hold["held"]))
+
+    async def test_three_unreadable_replies_use_no_design_and_a_fourth_is_refused_before_anything(self):
+        self.paid.return_value = OA.Result("ليس ملف مبنى", 125, 82, "end_turn")
+        with patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*", "ACS_DESIGNER_PER_ACCOUNT": "2"}):
+            for n in range(1, 4):
+                self.ended.clear()
+                status, response = await self.design(job_id="%08d-7777-4777-8777-777777777777" % n)
+                self.assertEqual(status, 202, response)
+                await asyncio.wait_for(self.ended.wait(), 3)
+            self.assertEqual({r["error_code"] for r in self.table.rows.values()}, {"DESIGNER_OUTPUT_INVALID"})
+            self.assertEqual(OD.DW.designs_counted(self.table, fixture.ACTOR), 0)
+            before = len(self.table.rows), len(self.limiter.calls), len(H.SPEND.MEMORY.rows), self.paid.call_count
+            status, response = await self.design(job_id="00000004-7777-4777-8777-777777777777")
+        self.assertEqual((status, response["error"]["code"]), (409, "DESIGNER_TRIES_A_DAY"))
+        self.assertIn("ولم يُحتسب عليك", response["error"]["message"])
+        self.assertEqual((len(self.table.rows), len(self.limiter.calls), len(H.SPEND.MEMORY.rows), self.paid.call_count), before)
 
     async def test_local_worker_renews_an_expiring_session_before_spend_but_reattaches_without_it(self):
         payload = dict(action="design", brief="فيلا على أرض ٢٠ في ٢٥", confirmed=True,
@@ -136,8 +155,9 @@ class Delivery(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((len(self.table.rows), len(H.SPEND.MEMORY.rows), self.limiter.calls), (1, 1, ["gen"]))
 
     def test_failed_starts_cannot_hide_counted_trial_designs_after_the_first_page(self):
-        stopped = [{"id": str(uuid.UUID(int=i)), "error_code": "DESIGNER_START_FAILED"} for i in range(1, 51)]
-        counted = [{"id": str(uuid.UUID(int=i)), "error_code": None} for i in (51, 52)]
+        stopped = [{"id": str(uuid.UUID(int=i)), "state": "FAILED", "session_id": "oai_1",
+                    "error_code": "DESIGNER_START_FAILED"} for i in range(1, 51)]
+        counted = [{"id": str(uuid.UUID(int=i)), "state": "SUCCEEDED", "session_id": "oai_1"} for i in (51, 52)]
         with patch.object(self.table, "_request", side_effect=[stopped, counted]) as read:
             self.assertEqual(OD.DW.designs_counted(self.table, fixture.ACTOR), 2)
         self.assertIn("order=id.asc", read.call_args_list[0].args[1])
@@ -210,19 +230,37 @@ class Delivery(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.table.rows[fixture.JOB]["state"], "SUCCEEDED")
         self.assertEqual(self.paid.call_count, 1)
 
-    async def test_expired_deploy_deadline_does_not_cancel_or_replay_the_worker(self):
+    async def test_a_design_the_deploy_outlasts_ends_at_once_with_its_true_reason(self):
+        """Audit 25 Dec 2026: nothing marked it, so the member read half an hour later of an
+        unknown end, with one of his two designs used and his project closed until then."""
         response = Block(lambda *a: self.reply)
         self.paid.side_effect = response
         self.assertEqual((await self.design())[0], 202)
         await asyncio.wait_for(response.entered.wait(), 2)
+        row = self.table.rows[fixture.JOB]
         try:
-            self.assertEqual(await H.release_on_shutdown(self.middleware.tasks, grace=0.01), 0)
-            self.assertTrue(OD.running(fixture.JOB))
+            self.assertEqual(await H.release_on_shutdown(self.middleware.tasks, grace=0.01), 1)
+            self.assertEqual((row["state"], row["error_code"]), ("FAILED", "SERVER_RESTART"))
+            self.assertFalse(OD.DW.counts_as_design(row))
+            self.assertEqual(OD.DW.designs_counted(self.table, fixture.ACTOR), 0)
+            hold = H.SPEND.MEMORY.rows[H.SPEND.hold_key("job", fixture.JOB)]
+            self.assertEqual((hold["state"], hold["spent"]), ("SETTLED", hold["held"]),
+                             "the service may have charged for it: our money, kept whole")
         finally:
             response.release.set()
             await asyncio.wait_for(self.ended.wait(), 2)
-        self.assertEqual(self.table.rows[fixture.JOB]["state"], "SUCCEEDED")
+        self.assertEqual((row["state"], row["error_code"], self.admitted), ("FAILED", "SERVER_RESTART", []),
+                         "a reply that comes after the end changes nothing")
         self.assertEqual(self.paid.call_count, 1)
+        words = H._job_view(row)["job"]["error_message"]
+        for part in ("أُعيد تشغيله", "من جهتنا", "لم يُحتسب عليك", "وصفك محفوظ"):
+            self.assertIn(part, words)
+        H.reset_drain()                                     # the next server
+        self.paid.side_effect = None
+        self.ended.clear()
+        status, _ = await self.design(job_id="77777777-7777-4777-8777-777777777777")
+        self.assertEqual(status, 202, "the project is free for the same request")
+        await asyncio.wait_for(self.ended.wait(), 3)
 
     async def test_lost_append_reply_uses_only_the_matching_saved_revision(self):
         with patch.object(OD.DW, "admit", side_effect=H.PlanError("STORE_UNAVAILABLE", "lost reply")), \

@@ -599,29 +599,9 @@ class Design(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.api.sent, [], "the paid request is not made again elsewhere")
         alert.assert_called_once_with(OD.DW.REPLY_CUT)
         self.assertFalse(OD.DW.counts_as_design(row))
-        self.assertIn(OD.DW.REPLY_CUT, OD.DW.trial_admission()["skip_errors"])
         words = OD.DW.failure_message(OD.DW.REPLY_CUT)
         self.assertIn("حد من جهتنا", words)
         self.assertIn("لم يُحتسب عليك", words)
-
-    def test_a_building_that_never_fits_is_stopped_after_three_paid_tries(self):
-        store = Mock()
-        store._request.return_value = [{"id": "a"}, {"id": "b"}, {"id": "c"}]
-        self.assertEqual(OD.DW.replies_cut(store, fixture.ACTOR), 3)
-        path = store._request.call_args.args[1]
-        for part in ("created_by=eq." + fixture.ACTOR, "error_code=eq.DESIGNER_REPLY_CUT", "created_at=gte."):
-            self.assertIn(part, path)
-        row = {"id": fixture.JOB, "project_id": fixture.PROJECT, "created_by": fixture.ACTOR,
-               "resume_command": {"brief": "عمارة"}, "checkpoint": {}}
-        release = Mock()
-        with patch.object(OD.DW, "design_trial_exempt", return_value=False), \
-                patch.object(OD.DW, "designs_counted", return_value=0), \
-                patch.object(OD.DW, "per_account_limit", return_value=2), patch.object(OA, "respond") as paid:
-            with self.assertRaises(OD.PlanError) as refused:
-                OD.start(store, row, None, release_worker=release)
-        self.assertEqual(refused.exception.code, OD.DW.TOO_LARGE)
-        paid.assert_not_called()
-        release.assert_called_once()
 
     async def test_design_admitted_even_if_plotter_unavailable(self):
         body = json.dumps({"program": {}, "building": json.loads(fixture.VILLA), "report": "مقترح"})

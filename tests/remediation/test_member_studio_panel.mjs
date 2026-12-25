@@ -13,7 +13,7 @@ assert.deepEqual(SECTIONS,[['review','المراجعة'],['versions','النسخ
 // its written edit (with its cost confirmation), its downloads; the versions and the photo are the panel's.
 assert.deepEqual(Object.keys(ADOPT),['status','review','approve','edit','files']);
 const ids=Object.values(ADOPT).flat().map(([key])=>key);
-for(const id of ['cwStatus','cwIssues','cwApproveTitle','cwChatForm','cwJobProgress','cwLastFailure','cwExportLevelPick','.cw-downloads','cwReceiptDownload'])
+for(const id of ['cwStatus','cwIssues','cwApproveTitle','cwChatForm','cwJobProgress','cwLastFailure','cwChoice','cwGeneratedVersions','cwExportLevelPick','.cw-downloads','cwReceiptDownload'])
   assert.ok(ids.includes(id),id+' moves into the panel');
 assert.equal(new Set(ids).size,ids.length,'each part moves once');
 // The approval moves as its whole card: the note that says what blocks it, the box and the button.

@@ -1147,9 +1147,9 @@ class AskedForOnOneDesign(unittest.TestCase):
         def start(*args, **kwargs):
             seen.update(kwargs)
             return dict({"session_id": "sesn_x0000000000"}, **({"draw_kit": True} if kwargs.get("draw_kit") else {}))
-        with patch.object(DW.D, "start", start), patch.object(DW, "sessions_counted", lambda *a: 0), \
+        with patch.object(DW.D, "start", start), \
                 patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*,owner-1"}):
-            checkpoint = DW.begin(self.PROJECT, self.JOB, "فيلا", client=object(), actor_id=actor, per_account=None,
+            checkpoint = DW.begin(self.PROJECT, self.JOB, "فيلا", client=object(), actor_id=actor,
                                   draw_kit=asked)
         return seen["draw_kit"], checkpoint
 

@@ -794,25 +794,28 @@ CORE_ROLES = {'stairs', 'elevator', 'lift'}
 WALLS_TAKE_MAX_M = 0.6     # more than this off one side is a misread, not a wall
 
 
-def _walls_take(building, room, axis):
+def _walls_take(building, room, axis, walls=None):
     """Metres the room's walls take off its side on ``axis`` (0: width, 1: depth):
     its centreline size less its clear size between the finished inside faces
-    (acs_room_dimensions). 0 where the walls cannot be read, as before review 70."""
+    (acs_room_dimensions). 0 where the walls cannot be read, as before review 70.
+    ``walls``: which sides are walls, kept a storey between the rooms of one pass."""
     try:
         import acs_room_dimensions as RD
-        cut = room['rect'][2 + axis] - RD.clear_room_size(room, building)[axis]
+        cut = room['rect'][2 + axis] - RD.clear_room_size(room, building, _walls_by_template=walls)[axis]
     except Exception:
         return 0.0
     return cut if math.isfinite(cut) and 0.0 <= cut <= WALLS_TAKE_MAX_M else 0.0
 
 
-def _trim_overlaps(building, pairs):
+def _trim_overlaps(building, pairs, *, fixed=()):
     """A copy with each (level, a, b) overlap trimmed off one room, or None.
 
     The overlap is removed along its shallower axis, from the side that faces
     the other room, on the room that keeps more of its size; cores never move
     and no room ends narrower than TRIM_MIN_SIDE_M. None when any pair is
-    deeper than TRIM_MAX_M or cannot be trimmed: the repair call then decides."""
+    deeper than TRIM_MAX_M or cannot be trimmed: the repair call then decides.
+    ``fixed``: (level, room) that may not change (locked rooms). What stands in a
+    room whose corner moves stays where it was drawn."""
     value = json.loads(canonical(building))
     for level, a_id, b_id in pairs:
         rooms = {r.get('id'): r for r in ((value.get('floors') or {}).get(level) or {}).get('rooms') or []}
@@ -825,26 +828,16 @@ def _trim_overlaps(building, pairs):
         if dx <= 1e-6 or dz <= 1e-6:
             continue
         axis = 0 if dx <= dz else 1
-        depth = round(min(dx, dz), 3)
+        depth = math.ceil(min(dx, dz) * 1000 - 1e-6) / 1000      # up to the millimetre: nothing stays crossed
         if depth > TRIM_MAX_M + 1e-6:
             return None
         options = []
         for room, other in ((a, b), (b, a)):
-            if room.get('role') in CORE_ROLES or room.get('core_id'):
+            if room.get('role') in CORE_ROLES or room.get('core_id') or (level, room.get('id')) in fixed:
                 continue
-            size = room['rect'][2 + axis]
-            if size - depth < TRIM_MIN_SIDE_M - 1e-6:
+            if _too_small_without(value, room, axis, depth):
                 continue
-            # The room's minimum width and area (acs_room_minimums.json, B13) are clear
-            # sizes (review 70): the walls' share of each side comes off too, or the
-            # trim would leave a room the review then blocks or notes.
-            need, least = min_width(room), min_area(room)
-            side = size - depth - _walls_take(value, room, axis)
-            if need is not None and side < need - 1e-6:
-                continue
-            if least is not None and side * (room['rect'][3 - axis] - _walls_take(value, room, 1 - axis)) < least - 1e-6:
-                continue
-            options.append((depth / size, room, other))
+            options.append((depth / room['rect'][2 + axis], room, other))
         if not options:
             return None
         _, room, other = min(options, key=lambda o: o[0])
@@ -853,7 +846,110 @@ def _trim_overlaps(building, pairs):
             r[2 + axis] = round(r[2 + axis] - depth, 3)
         else:                             # room is after: push its near side forward
             r[axis] = round(r[axis] + depth, 3); r[2 + axis] = round(r[2 + axis] - depth, 3)
+            _corner_moved(room, axis, depth)
     return value
+
+
+def _too_small_without(building, room, axis, depth, walls=None):
+    """True when ``depth`` less on ``axis`` leaves the room narrower than TRIM_MIN_SIDE_M or
+    under its minimum. The minimum width and area (acs_room_minimums.json, B13) are clear
+    sizes (review 70): the walls' share of each side comes off too, or the trim would leave
+    a room the review then blocks or notes."""
+    size = room['rect'][2 + axis] - depth
+    need, least = min_width(room), min_area(room)
+    if size < TRIM_MIN_SIDE_M - 1e-6 or need is None and least is None:
+        return size < TRIM_MIN_SIDE_M - 1e-6
+    side = size - _walls_take(building, room, axis, walls)
+    return (need is not None and side < need - 1e-6
+            or least is not None and side * (room['rect'][3 - axis] - _walls_take(building, room, 1 - axis, walls)) < least - 1e-6)
+
+
+SLIP_M = 0.05              # a wall this far past its line is a slip of the drawing: the tolerance of a stated length
+_CROSS_M = 1e-7            # the drawing's own tolerance for a crossing (acs_plan_review.EPS)
+
+
+def close_slips(building, *, fixed=()):
+    """A copy with every wall that is at most SLIP_M into the next room, or past the land's
+    edge, back on the line; None when there is none. A room only gives ground, so nothing new
+    crosses; what is deeper is left as it is.
+
+    Of two rooms the one that gives way is the one whose wall is then on the line more of the
+    building's other walls stand on, so a stair, a lift or the smallest bath is put right like
+    any room, and a shaft keeps the line it has on the other storeys. A room drawn alike on
+    another storey (the same role on the same rectangle) changes with it. ``fixed``:
+    (level, room) that may not change (locked rooms)."""
+    from acs_roof import is_auto_roof_template
+    value = json.loads(canonical(building))
+    rooms = [(level, r) for level, floor in (value.get('floors') or {}).items()
+             if not is_auto_roof_template(value, level)            # built again over the rooms below it
+             for r in (floor or {}).get('rooms') or [] if isinstance(r, dict) and _numeric_rect(r.get('rect'))]
+    ends = lambda r, axis: (r['rect'][axis], round(r['rect'][axis] + r['rect'][2 + axis], 9))
+
+    def alike(level, room):
+        """The room and those drawn alike on the other storeys; none when one of them is fixed."""
+        same = [(level, room)] + [(l, r) for l, r in rooms if l != level and r['rect'] == room['rect']
+                                  and r.get('role') == room.get('role')]
+        return [] if any((l, r.get('id')) in fixed for l, r in same) else [r for _, r in same]
+
+    def move(same, axis, near, line):
+        """Bring the near or the far wall of these rooms in to ``line``."""
+        for room in same:
+            start, end = ends(room, axis)
+            if near:
+                room['rect'][axis] = line
+                _corner_moved(room, axis, line - start)
+            room['rect'][2 + axis] = round(end - line if near else line - start, 9)
+
+    moved, walls = False, {}                        # which sides are walls: no slip changes that
+    site = value.get('site') if isinstance(value.get('site'), dict) else {}
+    for axis, land in enumerate((site.get('w'), site.get('d'))):
+        for level, room in rooms if type(land) in (int, float) else ():
+            for near, line in ((True, 0.0), (False, land)):
+                start, end = ends(room, axis)
+                past = line - start if near else end - line
+                if _CROSS_M < past <= SLIP_M + _CROSS_M and room['rect'][2 + axis] > 2 * SLIP_M:
+                    same = alike(level, room)
+                    move(same, axis, near, line)
+                    moved = moved or bool(same)
+    for i, (level, one) in enumerate(rooms):
+        for other in (r for l, r in rooms[i + 1:] if l == level):
+            deep = [min(ends(one, k)[1], ends(other, k)[1]) - max(one['rect'][k], other['rect'][k]) for k in (0, 1)]
+            axis = 0 if deep[0] <= deep[1] else 1
+            if not _CROSS_M < deep[axis] <= SLIP_M + _CROSS_M:
+                continue
+            first, second = sorted((one, other), key=lambda r: ends(r, axis))
+            if ends(first, axis)[1] - ends(second, axis)[0] > SLIP_M + _CROSS_M:
+                continue                            # one lies within the other: not two walls on one line
+            choices = []
+            for room, near, line in ((first, False, ends(second, axis)[0]), (second, True, ends(first, axis)[1])):
+                same = alike(level, room)
+                if not same or room['rect'][2 + axis] <= 2 * SLIP_M:
+                    continue
+                on_line = sum(abs(at - line) <= 1e-6 for _, r in rooms if r is not one and r is not other
+                              and not any(r is s for s in same) for at in ends(r, axis))
+                choices.append(((_too_small_without(value, room, axis, deep[axis], walls), -on_line, len(same),
+                                 deep[axis] / room['rect'][2 + axis]), len(choices), same, near, line))
+            if choices:
+                _, _, same, near, line = min(choices)
+                move(same, axis, near, line)
+                moved = True
+    return value if moved else None
+
+
+def _corner_moved(room, axis, depth):
+    """The room's corner moved in by ``depth`` along ``axis``: what is measured from it (an
+    opening or a bay on a wall that runs that way, a piece placed by x and z) stays in place."""
+    along, place = (('N', 'S'), 'x') if axis == 0 else (('E', 'W'), 'z')
+    moved = lambda at: round(max(0.0, at - depth), 4)
+    given = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
+    for key, items in room.items():
+        for item in items if isinstance(items, list) else ():
+            if not isinstance(item, dict):
+                continue
+            if item.get('edge') in along and given(item.get('offset')):
+                item['offset'] = moved(item['offset'])
+            elif 'edge' not in item and given(item.get(place)):
+                item[place] = moved(item[place])
 
 
 COMMON_ROLES = ('lobby', 'landing', 'corridor', 'entrance')   # with no unit_id: shared by the storey

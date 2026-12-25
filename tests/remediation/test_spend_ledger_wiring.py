@@ -48,6 +48,7 @@ import acs_designer_workspace as DW
 from acs_plan_review import PlanError
 from test_connected_workspace import ACTOR, PROJECT, command
 from test_workspace_job_lifecycle import Harness, call
+from lib_loop_probe import work_here
 
 JOB = "33333333-3333-4333-8333-333333333333"
 OLD = "55555555-5555-4555-8555-000000000001"
@@ -443,7 +444,7 @@ class Designer(Ledgered):
     def design_patches(self, begin):
         self.workspace.head = None
         return [patch.object(H.DESIGNER, "enabled", lambda a: True),
-                patch.object(H.DESIGNER, "design_command", lambda c: c),
+                work_here(), patch.object(H.DESIGNER, "design_command", lambda c: c),
                 patch.object(H.DESIGNER, "plan_options", lambda c: None),
                 patch.object(H.DESIGNER, "unlimited", lambda a: False),
                 patch.object(H.DESIGNER, "designs_counted", lambda *a: 0),
@@ -511,9 +512,8 @@ class Designer(Ledgered):
 
     def test_the_designer_start_no_longer_holds_20_usd(self):
         seen = {}
-        with patch.object(DW.D, "start", lambda *a, **k: seen.update(k) or {"session_id": "sesn_x0000000000"}), \
-                patch.object(DW, "sessions_counted", lambda *a: 0):
-            DW.begin(PROJECT, JOB, "فيلا", client=object(), actor_id="someone-else", per_account=2)
+        with patch.object(DW.D, "start", lambda *a, **k: seen.update(k) or {"session_id": "sesn_x0000000000"}):
+            DW.begin(PROJECT, JOB, "فيلا", client=object(), actor_id="someone-else")
         self.assertEqual((seen["capped"], seen["cap_cents"]), (False, None))
 
 

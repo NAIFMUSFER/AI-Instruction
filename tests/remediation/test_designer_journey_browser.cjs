@@ -495,7 +495,7 @@ async function journey(page,width,actions){
  await phaseIs(page,'REVIEW');
  assert.equal(await page.locator('#cwJobPhase').textContent(),'مقيّم مستقل يراجع التصميم وقد يعيده للتحسين');
  await delay(2500);   // past the next one-second tick of the elapsed clock
- assert.match(await page.locator('#cwJobHeartbeat').textContent(),/مضت 15 دقيقة من عمل المصمم، والمعتاد 20 إلى 37 دقيقة\./,'the designer\'s working minutes stay shown between polls');
+ assert.match(await page.locator('#cwJobHeartbeat').textContent(),/مضت 15 دقيقة من عمل المصمم، والمعتاد لهذا التصميم 20 إلى 37 دقيقة\./,'the designer\'s working minutes stay shown between polls');
  // Live 2026-11-29: at 40 minutes the card still promised «١٥ إلى ٣٠ دقيقة». Past the
  // usual time (37 minutes, acs_agent_designer.USUAL_MINUTES) it says the design is taking
  // longer than usual and is still working.
@@ -952,7 +952,7 @@ async function creditMidRun(page){
  assert.ok((health.alerts||[]).some(a=>a.code==='DESIGNER_PROVIDER_CREDIT'),'the operator is alerted on /health: '+JSON.stringify(health.alerts));
  await page.locator('#cwLastFailureRetry').click();
  assert.equal(await page.evaluate(()=>document.activeElement?.id),'cwBrief');
- await statusHas(page,'التوقف كان من جهتنا');
+ await statusHas(page,'ولم يكن التوقف بسببه');
  assert.equal(await fits(page),true,'the card fits at phone width');
  console.log('PASS a design stopped mid-run by the provider\'s credit: ours, alerted on /health, the brief kept, its drawings listed, no «راجع وصفك», no «صمّم مرة أخرى», no banner over the card');
 }

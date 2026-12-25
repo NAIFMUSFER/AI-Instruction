@@ -50,9 +50,11 @@ Deterministic, no provider call, no I/O.
 """
 from __future__ import annotations
 
+import bisect
 import copy
 from contextlib import contextmanager
 from contextvars import ContextVar
+import functools
 import json
 import math
 import re
@@ -119,6 +121,7 @@ _CLEAR_WORD = re.compile(r"(?<!\S)(?:ال)?صاف(?:ي[ها]?|ه)?(?!\w)|\bclear
 _BASIS_EXCEPTION = re.compile(r"(?:^|\s)(?:باستثناء|ما\s*عدا|عدا|الا|except(?:\s+for)?)\s+")
 
 
+@functools.lru_cache(maxsize=4)
 def declared_basis(text):
     """A statement about all dimensions, separate from individual size requests."""
     for clause in (part for segment in _CLAUSE_END.split(fold(text)) for part in _BASIS_EXCEPTION.split(segment)):
@@ -131,13 +134,10 @@ def size_basis(text, start=None, end=None):
     """The basis at a marks-free position. Local wording overrides the general convention."""
     if start is None:
         return basis_of(text)
-    folded = fold(text)
-    left, right = 0, len(folded)
-    for cut in _CLAUSE_END.finditer(folded):
-        if cut.start() >= start:
-            right = cut.start()
-            break
-        left = cut.end()
+    folded, starts, ends = _clause_cuts(text)
+    after = bisect.bisect_left(starts, start)
+    left = ends[after - 1] if after else 0
+    right = starts[after] if after < len(starts) else len(folded)
     parts = _BASIS_EXCEPTION.split(folded[left:start])
     clause = parts[-1] + _BASIS_EXCEPTION.split(folded[start:right], 1)[0]
     if _centre_said(clause):
@@ -148,6 +148,16 @@ def size_basis(text, start=None, end=None):
         if not _NEGATION.search(clause[max(0, found.start() - 24):found.start()]):
             return CLEAR
     return CLEAR if len(parts) > 1 else declared_basis(folded)
+
+
+@functools.lru_cache(maxsize=4)
+def _clause_cuts(text):
+    """(folded text, starts of its clause ends, their ends), worked out once a text: a room
+    programme asks the basis of each of its sizes, and folding the whole of it again for every
+    one took 14 seconds of a 20,000-character description (audit 25-12)."""
+    folded = fold(text)
+    cuts = [cut.span() for cut in _CLAUSE_END.finditer(folded)]
+    return folded, [a for a, _ in cuts], [b for _, b in cuts]
 
 
 def fmt(value):

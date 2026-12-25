@@ -100,6 +100,24 @@ class _ResponseTooLarge(PlanError):
     """The answer passed the store's ceiling: the same code and words as before."""
 
 
+PATIENCE_S = 120.0      # how long work already paid for waits for the store to come back
+
+
+def outlast(work: Callable[[], Any], seconds: float) -> Any:
+    """``work()``, asked again while the store cannot be reached, for up to ``seconds``. For a
+    read, or a write whose repeat is harmless; an answer over the ceiling is not a pause."""
+    until, pause = time.monotonic() + seconds, 1.0
+    while True:
+        try:
+            return work()
+        except PlanError as exc:
+            if exc.code != "STORE_UNAVAILABLE" or isinstance(exc, _ResponseTooLarge) \
+                    or time.monotonic() + pause > until:
+                raise
+        time.sleep(pause)
+        pause = min(10.0, pause * 2)
+
+
 def _bounded_text(value: Any, label: str, *, limit: int = 200) -> str:
     if not isinstance(value, str) or not value.strip() or len(value.strip()) > limit:
         raise PlanError("INVALID_STORED_VALUE", f"{label} must be non-empty and bounded")
@@ -123,6 +141,10 @@ class SupabasePlanStore:
     # A subclass's own database refusals (marker -> (code, message)), read after
     # _ERROR_MAP: the server's finisher of designs (acs_design_finisher).
     _EXTRA_ERRORS: dict = {}
+
+    # How long a read or a version's write waits for the database: not at all for a page's
+    # own request; PATIENCE_S once the store carries work already paid for.
+    patience_s = 0.0
 
     def __init__(
         self,
@@ -191,6 +213,11 @@ class SupabasePlanStore:
 
     def _request(self, method: str, path: str, payload: dict | None = None,
                  *, prefer: str | None = None, timeout_s: float | None = None) -> Any:
+        send = lambda: self._send(method, path, payload, prefer=prefer, timeout_s=timeout_s)
+        return outlast(send, self.patience_s) if method == "GET" else send()
+
+    def _send(self, method: str, path: str, payload: dict | None = None,
+              *, prefer: str | None = None, timeout_s: float | None = None) -> Any:
         # Workspace, designer and shutdown receipts use the same narrow patch
         # contract. The finisher has its own job-scoped RPC in its subclass.
         if method == "PATCH" and path.startswith("/rest/v1/acs_workspace_jobs?"):
@@ -564,11 +591,27 @@ class SupabasePlanStore:
         doc = revision_document(revision)
         if expected_head is not None:
             _bounded_text(expected_head, "expected_head", limit=160)
-        result = self._plan_write(project_id, expected_head, "revision", doc)
+        lost = []               # writes with no answer: one of them may have been kept
+
+        def write():
+            try:
+                return self._plan_write(project_id, expected_head, "revision", doc)
+            except PlanError as exc:
+                if exc.code == "STORE_UNAVAILABLE":
+                    lost.append(exc)
+                elif lost and self._kept(project_id, doc):
+                    return doc
+                raise
+        result = outlast(write, self.patience_s)
         _validate_revision_document(result)
         if result != doc:
             raise PlanError("STORED_REVISION_TAMPERED", "Supabase write receipt changed the canonical revision")
         return result
+
+    def _kept(self, project_id: str, doc: dict) -> bool:
+        """True when this very version is already in the project's history."""
+        rows = self._revision_rows(project_id, [doc["number"]])
+        return isinstance(rows, list) and any(isinstance(r, dict) and r.get("revision_json") == doc for r in rows)
 
     def save_approval(self, project_id: str, *, actor_id: str,
                       approval: Any, expected_head: str) -> dict:

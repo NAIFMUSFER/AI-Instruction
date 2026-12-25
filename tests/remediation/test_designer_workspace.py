@@ -1476,11 +1476,11 @@ class Http(unittest.IsolatedAsyncioTestCase):
         def start(*args, **kwargs):
             seen.update(kwargs)
             return {"session_id": "sesn_x0000000000"}
-        with patch.object(DW.D, "start", start), patch.object(DW, "sessions_counted", lambda *a: 0), \
+        with patch.object(DW.D, "start", start), \
                 patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*," + ACTOR}):
-            DW.begin(PROJECT, JOB, "فيلا", client=object(), actor_id=ACTOR, per_account=None)
+            DW.begin(PROJECT, JOB, "فيلا", client=object(), actor_id=ACTOR)
             self.assertEqual((seen["capped"], seen["exclude_actors"]), (False, {ACTOR}), "the owner is not capped")
-            DW.begin(PROJECT, JOB, "فيلا", client=object(), actor_id="someone-else", per_account=2)
+            DW.begin(PROJECT, JOB, "فيلا", client=object(), actor_id="someone-else")
             # FB-02: the day's money is held in the ledger before begin (its team
             # bucket for the owner and QA), no longer at 20 USD a session here.
             self.assertEqual((seen["capped"], seen["exclude_actors"]), (False, {ACTOR}),
@@ -1557,20 +1557,14 @@ class Http(unittest.IsolatedAsyncioTestCase):
 
             def _request(self, method, path):
                 self.paths.append(path)
-                return [{"id": "a"}, {"id": "b", "error_code": "DESIGNER_PROVIDER_CREDIT"}]
+                return [{"id": "a", "state": "SUCCEEDED", "session_id": "sesn_1"},
+                        {"id": "b", "state": "FAILED", "error_code": "DESIGNER_FAILED", "session_id": "sesn_2"}]
         rows = Rows()
-        self.assertEqual(DW.designs_counted(rows, ACTOR, now), 1, "a run the provider stopped is not counted")
+        self.assertEqual(DW.designs_counted(rows, ACTOR, now), 1, "a run that saved nothing is not counted")
         self.assertIn("&created_at=gte.2026-12-09T00:00:00Z&", rows.paths[-1], "the jobs table is read from the trial's start")
         with patch.dict("os.environ", {"ACS_DESIGNER_LIMIT_SINCE": "24h"}):
             DW.designs_counted(rows, ACTOR, now)
         self.assertIn("&created_at=gte.2027-01-19T12:00:00Z&", rows.paths[-1], "or from a day before")
-
-        seen = []
-        with patch.object(DW, "sessions_counted", lambda client, actor, since: seen.append(since) or 2):
-            with self.assertRaises(PlanError) as refused:
-                DW.begin(PROJECT, "job", "فيلا", client=object(), actor_id=ACTOR, per_account=2)
-        self.assertEqual(refused.exception.code, "DESIGNER_ACCOUNT_DAILY_LIMIT")
-        self.assertEqual(seen, ["2026-12-09T00:00:00"], "the provider's sessions are counted from the trial's start")
 
         other, third = "66666666-6666-4666-8666-666666666666", "77777777-7777-4777-8777-777777777777"
         # The day's cap is not what this counts: two running sessions reserve USD 40.
@@ -1585,7 +1579,7 @@ class Http(unittest.IsolatedAsyncioTestCase):
             with patch.dict("os.environ", {"ACS_DESIGNER_LIMIT_SINCE": later}):
                 status, body = await self.design(job_id=third)
             self.assertEqual((status, body["job"]["state"]), (202, "RUNNING"),
-                             "designs opened before the window's start are not counted, in the table or by the provider")
+                             "designs opened before the window's start are not counted")
         with patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*", "ACS_DESIGNER_LIMIT_SINCE": "24h"}), \
                 patch.object(H.SERVICE, "view", lambda *a: {"ok": True}):
             status, body = await call(self.middleware, {"action": "state"})
@@ -1865,27 +1859,6 @@ class Http(unittest.IsolatedAsyncioTestCase):
         status, body = await self.design(job_id="99999999-9999-4999-8999-999999999999")
         self.assertEqual(body["job"]["state"], "RUNNING")
 
-
-    async def test_the_daily_design_is_counted_at_the_provider_not_only_in_the_jobs_table(self):
-        """Audit BR-02: two starts at once (two projects) both passed the jobs-table
-        count, and that table is writable by the user's own role. The count is
-        taken again under the start lock from the provider's sessions, which carry
-        the account in their metadata."""
-        other = "66666666-6666-4666-8666-666666666666"
-        with patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*", "ACS_DESIGNER_PER_ACCOUNT_DAILY": "1"}), \
-                patch.object(DW, "designs_counted", lambda *a, **k: 0):   # the table says none
-            status, body = await self.design()
-            self.assertEqual(body["job"]["state"], "RUNNING")
-            [session] = self.api.posted("/v1/sessions")
-            self.assertEqual(session["metadata"]["actor"], ACTOR, "each session carries its account")
-            self.table.rows[JOB]["state"] = "SUCCEEDED"
-            status, body = await self.design(job_id=other)
-        self.assertEqual((status, body["error"]["code"]), (409, "DESIGNER_ACCOUNT_DAILY_LIMIT"))
-        self.assertEqual(len(self.api.posted("/v1/sessions")), 1, "no second session")
-        self.assertEqual(self.table.rows[other]["state"], "FAILED")
-        with patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*," + ACTOR}):
-            status, body = await self.design(job_id="77777777-7777-4777-8777-777777777777")
-        self.assertEqual(body["job"]["state"], "RUNNING", "a listed account is not counted")
 
     # ── the owner's own drawing (owner 2026-11-29) ──────────────────────────
     # «عندي مخطط جاهز أرفعه» then «صمّم المشروع بالكامل» sent only the brief, and a

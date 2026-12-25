@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import acs_auth as AUTH
 import acs_plan_http as PLAN
 import acs_workspace_http as WORK
+from lib_loop_probe import work_here
 
 PROJECT = '11111111-1111-4111-8111-111111111111'
 ACTOR = '22222222-2222-4222-8222-222222222222'
@@ -89,7 +90,7 @@ class DeliveryAdmission(unittest.TestCase):
             middleware=WORK.WorkspaceMiddleware(None)
             request=scope('/workspace');request['headers'].append((b'x-forwarded-for',b'forged'))
             async def finish(*args):pass
-            with patch.object(WORK.SERVICE,'job_command',return_value=command),patch.object(WORK.SERVICE,'workspace',return_value=SimpleNamespace(head=None)),patch.object(WORK.RL,'default_limiter') as limiter,patch.object(middleware,'_finish',side_effect=finish):
+            with work_here(),patch.object(WORK.SERVICE,'job_command',return_value=command),patch.object(WORK.SERVICE,'workspace',return_value=SimpleNamespace(head=None)),patch.object(WORK.RL,'default_limiter') as limiter,patch.object(middleware,'_finish',side_effect=finish):
                 limiter.return_value.check.return_value={'allowed':True}
                 store=Store()
                 await middleware._start(request,store,PROJECT,ACTOR,command)
@@ -105,7 +106,7 @@ class DeliveryAdmission(unittest.TestCase):
         command = {'action': 'chat_edit', 'job_id': JOB, 'expected_head': None}
         async def exercise():
             middleware = WORK.WorkspaceMiddleware(None)
-            with patch.object(WORK.SERVICE, 'job_command', return_value=command), \
+            with work_here(), patch.object(WORK.SERVICE, 'job_command', return_value=command), \
                  patch.object(WORK, '_read_job', return_value=None), \
                  patch.object(WORK.SERVICE, 'workspace', return_value=SimpleNamespace(head=None)), \
                  patch.object(WORK.RL, 'default_limiter') as limiter:

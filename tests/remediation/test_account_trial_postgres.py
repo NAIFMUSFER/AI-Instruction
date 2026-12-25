@@ -10,10 +10,11 @@ from unittest.mock import patch
 import test_design_trial_postgres as T
 from test_design_trial_postgres import H, M, S, W
 
-# In the order a database gets them: the second renews the first one's default of what
-# is not counted, which the deletion of a project uses by itself.
+# In the order a database gets them: each of the later ones renews the first one's rule of
+# what counts, which the deletion of a project uses by itself.
 UPGRADE = "".join((T.MIGRATIONS / name).read_text() for name in (
-    "20261219140000_acs_account_trial_usage.sql", "20261224130000_acs_reply_cut_not_counted.sql"))
+    "20261219140000_acs_account_trial_usage.sql", "20261224130000_acs_reply_cut_not_counted.sql",
+    "20261225150000_acs_unsaved_design_not_counted.sql"))
 MARKERS = "acs_private.acs_deleted_trial_uses"
 POLICY = H.DESIGNER.trial_admission
 
@@ -136,7 +137,7 @@ def lifecycle(query):
     print("PASS no historical inference, pending protection, hidden paid output, deletion and rollback")
 
     other = take(query, 305, shared, M.EDITOR)
-    finish(query, other, "PROVIDER_OUTCOME_UNKNOWN", "sesn_synthetic")
+    finish(query, other, "STALE_REVISION", "sesn_synthetic")
     usage(query, M.EDITOR, 1)
     query(M.as_user(M.OWNER, f"update public.acs_project_members set role='viewer' where "
                              f"user_id='{M.EDITOR}' and project_id='{shared}';"))
@@ -149,7 +150,7 @@ def lifecycle(query):
     assert query(f"select count(*) from {MARKERS};") == "2"
     with patch.dict(os.environ, {"ACS_DESIGNER_PER_ACCOUNT": "2"}):
         shared_job = take(query, 308, M.PROJECT, M.EDITOR)
-        finish(query, shared_job, "SYNTHETIC")
+        finish(query, shared_job, H.DESIGNER.CLOSED_TYPE)
     assert query(M.as_user(M.EDITOR, "select public.acs_account_delete_blockers();")) == "{}"
     query(M.as_user(M.EDITOR, "select public.acs_delete_my_account();"))
     assert query(f"select count(*) from {MARKERS} where actor='{M.EDITOR}';") == "0"
@@ -165,7 +166,8 @@ def outcomes(query):
     base = {"kind": "designer", "session_id": "sesn_synthetic"}
     cases = [(dict(base, session_id=None), "PROVIDER_OUTCOME_UNKNOWN"),
              (dict(base, session_id=None, reused_reading={}), None),
-             (base, None), (base, "SYNTHETIC_USER_FAILURE")]
+             (base, None), (base, "STALE_REVISION"),
+             (base, "PROVIDER_OUTCOME_UNKNOWN"), (base, "A_CODE_ADDED_TOMORROW")]
     cases.extend((base, error) for error in POLICY()["skip_errors"])
     cases.extend((dict(base, provider_failure=reason), "OTHER") for reason in POLICY()["skip_failures"])
     rows = []
@@ -186,7 +188,7 @@ def outcomes(query):
         query(M.as_user("", f"select public.acs_finisher_prune_trial({W.q(W.KEY)});", "anon"))
         usage(query, M.OWNER, 1)
     assert query(f"select count(*) from {MARKERS};") == "1"
-    print("PASS confirmed, uncertain, refunded, same-timestamp, free and expired trial cases")
+    print("PASS saved, unsaved, same-timestamp, free and expired trial cases")
 
 
 def simultaneous_deletes(query):
@@ -197,7 +199,7 @@ def simultaneous_deletes(query):
         query(f"insert into auth.users values ('{actor}');"
               f"insert into public.acs_projects(id,owner_id,name) values ('{project}','{M.OWNER}','Shared');"
               f"insert into public.acs_project_members(project_id,user_id,role) values ('{project}','{actor}','editor');")
-        finish(query, take(query, 370 + i, project, actor), "SYNTHETIC")
+        finish(query, take(query, 370 + i, project, actor), H.DESIGNER.CLOSED_TYPE)
         account_first = i == 0
         auth_sql = (f"select 1 from auth.users where id='{actor}' for update;select pg_sleep(0.60);"
                     if account_first else "select pg_sleep(0.15);")
@@ -228,7 +230,7 @@ def cascade(query):
     me, other, project = M.OWNER, M.STRANGER, S.PROJECTS[0]
     query(f"insert into public.acs_project_members(project_id,user_id,role) values ('{project}','{other}','editor');")
     editor_job = take(query, 380, project, other)
-    finish(query, editor_job, "SYNTHETIC")
+    finish(query, editor_job, H.DESIGNER.CLOSED_TYPE)
     staff = T.design(381, project, M.VIEWER)
     query(f"insert into public.acs_project_members(project_id,user_id,role) values ('{project}','{M.VIEWER}','editor');")
     query(M.as_user(M.VIEWER, "select " + S.reserve("job:" + staff["id"], "designer", 1, team=True,
@@ -239,7 +241,7 @@ def cascade(query):
     usage(query, M.VIEWER, 0)
     # The owner also has a counted job on a still-live project.
     with patch.dict(os.environ, {"ACS_DESIGNER_PER_ACCOUNT": "2"}):
-        finish(query, take(query, 382, project, me), "SYNTHETIC")
+        finish(query, take(query, 382, project, me), H.DESIGNER.CLOSED_TYPE)
     query(f"delete from auth.users where id='{me}';")
     assert query(f"select count(*) from public.acs_projects where owner_id='{me}';") == "0"
     assert query(f"select count(*) from {MARKERS};") == "1"

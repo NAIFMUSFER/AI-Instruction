@@ -3,7 +3,7 @@ import {parseReviewFile} from '../core/plan-review-packet.mjs';
 // The delivered files' checks, shared with the studio's approved model (owner 2026-12-17).
 import {approvedModel,decodeBase64 as bytes64,verifyArtifactDelivery} from '../core/approved-files.mjs';
 import {PLAN_BRIEF,briefLength,createBriefEditor,overLimitText,ownerText as ownerWords} from './brief-review.mjs';
-import {createBuildingType,designConfirmation,trialLimit,fillDesignerFields,resetTrialBalance} from './building-type.mjs';
+import {DESIGN_MINUTES,createBuildingType,designConfirmation,fillDesignerFields,resetTrialBalance,takeTrialBalance,trialLimit,trialUsedUp,usualMinutes} from './building-type.mjs';
 import {createPlotRules} from './plot-rules.mjs';
 import {createPlanUpload,TRANSCRIPTION} from './plan-upload.mjs';
 import {createResidentialOptions} from './residential-options.mjs';
@@ -25,8 +25,8 @@ import {linkedAccountLine} from './link-account.mjs';
 import {createReferenceConsent} from './reference-consent.mjs';
 import {memberStudio,studioDrafts,fitoutText} from './member-studio.mjs';
 import {fillAssumptions,syncMore} from './assumption-notes.mjs';
-import {DESIGN_NOTE,DESIGN_WAIT,DOWNLOAD_KEEP_MS,WHEN,callTimeout,dayText,designDoneText,designOrigin,ownDraft,forgetJob,inLine,modelRefusal,pollDelay,refusedByServer,restartNext,scrollMotion,transientPoll} from './design-status.mjs';
-import {PLAN_READ_NEXT,REPAIR_TITLE,UNCHANGED_NEXT,UNCHANGED_NEXT_BY,repairCard,repairRecord} from './failure-words.mjs';
+import {DESIGN_NOTE,DESIGN_WAIT,DOWNLOAD_KEEP_MS,WHEN,callTimeout,dayText,designDoneText,designOrigin,ownDraft,forgetJob,inLine,modelRefusal,pollDelay,refusedByServer,scrollMotion,transientPoll} from './design-status.mjs';
+import {designsAgain,failureNext,failureReason,failureTitle,isNotice,proposedEdit,repairCard,repairRecord,retryLabel,retryStatus} from './failure-words.mjs';
 import {REPAIR_ASK,REPAIR_DONE,REPAIR_KEPT,REPAIR_STALE,fillRecord} from './repair-record.mjs';
 // The 3D viewer, its realism layer, album views and three.js load only when 3D is
 // opened (review 2026-11-30, #22): imported with the page, one failed load of three
@@ -441,12 +441,13 @@ export function minutesText(n){
   if(m===2)return 'دقيقتان';
   return m+(last>=3&&last<=10?' دقائق':' دقيقة');
 }
-// Only the managed designer reports elapsed working minutes (audit V-03).
-export const DESIGN_USUAL_MINUTES=37;
+// Only the managed designer reports elapsed working minutes (audit V-03), so the usual time is
+// its own. «لهذا التصميم»: the time said above the brief can be that of the other way
+// (audit 25 Dec 2026, arabic#1: both were on the page at once, with no word between them).
 export function designerNote(minutes,waitedSeconds=0){
   const m=Math.max(0,Math.floor(Number(minutes)||0));
-  const long=m>DESIGN_USUAL_MINUTES||Number(waitedSeconds)>DESIGN_USUAL_MINUTES*60;
-  return ' مضت '+minutesText(m)+' من عمل المصمم'+(long?'. يستغرق هذا التصميم أطول من المعتاد؛ ما زال يعمل ويمكنك المغادرة والعودة.':'، والمعتاد 20 إلى 37 دقيقة.');   // one digit style in the line (journey 2026-11-30)
+  const end=DESIGN_MINUTES.session[1],long=m>end||Number(waitedSeconds)>end*60;
+  return ' مضت '+minutesText(m)+' من عمل المصمم'+(long?'. يستغرق هذا التصميم أطول من المعتاد؛ ما زال يعمل ويمكنك المغادرة والعودة.':'، والمعتاد لهذا التصميم '+usualMinutes('session')+'.');   // one digit style in the line (journey 2026-11-30)
 }
 // How long ago the server last answered (launch test 2026-12-02: «قبل 0 ثانية»,
 // «قبل 3 ثانية»): «الآن» for a few seconds, then counted as Arabic counts them.
@@ -869,6 +870,12 @@ function invalidateTrialBalance(){
   if(!state||!Object.hasOwn(state,'designer_remaining'))return;
   state=resetTrialBalance(state);
   dropSharedState();typePick?.update(state);
+}
+// The account's designs left, asked again: after a design that failed, and before a new one is
+// confirmed when none was left at the last answer.
+async function freshTrialBalance(){
+  const project=projectId;if(!trialLimit(state)||!Object.hasOwn(state,'designer_remaining'))return;
+  try{const next=await api({action:'state'});if(project===projectId&&state){state=takeTrialBalance(state,next);typePick?.update(state);}}catch(e){}
 }
 async function withView(data){
   if(!data?.revision_id||!data.review_packet||Object.hasOwn(data,'openings'))return data;
@@ -1698,6 +1705,8 @@ async function designFull(){
   if(briefLength(brief)>designerBriefMax())throw new Error(overLimitText(briefLength(brief),designerBriefMax()));
   if(typePick.ask())return;
   if(uploaded&&!typePick.chosen())throw new Error(typePick.forUpload());
+  if(state&&!(state.designer_remaining>0))await freshTrialBalance();
+  if(trialUsedUp(state))throw new Error(trialUsedUp(state)+' لم يُرسل شيء.');
   // Review 2026-11-30 (#1): the plot and floors the client stated travel with the design,
   // and the review holds the design to them. The step ١ fields count only when shown.
   const shown=!root.classList.contains('cw-designer-first')||root.classList.contains('cw-quick-open');
@@ -2041,69 +2050,7 @@ function fileButtons(list,job,files,origin=null){
 // يوجد مخطط بعد»): what failed, the plain reason, that nothing was saved and the
 // earlier versions are intact, and the way on. A design's files stay downloadable.
 const JOB_KINDS=['design','generate','read_plan','chat_edit'];
-const FAILED_WHAT={design:'لم يكتمل التصميم الكامل بالذكاء',generate:'لم يكتمل التوليد السريع',read_plan:'لم تكتمل قراءة المخطط المرفوع',chat_edit:'لم يكتمل التعديل بالكتابة'};
-const TOO_LARGE='DESIGNER_BUILDING_TOO_LARGE';
-// A design too large to save as one version, under any of the codes the save
-// refuses it with (live QA 2026-11-30: a hospital's INPUT_LIMIT offered «صمّم مرة
-// أخرى», the same paid run again): the way on is a first phase, never a retry.
-const SIZE_REFUSALS=new Set([TOO_LARGE,'INPUT_LIMIT','STORE_INPUT_LIMIT','REVIEW_VIEW_LIMIT']);
-const tooLarge=job=>job?.kind==='design'&&SIZE_REFUSALS.has(job.error_code);
-// A written edit the model answered with the same plan (live QA 2026-11-30): often
-// right, since the plan already did what was asked. A notice, not a failure, and
-// the way on is how to word a change, never «أرسله مرة أخرى» (another paid request).
-const UNCHANGED='CHAT_EDIT_NO_CHANGE';
-const unchangedEdit=job=>job?.kind==='chat_edit'&&job.error_code===UNCHANGED;
-const UNCHANGED_TITLE='لم يتغيّر المخطط بطلبك الأخير';
-// Launch test round 4 (L4-3): the AI's plan failed the geometry check; the way on.
-const GEOMETRY_NEXT='الخطوة التالية: اطلب تغييرًا واحدًا في كل مرة، وسمِّ الغرفة ودورها وشقتها كما في المخطط. ولتغيير مقاس غرفة بلا طلب للذكاء الاصطناعي اضغطها في المخطط واكتب مقاسها.';
-// «مقاس مقترح» (live QA 2026-12-02, C-4): a room that did not fit at the size asked,
-// offered at the nearest size that does; taken from the card, with no new AI request.
-const PROPOSED='CHAT_EDIT_PROPOSED_SIZE';
-const proposedEdit=job=>job?.kind==='chat_edit'&&job.error_code===PROPOSED&&!!job.proposal&&!job.proposal.adopted_revision_id;
-const PROPOSED_TITLE='مقاس مقترح بانتظار موافقتك';
-// A written edit the AI could not finish: the request again, shorter (live QA
-// 2026-12-02: P-3's unusable reply, A-3's 14-minute timeout).
-const EDIT_RETRY_CODES=new Set(['ACS_UPSTREAM_INVALID_JSON','ACS_UPSTREAM_TRAILING_JSON','ACS_UPSTREAM_TRUNCATED','ACS_UPSTREAM_NO_VISIBLE_OUTPUT',
-  'ACS_UPSTREAM_EMPTY_RESPONSE','ACS_TIMEOUT','ACS_UPSTREAM_TIMEOUT','ACS_PROVIDER_BUDGET_EXHAUSTED']);
-const OPERATOR_PAUSES=new Set(['ACS_PROVIDER_LIMIT','ACS_UPSTREAM_BILLING','DESIGNER_PROVIDER_CREDIT','DESIGNER_PROVIDER_LIMIT','DESIGNER_NOT_CONFIGURED']);
-// Live 2026-11-30: a design the AI provider stopped mid-run (credit, usage limit,
-// key or load) is on ACS's side: never «راجع وصفك», never «صمّم مرة أخرى» (the same
-// run at once), and it is not one of the account's designs of the day.
-const PROVIDER_STOPS=new Set([...OPERATOR_PAUSES,'DESIGNER_PROVIDER_BUSY']);
-const providerStop=job=>PROVIDER_STOPS.has(job?.error_code);
 let lastFailure=null;
-function failureReason(job){
-  const text=typeof job?.error_message==='string'&&job.error_message.length<=600&&hasArabic(job.error_message)?job.error_message:'';
-  return text||(job?.kind==='design'?'لم يكتمل التصميم.':job?.kind==='chat_edit'?'تعذّر إكمال التعديل.':'تعذّر إكمال التوليد.');
-}
-// Audit UXD-09: whether a failed design used one of the account's designs, as the server
-// counts it (counted: a session opened and the provider did not stop it). The limit is the
-// whole trial's unless designer_limit_scope says 'day'. A use is told to the accounts it holds.
-function designCount(job){
-  if(job?.kind!=='design')return '';
-  const words=state?.designer_limit_scope==='day'?'تصاميمك اليومية':'تصاميم الفترة التجريبية';
-  if(providerStop(job)||job.counted===false)return ' هذه المحاولة لا تُحسب من '+words+'.';
-  return job.counted===true&&trialLimit(state)?' حُسبت هذه المحاولة من '+words+'.':'';
-}
-function failureNext(job){
-  if(tooLarge(job))return 'الخطوة التالية: اكتب في خانة الوصف المرحلة الأولى وحدها (جناحًا أو مجموعة أدوار) ثم صمّمها، ثم المراحل التالية بالطريقة نفسها.';
-  if(providerStop(job))return 'الخطوة التالية: حاول مرة أخرى بعد قليل بالوصف نفسه؛ لا يلزمك تغيير شيء.';
-  if(job.kind==='read_plan')return PLAN_READ_NEXT[job.error_code]||'الخطوة التالية: أعد قراءة المخطط المحفوظ؛ الملف الأصلي محفوظ ولا يلزمك تغيير وصفك.';
-  if(job.beyond_quick)return 'الخطوة التالية: اضغط «صمّم المشروع بالكامل» بالوصف نفسه.';
-  if(job.can_resume)return 'الخطوة التالية: استأنف المراحل المحفوظة (طلبات جديدة للذكاء الاصطناعي)، أو راجع طلبك وحاول مرة أخرى.';
-  if(restartNext(job))return restartNext(job);
-  if(unchangedEdit(job))return UNCHANGED_NEXT_BY[job.outcome]||UNCHANGED_NEXT;
-  // Phone QA 2026-12-08 (FV-2): a size the reply reached only past the building line
-  // or outside the building was not saved; the way on is a smaller size or a neighbour.
-  if(job.kind==='chat_edit'&&job.error_code==='CHAT_EDIT_OUTSIDE_FOOTPRINT')return UNCHANGED_NEXT_BY.no_space;
-  if(proposedEdit(job))return 'الخطوة التالية: اعتمد المقاس المقترح لنحفظه نسخة جديدة دون طلب جديد للذكاء الاصطناعي، أو اكتب تعديلًا آخر.';
-  // Launch test round 4 (L4-3): a reply that failed the geometry check says what to
-  // do next, not only that it failed.
-  if(job.kind==='chat_edit'&&job.error_code==='INVALID_GEOMETRY')return GEOMETRY_NEXT;
-  if(job.kind==='chat_edit'&&EDIT_RETRY_CODES.has(job.error_code))return 'الخطوة التالية: أرسل الطلب مرة أخرى، ويفضَّل أن تقسمه إلى طلبات أقصر: تغيير واحد أو غرفة واحدة في كل طلب.';
-  if(job.kind==='chat_edit')return 'الخطوة التالية: راجع طلب التعديل وأرسله مرة أخرى.';
-  return 'الخطوة التالية: راجع وصفك في خانة الوصف ثم حاول مرة أخرى.';
-}
 function failureWhen(at){
   const when=new Date(typeof at==='string'?at:NaN);
   if(Number.isNaN(when.getTime()))return '';
@@ -2116,15 +2063,15 @@ function renderLastFailure(job){
   $('cwLastFailureFiles').replaceChildren();$('cwLastFailureFiles').hidden=true;
   if(card.hidden){delete card.dataset.job;delete card.dataset.code;return;}
   card.dataset.job=lastFailure.id;card.dataset.code=lastFailure.error_code||'';
-  card.classList.toggle('cw-last-notice',unchangedEdit(lastFailure)||proposedEdit(lastFailure));
+  card.classList.toggle('cw-last-notice',isNotice(lastFailure));
   // FB-15: a draft saved for repair has its own card (failure-words.mjs).
   if(lastFailure.outcome==='needs_repair'&&repairCard(lastFailure,$,el,failureWhen(lastFailure.finished_at),issueNames)){syncFailureBrief();return;}
-  $('cwLastFailureTitle').textContent=(unchangedEdit(lastFailure)?UNCHANGED_TITLE:proposedEdit(lastFailure)?PROPOSED_TITLE:FAILED_WHAT[lastFailure.kind])+failureWhen(lastFailure.finished_at);
+  $('cwLastFailureTitle').textContent=failureTitle(lastFailure)+failureWhen(lastFailure.finished_at);
   if($('cwLastFailureAdopt'))$('cwLastFailureAdopt').hidden=!proposedEdit(lastFailure);
   $('cwLastFailureReason').textContent=failureReason(lastFailure);
   $('cwLastFailureKept').textContent=state?.head?'لم تُحفظ نسخة جديدة، ونسخك السابقة كما هي.':'لم تُحفظ نسخة، ولم يتغير شيء في مشروعك.';
-  $('cwLastFailureNext').textContent=failureNext(lastFailure)+designCount(lastFailure);
-  $('cwLastFailureRetry').textContent=proposedEdit(lastFailure)?'اكتب تعديلًا آخر':lastFailure.kind==='chat_edit'?'العودة إلى التعديل':tooLarge(lastFailure)?'اكتب وصف المرحلة الأولى':lastFailure.kind==='design'&&!providerStop(lastFailure)?'صمّم مرة أخرى':'العودة إلى الوصف';
+  $('cwLastFailureNext').textContent=failureNext(lastFailure,state);
+  $('cwLastFailureRetry').textContent=retryLabel(lastFailure,state);
   syncFailureBrief();
   if(lastFailure.kind==='design'&&lastFailure.files===true)failureFiles(lastFailure.id).catch(()=>{});
 }
@@ -2161,9 +2108,9 @@ async function failureFiles(job){
   host.replaceChildren();
   if(keep)recoverOffer(host,job);
   // Said from the files listed, never promised by the reason (live QA 2026-11-30: «والتقرير» with no report).
-  el('p','ملفات المصمم من هذه المحاولة محفوظة ومتاحة للتنزيل:',host,'cw-muted cw-last-failure-files-title');
-  const list=el('div',null,host,'cw-actions');list.setAttribute('role','group');list.setAttribute('aria-label','ملفات المحاولة الأخيرة');
+  const list=el('div',null,null,'cw-actions');list.setAttribute('role','group');list.setAttribute('aria-label','ملفات المحاولة الأخيرة');
   fileButtons(list,job,files);
+  if(list.childElementCount){el('p','ملفات المصمم من هذه المحاولة محفوظة ومتاحة للتنزيل:',host,'cw-muted cw-last-failure-files-title');host.append(list);}
   host.hidden=!list.childElementCount&&!keep;
 }
 // Launch QA 2026-12-03: a villa the designer finished after 37 minutes was refused
@@ -2218,20 +2165,9 @@ function retryAfterFailure(){
   if(job.kind==='chat_edit'){step(3,{record:true});$('cwChat')?.focus();$('cwChatForm')?.scrollIntoView?.({block:'center',behavior:scrollMotion()});return;}
   step(1,{record:true});
   if(!$('cwBrief').value.trim())restoreFailureBrief();
-  if(providerStop(job)){
-    $('cwBrief').focus();
-    status('وصفك محفوظ في خانة الوصف. التوقف كان من جهتنا وأُبلغ فريق ACS؛ حاول بعد قليل بالوصف نفسه.');return;
-  }
-  if(job.error_code==='SERVER_RESTART'){
-    $('cwBrief').focus();
-    status('وصفك في خانة الوصف. توقف الطلب السابق لأن الخادم أُعيد تشغيله لتحديثه؛ أرسله مرة أخرى بالوصف نفسه.');return;
-  }
-  if(job.kind==='design'&&!tooLarge(job)&&$('cwDesigner')&&!$('cwDesigner').hidden){
-    $('cwDesigner').scrollIntoView?.({block:'center'});$('cwDesignFull').focus();
-    status('وصفك في خانة الوصف. راجعه ثم اضغط «صمّم المشروع بالكامل».');return;
-  }
-  $('cwBrief').focus();
-  status(tooLarge(job)?'اكتب وصف المرحلة الأولى من المبنى؛ وصفك السابق كاملًا في الخانة لتأخذ منه.':'وصفك في خانة الوصف. راجعه ثم حاول مرة أخرى.');
+  if(designsAgain(job,state)&&$('cwDesigner')&&!$('cwDesigner').hidden){$('cwDesigner').scrollIntoView?.({block:'center'});$('cwDesignFull').focus();}
+  else $('cwBrief').focus();
+  status(retryStatus(job,state));
 }
 // Launch QA 2026-12-02 (P-8): the designer's report said «لا توجد أي ملاحظة مانعة»
 // while ACS's review blocked approval, so the owner read two verdicts. The report
@@ -2392,9 +2328,9 @@ async function handleJob(job) {
     // never discarded, never written over the newer revision. The owner chooses.
     stopProgress();clearTimeout(pollTimer);pendingJob=null;try{localStorage.removeItem(jobKey());}catch(e){}
     $('cwRecoverJob').hidden=true;$('cwDismissJob').hidden=true;$('cwResumeJob').hidden=true;
-    if(job.choice.adopted_revision_id){hideChoice();await refresh(job.choice.adopted_revision_id);status(CHOICE_ADOPTED);return;}
+    if(job.choice.adopted_revision_id){hideChoice();await refresh(job.choice.adopted_revision_id);status(job.error_message);return;}
     await refresh();showChoice(job.id);
-    status('حُفظ تعديل أحدث أثناء التوليد، فاحتفظنا بالنسخة المولّدة منفصلة دون أن تستبدل تعديلك. اختر: الإبقاء على تعديلك أو استخدام النسخة المولّدة.',true);return;
+    status(job.error_message,true);return;
   }
   if(['FAILED','INTERRUPTED'].includes(job.state)){
     // A finished job holds nothing open: release the workspace at once instead
@@ -2413,26 +2349,17 @@ async function handleJob(job) {
     if(job.decision?.state==='WAITING_FOR_DECISION')tabNotice('بانتظار اختيار المقاس');
     else{journey('failed',{surface:'workspace',code:job.error_code||job.state,project:projectId});tabNotice('! لم تكتمل المهمة');}
     stopProgress();clearTimeout(pollTimer);pendingJob=null;try{localStorage.removeItem(jobKey());}catch(e){}
-    if(job.state==='FAILED')renderLastFailure({id:job.id,kind,error_code:job.error_code,error_message:job.error_message,finished_at:new Date().toISOString(),
+    // The card's record, as last_failed_job gives it on reopening.
+    const failed={id:job.id,kind,error_code:job.error_code,error_message:job.error_message,way:job.way,counted:job.counted,finished_at:new Date().toISOString(),
       can_resume:job.can_resume===true,beyond_quick:job.beyond_quick===true,files:job.files===true,brief:null,
       reference_revision_id:typeof job.reference_revision_id==='string'?job.reference_revision_id:null,provider_calls:job.provider_calls,
-      outcome:typeof job.outcome==='string'?job.outcome:null,decision:job.decision,proposal:job.proposal&&typeof job.proposal==='object'?job.proposal:null,...(repair&&repairRecord(job))});
+      outcome:typeof job.outcome==='string'?job.outcome:null,decision:job.decision,proposal:job.proposal&&typeof job.proposal==='object'?job.proposal:null,...(repair&&repairRecord(job))};
+    if(job.state==='FAILED')renderLastFailure(failed);
     failedJob=job.can_resume===true?job.id:null;failedCalls=Number.isInteger(job.provider_calls)?job.provider_calls:0;
     $('cwRecoverJob').hidden=true;$('cwDismissJob').hidden=true;$('cwResumeJob').hidden=!failedJob;
     // Too large for the quick generator: a resume could never finish it.
     const toDesigner=job.beyond_quick===true&&state?.designer_enabled===true;$('cwToDesigner').hidden=!toDesigner;
-    const reason=typeof job.error_message==='string'&&job.error_message.length<=600&&/[\u0600-\u06FF]/.test(job.error_message)?job.error_message
-      :kind==='chat_edit'?'تعذّر إكمال التعديل.':kind==='design'?'لم يكتمل التصميم.':'تعذّر إكمال التوليد.';
-    // A chat edit the model answered with the same plan: said plainly, never «تم الحفظ»,
-    // with the way on that fits what the reply found (live QA 2026-12-02, C-4/V-1:
-    // «اذكر الغرفة والمقاس» to an owner who had written both).
-    const unchanged=job.error_code==='CHAT_EDIT_NO_CHANGE',proposed=job.error_code==='CHAT_EDIT_PROPOSED_SIZE'&&!!job.proposal;
-    const outside=kind==='chat_edit'&&job.error_code==='CHAT_EDIT_OUTSIDE_FOOTPRINT';
-    const next=toDesigner?' اضغط «صمّم المشروع بالكامل» بالوصف نفسه.':failedJob?' يمكنك استئناف المراحل المحفوظة (طلبات جديدة للذكاء الاصطناعي) أو تعديل طلبك.'
-      :unchanged?' '+(EDIT_UNCHANGED_HINTS[job.outcome]||'جرّب صياغة أوضح: اذكر الغرفة والدور والمقاس أو الموضع المطلوب.')
-      :outside?' '+EDIT_UNCHANGED_HINTS.no_space
-      :proposed?' اعتمد المقاس المقترح من البطاقة أدناه، أو اكتب تعديلًا آخر.':kind==='chat_edit'&&job.error_code==='INVALID_GEOMETRY'?' '+GEOMETRY_NEXT.replace('الخطوة التالية: ','')
-      :kind==='chat_edit'?' '+EDIT_RETRY_HINT:'';
+    const reason=failureReason(failed),notice=isNotice(failed);
     // Said once (live QA 2026-11-30: «لم تُحفظ نسخة جديدة» twice in one line).
     const kept=/لم تُحفظ/.test(reason)?' نسخك السابقة كما هي.':' لم تُحفظ نسخة جديدة، ونسخك السابقة كما هي.';
     // Launch test round 4 (L3-14, 393 × 852 phone): a fresh edit's failure was said three
@@ -2442,10 +2369,11 @@ async function handleJob(job) {
     const card=job.state==='FAILED'&&kind!=='design'&&!$('cwLastFailure').hidden;
     if(card){
       hideToast(false);
-      status((unchanged?UNCHANGED_TITLE:proposed?'لديك '+PROPOSED_TITLE:repair?REPAIR_TITLE:FAILED_WHAT[kind])+'؛ السبب والخطوة التالية في البطاقة أدناه.',!unchanged&&!proposed,{toast:false});
+      status((proposedEdit(failed)?'لديك ':'')+failureTitle(failed)+'؛ السبب والخطوة التالية في البطاقة أدناه.',!notice,{toast:false});
       ($('cwStatus').closest('.cw-statusbar')||$('cwLastFailure')).scrollIntoView?.({block:'start',behavior:scrollMotion()});
     }
-    else status(job.state==='INTERRUPTED'?'توقف الخادم أثناء المهمة. راجع قائمة النسخ؛ يمكنك إرسال الطلب مرة أخرى إن لم تظهر نسخة جديدة.':reason+kept+next,!unchanged&&!proposed);
+    else status(job.state==='INTERRUPTED'?'توقف الخادم أثناء المهمة. راجع قائمة النسخ؛ يمكنك إرسال الطلب مرة أخرى إن لم تظهر نسخة جديدة.':reason+kept+(kind==='design'?'':failureNext(failed,state).replace(/^الخطوة التالية:/,'')),!notice);
+    if(kind==='design')freshTrialBalance().then(()=>{if(lastFailure?.id===job.id&&trialUsedUp(state))renderLastFailure(lastFailure);});
     if(repair)await refresh(job.revision_id).catch(()=>{}); // the draft, opened
     setBusy(false);return;
   }
@@ -2477,13 +2405,6 @@ function tabNotice(text){
   if(tabTitle===null){tabTitle=doc.title;doc.addEventListener('visibilitychange',function seen(){if(doc.hidden)return;doc.title=tabTitle;tabTitle=null;doc.removeEventListener('visibilitychange',seen);});}
   doc.title=text+' — '+tabTitle;
 }
-// The status line's way on after a written edit that changed nothing, by what the
-// reply found (the card below says it in full: failureNext).
-const EDIT_UNCHANGED_HINTS={
-  already_done:'لا يلزمك طلب آخر لهذا: المخطط فيه ما طلبته بحسب الرد. إن رأيت غير ذلك فصف ما تراه ناقصًا في المخطط نفسه.',
-  no_space:'المكان لا يتسع لما طلبته: اطلب مقاسًا أصغر قليلًا، أو تصغير غرفة مجاورة تسمّيها لتتسع له.',
-  not_possible:'اطلب بديلًا يتجنب السبب المذكور، مثل موضع آخر أو جدار آخر.',
-  unclear:'سمِّ الغرفة كما تظهر في المخطط، ومعها شقتها ودورها، مثل «وسّع مطبخ الشقة 1 في الدور الأول إلى 4 × 3 م».'};
 // Launch test round 4 (L4-2): «وسّع المطبخ في الدور الأول إلى 4 × 3» spent a request
 // on a storey of two flats' kitchens, and the reply asked which one. The page asks
 // first, from the rooms the plan shows (core/chat-target.mjs), and sends nothing.
@@ -2503,25 +2424,23 @@ function showChatAsk(ask){
   as.addEventListener('click',()=>{chatAskSkip=true;hideChatAsk();$('cwChatForm').requestSubmit();});
   $('cwChatAsk').hidden=false;$('cwChatAsk').scrollIntoView?.({block:'nearest'});
 }
-const EDIT_RETRY_HINT='أرسل الطلب مرة أخرى، ويفضَّل أن تقسمه إلى طلبات أقصر: تغيير واحد أو غرفة واحدة في كل طلب.';
-const CHOICE_ADOPTED='اعتُمدت النسخة المولّدة كنسخة جديدة. تعديلك السابق محفوظ في سجل النسخ ويمكن استعادته.';
-function showChoice(jobId){const box=$('cwChoice');box.dataset.job=jobId;box.hidden=false;}
+function showChoice(jobId){const box=$('cwChoice');box.dataset.job=jobId;box.hidden=false;memberStudio.sync();}
 function hideChoice(){const box=$('cwChoice');if(box){box.hidden=true;delete box.dataset.job;}}
-function keepEdit(){hideChoice();status('أبقينا تعديلك كما هو. النسخة المولّدة محفوظة، ويمكنك استخدامها لاحقًا من «نسخ مولّدة محفوظة».');return listGenerated();}
+function keepEdit(){hideChoice();status('أبقينا النسخة الحالية كما هي. نتيجة طلبك محفوظة، وتجدها في «نتائج محفوظة لم تُستخدم بعد».');return listGenerated();}
 async function useGenerated(jobId){
-  if(!jobId)throw new Error('اختر النسخة المولّدة من جديد.');
-  if(!state?.head)throw new Error('افتح آخر نسخة أولًا.');
-  const data=await api({action:'adopt_generated',job_id:jobId,expected_head:state.head,confirmed:true});
-  hideChoice();await refresh(data.revision_id);status(CHOICE_ADOPTED);await listGenerated();
+  if(!jobId)throw new Error('اختر النتيجة المحفوظة من جديد.');
+  if(!state)throw new Error('افتح المشروع أولًا.');
+  const data=await api({action:'adopt_generated',job_id:jobId,expected_head:state.head??null,confirmed:true});   // null: his first version
+  hideChoice();await refresh(data.revision_id);status(data.job.error_message);await listGenerated();
 }
 async function listGenerated(){
   const host=$('cwGeneratedVersions');if(!host)return;
   let data;try{data=await api({action:'generated_versions'});}catch(e){return;}
   const open=(Array.isArray(data?.versions)?data.versions:[]).filter(v=>typeof v?.job_id==='string'&&!v.adopted_revision_id);
   host.replaceChildren();host.hidden=!open.length;
-  if(!open.length)return;
-  el('p','نسخ مولّدة محفوظة لم تُعتمد بعد. استخدام إحداها يحفظها كنسخة جديدة دون توليد جديد، ويبقى تعديلك في السجل.',host,'cw-muted');
-  for(const v of open){const b=el('button','استخدام النسخة المولّدة المحفوظة',host);b.type='button';b.dataset.mutate='';b.addEventListener('click',()=>run(()=>useGenerated(v.job_id)));}
+  if(open.length)el('p','نتائج محفوظة لم تُستخدم بعد. استخدام إحداها يحفظها كنسخة جديدة دون طلب جديد للذكاء الاصطناعي، وتبقى النسخة الحالية في السجل.',host,'cw-muted');
+  for(const v of open){const b=el('button','استخدام النتيجة المحفوظة',host);b.type='button';b.dataset.mutate='';b.addEventListener('click',()=>run(()=>useGenerated(v.job_id)));}
+  memberStudio.sync();                 // the studio's panel says one waits
 }
 async function poll(){if(!pendingJob)return;try{await handleJob((await api({action:'job',job_id:pendingJob})).job);}catch(e){progressPhase('UNKNOWN');if(e.code==='REVISION_NOT_FOUND')$('cwDismissJob').hidden=false;throw e;}}
 // Live 2026-11-29: the owner left Safari for a moment, online, and came back to
@@ -2774,7 +2693,7 @@ function mount(){
   <div class="cw-statusbar"><div id="cwStatus" class="cw-status" role="status" aria-live="polite"></div><div class="cw-status-actions"><button id="cwRetryOpen" type="button" hidden>أعد فتح المشروع</button><button id="cwRecoverJob" type="button" hidden>متابعة المهمة</button><button id="cwDismissJob" type="button" hidden>إنهاء المتابعة والسماح بطلب جديد</button><button id="cwReload" type="button" class="cw-quiet" title="تحديث المشروع" aria-label="تحديث المشروع"><span aria-hidden="true">↻</span> تحديث</button></div></div>
   <section id="cwLastFailure" class="cw-card cw-last-failure" role="group" aria-labelledby="cwLastFailureTitle" hidden><h2 id="cwLastFailureTitle"></h2><p id="cwLastFailureReason"></p><p id="cwLastFailureKept"></p><p id="cwLastFailureNext" class="cw-last-failure-next"></p><div id="cwLastFailureFiles" hidden></div><div class="cw-actions"><button id="cwLastFailureAdopt" type="button" class="cw-primary" hidden>اعتمد المقاس المقترح</button><button id="cwLastFailureRetry" type="button" class="cw-primary">العودة إلى الوصف</button><button id="cwLastFailureBrief" type="button" hidden>ضع وصف المحاولة في خانة الوصف</button></div></section>
   <div id="cwToast" class="cw-toast" hidden><p id="cwToastText"></p><button id="cwToastClose" type="button" aria-label="إغلاق التنبيه" title="إغلاق"><span aria-hidden="true">×</span></button></div>
-  <section id="cwChoice" class="cw-card" role="group" aria-labelledby="cwChoiceTitle" hidden><h2 id="cwChoiceTitle">أي نسخة تريد اعتمادها؟</h2><p class="cw-muted">تعديلك هو النسخة الحالية. النسخة المولّدة محفوظة منفصلة ولن يُحسب توليدها مرة ثانية. ما لا تختاره يبقى محفوظًا.</p><div class="cw-actions"><button id="cwKeepEdit" type="button">الإبقاء على تعديلي</button><button id="cwUseGenerated" type="button" class="cw-primary">استخدام النسخة المولّدة</button></div></section>
+  <section id="cwChoice" class="cw-card" role="group" aria-labelledby="cwChoiceTitle" hidden><h2 id="cwChoiceTitle">أي نسخة تريد اعتمادها؟</h2><p class="cw-muted">النسخة الأحدث هي الحالية الآن. نتيجة طلبك بُنيت على النسخة التي قبلها، فليس فيها ما حُفظ بعدها. ما لا تختاره يبقى محفوظًا، ولن يُحسب طلب جديد.</p><div class="cw-actions"><button id="cwKeepEdit" type="button">الإبقاء على النسخة الحالية</button><button id="cwUseGenerated" type="button" class="cw-primary">استخدام نتيجة طلبي</button></div></section>
   <div id="cwGeneratedVersions" class="cw-card" hidden></div>
   <section id="cwJobProgress" class="cw-card cw-job-progress" aria-label="متابعة إعداد المخطط" hidden><strong id="cwJobPhase" role="status" aria-live="polite"></strong><p id="cwJobStep" class="cw-job-step" aria-live="polite" hidden></p><progress id="cwJobActivity" aria-label="جارٍ تنفيذ المهمة"></progress><output id="cwJobElapsed" aria-live="off"></output><p id="cwJobHeartbeat" class="cw-muted" aria-live="off"></p><p class="cw-muted">يمكنك إغلاق الصفحة والعودة؛ نتابع المهمة نفسها ويظهر المخطط عند اكتماله.</p></section>
   <section data-step-panel="1"><form id="cwBriefForm" class="cw-card cw-form" novalidate><h2>صف مشروعك</h2><label for="cwType">نوع المبنى</label><select id="cwType"><option value="residential">سكني / عمارة / فيلا</option><option value="warehouse">مستودع / صناعي</option></select><label for="cwBrief">الوصف</label><textarea id="cwBrief" rows="6" maxlength="58000" placeholder="مثال: فيلا من دورين على أرض 20 × 30 م، أربع غرف نوم ومجلس قريب من المدخل…"></textarea><div class="cw-fields"><div><label for="cwWidth">عرض الأرض (م)</label><input id="cwWidth" type="text" inputmode="decimal" autocomplete="off" placeholder="غير محدد"></div><div><label for="cwDepth">عمق الأرض (م)</label><input id="cwDepth" type="text" inputmode="decimal" autocomplete="off" placeholder="غير محدد"></div><div><label for="cwLevels">عدد الأدوار</label><input id="cwLevels" type="text" inputmode="numeric" autocomplete="off" placeholder="غير محدد"></div></div><details id="cwBriefMore" class="cw-more"><summary>تفاصيل إضافية (اختياري)</summary><div id="cwBriefMoreBody"><h3>متطلبات تريد التحقق منها</h3><p class="cw-muted">أعداد أو مساحات أو مقاسات غرف صافية (العرض × العمق). اكتب بقية القيود في الوصف.</p><div class="cw-table-wrap"><table class="cw-req-table"><thead><tr><th>المتطلب</th><th>الاستخدام</th><th>القيمة</th><th></th></tr></thead><tbody id="cwRequirements"></tbody></table></div><button id="cwAddRequirement" type="button">+ إضافة متطلب</button></div></details><label class="cw-check"><input id="cwConfirmed" type="checkbox">راجعت الوصف والأرقام، وأؤكد استخدامها في التصميم.</label><button type="submit" class="cw-primary cw-next">التالي: اختيار التصميم <span aria-hidden="true">←</span></button></form></section>
@@ -3152,11 +3071,10 @@ async function start(){
     let deleted=null;try{deleted=sessionStorage.getItem('acs_project_deleted');sessionStorage.removeItem('acs_project_deleted');}catch(e){}
     const current=$('cwProject').selectedOptions?.[0]?.textContent||'';
     if(deleted)status('حُذف المشروع '+(deleted!=='1'?'«'+deleted.slice(0,120)+'» ':'')+'نهائيًا بكل نسخه وملفاته.'+(current?' أنت الآن في مشروع «'+current+'».':''),false,{toast:true});
-    else if(lastFailure&&unchangedEdit(lastFailure))status('فتحنا مشروعك. '+UNCHANGED_TITLE+'؛ ما ذكره الذكاء الاصطناعي وطريقة صياغة التغيير في البطاقة أدناه.');
-    else if(lastFailure&&proposedEdit(lastFailure))status('فتحنا مشروعك. لديك '+PROPOSED_TITLE+' في البطاقة أدناه؛ اعتماده لا يحتاج طلبًا جديدًا للذكاء الاصطناعي.');
+    else if(isNotice(lastFailure))status('فتحنا مشروعك. '+failureTitle(lastFailure)+'؛ السبب والخطوة التالية في البطاقة أدناه.');
     // Launch test round 3 (L3-14): the status line, the card and a red banner over the form
     // on a phone said the same failure three times. The card says it; the line points to it.
-    else if(lastFailure){hideToast(false);status('فتحنا مشروعك. '+FAILED_WHAT[lastFailure.kind]+' في آخر محاولة؛ السبب والخطوة التالية في البطاقة أدناه.',true,{toast:false});}
+    else if(lastFailure){hideToast(false);status('فتحنا مشروعك. '+failureTitle(lastFailure)+' في آخر محاولة؛ السبب والخطوة التالية في البطاقة أدناه.',true,{toast:false});}
     else status(state?.head?'مشروعك جاهز.':'مشروعك جاهز. ابدأ بوصف مبناك.');
     const linked=linkedAccountLine(window.ACS.authSession?.user,$('cwStatus').textContent);if(linked)status(linked,false,{toast:true});}
   catch(e){safeError(e);fillBrief(null);openFailed();}

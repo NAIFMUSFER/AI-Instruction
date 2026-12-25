@@ -165,7 +165,7 @@ class ASecondDoorOnTheHalfLanding(unittest.TestCase):
 class TheDesignerPathTakesTheStep(unittest.TestCase):
     def test_admit_and_reimport_run_the_step_before_saving(self):
         src = (ROOT / "acs_designer_workspace.py").read_text(encoding="utf-8")
-        for start in ("def admit(", "def reimport("):
+        for start in ("def admit(", "def _imported("):
             body = src[src.index(start):]
             body = body[:body.index("\ndef ")]
             self.assertLess(body.index("building = _stair_doors(building, admitted, ws)"),

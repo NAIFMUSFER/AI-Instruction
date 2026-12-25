@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import * as failureWords from '../../public/app/ui/failure-words.mjs';   // imported by the page
 
 // Live QA 2026-11-29. R-20: one 400 POST /plan/commands at the end of every job:
 // the page asked for the measured revision comparison although a version had no
@@ -18,7 +19,7 @@ const typed=typology=>({scorecard:{typology}});
 function setup({before,after}){
   const nodes=new Map(),requests=[],statuses=[];
   const node=id=>{if(!nodes.has(id))nodes.set(id,{id,hidden:false,dataset:{},options:[],value:'',textContent:''});return nodes.get(id);};
-  const context=vm.createContext({
+  const context=vm.createContext({...failureWords,
     $:node,pendingJob:JOB,pollTimer:null,state:{head:'R1',revision_id:'R1'},packet:before,progressState:null,
     stopProgress(){},clearTimeout(){},setTimeout(){},progressPhase(){},setBusy(){},schedulePoll(){},renderLastFailure(){},
     journey(){return false;},projectId:null,   // core/journey.mjs, an import of the module
@@ -68,13 +69,13 @@ const compares=t=>t.requests.filter(r=>r.body.action==='compare');
 }
 {
   const t=setup({before:typed('apartment'),after:typed('apartment')});
-  await t.context.handleJob({id:JOB,state:'FAILED',error_code:'CHAT_EDIT_NO_CHANGE',revision_id:null,can_resume:false,choice:null,provider_calls:2,
+  await t.context.handleJob({id:JOB,kind:'chat_edit',state:'FAILED',error_code:'CHAT_EDIT_NO_CHANGE',revision_id:null,can_resume:false,choice:null,provider_calls:2,
     error_message:'لم يتغيّر المخطط: أعاد الذكاء الاصطناعي المخطط نفسه دون أي تعديل في الغرف أو الأبواب أو النوافذ، فلم نحسب طلبك منفّذًا. وذكر في رده: «المدخل على البسطة بالفعل.». استُخدم في هذه المحاولة طلبان من رصيد الذكاء الاصطناعي.'});
   const [kind,text]=t.statuses.at(-1);
   assert.equal(kind,'info','a notice, not a failure: the plan may already do what was asked (live QA 2026-11-30)');
   assert.ok(text.includes('لم يتغيّر المخطط')&&text.includes('«المدخل على البسطة بالفعل.»'),text);
   assert.ok(text.includes('طلبان من رصيد الذكاء الاصطناعي'),'the paid requests are named: '+text);
-  assert.ok(text.includes('لم تُحفظ نسخة جديدة')&&text.includes('اذكر الغرفة والدور'),text);
+  assert.ok(text.includes('لم تُحفظ نسخة جديدة')&&text.includes('اذكر الغرفة ودورها'),text);
   assert.ok(!text.includes('تم حفظ'),'never reported as saved: '+text);
   assert.equal(t.requests.length,0,'nothing is requested');
   assert.equal(t.context.pendingJob,null,'the finished job no longer blocks new work');

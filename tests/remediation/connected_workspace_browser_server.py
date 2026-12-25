@@ -516,7 +516,10 @@ def application(database,designer=False,cafe=False):
                 query=urllib.parse.parse_qs(urllib.parse.urlsplit(path).query)
                 if 'id' not in query:  # job listings: newest first, filtered
                     documents=[json.loads(row[0]) for row in con.execute('select document from ci_jobs order by rowid desc')]
-                    return [d for d in documents if listed(d,query)][:5]
+                    # The aliases a select names (session_id:checkpoint->>session_id) and its limit, as PostgREST gives them.
+                    aliases=[part.split(':checkpoint->>',1) for part in query.get('select',[''])[0].split(',') if ':checkpoint->>' in part]
+                    rows=[d for d in documents if listed(d,query)][:int(query.get('limit',['5'])[0])]
+                    return [dict(d,**{name:(d.get('checkpoint') or {}).get(key) for name,key in aliases}) for d in rows]
                 job_id=query['id'][0].removeprefix('eq.')
                 row=con.execute('select document from ci_jobs where id=?',(job_id,)).fetchone()
                 if not row:return []

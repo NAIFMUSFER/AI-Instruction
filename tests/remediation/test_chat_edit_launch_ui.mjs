@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import * as THREE from 'three';
-// FB-24's restart wording lives in design-status.mjs.
-import {restartNext} from '../../public/app/ui/design-status.mjs';
+// The card's words live in failure-words.mjs; the page imports them, so its slices run with them.
+import * as failureWords from '../../public/app/ui/failure-words.mjs';
 
 // Launch test round 1 (2026-12-02): the page side of written edits and paid actions.
 // The shipped code is run here against stand-ins; no network, no provider.
@@ -37,10 +37,9 @@ function jobSetup({state={head:'R1',revision_id:'R1'},refreshTo=null,card=false}
   const statuses=[],failures=[],refreshes=[],toasts=[],landed=[];
   const node=new Map(),$=id=>{if(!node.has(id))node.set(id,{id,hidden:false,dataset:{},options:[],value:'',textContent:'',closest:()=>null,scrollIntoView(){toasts.push('scroll:'+id);}});return node.get(id);};
   $('cwLastFailure').hidden=!card;
-  const context=vm.createContext({$,pendingJob:'J1',pollTimer:null,state,packet:null,progressState:null,
+  const context=vm.createContext({...failureWords,trialUsedUp:()=>'',freshTrialBalance:async()=>{},lastFailure:null,$,pendingJob:'J1',pollTimer:null,state,packet:null,progressState:null,
     stopProgress(){},clearTimeout(){},setTimeout(){},progressPhase(){},setBusy(){},schedulePoll(){},clearOfBanner(){},journey(){return false;},projectId:null,
-    hideToast:()=>toasts.push('hidden'),FAILED_WHAT:{chat_edit:'لم يكتمل التعديل بالكتابة',design:'لم يكتمل التصميم',generate:'لم يكتمل التوليد السريع'},
-    UNCHANGED_TITLE:'لم يتغيّر المخطط بطلبك الأخير',PROPOSED_TITLE:'مقاس مقترح بانتظار موافقتك',matchMedia:()=>({matches:true}),scrollMotion:()=>'auto',GEOMETRY_NEXT:'الخطوة التالية: اطلب تغييرًا واحدًا في كل مرة.',
+    hideToast:()=>toasts.push('hidden'),matchMedia:()=>({matches:true}),scrollMotion:()=>'auto',
     renderLastFailure:job=>failures.push(job),jobKey:()=>'job',localStorage:{removeItem(){},setItem(){}},
     status:(text,error,opts)=>statuses.push([error?'error':'info',text,opts]),showComparison(){},hideChoice(){},showChoice(){},listGenerated:async()=>{},
     designNotices:()=>[],api:async()=>{throw new Error('no request expected');},
@@ -53,9 +52,15 @@ await check('A-3: a failed edit is said as an edit',async()=>{
   // A-3: an edit followed from another device (no progress state here) ended as
   // «لم يكتمل التوليد السريع» with «راجع وصفك»: the job's own kind is used.
   const t=jobSetup();
-  await t.context.handleJob({id:'J1',kind:'chat_edit',state:'FAILED',error_code:'ACS_TIMEOUT',provider_calls:2,can_resume:false,choice:null,
+  await t.context.handleJob({id:'J1',kind:'chat_edit',state:'FAILED',error_code:'ACS_TIMEOUT',way:'shorter',provider_calls:2,can_resume:false,choice:null,
     error_message:'لم يُنهِ الذكاء الاصطناعي التعديل خلال مهلته (14 دقيقة)، فأوقفناه ولم يُطبّق. نسختك كما هي. استُخدم في هذه المحاولة طلبان للذكاء الاصطناعي، مجانًا في الفترة التجريبية.'});
   ok(t.failures[0].kind==='chat_edit','the failure card is an edit\'s: '+t.failures[0].kind);
+  // Audit 25 Dec 2026: the page's own record dropped both, so the card guessed the way on from
+  // a list of its own and never said whether a failed design was counted.
+  ok(t.failures[0].way==='shorter','the card is told the server\'s way on');
+  const design=jobSetup();
+  await design.context.handleJob({id:'J1',kind:'design',state:'FAILED',error_code:'STALE_REVISION',way:'latest',counted:true,provider_calls:1,choice:null,error_message:'تغيّر المشروع.'});
+  ok(design.failures[0].counted===true&&design.failures[0].way==='latest','and whether the design was counted');
   const [kind,text]=t.statuses.at(-1);
   ok(kind==='error'&&text.includes('أرسل الطلب مرة أخرى، ويفضَّل أن تقسمه')&&!text.includes('راجع وصفك'),text);
   const fallback=jobSetup();
@@ -63,7 +68,7 @@ await check('A-3: a failed edit is said as an edit',async()=>{
   ok(fallback.statuses.at(-1)[1].startsWith('تعذّر إكمال التعديل.'),'an edit is never «تعذّر إكمال التوليد»: '+fallback.statuses.at(-1)[1]);
 });
 await check('C-4/V-1: a no-change edit gives the way on that fits',async()=>{
-for(const [outcome,words] of [['already_done','لا يلزمك طلب آخر لهذا'],['no_space','اطلب مقاسًا أصغر قليلًا'],['not_possible','اطلب بديلًا يتجنب السبب']]){
+for(const [outcome,words] of [['already_done','لا يلزمك طلب آخر لهذا'],['no_space','اطلب مقاسًا أصغر قليلًا'],['not_possible','اطلب بديلًا يتجنبه']]){
   // C-4, V-1: the way on follows what the reply found, never «اذكر الغرفة والمقاس» to an owner who did.
   const t=jobSetup();
   await t.context.handleJob({id:'J1',kind:'chat_edit',state:'FAILED',error_code:'CHAT_EDIT_NO_CHANGE',outcome,provider_calls:1,choice:null,
@@ -103,16 +108,13 @@ await check("P-7: the latest version is reopened, not a stale job's",async()=>{
 
 // ── The failure card ──────────────────────────────────────────────────────
 const cardSource=slice('const JOB_KINDS=','// The report on the page');
-// The card's word tables live in failure-words.mjs (FB-15, the page's size cap); the page
-// imports them, so the card's slice runs with them as the page does.
-const failureWords=await import('../../public/app/ui/failure-words.mjs');
 function card({head='R1'}={}){
   const nodes=new Map();
   const node=id=>{if(!nodes.has(id)){const classes=new Set();nodes.set(id,{id,hidden:id==='cwLastFailure'||id==='cwLastFailureAdopt',dataset:{},children:[],textContent:'',value:'',
     classList:{toggle:(name,on)=>{on?classes.add(name):classes.delete(name);},contains:name=>classes.has(name)},
     replaceChildren(){this.children=[];},append(child){this.children.push(child);},focus(){},scrollIntoView(){},dispatchEvent(){}});}return nodes.get(id);};
   const requests=[],statuses=[];
-  const context=vm.createContext({...failureWords,$:node,pendingJob:null,state:{head,revision_id:head},Event:class{},hasArabic:t=>/[؀-ۿ]/.test(t),restartNext,
+  const context=vm.createContext({...failureWords,$:node,pendingJob:null,state:{head,revision_id:head},Event:class{},
     el:()=>({append(){},setAttribute(){}}),fileButtons(){},step(){},status:(text)=>statuses.push(text),
     api:async body=>{requests.push(body);return {revision_id:'R2'};},refresh:async()=>{}});
   vm.runInContext(cardSource+';globalThis.__card={renderLastFailure,adoptProposedSize};',context);
@@ -133,7 +135,7 @@ await check('the size confirmation identifies the persisted question and its rev
 });
 await check('the failure card: edits, findings, the proposal taken free',async()=>{
   const c=card();
-  c.renderLastFailure({id:'J1',kind:'chat_edit',error_code:'ACS_UPSTREAM_INVALID_JSON',error_message:'أعاد الذكاء الاصطناعي ردًا لا يمكن تطبيقه على مخططك، فلم يُطبّق التعديل.'});
+  c.renderLastFailure({id:'J1',kind:'chat_edit',error_code:'ACS_UPSTREAM_INVALID_JSON',way:'shorter',error_message:'أعاد الذكاء الاصطناعي ردًا لا يمكن تطبيقه على مخططك، فلم يُطبّق التعديل.'});
   ok(c.node('cwLastFailureTitle').textContent==='لم يكتمل التعديل بالكتابة','P-3\'s card is titled as an edit');
   ok(c.node('cwLastFailureNext').textContent.includes('قسمه')||c.node('cwLastFailureNext').textContent.includes('تقسمه'),c.node('cwLastFailureNext').textContent);
   c.renderLastFailure({id:'J2',kind:'chat_edit',error_code:'CHAT_EDIT_NO_CHANGE',outcome:'already_done',error_message:'لم يتغيّر المخطط.'});
@@ -238,7 +240,7 @@ await check('the album follows the street side',async()=>{
 await check('round 4 (L3-14): a fresh failure is said once, in its card, with no banner over the plan',async()=>{
   // 393 × 852: the same sentence in the status line, the card and a banner over the plan.
   const t=jobSetup({card:true});
-  await t.context.handleJob({id:'J1',kind:'chat_edit',state:'FAILED',error_code:'ACS_TIMEOUT',provider_calls:2,can_resume:false,choice:null,
+  await t.context.handleJob({id:'J1',kind:'chat_edit',state:'FAILED',error_code:'ACS_TIMEOUT',way:'shorter',provider_calls:2,can_resume:false,choice:null,
     error_message:'لم يُنهِ الذكاء الاصطناعي التعديل خلال مهلته (14 دقيقة)، فأوقفناه ولم يُطبّق. نسختك كما هي.'});
   const [kind,text,opts]=t.statuses.at(-1);
   ok(t.failures[0].id==='J1','the card is given the job');
@@ -311,7 +313,7 @@ await check('round 4 (L4-2): which flat\'s kitchen is asked on the page, before 
   const ctx=vm.createContext({$,packet,state:{head:'R1',revision_id:'R1'},pendingJob:null,ambiguousTarget,isRoofProjection:p=>p?.level_kind==='roof',roomLabel:l=>l,
     el:(tag,text,parent)=>{const n=new Node(tag);n.textContent=text;parent?.append(n);return n;},run:f=>{busy=f();},status(){},
     confirmPaid:async text=>{confirms.push(text);return false;},chatConfirmText:()=>'cost',api:async b=>{sent.push(b);},crypto:{randomUUID:()=>'U'},CHAT_CALLS:3});
-  vm.runInContext(slice('let chatAskSkip=','const EDIT_RETRY_HINT=')+slice("$('cwChat').addEventListener('input'","$('cwSelection').addEventListener"),ctx);
+  vm.runInContext(slice('let chatAskSkip=','function showChoice(')+slice("$('cwChat').addEventListener('input'","$('cwSelection').addEventListener"),ctx);
   $('cwChat').value=asked;$('cwChatForm').requestSubmit();await busy;
   ok(!$('cwChatAsk').hidden&&confirms.length===0&&sent.length===0,'asked on the page; no confirmation, no request');
   ok($('cwChatAskText').textContent.startsWith('«المطبخ» في الدور الأول أكثر من غرفة واحدة')&&$('cwChatAskText').textContent.includes('لم يُستخدم أي طلب'),$('cwChatAskText').textContent);

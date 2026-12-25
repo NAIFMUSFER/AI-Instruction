@@ -273,17 +273,13 @@ class SessionList(unittest.TestCase):
         self.assertEqual(D.committed_cents(self.listing(pages=30, per_page=2, step_hours=1), D.PRODUCT_TAG,
                                            "2026-11-29T10:00:00"), 25 * 1000)
 
-    def test_the_per_account_count_refuses_when_the_list_is_incomplete(self):
+    def test_the_shared_caps_words_promise_no_calendar_day(self):
         import acs_designer_workspace as DW
-        from acs_plan_review import PlanError
-        with self.assertRaises(PlanError) as refused:
-            DW.sessions_counted(self.listing(pages=DW.ACCOUNT_PAGES + 1), "a", "2026-11-29T10:00:00")
-        self.assertEqual(refused.exception.code, "DESIGNER_DAILY_CAP_REACHED")
-        # The cap is a rolling 24 hours shared by every account, not a calendar day:
-        # the words say so and do not promise «غدًا» (owner launch, 2026-12-12).
+        # A rolling 24 hours shared by every account, not a calendar day: the words
+        # say so and do not promise «غدًا» (owner launch, 2026-12-12).
         for words in ("آخر 24 ساعة", "وصفك محفوظ", "التوليد السريع"):
-            self.assertIn(words, str(refused.exception), "the message of the shared cap")
-        self.assertNotIn("غدًا", str(refused.exception))
+            self.assertIn(words, DW.message("DESIGNER_DAILY_CAP_REACHED"), "the message of the shared cap")
+        self.assertNotIn("غدًا", DW.message("DESIGNER_DAILY_CAP_REACHED"))
 
 
 class Results(unittest.TestCase):

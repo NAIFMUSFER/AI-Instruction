@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import {spawnSync} from 'node:child_process';
 // The trial's words moved beside the type chips that say them (public/app/ui/building-type.mjs).
-import {designsText, trialNote, designConfirmation} from '../../public/app/ui/building-type.mjs';
+import {DESIGN_MINUTES, designsText, trialNote, designConfirmation, usualMinutes} from '../../public/app/ui/building-type.mjs';
 import {DESIGN_WAIT} from '../../public/app/ui/spend-wait.mjs';
 
 // Live 2026-11-29 (QA): a hospital design ran 35-40 minutes while its card still
@@ -15,10 +15,10 @@ const start = source.indexOf('export function minutesText(');
 const end = source.indexOf('function progressTick(');
 assert.ok(start > 0 && end > start, 'the progress words are found before progressTick');
 // DESIGN_WAIT is the module's import (design-status.mjs, from spend-wait.mjs).
-const context = vm.createContext({DESIGN_WAIT});
+const context = vm.createContext({DESIGN_WAIT, DESIGN_MINUTES, usualMinutes});
 vm.runInContext(source.slice(start, end).replace(/export (function|const) /g, '$1 ')
-  + ';globalThis.minutesText=minutesText;globalThis.designerNote=designerNote;globalThis.USUAL=DESIGN_USUAL_MINUTES;', context);
-const {minutesText, designerNote, USUAL} = context;
+  + ';globalThis.minutesText=minutesText;globalThis.designerNote=designerNote;', context);
+const {minutesText, designerNote} = context;
 
 // 1 دقيقة واحدة · 2 دقيقتان · 3-10 دقائق · 11 فأكثر دقيقة.
 const words = {0: 'أقل من دقيقة', 1: 'دقيقة واحدة', 2: 'دقيقتان', 3: '3 دقائق', 7: '7 دقائق', 10: '10 دقائق',
@@ -38,11 +38,16 @@ const measured = spawnSync('python3', ['-c', 'import json;import acs_agent_desig
 assert.equal(measured.status, 0, measured.stderr);
 const [low, high] = JSON.parse(measured.stdout);
 assert.deepEqual([low, high], [20, 37]);
-assert.equal(USUAL, high, 'the page\'s usual minutes are the server\'s');
+assert.deepEqual(DESIGN_MINUTES.session, [low, high], 'the page\'s usual minutes are the server\'s');
+// Audit 25 Dec 2026 (arabic#1): the two ranges are written once, and the running line says whose it is.
+const files = fs.readdirSync('public/app/ui').filter(name => name.endsWith('.mjs'));
+for (const name of files) assert.doesNotMatch(fs.readFileSync('public/app/ui/' + name, 'utf8'), /(20 إلى 37|3 إلى 16) دقيقة/, name);
+assert.match(designConfirmation({designer_text_provider: 'openai'}, 'وصف'), /يستغرق عادةً من 3 إلى 16 دقيقة، /);
+assert.match(designConfirmation({designer_text_provider: 'openai'}, 'وصف', 'مخطط'), /يستغرق عادةً من 20 إلى 37 دقيقة، /);
 const usual = low + ' إلى ' + high + ' دقيقة';
-assert.equal(designerNote(2), ' مضت دقيقتان من عمل المصمم، والمعتاد ' + usual + '.');
-assert.equal(designerNote(15, 15 * 60), ' مضت 15 دقيقة من عمل المصمم، والمعتاد ' + usual + '.');
-assert.equal(designerNote(37, 37 * 60), ' مضت 37 دقيقة من عمل المصمم، والمعتاد ' + usual + '.', 'at 37 it is still the usual');
+assert.equal(designerNote(2), ' مضت دقيقتان من عمل المصمم، والمعتاد لهذا التصميم ' + usual + '.');
+assert.equal(designerNote(15, 15 * 60), ' مضت 15 دقيقة من عمل المصمم، والمعتاد لهذا التصميم ' + usual + '.');
+assert.equal(designerNote(37, 37 * 60), ' مضت 37 دقيقة من عمل المصمم، والمعتاد لهذا التصميم ' + usual + '.', 'at 37 it is still the usual');
 // Every other line of the page that says the usual time says the same range.
 // The trial note above the brief (it was on the designer card) says it too, for every account.
 const confirmations = [designConfirmation({}, 'وصف'), designConfirmation({}, 'وصف', 'مخطط')];

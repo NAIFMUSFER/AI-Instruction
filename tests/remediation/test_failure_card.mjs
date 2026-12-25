@@ -5,8 +5,7 @@ import {ownerText} from '../../public/app/ui/brief-review.mjs';
 // The card's word tables live in failure-words.mjs (FB-15, the page's size cap); the
 // page imports them, so the card's slice runs with them as the page does.
 import * as failureWords from '../../public/app/ui/failure-words.mjs';
-// FB-24's restart wording lives in design-status.mjs.
-import {restartNext} from '../../public/app/ui/design-status.mjs';
+import {trialUsedUp} from '../../public/app/ui/building-type.mjs';
 
 // Live QA 2026-11-30. N-5: a hospital design that failed too large to save
 // (INPUT_LIMIT, from before the save said DESIGNER_BUILDING_TOO_LARGE) offered
@@ -20,15 +19,14 @@ const start=source.indexOf('const JOB_KINDS=');
 const cardSource=source.slice(start,source.indexOf('// The report on the page',start));
 assert.ok(start>0&&cardSource.includes('function renderLastFailure('),'failure card source found');
 
-function setup({head='R1',answer=null,agree=true,limit=null,scope}={}){
+function setup({head='R1',answer=null,agree=true,limit=null,scope,left}={}){
   const nodes=new Map(),statuses=[],steps=[],requests=[],asked=[],refreshed=[];
   const node=id=>{if(!nodes.has(id)){const classes=new Set();nodes.set(id,{id,hidden:id==='cwLastFailure',dataset:{},children:[],textContent:'',value:'',
     classList:{toggle:(name,on)=>{on?classes.add(name):classes.delete(name);},contains:name=>classes.has(name)},
     replaceChildren(){this.children=[];},append(child){this.children.push(child);},focus(){},scrollIntoView(){},dispatchEvent(){}});}
     return nodes.get(id);};
   const context=vm.createContext({...failureWords,
-    $:node,pendingJob:null,state:{head,revision_id:head,designer_limit_scope:scope},trialLimit:()=>limit,Event:class{constructor(name){this.type=name;}},ownerWords:ownerText,
-    hasArabic:text=>/[؀-ۿ]/.test(text),restartNext,
+    $:node,pendingJob:null,state:{head,revision_id:head,designer_limit_scope:scope,designer_daily_limit:limit,...(left===undefined?{}:{designer_remaining:left})},trialUsedUp,Event:class{constructor(name){this.type=name;}},ownerWords:ownerText,
     el:(tag,text,parent,className)=>{const n={tag,textContent:text,className,dataset:{},childElementCount:0,children:[],listeners:{},setAttribute(){},
       addEventListener(type,fn){this.listeners[type]=fn;},append(child){this.children.push(child);this.childElementCount++;}};parent?.append?.(n);return n;},
     fileButtons:(list,job,files)=>{for(const f of files)list.append({tag:'button',textContent:f.filename});},
@@ -120,6 +118,29 @@ console.log('PASS: a design too large to save, under any of its codes, offers a 
   console.log('PASS: a finished design whose save was refused is saved as a version from its kept file, with no new paid design');
 }
 
+// Repair 2026-12-25: a design refused for its own drawing is refused again by the same press.
+// The server offers the button only where the import is accepted now (reimport_ready); without
+// it the card keeps the way on its reason gives, and names files only where there are any.
+{
+  const reason='يوجد فراغ خارج حدود الأرض في المخطط الناتج.';
+  const refused=async answer=>{
+    const t=setup({head:null,answer:()=>answer});
+    t.card.renderLastFailure({id:'J10',kind:'design',error_code:'PLAN_GEOMETRY_OUTSIDE_SITE',error_message:reason,way:'edit',files:true,brief:'فيلا دورين'});
+    await new Promise(resolve=>setTimeout(resolve,0));
+    return t;
+  };
+  const dead=await refused({files:[],reimport:false});
+  assert.equal(dead.node('cwLastFailureFiles').hidden,true,'nothing to press and nothing to download: no empty box');
+  assert.equal(dead.node('cwLastFailureFiles').children.length,0,'no title over an empty list');
+  assert.equal(text(dead,'cwLastFailureNext'),'الخطوة التالية: راجع وصفك في خانة الوصف ثم حاول مرة أخرى.');
+  assert.equal(text(dead,'cwLastFailureRetry'),'صمّم مرة أخرى');
+  const kept=await refused({files:[],reimport:true}),box=kept.node('cwLastFailureFiles');
+  assert.equal(box.hidden,false);
+  assert.deepEqual(box.children.map(c=>c.id),['cwRecoverOffer'],'offered, and no title over an empty list');
+  assert.ok(text(kept,'cwLastFailureNext').startsWith('الخطوة التالية: احفظ التصميم كنسخة'));
+  console.log('PASS: a design that would be refused again offers no press that cannot work, and no empty list of files');
+}
+
 {
   const t=setup();
   const reason='لم يتغيّر المخطط: أعاد الذكاء الاصطناعي المخطط نفسه دون أي تعديل في الغرف أو الأبواب أو النوافذ، فلم نحسب طلبك منفّذًا. وذكر في رده: «مداخل الشقق أصلاً من بسطة الدرج المشترك كما هو مطلوب.». استُخدم في هذه المحاولة طلب واحد من رصيد الذكاء الاصطناعي.';
@@ -145,16 +166,16 @@ console.log('PASS: a design too large to save, under any of its codes, offers a 
 // ACS's side says so, the brief is not the problem, and the same run is not
 // offered at once; the attempt is not one of the day's designs.
 for(const code of ['DESIGNER_PROVIDER_CREDIT','DESIGNER_PROVIDER_LIMIT','DESIGNER_NOT_CONFIGURED','DESIGNER_PROVIDER_BUSY']){
-  const t=setup({head:null});
-  t.card.renderLastFailure({id:'J7',kind:'design',error_code:code,files:false,brief:'فيلا',
+  const t=setup({head:null,limit:2});
+  t.card.renderLastFailure({id:'J7',kind:'design',error_code:code,way:'wait',counted:false,files:false,brief:'فيلا',
     error_message:'التصميم الكامل متوقف مؤقتًا لسبب تشغيلي من جهتنا، وقد أُبلغ فريق ACS. حاول لاحقًا.'});
   const next=text(t,'cwLastFailureNext');
-  assert.ok(next.startsWith('الخطوة التالية: حاول مرة أخرى بعد قليل بالوصف نفسه')&&next.endsWith(' هذه المحاولة لا تُحسب من تصاميم الفترة التجريبية.'),code+': '+next);
+  assert.ok(next.startsWith('الخطوة التالية: حاول مرة أخرى لاحقًا بالوصف نفسه')&&next.endsWith(' هذه المحاولة لا تُحسب من تصاميم الفترة التجريبية.'),code+': '+next);
   assert.ok(!next.includes('راجع وصفك'),code+': never «راجع وصفك»');
   assert.equal(text(t,'cwLastFailureRetry'),'العودة إلى الوصف',code+': never «صمّم مرة أخرى»');
   t.node('cwBrief').value='فيلا';
   t.card.retryAfterFailure();
-  assert.equal(t.statuses.at(-1)[1],'وصفك محفوظ في خانة الوصف. التوقف كان من جهتنا وأُبلغ فريق ACS؛ حاول بعد قليل بالوصف نفسه.',code);
+  assert.equal(t.statuses.at(-1)[1],'وصفك محفوظ في خانة الوصف، ولم يكن التوقف بسببه. حاول لاحقًا بالوصف نفسه.',code);
 }
 console.log('PASS: a design the provider stopped mid-run is ours: no «راجع وصفك», no «صمّم مرة أخرى», not the day\'s design');
 
@@ -175,6 +196,8 @@ console.log('PASS: a design the provider stopped mid-run is ours: no «راجع 
   t=setup({head:null,limit:null});
   t.card.renderLastFailure({...fail,counted:true});
   assert.ok(!text(t,'cwLastFailureNext').includes('تُحسب'),'an account the limit does not hold is told nothing of it');
+  t.card.renderLastFailure({...fail,counted:false});
+  assert.ok(text(t,'cwLastFailureNext').endsWith(' هذه المحاولة لا تُحسب من تصاميم الفترة التجريبية.'),'an attempt that is not counted is told to everyone');
   t=setup({head:null,limit:2});
   t.card.renderLastFailure({...fail,kind:'chat_edit',counted:true});
   assert.ok(!text(t,'cwLastFailureNext').includes('تُحسب'),'only a design counts');
@@ -193,8 +216,8 @@ for(const [code,words] of [['PLAN_SOURCE_GEOMETRY_INCOMPLETE','ارفع صورة
 }
 {
   const t=setup();
-  t.card.renderLastFailure({id:'J9',kind:'read_plan',error_code:'ACS_UPSTREAM_BILLING',error_message:'متوقف مؤقتًا.'});
-  assert.ok(text(t,'cwLastFailureNext').startsWith('الخطوة التالية: حاول مرة أخرى بعد قليل'),'a stop on our side, whatever was asked');
+  t.card.renderLastFailure({id:'J9',kind:'read_plan',error_code:'ACS_UPSTREAM_BILLING',way:'wait',error_message:'متوقف مؤقتًا.'});
+  assert.ok(text(t,'cwLastFailureNext').startsWith('الخطوة التالية: أعد قراءة المخطط المحفوظ لاحقًا'),'a stop on our side, whatever was asked');
   assert.ok(!text(t,'cwLastFailureNext').includes('تُحسب'),'only a design is counted in the trial\'s designs');
 }
 console.log('PASS: a plan read that failed gives the drawing\'s way on, never «راجع وصفك»');
@@ -232,15 +255,42 @@ console.log('PASS: a failed attempt opened on another device brings back the own
 // again, unchanged, never «راجع وصفك»; an edit, to send the same edit again.
 {
   const t=setup({head:null});
-  t.card.renderLastFailure({id:'J12',kind:'generate',error_code:'SERVER_RESTART',can_resume:false,brief:'فيلا',
+  t.card.renderLastFailure({id:'J12',kind:'generate',error_code:'SERVER_RESTART',way:'again',can_resume:false,brief:'فيلا',
     error_message:'توقف التوليد قبل أن يكتمل لأن الخادم أُعيد تشغيله لتحديثه، فلم تُحفظ نسخة ونسختك كما هي.'});
   assert.equal(text(t,'cwLastFailureNext'),'الخطوة التالية: أرسل الطلب مرة أخرى بالوصف نفسه؛ لا يلزمك تغيير شيء.');
   t.node('cwBrief').value='فيلا';
   t.card.retryAfterFailure();
-  assert.equal(t.statuses.at(-1)[1],'وصفك في خانة الوصف. توقف الطلب السابق لأن الخادم أُعيد تشغيله لتحديثه؛ أرسله مرة أخرى بالوصف نفسه.');
+  assert.equal(t.statuses.at(-1)[1],'وصفك في خانة الوصف. حاول مرة أخرى بالوصف نفسه؛ لا يلزمك تغيير شيء.');
   t.card.renderLastFailure({id:'J13',kind:'generate',error_code:'SERVER_RESTART',can_resume:true,brief:'فيلا',error_message:'احتُفظ بالمراحل التي اكتملت.'});
   assert.match(text(t,'cwLastFailureNext'),/^الخطوة التالية: استأنف المراحل المحفوظة/);
-  t.card.renderLastFailure({id:'J14',kind:'chat_edit',error_code:'SERVER_RESTART',can_resume:false,error_message:'توقف التعديل قبل أن يكتمل.'});
+  t.card.renderLastFailure({id:'J14',kind:'chat_edit',error_code:'SERVER_RESTART',way:'again',can_resume:false,error_message:'توقف التعديل قبل أن يكتمل.'});
   assert.equal(text(t,'cwLastFailureNext'),'الخطوة التالية: أرسل التعديل مرة أخرى كما هو؛ لا يلزمك تغييره.');
 }
 console.log('PASS: a job a deploy cut is resumed, or sent again unchanged (D4-05)');
+
+// Audit 25 Dec 2026 (member_journey#1): with both free designs used the card still offered «صمّم
+// مرة أخرى», and the refusal came only after the confirmation. An account with none left is told
+// so in place of another try, a building too large for one design included (phases need designs).
+for(const code of ['DESIGNER_FAILED','DESIGNER_BUILDING_TOO_LARGE']){
+  const fail={id:'J15',kind:'design',error_code:code,way:'again',counted:false,files:false,brief:'فيلا',error_message:'لم يكتمل التصميم.'};
+  const none=setup({head:null,limit:2,left:0});
+  none.card.renderLastFailure(fail);
+  assert.ok(text(none,'cwLastFailureNext').startsWith('الخطوة التالية: لم يبق لحسابك تصميم كامل في الفترة التجريبية. '),text(none,'cwLastFailureNext'));
+  assert.equal(text(none,'cwLastFailureRetry'),'العودة إلى الوصف');
+  none.node('cwBrief').value='فيلا';none.card.retryAfterFailure();
+  assert.match(none.statuses.at(-1)[1],/^لم يبق لحسابك تصميم كامل/);
+  for(const other of [{limit:2,left:1},{limit:2,left:null},{limit:2},{limit:null,left:0}]){
+    const t=setup({head:null,...other});t.card.renderLastFailure(fail);
+    assert.doesNotMatch(text(t,'cwLastFailureNext'),/لم يبق/,'a design may be left, or the limit does not hold the account: '+JSON.stringify(other));
+  }
+}
+console.log('PASS: an account with no design left is told so in place of another try (member_journey#1)');
+
+// Audit 25 Dec 2026 (service2#2): a locked room is unlocked; the same edit again is paid for again.
+{
+  const t=setup();
+  t.card.renderLastFailure({id:'J16',kind:'chat_edit',error_code:'LOCK_VIOLATION',way:'unlock',error_message:'هذه الغرفة مقفلة.'});
+  assert.match(text(t,'cwLastFailureNext'),/^الخطوة التالية: ألغِ القفل من المخطط .*أو اطلب تغييرًا لا يمسّ المقفل/);
+  assert.ok(!text(t,'cwLastFailureNext').includes('مرة أخرى'));
+}
+console.log('PASS: a refusal for a locked room says to unlock it (service2#2)');

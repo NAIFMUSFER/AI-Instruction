@@ -1289,7 +1289,8 @@ class JobsHTTP(unittest.IsolatedAsyncioTestCase):
         self.assertIn('متداخلة',receipt['error_message'])
         self.assertNotIn('private',json.dumps(row))
         self.assertNotIn('private',json.dumps(receipt))
-        self.assertIsNone(H._job_view({'id':JOB,'state':'FAILED','error_code':'unknown'})['job']['error_message'])
+        # A code nobody worded says so in Arabic, never null (audit 25 Dec 2026: service1#1).
+        self.assertEqual(H._job_view({'id':JOB,'state':'FAILED','error_code':'unknown'})['job']['error_message'],H.WORDS.GENERAL)
         # Launch test round 4 (L4-3): a plain reason and a way on, never «المحاولة القديمة».
         geometry=H._job_view({'id':JOB,'state':'FAILED','error_code':'INVALID_GEOMETRY'})['job']['error_message']
         self.assertIn('غرف متداخلة',geometry);self.assertIn('لم تتغير نسختك',geometry);self.assertIn('تغيير واحد',geometry)

@@ -599,6 +599,16 @@ class Following(Base):
         self.assertEqual(self.store.rows[RENDER]["state"], "FAILED")
         self.assertAlmostEqual(self.store.spend(), 0.08, msg="fal took it: the day's cap counts it")
 
+    def test_no_money_stays_held_when_the_start_fails_in_any_way(self):
+        """Audit 25 Dec 2026 (lead platform1+6): only a refusal of ours released the hold."""
+        released = []
+        with patch.object(P, "_begin", side_effect=RuntimeError("a bug")), \
+                patch.object(P.SPEND, "release", side_effect=lambda store, hold, **kw: released.append(hold)), \
+                self.assertRaises(RuntimeError):
+            self.start()
+        self.assertEqual(len(released), 1)
+        self.assertEqual(self.fal.calls, [])
+
     def test_a_render_past_ten_minutes_is_closed_and_alerts(self):
         self.store.add(RENDER, state="RUNNING", age_s=P.RUN_LIMIT_S + 5)
         done = self.poll()

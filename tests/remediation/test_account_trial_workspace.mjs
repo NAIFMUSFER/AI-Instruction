@@ -39,7 +39,7 @@ for (const note of [byBrief,byDrawing]) {
   assert.match(note,/نرسل الوصف\./);
   assert.match(note,/1 من 3.*حُجزت محاولة/);
   assert.match(note,/النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص/);
-  assert.match(note,/تُحسب المحاولة حتى لو احتاج المخطط إلى تصحيح/);
+  assert.match(note,/يُحتسب التصميم حين يصلك، حتى لو احتاج إلى تصحيح قبل الاعتماد، ولا يُحتسب إن لم يكتمل/);
   assert.doesNotMatch(note,/openai|anthropic/i);
 }
 assert.doesNotMatch(byBrief,/نرسل المخطط|37 دقيقة/);
@@ -47,5 +47,5 @@ assert.match(byBrief,/نرسل الوصف\. يستغرق عادةً من 3 إل�
 assert.match(byDrawing,/نرسل المخطط\. نرسل الوصف\..*37 دقيقة/);
 assert.match(designConfirmation(snapshot(),'نرسل الوصف.'),/37 دقيقة/);
 console.log('PASS both design confirmations disclose scope and show trial balance');
-assert.doesNotMatch(designConfirmation({designer_unlimited:true}, 'الوصف'),/تُحسب المحاولة/);
+assert.doesNotMatch(designConfirmation({designer_unlimited:true}, 'الوصف'),/يُحتسب التصميم/);
 assert.match(byBrief,/يمكنك مغادرة الصفحة/);
