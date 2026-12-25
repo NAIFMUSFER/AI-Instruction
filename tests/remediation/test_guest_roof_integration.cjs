@@ -82,7 +82,7 @@ const view={lastBuilding:previous,model:null,floorSel:'F9',matCache:{},registry:
   sun:{shadow:{camera:{updateProjectionMatrix(){}}},target:{position:{copy(){}}}},ensureGround(){},buildFloors(){},buildLayers(){},updateVis(){},disposeGuestStreet(){},
   localModelCounts:()=>({occupied_rooms:1,occupied_levels:1,roof_levels:0}),acsCompileSummary:()=>({degraded:false}),statusEl:{},
   document:{getElementById:()=>null,querySelectorAll:()=>[]},window:{ACS:{}},showTab(){},
-  roofViewHidden:true,photoApplied:[{}],section:{reset(){view.cut=false;}},cut:true};
+  roofViewHidden:true,photoApplied:[{}],section:{reset(){view.cut=false;}},cut:true,notesFollow(){view.followed++;},followed:0};
 vm.createContext(view);vm.runInContext(statements.find(s=>/^let approvedShown\b/.test(s.trim())),view);
 // adoptModel also owns the previous room-surface hooks. Load their
 // production state declaration and check their retirement on success.
@@ -94,8 +94,8 @@ vm.runInContext('guestRoomSurfaces=previousFinish',view);
 vm.runInContext(fn('arCount')+'\n'+fn('adoptModel')+'\n'+fn('setModel')+';globalThis.applyActual=setModel;',view);
 view.applyActual(replacement);assert.equal(view.floorSel,'all','explicit replacement clears an old selected roof');assert.equal(view.lastBuilding,replacement);
 assert.equal(retired,1);assert.equal(vm.runInContext('guestRoomSurfaces',view),null);
-assert.deepEqual([view.roofViewHidden,view.photoApplied.length,view.cut],[false,0,false],'the roof he hid, his photos and his cut leave with the building they were made on');
-view.roofViewHidden=view.cut=true;view.applyActual({...replacement},{edited:true});assert.deepEqual([view.roofViewHidden,view.cut],[true,true],'one change to the same building keeps them');
+assert.deepEqual([view.roofViewHidden,view.photoApplied.length,view.cut,view.followed],[false,0,false,1],'the roof he hid, his photos, his cut and his notes leave with the building they were made on');
+view.roofViewHidden=view.cut=true;view.applyActual({...replacement},{edited:true});assert.deepEqual([view.roofViewHidden,view.cut,view.followed],[true,true,1],'one change to the same building keeps them');
 view.applyActual(replacement);
 view.floorSel='F0';view.applyActual(null);assert.equal(view.floorSel,'F0','presentation-only rebuild preserves selected floor');
 vm.runInContext('guestRoomSurfaces=previousFinish',view);

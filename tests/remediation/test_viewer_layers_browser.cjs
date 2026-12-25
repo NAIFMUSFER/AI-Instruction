@@ -155,6 +155,21 @@ async function run(browser,size,body){
       check('and are back with their own',again.said.join()==='وسّع هذه الغرفة'&&again.dots===1&&again.count==='1',JSON.stringify(again));
       await page.evaluate(()=>window.ACS.setModel(structuredClone(window.__noted),{edited:true}));
       check('a change to the same building keeps them',(await notes()).dots===1,'');
+      // 5 · the same where the plan gives no heights, and where two storeys share one plan
+      const colour=(plan,tag,surface,template)=>page.evaluate(async([plan,tag,surface,template])=>{
+        const W=await import('/app/ui/workspace-ui-wiring.js'),T=await import('three');window.ACS.setModel(plan);
+        const before=new Set(),laid=[];W.model.traverse(o=>before.add(o));W.applyFinish(tag,surface,'#334455');W.model.updateMatrixWorld(true);
+        W.model.traverse(o=>{if(o.isMesh&&!before.has(o))laid.push(new T.Box3().setFromObject(o).max.y);});
+        const of=name=>W.lastBuilding.floors[name].rooms.find(r=>r.id==='b_park')[surface+'_color'];
+        return {laid,shared:of(template),own:of(W.lastBuilding.levels.at(-1).template)};
+      },[plan,tag,surface,template]);
+      const flat=structuredClone(PLAN);for(const level of flat.levels)delete level.elevation;
+      const low=await colour(flat,'FLOOR|F-1|b_park|w','ceiling','base');
+      check('without heights the surface is still laid in the basement',low.shared==='#334455'&&low.laid.length===1&&low.laid[0]<0,JSON.stringify(low));
+      const twice=structuredClone(PLAN),top=twice.levels.filter(l=>l.kind!=='roof').at(-1);
+      twice.levels=[...twice.levels.filter(l=>l.kind!=='roof'),{...top,id:'L2',index:top.index+1,elevation:top.elevation+3.7}];
+      const alone=await colour(twice,'WALL|F'+(top.index+1)+'|b_park|wN0','wall',top.template);
+      check('one storey of a shared plan is coloured alone',alone.shared===undefined&&alone.own==='#334455',JSON.stringify(alone));
     });
     await run(browser,PHONE,async page=>{
       await page.evaluate(()=>window.ACS.guestView('top','F-1'));await rest(page);
